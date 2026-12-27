@@ -9,6 +9,8 @@ commands:
     usage: /plain <words>
     aliases: [pl]
     permission: plain.use
+  /wand:
+    description: Its name starts with a slash of its own
   secret:
     description: Nobody may use this
     permission: plain.secret

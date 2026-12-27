@@ -3,10 +3,13 @@ package plain;
 import io.papermc.paper.text.PaperComponents;
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.List;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
+import org.bukkit.UnsafeValues;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.event.EventHandler;
@@ -47,6 +50,21 @@ public final class PlainPlugin extends JavaPlugin implements Listener {
         getLogger().info("CHECK commandMap=" + commandMapField());
         getLogger().info("CHECK missing=" + Bukkit.getServer().getSpawnRadius());
         getLogger().info("CHECK resolved=" + resolved());
+        getLogger().info("CHECK broken serializers=" + brokenSerializers());
+    }
+
+    private static List<String> brokenSerializers() {
+        List<String> broken = new ArrayList<>();
+        for (Method method : UnsafeValues.class.getMethods()) {
+            if (method.getName().endsWith("Serializer") && method.getParameterCount() == 0) {
+                try {
+                    method.invoke(Bukkit.getUnsafe());
+                } catch (ReflectiveOperationException e) {
+                    broken.add(method.getName());
+                }
+            }
+        }
+        return broken;
     }
 
     private static String resolved() {

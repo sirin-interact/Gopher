@@ -24,7 +24,8 @@ final class PluginScript {
 
     /**
      * Lines: "join NAME", "as NAME COMMAND", "complete NAME LINE", "tree NAME", "wait TICKS", "measure events",
-     * "core COMMAND" to enter a command of the core, "click NAME" to click on a callback, or a console command.
+     * "dispatch NAME LINE" to run a command the way a plugin does, "disable PLUGIN", "sees PLUGIN CLASS", "core COMMAND"
+     * to enter a command of the core, "click NAME" to click on a callback, or a console command.
      */
     static void run(HostRuntime runtime, Path script) throws IOException, InterruptedException {
         long start = System.nanoTime();
@@ -56,6 +57,10 @@ final class PluginScript {
                 Scenario.result("join", words[1] + " " + (player == null ? "refused" : permissions(player)));
             }
             case "as" -> runtime.commands().execute(server.getPlayerExact(words[1]), words[2]);
+            case "dispatch" -> Bukkit.dispatchCommand(server.getPlayerExact(words[1]), words[2]);
+            case "disable" ->
+                    Bukkit.getPluginManager().disablePlugin(Bukkit.getPluginManager().getPlugin(words[1]));
+            case "sees" -> Scenario.result("sees", sees(Bukkit.getPluginManager().getPlugin(words[1]), words[2]));
             case "complete" -> Scenario.result("complete",
                     runtime.commands().complete(server.getPlayerExact(words[1]), words[2]));
             case "tree" -> runtime.commands().tree(server.getPlayerExact(words[1]))
@@ -73,6 +78,14 @@ final class PluginScript {
                 CommandSender console = server.getConsoleSender();
                 Scenario.result("command", runtime.commands().execute(console, line));
             }
+        }
+    }
+
+    private static boolean sees(Plugin plugin, String className) {
+        try {
+            return plugin.getClass().getClassLoader().loadClass(className) != null;
+        } catch (ClassNotFoundException e) {
+            return false;
         }
     }
 

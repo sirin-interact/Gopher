@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
@@ -47,8 +48,9 @@ class HostTest {
     /** Criteria need a scoreboard, skin patches need item values. The template is never meant to be initialised. */
     @ParameterizedTest
     @MethodSource("versions")
-    void everyApiClassInitialisesAndEveryOpenTypeCanBeImplemented(String version) {
-        HostRun run = HostRun.start(version, folder, "api", HostRun.apiJar(version).toString());
+    void everyApiClassInitialisesAndEveryOpenTypeCanBeImplemented(String version) throws IOException {
+        Path events = Files.write(folder.resolve("events.txt"), ApiEvents.of(HostRun.apiJar(versions().getFirst())));
+        HostRun run = HostRun.start(version, folder, "api", HostRun.apiJar(version).toString(), events.toString());
         List<String> unexpected = run.results("uninitialised").stream()
                 .filter(line -> !line.startsWith("org/bukkit/scoreboard/Criteria"))
                 .filter(line -> !line.contains("ResolvableProfile$SkinPatch"))
@@ -60,7 +62,9 @@ class HostTest {
                 () -> assertEquals(List.of(), unexpected),
                 () -> assertEquals(List.of(), run.results("unimplemented").stream()
                         .filter(line -> !line.startsWith("org/bukkit/plugin/java/JavaPlugin")).toList()),
-                () -> assertTrue(Integer.parseInt(run.results("implemented").getFirst()) > 900));
+                () -> assertTrue(Integer.parseInt(run.results("implemented").getFirst()) > 900),
+                () -> assertEquals(List.of(), run.results("unconstructible")),
+                () -> assertTrue(Integer.parseInt(run.results("constructible").getFirst()) > 250));
     }
 
     @ParameterizedTest
@@ -71,7 +75,8 @@ class HostTest {
             HostRun run = HostRun.start(version, folder.resolve("run" + seed), "race", roots.toString(), "" + seed);
             assertAll(
                     () -> assertEquals(0, run.exitCode(), run::toString),
-                    () -> assertEquals(List.of("0"), run.results("stuck"), run::toString));
+                    () -> assertEquals(List.of("0"), run.results("stuck"), run::toString),
+                    () -> assertEquals(List.of("found"), run.results("service"), run::toString));
         }
     }
 
@@ -89,8 +94,11 @@ class HostTest {
                 "as Alice tree survival 1 2 3 9",
                 "as Alice basic a b ",
                 "complete Alice tree s",
+                "complete Alice undecided x",
                 "tree Alice",
-                "nothing").toString());
+                "nothing",
+                "disable PaperPlugin",
+                "as Alice basic again").toString());
         assertAll(
                 () -> assertEquals(0, run.exitCode(), run::toString),
                 () -> assertEquals(List.of("[PlainPlugin, PaperPlugin]"), run.results("loaded")),
@@ -100,6 +108,7 @@ class HostTest {
                 () -> assertEquals(List.of("org.bukkit.craftbukkit"), run.checks("package")),
                 () -> assertEquals(List.of("PlainPlugin"), run.checks("provider")),
                 () -> assertEquals(List.of("kept"), run.checks("resolved")),
+                () -> assertEquals(List.of("[]"), run.checks("broken serializers")),
                 () -> assertEquals(List.of("SimpleCommandMap"), run.checks("commandMap")),
                 () -> assertEquals(List.of("PlainPlugin", "PaperPlugin"), run.checks("enabled")),
                 () -> assertEquals(List.of("ServerLoadEvent STARTUP"), run.checks("event")),
@@ -110,7 +119,7 @@ class HostTest {
                 () -> assertEquals(List.of("plain [a, b] ticked true", "plain [x] ticked true"), run.checks("command")),
                 () -> assertEquals(List.of("CREATIVE 66 4", "SURVIVAL 64 5"), run.checks("arguments")),
                 () -> assertEquals(List.of("[a, b, ]"), run.checks("basic")),
-                () -> assertEquals(List.of("[spectator, survival]"), run.results("complete")),
+                () -> assertEquals(List.of("[spectator, survival]", "[]"), run.results("complete")),
                 () -> assertEquals(List.of("true", "false"), run.results("command")),
                 () -> assertEquals(List.of("true"), run.checks("stopping")),
                 () -> assertEquals(List.of("0"), run.results("threads")),
@@ -137,7 +146,7 @@ class HostTest {
         HostRun run = HostRun.start(version, folder, "plugins", script().toString());
         assertAll(
                 () -> assertEquals(0, run.exitCode(), run::toString),
-                () -> assertEquals(List.of("32/32"), run.checks("old"), run::toString));
+                () -> assertEquals(List.of("34/34"), run.checks("old"), run::toString));
     }
 
     @ParameterizedTest
@@ -156,18 +165,24 @@ class HostTest {
                 "as Alice seed 5",
                 "as Alice minecraft:plain 6",
                 "as Alice plain 7",
+                "as Alice //wand 8",
+                "dispatch Alice /wand 9",
+                "dispatch Alice /plain 10",
                 "click Alice",
                 "plugins",
-                "help plain").toString());
+                "help plain",
+                "help seed").toString());
         assertAll(
                 () -> assertEquals(0, run.exitCode(), run::toString),
                 () -> assertEquals(List.of("plain [world, again] ticked true", "secret [] ticked true",
-                        "plain [7] ticked true"), run.checks("command"), run::toString),
+                        "plain [7] ticked true", "/wand [8] ticked true", "/wand [9] ticked true",
+                        "plain [10] ticked true"), run.checks("command"), run::toString),
                 () -> assertEquals(List.of("Alice seed 5", "Alice plain 6"), run.results("core")),
                 () -> assertEquals(List.of("true"), run.results("clicked")),
-                () -> assertEquals(List.of("true", "true"), run.results("command")),
+                () -> assertEquals(List.of("true", "true", "true"), run.results("command")),
                 () -> assertTrue(run.logged("PlainPlugin"), run::toString),
-                () -> assertTrue(run.logged("Answers with its arguments"), run::toString));
+                () -> assertTrue(run.logged("Answers with its arguments"), run::toString),
+                () -> assertTrue(run.logged("A command of the core"), run::toString));
     }
 
     @Test
@@ -208,6 +223,27 @@ class HostTest {
                 () -> assertTrue(run.logged("Could not load plugin file broken.jar")),
                 () -> assertTrue(run.logged("Could not load PaperPlugin v2.10: it needs the plugin PlainPlugin, "
                         + "which is not installed"), run::toString));
+    }
+
+    /** Its class loader exists already when it turns out that the main class does not. */
+    @Test
+    void pluginThatFailedHalfwayOffersNoClasses() throws IOException {
+        install("plain");
+        String path = "rude/RudePlugin.class";
+        try (JarFile rude = new JarFile(PLUGINS.resolve("rude.jar").toFile());
+                JarOutputStream jar = new JarOutputStream(
+                        Files.newOutputStream(folder.resolve("plugins/halfway.jar")))) {
+            jar.putNextEntry(new ZipEntry("plugin.yml"));
+            jar.write("name: Halfway\nversion: 1\nmain: rude.Nothing\n".getBytes(StandardCharsets.UTF_8));
+            jar.putNextEntry(new ZipEntry(path));
+            rude.getInputStream(rude.getEntry(path)).transferTo(jar);
+        }
+        HostRun run = HostRun.start(versions().getFirst(), folder, "plugins",
+                script("sees PlainPlugin rude.RudePlugin").toString());
+        assertAll(
+                () -> assertEquals(0, run.exitCode(), run::toString),
+                () -> assertTrue(run.logged("Could not load Halfway"), run::toString),
+                () -> assertEquals(List.of("false"), run.results("sees"), run::toString));
     }
 
     /** Real plugins are not part of this repository. GOPHER_PLUGINS names a folder with their jars. */
