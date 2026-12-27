@@ -16,7 +16,7 @@ var requiredRegistries = []key.Key{
 
 func (s *static) readRegistries() {
 	t := s.table("registry")
-	names, order, entries := t.strings("name"), integers[uint8](t, "sync_order"), t.stringLists("entries")
+	names, builtin, order, entries := t.strings("name"), t.bools("builtin"), integers[uint8](t, "sync_order"), t.stringLists("entries")
 	s.data.Reg = make(map[key.Key]*registry.Registry, len(names))
 	for i, name := range names {
 		list := entries.at(i)
@@ -31,6 +31,7 @@ func (s *static) readRegistries() {
 		if r.Synced {
 			r.Values, r.Wire = make([]*nbt.Compound, len(list)), make([][]byte, len(list))
 		}
+		s.dynamic[r] = !builtin[i]
 		s.data.Reg[r.Name] = r
 	}
 	for _, name := range requiredRegistries {

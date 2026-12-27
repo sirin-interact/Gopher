@@ -23,9 +23,11 @@ const (
 )
 
 type Options struct {
-	Pack    string            // path of the .gvp file
-	Bundle  string            // path of the .gvpd file
-	Layouts map[string]string // "component/damage" to the layout hash the codec was written for; nil skips the check
+	Pack      string            // path of the .gvp file
+	Bundle    string            // path of the .gvpd file
+	Layouts   map[string]string // "component/damage" to the layout hash the codec was written for; nil skips the check
+	Datapacks []Datapack        // enabled datapacks besides the vanilla one, lowest priority first
+	Warn      func(error)       // receives problems of datapacks that vanilla would only log; may be nil
 }
 
 // Load builds the data of one version, or names everything that is wrong with the pack.
@@ -60,9 +62,21 @@ func Load(o Options) (*registry.Data, error) {
 	if err := files.addDocuments(s.documents); err != nil {
 		return nil, fmt.Errorf("version pack %s: %w", o.Pack, err)
 	}
+	warn := func(err error) {
+		if o.Warn != nil {
+			o.Warn(err)
+		}
+	}
+	if err := s.addDatapacks(files, o.Datapacks, warn); err != nil {
+		return nil, err
+	}
 	var broken problems
 	d.Tags = resolveTags(files.tags, d.Reg, func(err error) { broken = append(broken, err) })
-	if len(broken) > 0 {
+	if len(o.Datapacks) > 0 {
+		for _, err := range broken {
+			warn(err)
+		}
+	} else if len(broken) > 0 {
 		return nil, fmt.Errorf("data bundle %s: %w", o.Bundle, errors.Join(broken...))
 	}
 	files.seal()
@@ -74,8 +88,10 @@ func Load(o Options) (*registry.Data, error) {
 // static is the state of one load of the .gvp file.
 type static struct {
 	*pack
-	data      *registry.Data
-	documents map[string][]byte
+	data       *registry.Data
+	dynamic    map[*registry.Registry]bool // registries that datapacks may extend
+	documents  map[string][]byte
+	packFormat formatVersion
 }
 
 func parseStatic(b []byte, layouts map[string]string) (*static, error) {
@@ -83,7 +99,7 @@ func parseStatic(b []byte, layouts map[string]string) (*static, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &static{pack: p, data: &registry.Data{}}
+	s := &static{pack: p, data: &registry.Data{}, dynamic: map[*registry.Registry]bool{}}
 	s.readWarnings()
 	s.checkLayouts(layouts)
 	s.readVersion()
@@ -151,6 +167,10 @@ func (s *static) readVersion() {
 	s.data.Version = registry.Version{Name: meta["id"], Protocol: number("protocol"), Data: number("data_version")}
 	if s.data.Version.Name == "" && !t.absent {
 		s.problems.addf("meta value id is empty")
+	}
+	var err error
+	if s.packFormat, err = parseFormat(meta["data_pack_format"]); err != nil && !t.absent {
+		s.problems.addf("meta value data_pack_format: %w", err)
 	}
 	s.data.BiomeSize = 64
 	if s.data.Version.Data >= blockBiomesSince {

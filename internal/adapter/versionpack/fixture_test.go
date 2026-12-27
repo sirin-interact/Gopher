@@ -35,6 +35,7 @@ func smallPack() tables {
 				{"air", "oak_log", "chest", "creaking_heart"}, {"air", "oak_log"}, {"cow", "villager", "zombie_villager"}, {"empty", "water"},
 				{"step", "hit"}, {"max_health"}, {"chest"}, {"max_stack_size"}, {"desert", "plains", "swamp"}, {"fall"}, {"cave"}, {"axe"},
 			},
+			"builtin":    []uint8{1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0},
 			"sync_order": []uint8{0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 0, 3},
 		},
 		"registry_data": {

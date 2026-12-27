@@ -193,7 +193,7 @@ func TestBrokenPacksAreRefused(t *testing.T) {
 		names  []string
 	}{
 		"warning":             {func(p tables) { p["warning"]["text"] = []string{"blocks failed: x"} }, []string{"extractor warning: blocks failed: x"}},
-		"version":             {func(p tables) { p["meta"]["value"] = []string{"", "x", "5141", "y"} }, []string{"id is empty", `protocol is "x"`}},
+		"version":             {func(p tables) { p["meta"]["value"] = []string{"", "x", "5141", "y"} }, []string{"id is empty", `protocol is "x"`, `"y"`}},
 		"too many states":     {func(p tables) { p["state"] = map[string]any{"light": make([]uint8, maxStates+1)} }, []string{"65537 rows"}},
 		"column type":         {func(p tables) { p["state"]["light"] = repeat(11, "x") }, []string{"state.light"}},
 		"value too large":     {func(p tables) { p["state"]["light"] = repeat(11, uint16(300)) }, []string{"state.light", "300"}},

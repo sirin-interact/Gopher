@@ -9,7 +9,7 @@ import (
 
 const bundleVersion = 1
 
-// fileSet holds the bundled data files.
+// fileSet is the merged view of the bundled data files and the added datapacks.
 type fileSet struct {
 	files map[string][]byte
 	tags  map[string][]tagFile // every layer of a tag file, lowest priority first
@@ -72,6 +72,11 @@ func (s *fileSet) addDocuments(docs map[string][]byte) error {
 		}
 	}
 	return nil
+}
+
+func (s *fileSet) remove(path string) {
+	delete(s.files, path)
+	delete(s.tags, path)
 }
 
 func (s *fileSet) seal() {

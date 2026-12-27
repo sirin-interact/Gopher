@@ -1,0 +1,230 @@
+package versionpack
+
+import (
+	"encoding/json"
+	"io/fs"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+func datapack(files map[string]string) Datapack {
+	m := fstest.MapFS{"pack.mcmeta": {Data: []byte(`{"pack":{"min_format":129,"max_format":129}}`)}}
+	for name, doc := range files {
+		m[name] = &fstest.MapFile{Data: []byte(doc)}
+	}
+	return Datapack{Name: "test", FS: m}
+}
+
+func loadWith(t *testing.T, packs ...Datapack) (*registry.Data, string, error) {
+	t.Helper()
+	var warnings strings.Builder
+	d, err := loadSmall(t, nil, func(o *Options) {
+		o.Datapacks = packs
+		o.Warn = func(err error) { warnings.WriteString(err.Error() + "\n") }
+	})
+	return d, warnings.String(), err
+}
+
+func TestDatapackEntriesFollowVanillaOnes(t *testing.T) {
+	d, warnings, err := loadWith(t, datapack(map[string]string{
+		"data/minecraft/worldgen/biome/plains.json":     `{"temperature":1.5,"has_precipitation":true}`,
+		"data/aaa/worldgen/biome/deep/sky.json":         `{"temperature":-1}`,
+		"data/zzz/worldgen/biome/sea.json":              `{"temperature":0.5}`,
+		"data/aaa/worldgen/noise/bumps.json":            `{"firstOctave":-3}`,
+		"data/aaa/worldgen/biome/notes.txt":             `not json`,
+		"data/aaa/worldgen/unknown/thing.json":          `{}`,
+		"data/minecraft/tags/worldgen/biome/hills.json": `{"values":["aaa:deep/sky","minecraft:plains"]}`,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "warnings", warnings, "")
+	biomes := d.Reg["minecraft:worldgen/biome"]
+	equal(t, "biomes", biomes.Keys, []key.Key{"minecraft:desert", "minecraft:plains", "minecraft:swamp", "aaa:deep/sky", "zzz:sea"})
+	equal(t, "custom", biomes.Custom, []bool{false, true, false, true, true})
+	equal(t, "id", biomes.ID("zzz:sea"), registry.ID(4))
+	equal(t, "biome bits", d.BiomeBits, uint8(3))
+	equal(t, "tag", d.Tags["minecraft:worldgen/biome"]["minecraft:hills"], []registry.ID{1, 3})
+	equal(t, "damage types", d.Reg["minecraft:damage_type"].Custom, []bool(nil))
+	equal(t, "noises", d.Reg["minecraft:worldgen/noise"].Keys, []key.Key{"minecraft:cave", "aaa:bumps"})
+
+	wire, _, err := nbt.DecodeNetwork(biomes.Wire[1])
+	want := nbt.NewCompound().Put("temperature", 1.5).PutBool("has_precipitation", true)
+	if err != nil || !nbt.Equal(wire, want) || !nbt.Equal(biomes.Values[1], want) {
+		t.Errorf("changed biome is %v and %v, want %v (%v)", wire, biomes.Values[1], want, err)
+	}
+}
+
+func TestDatapackPriority(t *testing.T) {
+	low := datapack(map[string]string{
+		"data/minecraft/recipe/stick.json":            `"low"`,
+		"data/minecraft/recipe/chest.json":            `"low"`,
+		"data/minecraft/tags/block/logs.json":         `{"values":["minecraft:creaking_heart"]}`,
+		"data/minecraft/tags/block/mineable/axe.json": `{"values":["minecraft:nowhere"]}`,
+	})
+	high := datapack(map[string]string{
+		"data/minecraft/recipe/chest.json":            `"high"`,
+		"data/minecraft/tags/block/mineable/axe.json": `{"replace":true,"values":["minecraft:air"]}`,
+	})
+	d, warnings, err := loadWith(t, low, high)
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "warnings", warnings, "")
+	stick, _ := d.Files("data/minecraft/recipe/stick.json")
+	chest, _ := d.Files("data/minecraft/recipe/chest.json")
+	equal(t, "recipes", []string{string(stick), string(chest)}, []string{`"low"`, `"high"`})
+	equal(t, "merged tag", d.Tags["minecraft:block"]["minecraft:logs"], []registry.ID{1, 2, 3})
+	equal(t, "replaced tag", d.Tags["minecraft:block"]["minecraft:mineable/axe"], []registry.ID{0})
+}
+
+func TestDatapackProblemsAreReported(t *testing.T) {
+	d, warnings, err := loadWith(t,
+		Datapack{Name: "bare", FS: fstest.MapFS{"data/a/recipe/x.json": {Data: []byte(`{}`)}}},
+		datapack(map[string]string{
+			"data/minecraft/tags/block/logs.json": `{"values":["a:missing"]}`,
+			"data/a/tags/block/broken.json":       `{"values":`,
+			"data/a/recipe/Upper.json":            `{}`,
+		}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{"datapack bare: skipped, pack.mcmeta", "missing entry a:missing", "missing entry #minecraft:logs", "data/a/tags/block/broken.json", "data/a/recipe/Upper.json"} {
+		if !strings.Contains(warnings, part) {
+			t.Errorf("warnings do not name %q:\n%s", part, warnings)
+		}
+	}
+	equal(t, "files", len(d.Dir("data/a/")), 0)
+	if _, ok := d.Tags["minecraft:block"]["minecraft:logs"]; ok {
+		t.Error("a tag with a missing entry must be left out")
+	}
+
+	_, _, err = loadWith(t, datapack(map[string]string{"data/a/worldgen/biome/x.json": `{"a":`}))
+	wantError(t, err, "datapack test", "data/a/worldgen/biome/x.json")
+}
+
+func TestDatapackOverlaysAndFilters(t *testing.T) {
+	p := datapack(map[string]string{
+		"pack.mcmeta": `{
+			"filter": {"block": [{"namespace": "^minecraft$", "path": "^recipe/st"}, {"path": "^worldgen/biome/"}, {"path": "(?!x)"}]},
+			"overlays": {"entries": [
+				{"directory": "old", "formats": [48, 57]},
+				{"directory": "new", "min_format": [129, 1], "max_format": 130},
+				{"directory": "later", "min_format": [129, 2], "max_format": 130},
+				{"directory": "span", "formats": {"min_inclusive": 100, "max_inclusive": 129}},
+				{"directory": "../up", "formats": 129}
+			]}}`,
+		"data/a/recipe/x.json":       `"base"`,
+		"data/a/recipe/y.json":       `"base"`,
+		"old/data/a/recipe/x.json":   `"old"`,
+		"new/data/a/recipe/x.json":   `"new"`,
+		"later/data/a/recipe/x.json": `"later"`,
+		"span/data/a/recipe/z.json":  `"span"`,
+	})
+	d, warnings, err := loadWith(t, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, name := range d.Dir("data/a/") {
+		doc, _ := d.Files(name)
+		got = append(got, strings.TrimPrefix(name, "data/a/recipe/")+string(doc))
+	}
+	equal(t, "files", got, []string{`x.json"new"`, `y.json"base"`, `z.json"span"`})
+	equal(t, "recipes", d.Dir("data/minecraft/recipe/"), []string{"data/minecraft/recipe/chest.json"})
+	equal(t, "biomes", len(d.Reg["minecraft:worldgen/biome"].Keys), 3)
+	for _, part := range []string{"filter ignored", "cannot remove 1 registry entries", `"../up"`} {
+		if !strings.Contains(warnings, part) {
+			t.Errorf("warnings do not name %q:\n%s", part, warnings)
+		}
+	}
+}
+
+type brokenFS struct{ fs.FS }
+
+func (b brokenFS) Open(name string) (fs.File, error) {
+	if strings.HasSuffix(name, "x.json") {
+		return nil, fs.ErrPermission
+	}
+	return b.FS.Open(name)
+}
+
+func TestUnreadableDatapackIsAnError(t *testing.T) {
+	p := datapack(map[string]string{"data/a/recipe/x.json": `{}`})
+	p.FS = brokenFS{p.FS}
+	_, _, err := loadWith(t, p)
+	wantError(t, err, "datapack test", "x.json")
+}
+
+func TestFormatVersions(t *testing.T) {
+	cases := []struct {
+		overlay string
+		version formatVersion
+		want    bool
+	}{
+		{`{"formats": 129}`, formatVersion{129, 1}, true},
+		{`{"formats": 128}`, formatVersion{129, 1}, false},
+		{`{"min_format": 129, "max_format": 129}`, formatVersion{129, 7}, true},
+		{`{"min_format": [129], "max_format": [129, 0]}`, formatVersion{129, 1}, false},
+		{`{"min_format": 128, "max_format": [129, 1]}`, formatVersion{129, 1}, true},
+		{`{"directory": "x"}`, formatVersion{129, 1}, false},
+	}
+	for _, c := range cases {
+		var o overlay
+		if err := json.Unmarshal([]byte(c.overlay), &o); err != nil {
+			t.Fatal(err)
+		}
+		equal(t, c.overlay, o.applies(c.version), c.want)
+	}
+	for _, bad := range []string{`{"min_format": [1, 2, 3]}`, `{"min_format": []}`, `{"min_format": "x"}`, `{"formats": "x"}`, `{"formats": ["x"]}`, `{"formats": {"min_inclusive": "x"}}`} {
+		if json.Unmarshal([]byte(bad), &overlay{}) == nil {
+			t.Errorf("%s was accepted", bad)
+		}
+	}
+	for _, bad := range []string{"", "a", "1.b"} {
+		if _, err := parseFormat(bad); err == nil {
+			t.Errorf("format %q was accepted", bad)
+		}
+	}
+}
+
+func TestNBTFromJSON(t *testing.T) {
+	got, err := nbtFromJSON([]byte(`{"b": true, "a": [1, 2], "long": 3000000000, "d": 1.0, "n": null, "huge": 1e3, "mixed": [1, "x", {"k": 2}, {"": 3}], "none": []}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrap := func(v any) any { return nbt.NewCompound().Put("", v) }
+	want := nbt.NewCompound().Put("b", int8(1)).Put("a", nbt.NewList(nbt.Int, int32(1), int32(2))).Put("long", int64(3000000000)).Put("d", 1.0).Put("huge", 1000.0).
+		Put("mixed", nbt.NewList(nbt.CompoundKind, wrap(int32(1)), wrap("x"), nbt.NewCompound().Put("k", int32(2)), wrap(wrap(int32(3))))).Put("none", nbt.NewList(nbt.End))
+	if !nbt.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	first, _ := got.(*nbt.Compound).At(0)
+	equal(t, "first key", first, "b")
+
+	deep := strings.Repeat("[", 600) + strings.Repeat("]", 600)
+	for _, bad := range []string{"", "{", "[1", `{"a":1} 2`, `{"a"}`, "[null]", "1e999", deep, `{"a":[}`, "[,]"} {
+		if _, err := nbtFromJSON([]byte(bad)); err == nil {
+			t.Errorf("%.20q was accepted", bad)
+		}
+	}
+}
+
+func FuzzNBTFromJSON(f *testing.F) {
+	f.Add([]byte(`{"a":[1,{"":2}],"b":null}`))
+	f.Fuzz(func(t *testing.T, doc []byte) {
+		v, err := nbtFromJSON(doc)
+		if err != nil || v == nil {
+			return
+		}
+		if back, n, err := nbt.DecodeNetwork(nbt.EncodeNetwork(nil, v)); err != nil || n == 0 || back == nil {
+			t.Errorf("%q does not survive: %v", doc, err)
+		}
+	})
+}

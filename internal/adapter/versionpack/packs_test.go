@@ -447,6 +447,74 @@ func TestEntityFieldsMatchGolden(t *testing.T) {
 	})
 }
 
+func TestVanillaFilesConvertToNBT(t *testing.T) {
+	eachPack(t, func(t *testing.T, version string, d *registry.Data) {
+		n := 0
+		for _, path := range d.Dir("data/") {
+			if !strings.HasSuffix(path, ".json") {
+				continue
+			}
+			doc, _ := d.Files(path)
+			if _, err := nbtFromJSON(doc); err != nil {
+				t.Errorf("%s: %v", path, err)
+			}
+			n++
+		}
+		if n < 5000 || len(d.Dir("data/minecraft/recipe/")) < 1000 {
+			t.Errorf("only %d files", n)
+		}
+	})
+}
+
+// sameMeaning ignores number widths and lists that could be arrays, which the client's codecs do not tell apart.
+func sameMeaning(vanilla, converted any) bool {
+	if x, ok := nbt.AsFloat64(vanilla); ok {
+		y, ok := nbt.AsFloat64(converted)
+		return ok && float32(x) == float32(y)
+	}
+	switch v := vanilla.(type) {
+	case *nbt.Compound:
+		c, ok := converted.(*nbt.Compound)
+		if !ok {
+			return false
+		}
+		for k, x := range v.All() {
+			if y, ok := c.Get(k); !ok || !sameMeaning(x, y) {
+				return false
+			}
+		}
+		return true
+	case *nbt.List:
+		l, ok := converted.(*nbt.List)
+		return ok && slices.EqualFunc(v.Items, l.Items, sameMeaning)
+	case []int32:
+		l, ok := converted.(*nbt.List)
+		return ok && slices.EqualFunc(v, l.Items, func(x int32, y any) bool { return x == y })
+	}
+	return nbt.Equal(vanilla, converted)
+}
+
+// Vanilla entries, read as if a datapack had brought them, must mean the same as what Mojang's codecs send.
+func TestConvertedEntriesMatchNetworkData(t *testing.T) {
+	eachPack(t, func(t *testing.T, version string, d *registry.Data) {
+		for name, r := range d.Reg {
+			for id := range r.Wire {
+				path := strings.NewReplacer("minecraft:", "").Replace("data/minecraft/" + string(name) + "/" + string(r.Keys[id]) + ".json")
+				doc, ok := d.Files(path)
+				if !ok {
+					t.Errorf("no file %s", path)
+					continue
+				}
+				got, err := nbtFromJSON(doc)
+				want, _, _ := nbt.DecodeNetwork(r.Wire[id])
+				if err != nil || !sameMeaning(want, got) {
+					t.Errorf("%s: %v\n%s\n%s", path, err, nbt.Format(got), nbt.Format(want))
+				}
+			}
+		}
+	})
+}
+
 func BenchmarkLoad(b *testing.B) {
 	dir := envDir(b, "GOPHER_PACK_DIR")
 	o := Options{Pack: filepath.Join(dir, "26.4.1.gvp"), Bundle: filepath.Join(dir, "26.4.1.gvpd")}
