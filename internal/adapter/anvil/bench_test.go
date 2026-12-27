@@ -3,6 +3,7 @@ package anvil
 import (
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"testing"
 	"time"
 
@@ -101,6 +102,7 @@ func TestFreezeBudget(t *testing.T) {
 	if os.Getenv("GOPHER_PERF") == "" || os.Getenv("GOPHER_REFERENCE") == "" {
 		t.Skip("GOPHER_PERF or GOPHER_REFERENCE is not set")
 	}
+	defer debug.SetGCPercent(debug.SetGCPercent(400)) // that of the server
 	if took := time.Duration(testing.Benchmark(BenchmarkFreeze).NsPerOp()); took > 10*time.Microsecond {
 		t.Errorf("freezing a chunk takes %v", took)
 	}
