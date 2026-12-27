@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,8 +25,10 @@ import (
 	"github.com/sirin-interact/gopher/tools/bots/mini"
 )
 
-func TestWalk(t *testing.T) {
-	join := serve(t, mini.Options{Threshold: 256})
+func TestWalk(t *testing.T) { eachVersion(t, testWalk) }
+
+func testWalk(t *testing.T, o mini.Options) {
+	join := serve(t, o)
 	walker, watcher := mustJoin(t, join, "Walker"), mustJoin(t, join, "Watcher")
 	start := time.Now()
 	if err := walker.WalkTo(soon(t), 5.5, -3.5); err != nil {
@@ -73,9 +76,12 @@ func TestWalkOverObstacles(t *testing.T) {
 	}
 }
 
-func TestBuild(t *testing.T) {
+func TestBuild(t *testing.T) { eachVersion(t, testBuild) }
+
+func testBuild(t *testing.T, o mini.Options) {
 	for _, survival := range []bool{false, true} {
-		b := mustJoin(t, serve(t, mini.Options{Threshold: 256, Survival: survival}), "Steve")
+		o.Survival = survival
+		b := mustJoin(t, serve(t, o), "Steve")
 		if err := b.Give(1, "minecraft:dirt", 3); (err == nil) == survival {
 			t.Errorf("survival %v: a gift ended with %v", survival, err)
 		}
@@ -108,8 +114,11 @@ func TestBuild(t *testing.T) {
 	}
 }
 
-func TestContainer(t *testing.T) {
-	b := mustJoin(t, serve(t, mini.Options{Threshold: 256, Survival: true}), "Steve")
+func TestContainer(t *testing.T) { eachVersion(t, testContainer) }
+
+func testContainer(t *testing.T, o mini.Options) {
+	o.Survival = true
+	b := mustJoin(t, serve(t, o), "Steve")
 	if err := b.Open(soon(t), mini.ChestAt, geom.West); err != nil {
 		t.Fatal(err)
 	}
@@ -234,12 +243,38 @@ func TestViolations(t *testing.T) {
 }
 
 func clientboundID(name string) int32 {
-	for i, n := range layout.Names(layout.Play) {
-		if n == name {
-			return int32(i)
+	id := slices.Index(layout.PacketNames(mini.Newest)["play.clientbound"], name)
+	if id < 0 {
+		panic(name)
+	}
+	return int32(id)
+}
+
+// TestSwings counts what servers hear of the arm. Clients up to 26.2 also tell them when they use an item.
+func TestSwings(t *testing.T) { eachVersion(t, testSwings) }
+
+func testSwings(t *testing.T, o mini.Options) {
+	var swings atomic.Int32
+	o.Seen = func(_ *mini.Player, m in.Message) {
+		if _, ok := m.(in.Swing); ok {
+			swings.Add(1)
 		}
 	}
-	panic(name)
+	b := mustJoin(t, serve(t, o), "Steve")
+	floor := geom.BlockPos{X: 1, Y: mini.Ground - 1, Z: 1}
+	if err := b.Give(0, "minecraft:dirt", 1); err != nil {
+		t.Fatal(err)
+	}
+	want := int32(1)
+	if o.Data.Version.Protocol >= 777 {
+		want = 0
+	}
+	if _, err := b.Place(soon(t), floor, geom.Up); err != nil || swings.Load() != want {
+		t.Errorf("%d swings after placing a block, want %d, %v", swings.Load(), want, err)
+	}
+	if err := b.Dig(soon(t), geom.BlockPos{X: 1, Y: mini.Ground, Z: 1}, geom.Up); err != nil || swings.Load() != want+1 {
+		t.Errorf("%d swings after digging, want %d, %v", swings.Load(), want+1, err)
+	}
 }
 
 func TestKicked(t *testing.T) {
@@ -274,23 +309,34 @@ func TestCommands(t *testing.T) {
 	}
 }
 
-func TestTeleport(t *testing.T) {
+func TestTeleport(t *testing.T) { eachVersion(t, testTeleport) }
+
+// testTeleport leaves it to the server to look at the movement that older clients send after their answer.
+func testTeleport(t *testing.T, o mini.Options) {
 	answers := make(chan in.TeleportDone, 8)
-	o := mini.Options{Threshold: 256, Command: func(p *mini.Player, _ string) {
+	o.Command = func(p *mini.Player, _ string) {
 		p.Pos = geom.Vec3{X: 8.5, Y: 3, Z: 2.5}
 		p.Send(&out.Position{ID: 2, Pos: geom.Vec3{X: 8, Y: 3, Z: 2.5}, Relative: 1})
-	}, Seen: func(_ *mini.Player, m in.Message) {
+	}
+	o.Seen = func(_ *mini.Player, m in.Message) {
 		if m, ok := m.(in.TeleportDone); ok {
 			answers <- m
 		}
-	}}
+	}
 	b := mustJoin(t, serve(t, o), "Steve")
 	if err := b.Command("up"); err != nil {
 		t.Fatal(err)
 	}
 	<-answers
-	if got := <-answers; got.ID != 2 || got.Pos != (geom.Vec3{X: 8.5, Y: 3, Z: 2.5}) {
-		t.Errorf("answered %+v", got)
+	want := in.TeleportDone{ID: 2}
+	if o.Data.Version.Protocol >= 777 {
+		want.Pos = geom.Vec3{X: 8.5, Y: 3, Z: 2.5}
+	}
+	if got := <-answers; got != want {
+		t.Errorf("answered %+v, want %+v", got, want)
+	}
+	if _, err := b.Ping(soon(t)); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -359,8 +405,11 @@ func TestUnansweredQuestions(t *testing.T) {
 	}
 }
 
-func TestAbortedDig(t *testing.T) {
-	b := mustJoin(t, serve(t, mini.Options{Threshold: 256, Survival: true}), "Steve")
+func TestAbortedDig(t *testing.T) { eachVersion(t, testAbortedDig) }
+
+func testAbortedDig(t *testing.T, o mini.Options) {
+	o.Survival = true
+	b := mustJoin(t, serve(t, o), "Steve")
 	stone := geom.BlockPos{X: 1, Y: mini.Ground - 1, Z: 1}
 	short, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
@@ -425,8 +474,11 @@ func TestSettle(t *testing.T) {
 	}
 }
 
-func TestReconfigure(t *testing.T) {
-	b := mustJoin(t, serve(t, mini.Options{Threshold: 256, Command: func(p *mini.Player, _ string) { p.Send(&out.Reconfigure{}) }}), "Steve")
+func TestReconfigure(t *testing.T) { eachVersion(t, testReconfigure) }
+
+func testReconfigure(t *testing.T, o mini.Options) {
+	o.Command = func(p *mini.Player, _ string) { p.Send(&out.Reconfigure{}) }
+	b := mustJoin(t, serve(t, o), "Steve")
 	for i := range int64(2) {
 		if err := b.Command("again"); err != nil {
 			t.Fatal(err)
@@ -441,10 +493,7 @@ func TestReconfigure(t *testing.T) {
 }
 
 func TestJoinOrder(t *testing.T) {
-	game, err := testGame()
-	if err != nil {
-		t.Fatal(err)
-	}
+	game := gameOf(t, mini.Newest)
 	kind := func(want out.Message) func(out.Message) bool {
 		return func(m out.Message) bool { return reflect.TypeOf(m) == reflect.TypeOf(want) }
 	}

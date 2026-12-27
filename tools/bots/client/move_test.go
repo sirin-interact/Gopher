@@ -12,13 +12,14 @@ import (
 
 // Servers disconnect players who send two positions between two ticks.
 func TestLookingSendsNoPosition(t *testing.T) {
-	game, err := NewGame(mini.Data())
+	d := mini.Data(mini.Newest)
+	game, err := NewGame(d)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var sent []string
 	b := &Bot{game: game, state: layout.Play, threshold: -1, options: Options{Record: func(_ string, _ bool, packet []byte) {
-		sent = append(sent, layout.PacketNames()["play.serverbound"][wire.NewReader(packet).VarInt()])
+		sent = append(sent, d.Packets["play.serverbound"][wire.NewReader(packet).VarInt()])
 	}}}
 	b.resetPlay()
 	b.body.sinceSent = positionEvery

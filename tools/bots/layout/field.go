@@ -48,6 +48,32 @@ func slot(registry string) int {
 	return i
 }
 
+// newcomers are the registries that older versions lack, with the first protocol that has them.
+var newcomers = map[key.Key]int32{
+	"minecraft:cat_sound_variant":       mc26_1,
+	"minecraft:chicken_sound_variant":   mc26_1,
+	"minecraft:cow_sound_variant":       mc26_1,
+	"minecraft:pig_sound_variant":       mc26_1,
+	"minecraft:world_clock":             mc26_1,
+	"minecraft:block_transformer":       mc26_3,
+	"minecraft:context_key_set":         mc26_3,
+	"minecraft:command_suggestion_type": mc26_4,
+}
+
+// HasRegistry is false for registries that came after a protocol.
+func HasRegistry(protocol int32, name key.Key) bool { return newcomers[name] <= protocol }
+
+// since is one form from a protocol on and another one before it.
+func since(protocol int32, newer, older field) field {
+	return func(r *Reader) {
+		if r.version.protocol >= protocol {
+			newer(r)
+		} else {
+			older(r)
+		}
+	}
+}
+
 func seq(fields ...field) field {
 	if len(fields) == 1 {
 		return fields[0]
@@ -283,7 +309,7 @@ type bySlot struct {
 func (b *bySlot) bind(d *registry.Data) ([]field, error) {
 	keys := d.Reg[key.MC(b.registry)]
 	if keys == nil {
-		return nil, fmt.Errorf("no registry %s", b.registry)
+		return nil, nil // Bind reports it unless the version is older than the registry
 	}
 	fields := make([]field, len(keys.Keys))
 	for i, k := range keys.Keys {

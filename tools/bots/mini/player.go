@@ -31,6 +31,8 @@ const (
 	fastest        = 1.0 // blocks per move, horizontally
 	chunksFollow   = 13
 	everythingInfo = 0xFF &^ 2
+
+	answersWithPosition = 777 // first protocol in which the answer to a teleport is a single packet
 )
 
 var errCheat = errors.New("impossible for a client")
@@ -56,6 +58,7 @@ type Player struct {
 	digging geom.BlockPos
 	moved   bool  // since the last tick of the client
 	moving  int32 // teleport that the client has not confirmed yet, 0 for none
+	follows bool  // the next packet has the position that belongs to the answer to a teleport
 	failed  error
 }
 
@@ -181,8 +184,18 @@ func (p *Player) leave() {
 
 func (p *Player) handle(ctx context.Context, m in.Message) error {
 	s := p.server
+	if p.follows {
+		p.follows = false
+		if at, ok := m.(in.Move); !ok || !at.HasPos || !at.HasRot || at.OnGround || at.Bumped || at.Pos != p.Pos {
+			return fmt.Errorf("answers a teleport to %v with %+v: %w", p.Pos, m, errCheat)
+		}
+		return p.failed
+	}
 	switch m := m.(type) {
 	case in.TeleportDone:
+		if s.Data.Version.Protocol < answersWithPosition {
+			p.follows, m.Pos = true, p.Pos
+		}
 		if m.Pos != p.Pos {
 			return fmt.Errorf("answers a teleport to %v with %v: %w", p.Pos, m.Pos, errCheat)
 		}

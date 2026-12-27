@@ -44,8 +44,17 @@ func encoder(t testing.TB, d *registry.Data) *codec.Codec {
 	return c
 }
 
-func TestMessages(t *testing.T) {
-	d := mini.Data()
+// eachVersion runs a test with the small data of every version.
+func eachVersion(t *testing.T, test func(*testing.T, *registry.Data)) {
+	for _, protocol := range layout.Protocols() {
+		d := mini.Data(protocol)
+		t.Run(d.Version.Name, func(t *testing.T) { test(t, d) })
+	}
+}
+
+func TestMessages(t *testing.T) { eachVersion(t, testMessages) }
+
+func testMessages(t *testing.T, d *registry.Data) {
 	r, c := reader(t, d), encoder(t, d)
 	styled := text.Text{Value: nbt.NewCompound().Put("translate", "chat.type.text").Put("bold", int8(1)).Put("extra", nbt.NewList(nbt.String, "a"))}
 	for _, m := range []out.Message{
@@ -58,6 +67,11 @@ func TestMessages(t *testing.T) {
 		&out.PlayerInfo{Mask: 0xFF, Entries: []out.InfoEntry{{Name: "a", Shown: &styled, Properties: []out.Property{{Name: "n", Value: "v", Signature: "s"}}}}},
 		&out.Team{Name: "t", Title: styled, Prefix: styled, Suffix: styled, Color: 3, Members: []string{"a"}},
 		&out.Title{Title: &styled, Subtitle: &styled, Times: true, In: 1, Stay: 2, Out: 3},
+		&out.Time{Game: 1, Clocks: []out.Clock{{ID: d.ID("minecraft:world_clock", "minecraft:overworld"), Ticks: 6000, Rate: 1}}},
+		&out.Animation{ID: 1, Code: out.SwingOff},
+		&out.Explosion{Radius: 1, Knock: &geom.Vec3{Y: 1}, Particle: registry.None, Sound: registry.None},
+		&out.Particles{Type: 1, Count: 3},
+		&out.Light{SkyMask: []uint64{2}, GlowEmpty: []uint64{1 << 25}, Sky: [][]byte{make([]byte, 2048)}},
 		&out.Commands{Nodes: []out.CommandNode{{Redirect: -1, Children: []int32{1}}, {Kind: 2, Name: "n", Redirect: 0, Executable: true, AskServer: true,
 			Parser: out.Parser{Type: "minecraft:entity", Flags: 3}}}},
 	} {
@@ -79,9 +93,7 @@ func TestMessages(t *testing.T) {
 }
 
 func TestRefused(t *testing.T) {
-	r := reader(t, mini.Data())
-	names := layout.Names(layout.Play)
-	for _, c := range []struct{ name, body, why string }{
+	refused(t, mini.Newest, []refusal{
 		{"set_player_inventory", "00 01 00 00 00", "invalid item"},
 		{"set_player_inventory", "00 01 01 02 00 02 07 02 08", "same component twice"},
 		{"set_player_inventory", "00 01 7f 00 00", "outside of its registry"},
@@ -103,7 +115,25 @@ func TestRefused(t *testing.T) {
 		{"move_entity_pos", "01 fe ff ff ff 0f 01", "out of range"},
 		{"level_event", "000007d2" + strings.Repeat("00", 13), "no event"},
 		{"entity_event", "00000001 04", "no event"},
-	} {
+	})
+	refused(t, 776, []refusal{
+		{"respawn", "00 13" + hex.EncodeToString([]byte("minecraft:overworld")) + "0000000000000000 04 ff 00 00 00 00 00 00", "out of range"},
+		{"respawn", "00 13" + hex.EncodeToString([]byte("minecraft:overworld")) + "0000000000000000 00 fe 00 00 00 00 00 00", "out of range"},
+		{"animate", "01 01", "out of range"},
+		{"light_update", "00 00 01 0000000000000000 00 00 00 00 00", "out of range"},
+		{"light_update", "00 00 01 0000000000000001 00 01 0000000000000001 00 01 0000", "out of range"},
+		{"commands", "02 00 01 01 16 00 01 61 00 00 03 61 3a 62 00", "invalid command tree"},
+	})
+	refused(t, 774, []refusal{{"set_player_team", "01 61 02 080000 00 00 00 16 080000 080000", "out of range"}, {"set_time", strings.Repeat("00", 16) + "02", "out of range"}})
+}
+
+type refusal struct{ name, body, why string }
+
+func refused(t *testing.T, protocol int32, cases []refusal) {
+	t.Helper()
+	r := reader(t, mini.Data(protocol))
+	names := layout.PacketNames(protocol)["play.clientbound"]
+	for _, c := range cases {
 		body, err := hex.DecodeString(strings.ReplaceAll(c.body, " ", ""))
 		if err != nil {
 			t.Fatal(err)
@@ -158,8 +188,9 @@ func readChunk(r *layout.Reader, packet []byte, dim layout.Dimension) (*layout.C
 	return c, r.Close()
 }
 
-func TestChunk(t *testing.T) {
-	d := mini.Data()
+func TestChunk(t *testing.T) { eachVersion(t, testChunk) }
+
+func testChunk(t *testing.T, d *registry.Data) {
 	r := reader(t, d)
 	packet, dim, want := chunk(t, d)
 	c, err := readChunk(r, packet, dim)
@@ -193,26 +224,34 @@ func TestChunk(t *testing.T) {
 }
 
 // TestPalettes reads a chunk of one section that is empty except for the containers of the test.
-func TestPalettes(t *testing.T) {
-	r := reader(t, mini.Data())
+func TestPalettes(t *testing.T) { eachVersion(t, testPalettes) }
+
+func testPalettes(t *testing.T, d *registry.Data) {
+	r := reader(t, d)
 	const air, oneBiome = "\x00\x00", "\x00\x00"
-	cells := func(bits int) string { return strings.Repeat("\x00", (4096+64/bits-1)/(64/bits)*8) }
+	words := func(cells, bits int) string { return strings.Repeat("\x00", (cells+64/bits-1)/(64/bits)*8) }
+	cells := func(bits int) string { return words(4096, bits) }
+	climates := func(bits int) string { return words(d.BiomeSize, bits) }
+	counts := "\x00\x00\x00\x00"
+	if d.Version.Protocol == 774 {
+		counts = counts[2:]
+	}
 	for _, c := range []struct {
 		name, containers, why string
 		biomes                int
 	}{
 		{"single values", air + oneBiome, "", 2},
-		{"palettes", "\x04\x01\x00" + cells(4) + "\x01\x02\x00\x01" + cells(1), "", 2},
-		{"direct values", "\x10" + cells(16) + "\x09" + cells(1), "", 2},
+		{"palettes", "\x04\x01\x00" + cells(4) + "\x01\x02\x00\x01" + climates(1), "", 2},
+		{"direct values", "\x10" + cells(3) + "\x09" + climates(1), "", 2},
 		{"empty palette of blocks", "\x04\x00" + cells(4) + oneBiome, "an empty palette", 2},
-		{"empty palette of biomes", air + "\x01\x00" + cells(1), "an empty palette", 2},
-		{"direct values of the only biome", air + "\x09" + cells(1), "there is only one", 1},
+		{"empty palette of biomes", air + "\x01\x00" + climates(1), "an empty palette", 2},
+		{"direct values of the only biome", air + "\x09" + climates(1), "there is only one", 1},
 		{"narrow palette", "\x03\x01\x00" + cells(3) + oneBiome, "a palette of 3 bits", 2},
 		{"cell outside of the palette", "\x04\x01\x00\x10" + cells(4)[1:] + oneBiome, "the highest value is 0", 2},
 	} {
 		r.Learn("minecraft:worldgen/biome", c.biomes)
 		var w wire.Writer
-		w.VarInt(int32(slices.Index(layout.Names(layout.Play), "level_chunk_with_light")))
+		w.VarInt(int32(slices.Index(d.Packets["play.clientbound"], "level_chunk_with_light")))
 		w.Raw(make([]byte, 8))
 		w.VarInt(3)
 		for _, kind := range []int32{1, 4, 5} {
@@ -220,7 +259,7 @@ func TestPalettes(t *testing.T) {
 			w.VarInt(22)
 			w.Raw(make([]byte, 22*8))
 		}
-		w.String("\x00\x00\x00\x00" + c.containers)
+		w.String(counts + c.containers)
 		w.Raw(make([]byte, 7))
 		_, err := readChunk(r, w.B, layout.Dimension{Sections: 1})
 		if c.why == "" && err != nil || c.why != "" && (err == nil || !strings.Contains(err.Error(), c.why)) {
@@ -234,7 +273,8 @@ func TestBind(t *testing.T) {
 		want   string
 		change func(*registry.Data)
 	}{
-		{"has protocol 777", func(d *registry.Data) { d.Version.Protocol = 777 }},
+		{"has protocol 778", func(d *registry.Data) { d.Version.Protocol = 778 }},
+		{"packets of", func(d *registry.Data) { d.Version.Protocol = 777 }},
 		{"packets of play.clientbound differ", func(d *registry.Data) { d.Packets["play.clientbound"][5] = "x" }},
 		{"no registry minecraft:menu", func(d *registry.Data) { delete(d.Reg, "minecraft:menu") }},
 		{"no layout of minecraft:shiny in data_component_type", func(d *registry.Data) {
@@ -244,7 +284,7 @@ func TestBind(t *testing.T) {
 		{"no numbers of the events", func(d *registry.Data) { d.LevelEvents = nil }},
 		{"no layout of the entity data type mood", func(d *registry.Data) { d.Enums["EntityDataSerializer"] = []string{"mood"} }},
 	} {
-		d := mini.Data()
+		d := mini.Data(mini.Newest)
 		c.change(d)
 		if _, err := layout.Bind(d); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("got %v, want %q", err, c.want)
@@ -252,8 +292,9 @@ func TestBind(t *testing.T) {
 	}
 }
 
-func TestChecksDoNotAllocate(t *testing.T) {
-	d := mini.Data()
+func TestChecksDoNotAllocate(t *testing.T) { eachVersion(t, testAllocations) }
+
+func testAllocations(t *testing.T, d *registry.Data) {
 	r, c := reader(t, d), encoder(t, d)
 	for _, m := range []out.Message{&out.EntityMove{ID: 1, HasPos: true, HasRot: true}, &out.EntityHead{ID: 1}, &out.EntitySync{ID: 1}, &out.EntityVelocity{ID: 1},
 		&out.BlockChange{State: 1}, &out.SectionChange{Cells: []out.Cell{{State: 1}, {Index: 1}}}, &out.KeepAlive{}} {
@@ -268,7 +309,7 @@ func TestChecksDoNotAllocate(t *testing.T) {
 }
 
 func BenchmarkCheckMove(b *testing.B) {
-	d := mini.Data()
+	d := mini.Data(mini.Newest)
 	r := reader(b, d)
 	p, err := encoder(b, d).Append(nil, &out.EntityMove{ID: 300, HasPos: true, HasRot: true})
 	if err != nil {
@@ -281,7 +322,7 @@ func BenchmarkCheckMove(b *testing.B) {
 }
 
 func BenchmarkReadChunk(b *testing.B) {
-	d := mini.Data()
+	d := mini.Data(mini.Newest)
 	r := reader(b, d)
 	p, dim, _ := chunk(b, d)
 	b.ReportAllocs()
@@ -293,15 +334,22 @@ func BenchmarkReadChunk(b *testing.B) {
 }
 
 func FuzzCheck(f *testing.F) {
-	d := mini.Data()
-	r := reader(f, d)
-	p, dim, _ := chunk(f, d)
-	f.Add(uint8(layout.Play), p)
-	f.Add(uint8(layout.Login), []byte{2, 1})
-	f.Fuzz(func(_ *testing.T, state uint8, packet []byte) {
-		s := layout.State(state % 3)
-		if id, err := r.Check(s, packet); err == nil && s == layout.Play && layout.Names(s)[id] == "level_chunk_with_light" {
-			readChunk(r, packet, dim)
+	var readers []*layout.Reader
+	var extent layout.Dimension
+	chunks := map[*layout.Reader]int{}
+	for i, protocol := range layout.Protocols() {
+		d := mini.Data(protocol)
+		r := reader(f, d)
+		p, dim, _ := chunk(f, d)
+		readers, extent = append(readers, r), dim
+		chunks[r] = slices.Index(d.Packets["play.clientbound"], "level_chunk_with_light")
+		f.Add(uint8(i), uint8(layout.Play), p)
+		f.Add(uint8(i), uint8(layout.Login), []byte{2, 1})
+	}
+	f.Fuzz(func(_ *testing.T, version, state uint8, packet []byte) {
+		s, r := layout.State(state%3), readers[int(version)%len(readers)]
+		if id, err := r.Check(s, packet); err == nil && s == layout.Play && int(id) == chunks[r] {
+			readChunk(r, packet, extent)
 		}
 	})
 }
