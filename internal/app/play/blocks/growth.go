@@ -1,6 +1,8 @@
 package blocks
 
 import (
+	"strings"
+
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -424,8 +426,35 @@ func (l *level) growSapling(p pos, s state, by Player) {
 		l.set(p, t.With(s, block.Stage, 1), rigid)
 		return
 	}
-	info := &l.b.data.Blocks[t.Block(s)]
-	l.growTree(p, s, treesOf(info.Key), by)
+	l.growAnyTree(p, s, by)
+}
+
+// growAnyTree looks for four saplings in a square first.
+func (l *level) growAnyTree(p pos, s state, by Player) {
+	kinds := saplings[key.Key(strings.TrimPrefix(string(l.b.data.Blocks[l.b.table.Block(s)].Key), "minecraft:"))]
+	for x := int32(0); x >= -1 && len(kinds.square) > 0; x-- {
+		for z := int32(0); z >= -1; z-- {
+			square := l.square(block.Add(p, x, 0, z), s)
+			if square != nil && l.growTree(square, s, kinds.square, by) {
+				return
+			}
+		}
+	}
+	l.growTree([]pos{p}, s, kinds.alone, by)
+}
+
+func (l *level) square(corner pos, s state) []pos {
+	places := make([]pos, 0, 4)
+	for x := range int32(2) {
+		for z := range int32(2) {
+			at := block.Add(corner, x, 0, z)
+			if l.kind(l.get(at)) != l.kind(s) {
+				return nil
+			}
+			places = append(places, at)
+		}
+	}
+	return places
 }
 
 func feedSapling(l *level, p pos, s state, by Player) bool {
@@ -472,24 +501,31 @@ func randomMushroom(l *level, p pos, s state) {
 
 func feedMushroom(l *level, p pos, s state, by Player) bool {
 	if f := l.kind(s).feature; f != "" && l.chance(0.4) {
-		l.growTree(p, s, []key.Key{f}, by)
+		l.growTree([]pos{p}, s, []key.Key{f}, by)
 	}
 	return true
 }
 
-// growTree replaces a sapling, or four of them, by one of the given features.
-func (l *level) growTree(p pos, s state, features []key.Key, by Player) bool {
+// growTree replaces one or four saplings by one of the given features. The first place is the corner of the trunk.
+func (l *level) growTree(places []pos, s state, features []key.Key, by Player) bool {
 	if l.b.env.Flora == nil || len(features) == 0 {
 		return false
 	}
-	feature := features[l.b.rand.IntN(len(features))]
-	l.world.Set(p, block.Air)
-	changes, ok := l.b.env.Flora.Grow(l.Level, feature, p, l.b.rand)
-	l.world.Set(p, s)
-	if !ok || !l.b.env.Listener.Growing(l.place(p, s), &changes, by) || l.get(p) != s {
+	was := make([]state, len(places))
+	for i, p := range places {
+		was[i] = l.get(p)
+		l.world.Set(p, block.Air)
+	}
+	changes, ok := l.b.env.Flora.Grow(l.Level, features[l.b.rand.IntN(len(features))], places[0], l.b.rand)
+	for i, p := range places {
+		l.world.Set(p, was[i])
+	}
+	if !ok || !l.b.env.Listener.Growing(l.place(places[0], s), &changes, by) || l.get(places[0]) != was[0] {
 		return false
 	}
-	l.set(p, block.Air, rigid)
+	for _, p := range places {
+		l.set(p, block.Air, rigid)
+	}
 	for _, c := range changes {
 		l.set(c.Pos, c.State, notify)
 	}

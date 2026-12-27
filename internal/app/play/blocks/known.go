@@ -20,8 +20,8 @@ type known struct {
 	cauldron, waterCauldron, lavaCauldron, snowyPot           state
 	pistonEntity                                              registry.ID
 
-	flint, fireCharge, boneMeal, eye, shears, glowstone              registry.ID
-	bucket, waterBucket, lavaBucket, snowBucket, bottle, honeyBottle registry.ID
+	flint, fireCharge, boneMeal, eye, shears, glowstone, ink, glowInk registry.ID
+	bucket, waterBucket, lavaBucket, snowBucket, bottle, honeyBottle  registry.ID
 
 	falling, primed registry.ID
 
@@ -62,7 +62,7 @@ func (b *Blocks) findKnown() error {
 		return errors.New("no water or no lava")
 	}
 	for name, at := range map[string]*registry.ID{
-		"flint_and_steel": &k.flint, "fire_charge": &k.fireCharge, "bone_meal": &k.boneMeal, "ender_eye": &k.eye, "bucket": &k.bucket,
+		"flint_and_steel": &k.flint, "ink_sac": &k.ink, "glow_ink_sac": &k.glowInk, "fire_charge": &k.fireCharge, "bone_meal": &k.boneMeal, "ender_eye": &k.eye, "bucket": &k.bucket,
 		"water_bucket": &k.waterBucket, "lava_bucket": &k.lavaBucket, "powder_snow_bucket": &k.snowBucket, "glass_bottle": &k.bottle,
 		"honey_bottle": &k.honeyBottle, "glowstone": &k.glowstone, "shears": &k.shears,
 	} {
@@ -70,6 +70,9 @@ func (b *Blocks) findKnown() error {
 	}
 	k.falling, k.primed = b.data.ID("minecraft:entity_type", "minecraft:falling_block"), b.data.ID("minecraft:entity_type", "minecraft:tnt")
 	k.pistonEntity = b.data.ID("minecraft:block_entity_type", "minecraft:piston")
+	for _, name := range b.data.Enums["DyeColor"] {
+		b.dyes = append(b.dyes, strings.ToLower(name))
+	}
 	if biomes := b.data.Reg["minecraft:worldgen/biome"]; biomes != nil {
 		k.biomes = make([]climate, len(biomes.Values))
 		for i, values := range biomes.Values {

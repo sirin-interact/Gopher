@@ -25,6 +25,7 @@ type messages struct {
 
 // sounds are numbers of the version. soundNames has an entry for every field.
 type sounds struct {
+	SignWaxFail, GlowInk, Ink, Dye                                                                               registry.ID
 	LeverClick, TripwireAttach, TripwireDetach, TripwireClickOn, TripwireClickOff, ComparatorClick, PistonExtend registry.ID
 	PistonContract, FireExtinguish, CandleExtinguish, BottleFill, BottleEmpty, BucketFill, BucketEmpty           registry.ID
 	BucketFillLava, BucketEmptyLava, BucketFillSnow, BucketEmptySnow, FlintUse, ChargeUse, AnchorCharge          registry.ID
@@ -35,6 +36,7 @@ type sounds struct {
 }
 
 var soundNames = map[string]string{
+	"SignWaxFail": "block.sign.waxed_interact_fail", "GlowInk": "item.glow_ink_sac.use", "Ink": "item.ink_sac.use", "Dye": "item.dye.use",
 	"LeverClick": "block.lever.click", "TripwireAttach": "block.tripwire.attach", "TripwireDetach": "block.tripwire.detach",
 	"TripwireClickOn": "block.tripwire.click_on", "TripwireClickOff": "block.tripwire.click_off", "ComparatorClick": "block.comparator.click",
 	"PistonExtend": "block.piston.extend", "PistonContract": "block.piston.contract", "FireExtinguish": "block.fire.extinguish", "CandleExtinguish": "block.candle.extinguish", "BottleFill": "item.bottle.fill",

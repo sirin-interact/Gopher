@@ -95,7 +95,7 @@ func feedNetherrack(l *level, p pos, s state, by Player) bool {
 
 func feedAzalea(l *level, p pos, s state, by Player) bool {
 	if l.chance(0.45) {
-		l.growTree(p, s, treesOf(l.b.data.Blocks[l.b.table.Block(s)].Key), by)
+		l.growAnyTree(p, s, by)
 	}
 	return true
 }

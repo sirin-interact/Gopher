@@ -327,6 +327,7 @@ type crowd struct {
 	blasts  int
 	hatched []key.Key
 	shots   int
+	portals int
 }
 
 func (c *crowd) Describe(e *entity.Entity) Being {
@@ -366,10 +367,11 @@ func (c *crowd) Hurt(_ *entity.Entity, damage key.Key, amount float32, _ *entity
 	}
 	c.hurt[damage] += amount
 }
-func (*crowd) Ignite(*entity.Entity, int32)    {}
-func (*crowd) Douse(*entity.Entity) bool       { return false }
-func (*crowd) Wither(*entity.Entity, int32)    {}
-func (*crowd) Fling(*entity.Entity, geom.Face) {}
+func (*crowd) Ignite(*entity.Entity, int32)     {}
+func (c *crowd) InPortal(*entity.Entity, Place) { c.portals++ }
+func (*crowd) Douse(*entity.Entity) bool        { return false }
+func (*crowd) Wither(*entity.Entity, int32)     {}
+func (*crowd) Fling(*entity.Entity, geom.Face)  {}
 
 func (c *crowd) Push(e *entity.Entity, v geom.Vec3) {
 	e.Body.Vel = geom.Vec3{X: e.Body.Vel.X + v.X, Y: e.Body.Vel.Y + v.Y, Z: e.Body.Vel.Z + v.Z}

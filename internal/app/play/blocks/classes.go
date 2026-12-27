@@ -49,7 +49,7 @@ var (
 	chestLike = behavior{place: placeChest, shape: shapeChest, event: silentEvent, traits: chest}
 	oven      = behavior{place: placeToward, run: runMachine}
 
-	standingSign = behavior{place: placeRotated, stands: onSolid, needs: below, traits: sign}
+	standingSign = signing(behavior{place: placeRotated, stands: onSolid, needs: below, traits: sign})
 	wallHead     = behavior{place: placeAtWall, traits: skull | onWallForm}
 	standingHead = behavior{place: placeRotated, traits: skull}
 )
@@ -57,6 +57,11 @@ var (
 // with returns a copy of a behaviour that has something more.
 func with(b behavior, change func(*behavior)) behavior {
 	change(&b)
+	return b
+}
+
+func signing(b behavior) behavior {
+	b.entity, b.read, b.followed, b.use, b.useWith = newSign, readSign, followSign, useSign, useSignWith
 	return b
 }
 
@@ -215,8 +220,8 @@ var classes = map[string]behavior{
 	"SoulFireBlock":     with(flame, func(b *behavior) { b.stands, b.shape = soulFireBurns, nil }),
 	"LiquidBlock":       {placed: placedFluid, update: updateFluid, shape: shapeFluid, traits: liquid},
 	"BubbleColumnBlock": {stands: bubblesStand, needs: above, shape: shapeBubbles, tick: tickBubbles, traits: bubbles},
-	"NetherPortalBlock": {shape: shapePortal, traits: portal},
-	"EndPortalBlock":    at(inert, portal), "EndGatewayBlock": at(inert, portal),
+	"NetherPortalBlock": {shape: shapePortal, inside: insidePortal, traits: portal},
+	"EndPortalBlock":    {inside: insidePortal, traits: portal}, "EndGatewayBlock": {inside: insidePortal, traits: portal},
 	"EndPortalFrameBlock": {place: placeToward, measure: frameMeasure, traits: portalFrameBlock},
 
 	// Falling blocks.
@@ -315,9 +320,9 @@ var classes = map[string]behavior{
 
 	// Signs, banners and heads.
 	"StandingSignBlock": standingSign, "BannerBlock": {place: placeRotated, stands: onSolid, needs: below},
-	"WallSignBlock":           {place: placeAtWall, stands: onSolidWall, traits: sign | onWallForm},
-	"CeilingHangingSignBlock": {place: placeHangingSign, stands: underHold, traits: sign | ceilingForm},
-	"WallHangingSignBlock":    {place: placeWallHangingSign, traits: sign | onWallForm},
+	"WallSignBlock":           signing(behavior{place: placeAtWall, stands: onSolidWall, traits: sign | onWallForm}),
+	"CeilingHangingSignBlock": signing(behavior{place: placeHangingSign, stands: underHold, traits: sign | ceilingForm}),
+	"WallHangingSignBlock":    signing(behavior{place: placeWallHangingSign, traits: sign | onWallForm}),
 	"WallBannerBlock":         {place: placeAtWall, stands: onSolidWall, traits: onWallForm},
 	"SkullBlock":              standingHead, "PlayerHeadBlock": standingHead, "WitherSkullBlock": standingHead,
 	"WallSkullBlock": wallHead, "PlayerWallHeadBlock": wallHead, "PiglinWallSkullBlock": wallHead, "WitherWallSkullBlock": wallHead,

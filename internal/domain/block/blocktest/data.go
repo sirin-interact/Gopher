@@ -72,6 +72,7 @@ poppy FlowerBlock none push=2 burns=60/100
 dead_bush DryVegetationBlock none push=2 replaceable
 brown_mushroom MushroomBlock none push=2 random
 oak_sapling SaplingBlock none push=2 random stage:0-1
+spruce_sapling SaplingBlock none push=2 random stage:0-1
 wheat CropBlock none push=2 random item=wheat_seeds age:0-7
 beetroots BeetrootBlock none push=2 random item=beetroot_seeds age:0-3
 nether_wart NetherWartBlock none push=2 random age:0-3
@@ -556,7 +557,7 @@ func addBlocks(d *registry.Data) {
 		}
 	}
 	items = append(items, "bucket", "water_bucket", "lava_bucket", "powder_snow_bucket", "flint_and_steel", "fire_charge", "bone_meal", "shears", "glass_bottle",
-		"honey_bottle", "potion", "ender_eye", "diamond_pickaxe", "iron_axe", "apple")
+		"honey_bottle", "potion", "ender_eye", "ink_sac", "glow_ink_sac", "red_dye", "honeycomb", "diamond_pickaxe", "iron_axe", "apple")
 	Register(d, "block", names...)
 	r := Register(d, "item", items...)
 	Register(d, "block_entity_type", entities...)
@@ -586,6 +587,9 @@ func addBlocks(d *registry.Data) {
 	}
 	d.Blocks[d.ID("minecraft:block", "minecraft:kelp")].Extra["growPerTickProbability"] = 0.14
 	d.Items[d.ID("minecraft:item", "minecraft:iron_axe")].Transformer = "axe"
+	d.Items[d.ID("minecraft:item", "minecraft:honeycomb")].Transformer = "honeycomb"
+	d.Enums["DyeColor"] = []string{"WHITE", "RED"}
+	d.Items[d.ID("minecraft:item", "minecraft:red_dye")].Dye = 1
 	var changes []registry.BlockChange
 	for i, name := range []key.Key{"minecraft:exposed_copper", "minecraft:weathered_copper", "minecraft:oxidized_copper"} {
 		young := []key.Key{"minecraft:copper_block", "minecraft:exposed_copper", "minecraft:weathered_copper"}[i]

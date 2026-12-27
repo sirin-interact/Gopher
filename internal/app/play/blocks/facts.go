@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -75,20 +76,38 @@ func (b *Blocks) learnBeings() {
 	}
 }
 
-// treesOf returns the features a sapling may become when it stands alone.
-func treesOf(sapling key.Key) []key.Key {
-	return map[key.Key][]key.Key{
-		"minecraft:oak_sapling":        {"minecraft:oak", "minecraft:oak", "minecraft:oak", "minecraft:oak", "minecraft:oak", "minecraft:oak", "minecraft:oak", "minecraft:oak", "minecraft:oak", "minecraft:fancy_oak"},
-		"minecraft:spruce_sapling":     {"minecraft:spruce"},
-		"minecraft:birch_sapling":      {"minecraft:birch"},
-		"minecraft:jungle_sapling":     {"minecraft:jungle_tree_no_vine"},
-		"minecraft:acacia_sapling":     {"minecraft:acacia"},
-		"minecraft:cherry_sapling":     {"minecraft:cherry"},
-		"minecraft:azalea":             {"minecraft:azalea_tree"},
-		"minecraft:flowering_azalea":   {"minecraft:azalea_tree"},
-		"minecraft:mangrove_propagule": {"minecraft:mangrove", "minecraft:tall_mangrove"},
-		"minecraft:poplar_sapling":     {"minecraft:red_poplar", "minecraft:orange_poplar", "minecraft:yellow_poplar"},
-	}[sapling]
+// trees are the features a sapling may become. Those of square need four saplings.
+type trees struct{ alone, square []key.Key }
+
+const nine = 9 // of ten oaks are plain ones
+
+var saplings = map[key.Key]trees{
+	"oak_sapling":        {alone: append(slices.Repeat([]key.Key{"minecraft:oak"}, nine), "minecraft:fancy_oak")},
+	"spruce_sapling":     {alone: []key.Key{"minecraft:spruce"}, square: []key.Key{"minecraft:mega_spruce", "minecraft:mega_pine"}},
+	"birch_sapling":      {alone: []key.Key{"minecraft:birch"}},
+	"jungle_sapling":     {alone: []key.Key{"minecraft:jungle_tree_no_vine"}, square: []key.Key{"minecraft:mega_jungle_tree"}},
+	"acacia_sapling":     {alone: []key.Key{"minecraft:acacia"}},
+	"cherry_sapling":     {alone: []key.Key{"minecraft:cherry"}},
+	"dark_oak_sapling":   {square: []key.Key{"minecraft:dark_oak"}},
+	"pale_oak_sapling":   {square: []key.Key{"minecraft:pale_oak_bonemeal"}},
+	"azalea":             {alone: []key.Key{"minecraft:azalea_tree"}},
+	"flowering_azalea":   {alone: []key.Key{"minecraft:azalea_tree"}},
+	"mangrove_propagule": {alone: []key.Key{"minecraft:mangrove", "minecraft:tall_mangrove"}},
+	"poplar_sapling":     {alone: []key.Key{"minecraft:red_poplar", "minecraft:orange_poplar", "minecraft:yellow_poplar"}},
+}
+
+// Plants returns the features that saplings, mushrooms and fungi of a version become.
+func Plants(d *registry.Data) (list []key.Key) {
+	for i := range d.Blocks {
+		b := &d.Blocks[i]
+		kinds := saplings[key.Key(strings.TrimPrefix(string(b.Key), "minecraft:"))]
+		list = append(append(list, kinds.alone...), kinds.square...)
+		if f, ok := b.Extra["feature"].(string); ok && b.Class != "BonemealableFeaturePlacerBlock" {
+			list = append(list, key.Key(f))
+		}
+	}
+	slices.Sort(list)
+	return slices.Compact(list)
 }
 
 // orientations are the words of crafters and jigsaws: front, then top.

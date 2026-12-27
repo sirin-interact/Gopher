@@ -91,6 +91,7 @@ type Window struct {
 	Kind WindowKind
 	// Entities holds the block entity, and for double chests both, the one of the first rows first.
 	Entities [2]*world.BlockEntity
+	Front    bool // the side of a sign
 }
 
 type WindowKind uint8

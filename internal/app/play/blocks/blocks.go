@@ -111,6 +111,8 @@ type Beings interface {
 	// the stack, and false when this kind has nothing to do here.
 	Dispense(at Place, way geom.Face, kind string, s item.Stack, how *registry.Dispense) (item.Stack, bool)
 
+	// InPortal tells that an entity is inside of a portal block.
+	InPortal(e *entity.Entity, at Place)
 	PlayerNear(l *tick.Level, at geom.Vec3, distance float64) bool
 	// Blasted shows an explosion to the players near. pushed holds what it did to the speed of everybody.
 	Blasted(l *tick.Level, m *out.Explosion, pushed map[entity.ID]geom.Vec3)
@@ -196,7 +198,8 @@ type Blocks struct {
 	buds                 [4]state // of amethyst, the smallest first
 	meadow               []state  // flowers that sprout from bone meal
 	older                []registry.ID
-	agedness             []uint8 // of copper, 1 for new, 0 for everything else
+	agedness             []uint8  // of copper, 1 for new, 0 for everything else
+	dyes                 []string // names of the colors
 	vegetation           block.Set
 	snow                 block.Set
 	small, large         registry.ID // particles of explosions
