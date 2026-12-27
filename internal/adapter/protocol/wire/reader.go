@@ -148,25 +148,22 @@ func (r *Reader) Count(limit, minSize int) int {
 
 // String reads text of at most limit UTF-16 units.
 func (r *Reader) String(limit int) string {
-	b := r.Take(r.Len(3 * limit))
-	if len(b) > limit && utf16Len(b) > limit {
+	s := string(r.Take(r.Len(3 * limit)))
+	if !utf8.ValidString(s) {
+		s = strings.ToValidUTF8(s, "\uFFFD")
+	}
+	if len(s) > limit && UTF16Len(s) > limit {
 		r.Fail(ErrTooLong)
 		return ""
-	}
-	s := string(b)
-	if !utf8.ValidString(s) {
-		return strings.ToValidUTF8(s, "\uFFFD")
 	}
 	return s
 }
 
-func utf16Len(b []byte) int {
+// UTF16Len counts the UTF-16 units of s, an invalid byte as one.
+func UTF16Len(s string) int {
 	n := 0
-	for _, c := range b {
-		if c&0xC0 != 0x80 {
-			n++
-		}
-		if c >= 0xF0 {
+	for _, r := range s {
+		if n++; r > 0xFFFF {
 			n++
 		}
 	}
@@ -197,16 +194,22 @@ func (r *Reader) BlockPos() (x, y, z int32) {
 
 func (r *Reader) Angle() float32 { return float32(r.I8()) * 360 / 256 }
 
-// NBT reads a nameless value. A single end tag yields nil.
+// NBT reads a nameless value of at most nbt.MaxSize. A single end tag yields nil.
 func (r *Reader) NBT() any {
+	v, _ := r.SizedNBT(nbt.MaxSize)
+	return v
+}
+
+// SizedNBT also returns the size, which must not exceed limit.
+func (r *Reader) SizedNBT(limit int) (v any, size int) {
 	if r.err != nil {
-		return nil
+		return nil, 0
 	}
-	v, n, err := nbt.DecodeNetwork(r.buf[r.pos:])
+	v, n, size, err := nbt.DecodeUntrusted(r.buf[r.pos:], limit)
 	if err != nil {
 		r.Fail(err)
-		return nil
+		return nil, size
 	}
 	r.pos += n
-	return v
+	return v, size
 }

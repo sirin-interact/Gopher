@@ -84,6 +84,42 @@ func TestDepthLimit(t *testing.T) {
 	if r.Skip(CompoundKind); !errors.Is(r.Err(), ErrDepth) {
 		t.Fatalf("skip: %v", r.Err())
 	}
+	nested := func(lists int) []byte {
+		b := bytes.Repeat([]byte{byte(ListKind), 0, 0, 0, 1}, lists)
+		return append(append([]byte{byte(ListKind)}, b...), byte(Byte), 0, 0, 0, 1, 7)
+	}
+	if _, _, err := DecodeNetwork(nested(MaxDepth - 1)); err != nil {
+		t.Errorf("%d lists: %v", MaxDepth, err)
+	}
+	if _, _, err := DecodeNetwork(nested(MaxDepth)); !errors.Is(err, ErrDepth) {
+		t.Errorf("%d lists: %v", MaxDepth+1, err)
+	}
+}
+
+func TestSizeLimit(t *testing.T) {
+	number := func(v any) *Compound { return NewCompound().Put("a", v) }
+	for _, c := range []struct {
+		value any
+		size  int
+	}{
+		{int8(5), 9}, {int16(5), 10}, {int32(5), 12}, {int64(5), 16}, {float32(5), 12}, {float64(5), 16},
+		{[]byte{}, 24}, {[]byte("abc"), 27}, {[]int32{0}, 28}, {[]int64{0}, 32}, {"", 36}, {"abc", 42}, {"한", 38}, {"😀", 40},
+		{&List{}, 36}, {NewList(Byte, int8(1)), 49}, {NewList(Byte, int8(1), int8(1), int8(1)), 75}, {NewList(CompoundKind, NewCompound()), 88},
+		{NewCompound(), 48}, {number(int8(1)), 123}, {NewCompound().Put("한", int8(1)), 123}, {number(NewCompound()), 162},
+	} {
+		b := EncodeNetwork(nil, c.value)
+		v, n, size, err := DecodeUntrusted(b, c.size)
+		if err != nil || n != len(b) || size != c.size || !Equal(v, c.value) {
+			t.Errorf("%s: got %v with size %d, %v, want size %d", Format(c.value), v, size, err, c.size)
+		}
+		if _, _, _, err := DecodeUntrusted(b, c.size-1); !errors.Is(err, ErrSize) {
+			t.Errorf("%s: %v with a limit of %d", Format(c.value), err, c.size-1)
+		}
+	}
+	bomb := append([]byte{byte(ListKind), byte(CompoundKind), 0, 0xF, 0, 0}, make([]byte, 0xF0000)...)
+	if n := testing.AllocsPerRun(1, func() { DecodeUntrusted(bomb, MaxSize) }); n > 100_000 {
+		t.Errorf("%v allocations for a list of empty compounds", n)
+	}
 }
 
 func TestHugeLengthsAreRejectedWithoutAllocating(t *testing.T) {
