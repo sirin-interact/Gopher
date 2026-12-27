@@ -1,0 +1,308 @@
+// Package chunks keeps the chunks that tickets ask for loaded, lit and saved.
+package chunks
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/light"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/work"
+)
+
+const spawnRadius = 3 // chunks around the spawn that are loaded before the server is ready
+
+// Entities moves the entities of a chunk between the level and their saved form. Tick goroutine only, and it must not fire events.
+type Entities interface {
+	// AddLevel sets the entity store of a level that the engine has just got.
+	AddLevel(*tick.Level)
+	Load(l *tick.Level, p geom.ChunkPos, saved []*nbt.Compound)
+	// Freeze returns everything that has to be saved with the chunk. The result is written in the background and must not change.
+	Freeze(l *tick.Level, p geom.ChunkPos) []*nbt.Compound
+	Unload(l *tick.Level, p geom.ChunkPos)
+}
+
+// Listener passes events on to plugins. It is called on the tick goroutine and hears nothing of unfinished chunks.
+type Listener interface {
+	// WorldAdded comes before the first chunk of a world, WorldLoaded after its spawn chunks.
+	WorldAdded(*tick.Level)
+	WorldLoaded(*tick.Level)
+	ChunkLoaded(l *tick.Level, p geom.ChunkPos, fresh bool)
+	// ChunkUnloading is told whether there is something to save, and may return false to discard that.
+	ChunkUnloading(l *tick.Level, p geom.ChunkPos, save bool) bool
+}
+
+type Options struct {
+	Engine     *tick.Engine
+	Pool       work.Pool
+	Background work.Background
+	Workers    int // of Background
+	Clock      func() time.Duration
+	Log        tick.Logger
+	Data       *registry.Data
+	Slots      world.Slots
+	Memory     func() (used, limit int64) // behind Slots; nil for no limit
+	Store      port.ChunkStore
+	Levels     port.LevelStore
+	// Generator returns what makes the new chunks of a dimension, or why it gets none.
+	Generator func(*world.Dimension) (port.Generator, error)
+	Entities  Entities
+	Listener  Listener // nil without plugins
+	// AutoSave is the number of ticks between two saves of a chunk, 0 for never.
+	AutoSave func(*world.Dimension) int
+}
+
+// Service implements server.Worlds. Its methods belong to the tick goroutine unless they say otherwise.
+type Service struct {
+	opt    Options
+	engine *tick.Engine
+	post   func(func()) // of the engine
+	log    tick.Logger
+	states *world.States
+	rules  *light.Rules
+	lights []*light.Worker // by worker of the pool
+	jobs   []lightJob
+	levels []*level
+	main   *level // the overworld
+	info   *port.LevelInfo
+
+	loads  *loader
+	writes *writer
+	inbox  inbox
+
+	now       uint64        // ticks since the start
+	quota     int           // chunks that may still join the world before the next light phase
+	held      bool          // the inbox waits for the end of the tick
+	joined    int           // chunks since the last light phase
+	joinCost  time.Duration // of the light phase for each of them
+	litFrom   time.Duration
+	loading   int // chunks in state loading
+	leaving   fifo[deadline]
+	failed    fifo[deadline]
+	unloads   fifo[spot] // asked for by plugins
+	pressed   bool       // memory is nearly full
+	warned    uint64
+	stuck     []*write // images of unloaded chunks that could not be written
+	failing   bool     // the last write failed
+	probeAt   uint64
+	reported  uint64
+	manual    bool // automatic saving is off
+	flushes   []*flush
+	cancelAll context.CancelFunc
+}
+
+type spot struct {
+	level *level
+	pos   geom.ChunkPos
+}
+
+// deadline is a tick at which something happens to a chunk, unless its own deadline has moved since.
+type deadline struct {
+	spot
+	at uint64
+}
+
+type level struct {
+	*tick.Level
+	world     *world.World
+	generator port.Generator
+	refusal   error // why there is no generator
+	chunks    map[geom.ChunkPos]*chunk
+	loaded    []*chunk
+	regions   map[tick.RegionKey]*region
+	busy      []*region
+	islands   light.Islands
+	unsaved   []geom.ChunkPos // what the running round of saving has not looked at
+	roundEnds uint64
+	complaint string // the last thing the generator said
+}
+
+// New registers the systems that advance the time, light the world and save it. Create it before the other systems of the game,
+// because time has to move before anything is scheduled. Publishing ends the record of changes with ClearChanges.
+func New(o Options) (*Service, error) {
+	states, err := world.NewStates(o.Data)
+	if err != nil {
+		return nil, err
+	}
+	rules, err := light.NewRules(o.Data)
+	if err != nil {
+		return nil, err
+	}
+	if o.Listener == nil {
+		o.Listener = silence{}
+	}
+	if o.Memory == nil {
+		o.Memory = func() (int64, int64) { return 0, 1 }
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s := &Service{
+		opt: o, engine: o.Engine, post: o.Engine.Post, log: o.Log, states: states, rules: rules,
+		lights: make([]*light.Worker, o.Pool.Workers()), quota: mostJoins, joinCost: joinLight / mostJoins, cancelAll: cancel,
+	}
+	s.inbox.post = func() { s.post(s.receive) }
+	s.loads = newLoader(ctx, o, rules, s.inbox.addLoad)
+	s.writes = newWriter(o, s.inbox.addWrite)
+	s.engine.AddSerial(system{"time", s.startTick})
+	s.engine.AddLight(lighting{s})
+	s.engine.AddEnd(system{"chunks", s.endTick})
+	return s, nil
+}
+
+// Open adds the dimensions to the engine and returns when the chunks around the spawn are there.
+func (s *Service) Open(ctx context.Context, info *port.LevelInfo) error {
+	s.info = info
+	if len(info.Dimensions) == 0 {
+		return errors.New("the level has no dimensions")
+	}
+	for _, d := range info.Dimensions {
+		if err := s.addLevel(d); err != nil {
+			return err
+		}
+	}
+	for _, lv := range s.levels {
+		if err := s.restoreForced(ctx, lv); err != nil {
+			return fmt.Errorf("read the forced chunks of %s: %w", lv.Dim.Key, err)
+		}
+	}
+	if err := s.loadSpawn(ctx); err != nil {
+		return fmt.Errorf("load the spawn: %w", err)
+	}
+	for _, lv := range s.levels {
+		s.opt.Listener.WorldLoaded(lv.Level)
+	}
+	return nil
+}
+
+func (s *Service) loadSpawn(ctx context.Context) error {
+	at, l := s.info.Spawn, s.main.Level
+	hold := s.Ticket(l, at.Chunk(), spawnRadius, -1)
+	defer hold.Release()
+	c, err := s.Load(ctx, l, at.Chunk(), true)
+	if err != nil {
+		return err
+	}
+	if c.Status != world.Full {
+		s.log.Errorf("The spawn at %d %d is in a chunk that is not finished or belongs to another version, so nobody can enter there", at.X, at.Z)
+	}
+	if s.info.Raw == nil { // a new level, which stands on whatever was generated
+		s.info.Spawn.Y = c.Height(world.MotionBlocking, at.X, at.Z)
+	}
+	around(at.Chunk(), spawnRadius, func(p geom.ChunkPos, _ int) {
+		if ctx.Err() == nil {
+			_, _ = s.Load(ctx, l, p, true) // the failure is in the log and the chunk is tried again
+		}
+	})
+	return ctx.Err()
+}
+
+func (s *Service) addLevel(d *world.Dimension) error {
+	if err := d.Bind(s.opt.Slots, s.states); err != nil {
+		return err
+	}
+	lv := &level{
+		world:   world.New(d),
+		chunks:  map[geom.ChunkPos]*chunk{},
+		regions: map[tick.RegionKey]*region{},
+	}
+	lv.world.Time = s.info.GameTime
+	lv.Level = &tick.Level{Dim: d, Blocks: lv.world}
+	if lv.generator, lv.refusal = s.opt.Generator(d); lv.refusal != nil {
+		s.log.Warnf("%s gets no new chunks: %v", d.Key, lv.refusal)
+	}
+	s.engine.AddLevel(lv.Level)
+	if int(lv.Index) != len(s.levels) {
+		return fmt.Errorf("the engine has levels that the chunk service does not know, so %s has the wrong number", d.Key)
+	}
+	s.opt.Entities.AddLevel(lv.Level)
+	s.levels = append(s.levels, lv)
+	if s.main == nil || d.Key == key.MC("overworld") {
+		s.main = lv
+	}
+	s.opt.Listener.WorldAdded(lv.Level)
+	return nil
+}
+
+// restoreForced holds the chunks that a player or plugin asked vanilla to keep loaded.
+func (s *Service) restoreForced(ctx context.Context, lv *level) error {
+	var saved *nbt.Compound
+	if err := s.offTick(ctx, func() (err error) {
+		saved, err = s.opt.Levels.Saved(lv.Dim, key.MC("chunk_tickets"))
+		return err
+	}); err != nil {
+		return err
+	}
+	list, _ := saved.List("tickets")
+	if list == nil {
+		return nil
+	}
+	for _, item := range list.Items {
+		ticket, ok := item.(*nbt.Compound)
+		if !ok {
+			continue
+		}
+		kind, _ := ticket.String("type")
+		at, _ := ticket.Get("chunk_pos")
+		if pos, ok := at.([]int32); ok && len(pos) == 2 && kind == "minecraft:forced" {
+			s.Ticket(lv.Level, geom.ChunkPos{X: pos[0], Z: pos[1]}, 1, 0)
+		}
+	}
+	return nil
+}
+
+// Announce tells a new plugin host about the open worlds.
+func (s *Service) Announce() {
+	for _, lv := range s.levels {
+		s.opt.Listener.WorldAdded(lv.Level)
+	}
+	for _, lv := range s.levels {
+		s.opt.Listener.WorldLoaded(lv.Level)
+	}
+}
+
+// Close waits for what is under way and closes the store. Save first.
+func (s *Service) Close() error {
+	s.cancelAll()
+	ctx := context.Background()
+	_ = s.engine.Wait(ctx, s.loads.stop())
+	_ = s.engine.Wait(ctx, s.writes.below(0))
+	return s.offTick(ctx, func() error {
+		var errs []error
+		for _, lv := range s.levels {
+			errs = append(errs, s.opt.Store.Sync(ctx, lv.Dim))
+		}
+		return errors.Join(append(errs, s.opt.Store.Close())...)
+	})
+}
+
+// offTick runs f in the background while plugin threads are still served.
+func (s *Service) offTick(ctx context.Context, f func() error) error {
+	done, result := make(chan struct{}), error(errAborted)
+	s.opt.Background.Go(context.Background(), urgent, func(context.Context, func()) {
+		defer close(done)
+		result = f()
+	})
+	if err := s.engine.Wait(ctx, done); err != nil {
+		return err
+	}
+	return result
+}
+
+// World returns the blocks of a level together with its queues of scheduled ticks.
+func (s *Service) World(l *tick.Level) *world.World { return s.of(l).world }
+
+func (s *Service) of(l *tick.Level) *level { return s.levels[l.Index] }
+
+type silence struct{}
+
+func (silence) WorldAdded(*tick.Level)                                               {}
+func (silence) WorldLoaded(*tick.Level)                                              {}
+func (silence) ChunkLoaded(*tick.Level, geom.ChunkPos, bool)                         {}
+func (silence) ChunkUnloading(_ *tick.Level, _ geom.ChunkPos, save bool) (keep bool) { return save }

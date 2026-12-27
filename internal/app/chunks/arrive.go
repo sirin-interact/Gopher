@@ -1,0 +1,333 @@
+package chunks
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+const (
+	joinBudget             = time.Millisecond     // for one visit at a safe point
+	joinLight              = 3 * time.Millisecond // that the light phase may spend on the borders of new chunks
+	fewestJoins, mostJoins = 2, 96                // in one tick
+
+	retryAfter = 200 // ticks until a failed load or save is tried again
+)
+
+// inbox collects what the background has finished.
+type inbox struct {
+	post func()
+
+	mu     sync.Mutex
+	loads  fifo[*request]
+	writes fifo[*write]
+	posted bool
+}
+
+func (b *inbox) addLoad(r *request) {
+	b.mu.Lock()
+	b.loads.push(r)
+	b.unlock()
+}
+
+func (b *inbox) addWrite(w *write) {
+	b.mu.Lock()
+	b.writes.push(w)
+	b.unlock()
+}
+
+func (b *inbox) unlock() {
+	post := !b.posted
+	b.posted = true
+	b.mu.Unlock()
+	if post {
+		b.post()
+	}
+}
+
+func (b *inbox) nextLoad() *request {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.loads.pop()
+}
+
+func (b *inbox) nextWrite() *write {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.writes.pop()
+}
+
+// again asks for another visit if something is left.
+func (b *inbox) again() {
+	b.mu.Lock()
+	b.posted = false
+	if b.loads.len()+b.writes.len() == 0 {
+		b.mu.Unlock()
+		return
+	}
+	b.unlock()
+}
+
+// receive runs at the safe points of the engine and puts finished chunks into the world, as many as the tick can take.
+func (s *Service) receive() {
+	for w := s.inbox.nextWrite(); w != nil; w = s.inbox.nextWrite() {
+		s.written(w)
+	}
+	for until := s.opt.Clock() + joinBudget; s.quota > 0; {
+		r := s.inbox.nextLoad()
+		if r == nil {
+			break
+		}
+		s.arrive(r)
+		if s.opt.Clock() >= until {
+			break
+		}
+	}
+	if s.held = s.quota <= 0; !s.held {
+		s.inbox.again()
+	}
+}
+
+func (s *Service) start(lv *level, c *chunk, rank int) {
+	c.state = loading
+	c.request = &request{level: lv, chunk: c, rank: rank, create: c.creators > 0}
+	s.loading++
+	s.loads.add(c.request)
+}
+
+// arrive ends a request. The tick goroutine may have done so before it came out of the inbox.
+func (s *Service) arrive(r *request) {
+	c, lv := r.chunk, r.level
+	if c.request != r {
+		return
+	}
+	c.request = nil
+	s.loading--
+	err := r.err
+	if err == nil {
+		if err = s.join(lv, c, r); err == nil {
+			return
+		}
+		r.column.Release()
+	}
+	c.state = failed
+	switch {
+	case errors.Is(err, ErrAbsent):
+		if c.creators > 0 { // since the job looked
+			s.start(lv, c, 0)
+		} else if c.loads == 0 {
+			delete(lv.chunks, c.pos)
+		}
+	case c.loads == 0:
+		delete(lv.chunks, c.pos)
+	default:
+		s.report(lv, c, err)
+		s.failed.push(deadline{spot{lv, c.pos}, s.now + retryAfter})
+	}
+	r.err = err
+	s.answer(lv, c, err)
+}
+
+func (s *Service) join(lv *level, c *chunk, r *request) error {
+	if err := lv.world.Add(r.column); err != nil {
+		return err
+	}
+	c.state, c.column, c.mobs, c.near = loaded, r.column, len(r.mobs) > 0, 0
+	c.index = len(lv.loaded)
+	lv.loaded = append(lv.loaded, c)
+	s.quota--
+	s.joined++
+	s.opt.Entities.Load(lv.Level, c.pos, r.mobs)
+	lv.settle(c, true)
+	if c.column.Status == world.Full {
+		s.opt.Listener.ChunkLoaded(lv.Level, c.pos, r.fresh)
+	}
+	if c.loads == 0 {
+		s.linger(lv, c)
+	}
+	s.answer(lv, c, nil)
+	return nil
+}
+
+// answer tells those who wait. Not finding a chunk is no answer to those who want it made.
+func (s *Service) answer(lv *level, c *chunk, err error) {
+	waiting := c.waiting
+	c.waiting = nil
+	for _, w := range waiting {
+		if w.create && errors.Is(err, ErrAbsent) {
+			c.waiting = append(c.waiting, w)
+			continue
+		}
+		s.release(lv, c, w.create)
+		w.done(err)
+	}
+}
+
+// report logs a failure the first time. A generator that fails usually fails everywhere, so it is quoted once per message.
+func (s *Service) report(lv *level, c *chunk, err error) {
+	var no refused
+	switch {
+	case errors.Is(err, ErrStorage), errors.Is(err, context.Canceled):
+	case errors.Is(err, world.ErrFull):
+		s.warnMemory()
+	case errors.As(err, &no):
+		if text := no.Error(); lv.refusal == nil && text != lv.complaint {
+			lv.complaint = text
+			s.log.Errorf("%s gets no new chunks for now, first %d %d: %s", lv.Dim.Key, c.pos.X, c.pos.Z, text)
+		}
+	case !c.reported:
+		c.reported = true
+		s.log.Errorf("Chunk %d %d of %s is missing: %v", c.pos.X, c.pos.Z, lv.Dim.Key, err)
+	}
+}
+
+// retryFailed asks again for chunks that could not be loaded and are still wanted.
+func (s *Service) retryFailed() {
+	for {
+		d := s.failed.peek()
+		if d == nil || d.at > s.now {
+			return
+		}
+		at := s.failed.pop()
+		if c := at.level.chunks[at.pos]; c != nil && c.state == failed && c.loads > 0 {
+			s.start(at.level, c, 0)
+		}
+	}
+}
+
+// Load returns a chunk and waits for it when it has to be read or, with create, generated. Plugin threads are served meanwhile.
+// ErrAbsent means that it was never generated. An unfinished chunk is returned as it is.
+func (s *Service) Load(ctx context.Context, l *tick.Level, p geom.ChunkPos, create bool) (*world.Column, error) {
+	lv := s.of(l)
+	c := lv.get(p)
+	s.hold(lv, c, create, 0)
+	defer s.release(lv, c, create)
+	for c.state != loaded {
+		var done <-chan struct{}
+		switch c.state {
+		case failed:
+			s.start(lv, c, 0)
+			continue
+		case leaving:
+			if s.failing {
+				return nil, fmt.Errorf("chunk %d %d: %w", p.X, p.Z, ErrStorage)
+			}
+			done = s.writes.wait(c.last)
+		case loading:
+			done = s.loads.hurry(c.request)
+		}
+		r, w := c.request, c.last
+		if err := s.engine.Wait(ctx, done); err != nil {
+			return nil, fmt.Errorf("chunk %d %d: %w", p.X, p.Z, err)
+		}
+		if r == nil {
+			s.written(w)
+		} else if s.arrive(r); r.err != nil && (c.state != loading || !create) {
+			return nil, fmt.Errorf("chunk %d %d: %w", p.X, p.Z, r.err)
+		}
+	}
+	return c.column, nil
+}
+
+// Request calls done on the tick goroutine once the chunk is loaded or has failed, at once if it is loaded already.
+func (s *Service) Request(l *tick.Level, p geom.ChunkPos, create bool, done func(error)) {
+	lv := s.of(l)
+	c := lv.get(p)
+	if c.state == loaded {
+		done(nil)
+		return
+	}
+	s.hold(lv, c, create, 0)
+	c.waiting = append(c.waiting, waiter{create, done})
+}
+
+// Peek returns a private copy of a chunk that is not loaded. The caller releases it. Any goroutine but the tick goroutine and its
+// workers may call it. ErrLoaded means that the world has the chunk by now, so ask there.
+func (s *Service) Peek(ctx context.Context, l *tick.Level, p geom.ChunkPos, create bool) (*world.Column, error) {
+	lv := s.of(l)
+	var saved <-chan struct{}
+	inWorld, failing := false, false
+	asked := make(chan struct{})
+	if !s.engine.TryReenter(func() {
+		if c := lv.chunks[p]; c != nil {
+			inWorld = c.state == loaded
+			if c.state == leaving {
+				saved, failing = s.writes.wait(c.last), s.failing
+			}
+		}
+		close(asked)
+	}) {
+		return nil, ErrBusy
+	}
+	if err := await(ctx, asked); err != nil {
+		return nil, err
+	}
+	switch {
+	case inWorld:
+		return nil, ErrLoaded
+	case failing:
+		return nil, ErrStorage
+	case saved != nil:
+		if err := await(ctx, saved); err != nil {
+			return nil, err
+		}
+	}
+	return s.loads.peek(ctx, lv, p, create)
+}
+
+func await(ctx context.Context, done <-chan struct{}) error {
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+var (
+	// ErrLoaded means that the chunk is in the world and may differ from what is saved.
+	ErrLoaded = errors.New("the chunk is loaded")
+	ErrBusy   = errors.New("too many calls are waiting for the server")
+)
+
+// peek produces a chunk for one reader instead of the world.
+func (l *loader) peek(ctx context.Context, lv *level, p geom.ChunkPos, create bool) (*world.Column, error) {
+	var column *world.Column
+	var settled atomic.Bool // set by whoever is first: the job that delivers or the reader that gives up
+	err := errAborted
+	done := make(chan struct{})
+	l.mu.Lock()
+	if l.stopped != nil {
+		l.mu.Unlock()
+		return nil, context.Canceled
+	}
+	l.running++
+	k := l.lightWorker()
+	l.mu.Unlock()
+	l.jobs.Go(ctx, usual, func(ctx context.Context, slice func()) {
+		defer l.end()
+		defer close(done)
+		c, _, _, failure := l.produce(ctx, lv, p, k, func() bool { return create }, slice)
+		column, err = c, failure
+		l.keep(k)
+		if !settled.CompareAndSwap(false, true) && c != nil {
+			c.Release()
+		}
+	})
+	select {
+	case <-done:
+	case <-ctx.Done():
+		if settled.CompareAndSwap(false, true) {
+			return nil, ctx.Err()
+		}
+		<-done
+	}
+	return column, err
+}
