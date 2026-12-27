@@ -230,11 +230,7 @@ func (s *Service) leave(p *Player, why string) {
 	p.remove()
 	p.inbox.close(errGone)
 	p.cancel()
-	for _, other := range s.players {
-		if p.listedFor(other) {
-			other.viewer.Send(&out.PlayerInfoRemove{IDs: [][16]byte{p.profile.ID}})
-		}
-	}
+	p.tell(&out.PlayerInfoRemove{IDs: [][16]byte{p.profile.ID}})
 	if message.Value != nil {
 		s.Broadcast(message)
 	}

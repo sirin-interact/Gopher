@@ -64,7 +64,12 @@ func (p *Player) tabChanged(parts uint8) {
 		return
 	}
 	p.dropCard()
-	f := p.s.opt.Publisher.Frame(&out.PlayerInfo{Mask: parts, Entries: []out.InfoEntry{p.entry()}})
+	p.tell(&out.PlayerInfo{Mask: parts, Entries: []out.InfoEntry{p.entry()}})
+}
+
+// tell sends m to everybody who has p on the list.
+func (p *Player) tell(m out.Message) {
+	f := p.s.opt.Publisher.Frame(m)
 	if f == nil {
 		return
 	}
