@@ -7,16 +7,12 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/auth"
 	"github.com/sirin-interact/gopher/internal/adapter/store"
 	"github.com/sirin-interact/gopher/internal/app/port"
-	"github.com/sirin-interact/gopher/internal/platform/log"
-	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 // accounts remembers who has been here.
 type accounts struct {
-	names      *store.NameCache
-	online     bool
-	background work.Background
-	log        log.Logger
+	names  *store.NameCache
+	online bool
 }
 
 // known finds players by name or id. In offline mode everybody exists, because the id follows from the name.
@@ -35,10 +31,4 @@ func (a *accounts) known(nameOrID string) (port.Profile, bool) {
 	return p, err == nil
 }
 
-func (a *accounts) joined(p port.Profile) {
-	a.background.Go(context.Background(), 0, func(context.Context, func()) {
-		if err := a.names.Add(p.ID, p.Name); err != nil {
-			a.log.Warnf("The name of %s could not be noted: %v", p.Name, err)
-		}
-	})
-}
+func (a *accounts) joined(p port.Profile) { _ = a.names.Add(p.ID, p.Name) }

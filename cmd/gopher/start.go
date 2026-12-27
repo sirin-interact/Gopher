@@ -38,7 +38,7 @@ type terminal struct {
 func start(line cli.Line) int {
 	t := terminal{began: clock.Now(), signals: make(chan os.Signal, 8)}
 	signal.Ignore(syscall.SIGPIPE) // a panel that goes away must not take the server with it
-	signal.Notify(t.signals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	signal.Notify(t.signals, stopSignals()...)
 	t.screen = console.Open(console.Options{
 		In: os.Stdin, Out: os.Stdout, Colour: line.Colour, NoInput: line.NoConsole, NoEditor: line.NoEditor, Interrupt: func() {
 			select {

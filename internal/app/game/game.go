@@ -144,7 +144,7 @@ func New(o Options) (*Game, error) {
 		Reach:  func(l *tick.Level, kind registry.ID) int32 { return o.World(l.Dim.Key).Reach(kind) },
 	})
 	g.sessions = session.New(session.Options{
-		Loop: o.Engine, Now: o.Clock, Data: o.Data, Publisher: g.publisher, Encode: o.Encode, Background: o.Background, Store: o.Players,
+		Loop: o.Engine, Now: o.Clock, Data: o.Data, Publisher: g.publisher, Encode: o.Encode, Store: o.Players,
 		Access: o.Lists, Game: bodies{g}, Worlds: scenery{g}, Commands: typed{g}, Plain: g.lang.Plain, Static: g.greetings(),
 		May: func(p *session.Player, level int, permission string) bool {
 			return o.Permissions.May(p.Op(), level, permission)

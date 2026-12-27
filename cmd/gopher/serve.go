@@ -24,6 +24,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/platform/clock"
 	"github.com/sirin-interact/gopher/internal/platform/log"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
+	"github.com/sirin-interact/gopher/internal/platform/proc"
 	"github.com/sirin-interact/gopher/internal/platform/spin"
 	"github.com/sirin-interact/gopher/internal/platform/work"
 )
@@ -56,6 +57,9 @@ type site struct {
 func serve(line cli.Line, settings *config.Config, agreed bool, t *terminal) (code int, err error) {
 	s := &site{line: line, settings: settings, agreed: agreed, terminal: t, log: t.logger}
 	warnAbout(settings, s.log)
+	if err := proc.Prefer(); err != nil {
+		s.log.Warnf("Other programs may slow the server down: %v", err)
+	}
 	plan, err := divideMemory(line, false, s.log)
 	if err != nil {
 		return 0, err
@@ -67,6 +71,10 @@ func serve(line cli.Line, settings *config.Config, agreed bool, t *terminal) (co
 	s.helpers, s.pool = helpers, work.NewPool(phase)
 	defer s.pool.Close()
 	s.background = work.NewBackground(helpers, func(p *work.Panic) {
+		if s.server.Stopping() {
+			s.log.Errorf("A job failed while the server was stopping: %v", p)
+			return
+		}
 		s.server.Engine().Post(func() { panic(p) }) // the tick goroutine saves the world and ends the process
 	})
 	defer s.background.Close()
@@ -166,6 +174,10 @@ func (r *remote) serve(ctx context.Context, logger log.Logger) {
 }
 
 func warnAbout(c *config.Config, logger log.Logger) {
+	if c.ProxyProtocol {
+		logger.Warnf("proxy-protocol is true, so everybody who reaches %s without the proxy can pretend to have any address and get around IP bans. "+
+			"Only the proxy may be able to connect to it", c.Address())
+	}
 	if !c.OnlineMode && !c.Velocity.Enabled && !c.BungeeCord.Enabled {
 		logger.Warnf("online-mode is false, so nobody checks who the players are. Anybody can join under any name, also that of an operator")
 	}
