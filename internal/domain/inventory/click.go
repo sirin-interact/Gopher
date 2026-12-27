@@ -47,6 +47,8 @@ type Menu struct {
 	Route func(slot int, s item.Stack) []Range
 	// Drop receives items that leave the menu into the world.
 	Drop func(item.Stack)
+	// NoCollect turns off the double click that collects items on the cursor.
+	NoCollect bool
 
 	drag drag
 }
@@ -310,7 +312,7 @@ func (m *Menu) throw(s *Slot, all bool) {
 }
 
 func (m *Menu) pickupAll(s *Slot, forwards bool) {
-	if m.Carried.Empty() || !s.Get().Empty() && s.open() {
+	if m.NoCollect || m.Carried.Empty() || !s.Get().Empty() && s.open() {
 		return
 	}
 	all := Range{0, len(m.Slots), !forwards}

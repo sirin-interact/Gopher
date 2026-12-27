@@ -149,6 +149,8 @@ type tester struct {
 	dropped []item.Stack
 	onDrop  func()
 
+	onChange func() // of levels or experience
+
 	held                int
 	creative, spectator bool
 	levels, reward      int32
@@ -170,12 +172,17 @@ func (p *tester) Drop(s item.Stack) {
 		p.onDrop()
 	}
 }
+func (p *tester) happened() {
+	if p.onChange != nil {
+		p.onChange()
+	}
+}
 func (p *tester) Held() int              { return p.held }
 func (p *tester) Creative() bool         { return p.creative }
 func (p *tester) Spectator() bool        { return p.spectator }
 func (p *tester) Levels() int32          { return p.levels }
-func (p *tester) AddLevels(n int32)      { p.levels += n }
-func (p *tester) Reward(n int32)         { p.reward += n }
+func (p *tester) AddLevels(n int32)      { p.levels += n; p.happened() }
+func (p *tester) Reward(n int32)         { p.reward += n; p.happened() }
 func (p *tester) Rand() enchant.Rand     { return p.rand }
 func (p *tester) EnchantSeed() int32     { return p.seed }
 func (p *tester) SetEnchantSeed(n int32) { p.seed = n }

@@ -2,9 +2,10 @@ package inventory
 
 import "github.com/sirin-interact/gopher/internal/domain/nbt"
 
-// Read fills the inventory from a saved list of items with slots. Entries that cannot be used, such as items of another
+// Read replaces the content by a saved list of items with slots. Entries that cannot be used, such as items of another
 // version, are kept aside and written back by Write.
 func (v *Inventory) Read(l *nbt.List) {
+	v.Clear()
 	v.unread = nil
 	if l == nil {
 		return

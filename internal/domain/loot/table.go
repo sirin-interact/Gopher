@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 
@@ -16,8 +17,13 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// maxDepth limits tables that lead to each other.
+// maxDepth limits files that include each other.
 const maxDepth = 64
+
+var (
+	errNoFile = errors.New("no such file")
+	errLoop   = errors.New("a loot table leads back to itself")
+)
 
 // Tables reads loot tables when they are first used. It is safe for concurrent use.
 type Tables struct {
@@ -76,6 +82,10 @@ func (t *Tables) Table(name key.Key) (*Table, error) {
 	}
 	var l loaded
 	n, err := t.file("loot_table", name)
+	if errors.Is(err, errNoFile) {
+		// Not kept: the names come from saved chests and may be anything.
+		return nil, fmt.Errorf("loot table %s: %w", name, err)
+	}
 	if err == nil {
 		p := t.parser
 		l.table = p.table(n)
@@ -96,7 +106,7 @@ func (p *parser) document(kind string, name key.Key) ([]byte, bool) {
 func (p *parser) file(kind string, name key.Key) (datafile.Node, error) {
 	doc, ok := p.document(kind, name)
 	if !ok {
-		return datafile.Node{}, errors.New("no such file")
+		return datafile.Node{}, errNoFile
 	}
 	return datafile.Parse(doc)
 }
@@ -286,10 +296,11 @@ func (p *parser) tableEntry(n datafile.Node) func(*Context) {
 }
 
 func (t *Table) roll(x *Context) {
-	if x.depth >= maxDepth {
+	if slices.Contains(x.active, t) {
+		x.err = errLoop
 		return
 	}
-	x.depth++
+	x.active = append(x.active, t)
 	outer := len(x.modifiers)
 	if t.apply != nil {
 		x.modifiers = append(x.modifiers, t.apply)
@@ -298,12 +309,12 @@ func (t *Table) roll(x *Context) {
 		t.pools[i].roll(x)
 	}
 	x.modifiers = x.modifiers[:outer]
-	x.depth--
+	x.active = x.active[:len(x.active)-1]
 }
 
-// These bound what a careless datapack can cost.
+// These bound what a careless datapack can cost, nested tables included.
 const (
-	maxRolls  = 1 << 12
+	maxRolls  = 1 << 14
 	maxStacks = 1 << 12
 )
 
@@ -316,6 +327,9 @@ func (q *pool) roll(x *Context) {
 		x.modifiers = append(x.modifiers, q.apply)
 	}
 	for range min(q.rolls.whole(x)+int32(math.Floor(float64(q.bonus.real(x)*x.Luck))), maxRolls) {
+		if x.rolls++; x.rolls > maxRolls {
+			break
+		}
 		if o, ok := q.pick(x); ok {
 			o.roll(x)
 		}
@@ -348,13 +362,13 @@ func (q *pool) pick(x *Context) (option, bool) {
 	return option{}, false
 }
 
-// emit hands out an item after the functions around its entry have changed it, the innermost first.
+// emit hands out an item after the functions around its entry have changed it, the innermost first. One function may
+// raise a count that another one set to 0.
 func (x *Context) emit(s item.Stack) {
 	for i := len(x.modifiers) - 1; i >= 0; i-- {
-		if s = x.modifiers[i](x, s); s.Empty() {
-			return
-		}
+		s = x.modifiers[i](x, s)
 	}
+	s = x.items.Clean(s)
 	size := x.items.StackSize(s)
 	for !s.Empty() && len(x.rolled) < maxStacks {
 		x.rolled = append(x.rolled, s.Split(size))
@@ -368,7 +382,7 @@ func (t *Tables) Roll(dst []item.Stack, name key.Key, x *Context) ([]item.Stack,
 	if err != nil {
 		return dst, err
 	}
-	x.items, x.rolled, x.err = t.items, x.rolled[:0], nil
+	x.items, x.rolled, x.active, x.rolls, x.err = t.items, x.rolled[:0], x.active[:0], 0, nil
 	table.roll(x)
 	return append(dst, x.rolled...), x.err
 }

@@ -38,7 +38,7 @@ func (m *Menu) clickBundle(s *Slot, right bool) bool {
 	}
 	n := m.Items.BundleRoom(content, m.Carried)
 	if n > 0 {
-		m.setBundle(s, have, packed(content, m.Carried.Split(n)))
+		m.setBundle(s, have, m.packed(content, m.Carried.Split(n)))
 	}
 	return true
 }
@@ -56,18 +56,16 @@ func (m *Menu) setBundle(s *Slot, bundle item.Stack, content []item.Stack) {
 	s.Inv.Set(s.Index, m.Items.WithNested(bundle, m.Items.Types.BundleContents, content))
 }
 
-// packed adds s in front of the content, together with the same item from further back.
-func packed(content []item.Stack, s item.Stack) []item.Stack {
-	next := make([]item.Stack, 1, len(content)+1)
-	for _, c := range content {
-		if item.Same(c, s) {
-			s.Count += c.Count
-		} else {
-			next = append(next, c)
+// packed adds s in front of the content, on top of the same item from further back when it stacks.
+func (m *Menu) packed(content []item.Stack, s item.Stack) []item.Stack {
+	next := append(make([]item.Stack, 0, len(content)+1), s)
+	if m.Items.StackSize(s) > 1 {
+		if at := slices.IndexFunc(content, func(c item.Stack) bool { return item.Same(c, s) }); at >= 0 {
+			next[0].Count += content[at].Count
+			return append(append(next, content[:at]...), content[at+1:]...)
 		}
 	}
-	next[0] = s
-	return next
+	return append(next, content...)
 }
 
 // packFrom moves as much as possible from a slot into the carried bundle.
@@ -86,7 +84,7 @@ func (m *Menu) packFrom(s *Slot, content []item.Stack) {
 		m.give(got)
 		return
 	}
-	m.Carried = m.Items.WithNested(bundle, m.Items.Types.BundleContents, packed(content, got))
+	m.Carried = m.Items.WithNested(bundle, m.Items.Types.BundleContents, m.packed(content, got))
 }
 
 // unpackInto moves the first stack of the carried bundle into a slot.

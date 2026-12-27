@@ -81,10 +81,11 @@ func (c *Catalog) contentWeight(stacks []Stack, depth int) (share, bool) {
 		if !ok {
 			return whole, false
 		}
-		if int64(s.Count) > w.den {
+		all := share{w.num * int64(s.Count), w.den}
+		if all.full() {
 			return whole, true
 		}
-		if total = total.plus(share{w.num * int64(s.Count), w.den}); total.full() {
+		if total = total.plus(all); total.full() {
 			return whole, true
 		}
 	}

@@ -223,6 +223,13 @@ func TestBundleClicks(t *testing.T) {
 	b.expect(t, "put into the bundle in a slot", item.Stack{}, pearl(6), filled(pearl(10)))
 	b.Click(Click{Slot: 1, Button: 1})
 	b.expect(t, "take from the bundle in a slot", pearl(10), pearl(6), filled())
+	b.chest.Set(0, filled())
+	b.chest.Set(1, filled())
+	b.Carried = filled(stone(8))
+	b.Click(Click{Slot: 0})
+	b.Click(Click{Slot: 1})
+	b.expect(t, "bundles in a bundle do not stack", filled(filled(), filled(), stone(8)), item.Stack{}, item.Stack{})
+	b.chest.Set(0, pearl(6))
 	b.Carried = item.Stack{}
 	b.chest.Set(1, filled(stone(1)))
 	b.Click(Click{Slot: 1})
@@ -232,6 +239,33 @@ func TestBundleClicks(t *testing.T) {
 	b.Click(Click{Slot: 1})
 	if !item.Equal(b.chest.Get(1), stone(3)) || b.Carried.Count != 2 {
 		t.Errorf("a stack of bundles was filled: %+v and %+v", b.chest.Get(1), b.Carried)
+	}
+}
+
+func TestMoveOne(t *testing.T) {
+	c := newCatalog(t)
+	stone, dirt := of(c, "stone", 1), of(c, "dirt", 1)
+	from, to := New(c, 2), New(c, 1)
+	from.Set(1, stone.WithCount(5))
+	move := func(allow func(item.Stack) (item.Stack, bool)) bool {
+		return MoveOne(Slots(nil, from), Slots(nil, to), allow)
+	}
+	if !move(nil) || from.Get(1).Count != 4 || to.Get(0) != stone {
+		t.Errorf("moved to %+v, %+v left", to.Get(0), from.Get(1))
+	}
+	if move(func(s item.Stack) (item.Stack, bool) { return s, false }) || to.Get(0).Count != 1 {
+		t.Error("a forbidden item moved")
+	}
+	if move(func(item.Stack) (item.Stack, bool) { return dirt, true }) || from.Get(1).Count != 4 {
+		t.Error("an item left although nothing could arrive")
+	}
+	to.Clear()
+	if !move(func(item.Stack) (item.Stack, bool) { return dirt, true }) || from.Get(1).Count != 3 || to.Get(0) != dirt {
+		t.Errorf("replaced by %+v, %+v left", to.Get(0), from.Get(1))
+	}
+	to.Clear()
+	if move(func(s item.Stack) (item.Stack, bool) { from.Set(1, dirt); return s, true }) || from.Get(1) != dirt || !to.Get(0).Empty() {
+		t.Errorf("a slot that changed gave %+v and keeps %+v", to.Get(0), from.Get(1))
 	}
 }
 
@@ -530,5 +564,28 @@ func TestDescribe(t *testing.T) {
 		if changed := after != before || revs != 0 || !item.Equal(cursor, m.Carried); changed != (action != Nothing) {
 			t.Fatalf("%+v with cursor %+v on %+v was announced as %d, changed: %v", click, cursor, m.Slots[max(click.Slot, 0)].Get(), action, changed)
 		}
+	}
+}
+
+func TestSavedInventory(t *testing.T) {
+	c := newCatalog(t)
+	entry := func(slot int8, id string, count int32) *nbt.Compound {
+		return nbt.NewCompound().Put("Slot", slot).Put("id", id).Put("count", count)
+	}
+	v := New(c, 3)
+	v.Set(1, of(c, "pearl", 3))
+	saved := nbt.NewList(nbt.CompoundKind, entry(0, "stone", 5), entry(2, "minecraft:from_the_future", 1), entry(1, "dirt", 7), entry(1, "sword", 1), entry(-20, "dirt", 1))
+	v.Read(saved)
+	if v.Get(0) != of(c, "stone", 5) || v.Get(1) != of(c, "dirt", 7) || !v.Get(2).Empty() {
+		t.Errorf("read %+v", v.All())
+	}
+	again := New(c, 3)
+	again.Read(v.Write())
+	if written := again.Write(); written.Len() != 5 || !nbt.Equal(written, v.Write()) {
+		t.Errorf("entries that cannot be used are lost: %s", nbt.Format(written))
+	}
+	v.Read(nil)
+	if v.Write().Len() != 0 {
+		t.Errorf("reading nothing leaves %s", nbt.Format(v.Write()))
 	}
 }

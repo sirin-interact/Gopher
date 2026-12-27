@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -35,19 +36,42 @@ const (
 	maxHashDepth = 64
 )
 
-var castagnoli = crc32.MakeTable(crc32.Castagnoli)
+// tables advance a sum by up to eight bytes at once: the entries of tables[k] are followed by k zero bytes.
+var tables = func() (t [8]crc32.Table) {
+	t[0] = *crc32.MakeTable(crc32.Castagnoli)
+	for i, sum := range t[0] {
+		for k := 1; k < len(t); k++ {
+			sum = t[0][byte(sum)] ^ sum>>8
+			t[k][i] = sum
+		}
+	}
+	return t
+}()
 
 type node uint32
 
 func startNode(tag byte) node { return node(math.MaxUint32).u8(tag) }
 
-func (n node) u8(b byte) node { return node(castagnoli[byte(n)^b]) ^ n>>8 }
+func (n node) u8(b byte) node { return node(tables[0][byte(n)^b]) ^ n>>8 }
 
-func (n node) u16(v uint16) node { return n.u8(byte(v)).u8(byte(v >> 8)) }
+func (n node) u16(v uint16) node {
+	v ^= uint16(n)
+	return node(tables[1][byte(v)]^tables[0][v>>8]) ^ n>>16
+}
 
-func (n node) u32(v uint32) node { return n.u16(uint16(v)).u16(uint16(v >> 16)) }
+func (n node) u32(v uint32) node {
+	v ^= uint32(n)
+	return node(tables[3][byte(v)] ^ tables[2][byte(v>>8)] ^ tables[1][byte(v>>16)] ^ tables[0][v>>24])
+}
 
 func (n node) u64(v uint64) node { return n.u32(uint32(v)).u32(uint32(v >> 32)) }
+
+// ascii adds four letters as UTF-16.
+func (n node) ascii(v uint32) node {
+	two := v&0xFF | v>>8&0xFF<<16 ^ uint32(n)
+	return node(tables[7][byte(two)] ^ tables[6][byte(two>>8)] ^ tables[5][byte(two>>16)] ^ tables[4][two>>24] ^
+		tables[3][byte(v>>16)] ^ tables[1][v>>24])
+}
 
 func (n node) sum() uint32 { return ^uint32(n) }
 
@@ -68,15 +92,32 @@ func hashBool(v bool) uint32 {
 }
 
 func hashString(s string) uint32 {
+	if !utf8.ValidString(s) {
+		s = string([]rune(s))
+	}
 	units := 0
-	for _, r := range s {
-		units += max(utf16.RuneLen(r), 1)
+	for i := range len(s) {
+		// Every character counts once, and one of four bytes needs two units.
+		if b := s[i]; b < 0x80 || b >= 0xC0 {
+			units++
+			if b >= 0xF0 {
+				units++
+			}
+		}
 	}
 	n := startNode(tagString).u32(uint32(units))
-	for _, r := range s {
-		if utf16.RuneLen(r) == 2 {
+	for i := 0; i < len(s); {
+		if i+4 <= len(s) {
+			if v := uint32(s[i]) | uint32(s[i+1])<<8 | uint32(s[i+2])<<16 | uint32(s[i+3])<<24; v&0x80808080 == 0 {
+				n = n.ascii(v)
+				i += 4
+				continue
+			}
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if i += size; r >= 0x10000 {
 			hi, lo := utf16.EncodeRune(r)
-			n = n.u16(uint16(hi)).u16(uint16(lo))
+			n = n.u32(uint32(hi) | uint32(lo)<<16)
 		} else {
 			n = n.u16(uint16(r))
 		}
@@ -172,8 +213,43 @@ func (c *Catalog) Hash(t registry.ID, data any) (int32, bool) {
 	return int32(h), ok
 }
 
+// Hashes keeps the hashes of patches, because a client can name the same large items with every click. Only one goroutine
+// at a time may use it.
+type Hashes struct {
+	items *Catalog
+	known map[*Patch][]hashed
+}
+
+type hashed struct {
+	hash int32
+	ok   bool
+}
+
+// More patches than the largest window has slots.
+const maxHashes = 128
+
+func NewHashes(c *Catalog) *Hashes { return &Hashes{items: c, known: map[*Patch][]hashed{}} }
+
+func (h *Hashes) of(p *Patch) []hashed {
+	list, ok := h.known[p]
+	if !ok {
+		list = make([]hashed, len(p.Set))
+		for i, v := range p.Set {
+			list[i].hash, list[i].ok = h.items.Hash(v.Type, v.Data)
+		}
+		if len(h.known) >= maxHashes {
+			clear(h.known)
+		}
+		h.known[p] = list
+	}
+	return list
+}
+
+// Forget drops what was kept.
+func (h *Hashes) Forget() { clear(h.known) }
+
 // Matches reports whether a client that describes a stack by component hashes surely means s.
-func (c *Catalog) Matches(s Stack, id registry.ID, count int32, added map[registry.ID]int32, removed []registry.ID) bool {
+func (h *Hashes) Matches(s Stack, id registry.ID, count int32, added map[registry.ID]int32, removed []registry.ID) bool {
 	if s.Empty() || count <= 0 {
 		return s.Empty() && count <= 0
 	}
@@ -191,13 +267,8 @@ func (c *Catalog) Matches(s Stack, id registry.ID, count int32, added map[regist
 			return false
 		}
 	}
-	for i := range s.Patch.Set {
-		v := &s.Patch.Set[i]
-		want, claimed := added[v.Type]
-		if !claimed {
-			return false
-		}
-		if have, ok := c.Hash(v.Type, v.Data); !ok || have != want {
+	for i, have := range h.of(s.Patch) {
+		if want, claimed := added[s.Patch.Set[i].Type]; !claimed || !have.ok || have.hash != want {
 			return false
 		}
 	}

@@ -74,6 +74,7 @@ func (s *Screen) Merchant(st Station, trader *Trader) *Window {
 	t := &trading{trader: trader, items: s.book.Items}
 	made := w.station(t.find, t.pay, inventory.Slot{}, inventory.Slot{})
 	w.addPlayer()
+	w.NoCollect = true
 	w.Route = func(at int, _ item.Stack) []inventory.Range {
 		if at <= result {
 			return w.toPlayer(at == result)
@@ -123,11 +124,13 @@ func (s *Screen) fillPayment(in *inventory.Inventory, slot int, price item.Stack
 	}
 	for i := range inventory.MainSize {
 		place := (i + inventory.HotbarSize) % inventory.MainSize
-		if x := s.Inv.Get(place); item.Accepts(price, x) {
-			rest := in.Put(slot, s.Inv.Take(place, x.Count))
-			if s.Inv.Put(place, rest); !rest.Empty() {
-				return
-			}
+		x, paid := s.Inv.Get(place), in.Get(slot)
+		if !item.Accepts(price, x) || !paid.Empty() && !item.Same(paid, x) {
+			continue
+		}
+		rest := in.Put(slot, s.Inv.Take(place, x.Count))
+		if s.Inv.Put(place, rest); !rest.Empty() {
+			return
 		}
 	}
 }

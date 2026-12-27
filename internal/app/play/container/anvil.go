@@ -61,7 +61,7 @@ func (a *anvil) Take() item.Stack {
 
 func (a *anvil) unaffordable() bool {
 	p := a.screen.player
-	return a.cost <= 0 || !p.Creative() && p.Levels() < a.cost
+	return a.cost < 0 || !p.Creative() && p.Levels() < a.cost
 }
 
 func (a *anvil) refresh() {
@@ -232,7 +232,7 @@ func (a *anvil) renamed(left, out item.Stack) (item.Stack, int32) {
 // Anvil returns the window of an anvil. Station.Used is the moment to wear it down.
 func (s *Screen) Anvil(st Station) *Window {
 	w := newWindow(s, "anvil", st)
-	a := &anvil{screen: s, window: w}
+	a := &anvil{screen: s, window: w, ready: true}
 	a.in = w.addLoose(inventory.Slot{}, inventory.Slot{})
 	w.add(inventory.Slot{Output: a, Locked: a.unaffordable})
 	w.addPlayer()

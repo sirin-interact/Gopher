@@ -34,6 +34,8 @@ const (
 // Furnace is the state of one furnace, blast furnace or smoker.
 type Furnace struct {
 	Slots *inventory.Inventory
+	// Spill receives the empty bucket of a fuel of which more is left, so that it has no place in the furnace.
+	Spill func(item.Stack)
 
 	book         *recipe.Book
 	at           recipe.Station
@@ -124,14 +126,14 @@ func (f *Furnace) ignite(r *recipe.Cooking) {
 		return
 	}
 	used := f.Slots.Take(furnaceFuel, 1)
-	if left := remainder(f.book.Items, used); f.Slots.Get(furnaceFuel).Empty() && !left.Empty() {
-		f.Slots.Set(furnaceFuel, left)
+	if left := f.Slots.Put(furnaceFuel, remainder(f.book.Items, used)); !left.Empty() && f.Spill != nil {
+		f.Spill(left)
 	}
 	before := f.needed
 	f.lit, f.burn, f.speed = ticks, ticks, speed
 	f.needed = f.ticks(r)
-	if before > 0 && before != f.needed {
-		f.done = int32(int64(f.done) * int64(f.needed) / int64(before))
+	if f.done < before && before != f.needed {
+		f.done = int32((int64(f.done)*int64(f.needed) + int64(before) - 1) / int64(before))
 	}
 }
 

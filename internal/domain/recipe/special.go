@@ -338,7 +338,10 @@ func (repair) craft(b *Book, g *Grid) item.Stack {
 		}
 	}
 	c := b.Items
-	if pair[0].Item != pair[1].Item || pair[0].Count != 1 || pair[1].Count != 1 || !c.Damageable(pair[0]) || !c.Damageable(pair[1]) {
+	wears := func(s item.Stack) bool {
+		return s.Count == 1 && c.Has(s, c.Types.MaxDamage) && c.Has(s, c.Types.Damage)
+	}
+	if pair[0].Item != pair[1].Item || !wears(pair[0]) || !wears(pair[1]) {
 		return item.Stack{}
 	}
 	full := max(c.MaxDamage(pair[0]), c.MaxDamage(pair[1]))

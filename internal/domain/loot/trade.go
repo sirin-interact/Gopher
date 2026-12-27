@@ -13,9 +13,8 @@ import (
 )
 
 const (
-	defaultUses   = 4
-	defaultXP     = 1
-	maxTradePrice = 64
+	defaultUses = 4
+	defaultXP   = 1
 )
 
 type trade struct {
@@ -132,7 +131,7 @@ func (p *parser) offer(t *trade, x *Context) (item.Offer, bool) {
 	o := item.Offer{Result: t.result}
 	x.surcharge = 0
 	if t.apply != nil {
-		if o.Result = t.apply(x, o.Result); o.Result.Empty() {
+		if o.Result = p.items.Clean(t.apply(x, o.Result)); o.Result.Empty() {
 			return item.Offer{}, false
 		}
 	}
@@ -143,10 +142,19 @@ func (p *parser) offer(t *trade, x *Context) (item.Offer, bool) {
 			break
 		}
 	}
-	o.First = t.first.WithCount(min(max(t.price.whole(x)+extra, 1), maxTradePrice))
-	if !t.second.Empty() {
-		o.Second = t.second.WithCount(t.secondPrice.whole(x))
+	if o.First = p.cost(t.first, t.price.whole(x)+extra); o.First.Empty() {
+		return item.Offer{}, false
 	}
-	o.MaxUses, o.XP, o.PriceFactor = t.uses.whole(x), t.xp.whole(x), t.factor.real(x)
+	if !t.second.Empty() {
+		if o.Second = p.cost(t.second, t.secondPrice.whole(x)); o.Second.Empty() {
+			return item.Offer{}, false
+		}
+	}
+	o.MaxUses, o.XP, o.PriceFactor = max(t.uses.whole(x), 1), max(t.xp.whole(x), 0), max(t.factor.real(x), 0)
 	return o, true
+}
+
+// cost is empty when there would be nothing to pay.
+func (p *parser) cost(s item.Stack, n int32) item.Stack {
+	return s.WithCount(min(n, p.items.StackSize(s)))
 }
