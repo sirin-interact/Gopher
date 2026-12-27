@@ -24,7 +24,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/platform/clock"
 	"github.com/sirin-interact/gopher/internal/platform/log"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
-	"github.com/sirin-interact/gopher/internal/platform/proc"
 	"github.com/sirin-interact/gopher/internal/platform/spin"
 	"github.com/sirin-interact/gopher/internal/platform/work"
 )
@@ -57,9 +56,6 @@ type site struct {
 func serve(line cli.Line, settings *config.Config, agreed bool, t *terminal) (code int, err error) {
 	s := &site{line: line, settings: settings, agreed: agreed, terminal: t, log: t.logger}
 	warnAbout(settings, s.log)
-	if err := proc.Prefer(); err != nil {
-		s.log.Warnf("Other programs may slow the server down: %v", err)
-	}
 	plan, err := divideMemory(line, false, s.log)
 	if err != nil {
 		return 0, err
