@@ -85,7 +85,6 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 			other.introduce(p)
 		}
 	}
-	p.viewer.Send(s.latencies(p))
 
 	at := p.body.Body.Pos
 	s.log.Infof("%s logged in with entity id %d at (%v, %v, %v)", s.nameFor(p.profile.Name, p.link.Remote()), p.body.ID, at.X, at.Y, at.Z)
@@ -97,6 +96,7 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 	for _, other := range s.players {
 		p.introduce(other)
 	}
+	p.viewer.Send(s.latencies(p))
 	if message.Value != nil {
 		s.Broadcast(message)
 	}
