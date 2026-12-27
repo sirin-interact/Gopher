@@ -106,6 +106,17 @@ func (c *current) pull(strength float64, player bool) geom.Vec3 {
 
 func ceil(v float64) int32 { return int32(math.Ceil(v)) }
 
+// Fluids returns how high water and lava stand inside the block at p, which has the given state.
+func (s *Space) Fluids(state registry.State, p geom.BlockPos) (inWater, inLava float32) {
+	switch l := &s.shapes.fluids[s.shapes.data.States[state].Fluid]; l.kind {
+	case water:
+		inWater = s.surface(l, p)
+	case lava:
+		inLava = s.surface(l, p)
+	}
+	return inWater, inLava
+}
+
 // fluidAt returns an index into Data.Fluids.
 func (s *Space) fluidAt(p geom.BlockPos) uint16 {
 	state, _ := s.Blocks.Get(p)

@@ -74,7 +74,7 @@ func TestReferenceSteps(t *testing.T) {
 			}
 		}
 	}
-	if compared < 70 {
+	if compared < 115 {
 		t.Errorf("only %d moves compared", compared)
 	}
 }
@@ -198,6 +198,19 @@ func TestSupportPicksTheClosestBlock(t *testing.T) {
 		if got, ok := space.Support(size.At(feet), feet, entity.Stance{}); got != c.want || ok != c.ok {
 			t.Errorf("at %v %v stands on %v %v, want %v %v", c.x, c.z, got, ok, c.want, c.ok)
 		}
+	}
+}
+
+func TestSupportBetweenEqualBlocks(t *testing.T) {
+	d := entitytest.New()
+	b := entitytest.NewBlocks(d, 1)
+	for _, p := range [][2]int32{{0, 1}, {2, 1}, {1, 0}, {1, 2}} {
+		b.Put(p[0], 64, p[1], "stone")
+	}
+	feet := geom.Vec3{X: 1.5, Y: 65, Z: 1.5}
+	want := geom.BlockPos{X: 1, Y: 64, Z: 2}
+	if got, ok := entity.NewShapes(d).Space(b).Support(entity.Size{Width: 1.4, Height: 1.4}.At(feet), feet, entity.Stance{}); got != want || !ok {
+		t.Errorf("stands on %v, want %v", got, want)
 	}
 }
 

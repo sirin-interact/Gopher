@@ -18,7 +18,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// Env is what the package needs from the rest of the server.
+// Env is what the package needs from the rest of the server. Workers call Items and Active at the same time.
 type Env struct {
 	Data     *registry.Data
 	Items    Items

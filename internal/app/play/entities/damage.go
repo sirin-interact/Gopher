@@ -148,14 +148,20 @@ type thing interface {
 }
 
 func (s *Entities) hurtThing(e *entity.Entity, l thing, src Source, amount float32) bool {
-	if s.hurtOf(src.Type).fire && s.Types.Info(e.Type).FireImmune || l.survives(s, src.Type) {
+	about := s.hurtOf(src.Type)
+	if about.fire && s.Types.Info(e.Type).FireImmune || l.survives(s, src.Type) {
 		return false
+	}
+	if by, _ := s.playerOf(src.By); !about.ignoresInvulnerable && (by == nil || by.Mode != Creative) {
+		if lasts, _ := e.Extra.Bool("Invulnerable"); lasts {
+			return false
+		}
 	}
 	h := Hit{src, amount}
 	if !s.env.Listener.Hurting(e, &h) || !alive(e) {
 		return false
 	}
-	left := l.wear(e, h.Amount)
+	left := l.wear(e, countable(h.Amount))
 	if left <= 0 || e.Age%hissPause == 0 {
 		s.hiss(e, src.Type)
 	}
@@ -163,6 +169,19 @@ func (s *Entities) hurtThing(e *entity.Entity, l thing, src Source, amount float
 		s.exit(e, entity.Killed)
 	}
 	return true
+}
+
+// worn returns the health that is left after damage.
+func worn(health int32, amount float32) int32 {
+	return int32(max(float64(float32(health)-amount), math.MinInt32))
+}
+
+// countable turns what is no number into the most damage there is.
+func countable(amount float32) float32 {
+	if !(amount <= math.MaxFloat32) {
+		return math.MaxFloat32
+	}
+	return max(amount, 0)
 }
 
 const hissPause = 10 // ticks between the sounds of a thing in lava
@@ -233,9 +252,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 		s.wearOff(e, l, src.Type, amount, Head)
 		amount *= helmetShare
 	}
-	if !(amount <= math.MaxFloat32) {
-		amount = math.MaxFloat32
-	}
+	amount = countable(amount)
 	fresh := l.pause <= hurtOverlap || h.ignoresCooldown
 	hit := Hit{src, amount}
 	if !fresh {
@@ -252,7 +269,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 		l.pause = hurtPause
 	}
 	l.blame(e, src.By)
-	s.takeHealth(e, l, &src, h, hit.Amount)
+	s.takeHealth(e, l, &src, h, countable(hit.Amount))
 	if fresh {
 		s.showHit(e, l, &src, h)
 	}
@@ -300,7 +317,7 @@ func (s *Entities) wearOff(e *entity.Entity, l *Living, damage registry.ID, amou
 	if s.env.Armor == nil || amount <= 0 || !ok {
 		return
 	}
-	points := int32(max(1, amount/wearDivisor))
+	points := int32(min(max(1, float64(amount)/wearDivisor), math.MaxInt32))
 	for _, slot := range slots {
 		if st := l.Gear[slot]; st.Count > 0 && !s.resists(st, damage) {
 			p.Inventory.Set(inventorySlots[slot], s.env.Armor.Wear(st, points))

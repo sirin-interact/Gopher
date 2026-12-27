@@ -9,7 +9,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
-	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // touch is what a block does to entities inside of its space.
@@ -31,6 +30,7 @@ const (
 	spines
 	hold    // ends a fall
 	hot     // under the feet
+	honey   // slows down what falls along it
 	bubbles // carry up or down
 )
 
@@ -66,6 +66,8 @@ func (s *Entities) readTouches() {
 			t.kind, t.damage = spines, 1
 		case "BubbleColumnBlock":
 			t.kind, t.only = bubbles, b.Property("drag")
+		case "HoneyBlock":
+			t.kind = honey
 		case "MagmaBlock":
 			t.kind, t.damage = hot, 1
 		default:
@@ -77,11 +79,14 @@ func (s *Entities) readTouches() {
 	}
 }
 
-// felt sums up the touches of all blocks around an entity.
+// felt sums up the touches of all blocks that an entity was in.
 type felt struct {
 	grip                          geom.Vec3 // zero when nothing holds it
 	flame, embers, spines, thorns float32
-	caught                        bool
+	flames, prickles, lavas       int  // blocks that hurt
+	wet                           bool // was in water
+	caught                        bool // does not fall any longer
+	slides                        bool // along the side of a honey block
 	up, down                      lift
 }
 
@@ -109,49 +114,118 @@ const (
 	touchMargin = 1e-5
 	snowCatches = 2.5
 	snowHeight  = 0.9 - touchMargin
+	farStep     = 0.99999 // blocks from which on bubbles act on what only passes through them
+	honeyTop    = 0.9375 - boxMargin
+	honeySide   = 0.4375 - boxMargin
 )
 
-func (s *Entities) feel(b world.Blocks, box geom.AABB, fallen float64) (f felt) {
-	for p := range blocksIn(entity.Grow(box, -touchMargin, -touchMargin, -touchMargin)) {
-		state, _ := b.Get(p)
-		block := s.data.States[state].Block
-		t := &s.touches[block]
-		switch t.kind {
-		case harmless, hot:
+// way is how an entity moves in one tick: first up or down, then along the longer side, then along the other one.
+type way struct {
+	size     entity.Size
+	from, to geom.Vec3
+	legs     [3]leg
+	n        int // legs that lead anywhere, at least one
+}
+
+type leg struct {
+	blocks, last cells // on the way and at its end
+	low          float64
+	far          bool
+}
+
+func newWay(size entity.Size, from, to, speed geom.Vec3) (w way) {
+	w.size, w.from, w.to = size, from, to
+	first, second := geom.Vec3{X: from.X, Y: to.Y, Z: from.Z}, geom.Vec3{X: to.X, Y: to.Y, Z: from.Z}
+	if math.Abs(speed.X) < math.Abs(speed.Z) {
+		second.X, second.Z = from.X, to.Z
+	}
+	box := entity.Grow(size.At(from), -touchMargin, -touchMargin, -touchMargin)
+	at, blocks, low := from, cellsIn(box), box.Min.Y
+	for _, next := range [...]geom.Vec3{first, second, to} {
+		if next == at {
 			continue
-		case web:
-			f.grip = webGrip
-		case bush:
-			if s.value(state, t.only) != "0" {
-				f.thorns = t.damage
-			}
-		case snow:
-			// It carries what falls onto it until the next tick.
-			if fallen <= snowCatches || box.Min.Y < float64(p.Y)+snowHeight {
-				f.grip = snowGrip
-			}
-		case flame:
-			f.flame = max(f.flame, t.damage)
-		case embers:
-			if s.value(state, t.only) != "false" {
-				f.embers = t.damage
-			}
-		case spines:
-			f.spines = t.damage
-		case bubbles:
-			l := &f.up
-			if s.value(state, t.only) == "true" {
-				l = &f.down
-			}
-			if above, _ := b.Get(geom.BlockPos{X: p.X, Y: p.Y + 1, Z: p.Z}); s.open(above) {
-				l.top++
-			} else {
-				l.inside++
-			}
 		}
-		f.caught = f.caught || t.kind == web || t.kind == bush || t.kind == hold
+		box = entity.Grow(size.At(next), -touchMargin, -touchMargin, -touchMargin)
+		last := cellsIn(box)
+		w.legs[w.n] = leg{blocks.and(last), last, min(low, box.Min.Y), between(at, next) > farStep*farStep}
+		at, blocks, low = next, last, box.Min.Y
+		w.n++
+	}
+	if w.n == 0 {
+		w.legs[0], w.n = leg{blocks: blocks, last: blocks, low: low}, 1
+	}
+	return w
+}
+
+func (s *Entities) feel(sp *entity.Space, w way, fallen float64) (f felt) {
+	for i := range w.legs[:w.n] {
+		l := &w.legs[i]
+		for p := range l.blocks.all() {
+			if i > 0 && w.legs[0].blocks.has(p) || i > 1 && w.legs[1].blocks.has(p) {
+				continue
+			}
+			s.meet(sp, &w, l, p, fallen, &f)
+		}
 	}
 	return f
+}
+
+// meet adds what one block does.
+func (s *Entities) meet(sp *entity.Space, w *way, l *leg, p geom.BlockPos, fallen float64, f *felt) {
+	state, _ := sp.Blocks.Get(p)
+	info := &s.data.States[state]
+	if info.Fluid != 0 {
+		water, lava := sp.Fluids(state, p)
+		f.wet = f.wet || water > 0 && l.low < float64(p.Y)+float64(water)
+		if lava > 0 && l.low < float64(p.Y)+float64(lava) {
+			f.lavas++
+		}
+	}
+	t := &s.touches[info.Block]
+	switch t.kind {
+	case web:
+		f.grip, f.caught = webGrip, true
+	case bush:
+		f.caught = true
+		if s.value(state, t.only) != "0" {
+			f.thorns = t.damage
+		}
+	case snow:
+		// It carries what falls onto it until the next tick.
+		if fallen <= snowCatches || l.low < float64(p.Y)+snowHeight {
+			f.grip, f.caught = snowGrip, true
+		}
+	case flame:
+		f.flame = max(f.flame, t.damage)
+		f.flames++
+	case embers:
+		if s.value(state, t.only) != "false" {
+			f.embers = t.damage
+		}
+	case spines:
+		f.spines = t.damage
+		f.prickles++
+	case hold:
+		x, z := float64(p.X), float64(p.Z)
+		f.caught = f.caught || math.Floor(w.to.X) == x && math.Floor(w.to.Z) == z || math.Floor(w.from.X) == x && math.Floor(w.from.Z) == z
+	case honey:
+		reach := honeySide + float64(w.size.Width/2)
+		f.slides = f.slides || w.to.Y <= float64(p.Y)+honeyTop &&
+			max(math.Abs(float64(p.X)+0.5-w.to.X), math.Abs(float64(p.Z)+0.5-w.to.Z)) > reach
+	case bubbles:
+		if !l.far && !l.last.has(p) {
+			return
+		}
+		column := &f.up
+		if s.value(state, t.only) == "true" {
+			column = &f.down
+		}
+		if above, _ := sp.Blocks.Get(geom.BlockPos{X: p.X, Y: p.Y + 1, Z: p.Z}); s.open(above) {
+			column.top++
+		} else {
+			column.inside++
+		}
+	}
 }
 
 // open reports whether a state is neither solid nor fluid.
@@ -170,7 +244,7 @@ func (s *Entities) value(state registry.State, prop int) string {
 
 // touch lets the blocks around a being do what they do.
 func (s *Entities) touch(r *room, e *entity.Entity, l *Living) {
-	f := s.feel(r.Blocks, e.Body.Box(), l.Fallen)
+	f := s.feel(r.space, newWay(e.Body.Size, e.Body.Pos, e.Body.Pos, geom.Vec3{}), l.Fallen)
 	if f.caught {
 		l.Fallen = 0
 	}
@@ -179,11 +253,10 @@ func (s *Entities) touch(r *room, e *entity.Entity, l *Living) {
 		s.Ignite(e, lavaFire)
 	}
 	if f.flame > 0 && !s.Types.Info(e.Type).FireImmune {
-		if l.Fire < 0 {
+		if _, ok := e.Logic.(*Player); l.Fire < 0 {
 			l.Fire++
-			if _, ok := e.Logic.(*Player); ok {
-				l.Fire = min(l.Fire+1+s.rand.Int32N(2), 0)
-			}
+		} else if ok && l.Fire > 0 {
+			l.Fire += 1 + s.rand.Int32N(2)
 		}
 		if l.Fire >= 0 {
 			s.Ignite(e, flameFire)
@@ -194,7 +267,7 @@ func (s *Entities) touch(r *room, e *entity.Entity, l *Living) {
 		lava = lavaDamage
 	}
 	if e.Body.OnGround && !e.Flag(s.known.flags, flagSneaking) {
-		floor = s.heat(r.Blocks, e.Body.Pos)
+		floor = s.heat(r, e.Body.Pos)
 	}
 	if p, ok := e.Logic.(*Player); ok && max(math.Abs(p.went.X), math.Abs(p.went.Z)) < scratches {
 		f.thorns = 0
@@ -203,11 +276,11 @@ func (s *Entities) touch(r *room, e *entity.Entity, l *Living) {
 		name   key.Key
 		amount float32
 	}{{inFire, f.flame}, {campfire, f.embers}, {cactus, f.spines}, {berryBush, f.thorns}, {hotFloor, floor}, {inLava, lava}} {
-		if x.amount > 0 && alive(e) && s.Hurt(e, s.Damage(x.name), x.amount) && alive(e) {
+		if x.amount > 0 && s.in(r, e) && s.Hurt(e, s.Damage(x.name), x.amount) && alive(e) {
 			s.hiss(e, s.Damage(x.name).Type)
 		}
 	}
-	if !alive(e) {
+	if !s.in(r, e) {
 		return
 	}
 	if l.fluids.Water > 0 {
@@ -229,27 +302,45 @@ const (
 )
 
 // heat returns the damage of the block below somebody's feet.
-func (s *Entities) heat(b world.Blocks, feet geom.Vec3) float32 {
+func (s *Entities) heat(r *room, feet geom.Vec3) float32 {
 	feet.Y -= soles
-	state, _ := b.Get(blockAt(feet))
+	state, _ := r.Blocks.Get(blockAt(feet))
 	if t := &s.touches[s.data.States[state].Block]; t.kind == hot {
 		return t.damage
 	}
 	return 0
 }
 
-// blocksIn yields the blocks that a box reaches into.
-func blocksIn(b geom.AABB) iter.Seq[geom.BlockPos] {
+// cells is a range of blocks. Both ends belong to it.
+type cells struct{ from, to geom.BlockPos }
+
+func cellsIn(b geom.AABB) cells { return cells{blockAt(b.Min), blockAt(b.Max)} }
+
+func (c *cells) has(p geom.BlockPos) bool {
+	return p.X >= c.from.X && p.X <= c.to.X && p.Y >= c.from.Y && p.Y <= c.to.Y && p.Z >= c.from.Z && p.Z <= c.to.Z
+}
+
+// and returns the range around both.
+func (c cells) and(o cells) cells {
+	return cells{
+		geom.BlockPos{X: min(c.from.X, o.from.X), Y: min(c.from.Y, o.from.Y), Z: min(c.from.Z, o.from.Z)},
+		geom.BlockPos{X: max(c.to.X, o.to.X), Y: max(c.to.Y, o.to.Y), Z: max(c.to.Z, o.to.Z)},
+	}
+}
+
+const widest = 64 // blocks, more than any entity is wide or gets in a tick
+
+// all yields every block, or none when there are too many.
+func (c cells) all() iter.Seq[geom.BlockPos] {
 	return func(yield func(geom.BlockPos) bool) {
-		from, to := blockAt(b.Min), blockAt(b.Max)
-		x, y, z := to.X-from.X, to.Y-from.Y, to.Z-from.Z
+		x, y, z := c.to.X-c.from.X, c.to.Y-c.from.Y, c.to.Z-c.from.Z
 		if max(x, y, z) > widest {
 			return
 		}
 		for dx := range x + 1 {
 			for dy := range y + 1 {
 				for dz := range z + 1 {
-					if !yield(geom.BlockPos{X: from.X + dx, Y: from.Y + dy, Z: from.Z + dz}) {
+					if !yield(geom.BlockPos{X: c.from.X + dx, Y: c.from.Y + dy, Z: c.from.Z + dz}) {
 						return
 					}
 				}
@@ -257,8 +348,6 @@ func blocksIn(b geom.AABB) iter.Seq[geom.BlockPos] {
 		}
 	}
 }
-
-const widest = 64 // blocks, more than any entity is wide
 
 func blockAt(p geom.Vec3) geom.BlockPos {
 	return geom.BlockPos{X: int32(math.Floor(p.X)), Y: int32(math.Floor(p.Y)), Z: int32(math.Floor(p.Z))}

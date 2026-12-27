@@ -131,7 +131,19 @@ func (s *Entities) SetLook(p *Player, skin uint8, leftHanded bool) {
 	p.Entity.Set(s.known.mainHand, hand)
 }
 
-func (s *Entities) SetGliding(p *Player, on bool) { s.toggle(p, flagGliding, Glide, on) }
+// SetGliding starts or ends the flight with wings. It returns false when the player cannot, and the client is told.
+func (s *Entities) SetGliding(p *Player, on bool) bool {
+	if p.Flag(s.known.flags, flagGliding) == on {
+		return true
+	}
+	if on && (p.fluids.Water > 0 || !s.canGlide(p)) || !s.toggle(p, flagGliding, Glide, on) {
+		if on {
+			p.Replace(s.known.flags, p.Meta[s.known.flags])
+		}
+		return false
+	}
+	return true
+}
 
 // stand picks the pose a player wants and that fits where it is.
 func (s *Entities) stand(r *room, p *Player) {

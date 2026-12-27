@@ -51,6 +51,7 @@ var slotGroups = [...]struct {
 const (
 	modifiersComponent = "minecraft:attribute_modifiers"
 	resistantComponent = "minecraft:damage_resistant"
+	gliderComponent    = "minecraft:glider"
 )
 
 // readGear decodes the attribute modifiers that items have without any changes.
@@ -159,6 +160,19 @@ func (s *Entities) component(st item.Stack, name key.Key) (data any, plain bool)
 		}
 	}
 	return nil, true
+}
+
+// carries reports whether a stack has a component.
+func (s *Entities) carries(st item.Stack, name key.Key) bool {
+	if st.Count <= 0 || st.Item < 0 || int(st.Item) >= len(s.data.Items) {
+		return false
+	}
+	data, plain := s.component(st, name)
+	if !plain {
+		return data != nil
+	}
+	t := s.data.ID(components, name)
+	return slices.ContainsFunc(s.data.Items[st.Item].Components, func(c registry.Component) bool { return c.Type == t })
 }
 
 func (s *Entities) modifiersOf(st item.Stack) []modifier {

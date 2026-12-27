@@ -303,8 +303,8 @@ func addBeings(d *registry.Data) {
 }
 
 func addItems(d *registry.Data) {
-	register(d, "data_component_type", "attribute_modifiers", "custom_name", "damage_resistant")
-	names := []string{"air", "stone", "egg", "iron_chestplate", "netherite_ingot", "leather_boots"}
+	register(d, "data_component_type", "attribute_modifiers", "custom_name", "damage_resistant", "glider")
+	names := []string{"air", "stone", "egg", "iron_chestplate", "netherite_ingot", "leather_boots", "elytra"}
 	register(d, "item", names...)
 	for _, name := range names {
 		d.Items = append(d.Items, registry.Item{Key: key.MC(name), Block: registry.None, Remainder: registry.None, Entity: registry.None, Dye: registry.None})
@@ -316,4 +316,5 @@ func addItems(d *registry.Data) {
 	wire := slices.Concat([]byte{2, armor}, []byte(id), []byte{0x40, 0x18, 0, 0, 0, 0, 0, 0, 0, 6, 0}, []byte{toughness}, []byte(id), []byte{0x3F, 0xF0, 0, 0, 0, 0, 0, 0, 0, 6, 0})
 	d.Items[3].Components = []registry.Component{{Type: 0, Wire: wire}}
 	d.Items[4].Components = []registry.Component{{Type: 2, Wire: []byte("\x00\x11minecraft:is_fire")}}
+	d.Items[6].Components = []registry.Component{{Type: 3}}
 }

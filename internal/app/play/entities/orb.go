@@ -64,7 +64,7 @@ func orbSize(points int32) int32 {
 
 func (s *Entities) newOrb(at geom.Vec3, value int32) *entity.Entity {
 	e := s.Types.New(s.NewID(), s.newUUID(), s.known.orb)
-	e.Body.Pos, e.Body.Rot.Yaw = at, s.rand.Float32()*360
+	e.Body.Pos, e.Body.Rot.Yaw = bounded(at), s.rand.Float32()*360
 	e.Body.Vel = geom.Vec3{X: s.rand.Float64()*0.4 - 0.2, Y: s.rand.Float64() * 0.4, Z: s.rand.Float64()*0.4 - 0.2}
 	e.Next = e.Body
 	e.Logic = &Orb{Value: value, Count: 1, Health: orbHealth}
@@ -98,7 +98,7 @@ func (o *Orb) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent 
 	}
 	im := w.fluidsAround(b, s.Types.Info(e.Type).Eye)
 	dst = w.smoulder(e, &n.drift, &im, dst)
-	stuck := w.space.Stuck(b.Box(), entity.Stance{})
+	stuck := w.space.Blocked(b.Box())
 	if im.EyesWet {
 		b.Vel = geom.Vec3{X: b.Vel.X * waterDrag, Y: min(b.Vel.Y+buoyancy, floatSpeed), Z: b.Vel.Z * waterDrag}
 	} else if !stuck {
@@ -115,31 +115,27 @@ func (o *Orb) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent 
 	if n.target == 0 && stuck {
 		next := b.Box()
 		next.Min, next.Max = plus(next.Min, b.Vel), plus(next.Max, b.Vel)
-		if w.space.Stuck(next, entity.Stance{}) {
+		if w.space.Blocked(next) {
 			w.escape(e, b)
 		}
 	}
-	falling := b.Vel.Y
+	speed := b.Vel
 	c, ok := w.travel(b, &n.drift, &entity.Traits{Gravity: orbGravity, Drag: thingDrag})
 	if !ok {
 		e.Next = e.Body
-		return dst
+		return n.grow(e, dst)
 	}
-	f := w.feel(e, &n.drift)
+	f := w.feel(e, &n.drift, speed)
 	friction := thingDrag
 	if b.OnGround {
 		friction *= w.space.Friction(b, &c)
 	}
 	b.Vel = overlay(b.Vel, float64(friction), float64(friction), float64(friction))
-	if b.OnGround && falling < -orbGravity {
-		b.Vel.Y = falling * orbBounce
+	if b.OnGround && speed.Y < -orbGravity {
+		b.Vel.Y = speed.Y * orbBounce
 	}
 	im = w.space.Immerse(b, s.Types.Info(e.Type).Eye)
-	dst = w.harm(e, &n.drift, &im, &f, dst)
-	if n.age++; n.age >= thingLife {
-		dst = append(dst, removeLater(e.ID))
-	}
-	return dst
+	return n.grow(e, w.harm(e, &n.drift, &im, &f, dst))
 }
 
 func plus(a, b geom.Vec3) geom.Vec3 { return geom.Vec3{X: a.X + b.X, Y: a.Y + b.Y, Z: a.Z + b.Z} }
@@ -195,7 +191,7 @@ func (o *Orb) settle(s *Entities, e *entity.Entity) {
 func (o *Orb) survives(*Entities, registry.ID) bool { return false }
 
 func (o *Orb) wear(_ *entity.Entity, amount float32) int32 {
-	o.Health = int32(float32(o.Health) - amount)
+	o.Health = worn(o.Health, amount)
 	return o.Health
 }
 

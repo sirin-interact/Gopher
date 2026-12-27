@@ -499,3 +499,87 @@ func TestListenersMeddle(t *testing.T) {
 	equal(t, "gone", p.Removed, entity.Discarded)
 	equal(t, "hit after that", b.Hurt(p.Entity, b.Damage("minecraft:cactus"), 1), false)
 }
+
+func TestThingsWithStrangeNumbers(t *testing.T) {
+	inf := math.Inf(1)
+	for _, v := range []geom.Vec3{{X: 1e4, Y: 1e4, Z: 1e4}, {X: inf}, {Y: -inf}, {X: 1e7}} {
+		b := newLab(t, nil)
+		floor(b)
+		e := b.drop("stone", 1, 5, 80, 5)
+		b.SetVelocity(e, v)
+		b.pass(1)
+		if alive(e) && e.Body.Pos.X == 5 && e.Body.Pos.Y == 80 {
+			t.Errorf("does not move with %v", v)
+		}
+	}
+	b := newLab(t, nil)
+	for _, at := range []geom.Vec3{{X: math.NaN()}, {X: inf}, {X: 1e300}} {
+		e := b.DropItem(b.level, at, at, b.stack("stone", 1), 0)
+		if v := e.Body.Vel; !(math.Abs(e.Body.Pos.X) <= farthest) || !(math.Abs(v.X) <= quickest) {
+			t.Errorf("item at %v with %v", e.Body.Pos, v)
+		}
+		b.Award(b.level, at, 1)
+	}
+	for e := range b.rooms[0].ents.All() {
+		if !(math.Abs(e.Body.Pos.X) <= farthest) {
+			t.Errorf("%s at %v", b.Types.Info(e.Type).Key, e.Body.Pos)
+		}
+	}
+}
+
+func TestThingsAgeAtTheEndOfTheWorld(t *testing.T) {
+	b := newLab(t, nil)
+	b.blocks.Radius = 1
+	e := b.DropItem(b.level, geom.Vec3{X: 15.8, Y: 70, Z: 5}, geom.Vec3{X: 0.3}, b.stack("stone", 1), 0)
+	b.pass(100)
+	equal(t, "x", e.Body.Pos.X, 15.8)
+	equal(t, "age", e.Logic.(*Item).age, 100)
+	e.Logic.(*Item).age = thingLife - 1
+	b.pass(1)
+	equal(t, "after its time", alive(e), false)
+}
+
+func TestChangesAreSaved(t *testing.T) {
+	b := newLab(t, nil)
+	e := b.drop("stone", 1, 5, 64, 5)
+	e.Set(b.known.customName, &text.Text{Value: "Rock"})
+	e.Set(b.known.nameShown, true)
+	e.Set(b.known.noGravity, true)
+	e.SetFlag(b.known.flags, flagGlowing, true)
+	again, err := b.Load(b.Save(e))
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, _ := again.Meta[b.known.customName].(*text.Text)
+	if name == nil || name.Value != "Rock" || again.Meta[b.known.nameShown] != true || again.Meta[b.known.noGravity] != true || !again.Flag(b.known.flags, flagGlowing) {
+		t.Errorf("metadata %v", again.Meta)
+	}
+	again.Set(b.known.customName, nil)
+	again.Set(b.known.noGravity, false)
+	saved := b.Save(again)
+	if _, named := saved.Get("CustomName"); named {
+		t.Error("the old name is still there")
+	}
+	if on, _ := saved.Bool("NoGravity"); on {
+		t.Error("still weightless")
+	}
+}
+
+func TestInvulnerableItems(t *testing.T) {
+	b := newLab(t, nil)
+	e := b.drop("stone", 1, 5, 64, 5)
+	e.Extra = nbt.NewCompound().PutBool("Invulnerable", true)
+	equal(t, "hit", b.Hurt(e, b.Damage(inLava), 50), false)
+	b.Kill(e)
+	equal(t, "killed", alive(e), false)
+}
+
+func TestDelayChangesDuringAMove(t *testing.T) {
+	b := newLab(t, nil)
+	e := b.DropItem(b.level, geom.Vec3{X: 5, Y: 80, Z: 5}, geom.Vec3{}, b.stack("stone", 1), 5)
+	it := e.Logic.(*Item)
+	it.act(&worker{s: b.Entities, room: b.rooms[0], space: b.rooms[0].space}, e, nil)
+	it.SetDelay(40)
+	b.settle(e)
+	equal(t, "delay", it.Delay, 40)
+}

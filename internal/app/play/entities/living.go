@@ -1,6 +1,8 @@
 package entities
 
 import (
+	"math"
+
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -73,12 +75,19 @@ func newLiving(d *registry.Data, kind registry.ID) Living {
 // SetHealth does not kill. Whoever takes the last health has to call Kill or Hurt.
 func (s *Entities) SetHealth(e *entity.Entity, v float32) {
 	l := LivingOf(e)
-	l.Health = min(max(v, 0), float32(l.Value(s.known.maxHealth)))
+	most := float32(l.Value(s.known.maxHealth))
+	if math.IsNaN(float64(v)) {
+		v = most
+	}
+	l.Health = min(max(v, 0), most)
 	e.SetFloat(s.known.health, l.Health)
 }
 
 func (s *Entities) SetAbsorption(e *entity.Entity, v float32) {
 	l := LivingOf(e)
+	if math.IsNaN(float64(v)) {
+		v = 0
+	}
 	l.Absorption = min(max(v, 0), float32(l.Value(s.known.maxAbsorption)))
 	if _, ok := e.Logic.(*Player); ok {
 		e.SetFloat(s.known.absorption, l.Absorption)
@@ -166,6 +175,9 @@ func (s *Entities) eye(e *entity.Entity) float32 {
 	return eye
 }
 
+// in reports whether a being is still in a level, which a listener may have changed.
+func (s *Entities) in(r *room, e *entity.Entity) bool { return alive(e) && s.roomOf(e) == r }
+
 // endure is the part of a tick that every being goes through: what the place it is in does to it.
 func (s *Entities) endure(r *room, e *entity.Entity, l *Living, ghost bool) {
 	if l.pause > 0 {
@@ -176,24 +188,26 @@ func (s *Entities) endure(r *room, e *entity.Entity, l *Living, ghost bool) {
 	if l.fluids.Water > 0 {
 		l.Fallen = 0
 	}
+	if !l.Dead() && e.Body.Pos.Y < float64(r.Dim.MinY-voidDepth) {
+		if s.Hurt(e, s.Damage(belowWorld), voidDamage); !s.in(r, e) {
+			return
+		}
+	}
 	if ghost || l.Dead() {
 		l.Fire = min(l.Fire, 0)
 		e.SetFlag(s.known.flags, flagBurning, false)
 		return
 	}
-	if e.Body.Pos.Y < float64(r.Dim.MinY-voidDepth) {
-		s.Hurt(e, s.Damage(belowWorld), voidDamage)
-	}
-	if alive(e) && s.stifled(r, e, eye) {
+	if s.stifled(r, e, eye) {
 		s.Hurt(e, s.Damage(inWall), 1)
 	}
-	if alive(e) {
+	if s.in(r, e) {
 		s.breathe(r, e, l, eye)
 	}
-	if alive(e) {
+	if s.in(r, e) {
 		s.burn(e, l)
 	}
-	if alive(e) {
+	if s.in(r, e) {
 		s.touch(r, e, l)
 	}
 }
@@ -205,7 +219,7 @@ func (s *Entities) stifled(r *room, e *entity.Entity, eye float32) bool {
 	at.Y += float64(eye) - wallMargin/2
 	box := entity.Size{Width: width}.At(at)
 	box.Max.Y += wallMargin
-	for p := range blocksIn(box) {
+	for p := range cellsIn(box).all() {
 		state, ok := r.Blocks.Get(p)
 		if ok && s.data.States[state].Flags&registry.Suffocates != 0 && r.space.Touches(box, p) {
 			return true
@@ -252,7 +266,7 @@ func (s *Entities) burn(e *entity.Entity, l *Living) {
 
 // die is called once, right after the health ran out.
 func (s *Entities) die(e *entity.Entity, l *Living, src Source) {
-	d := Death{Source: src}
+	d, level, at, mouth := Death{Source: src}, s.Level(e), e.Body.Pos, s.mouth(e)
 	p, isPlayer := e.Logic.(*Player)
 	if isPlayer {
 		s.lastWill(p, &d)
@@ -266,21 +280,19 @@ func (s *Entities) die(e *entity.Entity, l *Living, src Source) {
 	if !alive(e) {
 		return
 	}
-	s.cryOut(e)
-	l.Fire = min(l.Fire, 0)
-	e.SetFlag(s.known.flags, flagBurning, false)
-	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: statusDeath})
-	level, at := s.Level(e), e.Body.Pos
-	drops := make([]*entity.Entity, len(d.Drops))
-	for i, st := range d.Drops {
-		drops[i] = s.throwItem(e, st, true)
-	}
 	if isPlayer {
-		s.bury(p, &d)
+		s.bury(p, &d, Spot{level.Dim.Key, blockAt(at)})
 	}
-	s.setPose(e, s.known.dying)
-	for i, st := range d.Drops {
-		s.release(drops[i], level, st)
+	// The listener may have brought it back to life, but what it leaves behind it has lost.
+	if l.Dead() {
+		s.cryOut(e)
+		l.Fire = min(l.Fire, 0)
+		e.SetFlag(s.known.flags, flagBurning, false)
+		s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: statusDeath})
+		s.setPose(e, s.known.dying)
+	}
+	for _, st := range d.Drops {
+		s.DropItem(level, mouth, s.scattered(), st, throwDelay)
 	}
 	s.Award(level, at, d.Experience)
 }

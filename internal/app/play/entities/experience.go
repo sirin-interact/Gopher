@@ -26,10 +26,8 @@ func (x *Experience) save(c *nbt.Compound) {
 }
 
 func (x *Experience) load(c *nbt.Compound) {
-	x.Level, _ = c.Int32("XpLevel")
-	x.Total, _ = c.Int32("XpTotal")
-	progress, _ := c.Float64("XpP")
-	x.Progress = float32(progress)
+	x.Level, x.Total = max(number(c, "XpLevel", 0), 0), max(number(c, "XpTotal", 0), 0)
+	x.Progress = float32(min(max(decimal(c, "XpP", 0), 0), 1))
 	if seed, _ := c.Int32("XpSeed"); seed != 0 {
 		x.Seed = seed
 	}
@@ -92,10 +90,11 @@ func (s *Entities) AddLevels(p *Player, n int32) {
 	}
 }
 
-// SetExperience sets the level and the points of it.
+// SetExperience sets the level and the points of it, which never complete the level.
 func (s *Entities) SetExperience(p *Player, level, points int32) {
 	p.XP.Level = max(level, 0)
-	p.XP.Progress = min(max(float32(points)/float32(p.XP.Needed()), 0), 1)
+	needed := float32(p.XP.Needed())
+	p.XP.Progress = min(max(float32(points)/needed, 0), (needed-1)/needed)
 }
 
 func saturate(v int64) int32 { return int32(min(max(v, math.MinInt32), math.MaxInt32)) }

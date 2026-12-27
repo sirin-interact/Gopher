@@ -106,9 +106,21 @@ func (s *Entities) Teleport(e *entity.Entity, to Place, cause string) *entity.En
 	return s.Move(e, to)
 }
 
+const quickest = 50 // blocks per tick in one direction
+
+// limited returns a speed that can be simulated, or none and false for what is no number.
+func limited(v geom.Vec3) (geom.Vec3, bool) {
+	keep := func(v float64) float64 { return min(max(v, -quickest), quickest) }
+	if math.IsNaN(v.X) || math.IsNaN(v.Y) || math.IsNaN(v.Z) {
+		return geom.Vec3{}, false
+	}
+	return geom.Vec3{X: keep(v.X), Y: keep(v.Y), Z: keep(v.Z)}, true
+}
+
 // SetVelocity replaces the speed of an entity. The client of a player moves its body, so a player keeps it for one tick.
 func (s *Entities) SetVelocity(e *entity.Entity, v geom.Vec3) {
-	if math.IsNaN(v.X + v.Y + v.Z) {
+	v, ok := limited(v)
+	if !ok {
 		return
 	}
 	edit(e, func(b *entity.Body) { b.Vel = v })
@@ -124,9 +136,12 @@ func (s *Entities) Look(e *entity.Entity, r geom.Rot) {
 }
 
 // Walk takes over where a client says its player is now. The caller has checked that it may be there. It returns false
-// when the player is gone or in another place afterwards, because it died of a fall.
+// when the player is dead, gone or in another place afterwards.
 func (s *Entities) Walk(p *Player, to geom.Vec3, ground bool) bool {
 	e, r := p.Entity, s.roomOf(p.Entity)
+	if !alive(e) || p.Dead() {
+		return false
+	}
 	to = bounded(to)
 	d := geom.Vec3{X: to.X - e.Body.Pos.X, Y: to.Y - e.Body.Pos.Y, Z: to.Z - e.Body.Pos.Z}
 	if e.Body.OnGround && !ground && d.Y > 0 {
@@ -136,8 +151,8 @@ func (s *Entities) Walk(p *Player, to geom.Vec3, ground bool) bool {
 	r.ents.Moved(e)
 	p.went = plus(p.went, d)
 	p.tread(s, d)
-	s.fall(r, e, &p.Living, d.Y)
-	return alive(e) && !p.Dead()
+	s.fall(r, e, &p.Living, d)
+	return s.in(r, e) && !p.Dead() && e.Body.Pos == to
 }
 
 func (p *Player) jump(s *Entities) {

@@ -33,17 +33,9 @@ func (f *Food) save(c *nbt.Compound) {
 }
 
 func (f *Food) load(c *nbt.Compound) {
-	*f = fed
-	if v, ok := c.Int32("foodLevel"); ok {
-		f.Level = v
-	}
-	if v, ok := c.Float64("foodSaturationLevel"); ok {
-		f.Saturation = float32(v)
-	}
-	if v, ok := c.Float64("foodExhaustionLevel"); ok {
-		f.Exhaustion = float32(v)
-	}
-	f.timer, _ = c.Int32("foodTickTimer")
+	f.Level, f.timer = number(c, "foodLevel", fed.Level), number(c, "foodTickTimer", 0)
+	f.Saturation = float32(decimal(c, "foodSaturationLevel", float64(fed.Saturation)))
+	f.Exhaustion = float32(decimal(c, "foodExhaustionLevel", 0))
 }
 
 // Tire makes a player hungrier, unless it is invulnerable.

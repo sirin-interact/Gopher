@@ -196,6 +196,7 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		p.orbPause--
 	}
 	ghost := p.Mode == Spectator
+	s.glide(p)
 	s.endure(r, e, &p.Living, ghost)
 	if !alive(e) {
 		return
@@ -206,12 +207,13 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		s.rot(e, &p.Living)
 	} else {
 		p.wear(s)
+		// Every step may ask a listener, who may send the player to another level.
 		if !ghost {
-			s.digest(r, p)
-			s.gather(r, p)
+			s.digest(s.roomOf(e), p)
+			s.gather(s.roomOf(e), p)
 		}
 		if alive(e) {
-			s.stand(r, p)
+			s.stand(s.roomOf(e), p)
 		}
 	}
 	s.inform(p)
@@ -272,7 +274,7 @@ func (s *Entities) gather(r *room, p *Player) {
 	list, orbs := s.near, 0
 	s.near = nil
 	for _, e := range list {
-		if !alive(e) || !alive(p.Entity) {
+		if !s.in(r, e) || !s.in(r, p.Entity) {
 			continue
 		}
 		if it, ok := e.Logic.(*Item); ok {
@@ -282,7 +284,7 @@ func (s *Entities) gather(r *room, p *Player) {
 			orbs++
 		}
 	}
-	if orbs > 0 && alive(p.Entity) {
+	if orbs > 0 && s.in(r, p.Entity) {
 		if e := list[s.rand.IntN(orbs)]; alive(e) {
 			s.takeOrb(p, e, e.Logic.(*Orb))
 		}
