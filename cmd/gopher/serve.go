@@ -16,6 +16,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/cli"
 	"github.com/sirin-interact/gopher/internal/adapter/config"
 	"github.com/sirin-interact/gopher/internal/adapter/console/rcon"
+	"github.com/sirin-interact/gopher/internal/app/game"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -47,7 +48,8 @@ type site struct {
 	helpers    int // workers of background
 	arena      *offheap.Arena[world.Class, world.Ref]
 	data       *registry.Data
-	running    atomic.Bool // typed lines are commands from now on
+	game       *game.Game  // belongs to the tick goroutine
+	running    atomic.Bool // ticks have begun
 }
 
 // serve runs the server until it is told to stop and returns the exit code.
@@ -87,6 +89,8 @@ func serve(line cli.Line, settings *config.Config, agreed bool, t *terminal) (co
 	quit := make(chan struct{})
 	defer close(quit)
 	go s.obey(quit)
+	s.server.Engine().Post(func() { s.running.Store(true) })
+	go readCommands(t.screen.Lines(), s.execute)
 	return s.server.Run(context.Background()), nil
 }
 
@@ -109,19 +113,21 @@ func (s *site) obey(quit <-chan struct{}) {
 	}
 }
 
-func isStop(line string) bool { return strings.TrimPrefix(strings.TrimSpace(line), "/") == "stop" }
-
-// readCommands runs what is typed. Before the server is ready, only stop does something at once.
-func (s *site) readCommands(lines <-chan string, execute func(line string)) {
+func readCommands(lines <-chan string, execute func(line string)) {
 	for line := range lines {
-		if !s.running.Load() && isStop(line) {
-			s.server.Stop(server.Command)
-			continue
-		}
-		if strings.TrimSpace(line) != "" {
+		if line = strings.TrimSpace(line); line != "" {
 			execute(line)
 		}
 	}
+}
+
+// execute runs a typed line as soon as the server is ready. Only stop works before that.
+func (s *site) execute(line string) {
+	if strings.TrimPrefix(line, "/") == "stop" && !s.running.Load() {
+		s.server.Stop(server.Command)
+		return
+	}
+	s.server.Engine().Post(func() { s.game.Execute(line) })
 }
 
 // remote is the console for programs on the network.

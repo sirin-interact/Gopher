@@ -594,6 +594,24 @@ func TestOnlineMode(t *testing.T) {
 	r.stop()
 }
 
+// TestPluginsKeepTheServerClosed: a server must not open without the plugins that protect it.
+func TestPluginsKeepTheServerClosed(t *testing.T) {
+	k := endToEnd(t)
+	dir := k.folder(t, "")
+	if err := os.Mkdir(filepath.Join(dir, "plugins"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "plugins", "guard.jar"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(k.program)
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if cmd.ProcessState.ExitCode() != exitFailed || !strings.Contains(string(out), "cannot run plugins yet") {
+		t.Errorf("got %v and %s", err, out)
+	}
+}
+
 // TestExistingWorld opens a world that Minecraft's own code has written. It needs world/<version> below GOPHER_REFERENCE.
 func TestExistingWorld(t *testing.T) {
 	k := endToEnd(t)

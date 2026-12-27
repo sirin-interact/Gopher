@@ -109,8 +109,8 @@ type Game struct {
 
 	now    uint64 // number of the last simulated tick
 	levels *levels
-	lands  []*land // by level index
-	clocks []clock // by registry id
+	lands  []*land      // by level index
+	clocks []worldClock // by registry id
 	spawn  *chunks.Ticket
 	people []*person // in the order they joined
 	byBody map[entity.ID]*person
@@ -177,7 +177,10 @@ func (g *Game) readData() (err error) {
 	if !ok {
 		return errors.New("the version data has no language file")
 	}
-	renamed, _ := g.data.Files("assets/minecraft/lang/deprecated.json")
+	renamed, ok := g.data.Files("assets/minecraft/lang/deprecated.json")
+	if !ok {
+		renamed = nil
+	}
 	if g.lang, err = command.ParseLang(english, renamed); err != nil {
 		return err
 	}

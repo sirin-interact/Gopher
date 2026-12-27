@@ -52,7 +52,11 @@ func (s *levels) Open(ctx context.Context) (*port.LevelInfo, error) {
 	}
 	g := s.game
 	info.Dimensions = slices.DeleteFunc(info.Dimensions, func(d *world.Dimension) bool { return g.opt.Closed[d.Key] })
-	settings, err := s.Saved(nil, genSettings)
+	if len(info.Dimensions) == 0 || info.Dimensions[0].Key != overworld {
+		return nil, errors.New("the level has no overworld")
+	}
+	main := info.Dimensions[0]
+	settings, err := s.Saved(main, genSettings)
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +70,7 @@ func (s *levels) Open(ctx context.Context) (*port.LevelInfo, error) {
 		}
 		g.lands = append(g.lands, l)
 	}
-	saved, err := s.Saved(nil, clocksData)
+	saved, err := s.Saved(main, clocksData)
 	if err != nil {
 		return nil, err
 	}

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -41,6 +42,7 @@ const windowTicks = 6000
 
 // stopwatch notes how long every tick takes, without the calls that wait before it.
 type stopwatch struct {
+	engine *tick.Engine
 	logger log.Logger
 	took   []time.Duration
 }
@@ -67,11 +69,16 @@ func (w *stopwatch) report() {
 	runtime.ReadMemStats(&m)
 	w.logger.Infof("Measured %d ticks: p50 %v, p99 %v, max %v, over 50 ms %d. Go heap %d MiB, from the system %d MiB, %d goroutines",
 		len(w.took), at(0.5), at(0.99), at(1), len(w.took)-over, m.HeapAlloc>>20, m.Sys>>20, runtime.NumGoroutine())
+	phases, stats := "", w.engine.Stats()
+	for i, d := range stats.Phase[:tick.PhaseIdle] {
+		phases += fmt.Sprintf(" %s %v", tick.Phase(i), d.Round(time.Microsecond))
+	}
+	w.logger.Infof("The last 5 s on average:%s", phases)
 	w.took = w.took[:0]
 }
 
 func measure(e *tick.Engine, logger log.Logger) (report func()) {
-	w := &stopwatch{logger: logger, took: make([]time.Duration, 0, windowTicks)}
+	w := &stopwatch{engine: e, logger: logger, took: make([]time.Duration, 0, windowTicks)}
 	e.AddEnd(w)
 	return w.report
 }

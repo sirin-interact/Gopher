@@ -213,8 +213,8 @@ func (b borders) SetBorder(l *tick.Level, to cmds.Border) {
 	b.publisher.Everywhere(l, b.land(l).wall())
 }
 
-// clock is a world clock, which day and night follow.
-type clock struct {
+// worldClock is a clock of the version, which day and night follow.
+type worldClock struct {
 	cmds.Clock
 	partial float32
 	raw     *nbt.Compound
@@ -225,7 +225,7 @@ func (g *Game) loadClocks(saved *nbt.Compound) {
 	if r == nil {
 		return
 	}
-	g.clocks = make([]clock, len(r.Keys))
+	g.clocks = make([]worldClock, len(r.Keys))
 	for id := range g.clocks {
 		c := &g.clocks[id]
 		c.raw, _ = saved.Compound(string(r.Keys[id]))

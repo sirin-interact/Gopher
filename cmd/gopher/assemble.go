@@ -62,9 +62,8 @@ func (s *site) assemble(context.Context, *server.Server) (*server.Game, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.game = g
 	report := measure(s.server.Engine(), s.log)
-	s.server.Engine().Post(func() { s.running.Store(true) })
-	go s.readCommands(s.terminal.screen.Lines(), g.Execute)
 	s.terminal.screen.Complete(func(line string) []string {
 		ctx, cancel := context.WithTimeout(context.Background(), completeLimit)
 		defer cancel()

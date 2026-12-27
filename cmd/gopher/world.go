@@ -34,7 +34,7 @@ func (s *site) newWorld(dir string) *store.NewWorld {
 		seed = *c.Seed
 	}
 	if _, err := os.Stat(filepath.Join(dir, "level.dat")); err != nil && c.LevelType != flatType {
-		s.log.Warnf("Gopher cannot make terrain of the type %s yet, so the new world %s is flat", strings.TrimPrefix(string(c.LevelType), "minecraft:"), c.LevelName)
+		s.log.Warnf("Gopher cannot make terrain of the type %s yet, so the new world %q is flat", strings.TrimPrefix(string(c.LevelType), "minecraft:"), c.LevelName)
 	}
 	return &store.NewWorld{Seed: seed, GameType: int32(c.Gamemode), Difficulty: c.Difficulty, Hardcore: c.Hardcore, Structures: true, Dimensions: flatWorld()}
 }
