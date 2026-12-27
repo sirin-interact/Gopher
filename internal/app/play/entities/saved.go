@@ -358,6 +358,12 @@ func (p *Player) saveInventory(c *nbt.Compound) {
 	for entry := range compounds(p.Inventory.Write()) {
 		slot := int(number(entry, "Slot", 0))
 		place := slices.Index(inventorySlots[:], slot)
+		if place >= 0 {
+			// An item that could not be read may have the slot of one that is worn now.
+			if _, taken := worn.Get(gearNames[place]); taken {
+				place = -1
+			}
+		}
 		if place < 0 {
 			main.Append(entry)
 			continue

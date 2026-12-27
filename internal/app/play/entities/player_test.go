@@ -874,6 +874,46 @@ func TestSavedPlacesWithoutASlot(t *testing.T) {
 	}
 }
 
+// keepingInventory writes back what it could not read.
+type keepingInventory struct {
+	testInventory
+	unread []*nbt.Compound
+}
+
+func (v *keepingInventory) Read(l *nbt.List) {
+	v.testInventory.Read(l)
+	for c := range compounds(l) {
+		if _, err := v.s.env.Items.Decode(c); err != nil {
+			v.unread = append(v.unread, c)
+		}
+	}
+}
+
+func (v *keepingInventory) Write() *nbt.List {
+	l := v.testInventory.Write()
+	for _, c := range v.unread {
+		l.Append(c)
+	}
+	return l
+}
+
+func TestUnreadItemsKeepNothingOut(t *testing.T) {
+	b := newLab(t, nil)
+	load := func(c *nbt.Compound) *Player {
+		p := b.NewPlayer(b.newUUID(), "Anna", &keepingInventory{testInventory: testInventory{s: b.Entities}}, Survival)
+		b.LoadPlayer(p, c)
+		return p
+	}
+	strange := nbt.NewCompound().Put("id", "test:crown").Put("count", int32(1))
+	p := load(nbt.NewCompound().Put("equipment", nbt.NewCompound().Put("head", strange)))
+	p.Inventory.Set(inventorySlots[Head], b.stack("egg", 1))
+	for range 3 {
+		p = load(b.SavePlayer(p))
+	}
+	equal(t, "head", p.Inventory.Get(inventorySlots[Head]), b.stack("egg", 1))
+	equal(t, "unread items", len(p.Inventory.(*keepingInventory).unread), 1)
+}
+
 func TestRemovalIntents(t *testing.T) {
 	b := newLab(t, nil)
 	p, _ := b.join("Anna", 0.5, 64, 0.5)
