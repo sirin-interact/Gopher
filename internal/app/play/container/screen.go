@@ -175,14 +175,8 @@ func (s *Screen) usable() *Window {
 // Click carries out a click. The client has already done it on its side, so everything it got wrong is sent again.
 func (s *Screen) Click(m in.Click) {
 	w := s.Window()
-	if w.id != m.Container {
-		return
-	}
-	if s.player.Spectator() {
-		s.Resend()
-		return
-	}
-	if s.usable() == nil {
+	if w.id != m.Container || s.usable() == nil {
+		s.undo(&m)
 		return
 	}
 	c := inventory.Click{Slot: int(m.Slot), Button: int(m.Button), Mode: inventory.Mode(m.Mode), Creative: s.player.Creative()}
@@ -191,7 +185,11 @@ func (s *Screen) Click(m in.Click) {
 	}
 	if s.Window() != w {
 		s.release(w) // what the click still put on the cursor after the window was closed
+		s.undo(&m)
 		return
+	}
+	if c.Mode == inventory.Swap && c.Button == inventory.Offhand && w != s.own {
+		s.resendOffhand()
 	}
 	stale := m.State != w.state
 	w.claim(&m)
@@ -200,6 +198,21 @@ func (s *Screen) Click(m in.Click) {
 	} else {
 		w.sync(s.player.Send)
 	}
+}
+
+// undo corrects a client that carried out a click for which its window was not, or is no longer, there.
+func (s *Screen) undo(m *in.Click) {
+	if m.Container == s.own.id && s.open != nil {
+		s.own.claim(m)
+	}
+	s.Resend()
+}
+
+// resendOffhand corrects the one slot that a click can change although no window but the player's own shows it.
+func (s *Screen) resendOffhand() {
+	x := s.Inv.Get(inventory.Offhand)
+	s.own.seen.slots[ownOff], s.own.seen.wrong[ownOff] = x, false
+	s.player.Send(&out.Slot{Container: s.own.id, State: s.own.nextState(), Slot: ownOff, Item: x})
 }
 
 // allowed asks the listener about a click. The player may have another window afterwards.
@@ -277,16 +290,19 @@ func (s *Screen) DropHeld(all bool) {
 		return
 	}
 	held, n := s.player.Held(), int32(1)
+	before := s.Inv.Get(held)
 	if all {
-		n = s.Inv.Get(held).Count
+		n = before.Count
 	}
-	if x := s.Inv.Take(held, n); !x.Empty() {
-		s.player.Drop(x)
+	x, w := s.Inv.Take(held, n), s.Window()
+	if x.Empty() {
+		return
 	}
-	w := s.Window()
-	if at := w.places[held]; at != notInWindow {
-		w.seen.slots[at], w.seen.wrong[at] = s.Inv.Get(held), false
+	// Dropping can change the slot again, and then the client has to hear of it.
+	if at := w.places[held]; at != notInWindow && item.Equal(w.seen.slots[at], before) {
+		w.seen.slots[at] = s.Inv.Get(held)
 	}
+	s.player.Drop(x)
 }
 
 // SwapHands exchanges the held item with the one in the other hand.
