@@ -18,7 +18,10 @@ const (
 	maxSpill = 64 << 20
 )
 
-var errDepth = errors.New("too many events inside each other")
+var (
+	errDepth  = errors.New("too many events inside each other")
+	errInside = errors.New("the plugin host was called inside an op of a plugin thread")
+)
 
 // mainline is the channel between the tick goroutine and the server thread of the host.
 // Only one of the two runs at a time. Everything here belongs to the tick goroutine, except signal.
@@ -42,6 +45,7 @@ type mainline struct {
 	turn    uint64
 	depth   int
 	tooDeep bool // an event was refused inside the running op
+	inside  bool // ops of plugin threads are being served
 }
 
 func newMainline(s *session) *mainline {
@@ -78,7 +82,7 @@ func (m *mainline) ready(room int) bool {
 func (m *mainline) wait(room int) error {
 	for {
 		if m.s.loop.Pending() {
-			m.s.loop.Serve()
+			m.servePlugins()
 		}
 		if m.in.Readable() || room >= 0 && m.out.Room(room) {
 			return nil
@@ -91,6 +95,13 @@ func (m *mainline) wait(room int) error {
 		}
 		m.park(room)
 	}
+}
+
+// servePlugins runs the queue of the tick loop. A message may be half written now, so nothing in there may start another one.
+func (m *mainline) servePlugins() {
+	m.inside = true
+	defer func() { m.inside = false }()
+	m.s.loop.Serve()
 }
 
 func (m *mainline) park(room int) {
@@ -193,10 +204,7 @@ func (m *mainline) put(h ring.Header, body []byte) error {
 				break
 			}
 			m.flush()
-			if err := m.wait(len(part)); err != nil {
-				return err
-			}
-			if err := m.drain(); err != nil {
+			if err := m.makeRoom(len(part)); err != nil {
 				return err
 			}
 		}
@@ -204,6 +212,22 @@ func (m *mainline) put(h ring.Header, body []byte) error {
 			return nil
 		}
 	}
+}
+
+// makeRoom waits for the host to read. That counts as work of the host, even outside of a call.
+func (m *mainline) makeRoom(n int) error {
+	before := m.s.turn.Load()
+	turn := before
+	if turn == 0 {
+		turn = uint64(m.nextID()) << 1
+	}
+	m.s.turn.Store(turn | 1)
+	err := m.wait(n)
+	m.s.turn.Store(before)
+	if err != nil {
+		return err
+	}
+	return m.drain()
 }
 
 func (m *mainline) flush() {
@@ -223,19 +247,30 @@ func (m *mainline) send(h ring.Header, body []byte) error {
 	return nil
 }
 
+func (m *mainline) usable() error {
+	if m.inside {
+		return errInside
+	}
+	return m.s.err()
+}
+
+func (m *mainline) nextID() uint32 {
+	if m.last++; m.last == 0 {
+		m.last = 1
+	}
+	return m.last
+}
+
 // exchange sends what is in res and serves ops until the answer arrives. The caller must End the returned reader.
 func (m *mainline) exchange(kind ring.Kind, method uint16) (*msg.Reader, error) {
-	if err := m.s.err(); err != nil {
+	if err := m.usable(); err != nil {
 		return nil, err
 	}
 	if m.depth >= MaxDepth {
 		m.tooDeep = true
 		return nil, errDepth
 	}
-	if m.last++; m.last == 0 {
-		m.last = 1
-	}
-	id := m.last
+	id := m.nextID()
 	if m.depth == 0 {
 		m.turn = uint64(id) << 1
 	}
@@ -325,6 +360,9 @@ func (m *mainline) fire(e event.Event) error {
 	if def == nil {
 		return fmt.Errorf("event %d is not in the schema", kind)
 	}
+	if err := m.usable(); err != nil {
+		return err
+	}
 	m.res.Reset()
 	if err := def.Write(&m.res, e); err != nil {
 		return err
@@ -338,6 +376,9 @@ func (m *mainline) fire(e event.Event) error {
 
 // Begin, Call, End and Note implement gen.Transport.
 func (m *mainline) Begin() *msg.Writer {
+	if m.inside {
+		return &msg.Writer{Table: m.s.table}
+	}
 	m.res.Reset()
 	return &m.res
 }
@@ -348,14 +389,14 @@ func (m *mainline) End(args *msg.Reader) error { return m.check(args.End()) }
 
 // Note does not wake the host. Notes travel with the next call, event or prewake.
 func (m *mainline) Note(number uint16) error {
-	if err := m.s.err(); err != nil {
+	if err := m.usable(); err != nil {
 		return err
 	}
 	return m.put(ring.Header{Kind: ring.Oneway, Method: number}, m.res.B)
 }
 
 func (m *mainline) prewake() {
-	if m.s.err() == nil && m.put(ring.Header{Kind: ring.Prewake}, nil) == nil {
+	if m.usable() == nil && m.put(ring.Header{Kind: ring.Prewake}, nil) == nil {
 		m.flush()
 	}
 }

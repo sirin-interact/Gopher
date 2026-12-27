@@ -1,6 +1,7 @@
 package pluginhost
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -481,5 +482,89 @@ func TestGreeting(t *testing.T) {
 		if (c.why == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), c.why) {
 			t.Errorf("%s: %v", c.name, err)
 		}
+	}
+}
+
+// meddling uses the bridge inside an op of a plugin thread, which the contract of the tick loop forbids.
+type meddling struct {
+	plugapi.Unsupported
+	host *Host
+	note error
+	fire event.BlockBreak
+}
+
+func (m *meddling) EntityLoc(int32) (plugapi.Loc, error) {
+	m.note = m.host.API().Done(1<<40, true)
+	m.host.Prewake()
+	m.host.Fire(&m.fire)
+	return plugapi.Loc{}, nil
+}
+
+// TestBridgeInsidePluginThreadOps calls the bridge while a large message is only half written.
+func TestBridgeInsidePluginThreadOps(t *testing.T) {
+	m := &meddling{}
+	h, p, log := pair(t, m)
+	m.host = h
+	data := make([]byte, 3<<20)
+	for i := range data {
+		data[i] = byte(i >> 9)
+	}
+	result := make(chan error, 1)
+	go func() { result <- h.API().Boot(data, "dir", "version") }()
+	for !p.down[0].Readable() { // the first part is published when the ring is full
+		time.Sleep(time.Millisecond)
+	}
+	p.send(1, ring.Header{Kind: ring.Call, Method: opLoc, ID: 1}, le(1))
+	if rec := p.receive(1); rec.Kind != ring.Return {
+		t.Fatalf("%+v", rec)
+	}
+	var got []byte
+	head := p.receive(0)
+	for rec := head; ; rec = p.receive(0) {
+		if got = append(got, rec.Payload...); rec.Method != head.Method || rec.ID != head.ID {
+			t.Fatalf("record %+v inside of %+v", rec.Header, head.Header)
+		}
+		if rec.Flags&ring.More == 0 {
+			break
+		}
+	}
+	in := &msg.Reader{}
+	in.Reset(got, nil)
+	if b, dir := in.Bytes(), in.Str(); !bytes.Equal(b, data) || dir != "dir" {
+		t.Fatal("the message was damaged")
+	}
+	p.send(0, ring.Header{Kind: ring.Return, ID: head.ID}, nil)
+	if err := <-result; err != nil {
+		t.Fatal(err)
+	}
+	if m.note == nil || !m.fire.Cancelled || !log.contains(errInside.Error()) {
+		t.Fatal(m.note, m.fire, log)
+	}
+}
+
+// TestHostThatStopsReading fills the ring with notes nobody takes. The tick goroutine waits outside of a call then.
+func TestHostThatStopsReading(t *testing.T) {
+	h, _, _ := pair(t, plugapi.Unsupported{}, func(o *Options) { o.HangKill = 300 * time.Millisecond })
+	h.current.Load().enabled.Store(true)
+	defer time.AfterFunc(20*time.Second, h.Kill).Stop()
+	start := time.Now()
+	for h.API().PlayerAdded(plugapi.PlayerInfo{Locale: string(make([]byte, 8<<10))}) == nil {
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Fatal("the tick goroutine was blocked for", d)
+	}
+	lost(t, h, "no progress")
+}
+
+func TestDeeplyNestedTextIsRefused(t *testing.T) {
+	h, p, log := pair(t, plugapi.Unsupported{})
+	deep := append([]byte{10}, bytes.Repeat([]byte{10, 0, 1, 'a'}, 600)...)
+	deep = append(deep, make([]byte, 601)...)
+	body := append(le(1, uint32(len(deep))), deep...)
+	p.send(1, ring.Header{Kind: ring.Oneway, Method: opMessage}, append(body, 0))
+	for end := time.Now().Add(5 * time.Second); !log.contains("invalid value") && h.Err() == nil && time.Now().Before(end); time.Sleep(time.Millisecond) {
+	}
+	if h.Err() != nil || !log.contains("invalid value") {
+		t.Fatal(h.Err(), log)
 	}
 }

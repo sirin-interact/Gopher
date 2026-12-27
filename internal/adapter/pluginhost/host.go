@@ -317,9 +317,10 @@ func (s *session) exit(ctx context.Context, limit time.Duration) error {
 	case <-s.child.Done():
 		return nil
 	case <-ctx.Done():
+		return fmt.Errorf("plugin host did not exit: %w", context.Cause(ctx))
 	case <-late.C:
+		return fmt.Errorf("plugin host did not exit within %v", limit)
 	}
-	return fmt.Errorf("plugin host did not exit within %v", limit)
 }
 
 // shelve keeps the memory of an ended session mapped until the next one ends, because somebody may still be about to read it.
