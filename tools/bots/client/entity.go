@@ -13,7 +13,7 @@ const deltaScale = 4096
 
 func (b *Bot) onEntity(r *layout.Reader) error {
 	id, uuid := r.VarInt(), r.UUID()
-	e := entity{kind: registry.ID(r.VarInt()), pos: vec(r)}
+	e := entity{kind: registry.ID(r.VarInt()), uuid: uuid, pos: vec(r)}
 	if known, ok := b.world.entities[id]; ok && !known.stale || id == b.self {
 		return fmt.Errorf("%w: entity %d exists", errOrder, id)
 	}
@@ -166,7 +166,16 @@ func (b *Bot) onPickup(r *layout.Reader) error {
 type Entity struct {
 	ID   int32
 	Type key.Key
+	Name string // of a player
 	Pos  geom.Vec3
+}
+
+func (b *Bot) seen(id int32, e entity) Entity {
+	s := Entity{ID: id, Type: b.game.data.Entities[e.kind].Key, Pos: e.pos}
+	if s.Type == "minecraft:player" {
+		s.Name = b.players[e.uuid]
+	}
+	return s
 }
 
 // Entities lists what the bot sees, itself excluded.
@@ -175,7 +184,18 @@ func (b *Bot) Entities() []Entity {
 	defer b.mu.Unlock()
 	list := make([]Entity, 0, len(b.world.entities))
 	for id, e := range b.world.entities {
-		list = append(list, Entity{id, b.game.data.Entities[e.kind].Key, e.pos})
+		list = append(list, b.seen(id, e))
 	}
 	return list
+}
+
+// Entity returns what the bot knows about an entity, false when it does not see it.
+func (b *Bot) Entity(id int32) (Entity, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	e, ok := b.world.entities[id]
+	if !ok {
+		return Entity{}, false
+	}
+	return b.seen(id, e), true
 }

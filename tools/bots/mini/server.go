@@ -46,6 +46,8 @@ type Options struct {
 	Command func(p *Player, line string)
 	// Drop picks messages that players never get.
 	Drop func(m out.Message) bool
+	// Lose picks chunks that players never get.
+	Lose func(at geom.ChunkPos) bool
 	// Seen gets every message from a player before the server handles it.
 	Seen func(p *Player, m in.Message)
 }

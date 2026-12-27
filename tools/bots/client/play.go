@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/platform/clock"
 	"github.com/sirin-interact/gopher/tools/bots/layout"
 )
 
@@ -29,6 +30,7 @@ const (
 // session is the state of a player. Everything here is guarded by Bot.mu.
 type session struct {
 	online       bool // the server checked the account
+	uuid         [16]byte
 	playedBefore bool
 	cookies      map[string][]byte
 	config       configuration
@@ -57,9 +59,10 @@ type playState struct {
 	messages      []Message           // the latest ones
 	messageCount  int                 // of all messages so far
 	nextMessage   int                 // that Hear looks at
-	questions     map[int32]*[]string // for completions, with the place for the answer
+	questions     map[int32]*question // for completions
 	lastQuestion  int32
-	pings         map[int64]time.Time
+	pings         map[int64]*ping
+	lastPing      int64
 	lastTeleport  int32
 	positioned    bool // the server has said where the player is
 	view          int32
@@ -74,7 +77,18 @@ type playState struct {
 	digging       *digging
 	sequence      int32 // of the last action on a block in this world
 	oldSequence   int32 // of the last action in the former world, which the server may still acknowledge
+	aborted       int   // actions without a sequence that the server may acknowledge with 0
 	acknowledged  int32
+}
+
+type ping struct {
+	sent, took time.Duration
+	answered   bool
+}
+
+type question struct {
+	words    []string
+	answered bool
 }
 
 // world is what the bot knows about its surroundings.
@@ -92,6 +106,7 @@ type column struct {
 
 type entity struct {
 	kind  registry.ID
+	uuid  [16]byte
 	pos   geom.Vec3
 	stale bool // seen before a respawn in the same world, so the server may add it again
 }
@@ -106,7 +121,7 @@ type handler func(*Bot, *layout.Reader) error
 func (b *Bot) resetPlay() {
 	b.playState = playState{
 		bundle: -1, batch: -1, players: map[[16]byte]string{}, bossBars: map[[16]byte]bool{}, teams: map[string]map[string]bool{},
-		objectives: map[string]bool{}, questions: map[int32]*[]string{}, pings: map[int64]time.Time{}, lastTeleport: -1,
+		objectives: map[string]bool{}, questions: map[int32]*question{}, pings: map[int64]*ping{}, lastTeleport: -1,
 	}
 }
 
@@ -293,12 +308,13 @@ func (b *Bot) onStartConfiguration(*layout.Reader) error {
 
 func (b *Bot) onPong(r *layout.Reader) error {
 	id := r.I64()
-	sent, ok := b.pings[id]
-	if !ok {
+	p := b.pings[id]
+	if p == nil {
 		return fmt.Errorf("%w: no ping with id %d", errOrder, id)
 	}
 	delete(b.pings, id)
-	b.stats.Latency = time.Since(sent)
+	p.took, p.answered = clock.Now()-p.sent, true
+	b.stats.Latency = p.took
 	return nil
 }
 
@@ -351,6 +367,9 @@ func (b *Bot) onTeleport(r *layout.Reader) error {
 	}
 	if b.spawned {
 		b.stats.Corrections++
+	}
+	if b.body.goal != nil {
+		b.body.goal.nearest = math.Inf(1)
 	}
 	b.lastTeleport, b.positioned = id, true
 	at := &b.body

@@ -54,8 +54,12 @@ type Player struct {
 	window  int32
 	state   int32
 	digging geom.BlockPos
+	moved   bool  // since the last tick of the client
+	moving  int32 // teleport that the client has not confirmed yet, 0 for none
 	failed  error
 }
+
+func (p *Player) ID() [16]byte { return p.id }
 
 // Send encodes a message and writes it at once. The first error ends the connection after the current message.
 func (p *Player) Send(m out.Message) {
@@ -67,8 +71,11 @@ func (p *Player) Send(m out.Message) {
 		p.fail(err)
 		return
 	}
-	if _, ok := m.(*out.PlayerChat); ok {
+	switch m := m.(type) {
+	case *out.PlayerChat:
 		b = p.numbered(b)
+	case *out.Position:
+		p.moving = m.ID
 	}
 	p.SendRaw(b)
 }
@@ -144,6 +151,9 @@ func (p *Player) sendChunks() {
 	p.Send(&out.BatchStart{})
 	n := int32(0)
 	for c := range p.server.world.All() {
+		if lose := p.server.Lose; lose != nil && lose(c.Pos) {
+			continue
+		}
 		b, err := p.server.codec.AppendChunk(nil, c)
 		if err != nil {
 			p.fail(err)
@@ -176,10 +186,15 @@ func (p *Player) handle(ctx context.Context, m in.Message) error {
 		if m.Pos != p.Pos {
 			return fmt.Errorf("answers a teleport to %v with %v: %w", p.Pos, m.Pos, errCheat)
 		}
+		if m.ID == p.moving {
+			p.moving = 0
+		}
 	case in.Loaded:
 		p.spawned = true
 	case in.Move:
 		return p.move(m)
+	case in.TickEnd:
+		p.moved = false
 	case in.Dig:
 		return p.dig(m)
 	case in.UseOn:
@@ -218,6 +233,12 @@ func (p *Player) move(m in.Move) error {
 		return fmt.Errorf("moves before it is loaded: %w", errCheat)
 	}
 	if m.HasPos {
+		if p.moved {
+			return fmt.Errorf("moves twice in a tick: %w", errCheat)
+		}
+		if p.moved = true; p.moving != 0 {
+			return p.failed
+		}
 		far := math.Hypot(m.Pos.X-p.Pos.X, m.Pos.Z-p.Pos.Z)
 		under, _ := p.server.world.Get(geom.BlockPos{X: int32(math.Floor(m.Pos.X)), Y: int32(math.Floor(m.Pos.Y)), Z: int32(math.Floor(m.Pos.Z))})
 		if far > fastest || len(p.server.Data.Shapes[p.server.Data.States[under].Collision]) > 0 {
@@ -243,6 +264,7 @@ func (p *Player) dig(m in.Dig) error {
 			return fmt.Errorf("finishes %v instead of %v: %w", m.Pos, p.digging, errCheat)
 		}
 		s.setBlock(m.Pos, Air)
+	case in.AbortDig:
 	default:
 		return p.failed
 	}
@@ -287,6 +309,9 @@ func (p *Player) use(m in.UseOn) {
 	case geom.East:
 		at.X++
 	}
+	if p.othersNear(at) {
+		return
+	}
 	s.setBlock(at, d.Blocks[block].Default)
 	if s.Survival {
 		if hand.Count--; hand.Count == 0 {
@@ -294,6 +319,18 @@ func (p *Player) use(m in.UseOn) {
 		}
 		p.Send(&out.Slot{State: p.state, Slot: int16(firstHotbar + p.held), Item: *hand})
 	}
+}
+
+// othersNear tells whether another player is in a block or could step into it before hearing of a change.
+func (p *Player) othersNear(at geom.BlockPos) bool {
+	const reach, height = 0.8, 1.8
+	for _, o := range p.server.players {
+		x, y, z := o.Pos.X-float64(at.X), o.Pos.Y-float64(at.Y), o.Pos.Z-float64(at.Z)
+		if o != p && x > -reach && x < 1+reach && z > -reach && z < 1+reach && y > -height && y < 1 {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *Player) sendChest() {

@@ -47,7 +47,7 @@ func (b *Bot) Click(slot int, button int8, mode Mode) error {
 		}
 		b.send("container_click", func(p *wire.Writer) {
 			p.VarInt(w.id)
-			p.VarInt(w.state)
+			p.VarInt(*w.state(w.id))
 			p.I16(int16(slot))
 			p.I8(button)
 			p.VarInt(int32(mode))

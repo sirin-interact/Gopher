@@ -1,6 +1,8 @@
 package client
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -88,6 +90,45 @@ func (b *Bot) onChunk(r *layout.Reader) error {
 	return nil
 }
 
+// Settle waits until the bot has everything that the server owes it: its inventory, all chunks in view, and the end of what has begun.
+func (b *Bot) Settle(ctx context.Context) error {
+	var missing error
+	err := b.await(ctx, func() (bool, error) {
+		missing = b.owed()
+		return missing == nil, nil
+	})
+	if err != nil && ctx.Err() != nil {
+		return fmt.Errorf("%w: %w", err, missing)
+	}
+	return err
+}
+
+func (b *Bot) owed() error {
+	at := blockAt(b.body.pos).Chunk()
+	switch {
+	case !b.spawned:
+		return errors.New("the bot is not in the world")
+	case !b.windows.known:
+		return errors.New("the inventory is missing")
+	case b.batch >= 0:
+		return errors.New("the last batch of chunks has no end")
+	case b.bundle >= 0:
+		return errors.New("the last bundle has no end")
+	case abs(at.X-b.center.X) > 1 || abs(at.Z-b.center.Z) > 1:
+		return fmt.Errorf("the center of the view is chunk %d %d, the bot is in %d %d", b.center.X, b.center.Z, at.X, at.Z)
+	}
+	view := min(b.view, int32(b.options.View))
+	for x := -view; x <= view; x++ {
+		for z := -view; z <= view; z++ {
+			p := geom.ChunkPos{X: b.center.X + x, Z: b.center.Z + z}
+			if x*x+z*z <= view*view && b.world.columns[p] == nil {
+				return fmt.Errorf("chunk %d %d is missing", p.X, p.Z)
+			}
+		}
+	}
+	return nil
+}
+
 func (b *Bot) loaded(p geom.ChunkPos) (*column, error) {
 	c := b.world.columns[p]
 	if c == nil {
@@ -97,8 +138,10 @@ func (b *Bot) loaded(p geom.ChunkPos) (*column, error) {
 }
 
 func (b *Bot) onLight(r *layout.Reader) error {
-	_, err := b.loaded(geom.ChunkPos{X: r.VarInt(), Z: r.VarInt()})
-	return err
+	if _, err := b.loaded(geom.ChunkPos{X: r.VarInt(), Z: r.VarInt()}); err != nil {
+		return err
+	}
+	return r.ReadLight(b.world.dim)
 }
 
 func (b *Bot) onBiomes(r *layout.Reader) error {
@@ -200,6 +243,10 @@ func (b *Bot) onBlockEvent(r *layout.Reader) error {
 
 func (b *Bot) onAcknowledge(r *layout.Reader) error {
 	n := r.VarInt()
+	if n == 0 && b.aborted > 0 {
+		b.aborted--
+		return nil
+	}
 	if n <= b.oldSequence && n > b.sequence {
 		return nil
 	}

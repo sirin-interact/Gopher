@@ -31,7 +31,11 @@ func (b *Bot) onPlayerInfo(r *layout.Reader) error {
 	for range r.VarInt() {
 		id := r.UUID()
 		if mask&add != 0 {
-			b.players[id] = r.String(maxName)
+			name := r.String(maxName)
+			if id == b.uuid && !strings.EqualFold(name, b.options.Name) {
+				return fmt.Errorf("lists the bot as %q", name)
+			}
+			b.players[id] = name
 			for range r.VarInt() {
 				r.String(64)
 				r.String(wire.MaxString)
@@ -153,11 +157,11 @@ func (b *Bot) Complete(ctx context.Context, line string) ([]string, error) {
 		return nil, err
 	}
 	var id int32
-	answer := new([]string)
+	q := &question{}
 	err := b.act(func() error {
 		b.lastQuestion++
 		id = b.lastQuestion
-		b.questions[id] = answer
+		b.questions[id] = q
 		b.send("command_suggestion", func(w *wire.Writer) {
 			w.VarInt(id)
 			w.String(line)
@@ -167,10 +171,16 @@ func (b *Bot) Complete(ctx context.Context, line string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := b.await(ctx, func() (bool, error) { return b.questions[id] == nil, nil }); err != nil {
+	err = b.await(ctx, func() (bool, error) {
+		if !q.answered && b.questions[id] != q {
+			return false, fmt.Errorf("complete %q: %w", line, ErrInterrupted)
+		}
+		return q.answered, nil
+	})
+	if err != nil {
 		return nil, err
 	}
-	return *answer, nil
+	return q.words, nil
 }
 
 func writeLastSeen(w *wire.Writer) {
@@ -205,15 +215,16 @@ func (b *Bot) Hear(ctx context.Context, match func(Message) bool) (found Message
 
 func (b *Bot) onSuggestions(r *layout.Reader) error {
 	id := r.VarInt()
-	words := b.questions[id]
-	if words == nil {
+	q := b.questions[id]
+	if q == nil {
 		return fmt.Errorf("%w: no question with id %d", errOrder, id)
 	}
 	delete(b.questions, id)
+	q.answered = true
 	r.VarInt()
 	r.VarInt()
 	for range r.VarInt() {
-		*words = append(*words, r.String(wire.MaxString))
+		q.words = append(q.words, r.String(wire.MaxString))
 		if r.Bool() {
 			r.Text()
 		}

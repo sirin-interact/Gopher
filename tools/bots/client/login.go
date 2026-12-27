@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"strconv"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/tools/bots/layout"
@@ -98,8 +99,7 @@ func (l *loginState) handle(ctx context.Context, packet string) error {
 	case "apply_options":
 		return l.apply(r.U8(), "options_applied")
 	case "login_finished":
-		id := r.UUID()
-		r.String(maxName)
+		id, name := r.UUID(), r.String(maxName)
 		for range r.VarInt() {
 			r.String(64)
 			r.String(wire.MaxString)
@@ -114,6 +114,10 @@ func (l *loginState) handle(ctx context.Context, packet string) error {
 		if account := l.options.Account; account != nil && l.online && id != account.ID {
 			return fmt.Errorf("logged in as %x instead of %x", id, account.ID)
 		}
+		if !strings.EqualFold(name, l.options.Name) {
+			return fmt.Errorf("logged in as %q instead of %q", name, l.options.Name)
+		}
+		l.uuid = id
 		if err := l.apply(r.U8(), "login_acknowledged"); err != nil {
 			return err
 		}

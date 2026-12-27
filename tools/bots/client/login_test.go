@@ -113,6 +113,15 @@ func TestLoginRules(t *testing.T) {
 			s.say(layout.Login, "login_finished", finished(0))
 			s.hear(layout.Login, "login_acknowledged")
 		}},
+		{"another player", `logged in as "Alex" instead of "Steve"`, func(s *script) {
+			s.say(layout.Login, "login_finished", func(w *wire.Writer) {
+				w.UUID([16]byte{1})
+				w.String("Alex")
+				w.VarInt(0)
+				w.UUID([16]byte{2})
+				w.U8(0)
+			})
+		}},
 		{"broken key", "not an X25519 key", func(s *script) {
 			s.say(layout.Login, "key", func(w *wire.Writer) {
 				w.I64(1)

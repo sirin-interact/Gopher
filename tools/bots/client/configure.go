@@ -10,7 +10,10 @@ import (
 	"github.com/sirin-interact/gopher/tools/bots/layout"
 )
 
-const maxCookie = 5120
+const (
+	maxCookie = 5120
+	maxHeight = 4064 // of a world
+)
 
 // Answers to a resource pack, in the order in which a client that accepts it sends them.
 var packAnswers = []int32{3, 4, 0}
@@ -180,7 +183,7 @@ func readDimension(value any) (d layout.Dimension, err error) {
 	c, _ := value.(*nbt.Compound)
 	bottom, ok := c.Int32("min_y")
 	height, tall := c.Int32("height")
-	if !ok || !tall || height <= 0 || height%16 != 0 || bottom%16 != 0 {
+	if !ok || !tall || height <= 0 || height > maxHeight || height%16 != 0 || bottom%16 != 0 {
 		return d, fmt.Errorf("from %d with a height of %d", bottom, height)
 	}
 	return layout.Dimension{MinY: bottom, Sections: height / 16}, nil
