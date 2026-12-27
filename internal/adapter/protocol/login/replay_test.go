@@ -76,6 +76,7 @@ func TestFormatSwitchInsideOneRead(t *testing.T) {
 func TestNewReportsMissingData(t *testing.T) {
 	for want, change := range map[string]func(*Options){
 		"protocol 778":                  func(o *Options) { o.Data.Version.Protocol = 778 },
+		"neither Auth nor Proxy":        func(o *Options) { o.Auth = nil },
 		"key in state login":            func(o *Options) { o.Packets = finder(777) },
 		"overworld has no value":        func(o *Options) { o.Data.Reg["minecraft:world_clock"].Values = nil },
 		"example:tides has no value":    func(o *Options) { o.Data.Reg["minecraft:timeline"].Values[2] = nil },

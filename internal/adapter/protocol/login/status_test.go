@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/hex"
 	"net"
+	"net/netip"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
@@ -89,18 +91,24 @@ func TestStatusIcon(t *testing.T) {
 	if err != nil || string(b) != `{"players":{"max":0,"online":0},"version":{"name":"Gopher 26.4.1","protocol":779},"favicon":"data:image/png;base64,cG5n"}` {
 		t.Errorf("%s, %v", b, err)
 	}
-	b, err = s.statusResponse(port.StatusReply{Icon: make([]byte, 30000)})
-	if err != nil || strings.Contains(string(b), "favicon") {
-		t.Errorf("%d bytes, %v", len(b), err)
+	for _, reply := range []port.StatusReply{
+		{Icon: make([]byte, 30000)},
+		{Icon: make([]byte, 15000), MOTD: text.Plain(strings.Repeat("\U0001F600", 7000))},
+	} {
+		b, err = s.statusResponse(reply)
+		if err != nil || strings.Contains(string(b), "favicon") {
+			t.Errorf("%d bytes, %v", len(b), err)
+		}
 	}
 }
 
-func TestLegacyPing(t *testing.T) {
+func TestLegacyPing(t *testing.T) { synctest.Test(t, testLegacyPing) }
+
+func testLegacyPing(t *testing.T) {
 	const numbered = "ff002500a700310000003100320037000000320036002e0034002e0031000000410020004d0069006e006500630072006100660074002000530065007200760065007200000031000000320030"
 	const classic = "ff001700410020004d0069006e006500630072006100660074002000530065007200760065007200a7003100a700320030"
 	const newest = "fe01fa000b004d0043007c00500069006e00670048006f0073007400197f0009006c006f00630061006c0068006f00730074000063dd"
 	s := newServer(t, options(latest))
-	s.legacyWait = 30 * time.Millisecond
 	var seen port.StatusQuery
 	d := &door{status: func(q port.StatusQuery) port.StatusReply { seen = q; return fullStatus }}
 	for name, c := range map[string]struct {
@@ -113,11 +121,11 @@ func TestLegacyPing(t *testing.T) {
 		"1.6":           {[]string{newest}, numbered, "localhost:25565"},
 		"1.6 in pieces": {[]string{"fe", "01fa000b00", newest[12:]}, numbered, "localhost:25565"},
 	} {
-		c1, done := dial(t, s, d)
+		c1, done := dialPipe(t, s, d)
 		for _, p := range c.parts {
 			b, _ := hex.DecodeString(p)
 			c1.conn.Write(b)
-			time.Sleep(2 * time.Millisecond)
+			time.Sleep(s.legacyWait / 4)
 		}
 		var got bytes.Buffer
 		got.ReadFrom(c1.conn)
@@ -128,9 +136,21 @@ func TestLegacyPing(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	c, _ := dial(t, s, &door{status: func(port.StatusQuery) port.StatusReply { return port.StatusReply{Hidden: true} }})
+	c, _ := dialPipe(t, s, &door{status: func(port.StatusQuery) port.StatusReply { return port.StatusReply{Hidden: true} }})
 	c.conn.Write([]byte{0xFE, 1})
 	c.wantClosed()
+}
+
+func TestMappedAddress(t *testing.T) {
+	var seen port.StatusQuery
+	conn := &replay{}
+	conn.Reset(append([]byte{legacyKind, 1, legacyMarker}, make([]byte, legacyHeader-3)...))
+	mapped := netip.MustParseAddrPort("[::ffff:192.0.2.10]:50123")
+	d := &door{status: func(q port.StatusQuery) port.StatusReply { seen = q; return fullStatus }}
+	newServer(t, options(latest)).Accept(t.Context(), conn, mapped, d)
+	if seen.Remote != remote {
+		t.Errorf("address %v", seen.Remote)
+	}
 }
 
 func TestModernFrameThatLooksLegacy(t *testing.T) {

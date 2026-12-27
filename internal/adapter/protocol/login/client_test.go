@@ -114,6 +114,7 @@ func newServer(t testing.TB, o Options) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.lingerTime = 10 * time.Millisecond
 	return s
 }
 
@@ -159,6 +160,16 @@ func dial(t testing.TB, s *Server, d *door) (*client, <-chan outcome) {
 		t.Fatal(err)
 	}
 	conn.SetDeadline(time.Now().Add(20 * time.Second))
+	return connect(t, s, d, accepted, conn)
+}
+
+// dialPipe is dial for tests with fake time.
+func dialPipe(t testing.TB, s *Server, d *door) (*client, <-chan outcome) {
+	server, conn := pipe(t)
+	return connect(t, s, d, server, conn)
+}
+
+func connect(t testing.TB, s *Server, d *door, accepted, conn net.Conn) (*client, <-chan outcome) {
 	done := make(chan outcome, 1)
 	go func() {
 		session, err := s.Accept(t.Context(), accepted, remote, d)

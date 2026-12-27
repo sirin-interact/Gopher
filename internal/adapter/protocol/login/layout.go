@@ -4,13 +4,14 @@ import "fmt"
 
 // layout lists what differs between versions besides packet ids.
 type layout struct {
-	sessionID    bool // login_finished names the server session
-	acknowledged bool // X25519 key exchange, and formats change after the client's acknowledgement
+	sessionID    bool     // login_finished names the server session
+	acknowledged bool     // X25519 key exchange, and formats change after the client's acknowledgement
+	packs        []string // releases whose vanilla data is the same; a client knows only its own. The default is Data.Version.Name
 }
 
 var layouts = map[int32]layout{
 	774: {},
-	775: {},
+	775: {packs: []string{"26.1", "26.1.1", "26.1.2"}},
 	776: {sessionID: true},
 	777: {sessionID: true},
 	779: {sessionID: true, acknowledged: true},

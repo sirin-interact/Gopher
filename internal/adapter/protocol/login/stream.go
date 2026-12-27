@@ -3,6 +3,7 @@ package login
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"time"
@@ -11,6 +12,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 )
+
+// maxPacket holds until the play state. The longest valid packet is a host from BungeeCord.
+const maxPacket = 128 << 10
 
 // malformed marks input that breaks the protocol.
 type malformed struct{ err error }
@@ -54,7 +58,7 @@ type stream struct {
 
 func newStream(raw net.Conn, frames *frame.Encoder) *stream {
 	c := &stream{writer: writer{frames: frames, threshold: -1}, raw: raw}
-	c.in = frame.NewReader(c, frame.MaxPacket)
+	c.in = frame.NewReader(c, maxPacket)
 	return c
 }
 
@@ -110,9 +114,21 @@ func (c *stream) flush() error {
 	return c.err
 }
 
+// linger waits for the client to leave. Closing with unread input resets the connection, and then the last message can get lost.
+func (c *stream) linger(limit time.Duration) {
+	if c.raw.SetReadDeadline(time.Now().Add(limit)) != nil {
+		return
+	}
+	if half, ok := c.raw.(interface{ CloseWrite() error }); ok {
+		half.CloseWrite()
+	}
+	io.Copy(io.Discard, c.raw)
+}
+
 // release drops the buffers that only login and configuration need.
 func (c *stream) release() error {
 	c.idle, c.out, c.packet.B = nil, nil, nil
+	c.in.SetLimit(frame.MaxPacket)
 	return c.raw.SetDeadline(time.Time{})
 }
 

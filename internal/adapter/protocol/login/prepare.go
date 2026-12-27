@@ -30,10 +30,12 @@ func (s *Server) prepare() error {
 	w.String(vanillaFeatures)
 	opening.end()
 	w = opening.begin(s.ids.config.out.known)
-	w.VarInt(1)
-	w.String(packNamespace)
-	w.String(packName)
-	w.String(s.Data.Version.Name)
+	w.VarInt(int32(len(s.layout.packs)))
+	for _, version := range s.layout.packs {
+		w.String(packNamespace)
+		w.String(packName)
+		w.String(version)
+	}
 	opening.end()
 	if opening.err != nil {
 		return opening.err

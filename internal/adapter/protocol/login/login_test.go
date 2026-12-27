@@ -118,8 +118,15 @@ func TestPacketsOfEachVersion(t *testing.T) {
 			c.state = "configuration"
 			c.wantHex("custom_payload", "010f6d696e6563726166743a6272616e6406676f70686572")
 			c.wantHex("update_enabled_features", hex.EncodeToString([]byte{0x0c + shift})+"01116d696e6563726166743a76616e696c6c61")
-			c.wantHex("select_known_packs", hex.EncodeToString([]byte{0x0e + shift})+"01096d696e65637261667404636f7265"+
-				hex.EncodeToString(append([]byte{byte(len(v.Name))}, v.Name...)))
+			packs := []string{v.Name}
+			if v.Protocol == 775 {
+				packs = []string{"26.1", "26.1.1", "26.1.2"}
+			}
+			known := []byte{0x0e + shift, byte(len(packs))}
+			for _, name := range packs {
+				known = append(append(append(known, "\tminecraft\x04core"...), byte(len(name))), name...)
+			}
+			c.wantHex("select_known_packs", hex.EncodeToString(known))
 			c.send("select_known_packs", c.vanillaPack)
 			c.wantHex("registry_data", "07126d696e6563726166743a74696d656c696e65"+"03"+
 				"0d6d696e6563726166743a64617900"+"0e6d696e6563726166743a6d6f6f6e00"+"0d6578616d706c653a7469646573010a00")
@@ -163,6 +170,21 @@ func TestClientWithoutVanillaPack(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestReleasesWithTheSamePack(t *testing.T) {
+	for _, name := range []string{"26.1", "26.1.1", "26.1.2"} {
+		c, _ := dial(t, newServer(t, options(versions[1])), &door{})
+		c.hello("Steve")
+		c.login()
+		c.want("custom_payload")
+		c.want("update_enabled_features")
+		c.want("select_known_packs")
+		c.version.Name = name
+		c.send("select_known_packs", c.vanillaPack)
+		c.want("registry_data")
+		c.wantHex("registry_data", "07156d696e6563726166743a776f726c645f636c6f636b01136d696e6563726166743a6f766572776f726c6400")
 	}
 }
 
@@ -322,6 +344,22 @@ func TestRefusals(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestMessageOutrunsLateInput(t *testing.T) {
+	s := newServer(t, options(latest))
+	s.lingerTime = 10 * time.Second
+	c, done := dial(t, s, &door{})
+	c.version.Protocol = 777
+	c.handshake("localhost", nextLogin)
+	c.flush()
+	time.Sleep(30 * time.Millisecond)
+	c.send("hello", func(w *wire.Writer) { w.String("Steve"); w.UUID([16]byte{}) })
+	time.Sleep(30 * time.Millisecond)
+	c.wantDisconnect("multiplayer.disconnect.incompatible")
+	c.wantClosed()
+	c.conn.Close()
+	receive(t, done)
 }
 
 func TestAdmission(t *testing.T) {

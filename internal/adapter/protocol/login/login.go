@@ -25,6 +25,7 @@ const (
 	writeTimeout     = 30 * time.Second
 	beatInterval     = 15 * time.Second
 	legacyWait       = 200 * time.Millisecond
+	lingerTime       = time.Second
 	compressionLevel = 6
 )
 
@@ -71,14 +72,20 @@ type Server struct {
 	// frames that every connection gets; vanilla leaves out the entries that the client has itself
 	opening, vanilla, full, pack []byte
 
-	loginTimeout, beatInterval, legacyWait time.Duration
+	loginTimeout, beatInterval, legacyWait, lingerTime time.Duration
 }
 
 func New(o Options) (*Server, error) {
-	s := &Server{Options: o, loginTimeout: loginTimeout, beatInterval: beatInterval, legacyWait: legacyWait}
+	s := &Server{Options: o, loginTimeout: loginTimeout, beatInterval: beatInterval, legacyWait: legacyWait, lingerTime: lingerTime}
+	if o.Auth == nil && o.Proxy == nil {
+		return nil, errors.New("login: neither Auth nor Proxy is set")
+	}
 	var ok bool
 	if s.layout, ok = layouts[o.Data.Version.Protocol]; !ok {
 		return nil, fmt.Errorf("login: no layout for protocol %d", o.Data.Version.Protocol)
+	}
+	if s.layout.packs == nil {
+		s.layout.packs = []string{o.Data.Version.Name}
 	}
 	var err error
 	if s.frames, err = frame.NewEncoder(compressionLevel); err != nil {
@@ -147,6 +154,7 @@ func because(doing string, err error, key string) error {
 // Accept serves a new connection. After a status request the session is nil without an error. The caller always closes raw.
 func (s *Server) Accept(ctx context.Context, raw net.Conn, remote netip.AddrPort, door port.Door) (*Session, error) {
 	defer context.AfterFunc(ctx, func() { raw.Close() })()
+	remote = netip.AddrPortFrom(remote.Addr().Unmap(), remote.Port())
 	session, err := s.accept(ctx, raw, remote, door)
 	if err != nil && ctx.Err() != nil {
 		return nil, fmt.Errorf("login: %w", context.Cause(ctx))
@@ -180,6 +188,7 @@ func (s *Server) accept(ctx context.Context, raw net.Conn, remote netip.AddrPort
 // Reconfigure repeats the configuration once the client has left the play state. Nobody else may use the connection meanwhile.
 func (s *Session) Reconfigure(ctx context.Context) error {
 	defer context.AfterFunc(ctx, func() { s.stream.raw.Close() })()
+	s.Reader.SetLimit(maxPacket)
 	a := &attempt{Server: s.server, stream: s.stream, name: s.Player.Profile.Name, stage: configuring}
 	err := a.configure(&s.Player)
 	if err != nil && ctx.Err() != nil {
@@ -223,7 +232,9 @@ func (a *attempt) fail(err error) error {
 	case silent:
 		return refusal
 	}
-	if err := a.flush(); err != nil && refusal.Err == nil {
+	if err := a.flush(); err == nil {
+		a.linger(a.lingerTime)
+	} else if refusal.Err == nil {
 		refusal.Err = err
 	}
 	return refusal

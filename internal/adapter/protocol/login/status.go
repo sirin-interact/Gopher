@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
-	"unicode/utf8"
+	"unicode/utf16"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/app/port"
@@ -104,11 +104,20 @@ func (s *Server) statusResponse(reply port.StatusReply) ([]byte, error) {
 		v.Favicon = "data:image/png;base64," + base64.StdEncoding.EncodeToString(reply.Icon)
 	}
 	b, err := json.Marshal(v)
-	if err == nil && utf8.RuneCount(b) > wire.MaxString && v.Favicon != "" {
+	if err == nil && v.Favicon != "" && tooLong(b) {
 		v.Favicon = ""
 		b, err = json.Marshal(v)
 	}
 	return b, err
+}
+
+// tooLong counts UTF-16 units, as the client does.
+func tooLong(b []byte) bool {
+	n := 0
+	for _, r := range string(b) {
+		n += utf16.RuneLen(r)
+	}
+	return n > wire.MaxString
 }
 
 func dashed(id [16]byte) string {

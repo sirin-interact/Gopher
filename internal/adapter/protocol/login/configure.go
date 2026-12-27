@@ -1,6 +1,7 @@
 package login
 
 import (
+	"slices"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
@@ -70,6 +71,9 @@ func (g *configuration) keepAlive() error {
 		return refuse("disconnect.timeout")
 	}
 	g.beat, g.beating = time.Now().UnixMilli(), true
+	if g.stage == silent {
+		return g.schedule()
+	}
 	g.begin(g.ids.config.out.alive).I64(g.beat)
 	g.end()
 	if err := g.flush(); err != nil {
@@ -162,18 +166,16 @@ func (g *configuration) packAnswered(id [16]byte, status int32) error {
 func (g *configuration) sendFinish() {
 	g.begin(g.ids.config.out.finish)
 	g.end()
-	g.waiting = finished
+	g.waiting, g.stage = finished, silent
 }
 
 // readPacks reports whether the client has its own copy of this version's data.
-func (g *configuration) readPacks(r *wire.Reader) bool {
-	n := r.Count(maxPacks, 3)
-	same := n == 1
-	for range n {
+func (g *configuration) readPacks(r *wire.Reader) (hasOne bool) {
+	for range r.Count(maxPacks, 3) {
 		namespace, id, version := r.String(wire.MaxString), r.String(wire.MaxString), r.String(wire.MaxString)
-		same = same && namespace == packNamespace && id == packName && version == g.Data.Version.Name
+		hasOne = hasOne || namespace == packNamespace && id == packName && slices.Contains(g.layout.packs, version)
 	}
-	return same
+	return hasOne
 }
 
 func readSettings(r *wire.Reader) in.Settings {
