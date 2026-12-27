@@ -7,7 +7,11 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-var globalMemoryStatus = windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalMemoryStatusEx")
+var (
+	kernel             = windows.NewLazySystemDLL("kernel32.dll")
+	globalMemoryStatus = kernel.NewProc("GlobalMemoryStatusEx")
+	queryJob           = kernel.NewProc("QueryInformationJobObject")
+)
 
 // memoryStatus is MEMORYSTATUSEX.
 type memoryStatus struct {
@@ -35,9 +39,9 @@ func detect() (Limit, error) {
 // jobLimit returns 0 when this process is in no job or the job has no memory limit.
 func jobLimit() int64 {
 	var info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-	err := windows.QueryInformationJobObject(0, windows.JobObjectExtendedLimitInformation,
-		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)), nil)
-	if err != nil || info.BasicLimitInformation.LimitFlags&windows.JOB_OBJECT_LIMIT_JOB_MEMORY == 0 {
+	// windows.QueryInformationJobObject would let info move with the stack while the kernel fills it.
+	ok, _, _ := queryJob.Call(0, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&info)), unsafe.Sizeof(info), 0)
+	if ok == 0 || info.BasicLimitInformation.LimitFlags&windows.JOB_OBJECT_LIMIT_JOB_MEMORY == 0 {
 		return 0
 	}
 	return int64(info.JobMemoryLimit)

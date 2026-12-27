@@ -17,6 +17,13 @@ func TestJobLimit(t *testing.T) {
 		if err != nil || limit != (Limit{gib, "job object"}) {
 			t.Fatalf("got %+v, %v", limit, err)
 		}
+		for depth := range 2_000 {
+			result := make(chan int64)
+			go func() { result <- atDepth(depth, jobLimit) }()
+			if got := <-result; got != gib {
+				t.Fatalf("%d bytes at a stack depth of %d", got, depth)
+			}
+		}
 		return
 	}
 	child := exec.Command(os.Args[0], "-test.run=^TestJobLimit$")
@@ -24,6 +31,16 @@ func TestJobLimit(t *testing.T) {
 	if out, err := child.CombinedOutput(); err != nil || !strings.Contains(string(out), "PASS") {
 		t.Fatalf("%v\n%s", err, out)
 	}
+}
+
+// atDepth moves the point at which the stack of a new goroutine has to grow.
+//
+//go:noinline
+func atDepth(depth int, f func() int64) int64 {
+	if depth == 0 {
+		return f()
+	}
+	return atDepth(depth-1, f)
 }
 
 func joinLimitedJob(t *testing.T) {
