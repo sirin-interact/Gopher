@@ -54,11 +54,13 @@ public final class Out {
     }
 
     public void u8(int v) {
-        b[grow(1)] = (byte) v;
+        int p = grow(1);
+        b[p] = (byte) v;
     }
 
     public void i8(byte v) {
-        b[grow(1)] = v;
+        int p = grow(1);
+        b[p] = v;
     }
 
     public void u16(int v) {
