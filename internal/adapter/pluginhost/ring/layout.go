@@ -1,0 +1,177 @@
+// Package ring implements the shared memory between the core and the plugin host.
+package ring
+
+import (
+	"errors"
+	"fmt"
+	"sync/atomic"
+	"time"
+	"unsafe"
+)
+
+const (
+	Magic   = 0x3142524548504f47 // "GOPHERB1"
+	Version = 1
+
+	OffMagic    = 0x00
+	OffVersion  = 0x08
+	OffChannels = 0x0c
+	OffSize     = 0x10
+	OffSchema   = 0x18
+	OffSession  = 0x20
+	OffSpin     = 0x28 // u32 nanoseconds, how long the host may spin
+
+	OffTable    = 0x40
+	TableStride = 0x20
+	// Offsets inside one entry of the channel table. "Down" is core to host.
+	TableControl  = 0x00
+	TableDownLog2 = 0x04 // u8
+	TableUpLog2   = 0x05 // u8
+	TableDown     = 0x08
+	TableUp       = 0x10
+	TableFragment = 0x18
+
+	OffPlugin    = 0x100 // u32, 0 is none, otherwise 1 + index in the list returned by load
+	OffEvent     = 0x104 // u32, event number, or CallFlag + call number
+	OffSince     = 0x108 // u64, changes whenever another handler starts
+	OffDepth     = 0x110 // u32
+	OffHeartbeat = 0x118 // u64
+
+	OffWanted  = 0x400
+	WantedBits = 2048
+
+	OffControls   = 0x1000
+	ControlStride = 0x200
+	CtlTail       = 0x000
+	CtlHead       = 0x080
+	CtlConsumer   = 0x100 // consumer waiting
+	CtlProducer   = 0x180 // producer waiting
+
+	OffSections  = 0x2000
+	Sections     = 4096
+	SectionMix   = 0x9e3779b1
+	SectionShift = 20
+
+	OffData = 0x6000
+
+	// CallFlag marks a call instead of an event in the status block.
+	CallFlag = 1 << 16
+
+	// Fragment is the most payload bytes one record carries.
+	Fragment = 16 << 10
+)
+
+// Channel numbers.
+const (
+	MainChannel = iota
+	AsyncChannel
+	Channels
+)
+
+var capacities = [Channels][2]int{{20, 20}, {20, 22}} // log2 of bytes, down and up
+
+// Size is the number of bytes of a region.
+const Size = OffData + 1<<20 + 1<<20 + 1<<20 + 1<<22
+
+var errAlign = errors.New("ring: memory is not aligned")
+
+// Region is one formatted block of shared memory. Its memory must outlive every use of it.
+type Region struct{ base unsafe.Pointer }
+
+// Format writes the superblock into mem, which must be zero and at least Size bytes long.
+func Format(mem []byte, schema, session uint64, spin time.Duration) (*Region, error) {
+	if len(mem) < Size {
+		return nil, fmt.Errorf("ring: %d bytes are too few, %d are needed", len(mem), Size)
+	}
+	r := &Region{unsafe.Pointer(&mem[0])}
+	if uintptr(r.base)%64 != 0 {
+		return nil, errAlign
+	}
+	*at[uint32](r, OffVersion) = Version
+	*at[uint32](r, OffChannels) = Channels
+	*at[uint64](r, OffSize) = Size
+	*at[uint64](r, OffSchema) = schema
+	*at[uint64](r, OffSession) = session
+	*at[uint32](r, OffSpin) = uint32(spin)
+	data := uint64(OffData)
+	for i, c := range capacities {
+		e := OffTable + uintptr(i)*TableStride
+		*at[uint32](r, e+TableControl) = uint32(OffControls + 2*i*ControlStride)
+		*at[uint8](r, e+TableDownLog2) = uint8(c[0])
+		*at[uint8](r, e+TableUpLog2) = uint8(c[1])
+		*at[uint64](r, e+TableDown) = data
+		data += 1 << c[0]
+		*at[uint64](r, e+TableUp) = data
+		data += 1 << c[1]
+		*at[uint32](r, e+TableFragment) = Fragment
+	}
+	at[atomic.Uint64](r, OffMagic).Store(Magic)
+	return r, nil
+}
+
+func at[T any](r *Region, off uintptr) *T { return (*T)(unsafe.Add(r.base, off)) }
+
+// end returns control block, data and capacity of one direction of a channel.
+func (r *Region) end(channel int, up bool) end {
+	e := OffTable + uintptr(channel)*TableStride
+	control, data, log2 := uintptr(OffControls+2*channel*ControlStride), *at[uint64](r, e+TableDown), capacities[channel][0]
+	if up {
+		control, data, log2 = control+ControlStride, *at[uint64](r, e+TableUp), capacities[channel][1]
+	}
+	return end{
+		tail:     at[atomic.Uint64](r, control+CtlTail),
+		head:     at[atomic.Uint64](r, control+CtlHead),
+		consumer: at[atomic.Uint32](r, control+CtlConsumer),
+		producer: at[atomic.Uint32](r, control+CtlProducer),
+		data:     at[byte](r, uintptr(data)),
+		size:     1 << log2,
+	}
+}
+
+// Down returns the ends of the ring that carries records from the core to the host, Up those of the other one.
+func (r *Region) Down(channel int) (*Producer, *Consumer) { return r.end(channel, false).split() }
+func (r *Region) Up(channel int) (*Producer, *Consumer)   { return r.end(channel, true).split() }
+
+// Wanted reports whether the host has a handler for an event.
+func (r *Region) Wanted(kind uint16) bool {
+	return kind < WantedBits && at[atomic.Uint32](r, OffWanted+uintptr(kind>>5)*4).Load()>>(kind&31)&1 != 0
+}
+
+// SetWanted is the host's side of Wanted.
+func (r *Region) SetWanted(kind uint16, on bool) {
+	word, bit := at[atomic.Uint32](r, OffWanted+uintptr(kind%WantedBits>>5)*4), uint32(1)<<(kind&31)
+	if on {
+		word.Or(bit)
+	} else {
+		word.And(^bit)
+	}
+}
+
+// Touch counts a change of a section and returns the new value of its counter.
+func (r *Region) Touch(slot uint32) uint32 {
+	return at[atomic.Uint32](r, OffSections+uintptr(slot%Sections)*4).Add(1)
+}
+
+// SectionSlot maps a section to its counter. Neighbours within 16 sections never share one.
+func SectionSlot(world, x, y, z int32) uint32 {
+	mix := uint32(world) * SectionMix >> SectionShift
+	return (uint32(x&15) | uint32(z&15)<<4 | uint32(y&15)<<8) ^ mix
+}
+
+// Status is what the server thread of the host is doing.
+type Status struct {
+	Plugin, Event uint32
+	Since         uint64
+	Depth         uint32
+	Heartbeat     uint64
+}
+
+func (r *Region) Status() Status {
+	return Status{
+		Plugin:    at[atomic.Uint32](r, OffPlugin).Load(),
+		Event:     at[atomic.Uint32](r, OffEvent).Load(),
+		Since:     at[atomic.Uint64](r, OffSince).Load(),
+		Depth:     at[atomic.Uint32](r, OffDepth).Load(),
+		Heartbeat: at[atomic.Uint64](r, OffHeartbeat).Load(),
+	}
+}
