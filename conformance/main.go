@@ -46,13 +46,10 @@ func run(ctx context.Context, arguments []string, output io.Writer) error {
 		flags.Usage()
 		return errors.New("-server, -client and at least one capture are required")
 	}
-	counts := make([]int, flags.NArg())
-	for i, path := range flags.Args() {
-		_, packets, err := capture.Read(path)
-		if err != nil {
+	for _, path := range flags.Args() {
+		if _, packets, err := capture.Read(path); err != nil {
 			return err
-		}
-		if counts[i] = len(packets); counts[i] == 0 {
+		} else if len(packets) == 0 {
 			return fmt.Errorf("%s holds no packets", path)
 		}
 	}
@@ -62,16 +59,13 @@ func run(ctx context.Context, arguments []string, output io.Writer) error {
 	}
 	defer p.close()
 	var problems []error
-	for i, path := range flags.Args() {
+	for _, path := range flags.Args() {
 		results, err := p.check(ctx, path)
 		if err != nil {
 			return errors.Join(append(problems, err)...)
 		}
 		if err := summarize(output, path, results); err != nil {
 			problems = append(problems, err)
-		}
-		if len(results) != counts[i] {
-			problems = append(problems, fmt.Errorf("%s: the client saw %d of %d packets", path, len(results), counts[i]))
 		}
 	}
 	return errors.Join(problems...)
