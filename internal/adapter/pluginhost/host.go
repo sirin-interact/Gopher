@@ -219,6 +219,9 @@ func (s *session) within(ctx context.Context, f func() error) error {
 
 // Load starts a host. After a loss it replaces the old one.
 func (h *Host) Load(ctx context.Context, b port.Boot) error {
+	if h.game.Core == nil || h.game.Loop == nil {
+		return errors.New("start plugin host: no game is attached")
+	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	h.loading.Store(&cancel)
@@ -235,9 +238,6 @@ func (h *Host) Load(ctx context.Context, b port.Boot) error {
 	}
 	if h.loaded {
 		h.restarts.Add(1)
-	}
-	if h.game.Core == nil || h.game.Loop == nil {
-		return errors.New("start plugin host: no game is attached")
 	}
 	h.loaded = true
 	var data []byte
