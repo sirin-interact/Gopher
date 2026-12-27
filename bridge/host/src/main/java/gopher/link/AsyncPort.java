@@ -13,16 +13,14 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 /** The channel shared by every thread but the server thread. Async events of the core arrive here too. */
 final class AsyncPort {
-    private static final Logger LOG = Logger.getLogger("Gopher");
     private static final long RETRY_NANOS = 20_000;
 
     private final Region region;
@@ -172,8 +170,8 @@ final class AsyncPort {
             }
         } catch (IOException e) {
             loss.of(Exit.CORE_LOST, "The connection to the core ended", e);
-        } catch (RuntimeException e) {
-            loss.of(Exit.BROKEN_CHANNEL, "The core sent something unreadable", e);
+        } catch (RuntimeException | Error e) {
+            loss.of(Exit.BROKEN_CHANNEL, "The answers of the core cannot be read any more", e);
         }
     }
 
@@ -191,7 +189,11 @@ final class AsyncPort {
             }
             case Layout.EVENT -> {
                 Event event = Events.read(number, in);
-                workers.execute(() -> handle(event, id));
+                try {
+                    workers.execute(() -> handle(event, id));
+                } catch (RejectedExecutionException | OutOfMemoryError noThread) {
+                    fail(event, id, noThread);
+                }
             }
             case Layout.ONEWAY -> dump.run();
             default -> throw new IOException("unexpected record of kind " + kind);
@@ -200,18 +202,23 @@ final class AsyncPort {
 
     private void handle(Event event, int id) {
         Out out = new Out();
-        int answer = Layout.RETURN;
         try {
             events.accept(event);
             event.answer(out);
         } catch (Throwable e) {
-            answer = Layout.ERROR;
-            if (!(e instanceof OpException)) {
-                LOG.log(Level.SEVERE, "Event " + event.number + " failed", e);
-            }
-            Failure.write(out, e);
+            fail(event, id, e);
+            return;
         }
-        write(answer, 0, id, out);
+        write(Layout.RETURN, 0, id, out);
+    }
+
+    private void fail(Event event, int id, Throwable failure) {
+        if (!(failure instanceof OpException)) {
+            Failure.log("Event " + event.number, failure);
+        }
+        Out out = new Out();
+        Failure.write(out, failure);
+        write(Layout.ERROR, 0, id, out);
     }
 
     void stop() {

@@ -79,7 +79,7 @@ public final class HostProcess implements Calls {
             host = new HostProcess(new HostRuntime(loader), region,
                     Doorbell.connect(door, token, Layout.MAIN_CHANNEL),
                     Doorbell.connect(door, token, Layout.ASYNC_CHANNEL));
-        } catch (IOException | RuntimeException e) {
+        } catch (IOException | RuntimeException | Error e) {
             Exit.now(Exit.FAILED_START, "The plugin host cannot start", e);
             return;
         }

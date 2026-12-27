@@ -296,7 +296,7 @@ class PortTest {
         };
         complete("measure", PortTest::increment);
         int limit = deepest;
-        for (int bottom = limit * 6 / 10; bottom < limit * 11 / 10; bottom += Math.max(1, limit / 400)) {
+        for (int bottom = limit * 3 / 10; bottom < limit * 11 / 10; bottom += Math.max(1, limit / 400)) {
             String answer = complete("" + bottom, overflowing).getFirst();
             assertTrue(answer.equals("refused") || answer.equals("" + (bottom + 1)), answer);
         }
@@ -421,12 +421,7 @@ class PortTest {
             ((Events.AsyncTabComplete) event).done(true);
         }, () -> { }, IGNORED);
         for (int id = 1; id <= 2; id++) {
-            Out out = new Out();
-            out.i32(0);
-            out.str("line");
-            out.bool(false);
-            out.list(List.<String>of(), Out::str);
-            core.async.write(Layout.EVENT, TAB_COMPLETE, id, out);
+            core.async.write(Layout.EVENT, TAB_COMPLETE, id, tabComplete());
         }
         for (int i = 0; i < 2; i++) {
             In answer = core.async.read();
@@ -444,16 +439,34 @@ class PortTest {
         AsyncPort async = new AsyncPort(core.region, hostAsync, event -> {
             throw new Unprintable();
         }, () -> { }, IGNORED);
+        core.async.write(Layout.EVENT, TAB_COMPLETE, 1, tabComplete());
+        In answer = core.async.read();
+        assertEquals(Layout.ERROR, core.async.kind);
+        assertTrue(Failure.read(answer).getMessage().contains("Unprintable"));
+        async.stop();
+    }
+
+    /** The core waits for an answer to every event, also while this side is stopping or out of threads. */
+    @Test
+    void asyncEventWithoutAThreadIsAnswered() throws Exception {
+        start(0);
+        AsyncPort async = new AsyncPort(core.region, hostAsync, event -> { }, () -> { }, IGNORED);
+        async.stop();
+        core.async.write(Layout.EVENT, TAB_COMPLETE, 1, tabComplete());
+        core.async.read();
+        assertEquals(Layout.ERROR, core.async.kind);
+        Thread pump = pump(PortTest::increment);
+        assertEquals(6, ask(async.open(), 5), "plugin threads are still served");
+        pump.interrupt();
+    }
+
+    private static Out tabComplete() {
         Out out = new Out();
         out.i32(0);
         out.str("line");
         out.bool(false);
         out.list(List.<String>of(), Out::str);
-        core.async.write(Layout.EVENT, TAB_COMPLETE, 1, out);
-        In answer = core.async.read();
-        assertEquals(Layout.ERROR, core.async.kind);
-        assertTrue(Failure.read(answer).getMessage().contains("Unprintable"));
-        async.stop();
+        return out;
     }
 
     @Test

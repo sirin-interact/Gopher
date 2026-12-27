@@ -49,8 +49,9 @@ public final class Activity {
         long now = System.nanoTime();
         stack[depth] = plugin;
         since[depth] = now;
+        // Last, because nobody leaves when the stack overflows in here.
+        sink.update(plugin, now, depth + 1);
         depth++;
-        sink.update(plugin, now, depth);
     }
 
     public void leave() {

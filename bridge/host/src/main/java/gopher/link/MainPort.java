@@ -9,8 +9,6 @@ import gopher.gen.Layout;
 import gopher.gen.Port;
 import java.io.IOException;
 import java.util.function.Consumer;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 /**
  * The channel of the server thread. Either the core or this thread works, never both: while an op is under way, the
@@ -18,7 +16,6 @@ import java.util.logging.Logger;
  * in here.
  */
 final class MainPort extends Port {
-    private static final Logger LOG = Logger.getLogger("Gopher");
     private static final int SPINS_PER_CLOCK = 32;
     private static final int MISSES_ALLOWED = 3;
     private static final int WAITS_SKIPPED = 32;
@@ -103,6 +100,7 @@ final class MainPort extends Port {
     public void send(int op) {
         try {
             write(Layout.ONEWAY, op, 0);
+            restoreInterrupt();
         } catch (IOException | StackOverflowError e) {
             loss.of(Exit.BROKEN_CHANNEL, "The connection to the core broke during op " + op, e);
         }
@@ -133,7 +131,7 @@ final class MainPort extends Port {
             }
         } catch (Throwable e) {
             answer = Layout.ERROR;
-            LOG.log(Level.SEVERE, (receivedKind == Layout.EVENT ? "Event " : "Call ") + number + " failed", e);
+            Failure.log((receivedKind == Layout.EVENT ? "Event " : "Call ") + number, e);
             Failure.write(out, e);
         } finally {
             current = outer;
@@ -160,13 +158,22 @@ final class MainPort extends Port {
             long payload = up.reserve(recordKind, flags, number, recordId, length);
             while (payload < 0) {
                 flush();
-                Thread.onSpinWait();
+                awaitRoom(length);
                 payload = up.reserve(recordKind, flags, number, recordId, length);
             }
             out.copyTo(from, region.memory, payload, length);
             from += length;
         } while (from < size);
         flush();
+    }
+
+    /** Sleeps at once: where cores are few, spinning would only keep the core from making room. */
+    private void awaitRoom(int length) throws IOException {
+        up.waitForRoom(true);
+        if (!up.hasRoom(length)) {
+            interrupted |= doorbell.await();
+        }
+        up.waitForRoom(false);
     }
 
     private void flush() throws IOException {

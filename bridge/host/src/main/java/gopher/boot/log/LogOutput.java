@@ -42,9 +42,7 @@ public final class LogOutput {
     public void write(Level level, String tag, String message, Throwable failure) {
         StringBuilder text = new StringBuilder(message == null ? "null" : message);
         if (failure != null) {
-            StringWriter trace = new StringWriter();
-            failure.printStackTrace(new PrintWriter(trace, true));
-            text.append('\n').append(trace.toString().stripTrailing().replace(System.lineSeparator(), "\n"));
+            text.append('\n').append(trace(failure));
         }
         byte[] record = (framed ? frame(level, tag, text) : line(level, tag, text)).getBytes(StandardCharsets.UTF_8);
         synchronized (out) {
@@ -55,6 +53,17 @@ public final class LogOutput {
                 return;
             }
         }
+    }
+
+    /** Exceptions of plugins may throw another one while they are printed. */
+    private static String trace(Throwable failure) {
+        StringWriter trace = new StringWriter();
+        try {
+            failure.printStackTrace(new PrintWriter(trace, true));
+        } catch (RuntimeException e) {
+            return failure.getClass().getName() + " (cannot be printed)";
+        }
+        return trace.toString().stripTrailing().replace(System.lineSeparator(), "\n");
     }
 
     private static String frame(Level level, String tag, CharSequence text) {

@@ -22,6 +22,20 @@ class LogOutputTest {
     }
 
     @Test
+    void failuresThatCannotBePrintedAreNamed() {
+        RuntimeException failure = new RuntimeException() {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public String getMessage() {
+                throw new IllegalStateException();
+            }
+        };
+        new LogOutput(bytes, false).write(LogOutput.Level.ERROR, "Plugin", "It broke", failure);
+        assertTrue(written().contains("It broke\n" + failure.getClass().getName()), this::written);
+    }
+
+    @Test
     void linesAreForPeople() {
         new LogOutput(bytes, false).write(LogOutput.Level.INFO, "Plugin", "\u00a7aHello \uac00", new RuntimeException("why"));
         assertTrue(written().matches("(?s)\\[\\d\\d:\\d\\d:\\d\\d INFO\\]: \\[Plugin\\] Hello \uac00\n"
