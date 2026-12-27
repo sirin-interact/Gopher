@@ -13,7 +13,7 @@ import (
 )
 
 type tagFile struct {
-	Replace bool       `json:"replace"`
+	Replace bool       `json:"replace,omitempty"`
 	Values  []tagEntry `json:"values"`
 }
 
@@ -44,6 +44,39 @@ func (e *tagEntry) UnmarshalJSON(b []byte) error {
 	}
 	e.id = toKey(id)
 	return nil
+}
+
+func (e tagEntry) MarshalJSON() ([]byte, error) {
+	id := string(e.id)
+	if e.tag {
+		id = "#" + id
+	}
+	if !e.optional {
+		return json.Marshal(id)
+	}
+	return json.Marshal(struct {
+		ID       string `json:"id"`
+		Required bool   `json:"required"`
+	}{id, false})
+}
+
+// visible drops the layers below the last one that replaces them.
+func visible(layers []tagFile) []tagFile {
+	for i := len(layers) - 1; i > 0; i-- {
+		if layers[i].Replace {
+			return layers[i:]
+		}
+	}
+	return layers
+}
+
+// mergeTag writes the layers of a tag as one file.
+func mergeTag(layers []tagFile) ([]byte, error) {
+	merged := tagFile{Values: []tagEntry{}}
+	for _, layer := range visible(layers) {
+		merged.Values = append(merged.Values, layer.Values...)
+	}
+	return json.Marshal(merged)
 }
 
 func parseTag(doc []byte) (tagFile, error) {
@@ -104,14 +137,8 @@ func (r *tagResolver) resolve(name key.Key) ([]registry.ID, bool) {
 		return nil, false
 	}
 	r.state[name] = tagOpen
-	for i := len(layers) - 1; i > 0; i-- {
-		if layers[i].Replace {
-			layers = layers[i:]
-			break
-		}
-	}
 	var ids []registry.ID
-	for _, layer := range layers {
+	for _, layer := range visible(layers) {
 		for _, e := range layer.Values {
 			if e.tag {
 				inner, ok := r.resolve(e.id)

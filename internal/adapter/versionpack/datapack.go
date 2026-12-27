@@ -155,6 +155,9 @@ func (s *static) addDatapacks(files *fileSet, packs []Datapack, warn func(error)
 					continue
 				}
 				files.tags[name] = append(files.tags[name], tag)
+				if doc, err = mergeTag(files.tags[name]); err != nil {
+					return fmt.Errorf("datapack %s: %s: %w", p.Name, name, err)
+				}
 			}
 			files.files[name] = doc
 			added[name] = p.Name

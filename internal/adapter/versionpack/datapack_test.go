@@ -230,3 +230,23 @@ func FuzzNBTFromJSON(f *testing.F) {
 		}
 	})
 }
+
+// Tags of functions belong to no registry, so readers only have the file.
+func TestTagFilesAreMerged(t *testing.T) {
+	name := "data/minecraft/tags/function/tick.json"
+	first := datapack(map[string]string{name: `{"values":["a:one",{"id":"#a:more","required":false}]}`})
+	second := datapack(map[string]string{name: `{"values":["b:two","a:one"]}`})
+	third := datapack(map[string]string{name: `{"replace":true,"values":["c:three"]}`})
+
+	merged := func(packs ...Datapack) string {
+		d, _, err := loadWith(t, packs...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc, _ := d.Files(name)
+		return string(doc)
+	}
+	equal(t, "two packs", merged(first, second), `{"values":["minecraft:nothing","a:one",{"id":"#a:more","required":false},"b:two","a:one"]}`)
+	equal(t, "replaced", merged(first, third), `{"values":["c:three"]}`)
+	equal(t, "replaced and extended", merged(first, third, second), `{"values":["c:three","b:two","a:one"]}`)
+}
