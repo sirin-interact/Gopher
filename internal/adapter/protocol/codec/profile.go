@@ -73,6 +73,9 @@ func propertyList(v any) any {
 	for name, values := range c.All() {
 		at, n := elements(values)
 		for i := range n {
+			if len(out.Items) > maxProperties {
+				return out
+			}
 			value, _ := at(i).(string)
 			out.Items = append(out.Items, nbt.NewCompound().Put("name", name).Put("value", value))
 		}

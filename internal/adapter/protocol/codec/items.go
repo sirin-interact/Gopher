@@ -3,9 +3,11 @@ package codec
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -21,7 +23,10 @@ const (
 // maxComponent limits the network form of one component from a client.
 const maxComponent = 1 << 20
 
-var errNoShape = errors.New("this version has no layout for it")
+var (
+	errNoShape = errors.New("this version has no layout for it")
+	errEmpty   = errors.New("an empty stack inside another value")
+)
 
 // Item writes a stack that may be empty.
 func (e *Encoder) Item(s item.Stack) {
@@ -36,13 +41,19 @@ func (e *Encoder) Item(s item.Stack) {
 
 // Template writes the form without an empty state that is used inside other values.
 func (e *Encoder) Template(s item.Stack) {
-	if s.Count <= 0 {
-		e.Fail(errors.New("an empty stack has no template form"))
-		return
-	}
 	e.ID(items, s.Item)
-	e.VarInt(s.Count)
-	e.patch(s.Patch)
+	if e.err == nil {
+		e.stack(e.codec.data.Reg[items].Keys[s.Item], s.Count)
+		e.patch(s.Patch)
+	}
+}
+
+// stack writes the count. An empty stack would disconnect the client.
+func (e *Encoder) stack(name key.Key, count int32) {
+	if name == air || count < 1 {
+		e.Fail(errEmpty)
+	}
+	e.VarInt(count)
 }
 
 // patch leaves out components that cannot be written: one broken component must not hide a whole inventory.
@@ -170,13 +181,13 @@ func writeTemplate(e *Encoder, v any) {
 		e.want("an item", v)
 		return
 	}
-	id, _ := c.Get("id")
-	itemID.Write(e, id)
+	name, _ := c.String("id")
 	count, ok := c.Int32("count")
 	if !ok {
 		count = 1
 	}
-	e.VarInt(count)
+	e.Named(items, name)
+	e.stack(key.Key(canonical(name)), count)
 	components, _ := c.Compound("components")
 	e.persistentPatch(components)
 }
@@ -207,7 +218,7 @@ func (e *Encoder) persistentPatch(c *nbt.Compound) {
 func (e *Encoder) persistent(name string, v any) {
 	id, ok := e.codec.lookup(componentTypes, name)
 	if !ok {
-		e.Fail(fmt.Errorf("unknown component %q", name))
+		e.Fail(fmt.Errorf("unknown component %.80q", name))
 		return
 	}
 	e.VarInt(int32(id))
@@ -221,7 +232,7 @@ func readTemplate(d *Decoder) any {
 	defer d.leave()
 	name := d.Name(items)
 	if name == air {
-		d.Failf("an empty stack inside another item")
+		d.Fail(errEmpty)
 	}
 	d.spend(2 * compoundMemory)
 	c := nbt.NewCompound().Put("id", name)
@@ -243,7 +254,11 @@ func (d *Decoder) persistentPatch() *nbt.Compound {
 		d.component(c)
 	}
 	for i := 0; i < removed && d.Err() == nil; i++ {
-		c.Put("!"+d.Name(componentTypes), nbt.NewCompound())
+		name := d.Name(componentTypes)
+		if c.Has(name) {
+			d.Failf("component %s is both set and removed", name)
+		}
+		c.Put("!"+name, nbt.NewCompound())
 	}
 	return c
 }
@@ -266,9 +281,11 @@ func (d *Decoder) component(into *nbt.Compound) {
 	}
 }
 
+// normalise sorts the patch and reports whether it names every component only once.
 func normalise(p *item.Patch) bool {
 	return sortUnique(p.Set, func(v item.Value) registry.ID { return v.Type }) &&
-		sortUnique(p.Removed, func(id registry.ID) registry.ID { return id })
+		sortUnique(p.Removed, func(id registry.ID) registry.ID { return id }) &&
+		!slices.ContainsFunc(p.Set, func(v item.Value) bool { return slices.Contains(p.Removed, v.Type) })
 }
 
 // Transient is a component that is never saved. It is checked and then kept as its network bytes.

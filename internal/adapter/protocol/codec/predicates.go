@@ -8,6 +8,9 @@ import (
 
 const maxPredicates = 64
 
+// textMemory is how much more than the value itself its text can take.
+const textMemory = 16
+
 var (
 	propertyRange = Record(Opt("min", String), Opt("max", String))
 	blockSet      = Set(blocks)
@@ -65,7 +68,9 @@ func readBlockPredicate(d *Decoder) any {
 		c.Put("state", state)
 	}
 	if d.Bool() {
-		if data := readCompound(d); d.Err() == nil {
+		before := d.memory
+		data := readCompound(d)
+		if d.spend(textMemory * (d.memory - before)); d.Err() == nil {
 			c.Put("nbt", nbt.Format(sorted(data)))
 		}
 	}

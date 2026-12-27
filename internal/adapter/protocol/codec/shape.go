@@ -300,7 +300,7 @@ func List(elem Shape, limit int) Shape {
 				return
 			}
 			e.VarInt(int32(n))
-			for i := range n {
+			for i := 0; i < n && e.err == nil; i++ {
 				elem.Write(e, at(i))
 			}
 		},
@@ -375,6 +375,9 @@ func Map(k, v Shape) Shape {
 			}
 			e.VarInt(int32(c.Len()))
 			for name, value := range c.All() {
+				if e.err != nil {
+					return
+				}
 				k.Write(e, name)
 				v.Write(e, value)
 			}

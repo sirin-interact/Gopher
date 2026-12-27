@@ -1,6 +1,7 @@
 package codec
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -332,7 +333,8 @@ func checkProperties(e *Encoder, v any) {
 	for name, x := range c.All() {
 		id, ok := e.codec.lookup(blocks, name)
 		if !ok || !slices.ContainsFunc(e.codec.data.Blocks[id].Props, func(p registry.Property) bool { return x == p.Name }) {
-			e.want("a property of "+name, x)
+			e.want(fmt.Sprintf("a property of %.80q", name), x)
+			return
 		}
 	}
 }

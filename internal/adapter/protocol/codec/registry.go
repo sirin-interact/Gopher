@@ -76,7 +76,7 @@ func Set(reg key.Key) Shape {
 				return
 			}
 			e.VarInt(int32(n) + 1)
-			for i := range n {
+			for i := 0; i < n && e.err == nil; i++ {
 				name, _ := at(i).(string)
 				e.Named(reg, name)
 			}

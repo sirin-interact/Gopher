@@ -120,7 +120,7 @@ func checkTexts(e *Encoder, v any) {
 	if n < 1 {
 		e.want("a list of texts", v)
 	}
-	for i := range n {
+	for i := 0; i < n && e.err == nil; i++ {
 		checkText(e, at(i))
 	}
 }
@@ -130,7 +130,7 @@ func checkArguments(e *Encoder, v any) {
 	if n < 0 {
 		e.want("a list of arguments", v)
 	}
-	for i := range n {
+	for i := 0; i < n && e.err == nil; i++ {
 		if _, ok := nbt.AsFloat64(at(i)); !ok {
 			checkText(e, at(i))
 		}

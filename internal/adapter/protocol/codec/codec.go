@@ -21,7 +21,7 @@ type Config struct {
 	Data    *registry.Data
 	Packets map[string][]string // names by id for "play.serverbound" and "play.clientbound"
 	Views   Views
-	Warn    func(error) // receives item components that had to be left out, may be nil
+	Warn    func(error) // receives item components that had to be left out, on any goroutine; may be nil
 }
 
 // Codec writes and reads the packets of one version. It is safe for concurrent use.

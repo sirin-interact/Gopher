@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -77,7 +78,12 @@ func (e *Encoder) Fail(err error) {
 }
 
 func (e *Encoder) want(what string, got any) {
-	e.Fail(fmt.Errorf("want %s, got %T %.80v", what, got, got))
+	switch kind, _ := nbt.KindOf(got); kind {
+	case nbt.ByteArray, nbt.IntArray, nbt.LongArray, nbt.ListKind, nbt.CompoundKind:
+		e.Fail(fmt.Errorf("want %s, got %s", what, kind))
+	default:
+		e.Fail(fmt.Errorf("want %s, got %T %.80v", what, got, got))
+	}
 }
 
 func (e *Encoder) String(s string) { e.StringMax(s, math.MaxInt16) }
@@ -94,7 +100,7 @@ func (e *Encoder) StringMax(s string, limit int) {
 // Key fails for keys that would disconnect the client.
 func (e *Encoder) Key(k key.Key) {
 	if !validKey(string(k)) {
-		e.Fail(fmt.Errorf("%w %q", ErrKey, k))
+		e.Fail(fmt.Errorf("%w %.80q", ErrKey, k))
 		return
 	}
 	e.String(string(k))
@@ -144,7 +150,7 @@ func (e *Encoder) Holder(reg key.Key, id registry.ID) {
 func (e *Encoder) Named(reg key.Key, name string) {
 	id, ok := e.codec.lookup(reg, name)
 	if !ok {
-		e.Fail(fmt.Errorf("%s has no entry %q", reg, name))
+		e.Fail(fmt.Errorf("%s has no entry %.80q", reg, name))
 		return
 	}
 	e.VarInt(int32(id))
@@ -153,7 +159,7 @@ func (e *Encoder) Named(reg key.Key, name string) {
 // Tag fails for tags that clients do not know, which would disconnect them.
 func (e *Encoder) Tag(reg, tag key.Key) {
 	if _, ok := e.codec.data.Tags[reg][tag]; !ok {
-		e.Fail(fmt.Errorf("%s has no tag %q", reg, tag))
+		e.Fail(fmt.Errorf("%s has no tag %.80q", reg, tag))
 		return
 	}
 	e.Key(tag)

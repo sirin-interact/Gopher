@@ -1,6 +1,8 @@
 package codec
 
 import (
+	"math"
+
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -16,6 +18,7 @@ const (
 	maxSignLine   = 384
 	maxLocale     = 16
 	maxData       = 32767
+	maxBrand      = 3*maxData + 3 // a string with its length
 	signature     = 256
 	seenBits      = 3
 )
@@ -114,7 +117,14 @@ func addServerbound(t *Table) {
 	})
 	t.In(774, "custom_payload", func(d *Decoder) in.Message {
 		m := in.Payload{Channel: d.Key()}
-		if d.Remaining() > maxData && m.Channel != brandChannel && m.Channel != modListChannel {
+		limit := maxData
+		switch m.Channel {
+		case brandChannel:
+			limit = maxBrand
+		case modListChannel:
+			limit = math.MaxInt
+		}
+		if d.Remaining() > limit {
 			d.Failf("%d bytes of plugin data", d.Remaining())
 		}
 		m.Data = append([]byte{}, d.Rest()...)
@@ -123,7 +133,13 @@ func addServerbound(t *Table) {
 	t.In(774, "keep_alive", func(d *Decoder) in.Message { return in.KeepAlive{ID: d.I64()} })
 	t.In(774, "pong", func(d *Decoder) in.Message { return in.Pong{ID: d.I32()} })
 	t.In(774, "ping_request", func(d *Decoder) in.Message { return in.Ping{Time: d.I64()} })
-	t.In(774, "chunk_batch_received", func(d *Decoder) in.Message { return in.BatchDone{ChunksPerTick: d.F32()} })
+	t.In(774, "chunk_batch_received", func(d *Decoder) in.Message {
+		rate := d.F32()
+		if rate != rate { // the game accepts this, unlike other numbers that are not finite
+			rate = 0
+		}
+		return in.BatchDone{ChunksPerTick: rate}
+	})
 	t.In(774, "player_abilities", func(d *Decoder) in.Message { return in.Abilities{Flying: d.U8()&2 != 0} })
 	t.In(774, "client_command", func(d *Decoder) in.Message {
 		switch d.Enum(clientCommands) {

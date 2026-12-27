@@ -286,7 +286,11 @@ func (r *Reader) value(k Kind, depth int) any {
 	case ListKind:
 		ek, n := r.ListHeader()
 		r.count(listSize + 4*n)
-		l := &List{Kind: ek, Items: make([]any, 0, min(n, 1024))}
+		room := min(n, 1024)
+		if r.max < math.MaxInt && r.err == nil {
+			room = min(n, (r.max-r.size)/numberSize[Byte]) // no element counts less
+		}
+		l := &List{Kind: ek, Items: make([]any, 0, room)}
 		for i := 0; i < n && r.err == nil; i++ {
 			l.Items = append(l.Items, r.value(ek, depth+1))
 		}
