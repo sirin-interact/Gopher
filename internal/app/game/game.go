@@ -115,6 +115,8 @@ type Game struct {
 	people []*person // in the order they joined
 	byBody map[entity.ID]*person
 	online []cmds.Player // the same people for commands
+
+	toldSwings bool // clients report every swing of an arm
 	builder
 }
 

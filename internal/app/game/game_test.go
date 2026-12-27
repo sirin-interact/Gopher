@@ -2,6 +2,7 @@ package game
 
 import (
 	"errors"
+	"math"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -236,6 +237,32 @@ func TestWhatMayBePlaced(t *testing.T) {
 		}
 		if resent := has(a, func(*out.Contents) bool { return true }); resent == c.want && c.hold != "minecraft:leather_boots" {
 			t.Errorf("a block %s: the inventory was sent again: %v", c.name, resent)
+		}
+	}
+}
+
+// TestSwingOfUsedItems: clients up to 26.2 tell every swing, later ones leave those of used items to the server.
+func TestSwingOfUsedItems(t *testing.T) {
+	for packet, want := range map[string]int{"punch": 1, "swing": 0} {
+		data := testData()
+		data.Packets = map[string][]string{"play.serverbound": {packet}}
+		r := start(t, newDisk(data), nil)
+		a, b := r.join("Alice"), r.join("Bob")
+		who, p := a.person(), a.at()
+		r.do(func() { who.screen.Inv.Set(0, item.Stack{Item: itemOf(data, "minecraft:stone"), Count: 5}) })
+		on := geom.BlockPos{X: int32(math.Floor(p.X)) + 2, Y: 3, Z: int32(math.Floor(p.Z))}
+		a.push(in.UseOn{Pos: on, Face: geom.Up, Seq: 1})
+		a.settle()
+		b.settle()
+		b.read()
+		swings := 0
+		for _, m := range b.got {
+			if s, ok := m.(*out.Animation); ok && s.ID == int32(who.body.ID) && s.Code == out.SwingMain {
+				swings++
+			}
+		}
+		if placed := r.block(geom.BlockPos{X: on.X, Y: 4, Z: on.Z}) == stateOf(data, "minecraft:stone"); !placed || swings != want {
+			t.Errorf("clients with the packet %s: placed %v, Bob sees %d swings, want %d", packet, placed, swings, want)
 		}
 	}
 }

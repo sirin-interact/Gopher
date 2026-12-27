@@ -299,6 +299,7 @@ func (g *Game) place(p *person, m in.UseOn) {
 		p.screen.Resend() // the client has already used the item up
 		return
 	}
+	g.used(p, m.Off)
 	if !p.body.Abilities.Instabuild {
 		p.screen.Inv.Take(slot, 1)
 	}
