@@ -196,8 +196,10 @@ func (s *Screen) Click(m in.Click) {
 		return
 	}
 	c := inventory.Click{Slot: int(m.Slot), Button: int(m.Button), Mode: inventory.Mode(m.Mode), Creative: s.player.Creative()}
-	if s.allowed(w, &c) {
-		w.Click(c)
+	if cursor, ok := s.allowed(w, &c); ok {
+		if w.Click(c); cursor != nil {
+			w.Carried = *cursor
+		}
 	}
 	if s.Window() != w {
 		s.release(w) // what the click still put on the cursor after the window was closed
@@ -233,25 +235,30 @@ func (s *Screen) resendOffhand() {
 	s.player.Send(&out.Slot{Container: s.own.id, State: s.own.nextState(), Slot: ownOff, Item: x})
 }
 
-// allowed asks the listener about a click. The player may have another window afterwards.
-func (s *Screen) allowed(w *Window, c *inventory.Click) bool {
+// allowed asks the listener about a click. The player may have another window afterwards. cursor is what the listener
+// wants to be left there, if it cares.
+func (s *Screen) allowed(w *Window, c *inventory.Click) (cursor *item.Stack, ok bool) {
 	if s.listener == nil {
-		return true
+		return nil, true
 	}
 	if one, ok := w.SingleDrag(*c); ok {
 		w.Reset()
 		*c = one
 	}
-	ok, id := true, w.id
+	id := w.id
+	ok = true
 	if d, several := w.Spreads(*c); several {
-		ok = s.listener.Dragging(w, d)
+		left := d.Left
+		if ok = s.listener.Dragging(w, &d); !item.Equal(left, d.Left) {
+			cursor = &d.Left
+		}
 	} else if c.Mode != inventory.Drag {
 		ok = s.listener.Clicking(w, *c, w.Describe(*c))
 	}
 	if !ok {
 		w.Reset()
 	}
-	return ok && s.shows(w, id) && w.valid()
+	return cursor, ok && s.shows(w, id) && w.valid()
 }
 
 // shows is false when the window was closed, even if it was opened again.

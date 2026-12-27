@@ -46,7 +46,8 @@ const (
 type Listener interface {
 	Opening(w *Window, title *text.Text) bool
 	Clicking(w *Window, c inventory.Click, a inventory.Action) bool
-	Dragging(w *Window, d inventory.Spread) bool
+	// Dragging may replace what stays on the cursor.
+	Dragging(w *Window, d *inventory.Spread) bool
 	// Preparing may replace what an anvil offers, and its price.
 	Preparing(w *Window, result *item.Stack, cost *int32)
 	Closed(w *Window, why Reason)

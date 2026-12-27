@@ -566,3 +566,26 @@ func TestDescribe(t *testing.T) {
 		}
 	}
 }
+
+func TestSavedInventory(t *testing.T) {
+	c := newCatalog(t)
+	entry := func(slot int8, id string, count int32) *nbt.Compound {
+		return nbt.NewCompound().Put("Slot", slot).Put("id", id).Put("count", count)
+	}
+	v := New(c, 3)
+	v.Set(1, of(c, "pearl", 3))
+	saved := nbt.NewList(nbt.CompoundKind, entry(0, "stone", 5), entry(2, "minecraft:from_the_future", 1), entry(1, "dirt", 7), entry(1, "sword", 1), entry(-20, "dirt", 1))
+	v.Read(saved)
+	if v.Get(0) != of(c, "stone", 5) || v.Get(1) != of(c, "dirt", 7) || !v.Get(2).Empty() {
+		t.Errorf("read %+v", v.All())
+	}
+	again := New(c, 3)
+	again.Read(v.Write())
+	if written := again.Write(); written.Len() != 5 || !nbt.Equal(written, v.Write()) {
+		t.Errorf("entries that cannot be used are lost: %s", nbt.Format(written))
+	}
+	v.Read(nil)
+	if v.Write().Len() != 0 {
+		t.Errorf("reading nothing leaves %s", nbt.Format(v.Write()))
+	}
+}

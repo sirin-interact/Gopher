@@ -51,7 +51,7 @@ func newRoom(t testing.TB, r *rand.Rand, b *recipe.Book, kinds []item.Stack) *ro
 		p.onDrop = func() { g.interrupt(p) }
 		p.onChange = p.onDrop
 		j.clicking = func(*Window, inventory.Click, inventory.Action) bool { g.interrupt(p); return r.IntN(16) > 0 }
-		j.dragging = func(*Window, inventory.Spread) bool { g.interrupt(p); return r.IntN(16) > 0 }
+		j.dragging = func(*Window, *inventory.Spread) bool { g.interrupt(p); return r.IntN(16) > 0 }
 		j.opening = func(*Window) bool { g.interrupt(p); return r.IntN(16) > 0 }
 		j.closed = func(*Window, Reason) { g.interrupt(p) }
 		j.prepare = func(*Window, *item.Stack, *int32) { g.interrupt(p) }
@@ -67,7 +67,7 @@ func (g *room) newChest() {
 
 // interrupt does what a plugin might do while an event about p is being handled.
 func (g *room) interrupt(p *tester) {
-	if !g.nested || g.busy || g.r.IntN(8) > 0 {
+	if !g.nested || g.busy || g.r.IntN(5) > 0 {
 		return
 	}
 	g.busy = true
@@ -227,6 +227,19 @@ func (g *room) click(p *tester) {
 	p.Click(m)
 }
 
+// drag moves the cursor over some slots with a button held.
+func (g *room) drag(p *tester) {
+	kind := g.r.IntN(3) << 2
+	send := func(slot, step int) {
+		p.Click(in.Click{Container: p.Window().ID(), State: p.state, Slot: int16(slot), Button: int8(kind | step), Mode: in.QuickCraft, Carried: p.claim(p.cursor)})
+	}
+	send(inventory.Outside, 0)
+	for range 1 + g.r.IntN(6) {
+		send(g.r.IntN(len(p.Window().Slots)), 1)
+	}
+	send(inventory.Outside, 2)
+}
+
 func (g *room) step() string {
 	p := g.players[g.r.IntN(len(g.players))]
 	button := int32(g.r.IntN(6)) - 1
@@ -239,9 +252,12 @@ func (g *room) step() string {
 		}
 	}
 	switch n := g.r.IntN(100); {
-	case n < 70:
+	case n < 60:
 		g.click(p)
 		return "click"
+	case n < 70:
+		g.drag(p)
+		return "drag"
 	case n < 75:
 		g.open(p)
 		return "open"

@@ -250,7 +250,7 @@ func TestHands(t *testing.T) {
 type judge struct {
 	opening  func(*Window) bool
 	clicking func(*Window, inventory.Click, inventory.Action) bool
-	dragging func(*Window, inventory.Spread) bool
+	dragging func(*Window, *inventory.Spread) bool
 	prepare  func(*Window, *item.Stack, *int32)
 	closed   func(*Window, Reason)
 }
@@ -264,7 +264,7 @@ func (j *judge) Clicking(w *Window, c inventory.Click, a inventory.Action) bool 
 	return j.clicking == nil || j.clicking(w, c, a)
 }
 
-func (j *judge) Dragging(w *Window, d inventory.Spread) bool {
+func (j *judge) Dragging(w *Window, d *inventory.Spread) bool {
 	return j.dragging == nil || j.dragging(w, d)
 }
 
@@ -295,7 +295,7 @@ func TestListenerForbids(t *testing.T) {
 	}
 	var seen []inventory.Action
 	j.clicking = func(_ *Window, _ inventory.Click, a inventory.Action) bool { seen = append(seen, a); return false }
-	j.dragging = func(_ *Window, d inventory.Spread) bool {
+	j.dragging = func(_ *Window, d *inventory.Spread) bool {
 		if len(d.Slots) != 2 || d.Slots[1] != 5 || !item.Equal(d.Items[1], p.of("stick", 5)) || !item.Equal(d.Left, p.of("stick", 1)) {
 			t.Errorf("the drag does %+v", d)
 		}
@@ -318,6 +318,15 @@ func TestListenerForbids(t *testing.T) {
 	if !v.Get(4).Empty() || p.Window().Carried.Count != 11 {
 		t.Error("a forbidden drag moved something")
 	}
+	j.dragging = func(_ *Window, d *inventory.Spread) bool { d.Left = p.of("coal", 2); return true }
+	for _, c := range []struct{ slot, button int }{{inventory.Outside, 0}, {4, 1}, {5, 1}, {inventory.Outside, 2}} {
+		p.click(c.slot, c.button, in.QuickCraft)
+	}
+	if v.Get(4) != p.of("stick", 5) || p.Window().Carried != p.of("coal", 2) {
+		t.Errorf("the drag left %+v, not what the listener wants", p.Window().Carried)
+	}
+	v.Clear()
+	p.SetCursor(p.of("stick", 11))
 	j.opening = func(*Window) bool { return false }
 	table := p.CraftingTable(Station{})
 	if p.Open(table, text.Plain("x")) || p.Window().ID() != 0 {
