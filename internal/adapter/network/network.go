@@ -27,6 +27,7 @@ const (
 	stallLimit     = 30 * time.Second
 	closeLimit     = 5 * time.Second
 	lingerTime     = time.Second
+	loginLimit     = 10 * time.Minute // a player may take a while to accept a resource pack
 	maxBacklog     = 2 << 20
 	maxBuffered    = 32 << 20
 	maxLogins      = 4096 // connections that are not in the play state yet
@@ -67,8 +68,8 @@ type Network struct {
 	logins  atomic.Int32
 	running sync.WaitGroup
 
-	beatInterval, stallLimit, closeLimit, lingerTime time.Duration
-	maxBacklog                                       int
+	beatInterval, stallLimit, closeLimit, lingerTime, loginLimit time.Duration
+	maxBacklog                                                   int
 }
 
 var _ port.Network = (*Network)(nil)
@@ -91,7 +92,7 @@ func New(o Options) (*Network, error) {
 	}
 	n := &Network{
 		Options: o, senders: make([]sender, o.Workers), throttle: throttle{wait: o.Throttle}, maxBacklog: maxBacklog,
-		beatInterval: beatInterval, stallLimit: stallLimit, closeLimit: closeLimit, lingerTime: lingerTime,
+		beatInterval: beatInterval, stallLimit: stallLimit, closeLimit: closeLimit, lingerTime: lingerTime, loginLimit: loginLimit,
 	}
 	var err error
 	if n.frames, err = frame.NewEncoder(o.Level); err != nil {
@@ -187,6 +188,8 @@ func (n *Network) logIn(ctx context.Context, conn *net.TCPConn, door port.Door) 
 		}
 		return &ending{n.Throttled, errThrottled}
 	}}
+	ctx, cancel := context.WithTimeout(ctx, n.loginLimit)
+	defer cancel()
 	session, err := n.Login.Accept(ctx, g, remote, door)
 	if refusal := (*login.Refusal)(nil); errors.As(err, &refusal) && refusal.Player != "" {
 		line := fmt.Sprintf("Disconnecting %s (%s): %v", refusal.Player, remote, err)
