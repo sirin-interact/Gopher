@@ -46,7 +46,7 @@ public final class ClassSpec {
         return this;
     }
 
-    /** A class with a static bind(MethodRef) that supplies a body for every method nothing else covers. */
+    /** A class with a static bind(MethodRef) that supplies bodies, or null, for the methods nothing else covers. */
     public ClassSpec genericBody(String bodyClass) {
         genericBody = bodyClass;
         return this;

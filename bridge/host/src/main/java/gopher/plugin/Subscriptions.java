@@ -21,6 +21,7 @@ public final class Subscriptions {
     private static final class Entry {
         private final int coreEvent;
         private final List<HandlerList> handlers = new ArrayList<>();
+        private boolean always;
         private boolean wanted;
 
         Entry(int coreEvent) {
@@ -28,6 +29,9 @@ public final class Subscriptions {
         }
 
         boolean hasListener() {
+            if (always) {
+                return true;
+            }
             for (HandlerList list : handlers) {
                 if (list.getRegisteredListeners().length > 0) {
                     return true;
@@ -53,6 +57,12 @@ public final class Subscriptions {
     public void feeds(int coreEvent, Class<? extends Event> event) {
         Entry entry = byEvent.computeIfAbsent(coreEvent, Entry::new);
         entry.handlers.add(HostPluginManager.handlersOf(event));
+        entries = byEvent.values().toArray(Entry[]::new);
+    }
+
+    /** Asks for a core event even while no plugin listens, because the host has work of its own then. */
+    public void always(int coreEvent) {
+        byEvent.computeIfAbsent(coreEvent, Entry::new).always = true;
         entries = byEvent.values().toArray(Entry[]::new);
     }
 
