@@ -253,6 +253,7 @@ func (e *errands) run() {
 type tab struct {
 	shown *text.Text
 	order int32
+	hat   bool       // what the other clients know
 	card  *buf.Frame // adds the player to a list, nil when it has to be made again
 	ready bool       // the join event is over, in which plugins may hide players from each other
 }

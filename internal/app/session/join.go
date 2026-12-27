@@ -99,7 +99,7 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 		}
 		return errGone
 	}
-	p.tab.ready = true
+	p.tab.ready, p.tab.hat = true, p.hat()
 	for _, other := range s.players {
 		if other != p {
 			other.introduce(p)

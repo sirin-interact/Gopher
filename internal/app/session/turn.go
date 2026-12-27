@@ -37,6 +37,10 @@ func (p *Player) turn() {
 		}
 	}
 	p.complete()
+	if hat := p.hat(); hat != p.tab.hat {
+		p.tab.hat = hat
+		p.tabChanged(tabHat)
+	}
 	if p.walk.end(p); p.gone {
 		return
 	}
@@ -144,14 +148,10 @@ func (p *Player) view() int32 {
 }
 
 func (p *Player) configure(m in.Settings) {
-	hat := (m.SkinParts ^ p.settings.SkinParts) & hatLayer
 	p.settings = m
 	p.unlisted.Store(!m.Listed)
 	p.viewer.SetView(p.view())
 	p.s.opt.Game.Configure(p.body, m)
-	if hat != 0 {
-		p.tabChanged(tabHat)
-	}
 	p.pass(m)
 }
 

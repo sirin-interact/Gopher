@@ -23,8 +23,10 @@ const hatLayer = 1 << 6 // of in.Settings.SkinParts
 
 func (p *Player) entry() out.InfoEntry {
 	return out.InfoEntry{ID: p.profile.ID, Name: p.profile.Name, Properties: p.profile.Properties, Mode: int32(p.mode), Listed: true,
-		Latency: p.latency.Load(), Shown: p.tab.shown, Order: p.tab.order, Hat: p.settings.SkinParts&hatLayer != 0}
+		Latency: p.latency.Load(), Shown: p.tab.shown, Order: p.tab.order, Hat: p.tab.hat}
 }
+
+func (p *Player) hat() bool { return p.settings.SkinParts&hatLayer != 0 }
 
 // card returns the frame that adds p to the list of a client. It is made once, since everybody who joins needs all of them.
 func (p *Player) card() *buf.Frame {

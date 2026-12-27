@@ -312,6 +312,38 @@ func TestChangedDistances(t *testing.T) {
 	}
 }
 
+func TestSettingsReachTheOthersOncePerTick(t *testing.T) {
+	r := newRig(t, nil)
+	a, b := r.ready("A"), r.ready("B")
+	b.read()
+	for i := range 101 {
+		a.push(in.Settings{ViewDistance: 4, SkinParts: uint8(1-i%2) * hatLayer})
+	}
+	r.step()
+	if list := pick[*out.PlayerInfo](b.read()); len(list) != 1 || list[0].Mask != tabHat || !list[0].Entries[0].Hat {
+		t.Errorf("%d updates", len(list))
+	}
+	r.step()
+	if n := len(pick[*out.PlayerInfo](b.read())); n != 0 {
+		t.Errorf("%d more updates", n)
+	}
+	r.plugin.command = func(p *Player, _ *string) bool { p.SetMode(creative); return true }
+	a.push(in.Settings{ViewDistance: 4}, in.RunCommand{Line: "x"})
+	r.step()
+	if list := pick[*out.PlayerInfo](b.read()); len(list) != 2 || list[1].Mask != tabHat || list[1].Entries[0].Hat {
+		t.Errorf("%d updates with a new game mode", len(list))
+	}
+	a.push(in.Settings{ViewDistance: 4, SkinParts: hatLayer})
+	r.step()
+	c := r.ready("C")
+	r.step()
+	for _, m := range pick[*out.PlayerInfo](c.got) {
+		if m.Mask == tabAll && m.Entries[0].ID == a.profile.ID && !m.Entries[0].Hat {
+			t.Error("a new player gets the old settings")
+		}
+	}
+}
+
 func TestIdlePlayersAreKicked(t *testing.T) {
 	r := newRig(t, func(o *Options) { o.Settings.IdleTimeout = 2 * time.Second })
 	idle, busy := r.ready("Idle"), r.ready("Busy")
