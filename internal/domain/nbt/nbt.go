@@ -24,13 +24,17 @@ const (
 	LongArray
 )
 
-const MaxDepth = 512
+const (
+	MaxDepth = 512
+	MaxSize  = 2 << 20 // of a value from the network, see DecodeUntrusted
+)
 
 var (
 	ErrTruncated = errors.New("nbt: unexpected end of data")
 	ErrDepth     = errors.New("nbt: nesting too deep")
 	ErrString    = errors.New("nbt: malformed string")
 	ErrLength    = errors.New("nbt: invalid length")
+	ErrSize      = errors.New("nbt: value too large")
 )
 
 var kindNames = [...]string{"end", "byte", "short", "int", "long", "float", "double", "byte array", "string", "list", "compound", "int array", "long array"}

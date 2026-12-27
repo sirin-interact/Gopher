@@ -1,0 +1,153 @@
+package registry
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/sirin-interact/gopher/internal/domain/key"
+)
+
+// ID returns the network id of k, or None. A nil registry has no entries.
+func (r *Registry) ID(k key.Key) ID {
+	if r != nil {
+		if id, ok := r.ByKey[k]; ok {
+			return id
+		}
+	}
+	return None
+}
+
+// Key returns the name of id, or "" when id is not in the registry.
+func (r *Registry) Key(id ID) key.Key {
+	if r == nil || id < 0 || int(id) >= len(r.Keys) {
+		return ""
+	}
+	return r.Keys[id]
+}
+
+// Count returns how many states b has.
+func (b *Block) Count() State {
+	if len(b.Props) == 0 {
+		return 1
+	}
+	return State(b.Props[0].Stride) * State(len(b.Props[0].Values))
+}
+
+// Property returns the position of the named property in Props, or -1.
+func (b *Block) Property(name string) int {
+	for i := range b.Props {
+		if b.Props[i].Name == name {
+			return i
+		}
+	}
+	return -1
+}
+
+// Index returns the value index of property prop in state s.
+func (b *Block) Index(s State, prop int) int {
+	p := &b.Props[prop]
+	return int(uint32(s-b.First) / uint32(p.Stride) % uint32(len(p.Values)))
+}
+
+// WithIndex returns s with property prop set to its value number value.
+func (b *Block) WithIndex(s State, prop, value int) State {
+	return State(int(s) + (value-b.Index(s, prop))*int(b.Props[prop].Stride))
+}
+
+// Value returns the value of the named property in state s.
+func (b *Block) Value(s State, name string) (string, bool) {
+	i := b.Property(name)
+	if i < 0 {
+		return "", false
+	}
+	return b.Props[i].Values[b.Index(s, i)], true
+}
+
+// With returns s with the named property changed, or false when b has no such property or value.
+func (b *Block) With(s State, name, value string) (State, bool) {
+	i := b.Property(name)
+	if i < 0 {
+		return s, false
+	}
+	v := slices.Index(b.Props[i].Values, value)
+	if v < 0 {
+		return s, false
+	}
+	return b.WithIndex(s, i, v), true
+}
+
+// BlockOf returns the block of a valid state.
+func (d *Data) BlockOf(s State) *Block { return &d.Blocks[d.States[s].Block] }
+
+// ID returns the network id of an entry, or None when the registry or the entry is unknown.
+func (d *Data) ID(registry, entry key.Key) ID { return d.Reg[registry].ID(entry) }
+
+// Tagged reports whether an entry carries a tag.
+func (d *Data) Tagged(registry, tag key.Key, id ID) bool {
+	_, ok := slices.BinarySearch(d.Tags[registry][tag], id)
+	return ok
+}
+
+// AppendState writes a state as "minecraft:oak_log[axis=y]", with every property in order.
+func (d *Data) AppendState(dst []byte, s State) []byte {
+	b := d.BlockOf(s)
+	dst = append(dst, b.Key...)
+	for i := range b.Props {
+		if i == 0 {
+			dst = append(dst, '[')
+		} else {
+			dst = append(dst, ',')
+		}
+		dst = append(dst, b.Props[i].Name...)
+		dst = append(dst, '=')
+		dst = append(dst, b.Props[i].Values[b.Index(s, i)]...)
+	}
+	if len(b.Props) > 0 {
+		dst = append(dst, ']')
+	}
+	return dst
+}
+
+// ParseState reads the form AppendState writes. Properties that are left out keep their default.
+func (d *Data) ParseState(text string) (State, error) {
+	name, props, bracket := strings.Cut(text, "[")
+	k := key.Key(name)
+	if !strings.Contains(name, ":") {
+		k = key.MC(name)
+	}
+	id := d.ID("minecraft:block", k)
+	if id == None {
+		return 0, fmt.Errorf("unknown block %q", name)
+	}
+	b := &d.Blocks[id]
+	if !bracket {
+		return b.Default, nil
+	}
+	props, closed := strings.CutSuffix(props, "]")
+	if !closed {
+		return 0, errors.New("block state properties must end with ]")
+	}
+	s, seen := b.Default, uint64(0)
+	for props != "" {
+		var entry string
+		entry, props, _ = strings.Cut(props, ",")
+		prop, value, _ := strings.Cut(entry, "=")
+		prop, value = strings.TrimSpace(prop), strings.TrimSpace(value)
+		i := b.Property(prop)
+		if i < 0 {
+			return 0, fmt.Errorf("block %s has no property %q", b.Key, prop)
+		}
+		if seen&(1<<i) != 0 {
+			return 0, fmt.Errorf("property %q of block %s is set twice", prop, b.Key)
+		}
+		seen |= 1 << i
+		next, ok := b.With(s, prop, value)
+		if !ok {
+			return 0, fmt.Errorf("property %q of block %s has no value %q", prop, b.Key, value)
+		}
+		s = next
+	}
+	return s, nil
+}

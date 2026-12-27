@@ -24,6 +24,7 @@ import (
 type Codec interface {
 	Version() registry.Version
 	Decode(packet []byte) (in.Message, error)
+	// Append may add nothing, one packet or a batch of several. Hand the result to the Framer as it is.
 	Append(dst []byte, m out.Message) ([]byte, error)
 	AppendChunk(dst []byte, c *world.Column) ([]byte, error)
 }
