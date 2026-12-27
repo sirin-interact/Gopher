@@ -302,7 +302,9 @@ func (w *walk) end(p *Player) {
 		w.loaded = true
 	}
 	if w.pending != 0 && now-w.sentAt > resendAfter {
-		p.place(p.body.Body.Pos, p.body.Body.Rot, 0)
+		// with a new number, the answers of a client with a long delay would always come too late
+		w.sentAt = now
+		p.viewer.Send(&out.Position{ID: w.pending, Pos: p.body.Body.Pos, Rot: p.body.Body.Rot})
 	}
 	if !w.floating || p.body.Vehicle != 0 || p.mode == spectator || p.s.Settings().AllowFlight || p.stands() || p.s.opt.Game.Floats(p.level, p.body) {
 		w.airborne = 0

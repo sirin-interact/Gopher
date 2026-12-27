@@ -55,20 +55,45 @@ func TestTeleportIsRepeatedUntilItIsConfirmed(t *testing.T) {
 	c.Teleport(Place{Pos: target}, "COMMAND")
 	r.steps(resendAfter + 5)
 	list := pick[*out.Position](c.read())
-	if len(list) != 2 || list[1].Pos != target || list[1].ID == list[0].ID {
+	if len(list) != 2 || list[1].Pos != target || list[1].ID != list[0].ID {
 		t.Fatalf("got %d teleports", len(list))
 	}
-	c.push(in.TeleportDone{ID: list[0].ID, Pos: target})
 	c.moveTo(30.5, 70, 8)
 	r.step()
 	if c.pos() != target {
-		t.Error("the answer to the first try counts")
+		t.Error("moved without an answer")
 	}
-	c.push(in.TeleportDone{ID: list[1].ID, Pos: target})
+	c.push(in.TeleportDone{ID: list[0].ID, Pos: target})
 	c.moveTo(30.5, 70, 8)
+	c.push(in.TeleportDone{ID: list[1].ID, Pos: target})
 	r.step()
 	if c.pos().X != 30.5 {
 		t.Errorf("at %v", c.pos())
+	}
+}
+
+// The answers of this client take longer than the server waits before it sends a teleport again.
+func TestTeleportsWithALongDelay(t *testing.T) {
+	const delay = resendAfter + 5
+	r := newRig(t, nil)
+	c := r.ready("Steve")
+	target := geom.Vec3{X: 30, Y: 64, Z: 8}
+	c.Teleport(Place{Pos: target}, "COMMAND")
+	var answers [delay][]in.Message
+	at := c.pos()
+	for tick := range 4 * delay {
+		c.push(answers[tick%delay]...)
+		r.step()
+		answers[tick%delay] = nil
+		for _, m := range pick[*out.Position](c.read()) {
+			at = m.Pos
+			answers[tick%delay] = append(answers[tick%delay], in.TeleportDone{ID: m.ID, Pos: at})
+		}
+		at.X += 0.1
+		answers[tick%delay] = append(answers[tick%delay], in.Move{Pos: at, HasPos: true, OnGround: true}, in.TickEnd{})
+	}
+	if c.pos().X < target.X+1 || c.Gone() {
+		t.Errorf("stuck at %v, gone %v", c.pos(), c.Gone())
 	}
 }
 

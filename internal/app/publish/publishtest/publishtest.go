@@ -140,8 +140,8 @@ func NewStore() *Store {
 	return &Store{map[entity.ID]*entity.Entity{}, map[geom.ChunkPos][]*entity.Entity{}, map[entity.ID]geom.ChunkPos{}}
 }
 
-func (s *Store) ByID(id entity.ID) *entity.Entity           { return s.Entities[id] }
-func (s *Store) InChunk(p geom.ChunkPos) []*entity.Entity   { return s.chunks[p] }
+func (s *Store) ByID(id entity.ID) *entity.Entity         { return s.Entities[id] }
+func (s *Store) InChunk(p geom.ChunkPos) []*entity.Entity { return s.chunks[p] }
 func (s *Store) InBox(b geom.AABB, f func(*entity.Entity) bool) {
 	for _, e := range s.Entities {
 		if p := e.Body.Pos; p.X+0.5 > b.Min.X && p.X-0.5 < b.Max.X && p.Y+1 > b.Min.Y && p.Y < b.Max.Y && p.Z+0.5 > b.Min.Z && p.Z-0.5 < b.Max.Z && !f(e) {
