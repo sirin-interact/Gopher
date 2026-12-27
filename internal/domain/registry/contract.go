@@ -139,6 +139,8 @@ type Data struct {
 	Reg          map[key.Key]*Registry
 	Tags         map[key.Key]map[key.Key][]ID // registry, tag, sorted ids
 	Enums        map[string][]string          // wire enum name, constant names by ordinal
+	LevelEvents  map[string]LevelEvent        // by constant name
+	EntityEvents map[string]EntityEvent       // by constant name
 	Packets      map[string][]string          // "play.clientbound", packet names by id
 	Sounds       []BlockSound                 // StateInfo.Sound
 	Spawns       [][]ID                       // StateInfo.SpawnRule, sorted entity types that may spawn there

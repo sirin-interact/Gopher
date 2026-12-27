@@ -1,0 +1,306 @@
+package gopher.command;
+
+import gopher.boot.HostContext;
+import gopher.boot.HostServer;
+import gopher.plugin.Activity;
+import gopher.plugin.LifecycleTypes;
+import gopher.plugin.PluginHost;
+import io.papermc.paper.plugin.bootstrap.BootstrapContext;
+import io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandException;
+import org.bukkit.command.CommandSender;
+import org.bukkit.command.SimpleCommandMap;
+import org.bukkit.command.defaults.PluginsCommand;
+import org.bukkit.command.defaults.VersionCommand;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.InvalidConfigurationException;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Player;
+import org.bukkit.event.command.UnknownCommandEvent;
+import org.bukkit.event.server.ServerCommandEvent;
+import org.bukkit.event.server.TabCompleteEvent;
+import org.bukkit.plugin.Plugin;
+
+/** All commands of the server: those of plugins, those of the API and those the core runs itself. */
+public final class CommandHub {
+    private static final String CORE_NAMESPACE = "minecraft:";
+    private static final String ALIAS_FILE = "commands.yml";
+    private static final String API_NAMESPACE = "bukkit";
+
+    /** Runs a command that the core implements. */
+    @FunctionalInterface
+    public interface CoreDispatcher {
+        boolean dispatch(CommandSender sender, String line);
+    }
+
+    /** A command of the core as the core describes it. An empty permission means that everyone may use it. */
+    public record CoreCommand(String label, String description, String permission) {}
+
+    private final Logger logger;
+    private final HostServer server;
+    private final Path aliasFile;
+    private final ObservedCommands known = new ObservedCommands();
+    private final Map<String, Command> shortForms = new LinkedHashMap<>();
+    private final SimpleCommandMap commandMap;
+    private Map<String, String[]> aliases;
+    private Runnable listener = () -> {};
+    private boolean finished;
+    private boolean treeChanged;
+
+    public CommandHub(HostServer server, HostContext context) {
+        this.server = server;
+        logger = context.logger();
+        aliasFile = context.serverFolder().resolve(ALIAS_FILE);
+        commandMap = new SimpleCommandMap(server, known);
+        known.clear();
+        known.put(ClickCallbacks.LABEL, new ClickCallbacks.CallbackCommand());
+        commandMap.register(API_NAMESPACE, new ReloadRefusal());
+        commandMap.register(API_NAMESPACE, new PluginsCommand("plugins"));
+        commandMap.register(API_NAMESPACE, new VersionCommand("version"));
+    }
+
+    public SimpleCommandMap commandMap() {
+        return commandMap;
+    }
+
+    /** Called on the server thread, at most once per tick, after commands or permissions changed for everyone. */
+    public void onTreeChange(Runnable listener) {
+        this.listener = listener;
+    }
+
+    public void treeChanged() {
+        treeChanged = true;
+    }
+
+    public void heartbeat() {
+        if (known.changed() | treeChanged) {
+            treeChanged = false;
+            listener.run();
+        }
+    }
+
+    /**
+     * Enters the commands of the core. Plugin commands with the same name win over the short form. While plugins are
+     * still being enabled the short forms wait: a name that is taken could not be registered any more.
+     */
+    public void addCoreCommands(Collection<CoreCommand> commands, CoreDispatcher dispatcher) {
+        for (CoreCommand description : commands) {
+            Command command = new DelegatedCommand(description, dispatcher);
+            command.register(commandMap);
+            known.put(CORE_NAMESPACE + description.label(), command);
+            if (finished) {
+                known.putIfAbsent(description.label(), command);
+            } else {
+                shortForms.put(description.label(), command);
+            }
+        }
+        if (finished) {
+            indexHelp();
+        }
+    }
+
+    private void indexHelp() {
+        ((HostHelpMap) server.getHelpMap()).index(commandMap);
+    }
+
+    /** Collects Brigadier commands from bootstrappers first, then from plugins. */
+    public void collectPluginCommands(ReloadableRegistrarEvent.Cause cause) {
+        known.values().removeIf(BrigadierCommand.class::isInstance);
+        PluginCommands registrar = HostContext.current().synthesizer().create(PluginCommands.CLASS_NAME);
+        registrar.open(known::containsKey);
+        LifecycleTypes.fireCommands(BootstrapContext.class, registrar, registrar::handleAs, cause);
+        LifecycleTypes.fireCommands(Plugin.class, registrar, registrar::handleAs, cause);
+        Map<String, BrigadierCommand> collected = registrar.build();
+        collected.values().forEach(command -> command.register(commandMap));
+        known.putAll(collected);
+        treeChanged();
+    }
+
+    /** Commands that must not hide those of plugins, server aliases and help topics. */
+    public void finish() {
+        finished = true;
+        shortForms.forEach(known::putIfAbsent);
+        shortForms.clear();
+        commandMap.setFallbackCommands();
+        commandMap.registerServerAliases();
+        indexHelp();
+        treeChanged();
+    }
+
+    public Map<String, String[]> aliases() {
+        if (aliases == null) {
+            aliases = readAliases();
+        }
+        return aliases;
+    }
+
+    public boolean reloadAliases() {
+        aliases = readAliases();
+        commandMap.registerServerAliases();
+        treeChanged();
+        return true;
+    }
+
+    private Map<String, String[]> readAliases() {
+        Map<String, String[]> result = new LinkedHashMap<>();
+        if (!Files.exists(aliasFile)) {
+            return result;
+        }
+        YamlConfiguration file = new YamlConfiguration();
+        try {
+            file.loadFromString(Files.readString(aliasFile));
+        } catch (IOException | InvalidConfigurationException e) {
+            logger.log(Level.WARNING, "Cannot read " + aliasFile + ", command aliases are not available", e);
+            return result;
+        }
+        ConfigurationSection section = file.getConfigurationSection("aliases");
+        if (section != null) {
+            for (String alias : section.getKeys(false)) {
+                List<String> targets = section.isList(alias)
+                        ? section.getStringList(alias) : List.of(section.getString(alias, ""));
+                result.put(alias, targets.toArray(String[]::new));
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Runs a line that a player or the console entered, with or without the slash that opens it. Returns false when no
+     * such command exists.
+     */
+    public boolean execute(CommandSender sender, String line) {
+        String command = line;
+        if (!(sender instanceof Player)) {
+            ServerCommandEvent event = new ServerCommandEvent(sender, line);
+            server.getPluginManager().callEvent(event);
+            if (event.isCancelled()) {
+                return true;
+            }
+            command = event.getCommand();
+        }
+        try {
+            return run(sender, withoutSlash(command));
+        } catch (CommandException e) {
+            Throwable reason = e.getCause() == null ? e : e.getCause();
+            logger.log(Level.SEVERE, sender.getName() + " could not run the command: " + command, reason);
+            sender.sendMessage(Component.translatable("command.failed", NamedTextColor.RED));
+            return true;
+        }
+    }
+
+    /**
+     * What plugins call. Failures of the command reach the caller. Names like WorldEdit's /wand start with a slash of
+     * their own, so a leading one is only taken off when no such command exists.
+     */
+    public boolean dispatch(CommandSender sender, String line) {
+        if (!server.isPrimaryThread()) {
+            throw new IllegalStateException("Commands can only be dispatched from the server thread: " + line);
+        }
+        if (run(sender, line) || line.startsWith("/") && run(sender, withoutSlash(line))) {
+            return true;
+        }
+        Component message = Component.translatable("command.unknown.command", NamedTextColor.RED);
+        UnknownCommandEvent event = new UnknownCommandEvent(CommandSource.of(sender), line, message);
+        server.getPluginManager().callEvent(event);
+        if (event.message() != null) {
+            sender.sendMessage(event.message());
+        }
+        return false;
+    }
+
+    private static String withoutSlash(String line) {
+        return line.startsWith("/") ? line.substring(1) : line;
+    }
+
+    private static String labelOf(String input) {
+        int space = input.indexOf(' ');
+        return space < 0 ? input : input.substring(0, space);
+    }
+
+    private boolean run(CommandSender sender, String input) {
+        Command command = commandMap.getCommand(labelOf(input));
+        if (command == null) {
+            return false;
+        }
+        Activity activity = PluginHost.current().activity();
+        activity.enterCommand(command);
+        try {
+            return command instanceof BrigadierCommand brigadier
+                    ? brigadier.execute(sender, input) : commandMap.dispatch(sender, input);
+        } finally {
+            activity.leave();
+        }
+    }
+
+    public List<String> complete(CommandSender sender, String line) {
+        String input = withoutSlash(line);
+        Activity activity = PluginHost.current().activity();
+        List<String> suggestions;
+        activity.enterCommand(commandMap.getCommand(labelOf(input)));
+        try {
+            suggestions = commandMap.tabComplete(sender, input);
+        } catch (CommandException e) {
+            logger.log(Level.SEVERE, "Completing the command failed: " + line, e.getCause());
+            suggestions = null;
+        } finally {
+            activity.leave();
+        }
+        TabCompleteEvent event = new TabCompleteEvent(sender, line,
+                suggestions == null ? new ArrayList<>() : new ArrayList<>(suggestions), true, null);
+        server.getPluginManager().callEvent(event);
+        return event.isCancelled() ? List.of() : event.getCompletions();
+    }
+
+    /** The commands this sender may use, as the client needs them. */
+    public List<TreeNode> tree(CommandSender sender) {
+        return TreeWriter.write(sender, known);
+    }
+
+    private static final class DelegatedCommand extends Command {
+        private final CoreDispatcher dispatcher;
+
+        DelegatedCommand(CoreCommand description, CoreDispatcher dispatcher) {
+            super(description.label());
+            this.dispatcher = dispatcher;
+            setDescription(description.description());
+            setUsage("/" + description.label());
+            setPermission(description.permission().isEmpty() ? null : description.permission());
+        }
+
+        @Override
+        public boolean execute(CommandSender sender, String label, String[] arguments) {
+            return dispatcher.dispatch(sender,
+                    arguments.length == 0 ? getName() : getName() + ' ' + String.join(" ", arguments));
+        }
+    }
+
+    private static final class ReloadRefusal extends Command {
+        ReloadRefusal() {
+            super("reload", "Explains how to reload plugins", "/reload", List.of("rl"));
+            setPermission("bukkit.command.reload");
+        }
+
+        @Override
+        public boolean execute(CommandSender sender, String label, String[] arguments) {
+            if (testPermission(sender)) {
+                sender.sendMessage(Component.text("Reloading all plugins inside a running server leaks memory and "
+                        + "breaks plugins, so Gopher does not offer it. Restart the server instead.",
+                        NamedTextColor.RED));
+            }
+            return true;
+        }
+    }
+}

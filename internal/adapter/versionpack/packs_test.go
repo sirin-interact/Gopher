@@ -305,6 +305,52 @@ func TestVanillaFacts(t *testing.T) {
 	})
 }
 
+func TestVanillaEvents(t *testing.T) {
+	const none = 0
+	levels := map[string][5]int32{
+		"PARTICLES_AND_SOUND_DESTROY_BLOCK": {2001, 2001, 2001, 2001, 2001},
+		"PARTICLES_DESTROY_BLOCK":           {none, none, none, 2014, 2014},
+		"PARTICLES_AND_SOUND_WAX_ON":        {3003, 3003, 3003, none, none},
+		"PARTICLES_WAX_ON":                  {none, none, none, 3003, 3003},
+		"SOUND_FIREWORK_SHOOT":              {1004, 1004, 1004, 1004, none},
+		"SOUND_ICICLE_LAND":                 {none, none, none, none, 1055},
+		"LAVA_FIZZ":                         {1501, 1501, 1501, 1501, 1501},
+	}
+	entities := map[string][5]int8{
+		"DEATH":     {3, 3, 3, 3, 3},
+		"EAT_GRASS": {10, 10, 10, 10, 10},
+		"TNT_PRIME": {10, 10, 70, 70, 70},
+		"BOAT_SINK": {none, none, none, 71, 71},
+	}
+	animations := map[string][]string{
+		"1.21.11": {"SWING_MAIN_HAND", "", "WAKE_UP", "SWING_OFF_HAND", "CRITICAL_HIT", "MAGIC_CRITICAL_HIT"},
+		"26.4.1":  {"WAKE_UP", "CRITICAL_HIT", "MAGIC_CRITICAL_HIT"},
+	}
+	animations["26.1.2"], animations["26.2"], animations["26.3"] = animations["1.21.11"], animations["1.21.11"], animations["26.4.1"]
+	versions := []string{"1.21.11", "26.1.2", "26.2", "26.3", "26.4.1"}
+	eachPack(t, func(t *testing.T, version string, d *registry.Data) {
+		column := slices.Index(versions, version)
+		for name, want := range levels {
+			event, err := d.LevelEvent(name)
+			equal(t, name, []any{event.Number, err == nil}, []any{want[column], want[column] != none})
+		}
+		for name, want := range entities {
+			event, err := d.EntityEvent(name)
+			equal(t, name, []any{event.Number, err == nil}, []any{want[column], want[column] != none})
+		}
+		equal(t, "animations", d.Enums["ClientboundAnimatePacket"], animations[version])
+		known := map[registry.LevelEvent]bool{{}: true}
+		for _, event := range d.LevelEvents {
+			known[event] = true
+		}
+		for _, transform := range d.Transforms {
+			if !known[transform.LevelEvent] {
+				t.Errorf("%s has the unknown level event %d", transform.Tool, transform.LevelEvent.Number)
+			}
+		}
+	})
+}
+
 func TestVanillaRules(t *testing.T) {
 	eachPack(t, func(t *testing.T, version string, d *registry.Data) {
 		item := func(name string) registry.ID {
@@ -385,7 +431,7 @@ func TestVanillaRules(t *testing.T) {
 			{"iron_hoe", "rooted_dirt", "dirt", false, false, 0, "minecraft:item.hoe.till"},
 		} {
 			entry, change := transform(c.tool, c.from)
-			got := []any{change.To, change.KeepProperties, change.NeedsAirAbove, entry.LevelEvent, sounds.Key(entry.Sound), entry.BothHalves}
+			got := []any{change.To, change.KeepProperties, change.NeedsAirAbove, entry.LevelEvent.Number, sounds.Key(entry.Sound), entry.BothHalves}
 			equal(t, c.tool+" on "+c.from, got, []any{state(c.to), c.keep, c.air, c.event, c.sound, strings.HasSuffix(c.from, "chest")})
 		}
 		path, _ := transform("iron_shovel", "grass_block")

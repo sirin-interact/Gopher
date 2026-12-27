@@ -117,7 +117,7 @@ func (s *static) readTransforms(sounds int) {
 		rows[entry{tool, entries[i]}] = i
 		s.data.Transforms[i] = registry.Transform{
 			Tool: tool, BothHalves: kinds[i] == "copper_chest", UpdateNeighbors: neighbors[i], ForbiddenFaces: faces[i],
-			Sound: sound[i], LevelEvent: event[i], Loot: toKey(loot[i]), Drop: drop[i], ConsumesItem: consume[i], Damage: damage[i],
+			Sound: sound[i], LevelEvent: registry.LevelEvent{Number: event[i]}, Loot: toKey(loot[i]), Drop: drop[i], ConsumesItem: consume[i], Damage: damage[i],
 		}
 		switch kinds[i] {
 		case "default", "single_block", "copper_chest":

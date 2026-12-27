@@ -1,0 +1,36 @@
+settings:
+  allow-end: false
+  warn-on-overload: false
+  permissions-file: perms-x.yml
+  update-folder: upd-x
+  plugin-profiling: true
+  connection-throttle: 7001
+  query-plugins: false
+  deprecated-verbose: true
+  shutdown-message: Bye-x
+  minimum-api: '1.13'
+  use-map-color-cache: false
+  world-container: worlds-x
+spawn-limits:
+  monsters: 7101
+  animals: 7102
+  water-animals: 7103
+  water-ambient: 7104
+  water-underground-creature: 7105
+  axolotls: 7106
+  ambient: 7107
+chunk-gc:
+  period-in-ticks: 7201
+ticks-per:
+  animal-spawns: 7301
+  monster-spawns: 7302
+  water-spawns: 7303
+  water-ambient-spawns: 7304
+  water-underground-creature-spawns: 7305
+  axolotl-spawns: 7306
+  ambient-spawns: 7307
+  autosave: 7308
+worlds:
+  myworld:
+    generator: VoidGen:abc
+aliases: now-in-commands.yml

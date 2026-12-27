@@ -1,0 +1,93 @@
+package cmds
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
+	"github.com/sirin-interact/gopher/internal/domain/command"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+)
+
+func envDir(t testing.TB, name string) string {
+	dir := os.Getenv(name)
+	if dir == "" {
+		t.Skip(name + " is not set")
+	}
+	return dir
+}
+
+// eachVersion runs f with the data and the messages of every version in GOPHER_PACK_DIR.
+func eachVersion(t *testing.T, f func(*testing.T, *game, *Commands)) {
+	paths, err := filepath.Glob(filepath.Join(envDir(t, "GOPHER_PACK_DIR"), "*.gvp"))
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("no packs found: %v", err)
+	}
+	for _, path := range paths {
+		t.Run(strings.TrimSuffix(filepath.Base(path), ".gvp"), func(t *testing.T) {
+			g := newGame()
+			if g.data, err = versionpack.Load(versionpack.Options{Pack: path, Bundle: path + "d"}); err != nil {
+				t.Fatal(err)
+			}
+			env := g.env()
+			messages, _ := g.data.Files("assets/minecraft/lang/en_us.json")
+			renames, _ := g.data.Files("assets/minecraft/lang/deprecated.json")
+			if env.Lang, err = command.ParseLang(messages, renames); err != nil {
+				t.Fatal(err)
+			}
+			f(t, g, New(env))
+		})
+	}
+}
+
+// everyLine makes every command answer and fail in most of its ways.
+const everyLine = `list; list uuids; help; help tp; help nonsense; nonsense; msg Alice hi; msg Nobody hi; say @a; me waves
+gamemode creative Alice; gamemode nonsense; tp Alice 1 2 3; tp @a Bob; tp Alice 30000000 0 0; tp Alice ^ 1 2; tp Alice 1; tp Alice 1 2; tp
+give Alice stone 65; give @a diamond_sword[damage=3]; give Alice stone 9999; give Alice nonsense; give Alice stone[nonsense=1]; clear Alice stone; clear Alice stone; clear @a
+clear @a dirt; clear Alice *[damage~{damage:3}] 0; enchant Alice sharpness; enchant Bob mending; enchant Alice sharpness 5; enchant Alice sharpness 6; enchant @a sharpness
+setblock 1 2 3 oak_log[axis=z]; setblock 1 2 3 oak_log[axis=z]; setblock 1 2 3 oak_log[nonsense=z]; setblock 1 2 3 oak_log[axis=w]; setblock 100 2 3 stone; setblock 1 999 3 stone
+fill 0 0 0 1 1 1 stone; fill 0 0 0 1 1 1 stone; fill 0 0 0 9 9 9 stone; fill 0 0 0 1 1 1 dirt replace #nonsense; fill 0 0 0 1 1 1 dirt replace #logs[axis=x]
+summon cow; summon pig 1 2 3 {CustomName:"Babe"}; summon player; summon cow 30000001 0 0; summon cow ~ ~ ~ {a:
+effect give Alice speed; effect give @a speed 3 1 true; effect give Alice instant_health infinite; effect give Alice nonsense; effect clear Alice speed; effect clear @a; effect clear @a speed
+xp add Alice 5 levels; xp set @a 6; xp set Alice 7 points; xp query Alice levels; experience add Alice 1.5
+gamerule keep_inventory; gamerule keep_inventory true; gamerule keep_inventory true; gamerule random_tick_speed x; difficulty; difficulty hard; difficulty hard; weather rain 10s; weather clear; weather thunder 5x
+seed; setworldspawn 1 2 3; spawnpoint Alice; spawnpoint @a 1 2 3 190 95; spawnpoint Alice 30000000 0 0; minecraft:version
+time set day; time set noon; time set noon; time set 6000; time set 6000; time set -1; time add 1d; time query day; time query gametime; time query daytime; time query time
+time pause; time pause; time resume; time resume; time rate 2; time rate 2; time query minecraft:day repetition; time of the_end query time; time of the_end query day; time set nonsense
+worldborder get; worldborder set 100; worldborder set 0.5; worldborder add 59999900; worldborder set 50 5s; worldborder add 10 1; worldborder set 20; worldborder center 1 2; worldborder center 1.5 2.5
+worldborder center 30000000 0; worldborder damage amount 0.2; worldborder damage amount 0.2; worldborder damage buffer 5; worldborder damage buffer 5; worldborder damage amount -1
+worldborder warning distance 5; worldborder warning distance 5; worldborder warning time 15s; worldborder warning time 15s
+kick Nobody; ban Carl; ban Carl; ban Nobody; ban-ip 1.2.3.4; ban-ip 10.0.0.2; ban-ip x; banlist; banlist ips; pardon Carl; pardon Carl; pardon-ip x; pardon-ip 1.2.3.4; pardon-ip 1.2.3.4
+op Alice; op Alice; deop Alice; deop Alice; whitelist list; whitelist add Alice; whitelist add Alice; whitelist list; whitelist on; whitelist on; whitelist remove Alice; whitelist remove Alice
+whitelist reload; whitelist off; whitelist off; save-off; save-off; save-on; save-on; save-all; stop; version; plugins; kick Alice be nice
+kill @e[type=pig]; kill @e[type=pig]; kill; kill @x; kill @; kill @e[nonsense=1]; kill @e[limit=0]; kill @e[limit=1,limit=2]; kill @e[distance=5..1]; kill @e[level=-1]; kill @e[type=nonsense]
+kill @e[distance=..]; kill @e[sort=nonsense]; kill @e[gamemode=nonsense]; kill @e[distance=-1]; kill @e[name; kill @e[name=a; kill "a; kill "\x"; kill 1234567890abcdefg; gamemode creative @e; tp @e @e; kill a:b c
+fill 1 2 3 4 5 6 #logs; clear Alice #nonsense; enchant Alice nonsense; tp Alice 1 2 3 4; tp Alice 1 2 3 facing entity Bob nose; clear Alice; clear; kill @e`
+
+// The console has a text for whatever a command says, in every version.
+func TestMessagesOfEveryVersion(t *testing.T) {
+	key := regexp.MustCompile(`\b(argument|arguments|clear|command|commands|effect|enchantment|entity|gameMode|multiplayer|options|parsing|permissions|snbt)\.[a-z]\w*(\.|\b)`)
+	eachVersion(t, func(t *testing.T, g *game, c *Commands) {
+		g.known["Carl"] = [16]byte{15: 9}
+		g.says(t, c, "list", "There are 0 of a max of 20 players online: ")
+		alice, _ := g.join("Alice", 0, 0, 0, 4), g.join("Bob", 0, 0, 0, 0)
+		sword := g.data.Reg["minecraft:item"].ByKey["minecraft:diamond_sword"]
+		alice.hand = item.Stack{Item: sword, Count: 1}
+		for _, line := range strings.FieldsFunc(everyLine, func(r rune) bool { return r == ';' || r == '\n' }) {
+			line = strings.TrimSpace(line)
+			g.console = nil
+			c.Run(c.ConsoleSource(false), line)
+			for _, l := range g.console {
+				if k := key.FindString(l); k != "" || strings.Contains(l, " failed: ") {
+					t.Errorf("%s: %q", line, l)
+				}
+			}
+			if len(g.console) == 0 {
+				t.Errorf("%s says nothing", line)
+			}
+		}
+	})
+}

@@ -1,0 +1,534 @@
+package gopher.relink;
+
+import static java.lang.constant.ConstantDescs.CD_Class;
+import static java.lang.constant.ConstantDescs.CD_Object;
+import static java.lang.constant.ConstantDescs.CD_String;
+import static java.lang.constant.ConstantDescs.CD_void;
+
+import gopher.synth.ClassIndex;
+import gopher.synth.ClassInfo;
+import gopher.synth.Convert;
+import gopher.synth.MethodInfo;
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassHierarchyResolver;
+import java.lang.classfile.ClassHierarchyResolver.ClassHierarchyInfo;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.ClassTransform;
+import java.lang.classfile.CodeBuilder;
+import java.lang.classfile.CodeElement;
+import java.lang.classfile.Opcode;
+import java.lang.classfile.TypeKind;
+import java.lang.classfile.constantpool.ClassEntry;
+import java.lang.classfile.constantpool.FieldRefEntry;
+import java.lang.classfile.constantpool.InterfaceMethodRefEntry;
+import java.lang.classfile.constantpool.MemberRefEntry;
+import java.lang.classfile.constantpool.PoolEntry;
+import java.lang.classfile.instruction.FieldInstruction;
+import java.lang.classfile.instruction.InvokeDynamicInstruction;
+import java.lang.classfile.instruction.InvokeInstruction;
+import java.lang.classfile.instruction.NewObjectInstruction;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDesc;
+import java.lang.constant.DirectMethodHandleDesc;
+import java.lang.constant.DirectMethodHandleDesc.Kind;
+import java.lang.constant.DynamicCallSiteDesc;
+import java.lang.constant.MethodHandleDesc;
+import java.lang.constant.MethodTypeDesc;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+/**
+ * Links the bytecode of one plugin against the API that is loaded. Moves between class and interface and changed types
+ * are read from the class files of that API, only renamed and removed members need tables.
+ */
+public final class Relinker {
+    private static final String CLASS_SUFFIX = ".class";
+    private static final String VERSIONED = "META-INF/";
+    private static final String INIT = "<init>";
+    private static final String ENUM = "java/lang/Enum";
+    private static final String ENUM_MAP = "java/util/EnumMap";
+    private static final String ENUM_SET = "java/util/EnumSet";
+    private static final String MATERIAL = "org/bukkit/Material";
+    private static final String ITEM_STACK = "org/bukkit/inventory/ItemStack";
+    private static final String COMMAND_MAP = "org/bukkit/command/SimpleCommandMap";
+    private static final String OLD_COMMAND_MAP = "(Lorg/bukkit/Server;)V";
+    private static final ClassDesc CD_ENUM = ClassDesc.ofInternalName(ENUM);
+    private static final ClassDesc CD_ENUM_MAP = ClassDesc.ofInternalName(ENUM_MAP);
+    private static final ClassDesc CD_MATERIAL = ClassDesc.ofInternalName(MATERIAL);
+    private static final ClassDesc CD_MAP = ClassDesc.of("java.util.Map");
+    private static final ClassDesc CD_HASH_MAP = ClassDesc.of("java.util.HashMap");
+    private static final ClassDesc CD_SERVER = ClassDesc.of("org.bukkit.Server");
+    private static final ClassDesc CONVERT = descOf(Convert.class);
+    private static final ClassDesc REMOVED = descOf(RemovedMembers.class);
+    private static final ClassDesc NAMES = descOf(ApiNames.class);
+    private static final ClassDesc FORMER_ENUMS = descOf(FormerEnums.class);
+    private static final ClassDesc FORMER_MAP = descOf(FormerEnumMap.class);
+    private static final String FORMER_SET = FormerEnumSet.class.getName().replace('.', '/');
+    private static final MethodTypeDesc CONVERSION = MethodTypeDesc.of(CD_Object, CD_Object, CD_Class);
+
+    private final ClassIndex index;
+    private final Path jar;
+    private final ApiNames names;
+    private final boolean legacy;
+    private final LinkReport report;
+    private final Logger logger;
+
+    private static ClassDesc descOf(Class<?> type) {
+        return type.describeConstable().orElseThrow();
+    }
+
+    /** Scans the jar. Plugins from before 1.13 have no API version and mean the old materials. */
+    public Relinker(ClassIndex index, Path jar, boolean legacy, Logger logger) {
+        this.index = index;
+        this.jar = jar;
+        this.legacy = legacy;
+        this.logger = logger;
+        names = new ApiNames(index);
+        report = scan();
+    }
+
+    public LinkReport report() {
+        return report;
+    }
+
+    /** The class as it can be linked today. Most classes are returned untouched. */
+    public byte[] process(String path, byte[] classFile) {
+        if (!report.adapted().contains(path)) {
+            return classFile;
+        }
+        try {
+            ClassModel model = ClassFile.of().parse(classFile);
+            boolean formerEnums = mentionsFormerEnum(model);
+            byte[] rewritten = writer().transformClass(model, ClassTransform.transformingMethodBodies(
+                    (code, element) -> {
+                        if (!rewrite(code, element, formerEnums)) {
+                            code.with(element);
+                        }
+                    }));
+            return report.formerEnumSets() ? ConstantPool.renameType(rewritten, ENUM_SET, FORMER_SET) : rewritten;
+        } catch (RuntimeException e) {
+            logger.log(Level.WARNING, "Cannot adapt " + path + " to this API, using it as it is", e);
+            return classFile;
+        }
+    }
+
+    /** A class that extends EnumMap has to stay as it is: its superclass cannot be replaced. */
+    private boolean mentionsFormerEnum(ClassModel model) {
+        if (model.superclass().map(ClassEntry::asInternalName).filter(ENUM_MAP::equals).isPresent()) {
+            return false;
+        }
+        for (PoolEntry entry : model.constantPool()) {
+            if (entry instanceof ClassEntry type && names.isFormerEnum(type.asInternalName())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private ClassFile writer() {
+        return ClassFile.of(ClassFile.StackMapsOption.STACK_MAPS_WHEN_REQUIRED,
+                ClassFile.ClassHierarchyResolverOption.of(new Hierarchy().cached()));
+    }
+
+    /** New stack maps name the common supertype of what meets after a branch, also for types of the plugin itself. */
+    private final class Hierarchy implements ClassHierarchyResolver {
+        @Override
+        public ClassHierarchyInfo getClassInfo(ClassDesc type) {
+            String descriptor = type.descriptorString();
+            String name = descriptor.substring(1, descriptor.length() - 1);
+            ClassInfo info = index.find(name);
+            info = info == null ? ownClass(name) : info;
+            if (info == null) {
+                return ClassHierarchyInfo.ofClass(CD_Object);
+            }
+            if (info.isInterface()) {
+                return ClassHierarchyInfo.ofInterface();
+            }
+            return ClassHierarchyInfo.ofClass(
+                    info.superName() == null ? null : ClassDesc.ofInternalName(info.superName()));
+        }
+
+        private ClassInfo ownClass(String name) {
+            try (JarFile file = new JarFile(jar.toFile(), false)) {
+                JarEntry entry = file.getJarEntry(name + CLASS_SUFFIX);
+                if (entry == null) {
+                    return null;
+                }
+                try (InputStream in = file.getInputStream(entry)) {
+                    return ClassInfo.parse(in.readAllBytes());
+                }
+            } catch (IOException e) {
+                throw new IllegalStateException("reading " + name + " of " + jar.getFileName(), e);
+            }
+        }
+    }
+
+    private final class Scan {
+        private final Set<String> adapted = new HashSet<>();
+        private final Set<String> usesEnumSet = new HashSet<>();
+        private final Set<String> broken = new TreeSet<>();
+        private final Set<String> internals = new TreeSet<>();
+        private final Set<String> own;
+        private boolean formerEnumSets;
+        private boolean bundled;
+        private int classes;
+
+        Scan(Set<String> own) {
+            this.own = own;
+        }
+
+        /** Copies of API classes are left out: the class loader takes the original. */
+        void add(String path, ClassModel model) {
+            String self = model.thisClass().asInternalName();
+            bundled = ApiNames.isApi(self);
+            if (bundled && index.find(self) != null) {
+                return;
+            }
+            classes++;
+            boolean formerEnums = false;
+            boolean enums = false;
+            boolean enumSet = false;
+            boolean changed = false;
+            for (PoolEntry entry : model.constantPool()) {
+                if (entry instanceof ClassEntry type) {
+                    String name = type.asInternalName();
+                    formerEnums |= names.isFormerEnum(name);
+                    enumSet |= name.equals(ENUM_SET);
+                    enums |= name.equals(ENUM_MAP) || name.equals(ENUM);
+                    if (ApiNames.isInternal(name) && !own.contains(name) && index.find(name) == null) {
+                        internals.add(name.replace('/', '.'));
+                    }
+                } else if (entry instanceof MemberRefEntry member && ApiNames.isApi(member.owner().asInternalName())) {
+                    changed |= needsWork(member);
+                }
+            }
+            if (enumSet) {
+                usesEnumSet.add(path);
+                formerEnumSets |= formerEnums;
+            }
+            if (changed || formerEnums && enums) {
+                adapted.add(path);
+            }
+        }
+
+        private boolean needsWork(MemberRefEntry member) {
+            String owner = member.owner().asInternalName();
+            String name = member.name().stringValue();
+            String type = member.type().stringValue();
+            ClassInfo info = index.find(owner);
+            if (info == null) {
+                return false;
+            }
+            if (member instanceof FieldRefEntry) {
+                if (index.hasField(owner, name, type)) {
+                    return false;
+                }
+                boolean fixable = names.renamed(owner, name, type) != null || index.fieldType(owner, name) != null
+                        || isLegacyMaterial(owner, name);
+                return noteUnless(fixable, owner, name, "");
+            }
+            String parameters = MethodInfo.parameters(type);
+            if (name.equals(INIT)) {
+                boolean replaced = isOldCommandMap(owner, type) || itemFactory(owner, parameters) != null;
+                return replaced || !info.constructors().contains(type) && noteUnless(false, owner, name, type);
+            }
+            if (RemovedMembers.find(owner, name, parameters, legacy) != null && isReplaced(owner, name, type)) {
+                return true;
+            }
+            if (index.method(owner, name, type) != null) {
+                return member instanceof InterfaceMethodRefEntry != info.isInterface()
+                        || ApiNames.isLookup(owner, name, parameters);
+            }
+            boolean fixable = index.methodIgnoringReturn(owner, name, parameters) != null
+                    || names.isFormerEnum(owner) && isEnumMethod(name);
+            return noteUnless(fixable, owner, name, parameters);
+        }
+
+        private boolean noteUnless(boolean fixable, String owner, String name, String parameters) {
+            if (!fixable && !bundled) {
+                broken.add(owner.substring(owner.lastIndexOf('/') + 1) + '.' + name + (parameters.isEmpty() ? "" : "()"));
+            }
+            return fixable;
+        }
+
+        LinkReport finish() {
+            if (formerEnumSets) {
+                adapted.addAll(usesEnumSet);
+            }
+            return new LinkReport(classes, adapted, broken, internals, formerEnumSets);
+        }
+    }
+
+    /** Signatures are for the class loader to check. */
+    private LinkReport scan() {
+        try (JarFile file = new JarFile(jar.toFile(), false)) {
+            Set<String> own = new HashSet<>();
+            for (JarEntry entry : Collections.list(file.entries())) {
+                String path = entry.getName();
+                if (path.endsWith(CLASS_SUFFIX) && !path.startsWith(VERSIONED)) {
+                    own.add(path.substring(0, path.length() - CLASS_SUFFIX.length()));
+                }
+            }
+            Scan scan = new Scan(own);
+            for (String name : own) {
+                try (InputStream in = file.getInputStream(file.getJarEntry(name + CLASS_SUFFIX))) {
+                    scan.add(name + CLASS_SUFFIX, ClassFile.of().parse(in.readAllBytes()));
+                } catch (RuntimeException | IOException e) {
+                    logger.log(Level.FINE, "Cannot read " + name + " of " + jar.getFileName(), e);
+                }
+            }
+            return scan.finish();
+        } catch (IOException e) {
+            logger.log(Level.WARNING, "Cannot scan " + jar.getFileName() + ", its classes are used as they are", e);
+            return LinkReport.EMPTY;
+        }
+    }
+
+    private boolean isLegacyMaterial(String owner, String name) {
+        return owner.equals(MATERIAL) && index.fieldType(MATERIAL, "LEGACY_" + name) != null;
+    }
+
+    /** Whether the member is gone, or still exists with a meaning that plugins of this age do not expect. */
+    private boolean isReplaced(String owner, String name, String type) {
+        return legacy || index.method(owner, name, type) == null;
+    }
+
+    private static boolean isEnumMethod(String name) {
+        return List.of("compareTo", "getDeclaringClass", "name", "ordinal", "equals", "hashCode", "toString").contains(name);
+    }
+
+    private boolean rewrite(CodeBuilder code, CodeElement element, boolean formerEnums) {
+        return switch (element) {
+            case NewObjectInstruction creation
+                    when formerEnums && creation.className().asInternalName().equals(ENUM_MAP) -> {
+                code.new_(FORMER_MAP);
+                yield true;
+            }
+            case FieldInstruction access -> rewriteField(code, access);
+            case InvokeInstruction call -> rewriteCall(code, call, formerEnums);
+            case InvokeDynamicInstruction call -> rewriteReferences(code, call);
+            default -> false;
+        };
+    }
+
+    private boolean rewriteField(CodeBuilder code, FieldInstruction access) {
+        String owner = access.owner().asInternalName();
+        String name = access.name().stringValue();
+        String type = access.type().stringValue();
+        boolean concernsUs = access.opcode() == Opcode.GETSTATIC && ApiNames.isApi(owner)
+                && index.find(owner) != null && !index.hasField(owner, name, type);
+        if (!concernsUs) {
+            return false;
+        }
+        String renamed = names.renamed(owner, name, type);
+        if (renamed != null) {
+            code.getstatic(access.owner().asSymbol(), renamed, access.typeSymbol());
+            return true;
+        }
+        if (isLegacyMaterial(owner, name)) {
+            code.loadConstant(name)
+                    .invokestatic(REMOVED, "legacyMaterial", MethodTypeDesc.of(CD_MATERIAL, CD_String));
+            return true;
+        }
+        String now = index.fieldType(owner, name);
+        if (now == null) {
+            return false;
+        }
+        ClassDesc newType = ClassDesc.ofDescriptor(now);
+        code.getstatic(access.owner().asSymbol(), name, newType);
+        convert(code, newType, access.typeSymbol());
+        return true;
+    }
+
+    private boolean rewriteCall(CodeBuilder code, InvokeInstruction call, boolean formerEnums) {
+        String owner = call.owner().asInternalName();
+        String name = call.name().stringValue();
+        MethodTypeDesc type = call.typeSymbol();
+        switch (owner) {
+            case ENUM_MAP -> {
+                return formerEnums && rewriteEnumMapCall(code, name, type);
+            }
+            case ENUM_SET -> {
+                return call.opcode() == Opcode.INVOKESTATIC && report.formerEnumSets()
+                        && callWithoutEnums(code, ClassDesc.ofInternalName(ENUM_SET), name, type, null);
+            }
+            case ENUM -> {
+                boolean onConstant = call.opcode() == Opcode.INVOKEVIRTUAL && isEnumMethod(name);
+                return formerEnums && (onConstant || name.equals("valueOf"))
+                        && callWithoutEnums(code, FORMER_ENUMS, name, type, onConstant ? CD_Object : null);
+            }
+            default -> {
+                return ApiNames.isApi(owner) && index.find(owner) != null && rewriteApiCall(code, call, owner, name, type);
+            }
+        }
+    }
+
+    /** Method references such as InventoryView::getTitle name the kind of their owner as well. */
+    private boolean rewriteReferences(CodeBuilder code, InvokeDynamicInstruction call) {
+        boolean changed = false;
+        List<ConstantDesc> arguments = new ArrayList<>();
+        for (ConstantDesc argument : call.bootstrapArgs()) {
+            ConstantDesc current = argument instanceof DirectMethodHandleDesc handle ? relinked(handle) : argument;
+            changed |= current != argument;
+            arguments.add(current);
+        }
+        if (changed) {
+            code.invokedynamic(DynamicCallSiteDesc.of(call.bootstrapMethod(), call.name().stringValue(),
+                    call.typeSymbol(), arguments.toArray(ConstantDesc[]::new)));
+        }
+        return changed;
+    }
+
+    private DirectMethodHandleDesc relinked(DirectMethodHandleDesc handle) {
+        String descriptor = handle.owner().descriptorString();
+        String owner = descriptor.substring(1, descriptor.length() - 1);
+        boolean isMethod = switch (handle.kind()) {
+            case VIRTUAL, INTERFACE_VIRTUAL, STATIC, INTERFACE_STATIC -> true;
+            default -> false;
+        };
+        if (!isMethod || !ApiNames.isApi(owner) || index.find(owner) == null
+                || index.get(owner).isInterface() == handle.isOwnerInterface()
+                || index.method(owner, handle.methodName(), handle.lookupDescriptor()) == null) {
+            return handle;
+        }
+        boolean isStatic = handle.kind() == Kind.STATIC || handle.kind() == Kind.INTERFACE_STATIC;
+        Kind kind = handle.isOwnerInterface()
+                ? isStatic ? Kind.STATIC : Kind.VIRTUAL
+                : isStatic ? Kind.INTERFACE_STATIC : Kind.INTERFACE_VIRTUAL;
+        return MethodHandleDesc.of(kind, handle.owner(), handle.methodName(), handle.lookupDescriptor());
+    }
+
+    private static boolean rewriteEnumMapCall(CodeBuilder code, String name, MethodTypeDesc type) {
+        if (name.equals(INIT)) {
+            code.invokespecial(FORMER_MAP, INIT, type);
+            return true;
+        }
+        return type.parameterList().contains(CD_ENUM) && callWithoutEnums(code, FORMER_ENUMS, name, type, CD_ENUM_MAP);
+    }
+
+    /** Calls a static method of the same name in which every java.lang.Enum has become an Object. */
+    private static boolean callWithoutEnums(
+            CodeBuilder code, ClassDesc owner, String name, MethodTypeDesc type, ClassDesc receiver) {
+        MethodTypeDesc erased = MethodTypeDesc.of(withoutEnum(type.returnType()),
+                type.parameterList().stream().map(Relinker::withoutEnum).toList());
+        code.invokestatic(owner, name, receiver == null ? erased : erased.insertParameterTypes(0, receiver));
+        return true;
+    }
+
+    private static ClassDesc withoutEnum(ClassDesc type) {
+        if (type.equals(CD_ENUM)) {
+            return CD_Object;
+        }
+        return type.equals(CD_ENUM.arrayType()) ? CD_Object.arrayType() : type;
+    }
+
+    private boolean rewriteApiCall(
+            CodeBuilder code, InvokeInstruction call, String owner, String name, MethodTypeDesc type) {
+        ClassInfo info = index.get(owner);
+        String descriptor = type.descriptorString();
+        if (name.equals(INIT)) {
+            return rewriteConstructor(code, call, owner, descriptor);
+        }
+        String parameters = MethodInfo.parameters(descriptor);
+        RemovedMembers.Replacement replacement = RemovedMembers.find(owner, name, parameters, legacy);
+        if (replacement != null && isReplaced(owner, name, descriptor)) {
+            code.invokestatic(REMOVED, replacement.name(), replacement.type());
+            convert(code, replacement.type().returnType(), type.returnType());
+            return true;
+        }
+        if (ApiNames.isLookup(owner, name, parameters)) {
+            code.loadConstant(owner).invokestatic(NAMES, "presentName", MethodTypeDesc.of(CD_String, CD_String, CD_String));
+        }
+        MethodInfo method = index.method(owner, name, descriptor);
+        MethodTypeDesc target = type;
+        if (method == null) {
+            method = index.methodIgnoringReturn(owner, name, parameters);
+            if (method == null) {
+                return names.isFormerEnum(owner) && isEnumMethod(name)
+                        && callWithoutEnums(code, FORMER_ENUMS, name, objects(type), CD_Object);
+            }
+            target = MethodTypeDesc.ofDescriptor(method.descriptor());
+        }
+        if (target.equals(type) && info.isInterface() == call.isInterface()) {
+            return false;
+        }
+        code.invoke(opcode(call.opcode(), info.isInterface()), call.owner().asSymbol(), name, target, info.isInterface());
+        convert(code, target.returnType(), type.returnType());
+        return true;
+    }
+
+    private static MethodTypeDesc objects(MethodTypeDesc type) {
+        return MethodTypeDesc.of(type.returnType(),
+                type.parameterList().stream().map(parameter -> parameter.isPrimitive() ? parameter : CD_Object).toList());
+    }
+
+    private static Opcode opcode(Opcode original, boolean onInterface) {
+        return switch (original) {
+            case INVOKEVIRTUAL, INVOKEINTERFACE -> onInterface ? Opcode.INVOKEINTERFACE : Opcode.INVOKEVIRTUAL;
+            default -> original;
+        };
+    }
+
+    /** SimpleCommandMap used to create its own map. */
+    private boolean isOldCommandMap(String owner, String descriptor) {
+        return owner.equals(COMMAND_MAP) && descriptor.equals(OLD_COMMAND_MAP)
+                && !index.get(owner).constructors().contains(descriptor);
+    }
+
+    private RemovedMembers.Replacement itemFactory(String owner, String parameters) {
+        return legacy && owner.equals(ITEM_STACK) ? RemovedMembers.itemFactory(parameters) : null;
+    }
+
+    private boolean rewriteConstructor(CodeBuilder code, InvokeInstruction call, String owner, String descriptor) {
+        ClassDesc type = call.owner().asSymbol();
+        if (isOldCommandMap(owner, descriptor)) {
+            code.new_(CD_HASH_MAP).dup().invokespecial(CD_HASH_MAP, INIT, MethodTypeDesc.of(CD_void))
+                    .invokespecial(type, INIT, MethodTypeDesc.of(CD_void, CD_SERVER, CD_MAP));
+            return true;
+        }
+        RemovedMembers.Replacement item = itemFactory(owner, MethodInfo.parameters(descriptor));
+        if (item != null) {
+            code.invokestatic(REMOVED, item.name(), item.type())
+                    .invokespecial(type, INIT, MethodTypeDesc.of(CD_void, type));
+            return true;
+        }
+        return false;
+    }
+
+    private void convert(CodeBuilder code, ClassDesc from, ClassDesc to) {
+        if (from.equals(to) || to.equals(CD_void) && from.equals(CD_void)) {
+            return;
+        }
+        if (to.equals(CD_void)) {
+            if (TypeKind.from(from).slotSize() == 2) {
+                code.pop2();
+            } else {
+                code.pop();
+            }
+        } else if (from.isPrimitive() || to.isPrimitive()) {
+            throw new IllegalArgumentException("cannot convert " + from.displayName() + " to " + to.displayName());
+        } else if (!isAssignable(from, to)) {
+            code.loadConstant(to).invokestatic(CONVERT, "to", CONVERSION).checkcast(to);
+        }
+    }
+
+    private boolean isAssignable(ClassDesc from, ClassDesc to) {
+        if (!from.isClassOrInterface() || !to.isClassOrInterface()) {
+            return false;
+        }
+        String source = from.descriptorString();
+        String target = to.descriptorString();
+        return index.isSubtype(source.substring(1, source.length() - 1), target.substring(1, target.length() - 1));
+    }
+}
