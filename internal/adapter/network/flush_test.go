@@ -109,6 +109,34 @@ func TestStalledReaderDelaysNobody(t *testing.T) {
 	}
 }
 
+func TestLargeTicksAreNotHidden(t *testing.T) {
+	n := newNetwork(t, options(t, false))
+	n.maxBacklog = 64 << 20
+	l, _ := linked(t, n, false)
+	b := payload(n, 0, 1_900_000)
+	const ticks = 3
+	for range ticks {
+		l.QueueOwn(b)
+		n.Flush(0, []port.Link{l})
+	}
+	if hidden := ticks*len(b) - l.Pending(); hidden > 1<<20 {
+		t.Errorf("the system hides %d KiB", hidden>>10)
+	}
+}
+
+func TestEmptyFramesAreNotSent(t *testing.T) {
+	n := newNetwork(t, options(t, false))
+	l, _ := linked(t, n, false)
+	var sends atomic.Int64
+	l.raw = countedSends{l.raw, &sends}
+	l.QueueOwn(nil)
+	l.Inject(nil)
+	n.Flush(0, []port.Link{l})
+	if sends.Load() != 0 {
+		t.Error("the system was called for nothing")
+	}
+}
+
 func TestStallEndsConnection(t *testing.T) {
 	n, d := newNetwork(t, options(t, false)), newDoor()
 	n.stallLimit = 200 * time.Millisecond
@@ -236,15 +264,50 @@ func TestKeepAliveWithoutTicks(t *testing.T) {
 		t.Errorf("got payload %d", number)
 	}
 
-	c.want(t, gotKeepAlive)
+	for range maxUnanswered {
+		c.want(t, gotKeepAlive)
+	}
 	c.wantDisconnect(t, "disconnect.timeout")
 	wantReason(t, receive(t, player.closed, "end"), errSilent)
 }
 
-func TestWritersShareOneStream(t *testing.T) {
-	const writers, each, size = 4, 500, 700
+func TestLateAnswersAreAccepted(t *testing.T) {
+	const beats = 4
+	n, d := newNetwork(t, options(t, false)), newDoor()
+	n.beatInterval = 500 * time.Millisecond
+	start(t, n, d)
+	c, player := connect(t, n, d, false)
+	late := c.want(t, gotKeepAlive).I64()
+	for range beats {
+		next := c.want(t, gotKeepAlive).I64()
+		c.send(sentKeepAlive, func(w *wire.Writer) { w.I64(late) })
+		late = next
+	}
+	if len(player.closed) != 0 {
+		t.Error(<-player.closed)
+	}
+}
+
+// A timer may fire just before it gets more time and run only afterwards.
+func TestBeatThatComesTooEarly(t *testing.T) {
 	n := newNetwork(t, options(t, false))
-	n.beatInterval = time.Millisecond
+	for name, give := range map[string]func(*link){
+		"after a long join": func(l *link) { l.asked = []int64{1, 2}; l.listen() },
+		"leaving play":      func(l *link) { l.QueueOwn(n.reconfigure) },
+	} {
+		l, _ := linked(t, n, false)
+		give(l)
+		l.beat()
+		if err := l.reason(); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestWritersShareOneStream(t *testing.T) {
+	const writers, each, size = 4, 500, 5000 // more than the system takes at once
+	n := newNetwork(t, options(t, false))
+	n.beatInterval, n.maxBacklog = time.Millisecond, 64<<20
 	l, c := linked(t, n, true)
 	var wg sync.WaitGroup
 	for writer := range uint32(writers) {
@@ -264,6 +327,7 @@ func TestWritersShareOneStream(t *testing.T) {
 	})
 	defer flushing.Wait()
 	defer stop.Store(true)
+	eventually(t, "backlog", func() bool { return l.Pending() > 0 })
 	var next [writers]uint32
 	beats := 0
 	for left := writers * each; left > 0 || beats == 0; {

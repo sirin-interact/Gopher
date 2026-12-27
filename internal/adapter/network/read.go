@@ -73,6 +73,10 @@ func (l *link) read(r *frame.Reader, inbox port.Inbox) error {
 			if !l.answered(m.ID) {
 				return because("disconnect.timeout", errSilent)
 			}
+		case in.Reconfigured:
+			if !l.leaving() {
+				return because("disconnect.packetError", errUnasked)
+			}
 		}
 		if err := inbox.Push(message); err != nil {
 			return because("multiplayer.disconnect.generic", err)
