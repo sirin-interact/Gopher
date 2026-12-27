@@ -13,6 +13,23 @@ func (s *static) readRules() {
 	s.readBrewing(items)
 	s.readDispense(items, sounds)
 	s.readTransforms(sounds)
+	s.readGameRules()
+}
+
+func (s *static) readGameRules() {
+	t := s.table("game_rule")
+	keys, kinds, features := s.mirrors(t), t.strings("type"), t.stringLists("features")
+	usual, low, high := integers[int32](t, "default"), integers[int32](t, "min"), integers[int32](t, "max")
+	if len(s.problems) > 0 {
+		return
+	}
+	s.data.GameRules = make([]registry.GameRule, t.rows)
+	for i, kind := range kinds {
+		if kind != "boolean" && kind != "integer" {
+			s.problems.addf("game_rule: %s has the unknown type %q", keys[i], kind)
+		}
+		s.data.GameRules[i] = registry.GameRule{Switch: kind == "boolean", Hidden: len(features.at(i)) > 0, Default: usual[i], Min: low[i], Max: high[i]}
+	}
 }
 
 func (s *static) readFuels(items int) {

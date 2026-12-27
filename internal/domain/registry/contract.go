@@ -141,6 +141,12 @@ type Attribute struct {
 	Synced            bool
 }
 
+// GameRule holds the limits of a game rule. Switches are 0 or 1.
+type GameRule struct {
+	Switch, Hidden    bool // hidden rules belong to a feature that is off
+	Default, Min, Max int32
+}
+
 // Data is built once at start and never changes afterwards. Everything may read it without locks, nothing may write to it.
 type Data struct {
 	Version      Version
@@ -151,6 +157,7 @@ type Data struct {
 	Items        []Item
 	Entities     []EntityType
 	Attributes   []Attribute
+	GameRules    []GameRule
 	Reg          map[key.Key]*Registry
 	Tags         map[key.Key]map[key.Key][]ID // registry, tag, sorted ids
 	Enums        map[string][]string          // wire enum name, constant names by ordinal
