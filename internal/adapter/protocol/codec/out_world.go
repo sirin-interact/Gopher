@@ -1,0 +1,198 @@
+package codec
+
+import (
+	"fmt"
+	"math/bits"
+
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+const worldClocks = "minecraft:world_clock"
+
+func addWorld(t *Table) {
+	Out(t, 774, func(e *Encoder, m *out.Center) {
+		e.VarInt(m.X)
+		e.VarInt(m.Z)
+	}, "set_chunk_cache_center")
+	Out(t, 774, func(e *Encoder, m *out.ViewDistance) { e.VarInt(m.Chunks) }, "set_chunk_cache_radius")
+	Out(t, 774, func(e *Encoder, m *out.SimulationDistance) { e.VarInt(m.Chunks) }, "set_simulation_distance")
+	Out(t, 774, func(*Encoder, *out.BatchStart) {}, "chunk_batch_start")
+	Out(t, 774, func(e *Encoder, m *out.BatchEnd) { e.VarInt(m.Chunks) }, "chunk_batch_finished")
+	Out(t, 774, func(e *Encoder, m *out.ForgetChunk) { e.I64(wire.PackChunkPos(m.Pos.X, m.Pos.Z)) }, "forget_level_chunk")
+	Out(t, 774, func(e *Encoder, m *out.BlockChange) {
+		e.Pos(m.Pos)
+		e.State(m.State)
+	}, "block_update")
+	Out(t, 774, sectionChange, "section_blocks_update")
+	Out(t, 774, func(e *Encoder, m *out.BlockAck) { e.VarInt(m.Seq) }, "block_changed_ack")
+	Out(t, 774, blockEntityData, "block_entity_data")
+	Out(t, 774, func(e *Encoder, m *out.BlockEvent) {
+		e.Pos(m.Pos)
+		e.U8(m.A)
+		e.U8(m.B)
+		e.ID(blocks, m.Block)
+	}, "block_event")
+	Out(t, 774, func(e *Encoder, m *out.BreakProgress) {
+		e.VarInt(m.Entity)
+		e.Pos(m.Pos)
+		e.I8(m.Stage)
+	}, "block_destruction")
+	Out(t, 774, func(e *Encoder, m *out.WorldEvent) {
+		e.I32(m.Code)
+		e.Pos(m.Pos)
+		e.I32(m.Data)
+		e.Bool(m.Global)
+	}, "level_event")
+	Out(t, 774, light, "light_update")
+	Out(t, 777, particles, "level_particles")
+	Out(t, 779, explosion, "explode")
+	Out(t, 775, clocks, "set_time")
+	Out(t, 774, func(e *Encoder, m *out.SpawnPoint) {
+		e.Key(m.World)
+		e.Pos(m.Pos)
+		e.F32(m.Rot.Yaw)
+		e.F32(m.Rot.Pitch)
+	}, "set_default_spawn_position")
+	Out(t, 774, func(e *Encoder, m *out.Border) {
+		e.F64(m.X)
+		e.F64(m.Z)
+		e.F64(m.From)
+		e.F64(m.To)
+		e.VarLong(m.Millis)
+		e.VarInt(m.MaxSize)
+		e.VarInt(m.Warn)
+		e.VarInt(m.WarnTime)
+	}, "initialize_border")
+	OutOf(t, 774, sound, "sound", "sound_entity")
+	Out(t, 774, stopSound, "stop_sound")
+}
+
+func sectionChange(e *Encoder, m *out.SectionChange) {
+	e.I64(wire.PackSectionPos(m.X, m.Y, m.Z))
+	e.VarInt(int32(len(m.Cells)))
+	for _, c := range m.Cells {
+		e.VarLong(int64(c.State)<<12 | int64(c.Index&0xFFF))
+	}
+}
+
+func blockEntityData(e *Encoder, m *out.BlockEntityData) {
+	e.Pos(m.Pos)
+	e.ID(blockEntityTypes, m.Type)
+	switch v := m.Data.(type) {
+	case nil:
+		e.NBT(nbt.NewCompound())
+	case *nbt.Compound:
+		e.NBT(v)
+	default:
+		e.want("a compound", v)
+	}
+}
+
+func light(e *Encoder, m *out.Light) {
+	e.VarInt(m.Pos.X)
+	e.VarInt(m.Pos.Z)
+	e.BitSet(m.SkyMask)
+	e.BitSet(m.GlowMask)
+	e.BitSet(m.SkyEmpty)
+	e.BitSet(m.GlowEmpty)
+	for layer, arrays := range [2][][]byte{m.Sky, m.Glow} {
+		announced := 0
+		for _, word := range [2][]uint64{m.SkyMask, m.GlowMask}[layer] {
+			announced += bits.OnesCount64(word)
+		}
+		if len(arrays) != announced {
+			e.Fail(fmt.Errorf("%d light arrays for %d sections", len(arrays), announced))
+		}
+		e.VarInt(int32(len(arrays)))
+		for _, a := range arrays {
+			if len(a) != lightSize {
+				e.want("2048 bytes of light", len(a))
+			}
+			e.Bytes(a)
+		}
+	}
+}
+
+func particles(e *Encoder, m *out.Particles) {
+	e.Particle(m.Type, m.Options)
+	e.Bool(m.Force)
+	e.Bool(m.Always)
+	e.Vec(m.At)
+	e.vec3f(m.Spread)
+	e.vec3f([3]float32{m.Speed, m.Speed, m.Speed})
+	e.VarInt(m.Count)
+	e.VarInt(0)
+}
+
+func explosion(e *Encoder, m *out.Explosion) {
+	e.Vec(m.At)
+	e.F32(m.Radius)
+	e.I32(m.Blocks)
+	if e.Bool(m.Particle != registry.None); m.Particle != registry.None {
+		e.Particle(m.Particle, nil)
+	}
+	if e.Bool(m.Sound != registry.None); m.Sound != registry.None {
+		e.Holder(sounds, m.Sound)
+	}
+	e.VarInt(0)
+}
+
+func clocks(e *Encoder, m *out.Time) {
+	e.I64(m.Game)
+	e.VarInt(int32(len(m.Clocks)))
+	for _, c := range m.Clocks {
+		e.ID(worldClocks, c.ID)
+		e.VarLong(c.Ticks)
+		e.F32(c.Partial)
+		e.F32(c.Rate)
+	}
+}
+
+func sound(e *Encoder, m *out.Sound) {
+	follows := m.Entity >= 0
+	if follows {
+		e.Packet(1)
+	} else {
+		e.Packet(0)
+	}
+	if m.ID != registry.None {
+		e.Holder(sounds, m.ID)
+	} else {
+		e.VarInt(0)
+		e.Key(m.Name)
+		if e.Bool(m.Range >= 0); m.Range >= 0 {
+			e.F32(m.Range)
+		}
+	}
+	e.Enum(soundSources, m.Source)
+	if follows {
+		e.VarInt(m.Entity)
+	} else {
+		e.I32(int32(m.At.X * 8))
+		e.I32(int32(m.At.Y * 8))
+		e.I32(int32(m.At.Z * 8))
+	}
+	e.F32(m.Volume)
+	e.F32(m.Pitch)
+	e.I64(m.Seed)
+}
+
+func stopSound(e *Encoder, m *out.StopSound) {
+	var flags uint8
+	if m.Source >= 0 {
+		flags |= 1
+	}
+	if m.Name != "" {
+		flags |= 2
+	}
+	e.U8(flags)
+	if m.Source >= 0 {
+		e.Enum(soundSources, uint8(m.Source))
+	}
+	if m.Name != "" {
+		e.Key(m.Name)
+	}
+}

@@ -1,0 +1,236 @@
+package codec
+
+import (
+	"math"
+
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+const (
+	maxChat       = 256
+	maxSuggestion = 32500
+	maxCookie     = 5120
+	maxAction     = 1 << 16
+	maxHashes     = 256
+	maxChanged    = 128
+	maxSignLine   = 384
+	maxLocale     = 16
+	maxData       = 32767
+	maxBrand      = 3*maxData + 3 // a string with its length
+	signature     = 256
+	seenBits      = 3
+)
+
+// The game itself reads these two, so the limit for plugin data does not apply.
+const (
+	brandChannel   = "minecraft:brand"
+	modListChannel = "minecraft:mod_list"
+)
+
+func addServerbound(t *Table) {
+	t.In(777, "accept_teleportation", func(d *Decoder) in.Message {
+		return in.TeleportDone{ID: d.VarInt(), Pos: d.Vec(), Rot: d.Rot()}
+	})
+	t.In(774, "move_player_pos", func(d *Decoder) in.Message {
+		return moved(d, in.Move{Pos: d.Vec(), HasPos: true})
+	})
+	t.In(774, "move_player_pos_rot", func(d *Decoder) in.Message {
+		return moved(d, in.Move{Pos: d.Vec(), Rot: d.Rot(), HasPos: true, HasRot: true})
+	})
+	t.In(774, "move_player_rot", func(d *Decoder) in.Message {
+		return moved(d, in.Move{Rot: d.Rot(), HasRot: true})
+	})
+	t.In(774, "move_player_status_only", func(d *Decoder) in.Message { return moved(d, in.Move{}) })
+	t.In(774, "client_tick_end", func(*Decoder) in.Message { return in.TickEnd{} })
+	t.In(774, "player_loaded", func(*Decoder) in.Message { return in.Loaded{} })
+	t.In(774, "player_input", func(d *Decoder) in.Message { return in.Input{Flags: d.U8()} })
+	t.In(774, "move_vehicle", func(d *Decoder) in.Message {
+		return in.VehicleMove{Pos: d.Vec(), Rot: d.Rot(), OnGround: d.Bool()}
+	})
+	t.In(774, "player_command", func(d *Decoder) in.Message {
+		d.VarInt()
+		return in.Command{Action: in.PlayerAction(d.Enum(playerActions)), Data: d.VarInt()}
+	})
+	t.In(774, "player_action", func(d *Decoder) in.Message {
+		return in.Dig{Action: in.DigAction(d.Enum(digActions)), Pos: d.Pos(), Face: geom.Face(d.U8() % 6), Seq: d.VarInt()}
+	})
+	t.In(774, "use_item_on", func(d *Decoder) in.Message {
+		return in.UseOn{Off: d.offHand(), Pos: d.Pos(), Face: geom.Face(d.Wrapped(6)),
+			Cursor: [3]float32{d.Finite32(), d.Finite32(), d.Finite32()}, Inside: d.Bool(), BorderHit: d.Bool(), Seq: d.VarInt()}
+	})
+	t.In(774, "use_item", func(d *Decoder) in.Message {
+		return in.Use{Off: d.offHand(), Seq: d.VarInt(), Rot: d.Rot()}
+	})
+	t.In(775, "attack", func(d *Decoder) in.Message { return in.Attack{Entity: d.VarInt()} })
+	t.In(775, "interact", func(d *Decoder) in.Message {
+		m := in.Interact{Entity: d.VarInt(), Off: d.offHand()}
+		m.At.X, m.At.Y, m.At.Z = d.Velocity()
+		m.Sneaking = d.Bool()
+		return m
+	})
+	t.In(777, "punch", func(*Decoder) in.Message { return in.Swing{} })
+	t.In(774, "set_carried_item", func(d *Decoder) in.Message { return in.HeldSlot{Slot: d.I16()} })
+	t.In(774, "container_click", click)
+	t.In(774, "container_close", func(d *Decoder) in.Message { return in.CloseContainer{Container: d.VarInt()} })
+	t.In(774, "container_button_click", func(d *Decoder) in.Message {
+		return in.ContainerButton{Container: d.VarInt(), Button: d.VarInt()}
+	})
+	t.In(774, "set_creative_mode_slot", func(d *Decoder) in.Message {
+		return in.CreativeSlot{Slot: d.I16(), Item: d.Untrusted()}
+	})
+	t.In(774, "rename_item", func(d *Decoder) in.Message { return in.Rename{Name: d.String(maxData)} })
+	t.In(777, "sign_update", func(d *Decoder) in.Message {
+		m := in.SignText{Pos: d.Pos()}
+		for i := range m.Lines {
+			m.Lines[i] = d.String(maxSignLine)
+		}
+		m.Front = d.Choice(2) == 1
+		return m
+	})
+	t.In(774, "chat", func(d *Decoder) in.Message {
+		m := in.Chat{Text: d.String(maxChat), Time: d.I64(), Salt: d.I64(), Signed: d.Bool()}
+		if m.Signed {
+			d.Take(signature)
+		}
+		d.lastSeen()
+		return m
+	})
+	t.In(774, "chat_command", func(d *Decoder) in.Message { return in.RunCommand{Line: d.String(maxData)} })
+	t.In(774, "chat_command_signed", func(d *Decoder) in.Message {
+		m := in.RunCommand{Line: d.String(maxData)}
+		d.Take(16)
+		for range d.Count(8, signature+1) {
+			d.String(16)
+			d.Take(signature)
+		}
+		d.lastSeen()
+		return m
+	})
+	t.In(774, "command_suggestion", func(d *Decoder) in.Message {
+		return in.Suggest{ID: d.VarInt(), Line: d.String(maxSuggestion)}
+	})
+	t.In(774, "client_information", func(d *Decoder) in.Message {
+		return in.Settings{Locale: d.String(maxLocale), ViewDistance: d.I8(), ChatMode: d.Wrapped(3), ChatColors: d.Bool(), SkinParts: d.U8(),
+			LeftHanded: d.Choice(2) == 0, Filter: d.Bool(), Listed: d.Bool(), Particles: d.Wrapped(3)}
+	})
+	t.In(774, "custom_payload", func(d *Decoder) in.Message {
+		m := in.Payload{Channel: d.Key()}
+		limit := maxData
+		switch m.Channel {
+		case brandChannel:
+			limit = maxBrand
+		case modListChannel:
+			limit = math.MaxInt
+		}
+		if d.Remaining() > limit {
+			d.Failf("%d bytes of plugin data", d.Remaining())
+		}
+		m.Data = append([]byte{}, d.Rest()...)
+		return m
+	})
+	t.In(774, "keep_alive", func(d *Decoder) in.Message { return in.KeepAlive{ID: d.I64()} })
+	t.In(774, "pong", func(d *Decoder) in.Message { return in.Pong{ID: d.I32()} })
+	t.In(774, "ping_request", func(d *Decoder) in.Message { return in.Ping{Time: d.I64()} })
+	t.In(774, "chunk_batch_received", func(d *Decoder) in.Message {
+		rate := d.F32()
+		if rate != rate { // the game accepts this, unlike other numbers that are not finite
+			rate = 0
+		}
+		return in.BatchDone{ChunksPerTick: rate}
+	})
+	t.In(774, "player_abilities", func(d *Decoder) in.Message { return in.Abilities{Flying: d.U8()&2 != 0} })
+	t.In(774, "client_command", func(d *Decoder) in.Message {
+		switch d.Enum(clientCommands) {
+		case 0:
+			return in.Respawn{}
+		case 1:
+			return in.WantStats{}
+		}
+		return in.Ignored{Name: "client_command"}
+	})
+	t.In(774, "resource_pack", func(d *Decoder) in.Message {
+		return in.ResourcePack{ID: d.UUID(), Status: d.Enum(packStatuses)}
+	})
+	t.In(774, "configuration_acknowledged", func(*Decoder) in.Message { return in.Reconfigured{} })
+	t.In(774, "place_recipe", func(d *Decoder) in.Message {
+		return in.Recipe{Container: d.VarInt(), Display: d.VarInt(), All: d.Bool()}
+	})
+	t.In(774, "select_trade", func(d *Decoder) in.Message { return in.Trade{Index: d.VarInt()} })
+	t.In(774, "set_beacon", func(d *Decoder) in.Message {
+		return in.Beacon{Primary: d.optEffect(), Secondary: d.optEffect()}
+	})
+	t.In(774, "pick_item_from_block", func(d *Decoder) in.Message { return in.PickBlock{Pos: d.Pos(), Data: d.Bool()} })
+	t.In(774, "pick_item_from_entity", func(d *Decoder) in.Message { return in.PickEntity{Entity: d.VarInt(), Data: d.Bool()} })
+	t.In(774, "cookie_response", func(d *Decoder) in.Message {
+		m := in.CookieReply{Key: d.Key()}
+		if d.Bool() {
+			m.Data = append([]byte{}, d.Bytes(maxCookie)...)
+		}
+		return m
+	})
+	t.In(774, "custom_click_action", func(d *Decoder) in.Message {
+		m := in.ClickAction{ID: d.Key()}
+		n := d.Len(maxAction)
+		before := d.Remaining()
+		m.Data = d.NBT()
+		if d.Err() == nil && before-d.Remaining() != n {
+			d.Failf("the payload has %d bytes, not %d", before-d.Remaining(), n)
+		}
+		return m
+	})
+}
+
+func moved(d *Decoder, m in.Move) in.Message {
+	flags := d.U8()
+	m.OnGround, m.Bumped = flags&1 != 0, flags&2 != 0
+	return m
+}
+
+func (d *Decoder) offHand() bool { return d.Choice(2) == 1 }
+
+func (d *Decoder) optEffect() registry.ID {
+	if d.Bool() {
+		return d.ID(effects)
+	}
+	return registry.None
+}
+
+// lastSeen skips the acknowledgement of signed messages, which this server never sends.
+func (d *Decoder) lastSeen() {
+	d.VarInt()
+	d.Take(seenBits)
+	d.I8()
+}
+
+func click(d *Decoder) in.Message {
+	m := in.Click{Container: d.VarInt(), State: d.VarInt(), Slot: d.I16(), Button: d.I8(), Mode: in.ClickMode(d.Choice(int32(in.PickupAll) + 1))}
+	if n := d.Count(maxChanged, 3); n > 0 {
+		m.Changed = make(map[int16]in.Claim, n)
+		for range n {
+			slot := d.I16()
+			m.Changed[slot] = d.claim()
+		}
+	}
+	m.Carried = d.claim()
+	return m
+}
+
+func (d *Decoder) claim() in.Claim {
+	if !d.Bool() {
+		return in.Claim{}
+	}
+	c := in.Claim{Item: d.ID(items), Count: d.VarInt()}
+	if n := d.Count(maxHashes, 5); n > 0 {
+		c.Added = make(map[registry.ID]int32, n)
+		for range n {
+			id := d.ID(componentTypes)
+			c.Added[id] = d.I32()
+		}
+	}
+	for range d.Count(maxHashes, 1) {
+		c.Removed = append(c.Removed, d.ID(componentTypes))
+	}
+	return c
+}

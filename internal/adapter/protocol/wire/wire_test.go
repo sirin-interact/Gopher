@@ -3,8 +3,10 @@ package wire
 import (
 	"encoding/hex"
 	"math"
+	"slices"
 	"strings"
 	"testing"
+	"unicode/utf16"
 )
 
 func encode(f func(*Writer)) string {
@@ -110,10 +112,51 @@ func TestLimits(t *testing.T) {
 	if s := r.String(10); !strings.Contains(s, "\uFFFD") || r.Err() != nil {
 		t.Errorf("invalid utf-8 gave %q, %v", s, r.Err())
 	}
+	for _, unit := range []string{"a", "\x80a", "\xE0\x80a", "\xF0\x9F\x98\x80\xFF", "\xED\xA0\x80"} {
+		for n := range 40 {
+			r.Reset([]byte(encodeString(strings.Repeat(unit, n))))
+			if s := r.String(20); len(utf16.Encode([]rune(s))) > 20 {
+				t.Errorf("%q x %d gave more than 20 units", unit, n)
+			}
+		}
+	}
 }
 
 func encodeString(s string) string {
 	var w Writer
 	w.String(s)
 	return string(w.B)
+}
+
+func TestBatch(t *testing.T) {
+	collect := func(b []byte) (out []string) {
+		for p := range Packets(b) {
+			out = append(out, string(p))
+		}
+		return out
+	}
+	b := BeginBatch([]byte("before"))
+	for _, p := range []string{"one", "", "three"} {
+		var at int
+		b, at = BeginPart(b)
+		b = EndPart(append(b, p...), at)
+	}
+	if got := collect(b[len("before"):]); !slices.Equal(got, []string{"one", "three"}) {
+		t.Errorf("got %q", got)
+	}
+	for in, want := range map[string][]string{
+		"":                                      nil,
+		"single":                                {"single"},
+		batchMark:                               nil,
+		batchMark + "\x00\x00":                  nil,
+		batchMark + "\x00\x00\x00\x09short":     {"short"},
+		batchMark + "\xff\xff\xff\xff" + "rest": {"rest"},
+	} {
+		if got := collect([]byte(in)); !slices.Equal(got, want) {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+	for range Packets(b[len("before"):]) {
+		break
+	}
 }

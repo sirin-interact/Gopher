@@ -1,0 +1,289 @@
+package versionpack
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"math"
+	"path"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// Datapack is one datapack folder or archive.
+type Datapack struct {
+	Name string
+	FS   fs.FS
+}
+
+type packMeta struct {
+	Filter struct {
+		Block []struct {
+			Namespace string `json:"namespace"`
+			Path      string `json:"path"`
+		} `json:"block"`
+	} `json:"filter"`
+	Overlays struct {
+		Entries []overlay `json:"entries"`
+	} `json:"overlays"`
+}
+
+type overlay struct {
+	Directory string       `json:"directory"`
+	Formats   *formatRange `json:"formats"`
+	Min       *formatBound `json:"min_format"`
+	Max       *formatBound `json:"max_format"`
+}
+
+type formatVersion struct{ major, minor int }
+
+func (v formatVersion) less(w formatVersion) bool {
+	return v.major < w.major || v.major == w.major && v.minor < w.minor
+}
+
+func parseFormat(s string) (formatVersion, error) {
+	major, minor, _ := strings.Cut(s, ".")
+	a, errA := strconv.Atoi(major)
+	b, errB := strconv.Atoi(minor)
+	if minor == "" {
+		b, errB = 0, nil
+	}
+	if errA != nil || errB != nil {
+		return formatVersion{}, fmt.Errorf("pack format %q is not a version", s)
+	}
+	return formatVersion{a, b}, nil
+}
+
+// formatRange is the older notation: a number, a pair or an object, all without minor versions.
+type formatRange struct{ min, max int }
+
+func (r *formatRange) UnmarshalJSON(b []byte) error {
+	var pair [2]int
+	switch b[0] {
+	case '[':
+		if err := json.Unmarshal(b, &pair); err != nil {
+			return err
+		}
+	case '{':
+		v := struct {
+			Min *int `json:"min_inclusive"`
+			Max *int `json:"max_inclusive"`
+		}{&pair[0], &pair[1]}
+		if err := json.Unmarshal(b, &v); err != nil {
+			return err
+		}
+	default:
+		if err := json.Unmarshal(b, &pair[0]); err != nil {
+			return err
+		}
+		pair[1] = pair[0]
+	}
+	r.min, r.max = pair[0], pair[1]
+	return nil
+}
+
+// formatBound is a number, or a pair of major and minor version.
+type formatBound struct {
+	major int
+	minor *int
+}
+
+func (f *formatBound) UnmarshalJSON(b []byte) error {
+	if b[0] != '[' {
+		return json.Unmarshal(b, &f.major)
+	}
+	var parts []int
+	if err := json.Unmarshal(b, &parts); err != nil {
+		return err
+	}
+	if len(parts) == 0 || len(parts) > 2 {
+		return errors.New("pack format must have one or two numbers")
+	}
+	if f.major = parts[0]; len(parts) == 2 {
+		f.minor = &parts[1]
+	}
+	return nil
+}
+
+func (f *formatBound) version(anyMinor int) formatVersion {
+	if f.minor != nil {
+		return formatVersion{f.major, *f.minor}
+	}
+	return formatVersion{f.major, anyMinor}
+}
+
+func (o *overlay) applies(v formatVersion) bool {
+	if o.Min != nil && o.Max != nil {
+		return !v.less(o.Min.version(0)) && !o.Max.version(math.MaxInt).less(v)
+	}
+	return o.Formats != nil && o.Formats.min <= v.major && v.major <= o.Formats.max
+}
+
+// ruleDirs hold files that the rule tables were extracted from. Changed files do not reach those tables.
+var ruleDirs = []string{
+	"block_sound_set/", "block_transformer/", "context_float_provider/cooking/", "context_int_provider/compostable/", "context_int_provider/cooking/", "dispense_behavior/",
+}
+
+// addDatapacks lays the datapacks over the vanilla files. Entries they add to registries get ids after the vanilla ones,
+// because the component data of the pack refers to vanilla ids.
+func (s *static) addDatapacks(files *fileSet, packs []Datapack, warn func(error)) error {
+	added := map[string]string{}
+	for _, p := range packs {
+		report := func(err error) { warn(fmt.Errorf("datapack %s: %w", p.Name, err)) }
+		var meta packMeta
+		b, err := fs.ReadFile(p.FS, "pack.mcmeta")
+		if err == nil {
+			err = json.Unmarshal(b, &meta)
+		}
+		if err != nil {
+			report(fmt.Errorf("skipped, pack.mcmeta: %w", err))
+			continue
+		}
+		s.hide(files, &meta, report)
+		docs, err := readDatapack(p.FS, &meta, s.packFormat, report)
+		if err != nil {
+			return fmt.Errorf("datapack %s: %w", p.Name, err)
+		}
+		for _, dir := range ruleDirs {
+			n := 0
+			for name := range docs {
+				if _, rest := splitPath(name); strings.HasPrefix(rest, dir) {
+					n++
+				}
+			}
+			if n > 0 {
+				report(fmt.Errorf("%d files of %s do not change the rules of the server", n, strings.TrimSuffix(dir, "/")))
+			}
+		}
+		for name, doc := range docs {
+			if isTag(name) {
+				tag, err := parseTag(doc)
+				if err != nil {
+					report(fmt.Errorf("%s: %w", name, err))
+					continue
+				}
+				files.tags[name] = append(files.tags[name], tag)
+				if doc, err = mergeTag(files.tags[name]); err != nil {
+					return fmt.Errorf("datapack %s: %s: %w", p.Name, name, err)
+				}
+			}
+			files.files[name] = doc
+			added[name] = p.Name
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(added)) {
+		if err := s.addEntry(name, files.files[name]); err != nil {
+			return fmt.Errorf("datapack %s: %s: %w", added[name], name, err)
+		}
+	}
+	return nil
+}
+
+// hide removes the files of lower datapacks that the filter of a datapack blocks.
+func (s *static) hide(files *fileSet, meta *packMeta, report func(error)) {
+	for _, rule := range meta.Filter.Block {
+		namespace, errN := regexp.Compile(rule.Namespace)
+		rest, errP := regexp.Compile(rule.Path)
+		if err := errors.Join(errN, errP); err != nil {
+			report(fmt.Errorf("filter ignored: %w", err))
+			continue
+		}
+		kept := 0
+		for name := range files.files {
+			ns, sub := splitPath(name)
+			if ns == "" || !namespace.MatchString(ns) || !rest.MatchString(sub) {
+				continue
+			}
+			if owner, _ := ownerOf(s.data.Reg, sub); owner != nil && s.dynamic[owner] {
+				kept++
+				continue
+			}
+			files.remove(name)
+		}
+		if kept > 0 {
+			report(fmt.Errorf("filter %q cannot remove %d registry entries", rule.Path, kept))
+		}
+	}
+}
+
+// readDatapack returns the data files of a datapack, with the overlays for this pack format applied.
+func readDatapack(fsys fs.FS, meta *packMeta, format formatVersion, report func(error)) (map[string][]byte, error) {
+	roots := []string{"."}
+	for i := range meta.Overlays.Entries {
+		if o := &meta.Overlays.Entries[i]; o.applies(format) {
+			roots = append(roots, o.Directory)
+		}
+	}
+	docs := map[string][]byte{}
+	for _, root := range roots {
+		dir := path.Join(root, "data")
+		if !fs.ValidPath(dir) {
+			report(fmt.Errorf("overlay directory %q ignored", root))
+			continue
+		}
+		err := fs.WalkDir(fsys, dir, func(name string, entry fs.DirEntry, err error) error {
+			if name == dir && errors.Is(err, fs.ErrNotExist) {
+				return fs.SkipDir
+			}
+			if err != nil || entry.IsDir() {
+				return err
+			}
+			rel := "data" + strings.TrimPrefix(name, dir)
+			if ns, sub := splitPath(rel); sub == "" || !validID(ns, sub) {
+				report(fmt.Errorf("file %s ignored, its name is not a valid id", name))
+				return nil
+			}
+			if docs[rel], err = fs.ReadFile(fsys, name); err != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return docs, nil
+}
+
+func validID(namespace, rest string) bool {
+	const plain = "abcdefghijklmnopqrstuvwxyz0123456789_-."
+	return strings.Trim(namespace, plain) == "" && strings.Trim(rest, plain+"/") == ""
+}
+
+// addEntry puts a datapack file into the registry it belongs to. Files of other kinds are only served by Files.
+func (s *static) addEntry(name string, doc []byte) error {
+	namespace, rest := splitPath(name)
+	r, entry := ownerOf(s.data.Reg, rest)
+	entry, isJSON := strings.CutSuffix(entry, ".json")
+	if r == nil || !s.dynamic[r] || !isJSON {
+		return nil
+	}
+	v, err := nbtFromJSON(doc)
+	if err != nil {
+		return err
+	}
+	k := key.Key(namespace + ":" + entry)
+	id := r.ID(k)
+	if id == registry.None {
+		id = registry.ID(len(r.Keys))
+		r.Keys, r.ByKey[k] = append(r.Keys, k), id
+		r.Values = append(r.Values, nil)
+		if r.Synced {
+			r.Wire = append(r.Wire, nil)
+		}
+	}
+	if !r.Synced {
+		return nil
+	}
+	r.Custom = append(r.Custom, make([]bool, len(r.Keys)-len(r.Custom))...)
+	r.Custom[id] = true
+	return setValue(r, id, nbt.EncodeNetwork(nil, v))
+}

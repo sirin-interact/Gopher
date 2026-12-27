@@ -11,6 +11,17 @@ func isPlain(b []byte) bool {
 	return true
 }
 
+// units counts the UTF-16 units of well-formed modified UTF-8.
+func units(b []byte) int {
+	n := 0
+	for _, c := range b {
+		if c&0xC0 != 0x80 {
+			n++
+		}
+	}
+	return n
+}
+
 func decodeMUTF8(b []byte) (string, error) {
 	if isPlain(b) {
 		return string(b), nil
