@@ -20,7 +20,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/platform/buf"
-	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 // Place is where an entity goes, always in absolute numbers. Relative says which of them were given as offsets, so that the
@@ -128,23 +127,22 @@ func (s Settings) completed() *Settings {
 }
 
 type Options struct {
-	Loop       tick.Loop
-	Now        func() time.Duration // the clock that keep-alives are stamped with
-	Data       *registry.Data
-	Publisher  *publish.Publisher
-	Encode     func(out.Message) ([]byte, error) // makes a frame, on any goroutine
-	Background work.Background
-	Store      port.PlayerStore
-	Access     Access
-	Game       Game
-	Worlds     Worlds
-	Commands   Commands
-	Events     Events                                             // nil without plugins
-	May        func(p *Player, level int, permission string) bool // nil: operators of that level
-	Plain      func(text.Text) string                             // renders a text for the log
-	Static     []out.Message                                      // sent to everybody after the login, such as recipes
-	Settings   Settings
-	Log        tick.Logger
+	Loop      tick.Loop
+	Now       func() time.Duration // the clock that keep-alives are stamped with
+	Data      *registry.Data
+	Publisher *publish.Publisher
+	Encode    func(out.Message) ([]byte, error) // makes a frame, on any goroutine
+	Store     port.PlayerStore
+	Access    Access
+	Game      Game
+	Worlds    Worlds
+	Commands  Commands
+	Events    Events                                             // nil without plugins
+	May       func(p *Player, level int, permission string) bool // nil: operators of that level
+	Plain     func(text.Text) string                             // renders a text for the log
+	Static    []out.Message                                      // sent to everybody after the login, such as recipes
+	Settings  Settings
+	Log       tick.Logger
 }
 
 // Service implements port.Door and server.Players. Methods without a note belong to the tick goroutine.
@@ -159,7 +157,7 @@ type Service struct {
 
 	gate   gate
 	passes passes
-	saves  saver
+	saves  *saver
 
 	now      uint64
 	players  []*Player // in the order they joined
@@ -203,7 +201,7 @@ func New(o Options) *Service {
 	s.settings.Store(o.Settings.completed())
 	s.online.Store(&[]*Player{})
 	s.passes.now = o.Now
-	s.saves = saver{store: o.Store, background: o.Background, log: o.Log, retryAfter: retryAfter, pending: map[[16]byte]*nbt.Compound{}}
+	s.saves = newSaver(o.Store, o.Log)
 	return s
 }
 
