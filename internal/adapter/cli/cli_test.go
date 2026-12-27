@@ -151,6 +151,13 @@ func TestServerOptionsInAPastedLine(t *testing.T) {
 	}
 }
 
+func TestPropertiesOfTheOperator(t *testing.T) {
+	l := parse(t, "--nojline -Dterminal.jline=true -Dcom.mojang.eula.agree=TRUE")
+	if !l.NoEditor || !l.EULA {
+		t.Errorf("got %+v", l)
+	}
+}
+
 func TestEmptyArgumentsOfPanelsAreSkipped(t *testing.T) {
 	if l, err := Parse([]string{"", "-Xmx1G", ""}); err != nil || len(l.JVM) != 1 {
 		t.Errorf("got %+v, %v", l, err)

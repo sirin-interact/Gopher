@@ -134,7 +134,7 @@ func (p *parser) value(option string) (string, error) {
 func (p *parser) jvm(arg string) error {
 	switch property, value, _ := strings.Cut(arg, "="); property {
 	case "-Dterminal.jline":
-		p.line.NoEditor = value == "false"
+		p.line.NoEditor = p.line.NoEditor || value == "false"
 		return nil
 	case "-Dterminal.ansi":
 		if value == "true" || value == "false" {
@@ -143,7 +143,7 @@ func (p *parser) jvm(arg string) error {
 		}
 		return nil
 	case "-Dcom.mojang.eula.agree":
-		p.line.EULA = value == "true"
+		p.line.EULA = strings.EqualFold(value, "true")
 	}
 	p.line.JVM = append(p.line.JVM, arg)
 	if slices.Contains(jvmPairs, arg) {
