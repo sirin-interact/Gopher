@@ -1,0 +1,234 @@
+package config
+
+import (
+	"crypto/md5"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"math"
+	"net"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf16"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+const (
+	maxDistance    = 32
+	maxWorldSize   = 29999984
+	maxIdleMinutes = 100 * 365 * 24 * 60
+)
+
+// Properties is server.properties.
+type Properties struct {
+	Host string // empty for every address
+	Port uint16
+
+	OnlineMode           bool
+	EnforceSecureProfile bool
+	Whitelist            bool
+	EnforceWhitelist     bool
+	AcceptsTransfers     bool
+	MaxPlayers           int
+	IdleTimeout          time.Duration // 0 for never
+	CompressionThreshold int           // negative for never
+	LogIPs               bool
+
+	Status            bool // answer the server list
+	HideOnlinePlayers bool
+	MOTD              text.Text
+	ResourcePack      *out.Pack // nil without one
+
+	RCON RCON
+
+	Difficulty             uint8 // 0 peaceful to 3 hard
+	Gamemode               uint8 // 0 survival, 1 creative, 2 adventure, 3 spectator
+	ForceGamemode          bool
+	Hardcore               bool
+	AllowFlight            bool
+	SpawnProtection        int // blocks
+	ViewDistance           int
+	SimulationDistance     int
+	EntityRange            int // percent
+	OpLevel, FunctionLevel int
+	BroadcastConsoleToOps  bool
+
+	LevelName         string
+	LevelType         key.Key
+	Seed              *int64 // nil for a random one
+	MaxWorldSize      int
+	SyncChunkWrites   bool
+	RegionCompression string // deflate, lz4 or none
+}
+
+type RCON struct {
+	Enabled  bool
+	Port     uint16
+	Password string
+}
+
+// Address is where the server listens.
+func (p Properties) Address() string { return net.JoinHostPort(p.Host, strconv.Itoa(int(p.Port))) }
+
+func (s *settings) server(version string) Properties {
+	return Properties{
+		AcceptsTransfers:      s.flag("accepts-transfers", false),
+		AllowFlight:           s.flag("allow-flight", false),
+		BroadcastConsoleToOps: s.flag("broadcast-console-to-ops", true),
+		Difficulty:            uint8(s.choice("difficulty", 1, "peaceful", "easy", "normal", "hard")),
+		RCON: RCON{
+			Enabled:  s.flag("enable-rcon", false),
+			Password: s.text("rcon.password", ""),
+			Port:     uint16(s.number("rcon.port", 25575, 0, math.MaxUint16)),
+		},
+		Status:               s.flag("enable-status", true),
+		EnforceSecureProfile: s.flag("enforce-secure-profile", true),
+		EnforceWhitelist:     s.flag("enforce-whitelist", false),
+		EntityRange:          s.number("entity-broadcast-range-percentage", 100, 10, 1000),
+		ForceGamemode:        s.flag("force-gamemode", false),
+		FunctionLevel:        s.number("function-permission-level", 2, 0, 4),
+		Gamemode:             uint8(s.choice("gamemode", 0, "survival", "creative", "adventure", "spectator")),
+		Hardcore:             s.flag("hardcore", false),
+		HideOnlinePlayers:    s.flag("hide-online-players", false),
+		LevelName:            s.text("level-name", "world"),
+		Seed:                 parseSeed(s.text("level-seed", "")),
+		LevelType:            levelType(s.text("level-type", "minecraft:normal")),
+		LogIPs:               s.flag("log-ips", true),
+		MaxPlayers:           s.number("max-players", 20, 0, math.MaxInt32),
+		MaxWorldSize:         s.number("max-world-size", maxWorldSize, 1, maxWorldSize),
+		MOTD:                 text.Plain(s.free("motd", "A Minecraft Server")),
+		CompressionThreshold: s.number("network-compression-threshold", 256, -1, math.MaxInt32),
+		OnlineMode:           s.flag("online-mode", true),
+		OpLevel:              s.number("op-permission-level", 4, 0, 4),
+		IdleTimeout:          time.Duration(s.number("player-idle-timeout", 0, 0, maxIdleMinutes)) * time.Minute,
+		RegionCompression:    s.regionCompression(),
+		ResourcePack:         s.resourcePack(),
+		Host:                 s.text("server-ip", ""),
+		Port:                 uint16(s.number("server-port", 25565, 0, math.MaxUint16)),
+		SimulationDistance:   s.number("simulation-distance", 10, 0, maxDistance),
+		SpawnProtection:      s.number("spawn-protection", 16, 0, math.MaxInt32),
+		SyncChunkWrites:      s.flag("sync-chunk-writes", true),
+		ViewDistance:         s.number("view-distance", 10, 2, maxDistance),
+		Whitelist:            s.flag("white-list", atLeast(version, "26.3")),
+	}
+}
+
+func (s *settings) regionCompression() string {
+	kinds := []string{"deflate", "lz4", "none"}
+	return kinds[s.choice("region-file-compression", 0, kinds...)]
+}
+
+func levelType(name string) key.Key {
+	name = strings.ToLower(name)
+	switch name {
+	case "default":
+		name = "normal"
+	case "largebiomes":
+		name = "large_biomes"
+	}
+	if !strings.Contains(name, ":") {
+		return key.MC(name)
+	}
+	return key.Key(name)
+}
+
+// parseSeed treats words like the game: their Java hash is the seed.
+func parseSeed(word string) *int64 {
+	word = strings.TrimSpace(word)
+	if word == "" {
+		return nil
+	}
+	seed, err := strconv.ParseInt(word, 10, 64)
+	if err != nil {
+		var hash int32
+		for _, unit := range utf16.Encode([]rune(word)) {
+			hash = 31*hash + int32(unit)
+		}
+		seed = int64(hash)
+	}
+	return &seed
+}
+
+func (s *settings) resourcePack() *out.Pack {
+	url, sha1, id := s.text("resource-pack", ""), s.text("resource-pack-sha1", ""), s.text("resource-pack-id", "")
+	prompt := s.component("resource-pack-prompt")
+	required := s.flag("require-resource-pack", false)
+	if url == "" {
+		return nil
+	}
+	pack := &out.Pack{ID: nameUUID(url), URL: url, SHA1: strings.ToLower(sha1), Required: required, Prompt: prompt}
+	if sum, err := hex.DecodeString(sha1); err != nil || len(sum) != 20 && sha1 != "" {
+		s.warnf("resource-pack-sha1 is not a SHA-1 sum and is not sent, so players download the resource pack more often")
+		pack.SHA1 = ""
+	}
+	if id != "" {
+		raw, err := hex.DecodeString(strings.ReplaceAll(id, "-", ""))
+		if err != nil || len(raw) != len(pack.ID) {
+			s.warnf("resource-pack-id is not a UUID, so one is derived from the address")
+		} else {
+			pack.ID = [16]byte(raw)
+		}
+	}
+	return pack
+}
+
+// nameUUID is the version 3 UUID that Java derives from a name without a namespace.
+func nameUUID(name string) [16]byte {
+	id := md5.Sum([]byte(name))
+	id[6] = id[6]&0x0f | 0x30
+	id[8] = id[8]&0x3f | 0x80
+	return id
+}
+
+// component reads a message that server.properties writes as JSON.
+func (s *settings) component(name string) *text.Text {
+	source := s.text(name, "")
+	if source == "" {
+		return nil
+	}
+	var parsed any
+	if err := json.Unmarshal([]byte(source), &parsed); err != nil {
+		s.warnf("%s is not valid JSON and is shown as it is: %v", name, err)
+		parsed = source
+	}
+	return &text.Text{Value: toNBT(parsed)}
+}
+
+func toNBT(v any) any {
+	switch v := v.(type) {
+	case bool:
+		if v {
+			return int8(1)
+		}
+		return int8(0)
+	case float64:
+		if v == math.Trunc(v) && math.Abs(v) <= math.MaxInt32 {
+			return int32(v)
+		}
+		return v
+	case string:
+		return v
+	case []any:
+		list := nbt.NewList(nbt.CompoundKind)
+		for _, item := range v {
+			value := toNBT(item)
+			if _, ok := value.(*nbt.Compound); !ok {
+				value = nbt.NewCompound().Put("text", fmt.Sprint(item))
+			}
+			list.Append(value)
+		}
+		return list
+	case map[string]any:
+		c := nbt.NewCompound()
+		for name, field := range v {
+			c.Put(name, toNBT(field))
+		}
+		return c
+	}
+	return ""
+}

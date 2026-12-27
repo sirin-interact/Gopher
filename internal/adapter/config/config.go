@@ -1,0 +1,270 @@
+// Package config reads the settings of an existing Paper folder in place, including bukkit.yml and spigot.yml while they still count.
+package config
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"go.yaml.in/yaml/v3"
+)
+
+const (
+	globalVersion = 32 // of paper-global.yml since it contains the settings of bukkit.yml and spigot.yml
+	worldVersion  = 33
+	netherVersion = 31 // since then it also has allow-nether of server.properties
+
+	velocitySecret = "PAPER_VELOCITY_SECRET" // environment variable that Paper reads too
+)
+
+// Options say where the files are. Empty names stand for the usual ones.
+type Options struct {
+	Dir        string            // server folder
+	Version    string            // of Minecraft, some defaults depend on it
+	Properties map[string]string // from the command line, instead of server.properties
+	Universe   string            // from the command line, instead of misc.world-container
+
+	PropertiesFile, BukkitFile, SpigotFile, CommandsFile, PaperDir string
+
+	Log Logger
+}
+
+type Logger interface {
+	Infof(format string, args ...any)
+	Warnf(format string, args ...any)
+}
+
+// Config holds what the server honours. Changed settings that it does not honour were reported when it was loaded.
+type Config struct {
+	Properties
+	Global
+	Aliases       map[string][]string // of commands.yml
+	UserCacheFile string
+
+	opt        Options
+	read       func(path string) ([]byte, error)
+	properties settings
+	global     settings
+	worlds     []layer
+	perWorld   *yaml.Node // world-settings of a spigot.yml that is still in use
+	hasGlobal  bool
+	hasOld     bool
+}
+
+// Load reads all files and writes none.
+func Load(o Options) (*Config, error) { return load(o, os.ReadFile) }
+
+func load(o Options, read func(path string) ([]byte, error)) (*Config, error) {
+	for name, usual := range map[*string]string{
+		&o.PropertiesFile: "server.properties", &o.BukkitFile: "bukkit.yml", &o.SpigotFile: "spigot.yml",
+		&o.CommandsFile: "commands.yml", &o.PaperDir: "config",
+	} {
+		if *name == "" {
+			*name = usual
+		}
+	}
+	c := &Config{opt: o, read: read}
+	if err := c.loadProperties(); err != nil {
+		return nil, err
+	}
+	if err := c.loadPaper(); err != nil {
+		return nil, err
+	}
+	return c, c.loadCommands()
+}
+
+func (c *Config) path(name string) string {
+	if filepath.IsAbs(name) {
+		return name
+	}
+	return filepath.Join(c.opt.Dir, name)
+}
+
+// yaml returns nil without an error when the file does not exist.
+func (c *Config) yaml(name string) (*yaml.Node, error) {
+	data, err := c.read(c.path(name))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	root, err := parseYAML(data)
+	if err != nil && !utf8.Valid(data) {
+		c.opt.Log.Warnf("%s is not saved as UTF-8, so its special letters are lost", name)
+		root, err = parseYAML(bytes.ToValidUTF8(data, []byte("\ufffd")))
+	}
+	if err != nil {
+		return nil, fmt.Errorf("config: %s: %w", name, err)
+	}
+	return root, nil
+}
+
+func (c *Config) loadProperties() error {
+	data, err := c.read(c.path(c.opt.PropertiesFile))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("config: %w", err)
+	}
+	file := layer{file: c.opt.PropertiesFile, root: parseProperties(data), flat: true}
+	c.properties = settings{layers: []layer{file, {file: "command line", root: mapping(c.opt.Properties), flat: true}}, warnf: c.opt.Log.Warnf}
+	c.Properties = c.properties.server(c.opt.Version)
+	c.reportUnsupported(file.file, "", file.root, unsupported.properties)
+	c.reportRemoved(file.root)
+	if child(file.root, "white-list") == nil && c.Whitelist {
+		c.opt.Log.Warnf("%s does not say whether the whitelist is on. Minecraft %s then turns it on, so only listed players can join. "+
+			"Set white-list=false to let everybody in", file.file, c.opt.Version)
+	}
+	return nil
+}
+
+func mapping(values map[string]string) *yaml.Node {
+	root := &yaml.Node{Kind: yaml.MappingNode}
+	for key, value := range values {
+		root.Content = append(root.Content, scalar(key), scalar(value))
+	}
+	return root
+}
+
+// reportRemoved names settings that Minecraft itself dropped, because the old value looks as if it still did something.
+func (c *Config) reportRemoved(root *yaml.Node) {
+	for _, r := range []struct{ key, was, rule string }{
+		{"pvp", "true", "pvp"},
+		{"spawn-monsters", "true", "spawn_monsters"},
+		{"enable-command-block", "false", "command_blocks_work"},
+	} {
+		if v := child(root, r.key); v != nil && !strings.EqualFold(v.Value, r.was) {
+			c.opt.Log.Warnf("%s: %s=%s has no effect any more, on Paper neither. Use the game rule: gamerule %s %s",
+				c.opt.PropertiesFile, r.key, v.Value, r.rule, v.Value)
+		}
+	}
+}
+
+func (c *Config) loadPaper() error {
+	globalFile, worldFile := c.paperFile("paper-global.yml"), c.paperFile("paper-world-defaults.yml")
+	global, err := c.yaml(globalFile)
+	if err != nil {
+		return err
+	}
+	worlds, err := c.yaml(worldFile)
+	if err != nil {
+		return err
+	}
+	bukkit, err := c.yaml(c.opt.BukkitFile)
+	if err != nil {
+		return err
+	}
+	spigot, err := c.yaml(c.opt.SpigotFile)
+	if err != nil {
+		return err
+	}
+	c.hasGlobal, c.hasOld = global != nil, bukkit != nil || spigot != nil
+
+	version := versionOf(global)
+	if c.hasOld && version >= globalVersion {
+		c.opt.Log.Infof("%s and %s are not used, because %s already contains their settings", c.opt.BukkitFile, c.opt.SpigotFile, globalFile)
+		bukkit, spigot = nil, nil
+	}
+	var layers []layer
+	if version < netherVersion {
+		layers = append(layers, layer{file: c.opt.PropertiesFile, root: c.properties.layers[0].root, flat: true,
+			keys: map[string]string{"misc.enable-nether": "allow-nether"}})
+	}
+	layers = append(layers,
+		layer{file: c.opt.BukkitFile, root: bukkit, keys: bukkitGlobal, adapt: adaptOld, markup: section},
+		layer{file: c.opt.SpigotFile, root: spigot, keys: spigotGlobal, adapt: adaptOld, markup: ampersand},
+		layer{file: globalFile, root: global},
+	)
+	given := map[string]string{}
+	if c.opt.Universe != "" {
+		given["misc.world-container"] = c.opt.Universe
+	}
+	if secret := os.Getenv(velocitySecret); secret != "" {
+		given["proxies.velocity.secret"] = secret
+	}
+	layers = append(layers, layer{file: "command line", root: mapping(given), flat: true})
+	c.global = settings{layers: layers, warnf: c.opt.Log.Warnf}
+	c.Global = c.global.global(c.opt.Version)
+	c.Generators = generators(child(bukkit, "worlds"), child(global, "world-generators"))
+	if c.Velocity.Enabled && c.Velocity.Secret == "" {
+		return fmt.Errorf("config: %s: proxies.velocity.enabled is true but proxies.velocity.secret is empty, "+
+			"so anyone could join under any name", globalFile)
+	}
+	c.UserCacheFile = c.path("usercache.json")
+	if c.opt.Universe != "" {
+		c.UserCacheFile = filepath.Join(c.path(c.opt.Universe), "usercache.json")
+	}
+
+	c.perWorld = child(spigot, "world-settings")
+	c.worlds = []layer{
+		{file: c.opt.BukkitFile, root: bukkit, keys: bukkitWorld},
+		spigotWorld(c.opt.SpigotFile, c.perWorld, "default"),
+		{file: worldFile, root: worlds, adapt: inherits},
+	}
+	c.reportUnsupported(globalFile, "", global, unsupported.global)
+	c.reportUnsupported(worldFile, "", worlds, unsupported.world)
+	c.reportUnsupported(c.opt.BukkitFile, "", bukkit, unsupported.bukkit)
+	c.reportUnsupported(c.opt.SpigotFile, "", spigot, unsupported.spigot)
+	entries(c.perWorld, func(name string, world *yaml.Node) {
+		c.reportUnsupported(c.opt.SpigotFile, "world-settings."+name+".", world, unsupported.spigotWorld)
+	})
+	return nil
+}
+
+func (c *Config) paperFile(name string) string {
+	return filepath.ToSlash(filepath.Join(c.opt.PaperDir, name))
+}
+
+func versionOf(root *yaml.Node) int {
+	v := child(root, "_version")
+	if v == nil {
+		return 0
+	}
+	n, err := strconv.Atoi(v.Value)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// World returns the settings of one world. files are the places of its paper-world.yml, the first one that exists is used.
+func (c *Config) World(name string, files ...string) (World, error) {
+	layers := slices.Clone(c.worlds)
+	for _, file := range files {
+		root, err := c.yaml(file)
+		if err != nil {
+			return World{}, err
+		}
+		if root != nil {
+			layers = append(layers, layer{file: file, root: root, adapt: inherits})
+			c.reportUnsupported(file, "", root, unsupported.world)
+			break
+		}
+	}
+	layers = append(layers, spigotWorld(c.opt.SpigotFile, c.perWorld, name))
+	s := settings{layers: layers, warnf: c.opt.Log.Warnf}
+	return s.world(c.Properties), nil
+}
+
+// atLeast compares versions such as 1.21.11 and 26.3.
+func atLeast(version, other string) bool {
+	return slices.Compare(numbers(version), numbers(other)) >= 0
+}
+
+func numbers(version string) []int {
+	var out []int
+	for part := range strings.SplitSeq(version, ".") {
+		n, err := strconv.Atoi(part)
+		if err != nil {
+			break
+		}
+		out = append(out, n)
+	}
+	return out
+}

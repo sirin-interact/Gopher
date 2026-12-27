@@ -1,0 +1,87 @@
+_version: 32
+
+advancements:
+  disable-saving: true
+  disabled: []
+
+anticheat:
+  moved-too-quickly-multiplier: 10.0187
+  moved-wrongly-threshold: 0.0823
+
+attributes:
+  overrides:
+    minecraft:attack_damage:
+      max: 3013
+    minecraft:max_absorption:
+      max: 3010
+    minecraft:max_health:
+      max: 3011
+    minecraft:movement_speed:
+      max: 3012
+
+chunk-system:
+  plugin-loaded-chunk-timeout: 7201
+
+commands:
+  send-namespaced-commands: false
+  silent-command-block-console: true
+  tab-completion: true
+
+logging:
+  command-execution: false
+  debug: true
+  named-living-entity-deaths: false
+  villager-deaths: false
+
+messages:
+  kick:
+    outdated-client: 'ZZ24'
+    outdated-server: 'ZZ25'
+    restart: 'ZZ26'
+    server-full: 'ZZ23'
+    shutdown: Bye-x
+    whitelist: 'ZZ21'
+  send-command-parse-failure-message: true
+
+misc:
+  auto-save-interval: 7308
+  below-zero-generation-in-existing-chunks: false
+  connection-throttle: 7001
+  deprecated-verbose: true
+  enable-end: false
+  minimum-api: '1.13'
+  netty-threads: 1018
+  permissions-file: perms-x.yml
+  query-plugins: false
+  update-folder: upd-x
+  use-map-color-cache: false
+  world-container: worlds-x
+
+players:
+  connection-shuffle-interval: 1015
+  disable-saving: true
+  sample-count: 1015
+  save-user-cache-on-stop-only: true
+  user-cache-size: 2016
+
+proxies:
+  bungee-cord:
+    enabled: true
+
+spam-limiter:
+  commands:
+    enabled: true
+    exclusions: [/skill]
+
+stats:
+  disable-saving: true
+  forced-custom-stat-values: {}
+
+watchdog:
+  restart-on-crash: false
+  restart-script: 'ZZ6'
+  timeout-seconds: 1064
+
+world-generators:
+  myworld:
+    generator: VoidGen:abc

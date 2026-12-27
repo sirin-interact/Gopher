@@ -1,0 +1,25 @@
+advancements:
+  disabled: [minecraft:story/disabled]
+commands:
+  enable-spam-exclusions: false
+  spam-exclusions: [/skill]
+messages:
+  unknown-command: Unknown command. Type "/help" for help.
+settings:
+  attribute:
+    attackDamage:
+      max: 2048.0
+    maxAbsorption:
+      max: 2048.0
+    maxHealth:
+      max: 1024.0
+    movementSpeed:
+      max: 1024.0
+  log-named-deaths: true
+  log-villager-deaths: true
+  restart-on-crash: true
+  restart-script: ./start.sh
+  save-user-cache-on-stop-only: false
+  timeout-time: 60
+stats:
+  forced-stats: {}
