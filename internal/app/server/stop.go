@@ -1,0 +1,149 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"runtime/debug"
+	"sync"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+var closedMessage = text.Text{Value: nbt.NewCompound().Put("translate", "multiplayer.disconnect.server_shutdown")}
+
+// shutdown saves before the plugins get their time to shut down, because the process may be cut off, and once more after it.
+func (s *Server) shutdown() {
+	s.stopping.Store(true)
+	g := s.game
+	if g == nil {
+		s.closeHost()
+		return
+	}
+	g.Players.Accept(false)
+	first := s.saveAll()
+	s.disablePlugins(s.limits.disable)
+	s.closeHost()
+	g.Players.Disconnect(closedMessage)
+	if s.stopServe != nil {
+		s.stopServe()
+	}
+	if err := s.await(context.Background(), first.wait); err != nil {
+		s.log.Warnf("The first save failed, everything depends on the second one: %v", err)
+	}
+	errs := []error{s.await(context.Background(), s.save(g.Players.Save, g.Worlds.Save).wait)}
+	for _, step := range s.closeLevel() {
+		errs = append(errs, step())
+	}
+	if err := errors.Join(errs...); err != nil {
+		s.log.Errorf("Not everything could be saved: %v", err)
+		s.fail(ExitFailed)
+		return
+	}
+	s.log.Infof("Everything is saved")
+}
+
+func (s *Server) closeLevel() (steps []func() error) {
+	if s.worldsOpen {
+		steps = append(steps, s.game.Worlds.Close, func() error { return s.game.Levels.Save(s.level) })
+	}
+	if s.level != nil {
+		steps = append(steps, s.game.Levels.Close)
+	}
+	return steps
+}
+
+// disablePlugins gives up, and kills the host, when the limit is reached or a second signal arrives.
+func (s *Server) disablePlugins(limit time.Duration) {
+	inHandler := s.host.Health().Baton
+	if !s.loaded || !s.host.Alive() || inHandler || s.patience.Err() != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(s.patience, limit)
+	defer cancel()
+	defer context.AfterFunc(ctx, s.host.Kill)()
+	if err := s.host.Disable(ctx); err != nil {
+		s.log.Errorf("Not all plugins were disabled: %v", err)
+	}
+}
+
+func (s *Server) closeHost() {
+	ctx, cancel := context.WithTimeout(s.patience, s.limits.closeHost)
+	defer cancel()
+	if err := s.host.Close(ctx); err != nil {
+		s.log.Warnf("The plugin host did not stop by itself: %v", err)
+	}
+	s.guard.state.Store(hostClosed)
+}
+
+// writes collects the results of background saves.
+type writes struct {
+	open sync.WaitGroup
+	mu   sync.Mutex
+	errs []error
+}
+
+func (w *writes) add(save func(done func(error))) {
+	w.open.Add(1)
+	var once sync.Once
+	save(func(err error) {
+		once.Do(func() {
+			w.mu.Lock()
+			w.errs = append(w.errs, err)
+			w.mu.Unlock()
+			w.open.Done()
+		})
+	})
+}
+
+func (w *writes) wait() error {
+	w.open.Wait()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return errors.Join(w.errs...)
+}
+
+func (s *Server) save(parts ...func(done func(error))) *writes {
+	w := &writes{}
+	if s.worldsOpen {
+		for _, part := range parts {
+			w.add(part)
+		}
+	}
+	return w
+}
+
+// saveAll starts with the small files, because the process may be cut off.
+func (s *Server) saveAll() *writes {
+	return s.save(s.game.Players.Save, s.saveLevel, s.game.Worlds.Save)
+}
+
+func (s *Server) saveLevel(done func(error)) {
+	done(s.await(context.Background(), func() error { return s.game.Levels.Save(s.level) }))
+}
+
+// await runs f on another goroutine while plugin threads are still served.
+// When ctx ends first, f is left alone and must not share anything with the caller.
+func (s *Server) await(ctx context.Context, f func() error) error {
+	done := make(chan struct{})
+	result := make(chan error, 1)
+	go func() {
+		defer close(done)
+		result <- safely(f)
+	}()
+	if err := s.engine.Wait(ctx, done); err != nil {
+		return err
+	}
+	return <-result
+}
+
+func safely(f func() error) (err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			err = fmt.Errorf("panic: %v\n%s", v, debug.Stack())
+		}
+	}()
+	return f()
+}
