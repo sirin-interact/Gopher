@@ -20,10 +20,16 @@ public final class Out {
     private static final VarHandle LONG = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.LITTLE_ENDIAN);
     private static final VarHandle BIG = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.BIG_ENDIAN);
 
-    private byte[] b = new byte[256];
+    private static final int INITIAL = 256;
+    private static final int KEPT = 1 << 20;
+
+    private byte[] b = new byte[INITIAL];
     private int size;
 
     public void reset() {
+        if (b.length > KEPT) {
+            b = new byte[INITIAL];
+        }
         size = 0;
     }
 

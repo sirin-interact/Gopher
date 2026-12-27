@@ -19,12 +19,18 @@ public final class In {
     private static final VarHandle LONG = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.LITTLE_ENDIAN);
     private static final VarHandle BIG = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.BIG_ENDIAN);
 
-    private byte[] b = new byte[256];
+    private static final int INITIAL = 256;
+    private static final int KEPT = 1 << 20;
+
+    private byte[] b = new byte[INITIAL];
     private int at;
     private int end;
 
-    /** Forgets the old message. */
+    /** Forgets the old message, and its memory when it was large. */
     public void reset() {
+        if (b.length > KEPT) {
+            b = new byte[INITIAL];
+        }
         at = 0;
         end = 0;
     }

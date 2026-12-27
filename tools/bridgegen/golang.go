@@ -68,7 +68,7 @@ func exported(name string) string {
 // goEventField avoids the names an event has besides its fields.
 func goEventField(name string) string {
 	switch n := exported(name); n {
-	case "Kind", "Cancel", "Cancelled", "SetCancelled":
+	case "Kind", "Cancel", "Cancelled", "SetCancelled", "Deny":
 		return n + "_"
 	default:
 		return n

@@ -1,8 +1,10 @@
 package main
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -336,15 +338,13 @@ func (s *schema) isEnum(name string) bool {
 }
 
 func (s *schema) checkType(t typeRef) error {
-	switch {
-	case t.list != nil:
-		return s.checkType(*t.list)
-	case t.opt != nil:
-		if t.opt.opt != nil {
-			return fmt.Errorf("nested opt")
+	if inner := cmp.Or(t.list, t.opt); inner != nil {
+		if inner.name == "" {
+			return errors.New("list and opt cannot contain each other or themselves")
 		}
-		return s.checkType(*t.opt)
-	case primitives[t.name] == 0 && s.findStruct(t.name) == nil && !s.isEnum(t.name):
+		t = *inner
+	}
+	if primitives[t.name] == 0 && s.findStruct(t.name) == nil && !s.isEnum(t.name) {
 		return fmt.Errorf("undefined type %s", t.name)
 	}
 	return nil
@@ -381,6 +381,9 @@ func (s *schema) check() error {
 	for _, st := range s.structs {
 		if err := claim("type", st.name); err != nil {
 			return err
+		}
+		if len(st.fields) == 0 {
+			return fmt.Errorf("struct %s is empty", st.name)
 		}
 		if err := s.checkFields(st.name, st.fields); err != nil {
 			return err
