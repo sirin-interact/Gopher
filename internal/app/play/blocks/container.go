@@ -163,6 +163,11 @@ func (l *level) peek(p pos) *Storage {
 	return nil
 }
 
+func (l *level) isVacant(p pos) bool {
+	d := l.peek(p)
+	return d == nil || isEmpty(d.Inventory)
+}
+
 // storageAt returns the content of a container, after its loot was laid out.
 func (l *level) storageAt(p pos) *Storage {
 	d := l.peek(p)

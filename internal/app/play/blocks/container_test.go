@@ -503,3 +503,19 @@ func TestClickMakesAMissingBlockEntity(t *testing.T) {
 		t.Errorf("%d windows", len(p.windows))
 	}
 }
+
+func TestFullBoxSurvivesCreativeMode(t *testing.T) {
+	s := newScene(t).floor()
+	p := s.player()
+	p.creative = true
+	at := p3(0, 1, 2)
+	for _, n := range []int32{0, 5} {
+		s.put(at, "shulker_box")
+		s.stock(at, 0, "stone", n)
+		s.crowd.dropped = nil
+		s.b.breakBy(p, at)
+		if got := s.crowd.dropped["shulker_box"]; (got == 1) != (n > 0) || len(s.crowd.dropped) > 1 {
+			t.Errorf("a box with %d items leaves %v", n, s.crowd.dropped)
+		}
+	}
+}

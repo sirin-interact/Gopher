@@ -215,10 +215,11 @@ func (b *Blocks) breakBy(p Player, at pos) bool {
 		return true
 	}
 	broken := Broken{Pos: at, State: s, Entity: l.entity(at), Tool: p.Held(false), By: p.Body()}
-	var loot []item.Stack
 	if p.Creative() {
 		l.removeHalf(at, s)
-	} else if harvests && br.Drops {
+	}
+	var loot []item.Stack
+	if br.Drops && harvests || p.Creative() && k.is(shulkerBox) && !l.isVacant(at) {
 		loot = l.loot(&broken)
 	}
 	b.showBreak(l, at, s, p.Body().ID)
@@ -229,6 +230,7 @@ func (b *Blocks) breakBy(p Player, at pos) bool {
 		k.dug(l, at, s, &broken, p)
 	}
 	if p.Creative() {
+		l.scatter(at, loot)
 		return true
 	}
 	if held := p.Held(false); b.table.Info(s).Hardness != 0 && tool.Wear > 0 && item.Equal(held, broken.Tool) {
