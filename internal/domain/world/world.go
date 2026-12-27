@@ -1,0 +1,177 @@
+package world
+
+import (
+	"fmt"
+	"iter"
+	"math/bits"
+	"slices"
+	"sync/atomic"
+	"unsafe"
+
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// World holds the loaded chunks of one dimension.
+type World struct {
+	Dim *Dimension
+	// Time is the game time in ticks. The tick engine advances it before anything is scheduled or run.
+	Time int64
+
+	BlockTicks, FluidTicks TickQueue
+
+	mem    memory
+	minY   int32
+	height uint32
+	table  []entry
+	shift  uint
+	list   []*Column
+
+	touched   touched
+	revisions *[RevisionCounters]atomic.Uint32
+	number    int32
+}
+
+type entry struct {
+	key uint64
+	col *Column
+	sec *Section // first element of col.Sec
+}
+
+var _ Blocks = (*World)(nil)
+
+const smallestTable = 1 << 8
+
+// New returns an empty world. The dimension must be bound.
+func New(d *Dimension) *World {
+	w := &World{Dim: d, mem: d.mem, minY: d.MinY, height: uint32(d.Height())}
+	w.BlockTicks = TickQueue{world: w, kind: 0, order: new(uint32)}
+	w.FluidTicks = TickQueue{world: w, kind: 1, order: w.BlockTicks.order}
+	w.resize(smallestTable)
+	return w
+}
+
+func tableKey(p geom.ChunkPos) uint64 { return uint64(uint32(p.X))<<32 | uint64(uint32(p.Z)) }
+
+func (w *World) resize(size int) {
+	old := w.table
+	w.table = make([]entry, size)
+	w.shift = uint(64 - bits.TrailingZeros(uint(size)))
+	for _, e := range old {
+		if e.col != nil {
+			*w.lookup(e.key) = e
+		}
+	}
+}
+
+// lookup returns the entry of key, or the free entry where it belongs.
+func (w *World) lookup(key uint64) *entry {
+	mask := uint64(len(w.table) - 1)
+	for i := key * 0x9E3779B97F4A7C15 >> (w.shift & 63); ; i++ {
+		if e := &w.table[i&mask]; e.key == key || e.col == nil {
+			return e
+		}
+	}
+}
+
+// Column returns the loaded chunk at p, or nil.
+func (w *World) Column(p geom.ChunkPos) *Column {
+	return w.lookup(tableKey(p)).col
+}
+
+// Get returns the state at p. Above and below the build height there is air.
+func (w *World) Get(p geom.BlockPos) (registry.State, bool) {
+	e := w.lookup(tableKey(geom.ChunkPos{X: p.X >> 4, Z: p.Z >> 4}))
+	if e.col == nil {
+		return 0, false
+	}
+	rel := uint32(p.Y - w.minY)
+	if rel >= w.height {
+		return 0, true
+	}
+	s := (*Section)(unsafe.Add(unsafe.Pointer(e.sec), uintptr(rel>>4+1)*unsafe.Sizeof(Section{})))
+	return registry.State(s.get(&w.mem, cell(p.X, int32(rel), p.Z))), true
+}
+
+// Set changes one block. It fails when the chunk is not loaded, p is outside the build height, v is unknown or memory runs out.
+func (w *World) Set(p geom.BlockPos, v registry.State) (old registry.State, ok bool) {
+	c := w.lookup(tableKey(geom.ChunkPos{X: p.X >> 4, Z: p.Z >> 4})).col
+	if c == nil {
+		return 0, false
+	}
+	return c.Set(p.X, p.Y, p.Z, v)
+}
+
+// Len returns the number of loaded chunks.
+func (w *World) Len() int { return len(w.list) }
+
+// All yields the loaded chunks, always in the same order after the same calls of Add and Remove. Neither may run meanwhile.
+func (w *World) All() iter.Seq[*Column] { return slices.Values(w.list) }
+
+// Add puts a chunk into the world. Its ticks hold delays until now and become due relative to Time.
+func (w *World) Add(c *Column) error {
+	if c.Dim != w.Dim {
+		return fmt.Errorf("world: chunk %d,%d belongs to another dimension", c.Pos.X, c.Pos.Z)
+	}
+	if len(c.Sec) != int(w.Dim.Sections)+2 {
+		return fmt.Errorf("world: chunk %d,%d has %d sections, the dimension %d", c.Pos.X, c.Pos.Z, len(c.Sec)-2, w.Dim.Sections)
+	}
+	if 2*(len(w.list)+1) > len(w.table) {
+		w.resize(2 * len(w.table))
+	}
+	key := tableKey(c.Pos)
+	e := w.lookup(key)
+	if e.col != nil {
+		return fmt.Errorf("world: chunk %d,%d is already loaded", c.Pos.X, c.Pos.Z)
+	}
+	*e = entry{key, c, &c.Sec[0]}
+	c.changes.world = w
+	c.changes.index = len(w.list)
+	c.changes.marks = make([]*marks, len(c.Sec))
+	w.list = append(w.list, c)
+	if c.LightValid && w.Dim.SkyLight && c.completeSky() != nil {
+		c.LightValid = false
+	}
+	c.changes.joined = true
+	w.touched.add(c)
+	w.BlockTicks.attach(c)
+	w.FluidTicks.attach(c)
+	return nil
+}
+
+// Remove takes a chunk out of the world and frees it. Keep its Image before if it has to be saved.
+func (w *World) Remove(p geom.ChunkPos) bool {
+	key := tableKey(p)
+	mask := uint64(len(w.table) - 1)
+	hole := key * 0x9E3779B97F4A7C15 >> w.shift & mask
+	for ; w.table[hole].key != key; hole = (hole + 1) & mask {
+		if w.table[hole].col == nil {
+			return false
+		}
+	}
+	c := w.table[hole].col
+	if c == nil {
+		return false
+	}
+	for i := (hole + 1) & mask; w.table[i].col != nil; i = (i + 1) & mask {
+		home := w.table[i].key * 0x9E3779B97F4A7C15 >> w.shift & mask
+		if (i-home)&mask >= (i-hole)&mask {
+			w.table[hole] = w.table[i]
+			hole = i
+		}
+	}
+	w.table[hole] = entry{}
+
+	last := len(w.list) - 1
+	moved := w.list[last]
+	w.list[c.changes.index] = moved
+	moved.changes.index = c.changes.index
+	w.list[last] = nil
+	w.list = w.list[:last]
+
+	w.BlockTicks.detach(c)
+	w.FluidTicks.detach(c)
+	w.touched.remove(c)
+	c.Release()
+	return true
+}

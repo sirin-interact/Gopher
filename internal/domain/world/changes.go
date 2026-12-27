@@ -1,0 +1,212 @@
+package world
+
+import (
+	"cmp"
+	"math/bits"
+	"slices"
+	"sync"
+	"sync/atomic"
+)
+
+// Cells is a set of cells of one section.
+type Cells [Volume / 64]uint64
+
+func (s *Cells) add(i int) { s[i>>6&63] |= 1 << (i & 63) }
+
+func (s *Cells) Has(i int) bool { return s[i>>6&63]>>(i&63)&1 != 0 }
+
+// Each calls f for every cell in ascending order.
+func (s *Cells) Each(f func(i int)) {
+	for w, word := range s {
+		for ; word != 0; word &= word - 1 {
+			f(w<<6 | bits.TrailingZeros64(word))
+		}
+	}
+}
+
+type marks struct{ blocks, relight Cells }
+
+// changes is what happened to a column since publishing and lighting last looked at it. Bits are indexes into Sec.
+type changes struct {
+	world   *World
+	index   int
+	due     [2]int32 // position in the list of a TickQueue plus one
+	marks   []*marks
+	blocks  uint64
+	relight uint64
+	light   [2]uint64
+	editing [2]uint64
+	joined  bool
+	listed  bool
+}
+
+// touched lists the changed columns. Several workers may add to it, each for its own columns.
+type touched struct {
+	mu    sync.Mutex
+	cols  []*Column
+	spare []*marks
+}
+
+func (t *touched) add(c *Column) {
+	c.changes.listed = true
+	t.mu.Lock()
+	t.cols = append(t.cols, c)
+	t.mu.Unlock()
+}
+
+func (t *touched) take() *marks {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	n := len(t.spare)
+	if n == 0 {
+		return new(marks)
+	}
+	m := t.spare[n-1]
+	t.spare = t.spare[:n-1]
+	return m
+}
+
+func (t *touched) give(m *marks) {
+	*m = marks{}
+	t.mu.Lock()
+	t.spare = append(t.spare, m)
+	t.mu.Unlock()
+}
+
+func (t *touched) remove(c *Column) {
+	for i, m := range c.changes.marks {
+		if m != nil {
+			t.give(m)
+			c.changes.marks[i] = nil
+		}
+	}
+	if c.changes.listed {
+		i := slices.Index(t.cols, c)
+		t.cols = slices.Delete(t.cols, i, i+1)
+	}
+}
+
+// touch records that something other than blocks changed.
+func (c *Column) touch() {
+	c.Rev++
+	c.Dirty = true
+	if ch := &c.changes; ch.world != nil && !ch.listed {
+		ch.world.touched.add(c)
+	}
+}
+
+func (c *Column) changed(section, i int, relight bool) {
+	c.touch()
+	ch := &c.changes
+	w := ch.world
+	if w == nil {
+		c.LightValid = c.LightValid && !relight
+		return
+	}
+	m := ch.marks[section]
+	if m == nil {
+		m = w.touched.take()
+		ch.marks[section] = m
+	}
+	m.blocks.add(i)
+	ch.blocks |= 1 << uint(section)
+	if relight {
+		m.relight.add(i)
+		ch.relight |= 1 << uint(section)
+	}
+	if w.revisions != nil {
+		w.revisions[RevisionIndex(w.number, c.Pos.X, int32(section-1)+w.minY>>4, c.Pos.Z)].Add(1)
+	}
+}
+
+// Changed returns the columns changed since ClearChanges, ordered by z, then x. The slice is valid until the next change.
+func (w *World) Changed() []*Column {
+	slices.SortFunc(w.touched.cols, func(a, b *Column) int {
+		return cmp.Or(cmp.Compare(a.Pos.Z, b.Pos.Z), cmp.Compare(a.Pos.X, b.Pos.X))
+	})
+	return w.touched.cols
+}
+
+// ClearChanges starts a new record. Call it right after publishing. Work that light has not done yet stays.
+func (w *World) ClearChanges() {
+	keep := w.touched.cols[:0]
+	for _, c := range w.touched.cols {
+		ch := &c.changes
+		for b := ch.blocks &^ ch.relight; b != 0; b &= b - 1 {
+			i := bits.TrailingZeros64(b)
+			w.touched.give(ch.marks[i])
+			ch.marks[i] = nil
+		}
+		for b := ch.blocks & ch.relight; b != 0; b &= b - 1 {
+			ch.marks[bits.TrailingZeros64(b)].blocks = Cells{}
+		}
+		ch.blocks, ch.light = 0, [2]uint64{}
+		ch.listed = c.NeedsLight()
+		if ch.listed {
+			keep = append(keep, c)
+		}
+	}
+	clear(w.touched.cols[len(keep):])
+	w.touched.cols = keep
+}
+
+// ChangedSections has a bit for every index of Sec with changed blocks.
+func (c *Column) ChangedSections() uint64 { return c.changes.blocks }
+
+// ChangedCells returns the changed blocks of a section named by ChangedSections.
+func (c *Column) ChangedCells(section int) *Cells { return &c.changes.marks[section].blocks }
+
+// ChangedLight has a bit for every index of Sec whose light changed.
+func (c *Column) ChangedLight(l Light) uint64 { return c.changes.light[l] }
+
+// NeedsLight reports whether light is missing or out of date.
+func (c *Column) NeedsLight() bool {
+	return c.Status == Full && (c.changes.relight != 0 || c.changes.joined || !c.LightValid)
+}
+
+// Joined reports whether the light at the chunk border has not been compared with the neighbours yet.
+func (c *Column) Joined() bool { return c.changes.joined }
+
+// RelightSections has a bit for every index of Sec with blocks whose light must be computed again.
+func (c *Column) RelightSections() uint64 { return c.changes.relight }
+
+// RelightCells returns those blocks for a section named by RelightSections.
+func (c *Column) RelightCells(section int) *Cells { return &c.changes.marks[section].relight }
+
+// Relit records that all light of the column is up to date.
+func (c *Column) Relit() {
+	ch := &c.changes
+	if !c.LightValid {
+		c.touch()
+	}
+	for b := ch.relight; b != 0; b &= b - 1 {
+		i := bits.TrailingZeros64(b)
+		if ch.blocks>>uint(i)&1 != 0 {
+			ch.marks[i].relight = Cells{}
+			continue
+		}
+		ch.world.touched.give(ch.marks[i])
+		ch.marks[i] = nil
+	}
+	ch.relight, ch.joined, c.LightValid = 0, false, true
+}
+
+// Unlit records that the light of the column has to be computed from nothing.
+func (c *Column) Unlit() {
+	c.LightValid = false
+	c.touch()
+}
+
+// RevisionCounters is the number of shared counters of WatchRevisions.
+const RevisionCounters = 4096
+
+// RevisionIndex maps a section to its counter. Java computes the same with int arithmetic.
+func RevisionIndex(number, x, y, z int32) uint32 {
+	h := uint32(number)*0x9E3779B1 ^ uint32(x)*0x85EBCA77 ^ uint32(y)*0xC2B2AE3D ^ uint32(z)*0x27D4EB2F
+	return (h ^ h>>15) & (RevisionCounters - 1)
+}
+
+// WatchRevisions adds one to the counter of a section at every block write, until counters is nil.
+func (w *World) WatchRevisions(number int32, counters *[RevisionCounters]atomic.Uint32) {
+	w.number, w.revisions = number, counters
+}

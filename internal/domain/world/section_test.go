@@ -1,0 +1,203 @@
+package world
+
+import (
+	"fmt"
+	"slices"
+	"testing"
+	"unsafe"
+)
+
+func TestSectionHeaderSize(t *testing.T) {
+	if n := unsafe.Sizeof(Section{}); n != 32 {
+		t.Fatalf("section header has %d bytes", n)
+	}
+	for c, n := range map[Class]uintptr{Slot2: unsafe.Sizeof(slot2{}), Slot4: unsafe.Sizeof(slot4{}), Slot8: unsafe.Sizeof(slot8{}), Slot16: unsafe.Sizeof(slot16{}), SlotNoise: unsafe.Sizeof(slotNoise{}), SlotLight: unsafe.Sizeof(Levels{})} {
+		if int(n) > slotSize[c] {
+			t.Errorf("class %d needs %d bytes, its slots have %d", c, n, slotSize[c])
+		}
+	}
+}
+
+func checkSection(t *testing.T, m *memory, s *Section, want *[Volume]uint16) {
+	t.Helper()
+	var got [Volume]uint16
+	s.blocks(m).Unpack(got[:])
+	if got != *want {
+		t.Fatalf("unpacked cells differ, kind %d", s.Kind)
+	}
+	for i, v := range want {
+		if g := s.get(m, i); g != v {
+			t.Fatalf("cell %d is %d, want %d", i, g, v)
+		}
+	}
+	if p := s.blocks(m).Palette; p != nil {
+		seen := map[uint16]bool{}
+		for _, v := range p {
+			if seen[v] {
+				t.Fatalf("palette holds %d twice", v)
+			}
+			seen[v] = true
+		}
+	}
+}
+
+func TestSectionAgainstModel(t *testing.T) {
+	for _, span := range []int{1, 3, 12, 16, 17, 40, 200, 256, 257, 900, testStates} {
+		t.Run(fmt.Sprint(span), func(t *testing.T) {
+			w, slots := testWorld(t, 24)
+			m := &w.Dim.mem
+			r := seeded(1, uint64(span))
+			var s Section
+			var model [Volume]uint16
+			for n := range 200_000 {
+				i, v := r.IntN(Volume), uint16(r.IntN(span)*37%testStates)
+				if n%5000 < 200 {
+					v = uint16(n / 5000)
+				}
+				if old, ok := s.set(m, i, v); old != model[i] || !ok {
+					t.Fatalf("write %d returned %d %v, want %d", n, old, ok, model[i])
+				}
+				model[i] = v
+				if n%512 == 0 {
+					slots.Reclaim()
+				}
+				switch {
+				case n%40_000 == 39_999:
+					checkSection(t, m, &s, &model)
+					s.compact(m)
+					checkSection(t, m, &s, &model)
+				case n%25_000 == 24_999:
+					must(t, s.fill(m, &model))
+					checkSection(t, m, &s, &model)
+				}
+			}
+			checkSection(t, m, &s, &model)
+			distinct := map[uint16]bool{}
+			for _, v := range model {
+				distinct[v] = true
+			}
+			s.compact(m)
+			checkSection(t, m, &s, &model)
+			want := uint8(direct)
+			switch n := len(distinct); {
+			case n == 1:
+				want = uniform
+			case n <= 16:
+				want = fourBit
+			case n <= 256:
+				want = eightBit
+			}
+			if s.Kind != want || (s.Kind == fourBit || s.Kind == eightBit) && int(s.Single) != len(distinct) {
+				t.Fatalf("%d states end as kind %d with palette %d", len(distinct), s.Kind, s.Single)
+			}
+			s.freeBlocks(m)
+			if n := slots.inUse(); n != 0 {
+				t.Fatalf("%d slots leaked", n)
+			}
+		})
+	}
+}
+
+func TestFullPaletteWithoutDeadEntriesIsPromoted(t *testing.T) {
+	w, slots := testWorld(t, 24)
+	m := &w.Dim.mem
+	var s Section
+	for i := range 300 {
+		s.set(m, i, uint16(i))
+		want := uint8(fourBit)
+		switch {
+		case i == 0:
+			want = uniform
+		case i >= 256:
+			want = direct
+		case i >= 16:
+			want = eightBit
+		}
+		if s.Kind != want {
+			t.Fatalf("%d states are kind %d, want %d", i+1, s.Kind, want)
+		}
+		slots.Reclaim()
+	}
+	if n := slots.inUse(); n != 1 {
+		t.Fatalf("%d slots in use", n)
+	}
+}
+
+func TestBiomes(t *testing.T) {
+	for _, size := range []int{64, Volume} {
+		for _, span := range []int{1, 2, 4, 5, 16, 17, 256, 400} {
+			w, slots := testWorld(t, 24)
+			w.Dim.mem.states = testStatesOf(t, size)
+			c := addColumn(t, w, 0, 0)
+			r := seeded(2, uint64(span))
+			cells := make([]uint16, size)
+			for i := range cells {
+				cells[i] = uint16(r.IntN(span))
+			}
+			must(t, c.FillBiomes(3, cells))
+			got := make([]uint16, size)
+			c.Biomes(3).Unpack(got)
+			if !slices.Equal(got, cells) {
+				t.Fatalf("size %d, %d biomes: unpacked cells differ", size, span)
+			}
+			at := func(x, y, z int32) uint16 {
+				if size == 64 {
+					return cells[y>>2<<4|z>>2<<2|x>>2]
+				}
+				return cells[y<<8|z<<4|x]
+			}
+			for range 500 {
+				x, y, z := r.Int32N(16), r.Int32N(16), r.Int32N(16)
+				if g := c.Biome(x, y-32, z); uint16(g) != at(x, y, z) {
+					t.Fatalf("size %d, %d biomes: %d,%d,%d is %d, want %d", size, span, x, y, z, g, at(x, y, z))
+				}
+			}
+			if !c.SetBiome(5, -32+6, 7, 77) || c.Biome(5, -32+6, 7) != 77 || c.SetBiome(0, 4000, 0, 1) {
+				t.Fatalf("size %d, %d biomes: SetBiome", size, span)
+			}
+			if c.Biome(1, -100, 1) != 0 || c.Biome(5, 5000, 5) != 0 {
+				t.Fatal("biome outside the world")
+			}
+			w.Remove(c.Pos)
+			if n := slots.inUse(); n != 0 {
+				t.Fatalf("%d slots leaked", n)
+			}
+		}
+	}
+}
+
+func BenchmarkSectionSet(b *testing.B) {
+	for _, span := range []int{10, 30, 200, 2000} {
+		b.Run(fmt.Sprint(span), func(b *testing.B) {
+			w, slots := testWorld(b, 24)
+			m := &w.Dim.mem
+			r := seeded(3, 3)
+			var s Section
+			var in [1 << 12]struct{ i, v uint16 }
+			for k := range in {
+				in[k].i, in[k].v = uint16(r.IntN(Volume)), uint16(r.IntN(span))
+			}
+			b.ReportAllocs()
+			for n := 0; b.Loop(); n++ {
+				e := &in[n&(len(in)-1)]
+				s.set(m, int(e.i), e.v)
+			}
+			slots.Reclaim()
+		})
+	}
+}
+
+func BenchmarkFill(b *testing.B) {
+	w, slots := testWorld(b, 24)
+	r := seeded(4, 4)
+	var s Section
+	var cells [Volume]uint16
+	for i := range cells {
+		cells[i] = uint16(r.IntN(9))
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		must(b, s.fill(&w.Dim.mem, &cells))
+		slots.Reclaim()
+	}
+}
