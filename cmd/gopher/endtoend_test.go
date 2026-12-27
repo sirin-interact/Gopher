@@ -44,6 +44,7 @@ type kit struct {
 	cache   string // .gopher/cache with the prepared version
 	data    *registry.Data
 	game    *client.Game
+	apart   func(*exec.Cmd) // sets up the process of a server
 }
 
 var prepared struct {
@@ -65,7 +66,7 @@ func endToEnd(t *testing.T) *kit {
 		if prepared.dir, prepared.err = os.MkdirTemp("", "gopher-endtoend"); prepared.err != nil {
 			return
 		}
-		k := &kit{program: filepath.Join(prepared.dir, "gopher"), cache: cache}
+		k := &kit{program: filepath.Join(prepared.dir, "gopher"), cache: cache, apart: apart}
 		if prepared.err = k.build(); prepared.err == nil && cache == "" {
 			prepared.err = k.provision(prepared.dir, filepath.Join(jars, minecraft, "server.jar"))
 		}
@@ -186,7 +187,7 @@ func (k *kit) launch(t *testing.T, dir string, environment ...string) *running {
 	r := &running{T: t, kit: k, cmd: exec.Command(k.program, "nogui"), ended: make(chan struct{}), more: make(chan struct{})}
 	r.cmd.Dir, r.cmd.Env = dir, append(os.Environ(), environment...)
 	r.cmd.Stdout, r.cmd.Stderr = r, r
-	apart(r.cmd)
+	k.apart(r.cmd)
 	var err error
 	if r.input, err = r.cmd.StdinPipe(); err != nil {
 		t.Fatal(err)
