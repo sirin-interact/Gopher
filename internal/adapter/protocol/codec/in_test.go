@@ -456,10 +456,20 @@ func FuzzDecode(f *testing.F) {
 
 // TestHostilePacketsAreCheap sends what a few compressed bytes can expand to. Every player can do that, in any game mode.
 func TestHostilePacketsAreCheap(t *testing.T) {
-	c := small(t)
+	for _, r := range releases {
+		t.Run(r.name, func(t *testing.T) { sendHostilePackets(t, smallOf(t, r)) })
+	}
+}
+
+func sendHostilePackets(t *testing.T, c *Codec) {
+	packet := func(name string) byte {
+		return byte(slices.IndexFunc(c.in, func(b boundIn) bool { return b.name == name }))
+	}
+	component := func(name string) byte { return byte(must(c.lookup(componentTypes, name))) }
+	slot, click := packet("set_creative_mode_slot"), packet("custom_click_action")
 	item := func(component string, values ...[]byte) []byte {
 		id, _ := c.lookup(componentTypes, component)
-		b := append([]byte{57, 0, 36, 1, 1}, byte(len(values)), 0)
+		b := append([]byte{slot, 0, 36, 1, 1}, byte(len(values)), 0)
 		for i, v := range values {
 			b = wire.AppendVarInt(b, int32(id)+int32(i))
 			b = append(wire.AppendVarInt(b, int32(len(v))), v...)
@@ -468,7 +478,7 @@ func TestHostilePacketsAreCheap(t *testing.T) {
 	}
 	repeat := func(head []byte, n int, element string) []byte { return append(head, strings.Repeat(element, n)...) }
 	compounds := append(repeat([]byte{10, 9, 0, 0, 10, 0, 15, 0, 0}, 0xF0000, "\x00"), 0)
-	bundle := repeat(wire.AppendVarInt([]byte{1, 1, 1, 0, 53}, 4095), 4095, "\x01\x01\x00\x00")
+	bundle := repeat(wire.AppendVarInt([]byte{1, 1, 1, 0, component("bundle_contents")}, 4095), 4095, "\x01\x01\x00\x00")
 	hover, extra := any(strings.Repeat("x", 60000)), any(nbt.NewCompound().Put("text", "x"))
 	for range 150 {
 		hover = nbt.NewCompound().Put("text", strings.Repeat("x", 6000)).Put("hover_event", nbt.NewCompound().Put("action", "show_text").Put("value", hover))
@@ -476,7 +486,7 @@ func TestHostilePacketsAreCheap(t *testing.T) {
 	}
 	names := func(v any) []byte {
 		x := nbt.EncodeNetwork(nil, v)
-		b := []byte{57, 0, 36, 1, 1, 2, 0}
+		b := []byte{slot, 0, 36, 1, 1, 2, 0}
 		for _, component := range []string{"custom_name", "item_name"} {
 			id, _ := c.lookup(componentTypes, component)
 			b = append(wire.AppendVarInt(wire.AppendVarInt(b, int32(id)), int32(len(x))), x...)
@@ -500,7 +510,7 @@ func TestHostilePacketsAreCheap(t *testing.T) {
 		"empty lines":        item("lore", repeat([]byte{0x80, 2}, 256, "\x08\x00\x00")),
 		"nested hover texts": item("custom_name", nbt.EncodeNetwork(nil, hover)),
 		"nested texts":       item("custom_name", nbt.EncodeNetwork(nil, extra)),
-		"click action":       repeat(append(wire.AppendVarInt([]byte("\x44\x03a:b"), 60006), 9, 10, 0, 0, 0xEA, 0x60), 60000, "\x00"),
+		"click action":       repeat(append(wire.AppendVarInt([]byte{click, 3, 'a', ':', 'b'}, 60006), 9, 10, 0, 0, 0xEA, 0x60), 60000, "\x00"),
 	} {
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
