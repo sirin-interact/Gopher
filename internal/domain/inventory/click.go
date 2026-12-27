@@ -252,8 +252,7 @@ func (m *Menu) each(r Range, f func(*Slot) bool) {
 func (m *Menu) fits(s item.Stack, r Range) bool {
 	fits := false
 	m.each(r, func(to *Slot) bool {
-		have := to.Get()
-		fits = to.accepts(s) && (have.Empty() || item.Same(have, s) && have.Count < to.size(s))
+		fits = to.room(s)
 		return !fits
 	})
 	return fits
@@ -327,24 +326,29 @@ func (m *Menu) pickupAll(s *Slot, forwards bool) {
 	}
 }
 
+// Steps of a drag.
+const (
+	dragStart = iota
+	dragAdd
+	dragEnd
+)
+
 func (m *Menu) dragged(c Click) {
-	const start, add, end = 0, 1, 2
 	step, kind := c.Button&3, c.Button>>2&3
 	d := &m.drag
 	switch {
 	case m.Carried.Empty():
 		d.reset()
-	case step == start && d.phase == dragIdle && (kind == dragSplit || kind == dragOneEach || kind == dragClone && c.Creative):
+	case step == dragStart && d.phase == dragIdle && (kind == dragSplit || kind == dragOneEach || kind == dragClone && c.Creative):
 		d.phase, d.kind = dragging, kind
-	case step == add && d.phase == dragging:
+	case step == dragAdd && d.phase == dragging:
 		if c.Slot >= 0 && m.dragFits(c.Slot, len(d.slots)+1) && !slices.Contains(d.slots, c.Slot) {
 			d.slots = append(d.slots, c.Slot)
 		}
-	case step == end && d.phase == dragging:
-		if len(d.slots) == 1 {
-			at := d.slots[0]
+	case step == dragEnd && d.phase == dragging:
+		if one, ok := m.SingleDrag(c); ok {
 			d.reset()
-			m.Click(Click{Slot: at, Button: d.kind, Creative: c.Creative})
+			m.Click(one)
 			return
 		}
 		m.spread()
@@ -361,19 +365,19 @@ func (m *Menu) dragFits(at, slots int) bool {
 		(m.drag.kind == dragClone || int(m.Carried.Count) >= slots)
 }
 
-// spread gives every slot of a drag its share.
-func (m *Menu) spread() {
+// shares calls f with what every slot of a drag gets, and returns how much stays on the cursor.
+func (m *Menu) shares(f func(at int, share item.Stack) (rest item.Stack)) int32 {
 	d := &m.drag
+	left := m.Carried.Count
 	if len(d.slots) == 0 {
-		return
+		return left
 	}
-	source, left := m.Carried, m.Carried.Count
 	share := int32(1)
 	switch d.kind {
 	case dragSplit:
-		share = source.Count / int32(len(d.slots))
+		share = left / int32(len(d.slots))
 	case dragClone:
-		share = m.Items.StackSize(source)
+		share = m.Items.StackSize(m.Carried)
 	}
 	for _, at := range d.slots {
 		if !m.dragFits(at, len(d.slots)) {
@@ -383,14 +387,49 @@ func (m *Menu) spread() {
 		if d.kind != dragClone {
 			n = min(n, left)
 		}
-		rest := m.Slots[at].put(source.WithCount(n))
+		rest := f(at, m.Carried.WithCount(n))
 		left -= n - rest.Count
 	}
-	m.Carried = source.WithCount(left)
+	return left
 }
 
-// DragSlots returns the slots of the drag that is going on.
-func (m *Menu) DragSlots() []int { return m.drag.slots }
+func (m *Menu) spread() {
+	left := m.shares(func(at int, share item.Stack) item.Stack { return m.Slots[at].put(share) })
+	m.Carried = m.Carried.WithCount(left)
+}
+
+// Spread is what a drag over several slots will do.
+type Spread struct {
+	One   bool // one item for each slot, not an equal share
+	Slots []int
+	Items []item.Stack // what the slots will hold
+	Left  item.Stack   // on the cursor
+}
+
+// Spreads reports whether c finishes a drag over several slots, and what the drag will do.
+func (m *Menu) Spreads(c Click) (Spread, bool) {
+	if c.Mode != Drag || c.Button&3 != dragEnd || m.drag.phase != dragging || len(m.drag.slots) < 2 || m.Carried.Empty() {
+		return Spread{}, false
+	}
+	d := Spread{One: m.drag.kind == dragOneEach}
+	left := m.shares(func(at int, share item.Stack) item.Stack {
+		s := &m.Slots[at]
+		have := s.Get().Count
+		n := min(share.Count, max(s.size(share)-have, 0))
+		d.Slots, d.Items = append(d.Slots, at), append(d.Items, share.WithCount(have+n))
+		return share.WithCount(share.Count - n)
+	})
+	d.Left = m.Carried.WithCount(left)
+	return d, true
+}
+
+// SingleDrag returns the plain click that a drag over only one slot amounts to.
+func (m *Menu) SingleDrag(c Click) (Click, bool) {
+	if c.Mode != Drag || c.Button&3 != dragEnd || m.drag.phase != dragging || len(m.drag.slots) != 1 {
+		return c, false
+	}
+	return Click{Slot: m.drag.slots[0], Button: m.drag.kind, Creative: c.Creative}, true
+}
 
 // Reset forgets an unfinished drag.
 func (m *Menu) Reset() { m.drag.reset() }

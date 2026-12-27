@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
 // Slots of a player inventory.
@@ -29,6 +30,8 @@ type Inventory struct {
 	limit   int32
 	rev     uint64
 	watcher func(slot int)
+	unread  []*nbt.Compound
+	retired bool
 }
 
 func New(c *item.Catalog, size int) *Inventory {
@@ -67,7 +70,7 @@ func (v *Inventory) All() []item.Stack { return slices.Clone(v.slots) }
 
 // Set replaces the content of a slot. What was there is gone.
 func (v *Inventory) Set(i int, s item.Stack) {
-	if i < 0 || i >= len(v.slots) {
+	if i < 0 || i >= len(v.slots) || v.retired {
 		return
 	}
 	if s.Empty() {
@@ -101,12 +104,23 @@ func (v *Inventory) Clear() []item.Stack {
 	return out
 }
 
+// Retire empties the inventory for good and returns what was in it. Whoever still holds it can neither take from it nor
+// put anything in, so a broken chest gives its items away once.
+func (v *Inventory) Retire() []item.Stack {
+	out := v.Clear()
+	v.retired = true
+	v.rev++
+	return out
+}
+
+func (v *Inventory) Retired() bool { return v.retired }
+
 // Put adds s to a slot that is empty or holds the same item, and returns what did not fit.
 func (v *Inventory) Put(i int, s item.Stack) item.Stack { return v.put(i, s, v.Size(s)) }
 
 func (v *Inventory) put(i int, s item.Stack, size int32) item.Stack {
 	have := v.Get(i)
-	if s.Empty() || i < 0 || i >= len(v.slots) || !have.Empty() && !item.Same(have, s) {
+	if s.Empty() || v.retired || i < 0 || i >= len(v.slots) || !have.Empty() && !item.Same(have, s) {
 		return s
 	}
 	n := min(size-have.Count, s.Count)

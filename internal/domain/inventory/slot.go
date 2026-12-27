@@ -8,6 +8,7 @@ type Slot struct {
 	Index  int
 	Accept func(item.Stack) bool // nil takes everything
 	Max    int32                 // most items here, 0 for no limit of its own
+	Single func(item.Stack) bool // items of which only one fits here
 	Locked func() bool           // nil for a slot players may always take from
 	Taken  func(item.Stack)      // told when a player took items out
 	Output Output                // replaces Inv
@@ -36,10 +37,19 @@ func (s *Slot) open() bool { return s.Locked == nil || !s.Locked() }
 
 func (s *Slot) size(v item.Stack) int32 {
 	n := s.Inv.Size(v)
+	if s.Single != nil && s.Single(v) {
+		n = 1
+	}
 	if s.Max > 0 {
 		n = min(n, s.Max)
 	}
 	return n
+}
+
+// room reports whether at least one item like v can be put here.
+func (s *Slot) room(v item.Stack) bool {
+	have := s.Get()
+	return s.accepts(v) && (have.Empty() || item.Same(have, v) && have.Count < s.size(v))
 }
 
 // put returns what the slot does not take.

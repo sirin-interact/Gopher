@@ -33,7 +33,7 @@ const (
 	PlaceSomeIntoBundle
 )
 
-// Describe predicts what Click would do without doing it. Drags are reported slot by slot by DragSlots instead.
+// Describe predicts what Click would do without doing it. See Spreads for drags.
 func (m *Menu) Describe(c Click) Action {
 	if c.Slot == Outside && (c.Mode == Pickup || c.Mode == QuickMove) {
 		switch {
