@@ -384,6 +384,25 @@ func TestReconfigure(t *testing.T) {
 	}
 }
 
+func TestReconfigureInTheJoinEvent(t *testing.T) {
+	r := newRig(t, nil)
+	r.plugin.joined = func(p *Player, _ *text.Text) { p.Reconfigure() }
+	a := r.attempt("Steve")
+	r.admit(a)
+	first, err := r.connect(context.Background(), a, in.Settings{})
+	if err != nil || r.Online() != 0 {
+		t.Fatalf("got %v, %d online", err, r.Online())
+	}
+	if list := first.read(); kinds(list[len(list)-1:]) != "Reconfigure" {
+		t.Errorf("got %s", kinds(list))
+	}
+	first.push(in.TickEnd{}, in.Reconfigured{})
+	r.plugin.joined = nil
+	if _, err := r.connect(context.Background(), a, in.Settings{}); err != nil || r.Online() != 1 {
+		t.Errorf("got %v, %d online", err, r.Online())
+	}
+}
+
 func TestStatus(t *testing.T) {
 	r := newRig(t, func(o *Options) { o.Settings.Max = 100 })
 	for i := range 15 {

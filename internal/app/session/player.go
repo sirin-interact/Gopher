@@ -42,6 +42,7 @@ type Player struct {
 	forced   bool // a plugin let the player in against the lists
 	gone     bool
 	leaving  bool
+	returns  bool // when its client has been configured again
 
 	tab  tab
 	walk walk

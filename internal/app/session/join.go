@@ -100,6 +100,9 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 	message := coloured("yellow", "multiplayer.player.joined", p.Name())
 	s.events.Joined(p, &message)
 	if p.gone {
+		if p.returns {
+			return nil
+		}
 		return errGone
 	}
 	for _, other := range s.players {
@@ -204,6 +207,7 @@ func (p *Player) Reconfigure() {
 		return
 	}
 	p.inbox.pause()
+	p.returns = true
 	p.s.leave(p, "Reconfiguring")
 	p.s.passes.give(p.profile.ID, p.link.Remote(), pass{opening: opening, forced: p.forced})
 	if f := p.s.opt.Publisher.Frame(&out.Reconfigure{}); f != nil {
