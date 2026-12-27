@@ -1,15 +1,21 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/sirin-interact/gopher/internal/adapter/cli"
 	"github.com/sirin-interact/gopher/internal/platform/buildinfo"
 )
 
-const minecraft = "26.4.1"
+const (
+	minecraft = "26.4.1"
+	protocol  = 779
+)
 
 const (
 	exitOK     = 0
@@ -17,6 +23,12 @@ const (
 )
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
+
+// untilInterrupted ends when the system or the operator tells the process to stop. Windows reports a closed console as SIGTERM.
+func untilInterrupted() (context.Context, context.CancelFunc) {
+	signal.Ignore(syscall.SIGPIPE) // a panel that goes away must not take the server with it
+	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+}
 
 func run(args []string, out, problems io.Writer) int {
 	line, err := cli.Parse(args)
@@ -30,8 +42,7 @@ func run(args []string, out, problems io.Writer) int {
 	case cli.Version:
 		fmt.Fprintf(out, "gopher %s (Minecraft %s)\n", buildinfo.String(), minecraft)
 	case cli.Provision:
-		fmt.Fprintln(problems, "gopher: this build cannot prepare game data yet")
-		return exitFailed
+		return prepare(line, problems)
 	default:
 		return start(line)
 	}
