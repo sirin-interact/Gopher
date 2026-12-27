@@ -76,6 +76,16 @@ public final class Core {
         return ans.list(CoreCommand::read);
     }
 
+    /** Op 107, main. */
+    public void serverSet(String field, byte[] v) {
+        Stack.check(107);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.str(field);
+        req.bytes(v);
+        port.call(107);
+    }
+
     /** Op 110, sync, loads. */
     public int blockGet(int w, int pX, int pY, int pZ) {
         Stack.check(110);
@@ -112,6 +122,32 @@ public final class Core {
         req.i32(y);
         req.i32(z);
         In ans = port.call(112);
+        return ans.bytes();
+    }
+
+    /** Op 113, sync, loads. */
+    public byte[] blockLight(int w, int x, int y, int z) {
+        Stack.check(113);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(w);
+        req.i32(x);
+        req.i32(y);
+        req.i32(z);
+        In ans = port.call(113);
+        return ans.bytes();
+    }
+
+    /** Op 114, sync, loads. */
+    public byte[] blockBiomes(int w, int x, int y, int z) {
+        Stack.check(114);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(w);
+        req.i32(x);
+        req.i32(y);
+        req.i32(z);
+        In ans = port.call(114);
         return ans.bytes();
     }
 
@@ -1208,6 +1244,30 @@ public final class Core {
         req.i32(z);
         req.bytes(data);
         port.call(317);
+    }
+
+    /** Op 318, sync, loads. */
+    public List<Pos> worldTiles(int w, int x, int z) {
+        Stack.check(318);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(w);
+        req.i32(x);
+        req.i32(z);
+        In ans = port.call(318);
+        return ans.list(In::pos);
+    }
+
+    /** Op 319, sync. */
+    public int[] worldTrackedBy(int w, int x, int z) {
+        Stack.check(319);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(w);
+        req.i32(x);
+        req.i32(z);
+        In ans = port.call(319);
+        return ans.ints();
     }
 
     /** Op 320, main. */
