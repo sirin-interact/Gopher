@@ -36,10 +36,13 @@ type Reader struct {
 	plain     []byte
 }
 
-// NewReader limits decompressed packets to limit bytes.
+// NewReader refuses packets above limit bytes, also when they are compressed.
 func NewReader(src io.Reader, limit int) *Reader {
 	return &Reader{src: src, buf: make([]byte, baseBuffer), threshold: -1, limit: min(limit, MaxPacket)}
 }
+
+// SetLimit changes the limit from the next packet on.
+func (r *Reader) SetLimit(limit int) { r.limit = min(limit, MaxPacket) }
 
 // SetCompression enables compressed framing from the next packet on. A negative threshold disables it.
 func (r *Reader) SetCompression(threshold int) { r.threshold = threshold }
@@ -85,7 +88,7 @@ func (r *Reader) length() (int, error) {
 		r.pos++
 		n |= int(b&0x7F) << shift
 		if b < 0x80 {
-			if n == 0 {
+			if n == 0 || n > r.limit {
 				return 0, ErrLength
 			}
 			return n, nil
@@ -105,14 +108,16 @@ func (r *Reader) fill(n int) error {
 		r.pos, r.end = 0, 0
 	}
 	if len(r.buf)-r.pos < n {
-		dst := r.buf
-		if len(dst) < n {
-			dst = make([]byte, n)
-		}
-		copy(dst, r.buf[r.pos:r.end])
-		r.buf, r.pos, r.end = dst, 0, have
+		copy(r.buf, r.buf[r.pos:r.end])
+		r.pos, r.end = 0, have
 	}
 	for r.end-r.pos < n {
+		if r.end == len(r.buf) {
+			// n is only a claim, so memory grows with the data that really arrives
+			grown := make([]byte, min(n, 2*len(r.buf)))
+			copy(grown, r.buf)
+			r.buf = grown
+		}
 		m, err := r.src.Read(r.buf[r.end:])
 		if m > 0 {
 			if r.dec != nil {
