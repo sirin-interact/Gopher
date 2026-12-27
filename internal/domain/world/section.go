@@ -1,7 +1,9 @@
 package world
 
 import (
+	"fmt"
 	"math/bits"
+	"slices"
 	"sync"
 	"unsafe"
 )
@@ -309,6 +311,9 @@ func (s *Section) fill(m *memory, cells *[Volume]uint16) error {
 	defer scratches.Put(sc)
 	n := sc.palette(cells[:])
 	defer sc.done(n)
+	if v := slices.Max(sc.pal[:n]); int(v) >= m.states.count {
+		return fmt.Errorf("world: unknown block state %d", v)
+	}
 	kind, class := widthFor(n)
 	r := Ref(0)
 	if kind != uniform {

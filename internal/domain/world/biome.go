@@ -1,6 +1,10 @@
 package world
 
-import "github.com/sirin-interact/gopher/internal/domain/registry"
+import (
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
 
 const (
 	biomeUniform = iota
@@ -101,9 +105,63 @@ func (s *Section) biomeAt(m *memory, i int) uint16 {
 	return s.Biome
 }
 
+// putBiome writes one stored entry. It fails when there is no room for another biome.
+func (s *Section) putBiome(m *memory, i int, v uint16) bool {
+	p := m.at(s.Biomes)
+	kind := s.biomeKind()
+	var pal []uint16
+	switch kind {
+	case biomeTwo:
+		pal = (*slot2)(p).pal[:]
+	case biomeFour:
+		pal = (*slot4)(p).pal[:]
+	case biomeEight:
+		pal = (*slot8)(p).pal[:]
+	case biomeDirect:
+		(*slot16)(p)[i] = v
+		return true
+	case biomeNoise:
+		(*slotNoise)(p)[i] = v
+		return true
+	default:
+		return false
+	}
+	n := int(s.Biome)
+	k := slices.Index(pal[:n], v)
+	if k < 0 {
+		if n == len(pal) {
+			return false
+		}
+		k = n
+		pal[n] = v
+		s.Biome++
+	}
+	width := 1 << kind
+	b := &(*[Volume]uint8)(p)[i*width>>3]
+	shift := i * width & 7
+	*b = *b&^uint8((1<<width-1)<<shift) | uint8(k)<<shift
+	return true
+}
+
+func (s *Section) compactBiomes(m *memory) {
+	kind := s.biomeKind()
+	if kind == biomeUniform {
+		return
+	}
+	sc := scratches.Get().(*scratch)
+	defer scratches.Put(sc)
+	cells := sc.cells[:m.states.biomeSize]
+	s.biomes(m).Unpack(cells)
+	n := sc.palette(cells)
+	sc.done(n)
+	if best, _ := biomeWidthFor(n, len(cells)); best != kind || n < int(s.Biome) {
+		_ = s.fillBiomes(m, cells) // without memory the section stays as it is
+	}
+}
+
 // Biome returns the biome at a block. Below and above the world it is that of the nearest section.
 func (c *Column) Biome(x, y, z int32) registry.ID {
-	rel := min(max(y-c.Dim.MinY, 0), c.Dim.Height()-1)
+	rel := int32(min(max(int(y)-int(c.Dim.MinY), 0), int(c.Dim.Height())-1))
 	return registry.ID(c.Sec[rel>>4+1].biomeAt(&c.Dim.mem, cell(x, rel, z)))
 }
 
@@ -121,13 +179,15 @@ func (c *Column) SetBiome(x, y, z int32, id registry.ID) bool {
 	}
 	var cells [Volume]uint16
 	all := cells[:m.states.biomeSize]
-	s.biomes(m).Unpack(all)
 	if len(all) == 64 {
 		i = i>>10<<4 | i>>6&3<<2 | i>>2&3
 	}
-	all[i] = uint16(id)
-	if s.fillBiomes(m, all) != nil {
-		return false
+	if !s.putBiome(m, i, uint16(id)) {
+		s.biomes(m).Unpack(all)
+		all[i] = uint16(id)
+		if s.fillBiomes(m, all) != nil {
+			return false
+		}
 	}
 	c.touch()
 	return true

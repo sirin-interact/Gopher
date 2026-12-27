@@ -108,6 +108,8 @@ type Image struct {
 	Data []byte // copied sections and slots, read through the methods of Image
 	NBT  *nbt.Compound
 	Rev  uint32
+
+	LightValid bool // false also while changed blocks still wait for light
 }
 
 // Blocks is the only way other packages touch blocks. Get never allocates and never locks.

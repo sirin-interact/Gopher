@@ -56,16 +56,29 @@ func (c *Column) Set(x, y, z int32, v registry.State) (old registry.State, ok bo
 	return registry.State(before), true
 }
 
-// Fill replaces the blocks of section i of a column that is not in a world yet. It can fail with ErrFull.
+// Fill replaces the blocks of section i of a column that is not in a world yet and leaves the height maps alone. It can fail with ErrFull.
 func (c *Column) Fill(i int, cells *[Volume]uint16) error {
-	if c.changes.world != nil {
-		return fmt.Errorf("world: chunk %d,%d is loaded and cannot be filled", c.Pos.X, c.Pos.Z)
+	if err := c.fillable(i); err != nil {
+		return err
 	}
 	return c.Sec[i].fill(&c.Dim.mem, cells)
 }
 
-// FillBiomes replaces the biomes of section i with 64 or 4096 entries, whichever the version uses. It can fail with ErrFull.
+func (c *Column) fillable(i int) error {
+	if c.changes.world != nil {
+		return fmt.Errorf("world: chunk %d,%d is loaded and cannot be filled", c.Pos.X, c.Pos.Z)
+	}
+	if i < 1 || i > len(c.Sec)-2 {
+		return fmt.Errorf("world: section %d of chunk %d,%d holds no blocks", i, c.Pos.X, c.Pos.Z)
+	}
+	return nil
+}
+
+// FillBiomes is Fill for biomes, with 64 or 4096 entries, whichever the version uses.
 func (c *Column) FillBiomes(i int, cells []uint16) error {
+	if err := c.fillable(i); err != nil {
+		return err
+	}
 	if len(cells) != c.Dim.mem.states.biomeSize {
 		return fmt.Errorf("world: %d biomes for a section, this version has %d", len(cells), c.Dim.mem.states.biomeSize)
 	}
@@ -82,6 +95,7 @@ func (c *Column) Biomes(i int) Packed { return c.Sec[i].biomes(&c.Dim.mem) }
 func (c *Column) Compact() {
 	for i := range c.Sec {
 		c.Sec[i].compact(&c.Dim.mem)
+		c.Sec[i].compactBiomes(&c.Dim.mem)
 	}
 }
 
@@ -95,7 +109,7 @@ func (c *Column) Release() {
 		s.freeLight(m, Sky)
 		s.freeLight(m, Glow)
 	}
-	c.Dim, c.Sec = nil, nil
+	c.Dim, c.Sec, c.changes = nil, nil, changes{}
 }
 
 // Time is the game time that At of scheduled ticks refers to, 0 before the column is added to a world.

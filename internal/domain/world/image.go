@@ -35,7 +35,7 @@ func NewImage(c *Column, data *nbt.Compound) *Image {
 	for i := range c.Sec {
 		c.Sec[i].eachSlot(func(_ *Ref, class Class) { end += slotSize[class] })
 	}
-	im := &Image{Pos: c.Pos, Dim: c.Dim, Data: make([]byte, end), NBT: data, Rev: c.Rev}
+	im := &Image{Pos: c.Pos, Dim: c.Dim, Data: make([]byte, end), NBT: data, Rev: c.Rev, LightValid: c.LightValid && c.changes.relight == 0}
 	sections := unsafe.Slice((*Section)(unsafe.Pointer(&im.Data[0])), len(c.Sec))
 	copy(sections, c.Sec)
 	copy(im.Data[n:], unsafe.Slice((*byte)(unsafe.Pointer(&c.Heights)), heightsSize))

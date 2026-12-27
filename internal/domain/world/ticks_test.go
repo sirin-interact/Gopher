@@ -74,8 +74,23 @@ func TestTickLimitAndInactiveChunks(t *testing.T) {
 	}); n != 30 {
 		t.Fatalf("%d ticks ran", n)
 	}
+	a.Dirty = false
+	if len(collect(q, 0)) != 0 || a.Dirty {
+		t.Fatal("a run without room for ticks changed a chunk")
+	}
 	if n := len(collect(q, 1000)); n != 70 || len(q.due) != 0 || len(b.FluidTicks) != 0 {
 		t.Fatalf("%d ticks left", n)
+	}
+}
+
+func TestPartialChunksDoNotTick(t *testing.T) {
+	w, _ := testWorld(t, 24)
+	c := w.Dim.NewColumn(geom.ChunkPos{})
+	c.Status = Partial
+	c.BlockTicks = []ScheduledTick{{Target: 1}}
+	must(t, w.Add(c))
+	if got := collect(&w.BlockTicks, 10); len(got) != 0 || len(c.BlockTicks) != 1 {
+		t.Fatalf("%d ticks ran", len(got))
 	}
 }
 

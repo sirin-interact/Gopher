@@ -121,15 +121,14 @@ func (c *Column) SetLevels(l Light, i int, from *Levels) error {
 
 // LightAt returns the level at a block. Above the world the sky is 15.
 func (c *Column) LightAt(l Light, x, y, z int32) uint8 {
-	rel := y - c.Dim.MinY + 16
-	i := int(rel >> 4)
+	i := (int(y)-int(c.Dim.MinY))>>4 + 1
 	if i < 0 || i >= len(c.Sec) {
 		if l == Sky && i > 0 && c.Dim.SkyLight {
 			return 15
 		}
 		return 0
 	}
-	return c.Sec[i].levels(&c.Dim.mem, l).At(cell(x, rel, z))
+	return c.Sec[i].levels(&c.Dim.mem, l).At(cell(x, y, z))
 }
 
 // completeSky fills in sections that vanilla does not save: dark ones, and those far from blocks, which continue the layer above.
@@ -137,12 +136,12 @@ func (c *Column) completeSky() error {
 	above := &bright
 	for i := len(c.Sec) - 1; i >= 0; i-- {
 		if c.Sec[i].LightKind(Sky) == LightNone {
-			if above.kind() == LightArray {
+			if !c.farFromBlocks(i) {
+				above = &dark
+			} else if above.kind() == LightArray {
 				var copied Levels
-				if c.farFromBlocks(i) {
-					for y := range 16 {
-						copy(copied[y*128:y*128+128], above[:128])
-					}
+				for y := range 16 {
+					copy(copied[y*128:y*128+128], above[:128])
 				}
 				above = &copied
 			}

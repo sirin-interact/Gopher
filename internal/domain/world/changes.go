@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"unsafe"
 )
 
 // Cells is a set of cells of one section.
@@ -25,6 +26,9 @@ func (s *Cells) Each(f func(i int)) {
 }
 
 type marks struct{ blocks, relight Cells }
+
+// maxSpare limits what one large edit leaves behind to 1 MiB.
+const maxSpare = 1 << 20 / int(unsafe.Sizeof(marks{}))
 
 // changes is what happened to a column since publishing and lighting last looked at it. Bits are indexes into Sec.
 type changes struct {
@@ -73,8 +77,10 @@ func (t *touched) take() *marks {
 func (t *touched) give(m *marks) {
 	*m = marks{}
 	t.mu.Lock()
-	t.spare = append(t.spare, m)
-	t.mu.Unlock()
+	defer t.mu.Unlock()
+	if len(t.spare) < maxSpare {
+		t.spare = append(t.spare, m)
+	}
 }
 
 func (t *touched) remove(c *Column) {
@@ -182,6 +188,12 @@ func (c *Column) Relit() {
 	ch := &c.changes
 	if !c.LightValid {
 		c.touch()
+		if ch.world != nil {
+			ch.light = [2]uint64{Glow: 1<<len(c.Sec) - 1}
+			if c.Dim.SkyLight {
+				ch.light[Sky] = ch.light[Glow]
+			}
+		}
 	}
 	for b := ch.relight; b != 0; b &= b - 1 {
 		i := bits.TrailingZeros64(b)

@@ -44,8 +44,6 @@ type slot16 [Volume]uint16
 
 type slotNoise [64]uint16
 
-type slotLight [2048]uint8
-
 var slotSize = [Classes]int{Slot2: 1088, Slot4: 2112, Slot8: 5120, Slot16: 8192, SlotLight: 2048, SlotNoise: 128}
 
 func (m *memory) at(r Ref) unsafe.Pointer { return unsafe.Add(m.base, uintptr(r)<<refShift) }

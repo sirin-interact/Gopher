@@ -5,6 +5,9 @@ import (
 	"slices"
 	"testing"
 	"unsafe"
+
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 func TestSectionHeaderSize(t *testing.T) {
@@ -128,13 +131,14 @@ func TestBiomes(t *testing.T) {
 		for _, span := range []int{1, 2, 4, 5, 16, 17, 256, 400} {
 			w, slots := testWorld(t, 24)
 			w.Dim.mem.states = testStatesOf(t, size)
-			c := addColumn(t, w, 0, 0)
+			c := w.Dim.NewColumn(geom.ChunkPos{})
 			r := seeded(2, uint64(span))
 			cells := make([]uint16, size)
 			for i := range cells {
 				cells[i] = uint16(r.IntN(span))
 			}
 			must(t, c.FillBiomes(3, cells))
+			must(t, w.Add(c))
 			got := make([]uint16, size)
 			c.Biomes(3).Unpack(got)
 			if !slices.Equal(got, cells) {
@@ -157,6 +161,54 @@ func TestBiomes(t *testing.T) {
 			}
 			if c.Biome(1, -100, 1) != 0 || c.Biome(5, 5000, 5) != 0 {
 				t.Fatal("biome outside the world")
+			}
+			w.Remove(c.Pos)
+			if n := slots.inUse(); n != 0 {
+				t.Fatalf("%d slots leaked", n)
+			}
+		}
+	}
+}
+
+func TestBiomeWritesAgainstModel(t *testing.T) {
+	for _, size := range []int{64, Volume} {
+		for _, span := range []int{2, 4, 9, 16, 40, 256, 300} {
+			w, slots := testWorld(t, 24)
+			w.Dim.mem.states = testStatesOf(t, size)
+			c := addColumn(t, w, 0, 0)
+			r := seeded(14, uint64(span))
+			side := int32(4)
+			if size == Volume {
+				side = 16
+			}
+			step := 16 / side
+			model := make([]uint16, size)
+			for range 20_000 {
+				x, y, z, id := r.Int32N(side), r.Int32N(side), r.Int32N(side), uint16(r.IntN(span))
+				if !c.SetBiome(x*step, y*step-64, z*step, registry.ID(id)) {
+					t.Fatal("no memory")
+				}
+				model[(y*side+z)*side+x] = id
+			}
+			check := func() {
+				got := make([]uint16, size)
+				if c.Biomes(1).Unpack(got); !slices.Equal(got, model) {
+					t.Fatalf("size %d, %d biomes: cells differ", size, span)
+				}
+			}
+			check()
+			if n := len(slots.queued); n > 20 {
+				t.Fatalf("size %d, %d biomes: %d slots wait for Reclaim", size, span, n)
+			}
+			for i := range model {
+				model[i] &= 3
+				x, y, z := int32(i)%side, int32(i)/(side*side), int32(i)/side%side
+				c.SetBiome(x*step, y*step-64, z*step, registry.ID(model[i]))
+			}
+			c.Compact()
+			check()
+			if want, _ := biomeWidthFor(min(span, 4), size); c.Sec[1].biomeKind() != want {
+				t.Fatalf("size %d, %d biomes: kind %d after Compact, want %d", size, span, c.Sec[1].biomeKind(), want)
 			}
 			w.Remove(c.Pos)
 			if n := slots.inUse(); n != 0 {

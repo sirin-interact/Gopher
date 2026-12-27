@@ -82,6 +82,19 @@ func TestSetKeepsCountersAndHeights(t *testing.T) {
 	}
 }
 
+func TestHeightsFollowTheVersion(t *testing.T) {
+	w, _ := testWorld(t, 24)
+	c := addColumn(t, w, 0, 0)
+	for v := range registry.State(named) {
+		w.Set(geom.BlockPos{Y: -64}, v)
+		for _, kind := range kept {
+			if got, want := c.Height(kind, 0, 0)+64, int32(knownStates[v].Heightmaps>>kind&1); got != want {
+				t.Errorf("state %d raises map %d by %d, want %d", v, kind, got, want)
+			}
+		}
+	}
+}
+
 func TestFillCounts(t *testing.T) {
 	w, _ := testWorld(t, 24)
 	c := w.Dim.NewColumn(geom.ChunkPos{})
@@ -107,6 +120,11 @@ func TestOutsideTheWorld(t *testing.T) {
 		if _, ok := w.Set(p, stone); ok {
 			t.Errorf("set %v worked", p)
 		}
+	}
+	c := w.Column(geom.ChunkPos{})
+	c.SetBiome(0, 319, 0, 7)
+	if c.Biome(0, 1<<31-1, 0) != 7 || c.Biome(0, -1<<31, 0) != 0 || c.LightAt(Sky, 0, 1<<31-1, 0) != 15 || c.LightAt(Sky, 0, -1<<31, 0) != 0 {
+		t.Error("biomes or light far outside")
 	}
 	if _, ok := w.Get(geom.BlockPos{X: 16}); ok {
 		t.Error("read a chunk that is not loaded")
@@ -206,15 +224,36 @@ func TestAddRejectsForeignColumns(t *testing.T) {
 		t.Error("the position that marks free entries is usable")
 	}
 	c := addColumn(t, w, 0, 0)
-	if c.Fill(3, new([Volume]uint16)) == nil {
+	if c.Fill(3, new([Volume]uint16)) == nil || c.FillBiomes(3, make([]uint16, Volume)) == nil {
 		t.Error("filled a section of a loaded chunk")
+	}
+}
+
+func TestFillRejectsBadInput(t *testing.T) {
+	w, _ := testWorld(t, 24)
+	c := w.Dim.NewColumn(geom.ChunkPos{})
+	cells := new([Volume]uint16)
+	for _, i := range []int{-1, 0, 25, 26} {
+		if c.Fill(i, cells) == nil || c.FillBiomes(i, cells[:]) == nil {
+			t.Errorf("filled section %d", i)
+		}
+	}
+	cells[5] = testStates
+	if c.Fill(3, cells) == nil || c.StateAt(3, 5) != air {
+		t.Error("filled with an unknown state")
 	}
 }
 
 func TestRemovedColumnCannotBeUsed(t *testing.T) {
 	w, _ := testWorld(t, 24)
 	c := addColumn(t, w, 0, 0)
+	c.Relit()
+	w.ClearChanges()
 	w.Remove(c.Pos)
+	c.Unlit()
+	if len(w.Changed()) != 0 {
+		t.Error("a removed column is listed as changed")
+	}
 	defer func() {
 		if recover() == nil {
 			t.Fatal("a removed column still answers")
@@ -262,6 +301,23 @@ func TestChangesOfOneTick(t *testing.T) {
 	w.ClearChanges()
 	if len(w.Changed()) != 0 || a.changes.marks[5] != nil || len(w.touched.spare) != 2 {
 		t.Fatal("marks were not returned")
+	}
+}
+
+func TestLargeEditLeavesLittleBehind(t *testing.T) {
+	w, _ := testWorld(t, 24)
+	for x := range int32(60) {
+		c := addColumn(t, w, x, 0)
+		for s := range int32(24) {
+			c.Set(0, s*16, 0, stone)
+		}
+	}
+	for _, c := range w.Changed() {
+		c.Relit()
+	}
+	w.ClearChanges()
+	if n := len(w.touched.spare); n > maxSpare {
+		t.Fatalf("%d marks are kept", n)
 	}
 }
 
@@ -330,6 +386,19 @@ func TestLightStorage(t *testing.T) {
 	if near.LightAt(Sky, 0, 79, 0) != 0 || near.LightAt(Sky, 0, -80, 0) != 0 || near.LightAt(Sky, 0, 96, 0) != 15 {
 		t.Error("a section next to blocks that was not saved is not dark")
 	}
+	// Dark sections are not saved. The one that starts with a roof lies below one that is full of light.
+	roofed := w.Dim.NewColumn(geom.ChunkPos{X: 2})
+	for x := range int32(16) {
+		for z := range int32(16) {
+			roofed.Set(x, 79, z, stone)
+		}
+	}
+	must(t, roofed.SetLevels(Sky, 10, Uniform(true)))
+	roofed.LightValid = true
+	must(t, w.Add(roofed))
+	if roofed.LightAt(Sky, 0, 78, 0) != 0 || roofed.LightAt(Sky, 0, 80, 0) != 15 || roofed.LightAt(Sky, 0, 300, 0) != 15 {
+		t.Error("light passes a closed roof")
+	}
 	used := slots.inUse()
 	rev := c.Rev
 	e, err := c.BeginLight(Sky, 9)
@@ -344,6 +413,14 @@ func TestLightStorage(t *testing.T) {
 	c.Levels(Sky, 9).Set(7, 3)
 	if !c.EndLight(e) || c.ChangedLight(Sky) != 1<<9 || c.Rev != rev+1 || slots.inUse() != used+1 {
 		t.Error("an edit was not recorded")
+	}
+	c.Relit()
+	w.ClearChanges()
+	c.Unlit()
+	must(t, c.SetLevels(Sky, 9, Uniform(false)))
+	c.Relit()
+	if all := uint64(1<<26 - 1); c.ChangedLight(Sky) != all || c.ChangedLight(Glow) != all {
+		t.Error("light computed from nothing was not recorded")
 	}
 }
 
@@ -387,7 +464,7 @@ func TestImage(t *testing.T) {
 	head := c.Sec[7]
 	w.Remove(c.Pos)
 	slots.Reclaim()
-	if im.Pos != (geom.ChunkPos{X: 4, Z: -9}) || im.NBT != extra || im.Sections() != 26 || im.Section(7).NonAir != head.NonAir {
+	if im.LightValid || im.Pos != (geom.ChunkPos{X: 4, Z: -9}) || im.NBT != extra || im.Sections() != 26 || im.Section(7).NonAir != head.NonAir {
 		t.Fatal("image header")
 	}
 	if !slices.Equal(im.HeightWords(MotionBlocking), heights) {
@@ -408,6 +485,23 @@ func TestImage(t *testing.T) {
 		if !slices.Equal(cells[:], want[i][1]) {
 			t.Fatalf("biomes of section %d", i)
 		}
+	}
+}
+
+func TestImageWithUnfinishedLight(t *testing.T) {
+	w, _ := testWorld(t, 24)
+	c := addColumn(t, w, 0, 0)
+	c.Relit()
+	if !NewImage(c, nil).LightValid {
+		t.Error("finished light is not valid")
+	}
+	c.Set(1, 2, 3, crop)
+	if !NewImage(c, nil).LightValid {
+		t.Error("a block without influence on light made it invalid")
+	}
+	c.Set(1, 2, 3, torch)
+	if NewImage(c, nil).LightValid {
+		t.Error("light is valid before a new torch shines")
 	}
 }
 

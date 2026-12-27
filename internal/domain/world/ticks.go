@@ -18,7 +18,7 @@ type tickKey struct {
 	target registry.ID
 }
 
-// TickQueue runs scheduled block or fluid ticks in the order vanilla runs them.
+// TickQueue runs scheduled block or fluid ticks in the order vanilla runs them. Only the tick goroutine may use it.
 type TickQueue struct {
 	world *World
 	kind  uint8
@@ -194,7 +194,7 @@ func (q *TickQueue) collect(limit int, active func(*Column) bool) {
 	now := q.world.Time
 	q.runs, q.heads = q.runs[:0], q.heads[:0]
 	for _, d := range q.due {
-		if d.at <= now && active(d.col) {
+		if d.at <= now && d.col.Status == Full && active(d.col) {
 			q.runs = append(q.runs, tickRun{col: d.col})
 		}
 	}
@@ -225,6 +225,9 @@ func (q *TickQueue) collect(limit int, active func(*Column) bool) {
 
 // cut removes the ticks that were taken.
 func (r *tickRun) cut(q *TickQueue) {
+	if r.taken == 0 {
+		return
+	}
 	list := r.col.tickList(q.kind)
 	if set := r.col.queued[q.kind]; set != nil {
 		for _, t := range (*list)[:r.taken] {
