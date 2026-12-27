@@ -296,20 +296,9 @@ func (r *shieldDecoration) craft(b *Book, g *Grid) item.Stack {
 		if v, ok := b.Items.Get(s, b.Items.Types.BannerPatterns); ok {
 			out = b.Items.With(out, b.Items.Types.BannerPatterns, v)
 		}
-		out = b.Items.With(out, b.Items.Types.BaseColor, b.bannerColor(s))
+		out = b.Items.With(out, b.Items.Types.BaseColor, b.Items.BlockColor(s))
 	}
 	return out
-}
-
-// bannerColor names the colour a banner has below its patterns.
-func (b *Book) bannerColor(s item.Stack) string {
-	name := string(b.Items.Name("minecraft:item", s.Item))
-	for color := range colors {
-		if name == "minecraft:"+color+"_banner" {
-			return color
-		}
-	}
-	return "white"
 }
 
 type decoratedPot struct {

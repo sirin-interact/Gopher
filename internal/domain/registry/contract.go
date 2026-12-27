@@ -26,7 +26,9 @@ type Registry struct {
 	Keys   []key.Key
 	ByKey  map[key.Key]ID
 	Synced bool
-	Values []*nbt.Compound // nil for built-in registries
+	Values []*nbt.Compound // nil for built-in registries; an entry is nil when it is not synced or not a compound
+	Wire   [][]byte        // network NBT by id, sent unchanged; nil for registries that are not synced
+	Custom []bool          // entries a datapack added or changed, unknown to clients; nil when there are none
 }
 
 type Property struct {
@@ -44,6 +46,7 @@ type Block struct {
 	Item, Entity                ID
 	Resistance, Friction, Speed float32
 	Jump, Bounce, FallReduction float32
+	FallDamage                  float32 // multiplier
 	XPMin, XPMax                int32
 	Loot                        key.Key
 	Offset                      uint8
@@ -66,6 +69,7 @@ const (
 	OutlineOffset
 	CollisionOffset
 	ContextCollision
+	ShapesLight // light is blocked by the faces of the occlusion shape
 )
 
 type StateInfo struct {
@@ -74,6 +78,7 @@ type StateInfo struct {
 	Hardness                                               float32
 	Light, Dampening                                       uint8
 	Push, MapColor, Instrument                             uint8
+	Heightmaps                                             uint8  // bit per heightmap type id that counts the state
 	Collision, Outline, Occlusion, Support, Interact, View uint16 // index into Data.Shapes
 	Sturdy                                                 uint32 // bit face*3+type
 	Fluid                                                  uint16 // index into Data.Fluids
@@ -97,6 +102,9 @@ type Component struct {
 type Item struct {
 	Key              key.Key
 	Block, Remainder ID
+	Entity           ID     // placed by boats, minecarts and spawn eggs
+	Dye              ID     // index into Enums["DyeColor"]
+	Transformer      string // Transform.Tool
 	Components       []Component
 }
 
@@ -115,45 +123,34 @@ type EntityType struct {
 	TrackRange, Interval int32
 	Fields               []MetaField // sorted by index, inherited fields included
 	Attributes           map[ID]float64
+	Immune               []ID // blocks that do not hurt it, sorted
 	FireImmune, Summon   bool
 }
 
-// Fuel is an item that burns. Fast is for smokers and blast furnaces.
-type Fuel struct {
-	Item             ID
-	Ticks, FastTicks int32
-	Speed, FastSpeed float32
-}
-
-type BrewFuel struct {
-	Item  ID
-	Uses  int32
-	Speed float32
-}
-
-// Brew turns one bottle into another.
-type Brew struct {
-	Input, Reagent, Output  ID
-	Potion, ResultingPotion ID // None: any, and unchanged
-}
-
-// Data is built once at start and never changes afterwards. Everything may read it without locks.
+// Data is built once at start and never changes afterwards. Everything may read it without locks, nothing may write to it.
 type Data struct {
-	Version   Version
-	Blocks    []Block
-	States    []StateInfo
-	Shapes    [][]geom.AABB
-	Fluids    []FluidState
-	Items     []Item
-	Entities  []EntityType
-	Fuels     []Fuel
-	BrewFuels []BrewFuel
-	Brews     []Brew // empty when the version keeps brewing in recipe files
-	Reg       map[key.Key]*Registry
-	Tags      map[key.Key]map[key.Key][]ID // registry, tag, sorted ids
-	Enums     map[string][]string          // wire enum name, constant names by ordinal
-	Files     func(path string) ([]byte, bool)
-	StateBits uint8
-	BiomeBits uint8
-	BiomeSize int // entries per section: 64 or 4096
+	Version      Version
+	Blocks       []Block
+	States       []StateInfo
+	Shapes       [][]geom.AABB
+	Fluids       []FluidState
+	Items        []Item
+	Entities     []EntityType
+	Reg          map[key.Key]*Registry
+	Tags         map[key.Key]map[key.Key][]ID // registry, tag, sorted ids
+	Enums        map[string][]string          // wire enum name, constant names by ordinal
+	Packets      map[string][]string          // "play.clientbound", packet names by id
+	Sounds       []BlockSound                 // StateInfo.Sound
+	Spawns       [][]ID                       // StateInfo.SpawnRule, sorted entity types that may spawn there
+	Fuels        []Fuel                       // sorted by item
+	Composts     []Compost                    // sorted by item
+	BrewingFuels []BrewingFuel                // sorted by item
+	Brewing      []Brewing                    // sorted by container, potion and reagent
+	Transforms   []Transform                  // the first one of a tool that has the block wins
+	Dispense     []Dispense                   // by item id
+	Files        func(path string) ([]byte, bool)
+	Dir          func(prefix string) []string // sorted paths known to Files
+	StateBits    uint8
+	BiomeBits    uint8
+	BiomeSize    int // entries per section: 64 or 4096
 }

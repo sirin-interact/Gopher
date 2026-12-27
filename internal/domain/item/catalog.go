@@ -80,32 +80,16 @@ func componentName(field string) string {
 }
 
 // ID returns the id of an entry, or None.
-func (c *Catalog) ID(reg, name key.Key) registry.ID {
-	if r := c.Data.Reg[reg]; r != nil {
-		if id, ok := r.ByKey[name]; ok {
-			return id
-		}
-	}
-	return registry.None
-}
+func (c *Catalog) ID(reg, name key.Key) registry.ID { return c.Data.ID(reg, name) }
 
 // Name returns the key of an entry, or "" when the registry has no such id.
-func (c *Catalog) Name(reg key.Key, id registry.ID) key.Key {
-	r := c.Data.Reg[reg]
-	if r == nil || id < 0 || int(id) >= len(r.Keys) {
-		return ""
-	}
-	return r.Keys[id]
-}
+func (c *Catalog) Name(reg key.Key, id registry.ID) key.Key { return c.Data.Reg[reg].Key(id) }
 
 // Item returns the id of an item, or None.
 func (c *Catalog) Item(name key.Key) registry.ID { return c.ID(itemRegistry, name) }
 
 // Tagged reports whether an entry carries a tag.
-func (c *Catalog) Tagged(reg, tag key.Key, id registry.ID) bool {
-	_, ok := slices.BinarySearch(c.Data.Tags[reg][tag], id)
-	return ok
-}
+func (c *Catalog) Tagged(reg, tag key.Key, id registry.ID) bool { return c.Data.Tagged(reg, tag, id) }
 
 // Entries returns the ids behind a name or a "#tag". It is false when there is no such entry or tag.
 func (c *Catalog) Entries(reg key.Key, name string) ([]registry.ID, bool) {
@@ -280,16 +264,30 @@ func (c *Catalog) EquipmentSlot(s Stack) string {
 
 // Color names the dye colour of a dye, or returns "".
 func (c *Catalog) Color(s Stack) string {
-	if v, ok := c.Get(s, c.Types.Dye); ok || c.Types.Dye != registry.None {
+	if c.Types.Dye != registry.None {
+		v, _ := c.Get(s, c.Types.Dye)
 		name, _ := v.(string)
 		return name
 	}
-	if name, ok := strings.CutSuffix(string(c.Name(itemRegistry, s.Item)), "_dye"); ok && !s.Empty() {
-		if name = strings.TrimPrefix(name, "minecraft:"); slices.Contains(c.Data.Enums["DyeColor"], name) {
-			return name
+	if names := c.Data.Enums["DyeColor"]; !s.Empty() && c.known(s.Item) {
+		if dye := c.Data.Items[s.Item].Dye; dye >= 0 && int(dye) < len(names) {
+			return names[dye]
 		}
 	}
 	return ""
+}
+
+// BlockColor names the colour of the block s places, for banners and the like, or returns "".
+func (c *Catalog) BlockColor(s Stack) string {
+	if s.Empty() || !c.known(s.Item) {
+		return ""
+	}
+	block := c.Data.Items[s.Item].Block
+	if block < 0 || int(block) >= len(c.Data.Blocks) {
+		return ""
+	}
+	name, _ := c.Data.Blocks[block].Extra["color"].(string)
+	return name
 }
 
 // PlainName returns the custom name of s without formatting.

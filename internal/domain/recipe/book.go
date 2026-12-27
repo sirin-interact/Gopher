@@ -77,8 +77,6 @@ type Book struct {
 	smithing   []Smithing
 	brews      map[registry.ID][]brew // by reagent
 	bottles    Ingredient
-	fuels      map[registry.ID]registry.Fuel
-	brewFuels  map[registry.ID]registry.BrewFuel
 	brewsFiled bool
 }
 
@@ -88,7 +86,6 @@ func Load(c *item.Catalog, enchantments *enchant.Table, paths []string) (*Book, 
 	b := &Book{
 		Items: c, Enchantments: enchantments,
 		byItem: map[registry.ID][]*Entry{}, brews: map[registry.ID][]brew{},
-		fuels: map[registry.ID]registry.Fuel{}, brewFuels: map[registry.ID]registry.BrewFuel{},
 	}
 	for i := range b.cooking {
 		b.cooking[i] = map[registry.ID]*Cooking{}
@@ -111,7 +108,7 @@ func Load(c *item.Catalog, enchantments *enchant.Table, paths []string) (*Book, 
 		}
 	}
 	b.index()
-	b.addTables()
+	b.addBrewing()
 	return b, errors.Join(problems...)
 }
 
@@ -137,22 +134,16 @@ func (b *Book) index() {
 	}
 }
 
-func (b *Book) addTables() {
-	d := b.Items.Data
-	for _, f := range d.Fuels {
-		b.fuels[f.Item] = f
-	}
-	for _, f := range d.BrewFuels {
-		b.brewFuels[f.Item] = f
-	}
+// addBrewing files the brewing table of versions that have no brewing recipes.
+func (b *Book) addBrewing() {
 	if !b.brewsFiled {
-		for _, r := range d.Brews {
-			row := brew{input: r.Input, output: item.Stack{Item: r.Output, Count: 1}, keep: r.ResultingPotion == registry.None}
+		for _, r := range b.Items.Data.Brewing {
+			row := brew{input: r.Container, output: item.Stack{Item: r.Result, Count: 1}, keep: r.ResultPotion == registry.None}
 			if r.Potion != registry.None {
 				row.potion = string(b.Items.Name("minecraft:potion", r.Potion))
 			}
 			if !row.keep {
-				row.output = b.withPotion(row.output, string(b.Items.Name("minecraft:potion", r.ResultingPotion)))
+				row.output = b.withPotion(row.output, string(b.Items.Name("minecraft:potion", r.ResultPotion)))
 			}
 			b.brews[r.Reagent] = append(b.brews[r.Reagent], row)
 		}
@@ -251,13 +242,17 @@ func (b *Book) FitsSmithing(slot int, s item.Stack) bool {
 func (r *Smithing) slot(n int) Ingredient { return [...]Ingredient{r.Template, r.Base, r.Addition}[n] }
 
 func (b *Book) Fuel(s item.Stack) (registry.Fuel, bool) {
-	f, ok := b.fuels[s.Item]
-	return f, ok && !s.Empty()
+	if s.Empty() {
+		return registry.Fuel{}, false
+	}
+	return b.Items.Data.Fuel(s.Item)
 }
 
-func (b *Book) BrewFuel(s item.Stack) (registry.BrewFuel, bool) {
-	f, ok := b.brewFuels[s.Item]
-	return f, ok && !s.Empty()
+func (b *Book) BrewingFuel(s item.Stack) (registry.BrewingFuel, bool) {
+	if s.Empty() {
+		return registry.BrewingFuel{}, false
+	}
+	return b.Items.Data.BrewingFuel(s.Item)
 }
 
 // Reagent reports whether s can go on top of a brewing stand.

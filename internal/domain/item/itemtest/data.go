@@ -44,7 +44,7 @@ func Data(specs ...Spec) *registry.Data {
 	}
 	items := addRegistry(d, "minecraft:item", names)
 	for i, s := range specs {
-		it := registry.Item{Key: items.Keys[i], Block: registry.None, Remainder: registry.None}
+		it := registry.Item{Key: items.Keys[i], Block: registry.None, Remainder: registry.None, Dye: registry.None}
 		if s.Remainder != "" {
 			it.Remainder = items.ByKey[key.MC(s.Remainder)]
 		}

@@ -3,6 +3,7 @@ package itemtest
 
 import (
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"math"
 	"os"
@@ -246,9 +247,9 @@ func (p *Pack) registries() {
 func (p *Pack) items() {
 	types, wire := p.Numbers("component_value", "type"), p.bytes("component_value", "wire")
 	names, remainders := p.Strings("item", "name"), p.Numbers("item", "craft_remainder")
-	blocks, components := p.Numbers("item", "block"), p.lists("item", "components")
+	blocks, components, dyes := p.Numbers("item", "block"), p.lists("item", "components"), p.Numbers("item", "dye")
 	for i, name := range names {
-		it := registry.Item{Key: key.Key(full(name)), Block: registry.ID(blocks[i]) - 1, Remainder: registry.ID(remainders[i]) - 1}
+		it := registry.Item{Key: key.Key(full(name)), Block: registry.ID(blocks[i]) - 1, Remainder: registry.ID(remainders[i]) - 1, Dye: registry.ID(dyes[i]) - 1}
 		for _, row := range components[i] {
 			it.Components = append(it.Components, registry.Component{Type: registry.ID(types[int(row)]), Wire: wire[int(row)]})
 		}
@@ -258,10 +259,16 @@ func (p *Pack) items() {
 	names, items := p.Strings("block", "name"), p.Numbers("block", "item")
 	first, count, standard := p.Numbers("block", "first_state"), p.Numbers("block", "state_count"), p.Numbers("block", "default_state")
 	classes, loot, properties := p.lists("block", "classes"), p.Strings("block", "loot_table"), p.lists("block", "properties")
+	extra := p.Strings("block", "extra")
 	for i, name := range names {
 		b := registry.Block{
 			Key: key.Key(full(name)), Class: p.names[int(classes[i][0])], First: registry.State(first[i]),
 			Default: registry.State(standard[i]), Item: registry.ID(items[i]), Loot: key.Key(full(loot[i])),
+		}
+		if extra[i] != "" {
+			if err := json.Unmarshal([]byte(extra[i]), &b.Extra); err != nil {
+				panic(fmt.Sprintf("block %s: %v", name, err))
+			}
 		}
 		stride := int32(count[i])
 		for _, row := range properties[i] {
@@ -290,16 +297,18 @@ func (p *Pack) rules() {
 	}
 	uses, speed := p.Numbers("brewing_fuel", "uses"), p.Numbers("brewing_fuel", "speed")
 	for i, id := range p.Numbers("brewing_fuel", "item") {
-		p.BrewFuels = append(p.BrewFuels, registry.BrewFuel{Item: registry.ID(id), Uses: int32(uses[i]), Speed: float32(speed[i])})
+		p.BrewingFuels = append(p.BrewingFuels, registry.BrewingFuel{Item: registry.ID(id), Uses: int32(uses[i]), Speed: float32(speed[i])})
 	}
 	potion, reagent := p.Numbers("brewing", "potion"), p.Numbers("brewing", "reagent")
 	output, result := p.Numbers("brewing", "result_container"), p.Numbers("brewing", "result_potion")
 	for i, id := range p.Numbers("brewing", "container") {
-		p.Brews = append(p.Brews, registry.Brew{
-			Input: registry.ID(id), Reagent: registry.ID(reagent[i]), Output: registry.ID(output[i]),
-			Potion: registry.ID(potion[i]) - 1, ResultingPotion: registry.ID(result[i]) - 1,
+		p.Brewing = append(p.Brewing, registry.Brewing{
+			Container: registry.ID(id), Reagent: registry.ID(reagent[i]), Result: registry.ID(output[i]),
+			Potion: registry.ID(potion[i]) - 1, ResultPotion: registry.ID(result[i]) - 1,
 		})
 	}
+	slices.SortFunc(p.Fuels, func(a, b registry.Fuel) int { return int(a.Item - b.Item) })
+	slices.SortFunc(p.BrewingFuels, func(a, b registry.BrewingFuel) int { return int(a.Item - b.Item) })
 }
 
 func readBundle(path string) (map[string][]byte, error) {

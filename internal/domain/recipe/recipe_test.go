@@ -202,18 +202,18 @@ func TestPackRecipes(t *testing.T) {
 				t.Errorf("%s makes %+v by %+v, want %+v", e.Name, got.Item, got.Recipe, want)
 			}
 		}
-		for _, r := range p.Brews {
-			in := item.Stack{Item: r.Input, Count: 1}
+		for _, r := range p.Brewing {
+			in := item.Stack{Item: r.Container, Count: 1}
 			potion, result := "minecraft:awkward", "minecraft:awkward"
 			if r.Potion != registry.None {
 				potion, result = string(p.Reg["minecraft:potion"].Keys[r.Potion]), ""
 			}
-			if r.ResultingPotion != registry.None {
-				result = string(p.Reg["minecraft:potion"].Keys[r.ResultingPotion])
+			if r.ResultPotion != registry.None {
+				result = string(p.Reg["minecraft:potion"].Keys[r.ResultPotion])
 			}
 			got, ok := b.Brew(b.withPotion(in, potion), item.Stack{Item: r.Reagent, Count: 1})
-			if !ok || got.Item != r.Output || result != "" && b.Potion(got) != result {
-				t.Errorf("brewing %s of %s: %+v %v", potion, p.Items[r.Input].Key, got, ok)
+			if !ok || got.Item != r.Result || result != "" && b.Potion(got) != result {
+				t.Errorf("brewing %s of %s: %+v %v", potion, p.Items[r.Container].Key, got, ok)
 			}
 		}
 		sets := b.Sets()
