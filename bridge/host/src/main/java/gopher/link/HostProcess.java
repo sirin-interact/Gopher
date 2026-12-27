@@ -1,0 +1,223 @@
+package gopher.link;
+
+import gopher.boot.Exit;
+import gopher.boot.HostModule;
+import gopher.boot.HostRuntime;
+import gopher.boot.launch.ApiLoader;
+import gopher.boot.log.LogOutput;
+import gopher.boot.log.Logging;
+import gopher.command.TreeNode;
+import gopher.gen.Calls;
+import gopher.gen.Core;
+import gopher.gen.EntityInfo;
+import gopher.gen.Layout;
+import gopher.gen.Link;
+import gopher.gen.Node;
+import gopher.gen.PlayerInfo;
+import gopher.gen.Port;
+import gopher.gen.Why;
+import gopher.gen.WorldInfo;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Path;
+import java.util.HexFormat;
+import java.util.List;
+import org.bukkit.entity.Player;
+
+/** The process of the plugin host: connects to the core and runs its calls until the core lets go. */
+public final class HostProcess implements Calls {
+    static final String FRAMED_LOG = "gopher.log.framed";
+    private static final String REGION = "GOPHER_REGION";
+    private static final String DOOR = "GOPHER_DOOR";
+    private static final String TOKEN = "GOPHER_TOKEN";
+    private static final String PLUGIN_FOLDER = "plugins";
+    private static final long SERVER_STACK = 16L << 20;
+
+    private static volatile boolean disabled;
+
+    private final HostRuntime runtime;
+    private final LiveObjects live;
+    private final Region region;
+    private final MainPort main;
+    private final AsyncPort async;
+    private final Thread serverThread = Thread.currentThread();
+
+    /** Entered through the launcher, inside the loader that also defines the API. */
+    public static void main(ApiLoader loader) {
+        InputStream lifeline = System.in;
+        Logging.install(new LogOutput(Boolean.getBoolean(FRAMED_LOG)));
+        Signals.ignore();
+        Thread watch = new Thread(() -> awaitEnd(lifeline), "Lifeline");
+        watch.setDaemon(true);
+        watch.start();
+        Thread server = new Thread(null, () -> run(loader), "Server thread", SERVER_STACK);
+        server.setContextClassLoader(loader);
+        server.start();
+    }
+
+    /** The core closes our input to end us. When that comes unasked, the core is gone. */
+    private static void awaitEnd(InputStream lifeline) {
+        try {
+            while (lifeline.read() >= 0) {
+                continue;
+            }
+        } catch (IOException e) {
+            assert !disabled : e;
+        }
+        if (disabled) {
+            Exit.orderly(0);
+        }
+        Runtime.getRuntime().halt(Exit.CORE_LOST);
+    }
+
+    private static void run(ApiLoader loader) {
+        HostProcess host;
+        try {
+            Region region = Region.map(Path.of(environment(REGION)));
+            String door = environment(DOOR);
+            byte[] token = HexFormat.of().parseHex(environment(TOKEN));
+            host = new HostProcess(new HostRuntime(loader), region,
+                    Doorbell.connect(door, token, Layout.MAIN_CHANNEL),
+                    Doorbell.connect(door, token, Layout.ASYNC_CHANNEL));
+        } catch (IOException | RuntimeException e) {
+            Exit.now(Exit.FAILED_START, "The plugin host cannot start", e);
+            return;
+        }
+        try {
+            host.main.serve();
+        } catch (IOException | RuntimeException | Error e) {
+            lost(Exit.CORE_LOST, "The connection to the core ended", e);
+        }
+    }
+
+    private static String environment(String name) {
+        String value = System.getenv(name);
+        if (value == null) {
+            throw new IllegalStateException(name + " is not set. Only the Gopher server can start this program.");
+        }
+        return value;
+    }
+
+    HostProcess(HostRuntime runtime, Region region, Doorbell mainDoor, Doorbell asyncDoor) {
+        this.runtime = runtime;
+        this.region = region;
+        live = liveObjects(runtime.modules());
+        main = new MainPort(region, mainDoor, this, live::event, HostProcess::lost);
+        async = new AsyncPort(region, asyncDoor, live::event, ThreadDump::log, HostProcess::lost);
+    }
+
+    /** Once the plugins are disabled, the core may hang up at any time. */
+    private static void lost(int exitCode, String reason, Throwable cause) {
+        if (!disabled) {
+            Exit.now(exitCode, reason, cause);
+        }
+    }
+
+    private static LiveObjects liveObjects(List<HostModule> modules) {
+        for (HostModule module : modules) {
+            if (module instanceof LiveObjects live) {
+                return live;
+            }
+        }
+        throw new IllegalStateException("no module of this plugin host supplies worlds and players");
+    }
+
+    MainPort mainPort() {
+        return main;
+    }
+
+    private Port port(int thread) {
+        if (Thread.currentThread() == serverThread) {
+            main.out.reset();
+            return main;
+        }
+        if (thread == Link.MAIN) {
+            throw new IllegalStateException("This may only be done on the server thread, not on "
+                    + Thread.currentThread().getName());
+        }
+        return async.open();
+    }
+
+    @Override
+    public void boot(byte[] data, String dir, String version) {
+        Path folder = Path.of(dir).toAbsolutePath().normalize();
+        live.connect(new Core(this::port), region);
+        runtime.boot(data, folder, folder.resolve(PLUGIN_FOLDER), version);
+        runtime.plugins().activity().sendTo((plugin, since, depth) ->
+                region.busyWith(plugin, main.current(), since, depth));
+        runtime.plugins().subscriptions().sendTo(region::wanted);
+    }
+
+    @Override
+    public List<String> load() {
+        return runtime.load();
+    }
+
+    @Override
+    public void enable(boolean postWorld) {
+        runtime.enable(postWorld);
+    }
+
+    @Override
+    public void heartbeat(long tick) {
+        region.heartbeat(tick);
+        runtime.heartbeat(tick);
+    }
+
+    @Override
+    public void disable() {
+        disabled = true;
+        runtime.disable();
+        async.stop();
+    }
+
+    @Override
+    public boolean command(int sender, String line) {
+        return runtime.commands().execute(live.sender(sender), line);
+    }
+
+    @Override
+    public List<String> complete(int sender, String line) {
+        return runtime.commands().complete(live.sender(sender), line);
+    }
+
+    @Override
+    public List<Node> tree(int player) {
+        return runtime.commands().tree((Player) live.sender(player)).stream().map(HostProcess::node).toList();
+    }
+
+    private static Node node(TreeNode node) {
+        return new Node(node.kind(), node.name(), node.flags(), node.children().stream().mapToInt(i -> i).toArray(),
+                node.redirect(), node.parser(), node.minimum(), node.maximum(), node.option(), node.literals());
+    }
+
+    @Override
+    public void worldAdded(WorldInfo info) {
+        live.worldAdded(info);
+    }
+
+    @Override
+    public void worldRemoved(int world) {
+        live.worldRemoved(world);
+    }
+
+    @Override
+    public void playerAdded(PlayerInfo info) {
+        live.playerAdded(info);
+    }
+
+    @Override
+    public void entityGone(int entity, Why why, EntityInfo last) {
+        live.entityGone(entity, why, last);
+    }
+
+    @Override
+    public void done(long token, boolean ok) {
+        live.done(token, ok);
+    }
+
+    @Override
+    public void dump() {
+        ThreadDump.log();
+    }
+}
