@@ -26,6 +26,7 @@ import java.lang.foreign.Arena;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -107,6 +108,9 @@ class PortTest {
 
         @Override
         public void dump() {}
+
+        @Override
+        public void opChanged(UUID player, boolean op) {}
     }
 
     private void start(long spinNanos) throws IOException, InterruptedException {
