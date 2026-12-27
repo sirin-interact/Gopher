@@ -1,0 +1,70 @@
+package plugapi
+
+import (
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/item/itemtest"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+func loadPack(pack, bundle string) (*registry.Data, error) {
+	return versionpack.Load(versionpack.Options{Pack: pack, Bundle: bundle})
+}
+
+// TestNamesInEveryVersion looks up everything that the API finds by its name in the real versions.
+func TestNamesInEveryVersion(t *testing.T) {
+	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {
+		items, err := item.NewCatalog(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		beings, err := entities.New(entities.Env{Data: d, Items: items})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := New(Options{Data: d})
+		a.Attach(Game{Entities: beings, Items: items})
+		k := a.known
+		for name, slot := range map[string]entity.Slot{"flags": k.flags, "name": k.name, "nameShown": k.nameShown, "silent": k.silent, "noGravity": k.noGravity,
+			"frozen": k.frozen, "orb": k.orb} {
+			if slot == entity.NoSlot {
+				t.Errorf("no field for %s", name)
+			}
+		}
+		if k.maxHealth == registry.None || k.sleeping == 0 {
+			t.Error("no health or no sleep")
+		}
+		about := func(name string) kind { return k.kinds[beings.Types.ID(key.MC(name))] }
+		if x := about("wolf"); !x.living || x.hand == entity.NoSlot || x.arrows == entity.NoSlot || x.stingers == entity.NoSlot || x.mob == entity.NoSlot ||
+			x.tame == entity.NoSlot || x.baby == entity.NoSlot {
+			t.Errorf("wolf %+v", x)
+		}
+		for _, name := range []string{"zombie", "piglin", "zoglin"} {
+			if about(name).baby == entity.NoSlot {
+				t.Errorf("a %s has no childhood", name)
+			}
+		}
+		for _, name := range []string{"item", "item_frame", "snowball"} {
+			if x := about(name); x.living || x.item == entity.NoSlot {
+				t.Errorf("%s %+v", name, x)
+			}
+		}
+		for _, name := range d.Reg[menuRegistry].Keys {
+			if menus[name].slots == 0 {
+				t.Errorf("nothing is known about the menu %s", name)
+			}
+		}
+		for id, name := range d.Reg["minecraft:damage_type"].Keys {
+			cause := a.causeOf(&entities.Source{Type: registry.ID(id)})
+			// The plugin API has no constant that fits the second one.
+			if cause == customDamage && name != "minecraft:generic" && name != "minecraft:sulfur_cube_hot" {
+				t.Errorf("damage by %s has no cause", name)
+			}
+		}
+	})
+}
