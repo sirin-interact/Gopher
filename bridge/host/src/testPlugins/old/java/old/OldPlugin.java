@@ -98,6 +98,9 @@ public final class OldPlugin extends JavaPlugin {
         check("material by old name", "WHITE_WOOL", () -> Material.getMaterial("WOOL"));
         check("material identity", "true", () -> new ItemStack(Material.STONE).getType() == Material.STONE);
         check("material id", "1", () -> Material.STONE.getId());
+        check("material id shared by two old names", "61 73", () ->
+                Material.FURNACE.getId() + " " + Material.REDSTONE_ORE.getId());
+        check("material that was forgotten", "DIRT_PATH", () -> Material.GRASS_PATH);
         check("material by id", "WHITE_WOOL", () -> Material.getMaterial(35));
         check("material data", "RED_WOOL", () -> new MaterialData(Material.WOOL, (byte) 14).toItemStack(1).getType());
         check("sound name", "ENTITY_PLAYER_LEVELUP", () -> Sound.ENTITY_PLAYER_LEVELUP.name());

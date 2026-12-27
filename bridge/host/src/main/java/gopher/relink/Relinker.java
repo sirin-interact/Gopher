@@ -77,6 +77,7 @@ public final class Relinker {
     private static final MethodTypeDesc CONVERSION = MethodTypeDesc.of(CD_Object, CD_Object, CD_Class);
 
     private final ClassIndex index;
+    private final Path jar;
     private final ApiNames names;
     private final boolean legacy;
     private final LinkReport report;
@@ -89,10 +90,11 @@ public final class Relinker {
     /** Scans the jar. Plugins from before 1.13 have no API version and mean the old materials. */
     public Relinker(ClassIndex index, Path jar, boolean legacy, Logger logger) {
         this.index = index;
+        this.jar = jar;
         this.legacy = legacy;
         this.logger = logger;
         names = new ApiNames(index);
-        report = scan(jar);
+        report = scan();
     }
 
     public LinkReport report() {
@@ -114,7 +116,7 @@ public final class Relinker {
                         }
                     }));
             return report.formerEnumSets() ? ConstantPool.renameType(rewritten, ENUM_SET, FORMER_SET) : rewritten;
-        } catch (IllegalArgumentException | IllegalStateException e) {
+        } catch (RuntimeException e) {
             logger.log(Level.WARNING, "Cannot adapt " + path + " to this API, using it as it is", e);
             return classFile;
         }
@@ -135,14 +137,17 @@ public final class Relinker {
 
     private ClassFile writer() {
         return ClassFile.of(ClassFile.StackMapsOption.STACK_MAPS_WHEN_REQUIRED,
-                ClassFile.ClassHierarchyResolverOption.of(new Hierarchy()));
+                ClassFile.ClassHierarchyResolverOption.of(new Hierarchy().cached()));
     }
 
+    /** New stack maps name the common supertype of what meets after a branch, also for types of the plugin itself. */
     private final class Hierarchy implements ClassHierarchyResolver {
         @Override
         public ClassHierarchyInfo getClassInfo(ClassDesc type) {
             String descriptor = type.descriptorString();
-            ClassInfo info = index.find(descriptor.substring(1, descriptor.length() - 1));
+            String name = descriptor.substring(1, descriptor.length() - 1);
+            ClassInfo info = index.find(name);
+            info = info == null ? ownClass(name) : info;
             if (info == null) {
                 return ClassHierarchyInfo.ofClass(CD_Object);
             }
@@ -151,6 +156,20 @@ public final class Relinker {
             }
             return ClassHierarchyInfo.ofClass(
                     info.superName() == null ? null : ClassDesc.ofInternalName(info.superName()));
+        }
+
+        private ClassInfo ownClass(String name) {
+            try (JarFile file = new JarFile(jar.toFile(), false)) {
+                JarEntry entry = file.getJarEntry(name + CLASS_SUFFIX);
+                if (entry == null) {
+                    return null;
+                }
+                try (InputStream in = file.getInputStream(entry)) {
+                    return ClassInfo.parse(in.readAllBytes());
+                }
+            } catch (IOException e) {
+                throw new IllegalStateException("reading " + name + " of " + jar.getFileName(), e);
+            }
         }
     }
 
@@ -249,8 +268,9 @@ public final class Relinker {
         }
     }
 
-    private LinkReport scan(Path jar) {
-        try (JarFile file = new JarFile(jar.toFile())) {
+    /** Signatures are for the class loader to check. */
+    private LinkReport scan() {
+        try (JarFile file = new JarFile(jar.toFile(), false)) {
             Set<String> own = new HashSet<>();
             for (JarEntry entry : Collections.list(file.entries())) {
                 String path = entry.getName();
@@ -262,7 +282,7 @@ public final class Relinker {
             for (String name : own) {
                 try (InputStream in = file.getInputStream(file.getJarEntry(name + CLASS_SUFFIX))) {
                     scan.add(name + CLASS_SUFFIX, ClassFile.of().parse(in.readAllBytes()));
-                } catch (IllegalArgumentException | IOException e) {
+                } catch (RuntimeException | IOException e) {
                     logger.log(Level.FINE, "Cannot read " + name + " of " + jar.getFileName(), e);
                 }
             }

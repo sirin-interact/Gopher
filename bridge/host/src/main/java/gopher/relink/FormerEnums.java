@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.List;
 import org.bukkit.util.OldEnum;
 
 /**
@@ -68,6 +69,9 @@ public final class FormerEnums {
     }
 
     static Collection<Object> constants(Class<?> type) {
+        if (type.isEnum()) {
+            return List.of(type.getEnumConstants());
+        }
         try {
             return Arrays.asList((Object[]) type.getMethod("values").invoke(null));
         } catch (ReflectiveOperationException e) {
