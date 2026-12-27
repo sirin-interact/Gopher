@@ -141,19 +141,19 @@ func (s *session) lose(err error) error {
 
 // report kills what is left of the host and logs the loss together with the reason the system gives.
 func (s *session) report(err error) {
-	if s.child == nil {
-		s.log.Error("plugin host lost", "error", err)
-		return
+	during, exit := s.where(), "unknown"
+	if s.child != nil {
+		select {
+		case <-s.child.Done():
+		case <-time.After(200 * time.Millisecond):
+		}
+		if killErr := s.child.Kill(); killErr != nil {
+			err = errors.Join(err, killErr)
+		} else {
+			exit = s.child.Exit().String()
+		}
 	}
-	select {
-	case <-s.child.Done():
-	case <-time.After(200 * time.Millisecond):
-	}
-	if killErr := s.child.Kill(); killErr != nil {
-		s.log.Error("plugin host does not end", "error", killErr)
-		return
-	}
-	s.log.Error("plugin host lost", "error", err, "exit", s.child.Exit(), "during", s.where())
+	s.log.Error("plugin host lost", "error", err, "exit", exit, "during", during)
 }
 
 // close ends the host and waits until no goroutine of the session is left. Tick goroutine only.

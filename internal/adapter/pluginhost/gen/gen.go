@@ -1728,21 +1728,38 @@ func opServerStop(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	return err
 }
 
+const (
+	CallBoot         uint16 = 1
+	CallLoad         uint16 = 2
+	CallEnable       uint16 = 3
+	CallHeartbeat    uint16 = 4
+	CallDisable      uint16 = 5
+	CallCommand      uint16 = 6
+	CallComplete     uint16 = 7
+	CallTree         uint16 = 8
+	CallWorldAdded   uint16 = 9
+	CallWorldRemoved uint16 = 10
+	CallPlayerAdded  uint16 = 11
+	CallEntityGone   uint16 = 12
+	CallDone         uint16 = 13
+	CallDump         uint16 = 14
+)
+
 var calls = map[uint16]string{
-	1:  "boot",
-	2:  "load",
-	3:  "enable",
-	4:  "heartbeat",
-	5:  "disable",
-	6:  "command",
-	7:  "complete",
-	8:  "tree",
-	9:  "worldAdded",
-	10: "worldRemoved",
-	11: "playerAdded",
-	12: "entityGone",
-	13: "done",
-	14: "dump",
+	CallBoot:         "boot",
+	CallLoad:         "load",
+	CallEnable:       "enable",
+	CallHeartbeat:    "heartbeat",
+	CallDisable:      "disable",
+	CallCommand:      "command",
+	CallComplete:     "complete",
+	CallTree:         "tree",
+	CallWorldAdded:   "worldAdded",
+	CallWorldRemoved: "worldRemoved",
+	CallPlayerAdded:  "playerAdded",
+	CallEntityGone:   "entityGone",
+	CallDone:         "done",
+	CallDump:         "dump",
 }
 
 var _ plugapi.Host = Client{}
@@ -1752,7 +1769,7 @@ func (c Client) Boot(data []byte, dir string, version string) error {
 	res.Bytes(data)
 	res.Str(dir)
 	res.Str(version)
-	args, err := c.T.Call(1)
+	args, err := c.T.Call(CallBoot)
 	if err != nil {
 		return err
 	}
@@ -1761,7 +1778,7 @@ func (c Client) Boot(data []byte, dir string, version string) error {
 
 func (c Client) Load() ([]string, error) {
 	c.T.Begin()
-	args, err := c.T.Call(2)
+	args, err := c.T.Call(CallLoad)
 	if err != nil {
 		var none []string
 		return none, err
@@ -1773,7 +1790,7 @@ func (c Client) Load() ([]string, error) {
 func (c Client) Enable(postworld bool) error {
 	res := c.T.Begin()
 	res.Bool(postworld)
-	args, err := c.T.Call(3)
+	args, err := c.T.Call(CallEnable)
 	if err != nil {
 		return err
 	}
@@ -1783,7 +1800,7 @@ func (c Client) Enable(postworld bool) error {
 func (c Client) Heartbeat(tick int64) error {
 	res := c.T.Begin()
 	res.I64(tick)
-	args, err := c.T.Call(4)
+	args, err := c.T.Call(CallHeartbeat)
 	if err != nil {
 		return err
 	}
@@ -1792,7 +1809,7 @@ func (c Client) Heartbeat(tick int64) error {
 
 func (c Client) Disable() error {
 	c.T.Begin()
-	args, err := c.T.Call(5)
+	args, err := c.T.Call(CallDisable)
 	if err != nil {
 		return err
 	}
@@ -1803,7 +1820,7 @@ func (c Client) Command(sender int32, line string) (bool, error) {
 	res := c.T.Begin()
 	res.I32(sender)
 	res.Str(line)
-	args, err := c.T.Call(6)
+	args, err := c.T.Call(CallCommand)
 	if err != nil {
 		var none bool
 		return none, err
@@ -1816,7 +1833,7 @@ func (c Client) Complete(sender int32, line string) ([]string, error) {
 	res := c.T.Begin()
 	res.I32(sender)
 	res.Str(line)
-	args, err := c.T.Call(7)
+	args, err := c.T.Call(CallComplete)
 	if err != nil {
 		var none []string
 		return none, err
@@ -1828,7 +1845,7 @@ func (c Client) Complete(sender int32, line string) ([]string, error) {
 func (c Client) Tree(p int32) ([]plugapi.Node, error) {
 	res := c.T.Begin()
 	res.I32(p)
-	args, err := c.T.Call(8)
+	args, err := c.T.Call(CallTree)
 	if err != nil {
 		var none []plugapi.Node
 		return none, err
@@ -1840,7 +1857,7 @@ func (c Client) Tree(p int32) ([]plugapi.Node, error) {
 func (c Client) WorldAdded(info plugapi.WorldInfo) error {
 	res := c.T.Begin()
 	writeWorldInfo(res, info)
-	args, err := c.T.Call(9)
+	args, err := c.T.Call(CallWorldAdded)
 	if err != nil {
 		return err
 	}
@@ -1850,7 +1867,7 @@ func (c Client) WorldAdded(info plugapi.WorldInfo) error {
 func (c Client) WorldRemoved(w int32) error {
 	res := c.T.Begin()
 	res.I32(w)
-	args, err := c.T.Call(10)
+	args, err := c.T.Call(CallWorldRemoved)
 	if err != nil {
 		return err
 	}
@@ -1860,7 +1877,7 @@ func (c Client) WorldRemoved(w int32) error {
 func (c Client) PlayerAdded(info plugapi.PlayerInfo) error {
 	res := c.T.Begin()
 	writePlayerInfo(res, info)
-	return c.T.Note(11)
+	return c.T.Note(CallPlayerAdded)
 }
 
 func (c Client) EntityGone(id int32, why plugapi.Why, last plugapi.EntityInfo) error {
@@ -1868,19 +1885,19 @@ func (c Client) EntityGone(id int32, why plugapi.Why, last plugapi.EntityInfo) e
 	res.I32(id)
 	writeWhy(res, why)
 	writeEntityInfo(res, last)
-	return c.T.Note(12)
+	return c.T.Note(CallEntityGone)
 }
 
 func (c Client) Done(token int64, ok bool) error {
 	res := c.T.Begin()
 	res.I64(token)
 	res.Bool(ok)
-	return c.T.Note(13)
+	return c.T.Note(CallDone)
 }
 
 func (c Client) Dump() error {
 	c.T.Begin()
-	return c.T.Note(14)
+	return c.T.Note(CallDump)
 }
 
 var events = [111]Event{

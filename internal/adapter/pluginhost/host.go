@@ -60,8 +60,8 @@ type Host struct {
 	o        Options
 	current  atomic.Pointer[session]
 	running  atomic.Bool
-	starts   atomic.Int64
 	restarts atomic.Int64
+	loaded   bool
 	shelved  *shm.Region
 }
 
@@ -225,8 +225,16 @@ func (h *Host) Load(ctx context.Context, b port.Boot) error {
 			return err
 		}
 	}
-	if h.starts.Add(1) > 1 {
+	if h.loaded {
 		h.restarts.Add(1)
+	}
+	h.loaded = true
+	var data []byte
+	if h.o.Data != nil {
+		var err error
+		if data, err = h.o.Data(b); err != nil {
+			return fmt.Errorf("data for the plugin host: %w", err)
+		}
 	}
 	s, err := h.start(ctx, b)
 	if err != nil {
@@ -234,12 +242,6 @@ func (h *Host) Load(ctx context.Context, b port.Boot) error {
 	}
 	h.current.Store(s)
 	err = s.within(ctx, func() error {
-		var data []byte
-		if h.o.Data != nil {
-			if data, err = h.o.Data(b); err != nil {
-				return err
-			}
-		}
 		api := gen.Client{T: s.main}
 		if err := api.Boot(data, b.Dir, b.Version); err != nil {
 			return err

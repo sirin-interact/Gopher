@@ -383,10 +383,17 @@ func (s *schema) goOps(g *source) {
 }
 
 func (s *schema) goClient(g *source) {
+	g.p("const (")
+	for _, m := range s.methods {
+		if m.kind != "op" {
+			g.p("Call%s uint16 = %d", m.goName(), m.number)
+		}
+	}
+	g.p(")\n")
 	g.p("var calls = map[uint16]string{")
 	for _, m := range s.methods {
 		if m.kind != "op" {
-			g.p("%d: %q,", m.number, m.name)
+			g.p("Call%s: %q,", m.goName(), m.name)
 		}
 	}
 	g.p("}\n")
@@ -406,13 +413,13 @@ func (s *schema) goClient(g *source) {
 		}
 		switch {
 		case m.kind == "note":
-			g.p("return c.T.Note(%d)", m.number)
+			g.p("return c.T.Note(Call%s)", m.goName())
 		case m.result == nil:
-			g.p("args, err := c.T.Call(%d)", m.number)
+			g.p("args, err := c.T.Call(Call%s)", m.goName())
 			g.p("if err != nil { return err }")
 			g.p("return args.End()")
 		default:
-			g.p("args, err := c.T.Call(%d)", m.number)
+			g.p("args, err := c.T.Call(Call%s)", m.goName())
 			g.p("if err != nil {")
 			g.p("var none %s", goType(*m.result, "plugapi."))
 			g.p("return none, err")

@@ -4,13 +4,12 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/adapter/pluginhost/gen"
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost/ring"
 )
 
-const dumpNote = 14
-
 // dump asks the host for its thread stacks. It uses the async channel, because the server thread may be the one that hangs.
-func (s *session) dump() { s.async.send(ring.Header{Kind: ring.Oneway, Method: dumpNote}, nil) }
+func (s *session) dump() { s.async.send(ring.Header{Kind: ring.Oneway, Method: gen.CallDump}, nil) }
 
 // watch reports a handler that does not return and finally ends the host. Time the core spends on an op does not count,
 // nor do starting and stopping, which their callers limit.
