@@ -136,7 +136,7 @@ final class Stack {
         long v2016, v2017, v2018, v2019, v2020, v2021, v2022, v2023, v2024, v2025, v2026, v2027, v2028, v2029, v2030, v2031;
         long v2032, v2033, v2034, v2035, v2036, v2037, v2038, v2039, v2040, v2041, v2042, v2043, v2044, v2045, v2046, v2047;
         if (x == Integer.MIN_VALUE) {
-            Thread.onSpinWait();
+            x = check(x + 1);
             x = x * 3 + (x >>> 1);
             x = x * 5 + (x >>> 2);
             x = x * 7 + (x >>> 3);

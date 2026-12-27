@@ -40,15 +40,8 @@ for ((version, artifact) in paperApis) {
     serverLibraries.forEach { dependencies.add(runtimeName(version), it) }
 }
 
-val generatedCodec = file("src/gen/java")
-
 sourceSets.main {
-    java.srcDir(generatedCodec)
-}
-
-if (!generatedCodec.exists()) {
-    sourceSets.main { java.exclude("gopher/link/**") }
-    sourceSets.test { java.exclude("gopher/link/**") }
+    java.srcDir("src/gen/java")
 }
 
 configurations.testImplementation {
@@ -73,7 +66,6 @@ tasks.jar {
     archiveFileName = "gopher-host.jar"
     manifest.attributes("Main-Class" to "gopher.boot.launch.Launcher")
 }
-
 
 val testPlugins = mapOf(
     "plain" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
