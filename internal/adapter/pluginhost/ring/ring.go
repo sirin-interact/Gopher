@@ -43,6 +43,8 @@ func (h Header) word(n int) uint64 {
 	return uint64(uint32(n)) | uint64(h.Kind)<<32 | uint64(h.Flags)<<40 | uint64(h.Method)<<48
 }
 
+// end is one side of a ring. A side that writes one of the counters or flags and then reads one of the other side uses Swap
+// instead of Store, because the race detector makes Store on mapped memory too weak and a doorbell would get lost.
 type end struct {
 	tail, head         *atomic.Uint64
 	consumer, producer *atomic.Uint32
@@ -105,7 +107,7 @@ func (p *Producer) Reserve(h Header, n int) (payload []byte, ok bool, err error)
 
 // Publish makes all reserved records visible and reports whether the consumer must be woken.
 func (p *Producer) Publish() (bell bool) {
-	p.tail.Store(p.pos)
+	p.tail.Swap(p.pos)
 	return p.consumer.Load() != 0 && p.consumer.Swap(0) != 0
 }
 
@@ -116,7 +118,7 @@ func (p *Producer) Room(n int) bool {
 }
 
 // Arm asks the consumer for a doorbell when it frees space. Check Room again before sleeping.
-func (p *Producer) Arm()    { p.producer.Store(1) }
+func (p *Producer) Arm()    { p.producer.Swap(1) }
 func (p *Producer) Disarm() { p.producer.Store(0) }
 
 // Record is one received record. Payload is shared memory and valid until Release.
@@ -178,12 +180,12 @@ func (c *Consumer) Release() (bell bool) {
 		return false
 	}
 	c.freed = c.pos
-	c.head.Store(c.pos)
+	c.head.Swap(c.pos)
 	return c.producer.Load() != 0 && c.producer.Swap(0) != 0
 }
 
 func (c *Consumer) Readable() bool { return c.pos != c.seen || c.tail.Load() != c.pos }
 
 // Arm asks the producer for a doorbell. Check Readable again before sleeping.
-func (c *Consumer) Arm()    { c.consumer.Store(1) }
+func (c *Consumer) Arm()    { c.consumer.Swap(1) }
 func (c *Consumer) Disarm() { c.consumer.Store(0) }

@@ -440,6 +440,7 @@ func TestRunDirectories(t *testing.T) {
 }
 
 func TestTCPDoorbell(t *testing.T) {
+	j, o := peerOptions(t, &core{})
 	t.Setenv("TMP", filepath.Join(t.TempDir(), strings.Repeat("x", 100)))
 	t.Setenv("TMPDIR", os.Getenv("TMP"))
 	if err := os.MkdirAll(os.Getenv("TMP"), 0o700); err != nil {
@@ -453,7 +454,6 @@ func TestTCPDoorbell(t *testing.T) {
 	if !strings.HasPrefix(address, "tcp:") {
 		t.Fatal(address)
 	}
-	j, o := peerOptions(t, &core{})
 	o.RunDir = filepath.Join(j.boot.Dir, strings.Repeat("y", 100))
 	j.create(o)
 	if err := j.Load(t.Context(), j.boot); err != nil {

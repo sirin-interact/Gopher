@@ -9,6 +9,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"unsafe"
+
+	"github.com/sirin-interact/gopher/internal/platform/shm"
+	"github.com/sirin-interact/gopher/internal/platform/spin"
 )
 
 // small returns both ends of a ring of the given size and its data.
@@ -132,6 +135,83 @@ func TestBells(t *testing.T) {
 	c.Disarm()
 	if p.Publish() {
 		t.Fatal("the consumer has stopped waiting")
+	}
+}
+
+// TestNoBellIsLost lets one side go to sleep at the moment the other one publishes. Either the first notices in its last look or the
+// second rings. The memory is mapped, because the race detector treats it differently from the heap.
+func TestNoBellIsLost(t *testing.T) {
+	if runtime.GOMAXPROCS(0) < 2 {
+		t.Skip("needs two CPUs")
+	}
+	const rounds = 1_000_000
+	mem, err := shm.Create(t.TempDir(), Size)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mem.Close()
+	r, err := Format(mem.Bytes(), 0, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, c := r.Down(MainChannel)
+	var round, finished atomic.Int64
+	var rung bool
+	at := func(v *atomic.Int64, want int64) {
+		for i := 1; v.Load() != want; i++ {
+			if spin.Pause(1); i%1000 == 0 {
+				runtime.Gosched()
+			}
+		}
+	}
+	write := func() {
+		if _, ok, err := p.Reserve(Header{Kind: Oneway}, Fragment); !ok || err != nil {
+			t.Error(ok, err)
+		}
+	}
+	read := func() bool {
+		if _, ok, err := c.Next(); !ok || err != nil {
+			t.Error(ok, err)
+		}
+		return c.Release()
+	}
+	go func() {
+		for i := int64(1); i <= rounds; i++ {
+			at(&round, i)
+			if i%2 == 0 {
+				rung = p.Publish()
+			} else {
+				rung = read()
+			}
+			finished.Store(i)
+		}
+	}()
+	lost := 0
+	for i := int64(1); i <= rounds; i++ {
+		var seen bool
+		if i%2 == 0 {
+			write()
+			round.Store(i)
+			c.Arm()
+			seen = c.Readable()
+			at(&finished, i)
+			c.Disarm()
+			read()
+		} else {
+			write()
+			p.Publish()
+			round.Store(i)
+			p.Arm()
+			seen = p.head.Load() == p.pos
+			at(&finished, i)
+			p.Disarm()
+		}
+		if !seen && !rung {
+			lost++
+		}
+	}
+	if lost > 0 {
+		t.Fatalf("%d bells of %d were lost", lost, rounds)
 	}
 }
 
