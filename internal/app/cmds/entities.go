@@ -1,0 +1,212 @@
+package cmds
+
+import (
+	"errors"
+
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/command"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// Spawner creates entities.
+type Spawner interface {
+	// Summon creates an entity with its passengers. data may be nil, then the entity is set up like a naturally spawned one.
+	Summon(l *tick.Level, kind registry.ID, at geom.Vec3, rot geom.Rot, data *nbt.Compound) (*entity.Entity, error)
+}
+
+// Why an entity could not be summoned.
+var (
+	ErrPeaceful  = errors.New("monsters cannot live in peaceful difficulty")
+	ErrDuplicate = errors.New("an entity with this UUID exists")
+	ErrSummon    = errors.New("the entity could not be created")
+)
+
+// Effect is a status effect given by a command.
+type Effect struct {
+	ID        registry.ID
+	Ticks     int32 // -1 lasts for ever
+	Amplifier uint8
+	Particles bool
+	Source    *entity.Entity // nil when nobody in the world caused it
+}
+
+const forever = -1
+
+// Vitals changes the condition of entities. Methods report false when nothing changed.
+type Vitals interface {
+	Kill(*entity.Entity)
+	AddEffect(*entity.Entity, Effect) bool
+	RemoveEffect(*entity.Entity, registry.ID) bool
+	ClearEffects(*entity.Entity) bool
+	// Instant reports whether an effect works once instead of over time. Its duration then is in ticks.
+	Instant(effect registry.ID) bool
+}
+
+const effects = "minecraft:mob_effect"
+
+func (c *Commands) addEntities() {
+	d := c.env.Data
+	if c.env.Spawner != nil {
+		run := c.do(c.summon)
+		c.add(builtin("summon", command.Gamemaster).Then(
+			command.Arg("entity", command.Entry(d, "minecraft:entity_type")).Hint(command.Summonable(d)).Do(run).Then(
+				command.Arg("pos", command.Vec3()).Do(run).Then(
+					command.Arg("nbt", command.Compound()).Do(run)))))
+	}
+	if c.env.Vitals == nil {
+		return
+	}
+	kill, give, clear := c.do(c.kill), c.do(c.giveEffect), c.do(c.clearEffect)
+	targets := func() *command.Node { return command.Arg("targets", command.Entities(d)) }
+	strength := func() *command.Node {
+		return command.Arg("amplifier", command.Int(0, 255)).Do(give).Then(command.Arg("hideParticles", command.Bool()).Do(give))
+	}
+	c.add(
+		builtin("kill", command.Gamemaster).Do(kill).Then(targets().Do(kill)),
+		builtin("effect", command.Gamemaster).Then(
+			command.Word("clear").Do(clear).Then(targets().Do(clear).Then(
+				command.Arg("effect", command.Entries(d, effects)).Do(clear))),
+			command.Word("give").Then(targets().Then(
+				command.Arg("effect", command.Entries(d, effects)).Do(give).Then(
+					command.Arg("seconds", command.Int(1, 1_000_000)).Do(give).Then(strength()),
+					command.Word("infinite").Do(give).Then(strength()))))))
+}
+
+func (c *Commands) summon(src *Source, line *command.Context) (int, error) {
+	kind := command.Value[registry.ID](line, "entity")
+	if t := &c.env.Data.Entities[kind]; !t.Summon {
+		return 0, command.Fail("entity.not_summonable", t.Key)
+	}
+	at := src.Pos
+	if p, ok := command.Optional[command.Position](line, "pos"); ok {
+		at = p.Resolve(src.origin())
+	}
+	if src.Level == nil || !inBounds(at) {
+		return 0, command.Fail("commands.summon.invalidPosition")
+	}
+	data, _ := command.Optional[*nbt.Compound](line, "nbt")
+	e, err := c.env.Spawner.Summon(src.Level, kind, at, src.Rot, data)
+	switch {
+	case errors.Is(err, ErrPeaceful):
+		return 0, command.Fail("commands.summon.failed.peaceful")
+	case errors.Is(err, ErrDuplicate):
+		return 0, command.Fail("commands.summon.failed.uuid")
+	case errors.Is(err, ErrSummon):
+		return 0, command.Fail("commands.summon.failed")
+	case err != nil:
+		return 0, err
+	}
+	c.report(src, "commands.summon.success", c.nameOf(e))
+	return 1, nil
+}
+
+func (c *Commands) kill(src *Source, line *command.Context) (int, error) {
+	targets, err := c.entitiesOrSelf(src, line, "targets")
+	if err != nil {
+		return 0, err
+	}
+	key, who := c.about("commands.kill.success", targets)
+	for e := range c.present(targets) {
+		c.env.Vitals.Kill(e)
+	}
+	c.report(src, key, who)
+	return len(targets), nil
+}
+
+func (c *Commands) giveEffect(src *Source, line *command.Context) (int, error) {
+	targets, err := c.entities(src, line, "targets")
+	if err != nil {
+		return 0, err
+	}
+	ids := command.Value[[]registry.ID](line, "effect")
+	if len(ids) == 0 {
+		return 0, command.Fail("commands.effect.no_effects")
+	}
+	amplifier, _ := command.Optional[int32](line, "amplifier")
+	hide, _ := command.Optional[bool](line, "hideParticles")
+	total := 0
+	var affected []*entity.Entity
+	for e := range c.present(targets) {
+		n := 0
+		for _, id := range ids {
+			effect := Effect{ID: id, Ticks: c.effectTicks(line, id), Amplifier: uint8(amplifier), Particles: !hide, Source: src.Body}
+			if c.env.Vitals.AddEffect(e, effect) {
+				n++
+			}
+		}
+		if n > 0 {
+			total += n
+			affected = append(affected, e)
+		}
+	}
+	if total == 0 {
+		key, who := c.about("commands.effect.give.failed", targets)
+		return 0, command.Fail(key, len(ids), who)
+	}
+	key, who := c.about("commands.effect.give.success", affected)
+	c.report(src, key, total, who)
+	return total, nil
+}
+
+const defaultEffectTicks = 600
+
+func (c *Commands) effectTicks(line *command.Context, id registry.ID) int32 {
+	seconds, given := command.Optional[int32](line, "seconds")
+	instant := c.env.Vitals.Instant(id)
+	switch {
+	case line.Has("infinite"):
+		return forever
+	case given && instant:
+		return seconds
+	case given:
+		return seconds * 20
+	case instant:
+		return 1
+	}
+	return defaultEffectTicks
+}
+
+func (c *Commands) clearEffect(src *Source, line *command.Context) (int, error) {
+	targets, err := c.entitiesOrSelf(src, line, "targets")
+	if err != nil {
+		return 0, err
+	}
+	ids, specific := command.Optional[[]registry.ID](line, "effect")
+	if specific && len(ids) == 0 {
+		return 0, command.Fail("commands.effect.no_effects")
+	}
+	total := 0
+	var affected []*entity.Entity
+	for e := range c.present(targets) {
+		n := 0
+		if !specific && c.env.Vitals.ClearEffects(e) {
+			n = 1
+		}
+		for _, id := range ids {
+			if c.env.Vitals.RemoveEffect(e, id) {
+				n++
+			}
+		}
+		if n > 0 {
+			total += n
+			affected = append(affected, e)
+		}
+	}
+	switch {
+	case total == 0 && specific:
+		key, who := c.about("commands.effect.clear.specific.failed", targets)
+		return 0, command.Fail(key, who)
+	case total == 0:
+		return 0, command.Fail("commands.effect.clear.everything.failed")
+	case specific:
+		key, who := c.about("commands.effect.clear.specific.success", affected)
+		c.report(src, key, total, who)
+	default:
+		key, who := c.about("commands.effect.clear.everything.success", affected)
+		c.report(src, key, who)
+	}
+	return total, nil
+}

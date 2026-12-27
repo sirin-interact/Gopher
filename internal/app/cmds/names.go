@@ -1,0 +1,100 @@
+package cmds
+
+import (
+	"encoding/binary"
+	"encoding/hex"
+
+	"github.com/sirin-interact/gopher/internal/domain/command"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+// wrap returns a compound around t that can take a style.
+func wrap(t text.Text) *nbt.Compound {
+	c, _ := command.Join(t).Value.(*nbt.Compound)
+	return c
+}
+
+func styled(t text.Text, color string, italic bool) text.Text {
+	c := wrap(t).Put("color", color)
+	if italic {
+		c.PutBool("italic", true)
+	}
+	return text.Text{Value: c}
+}
+
+func formatUUID(id [16]byte) string {
+	h := hex.EncodeToString(id[:])
+	return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
+}
+
+func uuidTag(id [16]byte) []int32 {
+	v := make([]int32, 4)
+	for i := range v {
+		v[i] = int32(binary.BigEndian.Uint32(id[4*i:]))
+	}
+	return v
+}
+
+// nameOf is the name of an entity with what the client shows when the mouse is over it.
+func (c *Commands) nameOf(e *entity.Entity) text.Text {
+	kind := c.env.Data.Entities[e.Type].Key
+	name := wrap(c.plainName(e))
+	insertion := formatUUID(e.UUID)
+	if p, ok := c.env.Players.Of(e); ok {
+		insertion = p.Login()
+		name.Put("click_event", nbt.NewCompound().Put("action", "suggest_command").Put("command", "/tell "+insertion+" "))
+	}
+	hover := nbt.NewCompound().Put("action", "show_entity").Put("id", string(kind)).Put("uuid", uuidTag(e.UUID)).Put("name", c.plainName(e).Value)
+	return text.Text{Value: name.Put("insertion", insertion).Put("hover_event", hover)}
+}
+
+func (c *Commands) plainName(e *entity.Entity) text.Text {
+	if p, ok := c.env.Players.Of(e); ok {
+		return p.Name()
+	}
+	if name, ok := c.env.Entities.CustomName(e); ok {
+		return name
+	}
+	return command.Translate(command.DescriptionKey("entity", c.env.Data.Entities[e.Type].Key))
+}
+
+func (c *Commands) component(s item.Stack, name string) (any, bool) {
+	id := c.id("minecraft:data_component_type", key.MC(name))
+	if id == registry.None {
+		return nil, false
+	}
+	return c.env.Components.Get(s, id)
+}
+
+func (c *Commands) itemName(s item.Stack) text.Text {
+	for _, name := range [...]string{"custom_name", "item_name"} {
+		switch v, _ := c.component(s, name); v.(type) {
+		case string, *nbt.Compound, *nbt.List:
+			return text.Text{Value: v}
+		}
+	}
+	it := &c.env.Data.Items[s.Item]
+	if it.Block != registry.None {
+		return command.Translate(command.DescriptionKey("block", it.Key))
+	}
+	return command.Translate(command.DescriptionKey("item", it.Key))
+}
+
+var rarityColors = map[string]string{"uncommon": "yellow", "rare": "aqua", "epic": "light_purple"}
+
+// itemLabel is the name of a stack in brackets, in the colour of its rarity.
+func (c *Commands) itemLabel(s item.Stack) text.Text {
+	label := wrap(command.Translate("chat.square_brackets", c.itemName(s)))
+	rarity, _ := c.component(s, "rarity")
+	name, _ := rarity.(string)
+	if color, ok := rarityColors[name]; ok {
+		label.Put("color", color)
+	}
+	hover := nbt.NewCompound().Put("action", "show_item").Put("id", string(c.env.Data.Items[s.Item].Key)).Put("count", s.Count)
+	return text.Text{Value: label.Put("hover_event", hover)}
+}
