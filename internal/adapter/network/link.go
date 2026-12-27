@@ -1,0 +1,385 @@
+package network
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/netip"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/crypt"
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/login"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/platform/buf"
+	"github.com/sirin-interact/gopher/internal/platform/clock"
+)
+
+const (
+	maxFirstGuess = 64 << 10
+	maxUnanswered = 2 // keep-alives, so a client has 30 seconds, as on Paper
+)
+
+var past = time.Unix(1, 0)
+
+type phase uint8
+
+const (
+	open    phase = iota
+	closing       // the last message is on its way
+	closed
+)
+
+// link is one connection in the play state. Its methods may be called from any goroutine.
+type link struct {
+	*Network
+	id     uint32
+	remote netip.AddrPort
+	conn   *net.TCPConn
+	raw    syscall.RawConn
+	ctx    context.Context
+	cancel context.CancelFunc
+	forget func() bool // ends the wait for the server to stop
+
+	mu        sync.Mutex
+	phase     phase
+	cause     error
+	tick      *buf.Frame // queued since the last flush
+	side      *buf.Frame // injected since the last flush
+	ready     *buf.Frame // complete ticks, waiting until the link is no longer busy
+	unsent    int        // bytes of the buffer that is being written
+	busy      bool       // one goroutine encrypts and writes, all others only add to ready
+	usual     int        // size of the last tick
+	chat      int32      // index of the next chat message
+	flushed   bool       // everything is sent, also the last message
+	lingering bool
+
+	beats     *time.Timer
+	due       time.Duration // when beats should fire
+	asked     []int64       // keep-alives without an answer, oldest first
+	listening bool          // somebody reads the answers
+	switching bool          // the client was told to leave the play state
+
+	// only for the goroutine that made the link busy
+	encrypt *crypt.CFB8
+	output  []byte
+	sent    int
+	fault   error
+	attempt func(fd uintptr) bool
+}
+
+var _ port.Link = (*link)(nil)
+
+func (n *Network) newLink(ctx context.Context, conn *net.TCPConn, session *login.Session) (*link, error) {
+	raw, err := conn.SyscallConn()
+	if err == nil {
+		err = prepareSocket(raw)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("network: %w", err)
+	}
+	l := &link{Network: n, id: n.lastID.Add(1), remote: session.Remote, conn: conn, raw: raw, encrypt: session.Encrypt}
+	l.attempt = func(fd uintptr) bool {
+		l.sent, l.fault = sendNow(fd, l.output)
+		return true
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.ctx, l.cancel = context.WithCancel(context.WithoutCancel(ctx))
+	l.due = clock.Now() + n.beatInterval
+	l.beats = time.AfterFunc(n.beatInterval, l.beat)
+	l.forget = context.AfterFunc(ctx, func() {
+		l.end(because("multiplayer.disconnect.server_shutdown", errShutdown))
+		l.cancel()
+	})
+	return l, nil
+}
+
+func (l *link) ID() uint32             { return l.id }
+func (l *link) Remote() netip.AddrPort { return l.remote }
+
+// Queue copies the frame, so the caller may release it at once.
+func (l *link) Queue(f *buf.Frame) { l.QueueOwn(f.B) }
+
+func (l *link) QueueOwn(frame []byte) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.takes(len(frame)) {
+		return
+	}
+	if bytes.Equal(frame, l.reconfigure) {
+		l.switching = true
+		l.schedule(maxUnanswered * l.beatInterval)
+	}
+	l.reserve(len(frame))
+	l.tick.B = append(l.tick.B, frame...)
+}
+
+func (l *link) QueueChat(f *buf.Frame) {
+	message, err := l.chats.parse(l.Network, f.B)
+	if err != nil {
+		l.Log.Errorf("A chat message was dropped: %v", err)
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.takes(message.size()) {
+		return
+	}
+	l.reserve(message.size())
+	l.tick.B = message.append(l.tick.B, l.chat, l.Login.Threshold)
+	l.chat++
+}
+
+func (l *link) Inject(frame []byte) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.takes(len(frame)) {
+		l.side = room(l.side, len(frame))
+		l.side.B = append(l.side.B, frame...)
+	}
+}
+
+func (l *link) Pending() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.backlog()
+}
+
+// Close sends what is queued and then the reason. It does not wait for that.
+func (l *link) Close(reason text.Text) { l.shut(&ending{reason, errKicked}, true) }
+
+func (l *link) backlog() int { return l.unsent + size(l.ready) }
+
+func (l *link) takes(n int) bool {
+	if n == 0 || l.phase != open || l.switching {
+		return false
+	}
+	if l.backlog()+size(l.side)+size(l.tick)+n > maxBuffered {
+		l.drop(because("disconnect.timeout", errFlood))
+		return false
+	}
+	return true
+}
+
+func (l *link) reserve(n int) {
+	if l.tick == nil {
+		n = max(n, min(l.usual, maxFirstGuess))
+	}
+	l.tick = room(l.tick, n)
+}
+
+func size(f *buf.Frame) int {
+	if f == nil {
+		return 0
+	}
+	return len(f.B)
+}
+
+// room returns a frame that holds what f holds and has space for n more bytes.
+func room(f *buf.Frame, n int) *buf.Frame {
+	if f == nil {
+		return buf.Get(n)
+	}
+	if cap(f.B)-len(f.B) >= n {
+		return f
+	}
+	bigger := buf.Get(max(len(f.B)+n, 2*cap(f.B)))
+	bigger.B = append(bigger.B, f.B...)
+	f.Release()
+	return bigger
+}
+
+// joined appends b to a. Both belong to the result.
+func joined(a, b *buf.Frame) *buf.Frame {
+	if a == nil {
+		return b
+	}
+	if b == nil {
+		return a
+	}
+	a = room(a, len(b.B))
+	a.B = append(a.B, b.B...)
+	b.Release()
+	return a
+}
+
+func discard(frames ...**buf.Frame) {
+	for _, f := range frames {
+		if *f != nil {
+			(*f).Release()
+			*f = nil
+		}
+	}
+}
+
+func (l *link) schedule(wait time.Duration) {
+	l.due = clock.Now() + wait
+	l.beats.Reset(wait)
+}
+
+// beat runs on a timer, so it also works while the tick goroutine is stuck.
+func (l *link) beat() {
+	id := clock.Now().Milliseconds()
+	frame, err := l.encode(&out.KeepAlive{ID: id})
+	if err != nil {
+		l.end(err)
+		return
+	}
+	l.mu.Lock()
+	if l.phase != open {
+		l.mu.Unlock()
+		return
+	}
+	if early := l.due - clock.Now(); early > 0 { // the timer had fired already when it got more time
+		l.beats.Reset(early)
+		l.mu.Unlock()
+		return
+	}
+	if l.switching || l.listening && len(l.asked) >= maxUnanswered {
+		l.mu.Unlock()
+		l.end(because("disconnect.timeout", errSilent))
+		return
+	}
+	l.asked = append(l.asked, id)
+	l.schedule(l.beatInterval)
+	l.ready = joined(l.ready, l.side)
+	l.side = nil
+	l.ready = room(l.ready, len(frame))
+	l.ready.B = append(l.ready.B, frame...)
+	f := l.claim()
+	l.mu.Unlock()
+	l.write(f)
+}
+
+// answered reports whether id is the answer to the oldest open keep-alive.
+func (l *link) answered(id int64) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.asked) == 0 || l.asked[0] != id {
+		return false
+	}
+	l.asked = append(l.asked[:0], l.asked[1:]...)
+	return true
+}
+
+// listen starts the time limit for answers.
+func (l *link) listen() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.phase == open && !l.switching {
+		l.listening = true
+		l.schedule(l.beatInterval)
+	}
+}
+
+// leaving reports whether the client was told to leave the play state.
+func (l *link) leaving() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.switching
+}
+
+// release waits until nobody writes any more, so that the login can use the connection again.
+func (l *link) release() error {
+	for range 100 {
+		l.mu.Lock()
+		l.beats.Stop()
+		quiet := !l.busy && l.tick == nil
+		l.mu.Unlock()
+		if quiet {
+			return nil
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return errTooEarly
+}
+
+// resume begins a new play state.
+func (l *link) resume() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.phase == open {
+		l.switching, l.listening, l.asked, l.chat = false, false, l.asked[:0], 0
+		l.schedule(l.beatInterval)
+	}
+}
+
+// end closes the connection from inside. Only the first cause counts.
+func (l *link) end(cause error) { l.shut(cause, false) }
+
+// shut sends the reason that cause has. Half a tick may end inside a bundle, where a client would not see the message.
+func (l *link) shut(cause error, withTick bool) {
+	var known reasoned
+	if !errors.As(cause, &known) {
+		l.lose(cause)
+		return
+	}
+	reason := known.Reason()
+	if reason.Value == nil {
+		reason = translate("multiplayer.disconnect.generic")
+	}
+	last, err := l.encode(&out.Disconnect{Reason: reason})
+	if err != nil {
+		l.fail(errors.Join(cause, err))
+		return
+	}
+	l.mu.Lock()
+	if l.phase == open && l.switching {
+		l.drop(cause)
+	}
+	if l.phase != open {
+		l.mu.Unlock()
+		return
+	}
+	l.phase, l.cause = closing, cause
+	l.beats.Stop()
+	l.ready = joined(l.ready, l.side)
+	l.side = nil
+	if withTick {
+		l.ready = joined(l.ready, l.tick)
+		l.tick = nil
+	}
+	discard(&l.tick)
+	l.ready = room(l.ready, len(last))
+	l.ready.B = append(l.ready.B, last...)
+	f := l.claim()
+	l.conn.SetReadDeadline(past)
+	l.mu.Unlock()
+	l.write(f)
+}
+
+// lose ends a link whose client is gone. A last message that is on its way may still arrive.
+func (l *link) lose(cause error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.phase == open {
+		l.drop(cause)
+	}
+}
+
+// fail gives the connection up at once.
+func (l *link) fail(cause error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.drop(cause)
+}
+
+func (l *link) drop(cause error) {
+	if l.phase == closed {
+		return
+	}
+	if l.phase == open {
+		l.cause = cause
+	}
+	l.phase = closed
+	l.beats.Stop()
+	discard(&l.tick, &l.side, &l.ready)
+	l.cancel()
+	l.conn.SetDeadline(past)
+}

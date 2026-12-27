@@ -1,0 +1,716 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"math"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/platform/work"
+)
+
+func TestChat(t *testing.T) {
+	r := newRig(t, func(o *Options) { o.Events = nil })
+	a, b, quiet, deaf := r.ready("A"), r.ready("B"), r.ready("Quiet"), r.ready("Deaf")
+	quiet.push(in.Settings{ViewDistance: 4, ChatMode: chatSystemOnly})
+	deaf.push(in.Settings{ViewDistance: 4, ChatMode: chatHidden})
+	r.step()
+	for _, c := range []*client{a, b, quiet, deaf} {
+		c.read()
+	}
+	a.push(in.Chat{Text: " hello   world ", Time: 5, Salt: 6})
+	r.step()
+	for _, c := range []*client{a, b} {
+		list := pick[*out.PlayerChat](c.read())
+		if len(list) != 1 || list[0].Content != "hello world" || list[0].Sender != a.profile.ID || list[0].Type != 3 || list[0].Time != 5 || list[0].Shown != nil || plainText(list[0].Name) != "A" {
+			t.Errorf("%s got %+v", c.Login(), list)
+		}
+	}
+	if n := len(pick[*out.PlayerChat](quiet.read())) + len(pick[*out.PlayerChat](deaf.read())); n != 0 {
+		t.Errorf("%d messages for those who do not want any", n)
+	}
+	r.Broadcast(text.Plain("attention"))
+	if len(quiet.read()) != 1 || len(deaf.read()) != 0 {
+		t.Error("system messages reach the wrong players")
+	}
+	if !r.log.has("<A> hello world") {
+		t.Errorf("log: %q", r.log.lines)
+	}
+	deaf.push(in.Chat{Text: "hi"})
+	r.step()
+	if list := pick[*out.SystemChat](deaf.read()); len(list) != 1 || plainText(list[0].Text) != "chat.disabled.options" {
+		t.Errorf("somebody without chat got %v", list)
+	}
+}
+
+func TestIllegalLinesEndTheSession(t *testing.T) {
+	r := newRig(t, nil)
+	for _, m := range []in.Message{in.Chat{Text: "§4red"}, in.Chat{Text: "a\nb"}, in.RunCommand{Line: "say \x7f"}} {
+		c := r.ready("Steve")
+		c.push(m)
+		r.step()
+		if c.ended() != "multiplayer.disconnect.illegal_characters" {
+			t.Errorf("%v: ended with %q", m, c.ended())
+		}
+	}
+	if len(r.commands.lines) != 0 {
+		t.Errorf("ran %q", r.commands.lines)
+	}
+}
+
+func TestSpam(t *testing.T) {
+	r := newRig(t, nil)
+	r.access.Ops.Put(port.Access{ID: dashed(profile("Admin").ID), Level: 4})
+	c, admin := r.ready("Steve"), r.ready("Admin")
+	for range 10 {
+		c.push(in.RunCommand{Line: "help"})
+		admin.push(in.RunCommand{Line: "help"})
+	}
+	if r.step(); c.Gone() {
+		t.Error("ten lines are too much")
+	}
+	c.push(in.Chat{Text: "more"})
+	for range 20 {
+		admin.push(in.RunCommand{Line: "help"})
+	}
+	if r.step(); c.ended() != "disconnect.spam" || admin.Gone() {
+		t.Errorf("ended with %q, operator gone: %v", c.ended(), admin.Gone())
+	}
+}
+
+func TestPluginsAndChat(t *testing.T) {
+	r := newRig(t, nil)
+	a, b := r.ready("A"), r.ready("B")
+	block := make(chan struct{})
+	r.plugin.chatting = func(ctx context.Context, p *Player, s *Said) error {
+		switch s.Content.Value {
+		case "slow":
+			<-block
+		case "bad":
+			s.Cancelled = true
+		case "shout":
+			s.Content = text.Plain("SHOUT")
+		case "whisper":
+			s.To = s.To[:1]
+		case "line":
+			line := text.Plain("[Admin] " + p.Login())
+			s.Line = &line
+		case "lost":
+			return errors.New("no plugin host")
+		}
+		return nil
+	}
+	lines := func(c *client) (list []string) {
+		for _, m := range c.read() {
+			switch m := m.(type) {
+			case *out.PlayerChat:
+				if m.Shown != nil {
+					list = append(list, plainText(*m.Shown))
+				} else {
+					list = append(list, m.Content)
+				}
+			case *out.SystemChat:
+				list = append(list, plainText(m.Text))
+			}
+		}
+		return list
+	}
+	a.read()
+	b.read()
+	for _, line := range []string{"one", "bad", "lost", "shout", "whisper", "line", "slow", "last"} {
+		a.push(in.Chat{Text: line})
+	}
+	r.step()
+	b.push(in.Chat{Text: "from b"})
+	var got []string
+	r.until("the fast messages", func() bool { got = append(got, lines(b)...); return len(got) >= 4 })
+	slices.Sort(got)
+	if want := []string{"SHOUT", "[Admin] A", "from b", "one"}; !slices.Equal(got, want) {
+		t.Errorf("b got %q, want %q", got, want)
+	}
+	close(block)
+	r.until("the slow messages", func() bool { got = append(got, lines(b)...); return len(got) >= 6 })
+	if !slices.Equal(got[4:], []string{"slow", "last"}) {
+		t.Errorf("b got %q", got[4:])
+	}
+}
+
+func TestCommands(t *testing.T) {
+	r := newRig(t, func(o *Options) { o.Settings.LogCommands = true })
+	c := r.ready("Steve")
+	r.plugin.command = func(_ *Player, line *string) bool {
+		*line = strings.ReplaceAll(*line, "home", "spawn")
+		return *line != "stop"
+	}
+	c.push(in.RunCommand{Line: "home now"}, in.RunCommand{Line: "stop"})
+	r.step()
+	if !slices.Equal(r.commands.lines, []string{"Steve: spawn now"}) {
+		t.Errorf("ran %q", r.commands.lines)
+	}
+	if !r.log.has("Steve issued server command: /stop") {
+		t.Errorf("log: %q", r.log.lines)
+	}
+}
+
+func TestOneSuggestionRequestPerTick(t *testing.T) {
+	r := newRig(t, func(o *Options) { o.Events = nil })
+	c := r.ready("Steve")
+	for i, line := range []string{"/g", "/gi", "/give ", "/give 😀"} {
+		c.push(in.Suggest{ID: int32(i), Line: line})
+	}
+	r.step()
+	list := pick[*out.Suggestions](c.read())
+	if len(list) != 1 || list[0].ID != 3 || list[0].Start != 6 || list[0].Length != 2 || !slices.Equal(r.commands.suggests, []string{"/give 😀"}) {
+		t.Fatalf("got %+v for %q", list, r.commands.suggests)
+	}
+	r.step()
+	if n := len(c.read()); n != 0 {
+		t.Errorf("%d more messages", n)
+	}
+	c.push(in.Suggest{ID: 9, Line: "/" + strings.Repeat("x", longestCompletion)})
+	r.step()
+	if n := len(c.read()); n != 0 || c.Gone() {
+		t.Errorf("a line that is too long: %d messages, gone %v", n, c.Gone())
+	}
+}
+
+func TestPluginsAndSuggestions(t *testing.T) {
+	r := newRig(t, nil)
+	c := r.ready("Steve")
+	var calls, open, most atomic.Int32
+	release := make(chan struct{}, 100)
+	r.plugin.completing = func(_ context.Context, line string, a *Completion) error {
+		calls.Add(1)
+		most.Store(max(most.Load(), open.Add(1)))
+		defer open.Add(-1)
+		<-release
+		switch line {
+		case "/warp ":
+			a.List = []string{"shop"}
+		case "/tpa ":
+			a.List, a.Done = []string{"Alex"}, true
+		case "/lost ":
+			return errors.New("no plugin host")
+		}
+		return nil
+	}
+	ask := func(line string) []string {
+		t.Helper()
+		c.push(in.Suggest{ID: 1, Line: line})
+		release <- struct{}{}
+		var list []*out.Suggestions
+		r.until("suggestions", func() bool { list = append(list, pick[*out.Suggestions](c.read())...); return len(list) > 0 })
+		words := make([]string, len(list[0].List))
+		for i, s := range list[0].List {
+			words[i] = s.Text
+		}
+		if int(list[0].Start) != len(line) || list[0].Length != 0 {
+			t.Errorf("%q: start %d, length %d", line, list[0].Start, list[0].Length)
+		}
+		return words
+	}
+	for line, want := range map[string][]string{"/warp ": {"built-in", "shop"}, "/tpa ": {"Alex"}, "/lost ": {}, "/other ": {"built-in"}} {
+		if got := ask(line); !slices.Equal(got, want) {
+			t.Errorf("%q: got %q, want %q", line, got, want)
+		}
+	}
+
+	calls.Store(0)
+	for i := range 50 {
+		c.push(in.Suggest{ID: int32(i), Line: "/a "})
+		r.step()
+	}
+	release <- struct{}{}
+	release <- struct{}{}
+	var last *out.Suggestions
+	r.until("the newest suggestion", func() bool {
+		for _, m := range pick[*out.Suggestions](c.read()) {
+			last = m
+		}
+		return last != nil && last.ID == 49
+	})
+	if calls.Load() != 2 || most.Load() != 1 {
+		t.Errorf("plugins were asked %d times, %d at once", calls.Load(), most.Load())
+	}
+}
+
+func TestMessagesForTheGame(t *testing.T) {
+	r := newRig(t, nil)
+	var got []string
+	Handle(r.Service, func(p *Player, m in.Dig) { got = append(got, "dig") })
+	Handle(r.Service, func(p *Player, m in.UseOn) { got = append(got, "use") })
+	Handle(r.Service, func(p *Player, m in.HeldSlot) { got = append(got, "slot"); p.Kick(text.Plain("no")) })
+	c := r.ready("Steve")
+	c.push(in.Dig{Action: in.StartDig, Seq: 3}, in.UseOn{Seq: 5}, in.Dig{Action: in.DropOne, Seq: 9}, in.Trade{})
+	r.step()
+	if !slices.Equal(got, []string{"dig", "use", "dig"}) {
+		t.Errorf("got %v", got)
+	}
+	if list := pick[*out.BlockAck](c.read()); len(list) != 1 || list[0].Seq != 5 {
+		t.Errorf("confirmed %+v", list)
+	}
+	c.push(in.HeldSlot{}, in.UseOn{Seq: 6})
+	r.step()
+	if len(got) != 4 {
+		t.Errorf("got %v after the end of the session", got)
+	}
+	for _, m := range []in.Message{in.Use{Seq: -5}, in.Use{Seq: -1}, in.UseOn{Seq: -1}, in.Dig{Action: in.AbortDig, Seq: -1}} {
+		c = r.ready("Alex")
+		c.push(m)
+		if r.step(); c.ended() != "disconnect.packetError" {
+			t.Errorf("%+v is fine", m)
+		}
+	}
+}
+
+func TestVehicleMovesWaitForTeleports(t *testing.T) {
+	r := newRig(t, nil)
+	got := 0
+	Handle(r.Service, func(*Player, in.VehicleMove) { got++ })
+	c := r.ready("Steve")
+	c.push(in.VehicleMove{})
+	r.step()
+	c.Teleport(Place{Pos: c.pos()}, "COMMAND")
+	c.push(in.VehicleMove{})
+	if r.step(); got != 1 {
+		t.Errorf("%d moves of the vehicle", got)
+	}
+	c.push(in.VehicleMove{Pos: geom.Vec3{X: math.NaN()}})
+	if r.step(); c.ended() != "multiplayer.disconnect.invalid_vehicle_movement" {
+		t.Errorf("ended with %q", c.ended())
+	}
+}
+
+func TestChangedDistances(t *testing.T) {
+	r := newRig(t, nil)
+	c := r.ready("Steve")
+	for range 5 {
+		c.push(in.BatchDone{ChunksPerTick: 64})
+		r.step()
+	}
+	c.read()
+	r.Change(func(s *Settings) { s.View, s.Simulation = 2, 3 })
+	r.step()
+	list := c.read()
+	if view, run := pick[*out.ViewDistance](list), pick[*out.SimulationDistance](list); len(view) != 1 || view[0].Chunks != 2 || len(run) != 1 || run[0].Chunks != 3 {
+		t.Errorf("got %s", kinds(list))
+	}
+	if len(pick[*out.ForgetChunk](list)) == 0 {
+		t.Error("the client keeps all chunks")
+	}
+}
+
+func TestSettingsReachTheOthersOncePerTick(t *testing.T) {
+	r := newRig(t, nil)
+	a, b := r.ready("A"), r.ready("B")
+	b.read()
+	for i := range 101 {
+		a.push(in.Settings{ViewDistance: 4, SkinParts: uint8(1-i%2) * hatLayer})
+	}
+	r.step()
+	if list := pick[*out.PlayerInfo](b.read()); len(list) != 1 || list[0].Mask != tabHat || !list[0].Entries[0].Hat {
+		t.Errorf("%d updates", len(list))
+	}
+	r.step()
+	if n := len(pick[*out.PlayerInfo](b.read())); n != 0 {
+		t.Errorf("%d more updates", n)
+	}
+	r.plugin.command = func(p *Player, _ *string) bool { p.SetMode(creative); return true }
+	a.push(in.Settings{ViewDistance: 4}, in.RunCommand{Line: "x"})
+	r.step()
+	if list := pick[*out.PlayerInfo](b.read()); len(list) != 2 || list[1].Mask != tabHat || list[1].Entries[0].Hat {
+		t.Errorf("%d updates with a new game mode", len(list))
+	}
+	a.push(in.Settings{ViewDistance: 4, SkinParts: hatLayer})
+	r.step()
+	c := r.ready("C")
+	r.step()
+	for _, m := range pick[*out.PlayerInfo](c.got) {
+		if m.Mask == tabAll && m.Entries[0].ID == a.profile.ID && !m.Entries[0].Hat {
+			t.Error("a new player gets the old settings")
+		}
+	}
+}
+
+func TestIdlePlayersAreKicked(t *testing.T) {
+	r := newRig(t, func(o *Options) { o.Settings.IdleTimeout = 2 * time.Second })
+	idle, busy := r.ready("Idle"), r.ready("Busy")
+	for range 45 {
+		idle.push(in.TickEnd{}, in.Pong{}, in.Move{Pos: idle.pos(), HasPos: true, OnGround: true}, in.TickEnd{})
+		busy.push(in.Swing{})
+		r.step()
+		if idle.Gone() {
+			break
+		}
+	}
+	if idle.ended() != "multiplayer.disconnect.idling" || busy.Gone() {
+		t.Errorf("ended with %q, busy player gone: %v", idle.ended(), busy.Gone())
+	}
+	asked := 0
+	r.plugin.kicking = func(*Player, *text.Text) bool { asked++; return false }
+	if r.steps(100); asked != 2 || busy.Gone() {
+		t.Errorf("a plugin that keeps an idle player was asked %d times in 5 seconds", asked)
+	}
+}
+
+func TestInboxIsLimited(t *testing.T) {
+	r := newRig(t, nil)
+	c := r.ready("Steve")
+	for range inboxSize {
+		c.push(in.TickEnd{})
+	}
+	if err := c.Push(in.TickEnd{}); !errors.Is(err, errFlood) {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestInboxDoesNotAllocate(t *testing.T) {
+	if raceEnabled {
+		t.Skip("the race detector allocates")
+	}
+	var b inbox
+	m := in.Message(in.TickEnd{})
+	fill := func() {
+		for range 20 {
+			b.put(m)
+		}
+		b.take()
+	}
+	fill()
+	fill()
+	if n := testing.AllocsPerRun(100, fill); n != 0 {
+		t.Errorf("%v allocations", n)
+	}
+}
+
+func TestLatencyAndPing(t *testing.T) {
+	r := newRig(t, nil)
+	a, b := r.ready("A"), r.ready("B")
+	r.time.Store(int64(time.Hour))
+	now := time.Hour.Milliseconds()
+	a.push(in.KeepAlive{ID: now - 80}, in.KeepAlive{ID: now - 40}, in.KeepAlive{ID: now + 5}, in.KeepAlive{ID: 0})
+	if a.Latency() != 70*time.Millisecond {
+		t.Errorf("latency %v", a.Latency())
+	}
+	a.push(in.Ping{Time: 12345})
+	if list := pick[*out.Pong](a.read()); len(list) != 1 || list[0].Time != 12345 {
+		t.Errorf("got %+v before the tick", list)
+	}
+	b.read()
+	r.tick.Number = latencyEvery - 1
+	r.step()
+	list := pick[*out.PlayerInfo](b.read())
+	if len(list) != 1 || list[0].Mask != tabLatency || len(list[0].Entries) != 2 || list[0].Entries[0].Latency != 70 {
+		t.Errorf("got %+v", list)
+	}
+}
+
+func TestHide(t *testing.T) {
+	r := newRig(t, nil)
+	a, b := r.ready("A"), r.ready("B")
+	r.steps(4)
+	a.read()
+	a.Hide(b.Body())
+	a.Hide(b.Body())
+	r.steps(2)
+	if got := kinds(a.read()); got != "PlayerInfoRemove RemoveEntities" {
+		t.Errorf("got %s", got)
+	}
+	b.SetMode(creative)
+	b.SetTabName(&text.Text{Value: "Bee"})
+	r.tick.Number = latencyEvery - 1
+	r.step()
+	for _, m := range pick[*out.PlayerInfo](a.read()) {
+		for _, e := range m.Entries {
+			if e.ID == b.profile.ID {
+				t.Errorf("the hidden player is in %+v", m)
+			}
+		}
+	}
+	d := r.ready("D")
+	a.read()
+	a.Hide(d.Body())
+	r.step()
+	a.read()
+	d.Closed(nil)
+	r.step()
+	if list := kinds(a.read()); list != "SystemChat" {
+		t.Errorf("a hidden player leaves with %s", list)
+	}
+	c := r.ready("C")
+	r.steps(3)
+	if !c.Viewer().Sees(b.Body()) || a.Viewer().Sees(b.Body()) {
+		t.Error("the player is hidden from the wrong ones")
+	}
+	a.read()
+	a.Show(b.Body())
+	r.step()
+	list := a.read()
+	if info := pick[*out.PlayerInfo](list); len(info) != 1 || info[0].Entries[0].Mode != creative || plainText(*info[0].Entries[0].Shown) != "Bee" || len(pick[*out.Bundle](list)) != 1 {
+		t.Errorf("got %s", kinds(list))
+	}
+}
+
+// Plugins hide players in the join event, and then not even their names may reach the client.
+func TestHideInTheJoinEvent(t *testing.T) {
+	r := newRig(t, nil)
+	ghost, friend := r.ready("Ghost"), r.ready("Friend")
+	r.plugin.joined = func(p *Player, _ *text.Text) {
+		p.Hide(ghost.Body())
+		ghost.Hide(p.Body())
+		friend.Hide(p.Body())
+		friend.Show(p.Body())
+	}
+	ghost.read()
+	friend.read()
+	about := func(c *client, other *client) (added, other_ int) {
+		for _, m := range c.got {
+			switch m := m.(type) {
+			case *out.PlayerInfo:
+				for _, e := range m.Entries {
+					if e.ID == other.profile.ID {
+						if m.Mask&tabAdd != 0 {
+							added++
+						} else {
+							other_++
+						}
+					}
+				}
+			case *out.PlayerInfoRemove:
+				if slices.Contains(m.IDs, other.profile.ID) {
+					other_++
+				}
+			}
+		}
+		return added, other_
+	}
+	p := r.join("New")
+	r.steps(3)
+	p.read()
+	ghost.read()
+	friend.read()
+	if a, o := about(p, ghost); a+o != 0 {
+		t.Errorf("the new player hears of the hidden one %d times", a+o)
+	}
+	if a, o := about(ghost, p); a+o != 0 {
+		t.Errorf("the hidden player hears of the new one %d times", a+o)
+	}
+	if a, _ := about(friend, p); a != 1 {
+		t.Errorf("the new player was added %d times", a)
+	}
+	if a, _ := about(p, friend); a != 1 || !p.Viewer().Sees(friend.Body()) || p.Viewer().Sees(ghost.Body()) {
+		t.Errorf("the friend was added %d times", a)
+	}
+}
+
+func TestModeAndRights(t *testing.T) {
+	r := newRig(t, nil)
+	a, b := r.ready("A"), r.ready("B")
+	r.steps(3)
+	a.read()
+	b.read()
+	a.SetMode(spectator)
+	a.SetMode(spectator)
+	r.step()
+	if list := pick[*out.Event](a.read()); len(list) != 1 || list[0].Code != changeMode || list[0].Value != spectator {
+		t.Errorf("got %+v", list)
+	}
+	if got := kinds(b.read()); got != "PlayerInfo RemoveEntities" {
+		t.Errorf("the other player got %s", got)
+	}
+	if a.May(1, "x") {
+		t.Error("everybody is an operator")
+	}
+	r.access.Ops.Put(port.Access{ID: dashed(a.profile.ID), Level: 3})
+	a.Promoted()
+	list := a.read()
+	if status := pick[*out.EntityStatus](list); len(status) != 1 || status[0].Code.Number != 27 || len(pick[*out.Commands](list)) != 1 || !a.May(3, "x") || a.May(4, "x") {
+		t.Errorf("got %s", kinds(list))
+	}
+}
+
+func TestDataOfAPlayerWhoComesBackAtOnce(t *testing.T) {
+	r := newRig(t, nil)
+	r.store.block = make(chan struct{})
+	for visit := range int32(5) {
+		c := r.ready("Steve")
+		if n, _ := c.Body().Extra.Int32("visits"); n != visit+1 {
+			t.Fatalf("visit %d has the data of visit %d", visit+1, n)
+		}
+		c.moveTo(8+float64(visit+1), 64, 8)
+		r.step()
+		if visit%2 == 0 {
+			c.Closed(nil)
+			r.step()
+		}
+	}
+	close(r.store.block)
+	r.Disconnect(text.Plain("bye"))
+	r.checkEmpty()
+	saved, _ := r.store.Players.Load(context.Background(), profile("Steve").ID)
+	if n, _ := saved.Int32("visits"); n != 5 {
+		t.Errorf("the disk has visit %d", n)
+	}
+}
+
+func TestSaving(t *testing.T) {
+	r := newRig(t, func(o *Options) { o.Settings.Autosave = 10 })
+	r.saves.retryAfter = time.Millisecond
+	save := func() error {
+		t.Helper()
+		var err error
+		done := make(chan error, 1)
+		r.Save(func(err error) { done <- err })
+		select {
+		case err = <-done:
+		case <-time.After(patience10s):
+			t.Fatal("saving takes for ever")
+		}
+		return err
+	}
+	if err := save(); err != nil {
+		t.Errorf("nothing to save: %v", err)
+	}
+	r.join("A")
+	r.join("B")
+	if err := save(); err != nil {
+		t.Error(err)
+	}
+	r.store.fail.Store(true)
+	if err := save(); err == nil || strings.Count(err.Error(), "disk is full") != 2 {
+		t.Errorf("got %v", err)
+	}
+	r.store.fail.Store(false)
+	r.until("another try", func() bool {
+		r.saves.mu.Lock()
+		defer r.saves.mu.Unlock()
+		return len(r.saves.pending) == 0
+	})
+	before := r.store.saves.Load()
+	r.steps(10)
+	r.until("the autosave", func() bool { return r.store.saves.Load() >= before+2 })
+}
+
+// After a crash the players are saved with whatever caused it still there.
+func TestOneBrokenPlayerDoesNotStopTheOthersFromBeingSaved(t *testing.T) {
+	r := newRig(t, nil)
+	a, b, c := r.join("A"), r.join("B"), r.join("C")
+	r.game.cursed = a.Body().ID
+	r.store.panic = func(id [16]byte) bool { return id == b.profile.ID }
+	for range 2 {
+		done := make(chan error, 1)
+		r.Save(func(err error) { done <- err })
+		select {
+		case err := <-done:
+			if err == nil || !strings.Contains(err.Error(), dashed(a.profile.ID)) || !strings.Contains(err.Error(), dashed(b.profile.ID)) || strings.Contains(err.Error(), dashed(c.profile.ID)) {
+				t.Errorf("got %v", err)
+			}
+		case <-time.After(patience10s):
+			t.Fatal("saving takes for ever")
+		}
+		if data, _ := r.store.Players.Load(context.Background(), c.profile.ID); data == nil {
+			t.Error("the third player is not saved")
+		}
+	}
+}
+
+func TestSaverKeepsTheNewestData(t *testing.T) {
+	background := work.NewBackground(2, func(*work.Panic) {})
+	defer background.Close()
+	store := &players{}
+	s := saver{store: store, background: background, log: &testLog{}, retryAfter: time.Millisecond, pending: map[[16]byte]*nbt.Compound{}}
+	var wg sync.WaitGroup
+	for id := range byte(8) {
+		wg.Go(func() {
+			for n := range int32(200) {
+				if n%50 == 7 {
+					store.fail.Store(true)
+				}
+				s.put([16]byte{id}, nbt.NewCompound().Put("n", n))
+				if n%50 == 9 {
+					store.fail.Store(false)
+				}
+				if got, err := s.load(context.Background(), [16]byte{id}); err != nil {
+					continue
+				} else if have, _ := got.Int32("n"); have != n {
+					t.Errorf("loaded %d after %d", have, n)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	store.fail.Store(false)
+	waitFor(t, "the last write", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return len(s.pending) == 0 && !s.busy })
+	for id := range byte(8) {
+		data, _ := store.Players.Load(context.Background(), [16]byte{id})
+		if n, _ := data.Int32("n"); n != 199 {
+			t.Errorf("the disk has %d", n)
+		}
+	}
+}
+
+func TestLookups(t *testing.T) {
+	r := newRig(t, nil)
+	c := r.join("Steve")
+	if r.Of(c.Body().ID) != c.Player || r.ByID(c.profile.ID) != c.Player || r.ByName("STEVE") != c.Player || r.ByName("x") != nil || r.Of(entity.ID(99)) != nil {
+		t.Error("the player is not found")
+	}
+	if c.Brand() != "vanilla" || c.Addr().String() != "10.0.0.1" || c.Mode() != 0 || c.Op() != 0 {
+		t.Error("wrong answers about the player")
+	}
+}
+
+// Clients show an error instead of a message from somebody who is not on their list.
+func TestChatOfThoseWhoAreNotOnTheList(t *testing.T) {
+	r := newRig(t, nil)
+	a, b, c := r.ready("A"), r.ready("B"), r.ready("C")
+	a.Hide(b.Body())
+	release := make(chan struct{})
+	r.plugin.chatting = func(_ context.Context, _ *Player, s *Said) error {
+		if s.Content.Value == "last words" {
+			<-release
+		}
+		return nil
+	}
+	expect := func(reader *client, chats int, line string) {
+		t.Helper()
+		var list []out.Message
+		r.until("the message", func() bool {
+			for _, m := range reader.read() {
+				switch m := m.(type) {
+				case *out.PlayerChat:
+					list = append(list, m)
+				case *out.SystemChat:
+					if plainText(m.Text) == line {
+						list = append(list, m)
+					}
+				}
+			}
+			return len(list) > 0
+		})
+		if n := len(pick[*out.PlayerChat](list)); n != chats || len(list) != 1 {
+			t.Errorf("%s got %d chat messages of %d", reader.Login(), n, len(list))
+		}
+	}
+	b.push(in.Chat{Text: "boo"})
+	expect(c, 1, "chat.type.text B boo")
+	expect(a, 0, "chat.type.text B boo")
+	b.push(in.Chat{Text: "last words"})
+	r.step()
+	b.Closed(nil)
+	r.step()
+	close(release)
+	expect(c, 0, "chat.type.text B last words")
+}

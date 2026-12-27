@@ -1,0 +1,409 @@
+// Package publish decides what every client sees and sends it once per tick.
+package publish
+
+import (
+	"math"
+	"sync/atomic"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/buf"
+)
+
+// Looks tells what clients have to know about an entity besides its position, metadata and riders. All workers call it at the same time.
+type Looks interface {
+	// Data is the number in out.AddEntity, whose meaning depends on the type.
+	Data(*entity.Entity) int32
+	// Details appends messages for somebody who sees e for the first time, such as equipment and attributes.
+	Details(e *entity.Entity, dst []out.Message) []out.Message
+}
+
+// Chunks keeps the surroundings of players loaded. The tick goroutine calls it during the publish phase, so it must not add or remove
+// chunks before it returns.
+type Chunks interface {
+	// View replaces what this viewer asked for before.
+	View(viewer uint32, l *tick.Level, center geom.ChunkPos, radius int32)
+	Forget(viewer uint32)
+}
+
+type Options struct {
+	Data    *registry.Data
+	Codec   port.Codec
+	Framer  port.Framer
+	Network port.Network
+	Looks   Looks
+	Chunks  Chunks
+	Workers int // of the pool that runs the publish phase
+	// Reach overrides how many chunks away an entity type is visible in a level.
+	Reach func(*tick.Level, registry.ID) int32
+	// SendRate is the most chunks per second for one player, 0 for no limit.
+	SendRate float32
+	Log      tick.Logger
+}
+
+// Publisher owns everything between the state of the game and the frames of the connections.
+type Publisher struct {
+	data    *registry.Data
+	codec   port.Codec
+	framer  port.Framer
+	network port.Network
+	looks   Looks
+	chunks  Chunks
+	reachOf func(*tick.Level, registry.ID) int32
+	log     tick.Logger
+
+	sendRate float32 // chunks per tick
+	now      uint64
+	workers  []worker
+	levels   []*level // by tick.Level.Index
+	byDim    map[key.Key]*level
+	viewers  []*Viewer
+	bodies   map[entity.ID]*Viewer
+	orders   [maxView + 1][]geom.ChunkPos
+
+	groups []group
+	jobs   []*cell
+
+	cached      []*cell // with a chunk frame
+	hand        int     // where the search for old frames goes on
+	cachedBytes int64
+
+	reported   atomic.Uint64 // tick of the last report plus one
+	suppressed atomic.Int64
+}
+
+type group struct {
+	level *level
+	item  int
+}
+
+const ticksPerSecond = 20
+
+func New(o Options) *Publisher {
+	p := &Publisher{
+		data: o.Data, codec: o.Codec, framer: o.Framer, network: o.Network, looks: o.Looks, chunks: o.Chunks, reachOf: o.Reach, log: o.Log,
+		sendRate: math.MaxFloat32, workers: make([]worker, max(1, o.Workers)), bodies: map[entity.ID]*Viewer{}, byDim: map[key.Key]*level{},
+	}
+	if o.SendRate > 0 {
+		p.sendRate = o.SendRate / ticksPerSecond
+	}
+	for i := range p.workers {
+		p.workers[i].p, p.workers[i].index = p, i
+	}
+	return p
+}
+
+// Attach registers the publish phase with the engine.
+func (p *Publisher) Attach(e interface{ AddPublish(tick.Batch) }) {
+	for _, s := range p.steps() {
+		e.AddPublish(s)
+	}
+}
+
+func (p *Publisher) steps() []step {
+	return []step{
+		{"publish: scan", p.scan, func(_, i int) { p.groups[i].level.scan(p.groups[i].item) }},
+		{"publish: encode", p.collect, func(w, i int) { p.workers[w].encode(p.jobs[i]) }},
+		{"publish: send", p.prepare, p.send},
+		{"publish: finish", p.finish, nil},
+	}
+}
+
+// step is one stage of the phase. The next one starts when all items are done.
+type step struct {
+	name  string
+	items func(*tick.Tick) int
+	run   func(worker, item int)
+}
+
+func (s step) Name() string                       { return s.name }
+func (s step) Items(t *tick.Tick) int             { return s.items(t) }
+func (s step) Run(_ *tick.Tick, worker, item int) { s.run(worker, item) }
+
+func (p *Publisher) scan(t *tick.Tick) int {
+	p.now = t.Number
+	for _, l := range t.Levels {
+		p.levelOf(l)
+	}
+	for _, v := range p.viewers {
+		v.follow()
+	}
+	p.groups = p.groups[:0]
+	for _, l := range p.levels {
+		n := l.items()
+		if n > cap(l.hits) {
+			l.hits = make([]uint64, n, 2*n)
+		}
+		l.hits = l.hits[:n]
+		for i := range n {
+			p.groups = append(p.groups, group{l, i})
+		}
+	}
+	return len(p.groups)
+}
+
+func (p *Publisher) collect(*tick.Tick) int {
+	p.jobs = p.jobs[:0]
+	for _, l := range p.levels {
+		l.collect(p)
+		p.jobs = append(p.jobs, l.work...)
+	}
+	return len(p.jobs)
+}
+
+const viewersPerItem = 8
+
+func (p *Publisher) prepare(*tick.Tick) int {
+	for _, l := range p.levels {
+		l.sortActive()
+	}
+	for _, v := range p.viewers {
+		if v.level != nil {
+			v.seen = v.seen.grown(len(v.level.bySlot))
+		}
+	}
+	for i := range p.workers {
+		p.workers[i].encoded = 0
+	}
+	return p.viewerItems()
+}
+
+func (p *Publisher) viewerItems() int { return (len(p.viewers) + viewersPerItem - 1) / viewersPerItem }
+
+// send serves some viewers. It begins with others in every tick, so that all get their share of the chunks a tick has time for.
+func (p *Publisher) send(worker, item int) {
+	w := &p.workers[worker]
+	first := (item + int(p.now)) % p.viewerItems() * viewersPerItem
+	for _, v := range p.viewers[first:min(first+viewersPerItem, len(p.viewers))] {
+		w.serve(v)
+		w.links = append(w.links, v.link)
+	}
+	p.network.Flush(worker, w.links)
+	clear(w.links)
+	w.links = w.links[:0]
+}
+
+func (p *Publisher) finish(*tick.Tick) int {
+	for i := range p.workers {
+		w := &p.workers[i]
+		for _, t := range w.made {
+			t.spawn.Swap(nil).Release()
+		}
+		clear(w.made)
+		w.made = w.made[:0]
+		p.cached = append(p.cached, w.cached...)
+		clear(w.cached)
+		w.cached = w.cached[:0]
+		p.cachedBytes += w.bytes
+		w.bytes = 0
+	}
+	for _, l := range p.levels {
+		l.finish(p)
+	}
+	p.sweep()
+	return 0
+}
+
+const (
+	cacheLimit   = 64 << 20
+	cacheTicks   = 30 * ticksPerSecond // without a new viewer
+	sweptPerTick = 256
+)
+
+// sweep drops chunk frames that nobody asked for lately, and any when there are too many.
+func (p *Publisher) sweep() {
+	for range min(sweptPerTick, len(p.cached)) {
+		p.hand = p.hand % len(p.cached)
+		c := p.cached[p.hand]
+		if c.chunk.frame != nil {
+			if p.now-c.chunk.used < cacheTicks && p.cachedBytes <= cacheLimit {
+				p.hand++
+				continue
+			}
+			p.evict(c)
+		}
+		c.chunk.kept = false
+		last := len(p.cached) - 1
+		p.cached[p.hand] = p.cached[last]
+		p.cached[last] = nil
+		if p.cached = p.cached[:last]; last == 0 {
+			return
+		}
+	}
+}
+
+func (p *Publisher) evict(c *cell) {
+	if f := c.chunk.frame; f != nil {
+		p.cachedBytes -= int64(cap(f.B))
+		f.Release()
+		c.chunk.frame = nil
+	}
+}
+
+// report logs what could not be encoded, at most once per second.
+func (p *Publisher) report(err error) {
+	last := p.reported.Load()
+	if last != 0 && p.now+1-last < ticksPerSecond || !p.reported.CompareAndSwap(last, p.now+1) {
+		p.suppressed.Add(1)
+		return
+	}
+	p.log.Errorf("Something could not be sent to the players: %v (%d more were not logged)", err, p.suppressed.Swap(0))
+}
+
+func (p *Publisher) levelOf(l *tick.Level) *level {
+	for int(l.Index) >= len(p.levels) {
+		p.levels = append(p.levels, nil)
+	}
+	if p.levels[l.Index] == nil {
+		p.levels[l.Index] = newLevel(l)
+		p.byDim[l.Dim.Key] = p.levels[l.Index]
+	}
+	return p.levels[l.Index]
+}
+
+func (p *Publisher) reach(l *tick.Level, id registry.ID) int32 {
+	if p.reachOf != nil {
+		return p.reachOf(l, id)
+	}
+	return p.data.Entities[id].TrackRange
+}
+
+func (p *Publisher) interval(id registry.ID) uint64 {
+	return uint64(max(1, p.data.Entities[id].Interval))
+}
+
+func (p *Publisher) orderOf(radius int32) []geom.ChunkPos {
+	if p.orders[radius] == nil {
+		p.orders[radius] = inOrder(radius)
+	}
+	return p.orders[radius]
+}
+
+// Add makes a viewer of a client in the play state. It sees nothing until it enters a level.
+func (p *Publisher) Add(link port.Link, body *entity.Entity, view int32) *Viewer {
+	v := &Viewer{p: p, link: link, body: body, rate: firstRate, openLimit: 1, acknowledge: noAck, index: len(p.viewers)}
+	v.SetView(view)
+	v.sent = newChunkSet(minView)
+	p.viewers = append(p.viewers, v)
+	p.bodies[body.ID] = v
+	return v
+}
+
+// Remove forgets a viewer without telling its client.
+func (p *Publisher) Remove(v *Viewer) {
+	if v.index < 0 {
+		return
+	}
+	if v.level != nil {
+		v.detach()
+	}
+	p.chunks.Forget(v.link.ID())
+	last := len(p.viewers) - 1
+	p.viewers[v.index] = p.viewers[last]
+	p.viewers[v.index].index = v.index
+	p.viewers[last] = nil
+	p.viewers = p.viewers[:last]
+	v.index = -1
+	if p.bodies[v.body.ID] == v {
+		delete(p.bodies, v.body.ID)
+	}
+}
+
+// Everyone sends m to all viewers at once.
+func (p *Publisher) Everyone(m out.Message) { p.share(m, func(*Viewer) bool { return true }) }
+
+// Everywhere sends m to all viewers in a level at once.
+func (p *Publisher) Everywhere(l *tick.Level, m out.Message) {
+	in := p.levelOf(l)
+	p.share(m, func(v *Viewer) bool { return v.level == in })
+}
+
+func (p *Publisher) share(m out.Message, wants func(*Viewer) bool) {
+	f := p.Frame(m)
+	if f == nil {
+		return
+	}
+	defer f.Release()
+	for _, v := range p.viewers {
+		if wants(v) {
+			v.link.Queue(f)
+		}
+	}
+}
+
+// Flush sends what is queued on a link that is not served any more.
+func (p *Publisher) Flush(link port.Link) { p.network.Flush(0, []port.Link{link}) }
+
+// Frame encodes a message that the caller queues on several links and then releases. It is nil when the message cannot be encoded
+// or the version does not have it.
+func (p *Publisher) Frame(m out.Message) *buf.Frame {
+	f := p.workers[0].share(m)
+	if f != nil && len(f.B) == 0 {
+		f.Release()
+		return nil
+	}
+	return f
+}
+
+// Entity sends m with the next publish to everyone who sees e, and to the player whose body e is if self is set.
+func (p *Publisher) Entity(e *entity.Entity, m out.Message, self bool) {
+	var t *tracked
+	if l := p.byDim[e.Dim]; l != nil {
+		if t = l.entities[e.ID]; t == nil && l.cells[chunkOf(e.Body.Pos)] != nil && l.Ents.ByID(e.ID) == e {
+			if t = l.track(p, e); t != nil {
+				l.early = append(l.early, t)
+			}
+		}
+	}
+	w := &p.workers[0]
+	switch v := p.bodies[e.ID]; {
+	case t != nil && self:
+		t.all = w.append(t.all, m)
+	case t != nil:
+		t.others = w.append(t.others, m)
+	case self && v != nil:
+		v.Send(m)
+	}
+}
+
+// Push sends the position and speed of e with the next publish, instead of at the usual interval of its type.
+func (p *Publisher) Push(e *entity.Entity) {
+	if l := p.byDim[e.Dim]; l != nil {
+		if t := l.entities[e.ID]; t != nil {
+			t.motion.urgent = true
+		}
+	}
+}
+
+// Chunk sends m with the next publish to everyone who has the chunk.
+func (p *Publisher) Chunk(l *tick.Level, at geom.ChunkPos, m out.Message) {
+	if c := p.levelOf(l).cells[at]; c != nil {
+		c.events = p.workers[0].append(c.events, m)
+	}
+}
+
+// Nearby sends m with the next publish to all players within radius blocks, except the one whose body is given.
+func (p *Publisher) Nearby(l *tick.Level, at geom.Vec3, radius float64, except entity.ID, m out.Message) {
+	lv := p.levelOf(l)
+	if lv.viewers == 0 {
+		return
+	}
+	from := len(lv.sounds)
+	lv.sounds = p.workers[0].append(lv.sounds, m)
+	lv.nearby = append(lv.nearby, nearby{at, radius * radius, except, from, len(lv.sounds)})
+}
+
+// clientData returns what clients see of a block entity.
+func clientData(b *world.BlockEntity) *nbt.Compound {
+	if d, ok := b.Data.(interface{ ClientData() *nbt.Compound }); ok {
+		return d.ClientData()
+	}
+	return nil
+}

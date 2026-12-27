@@ -1,0 +1,377 @@
+package entities
+
+import (
+	"math"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+const damageTypes = "minecraft:damage_type"
+
+// Damage types the package deals out itself.
+const (
+	Fall       key.Key = "minecraft:fall"
+	stalagmite key.Key = "minecraft:stalagmite"
+	inFire     key.Key = "minecraft:in_fire"
+	onFire     key.Key = "minecraft:on_fire"
+	campfire   key.Key = "minecraft:campfire"
+	inLava     key.Key = "minecraft:lava"
+	cactus     key.Key = "minecraft:cactus"
+	berryBush  key.Key = "minecraft:sweet_berry_bush"
+	hotFloor   key.Key = "minecraft:hot_floor"
+	drowning   key.Key = "minecraft:drown"
+	starving   key.Key = "minecraft:starve"
+	inWall     key.Key = "minecraft:in_wall"
+	belowWorld key.Key = "minecraft:out_of_world"
+	Killed     key.Key = "minecraft:generic_kill"
+)
+
+// Source says what hurts somebody.
+type Source struct {
+	Type   registry.ID
+	By     *entity.Entity // who is to blame, nil for nobody
+	Direct *entity.Entity // what hit when it was not By itself, such as an arrow
+	At     *geom.Vec3     // where it came from without an entity
+}
+
+// Damage returns a source without anybody to blame.
+func (s *Entities) Damage(name key.Key) Source { return Source{Type: s.data.ID(damageTypes, name)} }
+
+func (x *Source) position() (geom.Vec3, bool) {
+	switch {
+	case x.At != nil:
+		return *x.At, true
+	case x.Direct != nil:
+		return x.Direct.Body.Pos, true
+	case x.By != nil:
+		return x.By.Body.Pos, true
+	}
+	return geom.Vec3{}, false
+}
+
+// hurt is what there is to know about a damage type.
+type hurt struct {
+	message     string
+	sound       key.Key // of a player it hurts, "" for the usual one
+	exhaustion  float32
+	always      bool // depends on the difficulty whoever caused it
+	byMobs      bool // depends on the difficulty when a mob caused it
+	fallMessage bool
+
+	fire, fall, drowning, freezing           bool
+	ignoresArmor, ignoresEffects             bool
+	ignoresEnchantments, ignoresInvulnerable bool
+	ignoresCooldown, noKnockback             bool
+	onHelmet                                 bool
+}
+
+var painSounds = map[string]key.Key{
+	"thorns":   "minecraft:enchant.thorns.hit",
+	"drowning": "minecraft:entity.player.hurt_drown",
+	"burning":  "minecraft:entity.player.hurt_on_fire",
+	"poking":   "minecraft:entity.player.hurt_sweet_berry_bush",
+	"freezing": "minecraft:entity.player.hurt_freeze",
+}
+
+func (s *Entities) readDamageTypes() {
+	r := s.data.Reg[damageTypes]
+	if r == nil {
+		return
+	}
+	s.hurts = make([]hurt, len(r.Keys))
+	for i := range s.hurts {
+		h, id := &s.hurts[i], registry.ID(i)
+		if i < len(r.Values) {
+			v := r.Values[i]
+			h.message, _ = v.String("message_id")
+			exhaustion, _ := v.Float64("exhaustion")
+			h.exhaustion = float32(exhaustion)
+			scaling, _ := v.String("scaling")
+			h.always, h.byMobs = scaling == "always", scaling == "when_caused_by_living_non_player"
+			kind, _ := v.String("death_message_type")
+			h.fallMessage = kind == "fall_variants"
+			effects, _ := v.String("effects")
+			h.sound = painSounds[effects]
+		}
+		for tag, to := range map[key.Key]*bool{
+			"is_fire": &h.fire, "is_fall": &h.fall, "is_drowning": &h.drowning, "is_freezing": &h.freezing,
+			"bypasses_armor": &h.ignoresArmor, "bypasses_effects": &h.ignoresEffects,
+			"bypasses_enchantments": &h.ignoresEnchantments, "bypasses_invulnerability": &h.ignoresInvulnerable,
+			"bypasses_cooldown": &h.ignoresCooldown, "no_knockback": &h.noKnockback,
+			"damages_helmet": &h.onHelmet,
+		} {
+			*to = s.data.Tagged(damageTypes, "minecraft:"+tag, id)
+		}
+	}
+}
+
+func (s *Entities) hurtOf(t registry.ID) *hurt {
+	if t < 0 || int(t) >= len(s.hurts) {
+		return &hurt{message: "generic"}
+	}
+	return &s.hurts[t]
+}
+
+const (
+	hurtPause    = 20 // ticks after a hit
+	hurtOverlap  = 10 // of them in which only the difference to a harder hit counts
+	hitPush      = float64(float32(0.4))
+	helmetShare  = 0.75
+	armorDivisor = 25
+	wearDivisor  = 4
+	blameTicks   = 100
+)
+
+// Hurt damages an entity and reports whether that did anything. The entity may be gone afterwards.
+func (s *Entities) Hurt(e *entity.Entity, src Source, amount float32) bool {
+	if !alive(e) {
+		return false
+	}
+	switch l := e.Logic.(type) {
+	case being:
+		return s.hurtLiving(e, l.living(), src, amount)
+	case thing:
+		return s.hurtThing(e, l, src, amount)
+	}
+	return false
+}
+
+// thing is an entity without a life of its own that breaks when it takes too much damage.
+type thing interface {
+	survives(s *Entities, damage registry.ID) bool
+	wear(e *entity.Entity, amount float32) (left int32)
+}
+
+func (s *Entities) hurtThing(e *entity.Entity, l thing, src Source, amount float32) bool {
+	about := s.hurtOf(src.Type)
+	if about.fire && s.Types.Info(e.Type).FireImmune || l.survives(s, src.Type) {
+		return false
+	}
+	if by, _ := s.playerOf(src.By); !about.ignoresInvulnerable && (by == nil || by.Mode != Creative) {
+		if lasts, _ := e.Extra.Bool("Invulnerable"); lasts {
+			return false
+		}
+	}
+	h := Hit{src, amount}
+	if !s.env.Listener.Hurting(e, &h) || !alive(e) {
+		return false
+	}
+	left := l.wear(e, countable(h.Amount))
+	if left <= 0 || e.Age%hissPause == 0 {
+		s.hiss(e, src.Type)
+	}
+	if left <= 0 {
+		s.exit(e, entity.Killed)
+	}
+	return true
+}
+
+// worn returns the health that is left after damage.
+func worn(health int32, amount float32) int32 {
+	return int32(max(float64(float32(health)-amount), math.MinInt32))
+}
+
+// countable turns what is no number into the most damage there is.
+func countable(amount float32) float32 {
+	if !(amount <= math.MaxFloat32) {
+		return math.MaxFloat32
+	}
+	return max(amount, 0)
+}
+
+const hissPause = 10 // ticks between the sounds of a thing in lava
+
+func (s *Entities) hiss(e *entity.Entity, damage registry.ID) {
+	if damage == s.Damage(inLava).Type {
+		s.play(e, "minecraft:entity.generic.burn", 0.4, 2+s.rand.Float32()*0.4, true)
+	}
+}
+
+func (s *Entities) spared(e *entity.Entity, l *Living, src *Source, h *hurt) bool {
+	by, _ := s.playerOf(src.By)
+	if l.Invulnerable && !h.ignoresInvulnerable && (by == nil || by.Mode != Creative) {
+		return true
+	}
+	if h.fire && s.Types.Info(e.Type).FireImmune || h.fall && s.data.Tagged("minecraft:entity_type", "minecraft:fall_damage_immune", e.Type) {
+		return true
+	}
+	p, ok := e.Logic.(*Player)
+	if !ok {
+		return false
+	}
+	if p.Abilities.Invulnerable && !h.ignoresInvulnerable {
+		return true
+	}
+	level := s.Level(e)
+	return h.drowning && !s.rule(level, "minecraft:drowning_damage") || h.fall && !s.rule(level, "minecraft:fall_damage") ||
+		h.fire && !s.rule(level, "minecraft:fire_damage") || h.freezing && !s.rule(level, "minecraft:freeze_damage") ||
+		by != nil && by != p && !s.rule(level, "minecraft:pvp")
+}
+
+// byDifficulty scales what a player suffers.
+func (s *Entities) byDifficulty(l *tick.Level, src *Source, h *hurt, amount float32) float32 {
+	_, byPlayer := s.playerOf(src.By)
+	if !h.always && (!h.byMobs || src.By == nil || byPlayer || LivingOf(src.By) == nil) {
+		return amount
+	}
+	switch s.env.Rules.Difficulty(l) {
+	case peaceful:
+		return 0
+	case easy:
+		return min(amount/2+1, amount)
+	case hard:
+		return amount * 3 / 2
+	}
+	return amount
+}
+
+const (
+	peaceful uint8 = iota
+	easy
+	normal
+	hard
+)
+
+func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount float32) bool {
+	h := s.hurtOf(src.Type)
+	if l.Dead() || s.spared(e, l, &src, h) {
+		return false
+	}
+	if _, ok := e.Logic.(*Player); ok {
+		if amount = s.byDifficulty(s.Level(e), &src, h, amount); amount == 0 {
+			return false
+		}
+	}
+	amount = max(amount, 0)
+	if h.onHelmet && l.Gear[Head].Count > 0 {
+		s.wearOff(e, l, src.Type, amount, Head)
+		amount *= helmetShare
+	}
+	amount = countable(amount)
+	fresh := l.pause <= hurtOverlap || h.ignoresCooldown
+	hit := Hit{src, amount}
+	if !fresh {
+		if amount <= l.lastHurt {
+			return false
+		}
+		hit.Amount -= l.lastHurt
+	}
+	if !s.env.Listener.Hurting(e, &hit) || !alive(e) || l.Dead() {
+		return false
+	}
+	l.lastHurt = amount
+	if fresh {
+		l.pause = hurtPause
+	}
+	l.blame(e, src.By)
+	s.takeHealth(e, l, &src, h, countable(hit.Amount))
+	if fresh {
+		s.showHit(e, l, &src, h)
+	}
+	if l.Dead() {
+		s.die(e, l, src)
+	} else if fresh {
+		s.cry(e, src.Type)
+	}
+	return true
+}
+
+// takeHealth takes the damage that armor, enchantments and absorption leave.
+func (s *Entities) takeHealth(e *entity.Entity, l *Living, src *Source, h *hurt, amount float32) {
+	if !h.ignoresArmor {
+		if _, ok := e.Logic.(*Player); ok {
+			s.wearOff(e, l, src.Type, amount, Feet, Legs, Chest, Head)
+		}
+		armor, toughness := float32(math.Floor(l.Value(s.known.armor))), float32(l.Value(s.known.toughness))
+		armor = min(max(armor-amount/(2+toughness/4), armor*0.2), 20)
+		amount *= 1 - armor/armorDivisor
+	}
+	if s.env.Armor != nil && !h.ignoresEffects && !h.ignoresEnchantments {
+		var points float32
+		for _, st := range l.Gear {
+			if st.Count > 0 {
+				points += s.env.Armor.Protection(st, src.Type)
+			}
+		}
+		amount *= 1 - min(max(points, 0), 20)/armorDivisor
+	}
+	left := max(amount-l.Absorption, 0)
+	s.SetAbsorption(e, l.Absorption-(amount-left))
+	if left == 0 {
+		return
+	}
+	if p, ok := e.Logic.(*Player); ok {
+		p.Tire(h.exhaustion)
+	}
+	l.remember(e, h)
+	s.SetHealth(e, l.Health-left)
+}
+
+func (s *Entities) wearOff(e *entity.Entity, l *Living, damage registry.ID, amount float32, slots ...uint8) {
+	p, ok := e.Logic.(*Player)
+	if s.env.Armor == nil || amount <= 0 || !ok {
+		return
+	}
+	points := int32(min(max(1, float64(amount)/wearDivisor), math.MaxInt32))
+	for _, slot := range slots {
+		if st := l.Gear[slot]; st.Count > 0 && !s.resists(st, damage) {
+			p.Inventory.Set(inventorySlots[slot], s.env.Armor.Wear(st, points))
+		}
+	}
+}
+
+func (s *Entities) showHit(e *entity.Entity, l *Living, src *Source, h *hurt) {
+	m := out.Hurt{ID: int32(e.ID), Type: src.Type, Cause: -1, Direct: -1, At: src.At}
+	if src.By != nil {
+		m.Cause, m.Direct = int32(src.By.ID), int32(src.By.ID)
+	}
+	if src.Direct != nil {
+		m.Direct = int32(src.Direct.ID)
+	}
+	s.show(e, &m)
+	if h.noKnockback {
+		return
+	}
+	if at, ok := src.position(); ok {
+		s.Knock(e, l, hitPush, at.X-e.Body.Pos.X, at.Z-e.Body.Pos.Z)
+	}
+}
+
+// Knock pushes a being away from where x and z point to.
+func (s *Entities) Knock(e *entity.Entity, l *Living, strength, x, z float64) {
+	if strength *= 1 - l.Value(s.known.steadiness); strength <= 0 {
+		return
+	}
+	n := math.Hypot(x, z)
+	for n*n < tiny {
+		x, z = (s.rand.Float64()-s.rand.Float64())*0.01, (s.rand.Float64()-s.rand.Float64())*0.01
+		n = math.Hypot(x, z)
+	}
+	v := e.Body.Vel
+	v.X, v.Z = v.X/2-x/n*strength, v.Z/2-z/n*strength
+	if e.Body.OnGround {
+		v.Y = min(0.4, v.Y/2+strength)
+	}
+	s.SetVelocity(e, v)
+}
+
+const tiny = float64(float32(1e-5))
+
+// commitDamage hurts an entity as an intent of hurtLater asks for.
+func (s *Entities) commitDamage(_ *tick.Tick, l *tick.Level, in *tick.Intent) {
+	src := Source{Type: registry.ID(in.State)}
+	if by := l.Ents.ByID(in.Other); alive(by) {
+		src.By = by
+	}
+	s.Hurt(l.Ents.ByID(in.Entity), src, float32(in.Amount))
+}
+
+// hurtLater is an intent to damage an entity. The damage type travels in the field for block states.
+func hurtLater(victim entity.ID, damage registry.ID, amount float32) tick.Intent {
+	return tick.Intent{Kind: tick.Damage, Entity: victim, State: registry.State(damage), Amount: float64(amount)}
+}

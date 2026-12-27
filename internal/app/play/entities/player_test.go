@@ -1,0 +1,927 @@
+package entities
+
+import (
+	"math"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+func equal[T comparable](t testing.TB, what string, got, want T) {
+	t.Helper()
+	if got != want {
+		t.Errorf("%s: %v, want %v", what, got, want)
+	}
+}
+
+func near(t testing.TB, what string, got, want float64) {
+	t.Helper()
+	if math.Abs(got-want) > 1e-4 {
+		t.Errorf("%s: %v, want %v", what, got, want)
+	}
+}
+
+func TestJoinTellsTheClient(t *testing.T) {
+	b := newLab(t, nil)
+	p, c := b.join("Anna", 0.5, 64, 0.5)
+	if b.level.Ents.ByID(p.ID) != p.Entity || b.PlayerByID(p.ID) != p || len(b.Players()) != 1 {
+		t.Fatal("the player is not in the level")
+	}
+	b.pass(1)
+	health, _ := last[*out.Health](c.got)
+	xp, _ := last[*out.Experience](c.got)
+	if health == nil || health.Health != 20 || health.Food != 20 || health.Saturation != 5 || xp == nil {
+		t.Errorf("health %+v, experience %+v", health, xp)
+	}
+	n := len(c.got)
+	b.pass(5)
+	equal(t, "messages without news", len(c.got), n)
+	b.Leave(p)
+	equal(t, "players", len(b.Players())+len(b.rooms[0].players), 0)
+	equal(t, "reason", p.Removed, entity.Quit)
+}
+
+func TestHitsInARow(t *testing.T) {
+	b := newLab(t, nil)
+	p, c := b.join("Anna", 0.5, 64, 0.5)
+	p.Food = Food{Level: 10}
+	generic := b.Damage("minecraft:cactus")
+	equal(t, "first hit", b.Hurt(p.Entity, generic, 4), true)
+	equal(t, "weaker hit", b.Hurt(p.Entity, generic, 3), false)
+	equal(t, "health", p.Health, 16)
+	equal(t, "harder hit", b.Hurt(p.Entity, generic, 6), true)
+	equal(t, "only the difference counts", p.Health, 14)
+	equal(t, "shown hits", count[*out.Hurt](b.audience.watchers), 1)
+	equal(t, "own shown hits", count[*out.Hurt](c.got), 1)
+	equal(t, "sounds", count[*out.Sound](b.audience.near), 1)
+	b.pass(9)
+	equal(t, "still weaker", b.Hurt(p.Entity, generic, 6), false)
+	b.pass(1)
+	equal(t, "after the pause", b.Hurt(p.Entity, generic, 6), true)
+	equal(t, "health in the end", p.Health, 8)
+	if h, _ := p.Meta[b.known.health].(float32); h != 8 {
+		t.Errorf("others see %v", h)
+	}
+}
+
+func TestArmor(t *testing.T) {
+	b := newLab(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	p.Inventory.Set(inventorySlots[Chest], b.stack("iron_chestplate", 1))
+	b.pass(1)
+	near(t, "armor", p.Value(b.known.armor), 6)
+	near(t, "toughness", p.Value(b.known.toughness), 1)
+	worn, _ := last[*out.Equipment](b.audience.watchers)
+	if worn == nil || len(worn.Slots) != 1 || worn.Slots[0].Slot != Chest {
+		t.Fatalf("others see %+v", worn)
+	}
+	b.Hurt(p.Entity, b.Damage("minecraft:mob_attack"), 10)
+	armor := max(6-10/(2+1.0/4), 6*0.2)
+	near(t, "health", float64(p.Health), 20-10*(1-armor/25))
+	p.Inventory.Set(inventorySlots[Chest], item.Stack{})
+	b.pass(hurtPause)
+	near(t, "armor without the chestplate", p.Value(b.known.armor), 0)
+	health := p.Health
+	b.Hurt(p.Entity, b.Damage("minecraft:mob_attack"), 2)
+	near(t, "damage without armor", float64(health-p.Health), 2)
+}
+
+type testArmor struct{ worn []int32 }
+
+func (a *testArmor) Wear(s item.Stack, points int32) item.Stack {
+	a.worn = append(a.worn, points)
+	return item.Stack{}
+}
+func (a *testArmor) Protection(item.Stack, registry.ID) float32 { return 10 }
+
+func TestEnchantedArmor(t *testing.T) {
+	armor := &testArmor{}
+	b := newLab(t, func(e *Env) { e.Armor = armor })
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	p.Inventory.Set(inventorySlots[Feet], b.stack("leather_boots", 1))
+	b.pass(1)
+	b.Hurt(p.Entity, b.Damage("minecraft:mob_attack"), 10)
+	near(t, "health", float64(p.Health), 20-10*(1-10.0/25))
+	if len(armor.worn) != 1 || armor.worn[0] != 2 || p.Inventory.Get(inventorySlots[Feet]).Count != 0 {
+		t.Errorf("wear %v leaves %v", armor.worn, p.Inventory.Get(inventorySlots[Feet]))
+	}
+}
+
+func TestAbsorption(t *testing.T) {
+	b := newLab(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	p.SetBase(b.known.maxAbsorption, 4)
+	b.SetAbsorption(p.Entity, 10)
+	equal(t, "absorption", p.Absorption, 4)
+	b.Hurt(p.Entity, b.Damage("minecraft:cactus"), 6)
+	equal(t, "health", p.Health, 18)
+	equal(t, "absorption that is left", p.Absorption, 0)
+}
+
+func TestKnockback(t *testing.T) {
+	b := newLab(t, nil)
+	p, c := b.join("Anna", 0.5, 64, 0.5)
+	q, _ := b.join("Bela", 2.5, 64, 0.5)
+	b.Hurt(p.Entity, Source{Type: b.Damage("minecraft:player_attack").Type, By: q.Entity}, 1)
+	v, _ := last[*out.EntityVelocity](c.got)
+	if v == nil {
+		t.Fatal("no push")
+	}
+	near(t, "x", v.Vel.X, -0.4)
+	near(t, "y", v.Vel.Y, 0.4)
+	near(t, "z", v.Vel.Z, 0)
+	equal(t, "speed", [2]geom.Vec3{p.Body.Vel, p.Next.Vel}, [2]geom.Vec3{v.Vel, v.Vel})
+	hit, _ := last[*out.Hurt](c.got)
+	equal(t, "cause", hit.Cause, int32(q.ID))
+	b.rules.off["minecraft:pvp"] = true
+	b.pass(hurtPause)
+	equal(t, "speed afterwards", p.Body.Vel, geom.Vec3{})
+	equal(t, "hit without pvp", b.Hurt(p.Entity, Source{Type: b.Damage("minecraft:player_attack").Type, By: q.Entity}, 1), false)
+}
+
+func TestDifficulty(t *testing.T) {
+	b := newLab(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	cow := b.cow(3, 64, 3)
+	cow.Logic = &Living{Attributes: Attributes{data: b.data, kind: b.Types.Info(cow.Type)}, Health: 10}
+	by := Source{Type: b.Damage("minecraft:mob_attack").Type, By: cow}
+	for _, c := range []struct {
+		difficulty uint8
+		want       float32
+	}{{peaceful, 0}, {easy, 4}, {normal, 6}, {hard, 9}} {
+		b.rules.difficulty = c.difficulty
+		b.SetHealth(p.Entity, 20)
+		p.pause = 0
+		equal(t, "hits", b.Hurt(p.Entity, by, 6), c.want > 0)
+		near(t, "damage", float64(20-p.Health), float64(c.want))
+	}
+	p.pause = 0
+	b.SetHealth(p.Entity, 20)
+	b.Hurt(p.Entity, b.Damage("minecraft:cactus"), 6)
+	near(t, "damage by nobody", float64(20-p.Health), 6)
+}
+
+func (b *lab) cow(x, y, z float64) *entity.Entity {
+	c := nbt.NewCompound().Put("id", "minecraft:cow").Put("Pos", doubles(geom.Vec3{X: x, Y: y, Z: z}))
+	e, err := b.Load(c)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	if err := b.Enter(e, b.level); err != nil {
+		b.t.Fatal(err)
+	}
+	return e
+}
+
+func TestFalls(t *testing.T) {
+	for _, c := range []struct {
+		floor string
+		depth float64
+		want  float32
+	}{
+		{"stone", 3, 0}, {"stone", 4, 1}, {"stone", 10, 7}, {"stone", 10.99, 7}, {"hay_block", 13, 2}, {"slime_block", 20, 0},
+		{"honey_block", 13, 2}, {"white_bed", 10, 2}, {"water", 20, 0}, {"pointed_dripstone", 10, 19}, {"pointed_dripstone[vertical_direction=down]", 10, 7},
+	} {
+		b := newLab(t, nil)
+		b.blocks.Put(0, 63, 0, c.floor)
+		p, _ := b.join("Anna", 0.5, 64+c.depth, 0.5)
+		p.Body.OnGround = false
+		steps := 20.0
+		for i := range int(steps) {
+			b.Walk(p, geom.Vec3{X: 0.5, Y: 64 + c.depth*(1-float64(i+1)/steps), Z: 0.5}, false)
+		}
+		if c.floor == "water" {
+			b.Walk(p, geom.Vec3{X: 0.5, Y: 63.5, Z: 0.5}, false)
+			b.pass(1)
+		}
+		b.Walk(p, geom.Vec3{X: 0.5, Y: p.Body.Pos.Y, Z: 0.5}, true)
+		if got := 20 - p.Health; got != c.want {
+			t.Errorf("%v blocks onto %s cost %v health, want %v", c.depth, c.floor, got, c.want)
+		}
+		equal(t, "fall distance", p.Fallen, 0)
+	}
+}
+
+func TestFallsThatDoNotHurt(t *testing.T) {
+	fall := func(change func(b *lab, p *Player)) float32 {
+		b := newLab(t, nil)
+		b.blocks.Put(0, 63, 0, "stone")
+		p, _ := b.join("Anna", 0.5, 74, 0.5)
+		change(b, p)
+		b.Walk(p, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, false)
+		b.Walk(p, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, true)
+		return p.Health
+	}
+	equal(t, "plain", fall(func(*lab, *Player) {}), 13)
+	equal(t, "creative", fall(func(b *lab, p *Player) { b.SetMode(p, Creative) }), 20)
+	equal(t, "rule", fall(func(b *lab, p *Player) { b.rules.off["minecraft:fall_damage"] = true }), 20)
+	equal(t, "teleport", fall(func(b *lab, p *Player) {
+		b.Walk(p, geom.Vec3{X: 0.5, Y: 66, Z: 0.5}, false)
+		b.Teleport(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 66, Z: 0.5}}, "PLUGIN")
+	}), 20)
+	equal(t, "jump on the way", fall(func(b *lab, p *Player) {
+		b.Walk(p, geom.Vec3{X: 0.5, Y: 65, Z: 0.5}, false)
+		b.Walk(p, geom.Vec3{X: 0.5, Y: 65.5, Z: 0.5}, false)
+	}), 20)
+	equal(t, "longer legs", fall(func(b *lab, p *Player) { p.SetBase(b.known.safeFall, 6) }), 16)
+}
+
+func TestEffort(t *testing.T) {
+	b := newLab(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	walk := func(d geom.Vec3, ground bool) float32 {
+		p.Food.Exhaustion = 0
+		b.Walk(p, plus(p.Body.Pos, d), ground)
+		return p.Food.Exhaustion
+	}
+	near(t, "walking", float64(walk(geom.Vec3{X: 5}, true)), 0)
+	near(t, "jumping", float64(walk(geom.Vec3{Y: 0.42}, false)), 0.05)
+	walk(geom.Vec3{Y: -0.42}, true)
+	b.SetSprinting(p, true)
+	near(t, "sprinting", float64(walk(geom.Vec3{X: 3, Z: 4}, true)), 0.5)
+	near(t, "sprinting jump", float64(walk(geom.Vec3{Y: 0.42}, false)), 0.2)
+	near(t, "speed", p.Value(b.known.speed), 0.13)
+	b.SetSprinting(p, false)
+	near(t, "speed afterwards", p.Value(b.known.speed), 0.1)
+	b.SetMode(p, Creative)
+	walk(geom.Vec3{Y: -0.42}, true)
+	near(t, "creative", float64(walk(geom.Vec3{Y: 0.42}, false)), 0)
+}
+
+func TestHunger(t *testing.T) {
+	b := newLab(t, nil)
+	p, c := b.join("Anna", 0.5, 64, 0.5)
+	b.SetHealth(p.Entity, 10)
+	b.pass(10)
+	near(t, "quick healing", float64(p.Health), 10+5.0/6)
+	near(t, "its cost", float64(p.Food.Exhaustion), 5)
+	b.pass(1)
+	near(t, "saturation", float64(p.Food.Saturation), 4)
+	near(t, "exhaustion", float64(p.Food.Exhaustion), 1)
+
+	p.Food, p.Health = Food{Level: 18}, 10
+	b.pass(80)
+	near(t, "slow healing", float64(p.Health), 11)
+	b.pass(1)
+	equal(t, "food after healing", p.Food.Level, 17)
+	b.pass(200)
+	near(t, "no healing", float64(p.Health), 11)
+
+	for _, x := range []struct {
+		difficulty uint8
+		from, to   float32
+	}{{easy, 11, 10}, {easy, 10, 10}, {normal, 2, 1}, {normal, 1, 1}, {hard, 2, 1}} {
+		b.rules.difficulty = x.difficulty
+		p.Food = Food{}
+		b.SetHealth(p.Entity, x.from)
+		b.pass(80)
+		equal(t, "health of the starving", p.Health, x.to)
+	}
+	b.rules.difficulty = peaceful
+	p.Food, p.Age = Food{Level: 5}, 0
+	b.SetHealth(p.Entity, 5)
+	b.pass(20)
+	equal(t, "peaceful food", p.Food.Level, 7)
+	equal(t, "peaceful health", p.Health, 6)
+	if h, _ := last[*out.Health](c.got); h.Health != 6 || h.Food != 7 {
+		t.Errorf("the client knows %+v", h)
+	}
+	b.Feed(p, 6, 50)
+	equal(t, "food after a meal", p.Food.Level, 13)
+	equal(t, "saturation is limited", p.Food.Saturation, 13)
+}
+
+func TestDeathAndRespawn(t *testing.T) {
+	b := newLab(t, nil)
+	b.blocks.Fill(-8, 63, -8, 8, 63, 8, "stone")
+	p, c := b.join("Anna", 0.5, 64, 0.5)
+	id := p.ID
+	p.Inventory.Set(3, b.stack("stone", 20))
+	p.Inventory.Set(inventorySlots[Chest], b.stack("iron_chestplate", 1))
+	b.SetExperience(p, 9, 3)
+	b.SetSneaking(p, true)
+	b.pass(1)
+	b.Hurt(p.Entity, b.Damage("minecraft:cactus"), 500)
+	if !p.Dead() || p.Body.Pose != b.known.dying {
+		t.Fatalf("health %v, pose %d", p.Health, p.Body.Pose)
+	}
+	items, orbs := b.things()
+	if len(items) != 2 || items["minecraft:stone"] != 20 || items["minecraft:iron_chestplate"] != 1 {
+		t.Errorf("dropped %v", items)
+	}
+	equal(t, "points in orbs", orbs, 63)
+	equal(t, "items that are left", p.Inventory.Get(3).Count+p.Inventory.Get(inventorySlots[Chest]).Count, 0)
+	equal(t, "spot", *p.LastDeath, Spot{"minecraft:overworld", geom.BlockPos{Y: 64}})
+	chat, _ := last[*out.SystemChat](b.audience.everyone)
+	name, _ := chat.Text.Value.(*nbt.Compound).String("translate")
+	equal(t, "message", name, "death.attack.cactus")
+	status, _ := last[*out.EntityStatus](c.got)
+	equal(t, "status", status.Code, b.known.death)
+	equal(t, "hit after death", b.Hurt(p.Entity, b.Damage("minecraft:cactus"), 5), false)
+
+	b.pass(deathLasts - 1)
+	equal(t, "body", alive(p.Entity), true)
+	b.pass(1)
+	equal(t, "body after a while", p.Removed, entity.Killed)
+	b.pass(3)
+
+	at, ok := b.Respawn(p, Place{Level: b.level, Pos: geom.Vec3{X: 5.5, Y: 64, Z: 5.5}, Rot: geom.Rot{Yaw: 90}})
+	if !ok || at.Pos != p.Body.Pos || !alive(p.Entity) || p.ID != id || b.level.Ents.ByID(id) != p.Entity {
+		t.Fatalf("respawned %v at %v as %d", ok, p.Body.Pos, p.ID)
+	}
+	equal(t, "health", p.Health, 20)
+	equal(t, "level", p.XP.Level, 0)
+	equal(t, "pose", p.Body.Pose, b.known.standing)
+	equal(t, "size", p.Body.Size, entity.Size{Width: 0.6, Height: 1.8})
+	equal(t, "sneaking", p.Flag(b.known.flags, flagSneaking), false)
+	near(t, "armor", p.Value(b.known.armor), 0)
+	equal(t, "next body", p.Next, p.Body)
+	if _, ok := b.Respawn(p, at); ok {
+		t.Error("a living player respawned")
+	}
+	b.pass(1)
+	if h, _ := last[*out.Health](c.got); h.Health != 20 {
+		t.Errorf("the client knows %+v", h)
+	}
+	equal(t, "players in the level", len(b.rooms[0].players), 1)
+}
+
+// things sums up what lies around, by item, and the points in orbs.
+func (b *lab) things() (items map[key.Key]int32, points int32) {
+	items = map[key.Key]int32{}
+	for e := range b.rooms[0].ents.All() {
+		switch l := e.Logic.(type) {
+		case *Item:
+			items[b.data.Items[l.Stack.Item].Key] += l.Stack.Count
+		case *Orb:
+			points += l.Value * l.Count
+		}
+	}
+	return items, points
+}
+
+func TestKeepInventory(t *testing.T) {
+	b := newLab(t, nil)
+	b.rules.off["keep"] = true
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	p.Inventory.Set(3, b.stack("stone", 20))
+	b.SetExperience(p, 9, 3)
+	b.Kill(p.Entity)
+	items, points := b.things()
+	equal(t, "drops", len(items)+int(points), 0)
+	b.Respawn(p, Place{Level: b.level, Pos: geom.Vec3{Y: 64}})
+	equal(t, "stones", p.Inventory.Get(3).Count, 20)
+	equal(t, "level", p.XP.Level, 9)
+}
+
+func TestDeathMessages(t *testing.T) {
+	b := newLab(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	q, _ := b.join("Bela", 3.5, 64, 0.5)
+	name := func(src Source) (string, int) {
+		c := b.deathMessage(p, src).Value.(*nbt.Compound)
+		key, _ := c.String("translate")
+		with, _ := c.List("with")
+		return key, with.Len()
+	}
+	check := func(src Source, want string, parts int) {
+		t.Helper()
+		if key, n := name(src); key != want || n != parts {
+			t.Errorf("message %s with %d parts, want %s with %d", key, n, want, parts)
+		}
+	}
+	check(b.Damage(Fall), "death.attack.fall", 1)
+	p.fellFrom = 12
+	check(b.Damage(Fall), "death.fell.accident.generic", 1)
+	check(b.Damage(inLava), "death.attack.lava", 1)
+	check(Source{Type: b.Damage("minecraft:player_attack").Type, By: q.Entity}, "death.attack.player_attack", 2)
+	b.Hurt(p.Entity, Source{Type: b.Damage("minecraft:player_attack").Type, By: q.Entity}, 1)
+	check(b.Damage(inLava), "death.attack.lava.player", 2)
+	named := b.stack("stone", 1)
+	named.Patch = &item.Patch{Set: []item.Value{{Type: b.data.ID(components, "minecraft:custom_name"), Data: "Rock"}}}
+	q.Inventory.Set(0, named)
+	b.pass(1)
+	check(Source{Type: b.Damage("minecraft:player_attack").Type, By: q.Entity}, "death.attack.player_attack.item", 3)
+}
+
+func TestModes(t *testing.T) {
+	b := newLab(t, nil)
+	p, c := b.join("Anna", 0.5, 64, 0.5)
+	if !b.SetMode(p, Creative) || b.SetMode(p, Creative) || b.SetMode(p, 9) {
+		t.Error("wrong answers for creative")
+	}
+	abilities, _ := last[*out.Abilities](c.got)
+	equal(t, "creative abilities", abilities.Flags, uint8(1|4|8))
+	near(t, "reach", p.Value(b.known.blockReach), 5)
+	if e, _ := last[*out.Event](c.got); e.Code != 3 || e.Value != 1 {
+		t.Errorf("event %+v", e)
+	}
+	if info, _ := last[*out.PlayerInfo](b.audience.everyone); info.Entries[0].Mode != 1 {
+		t.Errorf("list %+v", info)
+	}
+	equal(t, "hits in creative", b.Hurt(p.Entity, b.Damage("minecraft:cactus"), 5), false)
+	equal(t, "hits by the void", b.Hurt(p.Entity, b.Damage(belowWorld), 5), true)
+	equal(t, "flying", b.SetFlying(p, true), true)
+	b.SetMode(p, Spectator)
+	abilities, _ = last[*out.Abilities](c.got)
+	equal(t, "spectator abilities", abilities.Flags, uint8(1|2|4))
+	equal(t, "invisible", p.Flag(b.known.flags, flagInvisible), true)
+	near(t, "reach", p.Value(b.known.blockReach), 4.5)
+	b.SetMode(p, Survival)
+	abilities, _ = last[*out.Abilities](c.got)
+	equal(t, "survival abilities", abilities.Flags, 0)
+	equal(t, "previous", p.Previous, Spectator)
+	n := len(c.got)
+	equal(t, "flying in survival", b.SetFlying(p, true), false)
+	equal(t, "the client is corrected", len(c.got), n+1)
+}
+
+func TestPoses(t *testing.T) {
+	b := newLab(t, nil)
+	b.blocks.Fill(-4, 63, -4, 12, 63, 4, "stone")
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	pose := func() uint8 { b.pass(1); return p.Body.Pose }
+	equal(t, "standing", pose(), b.known.standing)
+	b.SetSneaking(p, true)
+	equal(t, "sneaking", pose(), b.known.crouching)
+	equal(t, "height", p.Body.Size.Height, 1.5)
+	b.blocks.Put(0, 65, 0, "oak_slab")
+	b.blocks.Put(0, 66, 0, "stone")
+	b.SetSneaking(p, false)
+	b.blocks.Put(0, 65, 0, "air")
+	b.blocks.Put(0, 65, 0, "air")
+	equal(t, "room for all", pose(), b.known.standing)
+	b.blocks.Put(0, 65, 0, "stone")
+	equal(t, "one block", pose(), b.known.swimming)
+	b.blocks.Put(0, 65, 0, "air")
+	b.blocks.Fill(-4, 64, -4, 12, 66, 4, "water")
+	b.SetSprinting(p, true)
+	equal(t, "swimming needs a tick in water", pose(), b.known.swimming)
+	b.SetSprinting(p, false)
+	equal(t, "standing in water", pose(), b.known.standing)
+}
+
+func TestDrowning(t *testing.T) {
+	b := newLab(t, nil)
+	b.blocks.Fill(-2, 63, -2, 2, 68, 2, "water")
+	p, c := b.join("Anna", 0.5, 64, 0.5)
+	p.Food.Level, p.Food.Saturation = 10, 0
+	b.pass(319)
+	equal(t, "health", p.Health, 20)
+	equal(t, "air", p.Meta[b.known.air], any(int32(-19)))
+	b.pass(1)
+	equal(t, "health without air", p.Health, 18)
+	equal(t, "status", count[*out.EntityStatus](c.got), 1)
+	b.pass(20)
+	equal(t, "health a second later", p.Health, 16)
+	b.blocks.Fill(-2, 63, -2, 2, 68, 2, "air")
+	b.pass(10)
+	equal(t, "air comes back", p.Air, 40-20+20-20+20)
+}
+
+func TestHarmfulPlaces(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		build func(b *lab)
+		ticks int
+		want  float32
+	}{
+		{"inside of stone", func(b *lab) { b.blocks.Fill(0, 64, 0, 0, 66, 0, "stone") }, 1, 1},
+		{"inside of glass", func(b *lab) { b.blocks.Fill(0, 64, 0, 0, 66, 0, "glass") }, 5, 0},
+		{"on magma", func(b *lab) { b.blocks.Put(0, 63, 0, "magma_block") }, 1, 1},
+		{"next to a cactus", func(b *lab) { b.blocks.Put(1, 64, 0, "cactus") }, 1, 0},
+		{"at a cactus", func(b *lab) { b.blocks.Put(0, 64, 0, "cactus") }, 1, 1},
+		{"in lava", func(b *lab) { b.blocks.Put(0, 64, 0, "lava") }, 1, 4},
+		{"in fire", func(b *lab) { b.blocks.Put(0, 64, 0, "fire") }, 1, 1},
+	} {
+		b := newLab(t, nil)
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		c.build(b)
+		b.pass(c.ticks)
+		if got := 20 - p.Health; got != c.want {
+			t.Errorf("%s: lost %v health, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestVoid(t *testing.T) {
+	b := newLab(t, nil)
+	p, _ := b.join("Anna", 0.5, -129, 0.5)
+	b.SetMode(p, Creative)
+	b.pass(1)
+	equal(t, "health", p.Health, 16)
+}
+
+func TestBurning(t *testing.T) {
+	b := newLab(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	p.Food.Level = 10
+	b.Ignite(p.Entity, 60)
+	b.pass(1)
+	equal(t, "in flames", p.Flag(b.known.flags, flagBurning), true)
+	equal(t, "health", p.Health, 19)
+	b.pass(59)
+	equal(t, "health afterwards", p.Health, 17)
+	equal(t, "flames", p.Flag(b.known.flags, flagBurning), false)
+	b.Ignite(p.Entity, 200)
+	b.blocks.Fill(0, 64, 0, 0, 65, 0, "water")
+	b.pass(1)
+	if p.Fire > 0 {
+		t.Error("water does not put out the fire")
+	}
+}
+
+func TestSavedPlayer(t *testing.T) {
+	b := newLab(t, nil)
+	p, _ := b.join("Anna", 12.5, 70, -3.25)
+	p.Inventory.Set(4, b.stack("stone", 11))
+	p.Inventory.Set(inventorySlots[Head], b.stack("egg", 1))
+	p.Inventory.Set(inventorySlots[OffHand], b.stack("egg", 7))
+	p.Held = 4
+	b.SetExperience(p, 7, 5)
+	p.Food = Food{Level: 13, Saturation: 2.5, Exhaustion: 1.5, timer: 4}
+	b.SetMode(p, Creative)
+	b.SetMode(p, Adventure)
+	p.SetBase(b.known.maxHealth, 30)
+	p.Modify(b.known.speed, out.Modifier{Key: "test:fast", Amount: 0.5, Op: addBase}, false)
+	b.SetSprinting(p, true)
+	p.SetFlag(b.known.flags, flagGliding, true)
+	b.SetHealth(p.Entity, 27)
+	b.Look(p.Entity, geom.Rot{Yaw: 45, Pitch: -10})
+	p.LastDeath = &Spot{"minecraft:the_nether", geom.BlockPos{X: 1, Y: 2, Z: 3}}
+	p.Home = &Home{Spot{"minecraft:overworld", geom.BlockPos{X: 9, Y: 8, Z: 7}}, geom.Rot{Yaw: 30}, true}
+	p.Tags = []string{"builder"}
+	p.data = nbt.NewCompound().Put("warden_spawn_tracker", nbt.NewCompound().Put("warning_level", int32(2)))
+	saved := b.SavePlayer(p)
+
+	q := b.NewPlayer(p.UUID, "Anna", &testInventory{s: b.Entities}, Survival)
+	at := b.LoadPlayer(q, saved)
+	if at.Level != b.level || at.Pos != p.Body.Pos || at.Rot != p.Body.Rot {
+		t.Errorf("place %+v", at)
+	}
+	if again := b.SavePlayer(q); !nbt.Equal(saved, again) {
+		t.Errorf("saved\n%s\nbefore joining\n%s", nbt.Format(saved), nbt.Format(again))
+	}
+	b.Leave(q)
+	b.Leave(p)
+	b.Join(q, at)
+	if again := b.SavePlayer(q); !nbt.Equal(saved, again) {
+		t.Errorf("saved\n%s\nthen\n%s", nbt.Format(saved), nbt.Format(again))
+	}
+	equal(t, "stones", q.Inventory.Get(4), b.stack("stone", 11))
+	equal(t, "off hand", q.Inventory.Get(inventorySlots[OffHand]), b.stack("egg", 7))
+	equal(t, "health", q.Health, 27)
+	equal(t, "gliding", q.Flag(b.known.flags, flagGliding), true)
+	near(t, "speed", q.Value(b.known.speed), 0.15)
+	equal(t, "modes", [2]Mode{q.Mode, q.Previous}, [2]Mode{Adventure, Creative})
+	equal(t, "home", *q.Home, *p.Home)
+	worn, _ := saved.Compound("equipment")
+	if main, _ := saved.List("Inventory"); main.Len() != 1 || worn.Len() != 2 {
+		t.Errorf("%d items and %d worn ones", main.Len(), worn.Len())
+	}
+}
+
+func TestBrokenPlayerFiles(t *testing.T) {
+	b := newLab(t, nil)
+	for _, c := range []*nbt.Compound{
+		nbt.NewCompound(),
+		nbt.NewCompound().Put("Pos", nbt.NewList(nbt.Double, math.NaN(), 1.0, 2.0)).Put("Rotation", nbt.NewList(nbt.Float, float32(math.Inf(1)), float32(0))),
+		nbt.NewCompound().Put("SelectedItemSlot", int32(-7)).Put("playerGameType", int32(99)).Put("Health", "full").Put("XpLevel", int32(-5)).
+			Put("attributes", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("id", "test:unknown"), nbt.NewCompound().Put("id", "max_health").Put("base", math.NaN()))).
+			Put("respawn", nbt.NewCompound().Put("dimension", "x").Put("pos", []int32{1})).Put("equipment", nbt.NewCompound().Put("head", nbt.NewCompound().Put("id", "nothing"))),
+	} {
+		p := b.NewPlayer(b.newUUID(), "Anna", &testInventory{s: b.Entities}, Survival)
+		at := b.LoadPlayer(p, c)
+		if at.Level != nil {
+			t.Errorf("found a level in %s", nbt.Format(c))
+		}
+		at.Level = b.level
+		b.Join(p, at)
+		b.pass(3)
+		b.SavePlayer(p)
+		b.Leave(p)
+	}
+}
+
+func TestExperienceLevels(t *testing.T) {
+	b := newLab(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	for _, c := range []struct{ points, level int32 }{{7, 1}, {160, 10}, {315, 15}, {550, 20}, {1395, 30}, {2920, 40}} {
+		p.XP = Experience{}
+		b.AddExperience(p, c.points)
+		near(t, "level", float64(p.XP.Level)+float64(p.XP.Progress), float64(c.level))
+	}
+	b.AddExperience(p, -2920+7+4)
+	near(t, "level after paying", float64(p.XP.Level)+float64(p.XP.Progress), 1+4.0/9)
+	b.AddExperience(p, -100)
+	equal(t, "nothing left", p.XP.Level, 0)
+	equal(t, "progress", p.XP.Progress, 0)
+	p.Age = 200
+	b.AddLevels(p, 5)
+	b.AddLevels(p, 5)
+	equal(t, "sounds", count[*out.Sound](b.audience.near), 1)
+	b.AddLevels(p, math.MaxInt32)
+	b.AddLevels(p, math.MaxInt32)
+	b.AddExperience(p, math.MaxInt32)
+	b.AddExperience(p, math.MinInt32)
+	b.SetExperience(p, 12, 10)
+	equal(t, "points", p.XP.Points(), 10)
+}
+
+func TestAttributes(t *testing.T) {
+	d := newLab(t, nil)
+	p, _ := d.join("Anna", 0.5, 64, 0.5)
+	a, id := &p.Attributes, d.known.maxHealth
+	a.Modify(id, out.Modifier{Key: "a", Amount: 10, Op: addValue}, false)
+	a.Modify(id, out.Modifier{Key: "b", Amount: 0.5, Op: addBase}, false)
+	a.Modify(id, out.Modifier{Key: "c", Amount: 0.1, Op: addTotal}, false)
+	a.Modify(id, out.Modifier{Key: "d", Amount: 0.1, Op: addTotal}, false)
+	near(t, "value", a.Value(id), 30*1.5*1.1*1.1)
+	a.Modify(id, out.Modifier{Key: "a", Amount: 0, Op: addValue}, false)
+	near(t, "changed", a.Value(id), 20*1.5*1.1*1.1)
+	a.Unmodify(id, "b")
+	a.Unmodify(id, "none")
+	near(t, "removed", a.Value(id), 20*1.1*1.1)
+	a.SetBase(id, 1e9)
+	near(t, "limit", a.Value(id), 1024)
+	a.SetBase(id, math.NaN())
+	near(t, "nonsense", a.Value(id), 1)
+	a.SetBase(d.known.steadiness, 1)
+	news := a.news(false)
+	if len(news) != 1 || news[0].ID != id || len(news[0].Modifiers) != 3 {
+		t.Errorf("news %+v", news)
+	}
+	equal(t, "more news", len(a.news(false)), 0)
+	equal(t, "everything", len(a.news(true)), 1)
+}
+
+func TestWaterEndsFalls(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		block string
+		last  float64 // step into the block
+		want  float32
+	}{{"water", "water", 1.4, 20}, {"water from above", "water", 3.5, 20}, {"cobweb", "cobweb", 1.4, 20}, {"air", "air", 1.4, 0}} {
+		b := newLab(t, nil)
+		floor(b)
+		b.blocks.Put(0, 64, 0, c.block)
+		p, _ := b.join("Anna", 0.5, 64+c.last+28, 0.5)
+		for i := range 20 {
+			b.Walk(p, geom.Vec3{X: 0.5, Y: 64 + c.last + 1.4*float64(19-i), Z: 0.5}, false)
+			b.pass(1)
+		}
+		b.Walk(p, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, true)
+		equal(t, "health after a fall into "+c.name, p.Health, c.want)
+	}
+}
+
+func TestLaddersEndFalls(t *testing.T) {
+	for x, want := range map[float64]float32{0.5: 20, 1.2: 0} {
+		b := newLab(t, nil)
+		floor(b)
+		b.blocks.Fill(0, 64, 0, 0, 66, 0, "ladder")
+		p, _ := b.join("Anna", x, 94, 0.5)
+		b.Walk(p, geom.Vec3{X: x, Y: 65, Z: 0.5}, false)
+		b.Walk(p, geom.Vec3{X: x, Y: 64, Z: 0.5}, true)
+		equal(t, "health", p.Health, want)
+	}
+}
+
+func TestGliding(t *testing.T) {
+	b := newLab(t, nil)
+	b.blocks.Fill(-100, 63, -4, 100, 63, 4, "stone")
+	fly := func(steps int, drop float64) *Player {
+		p, _ := b.join("Anna", -90, 64+float64(steps)*drop, 0.5)
+		p.Body.OnGround, p.Next.OnGround = false, false
+		p.MetaDirt = 0
+		equal(t, "gliding without wings", b.SetGliding(p, true), false)
+		equal(t, "the client is told", p.MetaDirt, 1<<b.known.flags)
+		p.Inventory.Set(inventorySlots[Chest], b.stack("elytra", 1))
+		b.pass(1)
+		equal(t, "gliding", b.SetGliding(p, true), true)
+		for i := range steps {
+			b.Walk(p, geom.Vec3{X: -90 + float64(i)*0.5, Y: 64 + float64(steps-i-1)*drop, Z: 0.5}, i == steps-1)
+			b.pass(1)
+		}
+		return p
+	}
+	p := fly(250, 0.4)
+	equal(t, "health after a gentle landing", p.Health, 20)
+	equal(t, "gliding on the ground", p.Flag(b.known.flags, flagGliding), false)
+	equal(t, "pose", p.Body.Pose, b.known.standing)
+	equal(t, "health after a dive", fly(20, 1.5).Health, 0)
+}
+
+func TestCatchingFire(t *testing.T) {
+	b := newLab(t, nil)
+	floor(b)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	b.pass(1)
+	b.blocks.Put(0, 64, 0, "fire")
+	n := 0
+	for ; p.Fire <= 0 && n < 100; n++ {
+		b.SetHealth(p.Entity, 20)
+		b.pass(1)
+	}
+	equal(t, "ticks until it burns", n, playerFirePause)
+}
+
+type heatproof struct{ Quiet }
+
+func (heatproof) Burning(*entity.Entity, *int32) bool { return false }
+
+func TestListenersPreventFire(t *testing.T) {
+	b := newLab(t, func(e *Env) { e.Listener = heatproof{} })
+	floor(b)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	b.blocks.Put(0, 64, 0, "fire")
+	for range 60 {
+		b.SetHealth(p.Entity, 20)
+		b.pass(1)
+		if p.Fire > 0 {
+			t.Fatalf("burns for %d ticks", p.Fire)
+		}
+	}
+}
+
+func TestAfterDeath(t *testing.T) {
+	b := newLab(t, nil)
+	b.rules.off["keep"] = true
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	b.SetMode(p, Creative)
+	p.data = nbt.NewCompound().Put("active_effects", nbt.NewList(nbt.CompoundKind)).Put("test:plugin", "kept")
+	p.Food = Food{Exhaustion: 3}
+	b.SetExperience(p, 9, 3)
+	p.SetBase(b.known.maxHealth, 10)
+	p.Modify(b.known.maxHealth, out.Modifier{Key: "test:more", Amount: 20, Op: addValue}, false)
+	b.Kill(p.Entity)
+	at := p.Body.Pos
+	equal(t, "the dead walk", b.Walk(p, geom.Vec3{X: 9, Y: 64, Z: 9}, true), false)
+	equal(t, "place of the dead", p.Body.Pos, at)
+	b.Respawn(p, Place{Level: b.level, Pos: geom.Vec3{Y: 64}})
+	equal(t, "food", p.Food, fed)
+	equal(t, "level", p.XP.Level, 9)
+	equal(t, "health", p.Health, 10)
+	near(t, "reach", p.Value(b.known.blockReach), 5)
+	saved := b.SavePlayer(p)
+	if _, ok := saved.Get("active_effects"); ok {
+		t.Error("effects outlast death")
+	}
+	if kept, _ := saved.String("test:plugin"); kept != "kept" {
+		t.Error("unknown data is lost")
+	}
+}
+
+type reviving struct {
+	Quiet
+	b *lab
+	p *Player
+}
+
+func (r *reviving) Dying(*entity.Entity, *Death) bool {
+	r.b.Respawn(r.p, Place{Level: r.b.level, Pos: geom.Vec3{X: 50, Y: 64, Z: 50}})
+	return true
+}
+
+func TestRespawnWhileDying(t *testing.T) {
+	r := &reviving{}
+	b := newLab(t, func(e *Env) { e.Listener = r })
+	p, c := b.join("Anna", 0.5, 64, 0.5)
+	r.b, r.p = b, p
+	p.Inventory.Set(0, b.stack("stone", 5))
+	b.Hurt(p.Entity, b.Damage(cactus), 100)
+	dropped := 0
+	for e := range b.rooms[0].ents.All() {
+		if _, ok := e.Logic.(*Item); ok {
+			dropped++
+			near(t, "x of the drops", e.Body.Pos.X, 0.5)
+		}
+	}
+	equal(t, "drops", dropped, 1)
+	equal(t, "pose", p.Body.Pose, b.known.standing)
+	equal(t, "death of the living", count[*out.EntityStatus](c.got), 0)
+	equal(t, "last death", *p.LastDeath, Spot{"minecraft:overworld", geom.BlockPos{Y: 64}})
+}
+
+type sending struct {
+	Quiet
+	b  *lab
+	to Place
+}
+
+func (s *sending) Hurting(e *entity.Entity, _ *Hit) bool {
+	s.b.Teleport(e, s.to, "PLUGIN")
+	return true
+}
+
+func TestLevelChangesDuringATick(t *testing.T) {
+	s := &sending{}
+	b := newLab(t, func(e *Env) { e.Listener = s })
+	nether := b.addLevel("minecraft:the_nether", 1)
+	s.b, s.to = b, Place{Level: nether, Pos: geom.Vec3{X: 20, Y: 64, Z: 20}}
+	b.blocks.Put(0, 64, 0, "cactus")
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	e := b.drop("stone", 3, 20, 64, 20)
+	b.tickPlayers(nil)
+	equal(t, "level", b.Level(p.Entity), nether)
+	equal(t, "item of the old level", alive(e), true)
+	equal(t, "stones", p.Inventory.Get(0), item.Stack{})
+}
+
+func TestStrangeNumbers(t *testing.T) {
+	armor := &testArmor{}
+	b := newLab(t, func(e *Env) { e.Armor = armor })
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	nan := float32(math.NaN())
+	b.SetHealth(p.Entity, nan)
+	equal(t, "health", p.Health, 20)
+	p.SetBase(b.known.maxAbsorption, 4)
+	b.SetAbsorption(p.Entity, nan)
+	equal(t, "absorption", p.Absorption, 0)
+	p.Inventory.Set(inventorySlots[Feet], b.stack("leather_boots", 1))
+	b.pass(1)
+	b.Hurt(p.Entity, b.Damage("minecraft:mob_attack"), 1e30)
+	equal(t, "wear", armor.worn[0], math.MaxInt32)
+	equal(t, "dead", p.Dead(), true)
+	b.SetExperience(p, 0, 50)
+	near(t, "progress", float64(p.XP.Progress), 6.0/7)
+
+	q := b.NewPlayer(b.newUUID(), "Bela", &testInventory{s: b.Entities}, Survival)
+	b.LoadPlayer(q, nbt.NewCompound().Put("Health", nan).Put("AbsorptionAmount", nan).Put("foodSaturationLevel", nan).Put("foodExhaustionLevel", nan).
+		Put("fall_distance", math.NaN()).Put("XpP", float32(1e30)).Put("XpLevel", int32(-5)))
+	equal(t, "loaded health", q.Health, 20)
+	equal(t, "loaded absorption", q.Absorption, 0)
+	equal(t, "loaded food", q.Food, fed)
+	equal(t, "loaded fall", q.Fallen, 0)
+	b.Join(q, Place{Level: b.level})
+	b.AddExperience(q, 1)
+	if x := q.XP; x.Level != 1 || !(x.Progress >= 0 && x.Progress < 1) {
+		t.Errorf("experience %+v", x)
+	}
+}
+
+func TestSavedPlacesWithoutASlot(t *testing.T) {
+	b := newLab(t, nil)
+	p := b.NewPlayer(b.newUUID(), "Anna", &testInventory{s: b.Entities}, Survival)
+	saddle := nbt.NewCompound().Put("id", "minecraft:egg").Put("count", int32(1))
+	b.LoadPlayer(p, nbt.NewCompound().Put("equipment", nbt.NewCompound().Put("saddle", saddle).Put("head", saddle)))
+	worn, _ := b.SavePlayer(p).Compound("equipment")
+	if _, ok := worn.Compound("saddle"); !ok || worn.Len() != 2 {
+		t.Errorf("equipment %s", nbt.Format(worn))
+	}
+}
+
+// keepingInventory writes back what it could not read.
+type keepingInventory struct {
+	testInventory
+	unread []*nbt.Compound
+}
+
+func (v *keepingInventory) Read(l *nbt.List) {
+	v.testInventory.Read(l)
+	for c := range compounds(l) {
+		if _, err := v.s.env.Items.Decode(c); err != nil {
+			v.unread = append(v.unread, c)
+		}
+	}
+}
+
+func (v *keepingInventory) Write() *nbt.List {
+	l := v.testInventory.Write()
+	for _, c := range v.unread {
+		l.Append(c)
+	}
+	return l
+}
+
+func TestUnreadItemsKeepNothingOut(t *testing.T) {
+	b := newLab(t, nil)
+	load := func(c *nbt.Compound) *Player {
+		p := b.NewPlayer(b.newUUID(), "Anna", &keepingInventory{testInventory: testInventory{s: b.Entities}}, Survival)
+		b.LoadPlayer(p, c)
+		return p
+	}
+	strange := nbt.NewCompound().Put("id", "test:crown").Put("count", int32(1))
+	p := load(nbt.NewCompound().Put("equipment", nbt.NewCompound().Put("head", strange)))
+	p.Inventory.Set(inventorySlots[Head], b.stack("egg", 1))
+	for range 3 {
+		p = load(b.SavePlayer(p))
+	}
+	equal(t, "head", p.Inventory.Get(inventorySlots[Head]), b.stack("egg", 1))
+	equal(t, "unread items", len(p.Inventory.(*keepingInventory).unread), 1)
+}
+
+func TestRemovalIntents(t *testing.T) {
+	b := newLab(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	b.commitRemoval(nil, b.level, &tick.Intent{Entity: p.ID, State: registry.State(entity.Discarded)})
+	equal(t, "reason", p.Removed, entity.Discarded)
+	equal(t, "players of the level", len(b.rooms[0].players), 0)
+}

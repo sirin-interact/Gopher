@@ -1,0 +1,194 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/platform/log"
+)
+
+// Players implements port.PlayerStore.
+type Players struct {
+	level    *Level
+	dir      string
+	version  int32
+	worlds   *worldIDs
+	names    *NameCache
+	upgrader port.Upgrader
+	log      log.Logger
+	locks    [64]sync.Mutex // by player
+}
+
+var _ port.PlayerStore = (*Players)(nil)
+
+// Players returns the players of an open level. names may be nil.
+func (l *Level) Players(names *NameCache) *Players {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return &Players{level: l, dir: l.layout.players(), version: l.version, worlds: &l.ids, names: names, upgrader: l.o.Upgrader, log: l.o.Log}
+}
+
+func (p *Players) file(id [16]byte) string { return filepath.Join(p.dir, FormatUUID(id)+".dat") }
+
+// lock returns a function to call when the file of the player is no longer in use.
+func (p *Players) lock(id [16]byte) (unlock func(), err error) {
+	p.level.inUse.RLock()
+	if !p.level.open {
+		p.level.inUse.RUnlock()
+		return nil, ErrClosed
+	}
+	mu := &p.locks[id[15]%64]
+	mu.Lock()
+	return func() {
+		mu.Unlock()
+		p.level.inUse.RUnlock()
+	}, nil
+}
+
+// Load returns nil when the player is new, and the save before when the last one is damaged.
+func (p *Players) Load(ctx context.Context, id [16]byte) (*nbt.Compound, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	data, err := p.read(id)
+	if err != nil || data == nil {
+		return nil, err
+	}
+	if data, err = p.current(ctx, data); err != nil {
+		return nil, fmt.Errorf("player %s: %w", FormatUUID(id), err)
+	}
+	most, _ := data.Int64("WorldUUIDMost")
+	least, _ := data.Int64("WorldUUIDLeast")
+	id = whole(most, least)
+	name, _ := data.String("Dimension")
+	if own, ok := p.worlds.id(key.Key(name)); ok && own == id {
+		return data, nil // copied worlds have the same id
+	}
+	if dim, ok := p.worlds.dimension(id); ok {
+		data.Put("Dimension", string(dim)) // Paper goes by the id as well
+	}
+	return data, nil
+}
+
+func (p *Players) read(id [16]byte) (*nbt.Compound, error) {
+	unlock, err := p.lock(id)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	data, err := readOrRestore(p.file(id), "", p.log)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("player %s: %w", FormatUUID(id), err)
+	}
+	return data, nil
+}
+
+// current upgrades the data of older versions.
+func (p *Players) current(ctx context.Context, data *nbt.Compound) (*nbt.Compound, error) {
+	from, ok := data.Int32("DataVersion")
+	if !ok {
+		from = -1
+	}
+	if from == p.version {
+		return data, nil
+	}
+	if from > p.version || p.upgrader == nil {
+		return nil, &VersionError{Have: from, Want: p.version}
+	}
+	raw, err := p.upgrader.Player(ctx, from, nbt.Encode(nil, "", data))
+	if err != nil {
+		return nil, fmt.Errorf("upgrade from data version %d: %w", from, err)
+	}
+	_, data, err = nbt.Decode(raw)
+	if err != nil {
+		return nil, fmt.Errorf("upgrade from data version %d: %w", from, err)
+	}
+	dropLegacy(data)
+	if vehicle, ok := data.Compound("RootVehicle"); ok {
+		if entity, ok := vehicle.Compound("Entity"); ok {
+			dropLegacy(entity)
+		}
+	}
+	return data.Put("DataVersion", p.version), nil
+}
+
+// dropLegacy removes what Mojang's upgrade leaves behind next to the new form.
+func dropLegacy(entity *nbt.Compound) {
+	for _, name := range [...]string{"ArmorItems", "HandItems", "Attributes"} {
+		entity.Delete(name)
+	}
+	riders, _ := entity.List("Passengers")
+	for i := range riders.Len() {
+		if rider, ok := riders.Items[i].(*nbt.Compound); ok {
+			dropLegacy(rider)
+		}
+	}
+}
+
+// Save returns when the data is on the device. The save before is kept.
+func (p *Players) Save(ctx context.Context, id [16]byte, data *nbt.Compound) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	out := nbt.NewCompound()
+	for name, v := range data.All() {
+		out.Put(name, v)
+	}
+	out.Put("DataVersion", p.version)
+	dim, _ := data.String("Dimension")
+	if id, ok := p.worlds.id(key.Key(dim)); ok {
+		most, least := halves(id)
+		out.Put("WorldUUIDMost", most).Put("WorldUUIDLeast", least)
+	} else {
+		out.Delete("WorldUUIDMost")
+		out.Delete("WorldUUIDLeast")
+	}
+	unlock, err := p.lock(id)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if err := writeNBT(p.file(id), p.file(id)+"_old", out); err != nil {
+		return fmt.Errorf("save player %s: %w", FormatUUID(id), err)
+	}
+	return nil
+}
+
+// Names returns all known players, some without a name. It opens the files of those who are not cached and can take seconds.
+func (p *Players) Names(ctx context.Context) (map[[16]byte]string, error) {
+	names := p.names.All()
+	files, err := os.ReadDir(p.dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	for _, f := range files {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		text, isData := strings.CutSuffix(f.Name(), ".dat")
+		id, ok := ParseUUID(text)
+		if _, known := names[id]; !isData || !ok || known {
+			continue
+		}
+		names[id] = ""
+		if content, err := os.ReadFile(filepath.Join(p.dir, f.Name())); err == nil {
+			if data, err := parseNBT(content); err == nil {
+				bukkit, _ := data.Compound("bukkit")
+				names[id], _ = bukkit.String("lastKnownName")
+			}
+		}
+	}
+	return names, nil
+}

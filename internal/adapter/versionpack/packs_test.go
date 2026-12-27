@@ -281,6 +281,11 @@ func TestVanillaFacts(t *testing.T) {
 
 		player := entity("player")
 		equal(t, "player", []float32{player.Width, player.Height, player.Eye}, []float32{0.6, 1.8, 1.62})
+		crouching := uint8(slices.Index(d.Enums["Pose"], "CROUCHING"))
+		if !slices.Contains(player.Poses, registry.Pose{ID: crouching, Width: 0.6, Height: 1.5, Eye: 1.27}) {
+			t.Errorf("crouching player is missing in %v", player.Poses)
+		}
+		equal(t, "armor", d.Attributes[d.ID("minecraft:attribute", "minecraft:armor")], registry.Attribute{Max: 30, Synced: true})
 		equal(t, "zombie", []float32{entity("zombie").Width, entity("zombie").Height, entity("zombie").Eye}, []float32{0.6, 1.95, 1.74})
 		equal(t, "zombie category", d.Enums["MobCategory"][entity("zombie").Category], "monster")
 		equal(t, "zombie health", entity("zombie").Attributes[d.ID("minecraft:attribute", "minecraft:max_health")], 20.0)

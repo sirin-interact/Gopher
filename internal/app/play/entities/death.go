@@ -1,0 +1,228 @@
+package entities
+
+import (
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+// lastWill fills in what a dying player leaves behind unless a plugin changes it.
+func (s *Entities) lastWill(p *Player, d *Death) {
+	l := s.Level(p.Entity)
+	if s.rule(l, "minecraft:show_death_messages") {
+		m := s.deathMessage(p, d.Source)
+		d.Message = &m
+	}
+	if p.Mode == Spectator || s.rule(l, "minecraft:keep_inventory") {
+		d.KeepItems, d.KeepLevels = true, true
+		return
+	}
+	for i := range allSlots {
+		if st := p.Inventory.Get(i); st.Count > 0 {
+			d.Drops = append(d.Drops, st)
+		}
+	}
+	d.Experience = min(p.XP.Level, mostDeathXP) * deathPoints
+	d.Experience = min(d.Experience, mostDeathXP)
+}
+
+// bury carries the last will out.
+func (s *Entities) bury(p *Player, d *Death, at Spot) {
+	if !d.KeepItems {
+		for i := range allSlots {
+			p.Inventory.Set(i, item.Stack{})
+		}
+		p.wear(s)
+	}
+	p.keepsLevels = d.KeepLevels
+	p.LastDeath = &at
+	if d.Message != nil {
+		s.env.Audience.Everyone(&out.SystemChat{Text: *d.Message})
+	}
+}
+
+// Respawn brings a dead player back to life and returns where. The caller has to give its client the new level.
+func (s *Entities) Respawn(p *Player, to Place) (Place, bool) {
+	if !p.Dead() {
+		return to, false
+	}
+	wish := to
+	if s.env.Listener.Respawning(p, &to); to.Level == nil {
+		to = wish
+	}
+	if alive(p.Entity) {
+		s.exit(p.Entity, entity.Killed)
+	}
+	p.Food = fed
+	if !p.keepsLevels {
+		p.Score, p.XP = 0, Experience{Seed: p.XP.Seed}
+		p.SetInt(s.known.score, 0)
+	}
+	p.unmodifyAll()
+	p.reach(s)
+	if p.data != nil {
+		p.data.Delete("active_effects")
+	}
+	p.Living = Living{Attributes: p.Attributes, Air: fullAir, Fire: -playerFirePause, Invulnerable: p.Invulnerable}
+	p.Age, p.level, p.orbPause = 0, 0, 0
+	p.Replace(s.known.flags, int8(0))
+	p.SetFlag(s.known.flags, flagInvisible, p.Mode == Spectator)
+	p.SetInt(s.known.air, fullAir)
+	s.setPose(p.Entity, s.known.standing)
+	s.SetHealth(p.Entity, float32(p.Value(s.known.maxHealth)))
+	s.SetAbsorption(p.Entity, 0)
+	edit(p.Entity, func(b *entity.Body) { b.Vel, b.OnGround = geom.Vec3{}, false })
+	s.setPlace(p.Entity, to.Pos, to.Rot)
+	s.Refresh(p)
+	s.enter(p.Entity, to.Level)
+	p.wear(s)
+	return to, true
+}
+
+func translate(name string, with ...text.Text) text.Text {
+	c := nbt.NewCompound().Put("translate", name)
+	if len(with) == 0 {
+		return text.Text{Value: c}
+	}
+	list := nbt.NewList(nbt.CompoundKind)
+	for _, t := range with {
+		part, ok := t.Value.(*nbt.Compound)
+		if !ok {
+			plain, _ := t.Value.(string)
+			part = nbt.NewCompound().Put("text", plain)
+		}
+		list.Append(part)
+	}
+	return text.Text{Value: c.Put("with", list)}
+}
+
+// NameOf returns how messages call an entity.
+func (s *Entities) NameOf(e *entity.Entity) text.Text {
+	if p, ok := e.Logic.(*Player); ok {
+		about := nbt.NewCompound().Put("action", "show_entity").Put("id", "minecraft:player").Put("uuid", uuidInts(p.UUID)).Put("name", p.Name)
+		tell := nbt.NewCompound().Put("action", "suggest_command").Put("command", "/tell "+p.Name+" ")
+		return text.Text{Value: nbt.NewCompound().Put("text", p.Name).Put("insertion", p.Name).Put("hover_event", about).Put("click_event", tell)}
+	}
+	if name, ok := e.Meta[s.known.customName].(*text.Text); ok && name != nil {
+		return *name
+	}
+	return translate("entity." + dotted(string(s.Types.Info(e.Type).Key)))
+}
+
+// dotted turns "minecraft:zombie" into the form language files use.
+func dotted(name string) string {
+	b := []byte(name)
+	for i, c := range b {
+		if c == ':' || c == '/' {
+			b[i] = '.'
+		}
+	}
+	return string(b)
+}
+
+func (s *Entities) deathMessage(p *Player, src Source) text.Text {
+	h, victim := s.hurtOf(src.Type), s.NameOf(p.Entity)
+	if h.fallMessage && p.fellFrom > highDrop {
+		return translate("death.fell.accident.generic", victim)
+	}
+	name := "death.attack." + h.message
+	by := src.By
+	if by == nil {
+		by = src.Direct
+	}
+	if by == nil {
+		if by = s.culprit(p.Entity, &p.Living); by != nil {
+			return translate(name+".player", victim, s.NameOf(by))
+		}
+		return translate(name, victim)
+	}
+	if l := LivingOf(by); l != nil && src.By != nil {
+		if title, _ := s.component(l.Gear[MainHand], "minecraft:custom_name"); l.Gear[MainHand].Count > 0 && title != nil {
+			return translate(name+".item", victim, s.NameOf(by), translate("chat.square_brackets", text.Text{Value: title}))
+		}
+	}
+	return translate(name, victim, s.NameOf(by))
+}
+
+const mostSpawnTries = 1024
+
+// FindSpawn looks for a free spot under the sky around a block. Chunks that are not loaded are left out. Without any
+// free spot the player stands on top of whatever is at the block itself.
+func (s *Entities) FindSpawn(l *tick.Level, around geom.BlockPos) geom.Vec3 {
+	r := s.rooms[l.Index]
+	size, _ := s.Types.Size(s.known.player, s.known.standing, false)
+	if l.Dim.SkyLight {
+		radius := min(max(s.env.Rules.Rule(l, "minecraft:respawn_radius"), 0), 1<<10)
+		side := int64(2*radius + 1)
+		spots, tries := side*side, min(side*side, mostSpawnTries)
+		// A step without a common divisor visits every spot once.
+		step := int64(17)
+		if spots <= 16 || spots%step == 0 {
+			step = max(spots-1, 1)
+		}
+		for i, at := int64(0), s.rand.Int64N(spots); i < tries; i, at = i+1, (at+step)%spots {
+			x, z := around.X+int32(at%side)-radius, around.Z+int32(at/side)-radius
+			if p, ok := s.surface(r, x, z, size); ok {
+				return p
+			}
+		}
+	}
+	at := middle(around)
+	free := func(p geom.Vec3) bool { return r.space.Free(size.At(p), entity.Stance{}) && !s.wetAt(l.Blocks, p) }
+	top := float64(l.Dim.MinY + l.Dim.Height())
+	for !free(at) && at.Y < top {
+		at.Y++
+	}
+	for at.Y > float64(l.Dim.MinY) && free(geom.Vec3{X: at.X, Y: at.Y - 1, Z: at.Z}) {
+		at.Y--
+	}
+	return at
+}
+
+func middle(p geom.BlockPos) geom.Vec3 {
+	return geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5}
+}
+
+func (s *Entities) wetAt(b world.Blocks, p geom.Vec3) bool {
+	state, _ := b.Get(blockAt(p))
+	return s.data.Fluids[s.data.States[state].Fluid].Amount > 0
+}
+
+// surface returns where a player stands in a column when that is on dry solid ground.
+func (s *Entities) surface(r *room, x, z int32, size entity.Size) (geom.Vec3, bool) {
+	c := r.Blocks.Column(geom.ChunkPos{X: x >> 4, Z: z >> 4})
+	if c == nil || c.Status != world.Full {
+		return geom.Vec3{}, false
+	}
+	p := geom.BlockPos{X: x, Y: c.Height(world.MotionBlocking, x, z), Z: z}
+	state, _ := r.Blocks.Get(geom.BlockPos{X: x, Y: p.Y - 1, Z: z})
+	if p.Y <= r.Dim.MinY || s.data.Fluids[s.data.States[state].Fluid].Amount > 0 || s.data.States[state].Sturdy>>(3*uint(geom.Up))&1 == 0 {
+		return geom.Vec3{}, false
+	}
+	at := middle(p)
+	return at, r.space.Free(size.At(at), entity.Stance{})
+}
+
+func uuidInts(u entity.UUID) []int32 {
+	v := make([]int32, 4)
+	for i := range v {
+		v[i] = int32(uint32(u[4*i])<<24 | uint32(u[4*i+1])<<16 | uint32(u[4*i+2])<<8 | uint32(u[4*i+3]))
+	}
+	return v
+}
+
+func uuidOf(v any) (u entity.UUID, ok bool) {
+	ints, ok := v.([]int32)
+	if !ok || len(ints) != 4 {
+		return u, false
+	}
+	for i, n := range ints {
+		u[4*i], u[4*i+1], u[4*i+2], u[4*i+3] = byte(uint32(n)>>24), byte(uint32(n)>>16), byte(uint32(n)>>8), byte(n)
+	}
+	return u, true
+}
