@@ -41,9 +41,14 @@ func (p *Player) dropCard() {
 	}
 }
 
+// listedFor reports whether p belongs on the list of another client.
+func (p *Player) listedFor(to *Player) bool {
+	return p.tab.ready && to.tab.ready && !to.viewer.Hides(p.profile.ID)
+}
+
 // introduce puts p on the list of another client.
 func (p *Player) introduce(to *Player) {
-	if to.viewer.Hides(p.profile.ID) {
+	if !p.listedFor(to) {
 		return
 	}
 	if card := p.card(); card != nil {
@@ -63,7 +68,7 @@ func (p *Player) tabChanged(parts uint8) {
 	}
 	defer f.Release()
 	for _, other := range p.s.players {
-		if !other.viewer.Hides(p.profile.ID) {
+		if p.listedFor(other) {
 			other.link.Queue(f)
 		}
 	}
@@ -115,10 +120,10 @@ func (p *Player) Hide(e *entity.Entity) {
 	if p.gone || e == p.body || p.viewer.Hides(e.UUID) {
 		return
 	}
-	p.viewer.Hide(e.UUID)
-	if p.s.byBody[e.ID] != nil {
+	if other := p.s.byBody[e.ID]; other != nil && other.listedFor(p) {
 		p.viewer.Send(&out.PlayerInfoRemove{IDs: [][16]byte{e.UUID}})
 	}
+	p.viewer.Hide(e.UUID)
 }
 
 func (p *Player) Show(e *entity.Entity) {

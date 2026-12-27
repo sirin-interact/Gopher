@@ -88,12 +88,6 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 	p.sendRights()
 	s.opt.Game.Join(p.body, a.At)
 	p.arrive()
-	for _, other := range s.players {
-		if other != p {
-			other.introduce(p)
-		}
-	}
-	p.viewer.Send(s.latencies(p))
 
 	at := p.body.Body.Pos
 	s.log.Infof("%s logged in with entity id %d at (%v, %v, %v)", s.nameFor(p.profile.Name, p.link.Remote()), p.body.ID, at.X, at.Y, at.Z)
@@ -105,6 +99,13 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 		}
 		return errGone
 	}
+	p.tab.ready = true
+	for _, other := range s.players {
+		if other != p {
+			other.introduce(p)
+		}
+	}
+	p.viewer.Send(s.latencies(p))
 	for _, other := range s.players {
 		p.introduce(other)
 	}
@@ -230,7 +231,7 @@ func (s *Service) leave(p *Player, why string) {
 	p.inbox.close(errGone)
 	p.cancel()
 	for _, other := range s.players {
-		if !other.viewer.Hides(p.profile.ID) {
+		if p.listedFor(other) {
 			other.viewer.Send(&out.PlayerInfoRemove{IDs: [][16]byte{p.profile.ID}})
 		}
 	}

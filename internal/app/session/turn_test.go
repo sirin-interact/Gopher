@@ -426,6 +426,58 @@ func TestHide(t *testing.T) {
 	}
 }
 
+// Plugins hide players in the join event, and then not even their names may reach the client.
+func TestHideInTheJoinEvent(t *testing.T) {
+	r := newRig(t, nil)
+	ghost, friend := r.ready("Ghost"), r.ready("Friend")
+	r.plugin.joined = func(p *Player, _ *text.Text) {
+		p.Hide(ghost.Body())
+		ghost.Hide(p.Body())
+		friend.Hide(p.Body())
+		friend.Show(p.Body())
+	}
+	ghost.read()
+	friend.read()
+	about := func(c *client, other *client) (added, other_ int) {
+		for _, m := range c.got {
+			switch m := m.(type) {
+			case *out.PlayerInfo:
+				for _, e := range m.Entries {
+					if e.ID == other.profile.ID {
+						if m.Mask&tabAdd != 0 {
+							added++
+						} else {
+							other_++
+						}
+					}
+				}
+			case *out.PlayerInfoRemove:
+				if slices.Contains(m.IDs, other.profile.ID) {
+					other_++
+				}
+			}
+		}
+		return added, other_
+	}
+	p := r.join("New")
+	r.steps(3)
+	p.read()
+	ghost.read()
+	friend.read()
+	if a, o := about(p, ghost); a+o != 0 {
+		t.Errorf("the new player hears of the hidden one %d times", a+o)
+	}
+	if a, o := about(ghost, p); a+o != 0 {
+		t.Errorf("the hidden player hears of the new one %d times", a+o)
+	}
+	if a, _ := about(friend, p); a != 1 {
+		t.Errorf("the new player was added %d times", a)
+	}
+	if a, _ := about(p, friend); a != 1 || !p.Viewer().Sees(friend.Body()) || p.Viewer().Sees(ghost.Body()) {
+		t.Errorf("the friend was added %d times", a)
+	}
+}
+
 func TestModeAndRights(t *testing.T) {
 	r := newRig(t, nil)
 	a, b := r.ready("A"), r.ready("B")

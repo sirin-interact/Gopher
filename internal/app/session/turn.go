@@ -296,11 +296,11 @@ func (s *Service) Chat(m *out.PlayerChat, to []*Player) {
 	}
 	defer f.Release()
 	var words *buf.Frame
-	online := s.byID[m.Sender] != nil
+	sender := s.byID[m.Sender]
 	for _, p := range to {
 		switch {
 		case p.gone || p.settings.ChatMode >= chatSystemOnly:
-		case online && !p.viewer.Hides(m.Sender):
+		case sender != nil && sender.listedFor(p):
 			p.link.QueueChat(f)
 		default:
 			if words == nil {
