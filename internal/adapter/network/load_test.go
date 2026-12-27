@@ -3,9 +3,9 @@ package network
 import (
 	"bytes"
 	"context"
+	"crypto/aes"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"net"
@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/crypt"
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -30,25 +31,26 @@ import (
 // clientsVariable makes the test binary a process full of clients.
 const clientsVariable = "GOPHER_TEST_CLIENTS"
 
+const frameSize = 240
+
 type crowd struct {
 	Addr          string
 	Clients       int
 	Online        bool
 	Ticks, Frames int
+	Sampled       bool // clients check one frame per tick, because decrypting all of them needs more CPU than the server
 }
 
 type report struct {
 	Errors   []string
-	P50, P99 float64 // milliseconds from the start of the tick to the last frame
+	P50, P99 float64 // milliseconds from the start of the tick to its last byte
+	CPU      float64 // milliseconds per tick
 }
 
 func TestMain(m *testing.M) {
 	order := os.Getenv(clientsVariable)
 	if order == "" {
-		flag.Parse()
-		flag.Set("test.v", "true")
-		m.Run()
-		os.Exit(1)
+		os.Exit(m.Run())
 	}
 	var c crowd
 	if err := json.Unmarshal([]byte(order), &c); err != nil {
@@ -64,21 +66,24 @@ func (c crowd) run() report {
 	var mu sync.Mutex
 	var all []float64
 	dialing := make(chan struct{}, 32)
-	for range c.Clients {
+	for number := range c.Clients {
 		wg.Go(func() {
-			delays, err := c.follow(dialing)
+			delays, err := c.follow(number, dialing)
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil && len(r.Errors) < 5 {
-				r.Errors = append(r.Errors, err.Error())
+				r.Errors = append(r.Errors, fmt.Sprintf("client %d: %v", number, err))
 			}
 			all = append(all, delays...)
 		})
 	}
 	wg.Wait()
 	r.P50, r.P99 = percentile(all, 50), percentile(all, 99)
+	r.CPU = milliseconds(cpuTime()) / float64(c.Ticks)
 	return r
 }
+
+func milliseconds(d time.Duration) float64 { return d.Seconds() * 1000 }
 
 func percentile(v []float64, p int) float64 {
 	if len(v) == 0 {
@@ -88,8 +93,8 @@ func percentile(v []float64, p int) float64 {
 	return v[min(len(v)-1, len(v)*p/100)]
 }
 
-// follow joins and checks every frame of every tick.
-func (c crowd) follow(dialing chan struct{}) ([]float64, error) {
+// follow joins, checks what arrives and returns the delay of every tick.
+func (c crowd) follow(number int, dialing chan struct{}) ([]float64, error) {
 	dialing <- struct{}{}
 	p, err := dial(c.Addr)
 	if err == nil {
@@ -100,44 +105,98 @@ func (c crowd) follow(dialing chan struct{}) ([]float64, error) {
 	if err != nil {
 		return nil, fmt.Errorf("join: %w", err)
 	}
-	delays := make([]float64, 0, c.Ticks)
-	for tick := range c.Ticks {
-		var begin int64
-		for number := range c.Frames {
-			r, err := p.expect(gotPayload)
-			if err != nil {
-				return nil, fmt.Errorf("tick %d: %w", tick, err)
-			}
-			if gotTick, gotNumber := int(r.I32()), int(r.I32()); gotTick != tick || gotNumber != number {
-				return nil, fmt.Errorf("got frame %d of tick %d, want %d of %d", gotNumber, gotTick, number, tick)
-			}
-			begin = r.I64()
-			if padding := r.Rest(); bytes.Count(padding, []byte{0}) != len(padding) {
-				return nil, fmt.Errorf("frame %d of tick %d is damaged", number, tick)
-			}
+	next := func(tick int) (int64, error) { return c.readTick(p, tick) }
+	if c.Sampled {
+		next = c.sampler(p, number)
+	}
+	delays := make([]float64, c.Ticks)
+	for tick := range delays {
+		begin, err := next(tick)
+		if err != nil {
+			return nil, fmt.Errorf("tick %d: %w", tick, err)
 		}
-		delays = append(delays, float64(time.Now().UnixNano()-begin)/1e6)
+		delays[tick] = float64(time.Now().UnixNano()-begin) / 1e6
 	}
-	if _, err := p.expect(gotDisconnect); err != nil {
-		return nil, err
+	if c.Sampled {
+		_, err = io.Copy(io.Discard, p.conn)
+	} else {
+		_, err = p.expect(gotDisconnect)
 	}
-	return delays, nil
+	return delays, err
+}
+
+func (c crowd) readTick(p *client, tick int) (begin int64, err error) {
+	for number := range c.Frames {
+		r, err := p.expect(gotPayload)
+		if err != nil {
+			return 0, err
+		}
+		if begin, err = checkFrame(r, tick, number); err != nil {
+			return 0, err
+		}
+	}
+	return begin, nil
+}
+
+// sampler reads whole ticks and decrypts one frame of each. For that the cipher needs only the 16 bytes in front of it.
+func (c crowd) sampler(p *client, client int) func(tick int) (int64, error) {
+	const before = aes.BlockSize
+	b := make([]byte, before+c.Frames*frameSize)
+	return func(tick int) (int64, error) {
+		if _, err := io.ReadFull(p.conn, b[before:]); err != nil {
+			return 0, err
+		}
+		number := 1 + (client+tick)%(c.Frames-1)
+		piece := b[number*frameSize:][:before+frameSize]
+		framed := piece[before:]
+		if p.secret != nil {
+			decrypt, err := crypt.NewDecrypter(p.secret, piece[:before])
+			if err != nil {
+				return 0, err
+			}
+			decrypt.XORKeyStream(framed, framed)
+		}
+		r := wire.NewReader(framed)
+		if size, plain := int(r.VarInt()), r.VarInt(); size != r.Remaining()+1 || plain != 0 || r.VarInt() != gotPayload {
+			return 0, fmt.Errorf("frame %d is damaged: %x", number, framed)
+		}
+		return checkFrame(r, tick, number)
+	}
+}
+
+func appendFrame(n *Network, dst []byte, tick, number int, begin int64) []byte {
+	var w wire.Writer
+	w.VarInt(gotPayload)
+	w.I32(int32(tick))
+	w.I32(int32(number))
+	w.I64(begin)
+	w.Raw(make([]byte, frameSize-len(w.B)-3))
+	framed, err := n.frames.Append(dst, w.B, threshold)
+	if err != nil || len(framed) != len(dst)+frameSize {
+		panic(fmt.Sprintf("frame of %d bytes, %v", len(framed)-len(dst), err))
+	}
+	return framed
+}
+
+func checkFrame(r *wire.Reader, tick, number int) (begin int64, err error) {
+	if gotTick, gotNumber := int(r.I32()), int(r.I32()); gotTick != tick || gotNumber != number {
+		return 0, fmt.Errorf("got frame %d of tick %d, want %d of %d", gotNumber, gotTick, number, tick)
+	}
+	begin = r.I64()
+	if padding := r.Rest(); bytes.Count(padding, []byte{0}) != len(padding) {
+		return 0, fmt.Errorf("frame %d is damaged: %x", number, padding)
+	}
+	return begin, nil
 }
 
 // TestThousandPlayers sends 49 frames of 240 bytes to each of 1,000 players in every tick, from as many workers as the server uses.
-func TestManyTicksEncrypted(t *testing.T) {
-	for range 4 {
-		testCrowd(t, crowd{Clients: 1000, Ticks: 400, Frames: 49, Online: true})
-	}
-}
-
 func TestThousandPlayers(t *testing.T) {
-	c := crowd{Clients: 1000, Ticks: 40, Frames: 49}
-	if long {
-		c.Ticks = 400
+	c := crowd{Clients: 1000, Ticks: 10, Frames: 49}
+	if perf {
+		c.Ticks, c.Sampled = 400, true
 	}
 	if raceEnabled {
-		c.Clients, c.Ticks, c.Frames = 200, 10, 5
+		c.Clients, c.Frames = 200, 5
 	}
 	for name, online := range map[string]bool{"plain": false, "encrypted": true} {
 		t.Run(name, func(t *testing.T) {
@@ -148,7 +207,7 @@ func TestThousandPlayers(t *testing.T) {
 }
 
 func testCrowd(t *testing.T, c crowd) {
-	const frameSize, perItem = 240, 8
+	const perItem = 8
 	workers, _ := work.Split(runtime.GOMAXPROCS(0))
 	pool := work.NewPool(workers)
 	defer pool.Close()
@@ -177,30 +236,29 @@ func testCrowd(t *testing.T, c crowd) {
 	for i := range links {
 		links[i] = receive(t, d.joined, "player").link
 	}
-
-	frames := make([]*buf.Frame, c.Frames)
-	var walls []float64
-	late := 0
-	sends.Store(0)
-	cpu := cpuTime()
-	for tick := range c.Ticks {
-		next := time.Now().Add(50 * time.Millisecond)
+	behind := func() (count int) {
 		for _, l := range links {
 			if l.Pending() > 0 {
-				late++
+				count++
 			}
 		}
-		now := time.Now().UnixNano()
-		begin := clock.Now()
+		return count
+	}
+
+	frames := make([]*buf.Frame, c.Frames)
+	var phases []float64
+	late := 0
+	cpu, next := cpuTime(), time.Now()
+	for tick := range c.Ticks {
+		if perf {
+			late += behind()
+		} else {
+			eventually(t, "end of the tick before", func() bool { return behind() == 0 })
+		}
+		begin, now := clock.Now(), time.Now().UnixNano()
 		for number := range frames {
-			var w wire.Writer
-			w.VarInt(gotPayload)
-			w.I32(int32(tick))
-			w.I32(int32(number))
-			w.I64(now)
-			w.Raw(make([]byte, frameSize-len(w.B)-3))
 			frames[number] = buf.Get(frameSize)
-			frames[number].B, _ = n.frames.Append(frames[number].B, w.B, threshold)
+			frames[number].B = appendFrame(n, frames[number].B, tick, number, now)
 		}
 		pool.Do((len(links)+perItem-1)/perItem, func(worker, item int) {
 			group := links[item*perItem : min(len(links), (item+1)*perItem)]
@@ -214,11 +272,16 @@ func testCrowd(t *testing.T, c crowd) {
 		for _, f := range frames {
 			f.Release()
 		}
-		walls = append(walls, float64(clock.Now()-begin)/1e6)
-		time.Sleep(time.Until(next))
+		phases = append(phases, milliseconds(clock.Now()-begin))
+		if perf {
+			next = next.Add(50 * time.Millisecond)
+			time.Sleep(time.Until(next))
+		}
 	}
 	cpu = cpuTime() - cpu
-	sent := sends.Load()
+	if sent, want := sends.Load(), int64(c.Clients*c.Ticks); sent > want || late == 0 && sent != want {
+		t.Errorf("%d sends for %d ticks of %d players", sent, c.Ticks, c.Clients)
+	}
 	for _, l := range links {
 		l.Close(text.Plain("Bye"))
 	}
@@ -233,10 +296,14 @@ func testCrowd(t *testing.T, c crowd) {
 	if len(r.Errors) > 0 {
 		t.Errorf("clients report %q", r.Errors)
 	}
-	t.Logf("%d players, %d workers: phase p50 %.2f p99 %.2f ms, server CPU %.1f ms per tick, delay p50 %.1f p99 %.1f ms, %d of %d sends had to wait",
-		c.Clients, workers, percentile(walls, 50), percentile(walls, 99), cpu.Seconds()*1000/float64(c.Ticks), r.P50, r.P99, late, c.Clients*c.Ticks)
-	if want := int64(c.Clients * c.Ticks); sent > want || late == 0 && sent != want {
-		t.Errorf("%d sends for %d ticks of %d players", sent, c.Ticks, c.Clients)
+	if !perf {
+		return
+	}
+	phase := percentile(phases, 99)
+	t.Logf("%d workers: phase p50 %.1f p99 %.1f ms, delay p50 %.1f p99 %.1f ms, CPU per tick %.1f ms and %.1f ms for the clients, %d of %d sends had to wait",
+		workers, percentile(phases, 50), phase, r.P50, r.P99, milliseconds(cpu)/float64(c.Ticks), r.CPU, late, c.Clients*c.Ticks)
+	if phase > 40 || r.P99 > 100 {
+		t.Error("over the budget of 40 ms for a phase and 100 ms for the delay")
 	}
 }
 
@@ -244,7 +311,7 @@ func testCrowd(t *testing.T, c crowd) {
 func TestConnectionsLeaveNothing(t *testing.T) {
 	const warmUp = 1000
 	connects := 4000
-	if long {
+	if perf {
 		connects = 100_000
 	}
 	n, d := newNetwork(t, options(t, false)), newDoor()

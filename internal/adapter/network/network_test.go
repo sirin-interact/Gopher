@@ -191,7 +191,7 @@ func TestShutdownWhileJoining(t *testing.T) {
 
 func TestReconfiguration(t *testing.T) {
 	n, d := newNetwork(t, options(t, true)), newDoor()
-	n.beatInterval = 50 * time.Millisecond
+	n.beatInterval = time.Second
 	start(t, n, d)
 	c, player := connect(t, n, d, true)
 	chat := buf.Get(0)
@@ -219,6 +219,7 @@ func TestReconfiguration(t *testing.T) {
 	if index := skipBeats(t, c, gotChat).VarInt(); index != 0 {
 		t.Errorf("chat goes on with index %d", index)
 	}
+	c.want(t, gotKeepAlive)
 	c.conn.Close()
 	receive(t, again.closed, "end")
 	if len(player.closed) != 0 {
@@ -275,9 +276,24 @@ func TestIgnoredReconfiguration(t *testing.T) {
 	c, player := connect(t, n, d, false)
 	player.link.QueueOwn(n.reconfigure)
 	n.Flush(0, []port.Link{player.link})
-	c.want(t, gotReconfigure)
+	skipBeats(t, c, gotReconfigure)
 	c.wantEnd(t)
 	wantReason(t, receive(t, player.closed, "end"), errSilent)
+}
+
+func TestLoginDoesNotLastForever(t *testing.T) {
+	n, d := newNetwork(t, options(t, false)), newDoor()
+	n.loginLimit = 100 * time.Millisecond
+	start(t, n, d)
+	c, err := dial(n.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.conn.Close()
+	c.handshake(2)
+	c.flush()
+	c.wantEnd(t)
+	eventually(t, "end of the login", func() bool { return n.logins.Load() == 0 })
 }
 
 func TestStatusIsAnswered(t *testing.T) {

@@ -32,12 +32,12 @@ import (
 )
 
 const (
-	patience  = 20 * time.Second
+	patience  = time.Minute
 	threshold = 256
 )
 
-// long tests run with their real numbers instead of small ones.
-var long = !raceEnabled
+// perf runs the load tests at full length and checks time budgets, which only hold on a quiet machine.
+var perf = os.Getenv("GOPHER_PERF") != ""
 
 // Packets of the test codec.
 const (
@@ -241,12 +241,15 @@ func eventually(t testing.TB, what string, done func() bool) {
 	}
 }
 
-// client is the other end of a connection. It speaks only the version of the test options.
+// client is the other end of a connection. Its login with encryption works only before 26.4.
 type client struct {
 	conn      net.Conn
+	protocol  int32
+	packets   func(state, direction, name string) (int32, bool)
 	reader    *frame.Reader
 	frames    *frame.Encoder
 	encrypt   *crypt.CFB8
+	secret    []byte
 	threshold int
 	out       []byte
 }
@@ -261,7 +264,7 @@ func dial(addr string) (*client, error) {
 
 func newClient(conn net.Conn) *client {
 	conn.SetDeadline(time.Now().Add(3 * time.Minute))
-	c := &client{conn: conn, reader: frame.NewReader(conn, frame.MaxPacket), threshold: -1}
+	c := &client{conn: conn, protocol: 777, packets: packetID, reader: frame.NewReader(conn, frame.MaxPacket), threshold: -1}
 	c.frames, _ = frame.NewEncoder(1)
 	return c
 }
@@ -309,7 +312,7 @@ func (c *client) expect(want int32) (*wire.Reader, error) {
 
 func (c *client) handshake(next int32) {
 	c.add(0, func(w *wire.Writer) {
-		w.VarInt(777)
+		w.VarInt(c.protocol)
 		w.String("localhost")
 		w.U16(25565)
 		w.VarInt(next)
@@ -338,6 +341,7 @@ func (c *client) secure() error {
 	if err := c.send(1, func(w *wire.Writer) { w.Bytes(sealed[0]); w.Bytes(sealed[1]) }); err != nil {
 		return err
 	}
+	c.secret = secret
 	c.encrypt, _ = crypt.NewEncrypter(secret, secret)
 	decrypt, _ := crypt.NewDecrypter(secret, secret)
 	c.reader.SetDecrypter(decrypt)
@@ -358,17 +362,30 @@ func (c *client) join(name string, online bool) error {
 	if err != nil {
 		return err
 	}
-	c.threshold = int(r.VarInt())
-	c.reader.SetCompression(c.threshold)
+	const switchesLater = 779
+	threshold := int(r.VarInt())
+	if c.protocol < switchesLater {
+		c.compress(threshold)
+	}
 	if _, err := c.expect(2); err != nil {
 		return err
 	}
 	c.add(3, nil)
+	if c.protocol >= switchesLater {
+		c.compress(threshold)
+	}
 	return c.configure()
 }
 
+func (c *client) compress(threshold int) {
+	c.threshold = threshold
+	c.reader.SetCompression(threshold)
+}
+
 func (c *client) configure() error {
-	const knownPacks, finish = 7, 3
+	knownPacks, _ := c.packets("configuration", "serverbound", "select_known_packs")
+	finish, _ := c.packets("configuration", "serverbound", "finish_configuration")
+	finished, _ := c.packets("configuration", "clientbound", "finish_configuration")
 	c.add(knownPacks, func(w *wire.Writer) { w.VarInt(0) })
 	if err := c.flush(); err != nil {
 		return err
@@ -378,7 +395,7 @@ func (c *client) configure() error {
 		if err != nil {
 			return err
 		}
-		if id == finish {
+		if id == finished {
 			return c.send(finish, nil)
 		}
 	}

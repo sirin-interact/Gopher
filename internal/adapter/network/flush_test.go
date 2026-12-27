@@ -16,6 +16,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/crypt"
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/login"
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
+	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/platform/buf"
@@ -86,9 +87,13 @@ func TestStalledReaderDelaysNobody(t *testing.T) {
 			for stalled.Pending() < 1<<20 {
 				tick()
 			}
-			t.Logf("%d KiB sent before and %d KiB waiting after the stall, slowest tick took %v", int(ticks)*size>>10, stalled.Pending()>>10, worst)
-			if worst > time.Second {
-				t.Errorf("a stalled reader held a tick up for %v", worst)
+			hidden := int(ticks)*size - stalled.Pending()
+			t.Logf("the system took %d KiB of the stalled link, the slowest tick took %v", hidden>>10, worst)
+			if hidden > 1<<20 {
+				t.Error("a slow client is noticed too late")
+			}
+			if perf && worst > 50*time.Millisecond {
+				t.Error("a stalled reader held a tick up")
 			}
 			for number := range ticks {
 				slow.wantPayload(t, number, size)
@@ -186,11 +191,10 @@ func TestLastMessageDoesNotWaitForever(t *testing.T) {
 }
 
 func TestKeepAliveWithoutTicks(t *testing.T) {
+	const beats = 4
 	n, d := newNetwork(t, options(t, true)), newDoor()
-	n.beatInterval = 100 * time.Millisecond
-	silence := 10 * n.beatInterval
-	if long {
-		n.beatInterval, silence = beatInterval, time.Minute
+	if !perf {
+		n.beatInterval = time.Second
 	}
 	release := make(chan struct{})
 	d.join = func(context.Context, *inbox) error { <-release; return nil }
@@ -203,27 +207,28 @@ func TestKeepAliveWithoutTicks(t *testing.T) {
 	if err := c.join("Steve", true); err != nil {
 		t.Fatal(err)
 	}
-	beats := func(d time.Duration) (count int) {
+	stay := func() {
 		t.Helper()
-		for end := time.Now().Add(d); time.Now().Before(end); count++ {
+		for range beats {
 			id := c.want(t, gotKeepAlive).I64()
 			c.send(sentKeepAlive, func(w *wire.Writer) { w.I64(id) })
 		}
-		return count
 	}
-	joining := beats(silence)
+	stay()
 	close(release)
 	player := receive(t, d.joined, "join")
 	player.link.Inject(payload(n, 1, 10))
 	if number := skipBeats(t, c, gotPayload).I32(); number != 1 {
 		t.Errorf("got payload %d", number)
 	}
-	playing := beats(silence)
-	if want := int(silence/n.beatInterval) / 2; joining < want || playing < want {
-		t.Errorf("%d and %d keep-alives in %v", joining, playing, silence)
+	stay()
+	if len(player.closed) != 0 {
+		t.Error("the connection did not survive")
 	}
-	if len(player.messages) == 0 || len(player.closed) != 0 {
-		t.Error("the session does not see the answers")
+	for range beats {
+		if m, ok := receive(t, player.messages, "answer").(in.KeepAlive); !ok || m.ID == 0 {
+			t.Errorf("the session got %+v", m)
+		}
 	}
 	player.link.QueueOwn(payload(n, 2, 10))
 	n.Flush(0, []port.Link{player.link})
