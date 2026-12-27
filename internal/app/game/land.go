@@ -220,15 +220,30 @@ type worldClock struct {
 	raw     *nbt.Compound
 }
 
-func (g *Game) loadClocks(saved *nbt.Compound) {
-	r := g.data.Reg[clockRegistry]
-	if r == nil {
-		return
+// dayOnly tells that the version has no registry of clocks. The time of day is then its only one, registry.None.
+func (g *Game) dayOnly() bool { return g.data.Reg[clockRegistry] == nil }
+
+// clockNames are the names in the saved data.
+func (g *Game) clockNames() []key.Key {
+	if g.dayOnly() {
+		return []key.Key{overworld}
 	}
-	g.clocks = make([]worldClock, len(r.Keys))
-	for id := range g.clocks {
-		c := &g.clocks[id]
-		c.raw, _ = saved.Compound(string(r.Keys[id]))
+	return g.data.Reg[clockRegistry].Keys
+}
+
+func (g *Game) clock(id registry.ID) *worldClock {
+	if id == registry.None {
+		id = 0
+	}
+	return &g.clocks[id]
+}
+
+func (g *Game) loadClocks(saved *nbt.Compound) {
+	names := g.clockNames()
+	g.clocks = make([]worldClock, len(names))
+	for i := range g.clocks {
+		c := &g.clocks[i]
+		c.raw, _ = saved.Compound(string(names[i]))
 		c.Ticks, _ = c.raw.Int64("total_ticks")
 		c.Rate, c.partial = float32(number(c.raw, "rate", 1)), float32(number(c.raw, "partial_tick", 0))
 		c.Paused, _ = c.raw.Bool("paused")
@@ -236,14 +251,14 @@ func (g *Game) loadClocks(saved *nbt.Compound) {
 }
 
 func (g *Game) saveClocks() *nbt.Compound {
-	all := nbt.NewCompound()
-	for id, c := range g.clocks {
+	all, names := nbt.NewCompound(), g.clockNames()
+	for i, c := range g.clocks {
 		one := c.raw.Clone()
 		if one == nil {
 			one = nbt.NewCompound()
 		}
 		one.Put("total_ticks", c.Ticks).Put("rate", c.Rate).Put("partial_tick", c.partial).PutBool("paused", c.Paused)
-		all.Put(string(g.data.Reg[clockRegistry].Keys[id]), one)
+		all.Put(string(names[i]), one)
 	}
 	return all
 }
@@ -262,13 +277,17 @@ func (g *Game) turnClocks() {
 		}
 	}
 	if now := g.levels.info.GameTime; now%heartbeat == 0 {
-		g.publisher.Everyone(&out.Time{Game: now})
+		m := &out.Time{Game: now}
+		if g.dayOnly() { // which has no message without it
+			m = g.allClocks()
+		}
+		g.publisher.Everyone(m)
 	}
 }
 
-func (g *Game) clockMessage(id int) out.Clock {
-	c := &g.clocks[id]
-	m := out.Clock{ID: registry.ID(id), Ticks: c.Ticks, Partial: c.partial, Rate: c.Rate}
+func (g *Game) clockMessage(id registry.ID) out.Clock {
+	c := g.clock(id)
+	m := out.Clock{ID: id, Ticks: c.Ticks, Partial: c.partial, Rate: c.Rate}
 	if c.Paused || !(rules{g}).on(g.main().level, "minecraft:advance_time") {
 		m.Rate = 0
 	}
@@ -277,8 +296,12 @@ func (g *Game) clockMessage(id int) out.Clock {
 
 func (g *Game) allClocks() *out.Time {
 	m := &out.Time{Game: g.levels.info.GameTime}
+	if g.dayOnly() {
+		m.Clocks = []out.Clock{g.clockMessage(registry.None)}
+		return m
+	}
 	for id := range g.clocks {
-		m.Clocks = append(m.Clocks, g.clockMessage(id))
+		m.Clocks = append(m.Clocks, g.clockMessage(registry.ID(id)))
 	}
 	return m
 }
@@ -287,15 +310,15 @@ type timepiece struct{ *Game }
 
 func (t timepiece) GameTime(*tick.Level) int64 { return t.levels.info.GameTime }
 
-func (t timepiece) Clock(id registry.ID) cmds.Clock { return t.clocks[id].Clock }
+func (t timepiece) Clock(id registry.ID) cmds.Clock { return t.clock(id).Clock }
 
 func (t timepiece) SetClock(id registry.ID, to cmds.Clock) {
-	c := &t.clocks[id]
+	c := t.clock(id)
 	if to.Ticks != c.Ticks {
 		c.partial = 0
 	}
 	c.Clock = to
-	t.publisher.Everyone(&out.Time{Game: t.levels.info.GameTime, Clocks: []out.Clock{t.clockMessage(int(id))}})
+	t.publisher.Everyone(&out.Time{Game: t.levels.info.GameTime, Clocks: []out.Clock{t.clockMessage(id)}})
 }
 
 // turnSky moves on what changes by itself.

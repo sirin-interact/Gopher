@@ -36,14 +36,11 @@ func (g *Game) addCommands() error {
 		Seed:    func(*tick.Level) int64 { return g.levels.info.Seed },
 		Players: crowd{g}, Entities: population{g}, Components: components{g}, Chat: chat{g}, Modes: modes{g}, Mover: mover{g},
 		Inventories: pockets{g}, Blocks: blocks{g}, Spawner: spawner{g}, Vitals: vitals{g}, Experience: experience{g},
-		Rules: rules{g}, Difficulty: rules{g}, Weather: weather{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g},
+		Clocks: timepiece{g}, Rules: rules{g}, Difficulty: rules{g}, Weather: weather{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g},
 		Access: &cmds.Access{
 			Ops: o.Lists.Ops, Whitelist: o.Lists.Whitelist, Bans: o.Lists.Bans, AddressBans: o.Lists.AddressBans,
 			Door: keeper{g}, Profiles: profiles{g}, OpLevel: o.OpLevel,
 		},
-	}
-	if g.data.Reg[clockRegistry] != nil {
-		env.Clocks = timepiece{g}
 	}
 	g.commands = cmds.New(env)
 	if err := g.commands.AddAliases(o.Aliases); err != nil {

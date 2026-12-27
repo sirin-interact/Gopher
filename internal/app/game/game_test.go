@@ -147,6 +147,32 @@ func TestRestart(t *testing.T) {
 	}
 }
 
+// TestTimeOfDay runs a version without clocks, whose clients need the time in every message.
+func TestTimeOfDay(t *testing.T) {
+	data := testData()
+	delete(data.Reg, clockRegistry)
+	d := newDisk(data)
+	r := start(t, d, nil)
+	r.run("time set 12000")
+	r.stop(server.ExitOK)
+	r = start(t, d, nil)
+	a := r.join("Alice")
+	at := func(least, below int64, runs bool) func(*out.Time) bool {
+		return func(m *out.Time) bool {
+			c := m.Clocks
+			return len(c) == 1 && c[0].ID == registry.None && c[0].Ticks >= least && c[0].Ticks < below && (c[0].Rate != 0) == runs
+		}
+	}
+	r.until("the saved time", func() bool { return has(a, at(12000, 13000, true)) })
+	r.run("time set 500")
+	r.until("the time of day again and again", func() bool { return has(a, at(500+heartbeat, 1500, true)) })
+	r.run("gamerule advance_time false")
+	r.until("a time that stands still", func() bool { return has(a, at(500, 1500, false)) })
+	if has(a, func(m *out.Time) bool { return len(m.Clocks) != 1 }) {
+		t.Error("a message has no time of day")
+	}
+}
+
 func TestBlocksWithContent(t *testing.T) {
 	d := newDisk(testData())
 	r := start(t, d, nil)
