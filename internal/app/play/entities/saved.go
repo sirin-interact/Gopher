@@ -47,8 +47,16 @@ func (s *Entities) Save(e *entity.Entity) *nbt.Compound {
 		l.save(s, c)
 	case *Orb:
 		l.save(c)
+	case saver:
+		l.save(s, e, c)
 	}
+	s.savePassengers(e, c)
 	return c
+}
+
+// saver is logic that has a saved form.
+type saver interface {
+	save(s *Entities, e *entity.Entity, c *nbt.Compound)
 }
 
 func (s *Entities) saveBody(e *entity.Entity, c *nbt.Compound) {
@@ -106,6 +114,17 @@ func (s *Entities) Load(c *nbt.Compound) (*entity.Entity, error) {
 		err = s.loadItem(e, c)
 	case s.known.orb:
 		s.loadOrb(e, c)
+	default:
+		switch {
+		case s.isMob(kind):
+			s.loadMob(e, c)
+		case s.flights[kind] != nil:
+			s.loadProjectile(e, c)
+		case s.Types.Info(kind).Is("VehicleEntity"):
+			s.loadVessel(e, c)
+		default:
+			s.dressUp(e)
+		}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%s at %.0f %.0f %.0f: %w", name, pos.X, pos.Y, pos.Z, err)
@@ -124,6 +143,7 @@ func (s *Entities) Enter(e *entity.Entity, l *tick.Level) error {
 		return ErrDuplicate
 	}
 	s.enter(e, l)
+	s.seat(e, 0)
 	return nil
 }
 

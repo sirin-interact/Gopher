@@ -125,6 +125,7 @@ const (
 	armorDivisor = 25
 	wearDivisor  = 4
 	blameTicks   = 100
+	fright       = 40 // ticks
 )
 
 // Hurt damages an entity and reports whether that did anything. The entity may be gone afterwards.
@@ -137,6 +138,8 @@ func (s *Entities) Hurt(e *entity.Entity, src Source, amount float32) bool {
 		return s.hurtLiving(e, l.living(), src, amount)
 	case thing:
 		return s.hurtThing(e, l, src, amount)
+	case vessel:
+		return s.hurtVessel(e, l, src, amount)
 	}
 	return false
 }
@@ -197,7 +200,7 @@ func (s *Entities) spared(e *entity.Entity, l *Living, src *Source, h *hurt) boo
 	if l.Invulnerable && !h.ignoresInvulnerable && (by == nil || by.Mode != Creative) {
 		return true
 	}
-	if h.fire && s.Types.Info(e.Type).FireImmune || h.fall && s.data.Tagged("minecraft:entity_type", "minecraft:fall_damage_immune", e.Type) {
+	if h.fire && s.Types.Info(e.Type).FireImmune || h.fall && s.data.Tagged(entityTypes, "minecraft:fall_damage_immune", e.Type) {
 		return true
 	}
 	p, ok := e.Logic.(*Player)
@@ -269,6 +272,12 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 		l.pause = hurtPause
 	}
 	l.blame(e, src.By)
+	if s.data.Tagged(damageTypes, "minecraft:panic_causes", src.Type) {
+		l.scared = e.Age + fright
+	}
+	if m, ok := e.Logic.(*Mob); ok {
+		m.mind.idle = 0
+	}
 	s.takeHealth(e, l, &src, h, countable(hit.Amount))
 	if fresh {
 		s.showHit(e, l, &src, h)

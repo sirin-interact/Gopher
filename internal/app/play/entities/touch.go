@@ -267,7 +267,7 @@ func (s *Entities) touch(r *room, e *entity.Entity, l *Living) {
 		lava = lavaDamage
 	}
 	if e.Body.OnGround && !e.Flag(s.known.flags, flagSneaking) {
-		floor = s.heat(r, e.Body.Pos)
+		floor = s.heat(r.space, e.Body.Pos)
 	}
 	if p, ok := e.Logic.(*Player); ok && max(math.Abs(p.went.X), math.Abs(p.went.Z)) < scratches {
 		f.thorns = 0
@@ -302,9 +302,9 @@ const (
 )
 
 // heat returns the damage of the block below somebody's feet.
-func (s *Entities) heat(r *room, feet geom.Vec3) float32 {
+func (s *Entities) heat(sp *entity.Space, feet geom.Vec3) float32 {
 	feet.Y -= soles
-	state, _ := r.Blocks.Get(blockAt(feet))
+	state, _ := sp.Blocks.Get(blockAt(feet))
 	if t := &s.touches[s.data.States[state].Block]; t.kind == hot {
 		return t.damage
 	}

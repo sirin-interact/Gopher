@@ -259,7 +259,7 @@ func (s *Entities) mergeItem(l *tick.Level, id entity.ID) {
 			to, from = o, e
 		}
 		s.join(to, from)
-		l.Ents.Remove(from.ID, entity.Discarded)
+		s.exit(from, entity.Discarded)
 		if from == e {
 			return
 		}
@@ -314,6 +314,11 @@ func (s *Entities) Throw(p *Player, st item.Stack) bool {
 	return s.release(e, s.Level(p.Entity), e.Logic.(*Item).Stack) != nil
 }
 
+// taken shows how something flies to whoever picks it up.
+func (s *Entities) taken(e, by *entity.Entity, count int32) {
+	s.env.Audience.Watchers(e, &out.Pickup{Item: int32(e.ID), By: int32(by.ID), Count: count})
+}
+
 // pick lets a player take an item it touches.
 func (s *Entities) pick(p *Player, e *entity.Entity, it *Item) {
 	if it.Delay != 0 || it.Owner != (entity.UUID{}) && it.Owner != p.UUID {
@@ -333,12 +338,12 @@ func (s *Entities) pick(p *Player, e *entity.Entity, it *Item) {
 		left = item.Stack{}
 	}
 	if taken := st.Count - max(left.Count, 0); taken > 0 {
-		s.env.Audience.Watchers(e, &out.Pickup{Item: int32(e.ID), By: int32(p.ID), Count: taken})
+		s.taken(e, p.Entity, taken)
 		if left.Count > 0 {
 			s.setStack(e, it, left)
 		} else {
 			s.setStack(e, it, item.Stack{})
-			s.roomOf(e).ents.Remove(e.ID, entity.Killed)
+			s.exit(e, entity.Killed)
 		}
 	}
 }

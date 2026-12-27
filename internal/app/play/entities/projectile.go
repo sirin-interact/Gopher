@@ -1,0 +1,408 @@
+package entities
+
+import (
+	"math"
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// Pickup says who may take an arrow that is stuck.
+type Pickup uint8
+
+const (
+	Nobody Pickup = iota
+	Anybody
+	CreativeOnly
+)
+
+// Projectile is the logic of what somebody shoots or throws.
+type Projectile struct {
+	Item   item.Stack  // what it was before it flew
+	Owner  entity.UUID // zero when nobody shot it
+	Damage float64     // of arrows, for each block per tick
+	Crit   bool
+	Pickup Pickup
+	Pierce int8       // beings that an arrow goes through
+	Weapon item.Stack // it was shot with
+	Fire   int32      // ticks it still burns
+	Push   float32    // blocks per tick that enchantments add to its impact
+
+	flight  *flight
+	shooter entity.ID
+	away    bool // it is no longer inside of who shot it
+	wet     bool
+	stuck   bool
+	in      geom.BlockPos  // that it is stuck in
+	held    registry.State // of that block
+	shake   int32
+	life    int32 // ticks since it got stuck
+	struck  []entity.ID
+	deeds   []impact
+	dice    dice
+	work    func(*tick.Tick)
+}
+
+// impact is something that a projectile ran into, for the tick goroutine.
+type impact struct {
+	other entity.ID // 0 for a block
+	hit   entity.Strike
+	speed geom.Vec3
+}
+
+// flight is how a kind of projectile flies and what it does when it hits something.
+type flight struct {
+	gravity, drag, wetDrag float64
+	arrow                  bool    // gets stuck, and falls after it moved
+	fallback               key.Key // item when the saved form names none
+	lands                  func(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity)
+}
+
+const (
+	arrowHook   = float64(float32(0.05)) // blocks that a stuck arrow stands out
+	arrowShake  = 7                      // ticks
+	arrowLife   = 1200
+	arrowSlack  = 0.06
+	turnShare   = 0.2 // of the way to its direction that a projectile turns
+	widestHit   = float64(float32(0.3))
+	fireOnHit   = 100
+	shotSpread  = 0.0172275
+	leastSpeed  = 1e-7
+	bounceShare = 0.2
+	arrowDamage = 2.0
+)
+
+func newFlights() map[string]*flight {
+	thrown := func(gravity float64, name key.Key, lands func(*Entities, *entity.Entity, *Projectile, *entity.Entity)) *flight {
+		return &flight{gravity: gravity, drag: float64(float32(0.99)), wetDrag: float64(float32(0.8)), fallback: name, lands: lands}
+	}
+	arrow := func(name key.Key) *flight {
+		return &flight{gravity: 0.05, drag: float64(float32(0.99)), wetDrag: float64(float32(0.6)), arrow: true, fallback: name}
+	}
+	trident := arrow("minecraft:trident")
+	trident.wetDrag = trident.drag
+	return map[string]*flight{
+		"Arrow": arrow("minecraft:arrow"), "SpectralArrow": arrow("minecraft:spectral_arrow"), "ThrownTrident": trident,
+		"Snowball": thrown(0.03, "minecraft:snowball", nil), "ThrownEgg": thrown(0.03, "minecraft:egg", hatches), "ThrownEnderpearl": thrown(0.03, "minecraft:ender_pearl", carries),
+		"ThrownExperienceBottle": thrown(0.07, "minecraft:experience_bottle", teaches), "ThrownSplashPotion": thrown(0.05, "minecraft:splash_potion", nil),
+		"ThrownLingeringPotion": thrown(0.05, "minecraft:lingering_potion", nil),
+	}
+}
+
+func (x *Projectile) from() entity.ID { return x.shooter }
+
+func (x *Projectile) bind(s *Entities, l *tick.Level, id entity.ID) {
+	x.work = func(*tick.Tick) { s.impacts(l, id) }
+}
+
+func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
+	b, r := &e.Next, w.room
+	e.Next = e.Body
+	dst = append(dst, moved(e))
+	if b.Pos.Y < float64(r.Dim.MinY-voidDepth) {
+		return append(dst, removeLater(e.ID))
+	}
+	if x.shake > 0 {
+		x.shake--
+	}
+	if x.flight.arrow {
+		if x.stuck && !x.loose(w, b) {
+			if x.life++; x.life >= arrowLife {
+				dst = append(dst, removeLater(e.ID))
+			}
+			return dst
+		}
+		if !x.stuck && x.buried(w, b.Pos) {
+			b.Vel, x.stuck, x.in = geom.Vec3{}, true, blockAt(b.Pos)
+			x.held, _ = r.Blocks.Get(x.in)
+			return dst
+		}
+	}
+	weight := x.flight.gravity
+	if weightless, _ := e.Meta[w.s.known.noGravity].(bool); weightless {
+		weight = 0
+	}
+	drag := x.flight.drag
+	if x.wet {
+		drag = x.flight.wetDrag
+		x.Fire = 0
+	}
+	if x.Fire > 0 {
+		x.Fire--
+	}
+	speed := b.Vel
+	if !x.flight.arrow {
+		b.Vel.Y -= weight
+		b.Vel = overlay(b.Vel, drag, drag, drag)
+		speed = b.Vel
+	}
+	if _, ok := r.Blocks.Get(blockAt(plus(b.Pos, speed))); !ok {
+		e.Next = e.Body
+		return dst // it waits for the chunk
+	}
+	x.turn(b, speed)
+	before := len(x.deeds)
+	stops := x.fly(w, e, b, speed)
+	if x.flight.arrow {
+		if stops {
+			speed, b.Vel = b.Vel, geom.Vec3{}
+		} else {
+			b.Vel = overlay(b.Vel, drag, drag, drag)
+			b.Vel.Y -= weight
+		}
+	}
+	im := w.space.Immerse(b, 0)
+	im.Push(&b.Vel, r.fastLava, false)
+	if x.wet = im.Water > 0; im.Lava > 0 {
+		x.Fire = lavaFire
+	}
+	if len(x.deeds) > before {
+		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.work})
+	}
+	return dst
+}
+
+// loose reports whether an arrow falls out of its block, because that has changed and nothing else holds it.
+func (x *Projectile) loose(w *worker, b *entity.Body) bool {
+	if state, _ := w.room.Blocks.Get(x.in); state == x.held {
+		return false
+	}
+	box := entity.Grow(geom.AABB{Min: b.Pos, Max: b.Pos}, arrowSlack, arrowSlack, arrowSlack)
+	if !w.space.Free(box, entity.Stance{}) {
+		return false
+	}
+	x.stuck, x.life = false, 0
+	b.Vel = overlay(b.Vel, x.dice.share()*0.2, x.dice.share()*0.2, x.dice.share()*0.2)
+	return true
+}
+
+// buried reports whether a point is inside of something solid.
+func (x *Projectile) buried(w *worker, p geom.Vec3) bool {
+	hit, ok := w.space.Trace(p, plus(p, geom.Vec3{Y: 1e-6}))
+	return ok && hit.Block == blockAt(p)
+}
+
+func (x *Projectile) turn(b *entity.Body, speed geom.Vec3) {
+	yaw := float32(math.Atan2(speed.X, speed.Z) * 180 / math.Pi)
+	pitch := float32(math.Atan2(speed.Y, math.Hypot(speed.X, speed.Z)) * 180 / math.Pi)
+	b.Rot.Yaw = lerpAngle(b.Rot.Yaw, yaw)
+	b.Rot.Pitch = lerpAngle(b.Rot.Pitch, pitch)
+	b.HeadYaw = b.Rot.Yaw
+}
+
+func lerpAngle(from, to float32) float32 { return between180(to - turnRest*between180(to-from)) }
+
+const turnRest = 1 - turnShare
+
+// fly moves a projectile until it runs into something that stops it.
+func (x *Projectile) fly(w *worker, e *entity.Entity, b *entity.Body, speed geom.Vec3) (stops bool) {
+	from, to := b.Pos, plus(b.Pos, speed)
+	block, blocked := w.space.Trace(from, to)
+	if blocked {
+		to = block.At
+	}
+	shooter := x.shooterIn(w.room)
+	if !x.away {
+		x.away = shooter == nil || !entity.Overlap(entity.Grow(sweptBox(e.Body.Box(), speed), 1, 1, 1), shooter.Body.Box())
+	}
+	for {
+		victim, share := x.first(w, e, from, to, shooter)
+		if victim == nil {
+			break
+		}
+		at := geom.Vec3{X: from.X + (to.X-from.X)*share, Y: from.Y + (to.Y-from.Y)*share, Z: from.Z + (to.Z-from.Z)*share}
+		x.struck = append(x.struck, victim.ID)
+		x.deeds = append(x.deeds, impact{victim.ID, entity.Strike{At: at}, speed})
+		if x.spent() {
+			b.Pos = at
+			return false
+		}
+	}
+	b.Pos = to
+	if !blocked {
+		return false
+	}
+	x.deeds = append(x.deeds, impact{hit: block, speed: speed})
+	if x.flight.arrow {
+		x.stuck, x.shake, x.Crit, x.Pierce, x.struck = true, arrowShake, false, 0, x.struck[:0]
+		x.in = block.Block
+		x.held, _ = w.room.Blocks.Get(x.in)
+		b.Pos = geom.Vec3{X: b.Pos.X - sign(speed.X)*arrowHook, Y: b.Pos.Y - sign(speed.Y)*arrowHook, Z: b.Pos.Z - sign(speed.Z)*arrowHook}
+	}
+	return true
+}
+
+// spent reports whether a projectile has hit as many beings as it goes through, and one more.
+func (x *Projectile) spent() bool { return len(x.struck) > int(max(x.Pierce, 0)) }
+
+func sign(v float64) float64 {
+	switch {
+	case v > 0:
+		return 1
+	case v < 0:
+		return -1
+	}
+	return 0
+}
+
+func sweptBox(b geom.AABB, d geom.Vec3) geom.AABB {
+	b.Min = geom.Vec3{X: b.Min.X + min(d.X, 0), Y: b.Min.Y + min(d.Y, 0), Z: b.Min.Z + min(d.Z, 0)}
+	b.Max = geom.Vec3{X: b.Max.X + max(d.X, 0), Y: b.Max.Y + max(d.Y, 0), Z: b.Max.Z + max(d.Z, 0)}
+	return b
+}
+
+func (x *Projectile) shooterIn(r *room) *entity.Entity {
+	if x.shooter == 0 {
+		return nil
+	}
+	return r.ents.ByID(x.shooter)
+}
+
+// first finds the being that a projectile meets first on its way.
+func (x *Projectile) first(w *worker, e *entity.Entity, from, to geom.Vec3, shooter *entity.Entity) (victim *entity.Entity, share float64) {
+	margin := min(max(float64(e.Age-1)/20, 0), widestHit)
+	area := entity.Grow(sweptBox(e.Body.Box(), geom.Vec3{X: to.X - from.X, Y: to.Y - from.Y, Z: to.Z - from.Z}), 1, 1, 1)
+	share = math.Inf(1)
+	w.room.ents.InBox(area, func(o *entity.Entity) bool {
+		if o == e || !x.away && shooter != nil && (o == shooter || o.Vehicle != 0 && o.Vehicle == shooter.Vehicle || o.Vehicle == shooter.ID) || !hittable(o) || slices.Contains(x.struck, o.ID) {
+			return true
+		}
+		if t, _, ok := entity.Clip(entity.Grow(o.Body.Box(), margin, margin, margin), from, to); ok && t < share {
+			victim, share = o, t
+		}
+		return true
+	})
+	return victim, share
+}
+
+// hittable reports whether projectiles do not fly through an entity.
+func hittable(e *entity.Entity) bool {
+	switch l := e.Logic.(type) {
+	case *Player:
+		return l.Mode != Spectator && !l.Dead()
+	case *Mob:
+		return !l.Dead()
+	case *Cart, *Boat:
+		return true
+	}
+	return false
+}
+
+func (x *Projectile) settle(s *Entities, e *entity.Entity) {
+	e.SetFlag(s.known.flags, flagBurning, x.Fire > 0)
+	if x.flight.arrow {
+		e.SetFlag(s.known.arrowFlags, arrowCrit, x.Crit)
+		e.Set(s.known.inGround, x.stuck)
+	}
+}
+
+const arrowCrit = 1
+
+// impacts lets a projectile act on what it ran into.
+func (s *Entities) impacts(l *tick.Level, id entity.ID) {
+	e := l.Ents.ByID(id)
+	if e == nil {
+		return
+	}
+	x, ok := e.Logic.(*Projectile)
+	if !ok {
+		return
+	}
+	for i := 0; i < len(x.deeds) && alive(e); i++ {
+		s.strikesAt(e, x, x.deeds[i])
+	}
+	x.deeds = x.deeds[:0]
+}
+
+func (s *Entities) strikesAt(e *entity.Entity, x *Projectile, d impact) {
+	r := s.roomOf(e)
+	h := Impact{Block: d.hit.Block, Face: d.hit.Face, At: d.hit.At}
+	if d.other != 0 {
+		if h.Entity = r.ents.ByID(d.other); h.Entity == nil {
+			return
+		}
+	}
+	if !s.env.Listener.Striking(e, &h) || !s.in(r, e) || h.Entity != nil && !s.in(r, h.Entity) {
+		return
+	}
+	if !x.flight.arrow {
+		if h.Entity != nil {
+			s.Hurt(h.Entity, Source{Type: s.Damage(thrown).Type, By: s.shooterOf(e, x), Direct: e}, 0)
+		}
+		if !s.in(r, e) {
+			return
+		}
+		if x.flight.lands != nil {
+			x.flight.lands(s, e, x, h.Entity)
+		}
+		if s.in(r, e) {
+			s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.death})
+			s.exit(e, entity.Discarded)
+		}
+		return
+	}
+	if h.Entity == nil {
+		s.sound(r.Level, e.Body.Pos, "minecraft:entity.arrow.hit", sourceNeutral, 1, 1.2/(s.rand.Float32()*0.2+0.9))
+		return
+	}
+	s.pierce(r, e, x, h.Entity, d.speed)
+}
+
+// pierce is an arrow that hits a being.
+func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.Entity, speed geom.Vec3) {
+	if m, ok := o.Logic.(*Mob); ok {
+		if _, ok := m.Nature.(*Enderman); ok && s.evades(o, m) {
+			return
+		}
+	}
+	pace := math.Sqrt(speed.X*speed.X + speed.Y*speed.Y + speed.Z*speed.Z)
+	damage := math.Ceil(min(max(pace*x.Damage, 0), math.MaxInt32))
+	if x.Crit {
+		damage += float64(s.rand.Int64N(int64(damage)/2 + 2))
+	}
+	by := s.shooterOf(e, x)
+	if x.Fire > 0 {
+		s.Ignite(o, fireOnHit)
+	}
+	if !s.in(r, o) || !s.in(r, e) {
+		return
+	}
+	if !s.Hurt(o, Source{Type: s.Damage(arrowHit).Type, By: by, Direct: e}, float32(damage)) {
+		if s.in(r, e) {
+			// It falls to the ground.
+			edit(e, func(b *entity.Body) {
+				b.Vel, b.Rot.Yaw = overlay(speed, -bounceShare, -bounceShare, -bounceShare), between180(b.Rot.Yaw+180)
+			})
+			if x.struck = x.struck[:0]; pace*bounceShare*pace*bounceShare < leastSpeed {
+				s.exit(e, entity.Discarded)
+			}
+		}
+		return
+	}
+	if l := LivingOf(o); l != nil && s.in(r, o) {
+		if x.Pierce <= 0 {
+			n, _ := o.Meta[s.known.arrows].(int32)
+			o.SetInt(s.known.arrows, n+1)
+		}
+		if flat := math.Hypot(speed.X, speed.Z); x.Push > 0 && flat > 0 {
+			f := float64(x.Push) * 0.6 * max(1-l.Value(s.known.steadiness), 0) / flat
+			s.SetVelocity(o, plus(o.Body.Vel, geom.Vec3{X: speed.X * f, Y: 0.1, Z: speed.Z * f}))
+		}
+		if p, ok := s.playerOf(by); ok && isPlayer(o) && o != by {
+			p.send(&out.Event{Code: eventArrowHit})
+		}
+	}
+	if !s.in(r, e) {
+		return
+	}
+	s.sound(r.Level, e.Body.Pos, "minecraft:entity.arrow.hit", sourceNeutral, 1, 1.2/(s.rand.Float32()*0.2+0.9))
+	if x.spent() {
+		s.exit(e, entity.Discarded)
+	}
+}

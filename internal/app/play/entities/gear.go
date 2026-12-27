@@ -249,7 +249,7 @@ func (s *Entities) dress(e *entity.Entity, l *Living, now func(slot uint8) item.
 		l.Gear[slot] = st
 		changed = append(changed, out.EquipmentSlot{Slot: slot, Item: st})
 	}
-	if changed != nil {
+	if r := s.roomOf(e); changed != nil && r != nil && r.ents.ByID(e.ID) == e {
 		s.env.Audience.Watchers(e, &out.Equipment{ID: int32(e.ID), Slots: changed})
 	}
 }

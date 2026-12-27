@@ -1,0 +1,377 @@
+package entities
+
+import (
+	"math"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+func walking(t *thought) bool { return t.walking() }
+
+func halts(t *thought) { t.halt() }
+
+func swimming(t *thought) bool {
+	im := &t.m.fluids
+	return max(im.Water, im.Lava) > wadeDepth || im.Lava > 0 || im.Water > 0 && t.m.eyes < wadeDepth
+}
+
+// staysAfloat keeps the head of a being above the surface.
+func staysAfloat(rank int8) goal {
+	return goal{rank: rank, uses: jumps, each: true, begin: swimming, stay: swimming, run: func(t *thought) {
+		if t.m.mind.dice.share() < 0.8 {
+			t.gait.jump = true
+		}
+	}}
+}
+
+// stroll takes a being somewhere now and then, while a player is not too far away.
+func stroll(rank int8, pace float64) goal {
+	const every, patience = 60, 100
+	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+		m := &t.m.mind
+		if m.idle >= patience || len(t.e.Riders) > 0 || m.dice.below(every) != 0 {
+			return false
+		}
+		side := int32(10)
+		if t.m.fluids.Water > 0 {
+			side = 15
+		}
+		to, ok := t.place(side, 7, nil)
+		if !ok {
+			return false
+		}
+		t.walk(to, pace, 1)
+		return t.walking()
+	}, stay: walking, end: halts}
+}
+
+const lookOdds = 0.02
+
+// watches makes a being look at a player close by.
+func watches(rank int8, reach float64) goal {
+	return goal{rank: rank, uses: looks, begin: func(t *thought) bool {
+		m := &t.m.mind
+		if m.dice.share() >= lookOdds {
+			return false
+		}
+		p, far := t.nearest()
+		if p == nil || far > reach*reach {
+			return false
+		}
+		m.watch, m.watching = p.ID, 20+m.dice.below(20)
+		return true
+	}, stay: func(t *thought) bool {
+		p := t.player(t.m.mind.watch)
+		return p != nil && t.m.mind.watching > 0 && between(p.Body.Pos, t.b.Pos) <= reach*reach
+	}, run: func(t *thought) {
+		t.m.mind.watching--
+		t.lookAtEntity(t.player(t.m.mind.watch).Entity, headTurn)
+	}}
+}
+
+// glances makes a being look around.
+func glances(rank int8) goal {
+	return goal{rank: rank, uses: walks | looks, begin: func(t *thought) bool {
+		m := &t.m.mind
+		if m.dice.share() >= lookOdds {
+			return false
+		}
+		sin, cos := math.Sincos(2 * math.Pi * m.dice.share())
+		m.glance, m.watching = geom.Vec3{X: cos, Z: sin}, 10+m.dice.below(10)
+		return true
+	}, stay: func(t *thought) bool { return t.m.mind.watching > 0 }, run: func(t *thought) {
+		t.m.mind.watching--
+		at := plus(t.b.Pos, t.m.mind.glance)
+		at.Y += float64(t.m.eyes)
+		t.lookAt(at, headTurn)
+	}}
+}
+
+// player returns a living player of the level, or nil.
+func (t *thought) player(id entity.ID) *Player {
+	if e := t.w.room.ents.ByID(id); e != nil {
+		if p, ok := e.Logic.(*Player); ok && !p.Dead() && p.Mode != Spectator {
+			return p
+		}
+	}
+	return nil
+}
+
+func (t *thought) mob(id entity.ID) (*entity.Entity, *Mob) {
+	if e := t.w.room.ents.ByID(id); e != nil {
+		if m, ok := e.Logic.(*Mob); ok && !m.Dead() {
+			return e, m
+		}
+	}
+	return nil, nil
+}
+
+// panics makes a being run from what hurts it.
+func panics(rank int8, pace float64) goal {
+	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+		m := t.m
+		if t.e.Age >= m.scared && m.Fire <= 0 {
+			return false
+		}
+		if m.Fire > 0 {
+			if at, ok := t.water(5); ok {
+				t.walk(at, pace, 1)
+				return t.walking()
+			}
+		}
+		to, ok := t.place(5, 4, nil)
+		if ok {
+			t.walk(to, pace, 1)
+		}
+		return ok && t.walking()
+	}, stay: walking, end: halts}
+}
+
+// water finds the closest water around a being on its own level.
+func (t *thought) water(reach int32) (at geom.Vec3, found bool) {
+	here, best := blockAt(t.b.Pos), int32(math.MaxInt32)
+	d := t.w.s.data
+	for dx := -reach; dx <= reach; dx++ {
+		for dz := -reach; dz <= reach; dz++ {
+			for dy := int32(-1); dy <= 1; dy++ {
+				p := geom.BlockPos{X: here.X + dx, Y: here.Y + dy, Z: here.Z + dz}
+				state, _ := t.w.room.Blocks.Get(p)
+				f := d.Fluids[d.States[state].Fluid]
+				if far := dx*dx + dy*dy + dz*dz; far < best && f.Amount > 0 && d.Tagged("minecraft:fluid", "minecraft:water", f.Fluid) {
+					best, at, found = far, middle(p), true
+				}
+			}
+		}
+	}
+	return at, found
+}
+
+func (k *species) eats(st item.Stack) bool {
+	return st.Count > 0 && k.food != nil && contains(k.food, st.Item)
+}
+
+const temptSight = 64 // more than any being can be tempted from
+
+// tempted makes a being follow a player who holds its food.
+func tempted(rank int8, pace float64) goal {
+	const near, calm = 6.25, 50
+	holds := func(t *thought, p *Player) bool {
+		reach := t.m.Value(t.w.s.known.temptRange)
+		return p != nil && between(p.Body.Pos, t.b.Pos) < reach*reach && (t.m.kind.eats(p.Gear[MainHand]) || t.m.kind.eats(p.Gear[OffHand]))
+	}
+	return goal{rank: rank, uses: walks | looks, begin: func(t *thought) bool {
+		m := &t.m.mind
+		if m.calm > 0 {
+			m.calm--
+			return false
+		}
+		best := math.Inf(1)
+		if _, far := t.nearest(); far > sq(temptSight) {
+			return false
+		}
+		for _, p := range t.w.room.players {
+			if d := between(p.Body.Pos, t.b.Pos); d < best && p.Mode != Spectator && !p.Dead() && holds(t, p) {
+				m.leader, best = p.ID, d
+			}
+		}
+		return !math.IsInf(best, 1)
+	}, stay: func(t *thought) bool { return holds(t, t.player(t.m.mind.leader)) }, run: func(t *thought) {
+		p := t.player(t.m.mind.leader)
+		t.lookAtEntity(p.Entity, mostHeadTurn+20)
+		if between(p.Body.Pos, t.b.Pos) < near {
+			t.halt()
+		} else {
+			t.chase(p.Entity, pace, 1)
+		}
+	}, end: func(t *thought) {
+		t.m.mind.calm = calm
+		t.halt()
+	}}
+}
+
+// chase keeps a being on the way to another one without looking for a new way all the time.
+func (t *thought) chase(o *entity.Entity, pace float64, reach int32) {
+	m := &t.m.mind
+	if m.retry--; m.retry > 0 || t.walking() && between(o.Body.Pos, m.goal) < 1 && m.dice.below(20) != 0 {
+		return
+	}
+	m.retry = 2 + m.dice.below(4)
+	far := between(o.Body.Pos, t.b.Pos)
+	if far > 32*32 {
+		m.retry += 5
+	} else if far > 16*16 {
+		m.retry += 2
+	}
+	if t.walk(o.Body.Pos, pace, reach) {
+		m.failed = 0
+		return
+	}
+	// It is less and less eager where there is no way.
+	m.failed = min(m.failed+1, mostFailed)
+	m.retry += 7 * m.failed
+}
+
+const mostFailed = 4
+
+// closest finds the nearest being around that fits.
+func (t *thought) closest(side, up float64, fits func(*entity.Entity, *Mob) bool) (best *entity.Entity) {
+	most := math.Inf(1)
+	t.w.room.ents.InBox(entity.Grow(t.e.Body.Box(), side, up, side), func(o *entity.Entity) bool {
+		if m, ok := o.Logic.(*Mob); ok && o != t.e && !m.Dead() && fits(o, m) {
+			if d := between(o.Body.Pos, t.e.Body.Pos); d < most {
+				best, most = o, d
+			}
+		}
+		return true
+	})
+	return best
+}
+
+// ready reports whether a being looks for a partner.
+func (m *Mob) ready() bool { return m.Love > 0 && m.Growth == 0 }
+
+// breeds brings two of a kind together.
+func breeds(rank int8, pace float64) goal {
+	const reach, near, needed = 8, 9, 30
+	return goal{rank: rank, uses: walks | looks, begin: func(t *thought) bool {
+		if !t.m.ready() {
+			return false
+		}
+		o := t.closest(reach, reach, func(o *entity.Entity, m *Mob) bool { return o.Type == t.e.Type && m.ready() })
+		if o == nil {
+			return false
+		}
+		t.m.mind.mate, t.m.mind.courting, t.m.mind.retry = o.ID, 0, 0
+		return true
+	}, stay: func(t *thought) bool {
+		_, m := t.mob(t.m.mind.mate)
+		return m != nil && m.ready() && t.m.ready() && t.m.mind.courting < needed
+	}, run: func(t *thought) {
+		o, _ := t.mob(t.m.mind.mate)
+		t.lookAtEntity(o, headTurn)
+		t.chase(o, pace, 1)
+		if t.m.mind.courting++; t.m.mind.courting >= needed && between(o.Body.Pos, t.b.Pos) < near {
+			t.plan(deed{do: givesBirth, other: o.ID})
+		}
+	}, end: halts}
+}
+
+// followsParent keeps babies close to somebody grown up.
+func followsParent(rank int8, pace float64) goal {
+	const side, up, near, far = 8, 4, 9, 256
+	return goal{rank: rank, begin: func(t *thought) bool {
+		if !t.m.Baby() || t.m.mind.dice.below(4) != 0 {
+			return false
+		}
+		o := t.closest(side, up, func(o *entity.Entity, m *Mob) bool { return o.Type == t.e.Type && !m.Baby() })
+		if o == nil || between(o.Body.Pos, t.b.Pos) < near {
+			return false
+		}
+		t.m.mind.leader, t.m.mind.retry = o.ID, 0
+		return true
+	}, stay: func(t *thought) bool {
+		o, _ := t.mob(t.m.mind.leader)
+		if o == nil || !t.m.Baby() {
+			return false
+		}
+		d := between(o.Body.Pos, t.b.Pos)
+		return d >= near && d <= far
+	}, run: func(t *thought) {
+		if t.m.mind.retry--; t.m.mind.retry <= 0 {
+			t.m.mind.retry = 5
+			o, _ := t.mob(t.m.mind.leader)
+			t.walk(o.Body.Pos, pace, 1)
+		}
+	}}
+}
+
+// grazesOn makes sheep eat grass, which lets their wool grow again.
+func grazesOn(rank int8) goal {
+	const lasts, bite = 20, 2
+	return goal{rank: rank, uses: walks | looks | jumps, begin: func(t *thought) bool {
+		odds := int32(1000)
+		if t.m.Baby() {
+			odds = 50
+		}
+		if t.m.mind.dice.below(odds) != 0 {
+			return false
+		}
+		if _, _, ok := t.w.s.grass(t.w.room, t.b.Pos); !ok {
+			return false
+		}
+		t.m.mind.chew = lasts
+		t.halt()
+		t.plan(deed{do: chews})
+		return true
+	}, stay: func(t *thought) bool { return t.m.mind.chew > 0 }, run: func(t *thought) {
+		if t.m.mind.chew--; t.m.mind.chew == bite {
+			t.plan(deed{do: bites})
+		}
+	}}
+}
+
+// grass finds what there is to eat at somebody's feet and what is left of it.
+func (s *Entities) grass(r *room, feet geom.Vec3) (at geom.BlockPos, left registry.State, ok bool) {
+	at = blockAt(feet)
+	if state, _ := r.Blocks.Get(at); s.fodder[s.data.States[state].Block] {
+		return at, 0, true
+	}
+	at.Y--
+	if state, _ := r.Blocks.Get(at); s.lawn[s.data.States[state].Block] && s.known.dirt != 0 {
+		return at, s.known.dirt, true
+	}
+	return at, 0, false
+}
+
+func chews(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
+	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.eatGrass})
+}
+
+// shuns keeps a being away from others it is afraid of.
+func shuns(rank int8, class string, reach, slow, fast float64) goal {
+	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+		if !t.w.room.has(t.w.s.classes[class]) {
+			return false
+		}
+		o := t.closest(reach, 3, func(o *entity.Entity, _ *Mob) bool { return t.w.s.Types.Info(o.Type).Is(class) })
+		if o == nil {
+			return false
+		}
+		from := o.Body.Pos
+		to, ok := t.place(16, 7, &from)
+		if !ok || between(to, from) < between(t.b.Pos, from) {
+			return false
+		}
+		t.walk(to, slow, 1)
+		t.m.mind.leader = o.ID
+		return t.walking()
+	}, stay: walking, run: func(t *thought) {
+		t.m.mind.pace = slow
+		if o := t.w.room.ents.ByID(t.m.mind.leader); o != nil && between(o.Body.Pos, t.b.Pos) < 49 {
+			t.m.mind.pace = fast
+		}
+	}, end: halts}
+}
+
+// has reports whether one of the given types is in the level.
+func (r *room) has(kinds []registry.ID) bool {
+	for _, k := range kinds {
+		if r.ents.Count(k) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func contains(sorted []registry.ID, id registry.ID) bool {
+	for _, x := range sorted {
+		if x == id {
+			return true
+		}
+	}
+	return false
+}

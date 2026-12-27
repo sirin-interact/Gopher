@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
@@ -23,7 +24,11 @@ type worker struct {
 	s     *Entities
 	room  *room
 	space *entity.Space
-	_     [64]byte // keeps the workers out of each other's cache lines
+	paths *path.Finder
+	who   path.Walker
+	now   thought
+	close []geom.Vec3 // players around the region at hand
+	_     [64]byte    // keeps the workers out of each other's cache lines
 }
 
 type motion struct{ s *Entities }
@@ -35,6 +40,7 @@ func (m motion) Regions(_ *tick.Tick, dst []tick.RegionKey) []tick.RegionKey {
 		if r == nil {
 			continue
 		}
+		m.s.look(r)
 		for p := range r.ents.Chunks() {
 			k := tick.RegionKey{Dim: r.Index, X: p.X >> tick.RegionShift, Z: p.Z >> tick.RegionShift}
 			if n := len(dst); n == 0 || dst[n-1] != k {
@@ -47,10 +53,7 @@ func (m motion) Regions(_ *tick.Tick, dst []tick.RegionKey) []tick.RegionKey {
 
 func (m motion) Compute(_ *tick.Tick, n int, k tick.RegionKey, chunks []geom.ChunkPos, dst []tick.Intent) []tick.Intent {
 	w, r := &m.s.workers[n], m.s.rooms[k.Dim]
-	if w.space == nil {
-		w.s, w.space = m.s, m.s.shapes.Space(r.Blocks)
-	}
-	w.room, w.space.Blocks = r, r.Blocks
+	w.enter(m.s, r)
 	for _, p := range chunks {
 		list := r.ents.InChunk(p)
 		if len(list) == 0 || !m.s.active(r, p) {
@@ -63,6 +66,14 @@ func (m motion) Compute(_ *tick.Tick, n int, k tick.RegionKey, chunks []geom.Chu
 		}
 	}
 	return dst
+}
+
+// enter makes a worker ready for a level.
+func (w *worker) enter(s *Entities, r *room) {
+	if w.space == nil {
+		w.s, w.space, w.paths = s, s.shapes.Space(r.Blocks), s.terrain.Finder(r.Blocks, r.Dim.MinY)
+	}
+	w.room, w.space.Blocks, w.paths.Blocks, w.paths.Lowest = r, r.Blocks, r.Blocks, r.Dim.MinY
 }
 
 func (s *Entities) active(r *room, p geom.ChunkPos) bool {

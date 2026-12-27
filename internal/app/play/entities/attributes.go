@@ -25,6 +25,7 @@ type Attributes struct {
 	kind    *registry.EntityType
 	changed []attribute // by id
 	unread  []*nbt.Compound
+	rev     uint32 // grows with every change
 }
 
 type attribute struct {
@@ -61,6 +62,7 @@ func (a *Attributes) plain(id registry.ID) float64 {
 
 // own returns the attribute for a change.
 func (a *Attributes) own(id registry.ID) *attribute {
+	a.rev++
 	i, ok := slices.BinarySearchFunc(a.changed, id, byAttribute)
 	if !ok {
 		v := a.plain(id)
@@ -111,12 +113,14 @@ func (a *Attributes) modify(m modifier) {
 
 func (a *Attributes) Unmodify(id registry.ID, k key.Key) {
 	if x := a.find(id); x != nil {
+		a.rev++
 		x.drop(a.data, func(m modifier) bool { return m.Key == k })
 	}
 }
 
 // unmodifyAll leaves nothing but the bases.
 func (a *Attributes) unmodifyAll() {
+	a.rev++
 	for i := range a.changed {
 		a.changed[i].drop(a.data, func(modifier) bool { return true })
 	}
@@ -124,6 +128,7 @@ func (a *Attributes) unmodifyAll() {
 
 // strip takes back what the piece of equipment in a slot did.
 func (a *Attributes) strip(slot uint8) {
+	a.rev++
 	for i := range a.changed {
 		a.changed[i].drop(a.data, func(m modifier) bool { return m.worn == slot+1 })
 	}
