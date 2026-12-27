@@ -1,0 +1,249 @@
+package helper
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/adapter/anvil"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+// number reads a setting of the slow tests.
+func number(tb testing.TB, name string, otherwise int) int {
+	tb.Helper()
+	text := os.Getenv(name)
+	if text == "" {
+		return otherwise
+	}
+	n, err := strconv.Atoi(text)
+	must(tb, err)
+	return n
+}
+
+// reference has the game alone make chunks, as many at once as it has threads, and returns the folder of the level, whose files hold them and
+// all that is begun. Between two groups the game ends and starts again.
+func (e edition) reference(tb testing.TB, threads int, dim key.Key, groups ...[]geom.ChunkPos) string {
+	tb.Helper()
+	dir := tb.TempDir()
+	settings, _ := e.settings(tb, filepath.Join(tb.TempDir(), "world"))
+	structures, _ := settings.Get("generate_structures")
+	writeCompound(tb, filepath.Join(dir, "settings.nbt"), settings.Put("generate_features", structures))
+	packs := nbt.NewCompound().Put("Enabled", nbt.NewList(nbt.String, "vanilla")).Put("Disabled", nbt.NewList(nbt.String))
+	writeCompound(tb, filepath.Join(dir, "level.nbt"), nbt.NewCompound().Put("DataPacks", packs))
+	for _, places := range groups {
+		list := make([]string, len(places))
+		for i, p := range places {
+			list[i] = fmt.Sprintf("%d,%d", p.X, p.Z)
+		}
+		e.java(tb, threads, dir, "Reference", dir, string(dim), strconv.Itoa(threads), strings.Join(list, ";"))
+	}
+	return filepath.Join(dir, "terrain")
+}
+
+func (e edition) chunks(tb testing.TB, level string, upgrader port.Upgrader) *anvil.Store {
+	tb.Helper()
+	s, err := anvil.New(anvil.Options{Data: e.data, Folder: func(dim key.Key) string { return e.folder(level, dim) }, Upgrader: upgrader})
+	must(tb, err)
+	tb.Cleanup(func() { must(tb, s.Close()) })
+	return s
+}
+
+func load(tb testing.TB, s *anvil.Store, d *world.Dimension, p geom.ChunkPos) *world.Column {
+	tb.Helper()
+	c, _, err := s.Load(tb.Context(), d, p)
+	must(tb, err)
+	if c == nil {
+		tb.Fatalf("there is no chunk %v", p)
+	}
+	return c
+}
+
+// differences counts the blocks and biomes that two chunks do not share.
+func differences(t *testing.T, want, got *world.Column) (blocks, biomes int) {
+	t.Helper()
+	size := want.Dim.Sections
+	var a, b [world.Volume]uint16
+	for i := 1; i <= int(size); i++ {
+		for k := range a {
+			a[k], b[k] = uint16(want.StateAt(i, k)), uint16(got.StateAt(i, k))
+			if a[k] != b[k] {
+				blocks++
+			}
+		}
+		for y := range int32(16) {
+			for z := range int32(16) {
+				for x := range int32(16) {
+					at := want.Dim.MinY + int32(i-1)*16 + y
+					if want.Biome(x, at, z) != got.Biome(x, at, z) {
+						biomes++
+					}
+				}
+			}
+		}
+	}
+	return blocks, biomes
+}
+
+func sameContent(t *testing.T, want, got *world.Column) bool {
+	t.Helper()
+	same := want.Heights == got.Heights && len(want.Entities) == len(got.Entities) && nbt.Equal(want.Extra, got.Extra) &&
+		len(want.BlockTicks) == len(got.BlockTicks) && len(want.FluidTicks) == len(got.FluidTicks)
+	for k, e := range want.Entities {
+		other := got.Entities[k]
+		e.Extra.Delete("keepPacked") // the game notes in which form it has the block entity in memory
+		same = same && other != nil && other.Type == e.Type && other.Pos == e.Pos && nbt.Equal(e.Extra, other.Extra)
+	}
+	for i, tick := range want.BlockTicks {
+		same = same && got.BlockTicks[i] == tick
+	}
+	for i, tick := range want.FluidTicks {
+		same = same && got.FluidTicks[i] == tick
+	}
+	return same
+}
+
+// TestTerrainIsThatOfTheGame compares with chunks that only the game has touched. GOPHER_TERRAIN_SIDE makes the square larger.
+func TestTerrainIsThatOfTheGame(t *testing.T) {
+	side := number(t, "GOPHER_TERRAIN_SIDE", 6)
+	eachEdition(t, func(t *testing.T, e edition) {
+		for _, dim := range []key.Key{"minecraft:overworld", "minecraft:the_nether", "minecraft:the_end"} {
+			t.Run(string(dim[len("minecraft:"):]), func(t *testing.T) {
+				d := e.compare(t, alone, dim, side)
+				if d.blocks+d.biomes+d.others > 0 {
+					t.Errorf("not the same: %+v", d)
+				}
+			})
+		}
+	})
+}
+
+type difference struct{ chunks, equal, blocks, biomes, others int }
+
+// compare generates a square with the helper and with the game alone.
+func (e edition) compare(t *testing.T, threads int, dim key.Key, side int) (sum difference) {
+	saved := e.chunks(t, e.reference(t, threads, dim, square(side)), nil)
+	h := e.helper(t, func(o *Options) { o.Threads = threads })
+	e.open(t, h, t.TempDir())
+	d := dimension(t, e.data, dim)
+	start := time.Now()
+	e.generate(t, h, d, square(side), threads, func(got *world.Column, _ []*nbt.Compound) {
+		want := load(t, saved, d, got.Pos)
+		sum.add(t, want, got)
+		want.Release()
+		got.Release()
+	})
+	t.Logf("%+v in %v", sum, time.Since(start))
+	return sum
+}
+
+func (d *difference) add(t *testing.T, want, got *world.Column) {
+	t.Helper()
+	blocks, biomes := differences(t, want, got)
+	d.chunks, d.blocks, d.biomes = d.chunks+1, d.blocks+blocks, d.biomes+biomes
+	switch {
+	case !sameContent(t, want, got):
+		d.others++
+	case blocks+biomes == 0:
+		d.equal++
+	}
+}
+
+func square(side int) (all []geom.ChunkPos) {
+	for x := range int32(side) {
+		for z := range int32(side) {
+			all = append(all, geom.ChunkPos{X: x, Z: z})
+		}
+	}
+	return all
+}
+
+// generate asks for chunks in order, so many at once, and hands them over one by one.
+func (e edition) generate(tb testing.TB, h *Helper, d *world.Dimension, all []geom.ChunkPos, most int, take func(*world.Column, []*nbt.Compound)) {
+	tb.Helper()
+	var mu sync.Mutex
+	var group sync.WaitGroup
+	room := make(chan struct{}, most)
+	for _, p := range all {
+		room <- struct{}{}
+		group.Go(func() {
+			defer func() { <-room }()
+			c, entities, err := h.Generate(tb.Context(), d, p)
+			if err != nil {
+				tb.Errorf("chunk %v: %v", p, err)
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			take(c, entities)
+		})
+	}
+	group.Wait()
+}
+
+// digest covers the names and the content of all files in a folder.
+func digest(tb testing.TB, dir string) [sha256.Size]byte {
+	tb.Helper()
+	sum := sha256.New()
+	must(tb, filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		content, err := os.ReadFile(path)
+		fmt.Fprintf(sum, "%s %d\n", path, len(content))
+		sum.Write(content)
+		return err
+	}))
+	return [sha256.Size]byte(sum.Sum(nil))
+}
+
+// TestBegunChunksAreFinishedLikeByTheGame explores a world with the game, goes on with the helper in two runs, and compares with what the
+// game alone makes when it goes the same way and is restarted as often.
+func TestBegunChunksAreFinishedLikeByTheGame(t *testing.T) {
+	eachEdition(t, func(t *testing.T, e edition) {
+		const dim = key.Key("minecraft:overworld")
+		explored := square(4)
+		first := []geom.ChunkPos{{X: 4, Z: 0}, {X: 4, Z: 1}, {X: 4, Z: 2}, {X: 5, Z: 1}}
+		second := []geom.ChunkPos{{X: 4, Z: 3}, {X: 5, Z: 2}, {X: 3, Z: 4}, {X: 6, Z: 0}}
+		want := e.chunks(t, e.reference(t, alone, dim, explored, first, second), nil)
+		folder := e.reference(t, alone, dim, explored)
+		saved := e.chunks(t, folder, nil)
+		d, own := dimension(t, e.data, dim), t.TempDir()
+		for _, places := range [][]geom.ChunkPos{first, second} {
+			h := e.helper(t, func(o *Options) { o.Threads, o.Dir = alone, own })
+			e.open(t, h, folder)
+			before := digest(t, folder)
+			var sum difference
+			var images []*world.Image
+			for _, p := range places {
+				if c := load(t, saved, d, p); c.Status != world.Partial || !c.Extra.Has("status") {
+					t.Fatalf("chunk %v is not only begun", p)
+				}
+				c, _, err := h.Generate(t.Context(), d, p)
+				must(t, err)
+				sum.add(t, load(t, want, d, p), c)
+				images = append(images, saved.Freeze(c, nil))
+			}
+			t.Logf("%+v", sum)
+			if sum.equal != sum.chunks {
+				t.Errorf("not the same: %+v", sum)
+			}
+			must(t, h.Close())
+			if digest(t, folder) != before {
+				t.Error("the helper has changed files of the world")
+			}
+			must(t, saved.Save(t.Context(), images))
+		}
+	})
+}

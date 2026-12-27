@@ -1,0 +1,314 @@
+// Package helper has Mojang's own code make terrain and upgrade old worlds, in a JVM that runs only while it is needed.
+package helper
+
+import (
+	"cmp"
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"math"
+	"path/filepath"
+	"runtime"
+	"sync"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+var (
+	// ErrEULA means that the operator has not accepted the Minecraft EULA.
+	ErrEULA = errors.New("the Minecraft EULA is not accepted")
+	// ErrClosed means that the helper was closed.
+	ErrClosed = errors.New("the helper is closed")
+	// ErrNoWorld means that terrain was asked for before Open.
+	ErrNoWorld = errors.New("no world is open")
+)
+
+const (
+	defaultHeap    = 1 << 30
+	defaultIdle    = 5 * time.Minute
+	defaultSilence = 3 * time.Minute
+
+	uselessRuns = 2 // in a row, without a single answer, after which starting has to pause
+	pause       = 30 * time.Second
+)
+
+// Runtime is what the helper runs on.
+type Runtime struct {
+	Java      string   // executable of version 25 or newer
+	Major     int      // its version
+	ClassPath []string // of the official server, with official names
+}
+
+// Options configures a Helper. Runtime, Data and Dir are required.
+type Options struct {
+	EULAAccepted bool // by the operator; nothing is run otherwise
+	Runtime      func(context.Context) (Runtime, error)
+	Data         *registry.Data
+	Dir          string // for our own files, .gopher/helper in the server folder
+	Threads      int    // that make terrain; default: a quarter of the processors, at least two
+	Heap         int64  // of the JVM in bytes, default 1 GiB
+	Output       io.Writer
+	Log          *slog.Logger
+
+	Idle    time.Duration // after which the JVM is stopped, default five minutes
+	Silence time.Duration // without any answer, after which it is given up, default three minutes
+}
+
+// World tells where a world is and how its terrain is made.
+type World struct {
+	Dir      string               // folder of the level
+	Folder   func(key.Key) string // of a dimension, in which its region folder is
+	Settings *nbt.Compound        // saved data minecraft:world_gen_settings
+	Level    *nbt.Compound        // level.dat
+}
+
+// Helper implements port.Generator, port.Upgrader and anvil.EntityUpgrader. All methods may be called from any goroutine except the tick goroutine.
+type Helper struct {
+	o    Options
+	turn sync.RWMutex // held alone by a request that may have crashed the JVM before
+
+	mu      sync.Mutex
+	world   []byte // the request that opens it
+	session *session
+	useless int // runs in a row
+	calls   int
+	idle    *time.Timer
+	closed  bool
+	refused map[string]error // requests that crashed the JVM twice
+}
+
+var (
+	_ port.Generator = (*Helper)(nil)
+	_ port.Upgrader  = (*Helper)(nil)
+)
+
+// New starts nothing yet.
+func New(o Options) *Helper {
+	o.Threads = cmp.Or(o.Threads, max(runtime.GOMAXPROCS(0)/4, 2))
+	o.Heap = cmp.Or(o.Heap, defaultHeap)
+	o.Idle = cmp.Or(o.Idle, defaultIdle)
+	o.Silence = cmp.Or(o.Silence, defaultSilence)
+	if o.Log == nil {
+		o.Log = slog.New(slog.DiscardHandler)
+	}
+	return &Helper{o: o, refused: map[string]error{}}
+}
+
+// Open sets the world that Generate and Chunk work for.
+func (h *Helper) Open(w World) error {
+	request, err := h.describe(w)
+	if err != nil {
+		return fmt.Errorf("open world %s for the helper: %w", w.Dir, err)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		return ErrClosed
+	}
+	if h.world != nil {
+		return errors.New("the helper has a world already")
+	}
+	h.world = request
+	return nil
+}
+
+// Generate finishes a chunk that is new or only begun. It reads the chunks around it from the disk but never changes them.
+func (h *Helper) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
+	h.mu.Lock()
+	open := h.world != nil
+	h.mu.Unlock()
+	if !open {
+		return nil, nil, ErrNoWorld
+	}
+	request := appendText(nil, string(d.Key))
+	request = binary.BigEndian.AppendUint32(request, uint32(p.X))
+	request = binary.BigEndian.AppendUint32(request, uint32(p.Z))
+	var c *world.Column
+	var entities []*nbt.Compound
+	err := h.ask(ctx, makeChunk, request, func(ctx context.Context, s *session, answer []byte) error {
+		names, err := s.numbers(ctx, h.o.Data)
+		if err != nil {
+			return err
+		}
+		c, entities, err = names.column(answer, d, p)
+		return err
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("terrain of Minecraft: %w", err)
+	}
+	return c, entities, nil
+}
+
+// Chunk upgrades a chunk of an older version. A chunk that was finished comes back finished, which may need the terrain generator.
+func (h *Helper) Chunk(ctx context.Context, dim key.Key, from int32, data []byte) ([]byte, error) {
+	request := binary.BigEndian.AppendUint32(appendText(nil, string(dim)), uint32(from))
+	return h.upgrade(ctx, upgradeChunk, append(request, data...))
+}
+
+// Player upgrades the file of a player.
+func (h *Helper) Player(ctx context.Context, from int32, data []byte) ([]byte, error) {
+	return h.upgrade(ctx, upgradePlayer, append(binary.BigEndian.AppendUint32(nil, uint32(from)), data...))
+}
+
+// Entities upgrades the entities of a chunk.
+func (h *Helper) Entities(ctx context.Context, from int32, data []byte) ([]byte, error) {
+	return h.upgrade(ctx, upgradeEntities, append(binary.BigEndian.AppendUint32(nil, uint32(from)), data...))
+}
+
+// Folder upgrades a level folder that nobody has open: where its files are, level.dat and the saved data, but no chunks and no players.
+func (h *Helper) Folder(ctx context.Context, dir string) error {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return err
+	}
+	_, err = h.upgrade(ctx, upgradeFolder, []byte(dir))
+	return err
+}
+
+func (h *Helper) upgrade(ctx context.Context, kind byte, request []byte) (data []byte, err error) {
+	err = h.ask(ctx, kind, request, func(_ context.Context, _ *session, answer []byte) error {
+		data = answer
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("upgrade by Minecraft: %w", err)
+	}
+	return data, nil
+}
+
+// ask sends a request once more when the JVM ended meanwhile. The second time it runs alone, so that nobody else is blamed.
+func (h *Helper) ask(ctx context.Context, kind byte, request []byte, use func(context.Context, *session, []byte) error) error {
+	name := string(kind) + string(request)
+	h.mu.Lock()
+	refusal := h.refused[name]
+	h.mu.Unlock()
+	if refusal != nil {
+		return refusal
+	}
+	h.turn.RLock()
+	err := h.try(ctx, kind, request, use)
+	h.turn.RUnlock()
+	if !errors.Is(err, errLost) || ctx.Err() != nil {
+		return err
+	}
+	h.o.Log.Warn("Minecraft's code ended unexpectedly, trying again", "error", err)
+	h.turn.Lock()
+	defer h.turn.Unlock()
+	if err = h.try(ctx, kind, request, use); errors.Is(err, errLost) && ctx.Err() == nil {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if !h.closed && len(h.refused) < math.MaxUint16 {
+			h.refused[name] = err
+		}
+	}
+	return err
+}
+
+func (h *Helper) try(ctx context.Context, kind byte, request []byte, use func(context.Context, *session, []byte) error) error {
+	s, err := h.enter(ctx)
+	if err != nil {
+		return err
+	}
+	defer h.leave()
+	answer, err := s.call(ctx, kind, request)
+	if err == nil {
+		err = use(ctx, s, answer)
+	}
+	if errors.Is(err, errLost) && h.isClosed() {
+		return ErrClosed
+	}
+	return err
+}
+
+func (h *Helper) isClosed() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.closed
+}
+
+// enter returns a running JVM and keeps it from being stopped until leave.
+func (h *Helper) enter(ctx context.Context) (*session, error) {
+	if !h.o.EULAAccepted {
+		return nil, ErrEULA
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		return nil, ErrClosed
+	}
+	if h.session != nil && h.session.over() {
+		if err := h.bury(h.session); err != nil {
+			return nil, err
+		}
+	}
+	if h.session == nil {
+		h.session = h.start()
+	}
+	if h.idle != nil {
+		h.idle.Stop()
+		h.idle = nil
+	}
+	h.calls++
+	return h.session, nil
+}
+
+// bury forgets a run that has ended. When runs keep ending without an answer, the last one stays for a while and says why.
+func (h *Helper) bury(s *session) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case s.useful:
+		h.useless = 0
+	case h.useless+1 < uselessRuns:
+		h.useless++
+	case time.Since(s.end) < pause:
+		return fmt.Errorf("it does not start: %v", s.err)
+	}
+	h.session = nil
+	return nil
+}
+
+func (h *Helper) leave() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.calls--
+	if h.calls == 0 && !h.closed {
+		h.idle = time.AfterFunc(h.o.Idle, h.rest)
+	}
+}
+
+func (h *Helper) rest() {
+	h.mu.Lock()
+	s := h.session
+	if h.calls > 0 || h.closed || s == nil {
+		h.mu.Unlock()
+		return
+	}
+	h.session = nil
+	h.mu.Unlock()
+	s.stop()
+}
+
+// Close ends the JVM after it has written the chunks that are only begun. Calls under way fail.
+func (h *Helper) Close() error {
+	h.mu.Lock()
+	s := h.session
+	h.closed, h.session = true, nil
+	if h.idle != nil {
+		h.idle.Stop()
+	}
+	h.mu.Unlock()
+	if s != nil {
+		s.stop()
+	}
+	return nil
+}

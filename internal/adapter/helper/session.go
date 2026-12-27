@@ -1,0 +1,304 @@
+package helper
+
+import (
+	"bufio"
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/platform/proc"
+)
+
+// Requests, in the numbers of gopher.helper.Main.
+const (
+	openWorld byte = iota
+	makeChunk
+	upgradeChunk
+	upgradePlayer
+	upgradeEntities
+	upgradeFolder
+	listRegistries
+)
+
+const (
+	answered = 0
+	refused  = 1
+
+	frameHead  = 4
+	answerHead = 5
+	mostAnswer = 1 << 28
+
+	farewell = 25 * time.Second // for writing the chunks that are only begun
+)
+
+// errLost means that the JVM ended before it had answered.
+var errLost = errors.New("the process ended")
+
+type answer struct {
+	data []byte
+	err  error
+}
+
+// session is one run of the JVM.
+type session struct {
+	ready chan struct{} // closed when conn and child are set or the start has failed
+	ended chan struct{} // closed when nothing will be answered any more
+	child *proc.Process
+	conn  net.Conn
+	tail  *tail
+
+	writing sync.Mutex
+
+	mu      sync.Mutex
+	err     error // why it ended
+	end     time.Time
+	next    uint32
+	waiting map[uint32]chan answer
+	patient int       // calls that may take any time
+	heard   time.Time // of the last answer, or since when somebody waits
+	useful  bool      // it has answered at least once
+
+	learning sync.Mutex
+	learned  *numbers
+}
+
+func newSession() *session {
+	return &session{ready: make(chan struct{}), ended: make(chan struct{}), waiting: map[uint32]chan answer{}, tail: &tail{}}
+}
+
+func (s *session) over() bool {
+	select {
+	case <-s.ended:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *session) call(ctx context.Context, kind byte, request []byte) ([]byte, error) {
+	select {
+	case <-s.ready:
+	case <-ctx.Done():
+		return nil, context.Cause(ctx)
+	}
+	id, result, err := s.expect(kind)
+	if err != nil {
+		return nil, err
+	}
+	defer s.forget(id, kind)
+	if s.send(id, kind, request) != nil {
+		s.close(nil)
+	}
+	select {
+	case a := <-result:
+		return a.data, a.err
+	case <-ctx.Done():
+		return nil, context.Cause(ctx)
+	}
+}
+
+func (s *session) expect(kind byte) (uint32, chan answer, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.err != nil {
+		s.mu.Unlock()
+		<-s.ended
+		s.mu.Lock()
+		return 0, nil, s.err
+	}
+	if len(s.waiting) == 0 {
+		s.heard = time.Now()
+	}
+	if kind == upgradeFolder {
+		s.patient++
+	}
+	s.next++
+	result := make(chan answer, 1)
+	s.waiting[s.next] = result
+	return s.next, result, nil
+}
+
+func (s *session) forget(id uint32, kind byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.waiting, id)
+	if kind == upgradeFolder {
+		s.patient--
+	}
+}
+
+func (s *session) send(id uint32, kind byte, request []byte) error {
+	head := make([]byte, 0, frameHead+answerHead)
+	head = binary.BigEndian.AppendUint32(head, uint32(answerHead+len(request)))
+	head = append(binary.BigEndian.AppendUint32(head, id), kind)
+	s.writing.Lock()
+	defer s.writing.Unlock()
+	frame := net.Buffers{head, request}
+	_, err := frame.WriteTo(s.conn)
+	return err
+}
+
+func (s *session) read() {
+	s.close(s.receive(bufio.NewReaderSize(s.conn, 1<<16)))
+}
+
+// receive returns an error only for an answer that makes no sense. When the connection ends, the JVM knows better why.
+func (s *session) receive(r io.Reader) error {
+	for {
+		var head [frameHead + answerHead]byte
+		if _, err := io.ReadFull(r, head[:]); err != nil {
+			return nil
+		}
+		size := binary.BigEndian.Uint32(head[:])
+		if size < answerHead || size > mostAnswer {
+			return fmt.Errorf("an answer of %d bytes", size)
+		}
+		data := make([]byte, size-answerHead)
+		if _, err := io.ReadFull(r, data); err != nil {
+			return nil
+		}
+		a := answer{data: data}
+		switch kind := head[frameHead+4]; kind {
+		case answered:
+		case refused:
+			a = answer{err: errors.New(string(data))}
+		default:
+			return fmt.Errorf("an answer of kind %d", kind)
+		}
+		s.deliver(binary.BigEndian.Uint32(head[frameHead:]), a)
+	}
+}
+
+func (s *session) deliver(id uint32, a answer) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.heard, s.useful = time.Now(), true
+	if result := s.waiting[id]; result != nil {
+		result <- a
+		delete(s.waiting, id)
+	}
+}
+
+// watch gives up a JVM that says nothing although somebody waits.
+func (s *session) watch(limit time.Duration) {
+	every := time.NewTicker(limit / 8)
+	defer every.Stop()
+	for {
+		select {
+		case <-s.ended:
+			return
+		case <-every.C:
+		}
+		s.mu.Lock()
+		silent := len(s.waiting) > 0 && s.patient == 0 && time.Since(s.heard) > limit
+		s.mu.Unlock()
+		if silent {
+			s.close(fmt.Errorf("no answer for %v", limit))
+			return
+		}
+	}
+}
+
+// close fails every call and makes sure that the JVM is gone. Without a cause it may end by itself.
+func (s *session) close(cause error) {
+	s.mu.Lock()
+	first := s.err == nil
+	if first {
+		s.err = errLost
+	}
+	s.mu.Unlock()
+	if !first {
+		return
+	}
+	_ = s.conn.Close()
+	if cause != nil {
+		_ = s.child.Kill()
+	}
+	select {
+	case <-s.child.Done(): // it says why before it ends
+	case <-time.After(farewell):
+		_ = s.child.Kill()
+	}
+	reason := s.child.Exit().String()
+	if cause != nil {
+		reason = cause.Error()
+	}
+	if last := s.tail.last(); last != "" {
+		reason += ": " + last
+	}
+	s.fail(fmt.Errorf("%w: %s", errLost, reason))
+}
+
+func (s *session) fail(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.err, s.end = err, time.Now()
+	for id, result := range s.waiting {
+		result <- answer{err: err}
+		delete(s.waiting, id)
+	}
+	close(s.ended)
+}
+
+// stop asks the JVM to finish and waits for it.
+func (s *session) stop() {
+	<-s.ready
+	if s.conn == nil {
+		return
+	}
+	_ = s.conn.(*net.TCPConn).CloseWrite()
+	<-s.ended
+}
+
+// numbers asks once what the numbers in chunks stand for.
+func (s *session) numbers(ctx context.Context, d *registry.Data) (*numbers, error) {
+	s.learning.Lock()
+	defer s.learning.Unlock()
+	if s.learned != nil {
+		return s.learned, nil
+	}
+	list, err := s.call(ctx, listRegistries, nil)
+	if err != nil {
+		return nil, err
+	}
+	s.learned, err = newNumbers(list, d)
+	return s.learned, err
+}
+
+const mostTail = 4096
+
+// tail keeps the end of what the JVM prints and passes everything on.
+type tail struct {
+	to io.Writer
+
+	mu   sync.Mutex
+	kept []byte
+}
+
+func (t *tail) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.kept = append(t.kept, p...)
+	if over := len(t.kept) - mostTail; over > 0 {
+		t.kept = append(t.kept[:0], t.kept[over:]...)
+	}
+	if t.to != nil {
+		return t.to.Write(p)
+	}
+	return len(p), nil
+}
+
+// last returns the last line, which says why the JVM ended when it ended by itself.
+func (t *tail) last() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	text := strings.TrimSpace(string(t.kept))
+	return strings.ToValidUTF8(text[strings.LastIndexByte(text, '\n')+1:], "")
+}

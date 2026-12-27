@@ -1,0 +1,313 @@
+package helper
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// TestMain lets this program stand in for the JVM.
+func TestMain(m *testing.M) {
+	if port := os.Getenv(envDoor); port != "" {
+		if err := pretend(port); err != nil {
+			fmt.Fprintln(os.Stderr, "the stand-in failed:", err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+// pretend answers like the JVM until the connection ends. What it does depends on the text in the request.
+func pretend(port string) error {
+	stranger, err := net.Dial("tcp4", "127.0.0.1:"+port)
+	if err != nil {
+		return err
+	}
+	if _, err := stranger.Write(make([]byte, tokenSize)); err != nil {
+		return err
+	}
+	c, err := net.Dial("tcp4", "127.0.0.1:"+port)
+	if err != nil {
+		return err
+	}
+	token, err := hex.DecodeString(os.Getenv(envToken))
+	if err != nil {
+		return err
+	}
+	if _, err := c.Write(token); err != nil {
+		return err
+	}
+	var writing sync.Mutex
+	answer := func(id uint32, kind byte, text string) {
+		writing.Lock()
+		defer writing.Unlock()
+		b := binary.BigEndian.AppendUint32(nil, uint32(answerHead+len(text)))
+		b = append(binary.BigEndian.AppendUint32(b, id), kind)
+		_, _ = c.Write(append(b, text...))
+	}
+	for {
+		var size [4]byte
+		if _, err := io.ReadFull(c, size[:]); errors.Is(err, io.EOF) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		request := make([]byte, binary.BigEndian.Uint32(size[:]))
+		if _, err := io.ReadFull(c, request); err != nil {
+			return err
+		}
+		id, order := binary.BigEndian.Uint32(request), string(request[answerHead+4:])
+		word, rest, _ := strings.Cut(order, " ")
+		switch word {
+		case "crash":
+			fmt.Println("everything is fine\njava.lang.Error: " + rest)
+			os.Exit(3)
+		case "once":
+			if f, err := os.OpenFile(rest, os.O_CREATE|os.O_EXCL, 0o600); err == nil {
+				_ = f.Close()
+				os.Exit(3)
+			}
+			answer(id, answered, "at last")
+		case "refuse":
+			answer(id, refused, rest)
+		case "hang":
+		case "garbage":
+			_, _ = c.Write(bytes.Repeat([]byte{0xFF}, 64))
+		default:
+			go func() {
+				time.Sleep(time.Millisecond * time.Duration(len(order)%7))
+				answer(id, answered, fmt.Sprintf("%s from %d", order, os.Getpid()))
+			}()
+		}
+	}
+}
+
+// pretended returns a helper that runs this program, and a count of its starts.
+func pretended(t *testing.T, change func(*Options)) (*Helper, *atomic.Int32) {
+	t.Helper()
+	starts := new(atomic.Int32)
+	o := Options{
+		EULAAccepted: true,
+		Dir:          t.TempDir(),
+		Output:       logTo{t},
+		Runtime: func(context.Context) (Runtime, error) {
+			starts.Add(1)
+			program, err := os.Executable()
+			return Runtime{Java: program}, err
+		},
+	}
+	if change != nil {
+		change(&o)
+	}
+	h := New(o)
+	t.Cleanup(func() { must(t, h.Close()) })
+	return h, starts
+}
+
+func order(t *testing.T, h *Helper, text string) (string, error) {
+	t.Helper()
+	data, err := h.Player(t.Context(), 1, []byte(text))
+	return string(data), err
+}
+
+func TestNothingRunsWithoutConsent(t *testing.T) {
+	h, starts := pretended(t, func(o *Options) { o.EULAAccepted = false })
+	if _, err := order(t, h, "hello"); !errors.Is(err, ErrEULA) || starts.Load() != 0 {
+		t.Errorf("%v after %d starts", err, starts.Load())
+	}
+}
+
+func TestEverybodyGetsHisOwnAnswer(t *testing.T) {
+	h, starts := pretended(t, nil)
+	var group sync.WaitGroup
+	for i := range 200 {
+		group.Go(func() {
+			text := fmt.Sprintf("question %d", i)
+			if answer, err := order(t, h, text); err != nil || !strings.HasPrefix(answer, text+" from ") {
+				t.Errorf("%q: %q, %v", text, answer, err)
+			}
+		})
+	}
+	group.Wait()
+	if starts.Load() != 1 {
+		t.Errorf("%d processes", starts.Load())
+	}
+}
+
+func TestRefusalIsNotACrash(t *testing.T) {
+	h, starts := pretended(t, nil)
+	for range 2 {
+		if _, err := order(t, h, "refuse no such block"); err == nil || !strings.Contains(err.Error(), "no such block") {
+			t.Error(err)
+		}
+	}
+	if starts.Load() != 1 {
+		t.Errorf("%d processes", starts.Load())
+	}
+}
+
+func TestCrashIsTriedAgainOnce(t *testing.T) {
+	h, starts := pretended(t, nil)
+	var group sync.WaitGroup
+	for i := range 20 {
+		group.Go(func() {
+			if answer, err := order(t, h, fmt.Sprintf("bystander %d", i)); err != nil {
+				t.Errorf("%q, %v", answer, err)
+			}
+		})
+	}
+	if answer, err := order(t, h, "once "+t.TempDir()+"/mark"); err != nil || answer != "at last" {
+		t.Errorf("%q, %v", answer, err)
+	}
+	group.Wait()
+	if starts.Load() < 2 {
+		t.Error("nothing crashed")
+	}
+}
+
+func TestSecondCrashIsReported(t *testing.T) {
+	h, starts := pretended(t, nil)
+	if _, err := order(t, h, "hello"); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		_, err := order(t, h, "crash a bad chunk")
+		if err == nil || !strings.Contains(err.Error(), "java.lang.Error: a bad chunk") {
+			t.Fatal(err)
+		}
+	}
+	if starts.Load() != 2 {
+		t.Errorf("%d processes for the same request", starts.Load())
+	}
+	if _, err := order(t, h, "hello"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestBrokenAnswerIsACrash(t *testing.T) {
+	h, starts := pretended(t, nil)
+	if _, err := order(t, h, "garbage"); !errors.Is(err, errLost) || starts.Load() != 2 {
+		t.Errorf("%v after %d starts", err, starts.Load())
+	}
+}
+
+func TestSilentProcessIsGivenUp(t *testing.T) {
+	h, starts := pretended(t, func(o *Options) { o.Silence = 300 * time.Millisecond })
+	if _, err := order(t, h, "hang"); err == nil || !strings.Contains(err.Error(), "no answer") || starts.Load() != 2 {
+		t.Errorf("%v after %d starts", err, starts.Load())
+	}
+}
+
+func TestIdleProcessIsStopped(t *testing.T) {
+	h, starts := pretended(t, func(o *Options) { o.Idle = 20 * time.Millisecond })
+	for i := range 3 {
+		if _, err := order(t, h, "hello"); err != nil {
+			t.Fatal(err)
+		}
+		h.mu.Lock()
+		s := h.session
+		h.mu.Unlock()
+		if s != nil {
+			select {
+			case <-s.ended:
+			case <-time.After(time.Minute):
+				t.Fatal("the process is still there")
+			}
+		}
+		if int(starts.Load()) != i+1 {
+			t.Errorf("%d processes after %d calls", starts.Load(), i+1)
+		}
+	}
+}
+
+func TestCloseEndsTheCallsUnderWay(t *testing.T) {
+	h, starts := pretended(t, nil)
+	if _, err := order(t, h, "hello"); err != nil {
+		t.Fatal(err)
+	}
+	h.mu.Lock()
+	s := h.session
+	h.mu.Unlock()
+	done := make(chan error)
+	go func() {
+		_, err := order(t, h, "hang")
+		done <- err
+	}()
+	for waiting := false; !waiting; time.Sleep(time.Millisecond) {
+		s.mu.Lock()
+		waiting = len(s.waiting) > 0
+		s.mu.Unlock()
+	}
+	must(t, h.Close())
+	if err := <-done; !errors.Is(err, ErrClosed) {
+		t.Error(err)
+	}
+	if _, err := order(t, h, "hello"); !errors.Is(err, ErrClosed) || starts.Load() != 1 {
+		t.Errorf("%v after %d starts", err, starts.Load())
+	}
+}
+
+func TestStartingPausesWhenItIsNoUse(t *testing.T) {
+	h, starts := pretended(t, nil)
+	if _, err := order(t, h, "crash first"); !errors.Is(err, errLost) {
+		t.Fatal(err)
+	}
+	for i := range 20 {
+		if _, err := order(t, h, fmt.Sprint("crash ", i)); err == nil || !strings.Contains(err.Error(), "does not start") {
+			t.Fatal(err)
+		}
+	}
+	if starts.Load() != 2 {
+		t.Errorf("%d processes", starts.Load())
+	}
+	h.session.mu.Lock()
+	h.session.end = h.session.end.Add(-pause)
+	h.session.mu.Unlock()
+	if _, err := order(t, h, "hello"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestNobodyWaitsLongerThanHeWants(t *testing.T) {
+	h, _ := pretended(t, nil)
+	ctx, cancel := context.WithTimeoutCause(t.Context(), 100*time.Millisecond, errors.New("lost patience"))
+	defer cancel()
+	if _, err := h.Player(ctx, 1, []byte("hang")); err == nil || !strings.Contains(err.Error(), "lost patience") {
+		t.Error(err)
+	}
+	if _, err := order(t, h, "hello"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestMissingJavaIsReported(t *testing.T) {
+	starts := 0
+	h, _ := pretended(t, func(o *Options) {
+		o.Runtime = func(context.Context) (Runtime, error) {
+			starts++
+			return Runtime{}, errors.New("Java 25 is missing")
+		}
+	})
+	if _, err := order(t, h, "hello"); err == nil || !strings.Contains(err.Error(), "Java 25 is missing") || starts != 1 {
+		t.Errorf("%v after %d tries", err, starts)
+	}
+}
+
+func TestTerrainNeedsAWorld(t *testing.T) {
+	h, starts := pretended(t, nil)
+	if _, _, err := h.Generate(t.Context(), nil, someChunk); !errors.Is(err, ErrNoWorld) || starts.Load() != 0 {
+		t.Errorf("%v after %d starts", err, starts.Load())
+	}
+}
