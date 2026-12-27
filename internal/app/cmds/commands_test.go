@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 func equal[T comparable](t *testing.T, what string, got, want T) {
@@ -531,6 +532,50 @@ func TestTime(t *testing.T) {
 	alice := g.join("Alice", 0, 0, 0, 4)
 	c.Run(PlayerSource(alice, g.levels[1]), "time set 5")
 	same(t, "no clock", alice.said(), "commands.time.no_default_clock(minecraft:the_nether)")
+}
+
+// Versions without world clocks and without some of the messages behave in the older way.
+func TestOlderVersions(t *testing.T) {
+	g := newGame()
+	delete(g.data.Reg, clocks)
+	g.clocks[registry.None] = Clock{Ticks: 30000}
+	env := g.env()
+	var err error
+	if env.Lang, err = command.ParseLang([]byte(`{"commands.time.set":"time := %s","commands.time.query":"time = %s","commands.gamerule.set":"%s := %s",
+		"commands.effect.give.success.single":"gave %s to %s","commands.effect.clear.specific.success.multiple":"took %s from %s"}`), nil); err != nil {
+		t.Fatal(err)
+	}
+	c := New(env)
+	g.join("Alice", 0, 0, 0, 4)
+	g.join("Bob", 0, 0, 0, 0)
+	g.says(t, c, "time query daytime", "time = 6000")
+	g.says(t, c, "time query day", "time = 1")
+	g.says(t, c, "time query gametime", "time = 5000")
+	g.says(t, c, "time add 2d", "time := 6000")
+	equal(t, "added", g.clocks[registry.None].Ticks, 78000)
+	g.says(t, c, "time set night", "time := 13000")
+	g.says(t, c, "time set 1.5d", "time := 36000")
+	equal(t, "set", g.clocks[registry.None].Ticks, 36000)
+	g.says(t, c, "time add -1", "argument.time.tick_count_too_low", "...ime add -1command.context.here")
+
+	g.says(t, c, "gamerule keep_inventory true", "keep_inventory := true")
+	g.says(t, c, "gamerule keep_inventory true", "keep_inventory := true")
+	g.says(t, c, "effect give Alice speed", "gave effect.minecraft.speed to Alice")
+	g.says(t, c, "effect clear @a speed", "took effect.minecraft.speed from 2")
+	g.refuse = true
+	g.says(t, c, "effect give Alice speed", "commands.effect.give.failed")
+	g.says(t, c, "effect clear @a speed", "commands.effect.clear.specific.failed")
+
+	env = newGame().env()
+	env.Lang = new(command.Lang)
+	c = New(env)
+	for _, line := range []string{"time pause", "time resume", "time rate 2", "time set 5", "time set noon"} {
+		for range 2 {
+			if _, ok := c.Run(c.ConsoleSource(true), line); !ok {
+				t.Errorf("%s fails when it changes nothing", line)
+			}
+		}
+	}
 }
 
 func TestBorder(t *testing.T) {
