@@ -121,8 +121,9 @@ func TestMessagesWithoutAPacket(t *testing.T) {
 			}
 		}
 	}
-	if b, err := smallOf(t, releases[0]).Append(nil, &out.Time{Clocks: []out.Clock{{Ticks: 6000}}}); err == nil {
-		t.Errorf("a clock that 1.21.11 lacks gives %x", b)
+	b, err := smallOf(t, releases[0]).Append(nil, &out.Time{Clocks: []out.Clock{{Ticks: 6000}}})
+	if err == nil || !strings.HasSuffix(err.Error(), "want the time of day, got registry.ID 0") {
+		t.Errorf("a clock that 1.21.11 lacks gives %x, %v", b, err)
 	}
 }
 
