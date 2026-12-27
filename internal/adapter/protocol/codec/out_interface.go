@@ -5,26 +5,26 @@ import (
 )
 
 func addInterface(t *Table) {
-	Out(t, func(e *Encoder, m *out.SystemChat) {
+	Out(t, 774, func(e *Encoder, m *out.SystemChat) {
 		e.Component(m.Text)
 		e.Bool(m.ActionBar)
 	}, "system_chat")
-	Out(t, playerChat, "player_chat")
-	OutOf(t, title, "clear_titles", "set_titles_animation", "set_subtitle_text", "set_title_text")
-	Out(t, func(e *Encoder, m *out.TabHeader) {
+	Out(t, 774, playerChat, "player_chat")
+	OutOf(t, 774, title, "clear_titles", "set_titles_animation", "set_subtitle_text", "set_title_text")
+	Out(t, 774, func(e *Encoder, m *out.TabHeader) {
 		e.Component(m.Header)
 		e.Component(m.Footer)
 	}, "tab_list")
-	Out(t, playerInfo, "player_info_update")
-	Out(t, func(e *Encoder, m *out.PlayerInfoRemove) {
+	Out(t, 774, playerInfo, "player_info_update")
+	Out(t, 774, func(e *Encoder, m *out.PlayerInfoRemove) {
 		e.VarInt(int32(len(m.IDs)))
 		for _, id := range m.IDs {
 			e.UUID(id)
 		}
 	}, "player_info_remove")
-	Out(t, bossBar, "boss_event")
-	Out(t, commands, "commands")
-	Out(t, func(e *Encoder, m *out.Suggestions) {
+	Out(t, 774, bossBar, "boss_event")
+	Out(t, 779, commands, "commands")
+	Out(t, 774, func(e *Encoder, m *out.Suggestions) {
 		e.VarInt(m.ID)
 		e.VarInt(m.Start)
 		e.VarInt(m.Length)
@@ -34,13 +34,13 @@ func addInterface(t *Table) {
 			e.OptComponent(s.Tip)
 		}
 	}, "command_suggestions")
-	Out(t, objective, "set_objective")
-	OutOf(t, score, "set_score", "reset_score")
-	Out(t, func(e *Encoder, m *out.ShowObjective) {
+	Out(t, 774, objective, "set_objective")
+	OutOf(t, 774, score, "set_score", "reset_score")
+	Out(t, 774, func(e *Encoder, m *out.ShowObjective) {
 		e.VarInt(m.Slot)
 		e.String(m.Name)
 	}, "set_display_objective")
-	Out(t, team, "set_player_team")
+	Out(t, 776, team, "set_player_team")
 }
 
 // playerChat starts with an index that counts per connection. The network adapter overwrites this zero.
@@ -84,7 +84,7 @@ func title(e *Encoder, m *out.Title) {
 }
 
 const (
-	infoAdd uint8 = 1 << iota
+	infoAdd int16 = iota
 	infoSession
 	infoMode
 	infoListed
@@ -94,51 +94,66 @@ const (
 	infoHat
 )
 
+// maxProperties is the most a client accepts for one profile.
+const maxProperties = 16
+
 func playerInfo(e *Encoder, m *out.PlayerInfo) {
-	e.U8(m.Mask)
+	order := e.codec.fromWire[infoActions]
+	var mask uint8
+	for bit, action := range order {
+		mask |= m.Mask >> action & 1 << bit
+	}
+	e.U8(mask)
 	e.VarInt(int32(len(m.Entries)))
 	for i := range m.Entries {
 		p := &m.Entries[i]
 		e.UUID(p.ID)
-		if m.Mask&infoAdd != 0 {
-			e.StringMax(p.Name, 16)
-			e.VarInt(int32(len(p.Properties)))
-			for _, x := range p.Properties {
-				e.StringMax(x.Name, 64)
-				e.String(x.Value)
-				if e.Bool(x.Signature != ""); x.Signature != "" {
-					e.StringMax(x.Signature, 1024)
-				}
+		for _, action := range order {
+			if m.Mask>>action&1 == 0 {
+				continue
+			}
+			switch action {
+			case infoAdd:
+				e.gameProfile(p)
+			case infoSession:
+				e.Bool(false)
+			case infoMode:
+				e.VarInt(p.Mode)
+			case infoListed:
+				e.Bool(p.Listed)
+			case infoLatency:
+				e.VarInt(p.Latency)
+			case infoName:
+				e.OptComponent(p.Shown)
+			case infoOrder:
+				e.VarInt(p.Order)
+			case infoHat:
+				e.Bool(p.Hat)
 			}
 		}
-		if m.Mask&infoSession != 0 {
-			e.Bool(false)
-		}
-		if m.Mask&infoMode != 0 {
-			e.VarInt(p.Mode)
-		}
-		if m.Mask&infoListed != 0 {
-			e.Bool(p.Listed)
-		}
-		if m.Mask&infoLatency != 0 {
-			e.VarInt(p.Latency)
-		}
-		if m.Mask&infoName != 0 {
-			e.OptComponent(p.Shown)
-		}
-		if m.Mask&infoOrder != 0 {
-			e.VarInt(p.Order)
-		}
-		if m.Mask&infoHat != 0 {
-			e.Bool(p.Hat)
+	}
+}
+
+func (e *Encoder) gameProfile(p *out.InfoEntry) {
+	if len(p.Properties) > maxProperties {
+		e.want("at most 16 profile properties", len(p.Properties))
+		return
+	}
+	e.StringMax(p.Name, 16)
+	e.VarInt(int32(len(p.Properties)))
+	for _, x := range p.Properties {
+		e.StringMax(x.Name, 64)
+		e.String(x.Value)
+		if e.Bool(x.Signature != ""); x.Signature != "" {
+			e.StringMax(x.Signature, 1024)
 		}
 	}
 }
 
 func bossBar(e *Encoder, m *out.BossBar) {
-	const add, remove, progress, name, style, properties = 0, 1, 2, 3, 4, 5
+	const add, progress, name, style, flags = 0, 2, 3, 4, 5
 	e.UUID(m.ID)
-	e.VarInt(int32(m.Op))
+	e.Enum(bossBarActions, m.Op)
 	if m.Op == add || m.Op == name {
 		e.Component(m.Title)
 	}
@@ -149,11 +164,8 @@ func bossBar(e *Encoder, m *out.BossBar) {
 		e.Enum(bossBarColors, m.Color)
 		e.Enum(bossBarOverlays, m.Style)
 	}
-	if m.Op == add || m.Op == properties {
+	if m.Op == add || m.Op == flags {
 		e.U8(m.Flags)
-	}
-	if m.Op > properties {
-		e.want("a boss bar operation", m.Op)
 	}
 }
 

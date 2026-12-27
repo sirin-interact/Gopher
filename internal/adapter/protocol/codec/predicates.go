@@ -45,6 +45,7 @@ func writeBlockPredicate(e *Encoder, v any) {
 }
 
 func readBlockPredicate(d *Decoder) any {
+	d.spend(4 * compoundMemory)
 	c := nbt.NewCompound()
 	if d.Bool() {
 		put(c, "blocks", blockSet.Read(d))
@@ -52,6 +53,7 @@ func readBlockPredicate(d *Decoder) any {
 	if d.Bool() {
 		state := nbt.NewCompound()
 		n := d.Count(maxElements, 3)
+		d.spend(2 * n * elementMemory)
 		for i := 0; i < n && d.Err() == nil; i++ {
 			name := d.String(32767)
 			if d.Bool() {

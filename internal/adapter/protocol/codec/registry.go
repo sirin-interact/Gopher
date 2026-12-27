@@ -63,7 +63,7 @@ func Set(reg key.Key) Shape {
 			if name, ok := v.(string); ok {
 				if tag, ok := strings.CutPrefix(name, "#"); ok {
 					e.VarInt(0)
-					e.Key(key.Key(canonical(tag)))
+					e.Tag(reg, key.Key(canonical(tag)))
 					return
 				}
 				e.VarInt(2)
@@ -84,12 +84,17 @@ func Set(reg key.Key) Shape {
 		func(d *Decoder) any {
 			n := d.VarInt()
 			if n == 0 {
-				return "#" + d.Identifier()
+				tag := d.Key()
+				if _, ok := d.codec.data.Tags[reg][tag]; !ok {
+					d.Fail(ErrTag)
+				}
+				return "#" + string(tag)
 			}
 			if n < 0 || int(n)-1 > min(d.Remaining(), maxElements) {
 				d.Failf("%d entries of %s", n-1, reg)
 				return nil
 			}
+			d.spend(int(n) * elementMemory)
 			names := make([]any, 0, min(n-1, 64))
 			for range n - 1 {
 				names = append(names, d.Name(reg))

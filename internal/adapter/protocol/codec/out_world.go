@@ -1,6 +1,9 @@
 package codec
 
 import (
+	"fmt"
+	"math/bits"
+
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -10,50 +13,50 @@ import (
 const worldClocks = "minecraft:world_clock"
 
 func addWorld(t *Table) {
-	Out(t, func(e *Encoder, m *out.Center) {
+	Out(t, 774, func(e *Encoder, m *out.Center) {
 		e.VarInt(m.X)
 		e.VarInt(m.Z)
 	}, "set_chunk_cache_center")
-	Out(t, func(e *Encoder, m *out.ViewDistance) { e.VarInt(m.Chunks) }, "set_chunk_cache_radius")
-	Out(t, func(e *Encoder, m *out.SimulationDistance) { e.VarInt(m.Chunks) }, "set_simulation_distance")
-	Out(t, func(*Encoder, *out.BatchStart) {}, "chunk_batch_start")
-	Out(t, func(e *Encoder, m *out.BatchEnd) { e.VarInt(m.Chunks) }, "chunk_batch_finished")
-	Out(t, func(e *Encoder, m *out.ForgetChunk) { e.I64(wire.PackChunkPos(m.Pos.X, m.Pos.Z)) }, "forget_level_chunk")
-	Out(t, func(e *Encoder, m *out.BlockChange) {
+	Out(t, 774, func(e *Encoder, m *out.ViewDistance) { e.VarInt(m.Chunks) }, "set_chunk_cache_radius")
+	Out(t, 774, func(e *Encoder, m *out.SimulationDistance) { e.VarInt(m.Chunks) }, "set_simulation_distance")
+	Out(t, 774, func(*Encoder, *out.BatchStart) {}, "chunk_batch_start")
+	Out(t, 774, func(e *Encoder, m *out.BatchEnd) { e.VarInt(m.Chunks) }, "chunk_batch_finished")
+	Out(t, 774, func(e *Encoder, m *out.ForgetChunk) { e.I64(wire.PackChunkPos(m.Pos.X, m.Pos.Z)) }, "forget_level_chunk")
+	Out(t, 774, func(e *Encoder, m *out.BlockChange) {
 		e.Pos(m.Pos)
 		e.State(m.State)
 	}, "block_update")
-	Out(t, sectionChange, "section_blocks_update")
-	Out(t, func(e *Encoder, m *out.BlockAck) { e.VarInt(m.Seq) }, "block_changed_ack")
-	Out(t, blockEntityData, "block_entity_data")
-	Out(t, func(e *Encoder, m *out.BlockEvent) {
+	Out(t, 774, sectionChange, "section_blocks_update")
+	Out(t, 774, func(e *Encoder, m *out.BlockAck) { e.VarInt(m.Seq) }, "block_changed_ack")
+	Out(t, 774, blockEntityData, "block_entity_data")
+	Out(t, 774, func(e *Encoder, m *out.BlockEvent) {
 		e.Pos(m.Pos)
 		e.U8(m.A)
 		e.U8(m.B)
 		e.ID(blocks, m.Block)
 	}, "block_event")
-	Out(t, func(e *Encoder, m *out.BreakProgress) {
+	Out(t, 774, func(e *Encoder, m *out.BreakProgress) {
 		e.VarInt(m.Entity)
 		e.Pos(m.Pos)
 		e.I8(m.Stage)
 	}, "block_destruction")
-	Out(t, func(e *Encoder, m *out.WorldEvent) {
+	Out(t, 774, func(e *Encoder, m *out.WorldEvent) {
 		e.I32(m.Code)
 		e.Pos(m.Pos)
 		e.I32(m.Data)
 		e.Bool(m.Global)
 	}, "level_event")
-	Out(t, light, "light_update")
-	Out(t, particles, "level_particles")
-	Out(t, explosion, "explode")
-	Out(t, clocks, "set_time")
-	Out(t, func(e *Encoder, m *out.SpawnPoint) {
+	Out(t, 774, light, "light_update")
+	Out(t, 777, particles, "level_particles")
+	Out(t, 779, explosion, "explode")
+	Out(t, 775, clocks, "set_time")
+	Out(t, 774, func(e *Encoder, m *out.SpawnPoint) {
 		e.Key(m.World)
 		e.Pos(m.Pos)
 		e.F32(m.Rot.Yaw)
 		e.F32(m.Rot.Pitch)
 	}, "set_default_spawn_position")
-	Out(t, func(e *Encoder, m *out.Border) {
+	Out(t, 774, func(e *Encoder, m *out.Border) {
 		e.F64(m.X)
 		e.F64(m.Z)
 		e.F64(m.From)
@@ -63,8 +66,8 @@ func addWorld(t *Table) {
 		e.VarInt(m.Warn)
 		e.VarInt(m.WarnTime)
 	}, "initialize_border")
-	OutOf(t, sound, "sound", "sound_entity")
-	Out(t, stopSound, "stop_sound")
+	OutOf(t, 774, sound, "sound", "sound_entity")
+	Out(t, 774, stopSound, "stop_sound")
 }
 
 func sectionChange(e *Encoder, m *out.SectionChange) {
@@ -95,7 +98,14 @@ func light(e *Encoder, m *out.Light) {
 	e.BitSet(m.GlowMask)
 	e.BitSet(m.SkyEmpty)
 	e.BitSet(m.GlowEmpty)
-	for _, arrays := range [2][][]byte{m.Sky, m.Glow} {
+	for layer, arrays := range [2][][]byte{m.Sky, m.Glow} {
+		announced := 0
+		for _, word := range [2][]uint64{m.SkyMask, m.GlowMask}[layer] {
+			announced += bits.OnesCount64(word)
+		}
+		if len(arrays) != announced {
+			e.Fail(fmt.Errorf("%d light arrays for %d sections", len(arrays), announced))
+		}
 		e.VarInt(int32(len(arrays)))
 		for _, a := range arrays {
 			if len(a) != lightSize {

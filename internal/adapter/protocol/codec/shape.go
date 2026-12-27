@@ -19,10 +19,16 @@ type Shape struct {
 // maxElements bounds lists for which the game sets no limit.
 const maxElements = 4096
 
+// What lists and compounds take beside their contents.
+const (
+	elementMemory  = 32
+	compoundMemory = 128
+)
+
 var (
 	VarInt     = integer((*Encoder).VarInt, (*Decoder).VarInt)
 	Int        = integer((*Encoder).I32, (*Decoder).I32)
-	UByte      = Shape{VarInt.Write, func(d *Decoder) any { return int8(d.VarInt()) }}
+	UByte      = Shape{writeUByte, func(d *Decoder) any { return int8(min(max(d.VarInt(), 0), 255)) }}
 	Color      = Shape{writeColor, Int.Read}
 	Float      = Shape{writeFloat, func(d *Decoder) any { return d.F32() }}
 	Double     = Shape{writeDouble, func(d *Decoder) any { return d.F64() }}
@@ -46,6 +52,15 @@ func integer(write func(*Encoder, int32), read func(*Decoder) int32) Shape {
 		},
 		func(d *Decoder) any { return read(d) },
 	}
+}
+
+// writeUByte undoes the sign that the persistent form gives to numbers above 127.
+func writeUByte(e *Encoder, v any) {
+	n, ok := number(v)
+	if !ok {
+		e.want("a number", v)
+	}
+	e.VarInt(int32(uint8(n)))
 }
 
 func number(v any) (int64, bool) {
@@ -160,7 +175,10 @@ func writePosition(e *Encoder, v any) {
 	}
 	var p [3]int64
 	for i := range p {
-		p[i], _ = number(x(i))
+		var ok bool
+		if p[i], ok = number(x(i)); !ok {
+			e.want("a coordinate", x(i))
+		}
 	}
 	e.BlockPos(int32(p[0]), int32(p[1]), int32(p[2]))
 }
@@ -177,7 +195,10 @@ func writeUUID(e *Encoder, v any) {
 		return
 	}
 	for i := range 4 {
-		part, _ := number(x(i))
+		part, ok := number(x(i))
+		if !ok {
+			e.want("a part of a uuid", x(i))
+		}
 		e.I32(int32(part))
 	}
 }
@@ -285,6 +306,7 @@ func List(elem Shape, limit int) Shape {
 		},
 		func(d *Decoder) any {
 			n := d.Count(cmp.Or(limit, maxElements), 1)
+			d.spend(n * elementMemory)
 			items := make([]any, 0, min(n, 64))
 			for i := 0; i < n && d.Err() == nil; i++ {
 				items = append(items, elem.Read(d))
@@ -359,6 +381,7 @@ func Map(k, v Shape) Shape {
 		},
 		func(d *Decoder) any {
 			n := d.Count(maxElements, 2)
+			d.spend(compoundMemory + 2*n*elementMemory)
 			c := nbt.NewCompound()
 			for i := 0; i < n && d.Err() == nil; i++ {
 				name, _ := k.Read(d).(string)
@@ -411,6 +434,7 @@ func Record(fields ...Field) Shape {
 			}
 		},
 		func(d *Decoder) any {
+			d.spend(compoundMemory)
 			c := nbt.NewCompound()
 			for i := range fields {
 				fields[i].read(d, c)

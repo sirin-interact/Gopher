@@ -8,13 +8,13 @@ import (
 )
 
 func addContainers(t *Table) {
-	Out(t, func(e *Encoder, m *out.OpenScreen) {
+	Out(t, 774, func(e *Encoder, m *out.OpenScreen) {
 		e.VarInt(m.Container)
 		e.ID("minecraft:menu", m.Menu)
 		e.Component(m.Title)
 	}, "open_screen")
-	Out(t, func(e *Encoder, m *out.CloseScreen) { e.VarInt(m.Container) }, "container_close")
-	Out(t, func(e *Encoder, m *out.Contents) {
+	Out(t, 774, func(e *Encoder, m *out.CloseScreen) { e.VarInt(m.Container) }, "container_close")
+	Out(t, 774, func(e *Encoder, m *out.Contents) {
 		e.VarInt(m.Container)
 		e.VarInt(m.State)
 		e.VarInt(int32(len(m.Items)))
@@ -23,19 +23,19 @@ func addContainers(t *Table) {
 		}
 		e.Item(m.Carried)
 	}, "container_set_content")
-	Out(t, func(e *Encoder, m *out.Slot) {
+	Out(t, 774, func(e *Encoder, m *out.Slot) {
 		e.VarInt(m.Container)
 		e.VarInt(m.State)
 		e.I16(m.Slot)
 		e.Item(m.Item)
 	}, "container_set_slot")
-	Out(t, func(e *Encoder, m *out.CursorItem) { e.Item(m.Item) }, "set_cursor_item")
-	Out(t, func(e *Encoder, m *out.ContainerProperty) {
+	Out(t, 774, func(e *Encoder, m *out.CursorItem) { e.Item(m.Item) }, "set_cursor_item")
+	Out(t, 774, func(e *Encoder, m *out.ContainerProperty) {
 		e.VarInt(m.Container)
 		e.I16(m.Prop)
 		e.I16(m.Value)
 	}, "container_set_data")
-	Out(t, recipes, "update_recipes")
+	Out(t, 775, recipes, "update_recipes")
 }
 
 func recipes(e *Encoder, m *out.Recipes) {

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -96,6 +97,13 @@ func smallData() (*registry.Data, map[string][]string) {
 			kinds[f[0]] = append(kinds[f[0]], f[1])
 		}
 	}
+	for name, constants := range neutral {
+		d.Enums[name] = constants
+	}
+	d.Enums[animations] = neutral[animations][out.WakeUp:]
+	d.Tags = map[key.Key]map[key.Key][]registry.ID{
+		items: {"minecraft:logs": nil}, blocks: {"minecraft:logs": nil}, damageTypes: {"minecraft:bypasses_shield": nil},
+	}
 	d.Reg[componentTypes] = newRegistry("data_component_type", kinds["component"])
 	d.Reg[particleTypes] = newRegistry("particle_type", kinds["particle"])
 	d.Enums["EntityDataSerializer"] = kinds["serializer"]
@@ -116,13 +124,14 @@ func smallData() (*registry.Data, map[string][]string) {
 		{Class: "Entity", Name: "DATA_CUSTOM_NAME", Index: 2, Serializer: 6, Default: []byte{0}},
 		{Class: "Entity", Name: "DATA_CUSTOM_NAME_VISIBLE", Index: 3, Serializer: 8, Default: []byte{0}},
 		{Class: "Pig", Name: "DATA_VARIANT_ID", Index: 19, Serializer: 28, Default: []byte{1}},
+		{Class: "Pig", Name: "RANDOM", Index: 20, Serializer: 1},
 	}
 	return d, packets
 }
 
 func newCodec(tb testing.TB, d *registry.Data, packets map[string][]string, views Views) *Codec {
 	tb.Helper()
-	c, err := New(Config{Table: V779(), Data: d, Packets: packets, Views: views, Warn: func(err error) { tb.Errorf("warning: %v", err) }})
+	c, err := New(Config{Table: NewTable(), Data: d, Packets: packets, Views: views, Warn: func(err error) { tb.Errorf("warning: %v", err) }})
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -140,7 +149,7 @@ func goldenPath(tb testing.TB, name string) string {
 	if dir == "" {
 		tb.Skip("GOPHER_GOLDEN is not set")
 	}
-	return filepath.Join(dir, "26.4.1", filepath.FromSlash(name))
+	return filepath.Join(dir, filepath.FromSlash(name))
 }
 
 func readGolden(tb testing.TB, name string, v any) {
@@ -161,11 +170,16 @@ type vector struct {
 	CRC               any `json:"crc32c"`
 }
 
-func vectors(tb testing.TB, name string) []vector {
+func versionVectors(tb testing.TB, version, name string) []vector {
 	tb.Helper()
 	var f struct{ Cases, Vectors []vector }
-	readGolden(tb, name, &f)
+	readGolden(tb, version+"/"+name, &f)
 	return append(f.Cases, f.Vectors...)
+}
+
+func vectors(tb testing.TB, name string) []vector {
+	tb.Helper()
+	return versionVectors(tb, "26.4.1", name)
 }
 
 // full uses the registries, packets and entity metadata of the real version.
@@ -176,7 +190,7 @@ func full(tb testing.TB) *Codec {
 		Static, Dynamic map[string][]string
 		Serializers     []string `json:"entity_data_serializers"`
 	}
-	readGolden(tb, "derived/ids.json", &ids)
+	readGolden(tb, "26.4.1/derived/ids.json", &ids)
 	d, _ := smallData()
 	for _, group := range []map[string][]string{ids.Static, ids.Dynamic} {
 		for name, names := range group {
@@ -184,6 +198,11 @@ func full(tb testing.TB) *Codec {
 		}
 	}
 	d.Enums["EntityDataSerializer"] = ids.Serializers
+	d.Tags = goldenTags(tb)
+	d.Blocks = make([]registry.Block, len(d.Reg[blocks].Keys))
+	for i, k := range d.Reg[blocks].Keys {
+		d.Blocks[i].Key = k
+	}
 	var meta struct {
 		Entities map[string]struct {
 			ID   int
@@ -194,7 +213,7 @@ func full(tb testing.TB) *Codec {
 			}
 		}
 	}
-	readGolden(tb, "derived/entity-meta.json", &meta)
+	readGolden(tb, "26.4.1/derived/entity-meta.json", &meta)
 	d.Entities = make([]registry.EntityType, len(meta.Entities))
 	for name, e := range meta.Entities {
 		t := registry.EntityType{Key: key.Key(name)}
@@ -204,6 +223,29 @@ func full(tb testing.TB) *Codec {
 		d.Entities[e.ID] = t
 	}
 	return newCodec(tb, d, map[string][]string{"play.clientbound": ids.Packets["play.cb"], "play.serverbound": ids.Packets["play.sb"]}, Views{})
+}
+
+// goldenTags reads the tags that the official server sends.
+func goldenTags(tb testing.TB) map[key.Key]map[key.Key][]registry.ID {
+	tb.Helper()
+	r := wire.NewReader(unhex(tb, vectors(tb, "core/tags_full.json")[0].Hex))
+	r.VarInt()
+	tags := map[key.Key]map[key.Key][]registry.ID{}
+	for range r.VarInt() {
+		of := map[key.Key][]registry.ID{}
+		tags[key.Key(r.Identifier())] = of
+		for range r.VarInt() {
+			tag := key.Key(r.Identifier())
+			of[tag] = nil
+			for range r.VarInt() {
+				of[tag] = append(of[tag], registry.ID(r.VarInt()))
+			}
+		}
+	}
+	if err := r.Close(); err != nil {
+		tb.Fatal(err)
+	}
+	return tags
 }
 
 func unhex(tb testing.TB, s string) []byte {
@@ -237,4 +279,16 @@ func expectNoAllocs(t *testing.T, name string, f func()) {
 	if n := testing.AllocsPerRun(200, f); n != 0 {
 		t.Errorf("%s: %v allocations", name, n)
 	}
+}
+
+func goldenRows(tb testing.TB, name string) (rows [][]string) {
+	tb.Helper()
+	b, err := os.ReadFile(goldenPath(tb, name))
+	if err != nil {
+		tb.Fatal(err)
+	}
+	for line := range strings.Lines(string(b)) {
+		rows = append(rows, strings.Split(strings.TrimRight(line, "\r\n"), "\t"))
+	}
+	return rows
 }

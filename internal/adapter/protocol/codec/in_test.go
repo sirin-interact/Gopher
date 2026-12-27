@@ -4,10 +4,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/app/in"
@@ -239,12 +239,27 @@ func TestCreativeItemsAreChecked(t *testing.T) {
 		{"custom_name", `{text:"a",hover_event:{action:"show_item",id:"nonsense"}}`, false},
 		{"custom_name", `{text:"a",hover_event:{action:"show_item",id:"stone",components:{damage:1}}}`, false},
 		{"custom_name", `{selector:"@"}`, false},
+		{"custom_name", `{translate:"c",fallback:"f"}`, true},
+		{"custom_name", `{sprite:"block/stone",atlas:"blocks",fallback:{text:"a"}}`, true},
+		{"custom_name", `{player:"Steve",hat:1b}`, true},
+		{"custom_name", `{text:"a",type:"translatable"}`, false},
+		{"custom_name", `{text:"a",nbt:"["}`, false},
+		{"custom_name", `{text:"a",shadow_color:[1f,1f,1f]}`, false},
+		{"custom_name", `{sprite:"block/stone",object:"player"}`, false},
+		{"custom_name", `{sprite:"block/stone",atlas:"Not A Key"}`, false},
+		{"custom_name", `{player:"Steve",hat:"x"}`, false},
+		{"custom_name", `{text:"a",hover_event:{action:"show_item",id:"air"}}`, false},
+		{"custom_name", `{text:"a",hover_event:{action:"show_item",id:"stone",count:"x"}}`, false},
+		{"custom_name", `{text:"a",hover_event:{action:"show_entity",id:"pig",uuid:["a","b","c","d"]}}`, false},
 		{"recipes", `["a:b"]`, true},
 		{"recipes", "[1]", false},
 		{"map_decorations", "{a:{x:1d}}", false},
 		{"lock", `{items:"stone"}`, true},
 		{"lock", `{items:"stone",predicates:{damage:{}}}`, false},
-		{"debug_stick_state", `{chest:"facing"}`, true},
+		{"lock", `{items:"#logs"}`, true},
+		{"lock", `{items:"#nonsense"}`, false},
+		{"debug_stick_state", `{lamp:"lit"}`, true},
+		{"debug_stick_state", `{lamp:"facing"}`, false},
 		{"container_loot", `{loot_table:"a:b",seed:5L}`, true},
 		{"container_loot", "{seed:5L}", false},
 		{"custom_data", `{anything:[1,2]}`, true},
@@ -271,6 +286,9 @@ func TestCreativeItemsAreChecked(t *testing.T) {
 		"item_model":           "0141",
 		"profile":              "00010120000000000000",
 		"lore":                 "0100",
+		"enchantable":          "00",
+		"damage_resistant":     "00" + "03613a62",
+		"tool":                 "0100" + "03613a62" + "0000" + "3f800000" + "01" + "01",
 	} {
 		if slot := creative(t, c, component, unhex(t, value)); slot.Item.Patch != nil {
 			t.Errorf("%s %s was kept: %+v", component, value, slot.Item.Patch.Set)
@@ -286,6 +304,30 @@ func TestCreativeItemsAreChecked(t *testing.T) {
 	m, err := c.Decode([]byte{57, 0, 36, 1, 0, 0, 0})
 	if err != nil || m != (in.Message)(in.CreativeSlot{Slot: 36}) {
 		t.Errorf("air became %+v, %v", m, err)
+	}
+}
+
+// TestGoldenComponentsFromClients makes sure that the checks refuse nothing a real client sends, apart from predicates.
+func TestGoldenComponentsFromClients(t *testing.T) {
+	c := full(t)
+	refused := []string{"minecraft:can_break [tag + component matchers]", "can_place_on #4", "can_break #1", "can_break #2"}
+	for _, file := range []string{"play/components.json", "fuzz/data_component_type.json"} {
+		for _, v := range vectors(t, file) {
+			if v.ID == nil || slices.Contains(refused, v.Name) {
+				continue
+			}
+			if _, err := decoder(c, nil).detached(registry.ID(*v.ID), unhex(t, v.Hex)); err != nil {
+				t.Errorf("%s: %v, %s", v.Name, err, v.Hex)
+			}
+		}
+	}
+}
+
+func TestModListMayBeLong(t *testing.T) {
+	packet := append([]byte("\x16\x12minecraft:mod_list"), make([]byte, maxData+1)...)
+	m, err := small(t).Decode(packet)
+	if payload, ok := m.(in.Payload); err != nil || !ok || len(payload.Data) != maxData+1 {
+		t.Errorf("%T, %v", m, err)
 	}
 }
 
@@ -320,24 +362,6 @@ func TestTransientComponents(t *testing.T) {
 	}
 }
 
-func TestTableMismatch(t *testing.T) {
-	d, packets := smallData()
-	broken := map[string]func(){
-		"protocol":    func() { d.Version.Protocol = 777 },
-		"packet":      func() { packets["play.clientbound"][1] = "gone" },
-		"chunk":       func() { packets["play.clientbound"][47] = "gone" },
-		"serverbound": func() { packets["play.serverbound"][0] = "gone" },
-		"serializer":  func() { d.Enums["EntityDataSerializer"][0] = "gone" },
-	}
-	for name, damage := range broken {
-		d, packets = smallData()
-		damage()
-		if _, err := New(Config{Table: V779(), Data: d, Packets: packets}); err == nil {
-			t.Errorf("%s: no error", name)
-		}
-	}
-}
-
 func FuzzDecode(f *testing.F) {
 	c := small(f)
 	for _, v := range inVectors {
@@ -368,32 +392,43 @@ func FuzzDecode(f *testing.F) {
 	})
 }
 
-// TestHostileItemsAreCheap decodes items of a megabyte that nest as badly as they can.
-func TestHostileItemsAreCheap(t *testing.T) {
+// TestHostilePacketsAreCheap sends what a few compressed bytes can expand to. Every player can do that, in any game mode.
+func TestHostilePacketsAreCheap(t *testing.T) {
 	c := small(t)
-	hover := any(strings.Repeat("x", 60000))
+	item := func(component string, values ...[]byte) []byte {
+		id, _ := c.lookup(componentTypes, component)
+		b := append([]byte{57, 0, 36, 1, 1}, byte(len(values)), 0)
+		for i, v := range values {
+			b = wire.AppendVarInt(b, int32(id)+int32(i))
+			b = append(wire.AppendVarInt(b, int32(len(v))), v...)
+		}
+		return b
+	}
+	repeat := func(head []byte, n int, element string) []byte { return append(head, strings.Repeat(element, n)...) }
+	compounds := append(repeat([]byte{10, 9, 0, 0, 10, 0, 15, 0, 0}, 0xF0000, "\x00"), 0)
+	bundle := repeat(wire.AppendVarInt([]byte{1, 1, 1, 0, 53}, 4095), 4095, "\x01\x01\x00\x00")
+	hover, extra := any(strings.Repeat("x", 60000)), any(nbt.NewCompound().Put("text", "x"))
 	for range 150 {
 		hover = nbt.NewCompound().Put("text", strings.Repeat("x", 6000)).Put("hover_event", nbt.NewCompound().Put("action", "show_text").Put("value", hover))
+		extra = nbt.NewCompound().Put("text", strings.Repeat("y", 6000)).Put("extra", nbt.NewList(nbt.CompoundKind, extra))
 	}
-	extra := any(nbt.NewCompound().Put("text", "x"))
-	for range 200 {
-		extra = nbt.NewCompound().Put("text", strings.Repeat("y", 5000)).Put("extra", nbt.NewList(nbt.CompoundKind, extra))
-	}
-	for name, v := range map[string]struct {
-		component string
-		value     []byte
-	}{
-		"nested hover texts": {"custom_name", nbt.EncodeNetwork(nil, hover)},
-		"nested texts":       {"custom_name", nbt.EncodeNetwork(nil, extra)},
-		"empty lines":        {"lore", append([]byte{0x80, 2}, strings.Repeat("\x08\x00\x00", 256)...)},
-		"many compounds":     {"custom_data", append(append([]byte{10, 9, 0, 0, 10, 0, 15, 0, 0}, make([]byte, 0xF0000)...), 0)},
+	for name, packet := range map[string][]byte{
+		"compounds":          item("custom_data", compounds),
+		"several components": item("entity_data", append([]byte{103}, compounds...), compounds, append([]byte{1}, compounds...)),
+		"strings":            item("custom_data", append(repeat([]byte{10, 9, 0, 0, 8, 0, 7, 0, 0}, 7<<16, "\x00\x00"), 0)),
+		"bundles":            item("bundle_contents", repeat([]byte{60}, 60, string(bundle))),
+		"stews":              item("suspicious_stew_effects", repeat(wire.AppendVarInt(nil, 4096), 4096, "\x00\x00")),
+		"empty lines":        item("lore", repeat([]byte{0x80, 2}, 256, "\x08\x00\x00")),
+		"nested hover texts": item("custom_name", nbt.EncodeNetwork(nil, hover)),
+		"nested texts":       item("custom_name", nbt.EncodeNetwork(nil, extra)),
+		"click action":       repeat(append(wire.AppendVarInt([]byte("\x44\x03a:b"), 60006), 9, 10, 0, 0, 0xEA, 0x60), 60000, "\x00"),
 	} {
-		start := time.Now()
-		creative(t, c, v.component, v.value)
-		if d := time.Since(start); d > 2*time.Second {
-			t.Errorf("%s: %d bytes took %v", name, len(v.value), d)
-		} else {
-			t.Logf("%s: %d bytes in %v", name, len(v.value), d)
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		c.Decode(packet)
+		runtime.ReadMemStats(&after)
+		if n := after.TotalAlloc - before.TotalAlloc; n > 4*maxMemory {
+			t.Errorf("%s: a packet of %d bytes took %d bytes of memory", name, len(packet), n)
 		}
 	}
 }

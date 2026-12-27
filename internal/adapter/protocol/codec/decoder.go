@@ -9,17 +9,23 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // maxDepth limits how deep items may contain items.
 const maxDepth = 64
 
+// maxMemory limits what one packet may decode to, in the measure of nbt.MaxSize. A few compressed bytes can ask for much more.
+const maxMemory = 2 * nbt.MaxSize
+
 var (
 	ErrDepth     = errors.New("nesting too deep")
+	ErrMemory    = errors.New("content too large")
 	ErrNotFinite = errors.New("number is not finite")
 	ErrOrdinal   = errors.New("unknown enum constant")
 	ErrID        = errors.New("unknown registry id")
+	ErrTag       = errors.New("unknown tag")
 	ErrKey       = errors.New("malformed identifier")
 )
 
@@ -28,6 +34,7 @@ type Decoder struct {
 	wire.Reader
 	codec     *Codec
 	depth     int
+	memory    int
 	untrusted bool // the values will be shown to other clients
 	scratch   Encoder
 }
@@ -36,6 +43,18 @@ func (d *Decoder) Failf(format string, args ...any) {
 	if d.Err() == nil {
 		d.Fail(fmt.Errorf(format, args...))
 	}
+}
+
+func (d *Decoder) spend(n int) {
+	if d.memory += n; d.memory > maxMemory {
+		d.Fail(ErrMemory)
+	}
+}
+
+func (d *Decoder) NBT() any {
+	v, size := d.SizedNBT(min(nbt.MaxSize, maxMemory-d.memory))
+	d.spend(size)
+	return v
 }
 
 func (d *Decoder) enter() bool {

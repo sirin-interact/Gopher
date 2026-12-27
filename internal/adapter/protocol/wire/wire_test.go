@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf16"
 )
 
 func encode(f func(*Writer)) string {
@@ -110,6 +111,14 @@ func TestLimits(t *testing.T) {
 	r := NewReader([]byte("\x03a\xffb"))
 	if s := r.String(10); !strings.Contains(s, "\uFFFD") || r.Err() != nil {
 		t.Errorf("invalid utf-8 gave %q, %v", s, r.Err())
+	}
+	for _, unit := range []string{"a", "\x80a", "\xE0\x80a", "\xF0\x9F\x98\x80\xFF", "\xED\xA0\x80"} {
+		for n := range 40 {
+			r.Reset([]byte(encodeString(strings.Repeat(unit, n))))
+			if s := r.String(20); len(utf16.Encode([]rune(s))) > 20 {
+				t.Errorf("%q x %d gave more than 20 units", unit, n)
+			}
+		}
 	}
 }
 

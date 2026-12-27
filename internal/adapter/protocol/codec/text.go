@@ -2,6 +2,7 @@ package codec
 
 import (
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -48,68 +49,66 @@ func init() {
 	}
 	hoverEvents = map[string]Shape{
 		"show_text":   Record(Req("value", Text)),
-		"show_item":   Shape{Write: checkShownItem},
+		"show_item":   {Write: checkShownItem},
 		"show_entity": Record(Req("id", ID(entityTypes)), Req("uuid", UUID), Opt("name", Text)),
 	}
 	styles = map[string]Shape{
-		"color": textColor, "shadow_color": Color, "insertion": String, "font": Identifier,
+		"color": textColor, "shadow_color": {Write: checkShadow}, "insertion": String, "font": Identifier,
 		"bold": Bool, "italic": Bool, "underlined": Bool, "strikethrough": Bool, "obfuscated": Bool,
-		"click_event": {Write: checkEvent(clickEvents)}, "hover_event": {Write: checkEvent(hoverEvents)},
+		"click_event": {Write: checkEvent(clickEvents)}, "hover_event": {Write: checkEvent(hoverEvents)}, "extra": {Write: checkTexts},
 	}
-	contents = []struct {
-		field string
-		shape Shape
-	}{
-		{"text", String},
-		{"translate", String},
-		{"keybind", String},
-		{"score", Record(Req("name", String), Req("objective", String))},
-		{"sprite", Identifier},
-		{"player", profile},
+	contents = []content{
+		{"text", String, nil},
+		{"translate", String, map[string]Shape{"fallback": String, "with": {Write: checkArguments}}},
+		{"keybind", String, nil},
+		{"score", Record(Req("name", String), Req("objective", String)), nil},
+		{"sprite", Identifier, map[string]Shape{"atlas": Identifier, "object": only("atlas"), "fallback": Text}},
+		{"player", profile, map[string]Shape{"hat": Bool, "object": only("player"), "fallback": Text}},
 	}
+}
+
+// content is one of the things a text can consist of: the field that makes it one, and those that may accompany it.
+type content struct {
+	field  string
+	shape  Shape
+	others map[string]Shape
 }
 
 var (
 	clickEvents, hoverEvents, styles map[string]Shape
 
-	contents []struct {
-		field string
-		shape Shape
-	}
+	contents []content
 
 	textColor  = Shape{Write: checkColor}
 	chatLine   = Shape{Write: checkChatLine}
 	webAddress = Shape{Write: checkAddress}
 )
 
-// checkText accepts what every client can parse. It refuses some valid text, such as unresolved selectors.
+// checkText accepts only what every client can parse. It refuses some valid text, such as unresolved selectors,
+// and all unknown fields, because clients try to make sense of some of them.
 func checkText(e *Encoder, v any) {
 	switch v := v.(type) {
 	case string:
 	case *nbt.List:
 		checkTexts(e, v)
 	case *nbt.Compound:
-		found := false
-		for _, c := range contents {
-			if x, ok := v.Get(c.field); ok {
-				c.shape.Write(e, x)
-				found = true
-				break
-			}
-		}
-		if !found {
+		i := slices.IndexFunc(contents, func(c content) bool { return v.Has(c.field) })
+		if i < 0 {
 			e.Fail(errUnchecked)
-		}
-		if with, ok := v.Get("with"); ok {
-			checkArguments(e, with)
-		}
-		if extra, ok := v.Get("extra"); ok {
-			checkTexts(e, extra)
+			return
 		}
 		for name, x := range v.All() {
-			if s, ok := styles[name]; ok {
-				s.Write(e, x)
+			s, ok := contents[i].others[name]
+			if name == contents[i].field {
+				s, ok = contents[i].shape, true
+			} else if !ok {
+				s, ok = styles[name]
 			}
+			if !ok {
+				e.Fail(errUnchecked)
+				return
+			}
+			s.Write(e, x)
 		}
 	default:
 		e.want("text", v)
@@ -155,9 +154,25 @@ func checkShownItem(e *Encoder, v any) {
 	c, _ := v.(*nbt.Compound)
 	id, _ := c.Get("id")
 	itemID.Write(e, id)
-	if count, ok := c.Int32("count"); ok && (count < 1 || count > 99) || c.Has("components") {
+	count, ok := c.Int64("count")
+	if c.Has("count") && (!ok || count < 1 || count > 99) || c.Has("components") || id == "air" || id == air {
 		e.Fail(errUnchecked)
 	}
+}
+
+func only(s string) Shape {
+	return Shape{Write: func(e *Encoder, v any) {
+		if v != s {
+			e.want(s, v)
+		}
+	}}
+}
+
+func checkShadow(e *Encoder, v any) {
+	if l, ok := v.(*nbt.List); ok && l.Len() != 4 {
+		e.want("four parts of a colour", v)
+	}
+	Color.Write(e, v)
 }
 
 var namedColors = map[string]bool{

@@ -1,559 +1,559 @@
-packet handshake/serverbound/intention 30a7b96c095be467
-packet status/serverbound/status_request 385cfdbc00ec3203
-packet status/serverbound/ping_request e6b165fcad9a733e
-packet status/clientbound/status_response d68e8cb30e7023a0
-packet status/clientbound/pong_response e6b165fcad9a733e
-packet login/serverbound/hello eef879d8cf6945ca
-packet login/serverbound/key 5f8f111202ea8a97
-packet login/serverbound/custom_query_answer d60691586882c0f4
-packet login/serverbound/login_acknowledged 385cfdbc00ec3203
-packet login/serverbound/cookie_response 312e6648ab8d9c32
-packet login/serverbound/options_applied 385cfdbc00ec3203
-packet login/clientbound/login_disconnect d68e8cb30e7023a0
-packet login/clientbound/key 5acd9b193b512c85
-packet login/clientbound/login_finished b0872e275e2536db
-packet login/clientbound/setup_compression e46e13887cf26195
-packet login/clientbound/custom_query 33f78ceee4944f37
-packet login/clientbound/cookie_request 1e26c8de6ad782da
-packet login/clientbound/apply_options dd979813e0c0c765
-packet configuration/serverbound/client_information 5b30e0e156f6acd9
-packet configuration/serverbound/cookie_response 312e6648ab8d9c32
-packet configuration/serverbound/custom_payload 239f59ed55e737c7
-packet configuration/serverbound/finish_configuration 385cfdbc00ec3203
-packet configuration/serverbound/keep_alive e6b165fcad9a733e
-packet configuration/serverbound/pong dc0b76f04a1f07ca
-packet configuration/serverbound/resource_pack 97b19fd76160ab34
-packet configuration/serverbound/select_known_packs 34f9309394a57c8c
-packet configuration/serverbound/custom_click_action 5a51eaf4a6f6a9c5
-packet configuration/serverbound/accept_code_of_conduct 385cfdbc00ec3203
-packet configuration/clientbound/cookie_request 1e26c8de6ad782da
-packet configuration/clientbound/custom_payload 239f59ed55e737c7
-packet configuration/clientbound/disconnect f30ca1af2f40676c
-packet configuration/clientbound/finish_configuration 385cfdbc00ec3203
-packet configuration/clientbound/keep_alive e6b165fcad9a733e
-packet configuration/clientbound/ping dc0b76f04a1f07ca
-packet configuration/clientbound/reset_chat 385cfdbc00ec3203
-packet configuration/clientbound/registry_data 8571d9db3dcce926
-packet configuration/clientbound/resource_pack_pop 68c33cdb8a2b6dd2
-packet configuration/clientbound/resource_pack_push 6a85e40caf60dfe8
-packet configuration/clientbound/post_effects 0079652019022dfa
-packet configuration/clientbound/store_cookie 23954820ba7f097f
-packet configuration/clientbound/transfer 92add3b1bbdf6dc2
-packet configuration/clientbound/update_enabled_features 0079652019022dfa
-packet configuration/clientbound/update_tags b7a455581300c764
-packet configuration/clientbound/select_known_packs d2d69b76efa87c5f
-packet configuration/clientbound/custom_report_details a4286c8bff7d209c
-packet configuration/clientbound/server_links aeae9de8df17bddf
-packet configuration/clientbound/clear_dialog 385cfdbc00ec3203
-packet configuration/clientbound/show_dialog d68e8cb30e7023a0
-packet configuration/clientbound/code_of_conduct aa545de3fd93cdb7
-packet configuration/clientbound/commands e9f992dd97be3eb4
-packet play/serverbound/accept_teleportation 0b4517eb1c95441d
-packet play/serverbound/attack e46e13887cf26195
-packet play/serverbound/block_entity_tag_query 4353e8e51beefe7a
-packet play/serverbound/bundle_item_selected 5de204287de90f9e
-packet play/serverbound/change_difficulty 5f9c83c6a986ad05
-packet play/serverbound/change_game_mode cb9e7a543e8dbc3a
-packet play/serverbound/chat_ack 82766fd539e6cb06
-packet play/serverbound/chat_command 965c333229a85002
-packet play/serverbound/chat_command_signed e1636f12c7f816c5
-packet play/serverbound/chat e04ea7def7c58487
-packet play/serverbound/chat_session_update b990a65cfe9009a5
-packet play/serverbound/chunk_batch_received 129965c466d0af37
-packet play/serverbound/client_command 2b1073f7fee31142
-packet play/serverbound/client_tick_end 385cfdbc00ec3203
-packet play/serverbound/client_information 5b30e0e156f6acd9
-packet play/serverbound/command_suggestion 03455e9f255622c8
-packet play/serverbound/configuration_acknowledged 385cfdbc00ec3203
-packet play/serverbound/container_button_click b400cabe90922ec8
-packet play/serverbound/container_click 52e75b06b4ea274e
-packet play/serverbound/container_close ddb1916f442b873f
-packet play/serverbound/container_slot_state_changed 04602f8546aa6492
-packet play/serverbound/cookie_response 312e6648ab8d9c32
-packet play/serverbound/custom_payload 239f59ed55e737c7
-packet play/serverbound/debug_subscription_request 1fb7923233f22618
-packet play/serverbound/edit_book 9ca7b77dcde0dc73
-packet play/serverbound/entity_tag_query 5de204287de90f9e
-packet play/serverbound/interact ae007af930d8c0a5
-packet play/serverbound/jigsaw_generate 974ee5d66d589822
-packet play/serverbound/keep_alive e6b165fcad9a733e
-packet play/serverbound/lock_difficulty 694564ccf205507c
-packet play/serverbound/move_player_pos 3d089abee7e13183
-packet play/serverbound/move_player_pos_rot a23259f831e43422
-packet play/serverbound/move_player_rot fe749a4840cec9aa
-packet play/serverbound/move_player_status_only d1a823bad2dc8be1
-packet play/serverbound/move_vehicle 22b47b0f7bc4b9d5
-packet play/serverbound/paddle_boat 7e5f87d26ba08ad4
-packet play/serverbound/pick_item_from_block 7b090c6510779be2
-packet play/serverbound/pick_item_from_entity 280da27d4448d26f
-packet play/serverbound/ping_request e6b165fcad9a733e
-packet play/serverbound/place_recipe 18fd3d8adbe1c5e0
-packet play/serverbound/player_abilities 246703e52b06e9cc
-packet play/serverbound/player_action d56d6d71c8ac2d74
-packet play/serverbound/player_command 92f2a3ec4f836d54
-packet play/serverbound/player_input 751920fce87740e2
-packet play/serverbound/player_loaded 385cfdbc00ec3203
-packet play/serverbound/pong dc0b76f04a1f07ca
-packet play/serverbound/punch 385cfdbc00ec3203
-packet play/serverbound/recipe_book_change_settings a28501851c0400eb
-packet play/serverbound/recipe_book_seen_recipe 42f1de41859b75f7
-packet play/serverbound/rename_item 965c333229a85002
-packet play/serverbound/resource_pack 97b19fd76160ab34
-packet play/serverbound/seen_advancements 62e3666da472d3ba
-packet play/serverbound/select_trade 82766fd539e6cb06
-packet play/serverbound/set_beacon 15829eae6274dd87
-packet play/serverbound/set_carried_item 77706aacaa5880b4
-packet play/serverbound/set_command_block de4a4c7cb3cffeb0
-packet play/serverbound/set_command_minecart 66e0d58ab3b159f1
-packet play/serverbound/set_creative_mode_slot ab8bb6109c04597a
-packet play/serverbound/set_game_rule 5c0d4ef5fa0f3178
-packet play/serverbound/set_jigsaw_block cca0cbaa0c54bbe1
-packet play/serverbound/set_structure_block a1f614776feefd75
-packet play/serverbound/set_test_block 030f8398169fb0d6
-packet play/serverbound/sign_update 2806423f46d00f81
-packet play/serverbound/spectator_action 6f0957b8a746b479
-packet play/serverbound/teleport_to_entity c88ea7a4cc11ec2b
-packet play/serverbound/test_instance_block_action e93065b95c74d6eb
-packet play/serverbound/use_item_on 989d27eb3c0fbe20
-packet play/serverbound/use_item 34cab9c72070e005
-packet play/serverbound/custom_click_action 5a51eaf4a6f6a9c5
-packet play/clientbound/bundle_delimiter 385cfdbc00ec3203
-packet play/clientbound/add_entity 647d744752c2b479
-packet play/clientbound/add_entity_motion 940c0a8a9e9b2f30
-packet play/clientbound/animate 499bd1997467c2f3
-packet play/clientbound/award_stats 6126efbd0ff32c2b
-packet play/clientbound/block_changed_ack 82766fd539e6cb06
-packet play/clientbound/block_destruction 7274b42dc3167cb8
-packet play/clientbound/block_entity_data 28ccc09007fc8eca
-packet play/clientbound/block_event ec8ab0ef5db0da6b
-packet play/clientbound/block_update e7498a54420995ae
-packet play/clientbound/boss_event 3c3bb29ab2952d5b
-packet play/clientbound/change_difficulty a3270a21155c1ca9
-packet play/clientbound/chunk_batch_finished 82766fd539e6cb06
-packet play/clientbound/chunk_batch_start 385cfdbc00ec3203
-packet play/clientbound/chunks_biomes f3e50ae192e2e8b8
-packet play/clientbound/clear_titles 694564ccf205507c
-packet play/clientbound/command_suggestions 059b725f29010e60
-packet play/clientbound/commands e9f992dd97be3eb4
-packet play/clientbound/container_close ddb1916f442b873f
-packet play/clientbound/container_set_content 895b0e4e2b2ccd89
-packet play/clientbound/container_set_data 9310fe3c3e9c1735
-packet play/clientbound/container_set_slot 4b3e01457b8fd9c4
-packet play/clientbound/cookie_request 1e26c8de6ad782da
-packet play/clientbound/cooldown 141b979da5649542
-packet play/clientbound/custom_chat_completions a1b6394eb8d77ad8
-packet play/clientbound/custom_payload 239f59ed55e737c7
-packet play/clientbound/damage_event 3439eac496850696
-packet play/clientbound/debug/block_value ff833f5b09d0c29e
-packet play/clientbound/debug/chunk_value 8c71b7b0efdd1159
-packet play/clientbound/debug/entity_value 194aae08e74efef7
-packet play/clientbound/debug/event cc0d2a5481b5c2fc
-packet play/clientbound/debug_sample cfe82fd9706c1551
-packet play/clientbound/delete_chat 2423a1e53d09e7fe
-packet play/clientbound/disconnect f30ca1af2f40676c
-packet play/clientbound/disguised_chat 89e3f06e38e1692a
-packet play/clientbound/entity_event 629c1019ff4f451e
-packet play/clientbound/entity_position_sync 9d33b7d978706c69
-packet play/clientbound/explode aeb6864755d5fe27
-packet play/clientbound/add_transient_block 16ac97e21d9c05d4
-packet play/clientbound/forget_level_chunk 4b787e55b03ad7dc
-packet play/clientbound/game_event 58daec8c265f67a5
-packet play/clientbound/game_rule_values 09361fa318f2311c
-packet play/clientbound/game_test_highlight_pos 8c472f575cedff38
-packet play/clientbound/mount_screen_open ed15ea2177fac1de
-packet play/clientbound/hurt_animation e9a15b1e97543b11
-packet play/clientbound/initialize_border ff3af00ba59a7779
-packet play/clientbound/keep_alive e6b165fcad9a733e
-packet play/clientbound/level_chunk_with_light 05778b14de411e63
-packet play/clientbound/level_event b287c4da9e85da4a
-packet play/clientbound/level_particles 979212e1ec7afc75
-packet play/clientbound/light_update b080808f92b00a57
-packet play/clientbound/login 7d00bc9a92a038f3
-packet play/clientbound/low_disk_space_warning 385cfdbc00ec3203
-packet play/clientbound/map_item_data 065908beafac359b
-packet play/clientbound/merchant_offers 05ab5c6d99c96b07
-packet play/clientbound/move_entity_pos 4082bebdea1922a2
-packet play/clientbound/move_entity_pos_rot 8ddcc786a7cdc95d
-packet play/clientbound/move_minecart_along_track 66bb996f9531bfea
-packet play/clientbound/move_entity_rot b4473e0b84aedd7c
-packet play/clientbound/move_vehicle 55f34b43f7362c60
-packet play/clientbound/open_book e81cffd64b31625c
-packet play/clientbound/open_screen 2291056035f2a593
-packet play/clientbound/open_sign_editor 1edd414cc4dc436c
-packet play/clientbound/ping dc0b76f04a1f07ca
-packet play/clientbound/pong_response e6b165fcad9a733e
-packet play/clientbound/place_ghost_recipe 4d5dcb6a366f245e
-packet play/clientbound/player_abilities 35ab34cc805e08bd
-packet play/clientbound/player_chat bb66c3ccd9a4eb2c
-packet play/clientbound/player_combat_end 82766fd539e6cb06
-packet play/clientbound/player_combat_enter 385cfdbc00ec3203
-packet play/clientbound/player_combat_kill 7d85c6f72e926083
-packet play/clientbound/player_info_remove 990480c19b178b2d
-packet play/clientbound/player_info_update bcbbab790ad878b9
-packet play/clientbound/player_look_at 05db82a84fe8ca7c
-packet play/clientbound/player_position 47cf6b0254e82253
-packet play/clientbound/player_rotation ae33890d8b0e0e6d
-packet play/clientbound/recipe_book_add 59aed5bb041a7b55
-packet play/clientbound/recipe_book_remove df88bff1604e39b5
-packet play/clientbound/recipe_book_settings df3ad9ccff0a61cc
-packet play/clientbound/remove_entities be1f7eab03d5f50b
-packet play/clientbound/remove_mob_effect a87bf152c59cf8cb
-packet play/clientbound/reset_score c914904f0619cd61
-packet play/clientbound/resource_pack_pop 68c33cdb8a2b6dd2
-packet play/clientbound/resource_pack_push 6a85e40caf60dfe8
-packet play/clientbound/post_effects 0079652019022dfa
-packet play/clientbound/respawn b15fe80acc315bfa
-packet play/clientbound/rotate_head 499bd1997467c2f3
-packet play/clientbound/section_blocks_update 15b987665cdddc3a
-packet play/clientbound/select_advancements_tab 312e6648ab8d9c32
-packet play/clientbound/server_data f5e684748f9ebca2
-packet play/clientbound/set_action_bar_text d68e8cb30e7023a0
-packet play/clientbound/set_border_center 6acac23c203dca1a
-packet play/clientbound/set_border_lerp_size 31c9fe8279bc9654
-packet play/clientbound/set_border_size 0f60ac984f77474e
-packet play/clientbound/set_border_warning_delay 82766fd539e6cb06
-packet play/clientbound/set_border_warning_distance 82766fd539e6cb06
-packet play/clientbound/set_camera 82766fd539e6cb06
-packet play/clientbound/set_chunk_cache_center 5de204287de90f9e
-packet play/clientbound/set_chunk_cache_radius 82766fd539e6cb06
-packet play/clientbound/set_cursor_item c7d57106ac4c316a
-packet play/clientbound/set_default_spawn_position da930da3221a1c9f
-packet play/clientbound/set_display_objective 1091a17bd56f2799
-packet play/clientbound/set_entity_data bec398bda752f9be
-packet play/clientbound/set_entity_link 17bd7adcbdda68cd
-packet play/clientbound/set_entity_motion 940c0a8a9e9b2f30
-packet play/clientbound/set_equipment 43ec69f8cb4d7b83
-packet play/clientbound/set_experience 4f6f0a6f69f1b683
-packet play/clientbound/set_health bafe2813aed54f26
-packet play/clientbound/set_held_slot e46e13887cf26195
-packet play/clientbound/set_objective 70c5551ae88d60e0
-packet play/clientbound/set_passengers 61d265e839d0b04b
-packet play/clientbound/set_player_inventory b2337207a8d4961e
-packet play/clientbound/set_player_team 15c25e9f4fb29aab
-packet play/clientbound/set_score d7b04b77309d1bcd
-packet play/clientbound/set_simulation_distance 82766fd539e6cb06
-packet play/clientbound/set_subtitle_text d68e8cb30e7023a0
-packet play/clientbound/set_time 2b82144e9ae488f3
-packet play/clientbound/set_title_text d68e8cb30e7023a0
-packet play/clientbound/set_titles_animation de689c612bedfa20
-packet play/clientbound/sound_entity cd6549f1572916d8
-packet play/clientbound/sound b95a186fab887362
-packet play/clientbound/start_configuration 385cfdbc00ec3203
-packet play/clientbound/stop_sound c449dc0baebac019
-packet play/clientbound/store_cookie 23954820ba7f097f
-packet play/clientbound/swing_animation 25a891773e9cdc58
-packet play/clientbound/system_chat 2d8143706ac1936a
-packet play/clientbound/tab_list f40099f0c759cd43
-packet play/clientbound/tag_query 6230935b6131c823
-packet play/clientbound/take_item_entity e03023787e838eac
-packet play/clientbound/teleport_entity 9361243a5e41872a
-packet play/clientbound/test_instance_block_status 25a30d8402c6c751
-packet play/clientbound/ticking_state 8dc09b61dacad2ae
-packet play/clientbound/ticking_step 82766fd539e6cb06
-packet play/clientbound/transfer 92add3b1bbdf6dc2
-packet play/clientbound/update_advancements a5936f0039122b2a
-packet play/clientbound/update_attributes 6548037be4fd621b
-packet play/clientbound/update_mob_effect 93fc4c84713b5123
-packet play/clientbound/update_recipes 9894154c924eb9a4
-packet play/clientbound/update_tags b7a455581300c764
-packet play/clientbound/projectile_power 9391d27154df47ba
-packet play/clientbound/custom_report_details a4286c8bff7d209c
-packet play/clientbound/server_links aeae9de8df17bddf
-packet play/clientbound/waypoint 082c5f9966c39de2
-packet play/clientbound/clear_dialog 385cfdbc00ec3203
-packet play/clientbound/show_dialog d64ef3aecfdb7099
-component custom_data f30ca1af2f40676c
-component max_stack_size d598c853981e8a16
-component max_damage d598c853981e8a16
-component damage d598c853981e8a16
-component unbreakable 385cfdbc00ec3203
-component use_effects e3547397ecf8fae8
-component custom_name f30ca1af2f40676c
-component minimum_attack_charge 76a7e234dc54e9c6
-component damage_type 90b1bfb78e77cbcb
-component item_name f30ca1af2f40676c
-component item_model 6fc2bb9edfc9c413
-component lore c08442212446a4c9
-component rarity 453ef7a7b42e4f7e
-component enchantments 04ac2b8f2285dacb
-component can_place_on 9bc84428b286a4ab
-component can_break 9bc84428b286a4ab
-component attribute_modifiers 1796152678ea48c3
-component custom_model_data 25a870f675676653
-component tooltip_display bba35c0b3be728dd
-component repair_cost d598c853981e8a16
-component creative_slot_lock 385cfdbc00ec3203
-component enchantment_glint_override b760f44fa5965c24
-component intangible_projectile f30ca1af2f40676c
-component food 38c7dafbb2c60ec9
-component consumable a9e7cf589a93b0d7
-component use_remainder c70050c93aca29d0
-component use_cooldown c761f5f3b74c7592
-component damage_resistant f87a3000d7087a73
-component tool 7a90371c2c6de753
-component weapon bdad1df8b0a37e31
-component attack_range 8218b5421805dc3c
-component enchantable e46e13887cf26195
-component equippable 83ed45ece234b104
-component repairable 1668e90e14fe3c51
-component glider 385cfdbc00ec3203
-component tooltip_style 6fc2bb9edfc9c413
-component death_protection 81c6ea378441cae4
-component blocks_attacks 3938966c2fb0f0e8
-component piercing_weapon eca44f2a7350ae65
-component kinetic_weapon 919bb44eeba765a6
-component attack_animation e91e15f4fd5f45e6
-component interact_animation e91e15f4fd5f45e6
-component additional_trade_cost d598c853981e8a16
-component block_transformer 0a7bf8539a23734d
-component villager_food e46e13887cf26195
-component dispense_behavior f30ca1af2f40676c
-component stored_enchantments 04ac2b8f2285dacb
-component dye 0601f9e47fee7ff4
-component dyed_color 26e638cd5ac320e7
-component map_id d598c853981e8a16
-component map_decorations f30ca1af2f40676c
-component map_post_processing 75a84100d7474b28
-component charged_projectiles 05c7b7a669762f61
-component bundle_contents 3de8ea01099e23f5
-component potion_contents d90905e9f913c2fd
-component potion_duration_scale 76a7e234dc54e9c6
-component suspicious_stew_effects 2634bcd4221f006c
-component writable_book_content 689089a3cc135859
-component written_book_content 8c77f1280c9a612a
-component trim 3a9d5b03b5e09493
-component debug_stick_state f30ca1af2f40676c
-component entity_data a6fa5b92396eb223
-component bucket_entity_data 3bc7f6497b01ae3e
-component block_entity_data b6360f9b9facc14c
-component instrument 5ea41c7f8a50621b
-component provides_trim_material 06e71b323ea8d73f
-component ominous_bottle_amplifier e46e13887cf26195
-component jukebox_playable a203f983fb20f1a0
-component provides_banner_patterns bcae646fa9aadfed
-component recipes f30ca1af2f40676c
-component lodestone_tracker 6de52a97c1ee5097
-component firework_explosion b38a4c38bea503d8
-component fireworks 36749c25dffded75
-component profile ccfecd84b5b502f3
-component note_block_sound 6fc2bb9edfc9c413
-component banner_patterns 453d013840ed8845
-component base_color 0601f9e47fee7ff4
-component pot_decorations be473bb9c6300721
-component container 898205dbf925ce32
-component block_state 09361fa318f2311c
-component bees a42a199c1ed41bdd
-component sulfur_cube_content 32f384f5cd7bbc29
-component lock f30ca1af2f40676c
-component container_loot f30ca1af2f40676c
-component break_sound 1d94d92ce2ba85ba
-component compostable efe07119107d47da
-component cooking_fuel 7f09a3cd07acf1c7
-component brewing_fuel 7f09a3cd07acf1c7
-component mob_visibility 0f6c8390d1188342
-component villager/variant 981f0faba599512c
-component wolf/variant f05242e2b97b92c0
-component wolf/sound_variant e946225846253c41
-component wolf/collar 0601f9e47fee7ff4
-component fox/variant 2b97493ac01f59f0
-component salmon/size bca42936b5f22297
-component parrot/variant 36e2ea3a47b02c0c
-component tropical_fish/pattern 4c38042855456c40
-component tropical_fish/base_color 0601f9e47fee7ff4
-component tropical_fish/pattern_color 0601f9e47fee7ff4
-component mooshroom/variant 9fbe0aee08a61d6e
-component rabbit/variant ea2485f7b90c1549
-component pig/variant 01797f6d1d5858f8
-component pig/sound_variant d953e2b4785b0af2
-component cow/variant 5603fee14074bbe9
-component cow/sound_variant 7f4f558f60267b9a
-component chicken/variant 188799363155fa19
-component chicken/sound_variant 3499820a72182380
-component zombie_nautilus/variant 0e061c832d1caf5f
-component frog/variant 883b897502fe8775
-component horse/variant 2b163b9bc00768a3
-component painting/variant a910ea60f11afa3d
-component llama/variant 73aa406139b28a5a
-component axolotl/variant d38fc517b71317fc
-component cat/variant 8b5eafb3adae3c51
-component cat/sound_variant a54cf097ddc45961
-component cat/collar 0601f9e47fee7ff4
-component sheep/color 0601f9e47fee7ff4
-component shulker/color 0601f9e47fee7ff4
-component provides_pottery_pattern a12437e7e339736c
-component sign_text_front f9ffbdf5da3bc251
-component sign_text_back f9ffbdf5da3bc251
-component waxed 385cfdbc00ec3203
-component cushion/color 0601f9e47fee7ff4
-particle angry_villager 385cfdbc00ec3203
-particle block f0ea7fed819bb8ec
-particle block_marker f0ea7fed819bb8ec
-particle bubble 385cfdbc00ec3203
-particle sulfur_bubbles 385cfdbc00ec3203
-particle noxious_gas 385cfdbc00ec3203
-particle noxious_gas_cloud 385cfdbc00ec3203
-particle geyser 26e638cd5ac320e7
-particle geyser_base 3b0a448751984940
-particle geyser_poof 3b0a448751984940
-particle geyser_plume 26e638cd5ac320e7
-particle cloud 385cfdbc00ec3203
-particle copper_fire_flame 385cfdbc00ec3203
-particle crit 385cfdbc00ec3203
-particle damage_indicator 385cfdbc00ec3203
-particle dragon_breath 76a7e234dc54e9c6
-particle dripping_lava 385cfdbc00ec3203
-particle falling_lava 385cfdbc00ec3203
-particle landing_lava 385cfdbc00ec3203
-particle dripping_water 385cfdbc00ec3203
-particle falling_water 385cfdbc00ec3203
-particle dust 3b0a448751984940
-particle dust_color_transition 66a5277327b90bce
-particle effect 3b0a448751984940
-particle elder_guardian 385cfdbc00ec3203
-particle enchanted_hit 385cfdbc00ec3203
-particle enchant 385cfdbc00ec3203
-particle end_rod 385cfdbc00ec3203
-particle entity_effect 6da88c34ba124c41
-particle explosion_emitter 385cfdbc00ec3203
-particle explosion 385cfdbc00ec3203
-particle freezing 385cfdbc00ec3203
-particle gust 385cfdbc00ec3203
-particle small_gust 385cfdbc00ec3203
-particle gust_emitter_large 385cfdbc00ec3203
-particle gust_emitter_small 385cfdbc00ec3203
-particle sonic_boom 385cfdbc00ec3203
-particle falling_dust f0ea7fed819bb8ec
-particle firework 385cfdbc00ec3203
-particle fishing 385cfdbc00ec3203
-particle flame 385cfdbc00ec3203
-particle infested 385cfdbc00ec3203
-particle cherry_leaves 385cfdbc00ec3203
-particle pale_oak_leaves 385cfdbc00ec3203
-particle red_poplar_leaves 385cfdbc00ec3203
-particle orange_poplar_leaves 385cfdbc00ec3203
-particle yellow_poplar_leaves 385cfdbc00ec3203
-particle tinted_leaves 6da88c34ba124c41
-particle sculk_soul 385cfdbc00ec3203
-particle sculk_charge f065e1578b50206c
-particle sculk_charge_pop 385cfdbc00ec3203
-particle soul_fire_flame 385cfdbc00ec3203
-particle soul 385cfdbc00ec3203
-particle flash 6da88c34ba124c41
-particle happy_villager 385cfdbc00ec3203
-particle composter 385cfdbc00ec3203
-particle heart 385cfdbc00ec3203
-particle instant_effect 3b0a448751984940
-particle item 32f384f5cd7bbc29
-particle vibration d294d6ef8031b495
-particle trail 7b7073ee3fb22a9e
-particle pause_mob_growth 385cfdbc00ec3203
-particle reset_mob_growth 385cfdbc00ec3203
-particle item_slime 385cfdbc00ec3203
-particle item_cobweb 385cfdbc00ec3203
-particle large_smoke 385cfdbc00ec3203
-particle lava 385cfdbc00ec3203
-particle mycelium 385cfdbc00ec3203
-particle note 385cfdbc00ec3203
-particle poof 385cfdbc00ec3203
-particle portal 385cfdbc00ec3203
-particle rain 385cfdbc00ec3203
-particle smoke 385cfdbc00ec3203
-particle white_smoke 385cfdbc00ec3203
-particle sneeze 385cfdbc00ec3203
-particle spit 385cfdbc00ec3203
-particle squid_ink 385cfdbc00ec3203
-particle sweep_attack 385cfdbc00ec3203
-particle totem_of_undying 385cfdbc00ec3203
-particle underwater 385cfdbc00ec3203
-particle splash 385cfdbc00ec3203
-particle witch 385cfdbc00ec3203
-particle bubble_pop 385cfdbc00ec3203
-particle current_down f065e1578b50206c
-particle bubble_column_up f065e1578b50206c
-particle nautilus 385cfdbc00ec3203
-particle dolphin 385cfdbc00ec3203
-particle campfire_cosy_smoke 385cfdbc00ec3203
-particle campfire_signal_smoke 385cfdbc00ec3203
-particle dripping_honey 385cfdbc00ec3203
-particle falling_honey 385cfdbc00ec3203
-particle landing_honey 385cfdbc00ec3203
-particle falling_nectar 385cfdbc00ec3203
-particle falling_spore_blossom 385cfdbc00ec3203
-particle ash 385cfdbc00ec3203
-particle crimson_spore 385cfdbc00ec3203
-particle warped_spore 385cfdbc00ec3203
-particle spore_blossom_air 385cfdbc00ec3203
-particle dripping_obsidian_tear 385cfdbc00ec3203
-particle falling_obsidian_tear 385cfdbc00ec3203
-particle landing_obsidian_tear 385cfdbc00ec3203
-particle reverse_portal 385cfdbc00ec3203
-particle white_ash 385cfdbc00ec3203
-particle small_flame 385cfdbc00ec3203
-particle snowflake 385cfdbc00ec3203
-particle dripping_dripstone_lava 385cfdbc00ec3203
-particle falling_dripstone_lava 385cfdbc00ec3203
-particle dripping_dripstone_water 385cfdbc00ec3203
-particle falling_dripstone_water 385cfdbc00ec3203
-particle glow_squid_ink 385cfdbc00ec3203
-particle glow 385cfdbc00ec3203
-particle wax_on 385cfdbc00ec3203
-particle wax_off 385cfdbc00ec3203
-particle electric_spark 385cfdbc00ec3203
-particle scrape 385cfdbc00ec3203
-particle shriek e46e13887cf26195
-particle egg_crack 385cfdbc00ec3203
-particle dust_plume 385cfdbc00ec3203
-particle trial_spawner_detection 385cfdbc00ec3203
-particle trial_spawner_detection_ominous 385cfdbc00ec3203
-particle vault_connection 385cfdbc00ec3203
-particle dust_pillar f0ea7fed819bb8ec
-particle ominous_spawning 385cfdbc00ec3203
-particle raid_omen 385cfdbc00ec3203
-particle trial_omen 385cfdbc00ec3203
-particle block_crumble f0ea7fed819bb8ec
-particle firefly 385cfdbc00ec3203
-particle sulfur_cube_goo 385cfdbc00ec3203
-serializer byte 1c31626f568a075d
-serializer int d598c853981e8a16
-serializer long 2c39b6b364aaeaab
-serializer float 76a7e234dc54e9c6
-serializer string 6fc2bb9edfc9c413
-serializer component f30ca1af2f40676c
-serializer optional_component 13b2776cfca16a38
-serializer item_stack 06e80d52d92bb7c9
-serializer boolean b760f44fa5965c24
-serializer rotations fd6022eb6cdff3ba
-serializer block_pos a31ffe59604684ca
-serializer optional_block_pos 8649816bee480c8a
-serializer direction c7df7c1e170672f3
-serializer optional_living_entity_reference 5740088f6c63447a
-serializer block_state f0ea7fed819bb8ec
-serializer optional_block_state 70fba1ac7800c5be
-serializer particle afc2bff2ea70f927
-serializer particles 4e2a586601a3f7db
-serializer villager_data 941becf83ddd2dfc
-serializer optional_unsigned_int b08b6cc36f701fb5
-serializer pose e19d1ca4108779ec
-serializer cat_variant 8b5eafb3adae3c51
-serializer cat_sound_variant a54cf097ddc45961
-serializer cow_variant 5603fee14074bbe9
-serializer cow_sound_variant 7f4f558f60267b9a
-serializer wolf_variant f05242e2b97b92c0
-serializer wolf_sound_variant e946225846253c41
-serializer frog_variant 883b897502fe8775
-serializer pig_variant 01797f6d1d5858f8
-serializer pig_sound_variant d953e2b4785b0af2
-serializer chicken_variant 188799363155fa19
-serializer chicken_sound_variant 3499820a72182380
-serializer zombie_nautilus_variant 0e061c832d1caf5f
-serializer optional_global_pos f32b957380242a9b
-serializer painting_variant a910ea60f11afa3d
-serializer sniffer_state ff4e48ae64dc21c8
-serializer armadillo_state 3e740bc1adc7a5a7
-serializer copper_golem_state 4a205715ba5f23bf
-serializer weathering_copper_state f2ab162fa66727a9
-serializer vector3 7edd47d6938eb767
-serializer quaternion 70cd5b0b04878538
-serializer resolvable_profile ccfecd84b5b502f3
-serializer humanoid_arm 5312c8e384f2a344
-serializer dye_color 0601f9e47fee7ff4
+packet handshake/serverbound/intention 779 30a7b96c095be467
+packet status/serverbound/status_request 774 385cfdbc00ec3203
+packet status/serverbound/ping_request 774 e6b165fcad9a733e
+packet status/clientbound/status_response 774 d68e8cb30e7023a0
+packet status/clientbound/pong_response 774 e6b165fcad9a733e
+packet login/serverbound/hello 774 eef879d8cf6945ca
+packet login/serverbound/key 779 5f8f111202ea8a97
+packet login/serverbound/custom_query_answer 774 d60691586882c0f4
+packet login/serverbound/login_acknowledged 774 385cfdbc00ec3203
+packet login/serverbound/cookie_response 774 312e6648ab8d9c32
+packet login/serverbound/options_applied 779 385cfdbc00ec3203
+packet login/clientbound/login_disconnect 774 d68e8cb30e7023a0
+packet login/clientbound/key 779 5acd9b193b512c85
+packet login/clientbound/login_finished 779 b0872e275e2536db
+packet login/clientbound/setup_compression 779 e46e13887cf26195
+packet login/clientbound/custom_query 774 33f78ceee4944f37
+packet login/clientbound/cookie_request 774 1e26c8de6ad782da
+packet login/clientbound/apply_options 779 dd979813e0c0c765
+packet configuration/serverbound/client_information 777 5b30e0e156f6acd9
+packet configuration/serverbound/cookie_response 774 312e6648ab8d9c32
+packet configuration/serverbound/custom_payload 774 239f59ed55e737c7
+packet configuration/serverbound/finish_configuration 774 385cfdbc00ec3203
+packet configuration/serverbound/keep_alive 774 e6b165fcad9a733e
+packet configuration/serverbound/pong 774 dc0b76f04a1f07ca
+packet configuration/serverbound/resource_pack 774 97b19fd76160ab34
+packet configuration/serverbound/select_known_packs 774 34f9309394a57c8c
+packet configuration/serverbound/custom_click_action 774 5a51eaf4a6f6a9c5
+packet configuration/serverbound/accept_code_of_conduct 774 385cfdbc00ec3203
+packet configuration/clientbound/cookie_request 774 1e26c8de6ad782da
+packet configuration/clientbound/custom_payload 774 239f59ed55e737c7
+packet configuration/clientbound/disconnect 774 f30ca1af2f40676c
+packet configuration/clientbound/finish_configuration 774 385cfdbc00ec3203
+packet configuration/clientbound/keep_alive 774 e6b165fcad9a733e
+packet configuration/clientbound/ping 774 dc0b76f04a1f07ca
+packet configuration/clientbound/reset_chat 774 385cfdbc00ec3203
+packet configuration/clientbound/registry_data 774 8571d9db3dcce926
+packet configuration/clientbound/resource_pack_pop 774 68c33cdb8a2b6dd2
+packet configuration/clientbound/resource_pack_push 774 6a85e40caf60dfe8
+packet configuration/clientbound/post_effects 777 0079652019022dfa
+packet configuration/clientbound/store_cookie 774 23954820ba7f097f
+packet configuration/clientbound/transfer 779 92add3b1bbdf6dc2
+packet configuration/clientbound/update_enabled_features 777 0079652019022dfa
+packet configuration/clientbound/update_tags 777 b7a455581300c764
+packet configuration/clientbound/select_known_packs 774 d2d69b76efa87c5f
+packet configuration/clientbound/custom_report_details 774 a4286c8bff7d209c
+packet configuration/clientbound/server_links 774 aeae9de8df17bddf
+packet configuration/clientbound/clear_dialog 774 385cfdbc00ec3203
+packet configuration/clientbound/show_dialog 774 d68e8cb30e7023a0
+packet configuration/clientbound/code_of_conduct 774 aa545de3fd93cdb7
+packet configuration/clientbound/commands 779 e9f992dd97be3eb4
+packet play/serverbound/accept_teleportation 777 0b4517eb1c95441d
+packet play/serverbound/attack 775 e46e13887cf26195
+packet play/serverbound/block_entity_tag_query 774 4353e8e51beefe7a
+packet play/serverbound/bundle_item_selected 774 5de204287de90f9e
+packet play/serverbound/change_difficulty 774 5f9c83c6a986ad05
+packet play/serverbound/change_game_mode 774 cb9e7a543e8dbc3a
+packet play/serverbound/chat_ack 774 82766fd539e6cb06
+packet play/serverbound/chat_command 774 965c333229a85002
+packet play/serverbound/chat_command_signed 777 e1636f12c7f816c5
+packet play/serverbound/chat 777 e04ea7def7c58487
+packet play/serverbound/chat_session_update 779 b990a65cfe9009a5
+packet play/serverbound/chunk_batch_received 774 129965c466d0af37
+packet play/serverbound/client_command 774 2b1073f7fee31142
+packet play/serverbound/client_tick_end 774 385cfdbc00ec3203
+packet play/serverbound/client_information 777 5b30e0e156f6acd9
+packet play/serverbound/command_suggestion 777 03455e9f255622c8
+packet play/serverbound/configuration_acknowledged 774 385cfdbc00ec3203
+packet play/serverbound/container_button_click 774 b400cabe90922ec8
+packet play/serverbound/container_click 774 52e75b06b4ea274e
+packet play/serverbound/container_close 774 ddb1916f442b873f
+packet play/serverbound/container_slot_state_changed 774 04602f8546aa6492
+packet play/serverbound/cookie_response 774 312e6648ab8d9c32
+packet play/serverbound/custom_payload 774 239f59ed55e737c7
+packet play/serverbound/debug_subscription_request 776 1fb7923233f22618
+packet play/serverbound/edit_book 774 9ca7b77dcde0dc73
+packet play/serverbound/entity_tag_query 774 5de204287de90f9e
+packet play/serverbound/interact 775 ae007af930d8c0a5
+packet play/serverbound/jigsaw_generate 774 974ee5d66d589822
+packet play/serverbound/keep_alive 774 e6b165fcad9a733e
+packet play/serverbound/lock_difficulty 774 694564ccf205507c
+packet play/serverbound/move_player_pos 774 3d089abee7e13183
+packet play/serverbound/move_player_pos_rot 774 a23259f831e43422
+packet play/serverbound/move_player_rot 774 fe749a4840cec9aa
+packet play/serverbound/move_player_status_only 774 d1a823bad2dc8be1
+packet play/serverbound/move_vehicle 777 22b47b0f7bc4b9d5
+packet play/serverbound/paddle_boat 774 7e5f87d26ba08ad4
+packet play/serverbound/pick_item_from_block 774 7b090c6510779be2
+packet play/serverbound/pick_item_from_entity 774 280da27d4448d26f
+packet play/serverbound/ping_request 774 e6b165fcad9a733e
+packet play/serverbound/place_recipe 774 18fd3d8adbe1c5e0
+packet play/serverbound/player_abilities 774 246703e52b06e9cc
+packet play/serverbound/player_action 774 d56d6d71c8ac2d74
+packet play/serverbound/player_command 774 92f2a3ec4f836d54
+packet play/serverbound/player_input 774 751920fce87740e2
+packet play/serverbound/player_loaded 774 385cfdbc00ec3203
+packet play/serverbound/pong 774 dc0b76f04a1f07ca
+packet play/serverbound/punch 777 385cfdbc00ec3203
+packet play/serverbound/recipe_book_change_settings 774 a28501851c0400eb
+packet play/serverbound/recipe_book_seen_recipe 774 42f1de41859b75f7
+packet play/serverbound/rename_item 774 965c333229a85002
+packet play/serverbound/resource_pack 774 97b19fd76160ab34
+packet play/serverbound/seen_advancements 774 62e3666da472d3ba
+packet play/serverbound/select_trade 774 82766fd539e6cb06
+packet play/serverbound/set_beacon 774 15829eae6274dd87
+packet play/serverbound/set_carried_item 774 77706aacaa5880b4
+packet play/serverbound/set_command_block 774 de4a4c7cb3cffeb0
+packet play/serverbound/set_command_minecart 774 66e0d58ab3b159f1
+packet play/serverbound/set_creative_mode_slot 774 ab8bb6109c04597a
+packet play/serverbound/set_game_rule 779 5c0d4ef5fa0f3178
+packet play/serverbound/set_jigsaw_block 774 cca0cbaa0c54bbe1
+packet play/serverbound/set_structure_block 777 a1f614776feefd75
+packet play/serverbound/set_test_block 774 030f8398169fb0d6
+packet play/serverbound/sign_update 777 2806423f46d00f81
+packet play/serverbound/spectator_action 776 6f0957b8a746b479
+packet play/serverbound/teleport_to_entity 774 c88ea7a4cc11ec2b
+packet play/serverbound/test_instance_block_action 774 e93065b95c74d6eb
+packet play/serverbound/use_item_on 777 989d27eb3c0fbe20
+packet play/serverbound/use_item 777 34cab9c72070e005
+packet play/serverbound/custom_click_action 774 5a51eaf4a6f6a9c5
+packet play/clientbound/bundle_delimiter 774 385cfdbc00ec3203
+packet play/clientbound/add_entity 775 647d744752c2b479
+packet play/clientbound/add_entity_motion 779 940c0a8a9e9b2f30
+packet play/clientbound/animate 774 499bd1997467c2f3
+packet play/clientbound/award_stats 774 6126efbd0ff32c2b
+packet play/clientbound/block_changed_ack 774 82766fd539e6cb06
+packet play/clientbound/block_destruction 774 7274b42dc3167cb8
+packet play/clientbound/block_entity_data 774 28ccc09007fc8eca
+packet play/clientbound/block_event 774 ec8ab0ef5db0da6b
+packet play/clientbound/block_update 774 e7498a54420995ae
+packet play/clientbound/boss_event 774 3c3bb29ab2952d5b
+packet play/clientbound/change_difficulty 774 a3270a21155c1ca9
+packet play/clientbound/chunk_batch_finished 774 82766fd539e6cb06
+packet play/clientbound/chunk_batch_start 774 385cfdbc00ec3203
+packet play/clientbound/chunks_biomes 777 f3e50ae192e2e8b8
+packet play/clientbound/clear_titles 774 694564ccf205507c
+packet play/clientbound/command_suggestions 774 059b725f29010e60
+packet play/clientbound/commands 779 e9f992dd97be3eb4
+packet play/clientbound/container_close 774 ddb1916f442b873f
+packet play/clientbound/container_set_content 774 895b0e4e2b2ccd89
+packet play/clientbound/container_set_data 774 9310fe3c3e9c1735
+packet play/clientbound/container_set_slot 774 4b3e01457b8fd9c4
+packet play/clientbound/cookie_request 774 1e26c8de6ad782da
+packet play/clientbound/cooldown 774 141b979da5649542
+packet play/clientbound/custom_chat_completions 777 a1b6394eb8d77ad8
+packet play/clientbound/custom_payload 774 239f59ed55e737c7
+packet play/clientbound/damage_event 774 3439eac496850696
+packet play/clientbound/debug/block_value 779 ff833f5b09d0c29e
+packet play/clientbound/debug/chunk_value 779 8c71b7b0efdd1159
+packet play/clientbound/debug/entity_value 779 194aae08e74efef7
+packet play/clientbound/debug/event 779 cc0d2a5481b5c2fc
+packet play/clientbound/debug_sample 774 cfe82fd9706c1551
+packet play/clientbound/delete_chat 777 2423a1e53d09e7fe
+packet play/clientbound/disconnect 774 f30ca1af2f40676c
+packet play/clientbound/disguised_chat 774 89e3f06e38e1692a
+packet play/clientbound/entity_event 774 629c1019ff4f451e
+packet play/clientbound/entity_position_sync 779 9d33b7d978706c69
+packet play/clientbound/explode 779 aeb6864755d5fe27
+packet play/clientbound/add_transient_block 779 16ac97e21d9c05d4
+packet play/clientbound/forget_level_chunk 774 4b787e55b03ad7dc
+packet play/clientbound/game_event 774 58daec8c265f67a5
+packet play/clientbound/game_rule_values 775 09361fa318f2311c
+packet play/clientbound/game_test_highlight_pos 774 8c472f575cedff38
+packet play/clientbound/mount_screen_open 774 ed15ea2177fac1de
+packet play/clientbound/hurt_animation 774 e9a15b1e97543b11
+packet play/clientbound/initialize_border 774 ff3af00ba59a7779
+packet play/clientbound/keep_alive 774 e6b165fcad9a733e
+packet play/clientbound/level_chunk_with_light 777 05778b14de411e63
+packet play/clientbound/level_event 774 b287c4da9e85da4a
+packet play/clientbound/level_particles 777 979212e1ec7afc75
+packet play/clientbound/light_update 777 b080808f92b00a57
+packet play/clientbound/login 779 7d00bc9a92a038f3
+packet play/clientbound/low_disk_space_warning 775 385cfdbc00ec3203
+packet play/clientbound/map_item_data 774 065908beafac359b
+packet play/clientbound/merchant_offers 774 05ab5c6d99c96b07
+packet play/clientbound/move_entity_pos 779 4082bebdea1922a2
+packet play/clientbound/move_entity_pos_rot 779 8ddcc786a7cdc95d
+packet play/clientbound/move_minecart_along_track 775 66bb996f9531bfea
+packet play/clientbound/move_entity_rot 777 b4473e0b84aedd7c
+packet play/clientbound/move_vehicle 775 55f34b43f7362c60
+packet play/clientbound/open_book 777 e81cffd64b31625c
+packet play/clientbound/open_screen 774 2291056035f2a593
+packet play/clientbound/open_sign_editor 777 1edd414cc4dc436c
+packet play/clientbound/ping 774 dc0b76f04a1f07ca
+packet play/clientbound/pong_response 774 e6b165fcad9a733e
+packet play/clientbound/place_ghost_recipe 777 4d5dcb6a366f245e
+packet play/clientbound/player_abilities 774 35ab34cc805e08bd
+packet play/clientbound/player_chat 777 bb66c3ccd9a4eb2c
+packet play/clientbound/player_combat_end 774 82766fd539e6cb06
+packet play/clientbound/player_combat_enter 774 385cfdbc00ec3203
+packet play/clientbound/player_combat_kill 774 7d85c6f72e926083
+packet play/clientbound/player_info_remove 777 990480c19b178b2d
+packet play/clientbound/player_info_update 777 bcbbab790ad878b9
+packet play/clientbound/player_look_at 774 05db82a84fe8ca7c
+packet play/clientbound/player_position 775 47cf6b0254e82253
+packet play/clientbound/player_rotation 774 ae33890d8b0e0e6d
+packet play/clientbound/recipe_book_add 777 59aed5bb041a7b55
+packet play/clientbound/recipe_book_remove 774 df88bff1604e39b5
+packet play/clientbound/recipe_book_settings 774 df3ad9ccff0a61cc
+packet play/clientbound/remove_entities 777 be1f7eab03d5f50b
+packet play/clientbound/remove_mob_effect 774 a87bf152c59cf8cb
+packet play/clientbound/reset_score 774 c914904f0619cd61
+packet play/clientbound/resource_pack_pop 774 68c33cdb8a2b6dd2
+packet play/clientbound/resource_pack_push 774 6a85e40caf60dfe8
+packet play/clientbound/post_effects 777 0079652019022dfa
+packet play/clientbound/respawn 779 b15fe80acc315bfa
+packet play/clientbound/rotate_head 774 499bd1997467c2f3
+packet play/clientbound/section_blocks_update 774 15b987665cdddc3a
+packet play/clientbound/select_advancements_tab 774 312e6648ab8d9c32
+packet play/clientbound/server_data 774 f5e684748f9ebca2
+packet play/clientbound/set_action_bar_text 774 d68e8cb30e7023a0
+packet play/clientbound/set_border_center 774 6acac23c203dca1a
+packet play/clientbound/set_border_lerp_size 774 31c9fe8279bc9654
+packet play/clientbound/set_border_size 774 0f60ac984f77474e
+packet play/clientbound/set_border_warning_delay 774 82766fd539e6cb06
+packet play/clientbound/set_border_warning_distance 774 82766fd539e6cb06
+packet play/clientbound/set_camera 774 82766fd539e6cb06
+packet play/clientbound/set_chunk_cache_center 774 5de204287de90f9e
+packet play/clientbound/set_chunk_cache_radius 774 82766fd539e6cb06
+packet play/clientbound/set_cursor_item 774 c7d57106ac4c316a
+packet play/clientbound/set_default_spawn_position 774 da930da3221a1c9f
+packet play/clientbound/set_display_objective 774 1091a17bd56f2799
+packet play/clientbound/set_entity_data 774 bec398bda752f9be
+packet play/clientbound/set_entity_link 774 17bd7adcbdda68cd
+packet play/clientbound/set_entity_motion 775 940c0a8a9e9b2f30
+packet play/clientbound/set_equipment 774 43ec69f8cb4d7b83
+packet play/clientbound/set_experience 774 4f6f0a6f69f1b683
+packet play/clientbound/set_health 774 bafe2813aed54f26
+packet play/clientbound/set_held_slot 774 e46e13887cf26195
+packet play/clientbound/set_objective 774 70c5551ae88d60e0
+packet play/clientbound/set_passengers 774 61d265e839d0b04b
+packet play/clientbound/set_player_inventory 774 b2337207a8d4961e
+packet play/clientbound/set_player_team 777 15c25e9f4fb29aab
+packet play/clientbound/set_score 774 d7b04b77309d1bcd
+packet play/clientbound/set_simulation_distance 774 82766fd539e6cb06
+packet play/clientbound/set_subtitle_text 774 d68e8cb30e7023a0
+packet play/clientbound/set_time 775 2b82144e9ae488f3
+packet play/clientbound/set_title_text 774 d68e8cb30e7023a0
+packet play/clientbound/set_titles_animation 774 de689c612bedfa20
+packet play/clientbound/sound_entity 774 cd6549f1572916d8
+packet play/clientbound/sound 774 b95a186fab887362
+packet play/clientbound/start_configuration 774 385cfdbc00ec3203
+packet play/clientbound/stop_sound 774 c449dc0baebac019
+packet play/clientbound/store_cookie 774 23954820ba7f097f
+packet play/clientbound/swing_animation 777 25a891773e9cdc58
+packet play/clientbound/system_chat 774 2d8143706ac1936a
+packet play/clientbound/tab_list 774 f40099f0c759cd43
+packet play/clientbound/tag_query 774 6230935b6131c823
+packet play/clientbound/take_item_entity 779 e03023787e838eac
+packet play/clientbound/teleport_entity 775 9361243a5e41872a
+packet play/clientbound/test_instance_block_status 774 25a30d8402c6c751
+packet play/clientbound/ticking_state 774 8dc09b61dacad2ae
+packet play/clientbound/ticking_step 774 82766fd539e6cb06
+packet play/clientbound/transfer 779 92add3b1bbdf6dc2
+packet play/clientbound/update_advancements 777 a5936f0039122b2a
+packet play/clientbound/update_attributes 776 6548037be4fd621b
+packet play/clientbound/update_mob_effect 774 93fc4c84713b5123
+packet play/clientbound/update_recipes 777 9894154c924eb9a4
+packet play/clientbound/update_tags 777 b7a455581300c764
+packet play/clientbound/projectile_power 774 9391d27154df47ba
+packet play/clientbound/custom_report_details 774 a4286c8bff7d209c
+packet play/clientbound/server_links 774 aeae9de8df17bddf
+packet play/clientbound/waypoint 774 082c5f9966c39de2
+packet play/clientbound/clear_dialog 774 385cfdbc00ec3203
+packet play/clientbound/show_dialog 774 d64ef3aecfdb7099
+component custom_data 774 f30ca1af2f40676c
+component max_stack_size 774 d598c853981e8a16
+component max_damage 774 d598c853981e8a16
+component damage 774 d598c853981e8a16
+component unbreakable 774 385cfdbc00ec3203
+component use_effects 774 e3547397ecf8fae8
+component custom_name 774 f30ca1af2f40676c
+component minimum_attack_charge 774 76a7e234dc54e9c6
+component damage_type 775 90b1bfb78e77cbcb
+component item_name 774 f30ca1af2f40676c
+component item_model 774 6fc2bb9edfc9c413
+component lore 774 c08442212446a4c9
+component rarity 774 453ef7a7b42e4f7e
+component enchantments 774 04ac2b8f2285dacb
+component can_place_on 779 9bc84428b286a4ab
+component can_break 779 9bc84428b286a4ab
+component attribute_modifiers 774 1796152678ea48c3
+component custom_model_data 774 25a870f675676653
+component tooltip_display 779 bba35c0b3be728dd
+component repair_cost 774 d598c853981e8a16
+component creative_slot_lock 774 385cfdbc00ec3203
+component enchantment_glint_override 774 b760f44fa5965c24
+component intangible_projectile 774 f30ca1af2f40676c
+component food 774 38c7dafbb2c60ec9
+component consumable 779 a9e7cf589a93b0d7
+component use_remainder 775 c70050c93aca29d0
+component use_cooldown 774 c761f5f3b74c7592
+component damage_resistant 775 f87a3000d7087a73
+component tool 774 7a90371c2c6de753
+component weapon 774 bdad1df8b0a37e31
+component attack_range 774 8218b5421805dc3c
+component enchantable 774 e46e13887cf26195
+component equippable 779 83ed45ece234b104
+component repairable 774 1668e90e14fe3c51
+component glider 774 385cfdbc00ec3203
+component tooltip_style 774 6fc2bb9edfc9c413
+component death_protection 777 81c6ea378441cae4
+component blocks_attacks 775 3938966c2fb0f0e8
+component piercing_weapon 774 eca44f2a7350ae65
+component kinetic_weapon 774 919bb44eeba765a6
+component attack_animation 777 e91e15f4fd5f45e6
+component interact_animation 777 e91e15f4fd5f45e6
+component additional_trade_cost 775 d598c853981e8a16
+component block_transformer 777 0a7bf8539a23734d
+component villager_food 777 e46e13887cf26195
+component dispense_behavior 779 f30ca1af2f40676c
+component stored_enchantments 774 04ac2b8f2285dacb
+component dye 775 0601f9e47fee7ff4
+component dyed_color 774 26e638cd5ac320e7
+component map_id 774 d598c853981e8a16
+component map_decorations 774 f30ca1af2f40676c
+component map_post_processing 774 75a84100d7474b28
+component charged_projectiles 776 05c7b7a669762f61
+component bundle_contents 775 3de8ea01099e23f5
+component potion_contents 774 d90905e9f913c2fd
+component potion_duration_scale 774 76a7e234dc54e9c6
+component suspicious_stew_effects 774 2634bcd4221f006c
+component writable_book_content 774 689089a3cc135859
+component written_book_content 774 8c77f1280c9a612a
+component trim 777 3a9d5b03b5e09493
+component debug_stick_state 774 f30ca1af2f40676c
+component entity_data 774 a6fa5b92396eb223
+component bucket_entity_data 774 3bc7f6497b01ae3e
+component block_entity_data 774 b6360f9b9facc14c
+component instrument 777 5ea41c7f8a50621b
+component provides_trim_material 777 06e71b323ea8d73f
+component ominous_bottle_amplifier 774 e46e13887cf26195
+component jukebox_playable 775 a203f983fb20f1a0
+component provides_banner_patterns 775 bcae646fa9aadfed
+component recipes 774 f30ca1af2f40676c
+component lodestone_tracker 774 6de52a97c1ee5097
+component firework_explosion 774 b38a4c38bea503d8
+component fireworks 774 36749c25dffded75
+component profile 774 ccfecd84b5b502f3
+component note_block_sound 774 6fc2bb9edfc9c413
+component banner_patterns 774 453d013840ed8845
+component base_color 774 0601f9e47fee7ff4
+component pot_decorations 777 be473bb9c6300721
+component container 775 898205dbf925ce32
+component block_state 774 09361fa318f2311c
+component bees 774 a42a199c1ed41bdd
+component sulfur_cube_content 776 32f384f5cd7bbc29
+component lock 774 f30ca1af2f40676c
+component container_loot 774 f30ca1af2f40676c
+component break_sound 774 1d94d92ce2ba85ba
+component compostable 777 efe07119107d47da
+component cooking_fuel 777 7f09a3cd07acf1c7
+component brewing_fuel 777 7f09a3cd07acf1c7
+component mob_visibility 777 0f6c8390d1188342
+component villager/variant 774 981f0faba599512c
+component wolf/variant 774 f05242e2b97b92c0
+component wolf/sound_variant 774 e946225846253c41
+component wolf/collar 774 0601f9e47fee7ff4
+component fox/variant 774 2b97493ac01f59f0
+component salmon/size 774 bca42936b5f22297
+component parrot/variant 774 36e2ea3a47b02c0c
+component tropical_fish/pattern 774 4c38042855456c40
+component tropical_fish/base_color 774 0601f9e47fee7ff4
+component tropical_fish/pattern_color 774 0601f9e47fee7ff4
+component mooshroom/variant 774 9fbe0aee08a61d6e
+component rabbit/variant 774 ea2485f7b90c1549
+component pig/variant 774 01797f6d1d5858f8
+component pig/sound_variant 775 d953e2b4785b0af2
+component cow/variant 774 5603fee14074bbe9
+component cow/sound_variant 775 7f4f558f60267b9a
+component chicken/variant 775 188799363155fa19
+component chicken/sound_variant 775 3499820a72182380
+component zombie_nautilus/variant 775 0e061c832d1caf5f
+component frog/variant 774 883b897502fe8775
+component horse/variant 774 2b163b9bc00768a3
+component painting/variant 774 a910ea60f11afa3d
+component llama/variant 774 73aa406139b28a5a
+component axolotl/variant 774 d38fc517b71317fc
+component cat/variant 774 8b5eafb3adae3c51
+component cat/sound_variant 775 a54cf097ddc45961
+component cat/collar 774 0601f9e47fee7ff4
+component sheep/color 774 0601f9e47fee7ff4
+component shulker/color 774 0601f9e47fee7ff4
+component provides_pottery_pattern 777 a12437e7e339736c
+component sign_text_front 777 f9ffbdf5da3bc251
+component sign_text_back 777 f9ffbdf5da3bc251
+component waxed 777 385cfdbc00ec3203
+component cushion/color 777 0601f9e47fee7ff4
+particle angry_villager 774 385cfdbc00ec3203
+particle block 774 f0ea7fed819bb8ec
+particle block_marker 774 f0ea7fed819bb8ec
+particle bubble 774 385cfdbc00ec3203
+particle sulfur_bubbles 776 385cfdbc00ec3203
+particle noxious_gas 776 385cfdbc00ec3203
+particle noxious_gas_cloud 776 385cfdbc00ec3203
+particle geyser 776 26e638cd5ac320e7
+particle geyser_base 776 3b0a448751984940
+particle geyser_poof 776 3b0a448751984940
+particle geyser_plume 776 26e638cd5ac320e7
+particle cloud 774 385cfdbc00ec3203
+particle copper_fire_flame 774 385cfdbc00ec3203
+particle crit 774 385cfdbc00ec3203
+particle damage_indicator 774 385cfdbc00ec3203
+particle dragon_breath 774 76a7e234dc54e9c6
+particle dripping_lava 774 385cfdbc00ec3203
+particle falling_lava 774 385cfdbc00ec3203
+particle landing_lava 774 385cfdbc00ec3203
+particle dripping_water 774 385cfdbc00ec3203
+particle falling_water 774 385cfdbc00ec3203
+particle dust 774 3b0a448751984940
+particle dust_color_transition 774 66a5277327b90bce
+particle effect 774 3b0a448751984940
+particle elder_guardian 774 385cfdbc00ec3203
+particle enchanted_hit 774 385cfdbc00ec3203
+particle enchant 774 385cfdbc00ec3203
+particle end_rod 774 385cfdbc00ec3203
+particle entity_effect 774 6da88c34ba124c41
+particle explosion_emitter 774 385cfdbc00ec3203
+particle explosion 774 385cfdbc00ec3203
+particle freezing 779 385cfdbc00ec3203
+particle gust 774 385cfdbc00ec3203
+particle small_gust 774 385cfdbc00ec3203
+particle gust_emitter_large 774 385cfdbc00ec3203
+particle gust_emitter_small 774 385cfdbc00ec3203
+particle sonic_boom 774 385cfdbc00ec3203
+particle falling_dust 774 f0ea7fed819bb8ec
+particle firework 774 385cfdbc00ec3203
+particle fishing 774 385cfdbc00ec3203
+particle flame 774 385cfdbc00ec3203
+particle infested 774 385cfdbc00ec3203
+particle cherry_leaves 774 385cfdbc00ec3203
+particle pale_oak_leaves 774 385cfdbc00ec3203
+particle red_poplar_leaves 777 385cfdbc00ec3203
+particle orange_poplar_leaves 777 385cfdbc00ec3203
+particle yellow_poplar_leaves 777 385cfdbc00ec3203
+particle tinted_leaves 774 6da88c34ba124c41
+particle sculk_soul 774 385cfdbc00ec3203
+particle sculk_charge 774 f065e1578b50206c
+particle sculk_charge_pop 774 385cfdbc00ec3203
+particle soul_fire_flame 774 385cfdbc00ec3203
+particle soul 774 385cfdbc00ec3203
+particle flash 774 6da88c34ba124c41
+particle happy_villager 774 385cfdbc00ec3203
+particle composter 774 385cfdbc00ec3203
+particle heart 774 385cfdbc00ec3203
+particle instant_effect 774 3b0a448751984940
+particle item 775 32f384f5cd7bbc29
+particle vibration 774 d294d6ef8031b495
+particle trail 775 7b7073ee3fb22a9e
+particle pause_mob_growth 775 385cfdbc00ec3203
+particle reset_mob_growth 775 385cfdbc00ec3203
+particle item_slime 774 385cfdbc00ec3203
+particle item_cobweb 774 385cfdbc00ec3203
+particle large_smoke 774 385cfdbc00ec3203
+particle lava 774 385cfdbc00ec3203
+particle mycelium 774 385cfdbc00ec3203
+particle note 774 385cfdbc00ec3203
+particle poof 774 385cfdbc00ec3203
+particle portal 774 385cfdbc00ec3203
+particle rain 774 385cfdbc00ec3203
+particle smoke 774 385cfdbc00ec3203
+particle white_smoke 774 385cfdbc00ec3203
+particle sneeze 774 385cfdbc00ec3203
+particle spit 774 385cfdbc00ec3203
+particle squid_ink 774 385cfdbc00ec3203
+particle sweep_attack 774 385cfdbc00ec3203
+particle totem_of_undying 774 385cfdbc00ec3203
+particle underwater 774 385cfdbc00ec3203
+particle splash 774 385cfdbc00ec3203
+particle witch 774 385cfdbc00ec3203
+particle bubble_pop 774 385cfdbc00ec3203
+particle current_down 779 f065e1578b50206c
+particle bubble_column_up 779 f065e1578b50206c
+particle nautilus 774 385cfdbc00ec3203
+particle dolphin 774 385cfdbc00ec3203
+particle campfire_cosy_smoke 774 385cfdbc00ec3203
+particle campfire_signal_smoke 774 385cfdbc00ec3203
+particle dripping_honey 774 385cfdbc00ec3203
+particle falling_honey 774 385cfdbc00ec3203
+particle landing_honey 774 385cfdbc00ec3203
+particle falling_nectar 774 385cfdbc00ec3203
+particle falling_spore_blossom 774 385cfdbc00ec3203
+particle ash 774 385cfdbc00ec3203
+particle crimson_spore 774 385cfdbc00ec3203
+particle warped_spore 774 385cfdbc00ec3203
+particle spore_blossom_air 774 385cfdbc00ec3203
+particle dripping_obsidian_tear 774 385cfdbc00ec3203
+particle falling_obsidian_tear 774 385cfdbc00ec3203
+particle landing_obsidian_tear 774 385cfdbc00ec3203
+particle reverse_portal 774 385cfdbc00ec3203
+particle white_ash 774 385cfdbc00ec3203
+particle small_flame 774 385cfdbc00ec3203
+particle snowflake 774 385cfdbc00ec3203
+particle dripping_dripstone_lava 774 385cfdbc00ec3203
+particle falling_dripstone_lava 774 385cfdbc00ec3203
+particle dripping_dripstone_water 774 385cfdbc00ec3203
+particle falling_dripstone_water 774 385cfdbc00ec3203
+particle glow_squid_ink 774 385cfdbc00ec3203
+particle glow 774 385cfdbc00ec3203
+particle wax_on 774 385cfdbc00ec3203
+particle wax_off 774 385cfdbc00ec3203
+particle electric_spark 774 385cfdbc00ec3203
+particle scrape 774 385cfdbc00ec3203
+particle shriek 774 e46e13887cf26195
+particle egg_crack 774 385cfdbc00ec3203
+particle dust_plume 774 385cfdbc00ec3203
+particle trial_spawner_detection 774 385cfdbc00ec3203
+particle trial_spawner_detection_ominous 774 385cfdbc00ec3203
+particle vault_connection 774 385cfdbc00ec3203
+particle dust_pillar 774 f0ea7fed819bb8ec
+particle ominous_spawning 774 385cfdbc00ec3203
+particle raid_omen 774 385cfdbc00ec3203
+particle trial_omen 774 385cfdbc00ec3203
+particle block_crumble 774 f0ea7fed819bb8ec
+particle firefly 774 385cfdbc00ec3203
+particle sulfur_cube_goo 776 385cfdbc00ec3203
+serializer byte 774 1c31626f568a075d
+serializer int 774 d598c853981e8a16
+serializer long 774 2c39b6b364aaeaab
+serializer float 774 76a7e234dc54e9c6
+serializer string 774 6fc2bb9edfc9c413
+serializer component 774 f30ca1af2f40676c
+serializer optional_component 774 13b2776cfca16a38
+serializer item_stack 774 06e80d52d92bb7c9
+serializer boolean 774 b760f44fa5965c24
+serializer rotations 774 fd6022eb6cdff3ba
+serializer block_pos 774 a31ffe59604684ca
+serializer optional_block_pos 774 8649816bee480c8a
+serializer direction 774 c7df7c1e170672f3
+serializer optional_living_entity_reference 774 5740088f6c63447a
+serializer block_state 774 f0ea7fed819bb8ec
+serializer optional_block_state 774 70fba1ac7800c5be
+serializer particle 774 afc2bff2ea70f927
+serializer particles 774 4e2a586601a3f7db
+serializer villager_data 774 941becf83ddd2dfc
+serializer optional_unsigned_int 774 b08b6cc36f701fb5
+serializer pose 774 e19d1ca4108779ec
+serializer cat_variant 774 8b5eafb3adae3c51
+serializer cat_sound_variant 775 a54cf097ddc45961
+serializer cow_variant 774 5603fee14074bbe9
+serializer cow_sound_variant 775 7f4f558f60267b9a
+serializer wolf_variant 774 f05242e2b97b92c0
+serializer wolf_sound_variant 774 e946225846253c41
+serializer frog_variant 774 883b897502fe8775
+serializer pig_variant 774 01797f6d1d5858f8
+serializer pig_sound_variant 775 d953e2b4785b0af2
+serializer chicken_variant 774 188799363155fa19
+serializer chicken_sound_variant 775 3499820a72182380
+serializer zombie_nautilus_variant 774 0e061c832d1caf5f
+serializer optional_global_pos 774 f32b957380242a9b
+serializer painting_variant 774 a910ea60f11afa3d
+serializer sniffer_state 774 ff4e48ae64dc21c8
+serializer armadillo_state 774 3e740bc1adc7a5a7
+serializer copper_golem_state 774 4a205715ba5f23bf
+serializer weathering_copper_state 774 f2ab162fa66727a9
+serializer vector3 774 7edd47d6938eb767
+serializer quaternion 774 70cd5b0b04878538
+serializer resolvable_profile 774 ccfecd84b5b502f3
+serializer humanoid_arm 774 5312c8e384f2a344
+serializer dye_color 777 0601f9e47fee7ff4

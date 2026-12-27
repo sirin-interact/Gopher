@@ -2,18 +2,18 @@ package codec
 
 import (
 	"bytes"
-	"encoding/binary"
-	"fmt"
 	"math/bits"
 	"math/rand/v2"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/buf"
 )
@@ -58,17 +58,41 @@ func packed(values []uint16, widths ...uint8) Cells {
 	return c
 }
 
+// chunkForm is what a client of one version expects.
+type chunkForm struct {
+	name       string
+	protocol   int32
+	stateBits  uint8
+	biomeCells int
+}
+
+var chunkForms = []chunkForm{{"1.21.11", 774, 15, 64}, {"26.1.2", 775, 15, 64}, {"26.2", 776, 15, 64}, {"26.3", 777, 16, 64}, {"26.4.1", 779, 16, 4096}}
+
+func (f chunkForm) widestBiomePalette() int {
+	if f.biomeCells == 64 {
+		return 3
+	}
+	return 8
+}
+
 type section struct {
 	nonAir, fluid  uint16
 	blocks, biomes []uint16
+}
+
+type parsedEntity struct {
+	column uint8
+	y      int16
+	kind   int32
+	data   any
 }
 
 type parsedChunk struct {
 	x, z     int32
 	heights  map[int32][]uint64
 	sections []section
-	entities []string
-	masks    [4][]byte
+	entities []parsedEntity
+	masks    [4]uint64
 	light    [2][][]byte
 }
 
@@ -81,8 +105,11 @@ func (m *memory) column(p *parsedChunk) *world.Column {
 		into := &c.Sec[i+1]
 		into.NonAir, into.WithFluid = s.nonAir, s.fluid
 		m.blocks[into], m.biomes[into] = packed(s.blocks, 4, 8, 16), packed(s.biomes, 2, 4, 8, 16)
+		if len(s.biomes) == 64 {
+			m.biomes[into] = packed(s.biomes, 16)
+		}
 	}
-	has := func(mask []byte, i int) bool { return i/8 < len(mask) && mask[i/8]>>(i%8)&1 != 0 }
+	has := func(mask uint64, i int) bool { return mask>>i&1 != 0 }
 	for layer, light := range []map[*world.Section]*[lightSize]byte{m.sky, m.glow} {
 		next := 0
 		for i := range c.Sec {
@@ -105,8 +132,8 @@ func (m *memory) column(p *parsedChunk) *world.Column {
 }
 
 // readTestContainer follows the rules of the client, not those of the encoder.
-func readTestContainer(r *wire.Reader, smallest, largest, direct int) []uint16 {
-	out := make([]uint16, 4096)
+func readTestContainer(r *wire.Reader, cells, smallest, largest, direct int) []uint16 {
+	out := make([]uint16, cells)
 	width := int(r.U8())
 	if width == 0 {
 		v := uint16(r.VarInt())
@@ -139,16 +166,33 @@ func readTestContainer(r *wire.Reader, smallest, largest, direct int) []uint16 {
 	return out
 }
 
-func readTestSection(r *wire.Reader, stateBits int) section {
-	return section{r.U16(), r.U16(), readTestContainer(r, 4, 8, stateBits), readTestContainer(r, 1, 8, 9)}
+func readTestSection(r *wire.Reader, f chunkForm, biomeBits int) section {
+	s := section{nonAir: r.U16()}
+	if f.protocol >= 775 {
+		s.fluid = r.U16()
+	}
+	s.blocks = readTestContainer(r, 4096, 4, 8, int(f.stateBits))
+	s.biomes = readTestContainer(r, f.biomeCells, 1, f.widestBiomePalette(), biomeBits)
+	return s
 }
 
-func readTestChunk(t *testing.T, b []byte, sections, stateBits int) *parsedChunk {
+func readTestSet(r *wire.Reader, f chunkForm) (set uint64) {
+	if f.protocol < 777 {
+		for i := range r.VarInt() {
+			set |= uint64(r.I64()) << (64 * i)
+		}
+		return set
+	}
+	for i, b := range r.Bytes(8) {
+		set |= uint64(b) << (8 * i)
+	}
+	return set
+}
+
+func readTestChunk(t *testing.T, b []byte, sections int, f chunkForm, biomeBits int) *parsedChunk {
 	t.Helper()
 	r := wire.NewReader(b)
-	if id := r.VarInt(); id != 47 {
-		t.Fatalf("packet %d", id)
-	}
+	r.VarInt()
 	p := &parsedChunk{x: r.I32(), z: r.I32(), heights: map[int32][]uint64{}}
 	for range r.VarInt() {
 		kind := r.VarInt()
@@ -158,20 +202,16 @@ func readTestChunk(t *testing.T, b []byte, sections, stateBits int) *parsedChunk
 	}
 	data := wire.NewReader(r.Bytes(1 << 21))
 	for range sections {
-		p.sections = append(p.sections, readTestSection(data, stateBits))
+		p.sections = append(p.sections, readTestSection(data, f, biomeBits))
 	}
 	if err := data.Close(); err != nil {
 		t.Fatal("section data: ", err)
 	}
 	for range r.VarInt() {
-		column, y, kind, data := r.U8(), r.I16(), r.VarInt(), "none"
-		if v := r.NBT(); v != nil {
-			data = nbt.Format(v)
-		}
-		p.entities = append(p.entities, fmt.Sprintf("%d %d %d %s", column, y, kind, data))
+		p.entities = append(p.entities, parsedEntity{r.U8(), r.I16(), r.VarInt(), r.NBT()})
 	}
 	for i := range p.masks {
-		p.masks[i] = r.Bytes(32)
+		p.masks[i] = readTestSet(r, f)
 	}
 	for i := range p.light {
 		for range r.VarInt() {
@@ -184,7 +224,7 @@ func readTestChunk(t *testing.T, b []byte, sections, stateBits int) *parsedChunk
 	return p
 }
 
-func randomCells(r *rand.Rand, distinct, limit int) []uint16 {
+func randomCells(r *rand.Rand, cells, distinct, limit int) []uint16 {
 	values := make([]uint16, distinct)
 	for i := range values {
 		for {
@@ -194,7 +234,7 @@ func randomCells(r *rand.Rand, distinct, limit int) []uint16 {
 			}
 		}
 	}
-	out := make([]uint16, 4096)
+	out := make([]uint16, cells)
 	for i := range out {
 		out[i] = values[i%distinct]
 	}
@@ -202,7 +242,7 @@ func randomCells(r *rand.Rand, distinct, limit int) []uint16 {
 	return out
 }
 
-func randomChunk(r *rand.Rand, sections, states int) *parsedChunk {
+func randomChunk(r *rand.Rand, sections, biomeCells, biomes int) *parsedChunk {
 	p := &parsedChunk{x: -3, z: 7, heights: map[int32][]uint64{}}
 	for _, kind := range sentHeightmaps {
 		per := 64 / bits.Len(uint(sections*16))
@@ -212,17 +252,16 @@ func randomChunk(r *rand.Rand, sections, states int) *parsedChunk {
 	}
 	blockSizes, biomeSizes := []int{1, 2, 16, 17, 40, 256, 257, 1000}, []int{1, 1, 2, 4, 5, 16, 17, 60}
 	for i := range sections {
-		p.sections = append(p.sections, section{uint16(i), uint16(2 * i),
-			randomCells(r, blockSizes[i%len(blockSizes)], states), randomCells(r, biomeSizes[(i/2)%len(biomeSizes)], 68)})
+		p.sections = append(p.sections, section{uint16(i), uint16(2 * i), randomCells(r, 4096, blockSizes[i%len(blockSizes)], 1<<15),
+			randomCells(r, biomeCells, min(biomeSizes[(i/2)%len(biomeSizes)], biomes), biomes)})
 	}
-	masks := [4]uint64{}
 	for i := range sections + 2 {
 		for layer := range 2 {
 			switch i % 4 {
 			case 1:
-				masks[layer+2] |= 1 << i
+				p.masks[layer+2] |= 1 << i
 			case 2, 3:
-				masks[layer] |= 1 << i
+				p.masks[layer] |= 1 << i
 				data := bytes.Repeat([]byte{0xFF}, 2048)
 				if i%4 == 3 {
 					for j := range data {
@@ -233,17 +272,19 @@ func randomChunk(r *rand.Rand, sections, states int) *parsedChunk {
 			}
 		}
 	}
-	for i, mask := range masks {
-		p.masks[i] = binary.LittleEndian.AppendUint64(nil, mask)[:(bits.Len64(mask)+7)/8]
-	}
 	return p
 }
 
-func chunkCodec(tb testing.TB, m *memory, stateBits uint8) *Codec {
+// chunkCodec also makes codecs for versions that lack other layouts.
+func chunkCodec(tb testing.TB, m *memory, f chunkForm, biomes int) *Codec {
 	d, packets := smallData()
-	d.StateBits = stateBits
-	return newCodec(tb, d, packets, m.views())
+	c := newCodec(tb, d, packets, m.views())
+	d.Version.Protocol, d.StateBits, d.BiomeSize, d.BiomeBits = f.protocol, f.stateBits, f.biomeCells, uint8(bits.Len(uint(biomes-1)))
+	c.chunk = chunkLayoutOf(d)
+	return c
 }
+
+var today = chunkForms[len(chunkForms)-1]
 
 type signData struct{ text *nbt.Compound }
 
@@ -251,18 +292,25 @@ func (s signData) ClientData() *nbt.Compound { return s.text }
 
 func TestChunkRoundTrip(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
-	for _, sections := range []int{1, 8, 16, 24, 31} {
-		for _, stateBits := range []uint8{15, 16} {
-			want := randomChunk(r, sections, 1<<15)
-			want.entities = nil
-			m := newMemory()
-			column := m.column(want)
-			b, err := chunkCodec(t, m, stateBits).AppendChunk([]byte{1, 2}, column)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := readTestChunk(t, b[2:], sections, int(stateBits)); !reflect.DeepEqual(got, want) {
-				t.Errorf("%d sections with %d bit states differ", sections, stateBits)
+	for _, f := range chunkForms {
+		for _, sections := range []int{1, 8, 16, 24, 31} {
+			for _, biomes := range []int{3, 68, 300} {
+				want := randomChunk(r, sections, f.biomeCells, biomes)
+				if f.protocol < 775 {
+					for i := range want.sections {
+						want.sections[i].fluid = 0
+					}
+				}
+				m := newMemory()
+				column := m.column(want)
+				c := chunkCodec(t, m, f, biomes)
+				b, err := c.AppendChunk([]byte{1, 2}, column)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := readTestChunk(t, b[2:], sections, f, int(c.data.BiomeBits)); !reflect.DeepEqual(got, want) {
+					t.Errorf("%s: %d sections with %d biomes differ", f.name, sections, biomes)
+				}
 			}
 		}
 	}
@@ -270,82 +318,108 @@ func TestChunkRoundTrip(t *testing.T) {
 
 func TestChunkBlockEntities(t *testing.T) {
 	m := newMemory()
-	want := randomChunk(rand.New(rand.NewPCG(1, 2)), 1, 100)
+	want := randomChunk(rand.New(rand.NewPCG(1, 2)), 1, 4096, 68)
 	c := m.column(want)
+	text := nbt.NewCompound().Put("a", "b")
 	c.Entities = map[uint32]*world.BlockEntity{
 		1: {Type: 1, Pos: geom.BlockPos{X: -45, Y: -64, Z: 122}, Data: struct{}{}},
-		2: {Type: 7, Pos: geom.BlockPos{X: -48, Y: 65, Z: 112}, Data: signData{nbt.NewCompound().Put("a", "b")}},
+		2: {Type: 7, Pos: geom.BlockPos{X: -48, Y: 65, Z: 112}, Data: signData{text}},
 		3: {Type: 7, Pos: geom.BlockPos{X: -33, Y: 0, Z: 127}, Data: signData{}},
 	}
-	b, err := chunkCodec(t, m, 16).AppendChunk(nil, c)
+	codec := chunkCodec(t, m, today, 68)
+	b, err := codec.AppendChunk(nil, c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := readTestChunk(t, b, 1, 16).entities
-	slices.Sort(got)
-	if expected := []string{`0 65 7 {a:"b"}`, "255 0 7 none", "58 -64 1 none"}; !slices.Equal(got, expected) {
-		t.Errorf("got %q", got)
+	got := readTestChunk(t, b, 1, today, 7).entities
+	slices.SortFunc(got, func(a, b parsedEntity) int { return int(a.y) - int(b.y) })
+	if expected := []parsedEntity{{58, -64, 1, nil}, {255, 0, 7, nil}, {0, 65, 7, text}}; !reflect.DeepEqual(got, expected) {
+		t.Errorf("got %v", got)
 	}
 	c.Dim.Sections = 32
-	if _, err := chunkCodec(t, m, 16).AppendChunk(nil, c); err == nil {
+	if _, err := codec.AppendChunk(nil, c); err == nil {
 		t.Error("a world without room for its height maps was accepted")
 	}
 	c.Dim.Sections = 1
-	m.biomes[&c.Sec[1]] = Cells{Bits: 16, Words: make([]uint64, 16)}
-	if _, err := chunkCodec(t, m, 16).AppendChunk(nil, c); err == nil {
-		t.Error("biomes for groups of blocks were accepted")
-	}
-	delete(m.biomes, &c.Sec[1])
 	c.Entities[1].Type = 99
-	if b, err := chunkCodec(t, m, 16).AppendChunk([]byte{1}, c); err == nil || len(b) != 1 {
+	if b, err := codec.AppendChunk([]byte{1}, c); err == nil || len(b) != 1 {
 		t.Error("an unknown block entity type was accepted")
 	}
 }
 
+func TestCellsOfAnotherVersion(t *testing.T) {
+	for name, v := range map[string]struct {
+		form   chunkForm
+		biomes bool
+		cells  Cells
+	}{
+		"groups of blocks":     {today, true, Cells{Bits: 16, Words: make([]uint64, 16)}},
+		"single blocks":        {chunkForms[0], true, Cells{Bits: 16, Words: make([]uint64, 1024)}},
+		"wide biome palette":   {chunkForms[0], true, Cells{Bits: 4, Palette: []uint16{1, 2}, Words: make([]uint64, 4)}},
+		"narrow block palette": {today, false, Cells{Bits: 2, Palette: []uint16{1, 2}, Words: make([]uint64, 128)}},
+	} {
+		c := chunkCodec(t, newMemory(), v.form, 68)
+		as := &c.chunk.blocks
+		if v.biomes {
+			as = &c.chunk.biomes
+		}
+		if b, err := encoded(c, func(e *Encoder) { e.cells(v.cells, as) }); err == nil {
+			t.Errorf("%s: got %.40x", name, b)
+		}
+	}
+}
+
 func TestGoldenChunks(t *testing.T) {
-	for _, v := range vectors(t, "core/chunks.json") {
-		raw := unhex(t, v.Hex)
-		m := newMemory()
-		c := chunkCodec(t, m, 16)
-		if v.Name == "level_chunk_with_light" {
-			want := readTestChunk(t, raw, 24, 16)
-			column := m.column(want)
-			at := bytes.Index(raw, []byte("\xff\xc0\x07\x0a"))
-			if at < 0 {
-				t.Fatal("no sign in the golden chunk")
-			}
-			x, _, err := nbt.DecodeNetwork(raw[at+3:])
-			if err != nil {
-				t.Fatal(err)
-			}
-			column.Entities = map[uint32]*world.BlockEntity{
-				1: {Type: 1, Pos: geom.BlockPos{X: 3, Y: 65, Z: 10}}, 2: {Type: 7, Pos: geom.BlockPos{Y: -64}, Data: signData{x.(*nbt.Compound)}}}
-			equal := false
-			for range 100 { // the order of block entities is random
-				b, err := c.AppendChunk(nil, column)
-				if err != nil {
-					t.Fatal(err)
+	for _, f := range chunkForms {
+		sections := 0
+		for _, v := range versionVectors(t, f.name, "core/chunks.json") {
+			raw := unhex(t, v.Hex)
+			m := newMemory()
+			c := chunkCodec(t, m, f, 68)
+			if v.Name == "level_chunk_with_light" {
+				want := readTestChunk(t, raw, 24, f, 7)
+				column := m.column(want)
+				column.Entities = map[uint32]*world.BlockEntity{}
+				for i, b := range want.entities {
+					at := &world.BlockEntity{Type: registry.ID(b.kind), Pos: geom.BlockPos{X: int32(b.column >> 4), Y: int32(b.y), Z: int32(b.column & 15)}}
+					if text, ok := b.data.(*nbt.Compound); ok {
+						at.Data = signData{text}
+					}
+					column.Entities[uint32(i)] = at
 				}
-				equal = equal || bytes.Equal(b, raw)
+				c.chunkID = wire.NewReader(raw).VarInt()
+				equal := false
+				for range 100 { // the order of block entities is random
+					b, err := c.AppendChunk(nil, column)
+					if err != nil {
+						t.Fatal(err)
+					}
+					equal = equal || bytes.Equal(b, raw)
+				}
+				if !equal {
+					t.Errorf("%s: the packet differs from the official one", f.name)
+				}
+				sections++
+				continue
 			}
-			if !equal {
-				t.Error("the packet differs from the official one")
+			if !strings.HasPrefix(v.Name, "section_") {
+				continue
 			}
-			continue
+			sections++
+			want := readTestSection(wire.NewReader(raw), f, 7)
+			column := m.column(&parsedChunk{sections: []section{want}})
+			b, err := encoded(c, func(e *Encoder) { e.sections(column) })
+			if err != nil {
+				t.Fatal(f.name, v.Name, err)
+			}
+			r := wire.NewReader(b)
+			size := int(r.VarInt())
+			if got := readTestSection(r, f, 7); size != len(b)-wire.VarIntSize(int32(size)) || r.Close() != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("%s: %s differs", f.name, v.Name)
+			}
 		}
-		if len(v.Name) < 8 || v.Name[:8] != "section_" {
-			continue
-		}
-		want := readTestSection(wire.NewReader(raw), 16)
-		column := m.column(&parsedChunk{sections: []section{want}})
-		b, err := encoded(c, func(e *Encoder) { e.Sections(column) })
-		if err != nil {
-			t.Fatal(v.Name, err)
-		}
-		r := wire.NewReader(b)
-		size := int(r.VarInt())
-		if got := readTestSection(r, 16); size != len(b)-wire.VarIntSize(int32(size)) || r.Close() != nil || !reflect.DeepEqual(got, want) {
-			t.Errorf("%s differs", v.Name)
+		if sections < 13 {
+			t.Errorf("%s: only %d vectors", f.name, sections)
 		}
 	}
 }
@@ -353,11 +427,11 @@ func TestGoldenChunks(t *testing.T) {
 // terrain imitates a generated overworld chunk: uniform sections below and above, mixed ones around the surface.
 func terrain(m *memory) *world.Column {
 	r := rand.New(rand.NewPCG(3, 4))
-	p := randomChunk(r, 24, 1<<15)
+	p := randomChunk(r, 24, 4096, 68)
 	for i := range p.sections {
 		s := &p.sections[i]
-		s.biomes = randomCells(r, 1, 68)
-		s.blocks = randomCells(r, 1, 30000)
+		s.biomes = randomCells(r, 4096, 1, 68)
+		s.blocks = randomCells(r, 4096, 1, 30000)
 		if i >= 2 && i < 9 {
 			palette := make([]uint16, []int{14, 24, 30, 45, 24, 15, 12}[i-2])
 			for j := range palette {
@@ -376,7 +450,7 @@ func terrain(m *memory) *world.Column {
 
 func TestChunkDoesNotAllocate(t *testing.T) {
 	m := newMemory()
-	c, column := chunkCodec(t, m, 16), terrain(m)
+	c, column := chunkCodec(t, m, today, 68), terrain(m)
 	f, err := frame.NewFramer(1, 1, 256, func(int) *buf.Frame { return nil })
 	if err != nil {
 		t.Fatal(err)
@@ -395,7 +469,7 @@ func TestChunkDoesNotAllocate(t *testing.T) {
 
 func BenchmarkChunk(b *testing.B) {
 	m := newMemory()
-	c, column := chunkCodec(b, m, 16), terrain(m)
+	c, column := chunkCodec(b, m, today, 68), terrain(m)
 	packet, err := c.AppendChunk(nil, column)
 	if err != nil {
 		b.Fatal(err)

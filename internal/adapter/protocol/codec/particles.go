@@ -1,6 +1,8 @@
 package codec
 
 import (
+	"cmp"
+
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -13,6 +15,7 @@ func addParticles(t *Table) {
 	block := Shape{writeBlockOption, readBlockOption}
 	tint := Record(Req("color", Color))
 	spell := Record(Def("color", Color, int32(-1)), Def("power", Float, float32(1)))
+	since := map[string]int32{"item": 775, "geyser": 776, "geyser_plume": 776, "geyser_base": 776, "geyser_poof": 776, "current_down": 779, "bubble_column_up": 779}
 	for name, s := range map[string]Shape{
 		"block":            block,
 		"block_marker":     block,
@@ -31,7 +34,7 @@ func addParticles(t *Table) {
 		"tinted_leaves":    tint,
 		"flash":            tint,
 		"sculk_charge":     Record(Req("roll", Float)),
-		"item":             Record(Req("item", Template)),
+		"item":             {writeItemOption, itemOption.Read},
 		"shriek":           Record(Req("delay", VarInt)),
 		"current_down":     Record(Req("radius", Float)),
 		"bubble_column_up": Record(Def("pop_chance", Float, float32(0))),
@@ -43,7 +46,7 @@ func addParticles(t *Table) {
 			"minecraft:entity": Record(Req("source_entity", VarInt), Def("y_offset", Float, float32(0))),
 		})), Req("arrival_in_ticks", VarInt)),
 	} {
-		t.Particle(name, s)
+		t.Particle(cmp.Or(since[name], 774), name, s)
 	}
 }
 
@@ -57,14 +60,7 @@ func (e *Encoder) Particle(id registry.ID, options any) {
 	if s.Write == nil {
 		return
 	}
-	switch v := options.(type) {
-	case registry.State:
-		e.State(v)
-	case item.Stack:
-		e.Template(v)
-	default:
-		s.Write(e, options)
-	}
+	s.Write(e, options)
 }
 
 // persistentParticle writes a particle whose compound names its own type.
@@ -81,7 +77,21 @@ func (e *Encoder) persistentParticle(c *nbt.Compound) {
 // State writes a global block state id.
 func (e *Encoder) State(s registry.State) { e.VarInt(int32(s)) }
 
+var itemOption = Record(Req("item", Template))
+
+func writeItemOption(e *Encoder, v any) {
+	if s, ok := v.(item.Stack); ok {
+		e.Template(s)
+		return
+	}
+	itemOption.Write(e, v)
+}
+
 func writeBlockOption(e *Encoder, v any) {
+	if s, ok := v.(registry.State); ok {
+		e.State(s)
+		return
+	}
 	c, _ := v.(*nbt.Compound)
 	option, _ := c.Get("block_state")
 	s, ok := blockState(e.codec.data, option)

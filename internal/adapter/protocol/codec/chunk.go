@@ -2,20 +2,47 @@ package codec
 
 import (
 	"encoding/binary"
+	"fmt"
 	"math/bits"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 const (
-	cells        = 4096
 	lightSize    = 2048
 	maxLight     = 256 // light sections of the highest possible world
 	maxBlockData = 1<<21 - 1
 )
+
+// chunkLayout holds everything in which the chunks of the versions differ.
+type chunkLayout struct {
+	blocks, biomes container
+	fluids         bool // sections count their fluids
+	longSets       bool // bit sets travel as longs instead of bytes
+}
+
+// container describes a palette container. Cells wider than widest have no palette and take direct bits.
+type container struct {
+	cells                     int
+	narrowest, widest, direct uint8
+}
+
+func chunkLayoutOf(d *registry.Data) chunkLayout {
+	l := chunkLayout{
+		blocks:   container{4096, 4, 8, d.StateBits},
+		biomes:   container{4096, 1, 8, d.BiomeBits},
+		fluids:   d.Version.Protocol >= 775,
+		longSets: d.Version.Protocol < 777,
+	}
+	if d.BiomeSize == 64 {
+		l.biomes.cells, l.biomes.widest = 64, 3
+	}
+	return l
+}
 
 // Cells is the storage of the blocks or biomes of a section, the first cell in the lowest bits.
 type Cells struct {
@@ -37,16 +64,16 @@ type ClientData interface{ ClientData() *nbt.Compound }
 // sentHeightmaps are WORLD_SURFACE, MOTION_BLOCKING and MOTION_BLOCKING_NO_LEAVES.
 var sentHeightmaps = [...]uint8{1, 4, 5}
 
-func chunk(e *Encoder, c *world.Column) {
+func (e *Encoder) chunk(c *world.Column) {
 	e.I32(c.Pos.X)
 	e.I32(c.Pos.Z)
-	e.Heightmaps(c)
-	e.Sections(c)
-	e.BlockEntities(c)
-	e.ColumnLight(c)
+	e.heightmaps(c)
+	e.sections(c)
+	e.blockEntities(c)
+	e.columnLight(c)
 }
 
-func (e *Encoder) Heightmaps(c *world.Column) {
+func (e *Encoder) heightmaps(c *world.Column) {
 	perLong := 64 / bits.Len32(uint32(c.Dim.Sections)*16)
 	longs := (256 + perLong - 1) / perLong
 	if longs > len(c.Heights[0]) {
@@ -61,16 +88,18 @@ func (e *Encoder) Heightmaps(c *world.Column) {
 	}
 }
 
-// Sections writes blocks and biomes from bottom to top behind their total size.
-func (e *Encoder) Sections(c *world.Column) {
+// sections writes blocks and biomes from bottom to top behind their total size.
+func (e *Encoder) sections(c *world.Column) {
 	const sizeBytes = 3
-	at := len(e.B)
+	at, layout := len(e.B), &e.codec.chunk
 	e.B = append(e.B, 0, 0, 0)
 	for i := 1; i < len(c.Sec)-1; i++ {
 		e.U16(c.Sec[i].NonAir)
-		e.U16(c.Sec[i].WithFluid)
-		e.Cells(e.codec.views.Blocks(c, i), e.codec.data.StateBits)
-		e.Cells(e.codec.views.Biomes(c, i), e.codec.data.BiomeBits)
+		if layout.fluids {
+			e.U16(c.Sec[i].WithFluid)
+		}
+		e.cells(e.codec.views.Blocks(c, i), &layout.blocks)
+		e.cells(e.codec.views.Biomes(c, i), &layout.biomes)
 	}
 	size := len(e.B) - at - sizeBytes
 	if size > maxBlockData {
@@ -83,17 +112,19 @@ func (e *Encoder) Sections(c *world.Column) {
 	}
 }
 
-// Cells writes one container. Values without a palette take the given number of bits.
-func (e *Encoder) Cells(c Cells, direct uint8) {
+func (e *Encoder) cells(c Cells, as *container) {
 	switch {
 	case c.Bits == 0:
 		e.U8(0)
 		e.VarInt(int32(c.Single))
-	case len(c.Words) != cells/64*int(c.Bits):
-		e.want("4096 cells", len(c.Words))
+	case len(c.Words) != as.cells/64*int(c.Bits):
+		e.Fail(fmt.Errorf("%d words of %d bits for %d cells", len(c.Words), c.Bits, as.cells))
 	case c.Bits == 16:
-		e.U8(direct)
-		e.direct(c.Words, int(direct))
+		// Clients find out the width themselves, but a small number here would announce a palette.
+		e.U8(max(as.direct, as.widest+1))
+		e.direct(c.Words, int(as.direct))
+	case c.Bits < as.narrowest || c.Bits > as.widest:
+		e.Fail(fmt.Errorf("a palette of %d bits, supported are %d to %d", c.Bits, as.narrowest, as.widest))
 	default:
 		e.U8(c.Bits)
 		e.VarInt(int32(len(c.Palette)))
@@ -123,16 +154,16 @@ func (e *Encoder) direct(words []uint64, width int) {
 	perLong := 64 / width
 	var packed uint64
 	n := 0
-	for i := range cells {
+	for i := range 4 * len(words) {
 		packed |= words[i/4] >> (i % 4 * 16) & 0xFFFF << (n * width)
-		if n++; n == perLong || i == cells-1 {
+		if n++; n == perLong || i == 4*len(words)-1 {
 			e.I64(int64(packed))
 			packed, n = 0, 0
 		}
 	}
 }
 
-func (e *Encoder) BlockEntities(c *world.Column) {
+func (e *Encoder) blockEntities(c *world.Column) {
 	e.VarInt(int32(len(c.Entities)))
 	for _, b := range c.Entities {
 		e.U8(uint8(b.Pos.X&15<<4 | b.Pos.Z&15))
@@ -148,6 +179,19 @@ func (e *Encoder) BlockEntities(c *world.Column) {
 	}
 }
 
+// BitSet writes a set without its trailing zeros, in the form of the version.
+func (e *Encoder) BitSet(words []uint64) {
+	if !e.codec.chunk.longSets {
+		e.Writer.BitSet(words)
+		return
+	}
+	for len(words) > 0 && words[len(words)-1] == 0 {
+		words = words[:len(words)-1]
+	}
+	e.VarInt(int32(len(words)))
+	e.Words(words)
+}
+
 // States of the light of a section, as in world.Section.Light. The remaining one means that nothing is known.
 const (
 	lightZero = 1 + iota
@@ -155,7 +199,7 @@ const (
 	lightArray
 )
 
-func (e *Encoder) ColumnLight(c *world.Column) {
+func (e *Encoder) columnLight(c *world.Column) {
 	if len(c.Sec) > maxLight {
 		e.want("at most 254 sections", len(c.Sec))
 		return

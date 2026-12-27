@@ -1,6 +1,7 @@
 package codec
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -23,7 +24,7 @@ type Config struct {
 	Warn    func(error) // receives item components that had to be left out, may be nil
 }
 
-// Codec is a dialect bound to the data of one version. It is safe for concurrent use.
+// Codec writes and reads the packets of one version. It is safe for concurrent use.
 type Codec struct {
 	data  *registry.Data
 	views Views
@@ -36,7 +37,7 @@ type Codec struct {
 	metadata   [][]metaField
 	toWire     map[string][]int16 // neutral constant to ordinal, -1 when the version lacks it
 	fromWire   map[string][]int16
-	chunk      func(*Encoder, *world.Column)
+	chunk      chunkLayout
 	chunkID    int32
 
 	encoders, decoders sync.Pool
@@ -57,87 +58,80 @@ var _ port.Codec = (*Codec)(nil)
 
 const chunkPacket = "level_chunk_with_light"
 
+// New fails when the table lacks a layout of the version, or the pack a name that the table needs. The error lists all of them.
 func New(c Config) (*Codec, error) {
 	d, t := c.Data, c.Table
-	if d.Version.Protocol != t.Protocol {
-		return nil, fmt.Errorf("codec: the table is for protocol %d, the data for %d", t.Protocol, d.Version.Protocol)
-	}
-	x := &Codec{data: d, views: c.Views, warn: c.Warn, chunk: t.chunk, out: map[reflect.Type]boundOut{}}
+	x := &Codec{data: d, views: c.Views, warn: c.Warn, chunk: chunkLayoutOf(d), out: map[reflect.Type]boundOut{}}
 	x.encoders.New = func() any { return &Encoder{codec: x} }
 	x.decoders.New = func() any { return &Decoder{codec: x} }
 	if x.warn == nil {
 		x.warn = func(error) {}
 	}
-	if err := x.bindPackets(t, c.Packets); err != nil {
-		return nil, err
+	problems := slices.Concat(x.bindOut(t, c.Packets["play.clientbound"]), x.bindIn(t, c.Packets["play.serverbound"]), x.bindEnums(), x.bindMetadata(t))
+	x.components = bindShapes(d, componentTypes, t.components, &problems)
+	x.particles = bindShapes(d, particleTypes, t.particles, &problems)
+	if len(problems) > 0 {
+		slices.SortFunc(problems, func(a, b error) int { return strings.Compare(a.Error(), b.Error()) })
+		return nil, fmt.Errorf("codec: version %s: %w", d.Version.Name, errors.Join(problems...))
 	}
-	x.bindEnums(t)
-	x.components = bindShapes(d.Reg[componentTypes], t.components)
-	x.particles = bindShapes(d.Reg[particleTypes], t.particles)
-	return x, x.bindMetadata(t)
+	return x, nil
 }
 
-func (c *Codec) bindPackets(t *Table, names map[string][]string) error {
-	clientbound := map[string]int32{}
-	for id, name := range names["play.clientbound"] {
-		clientbound[name] = int32(id)
+func (c *Codec) bindOut(t *Table, names []string) (problems []error) {
+	id := func(name, message string) int32 {
+		at := slices.Index(names, name)
+		if at < 0 {
+			problems = append(problems, fmt.Errorf("no packet %s, needed for %s", name, message))
+		}
+		return int32(at)
 	}
-	for m, entry := range t.out {
+	encoders, missing := t.out.at(c.data.Version.Protocol)
+	for m := range missing {
+		problems = append(problems, fmt.Errorf("no layout of %s", m.Elem()))
+	}
+	for m, entry := range encoders {
+		if entry.write == nil {
+			continue
+		}
 		ids := make([]int32, len(entry.packets))
 		for i, name := range entry.packets {
-			id, ok := clientbound[name]
-			if !ok {
-				return fmt.Errorf("codec: version %s has no packet %s, needed for %s", c.data.Version.Name, name, m.Elem())
-			}
-			ids[i] = id
+			ids[i] = id(name, m.Elem().String())
 		}
 		c.out[m] = boundOut{ids, entry.single, entry.write}
 	}
-	id, ok := clientbound[chunkPacket]
-	if !ok {
-		return fmt.Errorf("codec: version %s has no packet %s", c.data.Version.Name, chunkPacket)
-	}
-	c.chunkID = id
-	serverbound := names["play.serverbound"]
-	for name := range t.in {
-		if !slices.Contains(serverbound, name) {
-			return fmt.Errorf("codec: version %s has no serverbound packet %s", c.data.Version.Name, name)
-		}
-	}
-	for _, name := range serverbound {
-		c.in = append(c.in, boundIn{name, t.in[name]})
-	}
-	return nil
+	c.chunkID = id(chunkPacket, "chunks")
+	return problems
 }
 
-func (c *Codec) bindEnums(t *Table) {
-	c.toWire, c.fromWire = map[string][]int16{}, map[string][]int16{}
-	for name, order := range t.enums {
-		if known := c.data.Enums[name]; known != nil {
-			order = known
+func (c *Codec) bindIn(t *Table, names []string) (problems []error) {
+	decoders, missing := t.in.at(c.data.Version.Protocol)
+	for _, name := range names {
+		if missing[name] {
+			problems = append(problems, fmt.Errorf("no layout of the serverbound packet %s", name))
 		}
-		constants := neutral[name]
-		to, from := make([]int16, len(constants)), make([]int16, len(order))
-		for i := range from {
-			from[i] = -1
-		}
-		for i, constant := range constants {
-			to[i] = int16(slices.IndexFunc(order, func(s string) bool { return strings.EqualFold(s, constant) }))
-			if to[i] >= 0 {
-				from[to[i]] = int16(i)
-			}
-		}
-		c.toWire[name], c.fromWire[name] = to, from
+		c.in = append(c.in, boundIn{name, decoders[name]})
 	}
+	for name, read := range decoders {
+		if read != nil && !slices.Contains(names, name) {
+			problems = append(problems, fmt.Errorf("no serverbound packet %s", name))
+		}
+	}
+	return problems
 }
 
-func bindShapes(r *registry.Registry, shapes map[key.Key]Shape) []Shape {
+func bindShapes(d *registry.Data, reg key.Key, shapes history[key.Key, Shape], problems *[]error) []Shape {
+	r := d.Reg[reg]
 	if r == nil {
+		*problems = append(*problems, fmt.Errorf("no registry %s", reg))
 		return nil
 	}
+	layouts, missing := shapes.at(d.Version.Protocol)
 	bound := make([]Shape, len(r.Keys))
 	for i, k := range r.Keys {
-		bound[i] = shapes[k]
+		if missing[k] {
+			*problems = append(*problems, fmt.Errorf("no layout of %s in %s", k, reg))
+		}
+		bound[i] = layouts[k]
 	}
 	return bound
 }
@@ -163,7 +157,7 @@ func (c *Codec) Append(dst []byte, m out.Message) ([]byte, error) {
 func (c *Codec) AppendChunk(dst []byte, column *world.Column) ([]byte, error) {
 	e := c.encoder(dst)
 	e.VarInt(c.chunkID)
-	c.chunk(e, column)
+	e.chunk(column)
 	return c.finish(e, dst, column)
 }
 
@@ -188,7 +182,7 @@ func (c *Codec) finish(e *Encoder, dst []byte, what any) ([]byte, error) {
 func (c *Codec) Decode(packet []byte) (in.Message, error) {
 	d := c.decoders.Get().(*Decoder)
 	d.Reset(packet)
-	d.depth = 0
+	d.depth, d.memory = 0, 0
 	defer func() {
 		d.Reset(nil)
 		c.decoders.Put(d)
@@ -210,5 +204,3 @@ func (c *Codec) Decode(packet []byte) (in.Message, error) {
 	}
 	return m, nil
 }
-
-func typeOf(m out.Message) reflect.Type { return reflect.TypeOf(m) }

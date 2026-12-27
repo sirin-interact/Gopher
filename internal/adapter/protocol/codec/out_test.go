@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
-	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -21,7 +20,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
-	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 func plainText(s string) *text.Text { t := text.Plain(s); return &t }
@@ -225,59 +223,14 @@ func TestMessagesOfSeveralPackets(t *testing.T) {
 			t.Errorf("%T: %v, want nothing", m, got)
 		}
 	}
-	if _, err := c.Append(nil, &out.Bundle{Items: make([]out.Message, maxBundle+1)}); err == nil {
-		t.Error("a bundle with too many messages was accepted")
+	full := &out.Bundle{Items: slices.Repeat([]out.Message{&out.HeldSlot{}}, maxBundle-len(parts)+1)}
+	full.Items[7] = title
+	if got := split(t, c, full); len(got) != maxBundle+2 {
+		t.Errorf("a full bundle has %d packets", len(got))
 	}
-}
-
-func TestOmittedMessage(t *testing.T) {
-	d, packets := smallData()
-	table := V779()
-	table.Omit(&out.EntityImpulse{})
-	c, err := New(Config{Table: table, Data: d, Packets: packets})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if b, err := c.Append([]byte{1}, &out.EntityImpulse{ID: 1}); err != nil || len(b) != 1 {
-		t.Errorf("%x, %v", b, err)
-	}
-}
-
-func TestClonedTable(t *testing.T) {
-	d, packets := smallData()
-	older := V779().Clone()
-	Out(older, func(e *Encoder, m *out.EntityHead) { e.I32(m.ID) }, "rotate_head")
-	older.Component("damage", Int)
-	older.Particle("flame", Record(Req("size", VarInt)))
-	Metadata(older, "byte", func(e *Encoder, v string) { e.String(v) })
-	older.Enum(soundSources, "MUSIC", "MASTER")
-	older.In("punch", func(d *Decoder) in.Message { return in.Swing{Off: d.Bool()} })
-	older.Chunk(func(e *Encoder, _ *world.Column) { e.U8(9) })
-	c, err := New(Config{Table: older, Data: d, Packets: packets})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, v := range []struct {
-		message    out.Message
-		old, today string
-	}{
-		{&out.EntityHead{ID: 1, Yaw: 90}, "5600000001", "560140"},
-		{&out.CursorItem{Item: item.Stack{Item: 1, Count: 1, Patch: &item.Patch{Set: []item.Value{{Type: 3, Data: int32(5)}}}}}, "63010101000300000005", "630101010003" + "05"},
-		{&out.StopSound{Source: 0}, "7a0101", "7a0100"},
-		{&out.EntityData{ID: 1, Type: 103, Fields: []out.Field{{Value: "x"}}}, "660100000178ff", ""},
-	} {
-		if b, err := c.Append(nil, v.message); err != nil || hex.EncodeToString(b) != v.old {
-			t.Errorf("clone: %T gives %x, %v, want %s", v.message, b, err, v.old)
-		}
-		if b, _ := small(t).Append(nil, v.message); hex.EncodeToString(b) != v.today {
-			t.Errorf("original: %T gives %x, want %s", v.message, b, v.today)
-		}
-	}
-	if m, err := c.Decode([]byte{0x2e, 1}); err != nil || m != (in.Message)(in.Swing{Off: true}) {
-		t.Errorf("%+v, %v", m, err)
-	}
-	if b, err := c.AppendChunk(nil, &world.Column{}); err != nil || hex.EncodeToString(b) != "2f09" {
-		t.Errorf("chunk: %x, %v", b, err)
+	full.Items = append(full.Items, &out.HeldSlot{})
+	if _, err := c.Append(nil, full); err == nil {
+		t.Error("a bundle with too many packets was accepted")
 	}
 }
 
@@ -298,7 +251,12 @@ func TestInvalidMessages(t *testing.T) {
 		"animation":           &out.Animation{Code: 5},
 		"recipes":             &out.Recipes{Data: 7},
 		"block entity data":   &out.BlockEntityData{Type: 1, Data: 7},
-		"light array":         &out.Light{Sky: [][]byte{{1}}},
+		"light array":         &out.Light{SkyMask: []uint64{1}, Sky: [][]byte{{1}}},
+		"missing light":       &out.Light{GlowMask: []uint64{0, 3}, Glow: [][]byte{make([]byte, lightSize)}},
+		"particle state":      &out.Particles{Type: 21, Options: registry.State(1)},
+		"particle item":       &out.Particles{Type: 1, Options: item.Stack{Item: 1, Count: 1}},
+		"random metadata":     &out.EntityData{Type: 103, Fields: []out.Field{{Index: 20}}},
+		"profile properties":  &out.PlayerInfo{Mask: 1, Entries: []out.InfoEntry{{Properties: make([]out.Property, 17)}}},
 		"attributes":          &out.Attributes{Values: make([]out.Attribute, 129)},
 		"sound name":          &out.Sound{ID: registry.None, Name: "a:Not A Key", Entity: -1},
 		"payload":             &out.Payload{Channel: "a:b", Data: make([]byte, maxPayload+1)},
@@ -314,7 +272,7 @@ func TestInvalidMessages(t *testing.T) {
 func TestBrokenComponentIsLeftOut(t *testing.T) {
 	d, packets := smallData()
 	var warnings []error
-	c, err := New(Config{Table: V779(), Data: d, Packets: packets, Warn: func(err error) { warnings = append(warnings, err) }})
+	c, err := New(Config{Table: NewTable(), Data: d, Packets: packets, Warn: func(err error) { warnings = append(warnings, err) }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +295,7 @@ func TestEveryMessageHasAnEncoder(t *testing.T) {
 		t.Fatal(err)
 	}
 	registered := map[string]bool{}
-	for m := range V779().out {
+	for m := range NewTable().out {
 		registered[m.Elem().Name()] = true
 	}
 	n := 0
@@ -378,14 +336,15 @@ var metadataValues = map[string]any{
 }
 
 func TestGoldenMetadata(t *testing.T) {
-	c, table := full(t), V779()
+	c := full(t)
+	layouts, _ := NewTable().metadata.at(779)
 	golden := vectors(t, "play/entity_data_serializers.json")
-	if len(golden) != len(table.metadata) || len(golden) != len(metadataValues) {
-		t.Errorf("%d vectors, %d layouts, %d values", len(golden), len(table.metadata), len(metadataValues))
+	if len(golden) != len(layouts) || len(golden) != len(metadataValues) {
+		t.Errorf("%d vectors, %d layouts, %d values", len(golden), len(layouts), len(metadataValues))
 	}
 	for _, v := range golden {
 		name := v.Name[strings.IndexByte(v.Name, ' ')+1:]
-		b, err := encoded(c, func(e *Encoder) { table.metadata[name](e, metadataValues[name]) })
+		b, err := encoded(c, func(e *Encoder) { layouts[name](e, metadataValues[name]) })
 		if err != nil || hex.EncodeToString(b) != v.Hex {
 			t.Errorf("%s: got %x, %v, want %s", name, b, err, v.Hex)
 		}
@@ -400,12 +359,14 @@ func TestGoldenMetadata(t *testing.T) {
 }
 
 func TestGoldenLight(t *testing.T) {
-	c := full(t)
 	dark := make([]byte, 2048)
 	m := &out.Light{Pos: geom.ChunkPos{X: -3, Z: 5}, SkyMask: []uint64{1<<9 | 1<<1, 0}, SkyEmpty: []uint64{1}, GlowEmpty: []uint64{1, 2}, Sky: [][]byte{dark, dark}}
-	b, err := c.Append(nil, m)
-	if want := "32" + goldenHex(t, "light_update [hand, bit 65 set]"); err != nil || hex.EncodeToString(b) != want {
-		t.Errorf("got %.80x, %v, want %.80s", b, err, want)
+	for _, f := range chunkForms {
+		c := chunkCodec(t, newMemory(), f, 68)
+		b, err := c.Append(nil, m)
+		if want := "32" + goldenHex(t, f.name, "light_update [hand, bit 65 set]"); err != nil || hex.EncodeToString(b) != want {
+			t.Errorf("%s: got %.80x, %v, want %.80s", f.name, b, err, want)
+		}
 	}
 }
 
@@ -426,14 +387,14 @@ func TestGoldenEntityData(t *testing.T) {
 	}
 	m.Fields[9].Value = float32(10)
 	b, err := c.Append(nil, m)
-	if want := "66" + goldenHex(t, "minecraft:set_entity_data [all pig values]"); err != nil || hex.EncodeToString(b) != want {
+	if want := "66" + goldenHex(t, "26.4.1", "minecraft:set_entity_data [all pig values]"); err != nil || hex.EncodeToString(b) != want {
 		t.Errorf("got %x, %v, want %s", b, err, want)
 	}
 }
 
-func goldenHex(t *testing.T, name string) string {
+func goldenHex(t *testing.T, version, name string) string {
 	t.Helper()
-	for _, v := range vectors(t, "play/packets_clientbound.json") {
+	for _, v := range versionVectors(t, version, "play/packets_clientbound.json") {
 		if v.Name == name {
 			return v.Hex
 		}
@@ -468,8 +429,8 @@ func TestBlockParticles(t *testing.T) {
 	if got := write(old); got != "0103" {
 		t.Errorf("old notation: %s", got)
 	}
-	if got := write(item.Stack{Item: 1, Count: 1}); got != "0101010000" {
-		t.Errorf("item: %s", got)
+	if got, err := encoded(c, func(e *Encoder) { e.Particle(58, item.Stack{Item: 1, Count: 1}) }); err != nil || hex.EncodeToString(got) != "3a01010000" {
+		t.Errorf("item: %x, %v", got, err)
 	}
 }
 
@@ -510,13 +471,27 @@ func TestGoldenParticles(t *testing.T) {
 func TestEnumsFollowTheVersion(t *testing.T) {
 	d, packets := smallData()
 	d.Enums[equipmentSlots] = []string{"head", "mainhand"}
+	d.Enums[infoActions] = []string{"UPDATE_HAT", "UPDATE_LATENCY", "ADD_PLAYER"}
+	d.Enums[bossBarActions] = []string{"REMOVE", "ADD"}
+	d.Enums[animations] = []string{"SWING_MAIN_HAND", "", "WAKE_UP", "SWING_OFF_HAND", "CRITICAL_HIT", "MAGIC_CRITICAL_HIT"}
 	c := newCodec(t, d, packets, Views{})
-	b, err := c.Append(nil, &out.Equipment{ID: 1, Slots: []out.EquipmentSlot{{Slot: 0}, {Slot: 5}}})
-	if err != nil || hex.EncodeToString(b) != "6901"+"8100"+"0000" {
-		t.Errorf("got %x, %v", b, err)
+	for _, v := range []struct {
+		message out.Message
+		hex     string
+	}{
+		{&out.Equipment{ID: 1, Slots: []out.EquipmentSlot{{Slot: 0}, {Slot: 5}}}, "6901" + "8100" + "0000"},
+		{&out.PlayerInfo{Mask: 1 | 1<<4 | 1<<7, Entries: []out.InfoEntry{{Name: "a", Latency: 9, Hat: true}}}, "480701" + strings.Repeat("00", 16) + "01" + "09" + "016100"},
+		{&out.BossBar{Op: 1}, "0a" + strings.Repeat("00", 16) + "00"},
+		{&out.Animation{ID: 1, Code: out.CriticalHit}, "030104"},
+	} {
+		if b, err := c.Append(nil, v.message); err != nil || hex.EncodeToString(b) != v.hex {
+			t.Errorf("%T: got %x, %v, want %s", v.message, b, err, v.hex)
+		}
 	}
-	if _, err := c.Append(nil, &out.Equipment{ID: 1, Slots: []out.EquipmentSlot{{Slot: 1}}}); err == nil {
-		t.Error("a slot this version lacks was accepted")
+	for _, m := range []out.Message{&out.Equipment{ID: 1, Slots: []out.EquipmentSlot{{Slot: 1}}}, &out.BossBar{Op: 2}} {
+		if _, err := c.Append(nil, m); err == nil {
+			t.Errorf("%T with a constant this version lacks was accepted", m)
+		}
 	}
 }
 

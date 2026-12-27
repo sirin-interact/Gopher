@@ -3,8 +3,8 @@ package codec
 import (
 	"fmt"
 	"math"
+	"reflect"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -22,6 +22,7 @@ type Encoder struct {
 	err    error
 	batch  bool
 	bundle bool
+	parts  int // packets in the batch so far
 	part   int
 	strict bool // refuse persistent values that a client might fail to parse
 }
@@ -36,13 +37,14 @@ func (e *Encoder) begin() {
 	if e.batch {
 		e.closePart()
 		e.B, e.part = wire.BeginPart(e.B)
+		e.parts++
 	}
 }
 
 // Batch allows a message to consist of any number of packets.
 func (e *Encoder) Batch() {
 	if !e.batch {
-		e.batch, e.part = true, -1
+		e.batch, e.part, e.parts = true, -1, 0
 		e.B = wire.BeginBatch(e.B)
 	}
 }
@@ -55,7 +57,7 @@ func (e *Encoder) closePart() {
 }
 
 func (e *Encoder) message(m out.Message) {
-	entry, ok := e.codec.out[typeOf(m)]
+	entry, ok := e.codec.out[reflect.TypeOf(m)]
 	if !ok {
 		return
 	}
@@ -82,21 +84,11 @@ func (e *Encoder) String(s string) { e.StringMax(s, math.MaxInt16) }
 
 // StringMax writes text and fails when it has more than limit UTF-16 units, which would disconnect the client.
 func (e *Encoder) StringMax(s string, limit int) {
-	if len(s) > limit && units(s) > limit {
+	if len(s) > limit && wire.UTF16Len(s) > limit {
 		e.Fail(fmt.Errorf("text %.32q... is longer than %d characters", s, limit))
 		return
 	}
 	e.Writer.String(s)
-}
-
-func units(s string) int {
-	n := utf8.RuneCountInString(s)
-	for _, r := range s {
-		if r > 0xFFFF {
-			n++
-		}
-	}
-	return n
 }
 
 // Key fails for keys that would disconnect the client.
@@ -156,6 +148,15 @@ func (e *Encoder) Named(reg key.Key, name string) {
 		return
 	}
 	e.VarInt(int32(id))
+}
+
+// Tag fails for tags that clients do not know, which would disconnect them.
+func (e *Encoder) Tag(reg, tag key.Key) {
+	if _, ok := e.codec.data.Tags[reg][tag]; !ok {
+		e.Fail(fmt.Errorf("%s has no tag %q", reg, tag))
+		return
+	}
+	e.Key(tag)
 }
 
 // Enum writes a neutral constant as the ordinal it has in this version.

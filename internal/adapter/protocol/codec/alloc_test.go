@@ -2,6 +2,7 @@ package codec
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
@@ -20,21 +21,27 @@ var hotMessages = []out.Message{
 	&out.SectionChange{X: 1, Y: 2, Z: 3, Cells: []out.Cell{{Index: 5, State: 1}, {Index: 9, State: 5474}}},
 	&out.EntityVelocity{ID: 300, Vel: geom.Vec3{X: 0.1, Y: -0.25, Z: 1.5}},
 	&out.KeepAlive{ID: 1},
+	&out.EntityData{ID: 300, Type: 103, Fields: []out.Field{{Index: 0, Value: int8(2)}, {Index: 1, Value: int32(300)}, {Index: 2, Value: plainText("x")}}},
+	&out.Bundle{Items: []out.Message{&out.HeldSlot{Slot: 1}, &out.EntityHead{ID: 300}}},
 }
 
-func TestHotMessagesDoNotAllocate(t *testing.T) {
+func TestMessagesDoNotAllocate(t *testing.T) {
 	c := small(t)
 	f, err := frame.NewFramer(1, 1, 256, func(int) *buf.Frame { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
-	packet, framed := make([]byte, 0, 256), make([]byte, 0, 256)
-	for _, m := range hotMessages {
+	packet, framed := make([]byte, 0, 1024), make([]byte, 0, 1024)
+	messages := slices.Clone(hotMessages)
+	for _, v := range outVectors {
+		messages = append(messages, v.message)
+	}
+	for _, m := range messages {
 		expectNoAllocs(t, fmt.Sprintf("%T", m), func() {
 			packet, _ = c.Append(packet[:0], m)
 			framed, _ = f.Append(0, framed[:0], packet)
 		})
-		if len(framed) < 3 {
+		if len(framed) < 2 {
 			t.Errorf("%T was not encoded", m)
 		}
 	}

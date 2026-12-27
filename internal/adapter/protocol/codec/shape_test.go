@@ -62,6 +62,7 @@ var componentVectors = []struct{ name, hex, persistent string }{
 	{"instrument", "05", `"minecraft:ponder_goat_horn"`},
 	{"instrument", "008e0540e00000438000000108000164", `{sound_event:"minecraft:entity.item.break",use_duration:7f,range:256f,durability_damage:1,description:"d"}`},
 	{"lodestone_tracker", "01136d696e6563726166743a6f766572776f726c64000000400000300201", `{target:{dimension:"minecraft:overworld",pos:[I;1,2,3]}}`},
+	{"fireworks", "c80100", `{flight_duration:-56b}`},
 	{"fireworks", "0201020100ff0000000100", `{flight_duration:2b,explosions:[{shape:"star",colors:[I;16711680],has_trail:1b}]}`},
 	{"profile", "0100112233445566778899aabbccddeeff055374657665010874657874757265730464673d3d010463326c6e00000000",
 		`{id:[I;1122867,1146447479,-2003195205,-857870593],name:"Steve",properties:[{name:"textures",value:"dg==",signature:"c2ln"}]}`},

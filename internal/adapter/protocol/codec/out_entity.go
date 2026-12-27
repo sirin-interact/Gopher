@@ -9,7 +9,7 @@ import (
 const maxAttributes = 128
 
 func addEntities(t *Table) {
-	Out(t, func(e *Encoder, m *out.AddEntity) {
+	Out(t, 774, func(e *Encoder, m *out.AddEntity) {
 		e.VarInt(m.ID)
 		e.UUID(m.UUID)
 		e.ID(entityTypes, m.Type)
@@ -20,9 +20,9 @@ func addEntities(t *Table) {
 		e.Angle(m.HeadYaw)
 		e.VarInt(m.Data)
 	}, "add_entity")
-	Out(t, func(e *Encoder, m *out.RemoveEntities) { e.VarInts(m.IDs) }, "remove_entities")
-	OutOf(t, entityMove, "move_entity_pos", "move_entity_pos_rot", "move_entity_rot")
-	Out(t, func(e *Encoder, m *out.EntitySync) {
+	Out(t, 774, func(e *Encoder, m *out.RemoveEntities) { e.VarInts(m.IDs) }, "remove_entities")
+	OutOf(t, 779, entityMove, "move_entity_pos", "move_entity_pos_rot", "move_entity_rot")
+	Out(t, 779, func(e *Encoder, m *out.EntitySync) {
 		e.VarInt(m.ID)
 		e.VarInt(linearPath)
 		e.Vec(m.Pos)
@@ -31,31 +31,32 @@ func addEntities(t *Table) {
 		e.F32(m.HeadYaw)
 		e.Bool(m.OnGround)
 	}, "entity_position_sync")
-	Out(t, func(e *Encoder, m *out.EntityHead) {
+	Out(t, 774, func(e *Encoder, m *out.EntityHead) {
 		e.VarInt(m.ID)
 		e.Angle(m.Yaw)
 	}, "rotate_head")
-	Out(t, func(e *Encoder, m *out.EntityVelocity) {
+	Out(t, 774, func(e *Encoder, m *out.EntityVelocity) {
 		e.VarInt(m.ID)
 		e.velocity(m.Vel)
 	}, "set_entity_motion")
-	Out(t, func(e *Encoder, m *out.EntityImpulse) {
+	t.Omit(774, &out.EntityImpulse{})
+	Out(t, 779, func(e *Encoder, m *out.EntityImpulse) {
 		e.VarInt(m.ID)
 		e.velocity(m.Vel)
 	}, "add_entity_motion")
-	Out(t, entityData, "set_entity_data")
-	Out(t, func(e *Encoder, m *out.EntityStatus) {
+	Out(t, 774, entityData, "set_entity_data")
+	Out(t, 774, func(e *Encoder, m *out.EntityStatus) {
 		e.I32(m.ID)
 		e.I8(m.Code)
 	}, "entity_event")
-	Out(t, equipment, "set_equipment")
-	Out(t, entityAttributes, "update_attributes")
-	Out(t, func(e *Encoder, m *out.Passengers) {
+	Out(t, 774, equipment, "set_equipment")
+	Out(t, 774, entityAttributes, "update_attributes")
+	Out(t, 774, func(e *Encoder, m *out.Passengers) {
 		e.VarInt(m.ID)
 		e.VarInts(m.Riders)
 	}, "set_passengers")
-	OutOf(t, animation, "animate", "swing_animation")
-	Out(t, func(e *Encoder, m *out.Hurt) {
+	OutOf(t, 777, animation, "animate", "swing_animation")
+	Out(t, 774, func(e *Encoder, m *out.Hurt) {
 		e.VarInt(m.ID)
 		e.ID(damageTypes, m.Type)
 		e.VarInt(m.Cause + 1)
@@ -64,18 +65,18 @@ func addEntities(t *Table) {
 			e.Vec(*m.At)
 		}
 	}, "damage_event")
-	Out(t, func(e *Encoder, m *out.Effect) {
+	Out(t, 774, func(e *Encoder, m *out.Effect) {
 		e.VarInt(m.ID)
 		e.ID(effects, m.Effect)
 		e.VarInt(m.Amplifier)
 		e.VarInt(m.Duration)
 		e.U8(m.Flags)
 	}, "update_mob_effect")
-	Out(t, func(e *Encoder, m *out.RemoveEffect) {
+	Out(t, 774, func(e *Encoder, m *out.RemoveEffect) {
 		e.VarInt(m.ID)
 		e.ID(effects, m.Effect)
 	}, "remove_mob_effect")
-	Out(t, func(e *Encoder, m *out.Pickup) {
+	Out(t, 774, func(e *Encoder, m *out.Pickup) {
 		e.VarInt(m.Item)
 		e.VarInt(m.By)
 		e.VarInt(m.Count)
@@ -168,11 +169,9 @@ func animation(e *Encoder, m *out.Animation) {
 		e.VarInt(int32(m.Code - out.SwingMain))
 		e.VarInt(swingWhack)
 		e.VarInt(swingDuration)
-	case out.WakeUp, out.CriticalHit, out.MagicCriticalHit:
+	default:
 		e.Packet(0)
 		e.VarInt(m.ID)
-		e.U8(m.Code - out.WakeUp)
-	default:
-		e.want("a known animation", m.Code)
+		e.U8(e.Ordinal(animations, m.Code))
 	}
 }

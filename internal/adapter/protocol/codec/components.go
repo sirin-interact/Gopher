@@ -1,9 +1,12 @@
 package codec
 
 import (
+	"slices"
+
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 const (
@@ -60,27 +63,27 @@ var (
 )
 
 func addComponents(t *Table) {
-	t.Component("custom_data", Compound)
-	t.Component("max_stack_size", VarInt)
-	t.Component("max_damage", VarInt)
-	t.Component("damage", VarInt)
-	t.Component("unbreakable", Unit)
-	t.Component("use_effects", Record(
+	t.Component(774, "custom_data", Compound)
+	t.Component(774, "max_stack_size", VarInt)
+	t.Component(774, "max_damage", VarInt)
+	t.Component(774, "damage", VarInt)
+	t.Component(774, "unbreakable", Unit)
+	t.Component(774, "use_effects", Record(
 		Def("can_sprint", Bool, int8(0)),
 		Def("interact_vibrations", Bool, int8(1)),
 		Def("speed_multiplier", Float, float32(0.2)),
 	))
-	t.Component("custom_name", Text)
-	t.Component("minimum_attack_charge", Float)
-	t.Component("damage_type", ID(damageTypes))
-	t.Component("item_name", Text)
-	t.Component("item_model", Identifier)
-	t.Component("lore", List(Text, 256))
-	t.Component("rarity", Names("common", "uncommon", "rare", "epic"))
-	t.Component("enchantments", enchantmentLevels)
-	t.Component("can_place_on", blockPredicates)
-	t.Component("can_break", blockPredicates)
-	t.Component("attribute_modifiers", List(Record(
+	t.Component(774, "custom_name", Text)
+	t.Component(774, "minimum_attack_charge", Float)
+	t.Component(775, "damage_type", ID(damageTypes))
+	t.Component(774, "item_name", Text)
+	t.Component(774, "item_model", Identifier)
+	t.Component(774, "lore", List(Text, 256))
+	t.Component(774, "rarity", Names("common", "uncommon", "rare", "epic"))
+	t.Component(774, "enchantments", enchantmentLevels)
+	t.Component(774, "can_place_on", blockPredicates)
+	t.Component(774, "can_break", blockPredicates)
+	t.Component(774, "attribute_modifiers", List(Record(
 		Req("type", ID(attributes)),
 		Req("id", Identifier),
 		Req("amount", Double),
@@ -88,40 +91,40 @@ func addComponents(t *Table) {
 		Def("slot", Names("any", "mainhand", "offhand", "hand", "feet", "legs", "chest", "head", "armor", "body", "saddle"), "any"),
 		Def("display", Shape{writeModifierDisplay, readModifierDisplay}, nbt.NewCompound().Put("type", "default")),
 	), 0))
-	t.Component("custom_model_data", Record(
+	t.Component(774, "custom_model_data", Record(
 		Def("floats", List(Float, 0), empty),
 		Def("flags", List(Bool, 0), empty),
 		Def("strings", List(String, 0), empty),
 		Def("colors", List(Color, 0), empty),
 	))
-	t.Component("tooltip_display", Record(
+	t.Component(779, "tooltip_display", Record(
 		Def("split_lines", Bool, int8(1)),
 		Def("hide_tooltip", Bool, int8(0)),
 		Def("hidden_components", List(ID(componentTypes), 0), empty),
 	))
-	t.Component("repair_cost", VarInt)
-	t.Component("creative_slot_lock", Transient(Unit))
-	t.Component("enchantment_glint_override", Bool)
-	t.Component("intangible_projectile", emptyNBT)
-	t.Component("food", Record(Req("nutrition", VarInt), Req("saturation", Float), Def("can_always_eat", Bool, int8(0))))
-	t.Component("consumable", Record(
+	t.Component(774, "repair_cost", VarInt)
+	t.Component(774, "creative_slot_lock", Transient(Unit))
+	t.Component(774, "enchantment_glint_override", Bool)
+	t.Component(774, "intangible_projectile", emptyNBT)
+	t.Component(774, "food", Record(Req("nutrition", VarInt), Req("saturation", Float), Def("can_always_eat", Bool, int8(0))))
+	t.Component(779, "consumable", Record(
 		Def("consume_seconds", Float, float32(1.6)),
 		Def("animation", Names("none", "eat", "drink", "block", "bow", "trident", "crossbow", "spyglass", "toot_horn", "brush", "bundle", "spear"), "eat"),
 		Opt("sound", Sound),
 		Def("has_consume_particles", Bool, int8(1)),
 		Def("on_consume_effects", consumeEffects, empty),
 	))
-	t.Component("use_remainder", Template)
-	t.Component("use_cooldown", Record(Req("seconds", Float), Opt("cooldown_group", Identifier)))
-	t.Component("damage_resistant", Record(Req("types", Set(damageTypes))))
-	t.Component("tool", Record(
+	t.Component(775, "use_remainder", Template)
+	t.Component(774, "use_cooldown", Record(Req("seconds", Float), Opt("cooldown_group", Identifier)))
+	t.Component(775, "damage_resistant", Record(Req("types", Set(damageTypes))))
+	t.Component(774, "tool", Record(
 		Req("rules", List(Record(Req("blocks", Set(blocks)), Opt("speed", Float), Opt("correct_for_drops", Bool)), 0)),
 		Def("default_mining_speed", Float, float32(1)),
 		Def("damage_per_block", VarInt, int32(1)),
 		Def("can_destroy_blocks_in_creative", Bool, int8(1)),
 	))
-	t.Component("weapon", Record(Def("item_damage_per_attack", VarInt, int32(1)), Def("disable_blocking_for_seconds", Float, float32(0))))
-	t.Component("attack_range", Record(
+	t.Component(774, "weapon", Record(Def("item_damage_per_attack", VarInt, int32(1)), Def("disable_blocking_for_seconds", Float, float32(0))))
+	t.Component(774, "attack_range", Record(
 		Def("min_reach", Float, float32(0)),
 		Def("max_reach", Float, float32(3)),
 		Def("min_creative_reach", Float, float32(0)),
@@ -129,8 +132,8 @@ func addComponents(t *Table) {
 		Def("hitbox_margin", Float, float32(0.3)),
 		Def("mob_factor", Float, float32(1)),
 	))
-	t.Component("enchantable", Record(Req("value", VarInt)))
-	t.Component("equippable", Record(
+	t.Component(774, "enchantable", Record(Req("value", Between(1, 1<<31-1))))
+	t.Component(779, "equippable", Record(
 		Req("slot", Names("mainhand", "feet", "legs", "chest", "head", "offhand", "body", "saddle")),
 		Opt("equip_sound", Sound),
 		Opt("asset_id", Identifier),
@@ -143,11 +146,11 @@ func addComponents(t *Table) {
 		Def("can_be_sheared", Bool, int8(0)),
 		Opt("shearing_sound", Sound),
 	))
-	t.Component("repairable", Record(Req("items", Set(items))))
-	t.Component("glider", Unit)
-	t.Component("tooltip_style", Identifier)
-	t.Component("death_protection", Record(Def("death_effects", consumeEffects, empty)))
-	t.Component("blocks_attacks", Record(
+	t.Component(774, "repairable", Record(Req("items", Set(items))))
+	t.Component(774, "glider", Unit)
+	t.Component(774, "tooltip_style", Identifier)
+	t.Component(777, "death_protection", Record(Def("death_effects", consumeEffects, empty)))
+	t.Component(775, "blocks_attacks", Record(
 		Def("block_delay_seconds", Float, float32(0)),
 		Def("disable_cooldown_scale", Float, float32(1)),
 		Def("damage_reductions", List(Record(
@@ -162,13 +165,13 @@ func addComponents(t *Table) {
 		Opt("block_sound", Sound),
 		Opt("disabled_sound", Sound),
 	))
-	t.Component("piercing_weapon", Record(
+	t.Component(774, "piercing_weapon", Record(
 		Def("deals_knockback", Bool, int8(1)),
 		Def("dismounts", Bool, int8(0)),
 		Opt("sound", Sound),
 		Opt("hit_sound", Sound),
 	))
-	t.Component("kinetic_weapon", Record(
+	t.Component(774, "kinetic_weapon", Record(
 		Def("contact_cooldown_ticks", VarInt, int32(10)),
 		Def("delay_ticks", VarInt, int32(0)),
 		Opt("dismount_conditions", weaponCondition),
@@ -179,120 +182,120 @@ func addComponents(t *Table) {
 		Opt("sound", Sound),
 		Opt("hit_sound", Sound),
 	))
-	t.Component("attack_animation", swing)
-	t.Component("interact_animation", swing)
-	t.Component("additional_trade_cost", Transient(VarInt))
-	t.Component("block_transformer", ID("minecraft:block_transformer"))
-	t.Component("villager_food", Record(Req("nutrition", VarInt)))
-	t.Component("dispense_behavior", NBT(ID("minecraft:dispense_behavior")))
-	t.Component("stored_enchantments", enchantmentLevels)
-	t.Component("dye", dyes)
-	t.Component("dyed_color", Color)
-	t.Component("map_id", VarInt)
-	t.Component("map_decorations", NBT(Map(String, Record(
+	t.Component(777, "attack_animation", swing)
+	t.Component(777, "interact_animation", swing)
+	t.Component(775, "additional_trade_cost", Transient(VarInt))
+	t.Component(777, "block_transformer", ID("minecraft:block_transformer"))
+	t.Component(777, "villager_food", Record(Req("nutrition", VarInt)))
+	t.Component(779, "dispense_behavior", NBT(ID("minecraft:dispense_behavior")))
+	t.Component(774, "stored_enchantments", enchantmentLevels)
+	t.Component(775, "dye", dyes)
+	t.Component(774, "dyed_color", Color)
+	t.Component(774, "map_id", VarInt)
+	t.Component(774, "map_decorations", NBT(Map(String, Record(
 		Req("type", ID("minecraft:map_decoration_type")), Req("x", Double), Req("z", Double), Req("rotation", Float)))))
-	t.Component("map_post_processing", Transient(Names("lock", "scale")))
-	t.Component("charged_projectiles", List(Template, 1024))
-	t.Component("bundle_contents", List(Template, 0))
-	t.Component("potion_contents", nameOr("potion", Record(
+	t.Component(774, "map_post_processing", Transient(Names("lock", "scale")))
+	t.Component(775, "charged_projectiles", List(Template, 1024))
+	t.Component(775, "bundle_contents", List(Template, 0))
+	t.Component(774, "potion_contents", nameOr("potion", Record(
 		Opt("potion", ID("minecraft:potion")),
 		Opt("custom_color", Int),
 		Def("custom_effects", List(effectInstance, 0), empty),
 		Opt("custom_name", String),
 	)))
-	t.Component("potion_duration_scale", Float)
-	t.Component("suspicious_stew_effects", List(Record(Req("id", ID(effects)), Def("duration", VarInt, int32(160))), 0))
-	t.Component("writable_book_content", Record(Def("pages", List(filterable(StringOf(1024)), 100), empty)))
-	t.Component("written_book_content", Record(
+	t.Component(774, "potion_duration_scale", Float)
+	t.Component(774, "suspicious_stew_effects", List(Record(Req("id", ID(effects)), Def("duration", VarInt, int32(160))), 0))
+	t.Component(774, "writable_book_content", Record(Def("pages", List(filterable(StringOf(1024)), 100), empty)))
+	t.Component(774, "written_book_content", Record(
 		Req("title", filterable(StringOf(32))),
 		Req("author", String),
 		Def("generation", Between(0, 3), int32(0)),
 		Def("pages", List(filterable(Text), 0), empty),
 		Def("resolved", Bool, int8(0)),
 	))
-	t.Component("trim", Record(Req("material", trimMaterial), Req("pattern", trimPattern)))
-	t.Component("debug_stick_state", NBT(Map(ID(blocks), String)))
-	t.Component("entity_data", typed(ID(entityTypes)))
-	t.Component("bucket_entity_data", Compound)
-	t.Component("block_entity_data", typed(ID(blockEntityTypes)))
-	t.Component("instrument", Holder("minecraft:instrument", Record(
+	t.Component(777, "trim", Record(Req("material", trimMaterial), Req("pattern", trimPattern)))
+	t.Component(774, "debug_stick_state", NBT(Shape{Write: checkProperties}))
+	t.Component(774, "entity_data", typed(ID(entityTypes)))
+	t.Component(774, "bucket_entity_data", Compound)
+	t.Component(774, "block_entity_data", typed(ID(blockEntityTypes)))
+	t.Component(777, "instrument", Holder("minecraft:instrument", Record(
 		Req("sound_event", Sound),
 		Req("use_duration", Float),
 		Req("range", Float),
 		Def("durability_damage", VarInt, int32(0)),
 		Req("description", Text),
 	)))
-	t.Component("provides_trim_material", trimMaterial)
-	t.Component("ominous_bottle_amplifier", VarInt)
-	t.Component("jukebox_playable", Holder("minecraft:jukebox_song", Record(
+	t.Component(777, "provides_trim_material", trimMaterial)
+	t.Component(774, "ominous_bottle_amplifier", VarInt)
+	t.Component(775, "jukebox_playable", Holder("minecraft:jukebox_song", Record(
 		Req("sound_event", Sound), Req("description", Text), Req("length_in_seconds", Float), Req("comparator_output", VarInt))))
-	t.Component("provides_banner_patterns", Set("minecraft:banner_pattern"))
-	t.Component("recipes", NBT(List(Identifier, 0)))
-	t.Component("lodestone_tracker", Record(
+	t.Component(775, "provides_banner_patterns", Set("minecraft:banner_pattern"))
+	t.Component(774, "recipes", NBT(List(Identifier, 0)))
+	t.Component(774, "lodestone_tracker", Record(
 		Opt("target", globalPosition),
 		Def("tracked", Bool, int8(1)),
 	))
-	t.Component("firework_explosion", fireworkExplosion)
-	t.Component("fireworks", Record(Def("flight_duration", UByte, int8(0)), Def("explosions", List(fireworkExplosion, 256), empty)))
-	t.Component("profile", profile)
-	t.Component("note_block_sound", Identifier)
-	t.Component("banner_patterns", List(Record(
+	t.Component(774, "firework_explosion", fireworkExplosion)
+	t.Component(774, "fireworks", Record(Def("flight_duration", UByte, int8(0)), Def("explosions", List(fireworkExplosion, 256), empty)))
+	t.Component(774, "profile", profile)
+	t.Component(774, "note_block_sound", Identifier)
+	t.Component(774, "banner_patterns", List(Record(
 		Req("pattern", Holder("minecraft:banner_pattern", Record(Req("asset_id", Identifier), Req("translation_key", String)))),
 		Req("color", dyes),
 	), 0))
-	t.Component("base_color", dyes)
-	t.Component("pot_decorations", Record(Opt("back", Template), Opt("left", Template), Opt("right", Template), Opt("front", Template)))
-	t.Component("container", Shape{writeContainer, readContainer})
-	t.Component("block_state", Map(String, String))
-	t.Component("bees", List(Record(Req("entity_data", typed(ID(entityTypes))), Req("ticks_in_hive", VarInt), Req("min_ticks_in_hive", VarInt)), 0))
-	t.Component("sulfur_cube_content", Template)
-	t.Component("lock", NBT(itemPredicate))
-	t.Component("container_loot", NBT(Record(Req("loot_table", Identifier), Def("seed", VarInt, int64(0)))))
-	t.Component("break_sound", Sound)
-	t.Component("compostable", Record(Req("layers", resolvable(Int))))
-	t.Component("cooking_fuel", Record(Req("burn_time", resolvable(Int)), Req("speed_multiplier", resolvable(Float))))
-	t.Component("brewing_fuel", Record(Req("uses", resolvable(Int)), Req("speed_multiplier", resolvable(Float))))
-	t.Component("mob_visibility", Record(Req("targeting_entity_types", Set(entityTypes)), Req("visibility", Float)))
-	t.Component("villager/variant", ID("minecraft:villager_type"))
-	t.Component("wolf/variant", ID("minecraft:wolf_variant"))
-	t.Component("wolf/sound_variant", ID("minecraft:wolf_sound_variant"))
-	t.Component("wolf/collar", dyes)
-	t.Component("fox/variant", Names("red", "snow"))
-	t.Component("salmon/size", Names("small", "medium", "large"))
-	t.Component("parrot/variant", Names("red_blue", "blue", "green", "yellow_blue", "gray"))
-	t.Component("tropical_fish/pattern", Codes("kob", map[string]int32{
+	t.Component(774, "base_color", dyes)
+	t.Component(777, "pot_decorations", Record(Opt("back", Template), Opt("left", Template), Opt("right", Template), Opt("front", Template)))
+	t.Component(775, "container", Shape{writeContainer, readContainer})
+	t.Component(774, "block_state", Map(String, String))
+	t.Component(774, "bees", List(Record(Req("entity_data", typed(ID(entityTypes))), Req("ticks_in_hive", VarInt), Req("min_ticks_in_hive", VarInt)), 0))
+	t.Component(776, "sulfur_cube_content", Template)
+	t.Component(774, "lock", NBT(itemPredicate))
+	t.Component(774, "container_loot", NBT(Record(Req("loot_table", Identifier), Def("seed", VarInt, int64(0)))))
+	t.Component(774, "break_sound", Sound)
+	t.Component(777, "compostable", Record(Req("layers", resolvable(Int))))
+	t.Component(777, "cooking_fuel", Record(Req("burn_time", resolvable(Int)), Req("speed_multiplier", resolvable(Float))))
+	t.Component(777, "brewing_fuel", Record(Req("uses", resolvable(Int)), Req("speed_multiplier", resolvable(Float))))
+	t.Component(777, "mob_visibility", Record(Req("targeting_entity_types", Set(entityTypes)), Req("visibility", Float)))
+	t.Component(774, "villager/variant", ID("minecraft:villager_type"))
+	t.Component(774, "wolf/variant", ID("minecraft:wolf_variant"))
+	t.Component(774, "wolf/sound_variant", ID("minecraft:wolf_sound_variant"))
+	t.Component(774, "wolf/collar", dyes)
+	t.Component(774, "fox/variant", Names("red", "snow"))
+	t.Component(774, "salmon/size", Names("small", "medium", "large"))
+	t.Component(774, "parrot/variant", Names("red_blue", "blue", "green", "yellow_blue", "gray"))
+	t.Component(774, "tropical_fish/pattern", Codes("kob", map[string]int32{
 		"kob": 0, "sunstreak": 256, "snooper": 512, "dasher": 768, "brinely": 1024, "spotty": 1280,
 		"flopper": 1, "stripey": 257, "glitter": 513, "blockfish": 769, "betty": 1025, "clayfish": 1281,
 	}))
-	t.Component("tropical_fish/base_color", dyes)
-	t.Component("tropical_fish/pattern_color", dyes)
-	t.Component("mooshroom/variant", Names("red", "brown"))
-	t.Component("rabbit/variant", Codes("brown", map[string]int32{
+	t.Component(774, "tropical_fish/base_color", dyes)
+	t.Component(774, "tropical_fish/pattern_color", dyes)
+	t.Component(774, "mooshroom/variant", Names("red", "brown"))
+	t.Component(774, "rabbit/variant", Codes("brown", map[string]int32{
 		"brown": 0, "white": 1, "black": 2, "white_splotched": 3, "gold": 4, "salt": 5, "evil": 99,
 	}))
-	t.Component("pig/variant", ID("minecraft:pig_variant"))
-	t.Component("pig/sound_variant", ID("minecraft:pig_sound_variant"))
-	t.Component("cow/variant", ID("minecraft:cow_variant"))
-	t.Component("cow/sound_variant", ID("minecraft:cow_sound_variant"))
-	t.Component("chicken/variant", ID("minecraft:chicken_variant"))
-	t.Component("chicken/sound_variant", ID("minecraft:chicken_sound_variant"))
-	t.Component("zombie_nautilus/variant", ID("minecraft:zombie_nautilus_variant"))
-	t.Component("frog/variant", ID("minecraft:frog_variant"))
-	t.Component("horse/variant", Names("white", "creamy", "chestnut", "brown", "black", "gray", "dark_brown"))
-	t.Component("painting/variant", Holder("minecraft:painting_variant", Record(
+	t.Component(774, "pig/variant", ID("minecraft:pig_variant"))
+	t.Component(775, "pig/sound_variant", ID("minecraft:pig_sound_variant"))
+	t.Component(774, "cow/variant", ID("minecraft:cow_variant"))
+	t.Component(775, "cow/sound_variant", ID("minecraft:cow_sound_variant"))
+	t.Component(775, "chicken/variant", ID("minecraft:chicken_variant"))
+	t.Component(775, "chicken/sound_variant", ID("minecraft:chicken_sound_variant"))
+	t.Component(775, "zombie_nautilus/variant", ID("minecraft:zombie_nautilus_variant"))
+	t.Component(774, "frog/variant", ID("minecraft:frog_variant"))
+	t.Component(774, "horse/variant", Names("white", "creamy", "chestnut", "brown", "black", "gray", "dark_brown"))
+	t.Component(774, "painting/variant", Holder("minecraft:painting_variant", Record(
 		Req("width", VarInt), Req("height", VarInt), Req("asset_id", Identifier), Opt("title", Text), Opt("author", Text))))
-	t.Component("llama/variant", Names("creamy", "white", "brown", "gray"))
-	t.Component("axolotl/variant", Names("lucy", "wild", "gold", "cyan", "blue"))
-	t.Component("cat/variant", ID("minecraft:cat_variant"))
-	t.Component("cat/sound_variant", ID("minecraft:cat_sound_variant"))
-	t.Component("cat/collar", dyes)
-	t.Component("sheep/color", dyes)
-	t.Component("shulker/color", dyes)
-	t.Component("provides_pottery_pattern", ID("minecraft:decorated_pot_pattern"))
-	t.Component("sign_text_front", signText)
-	t.Component("sign_text_back", signText)
-	t.Component("waxed", Unit)
-	t.Component("cushion/color", dyes)
+	t.Component(774, "llama/variant", Names("creamy", "white", "brown", "gray"))
+	t.Component(774, "axolotl/variant", Names("lucy", "wild", "gold", "cyan", "blue"))
+	t.Component(774, "cat/variant", ID("minecraft:cat_variant"))
+	t.Component(775, "cat/sound_variant", ID("minecraft:cat_sound_variant"))
+	t.Component(774, "cat/collar", dyes)
+	t.Component(774, "sheep/color", dyes)
+	t.Component(774, "shulker/color", dyes)
+	t.Component(777, "provides_pottery_pattern", ID("minecraft:decorated_pot_pattern"))
+	t.Component(777, "sign_text_front", signText)
+	t.Component(777, "sign_text_back", signText)
+	t.Component(777, "waxed", Unit)
+	t.Component(777, "cushion/color", dyes)
 }
 
 var globalPosition = Record(Req("dimension", Identifier), Req("pos", Position))
@@ -316,6 +319,21 @@ func nameOr(field string, record Shape) Shape {
 			record.Write(e, v)
 		},
 		record.Read,
+	}
+}
+
+// checkProperties accepts the name of one property for every block.
+func checkProperties(e *Encoder, v any) {
+	c, ok := v.(*nbt.Compound)
+	if !ok {
+		e.want("a compound", v)
+		return
+	}
+	for name, x := range c.All() {
+		id, ok := e.codec.lookup(blocks, name)
+		if !ok || !slices.ContainsFunc(e.codec.data.Blocks[id].Props, func(p registry.Property) bool { return x == p.Name }) {
+			e.want("a property of "+name, x)
+		}
 	}
 }
 
@@ -450,6 +468,7 @@ func readEffectDetails(d *Decoder, c *nbt.Compound) {
 		return
 	}
 	defer d.leave()
+	d.spend(compoundMemory)
 	if amplifier := d.VarInt(); amplifier != 0 {
 		c.Put("amplifier", int8(min(max(amplifier, 0), 255)))
 	}
@@ -502,6 +521,7 @@ func readContainer(d *Decoder) any {
 	slots := make([]any, 0, min(n, 32))
 	for i := 0; i < n && d.Err() == nil; i++ {
 		if d.Bool() {
+			d.spend(elementMemory + compoundMemory)
 			c := nbt.NewCompound().Put("slot", int32(i))
 			put(c, "item", Template.Read(d))
 			slots = append(slots, c)

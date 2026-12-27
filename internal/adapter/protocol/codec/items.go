@@ -223,6 +223,7 @@ func readTemplate(d *Decoder) any {
 	if name == air {
 		d.Failf("an empty stack inside another item")
 	}
+	d.spend(2 * compoundMemory)
 	c := nbt.NewCompound().Put("id", name)
 	if n := d.VarInt(); n < 1 {
 		d.Failf("item count %d", n)
