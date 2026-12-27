@@ -65,22 +65,20 @@ func Load(o Options) (*registry.Data, error) {
 	if err := s.checkFiles(files); err != nil {
 		return nil, fmt.Errorf("data bundle %s does not belong to version pack %s: %w", o.Bundle, o.Pack, err)
 	}
-	warn := func(err error) {
-		if o.Warn != nil {
-			o.Warn(err)
-		}
-	}
-	if err := s.addDatapacks(files, o.Datapacks, warn); err != nil {
-		return nil, err
-	}
 	var broken problems
 	d.Tags = resolveTags(files.tags, d.Reg, func(err error) { broken = append(broken, err) })
-	if len(o.Datapacks) > 0 {
-		for _, err := range broken {
-			warn(err)
-		}
-	} else if len(broken) > 0 {
+	if len(broken) > 0 {
 		return nil, fmt.Errorf("data bundle %s: %w", o.Bundle, errors.Join(broken...))
+	}
+	if len(o.Datapacks) > 0 {
+		warn := o.Warn
+		if warn == nil {
+			warn = func(error) {}
+		}
+		if err := s.addDatapacks(files, o.Datapacks, warn); err != nil {
+			return nil, err
+		}
+		d.Tags = resolveTags(files.tags, d.Reg, warn)
 	}
 	files.seal()
 	d.Files, d.Dir = files.read, files.list

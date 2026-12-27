@@ -250,3 +250,25 @@ func TestTagFilesAreMerged(t *testing.T) {
 	equal(t, "replaced", merged(first, third), `{"values":["c:three"]}`)
 	equal(t, "replaced and extended", merged(first, third, second), `{"values":["c:three","b:two","a:one"]}`)
 }
+
+func TestDatapacksDoNotExcuseBrokenVanillaTags(t *testing.T) {
+	bundle := smallBundle()
+	bundle["data/minecraft/tags/block/x.json"] = `{"values":["minecraft:nope"]}`
+	o := writeOptions(t, smallPack().encode(), encodeBundle(bundle))
+	o.Datapacks = []Datapack{datapack(nil)}
+	_, err := Load(o)
+	wantError(t, err, "v.gvpd", "minecraft:nope")
+}
+
+func TestDatapackRulesWithoutEffectAreReported(t *testing.T) {
+	d, warnings, err := loadWith(t, datapack(map[string]string{
+		"data/minecraft/block_transformer/axe.json": `["other"]`,
+		"data/a/block_transformer/saw.json":         `["other"]`,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "warnings", warnings, "datapack test: 2 files of block_transformer do not change the rules of the server\n")
+	equal(t, "transformers", len(d.Reg["minecraft:block_transformer"].Keys), 2)
+	equal(t, "transforms", len(d.Transforms), 2)
+}

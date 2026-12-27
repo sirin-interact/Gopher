@@ -127,6 +127,11 @@ func (o *overlay) applies(v formatVersion) bool {
 	return o.Formats != nil && o.Formats.min <= v.major && v.major <= o.Formats.max
 }
 
+// ruleDirs hold files that the rule tables were extracted from. Changed files do not reach those tables.
+var ruleDirs = []string{
+	"block_sound_set/", "block_transformer/", "context_float_provider/cooking/", "context_int_provider/compostable/", "context_int_provider/cooking/", "dispense_behavior/",
+}
+
 // addDatapacks lays the datapacks over the vanilla files. Entries they add to registries get ids after the vanilla ones,
 // because the component data of the pack refers to vanilla ids.
 func (s *static) addDatapacks(files *fileSet, packs []Datapack, warn func(error)) error {
@@ -146,6 +151,17 @@ func (s *static) addDatapacks(files *fileSet, packs []Datapack, warn func(error)
 		docs, err := readDatapack(p.FS, &meta, s.packFormat, report)
 		if err != nil {
 			return fmt.Errorf("datapack %s: %w", p.Name, err)
+		}
+		for _, dir := range ruleDirs {
+			n := 0
+			for name := range docs {
+				if _, rest := splitPath(name); strings.HasPrefix(rest, dir) {
+					n++
+				}
+			}
+			if n > 0 {
+				report(fmt.Errorf("%d files of %s do not change the rules of the server", n, strings.TrimSuffix(dir, "/")))
+			}
 		}
 		for name, doc := range docs {
 			if isTag(name) {
