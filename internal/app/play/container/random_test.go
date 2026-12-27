@@ -32,6 +32,7 @@ type room struct {
 	kinds   []item.Stack
 	stock   map[key.Key][][]item.Stack // contents that make something, by menu
 	nested  bool                       // a listener or a drop does something in the middle of an action
+	modes   bool                       // players are now and then creative or spectators
 	busy    bool
 	used    bool // a station may have used something up
 	taken   []item.Stack
@@ -70,7 +71,7 @@ func (g *room) interrupt(p *tester) {
 		return
 	}
 	g.busy = true
-	switch g.r.IntN(6) {
+	switch g.r.IntN(7) {
 	case 0:
 		p.Close(ByPlugin)
 	case 1:
@@ -91,6 +92,10 @@ func (g *room) interrupt(p *tester) {
 			x, y := a.Get(), b.Get()
 			a.Inv.Set(a.Index, y)
 			b.Inv.Set(b.Index, x)
+		}
+	case 6:
+		if w := p.Window(); w != p.own {
+			p.Open(w, text.Plain("again"))
 		}
 	}
 	g.busy = false
@@ -225,6 +230,14 @@ func (g *room) click(p *tester) {
 func (g *room) step() string {
 	p := g.players[g.r.IntN(len(g.players))]
 	button := int32(g.r.IntN(6)) - 1
+	if g.modes {
+		p.creative, p.spectator = g.r.IntN(3) == 0, g.r.IntN(20) == 0
+		if p.creative && p.Window() == p.own && g.r.IntN(10) == 0 {
+			slot, x := 1+g.r.IntN(ownOff), g.stack()
+			p.show(slot, x)
+			p.Screen.Creative(in.CreativeSlot{Slot: int16(slot), Item: x})
+		}
+	}
 	switch n := g.r.IntN(100); {
 	case n < 70:
 		g.click(p)
@@ -252,7 +265,7 @@ func (g *room) step() string {
 		effects := len(g.book.Items.Data.Reg["minecraft:mob_effect"].Keys)
 		p.ChooseEffects(in.Beacon{Primary: registry.ID(g.r.IntN(effects+1) - 1), Secondary: registry.ID(g.r.IntN(effects+1) - 1)})
 		return "effects"
-	case n < 92:
+	case n < 92 && !p.spectator:
 		p.held = g.r.IntN(inventory.HotbarSize)
 		all := g.r.IntN(2) == 0
 		if have := &p.inv[p.held]; all {
@@ -519,7 +532,7 @@ func TestPackRandomPlay(t *testing.T) {
 			kinds = append(kinds, p.with(p.of("potion", 1), c.Types.PotionContents, data))
 		}
 		g := newRoom(p.t, r, p.book, kinds)
-		g.nested, g.stock = true, supplies(p)
+		g.nested, g.modes, g.stock = true, true, supplies(p)
 		g.trader.Offers = []item.Offer{{First: p.of("emerald", 1), Result: p.of("bread", 6), MaxUses: 16, XP: 1, PriceFactor: 0.05}}
 		for n := range 4000 {
 			if n%200 == 0 {
@@ -586,6 +599,7 @@ func TestOddComponents(t *testing.T) {
 	for seed := range uint64(10) {
 		r := rand.New(rand.NewPCG(seed, 77))
 		g := testRoom(t, r)
+		g.modes = true
 		c := g.book.Items
 		types := c.Data.Reg["minecraft:data_component_type"].Keys
 		spoil := func(s item.Stack) item.Stack {

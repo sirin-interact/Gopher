@@ -119,6 +119,16 @@ func TestFurnaceProgress(t *testing.T) {
 		t.Errorf("a wet sponge leaves %+v", f.Slots.All())
 	}
 
+	f = NewFurnace(p.book, recipe.Furnace)
+	var spilled item.Stack
+	f.Spill = func(s item.Stack) { spilled = s }
+	f.Slots.Set(furnaceInput, p.of("raw_iron", 1))
+	f.Slots.Set(furnaceFuel, p.with(p.of("lava_bucket", 1), p.c.Types.MaxStackSize, int32(4)).WithCount(3))
+	f.Tick()
+	if spilled != p.of("bucket", 1) || f.Slots.Get(furnaceFuel).Count != 2 {
+		t.Errorf("a stack of lava buckets spills %+v and leaves %+v", spilled, f.Slots.Get(furnaceFuel))
+	}
+
 	blast := NewFurnace(p.book, recipe.BlastFurnace)
 	blast.Slots.Set(furnaceInput, p.of("raw_iron", 9))
 	blast.Slots.Set(furnaceFuel, p.of("coal", 1))

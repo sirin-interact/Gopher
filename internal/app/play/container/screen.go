@@ -23,7 +23,7 @@ type Player interface {
 	Drop(item.Stack) // thrown on the ground in front of the player
 	Held() int       // selected hotbar slot
 	Creative() bool
-	Spectator() bool
+	Spectator() bool // or dead: may not touch anything
 	Levels() int32
 	AddLevels(n int32)   // negative to spend
 	Reward(points int32) // experience orbs next to the player
@@ -201,6 +201,8 @@ func (s *Screen) Click(m in.Click) {
 	}
 	if s.Window() != w {
 		s.release(w) // what the click still put on the cursor after the window was closed
+	}
+	if !s.shows(w, m.Container) {
 		s.undo(&m)
 		return
 	}
@@ -240,7 +242,7 @@ func (s *Screen) allowed(w *Window, c *inventory.Click) bool {
 		w.Reset()
 		*c = one
 	}
-	ok := true
+	ok, id := true, w.id
 	if d, several := w.Spreads(*c); several {
 		ok = s.listener.Dragging(w, d)
 	} else if c.Mode != inventory.Drag {
@@ -249,8 +251,11 @@ func (s *Screen) allowed(w *Window, c *inventory.Click) bool {
 	if !ok {
 		w.Reset()
 	}
-	return ok && s.Window() == w && w.valid()
+	return ok && s.shows(w, id) && w.valid()
 }
+
+// shows is false when the window was closed, even if it was opened again.
+func (s *Screen) shows(w *Window, id int32) bool { return s.Window() == w && w.id == id }
 
 // Button presses a button of the window, such as an offer of the enchanting table.
 func (s *Screen) Button(m in.ContainerButton) {

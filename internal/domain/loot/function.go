@@ -308,7 +308,7 @@ func (p *parser) stewEffect(n datafile.Node) modifier {
 		added := nbt.NewCompound().Put("id", e.name).Put("duration", ticks)
 		list := &nbt.List{}
 		if old, _ := c.Get(s, c.Types.SuspiciousStewEffects); old != nil {
-			if l, ok := old.(*nbt.List); ok {
+			if l, ok := old.(*nbt.List); ok && l.Kind == nbt.CompoundKind {
 				list = l.Clone()
 			}
 		}

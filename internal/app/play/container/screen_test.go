@@ -363,6 +363,21 @@ func TestListenerChangesWindows(t *testing.T) {
 	}
 }
 
+func TestClickIsNotForTheNextWindow(t *testing.T) {
+	p, j := newJudged(t)
+	v, w := p.chest(Station{})
+	v.Set(0, p.of("coal", 9))
+	p.open(w)
+	j.clicking = func(*Window, inventory.Click, inventory.Action) bool {
+		p.Open(w, text.Plain("again"))
+		return true
+	}
+	p.click(0, 0, in.QuickMove)
+	if v.Get(0).Count != 9 || p.Window() != w {
+		t.Errorf("a click reached the window after it was opened again: %+v", v.Get(0))
+	}
+}
+
 // Dropping an item can fire an event in the middle of a click, and a plugin may close the window there.
 func TestCloseDuringCraft(t *testing.T) {
 	p := newTest(t)
