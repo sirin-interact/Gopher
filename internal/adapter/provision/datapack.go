@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 )
@@ -16,7 +15,6 @@ import (
 const (
 	datapackMagic   = "GVPD"
 	datapackVersion = 1
-	datapackHeader  = 12
 )
 
 // writeDatapack bundles the server's data and language files with documents of our own into one uncompressed file.
@@ -78,33 +76,4 @@ func readDatapack(jarPath string) (map[string][]byte, error) {
 		return nil, fmt.Errorf("%s has no data files", jarPath)
 	}
 	return files, nil
-}
-
-func checkDatapack(path string) error {
-	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return err
-	}
-	header := make([]byte, datapackHeader)
-	if _, err := io.ReadFull(f, header); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	le := binary.LittleEndian
-	if string(header[:4]) != datapackMagic || le.Uint32(header[4:]) != datapackVersion {
-		return fmt.Errorf("%s: not a datapack bundle", path)
-	}
-	end := make([]byte, 8)
-	indexSize := datapackHeader + 8*(int64(le.Uint32(header[8:]))+1)
-	if _, err := f.ReadAt(end, indexSize-int64(len(end))); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	if want := indexSize + int64(le.Uint32(end)) + int64(le.Uint32(end[4:])); info.Size() != want {
-		return fmt.Errorf("%s: %d bytes instead of %d", path, info.Size(), want)
-	}
-	return nil
 }

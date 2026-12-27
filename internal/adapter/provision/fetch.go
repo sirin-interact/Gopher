@@ -19,6 +19,7 @@ const (
 	maxMismatches   = 2
 	stallTimeout    = 30 * time.Second
 	progressEvery   = 5 * time.Second
+	minProgress     = 1 << 20
 	maxDocumentSize = 32 << 20
 )
 
@@ -41,19 +42,17 @@ type fetcher struct {
 	stallTimeout time.Duration
 }
 
-func defaultClient() *http.Client {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.ResponseHeaderTimeout = stallTimeout
-	return &http.Client{Transport: transport}
-}
-
-// retry repeats work after errors that may pass. Wrong content gets one more try, because proxies do break files.
-func (f *fetcher) retry(ctx context.Context, url string, work func(context.Context) error) error {
+// retry repeats work after errors that may pass and counts anew when work got further than before.
+// Wrong content gets one more try, because proxies do break files.
+func (f *fetcher) retry(ctx context.Context, url string, work func() (further bool, err error)) error {
 	delay, mismatches := f.retryDelay, 0
 	for attempt := 1; ; attempt++ {
-		err := work(ctx)
+		further, err := work()
 		if err == nil {
 			return nil
+		}
+		if further {
+			delay, attempt = f.retryDelay, 1
 		}
 		if errors.Is(err, errContent) {
 			mismatches++
@@ -80,23 +79,28 @@ func (f *fetcher) download(ctx context.Context, url, path string, want digest) e
 		return err
 	}
 	defer out.Close()
-	return f.retry(ctx, url, func(ctx context.Context) error {
+	longest := int64(0)
+	return f.retry(ctx, url, func() (further bool, err error) {
 		have, err := out.Seek(0, io.SeekEnd)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if have < want.size {
 			if err := f.receive(ctx, url, out, have, want.size); err != nil {
-				return err
+				end, seekErr := out.Seek(0, io.SeekEnd)
+				if further = seekErr == nil && end >= longest+minProgress; further {
+					longest = end
+				}
+				return further, err
 			}
 		}
 		if _, err := out.Seek(0, io.SeekStart); err != nil {
-			return err
+			return false, err
 		}
 		if err := want.check(out); err != nil {
-			return errors.Join(err, out.Truncate(0))
+			return false, errors.Join(err, out.Truncate(0))
 		}
-		return out.Sync()
+		return false, out.Sync()
 	})
 }
 
@@ -119,25 +123,38 @@ func (f *fetcher) receive(ctx context.Context, url string, out *os.File, have, s
 }
 
 func (f *fetcher) document(ctx context.Context, url string, want digest, v any) error {
-	return f.retry(ctx, url, func(ctx context.Context) error {
+	return f.retry(ctx, url, func() (bool, error) {
 		var text []byte
 		err := f.get(ctx, url, 0, func(body io.Reader, _ bool) (err error) {
 			text, err = io.ReadAll(io.LimitReader(body, maxDocumentSize))
 			return err
 		})
 		if err != nil {
-			return err
+			return false, err
 		}
 		if err := want.check(bytes.NewReader(text)); err != nil {
-			return err
+			return false, err
 		}
-		return json.Unmarshal(text, v)
+		return false, json.Unmarshal(text, v)
 	})
 }
 
+// get gives up when nothing arrives for the stall timeout, headers included.
 func (f *fetcher) get(ctx context.Context, url string, offset int64, use func(body io.Reader, resumed bool) error) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
+	stall := time.AfterFunc(f.stallTimeout, func() { cancel(errStalled) })
+	defer stall.Stop()
+	err := f.exchange(ctx, url, offset, func(response *http.Response) error {
+		return use(&watchedReader{response.Body, stall, f.stallTimeout}, response.StatusCode == http.StatusPartialContent)
+	})
+	if err != nil && errors.Is(context.Cause(ctx), errStalled) {
+		return errStalled
+	}
+	return err
+}
+
+func (f *fetcher) exchange(ctx context.Context, url string, offset int64, use func(*http.Response) error) error {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
@@ -154,13 +171,7 @@ func (f *fetcher) get(ctx context.Context, url string, offset int64, use func(bo
 	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusPartialContent {
 		return statusError(response.StatusCode)
 	}
-	stall := time.AfterFunc(f.stallTimeout, func() { cancel(errStalled) })
-	defer stall.Stop()
-	err = use(&watchedReader{response.Body, stall, f.stallTimeout}, response.StatusCode == http.StatusPartialContent)
-	if err != nil && errors.Is(context.Cause(ctx), errStalled) {
-		return errStalled
-	}
-	return err
+	return use(response)
 }
 
 type watchedReader struct {

@@ -17,7 +17,14 @@ var errContent = errors.New("unexpected content")
 
 func (d digest) check(r io.Reader) error {
 	short, long := sha1.New(), sha256.New()
-	size, err := io.Copy(io.MultiWriter(short, long), r)
+	sums := []io.Writer{io.Discard}
+	if d.sha1 != "" {
+		sums = append(sums, short)
+	}
+	if d.sha256 != "" {
+		sums = append(sums, long)
+	}
+	size, err := io.Copy(io.MultiWriter(sums...), r)
 	if err != nil {
 		return err
 	}

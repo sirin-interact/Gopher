@@ -16,7 +16,7 @@ import (
 )
 
 func testFetcher() *fetcher {
-	return &fetcher{client: http.DefaultClient, log: slog.New(slog.DiscardHandler), retryDelay: time.Millisecond, stallTimeout: 200 * time.Millisecond}
+	return &fetcher{client: http.DefaultClient, log: slog.New(slog.DiscardHandler), retryDelay: time.Millisecond, stallTimeout: time.Minute}
 }
 
 func TestDownload(t *testing.T) {
@@ -60,15 +60,6 @@ func TestDownload(t *testing.T) {
 				_, _ = w.Write(body)
 			}
 		}, true, 3, nil},
-		{"stalled at first", func(n int, w http.ResponseWriter, r *http.Request) {
-			if n == 1 {
-				cut(w, 0, half)
-				_ = http.NewResponseController(w).Flush()
-				<-r.Context().Done()
-			} else {
-				http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
-			}
-		}, true, 2, nil},
 		{"broken once by a proxy", func(n int, w http.ResponseWriter, _ *http.Request) {
 			if n == 1 {
 				_, _ = w.Write(altered)
@@ -106,6 +97,64 @@ func TestDownload(t *testing.T) {
 	}
 }
 
+// TestDownloadOverABadLine breaks every transfer after a while, which must not matter as long as the file grows.
+func TestDownloadOverABadLine(t *testing.T) {
+	const piece = 3 << 19
+	body := bytes.Repeat([]byte("0123456789abcdef"), 10*piece/16)
+	for name, ranges := range map[string]bool{"with ranges": true, "without ranges": false} {
+		t.Run(name, func(t *testing.T) {
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				from := 0
+				if _, err := fmt.Sscanf(r.Header.Get("Range"), "bytes=%d-", &from); err == nil && ranges {
+					w.Header().Set("Content-Length", fmt.Sprint(len(body)-from))
+					w.WriteHeader(http.StatusPartialContent)
+				} else {
+					from = 0
+					w.Header().Set("Content-Length", fmt.Sprint(len(body)))
+				}
+				_, _ = w.Write(body[from:min(from+piece, len(body))])
+			}))
+			defer server.Close()
+			err := testFetcher().download(t.Context(), server.URL, filepath.Join(t.TempDir(), "file"), digestOf(body))
+			if ranges && (err != nil || calls != 10) {
+				t.Errorf("%d calls, error %v", calls, err)
+			}
+			if !ranges && (err == nil || calls != maxAttempts) {
+				t.Errorf("%d calls without progress, error %v", calls, err)
+			}
+		})
+	}
+}
+
+func TestStalledTransfersAreRepeated(t *testing.T) {
+	body := bytes.Repeat([]byte("0123456789abcdef"), 8192)
+	for name, headers := range map[string]bool{"no answer": false, "no body": true} {
+		t.Run(name, func(t *testing.T) {
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if calls++; calls > 1 {
+					http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
+					return
+				}
+				if headers {
+					w.Header().Set("Content-Length", fmt.Sprint(len(body)))
+					_, _ = w.Write(body[:len(body)/2])
+					_ = http.NewResponseController(w).Flush()
+				}
+				<-r.Context().Done()
+			}))
+			defer server.Close()
+			f := testFetcher()
+			f.stallTimeout = time.Second
+			if err := f.download(t.Context(), server.URL, filepath.Join(t.TempDir(), "file"), digestOf(body)); err != nil || calls < 2 {
+				t.Errorf("%d calls, error %v", calls, err)
+			}
+		})
+	}
+}
+
 func TestDownloadStopsWhenCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -113,9 +162,7 @@ func TestDownloadStopsWhenCancelled(t *testing.T) {
 		<-r.Context().Done()
 	}))
 	defer server.Close()
-	f := testFetcher()
-	f.stallTimeout = time.Minute
-	if err := f.download(ctx, server.URL, filepath.Join(t.TempDir(), "file"), digest{size: 10}); !errors.Is(err, context.Canceled) {
+	if err := testFetcher().download(ctx, server.URL, filepath.Join(t.TempDir(), "file"), digest{size: 10}); !errors.Is(err, context.Canceled) {
 		t.Errorf("got %v", err)
 	}
 }

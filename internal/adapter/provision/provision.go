@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,7 +23,12 @@ var ErrEULA = errors.New("the Minecraft EULA is not accepted")
 // ErrOffline means that something is missing and offline mode forbids fetching it.
 var ErrOffline = errors.New("offline mode")
 
-const eulaURL = "https://aka.ms/MinecraftEULA"
+const (
+	eulaURL = "https://aka.ms/MinecraftEULA"
+	// packLifetime is how long an unused pack stays, because another build of Gopher may share the cache.
+	packLifetime = 30 * 24 * time.Hour
+	sumSuffix    = ".sha256"
+)
 
 // Options say where to work and what is allowed.
 type Options struct {
@@ -32,7 +38,7 @@ type Options struct {
 	EULAAccepted bool   // the operator has accepted the Minecraft EULA; nothing is fetched from Mojang otherwise
 	Offline      bool   // never use the network
 	Log          *slog.Logger
-	Client       *http.Client // default: a client that honours the proxy variables
+	Client       *http.Client // default: http.DefaultClient, which honours the proxy variables
 	ManifestURL  string       // default: Mojang's version manifest
 }
 
@@ -65,7 +71,7 @@ func New(options Options) (*Provisioner, error) {
 		options.Log = slog.New(slog.DiscardHandler)
 	}
 	if options.Client == nil {
-		options.Client = defaultClient()
+		options.Client = http.DefaultClient
 	}
 	if options.ManifestURL == "" {
 		options.ManifestURL = mojangManifest
@@ -96,6 +102,7 @@ func (p *Provisioner) Pack(ctx context.Context, version string) (Pack, error) {
 	base := filepath.Join(p.options.CacheDir, "packs", fmt.Sprintf("%s-%.12s-%s", version, rel.inner, id))
 	pack := Pack{Static: base + ".gvp", Datapack: base + ".gvpd"}
 	if pack.check() == nil {
+		pack.touch()
 		return pack, nil
 	}
 	err = p.locked(ctx, func(scratch string) error {
@@ -116,7 +123,8 @@ func (p *Provisioner) ServerJars(ctx context.Context, version string) ([]string,
 	if err != nil {
 		return nil, err
 	}
-	if jars, err := openServer(p.serverDir(rel)); err == nil {
+	dir := p.serverDir(rel)
+	if jars, err := openServer(dir); err == nil && checkFolder(dir) == nil {
 		return jars, nil
 	}
 	var jars []string
@@ -130,11 +138,32 @@ func (p *Provisioner) ServerJars(ctx context.Context, version string) ([]string,
 	return jars, nil
 }
 
+func (k Pack) files() []string { return []string{k.Static, k.Datapack, k.Datapack + sumSuffix} }
+
 func (k Pack) check() error {
 	if _, err := openPack(k.Static); err != nil {
 		return err
 	}
-	return checkDatapack(k.Datapack)
+	return k.checkDatapack()
+}
+
+func (k Pack) checkDatapack() error {
+	sum, err := os.ReadFile(k.Datapack + sumSuffix)
+	if err != nil {
+		return err
+	}
+	if len(sum) != 64 {
+		return fmt.Errorf("%s%s: not a checksum", k.Datapack, sumSuffix)
+	}
+	return digest{sha256: string(sum)}.checkFile(k.Datapack)
+}
+
+// touch marks the pack as used. That fails in a read-only cache, where nobody removes packs either.
+func (k Pack) touch() {
+	now := time.Now()
+	for _, path := range k.files() {
+		_ = os.Chtimes(path, now, now)
+	}
 }
 
 func (p *Provisioner) locked(ctx context.Context, work func(scratch string) error) error {
@@ -147,9 +176,9 @@ func (p *Provisioner) locked(ctx context.Context, work func(scratch string) erro
 	defer release()
 	scratchRoot := filepath.Join(p.options.CacheDir, "tmp")
 	if held {
-		// Only a killed process can have left something here while we hold the lock.
+		// Only a killed process can have left something here while we hold the lock. Its Java may still keep files open.
 		if err := os.RemoveAll(scratchRoot); err != nil {
-			return fmt.Errorf("clean cache: %w", err)
+			p.options.Log.Warn("Cannot remove temporary files", "error", err)
 		}
 	}
 	if err := os.MkdirAll(scratchRoot, 0o755); err != nil {
@@ -195,7 +224,18 @@ func (p *Provisioner) build(ctx context.Context, rel release, id string, pack Pa
 	if err := writeDatapack(jars[0], extracted.pairs("document", "path", "json"), datapack); err != nil {
 		return err
 	}
-	if err := place(datapack, pack.Datapack, func() error { return checkDatapack(pack.Datapack) }); err != nil {
+	sum, err := hashFile(datapack)
+	if err != nil {
+		return err
+	}
+	if err := writeFile(datapack+sumSuffix, strings.NewReader(sum)); err != nil {
+		return err
+	}
+	same := digest{sha256: sum}
+	if err := place(datapack, pack.Datapack, func() error { return same.checkFile(pack.Datapack) }); err != nil {
+		return err
+	}
+	if err := place(datapack+sumSuffix, pack.Datapack+sumSuffix, pack.checkDatapack); err != nil {
 		return err
 	}
 	if err := place(static, pack.Static, pack.check); err != nil {
@@ -205,17 +245,24 @@ func (p *Provisioner) build(ctx context.Context, rel release, id string, pack Pa
 	return nil
 }
 
-// removeOldPacks deletes packs of the same version that another build of Gopher made.
+// removeOldPacks deletes packs of the same version that nobody has used for a long time.
 func (p *Provisioner) removeOldPacks(version string, keep Pack) {
-	old, err := filepath.Glob(filepath.Join(filepath.Dir(keep.Static), version+"-*-*.gvp*"))
+	dir := filepath.Dir(keep.Static)
+	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return
+		p.options.Log.Warn("Cannot look for old packs", "error", err)
 	}
-	for _, path := range old {
-		if path != keep.Static && path != keep.Datapack {
-			if err := os.Remove(path); err != nil {
-				p.options.Log.Warn("Cannot remove an old pack", "error", err)
-			}
+	for _, entry := range entries {
+		path := filepath.Join(dir, entry.Name())
+		if !strings.HasPrefix(entry.Name(), version+"-") || slices.Contains(keep.files(), path) {
+			continue
+		}
+		info, err := entry.Info()
+		if err == nil && time.Since(info.ModTime()) > packLifetime {
+			err = os.Remove(path)
+		}
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			p.options.Log.Warn("Cannot remove an old pack", "error", err)
 		}
 	}
 }
@@ -231,6 +278,9 @@ func (p *Provisioner) serverDir(rel release) string {
 // server unpacks the server when needed. The caller holds the lock.
 func (p *Provisioner) server(ctx context.Context, rel release, scratch string) ([]string, error) {
 	dir := p.serverDir(rel)
+	if err := checkFolder(dir); err != nil {
+		return nil, err
+	}
 	jars, err := openServer(dir)
 	if err == nil {
 		return jars, nil
@@ -287,8 +337,11 @@ func (p *Provisioner) obtain(ctx context.Context, rel release, kind, name string
 	}
 	p.options.Log.Info(fmt.Sprintf("Downloading Minecraft %s from Mojang (%s, %d MB)", rel.version, kind, want.size>>20))
 	url, err := p.fetcher.locate(ctx, p.options.ManifestURL, rel.version, kind, want)
+	if err == nil {
+		err = p.fetcher.download(ctx, url, path, want)
+	}
 	if err != nil {
 		return "", fmt.Errorf("%w\nWithout internet access, copy the file to %s (sha1 %s)", err, local, want.sha1)
 	}
-	return path, p.fetcher.download(ctx, url, path, want)
+	return path, nil
 }

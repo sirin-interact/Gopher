@@ -87,6 +87,23 @@ func extract(ctx context.Context, java Java, classes fs.FS, id string, classPath
 	return nil
 }
 
+// checkFolder refuses folders that Java's class loaders cannot open files in.
+func checkFolder(path string) error {
+	culprit := ""
+	if strings.Contains(filepath.ToSlash(path)+"/", "!/") {
+		culprit = "!"
+	}
+	for _, r := range path {
+		if r > 0xffff {
+			culprit = string(r)
+		}
+	}
+	if culprit != "" {
+		return fmt.Errorf("the path %s contains %q, which Java cannot handle; please rename the folder", path, culprit)
+	}
+	return nil
+}
+
 // extractorArguments uses relative paths: Windows limits the length, and the JVM cannot decode every character of absolute ones.
 func extractorArguments(java Java, dir string, classPath []string, out, id string) ([]string, error) {
 	relative := func(path string) string {

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
+	"time"
 )
 
 func countRuns(t *testing.T) (runs func() int) {
@@ -80,6 +82,7 @@ func TestPackRebuildsDamagedFiles(t *testing.T) {
 	damages := map[string]func(){
 		"flipped bit":        func() { overwrite(t, pack.Static, 40) },
 		"truncated datapack": func() { truncate(t, pack.Datapack) },
+		"altered datapack":   func() { overwrite(t, pack.Datapack, 200) },
 		"altered server":     func() { overwrite(t, filepath.Join(p.serverDir(rel), serverJarName), 10); truncate(t, pack.Static) },
 	}
 	want := 1
@@ -179,12 +182,15 @@ func TestWrongServerIsRejected(t *testing.T) {
 	altered[len(altered)/2] ^= 1
 	for name, c := range map[string]struct {
 		files map[string][]byte
+		down  bool
 		want  string
 	}{
-		"replaced at Mojang": {map[string][]byte{"server": altered}, "publishes another server"},
-		"not listed":         {map[string][]byte{"client": bundle}, "lists no server"},
+		"replaced at Mojang": {map[string][]byte{"server": altered}, false, "publishes another server"},
+		"not listed":         {map[string][]byte{"client": bundle}, false, "lists no server"},
+		"cannot be fetched":  {map[string][]byte{"server": bundle}, true, "404 Not Found"},
 	} {
 		server := newMojang(t, fakeVersion, c.files)
+		server.down = c.down
 		p := newFake(t, Options{ServerDir: t.TempDir(), EULAAccepted: true, ManifestURL: server.URL + "/manifest.json"}, rel)
 		_, err := p.Pack(t.Context(), fakeVersion)
 		if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "mojang_9.9.jar") {
@@ -265,6 +271,34 @@ func TestTwoServersShareOneCache(t *testing.T) {
 	}
 }
 
+// TestLeftoversInUse starts while the Java of a killed server still works in the shared cache, which Windows does not let us delete.
+func TestLeftoversInUse(t *testing.T) {
+	bundle, rel := fakeBundle(t)
+	server := newMojang(t, fakeVersion, map[string][]byte{"server": bundle})
+	p := newFake(t, Options{ServerDir: t.TempDir(), EULAAccepted: true, ManifestURL: server.URL + "/manifest.json"}, rel)
+	orphan := exec.Command(selfAsJava(t))
+	orphan.Env = append(os.Environ(), envRole+"=waiter")
+	orphan.Dir = filepath.Join(p.options.CacheDir, "tmp", "123", "run")
+	if err := os.MkdirAll(orphan.Dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	input, err := orphan.StdinPipe()
+	if err == nil {
+		err = orphan.Start()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = input.Close()
+		_ = orphan.Wait()
+	}()
+	countRuns(t)
+	if _, err := p.Pack(t.Context(), fakeVersion); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestSharedCacheWithoutLocks(t *testing.T) {
 	countRuns(t)
 	bundle, rel := fakeBundle(t)
@@ -296,21 +330,53 @@ func TestOldPacksAreRemoved(t *testing.T) {
 	countRuns(t)
 	bundle, rel := fakeBundle(t)
 	server := newMojang(t, fakeVersion, map[string][]byte{"server": bundle})
-	p := newFake(t, Options{ServerDir: t.TempDir(), EULAAccepted: true, ManifestURL: server.URL + "/manifest.json"}, rel)
-	old, other := filepath.Join(p.options.CacheDir, "packs", "9.9-aaaaaaaaaaaa-00000000.gvp"), filepath.Join(p.options.CacheDir, "packs", "9.9.1-aaaaaaaaaaaa-00000000.gvp")
-	for _, path := range []string{old, other} {
+	p := newFake(t, Options{ServerDir: filepath.Join(t.TempDir(), "[a] server"), EULAAccepted: true, ManifestURL: server.URL + "/manifest.json"}, rel)
+	packs := filepath.Join(p.options.CacheDir, "packs")
+	long := time.Now().Add(-2 * packLifetime)
+	for _, name := range []string{"9.9-aaaaaaaaaaaa-00000000.gvp", "9.9-aaaaaaaaaaaa-00000000.gvpd", "9.9.1-aaaaaaaaaaaa-00000000.gvp"} {
+		path := filepath.Join(packs, name)
 		if err := writeFile(path, strings.NewReader("old")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, long, long); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if _, err := p.Pack(t.Context(), fakeVersion); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(old); !errors.Is(err, os.ErrNotExist) {
-		t.Error("the old pack is still there")
+	for name, want := range map[string]bool{"9.9-aaaaaaaaaaaa-00000000.gvp": false, "9.9-aaaaaaaaaaaa-00000000.gvpd": false, "9.9.1-aaaaaaaaaaaa-00000000.gvp": true} {
+		if _, err := os.Stat(filepath.Join(packs, name)); (err == nil) != want {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
-	if _, err := os.Stat(other); err != nil {
-		t.Error("the pack of another version is gone")
+}
+
+// TestTwoBuildsShareOneCache makes sure that neither build of Gopher deletes the pack that the other one is about to read.
+func TestTwoBuildsShareOneCache(t *testing.T) {
+	runs := countRuns(t)
+	bundle, rel := fakeBundle(t)
+	server := newMojang(t, fakeVersion, map[string][]byte{"server": bundle})
+	options := Options{ServerDir: t.TempDir(), EULAAccepted: true, ManifestURL: server.URL + "/manifest.json"}
+	older, newer := newFake(t, options, rel), newFake(t, options, rel)
+	newer.classes = fstest.MapFS{"gopher/extractor/Main.class": {Data: []byte("another class")}}
+	for range 2 {
+		for _, p := range []*Provisioner{older, newer} {
+			pack, err := p.Pack(t.Context(), fakeVersion)
+			if err != nil {
+				t.Fatal(err)
+			}
+			long := time.Now().Add(-2 * packLifetime)
+			if err := os.Chtimes(pack.Static, long, long); err != nil {
+				t.Fatal(err)
+			}
+			if again, err := p.Pack(t.Context(), fakeVersion); err != nil || again != pack {
+				t.Fatal(again, err)
+			}
+		}
+	}
+	if runs() != 2 {
+		t.Errorf("%d extractor runs for two builds", runs())
 	}
 }
 
