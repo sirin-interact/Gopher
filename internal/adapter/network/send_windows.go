@@ -7,7 +7,10 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const fionbio = 0x8004667E
+const (
+	fionbio    = 0x8004667E
+	mostAtOnce = 128 << 10
+)
 
 // prepareSocket makes sends without an overlapped structure return at once. Go's own calls are not affected.
 func prepareSocket(raw syscall.RawConn) error {
@@ -22,16 +25,20 @@ func prepareSocket(raw syscall.RawConn) error {
 	return failed
 }
 
-// sendNow returns how much the system took without waiting.
-func sendNow(fd uintptr, b []byte) (int, error) {
-	data := windows.WSABuf{Len: uint32(len(b)), Buf: unsafe.SliceData(b)}
-	var sent uint32
-	switch err := windows.WSASend(windows.Handle(fd), &data, 1, &sent, 0, nil, nil); err {
-	case nil:
-		return int(sent), nil
-	case windows.WSAEWOULDBLOCK:
-		return 0, nil
-	default:
-		return 0, err
+// sendNow returns how much the system took without waiting. In one piece it would take any amount and hide it.
+func sendNow(fd uintptr, b []byte) (total int, err error) {
+	for total < len(b) {
+		piece := b[total:min(total+mostAtOnce, len(b))]
+		data := windows.WSABuf{Len: uint32(len(piece)), Buf: unsafe.SliceData(piece)}
+		var sent uint32
+		switch err := windows.WSASend(windows.Handle(fd), &data, 1, &sent, 0, nil, nil); err {
+		case nil:
+			total += int(sent)
+		case windows.WSAEWOULDBLOCK:
+			return total, nil
+		default:
+			return total, err
+		}
 	}
+	return total, nil
 }

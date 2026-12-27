@@ -2,6 +2,7 @@ package network
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -26,9 +27,10 @@ var (
 )
 
 // origin returns the address of the client, which a proxy may know better than the socket.
-func (n *Network) origin(conn *net.TCPConn) (netip.AddrPort, error) {
+func (n *Network) origin(ctx context.Context, conn *net.TCPConn) (netip.AddrPort, error) {
 	remote := conn.RemoteAddr().(*net.TCPAddr).AddrPort()
 	if n.ProxyProtocol {
+		defer context.AfterFunc(ctx, func() { conn.Close() })()
 		if err := conn.SetReadDeadline(time.Now().Add(proxyHeaderWait)); err != nil {
 			return remote, fmt.Errorf("network: %w", err)
 		}
@@ -89,6 +91,7 @@ const (
 	proxyRemote  = proxyVersion | 1
 	proxyTCP4    = 0x11
 	proxyTCP6    = 0x21
+	proxyPorts   = 4
 )
 
 func readBinaryHeader(r io.Reader) (source netip.AddrPort, err error) {
@@ -96,28 +99,31 @@ func readBinaryHeader(r io.Reader) (source netip.AddrPort, err error) {
 	if _, err := io.ReadFull(r, head[:]); err != nil {
 		return source, fmt.Errorf("network: PROXY header: %w", err)
 	}
-	body := make([]byte, binary.BigEndian.Uint16(head[2:]))
-	if _, err := io.ReadFull(r, body); err != nil {
-		return source, fmt.Errorf("network: PROXY header: %w", err)
-	}
-	if head[0] == proxyLocal {
-		return source, nil
-	}
-	if head[0] != proxyRemote {
+	left, size := int(binary.BigEndian.Uint16(head[2:])), 0
+	switch {
+	case head[0] == proxyLocal:
+	case head[0] != proxyRemote:
 		return source, errProxyHeader
+	case head[1] == proxyTCP4:
+		size = net.IPv4len
+	case head[1] == proxyTCP6:
+		size = net.IPv6len
 	}
-	size := 0
-	switch head[1] {
-	case proxyTCP4:
-		size = 4
-	case proxyTCP6:
-		size = 16
-	default:
-		return source, nil
+	var space [2*net.IPv6len + proxyPorts]byte
+	if size > 0 {
+		body := space[:2*size+proxyPorts]
+		if left < len(body) {
+			return source, errProxyHeader
+		}
+		if _, err := io.ReadFull(r, body); err != nil {
+			return source, fmt.Errorf("network: PROXY header: %w", err)
+		}
+		left -= len(body)
+		addr, _ := netip.AddrFromSlice(body[:size])
+		source = netip.AddrPortFrom(addr, binary.BigEndian.Uint16(body[2*size:]))
 	}
-	if len(body) < 2*size+4 {
-		return source, errProxyHeader
+	if _, err := io.CopyN(io.Discard, r, int64(left)); err != nil {
+		return netip.AddrPort{}, fmt.Errorf("network: PROXY header: %w", err)
 	}
-	addr, _ := netip.AddrFromSlice(body[:size])
-	return netip.AddrPortFrom(addr, binary.BigEndian.Uint16(body[2*size:])), nil
+	return source, nil
 }

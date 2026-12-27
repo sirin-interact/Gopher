@@ -31,9 +31,13 @@ const (
 	maxBacklog     = 2 << 20
 	maxBuffered    = 32 << 20
 	maxLogins      = 4096 // connections that are not in the play state yet
+	loginsPerAddr  = 64   // enough for an internet cafe
+	warnInterval   = time.Minute
 	minAcceptPause = 5 * time.Millisecond
 	maxAcceptPause = time.Second
 	fastest        = 1
+
+	hidden = "IP hidden"
 )
 
 type Options struct {
@@ -42,7 +46,8 @@ type Options struct {
 	Workers int // Flush gets a worker index below this
 	Level   int // of compression, the same as the Framer has; 0 for the fastest
 
-	Throttle       time.Duration // between two logins from one address, 0 for off; a proxy turns it off as well
+	Throttle       time.Duration // between two logins from one address, 0 for off; Login.Proxy turns it off as well
+	LoginsPerAddr  int           // connections that are not in the game yet, 0 for 64, negative for no limit; Login.Proxy turns it off as well
 	PacketRate     float64       // per second, averaged over PacketInterval; 0 for no limit
 	PacketInterval time.Duration
 	ProxyProtocol  bool // every connection starts with a PROXY header
@@ -62,10 +67,12 @@ type Network struct {
 	reconfigure []byte // the frame that sends a client back to the configuration state
 	senders     []sender
 	throttle    throttle
+	quota       quota
 	chats       chatCache
 
 	lastID  atomic.Uint32
 	logins  atomic.Int32
+	warned  atomic.Int64 // when the next warning about refused connections may come
 	running sync.WaitGroup
 
 	beatInterval, stallLimit, closeLimit, lingerTime, loginLimit time.Duration
@@ -84,14 +91,17 @@ func New(o Options) (*Network, error) {
 	if o.TooManyPackets.Value == nil {
 		o.TooManyPackets = translate("disconnect.exceeded_packet_rate")
 	}
+	if o.LoginsPerAddr == 0 {
+		o.LoginsPerAddr = loginsPerAddr
+	}
 	if o.Login.Proxy != nil {
-		o.Throttle = 0
+		o.Throttle, o.LoginsPerAddr = 0, -1
 	}
 	if o.Level == 0 {
 		o.Level = fastest
 	}
 	n := &Network{
-		Options: o, senders: make([]sender, o.Workers), throttle: throttle{wait: o.Throttle}, maxBacklog: maxBacklog,
+		Options: o, senders: make([]sender, o.Workers), throttle: throttle{wait: o.Throttle}, quota: quota{most: o.LoginsPerAddr}, maxBacklog: maxBacklog,
 		beatInterval: beatInterval, stallLimit: stallLimit, closeLimit: closeLimit, lingerTime: lingerTime, loginLimit: loginLimit,
 	}
 	var err error
@@ -148,6 +158,7 @@ func (n *Network) Serve(ctx context.Context, door port.Door) error {
 		if n.logins.Add(1) > maxLogins {
 			n.logins.Add(-1)
 			conn.Close()
+			n.warnSeldom("%d connections are logging in, so new ones are refused", maxLogins)
 			continue
 		}
 		n.running.Go(func() { n.serve(ctx, conn, door) })
@@ -178,10 +189,19 @@ func (n *Network) serve(ctx context.Context, conn *net.TCPConn, door port.Door) 
 }
 
 func (n *Network) logIn(ctx context.Context, conn *net.TCPConn, door port.Door) (*login.Session, error) {
-	remote, err := n.origin(conn)
+	remote, err := n.origin(ctx, conn)
 	if err != nil {
 		return nil, err
 	}
+	if !n.quota.enter(remote.Addr()) {
+		who := remote.Addr().String()
+		if n.HideAddrs {
+			who = hidden
+		}
+		n.warnSeldom("%d connections from one address are logging in, so new ones are refused: %s", n.LoginsPerAddr, who)
+		return nil, errCrowded
+	}
+	defer n.quota.leave(remote.Addr())
 	g := &gate{TCPConn: conn, admit: func() error {
 		if n.throttle.allow(remote.Addr(), clock.Now()) {
 			return nil
@@ -194,11 +214,19 @@ func (n *Network) logIn(ctx context.Context, conn *net.TCPConn, door port.Door) 
 	if refusal := (*login.Refusal)(nil); errors.As(err, &refusal) && refusal.Player != "" {
 		line := fmt.Sprintf("Disconnecting %s (%s): %v", refusal.Player, remote, err)
 		if n.HideAddrs {
-			line = strings.NewReplacer(remote.String(), "IP hidden", conn.RemoteAddr().String(), "IP hidden").Replace(line)
+			line = strings.NewReplacer(remote.String(), hidden, conn.RemoteAddr().String(), hidden).Replace(line)
 		}
 		n.Log.Log(log.Info, line)
 	}
 	return session, err
+}
+
+// warnSeldom keeps a flood of connections from filling the log.
+func (n *Network) warnSeldom(format string, args ...any) {
+	now, next := clock.Now(), n.warned.Load()
+	if int64(now) >= next && n.warned.CompareAndSwap(next, int64(now+warnInterval)) {
+		n.Log.Warnf(format, args...)
+	}
 }
 
 // protected turns a panic into an error, so that a bug costs one connection and not the server.
@@ -226,6 +254,7 @@ func (n *Network) encode(m out.Message) ([]byte, error) {
 
 var (
 	errThrottled = errors.New("too many logins from this address")
+	errCrowded   = errors.New("network: too many connections from this address are logging in")
 	errRate      = errors.New("too many packets")
 	errSilent    = errors.New("no valid answer to a keep-alive")
 	errSlow      = errors.New("client reads too slowly")

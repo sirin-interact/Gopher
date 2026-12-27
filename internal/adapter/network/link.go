@@ -20,7 +20,10 @@ import (
 	"github.com/sirin-interact/gopher/internal/platform/clock"
 )
 
-const maxFirstGuess = 64 << 10
+const (
+	maxFirstGuess = 64 << 10
+	maxUnanswered = 2 // keep-alives, so a client has 30 seconds, as on Paper
+)
 
 var past = time.Unix(1, 0)
 
@@ -57,9 +60,10 @@ type link struct {
 	lingering bool
 
 	beats     *time.Timer
-	asked     []int64 // keep-alives without an answer, oldest first
-	listening bool    // somebody reads the answers
-	switching bool    // the client was told to leave the play state
+	due       time.Duration // when beats should fire
+	asked     []int64       // keep-alives without an answer, oldest first
+	listening bool          // somebody reads the answers
+	switching bool          // the client was told to leave the play state
 
 	// only for the goroutine that made the link busy
 	encrypt *crypt.CFB8
@@ -87,6 +91,7 @@ func (n *Network) newLink(ctx context.Context, conn *net.TCPConn, session *login
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.ctx, l.cancel = context.WithCancel(context.WithoutCancel(ctx))
+	l.due = clock.Now() + n.beatInterval
 	l.beats = time.AfterFunc(n.beatInterval, l.beat)
 	l.forget = context.AfterFunc(ctx, func() {
 		l.end(because("multiplayer.disconnect.server_shutdown", errShutdown))
@@ -109,7 +114,7 @@ func (l *link) QueueOwn(frame []byte) {
 	}
 	if bytes.Equal(frame, l.reconfigure) {
 		l.switching = true
-		l.beats.Reset(l.beatInterval)
+		l.schedule(maxUnanswered * l.beatInterval)
 	}
 	l.reserve(len(frame))
 	l.tick.B = append(l.tick.B, frame...)
@@ -152,7 +157,7 @@ func (l *link) Close(reason text.Text) { l.shut(&ending{reason, errKicked}, true
 func (l *link) backlog() int { return l.unsent + size(l.ready) }
 
 func (l *link) takes(n int) bool {
-	if l.phase != open || l.switching {
+	if n == 0 || l.phase != open || l.switching {
 		return false
 	}
 	if l.backlog()+size(l.side)+size(l.tick)+n > maxBuffered {
@@ -213,6 +218,11 @@ func discard(frames ...**buf.Frame) {
 	}
 }
 
+func (l *link) schedule(wait time.Duration) {
+	l.due = clock.Now() + wait
+	l.beats.Reset(wait)
+}
+
 // beat runs on a timer, so it also works while the tick goroutine is stuck.
 func (l *link) beat() {
 	id := clock.Now().Milliseconds()
@@ -226,13 +236,18 @@ func (l *link) beat() {
 		l.mu.Unlock()
 		return
 	}
-	if l.switching || l.listening && len(l.asked) > 0 {
+	if early := l.due - clock.Now(); early > 0 { // the timer had fired already when it got more time
+		l.beats.Reset(early)
+		l.mu.Unlock()
+		return
+	}
+	if l.switching || l.listening && len(l.asked) >= maxUnanswered {
 		l.mu.Unlock()
 		l.end(because("disconnect.timeout", errSilent))
 		return
 	}
 	l.asked = append(l.asked, id)
-	l.beats.Reset(l.beatInterval)
+	l.schedule(l.beatInterval)
 	l.ready = joined(l.ready, l.side)
 	l.side = nil
 	l.ready = room(l.ready, len(frame))
@@ -259,18 +274,21 @@ func (l *link) listen() {
 	defer l.mu.Unlock()
 	if l.phase == open && !l.switching {
 		l.listening = true
-		l.beats.Reset(l.beatInterval)
+		l.schedule(l.beatInterval)
 	}
+}
+
+// leaving reports whether the client was told to leave the play state.
+func (l *link) leaving() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.switching
 }
 
 // release waits until nobody writes any more, so that the login can use the connection again.
 func (l *link) release() error {
 	for range 100 {
 		l.mu.Lock()
-		if !l.switching {
-			l.mu.Unlock()
-			return errUnasked
-		}
 		l.beats.Stop()
 		quiet := !l.busy && l.tick == nil
 		l.mu.Unlock()
@@ -288,7 +306,7 @@ func (l *link) resume() {
 	defer l.mu.Unlock()
 	if l.phase == open {
 		l.switching, l.listening, l.asked, l.chat = false, false, l.asked[:0], 0
-		l.beats.Reset(l.beatInterval)
+		l.schedule(l.beatInterval)
 	}
 }
 

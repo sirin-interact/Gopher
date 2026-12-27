@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/netip"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -51,6 +52,22 @@ func TestProxyHeader(t *testing.T) {
 		if got, err := readProxyHeader(strings.NewReader(header)); err == nil {
 			t.Errorf("%q: accepted as %v", header, got)
 		}
+	}
+}
+
+func TestHeaderCannotClaimMemory(t *testing.T) {
+	const runs = 100
+	head := binary.BigEndian.AppendUint16([]byte(string(proxySignature)+"\x21\x11"), 65535)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	for range runs {
+		if _, err := readProxyHeader(bytes.NewReader(head)); !errors.Is(err, io.EOF) {
+			t.Fatal(err)
+		}
+	}
+	runtime.ReadMemStats(&after)
+	if each := (after.TotalAlloc - before.TotalAlloc) / runs; each > 16<<10 {
+		t.Errorf("%d bytes used for a header of %d", each, len(head))
 	}
 }
 
