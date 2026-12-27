@@ -1,12 +1,15 @@
 package gopher.command;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.context.StringRange;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.Suggestion;
+import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.tree.CommandNode;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.plugin.configuration.PluginMeta;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -22,6 +25,8 @@ import org.bukkit.plugin.Plugin;
 /** Shows one root node of the Brigadier tree in the Bukkit command map. */
 final class BrigadierCommand extends Command implements PluginIdentifiableCommand {
     private static final int SHOWN_CONTEXT = 10;
+    private static final long LONGEST_WAIT_MILLIS = 100;
+    private static final Suggestions NO_SUGGESTIONS = new Suggestions(StringRange.at(0), List.of());
 
     private final CommandDispatcher<CommandSourceStack> dispatcher;
     private final CommandNode<CommandSourceStack> node;
@@ -99,9 +104,14 @@ final class BrigadierCommand extends Command implements PluginIdentifiableComman
         return tabComplete(sender, label, arguments);
     }
 
+    /**
+     * The wait must have an end: plugins may complete suggestions in a task for this very thread, and Brigadier never
+     * answers when they fail.
+     */
     private List<String> suggestions(CommandSender sender, String line) {
         String input = getName() + line.substring(endOfLabel(line));
-        return dispatcher.getCompletionSuggestions(dispatcher.parse(input, CommandSource.of(sender))).join()
+        return dispatcher.getCompletionSuggestions(dispatcher.parse(input, CommandSource.of(sender)))
+                .completeOnTimeout(NO_SUGGESTIONS, LONGEST_WAIT_MILLIS, TimeUnit.MILLISECONDS).join()
                 .getList().stream().map(Suggestion::getText).toList();
     }
 }

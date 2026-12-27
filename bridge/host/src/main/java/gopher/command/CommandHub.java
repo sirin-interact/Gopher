@@ -53,9 +53,11 @@ public final class CommandHub {
     private final HostServer server;
     private final Path aliasFile;
     private final ObservedCommands known = new ObservedCommands();
+    private final Map<String, Command> shortForms = new LinkedHashMap<>();
     private final SimpleCommandMap commandMap;
     private Map<String, String[]> aliases;
     private Runnable listener = () -> {};
+    private boolean finished;
     private boolean treeChanged;
 
     public CommandHub(HostServer server, HostContext context) {
@@ -90,13 +92,28 @@ public final class CommandHub {
         }
     }
 
-    /** Enters the commands of the core. Plugin commands with the same name win over the short form. */
+    /**
+     * Enters the commands of the core. Plugin commands with the same name win over the short form. While plugins are
+     * still being enabled the short forms wait: a name that is taken could not be registered any more.
+     */
     public void addCoreCommands(Collection<CoreCommand> commands, CoreDispatcher dispatcher) {
         for (CoreCommand description : commands) {
             Command command = new DelegatedCommand(description, dispatcher);
+            command.register(commandMap);
             known.put(CORE_NAMESPACE + description.label(), command);
-            known.putIfAbsent(description.label(), command);
+            if (finished) {
+                known.putIfAbsent(description.label(), command);
+            } else {
+                shortForms.put(description.label(), command);
+            }
         }
+        if (finished) {
+            indexHelp();
+        }
+    }
+
+    private void indexHelp() {
+        ((HostHelpMap) server.getHelpMap()).index(commandMap);
     }
 
     /** Collects Brigadier commands from bootstrappers first, then from plugins. */
@@ -106,15 +123,20 @@ public final class CommandHub {
         registrar.open(known::containsKey);
         LifecycleTypes.fireCommands(BootstrapContext.class, registrar, registrar::handleAs, cause);
         LifecycleTypes.fireCommands(Plugin.class, registrar, registrar::handleAs, cause);
-        known.putAll(registrar.build());
+        Map<String, BrigadierCommand> collected = registrar.build();
+        collected.values().forEach(command -> command.register(commandMap));
+        known.putAll(collected);
         treeChanged();
     }
 
     /** Commands that must not hide those of plugins, server aliases and help topics. */
     public void finish() {
+        finished = true;
+        shortForms.forEach(known::putIfAbsent);
+        shortForms.clear();
         commandMap.setFallbackCommands();
         commandMap.registerServerAliases();
-        ((HostHelpMap) server.getHelpMap()).index(commandMap);
+        indexHelp();
         treeChanged();
     }
 
@@ -155,7 +177,10 @@ public final class CommandHub {
         return result;
     }
 
-    /** Runs a line that a player or the console entered. Returns false when no such command exists. */
+    /**
+     * Runs a line that a player or the console entered, with or without the slash that opens it. Returns false when no
+     * such command exists.
+     */
     public boolean execute(CommandSender sender, String line) {
         String command = line;
         if (!(sender instanceof Player)) {
@@ -167,7 +192,7 @@ public final class CommandHub {
             command = event.getCommand();
         }
         try {
-            return run(sender, command);
+            return run(sender, withoutSlash(command));
         } catch (CommandException e) {
             Throwable reason = e.getCause() == null ? e : e.getCause();
             logger.log(Level.SEVERE, sender.getName() + " could not run the command: " + command, reason);
@@ -176,12 +201,15 @@ public final class CommandHub {
         }
     }
 
-    /** What plugins call. Failures of the command reach the caller. */
+    /**
+     * What plugins call. Failures of the command reach the caller. Names like WorldEdit's /wand start with a slash of
+     * their own, so a leading one is only taken off when no such command exists.
+     */
     public boolean dispatch(CommandSender sender, String line) {
         if (!server.isPrimaryThread()) {
             throw new IllegalStateException("Commands can only be dispatched from the server thread: " + line);
         }
-        if (run(sender, line)) {
+        if (run(sender, line) || line.startsWith("/") && run(sender, withoutSlash(line))) {
             return true;
         }
         Component message = Component.translatable("command.unknown.command", NamedTextColor.RED);
@@ -193,11 +221,17 @@ public final class CommandHub {
         return false;
     }
 
-    private boolean run(CommandSender sender, String line) {
-        String input = line.startsWith("/") ? line.substring(1) : line;
+    private static String withoutSlash(String line) {
+        return line.startsWith("/") ? line.substring(1) : line;
+    }
+
+    private static String labelOf(String input) {
         int space = input.indexOf(' ');
-        String label = space < 0 ? input : input.substring(0, space);
-        Command command = commandMap.getCommand(label);
+        return space < 0 ? input : input.substring(0, space);
+    }
+
+    private boolean run(CommandSender sender, String input) {
+        Command command = commandMap.getCommand(labelOf(input));
         if (command == null) {
             return false;
         }
@@ -212,13 +246,17 @@ public final class CommandHub {
     }
 
     public List<String> complete(CommandSender sender, String line) {
-        String input = line.startsWith("/") ? line.substring(1) : line;
+        String input = withoutSlash(line);
+        Activity activity = PluginHost.current().activity();
         List<String> suggestions;
+        activity.enterCommand(commandMap.getCommand(labelOf(input)));
         try {
             suggestions = commandMap.tabComplete(sender, input);
         } catch (CommandException e) {
             logger.log(Level.SEVERE, "Completing the command failed: " + line, e.getCause());
             suggestions = null;
+        } finally {
+            activity.leave();
         }
         TabCompleteEvent event = new TabCompleteEvent(sender, line,
                 suggestions == null ? new ArrayList<>() : new ArrayList<>(suggestions), true, null);

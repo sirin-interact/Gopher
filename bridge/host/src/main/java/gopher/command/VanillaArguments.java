@@ -2,6 +2,7 @@ package gopher.command;
 
 import com.destroystokyo.paper.profile.PlayerProfile;
 import com.google.common.collect.Range;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.arguments.ArgumentType;
@@ -315,12 +316,16 @@ public class VanillaArguments {
 
     public ArgumentType<Component> component() {
         return HostArgument.of("component", reader ->
-                GsonComponentSerializer.gson().deserializeFromTree(JsonParser.parseString(HostArgument.structure(reader))));
+                GsonComponentSerializer.gson().deserializeFromTree(json(reader)));
+    }
+
+    private static JsonElement json(StringReader reader) {
+        return JsonParser.parseString(HostArgument.structure(reader));
     }
 
     public ArgumentType<Style> style() {
         return HostArgument.of("style", reader ->
-                GsonComponentSerializer.gson().serializer().fromJson(HostArgument.structure(reader), Style.class));
+                GsonComponentSerializer.gson().serializer().fromJson(json(reader), Style.class));
     }
 
     public ArgumentType<SignedMessageResolver> signedMessage() {

@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandMap;
 import org.bukkit.command.PluginCommand;
@@ -19,6 +21,8 @@ import org.bukkit.help.IndexHelpTopic;
 
 /** Topics behind /help: one per command, one per plugin and an index over everything. */
 public abstract class HostHelpMap implements HelpMap {
+    private static final Logger LOG = Logger.getLogger("Gopher");
+
     private final Map<String, HelpTopic> topics = new TreeMap<>(HelpTopicComparator.topicNameComparatorInstance());
     private final Map<Class<?>, HelpTopicFactory<Command>> factories = new HashMap<>();
 
@@ -57,7 +61,8 @@ public abstract class HostHelpMap implements HelpMap {
     synchronized void index(CommandMap commands) {
         Map<String, Collection<HelpTopic>> byPlugin = new TreeMap<>();
         for (Command command : commands.getKnownCommands().values()) {
-            HelpTopic topic = topicOf(command);
+            boolean hidden = commands.getCommand(command.getLabel()) != command;
+            HelpTopic topic = hidden ? null : topicOf(command);
             if (topic == null) {
                 continue;
             }
@@ -77,7 +82,17 @@ public abstract class HostHelpMap implements HelpMap {
         return new TreeSet<>(HelpTopicComparator.helpTopicComparatorInstance());
     }
 
+    /** Null when there is nothing to show, or when the code of the plugin behind it fails. */
     private HelpTopic topicOf(Command command) {
+        try {
+            return createTopic(command);
+        } catch (RuntimeException | LinkageError e) {
+            LOG.log(Level.WARNING, "No help for the command " + command.getName(), e);
+            return null;
+        }
+    }
+
+    private HelpTopic createTopic(Command command) {
         for (Map.Entry<Class<?>, HelpTopicFactory<Command>> entry : factories.entrySet()) {
             boolean matches = entry.getKey().isInstance(command) || command instanceof PluginCommand own
                     && entry.getKey().isInstance(own.getExecutor());

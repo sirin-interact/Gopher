@@ -46,6 +46,10 @@ public abstract class ClickCallbacks implements ClickCallback.Provider {
             }
             return left > 0 && left-- > 0;
         }
+
+        synchronized boolean usedUp() {
+            return left == 0;
+        }
     }
 
     @Override
@@ -78,11 +82,13 @@ public abstract class ClickCallbacks implements ClickCallback.Provider {
                 return true;
             }
             Callback callback = CALLBACKS.get(id);
-            if (callback == null || callback.expired() || !callback.use()) {
+            boolean allowed = callback != null && !callback.expired() && callback.use();
+            if (!allowed || callback.usedUp()) {
                 CALLBACKS.remove(id);
-                return true;
             }
-            callback.action.accept(sender);
+            if (allowed) {
+                callback.action.accept(sender);
+            }
             return true;
         }
 

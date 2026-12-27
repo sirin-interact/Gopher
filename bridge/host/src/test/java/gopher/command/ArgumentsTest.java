@@ -58,6 +58,7 @@ class ArgumentsTest {
         VanillaArguments arguments = new VanillaArguments();
         assertThrows(CommandSyntaxException.class, () -> arguments.component().parse(new StringReader("{\"text\":")));
         assertThrows(CommandSyntaxException.class, () -> arguments.style().parse(new StringReader("{\"color\":")));
+        assertThrows(CommandSyntaxException.class, () -> arguments.style().parse(new StringReader("{\"color\":null}")));
     }
 
     @Test

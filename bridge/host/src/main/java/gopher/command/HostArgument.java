@@ -46,7 +46,7 @@ record HostArgument<T>(
         int start = reader.getCursor();
         try {
             return parse.from(reader);
-        } catch (IllegalArgumentException e) {
+        } catch (RuntimeException e) {
             reader.setCursor(start);
             throw error(reader, Component.text(String.valueOf(e.getMessage())));
         }
