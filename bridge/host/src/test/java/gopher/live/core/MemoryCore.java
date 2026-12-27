@@ -1,0 +1,1356 @@
+package gopher.live.core;
+
+import gopher.boot.HostContext;
+import gopher.gen.AttrMod;
+import gopher.gen.AttrState;
+import gopher.gen.BlockSet;
+import gopher.gen.Border;
+import gopher.gen.Box;
+import gopher.gen.CoreCommand;
+import gopher.gen.EntityInfo;
+import gopher.gen.Err;
+import gopher.gen.Event;
+import gopher.gen.Events;
+import gopher.gen.Flag;
+import gopher.gen.Hit;
+import gopher.gen.In;
+import gopher.gen.InvInfo;
+import gopher.gen.Item;
+import gopher.gen.Link;
+import gopher.gen.ListEntry;
+import gopher.gen.Loc;
+import gopher.gen.Num;
+import gopher.gen.OpException;
+import gopher.gen.Out;
+import gopher.gen.PlayerInfo;
+import gopher.gen.Port;
+import gopher.gen.Pos;
+import gopher.gen.Profile;
+import gopher.gen.Vec;
+import gopher.gen.ViewInfo;
+import gopher.gen.Why;
+import gopher.gen.WorldInfo;
+import gopher.link.LiveObjects;
+import gopher.link.Region;
+import gopher.link.TestRegion;
+import gopher.value.Values;
+import gopher.value.data.Forms;
+import gopher.value.nbt.Compound;
+import gopher.value.nbt.NbtReader;
+import gopher.value.nbt.NbtWriter;
+import gopher.value.profile.Profiles;
+import gopher.value.text.Texts;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Queue;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.function.Consumer;
+import java.util.logging.Logger;
+import net.kyori.adventure.text.Component;
+import org.bukkit.Material;
+
+/**
+ * A core in the memory of this process, for tests. It keeps what it is told and answers with that. Its ops run on the
+ * thread of the caller, one at a time.
+ */
+public final class MemoryCore implements Link {
+    private static final Logger CHAT = Logger.getLogger("chat");
+    private static final int NONE = -1;
+    private static final int CONSOLE = -2;
+    private static final int OWN_VIEW = 0;
+
+    /** What came back from the handlers of an event. */
+    public record Answer(int mask, In changed) {
+        static final Answer UNHEARD = new Answer(0, null);
+
+        public boolean cancelled() {
+            return mask < 0;
+        }
+
+        public boolean has(int field) {
+            return (mask & 1 << field) != 0;
+        }
+    }
+
+    private final Region region;
+    private final Thread serverThread = Thread.currentThread();
+    private final Map<Integer, CoreWorld> worlds = new LinkedHashMap<>();
+    private final Map<Integer, CoreEntity> entities = new LinkedHashMap<>();
+    private final Map<Integer, CoreInventory> inventories = new LinkedHashMap<>();
+    private final Map<Integer, Map<Pos, Integer>> blockInventories = new LinkedHashMap<>();
+    private final Map<UUID, Compound> offline = new LinkedHashMap<>();
+    private final Map<UUID, String> names = new LinkedHashMap<>();
+    private final Map<String, List<ListEntry>> lists = new LinkedHashMap<>();
+    private final Map<String, Object> settings = new LinkedHashMap<>();
+    private final Queue<Runnable> later = new ConcurrentLinkedQueue<>();
+    private final Map<Integer, Integer> uses = new LinkedHashMap<>();
+    private final List<String> sent = new ArrayList<>();
+    private LiveObjects live;
+    private int lastEntity = 100;
+    private int lastInventory;
+    private int lastView;
+    private int lastWorld = NONE;
+    private boolean everything;
+
+    public MemoryCore(Region region) {
+        this.region = region;
+        settings.putAll(Map.of("onlineMode", (byte) 1, "maxPlayers", 20, "port", 25565, "viewDistance", 10,
+                "simulationDistance", 10, "motd", "A Minecraft Server", "ip", "", "level", "world", "gameMode", 0,
+                "tickTimes", new long[] {5_000_000, 7_000_000}));
+    }
+
+    public void attach(LiveObjects live) {
+        this.live = live;
+    }
+
+    /** Sends every event from now on, also when nobody has asked for it. */
+    public void sendEverything() {
+        everything = true;
+    }
+
+    /** How often each op was called. */
+    public Map<Integer, Integer> uses() {
+        return uses;
+    }
+
+    /** What players were sent, one line per message. */
+    public List<String> sent() {
+        return sent;
+    }
+
+    private void tell(String line) {
+        sent.add(line);
+        CHAT.info(line);
+    }
+
+    // ---- the transport ----
+
+    @Override
+    public Port port(int thread) {
+        if (thread == Link.MAIN && Thread.currentThread() != serverThread) {
+            throw new IllegalStateException("This may only be done on the server thread, not on "
+                    + Thread.currentThread().getName());
+        }
+        return new Port() {
+            @Override
+            public In call(int op) {
+                Out result = new Out();
+                synchronized (MemoryCore.this) {
+                    uses.merge(op, 1, Integer::sum);
+                    In in = TestRegion.carry(out);
+                    run(op, in, result);
+                    in.end();
+                }
+                return TestRegion.carry(result);
+            }
+
+            @Override
+            public void send(int op) {
+                try {
+                    call(op);
+                } catch (OpException failed) {
+                    CHAT.warning("op " + op + " failed: " + failed.getMessage());
+                }
+            }
+        };
+    }
+
+    /** Fires an event when somebody listens. The fields are written in the order of the schema. */
+    public Answer fire(int number, Consumer<Out> fields) {
+        if (!everything && !TestRegion.wanted(region).get(number)) {
+            return Answer.UNHEARD;
+        }
+        Out out = new Out();
+        fields.accept(out);
+        Event event = Events.read(number, TestRegion.carry(out));
+        live.event(event);
+        Out answer = new Out();
+        event.answer(answer);
+        In in = TestRegion.carry(answer);
+        return new Answer(in.i32(), in);
+    }
+
+    public void tick() {
+        for (int left = later.size(); left > 0; left--) {
+            later.remove().run();
+        }
+        for (CoreWorld world : worlds.values()) {
+            world.time++;
+        }
+    }
+
+    // ---- what tests do ----
+
+    private static OpException error(Err code, String text) {
+        return new OpException(code, text);
+    }
+
+    private static int item(Material material) {
+        return Values.current().items().of(material).id();
+    }
+
+    public static int state(Material material) {
+        return Values.current().blocks().of(material).defaultState();
+    }
+
+    public static int entityType(String name) {
+        return HostContext.current().pack().keys("entity_type").indexOf("minecraft:" + name);
+    }
+
+    public WorldInfo addWorld(String key, String name, int env) {
+        CoreWorld world = new CoreWorld(++lastWorld, key, name, env, new CoreWorld.States(state(Material.AIR),
+                state(Material.BEDROCK), state(Material.DIRT), state(Material.GRASS_BLOCK)));
+        worlds.put(world.info.w(), world);
+        live.worldAdded(world.info);
+        fire(Events.WorldLoad.NUMBER, out -> out.i32(world.info.w()));
+        return world.info;
+    }
+
+    /** Lets a player in the way the core does. Answers the entity id, or -1 when a plugin refused. */
+    public int join(String name) throws InterruptedException {
+        UUID uuid = Profiles.offlineId(name);
+        Answer[] early = {Answer.UNHEARD};
+        Thread authenticator = new Thread(() -> early[0] = fire(Events.AsyncPlayerPreLogin.NUMBER, out -> {
+            out.uuid(uuid);
+            out.str(name);
+            out.i32(0);
+            out.str("127.0.0.1:50000");
+            out.str("localhost");
+            out.bool(false);
+            out.u8(0);
+            out.bytes(Texts.toBytes(Component.empty()));
+        }), "Authenticator");
+        authenticator.start();
+        authenticator.join();
+        if (early[0].has(1)) {
+            return NONE;
+        }
+        CoreEntity player = new CoreEntity(++lastEntity, uuid, entityType("player"), worlds.get(0).spawn);
+        player.login = name;
+        player.carried = CoreEntity.empty(CoreEntity.CARRIED);
+        player.title = Texts.toBytes(Component.translatable("container.crafting"));
+        player.top = add("CRAFTING", 5, NONE, null, null, player.id).id;
+        entities.put(player.id, player);
+        names.put(uuid, name);
+        Answer login = fire(Events.PlayerLogin.NUMBER, out -> {
+            writePlayer(out, player.player());
+            out.str("localhost");
+            out.u8(0);
+            out.bytes(Texts.toBytes(Component.empty()));
+        });
+        if (login.has(0)) {
+            entities.remove(player.id);
+            live.entityGone(player.id, Why.QUIT, player.info());
+            return NONE;
+        }
+        live.playerAdded(player.player());
+        fire(Events.PlayerJoin.NUMBER, out -> {
+            out.i32(player.id);
+            out.opt(Texts.toBytes(Component.text(name + " joined the game")), Out::bytes);
+        });
+        return player.id;
+    }
+
+    public void quit(int id) {
+        CoreEntity player = entity(id);
+        fire(Events.PlayerQuit.NUMBER, out -> {
+            out.i32(id);
+            out.bool(false);
+            out.u8(0);
+        });
+        offline.put(player.uuid, Compound.builder().put("Pos", List.of(player.at.x(), player.at.y(), player.at.z()))
+                .put("Dimension", worlds.get(player.at.w()).info.key())
+                .put("bukkit", Compound.builder().put("lastKnownName", player.login).put("firstPlayed", 1L)
+                        .put("lastPlayed", 2L).build()).build());
+        remove(id, Why.QUIT);
+    }
+
+    private void remove(int id, Why why) {
+        CoreEntity gone = entities.remove(id);
+        if (gone != null) {
+            live.entityGone(id, why, gone.info());
+        }
+    }
+
+    public void kill(int id) {
+        remove(id, Why.KILLED);
+    }
+
+    public int spawn(String type, Loc at) {
+        CoreEntity entity = new CoreEntity(++lastEntity, UUID.randomUUID(), entityType(type), at);
+        entities.put(entity.id, entity);
+        return entity.id;
+    }
+
+    /** A player digs up a block. Answers whether the plugins let him. */
+    public boolean dig(int player, int x, int y, int z) {
+        CoreEntity digger = entity(player);
+        CoreWorld world = worlds.get(digger.at.w());
+        int state = world.get(x, y, z);
+        Answer answer = fire(Events.BlockBreak.NUMBER, out -> {
+            out.i32(player);
+            out.i32(world.info.w());
+            out.pos(new Pos(x, y, z));
+            out.i32(state);
+            out.i32(0);
+            out.bool(true);
+        });
+        if (!answer.cancelled()) {
+            set(world, x, y, z, world.air());
+        }
+        return !answer.cancelled();
+    }
+
+    public boolean place(int player, int x, int y, int z, Material material) {
+        CoreEntity builder = entity(player);
+        CoreWorld world = worlds.get(builder.at.w());
+        int old = world.get(x, y, z);
+        Answer answer = fire(Events.BlockPlace.NUMBER, out -> {
+            out.i32(player);
+            out.i32(world.info.w());
+            out.pos(new Pos(x, y, z));
+            out.i32(old);
+            out.i32(state(material));
+            out.pos(new Pos(x, y - 1, z));
+            out.item(new Item(item(material), 1, new byte[0]));
+            out.u8(0);
+            out.bool(true);
+        });
+        boolean allowed = !answer.cancelled() && !(answer.has(0) && !answer.changed().bool());
+        if (allowed) {
+            set(world, x, y, z, state(material));
+        }
+        return allowed;
+    }
+
+    /** A player clicks a slot of the open window with the left button. */
+    public boolean click(int player, int raw) {
+        CoreEntity clicker = entity(player);
+        CoreInventory top = inventories.get(clicker.top);
+        Item current = raw < top.items.length ? top.items[raw] : Item.EMPTY;
+        return !fire(Events.InventoryClick.NUMBER, out -> {
+            out.i32(player);
+            out.i32(clicker.view);
+            out.i16((short) raw);
+            out.u8(0);
+            out.u8(1);
+            out.i8((byte) -1);
+            out.item(current);
+            out.item(clicker.cursor);
+            out.u8(1);
+        }).cancelled();
+    }
+
+    public void closeWindow(int player, String reason) {
+        CoreEntity viewer = entity(player);
+        if (viewer.view == OWN_VIEW) {
+            return;
+        }
+        fire(Events.InventoryClose.NUMBER, out -> {
+            out.i32(player);
+            out.i32(viewer.view);
+            out.str(reason);
+        });
+        inventories.get(viewer.top).viewers.remove(player);
+        viewer.view = OWN_VIEW;
+        viewer.top = own(player);
+        viewer.title = Texts.toBytes(Component.translatable("container.crafting"));
+    }
+
+    private int own(int player) {
+        for (CoreInventory inventory : inventories.values()) {
+            if (inventory.info.kind().equals("CRAFTING") && inventory.info.holder() == player) {
+                return inventory.id;
+            }
+        }
+        throw new IllegalStateException("player " + player + " has no grid");
+    }
+
+    public Answer chat(int player, String message) throws InterruptedException {
+        Answer[] answer = new Answer[1];
+        Thread writer = new Thread(() -> answer[0] = fire(Events.AsyncChat.NUMBER, out -> {
+            out.i32(player);
+            out.bool(false);
+            out.bytes(Texts.toBytes(Component.text(message)));
+            out.ints(players());
+            out.ints(new int[0]);
+            out.bool(false);
+        }), "Async chat");
+        writer.start();
+        writer.join();
+        return answer[0];
+    }
+
+    /** Whether the player may go there. */
+    public boolean move(int player, double x, double y, double z) {
+        CoreEntity mover = entity(player);
+        Loc to = new Loc(mover.at.w(), x, y, z, mover.at.yaw(), mover.at.pitch());
+        Answer answer = fire(Events.PlayerMove.NUMBER, out -> {
+            out.i32(player);
+            writeLoc(out, mover.at);
+            writeLoc(out, to);
+            out.bool(true);
+        });
+        if (!answer.cancelled()) {
+            mover.at = answer.has(0) ? readLoc(answer.changed()) : to;
+        }
+        return !answer.cancelled();
+    }
+
+    /** The line that a player has entered, after plugins have seen it, or null when they do not let it pass. */
+    public String command(int player, String line) {
+        Answer answer = fire(Events.PlayerCommandPreprocess.NUMBER, out -> {
+            out.i32(player);
+            out.str(line);
+        });
+        return answer.cancelled() ? null : answer.has(0) ? answer.changed().str() : line;
+    }
+
+    public int players(String name) {
+        for (CoreEntity entity : entities.values()) {
+            if (name.equals(entity.login)) {
+                return entity.id;
+            }
+        }
+        return NONE;
+    }
+
+    private int[] players() {
+        return entities.values().stream().filter(entity -> entity.login != null).mapToInt(entity -> entity.id).toArray();
+    }
+
+    public Loc place(int entity) {
+        return entity(entity).at;
+    }
+
+    public Item carried(int player, int slot) {
+        return entity(player).carried[slot];
+    }
+
+    public int blockAt(int world, int x, int y, int z) {
+        return worlds.get(world).get(x, y, z);
+    }
+
+    /** Puts a block there behind the back of the plugins. */
+    public void setSilently(int world, int x, int y, int z, int state) {
+        set(worlds.get(world), x, y, z, state);
+    }
+
+    public int entityCount() {
+        return entities.size();
+    }
+
+    public int inventoryCount() {
+        return inventories.size();
+    }
+
+    // ---- records that only the core writes ----
+
+    public static void writeLoc(Out out, Loc at) {
+        out.i32(at.w());
+        out.f64(at.x());
+        out.f64(at.y());
+        out.f64(at.z());
+        out.f32(at.yaw());
+        out.f32(at.pitch());
+    }
+
+    private static Loc readLoc(In in) {
+        return new Loc(in.i32(), in.f64(), in.f64(), in.f64(), in.f32(), in.f32());
+    }
+
+    public static void writeEntity(Out out, EntityInfo info) {
+        out.i32(info.id());
+        out.uuid(info.uuid());
+        out.i32(info.type());
+        writeLoc(out, info.at());
+        out.vec(info.vel());
+        out.i32(info.flags());
+        out.opt(info.name(), Out::bytes);
+    }
+
+    private static void writeProfile(Out out, Profile profile) {
+        out.uuid(profile.id());
+        out.str(profile.name());
+        out.i32(0);
+    }
+
+    private static void writePlayer(Out out, PlayerInfo info) {
+        writeEntity(out, info.base());
+        out.str(info.name());
+        writeProfile(out, info.profile());
+        out.str(info.locale());
+        out.u8(info.mode());
+        out.str(info.address());
+        out.i64(info.first());
+        out.i64(info.last());
+    }
+
+    private static void writeWorld(Out out, WorldInfo info) {
+        out.i32(info.w());
+        out.str(info.key());
+        out.str(info.name());
+        out.uuid(info.uuid());
+        out.u8(info.env());
+        out.i32(info.minY());
+        out.i32(info.maxY());
+        out.i64(info.seed());
+        out.i32(info.sea());
+    }
+
+    private static void writeBorder(Out out, Border border) {
+        out.f64(border.x());
+        out.f64(border.z());
+        out.f64(border.size());
+        out.f64(border.target());
+        out.i64(border.millis());
+        out.f64(border.damage());
+        out.f64(border.buffer());
+        out.i32(border.warn());
+        out.i32(border.warnTime());
+    }
+
+    private static Border readBorder(In in) {
+        return new Border(in.f64(), in.f64(), in.f64(), in.f64(), in.i64(), in.f64(), in.f64(), in.i32(), in.i32());
+    }
+
+    private static Item[] readItems(In in) {
+        return in.list(In::item).toArray(Item[]::new);
+    }
+
+    private static void writeItems(Out out, Item[] items) {
+        out.list(Arrays.asList(items), Out::item);
+    }
+
+    // ---- ops ----
+
+    private CoreWorld world(int id) {
+        CoreWorld world = worlds.get(id);
+        if (world == null) {
+            throw error(Err.UNLOADED, "no world " + id);
+        }
+        return world;
+    }
+
+    private CoreEntity entity(int id) {
+        CoreEntity entity = entities.get(id);
+        if (entity == null) {
+            throw error(Err.GONE, "no entity " + id);
+        }
+        return entity;
+    }
+
+    private CoreInventory inventory(int id) {
+        CoreInventory inventory = inventories.get(id);
+        if (inventory == null) {
+            throw error(Err.GONE, "no inventory " + id);
+        }
+        return inventory;
+    }
+
+    private CoreInventory add(String kind, int size, int menu, byte[] title, Loc at, int holder) {
+        CoreInventory inventory = new CoreInventory(++lastInventory, kind, size, menu, title, at, holder);
+        inventories.put(inventory.id, inventory);
+        return inventory;
+    }
+
+    private int set(CoreWorld world, int x, int y, int z, int state) {
+        world.set(x, y, z, state);
+        return TestRegion.touch(region, world.info.w(), x >> 4, y >> 4, z >> 4);
+    }
+
+    private static Object nbt(byte[] bytes) {
+        return NbtReader.network(bytes);
+    }
+
+    private static byte[] nbt(Object value) {
+        return NbtWriter.network(value == null ? Compound.EMPTY : value);
+    }
+
+    private static String nameOf(byte[] text) {
+        return text == null ? "" : Texts.toLegacy(Texts.fromBytes(text));
+    }
+
+    private void run(int op, In in, Out out) {
+        switch (op / 100) {
+            case 1 -> runCommon(op, in, out);
+            case 2 -> {
+                if (op < 230) {
+                    runWorld(op, in, out);
+                } else if (op < 250) {
+                    runEntity(op, in, out);
+                } else {
+                    runPlayer(op, in, out);
+                }
+            }
+            case 3 -> runRare(op, in, out);
+            default -> throw error(Err.UNSUPPORTED, "op " + op);
+        }
+    }
+
+    private void runCommon(int op, In in, Out out) {
+        switch (op) {
+            case 100 -> out.list(Arrays.stream(players()).mapToObj(id -> entity(id).player()).toList(),
+                    MemoryCore::writePlayer);
+            case 101 -> out.opt(offline.get(in.uuid()), (o, file) -> o.bytes(nbt(file)));
+            case 102 -> {
+                String name = in.str();
+                out.opt(names.entrySet().stream().filter(entry -> entry.getValue().equalsIgnoreCase(name)).findFirst()
+                        .map(entry -> new Profile(entry.getKey(), entry.getValue(), List.of())).orElse(null),
+                        MemoryCore::writeProfile);
+            }
+            case 103 -> {
+                int sender = in.i32();
+                tell("core command of " + (sender == CONSOLE ? "CONSOLE" : entity(sender).login) + ": " + in.str());
+                out.bool(true);
+            }
+            case 104 -> out.list(worlds.values().stream().map(world -> world.info).toList(), MemoryCore::writeWorld);
+            case 105 -> out.bytes(nbt(Compound.owning(new LinkedHashMap<>(settings))));
+            case 106 -> out.list(List.of(new CoreCommand("gamemode", "Changes the mode of a player", "minecraft.command.gamemode"),
+                    new CoreCommand("seed", "Shows the seed", "")), (o, command) -> {
+                        o.str(command.name());
+                        o.str(command.about());
+                        o.str(command.permission());
+                    });
+            case 107 -> settings.put(in.str(), nbt(in.bytes()));
+            case 110 -> out.i32(world(in.i32()).get(in.i32(), in.i32(), in.i32()));
+            case 111 -> {
+                CoreWorld world = world(in.i32());
+                Pos at = in.pos();
+                out.i32(world.get(at.x(), at.y(), at.z()));
+                out.i32(world.biomes.getOrDefault(at, 0));
+                out.u8(at.y() > CoreWorld.GROUND ? 15 << 4 : 0);
+                out.opt(world.tiles.get(at), (o, tile) -> o.bytes(nbt(tile)));
+            }
+            case 112 -> {
+                char[] section = world(in.i32()).section(in.i32(), in.i32(), in.i32());
+                ByteBuffer bytes = ByteBuffer.allocate(2 * section.length).order(ByteOrder.LITTLE_ENDIAN);
+                bytes.asCharBuffer().put(section);
+                out.bytes(bytes.array());
+            }
+            case 113, 114 -> {
+                world(in.i32());
+                in.pos();
+                out.bytes(op == 113 ? new byte[] {(byte) 0xF0} : new byte[2]);
+            }
+            case 120 -> writeEntity(out, entity(in.i32()).info());
+            case 121 -> writeLoc(out, entity(in.i32()).at);
+            case 122 -> {
+                CoreEntity player = entity(in.i32());
+                String text = Texts.toLegacy(Texts.fromBytes(in.bytes()));
+                tell(player.login + (in.bool() ? " <= " : " <- ") + text);
+            }
+            case 123 -> {
+                CoreEntity player = entity(in.i32());
+                short slot = in.i16();
+                out.item(player.carried[slot == NONE ? (int) player.get(Num.HELDSLOT) : slot]);
+            }
+            case 124 -> writeItems(out, entity(in.i32()).carried);
+            case 125 -> out.item(inventory(in.i32()).items[in.i32()]);
+            case 126 -> writeItems(out, inventory(in.i32()).items);
+            case 127 -> {
+                InvInfo info = inventory(in.i32()).info;
+                out.str(info.kind());
+                out.i32(info.size());
+                out.i32(info.menu());
+                out.opt(info.title(), Out::bytes);
+                out.opt(info.at(), MemoryCore::writeLoc);
+                out.i32(info.holder());
+            }
+            default -> throw error(Err.UNSUPPORTED, "op " + op);
+        }
+    }
+
+    private void runWorld(int op, In in, Out out) {
+        switch (op) {
+            case 200 -> {
+                CoreWorld world = world(in.i32());
+                Pos at = in.pos();
+                int state = in.i32();
+                in.bool();
+                out.i32(set(world, at.x(), at.y(), at.z(), state));
+            }
+            case 201 -> {
+                CoreWorld world = world(in.i32());
+                List<BlockSet> blocks = in.list(i -> new BlockSet(i.i32(), i.i32(), i.i32(), i.i32()));
+                in.bool();
+                blocks.forEach(block -> set(world, block.x(), block.y(), block.z(), block.s()));
+                out.i32(blocks.size());
+            }
+            case 202 -> world(in.i32()).tiles.put(in.pos(), (Compound) nbt(in.bytes()));
+            case 203 -> {
+                CoreWorld world = world(in.i32());
+                Pos at = in.pos();
+                in.item();
+                boolean solid = world.get(at.x(), at.y(), at.z()) != world.air();
+                set(world, at.x(), at.y(), at.z(), world.air());
+                out.bool(solid);
+            }
+            case 210 -> {
+                CoreWorld world = world(in.i32());
+                long chunk = CoreWorld.pack(in.i32(), in.i32());
+                if (in.bool()) {
+                    world.loaded.add(chunk);
+                } else {
+                    world.loaded.remove(chunk);
+                }
+                out.bool(true);
+            }
+            case 211 -> {
+                CoreWorld world = world(in.i32());
+                long chunk = CoreWorld.pack(in.i32(), in.i32());
+                in.bool();
+                long token = in.i64();
+                later.add(() -> {
+                    world.loaded.add(chunk);
+                    live.done(token, true);
+                });
+            }
+            case 212 -> out.bool(world(in.i32()).loaded.contains(CoreWorld.pack(in.i32(), in.i32())));
+            case 213 -> {
+                int world = in.i32();
+                out.ints(Arrays.stream(players()).filter(id -> entity(id).at.w() == world).toArray());
+            }
+            case 214 -> {
+                int world = in.i32();
+                Box box = in.opt(i -> new Box(i.vec(), i.vec()));
+                out.list(entities.values().stream().filter(entity -> entity.added && entity.at.w() == world)
+                        .filter(entity -> box == null || inside(box, entity.at)).map(CoreEntity::info).toList(),
+                        MemoryCore::writeEntity);
+            }
+            case 215 -> {
+                CoreEntity entity = make(in);
+                String reason = in.str();
+                out.i32(spawn(entity, reason) ? entity.id : NONE);
+            }
+            case 216 -> {
+                Loc at = readLoc(in);
+                CoreEntity entity = new CoreEntity(++lastEntity, UUID.randomUUID(), entityType("item"), at);
+                entity.fields.put("item", in.item());
+                in.bool();
+                entities.put(entity.id, entity);
+                fire(Events.ItemSpawn.NUMBER, o -> {
+                    o.i32(entity.id);
+                    writeLoc(o, at);
+                    o.item((Item) entity.fields.get("item"));
+                });
+                out.i32(entity.id);
+            }
+            case 217 -> {
+                Loc at = readLoc(in);
+                tell("sound " + in.str() + " at " + at.x() + " " + at.y() + " " + at.z());
+                in.u8();
+                in.f32();
+                in.f32();
+                in.i64();
+                in.ints();
+            }
+            case 218 -> {
+                readLoc(in);
+                tell("particle " + HostContext.current().pack().keys("particle_type").get(in.i32()));
+                byte[] options = in.bytes();
+                if (options.length > 0) {
+                    nbt(options);
+                }
+                in.i32();
+                in.vec();
+                in.f64();
+                in.bool();
+                in.ints();
+            }
+            case 219 -> writeLoc(out, world(in.i32()).spawn);
+            case 220 -> writeBorder(out, world(in.i32()).border);
+            case 221 -> {
+                CoreEntity entity = make(in);
+                entity.added = false;
+                entities.put(entity.id, entity);
+                out.i32(entity.id);
+            }
+            case 222 -> {
+                CoreEntity entity = entity(in.i32());
+                entity.added = true;
+                out.bool(spawn(entity, in.str()));
+            }
+            case 223 -> {
+                CoreWorld world = world(in.i32());
+                String field = in.str();
+                out.bytes(nbt(field.equals("loadedChunks")
+                        ? world.loaded.stream().mapToLong(chunk -> chunk).toArray() : world.fields.get(field)));
+            }
+            case 224 -> {
+                CoreWorld world = world(in.i32());
+                String field = in.str();
+                Object value = nbt(in.bytes());
+                world.fields.put(field, value);
+                if (field.equals("spawn")) {
+                    List<Object> at = ((Compound) value).list("pos");
+                    world.spawn = new Loc(world.info.w(), (Integer) at.get(0), (Integer) at.get(1), (Integer) at.get(2),
+                            (float) ((Compound) value).decimal("yaw", 0), 0);
+                }
+            }
+            case 225 -> out.list(names.entrySet().stream()
+                    .map(entry -> new Profile(entry.getKey(), entry.getValue(), List.of())).toList(),
+                    MemoryCore::writeProfile);
+            case 226 -> {
+                CoreWorld world = world(in.i32());
+                Pos at = in.pos();
+                in.bool();
+                String name = Values.current().blocks().ofState(world.get(at.x(), at.y(), at.z())).name();
+                boolean container = List.of("chest", "barrel", "furnace", "hopper", "dispenser").stream()
+                        .anyMatch(kind -> name.equals("minecraft:" + kind));
+                out.i32(!container ? NONE : blockInventories.computeIfAbsent(world.info.w(), w -> new LinkedHashMap<>())
+                        .computeIfAbsent(at, place -> containerFor(name, world.info.w(), at)));
+            }
+            default -> throw error(Err.UNSUPPORTED, "op " + op);
+        }
+    }
+
+    private int containerFor(String block, int world, Pos at) {
+        String kind = block.substring(block.indexOf(':') + 1).toUpperCase(Locale.ROOT);
+        int size = switch (kind) {
+            case "FURNACE" -> 3;
+            case "HOPPER" -> 5;
+            case "DISPENSER" -> 9;
+            default -> 27;
+        };
+        String menu = switch (kind) {
+            case "FURNACE", "HOPPER" -> kind.toLowerCase(Locale.ROOT);
+            case "DISPENSER" -> "generic_3x3";
+            default -> "generic_9x3";
+        };
+        return add(kind, size, HostContext.current().pack().keys("menu").indexOf("minecraft:" + menu), null,
+                new Loc(world, at.x(), at.y(), at.z(), 0, 0), NONE).id;
+    }
+
+    private static boolean inside(Box box, Loc at) {
+        return at.x() + 0.3 >= box.min().x() && at.x() - 0.3 <= box.max().x() && at.y() + 1.8 >= box.min().y()
+                && at.y() <= box.max().y() && at.z() + 0.3 >= box.min().z() && at.z() - 0.3 <= box.max().z();
+    }
+
+    private CoreEntity make(In in) {
+        Loc at = readLoc(in);
+        CoreEntity entity = new CoreEntity(++lastEntity, UUID.randomUUID(), in.i32(), at);
+        entity.fields.putAll(((Compound) nbt(in.bytes())).entries());
+        return entity;
+    }
+
+    private boolean spawn(CoreEntity entity, String reason) {
+        entities.put(entity.id, entity);
+        if (fire(Events.CreatureSpawn.NUMBER, out -> {
+            writeEntity(out, entity.info());
+            out.str(reason);
+        }).cancelled()) {
+            remove(entity.id, Why.DISCARDED);
+            return false;
+        }
+        return true;
+    }
+
+    private boolean teleport(CoreEntity entity, Loc to, String cause, int flags) {
+        Loc[] target = {to};
+        if (entity.login != null) {
+            Answer answer = fire(Events.PlayerTeleport.NUMBER, out -> {
+                out.i32(entity.id);
+                writeLoc(out, entity.at);
+                writeLoc(out, to);
+                out.str(cause);
+                out.i32(flags);
+            });
+            if (answer.cancelled()) {
+                return false;
+            }
+            if (answer.has(0)) {
+                target[0] = readLoc(answer.changed());
+            }
+        }
+        int from = entity.at.w();
+        entity.at = target[0];
+        if (entity.login != null && from != entity.at.w()) {
+            fire(Events.PlayerChangedWorld.NUMBER, out -> {
+                out.i32(entity.id);
+                out.i32(from);
+            });
+        }
+        return true;
+    }
+
+    private void runEntity(int op, In in, Out out) {
+        CoreEntity entity = op == 248 ? null : entity(in.i32());
+        switch (op) {
+            case 230 -> remove(entity.id, Why.DISCARDED);
+            case 231 -> out.bool(teleport(entity, readLoc(in), in.str(), in.i32()));
+            case 232 -> {
+                Loc to = readLoc(in);
+                String cause = in.str();
+                int flags = in.i32();
+                long token = in.i64();
+                later.add(() -> live.done(token, entities.containsKey(entity.id) && teleport(entity, to, cause, flags)));
+            }
+            case 233 -> entity.velocity = in.vec();
+            case 234 -> {
+                int mask = in.i32();
+                entity.set(Num.FLAGS, entity.flags() & ~mask | in.i32() & mask);
+            }
+            case 235 -> entity.numbers[in.u16()] = in.f64();
+            case 236 -> out.f64(entity.numbers[in.u16()]);
+            case 237 -> {
+                entity.name = in.opt(In::bytes);
+                entity.flag(Flag.NAMESHOWN, in.bool());
+            }
+            case 238 -> out.ints(entity.riders.stream().mapToInt(id -> id).toArray());
+            case 239 -> {
+                out.bool(!entity.riders.isEmpty());
+                entity.riders.forEach(rider -> entity(rider).set(Num.VEHICLE, NONE));
+                entity.riders.clear();
+            }
+            case 240 -> out.item((Item) entity.fields.getOrDefault("item", Item.EMPTY));
+            case 241 -> {
+                entity.effects.put(in.i32(), new int[] {in.i32(), in.i32(), in.u8()});
+                out.bool(true);
+            }
+            case 242 -> out.bytes(entity.effects());
+            case 243 -> out.opt(entity.attributes.computeIfAbsent(in.i32(), id -> new AttrState(1, 1, List.of())),
+                    (o, state) -> {
+                        o.f64(state.base());
+                        o.f64(state.value());
+                        o.list(state.mods(), (w, mod) -> {
+                            w.str(mod.key());
+                            w.f64(mod.amount());
+                            w.u8(mod.op());
+                        });
+                    });
+            case 244 -> {
+                int attribute = in.i32();
+                AttrState before = entity.attributes.get(attribute);
+                entity.attribute(attribute, in.f64(), before == null ? List.of() : before.mods());
+            }
+            case 245 -> out.bytes(nbt(entity.data));
+            case 246 -> entity.data = (Compound) nbt(in.bytes());
+            case 247 -> out.i32(entity.fields.get("Owner") instanceof int[] owner ? byUuid(ownerOf(owner)) : NONE);
+            case 248 -> out.i32(byUuid(in.uuid()));
+            case 249 -> out.i32(inventoryOf(entity, in.u8()));
+            default -> throw error(Err.UNSUPPORTED, "op " + op);
+        }
+    }
+
+    private static UUID ownerOf(int[] parts) {
+        return new UUID((long) parts[0] << 32 | parts[1] & 0xFFFFFFFFL, (long) parts[2] << 32 | parts[3] & 0xFFFFFFFFL);
+    }
+
+    private int byUuid(UUID uuid) {
+        return entities.values().stream().filter(entity -> entity.uuid.equals(uuid)).findFirst()
+                .map(entity -> entity.id).orElse(NONE);
+    }
+
+    private int inventoryOf(CoreEntity entity, int which) {
+        String kind = which == 1 ? "ENDER_CHEST" : entity.login != null ? "PLAYER" : "CHEST";
+        for (CoreInventory inventory : inventories.values()) {
+            if (inventory.info.holder() == entity.id && inventory.info.kind().equals(kind)) {
+                return inventory.id;
+            }
+        }
+        return add(kind, kind.equals("PLAYER") ? CoreEntity.CARRIED : 27, NONE, null, null, entity.id).id;
+    }
+
+    private void runPlayer(int op, In in, Out out) {
+        switch (op) {
+            case 250 -> {
+                CoreEntity player = entity(in.i32());
+                tell(player.login + " was kicked: " + nameOf(in.bytes()));
+                later.add(() -> quit(player.id));
+            }
+            case 251 -> {
+                CoreEntity player = entity(in.i32());
+                int slot = in.i16();
+                player.carried[slot == NONE ? (int) player.get(Num.HELDSLOT) : slot] = in.item();
+            }
+            case 252 -> {
+                CoreEntity player = entity(in.i32());
+                Item[] items = readItems(in);
+                System.arraycopy(items, 0, player.carried, 0, items.length);
+            }
+            case 253, 262 -> entity(in.i32());
+            case 254 -> mode(entity(in.i32()), in.u8());
+            case 255 -> {
+                CoreEntity player = entity(in.i32());
+                String title = nameOf(in.opt(In::bytes));
+                String subtitle = nameOf(in.opt(In::bytes));
+                tell(player.login + " title " + title + " / " + subtitle + " " + in.i32() + " " + in.i32() + " "
+                        + in.i32() + (in.bool() ? " reset" : ""));
+            }
+            case 256 -> tell(entity(in.i32()).login + " tab " + nameOf(in.bytes()) + " / " + nameOf(in.bytes()));
+            case 257 -> {
+                entity(in.i32());
+                in.str();
+                in.i8();
+            }
+            case 258 -> tell(entity(in.i32()).login + " fake blocks "
+                    + in.list(i -> new BlockSet(i.i32(), i.i32(), i.i32(), i.i32())).size());
+            case 259 -> tell(entity(in.i32()).login + " sees " + in.i32() + " " + in.bool());
+            case 260 -> tell(entity(in.i32()).login + " reads " + in.item().id());
+            case 261 -> {
+                int player = in.i32();
+                String message = in.str();
+                later.add(() -> say(player, message));
+            }
+            case 263 -> tell(entity(in.i32()).login + " payload " + in.str() + " " + in.bytes().length);
+            case 264 -> {
+                CoreEntity player = entity(in.i32());
+                player.set(Num.LEVEL, in.i32());
+                player.set(Num.LEVELBAR, in.f32());
+                player.set(Num.TOTALEXPERIENCE, in.i32());
+            }
+            case 270 -> {
+                int size = in.i32();
+                int menu = in.i32();
+                out.i32(add("CHEST", size, menu, in.bytes(), null, NONE).id);
+            }
+            case 271 -> inventories.remove(in.i32());
+            case 272 -> inventory(in.i32()).items[in.i32()] = in.item();
+            case 273 -> {
+                CoreInventory inventory = inventory(in.i32());
+                Item[] items = readItems(in);
+                System.arraycopy(items, 0, inventory.items, 0, items.length);
+            }
+            case 274 -> out.ints(inventory(in.i32()).viewers.stream().mapToInt(id -> id).toArray());
+            case 275 -> out.i32(open(entity(in.i32()), inventory(in.i32()), in.bytes()));
+            case 276 -> closeWindow(in.i32(), in.str());
+            case 277 -> out.item(entity(in.i32()).cursor);
+            case 278 -> entity(in.i32()).cursor = in.item();
+            case 279 -> {
+                CoreEntity player = entity(in.i32());
+                ViewInfo info = new ViewInfo(player.view, player.top, inventory(player.top).info.menu(), player.title);
+                out.i32(info.view());
+                out.i32(info.top());
+                out.i32(info.menu());
+                out.bytes(info.title());
+            }
+            case 280 -> {
+                in.uuid();
+                tell("bar " + nameOf(in.bytes()) + " color " + in.u8() + " style " + in.u8() + " flags " + in.u8());
+            }
+            case 281 -> {
+                in.uuid();
+                int what = in.u8();
+                tell("bar changes " + what + " to " + nameOf(in.bytes()) + " " + in.f32() + " " + in.u8() + " " + in.u8()
+                        + " " + in.u8());
+            }
+            case 282 -> {
+                in.uuid();
+                tell("bar shown to " + Arrays.toString(in.ints()) + ", hidden from " + Arrays.toString(in.ints()));
+            }
+            case 283 -> {
+                in.uuid();
+                tell("bar gone");
+            }
+            default -> throw error(Err.UNSUPPORTED, "op " + op);
+        }
+    }
+
+    private void say(int player, String message) {
+        try {
+            chat(player, message);
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private void mode(CoreEntity player, int mode) {
+        if (!fire(Events.PlayerGameModeChange.NUMBER, out -> {
+            out.i32(player.id);
+            out.u8(mode);
+            out.u8(0);
+            out.bool(false);
+        }).cancelled()) {
+            player.set(Num.PREVIOUSMODE, player.get(Num.MODE));
+            player.set(Num.MODE, mode);
+            player.flag(Flag.MAYFLY, mode == 1 || mode == 3);
+        }
+    }
+
+    private int open(CoreEntity player, CoreInventory inventory, byte[] title) {
+        closeWindow(player.id, "OPEN_NEW");
+        player.view = ++lastView;
+        player.top = inventory.id;
+        player.title = title;
+        inventory.viewers.add(player.id);
+        if (fire(Events.InventoryOpen.NUMBER, out -> {
+            out.i32(player.id);
+            out.i32(player.view);
+            out.bool(false);
+        }).cancelled()) {
+            closeWindow(player.id, "CANT_USE");
+            return NONE;
+        }
+        return player.view;
+    }
+
+    private void runRare(int op, In in, Out out) {
+        switch (op) {
+            case 300 -> {
+                CoreWorld world = world(in.i32());
+                in.i32();
+                world.time = in.i64();
+            }
+            case 301 -> out.i64(world(in.i32()).time);
+            case 303 -> out.str(world(in.i32()).rules.getOrDefault(in.str(), "true"));
+            case 304 -> {
+                world(in.i32()).rules.put(in.str(), in.str());
+                out.bool(true);
+            }
+            case 305 -> {
+                readLoc(in);
+                tell("explosion " + in.f32());
+                in.bool();
+                in.bool();
+                in.i32();
+                out.bool(true);
+            }
+            case 306 -> {
+                CoreWorld world = world(in.i32());
+                out.i32(world.highest(in.i32(), in.i32()));
+                in.u8();
+            }
+            case 307 -> out.opt(trace(readLoc(in), in.vec(), in.f64(), in.u8(), in.bool(), in.bool()), (o, hit) -> {
+                o.pos(hit.p());
+                o.u8(hit.face());
+                o.vec(hit.at());
+                o.i32(hit.id());
+            });
+            case 308 -> {
+                world(in.i32());
+                in.bool();
+            }
+            case 309 -> {
+                String name = in.str();
+                int env = in.u8();
+                in.i64();
+                in.str();
+                out.opt(addWorld("minecraft:" + name.toLowerCase(Locale.ROOT), name, env), MemoryCore::writeWorld);
+            }
+            case 310 -> {
+                int world = in.i32();
+                in.bool();
+                boolean allowed = !fire(Events.WorldUnload.NUMBER, o -> o.i32(world)).cancelled();
+                if (allowed) {
+                    worlds.remove(world);
+                    live.worldRemoved(world);
+                }
+                out.bool(allowed);
+            }
+            case 311 -> world(in.i32()).border = readBorder(in);
+            case 312 -> {
+                world(in.i32());
+                in.i32();
+                in.i32();
+                in.str();
+                in.bool();
+                out.bool(true);
+            }
+            case 313 -> world(in.i32()).biomes.put(in.pos(), in.i32());
+            case 314 -> {
+                CoreWorld world = world(in.i32());
+                Pos at = in.pos();
+                in.item();
+                in.i32();
+                Material block = Values.current().blocks().ofState(world.get(at.x(), at.y(), at.z())).material();
+                out.list(block.isAir() || !block.isItem() ? List.of() : List.of(new Item(item(block), 1, new byte[0])),
+                        Out::item);
+            }
+            case 315 -> {
+                world(in.i32());
+                in.pos();
+                tell("effect " + in.i32() + " " + in.i32());
+                in.ints();
+            }
+            case 316 -> out.bytes(nbt(world(in.i32()).chunkData.get(CoreWorld.pack(in.i32(), in.i32()))));
+            case 317 -> world(in.i32()).chunkData.put(CoreWorld.pack(in.i32(), in.i32()), (Compound) nbt(in.bytes()));
+            case 318 -> {
+                CoreWorld world = world(in.i32());
+                int x = in.i32();
+                int z = in.i32();
+                out.list(world.tiles.keySet().stream().filter(at -> at.x() >> 4 == x && at.z() >> 4 == z).toList(),
+                        Out::pos);
+            }
+            case 319 -> {
+                world(in.i32());
+                in.i32();
+                in.i32();
+                out.ints(players());
+            }
+            case 320 -> {
+                CoreEntity entity = entity(in.i32());
+                damage(entity, in.f64(), in.i32(), in.i32());
+            }
+            case 321 -> entity(in.i32()).effects.remove(in.i32());
+            case 322 -> {
+                CoreEntity vehicle = entity(in.i32());
+                CoreEntity rider = entity(in.i32());
+                boolean on = in.bool();
+                rider.set(Num.VEHICLE, on ? vehicle.id : NONE);
+                out.bool(on ? vehicle.riders.add(rider.id) : vehicle.riders.remove((Integer) rider.id));
+            }
+            case 323 -> writeItems(out, entity(in.i32()).gear);
+            case 324 -> {
+                CoreEntity entity = entity(in.i32());
+                entity.gear[in.u8()] = in.item();
+                in.f32();
+            }
+            case 325 -> out.bytes(nbt(entity(in.i32()).fields.get(in.str()) instanceof Object known
+                    && !(known instanceof Item) ? known : null));
+            case 326 -> {
+                CoreEntity entity = entity(in.i32());
+                String field = in.str();
+                entity.fields.put(field, nbt(in.bytes()));
+            }
+            case 327 -> {
+                CoreEntity shooter = entity(in.i32());
+                CoreEntity projectile = new CoreEntity(++lastEntity, UUID.randomUUID(), in.i32(), shooter.at);
+                projectile.velocity = in.vec();
+                projectile.fields.put("Owner", Forms.stored(shooter.uuid));
+                entities.put(projectile.id, projectile);
+                fire(Events.ProjectileLaunch.NUMBER, o -> {
+                    o.i32(projectile.id);
+                    o.i32(shooter.id);
+                });
+                out.i32(projectile.id);
+            }
+            case 328 -> {
+                CoreEntity entity = entity(in.i32());
+                entity.set(Num.TARGET, in.i32());
+            }
+            case 329 -> {
+                CoreEntity entity = entity(in.i32());
+                int attribute = in.i32();
+                entity.attribute(attribute, entity.attributes.get(attribute).base(),
+                        in.list(i -> new AttrMod(i.str(), i.f64(), i.u8())));
+            }
+            case 330 -> {
+                CoreEntity player = entity(in.i32());
+                player.flag(Flag.MAYFLY, in.bool());
+                player.flag(Flag.FLYING, in.bool());
+                player.set(Num.FLYSPEED, in.f32());
+                player.set(Num.WALKSPEED, in.f32());
+            }
+            case 331 -> {
+                tell(entity(in.i32()).login + " is listed as " + nameOf(in.opt(In::bytes)));
+                in.i32();
+            }
+            case 332 -> {
+                entity(in.i32());
+                in.i64();
+                in.bool();
+                in.bool();
+            }
+            case 333 -> {
+                entity(in.i32());
+                in.i8();
+            }
+            case 334 -> {
+                entity(in.i32());
+                readLoc(in);
+            }
+            case 335 -> out.opt(entity(in.i32()).home, MemoryCore::writeLoc);
+            case 336 -> {
+                entity(in.i32());
+                in.str();
+                in.str();
+                out.i32(7);
+            }
+            case 337 -> {
+                tell(entity(in.i32()).login + " dialog");
+                nbt(in.bytes());
+            }
+            case 338 -> {
+                tell(entity(in.i32()).login + " border");
+                in.opt(MemoryCore::readBorder);
+            }
+            case 339 -> ban(in.str(), in.str(), in.str(), in.i64(), in.str());
+            case 340 -> {
+                List<ListEntry> list = lists.getOrDefault(in.str(), new ArrayList<>());
+                String target = in.str();
+                list.removeIf(entry -> entry.target().equals(target) || entry.id().toString().equals(target));
+            }
+            case 341 -> {
+                UUID player = in.uuid();
+                if (in.bool()) {
+                    ban("ops", player.toString(), "", 0, "");
+                } else {
+                    lists.getOrDefault("ops", new ArrayList<>()).removeIf(entry -> entry.id().equals(player));
+                }
+            }
+            case 342 -> tell("stop");
+            case 343 -> out.list(lists.getOrDefault(in.str(), List.of()), (o, entry) -> {
+                o.uuid(entry.id());
+                o.str(entry.target());
+                o.str(entry.why());
+                o.i64(entry.since());
+                o.i64(entry.until());
+                o.str(entry.source());
+            });
+            case 344 -> entity(in.i32()).at = worlds.get(0).spawn;
+            default -> throw error(Err.UNSUPPORTED, "op " + op);
+        }
+    }
+
+    private void ban(String list, String target, String why, long until, String source) {
+        UUID id = target.length() == 36 ? UUID.fromString(target) : new UUID(0, 0);
+        lists.computeIfAbsent(list, name -> new ArrayList<>()).add(new ListEntry(
+                id, names.getOrDefault(id, target), why, System.currentTimeMillis(), until, source));
+    }
+
+    private void damage(CoreEntity entity, double amount, int type, int by) {
+        Answer answer = fire(Events.EntityDamage.NUMBER, out -> {
+            out.i32(entity.id);
+            out.str(by == NONE ? "CUSTOM" : "ENTITY_ATTACK");
+            out.i32(type);
+            out.i32(by);
+            out.i32(by);
+            out.pos(new Pos(0, Integer.MIN_VALUE, 0));
+            out.f64(amount);
+            out.doubles(new double[] {amount});
+        });
+        if (answer.cancelled()) {
+            return;
+        }
+        double taken = answer.has(0) ? answer.changed().f64() : amount;
+        entity.set(Num.HEALTH, Math.max(0, entity.get(Num.HEALTH) - taken));
+        if (entity.get(Num.HEALTH) == 0 && entity.login == null) {
+            fire(Events.EntityDeath.NUMBER, out -> {
+                out.i32(entity.id);
+                out.i32(type);
+                out.i32(by);
+                out.i32(0);
+                out.i32(5);
+            });
+            remove(entity.id, Why.KILLED);
+        }
+    }
+
+    /** The first block on the way that is not air, in small steps. */
+    private Hit trace(Loc from, Vec way, double distance, int fluids, boolean ignorePassable, boolean withEntities) {
+        CoreWorld world = world(from.w());
+        for (double gone = 0; gone <= distance; gone += 0.01) {
+            double x = from.x() + way.x() * gone;
+            double y = from.y() + way.y() * gone;
+            double z = from.z() + way.z() * gone;
+            Pos at = new Pos((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z));
+            if (at.y() < world.info.minY() || at.y() >= world.info.maxY()) {
+                return null;
+            }
+            if (world.get(at.x(), at.y(), at.z()) != world.air()) {
+                int face = Math.abs(way.y()) > Math.max(Math.abs(way.x()), Math.abs(way.z())) ? way.y() > 0 ? 0 : 1
+                        : Math.abs(way.x()) > Math.abs(way.z()) ? way.x() > 0 ? 4 : 5 : way.z() > 0 ? 2 : 3;
+                return new Hit(at, face, new Vec(x, y, z), NONE);
+            }
+        }
+        return null;
+    }
+}
