@@ -71,6 +71,10 @@ func serve(line cli.Line, settings *config.Config, agreed bool, t *terminal) (co
 	s.helpers, s.pool = helpers, work.NewPool(phase)
 	defer s.pool.Close()
 	s.background = work.NewBackground(helpers, func(p *work.Panic) {
+		if s.server.Stopping() {
+			s.log.Errorf("A job failed while the server was stopping: %v", p)
+			return
+		}
 		s.server.Engine().Post(func() { panic(p) }) // the tick goroutine saves the world and ends the process
 	})
 	defer s.background.Close()
