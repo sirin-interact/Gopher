@@ -315,6 +315,9 @@ func (s *Entities) LoadPlayer(p *Player, c *nbt.Compound) (at Place) {
 		at.Level = r.Level
 	}
 	at.Pos, at.Rot = bounded(pos), p.Body.Rot
+	// Somebody who leaves before joining is saved where it was.
+	p.Dim = canonical(dim)
+	s.setPlace(p.Entity, at.Pos, at.Rot)
 	return at
 }
 

@@ -566,6 +566,10 @@ func TestSavedPlayer(t *testing.T) {
 	if at.Level != b.level || at.Pos != p.Body.Pos || at.Rot != p.Body.Rot {
 		t.Errorf("place %+v", at)
 	}
+	if again := b.SavePlayer(q); !nbt.Equal(saved, again) {
+		t.Errorf("saved\n%s\nbefore joining\n%s", nbt.Format(saved), nbt.Format(again))
+	}
+	b.Leave(q)
 	b.Leave(p)
 	b.Join(q, at)
 	if again := b.SavePlayer(q); !nbt.Equal(saved, again) {

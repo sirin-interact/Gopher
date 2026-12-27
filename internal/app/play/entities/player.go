@@ -117,8 +117,11 @@ func (s *Entities) Join(p *Player, at Place) {
 	p.wear(s)
 }
 
-// Leave takes a player out of the world.
+// Leave takes a player out of the world. It does nothing for somebody who never joined.
 func (s *Entities) Leave(p *Player) {
+	if s.byBody[p.ID] != p {
+		return
+	}
 	if alive(p.Entity) {
 		s.exit(p.Entity, entity.Quit)
 	}
