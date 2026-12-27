@@ -15,7 +15,7 @@ const (
 	regionChunks = regionSide * regionSide
 	blockShift   = 4 + RegionShift
 
-	minPart     = 50 * time.Microsecond // smaller parts are not worth handing out; also the first guess for a new region
+	minSplit    = 50 * time.Microsecond // cheaper regions are not worth splitting; also the first guess for a new one
 	forgetEvery = 200                   // ticks between cleanups
 	keepIntents = 4096
 )
@@ -31,9 +31,8 @@ type region struct {
 
 // load is what one system spent on one region the last time.
 type load struct {
-	tick       uint64
-	cost, peak time.Duration // all parts, the slowest part
-	parts      int           // 0 before the first run
+	tick uint64
+	cost time.Duration
 }
 
 // job is one system on one region in one tick.
@@ -137,10 +136,10 @@ func (p *plan) collect(t *Tick) (total time.Duration) {
 			}
 			r := p.region(k)
 			if l := &r.loads[i]; l.tick != t.Number {
-				l.tick = t.Number
-				if l.parts == 0 {
-					l.cost = minPart
+				if l.tick == 0 {
+					l.cost = minSplit
 				}
+				l.tick = t.Number
 				total += l.cost
 				p.jobs = append(p.jobs, job{region: r, sys: int32(i)})
 			}
@@ -149,30 +148,19 @@ func (p *plan) collect(t *Tick) (total time.Duration) {
 	return total
 }
 
-// split cuts jobs into tasks so that no region holds up the phase.
+// split cuts expensive regions into chunks so that none of them holds up the phase.
 func (p *plan) split(total time.Duration) {
 	p.tasks = p.tasks[:0]
-	limit := max(total/time.Duration(2*len(p.workers)), minPart)
+	limit := max(total/time.Duration(2*len(p.workers)), minSplit)
 	for i := range p.jobs {
 		j := &p.jobs[i]
-		l := &j.region.loads[j.sys]
-		parts := 1
-		if len(p.workers) > 1 && l.cost > limit {
-			parts = int((l.cost + limit - 1) / limit)
-			if l.peak > limit {
-				parts = max(parts, 2*l.parts)
-			}
-			parts = min(parts, regionChunks)
+		cost, size := j.region.loads[j.sys].cost, int32(regionChunks)
+		if len(p.workers) > 1 && cost > limit {
+			cost, size = cost/regionChunks, 1
 		}
-		l.parts = parts
 		j.first = int32(len(p.tasks))
-		for n := range parts {
-			p.tasks = append(p.tasks, task{
-				job:  int32(i),
-				lo:   int32(n * regionChunks / parts),
-				hi:   int32((n + 1) * regionChunks / parts),
-				cost: l.cost / time.Duration(parts),
-			})
+		for lo := int32(0); lo < regionChunks; lo += size {
+			p.tasks = append(p.tasks, task{job: int32(i), lo: lo, hi: lo + size, cost: cost})
 		}
 		j.end = int32(len(p.tasks))
 	}
@@ -217,11 +205,10 @@ func (p *plan) gather(t *Tick) {
 	for i := range p.jobs {
 		j := &p.jobs[i]
 		l := &j.region.loads[j.sys]
-		l.cost, l.peak = 0, 0
+		l.cost = 0
 		total := int32(0)
 		for _, tk := range p.tasks[j.first:j.end] {
 			l.cost += tk.cost
-			l.peak = max(l.peak, tk.cost)
 			j.local += tk.local
 			total += tk.to - tk.from
 		}

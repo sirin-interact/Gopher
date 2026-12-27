@@ -49,6 +49,7 @@ func applyCustom(t *Tick, _ *Level, in *Intent) bool {
 }
 
 // applyMove leaves moves between chunks to the commit phase, because they change the index of the store.
+// Whoever changes Body after the compute phase has to change Next as well, or the move undoes it.
 func applyMove(_ *Tick, l *Level, in *Intent) bool {
 	ent := l.Ents.ByID(in.Entity)
 	if chunkOf(ent.Body.Pos) != chunkOf(ent.Next.Pos) {

@@ -18,11 +18,26 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// randomCosts makes every measured duration random, so regions are split and claimed differently in every run.
+// randomCosts makes every measured duration random and a few of them longer than all others together,
+// so regions are split and claimed differently in every run.
 func randomCosts(e *testEngine) {
 	var now atomic.Int64
 	e.clock.Now = func() time.Duration {
-		return time.Duration(now.Add(rand.Int64N(int64(400 * time.Microsecond))))
+		u := rand.Float64()
+		return time.Duration(now.Add(int64(min(1000/(u*u), 1e9))))
+	}
+}
+
+// steps runs ticks and expects that some regions were split whenever there is more than one worker.
+func (e *testEngine) steps(t *testing.T, ticks int) {
+	t.Helper()
+	split := 0
+	for range ticks {
+		e.step()
+		split += (len(e.plan.tasks) - len(e.plan.jobs)) / (regionChunks - 1)
+	}
+	if workers := e.pool.Workers(); (split > 0) != (workers > 1) {
+		t.Errorf("%d workers: %d regions were split in %d ticks", workers, split, ticks)
 	}
 }
 
@@ -142,9 +157,7 @@ func TestMovingBlocksSurviveAnyWorkerCount(t *testing.T) {
 		e.AddLevel(&Level{Blocks: m})
 		e.AddParallel(Entities, m)
 		e.AddEnd(serialFunc{"rehome", m.rehome})
-		for range ticks {
-			e.step()
-		}
+		e.steps(t, ticks)
 		after, hash := m.fingerprint()
 		if after != before {
 			t.Errorf("%d workers: %d blocks became %d", workers, before, after)
@@ -164,7 +177,7 @@ func TestMovingBlocksSurviveAnyWorkerCount(t *testing.T) {
 
 // crowded is a world in which systems of all kinds disagree about the same few blocks and entities.
 func crowded(t *testing.T, workers int) uint64 {
-	const side, entities, ticks = 16, 600, 60
+	const side, entities, ticks = 16, 600, 30
 	e := newEngine(t, workers)
 	randomCosts(e)
 	st := &store{list: map[entity.ID]*entity.Entity{}}
@@ -234,15 +247,12 @@ func crowded(t *testing.T, workers int) uint64 {
 		}
 		return dst
 	}})
-	for tk := range ticks {
-		if tk == ticks/2 { // from here on nothing is applied by workers
-			rule := e.rules[SetBlock]
-			rule.Events = []event.Kind{1}
-			e.SetRule(SetBlock, rule)
-			e.testPlugins.On(1, func(event.Event) {})
-		}
-		e.step()
-	}
+	e.steps(t, ticks)
+	rule := e.rules[SetBlock] // from here on workers do not apply blocks
+	rule.Events = []event.Kind{1}
+	e.SetRule(SetBlock, rule)
+	e.testPlugins.On(1, func(event.Event) {})
+	e.steps(t, ticks)
 	_, hash := g.fingerprint()
 	for id := range entity.ID(entities) {
 		p := st.list[id+1].Body.Pos
@@ -481,16 +491,56 @@ func TestExpensiveRegionIsSplit(t *testing.T) {
 		t.Fatalf("first tick: %d calls for the region, %d in all", crowded, all)
 	}
 	for _, r := range e.plan.regions {
-		r.loads[0] = load{tick: 1, cost: 100 * time.Microsecond, peak: 100 * time.Microsecond, parts: 1}
+		r.loads[0].cost = 100 * time.Microsecond
 	}
 	e.plan.regions[RegionKey{X: 1, Z: 1}].loads[0].cost = 10 * time.Millisecond
 	e.step()
-	if crowded, all := count(); crowded < 6 || all != 15+crowded {
+	if crowded, all := count(); crowded != regionChunks || all != 15+crowded {
 		t.Fatalf("a region with 87%% of the cost was computed in %d parts, %d calls in all", crowded, all)
 	}
 	e.step()
 	if crowded, _ := count(); crowded != 1 {
 		t.Errorf("a cheap region was split into %d parts", crowded)
+	}
+}
+
+// inlinePool claims to have several workers but does everything in order on the calling goroutine.
+type inlinePool struct{ workers int }
+
+func (p inlinePool) Workers() int { return p.workers }
+func (p inlinePool) Wake()        {}
+func (p inlinePool) Do(items int, f func(worker, item int)) {
+	for i := range items {
+		f(i%p.workers, i)
+	}
+}
+
+func TestCrowdStaysSplit(t *testing.T) {
+	e := newEngine(t, 4)
+	e.pool = inlinePool{4}
+	var now time.Duration
+	e.clock.Now = func() time.Duration { return now }
+	e.AddLevel(&Level{Blocks: newGrid(16)})
+	slowest := time.Duration(0)
+	e.AddParallel(Entities, parallelFunc{"crowd", newGrid(16).regions, func(_ *Tick, _ int, _ RegionKey, chunks []geom.ChunkPos, dst []Intent) []Intent {
+		start := now
+		for _, c := range chunks {
+			if c.Z == 0 && c.X < 4 {
+				now += 200 * time.Microsecond
+			} else {
+				now += 6 * time.Microsecond
+			}
+		}
+		slowest = max(slowest, now-start)
+		return dst
+	}})
+	e.step()
+	for n := range 10 {
+		slowest = 0
+		e.step()
+		if slowest > 200*time.Microsecond {
+			t.Errorf("tick %d: one task took %v, although the crowd stands in four chunks of 200µs", n+2, slowest)
+		}
 	}
 }
 
