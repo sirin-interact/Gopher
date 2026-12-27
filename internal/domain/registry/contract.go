@@ -118,6 +118,25 @@ type EntityType struct {
 	FireImmune, Summon   bool
 }
 
+// Fuel is an item that burns. Fast is for smokers and blast furnaces.
+type Fuel struct {
+	Item             ID
+	Ticks, FastTicks int32
+	Speed, FastSpeed float32
+}
+
+type BrewFuel struct {
+	Item  ID
+	Uses  int32
+	Speed float32
+}
+
+// Brew turns one bottle into another.
+type Brew struct {
+	Input, Reagent, Output  ID
+	Potion, ResultingPotion ID // None: any, and unchanged
+}
+
 // Data is built once at start and never changes afterwards. Everything may read it without locks.
 type Data struct {
 	Version   Version
@@ -127,6 +146,9 @@ type Data struct {
 	Fluids    []FluidState
 	Items     []Item
 	Entities  []EntityType
+	Fuels     []Fuel
+	BrewFuels []BrewFuel
+	Brews     []Brew // empty when the version keeps brewing in recipe files
 	Reg       map[key.Key]*Registry
 	Tags      map[key.Key]map[key.Key][]ID // registry, tag, sorted ids
 	Enums     map[string][]string          // wire enum name, constant names by ordinal
