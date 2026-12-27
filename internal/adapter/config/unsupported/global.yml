@@ -1,0 +1,104 @@
+advancements:
+  disabled: [minecraft:story/disabled]
+  strict-dimension-check: false
+anticheat:
+  obfuscation:
+    items:
+      all-models:
+        also-obfuscate: []
+        dont-obfuscate: [minecraft:lodestone_tracker]
+        sanitize-count: true
+      enable-item-obfuscation: false
+      model-overrides: !whole
+        minecraft:elytra:
+          also-obfuscate: []
+          dont-obfuscate: [minecraft:damage]
+          sanitize-count: true
+attributes:
+  overrides: !whole
+    minecraft:attack_damage:
+      max: 2048.0
+    minecraft:max_absorption:
+      max: 2048.0
+    minecraft:max_health:
+      max: 1024.0
+    minecraft:movement_speed:
+      max: 1024.0
+block-updates:
+  disable-chorus-plant-updates: false
+  disable-mushroom-block-updates: false
+  disable-noteblock-updates: false
+  disable-tripwire-updates: false
+chunk-system:
+  plugin-loaded-chunk-timeout: 600
+commands:
+  ride-command-allow-player-as-vehicle: false
+  server-side-dimension-suggestions: true
+  suggest-player-names-when-null-tab-completions: true
+console:
+  enable-brigadier-completions: true
+  enable-brigadier-highlighting: true
+item-validation:
+  book-size:
+    page-max: 2560
+    total-multiplier: 0.98
+  resolve-selectors-in-books: false
+logging:
+  named-living-entity-deaths: true
+  villager-deaths: true
+messages:
+  send-command-parse-failure-message: true
+  use-display-name-in-quit-message: false
+misc:
+  below-zero-generation-in-existing-chunks: true
+  catchup-ticks: default
+  client-interaction-leniency-distance: default
+  deprecated-verbose: default
+  max-joins-per-tick: 5
+  max-tracking-combat-entries: 10240
+  prevent-negative-villager-demand: false
+  query-plugins: true
+  use-alternative-luck-formula: false
+  use-dimension-type-for-custom-spawners: false
+  xp-orb-groups-per-area: default
+packet-limiter:
+  overrides: !whole
+    minecraft:place_recipe:
+      action: DROP
+      interval: 4.0
+      max-packet-rate: 5.0
+players:
+  auto-save:
+    max-per-tick: -1
+    rate: -1
+  save-user-cache-on-stop-only: false
+scoreboards:
+  save-empty-scoreboard-teams: true
+  track-plugin-scoreboards: false
+spam-limiter:
+  commands:
+    enabled: false
+    exclusions: [/skill]
+  incoming-packet-threshold: 300
+  recipe-spam-increment: 1
+  recipe-spam-limit: 20
+  tab-spam-increment: 1
+  tab-spam-limit: 500
+stats:
+  forced-custom-stat-values: {}
+time:
+  affects-all-worlds: false
+unsupported-settings:
+  allow-headless-pistons: false
+  allow-permanent-block-break-exploits: false
+  allow-piston-duplication: false
+  allow-unsafe-end-portal-teleportation: false
+  oversized-item-component-sanitizer:
+    dont-sanitize: []
+  skip-tripwire-hook-placement-validation: false
+  skip-vanilla-damage-tick-when-shield-blocked: false
+  update-equipment-on-player-actions: true
+watchdog:
+  restart-on-crash: true
+  restart-script: ./start.sh
+  timeout-seconds: 60

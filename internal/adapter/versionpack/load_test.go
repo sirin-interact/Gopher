@@ -76,7 +76,10 @@ func TestLoadSmallPack(t *testing.T) {
 	equal(t, "enums", d.Enums, map[string][]string{
 		"Pose": {"STANDING", "SLEEPING"}, "DyeColor": {"WHITE", "BROWN"}, "MobCategory": {"creature", "misc"}, "EntityDataSerializer": {"byte", "villager_data"},
 		"Direction": {"DOWN"}, "SupportType": {"FULL"}, "Heightmap$Types": {"WORLD_SURFACE_WG"},
+		"ClientboundAnimatePacket": {"WAKE_UP", "", "MAGIC_CRITICAL_HIT"},
 	})
+	equal(t, "level events", d.LevelEvents, map[string]registry.LevelEvent{"PARTICLES_AND_SOUND_DESTROY_BLOCK": {Number: 2001}, "PARTICLES_DESTROY_BLOCK": {Number: 2014}})
+	equal(t, "entity events", d.EntityEvents, map[string]registry.EntityEvent{"EAT_GRASS": {Number: 10}, "TNT_PRIME": {Number: 70}})
 
 	biomes := d.Reg["minecraft:worldgen/biome"]
 	v, _ := biomes.Values[1].Float64("temperature")
@@ -122,7 +125,7 @@ func TestRules(t *testing.T) {
 			Tool: "axe", Changes: []registry.BlockChange{{From: 1, To: 0, KeepProperties: true}, {From: 3, To: 2, NeedsAirAbove: true}}, ForbiddenFaces: 1,
 			Loot: "minecraft:till/rooted_dirt", Drop: "clicked_face", ConsumesItem: true, Damage: 1,
 		},
-		{Tool: "axe", Changes: []registry.BlockChange{{From: 2, To: 10, KeepProperties: true}}, BothHalves: true, UpdateNeighbors: true, Sound: none, LevelEvent: 3005, ConsumesItem: true, Damage: 1},
+		{Tool: "axe", Changes: []registry.BlockChange{{From: 2, To: 10, KeepProperties: true}}, BothHalves: true, UpdateNeighbors: true, Sound: none, LevelEvent: registry.LevelEvent{Number: 3005}, ConsumesItem: true, Damage: 1},
 	})
 }
 
@@ -146,6 +149,21 @@ func TestKnownGapsAreFilled(t *testing.T) {
 		p["entity_data"]["random"] = []uint8{0, 1, 0, 0, 1}
 	}, nil)
 	wantError(t, err, "minecraft:villager has no default for Villager.DATA", "minecraft:zombie_villager has no default")
+}
+
+func TestOldEventsGetTheirNewNames(t *testing.T) {
+	d, err := loadSmall(t, func(p tables) {
+		p["constant"] = map[string]any{
+			"class": []string{"LevelEvent", "EntityEvent", "ClientboundAnimatePacket"},
+			"name":  []string{"PARTICLES_DESTROY_BLOCK", "EAT_GRASS", "WAKE_UP"},
+			"value": []uint16{2001, 10, 2},
+		}
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "level events", d.LevelEvents, map[string]registry.LevelEvent{"PARTICLES_AND_SOUND_DESTROY_BLOCK": {Number: 2001}})
+	equal(t, "entity events", d.EntityEvents, map[string]registry.EntityEvent{"EAT_GRASS": {Number: 10}, "TNT_PRIME": {Number: 10}})
 }
 
 func TestUnknownTablesAndColumnsAreIgnored(t *testing.T) {
@@ -299,6 +317,10 @@ func TestBrokenPacksAreRefused(t *testing.T) {
 		"transform entry": {func(p tables) { p["block_transform"]["entry"] = []uint8{0, 1, 7} }, []string{"entry 7 of axe"}},
 		"transform block": {func(p tables) { p["block_transform"]["from"] = []uint8{3, 2, 1} }, []string{"block_transform", "row 2 of axe"}},
 		"transformer":     {func(p tables) { p["item"]["transformer"] = []string{"", "spoon"} }, []string{"minecraft:oak_log", "spoon"}},
+		"animation twice": {func(p tables) { p["constant"]["value"].([]int32)[4] = 0 }, []string{"0 of ClientboundAnimatePacket", "MAGIC_CRITICAL_HIT", "WAKE_UP"}},
+		"event number":    {func(p tables) { p["constant"]["value"].([]int32)[3] = 128 }, []string{"EntityEvent.TNT_PRIME is 128"}},
+		"negative number": {func(p tables) { p["constant"]["value"].([]int32)[5] = -1 }, []string{"ClientboundAnimatePacket.WAKE_UP is -1"}},
+		"no level events": {func(p tables) { p["constant"]["class"] = slices.Repeat([]string{"EntityEvent"}, 7) }, []string{"no numbers of LevelEvent", "no numbers of ClientboundAnimatePacket"}},
 		"metadata index":  {func(p tables) { p["accessor"]["id"] = []uint8{1, 1, 2} }, []string{"minecraft:villager", "index 1"}},
 	}
 	for name, c := range cases {

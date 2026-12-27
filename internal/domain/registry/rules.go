@@ -40,11 +40,11 @@ type Transform struct {
 	UpdateNeighbors bool
 	ForbiddenFaces  uint8 // bit per direction
 	Sound           ID
-	LevelEvent      int32   // 0 for none
-	Loot            key.Key // "" for none
-	Drop            string  // where the loot appears
-	ConsumesItem    bool    // when the item stacks
-	Damage          int32   // when the item does not stack
+	LevelEvent      LevelEvent // zero for none
+	Loot            key.Key    // "" for none
+	Drop            string     // where the loot appears
+	ConsumesItem    bool       // when the item stacks
+	Damage          int32      // when the item does not stack
 }
 
 type BlockChange struct {

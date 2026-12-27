@@ -1,0 +1,255 @@
+package config
+
+import (
+	"cmp"
+	"fmt"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/sirin-interact/gopher/internal/domain/text"
+	"go.yaml.in/yaml/v3"
+)
+
+// Int is a number that an operator may leave to the game or switch off, in which case Set is false.
+type Int struct {
+	Value int
+	Set   bool
+}
+
+const (
+	byGame   = "default"
+	disabled = "disabled"
+)
+
+// layer is one file with its own names for the settings.
+type layer struct {
+	file   string
+	root   *yaml.Node
+	flat   bool              // names contain dots instead of being nested
+	keys   map[string]string // from the current name to the name in this file; nil when they are equal
+	prefix string            // where root is inside the file
+	adapt  func(key, value string) (string, bool)
+	markup markup
+}
+
+type value struct {
+	*yaml.Node
+	in  *layer
+	key string
+}
+
+func (l *layer) find(key string) (value, bool) {
+	if l.keys != nil {
+		if key = l.keys[key]; key == "" {
+			return value{}, false
+		}
+	}
+	var n *yaml.Node
+	if l.flat {
+		n = child(l.root, key)
+	} else {
+		n = at(l.root, key)
+	}
+	if n == nil {
+		return value{}, false
+	}
+	if l.adapt != nil && n.Kind == yaml.ScalarNode {
+		adapted, ok := l.adapt(key, n.Value)
+		if !ok {
+			return value{}, false
+		}
+		n = scalar(adapted)
+	}
+	return value{n, l, l.prefix + key}, true
+}
+
+// settings reads values from several files, the last one that has the setting wins.
+type settings struct {
+	layers []layer
+	warnf  func(format string, args ...any)
+	known  []setting
+}
+
+type setting struct {
+	key   string
+	value any
+}
+
+func (s *settings) find(key string) (value, bool) {
+	for i := range slices.Backward(s.layers) {
+		if v, ok := s.layers[i].find(key); ok {
+			return v, true
+		}
+	}
+	return value{}, false
+}
+
+// read returns the fallback and complains when the value is not usable.
+func read[T any](s *settings, key string, fallback T, written any, parse func(value) (T, error)) T {
+	s.known = append(s.known, setting{key, written})
+	v, ok := s.find(key)
+	if !ok || v.Kind == yaml.ScalarNode && v.Value == "" {
+		return fallback
+	}
+	parsed, err := parse(v)
+	if err != nil {
+		s.warnf("%s: %s: %v, so %v is used", v.in.file, v.key, err, written)
+		return fallback
+	}
+	return parsed
+}
+
+func (s *settings) flag(key string, fallback bool) bool {
+	return read(s, key, fallback, fallback, func(v value) (bool, error) {
+		word := strings.ToLower(strings.TrimSpace(v.Value))
+		switch {
+		case v.Kind != yaml.ScalarNode:
+		case word == "true", !v.in.flat && (word == "yes" || word == "on"):
+			return true, nil
+		case word == "false", !v.in.flat && (word == "no" || word == "off"):
+			return false, nil
+		case v.in.flat: // the game takes everything but "true" for false, and servers run like that
+			s.warnf("%s: %s: %q is neither true nor false and counts as false", v.in.file, v.key, v.Value)
+			return false, nil
+		}
+		return false, fmt.Errorf("%s is neither true nor false", v)
+	})
+}
+
+// number accepts everything but moves it into the given range.
+func (s *settings) number(key string, fallback, low, high int) int {
+	return read(s, key, fallback, fallback, func(v value) (int, error) {
+		n, err := v.number()
+		if err != nil {
+			return 0, err
+		}
+		if n < low || n > high {
+			s.warnf("%s: %s: %d is outside %d to %d, so %d is used", v.in.file, v.key, n, low, high, min(max(n, low), high))
+		}
+		return min(max(n, low), high), nil
+	})
+}
+
+func (s *settings) decimal(key string, fallback float64) float64 {
+	return read(s, key, fallback, fallback, value.decimal)
+}
+
+// optional reads a number that can be replaced by a word.
+func (s *settings) optional(key, word string, low int) Int {
+	return read(s, key, Int{}, word, func(v value) (Int, error) {
+		if v.Value == word {
+			return Int{}, nil
+		}
+		n, err := v.number()
+		if err == nil && n < low {
+			err = fmt.Errorf("%d is less than %d", n, low)
+		}
+		return Int{n, true}, err
+	})
+}
+
+func (s *settings) text(key, fallback string) string {
+	return read(s, key, fallback, fallback, value.text)
+}
+
+// word reads a text in which spaces around it are a mistake.
+func (s *settings) word(key, fallback string) string {
+	return cmp.Or(strings.TrimSpace(s.text(key, fallback)), fallback)
+}
+
+// free reads a text that may be empty.
+func (s *settings) free(key, fallback string) string {
+	s.known = append(s.known, setting{key, fallback})
+	if v, ok := s.find(key); ok && v.Kind == yaml.ScalarNode {
+		return v.Value
+	}
+	return fallback
+}
+
+// choice reads one of the words or its position among them.
+func (s *settings) choice(key string, fallback int, words ...string) int {
+	return read(s, key, fallback, words[fallback], func(v value) (int, error) {
+		if i := slices.IndexFunc(words, func(w string) bool { return strings.EqualFold(w, strings.TrimSpace(v.Value)) }); i >= 0 {
+			return i, nil
+		}
+		if n, err := v.number(); err == nil && n >= 0 && n < len(words) {
+			return n, nil
+		}
+		return 0, fmt.Errorf("%s is not one of %s", v, strings.Join(words, ", "))
+	})
+}
+
+func (s *settings) list(key string, fallback ...string) []string {
+	return read(s, key, fallback, fallback, func(v value) ([]string, error) {
+		if v.Kind != yaml.SequenceNode {
+			return nil, fmt.Errorf("%s is not a list", v)
+		}
+		words := make([]string, 0, len(v.Content))
+		for _, n := range v.Content {
+			if n = resolve(n); n.Kind == yaml.ScalarNode {
+				words = append(words, n.Value)
+			}
+		}
+		return words, nil
+	})
+}
+
+// message reads a styled text, which may be empty. A version replaces the mark that the file has for it.
+func (s *settings) message(key, fallback, version string) text.Text {
+	parse := func(source string, m markup) text.Text {
+		if version != "" {
+			source = strings.NewReplacer("%s", version, "{0}", version).Replace(source)
+		}
+		t, lost := m.parse(source)
+		if len(lost) > 0 {
+			s.warnf("%s is shown without %s, which is not supported yet", key, strings.Join(lost, ", "))
+		}
+		return t
+	}
+	if v, ok := s.find(key); ok && v.Kind == yaml.ScalarNode && v.Value == "" {
+		s.known = append(s.known, setting{key, fallback})
+		return text.Plain("")
+	}
+	return read(s, key, parse(fallback, miniMessage), fallback, func(v value) (text.Text, error) {
+		source, err := v.text()
+		return parse(source, v.in.markup), err
+	})
+}
+
+func (v value) String() string {
+	switch v.Kind {
+	case yaml.ScalarNode:
+		return strconv.Quote(v.Value)
+	case yaml.SequenceNode:
+		return "a list"
+	}
+	return "a group of settings"
+}
+
+func (v value) text() (string, error) {
+	if v.Kind != yaml.ScalarNode {
+		return "", fmt.Errorf("%s is not a text", v)
+	}
+	return v.Value, nil
+}
+
+func (v value) decimal() (float64, error) {
+	f, err := strconv.ParseFloat(strings.TrimSpace(v.Value), 64)
+	if v.Kind != yaml.ScalarNode || err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+		return 0, fmt.Errorf("%s is not a number", v)
+	}
+	return f, nil
+}
+
+func (v value) number() (int, error) {
+	f, err := v.decimal()
+	if err != nil {
+		return 0, err
+	}
+	if f != math.Trunc(f) || math.Abs(f) > math.MaxInt32 {
+		return 0, fmt.Errorf("%s is not a whole number", v)
+	}
+	return int(f), nil
+}

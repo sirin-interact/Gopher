@@ -1,0 +1,902 @@
+foo	command.unknown.command	0
+help	ok
+help give	ok
+help give x y	ok
+helpx	command.unknown.command	0
+ help	command.unknown.command	0
+help 	command.unknown.argument	4
+/help	command.unknown.command	0
+HELP	command.unknown.command	0
+list	ok
+list uuids	ok
+list uuid	command.unknown.argument	5
+list uuids x	command.unknown.argument	11
+say	command.unknown.command	3
+say 	command.unknown.argument	3
+say hi	ok
+say hello @a there	ok
+say @e[type=	argument.entity.options.type.invalid	12	["minecraft:"]
+say @e[type=cow] foo	ok
+say foo@bar.com	ok
+say @x	ok
+say @	ok
+say mail@	ok
+msg	command.unknown.command	3
+msg Alice	command.unknown.command	9
+msg Alice 	command.unknown.argument	9
+msg Alice hi there	ok
+msg @a hi	ok
+msg @e hi	argument.player.entities	0
+msg @e[type=player] hi	ok
+msg @r hi	ok
+msg @p hi	ok
+msg @s hi	ok
+msg @n hi	argument.player.entities	0
+tell Alice hi	ok
+w Alice hi	ok
+me waves	ok
+me	command.unknown.command	2
+kick Alice	ok
+kick Alice because I say so	ok
+kick @e	argument.player.entities	0
+kick @a[distance=..5] bye	ok
+!kick Alice	command.unknown.command	0
+!help	ok
+!tell Alice hi	ok
+!tell @a hi	argument.entity.selector.not_allowed	5
+!list	ok
+ban Alice	ok
+ban Alice griefing	ok
+ban @a	ok
+ban @e	argument.player.entities	6
+ban 00000000-0000-0000-0000-000000000001	ok
+ban-ip 127.0.0.1	ok
+ban-ip 127.0.0.1 bad ip	ok
+ban-ip Alice	ok
+ban-ip a b c	ok
+ban-ip $x	command.expected.separator	7
+banlist	ok
+banlist ips	ok
+banlist players	ok
+banlist foo	command.unknown.argument	8
+pardon Alice	ok
+pardon-ip 1.2.3.4	ok
+pardon-ip 1.2.3.4 x	command.unknown.argument	18
+op Alice	ok
+deop Alice	ok
+op	command.unknown.command	2
+op @a[name=Bob]	ok
+whitelist	command.unknown.command	9
+whitelist add Alice	ok
+whitelist add	command.unknown.command	13
+whitelist list	ok
+whitelist on	ok
+whitelist off	ok
+whitelist reload	ok
+whitelist remove Alice	ok
+whitelist foo	command.unknown.argument	10
+gamemode creative	ok
+gamemode creative Alice	ok
+gamemode creative @a	ok
+gamemode creative @e	argument.player.entities	0
+gamemode 1	argument.gamemode.invalid	10	["1"]
+gamemode Creative	argument.gamemode.invalid	17	["Creative"]
+gamemode survival Alice Bob	command.unknown.argument	24
+gamemode survival @a[gamemode=creative]	ok
+gamemode survival @a[gamemode=!creative]	ok
+gamemode survival @a[gamemode=foo]	argument.entity.options.mode.invalid	30	["foo"]
+gamemode adventure "Alice"	ok
+gamemode spectator @s	ok
+gamemode foo	argument.gamemode.invalid	12	["foo"]
+tp 1 2 3	ok
+tp 1.5 ~ ~-3	ok
+tp ~ ~ ~	ok
+tp ^ ^ ^1	ok
+tp ^ ~ ^1	command.unknown.argument	3
+tp ~ ^ ~	command.unknown.argument	3
+tp 1 ^ 1	command.unknown.argument	5
+tp ^1 2 ^	command.unknown.argument	3
+tp 1 2	ok
+tp 1	ok
+tp ~1 ~	command.unknown.argument	3
+tp Alice	ok
+tp @s	ok
+tp @e	command.unknown.command	5
+tp @e[limit=1]	ok
+tp @n	ok
+tp Alice Bob	ok
+tp Alice 1 2 3	ok
+tp Alice 1 2 3 90 0	ok
+tp Alice 1 2 3 90	command.unknown.argument	9
+tp Alice 1 2 3 ~90 ~	ok
+tp Alice 1 2 3 ^90 ~	command.unknown.argument	9
+tp Alice 1 2 3 facing 4 5 6	ok
+tp Alice 1 2 3 facing entity Bob	ok
+tp Alice 1 2 3 facing entity Bob eyes	ok
+tp Alice 1 2 3 facing entity Bob feet	ok
+tp Alice 1 2 3 facing entity Bob nose	command.unknown.argument	9
+tp Alice 1 2 3 facing entity @e	command.unknown.argument	9
+tp @e[type=cow] ~ ~10 ~	ok
+tp @e @a	command.unknown.argument	6
+tp 1 2 3 4	ok
+tp 1 2 x	command.unknown.argument	5
+tp 1e3 2 3	command.unknown.argument	7
+tp 1. .5 3	ok
+tp - 1 2	command.unknown.argument	5
+tp -1 -2 -3	ok
+tp 1.2.3 1 1	command.unknown.argument	9
+teleport Alice Bob	ok
+tp --1 2 3	command.unknown.argument	7
+tp ~x 2 3	command.unknown.argument	3
+tp 30000001 2 3	ok
+give Alice stone	ok
+give Alice minecraft:stone 64	ok
+give Alice stone 0	argument.integer.low	17	[1, 0]
+give Alice stone -1	argument.integer.low	17	[1, -1]
+give Alice stone 1000000	ok
+give Alice stone 1.5	parsing.int.invalid	17	["1.5"]
+give Alice stone abc	parsing.int.expected	17
+give Alice nope	argument.item.id.invalid	11	["minecraft:nope"]
+give Alice minecraft:nope	argument.item.id.invalid	11	["minecraft:nope"]
+give Alice foo:bar	argument.item.id.invalid	11	["foo:bar"]
+give Alice #minecraft:logs	argument.item.id.invalid	11	["minecraft:"]
+give Alice stone[]	ok
+give Alice stone[	parsing.expected	17	["]"]
+give Alice stone[max_stack_size=5]	ok
+give Alice stone[max_stack_size=5] 3	ok
+give Alice stone[minecraft:max_stack_size=5,damage=3]	ok
+give Alice stone[max_stack_size=5,max_stack_size=6]	arguments.item.component.repeated	-1	["minecraft:max_stack_size"]
+give Alice stone[max_stack_size=500]	arguments.item.component.malformed	32	["minecraft:max_stack_size"]
+give Alice stone[max_stack_size="a"]	arguments.item.component.malformed	32	["minecraft:max_stack_size"]
+give Alice stone[foo=1]	arguments.item.component.unknown	17	["minecraft:foo"]
+give Alice stone[foo:bar=1]	arguments.item.component.unknown	17	["foo:bar"]
+give Alice stone[max_stack_size]	parsing.expected	31	["="]
+give Alice stone[max_stack_size=]	snbt.parser.expected_unquoted_string	32
+give Alice stone[max_stack_size=5	parsing.expected	33	["]"]
+give Alice stone[max_stack_size=5 	parsing.expected	34	["]"]
+give Alice stone[max_stack_size=5,	arguments.item.component.expected	34
+give Alice stone[max_stack_size=5,]	ok
+give Alice stone[!max_stack_size]	ok
+give Alice stone[!max_stack_size,damage=1]	ok
+give Alice stone[!max_stack_size,max_stack_size=1]	arguments.item.component.repeated	-1	["minecraft:max_stack_size"]
+give Alice stone[!foo]	arguments.item.component.unknown	18	["minecraft:foo"]
+give Alice stone[!]	arguments.item.component.unknown	18	["minecraft:"]
+give Alice diamond_sword[custom_name="x",enchantments={sharpness:5}]	ok
+give Alice diamond_sword[custom_name={text:"x",color:red}] 1	ok
+give Alice diamond_sword[enchantments={foo:5}]	arguments.item.component.malformed	38	["minecraft:enchantments"]
+give Alice stone[ max_stack_size = 5 , damage = 1 ] 2	ok
+give Alice stone{a:1}	command.expected.separator	16
+give Alice stone[custom_data={a:1b}]	ok
+give Alice stone[unbreakable={}]	ok
+give Alice Stone	argument.item.id.invalid	11	["minecraft:"]
+give Alice STONE	argument.item.id.invalid	11	["minecraft:"]
+give Alice stone 5 6	command.unknown.argument	19
+give @a stone	ok
+give @e stone	argument.player.entities	0
+give stone	command.unknown.command	10
+give	command.unknown.command	4
+clear	ok
+clear Alice	ok
+clear @a stone	ok
+clear @a #logs	ok
+clear @a #minecraft:logs 5	ok
+clear @a #foo	arguments.item.tag.unknown	13	["minecraft:foo"]
+clear @a * 	command.unknown.argument	10
+clear @a *	ok
+clear @a * 0	ok
+clear @a * -1	argument.integer.low	11	[0, -1]
+clear @a *[damage=3]	ok
+clear @a stone[damage=3]	ok
+clear @a stone[count=3]	ok
+clear @a stone[count={min:1}]	ok
+clear @a stone[custom_data~{a:1}]	ok
+clear @a stone[foo~{a:1}]	arguments.item.component.unknown	18	["minecraft:foo"]
+clear @a stone[foo=1]	arguments.item.component.unknown	18	["minecraft:foo"]
+clear @a stone[damage]	ok
+clear @a stone[!damage]	ok
+clear @a stone[damage|enchantments]	ok
+clear @a stone[damage=1|damage=2,!enchantments]	ok
+clear @a stone[	argument.id.invalid	15
+clear @a stone[]	ok
+clear @a stone[damage=1	argument.literal.incorrect	23	["|"]
+clear @a nope	argument.item.id.invalid	13	["minecraft:nope"]
+time	command.unknown.command	4
+time set day	ok
+time set noon	ok
+time set night	ok
+time set midnight	ok
+time set foo	ok
+time set minecraft:day	ok
+time set 1000	ok
+time set 1d	ok
+time set 1.5d	ok
+time set 10s	ok
+time set 10t	ok
+time set 10x	ok
+time set -1	ok
+time set 0.5	ok
+time set	command.unknown.command	8
+time add 100	ok
+time add -100	ok
+time add 1d	ok
+time add d	parsing.double.expected	9
+time query daytime	argument.resource.not_found	18	["minecraft:daytime", "minecraft:timeline"]
+time query gametime	ok
+time query day	ok
+time query time	ok
+time query minecraft:day	ok
+time query day repetition	ok
+time query foo	argument.resource.not_found	14	["minecraft:foo", "minecraft:timeline"]
+time of overworld set day	ok
+time of overworld query time	ok
+time of minecraft:the_end add 5	ok
+time of foo pause	argument.resource.not_found	11	["minecraft:foo", "minecraft:world_clock"]
+time pause	ok
+time resume	ok
+time rate 2	ok
+time rate 0	argument.float.low	10	[1e-05, 0.0]
+time rate 1000.5	argument.float.big	10	[1000.0, 1000.5]
+time rate 0.00001	ok
+time rate x	parsing.float.expected	10
+weather clear	ok
+weather rain	ok
+weather thunder	ok
+weather rain 100	ok
+weather rain 100s	ok
+weather rain 0	argument.time.tick_count_too_low	14	[1, 0]
+weather rain -5	argument.time.tick_count_too_low	15	[1, -5]
+weather snow	command.unknown.argument	8
+weather	command.unknown.command	7
+gamerule	command.unknown.command	8
+gamerule keep_inventory	ok
+gamerule keep_inventory true	ok
+gamerule keep_inventory TRUE	parsing.bool.invalid	24	["TRUE"]
+gamerule keep_inventory 1	parsing.bool.invalid	24	["1"]
+gamerule keepInventory true	command.unknown.argument	9
+gamerule minecraft:keep_inventory true	ok
+gamerule random_tick_speed 3	ok
+gamerule random_tick_speed -1	argument.integer.low	27	[0, -1]
+gamerule random_tick_speed abc	parsing.int.expected	27
+gamerule players_sleeping_percentage 101	ok
+gamerule max_minecart_speed 1001	command.unknown.argument	9
+gamerule foo	command.unknown.argument	9
+difficulty	ok
+difficulty hard	ok
+difficulty peaceful	ok
+difficulty 3	command.unknown.argument	11
+setblock 1 2 3 stone	ok
+setblock ~ ~ ~ minecraft:stone	ok
+setblock ~ ~-1 ~ stone keep	ok
+setblock ~ ~-1 ~ stone destroy	ok
+setblock ~ ~-1 ~ stone replace	ok
+setblock ~ ~-1 ~ stone strict	ok
+setblock ~ ~-1 ~ stone foo	command.unknown.argument	23
+setblock 1.5 2 3 stone	parsing.int.invalid	9	["1.5"]
+setblock 1 2 3 nope	argument.block.id.invalid	15	["minecraft:nope"]
+setblock 1 2 3 #logs	argument.block.tag.disallowed	15
+setblock 1 2 3 oak_log[axis=x]	ok
+setblock 1 2 3 oak_log[axis=w]	argument.block.property.invalid	28	["minecraft:oak_log", "w", "axis"]
+setblock 1 2 3 oak_log[foo=x]	argument.block.property.unknown	23	["minecraft:oak_log", "foo"]
+setblock 1 2 3 oak_log[axis=x,axis=y]	argument.block.property.duplicate	30	["axis", "minecraft:oak_log"]
+setblock 1 2 3 oak_log[axis]	argument.block.property.novalue	27	["axis", "minecraft:oak_log"]
+setblock 1 2 3 oak_log[axis=	argument.block.property.invalid	28	["minecraft:oak_log", "", "axis"]
+setblock 1 2 3 oak_log[axis=x	argument.block.property.unclosed	29
+setblock 1 2 3 oak_log[axis=x,	argument.block.property.unclosed	30
+setblock 1 2 3 oak_log[axis=x,]	ok
+setblock 1 2 3 oak_log[	argument.block.property.unclosed	23
+setblock 1 2 3 oak_log[]	ok
+setblock 1 2 3 oak_log[axis=x] keep	ok
+setblock 1 2 3 oak_log[ axis = x ]	ok
+setblock 1 2 3 chest{Items:[]}	ok
+setblock 1 2 3 chest[facing=east]{Items:[]} destroy	ok
+setblock 1 2 3 chest{Items:	snbt.parser.expected_unquoted_string	27
+setblock 1 2 3 chest{Items:[]	argument.literal.incorrect	29	[","]
+setblock 1 2 3 stone{a:1}	ok
+setblock 1 2 stone	parsing.int.expected	13
+setblock ^ ^ ^1 stone	ok
+setblock ~0.5 ~ ~ stone	ok
+setblock 1 2 3	command.unknown.command	14
+fill 0 0 0 1 1 1 stone	ok
+fill 0 0 0 1 1 1 stone hollow	ok
+fill 0 0 0 1 1 1 stone outline	ok
+fill 0 0 0 1 1 1 stone replace	ok
+fill 0 0 0 1 1 1 stone replace dirt	ok
+fill 0 0 0 1 1 1 stone replace #logs	ok
+fill 0 0 0 1 1 1 stone replace #foo:bar	arguments.block.tag.unknown	31	["foo:bar"]
+fill 0 0 0 1 1 1 stone replace #logs[axis=x]	ok
+fill 0 0 0 1 1 1 stone replace #logs[foo=x]	ok
+fill 0 0 0 1 1 1 stone replace oak_log[axis=x]{a:1}	ok
+fill 0 0 0 1 1 1 stone replace dirt hollow	ok
+fill 0 0 0 1 1 1 stone replace dirt keep	command.unknown.argument	36
+fill 0 0 0 1 1 1 stone keep	ok
+fill 0 0 0 1 1 1 stone destroy	ok
+fill 0 0 0 1 1 1 stone strict	ok
+fill 0 0 0 1 1 1	command.unknown.command	16
+fill 0 0 0 1 1 stone	parsing.int.expected	15
+summon cow	ok
+summon minecraft:cow ~ ~ ~	ok
+summon cow ~ ~ ~ {Tags:["a"]}	ok
+summon cow ~ ~ ~ {Tags:["a"]	argument.literal.incorrect	28	[","]
+summon cow ~ ~ ~ [1]	argument.nbt.expected.compound	20
+summon cow ~ ~ ~ {} x	command.unknown.argument	20
+summon player	ok
+summon nope	argument.resource.not_found	11	["minecraft:nope", "minecraft:entity_type"]
+summon fishing_bobber	ok
+summon cow 1 2	argument.pos3d.incomplete	11
+kill	ok
+kill Alice	ok
+kill @e	ok
+kill @e[type=cow]	ok
+kill @e[type=!cow]	ok
+kill @e[type=!cow,type=!pig]	ok
+kill @e[type=cow,type=pig]	argument.entity.options.inapplicable	17	["type"]
+kill @e[type=cow,type=!pig]	argument.entity.options.inapplicable	17	["type"]
+kill @e[type=!cow,type=pig]	argument.entity.options.inapplicable	23	["type"]
+kill @e[type=#minecraft:undead]	ok
+kill @e[type=!#undead]	ok
+kill @e[type=#undead,type=!zombie]	ok
+kill @e[type=#foo]	ok
+kill @e[type=nope]	argument.entity.options.type.invalid	13	["minecraft:nope"]
+kill @e[type=]	argument.entity.options.type.invalid	13	["minecraft:"]
+kill @e[type	argument.entity.options.valueless	8	["type"]
+kill @e[type=cow	argument.entity.options.unterminated	16
+kill @e[type=cow,	argument.entity.options.unterminated	17
+kill @e[type=cow,]	ok
+kill @e[]	ok
+kill @e[	argument.entity.options.unterminated	8
+kill @e[ type = cow , limit = 1 ]	ok
+kill @e[foo=1]	argument.entity.options.unknown	8	["foo"]
+kill @e[limit=0]	argument.entity.options.limit.toosmall	14
+kill @e[limit=-1]	argument.entity.options.limit.toosmall	14
+kill @e[limit=1,limit=2]	argument.entity.options.inapplicable	16	["limit"]
+kill @e[limit=x]	parsing.int.expected	14
+kill @e[sort=nearest]	ok
+kill @e[sort=foo]	argument.entity.options.sort.irreversible	13	["foo"]
+kill @e[sort=nearest,sort=random]	argument.entity.options.inapplicable	21	["sort"]
+kill @s[limit=1]	argument.entity.options.inapplicable	8	["limit"]
+kill @s[sort=nearest]	argument.entity.options.inapplicable	8	["sort"]
+kill @e[distance=..5]	ok
+kill @e[distance=5..]	ok
+kill @e[distance=5..10]	ok
+kill @e[distance=5]	ok
+kill @e[distance=-5]	argument.entity.options.distance.negative	17
+kill @e[distance=10..5]	argument.range.swapped	17
+kill @e[distance=..]	argument.range.empty	17
+kill @e[distance=]	argument.range.empty	17
+kill @e[distance=1.5..2.5]	ok
+kill @e[distance=..5,distance=..6]	argument.entity.options.inapplicable	21	["distance"]
+kill @e[level=1..3]	ok
+kill @e[level=-1]	argument.entity.options.level.negative	14
+kill @e[level=1.5]	parsing.int.invalid	14	["1.5"]
+kill @e[level=..]	argument.range.empty	14
+kill @e[x=1,y=2.5,z=-3]	ok
+kill @e[x=1,x=2]	argument.entity.options.inapplicable	12	["x"]
+kill @e[x=~1]	parsing.double.expected	10
+kill @e[dx=1,dy=2,dz=3]	ok
+kill @e[dx=1,dx=1]	argument.entity.options.inapplicable	13	["dx"]
+kill @e[x_rotation=1..5]	ok
+kill @e[y_rotation=-90..90]	ok
+kill @e[x_rotation=90..-90]	ok
+kill @e[y_rotation=1,y_rotation=2]	argument.entity.options.inapplicable	21	["y_rotation"]
+kill @e[name=Bob]	ok
+kill @e[name=!Bob]	ok
+kill @e[name="Bob the Cow"]	ok
+kill @e[name=Bob,name=!Jim]	argument.entity.options.inapplicable	17	["name"]
+kill @e[name=!Bob,name=!Jim]	ok
+kill @e[name=!Bob,name=Jim]	argument.entity.options.inapplicable	23	["name"]
+kill @e[name=]	ok
+kill @e[name='a\'b']	ok
+kill @e[name='abc]	parsing.quote.expected.end	18
+kill @e[name="a\x"]	parsing.quote.escape	16	["x"]
+kill @e[tag=a]	ok
+kill @e[tag=!a,tag=b]	ok
+kill @e[tag=]	ok
+kill @e[tag=!]	ok
+kill @e[team=red]	ok
+kill @e[team=!red]	ok
+kill @e[team=]	ok
+kill @e[team=red,team=blue]	argument.entity.options.inapplicable	17	["team"]
+kill @e[team=!red,team=!blue]	ok
+kill @e[nbt={a:1}]	ok
+kill @e[nbt=!{a:1}]	ok
+kill @e[nbt=1]	argument.nbt.expected.compound	13
+kill @e[nbt={a:1},nbt={b:1}]	ok
+kill @e[scores={a=1..5,b=3}]	ok
+kill @e[scores={}]	ok
+kill @e[scores={a=1.5}]	parsing.int.invalid	18	["1.5"]
+kill @e[scores={a=1},scores={b=1}]	argument.entity.options.inapplicable	21	["scores"]
+kill @e[scores=1]	parsing.expected	15	["{"]
+kill @e[advancements={story/root=true}]	ok
+kill @e[advancements={story/root={foo=true}}]	ok
+kill @e[advancements={story/root=x}]	parsing.bool.invalid	33	["x"]
+kill @e[advancements={},advancements={}]	argument.entity.options.inapplicable	24	["advancements"]
+kill @e[predicate=foo:bar]	ok
+kill @e[predicate=!minecraft:foo]	ok
+kill @a[gamemode=survival,gamemode=creative]	argument.entity.options.inapplicable	26	["gamemode"]
+kill @a[gamemode=!survival,gamemode=!creative]	ok
+kill @a[gamemode=!survival,gamemode=creative]	argument.entity.options.inapplicable	36	["gamemode"]
+kill @p[limit=2]	ok
+kill @p[type=cow]	ok
+kill @a[type=cow]	ok
+kill @r[type=cow]	ok
+kill @n[type=cow]	ok
+kill @x	argument.entity.selector.unknown	6	["@x"]
+kill @	argument.entity.selector.missing	6
+kill @ee	command.expected.separator	7
+kill @e foo	command.unknown.argument	8
+kill @e[type=cow]foo	command.expected.separator	17
+kill @e[type=cow]]	command.expected.separator	17
+kill Alice Bob	command.unknown.argument	11
+kill ThisNameIsWayTooLongForAPlayer	argument.entity.invalid	5
+kill ThisNameIsWayTooLongForAPlayerThisNameIsWayTooLongForAPlayer	argument.entity.invalid	5
+kill dd12be42-52a9-4a91-a8a1-11c01849e498	ok
+kill 1-2-3-4-5	ok
+kill a$b	command.expected.separator	6
+kill "Alice"	ok
+kill ""	argument.entity.invalid	5
+kill "Alice	parsing.quote.expected.end	11
+kill 'A b'	ok
+kill *	argument.entity.invalid	5
+kill #foo	argument.entity.invalid	5
+effect	command.unknown.command	6
+effect give Alice speed	ok
+effect give Alice speed 10	ok
+effect give Alice speed 0	argument.integer.low	24	[1, 0]
+effect give Alice speed 1000001	argument.integer.big	24	[1000000, 1000001]
+effect give Alice speed infinite	ok
+effect give Alice speed infinite 5 true	ok
+effect give Alice speed 10 256	argument.integer.big	27	[255, 256]
+effect give Alice speed 10 1 yes	parsing.bool.invalid	29	["yes"]
+effect give Alice speed 10 1 true	ok
+effect give Alice speed 10 1 false x	command.unknown.argument	35
+effect give Alice nope	argument.resource.not_found	22	["minecraft:nope", "minecraft:mob_effect"]
+effect give Alice #foo	argument.resource_tag.not_found	22	["minecraft:foo", "minecraft:mob_effect"]
+effect give Alice #minecraft:foo	argument.resource_tag.not_found	32	["minecraft:foo", "minecraft:mob_effect"]
+effect give Alice 1	argument.resource.not_found	19	["minecraft:1", "minecraft:mob_effect"]
+effect clear	ok
+effect clear Alice	ok
+effect clear @e speed	ok
+effect clear @e nope	argument.resource.not_found	20	["minecraft:nope", "minecraft:mob_effect"]
+effect clear Alice minecraft:speed x	command.unknown.argument	35
+effect give Alice foo:	argument.resource.not_found	22	["foo:", "minecraft:mob_effect"]
+effect give Alice :speed	ok
+effect give Alice a:b:c	argument.id.invalid	18
+effect give Alice Speed	argument.resource.not_found	18	["minecraft:", "minecraft:mob_effect"]
+enchant Alice sharpness	ok
+enchant Alice sharpness 5	ok
+enchant Alice sharpness -1	argument.integer.low	24	[0, -1]
+enchant Alice nope	argument.resource.not_found	18	["minecraft:nope", "minecraft:enchantment"]
+enchant Alice #foo	argument.resource.not_found	14	["minecraft:", "minecraft:enchantment"]
+enchant @e sharpness 5 5	command.unknown.argument	23
+xp add Alice 5	ok
+xp add Alice 5 levels	ok
+xp add Alice -5 points	ok
+xp add Alice 5 foo	command.unknown.argument	15
+xp set Alice 5	ok
+xp set Alice -5	argument.integer.low	13	[0, -5]
+xp query Alice levels	ok
+xp query Alice points	ok
+xp query @a points	argument.player.toomany	0
+xp query Alice	command.unknown.command	14
+xp add @e 5	argument.player.entities	0
+experience add Alice 5	ok
+xp add Alice 99999999999	parsing.int.invalid	13	["99999999999"]
+xp add Alice 5L	command.expected.separator	14
+xp foo	command.unknown.argument	3
+seed	ok
+seed x	command.unknown.argument	5
+spawnpoint	ok
+spawnpoint Alice	ok
+spawnpoint Alice ~ ~ ~	ok
+spawnpoint Alice 1 2 3 90 0	ok
+spawnpoint Alice 1 2 3 90	argument.rotation.incomplete	23
+spawnpoint @a 1 2	argument.pos3d.incomplete	14
+setworldspawn	ok
+setworldspawn 1 2 3	ok
+setworldspawn 1 2 3 90 0	ok
+setworldspawn 1 2 3 x 0	parsing.double.expected	20
+worldborder add 5	ok
+worldborder add 5 10	ok
+worldborder add 5 10s	ok
+worldborder add 1e9	command.expected.separator	17
+worldborder add 59999969	argument.double.big	16	[59999968.0, 59999969.0]
+worldborder center 1 2	ok
+worldborder center ~ ~	ok
+worldborder center ^ ^	ok
+worldborder center 1	argument.pos2d.incomplete	19
+worldborder damage amount 0.5	ok
+worldborder damage amount -1	argument.float.low	26	[0.0, -1.0]
+worldborder damage buffer 5	ok
+worldborder get	ok
+worldborder set 100	ok
+worldborder set 100 5	ok
+worldborder set 100 -5	argument.time.tick_count_too_low	22	[0, -5]
+worldborder set 0	ok
+worldborder set -5	ok
+worldborder warning distance 5	ok
+worldborder warning time 5	ok
+worldborder warning time 5s	ok
+worldborder	command.unknown.command	11
+save-all	ok
+save-all flush	ok
+save-all foo	command.unknown.argument	9
+save-off	ok
+save-on	ok
+stop	ok
+stop now	command.unknown.argument	5
+version	ok
+!stop	command.unknown.command	0
+!gamemode creative	command.unknown.command	0
+!stopx	command.unknown.command	0
+!give	command.unknown.command	0
+!setblock 1 2 3 stone	command.unknown.command	0
+give Alice  stone	argument.item.id.invalid	11	["minecraft:"]
+give  Alice stone	argument.entity.invalid	5
+give Alice stone 	command.unknown.argument	16
+tp Alice  Bob	command.unknown.argument	9
+say  hi	ok
+time add 10x	argument.time.invalid_unit	12
+time add 99999999999d	argument.time.tick_count_too_high	21	[2147483647, 2399999999976000]
+time add 1.	ok
+time add -0.5d	ok
+time add 0.4t	ok
+weather rain 2147483648t	argument.time.tick_count_too_high	24	[2147483647, 2147483648]
+worldborder center ^ 1	argument.pos.mixed	19
+worldborder center 1 ^	argument.pos.mixed	21
+worldborder center ~ ^	argument.pos.mixed	21
+worldborder center ^1 ^2	ok
+worldborder center ^ ^ ^	command.unknown.argument	23
+worldborder center x 1	parsing.double.expected	19
+worldborder center 1 	argument.pos.missing.double	21
+worldborder center  1 1	command.unknown.argument	22
+fill 0 0 0 1 1 1 stone replace #logs[axis=x,axis=y]	argument.block.property.duplicate	44	["axis", "minecraft:"]
+fill 0 0 0 1 1 1 stone replace #logs[axis]	argument.block.property.novalue	37	["axis", "minecraft:"]
+fill 0 0 0 1 1 1 stone replace #logs[	argument.block.property.unclosed	37
+fill 0 0 0 1 1 1 stone replace #logs[axis=x	argument.block.property.unclosed	42
+fill 0 0 0 1 1 1 stone replace #logs[axis=x,	argument.block.property.unclosed	44
+fill 0 0 0 1 1 1 stone replace #logs[axis=	argument.block.property.unclosed	42
+fill 0 0 0 1 1 1 stone replace #logs{a:1}	ok
+fill 0 0 0 1 1 1 stone replace #logs[axis="x"]	ok
+fill 0 0 0 1 1 1 stone replace nope	argument.block.id.invalid	31	["minecraft:nope"]
+fill 0 0 0 1 1 1 stone replace dirt[foo=1]	argument.block.property.unknown	36	["minecraft:dirt", "foo"]
+fill 0 0 0 1 1 1 stone replace #	arguments.block.tag.unknown	31	["minecraft:"]
+setblock 1 2 3 stone{	argument.literal.incorrect	21	["\""]
+setblock 1 2 3 stone{a	argument.literal.incorrect	22	[":"]
+setblock 1 2 3 stone{a:1	argument.literal.incorrect	24	["."]
+setblock 1 2 3 stone{a:1}x	command.expected.separator	25
+setblock 1 2 3 stone x	command.unknown.argument	21
+setblock 1 2 3 oak_log["axis"=x]	ok
+setblock 1 2 3 oak_log[axis="x"]	ok
+setblock 1 2 3 oak_log[axis =x]	ok
+setblock 1 2 3 	command.unknown.argument	14
+setblock 1 2 	argument.pos.missing.int	13
+setblock 1 	argument.pos.missing.int	11
+setblock 	command.unknown.argument	8
+setblock ~ ~ ~ minecraft:	argument.block.id.invalid	15	["minecraft:"]
+setblock 99999999999 0 0 stone	parsing.int.invalid	9	["99999999999"]
+setblock ~1.5.5 ~ ~ stone	parsing.double.invalid	10	["1.5.5"]
+setblock ~- ~ ~ stone	parsing.double.invalid	10	["-"]
+setblock 1 ^ 1 stone	argument.pos.mixed	11
+setblock ^ 1 1 stone	argument.pos.mixed	9
+setblock ^ ^ 1 stone	argument.pos.mixed	9
+setblock ^ ^	argument.pos3d.incomplete	9
+summon cow 1 x 3	parsing.double.expected	13
+summon cow 1 2 x	parsing.double.expected	15
+summon cow ^ ^ 1	argument.pos.mixed	11
+summon cow 1 	argument.pos.missing.double	13
+summon cow ^x ^ ^	parsing.double.expected	12
+summon cow 1 2 3 a	argument.nbt.expected.compound	18
+summon cow 1 2 3 {	argument.literal.incorrect	18	["\""]
+summon cow 1 2 3 {a	argument.literal.incorrect	19	[":"]
+summon cow 1 2 3 {a:}	snbt.parser.expected_unquoted_string	20
+summon cow 1 2 3 {a:1}{	command.expected.separator	22
+summon cow 1 2 3 {a:"x}	snbt.parser.invalid_string_contents	23
+summon cow 1 2 3 {:1}	argument.literal.incorrect	18	["\""]
+clear @a stone[!	argument.id.invalid	16
+clear @a stone[damage=]	snbt.parser.expected_unquoted_string	22
+clear @a stone[damage=1]x	command.expected.separator	24
+clear @a stone[damage 	argument.literal.incorrect	22	["="]
+clear @a stone[damage,	argument.id.invalid	22
+clear @a stone[damage,]	argument.id.invalid	22
+clear @a stone[damage|]	argument.id.invalid	22
+clear @a stone[ damage = 1 , damage ]	ok
+clear @a stone[count~1]	ok
+clear @a stone[count]	ok
+clear @a stone[count=x]	arguments.item.component.malformed	22	["minecraft:count"]
+clear @a stone[custom_data~1]	arguments.item.predicate.malformed	28	["minecraft:custom_data"]
+clear @a stone[max_stack_size=abc]	arguments.item.component.malformed	33	["minecraft:max_stack_size"]
+clear @a stone[max_stack_size=500]	arguments.item.component.malformed	33	["minecraft:max_stack_size"]
+clear @a stone[damage~{durability:{min:1}}]	ok
+clear @a stone[damage~{durability:x}]	arguments.item.predicate.malformed	36	["minecraft:damage"]
+clear @a stone[enchantments~[{enchantments:"sharpness",levels:{min:1}}]]	ok
+clear @a #	argument.id.invalid	10
+clear @a #logs[count=1]	ok
+clear @a Stone	argument.id.invalid	9
+clear @a **	command.expected.separator	10
+clear @a stone{a:1}	command.expected.separator	14
+give Alice stone[a	arguments.item.component.unknown	17	["minecraft:a"]
+give Alice stone[]x	command.expected.separator	18
+give Alice stone[max_stack_size=5}]	parsing.expected	33	["]"]
+give Alice stone[max_stack_size 5]	parsing.expected	32	["="]
+give Alice stone[custom_data=1]	arguments.item.component.malformed	29	["minecraft:custom_data"]
+give Alice stone[custom_data={a:1]	argument.literal.incorrect	33	["."]
+give Alice stone[damage={]	argument.literal.incorrect	25	["\""]
+give Alice stone[unbreakable=1]	arguments.item.component.malformed	29	["minecraft:unbreakable"]
+give Alice stone 99999999999	parsing.int.invalid	17	["99999999999"]
+give Alice stone -	parsing.int.invalid	17	["-"]
+give @a[name=x]stone	command.expected.separator	15
+give @s[name=x stone	argument.entity.options.unterminated	15
+kill @e[scores={a}]	parsing.expected	17	["="]
+kill @e[scores={a=}]	argument.range.empty	18
+kill @e[scores={a=1	parsing.expected	19	["}"]
+kill @e[scores={a=1,}]	ok
+kill @e[scores={=1}]	ok
+kill @e[ scores = { a = 1 , b = 2.. } ]	ok
+kill @e[advancements={}]	ok
+kill @e[advancements={a}]	parsing.expected	23	["="]
+kill @e[advancements={story/root={foo}}]	parsing.expected	37	["="]
+kill @e[advancements={story/root={foo=true,bar=false},story/mine_stone=false}]	ok
+kill @e[advancements={a:b:c=true}]	argument.id.invalid	22
+kill @e[predicate=]	ok
+kill @e[predicate=A]	argument.entity.options.unterminated	18
+kill @e[tag=a b]	argument.entity.options.unterminated	14
+kill @e[tag="a b"]	argument.entity.options.unterminated	12
+kill @e[tag='a b']	argument.entity.options.unterminated	12
+kill @e[team="a b"]	argument.entity.options.unterminated	13
+kill @e[name=Bob Cow]	argument.entity.options.unterminated	17
+kill @e["name"=Bob]	ok
+kill @e[name]	argument.entity.options.valueless	8	["name"]
+kill @e[name=!"Bob"]	ok
+kill @e[name=! Bob]	ok
+kill @e[type=! cow]	ok
+kill @e[type=Cow]	argument.entity.options.type.invalid	13	["minecraft:"]
+kill @e[type=minecraft:cow]	ok
+kill @e[type=foo:cow]	argument.entity.options.type.invalid	13	["foo:cow"]
+kill @e[gamemode=survival]	ok
+kill @e[gamemode=]	argument.entity.options.mode.invalid	17	[""]
+kill @e[level=3..1]	argument.range.swapped	14
+kill @e[level=..5]	ok
+kill @e[level=5..]	ok
+kill @e[level=-5..]	argument.entity.options.level.negative	14
+kill @e[level=..-1]	argument.entity.options.level.negative	14
+kill @e[level=1...5]	parsing.int.invalid	14	[".5"]
+kill @e[level=1..2..3]	argument.entity.options.unterminated	18
+kill @e[distance=.5]	ok
+kill @e[distance=1.]	ok
+kill @e[distance=..-1]	argument.entity.options.distance.negative	17
+kill @e[distance=a]	argument.range.empty	17
+kill @e[distance= 5]	ok
+kill @e[distance=5 ]	ok
+kill @e[distance=5 ..6]	argument.entity.options.unterminated	19
+kill @e[distance=-..5]	parsing.double.invalid	17	["-"]
+kill @e[x_rotation=a]	argument.range.empty	19
+kill @e[x_rotation=]	argument.range.empty	19
+kill @e[x=a]	parsing.double.expected	10
+kill @e[x=1.5,y=,z=1]	parsing.double.expected	16
+kill @e[limit=1.5]	parsing.int.invalid	14	["1.5"]
+kill @e[limit=99999999999]	parsing.int.invalid	14	["99999999999"]
+kill @e[sort=]	argument.entity.options.sort.irreversible	13	[""]
+kill @e[nbt={a:1]	argument.literal.incorrect	16	["."]
+kill @e[nbt=]	snbt.parser.expected_unquoted_string	12
+kill @e[nbt=!]	snbt.parser.expected_unquoted_string	13
+kill @a[sort=random,limit=2]	ok
+kill @p[sort=random]	ok
+kill @r[sort=nearest]	ok
+kill @s[type=cow]	ok
+kill @s[level=1]	ok
+kill @a[	argument.entity.options.unterminated	8
+kill @a[limit=1	argument.entity.options.unterminated	15
+kill @e [type=cow]	command.unknown.argument	8
+kill @aa	command.expected.separator	7
+kill a@	command.expected.separator	6
+kill Al!ce	command.expected.separator	7
+kill 1234567890123456	ok
+kill 12345678901234567	argument.entity.invalid	5
+kill ABCDEFAB-1234-1234-1234-1234567890AB	ok
+kill zzzzzzzz-1234-1234-1234-1234567890AB	argument.entity.invalid	5
+kill 1-1-1-1	ok
+kill 1-1-1-1-1-1	ok
+kill 111111111-1-1-1-1	ok
+gamemode creative @e[type=player]	ok
+gamemode creative @e[type=!player]	argument.player.entities	0
+gamemode creative @e[type=player,limit=1]	ok
+gamemode creative @s[type=cow]	ok
+tp @a[limit=1]	ok
+tp @a	command.unknown.command	5
+tp @p	ok
+tp @r[limit=2]	command.unknown.command	14
+tp @p[limit=1] @p	ok
+tp @e[type=cow,limit=1] 1 2 3	ok
+xp query @a[limit=1] levels	ok
+xp query @e[limit=1] levels	argument.player.entities	0
+xp query @p levels	ok
+msg "Alice" hi	ok
+msg Alice  hi	ok
+msg Alice @x[ hi	ok
+msg Alice @e[foo=1] hi	argument.entity.options.unknown	13	["foo"]
+msg Alice @a[limit=0] hi	argument.entity.options.limit.toosmall	19
+!say hi	command.unknown.command	0
+!msg Alice @a hi	ok
+!msg @x hi	argument.entity.selector.not_allowed	4
+!msg Alice @e[ hi	ok
+ban @a[	argument.entity.options.unterminated	7
+ban @a[limit=0] x	argument.entity.options.limit.toosmall	13
+ban @x	argument.entity.selector.unknown	5	["@x"]
+ban @s	argument.player.entities	6
+ban @	argument.entity.selector.missing	5
+ban A!ce	ok
+ban "Alice"	ok
+op @e[type=player]	ok
+op @p	ok
+ban-ip 1.2.3.4x	ok
+ban-ip ::1	command.expected.separator	7
+ban-ip fe80:1	command.expected.separator	11
+ban-ip "::1"	command.expected.separator	7
+gamemode "creative"	argument.gamemode.invalid	9	[""]
+gamemode creative creative creative	command.unknown.argument	27
+effect give Alice speed 5.5	parsing.int.invalid	24	["5.5"]
+effect give Alice speed abc	parsing.int.expected	24
+effect give Alice speed infinite infinite	parsing.int.expected	33
+effect give Alice speed infinite 	command.unknown.argument	32
+effect give Alice speed 10 -1	argument.integer.low	27	[0, -1]
+effect give @e #	argument.resource_tag.not_found	16	["minecraft:", "minecraft:mob_effect"]
+effect give @e #a:b:c	argument.id.invalid	16
+effect clear @e #	argument.resource_tag.not_found	17	["minecraft:", "minecraft:mob_effect"]
+enchant @s minecraft:sharpness 255	ok
+enchant @s sharpness x	parsing.int.expected	21
+enchant @s	command.unknown.command	10
+xp add @s 2147483648	parsing.int.invalid	10	["2147483648"]
+xp add @s -2147483648	ok
+xp add @s --5	parsing.int.invalid	10	["--5"]
+xp add @s 5-5	parsing.int.invalid	10	["5-5"]
+gamerule keep_inventory "true"	ok
+gamerule keep_inventory maybe	parsing.bool.invalid	24	["maybe"]
+gamerule keep_inventory true x	command.unknown.argument	29
+gamerule max_entity_cramming -1	argument.integer.low	29	[0, -1]
+gamerule max_command_forks -1	argument.integer.low	27	[0, -1]
+gamerule random_tick_speed 2147483647	ok
+gamerule respawn_radius -1	argument.integer.low	24	[0, -1]
+time rate -1	argument.float.low	10	[1e-05, -1.0]
+time rate 1000	ok
+time rate 1.0E3	command.expected.separator	13
+time rate .5	ok
+time rate 5.	ok
+time of overworld	command.unknown.command	17
+time of overworld rate 5	ok
+time of overworld query day	ok
+time of the_end query day	ok
+time of a:b:c pause	argument.id.invalid	8
+time set 	command.unknown.argument	8
+time set a:b:c	command.unknown.argument	9
+time set DAY	command.unknown.argument	9
+time query gametime x	command.unknown.argument	20
+time query day foo	command.unknown.argument	15
+worldborder set 1.5 5.5	ok
+worldborder set abc	parsing.double.expected	16
+worldborder set 5 abc	parsing.double.expected	18
+worldborder warning distance -1	argument.integer.low	29	[0, -1]
+worldborder warning time -1	argument.time.tick_count_too_low	27	[0, -1]
+worldborder damage buffer x	parsing.float.expected	26
+worldborder warning	command.unknown.command	19
+tp Alice 1 2 3 facing	command.unknown.command	21
+tp Alice 1 2 3 facing 1 2	command.unknown.argument	9
+tp Alice 1 2 3 facing entity	command.unknown.command	28
+tp Alice 1 2 3 facing ^ ^ ^1	ok
+tp Alice 1 2 3 90 91	ok
+tp Alice 1 2 3 90.5 -91.5 x	command.unknown.argument	9
+spawnpoint Alice 1 2 3 ~ ~	ok
+spawnpoint Alice 1 2 3 ^ ~	argument.pos.mixed	23
+spawnpoint Alice 1 2 3  4	ok
+spawnpoint @e	argument.player.entities	0
+fill 0 0 0 1 1 1 stone keep x	command.unknown.argument	28
+fill 0 0 0 1 1 1 #logs	argument.block.tag.disallowed	17
+help a b	ok
+save-all  flush	command.unknown.argument	9
+msg @e[level=1] hi	ok
+msg @e[gamemode=!creative] hi	ok
+msg @e[advancements={}] hi	argument.player.entities	0
+msg @e[scores={a=1}] hi	argument.player.entities	0
+msg dd12be42-52a9-4a91-a8a1-11c01849e498 hi	argument.player.entities	0
+gamemode creative dd12be42-52a9-4a91-a8a1-11c01849e498	argument.player.entities	0
+kill @e[type=!cow,type=#undead]	ok
+kill @e[type=!#undead,type=cow]	argument.entity.options.inapplicable	27	["type"]
+kill @e[type=#undead,type=cow]	argument.entity.options.inapplicable	26	["type"]
+kill @e[type=#undead,type=#logs]	ok
+kill @e[type=#undead,type=cow,type=!pig]	argument.entity.options.inapplicable	26	["type"]
+kill @e[team=!red,team=blue]	argument.entity.options.inapplicable	23	["team"]
+kill @e[gamemode=!creative,gamemode=!creative]	ok
+clear @a stone[max_stack_size~1]	arguments.item.predicate.malformed	31	["minecraft:max_stack_size"]
+clear @a stone[foo~1]	arguments.item.component.unknown	18	["minecraft:foo"]
+clear @a stone[trim~{}]	ok
+clear @a stone[custom_data~{a:1},damage]	ok
+clear @a stone[damage=1,]	argument.id.invalid	24
+clear @a stone[!damage=1]	ok
+clear @a stone[! damage]	ok
+clear @a stone[count~{min:1}]	ok
+clear @a stone[count=1|count=2]	ok
+clear @a [damage]	argument.id.invalid	9
+clear @a *[	argument.id.invalid	11
+clear @a *[]	ok
+clear @a :stone	ok
+clear @a stone:	argument.item.id.invalid	15	["stone:"]
+clear @a a:b:c	argument.id.invalid	9
+clear @a stone[a:b:c]	argument.id.invalid	15
+give Alice :stone	ok
+give Alice stone:	argument.item.id.invalid	11	["stone:"]
+give Alice a:b:c	argument.id.invalid	11
+give Alice stone[a:b:c=1]	argument.id.invalid	17
+give Alice stone[custom_name=Hello]	ok
+give Alice stone[custom_name=Hello World]	parsing.expected	35	["]"]
+give Alice stone[custom_name='{"text":"x"}']	ok
+give Alice stone[lore=["a","b"]]	ok
+give Alice stone[! damage]	arguments.item.component.unknown	18	["minecraft:"]
+give Alice stone[,]	arguments.item.component.unknown	17	["minecraft:"]
+give Alice stone[damage=1.5]	ok
+give Alice stone[damage=-1]	arguments.item.component.malformed	24	["minecraft:damage"]
+setblock 1 2 3 a:b:c	argument.id.invalid	15
+setblock 1 2 3 oak_log[axis=x][axis=y]	command.expected.separator	30
+setblock 1 2 3 oak_log[axis=x axis=y]	argument.block.property.unclosed	30
+setblock 1 2 3 oak_log[,]	argument.block.property.unknown	23	["minecraft:oak_log", ""]
+setblock 1 2 3 oak_log[axis=X]	argument.block.property.invalid	28	["minecraft:oak_log", "X", "axis"]
+setblock 1 2 3 oak_log{a:1}[axis=x]	command.expected.separator	27
+setblock 1 2 3 chest [facing=east]	command.unknown.argument	21
+fill 0 0 0 1 1 1 stone replace #logs[=x]	ok
+fill 0 0 0 1 1 1 stone replace #logs[a=b,c=d]{x:1}	ok
+fill 0 0 0 1 1 1 stone replace #logs[axis=x axis=y]	argument.block.property.unclosed	44
+say hi @e[limit=0] there	argument.entity.options.limit.toosmall	16
+say @e[limit=1]x@a	ok
+me @a dances	ok
+msg Alice 안녕하세요	ok
+kill 안녕	argument.entity.invalid	5
+kill "안녕"	ok
+ban 안녕	ok
+tp Alice 1 2 3 facing entity Bob ear	command.unknown.argument	9
+summon minecraft:lightning_bolt ~ ~ ~	ok
+summon #foo	argument.resource.not_found	7	["minecraft:", "minecraft:entity_type"]
+tp 1 2 3 	command.unknown.argument	8
+gamemode creative 	command.unknown.argument	17
+kill @e[distance=1..,limit=3,sort=random,type=cow,name="a b",tag=x,tag=!y]	ok
+kill @E	argument.entity.selector.unknown	6	["@E"]
+kill @e[TYPE=cow]	argument.entity.options.unknown	8	["TYPE"]
+kill @e[type=cow,,limit=1]	argument.entity.options.unknown	17	[""]
+kill @e[,type=cow]	argument.entity.options.unknown	8	[""]
+kill @e[=cow]	argument.entity.options.unknown	8	[""]
+kill @e[type==cow]	argument.entity.options.type.invalid	13	["minecraft:"]
+kill @e[tag==a]	argument.entity.options.unterminated	12
+kill @e[name==a]	argument.entity.options.unterminated	13
+gamerule minecraft:random_tick_speed 5	ok
+gamerule random_tick_speed 5.5	parsing.int.invalid	27	["5.5"]
+gamerule players_sleeping_percentage -1	argument.integer.low	37	[0, -1]
+gamerule max_block_modifications 0	argument.integer.low	33	[1, 0]
+gamerule fire_spread_radius_around_player -1	ok
+gamerule fire_spread_radius_around_player -2	argument.integer.low	42	[-1, -2]
+gamerule max_snow_accumulation_height 9	argument.integer.big	38	[8, 9]
+time set 5m	ok
+time set 24000d	ok
+time of the_end set foo	ok
+time of overworld query gametime	argument.resource.not_found	32	["minecraft:gametime", "minecraft:timeline"]
+time query gametime repetition	command.unknown.argument	20
+effect give Alice #minecraft:foo 5	argument.resource_tag.not_found	32	["minecraft:foo", "minecraft:mob_effect"]
+effect give Alice speed 1 1 maybe	parsing.bool.invalid	28	["maybe"]
+enchant Alice minecraft:sharpness 0	ok
+xp add Alice 1.5	parsing.int.invalid	13	["1.5"]
+xp set Alice 2147483647 levels	ok
+worldborder set 59999968	ok
+worldborder set 59999968.1	argument.double.big	16	[59999968.0, 59999968.1]
+worldborder center 30000000 0	ok
+worldborder add -59999969	argument.double.low	16	[-59999968.0, -59999969.0]
+setblock  1 2 3 stone	argument.block.id.invalid	14	["minecraft:3"]
+setblock 1  2 3 stone	argument.block.id.invalid	14	["minecraft:3"]
+setblock ~  2 3 stone	argument.block.id.invalid	14	["minecraft:3"]
+tp Alice  1 2	ok
+summon cow  1 2	ok
+summon cow 1  2	ok
+summon cow  ~ 2	ok
+worldborder center 1  	command.unknown.argument	21
+spawnpoint Alice 1 2 3  	argument.pos.missing.double	24
+spawnpoint Alice 1 2 3 90  	command.unknown.argument	26
+xp add Alice  5	parsing.int.expected	13
+time add  5	parsing.double.expected	9
+clear @e[advancements={story/root=true}]	ok
+clear @e[scores={a=1}]	argument.player.entities	0
+kill @한	argument.entity.selector.unknown	6	["@한"]
