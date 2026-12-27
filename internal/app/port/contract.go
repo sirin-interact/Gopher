@@ -1,0 +1,222 @@
+// Package port lists what the application needs from the outside. Adapters implement it, tests fake it.
+package port
+
+import (
+	"context"
+	"net/netip"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/buf"
+)
+
+// --- protocol: adapter/protocol -------------------------------------------------------------------------------------
+
+// Codec is one dialect for the play state. Safe for concurrent use. Per-tick messages must not allocate.
+type Codec interface {
+	Version() registry.Version
+	Decode(packet []byte) (in.Message, error)
+	Append(dst []byte, m out.Message) ([]byte, error)
+	AppendChunk(dst []byte, c *world.Column) ([]byte, error)
+}
+
+// Framer compresses and prefixes packets. worker selects the zlib writer, so a worker index must not be shared.
+type Framer interface {
+	Shared(worker int, packet []byte) (*buf.Frame, error)
+	Append(worker int, dst, packet []byte) ([]byte, error)
+}
+
+// --- network: adapter/network ---------------------------------------------------------------------------------------
+
+// Link is one connection in play state. Queue methods belong to whoever holds the session: the tick goroutine outside the
+// publish phase, the worker that claimed the session inside it.
+type Link interface {
+	ID() uint32
+	Remote() netip.AddrPort
+	Queue(*buf.Frame)
+	QueueChat(*buf.Frame) // copies and patches the per-connection chat index
+	QueueOwn(frame []byte)
+	Inject(frame []byte) // any goroutine; merged in front of the next flush
+	Pending() int        // bytes in the slow-client backlog
+	Close(reason text.Text)
+}
+
+type Network interface {
+	// Flush sends everything queued on the links with one write each. Encryption happens here, eight links at a time.
+	Flush(worker int, links []Link)
+	Serve(ctx context.Context, d Door) error
+}
+
+// Door is implemented by app/session. All methods run on connection goroutines.
+type Door interface {
+	Status(context.Context, StatusQuery) StatusReply
+	// Admit runs after authentication: bans, whitelist, full server, AsyncPlayerPreLoginEvent.
+	Admit(context.Context, LoginAttempt) (Admission, error)
+	// Join hands the connection to the tick goroutine and returns once the player is in the world.
+	Join(context.Context, Link, Player) (Inbox, error)
+}
+
+type Inbox interface {
+	Push(in.Message) error // error: session over, stop reading
+	Closed(err error)
+}
+
+type StatusQuery struct {
+	Protocol int32
+	Host     string
+	Remote   netip.AddrPort
+}
+
+type StatusReply struct {
+	Hidden         bool
+	MOTD           text.Text
+	Online, Max    int
+	Sample         []Profile
+	Icon           []byte
+	VersionName    string
+	EnforcesSecure bool
+	Contact        string
+}
+
+type Profile struct {
+	ID         [16]byte
+	Name       string
+	Properties []out.Property
+}
+
+type LoginAttempt struct {
+	Profile     Profile
+	Remote      netip.AddrPort
+	Host        string
+	Transferred bool
+	Online      bool
+}
+
+type Admission struct {
+	OK      bool
+	Reason  text.Text
+	Profile Profile // plugins may replace it
+}
+
+type Player struct {
+	Profile  Profile
+	Settings in.Settings
+	Brand    string
+	Cookies  map[key.Key][]byte
+}
+
+// Auth verifies a login: Mojang session service, Velocity or BungeeCord forwarding, or offline.
+type Auth interface {
+	Verify(ctx context.Context, name, serverID string, addr netip.Addr) (Profile, error)
+}
+
+// --- storage: adapter/anvil and adapter/store -----------------------------------------------------------------------
+
+type ChunkStore interface {
+	// Load returns nil without error when the chunk was never generated. Background goroutines only.
+	Load(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error)
+	// Freeze copies a column. Tick goroutine only, about 5 us per chunk.
+	Freeze(c *world.Column, entities []*nbt.Compound) *world.Image
+	Save(ctx context.Context, images []*world.Image) error
+	Sync(ctx context.Context, d *world.Dimension) error
+	Close() error
+}
+
+// Generator fills a chunk that does not exist yet. Plugins, the flat generator and the vanilla helper implement it.
+type Generator interface {
+	Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error)
+}
+
+type PlayerStore interface {
+	Load(ctx context.Context, id [16]byte) (*nbt.Compound, error)
+	Save(ctx context.Context, id [16]byte, data *nbt.Compound) error
+	Names(ctx context.Context) (map[[16]byte]string, error)
+}
+
+type LevelStore interface {
+	Open(ctx context.Context) (*LevelInfo, error) // takes session.lock
+	Saved(d *world.Dimension, name key.Key) (*nbt.Compound, error)
+	PutSaved(d *world.Dimension, name key.Key, data *nbt.Compound) error
+	Save(*LevelInfo) error
+	Close() error
+}
+
+type LevelInfo struct {
+	Name       string
+	Root       string
+	Seed       int64
+	GameTime   int64
+	Spawn      geom.BlockPos
+	SpawnRot   geom.Rot
+	Difficulty uint8
+	Hardcore   bool
+	Dimensions []*world.Dimension
+	WorldIDs   map[key.Key][16]byte
+	Raw        *nbt.Compound
+}
+
+type AccessList interface { // ops.json, whitelist.json, banned-*.json
+	Get(id string) (Access, bool)
+	Put(Access) error
+	Remove(id string) error
+	All() []Access
+}
+
+type Access struct {
+	ID, Name, Source, Reason string
+	Level                    int
+	Created, Expires         time.Time
+}
+
+// --- plugins: adapter/pluginhost ------------------------------------------------------------------------------------
+
+// Plugins is the event bus plus the life cycle of the JVM. Without plugins a no-op implementation is used.
+type Plugins interface {
+	event.Bus
+	// Prewake tells the JVM that work comes within 300 us. One-way, returns at once.
+	Prewake()
+	// Heartbeat runs due sync tasks and completions. Tick goroutine.
+	Heartbeat(tick uint64)
+	// Load starts the JVM and runs onLoad, Enable the two enable stages.
+	Load(ctx context.Context, start Boot) error
+	Enable(ctx context.Context, postWorld bool) error
+	Disable(ctx context.Context) error
+	Health() HostHealth
+}
+
+type Boot struct {
+	Data    *registry.Data
+	Dir     string
+	Flags   []string
+	Version string
+}
+
+type HostHealth struct {
+	Running  bool
+	Baton    bool          // the JVM main thread is working for the tick goroutine
+	For      time.Duration // since when
+	Where    string        // plugin and event, from the superblock
+	Restarts int
+}
+
+// --- the rest -------------------------------------------------------------------------------------------------------
+
+type Console interface {
+	Lines() <-chan string
+	Complete(func(line string) []string)
+	Close() error
+}
+
+type Upgrader interface { // adapter/helper: Mojang's own data fixers in a helper JVM
+	Chunk(ctx context.Context, dim key.Key, from int32, data []byte) ([]byte, error)
+	Player(ctx context.Context, from int32, data []byte) ([]byte, error)
+	Folder(ctx context.Context, dir string) error
+}

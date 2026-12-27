@@ -1,0 +1,243 @@
+schema 1;
+
+enum Err : u8 { gone, unloaded, state, argument, unsupported, depth, internal }
+enum Why : u8 { killed, discarded, unloaded, world, quit }
+
+struct Loc { w world; x f64; y f64; z f64; yaw f32; pitch f32; }
+struct EntityInfo { id entity; uuid uuid; type i32; at Loc; vel vec; flags u32; name opt<text>; }
+struct PlayerInfo { base EntityInfo; name str; profile Profile; locale str; mode u8; address str; first i64; last i64; }
+struct Profile { id uuid; name str; props list<Prop>; }
+struct Prop { name str; value str; sig opt<str>; }
+struct WorldInfo { w world; key str; name str; uuid uuid; env u8; minY i32; maxY i32; seed i64; sea i32; }
+struct BlockSet { x i32; y i32; z i32; s state; }
+struct BlockView { s state; biome i32; light u8; data opt<nbt>; }
+struct AttrMod { key str; amount f64; op u8; }
+struct Node { kind u8; name str; flags u8; children list<i32>; redirect i32; parser str; min opt<f64>; max opt<f64>; extra str; literals list<str>; }
+
+// ---- control: core to JVM -----------------------------------------------------------------------------------------
+call 1 boot(data bytes, dir str, version str);
+call 2 load() -> list<str>;
+call 3 enable(postworld bool);
+call 4 heartbeat(tick i64);
+call 5 disable();
+call 6 command(sender entity, line str) -> bool;
+call 7 complete(sender entity, line str) -> list<str>;
+call 8 tree(p player) -> list<Node>;
+call 9 worldAdded(info WorldInfo);
+call 10 worldRemoved(w world);
+note 11 playerAdded(info PlayerInfo);
+note 12 entityGone(id entity, why Why, last EntityInfo);
+note 13 done(token i64, ok bool);
+note 14 dump();
+
+// ---- T0: 30 or more plugins ---------------------------------------------------------------------------------------
+op 100 server.online() -> list<PlayerInfo> sync T0;
+op 101 server.offline(id uuid) -> opt<nbt> sync T0;
+op 102 server.offlineByName(name str) -> opt<Profile> sync T0;
+op 103 server.dispatch(sender entity, line str) -> bool main T0;
+op 104 server.worlds() -> list<WorldInfo> sync T0;
+op 110 block.get(w world, p pos) -> state sync loads T0;
+op 111 block.view(w world, p pos) -> BlockView sync loads T0;
+op 112 block.section(w world, x i32, y i32, z i32) -> bytes sync loads T0;
+op 120 entity.info(id entity) -> EntityInfo sync T0;
+op 121 entity.loc(id entity) -> Loc sync T0;
+op 122 player.message(p player, m text, bar bool) free oneway T0;
+op 123 player.invItem(p player, slot i16) -> item sync T0;
+op 124 player.invAll(p player) -> list<item> sync T0;
+op 125 inv.get(i inv, slot i32) -> item sync T0;
+op 126 inv.all(i inv) -> list<item> sync T0;
+
+// ---- T1: 10 or more plugins ---------------------------------------------------------------------------------------
+op 200 block.set(w world, p pos, s state, physics bool) -> u32 main loads T1;
+op 201 block.setMany(w world, list list<BlockSet>, physics bool) -> i32 main loads T1;
+op 202 block.setEntity(w world, p pos, data nbt) main loads T1;
+op 203 block.breakNaturally(w world, p pos, tool item) -> bool main loads T1;
+op 210 world.chunk(w world, x i32, z i32, load bool) -> bool main loads T1;
+op 211 world.chunkAsync(w world, x i32, z i32, gen bool, token i64) sync oneway T1;
+op 212 world.loaded(w world, x i32, z i32) -> bool sync T1;
+op 213 world.players(w world) -> list<player> sync T1;
+op 214 world.entities(w world, box opt<Box>) -> list<EntityInfo> sync T1;
+op 215 world.spawn(at Loc, type i32, data nbt, reason str) -> entity main T1;
+op 216 world.dropItem(at Loc, it item, natural bool) -> entity main T1;
+op 217 world.sound(at Loc, id str, src u8, vol f32, pitch f32, seed i64, to list<player>) free oneway T1;
+op 218 world.particle(at Loc, type i32, opt bytes, count i32, spread vec, speed f64, force bool, to list<player>) free oneway T1;
+op 219 world.spawnPoint(w world) -> Loc sync T1;
+op 220 world.border(w world) -> Border sync T1;
+struct Box { min vec; max vec; }
+struct Border { x f64; z f64; size f64; target f64; millis i64; damage f64; buffer f64; warn i32; warnTime i32; }
+op 230 entity.remove(id entity) main T1;
+op 231 entity.teleport(id entity, to Loc, cause str, flags u32) -> bool main loads T1;
+op 232 entity.teleportAsync(id entity, to Loc, cause str, flags u32, token i64) sync oneway T1;
+op 233 entity.velocity(id entity, v vec) main T1;
+op 234 entity.setFlags(id entity, mask u32, value u32) main T1;
+op 235 entity.setNumber(id entity, what u16, v f64) main T1;
+op 236 entity.getNumber(id entity, what u16) -> f64 sync T1;
+op 237 entity.setName(id entity, name opt<text>, shown bool) main T1;
+op 238 entity.riders(id entity) -> list<entity> sync T1;
+op 239 entity.eject(id entity) -> bool main T1;
+op 240 entity.item(id entity) -> item sync T1;
+op 241 entity.effectAdd(id entity, type i32, ticks i32, amp i32, flags u8) -> bool main T1;
+op 242 entity.effects(id entity) -> bytes sync T1;
+op 243 entity.attribute(id entity, attr i32) -> opt<AttrState> sync T1;
+op 244 entity.setAttribute(id entity, attr i32, base f64) main T1;
+struct AttrState { base f64; value f64; mods list<AttrMod>; }
+op 245 entity.pdc(id entity) -> nbt sync T1;
+op 246 entity.setPdc(id entity, data nbt) main T1;
+op 247 entity.shooter(id entity) -> entity sync T1;
+op 250 player.kick(p player, why text) main T1;
+op 251 player.setInvItem(p player, slot i16, it item) main T1;
+op 252 player.setInvAll(p player, items list<item>) main T1;
+op 253 player.resync(p player) sync oneway T1;
+op 254 player.setMode(p player, mode u8) main T1;
+op 255 player.title(p player, title opt<text>, sub opt<text>, in i32, stay i32, out i32, reset bool) free oneway T1;
+op 256 player.tabHeader(p player, header text, footer text) free oneway T1;
+op 257 player.stopSound(p player, id str, src i8) free oneway T1;
+op 258 player.fakeBlocks(p player, list list<BlockSet>) free oneway T1;
+op 259 player.visible(p player, target entity, show bool) main T1;
+op 260 player.openBook(p player, book item) main T1;
+op 261 player.chat(p player, msg str) main T1;
+op 262 player.sendCommands(p player) sync oneway T1;
+op 263 player.payload(p player, channel str, data bytes) free oneway T1;
+op 264 player.level(p player, level i32, bar f32, total i32) main T1;
+op 270 inv.create(size i32, menu i32, title text) -> inv sync T1;
+op 271 inv.free(i inv) free oneway T1;
+op 272 inv.set(i inv, slot i32, it item) sync T1;
+op 273 inv.setAll(i inv, items list<item>) sync T1;
+op 274 inv.viewers(i inv) -> list<player> sync T1;
+op 275 view.open(p player, i inv, title text) -> i32 main T1;
+op 276 view.close(p player, reason str) main T1;
+op 277 view.cursor(p player) -> item sync T1;
+op 278 view.setCursor(p player, it item) main T1;
+op 280 bar.create(id uuid, title text, color u8, style u8, flags u8) free oneway T1;
+op 281 bar.update(id uuid, what u8, title text, value f32, color u8, style u8, flags u8) free oneway T1;
+op 282 bar.viewers(id uuid, add list<player>, del list<player>) free oneway T1;
+op 283 bar.free(id uuid) free oneway T1;
+
+// ---- T2: 4 to 9 plugins; the same shapes, more fields --------------------------------------------------------------
+op 300 world.setTime(w world, clock i32, ticks i64) main T2;
+op 301 world.time(w world) -> i64 sync T2;
+op 302 world.weather(w world, rain i32, thunder i32) main T2;
+op 303 world.rule(w world, rule str) -> str sync T2;
+op 304 world.setRule(w world, rule str, v str) -> bool main T2;
+op 305 world.explode(at Loc, power f32, fire bool, breaks bool, source entity) -> bool main T2;
+op 306 world.highest(w world, x i32, z i32, map u8) -> i32 sync loads T2;
+op 307 world.rayTrace(from Loc, dir vec, dist f64, fluid u8, passable bool, ents bool) -> opt<Hit> sync T2;
+struct Hit { p pos; face u8; at vec; id entity; }
+op 308 world.save(w world, flush bool) main T2;
+op 309 world.create(name str, env u8, seed i64, gen str) -> opt<WorldInfo> main T2;
+op 310 world.unload(w world, save bool) -> bool main T2;
+op 311 world.setBorder(w world, b Border) main T2;
+op 312 world.tickets(w world, x i32, z i32, plugin str, add bool) -> bool main T2;
+op 313 block.setBiome(w world, p pos, biome i32) main loads T2;
+op 314 block.drops(w world, p pos, tool item, by entity) -> list<item> main T2;
+op 320 entity.damage(id entity, amount f64, type i32, by entity) main T2;
+op 321 entity.effectRemove(id entity, type i32) main T2;
+op 322 entity.ride(id entity, rider entity, on bool) -> bool main T2;
+op 323 entity.equip(id entity) -> list<item> sync T2;
+op 324 entity.setEquip(id entity, slot u8, it item, chance f32) main T2;
+op 325 entity.meta(id entity, field str) -> nbt sync T2;
+op 326 entity.setMeta(id entity, field str, v nbt) main T2;
+op 327 entity.launch(id entity, type i32, vel vec) -> entity main T2;
+op 328 entity.target(id entity, target entity) main T2;
+op 330 player.fly(p player, allow bool, flying bool, fly f32, walk f32) main T2;
+op 331 player.listName(p player, name opt<text>, order i32) free oneway T2;
+op 332 player.clientTime(p player, ticks i64, fixed bool, reset bool) main T2;
+op 333 player.clientWeather(p player, rain i8) main T2;
+op 334 player.compass(p player, to Loc) free oneway T2;
+op 335 player.respawnAt(p player) -> opt<Loc> sync T2;
+op 336 player.stat(p player, kind str, key str) -> i32 sync T2;
+op 337 player.dialog(p player, d nbt) free oneway T2;
+op 338 player.border(p player, b opt<Border>) free oneway T2;
+op 339 server.ban(list str, target str, why str, until i64, source str) main T2;
+op 340 server.pardon(list str, target str) main T2;
+op 341 server.op(id uuid, on bool) main T2;
+op 342 server.stop() free oneway T2;
+
+// ---- events: E0, 20 or more plugins --------------------------------------------------------------------------------
+event 1 PlayerJoin main E0 { p player; mut message opt<text>; }
+event 2 PlayerQuit main E0 { p player; mut message opt<text>; reason u8; }
+event 3 PlayerInteract main cancel E0 { p player; action u8; hand u8; held item; block pos; face u8; at vec; mut useBlock u8; mut useItem u8; }
+event 4 PlayerMove main cancel E0 { p player; from Loc; mut to Loc; ground bool; }
+event 5 InventoryClick main cancel E0 { p player; view i32; raw i16; click u8; action u8; hotbar i8; current item; cursor item; mut result u8; }
+event 6 BlockBreak main cancel E0 { p player; w world; block pos; s state; mut xp i32; mut drops bool; }
+event 7 BlockPlace main cancel E0 { p player; w world; block pos; old state; s state; against pos; held item; hand u8; mut build bool; }
+event 8 PlayerTeleport main cancel E0 { p player; from Loc; mut to Loc; cause str; flags u32; }
+event 9 PlayerChangedWorld main E0 { p player; from world; }
+event 10 InventoryClose main E0 { p player; view i32; reason str; }
+
+// ---- E1, 8 to 19 plugins -------------------------------------------------------------------------------------------
+event 20 PlayerDeath main cancel E1 { p player; type i32; by entity; mut message opt<text>; mut drops list<item>; mut xp i32; mut keepInv bool; mut keepLevel bool; mut newXp i32; }
+event 21 PlayerCommandPreprocess main cancel E1 { p player; mut line str; }
+event 22 EntityDamage main cancel E1 { id entity; cause str; type i32; by entity; direct entity; block pos; mut damage f64; mut parts list<f64>; }
+event 23 InventoryOpen main cancel E1 { p player; view i32; mut title opt<text>; }
+event 24 PlayerRespawn main E1 { p player; mut at Loc; bed bool; anchor bool; reason str; }
+event 25 PistonMove main cancel E1 { w world; block pos; s state; face u8; extend bool; blocks list<pos>; }
+event 26 EntityExplode main cancel E1 { id entity; at Loc; mut blocks list<pos>; mut yield f32; result u8; }
+event 27 PlayerLogin main E1 { info PlayerInfo; host str; mut result u8; mut kick text; }
+event 28 EntityChangeBlock main cancel E1 { id entity; w world; block pos; to state; }
+event 29 InventoryDrag main cancel E1 { p player; view i32; kind u8; slots list<i16>; items list<item>; old item; mut cursor item; }
+event 30 PlayerDropItem main cancel E1 { p player; id entity; it item; }
+event 31 BlockBurn main cancel E1 { w world; block pos; s state; from pos; }
+event 32 AsyncChat async cancel E1 { p player; signed bool; mut message text; viewers list<player>; mut hidden list<player>; mut line opt<text>; }
+event 33 BlockExplode main cancel E1 { w world; block pos; s state; mut blocks list<pos>; mut yield f32; }
+event 34 EntityPickupItem main cancel E1 { id entity; it entity; left i32; }
+event 35 PlayerInteractEntity main cancel E1 { p player; id entity; hand u8; at vec; precise bool; }
+event 36 WorldLoad main E1 { w world; }
+event 37 AsyncTabComplete async cancel E1 { sender entity; line str; mut done bool; mut list list<str>; }
+event 38 AsyncPlayerPreLogin async E1 { mut profile Profile; address str; host str; transferred bool; mut result u8; mut kick text; }
+event 39 EntityDeath main cancel E1 { id entity; type i32; by entity; mut drops list<item>; mut xp i32; }
+event 40 SignChange main cancel E1 { p player; w world; block pos; front bool; mut lines list<text>; }
+event 41 InventoryMoveItem main cancel E1 { from inv; to inv; mut it item; pull bool; }
+event 42 PlayerFish main cancel E1 { p player; hook entity; caught entity; mut xp i32; state u8; }
+event 43 PlayerGameModeChange main cancel E1 { p player; mode u8; cause u8; mut message opt<text>; }
+event 44 BlockDispense main cancel E1 { w world; block pos; mut it item; mut vel vec; }
+event 45 BlockFade main cancel E1 { w world; block pos; s state; to state; }
+event 46 BlockIgnite main cancel E1 { w world; block pos; cause u8; by entity; from pos; }
+event 47 FoodLevelChange main cancel E1 { p player; mut food i32; it opt<item>; }
+event 48 ProjectileLaunch main cancel E1 { id entity; by entity; }
+event 49 PlayerBucket main cancel E1 { p player; block pos; clicked pos; face u8; fill bool; bucket item; hand u8; mut result item; }
+event 50 ChunkLoad main E1 { w world; x i32; z i32; fresh bool; }
+event 51 StructureGrow main cancel E1 { at Loc; species u8; bonemeal bool; p player; mut blocks list<BlockSet>; }
+event 52 CreatureSpawn main cancel E1 { info EntityInfo; reason str; }
+event 53 BlockDamage main cancel E1 { p player; block pos; face u8; held item; mut instant bool; }
+event 54 BlockFromTo main cancel E1 { w world; block pos; s state; face u8; to pos; }
+event 55 LeavesDecay main cancel E1 { w world; block pos; s state; }
+event 56 EntityRegainHealth main cancel E1 { id entity; mut amount f64; reason str; }
+event 57 ProjectileHit main cancel E1 { id entity; hit entity; block pos; face u8; }
+event 58 PlayerCommandSend main E1 { p player; mut names list<str>; }
+event 59 PlayerItemHeld main cancel E1 { p player; from i8; to i8; }
+event 60 PlayerSwapHands main cancel E1 { p player; mut main item; mut off item; }
+event 61 WorldUnload main cancel E1 { w world; }
+
+// ---- E2, 4 to 7 plugins --------------------------------------------------------------------------------------------
+event 80 BlockFertilize main cancel E2 { p player; w world; block pos; mut blocks list<BlockSet>; }
+event 81 PlayerKick main cancel E2 { p player; mut reason text; mut leave text; cause u8; }
+event 82 VehicleDamage main cancel E2 { id entity; by entity; mut damage f64; }
+event 83 ChunkUnload main E2 { w world; x i32; z i32; mut save bool; }
+event 84 BlockForm main cancel E2 { w world; block pos; s state; to state; by entity; }
+event 85 BlockGrow main cancel E2 { w world; block pos; s state; to state; }
+event 86 BlockPhysics main cancel E2 { w world; block pos; changed state; from pos; }
+event 87 BlockSpread main cancel E2 { w world; block pos; from pos; to state; }
+event 88 EntityInteract main cancel E2 { id entity; w world; block pos; }
+event 89 EntityTarget main cancel E2 { id entity; mut target entity; reason str; }
+event 90 PotionSplash main cancel E2 { id entity; hit list<entity>; mut intensity list<f64>; }
+event 91 HangingPlace main cancel E2 { p player; id entity; block pos; face u8; it item; }
+event 92 HangingBreak main cancel E2 { id entity; by entity; cause u8; }
+event 93 InventoryPickupItem main cancel E2 { i inv; it entity; }
+event 94 EntityCombust main cancel E2 { id entity; by entity; block pos; mut seconds f32; }
+event 95 EntityShootBow main cancel E2 { id entity; bow item; arrow item; projectile entity; hand u8; force f32; mut consume bool; }
+event 96 ItemSpawn main cancel E2 { id entity; at Loc; it item; }
+event 97 CraftItem main cancel E2 { p player; view i32; recipe str; result item; click u8; }
+event 98 PlayerBedEnter main cancel E2 { p player; bed pos; result u8; mut use u8; }
+event 99 PlayerItemConsume main cancel E2 { p player; mut it item; hand u8; mut left opt<item>; }
+event 100 PlayerPortal main cancel E2 { p player; from Loc; mut to Loc; cause str; mut create bool; mut search i32; }
+event 101 PlayerToggle main cancel E2 { p player; what u8; on bool; }
+event 102 VehicleMove main E2 { id entity; from Loc; to Loc; }
+event 103 UnknownCommand main E2 { sender entity; line str; mut message opt<text>; }
+event 104 ServerListPing async E2 { address str; host str; mut motd text; mut max i32; mut online i32; }
+event 105 BlockRedstone main E2 { w world; block pos; old u8; mut now u8; }
+event 106 EntityPortal main cancel E2 { id entity; from Loc; mut to Loc; mut search i32; }
+event 107 ExplosionPrime main cancel E2 { id entity; mut radius f32; mut fire bool; }
+event 108 PrepareAnvil main E2 { p player; view i32; mut result item; mut cost i32; }
+event 109 VehicleEnter main cancel E2 { id entity; by entity; exit bool; }
+event 110 LightningStrike main cancel E2 { at Loc; cause u8; }

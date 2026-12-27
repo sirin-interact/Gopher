@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -13,66 +14,84 @@ import (
 
 const module = "github.com/sirin-interact/gopher/"
 
-var allowed = map[string][]string{
-	"internal/domain":   {"internal/domain"},
-	"internal/platform": {"internal/platform"},
-	"internal/app":      {"internal/app", "internal/domain", "internal/platform"},
-	"internal/adapter":  {"internal/adapter", "internal/app", "internal/domain", "internal/platform"},
+// rules: the longest matching prefix wins. A package may always import its own subtree.
+var rules = map[string][]string{
+	"internal/domain":             {"internal/domain"},
+	"internal/platform":           {"internal/platform"},
+	"internal/app":                {"internal/app", "internal/domain", "internal/platform/buf", "internal/platform/clock", "internal/platform/work", "internal/platform/log"},
+	"internal/app/in":             {"internal/domain"},
+	"internal/app/out":            {"internal/domain"},
+	"internal/app/event":          {"internal/domain"},
+	"internal/app/port":           {"internal/app/in", "internal/app/out", "internal/app/event", "internal/domain", "internal/platform/buf"},
+	"internal/adapter":            {"internal/app/port", "internal/app/in", "internal/app/out", "internal/app/event", "internal/domain", "internal/platform"},
+	"internal/adapter/network":    {"internal/adapter/protocol", "internal/app/port", "internal/app/in", "internal/app/out", "internal/domain", "internal/platform"},
+	"internal/adapter/pluginhost": {"internal/app/plugapi", "internal/app/port", "internal/app/event", "internal/domain", "internal/platform"},
+	"internal/adapter/migrate":    {"internal/adapter/anvil", "internal/adapter/store", "internal/adapter/config", "internal/app/port", "internal/domain", "internal/platform"},
+	"cmd/gopher":                  {"internal"},
 }
 
-func layerOf(pkg string) string {
-	for layer := range allowed {
-		if pkg == layer || strings.HasPrefix(pkg, layer+"/") {
-			return layer
+// only these packages may import unsafe
+var unsafeOK = []string{"internal/domain/world", "internal/platform/offheap", "internal/platform/shm", "internal/platform/proc", "internal/platform/clock", "internal/platform/mem", "internal/adapter/network", "internal/adapter/pluginhost", "internal/adapter/protocol/crypt"}
+
+func rule(pkg string) (string, []string) {
+	best := ""
+	for p := range rules {
+		if (pkg == p || strings.HasPrefix(pkg, p+"/")) && len(p) > len(best) {
+			best = p
 		}
 	}
-	return ""
+	return best, rules[best]
 }
 
-func TestDependencyDirection(t *testing.T) {
+func inside(pkg, prefix string) bool { return pkg == prefix || strings.HasPrefix(pkg, prefix+"/") }
+
+func TestImports(t *testing.T) {
 	root := filepath.Join("..", "..")
-	err := filepath.WalkDir(filepath.Join(root, "internal"), func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
-			return err
-		}
-		rel, err := filepath.Rel(root, p)
-		if err != nil {
-			return err
-		}
-		pkg := path.Dir(filepath.ToSlash(rel))
-		layer := layerOf(pkg)
-		if layer == "" {
-			return nil
-		}
-		f, err := parser.ParseFile(token.NewFileSet(), p, nil, parser.ImportsOnly)
-		if err != nil {
-			return err
-		}
-		for _, spec := range f.Imports {
-			imp, err := strconv.Unquote(spec.Path.Value)
+	for _, dir := range []string{"internal", "cmd"} {
+		err := filepath.WalkDir(filepath.Join(root, dir), func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+				return err
+			}
+			rel, err := filepath.Rel(root, p)
 			if err != nil {
 				return err
 			}
-			if local, ok := strings.CutPrefix(imp, module); ok {
-				if !permits(layer, local) {
-					t.Errorf("%s must not import %s", pkg, local)
-				}
-			} else if layer == "internal/domain" && strings.Contains(strings.Split(imp, "/")[0], ".") {
-				t.Errorf("%s must not import third-party package %s", pkg, imp)
+			pkg := path.Dir(filepath.ToSlash(rel))
+			own, allowed := rule(pkg)
+			f, err := parser.ParseFile(token.NewFileSet(), p, nil, parser.ImportsOnly)
+			if err != nil {
+				return err
 			}
+			for _, spec := range f.Imports {
+				imp, err := strconv.Unquote(spec.Path.Value)
+				if err != nil {
+					return err
+				}
+				local, isLocal := strings.CutPrefix(imp, module)
+				switch {
+				case isLocal && !(own != "internal/adapter" && inside(local, own)) && !inside(local, pkg) &&
+					!(own == "internal/adapter" && adapterOf(local) != "" && adapterOf(local) == adapterOf(pkg)) &&
+					!slices.ContainsFunc(allowed, func(a string) bool { return inside(local, a) }):
+					t.Errorf("%s must not import %s", pkg, local)
+				case !isLocal && inside(pkg, "internal/domain") && strings.Contains(strings.Split(imp, "/")[0], "."):
+					t.Errorf("%s must not import third-party package %s", pkg, imp)
+				case imp == "unsafe" && !slices.ContainsFunc(unsafeOK, func(a string) bool { return inside(pkg, a) }):
+					t.Errorf("%s must not import unsafe", pkg)
+				}
+			}
+			return nil
+		})
+		if err != nil && !strings.Contains(err.Error(), "cannot find") {
+			t.Fatal(err)
 		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 }
 
-func permits(layer, imp string) bool {
-	for _, prefix := range allowed[layer] {
-		if imp == prefix || strings.HasPrefix(imp, prefix+"/") {
-			return true
-		}
+// adapterOf returns "network" for internal/adapter/network/...
+func adapterOf(pkg string) string {
+	rest, ok := strings.CutPrefix(pkg, "internal/adapter/")
+	if !ok {
+		return ""
 	}
-	return false
+	return strings.Split(rest, "/")[0]
 }

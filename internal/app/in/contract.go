@@ -1,0 +1,269 @@
+// Package in holds what a client can ask for, independent of the protocol version.
+package in
+
+import (
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// Message is one decoded packet. It owns its memory.
+type Message interface{ in() }
+
+type base struct{}
+
+func (base) in() {}
+
+type (
+	// Move covers the four movement packets. Has tells which parts were sent.
+	Move struct {
+		base
+		Pos              geom.Vec3
+		Rot              geom.Rot
+		HasPos, HasRot   bool
+		OnGround, Bumped bool
+	}
+	TeleportDone struct {
+		base
+		ID  int32
+		Pos geom.Vec3 // zero before 26.3
+		Rot geom.Rot
+	}
+	TickEnd struct{ base }
+	Loaded  struct{ base }
+	Input   struct {
+		base
+		Flags uint8 // 1 forward, 2 back, 4 left, 8 right, 16 jump, 32 sneak, 64 sprint
+	}
+	VehicleMove struct {
+		base
+		Pos      geom.Vec3
+		Rot      geom.Rot
+		OnGround bool
+	}
+	Command struct { // player command: sprint, sleep, glide ...
+		base
+		Action PlayerAction
+		Data   int32
+	}
+	Dig struct {
+		base
+		Action DigAction
+		Pos    geom.BlockPos
+		Face   geom.Face
+		Seq    int32
+	}
+	UseOn struct {
+		base
+		Off               bool
+		Pos               geom.BlockPos
+		Face              geom.Face
+		Cursor            [3]float32
+		Inside, BorderHit bool
+		Seq               int32
+	}
+	Use struct {
+		base
+		Off bool
+		Rot geom.Rot
+		Seq int32
+	}
+	Attack struct {
+		base
+		Entity int32
+	}
+	Interact struct {
+		base
+		Entity   int32
+		Off      bool
+		At       geom.Vec3
+		Sneaking bool
+	}
+	Swing struct {
+		base
+		Off bool
+	}
+	HeldSlot struct {
+		base
+		Slot int16
+	}
+	Click struct {
+		base
+		Container, State int32
+		Slot             int16
+		Button           int8
+		Mode             ClickMode
+		Changed          map[int16]Claim
+		Carried          Claim
+	}
+	CloseContainer struct {
+		base
+		Container int32
+	}
+	ContainerButton struct {
+		base
+		Container, Button int32
+	}
+	CreativeSlot struct {
+		base
+		Slot int16
+		Item item.Stack
+	}
+	Rename struct {
+		base
+		Name string
+	}
+	SignText struct {
+		base
+		Pos   geom.BlockPos
+		Front bool
+		Lines [4]string
+	}
+	Chat struct {
+		base
+		Text   string
+		Time   int64
+		Salt   int64
+		Signed bool
+	}
+	RunCommand struct { // signed and unsigned commands look the same here
+		base
+		Line string
+	}
+	Suggest struct {
+		base
+		ID   int32
+		Line string
+	}
+	Settings struct {
+		base
+		Locale         string
+		ViewDistance   int8
+		ChatMode       uint8
+		ChatColors     bool
+		SkinParts      uint8
+		LeftHanded     bool
+		Filter, Listed bool
+		Particles      uint8
+	}
+	Payload struct {
+		base
+		Channel key.Key
+		Data    []byte
+	}
+	KeepAlive struct {
+		base
+		ID int64
+	}
+	Pong struct {
+		base
+		ID int32
+	}
+	Ping struct {
+		base
+		Time int64
+	}
+	BatchDone struct {
+		base
+		ChunksPerTick float32
+	}
+	Abilities struct {
+		base
+		Flying bool
+	}
+	Respawn      struct{ base }
+	WantStats    struct{ base }
+	ResourcePack struct {
+		base
+		ID     [16]byte
+		Status uint8
+	}
+	Reconfigured struct{ base } // configuration_acknowledged
+	Recipe       struct {
+		base
+		Container, Display int32
+		All                bool
+	}
+	Trade struct {
+		base
+		Index int32
+	}
+	Beacon struct {
+		base
+		Primary, Secondary registry.ID
+	}
+	PickBlock struct {
+		base
+		Pos  geom.BlockPos
+		Data bool
+	}
+	PickEntity struct {
+		base
+		Entity int32
+		Data   bool
+	}
+	CookieReply struct {
+		base
+		Key  key.Key
+		Data []byte
+	}
+	ClickAction struct {
+		base
+		ID   key.Key
+		Data any
+	}
+	// Ignored is a valid packet this server has no use for. It still counts for the packet limiter.
+	Ignored struct {
+		base
+		Name string
+	}
+)
+
+// Claim is what the client believes a slot holds. Hashes are CRC32C component hashes.
+type Claim struct {
+	Item    registry.ID
+	Count   int32
+	Added   map[registry.ID]int32
+	Removed []registry.ID
+}
+
+type ClickMode uint8
+
+const (
+	Pickup ClickMode = iota
+	QuickMove
+	Swap
+	Clone
+	Throw
+	QuickCraft
+	PickupAll
+)
+
+// DigAction and PlayerAction are neutral. The dialect maps wire ordinals to them by constant name from registry.Data.Enums.
+type DigAction uint8
+
+const (
+	StartDig DigAction = iota
+	ChangeDigDirection
+	AbortDig
+	FinishDig
+	DropStack
+	DropOne
+	ReleaseUse
+	CancelUse
+	SwapHands
+	Stab
+)
+
+type PlayerAction uint8
+
+const (
+	StopSleeping PlayerAction = iota
+	StartSprint
+	StopSprint
+	StartRidingJump
+	StopRidingJump
+	OpenVehicleInventory
+	StartGliding
+)
