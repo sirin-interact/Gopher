@@ -79,10 +79,10 @@ func (b *Blocks) learnBeings() {
 // trees are the features a sapling may become. Those of square need four saplings.
 type trees struct{ alone, square []key.Key }
 
-const nine = 9 // of ten oaks are plain ones
+const plainOaks = 9 // of ten
 
 var saplings = map[key.Key]trees{
-	"oak_sapling":        {alone: append(slices.Repeat([]key.Key{"minecraft:oak"}, nine), "minecraft:fancy_oak")},
+	"oak_sapling":        {alone: append(slices.Repeat([]key.Key{"minecraft:oak"}, plainOaks), "minecraft:fancy_oak")},
 	"spruce_sapling":     {alone: []key.Key{"minecraft:spruce"}, square: []key.Key{"minecraft:mega_spruce", "minecraft:mega_pine"}},
 	"birch_sapling":      {alone: []key.Key{"minecraft:birch"}},
 	"jungle_sapling":     {alone: []key.Key{"minecraft:jungle_tree_no_vine"}, square: []key.Key{"minecraft:mega_jungle_tree"}},
@@ -110,9 +110,9 @@ func Plants(d *registry.Data) (list []key.Key) {
 	return slices.Compact(list)
 }
 
-// orientations are the words of crafters and jigsaws: front, then top.
 var faceNames = [6]string{geom.Down: "down", geom.Up: "up", geom.North: "north", geom.South: "south", geom.West: "west", geom.East: "east"}
 
+// withOrientation turns a crafter or jigsaw.
 func (b *Blocks) withOrientation(s state, front, top face) state {
 	info := &b.data.Blocks[b.table.Block(s)]
 	next, ok := info.With(s, "orientation", faceNames[front]+"_"+faceNames[top])

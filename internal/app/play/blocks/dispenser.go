@@ -208,10 +208,14 @@ func (d *dispensing) emptyBucket() bool {
 		fluid = k.water
 	case k.lavaBucket:
 		fluid = k.lava
+	case k.snowBucket:
+		if !d.l.air(d.front()) || !d.l.set(d.front(), d.l.b.kinds[d.l.b.blockOf(d.stack)].base, notify) {
+			return false
+		}
 	default:
 		return false
 	}
-	if !d.l.inside(d.front()) || !d.l.pourInto(d.front(), fluid) {
+	if fluid != block.Air && (!d.l.inside(d.front()) || !d.l.pourInto(d.front(), fluid)) {
 		return false
 	}
 	d.spend(one(k.bucket))
@@ -357,7 +361,11 @@ func (d *dispensing) transform() bool {
 		if t.LevelEvent.Number != 0 {
 			l.showEvent(at, t.LevelEvent, 0, 0)
 		}
-		d.spend(item.Stack{})
+		if l.b.env.Items.StackSize(d.stack) == 1 {
+			d.stack = l.b.env.Items.Wear(d.stack, t.Damage)
+		} else if t.ConsumesItem {
+			d.spend(item.Stack{})
+		}
 		d.sound(true)
 		return true
 	}

@@ -296,6 +296,9 @@ func TestCopperDoorsStayWhole(t *testing.T) {
 	p.click(top, geom.North)
 	s.expect(at, "copper_door[half=lower]")
 	s.expect(top, "copper_door[half=upper]")
+	if p.holds() != "1 iron_axe" {
+		t.Errorf("%q is left of the axe", p.holds())
+	}
 	if len(s.crowd.dropped) != 0 {
 		t.Errorf("dropped %v", s.crowd.dropped)
 	}

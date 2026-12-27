@@ -99,7 +99,6 @@ func sceneOf(t testing.TB, d *registry.Data, dimension key.Key, change ...func(*
 	return s
 }
 
-// at makes a position. Tests write positions in short form.
 func p3(x, y, z int32) pos { return pos{X: x, Y: y, Z: z} }
 
 func (s *scene) state(text string) state {
@@ -512,7 +511,12 @@ func (spoils) Experience(_ item.Stack, points int32) int32                      
 
 type tools struct{ d *registry.Data }
 
-func (tools) StackSize(item.Stack) int32 { return 64 }
+func (t tools) StackSize(s item.Stack) int32 {
+	if strings.HasSuffix(string(t.d.Items[s.Item].Key), "axe") {
+		return 1
+	}
+	return 64
+}
 
 func (t tools) Tool(s item.Stack) Tool {
 	if s.Item != t.d.ID("minecraft:item", "minecraft:diamond_pickaxe") {

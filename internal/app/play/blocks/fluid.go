@@ -433,7 +433,7 @@ func (l *level) lavaIgnites(p pos) bool {
 	return false
 }
 
-// bubbling keeps the column of bubbles above soul sand and magma.
+// shapeBubbler lets bubbles rise above soul sand and magma.
 func shapeBubbler(l *level, p pos, s state, side face, beside state) state {
 	if side == geom.Up && l.b.is(beside, l.b.known.water) {
 		l.schedule(p, s, 20)

@@ -282,3 +282,29 @@ func TestCommandBlocksNeedPermission(t *testing.T) {
 		tries(false, "an operator in survival mode")
 	})
 }
+
+func TestToolsWearOutOnBlocksTheyChange(t *testing.T) {
+	eachShop(t, func(t *testing.T, s *shop) {
+		for _, c := range []struct {
+			tool, from, to string
+			left           int32 // of two items that stack
+		}{
+			{"iron_axe", "oak_log", "stripped_oak_log", 0}, {"iron_axe", "exposed_copper", "copper_block", 0}, {"iron_axe", "waxed_copper_block", "copper_block", 0},
+			{"iron_shovel", "grass_block", "dirt_path", 0}, {"iron_hoe", "dirt", "farmland", 0}, {"honeycomb", "copper_block", "waxed_copper_block", 1},
+		} {
+			s.put(at, c.from)
+			s.hold(c.tool)
+			if c.left > 0 {
+				s.me.SetHeld(false, s.me.Held(false).WithCount(c.left+1))
+			}
+			s.click(at)
+			held := s.me.Held(false)
+			if s.name(at) != "minecraft:"+c.to {
+				t.Errorf("%s turns %s into %s", c.tool, c.from, s.name(at))
+			}
+			if c.left > 0 && held.Count != c.left || c.left == 0 && (held.Empty() || s.goods.Items.Damage(held) != 1) {
+				t.Errorf("after %s on %s the hand holds %d with damage %d", c.tool, c.from, held.Count, s.goods.Items.Damage(held))
+			}
+		}
+	})
+}

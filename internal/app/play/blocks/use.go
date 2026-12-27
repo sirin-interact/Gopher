@@ -301,10 +301,10 @@ func (l *level) transform(at pos, c *Click, tool string) result {
 		if t.Loot != "" {
 			l.spoilTable(block.Next(at, c.Side), t.Loot, c.Stack, s)
 		}
-		if t.ConsumesItem {
+		if l.b.env.Items.StackSize(c.Stack) == 1 {
+			l.wearOut(c, t.Damage)
+		} else if t.ConsumesItem {
 			l.spend(c)
-		} else {
-			l.wearOut(c, max(t.Damage, 1))
 		}
 		return done
 	}

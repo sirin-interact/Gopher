@@ -601,7 +601,7 @@ func addBlocks(d *registry.Data) {
 	}
 	slices.SortFunc(changes, func(a, b registry.BlockChange) int { return int(a.From - b.From) })
 	d.LevelEvents["PARTICLES_SCRAPE"] = registry.LevelEvent{Number: 3005}
-	d.Transforms = []registry.Transform{{Tool: "axe", Changes: changes, LevelEvent: registry.LevelEvent{Number: 3005}, Sound: registry.None, Damage: 1}}
+	d.Transforms = []registry.Transform{{Tool: "axe", Changes: changes, LevelEvent: registry.LevelEvent{Number: 3005}, Sound: registry.None, ConsumesItem: true, Damage: 1}}
 	d.Dispense = make([]registry.Dispense, len(d.Items))
 	for i := range d.Dispense {
 		kinds := []string{"drop_item"}
