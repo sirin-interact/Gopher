@@ -130,6 +130,7 @@ func TestWrongClaimsAreCorrected(t *testing.T) {
 		p.sent = nil
 		m.Container, m.State = w.ID(), p.state
 		p.Click(m)
+		p.Sync()
 		return p.sent
 	}
 	nowhere := in.Click{Slot: inventory.Outside}
@@ -150,13 +151,18 @@ func TestWrongClaimsAreCorrected(t *testing.T) {
 		t.Errorf("three wrong slots and a wrong cursor were answered with %d messages", len(got))
 	}
 	p.sent = nil
-	p.Click(in.Click{Container: w.ID(), State: p.state - 1, Slot: inventory.Outside})
-	if count[*out.Contents](p) != 1 {
-		t.Error("a click with an old state was not answered with the whole window")
+	for range 1000 {
+		p.Click(in.Click{Container: w.ID(), State: p.state - 1, Slot: inventory.Outside})
+		p.Click(in.Click{Container: w.ID() + 1})
+	}
+	p.Sync()
+	if count[*out.Contents](p) != 1 || len(p.sent) != 1 {
+		t.Errorf("clicks with an old state were answered with %d messages, not with the whole window", len(p.sent))
 	}
 	p.sent = nil
 	p.show(40, p.of("emerald", 3))
 	p.Click(in.Click{Container: w.ID() + 1, State: p.state, Slot: 2})
+	p.Sync()
 	if v.Get(2).Empty() {
 		t.Error("a click for another window did something")
 	}
@@ -170,6 +176,7 @@ func TestWrongClaimsAreCorrected(t *testing.T) {
 	}
 	p.spectator = true
 	p.Click(in.Click{Container: w.ID(), State: p.state, Slot: 2})
+	p.Sync()
 	if v.Get(2).Empty() || count[*out.Contents](p) < 2 {
 		t.Error("a spectator moved an item")
 	}

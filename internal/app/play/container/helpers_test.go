@@ -294,6 +294,7 @@ func (p *tester) claim(s item.Stack) in.Claim {
 func (p *tester) click(slot, button int, mode in.ClickMode) {
 	p.t.Helper()
 	p.Click(in.Click{Container: p.Window().ID(), State: p.state, Slot: int16(slot), Button: int8(button), Mode: mode, Carried: p.claim(p.cursor)})
+	p.Sync()
 	p.check("click")
 }
 
@@ -337,6 +338,7 @@ func newTester(t testing.TB, b *recipe.Book, l Listener) *tester {
 	p := &tester{t: t, c: b.Items, rand: rand.New(rand.NewPCG(1, 1)), menu: registry.None, grid: map[int]item.Stack{}, props: map[int16]int16{}}
 	p.Screen = NewScreen(b, p, inventory.New(b.Items, inventory.PlayerSize), l)
 	p.Resend()
+	p.Sync()
 	p.check("start")
 	return p
 }
