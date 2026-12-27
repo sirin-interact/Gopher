@@ -473,18 +473,26 @@ func testPlay(t *testing.T, k *kit) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeTape := sync.OnceValue(tape.Close)
+	t.Cleanup(func() { closeTape() })
 	alice, bob := r.join(client.Options{Name: "Alice", Record: tape.Record}), r.join(client.Options{Name: "Bob"})
 	r.says("Alice joined the game")
 	alice.seesPlayer(bob.Position())
 	home := alice.feet()
-	alice.walk(float64(home.X)+3.5, float64(home.Z)+0.5)
+	away := int32(1) // from Bob, who would pick up what Alice digs
+	if bob.feet().X > home.X {
+		away = -1
+	}
+	site := func() { alice.walk(float64(home.X+3*away)+0.5, float64(home.Z)+0.5) }
+	site()
 	bob.seesPlayer(alice.Position())
 
 	alice.must("chat", alice.Chat("Good evening"))
 	bob.hears("Good evening")
 	r.says("<Alice> Good evening")
 
-	first, second := geom.BlockPos{X: home.X + 5, Y: home.Y - 1, Z: home.Z}, geom.BlockPos{X: home.X + 5, Y: home.Y - 1, Z: home.Z + 1}
+	first := geom.BlockPos{X: home.X + 5*away, Y: home.Y - 1, Z: home.Z}
+	second := geom.BlockPos{X: first.X, Y: first.Y, Z: first.Z + 1}
 	if got := alice.block(first); got != "minecraft:grass_block" {
 		t.Fatalf("Alice stands on %q", got)
 	}
@@ -493,7 +501,7 @@ func testPlay(t *testing.T, k *kit) {
 		bob.seesBlock(p, "minecraft:air")
 	}
 	alice.collects("minecraft:dirt", 2)
-	alice.walk(float64(home.X)+3.5, float64(home.Z)+0.5)
+	site()
 	_, err = alice.Place(soon(t), beneath(first), geom.Up)
 	alice.must("place", err)
 	bob.seesBlock(first, "minecraft:dirt")
@@ -538,7 +546,7 @@ func testPlay(t *testing.T, k *kit) {
 	same()
 	r.stop()
 
-	if err := tape.Close(); err != nil {
+	if err := closeTape(); err != nil {
 		t.Fatal(err)
 	}
 	k.showToGame(t, recording)
@@ -605,16 +613,16 @@ func testCommands(t *testing.T, r *running, alice, bob bot) {
 	bob.until("a cow", func() bool {
 		return slices.ContainsFunc(bob.Entities(), func(e client.Entity) bool { return e.Type == "minecraft:cow" })
 	})
+	lives := bob.Stats().Spawns
 	r.command("kill Bob")
-	r.says("Bob")
-	bob.must("come back to life", waitForDeath(t, bob))
+	r.says("Killed Bob")
+	bob.must("come back to life", waitForDeath(t, bob, lives))
 	alice.runs("gamemode survival")
 	alice.until("survival mode", func() bool { return !alice.Creative() })
 }
 
-// waitForDeath waits until the bot died and stands in the world again.
-func waitForDeath(t *testing.T, b bot) error {
-	lives := b.Stats().Spawns
+// waitForDeath waits until the bot, which has come into the world a number of times, stands in it once more.
+func waitForDeath(t *testing.T, b bot, lives int64) error {
 	for end := time.Now().Add(patience); b.Stats().Spawns == lives; time.Sleep(20 * time.Millisecond) {
 		if b.Err() != nil || time.Now().After(end) {
 			return errors.Join(errors.New("it did not die"), b.Err())
