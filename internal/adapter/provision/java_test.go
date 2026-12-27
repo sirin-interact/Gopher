@@ -1,6 +1,8 @@
 package provision
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -69,6 +71,26 @@ func TestJavaSearchOrder(t *testing.T) {
 	}
 }
 
+func TestJavaNamedByARelativePath(t *testing.T) {
+	home := fakeHome(t, "jdk25", "25.0.2")
+	t.Chdir(filepath.Dir(home))
+	java, err := javaSearch{explicit: "jdk25"}.run(t.Context())
+	if err != nil || !filepath.IsAbs(java.Path) {
+		t.Errorf("got %+v, %v; a JVM in another directory needs an absolute path", java, err)
+	}
+}
+
+func TestJavaSearchStopsWhenCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	t.Setenv(envRole, "java")
+	for _, s := range []javaSearch{{explicit: selfAsJava(t)}, {javaHome: selfAsJava(t)}} {
+		if _, err := s.run(ctx); !errors.Is(err, context.Canceled) {
+			t.Errorf("got %v", err)
+		}
+	}
+}
+
 func TestJavaBehindALauncher(t *testing.T) {
 	home := fakeHome(t, "real", "")
 	t.Setenv(envRole, "java")
@@ -111,8 +133,8 @@ func TestJavaVersions(t *testing.T) {
 }
 
 func TestJavaOptionsOfOthersAreDropped(t *testing.T) {
-	in := []string{"PATH=/bin", "JAVA_TOOL_OPTIONS=-javaagent:x.jar", "_JAVA_OPTIONS=-Xmx64m", "JDK_JAVA_OPTIONS=-Xint", "ClassPath=x", "JAVA_HOME=/opt/java"}
-	if got := javaEnvironment(in); !slices.Equal(got, []string{"PATH=/bin", "JAVA_HOME=/opt/java"}) || len(in) != 6 {
+	in := []string{"PATH=/bin", "JAVA_TOOL_OPTIONS=-javaagent:x.jar", "_JAVA_OPTIONS=-Xmx64m", "JDK_JAVA_OPTIONS=-Xint", "ClassPath=x", "LC_ALL=C", "JAVA_HOME=/opt/java"}
+	if got := javaEnvironment(in); !slices.Equal(got, []string{"PATH=/bin", "JAVA_HOME=/opt/java", "LC_ALL=C.UTF-8"}) || len(in) != 7 {
 		t.Errorf("got %v", got)
 	}
 }

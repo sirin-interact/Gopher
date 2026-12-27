@@ -81,7 +81,7 @@ func (s javaSearch) run(ctx context.Context) (Java, error) {
 		if java, ok := try(executableOf(s.explicit), "--java"); ok {
 			return java, nil
 		}
-		return Java{}, missing
+		return Java{}, cmp.Or(ctx.Err(), error(missing))
 	}
 	if s.javaHome != "" {
 		if java, ok := try(executableOf(s.javaHome), "JAVA_HOME"); ok {
@@ -103,11 +103,8 @@ func (s javaSearch) run(ctx context.Context) (Java, error) {
 			found = append(found, java)
 		}
 	}
-	if err := ctx.Err(); err != nil {
-		return Java{}, err
-	}
 	if len(found) == 0 {
-		return Java{}, missing
+		return Java{}, cmp.Or(ctx.Err(), error(missing))
 	}
 	return slices.MinFunc(found, func(a, b Java) int {
 		return cmp.Or(cmp.Compare(a.Major, b.Major), -compareJavaVersions(a.Version, b.Version))
@@ -126,6 +123,10 @@ func executableOf(path string) string {
 func probeJava(ctx context.Context, path string) (Java, error) {
 	if _, err := os.Stat(path); err != nil {
 		return Java{}, errors.New("not found")
+	}
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return Java{}, err
 	}
 	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
@@ -211,11 +212,13 @@ func compareJavaVersions(a, b string) int {
 }
 
 // javaEnvironment drops variables that change the options of every JVM on the machine.
+// Without a UTF-8 locale, which services and containers often lack, Java on Linux finds no file below a folder like "größe".
 func javaEnvironment(environment []string) []string {
-	return slices.DeleteFunc(slices.Clone(environment), func(entry string) bool {
+	kept := slices.DeleteFunc(slices.Clone(environment), func(entry string) bool {
 		name, _, _ := strings.Cut(entry, "=")
-		return slices.Contains([]string{"JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS", "CLASSPATH"}, strings.ToUpper(name))
+		return slices.Contains([]string{"JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS", "CLASSPATH", "LC_ALL"}, strings.ToUpper(name))
 	})
+	return append(kept, "LC_ALL=C.UTF-8")
 }
 
 func installedJavas() []string {
