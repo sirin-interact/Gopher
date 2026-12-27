@@ -1,0 +1,8 @@
+name: RulesPlugin
+version: 1.0
+main: rules.RulesPlugin
+api-version: '1.21'
+softdepend: [PlainPlugin]
+commands:
+  rules:
+    description: Looks at the server in situations that surprise plugins

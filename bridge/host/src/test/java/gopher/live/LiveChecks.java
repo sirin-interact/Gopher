@@ -3,14 +3,105 @@ package gopher.live;
 import gopher.boot.HostRuntime;
 import gopher.live.core.MemoryCore;
 import gopher.scenario.Scenario;
+import gopher.value.Check;
+import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import org.bukkit.Bukkit;
+import org.bukkit.World;
+import org.bukkit.entity.Player;
 
 /** Runs all checks of the live objects and reports those that fail. */
 public final class LiveChecks {
+    private static final List<Class<?>> GROUPS = List.of(WorldChecks.class, StateChecks.class, EntityChecks.class,
+            PlayerChecks.class, InventoryChecks.class, ScheduleChecks.class, EventChecks.class, CoverageChecks.class,
+            CostChecks.class);
+
+    static HostRuntime runtime;
+    static MemoryCore core;
+    static Path schema;
+    private static long tick;
+
     private LiveChecks() {}
 
-    public static void run(HostRuntime runtime, MemoryCore core) throws ReflectiveOperationException, InterruptedException {
+    public static void run(HostRuntime started, MemoryCore memory, Path idl) throws IOException {
+        runtime = started;
+        core = memory;
+        schema = idl;
+        runtime.load();
+        runtime.enable(false);
         core.addWorld("minecraft:overworld", "world", 0);
-        core.join("Alice");
-        CoverageChecks.missing(core).forEach(method -> Scenario.result("unwritten", method));
+        core.addWorld("minecraft:the_nether", "world_nether", 1);
+        runtime.enable(true);
+        int passed = 0;
+        for (Class<?> group : GROUPS) {
+            for (Method check : group.getDeclaredMethods()) {
+                if (Modifier.isPublic(check.getModifiers()) && check.getParameterCount() == 0) {
+                    passed += run(group.getSimpleName() + '.' + check.getName(), check) ? 1 : 0;
+                }
+            }
+        }
+        Scenario.result("live.passed", passed);
+        runtime.disable();
+    }
+
+    private static boolean run(String name, Method check) {
+        try {
+            check.invoke(null);
+            return true;
+        } catch (InvocationTargetException e) {
+            if (e.getCause() instanceof Check.NeedsPack) {
+                Scenario.result("live.skipped", name);
+                return false;
+            }
+            Scenario.result("live.failed", name + ": " + e.getCause());
+            e.getCause().printStackTrace();
+        } catch (IllegalAccessException e) {
+            Scenario.result("live.failed", name + ": " + e);
+        }
+        return false;
+    }
+
+    static World world() {
+        return Bukkit.getWorlds().getFirst();
+    }
+
+    /** The player with this name, who joins when he is not here yet. */
+    static Player player(String name) {
+        Player known = Bukkit.getPlayerExact(name);
+        if (known != null) {
+            return known;
+        }
+        try {
+            core.join(name);
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
+        return Bukkit.getPlayerExact(name);
+    }
+
+    static void ticks(int count) {
+        for (int i = 0; i < count; i++) {
+            core.tick();
+            runtime.heartbeat(++tick);
+        }
+    }
+
+    /** Lets another thread do something while the server goes on. */
+    static void elsewhere(Runnable action) throws InterruptedException {
+        Throwable[] failure = new Throwable[1];
+        Thread thread = new Thread(action, "Somebody else");
+        thread.setUncaughtExceptionHandler((ignored, e) -> failure[0] = e);
+        thread.start();
+        while (!thread.join(Duration.ofMillis(1))) {
+            ticks(1);
+        }
+        if (failure[0] != null) {
+            throw new IllegalStateException(failure[0]);
+        }
     }
 }

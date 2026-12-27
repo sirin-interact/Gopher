@@ -51,10 +51,12 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.logging.Logger;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
+import org.bukkit.event.inventory.InventoryType;
 
 /**
  * A core in the memory of this process, for tests. It keeps what it is told and answers with that. Its ops run on the
@@ -65,6 +67,7 @@ public final class MemoryCore implements Link {
     private static final int NONE = -1;
     private static final int CONSOLE = -2;
     private static final int OWN_VIEW = 0;
+    private static final int DEEPEST = 256;
 
     /** What came back from the handlers of an event. */
     public record Answer(int mask, In changed) {
@@ -81,6 +84,8 @@ public final class MemoryCore implements Link {
 
     private final Region region;
     private final Thread serverThread = Thread.currentThread();
+    /** Held while an op runs, but not while handlers do: they may wait for other threads that use the core. */
+    private final ReentrantLock lock = new ReentrantLock();
     private final Map<Integer, CoreWorld> worlds = new LinkedHashMap<>();
     private final Map<Integer, CoreEntity> entities = new LinkedHashMap<>();
     private final Map<Integer, CoreInventory> inventories = new LinkedHashMap<>();
@@ -97,11 +102,13 @@ public final class MemoryCore implements Link {
     private int lastInventory;
     private int lastView;
     private int lastWorld = NONE;
+    private int depth;
+    private List<Integer> journal = List.of();
     private boolean everything;
 
     public MemoryCore(Region region) {
         this.region = region;
-        settings.putAll(Map.of("onlineMode", (byte) 1, "maxPlayers", 20, "port", 25565, "viewDistance", 10,
+        settings.putAll(Map.of("onlineMode", (byte) 0, "maxPlayers", 20, "port", 25565, "viewDistance", 10,
                 "simulationDistance", 10, "motd", "A Minecraft Server", "ip", "", "level", "world", "gameMode", 0,
                 "tickTimes", new long[] {5_000_000, 7_000_000}));
     }
@@ -110,9 +117,9 @@ public final class MemoryCore implements Link {
         this.live = live;
     }
 
-    /** Sends every event from now on, also when nobody has asked for it. */
-    public void sendEverything() {
-        everything = true;
+    /** Whether events are sent also when nobody has asked for them. */
+    public void sendEverything(boolean all) {
+        everything = all;
     }
 
     /** How often each op was called. */
@@ -142,11 +149,17 @@ public final class MemoryCore implements Link {
             @Override
             public In call(int op) {
                 Out result = new Out();
-                synchronized (MemoryCore.this) {
+                lock.lock();
+                try {
                     uses.merge(op, 1, Integer::sum);
+                    if (journal instanceof ArrayList<Integer> open) {
+                        open.add(op);
+                    }
                     In in = TestRegion.carry(out);
                     run(op, in, result);
                     in.end();
+                } finally {
+                    lock.unlock();
                 }
                 return TestRegion.carry(result);
             }
@@ -169,12 +182,45 @@ public final class MemoryCore implements Link {
         }
         Out out = new Out();
         fields.accept(out);
+        return fire(number, out);
+    }
+
+    public Answer fire(int number, Out out) {
         Event event = Events.read(number, TestRegion.carry(out));
-        live.event(event);
+        if (Thread.currentThread() != serverThread) {
+            live.event(event);
+        } else {
+            nested(() -> live.event(event));
+        }
         Out answer = new Out();
         event.answer(answer);
         In in = TestRegion.carry(answer);
         return new Answer(in.i32(), in);
+    }
+
+    private void nested(Runnable handlers) {
+        if (depth == DEEPEST) {
+            throw error(Err.DEPTH, "events are nested too deeply");
+        }
+        int held = lock.getHoldCount();
+        for (int i = 0; i < held; i++) {
+            lock.unlock();
+        }
+        depth++;
+        try {
+            handlers.run();
+        } finally {
+            depth--;
+            for (int i = 0; i < held; i++) {
+                lock.lock();
+            }
+        }
+    }
+
+    /** The numbers of all ops from now on, in the order in which they arrive. */
+    public List<Integer> record() {
+        journal = new ArrayList<>();
+        return journal;
     }
 
     public void tick() {
@@ -192,7 +238,7 @@ public final class MemoryCore implements Link {
         return new OpException(code, text);
     }
 
-    private static int item(Material material) {
+    static int item(Material material) {
         return Values.current().items().of(material).id();
     }
 
@@ -283,6 +329,39 @@ public final class MemoryCore implements Link {
         remove(id, Why.KILLED);
     }
 
+    /** Every entity of this type leaves with its chunk and comes back as another one with the same UUID. */
+    public void reload(String type) {
+        int number = entityType(type);
+        for (CoreEntity old : List.copyOf(entities.values())) {
+            if (old.type == number) {
+                remove(old.id, Why.UNLOADED);
+                CoreEntity fresh = new CoreEntity(++lastEntity, old.uuid, old.type, old.at);
+                entities.put(fresh.id, fresh);
+            }
+        }
+    }
+
+    private void load(CoreWorld world, int x, int z) {
+        if (Thread.currentThread() == serverThread && world.loaded.add(CoreWorld.pack(x, z))) {
+            fire(Events.ChunkLoad.NUMBER, out -> {
+                out.i32(world.info.w());
+                out.i32(x);
+                out.i32(z);
+                out.bool(false);
+            });
+        }
+    }
+
+    private void unload(CoreWorld world, int x, int z) {
+        fire(Events.ChunkUnload.NUMBER, out -> {
+            out.i32(world.info.w());
+            out.i32(x);
+            out.i32(z);
+            out.bool(true);
+        });
+        world.loaded.remove(CoreWorld.pack(x, z));
+    }
+
     public int spawn(String type, Loc at) {
         CoreEntity entity = new CoreEntity(++lastEntity, UUID.randomUUID(), entityType(type), at);
         entities.put(entity.id, entity);
@@ -302,10 +381,11 @@ public final class MemoryCore implements Link {
             out.i32(0);
             out.bool(true);
         });
-        if (!answer.cancelled()) {
+        boolean goesOn = !answer.cancelled() && world.get(x, y, z) == state;
+        if (goesOn) {
             set(world, x, y, z, world.air());
         }
-        return !answer.cancelled();
+        return goesOn;
     }
 
     public boolean place(int player, int x, int y, int z, Material material) {
@@ -323,7 +403,8 @@ public final class MemoryCore implements Link {
             out.u8(0);
             out.bool(true);
         });
-        boolean allowed = !answer.cancelled() && !(answer.has(0) && !answer.changed().bool());
+        boolean allowed = !answer.cancelled() && !(answer.has(0) && !answer.changed().bool())
+                && world.get(x, y, z) == old;
         if (allowed) {
             set(world, x, y, z, state(material));
         }
@@ -613,24 +694,33 @@ public final class MemoryCore implements Link {
             }
             case 104 -> out.list(worlds.values().stream().map(world -> world.info).toList(), MemoryCore::writeWorld);
             case 105 -> out.bytes(nbt(Compound.owning(new LinkedHashMap<>(settings))));
-            case 106 -> out.list(List.of(new CoreCommand("gamemode", "Changes the mode of a player", "minecraft.command.gamemode"),
-                    new CoreCommand("seed", "Shows the seed", "")), (o, command) -> {
+            case 106 -> out.list(List.of(new CoreCommand(
+                    "gamemode", "Changes the mode of a player", "minecraft.command.gamemode")), (o, command) -> {
                         o.str(command.name());
                         o.str(command.about());
                         o.str(command.permission());
                     });
             case 107 -> settings.put(in.str(), nbt(in.bytes()));
-            case 110 -> out.i32(world(in.i32()).get(in.i32(), in.i32(), in.i32()));
+            case 110 -> {
+                CoreWorld world = world(in.i32());
+                Pos at = in.pos();
+                load(world, at.x() >> 4, at.z() >> 4);
+                out.i32(world.get(at.x(), at.y(), at.z()));
+            }
             case 111 -> {
                 CoreWorld world = world(in.i32());
                 Pos at = in.pos();
+                load(world, at.x() >> 4, at.z() >> 4);
                 out.i32(world.get(at.x(), at.y(), at.z()));
                 out.i32(world.biomes.getOrDefault(at, 0));
                 out.u8(at.y() > CoreWorld.GROUND ? 15 << 4 : 0);
                 out.opt(world.tiles.get(at), (o, tile) -> o.bytes(nbt(tile)));
             }
             case 112 -> {
-                char[] section = world(in.i32()).section(in.i32(), in.i32(), in.i32());
+                CoreWorld world = world(in.i32());
+                Pos at = in.pos();
+                load(world, at.x(), at.z());
+                char[] section = world.section(at.x(), at.y(), at.z());
                 ByteBuffer bytes = ByteBuffer.allocate(2 * section.length).order(ByteOrder.LITTLE_ENDIAN);
                 bytes.asCharBuffer().put(section);
                 out.bytes(bytes.array());
@@ -695,21 +785,23 @@ public final class MemoryCore implements Link {
             }
             case 210 -> {
                 CoreWorld world = world(in.i32());
-                long chunk = CoreWorld.pack(in.i32(), in.i32());
+                int x = in.i32();
+                int z = in.i32();
                 if (in.bool()) {
-                    world.loaded.add(chunk);
+                    load(world, x, z);
                 } else {
-                    world.loaded.remove(chunk);
+                    later.add(() -> unload(world, x, z));
                 }
                 out.bool(true);
             }
             case 211 -> {
                 CoreWorld world = world(in.i32());
-                long chunk = CoreWorld.pack(in.i32(), in.i32());
+                int x = in.i32();
+                int z = in.i32();
                 in.bool();
                 long token = in.i64();
                 later.add(() -> {
-                    world.loaded.add(chunk);
+                    load(world, x, z);
                     live.done(token, true);
                 });
             }
@@ -964,7 +1056,11 @@ public final class MemoryCore implements Link {
             case 250 -> {
                 CoreEntity player = entity(in.i32());
                 tell(player.login + " was kicked: " + nameOf(in.bytes()));
-                later.add(() -> quit(player.id));
+                later.add(() -> {
+                    if (entities.containsKey(player.id)) {
+                        quit(player.id);
+                    }
+                });
             }
             case 251 -> {
                 CoreEntity player = entity(in.i32());
@@ -1296,6 +1392,19 @@ public final class MemoryCore implements Link {
                 o.str(entry.source());
             });
             case 344 -> entity(in.i32()).at = worlds.get(0).spawn;
+            case 345 -> {
+                CoreEntity player = entity(in.i32());
+                int menu = in.i32();
+                Loc at = readLoc(in);
+                String kind = switch (HostContext.current().pack().keys("menu").get(menu)) {
+                    case "minecraft:crafting" -> "WORKBENCH";
+                    case "minecraft:enchantment" -> "ENCHANTING";
+                    case "minecraft:cartography_table" -> "CARTOGRAPHY";
+                    case String name -> name.substring(name.indexOf(':') + 1).toUpperCase(Locale.ROOT);
+                };
+                int size = InventoryType.valueOf(kind).getDefaultSize();
+                out.i32(open(player, add(kind, size, menu, null, at, NONE), Texts.toBytes(Component.text(kind))));
+            }
             default -> throw error(Err.UNSUPPORTED, "op " + op);
         }
     }

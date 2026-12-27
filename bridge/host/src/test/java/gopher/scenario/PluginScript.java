@@ -2,11 +2,13 @@ package gopher.scenario;
 
 import gopher.boot.HostRuntime;
 import gopher.boot.HostSender;
+import gopher.command.CommandHub;
 import gopher.live.core.MemoryCore;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.kyori.adventure.text.event.ClickEvent;
@@ -57,10 +59,10 @@ final class PluginScript {
 
     /**
      * Lines: "join NAME", "quit NAME", "as NAME COMMAND", "complete NAME LINE", "tree NAME", "wait TICKS",
-     * "measure events", "dispatch NAME LINE" to run a command the way a plugin does, "disable PLUGIN",
-     * "sees PLUGIN CLASS", "click NAME" to click on a callback, "say NAME TEXT", "dig NAME X Y Z",
-     * "place NAME X Y Z MATERIAL", "move NAME X Y Z", "slot NAME NUMBER" to click into a window, "close NAME",
-     * or a console command.
+     * "measure events", "core NAME" to add a command of the core, "dispatch NAME LINE" to run a command the way a
+     * plugin does, "disable PLUGIN", "sees PLUGIN CLASS", "click NAME" to click on a callback, "say NAME TEXT",
+     * "dig NAME X Y Z", "place NAME X Y Z MATERIAL", "move NAME X Y Z", "slot NAME NUMBER" to click into a window,
+     * "close NAME", "reload TYPE" to unload and load all entities of a type, or a console command.
      */
     private void step(String line) throws InterruptedException {
         String[] words = line.split(" ", 3);
@@ -69,7 +71,11 @@ final class PluginScript {
                 int player = core.join(words[1]);
                 Scenario.result("join", words[1] + " " + (player < 0 ? "refused" : permissions(player(words[1]))));
             }
-            case "quit" -> core.quit(core.players(words[1]));
+            case "quit" -> {
+                if (player(words[1]) != null) {
+                    core.quit(core.players(words[1]));
+                }
+            }
             case "as" -> as(words[1], words[2]);
             case "dispatch" -> Bukkit.dispatchCommand(player(words[1]), words[2]);
             case "disable" ->
@@ -78,6 +84,12 @@ final class PluginScript {
             case "complete" -> Scenario.result("complete", runtime.commands().complete(player(words[1]), words[2]));
             case "tree" -> runtime.commands().tree(player(words[1])).forEach(node -> Scenario.result("node", node));
             case "wait" -> ticks(Integer.parseInt(words[1]));
+            case "core" -> runtime.commands().addCoreCommands(
+                    List.of(new CommandHub.CoreCommand(words[1], "A command of the core", "")),
+                    (sender, command) -> {
+                        Scenario.result("core", sender.getName() + " " + command);
+                        return true;
+                    });
             case "click" -> click(player(words[1]));
             case "measure" -> EventCost.run(Bukkit.getPluginManager().getPlugins()[0]);
             case "say" -> Scenario.result("said", !core.chat(core.players(words[1]), words[2]).cancelled());
@@ -96,6 +108,7 @@ final class PluginScript {
             }
             case "slot" -> Scenario.result("clicked slot",
                     core.click(core.players(words[1]), Integer.parseInt(words[2])));
+            case "reload" -> core.reload(words[1]);
             case "close" -> core.closeWindow(core.players(words[1]), "PLAYER");
             default -> Scenario.result("command", runtime.commands().execute(Bukkit.getConsoleSender(), line));
         }

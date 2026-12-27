@@ -1,0 +1,193 @@
+package gopher.live.core;
+
+import gopher.gen.Item;
+import gopher.gen.Loc;
+import gopher.gen.Out;
+import gopher.gen.Pos;
+import gopher.gen.Vec;
+import gopher.live.Live;
+import gopher.live.inventory.HostInventory;
+import gopher.value.text.Texts;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.entity.Player;
+
+/** One example of every event in the schema, made of things that exist in the core. */
+public final class EventSamples {
+    private static final Pattern STRUCT = Pattern.compile("struct (\\w+) \\{ (.*) }");
+    private static final Pattern EVENT = Pattern.compile("event (\\d+) (\\w+)(?: main)?( async)?( cancel)? E\\d \\{ (.*) }");
+    private static final Pattern FIELD = Pattern.compile("(?:mut )?(\\w+) (\\S+);");
+    /** What an entity has to be in some events. Everywhere else it is a cow. */
+    private static final Map<String, String> TYPES = Map.ofEntries(
+            Map.entry("PlayerFish.hook", "fishing_bobber"), Map.entry("ProjectileLaunch.id", "arrow"),
+            Map.entry("ProjectileHit.id", "arrow"), Map.entry("PotionSplash.id", "splash_potion"),
+            Map.entry("HangingPlace.id", "item_frame"), Map.entry("HangingBreak.id", "item_frame"),
+            Map.entry("VehicleDamage.id", "minecart"), Map.entry("VehicleMove.id", "minecart"),
+            Map.entry("VehicleEnter.id", "minecart"), Map.entry("ItemSpawn.id", "item"),
+            Map.entry("PlayerDropItem.id", "item"), Map.entry("EntityPickupItem.it", "item"),
+            Map.entry("InventoryPickupItem.it", "item"), Map.entry("EntityShootBow.id", "skeleton"),
+            Map.entry("EntityShootBow.projectile", "arrow"), Map.entry("EntityExplode.id", "tnt"),
+            Map.entry("ExplosionPrime.id", "tnt"), Map.entry("EntityTarget.id", "zombie"));
+    /** Blocks that an event is about. Everywhere else it is stone. */
+    private static final Map<String, Material> BLOCKS = Map.of("SignChange", Material.OAK_SIGN,
+            "PlayerBedEnter", Material.RED_BED, "BlockDispense", Material.DISPENSER, "BlockRedstone", Material.REDSTONE_WIRE);
+    private static final Pos PLACE = new Pos(4, 100, 4);
+
+    /** An event of the schema. */
+    public final class Kind {
+        private final int number;
+        private final String name;
+        private final boolean async;
+        private final boolean cancellable;
+        private final List<String[]> fields;
+
+        private Kind(Matcher line) {
+            number = Integer.parseInt(line.group(1));
+            name = line.group(2);
+            async = line.group(3) != null;
+            cancellable = line.group(4) != null;
+            fields = fields(line.group(5));
+        }
+
+        public int number() {
+            return number;
+        }
+
+        public String name() {
+            return name;
+        }
+
+        public boolean async() {
+            return async;
+        }
+
+        public boolean cancellable() {
+            return cancellable;
+        }
+
+        public void write(Out out) {
+            if (name.equals("PrepareAnvil")) {
+                player.openAnvil(null, true);
+            }
+            Bukkit.getWorlds().getFirst().getBlockAt(PLACE.x(), PLACE.y(), PLACE.z())
+                    .setType(BLOCKS.getOrDefault(name, Material.STONE));
+            fields.forEach(field -> EventSamples.this.write(out, name, field[0], field[1]));
+        }
+    }
+
+    private final Map<String, List<String[]>> structs = new HashMap<>();
+    private final List<Kind> kinds = new ArrayList<>();
+    private final MemoryCore core;
+    private final Player player;
+
+    public EventSamples(Path schema, MemoryCore core) throws IOException {
+        this.core = core;
+        player = Bukkit.getOnlinePlayers().iterator().next();
+        for (String line : Files.readAllLines(schema)) {
+            Matcher struct = STRUCT.matcher(line);
+            Matcher event = EVENT.matcher(line);
+            if (struct.matches()) {
+                structs.put(struct.group(1), fields(struct.group(2)));
+            } else if (event.matches()) {
+                kinds.add(new Kind(event));
+            } else if (line.startsWith("event ")) {
+                throw new IOException("unreadable " + line);
+            }
+        }
+    }
+
+    private static List<String[]> fields(String text) {
+        List<String[]> fields = new ArrayList<>();
+        for (Matcher field = FIELD.matcher(text); field.find();) {
+            fields.add(new String[] {field.group(1), field.group(2)});
+        }
+        return fields;
+    }
+
+    public List<Kind> kinds() {
+        return kinds;
+    }
+
+    private void write(Out out, String event, String name, String type) {
+        if (type.startsWith("opt<")) {
+            out.opt(type, (o, ignored) -> write(o, event, name, type.substring(4, type.length() - 1)));
+            return;
+        }
+        if (type.startsWith("list<")) {
+            out.list(List.of(type), (o, ignored) -> write(o, event, name, type.substring(5, type.length() - 1)));
+            return;
+        }
+        switch (type) {
+            case "player" -> out.i32(player.getEntityId());
+            case "entity" -> out.i32(entity(event, name));
+            case "world" -> out.i32(0);
+            case "state" -> out.i32(MemoryCore.state(Material.STONE));
+            case "inv" -> out.i32(inventory());
+            case "i32", "u32" -> out.i32(0);
+            case "i64" -> out.i64(0);
+            case "u16", "i16" -> out.u16(1);
+            case "u8", "i8" -> out.u8(1);
+            case "f32" -> out.f32(1);
+            case "f64" -> out.f64(1);
+            case "bool" -> out.bool(true);
+            case "str" -> out.str(text(name));
+            case "text" -> out.bytes(Texts.toBytes(Component.text(name)));
+            case "bytes", "nbt" -> out.bytes(new byte[0]);
+            case "uuid" -> out.uuid(new UUID(5, number()));
+            case "item" -> out.item(new Item(MemoryCore.item(Material.STONE), 1, new byte[0]));
+            case "pos" -> out.pos(PLACE);
+            case "vec" -> out.vec(new Vec(0, 1, 0));
+            case "Loc" -> MemoryCore.writeLoc(out, new Loc(0, 4, 101, 4, 0, 0));
+            case "EntityInfo" -> writeEntity(out, event);
+            default -> structs.get(type).forEach(field -> write(out, event, field[0], field[1]));
+        }
+    }
+
+    private int entity(String event, String name) {
+        return switch (name) {
+            case "by", "sender" -> player.getEntityId();
+            default -> core.spawn(TYPES.getOrDefault(event + '.' + name, "cow"), new Loc(0, 4, 101, 4, 0, 0));
+        };
+    }
+
+    /** Whoever logs in is not in the core yet. */
+    private void writeEntity(Out out, String event) {
+        if (event.equals("PlayerLogin")) {
+            MemoryCore.writeEntity(out, new CoreEntity(number(), new UUID(6, number()), MemoryCore.entityType("player"),
+                    new Loc(0, 4, 101, 4, 0, 0)).info());
+        } else {
+            MemoryCore.writeEntity(out, Live.core().entityInfo(entity(event, "")));
+        }
+    }
+
+    private int number() {
+        return 1_000_000 + core.uses().size();
+    }
+
+    private int inventory() {
+        return ((HostInventory) player.getEnderChest()).id();
+    }
+
+    private static String text(String name) {
+        return switch (name) {
+            case "cause", "reason" -> "CUSTOM";
+            case "address" -> "127.0.0.1:50000";
+            case "host" -> "localhost";
+            case "channel" -> "gopher:test";
+            case "recipe" -> "minecraft:stick";
+            case "line" -> "/help";
+            default -> name;
+        };
+    }
+}

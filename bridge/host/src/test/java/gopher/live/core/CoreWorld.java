@@ -51,9 +51,7 @@ final class CoreWorld {
         return (long) z << 32 | x & 0xFFFFFFFFL;
     }
 
-    /** Looking at a block loads its chunk. */
     char[] section(int x, int y, int z) {
-        loaded.add(pack(x, z));
         return sections.computeIfAbsent(new Pos(x, y, z), at -> {
             char[] fresh = new char[VOLUME];
             for (int i = 0; i < VOLUME; i++) {

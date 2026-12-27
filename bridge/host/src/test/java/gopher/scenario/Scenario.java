@@ -56,7 +56,7 @@ public final class Scenario {
                     core.addWorld("minecraft:overworld", "world", 0);
                     ValueChecks.run(runtime, folder);
                 }
-                case "live" -> LiveChecks.run(runtime, core);
+                case "live" -> LiveChecks.run(runtime, core, Path.of(arguments[4]));
                 case "plugins" -> PluginScript.run(runtime, core, Path.of(arguments[4]));
                 default -> throw new IllegalArgumentException("unknown scenario " + arguments[3]);
             }
