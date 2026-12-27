@@ -60,6 +60,7 @@ public final class Players {
         online.put(player.getEntityId(), player);
         byUuid.put(player.getUniqueId(), player);
         byName.put(player.getName().toLowerCase(Locale.ROOT), player);
+        Live.entities().hideUnseenFrom(player);
         return player;
     }
 

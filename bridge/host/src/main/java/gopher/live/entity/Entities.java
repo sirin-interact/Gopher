@@ -4,12 +4,14 @@ import gopher.gen.EntityInfo;
 import gopher.gen.OpException;
 import gopher.gen.Why;
 import gopher.live.Live;
+import gopher.live.player.HostPlayer;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.bukkit.entity.Entity;
@@ -31,6 +33,8 @@ public final class Entities {
     }
 
     private final Map<Integer, Handle> known = new ConcurrentHashMap<>();
+    /** Entities that players only see when a plugin shows them. */
+    private final Set<Integer> unseen = ConcurrentHashMap.newKeySet();
     private final ReferenceQueue<HostEntity> collected = new ReferenceQueue<>();
 
     /** The number of an entity, which a plugin may have implemented itself. */
@@ -103,6 +107,7 @@ public final class Entities {
 
     /** Whoever still holds the entity sees its last state from now on. */
     public void gone(int id, Why why, EntityInfo last) {
+        unseen.remove(id);
         Handle handle = known.remove(id);
         HostEntity entity = handle == null ? null : handle.get();
         if (entity != null) {
@@ -118,6 +123,22 @@ public final class Entities {
         for (Object handle = collected.poll(); handle != null; handle = collected.poll()) {
             known.remove(((Handle) handle).id, handle);
         }
+    }
+
+    boolean isUnseen(int id) {
+        return unseen.contains(id);
+    }
+
+    void unseen(HostEntity entity, boolean unseen) {
+        int id = entity.getEntityId();
+        if (unseen ? this.unseen.add(id) : this.unseen.remove(id)) {
+            Live.players().online().forEach(player -> ((HostPlayer) player).unseenByDefault(id, unseen));
+        }
+    }
+
+    /** Tells the core what somebody who has just come may not see. */
+    public void hideUnseenFrom(HostPlayer player) {
+        unseen.forEach(id -> player.unseenByDefault(id, true));
     }
 
     public int count() {

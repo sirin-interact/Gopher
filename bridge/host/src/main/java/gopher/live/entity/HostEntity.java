@@ -254,6 +254,18 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     }
 
     @Override
+    public boolean isVisibleByDefault() {
+        return !Live.entities().isUnseen(id);
+    }
+
+    @Override
+    public void setVisibleByDefault(boolean visible) {
+        if (last == null) {
+            Live.entities().unseen(this, !visible);
+        }
+    }
+
+    @Override
     public boolean isInWorld() {
         return last == null && !outside;
     }

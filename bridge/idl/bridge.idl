@@ -64,7 +64,8 @@ enum Toggle : u8 { sneak, sprint, flight }
 // numbers, entries of registries are names, items are {id, count, components}, vectors and rotations are lists.
 // The generator of world.create is a type of world (normal, flat, void, large_biomes, amplified), then a semicolon and settings if there are any.
 // Some fields of entity.setMeta are orders: effect (the name of an EntityEffect), swing (a slot of equipment), explode, transformation (a matrix by
-// rows). Others describe what is not saved: item, locale, brand, clientViewDistance, anvilText. Data for world.spawn and world.make are such fields.
+// rows). Others describe what is not saved: item, locale, brand, clientViewDistance, anvilText, sleepingIgnored,
+// healthScaled, healthScale and cooldown:GROUP (ticks). Data for world.spawn and world.make are such fields.
 // Fields of world.get and world.set: difficulty and gameTime (numbers), hardcore, pvp, autoSave, rain, thunder (0 or 1), rainTicks, thunderTicks,
 // clearTicks, viewDistance, simulationDistance, spawn ({pos: [I;x,y,z], yaw, pitch}), data (the PublicBukkitValues), folder (a path), and
 // loadedChunks and forcedChunks (long arrays with z in the upper half), generated:X,Z (0 or 1). Setting refresh sends a chunk again.
@@ -252,6 +253,9 @@ struct ListEntry { id uuid; target str; why str; since i64; until i64; source st
 op 344 player.respawn(p player) main T2;
 // Opens what a click on a workbench, an anvil or a similar block at this place opens, whether or not there is one. Answers the window or -1.
 op 345 view.openBlock(p player, menu i32, at Loc) -> i32 main T2;
+// A recipe has the form of a datapack. An ingredient may also be {items: [stacks]}, for items with exactly these components.
+op 346 recipe.add(key str, recipe nbt) main T2;
+op 347 recipe.remove(key str) main T2;
 
 // ---- events: E0, 20 or more plugins --------------------------------------------------------------------------------
 event 1 PlayerJoin main E0 { p player; mut message opt<text>; }

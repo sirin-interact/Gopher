@@ -42,9 +42,6 @@ final class CoverageChecks {
     private static final Set<String> SEEN = new HashSet<>();
 
     private static final String NEEDED = "/gopher/live/needed-methods.txt";
-    /** Scoreboards are not part of the core yet. */
-    private static final Set<String> OPEN =
-            Set.of("org/bukkit/Server.getScoreboardManager()Lorg/bukkit/scoreboard/ScoreboardManager;");
 
     private CoverageChecks() {}
 
@@ -57,7 +54,7 @@ final class CoverageChecks {
                 CoverageChecks.class.getResourceAsStream(NEEDED), StandardCharsets.UTF_8))) {
             needed.retainAll(lines.lines().toList());
         }
-        same(OPEN, needed);
+        same(Set.of(), needed);
     }
 
     /** Owner, name and descriptor of every method that has no body of ours. */

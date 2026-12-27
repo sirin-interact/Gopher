@@ -24,6 +24,7 @@ import gopher.live.player.Players;
 import gopher.live.schedule.Schedulers;
 import gopher.live.world.Worlds;
 import gopher.live.world.state.LiveBlocks;
+import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
 import gopher.value.block.BlockWorld;
 import gopher.value.meta.EntitySnapshots;
@@ -34,6 +35,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.event.world.WorldInitEvent;
+import org.bukkit.scoreboard.ScoreboardManager;
 
 /** Everything that exists in the core and not here: worlds, entities, players and inventories. */
 public final class LiveModule implements LiveObjects {
@@ -53,6 +55,7 @@ public final class LiveModule implements LiveObjects {
         Synthesizer synthesizer = context.synthesizer();
         context.serverBase(LiveServer.class.getName());
         context.movedMethods(LiveUnsafe.class.getName());
+        synthesizer.register(ClassSpec.named(LiveServer.SCOREBOARDS).implementing(ScoreboardManager.class.getName()));
         Worlds.install(synthesizer);
         HostEquipment.install(synthesizer);
         Players.install(synthesizer);

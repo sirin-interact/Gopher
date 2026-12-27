@@ -1551,4 +1551,23 @@ public final class Core {
         In ans = port.call(345);
         return ans.i32();
     }
+
+    /** Op 346, main. */
+    public void recipeAdd(String key, byte[] recipe) {
+        Stack.check(346);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.str(key);
+        req.bytes(recipe);
+        port.call(346);
+    }
+
+    /** Op 347, main. */
+    public void recipeRemove(String key) {
+        Stack.check(347);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.str(key);
+        port.call(347);
+    }
 }

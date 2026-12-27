@@ -15,6 +15,7 @@ import gopher.live.world.Places;
 import gopher.value.item.Stacks;
 import java.util.List;
 import java.util.function.Consumer;
+import net.kyori.adventure.key.Key;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -29,6 +30,7 @@ import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.MainHand;
 import org.bukkit.inventory.MenuType;
+import org.bukkit.inventory.meta.ItemMeta;
 
 /** What a player has beyond other creatures: things, hunger and a mode. */
 public abstract class HostHuman extends HostLiving implements HumanEntity {
@@ -223,6 +225,53 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
                 change.accept(dropped);
             }
         });
+    }
+
+    // ---- pauses between uses ----
+
+    /** Items of one group wait together. Without a group of their own that is all items of the type. */
+    private static Key groupOf(ItemStack item) {
+        Key group = item.getItemMeta() instanceof ItemMeta meta && meta.hasUseCooldown()
+                ? meta.getUseCooldown().getCooldownGroup() : null;
+        return group == null ? item.getType().getKey() : group;
+    }
+
+    @Override
+    public int getCooldown(Key group) {
+        return field("cooldown:" + group.asString()) instanceof Number left ? left.intValue() : 0;
+    }
+
+    @Override
+    public void setCooldown(Key group, int ticks) {
+        if (ticks < 0) {
+            throw new IllegalArgumentException("Cannot have negative cooldown");
+        }
+        field("cooldown:" + group.asString(), ticks);
+    }
+
+    @Override
+    public int getCooldown(Material material) {
+        return getCooldown(material.getKey());
+    }
+
+    @Override
+    public boolean hasCooldown(Material material) {
+        return getCooldown(material) > 0;
+    }
+
+    @Override
+    public int getCooldown(ItemStack item) {
+        return getCooldown(groupOf(item));
+    }
+
+    @Override
+    public void setCooldown(ItemStack item, int ticks) {
+        setCooldown(groupOf(item), ticks);
+    }
+
+    @Override
+    public boolean hasCooldown(ItemStack item) {
+        return getCooldown(item) > 0;
     }
 
     // ---- mode, hunger and sleep ----

@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x320b9349645632f7
+const Schema uint64 = 0xd6a4a0a9dfdaf954
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -400,7 +400,7 @@ func readListEntry(args *msg.Reader) (v plugapi.ListEntry) {
 	return v
 }
 
-var ops = [346]Op{
+var ops = [348]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -538,6 +538,8 @@ var ops = [346]Op{
 	343: {Name: "server.list", Thread: Sync, Oneway: false, run: opServerList},
 	344: {Name: "player.respawn", Thread: Main, Oneway: false, run: opPlayerRespawn},
 	345: {Name: "view.openBlock", Thread: Main, Oneway: false, run: opViewOpenBlock},
+	346: {Name: "recipe.add", Thread: Main, Oneway: false, run: opRecipeAdd},
+	347: {Name: "recipe.remove", Thread: Main, Oneway: false, run: opRecipeRemove},
 }
 
 func opServerOnline(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
@@ -2194,6 +2196,26 @@ func opViewOpenBlock(core plugapi.Core, args *msg.Reader, res *msg.Writer) error
 	}
 	res.I32(ret)
 	return nil
+}
+
+func opRecipeAdd(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	key, recipe := args.Str(), args.NBT()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.RecipeAdd(key, recipe)
+	res.Reset()
+	return err
+}
+
+func opRecipeRemove(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	key := args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.RecipeRemove(key)
+	res.Reset()
+	return err
 }
 
 const (

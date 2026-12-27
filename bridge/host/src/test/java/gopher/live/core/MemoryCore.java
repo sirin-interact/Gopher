@@ -92,6 +92,7 @@ public final class MemoryCore implements Link {
     private final Map<Integer, Map<Pos, Integer>> blockInventories = new LinkedHashMap<>();
     private final Map<UUID, Compound> offline = new LinkedHashMap<>();
     private final Map<UUID, String> names = new LinkedHashMap<>();
+    private final Map<String, Compound> recipes = new LinkedHashMap<>();
     private final Map<String, List<ListEntry>> lists = new LinkedHashMap<>();
     private final Map<String, Object> settings = new LinkedHashMap<>();
     private final Queue<Runnable> later = new ConcurrentLinkedQueue<>();
@@ -125,6 +126,11 @@ public final class MemoryCore implements Link {
     /** How often each op was called. */
     public Map<Integer, Integer> uses() {
         return uses;
+    }
+
+    /** What plugins have added. */
+    public Map<String, Compound> recipes() {
+        return recipes;
     }
 
     /** What players were sent, one line per message. */
@@ -1392,6 +1398,8 @@ public final class MemoryCore implements Link {
                 o.str(entry.source());
             });
             case 344 -> entity(in.i32()).at = worlds.get(0).spawn;
+            case 346 -> recipes.put(in.str(), (Compound) nbt(in.bytes()));
+            case 347 -> recipes.remove(in.str());
             case 345 -> {
                 CoreEntity player = entity(in.i32());
                 int menu = in.i32();

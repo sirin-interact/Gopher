@@ -39,6 +39,7 @@ import net.kyori.adventure.text.Component;
 import net.md_5.bungee.api.chat.BaseComponent;
 import org.bukkit.BanList;
 import org.bukkit.GameMode;
+import org.bukkit.GameRule;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.OfflinePlayer;
@@ -65,11 +66,13 @@ import org.bukkit.permissions.Permissible;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.messaging.StandardMessenger;
 import org.bukkit.scheduler.BukkitScheduler;
+import org.bukkit.scoreboard.ScoreboardManager;
 
 /** The server with everything that lives in the core. */
 public abstract class LiveServer extends ValueServer {
     private static final String OPERATORS = "ops";
     private static final double NANOS_PER_MILLI = 1e6;
+    static final String SCOREBOARDS = "org.bukkit.craftbukkit.scoreboard.CraftScoreboardManager";
 
     private final TickClock clock = new TickClock();
     private Recipes recipes;
@@ -594,6 +597,22 @@ public abstract class LiveServer extends ValueServer {
         motd(Texts.fromLegacy(motd));
     }
 
+    @Override
+    public int getSpawnRadius() {
+        return Live.worlds().all().isEmpty() ? 0 : Live.worlds().all().getFirst().getGameRuleValue(GameRule.SPAWN_RADIUS);
+    }
+
+    @Override
+    public void setSpawnRadius(int radius) {
+        Live.worlds().all().getFirst().setGameRule(GameRule.SPAWN_RADIUS, radius);
+    }
+
+    /** The core has no scoreboards yet. Many plugins only keep the manager, so there is one that refuses to work. */
+    @Override
+    public ScoreboardManager getScoreboardManager() {
+        return HostContext.current().synthesizer().create(SCOREBOARDS);
+    }
+
     // ---- recipes ----
 
     private synchronized Recipes recipes() {
@@ -616,6 +635,17 @@ public abstract class LiveServer extends ValueServer {
     @Override
     public boolean hasRecipe(NamespacedKey key) {
         return getRecipe(key) != null;
+    }
+
+    @Override
+    public boolean addRecipe(Recipe recipe) {
+        recipes().add(recipe);
+        return true;
+    }
+
+    @Override
+    public boolean removeRecipe(NamespacedKey key) {
+        return recipes().remove(key);
     }
 
     @Override

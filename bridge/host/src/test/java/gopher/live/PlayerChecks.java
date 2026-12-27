@@ -28,7 +28,9 @@ import org.bukkit.Statistic;
 import org.bukkit.boss.BarColor;
 import org.bukkit.boss.BarFlag;
 import org.bukkit.boss.BarStyle;
+import org.bukkit.entity.Cow;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 
 /** Players, here or not, and the lists they are on. */
@@ -88,6 +90,16 @@ final class PlayerChecks {
         same(7, alice.getStatistic(Statistic.MINE_BLOCK, Material.STONE));
     }
 
+    public static void playersWaitBetweenUses() {
+        Player alice = player("Alice");
+        alice.setCooldown(Material.ENDER_PEARL, 40);
+        same(40, alice.getCooldown(Material.ENDER_PEARL));
+        same(40, alice.getCooldown(new ItemStack(Material.ENDER_PEARL)));
+        holds(alice.hasCooldown(Material.ENDER_PEARL) && !alice.hasCooldown(Material.SHIELD), "only pearls");
+        alice.setSleepingIgnored(true);
+        holds(alice.isSleepingIgnored(), "need not sleep");
+    }
+
     public static void playersTravel() {
         Player alice = player("Alice");
         Location nether = new Location(Bukkit.getWorld("world_nether"), 1, 70, 1);
@@ -108,6 +120,25 @@ final class PlayerChecks {
         alice.showPlayer(Anybody.PLUGIN, bob);
         holds(alice.canSee(bob), "shown");
         core.quit(bob.getEntityId());
+    }
+
+    /** An entity that nobody sees by default is seen by those to whom a plugin shows it. */
+    public static void someEntitiesAreOnlyForSome() {
+        Player alice = player("Alice");
+        Cow cow = world().spawn(world().getSpawnLocation(), Cow.class);
+        holds(cow.isVisibleByDefault() && alice.canSee(cow), "at first");
+        int since = core.sent().size();
+        cow.setVisibleByDefault(false);
+        holds(!alice.canSee(cow), "for nobody");
+        alice.showEntity(Anybody.PLUGIN, cow);
+        holds(alice.canSee(cow), "for her");
+        Player bob = player("Bob");
+        holds(!bob.canSee(cow), "not for him");
+        String id = " " + cow.getEntityId() + " ";
+        same(List.of("Alice sees" + id + "false", "Alice sees" + id + "true", "Bob sees" + id + "false"),
+                core.sent().stream().skip(since).filter(line -> line.contains(id)).toList());
+        core.quit(bob.getEntityId());
+        cow.remove();
     }
 
     /** What plugins store with a player is on his own object as well as in his file. */

@@ -5,16 +5,20 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import gopher.boot.HostContext;
 import gopher.boot.pack.Pack;
+import gopher.live.Live;
 import gopher.value.Values;
 import gopher.value.item.Stacks;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtJson;
+import gopher.value.nbt.NbtWriter;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.bukkit.Keyed;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.inventory.BlastingRecipe;
@@ -33,12 +37,15 @@ import org.bukkit.inventory.StonecuttingRecipe;
 import org.bukkit.inventory.recipe.CookingBookCategory;
 import org.bukkit.inventory.recipe.CraftingBookCategory;
 
-/** The recipes of the version. Those that the game works out itself have no form in the API and are left out. */
+/**
+ * The recipes of the version and those that plugins have added. Those that the game works out itself have no form in
+ * the API and are left out.
+ */
 public final class Recipes {
     private static final String REGISTRY = "recipe";
     private static final String TAG = "#";
 
-    private final Map<NamespacedKey, Recipe> recipes = new LinkedHashMap<>();
+    private final Map<NamespacedKey, Recipe> recipes = Collections.synchronizedMap(new LinkedHashMap<>());
 
     public Recipes() {
         Pack pack = HostContext.current().pack();
@@ -52,7 +59,29 @@ public final class Recipes {
     }
 
     public Collection<Recipe> all() {
-        return List.copyOf(recipes.values());
+        synchronized (recipes) {
+            return List.copyOf(recipes.values());
+        }
+    }
+
+    public void add(Recipe recipe) {
+        if (!(recipe instanceof Keyed keyed)) {
+            throw new IllegalArgumentException("a recipe needs a key");
+        }
+        NamespacedKey key = keyed.getKey();
+        if (recipes.containsKey(key)) {
+            throw new IllegalStateException("Duplicate recipe ignored with ID " + key);
+        }
+        Live.core().recipeAdd(key.toString(), NbtWriter.network(RecipeForms.of(recipe)));
+        recipes.put(key, recipe);
+    }
+
+    public boolean remove(NamespacedKey key) {
+        if (!recipes.containsKey(key)) {
+            return false;
+        }
+        Live.core().recipeRemove(key.toString());
+        return recipes.remove(key) != null;
     }
 
     public Recipe byKey(NamespacedKey key) {
@@ -62,7 +91,7 @@ public final class Recipes {
     /** Recipes for this item, whatever the amount. */
     public List<Recipe> resultingIn(ItemStack item) {
         List<Recipe> found = new ArrayList<>();
-        for (Recipe recipe : recipes.values()) {
+        for (Recipe recipe : all()) {
             if (recipe.getResult().isSimilar(item)) {
                 found.add(recipe);
             }

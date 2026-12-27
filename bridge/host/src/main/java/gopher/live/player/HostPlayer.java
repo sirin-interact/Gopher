@@ -19,6 +19,7 @@ import gopher.value.data.Locations;
 import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
 import gopher.value.nbt.Compound;
+import gopher.value.UnsafeMethods;
 import gopher.value.nbt.Nbt;
 import gopher.value.profile.Profiles;
 import gopher.value.text.BungeeTexts;
@@ -97,9 +98,11 @@ public abstract class HostPlayer extends HostHuman implements Player {
     private static final Num[] REMEMBERED = {Num.HEALTH, Num.MAXHEALTH, Num.ABSORPTION, Num.FOOD, Num.SATURATION,
         Num.EXHAUSTION, Num.MODE, Num.LEVEL, Num.LEVELBAR, Num.TOTALEXPERIENCE, Num.FLYSPEED, Num.WALKSPEED,
         Num.HELDSLOT, Num.AGE, Num.FIRE, Num.FALLEN};
+    private static final double USUAL_HEALTH = 20;
 
     private final Conversations conversations = new Conversations();
-    private final Map<Integer, Set<Plugin>> hidden = new ConcurrentHashMap<>();
+    /** Entities that this player sees although others do not, or the other way round, and who wants it so. */
+    private final Map<Integer, Set<Plugin>> exceptions = new ConcurrentHashMap<>();
     private final Set<String> channels = ConcurrentHashMap.newKeySet();
     private PlayerInfo info;
     private double[] lastNumbers;
@@ -271,6 +274,45 @@ public abstract class HostPlayer extends HostHuman implements Player {
     @Override
     public int getClientViewDistance() {
         return field("clientViewDistance") instanceof Number distance ? distance.intValue() : getViewDistance();
+    }
+
+    @Override
+    public int getProtocolVersion() {
+        return UnsafeMethods.getProtocolVersion(this);
+    }
+
+    @Override
+    public double getHealthScale() {
+        return field("healthScale") instanceof Number scale ? scale.doubleValue() : USUAL_HEALTH;
+    }
+
+    @Override
+    public void setHealthScale(double scale) {
+        if (!(scale > 0 && scale <= Float.MAX_VALUE)) {
+            throw new IllegalArgumentException("Health value (" + scale + ") must be greater than 0");
+        }
+        field("healthScale", scale);
+        setHealthScaled(true);
+    }
+
+    @Override
+    public boolean isHealthScaled() {
+        return field("healthScaled") instanceof Number scaled && scaled.intValue() != 0;
+    }
+
+    @Override
+    public void setHealthScaled(boolean scaled) {
+        field("healthScaled", Nbt.flag(scaled));
+    }
+
+    @Override
+    public boolean isSleepingIgnored() {
+        return field("sleepingIgnored") instanceof Number ignored && ignored.intValue() != 0;
+    }
+
+    @Override
+    public void setSleepingIgnored(boolean ignored) {
+        field("sleepingIgnored", Nbt.flag(ignored));
     }
 
     @Override
@@ -855,42 +897,52 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public boolean canSee(Entity entity) {
-        return isHimself(entity) || !hidden.containsKey(entity.getEntityId());
+        return isHimself(entity) || entity.isVisibleByDefault() != exceptions.containsKey(entity.getEntityId());
     }
 
-    /** Several plugins may hide the same entity. It shows up again when the last of them lets go. */
     @Override
     public void hideEntity(Plugin plugin, Entity entity) {
-        if (isHimself(entity)) {
-            return;
-        }
-        boolean[] first = new boolean[1];
-        hidden.compute(entity.getEntityId(), (id, plugins) -> {
-            Set<Plugin> all = plugins == null ? ConcurrentHashMap.newKeySet() : plugins;
-            first[0] = all.isEmpty();
-            all.add(plugin);
-            return all;
-        });
-        if (first[0]) {
-            change(core -> core.playerVisible(getEntityId(), entity.getEntityId(), false));
-        }
+        see(plugin, entity, false);
     }
 
     @Override
     public void showEntity(Plugin plugin, Entity entity) {
-        boolean[] last = new boolean[1];
-        hidden.computeIfPresent(entity.getEntityId(), (id, plugins) -> {
-            last[0] = plugins.remove(plugin) && plugins.isEmpty();
+        see(plugin, entity, true);
+    }
+
+    /** Several plugins may want an exception for the same entity. It ends when the last of them lets go. */
+    private void see(Plugin plugin, Entity entity, boolean visible) {
+        if (isHimself(entity)) {
+            return;
+        }
+        boolean[] changed = new boolean[1];
+        boolean exceptional = visible != entity.isVisibleByDefault();
+        exceptions.compute(entity.getEntityId(), (id, known) -> {
+            Set<Plugin> plugins = known == null ? ConcurrentHashMap.newKeySet() : known;
+            boolean before = plugins.isEmpty();
+            if (exceptional) {
+                plugins.add(plugin);
+            } else {
+                plugins.remove(plugin);
+            }
+            changed[0] = before != plugins.isEmpty();
             return plugins.isEmpty() ? null : plugins;
         });
-        if (last[0]) {
-            change(core -> core.playerVisible(getEntityId(), entity.getEntityId(), true));
+        if (changed[0]) {
+            change(core -> core.playerVisible(getEntityId(), entity.getEntityId(), visible));
+        }
+    }
+
+    /** The rule for everybody has changed. Whoever has an exception stays with what he sees. */
+    public void unseenByDefault(int entity, boolean unseen) {
+        if (entity != getEntityId() && exceptions.remove(entity) == null) {
+            change(core -> core.playerVisible(getEntityId(), entity, !unseen));
         }
     }
 
     /** The numbers of entities are never used again, so nobody new can be hidden by mistake. */
     public void forget(int entity) {
-        hidden.remove(entity);
+        exceptions.remove(entity);
     }
 
     @Override

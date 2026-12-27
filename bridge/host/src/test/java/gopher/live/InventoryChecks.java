@@ -8,11 +8,13 @@ import static gopher.value.Check.fails;
 import static gopher.value.Check.holds;
 import static gopher.value.Check.same;
 
+import gopher.value.nbt.Snbt;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.EquipmentSlot;
@@ -21,6 +23,8 @@ import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.inventory.RecipeChoice;
+import org.bukkit.inventory.ShapedRecipe;
 
 /** Inventories of players, blocks and plugins. */
 final class InventoryChecks {
@@ -128,6 +132,23 @@ final class InventoryChecks {
         world().getBlockAt(0, 90, 0).setType(Material.ANVIL);
         same(InventoryType.ANVIL, alice.openAnvil(world().getBlockAt(0, 90, 0).getLocation(), false).getType());
         alice.closeInventory();
+    }
+
+    public static void pluginsAddRecipes() {
+        NamespacedKey key = new NamespacedKey("rules", "sword");
+        ShapedRecipe recipe = new ShapedRecipe(key, new ItemStack(Material.DIAMOND_SWORD));
+        recipe.shape(" d ", " d ", " s ");
+        recipe.setIngredient('d', Material.DIRT);
+        recipe.setIngredient('s', new RecipeChoice.ExactChoice(new ItemStack(Material.STICK)));
+        holds(Bukkit.addRecipe(recipe), "added");
+        same(recipe, Bukkit.getRecipe(key));
+        holds(Bukkit.getRecipesFor(new ItemStack(Material.DIAMOND_SWORD)).contains(recipe), "found");
+        fails(IllegalStateException.class, () -> Bukkit.addRecipe(recipe));
+        same(Snbt.parse("{type:'minecraft:crafting_shaped',group:'',category:'misc',pattern:['d','d','s'],"
+                + "key:{d:['minecraft:dirt'],s:{items:[{id:'minecraft:stick',count:1}]}},"
+                + "result:{id:'minecraft:diamond_sword',count:1}}"), core.recipes().get(key.toString()));
+        holds(Bukkit.removeRecipe(key) && !Bukkit.removeRecipe(key) && Bukkit.getRecipe(key) == null, "removed");
+        same(Map.of(), core.recipes());
     }
 
     /** The core gets back what a plugin has made and forgotten. */
