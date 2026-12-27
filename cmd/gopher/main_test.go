@@ -25,7 +25,11 @@ func TestMain(m *testing.M) {
 		main()
 		return
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	if prepared.dir != "" {
+		_ = os.RemoveAll(prepared.dir)
+	}
+	os.Exit(code)
 }
 
 type result struct {

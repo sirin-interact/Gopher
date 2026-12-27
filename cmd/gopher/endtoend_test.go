@@ -1,0 +1,700 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/adapter/anvil"
+	"github.com/sirin-interact/gopher/internal/adapter/store"
+	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/offheap"
+	"github.com/sirin-interact/gopher/tools/bots/client"
+	"github.com/sirin-interact/gopher/tools/bots/session"
+)
+
+const (
+	patience   = 30 * time.Second
+	startLimit = 60 * time.Second
+	testRules  = "server-ip=127.0.0.1\nserver-port=0\nwhite-list=false\nonline-mode=false\nview-distance=6\nsimulation-distance=5\nspawn-protection=0\n"
+)
+
+// kit is what all end-to-end tests share: the real executable, the data of the version and a client.
+type kit struct {
+	program string
+	cache   string // .gopher/cache with the prepared version
+	data    *registry.Data
+	game    *client.Game
+}
+
+var prepared struct {
+	once sync.Once
+	kit  *kit
+	dir  string
+	err  error
+}
+
+// endToEnd needs GOPHER_CACHE, a .gopher/cache folder with the prepared version. Without it, the version is prepared
+// from <version>/server.jar below GOPHER_MOJANG, which takes Java 25.
+func endToEnd(t *testing.T) *kit {
+	t.Helper()
+	jars, cache := os.Getenv("GOPHER_MOJANG"), os.Getenv("GOPHER_CACHE")
+	if jars == "" && cache == "" {
+		t.Skip("neither GOPHER_MOJANG nor GOPHER_CACHE is set")
+	}
+	prepared.once.Do(func() {
+		if prepared.dir, prepared.err = os.MkdirTemp("", "gopher-endtoend"); prepared.err != nil {
+			return
+		}
+		k := &kit{program: filepath.Join(prepared.dir, "gopher"), cache: cache}
+		if prepared.err = k.build(); prepared.err == nil && cache == "" {
+			prepared.err = k.provision(prepared.dir, filepath.Join(jars, minecraft, "server.jar"))
+		}
+		if prepared.err == nil {
+			prepared.err = k.load()
+		}
+		prepared.kit = k
+	})
+	if prepared.err != nil {
+		t.Fatal(prepared.err)
+	}
+	return prepared.kit
+}
+
+func (k *kit) build() error {
+	if runtime.GOOS == "windows" {
+		k.program += ".exe"
+	}
+	if out, err := exec.Command("go", "build", "-tags", "endtoend", "-o", k.program, ".").CombinedOutput(); err != nil {
+		return fmt.Errorf("build: %w\n%s", err, out)
+	}
+	return nil
+}
+
+func (k *kit) provision(dir, jar string) error {
+	content, err := os.ReadFile(jar)
+	if err != nil {
+		return err
+	}
+	k.cache = filepath.Join(dir, ".gopher", "cache")
+	if err := os.Mkdir(filepath.Join(dir, "cache"), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "cache", "mojang_"+minecraft+".jar"), content, 0o644); err != nil {
+		return err
+	}
+	for range 2 {
+		prepare := exec.Command(k.program, "provision", "--offline")
+		prepare.Dir = dir
+		if out, err := prepare.CombinedOutput(); err != nil || !strings.HasSuffix(string(out), " INFO]: The data of Minecraft "+minecraft+" is ready\n") {
+			return fmt.Errorf("provision: %w\n%s", err, out)
+		}
+	}
+	return nil
+}
+
+func (k *kit) load() error {
+	packs, err := filepath.Glob(filepath.Join(k.cache, "packs", minecraft+"-*.gvp"))
+	if err != nil || len(packs) == 0 {
+		return fmt.Errorf("no pack in %s, %w", k.cache, err)
+	}
+	if k.data, err = versionpack.Load(versionpack.Options{Pack: packs[0], Bundle: packs[0] + "d"}); err != nil {
+		return err
+	}
+	k.game, err = client.NewGame(k.data)
+	return err
+}
+
+// folder makes a server folder that needs nothing from outside.
+func (k *kit) folder(t *testing.T, properties string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.CopyFS(filepath.Join(dir, ".gopher", "cache", "packs"), os.DirFS(filepath.Join(k.cache, "packs"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "server.properties"), []byte(testRules+properties), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// running is a server process.
+type running struct {
+	*testing.T
+	kit   *kit
+	cmd   *exec.Cmd
+	input io.WriteCloser
+	addr  string
+	ended chan struct{}
+
+	mu   sync.Mutex
+	said bytes.Buffer
+	more chan struct{} // closed with every output
+	read int           // how much earlier calls of expect have passed
+}
+
+func (r *running) Write(p []byte) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.said.Write(p)
+	close(r.more)
+	r.more = make(chan struct{})
+	return len(p), nil
+}
+
+func (r *running) output() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.said.String()
+}
+
+var (
+	ready = regexp.MustCompile(`(?m)^\[\d\d:\d\d:\d\d INFO\]: Done \(\d+\.\d{3}s\)! For help, type "help"$`)
+	place = regexp.MustCompile(`(?m)^\[\d\d:\d\d:\d\d INFO\]: Players can connect to (\S+)$`)
+)
+
+func (k *kit) start(t *testing.T, dir string, environment ...string) *running {
+	t.Helper()
+	r := &running{T: t, kit: k, cmd: exec.Command(k.program, "nogui"), ended: make(chan struct{}), more: make(chan struct{})}
+	r.cmd.Dir, r.cmd.Env = dir, append(os.Environ(), environment...)
+	r.cmd.Stdout, r.cmd.Stderr = r, r
+	apart(r.cmd)
+	var err error
+	if r.input, err = r.cmd.StdinPipe(); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		_ = r.cmd.Wait()
+		close(r.ended)
+	}()
+	t.Cleanup(func() {
+		_ = r.cmd.Process.Kill()
+		<-r.ended
+		if t.Failed() {
+			t.Logf("the server said:\n%s", r.output())
+		}
+	})
+	r.expect(ready, startLimit)
+	r.addr = place.FindStringSubmatch(r.output())[1]
+	return r
+}
+
+// expect waits for a line that no earlier call has passed.
+func (r *running) expect(line *regexp.Regexp, limit time.Duration) string {
+	r.Helper()
+	timeout := time.After(limit)
+	for {
+		r.mu.Lock()
+		at := line.FindIndex(r.said.Bytes()[r.read:])
+		var found string
+		if at != nil {
+			found = string(r.said.Bytes()[r.read+at[0] : r.read+at[1]])
+			r.read += at[1]
+		}
+		more := r.more
+		r.mu.Unlock()
+		if at != nil {
+			return found
+		}
+		select {
+		case <-more:
+		case <-r.ended:
+			r.Fatalf("the server ended before it said %s", line)
+		case <-timeout:
+			r.Fatalf("the server did not say %s", line)
+		}
+	}
+}
+
+func (r *running) says(text string) string {
+	r.Helper()
+	return r.expect(regexp.MustCompile(`(?m)^.*`+regexp.QuoteMeta(text)+`.*$`), patience)
+}
+
+func (r *running) command(line string) {
+	r.Helper()
+	if _, err := io.WriteString(r.input, line+"\n"); err != nil {
+		r.Fatal(err)
+	}
+}
+
+// wantEnd waits for the end of the process.
+func (r *running) wantEnd(code int) {
+	r.Helper()
+	select {
+	case <-r.ended:
+	case <-time.After(startLimit):
+		r.Fatal("the server does not end")
+	}
+	if got := r.cmd.ProcessState.ExitCode(); got != code {
+		r.Errorf("exit code %d, want %d", got, code)
+	}
+}
+
+func (r *running) stop() {
+	r.Helper()
+	r.command("stop")
+	r.wantEnd(exitOK)
+	r.clean()
+}
+
+// clean looks for trouble that nobody else would notice.
+func (r *running) clean() {
+	r.Helper()
+	for line := range strings.Lines(r.output()) {
+		if strings.Contains(line, " ERROR]: ") || strings.Contains(line, "Exception") || strings.Contains(line, "moved wrongly") {
+			r.Errorf("the server said %s", line)
+		}
+	}
+}
+
+// bot is a client that ends the test when something goes wrong.
+type bot struct {
+	*client.Bot
+	t *testing.T
+	k *kit
+}
+
+func (r *running) dial(o client.Options) (*client.Bot, error) {
+	conn, err := net.Dial("tcp", r.addr)
+	if err != nil {
+		return nil, err
+	}
+	o.Host = r.addr
+	ctx, cancel := context.WithTimeout(r.Context(), patience)
+	defer cancel()
+	return r.kit.game.Join(ctx, conn, o)
+}
+
+func (r *running) join(o client.Options) bot {
+	r.Helper()
+	b, err := r.dial(o)
+	if err != nil {
+		r.Fatalf("%s cannot join: %v", o.Name, err)
+	}
+	r.Cleanup(b.Close)
+	return bot{b, r.T, r.kit}
+}
+
+func soon(t *testing.T) context.Context {
+	ctx, cancel := context.WithTimeout(t.Context(), patience)
+	t.Cleanup(cancel)
+	return ctx
+}
+
+func (b bot) must(what string, err error) {
+	b.t.Helper()
+	if err != nil {
+		b.t.Fatalf("%s cannot %s: %v", b.Name(), what, err)
+	}
+}
+
+func (b bot) until(what string, ok func() bool) {
+	b.t.Helper()
+	for end := time.Now().Add(patience); !ok(); time.Sleep(20 * time.Millisecond) {
+		if err := b.Err(); err != nil || time.Now().After(end) {
+			b.t.Fatalf("%s does not see %s: %v", b.Name(), what, err)
+		}
+	}
+}
+
+func (b bot) hears(text string) {
+	b.t.Helper()
+	_, err := b.Hear(soon(b.t), func(m client.Message) bool { return strings.Contains(m.Text, text) })
+	b.must("hear "+text, err)
+}
+
+func (b bot) runs(line string) {
+	b.t.Helper()
+	b.must("run "+line, b.Command(line))
+}
+
+func (b bot) walk(x, z float64) {
+	b.t.Helper()
+	b.must("walk", b.WalkTo(soon(b.t), x, z))
+}
+
+func (b bot) feet() geom.BlockPos {
+	p := b.Position()
+	return geom.BlockPos{X: int32(math.Floor(p.X)), Y: int32(math.Floor(p.Y)), Z: int32(math.Floor(p.Z))}
+}
+
+func (b bot) block(p geom.BlockPos) key.Key {
+	s, ok := b.Block(p)
+	if !ok {
+		return ""
+	}
+	return b.k.data.BlockOf(s).Key
+}
+
+func (b bot) seesBlock(p geom.BlockPos, name key.Key) {
+	b.t.Helper()
+	b.until(fmt.Sprintf("%s at %v", name, p), func() bool { return b.block(p) == name })
+}
+
+func (b bot) seesPlayer(at geom.Vec3) {
+	b.t.Helper()
+	b.until(fmt.Sprintf("a player at %v", at), func() bool {
+		return slices.ContainsFunc(b.Entities(), func(e client.Entity) bool { return e.Type == "minecraft:player" && distance(e.Pos, at) < 0.1 })
+	})
+}
+
+func distance(a, b geom.Vec3) float64 { return math.Hypot(math.Hypot(a.X-b.X, a.Y-b.Y), a.Z-b.Z) }
+
+// carries counts an item in the inventory.
+func (b bot) carries(name key.Key) (count int32) {
+	id := int32(b.k.data.ID("minecraft:item", name))
+	for _, s := range b.Slots() {
+		if s.Count > 0 && s.Item == id {
+			count += s.Count
+		}
+	}
+	return count
+}
+
+const (
+	firstMain   = 9 // slots of the window every player has
+	firstHotbar = 36
+)
+
+func beneath(p geom.BlockPos) geom.BlockPos { return geom.BlockPos{X: p.X, Y: p.Y - 1, Z: p.Z} }
+
+// TestPlay is an evening on a new server.
+func TestPlay(t *testing.T) {
+	k := endToEnd(t)
+	dir := k.folder(t, "")
+	r := k.start(t, dir)
+
+	alice, bob := r.join(client.Options{Name: "Alice"}), r.join(client.Options{Name: "Bob"})
+	r.says("Alice joined the game")
+	alice.seesPlayer(bob.Position())
+	home := alice.feet()
+	alice.walk(float64(home.X)+3.5, float64(home.Z)+0.5)
+	bob.seesPlayer(alice.Position())
+
+	alice.must("chat", alice.Chat("Good evening"))
+	bob.hears("Good evening")
+	r.says("<Alice> Good evening")
+
+	first, second := geom.BlockPos{X: home.X + 5, Y: home.Y - 1, Z: home.Z}, geom.BlockPos{X: home.X + 5, Y: home.Y - 1, Z: home.Z + 1}
+	if got := alice.block(first); got != "minecraft:grass_block" {
+		t.Fatalf("Alice stands on %q", got)
+	}
+	for _, p := range []geom.BlockPos{first, second} {
+		alice.must("dig", alice.Dig(soon(t), p, geom.Up))
+		bob.seesBlock(p, "minecraft:air")
+	}
+	alice.walk(float64(first.X)+0.5, float64(first.Z)+0.5)
+	alice.walk(float64(second.X)+0.5, float64(second.Z)+0.5)
+	alice.until("two pieces of dirt", func() bool { return alice.carries("minecraft:dirt") == 2 })
+	alice.walk(float64(home.X)+3.5, float64(home.Z)+0.5)
+	_, err := alice.Place(soon(t), beneath(first), geom.Up)
+	alice.must("place", err)
+	bob.seesBlock(first, "minecraft:dirt")
+
+	const pouch = firstMain + 4
+	alice.must("take", alice.Click(firstHotbar, 0, client.Pickup))
+	alice.must("put", alice.Click(pouch, 0, client.Pickup))
+	_, err = alice.Ping(soon(t))
+	alice.must("ping", err)
+	dirt := int32(k.data.ID("minecraft:item", "minecraft:dirt"))
+	if s := alice.Slots()[pouch]; s.Item != dirt || s.Count != 1 {
+		t.Errorf("Alice put %+v into her inventory", s)
+	}
+
+	t.Run("commands", func(t *testing.T) { testCommands(t, r, alice, bob) })
+
+	at := alice.Position()
+	alice.Close()
+	r.says("Alice left the game")
+	bob.until("nobody", func() bool {
+		return !slices.ContainsFunc(bob.Entities(), func(e client.Entity) bool { return e.Type == "minecraft:player" })
+	})
+	alice = r.join(client.Options{Name: "Alice"})
+	same := func() {
+		t.Helper()
+		if d := distance(alice.Position(), at); d > 1e-3 {
+			t.Errorf("Alice comes back %.3f blocks away", d)
+		}
+		alice.until("her dirt", func() bool { return alice.Slots()[pouch].Item == dirt })
+		alice.seesBlock(first, "minecraft:dirt")
+		alice.seesBlock(second, "minecraft:air")
+	}
+	same()
+	r.stop()
+	r.says("Everything is saved")
+	if err := bob.Err(); !errors.As(err, new(*client.Kicked)) {
+		t.Errorf("Bob lost the connection with %v", err)
+	}
+
+	r = k.start(t, dir)
+	alice = r.join(client.Options{Name: "Alice"})
+	same()
+	r.stop()
+}
+
+func testCommands(t *testing.T, r *running, alice, bob bot) {
+	r.command("list")
+	r.says("There are 2 of a max of 20 players online: Alice, Bob")
+	words, err := alice.Complete(soon(t), "/gamem")
+	alice.must("complete", err)
+	if len(words) != 0 {
+		t.Errorf("Alice may use %q", words)
+	}
+	r.command("/op Alice")
+	r.says("Made Alice a server operator")
+	alice.until("the commands of operators", func() bool {
+		words, err := alice.Complete(soon(t), "/gamem")
+		return err == nil && slices.Contains(words, "gamemode")
+	})
+	alice.runs("gamemode creative")
+	alice.until("creative mode", alice.Creative)
+	alice.runs("time set noon")
+	alice.hears("commands.time.set")
+	alice.runs("gamerule advance_time false")
+	alice.hears("commands.gamerule.set")
+	above := alice.feet()
+	above.Y += 5
+	alice.runs(fmt.Sprintf("setblock %d %d %d minecraft:stone", above.X, above.Y, above.Z))
+	bob.seesBlock(above, "minecraft:stone")
+	before := alice.Position()
+	alice.runs("tp Alice 40.5 ~ 40.5")
+	alice.until("another place", func() bool { return distance(alice.Position(), geom.Vec3{X: 40.5, Y: before.Y, Z: 40.5}) < 0.01 })
+	alice.must("arrive", alice.Ready(soon(t)))
+	alice.runs(fmt.Sprintf("tp Alice %f ~ %f", before.X, before.Z))
+	alice.until("the old place", func() bool { return distance(alice.Position(), before) < 0.01 })
+	alice.runs("give Bob minecraft:cobblestone 70")
+	bob.until("cobblestone", func() bool { return bob.carries("minecraft:cobblestone") == 70 })
+	alice.must("whisper", alice.SignedCommand("tell Bob a secret"))
+	bob.hears("a secret")
+	r.command("say to everybody")
+	bob.hears("chat.type.announcement")
+	r.says("[Server] to everybody")
+	alice.runs("weather rain")
+	alice.hears("commands.weather.set.rain")
+	alice.runs("summon minecraft:cow ~2 ~ ~2")
+	bob.until("a cow", func() bool {
+		return slices.ContainsFunc(bob.Entities(), func(e client.Entity) bool { return e.Type == "minecraft:cow" })
+	})
+	r.command("kill Bob")
+	r.says("Bob")
+	bob.must("come back to life", waitForDeath(t, bob))
+	alice.runs("gamemode survival")
+	alice.until("survival mode", func() bool { return !alice.Creative() })
+}
+
+// waitForDeath waits until the bot died and stands in the world again.
+func waitForDeath(t *testing.T, b bot) error {
+	lives := b.Stats().Spawns
+	for end := time.Now().Add(patience); b.Stats().Spawns == lives; time.Sleep(20 * time.Millisecond) {
+		if b.Err() != nil || time.Now().After(end) {
+			return errors.Join(errors.New("it did not die"), b.Err())
+		}
+	}
+	return b.Ready(soon(t))
+}
+
+// TestKilledServer ends the process without a warning and wants everything back that was saved.
+func TestKilledServer(t *testing.T) {
+	k := endToEnd(t)
+	dir := k.folder(t, "gamemode=creative\n")
+	var built []geom.BlockPos
+	for round := range 3 {
+		r := k.start(t, dir)
+		alice := r.join(client.Options{Name: "Alice"})
+		for _, p := range built {
+			alice.seesBlock(p, "minecraft:stone")
+		}
+		if len(built) > 0 && alice.carries("minecraft:stone") == 0 {
+			t.Error("Alice lost what she held")
+		}
+		alice.must("take stone", alice.Give(0, "minecraft:stone", 64))
+		alice.must("hold it", alice.Hold(0))
+		on := beneath(alice.feet())
+		on.X, on.Z = on.X+int32(round), on.Z+2
+		_, err := alice.Place(soon(t), on, geom.Up)
+		alice.must("place", err)
+		on.Y++
+		built = append(built, on)
+		r.command("save-all flush")
+		r.says("Saved the game")
+		alice.must("take dirt", alice.Give(1, "minecraft:dirt", 64)) // somewhere in the next save
+		time.Sleep(time.Duration(round*37) * time.Millisecond)
+		if err := r.cmd.Process.Kill(); err != nil {
+			t.Fatal(err)
+		}
+		<-r.ended
+		r.clean()
+	}
+	r := k.start(t, dir)
+	r.stop()
+}
+
+func TestSignals(t *testing.T) {
+	k := endToEnd(t)
+	for _, name := range signalNames {
+		t.Run(name, func(t *testing.T) {
+			dir := k.folder(t, "gamemode=creative\n")
+			r := k.start(t, dir)
+			alice := r.join(client.Options{Name: "Alice"})
+			gone := beneath(alice.feet())
+			gone.X += 2
+			alice.must("dig", alice.Dig(soon(t), gone, geom.Up))
+			if err := send(r.cmd.Process, name); err != nil {
+				t.Skipf("cannot send %s here: %v", name, err)
+			}
+			r.wantEnd(exitOK)
+			r.says("Everything is saved")
+			r.clean()
+			r = k.start(t, dir)
+			r.join(client.Options{Name: "Alice"}).seesBlock(gone, "minecraft:air")
+			r.stop()
+		})
+	}
+}
+
+func TestOnlineMode(t *testing.T) {
+	k := endToEnd(t)
+	service, err := session.Start("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	r := k.start(t, k.folder(t, "online-mode=true\n"), "GOPHER_SESSION_SERVICE="+service.URL())
+	alice := r.join(client.Options{Name: "Alice", Account: service.Account("Alice")})
+	bob := r.join(client.Options{Name: "Bob", Account: service.Account("Bob")})
+	alice.seesPlayer(bob.Position())
+	alice.must("chat", alice.Chat("signed and sealed"))
+	bob.hears("signed and sealed")
+	if _, err := r.dial(client.Options{Name: "Eve", Account: &client.Account{Join: func(context.Context, string) error { return nil }}}); !errors.As(err, new(*client.Kicked)) {
+		t.Errorf("Eve has no account and ended with %v", err)
+	}
+	r.stop()
+}
+
+// TestExistingWorld opens a world that Minecraft's own code has written. It needs world/<version> below GOPHER_REFERENCE.
+func TestExistingWorld(t *testing.T) {
+	k := endToEnd(t)
+	reference := os.Getenv("GOPHER_REFERENCE")
+	if reference == "" {
+		t.Skip("GOPHER_REFERENCE is not set")
+	}
+	dir := k.folder(t, "gamemode=creative\n")
+	level := filepath.Join(dir, "world")
+	if err := os.CopyFS(level, os.DirFS(filepath.Join(reference, "world", minecraft, "universe", "world"))); err != nil {
+		t.Fatal(err)
+	}
+	repair(t, k, level, geom.BlockPos{X: 8, Y: 120, Z: 8})
+	r := k.start(t, dir)
+	alice := r.join(client.Options{Name: "Alice"})
+	kinds := map[key.Key]bool{}
+	at := alice.feet()
+	for y := at.Y - 10; y < at.Y; y++ {
+		for d := int32(-3); d <= 3; d++ {
+			kinds[alice.block(geom.BlockPos{X: at.X + d, Y: y, Z: at.Z + d})] = true
+		}
+	}
+	if len(kinds) < 3 || kinds[""] {
+		t.Errorf("Alice stands above %v", kinds)
+	}
+	r.stop()
+	r = k.start(t, dir)
+	r.join(client.Options{Name: "Alice"}).seesPlace(at)
+	r.stop()
+}
+
+func (b bot) seesPlace(p geom.BlockPos) {
+	b.t.Helper()
+	if b.feet() != p {
+		b.t.Errorf("%s is at %v instead of %v", b.Name(), b.feet(), p)
+	}
+}
+
+// repair puts the spawn where the few chunks of the reference world are, and writes the height maps anew that its maker spoiled.
+func repair(t *testing.T, k *kit, dir string, spawn geom.BlockPos) {
+	t.Helper()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	l := store.NewLevel(store.Options{Dir: dir, Data: k.data})
+	info, err := l.Open(t.Context())
+	must(err)
+	info.Spawn = spawn
+	arena, err := offheap.New[world.Class, world.Ref](64<<20, nil)
+	must(err)
+	defer arena.Close()
+	states, err := world.NewStates(k.data)
+	must(err)
+	chunks, err := anvil.New(anvil.Options{Data: k.data, Folder: l.Folder})
+	must(err)
+	d := info.Dimensions[0]
+	must(d.Bind(arena, states))
+	var images []*world.Image
+	for x := int32(-2); x <= 3; x++ {
+		for z := int32(-2); z <= 3; z++ {
+			c, mobs, err := chunks.Load(t.Context(), d, geom.ChunkPos{X: x, Z: z})
+			must(err)
+			if c.Status == world.Full {
+				c.BuildHeights()
+				images = append(images, chunks.Freeze(c, mobs))
+			}
+			c.Release()
+		}
+	}
+	must(errors.Join(chunks.Save(t.Context(), images), chunks.Close(), l.Save(info), l.Close()))
+}
+
+// TestCrowd takes a minute or the seconds in GOPHER_PERF.
+func TestCrowd(t *testing.T) {
+	k := endToEnd(t)
+	seconds, err := strconv.Atoi(os.Getenv("GOPHER_PERF"))
+	if err != nil {
+		t.Skip("GOPHER_PERF is not set")
+	}
+	length := max(time.Duration(seconds)*time.Second, time.Minute)
+	dir := k.folder(t, "max-players=200\nview-distance=10\n")
+	r := k.start(t, dir)
+	packs, _ := filepath.Glob(filepath.Join(k.cache, "packs", minecraft+"-*.gvp"))
+	ctx, cancel := context.WithTimeout(t.Context(), length+5*time.Minute)
+	defer cancel()
+	bots := exec.CommandContext(ctx, "go", "run", "../../tools/bots", "-pack", packs[0], "-addr", r.addr, "-count", "100", "-time", length.String())
+	page, err := bots.CombinedOutput()
+	t.Logf("%s", page)
+	if err != nil {
+		t.Error(err)
+	}
+	r.stop()
+	measured := regexp.MustCompile(`Measured (\d+) ticks: p50 (\S+), p99 (\S+), max (\S+), over 50 ms (\d+)\..*`)
+	for _, m := range measured.FindAllStringSubmatch(r.output(), -1) {
+		t.Log(m[0])
+		p99, err := time.ParseDuration(m[3])
+		if late, _ := strconv.Atoi(m[5]); err != nil || p99 > 15*time.Millisecond || late > 0 {
+			t.Errorf("too slow: p99 %v, %d ticks over 50 ms, %v", p99, late, err)
+		}
+	}
+}
