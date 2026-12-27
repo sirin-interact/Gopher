@@ -61,6 +61,15 @@ func (r *Reader) invalid() {
 	}
 }
 
+// broken records an NBT value that cannot be decoded. One that is only nested too deeply does not make the message malformed.
+func (r *Reader) broken(err error) {
+	if errors.Is(err, nbt.ErrDepth) {
+		r.invalid()
+	} else {
+		r.fail()
+	}
+}
+
 func (r *Reader) take(n int) []byte {
 	if n > len(r.b)-r.at {
 		r.fail()
@@ -180,7 +189,7 @@ func (r *Reader) NBT() any {
 	}
 	v, n, err := nbt.DecodeNetwork(b)
 	if err != nil || n != len(b) {
-		r.fail()
+		r.broken(err)
 		return nil
 	}
 	return v
@@ -248,7 +257,7 @@ func (r *Reader) patch(b []byte) *item.Patch {
 		}
 	}
 	if in.Err() != nil || in.Remaining() != 0 {
-		r.fail()
+		r.broken(in.Err())
 		return nil
 	}
 	if len(p.Set)+len(p.Removed) == 0 {
