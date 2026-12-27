@@ -116,6 +116,9 @@ func path(r *Reader) {
 
 func delta(r *Reader) {
 	steps := r.VarInt() >> 1
+	if steps < 0 {
+		r.Fail(errRange)
+	}
 	if steps == 0 {
 		r.Take(6)
 		return
@@ -124,6 +127,18 @@ func delta(r *Reader) {
 	for i := int32(0); i < steps && r.Err() == nil; i++ {
 		varint(r)
 		r.Take(6)
+	}
+}
+
+func levelEvent(r *Reader) {
+	if !r.version.levelEvents[r.I32()] {
+		r.Fail(errEvent)
+	}
+}
+
+func entityEvent(r *Reader) {
+	if !r.version.entityEvents[r.I8()] {
+		r.Fail(errEvent)
 	}
 }
 

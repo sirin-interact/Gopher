@@ -23,9 +23,10 @@ const (
 // windows are the inventory of the player and the container that is open on top of it.
 type windows struct {
 	inventory [inventorySize]layout.Stack
+	known     bool // the server has sent the inventory
 	cursor    layout.Stack
-	held      int32 // slot in the hotbar
-	state     int32 // of the last content from the server
+	held      int32    // slot in the hotbar
+	states    [2]int32 // of the last contents from the server: inventory and open container
 
 	id     int32 // of the open container, 0 for none
 	menu   registry.ID
@@ -60,7 +61,18 @@ func (w *windows) slot(id int32, i int) *layout.Stack {
 }
 
 func (w *windows) close() {
-	w.closed, w.id, w.top, w.filled, w.cursor = w.id, 0, nil, false, layout.Stack{}
+	if w.id != 0 {
+		w.closed = w.id
+	}
+	w.id, w.top, w.filled, w.cursor = 0, nil, false, layout.Stack{}
+}
+
+// state is the number of the last content of a window, which clicks have to repeat.
+func (w *windows) state(id int32) *int32 {
+	if id == 0 {
+		return &w.states[0]
+	}
+	return &w.states[1]
 }
 
 func (b *Bot) onOpenWindow(r *layout.Reader) error {
@@ -109,6 +121,7 @@ func (b *Bot) onContent(r *layout.Reader) error {
 	case id == 0 && n != inventorySize:
 		return fmt.Errorf("the inventory has %d slots", n)
 	case id == 0:
+		w.known = true
 	case w.filled && n != w.size():
 		return fmt.Errorf("window %d had %d slots and now has %d", id, w.size(), n)
 	case !w.filled:
@@ -122,7 +135,7 @@ func (b *Bot) onContent(r *layout.Reader) error {
 	for i := range n {
 		*w.slot(id, i) = r.Stack()
 	}
-	w.cursor, w.state = r.Stack(), state
+	w.cursor, *w.state(id) = r.Stack(), state
 	return nil
 }
 
@@ -140,7 +153,7 @@ func (b *Bot) onSlot(r *layout.Reader) error {
 	if s == nil {
 		return fmt.Errorf("window %d has no slot %d", id, i)
 	}
-	*s, w.state = r.Stack(), state
+	*s, *w.state(id) = r.Stack(), state
 	return nil
 }
 

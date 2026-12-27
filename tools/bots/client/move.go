@@ -297,21 +297,38 @@ func blockAt(p geom.Vec3) geom.BlockPos {
 	return geom.BlockPos{X: floor(p.X), Y: floor(p.Y), Z: floor(p.Z)}
 }
 
-// report sends what changed, in the smallest of the four movement packets.
-func (b *Bot) report() {
-	a := &b.body
-	a.sinceSent++
-	d := geom.Vec3{X: a.pos.X - a.sentPos.X, Y: a.pos.Y - a.sentPos.Y, Z: a.pos.Z - a.sentPos.Z}
-	moved := d.X*d.X+d.Y*d.Y+d.Z*d.Z > noticeable*noticeable || a.sinceSent >= positionEvery
-	turned := a.rot != a.sentRot
+func (a *body) flags() (flags uint8) {
 	const ground, bumped = 1, 2
-	var flags uint8
 	if a.onGround {
 		flags |= ground
 	}
 	if a.blocked {
 		flags |= bumped
 	}
+	return flags
+}
+
+// reportTurn sends the rotation at once. The position has to wait, because servers allow only one per tick.
+func (b *Bot) reportTurn() {
+	a := &b.body
+	if a.rot == a.sentRot {
+		return
+	}
+	b.send("move_player_rot", func(w *wire.Writer) {
+		w.F32(a.rot.Yaw)
+		w.F32(a.rot.Pitch)
+		w.U8(a.flags())
+	})
+	a.sentRot, a.sentGround, a.sentBlocked = a.rot, a.onGround, a.blocked
+}
+
+// report ends a tick with what changed, in the smallest of the four movement packets.
+func (b *Bot) report() {
+	a := &b.body
+	a.sinceSent++
+	d := geom.Vec3{X: a.pos.X - a.sentPos.X, Y: a.pos.Y - a.sentPos.Y, Z: a.pos.Z - a.sentPos.Z}
+	moved := d.X*d.X+d.Y*d.Y+d.Z*d.Z > noticeable*noticeable || a.sinceSent >= positionEvery
+	turned, flags := a.rot != a.sentRot, a.flags()
 	switch {
 	case moved && turned:
 		b.send("move_player_pos_rot", func(w *wire.Writer) {
@@ -324,11 +341,7 @@ func (b *Bot) report() {
 			w.U8(flags)
 		})
 	case turned:
-		b.send("move_player_rot", func(w *wire.Writer) {
-			w.F32(a.rot.Yaw)
-			w.F32(a.rot.Pitch)
-			w.U8(flags)
-		})
+		b.reportTurn()
 	case a.onGround != a.sentGround || a.blocked != a.sentBlocked:
 		b.send("move_player_status_only", func(w *wire.Writer) { w.U8(flags) })
 	}

@@ -94,7 +94,7 @@ func check(r *Reader, s State, packet []byte) error {
 // lenient lists packets in which the game puts up with random values that no server should send.
 var lenient = map[string]bool{
 	"animate": true, "commands": true, "debug/block_value": true, "debug/chunk_value": true, "debug/entity_value": true, "debug/event": true,
-	"debug_sample": true, "tag_query": true, "level_chunk_with_light": true, "light_update": true, "map_item_data": true, "set_objective": true,
+	"debug_sample": true, "level_event": true, "tag_query": true, "level_chunk_with_light": true, "light_update": true, "map_item_data": true, "set_objective": true,
 	"set_player_team": true, "login_finished": true, "apply_options": true,
 }
 

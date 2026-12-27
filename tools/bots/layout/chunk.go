@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"cmp"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -88,8 +89,8 @@ func (r *Reader) ReadChunk(d Dimension) (*Chunk, error) {
 			return nil, err
 		}
 	}
-	if r.light(d.Sections + 2); r.Err() != nil {
-		return nil, fmt.Errorf("%w: light: %w", errChunk, r.Err())
+	if err := r.ReadLight(d); err != nil {
+		return nil, fmt.Errorf("%w: %w", errChunk, err)
 	}
 	return c, nil
 }
@@ -152,9 +153,14 @@ func (r *Reader) cells(s *Section, narrowest, direct uint8, limit int32) error {
 	case s.bits < narrowest:
 		return fmt.Errorf("a palette of %d bits", s.bits)
 	case s.bits > widestPalette:
-		s.bits = direct
+		if s.bits = direct; direct == 0 {
+			return errors.New("direct values, although there is only one")
+		}
 	default:
 		n := r.Count(1<<s.bits, 1)
+		if n == 0 {
+			return cmp.Or(r.Err(), errors.New("an empty palette"))
+		}
 		s.palette = make([]uint16, n)
 		for i := range s.palette {
 			s.palette[i] = r.value(limit)
@@ -297,6 +303,14 @@ func (r *Reader) blockEntity(c *Chunk, d Dimension) error {
 var blockEntitySlot = slot("block_entity_type")
 
 func light(r *Reader) { r.light(1 << 16) }
+
+// ReadLight reads the light in light_update behind the position.
+func (r *Reader) ReadLight(d Dimension) error {
+	if r.light(d.Sections + 2); r.Err() != nil {
+		return fmt.Errorf("light: %w", r.Err())
+	}
+	return nil
+}
 
 // light checks the light of a chunk with the given number of sections, the two outside of the world included.
 func (r *Reader) light(sections int32) {

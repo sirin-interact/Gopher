@@ -2,15 +2,18 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/auth"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/tools/bots/capture"
 	"github.com/sirin-interact/gopher/tools/bots/client"
@@ -55,7 +58,7 @@ func against(t *testing.T, o mini.Options) *swarm {
 		server.Close()
 		service.Close()
 	})
-	return &swarm{address: l.Addr().String(), prefix: "Bot", count: 8, rate: 50, radius: 12, view: 10, length: 6 * time.Second, data: data, game: game,
+	return &swarm{address: l.Addr().String(), prefix: "Bot", count: 8, rate: 50, radius: 12, view: 10, length: 6 * time.Second, limit: 30 * time.Second, data: data, game: game,
 		actions: allActions(), account: service.Account}
 }
 
@@ -80,6 +83,11 @@ func TestSwarm(t *testing.T) {
 	if len(r.joins) != s.count || len(r.answers) == 0 || r.total.Chunks < int64(49*s.count) || r.total.EntityMoves == 0 {
 		t.Error("the bots did not play")
 	}
+	for _, a := range s.actions {
+		if done := r.actions[a.name]; done == nil || done.done == 0 {
+			t.Errorf("no bot did %s", a.name)
+		}
+	}
 	protocol, packets, err := capture.Read(file)
 	if err != nil || protocol != layout.Protocol {
 		t.Fatal(protocol, err)
@@ -101,14 +109,38 @@ func TestSwarm(t *testing.T) {
 }
 
 func TestSwarmNoticesFaults(t *testing.T) {
-	s := against(t, mini.Options{Seen: nil, Command: func(p *mini.Player, _ string) { p.Send(&out.Disconnect{Reason: text.Plain("go away")}) }})
-	s.count, s.length = 2, time.Second
-	s.actions = []action{{"leave", func(_ context.Context, p *player) error { return p.Command("leave") }}}
-	r := s.run(t.Context())
-	var page strings.Builder
-	r.print(&page)
-	if err := r.err(); err == nil || !strings.Contains(page.String(), "go away") {
-		t.Errorf("err is %v, the report says\n%s", err, &page)
+	drop := func(want out.Message) mini.Options {
+		return mini.Options{Drop: func(m out.Message) bool { return reflect.TypeOf(m) == reflect.TypeOf(want) }}
+	}
+	roam := func(ctx context.Context, p *player) error { return errors.Join(walk(ctx, p), watch(ctx, p)) }
+	leave := action{"leave", func(_ context.Context, p *player) error { return p.Command("leave") }}
+	for _, c := range []struct {
+		name, want string
+		do         action
+		options    mini.Options
+	}{
+		{"kick", "lost 2 of 2 bots", leave, mini.Options{Command: func(p *mini.Player, _ string) { p.Send(&out.Disconnect{Reason: text.Plain("go away")}) }}},
+		{"blocks do not change", "attempts to dig", action{"dig", dig}, drop(&out.BlockChange{})},
+		{"nothing is placed", "attempts to place", action{"place", place}, drop(&out.BlockChange{})},
+		{"no acknowledgement", "attempts to dig failed", action{"dig", dig}, drop(&out.BlockAck{})},
+		{"others do not move", "attempts to watch failed", action{"watch", roam}, drop(&out.EntitySync{})},
+		{"no chat", "attempts to chat failed", action{"chat", chat}, drop(&out.PlayerChat{})},
+		{"no answer to pings", "attempts to ping failed", action{"walk", walk}, drop(&out.Pong{})},
+		{"batch without end", "attempts to settle failed", action{"walk", walk}, drop(&out.BatchEnd{})},
+		{"no inventory", "attempts to settle failed", action{"walk", walk}, drop(&out.Contents{})},
+		{"missing chunk", "attempts to settle failed", action{"walk", walk}, mini.Options{Lose: func(at geom.ChunkPos) bool { return at == geom.ChunkPos{X: 2, Z: -2} }}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			s := against(t, c.options)
+			s.count, s.length, s.radius, s.limit, s.actions = 2, 4*time.Second, 4, 4*time.Second, []action{c.do}
+			r := s.run(t.Context())
+			var page strings.Builder
+			r.print(&page)
+			if err := r.err(); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("err is %v, want %q; the report says\n%s", err, c.want, &page)
+			}
+		})
 	}
 }
 

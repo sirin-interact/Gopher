@@ -21,13 +21,14 @@ type report struct {
 	answers    []time.Duration
 	begin, end time.Time
 	total      client.Stats
+	played     time.Duration // of all bots together
 	losses     map[string]int
 	actions    map[string]*tally
 }
 
 type tally struct {
-	done, refused, failed int
-	reason                error // of the first failure
+	done, refused, idle, failed int
+	reason                      error // of the first failure
 }
 
 func newReport(count int) *report {
@@ -62,8 +63,10 @@ func (r *report) did(action string, err error) {
 		switch {
 		case err == nil:
 			t.done++
-		case errors.Is(err, client.ErrRefused), errors.Is(err, client.ErrInterrupted):
+		case errors.Is(err, client.ErrRefused), errors.Is(err, client.ErrStuck):
 			t.refused++
+		case errors.Is(err, client.ErrInterrupted), errors.Is(err, errIdle):
+			t.idle++
 		default:
 			if t.failed++; t.reason == nil {
 				t.reason = err
@@ -72,8 +75,9 @@ func (r *report) did(action string, err error) {
 	})
 }
 
-func (r *report) add(s client.Stats) {
+func (r *report) add(s client.Stats, played time.Duration) {
 	r.locked(func() {
+		r.played += played
 		r.total.Packets += s.Packets
 		r.total.Bytes += s.Bytes
 		r.total.Chunks += s.Chunks
@@ -87,19 +91,17 @@ func (r *report) print(to io.Writer) {
 	defer r.mu.Unlock()
 	w := tabwriter.NewWriter(to, 0, 0, 2, ' ', 0)
 	defer w.Flush()
-	played := max(r.end.Sub(r.begin), time.Millisecond)
-	fmt.Fprintf(w, "bots\t%d joined of %d, played for %v\n", len(r.joins), r.count, played.Round(time.Second))
+	fmt.Fprintf(w, "bots\t%d joined of %d, played for %v\n", len(r.joins), r.count, r.end.Sub(r.begin).Round(time.Second))
 	fmt.Fprintf(w, "login\t%s\n", spread(r.joins))
 	fmt.Fprintf(w, "round trip\t%s\n", spread(r.answers))
-	if n := float64(len(r.joins)); n > 0 {
-		perBot := n * played.Seconds()
+	if seconds := r.played.Seconds(); seconds > 0 {
 		fmt.Fprintf(w, "received\t%.1f KB/s and %.0f packets/s for each bot, %d chunks and %d entity moves in all\n",
-			float64(r.total.Bytes)/1000/perBot, float64(r.total.Packets)/perBot, r.total.Chunks, r.total.EntityMoves)
+			float64(r.total.Bytes)/1000/seconds, float64(r.total.Packets)/seconds, r.total.Chunks, r.total.EntityMoves)
 	}
 	fmt.Fprintf(w, "corrected\t%d positions\n", r.total.Corrections)
 	for _, name := range slices.Sorted(maps.Keys(r.actions)) {
 		t := r.actions[name]
-		fmt.Fprintf(w, "%s\t%d done, %d refused, %d failed", name, t.done, t.refused, t.failed)
+		fmt.Fprintf(w, "%s\t%d done, %d refused, %d not possible, %d failed", name, t.done, t.refused, t.idle, t.failed)
 		if t.reason != nil {
 			fmt.Fprintf(w, ", the first one: %v", t.reason)
 		}
@@ -119,7 +121,7 @@ func spread(d []time.Duration) string {
 	return fmt.Sprintf("p50 %v, p99 %v, max %v", at(0.5), at(0.99), at(1))
 }
 
-// err is not nil when a bot was lost or an action failed.
+// err is not nil when a bot was lost, an action failed, or the server refused an action every time.
 func (r *report) err() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -134,6 +136,8 @@ func (r *report) err() error {
 	for name, t := range r.actions {
 		if t.failed > 0 {
 			problems = append(problems, fmt.Errorf("%d of %d attempts to %s failed", t.failed, t.done+t.refused+t.failed, name))
+		} else if t.done == 0 && t.refused > 0 {
+			problems = append(problems, fmt.Errorf("the server refused all %d attempts to %s", t.refused, name))
 		}
 	}
 	return errors.Join(problems...)

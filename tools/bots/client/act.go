@@ -11,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/platform/clock"
 	"github.com/sirin-interact/gopher/tools/bots/layout"
 )
 
@@ -93,7 +94,7 @@ func (b *Bot) lookAt(to geom.Vec3) error {
 		return fmt.Errorf("%w: %.1f blocks", ErrReach, away)
 	}
 	a.rot = geom.Rot{Yaw: float32(math.Atan2(-d.X, d.Z) * 180 / math.Pi), Pitch: float32(-math.Atan2(d.Y, flat) * 180 / math.Pi)}
-	b.report()
+	b.reportTurn()
 	return nil
 }
 
@@ -163,6 +164,7 @@ func (b *Bot) abortDigging(d *digging) {
 	_ = b.act(func() error {
 		if b.digging == d {
 			b.digging = nil
+			b.aborted++
 			b.sendDig(abortDig, d.pos, d.face, 0)
 		}
 		return nil
@@ -347,21 +349,23 @@ func (b *Bot) Give(slot int, item key.Key, count int32) error {
 
 // Ping asks the server for an answer and returns how long that took.
 func (b *Bot) Ping(ctx context.Context) (time.Duration, error) {
-	start := time.Now()
-	id := start.UnixNano()
+	p := &ping{sent: clock.Now()}
+	var id int64
 	err := b.act(func() error {
-		b.pings[id] = start
+		b.lastPing++
+		id = b.lastPing
+		b.pings[id] = p
 		b.send("ping_request", func(w *wire.Writer) { w.I64(id) })
 		return nil
 	})
 	if err != nil {
 		return 0, err
 	}
-	var took time.Duration
 	err = b.await(ctx, func() (bool, error) {
-		_, waiting := b.pings[id]
-		took = b.stats.Latency
-		return !waiting, nil
+		if !p.answered && b.pings[id] != p {
+			return false, fmt.Errorf("ping: %w", ErrInterrupted)
+		}
+		return p.answered, nil
 	})
-	return took, err
+	return p.took, err
 }

@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -38,7 +40,7 @@ func TestWalk(t *testing.T) {
 	}
 	if !eventually(func() bool {
 		seen := watcher.Entities()
-		return len(seen) == 1 && seen[0].Type == "minecraft:player" && math.Hypot(seen[0].Pos.X-at.X, seen[0].Pos.Z-at.Z) < 0.01
+		return len(seen) == 1 && seen[0].Type == "minecraft:player" && seen[0].Name == "Walker" && math.Hypot(seen[0].Pos.X-at.X, seen[0].Pos.Z-at.Z) < 0.01
 	}) {
 		t.Errorf("the other bot sees %v, not a player at %v", watcher.Entities(), at)
 	}
@@ -215,6 +217,11 @@ func TestViolations(t *testing.T) {
 		{"answer without ping", "no ping", one(&out.Pong{Time: 5})},
 		{"suggestions without question", "no question", one(&out.Suggestions{ID: 3})},
 		{"command tree", "invalid command tree", one(&out.Commands{Nodes: []out.CommandNode{{Redirect: -1, Children: []int32{1}}, {Kind: 1, Name: "a", Redirect: -1, Children: []int32{1}}}})},
+		{"unknown event", "no event of this version", raw("entity_event", 0, 0, 0, 1, 4)},
+		{"light outside of the world", "light: value out of range", raw("light_update", 0, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0)},
+		{"another name for the bot", `lists the bot as "Alex"`, func(p *mini.Player) {
+			p.Send(&out.PlayerInfo{Mask: 1, Entries: []out.InfoEntry{{ID: p.ID(), Name: "Alex"}}})
+		}},
 		{"unknown player leaves", "is not in the list", one(&out.PlayerInfoRemove{IDs: [][16]byte{{9}}})},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -284,6 +291,137 @@ func TestTeleport(t *testing.T) {
 	<-answers
 	if got := <-answers; got.ID != 2 || got.Pos != (geom.Vec3{X: 8.5, Y: 3, Z: 2.5}) {
 		t.Errorf("answered %+v", got)
+	}
+}
+
+func TestTeleportWhileWalking(t *testing.T) {
+	t.Parallel()
+	b := mustJoin(t, serve(t, mini.Options{Threshold: 256, Command: func(p *mini.Player, _ string) {
+		p.Pos = geom.Vec3{X: -14.5, Y: mini.Ground, Z: 0.5}
+		p.Send(&out.Position{ID: 2, Pos: p.Pos})
+	}}), "Steve")
+	arrived := make(chan error, 1)
+	go func() { arrived <- b.WalkTo(soon(t), 4, 0.5) }()
+	if !eventually(func() bool { return b.Position().X > 3 }) {
+		t.Fatal("the bot does not walk")
+	}
+	if err := b.Command("back"); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-arrived; err != nil {
+		t.Error(err)
+	}
+	if n := b.Stats().Corrections; n != 1 {
+		t.Errorf("%d corrections", n)
+	}
+}
+
+func TestPings(t *testing.T) {
+	b := mustJoin(t, serve(t, mini.Options{Threshold: 256}), "Steve")
+	var pings sync.WaitGroup
+	for range 8 {
+		pings.Go(func() {
+			for range 50 {
+				if took, err := b.Ping(soon(t)); err != nil || took <= 0 {
+					t.Errorf("took %v, %v", took, err)
+					return
+				}
+			}
+		})
+	}
+	pings.Wait()
+}
+
+// TestUnansweredQuestions sends the bot back to the configuration, after which no answer can come any more.
+func TestUnansweredQuestions(t *testing.T) {
+	asked := make(chan bool, 2)
+	o := mini.Options{Threshold: 256, Command: func(p *mini.Player, _ string) { p.Send(&out.Reconfigure{}) }, Drop: func(m out.Message) bool {
+		switch m.(type) {
+		case *out.Pong, *out.Suggestions:
+			asked <- true
+			return true
+		}
+		return false
+	}}
+	b := mustJoin(t, serve(t, o), "Steve")
+	errs := make(chan error, 2)
+	go func() { _, err := b.Ping(soon(t)); errs <- err }()
+	go func() { _, err := b.Complete(soon(t), "/he"); errs <- err }()
+	<-asked
+	<-asked
+	if err := b.Command("again"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := <-errs; !errors.Is(err, client.ErrInterrupted) {
+			t.Errorf("ended with %v", err)
+		}
+	}
+}
+
+func TestAbortedDig(t *testing.T) {
+	b := mustJoin(t, serve(t, mini.Options{Threshold: 256, Survival: true}), "Steve")
+	stone := geom.BlockPos{X: 1, Y: mini.Ground - 1, Z: 1}
+	short, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	if err := b.Dig(short, stone, geom.Up); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+	if _, err := b.Ping(soon(t)); err != nil {
+		t.Error(err)
+	}
+}
+
+// TestWindowStates opens a window on top of the inventory. Each of them counts its own contents.
+func TestWindowStates(t *testing.T) {
+	clicks := make(chan in.Click, 2)
+	o := mini.Options{Threshold: 256, Command: func(p *mini.Player, line string) {
+		p.Send(&out.OpenScreen{Container: 7, Title: text.Plain("x")})
+		p.Send(&out.Contents{State: 5, Items: make([]item.Stack, 46)})
+		p.Send(&out.Contents{Container: 7, State: 900, Items: make([]item.Stack, 63)})
+		if line == "close" {
+			p.Send(&out.CloseScreen{Container: 7})
+		}
+	}, Seen: func(_ *mini.Player, m in.Message) {
+		if m, ok := m.(in.Click); ok {
+			clicks <- m
+		}
+	}}
+	b := mustJoin(t, serve(t, o), "Steve")
+	for _, step := range []struct {
+		command       string
+		window, state int32
+	}{{"open", 7, 900}, {"close", 0, 5}} {
+		if err := b.Command(step.command); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.Ping(soon(t)); err != nil {
+			t.Fatal(err)
+		}
+		if err := b.Click(36, 0, client.Clone); err != nil {
+			t.Fatal(err)
+		}
+		if c := <-clicks; c.Container != step.window || c.State != step.state {
+			t.Errorf("after %s: clicks in window %d with state %d", step.command, c.Container, c.State)
+		}
+	}
+}
+
+func TestSettle(t *testing.T) {
+	hole := geom.ChunkPos{X: -2, Z: 1}
+	join := serve(t, mini.Options{Threshold: 256, Lose: func(at geom.ChunkPos) bool { return at == hole }})
+	b := mustJoin(t, join, "Steve")
+	short, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	if err := b.Settle(short); !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "chunk -2 1 is missing") {
+		t.Errorf("with a hole in the world: %v", err)
+	}
+	near, err := join(client.Options{Name: "Near", View: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := near.Settle(soon(t)); err != nil {
+		t.Errorf("with a hole outside of the view: %v", err)
 	}
 }
 
