@@ -51,6 +51,7 @@ type arena struct {
 	mu        sync.Mutex // taken after the lock of a class
 	spare     bitmap     // slabs without memory
 	committed atomic.Int64
+	starved   atomic.Bool // a class could not grow since the last Reclaim
 }
 
 type slab struct {
@@ -134,6 +135,7 @@ func (a *arena) grow(k uint8) int {
 	defer a.mu.Unlock()
 	s := a.spare.first()
 	if s < 0 || commit(a.address(s), SlabSize) != nil {
+		a.starved.Store(true)
 		return -1
 	}
 	a.spare.unset(s)
@@ -187,7 +189,10 @@ func (a *arena) free(ref uint32) {
 
 // Reclaim makes all freed slots available again. The caller guarantees that nobody reads them any more.
 func (a *arena) Reclaim() {
-	trim := trimPerReclaim
+	trim, keep := trimPerReclaim, 1
+	if a.starved.Swap(false) {
+		keep = 0
+	}
 	for i := range a.classes {
 		c := &a.classes[i]
 		c.mu.Lock()
@@ -206,16 +211,16 @@ func (a *arena) Reclaim() {
 			c.used -= int64(n)
 		}
 		c.held = c.held[:0]
-		trim -= a.trim(c, trim)
+		trim -= a.trim(c, trim, keep)
 		c.mu.Unlock()
 	}
 }
 
-// trim gives empty slabs back to the system, from the top, and keeps one per class.
-func (a *arena) trim(c *class, most int) int {
+// trim gives up to most empty slabs of c back to the system, from the top, unless only keep of them are left.
+func (a *arena) trim(c *class, most, keep int) int {
 	done := 0
-	for w := len(c.slabs.words) - 1; w >= 0 && c.empty > 1 && done < most; w-- {
-		for left := c.slabs.words[w]; left != 0 && c.empty > 1 && done < most; {
+	for w := len(c.slabs.words) - 1; w >= 0 && c.empty > keep && done < most; w-- {
+		for left := c.slabs.words[w]; left != 0 && c.empty > keep && done < most; {
 			b := bits.Len64(left) - 1
 			left &^= 1 << b
 			s := w*64 + b

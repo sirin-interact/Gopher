@@ -149,6 +149,25 @@ func TestFullArena(t *testing.T) {
 	}
 }
 
+func TestIdleSlabsHelpAFullArena(t *testing.T) {
+	a := newArena(t, int64(world.Classes))
+	for class := range world.Classes {
+		a.Free(a.Alloc(class))
+	}
+	a.Reclaim()
+	perSlab := SlabSize / int(slotSizes[world.Slot16])
+	got := 0
+	for range world.Classes {
+		for a.Alloc(world.Slot16) != 0 {
+			got++
+		}
+		a.Reclaim()
+	}
+	if want := int(world.Classes) * perSlab; got != want {
+		t.Fatalf("%d of %d slots", got, want)
+	}
+}
+
 func TestEmptySlabsGoBackInSteps(t *testing.T) {
 	const slabs = 12
 	var reported []int64
