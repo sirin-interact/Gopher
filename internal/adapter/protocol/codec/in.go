@@ -30,6 +30,7 @@ const (
 )
 
 func addServerbound(t *Table) {
+	t.In(774, "accept_teleportation", func(d *Decoder) in.Message { return in.TeleportDone{ID: d.VarInt()} })
 	t.In(777, "accept_teleportation", func(d *Decoder) in.Message {
 		return in.TeleportDone{ID: d.VarInt(), Pos: d.Vec(), Rot: d.Rot()}
 	})
@@ -64,12 +65,15 @@ func addServerbound(t *Table) {
 		return in.Use{Off: d.offHand(), Seq: d.VarInt(), Rot: d.Rot()}
 	})
 	t.In(775, "attack", func(d *Decoder) in.Message { return in.Attack{Entity: d.VarInt()} })
+	t.In(774, "interact", useEntity)
 	t.In(775, "interact", func(d *Decoder) in.Message {
 		m := in.Interact{Entity: d.VarInt(), Off: d.offHand()}
 		m.At.X, m.At.Y, m.At.Z = d.Velocity()
 		m.Sneaking = d.Bool()
 		return m
 	})
+	t.In(774, "swing", func(d *Decoder) in.Message { return in.Swing{Off: d.offHand()} })
+	t.In(777, "swing", nil)
 	t.In(777, "punch", func(*Decoder) in.Message { return in.Swing{} })
 	t.In(774, "set_carried_item", func(d *Decoder) in.Message { return in.HeldSlot{Slot: d.I16()} })
 	t.In(774, "container_click", click)
@@ -81,11 +85,11 @@ func addServerbound(t *Table) {
 		return in.CreativeSlot{Slot: d.I16(), Item: d.Untrusted()}
 	})
 	t.In(774, "rename_item", func(d *Decoder) in.Message { return in.Rename{Name: d.String(maxData)} })
+	t.In(774, "sign_update", func(d *Decoder) in.Message {
+		return in.SignText{Pos: d.Pos(), Front: d.Bool(), Lines: d.signLines()}
+	})
 	t.In(777, "sign_update", func(d *Decoder) in.Message {
-		m := in.SignText{Pos: d.Pos()}
-		for i := range m.Lines {
-			m.Lines[i] = d.String(maxSignLine)
-		}
+		m := in.SignText{Pos: d.Pos(), Lines: d.signLines()}
 		m.Front = d.Choice(2) == 1
 		return m
 	})
@@ -186,6 +190,36 @@ func moved(d *Decoder, m in.Move) in.Message {
 	flags := d.U8()
 	m.OnGround, m.Bumped = flags&1 != 0, flags&2 != 0
 	return m
+}
+
+// useEntity ignores clicks without a place: clients of 1.21.11 send them right behind the same click with its place.
+func useEntity(d *Decoder) in.Message {
+	const click, hit, clickAt = 0, 1, 2
+	m := in.Interact{Entity: d.VarInt()}
+	action := d.VarInt()
+	switch action {
+	case click:
+	case hit:
+		d.Bool()
+		return in.Attack{Entity: m.Entity}
+	case clickAt:
+		m.At.X, m.At.Y, m.At.Z = float64(d.Finite32()), float64(d.Finite32()), float64(d.Finite32())
+	default:
+		d.Fail(ErrOrdinal)
+		return nil
+	}
+	m.Off, m.Sneaking = d.offHand(), d.Bool()
+	if action == click {
+		return in.Ignored{Name: "interact"}
+	}
+	return m
+}
+
+func (d *Decoder) signLines() (lines [4]string) {
+	for i := range lines {
+		lines[i] = d.String(maxSignLine)
+	}
+	return lines
 }
 
 func (d *Decoder) offHand() bool { return d.Choice(2) == 1 }
