@@ -31,7 +31,6 @@ type Plan struct {
 func WithoutPlugins(limit int64) Plan { return Plan{Core: limit - reserve(limit)} }
 
 // WithPlugins honours the heap size in flags unless it starves the core; then it is cut, or only warned about with keepHeap.
-// The JVM lets _JAVA_OPTIONS override its command line, so its contents belong at the end of flags.
 func WithPlugins(limit int64, flags []string, keepHeap bool) Plan {
 	asked, by := askedHeap(limit, flags)
 	p := Plan{Heap: asked, Flags: flags}

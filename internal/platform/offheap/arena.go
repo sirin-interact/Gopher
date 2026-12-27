@@ -17,18 +17,16 @@ const (
 	MaxLimit = 1<<32*unitSize - SlabSize
 
 	unitSize       = 64
-	trimPerReclaim = 4 // giving a slab back takes the system up to a few hundred microseconds
+	trimPerReclaim = 4 // the system needs about 0.1 ms to take a slab back
 )
 
 // slotSizes is indexed by class and matches the classes of domain/world.
 var slotSizes = [...]uintptr{1088, 2112, 5120, 8192, 2048, 128}
 
-// Arena hands out slots of fixed sizes. C and R are the class and reference types of the caller.
-// A reference is the byte offset from Base divided by 64. The first slab stays unmapped, so using reference 0 faults.
+// Arena hands out slots of fixed sizes. A reference is the byte offset from Base divided by 64 and never 0.
 type Arena[C ~uint8, R ~uint32] struct{ arena }
 
-// New reserves address space for limit bytes of slots. resized may be nil; it is told how much memory the
-// arena holds after every change and must not call the arena.
+// New reserves addresses for limit bytes. resized may be nil; it is told every change of committed memory and must not call the arena.
 func New[C ~uint8, R ~uint32](limit int64, resized func(committed int64)) (*Arena[C, R], error) {
 	a := &Arena[C, R]{}
 	if err := a.open(limit, resized); err != nil {
@@ -81,7 +79,7 @@ func (a *arena) open(limit int64, resized func(int64)) error {
 	if limit < SlabSize || limit > MaxLimit {
 		return fmt.Errorf("offheap: limit of %d bytes is not between %d and %d", limit, SlabSize, int64(MaxLimit))
 	}
-	count := int(limit/SlabSize) + 1
+	count := int(limit/SlabSize) + 1 // slab 0 never gets memory, so using reference 0 faults
 	base, err := reserve(uintptr(count) * SlabSize)
 	if err != nil {
 		return fmt.Errorf("offheap: reserve %d bytes: %w", limit, err)

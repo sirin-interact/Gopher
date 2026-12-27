@@ -28,8 +28,7 @@ func (j *job) before(k *job) bool {
 	return j.prio > k.prio || j.prio == k.prio && j.seq < k.seq
 }
 
-// JobPool is the Background of the server. Jobs with a higher prio go first, equal ones in the order they came.
-// A job that calls slice lets more urgent jobs run right there, so it must not hold a lock while it does.
+// JobPool is the Background of the server. A higher prio goes first; slice runs more urgent jobs in place, so do not hold a lock across it.
 type JobPool struct {
 	mu     sync.Mutex
 	work   sync.Cond

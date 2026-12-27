@@ -77,8 +77,7 @@ type Output struct {
 	now     func() time.Time
 }
 
-// Open starts logging to console and to latest.log in dir, or only to the console when dir is empty.
-// A latest.log from an earlier run is compressed in the background.
+// Open logs to console and to latest.log in dir, or only to the console when dir is empty.
 func Open(dir string, console io.Writer, colour bool) (*Output, error) {
 	return open(dir, console, colour, time.Now)
 }
