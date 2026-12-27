@@ -1,0 +1,87 @@
+package store
+
+import (
+	"path/filepath"
+
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+)
+
+// NewWorld describes a world that does not exist yet.
+type NewWorld struct {
+	Seed       int64
+	GameType   int32
+	Difficulty uint8
+	Hardcore   bool
+	Structures bool
+	BonusChest bool
+	// Dimensions holds the type and the generator of every dimension, as in world_gen_settings. Without it terrain is normal.
+	Dimensions *nbt.Compound
+	DataPacks  []string // enabled besides vanilla
+}
+
+// levelFormat is the version of level.dat itself, unchanged since 2012.
+const levelFormat = 19133
+
+// versionHistory is the data version from which on level.dat lists the versions that saved it.
+const versionHistory = 5006
+
+func normalTerrain() *nbt.Compound {
+	dims := nbt.NewCompound()
+	for _, d := range []struct {
+		dim, kind key.Key
+		settings  string
+		biomes    *nbt.Compound
+	}{
+		{overworld, overworld, "minecraft:overworld", nbt.NewCompound().Put("type", "minecraft:multi_noise").Put("preset", "minecraft:overworld")},
+		{nether, nether, "minecraft:nether", nbt.NewCompound().Put("type", "minecraft:multi_noise").Put("preset", "minecraft:nether")},
+		{end, end, "minecraft:end", nbt.NewCompound().Put("type", "minecraft:the_end")},
+	} {
+		generator := nbt.NewCompound().Put("type", "minecraft:noise").Put("settings", d.settings).Put("biome_source", d.biomes)
+		dims.Put(string(d.dim), nbt.NewCompound().Put("type", string(d.kind)).Put("generator", generator))
+	}
+	return dims
+}
+
+// create writes a new world in the layout of Paper. level.dat comes last, so an interrupted start begins again.
+func (l *Level) create() error {
+	w := l.o.New
+	dims := w.Dimensions
+	if dims == nil {
+		dims = normalTerrain()
+	}
+	settings := nbt.NewCompound().Put("seed", w.Seed).Put("dimensions", dims.Clone())
+	settings.PutBool("generate_structures", w.Structures).PutBool("bonus_chest", w.BonusChest)
+
+	packs := nbt.NewList(nbt.String, "vanilla")
+	for _, name := range w.DataPacks {
+		packs.Append(name)
+	}
+	data := nbt.NewCompound().Put("version", int32(levelFormat)).Put("LevelName", filepath.Base(l.o.Dir))
+	data.Put("GameType", w.GameType).PutBool("allowCommands", false).PutBool("initialized", false)
+	data.PutBool("WasModded", true).Put("ServerBrands", nbt.NewList(nbt.String, "Gopher"))
+	data.Put("DataPacks", nbt.NewCompound().Put("Enabled", packs).Put("Disabled", nbt.NewList(nbt.String)))
+	if l.version >= versionHistory {
+		data.Put("version_history", nbt.NewList(nbt.Int, l.version))
+	}
+	info := &port.LevelInfo{Difficulty: w.Difficulty, Hardcore: w.Hardcore, Raw: data}
+	if l.layout.old {
+		intoLevel(data, genSettings, settings)
+		data.Put("DayTime", int64(0)).PutBool("DifficultyLocked", false)
+	} else {
+		for name := range dims.All() {
+			if err := l.putSaved(key.Key(name), genSettings, settings); err != nil {
+				return err
+			}
+			if err := l.saveOverrides(key.Key(name), info); err != nil {
+				return err
+			}
+			if _, err := l.worldID(key.Key(name)); err != nil {
+				return err
+			}
+		}
+	}
+	l.describe(data, info)
+	return l.writeLevel(l.o.Dir, data)
+}
