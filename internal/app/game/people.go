@@ -1,0 +1,265 @@
+package game
+
+import (
+	"errors"
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/container"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/session"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/command"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+const (
+	enderSlots   = 27
+	playerStep   = 0.6
+	touchMargin  = 1e-5
+	nearby       = 0.0625 // blocks around a player that keep it from floating
+	below        = 0.55
+	keyboardDown = 32 // in.Input.Flags of the key for sneaking
+)
+
+// person is a player with everything that belongs to it. It is what windows know of the player.
+type person struct {
+	game    *Game
+	body    *entities.Player
+	session *session.Player // nil until the player is in the world
+	screen  *container.Screen
+	digging digging
+}
+
+func (p *person) Send(m out.Message) {
+	if p.session != nil {
+		p.session.Viewer().Send(m)
+	}
+}
+
+func (p *person) Drop(x item.Stack)         { p.game.entities.Throw(p.body, x) }
+func (p *person) Held() int                 { return p.body.Held }
+func (p *person) Creative() bool            { return p.body.Abilities.Instabuild }
+func (p *person) Spectator() bool           { return p.body.Mode == entities.Spectator }
+func (p *person) Levels() int32             { return p.body.XP.Level }
+func (p *person) AddLevels(n int32)         { p.game.entities.AddLevels(p.body, n) }
+func (p *person) Rand() enchant.Rand        { return p.game.rand }
+func (p *person) EnchantSeed() int32        { return p.body.XP.Seed }
+func (p *person) SetEnchantSeed(seed int32) { p.body.XP.Seed = seed }
+func (p *person) alive() bool               { return p.body.Removed == entity.Alive && !p.body.Dead() }
+func (p *person) Reward(points int32) {
+	p.game.entities.Award(p.session.Level(), p.body.Body.Pos, points)
+}
+func (g *Game) personOf(e *entity.Entity) *person { return g.byBody[e.ID] }
+
+// bodies owns the entities of players for the sessions.
+type bodies struct{ *Game }
+
+func (g bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, error) {
+	if saved != nil && g.opt.ForceMode {
+		saved.Put("playerGameType", int32(g.opt.Mode))
+	}
+	carried := inventory.New(g.items, inventory.PlayerSize)
+	body := g.entities.NewPlayer(who.ID, who.Name, carried, entities.Mode(g.opt.Mode))
+	body.Ender = inventory.New(g.items, enderSlots)
+	p := &person{game: g.Game, body: body}
+	body.Client, p.screen = p, container.NewScreen(g.book, p, carried, nil)
+	var at entities.Place
+	if saved != nil {
+		at = g.entities.LoadPlayer(body, saved)
+	}
+	if at.Level == nil {
+		if g.main().level == nil {
+			return session.Avatar{}, errors.New("no world is open")
+		}
+		at = g.start()
+	}
+	g.byBody[body.ID] = p
+	a := session.Avatar{Body: body.Entity, At: session.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot}, Mode: int8(body.Mode), Previous: int8(body.Previous)}
+	if d := body.LastDeath; d != nil {
+		a.Death = &out.Death{World: d.Dim, Pos: d.Pos}
+	}
+	return a, nil
+}
+
+// start is a place at the spawn of the world.
+func (g *Game) start() entities.Place {
+	l, info := g.main().level, g.levels.info
+	return entities.Place{Level: l, Pos: g.entities.FindSpawn(l, info.Spawn), Rot: info.SpawnRot}
+}
+
+// Save returns the data of a player. Of somebody who leaves it also has what was on the cursor and in the crafting grid.
+func (g bodies) Save(e *entity.Entity) *nbt.Compound {
+	p := g.personOf(e)
+	if p.session != nil && p.session.Gone() {
+		p.screen.Close(container.Disconnected)
+	}
+	return g.entities.SavePlayer(p.body)
+}
+
+func (g bodies) Join(e *entity.Entity, at session.Place) {
+	p := g.personOf(e)
+	p.session = g.sessions.Of(e.ID)
+	g.entities.Join(p.body, entities.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot})
+	g.entities.Refresh(p.body)
+	g.people = append(g.people, p)
+	g.listOnline()
+	if tell := g.opt.Joined; tell != nil {
+		tell(p.session.Profile())
+	}
+}
+
+func (g bodies) Move(e *entity.Entity, to session.Place) {
+	g.entities.Move(e, entities.Place{Level: to.Level, Pos: to.Pos, Rot: to.Rot})
+}
+
+func (g bodies) Leave(e *entity.Entity) {
+	p := g.personOf(e)
+	g.entities.Leave(p.body)
+	delete(g.byBody, e.ID)
+	g.people = slices.DeleteFunc(g.people, func(o *person) bool { return o == p })
+	g.listOnline()
+}
+
+func (g bodies) Look(e *entity.Entity, r geom.Rot) { g.entities.Look(e, r) }
+
+func (g bodies) Walk(e *entity.Entity, to geom.Vec3, ground bool) bool {
+	return g.entities.Walk(g.personOf(e).body, to, ground)
+}
+
+func (g *Game) stanceOf(p *person) entity.Stance {
+	boots := p.body.Inventory.Get(inventory.Feet)
+	return entity.Stance{Fallen: p.body.Fallen, Sinks: p.body.Body.Pose == g.entities.Types.Pose("crouching"),
+		Snow: !boots.Empty() && boots.Item == g.items.Item("minecraft:leather_boots")}
+}
+
+func (g bodies) Step(l *tick.Level, e *entity.Entity, by geom.Vec3) session.Step {
+	space, stance, body := g.land(l).space, g.stanceOf(g.personOf(e)), &e.Body
+	got, loaded := space.Slide(body.Box(), by, playerStep, body.OnGround, stance)
+	if !loaded {
+		return session.Step{}
+	}
+	end := geom.Vec3{X: body.Pos.X + by.X, Y: body.Pos.Y + by.Y, Z: body.Pos.Z + by.Z}
+	before := entity.Grow(body.Box(), -touchMargin, -touchMargin, -touchMargin)
+	after := entity.Grow(body.Size.At(end), -touchMargin, -touchMargin, -touchMargin)
+	return session.Step{Got: got, Loaded: true, Stuck: space.Stuck(before, stance), Blocked: space.Stuck(after, stance) && entersBlock(space, before, after)}
+}
+
+// entersBlock reports whether a block is in the way after a step that was not before it.
+func entersBlock(space *entity.Space, before, after geom.AABB) bool {
+	from, to := command.BlockAt(after.Min), command.BlockAt(after.Max)
+	for y := from.Y - 1; y <= to.Y; y++ { // fences are higher than their block
+		for z := from.Z; z <= to.Z; z++ {
+			for x := from.X; x <= to.X; x++ {
+				if p := (geom.BlockPos{X: x, Y: y, Z: z}); space.Touches(after, p) && !space.Touches(before, p) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func (g bodies) Floats(l *tick.Level, e *entity.Entity) bool {
+	if p := g.personOf(e); p.body.Abilities.MayFly || p.body.Vehicle != 0 {
+		return true
+	}
+	around := entity.Grow(e.Body.Box(), nearby, nearby, nearby)
+	from, to := command.BlockAt(geom.Vec3{X: around.Min.X, Y: around.Min.Y - below, Z: around.Min.Z}), command.BlockAt(around.Max)
+	for y := from.Y; y <= to.Y; y++ {
+		for z := from.Z; z <= to.Z; z++ {
+			for x := from.X; x <= to.X; x++ {
+				if s, ok := l.Blocks.Get(geom.BlockPos{X: x, Y: y, Z: z}); !ok || g.data.States[s].Flags&registry.Air == 0 {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// Own begins with what the client forgets when it enters a level: the open window.
+func (g bodies) Own(e *entity.Entity, dst []out.Message) []out.Message {
+	p := g.personOf(e)
+	p.screen.Close(container.Teleported)
+	p.screen.Resend()
+	g.entities.Refresh(p.body)
+	return append(dst, p.body.Abilities.Message(), &out.HeldSlot{Slot: int32(p.body.Held)})
+}
+
+func (g bodies) Configure(e *entity.Entity, s in.Settings) {
+	g.entities.SetLook(g.personOf(e).body, s.SkinParts, s.LeftHanded)
+}
+
+// turnPeople runs at the end of the simulation, so that clients hear of everything that changed in this tick.
+func (g *Game) turnPeople(t *tick.Tick) {
+	for _, p := range g.people {
+		g.finishDigging(p, t.Number)
+		p.screen.Sync()
+	}
+}
+
+// handle registers who carries out what clients ask for.
+func (g *Game) handle() {
+	on(g, func(p *person, m in.HeldSlot) { g.entities.Select(p.body, int(m.Slot)) })
+	on(g, func(p *person, m in.Click) { p.screen.Click(m) })
+	on(g, func(p *person, m in.CloseContainer) { p.screen.Closed(m) })
+	on(g, func(p *person, m in.ContainerButton) { p.screen.Button(m) })
+	on(g, func(p *person, m in.CreativeSlot) { p.screen.Creative(m) })
+	on(g, func(p *person, m in.Rename) { p.screen.Rename(m) })
+	on(g, func(p *person, m in.Trade) { p.screen.ChooseOffer(m) })
+	on(g, func(p *person, m in.Beacon) { p.screen.ChooseEffects(m) })
+	on(g, func(p *person, m in.Abilities) { g.entities.SetFlying(p.body, m.Flying) })
+	on(g, func(p *person, m in.Input) { g.entities.SetSneaking(p.body, m.Flags&keyboardDown != 0) })
+	on(g, func(p *person, m in.Command) {
+		if m.Action == in.StartSprint || m.Action == in.StopSprint {
+			g.entities.SetSprinting(p.body, m.Action == in.StartSprint)
+		}
+	})
+	on(g, func(p *person, m in.Swing) {
+		code := out.SwingMain
+		if m.Off {
+			code = out.SwingOff
+		}
+		g.publisher.Entity(p.body.Entity, &out.Animation{ID: int32(p.body.ID), Code: code}, false)
+	})
+	on(g, g.dig)
+	on(g, g.place)
+	session.Handle(g.sessions, func(s *session.Player, _ in.Respawn) { g.respawn(g.personOf(s.Body())) })
+}
+
+// on registers what somebody who is alive can do.
+func on[M in.Message](g *Game, f func(*person, M)) {
+	session.Handle(g.sessions, func(s *session.Player, m M) {
+		if p := g.personOf(s.Body()); p.alive() {
+			f(p, m)
+		}
+	})
+}
+
+func (g *Game) respawn(p *person) {
+	if !p.body.Dead() {
+		return
+	}
+	p.screen.Close(container.Died)
+	to := g.start()
+	if home := p.body.Home; home != nil {
+		for _, l := range g.lands {
+			if l.dim.Key == home.Dim {
+				at := geom.Vec3{X: float64(home.Pos.X) + 0.5, Y: float64(home.Pos.Y), Z: float64(home.Pos.Z) + 0.5}
+				to = entities.Place{Level: l.level, Pos: at, Rot: home.Rot}
+			}
+		}
+	}
+	if at, ok := g.entities.Respawn(p.body, to); ok {
+		p.session.Respawn(session.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot}, 0)
+	}
+}

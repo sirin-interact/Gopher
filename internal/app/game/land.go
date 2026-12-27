@@ -1,0 +1,341 @@
+package game
+
+import (
+	"math"
+
+	"github.com/sirin-interact/gopher/internal/app/cmds"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+const (
+	ruleRegistry  = "minecraft:game_rule"
+	clockRegistry = "minecraft:world_clock"
+)
+
+// land is what a dimension has besides its chunks and entities.
+type land struct {
+	dim       *world.Dimension
+	level     *tick.Level // nil until the chunk service has opened it
+	space     *entity.Space
+	generator *nbt.Compound
+
+	rules    []int32       // by registry id
+	ruleData *nbt.Compound // as it was read, with what this version does not know
+	border   cmds.Border
+	wallData *nbt.Compound
+	sky      sky
+}
+
+func (g *Game) landOf(d *world.Dimension) *land {
+	for _, l := range g.lands {
+		if l.dim == d {
+			return l
+		}
+	}
+	return nil
+}
+
+func (g *Game) land(l *tick.Level) *land { return g.lands[l.Index] }
+
+// main is where players begin.
+func (g *Game) main() *land { return g.lands[0] }
+
+func (l *land) load(s *levels, g *Game) (err error) {
+	if l.ruleData, err = s.Saved(l.dim, rulesData); err != nil {
+		return err
+	}
+	l.rules = make([]int32, len(g.data.GameRules))
+	for id := range l.rules {
+		l.rules[id] = g.data.GameRules[id].Default
+		if v, ok := l.ruleData.Int32(string(g.ruleName(registry.ID(id)))); ok {
+			l.rules[id] = v
+		}
+	}
+	if l.wallData, err = s.Saved(l.dim, borderData); err != nil {
+		return err
+	}
+	l.loadBorder()
+	if l.sky.open = l.dim.SkyLight && l.dim.Key != theEnd; !l.sky.open {
+		return nil
+	}
+	weather, err := s.Saved(l.dim, weatherData)
+	l.sky.load(weather)
+	return err
+}
+
+func (g *Game) ruleName(id registry.ID) key.Key { return g.data.Reg[ruleRegistry].Key(id) }
+
+func (l *land) saveRules(d *registry.Data) *nbt.Compound {
+	c := l.ruleData.Clone()
+	if c == nil {
+		c = nbt.NewCompound()
+	}
+	for id, v := range l.rules {
+		r, name := &d.GameRules[id], string(d.Reg[ruleRegistry].Key(registry.ID(id)))
+		switch {
+		case r.Hidden:
+		case r.Switch:
+			c.PutBool(name, v != 0)
+		default:
+			c.Put(name, v)
+		}
+	}
+	return c
+}
+
+// rules answers what the game rules and the difficulty are.
+type rules struct{ *Game }
+
+func (r rules) Rule(l *tick.Level, name key.Key) int32 {
+	id := r.data.ID(ruleRegistry, name)
+	if id == registry.None || int(id) >= len(r.data.GameRules) {
+		return 0
+	}
+	return r.land(l).rules[id]
+}
+
+func (r rules) Difficulty(*tick.Level) uint8 { return r.levels.info.Difficulty }
+
+func (r rules) SetDifficulty(d uint8) { r.levels.info.Difficulty = d }
+
+func (r rules) Rules() []cmds.Rule {
+	var list []cmds.Rule
+	for id, d := range r.data.GameRules {
+		if !d.Hidden {
+			list = append(list, cmds.Rule{Name: r.ruleName(registry.ID(id)), Switch: d.Switch, Min: d.Min, Max: d.Max})
+		}
+	}
+	return list
+}
+
+// Game events of out.Event and the codes of out.EntityStatus that follow game rules.
+const (
+	eventRain            = 1
+	eventNoRain          = 2
+	eventRainLevel       = 7
+	eventThunderLevel    = 8
+	eventInstantRespawn  = 11
+	eventLimitedCrafting = 12
+)
+
+// SetRule also tells the clients what they have to know.
+func (r rules) SetRule(l *tick.Level, name key.Key, value int32) {
+	id := r.data.ID(ruleRegistry, name)
+	if id == registry.None || int(id) >= len(r.data.GameRules) {
+		return
+	}
+	r.land(l).rules[id] = value
+	switch name {
+	case "minecraft:advance_time":
+		r.publisher.Everyone(r.allClocks())
+	case "minecraft:immediate_respawn":
+		r.publisher.Everywhere(l, &out.Event{Code: eventInstantRespawn, Value: float32(value)})
+	case "minecraft:limited_crafting":
+		r.publisher.Everywhere(l, &out.Event{Code: eventLimitedCrafting, Value: float32(value)})
+	case "minecraft:reduced_debug_info":
+		event := "FULL_DEBUG_INFO"
+		if value != 0 {
+			event = "REDUCED_DEBUG_INFO"
+		}
+		if code, err := r.data.EntityEvent(event); err == nil {
+			for _, p := range r.people {
+				if p.session.Level() == l {
+					p.Send(&out.EntityStatus{ID: int32(p.body.ID), Code: code})
+				}
+			}
+		}
+	}
+}
+
+func (r rules) on(l *tick.Level, name key.Key) bool { return r.Rule(l, name) != 0 }
+
+const (
+	largestBorder = 59999968
+	borderLimit   = 29999984 // where clients stop drawing one
+)
+
+func number(c *nbt.Compound, name string, usual float64) float64 {
+	if v, ok := c.Float64(name); ok {
+		return v
+	}
+	return usual
+}
+
+func (l *land) loadBorder() {
+	c, b := l.wallData, &l.border
+	b.X, b.Z, b.Size = number(c, "center_x", 0), number(c, "center_z", 0), number(c, "size", largestBorder)
+	b.Target, b.Ticks = number(c, "lerp_target", b.Size), int64(number(c, "lerp_time", 0))
+	b.Damage, b.Buffer = number(c, "damage_per_block", 0.2), number(c, "safe_zone", 5)
+	b.Warn, b.WarnTicks = int32(number(c, "warning_blocks", 5)), int32(number(c, "warning_time", 300))
+}
+
+func (l *land) saveBorder() *nbt.Compound {
+	c, b := l.wallData.Clone(), &l.border
+	if c == nil {
+		c = nbt.NewCompound()
+	}
+	c.Put("center_x", b.X).Put("center_z", b.Z).Put("size", b.Size).Put("lerp_target", b.Target).Put("lerp_time", b.Ticks)
+	c.Put("damage_per_block", b.Damage).Put("safe_zone", b.Buffer).Put("warning_blocks", b.Warn).Put("warning_time", b.WarnTicks)
+	return c
+}
+
+func (l *land) wall() *out.Border {
+	b := &l.border
+	return &out.Border{X: b.X, Z: b.Z, From: b.Size, To: b.Target, Millis: b.Ticks, MaxSize: borderLimit, Warn: b.Warn, WarnTime: b.WarnTicks}
+}
+
+func (l *land) turnBorder() {
+	b := &l.border
+	if b.Ticks <= 0 {
+		return
+	}
+	b.Size += (b.Target - b.Size) / float64(b.Ticks)
+	if b.Ticks--; b.Ticks == 0 {
+		b.Size = b.Target
+	}
+}
+
+type borders struct{ *Game }
+
+func (b borders) Border(l *tick.Level) cmds.Border { return b.land(l).border }
+
+func (b borders) SetBorder(l *tick.Level, to cmds.Border) {
+	if to.Ticks <= 0 {
+		to.Target = to.Size
+	}
+	b.land(l).border = to
+	b.publisher.Everywhere(l, b.land(l).wall())
+}
+
+// clock is a world clock, which day and night follow.
+type clock struct {
+	cmds.Clock
+	partial float32
+	raw     *nbt.Compound
+}
+
+func (g *Game) loadClocks(saved *nbt.Compound) {
+	r := g.data.Reg[clockRegistry]
+	if r == nil {
+		return
+	}
+	g.clocks = make([]clock, len(r.Keys))
+	for id := range g.clocks {
+		c := &g.clocks[id]
+		c.raw, _ = saved.Compound(string(r.Keys[id]))
+		c.Ticks, _ = c.raw.Int64("total_ticks")
+		c.Rate, c.partial = float32(number(c.raw, "rate", 1)), float32(number(c.raw, "partial_tick", 0))
+		c.Paused, _ = c.raw.Bool("paused")
+	}
+}
+
+func (g *Game) saveClocks() *nbt.Compound {
+	all := nbt.NewCompound()
+	for id, c := range g.clocks {
+		one := c.raw.Clone()
+		if one == nil {
+			one = nbt.NewCompound()
+		}
+		one.Put("total_ticks", c.Ticks).Put("rate", c.Rate).Put("partial_tick", c.partial).PutBool("paused", c.Paused)
+		all.Put(string(g.data.Reg[clockRegistry].Keys[id]), one)
+	}
+	return all
+}
+
+const heartbeat = 20 // ticks between two messages with the time
+
+func (g *Game) turnClocks() {
+	if (rules{g}).on(g.main().level, "minecraft:advance_time") {
+		for i := range g.clocks {
+			if c := &g.clocks[i]; !c.Paused {
+				c.partial += c.Rate
+				whole := math.Floor(float64(c.partial))
+				c.Ticks += int64(whole)
+				c.partial -= float32(whole)
+			}
+		}
+	}
+	if now := g.levels.info.GameTime; now%heartbeat == 0 {
+		g.publisher.Everyone(&out.Time{Game: now})
+	}
+}
+
+func (g *Game) clockMessage(id int) out.Clock {
+	c := &g.clocks[id]
+	m := out.Clock{ID: registry.ID(id), Ticks: c.Ticks, Partial: c.partial, Rate: c.Rate}
+	if c.Paused || !(rules{g}).on(g.main().level, "minecraft:advance_time") {
+		m.Rate = 0
+	}
+	return m
+}
+
+func (g *Game) allClocks() *out.Time {
+	m := &out.Time{Game: g.levels.info.GameTime}
+	for id := range g.clocks {
+		m.Clocks = append(m.Clocks, g.clockMessage(id))
+	}
+	return m
+}
+
+type timepiece struct{ *Game }
+
+func (t timepiece) GameTime(*tick.Level) int64 { return t.levels.info.GameTime }
+
+func (t timepiece) Clock(id registry.ID) cmds.Clock { return t.clocks[id].Clock }
+
+func (t timepiece) SetClock(id registry.ID, to cmds.Clock) {
+	c := &t.clocks[id]
+	if to.Ticks != c.Ticks {
+		c.partial = 0
+	}
+	c.Clock = to
+	t.publisher.Everyone(&out.Time{Game: t.levels.info.GameTime, Clocks: []out.Clock{t.clockMessage(int(id))}})
+}
+
+// turnSky moves on what changes by itself.
+func (g *Game) turnSky(t *tick.Tick) {
+	g.now = t.Number
+	if len(g.lands) == 0 || g.main().level == nil {
+		return
+	}
+	g.turnClocks()
+	for _, l := range g.lands {
+		l.turnBorder()
+		if l.sky.open {
+			g.turnWeather(l)
+		}
+	}
+}
+
+// scenery describes levels to the clients that enter them.
+type scenery struct{ *Game }
+
+func (s scenery) Login(l *tick.Level) out.Login {
+	r, place := rules{s.Game}, s.land(l)
+	kind, _ := generatorOf(place.generator)
+	m := out.Login{
+		Hardcore: s.levels.info.Hardcore, ReducedDebug: r.on(l, "minecraft:reduced_debug_info"),
+		DeathScreen: !r.on(l, "minecraft:immediate_respawn"), Crafting: r.on(l, "minecraft:limited_crafting"),
+		Spawn: out.Spawn{Dimension: l.Dim.Type, World: l.Dim.Key, Flat: kind == "minecraft:flat", SeaLevel: s.seaLevel(place)},
+	}
+	for _, other := range s.lands {
+		m.Worlds = append(m.Worlds, other.dim.Key)
+	}
+	return m
+}
+
+func (s scenery) Scene(l *tick.Level, dst []out.Message) []out.Message {
+	place := s.land(l)
+	dst = append(dst, place.wall(), s.allClocks(), s.spawnMessage())
+	return place.sky.messages(dst)
+}
+
+func (g *Game) spawnMessage() *out.SpawnPoint {
+	return &out.SpawnPoint{World: g.main().dim.Key, Pos: g.levels.info.Spawn, Rot: g.levels.info.SpawnRot}
+}
