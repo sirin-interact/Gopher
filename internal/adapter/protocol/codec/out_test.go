@@ -255,6 +255,7 @@ func TestInvalidMessages(t *testing.T) {
 		"missing light":       &out.Light{GlowMask: []uint64{0, 3}, Glow: [][]byte{make([]byte, lightSize)}},
 		"particle state":      &out.Particles{Type: 21, Options: registry.State(1)},
 		"particle item":       &out.Particles{Type: 1, Options: item.Stack{Item: 1, Count: 1}},
+		"particle of air":     &out.Particles{Type: 58, Options: item.Stack{Count: 1}},
 		"random metadata":     &out.EntityData{Type: 103, Fields: []out.Field{{Index: 20}}},
 		"profile properties":  &out.PlayerInfo{Mask: 1, Entries: []out.InfoEntry{{Properties: make([]out.Property, 17)}}},
 		"attributes":          &out.Attributes{Values: make([]out.Attribute, 129)},

@@ -157,8 +157,8 @@ func TestBrokenPersistentValues(t *testing.T) {
 		"damage":                {`"five"`},
 		"rarity":                {`"legendary"`, "1"},
 		"enchantments":          {`{sharpness:"high"}`, "{nonsense:1}", "{sharpness:256}", "[]"},
-		"use_remainder":         {`{count:2}`, `{id:"nonsense"}`, `{id:"stone",components:{nonsense:1}}`, "7"},
-		"container":             {`[{slot:256,item:{id:"stone"}}]`, `[{slot:0}]`, "{}"},
+		"use_remainder":         {`{count:2}`, `{id:"nonsense"}`, `{id:"stone",components:{nonsense:1}}`, "7", `{id:"air"}`, `{id:"stone",count:0}`},
+		"container":             {`[{slot:256,item:{id:"stone"}}]`, `[{slot:0}]`, "{}", `[{slot:0,item:{id:"stone",count:-1}}]`},
 		"custom_name":           {"5"},
 		"food":                  {"{nutrition:1}"},
 		"trim":                  {"{}"},
@@ -182,6 +182,16 @@ func TestBrokenPersistentValues(t *testing.T) {
 			if b, err := encoded(c, func(e *Encoder) { shapeOf(t, c, component).Write(e, v) }); err == nil {
 				t.Errorf("%s accepted %s as %x", component, text, b)
 			}
+		}
+	}
+}
+
+func TestErrorsAreShort(t *testing.T) {
+	c := small(t)
+	for _, v := range []any{strings.Repeat("x", 1<<16), make([]byte, 1<<16), make([]int64, 1<<16), nbt.NewList(nbt.Byte, slices.Repeat([]any{int8(1)}, 1<<16)...)} {
+		_, err := encoded(c, func(e *Encoder) { shapeOf(t, c, "damage").Write(e, v) })
+		if n := len(fmt.Sprint(err)); err == nil || n > 200 {
+			t.Errorf("%T: an error of %d bytes", v, n)
 		}
 	}
 }

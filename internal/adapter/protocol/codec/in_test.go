@@ -176,10 +176,12 @@ func TestInvalidPackets(t *testing.T) {
 		"negative item":       {"39 0024 01 ffffffff0f 00 00", ErrID},
 		"unknown component":   {"39 0024 01 01 01 00 7b 00", ErrID},
 		"repeated component":  {"39 0024 01 01 02 00 03 01 05 03 01 05", nil},
+		"set and removed":     {"39 0024 01 01 01 01 03 01 05 03", nil},
 		"too many hashes":     {"12 00 00 0000 00 00 00 01 01 01 8102" + strings.Repeat("0000000000", 257) + "00", wire.ErrTooLong},
 		"long chat":           {"09 8102" + strings.Repeat("61", 257) + strings.Repeat("00", 22), wire.ErrTooLong},
 		"bad channel":         {"16 03 41 3a 62", ErrKey},
 		"large payload":       {"16 03613a62" + strings.Repeat("00", 32768), nil},
+		"large brand":         {"16 0f6d696e6563726166743a6272616e64" + strings.Repeat("00", 3*32767+4), nil},
 		"click action length": {"44 03613a62 02 00 00", nil},
 		"nbt bomb":            {"44 03613a62 808002" + "0a" + strings.Repeat("0a0000", 600), nbt.ErrDepth},
 	} {
@@ -288,6 +290,7 @@ func TestCreativeItemsAreChecked(t *testing.T) {
 		"lore":                 "0100",
 		"enchantable":          "00",
 		"damage_resistant":     "00" + "03613a62",
+		"bundle_contents":      "01" + "01010101" + "0305" + "03",
 		"tool":                 "0100" + "03613a62" + "0000" + "3f800000" + "01" + "01",
 	} {
 		if slot := creative(t, c, component, unhex(t, value)); slot.Item.Patch != nil {
@@ -320,6 +323,12 @@ func TestGoldenComponentsFromClients(t *testing.T) {
 				t.Errorf("%s: %v, %s", v.Name, err, v.Hex)
 			}
 		}
+	}
+}
+
+func TestChunkRateIsANumber(t *testing.T) {
+	if m, err := small(t).Decode(unhex(t, "0b 7fc00000")); err != nil || m != (in.Message)(in.BatchDone{}) {
+		t.Errorf("%+v, %v", m, err)
 	}
 }
 
@@ -412,7 +421,24 @@ func TestHostilePacketsAreCheap(t *testing.T) {
 		hover = nbt.NewCompound().Put("text", strings.Repeat("x", 6000)).Put("hover_event", nbt.NewCompound().Put("action", "show_text").Put("value", hover))
 		extra = nbt.NewCompound().Put("text", strings.Repeat("y", 6000)).Put("extra", nbt.NewList(nbt.CompoundKind, extra))
 	}
+	names := func(v any) []byte {
+		x := nbt.EncodeNetwork(nil, v)
+		b := []byte{57, 0, 36, 1, 1, 2, 0}
+		for _, component := range []string{"custom_name", "item_name"} {
+			id, _ := c.lookup(componentTypes, component)
+			b = append(wire.AppendVarInt(wire.AppendVarInt(b, int32(id)), int32(len(x))), x...)
+		}
+		return b
+	}
+	numbers := nbt.NewList(nbt.Byte, slices.Repeat([]any{int8(1)}, 160_000)...)
+	letters := nbt.NewList(nbt.String, slices.Repeat([]any{"a"}, 48_000)...)
+	predicate := append([]byte{1, 0, 0, 1}, nbt.EncodeNetwork(nil, nbt.NewCompound().Put("a", make([]byte, 1_000_000)))...)
+	predicate = append(predicate, 0, 0)
 	for name, packet := range map[string][]byte{
+		"lists of numbers":   names(nbt.NewCompound().Put("a", numbers)),
+		"wrong texts":        names(nbt.NewCompound().Put("text", "a").Put("extra", numbers)),
+		"old profiles":       names(nbt.NewCompound().Put("player", nbt.NewCompound().Put("properties", nbt.NewCompound().Put("a", letters)))),
+		"predicates":         item("can_place_on", predicate, predicate),
 		"compounds":          item("custom_data", compounds),
 		"several components": item("entity_data", append([]byte{103}, compounds...), compounds, append([]byte{1}, compounds...)),
 		"strings":            item("custom_data", append(repeat([]byte{10, 9, 0, 0, 8, 0, 7, 0, 0}, 7<<16, "\x00\x00"), 0)),
