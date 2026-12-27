@@ -1,0 +1,218 @@
+package client
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/tools/bots/layout"
+)
+
+// chunkMargin is how far outside of the view distance a client still accepts chunks.
+const chunkMargin = 3
+
+func (b *Bot) onCenter(r *layout.Reader) error {
+	b.center, b.centered = geom.ChunkPos{X: r.VarInt(), Z: r.VarInt()}, true
+	return nil
+}
+
+func (b *Bot) onRadius(r *layout.Reader) error {
+	b.view = r.VarInt()
+	return nil
+}
+
+func (b *Bot) onBatchStart(*layout.Reader) error {
+	if b.batch >= 0 {
+		return fmt.Errorf("%w: the previous batch is still open", errOrder)
+	}
+	b.batch, b.batchStarted = 0, time.Now()
+	return nil
+}
+
+func (b *Bot) onBatchEnd(r *layout.Reader) error {
+	n := r.VarInt()
+	if b.batch < 0 {
+		return fmt.Errorf("%w: no batch is open", errOrder)
+	}
+	if int(n) != b.batch {
+		return fmt.Errorf("announces %d chunks after %d", n, b.batch)
+	}
+	if n > 0 {
+		mean := time.Since(b.batchStarted) / time.Duration(n)
+		if b.chunkTime == 0 {
+			b.chunkTime = mean
+		}
+		b.chunkTime = (3*b.chunkTime + mean) / 4
+	}
+	b.batch = -1
+	for p := range b.world.columns {
+		if err := b.inView(p); err != nil {
+			return fmt.Errorf("%w, but the server never took it back", err)
+		}
+	}
+	rate := float32(maxChunkRate)
+	if b.chunkTime > 0 {
+		rate = min(rate, float32(batchBudget)/float32(b.chunkTime))
+	}
+	b.send("chunk_batch_received", func(w *wire.Writer) { w.F32(rate) })
+	return nil
+}
+
+func (b *Bot) inView(p geom.ChunkPos) error {
+	if !b.centered {
+		return fmt.Errorf("%w: chunk %d %d before the center of the view", errOrder, p.X, p.Z)
+	}
+	if reach := max(b.view, 2) + chunkMargin; abs(p.X-b.center.X) > reach || abs(p.Z-b.center.Z) > reach {
+		return fmt.Errorf("chunk %d %d is too far from the center %d %d for a view distance of %d", p.X, p.Z, b.center.X, b.center.Z, b.view)
+	}
+	return nil
+}
+
+func (b *Bot) onChunk(r *layout.Reader) error {
+	p := geom.ChunkPos{X: r.I32(), Z: r.I32()}
+	if b.batch < 0 {
+		return fmt.Errorf("%w: outside of a batch", errOrder)
+	}
+	b.batch++
+	if err := b.inView(p); err != nil {
+		return err
+	}
+	chunk, err := b.game.chunks.read(r, b.world.dim)
+	if err != nil {
+		return fmt.Errorf("chunk %d %d: %w", p.X, p.Z, err)
+	}
+	b.world.columns[p] = &column{chunk: chunk}
+	b.stats.Chunks++
+	return nil
+}
+
+func (b *Bot) loaded(p geom.ChunkPos) (*column, error) {
+	c := b.world.columns[p]
+	if c == nil {
+		return nil, fmt.Errorf("%w: chunk %d %d is not loaded", errOrder, p.X, p.Z)
+	}
+	return c, nil
+}
+
+func (b *Bot) onLight(r *layout.Reader) error {
+	_, err := b.loaded(geom.ChunkPos{X: r.VarInt(), Z: r.VarInt()})
+	return err
+}
+
+func (b *Bot) onBiomes(r *layout.Reader) error {
+	for range r.VarInt() {
+		if _, err := b.loaded(chunkPos(r)); err != nil {
+			return err
+		}
+		if err := r.ReadBiomes(b.world.dim); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (b *Bot) onForget(r *layout.Reader) error {
+	p := chunkPos(r)
+	if b.world.columns[p] == nil && b.former.columns[p] == nil {
+		return fmt.Errorf("%w: chunk %d %d is not loaded", errOrder, p.X, p.Z)
+	}
+	delete(b.world.columns, p)
+	delete(b.former.columns, p)
+	return nil
+}
+
+func chunkPos(r *layout.Reader) geom.ChunkPos {
+	v := r.I64()
+	return geom.ChunkPos{X: int32(v), Z: int32(v >> 32)}
+}
+
+func (b *Bot) onBlock(r *layout.Reader) error {
+	p := blockPos(r)
+	return b.setBlock(p, registry.State(r.VarInt()))
+}
+
+func (b *Bot) onBlocks(r *layout.Reader) error {
+	section := r.I64()
+	x, y, z := int32(section>>42)<<4, int32(section<<44>>44)<<4, int32(section<<22>>42)<<4
+	for range r.VarInt() {
+		v := r.VarLong()
+		cell := int32(v & 0xFFF)
+		if err := b.setBlock(geom.BlockPos{X: x | cell>>8, Y: y | cell&15, Z: z | cell>>4&15}, registry.State(v>>12)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (b *Bot) setBlock(p geom.BlockPos, s registry.State) error {
+	c, err := b.loaded(p.Chunk())
+	if err != nil {
+		return err
+	}
+	y := p.Y - b.world.dim.MinY
+	if y < 0 || y >= b.world.dim.Height() {
+		return fmt.Errorf("block %v is outside of the world", p)
+	}
+	if c.edits == nil {
+		c.edits = map[int32]registry.State{}
+	}
+	c.edits[cellOf(p, y)] = s
+	return nil
+}
+
+func cellOf(p geom.BlockPos, y int32) int32 { return y<<8 | p.Z&15<<4 | p.X&15 }
+
+// block returns the state at p, air above and below the world, and false when the chunk is not loaded.
+func (b *Bot) block(p geom.BlockPos) (registry.State, bool) {
+	c := b.world.columns[p.Chunk()]
+	if c == nil {
+		return 0, false
+	}
+	y := p.Y - b.world.dim.MinY
+	if y < 0 || y >= b.world.dim.Height() {
+		return 0, true
+	}
+	cell := cellOf(p, y)
+	if s, ok := c.edits[cell]; ok {
+		return s, true
+	}
+	return c.chunk.Sections[y>>4].At(int(cell & 0xFFF)), true
+}
+
+func (b *Bot) onBlockEntity(r *layout.Reader) error {
+	p, kind := blockPos(r), registry.ID(r.VarInt())
+	if _, err := b.loaded(p.Chunk()); err != nil {
+		return err
+	}
+	s, _ := b.block(p)
+	if block := b.game.data.BlockOf(s); block.Entity != kind {
+		return fmt.Errorf("%s at %v has no block entity of type %d", block.Key, p, kind)
+	}
+	return nil
+}
+
+func (b *Bot) onBlockEvent(r *layout.Reader) error {
+	_, err := b.loaded(blockPos(r).Chunk())
+	return err
+}
+
+func (b *Bot) onAcknowledge(r *layout.Reader) error {
+	n := r.VarInt()
+	if n <= b.oldSequence && n > b.sequence {
+		return nil
+	}
+	if n <= b.acknowledged || n > b.sequence {
+		return fmt.Errorf("%w: %d, the last ones were %d and sent %d", errOrder, n, b.acknowledged, b.sequence)
+	}
+	b.acknowledged = n
+	return nil
+}
+
+func abs(v int32) int32 {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
