@@ -263,6 +263,13 @@ type (
 		Container   int32
 		Prop, Value int16
 	}
+	Offers struct { // merchant_offers
+		base
+		Container         int32
+		List              []item.Offer
+		Level, XP         int32
+		Progress, Restock bool // show the level bar, sold out offers come back
+	}
 	SystemChat struct {
 		base
 		Text      text.Text

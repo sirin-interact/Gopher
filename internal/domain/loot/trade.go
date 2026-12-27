@@ -1,0 +1,152 @@
+package loot
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/item/datafile"
+	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+const (
+	defaultUses   = 4
+	defaultXP     = 1
+	maxTradePrice = 64
+)
+
+type trade struct {
+	first, second, result item.Stack
+	price                 number // of the first item, may be 0 when only an enchantment has a price
+	secondPrice           number
+	apply                 modifier
+	when                  condition
+	uses, xp, factor      number
+	doubled               []registry.ID // enchantments that double the extra price
+}
+
+type tradeSet struct {
+	amount number
+	repeat bool
+	trades []trade
+}
+
+// Offers rolls the trades of a set such as minecraft:farmer/level_1. This is the merchant in the context.
+func (t *Tables) Offers(set key.Key, x *Context) ([]item.Offer, error) {
+	p := t.parser
+	n, err := p.file("trade_set", set)
+	if err != nil {
+		return nil, fmt.Errorf("trade set %s: %w", set, err)
+	}
+	s := p.tradeSet(n)
+	if err := n.Err(); err != nil {
+		return nil, fmt.Errorf("trade set %s: %w", set, err)
+	}
+	var offers []item.Offer
+	for wanted := int(s.amount.whole(x)); len(offers) < wanted && len(s.trades) > 0; {
+		at := x.Rand.IntN(len(s.trades))
+		o, ok := p.offer(&s.trades[at], x)
+		if ok {
+			offers = append(offers, o)
+		}
+		if !ok || !s.repeat {
+			s.trades = slices.Delete(s.trades, at, at+1)
+		}
+	}
+	return offers, nil
+}
+
+func (p *parser) tradeSet(n datafile.Node) tradeSet {
+	s := tradeSet{amount: readNumber(n.Field("amount")), repeat: n.Field("allow_duplicates").BoolOr(false)}
+	for _, v := range n.Field("trades").List() {
+		names := []string{v.Name()}
+		if tag, ok := strings.CutPrefix(names[0], "#"); ok {
+			names = p.tradeTag(v, key.Key(tag), nil, 0)
+		}
+		for _, name := range names {
+			doc, err := p.file("villager_trade", key.Key(name))
+			if err == nil {
+				s.trades = append(s.trades, p.trade(doc))
+				err = doc.Err()
+			}
+			if err != nil {
+				v.Failf("trade %s: %v", name, err)
+			}
+		}
+	}
+	return s
+}
+
+// tradeTag reads the names in a tag file. Trades are no registry, so their tags are not in the version data.
+func (p *parser) tradeTag(at datafile.Node, name key.Key, dst []string, depth int) []string {
+	doc, err := p.file("tags/villager_trade", name)
+	if err != nil || depth > maxDepth {
+		at.Failf("trade tag %s cannot be read", name)
+		return dst
+	}
+	for _, v := range doc.Field("values").List() {
+		if v.IsObject() {
+			v = v.Field("id")
+		}
+		if tag, ok := strings.CutPrefix(v.Name(), "#"); ok {
+			dst = p.tradeTag(at, key.Key(tag), dst, depth+1)
+		} else {
+			dst = append(dst, v.Name())
+		}
+	}
+	if doc.Err() != nil {
+		at.Failf("trade tag %s: %v", name, doc.Err())
+	}
+	return dst
+}
+
+func (p *parser) trade(n datafile.Node) trade {
+	or := func(v datafile.Node, fallback float32) number {
+		if v.Present() {
+			return readNumber(v)
+		}
+		return constant(fallback)
+	}
+	wants := n.Field("wants")
+	t := trade{
+		first: wants.Item(p.items), price: or(wants.Field("count"), 1), result: n.Field("gives").Stack(p.items),
+		apply: p.modifiers(n.Field("given_item_modifier", "given_item_modifiers")), when: p.condition(n.Field("merchant_predicate")),
+		uses: or(n.Field("max_uses"), defaultUses), xp: or(n.Field("xp"), defaultXP), factor: or(n.Field("reputation_discount"), 0),
+	}
+	if second := n.Field("additional_wants"); second.Present() {
+		t.second, t.secondPrice = second.Item(p.items), or(second.Field("count"), 1)
+	}
+	if doubled := n.Field("double_trade_price_enchantments"); doubled.Present() {
+		t.doubled = doubled.Set(p.items, enchant.Registry)
+	}
+	return t
+}
+
+func (p *parser) offer(t *trade, x *Context) (item.Offer, bool) {
+	if t.when != nil && !t.when(x) {
+		return item.Offer{}, false
+	}
+	o := item.Offer{Result: t.result}
+	x.surcharge = 0
+	if t.apply != nil {
+		if o.Result = t.apply(x, o.Result); o.Result.Empty() {
+			return item.Offer{}, false
+		}
+	}
+	extra := x.surcharge
+	for _, l := range p.enchantments.On(o.Result) {
+		if has(t.doubled, l.ID) {
+			extra *= 2
+			break
+		}
+	}
+	o.First = t.first.WithCount(min(max(t.price.whole(x)+extra, 1), maxTradePrice))
+	if !t.second.Empty() {
+		o.Second = t.second.WithCount(t.secondPrice.whole(x))
+	}
+	o.MaxUses, o.XP, o.PriceFactor = t.uses.whole(x), t.xp.whole(x), t.factor.real(x)
+	return o, true
+}

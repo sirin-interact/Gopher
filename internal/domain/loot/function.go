@@ -1,0 +1,453 @@
+package loot
+
+import (
+	"math"
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/item/datafile"
+	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/recipe"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// modifier changes a rolled item. An empty result throws it away.
+type modifier func(*Context, item.Stack) item.Stack
+
+func unchanged(_ *Context, s item.Stack) item.Stack { return s }
+
+// modifiers reads one function, the name of a file with functions, or a list of them. It returns nil for none.
+func (p *parser) modifiers(n datafile.Node) modifier {
+	if !n.Present() {
+		return nil
+	}
+	if n.IsText() {
+		return p.modifierFile(n)
+	}
+	if !n.IsList() {
+		return p.modifier(n)
+	}
+	var list []modifier
+	for _, f := range n.List() {
+		if f.IsText() {
+			list = append(list, p.modifierFile(f))
+		} else {
+			list = append(list, p.modifier(f))
+		}
+	}
+	return func(x *Context, s item.Stack) item.Stack {
+		for _, f := range list {
+			if s.Empty() {
+				return s
+			}
+			s = f(x, s)
+		}
+		return s
+	}
+}
+
+func (p *parser) modifier(n datafile.Node) modifier {
+	apply := p.function(n)
+	when := p.condition(n.Field("condition", "conditions"))
+	if when == nil {
+		return apply
+	}
+	return func(x *Context, s item.Stack) item.Stack {
+		if !when(x) {
+			return s
+		}
+		return apply(x, s)
+	}
+}
+
+func (p *parser) function(n datafile.Node) modifier {
+	c := p.items
+	switch kind := n.Field("function", "type").Name(); kind {
+	case "minecraft:sequence":
+		if f := p.modifiers(n.Field("functions", "modifiers")); f != nil {
+			return f
+		}
+		return unchanged
+	case "minecraft:reference":
+		return p.modifierFile(n.Field("name"))
+	case "minecraft:discard":
+		return func(*Context, item.Stack) item.Stack { return item.Stack{} }
+	case "minecraft:filtered":
+		return p.filtered(n)
+	case "minecraft:set_count":
+		count, add := readNumber(n.Field("count")), n.Field("add").BoolOr(false)
+		return func(x *Context, s item.Stack) item.Stack {
+			if !add {
+				return s.WithCount(count.whole(x))
+			}
+			return s.WithCount(s.Count + count.whole(x))
+		}
+	case "minecraft:limit_count":
+		return limitCount(n.Field("limit"))
+	case "minecraft:explosion_decay":
+		return func(x *Context, s item.Stack) item.Stack {
+			if x.Explosion <= 0 {
+				return s
+			}
+			left := int32(0)
+			for range min(s.Count, maxTrials) {
+				if x.Rand.Float32() <= 1/x.Explosion {
+					left++
+				}
+			}
+			return s.WithCount(left)
+		}
+	case "minecraft:apply_bonus":
+		return p.applyBonus(n)
+	case "minecraft:enchanted_count_increase":
+		id, count, limit := p.enchantment(n), readNumber(n.Field("count")), n.Field("limit").IntOr(0)
+		return func(x *Context, s item.Stack) item.Stack {
+			if level := p.attackerLevel(x, id); level > 0 {
+				s.Count += round(float32(level) * count.real(x))
+			}
+			if limit > 0 {
+				s.Count = min(s.Count, limit)
+			}
+			return s.WithCount(s.Count)
+		}
+	case "minecraft:furnace_smelt":
+		return func(_ *Context, s item.Stack) item.Stack {
+			if r := p.recipes.Cook(recipe.Furnace, s); r != nil {
+				return r.Result.WithCount(s.Count * r.Result.Count)
+			}
+			return s
+		}
+	case "minecraft:exploration_map":
+		// Vanilla returns the item as it was when it finds no structure. The search needs terrain data this server lacks.
+		return unchanged
+	case "minecraft:set_components":
+		patch := n.Field("components").Patch(c)
+		return func(_ *Context, s item.Stack) item.Stack { return c.Overlay(s, patch) }
+	case "minecraft:set_damage":
+		left, add := readNumber(n.Field("damage")), n.Field("add").BoolOr(false)
+		return func(x *Context, s item.Stack) item.Stack {
+			if !c.Damageable(s) {
+				return s
+			}
+			full, start := float32(c.MaxDamage(s)), float32(0)
+			if add {
+				start = 1 - float32(c.Damage(s))/full
+			}
+			share := 1 - min(max(left.real(x)+start, 0), 1)
+			return c.WithDamage(s, int32(math.Floor(float64(share*full))))
+		}
+	case "minecraft:set_name":
+		t := c.Types.CustomName
+		if target := n.Field("target"); target.Present() && target.Text() == "item_name" {
+			t = c.Types.ItemName
+		}
+		return p.setComponent(n, t, n.Field("name").NBT())
+	case "minecraft:set_potion":
+		return p.setComponent(n, c.Types.PotionContents, nbt.NewCompound().Put("potion", n.Field("id").Name()))
+	case "minecraft:set_random_potion":
+		potions := n.Field("options").Set(c, "minecraft:potion")
+		return func(x *Context, s item.Stack) item.Stack {
+			if len(potions) == 0 {
+				return s
+			}
+			name := c.Name("minecraft:potion", potions[x.Rand.IntN(len(potions))])
+			return c.With(s, c.Types.PotionContents, nbt.NewCompound().Put("potion", string(name)))
+		}
+	case "minecraft:set_instrument":
+		instruments := n.Field("options").Set(c, "minecraft:instrument")
+		return func(x *Context, s item.Stack) item.Stack {
+			if len(instruments) == 0 {
+				return s
+			}
+			return c.With(s, c.Types.Instrument, string(c.Name("minecraft:instrument", instruments[x.Rand.IntN(len(instruments))])))
+		}
+	case "minecraft:set_ominous_bottle_amplifier":
+		const strongest = 4
+		amplifier := readNumber(n.Field("amplifier"))
+		return func(x *Context, s item.Stack) item.Stack {
+			return c.With(s, c.Types.OminousBottleAmplifier, min(max(amplifier.whole(x), 0), strongest))
+		}
+	case "minecraft:set_random_dyes":
+		count, dyes := readNumber(n.Field("number_of_dyes")), c.DyeColors()
+		return func(x *Context, s item.Stack) item.Stack {
+			names := make([]string, 0, 4)
+			for range min(max(count.whole(x), 0), maxTrials) {
+				names = append(names, dyes[x.Rand.IntN(len(dyes))])
+			}
+			if len(names) == 0 {
+				return s
+			}
+			return recipe.Dye(c, s, names)
+		}
+	case "minecraft:set_stew_effect":
+		return p.stewEffect(n)
+	case "minecraft:set_enchantments":
+		return p.setEnchantments(n)
+	case "minecraft:enchant_randomly":
+		return p.enchantRandomly(n)
+	case "minecraft:enchant_with_levels":
+		return p.enchantWithLevels(n)
+	case "minecraft:copy_components":
+		return p.copyComponents(n)
+	case "minecraft:copy_state":
+		return p.copyState(n)
+	default:
+		n.Failf("unknown function %q", kind)
+		return unchanged
+	}
+}
+
+func (p *parser) setComponent(n datafile.Node, t registry.ID, data any) modifier {
+	saved := nbt.NewCompound().Put(string(p.items.Name("minecraft:data_component_type", t)), data)
+	patch, err := p.items.DecodePatch(saved)
+	if err != nil {
+		n.Failf("%v", err)
+	}
+	return func(_ *Context, s item.Stack) item.Stack { return p.items.Overlay(s, patch) }
+}
+
+func (p *parser) filtered(n datafile.Node) modifier {
+	test := p.itemTest(n.Field("item_filter"))
+	pass, fail := p.modifiers(n.Field("on_pass", "modifier")), p.modifiers(n.Field("on_fail"))
+	return func(x *Context, s item.Stack) item.Stack {
+		f := fail
+		if test(s) {
+			f = pass
+		}
+		if f == nil {
+			return s
+		}
+		return f(x, s)
+	}
+}
+
+func limitCount(n datafile.Node) modifier {
+	var least, most number
+	if n.IsNumber() {
+		least = readNumber(n)
+		most = least
+	} else {
+		if low := n.Field("min"); low.Present() {
+			least = readNumber(low)
+		}
+		if high := n.Field("max"); high.Present() {
+			most = readNumber(high)
+		}
+	}
+	return func(x *Context, s item.Stack) item.Stack {
+		if least != nil {
+			s.Count = max(s.Count, least.whole(x))
+		}
+		if most != nil {
+			s.Count = min(s.Count, most.whole(x))
+		}
+		return s.WithCount(s.Count)
+	}
+}
+
+func (p *parser) applyBonus(n datafile.Node) modifier {
+	id, formula, parameters := p.enchantment(n), n.Field("formula"), n.Field("parameters")
+	var bonus func(x *Context, count, level int32) int32
+	switch formula.Name() {
+	case "minecraft:ore_drops":
+		bonus = func(x *Context, count, level int32) int32 {
+			if level <= 0 {
+				return count
+			}
+			return count * max(int32(x.Rand.IntN(int(level)+2)), 1)
+		}
+	case "minecraft:binomial_with_bonus_count":
+		extra, chance := parameters.Field("extra").Int(), constant(parameters.Field("probability").Float())
+		bonus = func(x *Context, count, level int32) int32 {
+			return count + binomial{constant(level + extra), chance}.whole(x)
+		}
+	case "minecraft:uniform_bonus_count":
+		factor := parameters.Field("bonusMultiplier", "bonus_multiplier").Int()
+		if factor < 0 {
+			parameters.Failf("negative bonus")
+		}
+		bonus = func(x *Context, count, level int32) int32 { return count + int32(x.Rand.IntN(int(factor*level)+1)) }
+	default:
+		formula.Failf("unknown formula")
+	}
+	return func(x *Context, s item.Stack) item.Stack {
+		return s.WithCount(bonus(x, s.Count, p.enchantments.Active(x.Tool, id)))
+	}
+}
+
+// instantEffects have no duration to convert from seconds.
+var instantEffects = []string{"minecraft:instant_health", "minecraft:instant_damage", "minecraft:saturation"}
+
+func (p *parser) stewEffect(n datafile.Node) modifier {
+	type effect struct {
+		name     string
+		duration number
+		instant  bool
+	}
+	var effects []effect
+	for _, e := range n.Field("effects").List() {
+		name := e.Field("type").Name()
+		effects = append(effects, effect{name, readNumber(e.Field("duration")), slices.Contains(instantEffects, name)})
+	}
+	c := p.items
+	return func(x *Context, s item.Stack) item.Stack {
+		const ticksPerSecond = 20
+		if len(effects) == 0 {
+			return s
+		}
+		e := effects[x.Rand.IntN(len(effects))]
+		ticks := e.duration.whole(x)
+		if !e.instant {
+			ticks *= ticksPerSecond
+		}
+		added := nbt.NewCompound().Put("id", e.name).Put("duration", ticks)
+		list := &nbt.List{}
+		if old, _ := c.Get(s, c.Types.SuspiciousStewEffects); old != nil {
+			if l, ok := old.(*nbt.List); ok {
+				list = l.Clone()
+			}
+		}
+		list.Append(added)
+		return c.With(s, c.Types.SuspiciousStewEffects, list)
+	}
+}
+
+func (p *parser) setEnchantments(n datafile.Node) modifier {
+	type entry struct {
+		id    registry.ID
+		level number
+	}
+	var entries []entry
+	names, values := n.Field("enchantments").Fields()
+	for i, name := range names {
+		id := p.items.ID(enchant.Registry, key.Key(item.Canonical(name)))
+		if id == registry.None {
+			values[i].Failf("unknown enchantment")
+		}
+		entries = append(entries, entry{id, readNumber(values[i])})
+	}
+	add := n.Field("add").BoolOr(false)
+	return func(x *Context, s item.Stack) item.Stack {
+		levels := p.enchantments.On(s)
+		for _, e := range entries {
+			at := slices.IndexFunc(levels, func(l enchant.Level) bool { return l.ID == e.id })
+			if at < 0 {
+				at, levels = len(levels), append(levels, enchant.Level{ID: e.id})
+			}
+			if level := e.level.whole(x); add {
+				levels[at].Level += level
+			} else {
+				levels[at].Level = level
+			}
+		}
+		if s.Item == p.book {
+			return p.enchantments.Enchant(s, levels)
+		}
+		return p.enchantments.With(s, levels)
+	}
+}
+
+// options reads the enchantments a function may use. Without the field it may use all of them.
+func (p *parser) options(n datafile.Node) []registry.ID {
+	if o := n.Field("options"); o.Present() {
+		return o.Set(p.items, enchant.Registry)
+	}
+	ids := make([]registry.ID, len(p.items.Data.Reg[enchant.Registry].Keys))
+	for i := range ids {
+		ids[i] = registry.ID(i)
+	}
+	return ids
+}
+
+func (p *parser) enchantRandomly(n datafile.Node) modifier {
+	options, compatible := p.options(n), n.Field("only_compatible").BoolOr(true)
+	surcharge := n.Field("include_additional_cost_component").BoolOr(false)
+	return func(x *Context, s item.Stack) item.Stack {
+		fitting := options
+		if compatible && s.Item != p.book {
+			fitting = nil
+			for _, id := range options {
+				if p.enchantments.Fits(id, s) {
+					fitting = append(fitting, id)
+				}
+			}
+		}
+		if len(fitting) == 0 {
+			return s
+		}
+		id := fitting[x.Rand.IntN(len(fitting))]
+		level := int32(x.Rand.IntN(int(max(p.enchantments.Get(id).Levels, 1)))) + 1
+		if surcharge {
+			x.surcharge = 2 + int32(x.Rand.IntN(5+int(level)*10)) + 3*level
+		}
+		return p.enchantments.Enchant(s, []enchant.Level{{ID: id, Level: level}})
+	}
+}
+
+func (p *parser) enchantWithLevels(n datafile.Node) modifier {
+	options, levels := p.options(n), readNumber(n.Field("levels"))
+	surcharge := n.Field("include_additional_cost_component").BoolOr(false)
+	return func(x *Context, s item.Stack) item.Stack {
+		cost := levels.whole(x)
+		if surcharge {
+			x.surcharge = cost
+		}
+		return p.enchantments.Enchant(s, p.enchantments.Select(x.Rand, s, cost, options))
+	}
+}
+
+func (p *parser) copyComponents(n datafile.Node) modifier {
+	if source := n.Field("source"); source.Text() != "block_entity" {
+		source.Failf("unknown source")
+	}
+	var types []registry.ID
+	for _, name := range n.Field("include").List() {
+		t := p.items.ID("minecraft:data_component_type", name.Key())
+		if t == registry.None {
+			name.Failf("unknown component")
+		}
+		types = append(types, t)
+	}
+	return func(x *Context, s item.Stack) item.Stack {
+		if x.BlockEntity == nil {
+			return s
+		}
+		for _, t := range types {
+			if v, ok := x.BlockEntity(t); ok {
+				s = p.items.With(s, t, v)
+			}
+		}
+		return s
+	}
+}
+
+func (p *parser) copyState(n datafile.Node) modifier {
+	c := p.items
+	block := n.Field("block").Set(c, "minecraft:block")
+	var names []string
+	for _, name := range n.Field("properties").List() {
+		names = append(names, name.Text())
+	}
+	return func(x *Context, s item.Stack) item.Stack {
+		if x.State == nil || int(*x.State) >= len(c.Data.States) || !has(block, c.Data.States[*x.State].Block) {
+			return s
+		}
+		state := nbt.NewCompound()
+		if old, _ := c.Get(s, c.Types.BlockState); old != nil {
+			if m, ok := old.(*nbt.Compound); ok {
+				state = m.Clone()
+			}
+		}
+		for _, name := range names {
+			if v, ok := property(c.Data, *x.State, name); ok {
+				state.Put(name, v)
+			}
+		}
+		if state.Len() == 0 {
+			return s
+		}
+		return c.With(s, c.Types.BlockState, state)
+	}
+}
