@@ -26,7 +26,9 @@ type Registry struct {
 	Keys   []key.Key
 	ByKey  map[key.Key]ID
 	Synced bool
-	Values []*nbt.Compound // nil for built-in registries
+	Values []*nbt.Compound // nil for built-in registries; an entry is nil when its NBT is not a compound
+	Wire   [][]byte        // network NBT by id, sent unchanged; nil for registries that are not synced
+	Custom []bool          // entries a datapack added or changed, unknown to clients; nil when there are none
 }
 
 type Property struct {
@@ -66,6 +68,7 @@ const (
 	OutlineOffset
 	CollisionOffset
 	ContextCollision
+	ShapesLight // light is blocked by the faces of the occlusion shape
 )
 
 type StateInfo struct {
@@ -130,7 +133,11 @@ type Data struct {
 	Reg       map[key.Key]*Registry
 	Tags      map[key.Key]map[key.Key][]ID // registry, tag, sorted ids
 	Enums     map[string][]string          // wire enum name, constant names by ordinal
+	Packets   map[string][]string          // "play.clientbound", packet names by id
+	Sounds    []BlockSound                 // StateInfo.Sound
+	Spawns    [][]ID                       // StateInfo.SpawnRule, sorted entity types that may spawn there
 	Files     func(path string) ([]byte, bool)
+	Dir       func(prefix string) []string // sorted paths known to Files
 	StateBits uint8
 	BiomeBits uint8
 	BiomeSize int // entries per section: 64 or 4096

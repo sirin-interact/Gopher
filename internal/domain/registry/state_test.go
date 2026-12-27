@@ -1,0 +1,165 @@
+package registry
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/domain/key"
+)
+
+func testData() *Data {
+	flags := []string{"true", "false"}
+	d := &Data{
+		Blocks: []Block{
+			{Key: "minecraft:air", Class: "AirBlock"},
+			{Key: "minecraft:oak_stairs", Class: "StairBlock", First: 1, Default: 8, Props: []Property{
+				{Name: "facing", Values: []string{"north", "south", "west", "east"}, Stride: 4},
+				{Name: "half", Values: []string{"top", "bottom"}, Stride: 2},
+				{Name: "waterlogged", Values: flags, Stride: 1},
+			}},
+			{Key: "minecraft:cobweb", Class: "WebBlock", First: 17, Default: 17},
+			{Key: "minecraft:oak_leaves", Class: "LeavesBlock", First: 18, Default: 18},
+		},
+		Tags: map[key.Key]map[key.Key][]ID{"minecraft:block": {"minecraft:leaves": {3}, "minecraft:some": {0, 2}}},
+	}
+	blocks := &Registry{Name: "minecraft:block", ByKey: map[key.Key]ID{}}
+	for i := range d.Blocks {
+		b := &d.Blocks[i]
+		blocks.Keys = append(blocks.Keys, b.Key)
+		blocks.ByKey[b.Key] = ID(i)
+		for range b.Count() {
+			d.States = append(d.States, StateInfo{Block: ID(i), Flags: Solid})
+		}
+	}
+	d.States[0].Flags = Air
+	d.States[1].Fluid = 1
+	d.Reg = map[key.Key]*Registry{"minecraft:block": blocks}
+	return d
+}
+
+func TestStateArithmetic(t *testing.T) {
+	d := testData()
+	b := &d.Blocks[1]
+	if b.Count() != 16 || d.Blocks[0].Count() != 1 {
+		t.Fatalf("counts %d and %d", b.Count(), d.Blocks[0].Count())
+	}
+	for s := b.First; s < b.First+b.Count(); s++ {
+		again := b.Default
+		for i, p := range b.Props {
+			v, ok := b.Value(s, p.Name)
+			if !ok || v != p.Values[b.Index(s, i)] {
+				t.Fatalf("state %d: %s is %q", s, p.Name, v)
+			}
+			if again, ok = b.With(again, p.Name, v); !ok {
+				t.Fatalf("state %d: cannot set %s to %s", s, p.Name, v)
+			}
+		}
+		text := string(d.AppendState(nil, s))
+		parsed, err := d.ParseState(text)
+		if again != s || parsed != s || err != nil || d.BlockOf(s) != b {
+			t.Fatalf("state %d gives %d by properties, %d from %q (%v)", s, again, parsed, text, err)
+		}
+	}
+	if _, ok := b.With(1, "facing", "up"); ok {
+		t.Error("facing=up was accepted")
+	}
+	if _, ok := b.With(1, "axis", "x"); ok {
+		t.Error("axis was accepted")
+	}
+	if _, ok := b.Value(1, "axis"); ok {
+		t.Error("axis has a value")
+	}
+}
+
+func TestParseState(t *testing.T) {
+	d := testData()
+	for text, want := range map[string]string{
+		"air":                                   "minecraft:air",
+		"minecraft:air[]":                       "minecraft:air",
+		"oak_stairs":                            "minecraft:oak_stairs[facing=south,half=bottom,waterlogged=false]",
+		"oak_stairs[ half = top , facing=east]": "minecraft:oak_stairs[facing=east,half=top,waterlogged=false]",
+	} {
+		s, err := d.ParseState(text)
+		if got := string(d.AppendState(nil, s)); err != nil || got != want {
+			t.Errorf("%q is %s (%v), want %s", text, got, err, want)
+		}
+	}
+	for text, part := range map[string]string{
+		"":                                      "unknown block",
+		"other:air":                             "other:air",
+		"oak_stairs[half=top":                   "]",
+		"oak_stairs[half=side]":                 "side",
+		"oak_stairs[axis=x]":                    "axis",
+		"oak_stairs[half=top,half=top]":         "twice",
+		"oak_stairs[half]":                      "no value",
+		"oak_stairs[half=top]]":                 "top]",
+		"oak_stairs[facing=east,,waterlogged=]": "no property",
+	} {
+		if _, err := d.ParseState(text); err == nil || !strings.Contains(err.Error(), part) {
+			t.Errorf("%q gives %v, want an error with %q", text, err, part)
+		}
+	}
+}
+
+func TestLookups(t *testing.T) {
+	d := testData()
+	blocks := d.Reg["minecraft:block"]
+	if d.ID("minecraft:block", "minecraft:cobweb") != 2 || d.ID("minecraft:block", "a:b") != None || d.ID("a:b", "minecraft:air") != None {
+		t.Error("wrong ids")
+	}
+	if blocks.Key(2) != "minecraft:cobweb" || blocks.Key(None) != "" || blocks.Key(4) != "" || (*Registry)(nil).Key(0) != "" {
+		t.Error("wrong keys")
+	}
+	if !d.Tagged("minecraft:block", "minecraft:some", 2) || d.Tagged("minecraft:block", "minecraft:some", 1) || d.Tagged("a:b", "a:b", 0) {
+		t.Error("wrong tags")
+	}
+}
+
+func TestHeightmapMasks(t *testing.T) {
+	d := testData()
+	pick := func() []uint8 {
+		m := d.HeightmapMasks()
+		return []uint8{m[0], m[1], m[2], m[17], m[18]}
+	}
+	if got, want := pick(), []uint8{0, 0b111111, 0b111111, 0b000011, 0b011111}; !slices.Equal(got, want) {
+		t.Errorf("by class: %b, want %b", got, want)
+	}
+	d.Tags["minecraft:block"]["minecraft:blocks_motion_in_heightmap"] = []ID{2}
+	d.Tags["minecraft:block"]["minecraft:blocks_motion_in_heightmap_no_leaves"] = []ID{3}
+	if got, want := pick(), []uint8{0, 0b110011, 0b000011, 0b011111, 0b100011}; !slices.Equal(got, want) {
+		t.Errorf("by tag: %b, want %b", got, want)
+	}
+}
+
+func TestStateHelpersDoNotAllocate(t *testing.T) {
+	d := testData()
+	buf := make([]byte, 0, 128)
+	sum := 0
+	allocs := testing.AllocsPerRun(100, func() {
+		for s := range State(len(d.States)) {
+			b := d.BlockOf(s)
+			if next, ok := b.With(s, "half", "top"); ok {
+				v, _ := b.Value(next, "facing")
+				sum += len(v) + b.Index(next, 0)
+			}
+			if d.Tagged("minecraft:block", "minecraft:some", d.States[s].Block) {
+				sum++
+			}
+			buf = d.AppendState(buf[:0], s)
+			sum += len(buf) + int(d.ID("minecraft:block", b.Key))
+		}
+	})
+	if allocs != 0 || sum == 0 {
+		t.Errorf("%v allocations", allocs)
+	}
+}
+
+func BenchmarkWithIndex(b *testing.B) {
+	d := testData()
+	stairs := &d.Blocks[1]
+	s := stairs.Default
+	for i := 0; b.Loop(); i++ {
+		s = stairs.WithIndex(s, 0, i&3)
+	}
+}
