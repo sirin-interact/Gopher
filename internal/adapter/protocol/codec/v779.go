@@ -55,5 +55,6 @@ func V779() *Table {
 	addContainers(t)
 	addPlayer(t)
 	addInterface(t)
+	addServerbound(t)
 	return t
 }
