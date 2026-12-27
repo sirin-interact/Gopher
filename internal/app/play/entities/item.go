@@ -80,6 +80,7 @@ func (s *Entities) setStack(e *entity.Entity, it *Item, st item.Stack) {
 
 // release adds a new item to a level.
 func (s *Entities) release(e *entity.Entity, l *tick.Level, st item.Stack) *entity.Entity {
+	e.Dim = l.Dim.Key
 	if st.Count <= 0 || !s.env.Listener.Appearing(e, st) {
 		return nil
 	}
@@ -307,7 +308,7 @@ func (s *Entities) Throw(p *Player, st item.Stack) bool {
 		return false
 	}
 	e := s.throwItem(p.Entity, st)
-	e.Logic.(*Item).Thrower = p.UUID
+	e.Logic.(*Item).Thrower, e.Dim = p.UUID, p.Dim
 	if !s.env.Listener.Dropping(p, e) || !alive(p.Entity) {
 		return false
 	}

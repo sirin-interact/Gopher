@@ -1,0 +1,132 @@
+package entities
+
+import (
+	"fmt"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// Kept returns the saved keys of the player that nobody here models. Whoever changes one of them has it saved.
+func (p *Player) Kept() *nbt.Compound {
+	if p.data == nil {
+		p.data = nbt.NewCompound()
+	}
+	return p.data
+}
+
+// Modifiers returns what changes the base of an attribute.
+func (a *Attributes) Modifiers(id registry.ID) []out.Modifier {
+	x := a.find(id)
+	if x == nil {
+		return nil
+	}
+	list := make([]out.Modifier, len(x.mods))
+	for i, m := range x.mods {
+		list[i] = m.Modifier
+	}
+	return list
+}
+
+// Pause returns the ticks in which hits count less.
+func (l *Living) Pause() int32         { return l.pause }
+func (l *Living) SetPause(ticks int32) { l.pause = max(ticks, 0) }
+
+func (l *Living) LastHurt() float32     { return l.lastHurt }
+func (l *Living) SetLastHurt(v float32) { l.lastHurt = v }
+
+// Attacker returns who hurt a being last, or 0.
+func (l *Living) Attacker() entity.ID { return l.attacker }
+
+// Fluids returns what the being stood in at its last tick.
+func (l *Living) Fluids() entity.Immersion { return l.fluids }
+
+// Rewrite gives an entity the state that c describes. Its identity, its place and its riders stay.
+func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
+	fresh, err := s.Load(c)
+	if err != nil {
+		return err
+	}
+	if fresh.Type != e.Type {
+		return fmt.Errorf("%s cannot turn into %s", s.Types.Info(e.Type).Key, s.Types.Info(fresh.Type).Key)
+	}
+	for i, v := range fresh.Meta {
+		if v != nil || e.Meta[i] != nil {
+			e.Replace(entity.Slot(i), v)
+		}
+	}
+	switch x := fresh.Logic.(type) {
+	case *Item: // a move may be on the way
+		x.next = itemMotion{x.drift, x.Delay}
+	case *Orb:
+		x.next.drift = x.drift
+	}
+	e.Logic, e.Extra, e.Tags = fresh.Logic, fresh.Extra, fresh.Tags
+	if l := s.Level(e); l != nil && l.Ents.ByID(e.ID) == e {
+		if x, ok := e.Logic.(bound); ok {
+			x.bind(s, l, e.ID)
+		}
+	}
+	return nil
+}
+
+// loose returns the state that a thing without a life has in common with beings, or nil.
+func loose(e *entity.Entity) (now, next *drift) {
+	switch x := e.Logic.(type) {
+	case *Item:
+		return &x.drift, &x.next.drift
+	case *Orb:
+		return &x.drift, &x.next.drift
+	}
+	return nil, nil
+}
+
+// Fire returns how many ticks an entity still burns, below 0 while it cannot catch fire, and Fallen how far it fell.
+func Fire(e *entity.Entity) int32 {
+	if l := LivingOf(e); l != nil {
+		return l.Fire
+	}
+	if d, _ := loose(e); d != nil {
+		return d.fire
+	}
+	return 0
+}
+
+func Fallen(e *entity.Entity) float64 {
+	if l := LivingOf(e); l != nil {
+		return l.Fallen
+	}
+	if d, _ := loose(e); d != nil {
+		return d.fallen
+	}
+	return 0
+}
+
+// SetFire and SetFallen report false for an entity that has no such state.
+func SetFire(e *entity.Entity, ticks int32) bool {
+	if l := LivingOf(e); l != nil {
+		l.Fire = ticks
+		return true
+	}
+	now, next := loose(e)
+	if now == nil {
+		return false
+	}
+	now.fire, next.fire = ticks, ticks
+	return true
+}
+
+func SetFallen(e *entity.Entity, blocks float64) bool {
+	if l := LivingOf(e); l != nil {
+		l.Fallen = blocks
+		return true
+	}
+	now, next := loose(e)
+	if now == nil {
+		return false
+	}
+	now.fallen, next.fallen = blocks, blocks
+	return true
+}
