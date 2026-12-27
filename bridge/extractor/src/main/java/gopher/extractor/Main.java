@@ -1,6 +1,5 @@
 package gopher.extractor;
 
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -31,7 +30,7 @@ public final class Main {
             Files.write(output, PackEncoder.encode(main.pack));
             System.out.printf("wrote %d tables with %d warnings%n", main.pack.tables.size(), main.pack.warnings.size());
             return true;
-        } catch (IOException | RuntimeException | Error e) {
+        } catch (Throwable e) {
             e.printStackTrace(System.out);
             return false;
         }
