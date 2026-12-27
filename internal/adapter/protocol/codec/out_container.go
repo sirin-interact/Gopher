@@ -36,6 +36,50 @@ func addContainers(t *Table) {
 		e.I16(m.Value)
 	}, "container_set_data")
 	Out(t, 775, recipes, "update_recipes")
+	Out(t, 774, offers, "merchant_offers")
+}
+
+func offers(e *Encoder, m *out.Offers) {
+	e.VarInt(m.Container)
+	e.VarInt(int32(len(m.List)))
+	for i := range m.List {
+		o := &m.List[i]
+		if o.First.Empty() || o.Result.Empty() {
+			e.Fail(errEmpty)
+			return
+		}
+		e.price(o.First)
+		e.Item(o.Result)
+		e.Bool(!o.Second.Empty())
+		if !o.Second.Empty() {
+			e.price(o.Second)
+		}
+		e.Bool(o.SoldOut())
+		e.I32(o.Uses)
+		e.I32(o.MaxUses)
+		e.I32(o.XP)
+		e.I32(o.Discount)
+		e.F32(o.PriceFactor)
+		e.I32(o.Demand)
+	}
+	e.VarInt(m.Level)
+	e.VarInt(m.XP)
+	e.Bool(m.Progress)
+	e.Bool(m.Restock)
+}
+
+// price writes what a trade asks for. Only components that have to be there matter.
+func (e *Encoder) price(s item.Stack) {
+	e.ID(items, s.Item)
+	e.VarInt(s.Count)
+	if s.Patch == nil {
+		e.VarInt(0)
+		return
+	}
+	e.VarInt(int32(len(s.Patch.Set)))
+	for i := range s.Patch.Set {
+		e.component(&s.Patch.Set[i])
+	}
 }
 
 func recipes(e *Encoder, m *out.Recipes) {
