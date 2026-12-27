@@ -11,6 +11,8 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/platform/spin"
+	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 // strictTimes asserts wall-clock budgets. They only hold on a machine that does nothing else.
@@ -94,13 +96,10 @@ func TestTicksStartOnTimeUnderLoad(t *testing.T) {
 	if strictTimes {
 		ticks, period = 400, Period
 	}
-	e := newEngine(t, 2)
+	workers, _ := work.Split(runtime.GOMAXPROCS(0))
+	e := newEngine(t, workers)
 	e.period = period
-	e.clock.Pause = func() {
-		for range 8 {
-			spinHint()
-		}
-	}
+	e.clock.Pause = func() { spin.Pause(4) }
 	e.players.Store(1)
 	var stop atomic.Bool
 	var load sync.WaitGroup

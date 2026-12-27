@@ -2,9 +2,12 @@ package tick
 
 import (
 	"cmp"
+	"fmt"
 	"hash/fnv"
+	"math"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -156,6 +159,107 @@ func TestMovingBlocksSurviveAnyWorkerCount(t *testing.T) {
 			t.Errorf("%d workers: %d moves applied in parallel, %d committed; both paths must be used", workers, m.local.Load(), m.open)
 		}
 		t.Logf("%d workers: %d blocks, hash %016x, %d moves in parallel, %d committed", workers, after, hash, m.local.Load(), m.open)
+	}
+}
+
+// crowded is a world in which systems of all kinds disagree about the same few blocks and entities.
+func crowded(t *testing.T, workers int) uint64 {
+	const side, entities, ticks = 16, 600, 60
+	e := newEngine(t, workers)
+	randomCosts(e)
+	st := &store{list: map[entity.ID]*entity.Entity{}}
+	g := newGrid(side)
+	e.AddLevel(&Level{Blocks: newGrid(4)})
+	e.AddLevel(&Level{Blocks: g, Ents: st})
+	rng := rand.New(rand.NewPCG(1, 2))
+	for id := range entity.ID(entities) {
+		st.list[id+1] = &entity.Entity{ID: id + 1, Body: entity.Body{Pos: geom.Vec3{X: rng.Float64() * side * 16, Z: rng.Float64() * side * 16}}}
+	}
+	mix := func(vs ...int64) uint64 {
+		h := uint64(0x9E3779B97F4A7C15)
+		for _, v := range vs {
+			h = (h ^ uint64(v)) * 0xBF58476D1CE4E5B9
+			h ^= h >> 29
+		}
+		return h
+	}
+	regions := func(tk *Tick, dst []RegionKey) []RegionKey {
+		from := len(dst)
+		dst = g.regions(tk, dst)
+		for i := from; i < len(dst); i++ {
+			dst[i].Dim = 1
+		}
+		rand.Shuffle(len(dst)-from, func(i, j int) { dst[from+i], dst[from+j] = dst[from+j], dst[from+i] })
+		return dst
+	}
+	at := func(p geom.Vec3) geom.BlockPos { return geom.BlockPos{X: int32(p.X), Z: int32(p.Z)} }
+	for sys, stage := range []Stage{Entities, RandomTicks} {
+		e.AddParallel(stage, parallelFunc{"spread", regions, func(tk *Tick, _ int, _ RegionKey, chunks []geom.ChunkPos, dst []Intent) []Intent {
+			for _, c := range chunks {
+				for n := range int64(12) {
+					h := mix(int64(tk.Number), int64(c.X), int64(c.Z), n, int64(sys))
+					p := geom.BlockPos{X: c.X<<4 + int32(h%20) - 2, Y: int32(h >> 8 % 2), Z: c.Z<<4 + int32(h>>16%20) - 2}
+					now, _ := g.Get(p)
+					dst = append(dst, Intent{Kind: SetBlock, Local: true, Pos: p, Expect: now, State: registry.State(h >> 40 & 0xff)})
+				}
+			}
+			return dst
+		}})
+	}
+	byChunk := map[geom.ChunkPos][]entity.ID{}
+	e.AddSerial(serialFunc{"index", func(*Tick) {
+		clear(byChunk)
+		for id := range entity.ID(entities) {
+			c := chunkOf(st.list[id+1].Body.Pos)
+			byChunk[c] = append(byChunk[c], id+1)
+		}
+	}})
+	e.AddParallel(Entities, parallelFunc{"walk", regions, func(tk *Tick, _ int, _ RegionKey, chunks []geom.ChunkPos, dst []Intent) []Intent {
+		for _, c := range chunks {
+			for _, id := range byChunk[c] {
+				ent := st.ByID(id)
+				ground, _ := g.Get(at(ent.Body.Pos))
+				h := mix(int64(tk.Number), int64(id), int64(ground))
+				ent.Next = ent.Body
+				ent.Next.Pos.X = min(max(ent.Body.Pos.X+float64(h%9)-4, 0), side*16-1)
+				ent.Next.Pos.Z = min(max(ent.Body.Pos.Z+float64(h>>8%9)-4, 0), side*16-1)
+				dst = append(dst,
+					Intent{Kind: MoveEntity, Local: h>>16&1 == 0, Entity: id},
+					Intent{Kind: Custom, Do: func(*Tick) {
+						p := at(st.ByID(id).Body.Pos)
+						old, _ := g.Get(p)
+						g.Set(p, old*31+registry.State(id)&0xff)
+					}})
+			}
+		}
+		return dst
+	}})
+	for tk := range ticks {
+		if tk == ticks/2 { // from here on nothing is applied by workers
+			rule := e.rules[SetBlock]
+			rule.Events = []event.Kind{1}
+			e.SetRule(SetBlock, rule)
+			e.testPlugins.On(1, func(event.Event) {})
+		}
+		e.step()
+	}
+	_, hash := g.fingerprint()
+	for id := range entity.ID(entities) {
+		p := st.list[id+1].Body.Pos
+		hash = mix(int64(hash), int64(math.Float64bits(p.X)), int64(math.Float64bits(p.Z)))
+	}
+	for _, id := range st.moved {
+		hash = mix(int64(hash), int64(id))
+	}
+	return hash
+}
+
+func TestWorkerCountDoesNotChangeTheWorld(t *testing.T) {
+	want := crowded(t, 1)
+	for _, workers := range []int{1, 2, 4, 8, 8} {
+		if got := crowded(t, workers); got != want {
+			t.Errorf("%d workers: world %016x, want %016x", workers, got, want)
+		}
 	}
 }
 
@@ -335,6 +439,23 @@ func TestEntityIntents(t *testing.T) {
 	if hits != 1 {
 		t.Errorf("%d hits, want 1: entity 3 is dead", hits)
 	}
+}
+
+func TestLostIntentsAreNoticed(t *testing.T) {
+	e := newEngine(t, 1)
+	e.AddLevel(&Level{Blocks: newGrid(8)})
+	e.AddParallel(Entities, parallelFunc{"careless", newGrid(8).regions, func(_ *Tick, _ int, r RegionKey, _ []geom.ChunkPos, dst []Intent) []Intent {
+		if r != (RegionKey{}) {
+			return nil
+		}
+		return append(dst, Intent{Kind: SetBlock, Local: true, State: 1})
+	}})
+	defer func() {
+		if v := recover(); v == nil || !strings.Contains(fmt.Sprint(v), "careless") {
+			t.Errorf("recovered %v, want the name of the system", v)
+		}
+	}()
+	e.step()
 }
 
 func TestExpensiveRegionIsSplit(t *testing.T) {

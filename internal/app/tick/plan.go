@@ -123,7 +123,7 @@ func (p *plan) compute(t *Tick) {
 	total := p.collect(t)
 	p.split(total)
 	p.orderByCost(len(p.tasks), func(i int) time.Duration { return p.tasks[i].cost })
-	p.e.fan(len(p.tasks), total, p.computeTask)
+	p.e.fan(len(p.tasks), max(total, 1), p.computeTask)
 	p.gather(t)
 }
 
@@ -192,6 +192,9 @@ func (p *plan) runTask(w, item int) {
 	start := p.e.clock.Now()
 	me.intents = s.sys.Compute(&p.e.tick, w, key, chunks, me.intents)
 	tk.cost = p.e.clock.Now() - start
+	if len(me.intents) < from {
+		panic("tick: " + s.name + " did not return the intents it was given")
+	}
 	tk.worker, tk.from, tk.to = int32(w), int32(from), int32(len(me.intents))
 	for i := from; i < len(me.intents); i++ {
 		in := &me.intents[i]

@@ -68,10 +68,10 @@ type serial struct {
 }
 
 type batch struct {
-	sys  Batch
-	name string
-	run  func(worker, item int)
-	cost time.Duration // of the last run
+	sys     Batch
+	name    string
+	run     func(worker, item int)
+	perItem time.Duration // in the last run
 }
 
 func newBatch(e *Engine, b Batch) *batch {

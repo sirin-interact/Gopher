@@ -96,15 +96,23 @@ func (e *Engine) Ask(ctx context.Context, f func()) error {
 	}
 }
 
-// Wait must not be used inside a parallel phase.
+// Wait returns nil when done is closed, even if ctx is over as well.
 func (e *Engine) Wait(ctx context.Context, done <-chan struct{}) error {
+	if e.InParallel() {
+		panic("tick: Wait called while workers are running")
+	}
 	for {
 		e.Serve()
 		select {
 		case <-done:
 			return nil
 		case <-ctx.Done():
-			return ctx.Err()
+			select {
+			case <-done:
+				return nil
+			default:
+				return ctx.Err()
+			}
 		case <-e.wake:
 		}
 	}

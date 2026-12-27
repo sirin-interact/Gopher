@@ -14,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/port/fake"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 func TestPhasesRunInOrder(t *testing.T) {
@@ -140,6 +141,19 @@ func TestWaitServesReenterOnly(t *testing.T) {
 	}
 	if receive(t, posted, "Post") {
 		t.Error("Post ran inside Wait")
+	}
+}
+
+func TestWaitPrefersTheResult(t *testing.T) {
+	e := newEngine(t, 1)
+	done := make(chan struct{})
+	close(done)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for range 100 {
+		if err := e.Wait(ctx, done); err != nil {
+			t.Fatalf("Wait = %v although the result is there", err)
+		}
 	}
 }
 
@@ -331,7 +345,7 @@ func TestWorkerPanicEndsTheLoop(t *testing.T) {
 		}
 	}})
 	defer func() {
-		if p, ok := recover().(*workerPanic); !ok || p.value != "item 42" {
+		if p, ok := recover().(*work.Panic); !ok || p.Value != "item 42" {
 			t.Errorf("recovered %v", p)
 		}
 		if e.InParallel() || e.Where() != "broken" {
@@ -366,6 +380,37 @@ func TestWithoutPlayersTheLoopDoesNotSpin(t *testing.T) {
 	run(20)
 	if pauses.Load() == 0 || e.testPool.wakes.Load() == 0 || e.testPlugins.Prewakes.Load() == 0 {
 		t.Errorf("with a player: %d pauses, %d pool wake-ups, %d prewakes", pauses.Load(), e.testPool.wakes.Load(), e.testPlugins.Prewakes.Load())
+	}
+}
+
+func TestLateTicksWakeEverybodyToo(t *testing.T) {
+	e := newEngine(t, 2)
+	e.players.Store(1)
+	e.due = e.clock.Now() - time.Second
+	e.idle()
+	if pool, plugins := e.testPool.wakes.Load(), e.testPlugins.Prewakes.Load(); pool != 1 || plugins != 1 {
+		t.Errorf("%d pool wake-ups and %d prewakes before a late tick, want one each", pool, plugins)
+	}
+}
+
+func TestSmallBatchesStayOnTheTickGoroutine(t *testing.T) {
+	const each = 5 * time.Microsecond
+	e := newEngine(t, 8)
+	var now atomic.Int64
+	e.clock.Now = func() time.Duration { return time.Duration(now.Load()) }
+	items := 0
+	e.AddPublish(batchFunc{"batch", func(*Tick) int { return items }, func(*Tick, int, int) { now.Add(int64(each)) }})
+	e.publish[0].perItem = each
+	for i, c := range []struct {
+		items    int
+		parallel bool
+	}{{4, false}, {4, false}, {500, true}} {
+		items = c.items
+		before := e.testPool.runs.Load()
+		e.step()
+		if parallel := e.testPool.runs.Load() > before; parallel != c.parallel {
+			t.Errorf("tick %d with %d items of %v: on all workers %v, want %v", i, c.items, each, parallel, c.parallel)
+		}
 	}
 }
 

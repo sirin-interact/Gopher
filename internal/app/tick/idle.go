@@ -57,14 +57,14 @@ func (e *Engine) adjustMargin(late time.Duration) {
 func (e *Engine) spin() {
 	for woken := false; ; e.clock.Pause() {
 		now := e.clock.Now()
-		if now >= e.due {
-			return
-		}
 		if !woken && now >= e.due-wakeBefore {
 			woken = true
 			e.pool.Wake()
 			e.plugins.Prewake()
 			e.meter.phase[PhaseWake] = e.clock.Now() - now
+		}
+		if now >= e.due {
+			return
 		}
 		e.Serve()
 	}

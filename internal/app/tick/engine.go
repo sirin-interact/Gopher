@@ -259,19 +259,21 @@ func (e *Engine) runSerial(list []*serial, t *Tick) {
 }
 
 // fan runs f for every item on all workers, or alone when waking them takes longer than the work. An estimate of 0 means unknown.
-func (e *Engine) fan(items int, estimate time.Duration, f func(worker, item int)) {
+// It returns how many workers took part.
+func (e *Engine) fan(items int, estimate time.Duration, f func(worker, item int)) int {
 	if items == 0 {
-		return
+		return 0
 	}
 	e.fanned.Store(true)
 	defer e.fanned.Store(false)
 	if items > 1 && (estimate == 0 || estimate >= worthWaking) {
 		e.pool.Do(items, f)
-		return
+		return min(items, e.pool.Workers())
 	}
 	for i := range items {
 		f(0, i)
 	}
+	return 1
 }
 
 func (e *Engine) runBatches(list []*batch, t *Tick) {
@@ -282,8 +284,8 @@ func (e *Engine) runBatches(list []*batch, t *Tick) {
 		e.enter(&b.name)
 		if n := b.sys.Items(t); n > 0 {
 			start := e.clock.Now()
-			e.fan(n, b.cost, b.run)
-			b.cost = (e.clock.Now() - start) * time.Duration(min(n, e.pool.Workers()))
+			workers := e.fan(n, b.perItem*time.Duration(n), b.run)
+			b.perItem = max((e.clock.Now()-start)*time.Duration(workers)/time.Duration(n), 1)
 		}
 		e.Serve()
 	}

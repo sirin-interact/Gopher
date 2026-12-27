@@ -14,67 +14,30 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/clock"
+	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
-// testPool claims items with an atomic counter, like the real pool, but parks between phases.
+// testPool counts how often the engine used the real pool.
 type testPool struct {
-	n     int
-	next  atomic.Int64
-	items int64
-	f     func(worker, item int)
-	start []chan struct{}
-	busy  sync.WaitGroup
-	wakes atomic.Int64
-	fault atomic.Pointer[workerPanic]
+	*work.PhasePool
+	wakes, runs atomic.Int64
 }
 
-type workerPanic struct{ value any }
-
 func newPool(t testing.TB, workers int) *testPool {
-	p := &testPool{n: workers, start: make([]chan struct{}, workers)}
-	for w := 1; w < workers; w++ {
-		p.start[w] = make(chan struct{}, 1)
-		go func() {
-			for range p.start[w] {
-				p.work(w)
-				p.busy.Done()
-			}
-		}()
-	}
-	t.Cleanup(func() {
-		for _, c := range p.start[1:] {
-			close(c)
-		}
-	})
+	p := &testPool{PhasePool: work.NewPool(workers)}
+	t.Cleanup(p.Close)
 	return p
 }
 
-func (p *testPool) Workers() int { return p.n }
-func (p *testPool) Wake()        { p.wakes.Add(1) }
-
-func (p *testPool) Do(items int, f func(worker, item int)) {
-	p.items, p.f = int64(items), f
-	p.next.Store(0)
-	p.busy.Add(p.n - 1)
-	for _, c := range p.start[1:] {
-		c <- struct{}{}
-	}
-	p.work(0)
-	p.busy.Wait()
-	if f := p.fault.Swap(nil); f != nil {
-		panic(f)
-	}
+func (p *testPool) Wake() {
+	p.wakes.Add(1)
+	p.PhasePool.Wake()
 }
 
-func (p *testPool) work(w int) {
-	defer func() {
-		if v := recover(); v != nil {
-			p.fault.Store(&workerPanic{v})
-		}
-	}()
-	for i := p.next.Add(1) - 1; i < p.items; i = p.next.Add(1) - 1 {
-		p.f(w, int(i))
-	}
+func (p *testPool) Do(items int, f func(worker, item int)) {
+	p.runs.Add(1)
+	p.PhasePool.Do(items, f)
 }
 
 type testSlots struct {
@@ -117,7 +80,7 @@ func newEngine(t testing.TB, workers int) *testEngine {
 func newEngineWith(t testing.TB, workers int, plugins port.Plugins) *testEngine {
 	te := &testEngine{testSlots: &testSlots{}, testPool: newPool(t, workers)}
 	te.Engine = New(Options{
-		Clock:   Clock{Now: preciseNow, Pause: runtime.Gosched},
+		Clock:   Clock{Now: clock.Now, Pause: runtime.Gosched},
 		Pool:    te.testPool,
 		Plugins: plugins,
 		Slots:   te.testSlots,
@@ -249,8 +212,3 @@ type store struct {
 
 func (s *store) ByID(id entity.ID) *entity.Entity { return s.list[id] }
 func (s *store) Moved(e *entity.Entity)           { s.moved = append(s.moved, e.ID) }
-
-var spun atomic.Uint32
-
-// spinHint stands in for the pause instruction and does not enter the scheduler.
-func spinHint() { spun.Load() }
