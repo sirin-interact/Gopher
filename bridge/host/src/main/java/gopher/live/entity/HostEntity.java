@@ -1,0 +1,983 @@
+package gopher.live.entity;
+
+import gopher.boot.HostSender;
+import gopher.gen.Core;
+import gopher.gen.EntityInfo;
+import gopher.gen.Flag;
+import gopher.gen.Loc;
+import gopher.gen.Num;
+import gopher.gen.OpException;
+import gopher.gen.Vec;
+import gopher.gen.Why;
+import gopher.live.Enums;
+import gopher.live.Fields;
+import gopher.live.Live;
+import gopher.live.schedule.EntityTasks;
+import gopher.live.world.Places;
+import gopher.value.UnsafeMethods;
+import gopher.value.nbt.Compound;
+import gopher.value.nbt.Nbt;
+import gopher.value.nbt.NbtReader;
+import gopher.value.nbt.NbtWriter;
+import gopher.value.nbt.Snbt;
+import gopher.value.persistent.DataContainer;
+import gopher.value.text.Texts;
+import io.papermc.paper.entity.TeleportFlag;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.HoverEvent;
+import org.bukkit.EntityEffect;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.block.BlockFace;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntitySnapshot;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.Pose;
+import org.bukkit.entity.SpawnCategory;
+import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.player.PlayerTeleportEvent.TeleportCause;
+import org.bukkit.metadata.MetadataValue;
+import org.bukkit.permissions.PermissibleBase;
+import org.bukkit.persistence.PersistentDataContainer;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.util.BoundingBox;
+import org.bukkit.util.Vector;
+
+/**
+ * An entity of the core. Everything that can change is asked for at every call. Once the entity is gone, its last state
+ * answers and changes do nothing.
+ */
+public abstract class HostEntity extends HostSender implements Entity, Fields {
+    private static final BlockFace[] QUARTERS = {BlockFace.SOUTH, BlockFace.WEST, BlockFace.NORTH, BlockFace.EAST};
+    private static final int MAX_FIRE_TICKS = 20;
+    private static final int TICKS_TO_FREEZE = 140;
+    private static final double TINY = 1e-7;
+
+    private int id;
+    private UUID uuid;
+    private EntityType type;
+    private volatile EntityInfo last;
+    private PermissibleBase permissions;
+    private DataContainer data;
+    private EntityDamageEvent lastDamage;
+    private EntityTasks tasks;
+
+    protected final void describe(EntityInfo info, EntityType type) {
+        id = info.id();
+        uuid = info.uuid();
+        this.type = type;
+    }
+
+    /** Called when the core has no such entity any more. */
+    protected void gone(EntityInfo last, Why why) {
+        this.last = last;
+        EntityTasks pending = tasks;
+        if (pending != null) {
+            pending.retire();
+        }
+    }
+
+    public final boolean isGone() {
+        return last != null;
+    }
+
+    @Override
+    public PermissibleBase field$perm() {
+        if (permissions == null) {
+            permissions = new PermissibleBase(this);
+        }
+        return permissions;
+    }
+
+    @Override
+    public void field$perm(PermissibleBase replacement) {
+        permissions = replacement;
+    }
+
+    // ---- access to the core ----
+
+    final EntityInfo info() {
+        EntityInfo known = last;
+        if (known != null) {
+            return known;
+        }
+        try {
+            return Live.core().entityInfo(id);
+        } catch (OpException e) {
+            Live.requireGone(e);
+            return lastSeen();
+        }
+    }
+
+    /** The core forgot the entity without telling us, because our object is younger than its end. */
+    private EntityInfo lastSeen() {
+        EntityInfo known = last;
+        if (known == null) {
+            known = new EntityInfo(id, uuid, 0, new Loc(0, 0, 0, 0, 0, 0), new Vec(0, 0, 0), 0, null);
+            gone(known, Why.DISCARDED);
+        }
+        return known;
+    }
+
+    final Loc place() {
+        EntityInfo known = last;
+        if (known != null) {
+            return known.at();
+        }
+        try {
+            return Live.core().entityLoc(id);
+        } catch (OpException e) {
+            Live.requireGone(e);
+            return lastSeen().at();
+        }
+    }
+
+    public final double number(Num what) {
+        if (last == null) {
+            try {
+                return Live.core().entityGetNumber(id, what.ordinal());
+            } catch (OpException e) {
+                Live.requireGone(e);
+                lastSeen();
+            }
+        }
+        return lastNumber(what);
+    }
+
+    /** What a number was in the end. */
+    protected double lastNumber(Num what) {
+        return switch (what) {
+            case FLAGS -> last.flags();
+            case VEHICLE, KILLER, TARGET, LEASHHOLDER, SPECTATED -> Entities.NOBODY;
+            default -> 0;
+        };
+    }
+
+    /** Runs an op that changes the entity. It does nothing when the entity is gone. */
+    protected final void change(Consumer<Core> op) {
+        if (last != null) {
+            return;
+        }
+        try {
+            op.accept(Live.core());
+        } catch (OpException e) {
+            Live.requireGone(e);
+        }
+    }
+
+    public final void number(Num what, double value) {
+        change(core -> core.entitySetNumber(id, what.ordinal(), value));
+    }
+
+    protected final int integer(Num what) {
+        return (int) number(what);
+    }
+
+    /** The entity that a number names. */
+    protected final Entity entity(Num what) {
+        return Live.entities().byId(integer(what));
+    }
+
+    public final boolean flag(Flag flag) {
+        return (integer(Num.FLAGS) & 1 << flag.ordinal()) != 0;
+    }
+
+    public final void flag(Flag flag, boolean on) {
+        int bit = 1 << flag.ordinal();
+        change(core -> core.entitySetFlags(id, bit, on ? bit : 0));
+    }
+
+    @Override
+    public final Object field(String name) {
+        if (last != null) {
+            return Compound.EMPTY;
+        }
+        try {
+            return NbtReader.network(Live.core().entityMeta(id, name));
+        } catch (OpException e) {
+            Live.requireGone(e);
+            return Compound.EMPTY;
+        }
+    }
+
+    @Override
+    public final void field(String name, Object value) {
+        byte[] written = NbtWriter.network(value);
+        change(core -> core.entitySetMeta(id, name, written));
+    }
+
+    // ---- identity ----
+
+    @Override
+    public final int getEntityId() {
+        return id;
+    }
+
+    @Override
+    public final UUID getUniqueId() {
+        return uuid;
+    }
+
+    @Override
+    public final EntityType getType() {
+        return type;
+    }
+
+    @Override
+    public boolean isDead() {
+        return last != null || flag(Flag.DEAD);
+    }
+
+    @Override
+    public boolean isValid() {
+        return !isDead();
+    }
+
+    @Override
+    public boolean isInWorld() {
+        return last == null;
+    }
+
+    @Override
+    public boolean isTicking() {
+        return last == null;
+    }
+
+    @Override
+    public void remove() {
+        change(core -> core.entityRemove(id));
+    }
+
+    @Override
+    public boolean spawnAt(Location at, SpawnReason reason) {
+        teleport(at);
+        return Spawner.add(this, reason);
+    }
+
+    @Override
+    public SpawnCategory getSpawnCategory() {
+        return UnsafeMethods.getSpawnCategory(this, type);
+    }
+
+    @Override
+    public EntityTasks getScheduler() {
+        synchronized (this) {
+            if (tasks == null) {
+                tasks = new EntityTasks(this);
+            }
+            return tasks;
+        }
+    }
+
+    // ---- place ----
+
+    @Override
+    public Location getLocation() {
+        return Places.toJava(place());
+    }
+
+    @Override
+    public Location getLocation(Location target) {
+        return target == null ? null : Places.into(target, place());
+    }
+
+    @Override
+    public World getWorld() {
+        return Live.worlds().byId(place().w());
+    }
+
+    @Override
+    public double getX() {
+        return place().x();
+    }
+
+    @Override
+    public double getY() {
+        return place().y();
+    }
+
+    @Override
+    public double getZ() {
+        return place().z();
+    }
+
+    @Override
+    public float getYaw() {
+        return place().yaw();
+    }
+
+    @Override
+    public float getPitch() {
+        return place().pitch();
+    }
+
+    @Override
+    public BlockFace getFacing() {
+        return QUARTERS[Math.round(getYaw() / 90) & 3];
+    }
+
+    @Override
+    public void setRotation(float yaw, float pitch) {
+        Loc at = place();
+        change(core -> core.entityTeleport(id, new Loc(at.w(), at.x(), at.y(), at.z(), yaw, pitch),
+                TeleportCause.PLUGIN.name(), Teleports.TURN));
+    }
+
+    @Override
+    public boolean teleport(Location to) {
+        return teleport(to, TeleportCause.PLUGIN);
+    }
+
+    @Override
+    public boolean teleport(Location to, TeleportCause cause) {
+        return teleport(to, cause, Teleports.NO_FLAGS);
+    }
+
+    @Override
+    public boolean teleport(Entity to) {
+        return teleport(to.getLocation());
+    }
+
+    @Override
+    public boolean teleport(Entity to, TeleportCause cause) {
+        return teleport(to.getLocation(), cause);
+    }
+
+    @Override
+    public boolean teleport(Location to, TeleportCause cause, TeleportFlag... flags) {
+        to.checkFinite();
+        if (last != null) {
+            return false;
+        }
+        try {
+            return Live.core().entityTeleport(id, Places.toWire(to), cause.name(), Teleports.bits(flags));
+        } catch (OpException e) {
+            Live.requireGone(e);
+            return false;
+        }
+    }
+
+    @Override
+    public CompletableFuture<Boolean> teleportAsync(
+            Location to, TeleportCause cause, TeleportFlag... flags) {
+        to.checkFinite();
+        if (last != null) {
+            return CompletableFuture.completedFuture(false);
+        }
+        Loc place = Places.toWire(to);
+        return Live.pending().start(token ->
+                Live.core().entityTeleportAsync(id, place, cause.name(), Teleports.bits(flags), token));
+    }
+
+    @Override
+    public Vector getVelocity() {
+        Vec velocity = info().vel();
+        return new Vector(velocity.x(), velocity.y(), velocity.z());
+    }
+
+    @Override
+    public void setVelocity(Vector velocity) {
+        velocity.checkFinite();
+        change(core -> core.entityVelocity(id, velocity.getX(), velocity.getY(), velocity.getZ()));
+    }
+
+    @Override
+    public double getWidth() {
+        return number(Num.WIDTH);
+    }
+
+    @Override
+    public double getHeight() {
+        return number(Num.HEIGHT);
+    }
+
+    @Override
+    public BoundingBox getBoundingBox() {
+        Loc at = place();
+        double half = getWidth() / 2;
+        return new BoundingBox(at.x() - half, at.y(), at.z() - half, at.x() + half, at.y() + getHeight(), at.z() + half);
+    }
+
+    @Override
+    public List<Entity> getNearbyEntities(double x, double y, double z) {
+        return new ArrayList<>(getWorld().getNearbyEntities(
+                getBoundingBox().expand(x, y, z), entity -> !entity.equals(this)));
+    }
+
+    @Override
+    public boolean isOnGround() {
+        return flag(Flag.ONGROUND);
+    }
+
+    @Override
+    public boolean isInWater() {
+        return flag(Flag.INWATER);
+    }
+
+    @Override
+    public boolean isUnderWater() {
+        return isInWater() && getWorld().getType(getLocation().add(0, number(Num.EYEHEIGHT), 0)) == Material.WATER;
+    }
+
+    @Override
+    public boolean isInRain() {
+        return flag(Flag.INRAIN);
+    }
+
+    @Override
+    public boolean isInLava() {
+        return flag(Flag.INLAVA);
+    }
+
+    @Override
+    public boolean isInPowderedSnow() {
+        return flag(Flag.INPOWDER);
+    }
+
+    @Override
+    public boolean wouldCollideUsing(BoundingBox box) {
+        return getWorld().hasCollisionsIn(box);
+    }
+
+    @Override
+    public boolean collidesAt(Location at) {
+        double half = getWidth() / 2 - TINY;
+        return getWorld().hasCollisionsIn(new BoundingBox(at.getX() - half, at.getY() + TINY, at.getZ() - half,
+                at.getX() + half, at.getY() + getHeight() - TINY, at.getZ() + half));
+    }
+
+    @Override
+    public Set<Player> getTrackedBy() {
+        Loc at = place();
+        Collection<Player> near = getWorld().getPlayersSeeingChunk(
+                (int) Math.floor(at.x()) >> 4, (int) Math.floor(at.z()) >> 4);
+        Set<Player> seeing = new HashSet<>(near);
+        seeing.removeIf(player -> player.equals(this) || !player.canSee(this));
+        return seeing;
+    }
+
+    @Override
+    public Set<Player> getTrackedPlayers() {
+        return getTrackedBy();
+    }
+
+    @Override
+    public boolean isTrackedBy(Player player) {
+        return getTrackedBy().contains(player);
+    }
+
+    // ---- riding ----
+
+    @Override
+    public List<Entity> getPassengers() {
+        if (last != null) {
+            return List.of();
+        }
+        try {
+            return Live.entities().all(Live.core().entityRiders(id));
+        } catch (OpException e) {
+            Live.requireGone(e);
+            return List.of();
+        }
+    }
+
+    @Override
+    public Entity getPassenger() {
+        List<Entity> passengers = getPassengers();
+        return passengers.isEmpty() ? null : passengers.getFirst();
+    }
+
+    @Override
+    public boolean setPassenger(Entity passenger) {
+        eject();
+        return addPassenger(passenger);
+    }
+
+    @Override
+    public boolean isEmpty() {
+        return getPassengers().isEmpty();
+    }
+
+    private boolean ride(Entity passenger, boolean on) {
+        try {
+            return last == null && Live.core().entityRide(id, passenger.getEntityId(), on);
+        } catch (OpException e) {
+            Live.requireGone(e);
+            return false;
+        }
+    }
+
+    @Override
+    public boolean addPassenger(Entity passenger) {
+        if (passenger.equals(this)) {
+            throw new IllegalArgumentException("an entity cannot ride itself");
+        }
+        return ride(passenger, true);
+    }
+
+    @Override
+    public boolean removePassenger(Entity passenger) {
+        return ride(passenger, false);
+    }
+
+    @Override
+    public boolean eject() {
+        try {
+            return last == null && Live.core().entityEject(id);
+        } catch (OpException e) {
+            Live.requireGone(e);
+            return false;
+        }
+    }
+
+    @Override
+    public Entity getVehicle() {
+        return entity(Num.VEHICLE);
+    }
+
+    @Override
+    public boolean isInsideVehicle() {
+        return integer(Num.VEHICLE) != Entities.NOBODY;
+    }
+
+    @Override
+    public boolean leaveVehicle() {
+        Entity vehicle = getVehicle();
+        return vehicle != null && vehicle.removePassenger(this);
+    }
+
+    // ---- state ----
+
+    @Override
+    public int getFireTicks() {
+        return integer(Num.FIRE);
+    }
+
+    @Override
+    public void setFireTicks(int ticks) {
+        number(Num.FIRE, ticks);
+    }
+
+    @Override
+    public int getMaxFireTicks() {
+        return MAX_FIRE_TICKS;
+    }
+
+    @Override
+    public boolean isVisualFire() {
+        return flag(Flag.BURNING);
+    }
+
+    @Override
+    public void setVisualFire(boolean fire) {
+        flag(Flag.BURNING, fire);
+    }
+
+    @Override
+    public int getFreezeTicks() {
+        return integer(Num.FROZEN);
+    }
+
+    @Override
+    public void setFreezeTicks(int ticks) {
+        number(Num.FROZEN, ticks);
+    }
+
+    @Override
+    public int getMaxFreezeTicks() {
+        return TICKS_TO_FREEZE;
+    }
+
+    @Override
+    public boolean isFrozen() {
+        return getFreezeTicks() >= TICKS_TO_FREEZE;
+    }
+
+    @Override
+    public boolean isInvisible() {
+        return flag(Flag.INVISIBLE);
+    }
+
+    @Override
+    public void setInvisible(boolean invisible) {
+        flag(Flag.INVISIBLE, invisible);
+    }
+
+    @Override
+    public boolean isGlowing() {
+        return flag(Flag.GLOWING);
+    }
+
+    @Override
+    public void setGlowing(boolean glowing) {
+        flag(Flag.GLOWING, glowing);
+    }
+
+    @Override
+    public boolean isPersistent() {
+        return flag(Flag.PERSISTENT);
+    }
+
+    @Override
+    public void setPersistent(boolean persistent) {
+        flag(Flag.PERSISTENT, persistent);
+    }
+
+    @Override
+    public boolean isInvulnerable() {
+        return flag(Flag.INVULNERABLE);
+    }
+
+    @Override
+    public boolean isMarkedInvulnerable() {
+        return isInvulnerable();
+    }
+
+    @Override
+    public void setInvulnerable(boolean invulnerable) {
+        flag(Flag.INVULNERABLE, invulnerable);
+    }
+
+    @Override
+    public int getInvulnerableTime() {
+        return integer(Num.IMMUNEFOR);
+    }
+
+    @Override
+    public void setInvulnerableTime(int ticks) {
+        number(Num.IMMUNEFOR, ticks);
+    }
+
+    @Override
+    public boolean isSilent() {
+        return flag(Flag.SILENT);
+    }
+
+    @Override
+    public void setSilent(boolean silent) {
+        flag(Flag.SILENT, silent);
+    }
+
+    @Override
+    public boolean hasGravity() {
+        return !flag(Flag.NOGRAVITY);
+    }
+
+    @Override
+    public void setGravity(boolean gravity) {
+        flag(Flag.NOGRAVITY, !gravity);
+    }
+
+    @Override
+    public boolean isSneaking() {
+        return flag(Flag.SNEAKING);
+    }
+
+    @Override
+    public void setSneaking(boolean sneaking) {
+        flag(Flag.SNEAKING, sneaking);
+    }
+
+    @Override
+    public float getFallDistance() {
+        return (float) number(Num.FALLEN);
+    }
+
+    @Override
+    public void setFallDistance(float distance) {
+        number(Num.FALLEN, distance);
+    }
+
+    @Override
+    public int getTicksLived() {
+        return integer(Num.AGE);
+    }
+
+    @Override
+    public void setTicksLived(int ticks) {
+        if (ticks <= 0) {
+            throw new IllegalArgumentException("an entity cannot have lived for " + ticks + " ticks");
+        }
+        number(Num.AGE, ticks);
+    }
+
+    @Override
+    public int getPortalCooldown() {
+        return integer(Num.PORTALCOOLDOWN);
+    }
+
+    @Override
+    public void setPortalCooldown(int ticks) {
+        number(Num.PORTALCOOLDOWN, ticks);
+    }
+
+    @Override
+    public Pose getPose() {
+        return Pose.values()[integer(Num.POSE)];
+    }
+
+    @Override
+    public void playEffect(EntityEffect effect) {
+        field("effect", effect.name());
+    }
+
+    @Override
+    public EntityDamageEvent getLastDamageCause() {
+        return lastDamage;
+    }
+
+    @Override
+    public void setLastDamageCause(EntityDamageEvent event) {
+        lastDamage = event;
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public Set<String> getScoreboardTags() {
+        return field("Tags") instanceof List<?> tags ? new HashSet<>((List<String>) tags) : new HashSet<>();
+    }
+
+    @Override
+    public boolean addScoreboardTag(String tag) {
+        Set<String> tags = getScoreboardTags();
+        return tags.add(tag) && saveTags(tags);
+    }
+
+    @Override
+    public boolean removeScoreboardTag(String tag) {
+        Set<String> tags = getScoreboardTags();
+        return tags.remove(tag) && saveTags(tags);
+    }
+
+    private boolean saveTags(Set<String> tags) {
+        field("Tags", List.copyOf(tags));
+        return last == null;
+    }
+
+    @Override
+    public String getScoreboardEntryName() {
+        return uuid.toString();
+    }
+
+    @Override
+    public SpawnReason getEntitySpawnReason() {
+        return field("Paper.SpawnReason") instanceof String reason
+                ? Enums.named(SpawnReason.class, reason, SpawnReason.DEFAULT) : SpawnReason.DEFAULT;
+    }
+
+    @Override
+    public boolean fromMobSpawner() {
+        return getEntitySpawnReason() == SpawnReason.SPAWNER;
+    }
+
+    @Override
+    public Location getOrigin() {
+        List<Object> origin = Nbt.elements(field("Paper.Origin"));
+        return origin == null || origin.size() < 3 ? null
+                : new Location(getWorld(), decimal(origin.get(0)), decimal(origin.get(1)), decimal(origin.get(2)));
+    }
+
+    private static double decimal(Object number) {
+        return ((Number) number).doubleValue();
+    }
+
+    @Override
+    public EntitySnapshot createSnapshot() {
+        return Snapshots.of(saved());
+    }
+
+    final Compound saved() {
+        Compound saved = (Compound) field("");
+        return saved.has("id") ? saved : saved.with("id", type.getKey().toString());
+    }
+
+    @Override
+    public String getAsString() {
+        return Snbt.print(saved());
+    }
+
+    @Override
+    public Entity copy() {
+        return createSnapshot().createEntity(getWorld());
+    }
+
+    @Override
+    public Entity copy(Location to) {
+        return createSnapshot().createEntity(to);
+    }
+
+    // ---- names and messages ----
+
+    @Override
+    public Component customName() {
+        byte[] name = info().name();
+        return name == null ? null : Texts.fromBytes(name);
+    }
+
+    @Override
+    public void customName(Component name) {
+        byte[] text = name == null ? null : Texts.toBytes(name);
+        change(core -> core.entitySetName(id, text, isCustomNameVisible()));
+    }
+
+    @Override
+    public String getCustomName() {
+        Component name = customName();
+        return name == null ? null : Texts.toLegacy(name);
+    }
+
+    @Override
+    public void setCustomName(String name) {
+        customName(name == null || name.isEmpty() ? null : Texts.fromLegacy(name));
+    }
+
+    @Override
+    public boolean isCustomNameVisible() {
+        return flag(Flag.NAMESHOWN);
+    }
+
+    @Override
+    public void setCustomNameVisible(boolean visible) {
+        flag(Flag.NAMESHOWN, visible);
+    }
+
+    @Override
+    public Component name() {
+        Component name = customName();
+        return name == null ? Component.translatable(type.translationKey()) : name;
+    }
+
+    @Override
+    public Component teamDisplayName() {
+        return name();
+    }
+
+    @Override
+    public String getName() {
+        String name = getCustomName();
+        if (name != null) {
+            return name;
+        }
+        StringBuilder words = new StringBuilder();
+        for (String word : type.getKey().getKey().split("_")) {
+            words.append(words.isEmpty() ? "" : " ").append(word.substring(0, 1).toUpperCase(Locale.ROOT))
+                    .append(word.substring(1));
+        }
+        return words.toString();
+    }
+
+    @Override
+    public HoverEvent<HoverEvent.ShowEntity> asHoverEvent(UnaryOperator<HoverEvent.ShowEntity> change) {
+        return HoverEvent.showEntity(change.apply(HoverEvent.ShowEntity.showEntity(
+                Key.key(type.getKey().toString()), uuid, name())));
+    }
+
+    @Override
+    public void sendMessage(String message) {
+        // Only players read messages.
+    }
+
+    @Override
+    public void sendMessage(String... messages) {
+        for (String message : messages) {
+            sendMessage(message);
+        }
+    }
+
+    @Override
+    public void sendMessage(UUID source, String message) {
+        sendMessage(message);
+    }
+
+    @Override
+    public void sendMessage(UUID source, String... messages) {
+        sendMessage(messages);
+    }
+
+    @Override
+    public Entity.Spigot spigot() {
+        return new Entity.Spigot() {};
+    }
+
+    @Override
+    public boolean isOp() {
+        return false;
+    }
+
+    @Override
+    public void setOp(boolean op) {
+        throw new UnsupportedOperationException("only players can be operators");
+    }
+
+    // ---- data of plugins ----
+
+    /** All callers share one container, so that none of them overwrites what another one has added. */
+    @Override
+    public synchronized PersistentDataContainer getPersistentDataContainer() {
+        if (data == null) {
+            data = DataContainer.of(storedData()).onChange(changed ->
+                    change(core -> core.entitySetPdc(id, NbtWriter.network(changed))));
+        }
+        return data;
+    }
+
+    private Compound storedData() {
+        if (last == null) {
+            try {
+                return (Compound) NbtReader.network(Live.core().entityPdc(id));
+            } catch (OpException e) {
+                Live.requireGone(e);
+            }
+        }
+        return Compound.EMPTY;
+    }
+
+    @Override
+    public void setMetadata(String name, MetadataValue value) {
+        Live.metadata().set(uuid, name, value);
+    }
+
+    @Override
+    public List<MetadataValue> getMetadata(String name) {
+        return Live.metadata().get(uuid, name);
+    }
+
+    @Override
+    public boolean hasMetadata(String name) {
+        return Live.metadata().has(uuid, name);
+    }
+
+    @Override
+    public void removeMetadata(String name, Plugin plugin) {
+        Live.metadata().remove(uuid, name, plugin);
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        return other instanceof HostEntity entity && entity.id == id;
+    }
+
+    @Override
+    public int hashCode() {
+        return uuid.hashCode();
+    }
+
+    @Override
+    public String toString() {
+        return getClass().getSimpleName() + "{name=" + getName() + ", uuid=" + uuid + ", id=" + id + "}";
+    }
+}

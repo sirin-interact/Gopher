@@ -1,0 +1,126 @@
+package gopher.live.entity;
+
+import gopher.gen.EntityInfo;
+import gopher.gen.OpException;
+import gopher.gen.Why;
+import gopher.live.Live;
+import java.lang.ref.ReferenceQueue;
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import org.bukkit.entity.Entity;
+
+/**
+ * One object per entity of the core for as long as a plugin holds it. The core says when an entity whose number we have
+ * seen is gone, and never uses the number again.
+ */
+public final class Entities {
+    public static final int NOBODY = -1;
+
+    private static final class Handle extends WeakReference<HostEntity> {
+        private final int id;
+
+        Handle(HostEntity entity, ReferenceQueue<HostEntity> queue) {
+            super(entity, queue);
+            id = entity.getEntityId();
+        }
+    }
+
+    private final Map<Integer, Handle> known = new ConcurrentHashMap<>();
+    private final ReferenceQueue<HostEntity> collected = new ReferenceQueue<>();
+
+    /** The number of an entity, which a plugin may have implemented itself. */
+    public static int idOf(Entity entity) {
+        return entity == null ? NOBODY : entity.getEntityId();
+    }
+
+    public static int[] idsOf(Collection<? extends Entity> entities) {
+        return entities.stream().mapToInt(Entity::getEntityId).toArray();
+    }
+
+    public HostEntity known(int id) {
+        Handle handle = known.get(id);
+        return handle == null ? null : handle.get();
+    }
+
+    /** The entity, or null when it is gone or nobody is meant. */
+    public Entity byId(int id) {
+        if (id < 0) {
+            return null;
+        }
+        HostEntity entity = known(id);
+        if (entity != null) {
+            return entity;
+        }
+        try {
+            return of(Live.core().entityInfo(id));
+        } catch (OpException e) {
+            Live.requireGone(e);
+            return null;
+        }
+    }
+
+    public Entity of(EntityInfo info) {
+        HostEntity entity = known(info.id());
+        return entity == null ? enter(EntityKinds.create(info)) : entity;
+    }
+
+    public Entity byUuid(UUID uuid) {
+        Entity player = Live.players().byUuid(uuid);
+        return player != null ? player : byId(Live.core().entityByUuid(uuid));
+    }
+
+    public List<Entity> all(int[] ids) {
+        List<Entity> entities = new ArrayList<>(ids.length);
+        for (int id : ids) {
+            Entity entity = byId(id);
+            if (entity != null) {
+                entities.add(entity);
+            }
+        }
+        return entities;
+    }
+
+    /** Another thread may have been faster. Its object wins. */
+    public HostEntity enter(HostEntity entity) {
+        Handle fresh = new Handle(entity, collected);
+        while (true) {
+            Handle earlier = known.putIfAbsent(fresh.id, fresh);
+            if (earlier == null) {
+                return entity;
+            }
+            HostEntity other = earlier.get();
+            if (other != null) {
+                return other;
+            }
+            known.remove(fresh.id, earlier);
+        }
+    }
+
+    /** Whoever still holds the entity sees its last state from now on. */
+    public void gone(int id, Why why, EntityInfo last) {
+        Handle handle = known.remove(id);
+        HostEntity entity = handle == null ? null : handle.get();
+        if (entity != null) {
+            entity.gone(last, why);
+        }
+        if (why == Why.KILLED || why == Why.DISCARDED) {
+            Live.metadata().forget(last.uuid());
+        }
+    }
+
+    /** Forgets the numbers of entities that no plugin holds any more. */
+    public void sweep() {
+        for (Object handle = collected.poll(); handle != null; handle = collected.poll()) {
+            known.remove(((Handle) handle).id, handle);
+        }
+    }
+
+    public int count() {
+        return known.size();
+    }
+}

@@ -1,0 +1,289 @@
+package gopher.live.player;
+
+import gopher.gen.Flag;
+import gopher.gen.Loc;
+import gopher.gen.Num;
+import gopher.gen.OpException;
+import gopher.live.Live;
+import gopher.live.entity.Entities;
+import gopher.live.entity.HostLiving;
+import gopher.live.entity.Spawner;
+import gopher.live.inventory.HostPlayerInventory;
+import gopher.live.inventory.HostView;
+import gopher.live.world.Places;
+import gopher.value.item.Stacks;
+import java.util.function.Consumer;
+import org.bukkit.GameMode;
+import org.bukkit.Location;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.HumanEntity;
+import org.bukkit.entity.Item;
+import org.bukkit.entity.Player;
+import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryView;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.MainHand;
+
+/** What a player has beyond other creatures: things, hunger and a mode. */
+public abstract class HostHuman extends HostLiving implements HumanEntity {
+    private static final int ENDER_CHEST = 1;
+    private static final int LONG_SLEEP = 100;
+
+    private HostPlayerInventory inventory;
+    private HostView view;
+
+    @Override
+    public HostPlayerInventory getInventory() {
+        if (inventory == null) {
+            inventory = HostPlayerInventory.of(this);
+        }
+        return inventory;
+    }
+
+    @Override
+    public Inventory getEnderChest() {
+        return Live.inventories().of(this, ENDER_CHEST);
+    }
+
+    @Override
+    public MainHand getMainHand() {
+        return flag(Flag.LEFTHANDED) ? MainHand.LEFT : MainHand.RIGHT;
+    }
+
+    // ---- windows ----
+
+    /** The open window. The object stays the same while the window does, and keeps its inventory alive. */
+    @Override
+    public HostView getOpenInventory() {
+        if (isGone()) {
+            return HostView.closed(this);
+        }
+        try {
+            return view(HostView.CURRENT);
+        } catch (OpException e) {
+            Live.requireGone(e);
+            return HostView.closed(this);
+        }
+    }
+
+    /** The window with this number, which an event of the core has named. */
+    public HostView view(int id) {
+        HostView known = view;
+        if (known == null || id == HostView.CURRENT || known.id() != id) {
+            HostView fresh = HostView.current(this);
+            if (known != null && known.id() == fresh.id()) {
+                return known;
+            }
+            view = known = fresh;
+        }
+        return known;
+    }
+
+    @Override
+    public InventoryView openInventory(Inventory inventory) {
+        if (isGone() || !Live.inventories().open(this, inventory)) {
+            return null;
+        }
+        return getOpenInventory();
+    }
+
+    @Override
+    public void openInventory(InventoryView view) {
+        openInventory(view.getTopInventory());
+    }
+
+    @Override
+    public void closeInventory(InventoryCloseEvent.Reason reason) {
+        change(core -> core.viewClose(getEntityId(), reason.name()));
+    }
+
+    @Override
+    public ItemStack getItemOnCursor() {
+        if (isGone()) {
+            return Stacks.empty();
+        }
+        try {
+            return Stacks.mirror(Live.core().viewCursor(getEntityId()), this::setItemOnCursor);
+        } catch (OpException e) {
+            Live.requireGone(e);
+            return Stacks.empty();
+        }
+    }
+
+    @Override
+    public void setItemOnCursor(ItemStack item) {
+        change(core -> core.viewSetCursor(getEntityId(), Stacks.toWire(item)));
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public ItemStack getItemInHand() {
+        return getInventory().getItemInMainHand();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void setItemInHand(ItemStack item) {
+        getInventory().setItemInMainHand(item);
+    }
+
+    @Override
+    public boolean dropItem(boolean all) {
+        ItemStack held = getInventory().getItemInMainHand();
+        return dropItem(EquipmentSlot.HAND, all ? held.getAmount() : 1, true, null) != null;
+    }
+
+    @Override
+    public Item dropItem(int slot, int amount, boolean thrown, Consumer<Item> change) {
+        return drop(getInventory().getItem(slot), amount, thrown, change);
+    }
+
+    @Override
+    public Item dropItem(EquipmentSlot slot, int amount, boolean thrown, Consumer<Item> change) {
+        return drop(getInventory().getItem(slot), amount, thrown, change);
+    }
+
+    private Item drop(ItemStack from, int amount, boolean thrown, Consumer<Item> change) {
+        if (from == null || from.isEmpty() || amount <= 0) {
+            return null;
+        }
+        ItemStack part = from.clone();
+        part.setAmount(Math.min(amount, from.getAmount()));
+        from.setAmount(from.getAmount() - part.getAmount());
+        return dropItem(part, thrown, change);
+    }
+
+    @Override
+    public Item dropItem(ItemStack item, boolean thrown, Consumer<Item> change) {
+        if (item == null || item.isEmpty()) {
+            return null;
+        }
+        Location eyes = getEyeLocation().subtract(0, 0.3, 0);
+        return Spawner.drop(eyes, item, false, dropped -> {
+            dropped.setThrower(getUniqueId());
+            dropped.setPickupDelay(40);
+            dropped.setVelocity(eyes.getDirection().multiply(0.3));
+            if (change != null) {
+                change.accept(dropped);
+            }
+        });
+    }
+
+    // ---- mode, hunger and sleep ----
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public GameMode getGameMode() {
+        return GameMode.getByValue(integer(Num.MODE));
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void setGameMode(GameMode mode) {
+        change(core -> core.playerSetMode(getEntityId(), mode.getValue()));
+    }
+
+    @Override
+    public int getFoodLevel() {
+        return integer(Num.FOOD);
+    }
+
+    @Override
+    public void setFoodLevel(int level) {
+        number(Num.FOOD, level);
+    }
+
+    @Override
+    public float getSaturation() {
+        return (float) number(Num.SATURATION);
+    }
+
+    @Override
+    public void setSaturation(float saturation) {
+        number(Num.SATURATION, saturation);
+    }
+
+    @Override
+    public float getExhaustion() {
+        return (float) number(Num.EXHAUSTION);
+    }
+
+    @Override
+    public void setExhaustion(float exhaustion) {
+        number(Num.EXHAUSTION, exhaustion);
+    }
+
+    @Override
+    public int getSleepTicks() {
+        return integer(Num.SLEPTFOR);
+    }
+
+    @Override
+    public boolean isDeeplySleeping() {
+        return isSleeping() && getSleepTicks() >= LONG_SLEEP;
+    }
+
+    @Override
+    public void wakeup(boolean setSpawn) {
+        flag(Flag.SLEEPING, false);
+    }
+
+    @Override
+    public Location getBedLocation() {
+        if (!isSleeping()) {
+            throw new IllegalStateException(getName() + " does not sleep");
+        }
+        return getLocation().getBlock().getLocation();
+    }
+
+    @Override
+    public Location getPotentialRespawnLocation() {
+        if (isGone()) {
+            return null;
+        }
+        try {
+            Loc place = Live.core().playerRespawnAt(getEntityId());
+            return place == null ? null : Places.toJava(place);
+        } catch (OpException e) {
+            Live.requireGone(e);
+            return null;
+        }
+    }
+
+    @Override
+    public boolean isBlocking() {
+        return flag(Flag.BLOCKING);
+    }
+
+    @Override
+    public float getAttackCooldown() {
+        return (float) number(Num.ATTACKCOOLDOWN);
+    }
+
+    @Override
+    public int getExpToLevel() {
+        return Levels.toNext(integer(Num.LEVEL));
+    }
+
+    @Override
+    public void setHurtDirection(float direction) {
+        field("hurtDirection", direction);
+    }
+
+    /** Shoulders are only kept in the saved form of a player. */
+    @Override
+    public Entity getShoulderEntityLeft() {
+        return null;
+    }
+
+    @Override
+    public Entity getShoulderEntityRight() {
+        return null;
+    }
+
+    boolean isHimself(Entity entity) {
+        return entity instanceof Player && Entities.idOf(entity) == getEntityId();
+    }
+}

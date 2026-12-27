@@ -1,0 +1,607 @@
+package gopher.live;
+
+import gopher.boot.HostContext;
+import gopher.command.Selection;
+import gopher.gen.WorldInfo;
+import gopher.live.boss.Bars;
+import gopher.live.boss.HostBossBar;
+import gopher.live.entity.Snapshots;
+import gopher.live.player.HostBanList;
+import gopher.live.player.Whitelist;
+import gopher.live.world.HostBorder;
+import gopher.live.world.Worlds;
+import gopher.value.ValueServer;
+import gopher.value.nbt.Nbt;
+import gopher.value.profile.HostProfile;
+import gopher.value.profile.Profiles;
+import gopher.value.text.Texts;
+import io.papermc.paper.configuration.ServerConfiguration;
+import io.papermc.paper.math.Position;
+import io.papermc.paper.threadedregions.scheduler.AsyncScheduler;
+import io.papermc.paper.threadedregions.scheduler.GlobalRegionScheduler;
+import io.papermc.paper.threadedregions.scheduler.RegionScheduler;
+import java.net.InetAddress;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Date;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+import net.kyori.adventure.audience.Audience;
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.text.Component;
+import net.md_5.bungee.api.chat.BaseComponent;
+import org.bukkit.BanList;
+import org.bukkit.GameMode;
+import org.bukkit.Location;
+import org.bukkit.NamespacedKey;
+import org.bukkit.OfflinePlayer;
+import org.bukkit.Server;
+import org.bukkit.World;
+import org.bukkit.WorldBorder;
+import org.bukkit.WorldCreator;
+import org.bukkit.boss.BarColor;
+import org.bukkit.boss.BarFlag;
+import org.bukkit.boss.BarStyle;
+import org.bukkit.boss.BossBar;
+import org.bukkit.boss.KeyedBossBar;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityFactory;
+import org.bukkit.entity.Player;
+import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.event.server.BroadcastMessageEvent;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.permissions.Permissible;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.messaging.StandardMessenger;
+import org.bukkit.scheduler.BukkitScheduler;
+
+/** The server with everything that lives in the core. */
+public abstract class LiveServer extends ValueServer {
+    private static final String OPERATORS = "ops";
+    private static final double NANOS_PER_MILLI = 1e6;
+
+    private final TickClock clock = new TickClock();
+
+    TickClock clock() {
+        return clock;
+    }
+
+    // ---- schedulers and threads ----
+
+    @Override
+    public BukkitScheduler getScheduler() {
+        return Live.schedulers().ticks();
+    }
+
+    @Override
+    public GlobalRegionScheduler getGlobalRegionScheduler() {
+        return Live.schedulers().global();
+    }
+
+    @Override
+    public RegionScheduler getRegionScheduler() {
+        return Live.schedulers().regions();
+    }
+
+    @Override
+    public AsyncScheduler getAsyncScheduler() {
+        return Live.schedulers().timed();
+    }
+
+    @Override
+    public boolean isOwnedByCurrentRegion(Location location, int squareRadiusChunks) {
+        return isPrimaryThread();
+    }
+
+    @Override
+    public boolean isOwnedByCurrentRegion(World world, Position position) {
+        return isPrimaryThread();
+    }
+
+    @Override
+    public boolean isOwnedByCurrentRegion(World world, Position position, int radius) {
+        return isPrimaryThread();
+    }
+
+    @Override
+    public boolean isOwnedByCurrentRegion(World world, int chunkX, int chunkZ) {
+        return isPrimaryThread();
+    }
+
+    @Override
+    public boolean isOwnedByCurrentRegion(World world, int chunkX, int chunkZ, int radius) {
+        return isPrimaryThread();
+    }
+
+    @Override
+    public boolean isOwnedByCurrentRegion(World world, int minX, int minZ, int maxX, int maxZ) {
+        return isPrimaryThread();
+    }
+
+    @Override
+    public double[] getTPS() {
+        return clock.averages();
+    }
+
+    @Override
+    public long[] getTickTimes() {
+        return ServerState.tickTimes();
+    }
+
+    @Override
+    public double getAverageTickTime() {
+        return Arrays.stream(getTickTimes()).average().orElse(0) / NANOS_PER_MILLI;
+    }
+
+    @Override
+    public boolean isTickingWorlds() {
+        return false;
+    }
+
+    @Override
+    public boolean isPaused() {
+        return false;
+    }
+
+    @Override
+    public void shutdown() {
+        Live.core().serverStop();
+    }
+
+    // ---- players ----
+
+    @Override
+    public Collection<? extends Player> getOnlinePlayers() {
+        return Live.players().online();
+    }
+
+    @Override
+    public Player getPlayer(UUID id) {
+        return Live.players().byUuid(id);
+    }
+
+    @Override
+    public Player getPlayer(String name) {
+        return Live.players().byStart(name);
+    }
+
+    @Override
+    public Player getPlayerExact(String name) {
+        return Live.players().byName(name);
+    }
+
+    @Override
+    public List<Player> matchPlayer(String part) {
+        List<Player> matches = new ArrayList<>();
+        for (Player player : getOnlinePlayers()) {
+            if (player.getName().equalsIgnoreCase(part)) {
+                return new ArrayList<>(List.of(player));
+            }
+            if (player.getName().toLowerCase(Locale.ROOT).contains(part.toLowerCase(Locale.ROOT))) {
+                matches.add(player);
+            }
+        }
+        return matches;
+    }
+
+    @Override
+    public UUID getPlayerUniqueId(String name) {
+        OfflinePlayer player = getOfflinePlayerIfCached(name);
+        return player == null ? null : player.getUniqueId();
+    }
+
+    @Override
+    public OfflinePlayer getOfflinePlayer(UUID id) {
+        return Live.players().offline(id);
+    }
+
+    @Override
+    public OfflinePlayer getOfflinePlayerIfCached(String name) {
+        return Live.players().cached(name);
+    }
+
+    /** Somebody unknown is looked up at Mojang, which takes a while. Servers in offline mode make an id of the name. */
+    @Override
+    @SuppressWarnings("deprecation")
+    public OfflinePlayer getOfflinePlayer(String name) {
+        OfflinePlayer known = getOfflinePlayerIfCached(name);
+        if (known != null) {
+            return known;
+        }
+        HostProfile profile = (HostProfile) createProfileExact(null, name);
+        profile.complete(false);
+        return Live.players().unknown(profile.getId() == null
+                ? Profiles.offlineId(name) : profile.getId(), name);
+    }
+
+    @Override
+    public OfflinePlayer[] getOfflinePlayers() {
+        return Live.players().all();
+    }
+
+    @Override
+    public Entity getEntity(UUID id) {
+        return Live.entities().byUuid(id);
+    }
+
+    @Override
+    public List<Entity> selectEntities(CommandSender sender, String selector) {
+        return Selection.of(sender, selector);
+    }
+
+    @Override
+    public EntityFactory getEntityFactory() {
+        return Snapshots::parse;
+    }
+
+    @Override
+    public Set<OfflinePlayer> getOperators() {
+        return Whitelist.players(OPERATORS);
+    }
+
+    @Override
+    public Set<OfflinePlayer> getBannedPlayers() {
+        return Whitelist.players("players");
+    }
+
+    @Override
+    public Set<OfflinePlayer> getWhitelistedPlayers() {
+        return Whitelist.all();
+    }
+
+    @Override
+    public boolean hasWhitelist() {
+        return ServerState.flag("whitelist");
+    }
+
+    @Override
+    public void setWhitelist(boolean on) {
+        ServerState.set("whitelist", Nbt.flag(on));
+    }
+
+    @Override
+    public void setWhitelistEnforced(boolean on) {
+        ServerState.set("enforceWhitelist", Nbt.flag(on));
+    }
+
+    @Override
+    public boolean isWhitelistEnforced() {
+        return ServerState.flag("enforceWhitelist");
+    }
+
+    @Override
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public <T extends BanList<?>> T getBanList(BanList.Type type) {
+        return (T) (BanList) (type == BanList.Type.IP ? HostBanList.addresses() : HostBanList.players());
+    }
+
+    @Override
+    public Set<String> getIPBans() {
+        Set<String> addresses = new HashSet<>();
+        HostBanList.addresses().getEntries().forEach(entry -> addresses.add(entry.getTarget()));
+        return addresses;
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void banIP(String address) {
+        HostBanList.addresses().addBan(address, null, (Date) null, null);
+    }
+
+    @Override
+    public void banIP(InetAddress address) {
+        banIP(address.getHostAddress());
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void unbanIP(String address) {
+        HostBanList.addresses().pardon(address);
+    }
+
+    @Override
+    public void unbanIP(InetAddress address) {
+        unbanIP(address.getHostAddress());
+    }
+
+    // ---- messages ----
+
+    /** Goes to everybody with the permission, the console included. */
+    @Override
+    public int broadcast(Component message, String permission) {
+        Set<CommandSender> receivers = new HashSet<>();
+        for (Permissible subscriber : getPluginManager().getPermissionSubscriptions(permission)) {
+            if (subscriber instanceof CommandSender sender && sender.hasPermission(permission)) {
+                receivers.add(sender);
+            }
+        }
+        BroadcastMessageEvent event = new BroadcastMessageEvent(!isPrimaryThread(), message, receivers);
+        getPluginManager().callEvent(event);
+        if (event.isCancelled()) {
+            return 0;
+        }
+        event.getRecipients().forEach(receiver -> receiver.sendMessage(event.message()));
+        return event.getRecipients().size();
+    }
+
+    @Override
+    public Iterable<? extends Audience> audiences() {
+        List<Audience> audiences = new ArrayList<>(getOnlinePlayers());
+        audiences.add(getConsoleSender());
+        return audiences;
+    }
+
+    @Override
+    public void sendPluginMessage(Plugin source, String channel, byte[] message) {
+        StandardMessenger.validatePluginMessage(getMessenger(), source, channel, message);
+        getOnlinePlayers().forEach(player -> player.sendPluginMessage(source, channel, message));
+    }
+
+    @Override
+    public Set<String> getListeningPluginChannels() {
+        Set<String> channels = new HashSet<>();
+        getOnlinePlayers().forEach(player -> channels.addAll(player.getListeningPluginChannels()));
+        return channels;
+    }
+
+    // ---- worlds ----
+
+    @Override
+    public List<World> getWorlds() {
+        return Live.worlds().all();
+    }
+
+    @Override
+    public World getWorld(String name) {
+        return Live.worlds().byName(name);
+    }
+
+    @Override
+    public World getWorld(UUID id) {
+        return Live.worlds().byUid(id);
+    }
+
+    @Override
+    public World getWorld(Key key) {
+        return Live.worlds().byKey(new NamespacedKey(key.namespace(), key.value()));
+    }
+
+    /** The core announces the new world before it answers. */
+    @Override
+    public World createWorld(WorldCreator creator) {
+        World known = getWorld(creator.name());
+        if (known != null) {
+            return known;
+        }
+        if (creator.generator() != null) {
+            throw new UnsupportedOperationException("Gopher cannot run the chunk generators of plugins yet, so "
+                    + creator.name() + " cannot be created");
+        }
+        String kind = creator.type() == null ? "normal" : creator.type().getName();
+        String settings = creator.generatorSettings();
+        WorldInfo info = Live.core().worldCreate(creator.name(), creator.environment().ordinal(), creator.seed(),
+                settings == null || settings.isEmpty() ? kind : kind + ';' + settings);
+        return info == null ? null : Live.worlds().byId(info.w());
+    }
+
+    @Override
+    public boolean unloadWorld(String name, boolean save) {
+        return unloadWorld(getWorld(name), save);
+    }
+
+    @Override
+    public boolean unloadWorld(World world, boolean save) {
+        return world != null && Live.core().worldUnload(Worlds.idOf(world), save);
+    }
+
+    @Override
+    public World getRespawnWorld() {
+        return getWorlds().getFirst();
+    }
+
+    @Override
+    public WorldBorder createWorldBorder() {
+        return HostBorder.free();
+    }
+
+    public Path getLevelDirectory() {
+        return HostContext.current().serverFolder().resolve(ServerState.text("level"));
+    }
+
+    // ---- inventories and bars ----
+
+    @Override
+    public Inventory createInventory(InventoryHolder holder, InventoryType type) {
+        return createInventory(holder, type, (Component) null);
+    }
+
+    @Override
+    public Inventory createInventory(InventoryHolder holder, InventoryType type, Component title) {
+        return Live.inventories().create(holder, type, title);
+    }
+
+    @Override
+    public Inventory createInventory(InventoryHolder holder, InventoryType type, String title) {
+        return createInventory(holder, type, title == null ? null : Texts.fromLegacy(title));
+    }
+
+    @Override
+    public Inventory createInventory(InventoryHolder holder, int size) {
+        return createInventory(holder, size, (Component) null);
+    }
+
+    @Override
+    public Inventory createInventory(InventoryHolder holder, int size, Component title) {
+        return Live.inventories().create(holder, size, title);
+    }
+
+    @Override
+    public Inventory createInventory(InventoryHolder holder, int size, String title) {
+        return createInventory(holder, size, title == null ? null : Texts.fromLegacy(title));
+    }
+
+    @Override
+    public BossBar createBossBar(String title, BarColor color, BarStyle style, BarFlag... flags) {
+        return HostBossBar.of(title, color, style, flags);
+    }
+
+    @Override
+    public KeyedBossBar createBossBar(
+            NamespacedKey key, String title, BarColor color, BarStyle style, BarFlag... flags) {
+        return Bars.create(key, title, color, style, flags);
+    }
+
+    @Override
+    public Iterator<KeyedBossBar> getBossBars() {
+        return Bars.named().iterator();
+    }
+
+    @Override
+    public KeyedBossBar getBossBar(NamespacedKey key) {
+        return Bars.get(key);
+    }
+
+    @Override
+    public boolean removeBossBar(NamespacedKey key) {
+        return Bars.remove(key);
+    }
+
+    // ---- settings ----
+
+    @Override
+    public boolean getOnlineMode() {
+        return ServerState.flag("onlineMode");
+    }
+
+    @Override
+    public ServerConfiguration getServerConfig() {
+        return new ServerConfiguration() {
+            @Override
+            public boolean isProxyOnlineMode() {
+                return ServerState.flag("proxyOnlineMode");
+            }
+
+            @Override
+            public boolean isProxyEnabled() {
+                return ServerState.flag("proxy");
+            }
+        };
+    }
+
+    @Override
+    public int getMaxPlayers() {
+        return ServerState.number("maxPlayers");
+    }
+
+    @Override
+    public void setMaxPlayers(int most) {
+        ServerState.set("maxPlayers", most);
+    }
+
+    @Override
+    public int getPort() {
+        return ServerState.number("port");
+    }
+
+    @Override
+    public String getIp() {
+        return ServerState.text("ip");
+    }
+
+    @Override
+    public int getViewDistance() {
+        return ServerState.number("viewDistance");
+    }
+
+    @Override
+    public int getSimulationDistance() {
+        return ServerState.number("simulationDistance");
+    }
+
+    @Override
+    public boolean isHardcore() {
+        return ServerState.flag("hardcore");
+    }
+
+    @Override
+    public boolean getAllowFlight() {
+        return ServerState.flag("allowFlight");
+    }
+
+    @Override
+    public boolean getAllowNether() {
+        return ServerState.flag("allowNether");
+    }
+
+    @Override
+    public boolean getAllowEnd() {
+        return ServerState.flag("allowEnd");
+    }
+
+    @Override
+    public int getIdleTimeout() {
+        return ServerState.number("idleTimeout");
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public GameMode getDefaultGameMode() {
+        return GameMode.getByValue(ServerState.number("gameMode"));
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void setDefaultGameMode(GameMode mode) {
+        ServerState.set("gameMode", mode.getValue());
+    }
+
+    @Override
+    public void setIdleTimeout(int minutes) {
+        ServerState.set("idleTimeout", minutes);
+    }
+
+    @Override
+    public Component motd() {
+        return Texts.fromLegacy(ServerState.text("motd"));
+    }
+
+    @Override
+    public void motd(Component motd) {
+        ServerState.set("motd", Texts.toLegacy(motd));
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public String getMotd() {
+        return Texts.toLegacy(motd());
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void setMotd(String motd) {
+        motd(Texts.fromLegacy(motd));
+    }
+
+    @Override
+    public Server.Spigot spigot() {
+        return new Server.Spigot() {
+            @Override
+            public void broadcast(BaseComponent component) {
+                getOnlinePlayers().forEach(player -> player.spigot().sendMessage(component));
+            }
+
+            @Override
+            public void broadcast(BaseComponent... components) {
+                getOnlinePlayers().forEach(player -> player.spigot().sendMessage(components));
+            }
+        };
+    }
+}

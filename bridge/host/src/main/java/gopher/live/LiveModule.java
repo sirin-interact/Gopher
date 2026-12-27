@@ -1,0 +1,150 @@
+package gopher.live;
+
+import gopher.boot.HostContext;
+import gopher.boot.HostModule;
+import gopher.boot.HostServer;
+import gopher.command.CommandHub;
+import gopher.gen.Core;
+import gopher.gen.EntityInfo;
+import gopher.gen.Event;
+import gopher.gen.PlayerInfo;
+import gopher.gen.Why;
+import gopher.gen.WorldInfo;
+import gopher.link.LiveObjects;
+import gopher.link.Region;
+import gopher.live.boss.Bars;
+import gopher.live.entity.HostEntity;
+import gopher.live.entity.HostEquipment;
+import gopher.live.entity.Snapshots;
+import gopher.live.event.EventBridge;
+import gopher.live.inventory.Inventories;
+import gopher.live.player.HostBanList;
+import gopher.live.player.HostPlayer;
+import gopher.live.player.Players;
+import gopher.live.schedule.Schedulers;
+import gopher.live.world.Worlds;
+import gopher.live.world.state.LiveBlocks;
+import gopher.synth.Synthesizer;
+import gopher.value.block.BlockWorld;
+import gopher.value.meta.EntitySnapshots;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import org.bukkit.Bukkit;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
+import org.bukkit.event.world.WorldInitEvent;
+
+/** Everything that exists in the core and not here: worlds, entities, players and inventories. */
+public final class LiveModule implements LiveObjects {
+    private static final int CONSOLE = -2;
+
+    private final EventBridge events = new EventBridge();
+    private Live live;
+    private LiveServer server;
+
+    @Override
+    public void connect(Core core, Region region) {
+        live = Live.connect(core, region);
+    }
+
+    @Override
+    public void install(HostContext context) {
+        Synthesizer synthesizer = context.synthesizer();
+        context.serverBase(LiveServer.class.getName());
+        Worlds.install(synthesizer);
+        HostEquipment.install(synthesizer);
+        Players.install(synthesizer);
+        HostBanList.install(synthesizer);
+        Inventories.install(synthesizer);
+        Bars.install(context);
+        BlockWorld.install(new LiveBlocks());
+        EntitySnapshots.install(new Snapshots());
+        live.schedulers(new Schedulers());
+    }
+
+    /** Registries and event classes are initialised here, while no other thread can do it at the same time. */
+    @Override
+    public void started(HostServer server) {
+        this.server = (LiveServer) server;
+        Registries.initialise();
+        events.start();
+        Live.operators().load();
+        List<CommandHub.CoreCommand> commands = new ArrayList<>();
+        Live.core().serverCommands().forEach(command ->
+                commands.add(new CommandHub.CoreCommand(command.name(), command.about(), command.permission())));
+        server.commands().addCoreCommands(commands, (sender, line) -> Live.core().serverDispatch(idOf(sender), line));
+        server.commands().onTreeChange(() -> Live.players().online().forEach(Player::updateCommands));
+    }
+
+    private static int idOf(CommandSender sender) {
+        return sender instanceof HostEntity entity ? entity.getEntityId() : CONSOLE;
+    }
+
+    public static CommandSender senderOf(int id) {
+        return id == CONSOLE ? Bukkit.getConsoleSender() : Live.entities().byId(id);
+    }
+
+    @Override
+    public CommandSender sender(int id) {
+        return senderOf(id);
+    }
+
+    @Override
+    public void event(Event event) {
+        events.dispatch(event);
+    }
+
+    @Override
+    public void worldAdded(WorldInfo info) {
+        Bukkit.getPluginManager().callEvent(new WorldInitEvent(Live.worlds().add(info)));
+    }
+
+    @Override
+    public void worldRemoved(int world) {
+        Live.worlds().remove(world);
+    }
+
+    @Override
+    public void playerAdded(PlayerInfo info) {
+        Live.players().joined(info);
+    }
+
+    /** A player who only changes the world stays the same entity. */
+    @Override
+    public void entityGone(int entity, Why why, EntityInfo last) {
+        if (why == Why.WORLD) {
+            return;
+        }
+        Live.players().gone(entity);
+        Live.entities().gone(entity, why, last);
+        for (Player player : Live.players().online()) {
+            ((HostPlayer) player).forget(entity);
+        }
+    }
+
+    @Override
+    public void opChanged(UUID player, boolean op) {
+        Live.operators().changed(player, op);
+    }
+
+    @Override
+    public void done(long token, boolean ok) {
+        Live.pending().done(token, ok);
+    }
+
+    @Override
+    public void heartbeat(long tick) {
+        live.tick((int) tick);
+        server.clock().tick();
+        live.runLater();
+        Live.schedulers().tick();
+        Live.entities().sweep();
+        Live.inventories().sweep();
+    }
+
+    @Override
+    public void stopped() {
+        Live.schedulers().stop();
+    }
+}
