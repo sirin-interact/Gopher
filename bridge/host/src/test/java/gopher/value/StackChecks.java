@@ -178,6 +178,13 @@ final class StackChecks {
                 stack.getItemMeta().getAsComponentString()));
     }
 
+    public static void translationKeysAreAnsweredInBothForms() {
+        ItemStack stack = new ItemStack(Material.STONE);
+        same(stack.translationKey(), stack.getTranslationKey());
+        stack.editMeta(meta -> meta.itemName(Component.translatable("a.b")));
+        same("a.b", stack.getTranslationKey());
+    }
+
     public static void metaIsAdaptedToTheItem() {
         ItemStack head = new ItemStack(Material.PLAYER_HEAD);
         ItemMeta meta = head.getItemMeta();

@@ -283,6 +283,12 @@ public final class HostStack extends ItemStack {
     }
 
     @Override
+    @SuppressWarnings("deprecation")
+    public String getTranslationKey() {
+        return translationKey();
+    }
+
+    @Override
     public Component effectiveName() {
         return StackTexts.effectiveName(this);
     }
