@@ -17,10 +17,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/anvil"
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/adapter/store"
 	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
@@ -477,7 +479,8 @@ func testPlay(t *testing.T, k *kit) {
 	}
 	closeTape := sync.OnceValue(tape.Close)
 	t.Cleanup(func() { closeTape() })
-	alice, bob := r.join(client.Options{Name: "Alice", Record: tape.Record}), r.join(client.Options{Name: "Bob"})
+	arms := newArms(k)
+	alice, bob := r.join(client.Options{Name: "Alice", Record: tape.Record}), r.join(client.Options{Name: "Bob", Record: arms.record})
 	r.says("Alice joined the game")
 	alice.seesPlayer(bob.Position())
 	home := alice.feet()
@@ -504,9 +507,15 @@ func testPlay(t *testing.T, k *kit) {
 	}
 	alice.collects("minecraft:dirt", 2)
 	site()
+	swings := arms.seen.Load()
 	_, err = alice.Place(soon(t), beneath(first), geom.Up)
 	alice.must("place", err)
 	bob.seesBlock(first, "minecraft:dirt")
+	_, err = bob.Ping(soon(t))
+	bob.must("ping", err)
+	if n := arms.seen.Load() - swings; n != 1 {
+		t.Errorf("Bob sees the arm of Alice swing %d times while she places a block", n)
+	}
 
 	const pouch = firstMain + 4
 	alice.must("take", alice.Click(firstHotbar, 0, client.Pickup))
@@ -539,6 +548,7 @@ func testPlay(t *testing.T, k *kit) {
 	same()
 	r.stop()
 	r.says("Everything is saved")
+	k.checkFolders(t, dir)
 	if err := bob.Err(); !errors.As(err, new(*client.Kicked)) {
 		t.Errorf("Bob lost the connection with %v", err)
 	}
@@ -552,6 +562,46 @@ func testPlay(t *testing.T, k *kit) {
 		t.Fatal(err)
 	}
 	k.showToGame(t, recording)
+}
+
+// checkFolders wants the files where Paper has them in this version.
+func (k *kit) checkFolders(t *testing.T, dir string) {
+	t.Helper()
+	nether, end := "world/dimensions/minecraft/the_nether", "world/dimensions/minecraft/the_end"
+	want := []string{"world/dimensions/minecraft/overworld/region/*.mca", "world/dimensions/minecraft/overworld/data/minecraft/game_rules.dat", "world/players/data/*.dat",
+		nether + "/data/paper/metadata.dat", end + "/data/paper/metadata.dat"}
+	if k.version == "1.21.11" {
+		want = []string{"world/region/*.mca", "world/playerdata/*.dat", "world/uid.dat", "world_nether/level.dat", "world_nether/uid.dat", "world_the_end/level.dat"}
+	}
+	for _, name := range append(want, "world/level.dat") {
+		if found, err := filepath.Glob(filepath.Join(dir, filepath.FromSlash(name))); err != nil || len(found) == 0 {
+			t.Errorf("no file %s, %v", name, err)
+		}
+	}
+	if saved, err := store.SavedBy(filepath.Join(dir, "world")); err != nil || saved != k.version {
+		t.Errorf("the world says that Minecraft %s saved it, %v", saved, err)
+	}
+}
+
+// arms counts how often a bot sees somebody swing an arm.
+type arms struct {
+	packets []string
+	swing   string
+	seen    atomic.Int32
+}
+
+func newArms(k *kit) *arms {
+	a := &arms{packets: k.data.Packets["play.clientbound"], swing: "swing_animation"}
+	if !slices.Contains(a.packets, a.swing) {
+		a.swing = "animate"
+	}
+	return a
+}
+
+func (a *arms) record(state string, clientbound bool, packet []byte) {
+	if clientbound && state == "play" && a.packets[wire.NewReader(packet).VarInt()] == a.swing {
+		a.seen.Add(1)
+	}
 }
 
 // showToGame lets Mojang's own classes read a recorded session, when the jars are there that the tests of conformance need.
@@ -877,19 +927,30 @@ func repair(t *testing.T, k *kit, dir string, spawn geom.BlockPos) map[geom.Bloc
 	return saved
 }
 
-// TestCrowd takes a minute or the seconds in GOPHER_PERF.
+// TestCrowd takes a minute or the seconds in GOPHER_PERF for each version.
 func TestCrowd(t *testing.T) {
-	k := endToEnd(t, newest())
 	seconds, err := strconv.Atoi(os.Getenv("GOPHER_PERF"))
 	if err != nil {
 		t.Skip("GOPHER_PERF is not set")
 	}
 	length := max(time.Duration(seconds)*time.Second, time.Minute)
+	for _, version := range provision.Versions() {
+		players := 50
+		if version == newest() {
+			players = 100
+		}
+		t.Run(version, func(t *testing.T) { testCrowd(t, endToEnd(t, version), players, length) })
+	}
+}
+
+func testCrowd(t *testing.T, k *kit, players int, length time.Duration) {
 	dir := k.folder(t, "max-players=200\nview-distance=10\n")
 	r := k.start(t, dir)
+	recording := filepath.Join(t.TempDir(), "first.capture")
 	ctx, cancel := context.WithTimeout(t.Context(), length+5*time.Minute)
 	defer cancel()
-	bots := exec.CommandContext(ctx, "go", "run", "../../tools/bots", "-pack", k.pack(), "-addr", r.addr, "-count", "100", "-radius", "30", "-time", length.String())
+	bots := exec.CommandContext(ctx, "go", "run", "../../tools/bots", "-pack", k.pack(), "-addr", r.addr,
+		"-count", strconv.Itoa(players), "-radius", "30", "-time", length.String(), "-record", recording)
 	page, err := bots.CombinedOutput()
 	t.Logf("%s", page)
 	if err != nil {
@@ -904,4 +965,5 @@ func TestCrowd(t *testing.T) {
 			t.Errorf("too slow: p99 %v, %d ticks over 50 ms, %v", p99, late, err)
 		}
 	}
+	k.showToGame(t, recording)
 }
