@@ -1,0 +1,86 @@
+package gopher.value.meta;
+
+import gopher.boot.HostContext;
+import gopher.synth.ClassSpec;
+import gopher.value.AliasedClasses;
+import gopher.value.item.ItemKind;
+import gopher.value.nbt.Compound;
+import gopher.value.persistent.DataContainer;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
+import org.bukkit.inventory.meta.ItemMeta;
+
+/** Makes the right kind of meta for an item. */
+public final class Metas {
+    private static final String CUSTOM_DATA = "minecraft:custom_data";
+    private static final Map<Class<?>, Supplier<Object>> FACTORIES = new ConcurrentHashMap<>();
+
+    private Metas() {}
+
+    public static void registerSerialization() {
+        MetaStorage.registerSerialization();
+    }
+
+    public static HostMeta of(ItemKind kind, Compound patch) {
+        Class<? extends ItemMeta> type = kind.metaType();
+        Supplier<Object> factory = FACTORIES.get(type);
+        if (factory == null) {
+            factory = HostContext.current().synthesizer().factory(implementation(type));
+            FACTORIES.put(type, factory);
+        }
+        HostMeta meta = (HostMeta) factory.get();
+        meta.fill(kind, patch);
+        return meta;
+    }
+
+    private static Class<?> implementation(Class<? extends ItemMeta> type) {
+        HostContext context = HostContext.current();
+        String leaf = "gopher.impl.meta." + type.getSimpleName();
+        if (!context.loader().generates(leaf)) {
+            ClassSpec spec = ClassSpec.named(leaf + "Base").extending(HostMeta.class.getName())
+                    .traits(MetaKinds.traitsOf(type));
+            AliasedClasses.delegate(context, type == ItemMeta.class ? spec : spec.implementing(type.getName()),
+                    leaf, MetaStorage.Stored.class);
+        }
+        return context.synthesizer().load(leaf);
+    }
+
+    /** All components of a meta. */
+    public static Compound patchOf(ItemMeta meta) {
+        return ((HostMeta) meta).patch();
+    }
+
+    /** The kind of meta, whatever item it is for. */
+    public static Class<? extends ItemMeta> typeOf(ItemMeta meta) {
+        return ((HostMeta) meta).kind().metaType();
+    }
+
+    /** The components of any meta, without those that only make sense for another type of item. */
+    public static Compound patchFor(ItemKind kind, ItemMeta meta) {
+        HostMeta host = (HostMeta) meta;
+        Compound patch = host.patch();
+        Class<? extends ItemMeta> wanted = kind.metaType();
+        if (host.kind().metaType() == wanted) {
+            return patch;
+        }
+        for (String component : MetaKinds.foreignTo(wanted, host.kind().metaType())) {
+            patch = patch.without(component);
+        }
+        return patch;
+    }
+
+    /** What plugins have attached to a stack with these components. */
+    public static Compound pluginData(Compound patch) {
+        Compound data = patch.compound(CUSTOM_DATA);
+        Compound stored = data == null ? null : data.compound(DataContainer.STORED);
+        return stored == null ? Compound.EMPTY : stored;
+    }
+
+    public static Compound withPluginData(Compound patch, Compound content) {
+        Compound data = patch.compound(CUSTOM_DATA) instanceof Compound known ? known : Compound.EMPTY;
+        Compound changed = content.isEmpty()
+                ? data.without(DataContainer.STORED) : data.with(DataContainer.STORED, content);
+        return changed.isEmpty() ? patch.without(CUSTOM_DATA) : patch.with(CUSTOM_DATA, changed);
+    }
+}
