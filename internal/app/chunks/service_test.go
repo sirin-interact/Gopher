@@ -479,6 +479,46 @@ func TestReturnWhileTheLastImageIsWritten(t *testing.T) {
 	}
 }
 
+// TestReturnBehindALongQueue asks for a chunk whose last image is behind those of many others.
+func TestReturnBehindALongQueue(t *testing.T) {
+	const files, perFile = 12, 10
+	f := open(t)
+	l := f.level(0)
+	places := []geom.ChunkPos{}
+	for i := range int32(files * perFile) {
+		places = append(places, at(i%files*32, i/files))
+	}
+	leave := func() {
+		f.until("room", func() bool { return f.writes.bytes.Load() == 0 })
+		for _, p := range places {
+			_, err := f.Load(t.Context(), l, p, true)
+			must(t, err)
+			f.put(geom.BlockPos{X: p.X * 16, Y: int32(f.now), Z: p.Z * 16}, stone)
+			f.Unload(l, p)
+		}
+		f.disk.pace(func() time.Duration { return 5 * time.Millisecond })
+		f.until("gone", func() bool { return !slices.ContainsFunc(places, f.in) })
+	}
+	last := places[len(places)-1]
+
+	leave()
+	before := f.disk.written()
+	_, err := f.Load(t.Context(), l, last, false)
+	must(t, err)
+	if n := f.disk.written() - before; n > 40 {
+		t.Errorf("the server waited for %d images", n)
+	}
+	f.disk.pace(nil)
+
+	leave()
+	before = f.disk.written()
+	f.Ticket(l, last, 0, -1)
+	f.until("back", func() bool { return f.in(last) })
+	if n := f.disk.written() - before; n > 60 {
+		t.Errorf("a player waited for %d images", n)
+	}
+}
+
 func TestEntitiesTravelWithTheChunk(t *testing.T) {
 	f := open(t)
 	l := f.level(0)
