@@ -85,7 +85,7 @@ func (a *async) pump() {
 		a.in.Arm()
 		if !a.in.Readable() {
 			if _, err := a.s.doors[ring.AsyncChannel].Read(buf[:]); err != nil {
-				a.s.lose(fmt.Errorf("%w: %w", ErrLost, err))
+				a.s.lose(hungUp(err))
 				return
 			}
 		}

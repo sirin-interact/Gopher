@@ -98,20 +98,19 @@ func TestLargeMessages(t *testing.T) {
 	j := startJVM(t, c)
 	for _, size := range []int{0, 1, ring.Fragment - 20, ring.Fragment, ring.Fragment + 1, 1 << 20, 9 << 20} {
 		for _, channel := range []string{"main", "async"} {
-			c.payload = nil
 			j.ask("payload %d %s", size, channel)
+			var got []byte
 			j.idle(10*time.Second, func() bool {
-				c.mu.Lock()
-				defer c.mu.Unlock()
-				return c.payload != nil
+				got = c.takePayload()
+				return got != nil
 			})
-			for i, b := range c.payload {
+			for i, b := range got {
 				if b != byte(i*31>>3) {
 					t.Fatalf("%s: byte %d of %d is wrong", channel, i, size)
 				}
 			}
-			if len(c.payload) != size {
-				t.Fatalf("%s: %d bytes arrived, not %d", channel, len(c.payload), size)
+			if len(got) != size {
+				t.Fatalf("%s: %d bytes arrived, not %d", channel, len(got), size)
 			}
 		}
 	}
@@ -290,16 +289,13 @@ func TestKilledJVM(t *testing.T) {
 		t.Run(how, func(t *testing.T) {
 			j := startJVM(t, &core{})
 			j.want(uint16(event.KindPlayerCommandPreprocess))
-			var killed time.Time
+			killed := time.Now()
 			if how != "halt" {
-				time.AfterFunc(150*time.Millisecond, func() {
-					killed = time.Now()
-					j.current.Load().child.Kill()
-				})
+				killed = killed.Add(150 * time.Millisecond)
+				time.AfterFunc(time.Until(killed), func() { j.current.Load().child.Kill() })
 			}
 			e := &event.PlayerCommandPreprocess{Line: "hang " + how}
 			if how == "halt" {
-				killed = time.Now()
 				if _, err := j.API().Command(0, "halt"); !errors.Is(err, ErrLost) {
 					t.Fatal(err)
 				}
@@ -327,6 +323,48 @@ func TestKilledJVM(t *testing.T) {
 				t.Fatalf("%+v", h)
 			}
 		})
+	}
+}
+
+// TestKillAtRandomMoments ends the JVM while both channels are busy. Nothing may hang, and a new host must work.
+func TestKillAtRandomMoments(t *testing.T) {
+	c := &core{}
+	j := startJVM(t, c)
+	c.host = j.Host
+	r := rand.New(rand.NewPCG(7, uint64(time.Now().UnixNano())))
+	for round := range 6 {
+		j.ask("ops 3")
+		j.ask("torture 8")
+		for range 100 {
+			j.Fire(&event.BlockBreak{})
+		}
+		after := time.Duration(r.IntN(100_000)) * time.Microsecond
+		time.AfterFunc(after, func() { j.current.Load().child.Kill() })
+		async := make(chan struct{})
+		go func() {
+			defer close(async)
+			for j.FireAsync(context.Background(), &event.AsyncTabComplete{Line: "x"}) == nil {
+			}
+		}()
+		events := 0
+		for start := time.Now(); ; events++ {
+			e := &event.BlockBreak{}
+			if j.Fire(e); e.Cancelled {
+				break
+			}
+			if time.Since(start) > 10*time.Second {
+				t.Fatal("the kill went unnoticed")
+			}
+		}
+		<-async
+		t.Logf("round %d: killed after %v and %d events: %v", round, after, events, j.Err())
+		for i := range c.next {
+			c.next[i] = 0
+		}
+		if err := j.Load(t.Context(), j.boot); err != nil {
+			t.Fatal(err)
+		}
+		j.healthy()
 	}
 }
 

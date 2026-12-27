@@ -229,6 +229,9 @@ func (m *mainline) send(h ring.Header, body []byte) error {
 		return err
 	}
 	m.flush()
+	if cap(m.res.B) > keepScratch {
+		m.res.B = nil
+	}
 	return nil
 }
 

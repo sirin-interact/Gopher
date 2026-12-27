@@ -33,6 +33,15 @@ func violation(format string, args ...any) error {
 	return fmt.Errorf("%w: protocol violation: %w", ErrLost, fmt.Errorf(format, args...))
 }
 
+// hungUp explains a failed doorbell without the address of the socket.
+func hungUp(err error) error {
+	var op *net.OpError
+	if errors.As(err, &op) {
+		err = op.Err
+	}
+	return fmt.Errorf("%w: connection closed: %w", ErrLost, err)
+}
+
 // session is one run of the plugin host, from the handshake to its end.
 type session struct {
 	region *ring.Region
@@ -96,7 +105,7 @@ func (s *session) listen() {
 	var buf [64]byte
 	for {
 		if _, err := s.doors[ring.MainChannel].Read(buf[:]); err != nil {
-			s.lose(fmt.Errorf("%w: %w", ErrLost, err))
+			s.lose(hungUp(err))
 			return
 		}
 		s.main.signal()
@@ -105,7 +114,7 @@ func (s *session) listen() {
 
 func (s *session) ring(channel int) {
 	if _, err := s.doors[channel].Write(bell); err != nil {
-		s.lose(fmt.Errorf("%w: %w", ErrLost, err))
+		s.lose(hungUp(err))
 	}
 }
 

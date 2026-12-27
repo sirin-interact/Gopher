@@ -83,6 +83,14 @@ func (c *core) PlayerPayload(_ int32, _ string, data []byte) error {
 	return nil
 }
 
+func (c *core) takePayload() []byte {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	p := c.payload
+	c.payload = nil
+	return p
+}
+
 func (c *core) PlayerInvItem(int32, int16) (item.Stack, error) {
 	return item.Stack{Item: 3, Count: 5}, nil
 }
