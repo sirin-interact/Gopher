@@ -165,23 +165,28 @@ func drifting(v geom.Vec3, drag float64) geom.Vec3 {
 }
 
 // step moves an item for one tick. It fails while the blocks around are not loaded.
-func (w *worker) step(e *entity.Entity, n *itemMotion, gravity float64) (felt, bool) {
-	b, friction, ok := &e.Next, itemDrag, false
+func (w *worker) step(e *entity.Entity, n *itemMotion, gravity float64) (f felt, ok bool) {
+	b, friction := &e.Next, itemDrag
 	speed := b.Vel
-	if w.space.Stuck(entity.Grow(b.Box(), -boxMargin, -boxMargin, -boxMargin), entity.Stance{}) {
+	var c entity.Contact
+	stuck := w.space.Stuck(entity.Grow(b.Box(), -boxMargin, -boxMargin, -boxMargin), entity.Stance{})
+	if stuck {
 		w.escape(e, b)
 		b.Pos = plus(b.Pos, b.Vel)
 		_, ok = w.room.Blocks.Get(blockAt(b.Pos))
 	} else {
-		var c entity.Contact
-		if c, ok = w.travel(b, &n.drift, &entity.Traits{Gravity: gravity, Drag: itemDrag}); ok && b.OnGround {
-			friction *= w.space.Friction(b, &c)
-		}
+		c, ok = w.travel(b, &n.drift, &entity.Traits{Gravity: gravity, Drag: itemDrag})
 	}
 	if !ok {
-		return felt{}, false
+		return f, false
 	}
-	f := w.feel(e, &n.drift, speed)
+	if b.OnGround {
+		friction *= w.space.Friction(b, &c)
+	}
+	// Blocks do nothing to what is stuck in them.
+	if !stuck {
+		f = w.feel(e, &n.drift, speed)
+	}
 	b.Vel = overlay(b.Vel, float64(friction), float64(itemDrag), float64(friction))
 	if b.OnGround && b.Vel.Y < 0 {
 		b.Vel.Y *= settledBounce

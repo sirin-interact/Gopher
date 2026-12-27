@@ -185,6 +185,19 @@ func TestItemLeavesABlock(t *testing.T) {
 	}
 }
 
+func TestNothingHurtsWhatIsStuck(t *testing.T) {
+	b := newLab(t, nil)
+	floor(b)
+	b.blocks.Put(5, 64, 5, "cactus")
+	e := b.drop("stone", 1, 5.5, 64.4, 5.5)
+	b.pass(1)
+	equal(t, "health inside of a cactus", e.Logic.(*Item).Health, itemHealth)
+	b.pass(40)
+	if alive(e) && blockAt(e.Body.Pos) == (geom.BlockPos{X: 5, Y: 64, Z: 5}) {
+		t.Errorf("still in the cactus at %v", e.Body.Pos)
+	}
+}
+
 func TestThrow(t *testing.T) {
 	b := newLab(t, nil)
 	floor(b)
