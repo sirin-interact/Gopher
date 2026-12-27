@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 func TestAliases(t *testing.T) {
@@ -19,20 +20,26 @@ func TestAliases(t *testing.T) {
 		t.Errorf("%d aliases: %v", len(aliases), aliases)
 	}
 
+	const broken = "This alias is broken: a $ in commands.yml needs the number of an argument behind it."
 	g := newGame()
 	c := New(g.env())
 	problems(t, c.AddAliases(aliases), `alias "gone" uses commands that do not exist: nonsense, other`)
 	alice := g.join("Alice", 0, 0, 0, 4)
 	g.says(t, c, "icanhasbukkit", "This server is running Gopher version 1.2.3 (Implementing API version 26.4.1)")
-	g.says(t, c, "icanhasbukkit Missing", "This server is not running any plugin by that name.", "Use /plugins to get a list of plugins.")
-	g.says(t, c, "hi Bob and Carl", "minecraft:say_command Server: Server says hi to Bob")
-	g.says(t, c, "hi", "Missing required argument 1")
+	g.says(t, c, "icanhasbukkit Missing", "There is no plugin with this name.", "All plugins are listed by /plugins.")
+	g.says(t, c, "hi Bob and Carl", "minecraft:say_command Server: CONSOLE says hi to Bob")
+	g.says(t, c, "hi", "This command needs at least 1 arguments.")
 	g.says(t, c, "both a b c", "minecraft:say_command Server: a", "minecraft:say_command Server: $1 of b c")
 	g.says(t, c, "list uuids", "commands.list.players(1, 20, commands.list.nameAndId(Alice, 00000000-0000-0000-0000-000000000001))")
-	g.says(t, c, "bad", "Invalid replacement token")
-	g.says(t, c, "zero", "Invalid replacement token")
+	g.says(t, c, "bad", broken)
+	g.says(t, c, "zero", broken)
 	c.Run(PlayerSource(alice, g.levels[0]), "hi you")
-	same(t, "player", g.console, "Invalid replacement token", "minecraft:say_command Alice: Alice says hi to you")
+	same(t, "player", g.console, broken, "minecraft:say_command Alice: Alice says hi to you")
+
+	// Players may choose the name others see, but not what a line runs with.
+	g.console = nil
+	c.Run(PlayerSource(renamed{alice}, g.levels[0]), "hi you")
+	same(t, "renamed player", g.console, "minecraft:say_command @a: Alice says hi to you")
 
 	if aliases, err := ParseAliases(map[string]any{}); aliases != nil || err != nil {
 		t.Error(aliases, err)
@@ -40,6 +47,10 @@ func TestAliases(t *testing.T) {
 	_, err = ParseAliases(map[string]any{"aliases": []any{"x"}})
 	problems(t, err, "aliases has to be a map")
 }
+
+type renamed struct{ *player }
+
+func (renamed) Name() text.Text { return text.Plain("@a") }
 
 func TestAliasesThatNeverEnd(t *testing.T) {
 	g := newGame()
@@ -55,6 +66,15 @@ func TestAliasesThatNeverEnd(t *testing.T) {
 		}
 	}
 	g.says(t, c, "list", "commands.list.players(0, 20, )")
+}
+
+func TestAliasesThatGrow(t *testing.T) {
+	g := newGame()
+	c := New(g.env())
+	if err := c.AddAliases(Aliases{"grow": {"wuchs $1- $1-"}, "wuchs": {"grow $1- $1-"}}); err != nil {
+		t.Fatal(err)
+	}
+	g.says(t, c, "grow 1234567890", "This alias makes too long a command.")
 }
 
 func problems(t *testing.T, err error, want ...string) {

@@ -60,13 +60,13 @@ func (c *Commands) addList() {
 }
 
 func (c *Commands) list(src *Source, show func(Player) text.Text) (int, error) {
-	online := c.env.Players.Online()
-	names := make([]text.Text, len(online))
-	for i, p := range online {
+	seen := c.visible(src)
+	names := make([]text.Text, len(seen))
+	for i, p := range seen {
 		names[i] = show(p)
 	}
-	c.answer(src, "commands.list.players", len(online), c.env.Players.Max(), joined(names))
-	return len(online), nil
+	c.answer(src, "commands.list.players", len(seen), c.env.Players.Max(), joined(names))
+	return len(seen), nil
 }
 
 // joined puts commas between texts.
@@ -96,9 +96,7 @@ func (c *Commands) addChat() {
 	}))))
 	msg := builtin("msg", command.Everyone).Then(
 		command.Arg("targets", command.Players(c.env.Data)).Then(message("message").Do(c.do(c.whisper))))
-	c.add(msg,
-		command.Word("tell").Need(command.Everyone, "minecraft.command.msg").To(msg),
-		command.Word("w").Need(command.Everyone, "minecraft.command.msg").To(msg))
+	c.add(msg, shortcut("tell", msg), shortcut("w", msg))
 }
 
 func (c *Commands) whisper(src *Source, line *command.Context) (int, error) {
@@ -133,6 +131,9 @@ func (c *Commands) chatLine(src *Source, line *command.Context, name string, kin
 	return Line{Type: kind, From: src, Content: content, Shown: shown}
 }
 
+// mostNames is how many entities one message can name. Every player has to receive all of them.
+const mostNames = 1000
+
 // message returns a message as it was typed and, if it has selectors, with the names they stand for.
 func (c *Commands) message(src *Source, line *command.Context, name string) (string, *text.Text) {
 	m, _ := command.Optional[command.Message](line, name)
@@ -140,11 +141,16 @@ func (c *Commands) message(src *Source, line *command.Context, name string) (str
 		return m.Text, nil
 	}
 	var parts []text.Text
-	at := 0
+	at, left := 0, mostNames
 	for _, s := range m.Selectors {
 		var names []text.Text
-		for _, e := range c.search(src, s.Who).run(src) {
-			names = append(names, c.nameOf(e))
+		if left > 0 {
+			found := c.search(src, s.Who).run(src)
+			found = found[:min(len(found), left)]
+			left -= len(found)
+			for _, e := range found {
+				names = append(names, c.nameOf(e))
+			}
 		}
 		parts = append(parts, text.Plain(m.Text[at:s.Start]), joined(names))
 		at = s.End

@@ -23,6 +23,8 @@ type Players interface {
 	Online() []Player // in the order they joined, valid until somebody joins or leaves
 	Of(*entity.Entity) (Player, bool)
 	Max() int
+	// Sees reports whether viewer may know that other is online. Plugins can hide players from each other.
+	Sees(viewer, other Player) bool
 }
 
 // Entities answers what selectors ask about entities.
@@ -83,21 +85,31 @@ func span(at float64, size *float64) (float64, float64) {
 	return at + min(*size, 0), at + max(*size, 0) + 1
 }
 
-// largest is more than any entity reaches from its position.
-const largest = 16
+const (
+	// largest is more than any entity reaches from its position.
+	largest = 16
+	// widest is the side of the largest box to look through. Beyond it, visiting every entity is less work than every chunk.
+	widest = 512
+)
 
-// near returns where to look for entities. ok is false when they may be anywhere.
+// near returns where to look for entities. ok is false when that is not worth it.
 func (q *search) near() (b geom.AABB, ok bool) {
 	reach := func(low, high geom.Vec3, by float64) geom.AABB {
 		return geom.AABB{Min: geom.Vec3{X: low.X - by, Y: low.Y - by, Z: low.Z - by}, Max: geom.Vec3{X: high.X + by, Y: high.Y + by, Z: high.Z + by}}
 	}
 	switch {
 	case q.Distance.Max != nil:
-		return reach(q.at, q.at, *q.Distance.Max), true
+		b = reach(q.at, q.at, *q.Distance.Max)
 	case q.touch:
-		return reach(q.box.Min, q.box.Max, largest), true
+		b = reach(q.box.Min, q.box.Max, largest)
+	default:
+		return b, false
 	}
-	return b, false
+	return b, narrow(b.Min.X, b.Max.X) && narrow(b.Min.Y, b.Max.Y) && narrow(b.Min.Z, b.Max.Z)
+}
+
+func narrow(low, high float64) bool {
+	return low > -2*farthest && high < 2*farthest && high-low <= widest
 }
 
 // matches does not allocate, except for the options that need the saved form of an entity.
@@ -156,9 +168,11 @@ func turned(b command.Bounds[float64], angle float32) bool {
 	return a >= low && a <= high
 }
 
-// wrapDegrees returns the same angle between -180 and 180.
+// wrapDegrees returns the same angle between -180 and 180, or 0 for an infinite one.
 func wrapDegrees(a float64) float64 {
-	a = math.Mod(a+180, 360)
+	if a = math.Mod(a+180, 360); math.IsNaN(a) {
+		return 0
+	}
 	if a < 0 {
 		a += 360
 	}
@@ -194,7 +208,7 @@ func (q *search) tagged(e *entity.Entity) bool {
 
 func (q *search) asPlayer(p Player) bool {
 	if p == nil {
-		return !q.Players && len(q.Advancements) == 0
+		return !q.Players
 	}
 	for _, m := range q.Modes {
 		if (p.Mode() == m.Value) == m.Not {
@@ -222,11 +236,11 @@ func (q *search) named(e *entity.Entity, p Player) bool {
 	if len(q.Names) == 0 {
 		return true
 	}
-	name := ""
+	name := q.c.kinds[e.Type]
 	if p != nil {
 		name = p.Login()
-	} else {
-		name = q.c.env.Lang.Plain(q.c.plainName(e))
+	} else if custom, ok := q.c.env.Entities.CustomName(e); ok {
+		name = q.c.env.Lang.Plain(custom)
 	}
 	for _, n := range q.Names {
 		if (n.Value == name) == n.Not {
@@ -391,12 +405,17 @@ func (c *Commands) selected(src *Source, s *command.Selector) []Player {
 	return list
 }
 
-// present yields the entities that are still there when their turn comes: plugins may remove some while a command runs.
+// present yields the entities that are still there when their turn comes: plugins may remove some while a command runs,
+// or send players to another world, where they have a new body.
 func (c *Commands) present(targets []*entity.Entity) iter.Seq[*entity.Entity] {
 	return func(yield func(*entity.Entity) bool) {
 		for _, e := range targets {
 			if e.Removed != entity.Alive {
-				if _, player := c.env.Players.Of(e); !player || e.Removed == entity.Quit {
+				p, player := c.env.Players.Of(e)
+				if !player {
+					continue
+				}
+				if e = p.Body(); e.Removed == entity.Quit {
 					continue
 				}
 			}

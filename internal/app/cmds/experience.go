@@ -24,7 +24,7 @@ func (c *Commands) addExperience() {
 		command.Word("set").Then(command.Arg("target", command.Players(d)).Then(
 			command.Arg("amount", command.Int(0)).Do(set).Then(words(set, "points", "levels")...))),
 		command.Word("query").Then(command.Arg("target", command.Player(d)).Then(words(query, "points", "levels")...)))
-	c.add(xp, builtin("xp", command.Gamemaster).To(xp))
+	c.add(xp, shortcut("xp", xp))
 }
 
 // unit completes a message key with what the amount counts.

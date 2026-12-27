@@ -60,7 +60,11 @@ func (c *Commands) plainName(e *entity.Entity) text.Text {
 	if name, ok := c.env.Entities.CustomName(e); ok {
 		return name
 	}
-	return command.Translate(command.DescriptionKey("entity", c.env.Data.Entities[e.Type].Key))
+	return c.kindName(e.Type)
+}
+
+func (c *Commands) kindName(kind registry.ID) text.Text {
+	return command.Translate(command.DescriptionKey("entity", c.env.Data.Entities[kind].Key))
 }
 
 func (c *Commands) component(s item.Stack, name string) (any, bool) {

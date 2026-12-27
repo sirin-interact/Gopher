@@ -46,22 +46,22 @@ func (c *Commands) addAccess() {
 		return command.Arg("reason", command.Messages(c.env.Data)).Do(run)
 	}
 	kick, ban, banIP := c.do(c.kick), c.do(c.ban), c.do(c.banIP)
-	ops, whitelist, bans := c.env.Access.Ops, c.env.Access.Whitelist, c.env.Access.Bans
+	ops, whitelist, bans, addresses := c.env.Access.Ops, c.env.Access.Whitelist, c.env.Access.Bans, c.env.Access.AddressBans
 	c.add(
 		builtin("kick", command.Admin).Then(
 			command.Arg("targets", command.Players(c.env.Data)).Do(kick).Then(reason(kick))),
 		builtin("ban", command.Admin).Then(profiles().Do(ban).Then(reason(ban))),
 		builtin("ban-ip", command.Admin).Then(command.Arg("target", command.Name()).Do(banIP).Then(reason(banIP))),
 		builtin("banlist", command.Admin).Do(c.do(func(src *Source, _ *command.Context) (int, error) {
-			return c.banlist(src, append(bans.All(), c.env.Access.AddressBans.All()...))
+			return c.banlist(src, bansIn(bans, addresses))
 		})).Then(
 			command.Word("ips").Do(c.do(func(src *Source, _ *command.Context) (int, error) {
-				return c.banlist(src, c.env.Access.AddressBans.All())
+				return c.banlist(src, bansIn(addresses))
 			})),
-			command.Word("players").Do(c.do(func(src *Source, _ *command.Context) (int, error) { return c.banlist(src, bans.All()) }))),
+			command.Word("players").Do(c.do(func(src *Source, _ *command.Context) (int, error) { return c.banlist(src, bansIn(bans)) }))),
 		builtin("pardon", command.Admin).Then(profiles().Hint(names(bans)).Do(c.do(c.pardon))),
 		builtin("pardon-ip", command.Admin).Then(
-			command.Arg("target", command.Name()).Hint(names(c.env.Access.AddressBans)).Do(c.do(c.pardonIP))),
+			command.Arg("target", command.Name()).Hint(names(addresses)).Do(c.do(c.pardonIP))),
 		builtin("op", command.Admin).Then(profiles().Hint(c.others(ops)).Do(c.do(c.op))),
 		builtin("deop", command.Admin).Then(profiles().Hint(names(ops)).Do(c.do(c.deop))),
 		builtin("whitelist", command.Admin).Then(
@@ -71,6 +71,26 @@ func (c *Commands) addAccess() {
 			command.Word("add").Then(profiles().Hint(c.others(whitelist)).Do(c.do(c.whitelistAdd))),
 			command.Word("remove").Then(profiles().Hint(names(whitelist)).Do(c.do(c.whitelistRemove))),
 			command.Word("reload").Do(c.do(c.reloadWhitelist))))
+}
+
+// counts reports whether a ban has not expired yet.
+func counts(a port.Access) bool { return a.Expires.IsZero() || time.Now().Before(a.Expires) }
+
+func banned(list port.AccessList, id string) bool {
+	a, ok := list.Get(id)
+	return ok && counts(a)
+}
+
+func bansIn(lists ...port.AccessList) []port.Access {
+	var bans []port.Access
+	for _, l := range lists {
+		for _, a := range l.All() {
+			if counts(a) {
+				bans = append(bans, a)
+			}
+		}
+	}
+	return bans
 }
 
 // names suggests the entries of a list.
@@ -89,7 +109,11 @@ func names(list port.AccessList) func(*command.Completion) {
 // others suggests players who are online but not in the list.
 func (c *Commands) others(list port.AccessList) func(*command.Completion) {
 	return func(q *command.Completion) {
-		for _, p := range c.env.Players.Online() {
+		src, ok := q.Source.(*Source)
+		if !ok {
+			return
+		}
+		for _, p := range c.visible(src) {
 			if _, ok := list.Get(formatUUID(p.Body().UUID)); !ok {
 				q.Words(p.Login())
 			}
@@ -187,7 +211,7 @@ func (c *Commands) ban(src *Source, line *command.Context) (int, error) {
 	list := c.env.Access.Bans
 	return c.change(src, line, "commands.ban.failed", func(p port.Profile) (bool, error) {
 		id := formatUUID(p.ID)
-		if _, banned := list.Get(id); banned {
+		if banned(list, id) {
 			return false, nil
 		}
 		a := c.newBan(src, line)
@@ -232,7 +256,7 @@ func (c *Commands) banIP(src *Source, line *command.Context) (int, error) {
 	}
 	addr = addr.Unmap()
 	list := c.env.Access.AddressBans
-	if _, banned := list.Get(addr.String()); banned {
+	if banned(list, addr.String()) {
 		return 0, command.Fail("commands.banip.failed")
 	}
 	a := c.newBan(src, line)
@@ -298,7 +322,7 @@ func (c *Commands) pardonIP(src *Source, line *command.Context) (int, error) {
 		return 0, command.Fail("commands.pardonip.invalid")
 	}
 	id := addr.Unmap().String()
-	if _, banned := c.env.Access.AddressBans.Get(id); !banned {
+	if _, listed := c.env.Access.AddressBans.Get(id); !listed {
 		return 0, command.Fail("commands.pardonip.failed")
 	}
 	if err := c.env.Access.AddressBans.Remove(id); err != nil {

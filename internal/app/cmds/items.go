@@ -46,6 +46,12 @@ func (c *Commands) stackSize(s item.Stack) int32 {
 	return max(int32(n), 1)
 }
 
+// isNothing reports whether s is a stack of air, which a line can name but nobody can hold.
+func (c *Commands) isNothing(s item.Stack) bool {
+	block := c.env.Data.Items[s.Item].Block
+	return block != registry.None && c.isAir(c.env.Data.Blocks[block].Default)
+}
+
 func (c *Commands) give(src *Source, line *command.Context) (int, error) {
 	stack := command.Value[item.Stack](line, "item")
 	targets, err := c.players(src, line, "targets")
@@ -61,8 +67,12 @@ func (c *Commands) give(src *Source, line *command.Context) (int, error) {
 	if most := size * mostStacks; count > most {
 		return 0, command.Fail("commands.give.failed.toomanyitems", most, label)
 	}
+	left := count
+	if c.isNothing(stack) {
+		left = 0
+	}
 	for p := range playing(targets) {
-		for left := count; left > 0; left -= stack.Count {
+		for left := left; left > 0; left -= stack.Count {
 			stack.Count = min(left, size)
 			c.env.Inventories.Give(p, stack)
 		}

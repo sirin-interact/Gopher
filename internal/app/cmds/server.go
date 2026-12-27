@@ -128,8 +128,8 @@ func (c *Commands) pluginVersion(src *Source, line *command.Context) (int, error
 			return 1, nil
 		}
 	}
-	src.Send(text.Plain("This server is not running any plugin by that name."))
-	src.Send(text.Plain("Use /plugins to get a list of plugins."))
+	src.Send(text.Plain("There is no plugin with this name."))
+	src.Send(text.Plain("All plugins are listed by /plugins."))
 	return 0, nil
 }
 

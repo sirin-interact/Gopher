@@ -54,7 +54,7 @@ func (c *Commands) addTeleport() {
 							command.Arg("facingAnchor", command.Anchors()).Do(place))),
 					command.Arg("facingLocation", command.Vec3()).Do(place))),
 			destination()))
-	c.add(teleport, builtin("tp", command.Gamemaster).To(teleport))
+	c.add(teleport, shortcut("tp", teleport))
 }
 
 func (c *Commands) teleportTo(src *Source, line *command.Context) (int, error) {

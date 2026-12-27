@@ -13,7 +13,7 @@ import (
 )
 
 // Aliases maps a name to the lines it runs. In a line $1 is the first argument, $$1 one that must be there,
-// $1- everything from the first argument on, $sender the name of the source and \$ a plain dollar sign.
+// $1- everything from the first argument on, $sender the account of the source and \$ a plain dollar sign.
 type Aliases map[string][]string
 
 // ParseAliases reads commands.yml, decoded into maps, lists and strings. Broken entries are reported and left out.
@@ -75,7 +75,11 @@ func (c *Commands) AddAliases(aliases Aliases) error {
 	return errors.Join(problems...)
 }
 
-const mostAliasRuns = 256 // for one line, because aliases may use each other for ever
+// Aliases may use each other for ever and make the line longer each time.
+const (
+	mostAliasRuns = 256 // for one line
+	longestLine   = 1<<15 - 1
+)
 
 func (c *Commands) runAlias(src *Source, name string, lines, args []string) (int, error) {
 	switch c.aliasRuns {
@@ -85,11 +89,14 @@ func (c *Commands) runAlias(src *Source, name string, lines, args []string) (int
 		return 0, fmt.Errorf("alias %s runs too many other aliases", name)
 	}
 	c.aliasRuns++
-	sender := c.env.Lang.Plain(src.Name())
+	sender := c.loginOf(src)
 	expanded := make([]string, len(lines))
 	for i, line := range lines {
 		var err error
-		if expanded[i], err = expandAlias(line, sender, args); err != nil {
+		if expanded[i], err = expandAlias(line, sender, args); err == nil && len(expanded[i]) > longestLine {
+			err = errors.New("This alias makes too long a command.")
+		}
+		if err != nil {
 			src.Send(styled(text.Plain(err.Error()), "red", false))
 			return 0, nil
 		}
@@ -101,6 +108,17 @@ func (c *Commands) runAlias(src *Source, name string, lines, args []string) (int
 		}
 	}
 	return done, nil
+}
+
+// loginOf is the name plugins know src by. Unlike its display name nobody can choose it freely.
+func (c *Commands) loginOf(src *Source) string {
+	switch {
+	case src.Player != nil:
+		return src.Player.Login()
+	case src.isConsole():
+		return "CONSOLE"
+	}
+	return c.env.Lang.Plain(src.Name())
 }
 
 func expandAlias(line, sender string, args []string) (string, error) {
@@ -126,12 +144,12 @@ func expandAlias(line, sender string, args []string) (string, error) {
 		digits := len(rest) - len(strings.TrimLeft(rest, "0123456789"))
 		n, err := strconv.Atoi(rest[:digits])
 		if err != nil || n < 1 {
-			return "", errors.New("Invalid replacement token")
+			return "", errors.New("This alias is broken: a $ in commands.yml needs the number of an argument behind it.")
 		}
 		rest, all := strings.CutPrefix(rest[digits:], "-")
 		switch {
 		case n > len(args) && required:
-			return "", fmt.Errorf("Missing required argument %d", n)
+			return "", fmt.Errorf("This command needs at least %d arguments.", n)
 		case n > len(args):
 		case all:
 			b.WriteString(strings.Join(args[n-1:], " "))

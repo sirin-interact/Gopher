@@ -134,6 +134,38 @@ func TestTargetsVanish(t *testing.T) {
 	equal(t, "Bob", bob.xp[1], 0)
 }
 
+func TestPlayersChangeTheWorld(t *testing.T) {
+	g, alice := zoo()
+	c := New(g.env())
+	old, body := alice.body, g.spawn(3, 1, 0, 0, 0)
+	old.Removed, body.Logic, alice.body = entity.ChangedWorld, alice, body
+	for e := range c.present([]*entity.Entity{old}) {
+		equal(t, "body", e, body)
+	}
+}
+
+// A box with more chunks than there are entities is not worth looking through.
+func TestHugeSearches(t *testing.T) {
+	g, alice := zoo()
+	for _, l := range g.levels {
+		l.Ents.(*store).searched = func(b geom.AABB) {
+			for _, side := range [][2]float64{{b.Min.X, b.Max.X}, {b.Min.Y, b.Max.Y}, {b.Min.Z, b.Max.Z}} {
+				if !(side[0] > -1e8 && side[1] < 1e8 && side[1]-side[0] < 1000) {
+					t.Errorf("searches %v", b)
+				}
+			}
+		}
+	}
+	c := New(g.env())
+	huge := strings.Repeat("9", 400)
+	for options, want := range map[string]int{
+		"distance=..30000000": 5, "distance=.." + huge: 5, "dx=30000000": 4, "x=-30000000,dx=60000000,dy=1,dz=1": 4, "dx=-" + huge: 1, "x=" + huge + ",dx=-" + huge: 0,
+		"x=" + huge + ",distance=..5": 0, "x=2147483647,dx=1": 0, "x=-" + huge + ",dx=" + huge: 0, "distance=..5": 3,
+	} {
+		equal(t, options[:min(len(options), 40)], len(find(t, c, PlayerSource(alice, g.levels[0]), "@e["+options+"]")), want)
+	}
+}
+
 func crowd(n int) (*Commands, *Source, []*entity.Entity) {
 	g := newGame()
 	alice := g.join("Alice", 0, 0, 0, 4)
@@ -146,7 +178,7 @@ func crowd(n int) (*Commands, *Source, []*entity.Entity) {
 
 func TestMatchingDoesNotAllocate(t *testing.T) {
 	c, src, all := crowd(30)
-	for _, options := range []string{"type=cow", "type=!#undead", "distance=..5", "dx=5,dz=5", "tag=wild,tag=!tame", "x_rotation=-5..5", "team=!red,scores={kills=1}", "limit=1,sort=nearest"} {
+	for _, options := range []string{"type=cow", "type=!#undead", "distance=..5", "dx=5,dz=5", "tag=wild,tag=!tame", "x_rotation=-5..5", "team=!red,scores={kills=1}", "limit=1,sort=nearest", "name=!Bessie"} {
 		line, err := command.Parse(c.root, "kill @e["+options+"]", src)
 		if err != nil {
 			t.Fatal(err)
@@ -164,7 +196,7 @@ func TestMatchingDoesNotAllocate(t *testing.T) {
 
 func BenchmarkSelector(b *testing.B) {
 	c, src, _ := crowd(10_000)
-	for _, selector := range []string{"@e[type=cow]", "@e[distance=..10]", "@n[type=pig]", "@a"} {
+	for _, selector := range []string{"@e[type=cow]", "@e[distance=..10]", "@n[type=pig]", "@e[name=Bessie]", "@a"} {
 		b.Run(selector, func(b *testing.B) {
 			line, err := command.Parse(c.root, "kill "+selector, src)
 			if err != nil {

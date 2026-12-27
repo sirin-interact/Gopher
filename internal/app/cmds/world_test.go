@@ -48,17 +48,18 @@ func (g *game) note(format string, args ...any) {
 }
 
 type player struct {
-	g     *game
-	login string
-	body  *entity.Entity
-	mode  uint8
-	xp    [2]int32
-	level int
-	perms *Permissions
-	addr  string
-	hand  item.Stack
-	bag   []item.Stack
-	heard []string
+	g      *game
+	login  string
+	body   *entity.Entity
+	mode   uint8
+	xp     [2]int32
+	level  int
+	perms  *Permissions
+	addr   string
+	hidden bool
+	hand   item.Stack
+	bag    []item.Stack
+	heard  []string
 }
 
 func (p *player) May(level int, name string) bool { return p.perms.May(p.level, level, name) }
@@ -77,7 +78,10 @@ func (p *player) said() []string {
 	return heard
 }
 
-type store struct{ all []*entity.Entity }
+type store struct {
+	all      []*entity.Entity
+	searched func(geom.AABB)
+}
 
 func (s *store) ByID(id entity.ID) *entity.Entity {
 	return s.find(func(e *entity.Entity) bool { return e.ID == id })
@@ -97,6 +101,9 @@ func (s *store) find(f func(*entity.Entity) bool) *entity.Entity {
 func (s *store) InChunk(geom.ChunkPos) []*entity.Entity { return nil }
 
 func (s *store) InBox(b geom.AABB, f func(*entity.Entity) bool) {
+	if s.searched != nil {
+		s.searched(b)
+	}
 	for _, e := range s.all {
 		p := e.Body.Pos
 		if p.X >= b.Min.X && p.X <= b.Max.X && p.Y >= b.Min.Y && p.Y <= b.Max.Y && p.Z >= b.Min.Z && p.Z <= b.Max.Z && !f(e) {
@@ -151,7 +158,8 @@ func (g *game) spawn(kind registry.ID, l int, x, y, z float64) *entity.Entity {
 }
 
 func (g *game) join(name string, x, y, z float64, op int) *player {
-	p := &player{g: g, login: name, body: g.spawn(3, 0, x, y, z), level: op, addr: fmt.Sprintf("10.0.0.%d", len(g.online)+1)}
+	kind := g.data.Reg["minecraft:entity_type"].ByKey["minecraft:player"]
+	p := &player{g: g, login: name, body: g.spawn(kind, 0, x, y, z), level: op, addr: fmt.Sprintf("10.0.0.%d", len(g.online)+1)}
 	p.body.Logic = p
 	g.online = append(g.online, p)
 	return p
@@ -159,6 +167,8 @@ func (g *game) join(name string, x, y, z float64, op int) *player {
 
 func (g *game) Online() []Player { return g.online }
 func (g *game) Max() int         { return 20 }
+
+func (g *game) Sees(_, other Player) bool { return !other.(*player).hidden }
 
 func (g *game) Of(e *entity.Entity) (Player, bool) {
 	p, ok := e.Logic.(*player)
@@ -358,7 +368,14 @@ func (l *list) Get(id string) (port.Access, bool) {
 func (l *list) index(id string) int {
 	return slices.IndexFunc(l.entries, func(a port.Access) bool { return a.ID == id })
 }
-func (l *list) Put(a port.Access) error { l.entries = append(l.entries, a); return nil }
+func (l *list) Put(a port.Access) error {
+	if i := l.index(a.ID); i >= 0 {
+		l.entries[i] = a
+	} else {
+		l.entries = append(l.entries, a)
+	}
+	return nil
+}
 func (l *list) Remove(id string) error {
 	l.entries = slices.Delete(l.entries, l.index(id), l.index(id)+1)
 	return nil

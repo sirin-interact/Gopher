@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/command"
@@ -126,6 +127,11 @@ func FuzzRun(f *testing.F) {
 		_, ok := c.Run(src, line)
 		if !ok && len(alice.heard) == 0 {
 			t.Error("a failure without a message")
+		}
+		for _, l := range alice.heard {
+			if utf8.ValidString(line) && !utf8.ValidString(l) {
+				t.Errorf("broken characters in %q", l)
+			}
 		}
 		start, list := c.Suggest(src, line)
 		if len(list) > 0 && (start < 0 || start > units(line)) {

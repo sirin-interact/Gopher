@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/command"
@@ -26,22 +27,22 @@ func same(t *testing.T, what string, got []string, want ...string) {
 	}
 }
 
-// Panels read these lines, so they are compared in English.
+// Panels read the answer to list, so its text is compared too. The other texts are only like the ones of the game.
 func TestConsoleOutput(t *testing.T) {
 	g := newGame()
 	env := g.env()
 	english, err := command.ParseLang([]byte(`{
 		"commands.list.players":"There are %s of a max of %s players online: %s",
 		"commands.list.nameAndId":"%s (%s)",
-		"commands.save.saving":"Saving the game (this may take a moment!)",
-		"commands.save.success":"Saved the game",
-		"commands.stop.stopping":"Stopping the server",
-		"commands.op.success":"Made %s a server operator",
-		"commands.gamemode.success.self":"Set own game mode to %s",
-		"gameMode.creative":"Creative Mode",
-		"chat.type.admin":"[%s: %s]",
-		"command.unknown.command":"Unknown or incomplete command. See below for error",
-		"command.context.here":"<--[HERE]"}`), nil)
+		"commands.save.saving":"saving",
+		"commands.save.success":"saved",
+		"commands.stop.stopping":"stopping",
+		"commands.op.success":"%s is an operator",
+		"commands.gamemode.success.self":"my mode is %s",
+		"gameMode.creative":"creative",
+		"chat.type.admin":"<%s> %s",
+		"command.unknown.command":"unknown",
+		"command.context.here":" <- here"}`), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,18 +53,18 @@ func TestConsoleOutput(t *testing.T) {
 	g.join("Bob", 4, 5, 6, 0)
 	g.says(t, c, "/list", "There are 2 of a max of 20 players online: Alice, Bob")
 	g.says(t, c, "list uuids", "There are 2 of a max of 20 players online: Alice (00000000-0000-0000-0000-000000000001), Bob (00000000-0000-0000-0000-000000000002)")
-	g.says(t, c, "save-all", "Saving the game (this may take a moment!)")
+	g.says(t, c, "save-all", "saving")
 	g.console = nil
 	g.save(nil)
-	same(t, "save", g.console, "Saved the game")
-	g.says(t, c, "stop", "Stopping the server")
+	same(t, "save", g.console, "saved")
+	g.says(t, c, "stop", "stopping")
 	g.did(t, "stop")
-	g.says(t, c, "op Bob", "Made Bob a server operator")
-	g.says(t, c, "nonsense here", "Unknown or incomplete command. See below for error", "nonsense here<--[HERE]")
+	g.says(t, c, "op Bob", "Bob is an operator")
+	g.says(t, c, "nonsense here", "unknown", "nonsense here <- here")
 	g.says(t, c, "version", "This server is running Gopher version 1.2.3 (Implementing API version 26.4.1)")
 	g.console = nil
 	c.Run(PlayerSource(alice, g.levels[0]), "gamemode creative")
-	same(t, "command of a player", g.console, "[Alice: Set own game mode to Creative Mode]")
+	same(t, "command of a player", g.console, "<Alice> my mode is creative")
 }
 
 func TestFeedback(t *testing.T) {
@@ -117,6 +118,46 @@ func TestPermissions(t *testing.T) {
 	}
 }
 
+// Paper names the permission of a shortcut after the command behind it.
+func TestShortcutPermissions(t *testing.T) {
+	g := newGame()
+	c := New(g.env())
+	carl := g.join("Carl", 0, 0, 0, 0)
+	perms, err := ParsePermissions(map[string]any{"x": map[string]any{"default": true, "children": map[string]any{
+		"minecraft.command.teleport": true, "minecraft.command.experience": true, "minecraft.command.msg": false}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	carl.perms = perms
+	names := c.Names(carl)
+	for name, want := range map[string]bool{"tp": true, "xp": true, "msg": false, "tell": false, "w": false} {
+		equal(t, name, slices.Contains(names, vanillaSpace+name), want)
+	}
+}
+
+func TestHiddenPlayers(t *testing.T) {
+	g := newGame()
+	c := New(g.env())
+	alice, bob, carl := g.join("Alice", 0, 0, 0, 4), g.join("Bob", 0, 0, 0, 0), g.join("Carl", 0, 0, 0, 0)
+	alice.hidden = true
+	for _, p := range []*player{alice, bob} {
+		src := PlayerSource(p, g.levels[0])
+		c.Run(src, "list")
+		_, found := c.Suggest(src, "/msg a")
+		if p == alice {
+			same(t, "alice", p.said(), "commands.list.players(3, 20, Alice, Bob, Carl)")
+			equal(t, "suggestions of Alice", len(found), 1)
+		} else {
+			same(t, "bob", p.said(), "commands.list.players(2, 20, Bob, Carl)")
+			equal(t, "suggestions of Bob", len(found), 0)
+		}
+	}
+	g.says(t, c, "list", "commands.list.players(3, 20, Alice, Bob, Carl)")
+	carl.level, alice.level = 4, 0
+	_, found := c.Suggest(PlayerSource(carl, g.levels[0]), "/op ")
+	equal(t, "suggestions for op", len(found), 2)
+}
+
 func TestChat(t *testing.T) {
 	g := newGame()
 	c := New(g.env())
@@ -130,6 +171,15 @@ func TestChat(t *testing.T) {
 	g.says(t, c, "w Bob psst", "commands.message.display.outgoing(Bob, psst)")
 	same(t, "receiver", bob.said(), "msg_command_incoming Server: psst")
 	g.says(t, c, "msg Nobody psst", "argument.entity.notfound.player")
+}
+
+func TestLongMessages(t *testing.T) {
+	c, src, _ := crowd(2 * mostNames)
+	g := src.Player.(*player).g
+	c.Run(src, "say @a, "+strings.Repeat("@e", 100))
+	if n := strings.Count(g.console[0], "entity.minecraft"); n != mostNames-2 {
+		t.Errorf("%d names", n)
+	}
 }
 
 func TestHelp(t *testing.T) {
@@ -196,6 +246,30 @@ func TestAccess(t *testing.T) {
 	g.says(t, c, "deop Eve", "commands.deop.failed")
 }
 
+func TestExpiredBans(t *testing.T) {
+	g := newGame()
+	env := g.env()
+	c := New(env)
+	g.known["Carl"] = [16]byte{15: 9}
+	id, past := formatUUID(g.known["Carl"]), time.Now().Add(-time.Hour)
+	for _, a := range []port.Access{{ID: id, Name: "Carl", Expires: past}, {ID: "10.0.0.9", Expires: past}} {
+		list := env.Access.Bans
+		if a.Name == "" {
+			list = env.Access.AddressBans
+		}
+		if err := list.Put(a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g.says(t, c, "banlist", "commands.banlist.none")
+	g.says(t, c, "ban Carl", "commands.ban.success(Carl, multiplayer.disconnect.banned.reason.default)")
+	g.says(t, c, "ban-ip 10.0.0.9", "commands.banip.success(10.0.0.9, multiplayer.disconnect.banned.reason.default)")
+	g.says(t, c, "ban Carl", "commands.ban.failed")
+	if a, _ := env.Access.Bans.Get(id); !a.Expires.IsZero() {
+		t.Error("the new ban ends")
+	}
+}
+
 func TestSlowProfiles(t *testing.T) {
 	g := newGame()
 	c := New(g.env())
@@ -259,6 +333,12 @@ func TestTeleport(t *testing.T) {
 	g.says(t, c, "tp Bob 0 0 0 facing entity Alice eyes", "commands.teleport.success.location.single(Bob, 0.500000, 0.000000, 0.500000)")
 	g.says(t, c, "tp @a Bob", "commands.teleport.success.entity.multiple(2, Bob)")
 	g.says(t, c, "tp Bob 30000000 0 0", "commands.teleport.invalidPosition")
+	huge := strings.Repeat("9", 40)
+	c.Run(c.ConsoleSource(false), "tp Bob 0 0 0 "+huge+" -"+huge)
+	equal(t, "no such angle", bob.body.Body.Rot, geom.Rot{})
+	for _, line := range []string{"tp Bob " + huge + " 0 0", "tp Bob 0 " + huge + " 0", "tp Bob ^" + huge + " ^ ^"} {
+		g.says(t, c, line, "commands.teleport.invalidPosition")
+	}
 	g.says(t, c, "tp 1 2 3", "permissions.requires.entity")
 	g.says(t, c, "tp Nobody 1 2 3", "argument.entity.notfound.player")
 }
@@ -270,6 +350,8 @@ func TestItems(t *testing.T) {
 	g.says(t, c, "give Alice stone 130", "commands.give.success.single(130, chat.square_brackets(block.minecraft.stone), Alice)")
 	equal(t, "stacks", len(alice.bag), 3)
 	equal(t, "last stack", alice.bag[2].Count, 2)
+	c.Run(c.ConsoleSource(false), "give Alice air 5")
+	equal(t, "stacks without the air", len(alice.bag), 3)
 	g.says(t, c, "give Alice diamond_sword[custom_name=Sting]", "commands.give.success.single(1, chat.square_brackets(Sting), Alice)")
 	g.says(t, c, "give Alice diamond_sword 101", "commands.give.failed.toomanyitems(100, chat.square_brackets(item.minecraft.diamond_sword))")
 	g.says(t, c, "clear Alice stone 0", "commands.clear.test.single(130, Alice)")
