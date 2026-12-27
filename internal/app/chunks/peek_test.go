@@ -35,6 +35,9 @@ func TestReadersDoNotStopLoading(t *testing.T) {
 	f.until("the chunks", func() bool { f.engine.Serve(); return f.allIn(at(0, 0), 2) })
 	cancel()
 	crowd.Wait()
+	must(t, f.Close())
+	f.loads.mu.Lock()
+	defer f.loads.mu.Unlock()
 	if n := len(f.loads.lights); n > 2*3+1 {
 		t.Errorf("%d light workers were made", n)
 	}
