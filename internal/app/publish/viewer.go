@@ -1,0 +1,406 @@
+package publish
+
+import (
+	"math/bits"
+	"sort"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+)
+
+const (
+	firstRate   = 9 // chunks per tick until the client says what it wants
+	slowestRate = 0.01
+	fastestRate = 64
+	openBatches = 10        // without an answer, once the client has answered at all
+	farBehind   = 256 << 10 // bytes in the backlog of a client that gets no more chunks
+	noAck       = -1
+)
+
+// Viewer is what one client sees. Its methods belong to the tick goroutine.
+type Viewer struct {
+	p     *Publisher
+	link  port.Link
+	body  *entity.Entity
+	level *level
+	own   *tracked
+	index int // in Publisher.viewers
+
+	view    int32
+	area    area
+	order   []geom.ChunkPos
+	sent    chunkSet
+	next    int // everything before this place in order was sent
+	missing int
+	seen    bitSet // by tracked.slot
+	turned  bool   // all it sees has to be checked again
+
+	hidden    map[entity.UUID]struct{}
+	spectator bool
+
+	rate, quota     float32
+	open, openLimit int // batches
+	acknowledge     int32
+	centered        bool
+}
+
+// Send queues m for this client alone.
+func (v *Viewer) Send(m out.Message) {
+	w := &v.p.workers[0]
+	w.out = w.append(w.out[:0], m)
+	if len(w.out) > 0 {
+		v.link.QueueOwn(w.out)
+	}
+}
+
+// SetView changes how many chunks the client gets in each direction.
+func (v *Viewer) SetView(chunks int32) { v.view = min(max(chunks, minView), maxView) }
+
+// Enter moves the viewer to a level, after its client was told to forget everything. The chunks come again from the next publish on.
+func (v *Viewer) Enter(l *tick.Level) {
+	v.Leave()
+	v.level = v.p.levelOf(l)
+	v.level.viewers++
+	if t := v.level.entities[v.body.ID]; t != nil {
+		t.owner, v.own = v, t
+	}
+}
+
+// Leave takes everything out of sight: entities are removed from the client, chunks stay there until it changes the level.
+func (v *Viewer) Leave() {
+	l := v.level
+	if l == nil {
+		return
+	}
+	w := &v.p.workers[0]
+	w.removed = w.removed[:0]
+	for i := range uint32(len(v.seen) * 64) {
+		if v.seen.has(i) {
+			w.removed = append(w.removed, int32(l.bySlot[i].id))
+		}
+	}
+	if len(w.removed) > 0 {
+		w.removing = out.RemoveEntities{IDs: w.removed}
+		v.Send(&w.removing)
+	}
+	v.detach()
+}
+
+func (v *Viewer) detach() {
+	l := v.level
+	v.area.each(l.unwatch)
+	clear(v.sent.bits)
+	clear(v.seen)
+	if v.own != nil {
+		v.own.owner, v.own = nil, nil
+	}
+	l.viewers--
+	v.level, v.area, v.missing, v.centered = nil, area{}, 0, false
+	v.quota, v.open = 0, 0
+}
+
+// Answered takes the client's answer to a batch of chunks: how many it wants per tick.
+func (v *Viewer) Answered(rate float32) {
+	if rate != rate {
+		rate = slowestRate
+	}
+	v.rate = min(max(rate, slowestRate), fastestRate)
+	v.open, v.openLimit = max(0, v.open-1), openBatches
+	if v.open == 0 && v.rate <= v.p.sendRate {
+		v.quota = 1
+	}
+}
+
+// Acknowledge confirms block changes of the client up to seq, once the blocks of this tick were sent.
+func (v *Viewer) Acknowledge(seq int32) { v.acknowledge = max(v.acknowledge, seq) }
+
+// Hide takes an entity out of the viewer's sight until Show is called, also when it leaves and comes back.
+func (v *Viewer) Hide(id entity.UUID) {
+	if v.hidden == nil {
+		v.hidden = map[entity.UUID]struct{}{}
+	}
+	v.hidden[id] = struct{}{}
+	v.turned = true
+}
+
+func (v *Viewer) Show(id entity.UUID) {
+	delete(v.hidden, id)
+	v.turned = true
+}
+
+func (v *Viewer) Hides(id entity.UUID) bool {
+	_, hidden := v.hidden[id]
+	return hidden
+}
+
+func (v *Viewer) HidesAnybody() bool { return len(v.hidden) > 0 }
+
+// Sees reports whether the client knows e.
+func (v *Viewer) Sees(e *entity.Entity) bool {
+	if v.level == nil {
+		return false
+	}
+	t := v.level.entities[e.ID]
+	return t != nil && int(t.slot) < len(v.seen)*64 && v.seen.has(t.slot)
+}
+
+// Has reports whether the client has a chunk.
+func (v *Viewer) Has(p geom.ChunkPos) bool { return v.area.has(p) && v.sent.has(p) }
+
+// SetSpectator tells whether the player is a spectator, whom only other spectators see.
+func (v *Viewer) SetSpectator(on bool) {
+	if v.spectator == on {
+		return
+	}
+	v.spectator, v.turned = on, true
+	if v.own != nil {
+		v.level.again = append(v.level.again, v.own)
+	}
+}
+
+// follow moves the area along with the player.
+func (v *Viewer) follow() {
+	if v.level == nil {
+		return
+	}
+	old, to := v.area, area{chunkOf(v.body.Body.Pos), v.view}
+	if to == old && v.centered {
+		return
+	}
+	w := &v.p.workers[0]
+	w.out = w.out[:0]
+	if !v.centered || to.center != old.center {
+		w.center = out.Center{X: to.center.X, Z: to.center.Z}
+		w.out = w.append(w.out, &w.center)
+		v.centered = true
+	}
+	to.each(func(p geom.ChunkPos) {
+		if !old.has(p) {
+			v.level.watch(p)
+			v.missing++
+		}
+	})
+	old.each(func(p geom.ChunkPos) {
+		if to.has(p) {
+			return
+		}
+		v.level.unwatch(p)
+		if !v.sent.has(p) {
+			v.missing--
+			return
+		}
+		v.sent.remove(p)
+		w.forget.Pos = p
+		w.out = w.append(w.out, &w.forget)
+	})
+	if to.radius != old.radius {
+		sent := v.sent
+		v.sent = newChunkSet(to.radius)
+		old.each(func(p geom.ChunkPos) {
+			if to.has(p) && sent.has(p) {
+				v.sent.add(p)
+			}
+		})
+		v.order = v.p.orderOf(to.radius)
+	}
+	v.area, v.next, v.turned = to, 0, true
+	if len(w.out) > 0 {
+		v.link.QueueOwn(w.out)
+	}
+	v.p.chunks.View(v.link.ID(), v.level.Level, to.center, to.radius)
+}
+
+// allowed reports whether this viewer may ever see t.
+func (v *Viewer) allowed(t *tracked) bool {
+	if t.owner != nil && (t.owner == v || t.owner.spectator && !v.spectator) {
+		return false
+	}
+	return len(v.hidden) == 0 || !v.Hides(t.entity.UUID)
+}
+
+func (v *Viewer) wants(t *tracked) bool {
+	c := t.cell
+	return c != nil && t.reach >= distance(v.area.center, c.pos) && v.Has(c.pos) && v.allowed(t)
+}
+
+// serve puts together everything the client gets in this tick.
+func (w *worker) serve(v *Viewer) {
+	w.out, w.removed, w.fresh = w.out[:0], w.removed[:0], w.fresh[:0]
+	l := v.level
+	if l == nil {
+		return
+	}
+	if v.turned {
+		w.review(v)
+		v.turned = false
+	}
+	lowest := v.area.center.Z - v.area.radius
+	for _, c := range l.active[l.firstAt(lowest):] {
+		if c.pos.Z > v.area.center.Z+v.area.radius {
+			break
+		}
+		if v.Has(c.pos) {
+			w.cell(v, c)
+		}
+	}
+	for i := range l.nearby {
+		if n := &l.nearby[i]; n.concerns(v.body) {
+			w.out = append(w.out, l.sounds[n.from:n.to]...)
+		}
+	}
+	if own := v.own; own != nil && own.cell != nil {
+		w.out = append(w.out, own.cell.frame[own.mid:own.end]...)
+	}
+	if len(w.removed) > 0 {
+		w.removing = out.RemoveEntities{IDs: w.removed}
+		w.out = w.append(w.out, &w.removing)
+	}
+	// the new chunks may bring back what was just removed
+	w.send(v)
+	for _, c := range w.fresh {
+		for _, t := range c.list {
+			w.show(v, t)
+		}
+		w.cell(v, c)
+	}
+	clear(w.fresh)
+	if v.acknowledge != noAck {
+		w.ack = out.BlockAck{Seq: v.acknowledge}
+		w.out = w.append(w.out, &w.ack)
+		v.acknowledge = noAck
+	}
+	w.flush(v)
+}
+
+func (w *worker) flush(v *Viewer) {
+	if len(w.out) > 0 {
+		v.link.QueueOwn(w.out)
+		w.out = w.out[:0]
+	}
+}
+
+// review compares what the client knows with what it should see. What left the world is up to the cell it was in.
+func (w *worker) review(v *Viewer) {
+	l := v.level
+	for i, word := range v.seen {
+		for ; word != 0; word &= word - 1 {
+			t := l.bySlot[i*64+bits.TrailingZeros64(word)]
+			if !v.wants(t) && (t.cell != nil || !v.Has(t.last.pos)) {
+				w.hide(v, t)
+			}
+		}
+	}
+	v.area.each(func(p geom.ChunkPos) {
+		if v.sent.has(p) {
+			for _, t := range l.cells[p].list {
+				w.show(v, t)
+			}
+		}
+	})
+}
+
+func (w *worker) show(v *Viewer, t *tracked) {
+	if v.seen.has(t.slot) || !v.wants(t) {
+		return
+	}
+	v.seen.add(t.slot)
+	w.out = append(w.out, w.introduction(v.level, t)...)
+}
+
+func (w *worker) hide(v *Viewer, t *tracked) {
+	v.seen.remove(t.slot)
+	w.removed = append(w.removed, int32(t.id))
+}
+
+// cell appends the news of a chunk the client has.
+func (w *worker) cell(v *Viewer, c *cell) {
+	for _, t := range c.arrived {
+		w.show(v, t)
+	}
+	d := distance(v.area.center, c.pos)
+	end := c.upTo(d)
+	if len(v.hidden) == 0 && (c.holes == 0 || v.spectator) && (v.own == nil || v.own.cell != c) {
+		w.out = append(w.out, c.frame[:end]...)
+	} else {
+		w.part(v, c, d, end)
+	}
+	for _, t := range c.left {
+		if v.seen.has(t.slot) && !v.wants(t) {
+			if t.cell == nil {
+				w.out = append(w.out, c.tail[t.off:t.end]...)
+			}
+			w.hide(v, t)
+		}
+	}
+	if len(c.light) > 0 && v.area.atEdge(c.pos) {
+		w.out = append(w.out, c.light...)
+	}
+}
+
+// part copies the frame of a cell around the entities that are none of the viewer's business.
+func (w *worker) part(v *Viewer, c *cell, d int32, end int) {
+	from := 0
+	for _, t := range c.list {
+		if t.reach < d {
+			break
+		}
+		if !v.allowed(t) {
+			w.out = append(w.out, c.frame[from:t.off]...)
+			from = t.end
+		}
+	}
+	w.out = append(w.out, c.frame[from:end]...)
+}
+
+// send continues with the chunks the client does not have yet, the closest ones first.
+func (w *worker) send(v *Viewer) {
+	if v.missing == 0 || v.link.Pending() > farBehind {
+		return
+	}
+	v.quota = min(v.quota+min(v.rate, w.p.sendRate), max(1, v.rate))
+	if v.quota < 1 || v.open >= v.openLimit {
+		return
+	}
+	first := true
+	for i := v.next; i < len(v.order) && len(w.fresh) < int(v.quota); i++ {
+		p := geom.ChunkPos{X: v.area.center.X + v.order[i].X, Z: v.area.center.Z + v.order[i].Z}
+		if v.sent.has(p) {
+			if first {
+				v.next = i + 1
+			}
+			continue
+		}
+		c := v.level.cells[p]
+		f := w.chunk(v.level, c)
+		if f == nil {
+			first = false
+			continue
+		}
+		if len(w.fresh) == 0 {
+			w.out = w.append(w.out, &w.begin)
+			w.flush(v)
+		}
+		v.link.Queue(f)
+		v.sent.add(p)
+		w.fresh = append(w.fresh, c)
+	}
+	if n := len(w.fresh); n > 0 {
+		w.end.Chunks = int32(n)
+		w.out = w.append(w.out, &w.end)
+		v.missing -= n
+		v.quota -= float32(n)
+		v.open++
+	}
+}
+
+func (l *level) firstAt(z int32) int {
+	return sort.Search(len(l.active), func(i int) bool { return l.active[i].pos.Z >= z })
+}
+
+func (n *nearby) concerns(b *entity.Entity) bool {
+	x, y, z := b.Body.Pos.X-n.at.X, b.Body.Pos.Y-n.at.Y, b.Body.Pos.Z-n.at.Z
+	return x*x+y*y+z*z <= n.radius && b.ID != n.except
+}

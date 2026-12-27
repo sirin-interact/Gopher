@@ -1,0 +1,725 @@
+package publish
+
+import (
+	"errors"
+	"math"
+	"slices"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/publish/publishtest"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+func TestAreaIsASquareWithoutCorners(t *testing.T) {
+	for radius := int32(4); radius <= maxView; radius++ {
+		a := area{geom.ChunkPos{X: -7, Z: 1000}, radius}
+		order := inOrder(radius)
+		seen := map[geom.ChunkPos]bool{}
+		set := newChunkSet(radius)
+		for i, p := range order {
+			if i > 0 && p.X*p.X+p.Z*p.Z < order[i-1].X*order[i-1].X+order[i-1].Z*order[i-1].Z {
+				t.Fatalf("radius %d: %v comes too late", radius, p)
+			}
+			p = geom.ChunkPos{X: p.X + a.center.X, Z: p.Z + a.center.Z}
+			if seen[p] || !a.has(p) || set.has(p) {
+				t.Fatalf("radius %d: %v", radius, p)
+			}
+			seen[p] = true
+			set.add(p)
+		}
+		n := 0
+		a.each(func(p geom.ChunkPos) {
+			if n++; !seen[p] {
+				t.Fatalf("radius %d: %v is missing", radius, p)
+			}
+		})
+		if n != len(order) || !a.has(geom.ChunkPos{X: a.center.X + radius, Z: a.center.Z}) || a.has(geom.ChunkPos{X: a.center.X + radius, Z: a.center.Z + radius}) {
+			t.Fatalf("radius %d has %d chunks", radius, n)
+		}
+	}
+}
+
+func TestChunksComeInBatchesAsFastAsTheClientWants(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 6)
+	c := r.join(l, 8, 8, 5)
+	c.silent = true
+	r.step()
+	if len(c.chunks) != firstRate || c.batches != 1 {
+		t.Fatalf("%d chunks in %d batches at first", len(c.chunks), c.batches)
+	}
+	for p := range c.chunks {
+		if distance(p, geom.ChunkPos{}) > 1 {
+			t.Errorf("%v came before the closest chunks", p)
+		}
+	}
+	r.step()
+	if c.batches != 1 {
+		t.Fatal("a second batch came without an answer to the first")
+	}
+	for _, step := range []struct {
+		rate float32
+		most int
+	}{{4, 4}, {float32(math.NaN()), 1}, {0.5, 1}, {-3, 1}, {1000, 64}} {
+		before := len(c.chunks)
+		c.Answered(step.rate)
+		c.quota = 0
+		for range 2 {
+			r.step()
+		}
+		if got := len(c.chunks) - before; got > 2*step.most {
+			t.Errorf("%d chunks in two ticks at a rate of %v", got, step.rate)
+		}
+	}
+	c.silent = false
+	c.Answered(64)
+	r.settled()
+	if len(c.chunks) != len(inOrder(5)) {
+		t.Errorf("%d chunks", len(c.chunks))
+	}
+	if r.tickets[c.link.Num] != (area{geom.ChunkPos{}, 5}) {
+		t.Errorf("asked for %v", r.tickets[c.link.Num])
+	}
+}
+
+func TestSendRateIsLimited(t *testing.T) {
+	r := newRig(t, 1, func(o *Options) { o.SendRate = 30 })
+	l := r.addLevel(1)
+	r.loadAround(l, 6)
+	c := r.join(l, 0, 0, 5)
+	for range 20 {
+		r.step()
+	}
+	if n := len(c.chunks); n < 28 || n > 32 {
+		t.Errorf("%d chunks in one second", n)
+	}
+}
+
+func TestOnlyFinishedChunksAreSent(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	c := r.join(l, 0, 0, 2)
+	r.step()
+	if len(c.chunks) != 0 {
+		t.Fatal("got chunks that are not loaded")
+	}
+	partial := l.Dim.NewColumn(geom.ChunkPos{X: 1})
+	partial.Status = world.Partial
+	if err := l.Blocks.(*world.World).Add(partial); err != nil {
+		t.Fatal(err)
+	}
+	dark := l.Dim.NewColumn(geom.ChunkPos{Z: 1})
+	if err := l.Blocks.(*world.World).Add(dark); err != nil {
+		t.Fatal(err)
+	}
+	r.load(l, geom.ChunkPos{})
+	for range 3 {
+		r.step()
+	}
+	if len(c.chunks) != 1 {
+		t.Fatalf("%d chunks", len(c.chunks))
+	}
+	dark.Relit()
+	r.step()
+	if len(c.chunks) != 2 {
+		t.Fatalf("%d chunks", len(c.chunks))
+	}
+}
+
+func TestWalkingMovesTheArea(t *testing.T) {
+	r := newRig(t, 2, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 18)
+	c := r.join(l, 0, 0, 4)
+	r.settled()
+	for step := range 60 {
+		r.moveTo(l, c.body, float64(step)*3, float64(step)*-2)
+		if step == 30 {
+			c.SetView(7)
+		}
+		if step == 40 {
+			c.SetView(3)
+		}
+		r.step()
+		c.check()
+	}
+	r.settled()
+	c.check()
+	if want := len(inOrder(3)); len(c.chunks) != want || len(r.levels[0].cells) != want {
+		t.Errorf("%d chunks and %d cells, not %d", len(c.chunks), len(r.levels[0].cells), want)
+	}
+}
+
+func TestBlockChanges(t *testing.T) {
+	r := newRig(t, 2, nil)
+	l := r.addLevel(2)
+	r.loadAround(l, 3)
+	c := r.join(l, 0, 0, 2)
+	r.settled()
+	set := func(x, y, z int32, s registry.State) { l.Blocks.Set(geom.BlockPos{X: x, Y: y, Z: z}, s) }
+	set(3, 5, 7, 9)
+	r.step()
+	if s := c.chunks[geom.ChunkPos{}][geom.BlockPos{X: 3, Y: 5, Z: 7}]; s != 9 {
+		t.Errorf("one block: got %d", s)
+	}
+	set(-1, 0, -16, 1)
+	set(-16, 15, -1, 2)
+	set(-5, 31, -9, 3)
+	r.step()
+	for p, want := range map[geom.BlockPos]registry.State{{X: -1, Z: -16}: 1, {X: -16, Y: 15, Z: -1}: 2, {X: -5, Y: 31, Z: -9}: 3} {
+		if got := c.chunks[geom.ChunkPos{X: -1, Z: -1}][p]; got != want {
+			t.Errorf("%v is %d, not %d", p, got, want)
+		}
+	}
+	late := r.join(l, 0, 0, 2)
+	r.settled()
+	if s := late.chunks[geom.ChunkPos{}][geom.BlockPos{X: 3, Y: 5, Z: 7}]; s != 9 {
+		t.Errorf("the cached chunk is too old: got %d", s)
+	}
+	if len(l.Blocks.(*world.World).Changed()) != 0 {
+		t.Error("the changes were not cleared")
+	}
+}
+
+type sign struct{ text string }
+
+func (s sign) ClientData() *nbt.Compound { return nbt.NewCompound().Put("text", s.text) }
+
+func TestBlockEntityFollowsItsBlock(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 3)
+	c := r.join(l, 0, 0, 2)
+	r.settled()
+	at := geom.BlockPos{X: 1, Y: 2, Z: 3}
+	l.Blocks.Set(at, 5)
+	l.Blocks.Column(geom.ChunkPos{}).PutEntity(&world.BlockEntity{Pos: at, Type: 7, Data: sign{"hi"}})
+	r.step()
+	if len(c.other) != 1 {
+		t.Fatalf("got %d messages", len(c.other))
+	}
+	m := c.other[0].(*out.BlockEntityData)
+	if text, _ := m.Data.(*nbt.Compound).String("text"); m.Pos != at || m.Type != 7 || text != "hi" {
+		t.Errorf("got %+v", m)
+	}
+}
+
+func TestLightGoesToTheEdgeOnly(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 8)
+	near, far := r.join(l, 0, 0, 4), r.join(l, 0, 48, 4)
+	r.settled()
+	p := geom.ChunkPos{Z: -1}
+	if near.area.atEdge(p) || !far.area.has(p) || !far.area.atEdge(p) {
+		t.Fatal("the chunk is not where the test needs it")
+	}
+	col := l.Blocks.Column(p)
+	col.Unlit()
+	var levels world.Levels
+	levels.Set(5, 7)
+	if err := col.SetLevels(world.Glow, 1, &levels); err != nil {
+		t.Fatal(err)
+	}
+	col.Relit()
+	r.step()
+	if n := count[*out.Light](near.other); n != 0 {
+		t.Errorf("%d light messages for somebody who can compute it", n)
+	}
+	if n := count[*out.Light](far.other); n != 1 {
+		t.Fatalf("%d light messages at the edge", n)
+	}
+	m := far.other[0].(*out.Light)
+	if len(m.Glow) != 1 || m.GlowMask[0] != 2 || m.Pos != p {
+		t.Errorf("got %+v", m)
+	}
+}
+
+func TestSpawnComesBeforeTheFirstStep(t *testing.T) {
+	r := newRig(t, 2, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 8)
+	cow := r.spawn(l, cowType, 5, 5)
+	c := r.join(l, 0, 0, 6)
+	for step := range 200 {
+		r.moveTo(l, cow, 5+math.Sin(float64(step)/9)*80, 5)
+		cow.Body.Rot.Yaw = float32(step * 7)
+		cow.Body.HeadYaw = float32(step * -5)
+		r.step()
+		c.check()
+	}
+}
+
+func TestEverybodySeesWhatTheyShould(t *testing.T) {
+	for _, workers := range []int{1, 4} {
+		r := newRig(t, workers, nil)
+		levels := []*tick.Level{r.addLevel(1), r.addLevel(1)}
+		for _, l := range levels {
+			r.loadAround(l, 14)
+		}
+		coordinate := func() float64 { return (r.rand.Float64() - 0.5) * 20 * 16 }
+		level := func() *tick.Level { return levels[r.rand.IntN(3)/2] }
+		type mob struct {
+			*entity.Entity
+			level *tick.Level
+		}
+		var mobs []mob
+		rounds := 1500
+		if testing.Short() || raceEnabled {
+			rounds = 300
+		}
+		for round := range rounds {
+			for range 6 {
+				switch action := r.rand.IntN(100); {
+				case action < 6 && len(r.clients) < 8:
+					r.join(level(), coordinate(), coordinate(), int32(2+r.rand.IntN(8)))
+				case action < 8 && len(r.clients) > 1:
+					r.leave(r.clients[r.rand.IntN(len(r.clients))])
+				case action < 20:
+					l := level()
+					e := r.spawn(l, registry.ID(r.rand.IntN(4)), coordinate(), coordinate())
+					mobs = append(mobs, mob{e, l})
+					if r.rand.IntN(3) == 0 {
+						r.Entity(e, &out.EntityStatus{ID: int32(e.ID), Code: 9}, false)
+						e.Body.Pos.X += 40
+						l.Ents.Moved(e)
+					}
+				case action < 28 && len(mobs) > 0:
+					i := r.rand.IntN(len(mobs))
+					m := mobs[i]
+					r.Entity(m.Entity, &out.EntityStatus{ID: int32(m.ID), Code: 3}, true)
+					m.level.Ents.Remove(m.ID, entity.Killed)
+					mobs = slices.Delete(mobs, i, i+1)
+				case len(r.clients) == 0:
+				case action < 32:
+					c := r.clients[r.rand.IntN(len(r.clients))]
+					other := r.clients[r.rand.IntN(len(r.clients))]
+					if c.Hides(other.body.UUID) {
+						c.Show(other.body.UUID)
+					} else {
+						c.Hide(other.body.UUID)
+					}
+				case action < 35:
+					r.clients[r.rand.IntN(len(r.clients))].SetSpectator(r.rand.IntN(2) == 0)
+				case action < 37:
+					r.clients[r.rand.IntN(len(r.clients))].SetView(int32(2 + r.rand.IntN(8)))
+				case action < 40:
+					c := r.clients[r.rand.IntN(len(r.clients))]
+					c.Leave()
+					c.read()
+					if len(c.entities) != 0 {
+						t.Fatalf("%d entities are left after leaving", len(c.entities))
+					}
+					c.reset()
+					c.level.Ents.Remove(c.body.ID, entity.ChangedWorld)
+					c.level = level()
+					c.body.Dim = c.level.Dim.Key
+					c.level.Ents.Add(c.body)
+					c.Enter(c.level)
+				case action < 50:
+					c := r.clients[r.rand.IntN(len(r.clients))]
+					r.moveTo(c.level, c.body, coordinate(), coordinate())
+				}
+			}
+			for _, c := range r.clients {
+				at := c.body.Body.Pos
+				r.moveTo(c.level, c.body, at.X+r.rand.Float64()*4-2, at.Z+r.rand.Float64()*4-2)
+				c.body.Body.OnGround = r.rand.IntN(5) == 0
+			}
+			for _, m := range mobs {
+				if r.rand.IntN(2) == 0 {
+					at := m.Body.Pos
+					r.moveTo(m.level, m.Entity, at.X+r.rand.Float64()*3-1.5, at.Z+r.rand.Float64()*3-1.5)
+				}
+				if r.rand.IntN(4) == 0 {
+					m.Body.Rot = geom.Rot{Yaw: r.rand.Float32()*720 - 360, Pitch: r.rand.Float32()*180 - 90}
+					m.Body.HeadYaw = r.rand.Float32()*720 - 360
+				}
+				if r.rand.IntN(4) == 0 {
+					i := r.rand.IntN(20)
+					for len(m.Meta) <= i {
+						m.Meta = append(m.Meta, nil)
+					}
+					m.Meta[i] = round
+					m.MetaDirt |= 1 << i
+				}
+			}
+			r.step()
+			for _, c := range r.clients {
+				c.check()
+			}
+		}
+		r.checkBooks()
+		for len(r.clients) > 0 {
+			r.leave(r.clients[0])
+		}
+		r.step()
+		r.checkEmpty()
+	}
+}
+
+// checkBooks compares the counters with what they count.
+func (r *rig) checkBooks() {
+	r.Helper()
+	for _, l := range r.levels {
+		watchers := map[geom.ChunkPos]int32{}
+		for _, v := range r.viewers {
+			if v.level != l {
+				continue
+			}
+			missing := 0
+			v.area.each(func(p geom.ChunkPos) {
+				watchers[p]++
+				if !v.sent.has(p) {
+					missing++
+				}
+			})
+			if missing != v.missing {
+				r.Errorf("%d chunks are missing, not %d", missing, v.missing)
+			}
+		}
+		for i, c := range l.list {
+			if c.index != i || c.watchers != watchers[c.pos] || l.cells[c.pos] != c {
+				r.Errorf("cell %v: index %d at %d, %d watchers, not %d", c.pos, c.index, i, c.watchers, watchers[c.pos])
+			}
+		}
+		if len(l.list) != len(watchers) || len(l.cells) != len(watchers) {
+			r.Errorf("%d cells for %d watched chunks", len(l.list), len(watchers))
+		}
+		if len(l.bySlot) != len(l.free)+len(l.entities) {
+			r.Errorf("%d slots, %d free and %d in use", len(l.bySlot), len(l.free), len(l.entities))
+		}
+	}
+	var bytes int64
+	for _, c := range r.cached {
+		if c.chunk.frame != nil {
+			bytes += int64(cap(c.chunk.frame.B))
+		}
+	}
+	if bytes != r.cachedBytes {
+		r.Errorf("%d bytes of chunk frames, not %d", bytes, r.cachedBytes)
+	}
+}
+
+func (r *rig) checkEmpty() {
+	r.Helper()
+	for _, l := range r.levels {
+		if len(l.cells)+len(l.list)+len(l.entities)+l.viewers+len(l.gone) != 0 || len(l.free) != len(l.bySlot) {
+			r.Errorf("left behind: %d cells, %d entities, %d viewers, %d of %d slots", len(l.cells), len(l.entities), l.viewers, len(l.bySlot)-len(l.free), len(l.bySlot))
+		}
+	}
+	if len(r.viewers)+len(r.bodies)+len(r.tickets) != 0 || r.cachedBytes != 0 {
+		r.Errorf("left behind: %d viewers, %d bodies, %d tickets, %d bytes", len(r.viewers), len(r.bodies), len(r.tickets), r.cachedBytes)
+	}
+}
+
+func TestHiddenEntitiesSendNothing(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 4)
+	a, b := r.join(l, 1, 1, 3), r.join(l, 2, 2, 3)
+	r.settled()
+	if !a.Sees(b.body) || !b.Sees(a.body) {
+		t.Fatal("they do not see each other")
+	}
+	a.Hide(b.body.UUID)
+	b.body.Meta = []any{int8(0)}
+	r.step()
+	if a.Sees(b.body) || len(a.entities) != 0 {
+		t.Fatal("the entity is still there")
+	}
+	a.bytes = 0
+	for i := range 100 {
+		r.moveTo(l, b.body, 2+float64(i)/3, 2)
+		b.body.Body.Rot.Yaw = float32(10 * i)
+		b.body.Meta[0], b.body.MetaDirt = int8(i), 1
+		r.Entity(b.body, &out.EntityStatus{ID: int32(b.body.ID), Code: 2}, true)
+		r.step()
+	}
+	r.leave(b)
+	r.step()
+	if a.bytes != 0 {
+		t.Errorf("a hidden player cost %d bytes", a.bytes)
+	}
+	if b.bytes == 0 {
+		t.Error("the hidden player got nothing about itself")
+	}
+}
+
+func TestSpectatorsSeeEachOtherOnly(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 4)
+	a, b := r.join(l, 1, 1, 3), r.join(l, 2, 2, 3)
+	r.settled()
+	sees := func(ab, ba bool) {
+		t.Helper()
+		r.step()
+		if a.Sees(b.body) != ab || b.Sees(a.body) != ba {
+			t.Errorf("a sees b: %v, b sees a: %v", a.Sees(b.body), b.Sees(a.body))
+		}
+		a.check()
+		b.check()
+	}
+	a.SetSpectator(true)
+	sees(true, false)
+	b.SetSpectator(true)
+	sees(true, true)
+	a.SetSpectator(false)
+	sees(false, true)
+	b.SetSpectator(false)
+	sees(true, true)
+}
+
+func TestEventsReachThoseConcerned(t *testing.T) {
+	r := newRig(t, 2, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 12)
+	a, b, far := r.join(l, 0, 0, 3), r.join(l, 20, 0, 3), r.join(l, 150, 0, 3)
+	r.settled()
+	count := func(c *client) (n int) {
+		n = len(c.other) + len(c.own)
+		c.other, c.own = nil, nil
+		return n
+	}
+	for _, c := range r.clients {
+		count(c)
+	}
+	status := &out.EntityStatus{ID: int32(a.body.ID), Code: 2}
+	for _, test := range []struct {
+		name    string
+		send    func()
+		a, b, c int
+	}{
+		{"others", func() { r.Entity(a.body, status, false) }, 0, 1, 0},
+		{"all", func() { r.Entity(a.body, status, true) }, 1, 1, 0},
+		{"chunk", func() { r.Chunk(l, geom.ChunkPos{}, &out.BlockEvent{}) }, 1, 1, 0},
+		{"unwatched chunk", func() { r.Chunk(l, geom.ChunkPos{X: 99}, &out.BlockEvent{}) }, 0, 0, 0},
+		{"near", func() { r.Nearby(l, geom.Vec3{Y: 64}, 16, 0, &out.Sound{}) }, 1, 0, 0},
+		{"near, except", func() { r.Nearby(l, geom.Vec3{Y: 64}, 25, a.body.ID, &out.Sound{}) }, 0, 1, 0},
+		{"level", func() { r.Everywhere(l, &out.Event{}) }, 1, 1, 1},
+		{"everyone", func() { r.Everyone(&out.Event{}) }, 1, 1, 1},
+		{"one", func() { b.Send(&out.Event{}) }, 0, 1, 0},
+	} {
+		test.send()
+		r.step()
+		if x, y, z := count(a), count(b), count(far); x != test.a || y != test.b || z != test.c {
+			t.Errorf("%s: %d, %d and %d messages", test.name, x, y, z)
+		}
+		r.step()
+		if count(a)+count(b)+count(far) != 0 {
+			t.Errorf("%s: came twice", test.name)
+		}
+	}
+}
+
+func TestLastEventComesBeforeTheRemoval(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 3)
+	c := r.join(l, 0, 0, 2)
+	cow := r.spawn(l, cowType, 3, 3)
+	r.settled()
+	r.Entity(cow, &out.EntityStatus{ID: int32(cow.ID), Code: 3}, false)
+	l.Ents.Remove(cow.ID, entity.Killed)
+	r.step()
+	if len(c.other) != 1 || len(c.entities) != 0 {
+		t.Errorf("%d messages, %d entities", len(c.other), len(c.entities))
+	}
+}
+
+func TestAcknowledgesOnceAfterTheBlocks(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 3)
+	c := r.join(l, 0, 0, 2)
+	r.settled()
+	l.Blocks.Set(geom.BlockPos{X: 1}, 4)
+	c.Acknowledge(3)
+	c.Acknowledge(7)
+	c.Acknowledge(5)
+	r.publish()
+	var list []out.Message
+	for _, b := range c.link.Take() {
+		list = append(list, r.tape.Read(b)...)
+	}
+	if len(list) != 2 {
+		t.Fatalf("got %d messages", len(list))
+	}
+	if ack, ok := list[1].(*out.BlockAck); !ok || ack.Seq != 7 {
+		t.Errorf("got %+v at the end", list[1])
+	}
+}
+
+func TestMovementPackets(t *testing.T) {
+	r := newRig(t, 1, func(o *Options) { o.Data.Entities[cowType].Interval = 3 })
+	l := r.addLevel(1)
+	r.loadAround(l, 3)
+	c := r.join(l, 0, 0, 2)
+	cow := r.spawn(l, cowType, 3, 3)
+	r.settled()
+	next := func() (list []out.Message) {
+		for range 3 {
+			r.publish()
+			for _, b := range c.link.Take() {
+				list = append(list, r.tape.Read(b)...)
+			}
+		}
+		return list
+	}
+	one := func(what string, list []out.Message) out.Message {
+		t.Helper()
+		if len(list) != 1 {
+			t.Fatalf("%s: %d messages", what, len(list))
+		}
+		return list[0]
+	}
+	if list := next(); len(list) != 0 {
+		t.Fatalf("a cow that stands still sends %d messages", len(list))
+	}
+	cow.Body.Pos.X += 1
+	if m := one("step", next()).(*out.EntityMove); m.DX != 4096 || m.DY != 0 || !m.HasPos || m.HasRot {
+		t.Errorf("step: %+v", m)
+	}
+	cow.Body.Rot.Yaw = 90
+	if m := one("turn", next()).(*out.EntityMove); m.HasPos || !m.HasRot || angle(m.Rot.Yaw) != 64 {
+		t.Errorf("turn: %+v", m)
+	}
+	cow.Body.HeadYaw = -90
+	if m := one("head", next()).(*out.EntityHead); angle(m.Yaw) != -64 {
+		t.Errorf("head: %+v", m)
+	}
+	cow.Body.Pos.Y += 0.0005
+	if list := next(); len(list) != 0 {
+		t.Errorf("a tiny step sends %d messages", len(list))
+	}
+	cow.Body.Pos.Y += 9
+	if m := one("leap", next()).(*out.EntitySync); math.Abs(m.Pos.Y-73.0005) > 1e-3 {
+		t.Errorf("leap: %+v", m)
+	}
+	cow.Body.OnGround = true
+	if m := one("landing", next()).(*out.EntitySync); !m.OnGround {
+		t.Errorf("landing: %+v", m)
+	}
+	cow.Body.Vel.Y = 0.2
+	if m := one("speed", next()).(*out.EntityVelocity); m.Vel.Y != 0.2 {
+		t.Errorf("speed: %+v", m)
+	}
+	cow.Body.Vel = geom.Vec3{}
+	one("stop", next())
+
+	cow.Body.Pos.X += 1
+	r.Push(cow)
+	r.publish()
+	if len(c.link.Take()) == 0 {
+		t.Error("a pushed entity waits for its interval")
+	}
+}
+
+func TestRiders(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 8)
+	c, late := r.join(l, 0, 0, 2), r.join(l, 80, 0, 2)
+	cow, rider := r.spawn(l, cowType, 3, 3), r.spawn(l, cowType, 3, 3)
+	r.settled()
+	cow.Riders, rider.Vehicle = []entity.ID{rider.ID, c.body.ID}, cow.ID
+	r.step()
+	if got := c.entities[int32(cow.ID)].riders; !slices.Equal(got, []int32{int32(rider.ID), int32(c.body.ID)}) {
+		t.Errorf("riders: %v", got)
+	}
+	before := c.entities[int32(rider.ID)].pose
+	r.moveTo(l, cow, 5, 3)
+	r.moveTo(l, rider, 5, 3)
+	r.step()
+	if c.entities[int32(rider.ID)].pose != before {
+		t.Error("a rider sends its own position")
+	}
+	r.moveTo(l, late.body, 0, 0)
+	r.settled()
+	if got := late.entities[int32(cow.ID)].riders; len(got) != 2 {
+		t.Errorf("a new viewer gets the riders %v", got)
+	}
+	cow.Riders, rider.Vehicle = nil, 0
+	r.moveTo(l, rider, 6, 3)
+	r.step()
+	c.check()
+	if len(c.entities[int32(cow.ID)].riders) != 0 {
+		t.Error("the riders are still there")
+	}
+}
+
+func TestSpawnDetailsAndBrokenMessages(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 3)
+	c := r.join(l, 0, 0, 2)
+	r.looks.details = func(e *entity.Entity) []out.Message {
+		return []out.Message{&out.Equipment{ID: int32(e.ID), Slots: []out.EquipmentSlot{{Slot: 5}}}}
+	}
+	r.spawn(l, cowType, 3, 3)
+	r.settled()
+	if n := count[*out.Equipment](c.other); n != 1 {
+		t.Errorf("%d equipment messages", n)
+	}
+	r.tape.Refuse = func(m out.Message) error {
+		if _, ok := m.(*out.Bundle); ok {
+			return errors.New("broken item")
+		}
+		return nil
+	}
+	cow := r.spawn(l, cowType, 4, 4)
+	r.step()
+	if c.entities[int32(cow.ID)] == nil {
+		t.Error("an entity with a broken item is invisible")
+	}
+	if r.log.errors != 1 {
+		t.Errorf("%d errors logged", r.log.errors)
+	}
+}
+
+func TestChunkFramesAreShared(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 4)
+	for range 10 {
+		r.join(l, 0, 0, 3)
+	}
+	r.settled()
+	if n := count[*publishtest.Chunk](r.tape.Record()); n != len(inOrder(3)) {
+		t.Errorf("%d chunks were encoded for %d positions", n, len(inOrder(3)))
+	}
+	r.checkBooks()
+	r.tick.Number += cacheTicks
+	r.step()
+	if r.cachedBytes != 0 || len(r.cached) != 0 {
+		t.Errorf("%d old frames with %d bytes", len(r.cached), r.cachedBytes)
+	}
+}
+
+func TestOneTickEncodesALimitedNumberOfChunks(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 20)
+	for i := range 16 {
+		c := r.join(l, float64(i%4)*160-240, float64(i/4)*160-240, 3)
+		c.Answered(64)
+	}
+	r.step()
+	if n := count[*publishtest.Chunk](r.tape.Record()); n != maxEncodes {
+		t.Errorf("%d chunks in one tick", n)
+	}
+	r.settled()
+	for _, c := range r.clients {
+		if len(c.chunks) != len(inOrder(3)) {
+			t.Errorf("%d chunks", len(c.chunks))
+		}
+	}
+}

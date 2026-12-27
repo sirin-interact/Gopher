@@ -1,0 +1,257 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"net/netip"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/publish"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/platform/buf"
+)
+
+// Player is one session. Methods without a note belong to the tick goroutine.
+type Player struct {
+	s       *Service
+	link    port.Link
+	profile port.Profile
+	brand   string
+	ctx     context.Context // ends with the session
+	cancel  context.CancelFunc
+
+	inbox    inbox
+	errands  errands
+	latency  atomic.Int32 // milliseconds
+	unlisted atomic.Bool  // wants no mention in the server list
+
+	body     *entity.Entity
+	level    *tick.Level
+	viewer   *publish.Viewer
+	settings in.Settings
+	mode     int8
+	previous int8
+	op       int
+	gone     bool
+	leaving  bool
+
+	tab  tab
+	walk walk
+	talk talk
+
+	active uint64 // tick of the last sign of life
+}
+
+func (p *Player) Profile() port.Profile   { return p.profile }
+func (p *Player) Login() string           { return p.profile.Name }
+func (p *Player) Addr() netip.Addr        { return p.link.Remote().Addr() }
+func (p *Player) Body() *entity.Entity    { return p.body }
+func (p *Player) Level() *tick.Level      { return p.level }
+func (p *Player) Viewer() *publish.Viewer { return p.viewer }
+func (p *Player) Settings() in.Settings   { return p.settings }
+func (p *Player) Brand() string           { return p.brand }
+func (p *Player) Mode() uint8             { return uint8(p.mode) }
+func (p *Player) Op() int                 { return p.op }
+
+// Gone reports whether the player has left. Everything it does then has no effect.
+func (p *Player) Gone() bool { return p.gone }
+
+// Link is the connection. Its methods for any goroutine may be used while the player is in the game.
+func (p *Player) Link() port.Link { return p.link }
+
+// Latency may be called from any goroutine.
+func (p *Player) Latency() time.Duration { return time.Duration(p.latency.Load()) * time.Millisecond }
+
+// Name is the name others read in messages.
+func (p *Player) Name() text.Text { return clickable(p.profile.Name, p.profile.ID) }
+
+// Send shows a system message to the player.
+func (p *Player) Send(t text.Text) {
+	if !p.gone && p.settings.ChatMode != chatHidden {
+		p.viewer.Send(&out.SystemChat{Text: t})
+	}
+}
+
+// Kick ends the session unless a plugin objects.
+func (p *Player) Kick(reason text.Text) {
+	if p.gone || p.leaving || !p.s.events.Kicking(p, &reason) {
+		return
+	}
+	p.end(reason)
+}
+
+// end closes the connection with a message.
+func (p *Player) end(reason text.Text) {
+	if p.gone || p.leaving {
+		return
+	}
+	p.link.Close(reason)
+	p.s.leave(p, p.s.opt.Plain(reason))
+}
+
+func (p *Player) fault(key string) { p.end(translate(key)) }
+
+// SetMode tells everybody about a new game mode. The entity has to change before.
+func (p *Player) SetMode(mode uint8) {
+	if p.gone || int8(mode) == p.mode {
+		return
+	}
+	p.previous, p.mode = p.mode, int8(mode)
+	p.viewer.Send(&out.Event{Code: changeMode, Value: float32(mode)})
+	p.viewer.SetSpectator(p.mode == spectator)
+	p.tabChanged(tabMode)
+}
+
+const (
+	inboxSize = 2048
+	creative  = 1
+	spectator = 3
+)
+
+// Game events of out.Event.
+const (
+	changeMode     = 3
+	waitForChunks  = 13
+	firstOpStatus  = 24 // entity status for operator level 0
+	highestOpLevel = 4
+)
+
+var (
+	errGone  = refusal("the session is over", "multiplayer.disconnect.generic")
+	errFlood = refusal("too many messages are waiting", "disconnect.exceeded_packet_rate")
+)
+
+// inbox holds what arrived since the last tick.
+type inbox struct {
+	mu     sync.Mutex
+	queue  []in.Message
+	taken  []in.Message
+	closed error
+	paused bool // the client is on its way back to the configuration state
+}
+
+func (b *inbox) put(m in.Message) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	switch {
+	case b.paused:
+		return nil
+	case b.closed != nil:
+		return b.closed
+	case len(b.queue) == inboxSize:
+		return errFlood
+	}
+	b.queue = append(b.queue, m)
+	return nil
+}
+
+// take returns the messages, which stay valid until the next call.
+func (b *inbox) take() []in.Message {
+	clear(b.taken)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.queue, b.taken = b.taken[:0], b.queue
+	return b.taken
+}
+
+func (b *inbox) close(why error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed == nil {
+		b.closed = why
+	}
+	b.queue = nil
+}
+
+func (b *inbox) pause() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.paused, b.queue = true, nil
+}
+
+// Push takes a message from the connection.
+func (p *Player) Push(m in.Message) error {
+	switch m := m.(type) {
+	case in.KeepAlive:
+		p.measure(m.ID)
+		return nil
+	case in.Ping:
+		if frame, err := p.s.opt.Encode(&out.Pong{Time: m.Time}); err == nil {
+			p.link.Inject(frame)
+		}
+		return nil
+	}
+	return p.inbox.put(m)
+}
+
+const worstLatency = 5 * 60 * 1000
+
+// measure gets the time at which a keep-alive was sent, in milliseconds.
+func (p *Player) measure(sent int64) {
+	took := p.s.opt.Now().Milliseconds() - sent
+	if took < 0 || took > worstLatency {
+		return
+	}
+	if old := p.latency.Load(); old != 0 {
+		took = (3*int64(old) + took) / 4
+	}
+	p.latency.Store(int32(max(took, 1)))
+}
+
+// Closed is called when the connection is over.
+func (p *Player) Closed(err error) {
+	p.inbox.close(errGone)
+	why := "Disconnected"
+	var known interface{ Reason() text.Text }
+	if errors.As(err, &known) {
+		why = p.s.opt.Plain(known.Reason())
+	}
+	p.s.opt.Loop.Post(func() { p.s.leave(p, why) })
+}
+
+// errands runs slow work of one player in order, on a goroutine that ends when there is nothing left.
+type errands struct {
+	mu   sync.Mutex
+	list []func()
+	busy bool
+}
+
+func (e *errands) add(f func()) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.list = append(e.list, f)
+	if !e.busy {
+		e.busy = true
+		go e.run()
+	}
+}
+
+func (e *errands) run() {
+	for {
+		e.mu.Lock()
+		if len(e.list) == 0 {
+			e.busy, e.list = false, nil
+			e.mu.Unlock()
+			return
+		}
+		f := e.list[0]
+		e.list[0] = nil
+		e.list = e.list[1:]
+		e.mu.Unlock()
+		f()
+	}
+}
+
+// tab is the line of a player in the list of players.
+type tab struct {
+	shown *text.Text
+	order int32
+	card  *buf.Frame // adds the player to a list, nil when it has to be made again
+}
