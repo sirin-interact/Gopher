@@ -124,7 +124,21 @@ type EntityType struct {
 	Fields               []MetaField // sorted by index, inherited fields included
 	Attributes           map[ID]float64
 	Immune               []ID // blocks that do not hurt it, sorted
+	Poses                []Pose
 	FireImmune, Summon   bool
+}
+
+// Pose is the size of an entity in one pose.
+type Pose struct {
+	ID                 uint8 // index into Enums["Pose"]
+	Baby               bool
+	Width, Height, Eye float32
+}
+
+// Attribute holds the limits of an attribute. Only synced ones are sent to clients.
+type Attribute struct {
+	Default, Min, Max float64
+	Synced            bool
 }
 
 // Data is built once at start and never changes afterwards. Everything may read it without locks, nothing may write to it.
@@ -136,6 +150,7 @@ type Data struct {
 	Fluids       []FluidState
 	Items        []Item
 	Entities     []EntityType
+	Attributes   []Attribute
 	Reg          map[key.Key]*Registry
 	Tags         map[key.Key]map[key.Key][]ID // registry, tag, sorted ids
 	Enums        map[string][]string          // wire enum name, constant names by ordinal

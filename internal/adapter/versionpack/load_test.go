@@ -66,7 +66,9 @@ func TestLoadSmallPack(t *testing.T) {
 	equal(t, "cow", d.Entities[0], registry.EntityType{
 		Key: "minecraft:cow", Class: "Cow", Width: 0.9, Height: 1.4, Eye: 1.3, TrackRange: 10, Interval: 3, Summon: true,
 		Fields: []registry.MetaField{{Class: "Entity", Name: "FLAGS", Default: []byte{0}}}, Attributes: map[registry.ID]float64{0: 10}, Immune: []registry.ID{},
+		Poses: []registry.Pose{{ID: 0, Baby: true, Width: 0.45, Height: 0.7, Eye: 0.665}, {ID: 1, Width: 0.2, Height: 0.2, Eye: 0.2}},
 	})
+	equal(t, "attributes", d.Attributes, []registry.Attribute{{Default: 20, Min: 1, Max: 1024, Synced: true}})
 	equal(t, "immune", d.Entities[1].Immune, []registry.ID{1, 3})
 	equal(t, "fall damage", d.Blocks[2].FallDamage, float32(0.2))
 	equal(t, "heightmaps", s.Heightmaps, uint8(0b111111))

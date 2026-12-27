@@ -48,6 +48,11 @@ func (s *static) readEntities() {
 
 	v := s.table("entity_attribute")
 	valueTypes, attributes, base := v.ids("entity_type", t.rows), v.ids("attribute", s.entries("attribute")), v.float64s("base")
+
+	p := s.table("entity_pose")
+	poseTypes, poses, baby := p.ids("entity_type", t.rows), p.ids("pose", len(s.data.Enums["Pose"])), p.bools("baby")
+	poseWidth, poseHeight, poseEye := p.float32s("width"), p.float32s("height"), p.float32s("eye_height")
+	s.readAttributes()
 	if len(s.problems) > 0 {
 		return
 	}
@@ -86,5 +91,22 @@ func (s *static) readEntities() {
 			e.Attributes = map[registry.ID]float64{}
 		}
 		e.Attributes[attributes[i]] = base[i]
+	}
+	for i, id := range poseTypes {
+		e := &s.data.Entities[id]
+		e.Poses = append(e.Poses, registry.Pose{ID: uint8(poses[i]), Baby: baby[i], Width: poseWidth[i], Height: poseHeight[i], Eye: poseEye[i]})
+	}
+}
+
+func (s *static) readAttributes() {
+	t := s.table("attribute")
+	s.mirrors(t)
+	fallback, low, high, synced := t.float64s("default"), t.float64s("min"), t.float64s("max"), t.bools("synced")
+	if len(s.problems) > 0 {
+		return
+	}
+	s.data.Attributes = make([]registry.Attribute, t.rows)
+	for i := range s.data.Attributes {
+		s.data.Attributes[i] = registry.Attribute{Default: fallback[i], Min: low[i], Max: high[i], Synced: synced[i]}
 	}
 }
