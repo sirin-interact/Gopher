@@ -5,7 +5,6 @@ import (
 	"iter"
 	"math/bits"
 	"slices"
-	"sync/atomic"
 	"unsafe"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -27,9 +26,8 @@ type World struct {
 	shift  uint
 	list   []*Column
 
-	touched   touched
-	revisions *[RevisionCounters]atomic.Uint32
-	number    int32
+	touched touched
+	watch   func(x, y, z int32)
 }
 
 type entry struct {

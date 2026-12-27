@@ -5,7 +5,6 @@ import (
 	"math/bits"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"unsafe"
 )
 
@@ -124,8 +123,8 @@ func (c *Column) changed(section, i int, relight bool) {
 		m.relight.add(i)
 		ch.relight |= 1 << uint(section)
 	}
-	if w.revisions != nil {
-		w.revisions[RevisionIndex(w.number, c.Pos.X, int32(section-1)+w.minY>>4, c.Pos.Z)].Add(1)
+	if w.watch != nil {
+		w.watch(c.Pos.X, int32(section-1)+w.minY>>4, c.Pos.Z)
 	}
 }
 
@@ -213,16 +212,5 @@ func (c *Column) Unlit() {
 	c.touch()
 }
 
-// RevisionCounters is the number of shared counters of WatchRevisions.
-const RevisionCounters = 4096
-
-// RevisionIndex maps a section to its counter. Java computes the same with int arithmetic.
-func RevisionIndex(number, x, y, z int32) uint32 {
-	h := uint32(number)*0x9E3779B1 ^ uint32(x)*0x85EBCA77 ^ uint32(y)*0xC2B2AE3D ^ uint32(z)*0x27D4EB2F
-	return (h ^ h>>15) & (RevisionCounters - 1)
-}
-
-// WatchRevisions adds one to the counter of a section at every block write, until counters is nil.
-func (w *World) WatchRevisions(number int32, counters *[RevisionCounters]atomic.Uint32) {
-	w.number, w.revisions = number, counters
-}
+// Watch calls f with the position of the section after every block write, possibly on several workers at once. Nil turns it off.
+func (w *World) Watch(f func(x, y, z int32)) { w.watch = f }

@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -321,22 +320,27 @@ func TestLargeEditLeavesLittleBehind(t *testing.T) {
 	}
 }
 
-func TestRevisionCounters(t *testing.T) {
+func TestWatch(t *testing.T) {
 	w, _ := testWorld(t, 24)
 	addColumn(t, w, -2, 3)
-	var counters [RevisionCounters]atomic.Uint32
-	w.WatchRevisions(7, &counters)
 	p := geom.BlockPos{X: -20, Y: -64, Z: 50}
+	var seen [][3]int32
+	w.Watch(func(x, y, z int32) {
+		if v, _ := w.Get(p); v == air {
+			t.Error("called before the write")
+		}
+		seen = append(seen, [3]int32{x, y, z})
+	})
 	w.Set(p, stone)
 	w.Set(p, stone)
 	w.Set(p, water)
-	if n := counters[RevisionIndex(7, -2, -4, 3)].Load(); n != 2 {
-		t.Fatalf("counter is %d", n)
+	if want := [][3]int32{{-2, -4, 3}, {-2, -4, 3}}; !slices.Equal(seen, want) {
+		t.Fatalf("called with %v, want %v", seen, want)
 	}
-	w.WatchRevisions(0, nil)
+	w.Watch(nil)
 	w.Set(p, air)
-	if n := counters[RevisionIndex(7, -2, -4, 3)].Load(); n != 2 {
-		t.Fatalf("counter moved to %d after the end", n)
+	if len(seen) != 2 {
+		t.Fatal("called after the end")
 	}
 }
 
