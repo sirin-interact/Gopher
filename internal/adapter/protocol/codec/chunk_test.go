@@ -18,64 +18,45 @@ import (
 	"github.com/sirin-interact/gopher/internal/platform/buf"
 )
 
-var classSize = [world.Classes]int{world.Slot2: 1088, world.Slot4: 2112, world.Slot8: 5120, world.Slot16: 8192, world.SlotLight: 2048, world.SlotNoise: 128}
-
-// arena stores section slots the way package world lays them out.
-type arena struct{ mem []byte }
-
-func (a *arena) alloc(c world.Class) world.Ref {
-	at := max(len(a.mem), 64)
-	a.mem = append(a.mem, make([]byte, at+classSize[c]-len(a.mem))...)
-	return world.Ref(at / 64)
+// memory stands in for the slots of package world.
+type memory struct {
+	blocks, biomes map[*world.Section]Cells
+	sky, glow      map[*world.Section]*[lightSize]byte
 }
 
-func (a *arena) slot(r world.Ref, c world.Class) []byte {
-	return a.mem[int(r)*64 : int(r)*64+classSize[c]]
+func newMemory() *memory {
+	return &memory{map[*world.Section]Cells{}, map[*world.Section]Cells{}, map[*world.Section]*[lightSize]byte{}, map[*world.Section]*[lightSize]byte{}}
 }
 
-// store packs cells into the smallest class and returns its kind, 0 when all cells are equal.
-func (a *arena) store(values []uint16, classes []world.Class) (kind uint8, ref world.Ref, n uint16) {
-	var palette []uint16
-	for _, v := range values {
-		if !slices.Contains(palette, v) {
-			palette = append(palette, v)
-		}
+func (m *memory) views() Views {
+	return Views{
+		Blocks: func(c *world.Column, i int) Cells { return m.blocks[&c.Sec[i]] },
+		Biomes: func(c *world.Column, i int) Cells { return m.biomes[&c.Sec[i]] },
+		Sky:    func(c *world.Column, i int) *[lightSize]byte { return m.sky[&c.Sec[i]] },
+		Glow:   func(c *world.Column, i int) *[lightSize]byte { return m.glow[&c.Sec[i]] },
 	}
-	slices.Sort(palette)
+}
+
+// packed stores values the way package world does, with the smallest of the given widths that fits.
+func packed(values []uint16, widths ...uint8) Cells {
+	palette := slices.Compact(slices.Sorted(slices.Values(values)))
 	if len(palette) == 1 {
-		return 0, 0, palette[0]
+		return Cells{Single: palette[0]}
 	}
-	for i, c := range classes {
-		width := map[world.Class]int{world.Slot2: 2, world.Slot4: 4, world.Slot8: 8, world.Slot16: 16}[c]
-		if width < 16 && len(palette) > 1<<width {
-			continue
-		}
-		ref = a.alloc(c)
-		slot := a.slot(ref, c)
+	width := widths[slices.IndexFunc(widths, func(w uint8) bool { return len(palette) <= 1<<w })]
+	c := Cells{Bits: width, Words: make([]uint64, len(values)*int(width)/64)}
+	if width < 16 {
+		c.Palette = palette
+	}
+	for i, v := range values {
 		if width < 16 {
-			for j, v := range palette {
-				binary.LittleEndian.PutUint16(slot[cells*width/8+2*j:], v)
-			}
+			index, _ := slices.BinarySearch(palette, v)
+			v = uint16(index)
 		}
-		for j, v := range values {
-			if width < 16 {
-				v = uint16(slices.Index(palette, v))
-			}
-			if width == 16 {
-				binary.LittleEndian.PutUint16(slot[2*j:], v)
-			} else {
-				slot[j*width/8] |= byte(v) << (j * width % 8)
-			}
-		}
-		return uint8(i + 1), ref, uint16(len(palette))
+		c.Words[i*int(width)/64] |= uint64(v) << (i * int(width) % 64)
 	}
-	panic("too many values")
+	return c
 }
-
-var (
-	blockClasses = []world.Class{world.Slot4, world.Slot8, world.Slot16}
-	biomeClasses = []world.Class{world.Slot2, world.Slot4, world.Slot8, world.Slot16}
-)
 
 type section struct {
 	nonAir, fluid  uint16
@@ -91,7 +72,7 @@ type parsedChunk struct {
 	light    [2][][]byte
 }
 
-func (a *arena) column(p *parsedChunk) *world.Column {
+func (m *memory) column(p *parsedChunk) *world.Column {
 	c := &world.Column{Pos: geom.ChunkPos{X: p.x, Z: p.z}, Dim: &world.Dimension{MinY: -64, Sections: int32(len(p.sections))}, Sec: make([]world.Section, len(p.sections)+2)}
 	for kind, words := range p.heights {
 		copy(c.Heights[kind][:], words)
@@ -99,33 +80,23 @@ func (a *arena) column(p *parsedChunk) *world.Column {
 	for i, s := range p.sections {
 		into := &c.Sec[i+1]
 		into.NonAir, into.WithFluid = s.nonAir, s.fluid
-		into.Kind, into.Blocks, into.Single = a.store(s.blocks, blockClasses)
-		var kind uint8
-		kind, into.Biomes, into.Biome = a.store(s.biomes, biomeClasses)
-		into.Light = kind << 4
+		m.blocks[into], m.biomes[into] = packed(s.blocks, 4, 8, 16), packed(s.biomes, 2, 4, 8, 16)
 	}
-	bit := func(mask []byte, i int) bool { return i/8 < len(mask) && mask[i/8]>>(i%8)&1 != 0 }
-	next := [2]int{}
-	for i := range c.Sec {
-		s := &c.Sec[i]
-		for layer := range 2 {
+	has := func(mask []byte, i int) bool { return i/8 < len(mask) && mask[i/8]>>(i%8)&1 != 0 }
+	for layer, light := range []map[*world.Section]*[lightSize]byte{m.sky, m.glow} {
+		next := 0
+		for i := range c.Sec {
+			s := &c.Sec[i]
 			switch {
-			case bit(p.masks[layer], i):
-				data := p.light[layer][next[layer]]
-				next[layer]++
-				if bytes.Count(data, []byte{0xFF}) == len(data) {
+			case has(p.masks[layer], i):
+				light[s] = (*[lightSize]byte)(p.light[layer][next])
+				next++
+				if light[s][0] == 0xFF {
 					s.Light |= lightFull << (2 * layer)
-					continue
-				}
-				ref := a.alloc(world.SlotLight)
-				copy(a.slot(ref, world.SlotLight), data)
-				s.Light |= lightArray << (2 * layer)
-				if layer == 0 {
-					s.Sky = ref
 				} else {
-					s.Glow = ref
+					s.Light |= lightArray << (2 * layer)
 				}
-			case bit(p.masks[layer+2], i):
+			case has(p.masks[layer+2], i):
 				s.Light |= lightZero << (2 * layer)
 			}
 		}
@@ -262,16 +233,16 @@ func randomChunk(r *rand.Rand, sections, states int) *parsedChunk {
 			}
 		}
 	}
-	for i, m := range masks {
-		p.masks[i] = binary.LittleEndian.AppendUint64(nil, m)[:(bits.Len64(m)+7)/8]
+	for i, mask := range masks {
+		p.masks[i] = binary.LittleEndian.AppendUint64(nil, mask)[:(bits.Len64(mask)+7)/8]
 	}
 	return p
 }
 
-func chunkCodec(tb testing.TB, a *arena, stateBits uint8) *Codec {
+func chunkCodec(tb testing.TB, m *memory, stateBits uint8) *Codec {
 	d, packets := smallData()
 	d.StateBits = stateBits
-	return newCodec(tb, d, packets, a.slot)
+	return newCodec(tb, d, packets, m.views())
 }
 
 type signData struct{ text *nbt.Compound }
@@ -284,9 +255,9 @@ func TestChunkRoundTrip(t *testing.T) {
 		for _, stateBits := range []uint8{15, 16} {
 			want := randomChunk(r, sections, 1<<15)
 			want.entities = nil
-			a := &arena{}
-			column := a.column(want)
-			b, err := chunkCodec(t, a, stateBits).AppendChunk([]byte{1, 2}, column)
+			m := newMemory()
+			column := m.column(want)
+			b, err := chunkCodec(t, m, stateBits).AppendChunk([]byte{1, 2}, column)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -298,15 +269,15 @@ func TestChunkRoundTrip(t *testing.T) {
 }
 
 func TestChunkBlockEntities(t *testing.T) {
-	a := &arena{}
+	m := newMemory()
 	want := randomChunk(rand.New(rand.NewPCG(1, 2)), 1, 100)
-	c := a.column(want)
+	c := m.column(want)
 	c.Entities = map[uint32]*world.BlockEntity{
 		1: {Type: 1, Pos: geom.BlockPos{X: -45, Y: -64, Z: 122}, Data: struct{}{}},
 		2: {Type: 7, Pos: geom.BlockPos{X: -48, Y: 65, Z: 112}, Data: signData{nbt.NewCompound().Put("a", "b")}},
 		3: {Type: 7, Pos: geom.BlockPos{X: -33, Y: 0, Z: 127}, Data: signData{}},
 	}
-	b, err := chunkCodec(t, a, 16).AppendChunk(nil, c)
+	b, err := chunkCodec(t, m, 16).AppendChunk(nil, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,12 +287,17 @@ func TestChunkBlockEntities(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 	c.Dim.Sections = 32
-	if _, err := chunkCodec(t, a, 16).AppendChunk(nil, c); err == nil {
+	if _, err := chunkCodec(t, m, 16).AppendChunk(nil, c); err == nil {
 		t.Error("a world without room for its height maps was accepted")
 	}
 	c.Dim.Sections = 1
+	m.biomes[&c.Sec[1]] = Cells{Bits: 16, Words: make([]uint64, 16)}
+	if _, err := chunkCodec(t, m, 16).AppendChunk(nil, c); err == nil {
+		t.Error("biomes for groups of blocks were accepted")
+	}
+	delete(m.biomes, &c.Sec[1])
 	c.Entities[1].Type = 99
-	if b, err := chunkCodec(t, a, 16).AppendChunk([]byte{1}, c); err == nil || len(b) != 1 {
+	if b, err := chunkCodec(t, m, 16).AppendChunk([]byte{1}, c); err == nil || len(b) != 1 {
 		t.Error("an unknown block entity type was accepted")
 	}
 }
@@ -329,11 +305,11 @@ func TestChunkBlockEntities(t *testing.T) {
 func TestGoldenChunks(t *testing.T) {
 	for _, v := range vectors(t, "core/chunks.json") {
 		raw := unhex(t, v.Hex)
-		a := &arena{}
-		c := chunkCodec(t, a, 16)
+		m := newMemory()
+		c := chunkCodec(t, m, 16)
 		if v.Name == "level_chunk_with_light" {
 			want := readTestChunk(t, raw, 24, 16)
-			column := a.column(want)
+			column := m.column(want)
 			at := bytes.Index(raw, []byte("\xff\xc0\x07\x0a"))
 			if at < 0 {
 				t.Fatal("no sign in the golden chunk")
@@ -361,7 +337,7 @@ func TestGoldenChunks(t *testing.T) {
 			continue
 		}
 		want := readTestSection(wire.NewReader(raw), 16)
-		column := a.column(&parsedChunk{sections: []section{want}})
+		column := m.column(&parsedChunk{sections: []section{want}})
 		b, err := encoded(c, func(e *Encoder) { e.Sections(column) })
 		if err != nil {
 			t.Fatal(v.Name, err)
@@ -375,7 +351,7 @@ func TestGoldenChunks(t *testing.T) {
 }
 
 // terrain imitates a generated overworld chunk: uniform sections below and above, mixed ones around the surface.
-func terrain(a *arena) *world.Column {
+func terrain(m *memory) *world.Column {
 	r := rand.New(rand.NewPCG(3, 4))
 	p := randomChunk(r, 24, 1<<15)
 	for i := range p.sections {
@@ -395,12 +371,12 @@ func terrain(a *arena) *world.Column {
 			}
 		}
 	}
-	return a.column(p)
+	return m.column(p)
 }
 
 func TestChunkDoesNotAllocate(t *testing.T) {
-	a := &arena{}
-	c, column := chunkCodec(t, a, 16), terrain(a)
+	m := newMemory()
+	c, column := chunkCodec(t, m, 16), terrain(m)
 	f, err := frame.NewFramer(1, 1, 256, func(int) *buf.Frame { return nil })
 	if err != nil {
 		t.Fatal(err)
@@ -418,8 +394,8 @@ func TestChunkDoesNotAllocate(t *testing.T) {
 }
 
 func BenchmarkChunk(b *testing.B) {
-	a := &arena{}
-	c, column := chunkCodec(b, a, 16), terrain(a)
+	m := newMemory()
+	c, column := chunkCodec(b, m, 16), terrain(m)
 	packet, err := c.AppendChunk(nil, column)
 	if err != nil {
 		b.Fatal(err)

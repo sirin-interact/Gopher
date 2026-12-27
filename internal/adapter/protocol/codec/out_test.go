@@ -404,10 +404,8 @@ func TestGoldenLight(t *testing.T) {
 	dark := make([]byte, 2048)
 	m := &out.Light{Pos: geom.ChunkPos{X: -3, Z: 5}, SkyMask: []uint64{1<<9 | 1<<1, 0}, SkyEmpty: []uint64{1}, GlowEmpty: []uint64{1, 2}, Sky: [][]byte{dark, dark}}
 	b, err := c.Append(nil, m)
-	for _, v := range vectors(t, "play/packets_clientbound.json") {
-		if v.Name == "light_update [hand, bit 65 set]" && (err != nil || hex.EncodeToString(b) != "32"+v.Hex) {
-			t.Errorf("got %x, %v, want 32%s", b[:40], err, v.Hex[:80])
-		}
+	if want := "32" + goldenHex(t, "light_update [hand, bit 65 set]"); err != nil || hex.EncodeToString(b) != want {
+		t.Errorf("got %.80x, %v, want %.80s", b, err, want)
 	}
 }
 
@@ -418,6 +416,30 @@ func TestEntityData(t *testing.T) {
 	if want := "66ac02" + "000002" + "0101ac02" + "0206010800026869" + "030800" + "020600" + "131c02" + "ff"; err != nil || hex.EncodeToString(b) != want {
 		t.Errorf("got %x, %v, want %s", b, err, want)
 	}
+}
+
+func TestGoldenEntityData(t *testing.T) {
+	c := full(t)
+	m := &out.EntityData{ID: 300, Type: 103}
+	for i := range uint8(21) {
+		m.Fields = append(m.Fields, out.Field{Index: i})
+	}
+	m.Fields[9].Value = float32(10)
+	b, err := c.Append(nil, m)
+	if want := "66" + goldenHex(t, "minecraft:set_entity_data [all pig values]"); err != nil || hex.EncodeToString(b) != want {
+		t.Errorf("got %x, %v, want %s", b, err, want)
+	}
+}
+
+func goldenHex(t *testing.T, name string) string {
+	t.Helper()
+	for _, v := range vectors(t, "play/packets_clientbound.json") {
+		if v.Name == name {
+			return v.Hex
+		}
+	}
+	t.Fatalf("no golden case %q", name)
+	return ""
 }
 
 func TestBlockParticles(t *testing.T) {
@@ -488,7 +510,7 @@ func TestGoldenParticles(t *testing.T) {
 func TestEnumsFollowTheVersion(t *testing.T) {
 	d, packets := smallData()
 	d.Enums[equipmentSlots] = []string{"head", "mainhand"}
-	c := newCodec(t, d, packets, nil)
+	c := newCodec(t, d, packets, Views{})
 	b, err := c.Append(nil, &out.Equipment{ID: 1, Slots: []out.EquipmentSlot{{Slot: 0}, {Slot: 5}}})
 	if err != nil || hex.EncodeToString(b) != "6901"+"8100"+"0000" {
 		t.Errorf("got %x, %v", b, err)

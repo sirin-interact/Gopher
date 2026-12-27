@@ -294,7 +294,7 @@ func TestUnknownComponentKeepsItsBytes(t *testing.T) {
 	r := data.Reg[componentTypes]
 	r.ByKey["test:future"] = registry.ID(len(r.Keys))
 	r.Keys = append(r.Keys, "test:future")
-	c := newCodec(t, data, packets, nil)
+	c := newCodec(t, data, packets, Views{})
 	future := hex.EncodeToString(wireVarInt(int32(len(r.Keys) - 1)))
 	packet := unhex(t, "39 0024 01 b108 02 01"+"0301 05"+future+"04 deadbeef"+"0c")
 	m, err := c.Decode(packet)

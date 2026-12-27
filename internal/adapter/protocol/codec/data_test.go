@@ -13,7 +13,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
-	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // known holds the few vanilla ids that the inlined vectors use. Everything between them gets a made-up name.
@@ -121,9 +120,9 @@ func smallData() (*registry.Data, map[string][]string) {
 	return d, packets
 }
 
-func newCodec(tb testing.TB, d *registry.Data, packets map[string][]string, slot func(world.Ref, world.Class) []byte) *Codec {
+func newCodec(tb testing.TB, d *registry.Data, packets map[string][]string, views Views) *Codec {
 	tb.Helper()
-	c, err := New(Config{Table: V779(), Data: d, Packets: packets, Slot: slot, Warn: func(err error) { tb.Errorf("warning: %v", err) }})
+	c, err := New(Config{Table: V779(), Data: d, Packets: packets, Views: views, Warn: func(err error) { tb.Errorf("warning: %v", err) }})
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -132,7 +131,7 @@ func newCodec(tb testing.TB, d *registry.Data, packets map[string][]string, slot
 
 func small(tb testing.TB) *Codec {
 	d, packets := smallData()
-	return newCodec(tb, d, packets, nil)
+	return newCodec(tb, d, packets, Views{})
 }
 
 func goldenPath(tb testing.TB, name string) string {
@@ -204,7 +203,7 @@ func full(tb testing.TB) *Codec {
 		}
 		d.Entities[e.ID] = t
 	}
-	return newCodec(tb, d, map[string][]string{"play.clientbound": ids.Packets["play.cb"], "play.serverbound": ids.Packets["play.sb"]}, nil)
+	return newCodec(tb, d, map[string][]string{"play.clientbound": ids.Packets["play.cb"], "play.serverbound": ids.Packets["play.sb"]}, Views{})
 }
 
 func unhex(tb testing.TB, s string) []byte {

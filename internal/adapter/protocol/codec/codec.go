@@ -18,16 +18,16 @@ import (
 type Config struct {
 	Table   *Table
 	Data    *registry.Data
-	Packets map[string][]string                 // names by id for "play.serverbound" and "play.clientbound"
-	Slot    func(world.Ref, world.Class) []byte // memory of a section slot
-	Warn    func(error)                         // receives item components that had to be left out, may be nil
+	Packets map[string][]string // names by id for "play.serverbound" and "play.clientbound"
+	Views   Views
+	Warn    func(error) // receives item components that had to be left out, may be nil
 }
 
 // Codec is a dialect bound to the data of one version. It is safe for concurrent use.
 type Codec struct {
-	data *registry.Data
-	slot func(world.Ref, world.Class) []byte
-	warn func(error)
+	data  *registry.Data
+	views Views
+	warn  func(error)
 
 	out        map[reflect.Type]boundOut
 	in         []boundIn
@@ -62,7 +62,7 @@ func New(c Config) (*Codec, error) {
 	if d.Version.Protocol != t.Protocol {
 		return nil, fmt.Errorf("codec: the table is for protocol %d, the data for %d", t.Protocol, d.Version.Protocol)
 	}
-	x := &Codec{data: d, slot: c.Slot, warn: c.Warn, chunk: t.chunk, out: map[reflect.Type]boundOut{}}
+	x := &Codec{data: d, views: c.Views, warn: c.Warn, chunk: t.chunk, out: map[reflect.Type]boundOut{}}
 	x.encoders.New = func() any { return &Encoder{codec: x} }
 	x.decoders.New = func() any { return &Decoder{codec: x} }
 	if x.warn == nil {

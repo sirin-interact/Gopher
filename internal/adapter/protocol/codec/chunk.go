@@ -17,6 +17,20 @@ const (
 	maxBlockData = 1<<21 - 1
 )
 
+// Cells is the storage of the blocks or biomes of a section, the first cell in the lowest bits.
+type Cells struct {
+	Bits    uint8  // 0, 2, 4, 8 or 16 for each cell
+	Single  uint16 // the value of every cell when Bits is 0
+	Palette []uint16
+	Words   []uint64
+}
+
+// Views reads the memory of a column. Sections count from the one below the world.
+type Views struct {
+	Blocks, Biomes func(c *world.Column, section int) Cells
+	Sky, Glow      func(c *world.Column, section int) *[lightSize]byte
+}
+
 // ClientData is implemented by block entity data that clients see, such as the text of a sign.
 type ClientData interface{ ClientData() *nbt.Compound }
 
@@ -43,9 +57,7 @@ func (e *Encoder) Heightmaps(c *world.Column) {
 	for _, kind := range sentHeightmaps {
 		e.VarInt(int32(kind))
 		e.VarInt(int32(longs))
-		for _, v := range c.Heights[kind][:longs] {
-			e.I64(int64(v))
-		}
+		e.Words(c.Heights[kind][:longs])
 	}
 }
 
@@ -54,16 +66,16 @@ func (e *Encoder) Sections(c *world.Column) {
 	const sizeBytes = 3
 	at := len(e.B)
 	e.B = append(e.B, 0, 0, 0)
-	for i := range c.Sec[1 : len(c.Sec)-1] {
-		s := &c.Sec[i+1]
-		e.U16(s.NonAir)
-		e.U16(s.WithFluid)
-		e.Blocks(s)
-		e.Biomes(s)
+	for i := 1; i < len(c.Sec)-1; i++ {
+		e.U16(c.Sec[i].NonAir)
+		e.U16(c.Sec[i].WithFluid)
+		e.Cells(e.codec.views.Blocks(c, i), e.codec.data.StateBits)
+		e.Cells(e.codec.views.Biomes(c, i), e.codec.data.BiomeBits)
 	}
 	size := len(e.B) - at - sizeBytes
 	if size > maxBlockData {
-		e.want("at most 2 MiB of blocks", size)
+		e.want("less than 2 MiB of blocks", size)
+		return
 	}
 	head := wire.AppendVarInt(e.B[at:at], int32(size))
 	if len(head) < sizeBytes {
@@ -71,74 +83,51 @@ func (e *Encoder) Sections(c *world.Column) {
 	}
 }
 
-func (e *Encoder) Blocks(s *world.Section) {
-	switch s.Kind {
-	case 0:
+// Cells writes one container. Values without a palette take the given number of bits.
+func (e *Encoder) Cells(c Cells, direct uint8) {
+	switch {
+	case c.Bits == 0:
 		e.U8(0)
-		e.VarInt(int32(s.Single))
-	case 1:
-		e.palette(4, e.codec.slot(s.Blocks, world.Slot4), 2048, int(s.Single))
-	case 2:
-		e.palette(8, e.codec.slot(s.Blocks, world.Slot8), 4096, int(s.Single))
+		e.VarInt(int32(c.Single))
+	case len(c.Words) != cells/64*int(c.Bits):
+		e.want("4096 cells", len(c.Words))
+	case c.Bits == 16:
+		e.U8(direct)
+		e.direct(c.Words, int(direct))
 	default:
-		e.direct(e.codec.slot(s.Blocks, world.Slot16), e.codec.data.StateBits)
+		e.U8(c.Bits)
+		e.VarInt(int32(len(c.Palette)))
+		for _, v := range c.Palette {
+			e.VarInt(int32(v))
+		}
+		e.Words(c.Words)
 	}
 }
 
-func (e *Encoder) Biomes(s *world.Section) {
-	switch s.Light >> 4 & 7 {
-	case 0:
-		e.U8(0)
-		e.VarInt(int32(s.Biome))
-	case 1:
-		e.palette(2, e.codec.slot(s.Biomes, world.Slot2), 1024, int(s.Biome))
-	case 2:
-		e.palette(4, e.codec.slot(s.Biomes, world.Slot4), 2048, int(s.Biome))
-	case 3:
-		e.palette(8, e.codec.slot(s.Biomes, world.Slot8), 4096, int(s.Biome))
-	case 4:
-		e.direct(e.codec.slot(s.Biomes, world.Slot16), e.codec.data.BiomeBits)
-	default:
-		e.want("one biome per block", s.Light>>4)
-	}
-}
-
-// palette writes a container whose slot holds size bytes of indices and then the palette. Slots are little-endian.
-func (e *Encoder) palette(width uint8, slot []byte, size, entries int) {
-	e.U8(width)
-	e.VarInt(int32(entries))
-	for i := range entries {
-		e.VarInt(int32(binary.LittleEndian.Uint16(slot[size+2*i:])))
-	}
-	e.swapped(slot[:size])
-}
-
-// swapped writes 64-bit words with the opposite byte order.
-func (e *Encoder) swapped(words []byte) {
+func (e *Encoder) Words(words []uint64) {
 	at := len(e.B)
-	e.B = slices.Grow(e.B, len(words))[:at+len(words)]
+	e.B = slices.Grow(e.B, 8*len(words))[:at+8*len(words)]
 	dst := e.B[at:]
-	for len(words) >= 8 && len(dst) >= 8 {
-		binary.BigEndian.PutUint64(dst, binary.LittleEndian.Uint64(words))
-		words, dst = words[8:], dst[8:]
+	for _, w := range words {
+		binary.BigEndian.PutUint64(dst[:8], w)
+		dst = dst[8:]
 	}
 }
 
-// direct writes 16-bit values with the given number of bits each.
-func (e *Encoder) direct(slot []byte, width uint8) {
-	e.U8(width)
+// direct repacks 16-bit cells to the given width, which leaves the upper bits of each word unused.
+func (e *Encoder) direct(words []uint64, width int) {
 	if width == 16 {
-		e.swapped(slot[:2*cells])
+		e.Words(words)
 		return
 	}
-	perLong := 64 / int(width)
-	var word uint64
+	perLong := 64 / width
+	var packed uint64
 	n := 0
 	for i := range cells {
-		word |= uint64(binary.LittleEndian.Uint16(slot[2*i:])) << (n * int(width))
+		packed |= words[i/4] >> (i % 4 * 16) & 0xFFFF << (n * width)
 		if n++; n == perLong || i == cells-1 {
-			e.I64(int64(word))
-			word, n = 0, 0
+			e.I64(int64(packed))
+			packed, n = 0, 0
 		}
 	}
 }
@@ -159,6 +148,7 @@ func (e *Encoder) BlockEntities(c *world.Column) {
 	}
 }
 
+// States of the light of a section, as in world.Section.Light. The remaining one means that nothing is known.
 const (
 	lightZero = 1 + iota
 	lightFull
@@ -166,53 +156,33 @@ const (
 )
 
 func (e *Encoder) ColumnLight(c *world.Column) {
-	var masks [4][maxLight / 64]uint64
 	if len(c.Sec) > maxLight {
 		e.want("at most 254 sections", len(c.Sec))
 		return
 	}
+	var masks [4][maxLight / 64]uint64
+	var arrays [2]int32
 	for i := range c.Sec {
 		word, bit := i/64, uint64(1)<<(i%64)
-		sky, glow := c.Sec[i].Light&3, c.Sec[i].Light>>2&3
-		if sky >= lightFull {
-			masks[0][word] |= bit
-		} else if sky == lightZero {
-			masks[2][word] |= bit
-		}
-		if glow >= lightFull {
-			masks[1][word] |= bit
-		} else if glow == lightZero {
-			masks[3][word] |= bit
+		for layer := range 2 {
+			switch c.Sec[i].Light >> (2 * layer) & 3 {
+			case lightZero:
+				masks[2+layer][word] |= bit
+			case lightFull, lightArray:
+				masks[layer][word] |= bit
+				arrays[layer]++
+			}
 		}
 	}
 	for i := range masks {
 		e.BitSet(masks[i][:])
 	}
-	for layer := range 2 {
-		arrays := 0
-		for _, w := range masks[layer] {
-			arrays += bits.OnesCount64(w)
-		}
-		e.VarInt(int32(arrays))
+	for layer, view := range [2]func(*world.Column, int) *[lightSize]byte{e.codec.views.Sky, e.codec.views.Glow} {
+		e.VarInt(arrays[layer])
 		for i := range c.Sec {
-			s := &c.Sec[i]
-			ref := s.Sky
-			if layer == 1 {
-				ref = s.Glow
-			}
-			switch s.Light >> (2 * layer) & 3 {
-			case lightFull:
-				e.Bytes(fullLight[:])
-			case lightArray:
-				e.Bytes(e.codec.slot(ref, world.SlotLight)[:lightSize])
+			if masks[layer][i/64]>>(i%64)&1 != 0 {
+				e.Bytes(view(c, i)[:])
 			}
 		}
 	}
 }
-
-var fullLight = func() (b [lightSize]byte) {
-	for i := range b {
-		b[i] = 0xFF
-	}
-	return b
-}()
