@@ -3,8 +3,10 @@ package main
 import (
 	"encoding/binary"
 	"hash/crc32"
+	"maps"
 	"math"
 	"math/rand/v2"
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/codec"
@@ -165,14 +167,15 @@ func TestHotMessages(t *testing.T) {
 		name string
 		want fields
 	}
-	var messages []sent
+	var all []sent
 	h := hot{rand.New(rand.NewPCG(1, 2)), len(d.States)}
 	results := record(t, g, d.Version.Protocol, func(w *capture.Writer) {
 		configure(t, d, true, w)
 		reader := version.NewReader()
-		for name, make := range h.messages() {
+		messages := h.messages()
+		for _, name := range slices.Sorted(maps.Keys(messages)) { // in the same order every time, because the kinds share the random numbers
 			for range 300 {
-				m, want := make()
+				m, want := messages[name]()
 				b, err := c.Append(nil, m)
 				if err != nil {
 					t.Fatal(err)
@@ -183,15 +186,15 @@ func TestHotMessages(t *testing.T) {
 					}
 					w.Record("play", true, p)
 				}
-				messages = append(messages, sent{"minecraft:" + name, want})
+				all = append(all, sent{"minecraft:" + name, want})
 			}
 		}
 	})
 	if err := summarize(t.Output(), "hot messages", results); err != nil {
 		t.Error(err)
 	}
-	results = results[len(results)-len(messages):]
-	for i, m := range messages {
+	results = results[len(results)-len(all):]
+	for i, m := range all {
 		if r := results[i]; r.Packet != m.name || !same(r.Value, m.want) {
 			t.Fatalf("sent %s %v, the client reads %s %v", m.name, m.want, r.Packet, r.Value)
 		}

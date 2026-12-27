@@ -41,7 +41,9 @@ final class Capture implements AutoCloseable {
         if (state >= State.values().length || size < 0 || size > MAX_PACKET) {
             throw new IOException("the capture is damaged");
         }
-        return new Packet(State.values()[state], (kind & CLIENTBOUND) != 0, in.readNBytes(size));
+        byte[] data = new byte[size];
+        in.readFully(data);
+        return new Packet(State.values()[state], (kind & CLIENTBOUND) != 0, data);
     }
 
     @Override
