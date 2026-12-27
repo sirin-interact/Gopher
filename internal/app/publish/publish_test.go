@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/port/fake"
 	"github.com/sirin-interact/gopher/internal/app/publish/publishtest"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -802,5 +803,50 @@ func TestAChunkThatCannotBeEncodedIsTriedOnce(t *testing.T) {
 		if c.chunks[geom.ChunkPos{X: 1}] == nil {
 			t.Error("the chunk does not come after it changed")
 		}
+	}
+}
+
+type slowLink struct {
+	fake.Link
+	pending int
+}
+
+func (l *slowLink) Pending() int { return l.pending }
+
+func TestSlowClientsGetNoMoreChunks(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 8)
+	e := r.spawn(l, playerType, 0, 0)
+	cow := r.spawn(l, cowType, 3, 3)
+	link := &slowLink{Link: fake.Link{Num: 99}, pending: farBehind + 1}
+	v := r.Publisher.Add(link, e, 5)
+	v.Enter(l)
+	read := func(ticks int) (chunks, moves int) {
+		for range ticks {
+			v.Answered(20)
+			cow.Body.Pos.X += 0.5
+			l.Ents.Moved(cow)
+			r.publish()
+			list := r.tape.Read(link.Take()...)
+			chunks += count[*publishtest.Chunk](list)
+			moves += count[*out.EntityMove](list)
+		}
+		return chunks, moves
+	}
+	if chunks, _ := read(10); chunks != 0 {
+		t.Errorf("%d chunks for a client that is far behind", chunks)
+	}
+	link.pending = 0
+	if chunks, _ := read(2); chunks == 0 || chunks > 40 {
+		t.Errorf("%d chunks in the first two ticks", chunks)
+	}
+	link.pending = farBehind + 1
+	if chunks, moves := read(10); chunks != 0 || moves == 0 {
+		t.Errorf("%d chunks and %d moves for a client that fell behind", chunks, moves)
+	}
+	link.pending = farBehind
+	if read(20); v.missing != 0 {
+		t.Errorf("%d chunks are still missing", v.missing)
 	}
 }

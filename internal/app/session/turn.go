@@ -43,8 +43,10 @@ func (p *Player) turn() {
 	p.talk.heat = max(0, p.talk.heat-1)
 	set, now := p.s.Settings(), p.s.now
 	if limit := uint64(set.IdleTimeout.Seconds() * ticksPerSecond); limit > 0 && now-p.active > limit {
-		p.Kick(translate("multiplayer.disconnect.idling"))
-		return
+		p.active = now // a plugin may let the player stay
+		if p.Kick(translate("multiplayer.disconnect.idling")); p.gone {
+			return
+		}
 	}
 	if set.Autosave > 0 && (now+uint64(p.body.ID))%set.Autosave == 0 {
 		p.s.saves.put(p.profile.ID, p.s.opt.Game.Save(p.body))

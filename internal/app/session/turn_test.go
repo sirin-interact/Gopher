@@ -326,6 +326,11 @@ func TestIdlePlayersAreKicked(t *testing.T) {
 	if idle.ended() != "multiplayer.disconnect.idling" || busy.Gone() {
 		t.Errorf("ended with %q, busy player gone: %v", idle.ended(), busy.Gone())
 	}
+	asked := 0
+	r.plugin.kicking = func(*Player, *text.Text) bool { asked++; return false }
+	if r.steps(100); asked != 2 || busy.Gone() {
+		t.Errorf("a plugin that keeps an idle player was asked %d times in 5 seconds", asked)
+	}
 }
 
 func TestInboxIsLimited(t *testing.T) {
