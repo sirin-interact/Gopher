@@ -21,6 +21,7 @@ const (
 	sessionTimeout  = 15 * time.Second
 	sessionMaxReply = 1 << 20
 	sessionMaxIdle  = 32
+	sessionPing     = 5 * time.Second
 )
 
 // Mojang asks the session service whether the player joined with a genuine account.
@@ -35,6 +36,8 @@ var _ port.Auth = (*Mojang)(nil)
 func NewMojang() *Mojang {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.MaxIdleConnsPerHost = sessionMaxIdle
+	// without pings all logins would wait for a connection that died silently until TCP gives it up
+	t.HTTP2 = &http.HTTP2Config{SendPingTimeout: sessionPing, PingTimeout: sessionPing}
 	return &Mojang{Client: &http.Client{Transport: t, Timeout: sessionTimeout}}
 }
 

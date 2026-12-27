@@ -5,13 +5,17 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -106,6 +110,60 @@ func TestMojangRefusals(t *testing.T) {
 		return nil, r.Context().Err()
 	})}
 	if _, err := m.Verify(ctx, "Steve", "", home); !errors.Is(err, context.Canceled) {
+		t.Error(err)
+	}
+}
+
+// silent is a connection whose other end disappears without a word.
+type silent struct {
+	net.Conn
+	gone   *atomic.Bool
+	closed context.Context
+	cancel func()
+}
+
+func (s silent) Read(b []byte) (int, error) {
+	n, err := s.Conn.Read(b)
+	if s.gone.Load() {
+		<-s.closed.Done()
+		return 0, net.ErrClosed
+	}
+	return n, err
+}
+
+func (s silent) Close() error {
+	s.cancel()
+	return s.Conn.Close()
+}
+
+func TestMojangReplacesDeadConnection(t *testing.T) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, `{"id":"00112233445566778899aabbccddeeff"}`)
+	}))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	defer srv.Close()
+	m := NewMojang()
+	tr := m.Client.Transport.(*http.Transport)
+	defer tr.CloseIdleConnections()
+	tr.HTTP2.SendPingTimeout /= 10
+	tr.HTTP2.PingTimeout /= 10
+	tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+	var gone atomic.Bool
+	tr.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		c, err := new(net.Dialer).DialContext(ctx, network, srv.Listener.Addr().String())
+		closed, cancel := context.WithCancel(context.Background())
+		return silent{c, &gone, closed, cancel}, err
+	}
+	if _, err := m.Verify(t.Context(), "Steve", "", home); err != nil {
+		t.Fatal(err)
+	}
+	gone.Store(true)
+	if _, err := m.Verify(t.Context(), "Steve", "", home); err == nil || errors.Is(err, context.DeadlineExceeded) {
+		t.Error(err)
+	}
+	gone.Store(false)
+	if _, err := m.Verify(t.Context(), "Steve", "", home); err != nil {
 		t.Error(err)
 	}
 }
