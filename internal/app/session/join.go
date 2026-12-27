@@ -105,10 +105,10 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 			other.introduce(p)
 		}
 	}
-	p.viewer.Send(s.latencies(p))
 	for _, other := range s.players {
 		p.introduce(other)
 	}
+	p.viewer.Send(s.latencies(p))
 	if message.Value != nil {
 		s.Broadcast(message)
 	}
