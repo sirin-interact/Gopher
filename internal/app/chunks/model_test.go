@@ -86,7 +86,7 @@ func (m *model) edit() {
 		return
 	}
 	b := geom.BlockPos{X: p.X*16 + m.r.Int32N(16), Y: m.r.Int32N(100) - 64, Z: p.Z*16 + m.r.Int32N(16)}
-	v := registry.State(m.r.IntN(blockCount))
+	v := registry.State(m.r.IntN(len(m.data.States)))
 	m.put(b, v)
 	if m.blocks[p] == nil {
 		m.blocks[p] = map[geom.BlockPos]registry.State{}

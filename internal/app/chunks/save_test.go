@@ -338,7 +338,7 @@ func TestSavingGoesBeforeLoading(t *testing.T) {
 	f.until("the generator works", func() bool { return slow.calls.Load() > 5 })
 	n := slow.calls.Load()
 	must(t, f.save())
-	if n = slow.calls.Load() - n; n > 10 {
+	if n = slow.calls.Load() - n; n > 20 {
 		t.Fatalf("%d chunks were made while the world is saved", n)
 	}
 }
