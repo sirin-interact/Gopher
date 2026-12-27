@@ -25,6 +25,7 @@ val serverLibraries = listOf(
     "com.googlecode.json-simple:json-simple:1.1.1",
     "org.xerial:sqlite-jdbc:3.55.0.0",
     "com.mysql:mysql-connector-j:26.10.0",
+    "io.leangen.geantyref:geantyref:1.3.16",
 )
 
 fun runtimeName(version: String) = "server" + version.replace(".", "_")
