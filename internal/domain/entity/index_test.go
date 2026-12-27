@@ -154,6 +154,11 @@ func TestInBoxTakesAnyBox(t *testing.T) {
 	} {
 		x.InBox(box, func(*Entity) bool { return true })
 	}
+	for _, r := range []float64{1e10, 1e11, 1e300, inf} {
+		if got := inBox(x, geom.AABB{Min: geom.Vec3{X: -r, Y: -r, Z: -r}, Max: geom.Vec3{X: r, Y: r, Z: r}}); len(got) != 1 {
+			t.Errorf("%g blocks around the middle there is %v", r, got)
+		}
+	}
 }
 
 func TestAddRevives(t *testing.T) {

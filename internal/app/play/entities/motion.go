@@ -23,6 +23,7 @@ type worker struct {
 	s     *Entities
 	room  *room
 	space *entity.Space
+	_     [64]byte // keeps the workers out of each other's cache lines
 }
 
 type motion struct{ s *Entities }
@@ -102,7 +103,7 @@ func (s *Entities) settle(e *entity.Entity) {
 
 // commitRemoval takes an entity out of the world for the reason in the field for block states.
 func (s *Entities) commitRemoval(_ *tick.Tick, l *tick.Level, in *tick.Intent) {
-	l.Ents.Remove(in.Entity, entity.Removal(in.State))
+	s.exit(l.Ents.ByID(in.Entity), entity.Removal(in.State))
 }
 
 func removeLater(id entity.ID) tick.Intent {
@@ -147,35 +148,58 @@ func (w *worker) travel(b *entity.Body, d *drift, t *entity.Traits) (entity.Cont
 	return w.space.MoveBy(b, way, t)
 }
 
-// feel is Entities.feel for a thing that has moved.
-func (w *worker) feel(e *entity.Entity, d *drift) felt {
-	f := w.s.feel(w.room.Blocks, e.Next.Box(), d.fallen+e.Body.Pos.Y-e.Next.Pos.Y)
-	e.Next.Vel.Y = f.carry(e.Next.Vel.Y)
+// feel is Entities.feel for a thing that wanted to move with a speed and did.
+func (w *worker) feel(e *entity.Entity, d *drift, speed geom.Vec3) felt {
+	b := &e.Next
+	f := w.s.feel(w.space, newWay(b.Size, e.Body.Pos, b.Pos, speed), d.fallen)
+	if f.slides && !b.OnGround {
+		b.Vel = slide(b.Vel)
+	}
+	b.Vel.Y = f.carry(b.Vel.Y)
 	return f
+}
+
+// slide slows down what falls along honey.
+func slide(v geom.Vec3) geom.Vec3 {
+	const gravity, drag = 0.08, float64(float32(0.98))
+	const starts, brakes, pace = -0.08, -0.13, -0.05
+	fall := v.Y/drag + gravity
+	if fall >= starts {
+		return v
+	}
+	if fall < brakes {
+		v.X, v.Z = v.X*pace/fall, v.Z*pace/fall
+	}
+	v.Y = (pace - gravity) * drag
+	return v
 }
 
 // harm appends the damage that blocks and fluids do to a thing in this tick and keeps its fire up to date.
 func (w *worker) harm(e *entity.Entity, d *drift, im *entity.Immersion, f *felt, dst []tick.Intent) []tick.Intent {
 	s := w.s
 	d.grip = f.grip
+	if f.caught {
+		d.fallen = 0
+	}
 	d.fallen += max(e.Body.Pos.Y-e.Next.Pos.Y, 0)
-	if e.Next.OnGround || im.Water > 0 || f.caught || f.grip != (geom.Vec3{}) {
+	if e.Next.OnGround || f.wet {
 		d.fallen = 0
 	} else if im.Lava > 0 {
 		d.fallen *= lavaCushion
 	}
-	if im.Lava > 0 {
+	// Every block hurts on its own.
+	if f.lavas > 0 {
 		d.fire = max(d.fire, lavaFire)
-		dst = append(dst, hurtLater(e.ID, s.Damage(inLava).Type, lavaDamage))
+		dst = append(dst, hurtLater(e.ID, s.Damage(inLava).Type, lavaDamage*float32(f.lavas)))
 	}
-	if f.flame > 0 {
+	if f.flames > 0 {
 		d.fire = max(d.fire, flameFire)
-		dst = append(dst, hurtLater(e.ID, s.Damage(inFire).Type, f.flame))
+		dst = append(dst, hurtLater(e.ID, s.Damage(inFire).Type, f.flame*float32(f.flames)))
 	}
-	if f.spines > 0 {
-		dst = append(dst, hurtLater(e.ID, s.Damage(cactus).Type, f.spines))
+	if f.prickles > 0 {
+		dst = append(dst, hurtLater(e.ID, s.Damage(cactus).Type, f.spines*float32(f.prickles)))
 	}
-	if im.Water > 0 {
+	if f.wet {
 		d.fire = 0
 	}
 	return dst
@@ -190,6 +214,17 @@ func (w *worker) smoulder(e *entity.Entity, d *drift, im *entity.Immersion, dst 
 		dst = append(dst, hurtLater(e.ID, w.s.Damage(onFire).Type, 1))
 	}
 	d.fire--
+	return dst
+}
+
+// grow makes a thing one tick older and ends it when its time has come.
+func (d *drift) grow(e *entity.Entity, dst []tick.Intent) []tick.Intent {
+	if d.age != ageless {
+		d.age++
+	}
+	if d.age >= thingLife {
+		dst = append(dst, removeLater(e.ID))
+	}
 	return dst
 }
 

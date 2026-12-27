@@ -55,14 +55,23 @@ func (s *Space) MoveBy(b *Body, d geom.Vec3, t *Traits) (Contact, bool) {
 	}
 	c.X, c.Y, c.Z = math.Abs(got.X-d.X) >= noticeable, d.Y != got.Y, math.Abs(got.Z-d.Z) >= noticeable
 	if b.OnGround = c.Y && d.Y < 0; b.OnGround {
-		c.Support, c.Supported = s.Support(b.Box(), b.Pos, t.Stance)
+		c.Support, c.Supported = s.carrier(b, got, t.Stance)
 	}
 	s.rebound(b, &c, got, t)
-	if f := float64(s.slowdown(b, &c)); f != 1 {
+	if f := float64(s.slowdown(b, &c, t.Living)); f != 1 {
 		b.Vel.X, b.Vel.Z = b.Vel.X*f, b.Vel.Z*f
 	}
 	s.stick(b, &c, t.Stance)
 	return c, true
+}
+
+// carrier finds the block that a body stands on after the way d. Beyond an edge that is still the block it comes from.
+func (s *Space) carrier(b *Body, d geom.Vec3, st Stance) (geom.BlockPos, bool) {
+	p, ok := s.Support(b.Box(), b.Pos, st)
+	if !ok && (d.X != 0 || d.Z != 0) {
+		p, ok = s.Support(shift(b.Box(), geom.Vec3{X: -d.X, Z: -d.Z}), b.Pos, st)
+	}
+	return p, ok
 }
 
 // Rest is what the ground does in a tick without a move.
@@ -133,11 +142,15 @@ func (s *Space) groundAt(p geom.BlockPos) *ground {
 	return &s.shapes.ground[s.shapes.data.States[state].Block]
 }
 
-func (s *Space) slowdown(b *Body, c *Contact) float32 {
-	if inside := s.groundAt(blockAt(b.Pos)); inside.speed != 1 || inside.fluid {
+func (s *Space) slowdown(b *Body, c *Contact, living bool) float32 {
+	if inside := s.groundAt(blockAt(b.Pos)); inside.speed != 1 || inside.water {
 		return inside.speed
 	}
-	return s.groundAt(s.below(b, c, dragDepth)).speed
+	depth := slipDepth
+	if living {
+		depth = dragDepth
+	}
+	return s.groundAt(s.below(b, c, depth)).speed
 }
 
 // Friction returns the share of its speed that a thing keeps when it slides over the ground.
@@ -145,10 +158,10 @@ func (s *Space) Friction(b *Body, c *Contact) float32 {
 	return s.groundAt(s.below(b, c, slipDepth)).friction
 }
 
-// Below returns the block that takes the fall of a body on the ground.
-func (s *Space) Below(b *Body, st Stance) (geom.BlockPos, registry.State) {
+// Below returns the block that takes the fall of a body that came to the ground on the way d.
+func (s *Space) Below(b *Body, d geom.Vec3, st Stance) (geom.BlockPos, registry.State) {
 	var c Contact
-	c.Support, c.Supported = s.Support(b.Box(), b.Pos, st)
+	c.Support, c.Supported = s.carrier(b, d, st)
 	p := s.below(b, &c, stepDepth)
 	state, _ := s.Blocks.Get(p)
 	return p, state

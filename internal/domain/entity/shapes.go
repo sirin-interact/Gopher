@@ -26,7 +26,7 @@ type ground struct {
 	friction, speed, bounce float32
 	fence, wall             bool // carries things above its own space
 	deadens                 bool // never lets anything bounce
-	fluid                   bool // slows down only what is inside
+	water                   bool // slows down only what is inside
 	ice                     bool
 	slime                   bool // slows down what does not bounce
 }
@@ -80,7 +80,7 @@ func NewShapes(d *registry.Data) *Shapes {
 			fence:   d.Tagged(blocks, "minecraft:fences", id),
 			wall:    d.Tagged(blocks, "minecraft:walls", id) || b.Class == "FenceGateBlock",
 			deadens: d.Tagged(blocks, "minecraft:suppresses_bounce", id),
-			fluid:   b.Class == "LiquidBlock" || b.Class == "BubbleColumnBlock",
+			water:   b.Class == "BubbleColumnBlock" || b.Class == "LiquidBlock" && s.fluids[d.States[b.Default].Fluid].kind == water,
 			ice:     b.Class == "IceBlock",
 			slime:   b.Class == "SlimeBlock",
 		}

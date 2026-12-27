@@ -64,6 +64,21 @@ func (s *Entities) saveBody(e *entity.Entity, c *nbt.Compound) {
 	} else {
 		c.Delete("Tags")
 	}
+	put := func(name string, on bool) {
+		if _, known := c.Get(name); on || known {
+			c.PutBool(name, on)
+		}
+	}
+	for _, x := range s.switches() {
+		on, _ := e.Meta[x.slot].(bool)
+		put(x.name, on)
+	}
+	put("Glowing", e.Flag(s.known.flags, flagGlowing))
+	if name, _ := e.Meta[s.known.customName].(*text.Text); name != nil {
+		c.Put("CustomName", name.Value)
+	} else {
+		c.Delete("CustomName")
+	}
 }
 
 // Load creates the entity that c describes, for Enter. What cannot be loaded the caller has to save again as it is.
@@ -112,6 +127,16 @@ func (s *Entities) Enter(e *entity.Entity, l *tick.Level) error {
 	return nil
 }
 
+type savedSwitch struct {
+	slot entity.Slot
+	name string
+}
+
+// switches are the metadata fields that are saved as they are.
+func (s *Entities) switches() [3]savedSwitch {
+	return [...]savedSwitch{{s.known.silent, "Silent"}, {s.known.noGravity, "NoGravity"}, {s.known.nameShown, "CustomNameVisible"}}
+}
+
 const fastest = 10 // blocks per tick, a saved entity that is faster stands still
 
 func (s *Entities) loadBody(e *entity.Entity, c *nbt.Compound) {
@@ -135,9 +160,9 @@ func (s *Entities) loadBody(e *entity.Entity, c *nbt.Compound) {
 			}
 		}
 	}
-	for slot, name := range map[entity.Slot]string{s.known.silent: "Silent", s.known.noGravity: "NoGravity", s.known.nameShown: "CustomNameVisible"} {
-		if on, _ := c.Bool(name); on {
-			e.Set(slot, true)
+	for _, x := range s.switches() {
+		if on, _ := c.Bool(x.name); on {
+			e.Set(x.slot, true)
 		}
 	}
 	if v, ok := c.Get("CustomName"); ok {
@@ -162,6 +187,14 @@ func (it *Item) save(s *Entities, c *nbt.Compound) {
 
 func number(c *nbt.Compound, name string, fallback int32) int32 {
 	if v, ok := c.Int32(name); ok {
+		return v
+	}
+	return fallback
+}
+
+// decimal reads a number. What is none counts as missing.
+func decimal(c *nbt.Compound, name string, fallback float64) float64 {
+	if v, ok := c.Float64(name); ok && !math.IsNaN(v) {
 		return v
 	}
 	return fallback
@@ -208,6 +241,7 @@ func (s *Entities) SavePlayer(p *Player) *nbt.Compound {
 	c.Put("DataVersion", s.data.Version.Data).Put("Dimension", string(p.Dim))
 	c.Put("Health", p.Health).Put("AbsorptionAmount", p.Absorption).Put("DeathTime", short(p.DeadFor)).Put("HurtTime", int16(0))
 	c.Put("Air", short(p.Air)).Put("Fire", short(p.Fire)).Put("fall_distance", p.Fallen).PutBool("Invulnerable", p.Invulnerable)
+	c.PutBool("FallFlying", p.Flag(s.known.flags, flagGliding))
 	c.Put("attributes", p.Attributes.save()).Put("Score", p.Score).Put("SelectedItemSlot", int32(p.Held))
 	p.Food.save(c)
 	p.XP.save(c)
@@ -238,8 +272,10 @@ func (s *Entities) LoadPlayer(p *Player, c *nbt.Compound) (at Place) {
 	s.loadBody(p.Entity, c)
 	p.Attributes.load(first(c.List("attributes")))
 	p.Invulnerable, _ = c.Bool("Invulnerable")
+	gliding, _ := c.Bool("FallFlying")
+	p.SetFlag(s.known.flags, flagGliding, gliding)
 	p.Air, p.Fire, p.DeadFor = number(c, "Air", fullAir), number(c, "Fire", -playerFirePause), number(c, "DeathTime", 0)
-	p.Fallen, _ = c.Float64("fall_distance")
+	p.Fallen = decimal(c, "fall_distance", 0)
 	p.Score, p.Held = number(c, "Score", 0), min(max(int(number(c, "SelectedItemSlot", 0)), 0), hotbarSlots-1)
 	p.SetInt(s.known.score, p.Score)
 	p.Food.load(c)
@@ -279,6 +315,9 @@ func (s *Entities) LoadPlayer(p *Player, c *nbt.Compound) (at Place) {
 		at.Level = r.Level
 	}
 	at.Pos, at.Rot = bounded(pos), p.Body.Rot
+	// Somebody who leaves before joining is saved where it was.
+	p.Dim = canonical(dim)
+	s.setPlace(p.Entity, at.Pos, at.Rot)
 	return at
 }
 
@@ -305,20 +344,29 @@ func (a *Abilities) save() *nbt.Compound {
 
 func (a *Abilities) load(c *nbt.Compound) {
 	a.Flying, _ = c.Bool("flying")
-	if v, ok := c.Float64("flySpeed"); ok {
-		a.FlySpeed = float32(v)
-	}
-	if v, ok := c.Float64("walkSpeed"); ok {
-		a.WalkSpeed = float32(v)
-	}
+	a.FlySpeed = float32(decimal(c, "flySpeed", float64(a.FlySpeed)))
+	a.WalkSpeed = float32(decimal(c, "walkSpeed", float64(a.WalkSpeed)))
 }
 
 // saveInventory writes worn items to a place of their own, as the game does.
 func (p *Player) saveInventory(c *nbt.Compound) {
 	main, worn := nbt.NewList(nbt.CompoundKind), nbt.NewCompound()
+	// Places without a slot stay as they were read.
+	before, _ := c.Compound("equipment")
+	for place, slot := range inventorySlots {
+		if entry, ok := before.Compound(gearNames[place]); ok && slot < 0 {
+			worn.Put(gearNames[place], entry)
+		}
+	}
 	for entry := range compounds(p.Inventory.Write()) {
 		slot := int(number(entry, "Slot", 0))
 		place := slices.Index(inventorySlots[:], slot)
+		if place >= 0 {
+			// An item that could not be read may have the slot of one that is worn now.
+			if _, taken := worn.Get(gearNames[place]); taken {
+				place = -1
+			}
+		}
 		if place < 0 {
 			main.Append(entry)
 			continue

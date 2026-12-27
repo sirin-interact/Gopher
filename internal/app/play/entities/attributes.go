@@ -115,6 +115,13 @@ func (a *Attributes) Unmodify(id registry.ID, k key.Key) {
 	}
 }
 
+// unmodifyAll leaves nothing but the bases.
+func (a *Attributes) unmodifyAll() {
+	for i := range a.changed {
+		a.changed[i].drop(a.data, func(modifier) bool { return true })
+	}
+}
+
 // strip takes back what the piece of equipment in a slot did.
 func (a *Attributes) strip(slot uint8) {
 	for i := range a.changed {

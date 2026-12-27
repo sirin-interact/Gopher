@@ -130,15 +130,21 @@ func compareMotion(t *testing.T, d *registry.Data) {
 			if failed {
 				continue
 			}
-			pos, vel := vec(w[2:]), vec(w[5:])
 			compared++
+			if gone := len(w) > 9; gone || !alive(e) {
+				if gone == alive(e) {
+					t.Errorf("%s, entity %d, tick %d: gone %v, want %v", scene, e.ID, now, !alive(e), gone)
+				}
+				continue
+			}
+			pos, vel := vec(w[2:]), vec(w[5:])
 			if distance(e.Body.Pos, pos) > closeEnough || distance(e.Body.Vel, vel) > closeEnough || strconv.FormatBool(e.Body.OnGround) != w[8] {
 				failed = true
 				t.Errorf("%s, entity %d, tick %d: at %v with %v ground %v\n want %v with %v ground %s", scene, e.ID, now, e.Body.Pos, e.Body.Vel, e.Body.OnGround, pos, vel, w[8])
 			}
 		}
 	}
-	if compared < 200 {
+	if compared < 400 {
 		t.Errorf("only %d positions compared", compared)
 	}
 }

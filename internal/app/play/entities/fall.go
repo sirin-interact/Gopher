@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -13,35 +14,45 @@ const (
 	spikeExtra  = 2.5  // blocks a fall on a spike counts more
 	spikeDamage = 2
 	bigFall     = 4 // damage of falls with the loud sound
+
+	glideDrop  = 0.5 // blocks per tick, a flight that sinks more slowly is no fall
+	glideCount = 1   // blocks that it counts all the same
 )
 
-// fall follows a being that moved up or down, and hurts it when it lands.
-func (s *Entities) fall(r *room, e *entity.Entity, l *Living, dy float64) {
+// fall follows a being that has moved by d, and hurts it when it lands.
+func (s *Entities) fall(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
 	if p, ok := e.Logic.(*Player); ok && (p.Mode == Spectator || p.Abilities.Flying) {
 		l.Fallen = 0
 		return
 	}
-	if dy < 0 {
-		l.Fallen -= dy
+	wet := l.fluids.Water > 0
+	if d.Y < 0 {
+		from := geom.Vec3{X: e.Body.Pos.X - d.X, Y: e.Body.Pos.Y - d.Y, Z: e.Body.Pos.Z - d.Z}
+		f := s.feel(r.space, newWay(e.Body.Size, from, e.Body.Pos, d), l.Fallen)
+		if f.caught {
+			l.Fallen = 0
+		}
+		l.Fallen -= d.Y
+		wet = wet || f.wet
 	}
-	if l.fluids.Water > 0 {
+	if wet {
 		l.Fallen = 0
 	} else if l.fluids.Lava > 0 {
 		l.Fallen *= lavaCushion
 	}
 	if e.Body.OnGround && l.Fallen > 0 {
-		s.land(r, e, l)
+		s.land(r, e, l, d)
 	}
-	if e.Body.OnGround || dy > 0 {
+	if e.Body.OnGround || d.Y > 0 {
 		l.Fallen = 0
 	}
 }
 
-func (s *Entities) land(r *room, e *entity.Entity, l *Living) {
+func (s *Entities) land(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
 	if p, ok := e.Logic.(*Player); ok && p.Abilities.MayFly {
 		return
 	}
-	_, state := r.space.Below(&e.Body, s.feet(e, l))
+	_, state := r.space.Below(&e.Body, d, s.feet(e, l))
 	b := s.data.BlockOf(state)
 	depth, share, damage := l.Fallen*(1-float64(b.FallReduction)), float64(b.FallDamage), Fall
 	switch b.Class {
@@ -67,6 +78,31 @@ func (s *Entities) land(r *room, e *entity.Entity, l *Living) {
 		}
 	}
 	s.Hurt(e, s.Damage(damage), float32(points))
+}
+
+// glide keeps a flight from counting as a fall and ends it where nobody can glide.
+func (s *Entities) glide(p *Player) {
+	if !p.Flag(s.known.flags, flagGliding) {
+		return
+	}
+	if p.went.Y > -glideDrop {
+		p.Fallen = min(p.Fallen, glideCount)
+	}
+	if !s.canGlide(p) {
+		s.SetGliding(p, false)
+	}
+}
+
+func (s *Entities) canGlide(p *Player) bool {
+	if p.Body.OnGround || p.Vehicle != 0 || p.Abilities.Flying {
+		return false
+	}
+	for _, st := range p.Gear[Feet : Head+1] {
+		if s.carries(st, gliderComponent) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Entities) isSpike(b *registry.Block, state registry.State) bool {

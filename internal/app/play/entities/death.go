@@ -32,7 +32,7 @@ func (s *Entities) lastWill(p *Player, d *Death) {
 }
 
 // bury carries the last will out.
-func (s *Entities) bury(p *Player, d *Death) {
+func (s *Entities) bury(p *Player, d *Death, at Spot) {
 	if !d.KeepItems {
 		for i := range allSlots {
 			p.Inventory.Set(i, item.Stack{})
@@ -40,7 +40,7 @@ func (s *Entities) bury(p *Player, d *Death) {
 		p.wear(s)
 	}
 	p.keepsLevels = d.KeepLevels
-	p.LastDeath = &Spot{p.Dim, blockAt(p.Body.Pos)}
+	p.LastDeath = &at
 	if d.Message != nil {
 		s.env.Audience.Everyone(&out.SystemChat{Text: *d.Message})
 	}
@@ -58,14 +58,16 @@ func (s *Entities) Respawn(p *Player, to Place) (Place, bool) {
 	if alive(p.Entity) {
 		s.exit(p.Entity, entity.Killed)
 	}
+	p.Food = fed
 	if !p.keepsLevels {
-		p.Food, p.Score, p.XP = fed, 0, Experience{Seed: p.XP.Seed}
+		p.Score, p.XP = 0, Experience{Seed: p.XP.Seed}
 		p.SetInt(s.known.score, 0)
 	}
-	for slot := range gearSlots {
-		p.strip(slot)
+	p.unmodifyAll()
+	p.reach(s)
+	if p.data != nil {
+		p.data.Delete("active_effects")
 	}
-	p.Unmodify(s.known.speed, sprinting.Key)
 	p.Living = Living{Attributes: p.Attributes, Air: fullAir, Fire: -playerFirePause, Invulnerable: p.Invulnerable}
 	p.Age, p.level, p.orbPause = 0, 0, 0
 	p.Replace(s.known.flags, int8(0))

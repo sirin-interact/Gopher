@@ -82,7 +82,8 @@ func (x *Index) InBox(box geom.AABB, visit func(*Entity) bool) {
 	if to.X < from.X || to.Z < from.Z {
 		return
 	}
-	if (int64(to.X)-int64(from.X)+1)*(int64(to.Z)-int64(from.Z)+1) > int64(len(x.list)) {
+	width, depth, all := int64(to.X)-int64(from.X)+1, int64(to.Z)-int64(from.Z)+1, int64(len(x.list))
+	if width > all || depth > all || width*depth > all {
 		for _, c := range x.list {
 			if !c.visit(box, visit) {
 				return
@@ -147,7 +148,7 @@ func (x *Index) Moved(e *Entity) {
 	x.put(e)
 }
 
-// Gone returns what was removed since the last Sweep, in that order.
+// Gone returns what was removed since the last Sweep, in that order. Players may be back in a level already.
 func (x *Index) Gone() []*Entity { return x.gone }
 
 // Sweep forgets the removed entities.

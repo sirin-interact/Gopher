@@ -33,17 +33,9 @@ func (f *Food) save(c *nbt.Compound) {
 }
 
 func (f *Food) load(c *nbt.Compound) {
-	*f = fed
-	if v, ok := c.Int32("foodLevel"); ok {
-		f.Level = v
-	}
-	if v, ok := c.Float64("foodSaturationLevel"); ok {
-		f.Saturation = float32(v)
-	}
-	if v, ok := c.Float64("foodExhaustionLevel"); ok {
-		f.Exhaustion = float32(v)
-	}
-	f.timer, _ = c.Int32("foodTickTimer")
+	f.Level, f.timer = number(c, "foodLevel", fed.Level), number(c, "foodTickTimer", 0)
+	f.Saturation = float32(decimal(c, "foodSaturationLevel", float64(fed.Saturation)))
+	f.Exhaustion = float32(decimal(c, "foodExhaustionLevel", 0))
 }
 
 // Tire makes a player hungrier, unless it is invulnerable.
@@ -53,17 +45,23 @@ func (p *Player) Tire(exhaustion float32) {
 	}
 }
 
-// SetFood changes the food level, unless a plugin refuses.
-func (s *Entities) SetFood(p *Player, level int32) {
-	if level = min(max(level, 0), fullFood); level != p.Food.Level && s.env.Listener.FoodChanging(p, &level) {
-		p.Food.Level = min(max(level, 0), fullFood)
+// SetFood changes the food level. It returns false when a plugin refuses.
+func (s *Entities) SetFood(p *Player, level int32) bool {
+	if level = min(max(level, 0), fullFood); level == p.Food.Level {
+		return true
 	}
+	if !s.env.Listener.FoodChanging(p, &level) {
+		return false
+	}
+	p.Food.Level = min(max(level, 0), fullFood)
+	return true
 }
 
 // Feed is what a meal does.
 func (s *Entities) Feed(p *Player, points int32, saturation float32) {
-	s.SetFood(p, p.Food.Level+points)
-	p.Food.Saturation = min(max(p.Food.Saturation+saturation, 0), float32(p.Food.Level))
+	if s.SetFood(p, p.Food.Level+points) {
+		p.Food.Saturation = min(max(p.Food.Saturation+saturation, 0), float32(p.Food.Level))
+	}
 }
 
 func (s *Entities) digest(r *room, p *Player) {

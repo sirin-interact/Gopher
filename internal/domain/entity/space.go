@@ -104,16 +104,25 @@ func (s *Space) append(area geom.AABB, p geom.BlockPos, state registry.State, fe
 }
 
 // Free reports whether nothing solid is inside of box. Blocks that are not loaded count as solid.
-func (s *Space) Free(box geom.AABB, st Stance) bool { return s.probe(box, st) && len(s.found) == 0 }
+func (s *Space) Free(box geom.AABB, st Stance) bool {
+	return s.probe(box, box.Min.Y, st) && len(s.found) == 0
+}
 
 // Stuck reports whether something solid is inside of box. It is false when not all blocks are loaded.
-func (s *Space) Stuck(box geom.AABB, st Stance) bool { return s.probe(box, st) && len(s.found) > 0 }
+func (s *Space) Stuck(box geom.AABB, st Stance) bool {
+	return s.probe(box, box.Min.Y, st) && len(s.found) > 0
+}
+
+// Blocked is Stuck for no one in particular, so that blocks count which let some through.
+func (s *Space) Blocked(box geom.AABB) bool {
+	return s.probe(box, math.Inf(1), Stance{}) && len(s.found) > 0
+}
 
 // probe looks for one obstacle in box.
-func (s *Space) probe(box geom.AABB, st Stance) (loaded bool) {
+func (s *Space) probe(box geom.AABB, feet float64, st Stance) (loaded bool) {
 	s.found = s.found[:0]
 	return s.search(box, func(p geom.BlockPos, state registry.State) bool {
-		s.append(box, p, state, box.Min.Y, st)
+		s.append(box, p, state, feet, st)
 		return len(s.found) == 0
 	})
 }
@@ -249,7 +258,7 @@ func (s *Space) Support(box geom.AABB, feet geom.Vec3, st Stance) (geom.BlockPos
 			return true
 		}
 		d := squared(geom.Vec3{X: float64(p.X) + 0.5 - feet.X, Y: float64(p.Y) + 0.5 - feet.Y, Z: float64(p.Z) + 0.5 - feet.Z})
-		if d < distance || d == distance && before(p, best) {
+		if d < distance || d == distance && before(best, p) {
 			best, distance, found = p, d, true
 		}
 		return true

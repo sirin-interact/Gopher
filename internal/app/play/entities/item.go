@@ -31,7 +31,7 @@ const (
 type Item struct {
 	Stack   item.Stack
 	Health  int32
-	Delay   int32       // ticks until it can be picked up, or NeverPicked
+	Delay   int32       // ticks until it can be picked up, or NeverPicked; SetDelay changes it
 	Owner   entity.UUID // the only one who may pick it up, zero for everybody
 	Thrower entity.UUID
 
@@ -64,7 +64,8 @@ func (s *Entities) DropItem(l *tick.Level, at, speed geom.Vec3, st item.Stack, d
 
 func (s *Entities) newItem(at, speed geom.Vec3, st item.Stack, delay int32) *entity.Entity {
 	e := s.Types.New(s.NewID(), s.newUUID(), s.known.item)
-	e.Body.Pos, e.Body.Vel, e.Body.Rot.Yaw = at, speed, s.rand.Float32()*360
+	speed, _ = limited(speed)
+	e.Body.Pos, e.Body.Vel, e.Body.Rot.Yaw = bounded(at), speed, s.rand.Float32()*360
 	e.Next = e.Body
 	it := &Item{Health: itemHealth, Delay: delay}
 	e.Logic = it
@@ -85,6 +86,9 @@ func (s *Entities) release(e *entity.Entity, l *tick.Level, st item.Stack) *enti
 	s.enter(e, l)
 	return e
 }
+
+// SetDelay changes after how many ticks the item can be picked up, also while a move of it is on the way.
+func (it *Item) SetDelay(ticks int32) { it.Delay, it.next.delay = ticks, ticks }
 
 func (it *Item) bind(s *Entities, l *tick.Level, id entity.ID) {
 	it.merge = func(*tick.Tick) { s.mergeItem(l, id) }
@@ -126,11 +130,11 @@ func (it *Item) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 		var ok bool
 		if f, ok = w.step(e, n, gravity); !ok {
 			e.Next = e.Body
-			return dst
+			return n.grow(e, dst)
 		}
 	} else {
 		w.space.Rest(b, entity.Stance{})
-		f = w.feel(e, &n.drift)
+		f = w.feel(e, &n.drift, b.Vel)
 	}
 	every := int32(mergeResting)
 	if blockAt(b.Pos) != blockAt(e.Body.Pos) {
@@ -139,19 +143,12 @@ func (it *Item) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	if now%every == 0 && it.mergeable(s) && w.partner(e, it) {
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: it.merge})
 	}
-	if n.age != ageless {
-		n.age++
-	}
 	if moves {
 		im = w.fluidsAround(b, eye)
 	} else {
 		im.Push(&b.Vel, w.room.fastLava, false)
 	}
-	dst = w.harm(e, &n.drift, &im, &f, dst)
-	if n.age >= thingLife {
-		dst = append(dst, removeLater(e.ID))
-	}
-	return dst
+	return n.grow(e, w.harm(e, &n.drift, &im, &f, dst))
 }
 
 const (
@@ -168,22 +165,28 @@ func drifting(v geom.Vec3, drag float64) geom.Vec3 {
 }
 
 // step moves an item for one tick. It fails while the blocks around are not loaded.
-func (w *worker) step(e *entity.Entity, n *itemMotion, gravity float64) (felt, bool) {
-	b, friction, ok := &e.Next, itemDrag, false
-	if w.space.Stuck(entity.Grow(b.Box(), -boxMargin, -boxMargin, -boxMargin), entity.Stance{}) {
+func (w *worker) step(e *entity.Entity, n *itemMotion, gravity float64) (f felt, ok bool) {
+	b, friction := &e.Next, itemDrag
+	speed := b.Vel
+	var c entity.Contact
+	stuck := w.space.Stuck(entity.Grow(b.Box(), -boxMargin, -boxMargin, -boxMargin), entity.Stance{})
+	if stuck {
 		w.escape(e, b)
 		b.Pos = plus(b.Pos, b.Vel)
 		_, ok = w.room.Blocks.Get(blockAt(b.Pos))
 	} else {
-		var c entity.Contact
-		if c, ok = w.travel(b, &n.drift, &entity.Traits{Gravity: gravity, Drag: itemDrag}); ok && b.OnGround {
-			friction *= w.space.Friction(b, &c)
-		}
+		c, ok = w.travel(b, &n.drift, &entity.Traits{Gravity: gravity, Drag: itemDrag})
 	}
 	if !ok {
-		return felt{}, false
+		return f, false
 	}
-	f := w.feel(e, &n.drift)
+	if b.OnGround {
+		friction *= w.space.Friction(b, &c)
+	}
+	// Blocks do nothing to what is stuck in them.
+	if !stuck {
+		f = w.feel(e, &n.drift, speed)
+	}
 	b.Vel = overlay(b.Vel, float64(friction), float64(itemDrag), float64(friction))
 	if b.OnGround && b.Vel.Y < 0 {
 		b.Vel.Y *= settledBounce
@@ -199,7 +202,7 @@ func (it *Item) settle(s *Entities, e *entity.Entity) {
 func (it *Item) survives(s *Entities, damage registry.ID) bool { return s.resists(it.Stack, damage) }
 
 func (it *Item) wear(_ *entity.Entity, amount float32) int32 {
-	it.Health = int32(float32(it.Health) - amount)
+	it.Health = worn(it.Health, amount)
 	return it.Health
 }
 
@@ -272,26 +275,26 @@ func (s *Entities) join(to, from *entity.Entity) {
 	a.next.delay, a.next.age = max(a.next.delay, b.next.delay), min(a.next.age, b.next.age)
 }
 
-// throwItem makes the item that somebody lets go of. With around set it falls anywhere next to the body.
-func (s *Entities) throwItem(e *entity.Entity, st item.Stack, around bool) *entity.Entity {
+// mouth is where the things appear that somebody lets go of.
+func (s *Entities) mouth(e *entity.Entity) geom.Vec3 {
 	at := e.Body.Pos
 	at.Y += float64(s.eye(e)) - float64(float32(0.3))
-	var v geom.Vec3
-	if around {
-		v = s.scattered()
-	} else {
-		const speed, strew = 0.3, 0.02
-		yaw, pitch := float64(e.Body.Rot.Yaw)*math.Pi/180, float64(e.Body.Rot.Pitch)*math.Pi/180
-		angle, off := s.rand.Float64()*2*math.Pi, strew*s.rand.Float64()
-		v = geom.Vec3{
-			X: -math.Sin(yaw)*math.Cos(pitch)*speed + math.Cos(angle)*off,
-			Y: -math.Sin(pitch)*speed + 0.1 + (s.rand.Float64()-s.rand.Float64())*0.1,
-			Z: math.Cos(yaw)*math.Cos(pitch)*speed + math.Sin(angle)*off,
-		}
-	}
-	return s.newItem(at, v, st, throwDelay)
+	return at
 }
 
+// throwItem makes the item that somebody throws the way it looks.
+func (s *Entities) throwItem(e *entity.Entity, st item.Stack) *entity.Entity {
+	const speed, strew = 0.3, 0.02
+	yaw, pitch := float64(e.Body.Rot.Yaw)*math.Pi/180, float64(e.Body.Rot.Pitch)*math.Pi/180
+	angle, off := s.rand.Float64()*2*math.Pi, strew*s.rand.Float64()
+	return s.newItem(s.mouth(e), geom.Vec3{
+		X: -math.Sin(yaw)*math.Cos(pitch)*speed + math.Cos(angle)*off,
+		Y: -math.Sin(pitch)*speed + 0.1 + (s.rand.Float64()-s.rand.Float64())*0.1,
+		Z: math.Cos(yaw)*math.Cos(pitch)*speed + math.Sin(angle)*off,
+	}, st, throwDelay)
+}
+
+// scattered is the speed of what falls anywhere next to a body.
 func (s *Entities) scattered() geom.Vec3 {
 	speed, angle := s.rand.Float64()*0.5, s.rand.Float64()*2*math.Pi
 	return geom.Vec3{X: -math.Sin(angle) * speed, Y: float64(float32(0.2)), Z: math.Cos(angle) * speed}
@@ -303,7 +306,7 @@ func (s *Entities) Throw(p *Player, st item.Stack) bool {
 	if st.Count <= 0 {
 		return false
 	}
-	e := s.throwItem(p.Entity, st, false)
+	e := s.throwItem(p.Entity, st)
 	e.Logic.(*Item).Thrower = p.UUID
 	if !s.env.Listener.Dropping(p, e) || !alive(p.Entity) {
 		return false

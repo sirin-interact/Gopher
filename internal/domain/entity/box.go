@@ -66,7 +66,8 @@ func blockAt(p geom.Vec3) geom.BlockPos {
 	return geom.BlockPos{X: floor(p.X), Y: floor(p.Y), Z: floor(p.Z)}
 }
 
-// ChunkAt returns the chunk that p lies in.
+// ChunkAt returns the chunk that p lies in, or the outermost one in that direction.
 func ChunkAt(p geom.Vec3) geom.ChunkPos {
-	return geom.ChunkPos{X: int32(math.Floor(p.X / 16)), Z: int32(math.Floor(p.Z / 16))}
+	index := func(v float64) int32 { return int32(min(max(math.Floor(v/16), math.MinInt32), math.MaxInt32)) }
+	return geom.ChunkPos{X: index(p.X), Z: index(p.Z)}
 }
