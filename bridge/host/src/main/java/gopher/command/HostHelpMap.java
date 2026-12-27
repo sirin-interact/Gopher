@@ -1,0 +1,90 @@
+package gopher.command;
+
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandMap;
+import org.bukkit.command.PluginCommand;
+import org.bukkit.command.PluginIdentifiableCommand;
+import org.bukkit.help.GenericCommandHelpTopic;
+import org.bukkit.help.HelpMap;
+import org.bukkit.help.HelpTopic;
+import org.bukkit.help.HelpTopicComparator;
+import org.bukkit.help.HelpTopicFactory;
+import org.bukkit.help.IndexHelpTopic;
+
+/** Topics behind /help: one per command, one per plugin and an index over everything. */
+public abstract class HostHelpMap implements HelpMap {
+    private final Map<String, HelpTopic> topics = new TreeMap<>(HelpTopicComparator.topicNameComparatorInstance());
+    private final Map<Class<?>, HelpTopicFactory<Command>> factories = new HashMap<>();
+
+    @Override
+    public synchronized HelpTopic getHelpTopic(String name) {
+        return topics.get(name);
+    }
+
+    @Override
+    public synchronized Collection<HelpTopic> getHelpTopics() {
+        return List.copyOf(topics.values());
+    }
+
+    @Override
+    public synchronized void addTopic(HelpTopic topic) {
+        topics.putIfAbsent(topic.getName(), topic);
+    }
+
+    @Override
+    public synchronized void clear() {
+        topics.clear();
+    }
+
+    @Override
+    public List<String> getIgnoredPlugins() {
+        return List.of();
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public synchronized void registerHelpTopicFactory(Class<?> commandClass, HelpTopicFactory<?> factory) {
+        factories.put(commandClass, (HelpTopicFactory<Command>) factory);
+    }
+
+    /** Adds what the command map offers. Topics that plugins added themselves stay. */
+    synchronized void index(CommandMap commands) {
+        Map<String, Collection<HelpTopic>> byPlugin = new TreeMap<>();
+        for (Command command : commands.getKnownCommands().values()) {
+            HelpTopic topic = topicOf(command);
+            if (topic == null) {
+                continue;
+            }
+            topics.putIfAbsent(topic.getName(), topic);
+            if (command instanceof PluginIdentifiableCommand owned && owned.getPlugin() != null) {
+                byPlugin.computeIfAbsent(owned.getPlugin().getName(), ignored -> newTopicSet()).add(topic);
+            }
+        }
+        byPlugin.forEach((plugin, own) -> topics.putIfAbsent(plugin, new IndexHelpTopic(
+                plugin, "All commands for " + plugin, null, own, "Below is a list of all " + plugin + " commands:")));
+        Collection<HelpTopic> all = newTopicSet();
+        all.addAll(topics.values());
+        topics.put("", new IndexHelpTopic("Index", null, null, all, "Use /help [n] to get page n of help."));
+    }
+
+    private static Collection<HelpTopic> newTopicSet() {
+        return new TreeSet<>(HelpTopicComparator.helpTopicComparatorInstance());
+    }
+
+    private HelpTopic topicOf(Command command) {
+        for (Map.Entry<Class<?>, HelpTopicFactory<Command>> entry : factories.entrySet()) {
+            boolean matches = entry.getKey().isInstance(command) || command instanceof PluginCommand own
+                    && entry.getKey().isInstance(own.getExecutor());
+            if (matches) {
+                return entry.getValue().createTopic(command);
+            }
+        }
+        return new GenericCommandHelpTopic(command);
+    }
+}
