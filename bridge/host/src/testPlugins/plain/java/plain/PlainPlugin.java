@@ -78,9 +78,11 @@ public final class PlainPlugin extends JavaPlugin implements Listener {
 
     private static String commandMapField() {
         try {
-            Field field = Bukkit.getServer().getClass().getDeclaredField("commandMap");
+            Class<?> server = Bukkit.getServer().getClass();
+            Field field = server.getDeclaredField("commandMap");
             field.setAccessible(true);
-            return field.get(Bukkit.getServer()).getClass().getSimpleName();
+            boolean same = field.get(Bukkit.getServer()) == server.getDeclaredMethod("getCommandMap").invoke(Bukkit.getServer());
+            return field.get(Bukkit.getServer()).getClass().getSimpleName() + " " + same;
         } catch (ReflectiveOperationException e) {
             return e.toString();
         }

@@ -109,7 +109,7 @@ class HostTest {
                 () -> assertEquals(List.of("PlainPlugin"), run.checks("provider")),
                 () -> assertEquals(List.of("kept"), run.checks("resolved")),
                 () -> assertEquals(List.of("[]"), run.checks("broken serializers")),
-                () -> assertEquals(List.of("SimpleCommandMap"), run.checks("commandMap")),
+                () -> assertEquals(List.of("SimpleCommandMap true"), run.checks("commandMap")),
                 () -> assertEquals(List.of("PlainPlugin", "PaperPlugin"), run.checks("enabled")),
                 () -> assertEquals(List.of("ServerLoadEvent STARTUP"), run.checks("event")),
                 () -> assertEquals(List.of("PaperPlugin"), run.checks("bootstrap")),
@@ -146,7 +146,7 @@ class HostTest {
         HostRun run = HostRun.start(version, folder, "plugins", script().toString());
         assertAll(
                 () -> assertEquals(0, run.exitCode(), run::toString),
-                () -> assertEquals(List.of("34/34"), run.checks("old"), run::toString));
+                () -> assertEquals(List.of("38/38"), run.checks("old"), run::toString));
     }
 
     @ParameterizedTest

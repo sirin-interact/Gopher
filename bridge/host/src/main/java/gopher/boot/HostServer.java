@@ -113,16 +113,20 @@ public abstract class HostServer implements Server {
         currentTick = (int) tick;
     }
 
-    /** Skript and others look this method up on the server class. */
     public void syncCommands() {
         commands.treeChanged();
     }
 
+    /** Methods that plugins look up on the very class of the server. */
     public static final class Traits {
         private Traits() {}
 
         public static void syncCommands(HostServer self) {
             self.commands.treeChanged();
+        }
+
+        public static CommandMap getCommandMap(HostServer self) {
+            return self.field$commandMap();
         }
     }
 
