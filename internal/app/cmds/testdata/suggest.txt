@@ -1,0 +1,263 @@
+xyz	-1
+/g	-1
+gamemode	-1
+gamemode 	9	adventure	creative	spectator	survival
+gamemode c	9	creative
+gamemode creative 	18	@a	@e	@n	@p	@r	@s	alex_1	Alice	Bob
+gamemode creative A	18	alex_1	Alice
+gamemode creative a	18	alex_1	Alice
+gamemode creative @	18	@a	@e	@n	@p	@r	@s
+gamemode creative @a	20	[
+gamemode creative @a[	21	advancements=	distance=	dx=	dy=	dz=	gamemode=	level=	limit=	name=	nbt=	predicate=	scores=	sort=	tag=	team=	type=	x=	x_rotation=	y=	y_rotation=	z=
+gamemode creative @a[g	21	gamemode=
+gamemode creative @a[gamemode	21	gamemode=
+gamemode creative @a[gamemode=	30	!adventure	!creative	!spectator	!survival	adventure	creative	spectator	survival
+gamemode creative @a[gamemode=!	30	!adventure	!creative	!spectator	!survival
+gamemode creative @a[gamemode=s	30	spectator	survival
+gamemode creative @a[gamemode=survival	38	,	]
+gamemode creative @a[gamemode=survival,	39	advancements=	distance=	dx=	dy=	dz=	level=	limit=	name=	nbt=	predicate=	scores=	sort=	tag=	team=	type=	x=	x_rotation=	y=	y_rotation=	z=
+gamemode creative @a[gamemode=survival]	-1
+kill @e[	8	advancements=	distance=	dx=	dy=	dz=	gamemode=	level=	limit=	name=	nbt=	predicate=	scores=	sort=	tag=	team=	type=	x=	x_rotation=	y=	y_rotation=	z=
+kill @s[	8	advancements=	distance=	dx=	dy=	dz=	gamemode=	level=	name=	nbt=	predicate=	scores=	tag=	team=	type=	x=	x_rotation=	y=	y_rotation=	z=
+kill @e[type=	13	!#minecraft:undead	!minecraft:cow	!minecraft:fishing_bobber	!minecraft:lightning_bolt	!minecraft:pig	!minecraft:player	!minecraft:zombie	#minecraft:undead	minecraft:cow	minecraft:fishing_bobber	minecraft:lightning_bolt	minecraft:pig	minecraft:player	minecraft:zombie
+kill @e[type=!	13	!#minecraft:undead	!minecraft:cow	!minecraft:fishing_bobber	!minecraft:lightning_bolt	!minecraft:pig	!minecraft:player	!minecraft:zombie
+kill @e[type=#	14	,	]
+kill @e[type=co	13	minecraft:cow
+kill @e[type=!co	13	!minecraft:cow
+kill @e[type=cow	16	,	]
+kill @e[type=cow,	17	advancements=	distance=	dx=	dy=	dz=	gamemode=	level=	limit=	name=	nbt=	predicate=	scores=	sort=	tag=	team=	x=	x_rotation=	y=	y_rotation=	z=
+kill @e[sort=	13	arbitrary	furthest	nearest	random
+kill @e[sort=n	13	nearest
+kill @e[distance=	-1
+kill @e[distance=..5	20	,	]
+kill @e[limit=1	15	,	]
+kill @e[limit=1,	16	advancements=	distance=	dx=	dy=	dz=	gamemode=	level=	name=	nbt=	predicate=	scores=	sort=	tag=	team=	type=	x=	x_rotation=	y=	y_rotation=	z=
+kill @e[team=	13	,	]
+kill @e[team=r	14	,	]
+kill @e[name=	13	,	]
+kill @e[x=1	11	,	]
+kill @e[scores=	-1
+kill @e[scores={	-1
+kill @e[advancements=	-1
+kill @	5	@a	@e	@n	@p	@r	@s
+kill @e	7	[
+kill A	5	alex_1	Alice
+kill 	5	@a	@e	@n	@p	@r	@s	alex_1	Alice	Bob
+!kill 	-1
+!msg 	4	alex_1	Alice	Bob
+!msg @	-1
+tp 	3	@a	@e	@n	@p	@r	@s	alex_1	Alice	Bob	~	~ ~	~ ~ ~
+tp A	3	alex_1	Alice
+tp Alice 	-1
+tp Alice 1	9	1 ~	1 ~ ~	alex_1
+tp Alice 1 	-1
+tp Alice 1 2	-1
+tp Alice 1 2 	-1
+tp Alice 1 2 3	-1
+tp Alice 1 2 3 	-1
+tp Alice 1 2 3 f	-1
+tp Alice ~	-1
+tp Alice ~ 	-1
+tp Alice ^	-1
+tp Alice ^ 	-1
+tp Alice ~1	-1
+give Alice 	11	minecraft:air	minecraft:chest	minecraft:diamond_sword	minecraft:dirt	minecraft:oak_log	minecraft:stone
+give Alice sto	11	minecraft:stone
+give Alice minecraft:sto	11	minecraft:stone
+give Alice stone	16	[
+give Alice stone[	17	!	minecraft:custom_data=	minecraft:custom_name=	minecraft:damage=	minecraft:damage_resistant=	minecraft:damage_type=	minecraft:enchantments=	minecraft:item_name=	minecraft:lore=	minecraft:max_damage=	minecraft:max_stack_size=	minecraft:rarity=	minecraft:stored_enchantments=	minecraft:trim=	minecraft:unbreakable=
+give Alice stone[max	17	!	minecraft:max_damage=	minecraft:max_stack_size=
+give Alice stone[max_stack_size	31	=
+give Alice stone[max_stack_size=	-1
+give Alice stone[max_stack_size=5	33	,	]
+give Alice stone[max_stack_size=5,	34	!	minecraft:custom_data=	minecraft:custom_name=	minecraft:damage=	minecraft:damage_resistant=	minecraft:damage_type=	minecraft:enchantments=	minecraft:item_name=	minecraft:lore=	minecraft:max_damage=	minecraft:max_stack_size=	minecraft:rarity=	minecraft:stored_enchantments=	minecraft:trim=	minecraft:unbreakable=
+give Alice stone[!	18	minecraft:custom_data	minecraft:custom_name	minecraft:damage	minecraft:damage_resistant	minecraft:damage_type	minecraft:enchantments	minecraft:item_name	minecraft:lore	minecraft:max_damage	minecraft:max_stack_size	minecraft:rarity	minecraft:stored_enchantments	minecraft:trim	minecraft:unbreakable
+give Alice stone 	-1
+give Alice stone 1	-1
+clear Alice 	12	#	*	minecraft:air	minecraft:chest	minecraft:diamond_sword	minecraft:dirt	minecraft:oak_log	minecraft:stone
+clear Alice sto	12	minecraft:stone
+clear Alice #lo	13	minecraft:logs
+clear Alice *	13	[
+clear Alice stone[	18	!	]	minecraft:count	minecraft:custom_data	minecraft:custom_name	minecraft:damage	minecraft:damage_resistant	minecraft:damage_type	minecraft:enchantments	minecraft:item_name	minecraft:lore	minecraft:max_damage	minecraft:max_stack_size	minecraft:rarity	minecraft:stored_enchantments	minecraft:trim	minecraft:unbreakable
+time 	5	add	of	pause	query	rate	resume	set
+time query day 	15	repetition
+time of 	8	minecraft:overworld	minecraft:the_end
+time of o	8	minecraft:overworld
+weather rain 	-1
+weather rain 5	14	d	s	t
+gamerule keep	9	keep_inventory
+gamerule keep_inventory 	24	false	true
+gamerule keep_inventory t	24	true
+gamerule random_tick_speed 	-1
+setblock 	9	~	~ ~	~ ~ ~
+setblock 1	9	1 ~	1 ~ ~
+setblock 1 2 3 	15	minecraft:air	minecraft:chest	minecraft:dirt	minecraft:oak_log	minecraft:stone
+setblock 1 2 3 oak_lo	15	minecraft:oak_log
+setblock 1 2 3 oak_log	22	[
+setblock 1 2 3 oak_log[	23	]	axis=
+setblock 1 2 3 oak_log[a	23	axis=
+setblock 1 2 3 oak_log[axis	27	=
+setblock 1 2 3 oak_log[axis=	28	x	y	z
+setblock 1 2 3 oak_log[axis=x	29	]
+setblock 1 2 3 oak_log[axis=x]	-1
+setblock 1 2 3 chest	20	[	{
+setblock 1 2 3 chest[type=single	32	,	]
+setblock 1 2 3 chest[type=single,	33	facing=	waterlogged=
+setblock 1 2 3 stone 	21	destroy	keep	replace	strict
+setblock 1 2 3 stone[	21	]
+setblock 1 2 3 #lo	-1
+fill 0 0 0 1 1 1 stone 	23	destroy	hollow	keep	outline	replace	strict
+fill 0 0 0 1 1 1 stone replace 	31	#minecraft:air	#minecraft:dirt	#minecraft:logs	minecraft:air	minecraft:chest	minecraft:dirt	minecraft:oak_log	minecraft:stone
+fill 0 0 0 1 1 1 stone replace #lo	31	#minecraft:logs
+fill 0 0 0 1 1 1 stone replace #logs	36	[
+fill 0 0 0 1 1 1 stone replace #logs[	37	]	axis=
+fill 0 0 0 1 1 1 stone replace #logs[a	37	axis=
+fill 0 0 0 1 1 1 stone replace dirt 	36	destroy	hollow	outline	strict
+summon 	7	minecraft:cow	minecraft:lightning_bolt	minecraft:pig	minecraft:zombie
+summon co	7	minecraft:cow
+summon minecraft:co	7	minecraft:cow
+summon cow 	11	~	~ ~	~ ~ ~
+summon cow ~ ~ ~ 	-1
+effect 	7	clear	give
+effect give 	12	@a	@e	@n	@p	@r	@s	alex_1	Alice	Bob
+effect give Alice 	18	minecraft:instant_health	minecraft:slowness	minecraft:speed
+effect give Alice sp	18	minecraft:speed
+effect give Alice #	-1
+effect give Alice speed 	24	infinite
+effect give Alice speed 1 	-1
+effect give Alice speed 1 1 	28	false	true
+effect clear Alice 	19	minecraft:instant_health	minecraft:slowness	minecraft:speed
+enchant Alice sh	14	minecraft:sharpness
+enchant Alice #	-1
+xp 	3	add	query	set
+xp add 	7	@a	@e	@n	@p	@r	@s	alex_1	Alice	Bob
+xp add Alice 5 	15	levels	points
+experience a	11	add
+help 	-1
+help g	-1
+ban 	4	@a	@e	@n	@p	@r	@s	alex_1	Alice	Bob
+ban A	4	alex_1	Alice
+ban @	4	@a	@e	@n	@p	@r	@s
+ban-ip 	-1
+worldborder 	12	add	center	damage	get	set	warning
+worldborder center 	19	~	~ ~
+worldborder center ~	19	~ ~
+worldborder add 5 	-1
+say 	-1
+say hi @	-1
+say @	-1
+msg Alice hi @e[ty	-1
+difficulty 	11	easy	hard	normal	peaceful
+banlist 	8	ips	players
+kill "Al	-1
+kill "Alice	-1
+gamemode creative "A	-1
+teleport Alice	-1
+tp Alice B	9	Bob
+kill @e[type=minecraft:co	13	minecraft:cow
+kill @e[type=#und	17	,	]
+kill @e[tag=	12	,	]
+kill @e[nbt=	-1
+kill @e[predicate=	18	,	]
+kill @e[ 	9	advancements=	distance=	dx=	dy=	dz=	gamemode=	level=	limit=	name=	nbt=	predicate=	scores=	sort=	tag=	team=	type=	x=	x_rotation=	y=	y_rotation=	z=
+kill @e[ type	9	type=
+kill @e[type= 	14	!#minecraft:undead	!minecraft:cow	!minecraft:fishing_bobber	!minecraft:lightning_bolt	!minecraft:pig	!minecraft:player	!minecraft:zombie	#minecraft:undead	minecraft:cow	minecraft:fishing_bobber	minecraft:lightning_bolt	minecraft:pig	minecraft:player	minecraft:zombie
+kill @e[type=cow ,	18	advancements=	distance=	dx=	dy=	dz=	gamemode=	level=	limit=	name=	nbt=	predicate=	scores=	sort=	tag=	team=	x=	x_rotation=	y=	y_rotation=	z=
+spawnpoint Alice ~ ~ ~ 	-1
+summon mi	7	minecraft:cow	minecraft:lightning_bolt	minecraft:pig	minecraft:zombie
+summon cow 1 	11	1 ~	1 ~ ~
+setblock 1 	9	1 ~	1 ~ ~
+setblock 1 2	9	1 2 ~
+setblock 1 2 	9	1 2 ~
+setblock ~	9	~ ~	~ ~ ~
+setblock ~ 	9	~ ~	~ ~ ~
+setblock ^	9	^ ^	^ ^ ^
+setblock ^ ^ 	9	^ ^ ^
+setblock x	-1
+setblock 1.5	-1
+worldborder center 1	19	1 ~
+worldborder center 1 	19	1 ~
+worldborder center ^	19	^ ^
+kill @e[type=!cow,type=	23	!#minecraft:undead	!minecraft:cow	!minecraft:fishing_bobber	!minecraft:lightning_bolt	!minecraft:pig	!minecraft:player	!minecraft:zombie	#minecraft:undead
+kill @e[type=!cow,type=co	-1
+kill @e[type=!cow,type=!co	23	!minecraft:cow
+kill @e[type=!cow,	18	advancements=	distance=	dx=	dy=	dz=	gamemode=	level=	limit=	name=	nbt=	predicate=	scores=	sort=	tag=	team=	type=	x=	x_rotation=	y=	y_rotation=	z=
+kill @e[gamemode=!creative,gamemode=	36	!adventure	!creative	!spectator	!survival
+kill @e[gamemode=!c	17	!creative
+kill @e[team=!red,	18	advancements=	distance=	dx=	dy=	dz=	gamemode=	level=	limit=	name=	nbt=	predicate=	scores=	sort=	tag=	team=	type=	x=	x_rotation=	y=	y_rotation=	z=
+kill @e[name=!x,	16	advancements=	distance=	dx=	dy=	dz=	gamemode=	level=	limit=	name=	nbt=	predicate=	scores=	sort=	tag=	team=	type=	x=	x_rotation=	y=	y_rotation=	z=
+kill @e[na	8	name=
+kill @e[NA	8	name=
+kill @e[s	8	scores=	sort=
+kill @e[sort=x	-1
+kill @e[limit=	-1
+kill @e[limit=x	-1
+kill @e[type=cow 	17	,	]
+kill @s	7	[
+kill @x	5	@a	@e	@n	@p	@r	@s
+kill @e[type=cow]	-1
+kill Bo	5	Bob
+kill bo	5	Bob
+kill x	-1
+kill 1	5	alex_1
+give Alice stone[damage	23	=
+give Alice stone[damage=	-1
+give Alice stone[damage=1	25	,	]
+give Alice stone[damage=1,dam	26	!	minecraft:damage=	minecraft:damage_resistant=	minecraft:damage_type=	minecraft:max_damage=
+give Alice stone[damage=1,max_st	26	!	minecraft:max_stack_size=
+give Alice stone[!dam	18	minecraft:damage	minecraft:damage_resistant	minecraft:damage_type	minecraft:max_damage
+give Alice stone[!damage	24	,	]
+give Alice stone[!damage,	25	!	minecraft:custom_data=	minecraft:custom_name=	minecraft:damage=	minecraft:damage_resistant=	minecraft:damage_type=	minecraft:enchantments=	minecraft:item_name=	minecraft:lore=	minecraft:max_damage=	minecraft:max_stack_size=	minecraft:rarity=	minecraft:stored_enchantments=	minecraft:trim=	minecraft:unbreakable=
+give Alice minecraft:diamond_sw	11	minecraft:diamond_sword
+give Alice diamond_sword	24	[
+clear Alice stone	17	[
+clear Alice stone[max_st	18	minecraft:max_stack_size
+clear Alice stone[max_stack_size	32	,	=	]	|	~
+clear Alice stone[max_stack_size=	-1
+clear Alice stone[max_stack_size=5	34	,	]	|
+clear Alice stone[max_stack_size=5,	35	!	minecraft:count	minecraft:custom_data	minecraft:custom_name	minecraft:damage	minecraft:damage_resistant	minecraft:damage_type	minecraft:enchantments	minecraft:item_name	minecraft:lore	minecraft:max_damage	minecraft:max_stack_size	minecraft:rarity	minecraft:stored_enchantments	minecraft:trim	minecraft:unbreakable
+clear Alice stone[!	19	minecraft:count	minecraft:custom_data	minecraft:custom_name	minecraft:damage	minecraft:damage_resistant	minecraft:damage_type	minecraft:enchantments	minecraft:item_name	minecraft:lore	minecraft:max_damage	minecraft:max_stack_size	minecraft:rarity	minecraft:stored_enchantments	minecraft:trim	minecraft:unbreakable
+clear Alice stone[!max_st	19	minecraft:max_stack_size
+clear Alice stone[max_stack_size=5|	35	!	minecraft:count	minecraft:custom_data	minecraft:custom_name	minecraft:damage	minecraft:damage_resistant	minecraft:damage_type	minecraft:enchantments	minecraft:item_name	minecraft:lore	minecraft:max_damage	minecraft:max_stack_size	minecraft:rarity	minecraft:stored_enchantments	minecraft:trim	minecraft:unbreakable
+clear Alice stone[dam	18	minecraft:damage	minecraft:damage_resistant	minecraft:damage_type	minecraft:max_damage
+clear Alice stone[damage	24	,	=	]	|	~
+clear Alice stone[max_stack_size=5]	-1
+clear Alice #	13	minecraft:dirt	minecraft:enchantable/sharp_weapon	minecraft:logs
+clear Alice #logs	17	[
+clear Alice d	12	minecraft:diamond_sword	minecraft:dirt
+clear Alice *[	14	!	]	minecraft:count	minecraft:custom_data	minecraft:custom_name	minecraft:damage	minecraft:damage_resistant	minecraft:damage_type	minecraft:enchantments	minecraft:item_name	minecraft:lore	minecraft:max_damage	minecraft:max_stack_size	minecraft:rarity	minecraft:stored_enchantments	minecraft:trim	minecraft:unbreakable
+fill 0 0 0 1 1 1 stone replace #logs[axis	37	axis=
+fill 0 0 0 1 1 1 stone replace #logs[axis=x]	-1
+fill 0 0 0 1 1 1 stone replace oak_log	38	[
+fill 0 0 0 1 1 1 stone replace #	31	#minecraft:air	#minecraft:dirt	#minecraft:logs
+fill 0 0 0 1 1 1 st	17	minecraft:stone
+setblock 1 2 3 chest[	21	]	facing=	type=	waterlogged=
+setblock 1 2 3 chest[facing=	28	east	north	south	west
+setblock 1 2 3 chest[facing=east	32	,	]
+setblock 1 2 3 chest[facing=east]	33	{
+setblock 1 2 3 chest{	-1
+setblock 1 2 3 oak_log[axis =	29	x	y	z
+setblock 1 2 3 oak_log[ 	24	]	axis=
+setblock 1 2 3 minecraft:oak_log	32	[
+tp Alice 1 2 3 facing 	-1
+teleport Alice 1 2 3 facing 	-1
+teleport 1 2 	-1
+effect give Alice speed i	24	infinite
+effect give Alice speed infinite 	-1
+weather 	8	clear	rain	thunder
+weather c	8	clear
+weather rain 5s	-1
+weather rain 1.	15	d	s	t
+time add 	-1
+time add 5	10	d	s	t
+time rate 	-1
+time of overworld 	18	add	pause	query	rate	resume	set
+whitelist 	10	add	list	off	on	reload	remove
+whitelist a	10	add
+save-all 	9	flush
+gamerule minecraft:keep	9	minecraft:keep_inventory
+gamerule inventory	-1
+spawnpoint Alice 	17	~	~ ~	~ ~ ~
+help x	-1
+enchant Alice 	14	minecraft:binding_curse	minecraft:sharpness	minecraft:smite
+xp set Alice 5 l	15	levels
