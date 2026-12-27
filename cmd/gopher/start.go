@@ -48,9 +48,10 @@ func start(line cli.Line) int {
 
 func exitCode(ctx context.Context, err error, logger log.Logger) int {
 	switch {
+	case err == nil:
 	case ctx.Err() != nil:
 		logger.Infof("Stopped before the server was ready")
-	case err != nil:
+	default:
 		logger.Errorf("The server could not start: %v", err)
 		return exitFailed
 	}
