@@ -266,10 +266,12 @@ func TestMessagesForTheGame(t *testing.T) {
 	if len(got) != 4 {
 		t.Errorf("got %v after the end of the session", got)
 	}
-	c = r.ready("Alex")
-	c.push(in.Use{Seq: -5})
-	if r.step(); !c.Gone() {
-		t.Error("a negative sequence is fine")
+	for _, m := range []in.Message{in.Use{Seq: -5}, in.Use{Seq: -1}, in.UseOn{Seq: -1}, in.Dig{Action: in.AbortDig, Seq: -1}} {
+		c = r.ready("Alex")
+		c.push(m)
+		if r.step(); c.ended() != "disconnect.packetError" {
+			t.Errorf("%+v is fine", m)
+		}
 	}
 }
 

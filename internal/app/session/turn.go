@@ -89,42 +89,44 @@ func (p *Player) handle(m in.Message) {
 		p.command(m.Line)
 	case in.Dig:
 		if m.Action <= in.FinishDig {
-			p.interact(m, m.Seq)
+			p.change(m, m.Seq)
 		} else {
-			p.interact(m, noSequence)
+			p.interact(m)
 		}
 	case in.UseOn:
-		p.interact(m, m.Seq)
+		p.change(m, m.Seq)
 	case in.Use:
-		p.interact(m, m.Seq)
+		p.change(m, m.Seq)
 	case in.Attack, in.Interact, in.Swing, in.Command:
-		p.interact(m, noSequence)
+		p.interact(m)
 	case in.VehicleMove:
 		if !finite(m.Pos.X, m.Pos.Y, m.Pos.Z, float64(m.Rot.Yaw), float64(m.Rot.Pitch)) {
 			p.fault("multiplayer.disconnect.invalid_vehicle_movement")
 		} else if p.walk.pending == 0 {
-			p.interact(m, noSequence)
+			p.interact(m)
 		}
 	default:
 		p.pass(m)
 	}
 }
 
-const noSequence = -1
+// interact passes on what a client can do only when it shows the world.
+func (p *Player) interact(m in.Message) {
+	if p.walk.loaded {
+		p.pass(m)
+	}
+}
 
-// interact passes on what a client can do only when it shows the world, and confirms the block changes it expects.
-func (p *Player) interact(m in.Message, sequence int32) {
-	switch m.(type) {
-	case in.Dig, in.UseOn, in.Use:
-		if sequence < noSequence {
-			p.fault("disconnect.packetError")
-			return
-		}
+// change is for what a client shows at once, although the server may decide otherwise. It keeps that until it gets a confirmation.
+func (p *Player) change(m in.Message, sequence int32) {
+	if sequence < 0 {
+		p.fault("disconnect.packetError")
+		return
 	}
 	if !p.walk.loaded {
 		return
 	}
-	if p.pass(m); !p.gone && sequence >= 0 {
+	if p.pass(m); !p.gone {
 		p.viewer.Acknowledge(sequence)
 	}
 }
