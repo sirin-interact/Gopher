@@ -166,7 +166,7 @@ func (s *Screen) BrewingStand(st Station, b *Brewing) *Window {
 			return w.to(slotAt(brewFuel), slotAt(brewReagent))
 		case s.book.Reagent(x):
 			return w.to(slotAt(brewReagent))
-		case s.book.Bottle(x) && x.Count == 1:
+		case s.book.Bottle(x):
 			return w.to(inventory.Range{Last: bottles})
 		}
 		return w.to(w.otherRow(at))

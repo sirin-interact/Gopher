@@ -143,13 +143,16 @@ func (b *Book) addBrewing() {
 			b.brews[r.Reagent] = append(b.brews[r.Reagent], row)
 		}
 	}
-	bottles := Ingredient{}
-	if id := b.Items.Item("minecraft:glass_bottle"); id != registry.None {
-		bottles = append(bottles, id)
+	bottles, tagged := b.Items.Entries(itemRegistry, "#brewing_potion_inputs")
+	if !tagged {
+		bottles, _ = b.Items.Entries(itemRegistry, "glass_bottle")
 	}
+	bottles = slices.Clone(bottles)
 	for _, rows := range b.brews {
 		for _, r := range rows {
-			bottles = append(bottles, r.input, r.output.Item)
+			if bottles = append(bottles, r.input); !tagged {
+				bottles = append(bottles, r.output.Item)
+			}
 		}
 	}
 	b.bottles = union([]Ingredient{bottles})
