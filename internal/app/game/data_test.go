@@ -1,6 +1,8 @@
 package game
 
 import (
+	"maps"
+
 	"github.com/sirin-interact/gopher/internal/domain/entity/entitytest"
 	"github.com/sirin-interact/gopher/internal/domain/item/itemtest"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -71,9 +73,10 @@ func testData() *registry.Data {
 	d.States[block("minecraft:glass").Default].Hardness = -1
 	d.Sounds = []registry.BlockSound{{Volume: 1, Pitch: 1, Break: registry.None, Step: registry.None, Hit: registry.None, Fall: registry.None}}
 	d.LevelEvents = map[string]registry.LevelEvent{"PARTICLES_AND_SOUND_DESTROY_BLOCK": {Number: 2001}}
-	d.EntityEvents = map[string]registry.EntityEvent{"REDUCED_DEBUG_INFO": {Number: 22}, "FULL_DEBUG_INFO": {Number: 23}}
-	for i, level := range []string{"ALL", "MODERATORS", "GAMEMASTERS", "ADMINS", "OWNERS"} {
-		d.EntityEvents["PERMISSION_LEVEL_"+level] = registry.EntityEvent{Number: int8(24 + i)}
+	d.EntityEvents = maps.Clone(d.EntityEvents)
+	for i, name := range []string{"REDUCED_DEBUG_INFO", "FULL_DEBUG_INFO", "PERMISSION_LEVEL_ALL", "PERMISSION_LEVEL_MODERATORS", "PERMISSION_LEVEL_GAMEMASTERS",
+		"PERMISSION_LEVEL_ADMINS", "PERMISSION_LEVEL_OWNERS"} {
+		d.EntityEvents[name] = registry.EntityEvent{Number: int8(22 + i)}
 	}
 	d.Enums["MobCategory"] = []string{"creature"}
 	for i := range d.Entities {

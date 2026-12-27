@@ -199,25 +199,21 @@ func (s *levels) complain(err error) {
 	}
 }
 
-// worlds is the chunk service that also chooses where a new world begins.
+// worlds is the chunk service that also keeps the spawn loaded.
 type worlds struct {
 	*chunks.Service
 	game *Game
 }
 
 func (w worlds) Open(ctx context.Context, info *port.LevelInfo) error {
+	begun, known := info.Raw.Bool("initialized")
 	if err := w.Service.Open(ctx, info); err != nil {
 		return err
 	}
 	g := w.game
-	l := g.lands[0].level
-	if begun, _ := info.Raw.Bool("initialized"); !begun {
-		if c := l.Blocks.Column(info.Spawn.Chunk()); c != nil {
-			info.Spawn.Y = c.Height(world.MotionBlocking, info.Spawn.X, info.Spawn.Z)
-		}
-		info.Raw.PutBool("initialized", true)
+	g.spawn = g.chunks.Ticket(g.main().level, info.Spawn.Chunk(), spawnView, -1)
+	if known && !begun {
 		g.levels.saveLater(g.levels.complain)
 	}
-	g.spawn = g.chunks.Ticket(l, info.Spawn.Chunk(), spawnView, -1)
 	return nil
 }

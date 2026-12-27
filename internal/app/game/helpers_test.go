@@ -124,7 +124,7 @@ func (c *chunkStore) Load(_ context.Context, d *world.Dimension, p geom.ChunkPos
 func newDisk(data *registry.Data) *disk {
 	d := &disk{data: data, lists: session.Access{Ops: &fake.Access{}, Whitelist: &fake.Access{}, Bans: &fake.Access{}, AddressBans: &fake.Access{}}}
 	d.chunks.images, d.chunks.mobs = map[geom.ChunkPos]*world.Image{}, map[geom.ChunkPos][]*nbt.Compound{}
-	d.levels.Info = port.LevelInfo{Raw: nbt.NewCompound(), Spawn: geom.BlockPos{X: 8, Y: 0, Z: 8}, Dimensions: []*world.Dimension{d.dimension(overworld), d.dimension("minecraft:the_nether")}}
+	d.levels.Info = port.LevelInfo{Raw: nbt.NewCompound().PutBool("initialized", false), Spawn: geom.BlockPos{X: 8, Y: 0, Z: 8}, Dimensions: []*world.Dimension{d.dimension(overworld), d.dimension("minecraft:the_nether")}}
 	if _, err := d.levels.Open(context.Background()); err != nil {
 		panic(err)
 	}

@@ -220,8 +220,11 @@ func (g *Game) handle() {
 	on(g, func(p *person, m in.Abilities) { g.entities.SetFlying(p.body, m.Flying) })
 	on(g, func(p *person, m in.Input) { g.entities.SetSneaking(p.body, m.Flags&keyboardDown != 0) })
 	on(g, func(p *person, m in.Command) {
-		if m.Action == in.StartSprint || m.Action == in.StopSprint {
+		switch m.Action {
+		case in.StartSprint, in.StopSprint:
 			g.entities.SetSprinting(p.body, m.Action == in.StartSprint)
+		case in.StartGliding:
+			g.entities.SetGliding(p.body, true)
 		}
 	})
 	on(g, func(p *person, m in.Swing) {
