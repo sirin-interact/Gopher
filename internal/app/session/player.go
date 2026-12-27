@@ -117,10 +117,8 @@ const (
 
 // Game events of out.Event.
 const (
-	changeMode     = 3
-	waitForChunks  = 13
-	firstOpStatus  = 24 // entity status for operator level 0
-	highestOpLevel = 4
+	changeMode    = 3
+	waitForChunks = 13
 )
 
 var (

@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/platform/buf"
 )
 
@@ -117,7 +118,9 @@ func (s *Service) greetings() []*buf.Frame {
 func (p *Player) personal(spawn *out.Spawn) { spawn.Mode, spawn.Previous = p.mode, p.previous }
 
 func (p *Player) sendRights() {
-	p.viewer.Send(&out.EntityStatus{ID: int32(p.body.ID), Code: int8(firstOpStatus + min(p.op, highestOpLevel))})
+	if rank := p.s.ranks[min(max(p.op, 0), len(p.s.ranks)-1)]; rank != (registry.EntityEvent{}) {
+		p.viewer.Send(&out.EntityStatus{ID: int32(p.body.ID), Code: rank})
+	}
 	if tree := p.s.opt.Commands.Tree(p); tree != nil {
 		p.viewer.Send(tree)
 	}

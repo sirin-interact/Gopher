@@ -153,6 +153,7 @@ type Service struct {
 	settings atomic.Pointer[Settings]
 	strict   bool // clients report the end of their ticks and move at most once in each
 	settled  bool // clients say where a teleport left them
+	ranks    [len(rankEvents)]registry.EntityEvent
 
 	gate   gate
 	passes passes
@@ -178,6 +179,9 @@ const (
 	protocol26_4 = 779
 )
 
+// rankEvents tell a client its operator level, which is the index.
+var rankEvents = [...]string{"PERMISSION_LEVEL_ALL", "PERMISSION_LEVEL_MODERATORS", "PERMISSION_LEVEL_GAMEMASTERS", "PERMISSION_LEVEL_ADMINS", "PERMISSION_LEVEL_OWNERS"}
+
 func New(o Options) *Service {
 	s := &Service{
 		opt: o, log: o.Log, events: o.Events, byBody: map[entity.ID]*Player{}, byID: map[[16]byte]*Player{},
@@ -187,6 +191,12 @@ func New(o Options) *Service {
 	}
 	if s.events == nil {
 		s.events = NoEvents{}
+	}
+	for level, name := range rankEvents {
+		var err error
+		if s.ranks[level], err = o.Data.EntityEvent(name); err != nil {
+			s.log.Errorf("Operators cannot be told their level: %v", err)
+		}
 	}
 	s.settings.Store(o.Settings.completed())
 	s.online.Store(&[]*Player{})

@@ -92,9 +92,13 @@ func testData() *registry.Data {
 			playerType: {Key: "minecraft:player", TrackRange: 32, Interval: 2},
 			cowType:    {Key: "minecraft:cow", TrackRange: 10, Interval: 3},
 		},
-		Reg: map[key.Key]*registry.Registry{"minecraft:chat_type": {ByKey: map[key.Key]registry.ID{"minecraft:chat": 3}}},
+		EntityEvents: map[string]registry.EntityEvent{},
+		Reg:          map[key.Key]*registry.Registry{"minecraft:chat_type": {ByKey: map[key.Key]registry.ID{"minecraft:chat": 3}}},
 	}
 	d.States[0].Flags = registry.Air
+	for level, name := range rankEvents {
+		d.EntityEvents[name] = registry.EntityEvent{Number: int8(24 + level)}
+	}
 	return d
 }
 

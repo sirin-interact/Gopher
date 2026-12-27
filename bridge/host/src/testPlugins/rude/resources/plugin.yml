@@ -1,0 +1,5 @@
+name: RudePlugin
+version: "1.0"
+main: rude.RudePlugin
+api-version: "1.21"
+load: STARTUP

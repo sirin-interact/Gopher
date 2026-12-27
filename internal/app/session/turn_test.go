@@ -445,7 +445,7 @@ func TestModeAndRights(t *testing.T) {
 	r.access.Ops.Put(port.Access{ID: dashed(a.profile.ID), Level: 3})
 	a.Promoted()
 	list := a.read()
-	if status := pick[*out.EntityStatus](list); len(status) != 1 || status[0].Code != 27 || len(pick[*out.Commands](list)) != 1 || !a.May(3, "x") || a.May(4, "x") {
+	if status := pick[*out.EntityStatus](list); len(status) != 1 || status[0].Code.Number != 27 || len(pick[*out.Commands](list)) != 1 || !a.May(3, "x") || a.May(4, "x") {
 		t.Errorf("got %s", kinds(list))
 	}
 }
