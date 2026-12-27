@@ -12,18 +12,19 @@ import (
 
 var slotSize = [world.Classes]int{1088, 2112, 5120, 8192, 2048, 128}
 
-// heapSlots is an arena on the Go heap.
+// heapSlots is an arena on the Go heap that notices leaks and double frees.
 type heapSlots struct {
 	mu     sync.Mutex
 	mem    []uint64
 	next   int
 	class  map[world.Ref]world.Class
+	used   map[world.Ref]bool
 	free   [world.Classes][]world.Ref
 	queued []world.Ref
 }
 
 func newSlots(size int) *heapSlots {
-	return &heapSlots{mem: make([]uint64, size/8), next: 1, class: map[world.Ref]world.Class{}}
+	return &heapSlots{mem: make([]uint64, size/8), next: 1, class: map[world.Ref]world.Class{}, used: map[world.Ref]bool{}}
 }
 
 func (h *heapSlots) Base() unsafe.Pointer { return unsafe.Pointer(&h.mem[0]) }
@@ -34,6 +35,7 @@ func (h *heapSlots) Alloc(c world.Class) (r world.Ref) {
 	if n := len(h.free[c]); n > 0 {
 		r = h.free[c][n-1]
 		h.free[c] = h.free[c][:n-1]
+		h.used[r] = true
 		return r
 	}
 	if (h.next+slotSize[c]/64)*8 > len(h.mem) {
@@ -42,13 +44,24 @@ func (h *heapSlots) Alloc(c world.Class) (r world.Ref) {
 	r = world.Ref(h.next)
 	h.next += slotSize[c] / 64
 	h.class[r] = c
+	h.used[r] = true
 	return r
 }
 
 func (h *heapSlots) Free(r world.Ref) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if !h.used[r] {
+		panic("freed a slot that is not in use")
+	}
+	delete(h.used, r)
 	h.queued = append(h.queued, r)
+}
+
+func (h *heapSlots) inUse() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.used)
 }
 
 func (h *heapSlots) Reclaim() {

@@ -251,6 +251,71 @@ func TestStaleNeighboursLoadedTogether(t *testing.T) {
 	newOracle(f.data, f.world).check(t, "both loaded")
 }
 
+// TestChunksComeAndGo mixes edits, loading, unloading, unfinished chunks and lack of memory, then loads everything and compares.
+func TestChunksComeAndGo(t *testing.T) {
+	for seed := range uint64(30) {
+		r := seeded(17, seed)
+		f := newFixture(t, testData(), -16, 1+r.Int32N(3), r.IntN(3) > 0)
+		k, g, side := NewWorker(f.rules), new(Islands), 2+r.Int32N(3)
+		mem, saved := f.slots.mem, map[geom.ChunkPos]*world.Column{}
+		load := func(p geom.ChunkPos, status world.Status) {
+			c := saved[p]
+			if c == nil {
+				c = f.world.Dim.NewColumn(p)
+				landscape(t, c, r)
+			}
+			if c.Status = status; !c.LightValid && r.IntN(2) == 0 {
+				k.Fill(c)
+			}
+			must(t, f.world.Add(c))
+			delete(saved, p)
+		}
+		unload := func(p geom.ChunkPos) {
+			c := f.world.Column(p)
+			saved[p] = copyColumn(t, f.world.Dim, c, world.NewImage(c, nil).LightValid)
+			f.world.Remove(p)
+		}
+		for range 60 {
+			p := geom.ChunkPos{X: r.Int32N(side), Z: r.Int32N(side)}
+			c := f.world.Column(p)
+			switch n := r.IntN(12); {
+			case c == nil:
+				load(p, world.Status(min(r.IntN(8), 1)))
+			case n < 2 || c.Status != world.Full:
+				unload(p)
+			case n < 8:
+				for range 1 + r.IntN(5) {
+					f.world.Set(geom.BlockPos{X: p.X*16 + r.Int32N(16), Y: r.Int32N(f.world.Dim.Height()) - 16, Z: p.Z*16 + r.Int32N(16)}, registry.State(r.IntN(kinds)))
+				}
+			case n < 9:
+				f.slots.free = [world.Classes][]world.Ref{}
+				f.slots.mem = mem[:f.slots.next*8+r.IntN(4)*slotSize[world.SlotLight]/8]
+				settle(k, g, f.world)
+				f.slots.mem = mem
+			default:
+				settle(k, g, f.world)
+				f.slots.Reclaim()
+			}
+		}
+		for x := range side {
+			for z := range side {
+				p := geom.ChunkPos{X: x, Z: z}
+				if c := f.world.Column(p); c != nil && c.Status != world.Full {
+					unload(p)
+				}
+				if f.world.Column(p) == nil {
+					load(p, world.Full)
+				}
+			}
+		}
+		settle(k, g, f.world)
+		if n := len(f.world.Changed()); n != 0 {
+			t.Fatalf("seed %d: %d columns still need light", seed, n)
+		}
+		newOracle(f.data, f.world).check(t, fmt.Sprint("seed ", seed))
+	}
+}
+
 // TestShapesAtSectionBorders covers the lowest layer of a section above one without blocks, and the lowest layer of the world.
 func TestShapesAtSectionBorders(t *testing.T) {
 	for _, y := range []int32{0, 32} {
@@ -338,6 +403,43 @@ func TestFullArena(t *testing.T) {
 	if failures == 0 {
 		t.Fatal("memory never ran out")
 	}
+}
+
+// TestFullArenaKeepsOldLight checks that an edit without memory for its light costs neither the chunk nor its neighbours the light they have.
+func TestFullArenaKeepsOldLight(t *testing.T) {
+	f := newFixture(t, testData(), 0, 4, true)
+	k, g, r := NewWorker(f.rules), new(Islands), seeded(16, 16)
+	const side = 7
+	for x := range int32(side) {
+		for z := range int32(side) {
+			addLandscape(t, f, k, r, x, z)
+		}
+	}
+	settle(k, g, f.world)
+	f.slots.Reclaim()
+	c := f.world.Column(geom.ChunkPos{X: 3, Z: 3})
+	old := world.NewImage(c, nil)
+	used := f.slots.inUse()
+	mem := f.slots.mem
+	f.slots.free = [world.Classes][]world.Ref{}
+	f.slots.mem = mem[:f.slots.next*8+2*slotSize[world.SlotLight]/8]
+	f.world.Set(geom.BlockPos{X: 56, Y: 40, Z: 56}, glowstone)
+	f.world.Set(geom.BlockPos{X: 56, Y: 63, Z: 56}, stone)
+	for range 10 {
+		settle(k, g, f.world)
+		f.slots.Reclaim()
+	}
+	if got := f.world.Changed(); !slices.Equal(got, []*world.Column{c}) || !c.LightValid || f.slots.inUse() != used {
+		t.Fatalf("%d columns need light, %d slots in use instead of %d", len(got), f.slots.inUse(), used)
+	}
+	for i := range c.Sec {
+		if *c.Levels(world.Sky, i) != *old.Levels(world.Sky, i) || *c.Levels(world.Glow, i) != *old.Levels(world.Glow, i) {
+			t.Fatalf("light of section %d is half done", i)
+		}
+	}
+	f.slots.mem = mem
+	settle(k, g, f.world)
+	newOracle(f.data, f.world).check(t, "memory is back")
 }
 
 func TestOnlyChangedSectionsAreReported(t *testing.T) {
