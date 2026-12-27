@@ -428,7 +428,7 @@ func TestBothRingsFull(t *testing.T) {
 	if n := len(h.current.Load().main.spill); n == 0 {
 		t.Fatal("the test did not fill the ring")
 	}
-	go p.send(0, ring.Header{Kind: ring.Return, ID: 1}, le(0))
+	go func() { p.send(0, ring.Header{Kind: ring.Return, ID: p.receive(0).ID}, le(0)) }()
 	h.Fire(&event.BlockBreak{})
 	if h.Err() != nil || len(h.current.Load().main.spill) != 0 {
 		t.Fatal(h.Err())
