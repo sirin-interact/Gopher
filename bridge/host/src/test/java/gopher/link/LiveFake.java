@@ -10,6 +10,7 @@ import gopher.scenario.FakeModule;
 import gopher.scenario.FakePlayer;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.command.CommandSender;
@@ -60,6 +61,9 @@ public final class LiveFake extends FakeModule implements LiveObjects {
 
     @Override
     public void entityGone(int entity, Why why, EntityInfo last) {}
+
+    @Override
+    public void opChanged(UUID player, boolean op) {}
 
     @Override
     public void done(long token, boolean ok) {}
