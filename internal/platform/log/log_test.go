@@ -162,6 +162,14 @@ func TestControlSequencesAreLeftOut(t *testing.T) {
 	}
 }
 
+func TestCleaningTakesLinearTime(t *testing.T) {
+	began := time.Now()
+	appendClean(nil, strings.Repeat("\x1b]", 1<<19))
+	if d := time.Since(began); d > 5*time.Second {
+		t.Fatalf("a message of 1 MB took %v", d)
+	}
+}
+
 func FuzzClean(f *testing.F) {
 	f.Add("§a\x1b[31mx")
 	f.Fuzz(func(t *testing.T, s string) {
@@ -353,6 +361,31 @@ func TestWriteErrorIsReportedOnce(t *testing.T) {
 	l.close()
 	if got := read(t, l.path); got != "back\n" || l.broken {
 		t.Fatalf("%q", got)
+	}
+}
+
+func TestWritingContinuesAfterAFailure(t *testing.T) {
+	c := newClock("2026-12-27 23:59:00")
+	dir := t.TempDir()
+	l := &latestFile{archive: &archive{dir: dir}, path: filepath.Join(dir, "latest.log"), now: c.read, warn: func(string, ...any) {}}
+	l.write([]byte("one\ntw")) // as a full disk leaves it
+	l.file.Close()
+	l.write([]byte("lost\n"))
+	l.write([]byte("three\n"))
+	if got := read(t, l.path); got != "one\ntw\nthree\n" {
+		t.Fatalf("%q", got)
+	}
+	l.file.Close()
+	l.write([]byte("lost\n"))
+	c.set("2026-12-28 00:01:00")
+	l.write([]byte("four\n"))
+	l.close()
+	<-l.archive.idle()
+	if got := read(t, l.path); got != "four\n" {
+		t.Fatalf("latest.log holds %q", got)
+	}
+	if got := read(t, filepath.Join(dir, "2026-12-27-1.log.gz")); got != "one\ntw\nthree\n" {
+		t.Fatalf("the archive holds %q", got)
 	}
 }
 

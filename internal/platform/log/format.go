@@ -113,11 +113,16 @@ func escapeLength(s string) int {
 		}
 		return len(s)
 	case ']':
-		if end := strings.IndexAny(s, "\a\n"); end >= 0 && s[end] == '\a' {
-			return end + 1
-		}
-		if end := strings.Index(s[1:], "\x1b\\"); end >= 0 {
-			return end + 3
+		for i := 2; i < len(s) && s[i] != '\n'; i++ {
+			if s[i] == '\a' {
+				return i + 1
+			}
+			if s[i] == '\x1b' {
+				if strings.HasPrefix(s[i:], "\x1b\\") {
+					return i + 2
+				}
+				break
+			}
 		}
 	}
 	return 2

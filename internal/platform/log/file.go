@@ -44,12 +44,31 @@ func (l *latestFile) rotateLeftover() error {
 
 func (l *latestFile) open() (err error) {
 	l.day = l.now().Format(dayLayout)
-	l.file, err = os.OpenFile(l.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if l.file, err = os.OpenFile(l.path, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o644); err != nil {
+		return err
+	}
+	if err = endLine(l.file); err != nil {
+		l.close()
+	}
+	return err
+}
+
+// endLine completes a line that a full disk or a crash cut off. It leaves alone what cannot be read back, such as a pipe.
+func endLine(f *os.File) error {
+	size, err := f.Seek(0, io.SeekEnd)
+	if err != nil || size == 0 {
+		return nil
+	}
+	var last [1]byte
+	if _, err := f.ReadAt(last[:], size-1); err != nil || last[0] == '\n' {
+		return nil
+	}
+	_, err = f.Write([]byte{'\n'})
 	return err
 }
 
 func (l *latestFile) write(lines []byte) {
-	if day := l.now().Format(dayLayout); l.file != nil && day != l.day {
+	if day := l.now().Format(dayLayout); l.day != "" && day != l.day {
 		l.rotate()
 	}
 	var err error
@@ -57,7 +76,9 @@ func (l *latestFile) write(lines []byte) {
 		err = l.open()
 	}
 	if err == nil {
-		_, err = l.file.Write(lines)
+		if _, err = l.file.Write(lines); err != nil {
+			l.close() // the next attempt opens it again
+		}
 	}
 	if err != nil && !l.broken {
 		l.warn("Cannot write the log file: %v", err)
@@ -68,7 +89,7 @@ func (l *latestFile) write(lines []byte) {
 func (l *latestFile) rotate() {
 	day := l.day
 	l.close()
-	if err := l.archive.take(l.path, day); err != nil {
+	if err := l.archive.take(l.path, day); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		l.warn("Cannot archive the log of %s: %v", day, err)
 	}
 	l.archive.compressLeftovers()
