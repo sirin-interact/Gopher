@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	mathrand "math/rand/v2"
 	"net"
 	"net/netip"
@@ -260,6 +261,18 @@ func dial(addr string) (*client, error) {
 		return nil, err
 	}
 	return newClient(conn), nil
+}
+
+// dialFrom connects like a proxy on behalf of a client with this address.
+func dialFrom(t testing.TB, n *Network, addr string) *client {
+	t.Helper()
+	c, err := dial(n.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.conn.Close() })
+	io.WriteString(c.conn, "PROXY TCP4 "+addr+" 192.0.2.1 5000 25565\r\n")
+	return c
 }
 
 func newClient(conn net.Conn) *client {

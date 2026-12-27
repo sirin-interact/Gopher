@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
 	"net"
 	"net/netip"
 	"strings"
@@ -116,6 +115,9 @@ func TestClientErrors(t *testing.T) {
 			if known := reasoned(nil); !errors.As(err, &known) || c.cause != nil && !errors.Is(err, c.cause) {
 				t.Errorf("connection ended with %v", err)
 			}
+			if len(player.messages) > 0 {
+				t.Errorf("the session got %T", <-player.messages)
+			}
 		})
 	}
 }
@@ -165,6 +167,55 @@ func TestShutdown(t *testing.T) {
 	if _, err := net.Dial("tcp", n.Addr().String()); err == nil {
 		t.Error("the port is still open")
 	}
+}
+
+func TestShutdownInAnyState(t *testing.T) {
+	const quick = 3 * time.Second
+	for name, reach := range map[string]func(*testing.T, *Network, *door, *client){
+		"PROXY header": nil,
+		"handshake":    nil,
+		"login":        func(_ *testing.T, _ *Network, _ *door, c *client) { c.handshake(2); c.flush() },
+		"leaving play": func(t *testing.T, n *Network, d *door, c *client) { leavePlay(t, n, d, c) },
+		"configuration": func(t *testing.T, n *Network, d *door, c *client) {
+			player := leavePlay(t, n, d, c)
+			c.send(sentSwitched, nil)
+			receive(t, player.messages, "confirmation")
+			c.read()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			n, d := newNetwork(t, options(t, false)), newDoor()
+			n.ProxyProtocol = name == "PROXY header"
+			stop := start(t, n, d)
+			c, err := dial(n.Addr().String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.conn.Close()
+			eventually(t, "connection", func() bool { return n.logins.Load() == 1 })
+			if reach != nil {
+				reach(t, n, d, c)
+			}
+			begin := time.Now()
+			stop()
+			if took := time.Since(begin); took > quick {
+				t.Errorf("took %v", took)
+			}
+		})
+	}
+}
+
+// leavePlay joins and is told to go back to the configuration state.
+func leavePlay(t *testing.T, n *Network, d *door, c *client) *inbox {
+	t.Helper()
+	if err := c.join("Steve", false); err != nil {
+		t.Fatal(err)
+	}
+	player := receive(t, d.joined, "join")
+	player.link.QueueOwn(n.reconfigure)
+	n.Flush(0, []port.Link{player.link})
+	c.want(t, gotReconfigure)
+	return player
 }
 
 func TestShutdownWhileJoining(t *testing.T) {
@@ -322,15 +373,7 @@ func TestThrottledLogin(t *testing.T) {
 	o.Throttle, o.ProxyProtocol = time.Hour, true
 	n, d := newNetwork(t, o), newDoor()
 	start(t, n, d)
-	from := func(addr string) *client {
-		c, err := dial(n.Addr().String())
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { c.conn.Close() })
-		io.WriteString(c.conn, "PROXY TCP4 "+addr+" 192.0.2.1 5000 25565\r\n")
-		return c
-	}
+	from := func(addr string) *client { t.Helper(); return dialFrom(t, n, addr) }
 	first := from("198.51.100.1")
 	if err := first.join("Steve", false); err != nil {
 		t.Fatal(err)
@@ -359,6 +402,59 @@ func TestThrottledLogin(t *testing.T) {
 	defer c.conn.Close()
 	if err := c.join("Steve", false); err == nil {
 		t.Error("a connection without PROXY header was accepted")
+	}
+}
+
+func TestLoginsPerAddress(t *testing.T) {
+	const most = 3
+	var b bytes.Buffer
+	output, err := log.Open("", &b, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := options(t, false)
+	o.LoginsPerAddr, o.ProxyProtocol, o.Log = most, true, output.Logger()
+	n, d := newNetwork(t, o), newDoor()
+	stop := start(t, n, d)
+	var idle []*client
+	for range most {
+		idle = append(idle, dialFrom(t, n, "198.51.100.1"))
+	}
+	open := func() int {
+		n.quota.mu.Lock()
+		defer n.quota.mu.Unlock()
+		return n.quota.open[netip.MustParsePrefix("198.51.100.1/32")]
+	}
+	eventually(t, "idle connections", func() bool { return open() == most })
+	for range 5 {
+		dialFrom(t, n, "198.51.100.1").wantEnd(t)
+	}
+	if err := dialFrom(t, n, "198.51.100.2").join("Alex", false); err != nil {
+		t.Error(err)
+	}
+	idle[0].conn.Close()
+	eventually(t, "end of a connection", func() bool { return open() == most-1 })
+	for range most + 1 {
+		if err := dialFrom(t, n, "198.51.100.1").join("Steve", false); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, "end of a login", func() bool { return open() == most-1 })
+	}
+	stop()
+	if len(n.quota.open) != 0 {
+		t.Errorf("still counted: %v", n.quota.open)
+	}
+	output.Close()
+	if line := b.String(); strings.Count(line, "refused") != 1 || !strings.Contains(line, "198.51.100.1") {
+		t.Errorf("logged %q", line)
+	}
+}
+
+func TestProxyHeaderNeedsOption(t *testing.T) {
+	n, d := newNetwork(t, options(t, false)), newDoor()
+	start(t, n, d)
+	if err := dialFrom(t, n, "198.51.100.1").join("Steve", false); err == nil || len(d.joined) > 0 {
+		t.Error("a client chose its own address")
 	}
 }
 
@@ -423,7 +519,7 @@ func TestProxyTurnsThrottleOff(t *testing.T) {
 	server := *o.Login
 	server.Proxy = forwarder{}
 	o.Login = &server
-	if n := newNetwork(t, o); n.throttle.wait != 0 {
+	if n := newNetwork(t, o); n.throttle.wait != 0 || n.quota.most > 0 {
 		t.Error("all players of a proxy share one address")
 	}
 }

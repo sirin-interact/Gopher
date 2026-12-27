@@ -42,6 +42,54 @@ func (l *limiter) allow(now time.Duration, size int) bool {
 	return l.total <= l.most
 }
 
+// customer returns the addresses that belong to the same client.
+func customer(addr netip.Addr) netip.Prefix {
+	bits := 32
+	if addr.Is6() {
+		bits = 64
+	}
+	p, _ := addr.Prefix(bits)
+	return p
+}
+
+// quota limits how many connections of one address may be logging in at the same time.
+type quota struct {
+	most int
+
+	mu   sync.Mutex
+	open map[netip.Prefix]int
+}
+
+func (q *quota) enter(addr netip.Addr) bool {
+	if q.most <= 0 || addr.IsLoopback() {
+		return true
+	}
+	who := customer(addr)
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.open[who] >= q.most {
+		return false
+	}
+	if q.open == nil {
+		q.open = map[netip.Prefix]int{}
+	}
+	q.open[who]++
+	return true
+}
+
+// leave follows every enter that returned true.
+func (q *quota) leave(addr netip.Addr) {
+	if q.most <= 0 || addr.IsLoopback() {
+		return
+	}
+	who := customer(addr)
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.open[who]--; q.open[who] == 0 {
+		delete(q.open, who)
+	}
+}
+
 // throttle remembers when an address tried to log in.
 type throttle struct {
 	wait time.Duration
@@ -55,14 +103,7 @@ func (t *throttle) allow(addr netip.Addr, now time.Duration) bool {
 	if t.wait <= 0 || addr.IsLoopback() {
 		return true
 	}
-	bits := 32
-	if addr.Is6() {
-		bits = 64 // one customer has all addresses behind it
-	}
-	who, err := addr.Prefix(bits)
-	if err != nil {
-		return true
-	}
+	who := customer(addr)
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.last == nil {

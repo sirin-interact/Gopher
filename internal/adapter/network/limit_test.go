@@ -62,6 +62,33 @@ func TestLimiterStopsClient(t *testing.T) {
 	wantReason(t, receive(t, player.closed, "end"), errRate)
 }
 
+func TestQuota(t *testing.T) {
+	q := quota{most: 2}
+	for _, step := range []struct {
+		addr string
+		want bool
+	}{
+		{"192.0.2.1", true}, {"192.0.2.1", true}, {"192.0.2.1", false}, {"192.0.2.2", true}, {"2001:db8::1", true}, {"2001:db8::2", true},
+		{"2001:db8::3", false}, {"2001:db8:0:1::1", true}, {"127.0.0.1", true}, {"127.0.0.1", true}, {"127.0.0.1", true}, {"::1", true},
+	} {
+		if got := q.enter(netip.MustParseAddr(step.addr)); got != step.want {
+			t.Errorf("%s: %v", step.addr, got)
+		}
+	}
+	for _, addr := range []string{"192.0.2.1", "192.0.2.1", "192.0.2.2", "2001:db8::4", "2001:db8::1", "2001:db8:0:1::1", "127.0.0.1"} {
+		q.leave(netip.MustParseAddr(addr))
+	}
+	if len(q.open) != 0 {
+		t.Errorf("%v is left", q.open)
+	}
+	off := quota{most: -1}
+	for range 100 {
+		if !off.enter(netip.MustParseAddr("192.0.2.1")) {
+			t.Fatal("refused without a limit")
+		}
+	}
+}
+
 func TestThrottle(t *testing.T) {
 	x := throttle{wait: 4 * time.Second}
 	for _, step := range []struct {
