@@ -127,7 +127,11 @@ func (s *site) execute(line string) {
 		s.server.Stop(server.Command)
 		return
 	}
-	s.server.Engine().Post(func() { s.game.Execute(line) })
+	s.server.Engine().Post(func() {
+		if s.game != nil { // it is when the start failed
+			s.game.Execute(line)
+		}
+	})
 }
 
 // remote is the console for programs on the network.

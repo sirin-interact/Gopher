@@ -174,6 +174,15 @@ var (
 
 func (k *kit) start(t *testing.T, dir string, environment ...string) *running {
 	t.Helper()
+	r := k.launch(t, dir, environment...)
+	r.expect(ready, startLimit)
+	r.addr = place.FindStringSubmatch(r.output())[1]
+	return r
+}
+
+// launch does not wait until the server is ready.
+func (k *kit) launch(t *testing.T, dir string, environment ...string) *running {
+	t.Helper()
 	r := &running{T: t, kit: k, cmd: exec.Command(k.program, "nogui"), ended: make(chan struct{}), more: make(chan struct{})}
 	r.cmd.Dir, r.cmd.Env = dir, append(os.Environ(), environment...)
 	r.cmd.Stdout, r.cmd.Stderr = r, r
@@ -196,8 +205,6 @@ func (k *kit) start(t *testing.T, dir string, environment ...string) *running {
 			t.Logf("the server said:\n%s", r.output())
 		}
 	})
-	r.expect(ready, startLimit)
-	r.addr = place.FindStringSubmatch(r.output())[1]
 	return r
 }
 
@@ -592,6 +599,33 @@ func TestOnlineMode(t *testing.T) {
 		t.Errorf("Eve has no account and ended with %v", err)
 	}
 	r.stop()
+}
+
+// TestStopWhilePreparing types stop while Java still reads the version. It needs GOPHER_MOJANG.
+func TestStopWhilePreparing(t *testing.T) {
+	k := endToEnd(t)
+	jars := os.Getenv("GOPHER_MOJANG")
+	if jars == "" {
+		t.Skip("GOPHER_MOJANG is not set")
+	}
+	dir := t.TempDir()
+	jar, err := os.ReadFile(filepath.Join(jars, minecraft, "server.jar"))
+	if err == nil {
+		err = os.Mkdir(filepath.Join(dir, "cache"), 0o755)
+	}
+	if err == nil {
+		err = os.WriteFile(filepath.Join(dir, "cache", "mojang_"+minecraft+".jar"), jar, 0o644)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := k.launch(t, dir)
+	r.says("Reading game data")
+	r.command("help")
+	r.stop()
+	if strings.Contains(r.output(), "Done (") || strings.Contains(r.output(), "could not start") {
+		t.Error("the server went on")
+	}
 }
 
 // TestPluginsKeepTheServerClosed: a server must not open without the plugins that protect it.
