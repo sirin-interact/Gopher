@@ -10,6 +10,7 @@ import org.apache.commons.lang.StringUtils;
 import org.bukkit.Material;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
+import org.bukkit.attribute.Attribute;
 import org.bukkit.block.Biome;
 import org.bukkit.block.banner.PatternType;
 import org.bukkit.enchantments.Enchantment;
@@ -130,6 +131,10 @@ public final class OldPlugin extends JavaPlugin {
         check("renamed effect", "STRENGTH", () -> PotionEffectType.INCREASE_DAMAGE.getName());
         check("renamed entity type", "ZOMBIFIED_PIGLIN", () -> EntityType.PIG_ZOMBIE);
         check("renamed particle", "DUST", () -> Particle.REDSTONE);
+        check("entity type by old name", "ZOMBIFIED_PIGLIN", () -> EntityType.valueOf("PIG_ZOMBIE"));
+        check("entity type by present name", "ZOMBIE", () -> EntityType.valueOf("ZOMBIE"));
+        check("enchantment by old name", "SHARPNESS", () -> Enchantment.getByName("DAMAGE_ALL").getName());
+        check("attribute by old name", "MAX_HEALTH", () -> Attribute.valueOf("GENERIC_MAX_HEALTH").name());
         check("class that became an interface", "a title", () -> viewTitled("a title").getTitle());
         check("reference to its method", "a title", () -> {
             Function<InventoryView, String> title = InventoryView::getTitle;

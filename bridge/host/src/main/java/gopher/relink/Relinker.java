@@ -71,6 +71,7 @@ public final class Relinker {
     private static final ClassDesc CD_SERVER = ClassDesc.of("org.bukkit.Server");
     private static final ClassDesc CONVERT = descOf(Convert.class);
     private static final ClassDesc REMOVED = descOf(RemovedMembers.class);
+    private static final ClassDesc NAMES = descOf(ApiNames.class);
     private static final ClassDesc FORMER_ENUMS = descOf(FormerEnums.class);
     private static final ClassDesc FORMER_MAP = descOf(FormerEnumMap.class);
     private static final String FORMER_SET = FormerEnumSet.class.getName().replace('.', '/');
@@ -246,7 +247,8 @@ public final class Relinker {
                 return true;
             }
             if (index.method(owner, name, type) != null) {
-                return member instanceof InterfaceMethodRefEntry != info.isInterface();
+                return member instanceof InterfaceMethodRefEntry != info.isInterface()
+                        || ApiNames.isLookup(owner, name, parameters);
             }
             boolean fixable = index.methodIgnoringReturn(owner, name, parameters) != null
                     || names.isFormerEnum(owner) && isEnumMethod(name);
@@ -444,6 +446,9 @@ public final class Relinker {
             code.invokestatic(REMOVED, replacement.name(), replacement.type());
             convert(code, replacement.type().returnType(), type.returnType());
             return true;
+        }
+        if (ApiNames.isLookup(owner, name, parameters)) {
+            code.loadConstant(owner).invokestatic(NAMES, "presentName", MethodTypeDesc.of(CD_String, CD_String, CD_String));
         }
         MethodInfo method = index.method(owner, name, descriptor);
         MethodTypeDesc target = type;
