@@ -27,7 +27,7 @@ var everyEvent = []event.Event{
 	&event.PlayerGameModeChange{}, &event.BlockDispense{}, &event.BlockFade{}, &event.BlockIgnite{}, &event.FoodLevelChange{},
 	&event.ProjectileLaunch{}, &event.PlayerBucket{}, &event.ChunkLoad{}, &event.StructureGrow{}, &event.CreatureSpawn{}, &event.BlockDamage{},
 	&event.BlockFromTo{}, &event.LeavesDecay{}, &event.EntityRegainHealth{}, &event.ProjectileHit{}, &event.PlayerCommandSend{},
-	&event.PlayerItemHeld{}, &event.PlayerSwapHands{}, &event.WorldUnload{}, &event.BlockFertilize{}, &event.PlayerKick{}, &event.VehicleDamage{},
+	&event.PlayerItemHeld{}, &event.PlayerSwapHands{}, &event.WorldUnload{}, &event.PluginMessage{}, &event.BlockFertilize{}, &event.PlayerKick{}, &event.VehicleDamage{},
 	&event.ChunkUnload{}, &event.BlockForm{}, &event.BlockGrow{}, &event.BlockPhysics{}, &event.BlockSpread{}, &event.EntityInteract{},
 	&event.EntityTarget{}, &event.PotionSplash{}, &event.HangingPlace{}, &event.HangingBreak{}, &event.InventoryPickupItem{}, &event.EntityCombust{},
 	&event.EntityShootBow{}, &event.ItemSpawn{}, &event.CraftItem{}, &event.PlayerBedEnter{}, &event.PlayerItemConsume{}, &event.PlayerPortal{},

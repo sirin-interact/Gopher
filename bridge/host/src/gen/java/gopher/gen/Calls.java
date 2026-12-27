@@ -3,6 +3,7 @@
 package gopher.gen;
 
 import java.util.List;
+import java.util.UUID;
 
 /** What the core asks of the host, on the server thread. */
 public interface Calls {
@@ -47,6 +48,9 @@ public interface Calls {
 
     /** Note 14. */
     void dump();
+
+    /** Note 15. */
+    void opChanged(UUID id, boolean on);
 
     /** Runs a call or note. out holds nothing but the result afterwards. */
     static void run(Calls calls, int number, In in, Out out) {
@@ -141,6 +145,13 @@ public interface Calls {
             case 14 -> {
                 in.end();
                 calls.dump();
+                out.reset();
+            }
+            case 15 -> {
+                UUID id = in.uuid();
+                boolean on = in.bool();
+                in.end();
+                calls.opChanged(id, on);
                 out.reset();
             }
             default -> throw new IllegalArgumentException("unknown call " + number);
