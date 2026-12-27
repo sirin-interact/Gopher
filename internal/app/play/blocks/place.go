@@ -2,6 +2,7 @@ package blocks
 
 import (
 	"math"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -21,7 +22,20 @@ type placing struct {
 	sneaking  bool
 }
 
-func (c *placing) gaze() [6]face { return block.Gaze(c.look) }
+// nearest returns the direction the player looks at most.
+func (c *placing) nearest() face { return block.Gaze(c.look)[0] }
+
+// tries returns all directions in which a block may find its hold: first toward the clicked block, then by how much the
+// player looks there.
+func (c *placing) tries() [6]face {
+	list := block.Gaze(c.look)
+	if !c.replacing {
+		i := slices.Index(list[:], block.Opposite(c.side))
+		copy(list[1:i+1], list[:i])
+		list[0] = block.Opposite(c.side)
+	}
+	return list
+}
 
 func (c *placing) ahead() face { return block.Looking(c.look.Yaw) }
 
@@ -64,7 +78,7 @@ func (l *level) choose(c *placing, item registry.ID) (state, bool) {
 	if l.b.kinds[standing].is(ceilingForm) {
 		foot = geom.Up
 	}
-	for _, side := range c.gaze() {
+	for _, side := range c.tries() {
 		if side == block.Opposite(foot) {
 			continue
 		}
@@ -95,11 +109,11 @@ func placeToward(l *level, c *placing, s state) (state, bool) {
 
 // placeTowardAny is placeToward for blocks that also face up and down.
 func placeTowardAny(l *level, c *placing, s state) (state, bool) {
-	return l.b.table.Turn(s, block.Opposite(c.gaze()[0])), true
+	return l.b.table.Turn(s, block.Opposite(c.nearest())), true
 }
 
 func placeAheadAny(l *level, c *placing, s state) (state, bool) {
-	return l.b.table.Turn(s, c.gaze()[0]), true
+	return l.b.table.Turn(s, c.nearest()), true
 }
 
 // placeOut lets a block grow out of the clicked face.
@@ -298,7 +312,7 @@ func placeGate(l *level, c *placing, s state) (state, bool) {
 // placeMounted is for buttons, levers and grindstones: the first way the player looks where they hold.
 func placeMounted(l *level, c *placing, s state) (state, bool) {
 	t := l.b.table
-	for _, way := range c.gaze() {
+	for _, way := range c.tries() {
 		switch way {
 		case geom.Down:
 			s = t.Turn(t.With(s, block.Mount, block.OnFloor), c.ahead())
@@ -317,7 +331,7 @@ func placeMounted(l *level, c *placing, s state) (state, bool) {
 // placeAtWall is for everything that hangs at a wall: ladders, wall torches, hooks.
 func placeAtWall(l *level, c *placing, s state) (state, bool) {
 	t := l.b.table
-	for _, way := range c.gaze() {
+	for _, way := range c.tries() {
 		if !block.Horizontal(way) {
 			continue
 		}
@@ -329,7 +343,7 @@ func placeAtWall(l *level, c *placing, s state) (state, bool) {
 }
 
 func placeCocoa(l *level, c *placing, s state) (state, bool) {
-	for _, way := range c.gaze() {
+	for _, way := range c.tries() {
 		if block.Horizontal(way) {
 			if s = l.b.table.Turn(s, way); cocoaHangs(l, c.at, s) {
 				return s, true
@@ -340,7 +354,7 @@ func placeCocoa(l *level, c *placing, s state) (state, bool) {
 }
 
 func placeLantern(l *level, c *placing, s state) (state, bool) {
-	for _, way := range c.gaze() {
+	for _, way := range c.tries() {
 		if block.Horizontal(way) {
 			continue
 		}
@@ -438,8 +452,14 @@ func placeRotated(l *level, c *placing, s state) (state, bool) {
 func placeHangingSign(l *level, c *placing, s state) (state, bool) {
 	t := l.b.table
 	up := l.get(block.Next(c.at, geom.Up))
-	// Below a whole block the sign hangs straight, on a chain or when sneaking it turns freely.
-	if attached := c.sneaking || !t.Sturdy(up, geom.Down, block.Full); attached {
+	straight := t.Sturdy(up, geom.Down, block.Full)
+	if k := l.kind(up); k.is(sign) && k.is(onWallForm) {
+		straight = straight || block.AxisOf(t.Facing(up)) == block.AxisOf(c.ahead())
+	} else if k.is(sign) && k.is(ceilingForm) {
+		straight = straight || t.Get(up, block.Rotation)%8 == 4*block.Quarter(c.ahead())%8
+	}
+	// Below a whole block or a sign with the same axis it hangs straight, on a chain or when sneaking it turns freely.
+	if c.sneaking || !straight {
 		return t.With(t.Put(s, block.Attached, true), block.Rotation, sixteenth(float64(c.look.Yaw)+180)), true
 	}
 	return t.With(t.Put(s, block.Attached, false), block.Rotation, 4*block.Quarter(block.Opposite(c.ahead()))), true
@@ -447,7 +467,7 @@ func placeHangingSign(l *level, c *placing, s state) (state, bool) {
 
 func placeWallHangingSign(l *level, c *placing, s state) (state, bool) {
 	t := l.b.table
-	for _, way := range c.gaze() {
+	for _, way := range c.tries() {
 		if !block.Horizontal(way) || block.AxisOf(way) == block.AxisOf(c.side) {
 			continue
 		}
@@ -481,7 +501,7 @@ func placeFaces(l *level, c *placing, s state) (state, bool) {
 	if there := l.get(c.at); l.kind(there) == l.kind(s) {
 		s = there
 	}
-	for _, way := range c.gaze() {
+	for _, way := range c.tries() {
 		if side := block.SideProperty(way); !t.Is(s, side) && l.holds(c.at, way, block.Full) {
 			return t.Put(s, side, true), true
 		}
@@ -500,17 +520,17 @@ func mergeFaces(l *level, c *placing, s state) bool {
 
 func placeVine(l *level, c *placing, s state) (state, bool) {
 	t := l.b.table
-	there := l.get(c.at)
+	there, up := l.get(c.at), l.get(block.Next(c.at, geom.Up))
 	if l.kind(there) == l.kind(s) {
 		s = there
 	}
-	for _, way := range c.gaze() {
+	for _, way := range c.tries() {
 		side := block.SideProperty(way)
 		if way == geom.Down || t.Is(s, side) {
 			continue
 		}
-		if next := t.Put(s, side, true); l.holds(c.at, way, block.Full) {
-			return next, true
+		if l.holds(c.at, way, block.Full) || block.Horizontal(way) && l.kind(up) == l.kind(s) && t.Is(up, side) {
+			return t.Put(s, side, true), true
 		}
 	}
 	return s, false
@@ -532,14 +552,40 @@ func placeScaffold(l *level, c *placing, s state) (state, bool) {
 	return t.Put(s, block.Bottom, d > 0 && !l.kind(l.get(block.Next(c.at, geom.Down))).is(scaffold)), true
 }
 
+// extend moves to the end of the scaffolding that was clicked. One more goes on top of it, ahead when the top was clicked,
+// and beside it for those who sneak.
+func (l *level) extend(c *placing) bool {
+	way := geom.Up
+	if c.sneaking {
+		way = c.side
+	} else if c.side == geom.Up {
+		way = c.ahead()
+	}
+	for n := 0; n < scaffoldReach; {
+		c.at = block.Next(c.at, way)
+		if s, ok := l.world.Get(c.at); !ok || !l.kind(s).is(scaffold) {
+			return l.givesWay(c.at, c)
+		}
+		if block.Horizontal(way) {
+			n++
+		}
+	}
+	return false
+}
+
+// placeLadder does not put a ladder in front of another one.
+func placeLadder(l *level, c *placing, s state) (state, bool) {
+	if clicked := l.get(block.Next(c.at, block.Opposite(c.side))); !c.replacing && l.kind(clicked) == l.kind(s) && l.b.table.Facing(clicked) == c.side {
+		return s, false
+	}
+	return placeAtWall(l, c, s)
+}
+
 func placeSpike(l *level, c *placing, s state) (state, bool) {
 	t := l.b.table
 	way := geom.Up
-	for _, look := range c.gaze() {
-		if !block.Horizontal(look) {
-			way = block.Opposite(look)
-			break
-		}
+	if c.look.Pitch < 0 {
+		way = geom.Down
 	}
 	if s = t.With(s, block.Vertical, int(way)); !spikeStands(l, c.at, s) {
 		if s = t.With(s, block.Vertical, int(block.Opposite(way))); !spikeStands(l, c.at, s) {
@@ -562,7 +608,7 @@ func placeLeaves(l *level, c *placing, s state) (state, bool) {
 }
 
 func placeOrientation(l *level, c *placing, s state) (state, bool) {
-	front := block.Opposite(c.gaze()[0])
+	front := block.Opposite(c.nearest())
 	top := geom.Up
 	switch front {
 	case geom.Up:
@@ -571,6 +617,15 @@ func placeOrientation(l *level, c *placing, s state) (state, bool) {
 		top = block.Opposite(c.ahead())
 	}
 	return l.b.withOrientation(s, front, top), true
+}
+
+// placeJigsaw lets the front of a jigsaw look away from the clicked block.
+func placeJigsaw(l *level, c *placing, s state) (state, bool) {
+	top := geom.Up
+	if !block.Horizontal(c.side) {
+		top = block.Opposite(c.ahead())
+	}
+	return l.b.withOrientation(s, c.side, top), true
 }
 
 func placeCampfire(l *level, c *placing, s state) (state, bool) {
@@ -585,7 +640,18 @@ func placeGrowing(l *level, c *placing, s state) (state, bool) {
 	if k.is(submerged) && (t.Liquid(l.get(c.at)) != block.Water || t.Fluid(l.get(c.at)).Amount != 8) {
 		return s, false
 	}
+	if l.sameVine(l.get(block.Next(c.at, k.grows)), s) {
+		return t.Default(k.other), true
+	}
 	return t.With(s, block.Age, l.b.rand.IntN(maxVineAge)), true
+}
+
+// placeDripleaf lets all leaves of a stem face the same way.
+func placeDripleaf(l *level, c *placing, s state) (state, bool) {
+	if under := l.get(block.Next(c.at, geom.Down)); l.kind(under).is(dripleaf | dripleafStem) {
+		return l.b.table.Turn(s, l.b.table.Facing(under)), true
+	}
+	return placeToward(l, c, s)
 }
 
 func placeInWater(l *level, c *placing, s state) (state, bool) {

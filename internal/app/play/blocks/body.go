@@ -23,6 +23,7 @@ type Falling struct {
 	NoItem bool // it vanishes instead of dropping
 
 	fallen float64 // blocks since it started
+	table  *block.Table
 }
 
 // Primed is the logic of lit TNT.
@@ -31,6 +32,8 @@ type Primed struct {
 	Power float32
 	By    entity.ID
 	State registry.State
+
+	table *block.Table
 }
 
 const (
@@ -45,47 +48,59 @@ const (
 	longestFall = 100
 )
 
-// Track takes over an entity that was loaded, when it is a falling block or lit TNT.
+// Track takes over a falling block or lit TNT that was loaded or made by a plugin, which may have set its logic already.
 func (b *Blocks) Track(l *tick.Level, e *entity.Entity) {
-	saved := e.Extra
-	if saved == nil {
+	if e.Type != b.known.falling && e.Type != b.known.primed {
 		return
 	}
+	switch g := e.Logic.(type) {
+	case *Falling:
+		g.table = b.table
+	case *Primed:
+		g.table = b.table
+	default:
+		b.readBody(e, e.Extra)
+	}
+	lvl := b.of(l)
+	lvl.bodies = append(lvl.bodies, e)
+}
+
+func (b *Blocks) readBody(e *entity.Entity, saved *nbt.Compound) {
 	number := func(name string, fallback float64) float64 {
 		if n, ok := saved.Float64(name); ok && !math.IsNaN(n) {
 			return n
 		}
 		return fallback
 	}
-	switch e.Type {
-	case b.known.falling:
-		f := &Falling{State: b.readState(saved, "BlockState"), Ticks: int32(number("Time", 0)), Hurts: float32(number("FallHurtAmount", 0)), Most: int32(number("FallHurtMax", 40))}
-		f.Data, _ = saved.Compound("TileEntityData")
-		if drops, ok := saved.Bool("DropItem"); ok {
-			f.NoItem = !drops
+	if e.Type == b.known.primed {
+		e.Logic = &Primed{
+			Fuse: int32(number("fuse", primeFuse)), Power: float32(min(max(number("explosion_power", blastPower), 0), 128)), State: b.readState(saved, "block_state"),
+			table: b.table,
 		}
-		e.Logic = f
-	case b.known.primed:
-		p := &Primed{Fuse: int32(number("fuse", primeFuse)), Power: float32(min(max(number("explosion_power", blastPower), 0), 128)), State: b.readState(saved, "block_state")}
-		e.Logic = p
-	default:
 		return
 	}
-	lvl := b.of(l)
-	lvl.bodies = append(lvl.bodies, e)
+	f := &Falling{
+		State: b.readState(saved, "BlockState"), Ticks: int32(number("Time", 0)), Hurts: float32(number("FallHurtAmount", 0)), Most: int32(number("FallHurtMax", 40)),
+		table: b.table,
+	}
+	f.Data, _ = saved.Compound("TileEntityData")
+	if drops, ok := saved.Bool("DropItem"); ok {
+		f.NoItem = !drops
+	}
+	e.Logic = f
 }
 
 // Save writes the logic of a falling block into the saved form of its entity.
-func (f *Falling) Save(t *block.Table, into *nbt.Compound) {
-	into.Put("BlockState", stateName(t, f.State)).Put("Time", f.Ticks).PutBool("DropItem", !f.NoItem).PutBool("HurtEntities", f.Hurts > 0).
+func (f *Falling) Save(into *nbt.Compound) {
+	into.Put("BlockState", stateName(f.table, f.State)).Put("Time", f.Ticks).PutBool("DropItem", !f.NoItem).PutBool("HurtEntities", f.Hurts > 0).
 		Put("FallHurtAmount", f.Hurts).Put("FallHurtMax", f.Most)
 	if f.Data != nil {
 		into.Put("TileEntityData", f.Data)
 	}
 }
 
-func (p *Primed) Save(t *block.Table, into *nbt.Compound) {
-	into.Put("fuse", int16(min(max(p.Fuse, 0), math.MaxInt16))).Put("explosion_power", p.Power).Put("block_state", stateName(t, p.State))
+func (p *Primed) Save(into *nbt.Compound) {
+	into.Put("fuse", int16(min(max(p.Fuse, 0), math.MaxInt16))).Put("explosion_power", p.Power).Put("block_state", stateName(p.table, p.State))
 }
 
 var stiff = entity.Traits{Drag: airDrag}
@@ -136,7 +151,7 @@ func (l *level) fallsThrough(s state) bool {
 func (l *level) fall(p pos, s state) *Falling {
 	b, t := l.b, l.b.table
 	at := geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5}
-	f := &Falling{State: t.Put(s, block.Waterlogged, false), Most: 40}
+	f := &Falling{State: t.Put(s, block.Waterlogged, false), Most: 40, table: t}
 	if was := l.get(p); !b.env.Listener.Touching(nil, l.place(p, was), l.remains(was)) || l.get(p) != was {
 		return nil
 	}
@@ -175,6 +190,7 @@ func tickFalling(l *level, p pos, s state) {
 
 func (b *Blocks) runBodies(*tick.Tick) {
 	b.each(func(l *level) {
+		lit := 0
 		// What appears meanwhile moves from the next tick on.
 		for _, e := range l.bodies[:len(l.bodies):len(l.bodies)] {
 			if e.Removed != entity.Alive || !b.active(l.Level, block.At(e.Body.Pos).Chunk()) {
@@ -184,7 +200,9 @@ func (b *Blocks) runBodies(*tick.Tick) {
 			case *Falling:
 				l.runFalling(e, g)
 			case *Primed:
-				l.runPrimed(e, g)
+				if lit++; b.env.MostTNT <= 0 || lit <= b.env.MostTNT {
+					l.runPrimed(e, g)
+				}
 			}
 		}
 		l.bodies = slices.DeleteFunc(l.bodies, func(e being) bool { return e.Removed != entity.Alive })
@@ -262,7 +280,7 @@ func (l *level) loseBody(e being, f *Falling) {
 		return
 	}
 	if id := l.b.data.Blocks[l.b.table.Block(f.State)].Item; id > 0 {
-		l.b.env.Beings.Pop(l.Level, block.At(e.Body.Pos), one(id))
+		l.toss(block.At(e.Body.Pos), one(id))
 	}
 }
 
@@ -309,7 +327,7 @@ func (l *level) prime(p pos, by being, fuse int32) bool {
 	}
 	at := geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5}
 	turn := b.rand.Float64() * 2 * halfTurn
-	logic := &Primed{Fuse: fuse, Power: blastPower, State: b.known.tnt}
+	logic := &Primed{Fuse: fuse, Power: blastPower, State: b.known.tnt, table: b.table}
 	if by != nil {
 		logic.By = by.ID
 	}
@@ -376,6 +394,15 @@ func useTntWith(l *level, p pos, s state, c *Click) result {
 		l.spend(c)
 	}
 	return done
+}
+
+func struckTnt(l *level, p pos, s state, by being, _ face, _ geom.Vec3) {
+	if by == nil || !l.b.env.Beings.Describe(by).Burning || !l.b.env.Listener.Igniting(l.place(p, s), ByArrow, by, p) || l.get(p) != s {
+		return
+	}
+	if l.prime(p, by, primeFuse) {
+		l.remove(p, notify)
+	}
 }
 
 func dugTnt(l *level, p pos, s state, _ *Broken, by Player) {

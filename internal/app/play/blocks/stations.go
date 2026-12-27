@@ -99,12 +99,15 @@ func (l *level) lowered(s state) state {
 }
 
 func insideCauldron(l *level, p pos, s state, e being) {
-	k := &l.b.known
-	height := float64(p.Y) + 0.4 + float64(3*l.b.table.Get(s, block.Level))/16
-	if e.Body.Pos.Y > height {
+	hot := l.b.is(s, l.b.known.lavaCauldron)
+	surface := 6 + 3*l.b.table.Get(s, block.Level)
+	if hot {
+		surface = 15
+	}
+	if e.Body.Pos.Y > float64(p.Y)+float64(surface)/16 {
 		return
 	}
-	if l.b.is(s, k.lavaCauldron) {
+	if hot {
 		l.b.env.Beings.Ignite(e, 300)
 		l.b.env.Beings.Hurt(e, "minecraft:lava", 4, nil)
 		return
@@ -116,8 +119,8 @@ func insideCauldron(l *level, p pos, s state, e being) {
 
 // --- candles, campfires and cake ------------------------------------------------------------------------------------
 
-func useCandle(l *level, p pos, s state, _ *Click) result {
-	if !l.b.table.Is(s, block.Lit) {
+func useCandle(l *level, p pos, s state, c *Click) result {
+	if !l.b.table.Is(s, block.Lit) || !empty(c.Stack) {
 		return passed
 	}
 	l.set(p, l.doused(p, s), notify)
@@ -163,7 +166,7 @@ func useCakeWith(l *level, p pos, s state, c *Click) result {
 	if l.b.table.Get(s, block.Bites) != 0 {
 		return passed
 	}
-	topped := l.b.candleCakes[l.b.data.Items[c.Stack.Item].Block]
+	topped := l.b.candleCakes[l.b.blockOf(c.Stack)]
 	if topped == block.Air {
 		return passed
 	}
@@ -249,7 +252,7 @@ func useComposter(l *level, p pos, s state, _ *Click) result {
 	if l.b.table.Get(s, block.Level) != compostReady {
 		return passed
 	}
-	l.b.env.Beings.Pop(l.Level, block.Next(p, geom.Up), one(l.b.known.boneMeal))
+	l.toss(block.Next(p, geom.Up), one(l.b.known.boneMeal))
 	l.set(p, l.b.table.With(s, block.Level, 0), notify)
 	l.sound(p, l.b.sounds.ComposterEmpty, 1, 1, 0)
 	return done
@@ -257,24 +260,30 @@ func useComposter(l *level, p pos, s state, _ *Click) result {
 
 // --- beds, anchors and portals --------------------------------------------------------------------------------------
 
+// useBed sends the player to sleep at the head of the bed, or destroys both where nobody can sleep.
 func useBed(l *level, p pos, s state, c *Click) result {
-	t := l.b.table
-	if t.Get(s, block.Part) == block.Foot {
-		p = block.Next(p, t.Facing(s))
-		if s = l.get(p); !l.kind(s).is(bed) {
-			return refused
-		}
+	other := block.Next(p, l.otherHalf(s))
+	if !l.completes(s, l.get(other)) {
+		return refused
 	}
-	if l.explosiveBeds {
-		l.remove(p, notify)
-		if foot := block.Next(p, block.Opposite(t.Facing(s))); l.kind(l.get(foot)).is(bed) {
-			l.remove(foot, notify)
-		}
-		l.explode(&explosion{at: block.Middle(p), power: 5, fire: true, by: c.By.Body(), block: s, decay: l.flag("minecraft:block_explosion_drop_decay")})
+	head, foot := p, other
+	if l.b.table.Get(s, block.Part) == block.Foot {
+		head, foot = other, p
+	}
+	if !l.explosiveBeds {
+		c.By.Sleep(head)
 		return done
 	}
-	c.By.Sleep(p)
+	l.remove(foot, rigid)
+	l.burst(head, c.By)
 	return done
+}
+
+// burst lets a block explode that a player cannot use in this dimension.
+func (l *level) burst(p pos, by Player) {
+	s := l.get(p)
+	l.remove(p, notify)
+	l.explode(&explosion{at: block.Middle(p), power: 5, fire: true, by: by.Body(), block: s, decay: l.flag("minecraft:block_explosion_drop_decay")})
 }
 
 // Occupy marks both halves of a bed as used or free.
@@ -303,8 +312,7 @@ func useAnchor(l *level, p pos, s state, c *Click) result {
 		return passed
 	}
 	if !l.anchorsWork {
-		l.remove(p, notify)
-		l.explode(&explosion{at: block.Middle(p), power: 5, fire: true, by: c.By.Body(), block: s, decay: l.flag("minecraft:block_explosion_drop_decay")})
+		l.burst(p, c.By)
 		return done
 	}
 	c.By.SetHome(l.Level, p)
@@ -409,7 +417,7 @@ func useEgg(l *level, p pos, s state, _ *Click) result {
 func attackEgg(l *level, p pos, s state, _ Player) { l.teleportEgg(p, s) }
 
 func usePotWith(l *level, p pos, s state, c *Click) result {
-	planted := l.b.potted[l.b.data.Items[c.Stack.Item].Block]
+	planted := l.b.potted[l.b.blockOf(c.Stack)]
 	switch {
 	case planted == block.Air:
 		return passed

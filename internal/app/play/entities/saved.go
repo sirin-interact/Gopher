@@ -47,6 +47,8 @@ func (s *Entities) Save(e *entity.Entity) *nbt.Compound {
 		l.save(s, c)
 	case *Orb:
 		l.save(c)
+	case interface{ Save(into *nbt.Compound) }: // falling blocks and lit TNT belong to the blocks
+		l.Save(c)
 	}
 	return c
 }

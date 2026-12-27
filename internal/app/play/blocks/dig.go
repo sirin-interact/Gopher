@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -16,7 +17,7 @@ type digger struct {
 	level  *level
 	at     pos
 	state  state
-	done   float32
+	done   float32 // in the ticks since the first one, which counts too
 	stage  int8
 	// alone is true once the client believes that the block is broken, while the server still has to finish it.
 	alone bool
@@ -52,8 +53,11 @@ func (b *Blocks) Speed(p Player, s registry.State) float32 {
 	if !d.OnGround {
 		speed /= 5
 	}
-	if hardness == 0 {
-		return max(speed, 1)
+	if hardness == 0 && speed > 0 {
+		return 1
+	}
+	if speed == 0 {
+		return 0
 	}
 	if b.harvests(&tool, s) {
 		return speed / hardness / 30
@@ -108,7 +112,7 @@ func (b *Blocks) startDigging(p Player, at pos, side face) {
 	}
 	d := &digger{player: p, level: l, at: at, state: s, stage: uncracked}
 	b.diggers[p.Body().ID] = d
-	d.advance(b)
+	d.show(b, cracks(share))
 }
 
 // StopDigging forgets what a player was digging. Players who leave must be stopped too.
@@ -121,7 +125,7 @@ func (b *Blocks) StopDigging(p Player) {
 
 func (b *Blocks) finishDigging(p Player, at pos) {
 	d := b.diggers[p.Body().ID]
-	if d == nil || d.at != at || d.level != b.of(p.Level()) {
+	if d == nil || d.at != at || !d.goesOn() {
 		b.correct(p, at)
 		return
 	}
@@ -132,28 +136,38 @@ func (b *Blocks) finishDigging(p Player, at pos) {
 	d.finish(b)
 }
 
+// goesOn reports whether the block and the player are still there.
+func (d *digger) goesOn() bool {
+	s := d.level.get(d.at)
+	if d.player.Level() != d.level.Level || d.level.kind(s) != d.level.kind(d.state) {
+		return false
+	}
+	d.state = s
+	return true
+}
+
 func (d *digger) finish(b *Blocks) {
 	b.StopDigging(d.player)
-	if !b.breakBy(d.player, d.at) {
+	if !b.inReach(d.player, d.at) || !b.breakBy(d.player, d.at) {
 		b.correct(d.player, d.at)
 	}
 }
 
 // advance digs for one tick.
 func (d *digger) advance(b *Blocks) {
-	s := d.level.get(d.at)
-	if b.table.Any(s, registry.Air) || d.level.kind(s) != d.level.kind(d.state) {
+	if !d.goesOn() {
 		b.StopDigging(d.player)
 		return
 	}
-	d.state = s
-	d.done += b.Speed(d.player, s)
-	if d.alone && d.done >= 1 {
+	share := b.Speed(d.player, d.state)
+	if d.done += share; d.alone && d.done+share >= 1 {
 		d.finish(b)
 		return
 	}
-	d.show(b, min(int8(min(d.done, 1)*10), 9))
+	d.show(b, cracks(d.done+share))
 }
+
+func cracks(done float32) int8 { return int8(min(done*10, 9)) }
 
 // show lets the other players see the cracks.
 func (d *digger) show(b *Blocks, stage int8) {
@@ -201,8 +215,11 @@ func (b *Blocks) breakBy(p Player, at pos) bool {
 		return true
 	}
 	broken := Broken{Pos: at, State: s, Entity: l.entity(at), Tool: p.Held(false), By: p.Body()}
+	var loot []item.Stack
 	if p.Creative() {
 		l.removeHalf(at, s)
+	} else if harvests && br.Drops {
+		loot = l.loot(&broken)
 	}
 	b.showBreak(l, at, s, p.Body().ID)
 	if !l.remove(at, notify) && l.get(at) == s {
@@ -214,35 +231,32 @@ func (b *Blocks) breakBy(p Player, at pos) bool {
 	if p.Creative() {
 		return true
 	}
-	if b.table.Info(s).Hardness != 0 && tool.Wear > 0 {
-		p.SetHeld(false, b.env.Items.Wear(broken.Tool, tool.Wear))
+	if held := p.Held(false); b.table.Info(s).Hardness != 0 && tool.Wear > 0 && item.Equal(held, broken.Tool) {
+		p.SetHeld(false, b.env.Items.Wear(held, tool.Wear))
 	}
 	if !harvests {
 		return true
 	}
 	p.Tire(0.005)
-	if br.Drops {
-		l.spoil(&broken)
-		if br.Experience > 0 {
-			b.env.Beings.Award(l.Level, block.Middle(at), br.Experience)
-		}
+	l.scatter(at, loot)
+	if br.Drops && br.Experience > 0 {
+		b.env.Beings.Award(l.Level, block.Middle(at), br.Experience)
 	}
 	return true
 }
 
-// removeHalf takes the lower half of a door or plant away first, so that it leaves nothing in creative mode.
+// removeHalf takes the half that would drop something away first, because in creative mode nothing drops.
 func (l *level) removeHalf(at pos, s state) {
-	t := l.b.table
-	other := pos{}
+	k, side, fits := l.kind(s), l.otherHalf(s), (*level).completes
 	switch {
-	case t.Has(s, block.Half) && l.kind(s).is(door|tall) && t.Get(s, block.Half) == block.Upper:
-		other = block.Next(at, geom.Down)
-	case t.Has(s, block.Part) && t.Get(s, block.Part) == block.Foot:
-		other = block.Next(at, t.Facing(s))
+	case k.is(door|tall) && side == geom.Down, k.is(bed) && l.b.table.Get(s, block.Part) == block.Foot:
+	case k.is(pistonHead):
+		side, fits = block.Opposite(l.b.table.Facing(s)), (*level).fitsBase
 	default:
 		return
 	}
-	if half := l.get(other); l.kind(half) == l.kind(s) {
+	other := block.Next(at, side)
+	if half := l.get(other); fits(l, s, half) {
 		l.remove(other, notify)
 		l.b.showBreak(l, other, half, 0)
 	}

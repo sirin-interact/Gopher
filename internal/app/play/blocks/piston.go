@@ -174,7 +174,7 @@ func (x *shove) line(p pos, from face) bool {
 			// Blocks of an earlier line move first, so this line goes before them.
 			line := slices.Clone(x.push[len(x.push)-added:])
 			x.push = slices.Insert(x.push[:len(x.push)-added], i, line...)
-			for j := range i + added {
+			for j := range i + added + 1 {
 				if l.sticks(l.get(x.push[j])) && !x.branches(x.push[j]) {
 					return false
 				}
@@ -278,7 +278,7 @@ func (l *level) stroke(p pos, s state, facing face, extend bool) bool {
 		return false
 	}
 	now := l.get(p)
-	if !l.b.env.Listener.Moving(l.place(p, s), facing, extend, push) || l.get(p) != now {
+	if !l.b.env.Listener.Moving(l.place(p, s), facing, extend, slices.Concat(push, breaks)) || l.get(p) != now {
 		return false
 	}
 	// The listener may have changed the blocks.
@@ -289,12 +289,7 @@ func (l *level) stroke(p pos, s state, facing face, extend bool) bool {
 	if !extend {
 		way = block.Opposite(facing)
 	}
-	states := make([]state, len(push))
-	left := make([]pos, 0, len(push))
-	for i, at := range push {
-		states[i] = l.get(at)
-		left = append(left, at)
-	}
+	states, left := make([]state, len(push)), slices.Clone(push)
 	gone := make([]state, len(breaks))
 	for i := len(breaks) - 1; i >= 0; i-- {
 		at := breaks[i]
@@ -311,6 +306,9 @@ func (l *level) stroke(p pos, s state, facing face, extend bool) bool {
 		}
 	}
 	for i := len(push) - 1; i >= 0; i-- {
+		// Each block leaves its place first. An update on the way, such as from an observer that goes, would double it otherwise.
+		states[i] = l.get(push[i])
+		l.set(push[i], block.Air, rigid|moved)
 		to := block.Next(push[i], way)
 		arrives(to)
 		l.putMoving(to, t.Turn(l.b.known.mover, facing), &movingData{state: states[i], facing: facing, extending: extend}, rigid|moved|sealed)
@@ -322,9 +320,6 @@ func (l *level) stroke(p pos, s state, facing face, extend bool) bool {
 		}
 		arrives(front)
 		l.putMoving(front, t.With(t.Turn(l.b.known.mover, facing), block.Type, t.Get(head, block.Type)), &movingData{state: head, facing: facing, extending: true, source: true}, rigid|moved|sealed)
-	}
-	for _, at := range left {
-		l.set(at, block.Air, rigid|moved)
 	}
 	was := func(at pos) state { return states[slices.Index(push, at)] }
 	for _, at := range left {
@@ -365,16 +360,6 @@ func shapeHead(l *level, p pos, s state, side face, _ state) state {
 func updateHead(l *level, p pos, s state, source registry.ID, _ bool) {
 	if pistonHeadStands(l, p, s) {
 		l.tell(block.Next(p, block.Opposite(l.b.table.Facing(s))), source, p)
-	}
-}
-
-func dugHead(l *level, p pos, s state, _ *Broken, by Player) {
-	if by == nil || !by.Creative() {
-		return
-	}
-	at := block.Next(p, block.Opposite(l.b.table.Facing(s)))
-	if l.fitsBase(s, l.get(at)) {
-		l.wreck(at, false, by.Body(), deepest)
 	}
 }
 

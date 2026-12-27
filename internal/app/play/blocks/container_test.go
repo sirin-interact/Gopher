@@ -309,3 +309,120 @@ func TestTrappedChest(t *testing.T) {
 		t.Error("the barrel is shut")
 	}
 }
+
+// Plugins and commands replace what a block entity knows while others still work with it.
+func TestReplacedContentIsWatchedAndTheOldOneIsGone(t *testing.T) {
+	s := newScene(t).floor()
+	at := p3(0, 1, 0)
+	s.put(at, "chest")
+	s.put(p3(1, 1, 0), "comparator[facing=west]")
+	s.stock(at, 0, "stone", 64)
+	old := s.l.storageAt(at)
+	s.b.SetEntityData(s.l.Level, at, s.b.Saved(s.l.Level, at))
+	if n := old.Inventory.Get(0).Count; n != 0 || s.count(at) != 64 {
+		t.Errorf("%d items in the old chest, %d in the new one", n, s.count(at))
+	}
+	old.Inventory.Set(1, s.item("stone", 1))
+	if s.count(at)+old.Inventory.Get(1).Count != 64 {
+		t.Error("the old chest still takes items")
+	}
+	c := s.l.world.Column(at.Chunk())
+	c.Dirty = false
+	for i := range 27 {
+		s.stock(at, i, "stone", 64)
+	}
+	if !c.Dirty {
+		t.Error("the chunk is not saved again")
+	}
+	s.run(2)
+	if n := s.l.comparatorOutput(p3(1, 1, 0)); n != 15 {
+		t.Errorf("the comparator reads %d", n)
+	}
+}
+
+func TestContentOfLostContainers(t *testing.T) {
+	s := newScene(t).floor()
+	at := p3(0, 1, 0)
+	s.rules["minecraft:block_drops"] = 0
+	s.put(at, "chest")
+	s.stock(at, 0, "stone", 5)
+	d := s.l.storageAt(at)
+	s.b.BreakAt(s.l.Level, at, true, nil)
+	if n := s.crowd.dropped["stone"]; n != 5 || s.crowd.dropped["chest"] != 0 {
+		t.Errorf("dropped %v", s.crowd.dropped)
+	}
+	if n := d.Inventory.Get(0).Count; n != 0 {
+		t.Errorf("%d items are in the broken chest too", n)
+	}
+	// A plugin that sets a block takes care of the content itself.
+	s.put(at, "chest")
+	s.stock(at, 0, "stone", 5)
+	s.b.Set(s.l.Level, at, s.state("dirt"), true)
+	s.put(at, "chest")
+	s.stock(at, 0, "stone", 5)
+	s.b.SetAll(s.l.Level, []Change{{at, s.state("dirt")}}, true)
+	if n := s.crowd.dropped["stone"]; n != 5 {
+		t.Errorf("%d items dropped, want 5", n)
+	}
+	s.put(at, "furnace")
+	s.stock(at, 0, "cobblestone", 2)
+	s.run(25)
+	s.b.BreakAt(s.l.Level, at, true, nil)
+	if s.crowd.points != 2 {
+		t.Errorf("%d points for two bars", s.crowd.points)
+	}
+}
+
+// thief takes the items out of a hopper or removes blocks while it is asked about the transfer.
+type thief struct {
+	Quiet
+	act func(from, to Place)
+}
+
+func (h *thief) Transferring(from, to Place, _ item.Stack, _ bool) bool {
+	h.act(from, to)
+	return true
+}
+
+func TestListenerChangesContainersDuringTransfer(t *testing.T) {
+	h := &thief{}
+	s := newScene(t, func(e *Env) { e.Listener = h }).floor()
+	up, down := p3(0, 2, 0), p3(0, 1, 0)
+	stolen := int32(0)
+	for what, act := range map[string]func(from, to Place){
+		"empties the hopper": func(from, _ Place) {
+			d := s.l.storageAt(from.Pos)
+			stolen += d.Inventory.Get(0).Count
+			d.Inventory.Set(0, item.Stack{})
+		},
+		"breaks the hopper": func(from, _ Place) { s.b.BreakAt(s.l.Level, from.Pos, false, nil) },
+		"breaks the chest":  func(_, to Place) { s.b.BreakAt(s.l.Level, to.Pos, false, nil) },
+	} {
+		h.act = func(Place, Place) {}
+		s.put(up, "air")
+		s.put(down, "air")
+		s.put(down, "chest")
+		s.put(up, "hopper[facing=down]")
+		s.stock(up, 0, "stone", 3)
+		stolen, s.crowd.dropped = 0, nil
+		h.act = act
+		s.run(1)
+		if n := s.count(up) + s.count(down) + stolen + s.crowd.dropped["stone"]; n != 3 {
+			t.Errorf("a plugin %s: 3 items became %d", what, n)
+		}
+	}
+}
+
+func TestIdleHoppersDoNotAllocate(t *testing.T) {
+	s := newScene(t).floor()
+	for x := int32(0); x < 5; x++ {
+		s.put(p3(x, 1, 0), "hopper")
+	}
+	s.put(p3(1, 2, 0), "chest")
+	s.put(p3(2, 2, 0), "chest")
+	s.stock(p3(3, 1, 0), 0, "stone", 1)
+	s.run(1)
+	if n := testing.AllocsPerRun(100, func() { s.b.runBlockEntities(nil) }); n != 0 {
+		t.Errorf("%v allocations", n)
+	}
+}

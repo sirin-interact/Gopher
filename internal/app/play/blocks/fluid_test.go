@@ -168,3 +168,16 @@ func TestStreamIsStable(t *testing.T) {
 		t.Errorf("%d fluid ticks wait in still water", waiting)
 	}
 }
+
+func TestSourcesFillWhatStandsBetween(t *testing.T) {
+	s := newScene(t).floor()
+	s.fill(p3(-1, 1, -1), p3(3, 1, 1), "stone")
+	s.fill(p3(0, 1, 0), p3(2, 1, 0), "air")
+	s.put(p3(1, 1, 0), "oak_slab")
+	s.put(p3(0, 1, 0), "water")
+	s.run(20)
+	s.expect(p3(1, 1, 0), "oak_slab[waterlogged=false]")
+	s.put(p3(2, 1, 0), "water")
+	s.run(20)
+	s.expect(p3(1, 1, 0), "oak_slab[waterlogged=true]")
+}

@@ -46,17 +46,27 @@ func (l *level) adoptData(p pos, kind registry.ID, d entityData) {
 
 // follow lets a block entity tick when its block has something to do for it.
 func (l *level) follow(e blockEntity) {
-	if d, ok := e.Data.(*Storage); ok {
-		d.Inventory.Watch(func(int) { l.touched(e.Pos) })
-	}
+	l.watch(e)
 	if k := l.kind(l.get(e.Pos)); k.run != nil {
 		l.tickers = append(l.tickers, &ticker{at: e.Pos, entity: e})
 	}
 }
 
+func (l *level) watch(e blockEntity) {
+	if d, ok := e.Data.(*Storage); ok {
+		d.Inventory.Watch(func(int) { l.touched(e.Pos) })
+	}
+}
+
 func (l *level) dropEntity(p pos) {
-	if c := l.world.Column(p.Chunk()); c != nil {
-		c.RemoveEntity(p)
+	c := l.world.Column(p.Chunk())
+	if c == nil {
+		return
+	}
+	if e := c.RemoveEntity(p); e != nil {
+		if d, ok := e.Data.(*Storage); ok {
+			d.retire()
+		}
 	}
 }
 
@@ -101,6 +111,7 @@ func (l *level) refresh(p pos) {
 	}
 	if c := l.world.Column(p.Chunk()); c != nil {
 		c.Dirty = true
+		c.Rev++ // or the chunk would be sent with the old data
 	}
 	d, ok := e.Data.(interface{ ClientData() *nbt.Compound })
 	if !ok {
@@ -239,6 +250,7 @@ func (b *Blocks) SetEntityData(l *tick.Level, at geom.BlockPos, data *nbt.Compou
 	if e == nil {
 		return false
 	}
+	was, _ := e.Data.(*Storage)
 	e.Extra = data.Clone()
 	k := lvl.kind(lvl.get(at))
 	if k.read != nil {
@@ -246,6 +258,13 @@ func (b *Blocks) SetEntityData(l *tick.Level, at geom.BlockPos, data *nbt.Compou
 	} else {
 		e.Data = &plainData{of: e}
 	}
+	if was != nil {
+		was.retire()
+		if now, ok := e.Data.(*Storage); ok {
+			now.viewers = was.viewers
+		}
+	}
+	lvl.watch(e)
 	lvl.refresh(at)
 	lvl.touched(at)
 	return true

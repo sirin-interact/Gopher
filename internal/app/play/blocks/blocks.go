@@ -43,6 +43,8 @@ type Env struct {
 	Log      Logger
 	// Active tells in which loaded chunks blocks tick. Nil stands for all of them. Workers call it too.
 	Active func(*tick.Level, geom.ChunkPos) bool
+	// MostTNT is how much lit TNT of a level moves or explodes in one tick, the rest waits. 0 means no limit.
+	MostTNT int
 	// Chained is the longest chain of neighbour updates one change may start. Negative means no limit.
 	Chained int
 	Seed    uint64
@@ -128,6 +130,8 @@ type Items interface {
 	// Bottled returns a bottle of water, and IsWater recognises one.
 	Bottled() item.Stack
 	IsWater(item.Stack) bool
+	// FitsInBox is false for what may not go into a shulker box, such as another one.
+	FitsInBox(item.Stack) bool
 	// Imprint returns what a stack carries for the block entity it becomes, such as a name or the content of a shulker
 	// box, in the saved form of the block entity. Nil stands for nothing.
 	Imprint(s item.Stack) *nbt.Compound
@@ -179,6 +183,7 @@ type Blocks struct {
 	rand   *rand.Rand
 	shapes *entity.Shapes
 
+	fitsInBox            func(item.Stack) bool
 	hanging              []registry.ID // by item: the block for walls
 	candleCakes          []state       // by the block of the candle
 	potted               []state       // by the block of the plant
@@ -210,7 +215,7 @@ func New(env Env) (*Blocks, error) {
 	}
 	b := &Blocks{
 		env: env, data: env.Data, table: table, diggers: map[entity.ID]*digger{},
-		rand: rand.New(rand.NewPCG(env.Seed, 0)), shapes: entity.NewShapes(env.Data),
+		rand: rand.New(rand.NewPCG(env.Seed, 0)), shapes: entity.NewShapes(env.Data), fitsInBox: env.Items.FitsInBox,
 	}
 	if env.Listener == nil {
 		b.env.Listener = Quiet{}
@@ -226,8 +231,8 @@ func New(env Env) (*Blocks, error) {
 
 // AddLevel makes blocks of l live. The engine must know the level already.
 func (b *Blocks) AddLevel(l *tick.Level, w *world.World) {
-	lvl := &level{Level: l, b: b, world: w, space: b.shapes.Space(l.Blocks)}
-	lvl.ticks, lvl.tickBlock, lvl.tickFluid = lvl.active, lvl.runBlock, lvl.runFluid
+	lvl := &level{Level: l, b: b, world: w, space: b.shapes.Space(l.Blocks), announced: map[blockEvent]struct{}{}, burnouts: map[pos]*burnout{}}
+	lvl.ticks, lvl.tickBlock, lvl.tickFluid, lvl.findLying = lvl.active, lvl.runBlock, lvl.runFluid, lvl.addLying
 	lvl.learn()
 	for len(b.levels) <= int(l.Index) {
 		b.levels = append(b.levels, nil)

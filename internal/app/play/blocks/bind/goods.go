@@ -76,7 +76,7 @@ func NewGoods(table *block.Table, types *entity.Types, log blocks.Logger, seed u
 }
 
 func (g *Goods) StackSize(s item.Stack) int32 { return g.Items.StackSize(s) }
-func (g *Goods) Same(a, b item.Stack) bool    { return item.Same(a, b) }
+func (g *Goods) FitsInBox(s item.Stack) bool  { return g.Items.FitsInContainers(s) }
 
 func (g *Goods) Tool(s item.Stack) blocks.Tool {
 	if s.Empty() {
@@ -362,7 +362,7 @@ var ovens = map[string]recipe.Station{"FurnaceBlock": recipe.Furnace, "BlastFurn
 
 func (g *Goods) Machine(class string) blocks.Machine {
 	if at, ok := ovens[class]; ok {
-		o := &oven{Furnace: container.NewFurnace(g.Book, at)}
+		o := &oven{Furnace: container.NewFurnace(g.Book, at), rand: g.rand}
 		o.Spill = func(s item.Stack) { o.spilled = s }
 		o.reach = reachOf(o.Furnace.Reach)
 		return o
@@ -390,12 +390,14 @@ func reachOf(slots func(geom.Face) []inventory.Slot) (reach [6][]blocks.Port) {
 
 type oven struct {
 	*container.Furnace
+	rand    *rand.Rand
 	spilled item.Stack
 	reach   [6][]blocks.Port
 }
 
 func (o *oven) Inventory() blocks.Inventory        { return o.Slots }
 func (o *oven) Reach(side geom.Face) []blocks.Port { return o.reach[side] }
+func (o *oven) Experience() int32                  { return o.Furnace.Experience(o.rand) }
 func (o *oven) Tick() (w blocks.Work) {
 	w.Changed = o.Furnace.Tick()
 	w.Spill, o.spilled = o.spilled, item.Stack{}
@@ -416,6 +418,7 @@ type stand struct {
 
 func (b *stand) Inventory() blocks.Inventory        { return b.Slots }
 func (b *stand) Reach(side geom.Face) []blocks.Port { return b.reach[side] }
+func (*stand) Experience() int32                    { return 0 }
 
 func (b *stand) Tick() blocks.Work {
 	done := b.Brewing.Tick()

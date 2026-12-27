@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -46,11 +47,9 @@ type player struct {
 	p *entities.Player
 }
 
-const offHand = 40 // slot of the inventory
-
 func (x player) slot(off bool) int {
 	if off {
-		return offHand
+		return inventory.Offhand
 	}
 	return x.p.Held
 }
@@ -94,6 +93,15 @@ func (x player) Give(s item.Stack) {
 	if left := x.p.Inventory.Give(s, x.p.Held); left.Count > 0 {
 		x.h.Beings.Throw(x.Level(), x.Eyes(), geom.Vec3{}, left)
 	}
+}
+
+func (x player) Has(s item.Stack) bool {
+	for i := range inventory.PlayerSize {
+		if item.Same(x.p.Inventory.Get(i), s) {
+			return true
+		}
+	}
+	return false
 }
 
 func (x player) Digging() blocks.Digging {

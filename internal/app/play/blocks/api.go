@@ -9,24 +9,24 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// Set changes a block for a plugin. Without physics neither the block nor its neighbours react. It reports false when
-// nothing changed.
+// Set changes a block for a plugin. Without physics neither the block nor its neighbours react. What a container held
+// vanishes, plugins that restore blocks would double it otherwise. It reports false when nothing changed.
 func (b *Blocks) Set(l *tick.Level, at geom.BlockPos, s registry.State, physics bool) bool {
-	how := notify
+	how := notify | sealed
 	if !physics {
-		how = rigid | unplaced
+		how = rigid | unplaced | sealed
 	}
 	return b.of(l).set(at, s, how)
 }
 
-// SetAll changes many blocks and lets their neighbours react afterwards. It returns how many blocks changed.
+// SetAll changes many blocks like Set and lets their neighbours react afterwards. It returns how many blocks changed.
 func (b *Blocks) SetAll(l *tick.Level, changes []Change, physics bool) int {
 	lvl := b.of(l)
 	olds := make([]registry.State, len(changes))
 	n := 0
 	for i, c := range changes {
 		olds[i] = lvl.get(c.Pos)
-		if lvl.set(c.Pos, c.State, rigid|unplaced) {
+		if lvl.set(c.Pos, c.State, rigid|unplaced|sealed) {
 			n++
 		}
 	}

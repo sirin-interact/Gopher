@@ -75,7 +75,7 @@ func (l *level) click(at pos, c *Click) result {
 	c.Stack = c.By.Held(c.Off)
 	k := l.kind(s)
 	if c.By.Spectator() {
-		if k.entity != nil && k.use != nil {
+		if d := l.peek(at); d != nil && d.table == "" {
 			return k.use(l, at, s, c)
 		}
 		return passed
@@ -143,7 +143,7 @@ func (l *level) spend(c *Click) {
 func (l *level) swapFor(c *Click, to item.Stack) {
 	switch s := c.By.Held(c.Off); {
 	case c.By.Creative():
-		if !empty(c.By.Held(c.Off)) && to.Item != l.b.known.bucket {
+		if to.Item != l.b.known.bucket && !c.By.Has(to) {
 			c.By.Give(to)
 		}
 	case s.Count <= 1:
@@ -169,6 +169,9 @@ func one(id registry.ID) item.Stack {
 	return item.Stack{Item: id, Count: 1}
 }
 
+// blockOf returns the block a stack puts down, or air.
+func (b *Blocks) blockOf(s item.Stack) registry.ID { return max(b.data.Items[s.Item].Block, 0) }
+
 // givesWay reports whether a new block may take the place of what is at p.
 func (l *level) givesWay(p pos, c *placing) bool {
 	s, ok := l.world.Get(p)
@@ -192,7 +195,11 @@ func (b *Blocks) isItemOf(stack item.Stack, s state) bool {
 func (l *level) build(at pos, c *Click) result {
 	p := c.By
 	w := &placing{at: at, side: c.Side, cursor: c.Cursor, look: p.Body().Body.Rot, by: p, stack: c.Stack, replacing: true, sneaking: p.Sneaking()}
-	if !l.givesWay(at, w) {
+	if clicked := l.get(at); l.kind(clicked).is(scaffold) && l.b.isItemOf(c.Stack, clicked) {
+		if !l.extend(w) {
+			return refused
+		}
+	} else if !l.givesWay(at, w) {
 		w.at, w.replacing = block.Next(at, c.Side), false
 		if !l.givesWay(w.at, w) {
 			return refused
@@ -374,6 +381,12 @@ func (l *level) trace(from, to geom.Vec3, fluids bool) (hit pos, side face, ok b
 	return hit, side, ok
 }
 
+// scooped reports whether a bucket gets a fluid out of a block. Kelp and seagrass keep theirs.
+func (l *level) scooped(s state) bool {
+	t := l.b.table
+	return t.Fluid(s).Source && (t.Has(s, block.Waterlogged) || l.kind(s).is(liquid|bubbles))
+}
+
 func (l *level) scoop(c *Click) bool {
 	t, k := l.b.table, &l.b.known
 	at, side, ok := l.aim(c.By, true)
@@ -387,7 +400,7 @@ func (l *level) scoop(c *Click) bool {
 	switch {
 	case l.kind(s).is(powderSnow):
 		full, sound = k.snowBucket, l.b.sounds.BucketFillSnow
-	case !t.Fluid(s).Source || t.Has(s, block.Waterlogged) == false && !l.kind(s).is(liquid|bubbles):
+	case !l.scooped(s):
 		return false
 	case t.Liquid(s) == block.Water:
 		full, sound = k.waterBucket, l.b.sounds.BucketFill

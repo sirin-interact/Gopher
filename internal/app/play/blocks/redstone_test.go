@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
@@ -324,5 +325,55 @@ func TestCopperBulbToggles(t *testing.T) {
 		s.expect(at, fmt.Sprintf("copper_bulb[lit=%t,powered=true]", i%2 == 0))
 		s.put(p3(1, 1, 0), "air")
 		s.expect(at, fmt.Sprintf("copper_bulb[lit=%t,powered=false]", i%2 == 0))
+	}
+}
+
+func TestRepeatersBeforeOthersAreFaster(t *testing.T) {
+	s := newScene(t).floor()
+	for z, c := range []struct {
+		next string
+		want int8
+	}{{"stone", -1}, {"repeater[facing=west]", -3}, {"comparator[facing=north]", -3}, {"repeater[facing=east]", -1}} {
+		at := p3(0, 1, int32(3*z))
+		s.put(at, "repeater[facing=west]")
+		s.put(block.Next(at, geom.East), c.next)
+		s.put(block.Next(at, geom.West), "redstone_block")
+		found := false
+		for _, w := range s.l.world.Column(at.Chunk()).BlockTicks {
+			if w.Pos == at {
+				if found = true; w.Priority != c.want {
+					t.Errorf("before %s the priority is %d, want %d", c.next, w.Priority, c.want)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("before %s nothing is scheduled", c.next)
+		}
+	}
+}
+
+func TestSlopingRailNeedsItsHill(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(1, 1, 0), "stone")
+	s.put(p3(1, 2, 0), "rail")
+	s.put(p3(0, 1, 0), "rail")
+	s.expect(p3(0, 1, 0), "rail[shape=ascending_east]")
+	s.put(p3(1, 1, 0), "air")
+	s.expect(p3(0, 1, 0), "air")
+}
+
+// Block events of chunks that do not run wait for them.
+func TestPistonsWaitForTheirChunk(t *testing.T) {
+	runs := false
+	s := newScene(t, func(e *Env) { e.Active = func(*tick.Level, geom.ChunkPos) bool { return runs } }).floor()
+	s.put(p3(0, 1, 0), "piston[facing=east]")
+	s.put(p3(0, 2, 0), "redstone_block")
+	s.run(5)
+	s.expect(p3(0, 1, 0), "piston[extended=false]")
+	runs = true
+	s.run(3)
+	s.expect(p3(1, 1, 0), "piston_head")
+	if len(s.l.events)+len(s.l.announced) != 0 {
+		t.Error("events are left")
 	}
 }

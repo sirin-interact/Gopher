@@ -141,53 +141,48 @@ func (l *level) corner(p pos, s state) int {
 	return block.StairStraight
 }
 
-// shapeDoor keeps the two halves of a door together.
-func shapeDoor(l *level, p pos, s state, side face, beside state) state {
+// otherHalf returns the side at which a door, a tall plant or a bed goes on.
+func (l *level) otherHalf(s state) face {
 	t := l.b.table
-	other := geom.Up
-	if t.Get(s, block.Half) == block.Upper {
-		other = geom.Down
+	switch {
+	case !t.Has(s, block.Part):
+		return [2]face{block.Lower: geom.Up, block.Upper: geom.Down}[t.Get(s, block.Half)]
+	case t.Get(s, block.Part) == block.Foot:
+		return t.Facing(s)
 	}
-	if side == other {
-		if !l.kind(beside).is(door) || t.Get(beside, block.Half) == t.Get(s, block.Half) || l.kind(beside) != l.kind(s) {
+	return block.Opposite(t.Facing(s))
+}
+
+// completes reports whether beside is the other half of s. The halves of a copper door may differ in age for a moment.
+func (l *level) completes(s, beside state) bool {
+	t, k, other := l.b.table, l.kind(s), l.kind(beside)
+	if k != other && !(k.is(door) && other.is(door)) {
+		return false
+	}
+	return t.Get(s, block.Half) != t.Get(beside, block.Half) || t.Get(s, block.Part) != t.Get(beside, block.Part)
+}
+
+// shapeHalves makes the shape function of blocks with two halves, of which none stays alone. follow gives a half what it
+// takes over from the other one.
+func shapeHalves(follow func(t *block.Table, s, other state) state) func(*level, pos, state, face, state) state {
+	return func(l *level, _ pos, s state, side face, beside state) state {
+		switch {
+		case side != l.otherHalf(s):
+			return s
+		case !l.completes(s, beside):
 			return block.Air
 		}
-		return t.With(beside, block.Half, t.Get(s, block.Half))
+		return follow(l.b.table, s, beside)
 	}
-	return s
 }
 
-// shapeTall keeps the two halves of a plant together.
-func shapeTall(l *level, p pos, s state, side face, beside state) state {
-	t := l.b.table
-	other := geom.Up
-	if t.Get(s, block.Half) == block.Upper {
-		other = geom.Down
-	}
-	if side == other && (l.kind(beside) != l.kind(s) || t.Get(beside, block.Half) == t.Get(s, block.Half)) {
-		return block.Air
-	}
-	return s
-}
-
-// otherPart returns the side at which a bed goes on.
-func (l *level) otherPart(s state) face {
-	if l.b.table.Get(s, block.Part) == block.Foot {
-		return l.b.table.Facing(s)
-	}
-	return block.Opposite(l.b.table.Facing(s))
-}
-
-func shapeBed(l *level, _ pos, s state, side face, beside state) state {
-	t := l.b.table
-	if side != l.otherPart(s) {
-		return s
-	}
-	if l.kind(beside) != l.kind(s) || t.Get(beside, block.Part) == t.Get(s, block.Part) {
-		return block.Air
-	}
-	return t.With(s, block.Occupied, t.Get(beside, block.Occupied))
-}
+var (
+	shapeTall = shapeHalves(func(_ *block.Table, s, _ state) state { return s })
+	shapeDoor = shapeHalves(func(t *block.Table, s, other state) state { return t.With(other, block.Half, t.Get(s, block.Half)) })
+	shapeBed  = shapeHalves(func(t *block.Table, s, other state) state {
+		return t.With(s, block.Occupied, t.Get(other, block.Occupied))
+	})
+)
 
 // joinedAt returns the side at which a double chest goes on.
 func (l *level) joinedAt(s state) face {
@@ -432,10 +427,12 @@ func tickSpike(l *level, p pos, s state) {
 		return
 	}
 	for at := p; l.kind(l.get(at)) == l.kind(s); at = block.Next(at, geom.Down) {
-		if hanging := l.get(at); face(l.b.table.Get(hanging, block.Vertical)) == geom.Down {
-			l.fall(at, hanging)
-		} else {
+		hanging := l.get(at)
+		if face(l.b.table.Get(hanging, block.Vertical)) != geom.Down {
 			break
+		}
+		if f := l.fall(at, hanging); f != nil && l.b.table.Get(hanging, block.Thickness) == block.SpikeTip {
+			f.Hurts = float32(max(1+p.Y-at.Y, 6))
 		}
 	}
 }

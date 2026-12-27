@@ -47,7 +47,7 @@ func useDoor(l *level, p pos, s state, c *Click) result {
 			s = t.Turn(s, ahead)
 		}
 	}
-	l.set(p, t.Put(s, block.Open, open), notify)
+	l.set(p, t.Put(s, block.Open, open), 0)
 	l.soak(p, s)
 	l.doorSound(p, s, open, c.By.Body())
 	return done
@@ -313,14 +313,13 @@ func (l *level) railHeld(p pos, s state) bool {
 	default:
 		return true
 	}
-	return l.holds(block.Next(p, side), geom.Down, block.Rigid) || l.b.table.Sturdy(l.get(block.Next(p, side)), geom.Up, block.Rigid)
+	at := block.Next(p, side)
+	return !l.loaded(at) || l.b.table.Sturdy(l.get(at), geom.Up, block.Rigid)
 }
 
-func updateRail(l *level, p pos, s state, source registry.ID, moved bool) {
+func updateRail(l *level, p pos, s state, source registry.ID, _ bool) {
 	if !l.railHeld(p, s) {
-		if !moved {
-			l.spoil(&Broken{Pos: p, State: s})
-		}
+		l.spoil(&Broken{Pos: p, State: s})
 		l.remove(p, notify)
 		return
 	}

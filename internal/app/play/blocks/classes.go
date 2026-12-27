@@ -126,7 +126,7 @@ var classes = map[string]behavior{
 	"FenceBlock":     {place: placeSettled, shape: shapeFence, traits: fence},
 	"FenceGateBlock": {place: placeGate, shape: shapeGate, update: updateHatch, use: useDoor, traits: gate},
 	"WallBlock":      {place: placeSettled, shape: shapeWall, traits: wall},
-	"LadderBlock":    {place: placeAtWall, stands: onWall},
+	"LadderBlock":    {place: placeLadder, stands: onWall},
 	"LanternBlock":   lamp,
 	"EndRodBlock":    facing(placeRod),
 	"ScaffoldingBlock": {
@@ -191,7 +191,7 @@ var classes = map[string]behavior{
 	"TallSeagrassBlock":   {place: placeTallInWater, followed: followUpper, stands: tallUnderwaterGrows, needs: below, shape: shapeTall, traits: waterPlant | tall},
 	"SeaPickleBlock":      {place: placePickle, merges: mergePickle, stands: pickleStands, fertilize: feedPickle},
 	"BigDripleafBlock": {
-		place: placeToward, stands: dripleafStands, slow: true, shape: shapeDripleaf, inside: insideDripleaf, tick: tickDripleaf, update: updateDripleaf,
+		place: placeDripleaf, stands: dripleafStands, slow: true, shape: shapeDripleaf, inside: insideDripleaf, tick: tickDripleaf, update: updateDripleaf,
 		fertilize: feedDripleaf, traits: dripleaf,
 	},
 	"BigDripleafStemBlock": {stands: dripleafStemStands, slow: true, fertilize: feedDripleaf, traits: dripleafStem},
@@ -266,12 +266,12 @@ var classes = map[string]behavior{
 	"TripWireBlock":         {place: placeTripwire, shape: shapeString, placed: placedString, removed: removedString, tick: tickString, inside: insideString, traits: tripwire},
 	"TripWireHookBlock":     {place: placeHook, followed: followHook, stands: onWall, tick: tickHook, removed: removedHook, power: whenPowered, strong: hookStrong, traits: tripwireHook},
 	"NoteBlock":             {place: placeNoteBlock, shape: shapeNoteBlock, update: updateNote, use: useNote, attacked: attackNote, event: silentEvent},
-	"TntBlock":              {placed: placedTnt, update: updateTnt, useWith: useTntWith, dug: dugTnt, blown: blownTnt, traits: explosive},
+	"TntBlock":              {placed: placedTnt, update: updateTnt, useWith: useTntWith, struck: struckTnt, dug: dugTnt, blown: blownTnt, traits: explosive},
 	"RailBlock":             {place: placeRail, placed: placedRail, removed: removedRail, update: updateRail, stands: railStands, needs: below, traits: rail},
 	"PoweredRailBlock":      {place: placeRail, placed: placedRail, removed: removedRail, update: updateRail, runs: runPoweredRail, stands: railStands, needs: below, traits: rail | straightRail},
 	"DetectorRailBlock":     {place: placeRail, placed: placedRail, removed: removedRail, update: updateRail, tick: tickDetector, inside: insideDetector, power: whenPowered, strong: railStrong, stands: railStands, needs: below, traits: rail | straightRail},
 	"PistonBaseBlock":       pistonLike,
-	"PistonHeadBlock":       {stands: pistonHeadStands, shape: shapeHead, removed: removedHead, update: updateHead, dug: dugHead, traits: pistonHead},
+	"PistonHeadBlock":       {stands: pistonHeadStands, shape: shapeHead, removed: removedHead, update: updateHead, traits: pistonHead},
 	"MovingPistonBlock":     {entity: newMoving, read: readMoving, run: runMovingPiston, traits: movingPiston},
 	"RedStoneOreBlock":      {attacked: attackOre, stepOn: steppedOre, use: useOre, random: randomOre, idle: idleUnlit},
 	"BellBlock":             {place: placeBell, stands: holdsBell, shape: shapeBell, update: updateBell, use: useBell, event: silentEvent},
@@ -310,10 +310,10 @@ var classes = map[string]behavior{
 
 	// Blocks that hold something but do not yet work with it. They are placed and kept like in the game.
 	"BeaconBlock": opened(Beacon), "LecternBlock": facing(placeToward), "JukeboxBlock": inert, "ChiseledBookShelfBlock": facing(placeToward),
-	"DecoratedPotBlock": facing(placeToward), "ShelfBlock": facing(placeToward), "CrafterBlock": facing(placeOrientation), "ConduitBlock": facing(placeSoaked),
+	"DecoratedPotBlock": facing(placeAhead), "ShelfBlock": facing(placeToward), "CrafterBlock": facing(placeOrientation), "ConduitBlock": facing(placeSoaked),
 	"SpawnerBlock": inert, "TrialSpawnerBlock": inert, "VaultBlock": facing(placeToward), "CommandBlock": facing(placeTowardAny), "StructureBlock": inert,
-	"JigsawBlock": facing(placeOrientation), "CreakingHeartBlock": pillar, "SculkCatalystBlock": inert, "SculkSensorBlock": facing(placeSoaked),
-	"CalibratedSculkSensorBlock": facing(placeToward), "SculkShriekerBlock": facing(placeSoaked), "DriedGhastBlock": facing(placeToward), "SnifferEggBlock": inert,
+	"JigsawBlock": facing(placeJigsaw), "CreakingHeartBlock": pillar, "SculkCatalystBlock": inert, "SculkSensorBlock": facing(placeSoaked),
+	"CalibratedSculkSensorBlock": facing(placeAhead), "SculkShriekerBlock": facing(placeSoaked), "DriedGhastBlock": facing(placeToward), "SnifferEggBlock": inert,
 
 	"BeehiveBlock":   {place: placeToward, useWith: useHiveWith, measure: hiveMeasure, traits: hive},
 	"TurtleEggBlock": {place: placeEggs, merges: mergeEggs, random: randomEggs, stepOn: steppedEggs, landed: landedEggs, dug: dugEggs},

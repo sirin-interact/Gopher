@@ -95,17 +95,17 @@ func (s *Screens) Open(p *entities.Player, at blocks.Place, w blocks.Window) {
 			window, _ = screen.Chest(st, own)
 		}
 	case blocks.Container:
-		window = s.storage(screen, st, at, &w)
+		window = s.storage(p, screen, st, at, &w)
 	default:
 		s.Rest.Open(p, at, w)
 		return
 	}
-	if window != nil && screen.Open(window, s.title(at, &w)) && w.Kind == blocks.Container {
+	if window != nil && screen.Open(window, s.title(at, &w)) && window.Station.Closed != nil {
 		s.Blocks.Opened(at.Level, at.Pos)
 	}
 }
 
-func (s *Screens) storage(screen *container.Screen, st container.Station, at blocks.Place, w *blocks.Window) *container.Window {
+func (s *Screens) storage(p *entities.Player, screen *container.Screen, st container.Station, at blocks.Place, w *blocks.Window) *container.Window {
 	var parts []*inventory.Inventory
 	for _, e := range w.Entities {
 		if e == nil {
@@ -124,7 +124,9 @@ func (s *Screens) storage(screen *container.Screen, st container.Station, at blo
 	if len(parts) == 0 {
 		return nil
 	}
-	st.Closed = func() { s.Blocks.Closed(at.Level, at.Pos) }
+	if p.Mode != entities.Spectator {
+		st.Closed = func() { s.Blocks.Closed(at.Level, at.Pos) }
+	}
 	switch m := w.Entities[0].Data.(*blocks.Storage).Machine.(type) {
 	case *oven:
 		return screen.Furnace(st, m.Furnace)

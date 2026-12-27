@@ -126,13 +126,11 @@ func shapeWireDiagonals(l *level, p pos, s state, how change, depth int) {
 }
 
 func wirePower(l *level, p pos, s state, side face) int {
-	if l.mute || side == geom.Up {
+	n := l.b.table.Get(s, block.Power)
+	if l.mute || n == 0 || side == geom.Up || side != geom.Down && !l.b.table.Is(l.wireForm(p, s), block.SideProperty(side)) {
 		return 0
 	}
-	if side == geom.Down || l.b.table.Is(l.wireForm(p, s), block.SideProperty(side)) {
-		return l.b.table.Get(s, block.Power)
-	}
-	return 0
+	return n
 }
 
 // wireStrength returns the power a wire should have.

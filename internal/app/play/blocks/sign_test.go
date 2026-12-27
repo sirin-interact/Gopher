@@ -106,3 +106,18 @@ func TestPortalsAreFoundAndBuilt(t *testing.T) {
 		void.expect(p3(at.X+1, at.Y-1, at.Z), "obsidian")
 	}
 }
+
+// Whoever comes later gets the whole chunk, which is made anew only after its revision changed.
+func TestNewTextOfSignsReachesNewPlayers(t *testing.T) {
+	s := newScene(t).floor()
+	p := s.player()
+	at := p3(0, 1, 2)
+	p.hold("oak_sign", 1)
+	p.click(p3(0, 0, 2), geom.Up)
+	c := s.l.world.Column(at.Chunk())
+	before := c.Rev
+	s.b.Write(p, &in.SignText{Pos: at, Front: true, Lines: [4]string{"Farm"}})
+	if c.Rev == before {
+		t.Error("the revision of the chunk is the old one")
+	}
+}

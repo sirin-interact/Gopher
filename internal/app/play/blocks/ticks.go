@@ -204,9 +204,16 @@ func (l *level) besideShore(p pos) bool {
 
 func (b *Blocks) runBlockEvents(*tick.Tick) {
 	b.each(func(l *level) {
+		later := 0
 		for i := 0; i < len(l.events); i++ {
 			e := l.events[i]
 			s, ok := l.world.Get(e.at)
+			if ok && !b.active(l.Level, e.at.Chunk()) {
+				l.events[later] = e
+				later++
+				continue
+			}
+			delete(l.announced, e)
 			if !ok || b.table.Block(s) != e.id {
 				continue
 			}
@@ -214,7 +221,7 @@ func (b *Blocks) runBlockEvents(*tick.Tick) {
 				l.show(e)
 			}
 		}
-		l.events = l.events[:0]
+		l.events = l.events[:later]
 	})
 }
 

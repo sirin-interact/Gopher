@@ -3,8 +3,10 @@ package blocks
 import (
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -287,4 +289,107 @@ func (e *endless) Updating(at Place, _ geom.BlockPos) bool {
 		e.scene.b.Set(at.Level, p3(0, 5, 0), to, true)
 	}
 	return true
+}
+
+// shield saves the blocks from every explosion.
+type shield struct {
+	Quiet
+	blocks int
+}
+
+func (h *shield) Exploding(b *Blast) bool {
+	h.blocks = len(b.Blocks)
+	for _, p := range b.Blocks {
+		if s, _ := b.Level.Blocks.Get(p); s == block.Air {
+			h.blocks = -1
+		}
+	}
+	return false
+}
+
+func TestForbiddenExplosionStillHurts(t *testing.T) {
+	h := &shield{}
+	s := newScene(t, func(e *Env) { e.Listener = h }).floor()
+	s.crowd.add("cow", geom.Vec3{X: 2.5, Y: 1, Z: 0.5})
+	s.b.Explode(s.l.Level, Explosion{At: geom.Vec3{X: 0.5, Y: 1.5, Z: 0.5}, Power: 4, Fire: true})
+	s.expect(p3(0, 0, 0), "stone")
+	if s.crowd.hurt["minecraft:explosion"] == 0 {
+		t.Error("the cow is not hurt")
+	}
+	if h.blocks <= 0 {
+		t.Errorf("the listener heard of %d blocks", h.blocks)
+	}
+}
+
+func TestDropsOfExplosionsLieInHeaps(t *testing.T) {
+	s := newScene(t).floor()
+	s.fill(p3(-8, -8, -8), p3(8, 0, 8), "dirt")
+	air := func() (n int32) {
+		for x := int32(-8); x <= 8; x++ {
+			for y := int32(-8); y <= 0; y++ {
+				for z := int32(-8); z <= 8; z++ {
+					if s.l.air(p3(x, y, z)) {
+						n++
+					}
+				}
+			}
+		}
+		return n
+	}
+	s.crowd.popped = 0
+	s.b.Explode(s.l.Level, Explosion{At: geom.Vec3{X: 0.5, Y: 0.5, Z: 0.5}, Power: 4})
+	n := air()
+	if n < 50 || s.crowd.dropped["dirt"] != n {
+		t.Errorf("%d blocks are gone, %v lie there", n, s.crowd.dropped)
+	}
+	if want := int(n+mostInHeap-1) / mostInHeap; s.crowd.popped != want {
+		t.Errorf("%d stacks lie there, want %d", s.crowd.popped, want)
+	}
+	// What does not stack stays apart.
+	heaps := s.l.pile(nil, pos{}, item.Stack{Item: 1, Count: 40})
+	if heaps = s.l.pile(heaps, pos{}, item.Stack{Item: 1, Count: 3}); len(heaps) != 2 {
+		t.Errorf("heaps %v", heaps)
+	}
+}
+
+func TestLimitOfTnt(t *testing.T) {
+	s := newScene(t, func(e *Env) { e.MostTNT = 10 }).floor()
+	for x := range int32(5) {
+		for z := range int32(5) {
+			s.l.prime(p3(x, 20, z), nil, 1)
+		}
+	}
+	for _, want := range []int{10, 20, 25} {
+		if s.run(1); s.crowd.blasts != want {
+			t.Fatalf("%d explosions, want %d", s.crowd.blasts, want)
+		}
+	}
+}
+
+func TestBurningArrowLightsTnt(t *testing.T) {
+	s := newScene(t).floor()
+	at := p3(0, 1, 0)
+	arrow := s.crowd.add("arrow", block.Middle(at))
+	for _, burns := range []bool{false, true} {
+		s.put(at, "tnt")
+		s.crowd.burning = burns
+		s.b.Strike(s.l.Level, at, geom.Up, block.Middle(at), arrow)
+		if lit := len(s.l.bodies) == 1; lit != burns || (s.name(at) == "air") != burns {
+			t.Errorf("an arrow that burns: %t, lit TNT: %t, %s is left", burns, lit, s.name(at))
+		}
+	}
+}
+
+func TestStalactitesHurt(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(0, 12, 0), "stone")
+	for y, form := range []string{"tip", "frustum", "base"} {
+		s.raw(p3(0, 9+int32(y), 0), "pointed_dripstone[vertical_direction=down,thickness="+form+"]")
+	}
+	s.crowd.add("cow", geom.Vec3{X: 0.5, Y: 1, Z: 0.5})
+	s.put(p3(0, 12, 0), "air")
+	s.run(60)
+	if n := s.crowd.hurt["minecraft:falling_stalactite"]; n < 6 || n > 40 {
+		t.Errorf("the stalactite hurts with %v", n)
+	}
 }

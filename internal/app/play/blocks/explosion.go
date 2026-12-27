@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -59,17 +60,18 @@ func (l *level) explode(x *explosion) bool {
 	x.power = min(x.power, strongest)
 	x.yield = 1
 	if x.decay {
-		x.yield = 1 / x.power
+		x.yield = min(1/x.power, 1)
 	}
 	if !x.spares {
 		l.findBroken(x)
 	}
+	// A listener protects blocks, not beings. Those are hurt before it is asked.
+	pushed := l.hurtNear(x)
 	blast := &Blast{Level: l.Level, At: x.at, Source: x.source, Block: x.block, Blocks: x.broken, Yield: x.yield}
 	if !l.b.env.Listener.Exploding(blast) {
 		return false
 	}
 	x.broken, x.yield = blast.Blocks, blast.Yield
-	pushed := l.hurtNear(x)
 	l.breakBlown(x)
 	if x.fire {
 		for _, p := range x.broken {
@@ -113,10 +115,8 @@ func (l *level) findBroken(x *explosion) {
 					if !l.b.table.Any(s, registry.Air) {
 						force -= (l.toughness(s) + 0.3) * 0.3
 					}
-					if force > 0 && x.reach(p) {
-						if !l.b.table.Any(s, registry.Air) || x.fire {
-							x.broken = append(x.broken, p)
-						}
+					if force > 0 && !l.b.table.Any(s, registry.Air) && x.reach(p) {
+						x.broken = append(x.broken, p)
 					}
 					at = geom.Vec3{X: at.X + step.X, Y: at.Y + step.Y, Z: at.Z + step.Z}
 				}
@@ -237,8 +237,32 @@ func (l *level) blocked(from, to geom.Vec3) (hit bool) {
 	return hit
 }
 
+// heap is what several broken blocks leave together.
+type heap struct {
+	at    pos
+	stack item.Stack
+}
+
+const mostInHeap = 16
+
+// pile adds a stack to the heaps. A big explosion would fill the world with items if every block left its own.
+func (l *level) pile(heaps []heap, p pos, s item.Stack) []heap {
+	most := min(mostInHeap, l.b.env.Items.StackSize(s))
+	for i := range heaps {
+		h := &heaps[i].stack
+		if n := min(most-h.Count, s.Count); n > 0 && item.Same(*h, s) {
+			h.Count, s.Count = h.Count+n, s.Count-n
+		}
+	}
+	if !empty(s) {
+		heaps = append(heaps, heap{p, s})
+	}
+	return heaps
+}
+
 // breakBlown destroys the blocks in random order, so that no side loses more drops than the others.
 func (l *level) breakBlown(x *explosion) {
+	var heaps []heap
 	order := append([]pos(nil), x.broken...)
 	l.b.rand.Shuffle(len(order), func(i, j int) { order[i], order[j] = order[j], order[i] })
 	for _, p := range order {
@@ -249,17 +273,24 @@ func (l *level) breakBlown(x *explosion) {
 		k := l.kind(s)
 		if !k.is(explosive) {
 			broken := Broken{Pos: p, State: s, Entity: l.entity(p), By: x.by}
-			if x.decay {
+			if x.yield < 1 {
 				broken.Blast = 1 / max(x.yield, 0.001)
 			}
 			if x.yield > 0 {
-				l.spoil(&broken)
+				loot := l.loot(&broken)
+				for _, st := range loot {
+					heaps = l.pile(heaps, p, st)
+				}
+				l.b.returnDrops(loot)
 			}
 		}
 		l.set(p, block.Air, notify)
 		if k.blown != nil {
 			k.blown(l, p, s)
 		}
+	}
+	for _, h := range heaps {
+		l.b.env.Beings.Pop(l.Level, h.at, h.stack)
 	}
 }
 

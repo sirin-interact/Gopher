@@ -273,3 +273,78 @@ func TestWorkersSkipOnlyWhatDoesNothing(t *testing.T) {
 		t.Error("the shortcut changes the world")
 	}
 }
+
+func TestCopperDoorsStayWhole(t *testing.T) {
+	s := newScene(t).floor()
+	at := p3(0, 1, 2)
+	top := p3(0, 2, 2)
+	s.raw(at, "copper_door[half=lower]")
+	s.raw(top, "copper_door[half=upper]")
+	s.until(5000, "an older door", func() bool {
+		randomCopper(s.l, top, s.l.get(top))
+		if s.name(top) != "copper_door" {
+			t.Fatal("the upper half gets older by itself")
+		}
+		randomCopper(s.l, at, s.l.get(at))
+		return s.name(at) != "copper_door"
+	})
+	s.expect(at, "exposed_copper_door[half=lower]")
+	s.expect(top, "exposed_copper_door[half=upper]")
+	p := s.player()
+	p.sneaking = true
+	p.hold("iron_axe", 1)
+	p.click(top, geom.North)
+	s.expect(at, "copper_door[half=lower]")
+	s.expect(top, "copper_door[half=upper]")
+	if len(s.crowd.dropped) != 0 {
+		t.Errorf("dropped %v", s.crowd.dropped)
+	}
+}
+
+func TestBoneMealOnBeetroots(t *testing.T) {
+	s := newScene(t).floor()
+	at := p3(0, 1, 0)
+	s.raw(p3(0, 0, 0), "farmland")
+	grown := 0
+	for range 400 {
+		s.raw(at, "beetroots[age=1]")
+		feedCrop(s.l, at, s.l.get(at), nil)
+		switch s.text(at) {
+		case "beetroots[age=1]":
+		case "beetroots[age=2]":
+			grown++
+		default:
+			t.Fatalf("%s after one bone meal", s.text(at))
+		}
+	}
+	if grown < 260 || grown > 340 {
+		t.Errorf("bone meal helped %d of 400 times, want 3 of 4", grown)
+	}
+}
+
+// Nothing breaks because a neighbour is in a chunk that is not loaded.
+func TestBlocksAtTheEdgeOfTheWorld(t *testing.T) {
+	s := newScene(t)
+	const edge = 16*size - 1
+	s.fill(p3(edge-3, 0, 0), p3(edge, 0, 45), "stone")
+	for z, text := range []string{
+		"wall_torch[facing=west]", "ladder[facing=west]", "cobblestone_wall[east=low,west=none]", "oak_stairs[facing=east,shape=inner_left]",
+		"vine[east=true]", "lever[face=wall,facing=west]", "redstone_wire[east=side,west=side]", "oak_fence[east=true]", "bell[attachment=single_wall,facing=east]",
+	} {
+		at := p3(edge, 1, int32(3*z))
+		s.raw(at, text)
+		s.put(block.Next(at, geom.West), "dirt")
+		s.put(block.Next(at, geom.West), "air")
+		s.put(block.Next(at, geom.Up), "dirt")
+		s.expect(at, text)
+	}
+	s.fill(p3(edge-2, 0, 35), p3(edge, 4, 35), "obsidian")
+	s.fill(p3(edge-1, 1, 35), p3(edge, 3, 35), "nether_portal[axis=x]")
+	s.raw(p3(edge-2, 2, 35), "stone")
+	s.put(p3(edge-2, 2, 35), "obsidian")
+	s.expect(p3(edge-1, 2, 35), "nether_portal")
+	// What does not depend on the other chunk breaks as always.
+	s.raw(p3(edge, 1, 40), "torch")
+	s.put(p3(edge, 0, 40), "air")
+	s.expect(p3(edge, 1, 40), "air")
+}

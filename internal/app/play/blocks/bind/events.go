@@ -134,21 +134,15 @@ func (l Events) Filling(p blocks.Player, at blocks.Place, side geom.Face, take, 
 	return !e.Cancelled
 }
 
-func (l Events) Writing(p blocks.Player, at blocks.Place, front bool, lines *[4]string) bool {
+func (l Events) Writing(p blocks.Player, at blocks.Place, front bool, lines *[4]text.Text) bool {
 	if !l.Bus.Wants(event.KindSignChange) {
 		return true
 	}
-	e := event.SignChange{P: idOfPlayer(p), W: int32(at.Level.Index), Block: at.Pos, Front: front}
-	for _, line := range lines {
-		e.Lines = append(e.Lines, text.Text{Value: line})
-	}
+	e := event.SignChange{P: idOfPlayer(p), W: int32(at.Level.Index), Block: at.Pos, Front: front, Lines: lines[:]}
 	l.Bus.Fire(&e)
-	for i := range lines {
-		lines[i] = ""
-		if i < len(e.Lines) {
-			lines[i], _ = e.Lines[i].Value.(string)
-		}
-	}
+	now := [4]text.Text{}
+	copy(now[:], e.Lines)
+	*lines = now
 	return !e.Cancelled
 }
 

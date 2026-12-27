@@ -48,6 +48,7 @@ func version() *registry.Data {
 		if kinds.ID(more.Key) == registry.None {
 			kinds.ByKey[more.Key] = registry.ID(len(kinds.Keys))
 			kinds.Keys = append(kinds.Keys, more.Key)
+			more.Fields = d.Entities[kinds.ID("minecraft:item")].Fields
 			d.Entities = append(d.Entities, more)
 		}
 	}
@@ -75,6 +76,7 @@ func (stacks) Tool(item.Stack) blocks.Tool              { return blocks.Tool{} }
 func (stacks) Wear(s item.Stack, _ int32) item.Stack    { return s }
 func (stacks) Bottled() item.Stack                      { return item.Stack{} }
 func (stacks) IsWater(item.Stack) bool                  { return false }
+func (stacks) FitsInBox(item.Stack) bool                { return true }
 func (stacks) Imprint(item.Stack) *nbt.Compound         { return nil }
 func (stacks) Washed(s item.Stack) (item.Stack, bool)   { return s, false }
 
@@ -125,6 +127,7 @@ func (l quietLog) Errorf(format string, args ...any) { l.t.Errorf(format, args..
 
 type game struct {
 	t       *testing.T
+	rules   rules
 	d       *registry.Data
 	blocks  *blocks.Blocks
 	ents    *entities.Entities
@@ -140,6 +143,7 @@ type game struct {
 func newGame(t *testing.T, d *registry.Data, change ...func(*blocks.Env)) *game {
 	g := &game{t: t, d: d, bus: &fake.Plugins{}, hall: &hall{}, windows: &windows{}}
 	r := rules{"minecraft:block_drops": 1, "minecraft:entity_drops": 1, "minecraft:tnt_explodes": 1, "minecraft:fall_damage": 1}
+	g.rules = r
 	var err error
 	if g.ents, err = entities.New(entities.Env{Data: d, Items: stacks{}, Rules: r, Audience: g.hall, Merge: 0.5}); err != nil {
 		t.Fatal(err)
@@ -332,19 +336,41 @@ func TestPlayerPlacesDigsAndIsBlownAway(t *testing.T) {
 func TestFallingBlockIsSavedAndLoaded(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
 		g := newGame(t, d)
-		sand := g.state("sand")
-		f := &blocks.Falling{State: sand, Ticks: 7, Hurts: 2, Most: 40}
-		saved := nbt.NewCompound()
-		f.Save(g.blocks.Table(), saved)
-		e := g.hands.Beings.Spawn(g.level, d.ID("minecraft:entity_type", "minecraft:falling_block"), geom.Vec3{X: 0.5, Y: 20, Z: 0.5}, geom.Vec3{}, nil)
-		if e == nil {
-			t.Fatal("no entity")
+		at := geom.BlockPos{X: 1, Y: 20, Z: 2}
+		g.put(at, "sand")
+		g.put(geom.BlockPos{X: 5, Y: 20, Z: 2}, "tnt")
+		g.put(geom.BlockPos{X: 6, Y: 20, Z: 2}, "redstone_block")
+		for range 7 {
+			g.tick()
 		}
-		e.Extra = saved
-		g.blocks.Track(g.level, e)
-		got, ok := e.Logic.(*blocks.Falling)
-		if !ok || got.State != sand || got.Ticks != 7 || got.Hurts != 2 || got.NoItem {
-			t.Errorf("loaded %+v", e.Logic)
+		var saved []*nbt.Compound
+		index := g.level.Ents.(*entity.Index)
+		for e := range index.All() {
+			saved = append(saved, g.ents.Save(e))
+			defer index.Remove(e.ID, entity.Discarded)
+		}
+		if len(saved) != 2 {
+			t.Fatalf("%d entities", len(saved))
+		}
+		for _, c := range saved {
+			c.Delete("UUID")
+			e, err := g.ents.Load(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			g.blocks.Track(g.level, e)
+			switch got := e.Logic.(type) {
+			case *blocks.Falling:
+				if got.State != g.state("sand") || got.Ticks != 6 || got.NoItem {
+					t.Errorf("loaded %+v", got)
+				}
+			case *blocks.Primed:
+				if got.Fuse != 73 || got.State != g.state("tnt") {
+					t.Errorf("loaded %+v", got)
+				}
+			default:
+				t.Errorf("loaded %T", got)
+			}
 		}
 	})
 }

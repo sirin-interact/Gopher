@@ -280,7 +280,7 @@ func doorStands(l *level, p pos, s state) bool {
 	if l.b.table.Get(s, block.Half) == block.Lower {
 		return l.holds(p, geom.Down, block.Full)
 	}
-	return l.isLowerOf(block.Next(p, geom.Down), s)
+	return l.completes(s, l.get(block.Next(p, geom.Down)))
 }
 
 func pistonHeadStands(l *level, p pos, s state) bool {

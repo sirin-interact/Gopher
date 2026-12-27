@@ -99,7 +99,7 @@ func feedCrop(l *level, p pos, s state, by Player) bool {
 	}
 	n := 2 + l.b.rand.IntN(4)
 	if l.b.table.Most(s, block.Age) == 3 {
-		n = (n + 2) / 3
+		n /= 3
 	}
 	return l.fertilized(p, s, by, Change{p, l.riper(s, n)})
 }
@@ -1129,12 +1129,15 @@ func (b *Blocks) learnAging() {
 	}
 }
 
-func idleCopper(l *level, _ pos, s state) bool { return l.b.older[l.b.table.Block(s)] == registry.None }
+// idleCopper leaves the upper half of a door to the lower one.
+func idleCopper(l *level, _ pos, s state) bool {
+	return l.b.older[l.b.table.Block(s)] == registry.None || l.kind(s).is(door) && l.b.table.Get(s, block.Half) == block.Upper
+}
 
 // randomCopper gets older, slower when much younger copper is near.
 func randomCopper(l *level, p pos, s state) {
 	id := l.b.table.Block(s)
-	if l.b.older[id] == registry.None || !l.chance(0.05688889) {
+	if idleCopper(l, p, s) || !l.chance(0.05688889) {
 		return
 	}
 	age := l.b.agedness[id]

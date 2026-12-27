@@ -121,12 +121,22 @@ func (l *level) reshape(u *update) {
 	l.become(u.at, s, l.fit(u.at, s, u.side, u.beside), u.how, int(u.depth))
 }
 
-// fit returns what the block at p turns into after its neighbour at a side became beside.
+// fit returns what the block at p turns into after its neighbour at a side became beside. A block stays as it is when that
+// depends on a place that is not loaded.
 func (l *level) fit(p pos, s state, side face, beside state) state {
 	k := l.kind(s)
 	if l.b.table.Liquid(s) == block.Water && !k.is(liquid) {
 		l.wake(p, s)
 	}
+	l.fits, l.blind = true, false
+	next := l.fitted(k, p, s, side, beside)
+	if l.fits = false; l.blind {
+		return s
+	}
+	return next
+}
+
+func (l *level) fitted(k *kind, p pos, s state, side face, beside state) state {
 	if k.stands != nil && k.needs.has(side) && !k.stands(l, p, s) {
 		if !k.slow {
 			return block.Air

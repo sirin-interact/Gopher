@@ -1,14 +1,13 @@
 package blocks
 
 import (
-	"slices"
-
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 // signData is what stands on a sign. Everything stays in the saved form, because plugins and commands use it like that.
@@ -21,7 +20,7 @@ type signData struct {
 var signSides = [2]string{"front_text", "back_text"}
 
 func newSign(*level, pos, state) entityData {
-	return &signData{sides: [2]*nbt.Compound{written([4]string{}), written([4]string{})}}
+	return &signData{sides: [2]*nbt.Compound{written([4]text.Text{}), written([4]text.Text{})}}
 }
 
 func readSign(_ *Blocks, saved *nbt.Compound) entityData {
@@ -31,17 +30,28 @@ func readSign(_ *Blocks, saved *nbt.Compound) entityData {
 		if side, ok := saved.Compound(name); ok {
 			d.sides[i] = side
 		} else {
-			d.sides[i] = written([4]string{})
+			d.sides[i] = written([4]text.Text{})
 		}
 	}
 	return d
 }
 
-// written returns a side with plain black lines.
-func written(lines [4]string) *nbt.Compound {
+// written returns a side with black lines.
+func written(lines [4]text.Text) *nbt.Compound {
+	plain := true
+	for i := range lines {
+		if lines[i].Value == nil {
+			lines[i].Value = ""
+		}
+		_, ok := lines[i].Value.(string)
+		plain = plain && ok
+	}
 	list := &nbt.List{}
 	for _, line := range lines {
-		list.Append(line)
+		if word, ok := line.Value.(string); ok && !plain {
+			line.Value = nbt.NewCompound().Put("text", word) // a list holds one kind of values
+		}
+		list.Append(line.Value)
 	}
 	return nbt.NewCompound().Put("messages", list).Put("color", "black").PutBool("has_glowing_text", false)
 }
@@ -154,9 +164,12 @@ func (b *Blocks) Write(p Player, m *in.SignText) {
 		return
 	}
 	d.writer = 0
-	lines := m.Lines
-	if slices.ContainsFunc(lines[:], func(line string) bool { return len(line) > longestLine }) {
-		return
+	var lines [4]text.Text
+	for i, line := range m.Lines {
+		if len(line) > longestLine {
+			return
+		}
+		lines[i].Value = line
 	}
 	s := l.get(m.Pos)
 	if !b.env.Listener.Writing(p, l.place(m.Pos, s), m.Front, &lines) || l.signAt(m.Pos) != d {

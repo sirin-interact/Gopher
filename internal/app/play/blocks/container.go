@@ -15,6 +15,11 @@ type Inventory interface {
 	Len() int
 	Get(i int) item.Stack
 	Set(i int, s item.Stack)
+	// Put adds a stack to a slot and returns what did not fit. Take removes up to n items.
+	Put(i int, s item.Stack) item.Stack
+	Take(i int, n int32) item.Stack
+	// Retire empties it for good and returns what was in it. Whoever still holds it can neither take nor put.
+	Retire() []item.Stack
 	// Watch calls f after every change.
 	Watch(f func(slot int))
 	Read(*nbt.List)
@@ -36,6 +41,8 @@ type Machine interface {
 	Tick() Work
 	// Working says how the block shows it: 1 for a burning furnace, one bit per bottle for a brewing stand.
 	Working() int
+	// Experience returns what the work was worth since the last call.
+	Experience() int32
 	Reach(side geom.Face) []Port
 	Read(*nbt.Compound)
 	Write(*nbt.Compound)
@@ -53,7 +60,6 @@ type Goods interface {
 	Inventory(slots int) Inventory
 	// Machine makes the furnace or brewing stand of a block class.
 	Machine(class string) Machine
-	Same(a, b item.Stack) bool
 	// Fill puts the content of a loot table into a container that nobody has opened yet.
 	Fill(at Place, table key.Key, seed int64, into Inventory)
 }
@@ -145,20 +151,25 @@ func storing(class string, b behavior) behavior {
 	return b
 }
 
+// peek returns a container as it is, with its loot still hidden.
+func (l *level) peek(p pos) *Storage {
+	if e := l.entity(p); e != nil {
+		d, _ := e.Data.(*Storage)
+		return d
+	}
+	return nil
+}
+
 // storageAt returns the content of a container, after its loot was laid out.
 func (l *level) storageAt(p pos) *Storage {
-	e := l.entity(p)
-	if e == nil {
-		return nil
-	}
-	d, ok := e.Data.(*Storage)
-	if !ok {
+	d := l.peek(p)
+	if d == nil {
 		return nil
 	}
 	if d.table != "" {
 		table := d.table
 		d.table = ""
-		if e.Extra != nil {
+		if e := l.entity(p); e.Extra != nil {
 			e.Extra.Delete("LootTable")
 			e.Extra.Delete("LootTableSeed")
 		}
@@ -173,13 +184,21 @@ func spill(l *level, p pos, _ state) {
 	if d == nil {
 		return
 	}
-	for i := range d.Inventory.Len() {
-		if s := d.Inventory.Get(i); !empty(s) {
-			d.Inventory.Set(i, item.Stack{})
-			l.b.env.Beings.Pop(l.Level, p, s)
+	for _, s := range d.retire() {
+		l.toss(p, s)
+	}
+	if d.Machine != nil {
+		if points := d.Machine.Experience(); points > 0 {
+			l.b.env.Beings.Award(l.Level, block.Middle(p), points)
 		}
 	}
 	l.measured(p, l.b.table.Block(l.get(p)))
+}
+
+// retire takes everything out for good, so that a window that is still open cannot take it once more.
+func (d *Storage) retire() []item.Stack {
+	d.Inventory.Watch(nil)
+	return d.Inventory.Retire()
 }
 
 // halves returns the two parts of a double chest, the one of the first rows first.
@@ -302,10 +321,8 @@ func (l *level) moveLid(p pos, s state, d *Storage, by int, loud bool) {
 }
 
 func trappedPower(l *level, p pos, _ state, _ face) int {
-	if e := l.entity(p); e != nil {
-		if d, ok := e.Data.(*Storage); ok {
-			return min(d.viewers, fullPower)
-		}
+	if d := l.peek(p); d != nil {
+		return min(d.viewers, fullPower)
 	}
 	return 0
 }
@@ -328,7 +345,7 @@ func runMachine(l *level, p pos, s state, e blockEntity) {
 		c.Dirty = true
 	}
 	if !empty(work.Spill) {
-		l.b.env.Beings.Pop(l.Level, p, work.Spill)
+		l.toss(p, work.Spill)
 	}
 	if work.Event != "" {
 		l.happen(p, work.Event, 0, 0)
@@ -359,60 +376,52 @@ func (l *level) ports(list []Port, p pos, side face) []Port {
 	if d.Machine != nil {
 		return append(list, d.Machine.Reach(side)...)
 	}
-	list = allPorts(list, d.Inventory)
+	var takes func(item.Stack) bool
+	if l.kind(s).is(shulkerBox) {
+		takes = l.b.fitsInBox
+	}
+	list = allPorts(list, d.Inventory, takes)
 	if double {
 		if d := l.storageAt(second); d != nil {
-			list = allPorts(list, d.Inventory)
+			list = allPorts(list, d.Inventory, takes)
 		}
 	}
 	return list
 }
 
-func allPorts(list []Port, v Inventory) []Port {
+func allPorts(list []Port, v Inventory, takes func(item.Stack) bool) []Port {
 	for i := range v.Len() {
-		list = append(list, Port{Inventory: v, Index: i})
+		list = append(list, Port{Inventory: v, Index: i, Takes: takes})
 	}
 	return list
 }
 
 // insert puts one item into the first port that takes it.
-func (l *level) insert(to []Port, s item.Stack) bool {
+func insert(to []Port, s item.Stack) bool {
+	s.Count = 1
 	for _, port := range to {
-		if port.Takes != nil && !port.Takes(s) {
-			continue
-		}
-		there := port.Inventory.Get(port.Index)
-		if empty(there) {
-			s.Count = 1
-			port.Inventory.Set(port.Index, s)
-			return true
-		}
-		if there.Count < l.b.env.Items.StackSize(there) && l.b.env.Goods.Same(there, s) {
-			there.Count++
-			port.Inventory.Set(port.Index, there)
+		if (port.Takes == nil || port.Takes(s)) && empty(port.Inventory.Put(port.Index, s)) {
 			return true
 		}
 	}
 	return false
 }
 
-// moveOne moves one item from the first port that gives something the others take.
-func (l *level) moveOne(from, to []Port, allowed func(item.Stack) bool) bool {
+// moveOne moves one item from the first port at a that gives something the ports at b take. pull tells which of the two is
+// at work.
+func (l *level) moveOne(from []Port, a pos, to []Port, b pos, pull bool) bool {
 	for _, port := range from {
 		s := port.Inventory.Get(port.Index)
 		if empty(s) || port.Gives != nil && !port.Gives(s) {
 			continue
 		}
-		moved := s
-		moved.Count = 1
-		if allowed != nil && !allowed(moved) || !l.insert(to, moved) {
+		if !l.b.env.Listener.Transferring(l.place(a, l.get(a)), l.place(b, l.get(b)), s.WithCount(1), pull) || !item.Equal(port.Inventory.Get(port.Index), s) {
 			continue
 		}
-		if s.Count--; s.Count == 0 {
-			s = item.Stack{}
+		if insert(to, s) {
+			port.Inventory.Take(port.Index, 1)
+			return true
 		}
-		port.Inventory.Set(port.Index, s)
-		return true
 	}
 	return false
 }
@@ -432,14 +441,17 @@ func (c compostSlot) Get(int) item.Stack {
 	return item.Stack{}
 }
 
-func (c compostSlot) Set(_ int, s item.Stack) {
-	now := c.l.get(c.p)
-	switch {
-	case !c.output:
-		c.l.compost(c.p, now, s.Item)
-	case empty(s):
-		c.l.set(c.p, c.l.b.table.With(now, block.Level, 0), notify)
+func (c compostSlot) Put(_ int, s item.Stack) item.Stack {
+	if !c.l.compost(c.p, c.l.get(c.p), s.Item) {
+		return s
 	}
+	return item.Stack{}
+}
+
+func (c compostSlot) Take(int, int32) item.Stack {
+	s := c.Get(0)
+	c.l.set(c.p, c.l.b.table.With(c.l.get(c.p), block.Level, 0), notify)
+	return s
 }
 
 func (l *level) composterPorts(list []Port, p pos, side face) []Port {

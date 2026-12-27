@@ -27,6 +27,8 @@ type Player interface {
 	SetHeld(off bool, s item.Stack)
 	// Give puts a stack into the inventory, or on the ground when it is full.
 	Give(item.Stack)
+	// Has reports whether the inventory holds such an item.
+	Has(item.Stack) bool
 	Digging() Digging
 	Tire(exhaustion float32)
 	// Feed fills hunger and saturation, and reports false when the player is not hungry.

@@ -282,32 +282,39 @@ func updateTorch(l *level, p pos, s state, _ registry.ID, _ bool) {
 	}
 }
 
-type burnout struct {
-	at   pos
-	when int64
-}
-
 const (
 	burnoutTime  = 60
 	burnoutCount = 8
 	burnoutRest  = 160
 )
 
-// burnsOut counts how often a torch went off lately.
+// burnout holds when a torch went off the last times, in turns.
+type burnout struct {
+	when [burnoutCount]int64
+	n    int
+}
+
+// burnsOut reports whether a torch went off too often lately. count tells that it does so now.
 func (l *level) burnsOut(p pos, count bool) bool {
-	for len(l.burnouts) > 0 && l.world.Time-l.burnouts[0].when > burnoutTime {
-		l.burnouts = l.burnouts[1:]
-	}
-	if count {
-		l.burnouts = append(l.burnouts, burnout{p, l.world.Time})
-	}
-	n := 0
-	for _, b := range l.burnouts {
-		if b.at == p {
-			n++
+	now := l.world.Time
+	if now-l.cooled > burnoutTime {
+		l.cooled = now
+		for at, b := range l.burnouts {
+			if now-b.when[(b.n-1)%burnoutCount] > burnoutTime {
+				delete(l.burnouts, at)
+			}
 		}
 	}
-	return n >= burnoutCount
+	b := l.burnouts[p]
+	if count {
+		if b == nil {
+			b = &burnout{}
+			l.burnouts[p] = b
+		}
+		b.when[b.n%burnoutCount] = now
+		b.n++
+	}
+	return b != nil && b.n >= burnoutCount && now-b.when[b.n%burnoutCount] <= burnoutTime
 }
 
 func tickTorch(l *level, p pos, s state) {
@@ -467,7 +474,7 @@ func (l *level) locked(p pos, s state) bool {
 func (l *level) beforeDiode(p pos, s state) bool {
 	out := block.Opposite(l.b.table.Facing(s))
 	next := l.get(block.Next(p, out))
-	return l.kind(next).is(diode) && l.b.table.Facing(next) != block.Opposite(out)
+	return l.kind(next).is(diode) && l.b.table.Facing(next) != out
 }
 
 func repeaterPower(l *level, p pos, s state, side face) int {
@@ -648,6 +655,7 @@ func tickComparator(l *level, p pos, s state) {
 		return
 	}
 	d.power = int32(now)
+	l.world.Column(p.Chunk()).Dirty = true
 	if old == now && l.b.table.Get(s, block.Mode) != block.Compare {
 		return
 	}

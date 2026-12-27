@@ -3,6 +3,7 @@ package blocks
 import (
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 
@@ -284,6 +285,8 @@ type crowd struct {
 	types   *entity.Types
 	last    entity.ID
 	dropped map[string]int32
+	popped  int // stacks
+	burning bool
 	hurt    map[key.Key]float32
 	points  int32
 	blasts  int
@@ -295,7 +298,7 @@ type crowd struct {
 func (c *crowd) Describe(e *entity.Entity) Being {
 	name := c.scene.data.Entities[e.Type].Key
 	living := name == "minecraft:cow" || name == "minecraft:player"
-	return Being{Eyes: 0.5, Living: living, InTheWay: living, Weighs: true}
+	return Being{Eyes: 0.5, Living: living, InTheWay: living, Weighs: true, Burning: c.burning}
 }
 
 func (c *crowd) Spawn(_ *tick.Level, kind registry.ID, at, speed geom.Vec3, logic any) *entity.Entity {
@@ -318,6 +321,7 @@ func (c *crowd) Pop(_ *tick.Level, _ geom.BlockPos, s item.Stack) {
 	if c.dropped == nil {
 		c.dropped = map[string]int32{}
 	}
+	c.popped++
 	c.dropped[strings.TrimPrefix(string(c.scene.data.Items[s.Item].Key), "minecraft:")] += s.Count
 }
 
@@ -370,18 +374,48 @@ type goods struct{}
 type shelf struct {
 	slots   []item.Stack
 	watcher func(int)
+	retired bool
 }
 
 func (g goods) Inventory(n int) Inventory { return &shelf{slots: make([]item.Stack, n)} }
-func (goods) Same(a, b item.Stack) bool   { return a.Item == b.Item }
 func (goods) Fill(_ Place, _ key.Key, _ int64, into Inventory) {
 	into.Set(0, item.Stack{Item: 1, Count: 1})
 }
-func (s *shelf) Len() int             { return len(s.slots) }
+func (s *shelf) Len() int { return len(s.slots) }
+func (s *shelf) Put(i int, st item.Stack) item.Stack {
+	there := s.slots[i]
+	n := min(64-there.Count, st.Count)
+	if s.retired || n <= 0 || there.Count > 0 && there.Item != st.Item {
+		return st
+	}
+	s.Set(i, item.Stack{Item: st.Item, Count: there.Count + n})
+	return st.WithCount(st.Count - n)
+}
+
+func (s *shelf) Take(i int, n int32) item.Stack {
+	st := s.slots[i]
+	n = min(n, st.Count)
+	s.Set(i, st.WithCount(st.Count-n))
+	return st.WithCount(n)
+}
+
+func (s *shelf) Retire() (list []item.Stack) {
+	for i := range s.slots {
+		if st := s.Take(i, 64); st.Count > 0 {
+			list = append(list, st)
+		}
+	}
+	s.retired = true
+	return list
+}
+
 func (s *shelf) Get(i int) item.Stack { return s.slots[i] }
 func (s *shelf) Watch(f func(int))    { s.watcher = f }
 
 func (s *shelf) Set(i int, st item.Stack) {
+	if s.retired {
+		return
+	}
 	s.slots[i] = st
 	if s.watcher != nil {
 		s.watcher(i)
@@ -426,6 +460,7 @@ func (goods) Machine(class string) Machine {
 
 func (k *kiln) Inventory() Inventory { return &k.shelf }
 func (k *kiln) Working() int         { return min(int(k.slots[0].Count), 1) }
+func (k *kiln) Experience() int32    { return int32(k.ticks / 10) }
 func (k *kiln) Read(*nbt.Compound)   {}
 func (k *kiln) Write(*nbt.Compound)  {}
 
@@ -489,45 +524,51 @@ func (t tools) Bottled() item.Stack {
 func (t tools) IsWater(s item.Stack) bool {
 	return s.Item == t.d.ID("minecraft:item", "minecraft:potion")
 }
+func (tools) FitsInBox(item.Stack) bool              { return true }
 func (tools) Imprint(item.Stack) *nbt.Compound       { return nil }
 func (tools) Washed(s item.Stack) (item.Stack, bool) { return s, false }
 
 // builder is a player who stands where the test puts it.
 type builder struct {
-	scene    *scene
-	body     *entity.Entity
-	hands    [2]item.Stack
-	creative bool
-	sneaking bool
-	digging  Digging
-	given    []item.Stack
-	windows  []Window
-	slept    []pos
-	home     pos
-	full     bool
-	seen     []out.Message
+	level     *tick.Level
+	scene     *scene
+	body      *entity.Entity
+	hands     [2]item.Stack
+	creative  bool
+	spectator bool
+	sneaking  bool
+	digging   Digging
+	given     []item.Stack
+	windows   []Window
+	slept     []pos
+	home      pos
+	full      bool
+	seen      []out.Message
 }
 
 func (s *scene) player() *builder {
-	b := &builder{scene: s, body: s.crowd.add("player", geom.Vec3{X: 0.5, Y: 1, Z: 0.5}), digging: Digging{Speed: 1, Submerged: 0.2, OnGround: true}}
+	b := &builder{scene: s, level: s.l.Level, body: s.crowd.add("player", geom.Vec3{X: 0.5, Y: 1, Z: 0.5}), digging: Digging{Speed: 1, Submerged: 0.2, OnGround: true}}
 	return b
 }
 
-func (b *builder) Body() *entity.Entity                   { return b.body }
-func (b *builder) Level() *tick.Level                     { return b.scene.l.Level }
-func (b *builder) Eyes() geom.Vec3                        { p := b.body.Body.Pos; p.Y += 1.62; return p }
-func (b *builder) Sneaking() bool                         { return b.sneaking }
-func (*builder) Reach() float64                           { return 4.5 }
-func (*builder) Builds(pos, state) bool                   { return true }
-func (b *builder) Creative() bool                         { return b.creative }
-func (*builder) Spectator() bool                          { return false }
-func (b *builder) Digging() Digging                       { return b.digging }
-func (*builder) Tire(float32)                             {}
-func (b *builder) Feed(int32, float32) bool               { return !b.full }
-func (b *builder) Send(m out.Message)                     { b.seen = append(b.seen, m) }
-func (b *builder) Open(_ Place, w Window)                 { b.windows = append(b.windows, w) }
-func (b *builder) Sleep(p geom.BlockPos)                  { b.slept = append(b.slept, p) }
-func (b *builder) Give(s item.Stack)                      { b.given = append(b.given, s) }
+func (b *builder) Level() *tick.Level       { return b.level }
+func (b *builder) Body() *entity.Entity     { return b.body }
+func (b *builder) Eyes() geom.Vec3          { p := b.body.Body.Pos; p.Y += 1.62; return p }
+func (b *builder) Sneaking() bool           { return b.sneaking }
+func (*builder) Reach() float64             { return 4.5 }
+func (*builder) Builds(pos, state) bool     { return true }
+func (b *builder) Creative() bool           { return b.creative }
+func (b *builder) Spectator() bool          { return b.spectator }
+func (b *builder) Digging() Digging         { return b.digging }
+func (*builder) Tire(float32)               {}
+func (b *builder) Feed(int32, float32) bool { return !b.full }
+func (b *builder) Send(m out.Message)       { b.seen = append(b.seen, m) }
+func (b *builder) Open(_ Place, w Window)   { b.windows = append(b.windows, w) }
+func (b *builder) Sleep(p geom.BlockPos)    { b.slept = append(b.slept, p) }
+func (b *builder) Give(s item.Stack)        { b.given = append(b.given, s) }
+func (b *builder) Has(s item.Stack) bool {
+	return slices.ContainsFunc(append(b.given, b.hands[:]...), func(x item.Stack) bool { return item.Same(x, s) })
+}
 func (b *builder) SetHome(_ *tick.Level, p geom.BlockPos) { b.home = p }
 
 func (b *builder) Held(off bool) item.Stack {

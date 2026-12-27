@@ -122,12 +122,10 @@ type blockEvent struct {
 
 func (l *level) announce(p pos, s state, a, b uint8) {
 	e := blockEvent{p, l.b.table.Block(s), a, b}
-	for _, waiting := range l.events {
-		if waiting == e {
-			return
-		}
+	if _, waits := l.announced[e]; !waits {
+		l.announced[e] = struct{}{}
+		l.events = append(l.events, e)
 	}
-	l.events = append(l.events, e)
 }
 
 // show tells everybody near about a block event.

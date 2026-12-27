@@ -221,7 +221,7 @@ func (l *level) ways(p pos, s state, n *nature) (ways uint8) {
 	for i, side := range block.Sides {
 		at := block.Next(p, side)
 		beside := l.get(at)
-		if !l.loaded(at) || !l.runs(s, beside, side, n.liquid) {
+		if !l.loaded(at) || !l.runs(s, beside, side, n.liquid) && !l.soaks(s, at, beside, side, n) {
 			continue
 		}
 		distance := 0
@@ -250,6 +250,11 @@ func (l *level) runs(from, to state, side face, kind block.Liquid) bool {
 
 func (l *level) admitsRunning(s state, kind block.Liquid) bool {
 	return l.b.table.Liquid(s) == kind || l.admits(s, kind, false)
+}
+
+// soaks reports whether a block that can be waterlogged stands between sources that fill it.
+func (l *level) soaks(from state, p pos, s state, side face, n *nature) bool {
+	return n.rule && l.admits(s, n.liquid, true) && l.b.table.Has(s, block.Waterlogged) && l.passes(from, s, side) && l.b.table.Fluid(l.levelAt(p, s, n)).Source
 }
 
 const (

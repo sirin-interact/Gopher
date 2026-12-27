@@ -132,17 +132,10 @@ func (l *level) lightPortal(p pos) bool {
 		return false
 	}
 	s := l.b.table.With(l.b.known.portal, block.Axis, block.AxisOf(f.along))
-	changes := make([]Change, 0, f.width*f.height)
 	for y := range f.height {
 		for i := range f.width {
-			changes = append(changes, Change{block.Far(block.Add(f.corner, 0, y, 0), f.along, i), s})
+			l.set(block.Far(block.Add(f.corner, 0, y, 0), f.along, i), s, rigid)
 		}
-	}
-	if !l.b.env.Listener.Growing(l.place(p, s), &changes, nil) {
-		return false
-	}
-	for _, c := range changes {
-		l.set(c.Pos, c.State, rigid)
 	}
 	return true
 }

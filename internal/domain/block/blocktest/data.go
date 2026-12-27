@@ -122,6 +122,8 @@ ladder LadderBlock small hard=0.4 push=2 facing:n4 waterlogged
 scaffolding ScaffoldingBlock scaffold push=2 bottom distance:0-7 waterlogged default=distance:7
 oak_door DoorBlock door hard=3 push=2 facing:n4 half:upper/lower hinge:left/right open powered default=half:lower
 iron_door DoorBlock door hard=5 push=2 tool facing:n4 half:upper/lower hinge:left/right open powered default=half:lower
+copper_door WeatheringCopperDoorBlock door hard=3 push=2 random facing:n4 half:upper/lower hinge:left/right open powered default=half:lower
+exposed_copper_door WeatheringCopperDoorBlock door hard=3 push=2 random facing:n4 half:upper/lower hinge:left/right open powered default=half:lower
 oak_trapdoor TrapDoorBlock trapdoor hard=3 facing:n4 half:top/bottom open powered waterlogged default=half:bottom
 white_bed BedBlock bed hard=0.2 push=2 entity=bed facing:n4 occupied part:head/foot default=part:foot
 torch TorchBlock none push=2 light=14
@@ -133,6 +135,7 @@ oak_wall_sign WallSignBlock none hard=1 entity=sign item=oak_sign facing:n4 wate
 chest ChestBlock chest hard=2.5 entity=chest measured facing:n4 type:single/left/right waterlogged
 trapped_chest TrappedChestBlock chest hard=2.5 entity=trapped_chest signal measured facing:n4 type:single/left/right waterlogged
 barrel BarrelBlock cube hard=2.5 entity=barrel measured facing:n6 open
+shulker_box ShulkerBoxBlock cube hard=2 push=2 entity=shulker_box measured facing:n6 default=facing:up
 furnace FurnaceBlock cube hard=3.5 tool entity=furnace measured facing:n4 lit
 hopper HopperBlock hopper hard=3 tool entity=hopper measured enabled facing:down/north/south/west/east default=enabled:true/facing:down
 dispenser DispenserBlock cube hard=3.5 tool entity=dispenser measured facing:n6 triggered
@@ -158,6 +161,7 @@ redstone_wall_torch RedstoneWallTorchBlock none push=2 signal light=7 item=redst
 redstone_lamp RedstoneLampBlock cube hard=0.3 lit
 repeater RepeaterBlock pad push=2 signal delay:1-4 facing:n4 locked powered
 comparator ComparatorBlock pad push=2 signal entity=comparator facing:n4 mode:compare/subtract powered
+daylight_detector DaylightDetectorBlock pad hard=0.2 signal entity=daylight_detector inverted power:0-15
 lever LeverBlock none hard=0.5 push=2 signal face:floor/wall/ceiling facing:n4 powered default=face:wall
 stone_button ButtonBlock none hard=0.5 push=2 signal ticks=20 face:floor/wall/ceiling facing:n4 powered default=face:wall
 oak_button ButtonBlock none hard=0.5 push=2 signal ticks=30 face:floor/wall/ceiling facing:n4 powered default=face:wall
@@ -591,9 +595,9 @@ func addBlocks(d *registry.Data) {
 	d.Enums["DyeColor"] = []string{"WHITE", "RED"}
 	d.Items[d.ID("minecraft:item", "minecraft:red_dye")].Dye = 1
 	var changes []registry.BlockChange
-	for i, name := range []key.Key{"minecraft:exposed_copper", "minecraft:weathered_copper", "minecraft:oxidized_copper"} {
-		young := []key.Key{"minecraft:copper_block", "minecraft:exposed_copper", "minecraft:weathered_copper"}[i]
-		changes = append(changes, registry.BlockChange{From: d.ID("minecraft:block", name), To: d.Blocks[d.ID("minecraft:block", young)].Default})
+	for i, name := range []key.Key{"minecraft:exposed_copper", "minecraft:weathered_copper", "minecraft:oxidized_copper", "minecraft:exposed_copper_door"} {
+		young := []key.Key{"minecraft:copper_block", "minecraft:exposed_copper", "minecraft:weathered_copper", "minecraft:copper_door"}[i]
+		changes = append(changes, registry.BlockChange{From: d.ID("minecraft:block", name), To: d.Blocks[d.ID("minecraft:block", young)].Default, KeepProperties: true})
 	}
 	slices.SortFunc(changes, func(a, b registry.BlockChange) int { return int(a.From - b.From) })
 	d.LevelEvents["PARTICLES_SCRAPE"] = registry.LevelEvent{Number: 3005}

@@ -2,11 +2,14 @@ package blocks
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -355,4 +358,225 @@ func TestListenerForbids(t *testing.T) {
 	r.change = func(b Place) { s.l.set(b.Pos, s.state("obsidian"), notify) }
 	s.b.breakBy(p, at)
 	s.expect(at, "obsidian")
+}
+
+// Whatever somebody holds, a click on any block has to be survived.
+func TestEverythingIsClickedWithAnything(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		p := s.player()
+		p.stand(0.5, 1, 0.5, south, 45)
+		kinds := map[string]item.Stack{"": {}}
+		for i := range d.Items {
+			it := &d.Items[i]
+			kind := it.Transformer
+			switch {
+			case it.Block > 0:
+				kind += d.Blocks[it.Block].Class
+			case i < len(d.Dispense):
+				kind += strings.Join(d.Dispense[i].Kinds, " ")
+			}
+			kinds[kind] = item.Stack{Item: registry.ID(i), Count: 2}
+		}
+		at := p3(0, 1, 2)
+		for i := range d.Blocks {
+			for _, held := range kinds {
+				s.fill(p3(-1, 1, 1), p3(1, 4, 3), "air")
+				s.l.set(at, d.Blocks[i].Default, notify)
+				p.hands[0] = held
+				p.creative = i%2 == 0
+				p.click(at, geom.Face(i%6))
+				p.hands[0] = held
+				s.b.Use(p, false)
+			}
+		}
+	})
+}
+
+func TestDiggingNeedsThePlayerThere(t *testing.T) {
+	s := newScene(t).floor()
+	p := s.player()
+	at := p3(0, 0, 2)
+	dig := func(a in.DigAction) { s.b.Dig(p, &in.Dig{Action: a, Pos: at, Face: geom.Up}) }
+	dig(in.StartDig)
+	s.run(200)
+	p.stand(20, 1, 20, 0, 0)
+	dig(in.FinishDig)
+	s.expect(at, "stone")
+	// Somebody who left the dimension digs nothing there, and nothing at the same place of the new one.
+	p.stand(0.5, 1, 0.5, 0, 0)
+	dig(in.StartDig)
+	dig(in.FinishDig)
+	other := &tick.Level{Index: 1, Dim: s.l.Dim, Blocks: s.l.world, Ents: s.crowd.store}
+	s.b.AddLevel(other, s.l.world)
+	p.level = other
+	s.run(200)
+	s.expect(at, "stone")
+	if len(s.b.diggers) != 0 {
+		t.Error("somebody still digs")
+	}
+}
+
+// The server counts the ticks like the client does, the first one included.
+func TestDiggingCannotBeRushed(t *testing.T) {
+	s := newScene(t).floor()
+	p := s.player()
+	p.hold("diamond_pickaxe", 1)
+	at := p3(0, 0, 2)
+	share := s.b.Speed(p, s.l.get(at))
+	early := int(0.7/share) - 1 // ticks after the first one that are not enough
+	for _, wait := range []int{early, early + 1} {
+		s.raw(at, "stone")
+		s.b.Dig(p, &in.Dig{Action: in.StartDig, Pos: at, Face: geom.Up})
+		s.run(wait)
+		s.b.Dig(p, &in.Dig{Action: in.FinishDig, Pos: at, Face: geom.Up})
+		if broken := s.name(at) == "air"; broken != (wait > early) {
+			t.Errorf("after %d ticks the block is broken: %t", wait, broken)
+		}
+	}
+	p.digging.Speed = 0
+	if v := s.b.Speed(p, s.state("torch")); v != 0 {
+		t.Errorf("a player who cannot dig breaks a torch at %v", v)
+	}
+}
+
+func TestSpectatorsOnlyLook(t *testing.T) {
+	s := newScene(t).floor()
+	p := s.player()
+	p.spectator = true
+	at := p3(0, 1, 2)
+	for _, text := range []string{"comparator", "white_bed[part=head]", "oak_sign", "bell", "daylight_detector", "lever", "chest"} {
+		s.raw(at, "air")
+		s.put(at, text)
+		before := s.l.get(at)
+		p.click(at, geom.Up)
+		if s.l.get(at) != before {
+			t.Errorf("a spectator turned %s into %s", text, s.text(at))
+		}
+	}
+	if len(p.windows) != 1 || p.windows[0].Kind != Container || len(p.slept) != 0 {
+		t.Errorf("windows %+v, slept at %v", p.windows, p.slept)
+	}
+	s.b.SetEntityData(s.l.Level, at, nbt.NewCompound().Put("LootTable", "minecraft:chests/simple_dungeon"))
+	if p.click(at, geom.Up); len(p.windows) != 1 || s.l.peek(at).table == "" {
+		t.Error("a spectator rolls the loot of a chest")
+	}
+}
+
+func TestCreativeBucketsAreGivenOnce(t *testing.T) {
+	s := newScene(t).floor()
+	p := s.player()
+	p.creative = true
+	p.stand(0.5, 1, 0.5, south, 50)
+	for range 3 {
+		s.put(p3(0, 1, 1), "water")
+		p.hold("bucket", 1)
+		s.b.Use(p, false)
+		s.expect(p3(0, 1, 1), "air")
+	}
+	if len(p.given) != 1 || p.holds() != "1 bucket" {
+		t.Errorf("got %d buckets, holds %s", len(p.given), p.holds())
+	}
+	// Kelp keeps its water.
+	s.put(p3(0, 1, 1), "kelp")
+	s.b.Use(p, false)
+	s.expect(p3(0, 1, 1), "kelp")
+}
+
+func TestLitCandlesTakeMore(t *testing.T) {
+	s := newScene(t).floor()
+	p := s.player()
+	at := p3(0, 1, 2)
+	s.put(at, "candle[lit=true]")
+	p.hold("candle", 2)
+	p.click(at, geom.Up)
+	s.expect(at, "candle[lit=true,candles=2]")
+	p.hands[0] = item.Stack{}
+	p.click(at, geom.Up)
+	s.expect(at, "candle[lit=false,candles=2]")
+}
+
+// Where somebody looks decides only among the faces that were not clicked.
+func TestClickedFaceComesFirst(t *testing.T) {
+	s := newScene(t).floor()
+	p := s.player()
+	at := p3(0, 1, 2)
+	s.put(p3(0, 1, 3), "stone")
+	for _, c := range []struct {
+		item       string
+		click      pos
+		side       geom.Face
+		yaw, pitch float32
+		want       string
+	}{
+		{"torch", p3(0, 0, 2), geom.Up, south, 0, "torch"},
+		{"torch", p3(0, 1, 3), geom.North, south, 80, "wall_torch[facing=north]"},
+		{"torch", p3(0, 1, 3), geom.North, west, 80, "wall_torch[facing=north]"},
+		{"lever", p3(0, 0, 2), geom.Up, south, 0, "lever[face=floor,facing=south]"},
+		{"stone_button", p3(0, 1, 3), geom.North, south, 80, "stone_button[face=wall,facing=north]"},
+		{"oak_sign", p3(0, 1, 3), geom.North, south, 80, "oak_wall_sign[facing=north]"},
+		{"glow_lichen", p3(0, 1, 3), geom.North, south, 80, "glow_lichen[south=true,down=false]"},
+		{"piston", p3(0, 1, 3), geom.North, south, 80, "piston[facing=up]"},
+	} {
+		s.put(at, "air")
+		p.stand(0.5, 1, 0.5, c.yaw, c.pitch)
+		p.hold(c.item, 1)
+		p.click(c.click, c.side)
+		s.expect(at, c.want)
+	}
+	// In place of grass the player decides alone.
+	s.put(p3(0, 0, 2), "dirt")
+	s.put(at, "short_grass")
+	p.stand(0.5, 1, 0.5, south, 0)
+	p.hold("torch", 1)
+	p.click(at, geom.Up)
+	s.expect(at, "wall_torch[facing=north]")
+}
+
+func TestVinesAndKelpContinue(t *testing.T) {
+	s := newScene(t).floor()
+	p := s.player()
+	at := p3(0, 2, 2)
+	p.stand(0.5, 1, 0.5, south, 0)
+	s.put(p3(0, 3, 3), "stone")
+	s.put(p3(0, 3, 2), "vine[south=true]")
+	s.put(p3(0, 1, 2), "stone")
+	p.hold("vine", 1)
+	p.click(p3(0, 1, 2), geom.Up)
+	s.expect(at, "vine[south=true,north=false]")
+	s.put(at, "air")
+	s.fill(at, p3(0, 3, 2), "water")
+	s.raw(p3(0, 3, 2), "kelp")
+	p.hold("kelp", 1)
+	p.click(p3(0, 1, 2), geom.Up)
+	s.expect(at, "kelp_plant")
+}
+
+func TestScaffoldingGrowsAtItsEnd(t *testing.T) {
+	s := newScene(t).floor()
+	p := s.player()
+	p.stand(0.5, 1, 0.5, south, 20)
+	p.hold("scaffolding", 64)
+	foot := p3(0, 1, 2)
+	p.click(p3(0, 0, 2), geom.Up)
+	for range 3 {
+		p.click(foot, geom.North)
+	}
+	s.expect(p3(0, 4, 2), "scaffolding[distance=0,bottom=false]")
+	for range 8 {
+		p.click(p3(0, 4, 2), geom.Up)
+	}
+	s.expect(p3(0, 4, 8), "scaffolding[distance=6,bottom=true]")
+	s.expect(p3(0, 4, 9), "air")
+	p.sneaking = true
+	p.click(foot, geom.North)
+	s.expect(p3(0, 1, 1), "scaffolding")
+	if p.holds() != "53 scaffolding" {
+		t.Errorf("%s left", p.holds())
+	}
+	s.run(5)
+	s.expect(p3(0, 4, 8), "scaffolding")
+	s.put(foot, "air")
+	s.run(20)
+	s.expect(p3(0, 4, 8), "air")
 }

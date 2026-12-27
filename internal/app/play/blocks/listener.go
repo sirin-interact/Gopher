@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 // Place is a block in a level.
@@ -32,7 +33,7 @@ type Listener interface {
 	// Using is asked for every click on a block. It says whether the block and the item may react.
 	Using(p Player, at Place, c *Click) (block, item bool)
 	Filling(p Player, at Place, side geom.Face, take bool, off bool) bool
-	Writing(p Player, at Place, front bool, lines *[4]string) bool
+	Writing(p Player, at Place, front bool, lines *[4]text.Text) bool
 
 	// Becoming is asked before a block turns into another one by itself. from is where the change comes from.
 	Becoming(at Place, to registry.State, why Reason, from geom.BlockPos) bool
@@ -40,11 +41,11 @@ type Listener interface {
 	Decaying(at Place) bool
 	Burning(at Place, from geom.BlockPos) bool
 	Igniting(at Place, why Spark, by *entity.Entity, from geom.BlockPos) bool
-	// Growing is asked before a feature replaces several blocks. by is nil without bone meal.
+	// Growing is asked before a plant becomes a tree or something as big. by is nil without bone meal.
 	Growing(at Place, changes *[]Change, by Player) bool
 	Fertilizing(p Player, at Place, changes *[]Change) bool
 
-	// Moving is asked before a piston moves blocks.
+	// Moving is asked before a piston moves or breaks blocks.
 	Moving(at Place, way geom.Face, extend bool, blocks []geom.BlockPos) bool
 	Exploding(b *Blast) bool
 	Priming(e *entity.Entity, radius *float32, fire *bool) bool
@@ -120,7 +121,7 @@ func (Quiet) Breaking(Player, *Break) bool                                    { 
 func (Quiet) Placing(Player, Place, registry.State, geom.BlockPos, bool) bool { return true }
 func (Quiet) Using(Player, Place, *Click) (bool, bool)                        { return true, true }
 func (Quiet) Filling(Player, Place, geom.Face, bool, bool) bool               { return true }
-func (Quiet) Writing(Player, Place, bool, *[4]string) bool                    { return true }
+func (Quiet) Writing(Player, Place, bool, *[4]text.Text) bool                 { return true }
 func (Quiet) Becoming(Place, registry.State, Reason, geom.BlockPos) bool      { return true }
 func (Quiet) Flowing(Place, geom.BlockPos, geom.Face) bool                    { return true }
 func (Quiet) Decaying(Place) bool                                             { return true }

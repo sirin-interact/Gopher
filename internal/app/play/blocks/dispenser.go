@@ -64,7 +64,7 @@ func tickDropper(l *level, p pos, s state) {
 	way := l.b.table.Facing(s)
 	at := block.Next(p, way)
 	if to := l.ports(nil, at, block.Opposite(way)); len(to) > 0 {
-		l.moveOne([]Port{{Inventory: d.Inventory, Index: slot}}, to, l.transfer(p, at, false))
+		l.moveOne([]Port{{Inventory: d.Inventory, Index: slot}}, p, to, at, false)
 		return
 	}
 	d.Inventory.Set(slot, l.dispense(p, s, d, d.Inventory.Get(slot), &onlyDrops))
@@ -82,7 +82,7 @@ func (l *level) dispense(p pos, s state, d *Storage, st item.Stack, how *registr
 	if !l.b.env.Listener.Dispensing(l.place(p, s), &given, &used.speed) || l.get(p) != s {
 		return st
 	}
-	replaced := !l.b.env.Goods.Same(given, single)
+	replaced := !item.Same(given, single)
 	if replaced {
 		used.stack = given
 	}
@@ -129,7 +129,7 @@ func (d *dispensing) spend(left item.Stack) {
 		d.stack = left
 		return
 	}
-	if !empty(left) && !d.l.insert(allPorts(nil, d.rest), left) {
+	if !empty(left) && !insert(allPorts(nil, d.rest, nil), left) {
 		d.throw(left)
 	}
 }
@@ -223,7 +223,7 @@ func (d *dispensing) fillBucket() bool {
 	switch {
 	case l.kind(s).is(powderSnow):
 		full = k.snowBucket
-	case !t.Fluid(s).Source:
+	case !l.scooped(s):
 		return false
 	case t.Liquid(s) == block.Lava:
 		full = k.lavaBucket
