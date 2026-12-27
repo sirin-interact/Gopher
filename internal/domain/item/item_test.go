@@ -36,6 +36,9 @@ func TestSplit(t *testing.T) {
 	if got := s.Split(9); got.Count != 6 || s != (item.Stack{}) {
 		t.Errorf("split 9 of 6: %v and %v", got, s)
 	}
+	if got := s.WithCount(3); got != (item.Stack{}) {
+		t.Errorf("nothing became %v", got)
+	}
 }
 
 func TestPatchDropsDefaults(t *testing.T) {

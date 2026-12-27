@@ -10,9 +10,9 @@ import (
 
 func (s Stack) Empty() bool { return s.Count <= 0 }
 
-// WithCount returns the stack with another count, or the empty stack when n is not positive.
+// WithCount returns the stack with another count, or the empty stack when n is not positive. An empty stack stays empty.
 func (s Stack) WithCount(n int32) Stack {
-	if n <= 0 {
+	if n <= 0 || s.Empty() {
 		return Stack{}
 	}
 	s.Count = n

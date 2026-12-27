@@ -29,7 +29,7 @@ func EachPack(t *testing.T, load func(pack, bundle string) (*registry.Data, erro
 	}
 }
 
-func packDir(t *testing.T) string {
+func packDir(t testing.TB) string {
 	t.Helper()
 	dir := os.Getenv("GOPHER_PACK_DIR")
 	if dir == "" {
@@ -39,7 +39,7 @@ func packDir(t *testing.T) string {
 }
 
 // Table reads columns of a pack table from the JSON dump beside the pack, or skips the test when there is no dump.
-func Table(t *testing.T, d *registry.Data, name string, columns any) {
+func Table(t testing.TB, d *registry.Data, name string, columns any) {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(packDir(t), d.Version.Name+".json"))
 	if errors.Is(err, fs.ErrNotExist) {
