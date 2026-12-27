@@ -34,16 +34,16 @@ func WithoutPlugins(limit int64) Plan { return Plan{Core: limit - reserve(limit)
 func WithPlugins(limit int64, flags []string, keepHeap bool) Plan {
 	asked, by := askedHeap(limit, flags)
 	p := Plan{Heap: asked, Flags: flags}
-	fits := limit-reserve(limit)-asked-overhead(asked) >= smallestCore
+	largest := largestHeap(limit, wantedCore(limit))
 	switch {
 	case asked == 0:
 		p.Heap = defaultHeap(limit)
-	case fits:
+	case asked <= largest || p.left(limit) >= smallestCore:
 	case keepHeap:
 		p.warnf("%s leaves %s of the %s of this server for worlds, players and network, which need at least %s.",
 			by, format(max(0, p.left(limit))), format(limit), format(smallestCore))
 	default:
-		p.Heap = largestHeap(limit, wantedCore(limit))
+		p.Heap = largest
 		p.warnf("%s asks for a %s plugin heap, but this server may only use %s in total.", by, format(asked), format(limit))
 		p.warnf("Worlds, players and network live outside that heap and need at least %s. Using -Xmx%s for plugins instead.",
 			format(smallestCore), jvmSize(p.Heap))
@@ -111,14 +111,15 @@ const (
 )
 
 var (
-	maxHeapFlags     = []string{"-Xmx", "-XX:MaxHeapSize="}
-	initialHeapFlags = []string{"-Xms", "-XX:InitialHeapSize="}
+	maxHeapFlags = []string{"-Xmx", "-XX:MaxHeapSize="}
+	// The JVM refuses to start when one of these is above the largest heap.
+	lowerHeapFlags = []string{"-Xms", "-XX:InitialHeapSize=", "-XX:MinHeapSize=", "-XX:SoftMaxHeapSize="}
 )
 
 // askedHeap returns the heap size that flags ask for, or 0, and the flag that decides it. The last one wins, sizes beat percentages.
 func askedHeap(limit int64, flags []string) (heap int64, by string) {
 	for _, flag := range flags {
-		if size, ok := sizeOf(flag, maxHeapFlags); ok {
+		if _, size, ok := sizeOf(flag, maxHeapFlags); ok {
 			heap, by = size, flag
 		}
 	}
@@ -137,13 +138,14 @@ func askedHeap(limit int64, flags []string) (heap int64, by string) {
 	return heap, by
 }
 
-func sizeOf(flag string, names []string) (int64, bool) {
+func sizeOf(flag string, names []string) (name string, size int64, ok bool) {
 	for _, name := range names {
 		if text, ok := strings.CutPrefix(flag, name); ok {
-			return parseSize(text)
+			size, ok := parseSize(text)
+			return name, size, ok
 		}
 	}
-	return 0, false
+	return "", 0, false
 }
 
 // parseSize reads sizes as the JVM does: a number with an optional k, m, g or t.
@@ -162,16 +164,16 @@ func parseSize(text string) (int64, bool) {
 	return int64(n) << shift, true
 }
 
-// withHeap replaces everything in flags that decides the heap size. The JVM refuses to start with an initial heap above the largest.
+// withHeap replaces everything in flags that decides the heap size.
 func withHeap(flags []string, heap int64) []string {
 	var out []string
 	for _, flag := range flags {
-		_, isMax := sizeOf(flag, maxHeapFlags)
+		_, _, isMax := sizeOf(flag, maxHeapFlags)
 		if isMax || strings.HasPrefix(flag, maxPercentage) || strings.HasPrefix(flag, initialPercentage) || strings.HasPrefix(flag, minPercentage) {
 			continue
 		}
-		if size, ok := sizeOf(flag, initialHeapFlags); ok && size > heap {
-			flag = "-Xms" + jvmSize(heap)
+		if name, size, ok := sizeOf(flag, lowerHeapFlags); ok && size > heap {
+			flag = name + jvmSize(heap)
 		}
 		out = append(out, flag)
 	}

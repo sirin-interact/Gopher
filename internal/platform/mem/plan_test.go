@@ -76,6 +76,8 @@ func TestHeapFlags(t *testing.T) {
 		{"percentage", []string{"-XX:MaxRAMPercentage=25", "-XX:InitialRAMPercentage=25"}, 2 * gib, []string{"-Xmx2048M"}},
 		{"initial size is cut too", []string{"-Xms10G", "-Xmx10G"}, 4160 * mib, []string{"-Xms4160M", "-Xmx4160M"}},
 		{"initial size alone", []string{"-Xms3G"}, 2 * gib, []string{"-Xms2048M", "-Xmx2048M"}},
+		{"other sizes the JVM checks against the largest", []string{"-Xmx10G", "-XX:SoftMaxHeapSize=9G", "-XX:MinHeapSize=8g", "-XX:InitialHeapSize=9G"}, 4160 * mib,
+			[]string{"-XX:SoftMaxHeapSize=4160M", "-XX:MinHeapSize=4160M", "-XX:InitialHeapSize=4160M", "-Xmx4160M"}},
 		{"odd size", []string{"-Xmx1500001k"}, 1500001 << 10, []string{"-Xmx1500001k"}},
 		{"unreadable size stays for the JVM to reject", []string{"-Xmx4GB"}, 2 * gib, []string{"-Xmx4GB", "-Xmx2048M"}},
 	} {
@@ -111,6 +113,19 @@ func TestSmallServersAreWarned(t *testing.T) {
 	}
 	if p := WithPlugins(4*gib, nil, false); len(p.Warnings) != 0 {
 		t.Fatalf("%q", p.Warnings)
+	}
+}
+
+func TestHeapIsNeverRaised(t *testing.T) {
+	for limit := int64(256 * mib); limit <= 4*gib; limit += 64 * mib {
+		for asked := int64(32 * mib); asked < limit; asked += 32 * mib {
+			if p := WithPlugins(limit, []string{"-Xmx" + jvmSize(asked)}, false); p.Heap > asked {
+				t.Fatalf("limit %d: asked for %d and got %d", limit, asked, p.Heap)
+			}
+		}
+	}
+	if p := WithPlugins(gib, []string{"-Xmx256M"}, false); len(p.Warnings) != 1 {
+		t.Fatalf("nothing was cut: %q", p.Warnings)
 	}
 }
 
