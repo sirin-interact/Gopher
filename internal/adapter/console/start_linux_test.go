@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -52,4 +53,18 @@ func start(t *testing.T, mode string, columns int) *session {
 		}
 	})
 	return s
+}
+
+func TestResize(t *testing.T) {
+	s := start(t, "editor", 100)
+	s.expect("ready")
+	s.enter(strings.Repeat("a", 60) + "b")
+	s.expect("ab")
+	if err := unix.IoctlSetWinsize(int(s.in.(*os.File).Fd()), unix.TIOCSWINSZ, &unix.Winsize{Row: 30, Col: 20}); err != nil {
+		t.Fatal(err)
+	}
+	s.enter("c")
+	s.expect(eraseLine + prompt + strings.Repeat("a", 15) + "bc")
+	s.enter("\r")
+	s.expect("abc\"")
 }
