@@ -81,9 +81,9 @@ type Book struct {
 	brewsFiled bool
 }
 
-// Load reads the recipes among the given data files. A file with a mistake is left out and named in the error, the
-// book works without it.
-func Load(c *item.Catalog, enchantments *enchant.Table, paths []string) (*Book, error) {
+// Load reads the recipe files of a version and its datapacks. A file with a mistake is left out and named in the error,
+// the book works without it.
+func Load(c *item.Catalog, enchantments *enchant.Table) (*Book, error) {
 	b := &Book{
 		Items: c, Enchantments: enchantments,
 		byItem: map[registry.ID][]*Entry{}, brews: map[registry.ID][]brew{}, cooked: map[key.Key]*Cooking{},
@@ -92,18 +92,12 @@ func Load(c *item.Catalog, enchantments *enchant.Table, paths []string) (*Book, 
 		b.cooking[i] = map[registry.ID]*Cooking{}
 	}
 	var problems []error
-	paths = slices.Clone(paths)
-	slices.Sort(paths)
-	for _, path := range paths {
+	for _, path := range c.Data.Dir("data/") {
 		name, ok := recipeName(path)
 		if !ok {
 			continue
 		}
-		doc, ok := c.Data.Files(path)
-		if !ok {
-			problems = append(problems, fmt.Errorf("%s: no such file", path))
-			continue
-		}
+		doc, _ := c.Data.Files(path)
 		if err := b.read(name, doc); err != nil {
 			problems = append(problems, fmt.Errorf("%s: %w", path, err))
 		}

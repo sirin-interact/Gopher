@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/datafile"
 	"github.com/sirin-interact/gopher/internal/domain/item/itemtest"
@@ -26,6 +27,10 @@ func catalog(t testing.TB, d *registry.Data) *item.Catalog {
 
 func component(c *item.Catalog, name string) registry.ID {
 	return c.ID("minecraft:data_component_type", key.MC(name))
+}
+
+func loadPack(pack, bundle string) (*registry.Data, error) {
+	return versionpack.Load(versionpack.Options{Pack: pack, Bundle: bundle})
 }
 
 func TestHash(t *testing.T) {
@@ -109,10 +114,10 @@ func golden(t *testing.T, version, name string, v any) {
 }
 
 func TestHashGolden(t *testing.T) {
-	itemtest.EachPack(t, func(t *testing.T, p *itemtest.Pack) {
-		c := catalog(t, p.Data)
+	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {
+		c := catalog(t, d)
 		var file struct{ Cases []goldenCase }
-		golden(t, p.Version.Name, "components.json", &file)
+		golden(t, d.Version.Name, "components.json", &file)
 		checked, covered := 0, map[registry.ID]bool{}
 		for _, v := range file.Cases {
 			want, ok := v.CRC32C.(float64)
@@ -135,7 +140,7 @@ func TestHashGolden(t *testing.T) {
 		if checked < 120 {
 			t.Errorf("only %d hashes were checked", checked)
 		}
-		for id, name := range p.Reg["minecraft:data_component_type"].Keys {
+		for id, name := range d.Reg["minecraft:data_component_type"].Keys {
 			if !covered[registry.ID(id)] {
 				t.Logf("no vector for %s", name)
 			}

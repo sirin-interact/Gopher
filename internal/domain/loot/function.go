@@ -170,7 +170,7 @@ func (p *parser) function(n datafile.Node) modifier {
 			return c.With(s, c.Types.OminousBottleAmplifier, min(max(amplifier.whole(x), 0), strongest))
 		}
 	case "minecraft:set_random_dyes":
-		count, dyes := readNumber(n.Field("number_of_dyes")), c.Data.Enums["DyeColor"]
+		count, dyes := readNumber(n.Field("number_of_dyes")), c.DyeColors()
 		return func(x *Context, s item.Stack) item.Stack {
 			names := make([]string, 0, 4)
 			for range min(max(count.whole(x), 0), maxTrials) {

@@ -1,6 +1,7 @@
 package item_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -197,30 +198,41 @@ func TestBundles(t *testing.T) {
 	}
 }
 
-func TestPackDefaults(t *testing.T) {
-	itemtest.EachPack(t, func(t *testing.T, p *itemtest.Pack) {
-		c := catalog(t, p.Data)
-		for i, want := range p.Numbers("item", "max_stack") {
+func TestPackColumns(t *testing.T) {
+	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {
+		c := catalog(t, d)
+		var items struct {
+			Sizes []int32 `json:"max_stack"`
+			Fits  []int   `json:"fits_in_containers"`
+		}
+		itemtest.Table(t, d, "item", &items)
+		if len(items.Sizes) != len(d.Items) || len(items.Fits) != len(d.Items) {
+			t.Fatalf("%d and %d rows for %d items", len(items.Sizes), len(items.Fits), len(d.Items))
+		}
+		for i := 1; i < len(d.Items); i++ {
 			s := item.Stack{Item: registry.ID(i), Count: 1}
-			if got := c.StackSize(s); got != int32(want) && i > 0 {
-				t.Errorf("%s stacks to %d, want %v", p.Items[i].Key, got, want)
+			if c.StackSize(s) != items.Sizes[i] || c.FitsInContainers(s) != (items.Fits[i] != 0) {
+				t.Errorf("%s stacks to %d and fits into containers: %v", d.Items[i].Key, c.StackSize(s), c.FitsInContainers(s))
 			}
 		}
-		dyes := p.Numbers("item", "dye")
-		for i := range dyes {
-			want := ""
-			if dyes[i] > 0 {
-				want = p.Enums["DyeColor"][int(dyes[i])-1]
+	})
+}
+
+func TestPackDefaults(t *testing.T) {
+	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {
+		c := catalog(t, d)
+		for i := range d.Items {
+			name := string(d.Items[i].Key)
+			dye, isDye := strings.CutSuffix(strings.TrimPrefix(name, "minecraft:"), "_dye")
+			if !isDye {
+				dye = ""
 			}
-			if got := c.Color(item.Stack{Item: registry.ID(i), Count: 1}); got != want {
-				t.Errorf("%s has the colour %q, want %q", p.Items[i].Key, got, want)
+			if got := c.Color(item.Stack{Item: registry.ID(i), Count: 1}); got != dye {
+				t.Errorf("%s has the colour %q", name, got)
 			}
 		}
-		fits := p.Numbers("item", "fits_in_containers")
-		for i := range fits {
-			if got := c.FitsInContainers(item.Stack{Item: registry.ID(i), Count: 1}); got != (fits[i] != 0) && i > 0 {
-				t.Errorf("%s fits into containers: %v", p.Items[i].Key, got)
-			}
+		if got := c.BlockColor(stack(c, "light_blue_banner", 1)); got != "light_blue" {
+			t.Errorf("a light blue banner has the colour %q", got)
 		}
 		helmet, ingot := stack(c, "iron_helmet", 1), stack(c, "iron_ingot", 1)
 		if c.EquipmentSlot(helmet) != "head" || c.EquipmentSlot(ingot) != "" || c.EquipmentSlot(stack(c, "shield", 1)) != "offhand" {

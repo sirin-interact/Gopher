@@ -37,6 +37,7 @@ type Catalog struct {
 
 	defaults   [][]Value
 	stackSizes []int32
+	dyes       []string
 	shapes     []shape
 	air        registry.ID
 }
@@ -56,6 +57,9 @@ func NewCatalog(d *registry.Data) (*Catalog, error) {
 		ids.Field(i).SetInt(int64(id))
 	}
 	c.air = c.ID(itemRegistry, "minecraft:air")
+	for _, constant := range d.Enums["DyeColor"] {
+		c.dyes = append(c.dyes, strings.ToLower(constant))
+	}
 	c.shapes = componentShapes(c)
 	c.readDefaults()
 	return c, nil
@@ -277,13 +281,17 @@ func (c *Catalog) Color(s Stack) string {
 		name, _ := v.(string)
 		return name
 	}
-	if names := c.Data.Enums["DyeColor"]; !s.Empty() && c.known(s.Item) {
-		if dye := c.Data.Items[s.Item].Dye; dye >= 0 && int(dye) < len(names) {
-			return names[dye]
-		}
+	if s.Empty() || !c.known(s.Item) {
+		return ""
+	}
+	if dye := c.Data.Items[s.Item].Dye; dye >= 0 && int(dye) < len(c.dyes) {
+		return c.dyes[dye]
 	}
 	return ""
 }
+
+// DyeColors returns the names of all dye colours. Nothing may write to the result.
+func (c *Catalog) DyeColors() []string { return c.dyes }
 
 // BlockColor names the colour of the block s places, for banners and the like, or returns "".
 func (c *Catalog) BlockColor(s Stack) string {

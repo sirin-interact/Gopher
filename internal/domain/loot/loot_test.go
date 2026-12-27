@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
@@ -15,7 +16,11 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-func tables(t testing.TB, d *registry.Data, paths []string) *Tables {
+func loadPack(pack, bundle string) (*registry.Data, error) {
+	return versionpack.Load(versionpack.Options{Pack: pack, Bundle: bundle})
+}
+
+func tables(t testing.TB, d *registry.Data) *Tables {
 	t.Helper()
 	c, err := item.NewCatalog(d)
 	if err != nil {
@@ -25,7 +30,7 @@ func tables(t testing.TB, d *registry.Data, paths []string) *Tables {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := recipe.Load(c, e, paths)
+	b, err := recipe.Load(c, e)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +88,7 @@ func TestSmallTables(t *testing.T) {
 		"data/minecraft/predicate/self.json":    `"self"`,
 		"data/minecraft/loot_table/loop.json":   `{"pools":[{"rolls":1,"condition":"self","entries":[]}]}`,
 	})
-	l := tables(t, d, nil)
+	l := tables(t, d)
 
 	if got := tally(t, l, "weights", Context{}, 4000); !near(got["apple"], 3000, 120) || got["apple"]+got["stick"] != 4000 {
 		t.Errorf("weights: %v", got)
@@ -160,8 +165,8 @@ func (p place) Block(geom.BlockPos) (registry.State, bool) { return p.state, tru
 func (p place) Biome(geom.BlockPos) registry.ID            { return p.biome }
 
 func TestPackTables(t *testing.T) {
-	itemtest.EachPack(t, func(t *testing.T, p *itemtest.Pack) {
-		l := tables(t, p.Data, p.Paths)
+	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {
+		l := tables(t, d)
 		stone := registry.State(1)
 		contexts := []*Context{
 			{Rand: newRand()},
@@ -170,13 +175,10 @@ func TestPackTables(t *testing.T) {
 				BlockEntity: func(registry.ID) (any, bool) { return nil, false }},
 		}
 		n := 0
-		for _, path := range p.Paths {
-			name, ok := strings.CutPrefix(path, "data/minecraft/loot_table/")
-			if !ok {
-				continue
-			}
+		const dir = "data/minecraft/loot_table/"
+		for _, path := range d.Dir(dir) {
 			n++
-			id := key.MC(strings.TrimSuffix(name, ".json"))
+			id := key.MC(strings.TrimSuffix(strings.TrimPrefix(path, dir), ".json"))
 			for _, x := range contexts {
 				for range 3 {
 					if _, err := l.Roll(nil, id, x); err != nil {
@@ -192,15 +194,15 @@ func TestPackTables(t *testing.T) {
 }
 
 func TestPackDrops(t *testing.T) {
-	itemtest.EachPack(t, func(t *testing.T, p *itemtest.Pack) {
-		l := tables(t, p.Data, p.Paths)
+	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {
+		l := tables(t, d)
 		c := l.items
 		state := func(block string, properties ...string) *registry.State {
-			b := &p.Blocks[c.ID("minecraft:block", key.MC(block))]
+			b := &d.Blocks[c.ID("minecraft:block", key.MC(block))]
 			for s := b.First; ; s++ {
 				ok := true
 				for i := 0; i < len(properties); i += 2 {
-					v, _ := property(p.Data, s, properties[i])
+					v, _ := property(d, s, properties[i])
 					ok = ok && v == properties[i+1]
 				}
 				if ok {
@@ -303,18 +305,15 @@ func TestPackDrops(t *testing.T) {
 }
 
 func TestPackTrades(t *testing.T) {
-	itemtest.EachPack(t, func(t *testing.T, p *itemtest.Pack) {
-		l := tables(t, p.Data, p.Paths)
+	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {
+		l := tables(t, d)
 		c := l.items
 		r := newRand()
 		n := 0
-		for _, path := range p.Paths {
-			name, ok := strings.CutPrefix(path, "data/minecraft/trade_set/")
-			if !ok {
-				continue
-			}
+		const dir = "data/minecraft/trade_set/"
+		for _, path := range d.Dir(dir) {
 			n++
-			set := key.MC(strings.TrimSuffix(name, ".json"))
+			set := key.MC(strings.TrimSuffix(strings.TrimPrefix(path, dir), ".json"))
 			for _, kind := range []string{"plains", "desert", "jungle", "savanna", "snow", "swamp", "taiga"} {
 				villager := mob{components: map[key.Key]any{"minecraft:villager/variant": "minecraft:" + kind}}
 				offers, err := l.Offers(set, &Context{Rand: r, This: villager})
@@ -358,7 +357,7 @@ func TestPackTrades(t *testing.T) {
 func BenchmarkRoll(b *testing.B) {
 	d := itemtest.Data(itemtest.Spec{Name: "apple"})
 	itemtest.Files(d, map[string]string{"data/minecraft/loot_table/apple.json": `{"pools":[{"rolls":1,"condition":{"type":"survives_explosion"},"entries":[{"type":"item","name":"apple"}]}]}`})
-	l := tables(b, d, nil)
+	l := tables(b, d)
 	x, buf := Context{Rand: newRand()}, make([]item.Stack, 0, 4)
 	b.ReportAllocs()
 	for b.Loop() {

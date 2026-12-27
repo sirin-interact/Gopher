@@ -111,11 +111,10 @@ func enchantable(_ *Catalog, wire []byte) (any, bool) {
 
 func dyeColor(c *Catalog, wire []byte) (any, bool) {
 	v, rest, ok := varInt(wire)
-	names := c.Data.Enums["DyeColor"]
-	if !ok || len(rest) > 0 || v < 0 || int(v) >= len(names) {
+	if !ok || len(rest) > 0 || v < 0 || int(v) >= len(c.dyes) {
 		return nil, false
 	}
-	return names[v], true
+	return c.dyes[v], true
 }
 
 func identifier(wire []byte) (any, bool) {

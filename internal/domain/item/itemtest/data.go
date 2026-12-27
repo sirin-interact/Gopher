@@ -1,8 +1,12 @@
+// Package itemtest builds version data for tests by hand, and runs tests with the version packs of this machine.
 package itemtest
 
 import (
+	"maps"
 	"slices"
+	"strings"
 
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -32,8 +36,8 @@ func Data(specs ...Spec) *registry.Data {
 		Reg:     map[key.Key]*registry.Registry{},
 		Tags:    map[key.Key]map[key.Key][]registry.ID{},
 		Enums: map[string][]string{"DyeColor": {
-			"white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray",
-			"light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black",
+			"WHITE", "ORANGE", "MAGENTA", "LIGHT_BLUE", "YELLOW", "LIME", "PINK", "GRAY",
+			"LIGHT_GRAY", "CYAN", "PURPLE", "BLUE", "BROWN", "GREEN", "RED", "BLACK",
 		}},
 	}
 	types := addRegistry(d, "minecraft:data_component_type", componentNames)
@@ -68,16 +72,26 @@ func Data(specs ...Spec) *registry.Data {
 		}
 		d.Items = append(d.Items, it)
 	}
-	d.Files = func(string) ([]byte, bool) { return nil, false }
+	Files(d, nil)
 	return d
+}
+
+func addRegistry(d *registry.Data, name string, entries []string) *registry.Registry {
+	r := &registry.Registry{Name: key.Key(item.Canonical(name)), ByKey: map[key.Key]registry.ID{}}
+	for i, e := range entries {
+		r.Keys = append(r.Keys, key.Key(item.Canonical(e)))
+		r.ByKey[r.Keys[i]] = registry.ID(i)
+	}
+	d.Reg[r.Name] = r
+	return r
 }
 
 // Tag adds a tag. Unknown entries panic.
 func Tag(d *registry.Data, reg, name string, entries ...string) {
-	r := d.Reg[key.Key(full(reg))]
+	r := d.Reg[key.Key(item.Canonical(reg))]
 	ids := make([]registry.ID, len(entries))
 	for i, e := range entries {
-		id, ok := r.ByKey[key.Key(full(e))]
+		id, ok := r.ByKey[key.Key(item.Canonical(e))]
 		if !ok {
 			panic("itemtest: no " + e + " in " + reg)
 		}
@@ -87,24 +101,22 @@ func Tag(d *registry.Data, reg, name string, entries ...string) {
 	if d.Tags[r.Name] == nil {
 		d.Tags[r.Name] = map[key.Key][]registry.ID{}
 	}
-	d.Tags[r.Name][key.Key(full(name))] = ids
+	d.Tags[r.Name][key.Key(item.Canonical(name))] = ids
 }
 
 // Registry adds a registry whose entries have the given data.
 func Registry(d *registry.Data, name string, entries []string, values ...*nbt.Compound) {
-	addRegistry(d, full(name), entries).Values = values
+	addRegistry(d, name, entries).Values = values
 }
 
-// Files makes documents available under their paths and returns the sorted paths.
-func Files(d *registry.Data, docs map[string]string) []string {
+// Files makes documents available under their paths.
+func Files(d *registry.Data, docs map[string]string) {
 	d.Files = func(path string) ([]byte, bool) {
 		doc, ok := docs[path]
 		return []byte(doc), ok
 	}
-	var paths []string
-	for path := range docs {
-		paths = append(paths, path)
+	paths := slices.Sorted(maps.Keys(docs))
+	d.Dir = func(prefix string) []string {
+		return slices.DeleteFunc(slices.Clone(paths), func(path string) bool { return !strings.HasPrefix(path, prefix) })
 	}
-	slices.Sort(paths)
-	return paths
 }

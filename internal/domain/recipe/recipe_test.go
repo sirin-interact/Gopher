@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/item/itemtest"
@@ -12,7 +13,11 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-func load(t testing.TB, d *registry.Data, paths []string) (*Book, error) {
+func loadPack(pack, bundle string) (*registry.Data, error) {
+	return versionpack.Load(versionpack.Options{Pack: pack, Bundle: bundle})
+}
+
+func load(t testing.TB, d *registry.Data) (*Book, error) {
 	t.Helper()
 	c, err := item.NewCatalog(d)
 	if err != nil {
@@ -22,7 +27,7 @@ func load(t testing.TB, d *registry.Data, paths []string) (*Book, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Load(c, table, paths)
+	return Load(c, table)
 }
 
 func (b *Book) stack(name string, n int32) item.Stack {
@@ -56,7 +61,7 @@ func smallBook(t testing.TB) *Book {
 		itemtest.Spec{Name: "bucket", Stack: 16}, itemtest.Spec{Name: "milk", Stack: 1, Remainder: "bucket"},
 	)
 	itemtest.Tag(d, "item", "coals", "coal", "charcoal")
-	paths := itemtest.Files(d, map[string]string{
+	itemtest.Files(d, map[string]string{
 		"data/minecraft/recipe/torch.json":  `{"type":"crafting_shaped","key":{"#":"#coals","|":"stick"},"pattern":[" # "," | "],"result":{"id":"torch","count":4}}`,
 		"data/minecraft/recipe/axe.json":    `{"type":"crafting_shaped","key":{"#":"planks","|":"stick"},"pattern":["##","#|"," |"],"result":{"id":"axe"}}`,
 		"data/minecraft/recipe/mix.json":    `{"type":"crafting_shapeless","ingredients":["#coals","coal","milk"],"result":"mix"}`,
@@ -66,7 +71,7 @@ func smallBook(t testing.TB) *Book {
 		"data/minecraft/recipe/later.json":  `{"type":"crafting_telepathic"}`,
 		"data/minecraft/tags/item/x.json":   `{}`,
 	})
-	b, err := load(t, d, paths)
+	b, err := load(t, d)
 	if err == nil {
 		t.Fatal("broken recipes were not reported")
 	}
@@ -161,8 +166,8 @@ func example(e *Entry) []item.Stack {
 
 func TestPackRecipes(t *testing.T) {
 	recipes := map[string]int{"1.21.11": 1470, "26.1.2": 1515, "26.2": 1585, "26.3": 2042, "26.4.1": 2107}
-	itemtest.EachPack(t, func(t *testing.T, p *itemtest.Pack) {
-		b, err := load(t, p.Data, p.Paths)
+	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {
+		b, err := load(t, d)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -178,8 +183,8 @@ func TestPackRecipes(t *testing.T) {
 				brewed += len(rows)
 			}
 		}
-		if n := len(b.crafting) + len(cooked) + len(b.cutting) + len(b.smithing) + brewed; n != recipes[p.Version.Name] {
-			t.Errorf("%d recipes, want %d", n, recipes[p.Version.Name])
+		if n := len(b.crafting) + len(cooked) + len(b.cutting) + len(b.smithing) + brewed; n != recipes[d.Version.Name] {
+			t.Errorf("%d recipes, want %d", n, recipes[d.Version.Name])
 		}
 		for _, e := range b.crafting {
 			var want item.Stack
@@ -202,18 +207,18 @@ func TestPackRecipes(t *testing.T) {
 				t.Errorf("%s makes %+v by %+v, want %+v", e.Name, got.Item, got.Recipe, want)
 			}
 		}
-		for _, r := range p.Brewing {
+		for _, r := range d.Brewing {
 			in := item.Stack{Item: r.Container, Count: 1}
 			potion, result := "minecraft:awkward", "minecraft:awkward"
 			if r.Potion != registry.None {
-				potion, result = string(p.Reg["minecraft:potion"].Keys[r.Potion]), ""
+				potion, result = string(d.Reg["minecraft:potion"].Keys[r.Potion]), ""
 			}
 			if r.ResultPotion != registry.None {
-				result = string(p.Reg["minecraft:potion"].Keys[r.ResultPotion])
+				result = string(d.Reg["minecraft:potion"].Keys[r.ResultPotion])
 			}
 			got, ok := b.Brew(b.withPotion(in, potion), item.Stack{Item: r.Reagent, Count: 1})
 			if !ok || got.Item != r.Result || result != "" && b.Potion(got) != result {
-				t.Errorf("brewing %s of %s: %+v %v", potion, p.Items[r.Container].Key, got, ok)
+				t.Errorf("brewing %s of %s: %+v %v", potion, d.Items[r.Container].Key, got, ok)
 			}
 		}
 		sets := b.Sets()
@@ -234,8 +239,8 @@ func TestPackRecipes(t *testing.T) {
 }
 
 func TestPackSpecials(t *testing.T) {
-	itemtest.EachPack(t, func(t *testing.T, p *itemtest.Pack) {
-		b, err := load(t, p.Data, p.Paths)
+	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {
+		b, err := load(t, d)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -307,7 +312,7 @@ func TestPackSpecials(t *testing.T) {
 		check("shield", cells, 1, "shield", "{"+patterns+`,"minecraft:base_color":white}`)
 
 		pot := `{"minecraft:pot_decorations":{back:{id:"minecraft:brick"},left:{id:"minecraft:angler_pottery_sherd"},right:{id:"minecraft:brick"},front:{id:"minecraft:brick"}}}`
-		if p.Version.Protocol < 777 {
+		if d.Version.Protocol < 777 {
 			pot = `{"minecraft:pot_decorations":["minecraft:brick","minecraft:angler_pottery_sherd","minecraft:brick","minecraft:brick"]}`
 		}
 		check("pot", b.cells("", "brick", "", "angler_pottery_sherd", "", "brick", "", "brick"), 1, "decorated_pot", pot)
@@ -334,10 +339,18 @@ func TestPackSpecials(t *testing.T) {
 }
 
 func TestDyeColors(t *testing.T) {
-	itemtest.EachPack(t, func(t *testing.T, p *itemtest.Pack) {
-		texture, firework := p.Numbers("dye", "texture_color"), p.Numbers("dye", "firework_color")
-		for i, name := range p.Strings("dye", "name") {
-			if want := (dyeColors{int32(texture[i]), int32(firework[i])}); colors[name] != want {
+	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {
+		var dyes struct {
+			Name     []string
+			Texture  []int32 `json:"texture_color"`
+			Firework []int32 `json:"firework_color"`
+		}
+		itemtest.Table(t, d, "dye", &dyes)
+		if len(dyes.Name) != len(colors) {
+			t.Errorf("%d dyes", len(dyes.Name))
+		}
+		for i, name := range dyes.Name {
+			if want := (dyeColors{dyes.Texture[i], dyes.Firework[i]}); colors[name] != want {
 				t.Errorf("%s is %+v, want %+v", name, colors[name], want)
 			}
 		}

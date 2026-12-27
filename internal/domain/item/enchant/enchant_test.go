@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/item/itemtest"
@@ -12,6 +13,10 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
+
+func loadPack(pack, bundle string) (*registry.Data, error) {
+	return versionpack.Load(versionpack.Options{Pack: pack, Bundle: bundle})
+}
 
 func TestSeeded(t *testing.T) {
 	r := enchant.NewSeeded(42)
@@ -112,8 +117,8 @@ func TestSelectIsCompatible(t *testing.T) {
 }
 
 func TestPackTables(t *testing.T) {
-	itemtest.EachPack(t, func(t *testing.T, p *itemtest.Pack) {
-		c, err := item.NewCatalog(p.Data)
+	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {
+		c, err := item.NewCatalog(d)
 		if err != nil {
 			t.Fatal(err)
 		}
