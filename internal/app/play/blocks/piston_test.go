@@ -201,8 +201,20 @@ func TestHeadBrokenInCreativeModeDropsNothing(t *testing.T) {
 func TestPistonsNeitherLoseNorMakeBlocks(t *testing.T) {
 	r := dice(3)
 	words := []string{"air", "air", "slime_block", "honey_block", "stone", "oak_planks", "obsidian", "observer[facing=down]", "tnt"}
+	s := newScene(t).floor()
+	s.sky.time = 6000
 	for round := range 400 {
-		s := newScene(t).floor()
+		s.run(20) // what still moves comes to rest
+		for _, e := range s.l.bodies {
+			s.crowd.Remove(s.l.Level, e)
+		}
+		for c := range s.l.world.All() {
+			for _, e := range c.Entities {
+				s.l.dropEntity(e.Pos) // fill leaves them behind
+			}
+		}
+		s.fill(p3(-9, 1, -9), p3(9, 12, 9), "air")
+		s.run(1)
 		for x := int32(-3); x <= 3; x++ {
 			for y := int32(1); y <= 4; y++ {
 				for z := int32(-3); z <= 3; z++ {
@@ -215,7 +227,6 @@ func TestPistonsNeitherLoseNorMakeBlocks(t *testing.T) {
 		s.raw(at, "sticky_piston[facing="+facing+"]")
 		power := p3(0, 1, 0)
 		s.raw(power, "bedrock")
-		s.sky.time = 6000
 		count := func() (n [3]int) {
 			for x := int32(-6); x <= 6; x++ {
 				for y := int32(1); y <= 8; y++ {
