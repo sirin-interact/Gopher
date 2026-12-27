@@ -70,6 +70,7 @@ type Publisher struct {
 
 	groups []group
 	jobs   []*cell
+	stale  []stale // chunks that plugins want to be sent again
 
 	cached      []*cell // with a chunk frame
 	hand        int     // where the search for old frames goes on
@@ -172,6 +173,7 @@ func (p *Publisher) prepare(*tick.Tick) int {
 	for i := range p.workers {
 		p.workers[i].encoded = 0
 	}
+	p.refresh()
 	return p.viewerItems()
 }
 

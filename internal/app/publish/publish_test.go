@@ -850,3 +850,28 @@ func TestSlowClientsGetNoMoreChunks(t *testing.T) {
 		t.Errorf("%d chunks are still missing", v.missing)
 	}
 }
+
+func TestRefresh(t *testing.T) {
+	r := newRig(t, 2, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 3)
+	near := r.join(l, 8, 8, 2)
+	r.settled()
+	far := r.join(l, 1000, 8, 2)
+	at := geom.ChunkPos{X: 1}
+	near.chunks[at] = nil
+	r.Refresh(l, at)
+	r.Refresh(l, geom.ChunkPos{X: 99})
+	r.step()
+	if near.chunks[at] == nil {
+		t.Error("the chunk did not come again")
+	}
+	if len(far.chunks) != 0 {
+		t.Error("somebody got a chunk that is far away")
+	}
+	near.check()
+	r.step()
+	if len(r.stale) != 0 {
+		t.Error("the chunk comes for ever")
+	}
+}
