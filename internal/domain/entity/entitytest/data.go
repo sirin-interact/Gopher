@@ -133,6 +133,7 @@ func New() *registry.Data {
 		Fluids:    []registry.FluidState{{}},
 		Shapes:    [][]geom.AABB{nil},
 		StateBits: 15, BiomeSize: 4096, BiomeBits: 1,
+		EntityEvents: map[string]registry.EntityEvent{"DEATH": {Number: 3}, "POOF": {Number: 60}, "DROWN_PARTICLES": {Number: 67}},
 	}
 	register(d, "fluid", "empty", "water", "lava")
 	addBlocks(d)

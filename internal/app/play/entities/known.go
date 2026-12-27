@@ -25,6 +25,8 @@ type known struct {
 	maxHealth, maxAbsorption, armor, toughness, steadiness registry.ID
 	safeFall, fallDamage, oxygen, speed                    registry.ID
 	blockReach, entityReach                                registry.ID
+
+	death, poof, drowning registry.EntityEvent
 }
 
 const (
@@ -91,6 +93,15 @@ func (s *Entities) findKnown() (known, error) {
 			problems = append(problems, fmt.Errorf("no attribute %s", w.name))
 		}
 	}
+	for _, w := range []struct {
+		to   *registry.EntityEvent
+		name string
+	}{{&k.death, "DEATH"}, {&k.poof, "POOF"}, {&k.drowning, "DROWN_PARTICLES"}} {
+		var err error
+		if *w.to, err = s.data.EntityEvent(w.name); err != nil {
+			problems = append(problems, err)
+		}
+	}
 	return k, errors.Join(problems...)
 }
 
@@ -103,11 +114,4 @@ const (
 	flagInvisible = 32
 	flagGlowing   = 64
 	flagGliding   = 128
-)
-
-// Entity status codes, the same for every version.
-const (
-	statusDeath    = 3
-	statusPoof     = 60
-	statusDrowning = 67
 )

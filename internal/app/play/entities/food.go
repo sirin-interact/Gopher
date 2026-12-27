@@ -45,17 +45,23 @@ func (p *Player) Tire(exhaustion float32) {
 	}
 }
 
-// SetFood changes the food level, unless a plugin refuses.
-func (s *Entities) SetFood(p *Player, level int32) {
-	if level = min(max(level, 0), fullFood); level != p.Food.Level && s.env.Listener.FoodChanging(p, &level) {
-		p.Food.Level = min(max(level, 0), fullFood)
+// SetFood changes the food level. It returns false when a plugin refuses.
+func (s *Entities) SetFood(p *Player, level int32) bool {
+	if level = min(max(level, 0), fullFood); level == p.Food.Level {
+		return true
 	}
+	if !s.env.Listener.FoodChanging(p, &level) {
+		return false
+	}
+	p.Food.Level = min(max(level, 0), fullFood)
+	return true
 }
 
 // Feed is what a meal does.
 func (s *Entities) Feed(p *Player, points int32, saturation float32) {
-	s.SetFood(p, p.Food.Level+points)
-	p.Food.Saturation = min(max(p.Food.Saturation+saturation, 0), float32(p.Food.Level))
+	if s.SetFood(p, p.Food.Level+points) {
+		p.Food.Saturation = min(max(p.Food.Saturation+saturation, 0), float32(p.Food.Level))
+	}
 }
 
 func (s *Entities) digest(r *room, p *Player) {

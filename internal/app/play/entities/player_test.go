@@ -323,7 +323,7 @@ func TestDeathAndRespawn(t *testing.T) {
 	name, _ := chat.Text.Value.(*nbt.Compound).String("translate")
 	equal(t, "message", name, "death.attack.cactus")
 	status, _ := last[*out.EntityStatus](c.got)
-	equal(t, "status", status.Code, statusDeath)
+	equal(t, "status", status.Code, b.known.death)
 	equal(t, "hit after death", b.Hurt(p.Entity, b.Damage("minecraft:cactus"), 5), false)
 
 	b.pass(deathLasts - 1)
@@ -552,6 +552,7 @@ func TestSavedPlayer(t *testing.T) {
 	p.SetBase(b.known.maxHealth, 30)
 	p.Modify(b.known.speed, out.Modifier{Key: "test:fast", Amount: 0.5, Op: addBase}, false)
 	b.SetSprinting(p, true)
+	p.SetFlag(b.known.flags, flagGliding, true)
 	b.SetHealth(p.Entity, 27)
 	b.Look(p.Entity, geom.Rot{Yaw: 45, Pitch: -10})
 	p.LastDeath = &Spot{"minecraft:the_nether", geom.BlockPos{X: 1, Y: 2, Z: 3}}
@@ -573,6 +574,7 @@ func TestSavedPlayer(t *testing.T) {
 	equal(t, "stones", q.Inventory.Get(4), b.stack("stone", 11))
 	equal(t, "off hand", q.Inventory.Get(inventorySlots[OffHand]), b.stack("egg", 7))
 	equal(t, "health", q.Health, 27)
+	equal(t, "gliding", q.Flag(b.known.flags, flagGliding), true)
 	near(t, "speed", q.Value(b.known.speed), 0.15)
 	equal(t, "modes", [2]Mode{q.Mode, q.Previous}, [2]Mode{Adventure, Creative})
 	equal(t, "home", *q.Home, *p.Home)

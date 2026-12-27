@@ -450,6 +450,10 @@ func TestListenersForbid(t *testing.T) {
 	b.Heal(p.Entity, 5, ByCommand)
 	b.Ignite(p.Entity, 50)
 	b.SetFood(p, 3)
+	p.Food.Level, p.Food.Saturation = 19, 5
+	b.Feed(p, 1, 9)
+	equal(t, "saturation", p.Food.Saturation, 5)
+	p.Food.Level = 20
 	b.SetSneaking(p, true)
 	equal(t, "mode", b.SetMode(p, Creative), false)
 	equal(t, "throw", b.Throw(p, b.stack("stone", 1)), false)
@@ -457,7 +461,7 @@ func TestListenersForbid(t *testing.T) {
 		t.Error("teleported")
 	}
 	b.gather(b.rooms[0], p)
-	equal(t, "questions", len(r.asked), 10)
+	equal(t, "questions", len(r.asked), 11)
 	equal(t, "health", p.Health, 10)
 	equal(t, "pause", p.pause, 0)
 	if !alive(e) || p.Fire > 0 || p.Food.Level != 20 || p.Flag(b.known.flags, flagSneaking) || p.Mode != Survival || b.level.Ents.(*entity.Index).Len() != 2 {
