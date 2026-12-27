@@ -205,41 +205,54 @@ func (b *lab) join(name string, x, y, z float64) (*Player, *testClient) {
 // pass runs what one tick does with entities, the way the engine orders it.
 func (b *lab) pass(n int) {
 	b.t.Helper()
-	tk := &tick.Tick{Levels: []*tick.Level{b.level}}
+	tk := &tick.Tick{}
+	type job struct {
+		level   *tick.Level
+		intents []tick.Intent
+	}
 	for range n {
-		var intents []tick.Intent
-		regions := motion{b.Entities}.Regions(tk, nil)
-		slices.SortFunc(regions, func(a, b tick.RegionKey) int { return cmp.Or(cmp.Compare(a.Z, b.Z), cmp.Compare(a.X, b.X)) })
+		m := motion{b.Entities}
+		regions := m.Regions(tk, nil)
+		slices.SortFunc(regions, func(a, b tick.RegionKey) int {
+			return cmp.Or(cmp.Compare(a.Dim, b.Dim), cmp.Compare(a.Z, b.Z), cmp.Compare(a.X, b.X))
+		})
+		var jobs []job
 		for _, k := range slices.Compact(regions) {
 			var chunks []geom.ChunkPos
 			for j := range int32(16) {
 				chunks = append(chunks, geom.ChunkPos{X: k.X<<2 + j&3, Z: k.Z<<2 + j>>2})
 			}
-			intents = motion{b.Entities}.Compute(tk, 0, k, chunks, intents)
+			jobs = append(jobs, job{b.rooms[k.Dim].Level, m.Compute(tk, 0, k, chunks, nil)})
 		}
-		l := b.level
-		for i := range intents {
-			if in := &intents[i]; in.Kind == tick.MoveEntity && b.applyMove(tk, l, in) {
-				in.Entity = 0
+		for _, j := range jobs {
+			for i := range j.intents {
+				if in := &j.intents[i]; in.Kind == tick.MoveEntity && b.applyMove(tk, j.level, in) {
+					in.Entity = 0
+				}
 			}
 		}
-		for i := range intents {
-			in := &intents[i]
-			if in.Kind != tick.Custom && !alive(l.Ents.ByID(in.Entity)) {
-				continue
-			}
-			switch in.Kind {
-			case tick.MoveEntity:
-				b.commitMove(tk, l, in)
-			case tick.Damage:
-				b.commitDamage(tk, l, in)
-			case tick.RemoveEntity:
-				b.commitRemoval(tk, l, in)
-			case tick.Custom:
-				in.Do(tk)
+		for _, j := range jobs {
+			for i := range j.intents {
+				b.commit(tk, j.level, &j.intents[i])
 			}
 		}
 		b.tickPlayers(tk)
 		b.sweep(tk)
+	}
+}
+
+func (b *lab) commit(tk *tick.Tick, l *tick.Level, in *tick.Intent) {
+	if in.Kind != tick.Custom && !alive(l.Ents.ByID(in.Entity)) {
+		return
+	}
+	switch in.Kind {
+	case tick.MoveEntity:
+		b.commitMove(tk, l, in)
+	case tick.Damage:
+		b.commitDamage(tk, l, in)
+	case tick.RemoveEntity:
+		b.commitRemoval(tk, l, in)
+	case tick.Custom:
+		in.Do(tk)
 	}
 }
