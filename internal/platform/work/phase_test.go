@@ -176,8 +176,11 @@ func TestCloseEndsTheWorkers(t *testing.T) {
 		p.Do(16, func(_, _ int) {})
 		p.Close()
 	}
-	if n := runtime.NumGoroutine(); n > before {
-		t.Fatalf("%d goroutines, %d before", n, before)
+	// A goroutine is still counted for a moment after its last statement.
+	for deadline := time.Now().Add(30 * time.Second); runtime.NumGoroutine() > before; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d goroutines, %d before", runtime.NumGoroutine(), before)
+		}
 	}
 }
 
