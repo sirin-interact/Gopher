@@ -36,6 +36,7 @@ var (
 	String     = StringOf(math.MaxInt16)
 	Identifier = Shape{writeIdentifier, func(d *Decoder) any { return d.Identifier() }}
 	Position   = Shape{writePosition, readPosition}
+	assetPath  = Shape{writeAssetPath, readAssetPath}
 	UUID       = Shape{writeUUID, readUUID}
 	Unit       = Shape{func(*Encoder, any) {}, func(*Decoder) any { return item.Unit{} }}
 	Compound   = Shape{writeCompound, readCompound}
@@ -165,6 +166,23 @@ func writeIdentifier(e *Encoder, v any) {
 		return
 	}
 	e.Key(key.Key(canonical(s)))
+}
+
+func writeAssetPath(e *Encoder, v any) {
+	s, ok := v.(string)
+	if !ok || !validKey(":"+s) {
+		e.want("a path", v)
+		return
+	}
+	e.String(s)
+}
+
+func readAssetPath(d *Decoder) any {
+	s := d.String(math.MaxInt16)
+	if !validKey(":" + s) {
+		d.Fail(ErrKey)
+	}
+	return s
 }
 
 func writePosition(e *Encoder, v any) {

@@ -48,6 +48,13 @@ func (e *Encoder) Template(s item.Stack) {
 	}
 }
 
+// CountedTemplate is the form of Template before 26.1, with the count in front.
+func (e *Encoder) CountedTemplate(s item.Stack) {
+	if e.Item(s); s.Count < 1 || e.err == nil && e.codec.data.Reg[items].Keys[s.Item] == air {
+		e.Fail(errEmpty)
+	}
+}
+
 // stack writes the count. An empty stack would disconnect the client.
 func (e *Encoder) stack(name key.Key, count int32) {
 	if name == air || count < 1 {
@@ -168,11 +175,20 @@ func (d *Decoder) detached(id registry.ID, raw []byte) (any, error) {
 }
 
 var (
-	itemID   = ID(items)
-	Template = Shape{writeTemplate, readTemplate}
+	itemID          = ID(items)
+	Template        = template(false)
+	CountedTemplate = template(true)
 )
 
-func writeTemplate(e *Encoder, v any) {
+// template is an item inside another value. With the count in front, even a count of one is kept on disk.
+func template(counted bool) Shape {
+	return Shape{
+		func(e *Encoder, v any) { writeTemplate(e, v, counted) },
+		func(d *Decoder) any { return readTemplate(d, counted) },
+	}
+}
+
+func writeTemplate(e *Encoder, v any, counted bool) {
 	if name, ok := v.(string); ok {
 		v = nbt.NewCompound().Put("id", name)
 	}
@@ -186,8 +202,13 @@ func writeTemplate(e *Encoder, v any) {
 	if !ok {
 		count = 1
 	}
-	e.Named(items, name)
-	e.stack(key.Key(canonical(name)), count)
+	if counted {
+		e.stack(key.Key(canonical(name)), count)
+		e.Named(items, name)
+	} else {
+		e.Named(items, name)
+		e.stack(key.Key(canonical(name)), count)
+	}
 	components, _ := c.Compound("components")
 	e.persistentPatch(components)
 }
@@ -225,20 +246,28 @@ func (e *Encoder) persistent(name string, v any) {
 	e.value(id, v)
 }
 
-func readTemplate(d *Decoder) any {
+func readTemplate(d *Decoder, counted bool) any {
 	if !d.enter() {
 		return nil
 	}
 	defer d.leave()
+	var n int32
+	if counted {
+		n = d.VarInt()
+	}
 	name := d.Name(items)
 	if name == air {
 		d.Fail(errEmpty)
 	}
+	if !counted {
+		n = d.VarInt()
+	}
+	if n < 1 {
+		d.Failf("item count %d", n)
+	}
 	d.spend(2 * compoundMemory)
 	c := nbt.NewCompound().Put("id", name)
-	if n := d.VarInt(); n < 1 {
-		d.Failf("item count %d", n)
-	} else if n != 1 {
+	if counted || n != 1 {
 		c.Put("count", n)
 	}
 	if patch := d.persistentPatch(); patch.Len() > 0 {

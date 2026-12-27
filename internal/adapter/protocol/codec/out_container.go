@@ -35,27 +35,31 @@ func addContainers(t *Table) {
 		e.I16(m.Prop)
 		e.I16(m.Value)
 	}, "container_set_data")
-	Out(t, 775, recipes, "update_recipes")
+	Out(t, 774, recipes((*Encoder).CountedTemplate), "update_recipes")
+	Out(t, 775, recipes((*Encoder).Template), "update_recipes")
 }
 
-func recipes(e *Encoder, m *out.Recipes) {
-	data, ok := m.Data.(out.RecipeData)
-	if !ok {
-		e.want("out.RecipeData", m.Data)
-		return
-	}
-	e.VarInt(int32(len(data.Sets)))
-	for name, set := range data.Sets {
-		e.Key(name)
-		e.IDs(items, set)
-	}
-	e.VarInt(int32(len(data.Stonecutter)))
-	for _, r := range data.Stonecutter {
-		e.VarInt(int32(len(r.Input)) + 1)
-		for _, id := range r.Input {
-			e.ID(items, id)
+func recipes(template func(*Encoder, item.Stack)) func(*Encoder, *out.Recipes) {
+	return func(e *Encoder, m *out.Recipes) {
+		data, ok := m.Data.(out.RecipeData)
+		if !ok {
+			e.want("out.RecipeData", m.Data)
+			return
 		}
-		e.itemDisplay(r.Result)
+		e.VarInt(int32(len(data.Sets)))
+		for name, set := range data.Sets {
+			e.Key(name)
+			e.IDs(items, set)
+		}
+		e.VarInt(int32(len(data.Stonecutter)))
+		for _, r := range data.Stonecutter {
+			e.VarInt(int32(len(r.Input)) + 1)
+			for _, id := range r.Input {
+				e.ID(items, id)
+			}
+			e.Named("minecraft:slot_display", "item_stack")
+			template(e, r.Result)
+		}
 	}
 }
 
@@ -64,9 +68,4 @@ func (e *Encoder) IDs(reg key.Key, ids []registry.ID) {
 	for _, id := range ids {
 		e.ID(reg, id)
 	}
-}
-
-func (e *Encoder) itemDisplay(s item.Stack) {
-	e.Named("minecraft:slot_display", "item_stack")
-	e.Template(s)
 }
