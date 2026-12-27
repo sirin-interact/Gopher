@@ -45,6 +45,7 @@ func V779() *Table {
 		particles:  map[key.Key]Shape{},
 		metadata:   map[string]func(*Encoder, any){},
 		enums:      maps.Clone(neutral),
+		chunk:      chunk,
 	}
 	addComponents(t)
 	addParticles(t)
