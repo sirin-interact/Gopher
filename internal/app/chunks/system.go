@@ -28,6 +28,7 @@ func (s *Service) startTick() {
 		return
 	}
 	s.now++
+	s.watchMemory() // now, because slots that are freed in a tick count until its end
 	for _, lv := range s.levels {
 		lv.world.Time++
 	}
@@ -35,7 +36,6 @@ func (s *Service) startTick() {
 }
 
 func (s *Service) endTick() {
-	s.watchMemory()
 	s.nextJoins()
 	s.probe()
 	s.unloadSome(s.opt.Clock() + unloadBudget)

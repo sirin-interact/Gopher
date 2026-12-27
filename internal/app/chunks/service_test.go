@@ -886,23 +886,20 @@ func TestRetriesComeLast(t *testing.T) {
 	})
 }
 
-func TestWalkingWithLittleMemory(t *testing.T) {
-	const radius, step = 8, 6
-	f := open(t, func(f *fixture) { f.generator, f.memory = hills{}, 16<<20 })
-	f.opt.Memory = func() (int64, int64) { s := f.arena.Stats(); return s.Used, s.Limit }
-	p := f.Ticket(f.level(0), at(0, 0), radius, -1)
-	for x := int32(0); x < 10*step; x += step {
-		p.Move(at(x, 0))
-		for f.delivered() < f.loading { // so that the chunks left behind are still there
-			time.Sleep(time.Millisecond)
+// TestMemoryOfOneTickDoesNotPauseLoading frees slots, which count as used until the tick ends. Light does that all the time.
+func TestMemoryOfOneTickDoesNotPauseLoading(t *testing.T) {
+	f := open(t, func(f *fixture) { f.memory = 16 << 20 })
+	f.opt.Memory = func() (int64, int64) { s := f.arena.Stats(); return s.Used, s.Limit / 2 }
+	for range 3 {
+		f.tick(func() {
+			for used, limit := f.opt.Memory(); used < limit*95/100; used, limit = f.opt.Memory() {
+				f.arena.Free(f.arena.Alloc(world.SlotLight))
+			}
+		})
+		if f.pressed {
+			t.Fatal("loading is paused")
 		}
-		f.until("the next rows", func() bool { return f.allIn(at(x, 0), radius) })
 	}
-	if f.log.count("nearly full") == 0 {
-		t.Error("there was enough memory")
-	}
-	s := f.arena.Stats()
-	t.Logf("%d of %d KiB used, %d taken from the system", s.Used>>10, s.Limit>>10, s.Committed>>10)
 }
 
 // switchable is a generator that can fail.
