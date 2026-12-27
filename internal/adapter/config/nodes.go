@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -13,6 +14,9 @@ const maxMergeDepth = 8
 func parseYAML(data []byte) (*yaml.Node, error) {
 	var document yaml.Node
 	if err := yaml.Unmarshal(data, &document); err != nil {
+		if strings.Contains(err.Error(), "unknown anchor") { // the original text shows the value, which may be a secret
+			return nil, errors.New("a value that starts with * must be in quotes")
+		}
 		return nil, err
 	}
 	if document.Kind != yaml.DocumentNode || isNull(document.Content[0]) {

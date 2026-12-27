@@ -534,3 +534,11 @@ func TestNegativeSpawnLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestSyntaxErrorsDoNotShowSecrets(t *testing.T) {
+	folder := files{globalPath: "proxies: {velocity: {enabled: true, secret: *hidden}}\n"}
+	_, err := load(Options{Version: newest, Log: &messages{}}, folder.read)
+	if err == nil || strings.Contains(err.Error(), "hidden") || !strings.Contains(err.Error(), "quotes") {
+		t.Errorf("got %v", err)
+	}
+}
