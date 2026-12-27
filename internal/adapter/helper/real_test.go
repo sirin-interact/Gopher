@@ -4,8 +4,10 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,7 +38,14 @@ func number(tb testing.TB, name string, otherwise int) int {
 // all that is begun. Between two groups the game ends and starts again.
 func (e edition) reference(tb testing.TB, threads int, dim key.Key, groups ...[]geom.ChunkPos) string {
 	tb.Helper()
+	return e.referenceIn(tb, threads, dim, func(string) {}, groups...)
+}
+
+// referenceIn lets prepare put files into the folder of the level first.
+func (e edition) referenceIn(tb testing.TB, threads int, dim key.Key, prepare func(level string), groups ...[]geom.ChunkPos) string {
+	tb.Helper()
 	dir := tb.TempDir()
+	prepare(filepath.Join(dir, "terrain"))
 	settings, _ := e.settings(tb, filepath.Join(tb.TempDir(), "world"))
 	structures, _ := settings.Get("generate_structures")
 	writeCompound(tb, filepath.Join(dir, "settings.nbt"), settings.Put("generate_features", structures))
@@ -96,22 +105,29 @@ func differences(t *testing.T, want, got *world.Column) (blocks, biomes int) {
 	return blocks, biomes
 }
 
-func sameContent(t *testing.T, want, got *world.Column) bool {
-	t.Helper()
-	same := want.Heights == got.Heights && len(want.Entities) == len(got.Entities) && nbt.Equal(want.Extra, got.Extra) &&
-		len(want.BlockTicks) == len(got.BlockTicks) && len(want.FluidTicks) == len(got.FluidTicks)
-	for k, e := range want.Entities {
-		other := got.Entities[k]
-		e.Extra.Delete("keepPacked") // the game notes in which form it has the block entity in memory
-		same = same && other != nil && other.Type == e.Type && other.Pos == e.Pos && nbt.Equal(e.Extra, other.Extra)
+// otherDifferences names what else two chunks do not share.
+func otherDifferences(want, got *world.Column) (names []string) {
+	differ := func(name string, same bool) {
+		if !same {
+			names = append(names, name)
+		}
 	}
-	for i, tick := range want.BlockTicks {
-		same = same && got.BlockTicks[i] == tick
+	differ("heights", want.Heights == got.Heights)
+	differ("block entities", maps.EqualFunc(want.Entities, got.Entities, func(a, b *world.BlockEntity) bool {
+		a.Extra.Delete("keepPacked") // the game notes in which form it has the block entity in memory
+		return a.Type == b.Type && a.Pos == b.Pos && nbt.Equal(a.Extra, b.Extra)
+	}))
+	differ("block ticks", slices.Equal(want.BlockTicks, got.BlockTicks))
+	differ("fluid ticks", slices.Equal(want.FluidTicks, got.FluidTicks))
+	differ("inhabited time", want.Inhabited == got.Inhabited)
+	for name, v := range want.Extra.All() {
+		other, _ := got.Extra.Get(name)
+		differ(name, other != nil && nbt.Equal(v, other))
 	}
-	for i, tick := range want.FluidTicks {
-		same = same && got.FluidTicks[i] == tick
+	for name := range got.Extra.All() {
+		differ(name, want.Extra.Has(name))
 	}
-	return same
+	return names
 }
 
 // TestTerrainIsThatOfTheGame compares with chunks that only the game has touched. GOPHER_TERRAIN_SIDE makes the square larger.
@@ -151,10 +167,12 @@ func (e edition) compare(t *testing.T, threads int, dim key.Key, side int) (sum 
 func (d *difference) add(t *testing.T, want, got *world.Column) {
 	t.Helper()
 	blocks, biomes := differences(t, want, got)
+	others := otherDifferences(want, got)
 	d.chunks, d.blocks, d.biomes = d.chunks+1, d.blocks+blocks, d.biomes+biomes
 	switch {
-	case !sameContent(t, want, got):
+	case len(others) > 0:
 		d.others++
+		t.Logf("chunk %v differs in %v", got.Pos, others)
 	case blocks+biomes == 0:
 		d.equal++
 	}

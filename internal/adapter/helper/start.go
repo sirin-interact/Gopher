@@ -131,6 +131,7 @@ func (h *Helper) arguments(r Runtime, dir, jar string) ([]string, error) {
 		"-Dmax.bg.threads=" + strconv.Itoa(h.o.Threads),
 		"-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8", "-Djava.awt.headless=true",
 		"-XX:+ExitOnOutOfMemoryError",
+		"-XX:+UseParallelGC", "-XX:ParallelGCThreads=" + strconv.Itoa(h.o.Threads),
 	}
 	if r.Major >= noFinalFields {
 		args = append(args, "--enable-final-field-mutation=ALL-UNNAMED")

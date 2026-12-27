@@ -118,7 +118,7 @@ final class Dimension implements Source {
         Wanted chunk = new Wanted(x, z, position(x, z));
         wanted.put(key(x, z), chunk);
         call(chunks, "addTicket", ticket, chunk.position);
-        ((CompletableFuture<?>) call(chunks, "getChunkFuture", x, z, lastStep, true)).whenComplete((result, problem) -> finish(chunk, result, problem));
+        ((CompletableFuture<?>) call(chunks, "getChunkFutureMainThread", x, z, lastStep, true)).whenComplete((result, problem) -> finish(chunk, result, problem));
         return chunk.finished;
     }
 

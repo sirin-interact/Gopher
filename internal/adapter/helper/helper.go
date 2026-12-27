@@ -33,7 +33,7 @@ var (
 )
 
 const (
-	defaultHeap    = 1 << 30
+	defaultHeap    = 768 << 20
 	defaultIdle    = 5 * time.Minute
 	defaultSilence = 3 * time.Minute
 
@@ -55,7 +55,7 @@ type Options struct {
 	Data         *registry.Data
 	Dir          string // for our own files, .gopher/helper in the server folder
 	Threads      int    // that make terrain; default: a quarter of the processors, at least two
-	Heap         int64  // of the JVM in bytes, default 1 GiB
+	Heap         int64  // of the JVM in bytes, default 768 MiB
 	Output       io.Writer
 	Log          *slog.Logger
 
@@ -120,6 +120,9 @@ func (h *Helper) Open(w World) error {
 	h.world = request
 	return nil
 }
+
+// Parallel is how many chunks Generate makes at once without a loss of speed.
+func (h *Helper) Parallel() int { return 4 * h.o.Threads }
 
 // Generate finishes a chunk that is new or only begun. It reads the chunks around it from the disk but never changes them.
 func (h *Helper) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {

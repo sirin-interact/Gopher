@@ -1,0 +1,259 @@
+package helper
+
+import (
+	"bytes"
+	"compress/gzip"
+	"compress/zlib"
+	"encoding/binary"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/adapter/store"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+func snbt(tb testing.TB, text string) *nbt.Compound {
+	tb.Helper()
+	v, err := nbt.Parse(text)
+	must(tb, err)
+	return v.(*nbt.Compound)
+}
+
+func decoded(tb testing.TB, data []byte, err error) *nbt.Compound {
+	tb.Helper()
+	must(tb, err)
+	_, c, err := nbt.Decode(data)
+	must(tb, err)
+	return c
+}
+
+// at follows a path of names and list indexes.
+func at(tb testing.TB, v any, path ...any) any {
+	tb.Helper()
+	for _, step := range path {
+		switch s := step.(type) {
+		case string:
+			c, _ := v.(*nbt.Compound)
+			v, _ = c.Get(s)
+		case int:
+			l, _ := v.(*nbt.List)
+			if l.Len() <= s {
+				tb.Fatalf("no element %d of %v", s, path)
+			}
+			v = l.Items[s]
+		}
+	}
+	return v
+}
+
+const oldPlayer = `{DataVersion:3700,Pos:[1.5d,80.0d,2.5d],Dimension:"minecraft:overworld",Health:17.5f,SpawnX:5,SpawnY:65,SpawnZ:6,
+	Inventory:[{Slot:0b,id:"minecraft:diamond_sword",Count:1b,tag:{Damage:12,Enchantments:[{id:"minecraft:sharpness",lvl:5s}],PublicBukkitValues:{"myplugin:owner":"bob"}}}],
+	Attributes:[{Name:"minecraft:generic.max_health",Base:30.0d}],BukkitValues:{"myplugin:rank":"vip"},bukkit:{lastKnownName:"Tester"},Paper:{LastSeen:1700000000000L}}`
+
+func TestRealPlayersAreUpgraded(t *testing.T) {
+	eachEdition(t, func(t *testing.T, e edition) {
+		h := e.helper(t, nil)
+		data, err := h.Player(t.Context(), 3700, nbt.Encode(nil, "", snbt(t, oldPlayer)))
+		p := decoded(t, data, err)
+		if v, _ := p.Int32("DataVersion"); v != e.data.Version.Data {
+			t.Errorf("data version %d", v)
+		}
+		item := []any{"Inventory", 0, "components"}
+		if v := at(t, p, append(item, "minecraft:damage")...); v != int32(12) {
+			t.Errorf("damage %v", v)
+		}
+		if v := at(t, p, append(item, "minecraft:custom_data", "PublicBukkitValues", "myplugin:owner")...); v != "bob" {
+			t.Errorf("owner %v", v)
+		}
+		if at(t, p, "BukkitValues", "myplugin:rank") != "vip" || at(t, p, "bukkit", "lastKnownName") != "Tester" || at(t, p, "Paper", "LastSeen") != int64(1700000000000) {
+			t.Errorf("data of plugins or Paper is lost: %s", nbt.Format(p))
+		}
+	})
+}
+
+const oldEntities = `{DataVersion:3955,Position:[I;3,4],Entities:[{id:"minecraft:zombie",Pos:[50.0d,70.0d,70.0d],HandItems:[{id:"minecraft:iron_sword",count:1},{}],
+	ArmorItems:[{},{},{},{id:"minecraft:iron_helmet",count:1}],attributes:[{id:"minecraft:generic.max_health",base:30.0d}],BukkitValues:{"myplugin:boss":1b}}]}`
+
+func TestRealEntitiesAreUpgraded(t *testing.T) {
+	eachEdition(t, func(t *testing.T, e edition) {
+		h := e.helper(t, nil)
+		data, err := h.Entities(t.Context(), 3955, nbt.Encode(nil, "", snbt(t, oldEntities)))
+		c := decoded(t, data, err)
+		zombie := []any{"Entities", 0}
+		if v := at(t, c, append(zombie, "equipment", "mainhand", "id")...); v != "minecraft:iron_sword" {
+			t.Errorf("sword %v in %s", v, nbt.Format(c))
+		}
+		if v := at(t, c, append(zombie, "attributes", 0, "id")...); v != "minecraft:max_health" {
+			t.Errorf("attribute %v", v)
+		}
+		if at(t, c, append(zombie, "BukkitValues", "myplugin:boss")...) != int8(1) {
+			t.Error("data of plugins is lost")
+		}
+	})
+}
+
+func writeSaved(tb testing.TB, name string, c *nbt.Compound) {
+	tb.Helper()
+	var b bytes.Buffer
+	w := gzip.NewWriter(&b)
+	_, err := w.Write(nbt.Encode(nil, "", c))
+	must(tb, err)
+	must(tb, w.Close())
+	must(tb, os.MkdirAll(filepath.Dir(name), 0o755))
+	must(tb, os.WriteFile(name, b.Bytes(), 0o644))
+}
+
+func readSaved(tb testing.TB, name string) *nbt.Compound {
+	tb.Helper()
+	f, err := os.Open(name)
+	must(tb, err)
+	defer f.Close()
+	r, err := gzip.NewReader(f)
+	must(tb, err)
+	data, err := io.ReadAll(r)
+	return decoded(tb, data, err)
+}
+
+const oldLevel = `{Data:{DataVersion:3955,version:19133,Version:{Id:3955,Name:"1.21.1",Series:"main",Snapshot:0b},LevelName:"world",Time:123456L,DayTime:6000L,
+	SpawnX:10,SpawnY:70,SpawnZ:-20,SpawnAngle:90.0f,GameType:0,Difficulty:2b,DifficultyLocked:0b,hardcore:0b,allowCommands:0b,initialized:1b,clearWeatherTime:0,raining:1b,
+	rainTime:777,thundering:0b,thunderTime:888,BorderCenterX:5.0d,BorderCenterZ:6.0d,BorderSize:4000.0d,BorderSafeZone:5.0d,BorderDamagePerBlock:0.2d,BorderWarningBlocks:5.0d,
+	BorderWarningTime:15.0d,BorderSizeLerpTarget:4000.0d,BorderSizeLerpTime:0L,GameRules:{keepInventory:"true",randomTickSpeed:"7"},WanderingTraderSpawnChance:50,
+	WanderingTraderSpawnDelay:1200,ScheduledEvents:[],CustomBossEvents:{},DataPacks:{Enabled:["vanilla"],Disabled:[]},WorldGenSettings:{seed:4242424242L,generate_features:1b,
+	bonus_chest:0b,dimensions:{"minecraft:overworld":{type:"minecraft:overworld",generator:{type:"minecraft:noise",settings:"minecraft:overworld",biome_source:{
+	type:"minecraft:multi_noise",preset:"minecraft:overworld"}}},"minecraft:the_nether":{type:"minecraft:the_nether",generator:{type:"minecraft:noise",
+	settings:"minecraft:nether",biome_source:{type:"minecraft:multi_noise",preset:"minecraft:nether"}}},"minecraft:the_end":{type:"minecraft:the_end",generator:{
+	type:"minecraft:noise",settings:"minecraft:end",biome_source:{type:"minecraft:the_end"}}}}},BukkitValues:{"myplugin:world_key":"hello"}}}`
+
+func TestRealFolderIsUpgraded(t *testing.T) {
+	eachEdition(t, func(t *testing.T, e edition) {
+		dir := filepath.Join(t.TempDir(), "world")
+		writeSaved(t, filepath.Join(dir, "level.dat"), snbt(t, strings.NewReplacer("\n", "", "\t", "").Replace(oldLevel)))
+		writeSaved(t, filepath.Join(dir, "playerdata", "11111111-2222-3333-4444-555555555555.dat"), snbt(t, oldPlayer))
+		writeSaved(t, filepath.Join(dir, "data", "scoreboard.dat"), snbt(t, `{DataVersion:3955,data:{Objectives:[{Name:"kills",CriteriaName:"dummy",DisplayName:'{"text":"Kills"}',
+			RenderType:"integer",display_auto_update:0b}],PlayerScores:[{Name:"Tester",Objective:"kills",Score:9,Locked:0b}],Teams:[],DisplaySlots:{sidebar:"kills"}}}`))
+		must(t, os.WriteFile(filepath.Join(dir, "data", "plugin.txt"), []byte("mine"), 0o644))
+		h := e.helper(t, nil)
+		must(t, h.Folder(t.Context(), dir))
+		l := store.NewLevel(store.Options{Dir: dir, Data: e.data, Upgrader: h})
+		info, err := l.Open(t.Context())
+		must(t, err)
+		defer l.Close()
+		if info.Seed != 4242424242 || info.GameTime != 123456 || (info.Spawn != geom.BlockPos{X: 10, Y: 70, Z: -20}) || info.Difficulty != 2 {
+			t.Errorf("%+v", info)
+		}
+		rules, err := l.Saved(nil, "minecraft:game_rules")
+		must(t, err)
+		if v, _ := rules.Bool("minecraft:keep_inventory"); !v {
+			t.Errorf("game rules %s", nbt.Format(rules))
+		}
+		weather, err := l.Saved(nil, "minecraft:weather")
+		must(t, err)
+		if v, _ := weather.Int32("rain_time"); v != 777 {
+			t.Errorf("weather %s", nbt.Format(weather))
+		}
+		scores := filepath.Join(dir, "data", "minecraft", "scoreboard.dat")
+		if e.version == "1.21.11" {
+			scores = filepath.Join(dir, "data", "scoreboard.dat")
+		}
+		saved := readSaved(t, scores)
+		if v, _ := saved.Int32("DataVersion"); v != e.data.Version.Data || at(t, saved, "data", "Objectives", 0, "Name") != "kills" {
+			t.Errorf("scoreboard %s", nbt.Format(saved))
+		}
+		player, err := l.Players(nil).Load(t.Context(), [16]byte{0x11, 0x11, 0x11, 0x11, 0x22, 0x22, 0x33, 0x33, 0x44, 0x44, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55})
+		must(t, err)
+		if at(t, player, "Inventory", 0, "components", "minecraft:damage") != int32(12) {
+			t.Errorf("player %s", nbt.Format(player))
+		}
+	})
+}
+
+// TestOldChunksAreUpgradedLikeByTheGame reads <version>/r.X.Z.mca below GOPHER_OLD_WORLDS. The game alone and the helper get the same files.
+func TestOldChunksAreUpgradedLikeByTheGame(t *testing.T) {
+	root := os.Getenv("GOPHER_OLD_WORLDS")
+	if root == "" {
+		t.Skip("GOPHER_OLD_WORLDS is not set")
+	}
+	files, err := filepath.Glob(filepath.Join(root, "*", "r.*.mca"))
+	must(t, err)
+	eachEdition(t, func(t *testing.T, e edition) {
+		for _, file := range files {
+			t.Run(filepath.Base(filepath.Dir(file)), func(t *testing.T) { e.upgradeChunks(t, file) })
+		}
+	})
+}
+
+func (e edition) upgradeChunks(t *testing.T, file string) {
+	const dim = key.Key("minecraft:overworld")
+	content, err := os.ReadFile(file)
+	must(t, err)
+	place := func(folder string) {
+		region := filepath.Join(folder, "region")
+		must(t, os.MkdirAll(region, 0o755))
+		must(t, os.WriteFile(filepath.Join(region, filepath.Base(file)), content, 0o644))
+	}
+	dir := t.TempDir()
+	place(e.folder(dir, dim))
+	h := e.helper(t, func(o *Options) { o.Threads = alone })
+	e.open(t, h, dir)
+	saved := e.chunks(t, dir, h)
+	d := dimension(t, e.data, dim)
+	var places []geom.ChunkPos
+	upgraded := map[geom.ChunkPos]*world.Column{}
+	for _, p := range finishedIn(t, file) {
+		if len(places) == number(t, "GOPHER_OLD_CHUNKS", 6) {
+			break
+		}
+		c := load(t, saved, d, p)
+		if c.Status != world.Full {
+			t.Fatalf("chunk %v is not finished any more", p)
+		}
+		places, upgraded[p] = append(places, p), c
+	}
+	want := e.chunks(t, e.referenceIn(t, alone, dim, func(level string) { place(e.folder(level, dim)) }, places), nil)
+	var sum difference
+	for _, p := range places {
+		sum.add(t, load(t, want, d, p), upgraded[p])
+	}
+	t.Logf("%+v", sum)
+	if sum.chunks == 0 || sum.equal != sum.chunks {
+		t.Error("not the same")
+	}
+}
+
+// finishedIn lists the chunks of a region file that were finished in their version.
+func finishedIn(tb testing.TB, name string) (all []geom.ChunkPos) {
+	tb.Helper()
+	b, err := os.ReadFile(name)
+	must(tb, err)
+	for i := range 1024 {
+		at := int(binary.BigEndian.Uint32(b[4*i:])>>8) * 4096
+		if at == 0 {
+			continue
+		}
+		size := int(binary.BigEndian.Uint32(b[at:]))
+		r, err := zlib.NewReader(bytes.NewReader(b[at+5 : at+4+size]))
+		must(tb, err)
+		data, err := io.ReadAll(r)
+		c := decoded(tb, data, err)
+		if old, ok := c.Compound("Level"); ok {
+			c = old
+		}
+		status, _ := c.String("Status")
+		populated, _ := c.Bool("TerrainPopulated")
+		lit, _ := c.Bool("LightPopulated")
+		if !(populated && lit) && !slices.Contains([]string{"full", "minecraft:full", "fullchunk", "postprocessed"}, status) {
+			continue
+		}
+		x, _ := c.Int32("xPos")
+		z, _ := c.Int32("zPos")
+		all = append(all, geom.ChunkPos{X: x, Z: z})
+	}
+	return all
+}
