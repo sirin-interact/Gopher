@@ -329,6 +329,7 @@ type fixture struct {
 	log        *testLog
 	arena      *offheap.Arena[world.Class, world.Ref]
 	memory     int64 // of the arena
+	workers    int   // of the background
 	pool       *work.PhasePool
 	jobs       *work.JobPool
 	posts      sync.Mutex
@@ -347,14 +348,9 @@ type fixture struct {
 
 func newFixture(t testing.TB, prepare ...func(*fixture)) *fixture {
 	t.Helper()
-	f := &fixture{t: t, disk: newDisk(t), mobs: &mobs{}, heard: &recorder{}, log: &testLog{}, memory: 512 << 20}
+	f := &fixture{t: t, disk: newDisk(t), mobs: &mobs{}, heard: &recorder{}, log: &testLog{}, memory: 512 << 20, workers: 3}
 	var err error
 	f.pool = work.NewPool(3)
-	f.jobs = work.NewBackground(3, func(p *work.Panic) {
-		if f.panics.Add(1) > f.mayPanic.Load() {
-			t.Errorf("a job panicked: %v\n%s", p.Value, p.Stack)
-		}
-	})
 	f.data = testData()
 	f.store, f.levelStore = f.disk, &f.saved
 	f.generator, err = ParseFlat(f.data, "")
@@ -369,6 +365,11 @@ func newFixture(t testing.TB, prepare ...func(*fixture)) *fixture {
 	for _, p := range prepare {
 		p(f)
 	}
+	f.jobs = work.NewBackground(f.workers, func(p *work.Panic) {
+		if f.panics.Add(1) > f.mayPanic.Load() {
+			t.Errorf("a job panicked: %v\n%s", p.Value, p.Stack)
+		}
+	})
 	f.arena, err = offheap.New[world.Class, world.Ref](f.memory, nil)
 	must(t, err)
 	_, err = f.saved.Open(t.Context())
@@ -379,7 +380,7 @@ func newFixture(t testing.TB, prepare ...func(*fixture)) *fixture {
 	})
 	engine.Bind()
 	f.Service, err = New(Options{
-		Engine: engine, Pool: f.pool, Background: f.jobs, Workers: 3, Clock: clock.Now, Log: f.log, Data: f.data, Slots: f.arena,
+		Engine: engine, Pool: f.pool, Background: f.jobs, Workers: f.workers, Clock: clock.Now, Log: f.log, Data: f.data, Slots: f.arena,
 		Memory: func() (int64, int64) { return f.used.Load(), 100 },
 		Store:  f.store, Levels: f.levelStore, Entities: f.mobs, Listener: f.heard,
 		Generator: func(*world.Dimension) (port.Generator, error) { return f.generator, f.refusal },

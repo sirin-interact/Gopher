@@ -328,17 +328,20 @@ func TestOneBadFileDoesNotStopSaving(t *testing.T) {
 }
 
 func TestSavingGoesBeforeLoading(t *testing.T) {
-	f := open(t)
+	f := open(t, func(f *fixture) { f.workers = 1 })
 	l := f.level(0)
-	f.Ticket(l, at(0, 0), 12, -1)
-	f.until("loaded", func() bool { return f.allIn(at(0, 0), 12) })
+	f.Ticket(l, at(0, 0), 8, -1)
+	f.until("loaded", func() bool { return f.allIn(at(0, 0), 8) })
 	slow := &slowGenerator{Generator: f.levels[0].generator}
 	f.levels[0].generator = slow
 	f.Ticket(l, at(100, 0), 10, -1)
 	f.until("the generator works", func() bool { return slow.calls.Load() > 5 })
+	f.disk.pace(func() time.Duration { return time.Millisecond })
+	result := make(chan error, 1)
+	f.Save(func(err error) { result <- err })
 	n := slow.calls.Load()
-	must(t, f.save())
-	if n = slow.calls.Load() - n; n > 20 {
+	must(t, <-result)
+	if n = slow.calls.Load() - n; n > 3 {
 		t.Fatalf("%d chunks were made while the world is saved", n)
 	}
 }
