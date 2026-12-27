@@ -1,0 +1,460 @@
+package blocks
+
+import (
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// wireTo returns how a wire goes on at a side: not at all, flat, or up the wall.
+func (l *level) wireTo(p pos, side face, roofed bool) int {
+	t := l.b.table
+	at := block.Next(p, side)
+	beside := l.get(at)
+	if !roofed && (t.Sturdy(beside, geom.Up, block.Full) || l.kind(beside).is(hopper|trapdoor)) && l.kind(l.get(block.Next(at, geom.Up))).is(wire) {
+		if t.Sturdy(beside, block.Opposite(side), block.Full) {
+			return block.WireUp
+		}
+		return block.WireSide
+	}
+	if l.attractsWire(beside, side) || !t.Any(beside, registry.Conducts) && l.kind(l.get(block.Next(at, geom.Down))).is(wire) {
+		return block.WireSide
+	}
+	return block.WireNone
+}
+
+// attractsWire reports whether a wire turns to a neighbour at a side.
+func (l *level) attractsWire(s state, side face) bool {
+	t, k := l.b.table, l.kind(s)
+	switch {
+	case k.is(wire):
+		return true
+	case k.is(diode) && !k.is(comparator):
+		return block.AxisOf(t.Facing(s)) == block.AxisOf(side)
+	case k.is(observer):
+		return t.Facing(s) == side
+	}
+	return t.Any(s, registry.SignalSource)
+}
+
+func (l *level) roofed(p pos) bool {
+	return l.b.table.Any(l.get(block.Next(p, geom.Up)), registry.Conducts)
+}
+
+func isDot(l *level, s state) bool {
+	for _, side := range block.Sides {
+		if l.b.table.Is(s, block.SideProperty(side)) {
+			return false
+		}
+	}
+	return true
+}
+
+func isCross(l *level, s state) bool {
+	for _, side := range block.Sides {
+		if !l.b.table.Is(s, block.SideProperty(side)) {
+			return false
+		}
+	}
+	return true
+}
+
+func (l *level) wireSides(s state, value int) state {
+	for _, side := range block.Sides {
+		s = l.b.table.With(s, block.SideProperty(side), value)
+	}
+	return s
+}
+
+// wireForm finds the form of a wire. One that ends somewhere goes on straight, one without neighbours is a dot or a cross.
+func (l *level) wireForm(p pos, s state) state {
+	t := l.b.table
+	dot, roofed := isDot(l, s), l.roofed(p)
+	for _, side := range block.Sides {
+		s = t.With(s, block.SideProperty(side), l.wireTo(p, side, roofed))
+	}
+	if isDot(l, s) {
+		if dot {
+			return s
+		}
+		return l.wireSides(s, block.WireSide)
+	}
+	north, east := t.Is(s, block.North) || t.Is(s, block.South), t.Is(s, block.East) || t.Is(s, block.West)
+	for _, side := range block.Sides {
+		straight := east
+		if block.AxisOf(side) == block.AxisX {
+			straight = north
+		}
+		if !straight && !t.Is(s, block.SideProperty(side)) {
+			s = t.With(s, block.SideProperty(side), block.WireSide)
+		}
+	}
+	return s
+}
+
+func placeWire(l *level, c *placing, s state) (state, bool) {
+	return l.wireForm(c.at, l.wireSides(s, block.WireSide)), true
+}
+
+func wireStands(l *level, p pos, _ state) bool {
+	return l.holds(p, geom.Down, block.Full) || l.kind(l.get(block.Next(p, geom.Down))).is(hopper)
+}
+
+func shapeWire(l *level, p pos, s state, side face, _ state) state {
+	if side == geom.Down {
+		return s
+	}
+	return l.wireForm(p, s)
+}
+
+// shapeWireDiagonals reaches the wires one step up or down at the sides.
+func shapeWireDiagonals(l *level, p pos, s state, how change, depth int) {
+	for _, side := range block.Sides {
+		if !l.b.table.Is(s, block.SideProperty(side)) {
+			continue
+		}
+		at := block.Next(p, side)
+		if l.kind(l.get(at)).is(wire) {
+			continue
+		}
+		for _, way := range [2]face{geom.Down, geom.Up} {
+			if other := block.Next(at, way); l.kind(l.get(other)).is(wire) {
+				l.reshapeOne(other, block.Opposite(side), l.get(block.Next(other, block.Opposite(side))), how, depth)
+			}
+		}
+	}
+}
+
+func wirePower(l *level, p pos, s state, side face) int {
+	if l.mute || side == geom.Up {
+		return 0
+	}
+	if side == geom.Down || l.b.table.Is(l.wireForm(p, s), block.SideProperty(side)) {
+		return l.b.table.Get(s, block.Power)
+	}
+	return 0
+}
+
+// wireStrength returns the power a wire should have.
+func (l *level) wireStrength(p pos) int {
+	t := l.b.table
+	l.mute = true
+	n := l.supply(p)
+	l.mute = false
+	if n == fullPower {
+		return n
+	}
+	roofed := l.roofed(p)
+	for _, side := range block.Sides {
+		at := block.Next(p, side)
+		beside := l.get(at)
+		if l.kind(beside).is(wire) {
+			n = max(n, t.Get(beside, block.Power)-1)
+		}
+		next := geom.Down
+		if t.Any(beside, registry.Conducts) {
+			if roofed {
+				continue
+			}
+			next = geom.Up
+		}
+		if other := l.get(block.Next(at, next)); l.kind(other).is(wire) {
+			n = max(n, t.Get(other, block.Power)-1)
+		}
+	}
+	return n
+}
+
+// scattered returns a place and its neighbours in the order in which wires tell them about a new power. The order
+// depends on the coordinates, and some machines work only in certain places because of it.
+func scattered(p pos) (list [7]pos) {
+	list[0] = p
+	for side := geom.Down; side <= geom.East; side++ {
+		list[side+1] = block.Next(p, side)
+	}
+	bucket := func(p pos) uint32 {
+		h := uint32((p.Y+p.Z*31)*31 + p.X)
+		return (h ^ h>>16) & 15
+	}
+	for i := 1; i < len(list); i++ {
+		for j := i; j > 0 && bucket(list[j]) < bucket(list[j-1]); j-- {
+			list[j], list[j-1] = list[j-1], list[j]
+		}
+	}
+	return list
+}
+
+func (l *level) updateWire(p pos, s state) {
+	t := l.b.table
+	old := t.Get(s, block.Power)
+	now := l.wireStrength(p)
+	if now == old {
+		return
+	}
+	if now = l.current(p, s, old, now); now == old {
+		return
+	}
+	if l.get(p) == s {
+		l.set(p, t.With(s, block.Power, now), 0)
+	}
+	for _, at := range scattered(p) {
+		l.around(at, t.Block(s), noFace)
+	}
+}
+
+// aroundWire tells the neighbours of a wire and their neighbours that it is connected differently.
+func (l *level) aroundWire(p pos) {
+	s := l.get(p)
+	if !l.kind(s).is(wire) {
+		return
+	}
+	l.around(p, l.b.table.Block(s), noFace)
+	l.aroundAll(p, s)
+}
+
+func (l *level) aroundNextWires(p pos) {
+	for _, side := range block.Sides {
+		l.aroundWire(block.Next(p, side))
+	}
+	for _, side := range block.Sides {
+		at := block.Next(p, side)
+		if l.b.table.Any(l.get(at), registry.Conducts) {
+			l.aroundWire(block.Next(at, geom.Up))
+		} else {
+			l.aroundWire(block.Next(at, geom.Down))
+		}
+	}
+}
+
+func placedWire(l *level, p pos, s, old state, _ bool) {
+	if l.kind(old) == l.kind(s) {
+		return
+	}
+	l.updateWire(p, s)
+	l.around(block.Next(p, geom.Up), l.b.table.Block(s), noFace)
+	l.around(block.Next(p, geom.Down), l.b.table.Block(s), noFace)
+	l.aroundNextWires(p)
+}
+
+func removedWire(l *level, p pos, s state, moved bool) {
+	if moved {
+		return
+	}
+	l.aroundAll(p, s)
+	if l.wireStrength(p) != l.b.table.Get(s, block.Power) {
+		for _, at := range scattered(p) {
+			l.around(at, l.b.table.Block(s), noFace)
+		}
+	}
+	l.aroundNextWires(p)
+}
+
+func updateWireBlock(l *level, p pos, s state, _ registry.ID, _ bool) {
+	if wireStands(l, p, s) {
+		l.updateWire(p, s)
+	} else {
+		l.destroy(p, true)
+	}
+}
+
+// useWire turns a dot into a cross and back.
+func useWire(l *level, p pos, s state, _ *Click) result {
+	next := s
+	switch {
+	case isCross(l, s):
+		next = l.wireForm(p, l.wireSides(s, block.WireNone))
+	case isDot(l, s):
+		next = l.wireForm(p, l.wireSides(s, block.WireSide))
+	}
+	if next == s {
+		return passed
+	}
+	l.set(p, next, notify)
+	for _, side := range block.Sides {
+		property := block.SideProperty(side)
+		if l.b.table.Is(s, property) != l.b.table.Is(next, property) && l.b.table.Any(l.get(block.Next(p, side)), registry.Conducts) {
+			l.around(block.Next(p, side), l.b.table.Block(s), block.Opposite(side))
+		}
+	}
+	return done
+}
+
+// --- tripwire -------------------------------------------------------------------------------------------------------
+
+const (
+	stringReach = 42
+	stringDelay = 10
+)
+
+func (l *level) stringJoins(s state, side face) bool {
+	k := l.kind(s)
+	return k.is(tripwire) || k.is(tripwireHook) && l.b.table.Facing(s) == block.Opposite(side)
+}
+
+func shapeString(l *level, _ pos, s state, side face, beside state) state {
+	if !block.Horizontal(side) {
+		return s
+	}
+	return l.b.table.Put(s, block.SideProperty(side), l.stringJoins(beside, side))
+}
+
+func placedString(l *level, p pos, s, old state, _ bool) {
+	if l.kind(s) != l.kind(old) {
+		l.tug(p, s)
+	}
+}
+
+func removedString(l *level, p pos, s state, moved bool) {
+	if !moved {
+		l.tug(p, l.b.table.Put(s, block.Powered, true))
+	}
+}
+
+// tug lets the hooks at the ends of a string look at it again.
+func (l *level) tug(p pos, s state) {
+	t := l.b.table
+	for _, side := range [2]face{geom.South, geom.West} {
+		for i := int32(1); i < stringReach; i++ {
+			at := block.Far(p, side, i)
+			there := l.get(at)
+			if l.kind(there).is(tripwireHook) {
+				if t.Facing(there) == block.Opposite(side) {
+					l.tighten(at, there, false, true, i, s)
+				}
+				break
+			}
+			if !l.kind(there).is(tripwire) {
+				break
+			}
+		}
+	}
+}
+
+func tickString(l *level, p pos, s state) {
+	if l.b.table.Is(s, block.Powered) {
+		l.stepString(p, s)
+	}
+}
+
+func insideString(l *level, p pos, s state, _ being) {
+	if !l.b.table.Is(s, block.Powered) {
+		l.stepString(p, s)
+	}
+}
+
+func (l *level) stepString(p pos, s state) {
+	was := l.b.table.Is(s, block.Powered)
+	on := l.loadOn(p, s, true) > 0
+	if on != was {
+		s = l.b.table.Put(s, block.Powered, on)
+		l.set(p, s, notify)
+		l.tug(p, s)
+	}
+	if on {
+		l.schedule(p, s, stringDelay)
+	}
+}
+
+// tighten finds out whether a hook is connected to another one, and whether something is on the string between them.
+// at and cut stand for a string that is about to change, when at is positive.
+func (l *level) tighten(p pos, s state, gone, again bool, at int32, cut state) {
+	t := l.b.table
+	way := t.Facing(s)
+	was, wasOn := t.Is(s, block.Attached), t.Is(s, block.Powered)
+	attached, on := !gone, false
+	length := int32(0)
+	var between [stringReach]state
+	for i := int32(1); i < stringReach; i++ {
+		there := l.get(block.Far(p, way, i))
+		if l.kind(there).is(tripwireHook) {
+			if t.Facing(there) == block.Opposite(way) {
+				length = i
+			}
+			break
+		}
+		if !l.kind(there).is(tripwire) && i != at {
+			attached = false
+			continue
+		}
+		if i == at {
+			there = cut
+		}
+		armed := !t.Is(there, block.Disarmed)
+		on = on || armed && t.Is(there, block.Powered)
+		between[i] = there
+		if i == at {
+			l.schedule(p, s, stringDelay)
+			attached = attached && armed
+		}
+	}
+	attached = attached && length > 1
+	on = on && attached
+	next := t.Put(t.Put(t.With(t.Default(t.Block(s)), block.Facing, int(way)), block.Attached, attached), block.Powered, on)
+	if length > 0 {
+		other := block.Far(p, way, length)
+		l.set(other, t.Turn(next, block.Opposite(way)), notify)
+		l.aroundHook(other, next, block.Opposite(way))
+		l.hookSound(other, attached, on, was, wasOn)
+	}
+	l.hookSound(p, attached, on, was, wasOn)
+	if !gone {
+		l.set(p, next, notify)
+		if again {
+			l.aroundHook(p, next, way)
+		}
+	}
+	if was == attached {
+		return
+	}
+	for i := int32(1); i < length; i++ {
+		if between[i] != block.Air {
+			if at := block.Far(p, way, i); l.kind(l.get(at)).is(tripwire) {
+				l.set(at, t.Put(between[i], block.Attached, attached), notify)
+			}
+		}
+	}
+}
+
+func (l *level) hookSound(p pos, attached, on, was, wasOn bool) {
+	x := &l.b.sounds
+	switch {
+	case on && !wasOn:
+		l.sound(p, x.TripwireClickOn, 0.4, 0.6, 0)
+	case !on && wasOn:
+		l.sound(p, x.TripwireClickOff, 0.4, 0.5, 0)
+	case attached && !was:
+		l.sound(p, x.TripwireAttach, 0.4, 0.7, 0)
+	case !attached && was:
+		l.sound(p, x.TripwireDetach, 0.4, 1.2/(l.b.rand.Float32()*0.2+0.9), 0)
+	}
+}
+
+func (l *level) aroundHook(p pos, s state, way face) {
+	l.around(p, l.b.table.Block(s), noFace)
+	l.around(block.Next(p, block.Opposite(way)), l.b.table.Block(s), noFace)
+}
+
+func tickHook(l *level, p pos, s state) { l.tighten(p, s, false, true, -1, 0) }
+
+func followHook(l *level, p pos, s state, _ *placing) { l.tighten(p, s, false, false, -1, 0) }
+
+func removedHook(l *level, p pos, s state, moved bool) {
+	t := l.b.table
+	if moved {
+		return
+	}
+	attached, on := t.Is(s, block.Attached), t.Is(s, block.Powered)
+	if attached || on {
+		l.tighten(p, s, true, false, -1, 0)
+	}
+	if on {
+		l.aroundHook(p, s, t.Facing(s))
+	}
+}
+
+func hookStrong(l *level, p pos, s state, side face) int {
+	if side == block.Opposite(l.b.table.Facing(s)) {
+		return whenPowered(l, p, s, side)
+	}
+	return 0
+}

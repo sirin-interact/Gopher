@@ -1,0 +1,243 @@
+package blocks
+
+import (
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+type blockEntity = *world.BlockEntity
+
+// entityData is what a block entity knows. Save writes it into the saved form, next to everything nobody models.
+type entityData interface {
+	Save(into *nbt.Compound)
+}
+
+// ensureEntity gives the block at p its block entity.
+func (l *level) ensureEntity(p pos, s state) {
+	k := l.kind(s)
+	if e := l.entity(p); e != nil && e.Type == k.entityType {
+		return
+	}
+	if d := k.entity(l, p, s); d != nil {
+		l.adoptData(p, k.entityType, d)
+	}
+}
+
+func (l *level) adoptData(p pos, kind registry.ID, d entityData) {
+	c := l.world.Column(p.Chunk())
+	if c == nil {
+		return
+	}
+	e := &world.BlockEntity{Type: kind, Pos: p, Data: d}
+	if plain, ok := d.(*plainData); ok {
+		plain.of = e
+	}
+	c.PutEntity(e)
+	l.follow(e)
+}
+
+// follow lets a block entity tick when its block has something to do for it.
+func (l *level) follow(e blockEntity) {
+	if k := l.kind(l.get(e.Pos)); k.run != nil {
+		l.tickers = append(l.tickers, &ticker{at: e.Pos, entity: e})
+	}
+}
+
+func (l *level) dropEntity(p pos) {
+	if c := l.world.Column(p.Chunk()); c != nil {
+		c.RemoveEntity(p)
+	}
+}
+
+// adopt turns the saved form of a block entity into what its block works with.
+func (l *level) adopt(e blockEntity) {
+	s := l.get(e.Pos)
+	k := l.kind(s)
+	if k.entity == nil || k.entityType != e.Type {
+		return
+	}
+	saved := e.Extra
+	if saved == nil {
+		saved = nbt.NewCompound()
+	}
+	if k.read != nil {
+		e.Data = k.read(l.b, saved)
+	} else {
+		e.Data = &plainData{of: e}
+	}
+	l.follow(e)
+}
+
+// touched marks the chunk of a block entity as changed and lets comparators look again.
+func (l *level) touched(p pos) {
+	if c := l.world.Column(p.Chunk()); c != nil {
+		c.Dirty = true
+	}
+	l.measured(p, l.b.table.Block(l.get(p)))
+}
+
+// refresh shows the new data of a block entity to everybody who has the chunk.
+func (l *level) refresh(p pos) {
+	e := l.entity(p)
+	if e == nil {
+		return
+	}
+	if c := l.world.Column(p.Chunk()); c != nil {
+		c.Dirty = true
+	}
+	d, ok := e.Data.(interface{ ClientData() *nbt.Compound })
+	if !ok {
+		return
+	}
+	if shown := d.ClientData(); shown != nil {
+		m := &l.b.messages.data
+		*m = out.BlockEntityData{Pos: p, Type: e.Type, Data: shown}
+		l.b.env.Audience.Chunk(l.Level, p.Chunk(), m)
+	}
+}
+
+// plainData belongs to block entities without behaviour. Their data stays as it is, and clients see all of it that is
+// not the business of the server.
+type plainData struct{ of blockEntity }
+
+func plainEntity(*level, pos, state) entityData { return &plainData{} }
+
+func (d *plainData) Save(*nbt.Compound) {}
+
+// hidden are the keys that say more than a client should know, or nothing to it.
+var hidden = [...]string{"id", "x", "y", "z", "keepPacked", "Items", "LootTable", "LootTableSeed", "lock", "components", "server_data", "bees"}
+
+func (d *plainData) ClientData() *nbt.Compound {
+	if d.of == nil || d.of.Extra == nil {
+		return nil
+	}
+	return visible(d.of.Extra)
+}
+
+func visible(saved *nbt.Compound) *nbt.Compound {
+	c := nbt.NewCompound()
+	for name, v := range saved.All() {
+		if !slices.Contains(hidden[:], name) {
+			c.Put(name, v)
+		}
+	}
+	if c.Len() == 0 {
+		return nil
+	}
+	return c
+}
+
+// signalData is the output of a comparator.
+type signalData struct{ power int32 }
+
+func newSignal(*level, pos, state) entityData { return &signalData{} }
+
+func (d *signalData) Save(into *nbt.Compound) { into.Put("OutputSignal", d.power) }
+
+func readSignal(_ *Blocks, c *nbt.Compound) entityData {
+	n, _ := c.Int32("OutputSignal")
+	return &signalData{min(max(n, 0), fullPower)}
+}
+
+func newMoving(l *level, _ pos, _ state) entityData { return &movingData{table: l.b.table} }
+
+// shortStates is the data version from which on saved states are written as id and properties.
+const shortStates = 5006
+
+// stateName writes a state the way entities and block entities save it.
+func stateName(t *block.Table, s state) any {
+	info := &t.Data.Blocks[t.Block(s)]
+	id, properties := "Name", "Properties"
+	if t.Data.Version.Data >= shortStates {
+		if s == info.Default {
+			return string(info.Key)
+		}
+		id, properties = "id", "properties"
+	}
+	c := nbt.NewCompound().Put(id, string(info.Key))
+	if len(info.Props) > 0 {
+		props := nbt.NewCompound()
+		for i := range info.Props {
+			props.Put(info.Props[i].Name, info.Props[i].Values[info.Index(s, i)])
+		}
+		c.Put(properties, props)
+	}
+	return c
+}
+
+// readState reads both spellings of a state that versions use.
+func (b *Blocks) readState(c *nbt.Compound, name string) state {
+	v, _ := c.Get(name)
+	if text, ok := v.(string); ok {
+		s, _ := b.table.Find(key.Key(text))
+		return s
+	}
+	saved, ok := v.(*nbt.Compound)
+	if !ok {
+		return block.Air
+	}
+	id, ok := saved.String("Name")
+	if !ok {
+		id, _ = saved.String("id")
+	}
+	s, ok := b.table.Find(key.Key(id))
+	if !ok {
+		return block.Air
+	}
+	props, ok := saved.Compound("Properties")
+	if !ok {
+		props, _ = saved.Compound("properties")
+	}
+	if props != nil {
+		info := &b.data.Blocks[b.table.Block(s)]
+		for name, v := range props.All() {
+			if word, ok := v.(string); ok {
+				s, _ = info.With(s, name, word)
+			}
+		}
+	}
+	return s
+}
+
+// EntityData returns the saved form of the block entity at a place, or nil.
+func (b *Blocks) EntityData(l *tick.Level, at geom.BlockPos) *nbt.Compound {
+	e := b.of(l).entity(at)
+	if e == nil {
+		return nil
+	}
+	c := nbt.NewCompound()
+	if e.Extra != nil {
+		c = e.Extra.Clone()
+	}
+	if d, ok := e.Data.(entityData); ok {
+		d.Save(c)
+	}
+	return c
+}
+
+// SetEntityData replaces what the block entity at a place knows.
+func (b *Blocks) SetEntityData(l *tick.Level, at geom.BlockPos, data *nbt.Compound) bool {
+	lvl := b.of(l)
+	e := lvl.entity(at)
+	if e == nil {
+		return false
+	}
+	e.Extra = data.Clone()
+	k := lvl.kind(lvl.get(at))
+	if k.read != nil {
+		e.Data = k.read(b, e.Extra)
+	} else {
+		e.Data = &plainData{of: e}
+	}
+	lvl.refresh(at)
+	lvl.touched(at)
+	return true
+}

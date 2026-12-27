@@ -1,0 +1,318 @@
+package blocks
+
+import (
+	"strings"
+
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+// level is one dimension with everything needed to change blocks in it.
+type level struct {
+	*tick.Level
+	b     *Blocks
+	world *world.World
+
+	updates  updates
+	events   []blockEvent // waiting for the block event stage
+	eventing []blockEvent // buffer
+	bodies   []*entity.Entity
+	tickers  []*ticker
+	burnouts []burnout
+	flow     flow
+	riders   []being // buffer
+	own      []Port  // buffers of the hopper at work
+	beside   []Port
+
+	// Kept because making them anew every tick would cost memory.
+	ticks     func(*world.Column) bool
+	tickBlock func(world.ScheduledTick)
+	tickFluid func(world.ScheduledTick)
+
+	mute bool // redstone wire gives no power while another wire is measured
+
+	speed         int32 // random ticks per section, for the present tick
+	hot           bool  // water evaporates
+	fastLava      bool
+	anchorsWork   bool
+	explosiveBeds bool
+	infiniburn    block.Set // fire on these never ends
+}
+
+// change says what happens besides the change itself.
+type change uint16
+
+const (
+	notify   change = 1 << iota // neighbours react to the change
+	rigid                       // neighbours keep their shape
+	moved                       // by a piston
+	unplaced                    // the new block does not do what it does when it is placed
+	sealed                      // a block entity vanishes with its content
+	offWire                     // redstone wire keeps its shape
+)
+
+// deepest is how far a change of shapes travels.
+const deepest = 512
+
+// learn reads the rules of the dimension.
+func (l *level) learn() {
+	l.infiniburn = l.b.group("infiniburn_overworld")
+	kinds := l.b.data.Reg["minecraft:dimension_type"]
+	if kinds == nil || l.Dim.Type < 0 || int(l.Dim.Type) >= len(kinds.Values) || kinds.Values[l.Dim.Type] == nil {
+		return
+	}
+	values := kinds.Values[l.Dim.Type]
+	if tag, ok := values.String("infiniburn"); ok {
+		l.infiniburn = l.b.group(strings.TrimPrefix(tag, "#minecraft:"))
+	}
+	attributes, ok := values.Compound("attributes")
+	if !ok {
+		return
+	}
+	l.hot, _ = attributes.Bool("minecraft:gameplay/water_evaporates")
+	l.fastLava, _ = attributes.Bool("minecraft:gameplay/fast_lava")
+	l.anchorsWork, _ = attributes.Bool("minecraft:gameplay/respawn_anchor_works")
+	if rule, ok := attributes.Compound("minecraft:gameplay/bed_rule"); ok {
+		explodes, _ := rule.Bool("explodes")
+		destroyed, _ := rule.Bool("destroy_on_use")
+		l.explosiveBeds = explodes || destroyed
+	}
+}
+
+// get returns the state at p. Places that are not loaded look like air.
+func (l *level) get(p pos) state {
+	s, _ := l.world.Get(p)
+	return s
+}
+
+func (l *level) loaded(p pos) bool { return l.world.Column(p.Chunk()) != nil }
+
+func (l *level) kind(s state) *kind { return &l.b.kinds[l.b.table.Block(s)] }
+
+func (l *level) air(p pos) bool { return l.b.table.Any(l.get(p), registry.Air) }
+
+func (l *level) inside(p pos) bool {
+	return p.Y >= l.Dim.MinY && p.Y < l.Dim.MinY+l.Dim.Height()
+}
+
+func (l *level) place(p pos, s state) Place { return Place{l.Level, p, s} }
+
+func (l *level) rule(name key.Key) int32 { return l.b.env.Rules.Rule(l.Level, name) }
+
+func (l *level) flag(name key.Key) bool { return l.rule(name) != 0 }
+
+func (l *level) chance(share float32) bool { return l.b.rand.Float32() < share }
+
+func (l *level) oneIn(n int) bool { return l.b.rand.IntN(n) == 0 }
+
+func (l *level) set(p pos, s state, how change) bool { return l.put(p, s, how, deepest) }
+
+// put changes one block with everything that belongs to it. depth limits how far shapes change.
+func (l *level) put(p pos, s state, how change, depth int) bool {
+	old, ok := l.world.Set(p, s)
+	if !ok || old == s {
+		return false
+	}
+	t := l.b.table
+	before, after := l.kind(old), l.kind(s)
+	if before != after && before.entity != nil && !(after.is(keepsEntity) && before.entityType == after.entityType) {
+		if c := l.world.Column(p.Chunk()); c.Entity(p) != nil {
+			if before.emptied != nil && how&sealed == 0 {
+				before.emptied(l, p, old)
+			}
+			l.dropEntity(p)
+		}
+	}
+	if (before != after || after.is(rail)) && how&(notify|moved) != 0 && before.removed != nil {
+		before.removed(l, p, old, how&moved != 0)
+	}
+	if l.kind(l.get(p)) != after {
+		return true
+	}
+	if after.placed != nil && how&unplaced == 0 {
+		after.placed(l, p, s, old, how&moved != 0)
+	}
+	if after.entity != nil && l.kind(l.get(p)) == after {
+		l.ensureEntity(p, s)
+	}
+	if l.get(p) != s {
+		return true
+	}
+	if how&notify != 0 {
+		l.around(p, before.id, noFace)
+		if t.Any(s, registry.AnalogOutput) {
+			l.measured(p, after.id)
+		}
+	}
+	if how&rigid == 0 && depth > 0 {
+		how &^= notify
+		if before.diagonal != nil {
+			before.diagonal(l, p, old, how, depth-1)
+		}
+		l.reshapeAround(p, s, how, depth-1)
+		if after.diagonal != nil {
+			after.diagonal(l, p, s, how, depth-1)
+		}
+	}
+	return true
+}
+
+// become puts what a shape update made of the block at p.
+func (l *level) become(p pos, old, s state, how change, depth int) {
+	switch {
+	case s == old:
+	case l.b.table.Any(s, registry.Air):
+		l.wreck(p, true, nil, depth)
+	default:
+		l.put(p, s, how, depth)
+	}
+}
+
+// remains is what stays at the place of a block that goes away.
+func (l *level) remains(s state) state { return l.b.table.Fluid(s).Block }
+
+// destroy breaks a block with its particles, and drops what it leaves.
+func (l *level) destroy(p pos, drops bool) bool { return l.wreck(p, drops, nil, deepest) }
+
+func (l *level) wreck(p pos, drops bool, by *entity.Entity, depth int) bool {
+	s := l.get(p)
+	if l.b.table.Any(s, registry.Air) {
+		return false
+	}
+	k := l.kind(s)
+	if !k.is(fire) {
+		l.b.showBreak(l, p, s, entity.ID(0))
+	}
+	if drops {
+		l.spoil(&Broken{Pos: p, State: s, Entity: l.entity(p), By: by})
+	}
+	return l.put(p, l.remains(s), notify, depth)
+}
+
+// spoil drops what a broken block leaves.
+func (l *level) spoil(broken *Broken) {
+	b := l.b
+	if b.env.Spoils == nil || !l.flag("minecraft:block_drops") {
+		return
+	}
+	l.scatter(broken.Pos, b.env.Spoils.Drops(l.Level, b.takeDrops(), broken))
+}
+
+// takeDrops hands out the buffer for drops. Drops may cause others, which then get a buffer of their own.
+func (b *Blocks) takeDrops() []item.Stack {
+	drops := b.drops
+	b.drops = nil
+	return drops[:0]
+}
+
+// scatter drops the stacks and takes the buffer back.
+func (l *level) scatter(p pos, drops []item.Stack) {
+	for _, s := range drops {
+		if !empty(s) {
+			l.b.env.Beings.Pop(l.Level, p, s)
+		}
+	}
+	clear(drops)
+	l.b.drops = drops
+}
+
+// remove takes a block away without a trace of it, except for a fluid inside.
+func (l *level) remove(p pos, how change) bool { return l.set(p, l.remains(l.get(p)), how) }
+
+// schedule makes the block at p tick later.
+func (l *level) schedule(p pos, s state, delay int32) { l.scheduleAs(p, s, delay, 0) }
+
+func (l *level) scheduleAs(p pos, s state, delay int32, priority int8) {
+	l.world.BlockTicks.Schedule(p, l.b.table.Block(s), delay, priority)
+}
+
+func (l *level) waits(p pos, s state) bool {
+	return l.world.BlockTicks.Waiting(p, l.b.table.Block(s))
+}
+
+// light returns the light at p, 0 to 15, with less light from the sky at night.
+func (l *level) light(p pos) uint8 {
+	c := l.world.Column(p.Chunk())
+	if c == nil {
+		return 0
+	}
+	sky := c.LightAt(world.Sky, p.X, p.Y, p.Z)
+	sky -= min(sky, l.b.env.Sky.Darkness(l.Level))
+	return max(sky, c.LightAt(world.Glow, p.X, p.Y, p.Z))
+}
+
+// rawLight ignores the time of day.
+func (l *level) rawLight(p pos) uint8 {
+	c := l.world.Column(p.Chunk())
+	if c == nil {
+		return 0
+	}
+	return max(c.LightAt(world.Sky, p.X, p.Y, p.Z), c.LightAt(world.Glow, p.X, p.Y, p.Z))
+}
+
+func (l *level) lamp(p pos) uint8 {
+	if c := l.world.Column(p.Chunk()); c != nil {
+		return c.LightAt(world.Glow, p.X, p.Y, p.Z)
+	}
+	return 0
+}
+
+func (l *level) seesSky(p pos) bool {
+	c := l.world.Column(p.Chunk())
+	return c != nil && l.Dim.SkyLight && c.LightAt(world.Sky, p.X, p.Y, p.Z) == 15
+}
+
+// rainsOn reports whether rain falls on a place.
+func (l *level) rainsOn(p pos) bool {
+	c := l.world.Column(p.Chunk())
+	if c == nil || !l.b.env.Sky.Raining(l.Level) || !l.seesSky(p) || c.Height(world.MotionBlocking, p.X, p.Z) > p.Y {
+		return false
+	}
+	rain, warmth := l.b.known.climate(c.Biome(p.X, p.Y, p.Z))
+	return rain && warmth-chill(p.Y) >= freezing
+}
+
+// freezes reports whether a place is cold enough for snow and ice.
+func (l *level) freezes(p pos) bool {
+	c := l.world.Column(p.Chunk())
+	if c == nil {
+		return false
+	}
+	rain, warmth := l.b.known.climate(c.Biome(p.X, p.Y, p.Z))
+	return rain && warmth-chill(p.Y) < freezing
+}
+
+const (
+	freezing = 0.15
+	hillside = 80 // it gets colder from here on
+)
+
+func chill(y int32) float32 { return max(0, float32(y-hillside)*0.05/40) }
+
+// free reports whether no being stands in the way of a new block.
+func (l *level) free(p pos, s state) bool {
+	open := true
+	for _, w := range l.b.table.Walls(s) {
+		l.Ents.InBox(block.Placed(w, p), func(e *entity.Entity) bool {
+			open = !l.b.env.Beings.Describe(e).InTheWay
+			return open
+		})
+		if !open {
+			return false
+		}
+	}
+	return true
+}
+
+// entity returns the block entity at p, or nil.
+func (l *level) entity(p pos) *world.BlockEntity {
+	if c := l.world.Column(p.Chunk()); c != nil {
+		return c.Entity(p)
+	}
+	return nil
+}

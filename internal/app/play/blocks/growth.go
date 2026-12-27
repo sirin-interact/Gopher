@@ -1,0 +1,1133 @@
+package blocks
+
+import (
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+const plantLight = 9
+
+func (l *level) grow(p pos, s, to state) bool { return l.turn(p, s, to, Grows, p) }
+
+// fertilized applies the changes bone meal makes, when the listener lets it.
+func (l *level) fertilized(p pos, s state, by Player, changes ...Change) bool {
+	if by != nil && !l.b.env.Listener.Fertilizing(by, l.place(p, s), &changes) || l.get(p) != s {
+		return false
+	}
+	for _, c := range changes {
+		l.set(c.Pos, c.State, notify)
+	}
+	return true
+}
+
+// riper returns a plant that is some steps older.
+func (l *level) riper(s state, by int) state {
+	t := l.b.table
+	return t.With(s, block.Age, min(t.Get(s, block.Age)+by, t.Most(s, block.Age)))
+}
+
+func fullyGrown(l *level, _ pos, s state) bool {
+	return l.b.table.Get(s, block.Age) == l.b.table.Most(s, block.Age)
+}
+
+// fertility tells how well a crop grows: better on wet soil with soil around, worse beside plants of its kind.
+func (l *level) fertility(p pos, s state) float32 {
+	t := l.b.table
+	points := float32(1)
+	under := block.Next(p, geom.Down)
+	for x := int32(-1); x <= 1; x++ {
+		for z := int32(-1); z <= 1; z++ {
+			soil, v := l.get(block.Add(under, x, 0, z)), float32(0)
+			if t.In(soil, l.b.tags.GrowsCrops) {
+				if v = 1; t.Get(soil, block.Moisture) > 0 {
+					v = 3
+				}
+			}
+			if x != 0 || z != 0 {
+				v /= 4
+			}
+			points += v
+		}
+	}
+	same := func(x, z int32) bool { return l.kind(l.get(block.Add(p, x, 0, z))) == l.kind(s) }
+	rows := (same(-1, 0) || same(1, 0)) && (same(0, -1) || same(0, 1))
+	if rows || same(-1, -1) || same(1, -1) || same(1, 1) || same(-1, 1) {
+		points /= 2
+	}
+	return points
+}
+
+func (l *level) thrives(p pos, s state) bool { return l.oneIn(int(25/l.fertility(p, s)) + 1) }
+
+func randomCrop(l *level, p pos, s state) {
+	if l.light(p) >= plantLight && l.thrives(p, s) {
+		l.grow(p, s, l.riper(s, 1))
+	}
+}
+
+func randomBeetroot(l *level, p pos, s state) {
+	if !l.oneIn(3) {
+		randomCrop(l, p, s)
+	}
+}
+
+func randomTorchflower(l *level, p pos, s state) {
+	if l.oneIn(3) || l.light(p) < plantLight || !l.thrives(p, s) {
+		return
+	}
+	l.ripenTorchflower(p, s)
+}
+
+func (l *level) ripenTorchflower(p pos, s state) {
+	to := l.riper(s, 1)
+	if fullyGrown(l, p, s) {
+		if to, _ = l.b.table.Find("minecraft:torchflower"); to == block.Air {
+			return
+		}
+	}
+	l.grow(p, s, to)
+}
+
+func feedCrop(l *level, p pos, s state, by Player) bool {
+	if fullyGrown(l, p, s) {
+		return false
+	}
+	n := 2 + l.b.rand.IntN(4)
+	if l.b.table.Most(s, block.Age) == 3 {
+		n = (n + 2) / 3
+	}
+	return l.fertilized(p, s, by, Change{p, l.riper(s, n)})
+}
+
+func feedTorchflower(l *level, p pos, s state, _ Player) bool {
+	l.ripenTorchflower(p, s)
+	return true
+}
+
+func randomWart(l *level, p pos, s state) {
+	if l.oneIn(10) {
+		l.grow(p, s, l.riper(s, 1))
+	}
+}
+
+func randomCocoa(l *level, p pos, s state) {
+	if l.oneIn(5) {
+		l.grow(p, s, l.riper(s, 1))
+	}
+}
+
+func randomBerries(l *level, p pos, s state) {
+	if l.oneIn(5) && l.light(block.Next(p, geom.Up)) >= plantLight {
+		l.grow(p, s, l.riper(s, 1))
+	}
+}
+
+func feedOne(l *level, p pos, s state, by Player) bool {
+	return !fullyGrown(l, p, s) && l.fertilized(p, s, by, Change{p, l.riper(s, 1)})
+}
+
+func randomStem(l *level, p pos, s state) {
+	if l.light(p) < plantLight || !l.thrives(p, s) {
+		return
+	}
+	if !fullyGrown(l, p, s) {
+		l.grow(p, s, l.riper(s, 1))
+		return
+	}
+	l.bearFruit(p, s)
+}
+
+func (l *level) bearFruit(p pos, s state) {
+	k, t := l.kind(s), l.b.table
+	side := block.Sides[l.b.rand.IntN(4)]
+	at := block.Next(p, side)
+	if k.partner == block.Air || !l.air(at) || !l.loaded(at) || !t.In(l.get(block.Next(at, geom.Down)), k.soil) {
+		return
+	}
+	if l.grow(at, l.get(at), k.partner) && l.get(p) == s {
+		l.set(p, t.Turn(k.second, side), notify)
+	}
+}
+
+func feedStem(l *level, p pos, s state, by Player) bool {
+	if fullyGrown(l, p, s) {
+		return false
+	}
+	next := l.riper(s, 2+l.b.rand.IntN(4))
+	if !l.fertilized(p, s, by, Change{p, next}) {
+		return false
+	}
+	if fullyGrown(l, p, next) && l.get(p) == next {
+		randomStem(l, p, next)
+	}
+	return true
+}
+
+// column counts the blocks of a kind in a direction from p.
+func (l *level) column(p pos, s state, way face, most int32) int32 {
+	n := int32(0)
+	for n < most && l.kind(l.get(block.Far(p, way, n+1))) == l.kind(s) {
+		n++
+	}
+	return n
+}
+
+const tallestCane = 3
+
+func randomCane(l *level, p pos, s state) {
+	up := block.Next(p, geom.Up)
+	if !l.air(up) || !l.inside(up) || l.column(p, s, geom.Down, tallestCane) >= tallestCane-1 {
+		return
+	}
+	t := l.b.table
+	if age := t.Get(s, block.Age); age < t.Most(s, block.Age) {
+		l.set(p, t.With(s, block.Age, age+1), rigid)
+	} else if l.grow(up, l.get(up), t.Default(t.Block(s))) {
+		l.set(p, t.With(s, block.Age, 0), rigid)
+	}
+}
+
+func randomCactus(l *level, p pos, s state) {
+	t, up := l.b.table, block.Next(p, geom.Up)
+	if !l.air(up) || !l.inside(up) {
+		return
+	}
+	height := l.column(p, s, geom.Down, tallestCane) + 1
+	age := t.Get(s, block.Age)
+	if age == 8 && l.b.known.flower != block.Air && cactusStands(l, up, t.Default(t.Block(s))) {
+		chance := float32(0.1)
+		if height >= tallestCane {
+			chance = 0.25
+		}
+		if l.chance(chance) {
+			l.grow(up, l.get(up), l.b.known.flower)
+			return
+		}
+	}
+	if age == t.Most(s, block.Age) {
+		if height < tallestCane {
+			young := t.Default(t.Block(s))
+			if l.grow(up, l.get(up), young) {
+				l.set(p, t.With(s, block.Age, 0), rigid)
+				l.tell(up, t.Block(young), p)
+			}
+			return
+		}
+		age = -1
+	}
+	l.set(p, t.With(s, block.Age, age+1), rigid)
+}
+
+const (
+	tallestBamboo = 16
+	doneGrowing   = 1
+)
+
+func randomBamboo(l *level, p pos, s state) {
+	up := block.Next(p, geom.Up)
+	if l.b.table.Get(s, block.Stage) == doneGrowing || !l.oneIn(3) || !l.air(up) || !l.inside(up) || l.rawLight(up) < plantLight {
+		return
+	}
+	if height := l.column(p, s, geom.Down, tallestBamboo) + 1; height < tallestBamboo {
+		l.growBamboo(p, s, height)
+	}
+}
+
+func (l *level) growBamboo(p pos, s state, height int32) {
+	t := l.b.table
+	under := block.Next(p, geom.Down)
+	below, lower := l.get(under), l.get(block.Next(under, geom.Down))
+	leaf := block.BambooBare
+	if height >= 1 {
+		if l.kind(below) != l.kind(s) || t.Get(below, block.Leaves) == block.BambooBare {
+			leaf = block.BambooSmall
+		} else {
+			leaf = block.BambooLarge
+			if l.kind(lower) == l.kind(s) {
+				l.set(under, t.With(below, block.Leaves, block.BambooSmall), notify)
+				l.set(block.Next(under, geom.Down), t.With(lower, block.Leaves, block.BambooBare), notify)
+			}
+		}
+	}
+	thick := t.Get(s, block.Age)
+	if thick == 0 && l.kind(lower) == l.kind(s) {
+		thick = 1
+	}
+	stage := 0
+	if height >= 11 && l.chance(0.25) || height == tallestBamboo-1 {
+		stage = doneGrowing
+	}
+	up := block.Next(p, geom.Up)
+	l.grow(up, l.get(up), t.With(t.With(t.With(t.Default(t.Block(s)), block.Age, thick), block.Leaves, leaf), block.Stage, stage))
+}
+
+func placeBamboo(l *level, c *placing, s state) (state, bool) {
+	t := l.b.table
+	if t.Fluid(l.get(c.at)).Amount > 0 {
+		return s, false
+	}
+	under := l.get(block.Next(c.at, geom.Down))
+	switch k := l.kind(under); {
+	case k.is(bambooSapling):
+		return s, true
+	case k == l.kind(s):
+		return t.With(s, block.Age, min(t.Get(under, block.Age), 1)), true
+	}
+	if up := l.get(block.Next(c.at, geom.Up)); l.kind(up) == l.kind(s) {
+		return t.With(s, block.Age, t.Get(up, block.Age)), true
+	}
+	return t.Default(l.kind(s).other), true
+}
+
+func feedBamboo(l *level, p pos, s state, _ Player) bool {
+	above, below := l.column(p, s, geom.Up, tallestBamboo), l.column(p, s, geom.Down, tallestBamboo)
+	height := above + below + 1
+	grown := false
+	for range 1 + l.b.rand.IntN(2) {
+		top := block.Far(p, geom.Up, above)
+		tip := l.get(top)
+		if height >= tallestBamboo || l.b.table.Get(tip, block.Stage) == doneGrowing || !l.air(block.Next(top, geom.Up)) {
+			break
+		}
+		l.growBamboo(top, tip, height)
+		above, height, grown = above+1, height+1, true
+	}
+	return grown
+}
+
+func randomBambooSapling(l *level, p pos, s state) {
+	up := block.Next(p, geom.Up)
+	if l.oneIn(3) && l.air(up) && l.rawLight(up) >= plantLight {
+		l.sproutBamboo(p, s)
+	}
+}
+
+func (l *level) sproutBamboo(p pos, s state) {
+	up := block.Next(p, geom.Up)
+	l.grow(up, l.get(up), l.b.table.With(l.b.table.Default(l.kind(s).other), block.Leaves, block.BambooSmall))
+}
+
+func feedBambooSapling(l *level, p pos, s state, _ Player) bool {
+	if !l.air(block.Next(p, geom.Up)) {
+		return false
+	}
+	l.sproutBamboo(p, s)
+	return true
+}
+
+// opens reports whether a vine finds room to grow into.
+func (l *level) opens(p pos, s state) bool {
+	there := l.get(p)
+	if l.kind(s).is(submerged) {
+		return l.kind(there).is(liquid) && l.b.table.Liquid(there) == block.Water && l.b.table.Fluid(there).Amount == 8
+	}
+	return l.b.table.Any(there, registry.Air)
+}
+
+// randomVine lets the head of a vine or of kelp grow.
+func randomVine(l *level, p pos, s state) {
+	t, k := l.b.table, l.kind(s)
+	if t.Get(s, block.Age) >= maxVineAge || !l.chance(k.number) {
+		return
+	}
+	if at := block.Next(p, k.grows); l.opens(at, s) && l.inside(at) && l.loaded(at) {
+		l.grow(at, l.get(at), l.nextVine(s, 1))
+	}
+}
+
+func (l *level) nextVine(s state, older int) state {
+	t := l.b.table
+	s = t.With(s, block.Age, min(t.Get(s, block.Age)+older, maxVineAge))
+	if t.Has(s, block.Berries) {
+		s = t.Put(s, block.Berries, l.chance(0.11))
+	}
+	return s
+}
+
+func feedVine(l *level, p pos, s state, by Player) bool {
+	t, k := l.b.table, l.kind(s)
+	if t.Has(s, block.Berries) {
+		return !t.Is(s, block.Berries) && l.fertilized(p, s, by, Change{p, t.Put(s, block.Berries, true)})
+	}
+	for steps := int32(1); steps < 1<<9; steps++ {
+		at := block.Far(p, k.grows, steps)
+		there := l.get(at)
+		if l.sameVine(there, s) {
+			continue
+		}
+		if !l.opens(at, s) || !l.inside(at) {
+			return false
+		}
+		tip := block.Far(p, k.grows, steps-1)
+		head := l.get(tip)
+		if !t.Has(head, block.Age) {
+			return false
+		}
+		more := 1
+		if !k.is(submerged) && k.grows == geom.Up || k.grows == geom.Down {
+			for bound := 1.0; l.b.rand.Float64() < bound; more++ {
+				bound *= 0.826
+			}
+			more = max(more-1, 1)
+		}
+		changes := []Change{}
+		for i := int32(0); i < int32(more) && l.opens(block.Far(at, k.grows, i), s) && l.inside(block.Far(at, k.grows, i)); i++ {
+			head = l.nextVine(head, 1)
+			changes = append(changes, Change{block.Far(at, k.grows, i), head})
+		}
+		return l.fertilized(p, s, by, changes...)
+	}
+	return false
+}
+
+func usePlucked(l *level, p pos, s state, c *Click) result {
+	t := l.b.table
+	if !t.Is(s, block.Berries) {
+		return passed
+	}
+	l.spoilTable(p, "minecraft:harvest/cave_vine", c.Stack, s)
+	l.sound(p, l.b.sounds.CaveVinesPick, 1, 0.8+l.b.rand.Float32()*0.4, 0)
+	l.set(p, t.Put(s, block.Berries, false), 0)
+	return done
+}
+
+func useBerryBush(l *level, p pos, s state, c *Click) result {
+	t := l.b.table
+	if t.Get(s, block.Age) < 2 {
+		return passed
+	}
+	l.spoilTable(p, "minecraft:harvest/sweet_berry_bush", c.Stack, s)
+	l.sound(p, l.b.sounds.BerriesPick, 1, 0.8+l.b.rand.Float32()*0.4, 0)
+	l.set(p, t.With(s, block.Age, 1), 0)
+	return done
+}
+
+// --- saplings and mushrooms -----------------------------------------------------------------------------------------
+
+func randomSapling(l *level, p pos, s state) {
+	if l.b.table.Is(s, block.Hanging) {
+		if !fullyGrown(l, p, s) {
+			l.grow(p, s, l.riper(s, 1))
+		}
+		return
+	}
+	if l.light(block.Next(p, geom.Up)) >= plantLight && l.oneIn(7) {
+		l.growSapling(p, s, nil)
+	}
+}
+
+func (l *level) growSapling(p pos, s state, by Player) {
+	t := l.b.table
+	if t.Get(s, block.Stage) == 0 {
+		l.set(p, t.With(s, block.Stage, 1), rigid)
+		return
+	}
+	info := &l.b.data.Blocks[t.Block(s)]
+	l.growTree(p, s, treesOf(info.Key), by)
+}
+
+func feedSapling(l *level, p pos, s state, by Player) bool {
+	if l.b.table.Is(s, block.Hanging) {
+		return feedOne(l, p, s, by)
+	}
+	if l.chance(0.45) {
+		l.growSapling(p, s, by)
+	}
+	return true
+}
+
+func randomMushroom(l *level, p pos, s state) {
+	if !l.oneIn(25) {
+		return
+	}
+	near := 5
+	for x := int32(-4); x <= 4; x++ {
+		for y := int32(-1); y <= 1; y++ {
+			for z := int32(-4); z <= 4; z++ {
+				if l.kind(l.get(block.Add(p, x, y, z))) == l.kind(s) {
+					if near--; near <= 0 {
+						return
+					}
+				}
+			}
+		}
+	}
+	r := l.b.rand
+	step := func(from pos) pos {
+		return block.Add(from, r.Int32N(3)-1, r.Int32N(2)-r.Int32N(2), r.Int32N(3)-1)
+	}
+	at, to := p, step(p)
+	for range 4 {
+		if l.air(to) && mushroomGrows(l, to, s) {
+			at = to
+		}
+		to = step(at)
+	}
+	if l.air(to) && l.loaded(to) && mushroomGrows(l, to, s) {
+		l.turn(to, l.get(to), s, Spreads, p)
+	}
+}
+
+func feedMushroom(l *level, p pos, s state, by Player) bool {
+	if f := l.kind(s).feature; f != "" && l.chance(0.4) {
+		l.growTree(p, s, []key.Key{f}, by)
+	}
+	return true
+}
+
+// growTree replaces a sapling, or four of them, by one of the given features.
+func (l *level) growTree(p pos, s state, features []key.Key, by Player) bool {
+	if l.b.env.Flora == nil || len(features) == 0 {
+		return false
+	}
+	feature := features[l.b.rand.IntN(len(features))]
+	l.world.Set(p, block.Air)
+	changes, ok := l.b.env.Flora.Grow(l.Level, feature, p, l.b.rand)
+	l.world.Set(p, s)
+	if !ok || !l.b.env.Listener.Growing(l.place(p, s), &changes, by) || l.get(p) != s {
+		return false
+	}
+	l.set(p, block.Air, rigid)
+	for _, c := range changes {
+		l.set(c.Pos, c.State, notify)
+	}
+	return true
+}
+
+// --- soil -----------------------------------------------------------------------------------------------------------
+
+func (l *level) grassLives(p pos) bool {
+	t := l.b.table
+	up := block.Next(p, geom.Up)
+	above := l.get(up)
+	switch {
+	case l.kind(above).is(snowLayer) && t.Get(above, block.Layers) == 1:
+		return true
+	case t.Fluid(above).Amount == 8:
+		return false
+	}
+	return t.Info(above).Dampening < 15
+}
+
+func randomGrass(l *level, p pos, s state) {
+	t, r := l.b.table, l.b.rand
+	if !l.grassLives(p) {
+		l.turn(p, s, l.kind(s).into, Fades, p)
+		return
+	}
+	if l.light(block.Next(p, geom.Up)) < plantLight {
+		return
+	}
+	soil := t.Block(l.kind(s).into)
+	for range 4 {
+		at := block.Add(p, r.Int32N(3)-1, r.Int32N(5)-3, r.Int32N(3)-1)
+		there, ok := l.world.Get(at)
+		if !ok || t.Block(there) != soil || !l.grassLives(at) || t.Liquid(l.get(block.Next(at, geom.Up))) == block.Water {
+			continue
+		}
+		next := shapeSnowy(l, at, t.Default(t.Block(s)), geom.Up, l.get(block.Next(at, geom.Up)))
+		l.turn(at, there, next, Spreads, p)
+	}
+}
+
+// idleGrass lets workers skip the many places that have no plain soil near.
+func idleGrass(l *level, p pos, s state) bool {
+	if !l.grassLives(p) {
+		return false
+	}
+	soil := l.b.table.Block(l.kind(s).into)
+	for x := int32(-1); x <= 1; x++ {
+		for z := int32(-1); z <= 1; z++ {
+			for y := int32(-3); y <= 1; y++ {
+				if l.b.table.Block(l.get(block.Add(p, x, y, z))) == soil {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
+func randomNylium(l *level, p pos, s state) {
+	if !l.grassLives(p) && l.b.known.netherrack != block.Air {
+		l.turn(p, s, l.b.known.netherrack, Fades, p)
+	}
+}
+
+const waterReach = 4
+
+func (l *level) watered(p pos) bool {
+	for y := int32(0); y <= 1; y++ {
+		for x := int32(-waterReach); x <= waterReach; x++ {
+			for z := int32(-waterReach); z <= waterReach; z++ {
+				if l.b.table.Liquid(l.get(block.Add(p, x, y, z))) == block.Water {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func randomFarmland(l *level, p pos, s state) {
+	t := l.b.table
+	wet := t.Get(s, block.Moisture)
+	switch {
+	case l.watered(p) || l.rainsOn(block.Next(p, geom.Up)):
+		if wet < 7 {
+			l.turn(p, s, t.With(s, block.Moisture, 7), Dries, p)
+		}
+	case wet > 0:
+		l.turn(p, s, t.With(s, block.Moisture, wet-1), Dries, p)
+	case !t.In(l.get(block.Next(p, geom.Up)), l.b.tags.KeepsFarmland):
+		l.turn(p, s, l.kind(s).into, Fades, p)
+	}
+}
+
+func tickSoil(l *level, p pos, s state) {
+	if !farmlandStands(l, p, s) {
+		l.turn(p, s, l.kind(s).into, Fades, p)
+	}
+}
+
+// shapeSoil lets paths and farmland collapse below solid blocks a tick later.
+func shapeSoil(l *level, p pos, s state, side face, _ state) state {
+	if side == geom.Up && !farmlandStands(l, p, s) {
+		l.schedule(p, s, 1)
+	}
+	return s
+}
+
+func landedFarmland(l *level, p pos, s state, e being, fallen float64) {
+	who := l.b.env.Beings.Describe(e)
+	width, height := who.Box.Max.X-who.Box.Min.X, who.Box.Max.Y-who.Box.Min.Y
+	if l.b.rand.Float64() >= fallen-0.5 || !who.Living || width*width*height <= 0.512 {
+		return
+	}
+	to := l.kind(s).into
+	if l.b.env.Listener.Touching(e, l.place(p, s), to) && l.get(p) == s {
+		l.set(p, to, notify)
+	}
+}
+
+// --- ice, snow, leaves and coral ------------------------------------------------------------------------------------
+
+func randomIce(l *level, p pos, s state) {
+	if int(l.lamp(p)) > 11-int(l.b.table.Info(s).Dampening) {
+		l.melt(p, s)
+	}
+}
+
+func (l *level) melt(p pos, s state) {
+	to := l.b.known.water
+	if l.hot {
+		to = block.Air
+	}
+	if l.turn(p, s, to, Fades, p) && to != block.Air {
+		l.tell(p, l.b.table.Block(to), p)
+	}
+}
+
+func dugIce(l *level, p pos, s state, broken *Broken, by Player) {
+	if l.hot || by != nil && by.Creative() || l.b.env.Spoils != nil && l.b.env.Spoils.Experience(broken.Tool, 1) == 0 {
+		return
+	}
+	if under := l.get(block.Next(p, geom.Down)); l.b.table.Any(under, registry.Solid|registry.Liquid) {
+		l.set(p, l.b.known.water, notify)
+	}
+}
+
+func randomSnow(l *level, p pos, s state) {
+	if l.lamp(p) > 11 && l.b.env.Listener.Becoming(l.place(p, s), block.Air, Fades, p) && l.get(p) == s {
+		l.spoil(&Broken{Pos: p, State: s})
+		l.remove(p, notify)
+	}
+}
+
+func tickFrost(l *level, p pos, s state) {
+	t := l.b.table
+	if (l.oneIn(3) || l.frostBeside(p, s) < 4) && int(l.rawLight(p)) > 11-t.Get(s, block.Age)-int(t.Info(s).Dampening) {
+		if age := t.Get(s, block.Age); age < 3 {
+			l.set(p, t.With(s, block.Age, age+1), 0)
+		} else {
+			l.melt(p, s)
+			for side := geom.Down; side <= geom.East; side++ {
+				at := block.Next(p, side)
+				if other := l.get(at); l.kind(other) == l.kind(s) && l.frostBeside(at, other) < 2 {
+					l.melt(at, other)
+				}
+			}
+			return
+		}
+	}
+	l.schedule(p, l.get(p), 20+l.b.rand.Int32N(20))
+}
+
+func (l *level) frostBeside(p pos, s state) (n int) {
+	for side := geom.Down; side <= geom.East; side++ {
+		if l.kind(l.get(block.Next(p, side))) == l.kind(s) {
+			n++
+		}
+	}
+	return n
+}
+
+func placedFrost(l *level, p pos, s, _ state, _ bool) { l.schedule(p, s, 60+l.b.rand.Int32N(60)) }
+
+func idleLeaves(l *level, _ pos, s state) bool {
+	return l.b.table.Is(s, block.Persistent) || l.b.table.Get(s, block.Distance) < farFromLog
+}
+
+func randomLeaves(l *level, p pos, s state) {
+	if idleLeaves(l, p, s) || !l.b.env.Listener.Decaying(l.place(p, s)) || l.get(p) != s {
+		return
+	}
+	l.spoil(&Broken{Pos: p, State: s})
+	l.remove(p, notify)
+}
+
+func (l *level) wetCoral(p pos, s state) bool {
+	if l.b.table.Is(s, block.Waterlogged) {
+		return true
+	}
+	for side := geom.Down; side <= geom.East; side++ {
+		if l.b.table.Liquid(l.get(block.Next(p, side))) == block.Water {
+			return true
+		}
+	}
+	return false
+}
+
+func (l *level) checkCoral(p pos, s state) {
+	if !l.wetCoral(p, s) {
+		l.schedule(p, s, 60+l.b.rand.Int32N(40))
+	}
+}
+
+func placedCoral(l *level, p pos, s, _ state, _ bool) { l.checkCoral(p, s) }
+
+func shapeCoral(l *level, p pos, s state, _ face, _ state) state {
+	l.checkCoral(p, s)
+	return s
+}
+
+func tickCoral(l *level, p pos, s state) {
+	if !l.wetCoral(p, s) {
+		l.turn(p, s, l.b.table.Copy(s, l.kind(s).into), Fades, p)
+	}
+}
+
+// --- vines ----------------------------------------------------------------------------------------------------------
+
+func randomClimber(l *level, p pos, s state) {
+	if !l.flag("minecraft:spread_vines") || !l.oneIn(4) {
+		return
+	}
+	t, r := l.b.table, l.b.rand
+	side := face(r.IntN(6))
+	up, down := block.Next(p, geom.Up), block.Next(p, geom.Down)
+	if block.Horizontal(side) && !t.Is(s, block.SideProperty(side)) {
+		if l.crowded(p, s) {
+			return
+		}
+		at := block.Next(p, side)
+		there := l.get(at)
+		if !t.Any(there, registry.Air) {
+			if t.Sturdy(there, block.Opposite(side), block.Full) {
+				l.grow(p, s, t.Put(s, block.SideProperty(side), true))
+			}
+			return
+		}
+		for _, turn := range [2]face{block.Right(side), block.Left(side)} {
+			if t.Is(s, block.SideProperty(turn)) && l.holds(at, turn, block.Full) {
+				l.turn(at, there, t.Put(t.Default(t.Block(s)), block.SideProperty(turn), true), Spreads, p)
+				return
+			}
+		}
+		if t.Sturdy(l.get(block.Next(at, geom.Up)), geom.Down, block.Full) && l.chance(0.05) {
+			l.turn(at, there, t.Put(t.Default(t.Block(s)), block.Up, true), Spreads, p)
+		}
+		return
+	}
+	if side == geom.Up && l.inside(up) {
+		if l.holds(p, geom.Up, block.Full) {
+			l.grow(p, s, t.Put(s, block.Up, true))
+			return
+		}
+		if l.air(up) {
+			if l.crowded(p, s) {
+				return
+			}
+			next := s
+			for _, d := range block.Sides {
+				if r.IntN(2) == 0 || !l.holds(up, d, block.Full) {
+					next = t.Put(next, block.SideProperty(d), false)
+				}
+			}
+			if !isDot(l, next) {
+				l.turn(up, l.get(up), t.Put(next, block.Up, false), Spreads, p)
+			}
+			return
+		}
+	}
+	if !l.inside(down) {
+		return
+	}
+	there := l.get(down)
+	if !t.Any(there, registry.Air) && l.kind(there) != l.kind(s) {
+		return
+	}
+	from := there
+	if t.Any(there, registry.Air) {
+		from = t.Default(t.Block(s))
+	}
+	next := from
+	for _, d := range block.Sides {
+		if r.IntN(2) == 0 && t.Is(s, block.SideProperty(d)) {
+			next = t.Put(next, block.SideProperty(d), true)
+		}
+	}
+	if next != from && !isDot(l, next) {
+		l.turn(down, there, next, Spreads, p)
+	}
+}
+
+// crowded reports whether there are vines enough around.
+func (l *level) crowded(p pos, s state) bool {
+	left := 5
+	for x := int32(-4); x <= 4; x++ {
+		for z := int32(-4); z <= 4; z++ {
+			for y := int32(-1); y <= 1; y++ {
+				if l.kind(l.get(block.Add(p, x, y, z))) == l.kind(s) {
+					if left--; left <= 0 {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+// --- the rest of what grows -----------------------------------------------------------------------------------------
+
+func randomAmethyst(l *level, p pos, s state) {
+	if !l.oneIn(5) {
+		return
+	}
+	t := l.b.table
+	side := face(l.b.rand.IntN(6))
+	at := block.Next(p, side)
+	there := l.get(at)
+	next := block.Air
+	if t.Any(there, registry.Air) || l.kind(there).is(liquid) && t.Liquid(there) == block.Water && t.Fluid(there).Amount == 8 {
+		next = l.b.buds[0]
+	}
+	for i := range len(l.b.buds) - 1 {
+		if l.b.is(there, l.b.buds[i]) && t.Facing(there) == side {
+			next = l.b.buds[i+1]
+		}
+	}
+	if next != block.Air {
+		l.turn(at, there, t.Put(t.Turn(next, side), block.Waterlogged, t.Liquid(there) == block.Water), Grows, p)
+	}
+}
+
+func randomChorus(l *level, p pos, s state) {
+	t, k, r := l.b.table, l.kind(s), l.b.rand
+	up := block.Next(p, geom.Up)
+	age := t.Get(s, block.Age)
+	if !l.air(up) || !l.inside(up) || age >= 5 {
+		return
+	}
+	under := l.get(block.Next(p, geom.Down))
+	rises, rooted := false, false
+	switch {
+	case t.In(under, k.support):
+		rises = true
+	case l.kind(under).is(chorus):
+		height := l.column(block.Next(p, geom.Down), k.partner, geom.Down, 4) + 1
+		root := l.get(block.Far(p, geom.Down, height+1))
+		rooted = t.In(root, k.support)
+		most := int32(4)
+		if rooted {
+			most = 5
+		}
+		rises = height < 2 || height <= r.Int32N(most)
+	default:
+		rises = t.Any(under, registry.Air)
+	}
+	free := func(at pos, except face) bool {
+		for _, side := range block.Sides {
+			if side != except && !l.air(block.Next(at, side)) {
+				return false
+			}
+		}
+		return true
+	}
+	plant := func() state {
+		s := k.partner
+		for side := geom.Down; side <= geom.East; side++ {
+			s = shapeChorus(l, p, s, side, l.get(block.Next(p, side)))
+		}
+		return s
+	}
+	if rises && free(up, noFace) && l.air(block.Next(up, geom.Up)) {
+		if l.grow(up, l.get(up), s) {
+			l.set(p, plant(), 0)
+			l.happen(p, "SOUND_CHORUS_GROW", 0, 0)
+		}
+		return
+	}
+	grown := false
+	if age < 4 {
+		tries := r.IntN(4)
+		if rooted {
+			tries++
+		}
+		for range tries {
+			side := block.Sides[r.IntN(4)]
+			at := block.Next(p, side)
+			if l.air(at) && l.air(block.Next(at, geom.Down)) && free(at, block.Opposite(side)) && l.loaded(at) {
+				if l.grow(at, l.get(at), t.With(s, block.Age, age+1)) {
+					l.happen(at, "SOUND_CHORUS_GROW", 0, 0)
+					grown = true
+				}
+			}
+		}
+	}
+	if grown {
+		l.set(p, plant(), 0)
+	} else {
+		l.set(p, t.With(s, block.Age, 5), 0)
+		l.happen(p, "SOUND_CHORUS_DEATH", 0, 0)
+	}
+}
+
+func randomEggs(l *level, p pos, s state) {
+	t := l.b.table
+	if !t.In(l.get(block.Next(p, geom.Down)), l.b.tags.Sand) {
+		return
+	}
+	day := frac(float64(l.b.env.Sky.DayTime(l.Level))/24000 - 0.25)
+	if !(day > 0.65 && day < 0.69) && !l.oneIn(500) {
+		return
+	}
+	hatch := t.Get(s, block.Hatch)
+	if hatch < 2 {
+		l.sound(p, l.b.sounds.TurtleCrack, 0.7, 0.9+l.b.rand.Float32()*0.2, 0)
+		l.set(p, t.With(s, block.Hatch, hatch+1), 0)
+		return
+	}
+	l.sound(p, l.b.sounds.EggHatch, 0.7, 0.9+l.b.rand.Float32()*0.2, 0)
+	l.remove(p, notify)
+	for i := range t.Get(s, block.Eggs) {
+		l.b.env.Beings.Hatch(l.Level, "minecraft:turtle", geom.Vec3{X: float64(p.X) + 0.3 + float64(i)*0.2, Y: float64(p.Y), Z: float64(p.Z) + 0.3})
+	}
+}
+
+// crackEggs breaks one of the eggs somebody walks or falls on.
+func (l *level) crackEggs(p pos, s state, e being, oneIn int) {
+	if !l.b.env.Beings.Describe(e).Living || !l.oneIn(oneIn) {
+		return
+	}
+	if !l.b.env.Listener.Triggering(e, l.place(p, s)) || l.get(p) != s {
+		return
+	}
+	l.sound(p, l.b.sounds.TurtleBreak, 0.7, 0.9+l.b.rand.Float32()*0.2, 0)
+	l.loseEgg(p, s)
+}
+
+func (l *level) loseEgg(p pos, s state) {
+	if n := l.b.table.Get(s, block.Eggs); n > 1 {
+		l.set(p, l.b.table.With(s, block.Eggs, n-1), 0)
+		l.b.showBreak(l, p, s, 0)
+	} else {
+		l.destroy(p, false)
+	}
+}
+
+func steppedEggs(l *level, p pos, s state, e being) {
+	if !l.b.env.Beings.Describe(e).Sneaking {
+		l.crackEggs(p, s, e, 100)
+	}
+}
+
+func landedEggs(l *level, p pos, s state, e being, _ float64) { l.crackEggs(p, s, e, 3) }
+
+func dugEggs(l *level, p pos, s state, _ *Broken, by Player) {
+	if by != nil && by.Creative() {
+		return
+	}
+	if n := l.b.table.Get(s, block.Eggs); n > 1 {
+		l.set(p, l.b.table.With(s, block.Eggs, n-1), 0)
+	}
+}
+
+func randomSpike(l *level, p pos, s state) {
+	t := l.b.table
+	if face(t.Get(s, block.Vertical)) != geom.Down || l.kind(l.get(block.Next(p, geom.Up))) == l.kind(s) {
+		return
+	}
+	length := l.column(p, s, geom.Down, 11)
+	tip := block.Far(p, geom.Down, length)
+	source := block.Far(p, geom.Up, 2)
+	if roll := l.b.rand.Float32(); roll < 0.17578125 {
+		l.drip(tip, source, roll)
+	}
+	if !l.chance(0.011377778) || t.Liquid(l.get(source)) != block.Water || !t.Fluid(l.get(source)).Source || !l.b.is(l.get(block.Next(p, geom.Up)), l.b.known.dripstone) {
+		return
+	}
+	if length+1 > 7 {
+		return
+	}
+	if l.oneIn(2) {
+		l.lengthen(tip, geom.Down, s)
+		return
+	}
+	for i := int32(1); i <= 10; i++ {
+		at := block.Far(tip, geom.Down, i)
+		there := l.get(at)
+		if t.Fluid(there).Amount > 0 {
+			return
+		}
+		if l.kind(there) == l.kind(s) && face(t.Get(there, block.Vertical)) == geom.Up {
+			if l.column(at, s, geom.Down, 7) < 6 {
+				l.lengthen(at, geom.Up, s)
+			}
+			return
+		}
+		if spikeStands(l, at, t.With(s, block.Vertical, int(geom.Up))) && t.Any(there, registry.Air) {
+			l.lengthen(block.Next(at, geom.Down), geom.Up, s)
+			return
+		}
+		if !t.Any(there, registry.Air) {
+			return
+		}
+	}
+}
+
+// lengthen adds a new tip after the old one.
+func (l *level) lengthen(tip pos, way face, s state) {
+	t := l.b.table
+	at := block.Next(tip, way)
+	there := l.get(at)
+	if !t.Any(there, registry.Air) && !(l.kind(there).is(liquid) && t.Liquid(there) == block.Water) {
+		return
+	}
+	next := t.With(t.With(t.Default(t.Block(s)), block.Vertical, int(way)), block.Thickness, block.SpikeTip)
+	next = t.Put(next, block.Waterlogged, t.Liquid(there) == block.Water)
+	if l.grow(at, there, next) {
+		l.set(at, t.With(next, block.Thickness, l.spikeForm(at, next)), notify)
+	}
+}
+
+// drip fills a cauldron below the tip from the fluid above the ceiling.
+func (l *level) drip(tip, source pos, roll float32) {
+	t, k := l.b.table, &l.b.known
+	fluid := t.Liquid(l.get(source))
+	chance, empty := float32(0.17578125), k.waterCauldron
+	switch fluid {
+	case block.Water:
+	case block.Lava:
+		chance, empty = 0.05859375, k.lavaCauldron
+	default:
+		return
+	}
+	if roll >= chance {
+		return
+	}
+	for i := int32(1); i <= 11; i++ {
+		at := block.Far(tip, geom.Down, i)
+		there := l.get(at)
+		switch {
+		case l.b.is(there, k.cauldron):
+			l.set(at, empty, notify)
+		case fluid == block.Water && l.b.is(there, k.waterCauldron):
+			if n := t.Get(there, block.Level); n < 3 {
+				l.set(at, t.With(there, block.Level, n+1), notify)
+			}
+		case t.Any(there, registry.Air):
+			continue
+		default:
+			return
+		}
+		name := "SOUND_DRIP_WATER_INTO_CAULDRON"
+		if fluid == block.Lava {
+			name = "SOUND_DRIP_LAVA_INTO_CAULDRON"
+		}
+		l.happen(at, name, 0, 0)
+		return
+	}
+}
+
+// --- copper ---------------------------------------------------------------------------------------------------------
+
+// learnAging reads from the scraping rules of axes how copper gets older: scraping backwards.
+func (b *Blocks) learnAging() {
+	b.older, b.agedness = make([]registry.ID, len(b.data.Blocks)), make([]uint8, len(b.data.Blocks))
+	for i := range b.older {
+		b.older[i] = registry.None
+	}
+	notNew := b.table.NewSet()
+	scrape := b.data.LevelEvents["PARTICLES_SCRAPE"]
+	for i := range b.data.Transforms {
+		if t := &b.data.Transforms[i]; t.LevelEvent == scrape && scrape.Number != 0 {
+			for _, c := range t.Changes {
+				b.older[b.table.Block(c.To)] = c.From
+				notNew.Add(c.From)
+			}
+		}
+	}
+	for i := range b.older {
+		id := registry.ID(i)
+		if b.older[id] == registry.None || b.table.In(b.table.Default(id), notNew) {
+			continue
+		}
+		for age := uint8(1); id != registry.None; age++ {
+			b.agedness[id] = age
+			id = b.older[id]
+		}
+	}
+}
+
+func idleCopper(l *level, _ pos, s state) bool { return l.b.older[l.b.table.Block(s)] == registry.None }
+
+// randomCopper gets older, slower when much younger copper is near.
+func randomCopper(l *level, p pos, s state) {
+	id := l.b.table.Block(s)
+	if l.b.older[id] == registry.None || !l.chance(0.05688889) {
+		return
+	}
+	age := l.b.agedness[id]
+	same, more := 0, 0
+	const reach = 4
+	for x := int32(-reach); x <= reach; x++ {
+		for y := int32(-reach); y <= reach; y++ {
+			for z := int32(-reach); z <= reach; z++ {
+				if max(x, -x)+max(y, -y)+max(z, -z) > reach || x == 0 && y == 0 && z == 0 {
+					continue
+				}
+				switch other := l.b.agedness[l.b.table.Block(l.get(block.Add(p, x, y, z)))]; {
+				case other == 0:
+				case other < age:
+					return
+				case other > age:
+					more++
+				default:
+					same++
+				}
+			}
+		}
+	}
+	share := float32(more+1) / float32(more+same+1)
+	factor := float32(1)
+	if age == 1 {
+		factor = 0.75
+	}
+	if l.chance(share * share * factor) {
+		l.turn(p, s, l.b.table.Copy(s, l.b.table.Default(l.b.older[id])), Forms, p)
+	}
+}

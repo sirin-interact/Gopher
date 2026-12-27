@@ -1,0 +1,674 @@
+package blocks
+
+import (
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+const fullPower = 15
+
+// weak returns the power the block at p gives to its neighbour at a side, passing on what a solid block receives.
+func (l *level) weak(p pos, side face) int {
+	s := l.get(p)
+	n := 0
+	if k := l.kind(s); k.power != nil {
+		n = k.power(l, p, s, side)
+	}
+	if n < fullPower && l.b.table.Any(s, registry.Conducts) {
+		n = max(n, l.charge(p))
+	}
+	return n
+}
+
+// strong returns the power that also gets through a solid block at the side.
+func (l *level) strong(p pos, side face) int {
+	s := l.get(p)
+	if k := l.kind(s); k.strong != nil {
+		return k.strong(l, p, s, side)
+	}
+	return 0
+}
+
+// charge returns the strongest power put into a solid block.
+func (l *level) charge(p pos) int {
+	n := 0
+	for side := geom.Down; side <= geom.East && n < fullPower; side++ {
+		n = max(n, l.strong(block.Next(p, side), block.Opposite(side)))
+	}
+	return n
+}
+
+// supply returns the strongest power that arrives at p.
+func (l *level) supply(p pos) int {
+	n := 0
+	for side := geom.Down; side <= geom.East && n < fullPower; side++ {
+		n = max(n, l.weak(block.Next(p, side), block.Opposite(side)))
+	}
+	return n
+}
+
+func (l *level) powered(p pos) bool { return l.supply(p) > 0 }
+
+// current asks the listener about a new power.
+func (l *level) current(p pos, s state, old, now int) int {
+	if l.b.hot&Currents != 0 && old != now {
+		changed := now
+		l.b.env.Listener.Powering(l.place(p, s), old, &changed)
+		now = changed
+	}
+	return min(max(now, 0), fullPower)
+}
+
+func (l *level) currentOn(p pos, s state, on bool) bool {
+	now, old := 0, fullPower
+	if on {
+		now, old = fullPower, 0
+	}
+	return l.current(p, s, old, now) > 0
+}
+
+func always(*level, pos, state, face) int { return fullPower }
+
+// whenPowered gives full power to all sides while the block is on.
+func whenPowered(l *level, _ pos, s state, _ face) int {
+	if l.b.table.Is(s, block.Powered) {
+		return fullPower
+	}
+	return 0
+}
+
+func aroundWithBelow(l *level, p pos, s state) {
+	l.around(p, l.b.table.Block(s), noFace)
+	l.around(block.Next(p, geom.Down), l.b.table.Block(s), noFace)
+}
+
+// --- levers, buttons and plates -------------------------------------------------------------------------------------
+
+func strongMount(l *level, p pos, s state, side face) int {
+	if side == l.mount(s) {
+		return whenPowered(l, p, s, side)
+	}
+	return 0
+}
+
+func (l *level) aroundMount(p pos, s state) {
+	l.around(p, l.b.table.Block(s), noFace)
+	l.around(block.Next(p, l.mount(s)), l.b.table.Block(s), noFace)
+}
+
+func removedMounted(l *level, p pos, s state, moved bool) {
+	if !moved && l.b.table.Is(s, block.Powered) {
+		l.aroundMount(p, s)
+	}
+}
+
+func useLever(l *level, p pos, s state, _ *Click) result {
+	on := l.currentOn(p, s, !l.b.table.Is(s, block.Powered))
+	if on == l.b.table.Is(s, block.Powered) || l.get(p) != s {
+		return refused
+	}
+	s = l.b.table.Put(s, block.Powered, on)
+	l.set(p, s, notify)
+	l.aroundMount(p, s)
+	pitch := float32(0.5)
+	if on {
+		pitch = 0.6
+	}
+	l.sound(p, l.b.sounds.LeverClick, 0.3, pitch, 0)
+	return done
+}
+
+func useButton(l *level, p pos, s state, c *Click) result {
+	if l.b.table.Is(s, block.Powered) {
+		return done
+	}
+	l.press(p, s)
+	return done
+}
+
+func (l *level) press(p pos, s state) {
+	if !l.currentOn(p, s, true) || l.get(p) != s {
+		return
+	}
+	k := l.kind(s)
+	s = l.b.table.Put(s, block.Powered, true)
+	l.set(p, s, notify)
+	l.aroundMount(p, s)
+	l.schedule(p, s, k.delay)
+	l.sound(p, k.wood.buttonOn, 1, 1, 0)
+}
+
+func tickButton(l *level, p pos, s state) {
+	if !l.b.table.Is(s, block.Powered) {
+		return
+	}
+	k := l.kind(s)
+	if k.wood.byArrow && l.arrowIn(p, s) {
+		l.schedule(p, s, k.delay)
+		return
+	}
+	if l.currentOn(p, s, false) {
+		l.schedule(p, s, k.delay)
+		return
+	}
+	s = l.b.table.Put(s, block.Powered, false)
+	l.set(p, s, notify)
+	l.aroundMount(p, s)
+	l.sound(p, k.wood.buttonOff, 1, 1, 0)
+}
+
+func plateStrength(l *level, _ pos, s state) int {
+	if l.b.table.Has(s, block.Power) {
+		return l.b.table.Get(s, block.Power)
+	}
+	return fullPower * l.b.table.Get(s, block.Powered)
+}
+
+func platePower(l *level, p pos, s state, _ face) int { return plateStrength(l, p, s) }
+
+func plateStrong(l *level, p pos, s state, side face) int {
+	if side == geom.Down {
+		return plateStrength(l, p, s)
+	}
+	return 0
+}
+
+func removedPlate(l *level, p pos, s state, moved bool) {
+	if !moved && plateStrength(l, p, s) > 0 {
+		aroundWithBelow(l, p, s)
+	}
+}
+
+func tickPlate(l *level, p pos, s state) {
+	if plateStrength(l, p, s) > 0 {
+		l.weigh(p, s)
+	}
+}
+
+// weigh looks what lies on a plate and sets its power.
+func (l *level) weigh(p pos, s state) {
+	t, k := l.b.table, l.kind(s)
+	weighted := t.Has(s, block.Power)
+	old, now := plateStrength(l, p, s), 0
+	if on := l.loadOn(p, s, weighted || k.wood.everything); on > 0 && weighted {
+		now = int(ceilDiv(min(on, int(k.number))*fullPower, int(k.number)))
+	} else if on > 0 {
+		now = fullPower
+	}
+	now = l.current(p, s, old, now)
+	if l.get(p) != s {
+		return
+	}
+	if now != old {
+		next := t.Put(s, block.Powered, now > 0)
+		if weighted {
+			next = t.With(s, block.Power, now)
+		}
+		l.set(p, next, 0)
+		aroundWithBelow(l, p, s)
+		if now == 0 {
+			l.sound(p, k.wood.plateOff, 1, 1, 0)
+		} else if old == 0 {
+			l.sound(p, k.wood.plateOn, 1, 1, 0)
+		}
+		s = next
+	}
+	if now > 0 {
+		delay := int32(20)
+		if weighted {
+			delay = 10
+		}
+		l.schedule(p, s, delay)
+	}
+}
+
+func ceilDiv(a, b int) int {
+	if b <= 0 {
+		return 0
+	}
+	return (a + b - 1) / b
+}
+
+// --- torches and lamps ----------------------------------------------------------------------------------------------
+
+// foothold returns the side at which a torch is fixed.
+func (l *level) foothold(s state) face {
+	if l.b.table.Has(s, block.Facing) {
+		return block.Opposite(l.b.table.Facing(s))
+	}
+	return geom.Down
+}
+
+func torchPower(l *level, _ pos, s state, side face) int {
+	if l.b.table.Is(s, block.Lit) && side != l.foothold(s) {
+		return fullPower
+	}
+	return 0
+}
+
+func torchStrong(l *level, p pos, s state, side face) int {
+	if side == geom.Up {
+		return torchPower(l, p, s, side)
+	}
+	return 0
+}
+
+// torchFed reports whether the block a torch is fixed at has power.
+func (l *level) torchFed(p pos, s state) bool {
+	side := l.foothold(s)
+	return l.weak(block.Next(p, side), block.Opposite(side)) > 0
+}
+
+func (l *level) aroundAll(p pos, s state) {
+	for side := geom.Down; side <= geom.East; side++ {
+		l.around(block.Next(p, side), l.b.table.Block(s), noFace)
+	}
+}
+
+func placedTorch(l *level, p pos, s, _ state, _ bool) { l.aroundAll(p, s) }
+
+func removedTorch(l *level, p pos, s state, moved bool) {
+	if !moved {
+		l.aroundAll(p, s)
+	}
+}
+
+const torchDelay = 2
+
+func updateTorch(l *level, p pos, s state, _ registry.ID, _ bool) {
+	if l.b.table.Is(s, block.Lit) == l.torchFed(p, s) && !l.world.BlockTicks.Running(p, l.b.table.Block(s)) {
+		l.schedule(p, s, torchDelay)
+	}
+}
+
+type burnout struct {
+	at   pos
+	when int64
+}
+
+const (
+	burnoutTime  = 60
+	burnoutCount = 8
+	burnoutRest  = 160
+)
+
+// burnsOut counts how often a torch went off lately.
+func (l *level) burnsOut(p pos, count bool) bool {
+	for len(l.burnouts) > 0 && l.world.Time-l.burnouts[0].when > burnoutTime {
+		l.burnouts = l.burnouts[1:]
+	}
+	if count {
+		l.burnouts = append(l.burnouts, burnout{p, l.world.Time})
+	}
+	n := 0
+	for _, b := range l.burnouts {
+		if b.at == p {
+			n++
+		}
+	}
+	return n >= burnoutCount
+}
+
+func tickTorch(l *level, p pos, s state) {
+	t := l.b.table
+	fed := l.torchFed(p, s)
+	switch lit := t.Is(s, block.Lit); {
+	case lit && fed:
+		if l.currentOn(p, s, false) || l.get(p) != s {
+			return
+		}
+		l.set(p, t.Put(s, block.Lit, false), notify)
+		if l.burnsOut(p, true) {
+			l.happen(p, "REDSTONE_TORCH_BURNOUT", 0, 0)
+			l.schedule(p, l.get(p), burnoutRest)
+		}
+	case !lit && !fed && !l.burnsOut(p, false):
+		if l.currentOn(p, s, true) && l.get(p) == s {
+			l.set(p, t.Put(s, block.Lit, true), notify)
+		}
+	}
+}
+
+func updateLamp(l *level, p pos, s state, _ registry.ID, _ bool) {
+	lit := l.b.table.Is(s, block.Lit)
+	switch fed := l.powered(p); {
+	case lit && !fed:
+		l.schedule(p, s, 4)
+	case !lit && fed && l.currentOn(p, s, true) && l.get(p) == s:
+		l.set(p, l.b.table.Put(s, block.Lit, true), 0)
+	}
+}
+
+func tickLamp(l *level, p pos, s state) {
+	if l.b.table.Is(s, block.Lit) && !l.powered(p) && !l.currentOn(p, s, false) && l.get(p) == s {
+		l.set(p, l.b.table.Put(s, block.Lit, false), 0)
+	}
+}
+
+func updateBulb(l *level, p pos, s state, _ registry.ID, _ bool) {
+	t := l.b.table
+	fed := l.powered(p)
+	if fed == t.Is(s, block.Powered) {
+		return
+	}
+	next := t.Put(s, block.Powered, fed)
+	if fed {
+		on := !t.Is(s, block.Lit)
+		next = t.Put(next, block.Lit, on)
+		sound := l.b.sounds.BulbOff
+		if on {
+			sound = l.b.sounds.BulbOn
+		}
+		l.sound(p, sound, 1, 1, 0)
+	}
+	l.set(p, next, notify)
+}
+
+func placedBulb(l *level, p pos, s, old state, _ bool) {
+	if l.kind(s) != l.kind(old) {
+		updateBulb(l, p, s, registry.None, false)
+	}
+}
+
+func bulbMeasure(l *level, _ pos, s state) int { return fullPower * l.b.table.Get(s, block.Lit) }
+
+// --- observers ------------------------------------------------------------------------------------------------------
+
+func observerPower(l *level, _ pos, s state, side face) int {
+	if l.b.table.Is(s, block.Powered) && side == block.Opposite(l.b.table.Facing(s)) {
+		return fullPower
+	}
+	return 0
+}
+
+func shapeObserver(l *level, p pos, s state, side face, _ state) state {
+	if side == l.b.table.Facing(s) && !l.b.table.Is(s, block.Powered) && !l.waits(p, s) {
+		l.schedule(p, s, 2)
+	}
+	return s
+}
+
+func tickObserver(l *level, p pos, s state) {
+	on := !l.b.table.Is(s, block.Powered)
+	if l.currentOn(p, s, on) != on || l.get(p) != s {
+		return
+	}
+	next := l.b.table.Put(s, block.Powered, on)
+	l.set(p, next, 0)
+	if on {
+		l.schedule(p, next, 2)
+	}
+	l.aroundBack(p, next)
+}
+
+// aroundBack tells what is behind a block that faces its input.
+func (l *level) aroundBack(p pos, s state) {
+	facing := l.b.table.Facing(s)
+	back := block.Next(p, block.Opposite(facing))
+	l.tell(back, l.b.table.Block(s), p)
+	l.around(back, l.b.table.Block(s), facing)
+}
+
+func placedObserver(l *level, p pos, s, old state, _ bool) {
+	if l.kind(s) != l.kind(old) && l.b.table.Is(s, block.Powered) && !l.waits(p, s) {
+		s = l.b.table.Put(s, block.Powered, false)
+		l.set(p, s, rigid)
+		l.aroundBack(p, s)
+	}
+}
+
+func removedObserver(l *level, p pos, s state, _ bool) {
+	if l.b.table.Is(s, block.Powered) && l.waits(p, s) {
+		l.aroundBack(p, l.b.table.Put(s, block.Powered, false))
+	}
+}
+
+// --- repeaters and comparators --------------------------------------------------------------------------------------
+
+// inputOf returns the power that enters a repeater or comparator from behind.
+func (l *level) inputOf(p pos, s state) int {
+	side := l.b.table.Facing(s)
+	behind := block.Next(p, side)
+	n := l.weak(behind, block.Opposite(side))
+	if there := l.get(behind); n < fullPower && l.kind(there).is(wire) {
+		n = max(n, l.b.table.Get(there, block.Power))
+	}
+	return n
+}
+
+// sideInput returns the power from the left and the right. Repeaters listen only to other repeaters and comparators.
+func (l *level) sideInput(p pos, s state, diodes bool) int {
+	n := 0
+	facing := l.b.table.Facing(s)
+	for _, side := range [2]face{block.Right(facing), block.Left(facing)} {
+		at := block.Next(p, side)
+		there := l.get(at)
+		switch k := l.kind(there); {
+		case k.is(diode):
+			n = max(n, l.strong(at, block.Opposite(side)))
+		case diodes:
+		case k.is(wire):
+			n = max(n, l.b.table.Get(there, block.Power))
+		case k.is(powerBlock):
+			n = fullPower
+		case l.b.table.Any(there, registry.SignalSource):
+			n = max(n, l.strong(at, block.Opposite(side)))
+		}
+	}
+	return n
+}
+
+func (l *level) locked(p pos, s state) bool {
+	return l.b.table.Has(s, block.Locked) && l.sideInput(p, s, true) > 0
+}
+
+// beforeDiode reports whether the output goes into the side or back of another diode, which makes it more urgent.
+func (l *level) beforeDiode(p pos, s state) bool {
+	out := block.Opposite(l.b.table.Facing(s))
+	next := l.get(block.Next(p, out))
+	return l.kind(next).is(diode) && l.b.table.Facing(next) != block.Opposite(out)
+}
+
+func repeaterPower(l *level, p pos, s state, side face) int {
+	if side == block.Opposite(l.b.table.Facing(s)) {
+		return whenPowered(l, p, s, side)
+	}
+	return 0
+}
+
+func shapeRepeater(l *level, p pos, s state, side face, _ state) state {
+	if block.Horizontal(side) && block.AxisOf(side) != block.AxisOf(l.b.table.Facing(s)) {
+		return l.b.table.Put(s, block.Locked, l.locked(p, s))
+	}
+	return s
+}
+
+func updateDiode(l *level, p pos, s state, _ registry.ID, _ bool) {
+	switch {
+	case !onRigid(l, p, s):
+	case l.kind(s).is(comparator):
+		l.checkComparator(p, s)
+	default:
+		l.checkRepeater(p, s)
+	}
+}
+
+func repeaterDelay(l *level, s state) int32 { return int32(2 * l.b.table.Get(s, block.Delay)) }
+
+func (l *level) checkRepeater(p pos, s state) {
+	on := l.b.table.Is(s, block.Powered)
+	if l.locked(p, s) || on == (l.inputOf(p, s) > 0) || l.world.BlockTicks.Running(p, l.b.table.Block(s)) {
+		return
+	}
+	priority := int8(-1)
+	if l.beforeDiode(p, s) {
+		priority = -3
+	} else if on {
+		priority = -2
+	}
+	l.scheduleAs(p, s, repeaterDelay(l, s), priority)
+}
+
+func tickRepeater(l *level, p pos, s state) {
+	if l.locked(p, s) {
+		return
+	}
+	t := l.b.table
+	fed := l.inputOf(p, s) > 0
+	switch on := t.Is(s, block.Powered); {
+	case on && !fed:
+		if !l.currentOn(p, s, false) && l.get(p) == s {
+			l.set(p, t.Put(s, block.Powered, false), 0)
+		}
+	case !on:
+		if !l.currentOn(p, s, true) || l.get(p) != s {
+			return
+		}
+		next := t.Put(s, block.Powered, true)
+		l.set(p, next, 0)
+		if !fed {
+			// A pulse shorter than the delay comes out as long as the delay.
+			l.scheduleAs(p, next, repeaterDelay(l, s), -2)
+		}
+	}
+}
+
+func placedDiode(l *level, p pos, s, old state, _ bool) {
+	l.aroundBack(p, s)
+	if l.kind(s) == l.kind(old) {
+		return
+	}
+	if l.kind(s).is(comparator) {
+		l.checkComparator(p, s)
+	} else if l.inputOf(p, s) > 0 {
+		l.schedule(p, s, 1)
+	}
+}
+
+func removedDiode(l *level, p pos, s state, moved bool) {
+	if !moved {
+		l.aroundBack(p, s)
+	}
+}
+
+func useRepeater(l *level, p pos, s state, c *Click) result {
+	delay := l.b.table.Get(s, block.Delay)%4 + 1
+	l.set(p, l.b.table.With(s, block.Delay, delay), notify)
+	return done
+}
+
+func (l *level) comparatorOutput(p pos) int {
+	if e := l.entity(p); e != nil {
+		if d, ok := e.Data.(*signalData); ok {
+			return int(d.power)
+		}
+	}
+	return 0
+}
+
+func comparatorPower(l *level, p pos, s state, side face) int {
+	if l.b.table.Is(s, block.Powered) && side == block.Opposite(l.b.table.Facing(s)) {
+		return l.comparatorOutput(p)
+	}
+	return 0
+}
+
+// measuredInput is the input of a comparator: how full a container is counts instead of power, also through a block.
+func (l *level) measuredInput(p pos, s state) int {
+	t := l.b.table
+	n := l.inputOf(p, s)
+	side := t.Facing(s)
+	at := block.Next(p, side)
+	there := l.get(at)
+	if k := l.kind(there); k.measure != nil {
+		return k.measure(l, at, there)
+	}
+	if n < fullPower && t.Any(there, registry.Conducts) {
+		at = block.Next(at, side)
+		there = l.get(at)
+		if k := l.kind(there); k.measure != nil {
+			n = k.measure(l, at, there)
+		}
+	}
+	return n
+}
+
+func (l *level) comparatorResult(p pos, s state) int {
+	in := l.measuredInput(p, s)
+	if in == 0 {
+		return 0
+	}
+	beside := l.sideInput(p, s, false)
+	switch {
+	case beside > in:
+		return 0
+	case l.b.table.Get(s, block.Mode) == block.Subtract:
+		return in - beside
+	}
+	return in
+}
+
+const comparatorDelay = 2
+
+func (l *level) comparatorOn(p pos, s state) bool {
+	in := l.measuredInput(p, s)
+	if in == 0 {
+		return false
+	}
+	beside := l.sideInput(p, s, false)
+	return in > beside || in == beside && l.b.table.Get(s, block.Mode) == block.Compare
+}
+
+func (l *level) checkComparator(p pos, s state) {
+	if l.world.BlockTicks.Running(p, l.b.table.Block(s)) {
+		return
+	}
+	if l.comparatorResult(p, s) == l.comparatorOutput(p) && l.b.table.Is(s, block.Powered) == l.comparatorOn(p, s) {
+		return
+	}
+	priority := int8(0)
+	if l.beforeDiode(p, s) {
+		priority = -1
+	}
+	l.scheduleAs(p, s, comparatorDelay, priority)
+}
+
+func tickComparator(l *level, p pos, s state) {
+	e := l.entity(p)
+	if e == nil {
+		return
+	}
+	d, ok := e.Data.(*signalData)
+	if !ok {
+		return
+	}
+	old, now := int(d.power), l.current(p, s, int(d.power), l.comparatorResult(p, s))
+	if l.get(p) != s {
+		return
+	}
+	d.power = int32(now)
+	if old == now && l.b.table.Get(s, block.Mode) != block.Compare {
+		return
+	}
+	if on := l.comparatorOn(p, s); on != l.b.table.Is(s, block.Powered) {
+		s = l.b.table.Put(s, block.Powered, on)
+		l.set(p, s, 0)
+	}
+	l.aroundBack(p, s)
+}
+
+func useComparator(l *level, p pos, s state, c *Click) result {
+	mode := 1 - l.b.table.Get(s, block.Mode)
+	pitch := float32(0.5)
+	if mode == block.Subtract {
+		pitch = 0.55
+	}
+	l.sound(p, l.b.sounds.ComparatorClick, 0.3, pitch, 0)
+	s = l.b.table.With(s, block.Mode, mode)
+	l.set(p, s, 0)
+	if l.get(p) == s {
+		tickComparator(l, p, s)
+	}
+	return done
+}

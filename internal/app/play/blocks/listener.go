@@ -1,0 +1,138 @@
+package blocks
+
+import (
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// Place is a block in a level.
+type Place struct {
+	Level *tick.Level
+	Pos   geom.BlockPos
+	State registry.State
+}
+
+// Listener is told what is about to happen and forbids it by returning false. It may change what it is given by pointer,
+// and the world.
+type Listener interface {
+	// Wants returns the frequent events to report. It is asked once per tick.
+	Wants() Frequent
+	// Updating is asked before a block reacts to a change at from.
+	Updating(at Place, from geom.BlockPos) bool
+	// Powering may change the new current of a block.
+	Powering(at Place, old int, now *int)
+
+	Damaging(p Player, at Place, side geom.Face, instant *bool) bool
+	Breaking(p Player, b *Break) bool
+	// Placing is asked when the new block is in the world already. against is the block that was clicked.
+	Placing(p Player, at Place, old registry.State, against geom.BlockPos, off bool) bool
+	// Using is asked for every click on a block. It says whether the block and the item may react.
+	Using(p Player, at Place, c *Click) (block, item bool)
+	Filling(p Player, at Place, side geom.Face, take bool, off bool) bool
+	Writing(p Player, at Place, front bool, lines *[4]string) bool
+
+	// Becoming is asked before a block turns into another one by itself. from is where the change comes from.
+	Becoming(at Place, to registry.State, why Reason, from geom.BlockPos) bool
+	Flowing(at Place, to geom.BlockPos, side geom.Face) bool
+	Decaying(at Place) bool
+	Burning(at Place, from geom.BlockPos) bool
+	Igniting(at Place, why Spark, by *entity.Entity, from geom.BlockPos) bool
+	// Growing is asked before a feature replaces several blocks. by is nil without bone meal.
+	Growing(at Place, changes *[]Change, by Player) bool
+	Fertilizing(p Player, at Place, changes *[]Change) bool
+
+	// Moving is asked before a piston moves blocks.
+	Moving(at Place, way geom.Face, extend bool, blocks []geom.BlockPos) bool
+	Exploding(b *Blast) bool
+	Priming(e *entity.Entity, radius *float32, fire *bool) bool
+	// Touching is asked before an entity changes a block, such as a falling block that lands.
+	Touching(e *entity.Entity, at Place, to registry.State) bool
+	// Triggering is asked before an entity makes a block react, such as a pressure plate.
+	Triggering(e *entity.Entity, at Place) bool
+	Dispensing(at Place, s *item.Stack, speed *geom.Vec3) bool
+	// Transferring is asked before a hopper or dropper moves one item. pull tells which of the two is at work.
+	Transferring(from, to Place, s item.Stack, pull bool) bool
+	// Collecting is asked before a hopper takes an item from the ground.
+	Collecting(at Place, dropped *entity.Entity) bool
+}
+
+// Frequent is a set of events that are too frequent to report them to nobody.
+type Frequent uint8
+
+const (
+	Updates Frequent = 1 << iota
+	Currents
+)
+
+// Reason says how a block turns into another one.
+type Reason uint8
+
+const (
+	Fades Reason = iota
+	Forms
+	Grows
+	Spreads
+	Dries
+)
+
+// Spark says what lit a fire, in the order of the plugin API.
+type Spark uint8
+
+const (
+	ByLava Spark = iota
+	ByFlint
+	BySpread
+	ByLightning
+	ByFireball
+	ByCrystal
+	ByExplosion
+	ByArrow
+)
+
+// Break is a block a player is about to destroy.
+type Break struct {
+	Place
+	Experience int32
+	Drops      bool
+}
+
+// Blast is what an explosion is about to do.
+type Blast struct {
+	Level  *tick.Level
+	At     geom.Vec3
+	Source *entity.Entity // nil when a block exploded
+	Block  registry.State // of the block that exploded
+	Blocks []geom.BlockPos
+	Yield  float32 // share of the blocks that drop something
+}
+
+// Quiet is a listener that lets everything happen.
+type Quiet struct{}
+
+func (Quiet) Wants() Frequent                                                 { return 0 }
+func (Quiet) Updating(Place, geom.BlockPos) bool                              { return true }
+func (Quiet) Powering(Place, int, *int)                                       {}
+func (Quiet) Damaging(Player, Place, geom.Face, *bool) bool                   { return true }
+func (Quiet) Breaking(Player, *Break) bool                                    { return true }
+func (Quiet) Placing(Player, Place, registry.State, geom.BlockPos, bool) bool { return true }
+func (Quiet) Using(Player, Place, *Click) (bool, bool)                        { return true, true }
+func (Quiet) Filling(Player, Place, geom.Face, bool, bool) bool               { return true }
+func (Quiet) Writing(Player, Place, bool, *[4]string) bool                    { return true }
+func (Quiet) Becoming(Place, registry.State, Reason, geom.BlockPos) bool      { return true }
+func (Quiet) Flowing(Place, geom.BlockPos, geom.Face) bool                    { return true }
+func (Quiet) Decaying(Place) bool                                             { return true }
+func (Quiet) Burning(Place, geom.BlockPos) bool                               { return true }
+func (Quiet) Igniting(Place, Spark, *entity.Entity, geom.BlockPos) bool       { return true }
+func (Quiet) Growing(Place, *[]Change, Player) bool                           { return true }
+func (Quiet) Fertilizing(Player, Place, *[]Change) bool                       { return true }
+func (Quiet) Moving(Place, geom.Face, bool, []geom.BlockPos) bool             { return true }
+func (Quiet) Exploding(*Blast) bool                                           { return true }
+func (Quiet) Priming(*entity.Entity, *float32, *bool) bool                    { return true }
+func (Quiet) Touching(*entity.Entity, Place, registry.State) bool             { return true }
+func (Quiet) Triggering(*entity.Entity, Place) bool                           { return true }
+func (Quiet) Transferring(Place, Place, item.Stack, bool) bool                { return true }
+func (Quiet) Collecting(Place, *entity.Entity) bool                           { return true }
+func (Quiet) Dispensing(Place, *item.Stack, *geom.Vec3) bool                  { return true }

@@ -1,0 +1,290 @@
+package blocks
+
+import (
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+func TestSandFalls(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(0, 8, 0), "stone")
+	for y := int32(9); y < 12; y++ {
+		s.put(p3(0, y, 0), "sand")
+	}
+	s.put(p3(0, 8, 0), "air")
+	s.run(2)
+	s.expect(p3(0, 9, 0), "air")
+	s.run(60)
+	for y := int32(1); y <= 3; y++ {
+		s.expect(p3(0, y, 0), "sand")
+	}
+	s.expect(p3(0, 4, 0), "air")
+	if len(s.crowd.store.list) != 0 || len(s.l.bodies) != 0 {
+		t.Errorf("%d entities are left", len(s.crowd.store.list))
+	}
+	// On a torch it breaks.
+	s.put(p3(5, 1, 5), "torch")
+	s.put(p3(5, 4, 5), "gravel")
+	s.run(40)
+	s.expect(p3(5, 1, 5), "torch")
+	s.expect(p3(5, 2, 5), "air")
+	if s.crowd.dropped["gravel"] != 1 {
+		t.Errorf("dropped %v", s.crowd.dropped)
+	}
+}
+
+func TestAnvilHurtsAndConcreteHardens(t *testing.T) {
+	s := newScene(t).floor()
+	cow := s.crowd.add("cow", geom.Vec3{X: 0.5, Y: 1, Z: 0.5})
+	s.put(p3(0, 9, 0), "anvil")
+	s.run(60)
+	if s.crowd.hurt["minecraft:falling_anvil"] < 8 || cow.Removed != entity.Alive {
+		t.Errorf("the anvil hurt with %v", s.crowd.hurt)
+	}
+	s.put(p3(3, 1, 3), "water")
+	s.put(p3(3, 6, 3), "white_concrete_powder")
+	s.run(40)
+	s.expect(p3(3, 1, 3), "white_concrete")
+	s.put(p3(8, 1, 8), "white_concrete_powder")
+	s.put(p3(9, 1, 8), "water")
+	s.expect(p3(8, 1, 8), "white_concrete")
+}
+
+func TestTntExplodesAfterFourSeconds(t *testing.T) {
+	s := newScene(t).floor()
+	s.fill(p3(-10, -10, -10), p3(10, 0, 10), "dirt")
+	s.put(p3(0, 1, 0), "tnt")
+	s.put(p3(0, 1, 3), "tnt")
+	s.put(p3(1, 1, 0), "redstone_block")
+	s.expect(p3(0, 1, 0), "air")
+	if len(s.l.bodies) != 1 {
+		t.Fatalf("%d lit blocks of TNT", len(s.l.bodies))
+	}
+	s.run(79)
+	if s.crowd.blasts != 0 {
+		t.Fatal("too early")
+	}
+	s.run(1)
+	if s.crowd.blasts != 1 {
+		t.Fatal("too late")
+	}
+	s.expect(p3(0, 0, 0), "air")
+	s.expect(p3(0, 1, 3), "air")
+	s.expect(p3(0, -8, 0), "dirt")
+	s.run(35)
+	if s.crowd.blasts != 2 {
+		t.Errorf("%d explosions, want 2", s.crowd.blasts)
+	}
+	lost := 0
+	for x := int32(-10); x <= 10; x++ {
+		for y := int32(-10); y <= 0; y++ {
+			for z := int32(-10); z <= 10; z++ {
+				if s.l.air(p3(x, y, z)) {
+					lost++
+				}
+			}
+		}
+	}
+	if lost < 60 || lost > 400 {
+		t.Errorf("the craters have %d blocks", lost)
+	}
+}
+
+func TestExplosionAndToughBlocks(t *testing.T) {
+	s := newScene(t)
+	s.fill(p3(-4, 0, -4), p3(4, 8, 4), "obsidian")
+	s.fill(p3(-3, 1, -3), p3(3, 7, 3), "air")
+	s.fill(p3(-3, 1, -3), p3(3, 1, 3), "water")
+	if !s.b.Explode(s.l.Level, Explosion{At: geom.Vec3{X: 0.5, Y: 4, Z: 0.5}, Power: 6}) {
+		t.Fatal("nothing exploded")
+	}
+	for x := int32(-4); x <= 4; x++ {
+		for z := int32(-4); z <= 4; z++ {
+			s.expect(p3(x, 0, z), "obsidian")
+		}
+	}
+	s.expect(p3(0, 1, 0), "water")
+	cow := s.crowd.add("cow", geom.Vec3{X: 2.5, Y: 2, Z: 0.5})
+	s.b.Explode(s.l.Level, Explosion{At: geom.Vec3{X: 0.5, Y: 2, Z: 0.5}, Power: 2, Spares: true})
+	hurt := s.crowd.hurt["minecraft:explosion"]
+	if hurt <= 0 || cow.Body.Vel.X <= 0 {
+		t.Errorf("the cow lost %v and flies with %v", hurt, cow.Body.Vel)
+	}
+	// Behind a wall nothing happens.
+	s.fill(p3(1, 1, -3), p3(1, 7, 3), "stone")
+	s.crowd.hurt = nil
+	s.b.Explode(s.l.Level, Explosion{At: geom.Vec3{X: -0.5, Y: 2, Z: 0.5}, Power: 2, Spares: true})
+	if hurt := s.crowd.hurt["minecraft:explosion"]; hurt > 1 {
+		t.Errorf("the cow lost %v behind a wall", hurt)
+	}
+}
+
+type watcher struct {
+	Quiet
+	blast *Blast
+}
+
+func (w *watcher) Exploding(b *Blast) bool {
+	b.Blocks = b.Blocks[:0]
+	w.blast = b
+	return true
+}
+
+func TestListenerSavesBlocks(t *testing.T) {
+	w := &watcher{}
+	s := newScene(t, func(e *Env) { e.Listener = w }).floor()
+	s.b.Explode(s.l.Level, Explosion{At: geom.Vec3{X: 0.5, Y: 1.5, Z: 0.5}, Power: 4, Decay: true})
+	if w.blast == nil || w.blast.Yield != 0.25 {
+		t.Fatalf("the listener saw %+v", w.blast)
+	}
+	s.expect(p3(0, 0, 0), "stone")
+}
+
+func TestFire(t *testing.T) {
+	s := newScene(t).floor()
+	p := s.player()
+	p.stand(0.5, 1, 0.5, 0, 0)
+	p.hold("flint_and_steel", 1)
+	p.click(p3(2, 0, 2), geom.Up)
+	s.expect(p3(2, 1, 2), "fire")
+	s.run(400)
+	s.expect(p3(2, 1, 2), "air")
+	s.fill(p3(-10, 1, -10), p3(-5, 6, -5), "oak_planks")
+	s.put(p3(-4, 1, -7), "fire")
+	left := func() (n int) {
+		for x := int32(-10); x <= -5; x++ {
+			for y := int32(1); y <= 6; y++ {
+				for z := int32(-10); z <= -5; z++ {
+					if s.name(p3(x, y, z)) == "oak_planks" {
+						n++
+					}
+				}
+			}
+		}
+		return n
+	}
+	s.until(20000, "a burned house", func() bool { return left() < 40 })
+	s.put(p3(5, 0, 5), "netherrack")
+	s.put(p3(5, 1, 5), "fire")
+	s.run(3000)
+	s.expect(p3(5, 1, 5), "fire")
+	s.put(p3(5, 0, 5), "soul_sand")
+	s.put(p3(5, 1, 5), "fire")
+	s.expect(p3(5, 1, 5), "soul_fire")
+}
+
+func TestFireStaysWhenTheRuleForbidsSpreading(t *testing.T) {
+	s := newScene(t).floor()
+	s.rules["minecraft:fire_spread_radius_around_player"] = 0
+	s.fill(p3(-10, 1, -10), p3(-5, 6, -5), "oak_planks")
+	s.put(p3(-4, 1, -7), "fire")
+	s.run(4000)
+	s.expect(p3(-4, 1, -7), "fire")
+	s.expect(p3(-5, 1, -7), "oak_planks")
+}
+
+func TestPortal(t *testing.T) {
+	s := newScene(t).floor()
+	s.fill(p3(0, 1, 0), p3(3, 5, 0), "obsidian")
+	s.fill(p3(1, 2, 0), p3(2, 4, 0), "air")
+	p := s.player()
+	p.stand(1.5, 2, 2.5, north, 0)
+	p.hold("flint_and_steel", 1)
+	p.click(p3(1, 1, 0), geom.Up)
+	for x := int32(1); x <= 2; x++ {
+		for y := int32(2); y <= 4; y++ {
+			s.expect(p3(x, y, 0), "nether_portal[axis=x]")
+		}
+	}
+	s.put(p3(0, 3, 0), "air")
+	s.expect(p3(1, 2, 0), "air")
+	s.expect(p3(2, 4, 0), "air")
+	// A frame with a hole does not light.
+	p.click(p3(1, 1, 0), geom.Up)
+	s.expect(p3(1, 2, 0), "fire")
+}
+
+func TestEndPortal(t *testing.T) {
+	s := newScene(t).floor()
+	p := s.player()
+	p.creative = true
+	p.hold("ender_eye", 1)
+	p.stand(1.5, 1, 1.5, 0, 0)
+	for i := int32(0); i < 3; i++ {
+		s.put(p3(i, 1, -1), "end_portal_frame[facing=south,eye=true]")
+		s.put(p3(i, 1, 3), "end_portal_frame[facing=north,eye=true]")
+		s.put(p3(-1, 1, i), "end_portal_frame[facing=east,eye=true]")
+		s.put(p3(3, 1, i), "end_portal_frame[facing=west]")
+	}
+	p.click(p3(3, 1, 0), geom.Up)
+	p.click(p3(3, 1, 1), geom.Up)
+	s.expect(p3(1, 1, 1), "air")
+	p.click(p3(3, 1, 2), geom.Up)
+	for x := int32(0); x < 3; x++ {
+		for z := int32(0); z < 3; z++ {
+			s.expect(p3(x, 1, z), "end_portal")
+		}
+	}
+}
+
+func TestBedsExplodeInTheNether(t *testing.T) {
+	s := sceneOf(t, newScene(t).data, "minecraft:the_nether").floor()
+	p := s.player()
+	s.raw(p3(2, 1, 0), "white_bed[part=foot,facing=south]")
+	s.raw(p3(2, 1, 1), "white_bed[part=head,facing=south]")
+	p.click(p3(2, 1, 0), geom.Up)
+	if s.crowd.blasts != 1 || len(p.slept) != 0 {
+		t.Errorf("%d explosions", s.crowd.blasts)
+	}
+	s.put(p3(5, 1, 5), "respawn_anchor[charges=1]")
+	p.stand(4.5, 1, 4.5, 0, 0)
+	p.click(p3(5, 1, 5), geom.Up)
+	if p.home != p3(5, 1, 5) {
+		t.Errorf("home is %v", p.home)
+	}
+}
+
+func TestLongChainsAreCut(t *testing.T) {
+	r := &endless{}
+	s := newScene(t, func(e *Env) { e.Listener, e.Chained = r, 5000 }).floor()
+	r.scene = s
+	s.b.hot = Updates
+	s.put(p3(0, 1, 0), "stone")
+	if r.calls == 0 || r.calls > 5000 {
+		t.Errorf("the listener was called %d times", r.calls)
+	}
+	if s.l.updates.count != 0 || len(s.l.updates.stack) != 0 || len(s.l.updates.fresh) != 0 {
+		t.Error("the queue is not empty")
+	}
+	// The next change works as always.
+	r.scene = nil
+	s.put(p3(0, 1, 0), "redstone_block")
+	s.put(p3(1, 1, 0), "redstone_lamp")
+	s.put(p3(5, 1, 0), "redstone_lamp")
+	s.put(p3(6, 1, 0), "redstone_block")
+	s.expect(p3(5, 1, 0), "redstone_lamp[lit=true]")
+}
+
+// endless changes a block again and again whenever it hears about a change.
+type endless struct {
+	Quiet
+	scene *scene
+	calls int
+}
+
+func (*endless) Wants() Frequent { return Updates }
+
+func (e *endless) Updating(at Place, _ geom.BlockPos) bool {
+	if e.scene != nil {
+		e.calls++
+		to := registry.State(e.scene.state("dirt"))
+		if e.calls%2 == 0 {
+			to = e.scene.state("sand")
+		}
+		e.scene.b.Set(at.Level, p3(0, 5, 0), to, true)
+	}
+	return true
+}

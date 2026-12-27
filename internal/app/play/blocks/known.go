@@ -1,0 +1,165 @@
+package blocks
+
+import (
+	"errors"
+	"reflect"
+	"strings"
+
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// known holds what the rules refer to by name. What a version lacks is air or None.
+type known struct {
+	water, lava, fire, soulFire, portal, endPortal, bubbles   state
+	stone, cobblestone, basalt, obsidian, netherrack          state
+	soulSoil, blueIce, dripstone, honey, slime                state
+	ice, snow, wetSponge, sponge, flower, cake, carved, melon state
+	mover, pistonHead                                         state
+	cauldron, waterCauldron, lavaCauldron, snowyPot           state
+	pistonEntity                                              registry.ID
+
+	flint, fireCharge, boneMeal, eye, shears, glowstone              registry.ID
+	bucket, waterBucket, lavaBucket, snowBucket, bottle, honeyBottle registry.ID
+
+	falling, primed registry.ID
+
+	biomes []climate
+}
+
+type climate struct {
+	rain   bool
+	humid  bool // fire has a hard time
+	warmth float32
+}
+
+func (k *known) climate(biome registry.ID) (rain bool, warmth float32) {
+	if biome < 0 || int(biome) >= len(k.biomes) {
+		return false, 1
+	}
+	return k.biomes[biome].rain, k.biomes[biome].warmth
+}
+
+func (k *known) wet(biome registry.ID) bool {
+	return biome >= 0 && int(biome) < len(k.biomes) && k.biomes[biome].humid
+}
+
+func (b *Blocks) findKnown() error {
+	k := &b.known
+	for name, at := range map[key.Key]*state{
+		"water": &k.water, "lava": &k.lava, "fire": &k.fire, "soul_fire": &k.soulFire, "nether_portal": &k.portal,
+		"stone": &k.stone, "cobblestone": &k.cobblestone, "basalt": &k.basalt, "obsidian": &k.obsidian,
+		"ice": &k.ice, "snow": &k.snow, "wet_sponge": &k.wetSponge, "sponge": &k.sponge,
+		"moving_piston": &k.mover, "piston_head": &k.pistonHead,
+		"bubble_column": &k.bubbles, "netherrack": &k.netherrack, "cake": &k.cake, "melon": &k.melon, "carved_pumpkin": &k.carved, "end_portal": &k.endPortal, "dripstone_block": &k.dripstone, "cactus_flower": &k.flower,
+		"soul_soil": &k.soulSoil, "blue_ice": &k.blueIce, "honey_block": &k.honey, "slime_block": &k.slime,
+		"cauldron": &k.cauldron, "water_cauldron": &k.waterCauldron, "lava_cauldron": &k.lavaCauldron, "powder_snow_cauldron": &k.snowyPot,
+	} {
+		*at, _ = b.table.Find(key.MC(string(name)))
+	}
+	if k.water == block.Air || k.lava == block.Air {
+		return errors.New("no water or no lava")
+	}
+	for name, at := range map[string]*registry.ID{
+		"flint_and_steel": &k.flint, "fire_charge": &k.fireCharge, "bone_meal": &k.boneMeal, "ender_eye": &k.eye, "bucket": &k.bucket,
+		"water_bucket": &k.waterBucket, "lava_bucket": &k.lavaBucket, "powder_snow_bucket": &k.snowBucket, "glass_bottle": &k.bottle,
+		"honey_bottle": &k.honeyBottle, "glowstone": &k.glowstone, "shears": &k.shears,
+	} {
+		*at = b.data.ID("minecraft:item", key.MC(name))
+	}
+	k.falling, k.primed = b.data.ID("minecraft:entity_type", "minecraft:falling_block"), b.data.ID("minecraft:entity_type", "minecraft:tnt")
+	k.pistonEntity = b.data.ID("minecraft:block_entity_type", "minecraft:piston")
+	if biomes := b.data.Reg["minecraft:worldgen/biome"]; biomes != nil {
+		k.biomes = make([]climate, len(biomes.Values))
+		for i, values := range biomes.Values {
+			if values == nil {
+				continue
+			}
+			k.biomes[i].rain, _ = values.Bool("has_precipitation")
+			warmth, _ := values.Float64("temperature")
+			k.biomes[i].warmth = float32(warmth)
+			attributes, _ := values.Compound("attributes")
+			if attributes != nil {
+				k.biomes[i].humid, _ = attributes.Bool("minecraft:gameplay/increased_fire_burnout")
+			}
+		}
+	}
+	return nil
+}
+
+// tags are the groups of blocks that rules ask for.
+type tags struct {
+	Leaves, WoodenFences, CampfireSmoke, KeepsFarmland, GrowsCrops, StopsLeafDecay, SoulBase, WallPost, FluidDams block.Set
+	ShadyMushrooms, NoSnow, SnowAnyway, BubblesDown, BubblesUp, NoHopperBlock, StopsLavaFire, Sand, Ice           block.Set
+}
+
+// tagSources names the tag of every group, and what stands for it in versions without the tag: other tags with #, classes
+// with @ and blocks.
+var tagSources = map[string][]string{
+	"Leaves":        {"leaves"},
+	"WoodenFences":  {"wooden_fences"},
+	"CampfireSmoke": {"", "hay_block"},
+
+	"KeepsFarmland":  {"maintains_farmland"},
+	"GrowsCrops":     {"grows_crops", "@FarmlandBlock"},
+	"StopsLeafDecay": {"prevents_nearby_leaf_decay", "#logs"},
+	"SoulBase":       {"soul_fire_base_blocks"},
+	"WallPost":       {"wall_post_override"},
+	"FluidDams":      {"blocks_fluid_flow", "!solid", "@DoorBlock", "@WeatheringCopperDoorBlock", "#all_signs", "@LadderBlock", "@SugarCaneBlock", "@BubbleColumnBlock", "#portals"},
+	"ShadyMushrooms": {"overrides_mushroom_light_requirement", "#mushroom_grow_block"},
+	"NoSnow":         {"cannot_support_snow_layer", "#snow_layer_cannot_survive_on"},
+	"SnowAnyway":     {"support_override_snow_layer", "#snow_layer_can_survive_on"},
+	"BubblesDown":    {"enables_bubble_column_drag_down", "@MagmaBlock"},
+	"BubblesUp":      {"enables_bubble_column_push_up", "@SoulSandBlock"},
+	"NoHopperBlock":  {"does_not_block_hoppers"},
+	"StopsLavaFire":  {"blocks_lava_fire_spread", "!solid"},
+	"Sand":           {"sand"},
+	"Ice":            {"ice"},
+}
+
+func (b *Blocks) findTags() {
+	groups := reflect.ValueOf(&b.tags).Elem()
+	for i := range groups.NumField() {
+		name := groups.Type().Field(i).Name
+		groups.Field(i).Set(reflect.ValueOf(b.group(tagSources[name][0], tagSources[name][1:]...)))
+	}
+}
+
+// group returns the blocks with a tag, or those of the substitutes when the version lacks it.
+func (b *Blocks) group(tag string, substitutes ...string) block.Set {
+	if set, ok := b.table.Tag(key.MC(tag)); ok || len(substitutes) == 0 {
+		return set
+	}
+	set := b.table.NewSet()
+	include := func(more block.Set) {
+		for i := range set {
+			set[i] |= more[i]
+		}
+	}
+	for _, name := range substitutes {
+		switch rest := name[1:]; name[0] {
+		case '#':
+			more, _ := b.table.Tag(key.MC(rest))
+			include(more)
+		case '@':
+			include(b.table.Class(strings.Split(rest, "/")...))
+		case '!':
+			for i := range b.data.Blocks {
+				if b.table.Any(b.data.Blocks[i].Default, registry.Solid) {
+					set.Add(registry.ID(i))
+				}
+			}
+		default:
+			if s, ok := b.table.Find(key.MC(name)); ok {
+				set.Add(b.table.Block(s))
+			}
+		}
+	}
+	return set
+}
+
+// is reports whether a state belongs to the block of another state that may be missing in this version.
+func (b *Blocks) is(s, other state) bool {
+	return other != block.Air && b.table.Block(s) == b.table.Block(other)
+}

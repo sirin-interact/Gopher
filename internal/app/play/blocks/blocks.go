@@ -1,0 +1,295 @@
+// Package blocks runs what blocks do: placing, breaking, using, spreading, falling, redstone, fluids and explosions.
+//
+// Behaviour is chosen by the class of a block. All methods belong to the tick goroutine unless they say otherwise. A
+// listener may change the world during a call, so callers read blocks again afterwards.
+package blocks
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+type (
+	pos   = geom.BlockPos
+	face  = geom.Face
+	state = registry.State
+	being = *entity.Entity
+)
+
+// Env is what the package needs from the rest of the server.
+type Env struct {
+	Data     *registry.Data
+	Items    Items
+	Rules    Rules
+	Sky      Sky
+	Audience Audience
+	Beings   Beings
+	Spoils   Spoils   // nil when blocks never leave anything behind
+	Flora    Flora    // nil when saplings and mushrooms never become big
+	Goods    Goods    // nil when containers stay empty
+	Listener Listener // nil when nobody listens
+	Log      Logger
+	// Active tells in which loaded chunks blocks tick. Nil stands for all of them. Workers call it too.
+	Active func(*tick.Level, geom.ChunkPos) bool
+	// Chained is the longest chain of neighbour updates one change may start. Negative means no limit.
+	Chained int
+	Seed    uint64
+}
+
+type Logger interface {
+	Warnf(format string, args ...any)
+	Errorf(format string, args ...any)
+}
+
+type Rules interface {
+	Rule(l *tick.Level, name key.Key) int32
+	Difficulty(*tick.Level) uint8 // 0 is peaceful, 3 is hard
+}
+
+// Sky knows weather and time.
+type Sky interface {
+	Raining(*tick.Level) bool
+	Thundering(*tick.Level) bool
+	DayTime(*tick.Level) int64
+	// Darkness is what night and weather take away from the light of the sky, 0 to 11.
+	Darkness(*tick.Level) uint8
+}
+
+// Audience sends messages to players. A message is only valid during the call. The publisher implements it.
+type Audience interface {
+	Nearby(l *tick.Level, at geom.Vec3, radius float64, except entity.ID, m out.Message)
+	Chunk(l *tick.Level, at geom.ChunkPos, m out.Message)
+}
+
+// Beings does to entities what blocks cause.
+type Beings interface {
+	Describe(*entity.Entity) Being
+	// Spawn makes a new entity of a kind with its own logic. It returns nil when that failed.
+	Spawn(l *tick.Level, kind registry.ID, at, speed geom.Vec3, logic any) *entity.Entity
+	// Hatch lets an animal or monster appear.
+	Hatch(l *tick.Level, kind key.Key, at geom.Vec3)
+	Remove(l *tick.Level, e *entity.Entity)
+	// Pop drops an item somewhere inside of a block.
+	Pop(l *tick.Level, p geom.BlockPos, s item.Stack)
+	// Throw makes an item that flies.
+	Throw(l *tick.Level, at, speed geom.Vec3, s item.Stack)
+	// Award leaves experience.
+	Award(l *tick.Level, at geom.Vec3, points int32)
+
+	// Hurt takes the name of a damage type. by is nil when no being is to blame.
+	Hurt(e *entity.Entity, damage key.Key, amount float32, by *entity.Entity)
+	Ignite(e *entity.Entity, ticks int32)
+	// Douse puts out the flames of an entity, and reports false when there were none.
+	Douse(*entity.Entity) bool
+	Wither(e *entity.Entity, ticks int32)
+
+	// Move moves an entity by its speed, stopped by blocks. It reports whether it stands on something.
+	Move(l *tick.Level, e *entity.Entity) (grounded bool)
+	// Push adds to the speed of an entity.
+	Push(e *entity.Entity, v geom.Vec3)
+	// Fling gives an entity a speed of one block per tick in a direction.
+	Fling(e *entity.Entity, way geom.Face)
+	// Shove moves an entity against its will, as far as blocks let it.
+	Shove(e *entity.Entity, way geom.Vec3)
+
+	// Stack returns what a dropped item is, and the empty stack for all other entities.
+	Stack(*entity.Entity) item.Stack
+	// SetStack changes a dropped item, which goes away with the empty stack.
+	SetStack(l *tick.Level, e *entity.Entity, s item.Stack)
+	// Dispense does what dispensers do with entities: shooting, dressing, shearing, spawning. It returns what is left of
+	// the stack, and false when this kind has nothing to do here.
+	Dispense(at Place, way geom.Face, kind string, s item.Stack, how *registry.Dispense) (item.Stack, bool)
+
+	PlayerNear(l *tick.Level, at geom.Vec3, distance float64) bool
+	// Blasted shows an explosion to the players near. pushed holds what it did to the speed of everybody.
+	Blasted(l *tick.Level, m *out.Explosion, pushed map[entity.ID]geom.Vec3)
+}
+
+// Being is what blocks have to know about an entity.
+type Being struct {
+	Box      geom.AABB
+	Eyes     float64 // height above its feet
+	Fallen   float64 // blocks since it last stood
+	Living   bool
+	Sneaking bool
+	Burning  bool
+	InTheWay bool    // no block may be put where it is
+	Weighs   bool    // presses plates and strings
+	BlastOff bool    // explosions do nothing to it
+	Firm     float64 // share of the push of an explosion it resists
+}
+
+// Items answers questions about stacks.
+type Items interface {
+	StackSize(item.Stack) int32
+	// Tool returns how a stack digs.
+	Tool(item.Stack) Tool
+	// Wear returns what is left of a tool that was used, after its enchantments had their say.
+	Wear(s item.Stack, points int32) item.Stack
+	// Bottled returns a bottle of water, and IsWater recognises one.
+	Bottled() item.Stack
+	IsWater(item.Stack) bool
+	// Imprint copies what a stack carries for the block entity it becomes, such as a name or the content of a shulker box.
+	Imprint(s item.Stack, to *world.BlockEntity)
+	// Washed returns a dyed thing without its color, and reports false for everything else.
+	Washed(item.Stack) (item.Stack, bool)
+}
+
+// Spoils decides what broken blocks leave behind.
+type Spoils interface {
+	Drops(l *tick.Level, dst []item.Stack, b *Broken) []item.Stack
+	// Roll uses another table than the one of the block.
+	Roll(l *tick.Level, dst []item.Stack, table key.Key, b *Broken) []item.Stack
+	// Experience returns what is left of the experience in a block when it is broken with a tool.
+	Experience(tool item.Stack, points int32) int32
+}
+
+// Broken is a block that was destroyed.
+type Broken struct {
+	Pos    geom.BlockPos
+	State  registry.State
+	Entity *world.BlockEntity // nil without one
+	Tool   item.Stack
+	By     *entity.Entity // nil when nobody did it
+	Blast  float32        // radius of the explosion, 0 without one
+}
+
+// Flora grows features of the terrain, such as trees.
+type Flora interface {
+	// Grow plans a feature and returns the changed blocks. It fails when there is no room.
+	Grow(l *tick.Level, feature key.Key, at geom.BlockPos, r *rand.Rand) ([]Change, bool)
+}
+
+// Change is one block of a bigger change.
+type Change struct {
+	Pos   geom.BlockPos
+	State registry.State
+}
+
+// Blocks is the state of the package.
+type Blocks struct {
+	env    Env
+	data   *registry.Data
+	table  *block.Table
+	kinds  []kind // by block
+	tags   tags
+	known  known
+	sounds sounds
+	levels []*level // by level index
+	rand   *rand.Rand
+
+	hanging              []registry.ID // by item: the block for walls
+	candleCakes          []state       // by the block of the candle
+	potted               []state       // by the block of the plant
+	emptyPot             state
+	buds                 [4]state // of amethyst, the smallest first
+	meadow               []state  // flowers that sprout from bone meal
+	older                []registry.ID
+	agedness             []uint8 // of copper, 1 for new, 0 for everything else
+	vegetation           block.Set
+	snow                 block.Set
+	small, large         registry.ID // particles of explosions
+	arrows, carts, boats []bool      // by entity type
+
+	diggers  map[entity.ID]*digger
+	turn     []entity.ID // buffer
+	picks    [][]pick    // random ticks found by each worker
+	picked   []pick      // all of them, in order
+	hot      Frequent    // events somebody waits for
+	messages messages
+	drops    []item.Stack // buffer
+	reached  []uint64     // buffer
+}
+
+func New(env Env) (*Blocks, error) {
+	table, err := block.New(env.Data)
+	if err != nil {
+		return nil, err
+	}
+	b := &Blocks{
+		env: env, data: env.Data, table: table, diggers: map[entity.ID]*digger{},
+		rand: rand.New(rand.NewPCG(env.Seed, 0)),
+	}
+	if env.Listener == nil {
+		b.env.Listener = Quiet{}
+	}
+	if err := b.findKnown(); err != nil {
+		return nil, fmt.Errorf("blocks of version %s: %w", env.Data.Version.Name, err)
+	}
+	b.findTags()
+	b.findSounds()
+	b.learnKinds()
+	return b, nil
+}
+
+// AddLevel makes blocks of l live. The engine must know the level already.
+func (b *Blocks) AddLevel(l *tick.Level, w *world.World) {
+	lvl := &level{Level: l, b: b, world: w}
+	lvl.ticks, lvl.tickBlock, lvl.tickFluid = lvl.active, lvl.runBlock, lvl.runFluid
+	lvl.learn()
+	for len(b.levels) <= int(l.Index) {
+		b.levels = append(b.levels, nil)
+	}
+	b.levels[l.Index] = lvl
+}
+
+func (b *Blocks) of(l *tick.Level) *level { return b.levels[l.Index] }
+
+// Install adds the systems of the package to the engine, which has the given number of workers.
+func (b *Blocks) Install(e *tick.Engine, workers int) {
+	b.picks = make([][]pick, workers)
+	e.AddSerial(system{"listeners", func(*tick.Tick) { b.hot = b.env.Listener.Wants() }})
+	e.AddSerial(system{"block ticks", b.runBlockTicks})
+	e.AddSerial(system{"fluid ticks", b.runFluidTicks})
+	e.AddSerial(system{"digging", b.advanceDigging})
+	e.AddParallel(tick.RandomTicks, randomTicks{b})
+	e.AddCommit(tick.RandomTicks, system{"random ticks", b.runRandomTicks})
+	e.AddCommit(tick.BlockEvents, system{"block events", b.runBlockEvents})
+	e.AddCommit(tick.Entities, system{"falling blocks", b.runBodies})
+	e.AddCommit(tick.BlockEntities, system{"block entities", b.runBlockEntities})
+}
+
+type system struct {
+	name string
+	run  func(*tick.Tick)
+}
+
+func (s system) Name() string     { return s.name }
+func (s system) Run(t *tick.Tick) { s.run(t) }
+
+func (b *Blocks) active(l *tick.Level, p geom.ChunkPos) bool {
+	return b.env.Active == nil || b.env.Active(l, p)
+}
+
+// each calls f with every level the package knows.
+func (b *Blocks) each(f func(*level)) {
+	for _, l := range b.levels {
+		if l != nil {
+			f(l)
+		}
+	}
+}
+
+// Attach reads the block entities of a chunk that was just loaded.
+func (b *Blocks) Attach(l *tick.Level, c *world.Column) {
+	lvl := b.of(l)
+	places := make([]uint32, 0, len(c.Entities))
+	for at := range c.Entities {
+		places = append(places, at)
+	}
+	slices.Sort(places)
+	for _, at := range places {
+		lvl.adopt(c.Entities[at])
+	}
+}

@@ -1,0 +1,265 @@
+package blocks
+
+import (
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+)
+
+func farm(t *testing.T) *scene {
+	s := newScene(t)
+	s.random = true
+	s.fill(p3(-12, 0, -12), p3(12, 0, 12), "dirt")
+	return s
+}
+
+func TestFarm(t *testing.T) {
+	s := farm(t)
+	s.fill(p3(-4, 0, -4), p3(4, 0, 4), "farmland")
+	s.raw(p3(0, 0, 0), "water")
+	for x := int32(-4); x <= 4; x += 2 {
+		s.fill(p3(x, 1, -4), p3(x, 1, 4), "wheat")
+	}
+	s.raw(p3(0, 1, 0), "air")
+	ripe := func() (n int) {
+		for x := int32(-4); x <= 4; x += 2 {
+			for z := int32(-4); z <= 4; z++ {
+				if s.name(p3(x, 1, z)) == "wheat" && fullyGrown(s.l, p3(x, 1, z), s.l.get(p3(x, 1, z))) {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	// Seven steps of about 25 minutes each in random ticks: most of the field is ripe after a day and a half.
+	s.until(60000, "a ripe field", func() bool { return ripe() >= 40 })
+	s.expect(p3(4, 0, 4), "farmland[moisture=7]")
+	s.expect(p3(1, 0, 1), "farmland[moisture=7]")
+}
+
+func TestDrySoilTurnsToDirt(t *testing.T) {
+	s := farm(t)
+	at := p3(0, 0, 0)
+	s.put(at, "farmland[moisture=2]")
+	s.until(60000, "dirt", func() bool { return s.name(at) == "dirt" })
+	s.put(at, "farmland")
+	s.put(p3(0, 1, 0), "stone")
+	s.run(1)
+	s.expect(at, "dirt")
+	s.put(p3(0, 1, 0), "air")
+	s.put(at, "farmland")
+	cow := s.crowd.add("cow", geom.Vec3{X: 0.5, Y: 1, Z: 0.5})
+	s.b.Land(s.l.Level, at, cow, 0.4)
+	s.expect(at, "farmland")
+	s.b.Land(s.l.Level, at, cow, 2)
+	s.expect(at, "dirt")
+}
+
+func TestCropsNeedLightAndSoil(t *testing.T) {
+	s := farm(t)
+	s.put(p3(0, 0, 0), "farmland[moisture=7]")
+	s.put(p3(0, 1, 0), "wheat")
+	s.sky.dark = 11
+	s.run(4000)
+	s.expect(p3(0, 1, 0), "wheat[age=0]")
+	s.put(p3(0, 0, 0), "stone")
+	s.expect(p3(0, 1, 0), "air")
+}
+
+func TestMelonsBearFruit(t *testing.T) {
+	s := farm(t)
+	s.put(p3(0, 0, 0), "farmland[moisture=7]")
+	s.fill(p3(3, 0, -3), p3(3, 0, 3), "ice")
+	s.raw(p3(3, 0, 0), "water")
+	at := p3(0, 1, 0)
+	s.put(at, "melon_stem")
+	s.until(400000, "a melon", func() bool { return s.name(at) == "attached_melon_stem" })
+	side := s.b.table.Facing(s.l.get(at))
+	s.expect(block.Next(at, side), "melon")
+	s.put(block.Next(at, side), "air")
+	s.expect(at, "melon_stem[age=7]")
+}
+
+func TestTallPlants(t *testing.T) {
+	s := farm(t)
+	s.put(p3(0, 0, 1), "water")
+	s.put(p3(0, 1, 0), "sugar_cane")
+	s.put(p3(5, -1, 5), "stone")
+	s.put(p3(5, 0, 5), "sand")
+	s.put(p3(5, 1, 5), "cactus")
+	s.put(p3(9, 1, 9), "bamboo_sapling")
+	s.until(200000, "cane, cactus and bamboo", func() bool {
+		return s.name(p3(0, 3, 0)) == "sugar_cane" && s.name(p3(5, 2, 5)) == "cactus" && s.name(p3(9, 10, 9)) == "bamboo"
+	})
+	s.expect(p3(0, 4, 0), "air")
+	s.expect(p3(9, 1, 9), "bamboo")
+	s.put(p3(0, 1, 0), "air")
+	s.run(3)
+	s.expect(p3(0, 3, 0), "air")
+	s.put(p3(6, 1, 5), "stone")
+	s.run(3)
+	s.expect(p3(5, 1, 5), "air")
+	s.expect(p3(5, 2, 5), "air")
+	s.put(p3(9, 1, 9), "air")
+	s.run(20)
+	s.expect(p3(9, 10, 9), "air")
+}
+
+func TestKelpAndSeagrass(t *testing.T) {
+	s := farm(t)
+	s.fill(p3(0, 1, 0), p3(0, 10, 0), "water")
+	s.put(p3(0, 1, 0), "kelp")
+	s.until(60000, "kelp", func() bool { return s.name(p3(0, 4, 0)) == "kelp" })
+	s.expect(p3(0, 1, 0), "kelp_plant")
+	s.l.destroy(p3(0, 2, 0), true)
+	s.run(5)
+	s.expect(p3(0, 1, 0), "kelp")
+	s.expect(p3(0, 4, 0), "water")
+}
+
+func TestGrassSpreadsAndDies(t *testing.T) {
+	s := farm(t)
+	s.put(p3(0, 0, 0), "grass_block")
+	s.put(p3(3, 1, 0), "stone")
+	s.until(60000, "grass around", func() bool { return s.name(p3(2, 0, 0)) == "grass_block" && s.name(p3(0, 0, 3)) == "grass_block" })
+	s.run(5000)
+	s.expect(p3(3, 0, 0), "dirt")
+	s.put(p3(0, 1, 0), "stone")
+	s.until(60000, "dead grass", func() bool { return s.name(p3(0, 0, 0)) == "dirt" })
+}
+
+func TestLeavesDecay(t *testing.T) {
+	s := farm(t)
+	s.put(p3(0, 1, 0), "oak_log")
+	for x := int32(1); x <= 8; x++ {
+		s.put(p3(x, 1, 0), "oak_leaves")
+	}
+	s.run(10)
+	for x := int32(1); x <= 8; x++ {
+		if d := s.b.table.Get(s.l.get(p3(x, 1, 0)), block.Distance); d != int(min(x, 7)) {
+			t.Errorf("leaves %d blocks from the log have distance %d", x, d)
+		}
+	}
+	s.until(60000, "the far leaves gone", func() bool { return s.name(p3(7, 1, 0)) == "air" && s.name(p3(8, 1, 0)) == "air" })
+	s.expect(p3(6, 1, 0), "oak_leaves")
+	s.put(p3(0, 1, 0), "air")
+	s.until(60000, "all leaves gone", func() bool { return s.name(p3(1, 1, 0)) == "air" })
+}
+
+func TestIceAndSnow(t *testing.T) {
+	s := farm(t)
+	c := s.l.world.Column(geom.ChunkPos{})
+	for x := int32(0); x < 16; x++ {
+		for z := int32(0); z < 16; z++ {
+			for y := int32(-16); y < 80; y++ {
+				c.SetBiome(x, y, z, 1)
+			}
+		}
+	}
+	s.put(p3(5, 0, 5), "water")
+	s.sky.rain = true
+	s.until(60000, "ice and snow", func() bool { return s.name(p3(5, 0, 5)) == "ice" && s.name(p3(2, 1, 2)) == "snow" })
+	s.expect(p3(-3, 1, -3), "air")
+	s.put(p3(2, 0, 2), "air")
+	s.expect(p3(2, 1, 2), "air")
+}
+
+func TestCopperGetsOlder(t *testing.T) {
+	s := farm(t)
+	if s.b.agedness[s.b.table.Block(s.state("copper_block"))] != 1 || s.b.agedness[s.b.table.Block(s.state("oxidized_copper"))] != 4 {
+		t.Fatal("the ages of copper are not known")
+	}
+	at := p3(0, 1, 0)
+	s.put(at, "copper_block")
+	s.until(400000, "exposed copper", func() bool { return s.name(at) == "exposed_copper" })
+	p := s.player()
+	p.stand(1.5, 1, 1.5, 0, 0)
+	p.hold("iron_axe", 1)
+	p.click(at, geom.Up)
+	s.expect(at, "copper_block")
+}
+
+func TestCoralDies(t *testing.T) {
+	s := farm(t)
+	s.put(p3(0, 1, 0), "tube_coral[waterlogged=false]")
+	s.run(110)
+	s.expect(p3(0, 1, 0), "dead_tube_coral")
+	s.put(p3(3, 1, 0), "tube_coral[waterlogged=true]")
+	s.run(110)
+	s.expect(p3(3, 1, 0), "tube_coral")
+}
+
+func TestBoneMeal(t *testing.T) {
+	s := farm(t)
+	p := s.player()
+	p.stand(1.5, 1, 1.5, 0, 0)
+	s.put(p3(0, 0, 0), "farmland")
+	s.put(p3(0, 1, 0), "wheat")
+	p.hold("bone_meal", 64)
+	for range 10 {
+		p.click(p3(0, 1, 0), geom.Up)
+	}
+	s.expect(p3(0, 1, 0), "wheat[age=7]")
+	used := 64 - p.hands[0].Count
+	if used < 2 || used > 4 {
+		t.Errorf("%d pieces were used", used)
+	}
+	s.fill(p3(-8, 0, -8), p3(8, 0, 8), "grass_block")
+	s.raw(p3(0, 1, 0), "air")
+	p.click(p3(2, 0, 2), geom.Up)
+	sprouts := 0
+	for x := int32(-8); x <= 8; x++ {
+		for z := int32(-8); z <= 8; z++ {
+			if !s.l.air(p3(x, 1, z)) {
+				sprouts++
+			}
+		}
+	}
+	if sprouts < 10 {
+		t.Errorf("%d plants sprouted", sprouts)
+	}
+}
+
+func TestDripstone(t *testing.T) {
+	s := newScene(t)
+	s.put(p3(0, 10, 0), "stone")
+	for y := int32(9); y >= 7; y-- {
+		s.put(p3(0, y, 0), "pointed_dripstone[vertical_direction=down]")
+	}
+	s.expect(p3(0, 9, 0), "pointed_dripstone[thickness=base]")
+	s.expect(p3(0, 8, 0), "pointed_dripstone[thickness=frustum]")
+	s.expect(p3(0, 7, 0), "pointed_dripstone[thickness=tip]")
+	s.fill(p3(-2, 0, -2), p3(2, 0, 2), "stone")
+	s.put(p3(0, 10, 0), "air")
+	s.run(60)
+	s.expect(p3(0, 9, 0), "air")
+	s.expect(p3(0, 7, 0), "air")
+}
+
+func TestWorkersSkipOnlyWhatDoesNothing(t *testing.T) {
+	// The same world with and without the shortcut of the workers has to end the same way.
+	run := func(skip bool) string {
+		s := farm(t)
+		if !skip {
+			for i := range s.b.kinds {
+				s.b.kinds[i].idle = nil
+			}
+		}
+		s.put(p3(0, 0, 0), "grass_block")
+		s.fill(p3(4, 0, 4), p3(6, 0, 6), "farmland")
+		s.fill(p3(4, 1, 4), p3(6, 1, 6), "wheat[age=6]")
+		s.fill(p3(-6, 1, -6), p3(-4, 1, -4), "oak_leaves[distance=7]")
+		s.run(3000)
+		var all string
+		for x := int32(-12); x <= 12; x++ {
+			for z := int32(-12); z <= 12; z++ {
+				all += s.name(p3(x, 0, z)) + s.name(p3(x, 1, z))
+			}
+		}
+		return all
+	}
+	if run(true) != run(false) {
+		t.Error("the shortcut changes the world")
+	}
+}

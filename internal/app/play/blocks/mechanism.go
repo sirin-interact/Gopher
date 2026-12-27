@@ -1,0 +1,606 @@
+package blocks
+
+import (
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+// --- doors, trapdoors and gates -------------------------------------------------------------------------------------
+
+func (l *level) creak(p pos, id registry.ID, except being) {
+	if except != nil {
+		l.sound(p, id, 1, l.b.rand.Float32()*0.1+0.9, except.ID)
+		return
+	}
+	l.sound(p, id, 1, l.b.rand.Float32()*0.1+0.9, 0)
+}
+
+func (l *level) doorSound(p pos, s state, open bool, by being) {
+	w := &l.kind(s).wood
+	id := w.doorClose
+	switch k := l.kind(s); {
+	case k.is(trapdoor) && open:
+		id = w.trapOpen
+	case k.is(trapdoor):
+		id = w.trapClose
+	case k.is(gate) && open:
+		id = w.gateOpen
+	case k.is(gate):
+		id = w.gateClose
+	case open:
+		id = w.doorOpen
+	}
+	l.creak(p, id, by)
+}
+
+func useDoor(l *level, p pos, s state, c *Click) result {
+	t := l.b.table
+	if !l.kind(s).wood.byHand && !l.kind(s).is(gate) {
+		return passed
+	}
+	open := !t.Is(s, block.Open)
+	if l.kind(s).is(gate) && open {
+		// A gate swings away from whoever opens it.
+		if ahead := block.Looking(c.By.Body().Body.Rot.Yaw); t.Facing(s) == block.Opposite(ahead) {
+			s = t.Turn(s, ahead)
+		}
+	}
+	l.set(p, t.Put(s, block.Open, open), notify)
+	l.soak(p, s)
+	l.doorSound(p, s, open, c.By.Body())
+	return done
+}
+
+// soak lets the water inside of a block flow again after its shape changed.
+func (l *level) soak(p pos, s state) {
+	if l.b.table.Is(s, block.Waterlogged) {
+		l.wake(p, s)
+	}
+}
+
+func updateDoor(l *level, p pos, s state, source registry.ID, _ bool) {
+	t := l.b.table
+	other := block.Next(p, geom.Up)
+	if t.Get(s, block.Half) == block.Upper {
+		other = block.Next(p, geom.Down)
+	}
+	on := l.powered(p) || l.powered(other)
+	if source == t.Block(s) || on == t.Is(s, block.Powered) {
+		return
+	}
+	if on = l.currentOn(p, s, on); l.get(p) != s || on == t.Is(s, block.Powered) {
+		return
+	}
+	if on != t.Is(s, block.Open) {
+		l.doorSound(p, s, on, nil)
+	}
+	l.set(p, t.Put(t.Put(s, block.Powered, on), block.Open, on), 0)
+}
+
+func updateHatch(l *level, p pos, s state, _ registry.ID, _ bool) {
+	t := l.b.table
+	on := l.powered(p)
+	if on == t.Is(s, block.Powered) {
+		return
+	}
+	if on = l.currentOn(p, s, on); l.get(p) != s || on == t.Is(s, block.Powered) {
+		return
+	}
+	next := t.Put(s, block.Powered, on)
+	if on != t.Is(s, block.Open) {
+		next = t.Put(next, block.Open, on)
+		l.doorSound(p, s, on, nil)
+	}
+	l.set(p, next, 0)
+	l.soak(p, next)
+}
+
+// --- rails ----------------------------------------------------------------------------------------------------------
+
+// railEnds returns the two places a rail leads to, seen from its own place.
+func railEnds(shape int) [2]geom.BlockPos {
+	switch shape {
+	case block.RailEastWest:
+		return [2]pos{{X: -1}, {X: 1}}
+	case block.RailUpEast:
+		return [2]pos{{X: -1}, {X: 1, Y: 1}}
+	case block.RailUpWest:
+		return [2]pos{{X: -1, Y: 1}, {X: 1}}
+	case block.RailUpNorth:
+		return [2]pos{{Y: 1, Z: -1}, {Z: 1}}
+	case block.RailUpSouth:
+		return [2]pos{{Z: -1}, {Y: 1, Z: 1}}
+	case block.RailSouthEast:
+		return [2]pos{{X: 1}, {Z: 1}}
+	case block.RailSouthWest:
+		return [2]pos{{X: -1}, {Z: 1}}
+	case block.RailNorthWest:
+		return [2]pos{{X: -1}, {Z: -1}}
+	case block.RailNorthEast:
+		return [2]pos{{X: 1}, {Z: -1}}
+	}
+	return [2]pos{{Z: -1}, {Z: 1}}
+}
+
+// railAt finds a rail at a place, or one step above or below it.
+func (l *level) railAt(p pos) (pos, state, bool) {
+	for _, dy := range [3]int32{0, 1, -1} {
+		at := block.Add(p, 0, dy, 0)
+		if s := l.get(at); l.kind(s).is(rail) {
+			return at, s, true
+		}
+	}
+	return p, block.Air, false
+}
+
+// leadsTo reports whether the rail at p has an end at the column of to.
+func (l *level) leadsTo(p pos, s state, to pos) bool {
+	for _, e := range railEnds(l.b.table.Get(s, block.Shape)) {
+		if p.X+e.X == to.X && p.Z+e.Z == to.Z {
+			return true
+		}
+	}
+	return false
+}
+
+// railTies returns the rails a rail is really connected with, in both directions.
+func (l *level) railTies(p pos, s state) (ties []pos) {
+	for _, e := range railEnds(l.b.table.Get(s, block.Shape)) {
+		at, other, ok := l.railAt(block.Add(p, e.X, e.Y, e.Z))
+		if ok && l.leadsTo(at, other, p) {
+			ties = append(ties, at)
+		}
+	}
+	return ties
+}
+
+// connectable reports whether the rail at the side of p goes to it or still has a free end.
+func (l *level) connectable(p pos, side face) bool {
+	at, s, ok := l.railAt(block.Next(p, side))
+	return ok && (l.leadsTo(at, s, p) || len(l.railTies(at, s)) < 2)
+}
+
+// layRail chooses the form of a rail from the rails around it, and lets those turn to it.
+func (l *level) layRail(p pos, s state, fresh bool) state {
+	t := l.b.table
+	bends := !l.kind(s).is(straightRail)
+	north, south, west, east := l.connectable(p, geom.North), l.connectable(p, geom.South), l.connectable(p, geom.West), l.connectable(p, geom.East)
+	old := t.Get(s, block.Shape)
+	shape := -1
+	ns, ew := north || south, west || east
+	switch {
+	case ns && !ew:
+		shape = block.RailNorthSouth
+	case ew && !ns:
+		shape = block.RailEastWest
+	}
+	if bends && ns && ew {
+		// With several choices the power decides, so that switches work.
+		curves := [4]int{-1, -1, -1, -1}
+		if south && east {
+			curves[0] = block.RailSouthEast
+		}
+		if south && west {
+			curves[1] = block.RailSouthWest
+		}
+		if north && east {
+			curves[2] = block.RailNorthEast
+		}
+		if north && west {
+			curves[3] = block.RailNorthWest
+		}
+		order := [4]int{0, 1, 2, 3}
+		if l.powered(p) {
+			order = [4]int{3, 2, 1, 0}
+		}
+		for _, i := range order {
+			if shape < 0 {
+				shape = curves[i]
+			}
+		}
+	}
+	if shape < 0 {
+		shape = old
+		if shape > block.RailUpSouth && !bends {
+			shape = block.RailNorthSouth
+		}
+	}
+	shape = l.climb(p, shape)
+	next := t.With(s, block.Shape, shape)
+	if next != s || fresh {
+		l.set(p, next, notify)
+		for _, e := range railEnds(shape) {
+			at, other, ok := l.railAt(block.Add(p, e.X, e.Y, e.Z))
+			if ok && (l.leadsTo(at, other, p) || len(l.railTies(at, other)) < 2) {
+				l.bendTo(at, other, p)
+			}
+		}
+	}
+	return l.get(p)
+}
+
+// climb lets a straight rail go up to a rail one step higher.
+func (l *level) climb(p pos, shape int) int {
+	isRail := func(side face) bool { return l.kind(l.get(block.Next(block.Next(p, side), geom.Up))).is(rail) }
+	switch shape {
+	case block.RailNorthSouth, block.RailUpNorth, block.RailUpSouth:
+		shape = block.RailNorthSouth
+		if isRail(geom.North) {
+			shape = block.RailUpNorth
+		}
+		if isRail(geom.South) {
+			shape = block.RailUpSouth
+		}
+	case block.RailEastWest, block.RailUpEast, block.RailUpWest:
+		shape = block.RailEastWest
+		if isRail(geom.East) {
+			shape = block.RailUpEast
+		}
+		if isRail(geom.West) {
+			shape = block.RailUpWest
+		}
+	}
+	return shape
+}
+
+// bendTo turns a rail with a free end to a new rail at to, and keeps the connection it has.
+func (l *level) bendTo(p pos, s state, to pos) {
+	var goes [6]bool
+	for _, tie := range append(l.railTies(p, s), to) {
+		for _, side := range block.Sides {
+			if at := block.Next(p, side); at.X == tie.X && at.Z == tie.Z {
+				goes[side] = true
+			}
+		}
+	}
+	bends := !l.kind(s).is(straightRail)
+	shape := block.RailNorthSouth
+	switch {
+	case bends && goes[geom.South] && goes[geom.East] && !goes[geom.North] && !goes[geom.West]:
+		shape = block.RailSouthEast
+	case bends && goes[geom.South] && goes[geom.West] && !goes[geom.North] && !goes[geom.East]:
+		shape = block.RailSouthWest
+	case bends && goes[geom.North] && goes[geom.West] && !goes[geom.South] && !goes[geom.East]:
+		shape = block.RailNorthWest
+	case bends && goes[geom.North] && goes[geom.East] && !goes[geom.South] && !goes[geom.West]:
+		shape = block.RailNorthEast
+	case (goes[geom.West] || goes[geom.East]) && !goes[geom.North] && !goes[geom.South]:
+		shape = block.RailEastWest
+	}
+	l.set(p, l.b.table.With(s, block.Shape, l.climb(p, shape)), notify)
+}
+
+func placedRail(l *level, p pos, s, old state, _ bool) {
+	if l.kind(old) == l.kind(s) {
+		return
+	}
+	s = l.layRail(p, s, true)
+	if l.kind(s).is(straightRail) && l.kind(s).is(rail) {
+		l.tell(p, l.b.table.Block(s), p)
+	}
+}
+
+func removedRail(l *level, p pos, s state, moved bool) {
+	if moved {
+		return
+	}
+	id := l.b.table.Block(s)
+	if shape := l.b.table.Get(s, block.Shape); shape >= block.RailUpEast && shape <= block.RailUpSouth {
+		l.around(block.Next(p, geom.Up), id, noFace)
+	}
+	if l.kind(s).is(straightRail) {
+		l.around(p, id, noFace)
+		l.around(block.Next(p, geom.Down), id, noFace)
+	}
+}
+
+func (l *level) railHeld(p pos, s state) bool {
+	if !l.holds(p, geom.Down, block.Rigid) {
+		return false
+	}
+	var side face
+	switch l.b.table.Get(s, block.Shape) {
+	case block.RailUpEast:
+		side = geom.East
+	case block.RailUpWest:
+		side = geom.West
+	case block.RailUpNorth:
+		side = geom.North
+	case block.RailUpSouth:
+		side = geom.South
+	default:
+		return true
+	}
+	return l.holds(block.Next(p, side), geom.Down, block.Rigid) || l.b.table.Sturdy(l.get(block.Next(p, side)), geom.Up, block.Rigid)
+}
+
+func updateRail(l *level, p pos, s state, source registry.ID, moved bool) {
+	if !l.railHeld(p, s) {
+		if !moved {
+			l.spoil(&Broken{Pos: p, State: s})
+		}
+		l.remove(p, notify)
+		return
+	}
+	switch k := l.kind(s); {
+	case k.runs != nil:
+		k.runs(l, p, s)
+	case source != registry.None && l.b.table.Any(l.b.table.Default(source), registry.SignalSource):
+		// A switch turns when exactly three rails meet.
+		n := 0
+		for _, side := range block.Sides {
+			if l.connectable(p, side) {
+				n++
+			}
+		}
+		if n == 3 {
+			l.layRail(p, s, false)
+		}
+	}
+}
+
+const boostReach = 8
+
+// runPoweredRail switches a powered or activator rail by itself or through the rails it is connected with.
+func runPoweredRail(l *level, p pos, s state) {
+	t := l.b.table
+	on := l.powered(p) || l.boosted(p, s, true, 0) || l.boosted(p, s, false, 0)
+	if on == t.Is(s, block.Powered) {
+		return
+	}
+	if on = l.currentOn(p, s, on); l.get(p) != s || on == t.Is(s, block.Powered) {
+		return
+	}
+	l.set(p, t.Put(s, block.Powered, on), notify)
+	l.around(block.Next(p, geom.Down), t.Block(s), noFace)
+	if shape := t.Get(s, block.Shape); shape >= block.RailUpEast && shape <= block.RailUpSouth {
+		l.around(block.Next(p, geom.Up), t.Block(s), noFace)
+	}
+}
+
+// boosted follows a line of powered rails in one direction until it finds a power source.
+func (l *level) boosted(p pos, s state, forward bool, steps int) bool {
+	if steps >= boostReach {
+		return false
+	}
+	shape := l.b.table.Get(s, block.Shape)
+	ends := railEnds(shape)
+	e := ends[0]
+	if forward {
+		e = ends[1]
+	}
+	at := block.Add(p, e.X, e.Y, e.Z)
+	axis := block.AxisZ
+	if shape == block.RailEastWest || shape == block.RailUpEast || shape == block.RailUpWest {
+		axis = block.AxisX
+	}
+	if l.boostedFrom(at, s, axis, forward, steps) {
+		return true
+	}
+	return e.Y == 0 && l.boostedFrom(block.Next(at, geom.Down), s, axis, forward, steps)
+}
+
+func (l *level) boostedFrom(at pos, s state, axis int, forward bool, steps int) bool {
+	t := l.b.table
+	other := l.get(at)
+	if l.kind(other) != l.kind(s) {
+		return false
+	}
+	shape := t.Get(other, block.Shape)
+	across := axis == block.AxisX != (shape == block.RailEastWest || shape == block.RailUpEast || shape == block.RailUpWest)
+	return !across && t.Is(other, block.Powered) && (l.powered(at) || l.boosted(at, other, forward, steps+1))
+}
+
+func railStrong(l *level, p pos, s state, side face) int {
+	if side == geom.Down {
+		return whenPowered(l, p, s, side)
+	}
+	return 0
+}
+
+// tickDetector looks whether a cart is still on the rail.
+func tickDetector(l *level, p pos, s state) {
+	if l.b.table.Is(s, block.Powered) {
+		l.detect(p, s)
+	}
+}
+
+func insideDetector(l *level, p pos, s state, _ being) {
+	if !l.b.table.Is(s, block.Powered) {
+		l.detect(p, s)
+	}
+}
+
+func (l *level) detect(p pos, s state) {
+	t := l.b.table
+	was, on := t.Is(s, block.Powered), l.cartsOn(p)
+	if on != was {
+		if on = l.currentOn(p, s, on); l.get(p) != s {
+			return
+		}
+	}
+	if on != was {
+		s = t.Put(s, block.Powered, on)
+		l.set(p, s, notify)
+		aroundWithBelow(l, p, s)
+		for _, tie := range l.railTies(p, s) {
+			l.tell(tie, t.Block(s), p)
+		}
+	}
+	if on {
+		l.schedule(p, s, 20)
+	}
+	l.measured(p, t.Block(s))
+}
+
+// --- things that answer to power ------------------------------------------------------------------------------------
+
+func updateNote(l *level, p pos, s state, _ registry.ID, _ bool) {
+	on := l.powered(p)
+	if on == l.b.table.Is(s, block.Powered) {
+		return
+	}
+	if on {
+		l.playNote(p, s)
+	}
+	l.set(p, l.b.table.Put(s, block.Powered, on), notify)
+}
+
+// playNote sounds unless something lies on the note block.
+func (l *level) playNote(p pos, s state) {
+	if up := l.get(block.Next(p, geom.Up)); l.kind(up).is(skull) || l.b.table.Any(up, registry.Air) {
+		l.announce(p, s, 0, 0)
+	}
+}
+
+func useNote(l *level, p pos, s state, _ *Click) result {
+	s = l.b.table.With(s, block.Note, (l.b.table.Get(s, block.Note)+1)%25)
+	l.set(p, s, notify)
+	l.playNote(p, s)
+	return done
+}
+
+func attackNote(l *level, p pos, s state, _ Player) { l.playNote(p, s) }
+
+func ringBell(l *level, p pos, s state, side face) {
+	l.announce(p, s, 1, uint8(side))
+	l.sound(p, l.b.sounds.BellUse, 2, 1, 0)
+}
+
+func updateBell(l *level, p pos, s state, _ registry.ID, _ bool) {
+	on := l.powered(p)
+	if on == l.b.table.Is(s, block.Powered) {
+		return
+	}
+	if on {
+		ringBell(l, p, s, l.b.table.Facing(s))
+	}
+	l.set(p, l.b.table.Put(s, block.Powered, on), notify)
+}
+
+func useBell(l *level, p pos, s state, c *Click) result {
+	if !l.bellHit(s, c.Side, c.Cursor.Y) {
+		return passed
+	}
+	ringBell(l, p, s, c.Side)
+	return done
+}
+
+// bellHit reports whether the bell itself was hit, not what carries it.
+func (l *level) bellHit(s state, side face, y float64) bool {
+	if !block.Horizontal(side) || y > 0.8124 {
+		return false
+	}
+	along := block.AxisOf(side) == block.AxisOf(l.b.table.Facing(s))
+	switch l.b.table.Get(s, block.Attachment) {
+	case block.BellFloor:
+		return along
+	case block.BellCeiling:
+		return true
+	}
+	return !along
+}
+
+func targetPower(l *level, _ pos, s state, _ face) int { return l.b.table.Get(s, block.Power) }
+
+func struckTarget(l *level, p pos, s state, by being, side face, at geom.Vec3) {
+	if l.b.table.Is(s, block.Power) || l.waits(p, s) {
+		return
+	}
+	// The closer to the middle, the stronger.
+	x, y, z := frac(at.X)-0.5, frac(at.Y)-0.5, frac(at.Z)-0.5
+	off := 0.0
+	switch block.AxisOf(side) {
+	case block.AxisX:
+		off = max(abs(y), abs(z))
+	case block.AxisY:
+		off = max(abs(x), abs(z))
+	default:
+		off = max(abs(x), abs(y))
+	}
+	power := max(1, ceil(15*min(max((0.5-off)/0.5, 0), 1)))
+	delay := int32(8)
+	if l.isArrow(by) {
+		delay = 20
+	}
+	l.set(p, l.b.table.With(s, block.Power, power), notify)
+	l.schedule(p, s, delay)
+}
+
+func tickTarget(l *level, p pos, s state) {
+	if l.b.table.Is(s, block.Power) {
+		l.set(p, l.b.table.With(s, block.Power, 0), notify)
+	}
+}
+
+func tickRod(l *level, p pos, s state) {
+	if l.b.table.Is(s, block.Powered) {
+		s = l.b.table.Put(s, block.Powered, false)
+		l.set(p, s, notify)
+		l.around(block.Next(p, block.Opposite(l.b.table.Facing(s))), l.b.table.Block(s), noFace)
+	}
+}
+
+func rodStrong(l *level, p pos, s state, side face) int {
+	if side == block.Opposite(l.b.table.Facing(s)) {
+		return whenPowered(l, p, s, side)
+	}
+	return 0
+}
+
+// StrikeRod gives power to a lightning rod that was hit.
+func (b *Blocks) StrikeRod(at Place) {
+	l := b.of(at.Level)
+	if s := l.get(at.Pos); b.table.Has(s, block.Powered) && b.table.Has(s, block.Facing) {
+		s = b.table.Put(s, block.Powered, true)
+		l.set(at.Pos, s, notify)
+		l.around(block.Next(at.Pos, block.Opposite(b.table.Facing(s))), b.table.Block(s), noFace)
+		l.schedule(at.Pos, s, 8)
+		l.happen(at.Pos, "PARTICLES_ELECTRIC_SPARK", int32(block.AxisOf(b.table.Facing(s))), 0)
+	}
+}
+
+func useDaylight(l *level, p pos, s state, c *Click) result {
+	if !c.By.Builds(p, s) {
+		return passed
+	}
+	s = l.b.table.Put(s, block.Inverted, !l.b.table.Is(s, block.Inverted))
+	l.set(p, s, 0)
+	l.measureDay(p, s)
+	return done
+}
+
+func daylightPower(l *level, _ pos, s state, _ face) int { return l.b.table.Get(s, block.Power) }
+
+func runDaylight(l *level, p pos, s state, _ blockEntity) {
+	if l.world.Time%20 == 0 && l.Dim.SkyLight {
+		l.measureDay(p, s)
+	}
+}
+
+func (l *level) measureDay(p pos, s state) {
+	t := l.b.table
+	n := 0
+	if c := l.world.Column(p.Chunk()); c != nil {
+		n = int(c.LightAt(world.Sky, p.X, p.Y, p.Z)) - int(l.b.env.Sky.Darkness(l.Level))
+	}
+	if t.Is(s, block.Inverted) {
+		n = 15 - n
+	} else if n > 0 {
+		// Around noon it counts most.
+		angle := sunAngle(l.b.env.Sky.DayTime(l.Level))
+		top := 0.0
+		if angle >= halfTurn {
+			top = 2 * halfTurn
+		}
+		n = round(float64(n) * cos(angle+(top-angle)*0.2))
+	}
+	n = min(max(n, 0), fullPower)
+	if n != t.Get(s, block.Power) {
+		if n = l.current(p, s, t.Get(s, block.Power), n); l.get(p) == s {
+			l.set(p, t.With(s, block.Power, n), notify)
+		}
+	}
+}
