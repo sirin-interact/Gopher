@@ -7,9 +7,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
-// Update lights an island and the columns next to it. When memory runs out they stay unlit until a later Update.
+// Update lights an island made by Group and the columns next to it. When memory runs out the island still needs light afterwards.
 func (k *Worker) Update(w *world.World, island []*world.Column) {
-	k.world, k.alone, k.failed = w, nil, false
+	k.world, k.island, k.alone, k.failed = w, island, nil, false
 	k.originX, k.originZ = island[0].Pos.X, island[0].Pos.Z
 	for _, c := range island {
 		k.originX, k.originZ = min(k.originX, c.Pos.X), min(k.originZ, c.Pos.Z)
@@ -21,6 +21,9 @@ func (k *Worker) Update(w *world.World, island []*world.Column) {
 			k.world, k.alone = nil, c
 			k.fill(c)
 			k.world, k.alone = w, nil
+			if k.failed {
+				return
+			}
 		}
 	}
 	for _, kind := range [...]world.Light{world.Glow, world.Sky} {
@@ -41,13 +44,12 @@ func (k *Worker) Update(w *world.World, island []*world.Column) {
 		k.runFade()
 		k.runSpread()
 		k.finish()
+		if k.failed {
+			return
+		}
 	}
 	for _, c := range island {
-		if k.failed {
-			c.Unlit()
-		} else {
-			c.Relit()
-		}
+		c.Relit()
 	}
 }
 
