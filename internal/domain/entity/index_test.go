@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 func at(id ID, x, y, z float64, width float32) *Entity {
@@ -59,6 +60,7 @@ func TestIndexModel(t *testing.T) {
 			next++
 			p := random()
 			e := at(next, p.X, p.Y, p.Z, float32(r.IntN(4)))
+			e.Type = registry.ID(r.IntN(5))
 			x.Add(e)
 			model[next] = e
 		case n < 7:
@@ -98,8 +100,9 @@ func TestIndexModel(t *testing.T) {
 	if x.Len() != len(model) || len(x.Gone()) != gone {
 		t.Fatalf("%d entities and %d gone, want %d and %d", x.Len(), len(x.Gone()), len(model), gone)
 	}
-	chunks, all := map[geom.ChunkPos][]ID{}, 0
+	chunks, all, kinds := map[geom.ChunkPos][]ID{}, 0, map[registry.ID]int{}
 	for id, e := range model {
+		kinds[e.Type]++
 		if x.ByID(id) != e || x.ByUUID(e.UUID) != e {
 			t.Fatalf("entity %d is missing", id)
 		}
@@ -107,6 +110,11 @@ func TestIndexModel(t *testing.T) {
 	}
 	for range x.All() {
 		all++
+	}
+	for kind := registry.None; kind < 7; kind++ {
+		if x.Count(kind) != kinds[kind] {
+			t.Errorf("%d entities of type %d, want %d", x.Count(kind), kind, kinds[kind])
+		}
 	}
 	seen := 0
 	for p := range x.Chunks() {

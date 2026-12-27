@@ -7,6 +7,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // Index is the store of one dimension. Any number of goroutines may read it while nobody changes it.
@@ -18,6 +19,7 @@ type Index struct {
 	list  []*cell
 	spare []*cell
 	gone  []*Entity
+	kinds []int   // entities by type
 	reach float64 // half the width of the widest entity so far
 }
 
@@ -40,6 +42,24 @@ func NewIndex(dim key.Key) *Index {
 }
 
 func (x *Index) Len() int { return len(x.ids) }
+
+// Count returns how many entities of a type there are.
+func (x *Index) Count(kind registry.ID) int {
+	if kind < 0 || int(kind) >= len(x.kinds) {
+		return 0
+	}
+	return x.kinds[kind]
+}
+
+func (x *Index) count(e *Entity, by int) {
+	if e.Type < 0 {
+		return
+	}
+	for len(x.kinds) <= int(e.Type) {
+		x.kinds = append(x.kinds, 0)
+	}
+	x.kinds[e.Type] += by
+}
 
 func (x *Index) ByID(id ID) *Entity { return x.ids[id].ent }
 
@@ -117,6 +137,7 @@ func (x *Index) Add(e *Entity) {
 	if x.uuids[e.UUID] == nil {
 		x.uuids[e.UUID] = e
 	}
+	x.count(e, 1)
 	x.put(e)
 }
 
@@ -127,6 +148,7 @@ func (x *Index) Remove(id ID, why Removal) {
 		return
 	}
 	x.take(p)
+	x.count(p.ent, -1)
 	delete(x.ids, id)
 	if x.uuids[p.ent.UUID] == p.ent {
 		delete(x.uuids, p.ent.UUID)
