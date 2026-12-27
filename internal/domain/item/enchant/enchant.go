@@ -131,7 +131,12 @@ func (t *Table) component(s item.Stack) registry.ID {
 // On returns the enchantments of s, for books the stored ones, ordered by id. Enchantments this version lacks are not listed.
 func (t *Table) On(s item.Stack) []Level { return t.read(s, t.component(s)) }
 
-// Active is like On but ignores the enchantments a book only stores.
+// Attached returns the enchantments that work, so not those a book only stores.
+func (t *Table) Attached(s item.Stack) []Level { return t.read(s, t.items.Types.Enchantments) }
+
+func (t *Table) Stored(s item.Stack) []Level { return t.read(s, t.items.Types.StoredEnchantments) }
+
+// Active returns the level of an enchantment that works, or 0.
 func (t *Table) Active(s item.Stack, id registry.ID) int32 {
 	v, _ := t.items.Get(s, t.items.Types.Enchantments)
 	e := t.Get(id)

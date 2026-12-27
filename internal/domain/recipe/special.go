@@ -36,18 +36,26 @@ func (r *dye) craft(b *Book, g *Grid) item.Stack {
 	if !ok {
 		return item.Stack{}
 	}
+	var names []string
+	for _, s := range g.used() {
+		if name := b.Items.Color(s); name != "" && !r.target.Has(s) {
+			names = append(names, name)
+		}
+	}
+	return Dye(b.Items, r.result.from(b.Items, target), names)
+}
+
+// Dye mixes dye colours into the colour of s.
+func Dye(c *item.Catalog, s item.Stack, names []string) item.Stack {
 	var mix colorMix
-	if v, ok := b.Items.Get(target, b.Items.Types.DyedColor); ok {
+	if v, ok := c.Get(s, c.Types.DyedColor); ok {
 		rgb, _ := nbt.AsInt64(v)
 		mix.add(int32(rgb))
 	}
-	for _, s := range g.used() {
-		if name := b.Items.Color(s); name != "" && !r.target.Has(s) {
-			mix.add(colors[name].texture)
-		}
+	for _, name := range names {
+		mix.add(colors[name].texture)
 	}
-	out := r.result.from(b.Items, target)
-	return b.Items.With(out, b.Items.Types.DyedColor, mix.color())
+	return c.With(s, c.Types.DyedColor, mix.color())
 }
 
 // colorMix averages colours and keeps them as bright as the average of the brightest channels.

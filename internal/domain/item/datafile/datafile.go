@@ -251,17 +251,24 @@ func kind(v any) nbt.Kind {
 
 // Stack reads an item in its saved form, or a bare item name.
 func (n Node) Stack(c *item.Catalog) item.Stack {
-	if n.IsText() {
-		n = Node{n.f, n.path, map[string]any{"id": n.v}}
+	s := n.Item(c)
+	if count := n.Field("count").IntOr(1); count < 1 {
+		n.Failf("count %d", count)
+	} else {
+		s.Count = count
 	}
+	return s
+}
+
+// Item is Stack without the count.
+func (n Node) Item(c *item.Catalog) item.Stack {
 	id := n.Field("id")
-	s := item.Stack{Item: c.Item(id.Key()), Count: n.Field("count").IntOr(1)}
+	if n.IsText() {
+		id = n
+	}
+	s := item.Stack{Item: c.Item(id.Key()), Count: 1}
 	if s.Item < 0 {
 		id.Failf("unknown item")
-		return item.Stack{}
-	}
-	if s.Count < 1 {
-		n.Failf("count %d", s.Count)
 		return item.Stack{}
 	}
 	return c.Overlay(s, n.Field("components").Patch(c))

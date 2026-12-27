@@ -1,0 +1,55 @@
+package loot
+
+import (
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// Context is everything a roll can depend on. A condition about something that is missing fails.
+type Context struct {
+	Rand  enchant.Rand
+	Luck  float32
+	Tool  item.Stack
+	State *registry.State // the block, for blocks and what was cut or brushed
+
+	Explosion float32 // radius, 0 without an explosion
+	ByPlayer  bool    // a player had a part in the kill
+
+	This, Attacker, Direct Entity
+	DamageType             registry.ID // ignored without Damage
+	Damage                 bool
+
+	At    geom.BlockPos
+	World World // nil: no place
+
+	// BlockEntity returns a component of the block entity.
+	BlockEntity func(t registry.ID) (any, bool)
+	// Dynamic returns the content that only the block knows, such as the sherds of a pot.
+	Dynamic func(name key.Key) []item.Stack
+
+	surcharge int32
+	depth     int
+}
+
+// World answers questions about the place of a roll.
+type World interface {
+	Block(geom.BlockPos) (registry.State, bool)
+	Biome(geom.BlockPos) registry.ID
+}
+
+// Entity answers questions about an entity.
+type Entity interface {
+	Type() registry.ID
+	Vehicle() Entity // nil without one
+	Equipment(slot string) item.Stack
+	// Flag reads is_on_fire, is_sneaking, is_sprinting, is_swimming, is_flying, is_on_ground or is_baby.
+	Flag(name string) bool
+	// Component reads a variant such as minecraft:sheep/color, or returns nil.
+	Component(name key.Key) any
+	// Detail reads a fact of one kind of entity: sheep sheared, cube_mob size, fishing_hook in_open_water, raider is_captain.
+	// The result is a bool, a number or nil.
+	Detail(kind, name string) any
+}

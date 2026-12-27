@@ -1,0 +1,124 @@
+package loot
+
+import (
+	"math"
+
+	"github.com/sirin-interact/gopher/internal/domain/item/datafile"
+)
+
+// number is a value that is rolled anew for every use. Whole numbers are rolled differently from fractions.
+type number interface {
+	whole(*Context) int32
+	real(*Context) float32
+}
+
+type constant float32
+
+func (n constant) whole(*Context) int32  { return round(float32(n)) }
+func (n constant) real(*Context) float32 { return float32(n) }
+
+type uniform struct{ least, most number }
+
+func (n uniform) whole(x *Context) int32 {
+	least, most := n.least.whole(x), n.most.whole(x)
+	if least >= most {
+		return least
+	}
+	return least + int32(x.Rand.IntN(int(most-least)+1))
+}
+
+func (n uniform) real(x *Context) float32 {
+	least, most := n.least.real(x), n.most.real(x)
+	if least >= most {
+		return least
+	}
+	return least + x.Rand.Float32()*(most-least)
+}
+
+const maxTrials = 1 << 12
+
+type binomial struct{ trials, chance number }
+
+func (n binomial) whole(x *Context) int32 {
+	hits, chance := int32(0), n.chance.real(x)
+	for range min(max(n.trials.whole(x), 0), maxTrials) {
+		if x.Rand.Float32() < chance {
+			hits++
+		}
+	}
+	return hits
+}
+
+func (n binomial) real(x *Context) float32 { return float32(n.whole(x)) }
+
+type sum []number
+
+func (n sum) whole(x *Context) int32 { return round(n.real(x)) }
+
+func (n sum) real(x *Context) float32 {
+	total := float32(0)
+	for _, part := range n {
+		total += part.real(x)
+	}
+	return total
+}
+
+func round(v float32) int32 { return int32(math.Floor(float64(v) + 0.5)) }
+
+func readNumber(n datafile.Node) number {
+	if n.IsNumber() {
+		return constant(n.Float())
+	}
+	switch kind := n.Field("type").Name(); kind {
+	case "minecraft:constant":
+		return constant(n.Field("value").Float())
+	case "minecraft:uniform":
+		return uniform{readNumber(n.Field("min")), readNumber(n.Field("max"))}
+	case "minecraft:binomial":
+		return binomial{readNumber(n.Field("n")), readNumber(n.Field("p"))}
+	case "minecraft:sum", "minecraft:add":
+		var parts sum
+		for _, part := range n.Field("inputs", "summands").List() {
+			parts = append(parts, readNumber(part))
+		}
+		return parts
+	default:
+		n.Failf("unknown number %q", kind)
+		return constant(0)
+	}
+}
+
+// perLevel grows with the level of an enchantment.
+type perLevel struct{ base, step float32 }
+
+func (p perLevel) at(level int32) float32 { return p.base + p.step*float32(level-1) }
+
+func readPerLevel(n datafile.Node) perLevel {
+	if n.IsNumber() {
+		return perLevel{base: float32(n.Float())}
+	}
+	if kind := n.Field("type").Name(); kind != "minecraft:linear" {
+		n.Failf("unknown level value %q", kind)
+		return perLevel{}
+	}
+	return perLevel{float32(n.Field("base").Float()), float32(n.Field("per_level_above_first").Float())}
+}
+
+// bounds is a range where a missing end is open.
+type bounds struct {
+	least, most       float64
+	hasLeast, hasMost bool
+}
+
+func (b bounds) has(v float64) bool {
+	return (!b.hasLeast || v >= b.least) && (!b.hasMost || v <= b.most)
+}
+
+func readBounds(n datafile.Node) bounds {
+	if n.IsNumber() {
+		v := n.Float()
+		return bounds{v, v, true, true}
+	}
+	least, most := n.Field("min"), n.Field("max")
+	return bounds{least.FloatOr(0), most.FloatOr(0), least.Present(), most.Present()}
+}
