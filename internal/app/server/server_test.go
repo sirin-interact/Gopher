@@ -285,8 +285,9 @@ func TestHostLostDuringFire(t *testing.T) {
 	var current, next blockBreak
 	var player login
 	r.worlds.onSave = func() {
-		if err := r.Plugins().FireAsync(t.Context(), &blockBreak{}); !errors.Is(err, ErrHostLost) {
-			t.Errorf("FireAsync while the host is lost = %v", err)
+		e := &blockBreak{}
+		if err := r.Plugins().FireAsync(t.Context(), e); !errors.Is(err, ErrHostLost) || !e.Cancelled {
+			t.Errorf("FireAsync while the host is lost = %v, cancelled %v", err, e.Cancelled)
 		}
 		if !r.Plugins().Wants(99) {
 			t.Error("Wants is false while the host is lost, so protected actions would go through")

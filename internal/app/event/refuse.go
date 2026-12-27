@@ -7,6 +7,16 @@ const kickOther = 4
 
 var unavailable = text.Plain("The plugins of this server are not available right now.")
 
+// Refuse cancels e, or denies the login, because no plugin could see it. Other events pass.
+func Refuse(e Event) {
+	switch e := e.(type) {
+	case interface{ SetCancelled(bool) }:
+		e.SetCancelled(true)
+	case interface{ Deny() }:
+		e.Deny()
+	}
+}
+
 // Deny refuses the login because no plugin could decide about it.
 func (e *PlayerLogin) Deny()         { e.Result, e.Kick = kickOther, unavailable }
 func (e *AsyncPlayerPreLogin) Deny() { e.Result, e.Kick = kickOther, unavailable }
