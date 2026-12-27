@@ -34,17 +34,23 @@ func (e *entry) key() (string, bool) {
 	return name, r.Err() == nil
 }
 
-func (e *entry) value() any {
+// value fails for text that is not valid, which is only found here.
+func (e *entry) value() (any, error) {
 	var r nbt.Reader
 	r.Reset(e.raw.Data)
-	return r.Value(e.raw.Kind)
+	v := r.Value(e.raw.Kind)
+	if err := r.Err(); err != nil {
+		return nil, damaged("%s: %v", e.name, err)
+	}
+	return v, nil
 }
 
 func (e *entry) number() (int64, bool) {
 	if e.raw.Kind < nbt.Byte || e.raw.Kind > nbt.Double {
 		return 0, false
 	}
-	return nbt.AsInt64(e.value())
+	v, _ := e.value()
+	return nbt.AsInt64(v)
 }
 
 // tree is a root compound whose entries are not decoded yet. It refers to the bytes it was read from.
@@ -91,18 +97,19 @@ func (t *tree) number(name string) (int64, bool) {
 	return 0, false
 }
 
-// status returns how far a chunk is, in full.
+// status returns how far a chunk is, in full, or "" when it does not say so.
 func (t *tree) status() string {
 	for _, name := range [...]string{"status", "Status"} {
 		if e := t.find(name); e != nil && e.raw.Kind == nbt.String {
-			s, _ := e.value().(string)
-			if !strings.Contains(s, ":") {
+			v, _ := e.value()
+			s, _ := v.(string)
+			if s != "" && !strings.Contains(s, ":") {
 				s = "minecraft:" + s
 			}
 			return s
 		}
 	}
-	return "minecraft:empty"
+	return ""
 }
 
 type unpacker struct {
@@ -120,7 +127,11 @@ func (c *dialect) column(t *tree, d *world.Dimension, p geom.ChunkPos) (*world.C
 	if x != int64(p.X) || z != int64(p.Z) {
 		return nil, nil, damaged("the data belongs to chunk %d,%d", x, z)
 	}
-	if status := t.status(); status != statusFull {
+	switch status := t.status(); status {
+	case statusFull:
+	case "":
+		return nil, nil, damaged("no status")
+	default:
 		return nil, nil, unfinished(status)
 	}
 	col := d.NewColumn(p)
@@ -138,6 +149,7 @@ func (c *dialect) fill(col *world.Column, t *tree) (legacy []*nbt.Compound, err 
 	var heights, sections *entry
 	for i := range t.entries {
 		e := &t.entries[i]
+		var v any
 		switch string(e.name) {
 		case keyVersion, keyX, keyY, keyZ, "status", "Status":
 		case keyInhabited:
@@ -153,20 +165,28 @@ func (c *dialect) fill(col *world.Column, t *tree) (legacy []*nbt.Compound, err 
 		case keySections:
 			sections = e
 		case keyBlockEntities:
-			c.readBlockEntities(e.value(), col)
+			v, err = e.value()
+			c.readBlockEntities(v, col)
 		case keyBlockTicks:
-			col.BlockTicks = readTicks(e.value(), c.blocks, col.Pos)
+			v, err = e.value()
+			col.BlockTicks = readTicks(v, keyBlockTicks, c.blocks, col)
 		case keyFluidTicks:
-			col.FluidTicks = readTicks(e.value(), c.fluids, col.Pos)
+			v, err = e.value()
+			col.FluidTicks = readTicks(v, keyFluidTicks, c.fluids, col)
 		case keyLegacy:
-			legacy = compounds(e.value())
+			v, err = e.value()
+			legacy = compounds(v)
 		default:
 			name, ok := e.key()
-			v := e.value()
-			if !ok || v == nil {
-				return nil, damaged("no value for %q", e.name)
+			if !ok {
+				return nil, damaged("the name %q", e.name)
 			}
-			col.Extra.Put(name, v)
+			if v, err = e.value(); err == nil {
+				col.Extra.Put(name, v)
+			}
+		}
+		if err != nil {
+			return nil, err
 		}
 	}
 	col.LightValid = lit || trusted
@@ -176,7 +196,13 @@ func (c *dialect) fill(col *world.Column, t *tree) (legacy []*nbt.Compound, err 
 	if err := c.readSections(sections.raw, col); err != nil {
 		return nil, err
 	}
-	if heights == nil || !readHeights(heights.raw, col) {
+	complete := false
+	if heights != nil {
+		if complete, err = readHeights(heights.raw, col); err != nil {
+			return nil, err
+		}
+	}
+	if !complete {
 		col.BuildHeights()
 	}
 	return legacy, nil
@@ -198,16 +224,21 @@ func position(t *nbt.Compound) (p geom.BlockPos, ok bool) {
 	return geom.BlockPos{X: x, Y: y, Z: z}, okX && okY && okZ
 }
 
+// keep sets an element of a list aside, to be written back as it is.
+func keep(col *world.Column, list string, t *nbt.Compound) {
+	l, _ := col.Extra.List(list)
+	if l == nil {
+		l = nbt.NewList(nbt.CompoundKind)
+		col.Extra.Put(list, l)
+	}
+	l.Append(t)
+}
+
 func (c *dialect) readBlockEntities(v any, col *world.Column) {
 	for _, t := range compounds(v) {
 		p, ok := position(t)
 		if y := p.Y - col.Dim.MinY; !ok || p.Chunk() != col.Pos || y < 0 || y >= col.Dim.Height() {
-			keep, _ := col.Extra.List(keyBlockEntities)
-			if keep == nil {
-				keep = nbt.NewList(nbt.CompoundKind)
-				col.Extra.Put(keyBlockEntities, keep)
-			}
-			keep.Append(t)
+			keep(col, keyBlockEntities, t)
 			continue
 		}
 		e := &world.BlockEntity{Type: registry.None, Pos: p, Extra: t}
@@ -224,12 +255,13 @@ func (c *dialect) readBlockEntities(v any, col *world.Column) {
 	col.Dirty = false
 }
 
-func readTicks(v any, r *registry.Registry, p geom.ChunkPos) (out []world.ScheduledTick) {
+func readTicks(v any, list string, r *registry.Registry, col *world.Column) (out []world.ScheduledTick) {
 	for _, t := range compounds(v) {
 		name, _ := t.String("i")
 		id := find(r, []byte(name))
 		at, ok := position(t)
-		if id == registry.None || !ok || at.Chunk() != p {
+		if id == registry.None || !ok || at.Chunk() != col.Pos {
+			keep(col, list, t)
 			continue
 		}
 		delay, _ := t.Int64("t")
@@ -239,9 +271,10 @@ func readTicks(v any, r *registry.Registry, p geom.ChunkPos) (out []world.Schedu
 	return out
 }
 
-func readHeights(raw nbt.Raw, col *world.Column) bool {
+// readHeights reports whether every map was there.
+func readHeights(raw nbt.Raw, col *world.Column) (bool, error) {
 	if raw.Kind != nbt.CompoundKind {
-		return false
+		return false, nil
 	}
 	var r nbt.Reader
 	r.Reset(raw.Data)
@@ -254,10 +287,14 @@ func readHeights(raw nbt.Raw, col *world.Column) bool {
 		}
 		known := false
 		for _, k := range heightKinds {
-			if kind != nbt.LongArray || string(name) != heightNames[k] {
+			if string(name) != heightNames[k] {
 				continue
 			}
 			known = true
+			if kind != nbt.LongArray {
+				r.Skip(kind)
+				continue
+			}
 			words := col.HeightWords(k)
 			if read := r.LongsInto(words[:0:len(words)]); len(read) == len(words) && fits(col, k) {
 				found++
@@ -274,7 +311,10 @@ func readHeights(raw nbt.Raw, col *world.Column) bool {
 			}
 		}
 	}
-	return found == len(heightKinds)
+	if err := r.Err(); err != nil {
+		return false, damaged("%s: %v", keyHeights, err)
+	}
+	return found == len(heightKinds), nil
 }
 
 func fits(col *world.Column, kind uint8) bool {
@@ -366,13 +406,22 @@ func (c *dialect) readSection(r *nbt.Reader, data []byte, u *unpacker, col *worl
 		return damaged("a section at height %d", y)
 	}
 	i := int(y) - int(col.Dim.MinY>>4) + 1
-	inside := i > 0 && i < len(col.Sec)-1
-	if i < 0 || i >= len(col.Sec) || !inside && (blocks.Data != nil || biomes.Data != nil) {
+	inside, outside := i > 0 && i < len(col.Sec)-1, i < 0 || i >= len(col.Sec)
+	if outside || !inside && (blocks.Data != nil || biomes.Data != nil) {
 		var whole nbt.Reader
 		whole.Reset(data[start:])
-		unknown = whole.Value(nbt.CompoundKind).(*nbt.Compound)
+		unknown, _ = whole.Value(nbt.CompoundKind).(*nbt.Compound)
+		if err := whole.Err(); err != nil {
+			return damaged("section %d: %v", y, err)
+		}
 		unknown.Delete("Y")
-	} else if col.LightValid {
+		if !outside {
+			for _, name := range [...]string{"SkyLight", "BlockLight", paperPrefix + "skylight_state", paperPrefix + "blocklight_state"} {
+				unknown.Delete(name)
+			}
+		}
+	}
+	if !outside && col.LightValid {
 		for l, levels := range light {
 			if levels == nil || hidden[l] {
 				continue

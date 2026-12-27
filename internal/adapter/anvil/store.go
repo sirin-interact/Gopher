@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -55,7 +56,10 @@ type Store struct {
 	files    files
 	pending  pending
 	tellOld  sync.Once
-	copied   sync.Map // names of region files that were copied because of damage
+	saving   sync.RWMutex // held for reading by Save, so that Close waits for it
+
+	copying sync.Mutex
+	copied  map[string]bool // files that were copied because of damage
 }
 
 var _ port.ChunkStore = (*Store)(nil)
@@ -78,6 +82,7 @@ func newStore(o Options, d disk) (*Store, error) {
 		log:      o.Log,
 		files:    files{disk: d, durable: o.Durable, limit: mostOpen, open: map[regionKey]*openFile{}},
 		pending:  pending{chunks: map[chunkKey]*waiting{}},
+		copied:   map[string]bool{},
 	}, nil
 }
 
@@ -209,9 +214,9 @@ func (s *Store) loadEntities(ctx context.Context, d *world.Dimension, p geom.Chu
 	}
 	if errors.Is(err, errDamaged) {
 		// The blocks are fine, so the chunk is used and will be saved again. That would lose what is left of the entities.
-		name := (&region{dir: k.dir, x: k.x, z: k.z}).name()
 		s.log.Errorf("The entities of chunk %d,%d in %s are lost, a copy of the file is kept: %v", p.X, p.Z, d.Key, err)
-		return nil, s.keepCopy(name)
+		r := region{dir: k.dir, x: k.x, z: k.z}
+		return nil, errors.Join(s.keepCopy(r.name()), s.keepCopy(r.externalName(indexOf(p))))
 	}
 	if upgraded {
 		dropLegacy(entities)
@@ -220,17 +225,22 @@ func (s *Store) loadEntities(ctx context.Context, d *world.Dimension, p geom.Chu
 }
 
 func (s *Store) keepCopy(name string) error {
-	if _, ok := s.copied.Load(name); ok {
+	s.copying.Lock()
+	defer s.copying.Unlock()
+	if s.copied[name] {
 		return nil
 	}
 	content, err := s.files.disk.read(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
 	if err := s.files.disk.replace(fmt.Sprintf("%s_corrupted_%d", name, time.Now().Unix()), content, true); err != nil {
 		return err
 	}
-	s.copied.Store(name, true)
+	s.copied[name] = true
 	return nil
 }
 
@@ -257,13 +267,20 @@ func (s *Store) thaw(im *world.Image, d *world.Dimension) (*world.Column, []*nbt
 	var entities []*nbt.Compound
 	if v, ok := im.NBT.Get(frozenEntities); ok {
 		e := entry{raw: v.(nbt.Raw)}
-		entities = compounds(e.value())
+		list, err := e.value()
+		if err != nil {
+			c.Release()
+			return nil, nil, err
+		}
+		entities = compounds(list)
 	}
 	return c, entities, nil
 }
 
 // Save takes images in any order, from any goroutine, and again after an error.
 func (s *Store) Save(ctx context.Context, images []*world.Image) error {
+	s.saving.RLock()
+	defer s.saving.RUnlock()
 	newest := map[chunkKey]*world.Image{}
 	for _, im := range images {
 		if im.Data == nil {
@@ -413,8 +430,10 @@ func (s *Store) Sync(ctx context.Context, d *world.Dimension) error {
 	return s.files.sync(filepath.Join(dir, regionDir), filepath.Join(dir, entityDir), filepath.Join(dir, poiDir))
 }
 
-// Close writes everything to the device and fails when an image from Freeze was never saved.
+// Close waits for Save, writes everything to the device and fails when an image from Freeze was never saved.
 func (s *Store) Close() error {
+	s.saving.Lock()
+	defer s.saving.Unlock()
 	err := s.files.close()
 	if n := s.pending.len(); n > 0 {
 		err = errors.Join(err, fmt.Errorf("%d chunks were not saved", n))

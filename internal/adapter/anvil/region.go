@@ -42,7 +42,7 @@ type region struct {
 	writing sync.Mutex // guards the fields down to mu and is held for the whole of a write
 	used    bitmap
 	claimed [perRegion]bool // entries whose sectors are marked in used
-	shared  bool            // two entries claim the same sectors, so none are ever given away
+	shared  bitmap          // sectors that several entries claim, which are never given away
 	dirty   bool
 
 	mu     sync.RWMutex // readers hold it while they look up and read sectors
@@ -77,10 +77,14 @@ func openRegion(d disk, dir string, x, z int32, durable, create bool) (*region, 
 		r.places[i] = binary.BigEndian.Uint32(head[4*i:])
 		r.times[i] = binary.BigEndian.Uint32(head[sector+4*i:])
 		at, n := split(r.places[i])
-		if at < tables || n == 0 || int64(at+n-1)*sector >= size {
+		if at < tables || n == 0 || int64(at)*sector >= size {
 			continue
 		}
-		r.shared = r.shared || r.used.any(at, n)
+		for s := at; s < at+n; s++ {
+			if r.used.has(s) {
+				r.shared.set(s, 1)
+			}
+		}
 		r.used.set(at, n)
 		r.claimed[i] = true
 	}
@@ -180,8 +184,8 @@ func (r *region) put(records []record) error {
 		r.dirty = false
 	}
 	for i, rec := range records {
-		if r.claimed[rec.index] && !r.shared {
-			r.used.clear(split(old[i]))
+		if r.claimed[rec.index] {
+			r.release(split(old[i]))
 		}
 		r.claimed[rec.index] = places[i] != 0
 	}
@@ -189,6 +193,14 @@ func (r *region) put(records []record) error {
 		_ = r.disk.remove(name) // nothing refers to it any more
 	}
 	return nil
+}
+
+func (r *region) release(at, n int) {
+	for s := at; s < at+n; s++ {
+		if !r.shared.has(s) {
+			r.used.clear(s, 1)
+		}
+	}
 }
 
 func partsOf(data []byte) int { return (len(data) + sector - 1) / sector }
@@ -300,14 +312,7 @@ func (b bitmap) clear(at, n int) {
 	}
 }
 
-func (b bitmap) any(at, n int) bool {
-	for i := at; i < min(at+n, 64*len(b)); i++ {
-		if b[i>>6]>>(i&63)&1 != 0 {
-			return true
-		}
-	}
-	return false
-}
+func (b bitmap) has(i int) bool { return i < 64*len(b) && b[i>>6]>>(i&63)&1 != 0 }
 
 func (b *bitmap) take(n int) int {
 	free := 0
