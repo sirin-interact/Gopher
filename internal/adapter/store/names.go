@@ -17,10 +17,10 @@ type NameCache struct {
 	name  string
 	limit int
 	now   func() time.Time
+	later
 
-	file    sync.Mutex   // held while the file is written, which can take long
-	mu      sync.RWMutex // guards entries, which only a holder of file replaces
-	entries []cachedName // the latest first
+	mu      sync.RWMutex // guards entries
+	entries []cachedName // the latest first, never changed in place
 }
 
 type cachedName struct {
@@ -53,22 +53,42 @@ func OpenNames(name string, limit int) (*NameCache, error) {
 	return c, nil
 }
 
+// WriteLater works like that of List.
+func (c *NameCache) WriteLater(run func(func()), failed func(error)) {
+	c.run, c.failed, c.save = run, failed, c.write
+}
+
 // Add remembers the name of a player and writes the file.
 func (c *NameCache) Add(id [16]byte, name string) error {
+	if c.run != nil {
+		c.remember(id, name)
+		c.touch()
+		return nil
+	}
 	c.file.Lock()
 	defer c.file.Unlock()
+	c.remember(id, name)
+	return c.write()
+}
+
+func (c *NameCache) remember(id [16]byte, name string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	next := []cachedName{{id, name, c.now().Add(nameLifetime)}}
 	for _, e := range c.entries {
 		if e.id != id && !strings.EqualFold(e.name, name) && e.expires.After(c.now()) {
 			next = append(next, e)
 		}
 	}
-	next = next[:min(len(next), max(c.limit, 0))]
-	c.mu.Lock()
-	c.entries = next
-	c.mu.Unlock()
-	rows := make([]object, len(next))
-	for i, e := range next {
+	c.entries = next[:min(len(next), max(c.limit, 0))]
+}
+
+func (c *NameCache) write() error {
+	c.mu.RLock()
+	entries := c.entries
+	c.mu.RUnlock()
+	rows := make([]object, len(entries))
+	for i, e := range entries {
 		rows[i] = object{{"name", e.name}, {"uuid", FormatUUID(e.id)}, {"expiresOn", e.expires.Format(dateFormat)}}
 	}
 	content, err := json.Marshal(rows)

@@ -17,7 +17,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
-	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 func TestCauses(t *testing.T) {
@@ -101,16 +100,13 @@ func TestPermissionsAndAliases(t *testing.T) {
 }
 
 func TestAccounts(t *testing.T) {
-	logger, _ := collect(t)
 	names, err := store.OpenNames(filepath.Join(t.TempDir(), "usercache.json"), 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	background := work.NewBackground(1, func(p *work.Panic) { t.Error(p) })
-	a := &accounts{names: names, online: true, background: background, log: logger}
+	a := &accounts{names: names, online: true}
 	steve := port.Profile{ID: [16]byte{1, 2, 3}, Name: "Steve"}
 	a.joined(steve)
-	background.Close()
 	for _, name := range []string{"steve", store.FormatUUID(steve.ID)} {
 		if p, ok := a.known(name); !ok || p.ID != steve.ID || p.Name != "Steve" {
 			t.Errorf("%s: got %+v, %v", name, p, ok)

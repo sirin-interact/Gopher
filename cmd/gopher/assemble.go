@@ -115,6 +115,9 @@ func (s *site) openFiles() (*archive, error) {
 	if f.names, err = store.OpenNames(c.UserCacheFile, c.UserCacheSize); err != nil {
 		s.log.Warnf("The names of earlier players are lost: %v", err)
 	}
+	// Changes come from the tick goroutine, which must not wait for the disk.
+	later := func(f func()) { s.background.Go(context.Background(), 0, func(context.Context, func()) { f() }) }
+	f.names.WriteLater(later, func(err error) { s.log.Warnf("Names of players could not be noted: %v", err) })
 	for _, l := range []struct {
 		name string
 		kind store.ListKind
@@ -127,6 +130,7 @@ func (s *site) openFiles() (*archive, error) {
 		if err != nil {
 			return nil, err // a broken list of bans must not open the server
 		}
+		list.WriteLater(later, func(err error) { s.log.Errorf("The last changes will be lost when the server stops: %v", err) })
 		if *l.to = list; l.kind == store.Whitelist {
 			f.guests = list
 		}
@@ -257,7 +261,7 @@ func (s *site) rules(f *archive) (game.Options, error) {
 	if !c.Save.Players {
 		players = 0
 	}
-	accounts := &accounts{names: f.names, online: online, background: s.background, log: s.log}
+	accounts := &accounts{names: f.names, online: online}
 	o := game.Options{
 		Engine: s.server.Engine(), Stop: func() { s.server.Stop(server.Command) }, Clock: clock.Now, Pool: s.pool, Background: s.background,
 		Workers: s.helpers, Slots: s.arena, Log: s.log, Version: buildinfo.String(), Data: s.data,
