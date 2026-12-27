@@ -41,7 +41,7 @@ func addWorld(t *Table) {
 		e.I8(m.Stage)
 	}, "block_destruction")
 	Out(t, 774, func(e *Encoder, m *out.WorldEvent) {
-		e.I32(m.Code)
+		e.I32(m.Code.Number)
 		e.Pos(m.Pos)
 		e.I32(m.Data)
 		e.Bool(m.Global)

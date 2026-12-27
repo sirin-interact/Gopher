@@ -53,6 +53,11 @@ func smallPack() tables {
 			},
 			"constants": [][]string{{"STANDING", "SLEEPING"}, {"WHITE", "BROWN"}, {"DOWN"}, {"FULL"}, {"NORMAL", "DESTROY"}, {"WORLD_SURFACE_WG"}},
 		},
+		"constant": {
+			"class": []string{"LevelEvent", "LevelEvent", "EntityEvent", "EntityEvent", "ClientboundAnimatePacket", "ClientboundAnimatePacket", "Unrelated"},
+			"name":  []string{"PARTICLES_AND_SOUND_DESTROY_BLOCK", "PARTICLES_DESTROY_BLOCK", "EAT_GRASS", "TNT_PRIME", "MAGIC_CRITICAL_HIT", "WAKE_UP", "LARGE"},
+			"value": []int32{2001, 2014, 10, 70, 2, 0, -1},
+		},
 		"mob_category":    {"name": []string{"creature", "misc"}},
 		"data_serializer": {"name": []string{"byte", "villager_data"}},
 		"packet": {

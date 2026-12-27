@@ -9,6 +9,21 @@ func (s *static) fillGaps() {
 		}
 	}
 	s.fillRandomDefaults()
+	s.fillEventNames()
+}
+
+// fillEventNames gives older versions the names of events that got another constant for the same effect.
+func (s *static) fillEventNames() {
+	levels, entities := s.data.LevelEvents, s.data.EntityEvents
+	// Since 26.3 the old name is that of an event without a sound.
+	if _, ok := levels["PARTICLES_AND_SOUND_DESTROY_BLOCK"]; !ok && levels["PARTICLES_DESTROY_BLOCK"].Number != 0 {
+		levels["PARTICLES_AND_SOUND_DESTROY_BLOCK"] = levels["PARTICLES_DESTROY_BLOCK"]
+		delete(levels, "PARTICLES_DESTROY_BLOCK")
+	}
+	// Before 26.2 minecarts with TNT share the number of sheep.
+	if _, ok := entities["TNT_PRIME"]; !ok && entities["EAT_GRASS"].Number != 0 {
+		entities["TNT_PRIME"] = entities["EAT_GRASS"]
+	}
 }
 
 // fillRandomDefaults replaces defaults that the server rolls per entity, and that a pack cannot hold, by the default
