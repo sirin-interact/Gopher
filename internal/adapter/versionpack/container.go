@@ -390,3 +390,14 @@ func (t *table) idLists(name string, limit int) lists[registry.ID] {
 	c := t.find(name, true, integerKinds...)
 	return lists[registry.ID]{c.starts, t.check(name, convert[registry.ID](t, name, c), 0, limit)}
 }
+
+func (t *table) sortedIDLists(name string, limit int) lists[registry.ID] {
+	l := t.idLists(name, limit)
+	for i := range t.rows {
+		if !slices.IsSorted(l.at(i)) {
+			t.pack.problems.addf("%s.%s: row %d is not sorted", t.name, name, i)
+			break
+		}
+	}
+	return l
+}

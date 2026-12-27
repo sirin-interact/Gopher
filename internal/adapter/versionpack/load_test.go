@@ -163,7 +163,7 @@ func TestEnumsWithoutConstantNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	equal(t, "poses", d.Enums["Pose"], []string{"standing", "sleeping"})
+	equal(t, "poses", d.Enums["Pose"], []string{"STANDING", "SLEEPING"})
 }
 
 func TestIntegerWidthsMayChange(t *testing.T) {
@@ -283,6 +283,9 @@ func TestBrokenPacksAreRefused(t *testing.T) {
 		"broken value":        {func(p tables) { p["registry_data"]["nbt"].([][]byte)[3] = []byte{10, 1} }, []string{"fall of damage_type"}},
 		"packet twice":        {func(p tables) { p["packet"]["id"] = []uint8{0, 0, 0} }, []string{"add_entity", "bundle_delimiter"}},
 		"packet gap":          {func(p tables) { p["packet"]["id"] = []uint8{0, 2, 0} }, []string{"packet 1 of play.clientbound"}},
+		"packet number":       {func(p tables) { p["packet"]["id"] = []uint8{1, 0, 1} }, []string{"packet 1 of login.serverbound"}},
+		"unsorted brewing":    {func(p tables) { p["brewing"]["container"] = []uint8{1, 0} }, []string{"brewing: row 1"}},
+		"unsorted list":       {func(p tables) { p["spawn_rule"]["entity_types"] = [][]uint8{{}, {1, 0}} }, []string{"spawn_rule.entity_types: row 1"}},
 		"entity class":        {func(p tables) { p["entity_type"]["classes"].([][]string)[0] = nil }, []string{"minecraft:cow has no class"}},
 		"flat rows":           {func(p tables) { p["brewing_fuel"]["item"] = []uint8{2} }, []string{"brewing_fuel.item"}},
 		"unsorted rows":       {func(p tables) { p["dispense"]["item"] = []uint8{1, 0} }, []string{"dispense.item"}},

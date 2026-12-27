@@ -36,7 +36,7 @@ func (s *static) readEntities() {
 	width, height, eye := t.float32s("width"), t.float32s("height"), t.float32s("eye_height")
 	track, interval := integers[int32](t, "tracking_range"), integers[int32](t, "update_interval")
 	fireImmune, summon := t.bools("fire_immune"), t.bools("summonable")
-	immune := t.idLists("immune_blocks", s.entries("block"))
+	immune := t.sortedIDLists("immune_blocks", s.entries("block"))
 
 	a := s.table("accessor")
 	owners, names := a.strings("owner"), a.strings("name")

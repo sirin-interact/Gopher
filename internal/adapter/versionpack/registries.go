@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -123,10 +124,15 @@ func (s *static) mirrors(t *table) []key.Key {
 func (s *static) readNames() {
 	t := s.table("enum")
 	names, values := t.strings("name"), t.stringLists("values")
-	constants := values
-	// Older extractors stored the lower-case names only.
+	var constants lists[string]
 	if _, ok := t.columns["constants"]; ok {
 		constants = t.stringLists("constants")
+	} else {
+		// Older extractors stored only the names of data files, which differ in case.
+		constants = lists[string]{values.starts, make([]string, len(values.items))}
+		for i, name := range values.items {
+			constants.items[i] = strings.ToUpper(name)
+		}
 	}
 	s.data.Enums = make(map[string][]string, len(names)+2)
 	orders := maps.Clone(fixedOrders)
@@ -157,7 +163,7 @@ func (s *static) readNames() {
 	}
 
 	t = s.table("spawn_rule")
-	types := t.idLists("entity_types", s.entries("entity_type"))
+	types := t.sortedIDLists("entity_types", s.entries("entity_type"))
 	s.data.Spawns = make([][]registry.ID, t.rows)
 	for i := range s.data.Spawns {
 		s.data.Spawns[i] = types.at(i)
@@ -170,11 +176,18 @@ func (s *static) readPackets() {
 	if len(s.problems) > 0 {
 		return
 	}
-	packets := map[string][]string{}
+	counts, packets := map[string]int{}, map[string][]string{}
+	for i, state := range states {
+		counts[state+"."+directions[i]]++
+	}
+	for flow, n := range counts {
+		packets[flow] = make([]string, n)
+	}
 	for i, name := range names {
 		flow := states[i] + "." + directions[i]
-		for len(packets[flow]) <= int(ids[i]) {
-			packets[flow] = append(packets[flow], "")
+		if int(ids[i]) >= counts[flow] {
+			s.problems.addf("packet %d of %s is beyond its %d packets", ids[i], flow, counts[flow])
+			continue
 		}
 		if other := packets[flow][ids[i]]; other != "" {
 			s.problems.addf("packet %d of %s is both %s and %s", ids[i], flow, other, name)

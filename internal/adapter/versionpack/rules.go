@@ -1,6 +1,10 @@
 package versionpack
 
-import "github.com/sirin-interact/gopher/internal/domain/registry"
+import (
+	"cmp"
+
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
 
 // readRules reads what items do to blocks and in workstations.
 func (s *static) readRules() {
@@ -58,7 +62,15 @@ func (s *static) readBrewing(items int) {
 	result, resultPotion := t.ids("result_container", items), t.optionalIDs("result_potion", potions)
 	s.data.Brewing = make([]registry.Brewing, len(container))
 	for i := range container {
-		s.data.Brewing[i] = registry.Brewing{Container: container[i], Potion: potion[i], Reagent: reagent[i], Result: result[i], ResultPotion: resultPotion[i]}
+		b := registry.Brewing{Container: container[i], Potion: potion[i], Reagent: reagent[i], Result: result[i], ResultPotion: resultPotion[i]}
+		s.data.Brewing[i] = b
+		if i == 0 || len(s.problems) > 0 {
+			continue
+		}
+		a := s.data.Brewing[i-1]
+		if cmp.Or(cmp.Compare(a.Container, b.Container), cmp.Compare(a.Potion, b.Potion), cmp.Compare(a.Reagent, b.Reagent)) >= 0 {
+			s.problems.addf("brewing: row %d is not above the one before it", i)
+		}
 	}
 }
 
