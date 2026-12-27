@@ -74,6 +74,11 @@ func (t *Tape) AppendChunk(dst []byte, c *world.Column) ([]byte, error) {
 			}
 		}
 	}
+	if t.Refuse != nil {
+		if err := t.Refuse(m); err != nil {
+			return dst, err
+		}
+	}
 	return t.add(dst, m), nil
 }
 

@@ -88,11 +88,12 @@ type tier struct {
 }
 
 type cachedChunk struct {
-	mu    sync.Mutex
-	frame *buf.Frame
-	rev   uint32
-	used  uint64
-	kept  bool // listed in Publisher.cached
+	mu     sync.Mutex
+	frame  *buf.Frame
+	failed bool // the chunk cannot be encoded as it is
+	rev    uint32
+	used   uint64
+	kept   bool // listed in Publisher.cached
 }
 
 // tracked is an entity in a watched chunk.

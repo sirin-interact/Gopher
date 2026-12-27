@@ -775,3 +775,32 @@ func TestEventsForAPlayerWithoutABody(t *testing.T) {
 		t.Errorf("%d entities are shown, %d followed", len(b.entities), len(r.levels[0].entities))
 	}
 }
+
+func TestAChunkThatCannotBeEncodedIsTriedOnce(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 3)
+	tries, broken := 0, true
+	r.tape.Refuse = func(m out.Message) error {
+		if c, ok := m.(*publishtest.Chunk); ok && broken && c.Pos == (geom.ChunkPos{X: 1}) {
+			tries++
+			return errors.New("too large")
+		}
+		return nil
+	}
+	clients := []*client{r.join(l, 0, 0, 2), r.join(l, 8, 8, 2), r.join(l, 0, 8, 2)}
+	for range 20 {
+		r.step()
+	}
+	if tries != 1 {
+		t.Errorf("tried %d times", tries)
+	}
+	broken = false
+	l.Blocks.Set(geom.BlockPos{X: 16}, 3)
+	r.settled()
+	for _, c := range clients {
+		if c.chunks[geom.ChunkPos{X: 1}] == nil {
+			t.Error("the chunk does not come after it changed")
+		}
+	}
+}
