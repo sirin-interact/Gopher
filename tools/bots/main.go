@@ -1,5 +1,5 @@
-// Command bots joins a 26.4.1 server with many players that walk, chat, dig, place and click. It fails when the server sends any of
-// them something that a vanilla client could not read or would not expect.
+// Command bots joins a 26.4.1 server with many players that walk, watch each other, chat, dig, place and click. It fails when the
+// server sends any of them something that a vanilla client could not read or would not expect, or leaves out what they wait for.
 package main
 
 import (
@@ -36,7 +36,7 @@ func run(ctx context.Context, arguments []string, output io.Writer) (err error) 
 	flags := flag.NewFlagSet("bots", flag.ContinueOnError)
 	flags.SetOutput(output)
 	var (
-		s        = swarm{}
+		s        = swarm{limit: 30 * time.Second}
 		pack     = flags.String("pack", "", "version pack of the server, a .gvp `file` with the .gvpd file beside it")
 		accounts = flags.String("accounts", "", "serve a session service for these bots on this `address`; the server must ask it instead of Mojang")
 		record   = flags.String("record", "", "write everything the first bot sends and receives to this `file`")
