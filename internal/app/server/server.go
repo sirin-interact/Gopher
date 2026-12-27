@@ -42,6 +42,7 @@ type Worlds interface {
 	// Announce tells a new plugin host about the open worlds.
 	Announce()
 	// Save writes in the background what is not on disk yet, then calls done once from any goroutine.
+	// Light may still be missing, because no tick runs after the plugins were disabled.
 	Save(done func(error))
 	// Close syncs and closes the region files. It also cleans up after an Open that failed.
 	Close() error
