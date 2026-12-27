@@ -112,6 +112,7 @@ func TestHostileInput(t *testing.T) {
 		"garbage deflate":  {[]byte{5, 128, 4, 1, 2, 3}, 256, ErrCompression},
 		"empty packet":     {[]byte{1, 0}, 256, ErrLength},
 		"over limit":       {bomb, 256, ErrCompression},
+		"frame over limit": {[]byte{0x81, 0x80, 4, 1}, -1, ErrLength},
 	} {
 		r := NewReader(bytes.NewReader(c.in), 64<<10)
 		r.SetCompression(c.threshold)
@@ -125,6 +126,13 @@ func TestHostileInput(t *testing.T) {
 	r.SetCompression(256)
 	if _, err := r.Next(); !errors.Is(err, ErrCompression) {
 		t.Errorf("wrong declared size: %v", err)
+	}
+}
+
+func TestMemoryFollowsData(t *testing.T) {
+	r := NewReader(bytes.NewReader([]byte{0xFF, 0xFF, 0x7F, 1}), MaxPacket)
+	if _, err := r.Next(); err != io.ErrUnexpectedEOF || len(r.buf) != baseBuffer {
+		t.Errorf("buffer of %d bytes, %v", len(r.buf), err)
 	}
 }
 
