@@ -184,6 +184,8 @@ func (s *Service) hold(lv *level, c *chunk, create bool, rank int, by *Ticket) {
 		s.start(lv, c, rank, by)
 	case loading:
 		s.loads.want(c.request, create, rank, by)
+	case leaving:
+		s.writes.hasten(c.last, usual)
 	case failed:
 		if create && c.creators == 1 { // it may have failed only because nobody wanted it made
 			s.start(lv, c, rank, by)

@@ -224,6 +224,7 @@ func (s *Service) Load(ctx context.Context, l *tick.Level, p geom.ChunkPos, crea
 			if s.fails(lv, p) {
 				return nil, fmt.Errorf("chunk %d %d: %w", p.X, p.Z, ErrStorage)
 			}
+			s.writes.hasten(c.last, urgent)
 			done = s.writes.wait(c.last)
 		case loading:
 			done = s.loads.hurry(c.request)
@@ -265,6 +266,7 @@ func (s *Service) Peek(ctx context.Context, l *tick.Level, p geom.ChunkPos, crea
 		if c := lv.chunks[p]; c != nil {
 			inWorld = c.state == loaded
 			if c.state == leaving {
+				s.writes.hasten(c.last, usual)
 				last, saved, failing = c.last, s.writes.wait(c.last), s.fails(lv, p)
 			}
 		}

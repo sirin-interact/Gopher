@@ -3,6 +3,7 @@ package chunks
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -27,6 +28,7 @@ type write struct {
 	chunk   *chunk
 	image   *world.Image
 	flushes []*flush
+	rush    int // priority when somebody waits for it, or 0
 	over    bool
 	done    chan struct{} // nil while nobody waits
 	err     error
@@ -102,7 +104,7 @@ type writer struct {
 
 	mu      sync.Mutex
 	files   map[fileKey]*file
-	order   fifo[*file] // files with queued images and without a job
+	order   []*file // files with queued images and without a job
 	limit   int
 	prio    int
 	waiting int // jobs that have not started
@@ -157,16 +159,49 @@ func (w *writer) add(n *write) {
 	}
 	f.queued = append(f.queued, n)
 	if len(f.queued) == 1 && f.writing == nil {
-		w.order.push(f)
+		w.order = append(w.order, f)
 	}
 	w.launch()
 }
 
 func (w *writer) launch() {
-	for w.running < w.limit && w.waiting < w.order.len() {
-		w.running++
-		w.waiting++
-		w.jobs.Go(context.Background(), w.prio, w.run)
+	for w.running < w.limit && w.waiting < len(w.order) {
+		w.start(w.prio)
+	}
+}
+
+func (w *writer) start(prio int) {
+	w.running++
+	w.waiting++
+	w.jobs.Go(context.Background(), prio, w.run)
+}
+
+// hasten writes n before the others. An urgent one does not wait for a free job either.
+func (w *writer) hasten(n *write, prio int) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	f := w.files[fileOf(n.level, n.chunk.pos)]
+	if f == nil || prio <= n.rush {
+		return
+	}
+	i := slices.Index(f.queued, n)
+	if i < 0 {
+		return
+	}
+	n.rush = prio
+	copy(f.queued[1:i+1], f.queued[:i])
+	f.queued[0] = n
+	if at := slices.Index(w.order, f); at >= 0 {
+		w.order = slices.Delete(w.order, at, at+1)
+		w.first(f)
+	}
+}
+
+// first puts f before all others because of its first image.
+func (w *writer) first(f *file) {
+	w.order = slices.Insert(w.order, 0, f)
+	if f.queued[0].rush == urgent {
+		w.start(urgent)
 	}
 }
 
@@ -222,6 +257,9 @@ func (w *writer) drain() {
 
 func (w *writer) work(ctx context.Context, _ func()) {
 	f := w.take()
+	if f == nil {
+		return
+	}
 	err := errAborted // stands when the store panics
 	defer func() { w.finish(f, err) }()
 	images := make([]*world.Image, len(f.writing))
@@ -231,12 +269,21 @@ func (w *writer) work(ctx context.Context, _ func()) {
 	err = w.store.Save(ctx, images)
 }
 
+// take returns nil when nothing is left for this job.
 func (w *writer) take() *file {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.waiting--
-	f := w.order.pop()
-	n := min(len(f.queued), imagesPerJob)
+	if len(w.order) == 0 { // an urgent job was faster
+		w.running--
+		return nil
+	}
+	f := w.order[0]
+	w.order = slices.Delete(w.order, 0, 1)
+	n := 0
+	for n < min(len(f.queued), imagesPerJob) && (f.queued[0].rush == 0 || f.queued[n].rush > 0) {
+		n++
+	}
 	f.writing = f.queued[:n:n]
 	f.queued = f.queued[n:]
 	return f
@@ -246,10 +293,13 @@ func (w *writer) finish(f *file, err error) {
 	w.mu.Lock()
 	written := f.writing
 	f.writing = nil
-	if len(f.queued) > 0 {
-		w.order.push(f)
-	} else {
+	switch {
+	case len(f.queued) == 0:
 		delete(w.files, f.key)
+	case f.queued[0].rush > 0:
+		w.first(f)
+	default:
+		w.order = append(w.order, f)
 	}
 	size := int64(0)
 	for _, n := range written {
