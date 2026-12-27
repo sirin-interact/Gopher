@@ -46,10 +46,11 @@ final class Client {
 
     /** Builds the registries like a client that is about to enter the world, and returns their sizes. */
     Map<String, Object> load() throws Exception {
-        try (AutoCloseable resources = (AutoCloseable) Reflect.call(packs, "createResourceManager")) {
-            access = Reflect.call(collector, "collectGameRegistries", resources, access, false);
-        }
+        Object received = collector;
         collector = newCollector();
+        try (AutoCloseable resources = (AutoCloseable) Reflect.call(packs, "createResourceManager")) {
+            access = Reflect.call(received, "collectGameRegistries", resources, access, false);
+        }
         Map<String, Object> sizes = new LinkedHashMap<>();
         for (Object entry : ((Stream<?>) Reflect.call(access, "registries")).toList()) {
             sizes.put(Reflect.call(Reflect.call(entry, "key"), "identifier").toString(), Reflect.call(Reflect.call(entry, "value"), "size"));

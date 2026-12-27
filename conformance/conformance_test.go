@@ -1,6 +1,8 @@
 package main
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"io"
 	"net"
@@ -19,11 +21,13 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/tools/bots/capture"
 	"github.com/sirin-interact/gopher/tools/bots/client"
 	"github.com/sirin-interact/gopher/tools/bots/layout"
 	"github.com/sirin-interact/gopher/tools/bots/mini"
+	"github.com/sirin-interact/gopher/tools/bots/session"
 )
 
 const patience = 5 * time.Minute
@@ -40,10 +44,6 @@ func files(t *testing.T, version string) (game, *registry.Data) {
 	d, err := versionpack.Load(versionpack.Options{Pack: base + ".gvp", Bundle: base + ".gvpd"})
 	if err != nil {
 		t.Fatal(err)
-	}
-	const animations = "ClientboundAnimatePacket"
-	if d.Enums[animations] == nil { // packs hold these numbers in a table that is not loaded yet
-		d.Enums[animations] = []string{"WAKE_UP", "CRITICAL_HIT", "MAGIC_CRITICAL_HIT"}
 	}
 	g := game{version: version, server: filepath.Join(mojang, version, "server.jar"), client: filepath.Join(clients, "client-"+version+".jar"),
 		cache: os.Getenv("GOPHER_CONFORMANCE_CACHE")}
@@ -194,7 +194,14 @@ func TestRegistries(t *testing.T) {
 // TestSession lets a bot play and shows both sides of the connection to the game.
 func TestSession(t *testing.T) {
 	g, d := files(t, "26.4.1")
-	server, err := mini.New(mini.Options{Data: d, Auth: auth.Offline{}, Threshold: 256})
+	accounts, err := session.Start("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer accounts.Close()
+	mojang := auth.NewMojang()
+	mojang.Client = accounts.Client()
+	server, err := mini.New(mini.Options{Data: d, Auth: mojang, Online: true, Threshold: 256})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +227,7 @@ func TestSession(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		defer cancel()
-		b, err := bots.Join(ctx, conn, client.Options{Name: "Steve", Host: "localhost:25565", Record: w.Record})
+		b, err := bots.Join(ctx, conn, client.Options{Name: "Steve", Host: "localhost:25565", Account: accounts.Account("Steve"), Record: w.Record})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -275,6 +282,78 @@ func TestFaultsAreNoticed(t *testing.T) {
 	}
 }
 
+// TestWrongConfigurations changes one packet of a configuration. The client must not build registries from it.
+func TestWrongConfigurations(t *testing.T) {
+	g, d := files(t, "26.4.1")
+	names := d.Packets["configuration.clientbound"]
+	var emptied wire.Writer
+	emptied.VarInt(int32(slices.Index(names, "registry_data")))
+	emptied.String("minecraft:dimension_type")
+	emptied.VarInt(1)
+	emptied.String("minecraft:overworld")
+	emptied.Bool(true)
+	emptied.NBT(nbt.NewCompound())
+	faults := []struct {
+		name, packet string
+		changed      []byte // nil to leave the packet out
+	}{
+		{"no biomes", "registry_data minecraft:worldgen/biome", nil},
+		{"dimension without data", "registry_data minecraft:dimension_type", emptied.B},
+		{"no tags", "update_tags", nil},
+	}
+	path := filepath.Join(t.TempDir(), "good.capture")
+	w, err := capture.Create(path, d.Version.Protocol)
+	if err != nil {
+		t.Fatal(err)
+	}
+	configure(t, d, true, w)
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, packets, err := capture.Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := record(t, g, d.Version.Protocol, func(w *capture.Writer) {
+		for _, fault := range faults {
+			found := false
+			for _, p := range packets {
+				if p.State == "configuration" && p.Clientbound {
+					r := wire.NewReader(p.Data)
+					name := names[r.VarInt()]
+					if name == "registry_data" {
+						name += " " + r.Identifier()
+					}
+					if name == fault.packet {
+						if found = true; fault.changed == nil {
+							continue
+						}
+						p.Data = fault.changed
+					}
+				}
+				w.Record(p.State, p.Clientbound, p.Data)
+			}
+			if !found {
+				t.Fatalf("%s: no packet %s", fault.name, fault.packet)
+			}
+		}
+	})
+	pass := 0
+	for i := range results {
+		r := &results[i]
+		if r.name() != "configuration, to client: finish_configuration" {
+			continue
+		}
+		if r.problem() == "" {
+			t.Errorf("%s: the client loads %d registries", faults[pass].name, len(r.Registries))
+		}
+		pass++
+	}
+	if pass != len(faults) {
+		t.Errorf("the client saw %d configurations, want %d", pass, len(faults))
+	}
+}
+
 // TestProbeWithoutGame compiles the Java program, which must work without any jar, and starts it.
 func TestProbeWithoutGame(t *testing.T) {
 	java, err := provision.FindJava(t.Context(), "")
@@ -286,7 +365,7 @@ func TestProbeWithoutGame(t *testing.T) {
 	}
 	p := &probe{dir: t.TempDir(), java: java.Path}
 	p.classPath = filepath.Join(p.dir, "classes")
-	if err := compile(t.Context(), p.java, p.classPath); err != nil {
+	if err := compile(t.Context(), p.java, p.classPath, "-Xlint:all", "-Werror"); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Mkdir(filepath.Join(p.dir, "run"), 0o755); err != nil {
@@ -294,6 +373,70 @@ func TestProbeWithoutGame(t *testing.T) {
 	}
 	if _, err := p.check(t.Context(), "missing"); err == nil || !strings.Contains(err.Error(), "the jars have no class net.minecraft.SharedConstants") {
 		t.Errorf("without the game: %v", err)
+	}
+}
+
+func TestMissingFiles(t *testing.T) {
+	dir := t.TempDir()
+	file := func(name, content string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	jar := func(name, entry string) string {
+		var b bytes.Buffer
+		w := zip.NewWriter(&b)
+		if _, err := w.Create(entry); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return file(name, b.String())
+	}
+	packets := func(name string, count int) string {
+		path := filepath.Join(dir, name)
+		w, err := capture.Create(path, layout.Protocol)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range count {
+			w.Record("handshake", false, []byte{0})
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	good, empty, server := packets("good", 1), packets("empty", 0), file("server.jar", "not Mojang's")
+	client, other := jar("client.jar", "net/minecraft/client/multiplayer/KnownPacksManager.class"), jar("other.jar", "x")
+	for _, c := range []struct{ name, server, client, capture, want string }{
+		{"no capture", server, client, "nowhere.capture", "nowhere.capture"},
+		{"empty capture", server, client, empty, "holds no packets"},
+		{"no server", "nowhere.jar", client, good, "-server: "},
+		{"no client", server, "nowhere.jar", good, "-client: "},
+		{"client is a directory", server, dir, good, "is a directory"},
+		{"client is not a jar", server, server, good, "not a valid zip file"},
+		{"client is another jar", server, other, good, "is not the client of the game"},
+		{"server is not Mojang's", server, client, good, "not those that Mojang published for Minecraft 26.4.1"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			temporary := t.TempDir()
+			t.Setenv("TMP", temporary)
+			t.Setenv("TMPDIR", temporary)
+			err := run(t.Context(), []string{"-server", c.server, "-client", c.client, c.capture}, io.Discard)
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				if err != nil && os.Getenv("CI") == "" && strings.Contains(err.Error(), "Java 25") {
+					t.Skip(err)
+				}
+				t.Errorf("got %v, want %q", err, c.want)
+			}
+			if left, _ := filepath.Glob(filepath.Join(temporary, "conformance-*")); len(left) > 0 {
+				t.Errorf("%s is left behind", left[0])
+			}
+		})
 	}
 }
 

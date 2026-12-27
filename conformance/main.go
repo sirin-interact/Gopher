@@ -10,6 +10,8 @@ import (
 	"io"
 	"os"
 	"os/signal"
+
+	"github.com/sirin-interact/gopher/tools/bots/capture"
 )
 
 func main() {
@@ -44,19 +46,32 @@ func run(ctx context.Context, arguments []string, output io.Writer) error {
 		flags.Usage()
 		return errors.New("-server, -client and at least one capture are required")
 	}
+	counts := make([]int, flags.NArg())
+	for i, path := range flags.Args() {
+		_, packets, err := capture.Read(path)
+		if err != nil {
+			return err
+		}
+		if counts[i] = len(packets); counts[i] == 0 {
+			return fmt.Errorf("%s holds no packets", path)
+		}
+	}
 	p, err := newProbe(ctx, g)
 	if err != nil {
 		return err
 	}
 	defer p.close()
 	var problems []error
-	for _, path := range flags.Args() {
+	for i, path := range flags.Args() {
 		results, err := p.check(ctx, path)
 		if err != nil {
-			return err
+			return errors.Join(append(problems, err)...)
 		}
 		if err := summarize(output, path, results); err != nil {
 			problems = append(problems, err)
+		}
+		if len(results) != counts[i] {
+			problems = append(problems, fmt.Errorf("%s: the client saw %d of %d packets", path, len(results), counts[i]))
 		}
 	}
 	return errors.Join(problems...)

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"bufio"
 	"context"
 	"embed"
@@ -41,46 +42,73 @@ type probe struct {
 	classPath string
 }
 
-func newProbe(ctx context.Context, g game) (p *probe, err error) {
+func newProbe(ctx context.Context, g game) (*probe, error) {
+	if err := g.checkFiles(); err != nil {
+		return nil, err
+	}
 	dir, err := os.MkdirTemp("", "conformance-")
 	if err != nil {
 		return nil, err
 	}
-	p = &probe{dir: dir}
-	defer func() {
-		if err != nil {
-			p.close()
-		}
-	}()
+	p := &probe{dir: dir}
+	if err := p.prepare(ctx, g); err != nil {
+		p.close()
+		return nil, err
+	}
+	return p, nil
+}
+
+func (p *probe) prepare(ctx context.Context, g game) error {
 	java, err := provision.FindJava(ctx, g.java)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	p.java = java.Path
-	classes := filepath.Join(dir, "classes")
-	if err := compile(ctx, p.java, classes); err != nil {
-		return nil, err
-	}
-	jars, err := g.unpack(ctx, dir)
+	jars, err := g.unpack(ctx, p.dir)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	client, err := filepath.Abs(g.client)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if _, err := os.Stat(client); err != nil {
-		return nil, err
+	classes := filepath.Join(p.dir, "classes")
+	if err := compile(ctx, p.java, classes); err != nil {
+		return err
 	}
 	// The classes that both have come from the server.
 	p.classPath = strings.Join(slices.Concat([]string{classes, jars[0], client}, jars[1:]), string(os.PathListSeparator))
-	return p, os.Mkdir(filepath.Join(dir, "run"), 0o755)
+	return os.Mkdir(filepath.Join(p.dir, "run"), 0o755)
 }
 
 func (p *probe) close() { os.RemoveAll(p.dir) }
 
+// checkFiles names what is missing before anything is unpacked.
+func (g *game) checkFiles() error {
+	for _, f := range []struct{ option, path string }{{"-server", g.server}, {"-mappings", g.mappings}, {"-client", g.client}} {
+		if f.path == "" && f.option == "-mappings" {
+			continue
+		}
+		if info, err := os.Stat(f.path); err != nil {
+			return fmt.Errorf("%s: %w", f.option, err)
+		} else if info.IsDir() {
+			return fmt.Errorf("%s: %s is a directory", f.option, f.path)
+		}
+	}
+	jar, err := zip.OpenReader(g.client)
+	if err != nil {
+		return fmt.Errorf("-client: %s: %w", g.client, err)
+	}
+	defer jar.Close()
+	const loader = "net/minecraft/client/multiplayer/KnownPacksManager.class"
+	if !slices.ContainsFunc(jar.File, func(f *zip.File) bool { return f.Name == loader }) {
+		return fmt.Errorf("-client: %s is not the client of the game, or its names are obfuscated", g.client)
+	}
+	return nil
+}
+
 // compile needs no jar of the game, because the program finds its classes by name.
-func compile(ctx context.Context, java, classes string) error {
+func compile(ctx context.Context, java, classes string, options ...string) error {
 	source := classes + "-source"
 	if err := os.CopyFS(source, sources); err != nil {
 		return err
@@ -93,7 +121,7 @@ func compile(ctx context.Context, java, classes string) error {
 	if runtime.GOOS == "windows" {
 		name = "javac.exe"
 	}
-	arguments := append([]string{"-Xlint:all", "-Werror", "-proc:none", "--release", "25", "-encoding", "UTF-8", "-d", classes}, files...)
+	arguments := slices.Concat(options, []string{"-proc:none", "--release", "25", "-encoding", "UTF-8", "-d", classes}, files)
 	output, err := exec.CommandContext(ctx, filepath.Join(filepath.Dir(java), name), arguments...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("compile the probe: %w\n%s", err, output)
@@ -116,7 +144,11 @@ func (g *game) unpack(ctx context.Context, dir string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return p.ServerJars(ctx, g.version)
+	jars, err := p.ServerJars(ctx, g.version)
+	if errors.Is(err, provision.ErrOffline) {
+		err = fmt.Errorf("the files given with -server and -mappings are not those that Mojang published for Minecraft %s", g.version)
+	}
+	return jars, err
 }
 
 func place(from, to string) error {

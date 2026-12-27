@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"sync"
 )
 
@@ -57,12 +58,12 @@ func (w *Writer) Record(state string, toClient bool, packet []byte) {
 	if w.err != nil {
 		return
 	}
-	var head [5]byte
-	for i, s := range States {
-		if s == state {
-			head[0] = byte(i)
-		}
+	i := slices.Index(States[:], state)
+	if i < 0 {
+		w.err = fmt.Errorf("no state %q", state)
+		return
 	}
+	head := [5]byte{byte(i)}
 	if toClient {
 		head[0] |= clientbound
 	}

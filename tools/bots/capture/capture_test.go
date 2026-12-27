@@ -29,6 +29,12 @@ func TestRoundTrip(t *testing.T) {
 			t.Errorf("packet %d is %s %v with %d bytes", i, p.State, p.Clientbound, len(p.Data))
 		}
 	}
+	if w, err = Create(filepath.Join(t.TempDir(), "y.capture"), 779); err != nil {
+		t.Fatal(err)
+	}
+	if w.Record("lobby", true, nil); w.Close() == nil {
+		t.Error("a packet of an unknown state was recorded")
+	}
 	whole, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
