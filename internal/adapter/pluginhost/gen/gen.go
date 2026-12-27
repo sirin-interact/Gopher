@@ -9,13 +9,82 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x8665aedc5877c804
+const Schema uint64 = 0xab0d9ce609204d34
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
 
 func writeWhy(res *msg.Writer, v plugapi.Why) { res.U8(uint8(v)) }
 func readWhy(args *msg.Reader) plugapi.Why    { return plugapi.Why(args.Enum(5)) }
+
+func writeFlag(res *msg.Writer, v plugapi.Flag) { res.U8(uint8(v)) }
+func readFlag(args *msg.Reader) plugapi.Flag    { return plugapi.Flag(args.Enum(32)) }
+
+func writeNum(res *msg.Writer, v plugapi.Num) { res.U8(uint8(v)) }
+func readNum(args *msg.Reader) plugapi.Num    { return plugapi.Num(args.Enum(53)) }
+
+func writeKeep(res *msg.Writer, v plugapi.Keep) { res.U8(uint8(v)) }
+func readKeep(args *msg.Reader) plugapi.Keep    { return plugapi.Keep(args.Enum(12)) }
+
+func writeEffectFlag(res *msg.Writer, v plugapi.EffectFlag) { res.U8(uint8(v)) }
+func readEffectFlag(args *msg.Reader) plugapi.EffectFlag    { return plugapi.EffectFlag(args.Enum(3)) }
+
+func writeBarFlag(res *msg.Writer, v plugapi.BarFlag) { res.U8(uint8(v)) }
+func readBarFlag(args *msg.Reader) plugapi.BarFlag    { return plugapi.BarFlag(args.Enum(4)) }
+
+func writeBarPart(res *msg.Writer, v plugapi.BarPart) { res.U8(uint8(v)) }
+func readBarPart(args *msg.Reader) plugapi.BarPart    { return plugapi.BarPart(args.Enum(4)) }
+
+func writeQuitReason(res *msg.Writer, v plugapi.QuitReason) { res.U8(uint8(v)) }
+func readQuitReason(args *msg.Reader) plugapi.QuitReason    { return plugapi.QuitReason(args.Enum(4)) }
+
+func writeAction(res *msg.Writer, v plugapi.Action) { res.U8(uint8(v)) }
+func readAction(args *msg.Reader) plugapi.Action    { return plugapi.Action(args.Enum(5)) }
+
+func writeResult(res *msg.Writer, v plugapi.Result) { res.U8(uint8(v)) }
+func readResult(args *msg.Reader) plugapi.Result    { return plugapi.Result(args.Enum(3)) }
+
+func writeClick(res *msg.Writer, v plugapi.Click) { res.U8(uint8(v)) }
+func readClick(args *msg.Reader) plugapi.Click    { return plugapi.Click(args.Enum(14)) }
+
+func writeSlotAction(res *msg.Writer, v plugapi.SlotAction) { res.U8(uint8(v)) }
+func readSlotAction(args *msg.Reader) plugapi.SlotAction    { return plugapi.SlotAction(args.Enum(25)) }
+
+func writeAdmission(res *msg.Writer, v plugapi.Admission) { res.U8(uint8(v)) }
+func readAdmission(args *msg.Reader) plugapi.Admission    { return plugapi.Admission(args.Enum(5)) }
+
+func writeBlast(res *msg.Writer, v plugapi.Blast) { res.U8(uint8(v)) }
+func readBlast(args *msg.Reader) plugapi.Blast    { return plugapi.Blast(args.Enum(4)) }
+
+func writeDrag(res *msg.Writer, v plugapi.Drag) { res.U8(uint8(v)) }
+func readDrag(args *msg.Reader) plugapi.Drag    { return plugapi.Drag(args.Enum(2)) }
+
+func writeFishing(res *msg.Writer, v plugapi.Fishing) { res.U8(uint8(v)) }
+func readFishing(args *msg.Reader) plugapi.Fishing    { return plugapi.Fishing(args.Enum(8)) }
+
+func writeModeCause(res *msg.Writer, v plugapi.ModeCause) { res.U8(uint8(v)) }
+func readModeCause(args *msg.Reader) plugapi.ModeCause    { return plugapi.ModeCause(args.Enum(6)) }
+
+func writeIgnition(res *msg.Writer, v plugapi.Ignition) { res.U8(uint8(v)) }
+func readIgnition(args *msg.Reader) plugapi.Ignition    { return plugapi.Ignition(args.Enum(8)) }
+
+func writeTree(res *msg.Writer, v plugapi.Tree) { res.U8(uint8(v)) }
+func readTree(args *msg.Reader) plugapi.Tree    { return plugapi.Tree(args.Enum(29)) }
+
+func writeBedResult(res *msg.Writer, v plugapi.BedResult) { res.U8(uint8(v)) }
+func readBedResult(args *msg.Reader) plugapi.BedResult    { return plugapi.BedResult(args.Enum(8)) }
+
+func writeUnhanging(res *msg.Writer, v plugapi.Unhanging) { res.U8(uint8(v)) }
+func readUnhanging(args *msg.Reader) plugapi.Unhanging    { return plugapi.Unhanging(args.Enum(5)) }
+
+func writeBolt(res *msg.Writer, v plugapi.Bolt) { res.U8(uint8(v)) }
+func readBolt(args *msg.Reader) plugapi.Bolt    { return plugapi.Bolt(args.Enum(8)) }
+
+func writeKickCause(res *msg.Writer, v plugapi.KickCause) { res.U8(uint8(v)) }
+func readKickCause(args *msg.Reader) plugapi.KickCause    { return plugapi.KickCause(args.Enum(28)) }
+
+func writeToggle(res *msg.Writer, v plugapi.Toggle) { res.U8(uint8(v)) }
+func readToggle(args *msg.Reader) plugapi.Toggle    { return plugapi.Toggle(args.Enum(3)) }
 
 func writeLoc(res *msg.Writer, v plugapi.Loc) {
 	res.I32(v.W)
@@ -174,6 +243,19 @@ func readAttrMod(args *msg.Reader) (v plugapi.AttrMod) {
 	return v
 }
 
+func writeCoreCommand(res *msg.Writer, v plugapi.CoreCommand) {
+	res.Str(v.Name)
+	res.Str(v.About)
+	res.Str(v.Permission)
+}
+
+func readCoreCommand(args *msg.Reader) (v plugapi.CoreCommand) {
+	v.Name = args.Str()
+	v.About = args.Str()
+	v.Permission = args.Str()
+	return v
+}
+
 func writeNode(res *msg.Writer, v plugapi.Node) {
 	res.U8(v.Kind)
 	res.Str(v.Name)
@@ -198,6 +280,25 @@ func readNode(args *msg.Reader) (v plugapi.Node) {
 	v.Max = readOpt(args, (*msg.Reader).F64)
 	v.Extra = args.Str()
 	v.Literals = readList(args, 4, (*msg.Reader).Str)
+	return v
+}
+
+func writeInvInfo(res *msg.Writer, v plugapi.InvInfo) {
+	res.Str(v.Kind)
+	res.I32(v.Size)
+	res.I32(v.Menu)
+	writeOpt(res, v.Title, (*msg.Writer).Text)
+	writeOpt(res, v.At, writeLoc)
+	res.I32(v.Holder)
+}
+
+func readInvInfo(args *msg.Reader) (v plugapi.InvInfo) {
+	v.Kind = args.Str()
+	v.Size = args.I32()
+	v.Menu = args.I32()
+	v.Title = readOpt(args, (*msg.Reader).Text)
+	v.At = readOpt(args, readLoc)
+	v.Holder = args.I32()
 	return v
 }
 
@@ -250,6 +351,21 @@ func readAttrState(args *msg.Reader) (v plugapi.AttrState) {
 	return v
 }
 
+func writeViewInfo(res *msg.Writer, v plugapi.ViewInfo) {
+	res.I32(v.View)
+	res.I32(v.Top)
+	res.I32(v.Menu)
+	res.Text(v.Title)
+}
+
+func readViewInfo(args *msg.Reader) (v plugapi.ViewInfo) {
+	v.View = args.I32()
+	v.Top = args.I32()
+	v.Menu = args.I32()
+	v.Title = args.Text()
+	return v
+}
+
 func writeHit(res *msg.Writer, v plugapi.Hit) {
 	res.Pos(v.P)
 	res.U8(v.Face)
@@ -265,12 +381,33 @@ func readHit(args *msg.Reader) (v plugapi.Hit) {
 	return v
 }
 
-var ops = [343]Op{
+func writeListEntry(res *msg.Writer, v plugapi.ListEntry) {
+	res.UUID(v.ID)
+	res.Str(v.Target)
+	res.Str(v.Why)
+	res.I64(v.Since)
+	res.I64(v.Until)
+	res.Str(v.Source)
+}
+
+func readListEntry(args *msg.Reader) (v plugapi.ListEntry) {
+	v.ID = args.UUID()
+	v.Target = args.Str()
+	v.Why = args.Str()
+	v.Since = args.I64()
+	v.Until = args.I64()
+	v.Source = args.Str()
+	return v
+}
+
+var ops = [345]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
 	103: {Name: "server.dispatch", Thread: Main, Oneway: false, run: opServerDispatch},
 	104: {Name: "server.worlds", Thread: Sync, Oneway: false, run: opServerWorlds},
+	105: {Name: "server.state", Thread: Sync, Oneway: false, run: opServerState},
+	106: {Name: "server.commands", Thread: Sync, Oneway: false, run: opServerCommands},
 	110: {Name: "block.get", Thread: Sync, Oneway: false, run: opBlockGet},
 	111: {Name: "block.view", Thread: Sync, Oneway: false, run: opBlockView},
 	112: {Name: "block.section", Thread: Sync, Oneway: false, run: opBlockSection},
@@ -281,6 +418,7 @@ var ops = [343]Op{
 	124: {Name: "player.invAll", Thread: Sync, Oneway: false, run: opPlayerInvAll},
 	125: {Name: "inv.get", Thread: Sync, Oneway: false, run: opInvGet},
 	126: {Name: "inv.all", Thread: Sync, Oneway: false, run: opInvAll},
+	127: {Name: "inv.info", Thread: Sync, Oneway: false, run: opInvInfo},
 	200: {Name: "block.set", Thread: Main, Oneway: false, run: opBlockSet},
 	201: {Name: "block.setMany", Thread: Main, Oneway: false, run: opBlockSetMany},
 	202: {Name: "block.setEntity", Thread: Main, Oneway: false, run: opBlockSetEntity},
@@ -296,6 +434,12 @@ var ops = [343]Op{
 	218: {Name: "world.particle", Thread: Free, Oneway: true, run: opWorldParticle},
 	219: {Name: "world.spawnPoint", Thread: Sync, Oneway: false, run: opWorldSpawnPoint},
 	220: {Name: "world.border", Thread: Sync, Oneway: false, run: opWorldBorder},
+	221: {Name: "world.make", Thread: Main, Oneway: false, run: opWorldMake},
+	222: {Name: "world.add", Thread: Main, Oneway: false, run: opWorldAdd},
+	223: {Name: "world.get", Thread: Sync, Oneway: false, run: opWorldGet},
+	224: {Name: "world.set", Thread: Main, Oneway: false, run: opWorldSet},
+	225: {Name: "server.known", Thread: Sync, Oneway: false, run: opServerKnown},
+	226: {Name: "block.inventory", Thread: Sync, Oneway: false, run: opBlockInventory},
 	230: {Name: "entity.remove", Thread: Main, Oneway: false, run: opEntityRemove},
 	231: {Name: "entity.teleport", Thread: Main, Oneway: false, run: opEntityTeleport},
 	232: {Name: "entity.teleportAsync", Thread: Sync, Oneway: true, run: opEntityTeleportAsync},
@@ -314,6 +458,8 @@ var ops = [343]Op{
 	245: {Name: "entity.pdc", Thread: Sync, Oneway: false, run: opEntityPDC},
 	246: {Name: "entity.setPdc", Thread: Main, Oneway: false, run: opEntitySetPDC},
 	247: {Name: "entity.shooter", Thread: Sync, Oneway: false, run: opEntityShooter},
+	248: {Name: "entity.byUuid", Thread: Sync, Oneway: false, run: opEntityByUUID},
+	249: {Name: "entity.inventory", Thread: Sync, Oneway: false, run: opEntityInventory},
 	250: {Name: "player.kick", Thread: Main, Oneway: false, run: opPlayerKick},
 	251: {Name: "player.setInvItem", Thread: Main, Oneway: false, run: opPlayerSetInvItem},
 	252: {Name: "player.setInvAll", Thread: Main, Oneway: false, run: opPlayerSetInvAll},
@@ -338,6 +484,7 @@ var ops = [343]Op{
 	276: {Name: "view.close", Thread: Main, Oneway: false, run: opViewClose},
 	277: {Name: "view.cursor", Thread: Sync, Oneway: false, run: opViewCursor},
 	278: {Name: "view.setCursor", Thread: Main, Oneway: false, run: opViewSetCursor},
+	279: {Name: "view.info", Thread: Sync, Oneway: false, run: opViewInfo},
 	280: {Name: "bar.create", Thread: Free, Oneway: true, run: opBarCreate},
 	281: {Name: "bar.update", Thread: Free, Oneway: true, run: opBarUpdate},
 	282: {Name: "bar.viewers", Thread: Free, Oneway: true, run: opBarViewers},
@@ -357,6 +504,9 @@ var ops = [343]Op{
 	312: {Name: "world.tickets", Thread: Main, Oneway: false, run: opWorldTickets},
 	313: {Name: "block.setBiome", Thread: Main, Oneway: false, run: opBlockSetBiome},
 	314: {Name: "block.drops", Thread: Main, Oneway: false, run: opBlockDrops},
+	315: {Name: "world.effect", Thread: Free, Oneway: true, run: opWorldEffect},
+	316: {Name: "world.chunkData", Thread: Sync, Oneway: false, run: opWorldChunkData},
+	317: {Name: "world.setChunkData", Thread: Main, Oneway: false, run: opWorldSetChunkData},
 	320: {Name: "entity.damage", Thread: Main, Oneway: false, run: opEntityDamage},
 	321: {Name: "entity.effectRemove", Thread: Main, Oneway: false, run: opEntityEffectRemove},
 	322: {Name: "entity.ride", Thread: Main, Oneway: false, run: opEntityRide},
@@ -366,6 +516,7 @@ var ops = [343]Op{
 	326: {Name: "entity.setMeta", Thread: Main, Oneway: false, run: opEntitySetMeta},
 	327: {Name: "entity.launch", Thread: Main, Oneway: false, run: opEntityLaunch},
 	328: {Name: "entity.target", Thread: Main, Oneway: false, run: opEntityTarget},
+	329: {Name: "entity.setModifiers", Thread: Main, Oneway: false, run: opEntitySetModifiers},
 	330: {Name: "player.fly", Thread: Main, Oneway: false, run: opPlayerFly},
 	331: {Name: "player.listName", Thread: Free, Oneway: true, run: opPlayerListName},
 	332: {Name: "player.clientTime", Thread: Main, Oneway: false, run: opPlayerClientTime},
@@ -379,6 +530,8 @@ var ops = [343]Op{
 	340: {Name: "server.pardon", Thread: Main, Oneway: false, run: opServerPardon},
 	341: {Name: "server.op", Thread: Main, Oneway: false, run: opServerOp},
 	342: {Name: "server.stop", Thread: Free, Oneway: true, run: opServerStop},
+	343: {Name: "server.list", Thread: Sync, Oneway: false, run: opServerList},
+	344: {Name: "player.respawn", Thread: Main, Oneway: false, run: opPlayerRespawn},
 }
 
 func opServerOnline(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
@@ -446,6 +599,32 @@ func opServerWorlds(core plugapi.Core, args *msg.Reader, res *msg.Writer) error 
 		return err
 	}
 	writeList(res, ret, writeWorldInfo)
+	return nil
+}
+
+func opServerState(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ServerState()
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.NBT(ret)
+	return nil
+}
+
+func opServerCommands(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ServerCommands()
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, writeCoreCommand)
 	return nil
 }
 
@@ -582,6 +761,20 @@ func opInvAll(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 		return err
 	}
 	writeList(res, ret, (*msg.Writer).Item)
+	return nil
+}
+
+func opInvInfo(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	i := args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.InvInfo(i)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeInvInfo(res, ret)
 	return nil
 }
 
@@ -776,6 +969,85 @@ func opWorldBorder(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 		return err
 	}
 	writeBorder(res, ret)
+	return nil
+}
+
+func opWorldMake(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	at, type_, data := readLoc(args), args.I32(), args.NBT()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.WorldMake(at, type_, data)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.I32(ret)
+	return nil
+}
+
+func opWorldAdd(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	id, reason := args.I32(), args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.WorldAdd(id, reason)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.Bool(ret)
+	return nil
+}
+
+func opWorldGet(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, field := args.I32(), args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.WorldGet(w, field)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.NBT(ret)
+	return nil
+}
+
+func opWorldSet(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, field, v := args.I32(), args.Str(), args.NBT()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.WorldSet(w, field, v)
+	res.Reset()
+	return err
+}
+
+func opServerKnown(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ServerKnown()
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, writeProfile)
+	return nil
+}
+
+func opBlockInventory(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, p, whole := args.I32(), args.Pos(), args.Bool()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.BlockInventory(w, p, whole)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.I32(ret)
 	return nil
 }
 
@@ -991,6 +1263,34 @@ func opEntityShooter(core plugapi.Core, args *msg.Reader, res *msg.Writer) error
 		return err
 	}
 	ret, err := core.EntityShooter(id)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.I32(ret)
+	return nil
+}
+
+func opEntityByUUID(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	id := args.UUID()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.EntityByUUID(id)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.I32(ret)
+	return nil
+}
+
+func opEntityInventory(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	id, which := args.I32(), args.U8()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.EntityInventory(id, which)
 	res.Reset()
 	if err != nil {
 		return err
@@ -1255,6 +1555,20 @@ func opViewSetCursor(core plugapi.Core, args *msg.Reader, res *msg.Writer) error
 	return err
 }
 
+func opViewInfo(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p := args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ViewInfo(p)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeViewInfo(res, ret)
+	return nil
+}
+
 func opBarCreate(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	id, title, color, style, flags := args.UUID(), args.Text(), args.U8(), args.U8(), args.U8()
 	if err := args.End(); err != nil {
@@ -1485,6 +1799,40 @@ func opBlockDrops(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	return nil
 }
 
+func opWorldEffect(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, p, id, data, to := args.I32(), args.Pos(), args.I32(), args.I32(), readList(args, 4, (*msg.Reader).I32)
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.WorldEffect(w, p, id, data, to)
+	res.Reset()
+	return err
+}
+
+func opWorldChunkData(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, x, z := args.I32(), args.I32(), args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.WorldChunkData(w, x, z)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.NBT(ret)
+	return nil
+}
+
+func opWorldSetChunkData(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, x, z, data := args.I32(), args.I32(), args.I32(), args.NBT()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.WorldSetChunkData(w, x, z, data)
+	res.Reset()
+	return err
+}
+
 func opEntityDamage(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	id, amount, type_, by := args.I32(), args.F64(), args.I32(), args.I32()
 	if err := args.End(); err != nil {
@@ -1587,6 +1935,16 @@ func opEntityTarget(core plugapi.Core, args *msg.Reader, res *msg.Writer) error 
 		return err
 	}
 	err := core.EntityTarget(id, target)
+	res.Reset()
+	return err
+}
+
+func opEntitySetModifiers(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	id, attr, mods := args.I32(), args.I32(), readList(args, 13, readAttrMod)
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.EntitySetModifiers(id, attr, mods)
 	res.Reset()
 	return err
 }
@@ -1728,6 +2086,30 @@ func opServerStop(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	return err
 }
 
+func opServerList(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	name := args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ServerList(name)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, writeListEntry)
+	return nil
+}
+
+func opPlayerRespawn(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p := args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.PlayerRespawn(p)
+	res.Reset()
+	return err
+}
+
 const (
 	CallBoot         uint16 = 1
 	CallLoad         uint16 = 2
@@ -1743,6 +2125,7 @@ const (
 	CallEntityGone   uint16 = 12
 	CallDone         uint16 = 13
 	CallDump         uint16 = 14
+	CallOpChanged    uint16 = 15
 )
 
 var calls = map[uint16]string{
@@ -1760,6 +2143,7 @@ var calls = map[uint16]string{
 	CallEntityGone:   "entityGone",
 	CallDone:         "done",
 	CallDump:         "dump",
+	CallOpChanged:    "opChanged",
 }
 
 var _ plugapi.Host = Client{}
@@ -1900,6 +2284,13 @@ func (c Client) Dump() error {
 	return c.T.Note(CallDump)
 }
 
+func (c Client) OpChanged(id [16]byte, on bool) error {
+	res := c.T.Begin()
+	res.UUID(id)
+	res.Bool(on)
+	return c.T.Note(CallOpChanged)
+}
+
 var events = [111]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
@@ -1953,6 +2344,7 @@ var events = [111]Event{
 	59:  {Name: "PlayerItemHeld", Async: false, write: eventPlayerItemHeld, read: answerPlayerItemHeld},
 	60:  {Name: "PlayerSwapHands", Async: false, write: eventPlayerSwapHands, read: answerPlayerSwapHands},
 	61:  {Name: "WorldUnload", Async: false, write: eventWorldUnload, read: answerWorldUnload},
+	62:  {Name: "PluginMessage", Async: false, write: eventPluginMessage, read: answerPluginMessage},
 	80:  {Name: "BlockFertilize", Async: false, write: eventBlockFertilize, read: answerBlockFertilize},
 	81:  {Name: "PlayerKick", Async: false, write: eventPlayerKick, read: answerPlayerKick},
 	82:  {Name: "VehicleDamage", Async: false, write: eventVehicleDamage, read: answerVehicleDamage},
@@ -3271,6 +3663,22 @@ func eventWorldUnload(res *msg.Writer, ev event.Event) bool {
 
 func answerWorldUnload(args *msg.Reader, ev event.Event) error {
 	ev.(*event.WorldUnload).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventPluginMessage(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.PluginMessage)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.Str(e.Channel)
+	res.Bytes(e.Data)
+	return true
+}
+
+func answerPluginMessage(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
 	return args.End()
 }
 

@@ -3,6 +3,66 @@ schema 1;
 enum Err : u8 { gone, unloaded, state, argument, unsupported, depth, internal }
 enum Why : u8 { killed, discarded, unloaded, world, quit }
 
+// Bits of EntityInfo.flags, entity.setFlags and Num.flags.
+enum Flag : u8 { burning, sneaking, sprinting, swimming, invisible, glowing, gliding, onGround, silent, noGravity, invulnerable,
+	persistent, nameShown, dead, noAi, leftHanded, aggressive, sleeping, picksUp, collides, mayFly, flying, inWater, inLava, inRain, inPowder,
+	usesItem, blocking, sitting, tamed, baby, leashed }
+// What entity.getNumber and entity.setNumber mean. Ids of entities are -1 for none. Ages are in ticks.
+enum Num : u8 { flags, health, maxHealth, absorption, air, maxAir, fire, frozen, fallen, age, immuneFor, maxImmuneFor, lastDamage, portalCooldown,
+	width, height, eyeHeight, headYaw, bodyYaw, pose, vehicle, killer, target, leashHolder, arrows, stingers, hurtFor, usedFor, useLeft,
+	breedingAge, inLove, pickupDelay, experience, fuse, yield, food, saturation, exhaustion, mode, previousMode, level, levelBar, totalExperience,
+	heldSlot, sleptFor, attackCooldown, flySpeed, walkSpeed, ping, viewDistance, simulationDistance, spectated, deathAge }
+// Bits of the flags of teleports: these stay as they are, or are relative to what they were.
+enum Keep : u8 { x, y, z, yaw, pitch, velocityX, velocityY, velocityZ, turnVelocity, passengers, vehicle, view }
+// Bits of the flags of effects.
+enum EffectFlag : u8 { ambient, particles, icon }
+// Bits of the flags and of what in bar.update.
+enum BarFlag : u8 { darkSky, music, fog, visible }
+enum BarPart : u8 { title, value, style, flags }
+
+// Values of u8 fields of events, in the order of the constants of the plugin API.
+enum QuitReason : u8 { disconnected, kicked, timedOut, erroneousState }
+enum Action : u8 { leftClickBlock, rightClickBlock, leftClickAir, rightClickAir, physical }
+enum Result : u8 { deny, default, allow }
+enum Click : u8 { left, shiftLeft, right, shiftRight, windowBorderLeft, windowBorderRight, middle, numberKey, doubleClick, drop, controlDrop,
+	creative, swapOffhand, unknown }
+enum SlotAction : u8 { nothing, pickupAll, pickupSome, pickupHalf, pickupOne, placeAll, placeSome, placeOne, swapWithCursor, dropAllCursor,
+	dropOneCursor, dropAllSlot, dropOneSlot, moveToOtherInventory, hotbarMoveAndReadd, hotbarSwap, cloneStack, collectToCursor, unknown,
+	pickupFromBundle, pickupAllIntoBundle, pickupSomeIntoBundle, placeFromBundle, placeAllIntoBundle, placeSomeIntoBundle }
+enum Admission : u8 { allowed, kickFull, kickBanned, kickWhitelist, kickOther }
+enum Blast : u8 { keep, destroy, destroyWithDecay, triggerBlock }
+enum Drag : u8 { single, even }
+enum Fishing : u8 { fishing, caughtFish, caughtEntity, inGround, failedAttempt, reelIn, bite, lured }
+enum ModeCause : u8 { plugin, command, defaultGamemode, hardcoreDeath, gamemodeSwitcher, unknown }
+enum Ignition : u8 { lava, flintAndSteel, spread, lightning, fireball, enderCrystal, explosion, arrow }
+enum Tree : u8 { tree, bigTree, redwood, tallRedwood, birch, jungle, smallJungle, cocoaTree, jungleBush, redMushroom, brownMushroom, swamp, acacia,
+	darkOak, megaRedwood, megaPine, tallBirch, chorusPlant, crimsonFungus, warpedFungus, azalea, mangrove, tallMangrove, cherry, paleOak,
+	paleOakCreaking, redPoplar, orangePoplar, yellowPoplar }
+enum BedResult : u8 { ok, notPossibleHere, notPossibleNow, tooFarAway, obstructed, notSafe, otherProblem, explosion }
+enum Unhanging : u8 { entity, explosion, obstruction, physics, default }
+enum Bolt : u8 { command, custom, spawner, trident, trap, weather, enchantment, unknown }
+enum KickCause : u8 { plugin, whitelist, banned, ipBanned, kicked, flyingPlayer, flyingVehicle, timeout, idling, invalidVehicleMovement,
+	invalidPlayerMovement, invalidEntityAttacked, invalidPayload, invalidCookie, spam, illegalAction, illegalCharacters, outOfOrderChat, unsignedChat,
+	chatValidationFailed, expiredProfilePublicKey, invalidPublicKeySignature, tooManyPendingChats, selfInteraction, duplicateLogin,
+	resourcePackRejection, restartCommand, unknown }
+enum Toggle : u8 { sneak, sprint, flight }
+
+// Other numbers. Faces: down, up, north, south, west, east, 255 for none. Hands: 0 main, 1 off, 255 none. Dimensions (env): normal, nether, end,
+// custom. Modes: survival, creative, adventure, spectator. Causes and reasons given as str are the names of the constants of the API, such as
+// ENDER_PEARL. Slots of players count as in the API: 0-8 hotbar, 9-35 storage, 36 boots to 39 helmet, 40 off hand, -1 the selected one. Slots of
+// equipment: main hand, off hand, feet, legs, chest, head, body, saddle. An empty list of receivers means everybody near enough.
+// A section is 4096 states as u16, x fastest, then z, then y, or a single u16 when all of it is the same.
+// The effects of an entity are a u32 count, then type i32, ticks i32 (-1 for ever), amplifier i32, flags u8 each.
+// The options of a particle are network NBT in the form that commands use, or nothing.
+// Fields of entity.meta: a synced value under its name in the version pack (DATA_WOOL_ID), a key of the saved form (ExplosionRadius), or all of
+// the saved form under the empty name. What the entity does not have is an empty compound.
+// Fields of world.get and world.set: difficulty and gameTime (numbers), hardcore, pvp, autoSave, rain, thunder (0 or 1), rainTicks, thunderTicks,
+// clearTicks, viewDistance, simulationDistance, spawn ({pos: [I;x,y,z], yaw, pitch}), data (the PublicBukkitValues), folder (a path), and
+// loadedChunks and forcedChunks (long arrays with z in the upper half).
+// Fields of server.state: onlineMode, proxyOnlineMode, hardcore, whitelist, enforceWhitelist, allowFlight, allowNether, allowEnd (0 or 1), maxPlayers,
+// port, viewDistance, simulationDistance, spawnProtection, idleTimeout, gameMode, tickTimes (nanoseconds, a long array), ip, motd, level (strings).
+// Lists of server.list, server.ban and server.pardon: ops, whitelist, players, addresses. Times are in milliseconds, 0 for never.
+
 struct Loc { w world; x f64; y f64; z f64; yaw f32; pitch f32; }
 struct EntityInfo { id entity; uuid uuid; type i32; at Loc; vel vec; flags u32; name opt<text>; }
 struct PlayerInfo { base EntityInfo; name str; profile Profile; locale str; mode u8; address str; first i64; last i64; }
@@ -12,6 +72,7 @@ struct WorldInfo { w world; key str; name str; uuid uuid; env u8; minY i32; maxY
 struct BlockSet { x i32; y i32; z i32; s state; }
 struct BlockView { s state; biome i32; light u8; data opt<nbt>; }
 struct AttrMod { key str; amount f64; op u8; }
+struct CoreCommand { name str; about str; permission str; }
 struct Node { kind u8; name str; flags u8; children list<i32>; redirect i32; parser str; min opt<f64>; max opt<f64>; extra str; literals list<str>; }
 
 // ---- control: core to JVM -----------------------------------------------------------------------------------------
@@ -29,6 +90,7 @@ note 11 playerAdded(info PlayerInfo);
 note 12 entityGone(id entity, why Why, last EntityInfo);
 note 13 done(token i64, ok bool);
 note 14 dump();
+note 15 opChanged(id uuid, on bool);
 
 // ---- T0: 30 or more plugins ---------------------------------------------------------------------------------------
 op 100 server.online() -> list<PlayerInfo> sync T0;
@@ -36,6 +98,8 @@ op 101 server.offline(id uuid) -> opt<nbt> sync T0;
 op 102 server.offlineByName(name str) -> opt<Profile> sync T0;
 op 103 server.dispatch(sender entity, line str) -> bool main T0;
 op 104 server.worlds() -> list<WorldInfo> sync T0;
+op 105 server.state() -> nbt sync T0;
+op 106 server.commands() -> list<CoreCommand> sync T0;
 op 110 block.get(w world, p pos) -> state sync loads T0;
 op 111 block.view(w world, p pos) -> BlockView sync loads T0;
 op 112 block.section(w world, x i32, y i32, z i32) -> bytes sync loads T0;
@@ -46,6 +110,8 @@ op 123 player.invItem(p player, slot i16) -> item sync T0;
 op 124 player.invAll(p player) -> list<item> sync T0;
 op 125 inv.get(i inv, slot i32) -> item sync T0;
 op 126 inv.all(i inv) -> list<item> sync T0;
+op 127 inv.info(i inv) -> InvInfo sync T0;
+struct InvInfo { kind str; size i32; menu i32; title opt<text>; at opt<Loc>; holder entity; }
 
 // ---- T1: 10 or more plugins ---------------------------------------------------------------------------------------
 op 200 block.set(w world, p pos, s state, physics bool) -> u32 main loads T1;
@@ -65,6 +131,12 @@ op 219 world.spawnPoint(w world) -> Loc sync T1;
 op 220 world.border(w world) -> Border sync T1;
 struct Box { min vec; max vec; }
 struct Border { x f64; z f64; size f64; target f64; millis i64; damage f64; buffer f64; warn i32; warnTime i32; }
+op 221 world.make(at Loc, type i32, data nbt) -> entity main T1;
+op 222 world.add(id entity, reason str) -> bool main T1;
+op 223 world.get(w world, field str) -> nbt sync T1;
+op 224 world.set(w world, field str, v nbt) main T1;
+op 225 server.known() -> list<Profile> sync T1;
+op 226 block.inventory(w world, p pos, whole bool) -> inv sync loads T1;
 op 230 entity.remove(id entity) main T1;
 op 231 entity.teleport(id entity, to Loc, cause str, flags u32) -> bool main loads T1;
 op 232 entity.teleportAsync(id entity, to Loc, cause str, flags u32, token i64) sync oneway T1;
@@ -84,6 +156,8 @@ struct AttrState { base f64; value f64; mods list<AttrMod>; }
 op 245 entity.pdc(id entity) -> nbt sync T1;
 op 246 entity.setPdc(id entity, data nbt) main T1;
 op 247 entity.shooter(id entity) -> entity sync T1;
+op 248 entity.byUuid(id uuid) -> entity sync T1;
+op 249 entity.inventory(id entity, which u8) -> inv sync T1;
 op 250 player.kick(p player, why text) main T1;
 op 251 player.setInvItem(p player, slot i16, it item) main T1;
 op 252 player.setInvAll(p player, items list<item>) main T1;
@@ -108,6 +182,8 @@ op 275 view.open(p player, i inv, title text) -> i32 main T1;
 op 276 view.close(p player, reason str) main T1;
 op 277 view.cursor(p player) -> item sync T1;
 op 278 view.setCursor(p player, it item) main T1;
+op 279 view.info(p player) -> ViewInfo sync T1;
+struct ViewInfo { view i32; top inv; menu i32; title text; }
 op 280 bar.create(id uuid, title text, color u8, style u8, flags u8) free oneway T1;
 op 281 bar.update(id uuid, what u8, title text, value f32, color u8, style u8, flags u8) free oneway T1;
 op 282 bar.viewers(id uuid, add list<player>, del list<player>) free oneway T1;
@@ -130,6 +206,9 @@ op 311 world.setBorder(w world, b Border) main T2;
 op 312 world.tickets(w world, x i32, z i32, plugin str, add bool) -> bool main T2;
 op 313 block.setBiome(w world, p pos, biome i32) main loads T2;
 op 314 block.drops(w world, p pos, tool item, by entity) -> list<item> main T2;
+op 315 world.effect(w world, p pos, id i32, data i32, to list<player>) free oneway T2;
+op 316 world.chunkData(w world, x i32, z i32) -> nbt sync loads T2;
+op 317 world.setChunkData(w world, x i32, z i32, data nbt) main loads T2;
 op 320 entity.damage(id entity, amount f64, type i32, by entity) main T2;
 op 321 entity.effectRemove(id entity, type i32) main T2;
 op 322 entity.ride(id entity, rider entity, on bool) -> bool main T2;
@@ -139,6 +218,7 @@ op 325 entity.meta(id entity, field str) -> nbt sync T2;
 op 326 entity.setMeta(id entity, field str, v nbt) main T2;
 op 327 entity.launch(id entity, type i32, vel vec) -> entity main T2;
 op 328 entity.target(id entity, target entity) main T2;
+op 329 entity.setModifiers(id entity, attr i32, mods list<AttrMod>) main T2;
 op 330 player.fly(p player, allow bool, flying bool, fly f32, walk f32) main T2;
 op 331 player.listName(p player, name opt<text>, order i32) free oneway T2;
 op 332 player.clientTime(p player, ticks i64, fixed bool, reset bool) main T2;
@@ -152,6 +232,9 @@ op 339 server.ban(list str, target str, why str, until i64, source str) main T2;
 op 340 server.pardon(list str, target str) main T2;
 op 341 server.op(id uuid, on bool) main T2;
 op 342 server.stop() free oneway T2;
+op 343 server.list(name str) -> list<ListEntry> sync T2;
+struct ListEntry { id uuid; target str; why str; since i64; until i64; source str; }
+op 344 player.respawn(p player) main T2;
 
 // ---- events: E0, 20 or more plugins --------------------------------------------------------------------------------
 event 1 PlayerJoin main E0 { p player; mut message opt<text>; }
@@ -208,6 +291,7 @@ event 58 PlayerCommandSend main E1 { p player; mut names list<str>; }
 event 59 PlayerItemHeld main cancel E1 { p player; from i8; to i8; }
 event 60 PlayerSwapHands main cancel E1 { p player; mut main item; mut off item; }
 event 61 WorldUnload main cancel E1 { w world; }
+event 62 PluginMessage main E1 { p player; channel str; data bytes; }
 
 // ---- E2, 4 to 7 plugins --------------------------------------------------------------------------------------------
 event 80 BlockFertilize main cancel E2 { p player; w world; block pos; mut blocks list<BlockSet>; }
