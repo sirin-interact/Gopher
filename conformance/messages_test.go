@@ -317,11 +317,8 @@ func TestMessages(t *testing.T) {
 	})
 }
 
-// botCheck shows packets to the bots as well, which know only one version.
+// botCheck shows packets to the bots as well.
 func botCheck(t *testing.T, d *registry.Data) func(packet []byte) {
-	if d.Version.Protocol != layout.Protocol {
-		return func([]byte) {}
-	}
 	version, err := layout.Bind(d)
 	if err != nil {
 		t.Fatal(err)
@@ -336,7 +333,7 @@ func botCheck(t *testing.T, d *registry.Data) func(packet []byte) {
 		id, err := reader.Check(layout.Play, packet)
 		if err != nil {
 			t.Errorf("the bots refuse a packet: %v", err)
-		} else if layout.Name(layout.Play, id) == "level_chunk_with_light" {
+		} else if version.Name(layout.Play, id) == "level_chunk_with_light" {
 			reader.Take(8)
 			if _, err := reader.ReadChunk(layout.Dimension{MinY: bottom, Sections: sections}); err != nil {
 				t.Errorf("the bots refuse the chunk: %v", err)
