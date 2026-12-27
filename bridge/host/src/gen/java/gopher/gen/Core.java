@@ -15,6 +15,7 @@ public final class Core {
 
     /** Op 100, sync. */
     public List<PlayerInfo> serverOnline() {
+        Stack.check(100);
         Port port = link.port(Link.SYNC);
         In ans = port.call(100);
         return ans.list(PlayerInfo::read);
@@ -22,6 +23,7 @@ public final class Core {
 
     /** Op 101, sync. */
     public byte[] serverOffline(UUID id) {
+        Stack.check(101);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.uuid(id);
@@ -31,6 +33,7 @@ public final class Core {
 
     /** Op 102, sync. */
     public Profile serverOfflineByName(String name) {
+        Stack.check(102);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.str(name);
@@ -40,6 +43,7 @@ public final class Core {
 
     /** Op 103, main. */
     public boolean serverDispatch(int sender, String line) {
+        Stack.check(103);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(sender);
@@ -50,6 +54,7 @@ public final class Core {
 
     /** Op 104, sync. */
     public List<WorldInfo> serverWorlds() {
+        Stack.check(104);
         Port port = link.port(Link.SYNC);
         In ans = port.call(104);
         return ans.list(WorldInfo::read);
@@ -57,6 +62,7 @@ public final class Core {
 
     /** Op 110, sync, loads. */
     public int blockGet(int w, int pX, int pY, int pZ) {
+        Stack.check(110);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(w);
@@ -69,6 +75,7 @@ public final class Core {
 
     /** Op 111, sync, loads. */
     public BlockView blockView(int w, int pX, int pY, int pZ) {
+        Stack.check(111);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(w);
@@ -81,6 +88,7 @@ public final class Core {
 
     /** Op 112, sync, loads. */
     public byte[] blockSection(int w, int x, int y, int z) {
+        Stack.check(112);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(w);
@@ -93,6 +101,7 @@ public final class Core {
 
     /** Op 120, sync. */
     public EntityInfo entityInfo(int id) {
+        Stack.check(120);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(id);
@@ -102,6 +111,7 @@ public final class Core {
 
     /** Op 121, sync. */
     public Loc entityLoc(int id) {
+        Stack.check(121);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(id);
@@ -111,6 +121,7 @@ public final class Core {
 
     /** Op 122, free, oneway. */
     public void playerMessage(int p, byte[] m, boolean bar) {
+        Stack.check(122);
         Port port = link.port(Link.FREE);
         Out req = port.out;
         req.i32(p);
@@ -121,6 +132,7 @@ public final class Core {
 
     /** Op 123, sync. */
     public Item playerInvItem(int p, short slot) {
+        Stack.check(123);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(p);
@@ -131,6 +143,7 @@ public final class Core {
 
     /** Op 124, sync. */
     public List<Item> playerInvAll(int p) {
+        Stack.check(124);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(p);
@@ -140,6 +153,7 @@ public final class Core {
 
     /** Op 125, sync. */
     public Item invGet(int i, int slot) {
+        Stack.check(125);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(i);
@@ -150,6 +164,7 @@ public final class Core {
 
     /** Op 126, sync. */
     public List<Item> invAll(int i) {
+        Stack.check(126);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(i);
@@ -159,6 +174,7 @@ public final class Core {
 
     /** Op 200, main, loads. */
     public int blockSet(int w, int pX, int pY, int pZ, int s, boolean physics) {
+        Stack.check(200);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(w);
@@ -173,6 +189,7 @@ public final class Core {
 
     /** Op 201, main, loads. */
     public int blockSetMany(int w, List<BlockSet> list, boolean physics) {
+        Stack.check(201);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(w);
@@ -184,6 +201,7 @@ public final class Core {
 
     /** Op 202, main, loads. */
     public void blockSetEntity(int w, int pX, int pY, int pZ, byte[] data) {
+        Stack.check(202);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(w);
@@ -196,6 +214,7 @@ public final class Core {
 
     /** Op 203, main, loads. */
     public boolean blockBreakNaturally(int w, int pX, int pY, int pZ, Item tool) {
+        Stack.check(203);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(w);
@@ -209,6 +228,7 @@ public final class Core {
 
     /** Op 210, main, loads. */
     public boolean worldChunk(int w, int x, int z, boolean load) {
+        Stack.check(210);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(w);
@@ -221,6 +241,7 @@ public final class Core {
 
     /** Op 211, sync, oneway. */
     public void worldChunkAsync(int w, int x, int z, boolean gen, long token) {
+        Stack.check(211);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(w);
@@ -233,6 +254,7 @@ public final class Core {
 
     /** Op 212, sync. */
     public boolean worldLoaded(int w, int x, int z) {
+        Stack.check(212);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(w);
@@ -244,6 +266,7 @@ public final class Core {
 
     /** Op 213, sync. */
     public int[] worldPlayers(int w) {
+        Stack.check(213);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(w);
@@ -253,6 +276,7 @@ public final class Core {
 
     /** Op 214, sync. */
     public List<EntityInfo> worldEntities(int w, Box box) {
+        Stack.check(214);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(w);
@@ -263,6 +287,7 @@ public final class Core {
 
     /** Op 215, main. */
     public int worldSpawn(Loc at, int type, byte[] data, String reason) {
+        Stack.check(215);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         Loc.write(req, at);
@@ -275,6 +300,7 @@ public final class Core {
 
     /** Op 216, main. */
     public int worldDropItem(Loc at, Item it, boolean natural) {
+        Stack.check(216);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         Loc.write(req, at);
@@ -286,6 +312,7 @@ public final class Core {
 
     /** Op 217, free, oneway. */
     public void worldSound(Loc at, String id, int src, float vol, float pitch, long seed, int[] to) {
+        Stack.check(217);
         Port port = link.port(Link.FREE);
         Out req = port.out;
         Loc.write(req, at);
@@ -300,6 +327,7 @@ public final class Core {
 
     /** Op 218, free, oneway. */
     public void worldParticle(Loc at, int type, byte[] opt, int count, double spreadX, double spreadY, double spreadZ, double speed, boolean force, int[] to) {
+        Stack.check(218);
         Port port = link.port(Link.FREE);
         Out req = port.out;
         Loc.write(req, at);
@@ -317,6 +345,7 @@ public final class Core {
 
     /** Op 219, sync. */
     public Loc worldSpawnPoint(int w) {
+        Stack.check(219);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(w);
@@ -326,6 +355,7 @@ public final class Core {
 
     /** Op 220, sync. */
     public Border worldBorder(int w) {
+        Stack.check(220);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(w);
@@ -335,6 +365,7 @@ public final class Core {
 
     /** Op 230, main. */
     public void entityRemove(int id) {
+        Stack.check(230);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(id);
@@ -343,6 +374,7 @@ public final class Core {
 
     /** Op 231, main, loads. */
     public boolean entityTeleport(int id, Loc to, String cause, int flags) {
+        Stack.check(231);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(id);
@@ -355,6 +387,7 @@ public final class Core {
 
     /** Op 232, sync, oneway. */
     public void entityTeleportAsync(int id, Loc to, String cause, int flags, long token) {
+        Stack.check(232);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(id);
@@ -367,6 +400,7 @@ public final class Core {
 
     /** Op 233, main. */
     public void entityVelocity(int id, double vX, double vY, double vZ) {
+        Stack.check(233);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(id);
@@ -378,6 +412,7 @@ public final class Core {
 
     /** Op 234, main. */
     public void entitySetFlags(int id, int mask, int value) {
+        Stack.check(234);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(id);
@@ -388,6 +423,7 @@ public final class Core {
 
     /** Op 235, main. */
     public void entitySetNumber(int id, int what, double v) {
+        Stack.check(235);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(id);
@@ -398,6 +434,7 @@ public final class Core {
 
     /** Op 236, sync. */
     public double entityGetNumber(int id, int what) {
+        Stack.check(236);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(id);
@@ -408,6 +445,7 @@ public final class Core {
 
     /** Op 237, main. */
     public void entitySetName(int id, byte[] name, boolean shown) {
+        Stack.check(237);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(id);
@@ -418,6 +456,7 @@ public final class Core {
 
     /** Op 238, sync. */
     public int[] entityRiders(int id) {
+        Stack.check(238);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(id);
@@ -427,6 +466,7 @@ public final class Core {
 
     /** Op 239, main. */
     public boolean entityEject(int id) {
+        Stack.check(239);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(id);
@@ -436,6 +476,7 @@ public final class Core {
 
     /** Op 240, sync. */
     public Item entityItem(int id) {
+        Stack.check(240);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(id);
@@ -445,6 +486,7 @@ public final class Core {
 
     /** Op 241, main. */
     public boolean entityEffectAdd(int id, int type, int ticks, int amp, int flags) {
+        Stack.check(241);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(id);
@@ -458,6 +500,7 @@ public final class Core {
 
     /** Op 242, sync. */
     public byte[] entityEffects(int id) {
+        Stack.check(242);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(id);
@@ -467,6 +510,7 @@ public final class Core {
 
     /** Op 243, sync. */
     public AttrState entityAttribute(int id, int attr) {
+        Stack.check(243);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(id);
@@ -477,6 +521,7 @@ public final class Core {
 
     /** Op 244, main. */
     public void entitySetAttribute(int id, int attr, double base) {
+        Stack.check(244);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(id);
@@ -487,6 +532,7 @@ public final class Core {
 
     /** Op 245, sync. */
     public byte[] entityPdc(int id) {
+        Stack.check(245);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(id);
@@ -496,6 +542,7 @@ public final class Core {
 
     /** Op 246, main. */
     public void entitySetPdc(int id, byte[] data) {
+        Stack.check(246);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(id);
@@ -505,6 +552,7 @@ public final class Core {
 
     /** Op 247, sync. */
     public int entityShooter(int id) {
+        Stack.check(247);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(id);
@@ -514,6 +562,7 @@ public final class Core {
 
     /** Op 250, main. */
     public void playerKick(int p, byte[] why) {
+        Stack.check(250);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(p);
@@ -523,6 +572,7 @@ public final class Core {
 
     /** Op 251, main. */
     public void playerSetInvItem(int p, short slot, Item it) {
+        Stack.check(251);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(p);
@@ -533,6 +583,7 @@ public final class Core {
 
     /** Op 252, main. */
     public void playerSetInvAll(int p, List<Item> items) {
+        Stack.check(252);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(p);
@@ -542,6 +593,7 @@ public final class Core {
 
     /** Op 253, sync, oneway. */
     public void playerResync(int p) {
+        Stack.check(253);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(p);
@@ -550,6 +602,7 @@ public final class Core {
 
     /** Op 254, main. */
     public void playerSetMode(int p, int mode) {
+        Stack.check(254);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(p);
@@ -559,6 +612,7 @@ public final class Core {
 
     /** Op 255, free, oneway. */
     public void playerTitle(int p, byte[] title, byte[] sub, int in_, int stay, int out_, boolean reset) {
+        Stack.check(255);
         Port port = link.port(Link.FREE);
         Out req = port.out;
         req.i32(p);
@@ -573,6 +627,7 @@ public final class Core {
 
     /** Op 256, free, oneway. */
     public void playerTabHeader(int p, byte[] header, byte[] footer) {
+        Stack.check(256);
         Port port = link.port(Link.FREE);
         Out req = port.out;
         req.i32(p);
@@ -583,6 +638,7 @@ public final class Core {
 
     /** Op 257, free, oneway. */
     public void playerStopSound(int p, String id, byte src) {
+        Stack.check(257);
         Port port = link.port(Link.FREE);
         Out req = port.out;
         req.i32(p);
@@ -593,6 +649,7 @@ public final class Core {
 
     /** Op 258, free, oneway. */
     public void playerFakeBlocks(int p, List<BlockSet> list) {
+        Stack.check(258);
         Port port = link.port(Link.FREE);
         Out req = port.out;
         req.i32(p);
@@ -602,6 +659,7 @@ public final class Core {
 
     /** Op 259, main. */
     public void playerVisible(int p, int target, boolean show) {
+        Stack.check(259);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(p);
@@ -612,6 +670,7 @@ public final class Core {
 
     /** Op 260, main. */
     public void playerOpenBook(int p, Item book) {
+        Stack.check(260);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(p);
@@ -621,6 +680,7 @@ public final class Core {
 
     /** Op 261, main. */
     public void playerChat(int p, String msg) {
+        Stack.check(261);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(p);
@@ -630,6 +690,7 @@ public final class Core {
 
     /** Op 262, sync, oneway. */
     public void playerSendCommands(int p) {
+        Stack.check(262);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(p);
@@ -638,6 +699,7 @@ public final class Core {
 
     /** Op 263, free, oneway. */
     public void playerPayload(int p, String channel, byte[] data) {
+        Stack.check(263);
         Port port = link.port(Link.FREE);
         Out req = port.out;
         req.i32(p);
@@ -648,6 +710,7 @@ public final class Core {
 
     /** Op 264, main. */
     public void playerLevel(int p, int level, float bar, int total) {
+        Stack.check(264);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(p);
@@ -659,6 +722,7 @@ public final class Core {
 
     /** Op 270, sync. */
     public int invCreate(int size, int menu, byte[] title) {
+        Stack.check(270);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(size);
@@ -670,6 +734,7 @@ public final class Core {
 
     /** Op 271, free, oneway. */
     public void invFree(int i) {
+        Stack.check(271);
         Port port = link.port(Link.FREE);
         Out req = port.out;
         req.i32(i);
@@ -678,6 +743,7 @@ public final class Core {
 
     /** Op 272, sync. */
     public void invSet(int i, int slot, Item it) {
+        Stack.check(272);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(i);
@@ -688,6 +754,7 @@ public final class Core {
 
     /** Op 273, sync. */
     public void invSetAll(int i, List<Item> items) {
+        Stack.check(273);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(i);
@@ -697,6 +764,7 @@ public final class Core {
 
     /** Op 274, sync. */
     public int[] invViewers(int i) {
+        Stack.check(274);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(i);
@@ -706,6 +774,7 @@ public final class Core {
 
     /** Op 275, main. */
     public int viewOpen(int p, int i, byte[] title) {
+        Stack.check(275);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(p);
@@ -717,6 +786,7 @@ public final class Core {
 
     /** Op 276, main. */
     public void viewClose(int p, String reason) {
+        Stack.check(276);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(p);
@@ -726,6 +796,7 @@ public final class Core {
 
     /** Op 277, sync. */
     public Item viewCursor(int p) {
+        Stack.check(277);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(p);
@@ -735,6 +806,7 @@ public final class Core {
 
     /** Op 278, main. */
     public void viewSetCursor(int p, Item it) {
+        Stack.check(278);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(p);
@@ -744,6 +816,7 @@ public final class Core {
 
     /** Op 280, free, oneway. */
     public void barCreate(UUID id, byte[] title, int color, int style, int flags) {
+        Stack.check(280);
         Port port = link.port(Link.FREE);
         Out req = port.out;
         req.uuid(id);
@@ -756,6 +829,7 @@ public final class Core {
 
     /** Op 281, free, oneway. */
     public void barUpdate(UUID id, int what, byte[] title, float value, int color, int style, int flags) {
+        Stack.check(281);
         Port port = link.port(Link.FREE);
         Out req = port.out;
         req.uuid(id);
@@ -770,6 +844,7 @@ public final class Core {
 
     /** Op 282, free, oneway. */
     public void barViewers(UUID id, int[] add, int[] del) {
+        Stack.check(282);
         Port port = link.port(Link.FREE);
         Out req = port.out;
         req.uuid(id);
@@ -780,6 +855,7 @@ public final class Core {
 
     /** Op 283, free, oneway. */
     public void barFree(UUID id) {
+        Stack.check(283);
         Port port = link.port(Link.FREE);
         Out req = port.out;
         req.uuid(id);
@@ -788,6 +864,7 @@ public final class Core {
 
     /** Op 300, main. */
     public void worldSetTime(int w, int clock, long ticks) {
+        Stack.check(300);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(w);
@@ -798,6 +875,7 @@ public final class Core {
 
     /** Op 301, sync. */
     public long worldTime(int w) {
+        Stack.check(301);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(w);
@@ -807,6 +885,7 @@ public final class Core {
 
     /** Op 302, main. */
     public void worldWeather(int w, int rain, int thunder) {
+        Stack.check(302);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(w);
@@ -817,6 +896,7 @@ public final class Core {
 
     /** Op 303, sync. */
     public String worldRule(int w, String rule) {
+        Stack.check(303);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(w);
@@ -827,6 +907,7 @@ public final class Core {
 
     /** Op 304, main. */
     public boolean worldSetRule(int w, String rule, String v) {
+        Stack.check(304);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(w);
@@ -838,6 +919,7 @@ public final class Core {
 
     /** Op 305, main. */
     public boolean worldExplode(Loc at, float power, boolean fire, boolean breaks, int source) {
+        Stack.check(305);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         Loc.write(req, at);
@@ -851,6 +933,7 @@ public final class Core {
 
     /** Op 306, sync, loads. */
     public int worldHighest(int w, int x, int z, int map) {
+        Stack.check(306);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(w);
@@ -863,6 +946,7 @@ public final class Core {
 
     /** Op 307, sync. */
     public Hit worldRayTrace(Loc from, double dirX, double dirY, double dirZ, double dist, int fluid, boolean passable, boolean ents) {
+        Stack.check(307);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         Loc.write(req, from);
@@ -879,6 +963,7 @@ public final class Core {
 
     /** Op 308, main. */
     public void worldSave(int w, boolean flush) {
+        Stack.check(308);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(w);
@@ -888,6 +973,7 @@ public final class Core {
 
     /** Op 309, main. */
     public WorldInfo worldCreate(String name, int env, long seed, String gen) {
+        Stack.check(309);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.str(name);
@@ -900,6 +986,7 @@ public final class Core {
 
     /** Op 310, main. */
     public boolean worldUnload(int w, boolean save) {
+        Stack.check(310);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(w);
@@ -910,6 +997,7 @@ public final class Core {
 
     /** Op 311, main. */
     public void worldSetBorder(int w, Border b) {
+        Stack.check(311);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(w);
@@ -919,6 +1007,7 @@ public final class Core {
 
     /** Op 312, main. */
     public boolean worldTickets(int w, int x, int z, String plugin, boolean add) {
+        Stack.check(312);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(w);
@@ -932,6 +1021,7 @@ public final class Core {
 
     /** Op 313, main, loads. */
     public void blockSetBiome(int w, int pX, int pY, int pZ, int biome) {
+        Stack.check(313);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(w);
@@ -944,6 +1034,7 @@ public final class Core {
 
     /** Op 314, main. */
     public List<Item> blockDrops(int w, int pX, int pY, int pZ, Item tool, int by) {
+        Stack.check(314);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(w);
@@ -958,6 +1049,7 @@ public final class Core {
 
     /** Op 320, main. */
     public void entityDamage(int id, double amount, int type, int by) {
+        Stack.check(320);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(id);
@@ -969,6 +1061,7 @@ public final class Core {
 
     /** Op 321, main. */
     public void entityEffectRemove(int id, int type) {
+        Stack.check(321);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(id);
@@ -978,6 +1071,7 @@ public final class Core {
 
     /** Op 322, main. */
     public boolean entityRide(int id, int rider, boolean on) {
+        Stack.check(322);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(id);
@@ -989,6 +1083,7 @@ public final class Core {
 
     /** Op 323, sync. */
     public List<Item> entityEquip(int id) {
+        Stack.check(323);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(id);
@@ -998,6 +1093,7 @@ public final class Core {
 
     /** Op 324, main. */
     public void entitySetEquip(int id, int slot, Item it, float chance) {
+        Stack.check(324);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(id);
@@ -1009,6 +1105,7 @@ public final class Core {
 
     /** Op 325, sync. */
     public byte[] entityMeta(int id, String field) {
+        Stack.check(325);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(id);
@@ -1019,6 +1116,7 @@ public final class Core {
 
     /** Op 326, main. */
     public void entitySetMeta(int id, String field, byte[] v) {
+        Stack.check(326);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(id);
@@ -1029,6 +1127,7 @@ public final class Core {
 
     /** Op 327, main. */
     public int entityLaunch(int id, int type, double velX, double velY, double velZ) {
+        Stack.check(327);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(id);
@@ -1042,6 +1141,7 @@ public final class Core {
 
     /** Op 328, main. */
     public void entityTarget(int id, int target) {
+        Stack.check(328);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(id);
@@ -1051,6 +1151,7 @@ public final class Core {
 
     /** Op 330, main. */
     public void playerFly(int p, boolean allow, boolean flying, float fly, float walk) {
+        Stack.check(330);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(p);
@@ -1063,6 +1164,7 @@ public final class Core {
 
     /** Op 331, free, oneway. */
     public void playerListName(int p, byte[] name, int order) {
+        Stack.check(331);
         Port port = link.port(Link.FREE);
         Out req = port.out;
         req.i32(p);
@@ -1073,6 +1175,7 @@ public final class Core {
 
     /** Op 332, main. */
     public void playerClientTime(int p, long ticks, boolean fixed, boolean reset) {
+        Stack.check(332);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(p);
@@ -1084,6 +1187,7 @@ public final class Core {
 
     /** Op 333, main. */
     public void playerClientWeather(int p, byte rain) {
+        Stack.check(333);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.i32(p);
@@ -1093,6 +1197,7 @@ public final class Core {
 
     /** Op 334, free, oneway. */
     public void playerCompass(int p, Loc to) {
+        Stack.check(334);
         Port port = link.port(Link.FREE);
         Out req = port.out;
         req.i32(p);
@@ -1102,6 +1207,7 @@ public final class Core {
 
     /** Op 335, sync. */
     public Loc playerRespawnAt(int p) {
+        Stack.check(335);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(p);
@@ -1111,6 +1217,7 @@ public final class Core {
 
     /** Op 336, sync. */
     public int playerStat(int p, String kind, String key) {
+        Stack.check(336);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(p);
@@ -1122,6 +1229,7 @@ public final class Core {
 
     /** Op 337, free, oneway. */
     public void playerDialog(int p, byte[] d) {
+        Stack.check(337);
         Port port = link.port(Link.FREE);
         Out req = port.out;
         req.i32(p);
@@ -1131,6 +1239,7 @@ public final class Core {
 
     /** Op 338, free, oneway. */
     public void playerBorder(int p, Border b) {
+        Stack.check(338);
         Port port = link.port(Link.FREE);
         Out req = port.out;
         req.i32(p);
@@ -1140,6 +1249,7 @@ public final class Core {
 
     /** Op 339, main. */
     public void serverBan(String list, String target, String why, long until, String source) {
+        Stack.check(339);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.str(list);
@@ -1152,6 +1262,7 @@ public final class Core {
 
     /** Op 340, main. */
     public void serverPardon(String list, String target) {
+        Stack.check(340);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.str(list);
@@ -1161,6 +1272,7 @@ public final class Core {
 
     /** Op 341, main. */
     public void serverOp(UUID id, boolean on) {
+        Stack.check(341);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
         req.uuid(id);
@@ -1170,6 +1282,7 @@ public final class Core {
 
     /** Op 342, free, oneway. */
     public void serverStop() {
+        Stack.check(342);
         Port port = link.port(Link.FREE);
         port.send(342);
     }

@@ -140,6 +140,7 @@ func (s *schema) javaFiles() (map[string][]byte, error) {
 		files[st.name+".java"] = javaRecord(st)
 	}
 	files["Layout.java"] = s.javaLayout()
+	files["Stack.java"] = javaStack()
 	files["Core.java"] = s.javaCore()
 	files["Calls.java"] = s.javaCalls()
 	files["Events.java"] = s.javaEvents()
@@ -222,6 +223,38 @@ func (s *schema) javaLayout() []byte {
 	return g.java()
 }
 
+const (
+	stackLocals = 2048 // of 16 bytes each
+	stackSteps  = 48   // enough bytecode to keep the JIT from inlining the method
+)
+
+// javaStack makes a method whose unused locals form a huge frame. The JVM checks on entry that the frame fits, which costs a
+// few nanoseconds and reserves far more than a recursive probe.
+func javaStack() []byte {
+	g := &source{}
+	g.p("final class Stack {")
+	g.p("    private Stack() {}\n")
+	g.p("    /** Throws StackOverflowError unless %d KiB are left, so that the transport never runs out halfway. */", stackLocals*16/1024)
+	g.p("    static int check(int x) {")
+	for i := 0; i < stackLocals; i += 16 {
+		names := make([]string, 16)
+		for j := range names {
+			names[j] = fmt.Sprintf("v%d", i+j)
+		}
+		g.p("        long %s;", strings.Join(names, ", "))
+	}
+	g.p("        if (x == Integer.MIN_VALUE) {")
+	g.p("            Thread.onSpinWait();")
+	for i := range stackSteps {
+		g.p("            x = x * %d + (x >>> %d);", 2*i+3, i%31+1)
+	}
+	g.p("        }")
+	g.p("        return x;")
+	g.p("    }")
+	g.p("}")
+	return g.java()
+}
+
 // javaParams flattens positions and vectors so that callers need no object for them.
 func javaParams(m method, flat bool) (params, writes []string) {
 	for _, f := range m.params {
@@ -270,6 +303,7 @@ func (s *schema) javaCore() []byte {
 		g.p("")
 		g.p("    /** %s. */", strings.ToUpper(m.note()[:1])+m.note()[1:])
 		g.p("    public %s %s(%s) {", m.javaResult(), m.javaName(), strings.Join(params, ", "))
+		g.p("        Stack.check(%d);", m.number)
 		g.p("        Port port = link.port(Link.%s);", strings.ToUpper(m.thread))
 		if len(writes) > 0 {
 			g.p("        Out req = port.out;")
