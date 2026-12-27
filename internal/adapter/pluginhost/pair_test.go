@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unsafe"
@@ -447,6 +448,38 @@ func TestBacklogKeepsOrder(t *testing.T) {
 	}
 	if h.Err() != nil {
 		t.Fatal(h.Err())
+	}
+}
+
+// TestFloodDoesNotStarveAnswers sends without a pause while answers wait for space. They must not wait for the end of the flood.
+func TestFloodDoesNotStarveAnswers(t *testing.T) {
+	served := 0
+	h, p, _ := pair(t, &core{onSection: func(int32, int32, int32) []byte { served++; return make([]byte, 8192) }})
+	const calls = 400
+	for id := range uint32(calls) {
+		p.send(1, ring.Header{Kind: ring.Call, Method: 112, ID: id + 1}, le(0, id, 0, 0))
+	}
+	for served < calls && h.Err() == nil {
+		h.game.Loop.Serve()
+	}
+	var stop atomic.Bool
+	flood := make(chan struct{})
+	go func() {
+		defer close(flood)
+		for !stop.Load() {
+			if _, ok, _ := p.up[1].Reserve(ring.Header{Kind: ring.Oneway, Method: opFree}, 4); !ok {
+				time.Sleep(time.Microsecond)
+			}
+			if p.up[1].Publish() {
+				p.doors[1].Write(bell)
+			}
+		}
+	}()
+	defer func() { stop.Store(true); <-flood }()
+	for id := range uint32(calls) {
+		if rec := p.receive(1); rec.ID != id+1 {
+			t.Fatalf("answer %d did not arrive: %+v, %v", id+1, rec.Header, h.Err())
+		}
 	}
 }
 

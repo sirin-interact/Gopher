@@ -14,7 +14,11 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 )
 
-const maxBacklog = 64 << 20
+const (
+	maxBacklog = 64 << 20
+	// backlogEvery is the number of records after which the pump looks at the backlog even if plugin threads never stop sending.
+	backlogEvery = 256
+)
 
 // async is the channel for every thread of the host except the server thread.
 // The pump goroutine is its only reader. Anybody may write; nobody ever blocks on it.
@@ -69,13 +73,16 @@ func (a *async) free() {
 
 func (a *async) pump() {
 	var buf [64]byte
-	for {
+	for n := 1; ; n++ {
 		rec, ok, err := a.in.Next()
 		if err != nil {
 			a.s.lose(violation("%w", err))
 			return
 		}
 		if ok {
+			if n%backlogEvery == 0 {
+				a.retryBacklog()
+			}
 			if err := a.receive(rec); err != nil {
 				return
 			}
