@@ -263,6 +263,13 @@ type (
 		Container   int32
 		Prop, Value int16
 	}
+	Offers struct { // merchant_offers
+		base
+		Container         int32
+		List              []item.Offer
+		Level, XP         int32
+		Progress, Restock bool // show the level bar, sold out offers come back
+	}
 	SystemChat struct {
 		base
 		Text      text.Text
@@ -511,7 +518,7 @@ type Property struct {
 }
 
 type Clock struct {
-	ID            registry.ID
+	ID            registry.ID // None is the time of day of 1.21.11, which has no other clock
 	Ticks         int64
 	Partial, Rate float32
 }

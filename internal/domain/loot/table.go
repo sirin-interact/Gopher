@@ -1,0 +1,388 @@
+// Package loot rolls what blocks drop, chests hold, mobs leave and villagers trade.
+package loot
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/item/datafile"
+	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/recipe"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// maxDepth limits files that include each other.
+const maxDepth = 64
+
+var (
+	errNoFile = errors.New("no such file")
+	errLoop   = errors.New("a loot table leads back to itself")
+)
+
+// Tables reads loot tables when they are first used. It is safe for concurrent use.
+type Tables struct {
+	parser
+	mu     sync.Mutex
+	loaded map[key.Key]loaded
+}
+
+type loaded struct {
+	table *Table
+	err   error
+}
+
+type parser struct {
+	items        *item.Catalog
+	enchantments *enchant.Table
+	recipes      *recipe.Book
+	book         registry.ID
+	tables       *Tables
+	nested       int // files read inside each other
+}
+
+func New(b *recipe.Book) *Tables {
+	t := &Tables{loaded: map[key.Key]loaded{}}
+	t.parser = parser{items: b.Items, enchantments: b.Enchantments, recipes: b, book: b.Items.Item("minecraft:book"), tables: t}
+	return t
+}
+
+// Table is one loot table.
+type Table struct {
+	pools []pool
+	apply modifier
+}
+
+type pool struct {
+	when         condition
+	rolls, bonus number
+	entries      []entry
+	apply        modifier
+}
+
+type option struct {
+	weight int32
+	roll   func(*Context)
+}
+
+// entry adds what it offers to the options of one roll and reports whether it could offer anything.
+type entry func(*Context) bool
+
+// Table returns a table by name.
+func (t *Tables) Table(name key.Key) (*Table, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if l, ok := t.loaded[name]; ok {
+		return l.table, l.err
+	}
+	var l loaded
+	n, err := t.file("loot_table", name)
+	if errors.Is(err, errNoFile) {
+		// Not kept: the names come from saved chests and may be anything.
+		return nil, fmt.Errorf("loot table %s: %w", name, err)
+	}
+	if err == nil {
+		p := t.parser
+		l.table = p.table(n)
+		err = n.Err()
+	}
+	if err != nil {
+		l = loaded{err: fmt.Errorf("loot table %s: %w", name, err)}
+	}
+	t.loaded[name] = l
+	return l.table, l.err
+}
+
+func (p *parser) document(kind string, name key.Key) ([]byte, bool) {
+	namespace, path, _ := strings.Cut(string(name), ":")
+	return p.items.Data.Files("data/" + namespace + "/" + kind + "/" + path + ".json")
+}
+
+func (p *parser) file(kind string, name key.Key) (datafile.Node, error) {
+	doc, ok := p.document(kind, name)
+	if !ok {
+		return datafile.Node{}, errNoFile
+	}
+	return datafile.Parse(doc)
+}
+
+// include reads another file as part of the one that names it.
+func (p *parser) include(kind string, n datafile.Node, read func(*parser, datafile.Node)) {
+	inner := *p
+	if inner.nested++; inner.nested > maxDepth {
+		n.Failf("files include each other")
+		return
+	}
+	doc, err := p.file(kind, n.Key())
+	if err == nil {
+		read(&inner, doc)
+		err = doc.Err()
+	}
+	if err != nil {
+		n.Failf("%s %s: %v", kind, n.Text(), err)
+	}
+}
+
+func (p *parser) predicateFile(n datafile.Node) condition {
+	c := condition(never)
+	p.include("predicate", n, func(p *parser, doc datafile.Node) { c = p.condition(doc) })
+	return c
+}
+
+func (p *parser) modifierFile(n datafile.Node) modifier {
+	f := modifier(unchanged)
+	p.include("item_modifier", n, func(p *parser, doc datafile.Node) { f = p.modifiers(doc) })
+	return f
+}
+
+func (p *parser) table(n datafile.Node) *Table {
+	t := &Table{apply: p.modifiers(n.Field("modifier", "functions"))}
+	for _, v := range n.Field("pools").List() {
+		q := pool{
+			when: p.condition(v.Field("condition", "conditions")), apply: p.modifiers(v.Field("modifier", "functions")),
+			rolls: readNumber(v.Field("rolls")), bonus: constant(0), entries: p.entries(v.Field("entries")),
+		}
+		if bonus := v.Field("bonus_rolls"); bonus.Present() {
+			q.bonus = readNumber(bonus)
+		}
+		t.pools = append(t.pools, q)
+	}
+	return t
+}
+
+func (p *parser) entries(n datafile.Node) []entry {
+	var list []entry
+	for _, v := range n.List() {
+		list = append(list, p.entry(v))
+	}
+	return list
+}
+
+func (p *parser) entry(n datafile.Node) entry {
+	when := p.condition(n.Field("condition", "conditions"))
+	e := p.unconditional(n)
+	if when == nil {
+		return e
+	}
+	return func(x *Context) bool { return when(x) && e(x) }
+}
+
+func (p *parser) unconditional(n datafile.Node) entry {
+	c := p.items
+	switch kind := n.Field("type").Name(); kind {
+	case "minecraft:alternatives":
+		children := p.entries(n.Field("children"))
+		return func(x *Context) bool {
+			for _, e := range children {
+				if e(x) {
+					return true
+				}
+			}
+			return false
+		}
+	case "minecraft:sequence":
+		children := p.entries(n.Field("children"))
+		return func(x *Context) bool {
+			for _, e := range children {
+				if !e(x) {
+					return false
+				}
+			}
+			return true
+		}
+	case "minecraft:group":
+		children := p.entries(n.Field("children"))
+		return func(x *Context) bool {
+			for _, e := range children {
+				e(x)
+			}
+			return true
+		}
+	case "minecraft:empty":
+		return p.single(n, func(*Context) {})
+	case "minecraft:item":
+		id := n.Field("name")
+		s := item.Stack{Item: c.Item(id.Key()), Count: 1}
+		if s.Item == registry.None {
+			id.Failf("unknown item")
+		}
+		return p.single(n, func(x *Context) { x.emit(s) })
+	case "minecraft:tag":
+		return p.tagEntry(n)
+	case "minecraft:dynamic":
+		name := n.Field("name").Key()
+		return p.single(n, func(x *Context) {
+			if x.Dynamic == nil {
+				return
+			}
+			for _, s := range x.Dynamic(name) {
+				x.emit(s)
+			}
+		})
+	case "minecraft:loot_table":
+		return p.single(n, p.tableEntry(n.Field("value")))
+	default:
+		n.Failf("unknown entry %q", kind)
+		return func(*Context) bool { return false }
+	}
+}
+
+// single is an entry with a weight of its own.
+func (p *parser) single(n datafile.Node, roll func(*Context)) entry {
+	weight, quality, apply := n.Field("weight").IntOr(1), n.Field("quality").IntOr(0), p.modifiers(n.Field("modifier", "functions"))
+	if apply != nil {
+		plain := roll
+		roll = func(x *Context) {
+			x.modifiers = append(x.modifiers, apply)
+			plain(x)
+			x.modifiers = x.modifiers[:len(x.modifiers)-1]
+		}
+	}
+	return func(x *Context) bool {
+		if w := max(int32(math.Floor(float64(float32(weight)+float32(quality)*x.Luck))), 0); w > 0 {
+			x.options = append(x.options, option{w, roll})
+		}
+		return true
+	}
+}
+
+func (p *parser) tagEntry(n datafile.Node) entry {
+	name := n.Field("items", "name")
+	ids, ok := p.items.Entries("minecraft:item", "#"+strings.TrimPrefix(name.Name(), "#"))
+	if !ok {
+		name.Failf("unknown tag")
+	}
+	if !n.Field("expand").BoolOr(false) {
+		return p.single(n, func(x *Context) {
+			for _, id := range ids {
+				x.emit(item.Stack{Item: id, Count: 1})
+			}
+		})
+	}
+	parts := make([]entry, len(ids))
+	for i, id := range ids {
+		s := item.Stack{Item: id, Count: 1}
+		parts[i] = p.single(n, func(x *Context) { x.emit(s) })
+	}
+	return func(x *Context) bool {
+		for _, e := range parts {
+			e(x)
+		}
+		return true
+	}
+}
+
+func (p *parser) tableEntry(n datafile.Node) func(*Context) {
+	if n.IsText() {
+		name, tables := n.Key(), p.tables
+		if _, ok := p.document("loot_table", name); !ok {
+			n.Failf("no such loot table")
+		}
+		return func(x *Context) {
+			t, err := tables.Table(name)
+			if err != nil {
+				x.err = err
+				return
+			}
+			t.roll(x)
+		}
+	}
+	return p.table(n).roll
+}
+
+func (t *Table) roll(x *Context) {
+	if slices.Contains(x.active, t) {
+		x.err = errLoop
+		return
+	}
+	x.active = append(x.active, t)
+	outer := len(x.modifiers)
+	if t.apply != nil {
+		x.modifiers = append(x.modifiers, t.apply)
+	}
+	for i := range t.pools {
+		t.pools[i].roll(x)
+	}
+	x.modifiers = x.modifiers[:outer]
+	x.active = x.active[:len(x.active)-1]
+}
+
+// These bound what a careless datapack can cost, nested tables included.
+const (
+	maxRolls  = 1 << 14
+	maxStacks = 1 << 12
+)
+
+func (q *pool) roll(x *Context) {
+	if q.when != nil && !q.when(x) {
+		return
+	}
+	outer := len(x.modifiers)
+	if q.apply != nil {
+		x.modifiers = append(x.modifiers, q.apply)
+	}
+	for range min(q.rolls.whole(x)+int32(math.Floor(float64(q.bonus.real(x)*x.Luck))), maxRolls) {
+		if x.rolls++; x.rolls > maxRolls {
+			break
+		}
+		if o, ok := q.pick(x); ok {
+			o.roll(x)
+		}
+	}
+	x.modifiers = x.modifiers[:outer]
+}
+
+// pick chooses one of the options by weight. Tables inside the choice use the list of options again.
+func (q *pool) pick(x *Context) (option, bool) {
+	x.options = x.options[:0]
+	for _, e := range q.entries {
+		e(x)
+	}
+	total := 0
+	for i := range x.options {
+		total += int(x.options[i].weight)
+	}
+	if total == 0 {
+		return option{}, false
+	}
+	at := 0
+	if len(x.options) > 1 {
+		at = x.Rand.IntN(total)
+	}
+	for _, o := range x.options {
+		if at -= int(o.weight); at < 0 {
+			return o, true
+		}
+	}
+	return option{}, false
+}
+
+// emit hands out an item after the functions around its entry have changed it, the innermost first. One function may
+// raise a count that another one set to 0.
+func (x *Context) emit(s item.Stack) {
+	for i := len(x.modifiers) - 1; i >= 0; i-- {
+		s = x.modifiers[i](x, s)
+	}
+	s = x.items.Clean(s)
+	size := x.items.StackSize(s)
+	for !s.Empty() && len(x.rolled) < maxStacks {
+		x.rolled = append(x.rolled, s.Split(size))
+	}
+}
+
+// Roll appends what a table gives. Stacks are split where they are larger than their item allows. When a table inside it
+// is broken, the rest is still rolled.
+func (t *Tables) Roll(dst []item.Stack, name key.Key, x *Context) ([]item.Stack, error) {
+	table, err := t.Table(name)
+	if err != nil {
+		return dst, err
+	}
+	x.items, x.rolled, x.active, x.rolls, x.err = t.items, x.rolled[:0], x.active[:0], 0, nil
+	table.roll(x)
+	return append(dst, x.rolled...), x.err
+}

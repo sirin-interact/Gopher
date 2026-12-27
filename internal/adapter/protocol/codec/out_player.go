@@ -9,11 +9,13 @@ import (
 const dimensionTypes = "minecraft:dimension_type"
 
 func addPlayer(t *Table) {
-	Out(t, 779, login, "login")
-	Out(t, 779, func(e *Encoder, m *out.Respawn) {
-		e.spawn(&m.Spawn)
-		e.U8(m.Keep)
-	}, "respawn")
+	Out(t, 774, login(spawnForm{byteModes: true, seed: true}, false), "login")
+	Out(t, 776, login(spawnForm{byteModes: true, seed: true}, true), "login")
+	Out(t, 777, login(spawnForm{seed: true}, true), "login")
+	Out(t, 779, login(spawnForm{}, true), "login")
+	Out(t, 774, respawn(spawnForm{byteModes: true, seed: true}), "respawn")
+	Out(t, 777, respawn(spawnForm{seed: true}), "respawn")
+	Out(t, 779, respawn(spawnForm{}), "respawn")
 	Out(t, 774, func(e *Encoder, m *out.Event) {
 		e.U8(m.Code)
 		e.F32(m.Value)
@@ -57,29 +59,57 @@ func addPlayer(t *Table) {
 	OutOf(t, 774, bundle, "bundle_delimiter")
 }
 
-func login(e *Encoder, m *out.Login) {
-	e.I32(m.Entity)
-	e.Bool(m.Hardcore)
-	e.VarInt(int32(len(m.Worlds)))
-	for _, w := range m.Worlds {
-		e.Key(w)
+func login(form spawnForm, online bool) func(*Encoder, *out.Login) {
+	return func(e *Encoder, m *out.Login) {
+		e.I32(m.Entity)
+		e.Bool(m.Hardcore)
+		e.VarInt(int32(len(m.Worlds)))
+		for _, w := range m.Worlds {
+			e.Key(w)
+		}
+		e.VarInt(m.MaxPlayers)
+		e.VarInt(m.View)
+		e.VarInt(m.Simulation)
+		e.Bool(m.ReducedDebug)
+		e.Bool(m.DeathScreen)
+		e.Bool(m.Crafting)
+		e.spawn(&m.Spawn, form)
+		if online {
+			e.Bool(m.Online)
+		}
+		e.Bool(m.SecureChat)
 	}
-	e.VarInt(m.MaxPlayers)
-	e.VarInt(m.View)
-	e.VarInt(m.Simulation)
-	e.Bool(m.ReducedDebug)
-	e.Bool(m.DeathScreen)
-	e.Bool(m.Crafting)
-	e.spawn(&m.Spawn)
-	e.Bool(m.Online)
-	e.Bool(m.SecureChat)
 }
 
-func (e *Encoder) spawn(s *out.Spawn) {
+func respawn(form spawnForm) func(*Encoder, *out.Respawn) {
+	return func(e *Encoder, m *out.Respawn) {
+		e.spawn(&m.Spawn, form)
+		e.U8(m.Keep)
+	}
+}
+
+// spawnForm tells how a version describes the world a player spawns in.
+type spawnForm struct {
+	byteModes bool // game modes are bytes, and none is -1 instead of 0
+	seed      bool // with the seed and the flag of a debug world
+}
+
+func (e *Encoder) spawn(s *out.Spawn, form spawnForm) {
 	e.ID(dimensionTypes, s.Dimension)
 	e.Key(s.World)
-	e.VarInt(int32(s.Mode))
-	e.VarInt(int32(s.Previous) + 1)
+	if form.seed {
+		e.I64(s.Seed)
+	}
+	if form.byteModes {
+		e.I8(s.Mode)
+		e.I8(s.Previous)
+	} else {
+		e.VarInt(int32(s.Mode))
+		e.VarInt(int32(s.Previous) + 1)
+	}
+	if form.seed {
+		e.Bool(s.Debug)
+	}
 	e.Bool(s.Flat)
 	if e.Bool(s.Death != nil); s.Death != nil {
 		e.Key(s.Death.World)

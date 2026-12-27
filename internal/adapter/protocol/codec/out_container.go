@@ -30,15 +30,62 @@ func addContainers(t *Table) {
 		e.Item(m.Item)
 	}, "container_set_slot")
 	Out(t, 774, func(e *Encoder, m *out.CursorItem) { e.Item(m.Item) }, "set_cursor_item")
+	Out(t, 774, func(e *Encoder, m *out.Recipes) { e.recipes(m, (*Encoder).CountedTemplate) }, "update_recipes")
 	Out(t, 774, func(e *Encoder, m *out.ContainerProperty) {
 		e.VarInt(m.Container)
 		e.I16(m.Prop)
 		e.I16(m.Value)
 	}, "container_set_data")
 	Out(t, 775, recipes, "update_recipes")
+	Out(t, 774, offers, "merchant_offers")
 }
 
-func recipes(e *Encoder, m *out.Recipes) {
+func offers(e *Encoder, m *out.Offers) {
+	e.VarInt(m.Container)
+	e.VarInt(int32(len(m.List)))
+	for i := range m.List {
+		o := &m.List[i]
+		if o.First.Empty() || o.Result.Empty() {
+			e.Fail(errEmpty)
+			return
+		}
+		e.price(o.First)
+		e.Item(o.Result)
+		e.Bool(!o.Second.Empty())
+		if !o.Second.Empty() {
+			e.price(o.Second)
+		}
+		e.Bool(o.SoldOut())
+		e.I32(o.Uses)
+		e.I32(o.MaxUses)
+		e.I32(o.XP)
+		e.I32(o.Discount)
+		e.F32(o.PriceFactor)
+		e.I32(o.Demand)
+	}
+	e.VarInt(m.Level)
+	e.VarInt(m.XP)
+	e.Bool(m.Progress)
+	e.Bool(m.Restock)
+}
+
+// price writes what a trade asks for. Only components that have to be there matter.
+func (e *Encoder) price(s item.Stack) {
+	e.ID(items, s.Item)
+	e.VarInt(s.Count)
+	if s.Patch == nil {
+		e.VarInt(0)
+		return
+	}
+	e.VarInt(int32(len(s.Patch.Set)))
+	for i := range s.Patch.Set {
+		e.component(&s.Patch.Set[i])
+	}
+}
+
+func recipes(e *Encoder, m *out.Recipes) { e.recipes(m, (*Encoder).Template) }
+
+func (e *Encoder) recipes(m *out.Recipes, template func(*Encoder, item.Stack)) {
 	data, ok := m.Data.(out.RecipeData)
 	if !ok {
 		e.want("out.RecipeData", m.Data)
@@ -55,7 +102,8 @@ func recipes(e *Encoder, m *out.Recipes) {
 		for _, id := range r.Input {
 			e.ID(items, id)
 		}
-		e.itemDisplay(r.Result)
+		e.Named("minecraft:slot_display", "item_stack")
+		template(e, r.Result)
 	}
 }
 
@@ -64,9 +112,4 @@ func (e *Encoder) IDs(reg key.Key, ids []registry.ID) {
 	for _, id := range ids {
 		e.ID(reg, id)
 	}
-}
-
-func (e *Encoder) itemDisplay(s item.Stack) {
-	e.Named("minecraft:slot_display", "item_stack")
-	e.Template(s)
 }

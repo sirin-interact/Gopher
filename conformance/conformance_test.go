@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -88,12 +89,20 @@ func configure(t *testing.T, d *registry.Data, hasPack bool, w *capture.Writer) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	join(t, d, hasPack, w, "", func(conn net.Conn) { s.Accept(t.Context(), conn, netip.AddrPort{}, mini.Door{}) })
+}
+
+// join records an offline login up to the play packet with the given name, or up to the end of the configuration when it is empty.
+func join(t *testing.T, d *registry.Data, hasPack bool, w *capture.Writer, last string, serve func(net.Conn)) {
+	t.Helper()
 	here, there := net.Pipe()
+	var serving sync.WaitGroup
+	defer serving.Wait()
 	defer here.Close()
-	go func() {
+	serving.Go(func() {
 		defer there.Close()
-		s.Accept(t.Context(), there, netip.AddrPort{}, mini.Door{})
-	}()
+		serve(there)
+	})
 	here.SetDeadline(time.Now().Add(patience))
 	frames, err := frame.NewEncoder(1)
 	if err != nil {
@@ -156,39 +165,77 @@ func configure(t *testing.T, d *registry.Data, hasPack bool, w *capture.Writer) 
 			})
 		case "finish_configuration":
 			send("configuration", id("configuration", "finish_configuration"), nil)
+			for last != "" && receive("play") != last {
+			}
 			return
 		}
 	}
 }
 
-func TestRegistries(t *testing.T) {
+func eachVersion(t *testing.T, test func(*testing.T, game, *registry.Data)) {
 	for _, version := range []string{"1.21.11", "26.1.2", "26.2", "26.3", "26.4.1"} {
 		t.Run(version, func(t *testing.T) {
 			g, d := files(t, version)
-			results := record(t, g, d.Version.Protocol, func(w *capture.Writer) {
-				configure(t, d, true, w)
-				configure(t, d, false, w)
-			})
-			if err := summarize(t.Output(), version, results); err != nil {
-				t.Error(err)
-			}
-			loaded := 0
-			for i := range results {
-				if results[i].Registries == nil {
-					continue
-				}
-				loaded++
-				for name, r := range d.Reg {
-					if got := results[i].Registries[string(name)]; r.Synced && got != len(r.Keys) {
-						t.Errorf("the client has %d entries of %s, want %d", got, name, len(r.Keys))
-					}
-				}
-			}
-			if loaded != 2 {
-				t.Errorf("the client loaded its registries %d times, want 2", loaded)
-			}
+			test(t, g, d)
 		})
 	}
+}
+
+func TestRegistries(t *testing.T) {
+	eachVersion(t, func(t *testing.T, g game, d *registry.Data) {
+		results := record(t, g, d.Version.Protocol, func(w *capture.Writer) {
+			configure(t, d, true, w)
+			configure(t, d, false, w)
+		})
+		if err := summarize(t.Output(), "registries", results); err != nil {
+			t.Error(err)
+		}
+		loaded := 0
+		for i := range results {
+			if results[i].Registries == nil {
+				continue
+			}
+			loaded++
+			for name, r := range d.Reg {
+				if got := results[i].Registries[string(name)]; r.Synced && got != len(r.Keys) {
+					t.Errorf("the client has %d entries of %s, want %d", got, name, len(r.Keys))
+				}
+			}
+		}
+		if loaded != 2 {
+			t.Errorf("the client loaded its registries %d times, want 2", loaded)
+		}
+	})
+}
+
+// TestJoin shows the first packets of a small world to the game.
+func TestJoin(t *testing.T) {
+	eachVersion(t, func(t *testing.T, g game, d *registry.Data) {
+		server, err := mini.New(mini.Options{Data: d, Auth: auth.Offline{}, Threshold: -1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer server.Close()
+		results := record(t, g, d.Version.Protocol, func(w *capture.Writer) {
+			join(t, d, true, w, "chunk_batch_finished", func(conn net.Conn) {
+				if err := server.Handle(t.Context(), conn); err != nil {
+					t.Error(err)
+				}
+			})
+		})
+		if err := summarize(t.Output(), "join", results); err != nil {
+			t.Error(err)
+		}
+		chunks := 0
+		for i := range results {
+			if results[i].Sections != nil {
+				chunks++
+			}
+		}
+		if want := (2*mini.View + 1) * (2*mini.View + 1); chunks != want {
+			t.Errorf("the client reads %d chunks, want %d", chunks, want)
+		}
+	})
 }
 
 // TestSession lets a bot play and shows both sides of the connection to the game.

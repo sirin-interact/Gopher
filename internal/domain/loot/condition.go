@@ -1,0 +1,206 @@
+package loot
+
+import (
+	"math"
+	"strconv"
+	"strings"
+
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item/datafile"
+	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+type condition func(*Context) bool
+
+func never(*Context) bool { return false }
+
+func wholeText(n datafile.Node) float64 {
+	v := textNumber(n.Text())
+	if math.IsNaN(v) {
+		n.Failf("want a number")
+	}
+	return v
+}
+
+func textNumber(s string) float64 {
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return math.NaN()
+	}
+	return v
+}
+
+// condition reads one condition, the name of a predicate file, or a list of which all must hold.
+func (p *parser) condition(n datafile.Node) condition {
+	if !n.Present() {
+		return nil
+	}
+	if n.IsList() {
+		return p.every(n)
+	}
+	if n.IsText() {
+		return p.predicateFile(n)
+	}
+	switch kind := n.Field("condition", "type").Name(); kind {
+	case "minecraft:all_of":
+		return p.every(n.Field("terms"))
+	case "minecraft:any_of":
+		var terms []condition
+		for _, t := range n.Field("terms").List() {
+			terms = append(terms, p.condition(t))
+		}
+		return func(x *Context) bool {
+			for _, t := range terms {
+				if t(x) {
+					return true
+				}
+			}
+			return false
+		}
+	case "minecraft:inverted":
+		term := p.condition(n.Field("term"))
+		if term == nil {
+			n.Failf("nothing to invert")
+			return never
+		}
+		return func(x *Context) bool { return !term(x) }
+	case "minecraft:reference":
+		return p.predicateFile(n.Field("name"))
+	case "minecraft:random_chance":
+		chance := readNumber(n.Field("chance"))
+		return func(x *Context) bool { return x.Rand.Float32() < chance.real(x) }
+	case "minecraft:random_chance_with_enchanted_bonus":
+		id, plain, enchanted := p.enchantment(n), float32(n.Field("unenchanted_chance").Float()), readPerLevel(n.Field("enchanted_chance"))
+		return func(x *Context) bool {
+			chance := plain
+			if level := p.attackerLevel(x, id); level > 0 {
+				chance = enchanted.at(level)
+			}
+			return x.Rand.Float32() < chance
+		}
+	case "minecraft:survives_explosion":
+		return func(x *Context) bool { return x.Explosion <= 0 || x.Rand.Float32() <= 1/x.Explosion }
+	case "minecraft:killed_by_player":
+		return func(x *Context) bool { return x.ByPlayer }
+	case "minecraft:match_tool":
+		test := p.itemTest(n.Field("predicate"))
+		return func(x *Context) bool { return !x.Tool.Empty() && test(x.Tool) }
+	case "minecraft:block_state_property", "minecraft:match_block":
+		test := p.stateTest(n.Field("blocks", "block"), n.Field("state", "properties"))
+		return func(x *Context) bool { return x.State != nil && test(*x.State) }
+	case "minecraft:table_bonus":
+		return p.tableBonus(n)
+	case "minecraft:entity_properties":
+		who, test := n.Field("entity"), p.entityTest(n.Field("predicate"))
+		pick := entityOf(who)
+		return func(x *Context) bool { e := pick(x); return e != nil && test(e) }
+	case "minecraft:damage_source_properties":
+		return p.damageSource(n.Field("predicate"))
+	case "minecraft:location_check":
+		test := p.placeTest(n.Field("predicate"))
+		offset := geom.BlockPos{X: n.Field("offsetX").IntOr(0), Y: n.Field("offsetY").IntOr(0), Z: n.Field("offsetZ").IntOr(0)}
+		return func(x *Context) bool {
+			at := geom.BlockPos{X: x.At.X + offset.X, Y: x.At.Y + offset.Y, Z: x.At.Z + offset.Z}
+			return x.World != nil && test(x.World, at)
+		}
+	default:
+		n.Failf("unknown condition %q", kind)
+		return never
+	}
+}
+
+func (p *parser) every(n datafile.Node) condition {
+	var terms []condition
+	for _, t := range n.List() {
+		terms = append(terms, p.condition(t))
+	}
+	return func(x *Context) bool {
+		for _, t := range terms {
+			if !t(x) {
+				return false
+			}
+		}
+		return true
+	}
+}
+
+func entityOf(n datafile.Node) func(*Context) Entity {
+	switch n.Text() {
+	case "this":
+		return func(x *Context) Entity { return x.This }
+	case "attacker", "killer":
+		return func(x *Context) Entity { return x.Attacker }
+	case "direct_attacker", "direct_killer":
+		return func(x *Context) Entity { return x.Direct }
+	}
+	n.Failf("unknown entity")
+	return func(*Context) Entity { return nil }
+}
+
+func (p *parser) enchantment(n datafile.Node) registry.ID {
+	name := n.Field("enchantment")
+	id := p.items.ID(enchant.Registry, name.Key())
+	if id == registry.None {
+		name.Failf("unknown enchantment")
+	}
+	return id
+}
+
+func (p *parser) attackerLevel(x *Context, id registry.ID) int32 {
+	if x.Attacker == nil {
+		return 0
+	}
+	return p.enchantments.Active(x.Attacker.Equipment("mainhand"), id)
+}
+
+func (p *parser) tableBonus(n datafile.Node) condition {
+	id := p.enchantment(n)
+	var chances []float32
+	for _, c := range n.Field("chances").List() {
+		chances = append(chances, float32(c.Float()))
+	}
+	if len(chances) == 0 {
+		n.Failf("no chances")
+		return never
+	}
+	return func(x *Context) bool {
+		level := p.enchantments.Active(x.Tool, id)
+		return x.Rand.Float32() < chances[min(int(level), len(chances)-1)]
+	}
+}
+
+func (p *parser) damageSource(n datafile.Node) condition {
+	var tests []condition
+	names, values := n.Fields()
+	for i, name := range names {
+		v := values[i]
+		switch name {
+		case "tags":
+			for _, t := range v.List() {
+				tag, want := strings.TrimPrefix(t.Field("id").Name(), "#"), t.Field("expected").BoolOr(true)
+				ids, ok := p.items.Entries("minecraft:damage_type", "#"+tag)
+				if !ok {
+					t.Failf("unknown tag")
+				}
+				tests = append(tests, func(x *Context) bool { return has(ids, x.DamageType) == want })
+			}
+		case "source_entity":
+			test := p.entityTest(v)
+			tests = append(tests, func(x *Context) bool { return x.Attacker != nil && test(x.Attacker) })
+		case "direct_entity":
+			test := p.entityTest(v)
+			tests = append(tests, func(x *Context) bool { return x.Direct != nil && test(x.Direct) })
+		default:
+			v.Failf("unknown damage condition")
+		}
+	}
+	return func(x *Context) bool {
+		for _, test := range tests {
+			if !test(x) {
+				return false
+			}
+		}
+		return x.Damage
+	}
+}

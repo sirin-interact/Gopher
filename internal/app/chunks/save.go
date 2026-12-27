@@ -1,0 +1,254 @@
+package chunks
+
+import (
+	"context"
+	"fmt"
+	"runtime/debug"
+	"slices"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+const repeatWarning = 1200 // ticks between two warnings about the same trouble
+
+// Save writes in the background what is not on disk yet, then calls done once from any goroutine. It returns when all images are
+// made, and waits for the disk when there are too many of them.
+func (s *Service) Save(done func(error)) {
+	s.writes.hurry(true)
+	f := newFlush(func(err error) {
+		s.writes.hurry(false)
+		done(err)
+	})
+	s.collect()
+	s.settleLight()
+	s.writes.join(f)
+	s.requeue(f)
+	for _, lv := range s.levels {
+		for _, c := range lv.loaded {
+			if s.writes.full() {
+				_ = s.engine.Wait(context.Background(), s.writes.below(s.writes.most/2))
+				s.collect()
+			}
+			if err := s.trySave(lv, c, f); err != nil {
+				f.fail(err)
+			}
+		}
+	}
+	f.finish(nil)
+}
+
+// trySave keeps one broken chunk from stopping the others, which matters after a crash.
+func (s *Service) trySave(lv *level, c *chunk, f *flush) (err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			err = fmt.Errorf("copy chunk %d %d of %s: %v\n%s", c.pos.X, c.pos.Z, lv.Dim.Key, v, debug.Stack())
+		}
+	}()
+	if s.changed(lv, c) {
+		s.save(lv, c, f)
+	}
+	return nil
+}
+
+func (s *Service) collect() {
+	for w := s.inbox.nextWrite(); w != nil; w = s.inbox.nextWrite() {
+		s.written(w)
+	}
+}
+
+// changed reports whether a chunk may differ from its file. Entities move without a trace, so chunks with entities always may.
+func (s *Service) changed(lv *level, c *chunk) bool {
+	return c.column.Status == world.Full && (c.column.Dirty || c.mobs || len(lv.Ents.InChunk(c.pos)) > 0)
+}
+
+func (s *Service) save(lv *level, c *chunk, flushes ...*flush) {
+	mobs := s.opt.Entities.Freeze(lv.Level, c.pos)
+	w := &write{level: lv, chunk: c, image: s.opt.Store.Freeze(c.column, mobs), flushes: slices.Clip(flushes)}
+	c.mobs = len(mobs) > 0
+	c.column.Dirty = false
+	c.last = w
+	for _, f := range flushes {
+		f.open.Add(1)
+	}
+	s.writes.add(w)
+}
+
+// written follows up on an image that has been handed to the disk. The tick goroutine may have done so before it came out of the inbox.
+func (s *Service) written(w *write) {
+	if w.settled {
+		return
+	}
+	w.settled = true
+	c, lv := w.chunk, w.level
+	last, file := c.last == w, fileOf(lv, c.pos)
+	if w.err != nil {
+		s.trouble(file, w.err)
+		switch {
+		case last && c.state == leaving:
+			s.stuck = append(s.stuck, w)
+		case last:
+			c.last, c.column.Dirty = nil, true
+		}
+		return
+	}
+	if s.failing[file] {
+		delete(s.failing, file)
+		if len(s.failing) == 0 {
+			s.loads.frozen.Store(false)
+			s.log.Infof("The world can be saved again")
+		}
+		s.requeue()
+	}
+	if !last {
+		return
+	}
+	c.last = nil
+	if c.state != leaving {
+		return
+	}
+	c.state = vacant
+	if c.loads > 0 {
+		s.start(lv, c, 0, nil)
+	} else {
+		delete(lv.chunks, c.pos)
+	}
+}
+
+// trouble stops everything that needs a region file until it can be written again. The other files are still saved.
+func (s *Service) trouble(file fileKey, err error) {
+	if len(s.failing) == 0 || s.now >= s.reported+repeatWarning {
+		s.reported = s.now
+		s.log.Errorf("Chunks cannot be saved. They stay in memory, and no new ones are made until it works again: %v", err)
+	}
+	if len(s.failing) == 0 {
+		s.probeAt = s.now + retryAfter
+	}
+	s.failing[file] = true
+	s.loads.frozen.Store(true)
+}
+
+func (s *Service) fails(lv *level, p geom.ChunkPos) bool {
+	return len(s.failing) > 0 && s.failing[fileOf(lv, p)]
+}
+
+// probe tries a write to every broken file every ten seconds.
+func (s *Service) probe() {
+	if len(s.failing) == 0 || s.now < s.probeAt || s.writes.bytes.Load() > 0 {
+		return
+	}
+	s.collect()
+	s.probeAt = s.now + retryAfter
+	tried := map[fileKey]bool{}
+	for _, w := range s.stuck {
+		tried[fileOf(w.level, w.chunk.pos)] = true
+	}
+	s.requeue()
+	for _, lv := range s.levels {
+		for _, c := range lv.loaded {
+			if f := fileOf(lv, c.pos); s.failing[f] && !tried[f] && s.changed(lv, c) {
+				tried[f] = true
+				s.save(lv, c)
+			}
+		}
+	}
+	for f := range s.failing {
+		if !tried[f] { // nothing is left to write there
+			delete(s.failing, f)
+		}
+	}
+	s.loads.frozen.Store(len(s.failing) > 0)
+}
+
+// requeue tries the images of unloaded chunks again.
+func (s *Service) requeue(flushes ...*flush) {
+	stuck := s.stuck
+	s.stuck = nil
+	for _, w := range stuck {
+		again := &write{level: w.level, chunk: w.chunk, image: w.image, flushes: slices.Clip(flushes)}
+		for _, f := range flushes {
+			f.open.Add(1)
+		}
+		w.chunk.last = again
+		s.writes.add(again)
+	}
+}
+
+// SaveAll copies all chunks for the disk within the next ticks and calls done on the tick goroutine when they are written.
+// sync also makes the operating system write its caches.
+func (s *Service) SaveAll(sync bool, done func(error)) {
+	f := newFlush(func(err error) {
+		if !sync || err != nil {
+			s.post(func() { done(err) })
+			return
+		}
+		s.opt.Background.Go(context.Background(), usual, func(ctx context.Context, _ func()) {
+			var err error
+			for _, lv := range s.levels {
+				if e := s.opt.Store.Sync(ctx, lv.Dim); e != nil && err == nil {
+					err = e
+				}
+			}
+			s.post(func() { done(err) })
+		})
+	})
+	s.writes.join(f)
+	s.requeue(f)
+	s.flushes = append(s.flushes, f)
+	for _, lv := range s.levels {
+		s.newRound(lv)
+	}
+}
+
+func (s *Service) AutoSave() bool { return !s.manual }
+
+func (s *Service) SetAutoSave(on bool) { s.manual = !on }
+
+// newRound lists the chunks to look at. Those that come later were just read or made and can wait for the next round.
+func (s *Service) newRound(lv *level) {
+	lv.unsaved = lv.unsaved[:0]
+	for _, c := range lv.loaded {
+		lv.unsaved = append(lv.unsaved, c.pos)
+	}
+	lv.roundEnds = s.now + uint64(max(s.opt.AutoSave(lv.Dim), 1))
+}
+
+// saveSome spreads each round of automatic saving over its interval. After SaveAll it goes as fast as the tick allows.
+func (s *Service) saveSome(until time.Duration) {
+	open := false
+	for _, lv := range s.levels {
+		if len(s.flushes) == 0 && (s.manual || s.opt.AutoSave(lv.Dim) <= 0) {
+			continue
+		}
+		if len(lv.unsaved) == 0 && s.now >= lv.roundEnds && len(s.flushes) == 0 {
+			s.newRound(lv)
+		}
+		n := len(lv.unsaved)
+		if len(s.flushes) == 0 && lv.roundEnds > s.now {
+			left := int(lv.roundEnds - s.now)
+			n = (n + left - 1) / left
+		}
+		for ; n > 0 && !s.writes.full() && s.opt.Clock() < until; n-- {
+			last := len(lv.unsaved) - 1
+			p := lv.unsaved[last]
+			lv.unsaved = lv.unsaved[:last]
+			switch c := lv.chunks[p]; {
+			case c == nil || c.state != loaded || !s.changed(lv, c):
+			case s.fails(lv, p):
+				for _, f := range s.flushes {
+					f.fail(ErrStorage)
+				}
+			default:
+				s.save(lv, c, s.flushes...)
+			}
+		}
+		open = open || len(lv.unsaved) > 0
+	}
+	if !open {
+		for _, f := range s.flushes {
+			f.finish(nil)
+		}
+		s.flushes = nil
+	}
+}
