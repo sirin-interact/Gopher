@@ -30,6 +30,7 @@ import org.bukkit.util.Vector;
 /** Values of events in both forms. */
 final class Wire {
     /** Where a block could be named but is not. */
+    static final int DENIED = 0;
     private static final int NOWHERE = Integer.MIN_VALUE;
     private static final int OFF_HAND = 1;
     private static final int NO_HAND = 255;

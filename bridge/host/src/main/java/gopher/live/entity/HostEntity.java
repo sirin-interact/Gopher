@@ -71,6 +71,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     private UUID uuid;
     private EntityType type;
     private volatile EntityInfo last;
+    private boolean outside;
     private PermissibleBase permissions;
     private DataContainer data;
     private EntityDamageEvent lastDamage;
@@ -89,6 +90,11 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
         if (pending != null) {
             pending.retire();
         }
+    }
+
+    /** Whether the entity is still being prepared and nobody but a plugin knows of it. */
+    final void outside(boolean outside) {
+        this.outside = outside;
     }
 
     public final boolean isGone() {
@@ -244,12 +250,12 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     @Override
     public boolean isValid() {
-        return !isDead();
+        return !outside && !isDead();
     }
 
     @Override
     public boolean isInWorld() {
-        return last == null;
+        return last == null && !outside;
     }
 
     @Override
@@ -266,6 +272,25 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     public boolean spawnAt(Location at, SpawnReason reason) {
         teleport(at);
         return Spawner.add(this, reason);
+    }
+
+    // Only creatures and boats have these methods in the API.
+
+    public boolean isLeashed() {
+        return integer(Num.LEASHHOLDER) != Entities.NOBODY;
+    }
+
+    public Entity getLeashHolder() {
+        Entity holder = entity(Num.LEASHHOLDER);
+        if (holder == null) {
+            throw new IllegalStateException("Entity not leashed");
+        }
+        return holder;
+    }
+
+    public boolean setLeashHolder(Entity holder) {
+        number(Num.LEASHHOLDER, Entities.idOf(holder));
+        return integer(Num.LEASHHOLDER) == Entities.idOf(holder);
     }
 
     @Override

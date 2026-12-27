@@ -939,10 +939,9 @@ public abstract class HostWorld implements World {
 
     @Override
     public <T> void spawnParticle(Particle particle, List<Player> receivers, Player source, double x, double y,
-            double z, int count, double offsetX, double offsetY, double offsetZ, double maxOffsetX,
-            double maxOffsetY, double maxOffsetZ, T data, boolean force, Particle.RandomizationType randomization) {
+            double z, int count, double offsetX, double offsetY, double offsetZ, double speed, T data, boolean force) {
         Effects.particles(new Location(this, x, y, z), particle, count, new Vector(offsetX, offsetY, offsetZ),
-                maxOffsetX, data, force, receivers == null ? Effects.EVERYBODY : Entities.idsOf(receivers));
+                speed, data, force, receivers == null ? Effects.EVERYBODY : Entities.idsOf(receivers));
     }
 
     // ---- everything else ----

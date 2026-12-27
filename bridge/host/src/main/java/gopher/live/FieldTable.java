@@ -51,7 +51,6 @@ public final class FieldTable {
                 case "unset" -> (number & mask) == 0;
                 case "enum" -> constant(number);
                 case "dye" -> number >= NO_DYE ? null : DyeColor.values()[number];
-                case "wool" -> DyeColor.values()[number & NO_DYE - 1];
                 case "color" -> Color.fromARGB(number);
                 case "key" -> known == null ? null : registry().get(NamespacedKey.fromString((String) known));
                 case "block" -> known == null ? null : BlockForms.of(number);
@@ -82,8 +81,6 @@ public final class FieldTable {
                 case "flag" -> Nbt.flag((Boolean) value);
                 case "enum" -> ((Enum<?>) value).ordinal();
                 case "dye" -> value == null ? NO_DYE : ((DyeColor) value).ordinal();
-                case "wool" -> (byte) (((DyeColor) value).ordinal()
-                        | (owner.field(field) instanceof Number number ? number.intValue() & NO_DYE : 0));
                 case "color" -> ((Color) value).asARGB();
                 case "key" -> registry().getKey((Keyed) value).toString();
                 case "block" -> value == null ? Compound.EMPTY : BlockForms.stateOf((BlockData) value);

@@ -5,6 +5,7 @@ import gopher.gen.Loc;
 import gopher.gen.Num;
 import gopher.gen.OpException;
 import gopher.live.Live;
+import gopher.live.Registries;
 import gopher.live.entity.Entities;
 import gopher.live.entity.HostLiving;
 import gopher.live.entity.Spawner;
@@ -12,9 +13,11 @@ import gopher.live.inventory.HostPlayerInventory;
 import gopher.live.inventory.HostView;
 import gopher.live.world.Places;
 import gopher.value.item.Stacks;
+import java.util.List;
 import java.util.function.Consumer;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Item;
@@ -25,6 +28,7 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.MainHand;
+import org.bukkit.inventory.MenuType;
 
 /** What a player has beyond other creatures: things, hunger and a mode. */
 public abstract class HostHuman extends HostLiving implements HumanEntity {
@@ -92,6 +96,56 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
     @Override
     public void openInventory(InventoryView view) {
         openInventory(view.getTopInventory());
+    }
+
+    /** What a click on such a block opens. Unless it is forced, the block has to be there. */
+    private InventoryView open(MenuType menu, Location at, boolean force, Material... blocks) {
+        Location place = at == null ? getLocation() : at;
+        if (isGone() || !force && !List.of(blocks).contains(place.getBlock().getType())) {
+            return null;
+        }
+        int view = Live.core().viewOpenBlock(getEntityId(), Registries.MENUS.of(menu), Places.toWire(place));
+        return view < 0 ? null : getOpenInventory();
+    }
+
+    @Override
+    public InventoryView openWorkbench(Location at, boolean force) {
+        return open(MenuType.CRAFTING, at, force, Material.CRAFTING_TABLE);
+    }
+
+    @Override
+    public InventoryView openEnchanting(Location at, boolean force) {
+        return open(MenuType.ENCHANTMENT, at, force, Material.ENCHANTING_TABLE);
+    }
+
+    @Override
+    public InventoryView openAnvil(Location at, boolean force) {
+        return open(MenuType.ANVIL, at, force, Material.ANVIL, Material.CHIPPED_ANVIL, Material.DAMAGED_ANVIL);
+    }
+
+    @Override
+    public InventoryView openCartographyTable(Location at, boolean force) {
+        return open(MenuType.CARTOGRAPHY_TABLE, at, force, Material.CARTOGRAPHY_TABLE);
+    }
+
+    @Override
+    public InventoryView openGrindstone(Location at, boolean force) {
+        return open(MenuType.GRINDSTONE, at, force, Material.GRINDSTONE);
+    }
+
+    @Override
+    public InventoryView openLoom(Location at, boolean force) {
+        return open(MenuType.LOOM, at, force, Material.LOOM);
+    }
+
+    @Override
+    public InventoryView openSmithingTable(Location at, boolean force) {
+        return open(MenuType.SMITHING, at, force, Material.SMITHING_TABLE);
+    }
+
+    @Override
+    public InventoryView openStonecutter(Location at, boolean force) {
+        return open(MenuType.STONECUTTER, at, force, Material.STONECUTTER);
     }
 
     @Override

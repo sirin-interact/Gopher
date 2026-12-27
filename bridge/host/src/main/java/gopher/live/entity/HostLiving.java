@@ -506,26 +506,6 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
     }
 
     @Override
-    public boolean isLeashed() {
-        return integer(Num.LEASHHOLDER) != Entities.NOBODY;
-    }
-
-    @Override
-    public Entity getLeashHolder() {
-        Entity holder = entity(Num.LEASHHOLDER);
-        if (holder == null) {
-            throw new IllegalStateException("Entity not leashed");
-        }
-        return holder;
-    }
-
-    @Override
-    public boolean setLeashHolder(Entity holder) {
-        number(Num.LEASHHOLDER, Entities.idOf(holder));
-        return integer(Num.LEASHHOLDER) == Entities.idOf(holder);
-    }
-
-    @Override
     public boolean hasActiveItem() {
         return flag(Flag.USESITEM);
     }
@@ -547,7 +527,7 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
 
     @Override
     public EquipmentSlot getActiveItemHand() {
-        return field("LivingEntity.DATA_LIVING_ENTITY_FLAGS") instanceof Number flags && (flags.intValue() & 2) != 0
+        return field("DATA_LIVING_ENTITY_FLAGS") instanceof Number flags && (flags.intValue() & 2) != 0
                 ? EquipmentSlot.OFF_HAND : EquipmentSlot.HAND;
     }
 

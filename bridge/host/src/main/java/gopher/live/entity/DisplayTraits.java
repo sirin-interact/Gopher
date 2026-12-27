@@ -15,12 +15,12 @@ import org.joml.Vector3f;
 
 /** Shown blocks, items and texts. */
 public final class DisplayTraits {
-    private static final String TRANSLATION = "Display.DATA_TRANSLATION_ID";
-    private static final String SCALE = "Display.DATA_SCALE_ID";
-    private static final String LEFT = "Display.DATA_LEFT_ROTATION_ID";
-    private static final String RIGHT = "Display.DATA_RIGHT_ROTATION_ID";
-    private static final String BRIGHTNESS = "Display.DATA_BRIGHTNESS_OVERRIDE_ID";
-    private static final String GLOW = "Display.DATA_GLOW_COLOR_OVERRIDE_ID";
+    private static final String TRANSLATION = "DATA_TRANSLATION_ID";
+    private static final String SCALE = "DATA_SCALE_ID";
+    private static final String LEFT = "DATA_LEFT_ROTATION_ID";
+    private static final String RIGHT = "DATA_RIGHT_ROTATION_ID";
+    private static final String BRIGHTNESS = "DATA_BRIGHTNESS_OVERRIDE_ID";
+    private static final String GLOW = "DATA_GLOW_COLOR_OVERRIDE_ID";
     private static final int NONE = -1;
 
     private DisplayTraits() {}

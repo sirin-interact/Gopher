@@ -52,7 +52,7 @@ public final class ProjectileTraits {
     }
 
     public static final class OfFirework {
-        private static final String ITEM = "FireworkRocketEntity.DATA_ID_FIREWORKS_ITEM";
+        private static final String ITEM = "DATA_ID_FIREWORKS_ITEM";
 
         private OfFirework() {}
 
@@ -84,7 +84,7 @@ public final class ProjectileTraits {
     }
 
     public static final class OfPotion {
-        private static final String ITEM = "ThrowableItemProjectile.DATA_ITEM_STACK";
+        private static final String ITEM = "DATA_ITEM_STACK";
 
         private OfPotion() {}
 

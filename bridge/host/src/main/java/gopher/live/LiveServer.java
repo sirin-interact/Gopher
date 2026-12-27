@@ -8,6 +8,7 @@ import gopher.live.boss.HostBossBar;
 import gopher.live.entity.Snapshots;
 import gopher.live.player.HostBanList;
 import gopher.live.player.Whitelist;
+import gopher.live.recipe.Recipes;
 import gopher.live.world.HostBorder;
 import gopher.live.world.Worlds;
 import gopher.value.ValueServer;
@@ -58,6 +59,8 @@ import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.server.BroadcastMessageEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.Recipe;
 import org.bukkit.permissions.Permissible;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.messaging.StandardMessenger;
@@ -69,6 +72,7 @@ public abstract class LiveServer extends ValueServer {
     private static final double NANOS_PER_MILLI = 1e6;
 
     private final TickClock clock = new TickClock();
+    private Recipes recipes;
 
     TickClock clock() {
         return clock;
@@ -588,6 +592,35 @@ public abstract class LiveServer extends ValueServer {
     @SuppressWarnings("deprecation")
     public void setMotd(String motd) {
         motd(Texts.fromLegacy(motd));
+    }
+
+    // ---- recipes ----
+
+    private synchronized Recipes recipes() {
+        if (recipes == null) {
+            recipes = new Recipes();
+        }
+        return recipes;
+    }
+
+    @Override
+    public List<Recipe> getRecipesFor(ItemStack result) {
+        return recipes().resultingIn(result);
+    }
+
+    @Override
+    public Recipe getRecipe(NamespacedKey key) {
+        return recipes().byKey(key);
+    }
+
+    @Override
+    public boolean hasRecipe(NamespacedKey key) {
+        return getRecipe(key) != null;
+    }
+
+    @Override
+    public Iterator<Recipe> recipeIterator() {
+        return recipes().all().iterator();
     }
 
     @Override

@@ -4,7 +4,10 @@ import gopher.boot.HostContext;
 import gopher.synth.HostObject;
 import gopher.value.meta.EntitySnapshots;
 import gopher.value.nbt.Compound;
+import gopher.value.nbt.NbtReader;
+import gopher.value.nbt.NbtWriter;
 import gopher.value.nbt.Snbt;
+import java.util.List;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
@@ -27,6 +30,19 @@ public final class Snapshots implements EntitySnapshots {
             throw new IllegalArgumentException("no entity type in " + text);
         }
         return of(saved);
+    }
+
+    public static byte[] write(Entity entity) {
+        return NbtWriter.file(((HostEntity) entity).saved());
+    }
+
+    /** The entity that is described there, at its old place but not in the world yet. */
+    public static Entity read(byte[] data, World world, boolean keepId) {
+        Compound saved = NbtReader.file(data);
+        List<Object> at = saved.list("Pos");
+        Location place = at.size() < 3 ? new Location(world, 0, 0, 0) : new Location(world,
+                ((Number) at.get(0)).doubleValue(), ((Number) at.get(1)).doubleValue(), ((Number) at.get(2)).doubleValue());
+        return Spawner.make(place, typeOf(saved), (keepId ? saved : saved.without("UUID")).without("Pos"));
     }
 
     private static EntityType typeOf(Compound saved) {

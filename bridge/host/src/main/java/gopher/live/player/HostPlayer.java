@@ -1065,11 +1065,10 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public <T> void spawnParticle(Particle particle, double x, double y, double z, int count, double offsetX,
-            double offsetY, double offsetZ, double maxOffsetX, double maxOffsetY, double maxOffsetZ, T data,
-            boolean force, Particle.RandomizationType randomization) {
+            double offsetY, double offsetZ, double speed, T data, boolean force) {
         if (!isGone()) {
             Effects.particles(new Location(getWorld(), x, y, z), particle, count,
-                    new Vector(offsetX, offsetY, offsetZ), maxOffsetX, data, force, me());
+                    new Vector(offsetX, offsetY, offsetZ), speed, data, force, me());
         }
     }
 

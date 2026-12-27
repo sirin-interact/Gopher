@@ -84,6 +84,9 @@ public final class Effects {
         if (data == null && particle.getDataType() != Void.class && particle != Particle.DUST) {
             throw new IllegalArgumentException(particle + " needs " + particle.getDataType().getName());
         }
+        if (data != null && !particle.getDataType().isInstance(data)) {
+            throw new IllegalArgumentException(particle + " takes no " + data.getClass().getName());
+        }
         Live.core().worldParticle(Places.toWire(at), Registries.PARTICLES.of(particle), options(particle, data), count,
                 spread.getX(), spread.getY(), spread.getZ(), speed, force, receivers);
     }

@@ -23,7 +23,7 @@ public final class MonsterTraits {
         }
 
         public static boolean isConverting(HostEntity self) {
-            return self.field("Zombie.DATA_DROWNED_CONVERSION_ID") instanceof Number on && on.intValue() != 0;
+            return self.field("DATA_DROWNED_CONVERSION_ID") instanceof Number on && on.intValue() != 0;
         }
 
         public static boolean isDrowning(HostEntity self) {
@@ -66,7 +66,7 @@ public final class MonsterTraits {
         }
 
         public static void ignite(HostEntity self) {
-            self.field("Creeper.DATA_IS_IGNITED", Nbt.flag(true));
+            self.field("DATA_IS_IGNITED", Nbt.flag(true));
         }
 
         public static void ignite(HostEntity self, Entity igniter) {

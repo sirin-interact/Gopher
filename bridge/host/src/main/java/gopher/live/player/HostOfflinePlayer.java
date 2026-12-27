@@ -16,10 +16,13 @@ import java.util.Map;
 import java.util.UUID;
 import org.bukkit.BanEntry;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.OfflinePlayer;
+import org.bukkit.Statistic;
 import org.bukkit.World;
 import org.bukkit.configuration.serialization.SerializableAs;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 
 /** Somebody who is not online, or was not when the object was made. */
@@ -182,6 +185,27 @@ public abstract class HostOfflinePlayer implements OfflinePlayer {
         World world = worldOf(respawn.string("dimension"));
         return at.size() < 3 || world == null ? null
                 : new Location(world, decimal(at, 0), decimal(at, 1), decimal(at, 2));
+    }
+
+    @Override
+    public int getStatistic(Statistic statistic) {
+        Player player = getPlayer();
+        return player == null ? Statistics.get(saved(), statistic, Statistics.untyped(statistic))
+                : player.getStatistic(statistic);
+    }
+
+    @Override
+    public int getStatistic(Statistic statistic, Material material) {
+        Player player = getPlayer();
+        return player == null ? Statistics.get(saved(), statistic, material.getKey().toString())
+                : player.getStatistic(statistic, material);
+    }
+
+    @Override
+    public int getStatistic(Statistic statistic, EntityType type) {
+        Player player = getPlayer();
+        return player == null ? Statistics.get(saved(), statistic, type.getKey().toString())
+                : player.getStatistic(statistic, type);
     }
 
     @Override

@@ -4,6 +4,7 @@ import gopher.boot.HostContext;
 import gopher.gen.EntityInfo;
 import gopher.live.Live;
 import gopher.live.Registries;
+import gopher.live.world.state.SpawnerTraits;
 import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
 import java.util.ArrayList;
@@ -22,7 +23,6 @@ import org.bukkit.inventory.InventoryHolder;
 /** The classes behind the kinds of entities. Each is generated when the first entity of its kind shows up. */
 public final class EntityKinds {
     private static final String PREFIX = "org.bukkit.craftbukkit.entity.Craft";
-    private static final String ENTITIES = "org.bukkit.entity.";
     /** What an interface needs beyond the table of properties. The first one that has a method wins. */
     private static final Map<String, Class<?>> TRAITS = new LinkedHashMap<>();
 
@@ -34,6 +34,8 @@ public final class EntityKinds {
         TRAITS.put("Wolf", AnimalTraits.OfWolf.class);
         TRAITS.put("Bee", AnimalTraits.OfBee.class);
         TRAITS.put("PigZombie", MonsterTraits.OfPigZombie.class);
+        TRAITS.put("minecart.SpawnerMinecart", SpawnerTraits.class);
+        TRAITS.put("Rabbit", AnimalTraits.OfRabbit.class);
         TRAITS.put("Creeper", MonsterTraits.OfCreeper.class);
         TRAITS.put("Zombie", MonsterTraits.Young.class);
         TRAITS.put("PiglinAbstract", MonsterTraits.Young.class);
@@ -41,6 +43,8 @@ public final class EntityKinds {
         TRAITS.put("TropicalFish", AnimalTraits.OfTropicalFish.class);
         TRAITS.put("Tameable", AnimalTraits.Taming.class);
         TRAITS.put("Sittable", AnimalTraits.Sitting.class);
+        TRAITS.put("Colorable", AnimalTraits.Dyeing.class);
+        TRAITS.put("Steerable", AnimalTraits.Saddling.class);
         TRAITS.put("Animals", AnimalTraits.Love.class);
         TRAITS.put("Ageable", AnimalTraits.Aging.class);
         TRAITS.put("Item", ThingTraits.OfItem.class);
@@ -109,7 +113,7 @@ public final class EntityKinds {
     private static String[] traitsOf(Class<?> api) {
         List<String> traits = new ArrayList<>();
         TRAITS.forEach((name, trait) -> {
-            if (isA(api, ENTITIES + name) && !traits.contains(trait.getName())) {
+            if (isA(api, "." + name) && !traits.contains(trait.getName())) {
                 traits.add(trait.getName());
             }
         });
@@ -120,7 +124,7 @@ public final class EntityKinds {
     }
 
     private static boolean isA(Class<?> type, String name) {
-        if (type.getName().equals(name)) {
+        if (type.getName().endsWith(name)) {
             return true;
         }
         for (Class<?> parent : type.getInterfaces()) {

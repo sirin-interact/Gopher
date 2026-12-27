@@ -27,7 +27,7 @@ public final class VillagerTraits {
     }
 
     public static final class OfVillager {
-        private static final String DATA = "Villager.DATA_VILLAGER_DATA";
+        private static final String DATA = "DATA_VILLAGER_DATA";
         private static final int BEST = 5;
 
         private OfVillager() {}
@@ -71,7 +71,7 @@ public final class VillagerTraits {
     }
 
     public static final class OfZombie {
-        private static final String DATA = "ZombieVillager.DATA_VILLAGER_DATA";
+        private static final String DATA = "DATA_VILLAGER_DATA";
 
         private OfZombie() {}
 
@@ -92,7 +92,7 @@ public final class VillagerTraits {
         }
 
         public static boolean isConverting(HostEntity self) {
-            return self.field("ZombieVillager.DATA_CONVERTING_ID") instanceof Number on && on.intValue() != 0;
+            return self.field("DATA_CONVERTING_ID") instanceof Number on && on.intValue() != 0;
         }
     }
 }

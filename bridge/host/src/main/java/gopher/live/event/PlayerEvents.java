@@ -194,6 +194,7 @@ final class PlayerEvents {
         if (useItem != e.useItem()) {
             e.useItem(useItem);
         }
+        e.cancelled(useBlock == Wire.DENIED && useItem == Wire.DENIED);
     }
 
     private static void moved(Location before, Location now, Loc original, Consumer<Loc> set) {

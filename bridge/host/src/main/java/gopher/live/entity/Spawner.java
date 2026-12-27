@@ -56,12 +56,15 @@ public final class Spawner {
 
     /** An entity that is not in the world yet, so that a plugin can change it before anybody sees it. */
     public static Entity make(Location at, EntityType type, Compound data) {
-        return Live.entities().byId(
+        HostEntity entity = (HostEntity) Live.entities().byId(
                 Live.core().worldMake(Places.toWire(at), Registries.ENTITIES.of(type), NbtWriter.network(data)));
+        entity.outside(true);
+        return entity;
     }
 
     /** Whether nobody has forbidden it. */
     public static boolean add(Entity entity, SpawnReason reason) {
+        ((HostEntity) entity).outside(false);
         return Live.core().worldAdd(entity.getEntityId(), reason.name());
     }
 

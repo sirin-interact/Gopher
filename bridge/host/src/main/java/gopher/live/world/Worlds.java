@@ -17,7 +17,8 @@ public final class Worlds {
     private final List<HostWorld> loaded = new CopyOnWriteArrayList<>();
 
     public static void install(Synthesizer synthesizer) {
-        synthesizer.register(ClassSpec.named(CLASS).extending(HostWorld.class.getName()));
+        synthesizer.register(ClassSpec.named(CLASS).extending(HostWorld.class.getName())
+                .traits(NewerWorld.class.getName()));
         synthesizer.register(ClassSpec.named(HostChunk.CLASS).extending(HostChunk.class.getName()));
         synthesizer.register(ClassSpec.named(HostChunkSnapshot.CLASS).extending(HostChunkSnapshot.class.getName()));
         synthesizer.register(ClassSpec.named(HostBlock.CLASS).extending(HostBlock.class.getName()));

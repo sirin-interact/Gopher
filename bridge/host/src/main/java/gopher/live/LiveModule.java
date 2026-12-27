@@ -52,6 +52,7 @@ public final class LiveModule implements LiveObjects {
     public void install(HostContext context) {
         Synthesizer synthesizer = context.synthesizer();
         context.serverBase(LiveServer.class.getName());
+        context.movedMethods(LiveUnsafe.class.getName());
         Worlds.install(synthesizer);
         HostEquipment.install(synthesizer);
         Players.install(synthesizer);

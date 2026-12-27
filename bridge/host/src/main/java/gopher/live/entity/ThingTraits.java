@@ -50,7 +50,7 @@ public final class ThingTraits {
         }
 
         public static void setItemStack(HostEntity self, ItemStack stack) {
-            self.field("ItemEntity.DATA_ITEM", FieldTable.stored(stack));
+            self.field("DATA_ITEM", FieldTable.stored(stack));
         }
 
         public static UUID getOwner(HostEntity self) {
@@ -71,7 +71,7 @@ public final class ThingTraits {
     }
 
     public static final class Hanging {
-        private static final String DIRECTION = "HangingEntity.DATA_DIRECTION";
+        private static final String DIRECTION = "DATA_DIRECTION";
 
         private Hanging() {}
 
@@ -94,7 +94,7 @@ public final class ThingTraits {
     }
 
     public static final class OfItemFrame {
-        private static final String ITEM = "ItemFrame.DATA_ITEM";
+        private static final String ITEM = "DATA_ITEM";
 
         private OfItemFrame() {}
 
@@ -125,7 +125,7 @@ public final class ThingTraits {
     }
 
     public static final class OfPainting {
-        private static final String ART = "Painting.DATA_PAINTING_VARIANT_ID";
+        private static final String ART = "DATA_PAINTING_VARIANT_ID";
 
         private OfPainting() {}
 
@@ -212,7 +212,7 @@ public final class ThingTraits {
 
         /** The core counts in degrees, the API in radians. */
         private static EulerAngle pose(HostEntity self, String part) {
-            var angles = Nbt.elements(self.field("ArmorStand.DATA_" + part + "_POSE"));
+            var angles = Nbt.elements(self.field("DATA_" + part + "_POSE"));
             return angles == null || angles.size() < 3 ? EulerAngle.ZERO
                     : new EulerAngle(Math.toRadians(((Number) angles.get(0)).doubleValue()),
                             Math.toRadians(((Number) angles.get(1)).doubleValue()),
@@ -220,7 +220,7 @@ public final class ThingTraits {
         }
 
         private static void pose(HostEntity self, String part, EulerAngle pose) {
-            self.field("ArmorStand.DATA_" + part + "_POSE", List.of((float) Math.toDegrees(pose.getX()),
+            self.field("DATA_" + part + "_POSE", List.of((float) Math.toDegrees(pose.getX()),
                     (float) Math.toDegrees(pose.getY()), (float) Math.toDegrees(pose.getZ())));
         }
     }
@@ -239,7 +239,7 @@ public final class ThingTraits {
     }
 
     public static final class OfCrystal {
-        private static final String BEAM = "EndCrystal.DATA_BEAM_TARGET";
+        private static final String BEAM = "DATA_BEAM_TARGET";
 
         private OfCrystal() {}
 

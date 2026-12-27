@@ -39,7 +39,7 @@ public final class HorseTraits {
 
     /** The colour is the lower half of the number, the pattern the upper. */
     public static final class OfHorse {
-        private static final String VARIANT = "Horse.DATA_ID_TYPE_VARIANT";
+        private static final String VARIANT = "DATA_ID_TYPE_VARIANT";
         private static final int BYTE = 0xFF;
 
         private OfHorse() {}

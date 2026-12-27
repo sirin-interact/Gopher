@@ -37,6 +37,7 @@ public final class Players {
     /** Permission plugins look for the field perm in the class of humans. */
     public static void install(Synthesizer synthesizer) {
         synthesizer.register(ClassSpec.named(HUMAN).extending(HostPlayer.class.getName())
+                .traits(NewerPlayer.class.getName())
                 .field(HostSender.PERMISSION_FIELD, PermissibleBase.class.getName()).open());
         synthesizer.register(ClassSpec.named(PLAYER).extending(HUMAN));
         synthesizer.register(ClassSpec.named(OFFLINE).extending(HostOfflinePlayer.class.getName()));

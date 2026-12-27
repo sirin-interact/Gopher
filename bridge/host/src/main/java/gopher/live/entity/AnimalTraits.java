@@ -14,7 +14,11 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.AnimalTamer;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Rabbit;
 import org.bukkit.entity.TropicalFish;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 
 /** Growing up, love and obedience. */
@@ -148,6 +152,47 @@ public final class AnimalTraits {
         }
     }
 
+    /** The wool of a sheep shares its number with a flag. */
+    public static final class Dyeing {
+        private static final int COLORS = 16;
+
+        private Dyeing() {}
+
+        private static String field(HostEntity self) {
+            return self.getType() == EntityType.SHEEP ? "DATA_WOOL_ID"
+                    : self.getType() == EntityType.SHULKER ? "DATA_COLOR_ID" : "DATA_COLOR";
+        }
+
+        private static int number(HostEntity self) {
+            return self.field(field(self)) instanceof Number number ? number.intValue() : 0;
+        }
+
+        /** A shulker without a color has none of the numbers. */
+        public static DyeColor getColor(HostEntity self) {
+            int number = number(self);
+            return self.getType() == EntityType.SHEEP ? DyeColor.values()[number % COLORS]
+                    : number >= COLORS ? null : DyeColor.values()[number];
+        }
+
+        public static void setColor(HostEntity self, DyeColor color) {
+            int number = color == null ? COLORS : color.ordinal();
+            self.field(field(self), (byte) (self.getType() == EntityType.SHEEP ? number(self) & COLORS | number : number));
+        }
+    }
+
+    public static final class Saddling {
+        private Saddling() {}
+
+        public static boolean hasSaddle(HostEntity self) {
+            return !((LivingEntity) self).getEquipment().getItem(EquipmentSlot.SADDLE).isEmpty();
+        }
+
+        public static void setSaddle(HostEntity self, boolean saddled) {
+            ((LivingEntity) self).getEquipment().setItem(
+                    EquipmentSlot.SADDLE, saddled ? new ItemStack(Material.SADDLE) : null);
+        }
+    }
+
     /** Anger is kept as the time when it ends. */
     static int angerOf(HostEntity self, String field) {
         return self.field(field) instanceof Number end
@@ -159,7 +204,7 @@ public final class AnimalTraits {
     }
 
     public static final class OfWolf {
-        private static final String ANGER = "Wolf.DATA_ANGER_END_TIME";
+        private static final String ANGER = "DATA_ANGER_END_TIME";
         private static final int USUAL_ANGER = 400;
 
         private OfWolf() {}
@@ -174,7 +219,7 @@ public final class AnimalTraits {
     }
 
     public static final class OfBee {
-        private static final String ANGER = "Bee.DATA_ANGER_END_TIME";
+        private static final String ANGER = "DATA_ANGER_END_TIME";
 
         private OfBee() {}
 
@@ -213,9 +258,27 @@ public final class AnimalTraits {
         }
     }
 
+    /** The evil one has a number of its own. */
+    public static final class OfRabbit {
+        private static final String KIND = "RabbitType";
+        private static final int KILLER = 99;
+
+        private OfRabbit() {}
+
+        public static Rabbit.Type getRabbitType(HostEntity self) {
+            Rabbit.Type[] types = Rabbit.Type.values();
+            int number = self.field(KIND) instanceof Number stored ? stored.intValue() : 0;
+            return number == KILLER ? Rabbit.Type.THE_KILLER_BUNNY : types[number < 0 || number >= types.length ? 0 : number];
+        }
+
+        public static void setRabbitType(HostEntity self, Rabbit.Type type) {
+            self.field(KIND, type == Rabbit.Type.THE_KILLER_BUNNY ? KILLER : type.ordinal());
+        }
+    }
+
     /** Shape and pattern sit in the lower half of one number, the colours in the upper. */
     public static final class OfTropicalFish {
-        private static final String VARIANT = "TropicalFish.DATA_ID_TYPE_VARIANT";
+        private static final String VARIANT = "DATA_ID_TYPE_VARIANT";
         private static final int BYTE = 0xFF;
         private static final int BODY = 16;
         private static final int PATTERN_COLOR = 24;

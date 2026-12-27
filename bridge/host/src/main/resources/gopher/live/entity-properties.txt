@@ -1,97 +1,98 @@
 # Properties of entities that are one field of the core: type, name without get, set, is, has and can, field, form.
-# Forms: flag, number, bit and unset with a mask, enum for a constant by its position, dye, wool, color, key, block, item, text, string.
-AbstractArrow Critical AbstractArrow.ID_FLAGS bit 1
+# Forms: flag, number, bit and unset with a mask, enum for a constant by its position, dye, color, key, block, item, text, string.
+AbstractArrow Critical ID_FLAGS bit 1
 AbstractArrow Damage damage number
-AbstractArrow InBlock AbstractArrow.IN_GROUND flag
+AbstractArrow InBlock IN_GROUND flag
 AbstractArrow ItemStack item item
 AbstractArrow KnockbackStrength knockback number
 AbstractArrow LifetimeTicks life number
-AbstractArrow NoPhysics AbstractArrow.ID_FLAGS bit 2
+AbstractArrow NoPhysics ID_FLAGS bit 2
 AbstractArrow PickupStatus pickup enum
-AbstractArrow PierceLevel AbstractArrow.PIERCE_LEVEL number
+AbstractArrow PierceLevel PIERCE_LEVEL number
 AbstractArrow ShotFromCrossbow shotFromCrossbow flag
-AbstractCubeMob Size AbstractCubeMob.ID_SIZE number
+AbstractCubeMob Size ID_SIZE number
 AbstractHorse Domestication Temper number
-AbstractHorse Eating AbstractHorse.DATA_ID_FLAGS bit 16
-AbstractHorse EatingGrass AbstractHorse.DATA_ID_FLAGS bit 16
+AbstractHorse Eating DATA_ID_FLAGS bit 16
+AbstractHorse EatingGrass DATA_ID_FLAGS bit 16
 AbstractHorse EatingHaystack EatingHaystack flag
-AbstractHorse Rearing AbstractHorse.DATA_ID_FLAGS bit 32
-AbstractVillager UnhappyCounter AbstractVillager.DATA_UNHAPPY_COUNTER number
-Allay Dancing Allay.DATA_DANCING flag
-Allay Duplicate Allay.DATA_CAN_DUPLICATE flag
+AbstractHorse Rearing DATA_ID_FLAGS bit 32
+AbstractVillager UnhappyCounter DATA_UNHAPPY_COUNTER number
+Allay Dancing DATA_DANCING flag
+Allay Duplicate DATA_CAN_DUPLICATE flag
 Allay DuplicationCooldown DuplicationCooldown number
 AreaEffectCloud Duration Duration number
 AreaEffectCloud DurationOnUse DurationOnUse number
-AreaEffectCloud Radius AreaEffectCloud.DATA_RADIUS number
+AreaEffectCloud Radius DATA_RADIUS number
 AreaEffectCloud RadiusOnUse RadiusOnUse number
 AreaEffectCloud RadiusPerTick RadiusPerTick number
 AreaEffectCloud ReapplicationDelay ReapplicationDelay number
 AreaEffectCloud WaitTime WaitTime number
-ArmorStand Arms ArmorStand.DATA_CLIENT_FLAGS bit 4
-ArmorStand BasePlate ArmorStand.DATA_CLIENT_FLAGS unset 8
+ArmorStand Arms DATA_CLIENT_FLAGS bit 4
+ArmorStand BasePlate DATA_CLIENT_FLAGS unset 8
 ArmorStand DisabledSlots DisabledSlots number
-ArmorStand Marker ArmorStand.DATA_CLIENT_FLAGS bit 16
-ArmorStand Small ArmorStand.DATA_CLIENT_FLAGS bit 1
-Axolotl PlayingDead Axolotl.DATA_PLAYING_DEAD flag
-Axolotl Variant Axolotl.DATA_VARIANT enum
-Bat Awake Bat.DATA_ID_FLAGS unset 1
+ArmorStand Marker DATA_CLIENT_FLAGS bit 16
+ArmorStand Small DATA_CLIENT_FLAGS bit 1
+Axolotl PlayingDead DATA_PLAYING_DEAD flag
+Axolotl Variant DATA_VARIANT enum
+Bat Awake DATA_ID_FLAGS unset 1
 Bee CannotEnterHiveTicks CannotEnterHiveTicks number
 Bee CropsGrownSincePollination CropsGrownSincePollination number
-Bee Nectar Bee.DATA_FLAGS_ID bit 8
-Bee Rolling Bee.DATA_FLAGS_ID bit 2
-Bee Stung Bee.DATA_FLAGS_ID bit 4
+Bee Nectar DATA_FLAGS_ID bit 8
+Bee Rolling DATA_FLAGS_ID bit 2
+Bee Stung DATA_FLAGS_ID bit 4
 Bee TicksSincePollination TicksSincePollination number
-Blaze Ablaze Blaze.DATA_FLAGS_ID bit 1
+Blaze Ablaze DATA_FLAGS_ID bit 1
 BlockDisplay Block Display$BlockDisplay.DATA_BLOCK_STATE_ID block
-Bogged Sheared Bogged.DATA_SHEARED flag
+Bogged Sheared DATA_SHEARED flag
 Bucketable FromBucket FromBucket flag
-Camel Dashing Camel.DASH flag
-Cat CatType Cat.DATA_VARIANT_ID key
-Cat CollarColor Cat.DATA_COLLAR_COLOR dye
-Cat HeadUp Cat.RELAX_STATE_ONE flag
-Cat LyingDown Cat.IS_LYING flag
-Cat SoundVariant Cat.DATA_SOUND_VARIANT_ID key
-ChestedHorse CarryingChest AbstractChestedHorse.DATA_ID_CHEST flag
+Camel Dashing DASH flag
+Cat CatType DATA_VARIANT_ID key
+Cat CollarColor DATA_COLLAR_COLOR dye
+Cat HeadUp RELAX_STATE_ONE flag
+Cat LyingDown IS_LYING flag
+Cat SoundVariant DATA_SOUND_VARIANT_ID key
+ChestedHorse CarryingChest DATA_ID_CHEST flag
 Chicken ChickenJockey IsChickenJockey flag
 Chicken EggLayTime EggLayTime number
-Chicken SoundVariant Chicken.DATA_SOUND_VARIANT_ID key
-Chicken Variant Chicken.DATA_VARIANT_ID key
-CommandMinecart Command MinecartCommandBlock.DATA_ID_COMMAND_NAME string
-CopperGolem GolemState CopperGolem.COPPER_GOLEM_STATE enum
-Cow SoundVariant Cow.DATA_SOUND_VARIANT_ID key
-Cow Variant Cow.DATA_VARIANT_ID key
-Creaking Active Creaking.IS_ACTIVE flag
+Chicken SoundVariant DATA_SOUND_VARIANT_ID key
+Chicken Variant DATA_VARIANT_ID key
+CommandMinecart Command DATA_ID_COMMAND_NAME string
+CopperGolem GolemState COPPER_GOLEM_STATE enum
+Cow SoundVariant DATA_SOUND_VARIANT_ID key
+Cow Variant DATA_VARIANT_ID key
+Creaking Active IS_ACTIVE flag
 Creeper ExplosionRadius ExplosionRadius number
 Creeper FuseTicks swell number
-Creeper Ignited Creeper.DATA_IS_IGNITED flag
+Creeper Ignited DATA_IS_IGNITED flag
 Creeper MaxFuseTicks Fuse number
-Creeper Powered Creeper.DATA_IS_POWERED flag
-Cushion Color Cushion.DATA_COLOR dye
-Display Billboard Display.DATA_BILLBOARD_RENDER_CONSTRAINTS_ID enum
-Display DisplayHeight Display.DATA_HEIGHT_ID number
-Display DisplayWidth Display.DATA_WIDTH_ID number
-Display InterpolationDelay Display.DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID number
-Display InterpolationDuration Display.DATA_TRANSFORMATION_INTERPOLATION_DURATION_ID number
-Display ShadowRadius Display.DATA_SHADOW_RADIUS_ID number
-Display ShadowStrength Display.DATA_SHADOW_STRENGTH_ID number
-Display TeleportDuration Display.DATA_POS_ROT_INTERPOLATION_DURATION_ID number
-Display ViewRange Display.DATA_VIEW_RANGE_ID number
-Dolphin FishFed Dolphin.GOT_FISH flag
-Dolphin Moistness Dolphin.MOISTNESS_LEVEL number
-EnderCrystal ShowingBottom EndCrystal.DATA_SHOW_BOTTOM flag
-EnderDragon Phase EnderDragon.DATA_PHASE enum
+Creeper Powered DATA_IS_POWERED flag
+Display Billboard DATA_BILLBOARD_RENDER_CONSTRAINTS_ID enum
+Display DisplayHeight DATA_HEIGHT_ID number
+Display DisplayWidth DATA_WIDTH_ID number
+Display InterpolationDelay DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID number
+Display InterpolationDuration DATA_TRANSFORMATION_INTERPOLATION_DURATION_ID number
+Display ShadowRadius DATA_SHADOW_RADIUS_ID number
+Display ShadowStrength DATA_SHADOW_STRENGTH_ID number
+Display TeleportDuration DATA_POS_ROT_INTERPOLATION_DURATION_ID number
+Display ViewRange DATA_VIEW_RANGE_ID number
+Dolphin Fish GOT_FISH flag
+Dolphin FishFed GOT_FISH flag
+Dolphin Moistness MOISTNESS_LEVEL number
+EnderCrystal ShowingBottom DATA_SHOW_BOTTOM flag
+EnderDragon Phase DATA_PHASE enum
 EnderSignal DespawnTimer life number
 EnderSignal DropItem surviveAfterDeath flag
-EnderSignal Item EyeOfEnder.DATA_ITEM_STACK item
-Enderman BeenStaredAt Enderman.DATA_STARED_AT flag
-Enderman CarriedBlock Enderman.DATA_CARRY_STATE block
-Enderman Screaming Enderman.DATA_CREEPY flag
+EnderSignal Item DATA_ITEM_STACK item
+Enderman BeenStaredAt DATA_STARED_AT flag
+Enderman CarriedBlock DATA_CARRY_STATE block
+Enderman Screaming DATA_CREEPY flag
 Endermite LifetimeTicks Lifetime number
 EvokerFangs AttackDelay Warmup number
 ExperienceOrb Count Count number
-ExperienceOrb Experience ExperienceOrb.DATA_VALUE number
+ExperienceOrb Experience DATA_VALUE number
 Explosive Incendiary incendiary flag
 Explosive Yield yield number
+ExplosiveMinecart FuseTicks fuse number
 FallingBlock BlockData BlockState block
 FallingBlock CancelDrop CancelDrop flag
 FallingBlock DamagePerBlock FallHurtAmount number
@@ -99,31 +100,34 @@ FallingBlock DropItem DropItem flag
 FallingBlock HurtEntities HurtEntities flag
 FallingBlock MaxDamage FallHurtMax number
 Firework AttachedToEntity LifeAttached number
-Firework ShotAtAngle FireworkRocketEntity.DATA_SHOT_AT_ANGLE flag
+Firework ShotAtAngle DATA_SHOT_AT_ANGLE flag
 Firework TicksFlown Life number
 Firework TicksToDetonate LifeTime number
-Fox Crouching Fox.DATA_FLAGS_ID bit 4
-Fox Defending Fox.DATA_FLAGS_ID bit 128
-Fox Faceplanted Fox.DATA_FLAGS_ID bit 64
-Fox FoxType Fox.DATA_TYPE_ID enum
-Fox Interested Fox.DATA_FLAGS_ID bit 8
-Fox Leaping Fox.DATA_FLAGS_ID bit 16
-Fox Sleeping Fox.DATA_FLAGS_ID bit 32
-Frog Variant Frog.DATA_VARIANT_ID key
-Ghast Charging Ghast.DATA_IS_CHARGING flag
+Fox Crouching DATA_FLAGS_ID bit 4
+Fox Defending DATA_FLAGS_ID bit 128
+Fox Faceplanted DATA_FLAGS_ID bit 64
+Fox FoxType DATA_TYPE_ID enum
+Fox Interested DATA_FLAGS_ID bit 8
+Fox Leaping DATA_FLAGS_ID bit 16
+Fox Sleeping DATA_FLAGS_ID bit 32
+Frog Variant DATA_VARIANT_ID key
+Ghast Charging DATA_IS_CHARGING flag
 Ghast ExplosionPower ExplosionPower number
-GlowSquid DarkTicksRemaining GlowSquid.DATA_DARK_TICKS_REMAINING number
-Goat LeftHorn Goat.DATA_HAS_LEFT_HORN flag
-Goat RightHorn Goat.DATA_HAS_RIGHT_HORN flag
-Goat Screaming Goat.DATA_IS_SCREAMING_GOAT flag
-HappyGhast StaysStill HappyGhast.STAYS_STILL flag
+GlowSquid DarkTicksRemaining DATA_DARK_TICKS_REMAINING number
+Goat LeftHorn DATA_HAS_LEFT_HORN flag
+Goat RightHorn DATA_HAS_RIGHT_HORN flag
+Goat Screaming DATA_IS_SCREAMING_GOAT flag
+Guardian Moving DATA_ID_MOVING flag
+HappyGhast StaysStill STAYS_STILL flag
 Hoglin AbleToBeHunted CannotBeHunted unset 1
 Hoglin ConversionTime TimeInOverworld number
-Hoglin ImmuneToZombification Hoglin.DATA_IMMUNE_TO_ZOMBIFICATION flag
-Interaction InteractionHeight Interaction.DATA_HEIGHT_ID number
-Interaction InteractionWidth Interaction.DATA_WIDTH_ID number
-Interaction Responsive Interaction.DATA_RESPONSE_ID flag
-IronGolem PlayerCreated IronGolem.DATA_FLAGS_ID bit 1
+Hoglin ImmuneToZombification DATA_IMMUNE_TO_ZOMBIFICATION flag
+HopperMinecart Enabled Enabled flag
+Husk ConversionTime DrownedConversionTime number
+Interaction InteractionHeight DATA_HEIGHT_ID number
+Interaction InteractionWidth DATA_WIDTH_ID number
+Interaction Responsive DATA_RESPONSE_ID flag
+IronGolem PlayerCreated DATA_FLAGS_ID bit 1
 Item Health Health number
 Item MobPickup Paper.CanMobPickup flag
 Item PickupDelay PickupDelay number
@@ -134,66 +138,77 @@ ItemDisplay ItemDisplayTransform Display$ItemDisplay.DATA_ITEM_DISPLAY_ID enum
 ItemDisplay ItemStack Display$ItemDisplay.DATA_ITEM_STACK_ID item
 ItemFrame Fixed Fixed flag
 ItemFrame ItemDropChance ItemDropChance number
-ItemFrame Rotation ItemFrame.DATA_ROTATION enum
+ItemFrame Rotation DATA_ROTATION enum
 LightningStrike FlashCount flashes number
 LightningStrike LifeTicks life number
-Llama Color Llama.DATA_VARIANT_ID enum
-Llama Strength Llama.DATA_STRENGTH_ID number
-Mannequin Description Mannequin.DATA_DESCRIPTION text
-Mannequin Immovable Mannequin.DATA_IMMOVABLE flag
-Minecart Damage VehicleEntity.DATA_ID_DAMAGE number
-Minecart DisplayBlockData AbstractMinecart.DATA_ID_CUSTOM_DISPLAY_BLOCK block
-Minecart DisplayBlockOffset AbstractMinecart.DATA_ID_DISPLAY_OFFSET number
+Llama Color DATA_VARIANT_ID enum
+Llama Strength DATA_STRENGTH_ID number
+MagmaCube Size ID_SIZE number
+Mannequin Description DATA_DESCRIPTION text
+Mannequin Immovable DATA_IMMOVABLE flag
+Minecart Damage DATA_ID_DAMAGE number
+Minecart DisplayBlockData DATA_ID_CUSTOM_DISPLAY_BLOCK block
+Minecart DisplayBlockOffset DATA_ID_DISPLAY_OFFSET number
 Minecart MaxSpeed maxSpeed number
 Minecart SlowWhenEmpty slowWhenEmpty flag
 MushroomCow StewEffectType stew_effects number
-MushroomCow Variant MushroomCow.DATA_TYPE enum
-Ocelot Trusting Ocelot.DATA_TRUSTING flag
-OminousItemSpawner Item OminousItemSpawner.DATA_ITEM item
+MushroomCow Variant DATA_TYPE enum
+Ocelot Trusting DATA_TRUSTING flag
+OminousItemSpawner Item DATA_ITEM item
 OminousItemSpawner SpawnItemAfterTicks spawn_item_after_ticks number
-Panda EatingTicks Panda.EAT_COUNTER number
-Panda HiddenGene Panda.HIDDEN_GENE_ID enum
-Panda MainGene Panda.MAIN_GENE_ID enum
-Panda OnBack Panda.DATA_ID_FLAGS bit 16
-Panda Rolling Panda.DATA_ID_FLAGS bit 4
-Panda SneezeTicks Panda.SNEEZE_COUNTER number
-Panda Sneezing Panda.DATA_ID_FLAGS bit 2
-Panda UnhappyTicks Panda.UNHAPPY_COUNTER number
-Parrot Variant Parrot.DATA_VARIANT_ID enum
+Panda EatingTicks EAT_COUNTER number
+Panda HiddenGene HIDDEN_GENE_ID enum
+Panda MainGene MAIN_GENE_ID enum
+Panda OnBack DATA_ID_FLAGS bit 16
+Panda Rolling DATA_ID_FLAGS bit 4
+Panda SneezeTicks SNEEZE_COUNTER number
+Panda Sneezing DATA_ID_FLAGS bit 2
+Panda UnhappyTicks UNHAPPY_COUNTER number
+Parrot Variant DATA_VARIANT_ID enum
 Phantom ShouldBurnInDay Paper.ShouldBurnInDay flag
-Phantom Size Phantom.ID_SIZE number
-Pig SoundVariant Pig.DATA_SOUND_VARIANT_ID key
-Pig Variant Pig.DATA_VARIANT_ID key
+Phantom Size ID_SIZE number
+Pig SoundVariant DATA_SOUND_VARIANT_ID key
+Pig Variant DATA_VARIANT_ID key
 Piglin AbleToHunt CannotHunt unset 1
-Piglin ChargingCrossbow Piglin.DATA_IS_CHARGING_CROSSBOW flag
-Piglin Dancing Piglin.DATA_IS_DANCING flag
+Piglin ChargingCrossbow DATA_IS_CHARGING_CROSSBOW flag
+Piglin Dancing DATA_IS_DANCING flag
 PiglinAbstract ConversionTime TimeInOverworld number
-PiglinAbstract ImmuneToZombification AbstractPiglin.DATA_IMMUNE_TO_ZOMBIFICATION flag
-PolarBear Standing PolarBear.DATA_STANDING_ID flag
+PiglinAbstract ImmuneToZombification DATA_IMMUNE_TO_ZOMBIFICATION flag
+PolarBear Standing DATA_STANDING_ID flag
 PoweredMinecart Fuel Fuel number
+PoweredMinecart PushX PushX number
+PoweredMinecart PushZ PushZ number
 Projectile BeenShot HasBeenShot flag
 Projectile Bounce bounce flag
 Projectile LeftShooter LeftOwner flag
-PufferFish PuffState Pufferfish.PUFF_STATE number
-Raider Celebrating Raider.IS_CELEBRATING flag
+PufferFish PuffState PUFF_STATE number
+Rabbit MoreCarrotTicks MoreCarrotTicks number
+Raider Celebrating IS_CELEBRATING flag
 Raider JoinRaid CanJoinRaid flag
 Raider PatrolLeader PatrolLeader flag
 Raider Wave Wave number
-Salmon Variant Salmon.DATA_TYPE enum
-Sheep Color Sheep.DATA_WOOL_ID wool
-Sheep Sheared Sheep.DATA_WOOL_ID bit 16
-Shulker Color Shulker.DATA_COLOR_ID dye
-Shulker Peek Shulker.DATA_PEEK_ID number
+Ravager AttackTicks AttackTick number
+Ravager RoarTicks RoarTick number
+Ravager StunnedTicks StunTick number
+Salmon Variant DATA_TYPE enum
+Sheep Sheared DATA_WOOL_ID bit 16
+Shulker Peek DATA_PEEK_ID number
 ShulkerBullet FlightSteps Steps number
-SizedFireball DisplayItem Fireball.DATA_ITEM_STACK item
-Sniffer State Sniffer.DATA_STATE enum
-Snowman Derp SnowGolem.DATA_PUMPKIN_ID unset 16
-Spellcaster Spell SpellcasterIllager.DATA_SPELL_CASTING_ID enum
-Strider Shivering Strider.DATA_SUFFOCATING flag
-TNTPrimed BlockData PrimedTnt.DATA_BLOCK_STATE_ID block
-TNTPrimed FuseTicks PrimedTnt.DATA_FUSE_ID number
+SizedFireball DisplayItem DATA_ITEM_STACK item
+Skeleton ConversionTime StrayConversionTime number
+Skeleton Converting DATA_STRAY_CONVERSION_ID flag
+SkeletonHorse TrapTime SkeletonTrapTime number
+SkeletonHorse Trapped SkeletonTrap flag
+Slime Size ID_SIZE number
+Sniffer State DATA_STATE enum
+Snowman Derp DATA_PUMPKIN_ID unset 16
+SpectralArrow GlowingTicks Duration number
+Spellcaster Spell DATA_SPELL_CASTING_ID enum
+Strider Shivering DATA_SUFFOCATING flag
+TNTPrimed BlockData DATA_BLOCK_STATE_ID block
+TNTPrimed FuseTicks DATA_FUSE_ID number
 Tadpole Age Age number
-Tadpole AgeLock Tadpole.AGE_LOCKED flag
+Tadpole AgeLock AGE_LOCKED flag
 TextDisplay BackgroundColor Display$TextDisplay.DATA_BACKGROUND_COLOR_ID color
 TextDisplay DefaultBackground Display$TextDisplay.DATA_STYLE_FLAGS_ID bit 4
 TextDisplay LineWidth Display$TextDisplay.DATA_LINE_WIDTH_ID number
@@ -201,28 +216,30 @@ TextDisplay SeeThrough Display$TextDisplay.DATA_STYLE_FLAGS_ID bit 2
 TextDisplay Shadowed Display$TextDisplay.DATA_STYLE_FLAGS_ID bit 1
 TextDisplay Text Display$TextDisplay.DATA_TEXT_ID text
 TextDisplay TextOpacity Display$TextDisplay.DATA_TEXT_OPACITY_ID number
-ThrowableProjectile Item ThrowableItemProjectile.DATA_ITEM_STACK item
-ThrownPotion Item ThrowableItemProjectile.DATA_ITEM_STACK item
+ThrowableProjectile Item DATA_ITEM_STACK item
+ThrownPotion Item DATA_ITEM_STACK item
 Trident DealtDamage DealtDamage flag
-Trident Glint ThrownTrident.ID_FOIL flag
-Trident LoyaltyLevel ThrownTrident.ID_LOYALTY number
-Turtle Digging Turtle.LAYING_EGG flag
-Turtle Egg Turtle.HAS_EGG flag
-Vex Charging Vex.DATA_FLAGS_ID bit 1
+Trident Glint ID_FOIL flag
+Trident LoyaltyLevel ID_LOYALTY number
+Turtle Digging LAYING_EGG flag
+Turtle Egg HAS_EGG flag
+Vex Charging DATA_FLAGS_ID bit 1
 Vex LimitedLifetimeTicks life_ticks number
 Villager RestocksToday RestocksToday number
 Villager VillagerExperience Xp number
 Vindicator Johnny Johnny flag
-Witch DrinkingPotion Witch.DATA_USING_ITEM flag
-Wither InvulnerableTicks WitherBoss.DATA_ID_INV number
-WitherSkull Charged WitherSkull.DATA_DANGEROUS flag
-Wolf CollarColor Wolf.DATA_COLLAR_COLOR dye
-Wolf Interested Wolf.DATA_INTERESTED_ID flag
-Wolf SoundVariant Wolf.DATA_SOUND_VARIANT_ID key
-Wolf Variant Wolf.DATA_VARIANT_ID key
+WanderingTrader DespawnDelay DespawnDelay number
+Witch DrinkingPotion DATA_USING_ITEM flag
+Wither InvulnerabilityTicks Invul number
+Wither InvulnerableTicks DATA_ID_INV number
+WitherSkull Charged DATA_DANGEROUS flag
+Wolf CollarColor DATA_COLLAR_COLOR dye
+Wolf Interested DATA_INTERESTED_ID flag
+Wolf SoundVariant DATA_SOUND_VARIANT_ID key
+Wolf Variant DATA_VARIANT_ID key
 Zombie ArmsRaised Aggressive flag
 Zombie BreakDoors CanBreakDoors flag
 Zombie ConversionTime DrownedConversionTime number
 Zombie ShouldBurnInDay Paper.ShouldBurnInDay flag
-ZombieNautilus Variant ZombieNautilus.DATA_VARIANT_ID key
+ZombieNautilus Variant DATA_VARIANT_ID key
 ZombieVillager ConversionTime ConversionTime number
