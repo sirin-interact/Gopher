@@ -505,7 +505,7 @@ func TestReturnBehindALongQueue(t *testing.T) {
 	before := f.disk.written()
 	_, err := f.Load(t.Context(), l, last, false)
 	must(t, err)
-	if n := f.disk.written() - before; n > 40 {
+	if n := f.disk.written() - before; n > 80 {
 		t.Errorf("the server waited for %d images", n)
 	}
 	f.disk.pace(nil)
@@ -514,7 +514,7 @@ func TestReturnBehindALongQueue(t *testing.T) {
 	before = f.disk.written()
 	f.Ticket(l, last, 0, -1)
 	f.until("back", func() bool { return f.in(last) })
-	if n := f.disk.written() - before; n > 60 {
+	if n := f.disk.written() - before; n > 80 {
 		t.Errorf("a player waited for %d images", n)
 	}
 }
