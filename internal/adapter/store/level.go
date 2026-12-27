@@ -1,0 +1,566 @@
+// Package store keeps everything of a server except its chunks: level.dat, saved data, players and the lists of players.
+package store
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/log"
+)
+
+var ErrClosed = errors.New("the level is not open")
+
+// VersionError means that the world belongs to another version.
+type VersionError struct {
+	Name       string // of the version that saved the world, may be empty
+	Have, Want int32  // data versions
+}
+
+func (e *VersionError) Error() string {
+	if e.Older() {
+		return fmt.Sprintf("the world was saved by Minecraft %s (data version %d) and has to be upgraded to data version %d first", e.Name, e.Have, e.Want)
+	}
+	return fmt.Sprintf("the world was saved by Minecraft %s (data version %d), which is newer than data version %d of this server", e.Name, e.Have, e.Want)
+}
+
+// Older reports whether the world can be upgraded.
+func (e *VersionError) Older() bool { return e.Have < e.Want }
+
+type Options struct {
+	Dir  string // folder of the level
+	Data *registry.Data
+	// New is created when there is no world in Dir. Without it Open fails with fs.ErrNotExist.
+	New *NewWorld
+	// Upgrader converts players of older versions, who cannot join otherwise.
+	Upgrader port.Upgrader
+	Log      log.Logger
+}
+
+// Level implements port.LevelStore. Saved data has the names and form of 26.x also on 1.21.11, which keeps part of it in level.dat.
+type Level struct {
+	o       Options
+	version int32
+
+	mu     sync.Mutex // held while files are written
+	layout layout
+	inUse  sync.RWMutex // held for reading while the file of a player is, so that Close waits
+	open   bool         // changes with mu and inUse held, one of them is enough to read it
+	locks  []*os.File
+	levels map[string]*nbt.Compound // Data of level.dat by folder. Only 1.21.11 on Paper has more than one
+	ids    worldIDs
+}
+
+// worldIDs has a lock of its own, because players are saved while level.dat is.
+type worldIDs struct {
+	mu   sync.RWMutex
+	byID map[[16]byte]key.Key
+	ids  map[key.Key][16]byte
+}
+
+func (w *worldIDs) put(dim key.Key, id [16]byte) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.ids == nil {
+		w.byID, w.ids = map[[16]byte]key.Key{}, map[key.Key][16]byte{}
+	}
+	w.byID[id], w.ids[dim] = dim, id
+}
+
+func (w *worldIDs) id(dim key.Key) ([16]byte, bool) {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	id, ok := w.ids[dim]
+	return id, ok
+}
+
+func (w *worldIDs) dimension(id [16]byte) (key.Key, bool) {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	dim, ok := w.byID[id]
+	return dim, ok
+}
+
+func (w *worldIDs) clear() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.byID, w.ids = nil, nil
+}
+
+var _ port.LevelStore = (*Level)(nil)
+
+func NewLevel(o Options) *Level {
+	o.Dir = filepath.Clean(o.Dir)
+	return &Level{o: o, version: o.Data.Version.Data, layout: findLayout(o.Dir, o.Data.Version.Data)}
+}
+
+// Folder returns the folder of a dimension, in which region, entities and poi are.
+func (l *Level) Folder(dim key.Key) string { return l.layout.folder(dim) }
+
+func levelFile(dir string) string { return filepath.Join(dir, "level.dat") }
+
+func hasLevel(dir string) bool { return exists(levelFile(dir)) || exists(levelFile(dir)+"_old") }
+
+func (l *Level) setOpen(open bool) {
+	l.inUse.Lock()
+	defer l.inUse.Unlock()
+	l.open = open
+}
+
+// Open locks and reads the world, or creates it.
+func (l *Level) Open(ctx context.Context) (*port.LevelInfo, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.open {
+		return nil, errors.New("the level is open already")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	info, err := l.start()
+	if err != nil {
+		l.unlock()
+		return nil, fmt.Errorf("open world %s: %w", l.o.Dir, err)
+	}
+	l.setOpen(true)
+	return info, nil
+}
+
+func (l *Level) start() (*port.LevelInfo, error) {
+	created := hasLevel(l.o.Dir)
+	if !created && l.o.New == nil {
+		return nil, fs.ErrNotExist
+	}
+	if err := l.lock(l.o.Dir); err != nil {
+		return nil, err
+	}
+	l.layout = findLayout(l.o.Dir, l.version)
+	l.levels = map[string]*nbt.Compound{}
+	l.ids.clear()
+	if !created {
+		if err := l.create(); err != nil {
+			return nil, err
+		}
+	}
+	main, err := l.readLevel(l.o.Dir)
+	if err != nil {
+		return nil, err
+	}
+	dims, seed, err := l.dimensions()
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range dims {
+		root := l.layout.root(d.Key)
+		if l.levels[root] != nil {
+			continue
+		}
+		if err := l.lock(root); err != nil {
+			return nil, err
+		}
+		if _, err := l.readLevel(root); errors.Is(err, fs.ErrNotExist) {
+			if err := l.writeLevel(root, main.Clone()); err != nil {
+				return nil, err
+			}
+		} else if err != nil {
+			return nil, err
+		}
+	}
+	for _, d := range dims {
+		if _, err := l.worldID(d.Key); err != nil {
+			return nil, err
+		}
+	}
+	return l.info(main, dims, seed)
+}
+
+func (l *Level) lock(dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	f, err := lockFolder(dir)
+	if err != nil {
+		return err
+	}
+	l.locks = append(l.locks, f)
+	return nil
+}
+
+func (l *Level) unlock() {
+	for _, f := range l.locks {
+		_ = f.Close()
+	}
+	l.locks = nil
+}
+
+func (l *Level) readLevel(dir string) (*nbt.Compound, error) {
+	root, err := readOrRestore(levelFile(dir), "Data", l.o.Log)
+	if err != nil {
+		return nil, err
+	}
+	data, _ := root.Compound("Data")
+	if v, _ := data.Int32("DataVersion"); v != l.version {
+		saved, _ := data.Compound("Version")
+		name, _ := saved.String("Name")
+		return nil, &VersionError{Name: name, Have: v, Want: l.version}
+	}
+	l.levels[dir] = data
+	return data, nil
+}
+
+func (l *Level) writeLevel(dir string, data *nbt.Compound) error {
+	name := levelFile(dir)
+	if err := writeNBT(name, name+"_old", nbt.NewCompound().Put("Data", data)); err != nil {
+		return err
+	}
+	l.levels[dir] = data
+	return nil
+}
+
+func (l *Level) dimensions() (dims []*world.Dimension, seed int64, err error) {
+	settings, err := l.saved(overworld, genSettings)
+	if err != nil {
+		return nil, 0, err
+	}
+	seed, ok := settings.Int64("seed")
+	entries, _ := settings.Compound("dimensions")
+	if !ok || entries == nil {
+		return nil, 0, errors.New("the seed and the dimensions of the world are missing")
+	}
+	for name, v := range entries.All() {
+		entry, _ := v.(*nbt.Compound)
+		d, err := l.dimension(key.Key(name), entry)
+		if err != nil {
+			return nil, 0, err
+		}
+		dims = append(dims, d)
+	}
+	rank := func(d *world.Dimension) string {
+		if i := slices.Index([]key.Key{overworld, nether, end}, d.Key); i >= 0 {
+			return string(rune('0' + i))
+		}
+		return string(d.Key)
+	}
+	slices.SortFunc(dims, func(a, b *world.Dimension) int {
+		if rank(a) < rank(b) {
+			return -1
+		}
+		return 1
+	})
+	if len(dims) == 0 || dims[0].Key != overworld {
+		return nil, 0, errors.New("the world has no overworld")
+	}
+	return dims, seed, nil
+}
+
+func (l *Level) dimension(name key.Key, entry *nbt.Compound) (*world.Dimension, error) {
+	typeName, ok := entry.String("type")
+	types := l.o.Data.Reg["minecraft:dimension_type"]
+	id := types.ID(key.Key(typeName))
+	if !ok || id == registry.None || int(id) >= len(types.Values) || types.Values[id] == nil {
+		return nil, fmt.Errorf("dimension %s has the unknown type %q", name, typeName)
+	}
+	t := types.Values[id]
+	minY, _ := t.Int32("min_y")
+	height, _ := t.Int32("height")
+	sky, _ := t.Bool("has_skylight")
+	scale, _ := t.Float64("coordinate_scale")
+	if height < 16 || height%16 != 0 || minY%16 != 0 {
+		return nil, fmt.Errorf("dimension type %s has %d blocks from height %d on", typeName, height, minY)
+	}
+	return &world.Dimension{Key: name, Type: id, MinY: minY, Sections: height / 16, SkyLight: sky, Coord: scale}, nil
+}
+
+var difficulties = []string{"peaceful", "easy", "normal", "hard"}
+
+func (l *Level) info(main *nbt.Compound, dims []*world.Dimension, seed int64) (*port.LevelInfo, error) {
+	i := &port.LevelInfo{Name: filepath.Base(l.o.Dir), Root: l.o.Dir, Seed: seed, Dimensions: dims, WorldIDs: map[key.Key][16]byte{}, Raw: main.Clone()}
+	for _, d := range dims {
+		i.WorldIDs[d.Key], _ = l.ids.id(d.Key)
+	}
+	source := main
+	i.GameTime, _ = main.Int64("Time")
+	if !l.layout.old && l.layout.paper {
+		own, err := l.savedOverrides(overworld)
+		if err != nil {
+			return nil, err
+		}
+		if own != nil {
+			source = own
+			i.GameTime, _ = own.Int64("game_time")
+		}
+	}
+	if spawn, ok := source.Compound("spawn"); ok {
+		pos, _ := spawn.Get("pos")
+		if p, _ := pos.([]int32); len(p) == 3 {
+			i.Spawn = geom.BlockPos{X: p[0], Y: p[1], Z: p[2]}
+		}
+		yaw, _ := spawn.Float64("yaw")
+		pitch, _ := spawn.Float64("pitch")
+		i.SpawnRot = geom.Rot{Yaw: float32(yaw), Pitch: float32(pitch)}
+	}
+	if l.layout.old {
+		difficulty, _ := main.Int32("Difficulty")
+		i.Difficulty = uint8(difficulty)
+		i.Hardcore, _ = main.Bool("hardcore")
+	} else if settings, ok := source.Compound("difficulty_settings"); ok {
+		name, _ := settings.String("difficulty")
+		i.Difficulty = uint8(max(slices.Index(difficulties, name), 0))
+		i.Hardcore, _ = settings.Bool("hardcore")
+	}
+	return i, nil
+}
+
+// Save writes level.dat. The caller sets "initialized" in info.Raw once the spawn of a new world is chosen.
+func (l *Level) Save(info *port.LevelInfo) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.open {
+		return ErrClosed
+	}
+	if int(info.Difficulty) >= len(difficulties) {
+		return fmt.Errorf("save world %s: unknown difficulty %d", l.o.Dir, info.Difficulty)
+	}
+	data := info.Raw.Clone()
+	if data == nil {
+		data = nbt.NewCompound()
+	}
+	if l.layout.old {
+		current := l.levels[l.o.Dir]
+		for _, name := range movedKeys() {
+			data.Delete(name)
+			if v, ok := current.Get(name); ok {
+				data.Put(name, v)
+			}
+		}
+	}
+	l.describe(data, info)
+	for dir := range l.levels {
+		d := data
+		if dir != l.o.Dir { // the other worlds of Paper have rules, weather and a spawn of their own
+			d = l.levels[dir].Clone()
+			d.Put("Time", info.GameTime).Put("LastPlayed", time.Now().UnixMilli())
+		}
+		if err := l.writeLevel(dir, d); err != nil {
+			return fmt.Errorf("save world %s: %w", l.o.Dir, err)
+		}
+	}
+	if l.layout.old || !l.layout.paper {
+		return nil
+	}
+	for _, d := range info.Dimensions {
+		if err := l.saveOverrides(d.Key, info); err != nil {
+			return fmt.Errorf("save world %s: %w", l.o.Dir, err)
+		}
+	}
+	return nil
+}
+
+func (l *Level) describe(data *nbt.Compound, info *port.LevelInfo) {
+	v := l.o.Data.Version
+	data.Put("DataVersion", v.Data)
+	data.Put("Version", nbt.NewCompound().Put("Id", v.Data).Put("Name", v.Name).Put("Series", "main").PutBool("Snapshot", false))
+	data.Put("Time", info.GameTime).Put("LastPlayed", time.Now().UnixMilli())
+	spawn, _ := data.Compound("spawn")
+	if spawn == nil {
+		spawn = nbt.NewCompound().Put("dimension", string(overworld))
+		data.Put("spawn", spawn)
+	}
+	putSpawn(spawn, info)
+	if l.layout.old {
+		data.Put("Difficulty", int8(info.Difficulty)).PutBool("hardcore", info.Hardcore)
+		return
+	}
+	putDifficulty(data, info)
+}
+
+func putSpawn(spawn *nbt.Compound, info *port.LevelInfo) {
+	spawn.Put("pos", []int32{info.Spawn.X, info.Spawn.Y, info.Spawn.Z})
+	spawn.Put("yaw", info.SpawnRot.Yaw).Put("pitch", info.SpawnRot.Pitch)
+}
+
+func putDifficulty(data *nbt.Compound, info *port.LevelInfo) {
+	settings, _ := data.Compound("difficulty_settings")
+	if settings == nil {
+		settings = nbt.NewCompound().PutBool("locked", false)
+		data.Put("difficulty_settings", settings)
+	}
+	settings.Put("difficulty", difficulties[info.Difficulty]).PutBool("hardcore", info.Hardcore)
+}
+
+// savedOverrides returns nil for a damaged file, because level.dat has the same.
+func (l *Level) savedOverrides(dim key.Key) (*nbt.Compound, error) {
+	data, err := l.saved(dim, overrides)
+	if errors.Is(err, ErrCorrupted) {
+		l.o.Log.Warnf("Using level.dat instead of the settings of %s: %v", dim, err)
+		return nil, nil
+	}
+	return data, err
+}
+
+// saveOverrides writes what Paper keeps for each world. Only the overworld follows the level in all of it.
+func (l *Level) saveOverrides(dim key.Key, info *port.LevelInfo) error {
+	data, err := l.savedOverrides(dim)
+	if err != nil {
+		return err
+	}
+	fresh := data == nil
+	if fresh {
+		kind, _ := info.Raw.Int32("GameType")
+		data = nbt.NewCompound().Put("game_type", kind)
+	}
+	initialized, _ := info.Raw.Bool("initialized")
+	data.Put("game_time", info.GameTime).PutBool("initialized", initialized)
+	if fresh || dim == overworld {
+		spawn, _ := data.Compound("spawn")
+		if spawn == nil {
+			spawn = nbt.NewCompound()
+			data.Put("spawn", spawn)
+		}
+		putSpawn(spawn, info)
+		putDifficulty(data, info)
+	}
+	return l.putSaved(dim, overrides, data)
+}
+
+func dimensionKey(d *world.Dimension) key.Key {
+	if d == nil {
+		return overworld
+	}
+	return d.Key
+}
+
+// Saved returns data such as minecraft:game_rules, nil when there is none. No dimension means the overworld.
+func (l *Level) Saved(d *world.Dimension, name key.Key) (*nbt.Compound, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.open {
+		return nil, ErrClosed
+	}
+	return l.saved(dimensionKey(d), name)
+}
+
+func (l *Level) saved(dim, name key.Key) (*nbt.Compound, error) {
+	if l.layout.old {
+		if _, ok := movedData[name]; ok {
+			return fromLevel(l.levels[l.layout.level(dim, name)], name), nil
+		}
+	}
+	path, other := l.layout.file(dim, name)
+	root, err := readNBT(path, "data")
+	if errors.Is(err, fs.ErrNotExist) && other != "" {
+		root, err = readNBT(other, "data")
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("saved data %s: %w", name, err)
+	}
+	data, _ := root.Compound("data")
+	return data, nil
+}
+
+// PutSaved stores data under a name and returns when it is on the device.
+func (l *Level) PutSaved(d *world.Dimension, name key.Key, data *nbt.Compound) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.open {
+		return ErrClosed
+	}
+	return l.putSaved(dimensionKey(d), name, data)
+}
+
+func (l *Level) putSaved(dim, name key.Key, data *nbt.Compound) error {
+	var err error
+	if _, ok := movedData[name]; ok && l.layout.old {
+		dir := l.layout.level(dim, name)
+		level := l.levels[dir].Clone()
+		if level == nil {
+			return fmt.Errorf("saved data %s: dimension %s has no world", name, dim)
+		}
+		intoLevel(level, name, data)
+		err = l.writeLevel(dir, level)
+	} else {
+		path, _ := l.layout.file(dim, name)
+		err = writeNBT(path, "", nbt.NewCompound().Put("DataVersion", l.version).Put("data", data))
+	}
+	if err != nil {
+		return fmt.Errorf("saved data %s: %w", name, err)
+	}
+	return nil
+}
+
+// WorldID returns the id that plugins know a dimension by. A dimension that is new gets one.
+func (l *Level) WorldID(dim key.Key) ([16]byte, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.open {
+		return [16]byte{}, ErrClosed
+	}
+	return l.worldID(dim)
+}
+
+func (l *Level) worldID(dim key.Key) ([16]byte, error) {
+	if id, ok := l.ids.id(dim); ok {
+		return id, nil
+	}
+	id, stored, err := l.findID(dim)
+	switch {
+	case err != nil || stored:
+	case l.layout.old:
+		err = replaceFile(l.layout.uid(dim), "", id[:])
+	default:
+		err = l.putSaved(dim, metadata, nbt.NewCompound().Put("uuid", wordsOf(id)))
+	}
+	if err != nil {
+		return id, fmt.Errorf("id of %s: %w", dim, err)
+	}
+	l.ids.put(dim, id)
+	return id, nil
+}
+
+func (l *Level) findID(dim key.Key) (id [16]byte, stored bool, err error) {
+	if !l.layout.old {
+		data, err := l.saved(dim, metadata)
+		if err != nil {
+			return id, false, err
+		}
+		v, _ := data.Get("uuid")
+		if words, _ := v.([]int32); len(words) == 4 {
+			return uuidOf(words), true, nil
+		}
+	}
+	b, err := readFile(l.layout.uid(dim))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return id, false, err
+	}
+	if len(b) == len(id) {
+		return [16]byte(b), l.layout.old, nil
+	}
+	_, _ = rand.Read(id[:]) // never fails
+	id[6], id[8] = id[6]&0x0F|0x40, id[8]&0x3F|0x80
+	return id, false, nil
+}
+
+// Close gives the world free for other processes. Players cannot be loaded or saved from then on.
+func (l *Level) Close() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.setOpen(false)
+	l.unlock()
+	return nil
+}

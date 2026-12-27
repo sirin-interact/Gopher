@@ -1,0 +1,327 @@
+package entities
+
+import (
+	"context"
+	"fmt"
+	"hash/fnv"
+	"math/rand/v2"
+	"slices"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/port/fake"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/clock"
+	"github.com/sirin-interact/gopher/internal/platform/offheap"
+	"github.com/sirin-interact/gopher/internal/platform/spin"
+	"github.com/sirin-interact/gopher/internal/platform/work"
+)
+
+type testLog struct{ t testing.TB }
+
+func (l testLog) Infof(f string, a ...any)  { l.t.Logf(f, a...) }
+func (l testLog) Warnf(f string, a ...any)  { l.t.Logf(f, a...) }
+func (l testLog) Errorf(f string, a ...any) { l.t.Errorf(f, a...) }
+
+// newRealLab is a lab whose blocks are in the world model, with loaded chunks up to radius around the middle.
+func newRealLab(t testing.TB, radius int32) (*lab, world.Slots) {
+	t.Helper()
+	b := newLab(t, nil)
+	arena, err := offheap.New[world.Class, world.Ref](64<<20, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { arena.Close() })
+	states, err := world.NewStates(b.data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dim := &world.Dimension{Key: "minecraft:overworld", MinY: -64, Sections: 24, SkyLight: true}
+	if err := dim.Bind(arena, states); err != nil {
+		t.Fatal(err)
+	}
+	w := world.New(dim)
+	for x := -radius; x < radius; x++ {
+		for z := -radius; z < radius; z++ {
+			if err := w.Add(dim.NewColumn(geom.ChunkPos{X: x, Z: z})); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	b.level = &tick.Level{Dim: dim, Blocks: w}
+	b.AddLevel(b.level)
+	return b, arena
+}
+
+func (b *lab) place(x0, y0, z0, x1, y1, z1 int32, name string) {
+	b.t.Helper()
+	s, err := b.data.ParseState(name)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	for x := x0; x <= x1; x++ {
+		for y := y0; y <= y1; y++ {
+			for z := z0; z <= z1; z++ {
+				if _, ok := b.level.Blocks.Set(geom.BlockPos{X: x, Y: y, Z: z}, s); !ok {
+					b.t.Fatalf("no block at %d %d %d", x, y, z)
+				}
+			}
+		}
+	}
+}
+
+// landscape has a bit of everything that moves things in a special way.
+func (b *lab) landscape(radius int32) {
+	side := radius*16 - 1
+	b.place(-side-1, 60, -side-1, side, 62, side, "stone")
+	r := rand.New(rand.NewPCG(7, 7))
+	names := []string{"ice", "slime_block", "oak_slab", "oak_fence", "soul_sand", "oak_stairs[facing=west]", "chest", "cobweb"}
+	for range 40 * radius * radius {
+		x, z := r.Int32N(2*side)-side, r.Int32N(2*side)-side
+		b.place(x, 63, z, x, 63, z, names[r.IntN(len(names))])
+	}
+	for range 3 * radius {
+		x, z := r.Int32N(2*side-8)-side, r.Int32N(2*side-8)-side
+		b.place(x, 62, z, x+6, 62, z+6, "water")
+	}
+}
+
+func (b *lab) scatterThings(items, orbs int, side float64) {
+	r := rand.New(rand.NewPCG(9, 9))
+	at := func() geom.Vec3 {
+		return geom.Vec3{X: (r.Float64()*2 - 1) * side, Y: 64 + r.Float64()*6, Z: (r.Float64()*2 - 1) * side}
+	}
+	speed := func() geom.Vec3 {
+		return geom.Vec3{X: r.Float64()*0.6 - 0.3, Y: r.Float64() * 0.4, Z: r.Float64()*0.6 - 0.3}
+	}
+	for i := range items {
+		name := []string{"stone", "egg", "netherite_ingot"}[i%3]
+		b.DropItem(b.level, at(), speed(), b.stack(name, 1+r.Int32N(9)), 0)
+	}
+	for range orbs {
+		b.enter(b.newOrb(at(), orbSizes[6+r.IntN(5)]), b.level)
+	}
+}
+
+func (b *lab) hash() string {
+	var list []*entity.Entity
+	for e := range b.level.Ents.(*entity.Index).All() {
+		list = append(list, e)
+	}
+	slices.SortFunc(list, func(x, y *entity.Entity) int { return int(x.ID - y.ID) })
+	h := fnv.New64a()
+	for _, e := range list {
+		fmt.Fprint(h, e.ID, e.Type, e.Age, e.Body, e.Meta[0])
+		switch l := e.Logic.(type) {
+		case *Item:
+			fmt.Fprint(h, l.Stack, l.age, l.fire, l.Delay)
+		case *Orb:
+			fmt.Fprint(h, l.Value, l.Count, l.age, l.target)
+		case *Player:
+			fmt.Fprint(h, l.XP, l.Food, l.Health, l.Inventory.Get(0), l.Inventory.Get(1))
+		}
+	}
+	return fmt.Sprintf("%d entities, %x", len(list), h.Sum64())
+}
+
+// TestSameOnAnyNumberOfWorkers runs the same scene in the real engine and compares everything about every entity.
+func TestSameOnAnyNumberOfWorkers(t *testing.T) {
+	const ticks = 60
+	results := map[int]string{}
+	t.Run("group", func(t *testing.T) {
+		counts := []int{1, 2, 4, 8}
+		got := make([]string, len(counts))
+		t.Cleanup(func() {
+			for i, n := range counts {
+				results[n] = got[i]
+			}
+		})
+		for i, n := range counts {
+			t.Run(fmt.Sprint(n), func(t *testing.T) {
+				t.Parallel()
+				got[i] = runScene(t, n, ticks)
+			})
+		}
+	})
+	for n, r := range results {
+		if r != results[1] {
+			t.Errorf("%d workers: %s, one worker: %s", n, r, results[1])
+		}
+	}
+	t.Log(results[1])
+}
+
+func runScene(t *testing.T, workers, ticks int) (hash string) {
+	b, slots := newRealLab(t, 4)
+	b.landscape(4)
+	pool := work.NewPool(workers)
+	defer pool.Close()
+	e := tick.New(tick.Options{
+		Clock: tick.Clock{Now: clock.Now, Pause: func() { spin.Pause(1) }}, Pool: pool, Plugins: &fake.Plugins{}, Slots: slots,
+		Online: func() int { return 0 }, Log: testLog{t},
+	})
+	e.AddLevel(b.level)
+	b.Install(e, workers)
+	for i := range 4 {
+		p, _ := b.join(fmt.Sprint("Player", i), float64(i*9-15), 66, float64(i*7-12))
+		b.SetMode(p, Survival)
+	}
+	b.scatterThings(400, 200, 24)
+	done := 0
+	e.AddEnd(system{"count", func(*tick.Tick) {
+		if done++; done == ticks {
+			hash = b.hash()
+			e.Stop("done")
+		}
+	}})
+	if err := e.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n := b.level.Ents.(*entity.Index).Len(); n < 100 || n >= 604 {
+		t.Errorf("%d entities are left, that is no good scene", n)
+	}
+	return hash
+}
+
+func TestFindSpawn(t *testing.T) {
+	b, _ := newRealLab(t, 1)
+	spawn := geom.BlockPos{X: 3, Y: 70, Z: 3}
+	b.place(-16, 60, -16, 15, 62, 15, "stone")
+	b.place(0, 63, 0, 6, 63, 6, "water")
+	b.place(5, 63, 5, 5, 64, 5, "stone")
+	for range 20 {
+		if at := b.FindSpawn(b.level, spawn); at != (geom.Vec3{X: 5.5, Y: 65, Z: 5.5}) {
+			t.Fatalf("spawns at %v, not on the only dry block", at)
+		}
+	}
+	b.place(5, 63, 5, 5, 64, 5, "water")
+	if at := b.FindSpawn(b.level, spawn); at != (geom.Vec3{X: 3.5, Y: 64, Z: 3.5}) {
+		t.Errorf("without any dry block it spawns at %v", at)
+	}
+	b.place(3, 64, 3, 3, 72, 3, "stone")
+	if at := b.FindSpawn(b.level, spawn); at.Y != 73 {
+		t.Errorf("inside of a tower it spawns at %v", at)
+	}
+	b.FindSpawn(b.level, geom.BlockPos{X: 1 << 30, Y: 70, Z: 1 << 30})
+}
+
+func TestThingsDoNotAllocate(t *testing.T) {
+	b, _ := newRealLab(t, 2)
+	b.place(-32, 60, -32, 31, 63, 31, "stone")
+	b.scatterThings(60, 0, 25)
+	m := motion{b.Entities}
+	tk := &tick.Tick{Levels: []*tick.Level{b.level}}
+	var regions []tick.RegionKey
+	var intents []tick.Intent
+	var chunks []geom.ChunkPos
+	for x := range int32(4) {
+		for z := range int32(4) {
+			chunks = append(chunks, geom.ChunkPos{X: x - 2, Z: z - 2})
+		}
+	}
+	round := func() {
+		regions = m.Regions(tk, regions[:0])
+		intents = m.Compute(tk, 0, tick.RegionKey{}, chunks, intents[:0])
+		for i := range intents {
+			if in := &intents[i]; in.Kind == tick.MoveEntity && !b.applyMove(tk, b.level, in) {
+				b.commitMove(tk, b.level, in)
+			}
+		}
+	}
+	for range 40 {
+		round()
+	}
+	if n := testing.AllocsPerRun(100, round); n != 0 {
+		t.Errorf("%v allocations per tick", n)
+	}
+}
+
+func TestPlayersDoNotAllocate(t *testing.T) {
+	b, _ := newRealLab(t, 1)
+	b.place(-16, 60, -16, 15, 63, 15, "stone")
+	for i := range 5 {
+		b.join(fmt.Sprint(i), float64(i), 64, 0.5)
+	}
+	tk := &tick.Tick{}
+	for range 5 {
+		b.tickPlayers(tk)
+	}
+	p := b.Players()[0]
+	x := 0.0
+	n := testing.AllocsPerRun(200, func() {
+		b.tickPlayers(tk)
+		x = 0.3 - x
+		b.Walk(p, geom.Vec3{X: x, Y: 64, Z: 0.5}, true)
+		b.Look(p.Entity, geom.Rot{Yaw: float32(x)})
+	})
+	if n != 0 {
+		t.Errorf("%v allocations per tick", n)
+	}
+}
+
+func benchThings(b *testing.B, resting int) {
+	l, _ := newRealLab(b, 8)
+	l.place(-128, 60, -128, 127, 63, 127, "stone")
+	r := rand.New(rand.NewPCG(1, 1))
+	const n = 5000
+	for range n {
+		at := geom.Vec3{X: r.Float64()*250 - 125, Y: 64 + r.Float64()*20, Z: r.Float64()*250 - 125}
+		l.DropItem(l.level, at, geom.Vec3{X: 0.2, Z: 0.2}, l.stack("stone", 60), 0)
+	}
+	m := motion{l.Entities}
+	tk := &tick.Tick{Levels: []*tick.Level{l.level}}
+	var chunks []geom.ChunkPos
+	for x := range int32(16) {
+		for z := range int32(16) {
+			chunks = append(chunks, geom.ChunkPos{X: x - 8, Z: z - 8})
+		}
+	}
+	var intents []tick.Intent
+	round := func() {
+		intents = m.Compute(tk, 0, tick.RegionKey{}, chunks, intents[:0])
+		for i := range intents {
+			if in := &intents[i]; in.Kind == tick.MoveEntity && !l.applyMove(tk, l.level, in) {
+				l.commitMove(tk, l.level, in)
+			}
+		}
+	}
+	for range resting {
+		round()
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		round()
+	}
+	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N)/n, "ns/item")
+}
+
+func BenchmarkRestingItems(b *testing.B) { benchThings(b, 200) }
+
+func BenchmarkPlayers(b *testing.B) {
+	l, _ := newRealLab(b, 3)
+	l.place(-48, 60, -48, 47, 63, 47, "stone")
+	r := rand.New(rand.NewPCG(1, 1))
+	const n = 1000
+	for i := range n {
+		l.join(fmt.Sprint(i), r.Float64()*90-45, 64, r.Float64()*90-45)
+	}
+	tk := &tick.Tick{}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		l.tickPlayers(tk)
+	}
+	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N)/n, "ns/player")
+}
+
+func BenchmarkWalk(b *testing.B) {
+	l, _ := newRealLab(b, 1)
+	p, _ := l.join("Anna", 0.5, 64, 0.5)
+	b.ReportAllocs()
+	for i := range b.N {
+		l.Walk(p, geom.Vec3{X: float64(i&7) * 0.1, Y: 64, Z: 0.5}, true)
+	}
+}

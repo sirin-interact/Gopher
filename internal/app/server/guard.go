@@ -55,6 +55,7 @@ func (g *guard) Fire(e event.Event) {
 
 func (g *guard) FireAsync(ctx context.Context, e event.Event) error {
 	if g.state.Load() != hostUp {
+		event.Refuse(e)
 		return ErrHostLost
 	}
 	return g.host.FireAsync(ctx, e)

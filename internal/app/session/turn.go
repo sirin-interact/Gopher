@@ -1,0 +1,338 @@
+package session
+
+import (
+	"reflect"
+	"strings"
+	"unicode/utf16"
+
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/platform/buf"
+)
+
+const (
+	ticksPerSecond    = 20
+	chatHidden        = 2 // in.Settings.ChatMode
+	chatSystemOnly    = 1
+	heatPerLine       = 20 // it cools down by one per tick
+	mostHeat          = 200
+	longestCompletion = 256
+	commandBlockLevel = 2
+)
+
+// talk is the state of what a player types.
+type talk struct {
+	heat       int
+	wanted     *in.Suggest // the newest request without an answer
+	completing bool        // plugins are at work on one
+}
+
+// turn handles what arrived since the last tick.
+func (p *Player) turn() {
+	p.walk.begin(p)
+	for _, m := range p.inbox.take() {
+		if p.handle(m); p.gone {
+			return
+		}
+	}
+	p.complete()
+	if hat := p.hat(); hat != p.tab.hat {
+		p.tab.hat = hat
+		p.tabChanged(tabHat)
+	}
+	if p.walk.end(p); p.gone {
+		return
+	}
+	p.talk.heat = max(0, p.talk.heat-1)
+	set, now := p.s.Settings(), p.s.now
+	if limit := uint64(set.IdleTimeout.Seconds() * ticksPerSecond); limit > 0 && now-p.active > limit {
+		p.active = now // a plugin may let the player stay
+		if p.Kick(translate("multiplayer.disconnect.idling")); p.gone {
+			return
+		}
+	}
+	if set.Autosave > 0 && (now+uint64(p.body.ID))%set.Autosave == 0 {
+		p.s.saves.put(p.profile.ID, p.s.opt.Game.Save(p.body))
+	}
+}
+
+func (p *Player) handle(m in.Message) {
+	switch m := m.(type) {
+	case in.Move:
+		if m.HasRot && m.Rot != p.body.Body.Rot || m.HasPos && m.Pos != p.body.Body.Pos {
+			p.active = p.s.now
+		}
+		p.move(m)
+		return
+	case in.TickEnd:
+		p.walk.steps = 0
+		return
+	case in.TeleportDone:
+		p.confirm(m)
+		return
+	case in.Loaded:
+		p.walk.loaded = true
+		return
+	case in.BatchDone:
+		p.viewer.Answered(m.ChunksPerTick)
+		return
+	case in.Settings:
+		p.configure(m)
+		return
+	case in.Suggest:
+		p.talk.wanted = &m
+		return
+	case in.Payload, in.Pong, in.ResourcePack, in.CookieReply, in.Reconfigured:
+		p.pass(m)
+		return
+	}
+	p.active = p.s.now
+	switch m := m.(type) {
+	case in.Chat:
+		p.chat(m)
+	case in.RunCommand:
+		p.command(m.Line)
+	case in.Dig:
+		if m.Action <= in.FinishDig {
+			p.change(m, m.Seq)
+		} else {
+			p.interact(m)
+		}
+	case in.UseOn:
+		p.change(m, m.Seq)
+	case in.Use:
+		p.change(m, m.Seq)
+	case in.Attack, in.Interact, in.Swing, in.Command:
+		p.interact(m)
+	case in.VehicleMove:
+		if !finite(m.Pos.X, m.Pos.Y, m.Pos.Z, float64(m.Rot.Yaw), float64(m.Rot.Pitch)) {
+			p.fault("multiplayer.disconnect.invalid_vehicle_movement")
+		} else if p.walk.pending == 0 {
+			p.interact(m)
+		}
+	default:
+		p.pass(m)
+	}
+}
+
+// interact passes on what a client can do only when it shows the world.
+func (p *Player) interact(m in.Message) {
+	if p.walk.loaded {
+		p.pass(m)
+	}
+}
+
+// change is for what a client shows at once, although the server may decide otherwise. It keeps that until it gets a confirmation.
+func (p *Player) change(m in.Message, sequence int32) {
+	if sequence < 0 {
+		p.fault("disconnect.packetError")
+		return
+	}
+	if !p.walk.loaded {
+		return
+	}
+	if p.pass(m); !p.gone {
+		p.viewer.Acknowledge(sequence)
+	}
+}
+
+func (p *Player) pass(m in.Message) {
+	if f := p.s.handlers[reflect.TypeOf(m)]; f != nil {
+		f(p, m)
+	}
+}
+
+func (p *Player) view() int32 {
+	return min(int32(p.settings.ViewDistance), p.s.Settings().View)
+}
+
+func (p *Player) configure(m in.Settings) {
+	p.settings = m
+	p.unlisted.Store(!m.Listed)
+	p.viewer.SetView(p.view())
+	p.s.opt.Game.Configure(p.body, m)
+	p.pass(m)
+}
+
+// legal reports whether a line has only characters that somebody can type.
+func legal(line string) bool {
+	return !strings.ContainsFunc(line, func(r rune) bool { return r < ' ' || r == 0x7F || r == '§' })
+}
+
+// typed checks a line and ends the session of those who type too much.
+func (p *Player) typed(line string) bool {
+	if !legal(line) {
+		p.fault("multiplayer.disconnect.illegal_characters")
+		return false
+	}
+	if p.talk.heat += heatPerLine; p.talk.heat > mostHeat && p.op == 0 {
+		p.Kick(translate("disconnect.spam"))
+	}
+	return !p.gone
+}
+
+func (p *Player) command(line string) {
+	if !p.typed(line) {
+		return
+	}
+	if p.s.Settings().LogCommands {
+		p.s.log.Infof("%s issued server command: /%s", p.profile.Name, line)
+	}
+	if p.s.events.Command(p, &line) && !p.gone {
+		p.s.opt.Commands.Run(p, line)
+	}
+}
+
+func units(s string) (n int) {
+	for _, r := range s {
+		n += utf16.RuneLen(r)
+	}
+	return n
+}
+
+// complete answers the newest request for suggestions, at most one in a tick.
+func (p *Player) complete() {
+	m := p.talk.wanted
+	if m == nil || p.talk.completing {
+		return
+	}
+	p.talk.wanted = nil
+	if units(m.Line) > longestCompletion && p.op < commandBlockLevel {
+		return
+	}
+	if p.s.opt.Events == nil {
+		p.suggest(m, nil)
+		return
+	}
+	p.talk.completing = true
+	p.errands.add(func() {
+		var c Completion
+		if err := p.s.events.Completing(p.ctx, p, m.Line, &c); err != nil {
+			c = Completion{Done: true}
+		}
+		p.s.opt.Loop.Post(func() {
+			if p.talk.completing = false; !p.gone {
+				p.suggest(m, &c)
+			}
+		})
+	})
+}
+
+func (p *Player) suggest(m *in.Suggest, c *Completion) {
+	line := units(m.Line)
+	word := units(m.Line[:strings.LastIndexByte(m.Line, ' ')+1])
+	reply := out.Suggestions{ID: m.ID, Start: int32(word)}
+	if c == nil || !c.Done {
+		var start int
+		start, reply.List = p.s.opt.Commands.Suggest(p, m.Line)
+		reply.Start = int32(start)
+	}
+	if c != nil && (c.Done || int(reply.Start) == word || len(reply.List) == 0) {
+		reply.Start = int32(word)
+		for _, s := range c.List {
+			reply.List = append(reply.List, out.Suggestion{Text: s})
+		}
+	}
+	reply.Length = int32(line) - reply.Start
+	p.viewer.Send(&reply)
+}
+
+// chat takes a line that everybody should read.
+func (p *Player) chat(m in.Chat) {
+	if p.settings.ChatMode == chatHidden {
+		p.viewer.Send(&out.SystemChat{Text: coloured("red", "chat.disabled.options")})
+		return
+	}
+	line := strings.Join(strings.Fields(m.Text), " ")
+	if !p.typed(m.Text) || line == "" {
+		return
+	}
+	said := &Said{Content: text.Plain(line), To: p.s.Players()}
+	if p.s.opt.Events == nil {
+		p.say(m, line, said)
+		return
+	}
+	p.errands.add(func() {
+		if err := p.s.events.Chatting(p.ctx, p, said); err != nil || said.Cancelled {
+			return
+		}
+		p.s.opt.Loop.Post(func() { p.say(m, line, said) })
+	})
+}
+
+func (p *Player) say(m in.Chat, line string, said *Said) {
+	if said.Line != nil {
+		p.s.log.Infof("%s", p.s.opt.Plain(*said.Line))
+		p.s.toEach(said.To, &out.SystemChat{Text: *said.Line})
+		return
+	}
+	message := &out.PlayerChat{Sender: p.profile.ID, Content: line, Time: m.Time, Salt: m.Salt, Name: p.Name(),
+		Type: p.s.opt.Data.ID("minecraft:chat_type", "minecraft:chat")}
+	if shown, plain := said.Content.Value.(string); !plain || shown != line {
+		message.Shown = &said.Content
+	}
+	p.s.log.Infof("<%s> %s", p.profile.Name, p.s.opt.Plain(said.Content))
+	p.s.Chat(message, said.To)
+}
+
+func (s *Service) toEach(to []*Player, m out.Message) {
+	f := s.opt.Publisher.Frame(m)
+	if f == nil {
+		return
+	}
+	defer f.Release()
+	for _, p := range to {
+		if !p.gone && p.settings.ChatMode != chatHidden {
+			p.link.Queue(f)
+		}
+	}
+}
+
+// Chat sends a message of a player to those who want to read any. Clients count these messages, so there is no other way.
+// They refuse them from somebody who is not on their list, and get the same words as a system message then.
+func (s *Service) Chat(m *out.PlayerChat, to []*Player) {
+	f := s.opt.Publisher.Frame(m)
+	if f == nil {
+		return
+	}
+	defer f.Release()
+	var words *buf.Frame
+	defer func() {
+		if words != nil {
+			words.Release()
+		}
+	}()
+	sender := s.byID[m.Sender]
+	for _, p := range to {
+		switch {
+		case p.gone || p.settings.ChatMode >= chatSystemOnly:
+		case sender != nil && sender.listedFor(p):
+			p.link.QueueChat(f)
+		default:
+			if words == nil {
+				words = s.opt.Publisher.Frame(&out.SystemChat{Text: s.inWords(m)})
+			}
+			if words != nil {
+				p.link.Queue(words)
+			}
+		}
+	}
+}
+
+// inWords returns what a client makes of a chat message.
+func (s *Service) inWords(m *out.PlayerChat) text.Text {
+	content := text.Plain(m.Content)
+	if m.Shown != nil {
+		content = *m.Shown
+	}
+	switch s.opt.Data.Reg["minecraft:chat_type"].Key(m.Type) {
+	case "minecraft:emote_command":
+		return translate("chat.type.emote", m.Name, content)
+	case "minecraft:say_command":
+		return translate("chat.type.announcement", m.Name, content)
+	case "minecraft:msg_command_incoming":
+		return coloured("gray", "commands.message.display.incoming", m.Name, content)
+	}
+	return translate("chat.type.text", m.Name, content)
+}

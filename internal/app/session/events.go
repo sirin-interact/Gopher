@@ -1,0 +1,64 @@
+package session
+
+import (
+	"context"
+
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+// Events lets plugins take part. The tick goroutine calls the methods without a context, and afterwards the world may look different.
+// A message whose value is nil is not shown to anybody.
+type Events interface {
+	// Ping, PreLogin, Chatting and Completing run on goroutines of the connection. An error means that no plugin could be asked.
+	Ping(context.Context, port.StatusQuery, *port.StatusReply)
+	PreLogin(context.Context, port.LoginAttempt, *port.Admission) error
+	Chatting(context.Context, *Player, *Said) error
+	Completing(ctx context.Context, p *Player, line string, c *Completion) error
+
+	// Login may turn the verdict of the access lists around.
+	Login(port.LoginAttempt, *port.Admission)
+	Joined(p *Player, message *text.Text)
+	Left(p *Player, message *text.Text)
+	// Changed is called when the player is in another level than before.
+	Changed(p *Player, from *tick.Level)
+
+	// False stops what is about to happen.
+	Kicking(p *Player, reason *text.Text) bool
+	Moving(p *Player, to *Place) bool
+	Teleporting(p *Player, to *Place, cause string) bool
+	Command(p *Player, line *string) bool
+}
+
+// Said is a chat message on its way to the players.
+type Said struct {
+	Content   text.Text
+	To        []*Player
+	Line      *text.Text // shown instead of the name and the content
+	Cancelled bool
+}
+
+// Completion is the answer of plugins to an unfinished command.
+type Completion struct {
+	List []string // for the last word
+	Done bool     // nobody else is asked
+}
+
+// NoEvents is for servers without plugins.
+type NoEvents struct{}
+
+var _ Events = NoEvents{}
+
+func (NoEvents) Ping(context.Context, port.StatusQuery, *port.StatusReply)          {}
+func (NoEvents) PreLogin(context.Context, port.LoginAttempt, *port.Admission) error { return nil }
+func (NoEvents) Chatting(context.Context, *Player, *Said) error                     { return nil }
+func (NoEvents) Completing(context.Context, *Player, string, *Completion) error     { return nil }
+func (NoEvents) Login(port.LoginAttempt, *port.Admission)                           {}
+func (NoEvents) Joined(*Player, *text.Text)                                         {}
+func (NoEvents) Left(*Player, *text.Text)                                           {}
+func (NoEvents) Changed(*Player, *tick.Level)                                       {}
+func (NoEvents) Kicking(*Player, *text.Text) bool                                   { return true }
+func (NoEvents) Moving(*Player, *Place) bool                                        { return true }
+func (NoEvents) Teleporting(*Player, *Place, string) bool                           { return true }
+func (NoEvents) Command(*Player, *string) bool                                      { return true }

@@ -1,0 +1,501 @@
+package session
+
+import (
+	"math"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+)
+
+func near(a, b geom.Vec3) bool { return squared(minus(a, b)) < 1e-12 }
+
+func TestTeleportIgnoresOlderMoves(t *testing.T) {
+	r := newRig(t, nil)
+	c := r.ready("Steve")
+	c.moveTo(9, 64, 8)
+	r.step()
+	if c.pos().X != 9 {
+		t.Fatalf("at %v", c.pos())
+	}
+
+	target := geom.Vec3{X: 40, Y: 70, Z: -20}
+	c.Teleport(Place{Pos: target}, "COMMAND")
+	c.moveTo(9.2, 64, 8)
+	c.moveTo(9.4, 64, 8)
+	r.step()
+	sent := pick[*out.Position](c.read())
+	if len(sent) != 1 || sent[0].Pos != target || sent[0].Relative != 0 {
+		t.Fatalf("got %+v", sent)
+	}
+	c.push(in.TeleportDone{ID: sent[0].ID - 1, Pos: geom.Vec3{X: 9.4, Y: 64, Z: 8}})
+	c.moveTo(9.6, 64, 8)
+	r.step()
+	if c.pos() != target {
+		t.Fatalf("an old move or answer moved the player to %v", c.pos())
+	}
+	c.push(in.TeleportDone{ID: sent[0].ID, Pos: geom.Vec3{X: 40.1, Y: 70, Z: -20}})
+	c.moveTo(40.3, 70, -20)
+	r.step()
+	if !near(c.pos(), geom.Vec3{X: 40.3, Y: 70, Z: -20}) {
+		t.Errorf("at %v after the answer", c.pos())
+	}
+	if list := pick[*out.Position](c.read()); len(list) != 0 {
+		t.Errorf("%d more teleports", len(list))
+	}
+}
+
+func TestTeleportIsRepeatedUntilItIsConfirmed(t *testing.T) {
+	r := newRig(t, nil)
+	c := r.ready("Steve")
+	target := geom.Vec3{X: 30, Y: 70, Z: 8}
+	c.Teleport(Place{Pos: target}, "COMMAND")
+	r.steps(resendAfter + 5)
+	list := pick[*out.Position](c.read())
+	if len(list) != 2 || list[1].Pos != target || list[1].ID != list[0].ID {
+		t.Fatalf("got %d teleports", len(list))
+	}
+	c.moveTo(30.5, 70, 8)
+	r.step()
+	if c.pos() != target {
+		t.Error("moved without an answer")
+	}
+	c.push(in.TeleportDone{ID: list[0].ID, Pos: target})
+	c.moveTo(30.5, 70, 8)
+	c.push(in.TeleportDone{ID: list[1].ID, Pos: target})
+	r.step()
+	if c.pos().X != 30.5 {
+		t.Errorf("at %v", c.pos())
+	}
+}
+
+// The answers of this client take longer than the server waits before it sends a teleport again.
+func TestTeleportsWithALongDelay(t *testing.T) {
+	const delay = resendAfter + 5
+	r := newRig(t, nil)
+	c := r.ready("Steve")
+	target := geom.Vec3{X: 30, Y: 64, Z: 8}
+	c.Teleport(Place{Pos: target}, "COMMAND")
+	var answers [delay][]in.Message
+	at := c.pos()
+	for tick := range 4 * delay {
+		c.push(answers[tick%delay]...)
+		r.step()
+		answers[tick%delay] = nil
+		for _, m := range pick[*out.Position](c.read()) {
+			at = m.Pos
+			answers[tick%delay] = append(answers[tick%delay], in.TeleportDone{ID: m.ID, Pos: at})
+		}
+		at.X += 0.1
+		answers[tick%delay] = append(answers[tick%delay], in.Move{Pos: at, HasPos: true, OnGround: true}, in.TickEnd{})
+	}
+	if c.pos().X < target.X+1 || c.Gone() {
+		t.Errorf("stuck at %v, gone %v", c.pos(), c.Gone())
+	}
+}
+
+func TestOldClientsDoNotSayWhereATeleportLeftThem(t *testing.T) {
+	r := newRig(t, func(o *Options) { o.Data.Version.Protocol = 775 })
+	c := r.ready("Steve")
+	c.Teleport(Place{Pos: geom.Vec3{X: 30, Y: 70, Z: 8}}, "COMMAND")
+	c.push(in.TeleportDone{ID: pick[*out.Position](c.read())[0].ID})
+	c.moveTo(30.1, 70, 8)
+	c.push(in.Move{Pos: geom.Vec3{X: 30.2, Y: 70, Z: 8}, HasPos: true}, in.Move{Pos: geom.Vec3{X: 30.3, Y: 70, Z: 8}, HasPos: true})
+	r.step()
+	if c.pos().X != 30.3 || c.Gone() {
+		t.Errorf("at %v, gone %v", c.pos(), c.Gone())
+	}
+}
+
+func TestRelativeTeleportSendsOffsets(t *testing.T) {
+	r := newRig(t, nil)
+	c := r.ready("Steve")
+	c.Body().Body.Rot = geom.Rot{Yaw: 30, Pitch: 10}
+	c.Teleport(Place{Pos: geom.Vec3{X: 10, Y: 70, Z: 8}, Rot: geom.Rot{Yaw: 40, Pitch: 5}, Relative: relativeX | relativeYaw | 32}, "COMMAND")
+	m := pick[*out.Position](c.read())[0]
+	if m.Pos != (geom.Vec3{X: 2, Y: 70, Z: 8}) || m.Rot != (geom.Rot{Yaw: 10, Pitch: 5}) || m.Relative != relativeX|relativeYaw|32 {
+		t.Errorf("got %+v", m)
+	}
+	if b := c.Body(); b.Body.Pos.X != 10 || b.Next.Pos != b.Body.Pos || b.Body.Rot.Yaw != 40 {
+		t.Errorf("the body is at %+v", b.Body)
+	}
+}
+
+func TestMovesTheServerRefuses(t *testing.T) {
+	wall := func(_ *entity.Entity, by geom.Vec3) Step {
+		return Step{Got: geom.Vec3{X: min(by.X, 0.5)}, Loaded: true}
+	}
+	for _, test := range []struct {
+		name    string
+		prepare func(*rig, *client)
+		to      geom.Vec3
+		allowed bool
+	}{
+		{"a step", nil, geom.Vec3{X: 9, Y: 64, Z: 8}, true},
+		{"nine blocks", nil, geom.Vec3{X: 17, Y: 64, Z: 8}, true},
+		{"eleven blocks", nil, geom.Vec3{X: 19, Y: 64, Z: 8}, false},
+		{"eleven blocks at speed", func(_ *rig, c *client) { c.Body().Body.Vel.X = 6 }, geom.Vec3{X: 19, Y: 64, Z: 8}, true},
+		{"eleven blocks gliding", func(_ *rig, c *client) { c.Body().Body.Pose = poseGliding }, geom.Vec3{X: 19, Y: 64, Z: 8}, true},
+		{"a higher limit", func(r *rig, _ *client) { r.Change(func(s *Settings) { s.MovedTooQuickly = 20 }) }, geom.Vec3{X: 19, Y: 64, Z: 8}, true},
+		{"through a wall", func(r *rig, _ *client) { r.game.step = wall }, geom.Vec3{X: 9, Y: 64, Z: 8}, false},
+		{"along a wall", func(r *rig, _ *client) { r.game.step = wall }, geom.Vec3{X: 8.6, Y: 64, Z: 8.1}, true},
+		{"through a wall in creative mode", func(r *rig, c *client) { r.game.step = wall; c.SetMode(creative) }, geom.Vec3{X: 9, Y: 64, Z: 8}, true},
+		{"out of a block", func(r *rig, _ *client) {
+			r.game.step = func(*entity.Entity, geom.Vec3) Step { return Step{Stuck: true, Loaded: true} }
+		}, geom.Vec3{X: 9, Y: 64, Z: 8}, true},
+		{"into a block", func(r *rig, _ *client) {
+			r.game.step = func(_ *entity.Entity, by geom.Vec3) Step { return Step{Got: by, Blocked: true, Loaded: true} }
+		}, geom.Vec3{X: 9, Y: 64, Z: 8}, false},
+		{"into a block as a spectator", func(r *rig, c *client) {
+			r.game.step = func(_ *entity.Entity, by geom.Vec3) Step { return Step{Got: by, Blocked: true, Loaded: true} }
+			c.SetMode(spectator)
+		}, geom.Vec3{X: 9, Y: 64, Z: 8}, true},
+		{"next to a missing chunk", func(r *rig, _ *client) {
+			r.game.step = func(*entity.Entity, geom.Vec3) Step { return Step{} }
+		}, geom.Vec3{X: 9, Y: 64, Z: 8}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r := newRig(t, nil)
+			c := r.ready("Steve")
+			if test.prepare != nil {
+				test.prepare(r, c)
+				c.read()
+			}
+			c.moveTo(test.to.X, test.to.Y, test.to.Z)
+			r.step()
+			back := pick[*out.Position](c.read())
+			if test.allowed && (c.pos() != test.to || len(back) != 0) || !test.allowed && (c.pos() != geom.Vec3{X: 8, Y: 64, Z: 8} || len(back) != 1) {
+				t.Errorf("at %v, %d corrections", c.pos(), len(back))
+			}
+		})
+	}
+}
+
+func TestMissingChunksCannotBeEntered(t *testing.T) {
+	r := newRig(t, nil)
+	c := r.ready("Steve")
+	c.Teleport(Place{Pos: geom.Vec3{X: 127, Y: 64, Z: 8}}, "COMMAND")
+	c.confirm()
+	r.step()
+	c.moveTo(128.5, 64, 8)
+	r.step()
+	if c.pos().X != 127 {
+		t.Errorf("at %v", c.pos())
+	}
+}
+
+func TestWaitingForTheChunkAfterATeleport(t *testing.T) {
+	r := newRig(t, nil)
+	r.game.step = func(*entity.Entity, geom.Vec3) Step { return Step{} }
+	c := r.ready("Steve")
+	target := geom.Vec3{X: 5000, Y: 64, Z: 8}
+	c.Teleport(Place{Pos: target}, "COMMAND")
+	for range 10 {
+		c.confirm()
+		c.moveTo(target.X, target.Y, target.Z)
+		r.step()
+	}
+	if n := len(pick[*out.Position](c.got)); n != 2 || c.pos() != target || c.walk.pending != 0 {
+		t.Errorf("%d teleports, at %v, waiting for %d", n, c.pos(), c.walk.pending)
+	}
+	c.moveTo(target.X+0.2, target.Y, target.Z)
+	r.step()
+	if c.pos() != target {
+		t.Error("walked in a chunk that is not there")
+	}
+}
+
+func TestBadMovesEndTheSession(t *testing.T) {
+	here := geom.Vec3{X: 8, Y: 64, Z: 8}
+	for name, list := range map[string][]in.Message{
+		"not a number":           {in.Move{Pos: geom.Vec3{X: math.NaN()}, HasPos: true}},
+		"infinite pitch":         {in.Move{Rot: geom.Rot{Pitch: float32(math.Inf(1))}, HasRot: true}},
+		"infinite answer":        {in.TeleportDone{ID: 9, Pos: geom.Vec3{Z: math.Inf(-1)}}},
+		"two positions per tick": {in.Move{Pos: here, HasPos: true}, in.Move{HasRot: true}, in.Move{Pos: here, HasPos: true}},
+	} {
+		r := newRig(t, nil)
+		c := r.ready("Steve")
+		c.push(list...)
+		r.step()
+		if c.ended() != badMove {
+			t.Errorf("%s: ended with %q", name, c.ended())
+		}
+	}
+	r := newRig(t, nil)
+	c := r.ready("Steve")
+	for range 5 {
+		c.push(in.Move{Pos: here, HasPos: true}, in.TickEnd{})
+	}
+	if r.step(); c.Gone() {
+		t.Errorf("five client ticks at once end the session: %q", c.ended())
+	}
+}
+
+func TestMovesCountOnceTheWorldIsShown(t *testing.T) {
+	r := newRig(t, nil)
+	c := r.join("Steve")
+	c.confirm()
+	c.moveTo(9, 64, 8)
+	c.push(in.UseOn{Seq: 1})
+	r.step()
+	if c.pos().X != 8 {
+		t.Error("moved behind the loading screen")
+	}
+	r.steps(patience)
+	c.moveTo(9, 64, 8)
+	r.step()
+	if c.pos().X != 9 {
+		t.Error("the player has to wait for ever")
+	}
+	if n := len(pick[*out.BlockAck](c.read())); n != 0 {
+		t.Errorf("%d confirmed clicks behind the loading screen", n)
+	}
+}
+
+func TestFloatingEndsTheSession(t *testing.T) {
+	float := func(r *rig, c *client, ticks int) {
+		for i := 0; i < ticks && !c.Gone(); i++ {
+			c.push(in.Move{Pos: geom.Vec3{X: 8, Y: 80, Z: 8 + float64(i%2)}, HasPos: true}, in.TickEnd{})
+			r.step()
+		}
+	}
+	start := func(change func(*rig)) (*rig, *client) {
+		r := newRig(t, nil)
+		change(r)
+		c := r.ready("Steve")
+		c.Teleport(Place{Pos: geom.Vec3{X: 8, Y: 80, Z: 8}}, "COMMAND")
+		c.confirm()
+		r.step()
+		return r, c
+	}
+	r, c := start(func(*rig) {})
+	if float(r, c, longestFloat-2); c.Gone() {
+		t.Fatal("too early")
+	}
+	if float(r, c, 5); c.ended() != "multiplayer.disconnect.flying" {
+		t.Errorf("ended with %q", c.ended())
+	}
+	r, c = start(func(*rig) {})
+	for i := 0; i < longestFloat+5 && !c.Gone(); i++ {
+		c.moveTo(8, 80, 8)
+		r.step()
+	}
+	if c.ended() != "multiplayer.disconnect.flying" {
+		t.Errorf("a client that lies about the ground: ended with %q", c.ended())
+	}
+	r, c = start(func(*rig) {})
+	boat := &entity.Entity{ID: 100, Type: cowType, Body: entity.Body{Pos: geom.Vec3{X: 8, Y: 79.5, Z: 8}}}
+	r.game.level.Ents.Add(boat)
+	for range longestFloat + 5 {
+		c.moveTo(8, 80, 8)
+		r.step()
+	}
+	if c.Gone() {
+		t.Error("kicked for standing on an entity")
+	}
+	c.push(in.Move{Pos: geom.Vec3{X: 8, Y: 81, Z: 8}, HasPos: true}, in.TickEnd{})
+	r.step()
+	r.game.deadly = true
+	for i := 0; i < 2*longestFloat && !c.Gone(); i++ {
+		c.push(in.Move{Pos: c.pos(), HasPos: true}, in.TickEnd{})
+		r.step()
+	}
+	if c.Gone() {
+		t.Errorf("somebody who died in the air is kicked: %q", c.ended())
+	}
+	r, c = start(func(r *rig) { r.game.floats = true })
+	if float(r, c, 100); c.Gone() {
+		t.Error("somebody who can fly was kicked")
+	}
+	r, c = start(func(r *rig) { r.Change(func(s *Settings) { s.AllowFlight = true }) })
+	if float(r, c, 100); c.Gone() {
+		t.Error("kicked although flying is allowed")
+	}
+}
+
+func TestWalkingDoesNotAllocate(t *testing.T) {
+	if raceEnabled {
+		t.Skip("the race detector allocates")
+	}
+	r := newRig(t, nil)
+	c := r.ready("Steve")
+	var there, back in.Message = in.Move{Pos: geom.Vec3{X: 9, Y: 64, Z: 8}, HasPos: true, OnGround: true}, in.Move{Pos: geom.Vec3{X: 8, Y: 64, Z: 8}, HasPos: true, OnGround: true}
+	var end in.Message = in.TickEnd{}
+	walk := func() {
+		for _, m := range [...]in.Message{there, end, back, end} {
+			c.Push(m)
+		}
+		r.Service.Run(&r.tick)
+	}
+	walk()
+	walk()
+	if n := testing.AllocsPerRun(100, walk); n != 0 || c.Gone() || c.pos().X != 8 {
+		t.Errorf("%v allocations, gone %v, at %v", n, c.Gone(), c.pos())
+	}
+}
+
+func TestDeadlyStep(t *testing.T) {
+	r := newRig(t, nil)
+	c := r.ready("Steve")
+	r.game.deadly = true
+	for range 2 * longestFloat {
+		c.push(in.Move{Pos: c.pos(), HasPos: true}, in.TickEnd{})
+		r.step()
+	}
+	if n := len(pick[*out.Position](c.read())); n != 0 || c.Gone() {
+		t.Errorf("%d corrections for the dead, gone %v", n, c.Gone())
+	}
+}
+
+func TestRidersOnlyTurn(t *testing.T) {
+	r := newRig(t, nil)
+	c := r.ready("Steve")
+	cow := &entity.Entity{ID: 100, Type: cowType, Riders: []entity.ID{c.Body().ID}}
+	cow.Body.Pos = c.pos()
+	r.game.level.Ents.Add(cow)
+	c.Body().Vehicle = cow.ID
+	c.push(in.Move{Pos: geom.Vec3{X: 9, Y: 64, Z: 8}, Rot: geom.Rot{Yaw: 270, Pitch: 120}, HasPos: true, HasRot: true}, in.TickEnd{})
+	r.step()
+	if b := c.Body().Body; b.Pos.X != 8 || b.Rot.Yaw != -90 || b.Rot.Pitch != 90 || b.HeadYaw != -90 {
+		t.Errorf("got %+v", b)
+	}
+	c.Teleport(Place{Pos: geom.Vec3{X: 20, Y: 64, Z: 8}}, "COMMAND")
+	if c.Body().Vehicle != 0 || len(cow.Riders) != 0 {
+		t.Error("still riding after a teleport")
+	}
+}
+
+func TestSleepersStayInBed(t *testing.T) {
+	r := newRig(t, nil)
+	c := r.ready("Steve")
+	c.Body().Body.Pose = poseSleeping
+	c.moveTo(8.5, 64, 8)
+	r.step()
+	if c.pos().X != 8 || len(pick[*out.Position](c.read())) != 0 {
+		t.Error("a small move matters")
+	}
+	c.moveTo(10, 64, 8)
+	r.step()
+	if c.pos().X != 8 || len(pick[*out.Position](c.read())) != 1 {
+		t.Error("a sleeper walked away")
+	}
+}
+
+func TestPluginsHearOfMoves(t *testing.T) {
+	r := newRig(t, nil)
+	c := r.ready("Steve")
+	calls := 0
+	answer := func(*Place) bool { return true }
+	r.plugin.moving = func(p *Player, to *Place) bool {
+		if calls++; p.Body().Body.Pos == to.Pos && p.Body().Body.Rot == to.Rot {
+			t.Error("the event comes after the move")
+		}
+		return answer(to)
+	}
+	c.moveTo(8.05, 64, 8)
+	r.step()
+	if calls != 0 {
+		t.Error("asked about a tiny move")
+	}
+	c.moveTo(8.1, 64, 8)
+	r.step()
+	if calls != 1 {
+		t.Errorf("asked %d times about two tiny moves", calls)
+	}
+	c.push(in.Move{Rot: geom.Rot{Yaw: 45}, HasRot: true})
+	r.step()
+	if calls != 2 || c.Body().Body.Rot.Yaw != 45 {
+		t.Errorf("asked %d times, yaw %v", calls, c.Body().Body.Rot.Yaw)
+	}
+
+	c.read()
+	answer = func(*Place) bool { return false }
+	c.moveTo(9, 64, 8)
+	r.step()
+	if list := pick[*out.Position](c.read()); c.pos().X != 8.1 || len(list) != 1 {
+		t.Errorf("refused: at %v, %d corrections", c.pos(), len(list))
+	}
+	c.confirm()
+
+	answer = func(to *Place) bool { to.Pos.Z = 30; return true }
+	c.moveTo(9, 64, 8)
+	r.step()
+	if list := pick[*out.Position](c.read()); c.pos() != (geom.Vec3{X: 9, Y: 64, Z: 30}) || len(list) != 1 {
+		t.Errorf("changed: at %v, %d teleports", c.pos(), len(list))
+	}
+	c.confirm()
+
+	answer = func(*Place) bool { c.Teleport(Place{Pos: geom.Vec3{X: 50, Y: 64, Z: 50}}, "PLUGIN"); return true }
+	c.moveTo(10, 64, 30)
+	r.step()
+	if list := pick[*out.Position](c.read()); c.pos().X != 50 || len(list) != 1 {
+		t.Errorf("teleported inside the event: at %v, %d teleports", c.pos(), len(list))
+	}
+	if r.game.moved == 0 {
+		t.Error("the game does not hear of moves")
+	}
+}
+
+func TestTeleportEvent(t *testing.T) {
+	r := newRig(t, nil)
+	c := r.ready("Steve")
+	r.plugin.teleporting = func(_ *Player, to *Place, cause string) bool {
+		if cause == "NO" {
+			return false
+		}
+		to.Pos.Y++
+		return true
+	}
+	if c.Teleport(Place{Pos: geom.Vec3{X: 20, Y: 64, Z: 8}}, "NO") || c.pos().X != 8 {
+		t.Error("a refused teleport happened")
+	}
+	if !c.Teleport(Place{Pos: geom.Vec3{X: 20, Y: 64, Z: 8}}, "COMMAND") || c.pos().Y != 65 {
+		t.Error("the plugin could not change the target")
+	}
+}
+
+func TestChangeOfTheLevel(t *testing.T) {
+	r := newRig(t, nil)
+	nether := r.addLevel("minecraft:the_nether")
+	r.game.nether = nether
+	a, b := r.ready("A"), r.ready("B")
+	r.steps(5)
+	a.read()
+	b.read()
+	var from *tick.Level
+	r.plugin.changed = func(p *Player, l *tick.Level) { from = l }
+	a.Teleport(Place{Level: nether, Pos: geom.Vec3{X: 1, Y: 50, Z: 1}}, "PORTAL")
+	if from != r.game.level || a.Level() != nether || nether.Ents.ByID(a.Body().ID) != a.Body() || r.game.level.Ents.ByID(a.Body().ID) != nil {
+		t.Error("the body is not where it belongs")
+	}
+	r.step()
+	if list := kinds(a.read()); list[:len("RemoveEntities Respawn")] != "RemoveEntities Respawn" {
+		t.Errorf("got %s", list)
+	}
+	respawn := pick[*out.Respawn](a.got)[0]
+	if respawn.Spawn.World != "minecraft:the_nether" || respawn.Keep != KeepAttributes|KeepMetadata {
+		t.Errorf("got %+v", respawn)
+	}
+	if n := len(pick[*out.RemoveEntities](b.read())); n != 1 || b.Viewer().Sees(a.Body()) {
+		t.Errorf("%d removals for the other player", n)
+	}
+	a.confirm()
+	a.push(in.Loaded{})
+	a.moveTo(2, 50, 1)
+	r.step()
+	if a.pos().X != 2 {
+		t.Errorf("at %v", a.pos())
+	}
+	a.Teleport(Place{Level: r.game.level, Pos: geom.Vec3{X: 8, Y: 64, Z: 8}}, "PORTAL")
+	r.steps(3)
+	if !b.Viewer().Sees(a.Body()) || !a.Viewer().Sees(b.Body()) {
+		t.Error("they do not see each other after the return")
+	}
+	a.Closed(nil)
+	b.Closed(nil)
+	r.steps(2)
+	r.checkEmpty()
+}

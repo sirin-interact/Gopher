@@ -1,0 +1,499 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+func kinds(list []out.Message) string {
+	names := make([]string, len(list))
+	for i, m := range list {
+		names[i] = strings.TrimPrefix(fmt.Sprintf("%T", m), "*out.")
+	}
+	return strings.Join(names, " ")
+}
+
+func TestJoinOrder(t *testing.T) {
+	r := newRig(t, func(o *Options) { o.Static = []out.Message{&out.Recipes{}} })
+	steve := r.join("Steve")
+	want := "Login Recipes EntityStatus Commands Abilities Health EntityData Position Border Time SpawnPoint Event PlayerInfo PlayerInfo SystemChat " +
+		"Center BatchStart *publishtest.Chunk"
+	first := steve.read()
+	if got := kinds(first); !strings.HasPrefix(got, want) {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	login := first[0].(*out.Login)
+	if login.Entity != int32(steve.Body().ID) || login.MaxPlayers != 20 || login.View != 4 || login.Spawn.Previous != -1 || login.SecureChat {
+		t.Errorf("login: %+v", login)
+	}
+	if e := pick[*out.Event](first)[0]; e.Code != waitForChunks {
+		t.Errorf("event %d", e.Code)
+	}
+
+	alex := r.join("Alex")
+	r.step()
+	for _, c := range []*client{steve, alex} {
+		other := alex
+		if c == alex {
+			other = steve
+		}
+		c.confirm()
+		listed := false
+		for _, m := range c.got {
+			switch m := m.(type) {
+			case *out.PlayerInfo:
+				listed = listed || m.Mask&tabAdd != 0 && slices.ContainsFunc(m.Entries, func(e out.InfoEntry) bool { return e.ID == other.profile.ID })
+			case *out.Bundle:
+				if !listed {
+					t.Errorf("%s sees %s before it is on the list", c.Login(), other.Login())
+				}
+			}
+		}
+	}
+	r.steps(3)
+	if !steve.Viewer().Sees(alex.Body()) || !alex.Viewer().Sees(steve.Body()) {
+		t.Error("they do not see each other")
+	}
+	if !r.log.has("Alex[/10.0.0.1:2] logged in with entity id 2 at (8, 64, 8)") || !r.log.has("multiplayer.player.joined Alex") {
+		t.Errorf("log: %q", r.log.lines)
+	}
+}
+
+func TestAdmission(t *testing.T) {
+	r := newRig(t, func(o *Options) { o.Settings.Max = 2 })
+	bans, addresses := r.access.Bans, r.access.AddressBans
+	id := func(name string) string { return dashed(profile(name).ID) }
+	expect := func(name, reason string) {
+		t.Helper()
+		v := r.admit(r.attempt(name))
+		if got := plainText(v.Reason); v.OK != (reason == "") || !v.OK && got != reason {
+			t.Errorf("%s: %v %q, want %q", name, v.OK, got, reason)
+		}
+	}
+	expect("Steve", "")
+	bans.Put(port.Access{ID: id("Steve"), Reason: "griefing"})
+	expect("Steve", "multiplayer.disconnect.banned.reason griefing")
+	bans.Put(port.Access{ID: id("Steve"), Expires: time.Now().Add(time.Hour)})
+	expect("Steve", "multiplayer.disconnect.banned.reason multiplayer.disconnect.banned.reason.default")
+	bans.Put(port.Access{ID: id("Steve"), Expires: time.Now().Add(-time.Hour)})
+	expect("Steve", "")
+
+	addresses.Put(port.Access{ID: "10.0.0.1"})
+	expect("Steve", "multiplayer.disconnect.banned_ip.reason multiplayer.disconnect.banned.reason.default")
+	addresses.Remove("10.0.0.1")
+
+	r.Change(func(s *Settings) { s.Whitelist = true; s.NotWhitelisted = text.Plain("friends only") })
+	expect("Steve", "friends only")
+	r.access.Whitelist.Put(port.Access{ID: id("Steve")})
+	expect("Steve", "")
+	expect("Alex", "friends only")
+	r.access.Ops.Put(port.Access{ID: id("Alex"), Level: 4})
+	expect("Alex", "")
+	r.Change(func(s *Settings) { s.Whitelist = false })
+
+	a, b := r.join("A"), r.join("B")
+	expect("C", "multiplayer.disconnect.server_full")
+	expect("A", "") // takes its own place
+	if got := a.ended(); got != "multiplayer.disconnect.duplicate_login" || !a.Gone() || b.Gone() {
+		t.Errorf("the old session ended with %q", got)
+	}
+}
+
+func TestPluginsDecideAboutLogins(t *testing.T) {
+	r := newRig(t, func(o *Options) { o.Settings.Max = 0 })
+	r.plugin.preLogin = func(a port.LoginAttempt, v *port.Admission) error {
+		switch a.Profile.Name {
+		case "Denied":
+			v.OK, v.Reason = false, text.Plain("no")
+		case "Renamed":
+			v.Profile = profile("Other")
+		case "Lost":
+			return errors.New("no plugin host")
+		}
+		return nil
+	}
+	r.plugin.login = func(a port.LoginAttempt, v *port.Admission) { v.OK = a.Profile.Name != "Late" }
+	for name, want := range map[string]string{"Denied": "no", "Late": "multiplayer.disconnect.server_full", "Lost": plainText(r.closed().message)} {
+		if v := r.admit(r.attempt(name)); v.OK || plainText(v.Reason) != want {
+			t.Errorf("%s: %v %q", name, v.OK, plainText(v.Reason))
+		}
+	}
+	a := r.attempt("Renamed")
+	if v := r.admit(a); !v.OK || v.Profile.Name != "Other" {
+		t.Errorf("got %+v", v)
+	}
+	a.Profile = profile("Other")
+	if c, err := r.connect(context.Background(), a, in.Settings{}); err != nil || c.Login() != "Other" {
+		t.Errorf("the renamed player cannot join: %v", err)
+	}
+}
+
+func TestOnlyAdmittedPlayersJoin(t *testing.T) {
+	r := newRig(t, nil)
+	join := func(a port.LoginAttempt) error {
+		t.Helper()
+		_, err := r.connect(context.Background(), a, in.Settings{})
+		return err
+	}
+	a := r.attempt("Steve")
+	if join(a) == nil {
+		t.Error("joined without admission")
+	}
+	r.admit(a)
+	other := a
+	other.Remote = r.attempt("Steve").Remote
+	if join(other) == nil {
+		t.Error("joined from another connection")
+	}
+	if err := join(a); err != nil {
+		t.Error(err)
+	}
+	if join(a) == nil {
+		t.Error("joined twice with one admission")
+	}
+	if r.Online() != 1 {
+		t.Errorf("%d players", r.Online())
+	}
+}
+
+// Everybody who was let in before the plugins were lost has to log in again, wherever the login has got to.
+func TestJoinAfterThePluginHostWasLost(t *testing.T) {
+	r := newRig(t, nil)
+	lose := func() { r.Accept(false); r.Accept(true) }
+
+	a := r.attempt("Admitted")
+	r.admit(a)
+	lose()
+	_, err := r.connect(context.Background(), a, in.Settings{})
+	if !errors.Is(err, errClosed) {
+		t.Errorf("admitted before: %v", err)
+	}
+
+	a = r.attempt("Checked")
+	r.plugin.preLogin = func(port.LoginAttempt, *port.Admission) error { lose(); return nil }
+	if v := r.admit(a); v.OK {
+		t.Error("admitted although the plugins were lost during the check")
+	}
+	r.plugin.preLogin = nil
+	r.plugin.login = func(port.LoginAttempt, *port.Admission) { lose() }
+	if v := r.admit(a); v.OK {
+		t.Error("admitted although the plugins were lost during the login event")
+	}
+	r.plugin.login = nil
+
+	a = r.attempt("Queued")
+	r.admit(a)
+	done := make(chan error, 1)
+	go func() {
+		_, err := r.Join(context.Background(), &nobody{remote: a.Remote}, port.Player{Profile: a.Profile})
+		done <- err
+	}()
+	waitFor(t, "the queued join", func() bool { r.loop.mu.Lock(); defer r.loop.mu.Unlock(); return len(r.loop.queue) > 0 })
+	lose()
+	r.step()
+	if err := <-done; !errors.Is(err, errClosed) {
+		t.Errorf("queued before: %v", err)
+	}
+
+	r.Accept(false)
+	if v := r.admit(r.attempt("Closed")); v.OK {
+		t.Error("admitted while the server is closed")
+	}
+	r.Accept(true)
+	r.join("Fresh")
+	if r.Online() != 1 {
+		t.Errorf("%d players", r.Online())
+	}
+}
+
+func TestLeavingAtAnyPointLeavesNothing(t *testing.T) {
+	r := newRig(t, nil)
+	witness := r.ready("Witness")
+	before := runtime.NumGoroutine()
+	left := errors.New("gone")
+	for name, leave := range map[string]func(){
+		"while the data is loaded": func() {
+			a := r.attempt("A")
+			r.admit(a)
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			if _, err := r.connect(ctx, a, in.Settings{}); err == nil {
+				t.Error("joined with an ended context")
+			}
+		},
+		"in the queue": func() {
+			a := r.attempt("A")
+			r.admit(a)
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan error, 1)
+			go func() {
+				_, err := r.Join(ctx, &nobody{remote: a.Remote}, port.Player{Profile: a.Profile})
+				done <- err
+			}()
+			waitFor(t, "the queued join", func() bool { r.loop.mu.Lock(); defer r.loop.mu.Unlock(); return len(r.loop.queue) > 0 })
+			cancel()
+			if err := <-done; !errors.Is(err, context.Canceled) {
+				t.Errorf("got %v", err)
+			}
+		},
+		"unreadable data": func() {
+			r.store.fail.Store(true)
+			defer r.store.fail.Store(false)
+			a := r.attempt("Stranger")
+			r.admit(a)
+			if _, err := r.connect(context.Background(), a, in.Settings{}); err == nil {
+				t.Error("joined without data")
+			}
+		},
+		"broken data": func() {
+			r.game.broken = true
+			defer func() { r.game.broken = false }()
+			a := r.attempt("A")
+			r.admit(a)
+			if _, err := r.connect(context.Background(), a, in.Settings{}); err == nil {
+				t.Error("joined with broken data")
+			}
+		},
+		"kicked by the join event": func() {
+			r.plugin.joined = func(p *Player, _ *text.Text) { p.Kick(text.Plain("not today")) }
+			defer func() { r.plugin.joined = nil }()
+			a := r.attempt("A")
+			r.admit(a)
+			c, err := r.connect(context.Background(), a, in.Settings{})
+			if !errors.Is(err, errGone) || c.ended() != "not today" {
+				t.Errorf("%v, %q", err, c.ended())
+			}
+		},
+		"before the first tick": func() { r.join("A").Closed(left) },
+		"during the first chunks": func() {
+			c := r.join("A")
+			r.step()
+			c.Closed(left)
+			c.Closed(left)
+		},
+		"before the world is shown": func() {
+			c := r.join("A")
+			r.steps(5)
+			c.confirm()
+			r.step()
+			c.Closed(left)
+		},
+		"in the game": func() {
+			c := r.ready("A")
+			r.steps(5)
+			c.Closed(left)
+		},
+		"kicked in a move": func() {
+			c := r.ready("A")
+			r.plugin.moving = func(p *Player, _ *Place) bool { p.Kick(text.Plain("no")); return true }
+			defer func() { r.plugin.moving = nil }()
+			c.moveTo(9, 64, 9)
+			c.push(in.Chat{Text: "hi"})
+			r.step()
+		},
+	} {
+		leave()
+		r.steps(3)
+		if n := r.Online(); n != 1 {
+			t.Fatalf("%s: %d players are left", name, n)
+		}
+		if n := len(r.game.level.Ents.InChunk(geom.ChunkPos{})); n != 1 {
+			t.Errorf("%s: %d entities are left", name, n)
+		}
+	}
+	witness.read()
+	known := map[[16]byte]int{}
+	for _, m := range witness.got {
+		switch m := m.(type) {
+		case *out.PlayerInfo:
+			if m.Mask&tabAdd != 0 {
+				known[m.Entries[0].ID]++
+			}
+		case *out.PlayerInfoRemove:
+			known[m.IDs[0]]--
+		}
+	}
+	for id, n := range known {
+		if name := strings.TrimRight(string(id[:]), "\x00"); name != "Witness" && n > 0 {
+			t.Errorf("%s is still on the list", name)
+		}
+	}
+	witness.Closed(left)
+	r.steps(2)
+	r.checkEmpty()
+	waitFor(t, "the goroutines", func() bool { return runtime.NumGoroutine() <= before })
+}
+
+func TestLeaveFiresWhileThePlayerIsThere(t *testing.T) {
+	r := newRig(t, nil)
+	a, b := r.ready("A"), r.ready("B")
+	r.plugin.left = func(p *Player, m *text.Text) {
+		if p != b.Player || r.ByName("b") != p || r.game.level.Ents.ByID(p.Body().ID) == nil || p.Gone() {
+			t.Error("the player is gone before the event")
+		}
+		p.Kick(text.Plain("again"))
+		m.Value = nil
+	}
+	a.read()
+	b.Closed(errFlood)
+	r.step()
+	list := a.read()
+	if len(pick[*out.PlayerInfoRemove](list)) != 1 || len(pick[*out.SystemChat](list)) != 0 || len(pick[*out.RemoveEntities](list)) != 1 {
+		t.Errorf("got %s", kinds(list))
+	}
+	if !r.log.has("B lost connection: disconnect.exceeded_packet_rate") {
+		t.Errorf("log: %q", r.log.lines)
+	}
+	if err := b.Push(in.TickEnd{}); err == nil {
+		t.Error("the session still takes messages")
+	}
+}
+
+func TestReconfigure(t *testing.T) {
+	r := newRig(t, nil)
+	c := r.ready("Steve")
+	c.Reconfigure()
+	if list := c.read(); kinds(list[len(list)-1:]) != "Reconfigure" {
+		t.Errorf("got %s", kinds(list))
+	}
+	if r.Online() != 0 {
+		t.Error("the player is still there")
+	}
+	c.push(in.TickEnd{}, in.Reconfigured{})
+	again, err := r.connect(context.Background(), port.LoginAttempt{Profile: c.profile, Remote: c.link.Addr}, in.Settings{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if visits, _ := again.Body().Extra.Int32("visits"); visits != 2 {
+		t.Errorf("visit %d", visits)
+	}
+	if n := len(pick[*out.Login](again.read())); n != 1 {
+		t.Errorf("%d logins", n)
+	}
+}
+
+func TestReconfigureInTheJoinEvent(t *testing.T) {
+	r := newRig(t, nil)
+	r.plugin.joined = func(p *Player, _ *text.Text) { p.Reconfigure() }
+	a := r.attempt("Steve")
+	r.admit(a)
+	first, err := r.connect(context.Background(), a, in.Settings{})
+	if err != nil || r.Online() != 0 {
+		t.Fatalf("got %v, %d online", err, r.Online())
+	}
+	if list := first.read(); kinds(list[len(list)-1:]) != "Reconfigure" {
+		t.Errorf("got %s", kinds(list))
+	}
+	first.push(in.TickEnd{}, in.Reconfigured{})
+	r.plugin.joined = nil
+	if _, err := r.connect(context.Background(), a, in.Settings{}); err != nil || r.Online() != 1 {
+		t.Errorf("got %v, %d online", err, r.Online())
+	}
+}
+
+func TestStatus(t *testing.T) {
+	r := newRig(t, func(o *Options) { o.Settings.Max = 100 })
+	for i := range 15 {
+		r.join(fmt.Sprint("Player", i))
+	}
+	s := r.Status(context.Background(), port.StatusQuery{})
+	if s.Online != 15 || s.Max != 100 || len(s.Sample) != sampleSize || plainText(s.MOTD) != "hello" {
+		t.Errorf("got %+v", s)
+	}
+	seen := map[string]bool{}
+	for _, p := range s.Sample {
+		seen[p.Name] = true
+	}
+	if len(seen) != sampleSize {
+		t.Errorf("sample %v", seen)
+	}
+	r.Players()[0].unlisted.Store(true)
+	r.Change(func(s *Settings) { s.Anonymous = true })
+	if s := r.Status(context.Background(), port.StatusQuery{}); len(s.Sample) != 0 || s.Online != 15 {
+		t.Errorf("got %+v", s)
+	}
+	r.Change(func(s *Settings) { s.Hidden = true })
+	if s := r.Status(context.Background(), port.StatusQuery{}); !s.Hidden || s.Online != 15 {
+		t.Errorf("got %+v", s)
+	}
+}
+
+func TestDisconnectEndsEverySession(t *testing.T) {
+	r := newRig(t, nil)
+	a, b := r.join("A"), r.join("B")
+	r.Disconnect(text.Plain("bye"))
+	if a.ended() != "bye" || b.ended() != "bye" || r.Online() != 0 {
+		t.Errorf("%q, %q, %d online", a.ended(), b.ended(), r.Online())
+	}
+	r.checkEmpty()
+}
+
+func TestPassesDoNotPileUp(t *testing.T) {
+	var now time.Duration
+	p := passes{now: func() time.Duration { return now }}
+	r := &rig{TB: t}
+	for i := range 5 * manyPasses {
+		now += 10 * time.Millisecond
+		p.give([16]byte{byte(i), byte(i >> 8), byte(i >> 16)}, r.attempt("x").Remote, pass{opening: 1})
+	}
+	if n := len(p.list); n > 2*manyPasses {
+		t.Errorf("%d passes", n)
+	}
+}
+
+func reasonOf(err error) string {
+	if e, ok := err.(interface{ Reason() text.Text }); ok {
+		return plainText(e.Reason())
+	}
+	return ""
+}
+
+func TestTheListsAreAskedAgainWhenAPlayerEnters(t *testing.T) {
+	r := newRig(t, func(o *Options) { o.Settings.Max = 2 })
+	admitted := func(name string) port.LoginAttempt {
+		t.Helper()
+		a := r.attempt(name)
+		if v := r.admit(a); !v.OK {
+			t.Fatalf("%s: %s", name, plainText(v.Reason))
+		}
+		return a
+	}
+	enter := func(a port.LoginAttempt, want string) {
+		t.Helper()
+		_, err := r.connect(context.Background(), a, in.Settings{})
+		if got := reasonOf(err); got != want || (err == nil) != (want == "") {
+			t.Errorf("%s: %q, want %q", a.Profile.Name, got, want)
+		}
+	}
+	a, b, c, banned := admitted("A"), admitted("B"), admitted("C"), admitted("Banned")
+	r.access.Bans.Put(port.Access{ID: dashed(banned.Profile.ID), Reason: "late"})
+	enter(banned, "multiplayer.disconnect.banned.reason late")
+	enter(a, "")
+	enter(b, "")
+	enter(c, "multiplayer.disconnect.server_full")
+	if r.Online() != 2 {
+		t.Errorf("%d players", r.Online())
+	}
+	enter(admitted("A"), "")
+
+	r.plugin.login = func(_ port.LoginAttempt, v *port.Admission) { v.OK = true }
+	guest := admitted("Guest")
+	r.plugin.login = nil
+	enter(guest, "")
+	p := r.ByName("Guest")
+	remote := p.link.Remote()
+	p.Reconfigure()
+	enter(port.LoginAttempt{Profile: guest.Profile, Remote: remote}, "")
+}

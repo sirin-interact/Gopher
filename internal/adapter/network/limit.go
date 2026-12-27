@@ -1,0 +1,119 @@
+package network
+
+import (
+	"maps"
+	"net/netip"
+	"sync"
+	"time"
+)
+
+const (
+	limiterSlots = 8
+	packetWeight = 8 << 10 // larger packets count more than once
+)
+
+// limiter counts packets in a sliding window.
+type limiter struct {
+	slot   time.Duration
+	most   int
+	total  int
+	at     int64
+	counts [limiterSlots]int
+}
+
+func newLimiter(rate float64, interval time.Duration) *limiter {
+	return &limiter{slot: interval / limiterSlots, most: int(rate * interval.Seconds())}
+}
+
+func (l *limiter) allow(now time.Duration, size int) bool {
+	if l.most <= 0 || l.slot <= 0 {
+		return true
+	}
+	at := int64(now / l.slot)
+	for range min(at-l.at, limiterSlots) {
+		l.at++
+		l.total -= l.counts[l.at%limiterSlots]
+		l.counts[l.at%limiterSlots] = 0
+	}
+	l.at = at
+	weight := 1 + size/packetWeight
+	l.counts[at%limiterSlots] += weight
+	l.total += weight
+	return l.total <= l.most
+}
+
+// customer returns the addresses that belong to the same client.
+func customer(addr netip.Addr) netip.Prefix {
+	bits := 32
+	if addr.Is6() {
+		bits = 64
+	}
+	p, _ := addr.Prefix(bits)
+	return p
+}
+
+// quota limits how many connections of one address may be logging in at the same time.
+type quota struct {
+	most int
+
+	mu   sync.Mutex
+	open map[netip.Prefix]int
+}
+
+func (q *quota) enter(addr netip.Addr) bool {
+	if q.most <= 0 || addr.IsLoopback() {
+		return true
+	}
+	who := customer(addr)
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.open[who] >= q.most {
+		return false
+	}
+	if q.open == nil {
+		q.open = map[netip.Prefix]int{}
+	}
+	q.open[who]++
+	return true
+}
+
+// leave follows every enter that returned true.
+func (q *quota) leave(addr netip.Addr) {
+	if q.most <= 0 || addr.IsLoopback() {
+		return
+	}
+	who := customer(addr)
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.open[who]--; q.open[who] == 0 {
+		delete(q.open, who)
+	}
+}
+
+// throttle remembers when an address tried to log in.
+type throttle struct {
+	wait time.Duration
+
+	mu    sync.Mutex
+	last  map[netip.Prefix]time.Duration
+	swept time.Duration
+}
+
+func (t *throttle) allow(addr netip.Addr, now time.Duration) bool {
+	if t.wait <= 0 || addr.IsLoopback() {
+		return true
+	}
+	who := customer(addr)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.last == nil {
+		t.last = map[netip.Prefix]time.Duration{}
+	}
+	if now-t.swept > t.wait {
+		maps.DeleteFunc(t.last, func(_ netip.Prefix, at time.Duration) bool { return now-at >= t.wait })
+		t.swept = now
+	}
+	at, seen := t.last[who]
+	t.last[who] = now
+	return !seen || now-at >= t.wait
+}

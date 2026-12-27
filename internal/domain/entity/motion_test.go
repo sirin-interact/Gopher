@@ -1,0 +1,321 @@
+package entity_test
+
+import (
+	"bufio"
+	"math"
+	"math/rand/v2"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/entity/entitytest"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+)
+
+func distance(a, b geom.Vec3) float64 {
+	return max(math.Abs(a.X-b.X), math.Abs(a.Y-b.Y), math.Abs(a.Z-b.Z))
+}
+
+func TestReferenceSteps(t *testing.T) {
+	f, err := os.Open("testdata/steps.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	d := entitytest.New()
+	shapes := entity.NewShapes(d)
+	var (
+		blocks *entitytest.Blocks
+		space  *entity.Space
+		body   entity.Body
+		speed  geom.Vec3
+		name   string
+		now    int
+	)
+	traits := entity.Traits{Gravity: 0.08, Drag: 0.98, Step: 0.6, Living: true}
+	compared := 0
+	for in := bufio.NewScanner(f); in.Scan(); {
+		w := strings.Fields(in.Text())
+		if len(w) == 0 || w[0] == "#" {
+			continue
+		}
+		number := func(i int) float64 {
+			v, err := strconv.ParseFloat(w[i], 64)
+			if err != nil {
+				t.Fatalf("%s: %v", in.Text(), err)
+			}
+			return v
+		}
+		vec := func(i int) geom.Vec3 { return geom.Vec3{X: number(i), Y: number(i + 1), Z: number(i + 2)} }
+		switch w[0] {
+		case "scene":
+			blocks = entitytest.NewBlocks(d, 4)
+			space = shapes.Space(blocks)
+		case "fill":
+			block := func(i int) int32 { return int32(number(i)) }
+			blocks.Fill(block(1), block(2), block(3), block(4), block(5), block(6), w[7])
+		case "set":
+			blocks.Put(int32(number(1)), int32(number(2)), int32(number(3)), w[4])
+		case "cow":
+			name, now, speed = w[1], 0, vec(5)
+			body = entity.Body{Pos: vec(2), Size: entity.Size{Width: 0.9, Height: 1.4}}
+		case "=":
+			for ; now < int(number(1)); now++ {
+				body.Vel = speed
+				if _, ok := space.Move(&body, &traits); !ok {
+					t.Fatalf("cow %s cannot move in tick %d", name, now+1)
+				}
+			}
+			compared++
+			if distance(body.Pos, vec(2)) > 1e-6 || distance(body.Vel, vec(5)) > 1e-6 || strconv.FormatBool(body.OnGround) != w[8] {
+				t.Errorf("cow %s, tick %d: at %v with %v ground %v, want %s", name, now, body.Pos, body.Vel, body.OnGround, in.Text())
+			}
+		}
+	}
+	if compared < 115 {
+		t.Errorf("only %d moves compared", compared)
+	}
+}
+
+// TestNothingGetsIntoBlocks moves bodies around at random and looks whether one ends up inside of something.
+func TestNothingGetsIntoBlocks(t *testing.T) {
+	d := entitytest.New()
+	b := entitytest.NewBlocks(d, 2)
+	r := rand.New(rand.NewPCG(3, 4))
+	names := []string{"stone", "oak_slab", "oak_fence", "cobblestone_wall", "oak_stairs[facing=west]", "snow[layers=5]", "chest", "bamboo", "slime_block", "white_bed"}
+	b.Fill(-20, 60, -20, 20, 60, 20, "stone")
+	for range 1500 {
+		b.Put(r.Int32N(40)-20, 61+r.Int32N(10), r.Int32N(40)-20, names[r.IntN(len(names))])
+	}
+	space := entity.NewShapes(d).Space(b)
+	traits := entity.Traits{Gravity: 0.08, Drag: 0.98, Step: 0.6}
+	started := 0
+	for range 400 {
+		body := entity.Body{Pos: geom.Vec3{X: r.Float64()*30 - 15, Y: 61 + r.Float64()*12, Z: r.Float64()*30 - 15}, Size: entity.Size{Width: 0.6, Height: 1.8}}
+		inner := func() geom.AABB { return entity.Grow(body.Box(), -1e-6, -1e-6, -1e-6) }
+		if !space.Free(inner(), entity.Stance{}) {
+			continue
+		}
+		started++
+		for tick := range 60 {
+			body.Vel = geom.Vec3{X: r.Float64()*1.6 - 0.8, Y: body.Vel.Y - 0.08, Z: r.Float64()*1.6 - 0.8}
+			before := body
+			if _, ok := space.Move(&body, &traits); !ok {
+				break
+			}
+			if !space.Free(inner(), entity.Stance{}) {
+				t.Fatalf("tick %d: moved from %v with %v into a block at %v", tick, before.Pos, before.Vel, body.Pos)
+			}
+		}
+	}
+	if started < 100 {
+		t.Fatalf("only %d bodies had room", started)
+	}
+}
+
+func TestMoveWaitsForChunks(t *testing.T) {
+	d := entitytest.New()
+	b := entitytest.NewBlocks(d, 1)
+	space := entity.NewShapes(d).Space(b)
+	body := entity.Body{Pos: geom.Vec3{X: 15.8, Y: 70, Z: 5}, Vel: geom.Vec3{X: 0.5, Y: -0.1}, Size: entity.Size{Width: 0.25, Height: 0.25}}
+	before := body
+	if _, ok := space.Move(&body, &entity.Traits{}); ok || body != before {
+		t.Errorf("moved to %v, into a chunk that is not loaded", body.Pos)
+	}
+	if space.Free(body.Box(), entity.Stance{}) != true {
+		t.Error("the place next to the unloaded chunk is not free")
+	}
+	body.Pos.X = 15.95
+	if space.Free(body.Box(), entity.Stance{}) {
+		t.Error("a box in an unloaded chunk is free")
+	}
+}
+
+func TestBrokenNumbersDoNotHang(t *testing.T) {
+	d := entitytest.New()
+	space := entity.NewShapes(d).Space(entitytest.NewBlocks(d, 1))
+	for _, v := range []float64{math.NaN(), math.Inf(1), math.Inf(-1), 1e300, -1e300, math.MaxInt32, math.MinInt32, 1e7} {
+		for _, body := range []entity.Body{
+			{Pos: geom.Vec3{X: v, Y: v, Z: v}, Size: entity.Size{Width: 1, Height: 1}},
+			{Pos: geom.Vec3{X: 1, Y: 70, Z: 1}, Vel: geom.Vec3{X: v, Y: v, Z: v}, Size: entity.Size{Width: 1, Height: 1}},
+		} {
+			space.Move(&body, &entity.Traits{Step: 0.6})
+			space.Free(body.Box(), entity.Stance{})
+			space.Immerse(&body, 0.5)
+		}
+	}
+}
+
+func TestStance(t *testing.T) {
+	d := entitytest.New()
+	b := entitytest.NewBlocks(d, 1)
+	b.Put(1, 64, 1, "scaffolding[distance=3,bottom=false]")
+	b.Put(3, 64, 3, "powder_snow")
+	space := entity.NewShapes(d).Space(b)
+	size := entity.Size{Width: 0.6, Height: 1.8}
+	for _, c := range []struct {
+		name string
+		x, y float64
+		st   entity.Stance
+		want bool // falls
+	}{
+		{"on scaffolding", 1.5, 65, entity.Stance{}, false},
+		{"climbing down scaffolding", 1.5, 65, entity.Stance{Sinks: true}, true},
+		{"inside of scaffolding", 1.5, 64.5, entity.Stance{}, true},
+		{"on powder snow", 3.5, 65, entity.Stance{}, true},
+		{"on powder snow with boots", 3.5, 65, entity.Stance{Snow: true}, false},
+		{"sneaking on powder snow with boots", 3.5, 65, entity.Stance{Snow: true, Sinks: true}, true},
+		{"falling into powder snow", 3.5, 64.95, entity.Stance{Fallen: 3}, false},
+	} {
+		body := entity.Body{Pos: geom.Vec3{X: c.x, Y: c.y, Z: c.x}, Vel: geom.Vec3{Y: -0.5}, Size: size}
+		space.Move(&body, &entity.Traits{Stance: c.st})
+		if falls := body.Pos.Y < c.y-0.4; falls != c.want {
+			t.Errorf("%s: falls %v to %v, want %v", c.name, falls, body.Pos.Y, c.want)
+		}
+	}
+}
+
+func TestSupportPicksTheClosestBlock(t *testing.T) {
+	d := entitytest.New()
+	b := entitytest.NewBlocks(d, 1)
+	b.Put(1, 64, 1, "stone")
+	b.Put(2, 64, 1, "ice")
+	space := entity.NewShapes(d).Space(b)
+	size := entity.Size{Width: 0.6, Height: 1.8}
+	for _, c := range []struct {
+		x, z float64
+		want geom.BlockPos
+		ok   bool
+	}{
+		{1.9, 1.5, geom.BlockPos{X: 1, Y: 64, Z: 1}, true},
+		{2.1, 1.5, geom.BlockPos{X: 2, Y: 64, Z: 1}, true},
+		{2.4, 2.2, geom.BlockPos{X: 2, Y: 64, Z: 1}, true},
+		{2.4, 2.4, geom.BlockPos{}, false},
+	} {
+		feet := geom.Vec3{X: c.x, Y: 65, Z: c.z}
+		if got, ok := space.Support(size.At(feet), feet, entity.Stance{}); got != c.want || ok != c.ok {
+			t.Errorf("at %v %v stands on %v %v, want %v %v", c.x, c.z, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+func TestSupportBetweenEqualBlocks(t *testing.T) {
+	d := entitytest.New()
+	b := entitytest.NewBlocks(d, 1)
+	for _, p := range [][2]int32{{0, 1}, {2, 1}, {1, 0}, {1, 2}} {
+		b.Put(p[0], 64, p[1], "stone")
+	}
+	feet := geom.Vec3{X: 1.5, Y: 65, Z: 1.5}
+	want := geom.BlockPos{X: 1, Y: 64, Z: 2}
+	if got, ok := entity.NewShapes(d).Space(b).Support(entity.Size{Width: 1.4, Height: 1.4}.At(feet), feet, entity.Stance{}); got != want || !ok {
+		t.Errorf("stands on %v, want %v", got, want)
+	}
+}
+
+func TestImmersion(t *testing.T) {
+	d := entitytest.New()
+	b := entitytest.NewBlocks(d, 1)
+	b.Fill(0, 64, 0, 3, 65, 3, "water")
+	b.Fill(8, 64, 8, 9, 64, 9, "lava")
+	space := entity.NewShapes(d).Space(b)
+	size := entity.Size{Width: 0.6, Height: 1.8}
+	im := space.Immerse(&entity.Body{Pos: geom.Vec3{X: 1.5, Y: 64.5, Z: 1.5}, Size: size}, 1.62)
+	if math.Abs(im.Water-(1.5-1.0/9)) > 1e-6 || im.EyesWet || im.Lava != 0 {
+		t.Errorf("in a pool: %+v", im)
+	}
+	im = space.Immerse(&entity.Body{Pos: geom.Vec3{X: 1.5, Y: 64, Z: 1.5}, Size: size}, 1.62)
+	if !im.EyesWet || im.EyesInLava {
+		t.Errorf("under water: %+v", im)
+	}
+	im = space.Immerse(&entity.Body{Pos: geom.Vec3{X: 9, Y: 64.2, Z: 9}, Size: size}, 1.62)
+	if im.Water != 0 || math.Abs(im.Lava-(0.8-1.0/9)) > 1e-6 {
+		t.Errorf("in lava: %+v", im)
+	}
+}
+
+func TestTypes(t *testing.T) {
+	d := entitytest.New()
+	types, err := entity.NewTypes(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	player := types.ID("minecraft:player")
+	size, eye := types.Size(player, types.Pose("crouching"), false)
+	if size != (entity.Size{Width: 0.6, Height: 1.5}) || eye != 1.27 {
+		t.Errorf("a crouching player is %v with eyes at %v", size, eye)
+	}
+	if size, eye = types.Size(player, types.Pose("long_jumping"), true); size != (entity.Size{Width: 0.6, Height: 1.8}) || eye != 1.62 {
+		t.Errorf("a pose without a size is %v with eyes at %v", size, eye)
+	}
+	health := types.Slot("LivingEntity", "DATA_HEALTH_ID")
+	if health != 9 || types.Slot("LivingEntity", "DATA_NONSENSE") != entity.NoSlot {
+		t.Errorf("health is field %d", health)
+	}
+	e := types.New(3, entity.UUID{1}, player)
+	e.SetFloat(health, 20)
+	e.SetInt(entity.NoSlot, 5)
+	e.SetFlag(0, 8, true)
+	e.SetFlag(0, 0x80, true)
+	e.Set(4, true)
+	if e.Meta[health] != float32(20) || e.Meta[0] != int8(-0x78) || !e.Flag(0, 0x80) || e.Flag(0, 2) || e.MetaDirt != 1<<9|1<<4|1 {
+		t.Errorf("metadata %v, changed %b", e.Meta, e.MetaDirt)
+	}
+	e.MetaDirt = 0
+	e.SetFloat(health, 20)
+	e.SetFlag(0, 8, true)
+	e.Set(4, true)
+	if e.MetaDirt != 0 {
+		t.Errorf("setting the same values changed %b", e.MetaDirt)
+	}
+	e.Set(4, nil)
+	if e.MetaDirt != 1<<4 || e.Meta[4] != nil {
+		t.Error("going back to the default is no change")
+	}
+	d.Entities[0].Fields[0].Index = 5
+	if _, err := entity.NewTypes(d); err == nil {
+		t.Error("a field with two indexes was accepted")
+	}
+}
+
+func TestMotionDoesNotAllocate(t *testing.T) {
+	d := entitytest.New()
+	b := entitytest.NewBlocks(d, 1)
+	b.Fill(-8, 63, -8, 8, 63, 8, "stone")
+	b.Fill(2, 64, -2, 3, 64, 2, "oak_stairs[facing=east]")
+	b.Fill(-4, 64, -4, -2, 64, 4, "water")
+	space := entity.NewShapes(d).Space(b)
+	traits := entity.Traits{Gravity: 0.08, Drag: 0.98, Step: 0.6}
+	start := entity.Body{Pos: geom.Vec3{X: 0.5, Y: 64.5, Z: 0.5}, Size: entity.Size{Width: 0.6, Height: 1.8}}
+	run := func() {
+		for _, speed := range []geom.Vec3{{X: 0.3, Y: -0.4}, {X: -0.4, Y: -0.4, Z: 0.1}} {
+			body := start
+			for range 20 {
+				body.Vel = speed
+				c, _ := space.Move(&body, &traits)
+				space.Friction(&body, &c)
+				im := space.Immerse(&body, 1.62)
+				im.Push(&body.Vel, false, false)
+				space.Free(body.Box(), entity.Stance{})
+			}
+		}
+	}
+	run()
+	if n := testing.AllocsPerRun(50, run); n != 0 {
+		t.Errorf("%v allocations", n)
+	}
+}
+
+func BenchmarkMove(b *testing.B) {
+	d := entitytest.New()
+	blocks := entitytest.NewBlocks(d, 1)
+	blocks.Fill(-8, 63, -8, 8, 63, 8, "stone")
+	space := entity.NewShapes(d).Space(blocks)
+	traits := entity.Traits{Gravity: 0.04, Drag: 0.98}
+	b.ReportAllocs()
+	for range b.N {
+		body := entity.Body{Pos: geom.Vec3{X: 0.5, Y: 64.02, Z: 0.5}, Vel: geom.Vec3{X: 0.1, Y: -0.04, Z: 0.1}, Size: entity.Size{Width: 0.25, Height: 0.25}}
+		space.Move(&body, &traits)
+	}
+}

@@ -1,0 +1,297 @@
+package entities
+
+import (
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+)
+
+// Inventory is what a player carries: 36 slots starting with the hotbar, then feet, legs, chest, head and the off hand.
+type Inventory interface {
+	Get(slot int) item.Stack
+	Set(slot int, s item.Stack)
+	// Give adds a stack, first where the same item is, and returns the rest.
+	Give(s item.Stack, held int) item.Stack
+	Read(*nbt.List)
+	Write() *nbt.List
+}
+
+const (
+	mainSlots   = 36
+	hotbarSlots = 9
+	allSlots    = 41
+)
+
+// inventorySlots are the slots of the inventory behind the places for equipment. The first one is the held slot.
+var inventorySlots = [gearSlots]int{MainHand: -1, OffHand: 40, Feet: 36, Legs: 37, Chest: 38, Head: 39, BodyArmor: -1, Saddle: -1}
+
+// Client sends messages to the player's own client.
+type Client interface {
+	Send(out.Message)
+}
+
+// Player is the logic of a player. Its entity keeps its id when the player respawns or changes the level.
+type Player struct {
+	*entity.Entity
+	Living
+
+	Name      string
+	Client    Client // nil while nobody plays
+	Inventory Inventory
+	Ender     Inventory // may be nil
+	Held      int       // hotbar slot
+	Mode      Mode
+	Previous  Mode // NoMode when it never changed
+	Abilities Abilities
+	Food      Food
+	XP        Experience
+	Score     int32
+	LastDeath *Spot // nil when it never died
+	Home      *Home // nil for the spawn of the world
+
+	went        geom.Vec3 // since the last tick
+	orbPause    int32
+	keepsLevels bool  // when it respawns
+	level       int32 // tick of the last sound of a new level
+	shown       status
+	data        *nbt.Compound // keys nobody models, saved unchanged
+}
+
+// Spot is a block in a dimension.
+type Spot struct {
+	Dim key.Key
+	Pos geom.BlockPos
+}
+
+// Home is where a player wants to wake up after its death.
+type Home struct {
+	Spot
+	Rot    geom.Rot
+	Forced bool // also without a bed or anchor
+}
+
+// status is what the own client knows.
+type status struct {
+	health         float32
+	food           int32
+	hungry         bool // no saturation left
+	xp             Experience
+	known, xpKnown bool
+}
+
+// NewPlayer returns a player who is in no level yet, as somebody who joins for the first time.
+func (s *Entities) NewPlayer(id entity.UUID, name string, inventory Inventory, mode Mode) *Player {
+	p := &Player{
+		Entity: s.Types.New(s.NewID(), id, s.known.player), Living: newLiving(s.data, s.known.player),
+		Name: name, Inventory: inventory, Previous: NoMode, Food: fed,
+		Abilities: Abilities{FlySpeed: flySpeed, WalkSpeed: walkSpeed},
+	}
+	p.Logic = p
+	p.XP.Seed = s.rand.Int32()
+	p.Mode = mode
+	p.Abilities.follow(mode)
+	s.SetHealth(p.Entity, float32(p.Value(s.known.maxHealth)))
+	p.reach(s)
+	return p
+}
+
+func (p *Player) send(m out.Message) {
+	if p.Client != nil {
+		p.Client.Send(m)
+	}
+}
+
+// Join puts a player into a level.
+func (s *Entities) Join(p *Player, at Place) {
+	s.setPlace(p.Entity, at.Pos, at.Rot)
+	p.shown = status{}
+	s.enter(p.Entity, at.Level)
+	s.players = append(s.players, p)
+	s.byBody[p.ID] = p
+	p.wear(s)
+}
+
+// Leave takes a player out of the world. It does nothing for somebody who never joined.
+func (s *Entities) Leave(p *Player) {
+	if s.byBody[p.ID] != p {
+		return
+	}
+	if alive(p.Entity) {
+		s.exit(p.Entity, entity.Quit)
+	}
+	s.players = slices.DeleteFunc(s.players, func(o *Player) bool { return o == p })
+	delete(s.byBody, p.ID)
+}
+
+// Players returns everybody who joined, in that order. The result is valid until somebody joins or leaves.
+func (s *Entities) Players() []*Player { return s.players }
+
+// PlayerByID returns who has an entity id, or nil. It also finds the dead.
+func (s *Entities) PlayerByID(id entity.ID) *Player { return s.byBody[id] }
+
+func (s *Entities) playerOf(e *entity.Entity) (*Player, bool) {
+	if e == nil {
+		return nil, false
+	}
+	p, ok := e.Logic.(*Player)
+	return p, ok
+}
+
+// room returns how many items like st fit into the inventory.
+func (p *Player) room(s *Entities, st item.Stack) int32 {
+	size, room := s.env.Items.StackSize(st), int32(0)
+	for i := range mainSlots + 1 {
+		slot := i
+		if i == mainSlots {
+			slot = inventorySlots[OffHand]
+		}
+		have := p.Inventory.Get(slot)
+		switch {
+		case have.Count <= 0 && slot < mainSlots:
+			room += size
+		case have.Count > 0 && have.Item == st.Item && have.Count < size && s.same(have, st):
+			room += size - have.Count
+		}
+	}
+	return room
+}
+
+func (p *Player) equipment(slot uint8) item.Stack {
+	switch i := inventorySlots[slot]; {
+	case slot == MainHand:
+		return p.Inventory.Get(p.Held)
+	case i >= 0:
+		return p.Inventory.Get(i)
+	}
+	return item.Stack{}
+}
+
+func (p *Player) wear(s *Entities) { s.dress(p.Entity, &p.Living, p.equipment) }
+
+// Select changes the held hotbar slot. It ignores slots that do not exist.
+func (s *Entities) Select(p *Player, slot int) {
+	if slot >= 0 && slot < hotbarSlots {
+		p.Held = slot
+	}
+}
+
+func (s *Entities) tickPlayers(*tick.Tick) {
+	turn := append(s.turn[:0], s.players...)
+	for _, p := range turn {
+		if alive(p.Entity) {
+			s.tickPlayer(s.roomOf(p.Entity), p)
+		}
+	}
+	clear(turn)
+	s.turn = turn[:0]
+}
+
+func (s *Entities) tickPlayer(r *room, p *Player) {
+	e := p.Entity
+	e.Age++
+	if p.orbPause > 0 {
+		p.orbPause--
+	}
+	ghost := p.Mode == Spectator
+	s.glide(p)
+	s.endure(r, e, &p.Living, ghost)
+	if !alive(e) {
+		return
+	}
+	p.went = geom.Vec3{}
+	edit(e, func(b *entity.Body) { b.Vel = geom.Vec3{} })
+	if p.Dead() {
+		s.rot(e, &p.Living)
+	} else {
+		p.wear(s)
+		// Every step may ask a listener, who may send the player to another level.
+		if !ghost {
+			s.digest(s.roomOf(e), p)
+			s.gather(s.roomOf(e), p)
+		}
+		if alive(e) {
+			s.stand(s.roomOf(e), p)
+		}
+	}
+	s.inform(p)
+}
+
+// inform tells clients what changed about a player.
+func (s *Entities) inform(p *Player) {
+	if p.stale() {
+		if p.Health > float32(p.Value(s.known.maxHealth)) {
+			s.SetHealth(p.Entity, p.Health)
+		}
+		if list := p.news(false); list != nil {
+			s.show(p.Entity, &out.Attributes{ID: int32(p.ID), Values: list})
+		}
+	}
+	if hungry := p.Food.Saturation == 0; !p.shown.known || p.shown.health != p.Health || p.shown.food != p.Food.Level || p.shown.hungry != hungry {
+		p.shown.known, p.shown.health, p.shown.food, p.shown.hungry = true, p.Health, p.Food.Level, hungry
+		p.send(&out.Health{Health: p.Health, Saturation: p.Food.Saturation, Food: p.Food.Level})
+	}
+	if !p.shown.xpKnown || p.shown.xp != p.XP {
+		p.shown.xpKnown, p.shown.xp = true, p.XP
+		p.send(&out.Experience{Bar: p.XP.Progress, Level: p.XP.Level, Total: p.XP.Total})
+	}
+}
+
+// Refresh makes the next tick send everything again that the own client knows about its player.
+func (s *Entities) Refresh(p *Player) {
+	p.shown = status{}
+	p.renew()
+}
+
+// Traits returns what somebody has to know about the attributes and the equipment of a being it starts to see.
+func (l *Living) Traits() ([]out.Attribute, []out.EquipmentSlot) {
+	var worn []out.EquipmentSlot
+	for slot, st := range l.Gear {
+		if st.Count > 0 {
+			worn = append(worn, out.EquipmentSlot{Slot: uint8(slot), Item: st})
+		}
+	}
+	return l.news(true), worn
+}
+
+const (
+	gatherSide = 1.0
+	gatherUp   = 0.5
+)
+
+// gather lets a player take the items and one of the orbs it touches.
+func (s *Entities) gather(r *room, p *Player) {
+	s.near = s.near[:0]
+	r.ents.InBox(entity.Grow(p.Body.Box(), gatherSide, gatherUp, gatherSide), func(e *entity.Entity) bool {
+		switch e.Logic.(type) {
+		case *Item, *Orb:
+			s.near = append(s.near, e)
+		}
+		return true
+	})
+	list, orbs := s.near, 0
+	s.near = nil
+	for _, e := range list {
+		if !s.in(r, e) || !s.in(r, p.Entity) {
+			continue
+		}
+		if it, ok := e.Logic.(*Item); ok {
+			s.pick(p, e, it)
+		} else {
+			list[orbs] = e
+			orbs++
+		}
+	}
+	if orbs > 0 && s.in(r, p.Entity) {
+		if e := list[s.rand.IntN(orbs)]; alive(e) {
+			s.takeOrb(p, e, e.Logic.(*Orb))
+		}
+	}
+	clear(list)
+	s.near = list[:0]
+}

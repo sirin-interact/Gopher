@@ -1,0 +1,184 @@
+package entities
+
+import (
+	"math"
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+)
+
+// Place is a spot in a level.
+type Place struct {
+	Level *tick.Level
+	Pos   geom.Vec3
+	Rot   geom.Rot
+}
+
+// edit changes a body and what a running move is going to make of it, so that the move does not undo the change.
+func edit(e *entity.Entity, change func(*entity.Body)) {
+	change(&e.Body)
+	change(&e.Next)
+}
+
+const (
+	farthest = 3e7 // blocks from the middle of the world
+	highest  = 2e7
+)
+
+func bounded(p geom.Vec3) geom.Vec3 {
+	keep := func(v, limit float64) float64 {
+		if math.IsNaN(v) {
+			return 0
+		}
+		return min(max(v, -limit), limit)
+	}
+	return geom.Vec3{X: keep(p.X, farthest), Y: keep(p.Y, highest), Z: keep(p.Z, farthest)}
+}
+
+func turned(r geom.Rot) geom.Rot {
+	yaw, pitch := math.Mod(float64(r.Yaw), 360), float64(r.Pitch)
+	if math.IsNaN(yaw) || math.IsNaN(pitch) {
+		return geom.Rot{}
+	}
+	return geom.Rot{Yaw: float32(yaw), Pitch: float32(min(max(pitch, -90), 90))}
+}
+
+func (s *Entities) setPlace(e *entity.Entity, p geom.Vec3, r geom.Rot) {
+	p, r = bounded(p), turned(r)
+	edit(e, func(b *entity.Body) { b.Pos, b.Rot, b.HeadYaw = p, r, r.Yaw })
+}
+
+// bound is logic that keeps a reference to its entity and level.
+type bound interface {
+	bind(s *Entities, l *tick.Level, id entity.ID)
+}
+
+func (s *Entities) enter(e *entity.Entity, l *tick.Level) {
+	r := s.rooms[l.Index]
+	r.ents.Add(e)
+	switch x := e.Logic.(type) {
+	case *Player:
+		r.players = append(r.players, x)
+	case bound:
+		x.bind(s, l, e.ID)
+	}
+}
+
+func (s *Entities) exit(e *entity.Entity, why entity.Removal) {
+	r := s.roomOf(e)
+	r.ents.Remove(e.ID, why)
+	if p, ok := e.Logic.(*Player); ok {
+		r.players = slices.DeleteFunc(r.players, func(o *Player) bool { return o == p })
+	}
+}
+
+// Move puts an entity somewhere else without asking a plugin or telling a client. In another level it is a new entity,
+// which Move returns; only players stay the same.
+func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
+	if l := LivingOf(e); l != nil {
+		l.Fallen = 0
+	}
+	if s.Level(e) == to.Level {
+		s.setPlace(e, to.Pos, to.Rot)
+		s.roomOf(e).ents.Moved(e)
+		return e
+	}
+	s.exit(e, entity.ChangedWorld)
+	if _, ok := e.Logic.(*Player); !ok {
+		copied := *e
+		e = &copied
+		e.ID, e.Seen, e.Vehicle, e.Riders = s.NewID(), false, 0, nil
+		e.Meta, e.Tags = slices.Clone(e.Meta), slices.Clone(e.Tags)
+	}
+	s.setPlace(e, to.Pos, to.Rot)
+	s.enter(e, to.Level)
+	return e
+}
+
+// Teleport is Move after asking plugins. It returns nil when they refuse or e is gone.
+func (s *Entities) Teleport(e *entity.Entity, to Place, cause string) *entity.Entity {
+	if !alive(e) || !s.env.Listener.Teleporting(e, &to, cause) || !alive(e) || to.Level == nil {
+		return nil
+	}
+	return s.Move(e, to)
+}
+
+const quickest = 50 // blocks per tick in one direction
+
+// limited returns a speed that can be simulated, or none and false for what is no number.
+func limited(v geom.Vec3) (geom.Vec3, bool) {
+	keep := func(v float64) float64 { return min(max(v, -quickest), quickest) }
+	if math.IsNaN(v.X) || math.IsNaN(v.Y) || math.IsNaN(v.Z) {
+		return geom.Vec3{}, false
+	}
+	return geom.Vec3{X: keep(v.X), Y: keep(v.Y), Z: keep(v.Z)}, true
+}
+
+// SetVelocity replaces the speed of an entity. The client of a player moves its body, so a player keeps it for one tick.
+func (s *Entities) SetVelocity(e *entity.Entity, v geom.Vec3) {
+	v, ok := limited(v)
+	if !ok {
+		return
+	}
+	edit(e, func(b *entity.Body) { b.Vel = v })
+	if p, ok := e.Logic.(*Player); ok {
+		p.send(&out.EntityVelocity{ID: int32(e.ID), Vel: v})
+	}
+}
+
+// Look turns an entity.
+func (s *Entities) Look(e *entity.Entity, r geom.Rot) {
+	r = turned(r)
+	edit(e, func(b *entity.Body) { b.Rot, b.HeadYaw = r, r.Yaw })
+}
+
+// Walk takes over where a client says its player is now. The caller has checked that it may be there. It returns false
+// when the player is dead, gone or in another place afterwards.
+func (s *Entities) Walk(p *Player, to geom.Vec3, ground bool) bool {
+	e, r := p.Entity, s.roomOf(p.Entity)
+	if !alive(e) || p.Dead() {
+		return false
+	}
+	to = bounded(to)
+	d := geom.Vec3{X: to.X - e.Body.Pos.X, Y: to.Y - e.Body.Pos.Y, Z: to.Z - e.Body.Pos.Z}
+	if e.Body.OnGround && !ground && d.Y > 0 {
+		p.jump(s)
+	}
+	edit(e, func(b *entity.Body) { b.Pos, b.OnGround = to, ground })
+	r.ents.Moved(e)
+	p.went = plus(p.went, d)
+	p.tread(s, d)
+	s.fall(r, e, &p.Living, d)
+	return s.in(r, e) && !p.Dead() && e.Body.Pos == to
+}
+
+func (p *Player) jump(s *Entities) {
+	if p.Flag(s.known.flags, flagSprinting) {
+		p.Tire(sprintJumpCost)
+	} else {
+		p.Tire(jumpCost)
+	}
+}
+
+// tread is the effort of a way.
+func (p *Player) tread(s *Entities, d geom.Vec3) {
+	if p.Vehicle != 0 {
+		return
+	}
+	flat := math.Hypot(d.X, d.Z)
+	cost, way := float32(0), flat
+	switch {
+	case p.Flag(s.known.flags, flagSwimming), p.fluids.EyesWet:
+		cost, way = swimCost, math.Sqrt(flat*flat+d.Y*d.Y)
+	case p.fluids.Water > 0:
+		cost = swimCost
+	case p.Body.OnGround && p.Flag(s.known.flags, flagSprinting):
+		cost = sprintCost
+	}
+	if cost > 0 {
+		p.Tire(cost * float32(math.Round(way*100)) * 0.01)
+	}
+}

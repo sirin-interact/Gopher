@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -20,6 +21,8 @@ type Islands struct {
 	groups [][]*world.Column
 }
 
+func order(a, b geom.ChunkPos) int { return cmp.Or(cmp.Compare(a.Z, b.Z), cmp.Compare(a.X, b.X)) }
+
 // Group returns the columns that need light, the largest group first. It is valid until the next call.
 func (g *Islands) Group(cols []*world.Column) [][]*world.Column {
 	g.cols, g.parent, g.groups = g.cols[:0], g.parent[:0], g.groups[:0]
@@ -32,9 +35,7 @@ func (g *Islands) Group(cols []*world.Column) [][]*world.Column {
 	if len(g.cols) == 0 {
 		return nil
 	}
-	slices.SortFunc(g.cols, func(a, b *world.Column) int {
-		return cmp.Or(cmp.Compare(a.Pos.Z, b.Pos.Z), cmp.Compare(a.Pos.X, b.Pos.X))
-	})
+	slices.SortFunc(g.cols, func(a, b *world.Column) int { return order(a.Pos, b.Pos) })
 	for row := range int32(reach + 1) {
 		g.join(row)
 	}
