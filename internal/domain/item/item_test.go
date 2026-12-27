@@ -1,6 +1,8 @@
 package item_test
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -217,6 +219,47 @@ func TestPackColumns(t *testing.T) {
 			if c.StackSize(s) != items.Sizes[i] || c.FitsInContainers(s) != (items.Fits[i] != 0) {
 				t.Errorf("%s stacks to %d and fits into containers: %v", d.Items[i].Key, c.StackSize(s), c.FitsInContainers(s))
 			}
+		}
+	})
+}
+
+// The reports of the game list the default components of every item in their saved form.
+func TestPackReports(t *testing.T) {
+	reports := os.Getenv("GOPHER_REPORTS")
+	if reports == "" {
+		t.Skip("GOPHER_REPORTS is not set")
+	}
+	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {
+		c := catalog(t, d)
+		known := 0
+		for i := 1; i < len(d.Items); i++ {
+			name := strings.TrimPrefix(string(d.Items[i].Key), "minecraft:")
+			b, err := os.ReadFile(filepath.Join(reports, d.Version.Name, "minecraft", "components", "item", name+".json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			doc, err := datafile.Parse(b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, err := c.WithSaved(item.Stack{Item: registry.ID(i), Count: 1}, doc.Field("components").Compound())
+			if err != nil {
+				t.Fatal(err)
+			}
+			known += len(d.Items[i].Components) - len(s.Patch.Set)
+			for _, v := range s.Patch.Set {
+				if _, ok := c.Hash(v.Type, v.Data); !ok {
+					t.Errorf("%s: no hash for %+v", name, v)
+				}
+				if own, ok := c.Default(s.Item, v.Type); !ok {
+					t.Errorf("%s has no default for %s", name, d.Reg["minecraft:data_component_type"].Key(v.Type))
+				} else if _, raw := own.(item.Opaque); !raw {
+					t.Errorf("%s: the default of %s is %v, want %v", name, d.Reg["minecraft:data_component_type"].Key(v.Type), own, v.Data)
+				}
+			}
+		}
+		if known < 3*len(d.Items) {
+			t.Errorf("only %d defaults were read", known)
 		}
 	})
 }
