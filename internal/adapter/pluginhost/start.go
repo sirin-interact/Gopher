@@ -102,9 +102,9 @@ func (h *Host) start(ctx context.Context, b port.Boot) (s *session, err error) {
 	}
 	table := msg.NewTable(data)
 	table.Component = h.o.Component
-	s = newSession(region, doors, table, h.o)
+	s = newSession(region, doors, table, h.game, h.o.Log)
 	s.mem, s.child = mem, child
-	s.run(h.o)
+	s.run()
 	if err := s.within(ctx, s.main.hello); err != nil {
 		s.close()
 		return nil, err

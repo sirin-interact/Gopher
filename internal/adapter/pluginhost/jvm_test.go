@@ -67,7 +67,7 @@ func TestStackOverflowLeavesTheChannelIntact(t *testing.T) {
 		core := &core{}
 		j, o := peerOptions(t, core)
 		j.boot.Flags = append(append(j.boot.Flags, "-Dpeer.stack="+c.stack), c.flags...)
-		j.Host = New(o)
+		j.create(o)
 		if err := j.Load(t.Context(), j.boot); err != nil {
 			t.Fatal(err)
 		}
@@ -237,56 +237,6 @@ func TestSectionCopiesAreNeverStale(t *testing.T) {
 	}
 }
 
-func TestHangingHandlerIsReportedAndEnded(t *testing.T) {
-	j := startJVM(t, &core{}, func(o *Options) {
-		o.HangWarn, o.HangRepeat, o.HangKill = 200*time.Millisecond, time.Second, 3*time.Second
-	})
-	j.Fire(&event.PlayerCommandPreprocess{Line: "loads the classes"})
-	if err := j.Enable(t.Context(), true); err != nil {
-		t.Fatal(err)
-	}
-	e := &event.PlayerCommandPreprocess{Line: "hang sleep"}
-	seen := make(chan string)
-	go func() {
-		where := ""
-		for end := time.Now().Add(10 * time.Second); where == "" && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
-			if h := j.Health(); h.Baton && h.For > 100*time.Millisecond {
-				where = h.Where
-			}
-		}
-		seen <- where
-	}()
-	start := time.Now()
-	j.Fire(e)
-	took := time.Since(start)
-	if where := <-seen; where != "Beta in PlayerCommandPreprocess" {
-		t.Fatalf("%q", where)
-	}
-	if !e.Cancelled || took < 2900*time.Millisecond || took > 15*time.Second || !errors.Is(j.Err(), ErrLost) {
-		t.Fatal(e.Cancelled, took, j.Err())
-	}
-	if !j.eventually("a plugin blocks the server") || !j.eventually("thread dump") || !j.eventually("gopher.peer.Peer.hang") || !j.eventually("no progress") {
-		t.Fatal(j.log, j.out)
-	}
-}
-
-func TestSlowCoreIsNotAHang(t *testing.T) {
-	c := &core{locTouch: func(int32) float64 {
-		time.Sleep(700 * time.Millisecond)
-		return 1
-	}}
-	j := startJVM(t, c, func(o *Options) {
-		o.HangWarn, o.HangRepeat, o.HangKill = 200*time.Millisecond, 200*time.Millisecond, 300*time.Millisecond
-	})
-	if err := j.Enable(t.Context(), true); err != nil {
-		t.Fatal(err)
-	}
-	c.onSection = func(int32, int32, int32) []byte { return make([]byte, 8192) }
-	if got := j.ask("section both 1"); !strings.HasPrefix(got, "stale") || j.Err() != nil || j.log.String() != "" {
-		t.Fatal(got, j.Err(), j.log)
-	}
-}
-
 func TestKilledJVM(t *testing.T) {
 	for _, how := range []string{"sleep", "spin", "halt"} {
 		t.Run(how, func(t *testing.T) {
@@ -398,7 +348,7 @@ func TestDisableWithDeadline(t *testing.T) {
 	if d := time.Since(start); d > 5*time.Second {
 		t.Fatal(d)
 	}
-	if j.Health().Running || j.Wants(1) {
+	if j.Health().Running || j.Alive() {
 		t.Fatal("still running")
 	}
 }
@@ -418,7 +368,7 @@ func TestKillWhileAHandlerRuns(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the JVM still runs")
 	}
-	if err := j.Close(t.Context()); err != nil || !j.Alive() || j.Wants(1) {
+	if err := j.Close(t.Context()); err != nil || j.Wants(1) {
 		t.Fatal(err)
 	}
 }
@@ -443,6 +393,7 @@ func TestStartFailures(t *testing.T) {
 	}{
 		{"no java", "no-such-java", func(o *Options) { o.Java = "no-such-java" }},
 		{"no class", "ended early: exit code 1", func(o *Options) { o.Main = "gopher.peer.Missing" }},
+		{"halt", "load plugins: plugin host lost", func(*Options) {}},
 		{"no answer", "no answer within", func(o *Options) {
 			o.StartTimeout = 1500 * time.Millisecond
 			o.Main = "gopher.peer.Silent"
@@ -451,7 +402,8 @@ func TestStartFailures(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			j, o := peerOptions(t, &core{})
 			c.change(&o)
-			j.Host = New(o)
+			j.create(o)
+			j.boot.Version = c.name
 			start := time.Now()
 			if err := j.Load(t.Context(), j.boot); err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatal(err)
@@ -459,9 +411,10 @@ func TestStartFailures(t *testing.T) {
 			if d := time.Since(start); d > 15*time.Second {
 				t.Fatal(d)
 			}
-			if j.Health().Running {
+			if j.Health().Running || j.Alive() {
 				t.Fatal("running")
 			}
+			j.stop()
 		})
 	}
 }
@@ -474,7 +427,7 @@ func TestRunDirectories(t *testing.T) {
 		if err := os.MkdirAll(stale, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		j.Host = New(o)
+		j.create(o)
 		if err := j.Load(t.Context(), j.boot); err != nil {
 			t.Fatal(dir, err)
 		}
@@ -502,7 +455,7 @@ func TestTCPDoorbell(t *testing.T) {
 	}
 	j, o := peerOptions(t, &core{})
 	o.RunDir = filepath.Join(j.boot.Dir, strings.Repeat("y", 100))
-	j.Host = New(o)
+	j.create(o)
 	if err := j.Load(t.Context(), j.boot); err != nil {
 		t.Fatal(err)
 	}
@@ -619,13 +572,13 @@ func TestGoroutinesEnd(t *testing.T) {
 	before := runtime.NumGoroutine()
 	c := &core{}
 	j, o := peerOptions(t, c)
-	j.Host = New(o)
+	j.create(o)
 	for range 3 {
 		if err := j.Load(t.Context(), j.boot); err != nil {
 			t.Fatal(err)
 		}
 		j.healthy()
-		if err := j.Disable(t.Context()); err != nil {
+		if err := errors.Join(j.Disable(t.Context()), j.Close(t.Context())); err != nil {
 			t.Fatal(err)
 		}
 	}

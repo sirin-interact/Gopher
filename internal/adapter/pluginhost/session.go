@@ -59,35 +59,25 @@ type session struct {
 	main  *mainline
 	async *async
 
-	// turn is 0 while the server thread of the host is idle, otherwise the number of the outermost call, shifted left by one.
-	// The lowest bit is set while the host works and clear while an op runs in the core.
-	turn     atomic.Uint64
-	turnSeen atomic.Pointer[turnStart]
-
+	turn     atomic.Uint32 // id of the outermost call, 0 while the server thread of the host is idle
+	seen     sighting
 	plugins  atomic.Pointer[[]string]
-	enabled  atomic.Bool // start-up is over, so handlers may no longer take as long as they like
 	failure  atomic.Pointer[error]
 	stopping atomic.Bool
 	ended    chan struct{}
 	tasks    sync.WaitGroup
 }
 
-type turnStart struct {
-	turn uint64
-	at   time.Duration
-}
-
-func newSession(region *ring.Region, doors [ring.Channels]net.Conn, table *msg.Table, o Options) *session {
-	s := &session{region: region, doors: doors, table: table, loop: o.Loop, core: o.Core, log: o.Log, ended: make(chan struct{})}
+func newSession(region *ring.Region, doors [ring.Channels]net.Conn, table *msg.Table, g Game, log *slog.Logger) *session {
+	s := &session{region: region, doors: doors, table: table, loop: g.Loop, core: g.Core, log: log, ended: make(chan struct{})}
 	s.main = newMainline(s)
-	s.async = newAsync(s, o.Async)
+	s.async = newAsync(s, g.Async)
 	return s
 }
 
-func (s *session) run(o Options) {
+func (s *session) run() {
 	s.tasks.Go(s.listen)
 	s.tasks.Go(s.async.pump)
-	s.tasks.Go(func() { s.watch(o.HangWarn, o.HangRepeat, o.HangKill) })
 	s.tasks.Go(func() {
 		<-s.ended
 		if err := s.err(); err != errStopped {
@@ -113,6 +103,9 @@ func (s *session) listen() {
 		s.main.signal()
 	}
 }
+
+// dump asks the host for its thread stacks. It uses the async channel, because the server thread may be the one that hangs.
+func (s *session) dump() { s.async.send(ring.Header{Kind: ring.Oneway, Method: gen.CallDump}, nil) }
 
 func (s *session) ring(channel int) {
 	door := s.doors[channel]
@@ -151,28 +144,55 @@ func (s *session) report(err error) {
 		case <-s.child.Done():
 		case <-time.After(200 * time.Millisecond):
 		}
-		if killErr := s.child.Kill(); killErr != nil {
-			err = errors.Join(err, killErr)
-		} else {
+		if s.kill() {
 			exit = s.child.Exit().String()
 		}
 	}
 	s.log.Error("plugin host lost", "error", err, "exit", exit, "during", during)
 }
 
+// kill reports whether the process ends.
+func (s *session) kill() bool {
+	if s.child == nil {
+		return true
+	}
+	err := s.child.Kill()
+	if err != nil {
+		s.log.Error("plugin host does not end", "error", err)
+	}
+	return err == nil
+}
+
 // close ends the host and waits until no goroutine of the session is left. Tick goroutine only.
 func (s *session) close() {
 	s.stopping.Store(true)
 	s.lose(errStopped)
-	if s.child != nil {
-		if err := s.child.Kill(); err != nil {
-			s.log.Error("plugin host does not end", "error", err)
-		}
-	}
+	s.kill()
 	for _, d := range s.doors {
 		d.Close()
 	}
 	s.tasks.Wait()
+}
+
+// sighting is the outermost call somebody has seen last.
+type sighting struct {
+	mu   sync.Mutex
+	turn uint32
+	at   time.Duration
+}
+
+// busy reports whether the server thread of the host works, and since when it was seen working on the same call.
+func (s *session) busy(now time.Duration) (time.Duration, bool) {
+	turn := s.turn.Load()
+	if turn == 0 {
+		return 0, false
+	}
+	s.seen.mu.Lock()
+	defer s.seen.mu.Unlock()
+	if s.seen.turn != turn {
+		s.seen.turn, s.seen.at = turn, now
+	}
+	return now - s.seen.at, true
 }
 
 func (s *session) where() string {

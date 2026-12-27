@@ -44,7 +44,7 @@ func connected(t testing.TB) (a, b net.Conn) {
 }
 
 // pair connects a Host with a puppet instead of a JVM.
-func pair(t testing.TB, core plugapi.Core, change ...func(*Options)) (*Host, *puppet, *buffer) {
+func pair(t testing.TB, core plugapi.Core, change ...func(*Game)) (*Host, *puppet, *buffer) {
 	t.Helper()
 	words := make([]uint64, ring.Size/8+8)
 	skip := -uintptr(unsafe.Pointer(&words[0])) / 8 % 8
@@ -54,11 +54,12 @@ func pair(t testing.TB, core plugapi.Core, change ...func(*Options)) (*Host, *pu
 		t.Fatal(err)
 	}
 	log := &buffer{}
-	o := Options{Core: core, Loop: newQueue(), Log: slog.New(slog.NewTextHandler(log, nil))}
+	g := Game{Core: core, Loop: newQueue()}
 	for _, f := range change {
-		f(&o)
+		f(&g)
 	}
-	h := New(o)
+	h := New(Options{Log: slog.New(slog.NewTextHandler(log, nil))})
+	h.Attach(g)
 	p := &puppet{t: t}
 	var doors [ring.Channels]net.Conn
 	for c := range doors {
@@ -66,8 +67,8 @@ func pair(t testing.TB, core plugapi.Core, change ...func(*Options)) (*Host, *pu
 		p.up[c], _ = region.Up(c)
 		_, p.down[c] = region.Down(c)
 	}
-	s := newSession(region, doors, msg.NewTable(testData()), h.o)
-	s.run(h.o)
+	s := newSession(region, doors, msg.NewTable(testData()), h.game, h.o.Log)
+	s.run()
 	h.current.Store(s)
 	h.running.Store(true)
 	t.Cleanup(func() {
@@ -254,18 +255,6 @@ func TestDoorbellNobodyReads(t *testing.T) {
 	<-done
 }
 
-func TestKillLimitBelowWarnLimit(t *testing.T) {
-	h, p, _ := pair(t, plugapi.Unsupported{}, func(o *Options) { o.HangKill = 200 * time.Millisecond })
-	h.current.Load().enabled.Store(true)
-	go p.receive(0)
-	start := time.Now()
-	h.Fire(&event.BlockBreak{})
-	if d := time.Since(start); d > 5*time.Second {
-		t.Fatalf("a host that may hang for 200 ms was ended after %v", d)
-	}
-	lost(t, h, "no progress")
-}
-
 func TestLostHostKeepsItsSubscriptions(t *testing.T) {
 	h, p, log := pair(t, plugapi.Unsupported{})
 	h.current.Load().region.SetWanted(eventBreak, true)
@@ -343,8 +332,8 @@ func TestRetryRunsElsewhere(t *testing.T) {
 		<-block
 		return float64(id)
 	}}
-	h, p, log := pair(t, plugapi.Unsupported{}, func(o *Options) { o.Async = retrying{then: slow} })
-	loop := h.o.Loop.(*queue)
+	h, p, log := pair(t, plugapi.Unsupported{}, func(g *Game) { g.Async = retrying{then: slow} })
+	loop := h.game.Loop.(*queue)
 	p.send(1, ring.Header{Kind: ring.Call, Method: opLoc, ID: 7}, le(42))
 	for !loop.Pending() {
 		time.Sleep(time.Millisecond)
@@ -377,7 +366,7 @@ func TestRetryRunsElsewhere(t *testing.T) {
 
 func TestFullQueueRefusesPluginThreads(t *testing.T) {
 	h, p, _ := pair(t, plugapi.Unsupported{})
-	loop := h.o.Loop.(*queue)
+	loop := h.game.Loop.(*queue)
 	loop.mu.Lock()
 	loop.full = true
 	loop.mu.Unlock()
@@ -437,19 +426,15 @@ func TestBothRingsFull(t *testing.T) {
 
 // TestBacklogKeepsOrder lets plugin threads ask for far more than the ring holds while nobody reads the answers.
 func TestBacklogKeepsOrder(t *testing.T) {
-	c := &core{}
-	h, p, _ := pair(t, c)
-	loop := h.o.Loop.(*queue)
+	served := 0
+	h, p, _ := pair(t, &core{onSection: func(int32, int32, int32) []byte { served++; return make([]byte, 8192) }})
 	const calls = 400
 	for id := range uint32(calls) {
 		p.send(1, ring.Header{Kind: ring.Call, Method: 112, ID: id + 1}, le(0, id, 0, 0))
 	}
 	start := time.Now()
-	for served := 0; served < calls; {
-		loop.mu.Lock()
-		served += len(loop.list)
-		loop.mu.Unlock()
-		loop.Serve()
+	for served < calls && h.Err() == nil {
+		h.game.Loop.Serve()
 	}
 	if d := time.Since(start); d > 5*time.Second {
 		t.Fatalf("the tick goroutine was blocked for %v", d)
@@ -544,16 +529,34 @@ func TestBridgeInsidePluginThreadOps(t *testing.T) {
 
 // TestHostThatStopsReading fills the ring with notes nobody takes. The tick goroutine waits outside of a call then.
 func TestHostThatStopsReading(t *testing.T) {
-	h, _, _ := pair(t, plugapi.Unsupported{}, func(o *Options) { o.HangKill = 300 * time.Millisecond })
-	h.current.Load().enabled.Store(true)
-	defer time.AfterFunc(20*time.Second, h.Kill).Stop()
-	start := time.Now()
+	h, _, _ := pair(t, plugapi.Unsupported{})
+	go func() {
+		for h.Health().For < 100*time.Millisecond && h.Alive() {
+			time.Sleep(time.Millisecond)
+		}
+		h.Kill()
+	}()
+	defer time.AfterFunc(20*time.Second, func() { h.current.Load().lose(ErrLost) }).Stop()
 	for h.API().PlayerAdded(plugapi.PlayerInfo{Locale: string(make([]byte, 8<<10))}) == nil {
 	}
-	if d := time.Since(start); d > 10*time.Second {
-		t.Fatal("the tick goroutine was blocked for", d)
+	lost(t, h, "killed on request")
+	if h := h.Health(); h.Baton {
+		t.Fatalf("%+v", h)
 	}
-	lost(t, h, "no progress")
+}
+
+func TestBusyCountsFromTheFirstLookAtACall(t *testing.T) {
+	var s session
+	for i, c := range []struct {
+		turn uint32
+		at   time.Duration
+		want time.Duration
+	}{{0, 1, 0}, {5, 10, 0}, {5, 25, 15}, {6, 30, 0}, {6, 31, 1}, {0, 40, 0}, {7, 50, 0}} {
+		s.turn.Store(c.turn)
+		if d, busy := s.busy(c.at); d != c.want || busy != (c.turn != 0) {
+			t.Errorf("look %d: %d, busy %v", i, d, busy)
+		}
+	}
 }
 
 func TestDeeplyNestedTextIsRefused(t *testing.T) {

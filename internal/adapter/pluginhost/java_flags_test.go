@@ -1,6 +1,7 @@
 package pluginhost
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -29,6 +30,16 @@ func TestJavaVersionComesFromTheReleaseFile(t *testing.T) {
 	}
 	if v := javaVersion(java); len(v) != 4 || v[0] != 25 || v[3] != 1 {
 		t.Fatal(v)
+	}
+	if err := errors.Join(os.Mkdir(filepath.Dir(java), 0o700), os.WriteFile(java, nil, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "java")
+	if err := os.Symlink(java, link); err != nil {
+		t.Skip(err)
+	}
+	if v := javaVersion(link); len(v) != 4 {
+		t.Fatal("not found behind a link:", v)
 	}
 }
 

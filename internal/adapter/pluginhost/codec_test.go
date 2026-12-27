@@ -123,7 +123,7 @@ func randomItem(r *rand.Rand) item.Stack {
 
 func TestEveryEventComesBackUnchanged(t *testing.T) {
 	j, o := peerOptions(t, &core{})
-	j.Host = New(o)
+	j.create(o)
 	j.boot.Data = testData()
 	if err := j.Load(t.Context(), j.boot); err != nil {
 		t.Fatal(err)
@@ -269,7 +269,7 @@ func TestCallsAndNotes(t *testing.T) {
 func TestInvalidValuesAreRefused(t *testing.T) {
 	c := &core{}
 	j, o := peerOptions(t, c)
-	j.Host = New(o)
+	j.create(o)
 	j.boot.Data = testData()
 	if err := j.Load(t.Context(), j.boot); err != nil {
 		t.Fatal(err)

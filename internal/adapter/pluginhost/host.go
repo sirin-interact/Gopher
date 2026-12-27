@@ -18,6 +18,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/platform/clock"
 	"github.com/sirin-interact/gopher/internal/platform/shm"
 )
 
@@ -31,16 +32,19 @@ type Loop interface {
 	Signal() <-chan struct{}
 }
 
-// Options configures a Host. Java, ClassPath, Main, Core and Loop are required.
+// Game is what the plugins talk to.
+type Game struct {
+	Core  plugapi.Core // serves the server thread
+	Async plugapi.Core // serves other plugin threads and must not wait on the tick goroutine, see plugapi.Retry; Core when nil
+	Loop  Loop
+}
+
+// Options configures a Host. Java, ClassPath and Main are required.
 type Options struct {
 	Java      string // the executable below the home directory of a JDK 25 or newer
 	ClassPath string
 	Main      string
 	RunDir    string // emptied at every start, .gopher/run below the server directory when empty
-
-	Core  plugapi.Core // serves the server thread
-	Async plugapi.Core // serves other plugin threads and must not wait on the tick goroutine, see plugapi.Retry; Core when nil
-	Loop  Loop
 
 	Data      func(port.Boot) ([]byte, error)    // the version pack the host boots from
 	Component func(id registry.ID, disk any) any // turns the disk form of an item component into the one of package item
@@ -48,16 +52,15 @@ type Options struct {
 	Log       *slog.Logger
 
 	StartTimeout time.Duration // until the host connects, 60 s
-	StopTimeout  time.Duration // between asking the host to exit and killing it, 3 s
-	HangWarn     time.Duration // one handler running this long is reported, 10 s
-	HangRepeat   time.Duration // and again after this time, 5 s
-	HangKill     time.Duration // and ends the host after this time, 60 s; negative never
 }
 
 // Host implements port.Plugins with a JVM. Unless noted otherwise its methods belong to the tick goroutine.
+// It does not end a handler that hangs. Watch Health and call Kill for that.
 type Host struct {
 	o        Options
+	game     Game
 	current  atomic.Pointer[session]
+	loading  atomic.Pointer[context.CancelCauseFunc]
 	running  atomic.Bool
 	restarts atomic.Int64
 	loaded   bool
@@ -67,9 +70,6 @@ type Host struct {
 var _ port.Plugins = (*Host)(nil)
 
 func New(o Options) *Host {
-	if o.Async == nil {
-		o.Async = o.Core
-	}
 	if o.Output == nil {
 		o.Output = os.Stderr
 	}
@@ -77,11 +77,15 @@ func New(o Options) *Host {
 		o.Log = slog.Default()
 	}
 	o.StartTimeout = cmp.Or(o.StartTimeout, time.Minute)
-	o.StopTimeout = cmp.Or(o.StopTimeout, 3*time.Second)
-	o.HangWarn = cmp.Or(o.HangWarn, 10*time.Second)
-	o.HangRepeat = cmp.Or(o.HangRepeat, 5*time.Second)
-	o.HangKill = cmp.Or(o.HangKill, time.Minute)
 	return &Host{o: o}
+}
+
+// Attach must come before the first Load. The parts of g usually need the Host themselves, so New cannot ask for them.
+func (h *Host) Attach(g Game) {
+	if g.Async == nil {
+		g.Async = g.Core
+	}
+	h.game = g
 }
 
 // Wants may be called from any goroutine. After a loss it keeps its answers, so that Fire can refuse what plugins guarded.
@@ -90,14 +94,15 @@ func (h *Host) Wants(k event.Kind) bool {
 	return s != nil && s.region.Wanted(uint16(k))
 }
 
-// Fire refuses e when the plugins could not see it: cancellable events are cancelled, logins denied.
+// Fire refuses e when the plugins could not see it, also while no host runs: cancellable events are cancelled, logins denied.
 func (h *Host) Fire(e event.Event) {
 	s := h.current.Load()
 	if s == nil {
+		event.Refuse(e)
 		return
 	}
 	if err := s.main.fire(e); err != nil {
-		refuse(e)
+		event.Refuse(e)
 		if !errors.Is(err, ErrLost) {
 			s.logCall(eventName(e.Kind()), err)
 		}
@@ -106,13 +111,12 @@ func (h *Host) Fire(e event.Event) {
 
 // FireAsync refuses e when it returns an error. Any goroutine except the tick goroutine.
 func (h *Host) FireAsync(ctx context.Context, e event.Event) error {
-	s := h.current.Load()
-	if s == nil {
-		return nil
+	err := ErrLost
+	if s := h.current.Load(); s != nil {
+		err = s.async.fire(ctx, e)
 	}
-	err := s.async.fire(ctx, e)
 	if err != nil {
-		refuse(e)
+		event.Refuse(e)
 	}
 	return err
 }
@@ -122,15 +126,6 @@ func eventName(k event.Kind) string {
 		return e.Name
 	}
 	return fmt.Sprint(uint16(k))
-}
-
-func refuse(e event.Event) {
-	switch e := e.(type) {
-	case interface{ SetCancelled(bool) }:
-		e.SetCancelled(true)
-	case interface{ Deny() }:
-		e.Deny()
-	}
 }
 
 func (h *Host) Prewake() {
@@ -183,20 +178,25 @@ func (h *Host) Err() error {
 	return nil
 }
 
-// Alive is false from the moment the host is lost, or Load has failed, until the next Load. Any goroutine may call it.
+// Alive reports whether a host runs. Any goroutine may call it.
 func (h *Host) Alive() bool {
 	s := h.current.Load()
-	return s == nil || s.err() == nil
+	return s != nil && s.err() == nil
 }
 
-// Kill ends the host at once, so that a waiting call returns. Any goroutine may call it.
+// Kill ends the host at once, so that a waiting call returns, Load and Close included. Any goroutine may call it.
 func (h *Host) Kill() {
+	if cancel := h.loading.Load(); cancel != nil {
+		(*cancel)(errKilled)
+	}
 	if s := h.current.Load(); s != nil {
 		s.lose(errKilled)
+		s.kill()
 	}
 }
 
-// Health may be called from any goroutine.
+// Health may be called from any goroutine. For counts from the first Health that saw the current call, and includes the time
+// the core spends on ops of the plugins, because a handler that never stops calling the core hangs as well.
 func (h *Host) Health() port.HostHealth {
 	out := port.HostHealth{Restarts: int(h.restarts.Load())}
 	s := h.current.Load()
@@ -204,10 +204,8 @@ func (h *Host) Health() port.HostHealth {
 		return out
 	}
 	out.Running = h.running.Load() && s.err() == nil
-	out.Baton = s.turn.Load() != 0
-	out.For = s.busyFor()
-	if out.Baton {
-		out.Where = s.where()
+	if out.For, out.Baton = s.busy(clock.Now()); out.Baton {
+		out.Where = cmp.Or(s.where(), "the plugin host")
 	}
 	return out
 }
@@ -221,6 +219,10 @@ func (s *session) within(ctx context.Context, f func() error) error {
 
 // Load starts a host. After a loss it replaces the old one.
 func (h *Host) Load(ctx context.Context, b port.Boot) error {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	h.loading.Store(&cancel)
+	defer h.loading.Store(nil)
 	if old := h.current.Load(); old != nil {
 		if old.err() == nil {
 			return errors.New("the plugin host is already running")
@@ -233,6 +235,9 @@ func (h *Host) Load(ctx context.Context, b port.Boot) error {
 	}
 	if h.loaded {
 		h.restarts.Add(1)
+	}
+	if h.game.Core == nil || h.game.Loop == nil {
+		return errors.New("start plugin host: no game is attached")
 	}
 	h.loaded = true
 	var data []byte
@@ -269,26 +274,20 @@ func (h *Host) Enable(ctx context.Context, postWorld bool) error {
 	if s == nil {
 		return ErrLost
 	}
-	err := s.within(ctx, func() error { return gen.Client{T: s.main}.Enable(postWorld) })
-	if err == nil && postWorld {
-		s.enabled.Store(true)
-	}
-	return err
+	return s.within(ctx, func() error { return gen.Client{T: s.main}.Enable(postWorld) })
 }
 
-// Disable disables the plugins and ends the host. It kills the host when ctx ends or the host does not exit.
+// Disable disables the plugins and kills the host when ctx ends first. Otherwise the host stays until Close.
 func (h *Host) Disable(ctx context.Context) error {
 	s := h.current.Load()
 	if s == nil {
 		return nil
 	}
 	h.running.Store(false)
-	s.enabled.Store(false)
-	err := s.within(ctx, func() error { return gen.Client{T: s.main}.Disable() })
-	return errors.Join(err, h.Close(ctx))
+	return s.within(ctx, func() error { return gen.Client{T: s.main}.Disable() })
 }
 
-// Close ends the host like Disable, but does not disable the plugins first. After Disable it does nothing.
+// Close asks the host to exit and kills it when ctx ends first.
 func (h *Host) Close(ctx context.Context) error {
 	s := h.current.Load()
 	if s == nil {
@@ -297,7 +296,7 @@ func (h *Host) Close(ctx context.Context) error {
 	h.running.Store(false)
 	var err error
 	if s.err() == nil {
-		err = s.exit(ctx, h.o.StopTimeout)
+		err = s.exit(ctx)
 	}
 	s.close()
 	h.current.Store(nil)
@@ -305,7 +304,7 @@ func (h *Host) Close(ctx context.Context) error {
 }
 
 // exit asks the host to end and waits for it.
-func (s *session) exit(ctx context.Context, limit time.Duration) error {
+func (s *session) exit(ctx context.Context) error {
 	s.stopping.Store(true)
 	if s.child == nil {
 		return nil
@@ -313,15 +312,11 @@ func (s *session) exit(ctx context.Context, limit time.Duration) error {
 	if err := s.child.CloseInput(); err != nil {
 		return err
 	}
-	late := time.NewTimer(limit)
-	defer late.Stop()
 	select {
 	case <-s.child.Done():
 		return nil
 	case <-ctx.Done():
 		return fmt.Errorf("plugin host did not exit: %w", context.Cause(ctx))
-	case <-late.C:
-		return fmt.Errorf("plugin host did not exit within %v", limit)
 	}
 }
 

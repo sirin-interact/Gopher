@@ -118,16 +118,16 @@ func TestLifeCycle(t *testing.T) {
 	if err := j.Disable(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if !j.out.contains("booted 26.4.1") || !j.out.contains("disabled") {
+	if !j.eventually("booted 26.4.1") || !j.eventually("disabled") {
 		t.Fatal(j.out)
-	}
-	if h := j.Health(); h.Running || j.Err() != nil || j.Wants(event.KindBlockBreak) {
-		t.Fatalf("%+v %v", h, j.Err())
 	}
 	e := &event.BlockBreak{}
 	j.Fire(e)
-	if e.Cancelled {
-		t.Fatal("events must pass once the plugins are disabled")
+	if h := j.Health(); e.Cancelled || h.Running || !j.Alive() {
+		t.Fatalf("the host must stay until it is closed: %+v %+v", e, h)
+	}
+	if err := j.Close(t.Context()); err != nil || j.Err() != nil || j.Alive() || j.Wants(event.KindBlockBreak) {
+		t.Fatal(err, j.Err())
 	}
 	if err := j.Load(t.Context(), j.boot); err != nil {
 		t.Fatal("restart:", err)

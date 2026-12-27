@@ -42,7 +42,6 @@ type mainline struct {
 	spillBytes int
 
 	last    uint32 // id of the last call
-	turn    uint64
 	depth   int
 	tooDeep bool // an event was refused inside the running op
 	inside  bool // ops of plugin threads are being served
@@ -216,14 +215,14 @@ func (m *mainline) put(h ring.Header, body []byte) error {
 
 // makeRoom waits for the host to read. That counts as work of the host, even outside of a call.
 func (m *mainline) makeRoom(n int) error {
-	before := m.s.turn.Load()
-	turn := before
-	if turn == 0 {
-		turn = uint64(m.nextID()) << 1
+	outside := m.s.turn.Load() == 0
+	if outside {
+		m.s.turn.Store(m.nextID())
 	}
-	m.s.turn.Store(turn | 1)
 	err := m.wait(n)
-	m.s.turn.Store(before)
+	if outside {
+		m.s.turn.Store(0)
+	}
 	if err != nil {
 		return err
 	}
@@ -272,16 +271,13 @@ func (m *mainline) exchange(kind ring.Kind, method uint16) (*msg.Reader, error) 
 	}
 	id := m.nextID()
 	if m.depth == 0 {
-		m.turn = uint64(id) << 1
+		m.s.turn.Store(id)
 	}
 	m.depth++
-	m.s.turn.Store(m.turn | 1)
 	args, err := m.await(ring.Header{Kind: kind, Method: method, ID: id})
-	m.depth--
-	if m.depth == 0 {
-		m.turn = 0
+	if m.depth--; m.depth == 0 {
+		m.s.turn.Store(0)
 	}
-	m.s.turn.Store(m.turn)
 	return args, err
 }
 
@@ -328,10 +324,8 @@ func (m *mainline) serve(rec ring.Record) error {
 	if op == nil || op.Oneway != (rec.Kind == ring.Oneway) {
 		return m.s.lose(violation("op %d with record kind %d", rec.Method, rec.Kind))
 	}
-	m.s.turn.Store(m.turn)
 	m.args.Reset(rec.Payload, m.release)
 	err := op.Run(m.s.core, &m.args, &m.res)
-	m.s.turn.Store(m.turn | 1)
 	if err != nil {
 		if err = m.check(err); errors.Is(err, ErrLost) {
 			return err

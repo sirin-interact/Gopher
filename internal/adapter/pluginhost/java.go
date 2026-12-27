@@ -13,6 +13,9 @@ import (
 
 // javaVersion reads the version from the home directory of a java executable. It returns nil when it cannot tell.
 func javaVersion(java string) []int {
+	if target, err := filepath.EvalSymlinks(java); err == nil {
+		java = target
+	}
 	b, err := os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(java)), "release"))
 	if err != nil {
 		return nil

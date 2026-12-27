@@ -21,8 +21,9 @@ import (
 func victim(state string) {
 	h := New(Options{
 		Java: os.Getenv("BRIDGE_TEST_JAVA"), ClassPath: os.Getenv("BRIDGE_TEST_CLASSES"), Main: "gopher.peer.Peer",
-		Core: &core{}, Loop: newQueue(), Output: io.Discard, Log: slog.New(slog.DiscardHandler),
+		Output: io.Discard, Log: slog.New(slog.DiscardHandler),
 	})
+	h.Attach(Game{Core: &core{}, Loop: newQueue()})
 	if err := h.Load(context.Background(), port.Boot{Dir: os.Getenv("BRIDGE_TEST_DIR"), Flags: []string{"-Xmx64m", "-XX:+UseSerialGC"}}); err != nil {
 		fmt.Println(err)
 		os.Exit(1)

@@ -45,6 +45,7 @@ public final class Peer implements Calls {
     private int opsPerEvent;
     private boolean nest;
     private volatile boolean stop;
+    private static volatile boolean deaf;
 
     public static void main(String[] args) throws Exception {
         Thread lifeline = new Thread(Peer::watchCore, "lifeline");
@@ -75,6 +76,9 @@ public final class Peer implements Calls {
             }
         } catch (IOException e) {
             // Falls through to the exit.
+        }
+        while (deaf) {
+            LockSupport.parkNanos(1_000_000_000);
         }
         Runtime.getRuntime().halt(0);
     }
@@ -108,6 +112,9 @@ public final class Peer implements Calls {
 
     @Override
     public void boot(byte[] data, String dir, String version) {
+        if (version.equals("halt")) {
+            Runtime.getRuntime().halt(3);
+        }
         System.out.println("booted " + version + " with " + data.length + " bytes, " + Arrays.hashCode(data));
     }
 
@@ -228,6 +235,7 @@ public final class Peer implements Calls {
             case "flood" -> flood(arg(a, 1), arg(a, 2));
             case "torture" -> torture(arg(a, 1));
             case "stop" -> stop = true;
+            case "deaf" -> deaf = true;
             case "fill" -> fill(arg(a, 1));
             case "hang" -> hang(a[1]);
             case "interrupted" -> {

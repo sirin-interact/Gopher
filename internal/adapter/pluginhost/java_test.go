@@ -105,6 +105,7 @@ type jvm struct {
 	*Host
 	t    testing.TB
 	loop *queue
+	game Game
 	log  *buffer
 	out  *buffer
 	boot port.Boot
@@ -120,20 +121,23 @@ func peerOptions(t testing.TB, core plugapi.Core) (*jvm, Options) {
 		t.Skip("no JDK 25 found")
 	}
 	j := &jvm{t: t, loop: newQueue(), log: &buffer{}, out: &buffer{}}
+	j.game = Game{Core: core, Loop: j.loop}
 	j.boot = port.Boot{Dir: t.TempDir(), Version: "26.4.1", Flags: []string{"-Xmx256m", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=4"}}
 	return j, Options{
-		Java: java, ClassPath: peerClasses, Main: "gopher.peer.Peer", Core: core, Loop: j.loop, Output: j.out,
-		Log: slog.New(slog.NewTextHandler(j.log, nil)), HangKill: 30 * time.Second,
+		Java: java, ClassPath: peerClasses, Main: "gopher.peer.Peer", Output: j.out,
+		Log: slog.New(slog.NewTextHandler(j.log, nil)),
 	}
 }
 
-func startJVM(t testing.TB, core plugapi.Core, change ...func(*Options)) *jvm {
+func (j *jvm) create(o Options) {
+	j.Host = New(o)
+	j.Attach(j.game)
+}
+
+func startJVM(t testing.TB, core plugapi.Core) *jvm {
 	t.Helper()
 	j, o := peerOptions(t, core)
-	for _, f := range change {
-		f(&o)
-	}
-	j.Host = New(o)
+	j.create(o)
 	if err := j.Load(t.Context(), j.boot); err != nil {
 		t.Fatalf("%v\n%s", err, j.out)
 	}
