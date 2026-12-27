@@ -1,0 +1,146 @@
+package versionpack
+
+import (
+	"cmp"
+
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// readRules reads what items do to blocks and in workstations.
+func (s *static) readRules() {
+	items, sounds := s.entries("item"), s.entries("sound_event")
+	s.readFuels(items)
+	s.readBrewing(items)
+	s.readDispense(items, sounds)
+	s.readTransforms(sounds)
+}
+
+func (s *static) readFuels(items int) {
+	t := s.table("fuel")
+	item, ticks, fastTicks := t.ids("item", items), integers[int32](t, "ticks"), integers[int32](t, "ticks_fast")
+	speed, fastSpeed := t.float32s("speed"), t.float32s("speed_fast")
+	s.data.Fuels = make([]registry.Fuel, len(item))
+	for i := range item {
+		s.data.Fuels[i] = registry.Fuel{Item: item[i], Ticks: ticks[i], FastTicks: fastTicks[i], Speed: speed[i], FastSpeed: fastSpeed[i]}
+	}
+	ascending(t, "item", item)
+
+	t = s.table("compostable")
+	item, chance := t.ids("item", items), t.float32s("chance")
+	s.data.Composts = make([]registry.Compost, len(item))
+	for i := range item {
+		s.data.Composts[i] = registry.Compost{Item: item[i], Chance: chance[i]}
+	}
+	ascending(t, "item", item)
+
+	t = s.table("brewing_fuel")
+	item, uses, speed := t.ids("item", items), integers[int32](t, "uses"), t.float32s("speed")
+	s.data.BrewingFuels = make([]registry.BrewingFuel, len(item))
+	for i := range item {
+		s.data.BrewingFuels[i] = registry.BrewingFuel{Item: item[i], Uses: uses[i], Speed: speed[i]}
+	}
+	ascending(t, "item", item)
+}
+
+// ascending refuses rows that a binary search could not find. A missing column is reported already.
+func ascending(t *table, name string, ids []registry.ID) {
+	if _, ok := t.columns[name]; !ok {
+		return
+	}
+	for i := 1; i < len(ids); i++ {
+		if ids[i] <= ids[i-1] {
+			t.pack.problems.addf("%s.%s: value %d is %d, which is not above the one before it", t.name, name, i, ids[i])
+			return
+		}
+	}
+}
+
+func (s *static) readBrewing(items int) {
+	t := s.table("brewing")
+	potions := s.entries("potion")
+	container, potion, reagent := t.ids("container", items), t.optionalIDs("potion", potions), t.ids("reagent", items)
+	result, resultPotion := t.ids("result_container", items), t.optionalIDs("result_potion", potions)
+	s.data.Brewing = make([]registry.Brewing, len(container))
+	for i := range container {
+		b := registry.Brewing{Container: container[i], Potion: potion[i], Reagent: reagent[i], Result: result[i], ResultPotion: resultPotion[i]}
+		s.data.Brewing[i] = b
+		if i == 0 || len(s.problems) > 0 {
+			continue
+		}
+		a := s.data.Brewing[i-1]
+		if cmp.Or(cmp.Compare(a.Container, b.Container), cmp.Compare(a.Potion, b.Potion), cmp.Compare(a.Reagent, b.Reagent)) >= 0 {
+			s.problems.addf("brewing: row %d is not above the one before it", i)
+		}
+	}
+}
+
+func (s *static) readDispense(items, sounds int) {
+	t := s.table("dispense")
+	item, kinds, sound := t.ids("item", items), t.stringLists("kinds"), t.optionalIDs("sound", sounds)
+	power, uncertainty, scale, offset := t.float32s("power"), t.float32s("uncertainty"), t.float32s("scale"), t.float32s("offset_y")
+	ascending(t, "item", item)
+	if len(item) != items && !t.absent {
+		s.problems.addf("table dispense has %d rows, want one for each of %d items", len(item), items)
+	}
+	s.data.Dispense = make([]registry.Dispense, len(item))
+	for i := range item {
+		s.data.Dispense[i] = registry.Dispense{Kinds: kinds.at(i), Power: power[i], Uncertainty: uncertainty[i], Scale: scale[i], OffsetY: offset[i], Sound: sound[i]}
+	}
+}
+
+func (s *static) readTransforms(sounds int) {
+	t := s.table("block_transform_entry")
+	tools, entries, kinds := t.strings("tool"), integers[uint32](t, "entry"), t.strings("type")
+	sound, event, faces := t.optionalIDs("sound", sounds), integers[int32](t, "level_event"), integers[uint8](t, "disallowed_faces")
+	loot, drop, neighbors := t.strings("loot_table"), t.strings("drop_strategy"), t.bools("update_from_neighbors")
+	consume, damage := t.bools("consume_item"), integers[int32](t, "item_damage")
+
+	c := s.table("block_transform")
+	changeTools, changeEntries := c.strings("tool"), integers[uint32](c, "entry")
+	from, to := c.ids("from", s.entries("block")), c.ids("to_state", s.table("state").rows)
+	keep, air := c.bools("copy_properties"), c.bools("needs_air_above")
+	if len(s.problems) > 0 {
+		return
+	}
+
+	type entry struct {
+		tool   string
+		number uint32
+	}
+	rows, next := map[entry]int{}, map[string]uint32{}
+	s.data.Transforms = make([]registry.Transform, t.rows)
+	for i, tool := range tools {
+		if entries[i] != next[tool] {
+			s.problems.addf("block_transform_entry: row %d is entry %d of %s, want %d", i, entries[i], tool, next[tool])
+		}
+		next[tool]++
+		rows[entry{tool, entries[i]}] = i
+		s.data.Transforms[i] = registry.Transform{
+			Tool: tool, BothHalves: kinds[i] == "copper_chest", UpdateNeighbors: neighbors[i], ForbiddenFaces: faces[i],
+			Sound: sound[i], LevelEvent: event[i], Loot: toKey(loot[i]), Drop: drop[i], ConsumesItem: consume[i], Damage: damage[i],
+		}
+		switch kinds[i] {
+		case "default", "single_block", "copper_chest":
+		default:
+			s.problems.addf("block_transform_entry: %s has the unknown type %q", tool, kinds[i])
+		}
+	}
+	for i := range from {
+		row, ok := rows[entry{changeTools[i], changeEntries[i]}]
+		if !ok {
+			s.problems.addf("block_transform: row %d belongs to entry %d of %s, which does not exist", i, changeEntries[i], changeTools[i])
+			return
+		}
+		changes := &s.data.Transforms[row].Changes
+		if n := len(*changes); n > 0 && (*changes)[n-1].From >= from[i] {
+			s.problems.addf("block_transform: row %d of %s is not in the order of blocks", i, changeTools[i])
+			return
+		}
+		*changes = append(*changes, registry.BlockChange{From: from[i], To: registry.State(to[i]), KeepProperties: keep[i], NeedsAirAbove: air[i]})
+	}
+	for i := range s.data.Items {
+		if tool := s.data.Items[i].Transformer; tool != "" && next[tool] == 0 {
+			s.problems.addf("item.transformer: %s has %q, for which there are no transforms", s.data.Items[i].Key, tool)
+		}
+	}
+}

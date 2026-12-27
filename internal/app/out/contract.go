@@ -192,7 +192,7 @@ type (
 	Animation struct {
 		base
 		ID   int32
-		Code uint8
+		Code uint8 // SwingMain and following
 	}
 	Hurt struct {
 		base
@@ -403,7 +403,7 @@ type (
 	}
 	Recipes struct { // stonecutter and property sets
 		base
-		Data any
+		Data any // RecipeData
 	}
 	KeepAlive struct {
 		base
@@ -474,7 +474,7 @@ type Cell struct {
 
 type Field struct {
 	Index uint8
-	Value any
+	Value any // nil sends the default of the field
 }
 
 type EquipmentSlot struct {
@@ -539,4 +539,22 @@ type Parser struct {
 type Suggestion struct {
 	Text string
 	Tip  *text.Text
+}
+
+const (
+	SwingMain uint8 = iota
+	SwingOff
+	WakeUp
+	CriticalHit
+	MagicCriticalHit
+)
+
+type RecipeData struct {
+	Sets        map[key.Key][]registry.ID // items that fit an input slot, by property set
+	Stonecutter []StonecutterRecipe
+}
+
+type StonecutterRecipe struct {
+	Input  []registry.ID
+	Result item.Stack
 }

@@ -25,36 +25,56 @@ func (s *sliceWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+func newDeflater(level int) (*deflater, error) {
+	d := &deflater{}
+	var err error
+	d.z, err = zlib.NewWriterLevel(&d.out, level)
+	return d, err
+}
+
 func NewEncoder(level int) (*Encoder, error) {
-	if _, err := zlib.NewWriterLevel(nil, level); err != nil {
+	first, err := newDeflater(level)
+	if err != nil {
 		return nil, err
 	}
 	e := &Encoder{}
 	e.pool.New = func() any {
-		d := &deflater{}
-		d.z, _ = zlib.NewWriterLevel(&d.out, level)
+		d, _ := newDeflater(level)
 		return d
 	}
+	e.pool.Put(first)
 	return e, nil
 }
 
 // Append frames packet and appends it to dst. A negative threshold means compression is off.
 func (e *Encoder) Append(dst, packet []byte, threshold int) ([]byte, error) {
-	if len(packet) == 0 || len(packet) > MaxPacket {
-		return dst, ErrLength
-	}
-	if threshold < 0 {
-		if len(packet) > MaxFrame {
-			return dst, ErrLength
-		}
-		return append(wire.AppendVarInt(dst, int32(len(packet))), packet...), nil
-	}
-	if len(packet) < threshold {
-		dst = append(wire.AppendVarInt(dst, int32(len(packet)+1)), 0)
-		return append(dst, packet...), nil
+	if threshold < 0 || len(packet) < threshold {
+		return appendPlain(dst, packet, threshold)
 	}
 	d := e.pool.Get().(*deflater)
 	defer e.pool.Put(d)
+	return d.append(dst, packet)
+}
+
+func appendPlain(dst, packet []byte, threshold int) ([]byte, error) {
+	size := len(packet)
+	if threshold >= 0 {
+		size++
+	}
+	if len(packet) == 0 || size > MaxFrame {
+		return dst, ErrLength
+	}
+	dst = wire.AppendVarInt(dst, int32(size))
+	if threshold >= 0 {
+		dst = append(dst, 0)
+	}
+	return append(dst, packet...), nil
+}
+
+func (d *deflater) append(dst, packet []byte) ([]byte, error) {
+	if len(packet) == 0 || len(packet) > MaxPacket {
+		return dst, ErrLength
+	}
 	d.out.b = d.out.b[:0]
 	d.z.Reset(&d.out)
 	if _, err := d.z.Write(packet); err != nil {
