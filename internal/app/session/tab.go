@@ -23,8 +23,10 @@ const hatLayer = 1 << 6 // of in.Settings.SkinParts
 
 func (p *Player) entry() out.InfoEntry {
 	return out.InfoEntry{ID: p.profile.ID, Name: p.profile.Name, Properties: p.profile.Properties, Mode: int32(p.mode), Listed: true,
-		Latency: p.latency.Load(), Shown: p.tab.shown, Order: p.tab.order, Hat: p.settings.SkinParts&hatLayer != 0}
+		Latency: p.latency.Load(), Shown: p.tab.shown, Order: p.tab.order, Hat: p.tab.hat}
 }
+
+func (p *Player) hat() bool { return p.settings.SkinParts&hatLayer != 0 }
 
 // card returns the frame that adds p to the list of a client. It is made once, since everybody who joins needs all of them.
 func (p *Player) card() *buf.Frame {
@@ -41,9 +43,14 @@ func (p *Player) dropCard() {
 	}
 }
 
+// listedFor reports whether p belongs on the list of another client.
+func (p *Player) listedFor(to *Player) bool {
+	return p.tab.ready && to.tab.ready && !to.viewer.Hides(p.profile.ID)
+}
+
 // introduce puts p on the list of another client.
 func (p *Player) introduce(to *Player) {
-	if to.viewer.Hides(p.profile.ID) {
+	if !p.listedFor(to) {
 		return
 	}
 	if card := p.card(); card != nil {
@@ -57,13 +64,18 @@ func (p *Player) tabChanged(parts uint8) {
 		return
 	}
 	p.dropCard()
-	f := p.s.opt.Publisher.Frame(&out.PlayerInfo{Mask: parts, Entries: []out.InfoEntry{p.entry()}})
+	p.tell(&out.PlayerInfo{Mask: parts, Entries: []out.InfoEntry{p.entry()}})
+}
+
+// tell sends m to everybody who has p on the list.
+func (p *Player) tell(m out.Message) {
+	f := p.s.opt.Publisher.Frame(m)
 	if f == nil {
 		return
 	}
 	defer f.Release()
 	for _, other := range p.s.players {
-		if !other.viewer.Hides(p.profile.ID) {
+		if p.listedFor(other) {
 			other.link.Queue(f)
 		}
 	}
@@ -115,10 +127,10 @@ func (p *Player) Hide(e *entity.Entity) {
 	if p.gone || e == p.body || p.viewer.Hides(e.UUID) {
 		return
 	}
-	p.viewer.Hide(e.UUID)
-	if p.s.byBody[e.ID] != nil {
+	if other := p.s.byBody[e.ID]; other != nil && other.listedFor(p) {
 		p.viewer.Send(&out.PlayerInfoRemove{IDs: [][16]byte{e.UUID}})
 	}
+	p.viewer.Hide(e.UUID)
 }
 
 func (p *Player) Show(e *entity.Entity) {

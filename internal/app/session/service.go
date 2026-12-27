@@ -2,6 +2,7 @@
 package session
 
 import (
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -63,7 +64,8 @@ type Game interface {
 	Walk(e *entity.Entity, to geom.Vec3, ground bool) bool
 	// Step looks at the blocks in the way of a player and changes nothing.
 	Step(l *tick.Level, e *entity.Entity, by geom.Vec3) Step
-	// Floats reports whether e may stay in the air, because it can fly or something holds it.
+	// Floats reports whether e may stay in the air, because it can fly or because a fluid, a ladder or the like holds it.
+	// It is not asked about players with something right below their feet.
 	Floats(l *tick.Level, e *entity.Entity) bool
 	// Own appends what only the player is told on entering a level: abilities, health, experience, inventory, effects.
 	Own(e *entity.Entity, dst []out.Message) []out.Message
@@ -153,6 +155,7 @@ type Service struct {
 	settings atomic.Pointer[Settings]
 	strict   bool // clients report the end of their ticks and move at most once in each
 	settled  bool // clients say where a teleport left them
+	ranks    [len(rankEvents)]registry.EntityEvent
 
 	gate   gate
 	passes passes
@@ -178,6 +181,9 @@ const (
 	protocol26_4 = 779
 )
 
+// rankEvents tell a client its operator level, which is the index.
+var rankEvents = [...]string{"PERMISSION_LEVEL_ALL", "PERMISSION_LEVEL_MODERATORS", "PERMISSION_LEVEL_GAMEMASTERS", "PERMISSION_LEVEL_ADMINS", "PERMISSION_LEVEL_OWNERS"}
+
 func New(o Options) *Service {
 	s := &Service{
 		opt: o, log: o.Log, events: o.Events, byBody: map[entity.ID]*Player{}, byID: map[[16]byte]*Player{},
@@ -187,6 +193,12 @@ func New(o Options) *Service {
 	}
 	if s.events == nil {
 		s.events = NoEvents{}
+	}
+	for level, name := range rankEvents {
+		var err error
+		if s.ranks[level], err = o.Data.EntityEvent(name); err != nil {
+			s.log.Errorf("Operators cannot be told their level: %v", err)
+		}
 	}
 	s.settings.Store(o.Settings.completed())
 	s.online.Store(&[]*Player{})
@@ -248,11 +260,18 @@ func (s *Service) ByName(name string) *Player {
 }
 
 // Save writes the data of all players in the background and then calls done from any goroutine.
+// It also runs after a crash, so one broken player must not stop the others from being saved.
 func (s *Service) Save(done func(error)) {
+	var errs []error
 	for _, p := range s.players {
-		s.saves.put(p.profile.ID, s.opt.Game.Save(p.body))
+		err := protected(func() error { s.saves.put(p.profile.ID, s.opt.Game.Save(p.body)); return nil })
+		if err != nil {
+			err = saveError(p.profile.ID, err)
+			s.log.Errorf("Cannot %v", err)
+			errs = append(errs, err)
+		}
 	}
-	s.saves.flush(done)
+	s.saves.flush(func(err error) { done(errors.Join(append(errs, err)...)) })
 }
 
 // Disconnect ends all sessions.

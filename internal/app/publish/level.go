@@ -88,11 +88,12 @@ type tier struct {
 }
 
 type cachedChunk struct {
-	mu    sync.Mutex
-	frame *buf.Frame
-	rev   uint32
-	used  uint64
-	kept  bool // listed in Publisher.cached
+	mu     sync.Mutex
+	frame  *buf.Frame
+	failed bool // the chunk cannot be encoded as it is
+	rev    uint32
+	used   uint64
+	kept   bool // listed in Publisher.cached
 }
 
 // tracked is an entity in a watched chunk.
@@ -173,6 +174,9 @@ func (l *level) forget(t *tracked) {
 	delete(l.entities, t.id)
 	t.cell, t.last = nil, t.cell
 	if t.owner != nil && t.owner.own == t {
+		if len(t.all) > 0 {
+			t.owner.link.QueueOwn(t.all)
+		}
 		t.owner.own = nil
 	}
 	l.gone = append(l.gone, t)

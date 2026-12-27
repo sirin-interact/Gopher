@@ -1,6 +1,7 @@
 package publish
 
 import (
+	"fmt"
 	"math"
 	"math/bits"
 
@@ -282,7 +283,7 @@ func (w *worker) chunk(l *level, c *cell) *buf.Frame {
 	}
 	defer c.chunk.mu.Unlock()
 	k := &c.chunk
-	if k.frame != nil && k.rev == col.Rev {
+	if k.rev == col.Rev && (k.frame != nil || k.failed) {
 		k.used = w.p.now
 		return k.frame
 	}
@@ -290,22 +291,21 @@ func (w *worker) chunk(l *level, c *cell) *buf.Frame {
 		return nil
 	}
 	w.encoded++
-	var err error
-	if w.packet, err = w.p.codec.AppendChunk(w.packet[:0], col); err != nil {
-		w.p.report(err)
-		return nil
-	}
-	f, err := w.p.framer.Shared(w.index, w.packet)
-	if err != nil {
-		w.p.report(err)
-		return nil
-	}
-	w.bytes += int64(cap(f.B))
 	if k.frame != nil {
 		w.bytes -= int64(cap(k.frame.B))
 		k.frame.Release()
 	}
-	k.frame, k.rev, k.used = f, col.Rev, w.p.now
+	var f *buf.Frame
+	var err error
+	if w.packet, err = w.p.codec.AppendChunk(w.packet[:0], col); err == nil {
+		f, err = w.p.framer.Shared(w.index, w.packet)
+	}
+	k.frame, k.failed, k.rev, k.used = f, err != nil, col.Rev, w.p.now
+	if err != nil {
+		w.p.report(fmt.Errorf("chunk %d,%d: %w", c.pos.X, c.pos.Z, err))
+		return nil
+	}
+	w.bytes += int64(cap(f.B))
 	if !k.kept {
 		k.kept = true
 		w.cached = append(w.cached, c)

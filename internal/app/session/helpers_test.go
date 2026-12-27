@@ -92,9 +92,13 @@ func testData() *registry.Data {
 			playerType: {Key: "minecraft:player", TrackRange: 32, Interval: 2},
 			cowType:    {Key: "minecraft:cow", TrackRange: 10, Interval: 3},
 		},
-		Reg: map[key.Key]*registry.Registry{"minecraft:chat_type": {ByKey: map[key.Key]registry.ID{"minecraft:chat": 3}}},
+		EntityEvents: map[string]registry.EntityEvent{},
+		Reg:          map[key.Key]*registry.Registry{"minecraft:chat_type": {ByKey: map[key.Key]registry.ID{"minecraft:chat": 3}}},
 	}
 	d.States[0].Flags = registry.Air
+	for level, name := range rankEvents {
+		d.EntityEvents[name] = registry.EntityEvent{Number: int8(24 + level)}
+	}
 	return d
 }
 
@@ -110,6 +114,7 @@ type game struct {
 	mode   int8
 	moved  int
 	broken bool
+	cursed entity.ID // whose data cannot be collected
 }
 
 func (g *game) Create(p port.Profile, saved *nbt.Compound) (Avatar, error) {
@@ -134,6 +139,9 @@ func (g *game) Create(p port.Profile, saved *nbt.Compound) (Avatar, error) {
 }
 
 func (g *game) Save(e *entity.Entity) *nbt.Compound {
+	if g.cursed != 0 && e.ID == g.cursed {
+		panic("the entity is broken")
+	}
 	visits, _ := e.Extra.Int32("visits")
 	return nbt.NewCompound().Put("x", e.Body.Pos.X).Put("visits", visits)
 }
@@ -142,11 +150,16 @@ func (g *game) Own(e *entity.Entity, dst []out.Message) []out.Message {
 	return append(dst, &out.Abilities{}, &out.Health{Health: 20})
 }
 func (g *game) Configure(*entity.Entity, in.Settings) {}
+
+// Step knows no blocks but a floor at the height where everybody starts.
 func (g *game) Step(_ *tick.Level, e *entity.Entity, by geom.Vec3) Step {
-	if g.step == nil {
-		return Step{Got: by, Loaded: true}
+	if g.step != nil {
+		return g.step(e, by)
 	}
-	return g.step(e, by)
+	if y := e.Body.Pos.Y; y >= floor {
+		by.Y = max(by.Y, floor-y)
+	}
+	return Step{Got: by, Loaded: true}
 }
 func (g *game) Floats(*tick.Level, *entity.Entity) bool { return g.floats }
 
@@ -190,6 +203,8 @@ func (g *game) levelOf(e *entity.Entity) *tick.Level {
 	}
 	return g.level
 }
+
+const floor = 64
 
 type worlds struct{}
 
@@ -322,6 +337,7 @@ func (l *testLog) has(part string) bool { return l.find(part) != "" }
 type players struct {
 	fake.Players
 	fail  atomic.Bool
+	panic func(id [16]byte) bool
 	block chan struct{}
 	saves atomic.Int32
 }
@@ -339,6 +355,9 @@ func (p *players) Save(ctx context.Context, id [16]byte, data *nbt.Compound) err
 	}
 	if p.fail.Load() {
 		return errors.New("disk is full")
+	}
+	if p.panic != nil && p.panic(id) {
+		panic("the data cannot be written")
 	}
 	p.saves.Add(1)
 	return p.Players.Save(ctx, id, data)

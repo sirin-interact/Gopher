@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"time"
@@ -95,14 +96,28 @@ func (s *saver) work(_ context.Context, slice func()) {
 		if !waits {
 			continue
 		}
-		err := s.store.Save(context.Background(), id, data)
+		err := protected(func() error { return s.store.Save(context.Background(), id, data) })
 		if err != nil {
-			err = fmt.Errorf("save player %s: %w", dashed(id), err)
+			err = saveError(id, err)
 			s.log.Errorf("Cannot %v. The data stays in memory for another try", err)
 		}
 		s.tried(id, data, err)
 		slice()
 	}
+}
+
+func saveError(id [16]byte, err error) error {
+	return fmt.Errorf("save player %s: %w", dashed(id), err)
+}
+
+// protected turns a panic into an error.
+func protected(f func() error) (err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			err = fmt.Errorf("panic: %v\n%s", v, debug.Stack())
+		}
+	}()
+	return f()
 }
 
 func (s *saver) tried(id [16]byte, data *nbt.Compound, err error) {

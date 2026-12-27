@@ -10,10 +10,11 @@ import (
 )
 
 const (
-	patience     = 60 // ticks until a client counts as loaded without saying so
-	resendAfter  = 20 // ticks without the answer to a teleport
-	longestFloat = 80 // ticks in the air without a reason
-	mostMoves    = 5  // positions in one tick that count for the allowed distance
+	patience     = 60   // ticks until a client counts as loaded without saying so
+	resendAfter  = 20   // ticks without the answer to a teleport
+	longestFloat = 80   // ticks in the air without a reason
+	mostMoves    = 5    // positions in one tick that count for the allowed distance
+	reachDown    = 0.55 // blocks below the feet of somebody who does not float
 
 	farthest = 3e7
 	highest  = 2e7
@@ -43,7 +44,7 @@ type walk struct {
 	start     geom.Vec3 // where the player was at the start of the tick
 	moves     int       // positions in this tick
 	steps     int       // positions since the client's tick ended
-	floating  bool
+	floating  bool      // did not sink with the last position
 	airborne  int
 	told      geom.Vec3 // what plugins heard last
 	toldAngle geom.Rot
@@ -146,18 +147,40 @@ func (p *Player) step(m in.Move) {
 	if to.Rot != from.Rot {
 		p.s.opt.Game.Look(p.body, to.Rot)
 	}
-	if p.body.Vehicle != 0 || !p.s.opt.Game.Walk(p.body, to.Pos, to.OnGround) {
+	if p.body.Vehicle != 0 {
+		return
+	}
+	if !p.s.opt.Game.Walk(p.body, to.Pos, to.OnGround) {
+		w.floating = false
 		return
 	}
 	if m.HasPos {
-		w.floating = to.Pos.Y-from.Pos.Y >= -0.03125 && !to.OnGround
+		w.floating = to.Pos.Y-from.Pos.Y >= -0.03125
 	}
+}
+
+// stands reports whether something is right below the player, whatever its client says.
+func (p *Player) stands() bool {
+	s := p.s.opt.Game.Step(p.level, p.body, geom.Vec3{Y: -reachDown})
+	if !s.Loaded || s.Stuck || s.Got.Y > -reachDown {
+		return true
+	}
+	at, found := p.body.Body.Pos, false
+	below := geom.AABB{Min: geom.Vec3{X: at.X - 0.3, Y: at.Y - reachDown, Z: at.Z - 0.3}, Max: geom.Vec3{X: at.X + 0.3, Y: at.Y, Z: at.Z + 0.3}}
+	p.level.Ents.InBox(below, func(e *entity.Entity) bool {
+		found = e != p.body
+		return !found
+	})
+	return found
 }
 
 // allowed reports whether a player can have come from one place to the other.
 func (p *Player) allowed(from *entity.Body, to geom.Vec3) bool {
 	w, set := &p.walk, p.s.Settings()
 	w.moves++
+	if to == from.Pos {
+		return true
+	}
 	limit := walkLimit
 	if from.Pose == poseGliding {
 		limit = glideLimit
@@ -282,9 +305,11 @@ func (w *walk) end(p *Player) {
 		w.loaded = true
 	}
 	if w.pending != 0 && now-w.sentAt > resendAfter {
-		p.place(p.body.Body.Pos, p.body.Body.Rot, 0)
+		// with a new number, the answers of a client with a long delay would always come too late
+		w.sentAt = now
+		p.viewer.Send(&out.Position{ID: w.pending, Pos: p.body.Body.Pos, Rot: p.body.Body.Rot})
 	}
-	if !w.floating || p.body.Vehicle != 0 || p.mode == spectator || p.s.Settings().AllowFlight || p.s.opt.Game.Floats(p.level, p.body) {
+	if !w.floating || p.body.Vehicle != 0 || p.mode == spectator || p.s.Settings().AllowFlight || p.stands() || p.s.opt.Game.Floats(p.level, p.body) {
 		w.airborne = 0
 		return
 	}

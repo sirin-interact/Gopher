@@ -55,20 +55,45 @@ func TestTeleportIsRepeatedUntilItIsConfirmed(t *testing.T) {
 	c.Teleport(Place{Pos: target}, "COMMAND")
 	r.steps(resendAfter + 5)
 	list := pick[*out.Position](c.read())
-	if len(list) != 2 || list[1].Pos != target || list[1].ID == list[0].ID {
+	if len(list) != 2 || list[1].Pos != target || list[1].ID != list[0].ID {
 		t.Fatalf("got %d teleports", len(list))
 	}
-	c.push(in.TeleportDone{ID: list[0].ID, Pos: target})
 	c.moveTo(30.5, 70, 8)
 	r.step()
 	if c.pos() != target {
-		t.Error("the answer to the first try counts")
+		t.Error("moved without an answer")
 	}
-	c.push(in.TeleportDone{ID: list[1].ID, Pos: target})
+	c.push(in.TeleportDone{ID: list[0].ID, Pos: target})
 	c.moveTo(30.5, 70, 8)
+	c.push(in.TeleportDone{ID: list[1].ID, Pos: target})
 	r.step()
 	if c.pos().X != 30.5 {
 		t.Errorf("at %v", c.pos())
+	}
+}
+
+// The answers of this client take longer than the server waits before it sends a teleport again.
+func TestTeleportsWithALongDelay(t *testing.T) {
+	const delay = resendAfter + 5
+	r := newRig(t, nil)
+	c := r.ready("Steve")
+	target := geom.Vec3{X: 30, Y: 64, Z: 8}
+	c.Teleport(Place{Pos: target}, "COMMAND")
+	var answers [delay][]in.Message
+	at := c.pos()
+	for tick := range 4 * delay {
+		c.push(answers[tick%delay]...)
+		r.step()
+		answers[tick%delay] = nil
+		for _, m := range pick[*out.Position](c.read()) {
+			at = m.Pos
+			answers[tick%delay] = append(answers[tick%delay], in.TeleportDone{ID: m.ID, Pos: at})
+		}
+		at.X += 0.1
+		answers[tick%delay] = append(answers[tick%delay], in.Move{Pos: at, HasPos: true, OnGround: true}, in.TickEnd{})
+	}
+	if c.pos().X < target.X+1 || c.Gone() {
+		t.Errorf("stuck at %v, gone %v", c.pos(), c.Gone())
 	}
 }
 
@@ -162,6 +187,27 @@ func TestMissingChunksCannotBeEntered(t *testing.T) {
 	}
 }
 
+func TestWaitingForTheChunkAfterATeleport(t *testing.T) {
+	r := newRig(t, nil)
+	r.game.step = func(*entity.Entity, geom.Vec3) Step { return Step{} }
+	c := r.ready("Steve")
+	target := geom.Vec3{X: 5000, Y: 64, Z: 8}
+	c.Teleport(Place{Pos: target}, "COMMAND")
+	for range 10 {
+		c.confirm()
+		c.moveTo(target.X, target.Y, target.Z)
+		r.step()
+	}
+	if n := len(pick[*out.Position](c.got)); n != 2 || c.pos() != target || c.walk.pending != 0 {
+		t.Errorf("%d teleports, at %v, waiting for %d", n, c.pos(), c.walk.pending)
+	}
+	c.moveTo(target.X+0.2, target.Y, target.Z)
+	r.step()
+	if c.pos() != target {
+		t.Error("walked in a chunk that is not there")
+	}
+}
+
 func TestBadMovesEndTheSession(t *testing.T) {
 	here := geom.Vec3{X: 8, Y: 64, Z: 8}
 	for name, list := range map[string][]in.Message{
@@ -231,6 +277,34 @@ func TestFloatingEndsTheSession(t *testing.T) {
 	}
 	if float(r, c, 5); c.ended() != "multiplayer.disconnect.flying" {
 		t.Errorf("ended with %q", c.ended())
+	}
+	r, c = start(func(*rig) {})
+	for i := 0; i < longestFloat+5 && !c.Gone(); i++ {
+		c.moveTo(8, 80, 8)
+		r.step()
+	}
+	if c.ended() != "multiplayer.disconnect.flying" {
+		t.Errorf("a client that lies about the ground: ended with %q", c.ended())
+	}
+	r, c = start(func(*rig) {})
+	boat := &entity.Entity{ID: 100, Type: cowType, Body: entity.Body{Pos: geom.Vec3{X: 8, Y: 79.5, Z: 8}}}
+	r.game.level.Ents.Add(boat)
+	for range longestFloat + 5 {
+		c.moveTo(8, 80, 8)
+		r.step()
+	}
+	if c.Gone() {
+		t.Error("kicked for standing on an entity")
+	}
+	c.push(in.Move{Pos: geom.Vec3{X: 8, Y: 81, Z: 8}, HasPos: true}, in.TickEnd{})
+	r.step()
+	r.game.deadly = true
+	for i := 0; i < 2*longestFloat && !c.Gone(); i++ {
+		c.push(in.Move{Pos: c.pos(), HasPos: true}, in.TickEnd{})
+		r.step()
+	}
+	if c.Gone() {
+		t.Errorf("somebody who died in the air is kicked: %q", c.ended())
 	}
 	r, c = start(func(r *rig) { r.game.floats = true })
 	if float(r, c, 100); c.Gone() {

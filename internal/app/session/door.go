@@ -42,6 +42,7 @@ type passKey struct {
 
 type pass struct {
 	opening uint64
+	forced  bool // a plugin let the player in against the lists
 	at      time.Duration
 }
 
@@ -55,8 +56,8 @@ type passes struct {
 	joining map[[16]byte]bool
 }
 
-func (p *passes) give(id [16]byte, remote netip.AddrPort, opening uint64) {
-	now := p.now()
+func (p *passes) give(id [16]byte, remote netip.AddrPort, given pass) {
+	given.at = p.now()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.list == nil {
@@ -64,33 +65,33 @@ func (p *passes) give(id [16]byte, remote netip.AddrPort, opening uint64) {
 	}
 	if len(p.list) >= max(p.limit, manyPasses) {
 		for k, old := range p.list {
-			if old.opening != opening || now-old.at > oldPass {
+			if old.opening != given.opening || given.at-old.at > oldPass {
 				delete(p.list, k)
 			}
 		}
 		p.limit = 2 * len(p.list)
 	}
-	p.list[passKey{id, remote}] = pass{opening, now}
+	p.list[passKey{id, remote}] = given
 }
 
 // use takes a pass back. Until done is called nobody else can join with the same id.
-func (p *passes) use(id [16]byte, remote netip.AddrPort) (opening uint64, err error) {
+func (p *passes) use(id [16]byte, remote netip.AddrPort) (pass, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	k := passKey{id, remote}
 	given, ok := p.list[k]
 	if !ok {
-		return 0, refusal("the player was not admitted", "multiplayer.disconnect.generic")
+		return pass{}, refusal("the player was not admitted", "multiplayer.disconnect.generic")
 	}
 	delete(p.list, k)
 	if p.joining[id] {
-		return 0, refusal("the player joins on another connection", "multiplayer.disconnect.duplicate_login")
+		return pass{}, refusal("the player joins on another connection", "multiplayer.disconnect.duplicate_login")
 	}
 	if p.joining == nil {
 		p.joining = map[[16]byte]bool{}
 	}
 	p.joining[id] = true
-	return given.opening, nil
+	return given, nil
 }
 
 func (p *passes) done(id [16]byte) {
@@ -124,7 +125,10 @@ func (s *Service) Status(ctx context.Context, q port.StatusQuery) port.StatusRep
 
 func deny(v *port.Admission, reason text.Text) { v.OK, v.Reason = false, reason }
 
-var errClosed = errors.New("the server does not accept players")
+var (
+	errClosed  = errors.New("the server does not accept players")
+	errRefused = errors.New("the player may not join any more")
+)
 
 func (s *Service) closed() *ending {
 	return &ending{or(s.Settings().Closed, "multiplayer.disconnect.server_shutdown"), errClosed}
@@ -149,9 +153,13 @@ func (s *Service) Admit(ctx context.Context, a port.LoginAttempt) (port.Admissio
 		}
 	}
 	if !verdict.OK {
-		s.log.Infof("%s was not let in: %s", s.nameFor(a.Profile.Name, a.Remote), s.opt.Plain(verdict.Reason))
+		s.turnedAway(a, verdict.Reason)
 	}
 	return verdict, nil
+}
+
+func (s *Service) turnedAway(a port.LoginAttempt, why text.Text) {
+	s.log.Infof("%s was not let in: %s", s.nameFor(a.Profile.Name, a.Remote), s.opt.Plain(why))
 }
 
 func (s *Service) admit(a port.LoginAttempt, v *port.Admission, opening uint64) {
@@ -160,6 +168,7 @@ func (s *Service) admit(a port.LoginAttempt, v *port.Admission, opening uint64) 
 		return
 	}
 	s.judge(a, v)
+	refused := !v.OK
 	s.events.Login(a, v)
 	switch {
 	case !v.OK:
@@ -167,7 +176,7 @@ func (s *Service) admit(a port.LoginAttempt, v *port.Admission, opening uint64) 
 		deny(v, s.closed().message)
 	default:
 		s.evict(v.Profile.ID)
-		s.passes.give(v.Profile.ID, a.Remote, opening)
+		s.passes.give(v.Profile.ID, a.Remote, pass{opening: opening, forced: refused})
 	}
 }
 

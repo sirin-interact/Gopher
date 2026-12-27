@@ -15,7 +15,7 @@ import (
 // Join brings an admitted player into the game. It runs on the goroutine of the connection.
 func (s *Service) Join(ctx context.Context, link port.Link, who port.Player) (port.Inbox, error) {
 	id := who.Profile.ID
-	opening, err := s.passes.use(id, link.Remote())
+	given, err := s.passes.use(id, link.Remote())
 	if err != nil {
 		return nil, err
 	}
@@ -33,11 +33,11 @@ func (s *Service) Join(ctx context.Context, link port.Link, who port.Player) (po
 		s.log.Errorf("The data of %s cannot be read, so the player cannot join: %v", who.Profile.Name, err)
 		return nil, refusal("the player data cannot be read", "multiplayer.disconnect.invalid_player_data")
 	}
-	p := &Player{s: s, link: link, profile: who.Profile, brand: who.Brand, settings: who.Settings}
+	p := &Player{s: s, link: link, profile: who.Profile, brand: who.Brand, settings: who.Settings, forced: given.forced}
 	p.ctx, p.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	p.unlisted.Store(!who.Settings.Listed)
 	var refused error
-	if err := s.opt.Loop.Ask(ctx, func() { refused = s.enter(p, saved, opening) }); err != nil {
+	if err := s.opt.Loop.Ask(ctx, func() { refused = s.enter(p, saved, given.opening) }); err != nil {
 		refused = err
 	}
 	if refused != nil {
@@ -51,6 +51,14 @@ func (s *Service) Join(ctx context.Context, link port.Link, who port.Player) (po
 func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 	if !s.gate.stillOpen(opening) {
 		return s.closed()
+	}
+	if !p.forced {
+		// others may have come or been banned while the client was being configured
+		login, verdict := port.LoginAttempt{Profile: p.profile, Remote: p.link.Remote()}, port.Admission{OK: true, Profile: p.profile}
+		if s.judge(login, &verdict); !verdict.OK {
+			s.turnedAway(login, verdict.Reason)
+			return &ending{verdict.Reason, errRefused}
+		}
 	}
 	a, err := s.opt.Game.Create(p.profile, saved)
 	if err != nil {
@@ -80,18 +88,22 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 	p.sendRights()
 	s.opt.Game.Join(p.body, a.At)
 	p.arrive()
-	for _, other := range s.players {
-		if other != p {
-			other.introduce(p)
-		}
-	}
 
 	at := p.body.Body.Pos
 	s.log.Infof("%s logged in with entity id %d at (%v, %v, %v)", s.nameFor(p.profile.Name, p.link.Remote()), p.body.ID, at.X, at.Y, at.Z)
 	message := coloured("yellow", "multiplayer.player.joined", p.Name())
 	s.events.Joined(p, &message)
 	if p.gone {
+		if p.returns {
+			return nil
+		}
 		return errGone
+	}
+	p.tab.ready, p.tab.hat = true, p.hat()
+	for _, other := range s.players {
+		if other != p {
+			other.introduce(p)
+		}
 	}
 	for _, other := range s.players {
 		p.introduce(other)
@@ -118,7 +130,9 @@ func (s *Service) greetings() []*buf.Frame {
 func (p *Player) personal(spawn *out.Spawn) { spawn.Mode, spawn.Previous = p.mode, p.previous }
 
 func (p *Player) sendRights() {
-	p.viewer.Send(&out.EntityStatus{ID: int32(p.body.ID), Code: registry.EntityEvent{Number: int8(firstOpStatus + min(p.op, highestOpLevel))}})
+	if rank := p.s.ranks[min(max(p.op, 0), len(p.s.ranks)-1)]; rank != (registry.EntityEvent{}) {
+		p.viewer.Send(&out.EntityStatus{ID: int32(p.body.ID), Code: rank})
+	}
 	if tree := p.s.opt.Commands.Tree(p); tree != nil {
 		p.viewer.Send(tree)
 	}
@@ -194,8 +208,9 @@ func (p *Player) Reconfigure() {
 		return
 	}
 	p.inbox.pause()
+	p.returns = true
 	p.s.leave(p, "Reconfiguring")
-	p.s.passes.give(p.profile.ID, p.link.Remote(), opening)
+	p.s.passes.give(p.profile.ID, p.link.Remote(), pass{opening: opening, forced: p.forced})
 	if f := p.s.opt.Publisher.Frame(&out.Reconfigure{}); f != nil {
 		p.link.Queue(f)
 		p.s.opt.Publisher.Flush(p.link)
@@ -215,11 +230,7 @@ func (s *Service) leave(p *Player, why string) {
 	p.remove()
 	p.inbox.close(errGone)
 	p.cancel()
-	for _, other := range s.players {
-		if !other.viewer.Hides(p.profile.ID) {
-			other.viewer.Send(&out.PlayerInfoRemove{IDs: [][16]byte{p.profile.ID}})
-		}
-	}
+	p.tell(&out.PlayerInfoRemove{IDs: [][16]byte{p.profile.ID}})
 	if message.Value != nil {
 		s.Broadcast(message)
 	}

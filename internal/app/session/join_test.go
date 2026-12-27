@@ -384,6 +384,25 @@ func TestReconfigure(t *testing.T) {
 	}
 }
 
+func TestReconfigureInTheJoinEvent(t *testing.T) {
+	r := newRig(t, nil)
+	r.plugin.joined = func(p *Player, _ *text.Text) { p.Reconfigure() }
+	a := r.attempt("Steve")
+	r.admit(a)
+	first, err := r.connect(context.Background(), a, in.Settings{})
+	if err != nil || r.Online() != 0 {
+		t.Fatalf("got %v, %d online", err, r.Online())
+	}
+	if list := first.read(); kinds(list[len(list)-1:]) != "Reconfigure" {
+		t.Errorf("got %s", kinds(list))
+	}
+	first.push(in.TickEnd{}, in.Reconfigured{})
+	r.plugin.joined = nil
+	if _, err := r.connect(context.Background(), a, in.Settings{}); err != nil || r.Online() != 1 {
+		t.Errorf("got %v, %d online", err, r.Online())
+	}
+}
+
 func TestStatus(t *testing.T) {
 	r := newRig(t, func(o *Options) { o.Settings.Max = 100 })
 	for i := range 15 {
@@ -427,9 +446,54 @@ func TestPassesDoNotPileUp(t *testing.T) {
 	r := &rig{TB: t}
 	for i := range 5 * manyPasses {
 		now += 10 * time.Millisecond
-		p.give([16]byte{byte(i), byte(i >> 8), byte(i >> 16)}, r.attempt("x").Remote, 1)
+		p.give([16]byte{byte(i), byte(i >> 8), byte(i >> 16)}, r.attempt("x").Remote, pass{opening: 1})
 	}
 	if n := len(p.list); n > 2*manyPasses {
 		t.Errorf("%d passes", n)
 	}
+}
+
+func reasonOf(err error) string {
+	if e, ok := err.(interface{ Reason() text.Text }); ok {
+		return plainText(e.Reason())
+	}
+	return ""
+}
+
+func TestTheListsAreAskedAgainWhenAPlayerEnters(t *testing.T) {
+	r := newRig(t, func(o *Options) { o.Settings.Max = 2 })
+	admitted := func(name string) port.LoginAttempt {
+		t.Helper()
+		a := r.attempt(name)
+		if v := r.admit(a); !v.OK {
+			t.Fatalf("%s: %s", name, plainText(v.Reason))
+		}
+		return a
+	}
+	enter := func(a port.LoginAttempt, want string) {
+		t.Helper()
+		_, err := r.connect(context.Background(), a, in.Settings{})
+		if got := reasonOf(err); got != want || (err == nil) != (want == "") {
+			t.Errorf("%s: %q, want %q", a.Profile.Name, got, want)
+		}
+	}
+	a, b, c, banned := admitted("A"), admitted("B"), admitted("C"), admitted("Banned")
+	r.access.Bans.Put(port.Access{ID: dashed(banned.Profile.ID), Reason: "late"})
+	enter(banned, "multiplayer.disconnect.banned.reason late")
+	enter(a, "")
+	enter(b, "")
+	enter(c, "multiplayer.disconnect.server_full")
+	if r.Online() != 2 {
+		t.Errorf("%d players", r.Online())
+	}
+	enter(admitted("A"), "")
+
+	r.plugin.login = func(_ port.LoginAttempt, v *port.Admission) { v.OK = true }
+	guest := admitted("Guest")
+	r.plugin.login = nil
+	enter(guest, "")
+	p := r.ByName("Guest")
+	remote := p.link.Remote()
+	p.Reconfigure()
+	enter(port.LoginAttempt{Profile: guest.Profile, Remote: remote}, "")
 }

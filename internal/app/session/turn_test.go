@@ -266,10 +266,12 @@ func TestMessagesForTheGame(t *testing.T) {
 	if len(got) != 4 {
 		t.Errorf("got %v after the end of the session", got)
 	}
-	c = r.ready("Alex")
-	c.push(in.Use{Seq: -5})
-	if r.step(); !c.Gone() {
-		t.Error("a negative sequence is fine")
+	for _, m := range []in.Message{in.Use{Seq: -5}, in.Use{Seq: -1}, in.UseOn{Seq: -1}, in.Dig{Action: in.AbortDig, Seq: -1}} {
+		c = r.ready("Alex")
+		c.push(m)
+		if r.step(); c.ended() != "disconnect.packetError" {
+			t.Errorf("%+v is fine", m)
+		}
 	}
 }
 
@@ -310,6 +312,38 @@ func TestChangedDistances(t *testing.T) {
 	}
 }
 
+func TestSettingsReachTheOthersOncePerTick(t *testing.T) {
+	r := newRig(t, nil)
+	a, b := r.ready("A"), r.ready("B")
+	b.read()
+	for i := range 101 {
+		a.push(in.Settings{ViewDistance: 4, SkinParts: uint8(1-i%2) * hatLayer})
+	}
+	r.step()
+	if list := pick[*out.PlayerInfo](b.read()); len(list) != 1 || list[0].Mask != tabHat || !list[0].Entries[0].Hat {
+		t.Errorf("%d updates", len(list))
+	}
+	r.step()
+	if n := len(pick[*out.PlayerInfo](b.read())); n != 0 {
+		t.Errorf("%d more updates", n)
+	}
+	r.plugin.command = func(p *Player, _ *string) bool { p.SetMode(creative); return true }
+	a.push(in.Settings{ViewDistance: 4}, in.RunCommand{Line: "x"})
+	r.step()
+	if list := pick[*out.PlayerInfo](b.read()); len(list) != 2 || list[1].Mask != tabHat || list[1].Entries[0].Hat {
+		t.Errorf("%d updates with a new game mode", len(list))
+	}
+	a.push(in.Settings{ViewDistance: 4, SkinParts: hatLayer})
+	r.step()
+	c := r.ready("C")
+	r.step()
+	for _, m := range pick[*out.PlayerInfo](c.got) {
+		if m.Mask == tabAll && m.Entries[0].ID == a.profile.ID && !m.Entries[0].Hat {
+			t.Error("a new player gets the old settings")
+		}
+	}
+}
+
 func TestIdlePlayersAreKicked(t *testing.T) {
 	r := newRig(t, func(o *Options) { o.Settings.IdleTimeout = 2 * time.Second })
 	idle, busy := r.ready("Idle"), r.ready("Busy")
@@ -323,6 +357,11 @@ func TestIdlePlayersAreKicked(t *testing.T) {
 	}
 	if idle.ended() != "multiplayer.disconnect.idling" || busy.Gone() {
 		t.Errorf("ended with %q, busy player gone: %v", idle.ended(), busy.Gone())
+	}
+	asked := 0
+	r.plugin.kicking = func(*Player, *text.Text) bool { asked++; return false }
+	if r.steps(100); asked != 2 || busy.Gone() {
+		t.Errorf("a plugin that keeps an idle player was asked %d times in 5 seconds", asked)
 	}
 }
 
@@ -424,6 +463,58 @@ func TestHide(t *testing.T) {
 	}
 }
 
+// Plugins hide players in the join event, and then not even their names may reach the client.
+func TestHideInTheJoinEvent(t *testing.T) {
+	r := newRig(t, nil)
+	ghost, friend := r.ready("Ghost"), r.ready("Friend")
+	r.plugin.joined = func(p *Player, _ *text.Text) {
+		p.Hide(ghost.Body())
+		ghost.Hide(p.Body())
+		friend.Hide(p.Body())
+		friend.Show(p.Body())
+	}
+	ghost.read()
+	friend.read()
+	about := func(c *client, other *client) (added, other_ int) {
+		for _, m := range c.got {
+			switch m := m.(type) {
+			case *out.PlayerInfo:
+				for _, e := range m.Entries {
+					if e.ID == other.profile.ID {
+						if m.Mask&tabAdd != 0 {
+							added++
+						} else {
+							other_++
+						}
+					}
+				}
+			case *out.PlayerInfoRemove:
+				if slices.Contains(m.IDs, other.profile.ID) {
+					other_++
+				}
+			}
+		}
+		return added, other_
+	}
+	p := r.join("New")
+	r.steps(3)
+	p.read()
+	ghost.read()
+	friend.read()
+	if a, o := about(p, ghost); a+o != 0 {
+		t.Errorf("the new player hears of the hidden one %d times", a+o)
+	}
+	if a, o := about(ghost, p); a+o != 0 {
+		t.Errorf("the hidden player hears of the new one %d times", a+o)
+	}
+	if a, _ := about(friend, p); a != 1 {
+		t.Errorf("the new player was added %d times", a)
+	}
+	if a, _ := about(p, friend); a != 1 || !p.Viewer().Sees(friend.Body()) || p.Viewer().Sees(ghost.Body()) {
+		t.Errorf("the friend was added %d times", a)
+	}
+}
+
 func TestModeAndRights(t *testing.T) {
 	r := newRig(t, nil)
 	a, b := r.ready("A"), r.ready("B")
@@ -512,6 +603,29 @@ func TestSaving(t *testing.T) {
 	r.until("the autosave", func() bool { return r.store.saves.Load() >= before+2 })
 }
 
+// After a crash the players are saved with whatever caused it still there.
+func TestOneBrokenPlayerDoesNotStopTheOthersFromBeingSaved(t *testing.T) {
+	r := newRig(t, nil)
+	a, b, c := r.join("A"), r.join("B"), r.join("C")
+	r.game.cursed = a.Body().ID
+	r.store.panic = func(id [16]byte) bool { return id == b.profile.ID }
+	for range 2 {
+		done := make(chan error, 1)
+		r.Save(func(err error) { done <- err })
+		select {
+		case err := <-done:
+			if err == nil || !strings.Contains(err.Error(), dashed(a.profile.ID)) || !strings.Contains(err.Error(), dashed(b.profile.ID)) || strings.Contains(err.Error(), dashed(c.profile.ID)) {
+				t.Errorf("got %v", err)
+			}
+		case <-time.After(patience10s):
+			t.Fatal("saving takes for ever")
+		}
+		if data, _ := r.store.Players.Load(context.Background(), c.profile.ID); data == nil {
+			t.Error("the third player is not saved")
+		}
+	}
+}
+
 func TestSaverKeepsTheNewestData(t *testing.T) {
 	background := work.NewBackground(2, func(*work.Panic) {})
 	defer background.Close()
@@ -556,4 +670,47 @@ func TestLookups(t *testing.T) {
 	if c.Brand() != "vanilla" || c.Addr().String() != "10.0.0.1" || c.Mode() != 0 || c.Op() != 0 {
 		t.Error("wrong answers about the player")
 	}
+}
+
+// Clients show an error instead of a message from somebody who is not on their list.
+func TestChatOfThoseWhoAreNotOnTheList(t *testing.T) {
+	r := newRig(t, nil)
+	a, b, c := r.ready("A"), r.ready("B"), r.ready("C")
+	a.Hide(b.Body())
+	release := make(chan struct{})
+	r.plugin.chatting = func(_ context.Context, _ *Player, s *Said) error {
+		if s.Content.Value == "last words" {
+			<-release
+		}
+		return nil
+	}
+	expect := func(reader *client, chats int, line string) {
+		t.Helper()
+		var list []out.Message
+		r.until("the message", func() bool {
+			for _, m := range reader.read() {
+				switch m := m.(type) {
+				case *out.PlayerChat:
+					list = append(list, m)
+				case *out.SystemChat:
+					if plainText(m.Text) == line {
+						list = append(list, m)
+					}
+				}
+			}
+			return len(list) > 0
+		})
+		if n := len(pick[*out.PlayerChat](list)); n != chats || len(list) != 1 {
+			t.Errorf("%s got %d chat messages of %d", reader.Login(), n, len(list))
+		}
+	}
+	b.push(in.Chat{Text: "boo"})
+	expect(c, 1, "chat.type.text B boo")
+	expect(a, 0, "chat.type.text B boo")
+	b.push(in.Chat{Text: "last words"})
+	r.step()
+	b.Closed(nil)
+	r.step()
+	close(release)
+	expect(c, 0, "chat.type.text B last words")
 }

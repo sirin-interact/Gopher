@@ -39,8 +39,10 @@ type Player struct {
 	mode     int8
 	previous int8
 	op       int
+	forced   bool // a plugin let the player in against the lists
 	gone     bool
 	leaving  bool
+	returns  bool // when its client has been configured again
 
 	tab  tab
 	walk walk
@@ -117,10 +119,8 @@ const (
 
 // Game events of out.Event.
 const (
-	changeMode     = 3
-	waitForChunks  = 13
-	firstOpStatus  = 24 // entity status for operator level 0
-	highestOpLevel = 4
+	changeMode    = 3
+	waitForChunks = 13
 )
 
 var (
@@ -253,5 +253,7 @@ func (e *errands) run() {
 type tab struct {
 	shown *text.Text
 	order int32
+	hat   bool       // what the other clients know
 	card  *buf.Frame // adds the player to a list, nil when it has to be made again
+	ready bool       // the join event is over, in which plugins may hide players from each other
 }

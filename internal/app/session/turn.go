@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/platform/buf"
 )
 
 const (
@@ -36,14 +37,20 @@ func (p *Player) turn() {
 		}
 	}
 	p.complete()
+	if hat := p.hat(); hat != p.tab.hat {
+		p.tab.hat = hat
+		p.tabChanged(tabHat)
+	}
 	if p.walk.end(p); p.gone {
 		return
 	}
 	p.talk.heat = max(0, p.talk.heat-1)
 	set, now := p.s.Settings(), p.s.now
 	if limit := uint64(set.IdleTimeout.Seconds() * ticksPerSecond); limit > 0 && now-p.active > limit {
-		p.Kick(translate("multiplayer.disconnect.idling"))
-		return
+		p.active = now // a plugin may let the player stay
+		if p.Kick(translate("multiplayer.disconnect.idling")); p.gone {
+			return
+		}
 	}
 	if set.Autosave > 0 && (now+uint64(p.body.ID))%set.Autosave == 0 {
 		p.s.saves.put(p.profile.ID, p.s.opt.Game.Save(p.body))
@@ -88,42 +95,44 @@ func (p *Player) handle(m in.Message) {
 		p.command(m.Line)
 	case in.Dig:
 		if m.Action <= in.FinishDig {
-			p.interact(m, m.Seq)
+			p.change(m, m.Seq)
 		} else {
-			p.interact(m, noSequence)
+			p.interact(m)
 		}
 	case in.UseOn:
-		p.interact(m, m.Seq)
+		p.change(m, m.Seq)
 	case in.Use:
-		p.interact(m, m.Seq)
+		p.change(m, m.Seq)
 	case in.Attack, in.Interact, in.Swing, in.Command:
-		p.interact(m, noSequence)
+		p.interact(m)
 	case in.VehicleMove:
 		if !finite(m.Pos.X, m.Pos.Y, m.Pos.Z, float64(m.Rot.Yaw), float64(m.Rot.Pitch)) {
 			p.fault("multiplayer.disconnect.invalid_vehicle_movement")
 		} else if p.walk.pending == 0 {
-			p.interact(m, noSequence)
+			p.interact(m)
 		}
 	default:
 		p.pass(m)
 	}
 }
 
-const noSequence = -1
+// interact passes on what a client can do only when it shows the world.
+func (p *Player) interact(m in.Message) {
+	if p.walk.loaded {
+		p.pass(m)
+	}
+}
 
-// interact passes on what a client can do only when it shows the world, and confirms the block changes it expects.
-func (p *Player) interact(m in.Message, sequence int32) {
-	switch m.(type) {
-	case in.Dig, in.UseOn, in.Use:
-		if sequence < noSequence {
-			p.fault("disconnect.packetError")
-			return
-		}
+// change is for what a client shows at once, although the server may decide otherwise. It keeps that until it gets a confirmation.
+func (p *Player) change(m in.Message, sequence int32) {
+	if sequence < 0 {
+		p.fault("disconnect.packetError")
+		return
 	}
 	if !p.walk.loaded {
 		return
 	}
-	if p.pass(m); !p.gone && sequence >= 0 {
+	if p.pass(m); !p.gone {
 		p.viewer.Acknowledge(sequence)
 	}
 }
@@ -139,14 +148,10 @@ func (p *Player) view() int32 {
 }
 
 func (p *Player) configure(m in.Settings) {
-	hat := (m.SkinParts ^ p.settings.SkinParts) & hatLayer
 	p.settings = m
 	p.unlisted.Store(!m.Listed)
 	p.viewer.SetView(p.view())
 	p.s.opt.Game.Configure(p.body, m)
-	if hat != 0 {
-		p.tabChanged(tabHat)
-	}
 	p.pass(m)
 }
 
@@ -285,15 +290,49 @@ func (s *Service) toEach(to []*Player, m out.Message) {
 }
 
 // Chat sends a message of a player to those who want to read any. Clients count these messages, so there is no other way.
+// They refuse them from somebody who is not on their list, and get the same words as a system message then.
 func (s *Service) Chat(m *out.PlayerChat, to []*Player) {
 	f := s.opt.Publisher.Frame(m)
 	if f == nil {
 		return
 	}
 	defer f.Release()
+	var words *buf.Frame
+	defer func() {
+		if words != nil {
+			words.Release()
+		}
+	}()
+	sender := s.byID[m.Sender]
 	for _, p := range to {
-		if !p.gone && p.settings.ChatMode < chatSystemOnly {
+		switch {
+		case p.gone || p.settings.ChatMode >= chatSystemOnly:
+		case sender != nil && sender.listedFor(p):
 			p.link.QueueChat(f)
+		default:
+			if words == nil {
+				words = s.opt.Publisher.Frame(&out.SystemChat{Text: s.inWords(m)})
+			}
+			if words != nil {
+				p.link.Queue(words)
+			}
 		}
 	}
+}
+
+// inWords returns what a client makes of a chat message.
+func (s *Service) inWords(m *out.PlayerChat) text.Text {
+	content := text.Plain(m.Content)
+	if m.Shown != nil {
+		content = *m.Shown
+	}
+	switch s.opt.Data.Reg["minecraft:chat_type"].Key(m.Type) {
+	case "minecraft:emote_command":
+		return translate("chat.type.emote", m.Name, content)
+	case "minecraft:say_command":
+		return translate("chat.type.announcement", m.Name, content)
+	case "minecraft:msg_command_incoming":
+		return coloured("gray", "commands.message.display.incoming", m.Name, content)
+	}
+	return translate("chat.type.text", m.Name, content)
 }

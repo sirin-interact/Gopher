@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/port/fake"
 	"github.com/sirin-interact/gopher/internal/app/publish/publishtest"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -721,5 +722,131 @@ func TestOneTickEncodesALimitedNumberOfChunks(t *testing.T) {
 		if len(c.chunks) != len(inOrder(3)) {
 			t.Errorf("%d chunks", len(c.chunks))
 		}
+	}
+}
+
+func TestFarTeleports(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 5)
+	c := r.join(l, 0, 0, 4)
+	cow := r.spawn(l, cowType, 5, 5)
+	r.settled()
+	for _, chunks := range []float64{46_341, 50_000, 65_536, 65_537, 131_072, 1_800_000, 3_750_000} {
+		for _, way := range []geom.Vec3{{X: 1}, {Z: -1}, {X: -0.8, Z: 0.9}} {
+			r.moveTo(l, c.body, way.X*chunks*16, way.Z*chunks*16)
+			r.step()
+			c.check()
+			if c.Sees(cow) || len(c.chunks) != 0 || c.missing != len(inOrder(4)) {
+				t.Fatalf("%v chunks away: %d chunks, %d missing, sees the cow: %v", chunks, len(c.chunks), c.missing, c.Sees(cow))
+			}
+			r.moveTo(l, c.body, 0, 0)
+			r.settled()
+			c.check()
+			if !c.Sees(cow) {
+				t.Fatal("the cow is gone after the return")
+			}
+		}
+	}
+	r.checkBooks()
+}
+
+// A dead player has no body in the world until it respawns.
+func TestEventsForAPlayerWithoutABody(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 3)
+	a, b := r.join(l, 0, 0, 2), r.join(l, 1, 1, 2)
+	r.settled()
+	status := &out.EntityStatus{ID: int32(a.body.ID), Code: registry.EntityEvent{Number: 3}}
+	a.own = nil
+	r.Entity(a.body, status, true)
+	l.Ents.Remove(a.body.ID, entity.Killed)
+	r.step()
+	if count[*out.EntityStatus](a.own) != 1 || count[*out.EntityStatus](b.other) != 1 {
+		t.Errorf("in the tick of the removal: %d for the player, %d for the other one", count[*out.EntityStatus](a.own), count[*out.EntityStatus](b.other))
+	}
+	a.own, b.other = nil, nil
+	r.Entity(a.body, status, true)
+	r.step()
+	if count[*out.EntityStatus](a.own) != 1 || len(b.other) != 0 {
+		t.Errorf("later: %d for the player, %d for the other one", count[*out.EntityStatus](a.own), len(b.other))
+	}
+	if len(b.entities) != 0 || len(r.levels[0].entities) != 1 {
+		t.Errorf("%d entities are shown, %d followed", len(b.entities), len(r.levels[0].entities))
+	}
+}
+
+func TestAChunkThatCannotBeEncodedIsTriedOnce(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 3)
+	tries, broken := 0, true
+	r.tape.Refuse = func(m out.Message) error {
+		if c, ok := m.(*publishtest.Chunk); ok && broken && c.Pos == (geom.ChunkPos{X: 1}) {
+			tries++
+			return errors.New("too large")
+		}
+		return nil
+	}
+	clients := []*client{r.join(l, 0, 0, 2), r.join(l, 8, 8, 2), r.join(l, 0, 8, 2)}
+	for range 20 {
+		r.step()
+	}
+	if tries != 1 {
+		t.Errorf("tried %d times", tries)
+	}
+	broken = false
+	l.Blocks.Set(geom.BlockPos{X: 16}, 3)
+	r.settled()
+	for _, c := range clients {
+		if c.chunks[geom.ChunkPos{X: 1}] == nil {
+			t.Error("the chunk does not come after it changed")
+		}
+	}
+}
+
+type slowLink struct {
+	fake.Link
+	pending int
+}
+
+func (l *slowLink) Pending() int { return l.pending }
+
+func TestSlowClientsGetNoMoreChunks(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 8)
+	e := r.spawn(l, playerType, 0, 0)
+	cow := r.spawn(l, cowType, 3, 3)
+	link := &slowLink{Link: fake.Link{Num: 99}, pending: farBehind + 1}
+	v := r.Publisher.Add(link, e, 5)
+	v.Enter(l)
+	read := func(ticks int) (chunks, moves int) {
+		for range ticks {
+			v.Answered(20)
+			cow.Body.Pos.X += 0.5
+			l.Ents.Moved(cow)
+			r.publish()
+			list := r.tape.Read(link.Take()...)
+			chunks += count[*publishtest.Chunk](list)
+			moves += count[*out.EntityMove](list)
+		}
+		return chunks, moves
+	}
+	if chunks, _ := read(10); chunks != 0 {
+		t.Errorf("%d chunks for a client that is far behind", chunks)
+	}
+	link.pending = 0
+	if chunks, _ := read(2); chunks == 0 || chunks > 40 {
+		t.Errorf("%d chunks in the first two ticks", chunks)
+	}
+	link.pending = farBehind + 1
+	if chunks, moves := read(10); chunks != 0 || moves == 0 {
+		t.Errorf("%d chunks and %d moves for a client that fell behind", chunks, moves)
+	}
+	link.pending = farBehind
+	if read(20); v.missing != 0 {
+		t.Errorf("%d chunks are still missing", v.missing)
 	}
 }
