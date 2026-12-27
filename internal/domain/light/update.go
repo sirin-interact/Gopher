@@ -147,23 +147,28 @@ func (k *Worker) reconsider(p place, s *spot, i int, r rule, source uint8) {
 
 // supply is the level a block with rule r gets at p from its neighbours.
 func (k *Worker) supply(p place, r rule) (best uint8) {
-	loss := r.loss()
 	for f := range geom.Face(6) {
-		n := p + steps[f]
-		s := k.at(n)
-		if s.levels == nil {
-			continue
-		}
-		i := n.index()
-		have := s.levels.At(i)
-		if have <= best+loss {
-			continue
-		}
-		if other := k.rule(s, i); (other.shape()|r.shape()) == 0 || !k.rules.blocked(r, other, f) {
-			best = have - loss
-		}
+		best = max(best, k.supplyFrom(p, r, f, best))
 	}
 	return best
+}
+
+// supplyFrom is supply for the neighbour at face f alone, or 0 when that is not more than known.
+func (k *Worker) supplyFrom(p place, r rule, f geom.Face, known uint8) uint8 {
+	n := p + steps[f]
+	s := k.at(n)
+	if s.levels == nil {
+		return 0
+	}
+	i := n.index()
+	have := s.levels.At(i)
+	if have <= known+r.loss() {
+		return 0
+	}
+	if other := k.rule(s, i); (other.shape()|r.shape()) != 0 && k.rules.blocked(r, other, f) {
+		return 0
+	}
+	return have - r.loss()
 }
 
 // queueBorder compares both sides of the borders of a chunk that was loaded or lit without its neighbours.
@@ -184,7 +189,7 @@ func (k *Worker) queueBorder(c *world.Column) {
 		for section := range c.Sec {
 			p := inner + place(section)<<(yShift+4)
 			a, b := k.at(p), k.at(p+steps[f])
-			if b.levels == nil {
+			if b.levels == nil || f&1 != 0 && k.comparesBorder(b.column) {
 				break
 			}
 			if a.levels == b.levels {
@@ -197,16 +202,21 @@ func (k *Worker) queueBorder(c *world.Column) {
 					if here == there && (here == 0 || here == 15) {
 						continue
 					}
-					k.verify(q)
-					k.verify(q + steps[f])
+					k.verify(q, f)
+					k.verify(q+steps[f], f^1)
 				}
 			}
 		}
 	}
 }
 
-// verify queues work when the level at p is not what its surroundings give.
-func (k *Worker) verify(p place) {
+// comparesBorder reports whether queueBorder runs for c too. Of two such chunks, the one further south or east does the work.
+func (k *Worker) comparesBorder(c *world.Column) bool {
+	return (c.Joined() || !c.LightValid) && k.inIsland(c.Pos)
+}
+
+// verify queues work when the level at p is not what its surroundings give. Only the light at face f may be new to p.
+func (k *Worker) verify(p place, f geom.Face) {
 	s, i := k.at(p), p.index()
 	have := s.levels.At(i)
 	r := k.rule(s, i)
@@ -217,15 +227,23 @@ func (k *Worker) verify(p place) {
 			return
 		}
 	}
-	want := max(source, k.supply(p, r))
+	want := max(source, k.supplyFrom(p, r, f, 0))
+	if want == have {
+		return
+	}
+	for n := range geom.Face(6) {
+		if want = max(want, k.supplyFrom(p, r, n, want)); want == have {
+			return
+		}
+	}
 	if want > have {
 		k.set(s, i, want)
 		k.spread[want] = append(k.spread[want], p|allFaces|shaped)
-	} else if want < have {
-		k.set(s, i, 0)
-		k.fade[have] = append(k.fade[have], p|allFaces)
-		if source > 0 {
-			k.spread[source] = append(k.spread[source], p|allFaces|emits|shaped)
-		}
+		return
+	}
+	k.set(s, i, 0)
+	k.fade[have] = append(k.fade[have], p|allFaces)
+	if source > 0 {
+		k.spread[source] = append(k.spread[source], p|allFaces|emits|shaped)
 	}
 }

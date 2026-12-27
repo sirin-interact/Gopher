@@ -116,6 +116,11 @@ func (k *Worker) load(s *spot, tag place) {
 	s.glows = k.kind == world.Glow && k.emitsLight(c, section)
 }
 
+func (k *Worker) inIsland(pos geom.ChunkPos) bool {
+	_, ok := slices.BinarySearchFunc(k.island, pos, func(c *world.Column, p geom.ChunkPos) int { return order(c.Pos, p) })
+	return ok
+}
+
 // mayTouch reports whether pos lies next to a column of the island. Anything further out may belong to another island.
 func (k *Worker) mayTouch(pos geom.ChunkPos) bool {
 	for z := pos.Z - 1; z <= pos.Z+1; z++ {
