@@ -133,7 +133,7 @@ tasks.test {
     systemProperty("gopher.test.versions", paperApis.keys.joinToString(","))
     systemProperty("gopher.test.build", layout.buildDirectory.get().asFile.path)
     systemProperty("gopher.test.host", (sourceSets.main.get().output + sourceSets.test.get().output).asPath)
-    systemProperty("gopher.test.starts", providers.gradleProperty("starts").getOrElse("2"))
+    systemProperty("gopher.test.starts", providers.gradleProperty("starts").getOrElse("20"))
     systemProperty("junit.jupiter.execution.parallel.enabled", "true")
     systemProperty("junit.jupiter.execution.parallel.mode.default", "same_thread")
     systemProperty("junit.jupiter.execution.parallel.config.strategy", "fixed")
