@@ -186,7 +186,8 @@ final class StackChecks {
         ItemStack stone = new ItemStack(Material.STONE);
         holds(!Bukkit.getItemFactory().isApplicable(meta, stone), "a skull meta fits on stone");
         holds(Bukkit.getItemFactory().isApplicable(stone.getItemMeta(), head), "plain meta fits everywhere");
-        stone.setItemMeta(meta);
+        holds(!stone.setItemMeta(meta) && !stone.hasItemMeta(), "stone took the meta of a skull");
+        holds(stone.setItemMeta(Bukkit.getItemFactory().asMetaFor(meta, stone)), "stone refused its own meta");
         same("x", stone.getItemMeta().getDisplayName());
         holds(!Stacks.unwrap(stone).patch().has("minecraft:profile"), "stone has an owner");
         holds(Bukkit.getItemFactory().equals(null, new ItemStack(Material.STONE).getItemMeta()), "empty meta is no meta");

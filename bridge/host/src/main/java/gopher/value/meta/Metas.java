@@ -51,9 +51,9 @@ public final class Metas {
         return ((HostMeta) meta).patch();
     }
 
-    /** The kind of meta, whatever item it is for. */
-    public static Class<? extends ItemMeta> typeOf(ItemMeta meta) {
-        return ((HostMeta) meta).kind().metaType();
+    /** Whether items of this type accept the meta. */
+    public static boolean fits(ItemMeta meta, ItemKind kind) {
+        return ((HostMeta) meta).fits(kind);
     }
 
     /** The components of any meta, without those that only make sense for another type of item. */

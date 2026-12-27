@@ -89,7 +89,8 @@ public final class HostStack extends ItemStack {
         if (own != null) {
             return own;
         }
-        return patch.has(ComponentShapes.REMOVED + name) ? null : kind.defaults().get(name);
+        boolean removed = !patch.isEmpty() && patch.has(ComponentShapes.REMOVED + name);
+        return removed ? null : kind.defaults().get(name);
     }
 
     /** Sets the normalised value of a component. */
@@ -203,7 +204,7 @@ public final class HostStack extends ItemStack {
 
     @Override
     public boolean setItemMeta(ItemMeta meta) {
-        if (isEmpty()) {
+        if (isEmpty() || meta != null && !Metas.fits(meta, kind)) {
             return false;
         }
         patch(meta == null ? Compound.EMPTY : Metas.patchFor(kind, meta));

@@ -53,7 +53,7 @@ public abstract class HostItemFactory implements ItemFactory {
     @Override
     public boolean isApplicable(ItemMeta meta, Material type) {
         ItemKind kind = meta == null || type == null ? null : kind(type);
-        return kind != null && Metas.typeOf(meta).isAssignableFrom(kind.metaType());
+        return kind != null && Metas.fits(meta, kind);
     }
 
     /** No meta is the same as one without content. */

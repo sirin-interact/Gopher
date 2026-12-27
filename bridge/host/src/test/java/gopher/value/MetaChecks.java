@@ -82,6 +82,7 @@ import org.bukkit.inventory.meta.components.UseCooldownComponent;
 import org.bukkit.inventory.meta.trim.ArmorTrim;
 import org.bukkit.inventory.meta.trim.TrimMaterial;
 import org.bukkit.inventory.meta.trim.TrimPattern;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.potion.PotionData;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
@@ -547,5 +548,28 @@ final class MetaChecks {
     public static void tagsOfMaterialsWork() {
         needsPack();
         holds(Tag.ITEMS_SWORDS.isTagged(Material.DIAMOND_SWORD), "a sword is a sword");
+    }
+
+    /** Stacks only join when nothing is left of what a plugin took back. */
+    public static void undoneChangesLeaveNoTrace() {
+        ItemStack stack = new ItemStack(Material.STONE);
+        ItemMeta meta = stack.getItemMeta();
+        meta.setDisplayName("x");
+        meta.setDisplayName("");
+        meta.setItemName("");
+        meta.addItemFlags(ItemFlag.values());
+        meta.removeItemFlags(ItemFlag.values());
+        meta.setHideTooltip(true);
+        meta.setHideTooltip(false);
+        meta.setUnbreakable(false);
+        meta.addEnchant(Enchantment.MENDING, 1, true);
+        meta.removeEnchant(Enchantment.MENDING);
+        NamespacedKey key = new NamespacedKey("a", "b");
+        meta.getPersistentDataContainer().set(key, PersistentDataType.INTEGER, 1);
+        meta.getPersistentDataContainer().remove(key);
+        holds(!meta.hasDisplayName() && meta.getItemFlags().isEmpty(), "something is left");
+        same(stack.getItemMeta(), meta);
+        stack.setItemMeta(meta);
+        holds(!stack.hasItemMeta() && stack.isSimilar(new ItemStack(Material.STONE)), "the stack is not plain");
     }
 }
