@@ -37,7 +37,7 @@ const (
 )
 
 // long tests run with their real numbers instead of small ones.
-var long = os.Getenv("GOPHER_LONG") != ""
+var long = !raceEnabled
 
 // Packets of the test codec.
 const (

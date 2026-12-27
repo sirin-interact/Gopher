@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"net"
@@ -44,7 +45,10 @@ type report struct {
 func TestMain(m *testing.M) {
 	order := os.Getenv(clientsVariable)
 	if order == "" {
-		os.Exit(m.Run())
+		flag.Parse()
+		flag.Set("test.v", "true")
+		m.Run()
+		os.Exit(1)
 	}
 	var c crowd
 	if err := json.Unmarshal([]byte(order), &c); err != nil {
@@ -121,6 +125,12 @@ func (c crowd) follow(dialing chan struct{}) ([]float64, error) {
 }
 
 // TestThousandPlayers sends 49 frames of 240 bytes to each of 1,000 players in every tick, from as many workers as the server uses.
+func TestManyTicksEncrypted(t *testing.T) {
+	for range 4 {
+		testCrowd(t, crowd{Clients: 1000, Ticks: 400, Frames: 49, Online: true})
+	}
+}
+
 func TestThousandPlayers(t *testing.T) {
 	c := crowd{Clients: 1000, Ticks: 40, Frames: 49}
 	if long {
