@@ -749,3 +749,29 @@ func TestFarTeleports(t *testing.T) {
 	}
 	r.checkBooks()
 }
+
+// A dead player has no body in the world until it respawns.
+func TestEventsForAPlayerWithoutABody(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 3)
+	a, b := r.join(l, 0, 0, 2), r.join(l, 1, 1, 2)
+	r.settled()
+	status := &out.EntityStatus{ID: int32(a.body.ID), Code: registry.EntityEvent{Number: 3}}
+	a.own = nil
+	r.Entity(a.body, status, true)
+	l.Ents.Remove(a.body.ID, entity.Killed)
+	r.step()
+	if count[*out.EntityStatus](a.own) != 1 || count[*out.EntityStatus](b.other) != 1 {
+		t.Errorf("in the tick of the removal: %d for the player, %d for the other one", count[*out.EntityStatus](a.own), count[*out.EntityStatus](b.other))
+	}
+	a.own, b.other = nil, nil
+	r.Entity(a.body, status, true)
+	r.step()
+	if count[*out.EntityStatus](a.own) != 1 || len(b.other) != 0 {
+		t.Errorf("later: %d for the player, %d for the other one", count[*out.EntityStatus](a.own), len(b.other))
+	}
+	if len(b.entities) != 0 || len(r.levels[0].entities) != 1 {
+		t.Errorf("%d entities are shown, %d followed", len(b.entities), len(r.levels[0].entities))
+	}
+}

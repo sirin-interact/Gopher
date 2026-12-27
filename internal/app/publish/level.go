@@ -173,6 +173,9 @@ func (l *level) forget(t *tracked) {
 	delete(l.entities, t.id)
 	t.cell, t.last = nil, t.cell
 	if t.owner != nil && t.owner.own == t {
+		if len(t.all) > 0 {
+			t.owner.link.QueueOwn(t.all)
+		}
 		t.owner.own = nil
 	}
 	l.gone = append(l.gone, t)
