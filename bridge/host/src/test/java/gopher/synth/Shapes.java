@@ -73,6 +73,18 @@ public final class Shapes {
         Object friend(String who);
     }
 
+    public static final class DogFallbacks {
+        private DogFallbacks() {}
+
+        public static String name(Object self) {
+            return "the dog has one of its own";
+        }
+
+        public static int legs(Object self) {
+            return 4;
+        }
+    }
+
     public static final class AnimalTraits {
         private AnimalTraits() {}
 

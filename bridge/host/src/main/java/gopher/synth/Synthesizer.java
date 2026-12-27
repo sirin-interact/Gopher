@@ -183,6 +183,7 @@ public final class Synthesizer {
         private final List<ClassInfo> superClasses = new ArrayList<>();
         private final Map<String, ClassInfo> superInterfaces = new LinkedHashMap<>();
         private final List<MethodInfo> traits = new ArrayList<>();
+        private final List<MethodInfo> fallbacks = new ArrayList<>();
         private final Map<String, List<MethodInfo>> handWritten = new HashMap<>();
         private final Set<String> written = new HashSet<>();
 
@@ -195,6 +196,7 @@ public final class Synthesizer {
             collectSupertypes(internal(spec.superName()));
             spec.interfaces().forEach(name -> collectSupertypes(internal(name)));
             spec.traits().forEach(name -> traits.addAll(traitMethodsOf(name)));
+            spec.fallbacks().forEach(name -> fallbacks.addAll(traitMethodsOf(name)));
             for (ClassInfo type : superClasses) {
                 if (type.name().equals(OBJECT)) {
                     continue;
@@ -304,8 +306,9 @@ public final class Synthesizer {
 
         private void writeMissing(ClassBuilder type, MethodInfo method) {
             MethodTypeDesc descriptor = MethodTypeDesc.ofDescriptor(method.descriptor());
-            MethodInfo trait = traitFor(method);
-            MethodInfo bridged = trait == null ? bridgeTarget(method) : null;
+            MethodInfo wanted = traitFor(method, traits);
+            MethodInfo bridged = wanted == null ? bridgeTarget(method) : null;
+            MethodInfo trait = wanted == null && bridged == null ? traitFor(method, fallbacks) : wanted;
             method(type, method.name(), descriptor, bridged == null ? ClassFile.ACC_PUBLIC : BRIDGE_METHOD, code -> {
                 if (trait != null) {
                     Emitter.callTrait(code, trait, descriptor);
@@ -326,7 +329,7 @@ public final class Synthesizer {
             }
         }
 
-        private MethodInfo traitFor(MethodInfo method) {
+        private static MethodInfo traitFor(MethodInfo method, List<MethodInfo> traits) {
             for (MethodInfo trait : traits) {
                 if (trait.name().equals(method.name())
                         && withoutReceiver(trait).descriptorString().startsWith(method.parameters())) {

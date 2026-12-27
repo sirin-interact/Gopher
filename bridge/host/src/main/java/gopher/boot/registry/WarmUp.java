@@ -33,6 +33,9 @@ public final class WarmUp {
             "io.papermc.paper.world.Timelines",
             "io.papermc.paper.world.WorldClocks");
 
+    /** What the API calls the class that looks a service up. */
+    private static final String HOLDER = "$1Holder";
+
     private WarmUp() {}
 
     /** Returns the number of registry elements created. */
@@ -46,16 +49,20 @@ public final class WarmUp {
                 elements++;
             }
         }
-        for (String name : CONSTANTS) {
-            if (context.synthesizer().exists(name)) {
-                initialise(name, context);
-            }
+        CONSTANTS.forEach(name -> initialise(name, context));
+        // Some are looked up through the context loader, which is a different one on threads of plugins.
+        for (String service : context.services()) {
+            initialise(service, context);
+            initialise(service + HOLDER, context);
         }
         catalog.reportPlaceholders();
         return elements;
     }
 
     private static void initialise(String name, HostContext context) {
+        if (!context.synthesizer().exists(name)) {
+            return;
+        }
         try {
             Class.forName(name, true, context.loader());
         } catch (ClassNotFoundException | LinkageError e) {

@@ -41,7 +41,7 @@ public final class Scenario {
             runtime.boot(read(arguments[0]), folder, folder.resolve("plugins"), arguments[2]);
             result("boot.ms", (System.nanoTime() - start) / 1_000_000);
             switch (arguments[3]) {
-                case "api" -> ApiCheck.run(runtime, Path.of(arguments[4]));
+                case "api" -> ApiCheck.run(runtime, Path.of(arguments[4]), Path.of(arguments[5]));
                 case "race" -> RaceCheck.run(loader, Path.of(arguments[4]), Long.parseLong(arguments[5]));
                 case "plugins" -> PluginScript.run(runtime, Path.of(arguments[4]));
                 default -> throw new IllegalArgumentException("unknown scenario " + arguments[3]);

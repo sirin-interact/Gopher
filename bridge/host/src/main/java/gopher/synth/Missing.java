@@ -40,7 +40,7 @@ public final class Missing {
             Map.entry(Component.class, Component.empty()),
             Map.entry(CompletableFuture.class,
                     CompletableFuture.failedFuture(new UnsupportedOperationException("not implemented by Gopher yet"))));
-    private static final int ALWAYS_INSPECTED = 64;
+    private static final int FIRST_CALLS = 63;
     private static final int SAMPLE_MASK = 4095;
 
     private static final Map<String, LongAdder> HITS = new ConcurrentSkipListMap<>();
@@ -65,7 +65,7 @@ public final class Missing {
         private final Object value;
         private final boolean fails;
         private final String outcome;
-        private int calls;
+        int calls;
 
         Method(MethodRef ref, boolean nullable) {
             description = ref.toString();
@@ -78,7 +78,7 @@ public final class Missing {
         Object call() {
             boolean fails = this.fails || strict;
             int call = calls++;
-            if (call < ALWAYS_INSPECTED || (call & SAMPLE_MASK) == 0) {
+            if ((call & ~FIRST_CALLS) == 0 || (call & SAMPLE_MASK) == 0) {
                 report(fails ? "throws" : outcome);
             }
             if (fails) {

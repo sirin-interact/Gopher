@@ -1,29 +1,20 @@
 package gopher.boot;
 
 import gopher.command.CommandSource;
-import gopher.plugin.LifecycleManager;
 import gopher.synth.HostObject;
 import gopher.synth.Synthesizer;
 import io.papermc.paper.InternalAPIBridge;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.entity.poi.PoiType;
-import io.papermc.paper.plugin.lifecycle.event.LifecycleEventManager;
 import java.util.Map;
-import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Predicate;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.flattener.ComponentFlattener;
 import org.bukkit.GameRule;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.Sound;
 import org.bukkit.block.Biome;
-import org.bukkit.command.CommandSender;
 import org.bukkit.damage.DamageEffect;
-import org.bukkit.entity.Entity;
-import org.bukkit.plugin.Plugin;
-import org.bukkit.plugin.java.JavaPlugin;
 
 /** The part of the API's back door that plugins and API initialisers cannot do without. */
 public abstract class ApiBridge implements InternalAPIBridge {
@@ -34,26 +25,11 @@ public abstract class ApiBridge implements InternalAPIBridge {
     }
 
     @Override
-    public LifecycleEventManager<Plugin> createPluginLifecycleEventManager(JavaPlugin plugin, BooleanSupplier open) {
-        return new LifecycleManager<>(plugin, open);
-    }
-
-    @Override
-    public ComponentFlattener componentFlattener() {
-        return ComponentFlattener.basic();
-    }
-
-    @Override
-    public Component resolveWithContext(Component component, CommandSender sender, Entity subject, boolean elevated) {
-        return component;
-    }
-
-    @Override
     public Predicate<CommandSourceStack> restricted(Predicate<CommandSourceStack> predicate, boolean restricted) {
         return new CommandSource.Requirement(predicate, restricted);
     }
 
-    /** The shape of this method up to 1.21.11. */
+    /** The shape of this method up to 26.2. */
     public Predicate<CommandSourceStack> restricted(Predicate<CommandSourceStack> predicate) {
         return restricted(predicate, true);
     }

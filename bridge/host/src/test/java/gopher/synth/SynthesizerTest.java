@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import gopher.boot.launch.ApiLoader;
+import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
 import java.net.URL;
 import java.util.ArrayList;
@@ -43,6 +44,21 @@ class SynthesizerTest {
         assertTrue(reports.getFirst().contains(ANIMAL + "#name()Ljava/lang/String; [host] -> neutral"), reports::toString);
     }
 
+    /** Looking for the caller is slow, so it stays the exception, however long the server runs. */
+    @Test
+    void callsAreStillSampledWhenTheirCounterOverflows() {
+        String owner = "test.Overflow";
+        Missing.Method method = new Missing.Method(
+                new MethodRef(owner, "getAge", MethodType.methodType(int.class)), false);
+        method.calls = Integer.MAX_VALUE;
+        for (int i = 0; i < 1000; i++) {
+            method.call();
+        }
+        long inspected = Missing.hits().entrySet().stream().filter(entry -> entry.getKey().startsWith(owner))
+                .mapToLong(entry -> entry.getValue().sum()).sum();
+        assertEquals(1, inspected);
+    }
+
     @Test
     void strictModeAlwaysThrows() {
         Missing.configure(line -> {}, true);
@@ -76,6 +92,15 @@ class SynthesizerTest {
         assertEquals("a dog", dog.title(), "another return type");
         assertEquals("cat", dog.friend("Tom").toString(), "a wider parameter");
         assertEquals("Rex", ((Shapes.Animal) dog).name());
+    }
+
+    @Test
+    void fallbacksLeaveHandWrittenMethodsAlone() {
+        String name = synthesizer.register(ClassSpec.named("gopher.impl.LegsDog").extending(Shapes.Dog.class.getName())
+                .field("tag", "java.lang.String").fallbacks(Shapes.DogFallbacks.class.getName()));
+        Shapes.Animal dog = synthesizer.create(name);
+        assertEquals("Rex", dog.name());
+        assertEquals(4, dog.legs());
     }
 
     @Test

@@ -11,6 +11,7 @@ public final class ClassSpec {
     private String superName = "java.lang.Object";
     private final List<String> interfaces = new ArrayList<>();
     private final List<String> traits = new ArrayList<>();
+    private final List<String> fallbacks = new ArrayList<>();
     private final Map<String, String> fields = new LinkedHashMap<>();
     private String genericBody;
     private boolean open;
@@ -36,6 +37,12 @@ public final class ClassSpec {
     /** Classes of public static methods that take the receiver first. Earlier traits win. */
     public ClassSpec traits(String... traitClasses) {
         traits.addAll(List.of(traitClasses));
+        return this;
+    }
+
+    /** Like traits, but only for abstract methods that the superclass does not implement in any form. */
+    public ClassSpec fallbacks(String... traitClasses) {
+        fallbacks.addAll(List.of(traitClasses));
         return this;
     }
 
@@ -71,6 +78,10 @@ public final class ClassSpec {
 
     List<String> traits() {
         return traits;
+    }
+
+    List<String> fallbacks() {
+        return fallbacks;
     }
 
     Map<String, String> fields() {

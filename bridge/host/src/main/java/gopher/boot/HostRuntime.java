@@ -110,7 +110,8 @@ public final class HostRuntime {
         synthesizer.register(ClassSpec.named(HostServer.CLASS_NAME).extending(context.serverBase())
                 .field(HostServer.COMMAND_MAP_FIELD, SimpleCommandMap.class.getName())
                 .traits(HostServer.Traits.class.getName()));
-        synthesizer.register(ClassSpec.named(UNSAFE_CLASS).extending(context.unsafeBase()));
+        synthesizer.register(ClassSpec.named(UNSAFE_CLASS).extending(context.unsafeBase())
+                .fallbacks(context.movedMethods()));
         synthesizer.register(ClassSpec.named(PLUGIN_MANAGER_CLASS).extending(HostPluginManager.class.getName()));
         synthesizer.register(ClassSpec.named(HELP_MAP_CLASS).extending(HostHelpMap.class.getName()));
         synthesizer.register(ClassSpec.named(SENDER_CLASS).extending(HostSender.class.getName())

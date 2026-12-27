@@ -26,6 +26,7 @@ public final class HostContext {
     private final Logger logger = Logger.getLogger("Gopher");
     private final Map<String, ClassSpec> providers = new LinkedHashMap<>();
     private final Map<String, List<String>> elementTraits = new HashMap<>();
+    private final List<String> movedMethods = new ArrayList<>(List.of(MovedMethods.class.getName()));
     private String serverBase = HostServer.class.getName();
     private String unsafeBase = HostUnsafe.class.getName();
 
@@ -94,7 +95,25 @@ public final class HostContext {
         return ClassSpec.named(name).implementing(service);
     }
 
+    /**
+     * Implements methods that the API looks for in InternalAPIBridge, but up to 26.1.2 in UnsafeValues. Later calls win
+     * over earlier ones, and methods of the two base classes over both.
+     */
+    public void movedMethods(String... traits) {
+        movedMethods.addAll(0, List.of(traits));
+    }
+
+    String[] movedMethods() {
+        return movedMethods.toArray(String[]::new);
+    }
+
+    /** The service interfaces that have a provider and exist in this version of the API. */
+    public List<String> services() {
+        return providers.keySet().stream().filter(synthesizer::exists).toList();
+    }
+
     void publishProviders() {
+        providers.get(ApiBridge.SERVICE).fallbacks(movedMethods());
         providers.forEach((service, spec) -> {
             if (synthesizer.exists(service)) {
                 loader.service(service, synthesizer.register(spec));

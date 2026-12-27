@@ -3,22 +3,28 @@ package gopher.scenario;
 import gopher.boot.HostContext;
 import gopher.boot.HostRuntime;
 import gopher.synth.ClassInfo;
+import gopher.synth.Constructors;
 import gopher.synth.Synthesizer;
 import java.io.IOException;
 import java.lang.classfile.ClassFile;
+import java.lang.constant.ClassDesc;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.jar.JarFile;
 
-/** Initialises every class of the API and implements every abstract type in it. */
+/** Initialises every class of the API, implements every abstract type and finds a constructor for every event. */
 final class ApiCheck {
     private static final int SPECIAL = ClassFile.ACC_ANNOTATION | ClassFile.ACC_ENUM;
 
     private ApiCheck() {}
 
-    static void run(HostRuntime runtime, Path apiJar) throws IOException {
+    static void run(HostRuntime runtime, Path apiJar, Path events) throws IOException {
         List<String> names = new ArrayList<>();
         try (JarFile jar = new JarFile(apiJar.toFile())) {
             Collections.list(jar.entries()).stream().map(entry -> entry.getName())
@@ -27,6 +33,36 @@ final class ApiCheck {
         }
         initialise(names);
         implement(names, HostContext.current().synthesizer());
+        construct(Files.readAllLines(events));
+    }
+
+    /** Lines: the descriptor of a class and the types of all arguments that the core can offer. */
+    private static void construct(List<String> events) {
+        int constructible = 0;
+        for (String line : events) {
+            String[] types = line.split(" ");
+            Class<?> event = type(types[0]);
+            if (event == Object.class) {
+                continue;
+            }
+            try {
+                Constructors.of(MethodType.methodType(event,
+                        Arrays.stream(types).skip(1).map(ApiCheck::type).toList()));
+                constructible++;
+            } catch (IllegalArgumentException e) {
+                Scenario.result("unconstructible", line);
+            }
+        }
+        Scenario.result("constructible", constructible);
+    }
+
+    /** Object stands for a type that this version does not have. */
+    private static Class<?> type(String name) {
+        try {
+            return ClassDesc.ofDescriptor(name).resolveConstantDesc(MethodHandles.lookup());
+        } catch (ReflectiveOperationException e) {
+            return Object.class;
+        }
     }
 
     private static void initialise(List<String> names) {

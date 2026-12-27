@@ -1,23 +1,17 @@
 package gopher.boot;
 
-import gopher.plugin.LifecycleManager;
 import gopher.plugin.PluginHost;
 import gopher.relink.LegacyMaterials;
-import io.papermc.paper.plugin.lifecycle.event.LifecycleEventManager;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
 import java.util.Arrays;
-import java.util.function.BooleanSupplier;
-import net.kyori.adventure.text.flattener.ComponentFlattener;
 import org.bukkit.Keyed;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.UnsafeValues;
 import org.bukkit.material.MaterialData;
 import org.bukkit.plugin.InvalidPluginException;
-import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginDescriptionFile;
-import org.bukkit.plugin.java.JavaPlugin;
 
 /** The part of UnsafeValues that plugin loading needs. */
 @SuppressWarnings("deprecation")
@@ -67,15 +61,5 @@ public abstract class HostUnsafe implements UnsafeValues {
     @Override
     public Material fromLegacy(MaterialData material, boolean itemsFirst) {
         return LegacyMaterials.modern(material.getItemType(), material.getData());
-    }
-
-    /** Moved from here to InternalAPIBridge after 1.21.11. */
-    public LifecycleEventManager<Plugin> createPluginLifecycleEventManager(JavaPlugin plugin, BooleanSupplier open) {
-        return new LifecycleManager<>(plugin, open);
-    }
-
-    /** Moved from here to InternalAPIBridge after 1.21.11. */
-    public ComponentFlattener componentFlattener() {
-        return ComponentFlattener.basic();
     }
 }

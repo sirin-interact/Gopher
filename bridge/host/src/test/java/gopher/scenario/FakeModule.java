@@ -23,6 +23,7 @@ public class FakeModule implements HostModule {
     static final String WORLD = "gopher.impl.FakeWorld";
     static final String SCHEDULER = "gopher.impl.FakeScheduler";
     static final String ITEMS = "gopher.impl.FakeItemFactory";
+    private static final String DISPLAYS = "io.papermc.paper.datacomponent.item.attribute.AttributeModifierDisplayBridge";
     static FakeModule instance;
 
     protected FakeServer server;
@@ -57,6 +58,7 @@ public class FakeModule implements HostModule {
         context.elementTraits("item", FakeItems.TypeTraits.class.getName());
         context.elementTraits("enchantment", FakeItems.EnchantmentTraits.class.getName());
         context.provider("io.papermc.paper.InternalAPIBridge", FakeBridge.class.getName());
+        context.provider(DISPLAYS, Object.class.getName());
         synthesizer.register(ClassSpec.named(HUMAN).extending(FakePlayer.class.getName())
                 .field(HostSender.PERMISSION_FIELD, PermissibleBase.class.getName()).open());
         synthesizer.register(ClassSpec.named(PLAYER).extending(HUMAN)
