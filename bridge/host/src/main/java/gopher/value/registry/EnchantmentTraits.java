@@ -84,13 +84,17 @@ public final class EnchantmentTraits {
     }
 
     private static boolean excludes(Object one, Object other) {
-        String name = Element.of(other).key().toString();
-        return getExclusiveWith(one).values().stream().anyMatch(key -> key.key().asString().equals(name));
+        return Definitions.contains(one, "exclusive_set", RegistryKey.ENCHANTMENT, Element.of(other).key().toString());
     }
 
     public static boolean canEnchantItem(Object self, ItemStack stack) {
-        String item = Stacks.unwrap(stack).kind().name();
-        return getSupportedItems(self).values().stream().anyMatch(key -> key.key().asString().equals(item));
+        return Definitions.contains(self, "supported_items", RegistryKey.ITEM, Stacks.unwrap(stack).kind().name());
+    }
+
+    /** Whether an enchanting table offers it for this item. */
+    public static boolean isOfferedFor(Object self, String item) {
+        String field = Definitions.of(self).has("primary_items") ? "primary_items" : "supported_items";
+        return Definitions.contains(self, field, RegistryKey.ITEM, item);
     }
 
     public static Component displayName(Object self, int level) {

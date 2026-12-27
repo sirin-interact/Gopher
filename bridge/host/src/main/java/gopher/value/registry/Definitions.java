@@ -3,6 +3,7 @@ package gopher.value.registry;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import gopher.boot.pack.PackTables;
 import gopher.boot.registry.Element;
 import gopher.value.Values;
@@ -60,6 +61,23 @@ final class Definitions {
     static <T extends Keyed> RegistryKeySet<T> set(Object element, String field, RegistryKey<T> registry) {
         JsonElement value = of(element).get(field);
         return Forms.toKeySet(registry, value == null ? List.of() : NbtJson.fromJson(value));
+    }
+
+    /** Whether a set of entries has this one, without making the objects of the API for all of them. */
+    static boolean contains(Object element, String field, RegistryKey<?> registry, String name) {
+        return switch (of(element).get(field)) {
+            case JsonArray names -> names.asList().stream().anyMatch(entry -> full(entry.getAsString()).equals(name));
+            case JsonPrimitive text when text.getAsString().startsWith("#") -> Values.current().host().pack()
+                    .tags(registry.key().value()).getOrDefault(full(text.getAsString().substring(1)), Set.of())
+                    .contains(name);
+            case JsonPrimitive text -> full(text.getAsString()).equals(name);
+            case null, default -> false;
+        };
+    }
+
+    /** Datapacks may leave out the usual namespace. */
+    private static String full(String name) {
+        return name.indexOf(':') < 0 ? "minecraft:" + name : name;
     }
 
     static boolean isTagged(Object element, String... tags) {

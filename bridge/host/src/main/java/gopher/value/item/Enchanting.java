@@ -1,6 +1,7 @@
 package gopher.value.item;
 
 import gopher.value.nbt.Compound;
+import gopher.value.registry.EnchantmentTraits;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -51,7 +52,7 @@ public final class Enchanting {
         boolean book = stack.getType() == Material.BOOK;
         List<Choice> possible = new ArrayList<>();
         for (Enchantment enchantment : allowed) {
-            if (!book && !isPrimary(enchantment, stack)) {
+            if (!book && !EnchantmentTraits.isOfferedFor(enchantment, stack.kind().name())) {
                 continue;
             }
             for (int level = enchantment.getMaxLevel(); level >= enchantment.getStartLevel(); level--) {
@@ -62,12 +63,6 @@ public final class Enchanting {
             }
         }
         return possible;
-    }
-
-    private static boolean isPrimary(Enchantment enchantment, HostStack stack) {
-        var items = enchantment.getPrimaryItems() == null
-                ? enchantment.getSupportedItems() : enchantment.getPrimaryItems();
-        return items.values().stream().anyMatch(key -> key.key().asString().equals(stack.kind().name()));
     }
 
     private static Choice pick(List<Choice> choices, Random random) {
