@@ -100,14 +100,16 @@ func TestKill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Kill(); err != nil {
-		t.Fatal(err)
+	for range 3 {
+		if err := p.Kill(); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if e := wait(t, p); !e.Killed || e.String() != "killed" || e.OutOfMemory() {
 		t.Fatalf("%+v", e)
 	}
 	if err := p.Kill(); err != nil {
-		t.Fatal("second kill:", err)
+		t.Fatal("kill after the end:", err)
 	}
 }
 

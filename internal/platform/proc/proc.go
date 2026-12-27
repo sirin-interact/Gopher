@@ -12,6 +12,8 @@ import (
 	"time"
 )
 
+const killGrace = 5 * time.Second
+
 // Command describes a child process.
 type Command struct {
 	Path           string
@@ -124,8 +126,15 @@ func (p *Process) Kill() error {
 	default:
 	}
 	p.killed.Store(true)
-	if err := p.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+	err := p.cmd.Process.Kill()
+	if err == nil || errors.Is(err, os.ErrProcessDone) {
+		return nil
+	}
+	// Windows refuses to kill a process that is already ending.
+	select {
+	case <-p.done:
+		return nil
+	case <-time.After(killGrace):
 		return fmt.Errorf("kill process %d: %w", p.PID(), err)
 	}
-	return nil
 }
