@@ -229,7 +229,9 @@ const (
 )
 
 // javaStack makes a method whose unused locals form a huge frame. The JVM checks on entry that the frame fits, which costs a
-// few nanoseconds and reserves far more than a recursive probe.
+// few nanoseconds and reserves far more than a recursive probe. Compiled code has no such frame, but still checks for it when the
+// method contains a call, because it may have to fall back to the interpreter there. That is why check calls itself in a branch
+// that is never taken.
 func javaStack() []byte {
 	g := &source{}
 	g.p("final class Stack {")
@@ -244,7 +246,7 @@ func javaStack() []byte {
 		g.p("        long %s;", strings.Join(names, ", "))
 	}
 	g.p("        if (x == Integer.MIN_VALUE) {")
-	g.p("            Thread.onSpinWait();")
+	g.p("            x = check(x + 1);")
 	for i := range stackSteps {
 		g.p("            x = x * %d + (x >>> %d);", 2*i+3, i%31+1)
 	}
