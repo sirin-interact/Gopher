@@ -1,0 +1,100 @@
+package versionpack
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+const bundleVersion = 1
+
+// fileSet holds the bundled data files.
+type fileSet struct {
+	files map[string][]byte
+	tags  map[string][]tagFile // every layer of a tag file, lowest priority first
+	paths []string             // sorted keys of files, set by seal
+}
+
+func parseBundle(b []byte) (*fileSet, error) {
+	h := cursor{b: b}
+	if string(h.take(4)) != "GVPD" {
+		return nil, errors.New("not a data bundle")
+	}
+	if v := h.u32(); v != bundleVersion {
+		return nil, fmt.Errorf("format version %d, want %d", v, bundleVersion)
+	}
+	n := uint64(h.u32())
+	index := cursor{b: h.take(8 * (n + 1))}
+	if h.short {
+		return nil, errors.New("truncated index")
+	}
+	names, bodies := make([]uint32, n+1), make([]uint32, n+1)
+	for i := range names {
+		names[i], bodies[i] = index.u32(), index.u32()
+	}
+	if names[0] != 0 || bodies[0] != 0 || !slices.IsSorted(names) || !slices.IsSorted(bodies) || uint64(names[n])+uint64(bodies[n]) != uint64(len(h.b)) {
+		return nil, errors.New("truncated or broken index")
+	}
+	text, body := string(h.b[:names[n]]), h.b[names[n]:]
+	set := &fileSet{files: make(map[string][]byte, n), tags: map[string][]tagFile{}}
+	for i := range n {
+		name := text[names[i]:names[i+1]]
+		doc := body[bodies[i]:bodies[i+1]:bodies[i+1]]
+		if err := set.addVanilla(name, doc); err != nil {
+			return nil, err
+		}
+	}
+	return set, nil
+}
+
+func (s *fileSet) addVanilla(path string, doc []byte) error {
+	s.files[path] = doc
+	if !isTag(path) {
+		return nil
+	}
+	tag, err := parseTag(doc)
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	s.tags[path] = []tagFile{tag}
+	return nil
+}
+
+// addDocuments adds files the extractor wrote for versions whose jar does not have them yet.
+func (s *fileSet) addDocuments(docs map[string][]byte) error {
+	for path, doc := range docs {
+		if _, ok := s.files[path]; ok {
+			continue
+		}
+		if err := s.addVanilla(path, doc); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *fileSet) seal() {
+	s.paths = make([]string, 0, len(s.files))
+	for path := range s.files {
+		s.paths = append(s.paths, path)
+	}
+	slices.Sort(s.paths)
+}
+
+func (s *fileSet) read(path string) ([]byte, bool) {
+	doc, ok := s.files[path]
+	return doc, ok
+}
+
+// list returns a view of the sorted paths, so callers must not change it.
+func (s *fileSet) list(prefix string) []string {
+	from, _ := slices.BinarySearch(s.paths, prefix)
+	n, _ := slices.BinarySearchFunc(s.paths[from:], prefix, func(path, prefix string) int {
+		if strings.HasPrefix(path, prefix) {
+			return -1
+		}
+		return 1
+	})
+	return s.paths[from : from+n : from+n]
+}
