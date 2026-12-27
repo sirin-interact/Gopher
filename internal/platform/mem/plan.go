@@ -5,6 +5,8 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+
+	"github.com/sirin-interact/gopher/internal/platform/offheap"
 )
 
 const (
@@ -87,7 +89,7 @@ func defaultHeap(limit int64) int64 {
 
 // ArenaLimit is how much the arena may take, so that the Go heap keeps enough for everything that is not a block.
 func (p Plan) ArenaLimit() int64 {
-	return max(p.Core-goSpare-max(smallestGo, p.Core/4), smallestArena)
+	return min(max(p.Core-goSpare-max(smallestGo, p.Core/4), smallestArena), offheap.MaxLimit)
 }
 
 // HeapLimit is the limit for the Go heap while the arena holds the given number of bytes.

@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/sirin-interact/gopher/internal/platform/offheap"
 )
 
 func largestAccepted(limit int64) int64 {
@@ -150,6 +152,14 @@ func TestSharesOfTheCore(t *testing.T) {
 			if p.Core >= smallestCore && (arena < 352*mib || arena+p.HeapLimit(arena)+goSpare > p.Core) {
 				t.Fatalf("limit %d: core %d, arena %d, heap %d", limit, p.Core, arena, p.HeapLimit(arena))
 			}
+		}
+	}
+}
+
+func TestArenaFitsItsReferences(t *testing.T) {
+	for limit := int64(gib); limit <= 4<<40; limit *= 2 {
+		if arena := WithoutPlugins(limit).ArenaLimit(); arena > offheap.MaxLimit {
+			t.Fatalf("limit %d: an arena of %d bytes is refused", limit, arena)
 		}
 	}
 }
