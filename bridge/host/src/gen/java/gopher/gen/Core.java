@@ -60,6 +60,22 @@ public final class Core {
         return ans.list(WorldInfo::read);
     }
 
+    /** Op 105, sync. */
+    public byte[] serverState() {
+        Stack.check(105);
+        Port port = link.port(Link.SYNC);
+        In ans = port.call(105);
+        return ans.bytes();
+    }
+
+    /** Op 106, sync. */
+    public List<CoreCommand> serverCommands() {
+        Stack.check(106);
+        Port port = link.port(Link.SYNC);
+        In ans = port.call(106);
+        return ans.list(CoreCommand::read);
+    }
+
     /** Op 110, sync, loads. */
     public int blockGet(int w, int pX, int pY, int pZ) {
         Stack.check(110);
@@ -170,6 +186,16 @@ public final class Core {
         req.i32(i);
         In ans = port.call(126);
         return ans.list(In::item);
+    }
+
+    /** Op 127, sync. */
+    public InvInfo invInfo(int i) {
+        Stack.check(127);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(i);
+        In ans = port.call(127);
+        return InvInfo.read(ans);
     }
 
     /** Op 200, main, loads. */
@@ -361,6 +387,73 @@ public final class Core {
         req.i32(w);
         In ans = port.call(220);
         return Border.read(ans);
+    }
+
+    /** Op 221, main. */
+    public int worldMake(Loc at, int type, byte[] data) {
+        Stack.check(221);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        Loc.write(req, at);
+        req.i32(type);
+        req.bytes(data);
+        In ans = port.call(221);
+        return ans.i32();
+    }
+
+    /** Op 222, main. */
+    public boolean worldAdd(int id, String reason) {
+        Stack.check(222);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(id);
+        req.str(reason);
+        In ans = port.call(222);
+        return ans.bool();
+    }
+
+    /** Op 223, sync. */
+    public byte[] worldGet(int w, String field) {
+        Stack.check(223);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(w);
+        req.str(field);
+        In ans = port.call(223);
+        return ans.bytes();
+    }
+
+    /** Op 224, main. */
+    public void worldSet(int w, String field, byte[] v) {
+        Stack.check(224);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(w);
+        req.str(field);
+        req.bytes(v);
+        port.call(224);
+    }
+
+    /** Op 225, sync. */
+    public List<Profile> serverKnown() {
+        Stack.check(225);
+        Port port = link.port(Link.SYNC);
+        In ans = port.call(225);
+        return ans.list(Profile::read);
+    }
+
+    /** Op 226, sync, loads. */
+    public int blockInventory(int w, int pX, int pY, int pZ, boolean whole) {
+        Stack.check(226);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(w);
+        req.i32(pX);
+        req.i32(pY);
+        req.i32(pZ);
+        req.bool(whole);
+        In ans = port.call(226);
+        return ans.i32();
     }
 
     /** Op 230, main. */
@@ -557,6 +650,27 @@ public final class Core {
         Out req = port.out;
         req.i32(id);
         In ans = port.call(247);
+        return ans.i32();
+    }
+
+    /** Op 248, sync. */
+    public int entityByUuid(UUID id) {
+        Stack.check(248);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.uuid(id);
+        In ans = port.call(248);
+        return ans.i32();
+    }
+
+    /** Op 249, sync. */
+    public int entityInventory(int id, int which) {
+        Stack.check(249);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(id);
+        req.u8(which);
+        In ans = port.call(249);
         return ans.i32();
     }
 
@@ -814,6 +928,16 @@ public final class Core {
         port.call(278);
     }
 
+    /** Op 279, sync. */
+    public ViewInfo viewInfo(int p) {
+        Stack.check(279);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(p);
+        In ans = port.call(279);
+        return ViewInfo.read(ans);
+    }
+
     /** Op 280, free, oneway. */
     public void barCreate(UUID id, byte[] title, int color, int style, int flags) {
         Stack.check(280);
@@ -1047,6 +1171,45 @@ public final class Core {
         return ans.list(In::item);
     }
 
+    /** Op 315, free, oneway. */
+    public void worldEffect(int w, int pX, int pY, int pZ, int id, int data, int[] to) {
+        Stack.check(315);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(w);
+        req.i32(pX);
+        req.i32(pY);
+        req.i32(pZ);
+        req.i32(id);
+        req.i32(data);
+        req.ints(to);
+        port.send(315);
+    }
+
+    /** Op 316, sync, loads. */
+    public byte[] worldChunkData(int w, int x, int z) {
+        Stack.check(316);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(w);
+        req.i32(x);
+        req.i32(z);
+        In ans = port.call(316);
+        return ans.bytes();
+    }
+
+    /** Op 317, main, loads. */
+    public void worldSetChunkData(int w, int x, int z, byte[] data) {
+        Stack.check(317);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(w);
+        req.i32(x);
+        req.i32(z);
+        req.bytes(data);
+        port.call(317);
+    }
+
     /** Op 320, main. */
     public void entityDamage(int id, double amount, int type, int by) {
         Stack.check(320);
@@ -1147,6 +1310,17 @@ public final class Core {
         req.i32(id);
         req.i32(target);
         port.call(328);
+    }
+
+    /** Op 329, main. */
+    public void entitySetModifiers(int id, int attr, List<AttrMod> mods) {
+        Stack.check(329);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(id);
+        req.i32(attr);
+        req.list(mods, AttrMod::write);
+        port.call(329);
     }
 
     /** Op 330, main. */
@@ -1285,5 +1459,24 @@ public final class Core {
         Stack.check(342);
         Port port = link.port(Link.FREE);
         port.send(342);
+    }
+
+    /** Op 343, sync. */
+    public List<ListEntry> serverList(String name) {
+        Stack.check(343);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.str(name);
+        In ans = port.call(343);
+        return ans.list(ListEntry::read);
+    }
+
+    /** Op 344, main. */
+    public void playerRespawn(int p) {
+        Stack.check(344);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(p);
+        port.call(344);
     }
 }

@@ -62,6 +62,7 @@ const (
 	KindPlayerItemHeld          Kind = 59
 	KindPlayerSwapHands         Kind = 60
 	KindWorldUnload             Kind = 61
+	KindPluginMessage           Kind = 62
 	KindBlockFertilize          Kind = 80
 	KindPlayerKick              Kind = 81
 	KindVehicleDamage           Kind = 82
@@ -678,6 +679,14 @@ type WorldUnload struct { // event 61
 }
 
 func (*WorldUnload) Kind() Kind { return KindWorldUnload }
+
+type PluginMessage struct { // event 62
+	P       int32
+	Channel string
+	Data    []byte
+}
+
+func (*PluginMessage) Kind() Kind { return KindPluginMessage }
 
 type BlockFertilize struct { // event 80
 	Cancel

@@ -62,7 +62,7 @@ func FuzzAnswer(f *testing.F) {
 }
 
 func TestLookupsRejectUnknownNumbers(t *testing.T) {
-	for _, n := range []uint16{0, 1, 99, 105, 65535} {
+	for _, n := range []uint16{0, 1, 99, 109, 65535} {
 		if FindOp(n) != nil {
 			t.Errorf("op %d", n)
 		}

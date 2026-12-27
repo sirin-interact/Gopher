@@ -62,6 +62,7 @@ public final class Events {
             case 59 -> new PlayerItemHeld(in);
             case 60 -> new PlayerSwapHands(in);
             case 61 -> new WorldUnload(in);
+            case 62 -> new PluginMessage(in);
             case 80 -> new BlockFertilize(in);
             case 81 -> new PlayerKick(in);
             case 82 -> new VehicleDamage(in);
@@ -2518,6 +2519,36 @@ public final class Events {
 
         public int w() {
             return this.w;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class PluginMessage extends Event {
+        public static final int NUMBER = 62;
+        private final int p;
+        private final String channel;
+        private final byte[] data;
+
+        PluginMessage(In in) {
+            super(NUMBER, false);
+            this.p = in.i32();
+            this.channel = in.str();
+            this.data = in.bytes();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public String channel() {
+            return this.channel;
+        }
+
+        public byte[] data() {
+            return this.data;
         }
 
         @Override

@@ -7,6 +7,7 @@ import gopher.gen.Event;
 import gopher.gen.PlayerInfo;
 import gopher.gen.Why;
 import gopher.gen.WorldInfo;
+import java.util.UUID;
 import org.bukkit.command.CommandSender;
 
 /** The module that knows worlds, entities and players. There is exactly one. */
@@ -27,6 +28,9 @@ public interface LiveObjects extends HostModule {
     void playerAdded(PlayerInfo info);
 
     void entityGone(int entity, Why why, EntityInfo last);
+
+    /** The core made a player an operator, or no longer one. */
+    void opChanged(UUID player, boolean op);
 
     /** The outcome of an op that was given a token. */
     void done(long token, boolean ok);
