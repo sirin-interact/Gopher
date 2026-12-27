@@ -25,12 +25,17 @@ var defaultDecoders = map[key.Key]wireDecoder{
 	"minecraft:bees":                     emptyList,
 	"minecraft:banner_patterns":          emptyList,
 	"minecraft:charged_projectiles":      emptyList,
+	"minecraft:suspicious_stew_effects":  emptyList,
+	"minecraft:ominous_bottle_amplifier": number,
+	"minecraft:fireworks":                plainRocket,
+	"minecraft:pot_decorations":          plainPot,
 	"minecraft:potion_contents":          emptyPotion,
 	"minecraft:enchantable":              enchantable,
 	"minecraft:dye":                      dyeColor,
 	"minecraft:repairable":               repairable,
 	"minecraft:provides_banner_patterns": bannerPatterns,
-	"minecraft:provides_trim_material":   trimMaterial,
+	"minecraft:provides_trim_material":   holder("minecraft:trim_material"),
+	"minecraft:instrument":               holder("minecraft:instrument"),
 }
 
 func (c *Catalog) readDefaults() {
@@ -164,17 +169,68 @@ func bannerPatterns(c *Catalog, wire []byte) (any, bool) {
 	return c.holderSet("minecraft:banner_pattern", wire)
 }
 
-func trimMaterial(c *Catalog, wire []byte) (any, bool) {
-	if c.Data.Version.Protocol < holderSetsInItems {
-		if len(wire) == 0 {
-			return nil, false
+func holder(reg key.Key) wireDecoder {
+	return func(c *Catalog, wire []byte) (any, bool) {
+		if c.Data.Version.Protocol < holderSetsInItems {
+			if len(wire) == 0 {
+				return nil, false
+			}
+			if byKey := wire[0] == 0; byKey {
+				return identifier(wire[1:])
+			}
+			wire = wire[1:]
 		}
-		if byKey := wire[0] == 0; byKey {
-			return identifier(wire[1:])
+		id, rest, ok := varInt(wire)
+		name := c.Name(reg, registry.ID(id-1))
+		return string(name), ok && len(rest) == 0 && name != ""
+	}
+}
+
+func plainRocket(_ *Catalog, wire []byte) (any, bool) {
+	flight, rest, ok := varInt(wire)
+	return nbt.NewCompound().Put("flight_duration", int8(flight)), ok && isZero(rest)
+}
+
+func plainPot(c *Catalog, wire []byte) (any, bool) {
+	named := c.Data.Version.Protocol >= potSidesNamed
+	if !named {
+		if len(wire) == 0 || wire[0] != 4 {
+			return nil, false
 		}
 		wire = wire[1:]
 	}
-	id, rest, ok := varInt(wire)
-	name := c.Name("minecraft:trim_material", registry.ID(id-1))
-	return string(name), ok && len(rest) == 0 && name != ""
+	var sides [4]string
+	for i := range sides {
+		if named {
+			if len(wire) == 0 || wire[0] != 1 {
+				return nil, false
+			}
+			wire = wire[1:]
+		}
+		id, rest, ok := varInt(wire)
+		name := c.Name(itemRegistry, registry.ID(id))
+		if !ok || name == "" {
+			return nil, false
+		}
+		if named {
+			if len(rest) < 3 || string(rest[:3]) != "\x01\x00\x00" {
+				return nil, false
+			}
+			rest = rest[3:]
+		}
+		sides[i], wire = string(name), rest
+	}
+	return c.PotSides(sides), len(wire) == 0
+}
+
+// PotSides returns the data of a decorated pot with the given items at the back, left, right and front.
+func (c *Catalog) PotSides(items [4]string) any {
+	if c.Data.Version.Protocol < potSidesNamed {
+		return nbt.NewList(nbt.String, items[0], items[1], items[2], items[3])
+	}
+	sides := nbt.NewCompound()
+	for i, name := range [...]string{"back", "left", "right", "front"} {
+		sides.Put(name, nbt.NewCompound().Put("id", items[i]))
+	}
+	return sides
 }
