@@ -50,7 +50,7 @@ var (
 	oven      = behavior{place: placeToward, run: runMachine}
 
 	standingSign = signing(behavior{place: placeRotated, stands: onSolid, needs: below, traits: sign})
-	wallHead     = behavior{place: placeAtWall, traits: skull | onWallForm}
+	wallHead     = behavior{place: placeHead, traits: skull | onWallForm}
 	standingHead = behavior{place: placeRotated, traits: skull}
 )
 
@@ -155,7 +155,7 @@ var classes = map[string]behavior{
 	"LeafLitterBlock":        {place: placeLitter, merges: mergeLitter, stands: onSturdy},
 	"MushroomBlock":          {stands: mushroomGrows, random: randomMushroom, fertilize: feedMushroom},
 	"SaplingBlock":           {stands: onGround, random: randomSapling, fertilize: feedSapling},
-	"MangrovePropaguleBlock": {place: placeSoaked, stands: propaguleStands, random: randomSapling, fertilize: feedSapling},
+	"MangrovePropaguleBlock": {place: placePropagule, stands: propaguleStands, random: randomSapling, fertilize: feedSapling},
 	"DoublePlantBlock":       tallPlant,
 	"TallFlowerBlock":        with(tallPlant, func(b *behavior) { b.fertilize = feedTallFlower }),
 	"SmallDripleafBlock":     with(tallPlant, func(b *behavior) { b.stands = smallDripleafStands }),
@@ -285,6 +285,7 @@ var classes = map[string]behavior{
 	"GrindstoneBlock":       {place: placeMounted, use: opening(Grindstone)},
 	"EnchantingTableBlock":  {use: opening(Enchanting)},
 	"BedBlock":              {place: placeBed, followed: followBed, shape: shapeBed, use: useBed, traits: bed},
+	"StrawBedBlock":         {place: placeBed, followed: followBed, shape: shapeBed, use: useStrawBed, traits: bed},
 	"RespawnAnchorBlock":    {use: useAnchor, useWith: useAnchorWith, measure: anchorMeasure, traits: anchor},
 	"CakeBlock":             {stands: onSolid, needs: below, use: useCake, useWith: useCakeWith, measure: cakeMeasure},
 	"CandleBlock":           {place: placeCandle, merges: mergeCandle, stands: onCenter, needs: below, use: useCandle, struck: struckCandle, traits: burnable},

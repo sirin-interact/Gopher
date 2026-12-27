@@ -342,6 +342,21 @@ func placeAtWall(l *level, c *placing, s state) (state, bool) {
 	return s, false
 }
 
+// placePropagule plants one that is ripe already, or it would leave nothing when it is broken.
+func placePropagule(l *level, c *placing, s state) (state, bool) {
+	return l.b.table.With(s, block.Age, l.b.table.Most(s, block.Age)), true
+}
+
+// placeHead hangs a head at a block that does not give way. It stays there without it.
+func placeHead(l *level, c *placing, s state) (state, bool) {
+	for _, way := range c.tries() {
+		if block.Horizontal(way) && !l.b.table.Any(l.get(block.Next(c.at, way)), registry.Replaceable) {
+			return l.b.table.Turn(s, block.Opposite(way)), true
+		}
+	}
+	return s, false
+}
+
 func placeCocoa(l *level, c *placing, s state) (state, bool) {
 	for _, way := range c.tries() {
 		if block.Horizontal(way) {

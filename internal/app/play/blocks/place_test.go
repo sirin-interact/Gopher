@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -579,4 +580,49 @@ func TestScaffoldingGrowsAtItsEnd(t *testing.T) {
 	s.put(foot, "air")
 	s.run(20)
 	s.expect(p3(0, 4, 8), "air")
+}
+
+// In place of grass a head stands on the ground, because there is nothing behind it to hang at.
+func TestHeadInPlaceOfGrass(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.Version.Name == "test" {
+			return
+		}
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		p := s.player()
+		p.stand(0.5, 1, 0.5, south, 0)
+		at := p3(0, 1, 2)
+		s.put(p3(0, 0, 2), "dirt")
+		s.put(at, "short_grass")
+		p.hold("skeleton_skull", 2)
+		p.click(at, geom.Up)
+		s.expect(at, "skeleton_skull[rotation=0]")
+		s.put(p3(0, 1, 3), "stone")
+		s.put(at, "short_grass")
+		p.click(at, geom.Up)
+		s.expect(at, "skeleton_wall_skull[facing=north]")
+	})
+}
+
+func TestPlacedInRealVersions(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for _, c := range []struct{ item, ground, want, beside string }{
+			{"mangrove_propagule", "dirt", "mangrove_propagule[age=4,hanging=false]", "air"},
+			{"straw_bed", "stone", "straw_bed[part=foot,facing=south]", "straw_bed[part=head]"},
+			{"jigsaw", "stone", "jigsaw[orientation=up_north]", "air"},
+			{"crafter", "stone", "crafter[orientation=north_up]", "air"},
+		} {
+			if d.ID("minecraft:item", key.MC(c.item)) == registry.None {
+				continue
+			}
+			s := sceneOf(t, d, "minecraft:overworld").floor()
+			p := s.player()
+			p.stand(0.5, 1, 0.5, south, 40)
+			s.put(p3(0, 0, 2), c.ground)
+			p.hold(c.item, 1)
+			p.click(p3(0, 0, 2), geom.Up)
+			s.expect(p3(0, 1, 2), c.want)
+			s.expect(p3(0, 1, 3), c.beside)
+		}
+	})
 }

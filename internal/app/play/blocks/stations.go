@@ -279,6 +279,14 @@ func useBed(l *level, p pos, s state, c *Click) result {
 	return done
 }
 
+// useStrawBed is only for sleeping, whatever happens to other beds in the dimension.
+func useStrawBed(l *level, p pos, s state, c *Click) result {
+	if l.explosiveBeds {
+		return passed
+	}
+	return useBed(l, p, s, c)
+}
+
 // burst lets a block explode that a player cannot use in this dimension.
 func (l *level) burst(p pos, by Player) {
 	s := l.get(p)

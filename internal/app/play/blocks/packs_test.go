@@ -81,7 +81,7 @@ func TestUnknownClassesAreNamedOnce(t *testing.T) {
 		}
 		without := slices.DeleteFunc(classNames(d), func(name string) bool { return !classes[name] })
 		// These are new in 26.2 to 26.4, and nobody has described them for us yet.
-		allowed := []string{"BrittleIceBlock", "IceCrystalBlock", "IcicleBlock", "PotentSulfurBlock", "ShelfMushroomBlock", "StrawBedBlock", "StrangeBlock", "TestBlock", "TestInstanceBlock"}
+		allowed := []string{"BrittleIceBlock", "IceCrystalBlock", "IcicleBlock", "PotentSulfurBlock", "ShelfMushroomBlock", "StrangeBlock", "TestBlock", "TestInstanceBlock"}
 		for _, name := range without {
 			if !slices.Contains(allowed, name) {
 				t.Errorf("%s has no behaviour", name)
