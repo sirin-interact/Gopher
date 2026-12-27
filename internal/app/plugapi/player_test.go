@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/publish/publishtest"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -112,6 +113,30 @@ func TestVisibility(t *testing.T) {
 	r.ticks(2)
 	if m := last[*out.AddEntity](a); m.ID != b.id {
 		t.Errorf("the client sees %+v", m)
+	}
+}
+
+func TestRefreshedChunk(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	chunks := func() (n int) {
+		for _, m := range c.read() {
+			if x, ok := m.(*publishtest.Chunk); ok && x.Pos == (geom.ChunkPos{}) {
+				n++
+			}
+		}
+		return n
+	}
+	r.until("the chunk", func() bool { return chunks() == 1 })
+	r.do(func() {
+		if err := r.api.Core().WorldSet(0, "refresh", int64(0)); err != nil {
+			t.Error(err)
+		}
+		r.wantErr("no chunk", r.api.Core().WorldSet(0, "refresh", "a"), ErrArgument)
+	})
+	r.ticks(2)
+	if n := chunks(); n != 2 {
+		t.Errorf("the chunk came %d times", n)
 	}
 }
 

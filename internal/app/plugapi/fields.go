@@ -36,8 +36,17 @@ func generatedAt(field string) (p geom.ChunkPos, ok bool) {
 }
 
 type worldField struct {
-	get func(a *API, l *tick.Level) any
+	get func(a *API, l *tick.Level) any         // nil for what only can be set
 	set func(a *API, l *tick.Level, v any) bool // nil for what cannot be set, false for a value that does not fit
+}
+
+// refreshChunk sends a chunk again to everyone who has it.
+func refreshChunk(a *API, l *tick.Level, v any) bool {
+	at, ok := v.(int64)
+	if ok {
+		a.game.Publisher.Refresh(l, unpacked(at))
+	}
+	return ok
 }
 
 const (
@@ -120,6 +129,7 @@ var worldFields = map[string]worldField{
 	"folder":             {get: func(a *API, _ *tick.Level) any { return a.levelInfo().Root }},
 	"loadedChunks":       {get: loadedChunks},
 	"forcedChunks":       {(*API).forcedChunks, (*API).forceChunks},
+	"refresh":            {set: refreshChunk},
 }
 
 func (o ops) WorldGet(w int32, field string) (any, error) {
@@ -130,8 +140,8 @@ func (o ops) WorldGet(w int32, field string) (any, error) {
 	if at, ok := generatedAt(field); ok {
 		return o.api.generated(l, at)
 	}
-	f, ok := worldFields[field]
-	if !ok {
+	f := worldFields[field]
+	if f.get == nil {
 		return nil, fmt.Errorf("%w: worlds have no field %q", ErrUnsupported, field)
 	}
 	return f.get(o.api, l), nil
