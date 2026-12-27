@@ -44,7 +44,7 @@ func TestJavaVersionComesFromTheReleaseFile(t *testing.T) {
 }
 
 func TestSpinBudget(t *testing.T) {
-	for cpus, want := range map[int]time.Duration{1: 0, 2: 0, 3: 50 * time.Microsecond, 4: 200 * time.Microsecond, 64: 200 * time.Microsecond} {
+	for cpus, want := range map[int]time.Duration{1: 0, 2: 20 * time.Microsecond, 3: 50 * time.Microsecond, 4: 200 * time.Microsecond, 64: 200 * time.Microsecond} {
 		if got := spinBudget(cpus); got != want {
 			t.Errorf("%d CPUs: %v", cpus, got)
 		}

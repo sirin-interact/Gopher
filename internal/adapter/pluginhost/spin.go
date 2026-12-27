@@ -13,11 +13,13 @@ const (
 	waitsSkipped  = 32
 )
 
-// spinBudget is how long a side may spin before it sleeps. With few CPUs spinning only takes time from the other side.
+// spinBudget is how long a side may spin before it sleeps. With few CPUs a long spin takes time from the other side.
 func spinBudget(cpus int) time.Duration {
 	switch {
-	case cpus <= 2:
+	case cpus <= 1:
 		return 0
+	case cpus == 2:
+		return 20 * time.Microsecond
 	case cpus == 3:
 		return 50 * time.Microsecond
 	}
