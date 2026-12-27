@@ -20,6 +20,7 @@ type Clock struct {
 }
 
 // Clocks are shared by all levels. A clock is an entry of minecraft:world_clock.
+// Versions without that registry have a single one, registry.None, which counts the time of day.
 type Clocks interface {
 	GameTime(*tick.Level) int64
 	Clock(registry.ID) Clock
@@ -65,7 +66,11 @@ type clockwork struct {
 }
 
 func (c *Commands) addTime() {
-	if c.env.Clocks == nil || c.env.Data.Reg[clocks] == nil {
+	if c.env.Clocks == nil {
+		return
+	}
+	if c.env.Data.Reg[clocks] == nil {
+		c.addDayTime()
 		return
 	}
 	t := clockwork{c, map[registry.ID]timeline{}}
@@ -182,7 +187,9 @@ func (t clockwork) set(src *Source, line *command.Context, m moment) (int, error
 	}
 	ticks := command.Value[int32](line, "time")
 	if m.Ticks == int64(ticks) {
-		return 0, command.Fail("commands.time.set.already_at_time", m.name, ticks)
+		if err := t.unchanged("commands.time.set.already_at_time", m.name, ticks); err != nil {
+			return 0, err
+		}
 	}
 	m.Ticks = int64(ticks)
 	t.env.Clocks.SetClock(m.id, m.Clock)
@@ -201,7 +208,9 @@ func (t clockwork) setMarker(src *Source, m moment, name key.Key) (int, error) {
 		next = m.Ticks + (mark.Ticks-m.Ticks%about.Period+about.Period)%about.Period
 	}
 	if next == m.Ticks {
-		return 0, command.Fail("commands.time.set.already_at_time_marker", m.name, name)
+		if err := t.unchanged("commands.time.set.already_at_time_marker", m.name, name); err != nil {
+			return 0, err
+		}
 	}
 	m.Ticks = next
 	t.env.Clocks.SetClock(m.id, m.Clock)
@@ -229,11 +238,14 @@ func (t clockwork) add(src *Source, line *command.Context, m moment) (int, error
 
 func (t clockwork) pause(src *Source, line *command.Context, m moment) (int, error) {
 	pause := line.Has("pause")
-	switch {
-	case pause && m.Paused:
-		return 0, command.Fail("commands.time.pause.already_paused", m.name)
-	case !pause && !m.Paused:
-		return 0, command.Fail("commands.time.pause.already_running", m.name)
+	if pause == m.Paused {
+		key := "commands.time.pause.already_running"
+		if pause {
+			key = "commands.time.pause.already_paused"
+		}
+		if err := t.unchanged(key, m.name); err != nil {
+			return 0, err
+		}
 	}
 	m.Paused = pause
 	t.env.Clocks.SetClock(m.id, m.Clock)
@@ -248,7 +260,9 @@ func (t clockwork) pause(src *Source, line *command.Context, m moment) (int, err
 func (t clockwork) rate(src *Source, line *command.Context, m moment) (int, error) {
 	rate := command.Value[float32](line, "rate")
 	if m.Rate == rate {
-		return 0, command.Fail("commands.time.rate.already_same", m.name, rate)
+		if err := t.unchanged("commands.time.rate.already_same", m.name, rate); err != nil {
+			return 0, err
+		}
 	}
 	m.Rate = rate
 	t.env.Clocks.SetClock(m.id, m.Clock)

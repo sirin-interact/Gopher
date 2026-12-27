@@ -47,6 +47,31 @@ type Vitals interface {
 
 const effects = "minecraft:mob_effect"
 
+// manyEffects reports whether the effect command takes tags. Older versions take one effect and answer with its name.
+func (c *Commands) manyEffects() bool { return c.env.Lang.Has("commands.effect.no_effects") }
+
+func (c *Commands) effectArg() *command.Node {
+	if c.manyEffects() {
+		return command.Arg("effect", command.Entries(c.env.Data, effects))
+	}
+	return command.Arg("effect", command.Entry(c.env.Data, effects))
+}
+
+func effectsIn(line *command.Context) (ids []registry.ID, ok bool) {
+	if id, ok := command.Optional[registry.ID](line, "effect"); ok {
+		return []registry.ID{id}, true
+	}
+	return command.Optional[[]registry.ID](line, "effect")
+}
+
+// aboutEffects is what the answer says about effects: how many of them did something, or the name of the only one.
+func (c *Commands) aboutEffects(ids []registry.ID, count int) any {
+	if c.manyEffects() {
+		return count
+	}
+	return command.Translate(command.DescriptionKey("effect", c.env.Data.Reg[effects].Keys[ids[0]]))
+}
+
 func (c *Commands) addEntities() {
 	d := c.env.Data
 	if c.env.Spawner != nil {
@@ -68,9 +93,9 @@ func (c *Commands) addEntities() {
 		builtin("kill", command.Gamemaster).Do(kill).Then(targets().Do(kill)),
 		builtin("effect", command.Gamemaster).Then(
 			command.Word("clear").Do(clear).Then(targets().Do(clear).Then(
-				command.Arg("effect", command.Entries(d, effects)).Do(clear))),
+				c.effectArg().Do(clear))),
 			command.Word("give").Then(targets().Then(
-				command.Arg("effect", command.Entries(d, effects)).Do(give).Then(
+				c.effectArg().Do(give).Then(
 					command.Arg("seconds", command.Int(1, 1_000_000)).Do(give).Then(strength()),
 					command.Word("infinite").Do(give).Then(strength()))))))
 }
@@ -121,7 +146,7 @@ func (c *Commands) giveEffect(src *Source, line *command.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	ids := command.Value[[]registry.ID](line, "effect")
+	ids, _ := effectsIn(line)
 	if len(ids) == 0 {
 		return 0, command.Fail("commands.effect.no_effects")
 	}
@@ -143,11 +168,14 @@ func (c *Commands) giveEffect(src *Source, line *command.Context) (int, error) {
 		}
 	}
 	if total == 0 {
+		if !c.manyEffects() {
+			return 0, command.Fail("commands.effect.give.failed")
+		}
 		key, who := c.about("commands.effect.give.failed", targets)
 		return 0, command.Fail(key, len(ids), who)
 	}
 	key, who := c.about("commands.effect.give.success", affected)
-	c.report(src, key, total, who)
+	c.report(src, key, c.aboutEffects(ids, total), who)
 	return total, nil
 }
 
@@ -174,7 +202,7 @@ func (c *Commands) clearEffect(src *Source, line *command.Context) (int, error) 
 	if err != nil {
 		return 0, err
 	}
-	ids, specific := command.Optional[[]registry.ID](line, "effect")
+	ids, specific := effectsIn(line)
 	if specific && len(ids) == 0 {
 		return 0, command.Fail("commands.effect.no_effects")
 	}
@@ -196,6 +224,8 @@ func (c *Commands) clearEffect(src *Source, line *command.Context) (int, error) 
 		}
 	}
 	switch {
+	case total == 0 && specific && !c.manyEffects():
+		return 0, command.Fail("commands.effect.clear.specific.failed")
 	case total == 0 && specific:
 		key, who := c.about("commands.effect.clear.specific.failed", targets)
 		return 0, command.Fail(key, who)
@@ -203,7 +233,7 @@ func (c *Commands) clearEffect(src *Source, line *command.Context) (int, error) 
 		return 0, command.Fail("commands.effect.clear.everything.failed")
 	case specific:
 		key, who := c.about("commands.effect.clear.specific.success", affected)
-		c.report(src, key, total, who)
+		c.report(src, key, c.aboutEffects(ids, total), who)
 	default:
 		key, who := c.about("commands.effect.clear.everything.success", affected)
 		c.report(src, key, who)

@@ -133,7 +133,9 @@ func (c *Commands) setRule(src *Source, line *command.Context, r Rule) (int, err
 		value = 1
 	}
 	if c.env.Rules.Rule(src.Level, r.Name) == value {
-		return 0, command.Fail("commands.gamerule.not_set", short(r.Name), r.show(value))
+		if err := c.unchanged("commands.gamerule.not_set", short(r.Name), r.show(value)); err != nil {
+			return 0, err
+		}
 	}
 	c.env.Rules.SetRule(src.Level, r.Name, value)
 	c.report(src, "commands.gamerule.set", short(r.Name), r.show(value))

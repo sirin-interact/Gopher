@@ -15,17 +15,15 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// argumentTypes are the types of 26.4.1 by number.
-var argumentTypes = strings.Fields(`angle block_pos block_predicate block_state bool column_pos component context_float_provider
-	context_int_provider dialog dimension double entity entity_anchor feature float float_range function game_profile gamemode greedy_string
-	heightmap hex_color int_range integer item_predicate item_slot item_slots item_stack long loot_modifier loot_predicate loot_table message
-	nbt_compound_tag nbt_path nbt_tag objective objective_criteria operation particle pattern quoted_string resource resource_location
-	resource_or_tag resource_selector rotation score_holder scoreboard_slot slot_source style swing_animation swizzle team team_color
-	template_mirror template_rotation time uuid vec2 vec3 word`)
-
-type packet struct{ b []byte }
+// packet reads the command tree of a version. types are its argument types by number.
+type packet struct {
+	b     []byte
+	types []key.Key
+	old   bool // the layout before 26.4
+}
 
 func (p *packet) u8() uint8 { v := p.b[0]; p.b = p.b[1:]; return v }
 
@@ -60,8 +58,20 @@ func (p *packet) number(size int, whole bool) *float64 {
 }
 
 func (p *packet) parser() out.Parser {
-	name := argumentTypes[p.varint()]
+	_, name, _ := strings.Cut(string(p.types[p.varint()]), ":")
+	if name == "string" {
+		name = [...]string{"word", "quoted_string", "greedy_string"}[p.varint()]
+	}
 	r := out.Parser{Type: key.MC(name)}
+	switch {
+	case p.old && name == "time":
+		if r.Min = p.number(4, true); *r.Min == math.MinInt32 {
+			r.Min = nil
+		}
+		return r
+	case p.old && !slices.Contains(oldProperties, name):
+		return r
+	}
 	switch name {
 	case "integer", "time", "long", "float", "double":
 		size := map[string]int{"integer": 4, "time": 4, "long": 8, "float": 4, "double": 8}[name]
@@ -75,13 +85,16 @@ func (p *packet) parser() out.Parser {
 		}
 	case "entity", "score_holder", "vec2", "vec3":
 		r.Flags = p.u8()
-	case "resource", "resource_or_tag", "resource_selector":
+	case "resource", "resource_or_tag", "resource_selector", "resource_key", "resource_or_tag_key":
 		r.Registry = key.Key(p.string())
 	case "context_float_provider", "context_int_provider", "loot_modifier", "loot_predicate", "loot_table", "slot_source":
 		p.varint()
 	}
 	return r
 }
+
+// oldProperties are the types that had properties before 26.4.
+var oldProperties = []string{"integer", "long", "float", "double", "entity", "score_holder", "resource", "resource_or_tag", "resource_selector", "resource_key", "resource_or_tag_key"}
 
 func (p *packet) node() out.CommandNode {
 	flags := p.u8()
@@ -100,7 +113,9 @@ func (p *packet) node() out.CommandNode {
 	}
 	if flags&16 != 0 {
 		const literal = 4
-		if n.AskServer = true; p.varint() == literal {
+		if n.AskServer = true; p.old {
+			p.string()
+		} else if p.varint() == literal {
 			for range p.varint() {
 				p.string()
 			}
@@ -109,12 +124,8 @@ func (p *packet) node() out.CommandNode {
 	return n
 }
 
-func vanillaTree(t *testing.T) *out.Commands {
-	dir := os.Getenv("GOPHER_GOLDEN")
-	if dir == "" {
-		t.Skip("GOPHER_GOLDEN is not set")
-	}
-	b, err := os.ReadFile(filepath.Join(dir, "26.4.1", "core", "commands_vanilla.json"))
+func vanillaTree(t *testing.T, d *registry.Data) *out.Commands {
+	b, err := os.ReadFile(filepath.Join(envDir(t, "GOPHER_GOLDEN"), d.Version.Name, "core", "commands_vanilla.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +137,7 @@ func vanillaTree(t *testing.T) *out.Commands {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &packet{raw}
+	p := &packet{raw, d.Reg["minecraft:command_argument_type"].Keys, d.Version.Protocol < 779}
 	p.varint()
 	tree := &out.Commands{Nodes: make([]out.CommandNode, p.varint())}
 	for i := range tree.Nodes {
@@ -170,27 +181,36 @@ func child(tree *out.Commands, name string) int32 {
 }
 
 func TestTreeLikeVanilla(t *testing.T) {
-	vanilla := vanillaTree(t)
-	ours := New(newGame().env()).Tree(anyone(command.Owner), true)
-	checked := 0
-	for _, i := range ours.Nodes[0].Children {
-		name, builtin := strings.CutPrefix(ours.Nodes[i].Name, vanillaSpace)
-		if !builtin {
-			continue
+	eachVersion(t, func(t *testing.T, g *game, c *Commands) {
+		vanilla := vanillaTree(t, g.data)
+		ours := c.Tree(anyone(command.Owner), true)
+		if g.data.Version.Protocol < 779 { // could not say whether whole numbers are centred
+			for i := range ours.Nodes {
+				if p := &ours.Nodes[i].Parser; p.Type == "minecraft:vec2" || p.Type == "minecraft:vec3" {
+					p.Flags = 0
+				}
+			}
 		}
-		want := describe(vanilla, child(vanilla, name), name, nil)
-		got := describe(ours, i, name, nil)
-		slices.Sort(got)
-		slices.Sort(want)
-		if name == "gamerule" {
-			want = slices.DeleteFunc(want, func(l string) bool { return !slices.Contains(got, l) })
+		checked := 0
+		for _, i := range ours.Nodes[0].Children {
+			name, builtin := strings.CutPrefix(ours.Nodes[i].Name, vanillaSpace)
+			if !builtin {
+				continue
+			}
+			want := describe(vanilla, child(vanilla, name), name, nil)
+			got := describe(ours, i, name, nil)
+			slices.Sort(got)
+			slices.Sort(want)
+			if name == "gamerule" {
+				want = slices.DeleteFunc(want, func(l string) bool { return !slices.Contains(got, l) })
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("%s\n got %s\nwant %s", name, strings.Join(got, "\n     "), strings.Join(want, "\n     "))
+			}
+			checked++
 		}
-		if !slices.Equal(got, want) {
-			t.Errorf("%s\n got %s\nwant %s", name, strings.Join(got, "\n     "), strings.Join(want, "\n     "))
+		if checked < 42 {
+			t.Errorf("only %d commands were compared", checked)
 		}
-		checked++
-	}
-	if checked < 42 {
-		t.Errorf("only %d commands were compared", checked)
-	}
+	})
 }
