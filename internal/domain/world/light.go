@@ -163,7 +163,7 @@ func (c *Column) farFromBlocks(i int) bool {
 	return true
 }
 
-// LightEdit is a private copy of the light of one section, visible at once and settled by EndLight.
+// LightEdit is a private copy of the light of one section, visible at once and settled by EndLight or CancelLight.
 type LightEdit struct {
 	Column  *Column
 	Section int
@@ -173,7 +173,7 @@ type LightEdit struct {
 	ref  Ref
 }
 
-// Editing reports whether BeginLight ran for section i and EndLight did not.
+// Editing reports whether section i has an edit that is not settled.
 func (c *Column) Editing(l Light, i int) bool { return c.changes.editing[l]>>uint(i)&1 != 0 }
 
 // BeginLight gives section i an array that may be written. It can fail with ErrFull.
@@ -189,6 +189,14 @@ func (c *Column) BeginLight(l Light, i int) (LightEdit, error) {
 	s.putLight(l, LightArray, r)
 	c.changes.editing[l] |= 1 << uint(i)
 	return e, nil
+}
+
+// CancelLight brings back the light from before BeginLight.
+func (c *Column) CancelLight(e LightEdit) {
+	s := &c.Sec[e.Section]
+	c.changes.editing[e.Light] &^= 1 << uint(e.Section)
+	c.Dim.mem.slots.Free(*s.lightRef(e.Light))
+	s.putLight(e.Light, e.kind, e.ref)
 }
 
 // EndLight keeps the smallest form of the result and reports whether any level changed.

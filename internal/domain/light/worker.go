@@ -2,6 +2,7 @@ package light
 
 import (
 	"math/bits"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/world"
@@ -53,7 +54,8 @@ type Worker struct {
 	rules *Rules
 	kind  world.Light
 
-	world   *world.World  // nil while alone is lit
+	world   *world.World // nil while alone is lit
+	island  []*world.Column
 	alone   *world.Column // not in a world yet
 	originX int32
 	originZ int32
@@ -102,10 +104,45 @@ func (k *Worker) load(s *spot, tag place) {
 	if c == nil || c.Status != world.Full && c != k.alone || section < 0 || section >= len(c.Sec) {
 		return
 	}
+	if k.alone == nil && !k.mayTouch(pos) {
+		if !k.failed {
+			k.distrust(pos)
+		}
+		return
+	}
 	s.column, s.section = c, int32(section)
 	s.levels = c.Levels(k.kind, section)
 	s.own = c.Editing(k.kind, section)
 	s.glows = k.kind == world.Glow && k.emitsLight(c, section)
+}
+
+func (k *Worker) inIsland(pos geom.ChunkPos) bool {
+	_, ok := slices.BinarySearchFunc(k.island, pos, func(c *world.Column, p geom.ChunkPos) int { return order(c.Pos, p) })
+	return ok
+}
+
+// mayTouch reports whether pos lies next to a column of the island. Anything further out may belong to another island.
+func (k *Worker) mayTouch(pos geom.ChunkPos) bool {
+	for z := pos.Z - 1; z <= pos.Z+1; z++ {
+		i, _ := slices.BinarySearchFunc(k.island, geom.ChunkPos{X: pos.X - 1, Z: z}, func(c *world.Column, p geom.ChunkPos) int { return order(c.Pos, p) })
+		if i < len(k.island) && k.island[i].Pos.Z == z && k.island[i].Pos.X <= pos.X+1 {
+			return true
+		}
+	}
+	return false
+}
+
+// distrust has the columns between the island and pos lit again. Light only gets as far as pos when theirs was wrong before.
+func (k *Worker) distrust(pos geom.ChunkPos) {
+	for _, d := range [...]geom.ChunkPos{{X: -1}, {X: 1}, {Z: -1}, {Z: 1}} {
+		p := geom.ChunkPos{X: pos.X + d.X, Z: pos.Z + d.Z}
+		if !k.mayTouch(p) {
+			continue
+		}
+		if c := k.world.Column(p); c != nil && c.Status == world.Full && c.LightValid {
+			c.Unlit()
+		}
+	}
 }
 
 func (k *Worker) emitsLight(c *world.Column, section int) bool {
@@ -135,13 +172,12 @@ func (k *Worker) set(s *spot, i int, v uint8) {
 	s.levels.Set(i, v)
 }
 
-// own makes the levels of s writable. Without memory it hands out a copy that is thrown away and has the job repeated later.
+// own makes the levels of s writable. Without memory it hands out a copy that is thrown away, and finish cancels the job.
 func (k *Worker) own(s *spot) {
 	s.own = true
 	e, err := s.column.BeginLight(k.kind, int(s.section))
 	if err != nil {
 		k.failed = true
-		s.column.Unlit()
 		copied := *s.levels
 		s.levels = &copied
 		return
@@ -244,9 +280,10 @@ func (k *Worker) runSpread() {
 
 func (k *Worker) finish() {
 	for i, e := range k.edits {
-		e.Column.EndLight(e)
 		if k.failed {
-			e.Column.Unlit()
+			e.Column.CancelLight(e)
+		} else {
+			e.Column.EndLight(e)
 		}
 		k.edits[i] = world.LightEdit{}
 	}
