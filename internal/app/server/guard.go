@@ -20,7 +20,7 @@ const (
 	hostClosed
 )
 
-// guard stands between the game and the plugin host. While the host is lost it denies every event,
+// guard stands between the game and the plugin host. While the host is lost every event is wanted, and the host refuses it,
 // so that nobody gets past plugins that protect the world or check logins.
 type guard struct {
 	port.Plugins
@@ -48,20 +48,8 @@ func (g *guard) Fire(e event.Event) {
 	if g.engine.InParallel() {
 		panic("server: event fired while workers are running")
 	}
-	switch g.state.Load() {
-	case hostUp, hostRestarting:
+	if g.state.Load() != hostClosed {
 		g.timed(func() { g.host.Fire(e) })
-		if g.state.Load() == hostLost {
-			deny(e)
-		}
-	case hostLost:
-		deny(e)
-	}
-}
-
-func deny(e event.Event) {
-	if d, ok := e.(interface{ Deny() }); ok {
-		d.Deny()
 	}
 }
 

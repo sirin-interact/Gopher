@@ -283,6 +283,7 @@ func TestHostLostDuringFire(t *testing.T) {
 		}
 	})
 	var current, next blockBreak
+	var player login
 	r.worlds.onSave = func() {
 		if err := r.Plugins().FireAsync(t.Context(), &blockBreak{}); !errors.Is(err, ErrHostLost) {
 			t.Errorf("FireAsync while the host is lost = %v", err)
@@ -302,13 +303,14 @@ func TestHostLostDuringFire(t *testing.T) {
 			current.kind, next.kind = breakKind, 7
 			r.Plugins().Fire(&current)
 			r.Plugins().Fire(&next)
+			r.Plugins().Fire(&player)
 			r.add("tick goes on")
 		}})
 	})
 	r.until("the server to accept players again", func() bool { return r.count("accept logins") == 1 })
 	r.onTick(func() { r.worlds.onSave = nil })
-	if !current.Cancelled || !next.Cancelled {
-		t.Errorf("events were let through: current %v, next %v", !current.Cancelled, !next.Cancelled)
+	if !current.Cancelled || !next.Cancelled || !player.denied {
+		t.Errorf("events were let through: current %v, next %v, login %v", !current.Cancelled, !next.Cancelled, !player.denied)
 	}
 	r.wantJournal(
 		"host killed", "tick goes on",
@@ -364,6 +366,18 @@ func TestLoginsAreDeniedUntilThePluginsAreBack(t *testing.T) {
 	r.wantCode(ExitOK)
 }
 
+func TestHostLostJustBeforeTheFirstTick(t *testing.T) {
+	r := newRig(t, nil)
+	r.onListen = func() {
+		r.host.Kill()
+		r.Plugins().Fire(&blockBreak{})
+	}
+	r.run()
+	r.until("the restart", func() bool { return r.count("load") == 2 && r.count("accept logins") == 2 })
+	r.Stop(Command)
+	r.wantCode(ExitOK)
+}
+
 func TestNothingIsSimulatedAfterTheLoss(t *testing.T) {
 	r := newRig(t, nil)
 	r.runUntilDone()
@@ -415,6 +429,15 @@ func TestHostLostEndsTheServer(t *testing.T) {
 		"because the restart fails": func(r *rig) {
 			r.host.onEnable = func(context.Context, bool) error {
 				r.host.loadErr = errors.New("no memory")
+				return nil
+			}
+		},
+		"because a plugin hangs in the restart": func(r *rig) {
+			r.limits.restart = 20 * time.Millisecond
+			r.host.onEnable = func(context.Context, bool) error {
+				if r.count("disconnect: "+restartMessage.Value.(string)) > 0 {
+					<-r.host.gone()
+				}
 				return nil
 			}
 		},

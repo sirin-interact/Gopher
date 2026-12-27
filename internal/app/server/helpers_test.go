@@ -104,6 +104,20 @@ func (h *testHost) Kill() {
 
 func (h *testHost) Dump() { h.add("host dump") }
 
+func (h *testHost) Fire(e event.Event) {
+	if h.Alive() {
+		h.Plugins.Fire(e)
+	}
+	if !h.Alive() {
+		switch e := e.(type) {
+		case *blockBreak:
+			e.Cancelled = true
+		case *login:
+			e.denied = true
+		}
+	}
+}
+
 func (h *testHost) Load(context.Context, port.Boot) error {
 	h.add("load")
 	if h.loadErr != nil {
@@ -235,6 +249,7 @@ type rig struct {
 	code    chan int
 
 	listenErr error
+	onListen  func()
 	serveErr  chan error
 }
 
@@ -288,7 +303,13 @@ func newRig(t testing.TB, change func(*Options)) *rig {
 				Levels:  r.levels,
 				Worlds:  r.worlds,
 				Players: r.players,
-				Listen:  func(context.Context) error { j.add("listen"); return r.listenErr },
+				Listen: func(context.Context) error {
+					j.add("listen")
+					if r.onListen != nil {
+						r.onListen()
+					}
+					return r.listenErr
+				},
 				Serve: func(ctx context.Context) error {
 					select {
 					case <-ctx.Done():
@@ -400,5 +421,9 @@ type blockBreak struct {
 }
 
 func (b *blockBreak) Kind() event.Kind { return b.kind }
+
+type login struct{ denied bool }
+
+func (*login) Kind() event.Kind { return 27 }
 
 var errDisk = errors.New("disk full")

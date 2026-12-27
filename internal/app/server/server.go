@@ -21,7 +21,8 @@ const (
 	ExitCrashed = 70 // after an emergency save
 )
 
-// Host is a plugin host with its process. Methods without a note belong to the tick goroutine.
+// Host is a plugin host with its process. Methods without a note belong to the tick goroutine, except Wants, FireAsync and Health,
+// which any goroutine may call. When the process is gone, Fire cancels the event or denies the login at once.
 type Host interface {
 	port.Plugins
 	// Alive is one atomic load. Any goroutine.
@@ -48,7 +49,7 @@ type Worlds interface {
 
 // Players is the session service as the life cycle sees it. Tick goroutine only.
 type Players interface {
-	// Accept opens or closes the server for logins.
+	// Accept opens or closes the server for logins. Closing also refuses those who were admitted but have not joined yet.
 	Accept(bool)
 	Online() int
 	// Save works like Worlds.Save.
@@ -87,7 +88,7 @@ type Options struct {
 type limits struct {
 	disable, disableOnCrash, disableOnClose time.Duration
 	closeHost, saveOnCrash, hangUp          time.Duration
-	lossWindow, crash                       time.Duration
+	restart, lossWindow, crash              time.Duration
 }
 
 var defaultLimits = limits{
@@ -97,6 +98,7 @@ var defaultLimits = limits{
 	closeHost:      3 * time.Second,
 	saveOnCrash:    time.Minute,
 	hangUp:         2 * time.Second,
+	restart:        5 * time.Minute,
 	lossWindow:     10 * time.Minute,
 	crash:          3 * time.Minute,
 }
@@ -115,7 +117,6 @@ type Server struct {
 	worldsOpen bool
 	stopServe  func()
 	losses     []time.Duration
-	running    bool
 
 	starting  context.Context // ends when the server is told to stop
 	stopStart context.CancelFunc
@@ -149,7 +150,7 @@ func New(o Options) *Server {
 
 func (s *Server) Engine() *tick.Engine { return s.engine }
 
-// Plugins is the bus the game must use. It denies events while the plugin host is lost.
+// Plugins is the bus the game must use.
 func (s *Server) Plugins() port.Plugins { return s.guard }
 
 func (s *Server) Stopping() bool { return s.stopping.Load() }
@@ -210,9 +211,7 @@ func (s *Server) Run(ctx context.Context) (code int) {
 		s.stopFailed(ExitFailed)
 	}
 	stopWatchdog := s.startWatchdog()
-	s.running = true
 	s.engine.Run(context.Background())
-	s.running = false
 	stopWatchdog()
 	s.shutdown()
 	return int(s.code.Load())

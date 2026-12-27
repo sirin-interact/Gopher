@@ -13,11 +13,7 @@ var restartMessage = text.Plain("The server is restarting its plugins. Please jo
 const maxLosses = 3
 
 // hostLost is called once per loss, in the middle of whatever fired the event or the heartbeat.
-func (s *Server) hostLost() {
-	if s.running {
-		s.engine.Detour(s.replaceHost)
-	}
-}
+func (s *Server) hostLost() { s.engine.Detour(s.replaceHost) }
 
 // replaceHost runs between ticks, so the world stands still until it returns.
 func (s *Server) replaceHost() {
@@ -40,7 +36,12 @@ func (s *Server) replaceHost() {
 
 	s.log.Infof("Starting a new plugin host")
 	s.guard.state.Store(hostRestarting)
+	limit := time.AfterFunc(s.limits.restart, func() {
+		s.log.Errorf("The plugins did not start within %v. Ending the plugin host", s.limits.restart)
+		s.host.Kill()
+	})
 	err := s.bringUp(s.starting, func() error { s.game.Worlds.Announce(); return nil })
+	limit.Stop()
 	if s.Stopping() {
 		return
 	}

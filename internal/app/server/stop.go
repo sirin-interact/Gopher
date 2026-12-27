@@ -42,7 +42,9 @@ func (s *Server) shutdown() {
 		s.fail(ExitFailed)
 		return
 	}
-	s.log.Infof("Everything is saved")
+	if s.worldsOpen {
+		s.log.Infof("Everything is saved")
+	}
 }
 
 func (s *Server) closeLevel() (steps []func() error) {
