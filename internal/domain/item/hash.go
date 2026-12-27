@@ -68,8 +68,9 @@ func (n node) u64(v uint64) node { return n.u32(uint32(v)).u32(uint32(v >> 32)) 
 
 // ascii adds four letters as UTF-16.
 func (n node) ascii(v uint32) node {
-	v2 := v&0xFF | v>>8&0xFF<<16 ^ uint32(n)
-	return node(tables[7][byte(v2)] ^ tables[6][byte(v2>>8)] ^ tables[5][byte(v2>>16)] ^ tables[4][v2>>24] ^ tables[3][byte(v>>16)] ^ tables[1][v>>24])
+	two := v&0xFF | v>>8&0xFF<<16 ^ uint32(n)
+	return node(tables[7][byte(two)] ^ tables[6][byte(two>>8)] ^ tables[5][byte(two>>16)] ^ tables[4][two>>24] ^
+		tables[3][byte(v>>16)] ^ tables[1][v>>24])
 }
 
 func (n node) sum() uint32 { return ^uint32(n) }

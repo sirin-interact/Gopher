@@ -131,7 +131,7 @@ func (p *parser) offer(t *trade, x *Context) (item.Offer, bool) {
 	o := item.Offer{Result: t.result}
 	x.surcharge = 0
 	if t.apply != nil {
-		if o.Result = t.apply(x, o.Result); o.Result.Empty() {
+		if o.Result = p.items.Clean(t.apply(x, o.Result)); o.Result.Empty() {
 			return item.Offer{}, false
 		}
 	}
