@@ -25,7 +25,6 @@ func TestMain(m *testing.M) {
 		io.Copy(io.Discard, os.Stdin)
 		os.Exit(3)
 	case "sleeper":
-		fmt.Println("up")
 		time.Sleep(time.Hour)
 	case "leaver":
 		c := exec.Command(os.Args[0])
