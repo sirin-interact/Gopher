@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"net"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -97,7 +98,7 @@ func (s *settings) server(version string) Properties {
 		HideOnlinePlayers:    s.flag("hide-online-players", false),
 		LevelName:            s.text("level-name", "world"),
 		Seed:                 parseSeed(s.text("level-seed", "")),
-		LevelType:            levelType(s.text("level-type", "minecraft:normal")),
+		LevelType:            s.levelType(),
 		LogIPs:               s.flag("log-ips", true),
 		MaxPlayers:           s.number("max-players", 20, 0, math.MaxInt32),
 		MaxWorldSize:         s.number("max-world-size", maxWorldSize, 1, maxWorldSize),
@@ -108,7 +109,7 @@ func (s *settings) server(version string) Properties {
 		IdleTimeout:          time.Duration(s.number("player-idle-timeout", 0, 0, maxIdleMinutes)) * time.Minute,
 		RegionCompression:    s.regionCompression(),
 		ResourcePack:         s.resourcePack(),
-		Host:                 s.text("server-ip", ""),
+		Host:                 s.word("server-ip", ""),
 		Port:                 uint16(s.number("server-port", 25565, 0, math.MaxUint16)),
 		SimulationDistance:   s.number("simulation-distance", 10, 0, maxDistance),
 		SpawnProtection:      s.number("spawn-protection", 16, 0, math.MaxInt32),
@@ -123,8 +124,11 @@ func (s *settings) regionCompression() string {
 	return kinds[s.choice("region-file-compression", 0, kinds...)]
 }
 
-func levelType(name string) key.Key {
-	name = strings.ToLower(name)
+var identifier = regexp.MustCompile(`^[a-z0-9_.-]+:[a-z0-9_./-]+$`)
+
+func (s *settings) levelType() key.Key {
+	const usual = "minecraft:normal"
+	name := strings.ToLower(s.word("level-type", usual))
 	switch name {
 	case "default":
 		name = "normal"
@@ -132,7 +136,11 @@ func levelType(name string) key.Key {
 		name = "large_biomes"
 	}
 	if !strings.Contains(name, ":") {
-		return key.MC(name)
+		name = "minecraft:" + name
+	}
+	if !identifier.MatchString(name) {
+		s.warnf("level-type %q is not the name of a world type, so %s is used", name, usual)
+		name = usual
 	}
 	return key.Key(name)
 }
@@ -155,7 +163,7 @@ func parseSeed(word string) *int64 {
 }
 
 func (s *settings) resourcePack() *out.Pack {
-	url, sha1, id := s.text("resource-pack", ""), s.text("resource-pack-sha1", ""), s.text("resource-pack-id", "")
+	url, sha1, id := s.word("resource-pack", ""), s.word("resource-pack-sha1", ""), s.word("resource-pack-id", "")
 	prompt := s.component("resource-pack-prompt")
 	required := s.flag("require-resource-pack", false)
 	if url == "" {

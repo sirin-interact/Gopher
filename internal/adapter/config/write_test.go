@@ -176,3 +176,37 @@ func TestEULA(t *testing.T) {
 		}
 	}
 }
+
+func TestCreatedFilesKeepAllowNether(t *testing.T) {
+	dir := folder(t, files{"server.properties": "allow-nether=false\n"})
+	if first, _ := complete(t, dir, newest); first.Nether {
+		t.Error("allow-nether is ignored")
+	}
+	if second, _ := complete(t, dir, newest); second.Nether {
+		t.Error("the created file turned the nether on")
+	}
+}
+
+func TestAddedSettingsDoNotJoinTheLastLine(t *testing.T) {
+	for _, last := range []string{"motd=Hi\\", "motd=Hi\\\n", "motd=Hi\\\r\n", "motd=Hi", "motd=Hi\n#\\", "motd=Hi\\\\"} {
+		dir := folder(t, files{"server.properties": last})
+		before, _ := complete(t, dir, newest)
+		after, _ := complete(t, dir, newest)
+		if before.MOTD != after.MOTD || !reflect.DeepEqual(seen(t, after), seen(t, before)) {
+			t.Errorf("%q: the message was %q and is %q", last, before.MOTD.Value, after.MOTD.Value)
+		}
+	}
+}
+
+func TestCompleteReadOnlyPropertiesAreFine(t *testing.T) {
+	dir := t.TempDir()
+	c, _ := complete(t, dir, newest)
+	path := filepath.Join(dir, "server.properties")
+	if err := os.Chmod(path, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(path, 0o644) })
+	if err := c.WriteMissing(); err != nil {
+		t.Errorf("nothing is missing, but: %v", err)
+	}
+}

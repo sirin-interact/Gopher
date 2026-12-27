@@ -3,10 +3,10 @@ package config
 import (
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,7 +23,13 @@ func (c *Config) WriteMissing() error {
 		world := settings{warnf: c.opt.Log.Warnf}
 		world.world(c.Properties)
 		if !c.hasGlobal {
-			err = errors.Join(err, c.create(c.paperFile("paper-global.yml"), globalVersion, c.global.known))
+			known := slices.Clone(c.global.known)
+			for i := range known {
+				if known[i].key == "misc.enable-nether" { // the new file hides allow-nether of server.properties
+					known[i].value = c.Nether
+				}
+			}
+			err = errors.Join(err, c.create(c.paperFile("paper-global.yml"), globalVersion, known))
 		}
 		err = errors.Join(err, c.create(c.paperFile("paper-world-defaults.yml"), worldVersion, world.known))
 	}
@@ -32,12 +38,10 @@ func (c *Config) WriteMissing() error {
 
 func (c *Config) appendProperties() error {
 	path := c.path(c.opt.PropertiesFile)
-	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0o644)
-	if err != nil {
-		return fmt.Errorf("config: add missing settings: %w", err)
+	old, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return createFile(path, string(c.missingProperties(nil)))
 	}
-	defer f.Close()
-	old, err := io.ReadAll(f)
 	if err != nil {
 		return fmt.Errorf("config: add missing settings: %w", err)
 	}
@@ -45,10 +49,12 @@ func (c *Config) appendProperties() error {
 	if len(missing) == 0 {
 		return nil
 	}
-	if _, err := f.Write(missing); err != nil {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
 		return fmt.Errorf("config: add missing settings: %w", err)
 	}
-	if err := f.Sync(); err != nil {
+	_, err = f.Write(missing)
+	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
 		return fmt.Errorf("config: add missing settings: %w", err)
 	}
 	return nil
@@ -69,10 +75,17 @@ func (c *Config) missingProperties(old []byte) []byte {
 			b = append(appendProperty(b, s.key, fmt.Sprint(s.value)), end...)
 		}
 	}
-	if len(b) > 0 && len(old) > 0 && old[len(old)-1] != '\n' {
-		b = append([]byte(end), b...)
+	if len(b) == 0 || len(old) == 0 {
+		return b
 	}
-	return b
+	before := ""
+	if old[len(old)-1] != '\n' {
+		before = end
+	}
+	if openEnded(strings.TrimRight(string(old), "\r\n")) {
+		before += end
+	}
+	return append([]byte(before), b...)
 }
 
 func (c *Config) create(name string, version int, known []setting) error {
@@ -105,17 +118,22 @@ func put(root map[string]any, path []string, value any) {
 	root[path[len(path)-1]] = value
 }
 
-// createFile leaves an existing file alone.
+// createFile leaves an existing file alone and never leaves a part of a new one.
 func createFile(path, content string) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if errors.Is(err, fs.ErrExist) {
+	if _, err := os.Lstat(path); err == nil {
 		return nil
 	}
+	temporary := path + ".tmp"
+	f, err := os.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
 	if err != nil {
 		return fmt.Errorf("config: %w", err)
 	}
 	_, err = f.WriteString(content)
-	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
+	if err = errors.Join(err, f.Sync(), f.Close()); err == nil {
+		err = os.Rename(temporary, path)
+	}
+	if err != nil {
+		_ = os.Remove(temporary)
 		return fmt.Errorf("config: %w", err)
 	}
 	return nil
@@ -137,5 +155,5 @@ func EULA(dir string) (bool, error) {
 
 func agreed(data []byte) bool {
 	v := child(parseProperties(data), "eula")
-	return v != nil && strings.EqualFold(v.Value, "true")
+	return v != nil && strings.EqualFold(strings.TrimSpace(v.Value), "true")
 }

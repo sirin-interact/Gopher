@@ -11,6 +11,7 @@ func (c *Config) loadCommands() error {
 	if err != nil {
 		return err
 	}
+	c.reportUnsupported(c.opt.CommandsFile, "", root, unsupported.commands)
 	c.Aliases = map[string][]string{}
 	entries(child(root, "aliases"), func(name string, n *yaml.Node) {
 		if commands := words(n); len(commands) > 0 {
@@ -82,7 +83,7 @@ func (c *Config) permissions(out []Permission, n *yaml.Node, inherited Default, 
 		if v := child(n, "default"); v != nil {
 			known := false
 			if p.Default, known = defaults[strings.ToLower(v.Value)]; !known {
-				c.opt.Log.Warnf("%s: %s: %q is not a default, so only operators have this permission", c.PermissionsFile, name, v.Value)
+				c.warnf("%s: %s: %q is not a default, so only operators have this permission", c.PermissionsFile, name, v.Value)
 			}
 		}
 		children := child(n, "children")

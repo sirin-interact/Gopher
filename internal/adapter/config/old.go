@@ -94,20 +94,32 @@ func adaptOld(key, value string) (string, bool) {
 		n, err := strconv.Atoi(value)
 		return strconv.FormatBool(n >= 0), err == nil
 	}
-	return value, value != oldMessages[key]
+	usual, known := oldMessages[key]
+	return value, !known || value != usual
+}
+
+// intervals skips negative times between spawns, which stand for the usual ones.
+func intervals(key, value string) (string, bool) {
+	return value, !strings.HasSuffix(key, "-spawns") || !strings.HasPrefix(value, "-")
 }
 
 func spigotWorld(file string, worlds *yaml.Node, name string) layer {
 	return layer{file: file, root: child(worlds, name), keys: spigotWorlds, prefix: "world-settings." + name + "."}
 }
 
-// inherits skips the values with which older versions of the world files referred to bukkit.yml.
-func inherits(key, value string) (string, bool) {
-	if key != "chunks.auto-save-interval" && !strings.HasPrefix(key, "entities.spawning.spawn-limits.") &&
-		!strings.HasPrefix(key, "entities.spawning.ticks-per-spawn.") {
+// paperWorld skips the values with which older versions of the file referred to bukkit.yml.
+func paperWorld(file string, root *yaml.Node) layer {
+	old := versionOf(root) < worldVersion
+	return layer{file: file, root: root, adapt: func(key, value string) (string, bool) {
+		negative := strings.HasPrefix(value, "-")
+		switch {
+		case strings.HasPrefix(key, "entities.spawning.ticks-per-spawn."):
+			return value, value != byGame && !negative
+		case key == "chunks.auto-save-interval", strings.HasPrefix(key, "entities.spawning.spawn-limits."):
+			return value, value != byGame && !(negative && old)
+		}
 		return value, true
-	}
-	return value, value != byGame && !strings.HasPrefix(value, "-")
+	}}
 }
 
 // Generator names the plugins that generate a world, in the form "plugin" or "plugin:settings".

@@ -13,13 +13,14 @@ import (
 var unsupportedFiles embed.FS
 
 // unsupported holds the settings without effect and their defaults. What has no meaning in Gopher is not listed and passes silently.
-var unsupported = struct{ properties, global, world, bukkit, spigot, spigotWorld *yaml.Node }{
+var unsupported = struct{ properties, global, world, bukkit, spigot, spigotWorld, commands *yaml.Node }{
 	properties:  table("properties"),
 	global:      table("global"),
 	world:       table("world"),
 	bukkit:      table("bukkit"),
 	spigot:      table("spigot"),
 	spigotWorld: table("spigot-world"),
+	commands:    table("commands"),
 }
 
 // whole marks a mapping whose names are free, so that it is compared as one value.
@@ -39,7 +40,7 @@ func table(name string) *yaml.Node {
 
 func (c *Config) reportUnsupported(file, prefix string, root, table *yaml.Node) {
 	if changed := appendChanged(nil, prefix, root, table); len(changed) > 0 {
-		c.opt.Log.Warnf("%s: these changed settings have no effect yet: %s", file, strings.Join(changed, ", "))
+		c.warnf("%s: these changed settings have no effect yet: %s", file, strings.Join(changed, ", "))
 	}
 }
 

@@ -51,8 +51,8 @@ type Hunger struct {
 
 // Spawning is keyed by mob category, such as "monster".
 type Spawning struct {
-	Limits    map[string]int // mobs per player, negative for no spawning
-	Ticks     map[string]int // between attempts
+	Limits    map[string]int // mobs per player
+	Ticks     map[string]int // between attempts, 0 for never
 	Despawn   map[string]DespawnRange
 	PerPlayer bool
 	Range     int // chunks around a player

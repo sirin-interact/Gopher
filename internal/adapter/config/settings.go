@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"slices"
@@ -102,7 +103,7 @@ func read[T any](s *settings, key string, fallback T, written any, parse func(va
 
 func (s *settings) flag(key string, fallback bool) bool {
 	return read(s, key, fallback, fallback, func(v value) (bool, error) {
-		word := strings.ToLower(v.Value)
+		word := strings.ToLower(strings.TrimSpace(v.Value))
 		switch {
 		case v.Kind != yaml.ScalarNode:
 		case word == "true", !v.in.flat && (word == "yes" || word == "on"):
@@ -153,6 +154,11 @@ func (s *settings) text(key, fallback string) string {
 	return read(s, key, fallback, fallback, value.text)
 }
 
+// word reads a text in which spaces around it are a mistake.
+func (s *settings) word(key, fallback string) string {
+	return cmp.Or(strings.TrimSpace(s.text(key, fallback)), fallback)
+}
+
 // free reads a text that may be empty.
 func (s *settings) free(key, fallback string) string {
 	s.known = append(s.known, setting{key, fallback})
@@ -165,7 +171,7 @@ func (s *settings) free(key, fallback string) string {
 // choice reads one of the words or its position among them.
 func (s *settings) choice(key string, fallback int, words ...string) int {
 	return read(s, key, fallback, words[fallback], func(v value) (int, error) {
-		if i := slices.IndexFunc(words, func(w string) bool { return strings.EqualFold(w, v.Value) }); i >= 0 {
+		if i := slices.IndexFunc(words, func(w string) bool { return strings.EqualFold(w, strings.TrimSpace(v.Value)) }); i >= 0 {
 			return i, nil
 		}
 		if n, err := v.number(); err == nil && n >= 0 && n < len(words) {
@@ -190,7 +196,7 @@ func (s *settings) list(key string, fallback ...string) []string {
 	})
 }
 
-// message reads a styled text. A version replaces the mark that the file has for it.
+// message reads a styled text, which may be empty. A version replaces the mark that the file has for it.
 func (s *settings) message(key, fallback, version string) text.Text {
 	parse := func(source string, m markup) text.Text {
 		if version != "" {
@@ -201,6 +207,10 @@ func (s *settings) message(key, fallback, version string) text.Text {
 			s.warnf("%s is shown without %s, which is not supported yet", key, strings.Join(lost, ", "))
 		}
 		return t
+	}
+	if v, ok := s.find(key); ok && v.Kind == yaml.ScalarNode && v.Value == "" {
+		s.known = append(s.known, setting{key, fallback})
+		return text.Plain("")
 	}
 	return read(s, key, parse(fallback, miniMessage), fallback, func(v value) (text.Text, error) {
 		source, err := v.text()

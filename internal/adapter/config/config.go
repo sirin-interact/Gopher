@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
@@ -56,6 +57,7 @@ type Config struct {
 	perWorld   *yaml.Node // world-settings of a spigot.yml that is still in use
 	hasGlobal  bool
 	hasOld     bool
+	warned     sync.Map // what was said about settings that several worlds share
 }
 
 // Load reads all files and writes none.
@@ -80,6 +82,14 @@ func load(o Options, read func(path string) ([]byte, error)) (*Config, error) {
 	return c, c.loadCommands()
 }
 
+// warnf says everything once.
+func (c *Config) warnf(format string, args ...any) {
+	line := fmt.Sprintf(format, args...)
+	if _, said := c.warned.LoadOrStore(line, true); !said {
+		c.opt.Log.Warnf("%s", line)
+	}
+}
+
 func (c *Config) path(name string) string {
 	if filepath.IsAbs(name) {
 		return name
@@ -98,7 +108,7 @@ func (c *Config) yaml(name string) (*yaml.Node, error) {
 	}
 	root, err := parseYAML(data)
 	if err != nil && !utf8.Valid(data) {
-		c.opt.Log.Warnf("%s is not saved as UTF-8, so its special letters are lost", name)
+		c.warnf("%s is not saved as UTF-8, so its special letters are lost", name)
 		root, err = parseYAML(bytes.ToValidUTF8(data, []byte("\ufffd")))
 	}
 	if err != nil {
@@ -112,13 +122,16 @@ func (c *Config) loadProperties() error {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("config: %w", err)
 	}
+	if !utf8.Valid(data) {
+		c.warnf("%s is not saved as UTF-8 and is read as ISO 8859-1, which only suits western languages", c.opt.PropertiesFile)
+	}
 	file := layer{file: c.opt.PropertiesFile, root: parseProperties(data), flat: true}
-	c.properties = settings{layers: []layer{file, {file: "command line", root: mapping(c.opt.Properties), flat: true}}, warnf: c.opt.Log.Warnf}
+	c.properties = settings{layers: []layer{file, {file: "command line", root: mapping(c.opt.Properties), flat: true}}, warnf: c.warnf}
 	c.Properties = c.properties.server(c.opt.Version)
 	c.reportUnsupported(file.file, "", file.root, unsupported.properties)
 	c.reportRemoved(file.root)
 	if child(file.root, "white-list") == nil && c.Whitelist {
-		c.opt.Log.Warnf("%s does not say whether the whitelist is on. Minecraft %s then turns it on, so only listed players can join. "+
+		c.warnf("%s does not say whether the whitelist is on. Minecraft %s then turns it on, so only listed players can join. "+
 			"Set white-list=false to let everybody in", file.file, c.opt.Version)
 	}
 	return nil
@@ -140,7 +153,7 @@ func (c *Config) reportRemoved(root *yaml.Node) {
 		{"enable-command-block", "false", "command_blocks_work"},
 	} {
 		if v := child(root, r.key); v != nil && !strings.EqualFold(v.Value, r.was) {
-			c.opt.Log.Warnf("%s: %s=%s has no effect any more, on Paper neither. Use the game rule: gamerule %s %s",
+			c.warnf("%s: %s=%s has no effect any more, on Paper neither. Use the game rule: gamerule %s %s",
 				c.opt.PropertiesFile, r.key, v.Value, r.rule, v.Value)
 		}
 	}
@@ -189,7 +202,7 @@ func (c *Config) loadPaper() error {
 		given["proxies.velocity.secret"] = secret
 	}
 	layers = append(layers, layer{file: "command line", root: mapping(given), flat: true})
-	c.global = settings{layers: layers, warnf: c.opt.Log.Warnf}
+	c.global = settings{layers: layers, warnf: c.warnf}
 	c.Global = c.global.global(c.opt.Version)
 	c.Generators = generators(child(bukkit, "worlds"), child(global, "world-generators"))
 	if c.Velocity.Enabled && c.Velocity.Secret == "" {
@@ -203,9 +216,9 @@ func (c *Config) loadPaper() error {
 
 	c.perWorld = child(spigot, "world-settings")
 	c.worlds = []layer{
-		{file: c.opt.BukkitFile, root: bukkit, keys: bukkitWorld},
+		{file: c.opt.BukkitFile, root: bukkit, keys: bukkitWorld, adapt: intervals},
 		spigotWorld(c.opt.SpigotFile, c.perWorld, "default"),
-		{file: worldFile, root: worlds, adapt: inherits},
+		paperWorld(worldFile, worlds),
 	}
 	c.reportUnsupported(globalFile, "", global, unsupported.global)
 	c.reportUnsupported(worldFile, "", worlds, unsupported.world)
@@ -235,20 +248,19 @@ func versionOf(root *yaml.Node) int {
 
 // World returns the settings of one world. files are the places of its paper-world.yml, the first one that exists is used.
 func (c *Config) World(name string, files ...string) (World, error) {
-	layers := slices.Clone(c.worlds)
+	layers := append(slices.Clone(c.worlds), spigotWorld(c.opt.SpigotFile, c.perWorld, name))
 	for _, file := range files {
 		root, err := c.yaml(file)
 		if err != nil {
 			return World{}, err
 		}
 		if root != nil {
-			layers = append(layers, layer{file: file, root: root, adapt: inherits})
+			layers = append(layers, paperWorld(file, root))
 			c.reportUnsupported(file, "", root, unsupported.world)
 			break
 		}
 	}
-	layers = append(layers, spigotWorld(c.opt.SpigotFile, c.perWorld, name))
-	s := settings{layers: layers, warnf: c.opt.Log.Warnf}
+	s := settings{layers: layers, warnf: c.warnf}
 	return s.world(c.Properties), nil
 }
 

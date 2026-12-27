@@ -24,7 +24,7 @@ func parseProperties(data []byte) *yaml.Node {
 			continue
 		}
 		key, value := splitProperty(line)
-		root.Content = append(root.Content, scalar(unescape(key)), scalar(strings.TrimRight(unescape(value), " \t\f")))
+		root.Content = append(root.Content, scalar(unescape(key)), scalar(unescape(value)))
 	}
 	return root
 }

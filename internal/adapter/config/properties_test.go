@@ -12,7 +12,7 @@ func TestPropertiesFormat(t *testing.T) {
 		"\ufeffa=b":             "a|b",
 		"a:b":                   "a|b",
 		"a b":                   "a|b",
-		"  a  =  b c  ":         "a|b c",
+		"  a  =  b c  ":         "a|b c  ",
 		"a==b":                  "a|=b",
 		"a":                     "a|",
 		"a=":                    "a|",
