@@ -175,8 +175,10 @@ func (h *Host) Dump() {
 
 // Err returns why the host was lost, or nil. Any goroutine may call it.
 func (h *Host) Err() error {
-	if s := h.current.Load(); s != nil && s.err() != errStopped {
-		return s.err()
+	if s := h.current.Load(); s != nil {
+		if err := s.err(); err != errStopped {
+			return err
+		}
 	}
 	return nil
 }
