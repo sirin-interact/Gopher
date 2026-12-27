@@ -135,9 +135,10 @@ func (r *Reader) rawString() []byte {
 	return r.take(int(binary.BigEndian.Uint16(b)))
 }
 
-func (r *Reader) String() string { return r.text(r.rawString()) }
+func (r *Reader) String() string { return r.Text(r.rawString()) }
 
-func (r *Reader) text(b []byte) string {
+// Text decodes modified UTF-8, such as the names NextKey returns.
+func (r *Reader) Text(b []byte) string {
 	s, err := decodeMUTF8(b)
 	if err != nil {
 		r.fail(err)
@@ -157,6 +158,22 @@ func (r *Reader) Next() (Kind, string) {
 	}
 	return k, name
 }
+
+// NextKey is Next without a copy of the name, which stays in modified UTF-8.
+func (r *Reader) NextKey() (Kind, []byte) {
+	k := r.kind()
+	if k == End {
+		return End, nil
+	}
+	name := r.rawString()
+	if r.err != nil {
+		return End, nil
+	}
+	return k, name
+}
+
+// StringBytes returns a view of a string in modified UTF-8.
+func (r *Reader) StringBytes() []byte { return r.rawString() }
 
 func (r *Reader) kind() Kind {
 	k := Kind(r.Byte())
@@ -274,7 +291,7 @@ func (r *Reader) value(k Kind, depth int) any {
 	case String:
 		b := r.rawString()
 		r.count(stringSize + 2*units(b))
-		return r.text(b)
+		return r.Text(b)
 	case IntArray:
 		v := r.IntArray()
 		r.count(arraySize + 4*len(v))
@@ -305,7 +322,7 @@ func (r *Reader) value(k Kind, depth int) any {
 			}
 			b := r.rawString()
 			r.count(entrySize + 2*units(b))
-			name := r.text(b)
+			name := r.Text(b)
 			v := r.value(ek, depth+1)
 			if r.err != nil {
 				return c

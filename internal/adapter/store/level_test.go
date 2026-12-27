@@ -1,0 +1,469 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+var background = context.Background()
+
+func must(tb testing.TB, err error) {
+	tb.Helper()
+	if err != nil {
+		tb.Fatal(err)
+	}
+}
+
+func snbt(tb testing.TB, text string) *nbt.Compound {
+	tb.Helper()
+	v, err := nbt.Parse(text)
+	must(tb, err)
+	return v.(*nbt.Compound)
+}
+
+func testData(tb testing.TB, version int32) *registry.Data {
+	kinds := &registry.Registry{ByKey: map[key.Key]registry.ID{}}
+	for i, text := range []string{
+		`{min_y:-64,height:384,has_skylight:1b,coordinate_scale:1.0d}`,
+		`{min_y:0,height:256,has_skylight:0b,coordinate_scale:8.0d}`,
+		`{min_y:0,height:256,has_skylight:1b,coordinate_scale:1.0d}`,
+	} {
+		k := []key.Key{overworld, nether, end}[i]
+		kinds.Keys, kinds.Values, kinds.ByKey[k] = append(kinds.Keys, k), append(kinds.Values, snbt(tb, text)), registry.ID(i)
+	}
+	return &registry.Data{
+		Version: registry.Version{Name: "test", Data: version},
+		Reg:     map[key.Key]*registry.Registry{"minecraft:dimension_type": kinds},
+	}
+}
+
+func openLevel(tb testing.TB, o Options) (*Level, *port.LevelInfo) {
+	tb.Helper()
+	l := NewLevel(o)
+	info, err := l.Open(background)
+	must(tb, err)
+	tb.Cleanup(func() { _ = l.Close() })
+	return l, info
+}
+
+func filesBelow(tb testing.TB, dir string) (out []string) {
+	tb.Helper()
+	must(tb, filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			rel, _ := filepath.Rel(dir, p)
+			out = append(out, filepath.ToSlash(rel))
+		}
+		return err
+	}))
+	return out
+}
+
+func TestNewWorldsHaveTheLayoutOfPaper(t *testing.T) {
+	want := map[int32]string{
+		4671: `
+			world/level.dat world/session.lock world/uid.dat
+			world_nether/DIM-1/data/raids.dat world_nether/level.dat world_nether/session.lock world_nether/uid.dat
+			world_the_end/DIM1/data/raids_end.dat world_the_end/level.dat world_the_end/session.lock world_the_end/uid.dat`,
+		5141: `
+			world/dimensions/minecraft/overworld/data/minecraft/world_gen_settings.dat
+			world/dimensions/minecraft/overworld/data/paper/level_overrides.dat world/dimensions/minecraft/overworld/data/paper/metadata.dat
+			world/dimensions/minecraft/the_end/data/minecraft/raids.dat world/dimensions/minecraft/the_end/data/minecraft/world_gen_settings.dat
+			world/dimensions/minecraft/the_end/data/paper/level_overrides.dat world/dimensions/minecraft/the_end/data/paper/metadata.dat
+			world/dimensions/minecraft/the_nether/data/minecraft/raids.dat world/dimensions/minecraft/the_nether/data/minecraft/world_gen_settings.dat
+			world/dimensions/minecraft/the_nether/data/paper/level_overrides.dat world/dimensions/minecraft/the_nether/data/paper/metadata.dat
+			world/level.dat world/session.lock`,
+	}
+	for version, files := range want {
+		dir := t.TempDir()
+		o := Options{Dir: filepath.Join(dir, "world"), Data: testData(t, version), New: &NewWorld{Seed: -7, Difficulty: 3, Hardcore: true, Structures: true}}
+		l, info := openLevel(t, o)
+		if info.Name != "world" || info.Seed != -7 || info.Difficulty != 3 || !info.Hardcore || len(info.Dimensions) != 3 || len(info.WorldIDs) != 3 {
+			t.Errorf("version %d: %+v", version, info)
+		}
+		if done, _ := info.Raw.Bool("initialized"); done {
+			t.Errorf("version %d: the spawn of a new world counts as chosen", version)
+		}
+		if d := info.Dimensions[1]; d.Key != nether || d.MinY != 0 || d.Sections != 16 || d.SkyLight || d.Coord != 8 {
+			t.Errorf("version %d: nether is %+v", version, d)
+		}
+		for _, d := range info.Dimensions[1:] {
+			must(t, l.PutSaved(d, "minecraft:raids", snbt(t, `{next_id:1}`)))
+		}
+		if got := filesBelow(t, dir); !slices.Equal(got, strings.Fields(files)) {
+			t.Errorf("version %d has the files\n%s", version, strings.Join(got, "\n"))
+		}
+		ids := info.WorldIDs
+		must(t, l.Close())
+		o.New = nil
+		if _, info = openLevel(t, o); !maps.Equal(info.WorldIDs, ids) {
+			t.Errorf("version %d: ids changed", version)
+		}
+	}
+}
+
+func TestLevelKeepsChanges(t *testing.T) {
+	saved := map[key.Key]string{
+		"minecraft:game_rules":            `{"minecraft:pvp":0b,"minecraft:random_tick_speed":9}`,
+		"minecraft:weather":               `{clear_weather_time:1,rain_time:2,raining:1b,thunder_time:3,thundering:0b}`,
+		"minecraft:world_clocks":          `{"minecraft:overworld":{total_ticks:77L}}`,
+		"minecraft:scheduled_events":      `{events:[{id:"a",trigger_time:5L,callback:{type:"minecraft:function",id:"x:y"}}]}`,
+		"minecraft:wandering_trader":      `{spawn_chance:25,spawn_delay:24000}`,
+		"minecraft:custom_boss_events":    `{"a:b":{Name:"boss",Max:5}}`,
+		"minecraft:ender_dragon_fight":    `{dragon_killed:1b,gateways:[1,2],exit_portal_location:[I;0,60,0]}`,
+		"minecraft:scoreboard":            `{Objectives:[]}`,
+		"minecraft:maps/last_id":          `{map:4}`,
+		"minecraft:maps/4":                `{scale:1b}`,
+		"minecraft:chunk_tickets":         `{tickets:[]}`,
+		"paper:persistent_data_container": `{"plugin:key":[1,2]}`,
+		"datapack:command_storage":        `{contents:{a:{b:1}}}`,
+	}
+	for _, version := range []int32{4671, 4790, 4903, 5023, 5141} {
+		o := Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, version), New: &NewWorld{Seed: 5}}
+		l, info := openLevel(t, o)
+		end := info.Dimensions[2]
+		for name, text := range saved {
+			if got, err := l.Saved(end, name); err != nil || got != nil && !(version < newFolders && name == clocks) {
+				t.Errorf("version %d: %s is %v, %v before the first save", version, name, got, err)
+			}
+			must(t, l.PutSaved(end, name, snbt(t, text)))
+		}
+		info.GameTime, info.Spawn, info.SpawnRot, info.Difficulty = 1234, geom.BlockPos{X: 1, Y: -2, Z: 3}, geom.Rot{Yaw: 90, Pitch: -10}, 1
+		info.Raw.PutBool("initialized", true).Put("plugin", "kept")
+		must(t, l.Save(info))
+		must(t, l.Close())
+		if err := l.Save(info); !errors.Is(err, ErrClosed) {
+			t.Errorf("saving after Close: %v", err)
+		}
+
+		l, again := openLevel(t, o)
+		if again.GameTime != 1234 || again.Spawn != info.Spawn || again.SpawnRot != info.SpawnRot || again.Difficulty != 1 || again.Seed != 5 {
+			t.Errorf("version %d: %+v", version, again)
+		}
+		if v, _ := again.Raw.String("plugin"); v != "kept" {
+			t.Errorf("version %d: unknown data is lost", version)
+		}
+		if v, _ := again.Raw.Bool("initialized"); !v {
+			t.Errorf("version %d: the spawn counts as not chosen", version)
+		}
+		for name, text := range saved {
+			got, err := l.Saved(end, name)
+			if err != nil || !nbt.Equal(got, snbt(t, text)) {
+				t.Errorf("version %d: %s is %s, %v", version, name, nbt.Format(got), err)
+			}
+			other, err := l.Saved(nil, name)
+			if err != nil || (other != nil) != shared(name) && !(version < newFolders && name == clocks) {
+				t.Errorf("version %d: the overworld has %s for %s, %v", version, nbt.Format(other), name, err)
+			}
+		}
+		if version >= newFolders {
+			own, err := l.Saved(end, overrides)
+			if time, _ := own.Int64("game_time"); err != nil || time != 1234 {
+				t.Errorf("version %d: game time of the end is %d, %v", version, time, err)
+			}
+		}
+	}
+}
+
+func TestVanillaLayoutIsKept(t *testing.T) {
+	for _, version := range []int32{4671, 5141} {
+		dir := filepath.Join(t.TempDir(), "world")
+		settings := nbt.NewCompound().Put("seed", int64(3)).Put("dimensions", normalTerrain())
+		data := nbt.NewCompound().Put("DataVersion", version).Put("Time", int64(8))
+		data.Put("difficulty_settings", snbt(t, `{difficulty:"hard",hardcore:0b,locked:1b}`)).Put("Difficulty", int8(3))
+		if version < newFolders {
+			intoLevel(data, genSettings, settings)
+			must(t, os.MkdirAll(filepath.Join(dir, "DIM-1"), 0o755))
+		} else {
+			must(t, writeNBT(dataPath(dir, genSettings), "", nbt.NewCompound().Put("data", settings)))
+		}
+		must(t, writeNBT(levelFile(dir), "", nbt.NewCompound().Put("Data", data)))
+		l, info := openLevel(t, Options{Dir: dir, Data: testData(t, version)})
+		if info.Difficulty != 3 || info.GameTime != 8 || info.Seed != 3 {
+			t.Errorf("version %d: %+v", version, info)
+		}
+		must(t, l.PutSaved(info.Dimensions[1], "minecraft:weather", snbt(t, `{rain_time:4}`)))
+		must(t, l.PutSaved(info.Dimensions[1], "minecraft:raids", snbt(t, `{}`)))
+		must(t, l.Save(info))
+		weather, err := l.Saved(nil, "minecraft:weather")
+		if n, _ := weather.Int32("rain_time"); err != nil || n != 4 {
+			t.Errorf("version %d: weather is %s, %v", version, nbt.Format(weather), err)
+		}
+		if other, _ := filepath.Glob(dir + "_*"); len(other) > 0 {
+			t.Errorf("version %d: new folders %v", version, other)
+		}
+		for _, name := range filesBelow(t, dir) {
+			if strings.Contains(name, "level_overrides") {
+				t.Errorf("version %d: %s", version, name)
+			}
+		}
+		must(t, l.Close())
+		if again := findLayout(dir, version); again.paper {
+			t.Errorf("version %d turned into the layout of Paper", version)
+		}
+	}
+}
+
+func TestOldWorldOfPaperInThreeFolders(t *testing.T) {
+	dir := t.TempDir()
+	o := Options{Dir: filepath.Join(dir, "survival"), Data: testData(t, 4671), New: &NewWorld{}}
+	l, info := openLevel(t, o)
+	for dim, want := range map[key.Key]string{overworld: "survival", nether: "survival_nether/DIM-1", end: "survival_the_end/DIM1", "my:big/world": "survival_my_big_world/dimensions/my/big/world"} {
+		if got, _ := filepath.Rel(dir, l.Folder(dim)); filepath.ToSlash(got) != want {
+			t.Errorf("%s is in %s, want %s", dim, got, want)
+		}
+	}
+	must(t, l.PutSaved(info.Dimensions[1], "minecraft:weather", snbt(t, `{raining:1b}`)))
+	if w, _ := l.Saved(nil, "minecraft:weather"); w != nil {
+		t.Errorf("rain in the nether changed the overworld to %s", nbt.Format(w))
+	}
+	id := [16]byte{1, 2, 3}
+	must(t, l.Close())
+	must(t, os.WriteFile(filepath.Join(dir, "survival_nether", "uid.dat"), id[:], 0o644))
+	if _, info = openLevel(t, o); info.WorldIDs[nether] != id {
+		t.Errorf("id of the nether is %x", info.WorldIDs[nether])
+	}
+}
+
+func TestIDOfAnUpgradedWorld(t *testing.T) {
+	o := Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, 5141), New: &NewWorld{}}
+	l, _ := openLevel(t, o)
+	must(t, l.Close())
+	must(t, os.Remove(dataPath(l.Folder(overworld), metadata)))
+	id := [16]byte{0xF0, 2, 3, 15: 0xFF}
+	must(t, os.WriteFile(filepath.Join(o.Dir, "uid.dat"), id[:], 0o644))
+	for range 2 {
+		l, info := openLevel(t, o)
+		if info.WorldIDs[overworld] != id {
+			t.Errorf("id is %x", info.WorldIDs[overworld])
+		}
+		if data, _ := l.Saved(nil, metadata); !nbt.Equal(data, nbt.NewCompound().Put("uuid", wordsOf(id))) {
+			t.Errorf("metadata is %s", nbt.Format(data))
+		}
+		must(t, l.Close())
+		_ = os.Remove(filepath.Join(o.Dir, "uid.dat"))
+	}
+}
+
+func TestWorldsThatCannotBeOpened(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "world")
+	o := Options{Dir: dir, Data: testData(t, 5141)}
+	if _, err := NewLevel(o).Open(background); !errors.Is(err, fs.ErrNotExist) || exists(dir) {
+		t.Errorf("a missing world: %v", err)
+	}
+	o.New = &NewWorld{}
+	l, _ := openLevel(t, o)
+	if _, err := l.Open(background); err == nil {
+		t.Error("opened twice")
+	}
+	if _, err := NewLevel(o).Open(background); !errors.Is(err, ErrLocked) {
+		t.Errorf("a world in use: %v", err)
+	}
+	must(t, l.Close())
+	for _, version := range []int32{5023, 6000} {
+		_, err := NewLevel(Options{Dir: dir, Data: testData(t, version)}).Open(background)
+		if v := new(VersionError); !errors.As(err, &v) || v.Have != 5141 || v.Want != version || v.Older() != (version == 6000) || !strings.Contains(v.Error(), "test") {
+			t.Errorf("a world of version 5141 on %d: %v", version, err)
+		}
+	}
+	name := dataPath(l.Folder(overworld), genSettings)
+	must(t, os.WriteFile(name, []byte("garbage"), 0o644))
+	if _, err := NewLevel(o).Open(background); !errors.Is(err, ErrCorrupted) {
+		t.Errorf("damaged settings: %v", err)
+	}
+	must(t, os.Remove(name))
+	if _, err := NewLevel(o).Open(background); err == nil {
+		t.Error("a world without a seed was opened")
+	}
+	lock, err := lockFolder(dir)
+	must(t, err)
+	_ = lock.Close()
+}
+
+func TestDamagedLevelFile(t *testing.T) {
+	o := Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, 5141), New: &NewWorld{Seed: 9}}
+	l, info := openLevel(t, o)
+	info.Raw.Put("mark", int32(1))
+	must(t, l.Save(info))
+	info.Raw.Put("mark", int32(2))
+	must(t, l.Save(info))
+	must(t, l.Close())
+	content, err := os.ReadFile(levelFile(o.Dir))
+	must(t, err)
+	broken := content[:len(content)/2]
+	for range 2 {
+		must(t, os.WriteFile(levelFile(o.Dir), broken, 0o644))
+		l, info = openLevel(t, o)
+		if mark, _ := info.Raw.Int32("mark"); mark != 1 {
+			t.Errorf("mark is %d", mark)
+		}
+		must(t, l.Close())
+	}
+	copies, _ := filepath.Glob(filepath.Join(o.Dir, "level_corrupted_*.dat"))
+	if len(copies) != 1 {
+		t.Fatalf("copies: %v", copies)
+	}
+	if kept, _ := os.ReadFile(copies[0]); string(kept) != string(broken) {
+		t.Error("the copy differs")
+	}
+	must(t, os.Remove(levelFile(o.Dir)))
+	if _, info = openLevel(t, o); info.Seed != 9 {
+		t.Error("a level without level.dat is not recognised")
+	}
+}
+
+func TestDamagedSavedDataIsCopied(t *testing.T) {
+	l, _ := openLevel(t, Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, 5141), New: &NewWorld{}})
+	name := dataPath(l.o.Dir, "minecraft:scoreboard")
+	must(t, os.MkdirAll(filepath.Dir(name), 0o755))
+	must(t, os.WriteFile(name, []byte{0x1F, 0x8B, 1}, 0o644))
+	for range 2 {
+		if _, err := l.Saved(nil, "minecraft:scoreboard"); !errors.Is(err, ErrCorrupted) {
+			t.Errorf("error is %v", err)
+		}
+	}
+	if copies, _ := filepath.Glob(filepath.Join(filepath.Dir(name), "scoreboard_corrupted_*.dat")); len(copies) != 1 {
+		t.Errorf("copies: %v", copies)
+	}
+}
+
+func TestMoreDimensions(t *testing.T) {
+	dims := normalTerrain()
+	dims.Put("my:cave", snbt(t, `{type:"minecraft:the_nether",generator:{type:"minecraft:flat"}}`))
+	o := Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, 5141), New: &NewWorld{Dimensions: dims}}
+	l, info := openLevel(t, o)
+	if d := info.Dimensions[3]; d.Key != "my:cave" || d.Type != 1 {
+		t.Errorf("fourth dimension is %+v", d)
+	}
+	id, err := l.WorldID("plugin:lobby")
+	if again, _ := l.WorldID("plugin:lobby"); err != nil || id == [16]byte{} || again != id {
+		t.Errorf("id of a new world is %x, then %x, %v", id, again, err)
+	}
+	players := l.Players(nil)
+	for dim, want := range map[string][16]byte{"plugin:lobby": id, "plugin:gone": {}} {
+		must(t, players.Save(background, id, snbt(t, `{WorldUUIDMost:1L,WorldUUIDLeast:2L}`).Put("Dimension", dim)))
+		data, err := players.Load(background, id)
+		must(t, err)
+		most, _ := data.Int64("WorldUUIDMost")
+		least, _ := data.Int64("WorldUUIDLeast")
+		if v, _ := data.String("Dimension"); v != dim || whole(most, least) != want {
+			t.Errorf("a player of %s is in %s, %x", dim, v, whole(most, least))
+		}
+	}
+	must(t, l.Close())
+	dims.Put("my:cave", snbt(t, `{type:"my:unknown"}`))
+	o.Dir += "2"
+	if _, err := NewLevel(o).Open(background); err == nil || !strings.Contains(err.Error(), "my:unknown") {
+		t.Errorf("a dimension of an unknown type: %v", err)
+	}
+}
+
+// TestReferenceLevels opens the worlds that Mojang's own classes saved. See the package anvil for GOPHER_REFERENCE.
+func TestReferenceLevels(t *testing.T) {
+	root := os.Getenv("GOPHER_REFERENCE")
+	if root == "" {
+		t.Skip("GOPHER_REFERENCE is not set")
+	}
+	for _, version := range []string{"1.21.11", "26.1.2", "26.2", "26.3", "26.4.1"} {
+		t.Run(version, func(t *testing.T) {
+			pack := filepath.Join(root, "packs", version)
+			data, err := versionpack.Load(versionpack.Options{Pack: pack + ".gvp", Bundle: pack + ".gvpd"})
+			must(t, err)
+			from, dir := filepath.Join(root, "world", version, "universe", "world"), filepath.Join(t.TempDir(), "world")
+			must(t, os.CopyFS(dir, os.DirFS(from)))
+			before := treesBelow(t, dir)
+			l, info := openLevel(t, Options{Dir: dir, Data: data})
+			if info.Seed != 1234 || info.GameTime != 40 || info.Difficulty != 2 || info.Hardcore || info.Spawn.Y < 60 || len(info.Dimensions) != 3 {
+				t.Errorf("%+v", info)
+			}
+			for i, want := range []world.Dimension{{Key: overworld, MinY: -64, Sections: 24, SkyLight: true}, {Key: nether, Sections: 16}, {Key: end, Sections: 16}} {
+				if d := info.Dimensions[i]; d.Key != want.Key || d.MinY != want.MinY || d.Sections != want.Sections || d.SkyLight != want.SkyLight && i < 2 {
+					t.Errorf("dimension %d is %+v", i, d)
+				}
+			}
+			rewriteSaved(t, l, info)
+			must(t, l.Save(info))
+			players := l.Players(nil)
+			id, _ := ParseUUID("00000000-0000-4000-8000-000000000001")
+			player, err := players.Load(background, id)
+			must(t, err)
+			if v, _ := player.String("Dimension"); v != "minecraft:overworld" {
+				t.Errorf("the player is in %q", v)
+			}
+			must(t, players.Save(background, id, player))
+			if names, err := players.Names(background); err != nil || len(names) != 1 {
+				t.Errorf("players are %v, %v", names, err)
+			}
+			must(t, l.Close())
+			after := treesBelow(t, dir)
+			for name, want := range before {
+				got := after[name]
+				if got == nil {
+					t.Errorf("%s is gone", name)
+					continue
+				}
+				got.Delete("WorldUUIDMost")
+				got.Delete("WorldUUIDLeast")
+				for _, tree := range []*nbt.Compound{got, want} {
+					if data, ok := tree.Compound("Data"); ok {
+						data.Delete("LastPlayed")
+					}
+				}
+				if !nbt.Equal(got, want) {
+					t.Errorf("%s is\n%s, was\n%s", name, nbt.Format(got), nbt.Format(want))
+				}
+			}
+		})
+	}
+}
+
+// rewriteSaved writes everything back that the names of this package reach.
+func rewriteSaved(t *testing.T, l *Level, info *port.LevelInfo) {
+	t.Helper()
+	found := 0
+	for _, d := range info.Dimensions {
+		for _, name := range []key.Key{
+			genSettings, clocks, "minecraft:game_rules", "minecraft:weather", "minecraft:scheduled_events", "minecraft:custom_boss_events",
+			"minecraft:scoreboard", "minecraft:random_sequences", "minecraft:stopwatches", "minecraft:chunk_tickets", "minecraft:world_border",
+			"minecraft:raids", "minecraft:ender_dragon_fight",
+		} {
+			data, err := l.Saved(d, name)
+			must(t, err)
+			if data != nil {
+				found++
+				must(t, l.PutSaved(d, name, data))
+			}
+		}
+	}
+	if found < 3*12+1 {
+		t.Errorf("only %d files of saved data", found)
+	}
+}
+
+func treesBelow(t *testing.T, dir string) map[string]*nbt.Compound {
+	t.Helper()
+	out := map[string]*nbt.Compound{}
+	for _, name := range filesBelow(t, dir) {
+		if !strings.HasSuffix(name, ".dat") || strings.Contains(name, "/paper/") || strings.HasSuffix(name, "uid.dat") {
+			continue
+		}
+		tree, err := readNBT(filepath.Join(dir, name))
+		must(t, err)
+		out[name] = tree
+	}
+	return out
+}
