@@ -76,10 +76,10 @@ func (e *enchanting) take(n int32) {
 	if !p.Creative() {
 		e.in.Take(1, price)
 	}
-	p.AddLevels(-min(price, p.Levels()))
-	p.SetEnchantSeed(int32(uint32(p.Rand().IntN(math.MaxUint32 + 1))))
 	e.in.Set(0, e.screen.book.Enchantments.Enchant(x, list))
 	e.ready = false
+	p.SetEnchantSeed(int32(uint32(p.Rand().IntN(math.MaxUint32 + 1))))
+	p.AddLevels(-min(price, p.Levels()))
 	e.window.used()
 }
 

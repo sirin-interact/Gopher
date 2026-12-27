@@ -148,22 +148,30 @@ func TestFilesGiveExactTypes(t *testing.T) {
 
 func TestMatches(t *testing.T) {
 	c := testCatalog(t)
+	h := item.NewHashes(c)
 	s := c.With(c.WithDamage(stack(c, "sword", 1), 5), c.Types.CustomName, "Blade")
 	hashes := map[registry.ID]int32{c.Types.Damage: 0x2672e6ef, c.Types.CustomName: -1613705431}
-	if !c.Matches(s, s.Item, 1, hashes, nil) || !c.Matches(item.Stack{}, 0, 0, nil, nil) {
+	if !h.Matches(s, s.Item, 1, hashes, nil) || !h.Matches(item.Stack{}, 0, 0, nil, nil) {
 		t.Error("a correct claim was refused")
 	}
-	if c.Matches(s, s.Item, 2, hashes, nil) || c.Matches(s, s.Item+1, 1, hashes, nil) || c.Matches(s, s.Item, 1, nil, nil) ||
-		c.Matches(s, s.Item, 1, map[registry.ID]int32{c.Types.Damage: 1, c.Types.CustomName: -1613705431}, nil) ||
-		c.Matches(item.Stack{}, s.Item, 1, nil, nil) || c.Matches(s, s.Item, 1, hashes, []registry.ID{1}) {
+	if h.Matches(s, s.Item, 2, hashes, nil) || h.Matches(s, s.Item+1, 1, hashes, nil) || h.Matches(s, s.Item, 1, nil, nil) ||
+		h.Matches(s, s.Item, 1, map[registry.ID]int32{c.Types.Damage: 1, c.Types.CustomName: -1613705431}, nil) ||
+		h.Matches(item.Stack{}, s.Item, 1, nil, nil) || h.Matches(s, s.Item, 1, hashes, []registry.ID{1}) {
 		t.Error("a wrong claim was accepted")
 	}
 	opaque := c.With(stack(c, "stone", 1), component(c, "creative_slot_lock"), item.Opaque{})
-	if c.Matches(opaque, opaque.Item, 1, map[registry.ID]int32{component(c, "creative_slot_lock"): 0}, nil) {
+	if h.Matches(opaque, opaque.Item, 1, map[registry.ID]int32{component(c, "creative_slot_lock"): 0}, nil) {
 		t.Error("a component without a hash was trusted")
 	}
-	if n := testing.AllocsPerRun(100, func() { c.Matches(s, s.Item, 1, hashes, nil) }); n != 0 {
+	if n := testing.AllocsPerRun(100, func() { h.Matches(s, s.Item, 1, hashes, nil) }); n != 0 {
 		t.Errorf("%v allocations", n)
+	}
+	for i := range int32(1000) {
+		x := c.WithDamage(stack(c, "sword", 1), i%200+1)
+		hash, _ := c.Hash(c.Types.Damage, i%200+1)
+		if claim := map[registry.ID]int32{c.Types.Damage: hash}; !h.Matches(x, x.Item, 1, claim, nil) || h.Matches(x, x.Item, 1, map[registry.ID]int32{c.Types.Damage: hash + 1}, nil) {
+			t.Fatalf("wrong answer for sword %d", i)
+		}
 	}
 }
 

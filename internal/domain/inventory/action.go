@@ -73,7 +73,7 @@ func (m *Menu) Describe(c Click) Action {
 			return DropOneOfSlot
 		}
 	case PickupAll:
-		if !m.Carried.Empty() && (have.Empty() || !takes) {
+		if !m.NoCollect && !m.Carried.Empty() && (have.Empty() || !takes) {
 			return CollectToCursor
 		}
 	}

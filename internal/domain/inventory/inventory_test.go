@@ -223,6 +223,13 @@ func TestBundleClicks(t *testing.T) {
 	b.expect(t, "put into the bundle in a slot", item.Stack{}, pearl(6), filled(pearl(10)))
 	b.Click(Click{Slot: 1, Button: 1})
 	b.expect(t, "take from the bundle in a slot", pearl(10), pearl(6), filled())
+	b.chest.Set(0, filled())
+	b.chest.Set(1, filled())
+	b.Carried = filled(stone(8))
+	b.Click(Click{Slot: 0})
+	b.Click(Click{Slot: 1})
+	b.expect(t, "bundles in a bundle do not stack", filled(filled(), filled(), stone(8)), item.Stack{}, item.Stack{})
+	b.chest.Set(0, pearl(6))
 	b.Carried = item.Stack{}
 	b.chest.Set(1, filled(stone(1)))
 	b.Click(Click{Slot: 1})
@@ -232,6 +239,33 @@ func TestBundleClicks(t *testing.T) {
 	b.Click(Click{Slot: 1})
 	if !item.Equal(b.chest.Get(1), stone(3)) || b.Carried.Count != 2 {
 		t.Errorf("a stack of bundles was filled: %+v and %+v", b.chest.Get(1), b.Carried)
+	}
+}
+
+func TestMoveOne(t *testing.T) {
+	c := newCatalog(t)
+	stone, dirt := of(c, "stone", 1), of(c, "dirt", 1)
+	from, to := New(c, 2), New(c, 1)
+	from.Set(1, stone.WithCount(5))
+	move := func(allow func(item.Stack) (item.Stack, bool)) bool {
+		return MoveOne(Slots(nil, from), Slots(nil, to), allow)
+	}
+	if !move(nil) || from.Get(1).Count != 4 || to.Get(0) != stone {
+		t.Errorf("moved to %+v, %+v left", to.Get(0), from.Get(1))
+	}
+	if move(func(s item.Stack) (item.Stack, bool) { return s, false }) || to.Get(0).Count != 1 {
+		t.Error("a forbidden item moved")
+	}
+	if move(func(item.Stack) (item.Stack, bool) { return dirt, true }) || from.Get(1).Count != 4 {
+		t.Error("an item left although nothing could arrive")
+	}
+	to.Clear()
+	if !move(func(item.Stack) (item.Stack, bool) { return dirt, true }) || from.Get(1).Count != 3 || to.Get(0) != dirt {
+		t.Errorf("replaced by %+v, %+v left", to.Get(0), from.Get(1))
+	}
+	to.Clear()
+	if move(func(s item.Stack) (item.Stack, bool) { from.Set(1, dirt); return s, true }) || from.Get(1) != dirt || !to.Get(0).Empty() {
+		t.Errorf("a slot that changed gave %+v and keeps %+v", to.Get(0), from.Get(1))
 	}
 }
 

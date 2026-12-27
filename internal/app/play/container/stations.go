@@ -262,17 +262,17 @@ func (l *loom) weave(banner, dye, pattern item.Stack) item.Stack {
 	} else if had {
 		l.picked = slices.Index(l.patterns, before)
 	}
-	v, _ := l.items.Get(banner, l.items.Types.BannerPatterns)
-	layers, _ := v.(*nbt.List)
-	if layers.Len() >= maxBannerSteps {
+	v, patterned := l.items.Get(banner, l.items.Types.BannerPatterns)
+	layers, readable := v.(*nbt.List)
+	if patterned && !readable || layers.Len() > 0 && layers.Kind != nbt.CompoundKind || layers.Len() >= maxBannerSteps {
 		l.picked = nonePicked
 	}
 	if l.picked == nonePicked {
 		return item.Stack{}
 	}
 	next := &nbt.List{}
-	for i := range layers.Len() {
-		next.Append(layers.Items[i])
+	if readable {
+		next.Items, next.Kind = slices.Clone(layers.Items), layers.Kind
 	}
 	next.Append(nbt.NewCompound().Put("pattern", string(l.items.Name(patternRegistry, l.patterns[l.picked]))).Put("color", l.items.Color(dye)))
 	return l.items.With(banner.WithCount(1), l.items.Types.BannerPatterns, next)

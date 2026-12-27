@@ -185,7 +185,7 @@ func TestHoppersAtStations(t *testing.T) {
 	if f.Slots.Get(furnaceFuel) != p.of("coal", 2) || !f.Slots.Get(furnaceInput).Empty() {
 		t.Errorf("through the side came %+v", f.Slots.All())
 	}
-	for inventory.MoveOne(from, f.Reach(geom.Up), func(s item.Stack) bool { return s.Item == p.of("raw_iron", 1).Item }) {
+	for inventory.MoveOne(from, f.Reach(geom.Up), func(s item.Stack) (item.Stack, bool) { return s, s.Item == p.of("raw_iron", 1).Item }) {
 	}
 	if f.Slots.Get(furnaceInput) != p.of("raw_iron", 2) {
 		t.Errorf("from above came %+v", f.Slots.All())
@@ -382,6 +382,14 @@ func TestAnvilListener(t *testing.T) {
 	if p.levels != 0 || p.Window().Carried != p.of("emerald", 2) || !p.at(0).Empty() {
 		t.Errorf("%d levels left, carrying %+v", p.levels, p.Window().Carried)
 	}
+	j.prepare = func(_ *Window, result *item.Stack, cost *int32) { *result, *cost = p.of("coal", 1), 0 }
+	p.SetCursor(item.Stack{})
+	p.put(0, p.of("bucket", 1))
+	p.Sync()
+	p.click(2, 0, in.Pickup)
+	if p.levels != 0 || p.Window().Carried != p.of("coal", 1) || !p.at(0).Empty() {
+		t.Errorf("a free result: %d levels left, carrying %+v", p.levels, p.Window().Carried)
+	}
 }
 
 func TestEnchantingTable(t *testing.T) {
@@ -572,6 +580,11 @@ func TestLoom(t *testing.T) {
 	p.put(0, layer("cross", "cross", "cross", "cross", "cross", "cross"))
 	p.Sync()
 	p.expect("seven layers", 3, item.Stack{})
+	for _, odd := range []any{nbt.NewList(nbt.String, "cross"), item.Opaque{1, 2}, int32(1)} {
+		p.put(0, p.with(p.of("white_banner", 1), p.c.Types.BannerPatterns, odd))
+		p.Sync()
+		p.expect("layers that cannot be read", 3, item.Stack{})
+	}
 }
 
 func TestBeacon(t *testing.T) {
@@ -660,6 +673,19 @@ func TestMerchant(t *testing.T) {
 		p.ChooseOffer(in.Trade{Index: n})
 		p.check("no such offer")
 	}
+	p.leave()
+	p.open(p.Merchant(Station{}, trader))
+	p.Inv.Clear()
+	p.Inv.Set(9, p.of("emerald", 5))
+	p.Inv.Set(10, p.with(p.of("emerald", 2), p.c.Types.CustomName, "Gem"))
+	p.Inv.Set(11, p.of("emerald", 6))
+	p.Sync()
+	p.ChooseOffer(in.Trade{Index: 1})
+	p.expect("a payment from several stacks", 0, p.of("emerald", 11))
+	p.SetCursor(p.of("emerald", 1))
+	p.Sync()
+	p.click(1, 0, in.PickupAll)
+	p.expect("a double click collects nothing", 0, p.of("emerald", 11))
 	p.sent = nil
 	p.ResendOffers()
 	if m := p.sent[0].(*out.Offers); m.List[0].Uses != 3 || m.Container != p.Window().ID() {

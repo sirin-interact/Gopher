@@ -48,9 +48,12 @@ func newRoom(t testing.TB, r *rand.Rand, b *recipe.Book, kinds []item.Stack) *ro
 		p := newTester(t, b, j)
 		g.players[i], p.levels, p.rand = p, 1000, r
 		p.onDrop = func() { g.interrupt(p) }
+		p.onChange = p.onDrop
 		j.clicking = func(*Window, inventory.Click, inventory.Action) bool { g.interrupt(p); return r.IntN(16) > 0 }
 		j.dragging = func(*Window, inventory.Spread) bool { g.interrupt(p); return r.IntN(16) > 0 }
-		j.opening = func(*Window) bool { return r.IntN(16) > 0 }
+		j.opening = func(*Window) bool { g.interrupt(p); return r.IntN(16) > 0 }
+		j.closed = func(*Window, Reason) { g.interrupt(p) }
+		j.prepare = func(*Window, *item.Stack, *int32) { g.interrupt(p) }
 	}
 	return g
 }
@@ -67,7 +70,7 @@ func (g *room) interrupt(p *tester) {
 		return
 	}
 	g.busy = true
-	switch g.r.IntN(4) {
+	switch g.r.IntN(6) {
 	case 0:
 		p.Close(ByPlugin)
 	case 1:
@@ -76,6 +79,19 @@ func (g *room) interrupt(p *tester) {
 		g.breakChest()
 	case 3:
 		p.SwapHands()
+	case 4:
+		place, w := g.r.IntN(p.Inv.Len()), p.Window()
+		have := p.Inv.Get(place)
+		p.Inv.Set(place, w.Carried)
+		p.SetCursor(have)
+	case 5:
+		w := p.Window()
+		a, b := &w.Slots[g.r.IntN(len(w.Slots))], &w.Slots[g.r.IntN(len(w.Slots))]
+		if a.Output == nil && b.Output == nil && !a.Inv.Retired() && !b.Inv.Retired() {
+			x, y := a.Get(), b.Get()
+			a.Inv.Set(a.Index, y)
+			b.Inv.Set(b.Index, x)
+		}
 	}
 	g.busy = false
 }
@@ -88,7 +104,7 @@ func (g *room) breakChest() {
 }
 
 func (g *room) open(p *tester) {
-	st := Station{Used: func() { g.used = true }}
+	st := Station{Used: func() { g.used = true; g.interrupt(p) }, Closed: func() { g.interrupt(p) }}
 	var w *Window
 	switch g.r.IntN(14) {
 	case 0:
@@ -515,4 +531,98 @@ func TestPackRandomPlay(t *testing.T) {
 			g.settle(fmt.Sprintf("step %d, %s", n, g.step()))
 		}
 	})
+}
+
+// oddValue is data that no version saves for a component.
+func oddValue(r *rand.Rand, depth int) any {
+	n := r.IntN(14)
+	if depth > 3 {
+		n = r.IntN(10)
+	}
+	switch n {
+	case 0:
+		return int8(r.IntN(256) - 128)
+	case 1:
+		return int32(r.Uint32())
+	case 2:
+		return int64(r.Uint64())
+	case 3:
+		return float32(r.NormFloat64() * 1e30)
+	case 4:
+		return []string{"", "minecraft:stone", "#minecraft:swords", "#none", "red", "head", "minecraft:water", "water", "x:y"}[r.IntN(9)]
+	case 5:
+		return []int32{1, 2, int32(r.Uint32())}
+	case 6:
+		return []byte{1, 2}
+	case 7:
+		return []int64{1, 2}
+	case 8:
+		return int32(r.IntN(5) - 2)
+	case 9:
+		return float64(1e300)
+	case 10, 11:
+		l := &nbt.List{}
+		first := oddValue(r, depth+1)
+		k, _ := nbt.KindOf(first)
+		for range r.IntN(4) {
+			v := oddValue(r, depth+1)
+			if vk, _ := nbt.KindOf(v); vk == k {
+				l.Append(v)
+			}
+		}
+		return l
+	}
+	c := nbt.NewCompound()
+	names := []string{"id", "count", "components", "slot", "item", "levels", "value", "items", "potion", "text", "extra", "", "pattern", "color",
+		"shape", "colors", "generation", "pages", "raw", "minecraft:sharpness", "minecraft:mending", "nothing", "flight_duration", "explosions", "minecraft:damage"}
+	for range r.IntN(5) {
+		c.Put(names[r.IntN(len(names))], oddValue(r, depth+1))
+	}
+	return c
+}
+
+// Saved worlds and commands can give components any data. It must neither stop a station nor fool a client.
+func TestOddComponents(t *testing.T) {
+	for seed := range uint64(10) {
+		r := rand.New(rand.NewPCG(seed, 77))
+		g := testRoom(t, r)
+		c := g.book.Items
+		types := c.Data.Reg["minecraft:data_component_type"].Keys
+		spoil := func(s item.Stack) item.Stack {
+			if s.Empty() || r.IntN(3) == 0 {
+				return s
+			}
+			saved := nbt.NewCompound()
+			for range 1 + r.IntN(2) {
+				saved.Put(string(types[r.IntN(len(types))]), oddValue(r, 0))
+			}
+			odd, err := c.WithSaved(s, saved)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.IntN(10) == 0 {
+				odd = c.With(odd, registry.ID(r.IntN(len(types))), item.Opaque{1, 2, 3})
+			}
+			return odd
+		}
+		for i, s := range g.kinds {
+			g.kinds[i] = spoil(s)
+		}
+		for n := range 3000 {
+			if n%100 == 0 {
+				g.refill()
+			}
+			p := g.players[n%2]
+			w := p.Window()
+			if choices := g.stock[w.Kind]; n%3 == 0 && len(choices) > 0 {
+				for i, s := range choices[r.IntN(len(choices))] {
+					if x := &w.Slots[i]; x.Output == nil {
+						x.Inv.Set(x.Index, spoil(s))
+					}
+				}
+				p.Button(in.ContainerButton{Container: w.ID(), Button: int32(r.IntN(3))})
+			}
+			g.settle(fmt.Sprintf("seed %d, step %d, %s", seed, n, g.step()))
+		}
+	}
 }

@@ -59,6 +59,7 @@ type Window struct {
 	Station Station
 
 	id, state    int32
+	hashes       *item.Hashes
 	loose        []*inventory.Inventory // given back to the player in the end
 	main, hotbar inventory.Range
 	places       [inventory.PlayerSize]int // slot of each place in the player's inventory
@@ -66,7 +67,7 @@ type Window struct {
 	ranges       []inventory.Range
 
 	props   func(*properties)
-	refresh func() // works out what depends on more than the inputs
+	refresh func() // works out what depends on more than the inputs, and may ask the listener
 	button  func(int32)
 	rename  func(string)
 	trade   func(int32)
@@ -94,7 +95,7 @@ type properties struct {
 func (p *properties) add(values ...int16) { p.n += copy(p.values[p.n:], values) }
 
 func newWindow(s *Screen, kind string, st Station) *Window {
-	w := &Window{Station: st}
+	w := &Window{Station: st, hashes: s.hashes}
 	if kind != "" {
 		w.Kind = key.MC(kind)
 	}
@@ -198,7 +199,7 @@ func (w *Window) nextState() int32 {
 }
 
 func (w *Window) matches(have item.Stack, c *in.Claim) bool {
-	return w.Items.Matches(have, c.Item, c.Count, c.Added, c.Removed)
+	return w.hashes.Matches(have, c.Item, c.Count, c.Added, c.Removed)
 }
 
 // claim takes note of what the client believes after a click. Whatever cannot be confirmed is sent again.
@@ -216,9 +217,6 @@ func (w *Window) claim(m *in.Click) {
 
 // sync sends what the client shows wrongly.
 func (w *Window) sync(send func(out.Message)) {
-	if w.refresh != nil {
-		w.refresh()
-	}
 	if revs := w.revs(); revs != w.seen.revs || w.seen.pending {
 		w.seen.revs, w.seen.pending = revs, false
 		for i := range w.Slots {
@@ -237,9 +235,6 @@ func (w *Window) sync(send func(out.Message)) {
 
 // resend sends everything.
 func (w *Window) resend(send func(out.Message)) {
-	if w.refresh != nil {
-		w.refresh()
-	}
 	items := make([]item.Stack, len(w.Slots))
 	for i := range items {
 		items[i] = w.Slots[i].Get()
@@ -274,4 +269,6 @@ func (w *Window) learn(from *Window) {
 		}
 	}
 	w.seen.pending = true
+	// The client may still show what was on the cursor when the other window opened.
+	w.seen.cursor = !w.seen.carried.Empty()
 }

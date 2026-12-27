@@ -14,8 +14,8 @@ func Slots(accept func(item.Stack) bool, parts ...*Inventory) []Slot {
 }
 
 // MoveOne moves one item the way hoppers do: from the first slot that gives something up to the first slot that takes
-// it. allow may forbid the move, nil allows every one.
-func MoveOne(from, to []Slot, allow func(item.Stack) bool) bool {
+// it. allow may forbid the move or let something else arrive, nil allows every one.
+func MoveOne(from, to []Slot, allow func(item.Stack) (item.Stack, bool)) bool {
 	for i := range from {
 		s := &from[i]
 		one := s.Get().WithCount(1)
@@ -27,13 +27,18 @@ func MoveOne(from, to []Slot, allow func(item.Stack) bool) bool {
 			if !t.room(one) {
 				continue
 			}
-			if allow != nil && !allow(one) {
+			arrives := one
+			if allow != nil {
+				ok := false
+				if arrives, ok = allow(one); !ok || !item.Same(s.Get(), one) || !s.open() {
+					return false
+				}
+			}
+			if rest := t.put(arrives); !rest.Empty() && rest.Count == arrives.Count {
 				return false
 			}
-			taken := s.Inv.Take(s.Index, 1)
-			rest := t.put(taken)
-			s.Inv.put(s.Index, rest, s.Get().Count+rest.Count)
-			return !taken.Empty() && rest.Empty()
+			s.Inv.Take(s.Index, 1)
+			return true
 		}
 	}
 	return false

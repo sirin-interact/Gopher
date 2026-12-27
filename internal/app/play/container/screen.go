@@ -39,6 +39,7 @@ type Screen struct {
 	book     *recipe.Book
 	player   Player
 	listener Listener
+	hashes   *item.Hashes
 	own      *Window
 	open     *Window
 	closing  bool // the listener hears about it
@@ -48,7 +49,7 @@ type Screen struct {
 
 // NewScreen returns the windows of a player whose inventory is inv. A nil listener allows everything.
 func NewScreen(b *recipe.Book, p Player, inv *inventory.Inventory, l Listener) *Screen {
-	s := &Screen{Inv: inv, book: b, player: p, listener: l}
+	s := &Screen{Inv: inv, book: b, player: p, listener: l, hashes: item.NewHashes(b.Items)}
 	s.own = s.ownWindow()
 	return s
 }
@@ -61,8 +62,8 @@ func (s *Screen) Window() *Window {
 	return s.own
 }
 
-// Open shows a window in place of the present one. It is false when a listener refused, or is just hearing about the end
-// of another window.
+// Open shows a window in place of the present one. It is false when the window is not open afterwards, because a listener
+// refused it, replaced it at once or is just hearing about the end of another window.
 func (s *Screen) Open(w *Window, title text.Text) bool {
 	s.Close(Replaced)
 	if s.closing || s.listener != nil && !s.listener.Opening(w, &title) {
@@ -75,7 +76,10 @@ func (s *Screen) Open(w *Window, title text.Text) bool {
 	s.lastID = s.lastID%maxWindowID + 1
 	w.id, s.open = s.lastID, w
 	s.player.Send(&out.OpenScreen{Container: w.id, Menu: s.book.Items.ID("minecraft:menu", w.Kind), Title: title})
-	w.resend(s.player.Send)
+	s.Resend()
+	if s.open != w {
+		return false
+	}
 	if w.opened != nil {
 		w.opened()
 	}
@@ -113,6 +117,7 @@ func (s *Screen) close(w *Window, why Reason, tell bool) {
 		return
 	}
 	s.open = nil
+	s.hashes.Forget()
 	if tell {
 		s.player.Send(&out.CloseScreen{Container: w.id})
 	}
@@ -153,11 +158,22 @@ func (s *Screen) Sync() {
 		s.Close(OutOfReach)
 	}
 	s.drops = max(s.drops-1, 0)
-	s.Window().sync(s.player.Send)
+	s.update()
 }
 
+// refreshed lets the open window work out what it offers. A listener may open or close windows there, so the one that is
+// open afterwards is returned.
+func (s *Screen) refreshed() *Window {
+	if w := s.Window(); w.refresh != nil {
+		w.refresh()
+	}
+	return s.Window()
+}
+
+func (s *Screen) update() { s.refreshed().sync(s.player.Send) }
+
 // Resend sends the whole window again.
-func (s *Screen) Resend() { s.Window().resend(s.player.Send) }
+func (s *Screen) Resend() { s.refreshed().resend(s.player.Send) }
 
 // usable returns the window the player may work in now, or nil.
 func (s *Screen) usable() *Window {
@@ -196,7 +212,7 @@ func (s *Screen) Click(m in.Click) {
 	if stale {
 		s.Resend()
 	} else {
-		w.sync(s.player.Send)
+		s.update()
 	}
 }
 
@@ -240,7 +256,7 @@ func (s *Screen) allowed(w *Window, c *inventory.Click) bool {
 func (s *Screen) Button(m in.ContainerButton) {
 	if w := s.usable(); w != nil && w.id == m.Container && w.button != nil {
 		w.button(m.Button)
-		w.sync(s.player.Send)
+		s.update()
 	}
 }
 
@@ -248,7 +264,7 @@ func (s *Screen) Button(m in.ContainerButton) {
 func (s *Screen) Rename(m in.Rename) {
 	if w := s.usable(); w != nil && w.rename != nil {
 		w.rename(m.Name)
-		w.sync(s.player.Send)
+		s.update()
 	}
 }
 
@@ -256,7 +272,7 @@ func (s *Screen) Rename(m in.Rename) {
 func (s *Screen) ChooseOffer(m in.Trade) {
 	if w := s.usable(); w != nil && w.trade != nil {
 		w.trade(m.Index)
-		w.sync(s.player.Send)
+		s.update()
 	}
 }
 
@@ -264,7 +280,7 @@ func (s *Screen) ChooseOffer(m in.Trade) {
 func (s *Screen) ChooseEffects(m in.Beacon) {
 	if w := s.usable(); w != nil && w.effects != nil {
 		w.effects(m.Primary, m.Secondary)
-		w.sync(s.player.Send)
+		s.update()
 	}
 }
 

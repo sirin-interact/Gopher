@@ -10,7 +10,7 @@ import (
 )
 
 // shape knows the saved form of a component. NBT alone cannot tell a boolean from a byte or an array from a list, and
-// data files do not say whether a number is a float. A shape returns the client's hash of v and, when keep is set, v
+// data files do not say whether a number is a float. A shape returns the client's hash of v or, when keep is set, v
 // with exact types and without fields that equal their default.
 type shape func(v any, keep bool) (hash uint32, exact any, ok bool)
 
@@ -21,7 +21,7 @@ func leaf[T any](read func(any) (T, bool), hash func(T) uint32) shape {
 			return 0, nil, false
 		}
 		if keep {
-			return hash(x), x, true
+			return 0, x, true
 		}
 		return hash(x), nil, true
 	}
@@ -125,9 +125,13 @@ func unitShape(v any, _ bool) (uint32, any, bool) {
 	return hashUnit(struct{}{}), Unit{}, true
 }
 
-func nbtShape(v any, _ bool) (uint32, any, bool) {
+func nbtShape(v any, keep bool) (uint32, any, bool) {
 	if _, ok := v.(Unit); ok {
 		return unitShape(v, false)
+	}
+	if keep {
+		_, ok := nbt.KindOf(v)
+		return 0, v, ok
 	}
 	h, ok := hashNBT(v, 0)
 	return h, v, ok
@@ -260,15 +264,16 @@ func listOf(elem shape) shape {
 			if !ok {
 				return 0, nil, false
 			}
-			if sum = sum.u32(h); keep {
+			if keep {
 				items = append(items, x)
+			} else {
+				sum = sum.u32(h)
 			}
 		}
-		h := sum.u8(tagListEnd).sum()
-		if !keep {
-			return h, nil, true
+		if keep {
+			return 0, pack(items), true
 		}
-		return h, pack(items), true
+		return sum.u8(tagListEnd).sum(), nil, true
 	}
 }
 
@@ -306,25 +311,34 @@ func mapOf(rename func(string) string, value shape) shape {
 			if !ok {
 				return 0, nil, false
 			}
-			entries = append(entries, hashedEntry{hashString(k), h})
 			if keep {
 				exact.Put(k, plain(data))
+			} else {
+				entries = append(entries, hashedEntry{hashString(k), h})
 			}
 		}
-		return hashEntries(entries), exact, true
+		return entryHash(entries, keep), exact, true
 	}
 }
 
 func same(s string) string { return s }
 
+func entryHash(entries []hashedEntry, keep bool) uint32 {
+	if keep {
+		return 0
+	}
+	return hashEntries(entries)
+}
+
 type field struct {
 	name     string
 	hash     uint32
 	shape    shape
-	fallback uint32
-	omitted  bool // left out when it equals fallback
+	fallback uint32 // hash of the default
+	exact    any    // the default
+	omitted  bool   // left out when it equals the default
 	required bool
-	implied  bool // hashed as fallback when it is missing
+	implied  bool // hashed as the default when it is missing
 }
 
 func required(name string, s shape) field { return field{name: name, shape: s, required: true} }
@@ -333,10 +347,11 @@ func optional(name string, s shape) field { return field{name: name, shape: s} }
 // unless is a field that is saved unless it equals its default.
 func unless(name string, s shape, fallback any) field {
 	h, _, ok := s(fallback, false)
-	if !ok {
+	_, exact, fits := s(fallback, true)
+	if !ok || !fits {
 		panic("item: default of " + name + " does not fit its shape")
 	}
-	return field{name: name, shape: s, fallback: h, omitted: true}
+	return field{name: name, shape: s, fallback: h, exact: plain(exact), omitted: true}
 }
 
 // always is a field that is saved even when it was missing.
@@ -382,15 +397,16 @@ func record(fields ...field) shape {
 			if !ok {
 				return 0, nil, false
 			}
-			if f.omitted && h == f.fallback {
+			if data = plain(data); f.omitted && (keep && nbt.Equal(data, f.exact) || !keep && h == f.fallback) {
 				continue
 			}
-			entries = append(entries, hashedEntry{f.hash, h})
 			if keep {
-				exact.Put(f.name, plain(data))
+				exact.Put(f.name, data)
+			} else {
+				entries = append(entries, hashedEntry{f.hash, h})
 			}
 		}
-		return hashEntries(entries), exact, true
+		return entryHash(entries, keep), exact, true
 	}
 }
 
@@ -472,10 +488,11 @@ func (c *Catalog) componentsShape(v any, keep bool) (uint32, any, bool) {
 		if !ok {
 			return 0, nil, false
 		}
-		entries = append(entries, hashedEntry{hashString(name), h})
 		if keep {
 			exact.Put(name, plain(data))
+		} else {
+			entries = append(entries, hashedEntry{hashString(name), h})
 		}
 	}
-	return hashEntries(entries), exact, true
+	return entryHash(entries, keep), exact, true
 }

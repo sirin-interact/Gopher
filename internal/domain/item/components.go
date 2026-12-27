@@ -263,15 +263,15 @@ func textShape() shape {
 	var styled shape
 	known := map[string]bool{}
 	text := func(v any, keep bool) (uint32, any, bool) {
-		if s, ok := v.(string); ok {
-			return hashString(s), v, true
+		if _, ok := v.(string); ok {
+			return stringShape(v, keep)
 		}
 		c, ok := v.(*nbt.Compound)
 		if !ok {
 			return 0, nil, false
 		}
 		if s, ok := c.String("text"); ok && c.Len() == 1 {
-			return hashString(s), s, true
+			return stringShape(s, keep)
 		}
 		for k := range c.All() {
 			if !known[k] {
