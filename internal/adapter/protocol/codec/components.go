@@ -26,13 +26,8 @@ var (
 
 	Sound = Holder(sounds, Record(Req("sound_id", Identifier), Opt("range", Float)))
 
-	consumeEffects = List(Tagged("minecraft:consume_effect_type", map[string]Shape{
-		"minecraft:apply_effects":     Record(Req("effects", List(effectInstance, 0)), Def("probability", Float, float32(1))),
-		"minecraft:remove_effects":    Record(Req("effects", Set(effects))),
-		"minecraft:clear_all_effects": Record(),
-		"minecraft:teleport_randomly": Record(Def("diameter", Float, float32(16)), Def("directional_particles", Bool, int8(1))),
-		"minecraft:play_sound":        Record(Req("sound", Sound)),
-	}), 0)
+	olderConsumeEffects = consumeEffectsWith(Record(Def("diameter", Float, float32(16))))
+	consumeEffects      = consumeEffectsWith(Record(Def("diameter", Float, float32(16)), Def("directional_particles", Bool, int8(1))))
 
 	blockPredicates = Compact(Shape{writeBlockPredicate, readBlockPredicate})
 
@@ -50,6 +45,11 @@ var (
 		Def("has_twinkle", Bool, int8(0)),
 	)
 
+	olderTrimMaterial = Holder("minecraft:trim_material", Record(
+		Req("asset_name", assetPath),
+		Def("override_armor_assets", Map(Identifier, assetPath), nbt.NewCompound()),
+		Req("description", Text),
+	))
 	trimMaterial = Holder("minecraft:trim_material", Record(Req("palette_id", Identifier), Req("description", Text)))
 	trimPattern  = Holder("minecraft:trim_pattern", Record(Req("asset_id", Identifier), Req("description", Text), Always("decal", Bool, int8(0))))
 
@@ -62,6 +62,60 @@ var (
 
 	itemPredicate = Shape{writeItemPredicate, nil}
 )
+
+func consumeEffectsWith(teleport Shape) Shape {
+	return List(Tagged("minecraft:consume_effect_type", map[string]Shape{
+		"minecraft:apply_effects":     Record(Req("effects", List(effectInstance, 0)), Def("probability", Float, float32(1))),
+		"minecraft:remove_effects":    Record(Req("effects", Set(effects))),
+		"minecraft:clear_all_effects": Record(),
+		"minecraft:teleport_randomly": teleport,
+		"minecraft:play_sound":        Record(Req("sound", Sound)),
+	}), 0)
+}
+
+func consumable(sound Field, effects Shape) Shape {
+	return Record(
+		Def("consume_seconds", Float, float32(1.6)),
+		Def("animation", Names("none", "eat", "drink", "block", "bow", "trident", "crossbow", "spyglass", "toot_horn", "brush", "bundle", "spear"), "eat"),
+		sound,
+		Def("has_consume_particles", Bool, int8(1)),
+		Def("on_consume_effects", effects, empty),
+	)
+}
+
+func equippable(equip, shear Field) Shape {
+	return Record(
+		Req("slot", Names("mainhand", "feet", "legs", "chest", "head", "offhand", "body", "saddle")),
+		equip,
+		Opt("asset_id", Identifier),
+		Opt("camera_overlay", Identifier),
+		Opt("allowed_entities", Set(entityTypes)),
+		Def("dispensable", Bool, int8(1)),
+		Def("swappable", Bool, int8(1)),
+		Def("damage_on_hurt", Bool, int8(1)),
+		Def("equip_on_interact", Bool, int8(0)),
+		Def("can_be_sheared", Bool, int8(0)),
+		shear,
+	)
+}
+
+func blocksAttacks(damageTag Shape) Shape {
+	return Record(
+		Def("block_delay_seconds", Float, float32(0)),
+		Def("disable_cooldown_scale", Float, float32(1)),
+		Def("damage_reductions", List(Record(
+			Def("horizontal_blocking_angle", Float, float32(90)),
+			Opt("type", Set(damageTypes)),
+			Req("base", Float),
+			Req("factor", Float),
+		), 0), nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("base", float32(0)).Put("factor", float32(1)))),
+		Def("item_damage", Record(Req("threshold", Float), Req("base", Float), Req("factor", Float)),
+			nbt.NewCompound().Put("threshold", float32(1)).Put("base", float32(0)).Put("factor", float32(1))),
+		Opt("bypassed_by", damageTag),
+		Opt("block_sound", Sound),
+		Opt("disabled_sound", Sound),
+	)
+}
 
 func addComponents(t *Table) {
 	t.Component(774, "custom_data", Compound)
@@ -76,6 +130,7 @@ func addComponents(t *Table) {
 	))
 	t.Component(774, "custom_name", Text)
 	t.Component(774, "minimum_attack_charge", Float)
+	t.Component(774, "damage_type", OrName(damageTypes, ID(damageTypes)))
 	t.Component(775, "damage_type", ID(damageTypes))
 	t.Component(774, "item_name", Text)
 	t.Component(774, "item_model", Identifier)
@@ -98,6 +153,10 @@ func addComponents(t *Table) {
 		Def("strings", List(String, 0), empty),
 		Def("colors", List(Color, 0), empty),
 	))
+	t.Component(774, "tooltip_display", Record(
+		Def("hide_tooltip", Bool, int8(0)),
+		Def("hidden_components", List(ID(componentTypes), 0), empty),
+	))
 	t.Component(779, "tooltip_display", Record(
 		Def("split_lines", Bool, int8(1)),
 		Def("hide_tooltip", Bool, int8(0)),
@@ -108,15 +167,14 @@ func addComponents(t *Table) {
 	t.Component(774, "enchantment_glint_override", Bool)
 	t.Component(774, "intangible_projectile", emptyNBT)
 	t.Component(774, "food", Record(Req("nutrition", VarInt), Req("saturation", Float), Def("can_always_eat", Bool, int8(0))))
-	t.Component(779, "consumable", Record(
-		Def("consume_seconds", Float, float32(1.6)),
-		Def("animation", Names("none", "eat", "drink", "block", "bow", "trident", "crossbow", "spyglass", "toot_horn", "brush", "bundle", "spear"), "eat"),
-		Opt("sound", Sound),
-		Def("has_consume_particles", Bool, int8(1)),
-		Def("on_consume_effects", consumeEffects, empty),
-	))
+	eating := Def("sound", Sound, "minecraft:entity.generic.eat")
+	t.Component(774, "consumable", consumable(eating, olderConsumeEffects))
+	t.Component(777, "consumable", consumable(eating, consumeEffects))
+	t.Component(779, "consumable", consumable(Opt("sound", Sound), consumeEffects))
+	t.Component(774, "use_remainder", CountedTemplate)
 	t.Component(775, "use_remainder", Template)
 	t.Component(774, "use_cooldown", Record(Req("seconds", Float), Opt("cooldown_group", Identifier)))
+	t.Component(774, "damage_resistant", Record(Req("types", TagName)))
 	t.Component(775, "damage_resistant", Record(Req("types", Set(damageTypes))))
 	t.Component(774, "tool", Record(
 		Req("rules", List(Record(Req("blocks", Set(blocks)), Opt("speed", Float), Opt("correct_for_drops", Bool)), 0)),
@@ -134,38 +192,16 @@ func addComponents(t *Table) {
 		Def("mob_factor", Float, float32(1)),
 	))
 	t.Component(774, "enchantable", Record(Req("value", Between(1, 1<<31-1))))
-	t.Component(779, "equippable", Record(
-		Req("slot", Names("mainhand", "feet", "legs", "chest", "head", "offhand", "body", "saddle")),
-		Opt("equip_sound", Sound),
-		Opt("asset_id", Identifier),
-		Opt("camera_overlay", Identifier),
-		Opt("allowed_entities", Set(entityTypes)),
-		Def("dispensable", Bool, int8(1)),
-		Def("swappable", Bool, int8(1)),
-		Def("damage_on_hurt", Bool, int8(1)),
-		Def("equip_on_interact", Bool, int8(0)),
-		Def("can_be_sheared", Bool, int8(0)),
-		Opt("shearing_sound", Sound),
-	))
+	t.Component(774, "equippable", equippable(
+		Def("equip_sound", Sound, "minecraft:item.armor.equip_generic"), Def("shearing_sound", Sound, "minecraft:item.shears.snip")))
+	t.Component(779, "equippable", equippable(Opt("equip_sound", Sound), Opt("shearing_sound", Sound)))
 	t.Component(774, "repairable", Record(Req("items", Set(items))))
 	t.Component(774, "glider", Unit)
 	t.Component(774, "tooltip_style", Identifier)
+	t.Component(774, "death_protection", Record(Def("death_effects", olderConsumeEffects, empty)))
 	t.Component(777, "death_protection", Record(Def("death_effects", consumeEffects, empty)))
-	t.Component(775, "blocks_attacks", Record(
-		Def("block_delay_seconds", Float, float32(0)),
-		Def("disable_cooldown_scale", Float, float32(1)),
-		Def("damage_reductions", List(Record(
-			Def("horizontal_blocking_angle", Float, float32(90)),
-			Opt("type", Set(damageTypes)),
-			Req("base", Float),
-			Req("factor", Float),
-		), 0), nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("base", float32(0)).Put("factor", float32(1)))),
-		Def("item_damage", Record(Req("threshold", Float), Req("base", Float), Req("factor", Float)),
-			nbt.NewCompound().Put("threshold", float32(1)).Put("base", float32(0)).Put("factor", float32(1))),
-		Opt("bypassed_by", Set(damageTypes)),
-		Opt("block_sound", Sound),
-		Opt("disabled_sound", Sound),
-	))
+	t.Component(774, "blocks_attacks", blocksAttacks(TagName))
+	t.Component(775, "blocks_attacks", blocksAttacks(Set(damageTypes)))
 	t.Component(774, "piercing_weapon", Record(
 		Def("deals_knockback", Bool, int8(1)),
 		Def("dismounts", Bool, int8(0)),
@@ -183,6 +219,7 @@ func addComponents(t *Table) {
 		Opt("sound", Sound),
 		Opt("hit_sound", Sound),
 	))
+	t.Component(774, "swing_animation", swing)
 	t.Component(777, "attack_animation", swing)
 	t.Component(777, "interact_animation", swing)
 	t.Component(775, "additional_trade_cost", Transient(VarInt))
@@ -192,11 +229,15 @@ func addComponents(t *Table) {
 	t.Component(774, "stored_enchantments", enchantmentLevels)
 	t.Component(775, "dye", dyes)
 	t.Component(774, "dyed_color", Color)
+	t.Component(774, "map_color", Int)
 	t.Component(774, "map_id", VarInt)
 	t.Component(774, "map_decorations", NBT(Map(String, Record(
 		Req("type", ID("minecraft:map_decoration_type")), Req("x", Double), Req("z", Double), Req("rotation", Float)))))
 	t.Component(774, "map_post_processing", Transient(Names("lock", "scale")))
-	t.Component(775, "charged_projectiles", List(Template, 1024))
+	t.Component(774, "charged_projectiles", List(CountedTemplate, 0))
+	t.Component(775, "charged_projectiles", List(Template, 0))
+	t.Component(776, "charged_projectiles", List(Template, 1024))
+	t.Component(774, "bundle_contents", List(CountedTemplate, 0))
 	t.Component(775, "bundle_contents", List(Template, 0))
 	t.Component(774, "potion_contents", nameOr("potion", Record(
 		Opt("potion", ID("minecraft:potion")),
@@ -214,11 +255,20 @@ func addComponents(t *Table) {
 		Def("pages", List(filterable(Text), 0), empty),
 		Def("resolved", Bool, int8(0)),
 	))
+	t.Component(774, "trim", Record(Req("material", olderTrimMaterial), Req("pattern", trimPattern)))
 	t.Component(777, "trim", Record(Req("material", trimMaterial), Req("pattern", trimPattern)))
 	t.Component(774, "debug_stick_state", NBT(Shape{Write: checkProperties}))
 	t.Component(774, "entity_data", typed(ID(entityTypes)))
 	t.Component(774, "bucket_entity_data", Compound)
 	t.Component(774, "block_entity_data", typed(ID(blockEntityTypes)))
+	olderInstrument := Holder("minecraft:instrument", Record(
+		Req("sound_event", Sound),
+		Req("use_duration", Float),
+		Req("range", Float),
+		Req("description", Text),
+	))
+	t.Component(774, "instrument", OrName("minecraft:instrument", olderInstrument))
+	t.Component(775, "instrument", olderInstrument)
 	t.Component(777, "instrument", Holder("minecraft:instrument", Record(
 		Req("sound_event", Sound),
 		Req("use_duration", Float),
@@ -226,10 +276,15 @@ func addComponents(t *Table) {
 		Def("durability_damage", VarInt, int32(0)),
 		Req("description", Text),
 	)))
+	t.Component(774, "provides_trim_material", OrName("minecraft:trim_material", olderTrimMaterial))
+	t.Component(775, "provides_trim_material", olderTrimMaterial)
 	t.Component(777, "provides_trim_material", trimMaterial)
 	t.Component(774, "ominous_bottle_amplifier", VarInt)
-	t.Component(775, "jukebox_playable", Holder("minecraft:jukebox_song", Record(
-		Req("sound_event", Sound), Req("description", Text), Req("length_in_seconds", Float), Req("comparator_output", VarInt))))
+	song := Holder("minecraft:jukebox_song", Record(
+		Req("sound_event", Sound), Req("description", Text), Req("length_in_seconds", Float), Req("comparator_output", VarInt)))
+	t.Component(774, "jukebox_playable", OrName("minecraft:jukebox_song", song))
+	t.Component(775, "jukebox_playable", song)
+	t.Component(774, "provides_banner_patterns", TagName)
 	t.Component(775, "provides_banner_patterns", Set("minecraft:banner_pattern"))
 	t.Component(774, "recipes", NBT(List(Identifier, 0)))
 	t.Component(774, "lodestone_tracker", Record(
@@ -245,8 +300,10 @@ func addComponents(t *Table) {
 		Req("color", dyes),
 	), 0))
 	t.Component(774, "base_color", dyes)
+	t.Component(774, "pot_decorations", List(ID(items), 4))
 	t.Component(777, "pot_decorations", Record(Opt("back", Template), Opt("left", Template), Opt("right", Template), Opt("front", Template)))
-	t.Component(775, "container", Shape{writeContainer, readContainer})
+	t.Component(774, "container", containerOf(countedSlot))
+	t.Component(775, "container", containerOf(flaggedSlot))
 	t.Component(774, "block_state", Map(String, String))
 	t.Component(774, "bees", List(Record(Req("entity_data", typed(ID(entityTypes))), Req("ticks_in_hive", VarInt), Req("min_ticks_in_hive", VarInt)), 0))
 	t.Component(776, "sulfur_cube_content", Template)
@@ -278,8 +335,10 @@ func addComponents(t *Table) {
 	t.Component(775, "pig/sound_variant", ID("minecraft:pig_sound_variant"))
 	t.Component(774, "cow/variant", ID("minecraft:cow_variant"))
 	t.Component(775, "cow/sound_variant", ID("minecraft:cow_sound_variant"))
+	t.Component(774, "chicken/variant", OrName("minecraft:chicken_variant", ID("minecraft:chicken_variant")))
 	t.Component(775, "chicken/variant", ID("minecraft:chicken_variant"))
 	t.Component(775, "chicken/sound_variant", ID("minecraft:chicken_sound_variant"))
+	t.Component(774, "zombie_nautilus/variant", OrName("minecraft:zombie_nautilus_variant", ID("minecraft:zombie_nautilus_variant")))
 	t.Component(775, "zombie_nautilus/variant", ID("minecraft:zombie_nautilus_variant"))
 	t.Component(774, "frog/variant", ID("minecraft:frog_variant"))
 	t.Component(774, "horse/variant", Names("white", "creamy", "chestnut", "brown", "black", "gray", "dark_brown"))
@@ -491,43 +550,79 @@ func readEffectDetails(d *Decoder, c *nbt.Compound) {
 	}
 }
 
-func writeContainer(e *Encoder, v any) {
-	at, n := elements(v)
-	var slots [256]any
-	size := 0
-	for i := range n {
-		c, _ := at(i).(*nbt.Compound)
-		slot, _ := c.Int64("slot")
-		stack, ok := c.Get("item")
-		if !ok || slot < 0 || slot >= int64(len(slots)) {
-			e.want("a container slot", at(i))
-			return
-		}
-		slots[slot] = stack
-		size = max(size, int(slot)+1)
+// Slots of a container, nil when they are empty.
+var (
+	countedSlot = Shape{
+		func(e *Encoder, v any) {
+			if v == nil {
+				e.VarInt(0)
+				return
+			}
+			CountedTemplate.Write(e, v)
+		},
+		func(d *Decoder) any {
+			start := d.Reader
+			if d.VarInt() <= 0 {
+				return nil
+			}
+			d.Reader = start
+			return CountedTemplate.Read(d)
+		},
 	}
-	if n < 0 {
-		e.want("a list", v)
-		return
+	flaggedSlot = Shape{
+		func(e *Encoder, v any) {
+			if e.Bool(v != nil); v != nil {
+				Template.Write(e, v)
+			}
+		},
+		func(d *Decoder) any {
+			if !d.Bool() {
+				return nil
+			}
+			return Template.Read(d)
+		},
 	}
-	e.VarInt(int32(size))
-	for _, stack := range slots[:size] {
-		if e.Bool(stack != nil); stack != nil {
-			Template.Write(e, stack)
-		}
-	}
-}
+)
 
-func readContainer(d *Decoder) any {
-	n := d.Count(256, 1)
-	slots := make([]any, 0, min(n, 32))
-	for i := 0; i < n && d.Err() == nil; i++ {
-		if d.Bool() {
-			d.spend(elementMemory + compoundMemory)
-			c := nbt.NewCompound().Put("slot", int32(i))
-			put(c, "item", Template.Read(d))
-			slots = append(slots, c)
-		}
+// containerOf is a list of numbered stacks. On the wire it is every slot up to the last one in use.
+func containerOf(slot Shape) Shape {
+	return Shape{
+		func(e *Encoder, v any) {
+			at, n := elements(v)
+			var slots [256]any
+			size := 0
+			for i := range n {
+				c, _ := at(i).(*nbt.Compound)
+				number, _ := c.Int64("slot")
+				stack, ok := c.Get("item")
+				if !ok || number < 0 || number >= int64(len(slots)) {
+					e.want("a container slot", at(i))
+					return
+				}
+				slots[number] = stack
+				size = max(size, int(number)+1)
+			}
+			if n < 0 {
+				e.want("a list", v)
+				return
+			}
+			e.VarInt(int32(size))
+			for _, stack := range slots[:size] {
+				slot.Write(e, stack)
+			}
+		},
+		func(d *Decoder) any {
+			n := d.Count(256, 1)
+			slots := make([]any, 0, min(n, 32))
+			for i := 0; i < n && d.Err() == nil; i++ {
+				if stack := slot.Read(d); stack != nil {
+					d.spend(elementMemory + compoundMemory)
+					c := nbt.NewCompound().Put("slot", int32(i))
+					put(c, "item", stack)
+					slots = append(slots, c)
+				}
+			}
+			return pack(slots)
+		},
 	}
-	return pack(slots)
 }

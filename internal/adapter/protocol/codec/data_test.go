@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
-
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
@@ -16,44 +16,96 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
+// release is a version, with the numbers that its chunks depend on.
+type release struct {
+	name       string
+	protocol   int32
+	stateBits  uint8
+	biomeCells int
+}
+
+var releases = [...]release{{"1.21.11", 774, 15, 64}, {"26.1.2", 775, 15, 64}, {"26.2", 776, 15, 64}, {"26.3", 777, 16, 64}, {"26.4.1", 779, 16, 4096}}
+
+var latest = releases[len(releases)-1]
+
+func releaseOf(protocol int32) int {
+	return slices.IndexFunc(releases[:], func(r release) bool { return r.protocol == protocol })
+}
+
+// ids holds the id of one entry in every release, -1 where it is missing.
+type ids [len(releases)]int
+
+func always(id int) ids { return ids{id, id, id, id, id} }
+
 // known holds the few vanilla ids that the inlined vectors use. Everything between them gets a made-up name.
 var known = map[string]struct {
 	size    int
-	entries map[int]string
+	entries map[string]ids
 }{
-	"item":                          {1686, map[int]string{0: "air", 1: "stone", 67: "dirt", 1032: "arrow", 1035: "diamond", 1073: "diamond_sword", 1166: "brick"}},
-	"block":                         {1311, map[int]string{0: "air", 1: "stone", 245: "chest"}},
-	"entity_type":                   {163, map[int]string{11: "bee", 52: "falling_block", 103: "pig", 120: "skeleton"}},
-	"block_entity_type":             {49, map[int]string{1: "chest", 7: "sign"}},
-	"mob_effect":                    {41, map[int]string{0: "speed", 18: "poison"}},
-	"attribute":                     {40, map[int]string{2: "attack_damage", 0: "armor", 26: "movement_speed"}},
-	"sound_event":                   {2049, map[int]string{500: "entity.generic.eat", 653: "entity.item.break"}},
-	"menu":                          {26, map[int]string{2: "generic_9x3"}},
-	"damage_type":                   {51, map[int]string{0: "arrow"}},
-	"dimension_type":                {4, map[int]string{0: "overworld"}},
-	"chat_type":                     {7, map[int]string{0: "chat"}},
-	"world_clock":                   {2, map[int]string{0: "overworld"}},
+	"item": {1686, map[string]ids{"air": always(0), "stone": always(1), "dirt": {28, 28, 55, 55, 67}, "arrow": {895, 896, 923, 1009, 1032},
+		"diamond": {898, 899, 926, 1012, 1035}, "diamond_sword": {936, 937, 964, 1050, 1073}, "brick": {1025, 1026, 1054, 1142, 1166},
+		"angler_pottery_sherd": {1445, 1446, 1477, 1598, 1626}}},
+	"block": {1311, map[string]ids{"air": always(0), "stone": always(1), "chest": {200, 201, 201, 245, 245}}},
+	"entity_type": {163, map[string]ids{"bee": always(11), "falling_block": {51, 51, 51, 52, 52}, "pig": {100, 100, 100, 101, 103},
+		"skeleton": {115, 115, 115, 118, 120}}},
+	"block_entity_type": {49, map[string]ids{"chest": always(1), "sign": always(7)}},
+	"mob_effect":        {41, map[string]ids{"speed": always(0), "poison": always(18)}},
+	"attribute":         {40, map[string]ids{"armor": {0, 0, 1, 1, 1}, "attack_damage": {2, 2, 3, 3, 3}, "movement_speed": {22, 22, 26, 26, 26}}},
+	"sound_event": {2049, map[string]ids{"entity.generic.eat": {667, 696, 698, 702, 500}, "entity.generic.explode": {668, 697, 699, 703, 501},
+		"entity.item.break": {869, 908, 910, 914, 653}, "item.armor.equip_generic": {70, 70, 70, 70, 50}, "item.shears.snip": {1382, 1439, 1443, 1447, 999}}},
+	"menu":                          {26, map[string]ids{"generic_9x3": always(2)}},
+	"damage_type":                   {51, map[string]ids{"arrow": always(0)}},
+	"dimension_type":                {4, map[string]ids{"overworld": always(0)}},
+	"chat_type":                     {7, map[string]ids{"chat": always(0)}},
+	"world_clock":                   {2, map[string]ids{"overworld": {-1, 0, 0, 0, 0}}},
 	"worldgen/biome":                {68, nil},
-	"enchantment":                   {43, map[int]string{23: "mending", 33: "sharpness"}},
-	"trim_material":                 {12, map[int]string{4: "gold"}},
-	"trim_pattern":                  {19, map[int]string{1: "coast"}},
-	"banner_pattern":                {43, map[int]string{4: "creeper"}},
-	"instrument":                    {9, map[int]string{4: "ponder_goat_horn"}},
-	"potion":                        {48, map[int]string{13: "swiftness"}},
+	"enchantment":                   {43, map[string]ids{"mending": always(23), "sharpness": always(33)}},
+	"trim_material":                 {12, map[string]ids{"gold": always(4)}},
+	"trim_pattern":                  {19, map[string]ids{"coast": always(1)}},
+	"banner_pattern":                {43, map[string]ids{"creeper": always(4)}},
+	"instrument":                    {9, map[string]ids{"ponder_goat_horn": always(4)}},
+	"jukebox_song":                  {23, map[string]ids{"cat": {4, 4, 5, 5, 5}}},
+	"potion":                        {48, map[string]ids{"swiftness": always(13)}},
 	"villager_type":                 {7, nil},
 	"villager_profession":           {15, nil},
 	"pig_variant":                   {3, nil},
 	"pig_sound_variant":             {3, nil},
+	"chicken_variant":               {3, map[string]ids{"cold": always(0), "temperate": always(1), "warm": always(2)}},
+	"zombie_nautilus_variant":       {2, map[string]ids{"temperate": always(0), "warm": always(1)}},
 	"painting_variant":              {51, nil},
 	"cat_variant":                   {11, nil},
 	"map_decoration_type":           {35, nil},
-	"consume_effect_type":           {5, map[int]string{0: "apply_effects", 1: "remove_effects", 2: "clear_all_effects", 3: "teleport_randomly", 4: "play_sound"}},
-	"slot_display":                  {11, map[int]string{5: "item_stack"}},
-	"position_source_type":          {2, map[int]string{0: "block", 1: "entity"}},
-	"command_suggestion_type":       {5, map[int]string{0: "ask_server", 4: "literal"}},
-	"context_key_set":               {32, map[int]string{0: "empty"}},
-	"command_argument_type":         {63, map[int]string{11: "double", 12: "entity", 15: "float", 24: "integer", 29: "long", 30: "loot_modifier", 41: "pattern", 43: "resource", 48: "score_holder", 60: "vec2", 62: "word"}},
-	"data_component_predicate_type": {15, map[int]string{0: "damage"}},
+	"consume_effect_type":           {5, map[string]ids{"apply_effects": always(0), "remove_effects": always(1), "clear_all_effects": always(2), "teleport_randomly": always(3), "play_sound": always(4)}},
+	"slot_display":                  {11, map[string]ids{"item_stack": {3, 5, 5, 5, 5}}},
+	"position_source_type":          {2, map[string]ids{"block": always(0), "entity": always(1)}},
+	"command_suggestion_type":       {5, map[string]ids{"ask_server": {-1, -1, -1, -1, 0}, "literal": {-1, -1, -1, -1, 4}}},
+	"context_key_set":               {32, map[string]ids{"empty": {-1, -1, -1, 0, 0}}},
+	"data_component_predicate_type": {15, map[string]ids{"damage": always(0)}},
+	"command_argument_type": {63, map[string]ids{
+		"brigadier:bool": {0, 0, 0, 0, -1}, "brigadier:float": {1, 1, 1, 1, -1}, "brigadier:double": {2, 2, 2, 2, -1},
+		"brigadier:integer": {3, 3, 3, 3, -1}, "brigadier:long": {4, 4, 4, 4, -1}, "brigadier:string": {5, 5, 5, 5, -1},
+		"bool": {-1, -1, -1, -1, 4}, "double": {-1, -1, -1, -1, 11}, "entity": {6, 6, 6, 6, 12}, "float": {-1, -1, -1, -1, 15},
+		"integer": {-1, -1, -1, -1, 24}, "long": {-1, -1, -1, -1, 29}, "loot_modifier": {54, 54, 54, 54, 30}, "pattern": {-1, -1, -1, -1, 41},
+		"resource": {46, 46, 46, 46, 43}, "resource_key": {47, 47, 47, 47, -1}, "score_holder": {31, 31, 31, 31, 48}, "color": {16, 16, -1, -1, -1}, "team_color": {-1, -1, 16, 16, 55},
+		"time": {43, 43, 43, 43, 58}, "vec2": {11, 11, 11, 11, 60}, "word": {-1, -1, -1, -1, 62}}},
+}
+
+// olderEnums are the orders that differ from the neutral ones, each since a protocol.
+var olderEnums = map[string]map[int32][]string{
+	digActions: {
+		774: {"START_DESTROY_BLOCK", "ABORT_DESTROY_BLOCK", "STOP_DESTROY_BLOCK", "DROP_ALL_ITEMS", "DROP_ITEM", "RELEASE_USE_ITEM", "SWAP_ITEM_WITH_OFFHAND", "STAB"},
+		777: {"START_DESTROY_BLOCK", "CHANGE_DESTROY_DIRECTION", "ABORT_DESTROY_BLOCK", "STOP_DESTROY_BLOCK", "DROP_ALL_ITEMS", "DROP_ITEM", "RELEASE_USE_ITEM",
+			"SWAP_ITEM_WITH_OFFHAND", "STAB"},
+		779: neutral[digActions],
+	},
+	animations: {
+		774: {"SWING_MAIN_HAND", "", "WAKE_UP", "SWING_OFF_HAND", "CRITICAL_HIT", "MAGIC_CRITICAL_HIT"},
+		777: neutral[animations][out.WakeUp:],
+	},
+	clientCommands: {
+		774: neutral[clientCommands][:2],
+		775: neutral[clientCommands],
+	},
 }
 
 func newRegistry(name string, names []string) *registry.Registry {
@@ -69,27 +121,39 @@ func newRegistry(name string, names []string) *registry.Registry {
 	return r
 }
 
-// smallData is enough of 26.4.1 to run without the version pack.
-func smallData() (*registry.Data, map[string][]string) {
+// smallData is enough of the newest version to run without the version pack.
+func smallData() (*registry.Data, map[string][]string) { return smallDataOf(latest) }
+
+// smallDataOf has the true ids of all packets, components, particles and serializers.
+func smallDataOf(r release) (*registry.Data, map[string][]string) {
 	d := &registry.Data{
-		Version:   registry.Version{Name: "26.4.1", Protocol: 779, Data: 5141},
+		Version:   registry.Version{Name: r.name, Protocol: r.protocol},
 		Reg:       map[key.Key]*registry.Registry{},
 		Enums:     map[string][]string{},
-		StateBits: 16, BiomeBits: 7, BiomeSize: 4096,
+		StateBits: r.stateBits, BiomeBits: 7, BiomeSize: r.biomeCells,
 	}
-	for name, r := range known {
-		names := make([]string, r.size)
+	for name, reg := range known {
+		names := make([]string, reg.size)
 		for i := range names {
 			names[i] = fmt.Sprintf("test:%d", i)
 		}
-		for i, n := range r.entries {
-			names[i] = n
+		for entry, ids := range reg.entries {
+			if id := ids[releaseOf(r.protocol)]; id >= 0 {
+				names[id] = entry
+			}
 		}
 		d.Reg[key.MC(name)] = newRegistry(name, names)
 	}
-	packets, kinds := map[string][]string{}, map[string][]string{}
+	if r.protocol < 775 {
+		delete(d.Reg, worldClocks)
+	}
+	packets, kinds, listed := map[string][]string{}, map[string][]string{}, Layouts(r.protocol)
 	for line := range strings.Lines(layouts) {
 		f := strings.Fields(line)
+		if _, ok := listed[f[0]+"/"+f[1]]; !ok {
+			continue
+		}
+		delete(listed, f[0]+"/"+f[1])
 		if f[0] == "packet" {
 			parts := strings.SplitN(f[1], "/", 3)
 			packets[parts[0]+"."+parts[1]] = append(packets[parts[0]+"."+parts[1]], parts[2])
@@ -100,7 +164,14 @@ func smallData() (*registry.Data, map[string][]string) {
 	for name, constants := range neutral {
 		d.Enums[name] = constants
 	}
-	d.Enums[animations] = neutral[animations][out.WakeUp:]
+	for name, orders := range olderEnums {
+		newest := int32(0)
+		for since, order := range orders {
+			if since <= r.protocol && since > newest {
+				newest, d.Enums[name] = since, order
+			}
+		}
+	}
 	d.Tags = map[key.Key]map[key.Key][]registry.ID{
 		items: {"minecraft:logs": nil}, blocks: {"minecraft:logs": nil}, damageTypes: {"minecraft:bypasses_shield": nil},
 	}
@@ -138,8 +209,11 @@ func newCodec(tb testing.TB, d *registry.Data, packets map[string][]string, view
 	return c
 }
 
-func small(tb testing.TB) *Codec {
-	d, packets := smallData()
+func small(tb testing.TB) *Codec { return smallOf(tb, latest) }
+
+func smallOf(tb testing.TB, r release) *Codec {
+	tb.Helper()
+	d, packets := smallDataOf(r)
 	return newCodec(tb, d, packets, Views{})
 }
 
@@ -170,35 +244,48 @@ type vector struct {
 	CRC               any `json:"crc32c"`
 }
 
-func versionVectors(tb testing.TB, version, name string) []vector {
+func vectors(tb testing.TB, r release, name string) []vector {
 	tb.Helper()
 	var f struct{ Cases, Vectors []vector }
-	readGolden(tb, version+"/"+name, &f)
+	readGolden(tb, r.name+"/"+name, &f)
 	return append(f.Cases, f.Vectors...)
 }
 
-func vectors(tb testing.TB, name string) []vector {
+// golden maps the names of the vectors to their bytes.
+func golden(tb testing.TB, r release, name string) map[string]string {
 	tb.Helper()
-	return versionVectors(tb, "26.4.1", name)
+	m := map[string]string{}
+	for _, v := range vectors(tb, r, name) {
+		m[v.Name] = v.Hex
+	}
+	return m
 }
 
-// full uses the registries, packets and entity metadata of the real version.
-func full(tb testing.TB) *Codec {
+// eachRelease runs a test with the registries, packets, enums and entity metadata of every real version.
+func eachRelease(t *testing.T, test func(*testing.T, release, *Codec)) {
+	goldenPath(t, "")
+	for _, r := range releases {
+		t.Run(r.name, func(t *testing.T) { test(t, r, full(t, r)) })
+	}
+}
+
+func full(tb testing.TB, r release) *Codec {
 	tb.Helper()
 	var ids struct {
 		Packets         map[string][]string
 		Static, Dynamic map[string][]string
 		Serializers     []string `json:"entity_data_serializers"`
 	}
-	readGolden(tb, "26.4.1/derived/ids.json", &ids)
-	d, _ := smallData()
+	readGolden(tb, r.name+"/derived/ids.json", &ids)
+	d, _ := smallDataOf(r)
+	clear(d.Reg)
 	for _, group := range []map[string][]string{ids.Static, ids.Dynamic} {
 		for name, names := range group {
 			d.Reg[key.MC(name)] = newRegistry(name, names)
 		}
 	}
 	d.Enums["EntityDataSerializer"] = ids.Serializers
-	d.Tags = goldenTags(tb)
+	d.Tags = goldenTags(tb, r)
 	d.Blocks = make([]registry.Block, len(d.Reg[blocks].Keys))
 	for i, k := range d.Reg[blocks].Keys {
 		d.Blocks[i].Key = k
@@ -213,7 +300,7 @@ func full(tb testing.TB) *Codec {
 			}
 		}
 	}
-	readGolden(tb, "26.4.1/derived/entity-meta.json", &meta)
+	readGolden(tb, r.name+"/derived/entity-meta.json", &meta)
 	d.Entities = make([]registry.EntityType, len(meta.Entities))
 	for name, e := range meta.Entities {
 		t := registry.EntityType{Key: key.Key(name)}
@@ -226,9 +313,9 @@ func full(tb testing.TB) *Codec {
 }
 
 // goldenTags reads the tags that the official server sends.
-func goldenTags(tb testing.TB) map[key.Key]map[key.Key][]registry.ID {
+func goldenTags(tb testing.TB, release release) map[key.Key]map[key.Key][]registry.ID {
 	tb.Helper()
-	r := wire.NewReader(unhex(tb, vectors(tb, "core/tags_full.json")[0].Hex))
+	r := wire.NewReader(unhex(tb, vectors(tb, release, "core/tags_full.json")[0].Hex))
 	r.VarInt()
 	tags := map[key.Key]map[key.Key][]registry.ID{}
 	for range r.VarInt() {

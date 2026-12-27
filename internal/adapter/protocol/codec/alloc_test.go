@@ -26,37 +26,48 @@ var hotMessages = []out.Message{
 }
 
 func TestMessagesDoNotAllocate(t *testing.T) {
-	c := small(t)
 	f, err := frame.NewFramer(1, 1, 256, func(int) *buf.Frame { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
 	packet, framed := make([]byte, 0, 1024), make([]byte, 0, 1024)
-	messages := slices.Clone(hotMessages)
-	for _, v := range outVectors {
-		messages = append(messages, v.message)
-	}
-	for _, m := range messages {
-		expectNoAllocs(t, fmt.Sprintf("%T", m), func() {
-			packet, _ = c.Append(packet[:0], m)
-			framed, _ = f.Append(0, framed[:0], packet)
-		})
-		if len(framed) < 2 {
-			t.Errorf("%T was not encoded", m)
+	for _, r := range releases {
+		messages := slices.Clone(hotMessages)
+		for _, v := range outVectors {
+			if r == latest {
+				messages = append(messages, v.message)
+			}
+		}
+		for _, v := range olderOut {
+			if r.protocol >= v.first && r.protocol <= v.last {
+				messages = append(messages, v.message)
+			}
+		}
+		c := smallOf(t, r)
+		for _, m := range messages {
+			expectNoAllocs(t, fmt.Sprintf("%s: %T", r.name, m), func() {
+				packet, _ = c.Append(packet[:0], m)
+				framed, _ = f.Append(0, framed[:0], packet)
+			})
+			if len(framed) < 2 {
+				t.Errorf("%s: %T was not encoded", r.name, m)
+			}
 		}
 	}
 }
 
 func BenchmarkAppend(b *testing.B) {
-	c := small(b)
 	packet := make([]byte, 0, 256)
-	for name, m := range map[string]out.Message{"move": hotMessages[0], "block": hotMessages[5], "item": &out.CursorItem{Item: blade}} {
-		b.Run(name, func(b *testing.B) {
-			b.ReportAllocs()
-			for b.Loop() {
-				packet, _ = c.Append(packet[:0], m)
-			}
-		})
+	for _, r := range []release{releases[0], latest} {
+		c := smallOf(b, r)
+		for name, m := range map[string]out.Message{"move": hotMessages[0], "block": hotMessages[5], "item": &out.CursorItem{Item: blade}} {
+			b.Run(r.name+" "+name, func(b *testing.B) {
+				b.ReportAllocs()
+				for b.Loop() {
+					packet, _ = c.Append(packet[:0], m)
+				}
+			})
+		}
 	}
 }
 
