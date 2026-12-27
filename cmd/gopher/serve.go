@@ -166,6 +166,10 @@ func (r *remote) serve(ctx context.Context, logger log.Logger) {
 }
 
 func warnAbout(c *config.Config, logger log.Logger) {
+	if c.ProxyProtocol {
+		logger.Warnf("proxy-protocol is true, so everybody who reaches %s without the proxy can pretend to have any address and get around IP bans. "+
+			"Only the proxy may be able to connect to it", c.Address())
+	}
 	if !c.OnlineMode && !c.Velocity.Enabled && !c.BungeeCord.Enabled {
 		logger.Warnf("online-mode is false, so nobody checks who the players are. Anybody can join under any name, also that of an operator")
 	}

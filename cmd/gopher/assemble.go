@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"image/png"
@@ -165,7 +166,7 @@ func (s *site) openLinks() (l *links, err error) {
 		return nil, err
 	}
 	l.network, err = network.New(network.Options{
-		Login: door, Codec: l.codec, Workers: s.pool.Workers(), Level: level, Throttle: c.ConnectionThrottle,
+		Login: door, Codec: l.codec, Workers: s.pool.Workers(), Level: level, Throttle: c.ConnectionThrottle, LoginsPerAddr: cmp.Or(c.LoginsPerIP, -1),
 		PacketRate: c.PacketLimit.Rate, PacketInterval: c.PacketLimit.Interval, ProxyProtocol: c.ProxyProtocol, HideAddrs: !c.LogIPs,
 		Throttled: c.Kick.ConnectionThrottle, TooManyPackets: c.PacketLimit.Message, Log: s.log,
 	})
@@ -260,10 +261,7 @@ func (s *site) rules(f *archive) (game.Options, error) {
 	o := game.Options{
 		Engine: s.server.Engine(), Stop: func() { s.server.Stop(server.Command) }, Clock: clock.Now, Pool: s.pool, Background: s.background,
 		Workers: s.helpers, Slots: s.arena, Log: s.log, Version: buildinfo.String(), Data: s.data,
-		Memory: func() (used, limit int64) {
-			m := s.arena.Stats()
-			return m.Committed, m.Limit
-		},
+		Memory: s.memory,
 		Levels: f.level, Chunks: f.chunks, Players: f.level.Players(f.names), Lists: f.lists,
 		Sessions: session.Settings{
 			MOTD: c.MOTD, Icon: s.icon(), VersionName: brand + " " + minecraft, Hidden: !c.Status, Anonymous: c.HideOnlinePlayers,
@@ -282,6 +280,12 @@ func (s *site) rules(f *archive) (game.Options, error) {
 		o.Lookup = profiles.Service{Client: sessionClient(auth.NewMojang().Client)}.Lookup
 	}
 	return o, nil
+}
+
+// memory leaves out what the arena has from the system but does not need at the moment.
+func (s *site) memory() (used, limit int64) {
+	m := s.arena.Stats()
+	return m.Used, m.Limit
 }
 
 func (s *site) icon() []byte {

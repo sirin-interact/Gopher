@@ -15,6 +15,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/offheap"
 	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
@@ -161,7 +163,26 @@ func TestWarnings(t *testing.T) {
 	warnAbout(&config.Config{}, logger)
 	warnAbout(&config.Config{Global: config.Global{BungeeCord: config.Forwarding{Enabled: true}}}, logger)
 	warnAbout(&config.Config{Global: config.Global{Velocity: config.Forwarding{Enabled: true}}}, logger)
-	if out := lines(); strings.Count(out, "\n") != 2 || !strings.Contains(out, "online-mode is false") || !strings.Contains(out, "BungeeCord forwarding can be forged") {
+	warnAbout(&config.Config{Properties: config.Properties{OnlineMode: true, Port: 25565}, Global: config.Global{ProxyProtocol: true}}, logger)
+	if out := lines(); strings.Count(out, "\n") != 3 || !strings.Contains(out, "everybody who reaches :25565 without the proxy") || !strings.Contains(out, "online-mode is false") || !strings.Contains(out, "BungeeCord forwarding can be forged") {
 		t.Errorf("got %s", out)
+	}
+}
+
+func TestFreedMemoryDoesNotCount(t *testing.T) {
+	arena, err := offheap.New[world.Class, world.Ref](8<<20, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer arena.Close()
+	s := &site{arena: arena}
+	slot := arena.Alloc(0)
+	if used, limit := s.memory(); used == 0 || limit != 8<<20 {
+		t.Errorf("%d of %d bytes with a slot", used, limit)
+	}
+	arena.Free(slot)
+	arena.Reclaim()
+	if used, _ := s.memory(); used != 0 || arena.Stats().Committed == 0 {
+		t.Errorf("%d bytes without a slot, and %d from the system", used, arena.Stats().Committed)
 	}
 }
