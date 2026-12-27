@@ -37,6 +37,7 @@ import io.papermc.paper.registry.RegistryKey;
 import io.papermc.paper.registry.TypedKey;
 import io.papermc.paper.registry.keys.BlockTypeKeys;
 import io.papermc.paper.registry.set.RegistrySet;
+import io.papermc.paper.registry.tag.Tag;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
@@ -230,6 +231,13 @@ final class ComponentChecks {
         stick.copyDataFrom(apple, type -> type == DataComponentTypes.FOOD);
         same(4, stick.getData(DataComponentTypes.FOOD).nutrition());
         holds(stick.matchesWithoutData(new ItemStack(Material.STICK), Set.of(DataComponentTypes.FOOD)), "only food differs");
+    }
+
+    public static void valuesWithTagsAreEqual() {
+        needsPack();
+        ItemStack sword = new ItemStack(Material.DIAMOND_SWORD);
+        same(sword.getData(DataComponentTypes.REPAIRABLE).types(), sword.getData(DataComponentTypes.REPAIRABLE).types());
+        holds(sword.getData(DataComponentTypes.REPAIRABLE).types() instanceof Tag, "no tag");
     }
 
     /** Reads every value that the codecs of the game have written, through the type of the API and back. */

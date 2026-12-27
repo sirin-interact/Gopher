@@ -17,7 +17,7 @@ import java.util.List;
 public final class ValueChecks {
     private static final List<Class<?>> GROUPS = List.of(TextChecks.class, StackChecks.class, MetaChecks.class,
             ComponentChecks.class, BlockChecks.class, DataChecks.class, RegistryChecks.class, StorageChecks.class,
-            CoverageChecks.class, DialogChecks.class, FieldChecks.class, LookupChecks.class);
+            CoverageChecks.class, ReferenceChecks.class, DialogChecks.class, FieldChecks.class, LookupChecks.class);
 
     static Path folder;
 
