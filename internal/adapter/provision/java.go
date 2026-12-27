@@ -34,17 +34,13 @@ type Java struct {
 
 // FindJava returns explicit, or the first suitable runtime of JAVA_HOME, PATH and the usual install locations.
 func FindJava(ctx context.Context, explicit string) (Java, error) {
-	onPath, err := exec.LookPath(javaExecutable)
-	if err != nil {
-		onPath = ""
-	}
-	return javaSearch{explicit: explicit, javaHome: os.Getenv("JAVA_HOME"), onPath: onPath, homes: installedJavas()}.run(ctx)
+	return javaSearch{explicit: explicit, javaHome: os.Getenv("JAVA_HOME"), onPath: javasOnPath(os.Getenv("PATH")), homes: installedJavas()}.run(ctx)
 }
 
 type javaSearch struct {
 	explicit string
 	javaHome string
-	onPath   string
+	onPath   []string
 	homes    []string
 }
 
@@ -88,8 +84,8 @@ func (s javaSearch) run(ctx context.Context) (Java, error) {
 			return java, nil
 		}
 	}
-	if s.onPath != "" {
-		if java, ok := try(s.onPath, "PATH"); ok {
+	for _, path := range s.onPath {
+		if java, ok := try(path, "PATH"); ok {
 			return java, nil
 		}
 	}
@@ -119,6 +115,14 @@ func executableOf(path string) string {
 	return path
 }
 
+// followLinks returns path itself when it leads through a Windows junction, which Go does not resolve.
+func followLinks(path string) string {
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		return target
+	}
+	return path
+}
+
 // probeJava reads the release file next to the executable. Only launchers without one are started and asked.
 func probeJava(ctx context.Context, path string) (Java, error) {
 	if _, err := os.Stat(path); err != nil {
@@ -128,17 +132,14 @@ func probeJava(ctx context.Context, path string) (Java, error) {
 	if err != nil {
 		return Java{}, err
 	}
-	resolved, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		resolved = path
-	}
+	resolved := followLinks(path)
 	home := filepath.Dir(filepath.Dir(resolved))
 	if version := releaseVersion(filepath.Join(home, "release")); version != "" {
 		return newJava(home, version)
 	}
 	ctx, cancel := context.WithTimeout(ctx, javaProbeTimeout)
 	defer cancel()
-	command := exec.CommandContext(ctx, resolved, "-XshowSettings:properties", "-version")
+	command := exec.CommandContext(ctx, resolved, "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8", "-XshowSettings:properties", "-version")
 	command.Env = javaEnvironment(os.Environ())
 	command.WaitDelay = time.Second
 	hideWindow(command)
@@ -219,6 +220,21 @@ func javaEnvironment(environment []string) []string {
 		return slices.Contains([]string{"JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS", "CLASSPATH", "LC_ALL"}, strings.ToUpper(name))
 	})
 	return append(kept, "LC_ALL=C.UTF-8")
+}
+
+// javasOnPath lists all of them, because an old Java often hides a newer one.
+func javasOnPath(path string) []string {
+	var found, targets []string
+	for _, dir := range filepath.SplitList(path) {
+		java := filepath.Join(dir, javaExecutable)
+		if info, err := os.Stat(java); err != nil || info.IsDir() || !filepath.IsAbs(java) {
+			continue
+		}
+		if target := followLinks(java); !slices.Contains(targets, target) {
+			found, targets = append(found, java), append(targets, target)
+		}
+	}
+	return found
 }
 
 func installedJavas() []string {

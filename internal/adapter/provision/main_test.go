@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -42,6 +43,16 @@ func TestMain(m *testing.M) {
 		os.Exit(fakeJava(os.Args[1:]))
 	case "server":
 		os.Exit(secondServer())
+	case "launcher":
+		java := exec.Command(executableOf(os.Getenv(envHome)), os.Args[1:]...)
+		java.Stdout, java.Stderr = os.Stdout, os.Stderr
+		if java.Run() != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	case "waiter":
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		os.Exit(0)
 	default:
 		os.Exit(m.Run())
 	}
@@ -193,6 +204,7 @@ func fakeBundle(t testing.TB) (bundle []byte, rel release) {
 type mojang struct {
 	*httptest.Server
 	files     map[string][]byte
+	down      bool // files are listed, but cannot be fetched
 	downloads atomic.Int32
 	requests  atomic.Int32
 }
@@ -209,7 +221,7 @@ func newMojang(t testing.TB, version string, files map[string][]byte) *mojang {
 			_, _ = w.Write(m.metadata())
 		default:
 			body, ok := m.files[strings.TrimPrefix(r.URL.Path, "/")]
-			if !ok {
+			if !ok || m.down {
 				http.NotFound(w, r)
 				return
 			}

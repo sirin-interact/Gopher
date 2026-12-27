@@ -41,14 +41,15 @@ func TestJavaSearchOrder(t *testing.T) {
 		home   string
 		source string
 	}{
-		{"JAVA_HOME wins", javaSearch{javaHome: old25, onPath: executableOf(new25)}, old25, "JAVA_HOME"},
-		{"old JAVA_HOME, then PATH", javaSearch{javaHome: j17, onPath: executableOf(j26)}, j26, "PATH"},
-		{"old JAVA_HOME and PATH, then installed", javaSearch{javaHome: j17, onPath: executableOf(j8), homes: []string{j26, old25, empty, new25, j17}}, new25, "installed"},
+		{"JAVA_HOME wins", javaSearch{javaHome: old25, onPath: []string{executableOf(new25)}}, old25, "JAVA_HOME"},
+		{"old JAVA_HOME, then PATH", javaSearch{javaHome: j17, onPath: []string{executableOf(j26)}}, j26, "PATH"},
+		{"old one hides a newer one on PATH", javaSearch{onPath: []string{executableOf(j8), executableOf(old25), executableOf(new25)}}, old25, "PATH"},
+		{"old JAVA_HOME and PATH, then installed", javaSearch{javaHome: j17, onPath: []string{executableOf(j8)}, homes: []string{j26, old25, empty, new25, j17}}, new25, "installed"},
 		{"missing JAVA_HOME", javaSearch{javaHome: filepath.Join(empty, "gone"), homes: []string{j26}}, j26, "installed"},
 		{"named home", javaSearch{explicit: j26, javaHome: old25}, j26, "--java"},
 		{"named executable", javaSearch{explicit: executableOf(j26), javaHome: old25}, j26, "--java"},
 		{"named one is too old", javaSearch{explicit: j17, javaHome: old25}, "", ""},
-		{"nothing", javaSearch{javaHome: j17, onPath: executableOf(j8)}, "", ""},
+		{"nothing", javaSearch{javaHome: j17, onPath: []string{executableOf(j8)}}, "", ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			java, err := test.search.run(t.Context())
@@ -68,6 +69,19 @@ func TestJavaSearchOrder(t *testing.T) {
 				t.Errorf("got %+v, %v; want %s from %s", java, err, want, test.source)
 			}
 		})
+	}
+}
+
+func TestJavasOnPath(t *testing.T) {
+	first, second := executableOf(fakeHome(t, "a", "17.0.19")), executableOf(fakeHome(t, "b", "25.0.2"))
+	folder := t.TempDir()
+	if err := os.Mkdir(filepath.Join(folder, javaExecutable), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(filepath.Dir(second))
+	dirs := []string{filepath.Dir(first), "", ".", t.TempDir(), folder, filepath.Dir(second), filepath.Dir(first)}
+	if got := javasOnPath(strings.Join(dirs, string(os.PathListSeparator))); !slices.Equal(got, []string{first, second}) {
+		t.Errorf("got %q, want %q and %q", got, first, second)
 	}
 }
 
@@ -95,7 +109,7 @@ func TestJavaBehindALauncher(t *testing.T) {
 	home := fakeHome(t, "real", "")
 	t.Setenv(envRole, "java")
 	t.Setenv(envHome, home)
-	java, err := javaSearch{onPath: selfAsJava(t)}.run(t.Context())
+	java, err := javaSearch{onPath: []string{selfAsJava(t)}}.run(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
