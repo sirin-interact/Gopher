@@ -1,0 +1,304 @@
+package container
+
+import (
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
+	"github.com/sirin-interact/gopher/internal/domain/recipe"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+const (
+	maxWindowID = 100
+	// A creative client may throw this many made-up items at once, then one each time this many syncs passed.
+	creativeDrops    = 74
+	creativeDropWait = 20
+)
+
+// Player is what windows need from the one who looks at them.
+type Player interface {
+	Send(out.Message)
+	Drop(item.Stack) // thrown on the ground in front of the player
+	Held() int       // selected hotbar slot
+	Creative() bool
+	Spectator() bool
+	Levels() int32
+	AddLevels(n int32)   // negative to spend
+	Reward(points int32) // experience orbs next to the player
+	Rand() enchant.Rand
+	EnchantSeed() int32
+	SetEnchantSeed(int32)
+}
+
+// Screen is what one player sees of items: the inventory, the cursor and the open window. Tick goroutine only.
+type Screen struct {
+	Inv *inventory.Inventory
+
+	book     *recipe.Book
+	player   Player
+	listener Listener
+	own      *Window
+	open     *Window
+	closing  bool // the listener hears about it
+	lastID   int32
+	drops    int
+}
+
+// NewScreen returns the windows of a player whose inventory is inv. A nil listener allows everything.
+func NewScreen(b *recipe.Book, p Player, inv *inventory.Inventory, l Listener) *Screen {
+	s := &Screen{Inv: inv, book: b, player: p, listener: l}
+	s.own = s.ownWindow()
+	return s
+}
+
+// Window returns the open window, or the one every player has.
+func (s *Screen) Window() *Window {
+	if s.open != nil {
+		return s.open
+	}
+	return s.own
+}
+
+// Open shows a window in place of the present one. It is false when a listener refused, or is just hearing about the end
+// of another window.
+func (s *Screen) Open(w *Window, title text.Text) bool {
+	s.Close(Replaced)
+	if s.closing || s.listener != nil && !s.listener.Opening(w, &title) {
+		s.release(w)
+		return false
+	}
+	for s.open != nil { // the listener may have opened another one
+		s.Close(Replaced)
+	}
+	s.lastID = s.lastID%maxWindowID + 1
+	w.id, s.open = s.lastID, w
+	s.player.Send(&out.OpenScreen{Container: w.id, Menu: s.book.Items.ID("minecraft:menu", w.Kind), Title: title})
+	w.resend(s.player.Send)
+	if w.opened != nil {
+		w.opened()
+	}
+	return true
+}
+
+// Close ends the open window and tells the client. Items that would be gone with it go back to the player.
+func (s *Screen) Close(why Reason) {
+	if s.closing {
+		return
+	}
+	w := s.open
+	if w == nil {
+		s.release(s.own)
+		return
+	}
+	s.close(w, why, true)
+}
+
+// Closed is called when the client closed a window itself.
+func (s *Screen) Closed(m in.CloseContainer) {
+	if w := s.Window(); w.id == m.Container && !s.closing {
+		s.close(w, ByPlayer, false)
+	}
+}
+
+func (s *Screen) close(w *Window, why Reason, tell bool) {
+	if s.listener != nil {
+		s.closing = true
+		s.listener.Closed(w, why)
+		s.closing = false
+	}
+	if w == s.own {
+		s.release(w)
+		return
+	}
+	s.open = nil
+	if tell {
+		s.player.Send(&out.CloseScreen{Container: w.id})
+	}
+	s.own.learn(w)
+	s.release(w)
+	if w.Station.Closed != nil {
+		w.Station.Closed()
+	}
+}
+
+// release gives the player everything that would be gone with the window.
+func (s *Screen) release(w *Window) {
+	w.Reset()
+	carried := w.Carried
+	w.Carried = item.Stack{}
+	s.Give(carried)
+	for _, v := range w.loose {
+		content := v.Clear()
+		if w != s.own {
+			v.Retire()
+		}
+		for _, x := range content {
+			s.Give(x)
+		}
+	}
+}
+
+// Give adds an item to the player's inventory and drops what does not fit.
+func (s *Screen) Give(x item.Stack) {
+	if rest := s.Inv.Give(x, s.player.Held()); !rest.Empty() {
+		s.player.Drop(rest)
+	}
+}
+
+// Sync runs once per tick. It closes a window whose station is gone and sends what the client does not know yet.
+func (s *Screen) Sync() {
+	if s.open != nil && !s.open.valid() {
+		s.Close(OutOfReach)
+	}
+	s.drops = max(s.drops-1, 0)
+	s.Window().sync(s.player.Send)
+}
+
+// Resend sends the whole window again.
+func (s *Screen) Resend() { s.Window().resend(s.player.Send) }
+
+// usable returns the window the player may work in now, or nil.
+func (s *Screen) usable() *Window {
+	w := s.Window()
+	if s.player.Spectator() {
+		return nil
+	}
+	if !w.valid() {
+		s.Close(OutOfReach)
+		return nil
+	}
+	return w
+}
+
+// Click carries out a click. The client has already done it on its side, so everything it got wrong is sent again.
+func (s *Screen) Click(m in.Click) {
+	w := s.Window()
+	if w.id != m.Container {
+		return
+	}
+	if s.player.Spectator() {
+		s.Resend()
+		return
+	}
+	if s.usable() == nil {
+		return
+	}
+	c := inventory.Click{Slot: int(m.Slot), Button: int(m.Button), Mode: inventory.Mode(m.Mode), Creative: s.player.Creative()}
+	if s.allowed(w, &c) {
+		w.Click(c)
+	}
+	if s.Window() != w {
+		s.release(w) // what the click still put on the cursor after the window was closed
+		return
+	}
+	stale := m.State != w.state
+	w.claim(&m)
+	if stale {
+		s.Resend()
+	} else {
+		w.sync(s.player.Send)
+	}
+}
+
+// allowed asks the listener about a click. The player may have another window afterwards.
+func (s *Screen) allowed(w *Window, c *inventory.Click) bool {
+	if s.listener == nil {
+		return true
+	}
+	if one, ok := w.SingleDrag(*c); ok {
+		w.Reset()
+		*c = one
+	}
+	ok := true
+	if d, several := w.Spreads(*c); several {
+		ok = s.listener.Dragging(w, d)
+	} else if c.Mode != inventory.Drag {
+		ok = s.listener.Clicking(w, *c, w.Describe(*c))
+	}
+	if !ok {
+		w.Reset()
+	}
+	return ok && s.Window() == w && w.valid()
+}
+
+// Button presses a button of the window, such as an offer of the enchanting table.
+func (s *Screen) Button(m in.ContainerButton) {
+	if w := s.usable(); w != nil && w.id == m.Container && w.button != nil {
+		w.button(m.Button)
+		w.sync(s.player.Send)
+	}
+}
+
+// Rename sets the name an anvil gives.
+func (s *Screen) Rename(m in.Rename) {
+	if w := s.usable(); w != nil && w.rename != nil {
+		w.rename(m.Name)
+		w.sync(s.player.Send)
+	}
+}
+
+// ChooseOffer selects an offer of a villager.
+func (s *Screen) ChooseOffer(m in.Trade) {
+	if w := s.usable(); w != nil && w.trade != nil {
+		w.trade(m.Index)
+		w.sync(s.player.Send)
+	}
+}
+
+// ChooseEffects sets the effects of a beacon.
+func (s *Screen) ChooseEffects(m in.Beacon) {
+	if w := s.usable(); w != nil && w.effects != nil {
+		w.effects(m.Primary, m.Secondary)
+		w.sync(s.player.Send)
+	}
+}
+
+// Creative puts an item that a creative client made up into the player's inventory, or on the ground.
+func (s *Screen) Creative(m in.CreativeSlot) {
+	x := s.book.Items.Clean(m.Item)
+	if !s.player.Creative() || x.Count > s.book.Items.StackSize(x) {
+		return
+	}
+	if at := int(m.Slot); at > ownResult && at < len(s.own.Slots) {
+		slot := &s.own.Slots[at]
+		slot.Inv.Set(slot.Index, x)
+		s.own.seen.slots[at], s.own.seen.wrong[at] = x, false
+	} else if at < 0 && !x.Empty() && s.drops < creativeDrops*creativeDropWait {
+		s.drops += creativeDropWait
+		s.player.Drop(x)
+	}
+}
+
+// DropHeld throws the held item, or one of it. The client has already removed it.
+func (s *Screen) DropHeld(all bool) {
+	if s.player.Spectator() {
+		return
+	}
+	held, n := s.player.Held(), int32(1)
+	if all {
+		n = s.Inv.Get(held).Count
+	}
+	if x := s.Inv.Take(held, n); !x.Empty() {
+		s.player.Drop(x)
+	}
+	w := s.Window()
+	if at := w.places[held]; at != notInWindow {
+		w.seen.slots[at], w.seen.wrong[at] = s.Inv.Get(held), false
+	}
+}
+
+// SwapHands exchanges the held item with the one in the other hand.
+func (s *Screen) SwapHands() {
+	if s.player.Spectator() {
+		return
+	}
+	held := s.player.Held()
+	main, off := s.Inv.Get(held), s.Inv.Get(inventory.Offhand)
+	s.Inv.Set(held, off)
+	s.Inv.Set(inventory.Offhand, main)
+}
+
+// SetCursor replaces what the cursor holds. What it held is gone.
+func (s *Screen) SetCursor(x item.Stack) { s.Window().Carried = x }

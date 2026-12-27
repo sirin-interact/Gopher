@@ -1,0 +1,297 @@
+package container
+
+import (
+	"maps"
+	"math"
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/recipe"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// Since this protocol fuel has a speed, brewing stands show four numbers instead of two, and all are saved as ints.
+const fuelHasSpeed = 777
+
+const (
+	furnaceInput = iota
+	furnaceFuel
+	furnaceResult
+	furnaceSlots
+)
+
+const (
+	coolingSpeed    = 2
+	usualCookTicks  = 200
+	bottomTakeables = "minecraft:furnace_fuel_bottom_takeable"
+)
+
+// Furnace is the state of one furnace, blast furnace or smoker.
+type Furnace struct {
+	Slots *inventory.Inventory
+
+	book         *recipe.Book
+	at           recipe.Station
+	lit, burn    int32 // ticks the fuel lasts from now and altogether
+	done, needed int32 // ticks of cooking
+	speed        float32
+	input        item.Stack          // what done counts for
+	owed         map[key.Key]int32   // results without experience so far, by recipe
+	idle         uint64              // revision of the slots with which nothing can happen
+	reach        [3][]inventory.Slot // up, down, sides
+}
+
+func NewFurnace(b *recipe.Book, at recipe.Station) *Furnace {
+	f := &Furnace{Slots: inventory.New(b.Items, furnaceSlots), book: b, at: at, speed: 1, needed: usualCookTicks, owed: map[key.Key]int32{}}
+	all := f.slots()
+	below := []inventory.Slot{all[furnaceResult], all[furnaceFuel]}
+	below[1].Locked = func() bool { return !f.fallsOut(f.Slots.Get(furnaceFuel)) }
+	f.reach = [...][]inventory.Slot{all[furnaceInput:furnaceFuel], below, all[furnaceFuel:furnaceResult]}
+	return f
+}
+
+func (f *Furnace) slots() []inventory.Slot {
+	all := inventory.Slots(nil, f.Slots)
+	all[furnaceFuel].Accept, all[furnaceFuel].Single = f.takesFuel, f.bucket
+	all[furnaceResult].Accept = nothing
+	return all
+}
+
+func (f *Furnace) Burning() bool { return f.lit > 0 }
+
+// Tick cooks for one tick and reports whether there was anything to do.
+func (f *Furnace) Tick() bool {
+	if f.lit == 0 && f.done == 0 && f.idle == f.Slots.Rev() {
+		return false
+	}
+	f.lit = max(f.lit-1, 0)
+	in := f.Slots.Get(furnaceInput)
+	r := f.book.Cook(f.at, in)
+	if !item.Same(in, f.input) {
+		f.input, f.done, f.needed = in, 0, f.ticks(r)
+	}
+	fits := r != nil && f.fits(r.Result)
+	if fits && f.lit == 0 {
+		f.ignite(r)
+	}
+	switch {
+	case fits && f.lit > 0:
+		if f.done++; f.done >= f.needed {
+			f.finish(r)
+		}
+	case f.lit > 0 || !in.Empty() && !f.Slots.Get(furnaceFuel).Empty():
+		f.done = 0
+	default:
+		f.done = max(f.done-coolingSpeed, 0)
+	}
+	if f.lit == 0 && f.done == 0 {
+		f.idle = f.Slots.Rev()
+	}
+	return true
+}
+
+func (f *Furnace) ticks(r *recipe.Cooking) int32 {
+	if r == nil {
+		return usualCookTicks
+	}
+	if f.speed <= 0 {
+		return r.Ticks
+	}
+	return int32(math.Ceil(float64(float32(r.Ticks) / f.speed)))
+}
+
+func (f *Furnace) fits(result item.Stack) bool {
+	have := f.Slots.Get(furnaceResult)
+	return have.Empty() || item.Same(have, result) && have.Count+result.Count <= f.Slots.Size(have)
+}
+
+func (f *Furnace) fuel(s item.Stack) (ticks int32, speed float32) {
+	fuel, _ := f.book.Fuel(s)
+	if f.at == recipe.Furnace {
+		return fuel.Ticks, fuel.Speed
+	}
+	return fuel.FastTicks, fuel.FastSpeed
+}
+
+func (f *Furnace) ignite(r *recipe.Cooking) {
+	ticks, speed := f.fuel(f.Slots.Get(furnaceFuel))
+	if ticks <= 0 {
+		return
+	}
+	used := f.Slots.Take(furnaceFuel, 1)
+	if left := remainder(f.book.Items, used); f.Slots.Get(furnaceFuel).Empty() && !left.Empty() {
+		f.Slots.Set(furnaceFuel, left)
+	}
+	before := f.needed
+	f.lit, f.burn, f.speed = ticks, ticks, speed
+	f.needed = f.ticks(r)
+	if before > 0 && before != f.needed {
+		f.done = int32(int64(f.done) * int64(f.needed) / int64(before))
+	}
+}
+
+// remainder returns what is left of a used up item, such as the bucket of lava.
+func remainder(c *item.Catalog, s item.Stack) item.Stack {
+	if s.Empty() {
+		return item.Stack{}
+	}
+	id := c.Data.Items[s.Item].Remainder
+	if id == registry.None {
+		return item.Stack{}
+	}
+	return item.Stack{Item: id, Count: 1}
+}
+
+func (f *Furnace) finish(r *recipe.Cooking) {
+	c := f.book.Items
+	f.done = 0
+	in := f.Slots.Take(furnaceInput, 1)
+	f.Slots.Put(furnaceResult, r.Result)
+	f.owed[r.Name]++
+	bucket := f.Slots.Get(furnaceFuel)
+	if in.Item == c.Item("minecraft:wet_sponge") && f.bucket(bucket) && bucket.Count == 1 {
+		f.Slots.Set(furnaceFuel, item.Stack{Item: c.Item("minecraft:water_bucket"), Count: 1})
+	}
+}
+
+func (f *Furnace) bucket(s item.Stack) bool {
+	return !s.Empty() && s.Item == f.book.Items.Item("minecraft:bucket")
+}
+
+func (f *Furnace) takesFuel(s item.Stack) bool {
+	ticks, _ := f.fuel(s)
+	return ticks > 0 || f.bucket(s)
+}
+
+// Experience returns what everything cooked since the last call is worth. It is paid once.
+func (f *Furnace) Experience(r enchant.Rand) int32 {
+	total := int32(0)
+	for _, name := range slices.Sorted(maps.Keys(f.owed)) {
+		if c := f.book.Cooking(name); c != nil {
+			total += roundByChance(r, float32(f.owed[name])*c.Experience)
+		}
+	}
+	clear(f.owed)
+	return total
+}
+
+// roundByChance rounds up as often as the fraction says.
+func roundByChance(r enchant.Rand, v float32) int32 {
+	whole := float32(math.Floor(float64(v)))
+	if fraction := v - whole; fraction > 0 && r.Float32() < fraction {
+		whole++
+	}
+	return int32(whole)
+}
+
+func nothing(item.Stack) bool { return false }
+
+// Reach returns the slots hoppers use through a face.
+func (f *Furnace) Reach(face geom.Face) []inventory.Slot { return byFace(f.reach, face) }
+
+func byFace(reach [3][]inventory.Slot, face geom.Face) []inventory.Slot {
+	switch face {
+	case geom.Up:
+		return reach[0]
+	case geom.Down:
+		return reach[1]
+	}
+	return reach[2]
+}
+
+// fallsOut reports whether a hopper below takes s from the fuel slot.
+func (f *Furnace) fallsOut(s item.Stack) bool {
+	c := f.book.Items
+	if _, tagged := c.Data.Tags["minecraft:item"][bottomTakeables]; tagged {
+		return c.Tagged("minecraft:item", bottomTakeables, s.Item)
+	}
+	return f.bucket(s) || s.Item == c.Item("minecraft:water_bucket")
+}
+
+// Read takes over the saved state.
+func (f *Furnace) Read(c *nbt.Compound) {
+	items, _ := c.List("Items")
+	f.Slots.Read(items)
+	f.input = f.Slots.Get(furnaceInput)
+	f.lit, f.burn = counter(c, "lit_time_remaining", 0), counter(c, "lit_total_time", 0)
+	f.done, f.needed = counter(c, "cooking_time_spent", 0), counter(c, "cooking_total_time", usualCookTicks)
+	f.speed = savedSpeed(c)
+	clear(f.owed)
+	owed, _ := c.Compound("RecipesUsed")
+	for name, v := range owed.All() {
+		if n, ok := nbt.AsInt64(v); ok && n > 0 {
+			f.owed[key.Key(item.Canonical(name))] = int32(min(n, math.MaxInt32))
+		}
+	}
+}
+
+// Write adds the saved state to c.
+func (f *Furnace) Write(c *nbt.Compound) {
+	number := savedNumber(f.book.Items)
+	c.Put("Items", f.Slots.Write())
+	c.Put("lit_time_remaining", number(f.lit)).Put("lit_total_time", number(f.burn))
+	c.Put("cooking_time_spent", number(f.done)).Put("cooking_total_time", number(f.needed))
+	if f.book.Items.Data.Version.Protocol >= fuelHasSpeed {
+		c.Put("speed_multiplier", f.speed)
+	}
+	owed := nbt.NewCompound()
+	for _, name := range slices.Sorted(maps.Keys(f.owed)) {
+		owed.Put(string(name), f.owed[name])
+	}
+	c.Put("RecipesUsed", owed)
+}
+
+// savedNumber gives counters the type the version saves them with.
+func savedNumber(c *item.Catalog) func(int32) any {
+	if c.Data.Version.Protocol < fuelHasSpeed {
+		return func(n int32) any { return int16(n) }
+	}
+	return func(n int32) any { return n }
+}
+
+// Furnace returns the window of any kind of furnace.
+func (s *Screen) Furnace(st Station, f *Furnace) *Window {
+	w := newWindow(s, [...]string{recipe.Furnace: "furnace", recipe.BlastFurnace: "blast_furnace", recipe.Smoker: "smoker"}[f.at], st)
+	slots := f.slots()
+	slots[furnaceResult].Taken = func(item.Stack) {
+		if points := f.Experience(s.player.Rand()); points > 0 {
+			s.player.Reward(points)
+		}
+	}
+	w.add(slots...)
+	w.addPlayer()
+	w.Route = func(at int, x item.Stack) []inventory.Range {
+		ticks, _ := f.fuel(x)
+		switch {
+		case at < furnaceSlots:
+			return w.toPlayer(at == furnaceResult)
+		case s.book.Cook(f.at, x) != nil:
+			return w.to(slotAt(furnaceInput))
+		case ticks > 0:
+			return w.to(slotAt(furnaceFuel))
+		}
+		return w.to(w.otherRow(at))
+	}
+	w.props = func(p *properties) { p.add(int16(f.lit), int16(f.burn), int16(f.done), int16(f.needed)) }
+	return w
+}
+
+// counter reads a saved number that is never negative.
+func counter(c *nbt.Compound, name string, fallback int32) int32 {
+	if n, ok := c.Int32(name); ok {
+		return max(n, 0)
+	}
+	return fallback
+}
+
+func savedSpeed(c *nbt.Compound) float32 {
+	if v, ok := c.Float64("speed_multiplier"); ok {
+		return float32(v)
+	}
+	return 1
+}

@@ -1,0 +1,253 @@
+package container
+
+import (
+	"math"
+	"strings"
+	"unicode/utf16"
+
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+)
+
+const (
+	maxItemName  = 50 // UTF-16 units
+	tooExpensive = 40 // levels
+	joinCost     = 2
+	joinBonus    = 12 // percent of the full durability
+	repairParts  = 4  // materials for a full repair
+)
+
+// work is what an anvil makes of its inputs.
+type work struct {
+	made      item.Stack
+	cost      int32 // levels
+	materials int32 // taken from the second slot
+}
+
+// anvil offers only what the last refresh worked out, because a listener may have changed it.
+type anvil struct {
+	work
+	screen *Screen
+	window *Window
+	in     *inventory.Inventory
+	name   string
+	rev    uint64
+	ready  bool
+}
+
+func (a *anvil) Offer() item.Stack {
+	if !a.ready || a.rev != a.in.Rev() {
+		return item.Stack{}
+	}
+	return a.made
+}
+
+func (a *anvil) Take() item.Stack {
+	made := a.Offer()
+	if made.Empty() {
+		return made
+	}
+	a.ready = false
+	a.in.Take(0, math.MaxInt32)
+	a.in.Take(1, a.materials)
+	if !a.screen.player.Creative() {
+		a.screen.player.AddLevels(-a.cost)
+	}
+	a.window.used()
+	return made
+}
+
+func (a *anvil) unaffordable() bool {
+	p := a.screen.player
+	return a.cost <= 0 || !p.Creative() && p.Levels() < a.cost
+}
+
+func (a *anvil) refresh() {
+	if a.ready && a.rev == a.in.Rev() {
+		return
+	}
+	a.work = a.combine(a.in.Get(0), a.in.Get(1))
+	a.rev, a.ready = a.in.Rev(), true
+	if l := a.screen.listener; l != nil {
+		l.Preparing(a.window, &a.made, &a.cost)
+	}
+	a.window.seen.pending = true
+}
+
+func (a *anvil) rename(name string) {
+	name = strings.Map(func(r rune) rune {
+		if r < ' ' || r == 0x7F || r == '§' {
+			return -1
+		}
+		return r
+	}, name)
+	if len(utf16.Encode([]rune(name))) <= maxItemName && name != a.name {
+		a.name, a.ready = name, false
+	}
+}
+
+func (a *anvil) combine(left, right item.Stack) work {
+	c, table := a.screen.book.Items, a.screen.book.Enchantments
+	if left.Empty() || !table.Holds(left) {
+		return work{}
+	}
+	out, fee, materials := left, int32(0), right.Count
+	if !right.Empty() {
+		var ok bool
+		if out, fee, materials, ok = a.join(left, right); !ok {
+			return work{}
+		}
+	}
+	naming := int32(0)
+	out, naming = a.renamed(left, out)
+	fee += naming
+	if fee <= 0 {
+		return work{}
+	}
+	penalty := c.Int(left, c.Types.RepairCost)
+	cost := int32(min(int64(penalty)+int64(c.Int(right, c.Types.RepairCost))+int64(fee), math.MaxInt32))
+	if fee == naming {
+		cost, materials = min(cost, tooExpensive-1), 0
+	}
+	if cost >= tooExpensive && !a.screen.player.Creative() {
+		return work{cost: cost}
+	}
+	penalty = max(penalty, c.Int(right, c.Types.RepairCost))
+	if fee != naming {
+		penalty = enchant.PriorWork(penalty)
+	}
+	return work{made: c.With(out, c.Types.RepairCost, penalty), cost: cost, materials: materials}
+}
+
+// join repairs left with a material, or merges the durability and enchantments of right into it.
+func (a *anvil) join(left, right item.Stack) (out item.Stack, fee, materials int32, ok bool) {
+	c := a.screen.book.Items
+	out = left
+	if c.Damageable(left) && a.repairs(left, right) {
+		full, damage := c.MaxDamage(left), c.Damage(left)
+		for damage > 0 && materials < right.Count {
+			damage -= min(damage, max(full/repairParts, 1))
+			materials++
+		}
+		return c.WithDamage(out, damage), materials, materials, materials > 0
+	}
+	book := c.Has(right, c.Types.StoredEnchantments)
+	if !book && (right.Item != left.Item || !c.Damageable(left)) {
+		return left, 0, 0, false
+	}
+	if !book {
+		full := c.MaxDamage(left)
+		health := full - c.Damage(left) + c.MaxDamage(right) - c.Damage(right) + full*joinBonus/100
+		if damage := max(full-health, 0); damage < c.Damage(left) {
+			out, fee = c.WithDamage(out, damage), joinCost
+		}
+	}
+	out, price, ok := a.merge(left, right, out, book)
+	return out, fee + price, right.Count, ok
+}
+
+func (a *anvil) repairs(s, material item.Stack) bool {
+	c := a.screen.book.Items
+	v, _ := c.Get(s, c.Types.Repairable)
+	set, _ := v.(*nbt.Compound)
+	names, ok := set.Get("items")
+	if !ok {
+		return false
+	}
+	ids, err := c.Set("minecraft:item", names)
+	if err != nil {
+		return false
+	}
+	for _, id := range ids {
+		if id == material.Item {
+			return true
+		}
+	}
+	return false
+}
+
+// merge puts the enchantments of right on out. It fails when none of them fits.
+func (a *anvil) merge(left, right, out item.Stack, book bool) (item.Stack, int32, bool) {
+	c, table := a.screen.book.Items, a.screen.book.Enchantments
+	levels := table.On(left)
+	price, fits, misfits := int32(0), false, false
+	for _, add := range table.On(right) {
+		e := table.Get(add.ID)
+		allowed := table.Fits(add.ID, left) || a.screen.player.Creative() || c.Has(left, c.Types.StoredEnchantments)
+		for _, l := range levels {
+			switch {
+			case l.ID == add.ID && l.Level == add.Level:
+				add.Level++
+			case l.ID == add.ID:
+				add.Level = max(add.Level, l.Level)
+			case !table.Compatible(l.ID, add.ID):
+				allowed = false
+				price++
+			}
+		}
+		if !allowed {
+			misfits = true
+			continue
+		}
+		fits = true
+		add.Level = min(add.Level, e.Levels)
+		each := e.AnvilCost
+		if book {
+			each = max(each/2, 1)
+		}
+		levels = set(levels, add)
+		price += each * add.Level
+		if left.Count > 1 {
+			price = tooExpensive
+		}
+	}
+	return table.With(out, levels), price, fits || !misfits
+}
+
+func set(levels []enchant.Level, l enchant.Level) []enchant.Level {
+	for i := range levels {
+		if levels[i].ID == l.ID {
+			levels[i] = l
+			return levels
+		}
+	}
+	return append(levels, l)
+}
+
+// renamed gives out the chosen name and returns what that costs.
+func (a *anvil) renamed(left, out item.Stack) (item.Stack, int32) {
+	c := a.screen.book.Items
+	current, named := c.PlainName(left)
+	switch blank := strings.TrimSpace(a.name) == ""; {
+	case !blank && !(named && current == a.name):
+		return c.With(out, c.Types.CustomName, a.name), 1
+	case blank && named:
+		return c.Without(out, c.Types.CustomName), 1
+	}
+	return out, 0
+}
+
+// Anvil returns the window of an anvil. Station.Used is the moment to wear it down.
+func (s *Screen) Anvil(st Station) *Window {
+	w := newWindow(s, "anvil", st)
+	a := &anvil{screen: s, window: w}
+	a.in = w.addLoose(inventory.Slot{}, inventory.Slot{})
+	w.add(inventory.Slot{Output: a, Locked: a.unaffordable})
+	w.addPlayer()
+	w.Route = w.joining(2)
+	w.refresh, w.rename = a.refresh, a.rename
+	w.props = func(p *properties) { p.add(int16(min(a.cost, math.MaxInt16))) }
+	return w
+}
+
+// joining is the way of items in a window with some inputs followed by one output.
+func (w *Window) joining(result int) func(int, item.Stack) []inventory.Range {
+	return func(at int, _ item.Stack) []inventory.Range {
+		if at <= result {
+			return w.toPlayer(at == result)
+		}
+		return w.to(inventory.Range{Last: result})
+	}
+}
