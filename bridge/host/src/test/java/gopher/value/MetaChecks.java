@@ -264,7 +264,35 @@ final class MetaChecks {
         same(JukeboxSong.CAT, meta.getJukeboxPlayable().getSong());
         same(List.of(Color.BLUE), meta.getCustomModelDataComponent().getColors());
         same(new ItemStack(Material.DIRT, 2), meta.getUseRemainder());
-        fails(IllegalArgumentException.class, () -> meta.setFood(new ItemStack(Material.STONE).getItemMeta().getFood()));
+    }
+
+    /** Where an item has no such component, the API hands out an empty one to fill in. */
+    public static void halfFilledComponentsAreAccepted() {
+        ItemStack stack = new ItemStack(Material.STONE);
+        stack.editMeta(meta -> {
+            FoodComponent food = meta.getFood();
+            food.setNutrition(5);
+            meta.setFood(food);
+            ToolComponent tool = meta.getTool();
+            tool.setDefaultMiningSpeed(3);
+            meta.setTool(tool);
+            EquippableComponent equippable = meta.getEquippable();
+            same(EquipmentSlot.HEAD, equippable.getSlot());
+            equippable.setModel(new NamespacedKey("a", "b"));
+            meta.setEquippable(equippable);
+            UseCooldownComponent cooldown = meta.getUseCooldown();
+            cooldown.setCooldownGroup(new NamespacedKey("a", "b"));
+            meta.setUseCooldown(cooldown);
+        });
+        patch("{'minecraft:food':{nutrition:5,saturation:0.0f},'minecraft:tool':{rules:[],default_mining_speed:3.0f},"
+                + "'minecraft:equippable':{slot:head,asset_id:'a:b'},"
+                + "'minecraft:use_cooldown':{seconds:0.05f,cooldown_group:'a:b'}}", stack);
+    }
+
+    /** The meta of shields was that of any block with content until 1.20.5. */
+    public static void shieldsAreStillBlocksWithContent() {
+        ItemMeta meta = new ItemStack(Material.SHIELD).getItemMeta();
+        holds(meta instanceof ShieldMeta && meta instanceof BlockStateMeta, "older plugins cannot cast it");
     }
 
     private static JukeboxPlayableComponent songOf(JukeboxSong song) {

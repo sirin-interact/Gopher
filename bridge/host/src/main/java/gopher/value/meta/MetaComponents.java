@@ -40,6 +40,7 @@ import org.bukkit.inventory.meta.components.UseCooldownComponent;
 /** The parts of item meta that plugins read, change and hand back. */
 public final class MetaComponents {
     private static final String PACKAGE = "gopher.impl.meta.";
+    private static final float ONE_TICK = 0.05f;
 
     /** The names in configuration files. */
     private static final Map<Class<?>, String> ALIASES = Map.of(
@@ -50,6 +51,12 @@ public final class MetaComponents {
             ToolComponent.class, "Tool",
             ToolComponent.ToolRule.class, "ToolRule",
             UseCooldownComponent.class, "UseCooldown");
+    /** What a component starts with where the item has none, so a plugin may set only a part of it. */
+    private static final Map<Class<?>, Compound> STARTS = Map.of(
+            EquippableComponent.class, Compound.of("slot", "head"),
+            FoodComponent.class, Compound.builder().put("nutrition", 0).put("saturation", 0f).build(),
+            ToolComponent.class, Compound.of("rules", List.of()),
+            UseCooldownComponent.class, Compound.of("seconds", ONE_TICK));
     private static final Map<String, String> RENAMED = Map.of("model", "asset_id", "cooldown_seconds", "seconds");
     private static final List<String> PREFIXES = List.of("get", "set", "is");
 
@@ -104,7 +111,8 @@ public final class MetaComponents {
 
     static <T> T of(Class<T> type, Object value) {
         Object component = HostContext.current().synthesizer().create(PACKAGE + type.getSimpleName());
-        ((HostObject) component).gopher$state(new Content(value, shapeOf(type)));
+        Object start = value.equals(Compound.EMPTY) ? STARTS.getOrDefault(type, Compound.EMPTY) : value;
+        ((HostObject) component).gopher$state(new Content(start, shapeOf(type)));
         return type.cast(component);
     }
 

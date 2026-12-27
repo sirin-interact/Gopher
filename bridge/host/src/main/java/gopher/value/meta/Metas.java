@@ -40,7 +40,8 @@ public final class Metas {
         if (!context.loader().generates(leaf)) {
             ClassSpec spec = ClassSpec.named(leaf + "Base").extending(HostMeta.class.getName())
                     .traits(MetaKinds.traitsOf(type));
-            AliasedClasses.delegate(context, type == ItemMeta.class ? spec : spec.implementing(type.getName()),
+            AliasedClasses.delegate(context, type == ItemMeta.class ? spec : spec.implementing(
+                    MetaKinds.interfacesOf(type).stream().map(Class::getName).toArray(String[]::new)),
                     leaf, MetaStorage.Stored.class);
         }
         return context.synthesizer().load(leaf);

@@ -3,6 +3,7 @@ package gopher.value.meta;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.bukkit.inventory.meta.BlockStateMeta;
 import org.bukkit.inventory.meta.ItemMeta;
 
 /** What the special kinds of meta add: their methods and the components that belong to them alone. */
@@ -37,6 +38,9 @@ final class MetaKinds {
             kind("SpawnEggMeta", CreatureMetas.SpawnEgg.class, "entity_data"),
             kind("ArmorStandMeta", CreatureMetas.ArmorStand.class, "entity_data"));
 
+    /** What plugins from before a kind of its own existed still cast the meta to. */
+    private static final Map<String, Class<? extends ItemMeta>> FORMER = Map.of("ShieldMeta", BlockStateMeta.class);
+
     private MetaKinds() {}
 
     private static Map.Entry<String, Kind> kind(String name, Class<?> traits, String... components) {
@@ -62,7 +66,13 @@ final class MetaKinds {
     }
 
     static String[] traitsOf(Class<? extends ItemMeta> type) {
-        return kindsOf(type).stream().map(kind -> kind.traits.getName()).toArray(String[]::new);
+        return interfacesOf(type).stream().flatMap(kind -> kindsOf(kind).stream())
+                .map(kind -> kind.traits.getName()).toArray(String[]::new);
+    }
+
+    static List<Class<? extends ItemMeta>> interfacesOf(Class<? extends ItemMeta> type) {
+        return FORMER.get(type.getSimpleName()) instanceof Class<? extends ItemMeta> former
+                ? List.of(type, former) : List.of(type);
     }
 
     static List<String> componentsOf(String kind) {
