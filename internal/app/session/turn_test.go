@@ -514,6 +514,29 @@ func TestSaving(t *testing.T) {
 	r.until("the autosave", func() bool { return r.store.saves.Load() >= before+2 })
 }
 
+// After a crash the players are saved with whatever caused it still there.
+func TestOneBrokenPlayerDoesNotStopTheOthersFromBeingSaved(t *testing.T) {
+	r := newRig(t, nil)
+	a, b, c := r.join("A"), r.join("B"), r.join("C")
+	r.game.cursed = a.Body().ID
+	r.store.panic = func(id [16]byte) bool { return id == b.profile.ID }
+	for range 2 {
+		done := make(chan error, 1)
+		r.Save(func(err error) { done <- err })
+		select {
+		case err := <-done:
+			if err == nil || !strings.Contains(err.Error(), dashed(a.profile.ID)) || !strings.Contains(err.Error(), dashed(b.profile.ID)) || strings.Contains(err.Error(), dashed(c.profile.ID)) {
+				t.Errorf("got %v", err)
+			}
+		case <-time.After(patience10s):
+			t.Fatal("saving takes for ever")
+		}
+		if data, _ := r.store.Players.Load(context.Background(), c.profile.ID); data == nil {
+			t.Error("the third player is not saved")
+		}
+	}
+}
+
 func TestSaverKeepsTheNewestData(t *testing.T) {
 	background := work.NewBackground(2, func(*work.Panic) {})
 	defer background.Close()

@@ -2,6 +2,7 @@
 package session
 
 import (
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -259,11 +260,18 @@ func (s *Service) ByName(name string) *Player {
 }
 
 // Save writes the data of all players in the background and then calls done from any goroutine.
+// It also runs after a crash, so one broken player must not stop the others from being saved.
 func (s *Service) Save(done func(error)) {
+	var errs []error
 	for _, p := range s.players {
-		s.saves.put(p.profile.ID, s.opt.Game.Save(p.body))
+		err := protected(func() error { s.saves.put(p.profile.ID, s.opt.Game.Save(p.body)); return nil })
+		if err != nil {
+			err = saveError(p.profile.ID, err)
+			s.log.Errorf("Cannot %v", err)
+			errs = append(errs, err)
+		}
 	}
-	s.saves.flush(done)
+	s.saves.flush(func(err error) { done(errors.Join(append(errs, err)...)) })
 }
 
 // Disconnect ends all sessions.

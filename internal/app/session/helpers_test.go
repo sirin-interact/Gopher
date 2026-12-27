@@ -114,6 +114,7 @@ type game struct {
 	mode   int8
 	moved  int
 	broken bool
+	cursed entity.ID // whose data cannot be collected
 }
 
 func (g *game) Create(p port.Profile, saved *nbt.Compound) (Avatar, error) {
@@ -138,6 +139,9 @@ func (g *game) Create(p port.Profile, saved *nbt.Compound) (Avatar, error) {
 }
 
 func (g *game) Save(e *entity.Entity) *nbt.Compound {
+	if g.cursed != 0 && e.ID == g.cursed {
+		panic("the entity is broken")
+	}
 	visits, _ := e.Extra.Int32("visits")
 	return nbt.NewCompound().Put("x", e.Body.Pos.X).Put("visits", visits)
 }
@@ -333,6 +337,7 @@ func (l *testLog) has(part string) bool { return l.find(part) != "" }
 type players struct {
 	fake.Players
 	fail  atomic.Bool
+	panic func(id [16]byte) bool
 	block chan struct{}
 	saves atomic.Int32
 }
@@ -350,6 +355,9 @@ func (p *players) Save(ctx context.Context, id [16]byte, data *nbt.Compound) err
 	}
 	if p.fail.Load() {
 		return errors.New("disk is full")
+	}
+	if p.panic != nil && p.panic(id) {
+		panic("the data cannot be written")
 	}
 	p.saves.Add(1)
 	return p.Players.Save(ctx, id, data)
