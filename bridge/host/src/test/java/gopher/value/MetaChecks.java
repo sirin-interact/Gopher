@@ -49,6 +49,7 @@ import org.bukkit.inventory.meta.ArmorMeta;
 import org.bukkit.inventory.meta.AxolotlBucketMeta;
 import org.bukkit.inventory.meta.BannerMeta;
 import org.bukkit.inventory.meta.BlockDataMeta;
+import org.bukkit.inventory.meta.BlockStateMeta;
 import org.bukkit.inventory.meta.BookMeta;
 import org.bukkit.inventory.meta.BundleMeta;
 import org.bukkit.inventory.meta.ColorableArmorMeta;
@@ -60,6 +61,7 @@ import org.bukkit.inventory.meta.FireworkEffectMeta;
 import org.bukkit.inventory.meta.FireworkMeta;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.KnowledgeBookMeta;
+import org.bukkit.inventory.meta.LeatherArmorMeta;
 import org.bukkit.inventory.meta.MapMeta;
 import org.bukkit.inventory.meta.MusicInstrumentMeta;
 import org.bukkit.inventory.meta.OminousBottleMeta;
@@ -371,6 +373,22 @@ final class MetaChecks {
         leather.setColor(null);
         same(Bukkit.getItemFactory().getDefaultLeatherColor(), leather.getColor());
         holds(!leather.isDyed() && !leather.hasTrim(), "plain leather");
+        LeatherArmorMeta horse = edited(Material.LEATHER_HORSE_ARMOR, LeatherArmorMeta.class,
+                "{'minecraft:dyed_color':255}", m -> m.setColor(Color.BLUE));
+        same(Color.BLUE, horse.getColor());
+    }
+
+    public static void blocksKeepTheirContent() {
+        ItemStack chest = Bukkit.getItemFactory().createItemStack(
+                "minecraft:chest[container=[{slot:3,item:{id:'minecraft:dirt',count:2}}]]");
+        BlockStateMeta meta = (BlockStateMeta) chest.getItemMeta();
+        holds(meta.hasBlockState(), "the content is not seen");
+        meta.itemName(Component.text("x"));
+        chest.setItemMeta(meta);
+        patch("{'minecraft:container':[{slot:3,item:{id:'minecraft:dirt',count:2}}],'minecraft:item_name':x}", chest);
+        meta.clearBlockState();
+        chest.setItemMeta(meta);
+        patch("{'minecraft:item_name':x}", chest);
     }
 
     public static void bannersAndShields() {
