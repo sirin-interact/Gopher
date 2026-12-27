@@ -27,6 +27,7 @@ import (
 	"github.com/sirin-interact/gopher/tools/bots/client"
 	"github.com/sirin-interact/gopher/tools/bots/layout"
 	"github.com/sirin-interact/gopher/tools/bots/mini"
+	"github.com/sirin-interact/gopher/tools/bots/session"
 )
 
 const patience = 5 * time.Minute
@@ -193,7 +194,14 @@ func TestRegistries(t *testing.T) {
 // TestSession lets a bot play and shows both sides of the connection to the game.
 func TestSession(t *testing.T) {
 	g, d := files(t, "26.4.1")
-	server, err := mini.New(mini.Options{Data: d, Auth: auth.Offline{}, Threshold: 256})
+	accounts, err := session.Start("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer accounts.Close()
+	mojang := auth.NewMojang()
+	mojang.Client = accounts.Client()
+	server, err := mini.New(mini.Options{Data: d, Auth: mojang, Online: true, Threshold: 256})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +227,7 @@ func TestSession(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		defer cancel()
-		b, err := bots.Join(ctx, conn, client.Options{Name: "Steve", Host: "localhost:25565", Record: w.Record})
+		b, err := bots.Join(ctx, conn, client.Options{Name: "Steve", Host: "localhost:25565", Account: accounts.Account("Steve"), Record: w.Record})
 		if err != nil {
 			t.Fatal(err)
 		}
