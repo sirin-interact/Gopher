@@ -61,11 +61,11 @@ type pool struct {
 
 type option struct {
 	weight int32
-	roll   func(x *Context, emit func(item.Stack))
+	roll   func(*Context)
 }
 
-// entry adds what it offers for one roll and reports whether it could offer anything.
-type entry func(x *Context, add func(option)) bool
+// entry adds what it offers to the options of one roll and reports whether it could offer anything.
+type entry func(*Context) bool
 
 // Table returns a table by name.
 func (t *Tables) Table(name key.Key) (*Table, error) {
@@ -159,7 +159,7 @@ func (p *parser) entry(n datafile.Node) entry {
 	if when == nil {
 		return e
 	}
-	return func(x *Context, add func(option)) bool { return when(x) && e(x, add) }
+	return func(x *Context) bool { return when(x) && e(x) }
 }
 
 func (p *parser) unconditional(n datafile.Node) entry {
@@ -167,9 +167,9 @@ func (p *parser) unconditional(n datafile.Node) entry {
 	switch kind := n.Field("type").Name(); kind {
 	case "minecraft:alternatives":
 		children := p.entries(n.Field("children"))
-		return func(x *Context, add func(option)) bool {
+		return func(x *Context) bool {
 			for _, e := range children {
-				if e(x, add) {
+				if e(x) {
 					return true
 				}
 			}
@@ -177,9 +177,9 @@ func (p *parser) unconditional(n datafile.Node) entry {
 		}
 	case "minecraft:sequence":
 		children := p.entries(n.Field("children"))
-		return func(x *Context, add func(option)) bool {
+		return func(x *Context) bool {
 			for _, e := range children {
-				if !e(x, add) {
+				if !e(x) {
 					return false
 				}
 			}
@@ -187,51 +187,55 @@ func (p *parser) unconditional(n datafile.Node) entry {
 		}
 	case "minecraft:group":
 		children := p.entries(n.Field("children"))
-		return func(x *Context, add func(option)) bool {
+		return func(x *Context) bool {
 			for _, e := range children {
-				e(x, add)
+				e(x)
 			}
 			return true
 		}
 	case "minecraft:empty":
-		return p.single(n, func(*Context, func(item.Stack)) {})
+		return p.single(n, func(*Context) {})
 	case "minecraft:item":
 		id := n.Field("name")
 		s := item.Stack{Item: c.Item(id.Key()), Count: 1}
 		if s.Item == registry.None {
 			id.Failf("unknown item")
 		}
-		return p.single(n, func(_ *Context, emit func(item.Stack)) { emit(s) })
+		return p.single(n, func(x *Context) { x.emit(s) })
 	case "minecraft:tag":
 		return p.tagEntry(n)
 	case "minecraft:dynamic":
 		name := n.Field("name").Key()
-		return p.single(n, func(x *Context, emit func(item.Stack)) {
+		return p.single(n, func(x *Context) {
 			if x.Dynamic == nil {
 				return
 			}
 			for _, s := range x.Dynamic(name) {
-				emit(s)
+				x.emit(s)
 			}
 		})
 	case "minecraft:loot_table":
 		return p.single(n, p.tableEntry(n.Field("value")))
 	default:
 		n.Failf("unknown entry %q", kind)
-		return func(*Context, func(option)) bool { return false }
+		return func(*Context) bool { return false }
 	}
 }
 
 // single is an entry with a weight of its own.
-func (p *parser) single(n datafile.Node, roll func(*Context, func(item.Stack))) entry {
+func (p *parser) single(n datafile.Node, roll func(*Context)) entry {
 	weight, quality, apply := n.Field("weight").IntOr(1), n.Field("quality").IntOr(0), p.modifiers(n.Field("modifier", "functions"))
 	if apply != nil {
 		plain := roll
-		roll = func(x *Context, emit func(item.Stack)) { plain(x, applied(x, apply, emit)) }
+		roll = func(x *Context) {
+			x.modifiers = append(x.modifiers, apply)
+			plain(x)
+			x.modifiers = x.modifiers[:len(x.modifiers)-1]
+		}
 	}
-	return func(x *Context, add func(option)) bool {
+	return func(x *Context) bool {
 		if w := max(int32(math.Floor(float64(float32(weight)+float32(quality)*x.Luck))), 0); w > 0 {
-			add(option{w, roll})
+			x.options = append(x.options, option{w, roll})
 		}
 		return true
 	}
@@ -244,64 +248,57 @@ func (p *parser) tagEntry(n datafile.Node) entry {
 		name.Failf("unknown tag")
 	}
 	if !n.Field("expand").BoolOr(false) {
-		return p.single(n, func(_ *Context, emit func(item.Stack)) {
+		return p.single(n, func(x *Context) {
 			for _, id := range ids {
-				emit(item.Stack{Item: id, Count: 1})
+				x.emit(item.Stack{Item: id, Count: 1})
 			}
 		})
 	}
 	parts := make([]entry, len(ids))
 	for i, id := range ids {
 		s := item.Stack{Item: id, Count: 1}
-		parts[i] = p.single(n, func(_ *Context, emit func(item.Stack)) { emit(s) })
+		parts[i] = p.single(n, func(x *Context) { x.emit(s) })
 	}
-	return func(x *Context, add func(option)) bool {
+	return func(x *Context) bool {
 		for _, e := range parts {
-			e(x, add)
+			e(x)
 		}
 		return true
 	}
 }
 
-func (p *parser) tableEntry(n datafile.Node) func(*Context, func(item.Stack)) {
+func (p *parser) tableEntry(n datafile.Node) func(*Context) {
 	if n.IsText() {
 		name, tables := n.Key(), p.tables
 		if _, ok := p.document("loot_table", name); !ok {
 			n.Failf("no such loot table")
 		}
-		return func(x *Context, emit func(item.Stack)) {
+		return func(x *Context) {
 			t, err := tables.Table(name)
 			if err != nil {
 				x.err = err
 				return
 			}
-			t.roll(x, emit)
+			t.roll(x)
 		}
 	}
 	return p.table(n).roll
 }
 
-// applied passes items on after f changed them, unless nothing is left.
-func applied(x *Context, f modifier, emit func(item.Stack)) func(item.Stack) {
-	return func(s item.Stack) {
-		if s = f(x, s); !s.Empty() {
-			emit(s)
-		}
-	}
-}
-
-func (t *Table) roll(x *Context, emit func(item.Stack)) {
+func (t *Table) roll(x *Context) {
 	if x.depth >= maxDepth {
 		return
 	}
 	x.depth++
-	defer func() { x.depth-- }()
+	outer := len(x.modifiers)
 	if t.apply != nil {
-		emit = applied(x, t.apply, emit)
+		x.modifiers = append(x.modifiers, t.apply)
 	}
 	for i := range t.pools {
-		t.pools[i].roll(x, emit)
+		t.pools[i].roll(x)
 	}
+	x.modifiers = x.modifiers[:outer]
+	x.depth--
 }
 
 // These bound what a careless datapack can cost.
@@ -310,36 +307,57 @@ const (
 	maxStacks = 1 << 12
 )
 
-func (q *pool) roll(x *Context, emit func(item.Stack)) {
+func (q *pool) roll(x *Context) {
 	if q.when != nil && !q.when(x) {
 		return
 	}
+	outer := len(x.modifiers)
 	if q.apply != nil {
-		emit = applied(x, q.apply, emit)
+		x.modifiers = append(x.modifiers, q.apply)
 	}
-	var options []option
 	for range min(q.rolls.whole(x)+int32(math.Floor(float64(q.bonus.real(x)*x.Luck))), maxRolls) {
-		options = options[:0]
-		total := 0
-		for _, e := range q.entries {
-			e(x, func(o option) {
-				options = append(options, o)
-				total += int(o.weight)
-			})
+		if o, ok := q.pick(x); ok {
+			o.roll(x)
 		}
-		if total == 0 {
-			continue
+	}
+	x.modifiers = x.modifiers[:outer]
+}
+
+// pick chooses one of the options by weight. Tables inside the choice use the list of options again.
+func (q *pool) pick(x *Context) (option, bool) {
+	x.options = x.options[:0]
+	for _, e := range q.entries {
+		e(x)
+	}
+	total := 0
+	for i := range x.options {
+		total += int(x.options[i].weight)
+	}
+	if total == 0 {
+		return option{}, false
+	}
+	at := 0
+	if len(x.options) > 1 {
+		at = x.Rand.IntN(total)
+	}
+	for _, o := range x.options {
+		if at -= int(o.weight); at < 0 {
+			return o, true
 		}
-		at := 0
-		if len(options) > 1 {
-			at = x.Rand.IntN(total)
+	}
+	return option{}, false
+}
+
+// emit hands out an item after the functions around its entry have changed it, the innermost first.
+func (x *Context) emit(s item.Stack) {
+	for i := len(x.modifiers) - 1; i >= 0; i-- {
+		if s = x.modifiers[i](x, s); s.Empty() {
+			return
 		}
-		for _, o := range options {
-			if at -= int(o.weight); at < 0 {
-				o.roll(x, emit)
-				break
-			}
-		}
+	}
+	size := x.items.StackSize(s)
+	for !s.Empty() && len(x.rolled) < maxStacks {
+		x.rolled = append(x.rolled, s.Split(size))
 	}
 }
 
@@ -350,13 +368,7 @@ func (t *Tables) Roll(dst []item.Stack, name key.Key, x *Context) ([]item.Stack,
 	if err != nil {
 		return dst, err
 	}
-	first := len(dst)
-	x.err = nil
-	table.roll(x, func(s item.Stack) {
-		size := t.items.StackSize(s)
-		for !s.Empty() && len(dst) < first+maxStacks {
-			dst = append(dst, s.Split(size))
-		}
-	})
-	return dst, x.err
+	x.items, x.rolled, x.err = t.items, x.rolled[:0], nil
+	table.roll(x)
+	return append(dst, x.rolled...), x.err
 }

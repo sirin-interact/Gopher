@@ -8,7 +8,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// Context is everything a roll can depend on. A condition about something that is missing fails.
+// Context is everything a roll can depend on. A condition about something that is missing fails. Only one goroutine at a
+// time may roll with it.
 type Context struct {
 	Rand  enchant.Rand
 	Luck  float32
@@ -30,6 +31,11 @@ type Context struct {
 	// Dynamic returns the content that only the block knows, such as the sherds of a pot.
 	Dynamic func(name key.Key) []item.Stack
 
+	// The state of a roll. Its lists are kept, so a context that is used again costs no memory.
+	items     *item.Catalog
+	rolled    []item.Stack
+	modifiers []modifier // around the present entry
+	options   []option
 	surcharge int32
 	depth     int
 	err       error // of a table inside another one

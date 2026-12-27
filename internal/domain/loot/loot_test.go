@@ -123,6 +123,13 @@ func TestSmallTables(t *testing.T) {
 	if got, err := l.Roll(nil, "minecraft:partly", &Context{Rand: newRand()}); err == nil || len(got) != 1 {
 		t.Errorf("a partly broken table gave %+v (%v)", got, err)
 	}
+	x, buf := &Context{Rand: newRand(), Luck: 1, ByPlayer: true, Explosion: 2}, make([]item.Stack, 0, 64)
+	if n := testing.AllocsPerRun(100, func() {
+		buf, _ = l.Roll(buf[:0], "minecraft:nested", x)
+		buf, _ = l.Roll(buf, "minecraft:split", x)
+	}); n != 0 || len(buf) != 8 {
+		t.Errorf("%v allocations for %d stacks", n, len(buf))
+	}
 	for _, bad := range []key.Key{"minecraft:broken", "minecraft:loop", "minecraft:missing"} {
 		if _, err := l.Table(bad); err == nil || !strings.Contains(err.Error(), string(bad)) {
 			t.Errorf("%s: %v", bad, err)
