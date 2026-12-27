@@ -263,6 +263,19 @@ func TestWalkingDoesNotAllocate(t *testing.T) {
 	}
 }
 
+func TestDeadlyStep(t *testing.T) {
+	r := newRig(t, nil)
+	c := r.ready("Steve")
+	r.game.deadly = true
+	for range 2 * longestFloat {
+		c.push(in.Move{Pos: c.pos(), HasPos: true}, in.TickEnd{})
+		r.step()
+	}
+	if n := len(pick[*out.Position](c.read())); n != 0 || c.Gone() {
+		t.Errorf("%d corrections for the dead, gone %v", n, c.Gone())
+	}
+}
+
 func TestRidersOnlyTurn(t *testing.T) {
 	r := newRig(t, nil)
 	c := r.ready("Steve")
@@ -373,6 +386,7 @@ func TestTeleportEvent(t *testing.T) {
 func TestChangeOfTheLevel(t *testing.T) {
 	r := newRig(t, nil)
 	nether := r.addLevel("minecraft:the_nether")
+	r.game.nether = nether
 	a, b := r.ready("A"), r.ready("B")
 	r.steps(5)
 	a.read()

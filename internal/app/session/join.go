@@ -7,7 +7,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
-	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/platform/buf"
 )
@@ -58,7 +57,7 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 		return refusal("the player data cannot be used", "multiplayer.disconnect.invalid_player_data")
 	}
 	set := s.Settings()
-	p.body, p.level, p.mode, p.previous = a.Body, a.Level, a.Mode, a.Previous
+	p.body, p.level, p.mode, p.previous = a.Body, a.At.Level, a.Mode, a.Previous
 	p.refresh()
 	s.opt.Game.Configure(p.body, p.settings)
 	p.active = s.now
@@ -78,6 +77,7 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 		p.link.Queue(f)
 	}
 	p.sendRights()
+	s.opt.Game.Join(p.body, a.At)
 	p.arrive()
 	for _, other := range s.players {
 		if other != p {
@@ -123,10 +123,9 @@ func (p *Player) sendRights() {
 	}
 }
 
-// arrive puts the body into its level and tells the client what it needs before chunks can follow.
+// arrive tells the client what it needs in a new level before chunks can follow.
 func (p *Player) arrive() {
 	l := p.level
-	l.Ents.Add(p.body)
 	p.viewer.Enter(l)
 	for _, m := range p.s.opt.Game.Own(p.body, nil) {
 		p.viewer.Send(m)
@@ -158,29 +157,20 @@ const (
 )
 
 // Respawn takes the player out of its level and puts it into another one, or again into the same.
-// The caller changes the entity, except for its position, before it calls.
+// The caller changes the entity, except for its place, before it calls.
 func (p *Player) Respawn(to Place, keep uint8) {
 	if p.gone {
 		return
 	}
 	p.unlink()
 	p.viewer.Leave()
-	p.level.Ents.Remove(p.body.ID, entity.ChangedWorld)
 	p.level = to.Level
-	p.body.Dim, p.body.Removed = to.Level.Dim.Key, entity.Alive
-	p.put(to.Pos, to.Rot)
+	p.s.opt.Game.Move(p.body, to)
 	spawn := p.s.opt.Worlds.Login(to.Level).Spawn
 	p.personal(&spawn)
 	p.viewer.Send(&out.Respawn{Spawn: spawn, Keep: keep})
 	p.sendRights()
 	p.arrive()
-}
-
-// put changes the position. A move that waits for the end of the tick must not undo it.
-func (p *Player) put(pos geom.Vec3, rot geom.Rot) {
-	b := &p.body.Body
-	b.Pos, b.Rot, b.HeadYaw = pos, rot, rot.Yaw
-	p.body.Next = *b
 }
 
 // unlink takes the player off its vehicle and everything off the player.
@@ -239,7 +229,7 @@ func (p *Player) remove() {
 	p.gone = true
 	s.saves.put(p.profile.ID, s.opt.Game.Save(p.body))
 	p.unlink()
-	p.level.Ents.Remove(p.body.ID, entity.Quit)
+	s.opt.Game.Leave(p.body)
 	s.opt.Publisher.Remove(p.viewer)
 	s.players = slices.DeleteFunc(s.players, func(o *Player) bool { return o == p })
 	delete(s.byBody, p.body.ID)

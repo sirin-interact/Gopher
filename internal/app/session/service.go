@@ -31,10 +31,10 @@ type Place struct {
 	Relative int32
 }
 
-// Avatar is the entity of a player that is about to enter a level.
+// Avatar is the entity of a player that is about to join.
 type Avatar struct {
 	Body           *entity.Entity
-	Level          *tick.Level
+	At             Place
 	Mode, Previous int8 // Previous is -1 when there is none
 	Death          *out.Death
 	PortalCooldown int32
@@ -50,18 +50,25 @@ type Step struct {
 
 // Game owns the entities of players. The tick goroutine calls it.
 type Game interface {
-	// Create makes the entity of a player from saved data, which is nil for somebody new. It does not add it to the level.
+	// Create makes the entity of a player from saved data, which is nil for somebody new.
 	Create(p port.Profile, saved *nbt.Compound) (Avatar, error)
 	Save(*entity.Entity) *nbt.Compound
+	// Join puts a new player into a level. Move puts it somewhere else, perhaps in another level, also after it died. Leave takes it
+	// out of the world. None of them asks plugins or tells the client of the player.
+	Join(e *entity.Entity, at Place)
+	Move(e *entity.Entity, to Place)
+	Leave(*entity.Entity)
+	// Look and Walk carry out what a client has done. Walk returns false when the player is dead or somewhere else afterwards.
+	Look(*entity.Entity, geom.Rot)
+	Walk(e *entity.Entity, to geom.Vec3, ground bool) bool
+	// Step looks at the blocks in the way of a player and changes nothing.
+	Step(l *tick.Level, e *entity.Entity, by geom.Vec3) Step
+	// Floats reports whether e may stay in the air, because it can fly or something holds it.
+	Floats(l *tick.Level, e *entity.Entity) bool
 	// Own appends what only the player is told on entering a level: abilities, health, experience, inventory, effects.
 	Own(e *entity.Entity, dst []out.Message) []out.Message
 	// Configure takes over what others see of the settings of a client.
 	Configure(*entity.Entity, in.Settings)
-	Step(l *tick.Level, e *entity.Entity, by geom.Vec3) Step
-	// Floats reports whether e may stay in the air, because it can fly or something holds it.
-	Floats(l *tick.Level, e *entity.Entity) bool
-	// Moved is called after a player moved by itself.
-	Moved(l *tick.Level, e *entity.Entity, from entity.Body)
 }
 
 // Worlds describes levels to the clients that enter them. The tick goroutine calls it.

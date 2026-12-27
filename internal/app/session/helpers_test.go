@@ -101,7 +101,9 @@ func testData() *registry.Data {
 // game makes simple players. Saved data is the position and a counter.
 type game struct {
 	level  *tick.Level
+	nether *tick.Level // for tests with two levels
 	lastID entity.ID
+	deadly bool // every step kills
 	spot   func(port.Profile) geom.Vec3
 	step   func(e *entity.Entity, by geom.Vec3) Step
 	floats bool
@@ -116,19 +118,19 @@ func (g *game) Create(p port.Profile, saved *nbt.Compound) (Avatar, error) {
 	}
 	g.lastID++
 	e := &entity.Entity{ID: g.lastID, UUID: p.ID, Type: playerType, Meta: []any{nil, int32(300)}, Extra: nbt.NewCompound()}
-	e.Body.Pos = geom.Vec3{X: 8, Y: 64, Z: 8}
+	at := Place{Level: g.level, Pos: geom.Vec3{X: 8, Y: 64, Z: 8}}
 	if g.spot != nil {
-		e.Body.Pos = g.spot(p)
+		at.Pos = g.spot(p)
 	}
 	if x, ok := saved.Float64("x"); ok {
-		e.Body.Pos.X = x
+		at.Pos.X = x
 	}
 	if visits, ok := saved.Int32("visits"); ok {
 		e.Extra.Put("visits", visits+1)
 	} else {
 		e.Extra.Put("visits", int32(1))
 	}
-	return Avatar{Body: e, Level: g.level, Mode: g.mode, Previous: -1}, nil
+	return Avatar{Body: e, At: at, Mode: g.mode, Previous: -1}, nil
 }
 
 func (g *game) Save(e *entity.Entity) *nbt.Compound {
@@ -146,8 +148,48 @@ func (g *game) Step(_ *tick.Level, e *entity.Entity, by geom.Vec3) Step {
 	}
 	return g.step(e, by)
 }
-func (g *game) Floats(*tick.Level, *entity.Entity) bool        { return g.floats }
-func (g *game) Moved(*tick.Level, *entity.Entity, entity.Body) { g.moved++ }
+func (g *game) Floats(*tick.Level, *entity.Entity) bool { return g.floats }
+
+func (g *game) Join(e *entity.Entity, at Place) {
+	g.edit(e, func(b *entity.Body) { b.Pos, b.Rot, b.HeadYaw = at.Pos, at.Rot, at.Rot.Yaw })
+	e.Dim = at.Level.Dim.Key
+	at.Level.Ents.Add(e)
+}
+
+func (g *game) Move(e *entity.Entity, to Place) {
+	if e.Dim != to.Level.Dim.Key {
+		g.levelOf(e).Ents.Remove(e.ID, entity.ChangedWorld)
+		g.Join(e, to)
+		return
+	}
+	g.edit(e, func(b *entity.Body) { b.Pos, b.Rot, b.HeadYaw = to.Pos, to.Rot, to.Rot.Yaw })
+	to.Level.Ents.Moved(e)
+}
+
+func (g *game) Leave(e *entity.Entity) { g.levelOf(e).Ents.Remove(e.ID, entity.Quit) }
+
+func (g *game) Look(e *entity.Entity, r geom.Rot) {
+	g.edit(e, func(b *entity.Body) { b.Rot, b.HeadYaw = r, r.Yaw })
+}
+
+func (g *game) Walk(e *entity.Entity, to geom.Vec3, ground bool) bool {
+	g.moved++
+	g.edit(e, func(b *entity.Body) { b.Pos, b.OnGround = to, ground })
+	g.levelOf(e).Ents.Moved(e)
+	return !g.deadly
+}
+
+func (g *game) edit(e *entity.Entity, change func(*entity.Body)) {
+	change(&e.Body)
+	change(&e.Next)
+}
+
+func (g *game) levelOf(e *entity.Entity) *tick.Level {
+	if g.nether != nil && e.Dim == g.nether.Dim.Key {
+		return g.nether
+	}
+	return g.level
+}
 
 type worlds struct{}
 

@@ -126,7 +126,6 @@ func (p *Player) step(m in.Move) {
 	to.OnGround = m.OnGround
 	if m.HasRot {
 		to.Rot = geom.Rot{Yaw: wrap(m.Rot.Yaw), Pitch: float32(clamp(float64(m.Rot.Pitch), 90))}
-		to.HeadYaw = to.Rot.Yaw
 	}
 	if p.body.Vehicle == 0 && m.HasPos {
 		to.Pos = geom.Vec3{X: clamp(m.Pos.X, farthest), Y: clamp(m.Pos.Y, highest), Z: clamp(m.Pos.Z, farthest)}
@@ -144,15 +143,15 @@ func (p *Player) step(m in.Move) {
 	if !p.announce(&to) {
 		return
 	}
-	p.body.Body.Pos, p.body.Body.Rot, p.body.Body.HeadYaw, p.body.Body.OnGround = to.Pos, to.Rot, to.HeadYaw, to.OnGround
-	p.body.Next = p.body.Body
-	if to.Pos != from.Pos {
-		p.level.Ents.Moved(p.body)
+	if to.Rot != from.Rot {
+		p.s.opt.Game.Look(p.body, to.Rot)
+	}
+	if p.body.Vehicle != 0 || !p.s.opt.Game.Walk(p.body, to.Pos, to.OnGround) {
+		return
 	}
 	if m.HasPos {
 		w.floating = to.Pos.Y-from.Pos.Y >= -0.03125 && !to.OnGround
 	}
-	p.s.opt.Game.Moved(p.level, p.body, from)
 }
 
 // allowed reports whether a player can have come from one place to the other.
@@ -250,8 +249,7 @@ const (
 func (p *Player) place(pos geom.Vec3, rot geom.Rot, relative int32) {
 	w, old := &p.walk, p.body.Body
 	pos = geom.Vec3{X: clamp(pos.X, farthest), Y: clamp(pos.Y, highest), Z: clamp(pos.Z, farthest)}
-	p.put(pos, rot)
-	p.level.Ents.Moved(p.body)
+	p.s.opt.Game.Move(p.body, Place{Level: p.level, Pos: pos, Rot: rot})
 	w.last = max(1, w.last+1)
 	w.pending, w.sentAt = w.last, p.s.now
 	w.start, w.moves, w.floating, w.airborne = pos, 0, false, 0
