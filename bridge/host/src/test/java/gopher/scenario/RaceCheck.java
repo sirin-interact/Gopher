@@ -62,7 +62,6 @@ final class RaceCheck {
     private static void useService() {
         try {
             AttributeModifierDisplay.hidden();
-        } catch (UnsupportedOperationException provided) {
             Scenario.result("service", "found");
         } catch (RuntimeException | LinkageError e) {
             Scenario.result("service", e);
