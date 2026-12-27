@@ -1,0 +1,203 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"math/rand/v2"
+	"net/netip"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+// gate tells whether logins are welcome. Its number changes with every closing, so that nobody slips in who was admitted before.
+type gate struct{ state atomic.Uint64 }
+
+func (g *gate) set(open bool) {
+	if number, isOpen := g.opening(); open != isOpen {
+		g.state.Store(number + 1)
+	}
+}
+
+// opening returns a number that is valid until the gate closes.
+func (g *gate) opening() (number uint64, open bool) {
+	number = g.state.Load()
+	return number, number&1 != 0
+}
+
+func (g *gate) stillOpen(number uint64) bool { return g.state.Load() == number }
+
+const (
+	manyPasses = 8192 // before old ones are thrown away
+	oldPass    = time.Minute
+)
+
+type passKey struct {
+	id     [16]byte
+	remote netip.AddrPort
+}
+
+type pass struct {
+	opening uint64
+	at      time.Duration
+}
+
+// passes remembers who was admitted and which players are about to join.
+type passes struct {
+	now func() time.Duration
+
+	mu      sync.Mutex
+	list    map[passKey]pass
+	limit   int
+	joining map[[16]byte]bool
+}
+
+func (p *passes) give(id [16]byte, remote netip.AddrPort, opening uint64) {
+	now := p.now()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.list == nil {
+		p.list = map[passKey]pass{}
+	}
+	if len(p.list) >= max(p.limit, manyPasses) {
+		for k, old := range p.list {
+			if old.opening != opening || now-old.at > oldPass {
+				delete(p.list, k)
+			}
+		}
+		p.limit = 2 * len(p.list)
+	}
+	p.list[passKey{id, remote}] = pass{opening, now}
+}
+
+// use takes a pass back. Until done is called nobody else can join with the same id.
+func (p *passes) use(id [16]byte, remote netip.AddrPort) (opening uint64, err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	k := passKey{id, remote}
+	given, ok := p.list[k]
+	if !ok {
+		return 0, refusal("the player was not admitted", "multiplayer.disconnect.generic")
+	}
+	delete(p.list, k)
+	if p.joining[id] {
+		return 0, refusal("the player joins on another connection", "multiplayer.disconnect.duplicate_login")
+	}
+	if p.joining == nil {
+		p.joining = map[[16]byte]bool{}
+	}
+	p.joining[id] = true
+	return given.opening, nil
+}
+
+func (p *passes) done(id [16]byte) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.joining, id)
+}
+
+const sampleSize = 12
+
+func (s *Service) Status(ctx context.Context, q port.StatusQuery) port.StatusReply {
+	set, players := s.Settings(), s.Players()
+	r := port.StatusReply{Hidden: set.Hidden, MOTD: set.MOTD, Online: len(players), Max: set.Max, Icon: set.Icon, VersionName: set.VersionName}
+	if set.Hidden {
+		return r
+	}
+	if !set.Anonymous && len(players) > 0 {
+		first := rand.IntN(len(players))
+		for i := range min(sampleSize, len(players)) {
+			p := players[(first+i)%len(players)]
+			if p.unlisted.Load() {
+				r.Sample = append(r.Sample, port.Profile{Name: "Anonymous Player"})
+			} else {
+				r.Sample = append(r.Sample, port.Profile{ID: p.profile.ID, Name: p.profile.Name})
+			}
+		}
+	}
+	s.events.Ping(ctx, q, &r)
+	return r
+}
+
+func deny(v *port.Admission, reason text.Text) { v.OK, v.Reason = false, reason }
+
+var errClosed = errors.New("the server does not accept players")
+
+func (s *Service) closed() *ending {
+	return &ending{or(s.Settings().Closed, "multiplayer.disconnect.server_shutdown"), errClosed}
+}
+
+func (s *Service) Admit(ctx context.Context, a port.LoginAttempt) (port.Admission, error) {
+	verdict := port.Admission{Profile: a.Profile, Reason: s.closed().message}
+	opening, open := s.gate.opening()
+	if !open {
+		return verdict, nil
+	}
+	verdict.OK = true
+	if err := s.events.PreLogin(ctx, a, &verdict); err != nil {
+		s.log.Warnf("%s cannot join, no plugin could check the login: %v", a.Profile.Name, err)
+		deny(&verdict, s.closed().message)
+	}
+	if verdict.OK {
+		s.log.Infof("UUID of player %s is %s", verdict.Profile.Name, dashed(verdict.Profile.ID))
+		a.Profile = verdict.Profile
+		if err := s.opt.Loop.Ask(ctx, func() { s.admit(a, &verdict, opening) }); err != nil {
+			return port.Admission{}, err
+		}
+	}
+	if !verdict.OK {
+		s.log.Infof("%s was not let in: %s", s.nameFor(a.Profile.Name, a.Remote), s.opt.Plain(verdict.Reason))
+	}
+	return verdict, nil
+}
+
+func (s *Service) admit(a port.LoginAttempt, v *port.Admission, opening uint64) {
+	if !s.gate.stillOpen(opening) {
+		deny(v, s.closed().message)
+		return
+	}
+	s.judge(a, v)
+	s.events.Login(a, v)
+	switch {
+	case !v.OK:
+	case !s.gate.stillOpen(opening):
+		deny(v, s.closed().message)
+	default:
+		s.evict(v.Profile.ID)
+		s.passes.give(v.Profile.ID, a.Remote, opening)
+	}
+}
+
+// evict ends the session of somebody who logs in again.
+func (s *Service) evict(id [16]byte) {
+	if p := s.byID[id]; p != nil {
+		p.end(translate("multiplayer.disconnect.duplicate_login"))
+	}
+}
+
+// judge asks the access lists.
+func (s *Service) judge(a port.LoginAttempt, v *port.Admission) {
+	set, id, lists := s.Settings(), dashed(v.Profile.ID), &s.opt.Access
+	if ban, ok := active(lists.Bans, id); ok {
+		deny(v, banned(ban, "multiplayer.disconnect.banned"))
+		return
+	}
+	if set.Whitelist && !listed(lists.Whitelist, id) && !listed(lists.Ops, id) {
+		deny(v, or(set.NotWhitelisted, "multiplayer.disconnect.not_whitelisted"))
+		return
+	}
+	if ban, ok := active(lists.AddressBans, a.Remote.Addr().Unmap().String()); ok {
+		deny(v, banned(ban, "multiplayer.disconnect.banned_ip"))
+		return
+	}
+	online := len(s.players)
+	if s.byID[v.Profile.ID] != nil {
+		online--
+	}
+	if online >= set.Max {
+		deny(v, or(set.Full, "multiplayer.disconnect.server_full"))
+	}
+}

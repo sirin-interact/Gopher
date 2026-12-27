@@ -1,0 +1,285 @@
+// Package session takes players from admission to the end of their connection.
+package session
+
+import (
+	"reflect"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/publish"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/platform/buf"
+	"github.com/sirin-interact/gopher/internal/platform/work"
+)
+
+// Place is where an entity goes, always in absolute numbers. Relative says which of them were given as offsets, so that the
+// client can move on smoothly: 1 x, 2 y, 4 z, 8 yaw, 16 pitch and 32, 64, 128 for the speed along x, y and z.
+type Place struct {
+	Level    *tick.Level
+	Pos      geom.Vec3
+	Rot      geom.Rot
+	Relative int32
+}
+
+// Avatar is the entity of a player that is about to enter a level.
+type Avatar struct {
+	Body           *entity.Entity
+	Level          *tick.Level
+	Mode, Previous int8 // Previous is -1 when there is none
+	Death          *out.Death
+	PortalCooldown int32
+}
+
+// Step is what the blocks say about a step of a player.
+type Step struct {
+	Got     geom.Vec3 // how far the player gets
+	Stuck   bool      // the player is inside a block already
+	Blocked bool      // at the end the player would be in a block that is not in the way now
+	Loaded  bool      // false when a chunk is missing, then the rest means nothing
+}
+
+// Game owns the entities of players. The tick goroutine calls it.
+type Game interface {
+	// Create makes the entity of a player from saved data, which is nil for somebody new. It does not add it to the level.
+	Create(p port.Profile, saved *nbt.Compound) (Avatar, error)
+	Save(*entity.Entity) *nbt.Compound
+	// Own appends what only the player is told on entering a level: abilities, health, experience, inventory, effects.
+	Own(e *entity.Entity, dst []out.Message) []out.Message
+	// Configure takes over what others see of the settings of a client.
+	Configure(*entity.Entity, in.Settings)
+	Step(l *tick.Level, e *entity.Entity, by geom.Vec3) Step
+	// Floats reports whether e may stay in the air, because it can fly or something holds it.
+	Floats(l *tick.Level, e *entity.Entity) bool
+	// Moved is called after a player moved by itself.
+	Moved(l *tick.Level, e *entity.Entity, from entity.Body)
+}
+
+// Worlds describes levels to the clients that enter them. The tick goroutine calls it.
+type Worlds interface {
+	// Login fills in everything that does not depend on the player.
+	Login(*tick.Level) out.Login
+	// Scene appends the border, the clocks, the spawn point and the weather.
+	Scene(l *tick.Level, dst []out.Message) []out.Message
+}
+
+// Commands runs what players type. The tick goroutine calls it.
+type Commands interface {
+	Run(p *Player, line string)
+	// Suggest completes a line. start counts UTF-16 units.
+	Suggest(p *Player, line string) (start int, list []out.Suggestion)
+	Tree(*Player) *out.Commands
+}
+
+// Access holds the lists that decide about a login. Players are listed by their dashed UUID, addresses in their usual form.
+type Access struct{ Ops, Whitelist, Bans, AddressBans port.AccessList }
+
+type Settings struct {
+	MOTD        text.Text
+	Icon        []byte
+	VersionName string
+	Hidden      bool // does not answer to the server list
+	Anonymous   bool // the server list shows no names
+
+	Max              int
+	Online           bool // accounts are verified, so clients can make a chat session
+	View, Simulation int32
+	Whitelist        bool
+
+	AllowFlight     bool
+	MovedTooQuickly float64 // multiplier of the allowed speed, 10 when it is 0
+	MovedWrongly    float64 // tolerated squared distance from where the blocks let a player go, 0.0625 when it is 0
+	IdleTimeout     time.Duration
+	Autosave        uint64 // ticks between two saves of a player, 0 for never
+	LogCommands     bool
+	HideAddrs       bool // in the log
+
+	// These replace the usual messages when they are set.
+	Full, NotWhitelisted, Flying text.Text
+	Closed                       text.Text // while nobody can log in
+}
+
+func (s Settings) completed() *Settings {
+	if s.MovedTooQuickly == 0 {
+		s.MovedTooQuickly = usualSpeed
+	}
+	if s.MovedWrongly == 0 {
+		s.MovedWrongly = usualTolerance
+	}
+	return &s
+}
+
+type Options struct {
+	Loop       tick.Loop
+	Now        func() time.Duration // the clock that keep-alives are stamped with
+	Data       *registry.Data
+	Publisher  *publish.Publisher
+	Encode     func(out.Message) ([]byte, error) // makes a frame, on any goroutine
+	Background work.Background
+	Store      port.PlayerStore
+	Access     Access
+	Game       Game
+	Worlds     Worlds
+	Commands   Commands
+	Events     Events                                             // nil without plugins
+	May        func(p *Player, level int, permission string) bool // nil: operators of that level
+	Plain      func(text.Text) string                             // renders a text for the log
+	Static     []out.Message                                      // sent to everybody after the login, such as recipes
+	Settings   Settings
+	Log        tick.Logger
+}
+
+// Service implements port.Door and server.Players. Methods without a note belong to the tick goroutine.
+type Service struct {
+	opt      Options
+	log      tick.Logger
+	events   Events
+	settings atomic.Pointer[Settings]
+	strict   bool // clients report the end of their ticks and move at most once in each
+	settled  bool // clients say where a teleport left them
+
+	gate   gate
+	passes passes
+	saves  saver
+
+	now      uint64
+	players  []*Player // in the order they joined
+	online   atomic.Pointer[[]*Player]
+	byBody   map[entity.ID]*Player
+	byID     map[[16]byte]*Player
+	handlers map[reflect.Type]func(*Player, in.Message)
+	turns    []*Player
+	static   []*buf.Frame
+}
+
+var (
+	_ port.Door  = (*Service)(nil)
+	_ port.Inbox = (*Player)(nil)
+)
+
+const (
+	protocol26_3 = 777
+	protocol26_4 = 779
+)
+
+func New(o Options) *Service {
+	s := &Service{
+		opt: o, log: o.Log, events: o.Events, byBody: map[entity.ID]*Player{}, byID: map[[16]byte]*Player{},
+		handlers: map[reflect.Type]func(*Player, in.Message){},
+		strict:   o.Data.Version.Protocol >= protocol26_4,
+		settled:  o.Data.Version.Protocol >= protocol26_3,
+	}
+	if s.events == nil {
+		s.events = NoEvents{}
+	}
+	s.settings.Store(o.Settings.completed())
+	s.online.Store(&[]*Player{})
+	s.passes.now = o.Now
+	s.saves = saver{store: o.Store, background: o.Background, log: o.Log, retryAfter: retryAfter, pending: map[[16]byte]*nbt.Compound{}}
+	return s
+}
+
+// Attach registers the input phase with the engine.
+func (s *Service) Attach(e interface{ AddInput(tick.Serial) }) { e.AddInput(s) }
+
+func (s *Service) Name() string { return "players" }
+
+// Handle registers who deals with a message that sessions leave to the game. Confirming block changes is not part of that.
+func Handle[M in.Message](s *Service, f func(*Player, M)) {
+	s.handlers[reflect.TypeFor[M]()] = func(p *Player, m in.Message) { f(p, m.(M)) }
+}
+
+// Settings returns the current settings. Any goroutine may call it, nobody may change the result.
+func (s *Service) Settings() *Settings { return s.settings.Load() }
+
+// Change replaces the settings and tells the clients what concerns them.
+func (s *Service) Change(f func(*Settings)) {
+	old := s.settings.Load()
+	next := *old
+	f(&next)
+	s.settings.Store(next.completed())
+	if next.View != old.View {
+		s.opt.Publisher.Everyone(&out.ViewDistance{Chunks: next.View})
+		for _, p := range s.players {
+			p.viewer.SetView(p.view())
+		}
+	}
+	if next.Simulation != old.Simulation {
+		s.opt.Publisher.Everyone(&out.SimulationDistance{Chunks: next.Simulation})
+	}
+}
+
+// Accept opens or closes the server for logins. Closing also refuses everybody who was admitted but is not in the game yet.
+func (s *Service) Accept(open bool) { s.gate.set(open) }
+
+func (s *Service) Online() int { return len(s.players) }
+
+// Players returns everybody in the game in the order they joined. Any goroutine may call it, nobody may change the result.
+func (s *Service) Players() []*Player { return *s.online.Load() }
+
+// Of returns the player with this body, or nil.
+func (s *Service) Of(id entity.ID) *Player { return s.byBody[id] }
+
+func (s *Service) ByID(id [16]byte) *Player { return s.byID[id] }
+
+func (s *Service) ByName(name string) *Player {
+	for _, p := range s.players {
+		if strings.EqualFold(p.profile.Name, name) {
+			return p
+		}
+	}
+	return nil
+}
+
+// Save writes the data of all players in the background and then calls done from any goroutine.
+func (s *Service) Save(done func(error)) {
+	for _, p := range s.players {
+		s.saves.put(p.profile.ID, s.opt.Game.Save(p.body))
+	}
+	s.saves.flush(done)
+}
+
+// Disconnect ends all sessions.
+func (s *Service) Disconnect(reason text.Text) {
+	for _, p := range slices.Clone(s.players) {
+		p.link.Close(reason)
+		s.leave(p, s.opt.Plain(reason))
+	}
+}
+
+const latencyEvery = 600 // ticks
+
+// Run handles what the players sent since the last tick.
+func (s *Service) Run(t *tick.Tick) {
+	s.now = t.Number
+	s.turns = append(s.turns[:0], s.players...)
+	for _, p := range s.turns {
+		if !p.gone {
+			p.turn()
+		}
+	}
+	clear(s.turns)
+	if s.now%latencyEvery == 0 {
+		s.sendLatencies()
+	}
+}
+
+func (s *Service) list() {
+	list := slices.Clone(s.players)
+	s.online.Store(&list)
+}
+
+// Broadcast shows a system message to everybody and writes it to the log.
+func (s *Service) Broadcast(t text.Text) {
+	s.log.Infof("%s", s.opt.Plain(t))
+	s.toEach(s.players, &out.SystemChat{Text: t})
+}

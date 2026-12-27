@@ -1,0 +1,298 @@
+package session
+
+import (
+	"math"
+
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+)
+
+const (
+	patience     = 60 // ticks until a client counts as loaded without saying so
+	resendAfter  = 20 // ticks without the answer to a teleport
+	longestFloat = 80 // ticks in the air without a reason
+	mostMoves    = 5  // positions in one tick that count for the allowed distance
+
+	farthest = 3e7
+	highest  = 2e7
+
+	walkLimit  = 100.0 // squared blocks per position message
+	glideLimit = 300.0
+	usualSpeed = 10.0 // multiplier of the settings that means the limits above
+
+	usualTolerance = 0.0625
+
+	// Changes since the last event below which plugins are not asked again.
+	eventMove = 1.0 / 256
+	eventTurn = 10.0
+
+	poseGliding  = 1
+	poseSleeping = 2
+)
+
+// walk is the state of the movement of a player.
+type walk struct {
+	loaded  bool // the client shows the world
+	since   uint64
+	pending int32 // number of the teleport the client has not confirmed, 0 for none
+	last    int32
+	sentAt  uint64
+
+	start     geom.Vec3 // where the player was at the start of the tick
+	moves     int       // positions in this tick
+	steps     int       // positions since the client's tick ended
+	floating  bool
+	airborne  int
+	told      geom.Vec3 // what plugins heard last
+	toldAngle geom.Rot
+	asked     Place
+}
+
+func (w *walk) reset(p *Player) {
+	*w = walk{last: w.last, since: p.s.now, told: p.body.Body.Pos, toldAngle: p.body.Body.Rot}
+}
+
+func finite(v ...float64) bool {
+	for _, f := range v {
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return false
+		}
+	}
+	return true
+}
+
+func clamp(v, limit float64) float64 { return min(max(v, -limit), limit) }
+
+func wrap(degrees float32) float32 {
+	d := math.Mod(float64(degrees), 360)
+	if d >= 180 {
+		d -= 360
+	}
+	if d < -180 {
+		d += 360
+	}
+	return float32(d)
+}
+
+func minus(a, b geom.Vec3) geom.Vec3 { return geom.Vec3{X: a.X - b.X, Y: a.Y - b.Y, Z: a.Z - b.Z} }
+func squared(v geom.Vec3) float64    { return v.X*v.X + v.Y*v.Y + v.Z*v.Z }
+
+func chunkOf(p geom.Vec3) geom.ChunkPos {
+	return geom.ChunkPos{X: int32(math.Floor(p.X / 16)), Z: int32(math.Floor(p.Z / 16))}
+}
+
+const badMove = "multiplayer.disconnect.invalid_player_movement"
+
+func (p *Player) move(m in.Move) {
+	w := &p.walk
+	if !finite(m.Pos.X, m.Pos.Y, m.Pos.Z, float64(m.Rot.Yaw), float64(m.Rot.Pitch)) {
+		p.fault(badMove)
+		return
+	}
+	if m.HasPos {
+		if w.steps++; p.s.strict && w.steps > 1 {
+			p.fault(badMove)
+			return
+		}
+	}
+	if w.loaded && w.pending == 0 {
+		p.step(m)
+	}
+}
+
+// confirm ends the wait for a teleport. The client may have moved a little until then.
+func (p *Player) confirm(m in.TeleportDone) {
+	w := &p.walk
+	if !finite(m.Pos.X, m.Pos.Y, m.Pos.Z, float64(m.Rot.Yaw), float64(m.Rot.Pitch)) {
+		p.fault(badMove)
+		return
+	}
+	if w.pending == 0 || m.ID != w.pending {
+		return
+	}
+	w.pending = 0
+	if p.s.settled {
+		p.step(in.Move{Pos: m.Pos, Rot: m.Rot, HasPos: true, HasRot: true, OnGround: p.body.Body.OnGround})
+		w.floating = false
+	}
+}
+
+// step checks a move of the client and carries it out.
+func (p *Player) step(m in.Move) {
+	w, from := &p.walk, p.body.Body
+	to := from
+	to.OnGround = m.OnGround
+	if m.HasRot {
+		to.Rot = geom.Rot{Yaw: wrap(m.Rot.Yaw), Pitch: float32(clamp(float64(m.Rot.Pitch), 90))}
+		to.HeadYaw = to.Rot.Yaw
+	}
+	if p.body.Vehicle == 0 && m.HasPos {
+		to.Pos = geom.Vec3{X: clamp(m.Pos.X, farthest), Y: clamp(m.Pos.Y, highest), Z: clamp(m.Pos.Z, farthest)}
+		if from.Pose == poseSleeping {
+			if squared(minus(to.Pos, from.Pos)) > 1 {
+				p.place(from.Pos, from.Rot, 0)
+			}
+			return
+		}
+		if !p.allowed(&from, to.Pos) {
+			p.place(from.Pos, from.Rot, 0)
+			return
+		}
+	}
+	if !p.announce(&to) {
+		return
+	}
+	p.body.Body.Pos, p.body.Body.Rot, p.body.Body.HeadYaw, p.body.Body.OnGround = to.Pos, to.Rot, to.HeadYaw, to.OnGround
+	p.body.Next = p.body.Body
+	if to.Pos != from.Pos {
+		p.level.Ents.Moved(p.body)
+	}
+	if m.HasPos {
+		w.floating = to.Pos.Y-from.Pos.Y >= -0.03125 && !to.OnGround
+	}
+	p.s.opt.Game.Moved(p.level, p.body, from)
+}
+
+// allowed reports whether a player can have come from one place to the other.
+func (p *Player) allowed(from *entity.Body, to geom.Vec3) bool {
+	w, set := &p.walk, p.s.Settings()
+	w.moves++
+	limit := walkLimit
+	if from.Pose == poseGliding {
+		limit = glideLimit
+	}
+	count := w.moves
+	if count > mostMoves {
+		count = 1
+	}
+	scale := set.MovedTooQuickly / usualSpeed
+	if whole := minus(to, w.start); squared(whole)-squared(from.Vel) > limit*scale*scale*float64(count) {
+		p.s.log.Warnf("%s moved too quickly! %v,%v,%v", p.profile.Name, whole.X, whole.Y, whole.Z)
+		return false
+	}
+	if p.level.Blocks.Column(chunkOf(to)) == nil {
+		return false
+	}
+	if p.mode == spectator {
+		return true
+	}
+	by := minus(to, from.Pos)
+	s := p.s.opt.Game.Step(p.level, p.body, by)
+	if !s.Loaded {
+		return false
+	}
+	rest := minus(by, s.Got)
+	if math.Abs(rest.Y) < 0.5 {
+		rest.Y = 0
+	}
+	if wrong := p.mode != creative && squared(rest) > set.MovedWrongly; wrong && !s.Stuck {
+		p.s.log.Warnf("%s moved wrongly!", p.profile.Name)
+		return false
+	}
+	return !s.Blocked
+}
+
+// announce asks plugins about a move that is long enough. They may stop it or send the player elsewhere.
+func (p *Player) announce(to *entity.Body) bool {
+	w := &p.walk
+	turned := math.Abs(float64(w.toldAngle.Yaw-to.Rot.Yaw)) + math.Abs(float64(w.toldAngle.Pitch-to.Rot.Pitch))
+	if squared(minus(to.Pos, w.told)) <= eventMove && turned <= eventTurn {
+		return true
+	}
+	from := p.body.Body
+	w.told, w.toldAngle = to.Pos, to.Rot
+	wanted, before := Place{Level: p.level, Pos: to.Pos, Rot: to.Rot}, w.last
+	w.asked = wanted
+	accepted := p.s.events.Moving(p, &w.asked)
+	switch at := w.asked; {
+	case p.gone || w.last != before:
+		return false // a plugin has teleported the player meanwhile
+	case !accepted:
+		w.told, w.toldAngle = from.Pos, from.Rot
+		p.place(from.Pos, from.Rot, 0)
+		return false
+	case at != wanted:
+		p.Teleport(at, "PLUGIN")
+		return false
+	}
+	return true
+}
+
+// Teleport moves the player at once. It reports false when a plugin refused.
+func (p *Player) Teleport(to Place, cause string) bool {
+	if to.Level == nil {
+		to.Level = p.level
+	}
+	if p.gone || !p.s.events.Teleporting(p, &to, cause) || p.gone {
+		return false
+	}
+	if from := p.level; to.Level != from {
+		p.Respawn(to, KeepAttributes|KeepMetadata)
+		p.s.events.Changed(p, from)
+		return true
+	}
+	p.unlink()
+	p.place(to.Pos, to.Rot, to.Relative)
+	return true
+}
+
+const (
+	relativeX = 1 << iota
+	relativeY
+	relativeZ
+	relativeYaw
+	relativePitch
+)
+
+// place puts the player somewhere in its level and makes the client follow. Until it has, its own moves do not count.
+func (p *Player) place(pos geom.Vec3, rot geom.Rot, relative int32) {
+	w, old := &p.walk, p.body.Body
+	pos = geom.Vec3{X: clamp(pos.X, farthest), Y: clamp(pos.Y, highest), Z: clamp(pos.Z, farthest)}
+	p.put(pos, rot)
+	p.level.Ents.Moved(p.body)
+	w.last = max(1, w.last+1)
+	w.pending, w.sentAt = w.last, p.s.now
+	w.start, w.moves, w.floating, w.airborne = pos, 0, false, 0
+	w.told, w.toldAngle = pos, rot
+	m := out.Position{ID: w.pending, Pos: pos, Rot: rot, Relative: relative}
+	for _, axis := range [...]struct {
+		flag     int32
+		now, was *float64
+	}{{relativeX, &m.Pos.X, &old.Pos.X}, {relativeY, &m.Pos.Y, &old.Pos.Y}, {relativeZ, &m.Pos.Z, &old.Pos.Z}} {
+		if relative&axis.flag != 0 {
+			*axis.now -= *axis.was
+		}
+	}
+	if relative&relativeYaw != 0 {
+		m.Rot.Yaw -= old.Rot.Yaw
+	}
+	if relative&relativePitch != 0 {
+		m.Rot.Pitch -= old.Rot.Pitch
+	}
+	p.viewer.Send(&m)
+}
+
+// begin starts the checks of a new tick.
+func (w *walk) begin(p *Player) { w.start, w.moves = p.body.Body.Pos, 0 }
+
+// end looks after what a client should have done by now.
+func (w *walk) end(p *Player) {
+	now := p.s.now
+	if !w.loaded && now-w.since >= patience {
+		w.loaded = true
+	}
+	if w.pending != 0 && now-w.sentAt > resendAfter {
+		p.place(p.body.Body.Pos, p.body.Body.Rot, 0)
+	}
+	if !w.floating || p.body.Vehicle != 0 || p.mode == spectator || p.s.Settings().AllowFlight || p.s.opt.Game.Floats(p.level, p.body) {
+		w.airborne = 0
+		return
+	}
+	if w.airborne++; w.airborne > longestFloat {
+		w.airborne = 0
+		p.s.log.Warnf("%s was kicked for floating too long!", p.profile.Name)
+		p.Kick(or(p.s.Settings().Flying, "multiplayer.disconnect.flying"))
+	}
+}

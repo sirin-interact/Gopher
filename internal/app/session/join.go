@@ -1,0 +1,249 @@
+package session
+
+import (
+	"context"
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/platform/buf"
+)
+
+// Join brings an admitted player into the game. It runs on the goroutine of the connection.
+func (s *Service) Join(ctx context.Context, link port.Link, who port.Player) (port.Inbox, error) {
+	id := who.Profile.ID
+	opening, err := s.passes.use(id, link.Remote())
+	if err != nil {
+		return nil, err
+	}
+	defer s.passes.done(id)
+	if slices.ContainsFunc(s.Players(), func(p *Player) bool { return p.profile.ID == id }) {
+		if err := s.opt.Loop.Ask(ctx, func() { s.evict(id) }); err != nil {
+			return nil, err
+		}
+	}
+	saved, err := s.saves.load(ctx, id)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if err != nil {
+		s.log.Errorf("The data of %s cannot be read, so the player cannot join: %v", who.Profile.Name, err)
+		return nil, refusal("the player data cannot be read", "multiplayer.disconnect.invalid_player_data")
+	}
+	p := &Player{s: s, link: link, profile: who.Profile, brand: who.Brand, settings: who.Settings}
+	p.ctx, p.cancel = context.WithCancel(context.WithoutCancel(ctx))
+	p.unlisted.Store(!who.Settings.Listed)
+	var refused error
+	if err := s.opt.Loop.Ask(ctx, func() { refused = s.enter(p, saved, opening) }); err != nil {
+		refused = err
+	}
+	if refused != nil {
+		p.cancel()
+		return nil, refused
+	}
+	return p, nil
+}
+
+// enter puts a player into the world and tells the client about it, in the order the game expects.
+func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
+	if !s.gate.stillOpen(opening) {
+		return s.closed()
+	}
+	a, err := s.opt.Game.Create(p.profile, saved)
+	if err != nil {
+		s.log.Errorf("%s cannot join: %v", p.profile.Name, err)
+		return refusal("the player data cannot be used", "multiplayer.disconnect.invalid_player_data")
+	}
+	set := s.Settings()
+	p.body, p.level, p.mode, p.previous = a.Body, a.Level, a.Mode, a.Previous
+	p.refresh()
+	s.opt.Game.Configure(p.body, p.settings)
+	p.active = s.now
+	p.viewer = s.opt.Publisher.Add(p.link, p.body, p.view())
+	p.viewer.SetSpectator(p.mode == spectator)
+	s.players = append(s.players, p)
+	s.byBody[p.body.ID], s.byID[p.profile.ID] = p, p
+	s.list()
+
+	login := s.opt.Worlds.Login(p.level)
+	login.Entity, login.Online = int32(p.body.ID), set.Online
+	login.MaxPlayers, login.View, login.Simulation = int32(set.Max), set.View, set.Simulation
+	p.personal(&login.Spawn)
+	login.Spawn.Death, login.Spawn.PortalCooldown = a.Death, a.PortalCooldown
+	p.viewer.Send(&login)
+	for _, f := range s.greetings() {
+		p.link.Queue(f)
+	}
+	p.sendRights()
+	p.arrive()
+	for _, other := range s.players {
+		if other != p {
+			other.introduce(p)
+		}
+	}
+	p.viewer.Send(s.latencies(p))
+
+	at := p.body.Body.Pos
+	s.log.Infof("%s logged in with entity id %d at (%v, %v, %v)", s.nameFor(p.profile.Name, p.link.Remote()), p.body.ID, at.X, at.Y, at.Z)
+	message := coloured("yellow", "multiplayer.player.joined", p.Name())
+	s.events.Joined(p, &message)
+	if p.gone {
+		return errGone
+	}
+	for _, other := range s.players {
+		p.introduce(other)
+	}
+	if message.Value != nil {
+		s.Broadcast(message)
+	}
+	return nil
+}
+
+// greetings are the messages that everybody gets after the login.
+func (s *Service) greetings() []*buf.Frame {
+	if s.static == nil {
+		for _, m := range s.opt.Static {
+			if f := s.opt.Publisher.Frame(m); f != nil {
+				s.static = append(s.static, f)
+			}
+		}
+	}
+	return s.static
+}
+
+func (p *Player) personal(spawn *out.Spawn) { spawn.Mode, spawn.Previous = p.mode, p.previous }
+
+func (p *Player) sendRights() {
+	p.viewer.Send(&out.EntityStatus{ID: int32(p.body.ID), Code: int8(firstOpStatus + min(p.op, highestOpLevel))})
+	if tree := p.s.opt.Commands.Tree(p); tree != nil {
+		p.viewer.Send(tree)
+	}
+}
+
+// arrive puts the body into its level and tells the client what it needs before chunks can follow.
+func (p *Player) arrive() {
+	l := p.level
+	l.Ents.Add(p.body)
+	p.viewer.Enter(l)
+	for _, m := range p.s.opt.Game.Own(p.body, nil) {
+		p.viewer.Send(m)
+	}
+	if fields := fieldsOf(p.body); len(fields) > 0 {
+		p.viewer.Send(&out.EntityData{ID: int32(p.body.ID), Type: p.body.Type, Fields: fields})
+	}
+	p.walk.reset(p)
+	p.place(p.body.Body.Pos, p.body.Body.Rot, 0)
+	for _, m := range p.s.opt.Worlds.Scene(l, nil) {
+		p.viewer.Send(m)
+	}
+	p.viewer.Send(&out.Event{Code: waitForChunks})
+}
+
+func fieldsOf(e *entity.Entity) (fields []out.Field) {
+	for i, v := range e.Meta {
+		if v != nil {
+			fields = append(fields, out.Field{Index: uint8(i), Value: v})
+		}
+	}
+	return fields
+}
+
+// Parts of the old state that a client keeps in out.Respawn.
+const (
+	KeepAttributes uint8 = 1
+	KeepMetadata   uint8 = 2
+)
+
+// Respawn takes the player out of its level and puts it into another one, or again into the same.
+// The caller changes the entity, except for its position, before it calls.
+func (p *Player) Respawn(to Place, keep uint8) {
+	if p.gone {
+		return
+	}
+	p.unlink()
+	p.viewer.Leave()
+	p.level.Ents.Remove(p.body.ID, entity.ChangedWorld)
+	p.level = to.Level
+	p.body.Dim, p.body.Removed = to.Level.Dim.Key, entity.Alive
+	p.put(to.Pos, to.Rot)
+	spawn := p.s.opt.Worlds.Login(to.Level).Spawn
+	p.personal(&spawn)
+	p.viewer.Send(&out.Respawn{Spawn: spawn, Keep: keep})
+	p.sendRights()
+	p.arrive()
+}
+
+// put changes the position. A move that waits for the end of the tick must not undo it.
+func (p *Player) put(pos geom.Vec3, rot geom.Rot) {
+	b := &p.body.Body
+	b.Pos, b.Rot, b.HeadYaw = pos, rot, rot.Yaw
+	p.body.Next = *b
+}
+
+// unlink takes the player off its vehicle and everything off the player.
+func (p *Player) unlink() {
+	if v := p.level.Ents.ByID(p.body.Vehicle); v != nil {
+		v.Riders = slices.DeleteFunc(slices.Clone(v.Riders), func(id entity.ID) bool { return id == p.body.ID })
+	}
+	for _, id := range p.body.Riders {
+		if r := p.level.Ents.ByID(id); r != nil {
+			r.Vehicle = 0
+		}
+	}
+	p.body.Vehicle, p.body.Riders = 0, nil
+}
+
+// Reconfigure sends the client back to the configuration state. The session ends, and the player joins again when the client is done.
+func (p *Player) Reconfigure() {
+	opening, open := p.s.gate.opening()
+	if p.gone || p.leaving || !open {
+		return
+	}
+	p.inbox.pause()
+	p.s.leave(p, "Reconfiguring")
+	p.s.passes.give(p.profile.ID, p.link.Remote(), opening)
+	if f := p.s.opt.Publisher.Frame(&out.Reconfigure{}); f != nil {
+		p.link.Queue(f)
+		p.s.opt.Publisher.Flush(p.link)
+		f.Release()
+	}
+}
+
+// leave ends a session. The player is still online and in the world while plugins hear about it.
+func (s *Service) leave(p *Player, why string) {
+	if p.gone || p.leaving {
+		return
+	}
+	p.leaving = true
+	s.log.Infof("%s lost connection: %s", p.profile.Name, why)
+	message := coloured("yellow", "multiplayer.player.left", p.Name())
+	s.events.Left(p, &message)
+	p.remove()
+	p.inbox.close(errGone)
+	p.cancel()
+	for _, other := range s.players {
+		if !other.viewer.Hides(p.profile.ID) {
+			other.viewer.Send(&out.PlayerInfoRemove{IDs: [][16]byte{p.profile.ID}})
+		}
+	}
+	if message.Value != nil {
+		s.Broadcast(message)
+	}
+}
+
+func (p *Player) remove() {
+	s := p.s
+	p.gone = true
+	s.saves.put(p.profile.ID, s.opt.Game.Save(p.body))
+	p.unlink()
+	p.level.Ents.Remove(p.body.ID, entity.Quit)
+	s.opt.Publisher.Remove(p.viewer)
+	s.players = slices.DeleteFunc(s.players, func(o *Player) bool { return o == p })
+	delete(s.byBody, p.body.ID)
+	delete(s.byID, p.profile.ID)
+	s.list()
+	p.dropCard()
+}
