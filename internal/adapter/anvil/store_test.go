@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -322,6 +323,8 @@ func TestUnknownDataIsWrittenBack(t *testing.T) {
 		entities.Items = append([]any{snbt(t, `{id:"minecraft:chest",x:500,y:0,z:0}`)}, entities.Items...)
 		heights, _ := root.Compound("Heightmaps")
 		heights.Put("OTHER", []int64{1, 2})
+		ticks, _ := root.List("block_ticks")
+		ticks.Items = append([]any{snbt(t, `{i:"mod:unknown",x:0,y:0,z:0,t:4,p:0}`)}, ticks.Items...)
 	})
 	c, _ := f.load(t, geom.ChunkPos{})
 	c.Set(1, 100, 1, 1)
@@ -372,6 +375,7 @@ func TestChunksThatStayOnDisk(t *testing.T) {
 		"older":       broken("DataVersion", int32(4000)),
 		"elsewhere":   broken("xPos", int32(3)),
 		"no sections": broken("sections", int32(3)),
+		"no status":   func(root, _ *nbt.Compound) { root.Delete("status") },
 		"unknown block": func(_, s *nbt.Compound) {
 			s.Put("block_states", snbt(t, `{palette:["mod:unknown"]}`))
 		},
@@ -411,6 +415,70 @@ func TestChunksThatStayOnDisk(t *testing.T) {
 	}
 }
 
+// TestSectionWithBlocksAtTheBorder is about a world that had more height once. Light belongs to that section, blocks do not.
+func TestSectionWithBlocksAtTheBorder(t *testing.T) {
+	f := newFixture(t, 5141, nil)
+	want := edited(t, f, func(root, _ *nbt.Compound) {
+		sections, _ := root.List("sections")
+		for _, s := range sections.Items {
+			if y, _ := s.(*nbt.Compound).Int32("Y"); y == -5 {
+				s.(*nbt.Compound).Put("block_states", snbt(t, `{palette:["minecraft:oak_log"]}`))
+			}
+		}
+	})
+	c, _ := f.load(t, geom.ChunkPos{})
+	if c.Sec[0].LightKind(world.Sky) != world.LightFull {
+		t.Error("the light is gone")
+	}
+	f.save(t, c)
+	compareTrees(t, "chunk", want, f.tree(t, regionDir, geom.ChunkPos{}))
+}
+
+// TestMalformedTextIsDamage has text in plain UTF-8, as some tools write it. Vanilla refuses such chunks.
+func TestMalformedTextIsDamage(t *testing.T) {
+	bad := snbt(t, `{id:"minecraft:sign",x:3,y:3,z:3,text:"REPLACE!"}`)
+	first := func(list string) func(root *nbt.Compound) {
+		return func(root *nbt.Compound) {
+			l, _ := root.List(list)
+			l.Items = append([]any{bad}, l.Items...)
+		}
+	}
+	for name, c := range map[string]struct {
+		folder string
+		change func(root *nbt.Compound)
+	}{
+		"block entity": {regionDir, first("block_entities")},
+		"tick":         {regionDir, first("block_ticks")},
+		"other data":   {regionDir, func(root *nbt.Compound) { root.Put("mod", bad) }},
+		"old entity":   {regionDir, func(root *nbt.Compound) { root.Put("entities", nbt.NewList(nbt.CompoundKind, bad)) }},
+		"height map": {regionDir, func(root *nbt.Compound) {
+			heights, _ := root.Compound("Heightmaps")
+			heights.Put("OTHER", bad)
+		}},
+		"section outside": {regionDir, func(root *nbt.Compound) {
+			sections, _ := root.List("sections")
+			sections.Append(nbt.NewCompound().Put("Y", int8(60)).Put("block_states", bad))
+		}},
+		"entity": {entityDir, first("Entities")},
+	} {
+		f := newFixture(t, 5141, nil)
+		p := geom.ChunkPos{}
+		f.save(t, sampleColumn(t, f, p), snbt(t, `{id:"minecraft:pig"}`))
+		root := f.tree(t, c.folder, p)
+		c.change(root)
+		raw := bytes.ReplaceAll(nbt.Encode(nil, "", root), []byte("REPLACE!"), []byte("\U0001F600\U0001F600"))
+		f.writeRaw(t, c.folder, p, Deflate, Deflate.compress(make([]byte, recordHead), raw))
+		col, entities := f.load(t, p)
+		if c.folder == entityDir {
+			if col.Status != world.Full || entities != nil || len(f.copied) != 1 {
+				t.Errorf("%s: status %v, %d entities, copies %v", name, col.Status, len(entities), f.copied)
+			}
+		} else if col.Status != world.Partial {
+			t.Errorf("%s: the chunk is used, and what follows the text is lost", name)
+		}
+	}
+}
+
 func TestDamagedEntitiesAreCopied(t *testing.T) {
 	f := newFixture(t, 5141, nil)
 	p := geom.ChunkPos{X: 2, Z: 3}
@@ -433,6 +501,45 @@ func TestDamagedEntitiesAreCopied(t *testing.T) {
 	}
 	if copies != 1 {
 		t.Errorf("%d copies of the file", copies)
+	}
+}
+
+func TestDamagedEntitiesInTheirOwnFileAreCopied(t *testing.T) {
+	f := newFixture(t, 5141, nil)
+	p := geom.ChunkPos{X: 2, Z: 3}
+	f.save(t, sampleColumn(t, f, p))
+	want := bytes.Repeat([]byte("garbage!"), mostParts*sector/8)
+	f.writeRaw(t, entityDir, p, Deflate, append(make([]byte, recordHead), want...))
+	c, _ := f.load(t, p)
+	f.save(t, c)
+	for name, content := range f.disk.files {
+		if strings.HasPrefix(name, filepath.Join(string(f.dim.Key), entityDir, "c.2.3.mcc_corrupted_")) && bytes.Equal(content, want) {
+			return
+		}
+	}
+	t.Error("the damaged entities are gone")
+}
+
+func TestDamagedEntitiesLoadedAtOnce(t *testing.T) {
+	dir := t.TempDir()
+	f := fixtureOn(t, osDisk{}, 5141, func(o *Options) { o.Folder = func(key.Key) string { return dir } })
+	const chunks = 16
+	for x := range int32(chunks) {
+		f.save(t, f.dim.NewColumn(geom.ChunkPos{X: x}))
+		f.writeRaw(t, entityDir, geom.ChunkPos{X: x}, Deflate, bytes.Repeat([]byte("garbage"), 5000))
+	}
+	var wg sync.WaitGroup
+	for x := range int32(chunks) {
+		wg.Go(func() {
+			if c, _, err := f.Load(background, f.dim, geom.ChunkPos{X: x}); err != nil || c.Status != world.Full {
+				t.Errorf("chunk %d: %v", x, err)
+			}
+		})
+	}
+	wg.Wait()
+	must(t, f.Close())
+	if copies, _ := filepath.Glob(filepath.Join(dir, entityDir, "*_corrupted_*")); len(copies) != 1 {
+		t.Errorf("copies are %v", copies)
 	}
 }
 
@@ -636,6 +743,52 @@ func TestFailedSaveCanBeRepeated(t *testing.T) {
 	}
 }
 
+// heldDisk lets no write through until it is released.
+type heldDisk struct {
+	*logDisk
+	begun, release chan struct{}
+}
+
+type heldFile struct {
+	file
+	disk *heldDisk
+}
+
+func (d *heldDisk) open(name string, create bool) (file, int64, error) {
+	f, size, err := d.logDisk.open(name, create)
+	return heldFile{f, d}, size, err
+}
+
+func (f heldFile) WriteAt(p []byte, at int64) (int, error) {
+	select {
+	case f.disk.begun <- struct{}{}:
+	default:
+	}
+	<-f.disk.release
+	return f.file.WriteAt(p, at)
+}
+
+func TestCloseWaitsForSave(t *testing.T) {
+	d := &heldDisk{newLogDisk(), make(chan struct{}, 1), make(chan struct{})}
+	f := fixtureOn(t, d, 5141, nil)
+	im := f.Freeze(f.dim.NewColumn(geom.ChunkPos{}), []*nbt.Compound{snbt(t, `{id:"minecraft:pig"}`)})
+	saved, closed := make(chan error, 1), make(chan error, 1)
+	go func() { saved <- f.Save(background, []*world.Image{im}) }()
+	<-d.begun
+	go func() { closed <- f.Close() }()
+	select {
+	case err := <-closed:
+		t.Errorf("closed while a chunk was written: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(d.release)
+	must(t, <-saved)
+	must(t, <-closed)
+	if err := f.Save(background, []*world.Image{im}); !errors.Is(err, ErrClosed) {
+		t.Errorf("saving after Close: %v", err)
+	}
+}
+
 func TestForeignImagesAreRefused(t *testing.T) {
 	f := newFixture(t, 5141, nil)
 	if err := f.Save(background, []*world.Image{world.NewImage(f.dim.NewColumn(geom.ChunkPos{}), nil)}); err == nil {
@@ -730,11 +883,15 @@ func FuzzChunk(f *testing.F) {
 		if err != nil {
 			return
 		}
-		again, err := readTree(x.dialect.appendChunk(nil, x.dialect.freeze(c, nil, 1)))
+		written := x.dialect.appendChunk(nil, x.dialect.freeze(c, nil, 1))
+		again, err := readTree(written)
 		must(t, err)
 		d, _, err := x.dialect.column(again, x.dim, geom.ChunkPos{})
 		if err != nil {
 			t.Fatalf("a chunk cannot be read after it was written: %v", err)
+		}
+		if !bytes.Equal(x.dialect.appendChunk(nil, x.dialect.freeze(d, nil, 1)), written) {
+			t.Fatal("a chunk is written differently after it was read")
 		}
 		c.Release()
 		d.Release()

@@ -1,6 +1,7 @@
 package world
 
 import (
+	"strings"
 	"unsafe"
 
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -29,26 +30,28 @@ func (s *Section) eachSlot(f func(r *Ref, class Class)) {
 // NewImage copies blocks, biomes, light and height maps. The rest of the chunk goes into data.
 func NewImage(c *Column, data *nbt.Compound) *Image {
 	// Layout: the sections, the height maps, then the slots at multiples of 64 bytes with refs relative to the start.
-	n := len(c.Sec) * sectionSize
-	size := (n + heightsSize + 63) &^ 63
-	end := size
-	for i := range c.Sec {
-		c.Sec[i].eachSlot(func(_ *Ref, class Class) { end += slotSize[class] })
-	}
-	im := &Image{Pos: c.Pos, Dim: c.Dim, Data: make([]byte, end), NBT: data, Rev: c.Rev, LightValid: c.LightValid && c.changes.relight == 0}
-	sections := unsafe.Slice((*Section)(unsafe.Pointer(&im.Data[0])), len(c.Sec))
-	copy(sections, c.Sec)
-	copy(im.Data[n:], unsafe.Slice((*byte)(unsafe.Pointer(&c.Heights)), heightsSize))
-	at := size
+	start := (len(c.Sec)*sectionSize + heightsSize + 63) &^ 63
+	end := start
+	var few [34]Section
+	sections := append(few[:0], c.Sec...)
 	for i := range sections {
 		sections[i].eachSlot(func(r *Ref, class Class) {
-			size := slotSize[class]
-			copy(im.Data[at:at+size], unsafe.Slice((*byte)(c.Dim.mem.at(*r)), size))
-			*r = Ref(at >> refShift)
-			at += size
+			*r = Ref(end >> refShift)
+			end += slotSize[class]
 		})
 	}
-	return im
+	var b strings.Builder // does not clear its memory first, which would take as long as the copy
+	b.Grow(end)
+	b.Write(unsafe.Slice((*byte)(unsafe.Pointer(&sections[0])), len(sections)*sectionSize))
+	b.Write(unsafe.Slice((*byte)(unsafe.Pointer(&c.Heights)), heightsSize))
+	b.Write(make([]byte, start-b.Len(), 64))
+	for i := range c.Sec {
+		c.Sec[i].eachSlot(func(r *Ref, class Class) {
+			b.Write(unsafe.Slice((*byte)(c.Dim.mem.at(*r)), slotSize[class]))
+		})
+	}
+	content := unsafe.Slice(unsafe.StringData(b.String()), end)
+	return &Image{Pos: c.Pos, Dim: c.Dim, Data: content, NBT: data, Rev: c.Rev, LightValid: c.LightValid && c.changes.relight == 0}
 }
 
 func (im *Image) section(i int) (*Section, memory) {

@@ -110,6 +110,49 @@ func TestListsKeepWhatTheyDoNotKnow(t *testing.T) {
 	}
 }
 
+// TestNobodyWaitsForTheDisk because the lists are asked on the tick goroutine.
+func TestNobodyWaitsForTheDisk(t *testing.T) {
+	l, err := OpenList(filepath.Join(t.TempDir(), "ops.json"), Ops)
+	must(t, err)
+	must(t, l.Put(port.Access{ID: someone}))
+	names, err := OpenNames(filepath.Join(t.TempDir(), "usercache.json"), 2)
+	must(t, err)
+	must(t, names.Add([16]byte{1}, "Someone"))
+	l.file.Lock()
+	defer l.file.Unlock()
+	names.file.Lock()
+	defer names.file.Unlock()
+	found := make(chan bool, 1)
+	go func() {
+		_, op := l.Get(someone)
+		_, _, known := names.Find("someone")
+		found <- op && known
+	}()
+	select {
+	case ok := <-found:
+		if !ok {
+			t.Error("the entry is missing")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("reading waits for a write")
+	}
+}
+
+func TestListsBehindALink(t *testing.T) {
+	dir := t.TempDir()
+	shared, link := filepath.Join(dir, "shared.json"), filepath.Join(dir, "ops.json")
+	must(t, os.WriteFile(shared, []byte("[]"), 0o644))
+	if err := os.Symlink("shared.json", link); err != nil {
+		t.Skip(err)
+	}
+	l, err := OpenList(link, Ops)
+	must(t, err)
+	must(t, l.Put(port.Access{ID: someone}))
+	if l, err = OpenList(shared, Ops); err != nil || len(l.All()) != 1 {
+		t.Errorf("the file behind the link has %v, %v", l.All(), err)
+	}
+}
+
 func TestBansEnd(t *testing.T) {
 	l, err := OpenList(filepath.Join(t.TempDir(), "banned-ips.json"), BannedIPs)
 	must(t, err)

@@ -31,7 +31,7 @@ func findLayout(dir string, version int32) layout {
 		if !exists(dir+"_nether") && !exists(dir+"_the_end") {
 			l.paper = !exists(filepath.Join(dir, "DIM-1")) && !exists(filepath.Join(dir, "DIM1"))
 		}
-	case exists(filepath.Join(dir, "level.dat")):
+	case hasLevel(dir):
 		for _, name := range []key.Key{metadata, overrides, genSettings} {
 			l.paper = l.paper && exists(l.own(overworld, name))
 		}
@@ -160,7 +160,7 @@ func oldName(dim, name key.Key) string {
 
 // uid returns the file with the id of a world that Paper had up to 1.21.11.
 func (l layout) uid(dim key.Key) string {
-	if l.paper || dim == overworld {
+	if l.old && l.paper || dim == overworld {
 		return filepath.Join(l.root(dim), "uid.dat")
 	}
 	return filepath.Join(l.folder(dim), "uid.dat")

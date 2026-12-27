@@ -65,7 +65,7 @@ func (c *dialect) freeze(col *world.Column, entities []*nbt.Compound, order int6
 	data := nbt.NewCompound().Put(frozenOrder, order)
 	for k, v := range col.Extra.All() {
 		switch k {
-		case keyUpdate, keyBlockEntities:
+		case keyUpdate, keyBlockEntities, keyBlockTicks, keyFluidTicks:
 		case keySections:
 			data.Put(frozenSections, nbt.Clone(v))
 		case keyHeights:
@@ -94,8 +94,18 @@ func appendInt(b []byte, name string, v int32) []byte {
 	return nbt.AppendInt(nbt.AppendHeader(b, nbt.Int, name), v)
 }
 
+// appendKept begins a list with the elements that were set aside. n more must follow.
+func appendKept(b []byte, name string, col *world.Column, n int) []byte {
+	kept, _ := col.Extra.List(name)
+	b = nbt.AppendListHeader(nbt.AppendHeader(b, nbt.ListKind, name), nbt.CompoundKind, kept.Len()+n)
+	for i := range kept.Len() {
+		b = nbt.AppendValue(b, kept.Items[i])
+	}
+	return b
+}
+
 func (c *dialect) appendTicks(b []byte, name string, r *registry.Registry, col *world.Column, ticks []world.ScheduledTick) []byte {
-	b = nbt.AppendListHeader(nbt.AppendHeader(b, nbt.ListKind, name), nbt.CompoundKind, len(ticks))
+	b = appendKept(b, name, col, len(ticks))
 	now := col.Time()
 	for _, t := range ticks {
 		b = nbt.AppendString(nbt.AppendHeader(b, nbt.String, "i"), string(r.Key(t.Target)))
@@ -110,13 +120,7 @@ func (c *dialect) appendTicks(b []byte, name string, r *registry.Registry, col *
 }
 
 func (c *dialect) appendBlockEntities(b []byte, col *world.Column) []byte {
-	kept, _ := col.Extra.List(keyBlockEntities)
-	b = nbt.AppendListHeader(nbt.AppendHeader(b, nbt.ListKind, keyBlockEntities), nbt.CompoundKind, kept.Len()+len(col.Entities))
-	if kept != nil {
-		for _, v := range kept.Items {
-			b = nbt.AppendValue(b, v)
-		}
-	}
+	b = appendKept(b, keyBlockEntities, col, len(col.Entities))
 	keys := make([]uint32, 0, len(col.Entities))
 	for k := range col.Entities {
 		keys = append(keys, k)

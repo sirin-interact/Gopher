@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"slices"
 	"sync"
 	"time"
@@ -33,10 +32,11 @@ const (
 type List struct {
 	name string
 	kind ListKind
+	now  func() time.Time
 
-	mu      sync.RWMutex
+	file    sync.Mutex   // held while the file is read or written, which can take long
+	mu      sync.RWMutex // guards entries, which only a holder of file replaces
 	entries []listEntry
-	now     func() time.Time
 }
 
 // listEntry keeps the fields that port.Access has no place for, such as bypassesPlayerLimit.
@@ -55,11 +55,11 @@ func OpenList(name string, kind ListKind) (*List, error) {
 
 // Reload reads the file again and keeps the list as it is when that fails.
 func (l *List) Reload() error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	content, err := os.ReadFile(l.name)
+	l.file.Lock()
+	defer l.file.Unlock()
+	content, err := readFile(l.name)
 	if errors.Is(err, fs.ErrNotExist) {
-		l.entries = nil
+		l.set(nil)
 		return nil
 	}
 	if err != nil {
@@ -79,8 +79,14 @@ func (l *List) Reload() error {
 		}
 		entries = append(entries, e)
 	}
-	l.entries = entries
+	l.set(entries)
 	return nil
+}
+
+func (l *List) set(entries []listEntry) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.entries = entries
 }
 
 func (k ListKind) id() string {
@@ -155,8 +161,8 @@ func (l *List) Put(a port.Access) error {
 	if a.ID == "" {
 		return fmt.Errorf("%s: an entry without %s", l.name, l.kind.id())
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	l.file.Lock()
+	defer l.file.Unlock()
 	next := slices.Clone(l.entries)
 	i := slices.IndexFunc(next, func(e listEntry) bool { return e.ID == a.ID })
 	if i < 0 {
@@ -168,8 +174,8 @@ func (l *List) Put(a port.Access) error {
 }
 
 func (l *List) Remove(id string) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	l.file.Lock()
+	defer l.file.Unlock()
 	next := slices.DeleteFunc(slices.Clone(l.entries), func(e listEntry) bool { return e.ID == id })
 	if len(next) == len(l.entries) {
 		return nil
@@ -190,7 +196,7 @@ func (l *List) write(entries []listEntry) error {
 	if err := replaceFile(l.name, "", content); err != nil {
 		return fmt.Errorf("%s: %w", l.name, err)
 	}
-	l.entries = entries
+	l.set(entries)
 	return nil
 }
 

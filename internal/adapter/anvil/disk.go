@@ -52,7 +52,7 @@ func (osDisk) open(name string, create bool) (file, int64, error) {
 	return f, info.Size(), nil
 }
 
-func (osDisk) read(name string) ([]byte, error) { return os.ReadFile(name) }
+func (osDisk) read(name string) ([]byte, error) { return readFile(name) }
 
 func (osDisk) replace(name string, data []byte, durable bool) error {
 	temp := name + ".tmp"
@@ -97,15 +97,27 @@ func writeFile(name string, data []byte, durable bool) (err error) {
 	return nil
 }
 
-// rename tries for a while on Windows, where virus scanners and readers keep files open for a moment.
-func rename(from, to string) error {
+// patiently tries for a while on Windows, where a file that somebody has open for a moment cannot be replaced or read.
+func patiently(try func() error) error {
 	for wait := time.Millisecond; ; wait *= 2 {
-		err := os.Rename(from, to)
+		err := try()
 		if err == nil || runtime.GOOS != "windows" || wait > time.Second || errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 		time.Sleep(wait)
 	}
+}
+
+func rename(from, to string) error {
+	return patiently(func() error { return os.Rename(from, to) })
+}
+
+func readFile(name string) (content []byte, err error) {
+	err = patiently(func() (err error) {
+		content, err = os.ReadFile(name)
+		return err
+	})
+	return content, err
 }
 
 // syncDir makes new and renamed files of a directory survive a power loss. Windows does that by itself.

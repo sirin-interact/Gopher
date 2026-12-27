@@ -11,13 +11,15 @@ func readEntities(t *tree, p geom.ChunkPos) ([]*nbt.Compound, error) {
 	if e == nil {
 		return nil, damaged("no position")
 	}
-	if at, _ := e.value().([]int32); len(at) != 2 || at[0] != p.X || at[1] != p.Z {
+	v, _ := e.value()
+	if at, _ := v.([]int32); len(at) != 2 || at[0] != p.X || at[1] != p.Z {
 		return nil, damaged("the entities belong to chunk %v", at)
 	}
 	if e = t.find("Entities"); e == nil {
 		return nil, damaged("no entities")
 	}
-	return compounds(e.value()), nil
+	v, err := e.value()
+	return compounds(v), err
 }
 
 func (c *dialect) appendEntities(b []byte, p geom.ChunkPos, list nbt.Raw) []byte {

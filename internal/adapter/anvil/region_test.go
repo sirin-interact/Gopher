@@ -378,6 +378,34 @@ func TestDamagedFiles(t *testing.T) {
 	}
 }
 
+func TestDamagedFilesDoNotGrow(t *testing.T) {
+	d := newLogDisk()
+	d.files[filepath.Join("region", "r.0.0.mca")] = table(map[int]uint32{0: 2<<8 | 2, 1: 3<<8 | 2, 2: 90<<8 | 1}, 5)
+	r, err := openRegion(d, "region", 0, 0, false, false)
+	must(t, err)
+	for i := range 500 {
+		must(t, r.put([]record{{20 + i%3, byte(None), make([]byte, 2*sector)}}))
+	}
+	if n := len(d.files[r.name()]) / sector; n > 5+4*2 {
+		t.Errorf("3 chunks of 2 sectors made the file %d sectors long", n)
+	}
+}
+
+// TestCutChunksStay is about a file that ends within a chunk. What is left of it may still be of use to somebody.
+func TestCutChunksStay(t *testing.T) {
+	b := table(map[int]uint32{0: 2<<8 | 3}, 4)
+	copy(b[2*sector:], bytes.Repeat([]byte{0xAA}, 2*sector))
+	want := bytes.Clone(b[2*sector:])
+	d := newLogDisk()
+	d.files[filepath.Join("region", "r.0.0.mca")] = b
+	r, err := openRegion(d, "region", 0, 0, false, false)
+	must(t, err)
+	must(t, r.put([]record{{20, byte(None), make([]byte, sector)}, {21, byte(None), make([]byte, sector)}}))
+	if !bytes.Equal(d.files[r.name()][2*sector:4*sector], want) {
+		t.Error("another chunk was written over it")
+	}
+}
+
 func TestShortFilesAreEmpty(t *testing.T) {
 	for _, size := range []int{0, 1, 4096, 8191, 8192} {
 		d := newLogDisk()

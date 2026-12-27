@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,6 +26,11 @@ const largest = 256 << 20
 
 // replaceFile replaces the content of a file in one step. With old, the content before is kept under that name.
 func replaceFile(name, old string, content []byte) error {
+	if old == "" {
+		if target, err := filepath.EvalSymlinks(name); err == nil {
+			name = target // servers share their lists through links
+		}
+	}
 	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 		return err
 	}
@@ -72,15 +78,27 @@ func keepAs(name, old string) error {
 	return rename(link, old)
 }
 
-// rename tries for a while on Windows, where virus scanners and readers keep files open for a moment.
-func rename(from, to string) error {
+// patiently tries for a while on Windows, where a file that somebody has open for a moment cannot be replaced or read.
+func patiently(try func() error) error {
 	for wait := time.Millisecond; ; wait *= 2 {
-		err := os.Rename(from, to)
+		err := try()
 		if err == nil || runtime.GOOS != "windows" || wait > time.Second || errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 		time.Sleep(wait)
 	}
+}
+
+func rename(from, to string) error {
+	return patiently(func() error { return os.Rename(from, to) })
+}
+
+func readFile(name string) (content []byte, err error) {
+	err = patiently(func() (err error) {
+		content, err = os.ReadFile(name)
+		return err
+	})
+	return content, err
 }
 
 // syncDir makes renamed files survive a power loss. Windows does that by itself.
@@ -113,16 +131,24 @@ func keepCorrupted(name string, content []byte) error {
 			return nil
 		}
 	}
-	return replaceFile(filepath.Join(dir, fmt.Sprintf("%s%d%s", prefix, time.Now().UnixMilli(), ext)), "", content)
+	at := time.Now().UnixMilli()
+	copyName := func() string { return fmt.Sprintf("%s%d%s", prefix, at, ext) }
+	for slices.ContainsFunc(others, func(other fs.DirEntry) bool { return other.Name() == copyName() }) {
+		at++
+	}
+	return replaceFile(filepath.Join(dir, copyName()), "", content)
 }
 
-// readNBT reads a compressed file. A damaged one is copied and reported as ErrCorrupted.
-func readNBT(name string) (*nbt.Compound, error) {
-	content, err := os.ReadFile(name)
+// readNBT reads a compressed file, which must have the compound need unless that is "". A damaged one is copied and reported as ErrCorrupted.
+func readNBT(name, need string) (*nbt.Compound, error) {
+	content, err := readFile(name)
 	if err != nil {
 		return nil, err
 	}
 	c, err := parseNBT(content)
+	if _, ok := c.Compound(need); err == nil && need != "" && !ok {
+		err = fmt.Errorf("no %s in it", need)
+	}
 	if err == nil {
 		return c, nil
 	}
@@ -132,13 +158,13 @@ func readNBT(name string) (*nbt.Compound, error) {
 	return nil, fmt.Errorf("%s is %w: %w", name, ErrCorrupted, err)
 }
 
-// readOrRestore puts name_old in place of a bad file at once, because the next save would replace the only good copy.
-func readOrRestore(name string, l log.Logger) (*nbt.Compound, error) {
-	c, err := readNBT(name)
-	if err == nil {
-		return c, nil
+// readOrRestore puts name_old in place of a missing or damaged file at once, because the next save would replace the only good copy.
+func readOrRestore(name, need string, l log.Logger) (*nbt.Compound, error) {
+	c, err := readNBT(name, need)
+	if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, ErrCorrupted) {
+		return c, err
 	}
-	old, oldErr := readNBT(name + "_old")
+	old, oldErr := readNBT(name+"_old", need)
 	switch {
 	case oldErr == nil:
 	case errors.Is(err, fs.ErrNotExist):
@@ -179,7 +205,8 @@ func writeNBT(name, old string, root *nbt.Compound) error {
 	return replaceFile(name, old, b.Bytes())
 }
 
+// exists is also true for a file that the system does not show, so that nothing is created in its place.
 func exists(name string) bool {
 	_, err := os.Stat(name)
-	return err == nil
+	return !errors.Is(err, fs.ErrNotExist)
 }

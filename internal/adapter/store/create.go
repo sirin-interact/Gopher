@@ -53,6 +53,16 @@ func (l *Level) create() error {
 	}
 	settings := nbt.NewCompound().Put("seed", w.Seed).Put("dimensions", dims.Clone())
 	settings.PutBool("generate_structures", w.Structures).PutBool("bonus_chest", w.BonusChest)
+	if !l.layout.old {
+		// The chunks of a world that lost its level.dat are still there, and so must be its seed.
+		found, err := l.saved(overworld, genSettings)
+		if err != nil {
+			return err
+		}
+		if own, ok := found.Compound("dimensions"); ok && found.Has("seed") {
+			settings, dims = found, own
+		}
+	}
 
 	packs := nbt.NewList(nbt.String, "vanilla")
 	for _, name := range w.DataPacks {
@@ -74,8 +84,10 @@ func (l *Level) create() error {
 			if err := l.putSaved(key.Key(name), genSettings, settings); err != nil {
 				return err
 			}
-			if err := l.saveOverrides(key.Key(name), info); err != nil {
-				return err
+			if !exists(l.layout.own(key.Key(name), overrides)) {
+				if err := l.saveOverrides(key.Key(name), info); err != nil {
+					return err
+				}
 			}
 			if _, err := l.worldID(key.Key(name)); err != nil {
 				return err
