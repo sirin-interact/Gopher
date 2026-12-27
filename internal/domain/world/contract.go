@@ -30,7 +30,7 @@ type Ref uint32
 // Free only queues the slot: it is reused after Reclaim, which the tick engine calls when no reader can exist.
 type Slots interface {
 	Base() unsafe.Pointer
-	Alloc(Class) Ref
+	Alloc(Class) Ref // 0 when no memory is left
 	Free(Ref)
 	Reclaim()
 }
@@ -62,6 +62,8 @@ type Dimension struct {
 	Sections int32 // without the two light-only sections
 	SkyLight bool
 	Coord    float64
+
+	mem memory
 }
 
 type BlockEntity struct {
@@ -94,15 +96,20 @@ type Column struct {
 	FluidTicks []ScheduledTick
 	Inhabited  int64
 	Extra      *nbt.Compound
+
+	changes changes
+	queued  [2]map[tickKey]struct{}
 }
 
 // Image is a frozen copy of a column, made on the tick goroutine and handed to the store.
 type Image struct {
 	Pos  geom.ChunkPos
 	Dim  *Dimension
-	Data []byte // copied sections and slots
+	Data []byte // copied sections and slots, read through the methods of Image
 	NBT  *nbt.Compound
 	Rev  uint32
+
+	LightValid bool // false also while changed blocks still wait for light
 }
 
 // Blocks is the only way other packages touch blocks. Get never allocates and never locks.

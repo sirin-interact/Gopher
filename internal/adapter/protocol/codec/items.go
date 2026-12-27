@@ -1,0 +1,307 @@
+package codec
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+const (
+	items          = "minecraft:item"
+	componentTypes = "minecraft:data_component_type"
+	predicateTypes = "minecraft:data_component_predicate_type"
+
+	air = "minecraft:air"
+)
+
+// maxComponent limits the network form of one component from a client.
+const maxComponent = 1 << 20
+
+var (
+	errNoShape = errors.New("this version has no layout for it")
+	errEmpty   = errors.New("an empty stack inside another value")
+)
+
+// Item writes a stack that may be empty.
+func (e *Encoder) Item(s item.Stack) {
+	if s.Count <= 0 {
+		e.VarInt(0)
+		return
+	}
+	e.VarInt(s.Count)
+	e.ID(items, s.Item)
+	e.patch(s.Patch)
+}
+
+// Template writes the form without an empty state that is used inside other values.
+func (e *Encoder) Template(s item.Stack) {
+	e.ID(items, s.Item)
+	if e.err == nil {
+		e.stack(e.codec.data.Reg[items].Keys[s.Item], s.Count)
+		e.patch(s.Patch)
+	}
+}
+
+// stack writes the count. An empty stack would disconnect the client.
+func (e *Encoder) stack(name key.Key, count int32) {
+	if name == air || count < 1 {
+		e.Fail(errEmpty)
+	}
+	e.VarInt(count)
+}
+
+// patch leaves out components that cannot be written: one broken component must not hide a whole inventory.
+func (e *Encoder) patch(p *item.Patch) {
+	if e.err != nil {
+		return
+	}
+	if p == nil {
+		e.B = append(e.B, 0, 0)
+		return
+	}
+	at := len(e.B)
+	e.VarInt(int32(len(p.Set)))
+	e.VarInt(int32(len(p.Removed)))
+	body, written := len(e.B), 0
+	for i := range p.Set {
+		start := len(e.B)
+		if e.component(&p.Set[i]); e.err == nil {
+			written++
+			continue
+		}
+		e.codec.warn(e.err)
+		e.B, e.err = e.B[:start], nil
+	}
+	for _, id := range p.Removed {
+		e.ID(componentTypes, id)
+	}
+	if written != len(p.Set) {
+		rest := append([]byte(nil), e.B[body:]...)
+		e.B = e.B[:at]
+		e.VarInt(int32(written))
+		e.VarInt(int32(len(p.Removed)))
+		e.Raw(rest)
+	}
+}
+
+func (e *Encoder) component(v *item.Value) {
+	e.ID(componentTypes, v.Type)
+	if e.err != nil {
+		return
+	}
+	if raw, ok := v.Data.(item.Opaque); ok {
+		e.Raw(raw)
+		return
+	}
+	if e.value(v.Type, v.Data); e.err != nil {
+		e.err = fmt.Errorf("component %s: %w", e.codec.data.Reg[componentTypes].Keys[v.Type], e.err)
+	}
+}
+
+func (e *Encoder) value(id registry.ID, v any) {
+	s := e.codec.components[id]
+	if s.Write == nil {
+		e.Fail(errNoShape)
+		return
+	}
+	s.Write(e, v)
+}
+
+// Untrusted reads a stack from the creative inventory and leaves out components that other clients might fail to parse.
+func (d *Decoder) Untrusted() item.Stack {
+	n := d.VarInt()
+	if n <= 0 {
+		return item.Stack{}
+	}
+	s := item.Stack{Item: d.ID(items), Count: n}
+	added, removed := d.patchSize()
+	p := &item.Patch{}
+	for i := 0; i < added && d.Err() == nil; i++ {
+		id := d.ID(componentTypes)
+		raw := d.Bytes(maxComponent)
+		if d.Err() != nil {
+			break
+		}
+		if v, err := d.detached(id, raw); err == nil {
+			p.Set = append(p.Set, item.Value{Type: id, Data: v})
+		}
+	}
+	for i := 0; i < removed && d.Err() == nil; i++ {
+		p.Removed = append(p.Removed, d.ID(componentTypes))
+	}
+	if d.Err() != nil || d.codec.data.Reg[items].Keys[s.Item] == air {
+		return item.Stack{}
+	}
+	if !normalise(p) {
+		d.Failf("a component appears twice")
+	}
+	if len(p.Set)+len(p.Removed) > 0 {
+		s.Patch = p
+	}
+	return s
+}
+
+func (d *Decoder) patchSize() (added, removed int) {
+	known := len(d.codec.components)
+	return d.Count(known, 1), d.Count(known, 1)
+}
+
+// detached decodes one component on its own. A type without a layout stays as it came.
+func (d *Decoder) detached(id registry.ID, raw []byte) (any, error) {
+	s := d.codec.components[id]
+	if s.Read == nil {
+		return append(item.Opaque{}, raw...), nil
+	}
+	outer := d.Reader
+	d.Reset(raw)
+	d.untrusted = true
+	v := s.Read(d)
+	err := d.Close()
+	d.Reader, d.untrusted, d.depth = outer, false, 0
+	return v, err
+}
+
+var (
+	itemID   = ID(items)
+	Template = Shape{writeTemplate, readTemplate}
+)
+
+func writeTemplate(e *Encoder, v any) {
+	if name, ok := v.(string); ok {
+		v = nbt.NewCompound().Put("id", name)
+	}
+	c, ok := v.(*nbt.Compound)
+	if !ok {
+		e.want("an item", v)
+		return
+	}
+	name, _ := c.String("id")
+	count, ok := c.Int32("count")
+	if !ok {
+		count = 1
+	}
+	e.Named(items, name)
+	e.stack(key.Key(canonical(name)), count)
+	components, _ := c.Compound("components")
+	e.persistentPatch(components)
+}
+
+func (e *Encoder) persistentPatch(c *nbt.Compound) {
+	var added, removed int32
+	for name := range c.All() {
+		if strings.HasPrefix(name, "!") {
+			removed++
+		} else {
+			added++
+		}
+	}
+	e.VarInt(added)
+	e.VarInt(removed)
+	for name, v := range c.All() {
+		if !strings.HasPrefix(name, "!") {
+			e.persistent(name, v)
+		}
+	}
+	for name := range c.All() {
+		if name, ok := strings.CutPrefix(name, "!"); ok {
+			e.Named(componentTypes, name)
+		}
+	}
+}
+
+func (e *Encoder) persistent(name string, v any) {
+	id, ok := e.codec.lookup(componentTypes, name)
+	if !ok {
+		e.Fail(fmt.Errorf("unknown component %.80q", name))
+		return
+	}
+	e.VarInt(int32(id))
+	e.value(id, v)
+}
+
+func readTemplate(d *Decoder) any {
+	if !d.enter() {
+		return nil
+	}
+	defer d.leave()
+	name := d.Name(items)
+	if name == air {
+		d.Fail(errEmpty)
+	}
+	d.spend(2 * compoundMemory)
+	c := nbt.NewCompound().Put("id", name)
+	if n := d.VarInt(); n < 1 {
+		d.Failf("item count %d", n)
+	} else if n != 1 {
+		c.Put("count", n)
+	}
+	if patch := d.persistentPatch(); patch.Len() > 0 {
+		c.Put("components", patch)
+	}
+	return c
+}
+
+func (d *Decoder) persistentPatch() *nbt.Compound {
+	c := nbt.NewCompound()
+	added, removed := d.patchSize()
+	for i := 0; i < added && d.Err() == nil; i++ {
+		d.component(c)
+	}
+	for i := 0; i < removed && d.Err() == nil; i++ {
+		name := d.Name(componentTypes)
+		if c.Has(name) {
+			d.Failf("component %s is both set and removed", name)
+		}
+		c.Put("!"+name, nbt.NewCompound())
+	}
+	return c
+}
+
+func (d *Decoder) component(into *nbt.Compound) {
+	id := d.ID(componentTypes)
+	if d.Err() != nil {
+		return
+	}
+	s, name := d.codec.components[id], string(d.codec.data.Reg[componentTypes].Keys[id])
+	if s.Read == nil {
+		d.Failf("component %s inside another item has no layout", name)
+		return
+	}
+	// Components without a persistent form are lost here, as when the game saves them.
+	if v := s.Read(d); v != nil {
+		if _, transient := v.(item.Opaque); !transient {
+			put(into, name, v)
+		}
+	}
+}
+
+// normalise sorts the patch and reports whether it names every component only once.
+func normalise(p *item.Patch) bool {
+	return sortUnique(p.Set, func(v item.Value) registry.ID { return v.Type }) &&
+		sortUnique(p.Removed, func(id registry.ID) registry.ID { return id }) &&
+		!slices.ContainsFunc(p.Set, func(v item.Value) bool { return slices.Contains(p.Removed, v.Type) })
+}
+
+// Transient is a component that is never saved. It is checked and then kept as its network bytes.
+func Transient(s Shape) Shape {
+	return Shape{
+		func(e *Encoder, v any) {
+			if raw, ok := v.(item.Opaque); ok {
+				e.Raw(raw)
+				return
+			}
+			s.Write(e, v)
+		},
+		func(d *Decoder) any {
+			v := s.Read(d)
+			d.fits(s, v)
+			return append(item.Opaque{}, d.scratch.B...)
+		},
+	}
+}

@@ -1,0 +1,40 @@
+# compiler: test
+game.Marker -> a:
+    game.Mode mode() -> a
+    java.lang.Class type() -> b
+    game.Mode[] others() -> c
+game.Mode -> b:
+    game.Mode FAST -> a
+    game.Mode SLOW -> b
+    game.Mode[] $VALUES -> $VALUES
+    3:3:void <init>(java.lang.String,int) -> <init>
+    1:1:game.Mode[] values() -> values
+    1:1:game.Mode valueOf(java.lang.String) -> valueOf
+game.Changer -> c:
+    java.lang.Object change(java.lang.Object) -> a
+    1:2:int strength():10:11 -> a
+game.Point -> d:
+    int x -> a
+    java.lang.String label -> b
+    int x() -> a
+    java.lang.String label() -> b
+game.Base -> e:
+    int count -> a
+    java.lang.String suffix -> j
+    1:1:int add(int) -> a
+    1:1:java.lang.String append(java.lang.String) -> a
+    5:5:void game.Elsewhere.inlined(int):40:40 -> a
+game.Base$Pair -> e$h:
+    java.lang.Comparable left -> a
+    java.lang.Object right -> b
+    game.Base this$0 -> this$0
+game.World -> f:
+    java.util.Map pairs -> c
+    game.Point[][] grid -> d
+    java.lang.String append(java.lang.String) -> a
+    java.lang.Object describe(game.Point,long) -> b
+    java.lang.Object inner() -> c
+game.World$1 -> f$1:
+    game.World this$0 -> this$0
+game.World$1Local -> f$1g:
+    java.util.List points -> a
