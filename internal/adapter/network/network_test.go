@@ -1,0 +1,431 @@
+package network
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/netip"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/login"
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/platform/buf"
+	"github.com/sirin-interact/gopher/internal/platform/log"
+)
+
+func TestPlay(t *testing.T) {
+	for name, online := range map[string]bool{"plain": false, "encrypted": true} {
+		t.Run(name, func(t *testing.T) {
+			n, d := newNetwork(t, options(t, online)), newDoor()
+			start(t, n, d)
+			c, player := connect(t, n, d, online)
+			if player.player.Profile.Name != "Steve" || player.link.ID() == 0 || !player.link.Remote().Addr().IsLoopback() {
+				t.Errorf("player %+v from %v", player.player, player.link.Remote())
+			}
+			shared := buf.Get(0)
+			shared.B = append(shared.B, payload(n, 1, 2000)...)
+			player.link.Queue(shared)
+			player.link.QueueOwn(payload(n, 2, 10))
+			player.link.Inject(payload(n, 0, 10))
+			shared.B = shared.B[:0]
+			if shared.Refs.Load() != 1 {
+				t.Error("the link kept a reference")
+			}
+			n.Flush(0, []port.Link{player.link})
+			c.wantPayload(t, 0, 10)
+			c.wantPayload(t, 1, 2000)
+			c.wantPayload(t, 2, 10)
+
+			c.add(sentChat, func(w *wire.Writer) { w.String("hi") })
+			c.add(sentIgnored, nil)
+			c.add(sentTickEnd, nil)
+			c.flush()
+			if m := receive(t, player.messages, "chat"); m != (in.Chat{Text: "hi"}) {
+				t.Errorf("got %+v", m)
+			}
+			if m := receive(t, player.messages, "tick end"); m != (in.TickEnd{}) {
+				t.Errorf("got %+v", m)
+			}
+			c.conn.Close()
+			err := receive(t, player.closed, "end")
+			if known := reasoned(nil); err == nil || errors.As(err, &known) {
+				t.Errorf("client left, but got %v", err)
+			}
+			player.link.QueueOwn(payload(n, 3, 10))
+			player.link.Inject(payload(n, 3, 10))
+			player.link.Close(text.Plain("late"))
+			n.Flush(0, []port.Link{player.link})
+			if player.link.Pending() != 0 {
+				t.Error("a closed link has a backlog")
+			}
+		})
+	}
+}
+
+func TestCloseDeliversWhatWasQueued(t *testing.T) {
+	n, d := newNetwork(t, options(t, true)), newDoor()
+	start(t, n, d)
+	c, player := connect(t, n, d, true)
+	player.link.QueueOwn(payload(n, 1, 5000))
+	player.link.Inject(payload(n, 0, 5))
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() { player.link.Close(text.Plain("Bye")) })
+	}
+	wg.Wait()
+	wantReason(t, receive(t, player.closed, "end"), errKicked)
+	c.wantPayload(t, 0, 5)
+	c.wantPayload(t, 1, 5000)
+	c.wantDisconnect(t, "Bye")
+	c.wantEnd(t)
+}
+
+func TestClientErrors(t *testing.T) {
+	nothing := func(*wire.Writer) {}
+	for name, c := range map[string]struct {
+		act     func(*client)
+		message string
+		cause   error
+	}{
+		"unknown packet":  {func(c *client) { c.send(0x7f, nothing) }, "disconnect.packetError", nil},
+		"trailing data":   {func(c *client) { c.send(sentTickEnd, func(w *wire.Writer) { w.U8(1) }) }, "disconnect.packetError", wire.ErrTrailing},
+		"empty frame":     {func(c *client) { c.conn.Write([]byte{0}) }, "disconnect.packetError", nil},
+		"broken zlib":     {func(c *client) { c.conn.Write([]byte{4, 0x80, 4, 1, 1}) }, "disconnect.packetError", nil},
+		"unasked beat":    {func(c *client) { c.send(sentKeepAlive, func(w *wire.Writer) { w.I64(1) }) }, "disconnect.timeout", errSilent},
+		"unasked restart": {func(c *client) { c.send(sentSwitched, nothing) }, "disconnect.packetError", errUnasked},
+		"panic":           {func(c *client) { c.send(sentBomb, nothing) }, "multiplayer.disconnect.generic", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			n, d := newNetwork(t, options(t, false)), newDoor()
+			start(t, n, d)
+			client, player := connect(t, n, d, false)
+			c.act(client)
+			client.wantDisconnect(t, c.message)
+			client.wantEnd(t)
+			err := receive(t, player.closed, "end")
+			if known := reasoned(nil); !errors.As(err, &known) || c.cause != nil && !errors.Is(err, c.cause) {
+				t.Errorf("connection ended with %v", err)
+			}
+		})
+	}
+}
+
+type refusal struct{ error }
+
+func (refusal) Reason() text.Text { return text.Plain("No room") }
+
+func TestSessionRefusesPlayer(t *testing.T) {
+	n, d := newNetwork(t, options(t, false)), newDoor()
+	d.join = func(context.Context, *inbox) error { return refusal{errors.New("full")} }
+	start(t, n, d)
+	c, err := dial(n.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.conn.Close()
+	if err := c.join("Steve", false); err != nil {
+		t.Fatal(err)
+	}
+	c.wantDisconnect(t, "No room")
+	c.wantEnd(t)
+}
+
+func TestSessionRefusesMessage(t *testing.T) {
+	n, d := newNetwork(t, options(t, false)), newDoor()
+	d.join = func(_ context.Context, i *inbox) error {
+		i.push = func(in.Message) error { return refusal{errors.New("inbox is full")} }
+		return nil
+	}
+	start(t, n, d)
+	c, player := connect(t, n, d, false)
+	c.send(sentTickEnd, nil)
+	c.wantDisconnect(t, "No room")
+	if err := receive(t, player.closed, "end"); !strings.Contains(err.Error(), "inbox is full") {
+		t.Error(err)
+	}
+}
+
+func TestShutdown(t *testing.T) {
+	n, d := newNetwork(t, options(t, false)), newDoor()
+	stop := start(t, n, d)
+	c, player := connect(t, n, d, false)
+	stop()
+	c.wantDisconnect(t, "multiplayer.disconnect.server_shutdown")
+	wantReason(t, receive(t, player.closed, "end"), errShutdown)
+	if _, err := net.Dial("tcp", n.Addr().String()); err == nil {
+		t.Error("the port is still open")
+	}
+}
+
+func TestShutdownWhileJoining(t *testing.T) {
+	n, d := newNetwork(t, options(t, false)), newDoor()
+	joining := make(chan struct{})
+	d.join = func(ctx context.Context, _ *inbox) error {
+		close(joining)
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	stop := start(t, n, d)
+	c, err := dial(n.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.conn.Close()
+	if err := c.join("Steve", false); err != nil {
+		t.Fatal(err)
+	}
+	receive(t, joining, "join")
+	stop()
+	c.wantDisconnect(t, "multiplayer.disconnect.server_shutdown")
+}
+
+func TestReconfiguration(t *testing.T) {
+	n, d := newNetwork(t, options(t, true)), newDoor()
+	n.beatInterval = time.Second
+	start(t, n, d)
+	c, player := connect(t, n, d, true)
+	chat := buf.Get(0)
+	chat.B = append(chat.B, chatFrame(n, "hi")...)
+	player.link.QueueChat(chat)
+	player.link.QueueOwn(n.reconfigure)
+	player.link.QueueOwn(payload(n, 1, 10))
+	player.link.Inject(payload(n, 1, 10))
+	n.Flush(0, []port.Link{player.link})
+	skipBeats(t, c, gotChat)
+	skipBeats(t, c, gotReconfigure)
+	c.add(sentSwitched, nil)
+	if err := c.configure(); err != nil {
+		t.Fatal(err)
+	}
+	for m := in.Message(nil); m != (in.Reconfigured{}); {
+		m = receive(t, player.messages, "confirmation")
+	}
+	again := receive(t, d.joined, "second join")
+	if again.link != player.link {
+		t.Error("the link changed")
+	}
+	again.link.QueueChat(chat)
+	n.Flush(0, []port.Link{again.link})
+	if index := skipBeats(t, c, gotChat).VarInt(); index != 0 {
+		t.Errorf("chat goes on with index %d", index)
+	}
+	c.want(t, gotKeepAlive)
+	c.conn.Close()
+	receive(t, again.closed, "end")
+	if len(player.closed) != 0 {
+		t.Error("the first inbox was closed too")
+	}
+}
+
+func TestReconfigurationIsRecognised(t *testing.T) {
+	for _, level := range []int{0, -1, 1, 6} {
+		for _, threshold := range []int{-1, 0, threshold} {
+			o := options(t, false)
+			server := *o.Login
+			server.Threshold = threshold
+			o.Login, o.Level = &server, level
+			l, _ := linked(t, newNetwork(t, o), false)
+			frames, err := frame.NewEncoder(l.Level)
+			if err != nil {
+				t.Fatal(err)
+			}
+			packet, _ := l.Codec.Append(nil, &out.Reconfigure{})
+			framed, err := frames.Append(nil, packet, threshold)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if l.QueueOwn(framed); !l.switching {
+				t.Errorf("missed with level %d and threshold %d", level, threshold)
+			}
+		}
+	}
+}
+
+// skipBeats answers keep-alives until another packet comes.
+func skipBeats(t testing.TB, c *client, want int32) *wire.Reader {
+	t.Helper()
+	for {
+		id, r, err := c.read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if id != gotKeepAlive {
+			if id != want {
+				t.Fatalf("got packet %#x, want %#x", id, want)
+			}
+			return r
+		}
+		c.send(sentKeepAlive, func(w *wire.Writer) { w.I64(r.I64()) })
+	}
+}
+
+func TestIgnoredReconfiguration(t *testing.T) {
+	n, d := newNetwork(t, options(t, false)), newDoor()
+	n.beatInterval = 100 * time.Millisecond
+	start(t, n, d)
+	c, player := connect(t, n, d, false)
+	player.link.QueueOwn(n.reconfigure)
+	n.Flush(0, []port.Link{player.link})
+	skipBeats(t, c, gotReconfigure)
+	c.wantEnd(t)
+	wantReason(t, receive(t, player.closed, "end"), errSilent)
+}
+
+func TestLoginDoesNotLastForever(t *testing.T) {
+	n, d := newNetwork(t, options(t, false)), newDoor()
+	n.loginLimit = 100 * time.Millisecond
+	start(t, n, d)
+	c, err := dial(n.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.conn.Close()
+	c.handshake(2)
+	c.flush()
+	c.wantEnd(t)
+	eventually(t, "end of the login", func() bool { return n.logins.Load() == 0 })
+}
+
+func TestStatusIsAnswered(t *testing.T) {
+	n, d := newNetwork(t, options(t, false)), newDoor()
+	start(t, n, d)
+	c, err := dial(n.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.conn.Close()
+	c.handshake(1)
+	c.add(0, nil)
+	c.add(1, func(w *wire.Writer) { w.I64(7) })
+	c.flush()
+	if !strings.Contains(c.want(t, 0).String(1000), "26.3") {
+		t.Error("no status")
+	}
+	if c.want(t, 1).I64() != 7 {
+		t.Error("wrong pong")
+	}
+	c.wantEnd(t)
+}
+
+func TestThrottledLogin(t *testing.T) {
+	o := options(t, false)
+	o.Throttle, o.ProxyProtocol = time.Hour, true
+	n, d := newNetwork(t, o), newDoor()
+	start(t, n, d)
+	from := func(addr string) *client {
+		c, err := dial(n.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.conn.Close() })
+		io.WriteString(c.conn, "PROXY TCP4 "+addr+" 192.0.2.1 5000 25565\r\n")
+		return c
+	}
+	first := from("198.51.100.1")
+	if err := first.join("Steve", false); err != nil {
+		t.Fatal(err)
+	}
+	if got := receive(t, d.joined, "join").link.Remote(); got != netip.MustParseAddrPort("198.51.100.1:5000") {
+		t.Errorf("player comes from %v", got)
+	}
+	c := from("198.51.100.1")
+	c.handshake(1)
+	c.send(0, nil)
+	c.want(t, 0)
+	c = from("198.51.100.1")
+	c.handshake(2)
+	c.send(0, func(w *wire.Writer) { w.String("Steve"); w.UUID([16]byte{}) })
+	if got := c.want(t, 0).String(1000); got != `"Connection throttled! Please wait before reconnecting."` {
+		t.Errorf("refused with %s", got)
+	}
+	c.wantEnd(t)
+	if err := from("198.51.100.2").join("Alex", false); err != nil {
+		t.Error(err)
+	}
+	c, err := dial(n.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.conn.Close()
+	if err := c.join("Steve", false); err == nil {
+		t.Error("a connection without PROXY header was accepted")
+	}
+}
+
+func TestLogHidesAddresses(t *testing.T) {
+	for _, hide := range []bool{false, true} {
+		var b bytes.Buffer
+		output, err := log.Open("", &b, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		o := options(t, true)
+		o.HideAddrs, o.Log = hide, output.Logger()
+		n := newNetwork(t, o)
+		stop := start(t, n, newDoor())
+		c, err := dial(n.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.handshake(2)
+		c.send(0, func(w *wire.Writer) { w.String("Steve"); w.UUID([16]byte{}) })
+		c.want(t, 1)
+		c.send(9, nil)
+		c.read()
+		addr := c.conn.LocalAddr().String()
+		c.conn.Close()
+		eventually(t, "end of the login", func() bool { return n.logins.Load() == 0 })
+		stop()
+		output.Close()
+		if line := b.String(); !strings.Contains(line, "Disconnecting Steve (") || strings.Contains(line, addr) == hide {
+			t.Errorf("hide %v: %s", hide, line)
+		}
+	}
+}
+
+func TestNewChecksOptions(t *testing.T) {
+	good := options(t, false)
+	for name, change := range map[string]func(*Options){
+		"login": func(o *Options) { o.Login = nil }, "codec": func(o *Options) { o.Codec = nil }, "workers": func(o *Options) { o.Workers = 0 },
+	} {
+		o := good
+		change(&o)
+		if _, err := New(o); err == nil {
+			t.Errorf("accepted without %s", name)
+		}
+	}
+	n := newNetwork(t, good)
+	if err := n.Serve(t.Context(), newDoor()); err == nil {
+		t.Error("served without a port")
+	}
+	if err := n.Listen("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	defer n.listener.Close()
+	if err := newNetwork(t, good).Listen(n.Addr().String()); err == nil {
+		t.Error("one port was opened twice")
+	}
+}
+
+func TestProxyTurnsThrottleOff(t *testing.T) {
+	o := options(t, false)
+	o.Throttle = time.Hour
+	server := *o.Login
+	server.Proxy = forwarder{}
+	o.Login = &server
+	if n := newNetwork(t, o); n.throttle.wait != 0 {
+		t.Error("all players of a proxy share one address")
+	}
+}
+
+type forwarder struct{ login.Forwarder }

@@ -1,0 +1,261 @@
+// Package network owns the sockets: it accepts connections, reads packets and sends what each tick queued.
+package network
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"runtime/debug"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/login"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/platform/clock"
+	"github.com/sirin-interact/gopher/internal/platform/log"
+)
+
+const (
+	beatInterval   = 15 * time.Second
+	stallLimit     = 30 * time.Second
+	closeLimit     = 5 * time.Second
+	lingerTime     = time.Second
+	loginLimit     = 10 * time.Minute // a player may take a while to accept a resource pack
+	maxBacklog     = 2 << 20
+	maxBuffered    = 32 << 20
+	maxLogins      = 4096 // connections that are not in the play state yet
+	minAcceptPause = 5 * time.Millisecond
+	maxAcceptPause = time.Second
+	fastest        = 1
+)
+
+type Options struct {
+	Login   *login.Server
+	Codec   port.Codec
+	Workers int // Flush gets a worker index below this
+	Level   int // of compression, the same as the Framer has; 0 for the fastest
+
+	Throttle       time.Duration // between two logins from one address, 0 for off; a proxy turns it off as well
+	PacketRate     float64       // per second, averaged over PacketInterval; 0 for no limit
+	PacketInterval time.Duration
+	ProxyProtocol  bool // every connection starts with a PROXY header
+	HideAddrs      bool // in the log
+
+	// These replace the usual messages when they are set.
+	Throttled, TooManyPackets text.Text
+
+	Log log.Logger
+}
+
+// Network is the port.Network for TCP.
+type Network struct {
+	Options
+	listener    *net.TCPListener
+	frames      *frame.Encoder
+	reconfigure []byte // the frame that sends a client back to the configuration state
+	senders     []sender
+	throttle    throttle
+	chats       chatCache
+
+	lastID  atomic.Uint32
+	logins  atomic.Int32
+	running sync.WaitGroup
+
+	beatInterval, stallLimit, closeLimit, lingerTime, loginLimit time.Duration
+	maxBacklog                                                   int
+}
+
+var _ port.Network = (*Network)(nil)
+
+func New(o Options) (*Network, error) {
+	if o.Login == nil || o.Codec == nil || o.Workers < 1 {
+		return nil, errors.New("network: Login, Codec and Workers are required")
+	}
+	if o.Throttled.Value == nil {
+		o.Throttled = text.Plain("Connection throttled! Please wait before reconnecting.")
+	}
+	if o.TooManyPackets.Value == nil {
+		o.TooManyPackets = translate("disconnect.exceeded_packet_rate")
+	}
+	if o.Login.Proxy != nil {
+		o.Throttle = 0
+	}
+	if o.Level == 0 {
+		o.Level = fastest
+	}
+	n := &Network{
+		Options: o, senders: make([]sender, o.Workers), throttle: throttle{wait: o.Throttle}, maxBacklog: maxBacklog,
+		beatInterval: beatInterval, stallLimit: stallLimit, closeLimit: closeLimit, lingerTime: lingerTime, loginLimit: loginLimit,
+	}
+	var err error
+	if n.frames, err = frame.NewEncoder(o.Level); err != nil {
+		return nil, fmt.Errorf("network: %w", err)
+	}
+	if n.reconfigure, err = n.encode(&out.Reconfigure{}); err != nil {
+		return nil, err
+	}
+	return n, nil
+}
+
+// Listen opens the port. Clients that connect before Serve runs have to wait.
+func (n *Network) Listen(addr string) error {
+	l, err := net.Listen("tcp", addr)
+	if err != nil {
+		return fmt.Errorf("network: %w", err)
+	}
+	n.listener = l.(*net.TCPListener)
+	return nil
+}
+
+// Addr is the address of the open port.
+func (n *Network) Addr() net.Addr { return n.listener.Addr() }
+
+// Serve accepts connections until ctx ends, then disconnects everybody and returns when the last one is gone.
+func (n *Network) Serve(ctx context.Context, door port.Door) error {
+	if n.listener == nil {
+		return errors.New("network: Serve needs Listen first")
+	}
+	defer n.running.Wait()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(ctx, func() { n.listener.Close() })()
+	pause := time.Duration(0)
+	for {
+		conn, err := n.listener.AcceptTCP()
+		if ctx.Err() != nil {
+			if err == nil {
+				conn.Close()
+			}
+			return nil
+		}
+		if errors.Is(err, net.ErrClosed) {
+			return fmt.Errorf("network: %w", err)
+		}
+		if err != nil {
+			pause = min(max(2*pause, minAcceptPause), maxAcceptPause)
+			n.Log.Warnf("Cannot accept a connection, trying again in %v: %v", pause, err)
+			time.Sleep(pause)
+			continue
+		}
+		pause = 0
+		if n.logins.Add(1) > maxLogins {
+			n.logins.Add(-1)
+			conn.Close()
+			continue
+		}
+		n.running.Go(func() { n.serve(ctx, conn, door) })
+	}
+}
+
+// serve is the goroutine of one connection. Nobody else closes the socket.
+func (n *Network) serve(ctx context.Context, conn *net.TCPConn, door port.Door) {
+	defer conn.Close()
+	var session *login.Session
+	err := n.protected(func() (err error) {
+		session, err = n.logIn(ctx, conn, door)
+		return err
+	})
+	n.logins.Add(-1)
+	if err != nil || session == nil {
+		return
+	}
+	l, err := n.newLink(ctx, conn, session)
+	if err != nil {
+		n.Log.Errorf("Cannot serve %s: %v", session.Player.Profile.Name, err)
+		return
+	}
+	defer l.finish()
+	if n.protected(func() error { l.play(session, door); return nil }) == nil {
+		l.linger()
+	}
+}
+
+func (n *Network) logIn(ctx context.Context, conn *net.TCPConn, door port.Door) (*login.Session, error) {
+	remote, err := n.origin(conn)
+	if err != nil {
+		return nil, err
+	}
+	g := &gate{TCPConn: conn, admit: func() error {
+		if n.throttle.allow(remote.Addr(), clock.Now()) {
+			return nil
+		}
+		return &ending{n.Throttled, errThrottled}
+	}}
+	ctx, cancel := context.WithTimeout(ctx, n.loginLimit)
+	defer cancel()
+	session, err := n.Login.Accept(ctx, g, remote, door)
+	if refusal := (*login.Refusal)(nil); errors.As(err, &refusal) && refusal.Player != "" {
+		line := fmt.Sprintf("Disconnecting %s (%s): %v", refusal.Player, remote, err)
+		if n.HideAddrs {
+			line = strings.NewReplacer(remote.String(), "IP hidden", conn.RemoteAddr().String(), "IP hidden").Replace(line)
+		}
+		n.Log.Log(log.Info, line)
+	}
+	return session, err
+}
+
+// protected turns a panic into an error, so that a bug costs one connection and not the server.
+func (n *Network) protected(f func() error) (err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			n.Log.Errorf("A connection failed: %v\n%s", v, debug.Stack())
+			err = &ending{translate("multiplayer.disconnect.generic"), fmt.Errorf("panic: %v", v)}
+		}
+	}()
+	return f()
+}
+
+func (n *Network) encode(m out.Message) ([]byte, error) {
+	packet, err := n.Codec.Append(nil, m)
+	if err != nil {
+		return nil, fmt.Errorf("network: encode %T: %w", m, err)
+	}
+	framed, err := n.frames.Append(nil, packet, n.Login.Threshold)
+	if err != nil {
+		return nil, fmt.Errorf("network: encode %T: %w", m, err)
+	}
+	return framed, nil
+}
+
+var (
+	errThrottled = errors.New("too many logins from this address")
+	errRate      = errors.New("too many packets")
+	errSilent    = errors.New("no valid answer to a keep-alive")
+	errSlow      = errors.New("client reads too slowly")
+	errFlood     = errors.New("too much data queued")
+	errKicked    = errors.New("disconnected by the server")
+	errShutdown  = errors.New("server is stopping")
+	errUnasked   = errors.New("client left the play state on its own")
+	errTooEarly  = errors.New("client confirmed a packet before it was sent")
+)
+
+// ending is why the server ended a connection, with the message for the player.
+type ending struct {
+	message text.Text
+	err     error
+}
+
+func (e *ending) Error() string     { return "network: " + e.err.Error() }
+func (e *ending) Unwrap() error     { return e.err }
+func (e *ending) Reason() text.Text { return e.message }
+
+type reasoned interface{ Reason() text.Text }
+
+// because gives err a message for the player, unless it already has one.
+func because(key string, err error) error {
+	if known := reasoned(nil); errors.As(err, &known) {
+		return err
+	}
+	return &ending{translate(key), err}
+}
+
+func translate(key string) text.Text {
+	return text.Text{Value: nbt.NewCompound().Put("translate", key)}
+}
