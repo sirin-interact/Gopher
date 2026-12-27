@@ -1,0 +1,452 @@
+package tick
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"runtime"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/port/fake"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+)
+
+func TestPhasesRunInOrder(t *testing.T) {
+	e := newEngine(t, 2)
+	e.AddLevel(&Level{Blocks: newGrid(4)})
+	var got []string
+	step := func(name string) serialFunc {
+		return serialFunc{name, func(*Tick) { got = append(got, name) }}
+	}
+	e.AddEnd(step("end"))
+	for _, name := range []string{"publish", "light"} {
+		add := map[string]func(Batch){"publish": e.AddPublish, "light": e.AddLight}[name]
+		add(batchFunc{name, func(*Tick) int { got = append(got, name); return 3 }, func(*Tick, int, int) {
+			if !e.InParallel() {
+				t.Error("InParallel is false inside a batch")
+			}
+		}})
+	}
+	for s := range Stages {
+		e.AddCommit(s, step(fmt.Sprint("commit ", s)))
+	}
+	e.AddParallel(Entities, parallelFunc{"compute", func(_ *Tick, dst []RegionKey) []RegionKey {
+		got = append(got, "compute")
+		return append(dst, RegionKey{})
+	}, func(_ *Tick, _ int, _ RegionKey, _ []geom.ChunkPos, dst []Intent) []Intent {
+		return append(dst, Intent{Kind: Custom, Do: func(*Tick) { got = append(got, "intent") }})
+	}})
+	e.AddSerial(step("serial 1"))
+	e.AddSerial(step("serial 2"))
+	e.AddInput(step("input"))
+	e.Post(func() { got = append(got, "post"); e.Post(func() { got = append(got, "late post") }) })
+	e.step()
+	want := []string{"post", "input", "serial 1", "serial 2", "compute", "commit 0", "commit 1", "intent", "commit 2", "commit 3", "light", "publish", "end"}
+	if !slices.Equal(got, want) {
+		t.Errorf("order\n got %q\nwant %q", got, want)
+	}
+	if beats, reclaims := e.testPlugins.Beats.Load(), e.testSlots.reclaimed; beats != 1 || reclaims != 1 {
+		t.Errorf("%d heartbeats, %d reclaims, want one each", beats, reclaims)
+	}
+}
+
+// blockingPlugins waits inside Fire the way the plugin host adapter does: for its own answer and for the engine.
+type blockingPlugins struct {
+	fake.Plugins
+	engine *Engine
+	answer chan struct{}
+	firing atomic.Bool
+}
+
+func (p *blockingPlugins) Fire(event.Event) {
+	p.firing.Store(true)
+	defer p.firing.Store(false)
+	for {
+		p.engine.Serve()
+		select {
+		case <-p.answer:
+			return
+		case <-p.engine.Signal():
+		}
+	}
+}
+
+func TestFireWaitsForReenterButNotForPost(t *testing.T) {
+	p := &blockingPlugins{answer: make(chan struct{})}
+	e := newEngineWith(t, 2, p)
+	p.engine = e.Engine
+	fired := make(chan struct{})
+	e.AddSerial(serialFunc{"fire once", func(tk *Tick) {
+		if tk.Number == 1 {
+			close(fired)
+			p.Fire(&blockEvent{})
+		}
+	}})
+	stop := e.start(t)
+	defer stop()
+	receive(t, fired, "Fire")
+	posted := make(chan bool, 1)
+	e.Post(func() { posted <- p.firing.Load() })
+	if !e.TryReenter(func() {
+		if !p.firing.Load() {
+			t.Error("Reenter ran after Fire")
+		}
+		close(p.answer)
+	}) {
+		t.Fatal("TryReenter refused the first call")
+	}
+	if receive(t, posted, "Post") {
+		t.Error("Post ran inside Fire")
+	}
+}
+
+func TestWaitServesReenterOnly(t *testing.T) {
+	e := newEngine(t, 1)
+	stop := e.start(t)
+	defer stop()
+	entered, chunk := make(chan struct{}), make(chan struct{})
+	result := make(chan error, 2)
+	waiting := false
+	e.Post(func() {
+		waiting = true
+		close(entered)
+		result <- e.Wait(t.Context(), chunk)
+		ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond)
+		defer cancel()
+		result <- e.Wait(ctx, make(chan struct{}))
+		waiting = false
+	})
+	receive(t, entered, "Wait")
+	posted := make(chan bool, 1)
+	e.Post(func() { posted <- waiting })
+	for range 100 {
+		served := make(chan bool)
+		e.Reenter(func() { served <- waiting })
+		if !receive(t, served, "Reenter during Wait") {
+			t.Fatal("Reenter ran outside of Wait")
+		}
+	}
+	close(chunk)
+	if err := receive(t, result, "Wait to end"); err != nil {
+		t.Errorf("Wait = %v", err)
+	}
+	if err := receive(t, result, "Wait to time out"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Wait = %v, want deadline exceeded", err)
+	}
+	if receive(t, posted, "Post") {
+		t.Error("Post ran inside Wait")
+	}
+}
+
+func TestReenterIsServedBetweenPhasesAndTicks(t *testing.T) {
+	e := newEngine(t, 1)
+	e.period = time.Hour
+	stop := e.start(t)
+	defer stop()
+	for range 1000 {
+		done := make(chan struct{})
+		e.Reenter(func() { close(done) })
+		receive(t, done, "Reenter between ticks")
+	}
+}
+
+func TestBusyReenterCallersDoNotHoldUpTheTick(t *testing.T) {
+	e := newEngine(t, 1)
+	stop := e.start(t)
+	var quit atomic.Bool
+	var again func()
+	again = func() {
+		if !quit.Load() {
+			e.Reenter(again)
+			e.Reenter(func() {})
+		}
+	}
+	e.Reenter(again)
+	for start := e.Stats().Ticks; e.Stats().Ticks < start+20; {
+		time.Sleep(time.Millisecond)
+	}
+	quit.Store(true)
+	stop()
+}
+
+func TestReenterLimit(t *testing.T) {
+	e := newEngine(t, 1)
+	n := 0
+	for range ReenterLimit {
+		if !e.TryReenter(func() { n++ }) {
+			t.Fatal("refused below the limit")
+		}
+	}
+	if e.TryReenter(func() { n++ }) {
+		t.Error("accepted above the limit")
+	}
+	e.Serve()
+	if n != ReenterLimit || e.Pending() {
+		t.Errorf("%d calls ran, pending %v", n, e.Pending())
+	}
+	if !e.TryReenter(func() {}) {
+		t.Error("refused after the queue was served")
+	}
+}
+
+func TestQueuesKeepTheOrderOfEachProducer(t *testing.T) {
+	e := newEngine(t, 1)
+	stop := e.start(t)
+	const producers, each = 8, 5000
+	var last [producers][2]int
+	var wg sync.WaitGroup
+	for p := range producers {
+		wg.Go(func() {
+			for i := range each {
+				for q, put := range []func(func()){e.Post, e.Reenter} {
+					put(func() {
+						if last[p][q] != i {
+							t.Errorf("producer %d, queue %d: call %d after %d", p, q, i, last[p][q])
+						}
+						last[p][q] = i + 1
+					})
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if err := e.Ask(t.Context(), func() {}); err != nil {
+		t.Fatal(err)
+	}
+	stop()
+	for p := range last {
+		if last[p] != [2]int{each, each} {
+			t.Errorf("producer %d: %v calls ran, want %d of each", p, last[p], each)
+		}
+	}
+}
+
+func TestAsk(t *testing.T) {
+	e := newEngine(t, 1)
+	stop := e.start(t)
+	defer stop()
+	ran := false
+	if err := e.Ask(t.Context(), func() {
+		ran = e.OnTick()
+		if err := e.Ask(t.Context(), func() {}); !errors.Is(err, ErrOnTick) {
+			t.Errorf("Ask on the tick goroutine = %v", err)
+		}
+	}); err != nil || !ran {
+		t.Errorf("Ask = %v, on the tick goroutine: %v", err, ran)
+	}
+	if e.OnTick() {
+		t.Error("OnTick is true on the test goroutine")
+	}
+
+	entered, leave := make(chan struct{}), make(chan struct{})
+	e.Post(func() { close(entered); <-leave })
+	receive(t, entered, "Post")
+	ctx, cancel := context.WithCancel(t.Context())
+	late := make(chan error)
+	go func() { late <- e.Ask(ctx, func() { t.Error("ran after its context had ended") }) }()
+	cancel()
+	if err := receive(t, late, "Ask to give up"); !errors.Is(err, context.Canceled) {
+		t.Errorf("Ask = %v, want canceled", err)
+	}
+	orphan := make(chan error)
+	go func() { orphan <- e.Ask(t.Context(), func() {}) }()
+	for e.posted.len() < 2 {
+		runtime.Gosched()
+	}
+	e.Stop("over")
+	close(leave)
+	if err := receive(t, orphan, "Ask to notice the end"); !errors.Is(err, ErrStopped) {
+		t.Errorf("Ask = %v, want ErrStopped", err)
+	}
+	if err := e.Ask(t.Context(), func() { t.Error("ran after the end") }); !errors.Is(err, ErrStopped) {
+		t.Errorf("Ask after the end = %v", err)
+	}
+}
+
+func TestStopFinishesTheTick(t *testing.T) {
+	e := newEngine(t, 1)
+	ended := 0
+	e.AddSerial(serialFunc{"stop", func(tk *Tick) {
+		if tk.Number == 3 {
+			e.Stop("enough")
+		}
+	}})
+	e.AddEnd(serialFunc{"end", func(*Tick) { ended++ }})
+	if err := e.Run(t.Context()); err != nil || ended != 3 {
+		t.Errorf("Run = %v after %d ticks", err, ended)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := newEngine(t, 1).Run(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("Run with an ended context = %v", err)
+	}
+}
+
+func TestDetourReplacesTheRestOfTheTick(t *testing.T) {
+	e := newEngine(t, 2)
+	e.AddLevel(&Level{Blocks: newGrid(4)})
+	var got []string
+	log := func(s string) { got = append(got, s) }
+	lose := func(where string) { e.Detour(func() { log("detour after " + where) }) }
+	e.AddInput(serialFunc{"input", func(*Tick) { log("tick") }})
+	e.AddSerial(serialFunc{"serial", func(tk *Tick) {
+		if tk.Number == 1 {
+			lose("serial")
+		}
+	}})
+	emit(e,
+		Intent{Kind: Custom, Do: func(tk *Tick) { log("intent 1") }},
+	)
+	e.AddParallel(Entities, parallelFunc{"two", oneRegion, func(tk *Tick, _ int, _ RegionKey, _ []geom.ChunkPos, dst []Intent) []Intent {
+		return append(dst,
+			Intent{Kind: Custom, Do: func(*Tick) { lose("commit") }},
+			Intent{Kind: Custom, Do: func(*Tick) { log("intent after the detour") }})
+	}})
+	e.AddCommit(BlockEntities, serialFunc{"commit", func(*Tick) { log("commit after the detour") }})
+	e.AddEnd(serialFunc{"end", func(*Tick) { log("end") }})
+	e.AddInput(serialFunc{"stop", func(tk *Tick) {
+		if tk.Number == 2 {
+			e.Stop("enough")
+		}
+	}})
+	if err := e.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"tick", "detour after serial", "tick", "intent 1", "detour after commit"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q\nwant %q", got, want)
+	}
+}
+
+func TestWorkerPanicEndsTheLoop(t *testing.T) {
+	e := newEngine(t, 4)
+	e.AddPublish(batchFunc{"broken", func(*Tick) int { return 100 }, func(_ *Tick, _, item int) {
+		if item == 42 {
+			panic("item 42")
+		}
+	}})
+	defer func() {
+		if p, ok := recover().(*workerPanic); !ok || p.value != "item 42" {
+			t.Errorf("recovered %v", p)
+		}
+		if e.InParallel() || e.Where() != "broken" {
+			t.Errorf("after the panic: parallel %v, in %q", e.InParallel(), e.Where())
+		}
+		asked := make(chan error)
+		go func() { asked <- e.Ask(t.Context(), func() {}) }()
+		if err := receive(t, asked, "Ask after the panic"); !errors.Is(err, ErrStopped) {
+			t.Errorf("Ask after the panic = %v", err)
+		}
+	}()
+	e.Run(t.Context())
+}
+
+func TestWithoutPlayersTheLoopDoesNotSpin(t *testing.T) {
+	e := newEngine(t, 2)
+	e.period = 10 * time.Millisecond
+	var pauses atomic.Int64
+	e.clock.Pause = func() { pauses.Add(1); runtime.Gosched() }
+	stop := e.start(t)
+	defer stop()
+	run := func(ticks uint64) {
+		for start := e.Stats().Ticks; e.Stats().Ticks < start+ticks; {
+			time.Sleep(time.Millisecond)
+		}
+	}
+	run(5)
+	if n := pauses.Load() + e.testPool.wakes.Load() + int64(e.testPlugins.Prewakes.Load()); n != 0 {
+		t.Errorf("%d pauses and wake-ups with nobody online", n)
+	}
+	e.players.Store(1)
+	run(20)
+	if pauses.Load() == 0 || e.testPool.wakes.Load() == 0 || e.testPlugins.Prewakes.Load() == 0 {
+		t.Errorf("with a player: %d pauses, %d pool wake-ups, %d prewakes", pauses.Load(), e.testPool.wakes.Load(), e.testPlugins.Prewakes.Load())
+	}
+}
+
+func TestMarginFollowsTheTimers(t *testing.T) {
+	e := newEngine(t, 2)
+	adjust := func(ticks int, late time.Duration) time.Duration {
+		for range ticks {
+			e.adjustMargin(late)
+		}
+		return e.margin
+	}
+	if m := adjust(2000, 500*time.Microsecond); m != minMargin {
+		t.Errorf("margin %v with punctual timers", m)
+	}
+	if m := adjust(1, 2*time.Millisecond); m != 3*time.Millisecond {
+		t.Errorf("margin %v after a timer was 2 ms late", m)
+	}
+	if m := adjust(100, 500*time.Microsecond); m < 2*time.Millisecond {
+		t.Errorf("margin %v only 5 seconds later", m)
+	}
+	if m := adjust(1, time.Second); m != maxMargin {
+		t.Errorf("margin %v after a stall", m)
+	}
+}
+
+func TestSlowTicksAreSkippedAndReported(t *testing.T) {
+	e := newEngine(t, 1)
+	now := time.Hour
+	e.clock.Now = func() time.Duration { return now }
+	e.period = Period
+	e.due = now
+	tick := func(took time.Duration) { now = max(now, e.due) + took; e.advance() }
+	tick(90 * time.Millisecond)
+	if e.Stats().Skipped != 0 || e.due != time.Hour+50*time.Millisecond {
+		t.Fatalf("less than one tick behind: skipped %d, due %v", e.Stats().Skipped, e.due)
+	}
+	tick(0)
+	tick(1050 * time.Millisecond)
+	if e.Stats().Skipped != 20 || e.due != now {
+		t.Fatalf("one second behind: skipped %d, due in %v", e.Stats().Skipped, e.due-now)
+	}
+	if log := e.testLog.lines; len(log) != 0 {
+		t.Errorf("warned too early: %q", log)
+	}
+	tick(1050 * time.Millisecond)
+	want := []string{"Can't keep up! Is the server overloaded? Running 2000ms or 40 ticks behind"}
+	if log := e.testLog.lines; !slices.Equal(log, want) {
+		t.Errorf("log: %q", log)
+	}
+	for range 10 {
+		tick(1050 * time.Millisecond)
+	}
+	if n := len(e.testLog.lines); n != 1 {
+		t.Errorf("%d warnings within 15 seconds", n)
+	}
+}
+
+func TestStats(t *testing.T) {
+	e := newEngine(t, 1)
+	if s := e.Stats(); s != (Stats{}) {
+		t.Errorf("before the first tick: %+v", s)
+	}
+	record := func(n int, work time.Duration) {
+		for range n {
+			e.meter.phase[PhaseSerial] = work / 2
+			e.AddPluginWait(work / 4)
+			e.meter.record(work)
+		}
+	}
+	const ms = time.Millisecond
+	record(10, 4*ms)
+	if s := e.Stats(); s.MSPT != [3]time.Duration{4 * ms, 4 * ms, 4 * ms} || s.Phase[PhaseSerial] != 2*ms || s.PluginWait != ms {
+		t.Errorf("after 10 ticks: %+v", s)
+	}
+	record(1190, 4*ms)
+	record(100, 16*ms)
+	if s := e.Stats(); s.MSPT != [3]time.Duration{16 * ms, 10 * ms, 5 * ms} || s.Phase[PhaseSerial] != 8*ms || s.PluginWait != 4*ms || s.Ticks != 1300 {
+		t.Errorf("after 1300 ticks: %+v", s)
+	}
+	record(5000, 8*ms)
+	if s := e.Stats(); s.MSPT != [3]time.Duration{8 * ms, 8 * ms, 8 * ms} {
+		t.Errorf("after 6300 ticks: %+v", s)
+	}
+}
