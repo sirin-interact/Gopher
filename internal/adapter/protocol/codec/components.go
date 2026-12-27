@@ -1,0 +1,511 @@
+package codec
+
+import (
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+)
+
+const (
+	attributes       = "minecraft:attribute"
+	blocks           = "minecraft:block"
+	blockEntityTypes = "minecraft:block_entity_type"
+	damageTypes      = "minecraft:damage_type"
+	effects          = "minecraft:mob_effect"
+	entityTypes      = "minecraft:entity_type"
+	sounds           = "minecraft:sound_event"
+)
+
+var (
+	dyes = Names("white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray",
+		"light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black")
+
+	Sound = Holder(sounds, Record(Req("sound_id", Identifier), Opt("range", Float)))
+
+	consumeEffects = List(Tagged("minecraft:consume_effect_type", map[string]Shape{
+		"minecraft:apply_effects":     Record(Req("effects", List(effectInstance, 0)), Def("probability", Float, float32(1))),
+		"minecraft:remove_effects":    Record(Req("effects", Set(effects))),
+		"minecraft:clear_all_effects": Record(),
+		"minecraft:teleport_randomly": Record(Def("diameter", Float, float32(16)), Def("directional_particles", Bool, int8(1))),
+		"minecraft:play_sound":        Record(Req("sound", Sound)),
+	}), 0)
+
+	blockPredicates = Compact(Shape{writeBlockPredicate, readBlockPredicate})
+
+	enchantmentLevels = Map(ID("minecraft:enchantment"), Between(0, 255))
+
+	swing = Record(Def("type", Names("none", "whack", "stab"), "whack"), Def("duration", VarInt, int32(6)))
+
+	weaponCondition = Record(Req("max_duration_ticks", VarInt), Def("min_speed", Float, float32(0)), Def("min_relative_speed", Float, float32(0)))
+
+	fireworkExplosion = Record(
+		Req("shape", Names("small_ball", "large_ball", "star", "creeper", "burst")),
+		Def("colors", List(Int, 0), empty),
+		Def("fade_colors", List(Int, 0), empty),
+		Def("has_trail", Bool, int8(0)),
+		Def("has_twinkle", Bool, int8(0)),
+	)
+
+	trimMaterial = Holder("minecraft:trim_material", Record(Req("palette_id", Identifier), Req("description", Text)))
+	trimPattern  = Holder("minecraft:trim_pattern", Record(Req("asset_id", Identifier), Req("description", Text), Always("decal", Bool, int8(0))))
+
+	signText = Record(
+		Req("messages", Fixed(Text, 4)),
+		Opt("filtered_messages", Fixed(Text, 4)),
+		Always("color", dyes, "black"),
+		Always("has_glowing_text", Bool, int8(0)),
+	)
+
+	itemPredicate = Shape{writeItemPredicate, nil}
+)
+
+func addComponents(t *Table) {
+	t.Component("custom_data", Compound)
+	t.Component("max_stack_size", VarInt)
+	t.Component("max_damage", VarInt)
+	t.Component("damage", VarInt)
+	t.Component("unbreakable", Unit)
+	t.Component("use_effects", Record(
+		Def("can_sprint", Bool, int8(0)),
+		Def("interact_vibrations", Bool, int8(1)),
+		Def("speed_multiplier", Float, float32(0.2)),
+	))
+	t.Component("custom_name", Text)
+	t.Component("minimum_attack_charge", Float)
+	t.Component("damage_type", ID(damageTypes))
+	t.Component("item_name", Text)
+	t.Component("item_model", Identifier)
+	t.Component("lore", List(Text, 256))
+	t.Component("rarity", Names("common", "uncommon", "rare", "epic"))
+	t.Component("enchantments", enchantmentLevels)
+	t.Component("can_place_on", blockPredicates)
+	t.Component("can_break", blockPredicates)
+	t.Component("attribute_modifiers", List(Record(
+		Req("type", ID(attributes)),
+		Req("id", Identifier),
+		Req("amount", Double),
+		Req("operation", Names("add_value", "add_multiplied_base", "add_multiplied_total")),
+		Def("slot", Names("any", "mainhand", "offhand", "hand", "feet", "legs", "chest", "head", "armor", "body", "saddle"), "any"),
+		Def("display", Shape{writeModifierDisplay, readModifierDisplay}, nbt.NewCompound().Put("type", "default")),
+	), 0))
+	t.Component("custom_model_data", Record(
+		Def("floats", List(Float, 0), empty),
+		Def("flags", List(Bool, 0), empty),
+		Def("strings", List(String, 0), empty),
+		Def("colors", List(Color, 0), empty),
+	))
+	t.Component("tooltip_display", Record(
+		Def("split_lines", Bool, int8(1)),
+		Def("hide_tooltip", Bool, int8(0)),
+		Def("hidden_components", List(ID(componentTypes), 0), empty),
+	))
+	t.Component("repair_cost", VarInt)
+	t.Component("creative_slot_lock", Transient(Unit))
+	t.Component("enchantment_glint_override", Bool)
+	t.Component("intangible_projectile", emptyNBT)
+	t.Component("food", Record(Req("nutrition", VarInt), Req("saturation", Float), Def("can_always_eat", Bool, int8(0))))
+	t.Component("consumable", Record(
+		Def("consume_seconds", Float, float32(1.6)),
+		Def("animation", Names("none", "eat", "drink", "block", "bow", "trident", "crossbow", "spyglass", "toot_horn", "brush", "bundle", "spear"), "eat"),
+		Opt("sound", Sound),
+		Def("has_consume_particles", Bool, int8(1)),
+		Def("on_consume_effects", consumeEffects, empty),
+	))
+	t.Component("use_remainder", Template)
+	t.Component("use_cooldown", Record(Req("seconds", Float), Opt("cooldown_group", Identifier)))
+	t.Component("damage_resistant", Record(Req("types", Set(damageTypes))))
+	t.Component("tool", Record(
+		Req("rules", List(Record(Req("blocks", Set(blocks)), Opt("speed", Float), Opt("correct_for_drops", Bool)), 0)),
+		Def("default_mining_speed", Float, float32(1)),
+		Def("damage_per_block", VarInt, int32(1)),
+		Def("can_destroy_blocks_in_creative", Bool, int8(1)),
+	))
+	t.Component("weapon", Record(Def("item_damage_per_attack", VarInt, int32(1)), Def("disable_blocking_for_seconds", Float, float32(0))))
+	t.Component("attack_range", Record(
+		Def("min_reach", Float, float32(0)),
+		Def("max_reach", Float, float32(3)),
+		Def("min_creative_reach", Float, float32(0)),
+		Def("max_creative_reach", Float, float32(5)),
+		Def("hitbox_margin", Float, float32(0.3)),
+		Def("mob_factor", Float, float32(1)),
+	))
+	t.Component("enchantable", Record(Req("value", VarInt)))
+	t.Component("equippable", Record(
+		Req("slot", Names("mainhand", "feet", "legs", "chest", "head", "offhand", "body", "saddle")),
+		Opt("equip_sound", Sound),
+		Opt("asset_id", Identifier),
+		Opt("camera_overlay", Identifier),
+		Opt("allowed_entities", Set(entityTypes)),
+		Def("dispensable", Bool, int8(1)),
+		Def("swappable", Bool, int8(1)),
+		Def("damage_on_hurt", Bool, int8(1)),
+		Def("equip_on_interact", Bool, int8(0)),
+		Def("can_be_sheared", Bool, int8(0)),
+		Opt("shearing_sound", Sound),
+	))
+	t.Component("repairable", Record(Req("items", Set(items))))
+	t.Component("glider", Unit)
+	t.Component("tooltip_style", Identifier)
+	t.Component("death_protection", Record(Def("death_effects", consumeEffects, empty)))
+	t.Component("blocks_attacks", Record(
+		Def("block_delay_seconds", Float, float32(0)),
+		Def("disable_cooldown_scale", Float, float32(1)),
+		Def("damage_reductions", List(Record(
+			Def("horizontal_blocking_angle", Float, float32(90)),
+			Opt("type", Set(damageTypes)),
+			Req("base", Float),
+			Req("factor", Float),
+		), 0), nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("base", float32(0)).Put("factor", float32(1)))),
+		Def("item_damage", Record(Req("threshold", Float), Req("base", Float), Req("factor", Float)),
+			nbt.NewCompound().Put("threshold", float32(1)).Put("base", float32(0)).Put("factor", float32(1))),
+		Opt("bypassed_by", Set(damageTypes)),
+		Opt("block_sound", Sound),
+		Opt("disabled_sound", Sound),
+	))
+	t.Component("piercing_weapon", Record(
+		Def("deals_knockback", Bool, int8(1)),
+		Def("dismounts", Bool, int8(0)),
+		Opt("sound", Sound),
+		Opt("hit_sound", Sound),
+	))
+	t.Component("kinetic_weapon", Record(
+		Def("contact_cooldown_ticks", VarInt, int32(10)),
+		Def("delay_ticks", VarInt, int32(0)),
+		Opt("dismount_conditions", weaponCondition),
+		Opt("knockback_conditions", weaponCondition),
+		Opt("damage_conditions", weaponCondition),
+		Def("forward_movement", Float, float32(0)),
+		Def("damage_multiplier", Float, float32(1)),
+		Opt("sound", Sound),
+		Opt("hit_sound", Sound),
+	))
+	t.Component("attack_animation", swing)
+	t.Component("interact_animation", swing)
+	t.Component("additional_trade_cost", Transient(VarInt))
+	t.Component("block_transformer", ID("minecraft:block_transformer"))
+	t.Component("villager_food", Record(Req("nutrition", VarInt)))
+	t.Component("dispense_behavior", NBT(ID("minecraft:dispense_behavior")))
+	t.Component("stored_enchantments", enchantmentLevels)
+	t.Component("dye", dyes)
+	t.Component("dyed_color", Color)
+	t.Component("map_id", VarInt)
+	t.Component("map_decorations", NBT(Map(String, Record(
+		Req("type", ID("minecraft:map_decoration_type")), Req("x", Double), Req("z", Double), Req("rotation", Float)))))
+	t.Component("map_post_processing", Transient(Names("lock", "scale")))
+	t.Component("charged_projectiles", List(Template, 1024))
+	t.Component("bundle_contents", List(Template, 0))
+	t.Component("potion_contents", nameOr("potion", Record(
+		Opt("potion", ID("minecraft:potion")),
+		Opt("custom_color", Int),
+		Def("custom_effects", List(effectInstance, 0), empty),
+		Opt("custom_name", String),
+	)))
+	t.Component("potion_duration_scale", Float)
+	t.Component("suspicious_stew_effects", List(Record(Req("id", ID(effects)), Def("duration", VarInt, int32(160))), 0))
+	t.Component("writable_book_content", Record(Def("pages", List(filterable(StringOf(1024)), 100), empty)))
+	t.Component("written_book_content", Record(
+		Req("title", filterable(StringOf(32))),
+		Req("author", String),
+		Def("generation", Between(0, 3), int32(0)),
+		Def("pages", List(filterable(Text), 0), empty),
+		Def("resolved", Bool, int8(0)),
+	))
+	t.Component("trim", Record(Req("material", trimMaterial), Req("pattern", trimPattern)))
+	t.Component("debug_stick_state", NBT(Map(ID(blocks), String)))
+	t.Component("entity_data", typed(ID(entityTypes)))
+	t.Component("bucket_entity_data", Compound)
+	t.Component("block_entity_data", typed(ID(blockEntityTypes)))
+	t.Component("instrument", Holder("minecraft:instrument", Record(
+		Req("sound_event", Sound),
+		Req("use_duration", Float),
+		Req("range", Float),
+		Def("durability_damage", VarInt, int32(0)),
+		Req("description", Text),
+	)))
+	t.Component("provides_trim_material", trimMaterial)
+	t.Component("ominous_bottle_amplifier", VarInt)
+	t.Component("jukebox_playable", Holder("minecraft:jukebox_song", Record(
+		Req("sound_event", Sound), Req("description", Text), Req("length_in_seconds", Float), Req("comparator_output", VarInt))))
+	t.Component("provides_banner_patterns", Set("minecraft:banner_pattern"))
+	t.Component("recipes", NBT(List(Identifier, 0)))
+	t.Component("lodestone_tracker", Record(
+		Opt("target", globalPosition),
+		Def("tracked", Bool, int8(1)),
+	))
+	t.Component("firework_explosion", fireworkExplosion)
+	t.Component("fireworks", Record(Def("flight_duration", UByte, int8(0)), Def("explosions", List(fireworkExplosion, 256), empty)))
+	t.Component("profile", profile)
+	t.Component("note_block_sound", Identifier)
+	t.Component("banner_patterns", List(Record(
+		Req("pattern", Holder("minecraft:banner_pattern", Record(Req("asset_id", Identifier), Req("translation_key", String)))),
+		Req("color", dyes),
+	), 0))
+	t.Component("base_color", dyes)
+	t.Component("pot_decorations", Record(Opt("back", Template), Opt("left", Template), Opt("right", Template), Opt("front", Template)))
+	t.Component("container", Shape{writeContainer, readContainer})
+	t.Component("block_state", Map(String, String))
+	t.Component("bees", List(Record(Req("entity_data", typed(ID(entityTypes))), Req("ticks_in_hive", VarInt), Req("min_ticks_in_hive", VarInt)), 0))
+	t.Component("sulfur_cube_content", Template)
+	t.Component("lock", NBT(itemPredicate))
+	t.Component("container_loot", NBT(Record(Req("loot_table", Identifier), Def("seed", VarInt, int64(0)))))
+	t.Component("break_sound", Sound)
+	t.Component("compostable", Record(Req("layers", resolvable(Int))))
+	t.Component("cooking_fuel", Record(Req("burn_time", resolvable(Int)), Req("speed_multiplier", resolvable(Float))))
+	t.Component("brewing_fuel", Record(Req("uses", resolvable(Int)), Req("speed_multiplier", resolvable(Float))))
+	t.Component("mob_visibility", Record(Req("targeting_entity_types", Set(entityTypes)), Req("visibility", Float)))
+	t.Component("villager/variant", ID("minecraft:villager_type"))
+	t.Component("wolf/variant", ID("minecraft:wolf_variant"))
+	t.Component("wolf/sound_variant", ID("minecraft:wolf_sound_variant"))
+	t.Component("wolf/collar", dyes)
+	t.Component("fox/variant", Names("red", "snow"))
+	t.Component("salmon/size", Names("small", "medium", "large"))
+	t.Component("parrot/variant", Names("red_blue", "blue", "green", "yellow_blue", "gray"))
+	t.Component("tropical_fish/pattern", Codes("kob", map[string]int32{
+		"kob": 0, "sunstreak": 256, "snooper": 512, "dasher": 768, "brinely": 1024, "spotty": 1280,
+		"flopper": 1, "stripey": 257, "glitter": 513, "blockfish": 769, "betty": 1025, "clayfish": 1281,
+	}))
+	t.Component("tropical_fish/base_color", dyes)
+	t.Component("tropical_fish/pattern_color", dyes)
+	t.Component("mooshroom/variant", Names("red", "brown"))
+	t.Component("rabbit/variant", Codes("brown", map[string]int32{
+		"brown": 0, "white": 1, "black": 2, "white_splotched": 3, "gold": 4, "salt": 5, "evil": 99,
+	}))
+	t.Component("pig/variant", ID("minecraft:pig_variant"))
+	t.Component("pig/sound_variant", ID("minecraft:pig_sound_variant"))
+	t.Component("cow/variant", ID("minecraft:cow_variant"))
+	t.Component("cow/sound_variant", ID("minecraft:cow_sound_variant"))
+	t.Component("chicken/variant", ID("minecraft:chicken_variant"))
+	t.Component("chicken/sound_variant", ID("minecraft:chicken_sound_variant"))
+	t.Component("zombie_nautilus/variant", ID("minecraft:zombie_nautilus_variant"))
+	t.Component("frog/variant", ID("minecraft:frog_variant"))
+	t.Component("horse/variant", Names("white", "creamy", "chestnut", "brown", "black", "gray", "dark_brown"))
+	t.Component("painting/variant", Holder("minecraft:painting_variant", Record(
+		Req("width", VarInt), Req("height", VarInt), Req("asset_id", Identifier), Opt("title", Text), Opt("author", Text))))
+	t.Component("llama/variant", Names("creamy", "white", "brown", "gray"))
+	t.Component("axolotl/variant", Names("lucy", "wild", "gold", "cyan", "blue"))
+	t.Component("cat/variant", ID("minecraft:cat_variant"))
+	t.Component("cat/sound_variant", ID("minecraft:cat_sound_variant"))
+	t.Component("cat/collar", dyes)
+	t.Component("sheep/color", dyes)
+	t.Component("shulker/color", dyes)
+	t.Component("provides_pottery_pattern", ID("minecraft:decorated_pot_pattern"))
+	t.Component("sign_text_front", signText)
+	t.Component("sign_text_back", signText)
+	t.Component("waxed", Unit)
+	t.Component("cushion/color", dyes)
+}
+
+var globalPosition = Record(Req("dimension", Identifier), Req("pos", Position))
+
+// emptyNBT is a component without content that still sends an empty compound.
+var emptyNBT = Shape{
+	func(e *Encoder, _ any) { e.NBT(nbt.NewCompound()) },
+	func(d *Decoder) any {
+		readCompound(d)
+		return item.Unit{}
+	},
+}
+
+// nameOr takes a bare name as a short form of a record with only that field.
+func nameOr(field string, record Shape) Shape {
+	return Shape{
+		func(e *Encoder, v any) {
+			if name, ok := v.(string); ok {
+				v = nbt.NewCompound().Put(field, name)
+			}
+			record.Write(e, v)
+		},
+		record.Read,
+	}
+}
+
+// typed merges a type name into the compound that belongs to it.
+func typed(id Shape) Shape {
+	return Shape{
+		func(e *Encoder, v any) {
+			c, ok := v.(*nbt.Compound)
+			if !ok {
+				e.want("a compound", v)
+				return
+			}
+			name, _ := c.Get("id")
+			id.Write(e, name)
+			rest := nbt.NewCompound()
+			for k, x := range c.All() {
+				if k != "id" {
+					rest.Put(k, x)
+				}
+			}
+			e.NBT(rest)
+		},
+		func(d *Decoder) any {
+			name := id.Read(d)
+			c, _ := readCompound(d).(*nbt.Compound)
+			if d.Err() != nil {
+				return nil
+			}
+			return c.Put("id", name)
+		},
+	}
+}
+
+// filterable is text with an optional censored version. The persistent form may be the bare text.
+func filterable(s Shape) Shape {
+	full := Record(Req("raw", s), Opt("filtered", s))
+	return Shape{
+		func(e *Encoder, v any) {
+			if c, ok := v.(*nbt.Compound); !ok || !c.Has("raw") {
+				v = nbt.NewCompound().Put("raw", v)
+			}
+			full.Write(e, v)
+		},
+		full.Read,
+	}
+}
+
+// resolvable is a constant or the name of a number provider.
+func resolvable(constant Shape) Shape {
+	return Shape{
+		func(e *Encoder, v any) {
+			name, ok := v.(string)
+			if e.Bool(!ok); ok {
+				e.Key(key.Key(canonical(name)))
+				return
+			}
+			constant.Write(e, v)
+		},
+		func(d *Decoder) any {
+			if d.Bool() {
+				return constant.Read(d)
+			}
+			return d.Identifier()
+		},
+	}
+}
+
+var (
+	modifierDisplays = Names("default", "hidden", "override")
+	effectID         = ID(effects)
+	effectInstance   = Shape{writeEffect, readEffect}
+)
+
+func writeModifierDisplay(e *Encoder, v any) {
+	c, _ := v.(*nbt.Compound)
+	kind, _ := c.String("type")
+	if modifierDisplays.Write(e, kind); kind == "override" {
+		value, _ := c.Get("value")
+		Text.Write(e, value)
+	}
+}
+
+func readModifierDisplay(d *Decoder) any {
+	kind := modifierDisplays.Read(d)
+	c := nbt.NewCompound().Put("type", kind)
+	if kind == "override" {
+		put(c, "value", Text.Read(d))
+	}
+	return c
+}
+
+func writeEffect(e *Encoder, v any) {
+	c, ok := v.(*nbt.Compound)
+	if !ok {
+		e.want("an effect", v)
+		return
+	}
+	id, _ := c.Get("id")
+	effectID.Write(e, id)
+	for {
+		amplifier, _ := c.Int32("amplifier")
+		duration, _ := c.Int32("duration")
+		ambient, _ := c.Bool("ambient")
+		particles, ok := c.Bool("show_particles")
+		particles = particles || !ok
+		icon, ok := c.Bool("show_icon")
+		if !ok {
+			icon = particles
+		}
+		e.VarInt(amplifier & 0xFF)
+		e.VarInt(duration)
+		e.Bool(ambient)
+		e.Bool(particles)
+		e.Bool(icon)
+		if c, ok = c.Compound("hidden_effect"); !ok {
+			break
+		}
+		e.Bool(true)
+	}
+	e.Bool(false)
+}
+
+func readEffect(d *Decoder) any {
+	c := nbt.NewCompound()
+	put(c, "id", effectID.Read(d))
+	readEffectDetails(d, c)
+	return c
+}
+
+func readEffectDetails(d *Decoder, c *nbt.Compound) {
+	if !d.enter() {
+		return
+	}
+	defer d.leave()
+	if amplifier := d.VarInt(); amplifier != 0 {
+		c.Put("amplifier", int8(min(max(amplifier, 0), 255)))
+	}
+	if duration := d.VarInt(); duration != 0 {
+		c.Put("duration", duration)
+	}
+	if d.Bool() {
+		c.PutBool("ambient", true)
+	}
+	if !d.Bool() {
+		c.PutBool("show_particles", false)
+	}
+	c.PutBool("show_icon", d.Bool())
+	if d.Bool() && d.Err() == nil {
+		hidden := nbt.NewCompound()
+		readEffectDetails(d, hidden)
+		c.Put("hidden_effect", hidden)
+	}
+}
+
+func writeContainer(e *Encoder, v any) {
+	at, n := elements(v)
+	var slots [256]any
+	size := 0
+	for i := range n {
+		c, _ := at(i).(*nbt.Compound)
+		slot, _ := c.Int64("slot")
+		stack, ok := c.Get("item")
+		if !ok || slot < 0 || slot >= int64(len(slots)) {
+			e.want("a container slot", at(i))
+			return
+		}
+		slots[slot] = stack
+		size = max(size, int(slot)+1)
+	}
+	if n < 0 {
+		e.want("a list", v)
+		return
+	}
+	e.VarInt(int32(size))
+	for _, stack := range slots[:size] {
+		if e.Bool(stack != nil); stack != nil {
+			Template.Write(e, stack)
+		}
+	}
+}
+
+func readContainer(d *Decoder) any {
+	n := d.Count(256, 1)
+	slots := make([]any, 0, min(n, 32))
+	for i := 0; i < n && d.Err() == nil; i++ {
+		if d.Bool() {
+			c := nbt.NewCompound().Put("slot", int32(i))
+			put(c, "item", Template.Read(d))
+			slots = append(slots, c)
+		}
+	}
+	return pack(slots)
+}

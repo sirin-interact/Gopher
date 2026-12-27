@@ -1,0 +1,180 @@
+package codec
+
+import (
+	"fmt"
+	"math"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+// Encoder writes one message. The first error sticks and makes the whole message fail.
+type Encoder struct {
+	wire.Writer
+	codec  *Codec
+	ids    []int32
+	err    error
+	batch  bool
+	bundle bool
+	part   int
+	strict bool // refuse persistent values that a client might fail to parse
+}
+
+// Packet starts the packet with the given position among the names the message was registered with.
+func (e *Encoder) Packet(i int) {
+	e.begin()
+	e.VarInt(e.ids[i])
+}
+
+func (e *Encoder) begin() {
+	if e.batch {
+		e.closePart()
+		e.B, e.part = wire.BeginPart(e.B)
+	}
+}
+
+// Batch allows a message to consist of any number of packets.
+func (e *Encoder) Batch() {
+	if !e.batch {
+		e.batch, e.part = true, -1
+		e.B = wire.BeginBatch(e.B)
+	}
+}
+
+func (e *Encoder) closePart() {
+	if e.batch && e.part >= 0 {
+		e.B = wire.EndPart(e.B, e.part)
+		e.part = -1
+	}
+}
+
+func (e *Encoder) message(m out.Message) {
+	entry, ok := e.codec.out[typeOf(m)]
+	if !ok {
+		return
+	}
+	outer := e.ids
+	e.ids = entry.ids
+	if entry.single {
+		e.Packet(0)
+	}
+	entry.write(e, m)
+	e.ids = outer
+}
+
+func (e *Encoder) Fail(err error) {
+	if e.err == nil {
+		e.err = err
+	}
+}
+
+func (e *Encoder) want(what string, got any) {
+	e.Fail(fmt.Errorf("want %s, got %T %.80v", what, got, got))
+}
+
+func (e *Encoder) String(s string) { e.StringMax(s, math.MaxInt16) }
+
+// StringMax writes text and fails when it has more than limit UTF-16 units, which would disconnect the client.
+func (e *Encoder) StringMax(s string, limit int) {
+	if len(s) > limit && units(s) > limit {
+		e.Fail(fmt.Errorf("text %.32q... is longer than %d characters", s, limit))
+		return
+	}
+	e.Writer.String(s)
+}
+
+func units(s string) int {
+	n := utf8.RuneCountInString(s)
+	for _, r := range s {
+		if r > 0xFFFF {
+			n++
+		}
+	}
+	return n
+}
+
+// Key fails for keys that would disconnect the client.
+func (e *Encoder) Key(k key.Key) {
+	if !validKey(string(k)) {
+		e.Fail(fmt.Errorf("%w %q", ErrKey, k))
+		return
+	}
+	e.String(string(k))
+}
+
+// Component writes a chat component. The zero Text is empty.
+func (e *Encoder) Component(t text.Text) {
+	if t.Value == nil {
+		t.Value = ""
+	}
+	e.NBT(t.Value)
+}
+
+func (e *Encoder) OptComponent(t *text.Text) {
+	if e.Bool(t != nil); t != nil {
+		e.Component(*t)
+	}
+}
+
+func (e *Encoder) Pos(p geom.BlockPos) { e.BlockPos(p.X, p.Y, p.Z) }
+
+func (e *Encoder) Vec(v geom.Vec3) {
+	e.F64(v.X)
+	e.F64(v.Y)
+	e.F64(v.Z)
+}
+
+// ID writes a registry entry that must exist.
+func (e *Encoder) ID(reg key.Key, id registry.ID) {
+	if r := e.codec.data.Reg[reg]; r == nil || id < 0 || int(id) >= len(r.Keys) {
+		e.Fail(fmt.Errorf("%s has no entry %d", reg, id))
+		return
+	}
+	e.VarInt(int32(id))
+}
+
+// Holder writes a registry entry in the form that leaves room for inline values.
+func (e *Encoder) Holder(reg key.Key, id registry.ID) {
+	if r := e.codec.data.Reg[reg]; r == nil || id < 0 || int(id) >= len(r.Keys) {
+		e.Fail(fmt.Errorf("%s has no entry %d", reg, id))
+		return
+	}
+	e.VarInt(int32(id) + 1)
+}
+
+// Named writes the id of a registry entry given by name.
+func (e *Encoder) Named(reg key.Key, name string) {
+	id, ok := e.codec.lookup(reg, name)
+	if !ok {
+		e.Fail(fmt.Errorf("%s has no entry %q", reg, name))
+		return
+	}
+	e.VarInt(int32(id))
+}
+
+// Enum writes a neutral constant as the ordinal it has in this version.
+func (e *Encoder) Enum(name string, neutral uint8) {
+	e.VarInt(int32(e.Ordinal(name, neutral)))
+}
+
+func (e *Encoder) Ordinal(name string, neutral uint8) uint8 {
+	m := e.codec.toWire[name]
+	if int(neutral) >= len(m) || m[neutral] < 0 {
+		e.Fail(fmt.Errorf("%s has no constant %d", name, neutral))
+		return 0
+	}
+	return uint8(m[neutral])
+}
+
+func canonical(name string) string {
+	if strings.IndexByte(name, ':') < 0 {
+		return "minecraft:" + name
+	}
+	return name
+}

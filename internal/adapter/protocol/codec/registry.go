@@ -1,0 +1,150 @@
+package codec
+
+import (
+	"cmp"
+	"slices"
+	"strings"
+
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+)
+
+// ID is a registry entry. The persistent form is its name.
+func ID(reg key.Key) Shape {
+	return Shape{
+		func(e *Encoder, v any) {
+			name, ok := v.(string)
+			if !ok {
+				e.want("a name from "+string(reg), v)
+				return
+			}
+			e.Named(reg, name)
+		},
+		func(d *Decoder) any { return d.Name(reg) },
+	}
+}
+
+// Holder is a registry entry or a value of its own.
+func Holder(reg key.Key, inline Shape) Shape {
+	return Shape{
+		func(e *Encoder, v any) {
+			name, ok := v.(string)
+			if !ok {
+				e.VarInt(0)
+				inline.Write(e, v)
+				return
+			}
+			id, ok := e.codec.lookup(reg, name)
+			if !ok {
+				e.want("a name from "+string(reg), v)
+				return
+			}
+			e.VarInt(int32(id) + 1)
+		},
+		func(d *Decoder) any {
+			n := d.VarInt()
+			if n == 0 {
+				return inline.Read(d)
+			}
+			r := d.codec.data.Reg[reg]
+			if r == nil || n < 0 || int(n) > len(r.Keys) {
+				d.Fail(ErrID)
+				return nil
+			}
+			return string(r.Keys[n-1])
+		},
+	}
+}
+
+// Set is a tag or a list of registry entries. The persistent form of a single entry is its name.
+func Set(reg key.Key) Shape {
+	return Shape{
+		func(e *Encoder, v any) {
+			if name, ok := v.(string); ok {
+				if tag, ok := strings.CutPrefix(name, "#"); ok {
+					e.VarInt(0)
+					e.Key(key.Key(canonical(tag)))
+					return
+				}
+				e.VarInt(2)
+				e.Named(reg, name)
+				return
+			}
+			at, n := elements(v)
+			if n < 0 {
+				e.want("a tag or names from "+string(reg), v)
+				return
+			}
+			e.VarInt(int32(n) + 1)
+			for i := range n {
+				name, _ := at(i).(string)
+				e.Named(reg, name)
+			}
+		},
+		func(d *Decoder) any {
+			n := d.VarInt()
+			if n == 0 {
+				return "#" + d.Identifier()
+			}
+			if n < 0 || int(n)-1 > min(d.Remaining(), maxElements) {
+				d.Failf("%d entries of %s", n-1, reg)
+				return nil
+			}
+			names := make([]any, 0, min(n-1, 64))
+			for range n - 1 {
+				names = append(names, d.Name(reg))
+			}
+			if d.Err() != nil {
+				return nil
+			}
+			if len(names) == 1 {
+				return names[0]
+			}
+			return pack(names)
+		},
+	}
+}
+
+// Tagged is a record whose layout depends on an entry of a registry, named by the field "type".
+func Tagged(reg key.Key, layouts map[string]Shape) Shape {
+	return Shape{
+		func(e *Encoder, v any) {
+			c, ok := v.(*nbt.Compound)
+			if !ok {
+				e.want("a compound", v)
+				return
+			}
+			name, _ := c.String("type")
+			s, ok := layouts[canonical(name)]
+			if !ok {
+				e.want("a type from "+string(reg), name)
+				return
+			}
+			e.Named(reg, name)
+			s.Write(e, c)
+		},
+		func(d *Decoder) any {
+			name := d.Name(reg)
+			s, ok := layouts[name]
+			if !ok {
+				d.Failf("unknown entry %q of %s", name, reg)
+				return nil
+			}
+			c, ok := s.Read(d).(*nbt.Compound)
+			if !ok {
+				return nil
+			}
+			return c.Put("type", name)
+		},
+	}
+}
+
+func sortUnique[T any, K cmp.Ordered](s []T, key func(T) K) bool {
+	slices.SortStableFunc(s, func(a, b T) int { return cmp.Compare(key(a), key(b)) })
+	for i := 1; i < len(s); i++ {
+		if key(s[i]) == key(s[i-1]) {
+			return false
+		}
+	}
+	return true
+}
