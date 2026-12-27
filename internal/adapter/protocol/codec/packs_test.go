@@ -1,66 +1,77 @@
 package codec
 
 import (
+	"encoding/hex"
 	"os"
 	"path/filepath"
-	"strings"
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
-	"github.com/sirin-interact/gopher/internal/app/out"
-	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
-// TestRealPacks starts the codec with the packs in GOPHER_PACK_DIR. Versions without all layouts must be refused for that reason alone.
+// TestRealPacks starts the codec of every version with its pack in GOPHER_PACK_DIR.
 func TestRealPacks(t *testing.T) {
 	dir := os.Getenv("GOPHER_PACK_DIR")
 	if dir == "" {
 		t.Skip("GOPHER_PACK_DIR is not set")
 	}
-	for _, v := range []struct {
-		name             string
-		complete         bool
-		critical, wakeUp byte
-	}{
-		{"1.21.11", false, 4, 2}, {"26.1.2", false, 4, 2}, {"26.2", false, 4, 2}, {"26.3", false, 1, 0}, {"26.4.1", true, 1, 0},
-	} {
-		t.Run(v.name, func(t *testing.T) {
-			pack := filepath.Join(dir, v.name+".gvp")
-			load := func(layouts map[string]string) (*registry.Data, error) {
-				return versionpack.Load(versionpack.Options{Pack: pack, Bundle: pack + "d", Layouts: layouts})
-			}
-			d, err := load(nil)
+	for _, r := range releases {
+		t.Run(r.name, func(t *testing.T) {
+			pack := filepath.Join(dir, r.name+".gvp")
+			d, err := versionpack.Load(versionpack.Options{Pack: pack, Bundle: pack + "d", Layouts: Layouts(r.protocol)})
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, mismatch := load(Layouts(d.Version.Protocol))
 			c, err := New(Config{Table: NewTable(), Data: d, Packets: d.Packets})
-			if !v.complete {
-				if mismatch == nil || !strings.Contains(mismatch.Error(), "unknown layout: packet/play/clientbound/login (") {
-					t.Errorf("the pack was accepted: %v", mismatch)
-				}
-				if err == nil || !strings.HasPrefix(err.Error(), "codec: version "+v.name+": no layout of ") {
-					t.Fatalf("got %v, want the layouts that are missing", err)
-				}
-				for _, line := range strings.Split(err.Error(), "\n")[1:] {
-					if !strings.HasPrefix(line, "no layout of ") {
-						t.Error(line)
-					}
-				}
-				c = &Codec{data: d}
-				if problems := c.bindEnums(); len(problems) > 0 {
-					t.Fatal(problems)
-				}
-			} else if mismatch != nil || err != nil {
-				t.Fatal(mismatch, err)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d.Version.Protocol != r.protocol || d.StateBits != r.stateBits || d.BiomeSize != r.biomeCells {
+				t.Errorf("protocol %d, %d bits, %d biomes", d.Version.Protocol, d.StateBits, d.BiomeSize)
 			}
 
-			for code, want := range map[uint8]byte{out.CriticalHit: v.critical, out.WakeUp: v.wakeUp} {
-				b, err := encoded(c, func(e *Encoder) { e.U8(e.Ordinal(animations, code)) })
-				if err != nil || b[0] != want {
-					t.Errorf("animation %d is %v, %v, want %d", code, b, err, want)
+			invented, packets := smallDataOf(r)
+			for flow, names := range packets {
+				if !slices.Equal(d.Packets[flow], names) {
+					t.Errorf("the tests give other ids to the packets of %s", flow)
 				}
 			}
+			for name := range neutral {
+				if !slices.Equal(d.Enums[name], invented.Enums[name]) {
+					t.Errorf("the tests have another order of %s than %q", name, d.Enums[name])
+				}
+			}
+			checkDefaults(t, c)
 		})
+	}
+}
+
+// checkDefaults decodes the components that the official items have.
+func checkDefaults(t *testing.T, c *Codec) {
+	t.Helper()
+	seen := map[string]bool{}
+	for i := range c.data.Items {
+		for _, v := range c.data.Items[i].Components {
+			name := string(c.data.Reg[componentTypes].Keys[v.Type]) + " " + hex.EncodeToString(v.Wire)
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
+			s, d := c.components[v.Type], decoder(c, v.Wire)
+			value := s.Read(d)
+			if err := d.Close(); err != nil {
+				t.Errorf("%s: %v", name, err)
+				continue
+			}
+			b, err := encoded(c, func(e *Encoder) { s.Write(e, value) })
+			if again := s.Read(decoder(c, b)); err != nil || !nbt.Equal(plain(again), plain(value)) {
+				t.Errorf("%s came back as %x, %v", name, b, err)
+			}
+		}
+	}
+	if len(seen) < 1000 {
+		t.Errorf("only %d components", len(seen))
 	}
 }
