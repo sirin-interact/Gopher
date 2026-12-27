@@ -66,6 +66,7 @@ const (
 	OutlineOffset
 	CollisionOffset
 	ContextCollision
+	ShapesLight // light is blocked by the faces of the occlusion shape
 )
 
 type StateInfo struct {
