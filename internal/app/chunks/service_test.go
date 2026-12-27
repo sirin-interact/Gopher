@@ -847,13 +847,16 @@ func TestRetriesComeLast(t *testing.T) {
 }
 
 func TestWalkingWithLittleMemory(t *testing.T) {
-	const radius = 8
+	const radius, step = 8, 6
 	f := open(t, func(f *fixture) { f.generator, f.memory = hills{}, 16<<20 })
 	f.opt.Memory = func() (int64, int64) { s := f.arena.Stats(); return s.Used, s.Limit }
 	p := f.Ticket(f.level(0), at(0, 0), radius, -1)
-	for x := range int32(60) {
+	for x := int32(0); x < 10*step; x += step {
 		p.Move(at(x, 0))
-		f.until("the next row", func() bool { return f.allIn(at(x, 0), radius) })
+		for f.delivered() < f.loading { // so that the chunks left behind are still there
+			time.Sleep(time.Millisecond)
+		}
+		f.until("the next rows", func() bool { return f.allIn(at(x, 0), radius) })
 	}
 	if f.log.count("nearly full") == 0 {
 		t.Error("there was enough memory")

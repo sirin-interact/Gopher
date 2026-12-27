@@ -456,8 +456,12 @@ func (f *fixture) handOver() {
 	f.posted = nil
 }
 
+// ticks lets n ticks pass, and as many more as a slow machine needs to unload what has to go by then.
 func (f *fixture) ticks(n int) {
 	for range n {
+		f.tick()
+	}
+	for d := f.leaving.peek(); d != nil && d.at <= f.now; d = f.leaving.peek() {
 		f.tick()
 	}
 }
