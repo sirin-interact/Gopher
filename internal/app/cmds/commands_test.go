@@ -3,6 +3,7 @@ package cmds
 import (
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -115,6 +116,28 @@ func TestPermissions(t *testing.T) {
 	names := c.Names(carl)
 	for name, want := range map[string]bool{"minecraft:gamemode": true, "minecraft:me": false, "minecraft:stop": false, "minecraft:list": true, "gopher:version": true} {
 		equal(t, name, slices.Contains(names, name), want)
+	}
+}
+
+// Each level adds commands to those of the one before.
+func TestLevels(t *testing.T) {
+	c := New(newGame().env())
+	before := []string{}
+	for level, want := range []string{
+		"help list me msg tell w gopher:about gopher:pl gopher:plugins gopher:ver gopher:version", "",
+		"clear difficulty effect enchant experience fill gamemode gamerule give kill say seed setblock setworldspawn spawnpoint summon teleport time tp version weather worldborder xp",
+		"ban ban-ip banlist deop kick op pardon pardon-ip whitelist gopher:gopher", "save-all save-off save-on stop gopher:reload",
+	} {
+		names := c.Names(anyone(level))
+		added := slices.DeleteFunc(slices.Clone(names), func(name string) bool { return slices.Contains(before, name) })
+		for i := range added {
+			added[i] = strings.TrimPrefix(added[i], vanillaSpace)
+		}
+		expected := strings.Fields(want)
+		slices.Sort(added)
+		slices.Sort(expected)
+		same(t, "level "+strconv.Itoa(level), added, expected...)
+		before = names
 	}
 }
 
