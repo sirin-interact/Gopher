@@ -403,7 +403,7 @@ func TestVanillaRules(t *testing.T) {
 		entities := d.Reg["minecraft:entity_type"]
 		egg, stick, dye := d.Items[item("zombie_spawn_egg")], d.Items[item("stick")], d.Items[item("red_dye")]
 		equal(t, "placed entities", []key.Key{entities.Key(egg.Entity), entities.Key(d.Items[item("oak_boat")].Entity), entities.Key(stick.Entity)}, []key.Key{"minecraft:zombie", "minecraft:oak_boat", ""})
-		if stick.Dye != registry.None || !strings.EqualFold(d.Enums["DyeColor"][dye.Dye], "red") {
+		if stick.Dye != registry.None || d.Enums["DyeColor"][dye.Dye] != "RED" {
 			t.Errorf("dye of stick is %d, of red dye %d", stick.Dye, dye.Dye)
 		}
 
@@ -467,6 +467,53 @@ func TestTradesExistInEveryVersion(t *testing.T) {
 			var v struct{ Trades string }
 			if err := json.Unmarshal(doc, &v); err != nil || len(d.Tags["minecraft:villager_trade"][key.Key(strings.TrimPrefix(v.Trades, "#"))]) == 0 {
 				t.Errorf("%s has no trades: %s (%v)", set, doc, err)
+			}
+		}
+	})
+}
+
+// The oldest version has its trades in code, so the extractor writes them as documents.
+func TestDocumentsAreMerged(t *testing.T) {
+	eachPack(t, func(t *testing.T, version string, d *registry.Data) {
+		documents := rawPack(t, version).tables["document"]
+		if documents == nil {
+			equal(t, "trades in code", d.Version.Protocol < 775, false)
+			return
+		}
+		texts, trades := documents.strings("json"), 0
+		for i, path := range documents.strings("path") {
+			if doc, _ := d.Files(path); string(doc) != texts[i] {
+				t.Errorf("%s is %.80q, want %.80q", path, doc, texts[i])
+			}
+			_, rest := splitPath(path)
+			owner, entry := ownerOf(d.Reg, strings.TrimPrefix(rest, "tags/"))
+			if owner == nil {
+				t.Errorf("%s belongs to no registry", path)
+				continue
+			}
+			name := key.MC(strings.TrimSuffix(entry, ".json"))
+			if _, ok := d.Tags[owner.Name][name]; !ok && isTag(path) {
+				t.Errorf("%s has no tag %s", owner.Name, name)
+			}
+			if owner.ID(name) == registry.None && !isTag(path) {
+				t.Errorf("%s has no entry %s", owner.Name, name)
+			}
+			if owner.Name == "minecraft:villager_trade" && !isTag(path) {
+				trades++
+			}
+		}
+		equal(t, "trades", len(d.Reg["minecraft:villager_trade"].Keys), trades)
+	})
+}
+
+func TestBundlesOfOtherVersionsAreRefused(t *testing.T) {
+	dir := envDir(t, "GOPHER_PACK_DIR")
+	bundles, _ := filepath.Glob(filepath.Join(dir, "*.gvpd"))
+	eachPack(t, func(t *testing.T, version string, _ *registry.Data) {
+		for _, bundle := range bundles {
+			o := Options{Pack: filepath.Join(dir, version+".gvp"), Bundle: bundle, Datapacks: []Datapack{datapack(nil)}}
+			if _, err := Load(o); (err == nil) != (filepath.Base(bundle) == version+".gvpd") {
+				t.Errorf("bundle %s: %v", filepath.Base(bundle), err)
 			}
 		}
 	})
