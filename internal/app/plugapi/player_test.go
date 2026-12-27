@@ -1,0 +1,478 @@
+package plugapi
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+func TestPlayers(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		online, err := core.ServerOnline()
+		if err != nil || len(online) != 1 {
+			t.Fatalf("online %+v, %v", online, err)
+		}
+		if p := online[0]; p.Name != "Steve" || p.Base.ID != c.id || p.Profile.ID != idFor("Steve") || p.Locale != "de_de" || p.Address != "192.0.2.1:1" {
+			t.Errorf("player %+v", p)
+		}
+		if len(r.host.players) != 1 || r.host.players[0].Name != "Steve" {
+			t.Errorf("the host heard of %+v", r.host.players)
+		}
+
+		stacks := []item.Stack{r.stones(1), r.stones(2)}
+		if err := core.PlayerSetInvAll(c.id, stacks); err != nil {
+			t.Error(err)
+		}
+		if all, _ := core.PlayerInvAll(c.id); len(all) != 41 || !slices.Equal(all[:2], stacks) || !all[2].Empty() {
+			t.Errorf("content %v", all)
+		}
+		if it, _ := core.PlayerInvItem(c.id, -1); it != r.stones(1) {
+			t.Errorf("the selected slot holds %v", it)
+		}
+		_, err = core.PlayerInvItem(c.id, 41)
+		r.wantErr("slot 41", err, ErrArgument)
+
+		if err := core.PlayerSetMode(c.id, 1); err != nil {
+			t.Error(err)
+		}
+		if v, _ := core.EntityGetNumber(c.id, uint16(NumMode)); v != 1 {
+			t.Errorf("mode %v", v)
+		}
+		r.wantErr("mode 4", core.PlayerSetMode(c.id, 4), ErrArgument)
+		if err := core.PlayerLevel(c.id, 5, 0.5, 60); err != nil {
+			t.Error(err)
+		}
+		r.wantErr("two levels at once", core.PlayerLevel(c.id, 5, 2, 60), ErrArgument)
+		if err := core.PlayerFly(c.id, true, true, 0.1, 0.2); err != nil {
+			t.Error(err)
+		}
+		if a := last[*out.Abilities](c); a.Flags&6 != 6 || a.Fly != 0.1 || a.Walk != 0.2 {
+			t.Errorf("abilities %+v", a)
+		}
+		for _, err := range []error{
+			core.PlayerClientTime(c.id, 6000, true, false), core.PlayerClientTime(c.id, 0, false, true),
+			core.PlayerClientWeather(c.id, 1), core.PlayerClientWeather(c.id, -1), core.PlayerResync(c.id),
+		} {
+			if err != nil {
+				t.Error(err)
+			}
+		}
+		if want := []string{"time 6000 true", "own time", "rain true", "own weather"}; !slices.Equal(r.ether.private, want) {
+			t.Errorf("the sky of the player: %q", r.ether.private)
+		}
+		if at, err := core.PlayerRespawnAt(c.id); at != nil || err != nil {
+			t.Errorf("home %+v, %v", at, err)
+		}
+		book := item.Stack{Item: r.item("minecraft:written_book"), Count: 1}
+		c.forget()
+		if err := core.PlayerOpenBook(c.id, book); err != nil {
+			t.Error(err)
+		}
+		if m := last[*out.Slot](c); m.Item != book || count[*out.OpenBook](c) != 1 {
+			t.Errorf("the client holds %+v", m)
+		}
+		_, err = core.PlayerStat(c.id, "a", "b")
+		r.wantErr("statistics", err, ErrUnsupported)
+	})
+}
+
+func TestVisibility(t *testing.T) {
+	r := newRig(t)
+	a, b := r.join("Steve"), r.join("Alex")
+	r.ticks(2)
+	r.do(func() {
+		a.forget()
+		if err := r.api.Core().PlayerVisible(a.id, b.id, false); err != nil {
+			t.Error(err)
+		}
+	})
+	r.ticks(2)
+	if m := last[*out.RemoveEntities](a); !slices.Contains(m.IDs, b.id) {
+		t.Errorf("the client forgets %v", m.IDs)
+	}
+	r.do(func() {
+		if err := r.api.Core().PlayerVisible(a.id, b.id, true); err != nil {
+			t.Error(err)
+		}
+	})
+	r.ticks(2)
+	if m := last[*out.AddEntity](a); m.ID != b.id {
+		t.Errorf("the client sees %+v", m)
+	}
+}
+
+func TestSpeakAndOrder(t *testing.T) {
+	r := newRig(t)
+	a, b := r.join("Steve"), r.join("Alex")
+	var lines []string
+	r.host.command = func(sender int32, line string) bool {
+		lines = append(lines, line)
+		return sender == a.id
+	}
+	r.host.On(event.KindPlayerCommandPreprocess, func(e event.Event) {
+		x := e.(*event.PlayerCommandPreprocess)
+		x.Cancelled = x.Line == "forbidden"
+		x.Line = strings.ToUpper(x.Line)
+	})
+	r.do(func() {
+		for _, line := range []string{"Hello  there", "/home sweet", "/forbidden"} {
+			if err := r.api.Core().PlayerChat(a.id, line); err != nil {
+				t.Error(err)
+			}
+		}
+		if !slices.Equal(lines, []string{"HOME SWEET"}) {
+			t.Errorf("the plugins ran %q", lines)
+		}
+	})
+	r.until("the chat", func() bool { return count[*out.PlayerChat](b) == 1 })
+	if m := last[*out.PlayerChat](b); m.Content != "Hello there" {
+		t.Errorf("Alex reads %+v", m)
+	}
+}
+
+func TestKick(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	var causes []KickCause
+	r.host.On(event.KindPlayerKick, func(e event.Event) {
+		x := e.(*event.PlayerKick)
+		causes = append(causes, KickCause(x.Cause))
+		if x.Reason == text.Plain("no") {
+			x.Cancelled = true
+			return
+		}
+		x.Reason, x.Leave = text.Plain("Out!"), text.Plain("Steve was thrown out")
+	})
+	var quit event.PlayerQuit
+	r.host.On(event.KindPlayerQuit, func(e event.Event) {
+		quit = *e.(*event.PlayerQuit)
+		if _, err := r.api.Core().EntityInfo(quit.P); err != nil {
+			t.Errorf("a player who quits is gone already: %v", err)
+		}
+	})
+	r.do(func() {
+		core := r.api.Core()
+		if err := core.PlayerKick(c.id, text.Plain("no")); err != nil {
+			t.Error(err)
+		}
+		if r.sessions.Online() != 1 {
+			t.Error("a refused kick works")
+		}
+		if err := core.PlayerKick(c.id, text.Plain("yes")); err != nil {
+			t.Error(err)
+		}
+		if reason, closed := c.link.Closed(); !closed || reason != text.Plain("Out!") {
+			t.Errorf("the client reads %v", reason)
+		}
+		if !slices.Equal(causes, []KickCause{KickCausePlugin, KickCausePlugin}) || QuitReason(quit.Reason) != QuitReasonKicked || *quit.Message != text.Plain("Steve was thrown out") {
+			t.Errorf("causes %v, quit %+v", causes, quit)
+		}
+		r.wantErr("a kick of somebody who is gone", core.PlayerKick(c.id, text.Plain("again")), ErrGone)
+		if g := r.host.gone; len(g) != 1 || g[0].why != WhyQuit || g[0].last.UUID != idFor("Steve") || g[0].last.At.X != 8.5 {
+			t.Errorf("the plugins heard %+v", g)
+		}
+	})
+}
+
+func TestRespawn(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.host.On(event.KindPlayerDeath, func(e event.Event) {
+		x := e.(*event.PlayerDeath)
+		x.Drops = append(x.Drops, r.stones(1))
+		x.NewXP = 20
+	})
+	r.host.On(event.KindPlayerRespawn, func(e event.Event) { e.(*event.PlayerRespawn).At.X = 12.5 })
+	r.do(func() {
+		core := r.api.Core()
+		_ = core.PlayerSetInvItem(c.id, 0, r.stones(5))
+		if err := core.EntitySetNumber(c.id, uint16(NumHealth), 0); err != nil {
+			t.Error(err)
+		}
+		if list, _ := core.WorldEntities(0, nil); len(list) != 3 {
+			t.Errorf("%d entities after a death with two stacks", len(list))
+		}
+		body := r.people[entity.ID(c.id)].body
+		to, ok := r.entities.Respawn(body, r.homeOf())
+		if !ok || to.Pos.X != 12.5 {
+			t.Errorf("respawn at %v, %v", to.Pos, ok)
+		}
+		if body.XP.Total != 20 || body.XP.Level != 2 {
+			t.Errorf("experience after the death: %+v", body.XP)
+		}
+		if err := core.PlayerRespawn(c.id); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+func TestServer(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.ticks(3)
+	r.do(func() {
+		core := r.api.Core()
+		state, err := core.ServerState()
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := state.(*nbt.Compound)
+		for field, want := range map[string]string{"maxPlayers": "20", "port": "25565", "motd": `"Hello"`, "allowNether": "1b", "allowEnd": "0b", "viewDistance": "3",
+			"level": `"world"`, "spawnProtection": "16", "gameMode": "0", "ip": `""`, "whitelist": "0b"} {
+			if v, _ := s.Get(field); nbt.Format(v) != want {
+				t.Errorf("%s is %s, want %s", field, nbt.Format(v), want)
+			}
+		}
+		times, _ := s.Get("tickTimes")
+		if list, _ := times.([]int64); len(list) == 0 || len(list) > tickSamples || slices.Min(list) <= 0 {
+			t.Errorf("tick times %v", times)
+		}
+		if p, err := core.ServerOfflineByName("steve"); err != nil || p == nil || p.ID != idFor("Steve") {
+			t.Errorf("profile %+v, %v", p, err)
+		}
+		if p, _ := core.ServerOfflineByName("Alex"); p == nil || p.ID != idFor("Alex") {
+			t.Errorf("profile %+v", p)
+		}
+		if p, err := core.ServerOfflineByName("Nobody"); p != nil || err != nil {
+			t.Errorf("profile %+v, %v", p, err)
+		}
+		if v, err := core.ServerOffline(idFor("Steve")); err != nil || v.(*nbt.Compound).Len() == 0 {
+			t.Errorf("data of somebody online %v, %v", v, err)
+		}
+		if v, err := core.ServerOffline(idFor("Nobody")); err != nil || v != nil {
+			t.Errorf("data of nobody %v, %v", v, err)
+		}
+
+		until := time.UnixMilli(time.Now().Add(time.Hour).UnixMilli())
+		for _, x := range []struct{ list, target string }{{"players", "Alex"}, {"addresses", "192.0.2.9"}, {"whitelist", dashed(idFor("Steve"))}, {"ops", "Alex"}} {
+			if err := core.ServerBan(x.list, x.target, "why", until.UnixMilli(), "me"); err != nil {
+				t.Errorf("%s: %v", x.list, err)
+			}
+			list, err := core.ServerList(x.list)
+			if err != nil || len(list) != 1 {
+				t.Fatalf("%s: %+v, %v", x.list, list, err)
+			}
+			if x.list != "ops" && (list[0].Why != "why" || list[0].Until != until.UnixMilli() || list[0].Source != "me") {
+				t.Errorf("%s: %+v", x.list, list[0])
+			}
+			if err := core.ServerPardon(x.list, x.target); err != nil {
+				t.Error(err)
+			}
+			if list, _ := core.ServerList(x.list); len(list) != 0 {
+				t.Errorf("%s: %+v is still there", x.list, list)
+			}
+		}
+		if _, on := r.host.ops[idFor("Alex")]; !on {
+			t.Error("the plugins did not hear about the operator")
+		}
+		_, err = core.ServerList("bans")
+		r.wantErr("an unknown list", err, ErrArgument)
+		r.wantErr("a ban of somebody unknown", core.ServerBan("players", "Nobody", "", 0, ""), ErrArgument)
+
+		if err := core.ServerOp(idFor("Steve"), true); err != nil {
+			t.Error(err)
+		}
+		if r.sessions.ByName("Steve").Op() != 4 || !r.host.ops[idFor("Steve")] {
+			t.Error("Steve is no operator")
+		}
+		if err := core.ServerStop(); err != nil || r.stopped != 1 {
+			t.Errorf("stopped %d times, %v", r.stopped, err)
+		}
+		if err := core.PlayerKick(c.id, text.Plain("bye")); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+func (r *rig) admission(name string) port.Admission {
+	_, _, a := r.admit(name)
+	return a
+}
+
+func TestLogin(t *testing.T) {
+	r := newRig(t)
+	var results []Admission
+	r.host.On(event.KindAsyncPlayerPreLogin, func(e event.Event) {
+		x := e.(*event.AsyncPlayerPreLogin)
+		if r.engine.OnTick() {
+			t.Error("an event of another thread comes on the tick goroutine")
+		}
+		if x.Host != "play.example" || !strings.HasPrefix(x.Address, "192.0.2.1:") {
+			t.Errorf("event %+v", x)
+		}
+		switch x.Profile.Name {
+		case "Eve":
+			x.Result, x.Kick = uint8(AdmissionKickOther), text.Plain("not you")
+		case "Mallory":
+			signature := "s"
+			x.Profile = Profile{ID: idFor("Bob"), Name: "Bob", Props: []Prop{{Name: "textures", Value: "v", Sig: &signature}}}
+		}
+	})
+	r.host.On(event.KindPlayerLogin, func(e event.Event) {
+		x := e.(*event.PlayerLogin)
+		results = append(results, Admission(x.Result))
+		if x.Info.Name == "Trent" {
+			x.Result = uint8(AdmissionAllowed)
+		}
+	})
+	if a := r.admission("Eve"); a.OK || a.Reason != text.Plain("not you") {
+		t.Errorf("Eve: %+v", a)
+	}
+	if a := r.admission("Mallory"); !a.OK || a.Profile.Name != "Bob" || a.Profile.Properties[0].Signature != "s" {
+		t.Errorf("Mallory: %+v", a)
+	}
+	for _, name := range []string{"Oscar", "Trent"} {
+		if err := r.lists.Bans.Put(port.Access{ID: dashed(idFor(name)), Name: name, Reason: "cheating"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if a := r.admission("Oscar"); a.OK {
+		t.Error("somebody banned gets in")
+	}
+	if a := r.admission("Trent"); !a.OK {
+		t.Error("a plugin cannot let somebody in")
+	}
+	if want := []Admission{AdmissionAllowed, AdmissionKickBanned, AdmissionKickBanned}; !slices.Equal(results, want) {
+		t.Errorf("results %v, want %v", results, want)
+	}
+	r.host.On(event.KindServerListPing, func(e event.Event) {
+		x := e.(*event.ServerListPing)
+		x.Motd, x.Online, x.Max = text.Plain("Welcome"), 7, 99
+	})
+	if s := r.sessions.Status(r.Context(), port.StatusQuery{Host: "a"}); s.MOTD != text.Plain("Welcome") || s.Online != 7 || s.Max != 99 {
+		t.Errorf("status %+v", s)
+	}
+}
+
+func TestChatEvent(t *testing.T) {
+	r := newRig(t)
+	a, b, c := r.join("Steve"), r.join("Alex"), r.join("Eve")
+	r.host.On(event.KindAsyncChat, func(e event.Event) {
+		x := e.(*event.AsyncChat)
+		if r.engine.OnTick() || len(x.Viewers) != 3 || x.P != a.id {
+			t.Errorf("chat event on the tick goroutine or wrong: %+v", x)
+		}
+		switch x.Message {
+		case text.Plain("secret"):
+			x.Cancelled = true
+		case text.Plain("team"):
+			x.Hidden = []int32{c.id}
+		default:
+			line := text.Plain("[Admin] Steve: hi")
+			x.Line = &line
+		}
+	})
+	a.push(in.Chat{Text: "secret"}, in.Chat{Text: "team"}, in.Chat{Text: "hi"})
+	r.until("the last line", func() bool {
+		return count[*out.SystemChat](c) >= 1 && last[*out.SystemChat](c).Text == text.Plain("[Admin] Steve: hi")
+	})
+	if n := count[*out.PlayerChat](b); n != 1 {
+		t.Errorf("Alex got %d lines", n)
+	}
+	if n := count[*out.PlayerChat](c); n != 0 {
+		t.Errorf("Eve got %d lines", n)
+	}
+}
+
+func TestMoving(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	var moves []event.PlayerMove
+	r.host.On(event.KindPlayerMove, func(e event.Event) {
+		x := e.(*event.PlayerMove)
+		moves = append(moves, *x)
+		switch {
+		case x.To.X > 12:
+			x.Cancelled = true
+		case x.To.X > 10:
+			x.To.Z = 2.5
+		}
+	})
+	step := func(x float64) {
+		c.push(in.Move{Pos: geom.Vec3{X: x, Z: 8.5}, HasPos: true, OnGround: true}, in.TickEnd{})
+		r.ticks(1)
+	}
+	step(9.5)
+	r.do(func() {
+		if len(moves) != 1 || moves[0].From.X != 8.5 || moves[0].To.X != 9.5 {
+			t.Errorf("moves %+v", moves)
+		}
+	})
+	step(10.5)
+	m := last[*out.Position](c)
+	c.push(in.TeleportDone{ID: m.ID, Pos: m.Pos, Rot: m.Rot})
+	r.do(func() {
+		if at, _ := r.api.Core().EntityLoc(c.id); at.Z != 2.5 {
+			t.Errorf("a plugin wants the player at z 2.5, not at %+v", at)
+		}
+	})
+	step(12.5)
+	r.do(func() {
+		if at, _ := r.api.Core().EntityLoc(c.id); at.X != 10.5 {
+			t.Errorf("a cancelled step leads to %+v", at)
+		}
+	})
+}
+
+func TestItemsOnTheGround(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	refuse := map[event.Kind]bool{}
+	seen := map[event.Kind]int{}
+	look := func(kind event.Kind, id int32) bool {
+		seen[kind]++
+		if info, err := r.api.Core().EntityInfo(id); err != nil || info.At.W != 0 {
+			t.Errorf("%d: a handler cannot look at the item: %+v, %v", kind, info, err)
+		}
+		return refuse[kind]
+	}
+	r.host.On(event.KindPlayerDropItem, func(e event.Event) {
+		x := e.(*event.PlayerDropItem)
+		x.Cancelled = look(x.Kind(), x.ID)
+	})
+	r.host.On(event.KindItemSpawn, func(e event.Event) { x := e.(*event.ItemSpawn); x.Cancelled = look(x.Kind(), x.ID) })
+	r.host.On(event.KindEntityPickupItem, func(e event.Event) {
+		x := e.(*event.EntityPickupItem)
+		x.Cancelled = look(x.Kind(), x.It)
+	})
+	refuse[event.KindEntityPickupItem] = true
+	r.do(func() {
+		p := r.people[entity.ID(c.id)].body
+		for _, kind := range []event.Kind{event.KindPlayerDropItem, event.KindItemSpawn} {
+			refuse[kind] = true
+			if r.entities.Throw(p, r.stones(2)) {
+				t.Errorf("a refused item is thrown (%d)", kind)
+			}
+			refuse[kind] = false
+		}
+		if len(r.host.gone) != 2 {
+			t.Errorf("the plugins know %+v", r.host.gone)
+		}
+		if !r.entities.Throw(p, r.stones(2)) {
+			t.Error("the item is not thrown")
+		}
+		if id, _ := r.api.Core().WorldDropItem(Loc{X: 8.5, Y: 0.1, Z: 8.5}, r.stones(3), false); id == nobody {
+			t.Error("no item")
+		} else if err := r.api.Core().EntitySetNumber(id, uint16(NumPickupDelay), 0); err != nil {
+			t.Error(err)
+		}
+	})
+	r.heard("the item", func() bool { return seen[event.KindEntityPickupItem] > 1 })
+	r.do(func() { refuse[event.KindEntityPickupItem] = false })
+	r.heard("the inventory", func() bool { it, _ := r.api.Core().PlayerInvItem(c.id, 0); return it.Count == 3 })
+	r.heard("the goodbye", func() bool { return len(r.host.gone) == 3 && r.host.gone[2].why == WhyKilled })
+}

@@ -1,0 +1,147 @@
+package plugapi
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+// eachVoice runs a test from the server thread and from another thread, where the ops run on a goroutine of the bridge.
+func eachVoice(t *testing.T, f func(t *testing.T, r *rig, c *client, ask func(func(Core)))) {
+	t.Run("server thread", func(t *testing.T) {
+		r := newRig(t)
+		f(t, r, r.join("Steve"), func(op func(Core)) { r.do(func() { op(r.api.Core()) }) })
+	})
+	t.Run("other thread", func(t *testing.T) {
+		r := newRig(t)
+		f(t, r, r.join("Steve"), func(op func(Core)) { op(r.api.Async()) })
+	})
+}
+
+func TestMessages(t *testing.T) {
+	eachVoice(t, func(t *testing.T, r *rig, c *client, ask func(func(Core))) {
+		hi, bye := text.Plain("hi"), text.Plain("bye")
+		must := func(err error) {
+			t.Helper()
+			if err != nil {
+				t.Error(err)
+			}
+		}
+		stone := r.state("minecraft:stone")
+		ask(func(core Core) {
+			must(core.PlayerMessage(c.id, hi, false))
+			must(core.PlayerMessage(c.id, bye, true))
+			must(core.PlayerTitle(c.id, &hi, nil, 1, 2, 3, false))
+			must(core.PlayerTabHeader(c.id, hi, bye))
+			must(core.PlayerStopSound(c.id, "a:b", 3))
+			must(core.PlayerPayload(c.id, "a:b", []byte("data")))
+			must(core.PlayerFakeBlocks(c.id, []BlockSet{{X: 1, Y: 2, Z: 3, S: stone}, {X: 17, Y: 2, Z: 3, S: stone}, {X: 18, Y: 2, Z: 3, S: stone}}))
+			must(core.PlayerCompass(c.id, Loc{X: 1.5, Y: 2, Z: 3}))
+			must(core.PlayerBorder(c.id, &Border{Size: 5, Target: 6}))
+			must(core.PlayerListName(c.id, &bye, 4))
+			must(core.WorldSound(Loc{X: 1}, "a:b", 1, 1, 1, 5, []int32{c.id}))
+			must(core.WorldParticle(Loc{X: 1}, 0, nbt.EncodeNetwork(nil, nbt.NewCompound().Put("block_state", int32(stone))), 3, geom.Vec3{}, 0, true, []int32{c.id}))
+			must(core.WorldEffect(0, geom.BlockPos{X: 1}, 2001, 5, []int32{c.id, 999}))
+			r.wantErr("a message to nobody", core.PlayerMessage(999, hi, false), ErrGone)
+			r.wantErr("a block that does not exist", core.PlayerFakeBlocks(c.id, []BlockSet{{S: 65000}}), ErrArgument)
+			r.wantErr("particles with broken options", core.WorldParticle(Loc{X: 1}, 0, []byte{1, 2, 3}, 3, geom.Vec3{}, 0, true, nil), ErrArgument)
+		})
+		r.ticks(2)
+		if m := last[*out.SystemChat](c); m.Text != bye || !m.ActionBar {
+			t.Errorf("chat %+v", m)
+		}
+		if m := last[*out.Title](c); *m.Title != hi || m.Subtitle != nil || m.In != 1 || m.Stay != 2 || m.Out != 3 || !m.Times {
+			t.Errorf("title %+v", m)
+		}
+		if m := last[*out.TabHeader](c); m.Header != hi || m.Footer != bye {
+			t.Errorf("header %+v", m)
+		}
+		if m := last[*out.BlockChange](c); m.Pos != (geom.BlockPos{X: 1, Y: 2, Z: 3}) || m.State != stone {
+			t.Errorf("block %+v", m)
+		}
+		if m := last[*out.SectionChange](c); m.X != 1 || len(m.Cells) != 2 {
+			t.Errorf("section %+v", m)
+		}
+		if m := last[*out.PlayerInfo](c); *m.Entries[0].Shown != bye || m.Entries[0].Order != 4 {
+			t.Errorf("list %+v", m)
+		}
+		if m := last[*out.Sound](c); m.Seed != 5 {
+			t.Errorf("sound %+v", m)
+		}
+		if name, _ := last[*out.Particles](c).Options.(*nbt.Compound).Compound("block_state"); name.Len() != 2 {
+			t.Errorf("options of the particles: %s", nbt.Format(last[*out.Particles](c).Options))
+		}
+		for _, n := range []int{count[*out.WorldEvent](c), count[*out.Payload](c), count[*out.StopSound](c), count[*out.SpawnPoint](c), count[*out.Border](c)} {
+			if n != 1 {
+				t.Errorf("a message came %d times", n)
+			}
+		}
+		c.forget()
+		ask(func(core Core) {
+			must(core.WorldSound(Loc{X: 8, Z: 8}, "a:b", 1, 1, 1, 6, nil))
+			must(core.WorldSound(Loc{X: 500, Z: 8}, "a:b", 1, 1, 1, 7, nil))
+			must(core.PlayerBorder(c.id, nil))
+			must(core.PlayerTitle(c.id, nil, nil, 0, 0, 0, true))
+		})
+		r.ticks(2)
+		if n := count[*out.Sound](c); n != 1 || last[*out.Border](c).From != 100 || !last[*out.Title](c).Reset {
+			t.Errorf("%d sounds, border %+v", n, last[*out.Border](c))
+		}
+	})
+}
+
+func TestBars(t *testing.T) {
+	eachVoice(t, func(t *testing.T, r *rig, c *client, ask func(func(Core))) {
+		const seen = 1 << BarFlagVisible
+		id := [16]byte{7}
+		var ops []uint8
+		ask(func(core Core) {
+			for _, err := range []error{
+				core.BarCreate(id, text.Plain("boss"), 1, 2, seen|1<<BarFlagFog),
+				core.BarViewers(id, []int32{c.id, 999}, nil),
+				core.BarUpdate(id, 1<<BarPartValue|1<<BarPartTitle, text.Plain("weaker"), 0.5, 0, 0, 0),
+				core.BarUpdate(id, 1<<BarPartFlags, text.Text{}, 0, 0, 0, 0),
+				core.BarUpdate(id, 1<<BarPartValue, text.Text{}, 0.25, 0, 0, 0),
+				core.BarUpdate(id, 1<<BarPartFlags, text.Text{}, 0, 0, 0, seen),
+				core.BarViewers(id, nil, []int32{c.id}),
+				core.BarViewers(id, []int32{c.id}, nil),
+				core.BarFree(id), core.BarFree(id),
+			} {
+				if err != nil {
+					t.Error(err)
+				}
+			}
+			r.wantErr("a bar that is gone", core.BarUpdate(id, 0, text.Text{}, 0, 0, 0, 0), ErrGone)
+		})
+		r.ticks(1)
+		for _, m := range c.read() {
+			if b, ok := m.(*out.BossBar); ok {
+				ops = append(ops, b.Op)
+				if b.Flags&seen != 0 {
+					t.Errorf("a flag of ours reaches the client: %+v", b)
+				}
+			}
+		}
+		if want := []uint8{barAdd, barTitle, barProgress, barRemove, barAdd, barRemove, barAdd, barRemove}; !slices.Equal(ops, want) {
+			t.Errorf("operations %v, want %v", ops, want)
+		}
+	})
+}
+
+func TestBarsForgetPlayers(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		_ = core.BarCreate([16]byte{1}, text.Plain("a"), 0, 0, 0)
+		_ = core.BarViewers([16]byte{1}, []int32{c.id}, nil)
+		_ = core.PlayerKick(c.id, text.Plain("bye"))
+		if n := len(r.api.bars.list[[16]byte{1}].viewers); n != 0 {
+			t.Errorf("%d viewers after everybody left", n)
+		}
+	})
+}
