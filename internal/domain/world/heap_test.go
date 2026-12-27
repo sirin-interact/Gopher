@@ -86,41 +86,31 @@ const (
 	wetSlab
 	cobweb
 	crop
-	sapling
 	named
 )
 
 const testStates = 37840
 
-// testData describes ten known states and fills up to the size of a real version.
+var knownStates = [named]registry.StateInfo{
+	air:     {Flags: registry.Air},
+	stone:   {Flags: registry.Solid | registry.Occludes, Dampening: 15, Heightmaps: 0b111111},
+	water:   {Fluid: 1, Dampening: 1, Heightmaps: 0b110011},
+	torch:   {Light: 14, Heightmaps: 0b000011},
+	leaves:  {Flags: registry.Solid | registry.TicksRandomly, Dampening: 1, Heightmaps: 0b011111},
+	wetSlab: {Flags: registry.Solid | registry.Occludes | registry.ShapesLight, Dampening: 1, Fluid: 1, Occlusion: 1, Heightmaps: 0b111111},
+	cobweb:  {Flags: registry.Solid, Dampening: 1, Heightmaps: 0b000011},
+	crop:    {Flags: registry.TicksRandomly, Heightmaps: 0b000011},
+}
+
+// testData repeats the known states up to the size of a real version. Only state 0 is air.
 func testData(biomeSize int) *registry.Data {
 	d := &registry.Data{
 		BiomeSize: biomeSize,
 		Fluids:    []registry.FluidState{{}, {Amount: 8}},
-		Blocks: []registry.Block{
-			{Class: "AirBlock"}, {Class: "Block"}, {Class: "LiquidBlock"}, {Class: "TorchBlock"}, {Class: "TintedParticleLeavesBlock"},
-			{Class: "SlabBlock"}, {Class: "WebBlock"}, {Class: "CropBlock"}, {Class: "BambooSaplingBlock"},
-		},
-		States: make([]registry.StateInfo, testStates),
+		States:    make([]registry.StateInfo, testStates),
 	}
-	known := [named]registry.StateInfo{
-		air:     {Flags: registry.Air},
-		stone:   {Flags: registry.Solid | registry.Occludes, Dampening: 15},
-		water:   {Fluid: 1, Dampening: 1},
-		torch:   {Light: 14},
-		leaves:  {Flags: registry.Solid | registry.TicksRandomly, Dampening: 1},
-		wetSlab: {Flags: registry.Solid | registry.Occludes | registry.ShapesLight, Dampening: 1, Fluid: 1, Occlusion: 1},
-		cobweb:  {Flags: registry.Solid, Dampening: 1},
-		crop:    {Flags: registry.TicksRandomly},
-		sapling: {Flags: registry.Solid},
-	}
-	copy(d.States, known[:])
-	for i := range known {
-		d.States[i].Block = registry.ID(i)
-	}
-	for i := named; i < len(d.States); i++ {
-		d.States[i] = known[1+i%(named-1)]
-		d.States[i].Block = registry.ID(1 + i%(named-1))
+	for i := range d.States {
+		d.States[i] = knownStates[(i-1)%(named-1)+1]
 	}
 	return d
 }

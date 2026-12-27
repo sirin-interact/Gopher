@@ -138,7 +138,7 @@ func readVersion(tb testing.TB, path string, biomeSize int) *version {
 	classes := lists(p, "block.classes", p.texts(tb, "block.classes"))
 	properties := lists(p, "block.properties", p.uints(tb, "block.properties"))
 	light, dampening, fluid := p.uints(tb, "state.light"), p.uints(tb, "state.dampening"), p.uints(tb, "state.fluid")
-	occlusion, flags := p.uints(tb, "state.occlusion"), p.uints(tb, "state.flags")
+	occlusion, flags, heights := p.uints(tb, "state.occlusion"), p.uints(tb, "state.flags"), p.uints(tb, "state.heightmaps")
 	bit := map[string]uint32{}
 	for i, n := range p.texts(tb, "state_flag.name") {
 		bit[n] = 1 << i
@@ -155,7 +155,7 @@ func readVersion(tb testing.TB, path string, biomeSize int) *version {
 		v.blocks["minecraft:"+name] = i
 		v.data.Blocks = append(v.data.Blocks, b)
 		for s := first[i]; s < first[i]+count[i]; s++ {
-			info := registry.StateInfo{Block: registry.ID(i), Light: uint8(light[s]), Dampening: uint8(dampening[s]), Fluid: uint16(fluid[s]), Occlusion: uint16(occlusion[s])}
+			info := registry.StateInfo{Block: registry.ID(i), Light: uint8(light[s]), Dampening: uint8(dampening[s]), Fluid: uint16(fluid[s]), Occlusion: uint16(occlusion[s]), Heightmaps: uint8(heights[s])}
 			for n, f := range map[string]registry.StateFlag{"air": registry.Air, "solid": registry.Solid, "can_occlude": registry.Occludes, "shape_light_occlusion": registry.ShapesLight, "random_ticks": registry.TicksRandomly} {
 				if flags[s]&bit[n] != 0 {
 					info.Flags |= f
@@ -457,6 +457,9 @@ func BenchmarkFillVanillaTerrain(b *testing.B) {
 		if c.status == "minecraft:full" {
 			chunks = append(chunks, c)
 		}
+	}
+	if len(chunks) == 0 {
+		b.Fatal("no finished chunks")
 	}
 	k := NewWorker(f.rules)
 	b.ReportAllocs()

@@ -75,6 +75,7 @@ type StateInfo struct {
 	Hardness                                               float32
 	Light, Dampening                                       uint8
 	Push, MapColor, Instrument                             uint8
+	Heightmaps                                             uint8  // bit per heightmap type id that counts the state
 	Collision, Outline, Occlusion, Support, Interact, View uint16 // index into Data.Shapes
 	Sturdy                                                 uint32 // bit face*3+type
 	Fluid                                                  uint16 // index into Data.Fluids

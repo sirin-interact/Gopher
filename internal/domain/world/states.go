@@ -3,7 +3,6 @@ package world
 import (
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -71,29 +70,14 @@ func NewStates(d *registry.Data) (*States, error) {
 }
 
 func traitsOf(d *registry.Data, info *registry.StateInfo) (t uint8) {
-	class := ""
-	if info.Block >= 0 && int(info.Block) < len(d.Blocks) {
-		class = d.Blocks[info.Block].Class
-	}
-	fluid := int(info.Fluid) < len(d.Fluids) && d.Fluids[info.Fluid].Amount > 0
-	solid := info.Flags&registry.Solid != 0 && class != "WebBlock" && class != "BambooSaplingBlock"
 	if info.Flags&registry.Air == 0 {
-		t |= notAir
+		t = info.Heightmaps&heightTypes | notAir
 	}
 	if info.Flags&registry.TicksRandomly != 0 {
 		t |= ticks
 	}
-	if fluid {
+	if int(info.Fluid) < len(d.Fluids) && d.Fluids[info.Fluid].Amount > 0 {
 		t |= hasFluid
-	}
-	if solid {
-		t |= 1 << OceanFloor
-	}
-	if solid || fluid {
-		t |= 1 << MotionBlocking
-		if !strings.HasSuffix(class, "LeavesBlock") {
-			t |= 1 << MotionBlockingNoLeaves
-		}
 	}
 	return t
 }
