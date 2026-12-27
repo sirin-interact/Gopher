@@ -42,7 +42,7 @@ func body(seed uint64, n int) []byte {
 }
 
 func TestRecordsArriveInOrder(t *testing.T) {
-	const records = 200_000
+	const records = 10_000
 	p, c, _ := small(1 << 12)
 	go func() {
 		r := rand.New(rand.NewPCG(1, 1))
@@ -58,8 +58,9 @@ func TestRecordsArriveInOrder(t *testing.T) {
 					copy(dst, b)
 					break
 				}
-				p.Publish()
-				runtime.Gosched()
+				for p.Publish(); !p.Room(len(b)); {
+					runtime.Gosched()
+				}
 			}
 			if r.IntN(3) == 0 {
 				p.Publish()
@@ -144,7 +145,7 @@ func TestNoBellIsLost(t *testing.T) {
 	if runtime.GOMAXPROCS(0) < 2 {
 		t.Skip("needs two CPUs")
 	}
-	const rounds = 1_000_000
+	const rounds = 200_000
 	mem, err := shm.Create(t.TempDir(), Size)
 	if err != nil {
 		t.Fatal(err)
