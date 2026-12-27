@@ -1,0 +1,243 @@
+package entities
+
+import (
+	"math"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/codec"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/recipe"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// newPackLab is a meadow with everything of a real version.
+func newPackLab(t *testing.T, version string, sky *testSky) *lab {
+	d := loadPack(t, version)
+	items, err := item.NewCatalog(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enchantments, err := enchant.Load(items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	book, err := recipe.Load(items, enchantments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := newLabWith(t, d, func(e *Env) {
+		e.Items, e.Loot, e.Sky, e.Shops = items, loot.New(book), sky, &testShop{}
+		e.Warn = func(err error) { t.Error(err) }
+	})
+	b.blocks.Fill(-48, 63, -48, 48, 63, 48, "grass_block")
+	b.sunlight()
+	return b
+}
+
+var versions = []string{"1.21.11", "26.1.2", "26.2", "26.3", "26.4.1"}
+
+func TestMobsOfEveryVersion(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			b := newPackLab(t, version, &testSky{darkness: night})
+			p, _ := b.join("Anna", 20.5, 64, 0.5)
+			for _, name := range []string{"cow", "pig", "sheep", "chicken", "zombie", "skeleton", "creeper", "spider", "slime", "enderman", "villager"} {
+				kind := b.Types.ID(key.MC(name))
+				if b.kinds[kind] == nil {
+					t.Fatalf("no behaviour for %s of class %s", name, b.data.Entities[kind].Class)
+				}
+				e := b.Spawn(b.level, kind, geom.Vec3{X: 1.5, Y: 64, Z: 1.5}, Summoned)
+				m := e.Logic.(*Mob)
+				if m.kind.diet != "" && len(m.kind.food) == 0 {
+					t.Errorf("%s has no food", name)
+				}
+				for _, sound := range []string{"hurt", "death"} {
+					b.audience.near = nil
+					b.call(e, sound)
+					if x, ok := last[*out.Sound](b.audience.near); !ok || x.ID == registry.None {
+						t.Errorf("no sound %s for %s: %v", sound, name, x)
+					}
+				}
+				saved := b.Save(e)
+				again, err := b.Load(saved.Clone())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if third := b.Save(again); !nbt.Equal(third, saved) {
+					t.Errorf("%s changes when it is saved twice:\n%s\n%s", name, nbt.Format(saved), nbt.Format(third))
+				}
+				b.pass(5)
+				m.pause = 0
+				b.Hurt(e, Source{Type: b.Damage(playerAttack).Type, By: p.Entity}, 1000)
+			}
+			items, points := b.things()
+			if items["minecraft:beef"] < 1 || items["minecraft:porkchop"] < 1 || items["minecraft:mutton"] < 1 || items["minecraft:chicken"] != 1 || points < 25 {
+				t.Errorf("the dead left %v and %d points", items, points)
+			}
+		})
+	}
+}
+
+func TestAnimalsOfEveryVersion(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			b := newPackLab(t, version, &testSky{})
+			p, _ := b.join("Anna", 0.5, 64, 1.5)
+			sheep, _ := b.put("sheep", 0.5, 64, 0.5)
+			b.hold(p, "blue_dye", 1)
+			equal(t, "dyes", b.Interact(p, sheep, Touch{}), true)
+			b.hold(p, "shears", 1)
+			equal(t, "shears", b.Interact(p, sheep, Touch{}), true)
+			if items, _ := b.things(); items["minecraft:blue_wool"] < 1 || items["minecraft:blue_wool"] > 3 {
+				t.Errorf("sheared %v", items)
+			}
+			hen, m := b.put("chicken", 3.5, 64, 0.5)
+			b.pickBreed(hen.Type, registry.None, hen.Extra)
+			m.Nature.(*Chicken).Egg = 1
+			b.pass(3)
+			if items, _ := b.things(); items["minecraft:egg"]+items["minecraft:brown_egg"]+items["minecraft:blue_egg"] != 1 {
+				t.Errorf("laid %v by %s", items, nbt.Format(hen.Extra))
+			}
+			for biome, want := range map[key.Key]string{"minecraft:plains": "minecraft:temperate", "minecraft:snowy_plains": "minecraft:cold", "minecraft:desert": "minecraft:warm"} {
+				c := nbt.NewCompound()
+				b.pickBreed(b.Types.ID("minecraft:cow"), b.data.ID(biomes, biome), c)
+				if got, _ := c.String("variant"); got != want {
+					t.Errorf("a cow in %s is %s", biome, got)
+				}
+			}
+			v, x := b.put("villager", -5.5, 64, 0.5)
+			b.SetJob(v, b.data.ID(professions, "minecraft:farmer"), 1)
+			b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: -5.5, Y: 64, Z: 1.5}})
+			b.hold(p, "stone", 1)
+			equal(t, "trades", b.Interact(p, v, Touch{}), true)
+			for level := int32(2); level <= mostLevels; level++ {
+				villager := x.Nature.(*Villager)
+				villager.customer, villager.wait, villager.Trader.XP = 0, 1, levelXP[level-2]
+				b.pass(2)
+				if villager.Trader.Level != level || len(villager.Trader.Offers) < int(level)*2-1 {
+					t.Errorf("level %d with %d offers, want %d", villager.Trader.Level, len(villager.Trader.Offers), level)
+				}
+			}
+			saves := []*nbt.Compound{b.Save(v)}
+			for range 2 {
+				again, err := b.Load(saves[len(saves)-1].Clone())
+				if err != nil {
+					t.Fatal(err)
+				}
+				saves = append(saves, b.Save(again))
+			}
+			// The first save may spell out values that are the default of a component.
+			if !nbt.Equal(saves[1], saves[2]) {
+				t.Errorf("the villager changes when it is saved again:\n%s\n%s", nbt.Format(saves[1]), nbt.Format(saves[2]))
+			}
+			offers := first(first(saves[0].Compound("Offers")).List("Recipes"))
+			equal(t, "saved offers", len(first(first(saves[2].Compound("Offers")).List("Recipes")).Items), len(offers.Items))
+			saves[0].Put("Offers", first(saves[2].Compound("Offers")))
+			equal(t, "saved villager", nbt.Format(saves[0]), nbt.Format(saves[2]))
+			for name := range workplaces {
+				if b.data.ID(blocks, name) == registry.None || b.data.ID(professions, workplaces[name]) == registry.None {
+					t.Errorf("%s makes no %s", name, workplaces[name])
+				}
+			}
+		})
+	}
+}
+
+func TestHabitatsOfEveryVersion(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			b := newPackLab(t, version, &testSky{darkness: night})
+			in := func(biome, group, name string) (weight int32) {
+				h := &b.habitats[b.data.ID(biomes, key.MC(biome))]
+				for i, c := range b.data.Categories {
+					if c.Name != group {
+						continue
+					}
+					for _, x := range h.spawns[i] {
+						if x.kind == b.Types.ID(key.MC(name)) {
+							weight += x.weight
+						}
+					}
+				}
+				return weight
+			}
+			equal(t, "spiders, cows and slimes of the plains", [3]int32{in("plains", "monster", "spider"), in("plains", "creature", "cow"), in("plains", "monster", "slime")}, [3]int32{100, 8, 100})
+			equal(t, "endermen of the end", in("the_end", "monster", "enderman"), int32(10))
+			forest := &b.habitats[b.data.ID(biomes, "minecraft:warped_forest")]
+			equal(t, "cost of endermen", forest.costs[b.Types.ID("minecraft:enderman")], spawnCost{1, 0.12})
+			overworld, nether := b.gloomOf(b.data.ID("minecraft:dimension_type", "minecraft:overworld")), b.gloomOf(b.data.ID("minecraft:dimension_type", "minecraft:the_nether"))
+			equal(t, "darkness", [2]gloom{overworld, nether}, [2]gloom{{0, 7, 0}, {7, 7, 15}})
+		})
+	}
+}
+
+// TestLooksOnTheWire encodes what saved entities look like with the real codec, which refuses values of a wrong kind.
+func TestLooksOnTheWire(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	c, err := codec.New(codec.Config{Table: codec.NewTable(), Data: b.data, Packets: b.data.Packets})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pose := nbt.NewCompound()
+	for _, part := range []string{"Head", "Body", "LeftArm", "RightArm", "LeftLeg", "RightLeg"} {
+		pose.Put(part, nbt.NewList(nbt.Float, float32(1), float32(2), float32(3)))
+	}
+	values := map[string]any{
+		"variant": "minecraft:temperate", "sound_variant": "minecraft:classic", "CollarColor": int8(3), "Variant": int32(1), "Strength": int32(3), "RabbitType": int32(4), "Type": "red", "type": "large",
+		"MainGene": "lazy", "HiddenGene": "brown", "Color": int8(4), "Peek": int8(30), "AttachFace": int8(2), "size": int32(3), "Facing": int8(3), "facing": int8(1), "ItemRotation": int8(5),
+		"Owner": []int32{1, 2, 3, 4}, "IsBaby": int8(1), "AgeLocked": int8(1), "IsScreamingGoat": int8(1), "HasLeftHorn": int8(0), "HasRightHorn": int8(0), "has_egg": int8(1), "sheared": int8(1),
+		"ChestedHorse": int8(1), "Tame": int8(1), "Sitting": int8(1), "HasNectar": int8(1), "Pumpkin": int8(0), "Small": int8(1), "Invisible": int8(1), "TicksFrozen": int32(20), "Glowing": int8(1),
+		"Item": nbt.NewCompound().Put("id", "minecraft:stone").Put("count", int32(1)), "VillagerData": nbt.NewCompound().Put("type", "minecraft:taiga").Put("profession", "minecraft:mason").Put("level", int32(2)),
+		"Pose":       pose,
+		"CustomName": "Berta", "Age": int32(-20), "powered": int8(1), "ignited": int8(1), "Size": int32(2), "carriedBlockState": "minecraft:dirt", "Sheared": int8(1),
+	}
+	special := map[key.Key]map[string]any{
+		"minecraft:cat": {"variant": "minecraft:tabby"}, "minecraft:wolf": {"variant": "minecraft:pale", "sound_variant": "minecraft:angry"}, "minecraft:painting": {"variant": "minecraft:kebab"},
+	}
+	shown := map[string]bool{}
+	for i := range b.data.Entities {
+		info := &b.data.Entities[i]
+		saved := nbt.NewCompound().Put("id", string(info.Key)).Put("Pos", doubles(geom.Vec3{X: 1, Y: 70, Z: 1}))
+		for name, v := range values {
+			saved.Put(name, v)
+		}
+		for name, v := range special[info.Key] {
+			saved.Put(name, v)
+		}
+		e, err := b.Load(saved)
+		if err != nil {
+			if registry.ID(i) != b.known.player {
+				t.Errorf("%s: %v", info.Key, err)
+			}
+			continue
+		}
+		for _, l := range b.looks[e.Type] {
+			if e.Meta[l.slot] != nil {
+				shown[l.class+"."+l.field] = true
+			}
+		}
+		m := out.EntityData{ID: 1, Type: e.Type}
+		for slot, v := range e.Meta {
+			if v != nil {
+				m.Fields = append(m.Fields, out.Field{Index: uint8(slot), Value: v})
+			}
+		}
+		if _, err := c.Append(nil, &m); err != nil {
+			t.Errorf("%s: %v", info.Key, err)
+		}
+		if n := b.Data(e); math.Abs(float64(n)) > 10 {
+			t.Errorf("%s comes with the number %d", info.Key, n)
+		}
+	}
+	for _, l := range allLooks {
+		if !shown[l.class+"."+l.field] {
+			t.Errorf("%s.%s was never set", l.class, l.field)
+		}
+	}
+}

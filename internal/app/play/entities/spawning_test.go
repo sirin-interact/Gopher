@@ -1,0 +1,280 @@
+package entities
+
+import (
+	"fmt"
+	"math"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+const (
+	oldBiome = `{"spawners": {"monster": [
+		{"type": "minecraft:zombie", "weight": 90, "minCount": 4, "maxCount": 4}, {"type": "minecraft:spider", "weight": 100, "minCount": 4, "maxCount": 4},
+		{"type": "minecraft:witch", "weight": 5, "minCount": 1, "maxCount": 1}, {"type": "minecraft:horse", "weight": 20, "minCount": 1, "maxCount": 1}],
+		"creature": [{"type": "minecraft:cow", "weight": 8, "minCount": 4, "maxCount": 4}], "ambient": [{"type": "minecraft:horse", "weight": 10, "minCount": 8, "maxCount": 8}]},
+		"spawn_costs": {"minecraft:zombie": {"energy_budget": 0.15, "charge": 0.7}}}`
+	newBiome = `{"attributes": {"minecraft:gameplay/natural_mob_spawns": {"argument": {"spawn_costs": {}, "spawns_by_category": {
+		"monster": [{"type": "minecraft:slime", "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 3}, "weight": 10}],
+		"creature": [{"type": "minecraft:sheep", "count": 4, "weight": 12}]}}, "modifier": "overlay"}}}`
+)
+
+func TestReadHabitats(t *testing.T) {
+	b := newLab(t, nil)
+	h, err := b.readHabitat([]byte(oldBiome))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := func(name string) registry.ID { return b.Types.ID(key.MC(name)) }
+	monsters := h.spawns[0]
+	if len(monsters) != 3 || monsters[0] != (spawn{id("zombie"), 90, 4, 4}) || monsters[2].kind != registry.None || h.totals[0] != 210 {
+		t.Errorf("monsters %+v of %d", monsters, h.totals[0])
+	}
+	if h.costs[id("zombie")] != (spawnCost{0.7, 0.15}) {
+		t.Errorf("costs %v", h.costs)
+	}
+	if h, err = b.readHabitat([]byte(newBiome)); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.spawns[0]) != 1 || h.spawns[0][0] != (spawn{id("slime"), 10, 1, 3}) || h.spawns[1][0] != (spawn{id("sheep"), 12, 4, 4}) {
+		t.Errorf("spawns %+v", h.spawns)
+	}
+	for _, broken := range []string{`{`, `{"spawners": {"monster": [{"type": 3}]}}`, `{"attributes": {"minecraft:gameplay/natural_mob_spawns": 4}}`} {
+		if _, err := b.readHabitat([]byte(broken)); err == nil {
+			t.Errorf("%s is no biome", broken)
+		}
+	}
+}
+
+// newWild is a lab with a real world, where everything of a biome file appears by itself.
+func newWild(t testing.TB, biome string, sky *testSky) *lab {
+	b, _ := newRealLab(t, 12)
+	b.env.Sky = sky
+	h, err := b.readHabitat([]byte(biome))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.habitats = []habitat{h, h}
+	return b
+}
+
+// light gives all loaded chunks the light of an open plain with the ground at a height.
+func (b *lab) light(ground int32) {
+	w := b.level.Blocks.(*world.World)
+	for c := range w.All() {
+		for i := range c.Sec {
+			if bottom := c.Dim.MinY + int32(i-1)*16; bottom >= ground-ground%16 {
+				if err := c.SetLevels(world.Sky, i, world.Uniform(true)); err != nil {
+					b.t.Fatal(err)
+				}
+			}
+		}
+		c.LightValid = true
+	}
+}
+
+// spawn runs the system for natural spawning alone.
+func (b *lab) appearFor(ticks int) {
+	x := spawning{b.Entities}
+	for n := range ticks {
+		tk := &tick.Tick{Number: uint64(n)}
+		var intents []tick.Intent
+		for _, k := range x.Regions(tk, nil) {
+			var chunks [16]geom.ChunkPos
+			for i := range int32(16) {
+				chunks[i] = geom.ChunkPos{X: k.X<<2 + i&3, Z: k.Z<<2 + i>>2}
+			}
+			intents = x.Compute(tk, 0, k, chunks[:], intents)
+		}
+		for i := range intents {
+			b.commitSpawn(tk, b.level, &intents[i])
+		}
+	}
+}
+
+func TestNaturalSpawning(t *testing.T) {
+	sky := &testSky{darkness: night}
+	b := newWild(t, oldBiome, sky)
+	b.place(-192, 60, -192, 191, 63, 191, "stone")
+	b.place(-192, 63, -192, -1, 63, 191, "grass_block")
+	b.light(64)
+	b.join("Anna", 0.5, 64, 0.5)
+	b.appearFor(1600)
+	zone := len(b.rooms[0].zone.chunks)
+	equal(t, "chunks of the zone", zone, 289)
+	zombies, spiders, cows := b.of("zombie"), b.of("spider"), b.of("cow")
+	if n := len(zombies) + len(spiders); n < 55 || n > 70 || len(zombies) == 0 || len(spiders) <= len(zombies) {
+		t.Errorf("%d zombies and %d spiders", len(zombies), len(spiders))
+	}
+	equal(t, "cows in the night", len(cows), 0)
+	for _, e := range append(zombies, spiders...) {
+		if d := math.Hypot(e.Body.Pos.X-0.5, e.Body.Pos.Z-0.5); d < leastFar || d > eyesight+1 || e.Body.Pos.Y != 64 {
+			t.Errorf("one appeared at %v", e.Body.Pos)
+		}
+	}
+	for i, x := range zombies {
+		for _, y := range zombies[:i] {
+			// The charge and the budget of the biome keep them about three blocks apart.
+			if d := math.Sqrt(between(x.Body.Pos, y.Body.Pos)); d < 0.7*0.7/0.15-0.01 {
+				t.Errorf("two zombies appeared %.1f blocks apart", d)
+			}
+		}
+	}
+	for _, e := range append(b.of("zombie"), b.of("spider")...) {
+		b.exit(e, entity.Discarded)
+	}
+	sky.darkness = 0
+	b.appearFor(4000)
+	equal(t, "monsters by day", len(b.of("zombie"))+len(b.of("spider")), 0)
+	cows = b.of("cow")
+	if len(cows) < 4 || len(cows) > 10 {
+		t.Errorf("%d cows", len(cows))
+	}
+	for _, e := range cows {
+		if e.Body.Pos.X >= 0 {
+			t.Errorf("a cow appeared on stone at %v", e.Body.Pos)
+		}
+	}
+	sky.darkness = night
+	b.rules.off["minecraft:spawn_monsters"] = true
+	b.appearFor(400)
+	equal(t, "monsters where they are forbidden", len(b.of("spider")), 0)
+	delete(b.rules.off, "minecraft:spawn_monsters")
+	b.rules.off["minecraft:spawn_mobs"] = true
+	b.appearFor(400)
+	equal(t, "monsters where nothing may appear", len(b.of("spider")), 0)
+	delete(b.rules.off, "minecraft:spawn_mobs")
+	b.rules.difficulty = peaceful
+	b.appearFor(400)
+	equal(t, "monsters in a peaceful world", len(b.of("spider")), 0)
+}
+
+func TestCapsBelongToPlayers(t *testing.T) {
+	sky := &testSky{darkness: night}
+	b := newWild(t, oldBiome, sky)
+	b.place(-192, 63, -192, 191, 63, 191, "stone")
+	b.light(64)
+	b.join("Anna", 0.5, 64, 0.5)
+	b.join("Bela", 3.5, 64, 0.5)
+	b.appearFor(1600)
+	if n := len(b.of("zombie")) + len(b.of("spider")); n > 70 {
+		t.Errorf("two players in one place have %d monsters", n)
+	}
+	q := b.Players()[1]
+	b.Move(b.Players()[0].Entity, Place{Level: b.level, Pos: geom.Vec3{X: -170, Y: 64, Z: 0.5}})
+	b.Move(q.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 170, Y: 64, Z: 0.5}})
+	b.appearFor(2400)
+	around := func(p *Player) (n int) {
+		for _, e := range append(b.of("zombie"), b.of("spider")...) {
+			if c, h := entity.ChunkAt(e.Body.Pos), entity.ChunkAt(p.Body.Pos); close(h, c) {
+				n++
+			}
+		}
+		return n
+	}
+	if n, m := around(b.Players()[0]), around(q); n > 72 || m < 30 || m > 72 {
+		t.Errorf("%d and %d monsters around two players", n, m)
+	}
+	b.Leave(q)
+	b.Leave(b.Players()[0])
+	b.appearFor(4)
+	equal(t, "chunks without players", [2]int{len(b.rooms[0].zone.chunks), len(b.rooms[0].zone.regions)}, [2]int{})
+}
+
+func TestSlimeChunks(t *testing.T) {
+	r := newJavaRandom(42)
+	equal(t, "first numbers of java.util.Random with the seed 42", fmt.Sprint(r.below(10), r.below(10), r.below(10), r.below(100)), "0 3 8 84")
+	n := 0
+	for x := range int32(200) {
+		for z := range int32(200) {
+			if slimy(12345, x-100, z-100) {
+				n++
+			}
+		}
+	}
+	if n < 3600 || n > 4400 {
+		t.Errorf("%d of 40000 chunks have slimes, want a tenth", n)
+	}
+}
+
+func TestZoneFollowsPlayers(t *testing.T) {
+	b := newWild(t, oldBiome, &testSky{})
+	r := b.rooms[0]
+	for i := range 6 {
+		b.join(fmt.Sprint(i), float64(i)*20, 64, float64(i%3)*40)
+	}
+	for step := range 200 {
+		for i, p := range b.Players() {
+			at := p.Body.Pos
+			at.X += float64((step*7+i*5)%9-4) * 6
+			at.Z += float64((step*3+i*11)%9-4) * 6
+			b.Move(p.Entity, Place{Level: b.level, Pos: at})
+		}
+		r.zone.move(r)
+		want := map[geom.ChunkPos]bool{}
+		regions := map[tick.RegionKey]int32{}
+		for _, p := range b.Players() {
+			home := entity.ChunkAt(p.Body.Pos)
+			for dx := int32(-8); dx <= 8; dx++ {
+				for dz := int32(-8); dz <= 8; dz++ {
+					if c := (geom.ChunkPos{X: home.X + dx, Z: home.Z + dz}); !want[c] {
+						want[c] = true
+						regions[tick.RegionKey{X: c.X >> 2, Z: c.Z >> 2}]++
+					}
+				}
+			}
+		}
+		if len(want) != len(r.zone.chunks) || len(regions) != len(r.zone.regions) || len(regions) != len(r.zone.list) {
+			t.Fatalf("step %d: %d chunks in %d regions, want %d in %d", step, len(r.zone.chunks), len(r.zone.regions), len(want), len(regions))
+		}
+		for k, n := range regions {
+			if r.zone.regions[k] != n {
+				t.Fatalf("step %d: %d chunks in %v, want %d", step, r.zone.regions[k], k, n)
+			}
+		}
+	}
+}
+
+// TestSpawnedMobs looks at what is up to chance.
+func TestSpawnedMobs(t *testing.T) {
+	b := newMeadow(t, nil)
+	b.rules.difficulty = hard
+	b.env.Sky = &testSky{day: 3 << 20}
+	count := map[string]int{}
+	const n = 2000
+	for range n {
+		e := b.Spawn(b.level, b.Types.ID("minecraft:zombie"), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, Naturally)
+		m := e.Logic.(*Mob)
+		if m.Baby() {
+			count["baby"]++
+			near(t, "speed of a baby", m.Value(b.known.speed), float64(float32(0.23))*1.5)
+		}
+		if m.Gear[MainHand].Count > 0 {
+			count["armed"]++
+		}
+		if left, _ := e.Extra.Bool("LeftHanded"); left {
+			count["left"]++
+		}
+		b.exit(e, entity.Discarded)
+		s := b.Spawn(b.level, b.Types.ID("minecraft:slime"), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, Naturally).Logic.(*Mob).Nature.(*Slime)
+		count[fmt.Sprint("size ", s.Size)]++
+	}
+	for what, share := range map[string]float64{"baby": 0.05, "armed": 0.05, "left": 0.05, "size 3": 0} {
+		if got := float64(count[what]) / n; math.Abs(got-share) > 0.02 {
+			t.Errorf("%s: %.3f, want %.3f", what, got, share)
+		}
+	}
+	if count["size 1"] < n/8 || count["size 2"] < n/8 || count["size 4"] < n/4 {
+		t.Errorf("slimes %v", count)
+	}
+	skeleton := b.Spawn(b.level, b.Types.ID("minecraft:skeleton"), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, Naturally)
+	equal(t, "bow", LivingOf(skeleton).Gear[MainHand], b.stack("bow", 1))
+	if b.Spawn(b.level, b.Types.ID("minecraft:item"), geom.Vec3{}, Naturally) != nil || b.Spawn(b.level, registry.None, geom.Vec3{}, Naturally) != nil {
+		t.Error("things are spawned as mobs")
+	}
+}
