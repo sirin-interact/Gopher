@@ -127,7 +127,7 @@ func (Plain) Shared(_ int, packet []byte) (*buf.Frame, error) {
 	return f, nil
 }
 
-// Store is an entity.Store of maps.
+// Store is an entity.Store of maps. All entities are one block high and wide.
 type Store struct {
 	Entities map[entity.ID]*entity.Entity
 	chunks   map[geom.ChunkPos][]*entity.Entity
@@ -142,7 +142,13 @@ func NewStore() *Store {
 
 func (s *Store) ByID(id entity.ID) *entity.Entity           { return s.Entities[id] }
 func (s *Store) InChunk(p geom.ChunkPos) []*entity.Entity   { return s.chunks[p] }
-func (s *Store) InBox(geom.AABB, func(*entity.Entity) bool) {}
+func (s *Store) InBox(b geom.AABB, f func(*entity.Entity) bool) {
+	for _, e := range s.Entities {
+		if p := e.Body.Pos; p.X+0.5 > b.Min.X && p.X-0.5 < b.Max.X && p.Y+1 > b.Min.Y && p.Y < b.Max.Y && p.Z+0.5 > b.Min.Z && p.Z-0.5 < b.Max.Z && !f(e) {
+			return
+		}
+	}
+}
 
 func (s *Store) ByUUID(id entity.UUID) *entity.Entity {
 	for _, e := range s.Entities {

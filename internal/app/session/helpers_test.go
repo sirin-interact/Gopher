@@ -146,11 +146,16 @@ func (g *game) Own(e *entity.Entity, dst []out.Message) []out.Message {
 	return append(dst, &out.Abilities{}, &out.Health{Health: 20})
 }
 func (g *game) Configure(*entity.Entity, in.Settings) {}
+
+// Step knows no blocks but a floor at the height where everybody starts.
 func (g *game) Step(_ *tick.Level, e *entity.Entity, by geom.Vec3) Step {
-	if g.step == nil {
-		return Step{Got: by, Loaded: true}
+	if g.step != nil {
+		return g.step(e, by)
 	}
-	return g.step(e, by)
+	if y := e.Body.Pos.Y; y >= floor {
+		by.Y = max(by.Y, floor-y)
+	}
+	return Step{Got: by, Loaded: true}
 }
 func (g *game) Floats(*tick.Level, *entity.Entity) bool { return g.floats }
 
@@ -194,6 +199,8 @@ func (g *game) levelOf(e *entity.Entity) *tick.Level {
 	}
 	return g.level
 }
+
+const floor = 64
 
 type worlds struct{}
 

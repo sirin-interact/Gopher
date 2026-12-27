@@ -232,6 +232,34 @@ func TestFloatingEndsTheSession(t *testing.T) {
 	if float(r, c, 5); c.ended() != "multiplayer.disconnect.flying" {
 		t.Errorf("ended with %q", c.ended())
 	}
+	r, c = start(func(*rig) {})
+	for i := 0; i < longestFloat+5 && !c.Gone(); i++ {
+		c.moveTo(8, 80, 8)
+		r.step()
+	}
+	if c.ended() != "multiplayer.disconnect.flying" {
+		t.Errorf("a client that lies about the ground: ended with %q", c.ended())
+	}
+	r, c = start(func(*rig) {})
+	boat := &entity.Entity{ID: 100, Type: cowType, Body: entity.Body{Pos: geom.Vec3{X: 8, Y: 79.5, Z: 8}}}
+	r.game.level.Ents.Add(boat)
+	for range longestFloat + 5 {
+		c.moveTo(8, 80, 8)
+		r.step()
+	}
+	if c.Gone() {
+		t.Error("kicked for standing on an entity")
+	}
+	c.push(in.Move{Pos: geom.Vec3{X: 8, Y: 81, Z: 8}, HasPos: true}, in.TickEnd{})
+	r.step()
+	r.game.deadly = true
+	for i := 0; i < 2*longestFloat && !c.Gone(); i++ {
+		c.push(in.Move{Pos: c.pos(), HasPos: true}, in.TickEnd{})
+		r.step()
+	}
+	if c.Gone() {
+		t.Errorf("somebody who died in the air is kicked: %q", c.ended())
+	}
 	r, c = start(func(r *rig) { r.game.floats = true })
 	if float(r, c, 100); c.Gone() {
 		t.Error("somebody who can fly was kicked")
