@@ -33,9 +33,8 @@ func TestDoRunsEveryItemOnce(t *testing.T) {
 	for _, workers := range []int{1, 2, 7, 32} {
 		for _, spin := range []time.Duration{0, 20 * time.Microsecond} {
 			t.Run(fmt.Sprintf("%d workers spin %v", workers, spin), func(t *testing.T) {
-				p := NewPool(workers)
+				p := newPool(workers, spin)
 				defer p.Close()
-				p.spin = spin
 				var hits [700]atomic.Int32
 				var running atomic.Int32
 				f := func(worker, item int) {

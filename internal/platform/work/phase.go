@@ -48,9 +48,12 @@ type PhasePool struct {
 
 // NewPool starts workers-1 goroutines; the caller of Do is the remaining worker.
 func NewPool(workers int) *PhasePool {
-	workers = max(1, workers)
+	return newPool(max(1, workers), spinFor(runtime.GOMAXPROCS(0)))
+}
+
+func newPool(workers int, spin time.Duration) *PhasePool {
 	p := &PhasePool{
-		spin:    spinFor(runtime.GOMAXPROCS(0)),
+		spin:    spin,
 		finish:  make(chan struct{}, 1),
 		workers: make([]phaseWorker, workers),
 	}
