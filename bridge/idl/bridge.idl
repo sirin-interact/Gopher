@@ -61,6 +61,15 @@ enum Toggle : u8 { sneak, sprint, flight }
 // loadedChunks and forcedChunks (long arrays with z in the upper half).
 // Fields of server.state: onlineMode, proxyOnlineMode, hardcore, whitelist, enforceWhitelist, allowFlight, allowNether, allowEnd (0 or 1), maxPlayers,
 // port, viewDistance, simulationDistance, spawnProtection, idleTimeout, gameMode, tickTimes (nanoseconds, a long array), ip, motd, level (strings).
+// world.get also has generated:x,z (1 for a chunk that is loaded or on the disk), world.set also has refresh (a chunk to send again, as above).
+// tickTimes begin with the newest tick.
+// Windows: 0 is the one a player always has, with menu -1, no title and the crafting grid with its result on top. view.open gives -1 when
+// another plugin refused. InvInfo.kind is the name of the type of inventory in the API, menu is -1 for one without a window of its own.
+// entity.inventory has 0 for what a player carries and 1 for the ender chest. It and block.inventory give -1 for nothing. An inventory of a
+// block that nobody asked for in ten minutes is gone under its number and gets a new one.
+// Lines of commands have no slash, except in AsyncTabComplete, whose line is what the client wrote. Addresses have a port behind them.
+// PlayerLogin comes before the player has an entity, so its id is -1 there. parts of EntityDamage is empty: armor counts after the event.
+// newXp of PlayerDeath is what the player owns after it respawns, in points.
 // Lists of server.list, server.ban and server.pardon: ops, whitelist, players, addresses. Times are in milliseconds, 0 for never.
 
 struct Loc { w world; x f64; y f64; z f64; yaw f32; pitch f32; }
