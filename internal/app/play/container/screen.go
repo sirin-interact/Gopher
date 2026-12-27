@@ -33,6 +33,9 @@ type Player interface {
 }
 
 // Screen is what one player sees of items: the inventory, the cursor and the open window. Tick goroutine only.
+//
+// Whatever a client does, it is answered by the Sync at the end of the tick, so that many packets cannot make the server
+// send large items again and again.
 type Screen struct {
 	Inv *inventory.Inventory
 
@@ -43,6 +46,8 @@ type Screen struct {
 	own      *Window
 	open     *Window
 	closing  bool // the listener hears about it
+	full     bool // the next Sync sends the whole window
+	offhand  bool // the next Sync sends the other hand
 	lastID   int32
 	drops    int
 }
@@ -62,8 +67,8 @@ func (s *Screen) Window() *Window {
 	return s.own
 }
 
-// Open shows a window in place of the present one. It is false when the window is not open afterwards, because a listener
-// refused it, replaced it at once or is just hearing about the end of another window.
+// Open shows a window in place of the present one. It is false when a listener refused, or is just hearing about the end
+// of another window.
 func (s *Screen) Open(w *Window, title text.Text) bool {
 	s.Close(Replaced)
 	if s.closing || s.listener != nil && !s.listener.Opening(w, &title) {
@@ -76,10 +81,8 @@ func (s *Screen) Open(w *Window, title text.Text) bool {
 	s.lastID = s.lastID%maxWindowID + 1
 	w.id, s.open = s.lastID, w
 	s.player.Send(&out.OpenScreen{Container: w.id, Menu: s.book.Items.ID("minecraft:menu", w.Kind), Title: title})
-	s.Resend()
-	if s.open != w {
-		return false
-	}
+	s.full = false
+	w.resend(s.player.Send)
 	if w.opened != nil {
 		w.opened()
 	}
@@ -117,7 +120,6 @@ func (s *Screen) close(w *Window, why Reason, tell bool) {
 		return
 	}
 	s.open = nil
-	s.hashes.Forget()
 	if tell {
 		s.player.Send(&out.CloseScreen{Container: w.id})
 	}
@@ -130,6 +132,7 @@ func (s *Screen) close(w *Window, why Reason, tell bool) {
 
 // release gives the player everything that would be gone with the window.
 func (s *Screen) release(w *Window) {
+	s.hashes.Forget()
 	w.Reset()
 	carried := w.Carried
 	w.Carried = item.Stack{}
@@ -152,13 +155,23 @@ func (s *Screen) Give(x item.Stack) {
 	}
 }
 
-// Sync runs once per tick. It closes a window whose station is gone and sends what the client does not know yet.
+// Sync runs once per tick, after the client's packets. It closes a window whose station is gone and sends what the client
+// does not know yet.
 func (s *Screen) Sync() {
 	if s.open != nil && !s.open.valid() {
 		s.Close(OutOfReach)
 	}
 	s.drops = max(s.drops-1, 0)
-	s.update()
+	w := s.refreshed()
+	if s.offhand && w != s.own {
+		s.syncOffhand()
+	}
+	if s.full {
+		w.resend(s.player.Send)
+	} else {
+		w.sync(s.player.Send)
+	}
+	s.full, s.offhand = false, false
 }
 
 // refreshed lets the open window work out what it offers. A listener may open or close windows there, so the one that is
@@ -170,14 +183,12 @@ func (s *Screen) refreshed() *Window {
 	return s.Window()
 }
 
-func (s *Screen) update() { s.refreshed().sync(s.player.Send) }
-
-// Resend sends the whole window again.
-func (s *Screen) Resend() { s.refreshed().resend(s.player.Send) }
+// Resend makes the next Sync send the whole window again.
+func (s *Screen) Resend() { s.full = true }
 
 // usable returns the window the player may work in now, or nil.
 func (s *Screen) usable() *Window {
-	w := s.Window()
+	w := s.refreshed()
 	if s.player.Spectator() {
 		return nil
 	}
@@ -190,8 +201,8 @@ func (s *Screen) usable() *Window {
 
 // Click carries out a click. The client has already done it on its side, so everything it got wrong is sent again.
 func (s *Screen) Click(m in.Click) {
-	w := s.Window()
-	if w.id != m.Container || s.usable() == nil {
+	w := s.usable()
+	if w == nil || w.id != m.Container {
 		s.undo(&m)
 		return
 	}
@@ -208,28 +219,21 @@ func (s *Screen) Click(m in.Click) {
 		s.undo(&m)
 		return
 	}
-	if c.Mode == inventory.Swap && c.Button == inventory.Offhand && w != s.own {
-		s.resendOffhand()
-	}
-	stale := m.State != w.state
+	s.offhand = s.offhand || c.Mode == inventory.Swap && c.Button == inventory.Offhand
+	s.full = s.full || m.State != w.state
 	w.claim(&m)
-	if stale {
-		s.Resend()
-	} else {
-		s.update()
-	}
 }
 
 // undo corrects a client that carried out a click for which its window was not, or is no longer, there.
 func (s *Screen) undo(m *in.Click) {
-	if m.Container == s.own.id && s.open != nil {
+	if m.Container == s.own.id {
 		s.own.claim(m)
 	}
 	s.Resend()
 }
 
-// resendOffhand corrects the one slot that a click can change although no window but the player's own shows it.
-func (s *Screen) resendOffhand() {
+// syncOffhand corrects the one slot that a click can change although no window but the player's own shows it.
+func (s *Screen) syncOffhand() {
 	x := s.Inv.Get(inventory.Offhand)
 	s.own.seen.slots[ownOff], s.own.seen.wrong[ownOff] = x, false
 	s.player.Send(&out.Slot{Container: s.own.id, State: s.own.nextState(), Slot: ownOff, Item: x})
@@ -268,7 +272,6 @@ func (s *Screen) shows(w *Window, id int32) bool { return s.Window() == w && w.i
 func (s *Screen) Button(m in.ContainerButton) {
 	if w := s.usable(); w != nil && w.id == m.Container && w.button != nil {
 		w.button(m.Button)
-		s.update()
 	}
 }
 
@@ -276,7 +279,6 @@ func (s *Screen) Button(m in.ContainerButton) {
 func (s *Screen) Rename(m in.Rename) {
 	if w := s.usable(); w != nil && w.rename != nil {
 		w.rename(m.Name)
-		s.update()
 	}
 }
 
@@ -284,7 +286,6 @@ func (s *Screen) Rename(m in.Rename) {
 func (s *Screen) ChooseOffer(m in.Trade) {
 	if w := s.usable(); w != nil && w.trade != nil {
 		w.trade(m.Index)
-		s.update()
 	}
 }
 
@@ -292,7 +293,6 @@ func (s *Screen) ChooseOffer(m in.Trade) {
 func (s *Screen) ChooseEffects(m in.Beacon) {
 	if w := s.usable(); w != nil && w.effects != nil {
 		w.effects(m.Primary, m.Secondary)
-		s.update()
 	}
 }
 

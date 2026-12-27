@@ -318,6 +318,7 @@ func TestAnvil(t *testing.T) {
 		t.Errorf("a repair with four ingots costs %d", p.props[0])
 	}
 	p.Rename(in.Rename{Name: "Bl\x07ade\u00a7"})
+	p.Sync()
 	p.check("rename")
 	p.expect("named", 2, p.with(repaired, p.c.Types.CustomName, "Blade"))
 	p.click(2, 0, in.Pickup)
@@ -370,6 +371,7 @@ func TestAnvil(t *testing.T) {
 		p.put(0, v.left)
 		p.put(1, v.right)
 		p.Rename(in.Rename{Name: v.name})
+		p.Sync()
 		if p.props[0] != v.cost || p.at(2).Empty() == v.offered {
 			t.Errorf("%s: %+v for %d levels", v.what, p.at(2), p.props[0])
 		}
@@ -387,6 +389,7 @@ func TestAnvilListener(t *testing.T) {
 	p.levels = 3
 	p.put(0, p.of("stone", 1))
 	p.Rename(in.Rename{Name: "x"})
+	p.Sync()
 	p.expect("replaced", 2, p.of("emerald", 2))
 	p.click(2, 0, in.Pickup)
 	if p.levels != 0 || p.Window().Carried != p.of("emerald", 2) || !p.at(0).Empty() {
@@ -432,11 +435,13 @@ func TestEnchantingTable(t *testing.T) {
 	clue, level := registry.ID(p.props[6]), int32(p.props[9])
 	for _, n := range []int32{-1, 3, 99} {
 		p.Button(in.ContainerButton{Container: p.Window().ID(), Button: n})
+		p.Sync()
 	}
 	if used != 0 {
 		t.Error("an offer that does not exist was sold")
 	}
 	p.Button(in.ContainerButton{Container: p.Window().ID(), Button: 2})
+	p.Sync()
 	p.check("enchanted")
 	if got := p.book.Enchantments.Active(p.at(0), clue); got != level || p.levels != 27 || p.at(1).Count != 2 || used != 1 || p.seed == 12345 {
 		t.Errorf("the clue promised level %d, got %d, %d levels and %+v left", level, got, p.levels, p.at(1))
@@ -447,10 +452,12 @@ func TestEnchantingTable(t *testing.T) {
 	p.put(0, p.of("book", 1))
 	p.Sync()
 	p.Button(in.ContainerButton{Container: p.Window().ID(), Button: 2})
+	p.Sync()
 	if p.at(0).Item != p.of("book", 1).Item {
 		t.Error("two lapis were enough for the third offer")
 	}
 	p.Button(in.ContainerButton{Container: p.Window().ID(), Button: 1})
+	p.Sync()
 	if p.at(0).Item != p.of("enchanted_book", 1).Item || len(p.book.Enchantments.Stored(p.at(0))) == 0 || !p.at(1).Empty() {
 		t.Errorf("a book became %+v", p.at(0))
 	}
@@ -523,7 +530,11 @@ func TestSmithingTable(t *testing.T) {
 func TestStonecutter(t *testing.T) {
 	p := newTest(t)
 	p.open(p.Stonecutter(Station{}))
-	choose := func(n int32) { p.Button(in.ContainerButton{Container: p.Window().ID(), Button: n}); p.check("choose") }
+	choose := func(n int32) {
+		p.Button(in.ContainerButton{Container: p.Window().ID(), Button: n})
+		p.Sync()
+		p.check("choose")
+	}
 	p.put(0, p.of("stone", 5))
 	p.Sync()
 	p.expect("nothing chosen", 1, item.Stack{})
@@ -559,7 +570,11 @@ func TestStonecutter(t *testing.T) {
 func TestLoom(t *testing.T) {
 	p := newTest(t)
 	p.open(p.Loom(Station{}))
-	choose := func(n int32) { p.Button(in.ContainerButton{Container: p.Window().ID(), Button: n}); p.check("choose") }
+	choose := func(n int32) {
+		p.Button(in.ContainerButton{Container: p.Window().ID(), Button: n})
+		p.Sync()
+		p.check("choose")
+	}
 	p.Inv.Set(0, p.of("white_banner", 9))
 	p.Inv.Set(1, p.of("red_dye", 9))
 	p.Inv.Set(2, p.of("creeper_banner_pattern", 1))
@@ -627,6 +642,7 @@ func TestBeacon(t *testing.T) {
 		before := used
 		p.put(0, p.of("iron_ingot", 1))
 		p.ChooseEffects(in.Beacon{Primary: effect(v.primary), Secondary: effect(v.secondary)})
+		p.Sync()
 		p.check("effects")
 		if ok := used > before; ok != v.ok || ok != p.at(0).Empty() || ok && (b.Primary != effect(v.primary) || p.props[1] != int16(b.Primary)+1) {
 			t.Errorf("%+v: accepted %v, %+v", v, ok, b)
@@ -635,6 +651,7 @@ func TestBeacon(t *testing.T) {
 	before := used
 	p.put(0, item.Stack{})
 	p.ChooseEffects(in.Beacon{Primary: effect("speed"), Secondary: registry.None})
+	p.Sync()
 	if used != before {
 		t.Error("effects without a payment")
 	}
@@ -655,6 +672,7 @@ func TestMerchant(t *testing.T) {
 	p.Inv.Set(1, p.of("book", 2))
 	p.Sync()
 	p.ChooseOffer(in.Trade{Index: 0})
+	p.Sync()
 	p.check("first offer")
 	p.expect("payment", 0, p.of("emerald", 20))
 	p.expect("bread", 2, p.of("bread", 1))
@@ -668,6 +686,7 @@ func TestMerchant(t *testing.T) {
 	}
 	p.expect("sold out", 2, item.Stack{})
 	p.ChooseOffer(in.Trade{Index: 1})
+	p.Sync()
 	p.check("second offer")
 	p.expect("second payment", 1, p.of("book", 2))
 	p.expect("map", 2, p.of("map", 1))
@@ -681,6 +700,7 @@ func TestMerchant(t *testing.T) {
 	}
 	for _, n := range []int32{-1, 2, 1 << 30} {
 		p.ChooseOffer(in.Trade{Index: n})
+		p.Sync()
 		p.check("no such offer")
 	}
 	p.leave()
@@ -691,6 +711,7 @@ func TestMerchant(t *testing.T) {
 	p.Inv.Set(11, p.of("emerald", 6))
 	p.Sync()
 	p.ChooseOffer(in.Trade{Index: 1})
+	p.Sync()
 	p.expect("a payment from several stacks", 0, p.of("emerald", 11))
 	p.SetCursor(p.of("emerald", 1))
 	p.Sync()
@@ -811,6 +832,7 @@ func TestPackStations(t *testing.T) {
 		p.put(1, p.of("light_blue_dye", 1))
 		p.Sync()
 		p.Button(in.ContainerButton{Container: p.Window().ID(), Button: 3})
+		p.Sync()
 		v, _ := p.c.Get(p.at(3), p.c.Types.BannerPatterns)
 		if l, _ := v.(*nbt.List); l.Len() != 1 {
 			t.Errorf("the loom made %+v", p.at(3))

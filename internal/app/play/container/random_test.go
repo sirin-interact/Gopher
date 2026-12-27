@@ -366,6 +366,14 @@ func (g *room) worth() (total int) {
 	return total
 }
 
+// next goes on, mostly to another tick.
+func (g *room) next(what string) {
+	g.t.Helper()
+	if g.r.IntN(4) > 0 {
+		g.settle(what)
+	}
+}
+
 // settle ends the tick for both players and compares what they see with the truth.
 func (g *room) settle(what string) {
 	g.t.Helper()
@@ -470,7 +478,7 @@ func playedOut(g *room, more func() bool) {
 		if after := g.worth(); after > before || after < before && !g.used {
 			g.t.Fatalf("%s: everything was worth %d and is worth %d now", what, before, after)
 		}
-		g.settle(what)
+		g.next(what)
 	}
 }
 
@@ -557,7 +565,7 @@ func TestPackRandomPlay(t *testing.T) {
 			if n%8 == 0 {
 				g.supply(g.players[n/8%2])
 			}
-			g.settle(fmt.Sprintf("step %d, %s", n, g.step()))
+			g.next(fmt.Sprintf("step %d, %s", n, g.step()))
 		}
 	})
 }
@@ -652,7 +660,7 @@ func TestOddComponents(t *testing.T) {
 				}
 				p.Button(in.ContainerButton{Container: w.ID(), Button: int32(r.IntN(3))})
 			}
-			g.settle(fmt.Sprintf("seed %d, step %d, %s", seed, n, g.step()))
+			g.next(fmt.Sprintf("seed %d, step %d, %s", seed, n, g.step()))
 		}
 	}
 }
