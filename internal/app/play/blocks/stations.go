@@ -143,12 +143,6 @@ func struckCandle(l *level, p pos, s state, by being, _ face, _ geom.Vec3) {
 	}
 }
 
-func insideCampfire(l *level, _ pos, s state, e being) {
-	if l.b.table.Is(s, block.Lit) {
-		l.b.env.Beings.Hurt(e, "minecraft:campfire", max(l.kind(s).number, 1), nil)
-	}
-}
-
 func cakeMeasure(l *level, _ pos, s state) int { return 14 - 2*l.b.table.Get(s, block.Bites) }
 
 func useCake(l *level, p pos, s state, c *Click) result {
@@ -549,14 +543,6 @@ func updateDripleaf(l *level, p pos, s state, _ registry.ID, _ bool) {
 		tiltDripleaf(l, p, s, block.TiltNone, l.b.sounds.DripleafUp, 0)
 	}
 }
-
-func steppedMagma(l *level, _ pos, _ state, e being) {
-	if !l.b.env.Beings.Describe(e).Sneaking {
-		l.b.env.Beings.Hurt(e, "minecraft:hot_floor", 1, nil)
-	}
-}
-
-func insideWitherRose(l *level, _ pos, _ state, e being) { l.b.env.Beings.Wither(e, 40) }
 
 func insidePlate(l *level, p pos, s state, _ being) {
 	if plateStrength(l, p, s) == 0 {

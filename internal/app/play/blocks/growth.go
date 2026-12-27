@@ -637,9 +637,8 @@ func shapeSoil(l *level, p pos, s state, side face, _ state) state {
 }
 
 func landedFarmland(l *level, p pos, s state, e being, fallen float64) {
-	who := l.b.env.Beings.Describe(e)
-	width, height := who.Box.Max.X-who.Box.Min.X, who.Box.Max.Y-who.Box.Min.Y
-	if l.b.rand.Float64() >= fallen-0.5 || !who.Living || width*width*height <= 0.512 {
+	size := e.Body.Size
+	if l.b.rand.Float64() >= fallen-0.5 || !l.b.env.Beings.Describe(e).Living || size.Width*size.Width*size.Height <= 0.512 {
 		return
 	}
 	to := l.kind(s).into

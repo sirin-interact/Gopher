@@ -171,7 +171,7 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 		if share > 1 {
 			continue
 		}
-		dx, dy, dz := at.X-x.at.X, who.Eyes+at.Y-x.at.Y, at.Z-x.at.Z
+		dx, dy, dz := at.X-x.at.X, float64(who.Eyes)+at.Y-x.at.Y, at.Z-x.at.Z
 		if _, tnt := e.Logic.(*Primed); tnt {
 			dy = at.Y - x.at.Y
 		}
@@ -179,7 +179,7 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 		if n == 0 {
 			continue
 		}
-		force := (1 - share) * l.exposure(x.at, who.Box)
+		force := (1 - share) * l.exposure(x.at, e.Body.Box())
 		damage := float32((force*force+force)/2*7*reach + 1)
 		source := key.Key("minecraft:explosion")
 		if x.by != nil {
@@ -193,7 +193,7 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 		}
 		push := geom.Vec3{X: dx / n * force, Y: dy / n * force, Z: dz / n * force}
 		push = scale(push, 1-who.Firm)
-		l.b.env.Beings.Push(e, push)
+		l.setSpeed(e, geom.Vec3{X: e.Body.Vel.X + push.X, Y: e.Body.Vel.Y + push.Y, Z: e.Body.Vel.Z + push.Z})
 		pushed[e.ID] = push
 	}
 	return pushed

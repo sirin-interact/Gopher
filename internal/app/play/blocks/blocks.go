@@ -79,50 +79,35 @@ type Beings interface {
 	Spawn(l *tick.Level, kind registry.ID, at, speed geom.Vec3, logic any) *entity.Entity
 	// Hatch lets an animal or monster appear.
 	Hatch(l *tick.Level, kind key.Key, at geom.Vec3)
-	Remove(l *tick.Level, e *entity.Entity)
 	// Pop drops an item somewhere inside of a block.
 	Pop(l *tick.Level, p geom.BlockPos, s item.Stack)
 	// Throw makes an item that flies.
 	Throw(l *tick.Level, at, speed geom.Vec3, s item.Stack)
 	// Award leaves experience.
 	Award(l *tick.Level, at geom.Vec3, points int32)
+	// Stack returns what a dropped item is, and the empty stack for all other entities.
+	Stack(*entity.Entity) item.Stack
+	// SetStack changes a dropped item, which goes away with the empty stack.
+	SetStack(l *tick.Level, e *entity.Entity, s item.Stack)
 
 	// Hurt takes the name of a damage type. by is nil when no being is to blame.
 	Hurt(e *entity.Entity, damage key.Key, amount float32, by *entity.Entity)
 	Ignite(e *entity.Entity, ticks int32)
 	// Douse puts out the flames of an entity, and reports false when there were none.
 	Douse(*entity.Entity) bool
-	Wither(e *entity.Entity, ticks int32)
-
-	// Move moves an entity by its speed, stopped by blocks. It reports whether it stands on something.
-	Move(l *tick.Level, e *entity.Entity) (grounded bool)
-	// Push adds to the speed of an entity.
-	Push(e *entity.Entity, v geom.Vec3)
-	// Fling gives an entity a speed of one block per tick in a direction.
-	Fling(e *entity.Entity, way geom.Face)
-	// Shove moves an entity against its will, as far as blocks let it.
-	Shove(e *entity.Entity, way geom.Vec3)
-
-	// Stack returns what a dropped item is, and the empty stack for all other entities.
-	Stack(*entity.Entity) item.Stack
-	// SetStack changes a dropped item, which goes away with the empty stack.
-	SetStack(l *tick.Level, e *entity.Entity, s item.Stack)
+	// InPortal tells that an entity is inside of a portal block.
+	InPortal(e *entity.Entity, at Place)
 	// Dispense does what dispensers do with entities: shooting, dressing, shearing, spawning. It returns what is left of
 	// the stack, and false when this kind has nothing to do here.
 	Dispense(at Place, way geom.Face, kind string, s item.Stack, how *registry.Dispense) (item.Stack, bool)
-
-	// InPortal tells that an entity is inside of a portal block.
-	InPortal(e *entity.Entity, at Place)
 	PlayerNear(l *tick.Level, at geom.Vec3, distance float64) bool
 	// Blasted shows an explosion to the players near. pushed holds what it did to the speed of everybody.
 	Blasted(l *tick.Level, m *out.Explosion, pushed map[entity.ID]geom.Vec3)
 }
 
-// Being is what blocks have to know about an entity.
+// Being is what blocks have to know about an entity besides its body.
 type Being struct {
-	Box      geom.AABB
-	Eyes     float64 // height above its feet
-	Fallen   float64 // blocks since it last stood
+	Eyes     float32 // height above its feet
 	Living   bool
 	Sneaking bool
 	Burning  bool
@@ -190,6 +175,7 @@ type Blocks struct {
 	sounds sounds
 	levels []*level // by level index
 	rand   *rand.Rand
+	shapes *entity.Shapes
 
 	hanging              []registry.ID // by item: the block for walls
 	candleCakes          []state       // by the block of the candle
@@ -222,7 +208,7 @@ func New(env Env) (*Blocks, error) {
 	}
 	b := &Blocks{
 		env: env, data: env.Data, table: table, diggers: map[entity.ID]*digger{},
-		rand: rand.New(rand.NewPCG(env.Seed, 0)),
+		rand: rand.New(rand.NewPCG(env.Seed, 0)), shapes: entity.NewShapes(env.Data),
 	}
 	if env.Listener == nil {
 		b.env.Listener = Quiet{}
@@ -238,7 +224,7 @@ func New(env Env) (*Blocks, error) {
 
 // AddLevel makes blocks of l live. The engine must know the level already.
 func (b *Blocks) AddLevel(l *tick.Level, w *world.World) {
-	lvl := &level{Level: l, b: b, world: w}
+	lvl := &level{Level: l, b: b, world: w, space: b.shapes.Space(l.Blocks)}
 	lvl.ticks, lvl.tickBlock, lvl.tickFluid = lvl.active, lvl.runBlock, lvl.runFluid
 	lvl.learn()
 	for len(b.levels) <= int(l.Index) {

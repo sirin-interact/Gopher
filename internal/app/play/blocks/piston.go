@@ -486,10 +486,10 @@ func (l *level) carry(p pos, m *movingData, next float64) {
 	const extra = 0.01
 	for _, e := range hit {
 		if launch {
-			l.b.env.Beings.Fling(e, m.way())
+			l.fling(e, m.way())
 		}
 		d := step + extra
-		l.b.env.Beings.Shove(e, geom.Vec3{X: way.X * d, Y: way.Y * d, Z: way.Z * d})
+		l.shove(e, geom.Vec3{X: way.X * d, Y: way.Y * d, Z: way.Z * d})
 	}
 	if l.b.is(m.state, l.b.known.honey) && block.Horizontal(m.way()) {
 		top := geom.AABB{Min: geom.Vec3{Y: 0.9375}, Max: geom.Vec3{X: 1, Y: 1.5, Z: 1}}
@@ -502,7 +502,7 @@ func (l *level) carry(p pos, m *movingData, next float64) {
 			return true
 		})
 		for _, e := range l.riders {
-			l.b.env.Beings.Shove(e, geom.Vec3{X: way.X * step, Z: way.Z * step})
+			l.shove(e, geom.Vec3{X: way.X * step, Z: way.Z * step})
 		}
 		l.riders = l.riders[:0]
 	}

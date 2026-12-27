@@ -22,8 +22,8 @@ func TestSandFalls(t *testing.T) {
 		s.expect(p3(0, y, 0), "sand")
 	}
 	s.expect(p3(0, 4, 0), "air")
-	if len(s.crowd.store.list) != 0 || len(s.l.bodies) != 0 {
-		t.Errorf("%d entities are left", len(s.crowd.store.list))
+	if s.crowd.store.Len() != 0 || len(s.l.bodies) != 0 {
+		t.Errorf("%d entities are left", s.crowd.store.Len())
 	}
 	// On a torch it breaks.
 	s.put(p3(5, 1, 5), "torch")

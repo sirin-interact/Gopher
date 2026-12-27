@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"math"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -20,6 +21,8 @@ type Falling struct {
 	Hurts  float32 // damage for every block of the fall
 	Most   int32
 	NoItem bool // it vanishes instead of dropping
+
+	fallen float64 // blocks since it started
 }
 
 // Primed is the logic of lit TNT.
@@ -42,13 +45,86 @@ const (
 	longestFall = 100
 )
 
-// Track lets the package move an entity it did not make itself, such as one that was loaded.
+// Track takes over an entity that was loaded, when it is a falling block or lit TNT.
 func (b *Blocks) Track(l *tick.Level, e *entity.Entity) {
-	switch e.Logic.(type) {
-	case *Falling, *Primed:
-		lvl := b.of(l)
-		lvl.bodies = append(lvl.bodies, e)
+	saved := e.Extra
+	if saved == nil {
+		return
 	}
+	number := func(name string, fallback float64) float64 {
+		if n, ok := saved.Float64(name); ok && !math.IsNaN(n) {
+			return n
+		}
+		return fallback
+	}
+	switch e.Type {
+	case b.known.falling:
+		f := &Falling{State: b.readState(saved, "BlockState"), Ticks: int32(number("Time", 0)), Hurts: float32(number("FallHurtAmount", 0)), Most: int32(number("FallHurtMax", 40))}
+		f.Data, _ = saved.Compound("TileEntityData")
+		if drops, ok := saved.Bool("DropItem"); ok {
+			f.NoItem = !drops
+		}
+		e.Logic = f
+	case b.known.primed:
+		p := &Primed{Fuse: int32(number("fuse", primeFuse)), Power: float32(min(max(number("explosion_power", blastPower), 0), 128)), State: b.readState(saved, "block_state")}
+		e.Logic = p
+	default:
+		return
+	}
+	lvl := b.of(l)
+	lvl.bodies = append(lvl.bodies, e)
+}
+
+// Save writes the logic of a falling block into the saved form of its entity.
+func (f *Falling) Save(t *block.Table, into *nbt.Compound) {
+	into.Put("BlockState", stateName(t, f.State)).Put("Time", f.Ticks).PutBool("DropItem", !f.NoItem).PutBool("HurtEntities", f.Hurts > 0).
+		Put("FallHurtAmount", f.Hurts).Put("FallHurtMax", f.Most)
+	if f.Data != nil {
+		into.Put("TileEntityData", f.Data)
+	}
+}
+
+func (p *Primed) Save(t *block.Table, into *nbt.Compound) {
+	into.Put("fuse", int16(min(max(p.Fuse, 0), math.MaxInt16))).Put("explosion_power", p.Power).Put("block_state", stateName(t, p.State))
+}
+
+var stiff = entity.Traits{Drag: airDrag}
+
+// move moves a body by its speed. It fails while not everything around is loaded.
+func (l *level) move(e being) (grounded, ok bool) {
+	if _, ok = l.space.Move(&e.Body, &stiff); !ok {
+		return false, false
+	}
+	e.Next = e.Body
+	l.Ents.Moved(e)
+	return e.Body.OnGround, true
+}
+
+// shove moves an entity against its will, as far as blocks let it. It keeps its own speed.
+func (l *level) shove(e being, way geom.Vec3) {
+	was := e.Body
+	if _, ok := l.space.MoveBy(&e.Body, way, &stiff); !ok {
+		return
+	}
+	e.Body.Vel, e.Body.OnGround = was.Vel, was.OnGround
+	e.Next.Pos = e.Body.Pos
+	l.Ents.Moved(e)
+}
+
+func (l *level) setSpeed(e being, v geom.Vec3) { e.Body.Vel, e.Next.Vel = v, v }
+
+// fling gives an entity a speed of one block per tick in a direction, like slime does.
+func (l *level) fling(e being, way face) {
+	v, to := e.Body.Vel, block.Toward(way)
+	switch block.AxisOf(way) {
+	case block.AxisX:
+		v.X = to.X
+	case block.AxisY:
+		v.Y = to.Y
+	default:
+		v.Z = to.Z
+	}
+	l.setSpeed(e, v)
 }
 
 // fallsThrough reports whether a falling block does not stop at a state.
@@ -116,13 +192,15 @@ func (b *Blocks) runBodies(*tick.Tick) {
 }
 
 func (l *level) runFalling(e being, f *Falling) {
-	b, t := l.b, l.b.table
+	t := l.b.table
 	f.Ticks++
 	e.Body.Vel.Y -= gravity
-	grounded := b.env.Beings.Move(l.Level, e)
-	if e.Removed != entity.Alive {
+	was := e.Body.Pos.Y
+	grounded, ok := l.move(e)
+	if !ok {
 		return
 	}
+	f.fallen += max(was-e.Body.Pos.Y, 0)
 	p := block.At(e.Body.Pos)
 	here := l.get(p)
 	soaks := l.kind(f.State).is(concretePowder) && t.Liquid(here) == block.Water
@@ -162,14 +240,14 @@ func (l *level) land(e being, f *Falling, p pos, here state) {
 		s = k.into
 	}
 	if !b.env.Listener.Touching(e, l.place(p, here), s) || l.get(p) != here {
-		b.env.Beings.Remove(l.Level, e)
+		l.Ents.Remove(e.ID, entity.Discarded)
 		return
 	}
 	if !l.set(p, s, notify) {
 		l.loseBody(e, f)
 		return
 	}
-	b.env.Beings.Remove(l.Level, e)
+	l.Ents.Remove(e.ID, entity.Discarded)
 	if f.Data != nil {
 		b.SetEntityData(l.Level, p, f.Data)
 	}
@@ -179,7 +257,7 @@ func (l *level) land(e being, f *Falling, p pos, here state) {
 }
 
 func (l *level) loseBody(e being, f *Falling) {
-	l.b.env.Beings.Remove(l.Level, e)
+	l.Ents.Remove(e.ID, entity.Discarded)
 	if f.NoItem || !l.flag("minecraft:entity_drops") {
 		return
 	}
@@ -190,7 +268,7 @@ func (l *level) loseBody(e being, f *Falling) {
 
 // hitBelow hurts what the block fell on. An anvil breaks a little on the way.
 func (l *level) hitBelow(e being, f *Falling) {
-	fallen := ceil(l.b.env.Beings.Describe(e).Fallen - 1)
+	fallen := ceil(f.fallen - 1)
 	if fallen <= 0 {
 		return
 	}
@@ -202,7 +280,7 @@ func (l *level) hitBelow(e being, f *Falling) {
 		source = "minecraft:falling_stalactite"
 	}
 	var hit []being
-	l.Ents.InBox(l.boxOf(e), func(o being) bool {
+	l.Ents.InBox(e.Body.Box(), func(o being) bool {
 		if o != e && l.b.env.Beings.Describe(o).Living {
 			hit = append(hit, o)
 		}
@@ -231,7 +309,7 @@ func (l *level) prime(p pos, by being, fuse int32) bool {
 	}
 	at := geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5}
 	turn := b.rand.Float64() * 2 * halfTurn
-	logic := &Primed{Fuse: fuse, Power: blastPower}
+	logic := &Primed{Fuse: fuse, Power: blastPower, State: b.known.tnt}
 	if by != nil {
 		logic.By = by.ID
 	}
@@ -246,8 +324,8 @@ func (l *level) prime(p pos, by being, fuse int32) bool {
 
 func (l *level) runPrimed(e being, p *Primed) {
 	e.Body.Vel.Y -= gravity
-	grounded := l.b.env.Beings.Move(l.Level, e)
-	if e.Removed != entity.Alive {
+	grounded, ok := l.move(e)
+	if !ok {
 		return
 	}
 	e.Body.Vel = scale(e.Body.Vel, airDrag)
@@ -255,14 +333,18 @@ func (l *level) runPrimed(e being, p *Primed) {
 		e.Body.Vel = geom.Vec3{X: e.Body.Vel.X * slowdown, Y: e.Body.Vel.Y * bounce, Z: e.Body.Vel.Z * slowdown}
 	}
 	if p.Fuse--; p.Fuse > 0 {
+		// Flowing water carries it away.
+		wet := l.space.Immerse(&e.Body, e.Body.Size.Height)
+		wet.Push(&e.Body.Vel, l.fastLava, false)
+		e.Next = e.Body
 		return
 	}
 	radius, burning := p.Power, false
-	allowed, box := l.b.env.Listener.Priming(e, &radius, &burning), l.boxOf(e)
-	l.b.env.Beings.Remove(l.Level, e)
+	allowed := l.b.env.Listener.Priming(e, &radius, &burning)
+	l.Ents.Remove(e.ID, entity.Discarded)
 	if allowed {
 		at := e.Body.Pos
-		at.Y += (box.Max.Y - box.Min.Y) * 0.0625
+		at.Y += float64(e.Body.Size.Height) * 0.0625
 		l.explode(&explosion{at: at, power: radius, fire: burning, source: e, by: l.Ents.ByID(p.By), decay: l.flag("minecraft:tnt_explosion_drop_decay")})
 	}
 }

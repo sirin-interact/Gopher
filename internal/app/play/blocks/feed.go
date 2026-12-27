@@ -277,10 +277,6 @@ func struckButton(l *level, p pos, s state, by being, _ face, _ geom.Vec3) {
 	}
 }
 
-func insideCactus(l *level, _ pos, _ state, e being) {
-	l.b.env.Beings.Hurt(e, "minecraft:cactus", 1, nil)
-}
-
 // shapeConcretePowder hardens in water and falls without support.
 func shapeConcretePowder(l *level, p pos, s state, side face, beside state) state {
 	if next := shapeConcrete(l, p, s, side, beside); next != s {

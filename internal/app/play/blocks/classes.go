@@ -29,7 +29,7 @@ var (
 	lichen    = behavior{place: placeFaces, merges: mergeFaces, stands: facesHold, shape: shapeFaces}
 	cluster   = behavior{place: placeOut, stands: onWall}
 	speleo    = behavior{place: placeSpike, shape: shapeSpike, tick: tickSpike, random: randomSpike, traits: spike}
-	flame     = behavior{stands: fireBurns, shape: shapeFire, placed: placedFire, inside: insideFire, traits: fire}
+	flame     = behavior{stands: fireBurns, shape: shapeFire, placed: placedFire, traits: fire}
 	lamp      = behavior{place: placeLantern, stands: hangsLantern}
 
 	kelpHead  = behavior{place: placeGrowing, stands: vineStands, slow: true, shape: shapeGrowing, random: randomVine, idle: fullyGrownVine, fertilize: feedVine, grows: geom.Up, traits: submerged | waterPlant}
@@ -99,7 +99,7 @@ var classes = map[string]behavior{
 	"MudBlock": inert, "SlimeBlock": inert, "SoulSandBlock": {shape: shapeBubbler, placed: placedBubbler, tick: tickBubbler}, "StainedGlassBlock": inert,
 	"StructureVoidBlock": inert, "TintedGlassBlock": inert, "TransparentBlock": inert, "WaterloggedTransparentBlock": inert,
 	"WebBlock": inert, "SculkBlock": inert, "PowderSnowBlock": at(inert, powderSnow), "LightBlock": inert,
-	"MagmaBlock":                 {shape: shapeBubbler, placed: placedBubbler, tick: tickBubbler, stepOn: steppedMagma},
+	"MagmaBlock":                 {shape: shapeBubbler, placed: placedBubbler, tick: tickBubbler},
 	"PumpkinBlock":               {useWith: usePumpkinWith, traits: aloof},
 	"CarvedPumpkinBlock":         {place: placeToward, traits: aloof},
 	"RotatedPillarBlock":         pillar,
@@ -147,7 +147,7 @@ var classes = map[string]behavior{
 	"FireflyBushBlock":   plant,
 	"FlowerBlock":        plant,
 	"EyeblossomBlock":    plant,
-	"WitherRoseBlock":    with(plant, func(b *behavior) { b.inside = insideWitherRose }),
+	"WitherRoseBlock":    plant,
 	"DryVegetationBlock": plant, "ShortDryGrassBlock": plant, "TallDryGrassBlock": plant, "NetherRootsBlock": plant, "NetherSproutsBlock": plant,
 	"TallGrassBlock":         with(plant, func(b *behavior) { b.fertilize = feedTallGrass }),
 	"NetherFungusBlock":      with(plant, func(b *behavior) { b.fertilize = feedMushroom }),
@@ -171,7 +171,7 @@ var classes = map[string]behavior{
 	"CocoaBlock":             {place: placeCocoa, stands: cocoaHangs, random: randomCocoa, idle: fullyGrown, fertilize: feedOne},
 	"SweetBerryBushBlock":    {stands: onGround, random: randomBerries, idle: fullyGrown, use: useBerryBush, fertilize: feedOne},
 	"SugarCaneBlock":         {stands: caneStands, slow: true, random: randomCane, traits: cane},
-	"CactusBlock":            {stands: cactusStands, slow: true, random: randomCactus, inside: insideCactus},
+	"CactusBlock":            {stands: cactusStands, slow: true, random: randomCactus},
 	"CactusFlowerBlock":      {stands: cactusFlowerStands},
 	"BambooStalkBlock":       {place: placeBamboo, stands: onGround, slow: true, shape: shapeBamboo, random: randomBamboo, fertilize: feedBamboo, traits: bamboo},
 	"BambooSaplingBlock":     {stands: onGround, shape: shapeBambooSapling, random: randomBambooSapling, fertilize: feedBambooSapling, traits: bambooSapling},
@@ -289,7 +289,7 @@ var classes = map[string]behavior{
 	"CakeBlock":             {stands: onSolid, needs: below, use: useCake, useWith: useCakeWith, measure: cakeMeasure},
 	"CandleBlock":           {place: placeCandle, merges: mergeCandle, stands: onCenter, needs: below, use: useCandle, struck: struckCandle, traits: burnable},
 	"CandleCakeBlock":       {stands: onSolid, needs: below, use: useCandleCake, struck: struckCandle, measure: cakeMeasure, traits: burnable},
-	"CampfireBlock":         {place: placeCampfire, shape: shapeCampfire, inside: insideCampfire, struck: struckCandle, traits: burnable | campfire},
+	"CampfireBlock":         {place: placeCampfire, shape: shapeCampfire, struck: struckCandle, traits: burnable | campfire},
 	"ComposterBlock":        {use: useComposter, useWith: useComposterWith, tick: tickComposter, placed: placedComposter, measure: composterMeasure, traits: composter},
 	"CauldronBlock":         {useWith: useCauldronWith},
 	"LayeredCauldronBlock":  {useWith: useCauldronWith, inside: insideCauldron, measure: cauldronMeasure},

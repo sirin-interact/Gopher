@@ -11,7 +11,7 @@ import (
 func (b *Blocks) Inside(l *tick.Level, e *entity.Entity) {
 	lvl := b.of(l)
 	const skin = 1e-5
-	box := lvl.boxOf(e)
+	box := e.Body.Box()
 	from := block.At(geom.Vec3{X: box.Min.X + skin, Y: box.Min.Y + skin, Z: box.Min.Z + skin})
 	to := block.At(geom.Vec3{X: box.Max.X - skin, Y: box.Max.Y - skin, Z: box.Max.Z - skin})
 	for y := from.Y; y <= to.Y; y++ {
@@ -53,8 +53,6 @@ func (b *Blocks) Strike(l *tick.Level, at geom.BlockPos, side geom.Face, where g
 		k.struck(lvl, at, s, by, side, where)
 	}
 }
-
-func (l *level) boxOf(e being) geom.AABB { return l.b.env.Beings.Describe(e).Box }
 
 var plateArea = geom.AABB{Min: geom.Vec3{X: 0.0625, Z: 0.0625}, Max: geom.Vec3{X: 0.9375, Y: 0.25, Z: 0.9375}}
 

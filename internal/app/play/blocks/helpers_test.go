@@ -50,12 +50,15 @@ func sceneOf(t testing.TB, d *registry.Data, dimension key.Key, change ...func(*
 		"minecraft:tnt_explodes": 1, "minecraft:fire_spread_radius_around_player": -1, "minecraft:spread_vines": 1, "minecraft:max_snow_accumulation_height": 1,
 		"minecraft:block_explosion_drop_decay": 1, "minecraft:mob_griefing": 1,
 	}}
-	s.crowd = &crowd{scene: s, store: &store{}}
+	types, err := entity.NewTypes(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.crowd = &crowd{scene: s, store: entity.NewIndex(dimension), types: types}
 	env := Env{Data: d, Items: tools{d}, Rules: s.rules, Sky: s.sky, Audience: s.news, Beings: s.crowd, Spoils: spoils{d}, Goods: goods{}, Log: logs{t}, Chained: 100000, Seed: 7}
 	for _, f := range change {
 		f(&env)
 	}
-	var err error
 	if s.b, err = New(env); err != nil {
 		t.Fatal(err)
 	}
@@ -273,53 +276,11 @@ func (n *news) Nearby(_ *tick.Level, _ geom.Vec3, _ float64, _ entity.ID, m out.
 
 func (*news) Chunk(*tick.Level, geom.ChunkPos, out.Message) {}
 
-// store keeps entities in a list.
-type store struct{ list []*entity.Entity }
-
-func (s *store) ByID(id entity.ID) *entity.Entity {
-	for _, e := range s.list {
-		if e.ID == id {
-			return e
-		}
-	}
-	return nil
-}
-func (s *store) ByUUID(entity.UUID) *entity.Entity      { return nil }
-func (s *store) InChunk(geom.ChunkPos) []*entity.Entity { return nil }
-func (s *store) Add(e *entity.Entity)                   { s.list = append(s.list, e) }
-func (s *store) Moved(*entity.Entity)                   {}
-func (s *store) Remove(id entity.ID, why entity.Removal) {
-	for i, e := range s.list {
-		if e.ID == id {
-			e.Removed = why
-			s.list = append(s.list[:i:i], s.list[i+1:]...)
-			return
-		}
-	}
-}
-
-func (s *store) InBox(box geom.AABB, visit func(*entity.Entity) bool) {
-	for _, e := range s.list {
-		if overlap(box, bodyBox(e)) && !visit(e) {
-			return
-		}
-	}
-}
-
-func overlap(a, b geom.AABB) bool {
-	return a.Min.X < b.Max.X && b.Min.X < a.Max.X && a.Min.Y < b.Max.Y && b.Min.Y < a.Max.Y && a.Min.Z < b.Max.Z && b.Min.Z < a.Max.Z
-}
-
-func bodyBox(e *entity.Entity) geom.AABB {
-	const half = 0.49
-	at := e.Body.Pos
-	return geom.AABB{Min: geom.Vec3{X: at.X - half, Y: at.Y, Z: at.Z - half}, Max: geom.Vec3{X: at.X + half, Y: at.Y + 2*half, Z: at.Z + half}}
-}
-
-// crowd moves entities up and down only.
+// crowd holds the entities.
 type crowd struct {
 	scene   *scene
-	store   *store
+	store   *entity.Index
+	types   *entity.Types
 	last    entity.ID
 	dropped map[string]int32
 	hurt    map[key.Key]float32
@@ -333,13 +294,14 @@ type crowd struct {
 func (c *crowd) Describe(e *entity.Entity) Being {
 	name := c.scene.data.Entities[e.Type].Key
 	living := name == "minecraft:cow" || name == "minecraft:player"
-	return Being{Box: bodyBox(e), Eyes: 0.5, Living: living, InTheWay: living, Weighs: true, Fallen: 5}
+	return Being{Eyes: 0.5, Living: living, InTheWay: living, Weighs: true}
 }
 
 func (c *crowd) Spawn(_ *tick.Level, kind registry.ID, at, speed geom.Vec3, logic any) *entity.Entity {
 	c.last++
-	e := &entity.Entity{ID: c.last, Type: kind, Logic: logic}
-	e.Body.Pos, e.Body.Vel = at, speed
+	e := c.types.New(c.last, entity.UUID{byte(c.last), byte(c.last >> 8), byte(c.last >> 16)}, kind)
+	e.Logic, e.Body.Pos, e.Body.Vel = logic, at, speed
+	e.Next = e.Body
 	c.store.Add(e)
 	return e
 }
@@ -370,31 +332,6 @@ func (c *crowd) Hurt(_ *entity.Entity, damage key.Key, amount float32, _ *entity
 func (*crowd) Ignite(*entity.Entity, int32)     {}
 func (c *crowd) InPortal(*entity.Entity, Place) { c.portals++ }
 func (*crowd) Douse(*entity.Entity) bool        { return false }
-func (*crowd) Wither(*entity.Entity, int32)     {}
-func (*crowd) Fling(*entity.Entity, geom.Face)  {}
-
-func (c *crowd) Push(e *entity.Entity, v geom.Vec3) {
-	e.Body.Vel = geom.Vec3{X: e.Body.Vel.X + v.X, Y: e.Body.Vel.Y + v.Y, Z: e.Body.Vel.Z + v.Z}
-}
-
-func (c *crowd) Shove(e *entity.Entity, way geom.Vec3) {
-	e.Body.Pos = geom.Vec3{X: e.Body.Pos.X + way.X, Y: e.Body.Pos.Y + way.Y, Z: e.Body.Pos.Z + way.Z}
-}
-
-func (c *crowd) Move(_ *tick.Level, e *entity.Entity) bool {
-	to := e.Body.Pos.Y + e.Body.Vel.Y
-	for y := int32(e.Body.Pos.Y+63.999) - 64; float64(y) >= to-1; y-- {
-		at := block.At(geom.Vec3{X: e.Body.Pos.X, Y: float64(y), Z: e.Body.Pos.Z})
-		for _, w := range c.scene.b.table.Walls(c.scene.l.get(at)) {
-			if top := float64(at.Y) + w.Max.Y; top <= e.Body.Pos.Y+1e-9 && top >= to {
-				e.Body.Pos.Y = top
-				return true
-			}
-		}
-	}
-	e.Body.Pos.Y = to
-	return false
-}
 
 func (*crowd) PlayerNear(*tick.Level, geom.Vec3, float64) bool                { return true }
 func (c *crowd) Blasted(*tick.Level, *out.Explosion, map[entity.ID]geom.Vec3) { c.blasts++ }

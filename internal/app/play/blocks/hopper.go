@@ -156,7 +156,7 @@ func insideHopper(l *level, p pos, s state, e being) {
 		return
 	}
 	d := l.storageAt(p)
-	if d == nil || d.cooldown > 0 || l.boxOf(e).Min.Y > float64(p.Y)+1 {
+	if d == nil || d.cooldown > 0 || e.Body.Pos.Y > float64(p.Y)+1 {
 		return
 	}
 	if l.collect(p, allPorts(nil, d.Inventory), e) {

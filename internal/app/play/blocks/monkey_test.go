@@ -56,9 +56,9 @@ func TestSaplings(t *testing.T) {
 // meddler is a listener that refuses at random and changes the world meanwhile, like a careless plugin.
 type meddler struct {
 	Quiet
-	s     *scene
-	r     *rand.Rand
-	left  int // changes it may still make in this tick
+	s    *scene
+	r    *rand.Rand
+	left int // changes it may still make in this tick
 }
 
 func (m *meddler) act() bool {

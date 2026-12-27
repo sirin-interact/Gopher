@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/block/blocktest"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -118,7 +119,9 @@ func TestEveryStateLivesAndBreaks(t *testing.T) {
 			if from%4096 < 4 {
 				s.fill(p3(-20, 1, -20), p3(20, 12, 20), "air")
 				s.fill(p3(-20, 0, -20), p3(20, 0, 20), "stone")
-				s.crowd.store.list = nil
+				for e := range s.crowd.store.All() {
+					s.crowd.store.Remove(e.ID, entity.Discarded)
+				}
 			}
 		}
 	})

@@ -201,8 +201,3 @@ func (l *level) humid(p pos) bool {
 	c := l.world.Column(p.Chunk())
 	return c != nil && l.b.known.wet(c.Biome(p.X, p.Y, p.Z))
 }
-
-func insideFire(l *level, _ pos, s state, e being) {
-	l.b.env.Beings.Ignite(e, 160)
-	l.b.env.Beings.Hurt(e, "minecraft:in_fire", max(l.kind(s).number, 1), nil)
-}

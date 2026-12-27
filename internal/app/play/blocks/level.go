@@ -17,6 +17,7 @@ type level struct {
 	*tick.Level
 	b     *Blocks
 	world *world.World
+	space *entity.Space // for the entities blocks move
 
 	updates  updates
 	events   []blockEvent // waiting for the block event stage

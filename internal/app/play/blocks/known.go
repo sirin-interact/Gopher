@@ -12,13 +12,13 @@ import (
 
 // known holds what the rules refer to by name. What a version lacks is air or None.
 type known struct {
-	water, lava, fire, soulFire, portal, endPortal, bubbles   state
-	stone, cobblestone, basalt, obsidian, netherrack          state
-	soulSoil, blueIce, dripstone, honey, slime                state
-	ice, snow, wetSponge, sponge, flower, cake, carved, melon state
-	mover, pistonHead                                         state
-	cauldron, waterCauldron, lavaCauldron, snowyPot           state
-	pistonEntity                                              registry.ID
+	water, lava, fire, soulFire, portal, endPortal, bubbles        state
+	stone, cobblestone, basalt, obsidian, netherrack               state
+	soulSoil, blueIce, dripstone, honey, slime                     state
+	ice, snow, wetSponge, sponge, flower, cake, carved, melon, tnt state
+	mover, pistonHead                                              state
+	cauldron, waterCauldron, lavaCauldron, snowyPot                state
+	pistonEntity                                                   registry.ID
 
 	flint, fireCharge, boneMeal, eye, shears, glowstone, ink, glowInk registry.ID
 	bucket, waterBucket, lavaBucket, snowBucket, bottle, honeyBottle  registry.ID
@@ -52,7 +52,7 @@ func (b *Blocks) findKnown() error {
 		"stone": &k.stone, "cobblestone": &k.cobblestone, "basalt": &k.basalt, "obsidian": &k.obsidian,
 		"ice": &k.ice, "snow": &k.snow, "wet_sponge": &k.wetSponge, "sponge": &k.sponge,
 		"moving_piston": &k.mover, "piston_head": &k.pistonHead,
-		"bubble_column": &k.bubbles, "netherrack": &k.netherrack, "cake": &k.cake, "melon": &k.melon, "carved_pumpkin": &k.carved, "end_portal": &k.endPortal, "dripstone_block": &k.dripstone, "cactus_flower": &k.flower,
+		"bubble_column": &k.bubbles, "netherrack": &k.netherrack, "cake": &k.cake, "tnt": &k.tnt, "melon": &k.melon, "carved_pumpkin": &k.carved, "end_portal": &k.endPortal, "dripstone_block": &k.dripstone, "cactus_flower": &k.flower,
 		"soul_soil": &k.soulSoil, "blue_ice": &k.blueIce, "honey_block": &k.honey, "slime_block": &k.slime,
 		"cauldron": &k.cauldron, "water_cauldron": &k.waterCauldron, "lava_cauldron": &k.lavaCauldron, "powder_snow_cauldron": &k.snowyPot,
 	} {
