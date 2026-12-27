@@ -1,0 +1,150 @@
+_version: 33
+
+chunks:
+  auto-save-interval: 7308
+  simulation-distance: 1131
+  unload-frozen-chunks: true
+  view-distance: 1130
+
+entities:
+  activation-range:
+    animals: 1105
+    flying-monsters: 1111
+    ignore-spectators: true
+    misc: 1092
+    monsters: 1106
+    raiders: 1139
+    tick-inactive-villagers: false
+    villagers: 1110
+    villagers-active-for-panic: false
+    villagers-work-immunity-after: 1192
+    villagers-work-immunity-for: 1113
+    wake-up-inactive:
+      animals-every: 2280
+      animals-for: 1181
+      animals-max-per-tick: 1086
+      flying-monsters-every: 1283
+      flying-monsters-for: 1184
+      flying-monsters-max-per-tick: 1093
+      monsters-every: 1486
+      monsters-for: 1187
+      monsters-max-per-tick: 1096
+      villagers-every: 1689
+      villagers-for: 1190
+      villagers-max-per-tick: 1095
+    water: 1093
+  behavior:
+    merge-radius:
+      experience: 1027
+      item: 0.5319
+    zombie-aggressive-towards-villager: false
+  spawning:
+    arrow-despawn-rate: 2249
+    item-despawn-rate: 7047
+    mob-spawn-range: 1056
+    portal-zombified-piglins:
+      enabled: false
+    slime-chunk-seed: 987235972
+    spawn-limits:
+      ambient: 7107
+      axolotls: 7106
+      creature: 7102
+      monster: 7101
+      underground_water_creature: 7105
+      water_ambient: 7104
+      water_creature: 7103
+    spawner-mobs:
+      nerf: true
+    ticks-per-spawn:
+      ambient: 7307
+      axolotls: 7306
+      creature: 7301
+      monster: 7302
+      underground_water_creature: 7305
+      water_ambient: 7304
+      water_creature: 7303
+    trident-despawn-rate: 2250
+  tracking-range:
+    animal: 1196
+    display: 1231
+    misc: 1198
+    monster: 1197
+    other: 1168
+    player: 1227
+
+environment:
+  thunder-chance: 101072
+
+fixes:
+  max-tnt-per-tick: 1229
+
+growth-modifiers:
+  bamboo: 1219
+  beetroot: 1211
+  cactus: 1205
+  cane: 1206
+  carrot: 1212
+  cave-vines: 1224
+  cocoa: 1218
+  glow-berry: 1225
+  kelp: 1221
+  melon: 1207
+  mushroom: 1208
+  nether-wart: 1216
+  pitcher-plant: 1226
+  potato: 1213
+  pumpkin: 1209
+  sapling: 1210
+  sweet-berry: 1220
+  torch-flower: 1214
+  twisting-vines: 1222
+  vine: 1217
+  weeping-vines: 1223
+  wheat: 1215
+
+hopper:
+  amount: 1033
+  can-load-chunks: true
+
+hunger:
+  combat-exhaustion: 0.1374
+  jump-sprint-exhaustion: 0.2385
+  jump-walk-exhaustion: 0.0896
+  other-multiplier: 0.0407
+  regen-exhaustion: 6.0418
+  sprint-multiplier: 0.1429
+  swim-multiplier: 0.054
+
+misc:
+  sound-radius:
+    dragon-death: 1043
+    end-portal: 1044
+    wither-spawn: 1046
+
+structure-seeds:
+  structure-sets:
+    minecraft:ancient_cities: 20084298
+    minecraft:buried_treasures: 10388389
+    minecraft:desert_pyramids: 14358669
+    minecraft:end_cities: 10388373
+    minecraft:igloos: 14358671
+    minecraft:jungle_temples: 14358673
+    minecraft:mineshafts: 1070
+    minecraft:nether_complexes: 30085294
+    minecraft:nether_fossils: 14358985
+    minecraft:ocean_monuments: 10388369
+    minecraft:ocean_ruins: 14358679
+    minecraft:pillager_outposts: 165746355
+    minecraft:ruined_portals: 34223710
+    minecraft:shipwrecks: 165746352
+    minecraft:strongholds: 1071
+    minecraft:swamp_huts: 14358675
+    minecraft:trail_ruins: 83470934
+    minecraft:trial_chambers: 94252395
+    minecraft:villages: 10388363
+    minecraft:woodland_mansions: 10388382
+
+tick-rates:
+  hanging-entity-check: 1145
+  hopper-check: 1031
+  hopper-transfer: 1039

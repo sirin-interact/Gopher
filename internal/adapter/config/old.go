@@ -1,0 +1,145 @@
+package config
+
+import (
+	"strconv"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// Paper 26.4 moved bukkit.yml and spigot.yml into its own files. These tables lead from the new names to the old ones.
+var (
+	bukkitGlobal = map[string]string{
+		"messages.kick.shutdown":   "settings.shutdown-message",
+		"misc.auto-save-interval":  "ticks-per.autosave",
+		"misc.connection-throttle": "settings.connection-throttle",
+		"misc.enable-end":          "settings.allow-end",
+		"misc.minimum-api":         "settings.minimum-api",
+		"misc.permissions-file":    "settings.permissions-file",
+		"misc.update-folder":       "settings.update-folder",
+		"misc.world-container":     "settings.world-container",
+	}
+	bukkitWorld = map[string]string{
+		"chunks.auto-save-interval":                                    "ticks-per.autosave",
+		"entities.spawning.spawn-limits.ambient":                       "spawn-limits.ambient",
+		"entities.spawning.spawn-limits.axolotls":                      "spawn-limits.axolotls",
+		"entities.spawning.spawn-limits.creature":                      "spawn-limits.animals",
+		"entities.spawning.spawn-limits.monster":                       "spawn-limits.monsters",
+		"entities.spawning.spawn-limits.underground_water_creature":    "spawn-limits.water-underground-creature",
+		"entities.spawning.spawn-limits.water_ambient":                 "spawn-limits.water-ambient",
+		"entities.spawning.spawn-limits.water_creature":                "spawn-limits.water-animals",
+		"entities.spawning.ticks-per-spawn.ambient":                    "ticks-per.ambient-spawns",
+		"entities.spawning.ticks-per-spawn.axolotls":                   "ticks-per.axolotl-spawns",
+		"entities.spawning.ticks-per-spawn.creature":                   "ticks-per.animal-spawns",
+		"entities.spawning.ticks-per-spawn.monster":                    "ticks-per.monster-spawns",
+		"entities.spawning.ticks-per-spawn.underground_water_creature": "ticks-per.water-underground-creature-spawns",
+		"entities.spawning.ticks-per-spawn.water_ambient":              "ticks-per.water-ambient-spawns",
+		"entities.spawning.ticks-per-spawn.water_creature":             "ticks-per.water-spawns",
+	}
+	spigotGlobal = map[string]string{
+		"advancements.disable-saving":            "advancements.disable-saving",
+		"anticheat.moved-too-quickly-multiplier": "settings.moved-too-quickly-multiplier",
+		"anticheat.moved-wrongly-threshold":      "settings.moved-wrongly-threshold",
+		"commands.send-namespaced-commands":      "commands.send-namespaced",
+		"commands.silent-command-block-console":  "commands.silent-commandblock-console",
+		"commands.tab-completion":                "commands.tab-complete",
+		"logging.command-execution":              "commands.log",
+		"logging.debug":                          "settings.debug",
+		"messages.kick.outdated-client":          "messages.outdated-client",
+		"messages.kick.outdated-server":          "messages.outdated-server",
+		"messages.kick.restart":                  "messages.restart",
+		"messages.kick.server-full":              "messages.server-full",
+		"messages.kick.whitelist":                "messages.whitelist",
+		"players.disable-saving":                 "players.disable-saving",
+		"players.sample-count":                   "settings.sample-count",
+		"players.user-cache-size":                "settings.user-cache-size",
+		"proxies.bungee-cord.enabled":            "settings.bungeecord",
+		"stats.disable-saving":                   "stats.disable-saving",
+	}
+	spigotWorlds = map[string]string{
+		"chunks.simulation-distance":           "simulation-distance",
+		"chunks.view-distance":                 "view-distance",
+		"entities.behavior.merge-radius.item":  "merge-radius.item",
+		"entities.spawning.arrow-despawn-rate": "arrow-despawn-rate",
+		"entities.spawning.item-despawn-rate":  "item-despawn-rate",
+		"entities.spawning.mob-spawn-range":    "mob-spawn-range",
+		"entities.tracking-range.animal":       "entity-tracking-range.animals",
+		"entities.tracking-range.display":      "entity-tracking-range.display",
+		"entities.tracking-range.misc":         "entity-tracking-range.misc",
+		"entities.tracking-range.monster":      "entity-tracking-range.monsters",
+		"entities.tracking-range.other":        "entity-tracking-range.other",
+		"entities.tracking-range.player":       "entity-tracking-range.players",
+		"fixes.max-tnt-per-tick":               "max-tnt-per-tick",
+		"hunger.combat-exhaustion":             "hunger.combat-exhaustion",
+		"hunger.jump-sprint-exhaustion":        "hunger.jump-sprint-exhaustion",
+		"hunger.jump-walk-exhaustion":          "hunger.jump-walk-exhaustion",
+		"hunger.other-multiplier":              "hunger.other-multiplier",
+		"hunger.regen-exhaustion":              "hunger.regen-exhaustion",
+		"hunger.sprint-multiplier":             "hunger.sprint-multiplier",
+		"hunger.swim-multiplier":               "hunger.swim-multiplier",
+	}
+)
+
+// oldMessages are former defaults. Nobody chose them, so the game's own translated messages take their place.
+var oldMessages = map[string]string{
+	"messages.outdated-client":  "Outdated client! Please use {0}",
+	"messages.outdated-server":  "Outdated server! I'm still on {0}",
+	"messages.server-full":      "The server is full!",
+	"messages.whitelist":        "You are not whitelisted on this server!",
+	"settings.shutdown-message": "Server closed",
+}
+
+func adaptOld(key, value string) (string, bool) {
+	if key == "commands.tab-complete" { // how many letters a player must type, negative for never
+		n, err := strconv.Atoi(value)
+		return strconv.FormatBool(n >= 0), err == nil
+	}
+	usual, known := oldMessages[key]
+	return value, !known || value != usual
+}
+
+// intervals skips negative times between spawns, which stand for the usual ones.
+func intervals(key, value string) (string, bool) {
+	return value, !strings.HasSuffix(key, "-spawns") || !strings.HasPrefix(value, "-")
+}
+
+func spigotWorld(file string, worlds *yaml.Node, name string) layer {
+	return layer{file: file, root: child(worlds, name), keys: spigotWorlds, prefix: "world-settings." + name + "."}
+}
+
+// paperWorld skips the values with which older versions of the file referred to bukkit.yml.
+func paperWorld(file string, root *yaml.Node) layer {
+	old := versionOf(root) < worldVersion
+	return layer{file: file, root: root, adapt: func(key, value string) (string, bool) {
+		negative := strings.HasPrefix(value, "-")
+		switch {
+		case strings.HasPrefix(key, "entities.spawning.ticks-per-spawn."):
+			return value, value != byGame && !negative
+		case key == "chunks.auto-save-interval", strings.HasPrefix(key, "entities.spawning.spawn-limits."):
+			return value, value != byGame && !(negative && old)
+		}
+		return value, true
+	}}
+}
+
+// Generator names the plugins that generate a world, in the form "plugin" or "plugin:settings".
+type Generator struct{ Generator, BiomeProvider string }
+
+func generators(files ...*yaml.Node) map[string]Generator {
+	out := map[string]Generator{}
+	for _, file := range files {
+		entries(file, func(world string, n *yaml.Node) {
+			g := out[world]
+			if v := child(n, "generator"); v != nil {
+				g.Generator = v.Value
+			}
+			if v := child(n, "biome-provider"); v != nil {
+				g.BiomeProvider = v.Value
+			}
+			if g != (Generator{}) {
+				out[world] = g
+			}
+		})
+	}
+	return out
+}

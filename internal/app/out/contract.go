@@ -104,7 +104,7 @@ type (
 	}
 	WorldEvent struct {
 		base
-		Code   int32
+		Code   registry.LevelEvent
 		Pos    geom.BlockPos
 		Data   int32
 		Global bool
@@ -172,7 +172,7 @@ type (
 	EntityStatus struct {
 		base
 		ID   int32
-		Code int8
+		Code registry.EntityEvent
 	}
 	Equipment struct {
 		base
