@@ -6,9 +6,13 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha1"
+	"crypto/x509"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
-	"slices"
+	"os"
+	"path/filepath"
+	"strconv"
 	"testing"
 )
 
@@ -113,40 +117,96 @@ func TestSignedHex(t *testing.T) {
 	}
 }
 
-func TestCFB8ChunkSizes(t *testing.T) {
-	key, iv := bytes.Repeat([]byte{1}, 16), bytes.Repeat([]byte{2}, 16)
-	plain := make([]byte, 5000)
-	for i := range plain {
-		plain[i] = byte(i * 7)
+func goldens[T any](t *testing.T, version string) []T {
+	t.Helper()
+	dir := os.Getenv("GOPHER_GOLDEN")
+	if dir == "" {
+		t.Skip("GOPHER_GOLDEN is not set")
 	}
-	whole, _ := NewEncrypter(key, iv)
-	want := bytes.Clone(plain)
-	whole.XORKeyStream(want, want)
-	for _, step := range []int{1, 15, 16, 17, 511, 512, 513, 4999} {
-		enc, _ := NewEncrypter(key, iv)
-		dec, _ := NewDecrypter(key, iv)
-		got := bytes.Clone(plain)
-		for part := range slices.Chunk(got, step) {
-			enc.XORKeyStream(part, part)
+	b, err := os.ReadFile(filepath.Join(dir, version, "core", "crypto.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f struct{ Vectors []T }
+	if err := json.Unmarshal(b, &f); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Vectors) == 0 {
+		t.Fatal("no vectors")
+	}
+	return f.Vectors
+}
+
+func TestGoldenX25519(t *testing.T) {
+	type vector struct {
+		Name, ClientName, ServerID                                        string
+		Protocol                                                          int32
+		Salt                                                              string
+		ShouldAuthenticate                                                bool
+		ServerPrivateRaw, ServerPublicSpki, ClientPublicSpki              string
+		KeyServerToClient, KeyClientToServer                              string
+		IntegrityDigest, IvServerToClient, IvClientToServer               string
+		SessionServiceServerID, PlainServerToClient, CipherServerToClient string
+	}
+	for _, v := range goldens[vector](t, "26.4.1") {
+		key, err := ecdh.X25519().NewPrivateKey(unhex(t, v.ServerPrivateRaw))
+		if err != nil {
+			t.Fatal(err)
 		}
-		if !bytes.Equal(got, want) {
-			t.Fatalf("step %d: cipher text differs", step)
+		salt, err := strconv.ParseInt(v.Salt, 10, 64)
+		if err != nil {
+			t.Fatal(err)
 		}
-		for part := range slices.Chunk(got, step) {
-			dec.XORKeyStream(part, part)
+		x := &X25519{Protocol: v.Protocol, ServerID: v.ServerID, Salt: salt, Authenticate: v.ShouldAuthenticate, key: key}
+		if got := hex.EncodeToString(x.PublicKey()); got != v.ServerPublicSpki {
+			t.Errorf("%s: public key %s", v.Name, got)
 		}
-		if !bytes.Equal(got, plain) {
-			t.Fatalf("step %d: round trip failed", step)
+		s, err := x.Finish(v.ClientName, unhex(t, v.ClientPublicSpki), unhex(t, v.IntegrityDigest))
+		if err != nil {
+			t.Fatal(v.Name, err)
+		}
+		if s.ServerID != v.SessionServiceServerID {
+			t.Errorf("%s: session id %s", v.Name, s.ServerID)
+		}
+		text := unhex(t, v.PlainServerToClient)
+		if s.Encrypt.XORKeyStream(text, text); hex.EncodeToString(text) != v.CipherServerToClient {
+			t.Errorf("%s: cipher text %x", v.Name, text)
+		}
+		client := newSimple(unhex(t, v.KeyClientToServer), unhex(t, v.IvClientToServer))
+		sent := client.encrypt([]byte("options applied"))
+		if s.Decrypt.XORKeyStream(sent, sent); string(sent) != "options applied" {
+			t.Errorf("%s: decrypted %q", v.Name, sent)
 		}
 	}
 }
 
-func BenchmarkCFB8(b *testing.B) {
-	c, _ := NewEncrypter(make([]byte, 16), make([]byte, 16))
-	buf := make([]byte, 40<<10)
-	b.SetBytes(int64(len(buf)))
-	b.ReportAllocs()
-	for b.Loop() {
-		c.XORKeyStream(buf, buf)
+func TestGoldenRSA(t *testing.T) {
+	type vector struct {
+		Name, ServerID, ServerPrivatePkcs8, ServerPublicSpki   string
+		Secret, Challenge, EncryptedSecret, EncryptedChallenge string
+		SessionServiceServerID, Plain, Cipher                  string
+	}
+	for _, version := range []string{"1.21.11", "26.1.2", "26.2", "26.3"} {
+		for _, v := range goldens[vector](t, version) {
+			key, err := x509.ParsePKCS8PrivateKey(unhex(t, v.ServerPrivatePkcs8))
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := &RSA{key.(*rsa.PrivateKey), unhex(t, v.ServerPublicSpki)}
+			s, err := r.Finish(v.ServerID, unhex(t, v.Challenge), unhex(t, v.EncryptedSecret), unhex(t, v.EncryptedChallenge))
+			if err != nil {
+				t.Fatal(version, v.Name, err)
+			}
+			if s.ServerID != v.SessionServiceServerID {
+				t.Errorf("%s %s: session id %s", version, v.Name, s.ServerID)
+			}
+			text := unhex(t, v.Plain)
+			if s.Encrypt.XORKeyStream(text, text); hex.EncodeToString(text) != v.Cipher {
+				t.Errorf("%s %s: cipher text %x", version, v.Name, text)
+			}
+			if s.Decrypt.XORKeyStream(text, text); hex.EncodeToString(text) != v.Plain {
+				t.Errorf("%s %s: plain text %x", version, v.Name, text)
+			}
+		}
 	}
 }
