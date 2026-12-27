@@ -298,6 +298,11 @@ func (s *Service) Chat(m *out.PlayerChat, to []*Player) {
 	}
 	defer f.Release()
 	var words *buf.Frame
+	defer func() {
+		if words != nil {
+			words.Release()
+		}
+	}()
 	sender := s.byID[m.Sender]
 	for _, p := range to {
 		switch {
@@ -306,12 +311,11 @@ func (s *Service) Chat(m *out.PlayerChat, to []*Player) {
 			p.link.QueueChat(f)
 		default:
 			if words == nil {
-				if words = s.opt.Publisher.Frame(&out.SystemChat{Text: s.inWords(m)}); words == nil {
-					return
-				}
-				defer words.Release()
+				words = s.opt.Publisher.Frame(&out.SystemChat{Text: s.inWords(m)})
 			}
-			p.link.Queue(words)
+			if words != nil {
+				p.link.Queue(words)
+			}
 		}
 	}
 }
