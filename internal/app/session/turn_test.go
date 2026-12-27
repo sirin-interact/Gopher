@@ -714,3 +714,37 @@ func TestChatOfThoseWhoAreNotOnTheList(t *testing.T) {
 	close(release)
 	expect(c, 0, "chat.type.text B last words")
 }
+
+func TestSpeakAndOrder(t *testing.T) {
+	r := newRig(t, nil)
+	a, b := r.ready("A"), r.ready("B")
+	p, said := r.players[0], 0
+	if p.Login() != "A" {
+		p = r.players[1]
+	}
+	a.read()
+	b.read()
+	const lines = 50 // far more than a client may type
+	for range lines {
+		p.Speak("hello  there")
+	}
+	p.Speak("  ")
+	p.Order("home")
+	r.until("the chat", func() bool {
+		for _, m := range b.read() {
+			if c, ok := m.(*out.PlayerChat); ok && c.Content == "hello there" {
+				said++
+			}
+		}
+		return said == lines
+	})
+	if p.Gone() || !slices.Equal(r.commands.lines, []string{"A: home"}) {
+		t.Errorf("gone: %v, commands %q", p.Gone(), r.commands.lines)
+	}
+	p.end(text.Plain("bye"))
+	p.Speak("again")
+	p.Order("again")
+	if len(r.commands.lines) != 1 {
+		t.Error("somebody who left gives orders")
+	}
+}
