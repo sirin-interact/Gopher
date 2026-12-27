@@ -210,10 +210,7 @@ func (l *level) build(at pos, c *Click) result {
 		return refused
 	}
 	if now := l.get(w.at); l.kind(now) == l.kind(s) {
-		if e := l.entity(w.at); e != nil {
-			l.b.env.Items.Imprint(c.Stack, e)
-			l.refresh(w.at)
-		}
+		l.imprint(w.at, c.Stack)
 		if k := l.kind(now); k.followed != nil {
 			k.followed(l, w.at, now, w)
 		}
@@ -225,6 +222,22 @@ func (l *level) build(at pos, c *Click) result {
 		l.spend(c)
 	}
 	return done
+}
+
+// imprint gives a new block entity what its item carried.
+func (l *level) imprint(p pos, s item.Stack) {
+	if l.entity(p) == nil {
+		return
+	}
+	more := l.b.env.Items.Imprint(s)
+	if more == nil {
+		return
+	}
+	data := l.b.EntityData(l.Level, p)
+	for name, v := range more.All() {
+		data.Put(name, v)
+	}
+	l.b.SetEntityData(l.Level, p, data)
 }
 
 // announcePlacing shows the new block to the listener as if it was there already, without any effect on the neighbours.

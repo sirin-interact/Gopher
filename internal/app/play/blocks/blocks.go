@@ -16,6 +16,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
@@ -127,8 +128,9 @@ type Items interface {
 	// Bottled returns a bottle of water, and IsWater recognises one.
 	Bottled() item.Stack
 	IsWater(item.Stack) bool
-	// Imprint copies what a stack carries for the block entity it becomes, such as a name or the content of a shulker box.
-	Imprint(s item.Stack, to *world.BlockEntity)
+	// Imprint returns what a stack carries for the block entity it becomes, such as a name or the content of a shulker
+	// box, in the saved form of the block entity. Nil stands for nothing.
+	Imprint(s item.Stack) *nbt.Compound
 	// Washed returns a dyed thing without its color, and reports false for everything else.
 	Washed(item.Stack) (item.Stack, bool)
 }
@@ -235,8 +237,15 @@ func (b *Blocks) AddLevel(l *tick.Level, w *world.World) {
 
 func (b *Blocks) of(l *tick.Level) *level { return b.levels[l.Index] }
 
+// Engine runs the systems of the package.
+type Engine interface {
+	AddSerial(tick.Serial)
+	AddParallel(tick.Stage, tick.Parallel)
+	AddCommit(tick.Stage, tick.Serial)
+}
+
 // Install adds the systems of the package to the engine, which has the given number of workers.
-func (b *Blocks) Install(e *tick.Engine, workers int) {
+func (b *Blocks) Install(e Engine, workers int) {
 	b.picks = make([][]pick, workers)
 	e.AddSerial(system{"listeners", func(*tick.Tick) { b.hot = b.env.Listener.Wants() }})
 	e.AddSerial(system{"block ticks", b.runBlockTicks})

@@ -1,0 +1,583 @@
+package bind
+
+import (
+	"encoding/binary"
+	"fmt"
+	"math"
+	"math/rand/v2"
+
+	"github.com/sirin-interact/gopher/internal/app/play/blocks"
+	"github.com/sirin-interact/gopher/internal/app/play/container"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/recipe"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+// Goods implements blocks.Items, blocks.Goods and blocks.Spoils with items, recipes and loot tables.
+type Goods struct {
+	Items    *item.Catalog
+	Enchants *enchant.Table
+	Book     *recipe.Book
+	Loot     *loot.Tables
+	Log      blocks.Logger
+
+	table     *block.Table
+	rand      *rand.Rand
+	tools     map[registry.ID]blocks.Tool // of plain items
+	tool      registry.ID                 // component
+	unbreak   registry.ID
+	potion    registry.ID // item
+	flags     entity.Slot // sneaking and the like
+	roll      loot.Context
+	busy      bool // a roll is on its way
+	complains map[key.Key]bool
+}
+
+var (
+	_ blocks.Items  = (*Goods)(nil)
+	_ blocks.Goods  = (*Goods)(nil)
+	_ blocks.Spoils = (*Goods)(nil)
+)
+
+// NewGoods reads recipes, enchantments and loot tables of a version. Broken ones are left out and reported.
+func NewGoods(table *block.Table, types *entity.Types, log blocks.Logger, seed uint64) (*Goods, error) {
+	items, err := item.NewCatalog(table.Data)
+	if err != nil {
+		return nil, err
+	}
+	enchants, err := enchant.Load(items)
+	if err != nil {
+		return nil, err
+	}
+	book, err := recipe.Load(items, enchants)
+	if err != nil {
+		if book == nil {
+			return nil, err
+		}
+		log.Errorf("Some recipes cannot be used: %v", err)
+	}
+	return &Goods{
+		Items: items, Enchants: enchants, Book: book, Loot: loot.New(book), Log: log, table: table, rand: rand.New(rand.NewPCG(seed, 2)),
+		tools: map[registry.ID]blocks.Tool{}, complains: map[key.Key]bool{}, tool: table.Data.ID("minecraft:data_component_type", "minecraft:tool"),
+		unbreak: table.Data.ID(enchant.Registry, "minecraft:unbreaking"), potion: items.Item("minecraft:potion"),
+		flags: types.Slot("Entity", "DATA_SHARED_FLAGS_ID"),
+	}, nil
+}
+
+func (g *Goods) StackSize(s item.Stack) int32 { return g.Items.StackSize(s) }
+func (g *Goods) Same(a, b item.Stack) bool    { return item.Same(a, b) }
+
+func (g *Goods) Tool(s item.Stack) blocks.Tool {
+	if s.Empty() {
+		return blocks.Tool{Speed: 1}
+	}
+	if s.Patch == nil {
+		if t, ok := g.tools[s.Item]; ok {
+			return t
+		}
+	}
+	t := blocks.Tool{Speed: 1}
+	if v, ok := g.Items.Get(s, g.tool); ok {
+		var err error
+		if t, err = g.readTool(v); err != nil {
+			g.complain(g.Items.Name("minecraft:item", s.Item), err)
+		}
+	}
+	if s.Patch == nil {
+		g.tools[s.Item] = t
+	}
+	return t
+}
+
+func (g *Goods) complain(about key.Key, err error) {
+	if !g.complains[about] {
+		g.complains[about] = true
+		g.Log.Warnf("%s: %v", about, err)
+	}
+}
+
+func (g *Goods) blocksOf(ids []registry.ID) block.Set {
+	set := g.table.NewSet()
+	for _, id := range ids {
+		set.Add(id)
+	}
+	return set
+}
+
+func (g *Goods) readTool(v any) (blocks.Tool, error) {
+	if raw, ok := v.(item.Opaque); ok {
+		return g.sentTool(raw)
+	}
+	t := blocks.Tool{Speed: 1, Wear: 1}
+	c, ok := v.(*nbt.Compound)
+	if !ok {
+		return t, fmt.Errorf("a tool cannot be a %T", v)
+	}
+	if n, ok := c.Float64("default_mining_speed"); ok {
+		t.Speed = float32(n)
+	}
+	if n, ok := c.Int32("damage_per_block"); ok {
+		t.Wear = n
+	}
+	if on, ok := c.Bool("can_destroy_blocks_in_creative"); ok {
+		t.Gentle = !on
+	}
+	rules, _ := c.List("rules")
+	if rules == nil {
+		return t, nil
+	}
+	for _, x := range rules.Items {
+		r, ok := x.(*nbt.Compound)
+		if !ok {
+			return t, fmt.Errorf("a rule of a tool cannot be a %T", x)
+		}
+		names, _ := r.Get("blocks")
+		ids, err := g.Items.Set("minecraft:block", names)
+		if err != nil {
+			return t, err
+		}
+		rule := blocks.ToolRule{Blocks: g.blocksOf(ids)}
+		if n, ok := r.Float64("speed"); ok {
+			rule.Speed = float32(n)
+		}
+		if good, ok := r.Bool("correct_for_drops"); ok {
+			rule.Drops = verdict(good)
+		}
+		t.Rules = append(t.Rules, rule)
+	}
+	return t, nil
+}
+
+func verdict(good bool) int8 {
+	if good {
+		return 1
+	}
+	return -1
+}
+
+// sentTool reads the form in which the version sends the tool of a plain item.
+func (g *Goods) sentTool(b []byte) (blocks.Tool, error) {
+	r := wire{b: b}
+	var t blocks.Tool
+	for n := r.count(); n > 0 && !r.failed; n-- {
+		var rule blocks.ToolRule
+		if kind := r.count(); kind == 0 {
+			ids, ok := g.Items.Entries("minecraft:block", "#"+r.text())
+			if !ok && !r.failed {
+				return t, fmt.Errorf("a tool has a rule for an unknown tag")
+			}
+			rule.Blocks = g.blocksOf(ids)
+		} else {
+			rule.Blocks = g.table.NewSet()
+			for ; kind > 1 && !r.failed; kind-- {
+				if id := r.count(); id < len(g.table.Data.Blocks) {
+					rule.Blocks.Add(registry.ID(id))
+				}
+			}
+		}
+		if r.flag() {
+			rule.Speed = r.float()
+		}
+		if r.flag() {
+			rule.Drops = verdict(r.flag())
+		}
+		t.Rules = append(t.Rules, rule)
+	}
+	t.Speed, t.Wear, t.Gentle = r.float(), int32(r.count()), !r.flag()
+	if r.failed || len(r.b) > 0 {
+		return blocks.Tool{Speed: 1}, fmt.Errorf("a tool of %d bytes cannot be read", len(b))
+	}
+	return t, nil
+}
+
+type wire struct {
+	b      []byte
+	failed bool
+}
+
+func (r *wire) take(n int) []byte {
+	if n < 0 || n > len(r.b) {
+		r.failed, r.b = true, nil
+		return make([]byte, 8)
+	}
+	part := r.b[:n]
+	r.b = r.b[n:]
+	return part
+}
+
+func (r *wire) count() int {
+	v, n := binary.Uvarint(r.b)
+	if n <= 0 || v > math.MaxInt32 {
+		r.failed, r.b = true, nil
+		return 0
+	}
+	r.b = r.b[n:]
+	return int(v)
+}
+
+func (r *wire) flag() bool     { return r.take(1)[0] != 0 }
+func (r *wire) float() float32 { return math.Float32frombits(binary.BigEndian.Uint32(r.take(4))) }
+func (r *wire) text() string   { return string(r.take(r.count())) }
+
+func (g *Goods) Wear(s item.Stack, points int32) item.Stack {
+	if !g.Items.Damageable(s) {
+		return s
+	}
+	if level := g.Enchants.Active(s, g.unbreak); level > 0 {
+		for range points {
+			if g.rand.Int32N(level+1) > 0 {
+				points--
+			}
+		}
+	}
+	if points <= 0 {
+		return s
+	}
+	if left := g.Items.Damage(s) + points; left < g.Items.MaxDamage(s) {
+		return g.Items.WithDamage(s, left)
+	}
+	return item.Stack{}
+}
+
+const water = "minecraft:water"
+
+func (g *Goods) Bottled() item.Stack {
+	return g.Items.With(item.Stack{Item: g.potion, Count: 1}, g.Items.Types.PotionContents, nbt.NewCompound().Put("potion", water))
+}
+
+func (g *Goods) IsWater(s item.Stack) bool {
+	return !s.Empty() && s.Item == g.potion && g.Book.Potion(s) == water
+}
+
+func (g *Goods) Washed(s item.Stack) (item.Stack, bool) {
+	t := &g.Items.Types
+	if g.Items.Tagged("minecraft:item", "minecraft:dyeable", s.Item) && g.Items.Has(s, t.DyedColor) {
+		one := s.WithCount(1)
+		return g.Items.Without(one, t.DyedColor), true
+	}
+	if v, ok := g.Items.Get(s, t.BannerPatterns); ok {
+		if list, ok := v.(*nbt.List); ok && list.Len() > 0 {
+			rest := &nbt.List{}
+			for _, x := range list.Items[:list.Len()-1] {
+				rest.Append(x)
+			}
+			return g.Items.With(s.WithCount(1), t.BannerPatterns, rest), true
+		}
+	}
+	return s, false
+}
+
+// Imprint moves the components that block entities know into their place and keeps the others as components.
+func (g *Goods) Imprint(s item.Stack) *nbt.Compound {
+	if s.Patch == nil {
+		return nil
+	}
+	data, rest := nbt.NewCompound(), nbt.NewCompound()
+	for _, v := range s.Patch.Set {
+		switch name := g.Items.Name("minecraft:data_component_type", v.Type); name {
+		case "minecraft:block_entity_data":
+			if own, ok := v.Data.(*nbt.Compound); ok {
+				for field, x := range own.All() {
+					if field != "id" {
+						data.Put(field, x)
+					}
+				}
+			}
+		case "minecraft:custom_name":
+			data.Put("CustomName", v.Data)
+		case "minecraft:container":
+			data.Put("Items", itemsOf(v.Data))
+		case "minecraft:container_loot":
+			if own, ok := v.Data.(*nbt.Compound); ok {
+				table, _ := own.String("loot_table")
+				seed, _ := own.Int64("seed")
+				data.Put("LootTable", table).Put("LootTableSeed", seed)
+			}
+		case "minecraft:banner_patterns":
+			data.Put("patterns", v.Data)
+		case "minecraft:profile":
+			data.Put("profile", v.Data)
+		case "minecraft:pot_decorations":
+			data.Put("sherds", v.Data)
+		case "minecraft:bees":
+			data.Put("bees", v.Data)
+		case "minecraft:block_state", "minecraft:enchantments", "minecraft:lore", "minecraft:repair_cost":
+		default:
+			rest.Put(string(name), v.Data)
+		}
+	}
+	if rest.Len() > 0 {
+		data.Put("components", rest)
+	}
+	if data.Len() == 0 {
+		return nil
+	}
+	return data
+}
+
+// itemsOf turns the content of a container item into that of a container block.
+func itemsOf(v any) *nbt.List {
+	list, items := &nbt.List{}, &nbt.List{}
+	if l, ok := v.(*nbt.List); ok {
+		list = l
+	}
+	for _, x := range list.Items {
+		c, _ := x.(*nbt.Compound)
+		inner, ok := c.Compound("item")
+		slot, _ := c.Int32("slot")
+		if ok {
+			items.Append(inner.Clone().Put("Slot", int8(slot)))
+		}
+	}
+	return items
+}
+
+// contentOf is the way back.
+func (g *Goods) contentOf(v blocks.Inventory) *nbt.List {
+	list := &nbt.List{}
+	for i := range v.Len() {
+		if s := v.Get(i); !s.Empty() {
+			list.Append(nbt.NewCompound().Put("slot", int32(i)).Put("item", g.Items.EncodeNested(s)))
+		}
+	}
+	return list
+}
+
+// --- containers -----------------------------------------------------------------------------------------------------
+
+func (g *Goods) Inventory(slots int) blocks.Inventory { return inventory.New(g.Items, slots) }
+
+var ovens = map[string]recipe.Station{"FurnaceBlock": recipe.Furnace, "BlastFurnaceBlock": recipe.BlastFurnace, "SmokerBlock": recipe.Smoker}
+
+func (g *Goods) Machine(class string) blocks.Machine {
+	if at, ok := ovens[class]; ok {
+		o := &oven{Furnace: container.NewFurnace(g.Book, at)}
+		o.Spill = func(s item.Stack) { o.spilled = s }
+		o.reach = reachOf(o.Furnace.Reach)
+		return o
+	}
+	if class == "BrewingStandBlock" {
+		b := &stand{Brewing: container.NewBrewing(g.Book)}
+		b.reach = reachOf(b.Brewing.Reach)
+		return b
+	}
+	return nil
+}
+
+func reachOf(slots func(geom.Face) []inventory.Slot) (reach [6][]blocks.Port) {
+	for side := geom.Down; side <= geom.East; side++ {
+		for _, s := range slots(side) {
+			port := blocks.Port{Inventory: s.Inv, Index: s.Index, Takes: s.Accept}
+			if locked := s.Locked; locked != nil {
+				port.Gives = func(item.Stack) bool { return !locked() }
+			}
+			reach[side] = append(reach[side], port)
+		}
+	}
+	return reach
+}
+
+type oven struct {
+	*container.Furnace
+	spilled item.Stack
+	reach   [6][]blocks.Port
+}
+
+func (o *oven) Inventory() blocks.Inventory        { return o.Slots }
+func (o *oven) Reach(side geom.Face) []blocks.Port { return o.reach[side] }
+func (o *oven) Tick() (w blocks.Work) {
+	w.Changed = o.Furnace.Tick()
+	w.Spill, o.spilled = o.spilled, item.Stack{}
+	return w
+}
+
+func (o *oven) Working() int {
+	if o.Burning() {
+		return 1
+	}
+	return 0
+}
+
+type stand struct {
+	*container.Brewing
+	reach [6][]blocks.Port
+}
+
+func (b *stand) Inventory() blocks.Inventory        { return b.Slots }
+func (b *stand) Reach(side geom.Face) []blocks.Port { return b.reach[side] }
+
+func (b *stand) Tick() blocks.Work {
+	done := b.Brewing.Tick()
+	w := blocks.Work{Changed: done.Active, Spill: done.Spill}
+	if done.Done {
+		w.Event = "SOUND_BREWING_STAND_BREW"
+	}
+	return w
+}
+
+func (b *stand) Working() (bits int) {
+	for i, has := range b.Bottles() {
+		if has {
+			bits |= 1 << i
+		}
+	}
+	return bits
+}
+
+// --- loot -----------------------------------------------------------------------------------------------------------
+
+// site answers what loot tables ask about a place.
+type site struct{ *tick.Level }
+
+func (s site) Block(p geom.BlockPos) (registry.State, bool) { return s.Blocks.Get(p) }
+
+func (s site) Biome(p geom.BlockPos) registry.ID {
+	if c := s.Blocks.Column(p.Chunk()); c != nil {
+		return c.Biome(p.X, p.Y, p.Z)
+	}
+	return registry.None
+}
+
+func (g *Goods) Drops(l *tick.Level, dst []item.Stack, b *blocks.Broken) []item.Stack {
+	return g.Roll(l, dst, g.table.Data.BlockOf(b.State).Loot, b)
+}
+
+func (g *Goods) Roll(l *tick.Level, dst []item.Stack, table key.Key, b *blocks.Broken) []item.Stack {
+	if table == "" {
+		return dst
+	}
+	// Rolls seldom happen inside of others, so one context is enough most of the time.
+	x := &g.roll
+	if g.busy {
+		x = &loot.Context{}
+	} else {
+		g.busy = true
+		defer func() { g.busy = false }()
+	}
+	state := b.State
+	x.Rand, x.Tool, x.State, x.Explosion, x.At, x.World = g.rand, b.Tool, &state, b.Blast, b.Pos, site{l}
+	x.This, x.ByPlayer = nil, false
+	if b.By != nil {
+		x.This = self{b.By, g.flags}
+	}
+	x.BlockEntity = func(t registry.ID) (any, bool) { return g.kept(b.Entity, t) }
+	list, err := g.Loot.Roll(dst, table, x)
+	if err != nil {
+		g.complain(table, err)
+		return dst
+	}
+	return list
+}
+
+// self is what loot tables may ask about whoever broke a block.
+type self struct {
+	*entity.Entity
+	flags entity.Slot
+}
+
+func (s self) Type() registry.ID    { return s.Entity.Type }
+func (self) Vehicle() loot.Entity   { return nil }
+func (self) Component(key.Key) any  { return nil }
+func (self) Detail(_, _ string) any { return nil }
+
+var gearSlots = map[string]uint8{
+	"mainhand": entities.MainHand, "offhand": entities.OffHand, "feet": entities.Feet, "legs": entities.Legs, "chest": entities.Chest, "head": entities.Head,
+}
+
+func (s self) Equipment(slot string) item.Stack {
+	at, ok := gearSlots[slot]
+	if l := entities.LivingOf(s.Entity); ok && l != nil {
+		return l.Gear[at]
+	}
+	return item.Stack{}
+}
+
+func (s self) Flag(name string) bool {
+	switch name {
+	case "is_sneaking":
+		return s.Entity.Flag(s.flags, sneakingFlag)
+	case "is_on_ground":
+		return s.Body.OnGround
+	case "is_on_fire":
+		l := entities.LivingOf(s.Entity)
+		return l != nil && l.Fire > 0
+	}
+	return false
+}
+
+// kept returns a component that a block entity gives to the item it becomes.
+func (g *Goods) kept(e *world.BlockEntity, t registry.ID) (any, bool) {
+	if e == nil {
+		return nil, false
+	}
+	types := &g.Items.Types
+	from := func(name string) (any, bool) { return e.Extra.Get(name) }
+	switch t {
+	case types.Container:
+		if d, ok := e.Data.(*blocks.Storage); ok && d.Inventory != nil {
+			list := g.contentOf(d.Inventory)
+			return list, list.Len() > 0
+		}
+		return nil, false
+	case types.CustomName:
+		return from("CustomName")
+	case types.BannerPatterns:
+		return from("patterns")
+	case types.PotDecorations:
+		return from("sherds")
+	case types.Bees:
+		return from("bees")
+	}
+	if g.Items.Name("minecraft:data_component_type", t) == "minecraft:profile" {
+		return from("profile")
+	}
+	if rest, ok := e.Extra.Compound("components"); ok {
+		return rest.Get(string(g.Items.Name("minecraft:data_component_type", t)))
+	}
+	return nil, false
+}
+
+func (g *Goods) Experience(tool item.Stack, points int32) int32 {
+	if g.Enchants.Affects(tool, "minecraft:block_experience") {
+		return 0
+	}
+	return points
+}
+
+// Fill scatters the loot over the free slots.
+func (g *Goods) Fill(at blocks.Place, table key.Key, seed int64, into blocks.Inventory) {
+	x := &loot.Context{At: at.Pos, World: site{at.Level}, Rand: g.rand}
+	if seed != 0 {
+		x.Rand = enchant.NewSeeded(seed)
+	}
+	list, err := g.Loot.Roll(nil, table, x)
+	if err != nil {
+		g.complain(table, err)
+		return
+	}
+	var free []int
+	for i := range into.Len() {
+		if into.Get(i).Empty() {
+			free = append(free, i)
+		}
+	}
+	for _, s := range list {
+		if len(free) == 0 {
+			return
+		}
+		at := x.Rand.IntN(len(free))
+		into.Set(free[at], s)
+		free = append(free[:at], free[at+1:]...)
+	}
+}

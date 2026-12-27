@@ -21,7 +21,6 @@ func (s *scene) stock(p pos, slot int, name string, count int32) {
 		s.t.Fatalf("%s at %v holds nothing", s.text(p), p)
 	}
 	d.Inventory.Set(slot, s.item(name, count))
-	s.b.ContentChanged(s.l.Level, p)
 }
 
 func (s *scene) count(p pos) (n int32) {

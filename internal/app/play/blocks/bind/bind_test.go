@@ -1,6 +1,7 @@
 package bind
 
 import (
+	"iter"
 	"maps"
 	"os"
 	"path/filepath"
@@ -24,7 +25,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
-	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 // version joins the blocks and the beings of the versions other tests use.
@@ -75,7 +75,7 @@ func (stacks) Tool(item.Stack) blocks.Tool              { return blocks.Tool{} }
 func (stacks) Wear(s item.Stack, _ int32) item.Stack    { return s }
 func (stacks) Bottled() item.Stack                      { return item.Stack{} }
 func (stacks) IsWater(item.Stack) bool                  { return false }
-func (stacks) Imprint(item.Stack, *world.BlockEntity)   {}
+func (stacks) Imprint(item.Stack) *nbt.Compound         { return nil }
 func (stacks) Washed(s item.Stack) (item.Stack, bool)   { return s, false }
 
 type hall struct{ heard []out.Message }
@@ -131,12 +131,13 @@ type game struct {
 	hands   *Hands
 	level   *tick.Level
 	world   *world.World
+	systems systems
 	bus     *fake.Plugins
 	hall    *hall
 	windows *windows
 }
 
-func newGame(t *testing.T, d *registry.Data) *game {
+func newGame(t *testing.T, d *registry.Data, change ...func(*blocks.Env)) *game {
 	g := &game{t: t, d: d, bus: &fake.Plugins{}, hall: &hall{}, windows: &windows{}}
 	r := rules{"minecraft:block_drops": 1, "minecraft:entity_drops": 1, "minecraft:tnt_explodes": 1, "minecraft:fall_damage": 1}
 	var err error
@@ -145,10 +146,13 @@ func newGame(t *testing.T, d *registry.Data) *game {
 	}
 	beings := NewBeings(d, g.ents, &nothing{}, 1)
 	g.hands = NewHands(d, beings, g.windows)
-	g.blocks, err = blocks.New(blocks.Env{
+	env := blocks.Env{
 		Data: d, Items: stacks{}, Rules: r, Sky: sky{}, Audience: g.hall, Beings: beings, Listener: Events{Bus: g.bus}, Log: quietLog{t}, Chained: 10000,
-	})
-	if err != nil {
+	}
+	for _, f := range change {
+		f(&env)
+	}
+	if g.blocks, err = blocks.New(env); err != nil {
 		t.Fatal(err)
 	}
 	states, err := world.NewStates(d)
@@ -179,11 +183,67 @@ func newGame(t *testing.T, d *registry.Data) *game {
 		}
 	}
 	g.level = &tick.Level{Dim: dim, Blocks: g.world}
-	pool := work.NewPool(1)
-	t.Cleanup(pool.Close)
 	g.ents.AddLevel(g.level)
 	g.blocks.AddLevel(g.level, g.world)
+	g.blocks.Install(&g.systems, 1)
 	return g
+}
+
+// systems runs what belongs to the tick goroutine in the order of the phases.
+type systems struct {
+	serial []tick.Serial
+	commit [tick.Stages][]tick.Serial
+}
+
+func (s *systems) AddSerial(x tick.Serial)                { s.serial = append(s.serial, x) }
+func (*systems) AddParallel(tick.Stage, tick.Parallel)    {}
+func (s *systems) AddCommit(at tick.Stage, x tick.Serial) { s.commit[at] = append(s.commit[at], x) }
+
+// tick lets the blocks live for one tick.
+func (g *game) tick() {
+	g.world.Time++
+	t := &tick.Tick{Number: uint64(g.world.Time), Levels: []*tick.Level{g.level}}
+	for _, list := range append([][]tick.Serial{g.systems.serial}, g.systems.commit[:]...) {
+		for _, x := range list {
+			x.Run(t)
+		}
+	}
+}
+
+func (g *game) items() iter.Seq[*entity.Entity] {
+	return func(yield func(*entity.Entity) bool) {
+		var list []*entity.Entity
+		for e := range g.level.Ents.(*entity.Index).All() {
+			if g.hands.Beings.Stack(e).Count > 0 {
+				list = append(list, e)
+			}
+		}
+		for _, e := range list {
+			if !yield(e) {
+				return
+			}
+		}
+	}
+}
+
+func (g *game) put(p geom.BlockPos, text string) { g.blocks.Set(g.level, p, g.state(text), true) }
+
+func (g *game) fill(p geom.BlockPos, slot int, name string, n int32) {
+	g.t.Helper()
+	s, ok := g.world.Column(p.Chunk()).Entity(p).Data.(*blocks.Storage)
+	if !ok {
+		g.t.Fatalf("%s holds nothing", g.name(p))
+	}
+	s.Inventory.Set(slot, item.Stack{Item: g.d.ID("minecraft:item", key.MC(name)), Count: n})
+}
+
+func (g *game) held(p geom.BlockPos, slot int) int32 {
+	if e := g.world.Column(p.Chunk()).Entity(p); e != nil {
+		if s, ok := e.Data.(*blocks.Storage); ok {
+			return s.Inventory.Get(slot).Count
+		}
+	}
+	return 0
 }
 
 func (g *game) state(text string) registry.State {

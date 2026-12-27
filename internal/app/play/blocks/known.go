@@ -93,8 +93,8 @@ func (b *Blocks) findKnown() error {
 
 // tags are the groups of blocks that rules ask for.
 type tags struct {
-	Leaves, WoodenFences, CampfireSmoke, KeepsFarmland, GrowsCrops, StopsLeafDecay, SoulBase, WallPost, FluidDams block.Set
-	ShadyMushrooms, NoSnow, SnowAnyway, BubblesDown, BubblesUp, NoHopperBlock, StopsLavaFire, Sand, Ice           block.Set
+	Leaves, WoodenFences, CampfireSmoke, KeepsFarmland, GrowsCrops, StopsLeafDecay, SoulBase, WallPost, FluidDams                          block.Set
+	ShadyMushrooms, NoSnow, SnowAnyway, BubblesDown, BubblesUp, NoHopperBlock, StopsLavaFire, Sand, Ice, PowerProviders, PowerTransmitters block.Set
 }
 
 // tagSources names the tag of every group, and what stands for it in versions without the tag: other tags with #, classes
@@ -118,7 +118,8 @@ var tagSources = map[string][]string{
 	"NoHopperBlock":  {"does_not_block_hoppers"},
 	"StopsLavaFire":  {"blocks_lava_fire_spread", "!solid"},
 	"Sand":           {"sand"},
-	"Ice":            {"ice"},
+	"PowerProviders": {"enchantment_power_provider"}, "PowerTransmitters": {"enchantment_power_transmitter"},
+	"Ice": {"ice"},
 }
 
 func (b *Blocks) findTags() {

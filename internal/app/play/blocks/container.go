@@ -15,6 +15,8 @@ type Inventory interface {
 	Len() int
 	Get(i int) item.Stack
 	Set(i int, s item.Stack)
+	// Watch calls f after every change.
+	Watch(f func(slot int))
 	Read(*nbt.List)
 	Write() *nbt.List
 }
@@ -30,13 +32,20 @@ type Port struct {
 // Machine is a furnace or a brewing stand.
 type Machine interface {
 	Inventory() Inventory
-	// Tick works for one tick and reports whether something changed.
-	Tick() bool
+	// Tick works for one tick.
+	Tick() Work
 	// Working says how the block shows it: 1 for a burning furnace, one bit per bottle for a brewing stand.
 	Working() int
 	Reach(side geom.Face) []Port
 	Read(*nbt.Compound)
 	Write(*nbt.Compound)
+}
+
+// Work is what a machine did in one tick.
+type Work struct {
+	Changed bool
+	Spill   item.Stack // has no room in the machine
+	Event   string     // name of a level event, or empty
 }
 
 // Goods makes what containers hold.
@@ -154,7 +163,6 @@ func (l *level) storageAt(p pos) *Storage {
 			e.Extra.Delete("LootTableSeed")
 		}
 		l.b.env.Goods.Fill(l.place(p, l.get(p)), table, d.seed, d.Inventory)
-		l.touched(p)
 	}
 	return d
 }
@@ -309,17 +317,21 @@ func trappedStrong(l *level, p pos, s state, side face) int {
 	return 0
 }
 
-// ContentChanged tells the package that a player or plugin changed what a container holds.
-func (b *Blocks) ContentChanged(l *tick.Level, at geom.BlockPos) { b.of(l).touched(at) }
-
 // runMachine lets a furnace or brewing stand work, and shows it.
 func runMachine(l *level, p pos, s state, e blockEntity) {
 	d, ok := e.Data.(*Storage)
 	if !ok || d.Machine == nil {
 		return
 	}
-	if d.Machine.Tick() {
-		l.touched(p)
+	work := d.Machine.Tick()
+	if c := l.world.Column(p.Chunk()); work.Changed && c != nil {
+		c.Dirty = true
+	}
+	if !empty(work.Spill) {
+		l.b.env.Beings.Pop(l.Level, p, work.Spill)
+	}
+	if work.Event != "" {
+		l.happen(p, work.Event, 0, 0)
 	}
 	t, now := l.b.table, d.Machine.Working()
 	next := t.Put(s, block.Lit, now&1 != 0)

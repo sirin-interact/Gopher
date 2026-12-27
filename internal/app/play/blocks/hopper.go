@@ -43,7 +43,6 @@ func runHopper(l *level, p pos, s state, e blockEntity) {
 	}
 	if moved {
 		d.cooldown = hopperPause
-		l.touched(p)
 	}
 }
 
@@ -90,7 +89,6 @@ func (l *level) push(p pos, s state, own []Port) bool {
 			next.cooldown--
 		}
 	}
-	l.touched(at)
 	return true
 }
 
@@ -105,11 +103,7 @@ func (l *level) pull(p pos, own []Port) bool {
 	up := block.Next(p, geom.Up)
 	if l.entity(up) != nil && l.storageAt(up) != nil || l.kind(l.get(up)).is(composter) {
 		l.beside = l.ports(l.beside[:0], up, geom.Down)
-		if !l.moveOne(l.beside, own, l.transfer(up, p, true)) {
-			return false
-		}
-		l.touched(up)
-		return true
+		return l.moveOne(l.beside, own, l.transfer(up, p, true))
 	}
 	above := l.get(up)
 	if l.b.table.Any(above, registry.FullCollision) && !l.b.table.In(above, l.b.tags.NoHopperBlock) {
@@ -161,6 +155,5 @@ func insideHopper(l *level, p pos, s state, e being) {
 	}
 	if l.collect(p, allPorts(nil, d.Inventory), e) {
 		d.cooldown = hopperPause
-		l.touched(p)
 	}
 }

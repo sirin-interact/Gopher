@@ -46,6 +46,9 @@ func (l *level) adoptData(p pos, kind registry.ID, d entityData) {
 
 // follow lets a block entity tick when its block has something to do for it.
 func (l *level) follow(e blockEntity) {
+	if d, ok := e.Data.(*Storage); ok {
+		d.Inventory.Watch(func(int) { l.touched(e.Pos) })
+	}
 	if k := l.kind(l.get(e.Pos)); k.run != nil {
 		l.tickers = append(l.tickers, &ticker{at: e.Pos, entity: e})
 	}
@@ -76,12 +79,18 @@ func (l *level) adopt(e blockEntity) {
 	l.follow(e)
 }
 
-// touched marks the chunk of a block entity as changed and lets comparators look again.
+// touched marks the chunk of a block entity as changed and lets comparators look again, also those at the other half
+// of a double chest.
 func (l *level) touched(p pos) {
 	if c := l.world.Column(p.Chunk()); c != nil {
 		c.Dirty = true
 	}
-	l.measured(p, l.b.table.Block(l.get(p)))
+	s := l.get(p)
+	first, second, double := l.halves(p, s)
+	l.measured(first, l.b.table.Block(s))
+	if double {
+		l.measured(second, l.b.table.Block(s))
+	}
 }
 
 // refresh shows the new data of a block entity to everybody who has the chunk.

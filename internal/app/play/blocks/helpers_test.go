@@ -367,16 +367,26 @@ func (c *crowd) Dispense(_ Place, _ geom.Face, kind string, s item.Stack, _ *reg
 // goods are inventories that fit any test.
 type goods struct{}
 
-type shelf struct{ slots []item.Stack }
+type shelf struct {
+	slots   []item.Stack
+	watcher func(int)
+}
 
-func (g goods) Inventory(n int) Inventory { return &shelf{make([]item.Stack, n)} }
+func (g goods) Inventory(n int) Inventory { return &shelf{slots: make([]item.Stack, n)} }
 func (goods) Same(a, b item.Stack) bool   { return a.Item == b.Item }
 func (goods) Fill(_ Place, _ key.Key, _ int64, into Inventory) {
 	into.Set(0, item.Stack{Item: 1, Count: 1})
 }
-func (s *shelf) Len() int                 { return len(s.slots) }
-func (s *shelf) Get(i int) item.Stack     { return s.slots[i] }
-func (s *shelf) Set(i int, st item.Stack) { s.slots[i] = st }
+func (s *shelf) Len() int             { return len(s.slots) }
+func (s *shelf) Get(i int) item.Stack { return s.slots[i] }
+func (s *shelf) Watch(f func(int))    { s.watcher = f }
+
+func (s *shelf) Set(i int, st item.Stack) {
+	s.slots[i] = st
+	if s.watcher != nil {
+		s.watcher(i)
+	}
+}
 
 func (s *shelf) Read(l *nbt.List) {
 	if l == nil {
@@ -411,7 +421,7 @@ func (goods) Machine(class string) Machine {
 	if class != "FurnaceBlock" {
 		return nil
 	}
-	return &kiln{shelf: shelf{make([]item.Stack, 3)}}
+	return &kiln{shelf: shelf{slots: make([]item.Stack, 3)}}
 }
 
 func (k *kiln) Inventory() Inventory { return &k.shelf }
@@ -419,16 +429,16 @@ func (k *kiln) Working() int         { return min(int(k.slots[0].Count), 1) }
 func (k *kiln) Read(*nbt.Compound)   {}
 func (k *kiln) Write(*nbt.Compound)  {}
 
-func (k *kiln) Tick() bool {
+func (k *kiln) Tick() Work {
 	if k.slots[0].Count == 0 {
-		return false
+		return Work{}
 	}
 	if k.ticks++; k.ticks%10 != 0 {
-		return false
+		return Work{}
 	}
 	k.slots[2] = item.Stack{Item: k.slots[0].Item + 1, Count: k.slots[2].Count + 1}
 	k.slots[0].Count--
-	return true
+	return Work{Changed: true}
 }
 
 func (k *kiln) Reach(side geom.Face) []Port {
@@ -479,7 +489,7 @@ func (t tools) Bottled() item.Stack {
 func (t tools) IsWater(s item.Stack) bool {
 	return s.Item == t.d.ID("minecraft:item", "minecraft:potion")
 }
-func (tools) Imprint(item.Stack, *world.BlockEntity) {}
+func (tools) Imprint(item.Stack) *nbt.Compound       { return nil }
 func (tools) Washed(s item.Stack) (item.Stack, bool) { return s, false }
 
 // builder is a player who stands where the test puts it.

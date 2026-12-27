@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -559,5 +560,43 @@ func insideLily(l *level, p pos, s state, e being) {
 func insideButton(l *level, p pos, s state, _ being) {
 	if l.kind(s).wood.byArrow && !l.b.table.Is(s, block.Powered) && l.arrowIn(p, s) {
 		l.press(p, s)
+	}
+}
+
+// EnchantingPower counts the bookshelves that an enchanting table can use: two blocks away with nothing in between.
+func (b *Blocks) EnchantingPower(l *tick.Level, table geom.BlockPos) (n int32) {
+	lvl := b.of(l)
+	for x := int32(-2); x <= 2; x++ {
+		for z := int32(-2); z <= 2; z++ {
+			if max(x, -x, z, -z) != 2 {
+				continue
+			}
+			for y := range int32(2) {
+				if b.table.In(lvl.get(block.Add(table, x, y, z)), b.tags.PowerProviders) && b.table.In(lvl.get(block.Add(table, x/2, y, z/2)), b.tags.PowerTransmitters) {
+					n++
+				}
+			}
+		}
+	}
+	return n
+}
+
+// AnvilUsed wears an anvil out after somebody took something from it.
+func (b *Blocks) AnvilUsed(l *tick.Level, at geom.BlockPos) {
+	lvl := b.of(l)
+	s := lvl.get(at)
+	k := lvl.kind(s)
+	if !k.is(anvil) {
+		return
+	}
+	switch {
+	case !lvl.chance(0.12):
+		lvl.happen(at, "SOUND_ANVIL_USED", 0, 0)
+	case k.second != block.Air:
+		lvl.set(at, b.table.Copy(s, k.second), 0)
+		lvl.happen(at, "SOUND_ANVIL_USED", 0, 0)
+	default:
+		lvl.remove(at, 0)
+		lvl.happen(at, "SOUND_ANVIL_BROKEN", 0, 0)
 	}
 }

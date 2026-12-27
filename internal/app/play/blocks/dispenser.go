@@ -49,7 +49,6 @@ func tickDispenser(l *level, p pos, s state) {
 		how = &l.b.data.Dispense[st.Item]
 	}
 	d.Inventory.Set(slot, l.dispense(p, s, d, st, how))
-	l.touched(p)
 }
 
 func tickDropper(l *level, p pos, s state) {
@@ -65,14 +64,10 @@ func tickDropper(l *level, p pos, s state) {
 	way := l.b.table.Facing(s)
 	at := block.Next(p, way)
 	if to := l.ports(nil, at, block.Opposite(way)); len(to) > 0 {
-		if l.moveOne([]Port{{Inventory: d.Inventory, Index: slot}}, to, l.transfer(p, at, false)) {
-			l.touched(at)
-			l.touched(p)
-		}
+		l.moveOne([]Port{{Inventory: d.Inventory, Index: slot}}, to, l.transfer(p, at, false))
 		return
 	}
 	d.Inventory.Set(slot, l.dispense(p, s, d, d.Inventory.Get(slot), &onlyDrops))
-	l.touched(p)
 }
 
 var onlyDrops = registry.Dispense{Kinds: []string{"drop_item"}}
@@ -320,9 +315,7 @@ func (d *dispensing) placeBlock() bool {
 	if ok {
 		s := l.b.table.Turn(l.soaked(at, l.b.kinds[id].base), side)
 		if ok = l.free(at, s) && l.set(at, s, notify); ok {
-			if e := l.entity(at); e != nil {
-				l.b.env.Items.Imprint(d.stack, e)
-			}
+			l.imprint(at, d.stack)
 			d.spend(item.Stack{})
 		}
 	}
