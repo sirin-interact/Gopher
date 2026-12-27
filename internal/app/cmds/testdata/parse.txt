@@ -897,3 +897,6 @@ spawnpoint Alice 1 2 3  	argument.pos.missing.double	24
 spawnpoint Alice 1 2 3 90  	command.unknown.argument	26
 xp add Alice  5	parsing.int.expected	13
 time add  5	parsing.double.expected	9
+clear @e[advancements={story/root=true}]	ok
+clear @e[scores={a=1}]	argument.player.entities	0
+kill @한	argument.entity.selector.unknown	6	["@한"]

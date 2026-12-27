@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -225,7 +226,8 @@ func (p *selectorReader) read(allowed bool) *Error {
 	}
 	i := slices.IndexFunc(variables, func(v variable) bool { return v.char == p.peek() })
 	if i < 0 {
-		return p.fail("argument.entity.selector.unknown", "@"+string(rune(p.peek())))
+		_, size := utf8.DecodeRuneInString(p.rest())
+		return p.fail("argument.entity.selector.unknown", "@"+p.rest()[:size])
 	}
 	p.out = variables[i].base
 	p.out.Variable = p.peek()
@@ -611,7 +613,7 @@ func (p *selectorReader) readAdvancements(string) *Error {
 				return failure
 			})
 		}
-		p.out.Advancements = append(p.out.Advancements, a)
+		p.out.Players, p.out.Advancements = true, append(p.out.Advancements, a)
 		return failure
 	})
 }

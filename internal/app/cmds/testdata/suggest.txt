@@ -261,3 +261,5 @@ spawnpoint Alice 	17	~	~ ~	~ ~ ~
 help x	-1
 enchant Alice 	14	minecraft:binding_curse	minecraft:sharpness	minecraft:smite
 xp set Alice 5 l	15	levels
+give Alice stone[ max_s	18	!	minecraft:max_stack_size=
+gamerule keep_inventory TR	24	true

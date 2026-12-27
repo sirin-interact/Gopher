@@ -50,6 +50,12 @@ func ParseLang(messages, renames []byte) (*Lang, error) {
 	return l, nil
 }
 
+// Has reports whether the version has a message. Commands tell by it what the version can do.
+func (l *Lang) Has(key string) bool {
+	_, ok := l.messages[key]
+	return ok
+}
+
 // Plain renders a text without colours, as the console and the log show it.
 func (l *Lang) Plain(t text.Text) string {
 	if s, ok := t.Value.(string); ok {

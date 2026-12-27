@@ -125,16 +125,7 @@ func readBool(r *Reader) (bool, *Error) {
 	return word == "true", nil
 }
 
-func (boolean) suggest(c *Completion) { c.prefixed("true", "false") }
-
-// prefixed suggests words that start with the input.
-func (c *Completion) prefixed(words ...string) {
-	for _, w := range words {
-		if len(w) >= len(c.Input()) && w[:len(c.Input())] == c.Input() {
-			c.add(c.start, w, nil)
-		}
-	}
-}
+func (boolean) suggest(c *Completion) { c.Words("true", "false") }
 
 // AnyTime is the bound of Time that allows negative times.
 const AnyTime = math.MinInt32

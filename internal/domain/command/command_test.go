@@ -171,6 +171,8 @@ func TestErrorPlace(t *testing.T) {
 			t.Errorf("got %q, want %q", got, want)
 		}
 	}
+	_, err := Parse(testTree(), "find @한", level(Gamemaster))
+	equal(t, "unknown selector", err.Error(), "argument.entity.selector.unknown @한")
 	if _, ok := Fail("x").Context(); ok {
 		t.Error("a failure without a place has one")
 	}
@@ -186,7 +188,7 @@ func TestSuggest(t *testing.T) {
 		want  string
 	}{
 		{"", 0, 0, "find flag go name new p pay say test wait"}, {"S", Admin, 0, "say set"}, {"pa", 0, 0, "pay"}, {"pay", 0, 3, ""}, {"nothing ", 0, 8, ""},
-		{"wait ", 0, 5, "now"}, {"wait 5", 0, 6, "d s t"}, {"wait 5s", 0, 7, ""}, {"flag ", 0, 5, "false true"}, {"flag t", 0, 5, "true"},
+		{"wait ", 0, 5, "now"}, {"wait 5", 0, 6, "d s t"}, {"wait 5s", 0, 7, ""}, {"flag ", 0, 5, "false true"}, {"flag T", 0, 5, "true"},
 		{"go ", 0, 3, "~|~ ~|~ ~ ~"}, {"go 1", 0, 3, "1 ~|1 ~ ~"}, {"go ^", 0, 3, "^ ^|^ ^ ^"}, {"go x", 0, 4, ""},
 		{"find ", 0, 5, "Ann Bob"}, {"find b", 0, 5, "Bob"}, {"find @e[type=!mar", Gamemaster, 13, "!minecraft:marker"}, {"find @e[sort=ne", Gamemaster, 13, "nearest"},
 		{"test ", 0, 5, "#mod:lights minecraft:air minecraft:furnace mod:lamp"}, {"test furn", 0, 5, "minecraft:furnace"}, {"test furnace", 0, 12, "[ {"},

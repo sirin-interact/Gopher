@@ -93,9 +93,9 @@ func (p *stackReader) isSet(id registry.ID) bool {
 
 func (p *stackReader) readComponents() *Error {
 	patch := &item.Patch{}
+	p.spaces()
 	p.hintComponents("=")
-	for p.spaces(); p.more() && p.peek() != ']'; {
-		p.spaces()
+	for p.more() && p.peek() != ']' {
 		p.out.Patch = patch
 		if failure := p.readComponent(patch); failure != nil {
 			return failure
