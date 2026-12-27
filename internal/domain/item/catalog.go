@@ -131,6 +131,14 @@ func (c *Catalog) known(id registry.ID) bool {
 	return id >= 0 && int(id) < len(c.defaults) && id != c.air
 }
 
+// Clean returns s, or the empty stack when s is air or no item of this version.
+func (c *Catalog) Clean(s Stack) Stack {
+	if s.Empty() || !c.known(s.Item) {
+		return Stack{}
+	}
+	return s
+}
+
 // Default returns what an item has for a component without a patch. Data that is only known in its network form is Opaque.
 func (c *Catalog) Default(id, t registry.ID) (any, bool) {
 	if !c.known(id) {

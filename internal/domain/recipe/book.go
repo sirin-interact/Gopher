@@ -73,6 +73,7 @@ type Book struct {
 	byItem     map[registry.ID][]*Entry
 	anyItem    []*Entry
 	cooking    [stations]map[registry.ID]*Cooking
+	cooked     map[key.Key]*Cooking
 	cutting    []Cutting
 	smithing   []Smithing
 	brews      map[registry.ID][]brew // by reagent
@@ -85,7 +86,7 @@ type Book struct {
 func Load(c *item.Catalog, enchantments *enchant.Table, paths []string) (*Book, error) {
 	b := &Book{
 		Items: c, Enchantments: enchantments,
-		byItem: map[registry.ID][]*Entry{}, brews: map[registry.ID][]brew{},
+		byItem: map[registry.ID][]*Entry{}, brews: map[registry.ID][]brew{}, cooked: map[key.Key]*Cooking{},
 	}
 	for i := range b.cooking {
 		b.cooking[i] = map[registry.ID]*Cooking{}
@@ -180,6 +181,9 @@ func (b *Book) Cook(at Station, s item.Stack) *Cooking {
 	return b.cooking[at][s.Item]
 }
 
+// Cooking returns a recipe by name, or nil.
+func (b *Book) Cooking(name key.Key) *Cooking { return b.cooked[name] }
+
 // Cuttings returns every stonecutter recipe in the order clients number them.
 func (b *Book) Cuttings() []Cutting { return b.cutting }
 
@@ -193,11 +197,16 @@ func (b *Book) Cut(dst []*Cutting, s item.Stack) []*Cutting {
 	return dst
 }
 
+// Cuttable reports whether a stonecutter offers anything for s.
+func (b *Book) Cuttable(s item.Stack) bool {
+	return slices.ContainsFunc(b.cutting, func(r Cutting) bool { return r.Input.Has(s) })
+}
+
 // Forge returns what a smithing table makes.
 func (b *Book) Forge(template, base, addition item.Stack) (item.Stack, *Smithing) {
 	for i := range b.smithing {
 		r := &b.smithing[i]
-		if !r.Template.Has(template) || !r.Base.Has(base) || !r.Addition.Has(addition) {
+		if !r.Template.optional(template) || !r.Base.Has(base) || !r.Addition.optional(addition) {
 			continue
 		}
 		if r.Pattern == "" {
@@ -221,18 +230,6 @@ func (b *Book) trim(base, addition item.Stack, pattern string) item.Stack {
 		return item.Stack{}
 	}
 	return out
-}
-
-// SmithingSlot returns which of the three smithing slots s belongs to: 0 template, 1 base, 2 addition, or -1.
-func (b *Book) SmithingSlot(s item.Stack) int {
-	for slot := range 3 {
-		for i := range b.smithing {
-			if b.smithing[i].slot(slot).Has(s) {
-				return slot
-			}
-		}
-	}
-	return -1
 }
 
 func (b *Book) FitsSmithing(slot int, s item.Stack) bool {

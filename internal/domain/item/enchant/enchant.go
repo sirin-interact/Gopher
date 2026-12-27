@@ -33,6 +33,7 @@ type Enchantment struct {
 	Name                        string
 	Levels, Weight, AnvilCost   int32
 	Min, Max                    Cost
+	Effects                     *nbt.Compound // by effect component, in the form of the data files
 	supported, primary, exclude []registry.ID
 }
 
@@ -75,7 +76,8 @@ func (e *Enchantment) read(c *item.Catalog, name string, v *nbt.Compound) (err e
 		step, _ := m.Int32("per_level_above_first")
 		return Cost{base, step}
 	}
-	*e = Enchantment{Name: name, Levels: number("max_level"), Weight: number("weight"), AnvilCost: number("anvil_cost"), Min: cost("min_cost"), Max: cost("max_cost")}
+	effects, _ := v.Compound("effects")
+	*e = Enchantment{Effects: effects, Name: name, Levels: number("max_level"), Weight: number("weight"), AnvilCost: number("anvil_cost"), Min: cost("min_cost"), Max: cost("max_cost")}
 	set := func(name string, reg key.Key) []registry.ID {
 		x, ok := v.Get(name)
 		if !ok || err != nil {
@@ -147,6 +149,11 @@ func (t *Table) Active(s item.Stack, id registry.ID) int32 {
 	return 0
 }
 
+// Affects reports whether a working enchantment of s has an effect such as minecraft:prevent_armor_change.
+func (t *Table) Affects(s item.Stack, effect string) bool {
+	return slices.ContainsFunc(t.Attached(s), func(l Level) bool { return t.list[l.ID].Effects.Has(effect) })
+}
+
 func (t *Table) read(s item.Stack, component registry.ID) []Level {
 	v, _ := t.items.Get(s, component)
 	c, _ := v.(*nbt.Compound)
@@ -185,6 +192,37 @@ func (t *Table) Enchant(s item.Stack, add []Level) item.Stack {
 		levels = Raise(levels, l)
 	}
 	return t.With(s, levels)
+}
+
+// Holds reports whether s can have enchantments at all.
+func (t *Table) Holds(s item.Stack) bool { return t.items.Has(s, t.component(s)) }
+
+// Strip returns s with only its curses. An enchanted book without any becomes a plain one.
+func (t *Table) Strip(s item.Stack) item.Stack {
+	curses := slices.DeleteFunc(t.On(s), func(l Level) bool { return !t.Curse(l.ID) })
+	s = t.With(s, curses)
+	if s.Item == t.full && len(curses) == 0 {
+		s = t.items.Transmute(s, t.book, s.Count)
+	}
+	work := int32(0)
+	for range curses {
+		work = PriorWork(work)
+	}
+	return t.items.With(s, t.items.Types.RepairCost, work)
+}
+
+// PriorWork returns the anvil penalty after one more use.
+func PriorWork(n int32) int32 { return int32(min(int64(n)*2+1, math.MaxInt32)) }
+
+// Worth adds up the lowest table costs of the enchantments of s, curses excepted.
+func (t *Table) Worth(s item.Stack) int32 {
+	total := int32(0)
+	for _, l := range t.On(s) {
+		if !t.Curse(l.ID) {
+			total += t.list[l.ID].Min.At(l.Level)
+		}
+	}
+	return total
 }
 
 // Raise adds l to levels, or lifts the level that is already there.

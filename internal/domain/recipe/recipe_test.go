@@ -327,7 +327,7 @@ func TestPackSpecials(t *testing.T) {
 		if again, _ := b.Forge(b.stack("coast_armor_trim_smithing_template", 1), trimmed, b.stack("gold_ingot", 1)); !again.Empty() {
 			t.Error("the same trim was put on twice")
 		}
-		if b.SmithingSlot(plate) != 1 || b.SmithingSlot(b.stack("gold_ingot", 1)) != 2 || b.SmithingSlot(b.stack("stone", 1)) != -1 {
+		if b.FitsSmithing(0, plate) || !b.FitsSmithing(1, plate) || !b.FitsSmithing(2, b.stack("gold_ingot", 1)) || b.FitsSmithing(2, b.stack("stone", 1)) {
 			t.Error("wrong smithing slots")
 		}
 	})

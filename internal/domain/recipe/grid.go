@@ -46,7 +46,7 @@ func (g *Grid) Origin(i int) int { return (g.top+i/g.Width)*g.stride + g.left + 
 
 func (g *Grid) used() []item.Stack { return g.Cells[:g.Width*g.Height] }
 
-// Ingredient is a sorted set of items.
+// Ingredient is a sorted set of items. Nil stands for a missing ingredient, unlike an empty set.
 type Ingredient []registry.ID
 
 func (in Ingredient) Has(s item.Stack) bool {
@@ -55,6 +55,14 @@ func (in Ingredient) Has(s item.Stack) bool {
 	}
 	_, ok := slices.BinarySearch(in, s.Item)
 	return ok
+}
+
+// optional is Has for an ingredient a recipe may leave out. Then the place must stay empty.
+func (in Ingredient) optional(s item.Stack) bool {
+	if in == nil {
+		return s.Empty()
+	}
+	return in.Has(s)
 }
 
 // Result describes what comes out of a recipe that keeps something of an input.

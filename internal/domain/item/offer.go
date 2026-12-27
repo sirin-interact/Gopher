@@ -25,12 +25,17 @@ func (o *Offer) Pays(c *Catalog, first, second Stack) bool {
 	return covers(first, o.Price(c)) && covers(second, o.Second)
 }
 
-// covers requires every component the price names. Others do not matter.
 func covers(have, price Stack) bool {
 	if price.Empty() {
 		return have.Empty()
 	}
-	if have.Item != price.Item || have.Count < price.Count {
+	return have.Count >= price.Count && Accepts(price, have)
+}
+
+// Accepts reports whether have is of the kind a price asks for, with every component the price names. Others do not
+// matter, and neither do the counts.
+func Accepts(price, have Stack) bool {
+	if have.Empty() || have.Item != price.Item {
 		return false
 	}
 	if price.Patch != nil {

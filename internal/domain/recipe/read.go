@@ -131,7 +131,12 @@ func (b *Book) reader(name key.Key, kind string, n datafile.Node) func() {
 	return nil
 }
 
-func (b *Book) ingredient(n datafile.Node) Ingredient { return n.Set(b.Items, itemRegistry) }
+func (b *Book) ingredient(n datafile.Node) Ingredient {
+	if set := n.Set(b.Items, itemRegistry); set != nil {
+		return set
+	}
+	return Ingredient{}
+}
 
 func (b *Book) optional(n datafile.Node) Ingredient {
 	if !n.Present() {
@@ -255,6 +260,7 @@ func (b *Book) cook(name key.Key, at Station, n datafile.Node) func() {
 		n.Field("cookingtime").Failf("%d ticks", r.Ticks)
 	}
 	return func() {
+		b.cooked[name] = r
 		for _, id := range r.Input {
 			if _, taken := b.cooking[at][id]; !taken {
 				b.cooking[at][id] = r
