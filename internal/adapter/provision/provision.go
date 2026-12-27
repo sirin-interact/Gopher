@@ -237,7 +237,7 @@ func (p *Provisioner) server(ctx context.Context, rel release, scratch string) (
 	}
 	if _, statErr := os.Stat(dir); statErr == nil {
 		p.options.Log.Warn("The prepared server is damaged and will be replaced", "error", err)
-		if err := os.Rename(dir, filepath.Join(scratch, "damaged")); err != nil {
+		if err := place(dir, filepath.Join(scratch, "damaged"), nil); err != nil {
 			return nil, err
 		}
 	}
