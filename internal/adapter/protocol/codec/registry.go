@@ -110,6 +110,41 @@ func Set(reg key.Key) Shape {
 	}
 }
 
+// OrName is an entry that 1.21.11 sends by name alone when its registry lacks it.
+func OrName(reg key.Key, entry Shape) Shape {
+	return Shape{
+		func(e *Encoder, v any) {
+			name, named := v.(string)
+			_, known := e.codec.lookup(reg, name)
+			if e.Bool(known || !named); known || !named {
+				entry.Write(e, v)
+			} else {
+				Identifier.Write(e, v)
+			}
+		},
+		func(d *Decoder) any {
+			if d.Bool() {
+				return entry.Read(d)
+			}
+			return d.Identifier()
+		},
+	}
+}
+
+// TagName is a tag that 1.21.11 sends by name, whether the client knows it or not.
+var TagName = Shape{
+	func(e *Encoder, v any) {
+		name, _ := v.(string)
+		tag, ok := strings.CutPrefix(name, "#")
+		if !ok {
+			e.want("a tag", v)
+			return
+		}
+		e.Key(key.Key(canonical(tag)))
+	},
+	func(d *Decoder) any { return "#" + d.Identifier() },
+}
+
 // Tagged is a record whose layout depends on an entry of a registry, named by the field "type".
 func Tagged(reg key.Key, layouts map[string]Shape) Shape {
 	return Shape{

@@ -152,6 +152,13 @@ func (e *Encoder) direct(words []uint64, width int) {
 		return
 	}
 	perLong := 64 / width
+	if perLong == 4 { // as many as in the storage
+		e.B = slices.Grow(e.B, 8*len(words))
+		for _, w := range words {
+			e.I64(int64(w&0xFFFF | w>>16&0xFFFF<<(width&63) | w>>32&0xFFFF<<(2*width&63) | w>>48<<(3*width&63)))
+		}
+		return
+	}
 	var packed uint64
 	n := 0
 	for i := range 4 * len(words) {

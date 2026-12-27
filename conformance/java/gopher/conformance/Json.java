@@ -39,7 +39,7 @@ final class Json {
             }
             case Double number when !Double.isFinite(number) -> quote(out, number.toString());
             case Float number when !Float.isFinite(number) -> quote(out, number.toString());
-            case Number number -> out.append(number);
+            case Number number when number.getClass().getPackage() == Number.class.getPackage() -> out.append(number);
             case Boolean flag -> out.append(flag);
             default -> quote(out, value.toString());
         }

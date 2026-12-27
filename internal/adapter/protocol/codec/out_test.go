@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"math"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -155,7 +156,7 @@ var outVectors = []struct {
 	{"minecraft:login", "login", &out.Login{Entity: 300, Worlds: []key.Key{overworld}, MaxPlayers: 20, View: 12, Simulation: 10, DeathScreen: true,
 		Spawn: out.Spawn{World: overworld, Previous: -1, Death: nether, SeaLevel: 63}, Online: true}, "0000012c0001136d696e6563726166743a6f766572776f726c64140c0a00010000136d696e6563726166743a6f766572776f726c6400000001146d696e6563726166743a7468655f6e65746865720000004000003002003f0100"},
 	{"minecraft:respawn", "respawn", &out.Respawn{Spawn: out.Spawn{World: overworld, Previous: -1, Death: nether, SeaLevel: 63}, Keep: 3}, "00136d696e6563726166743a6f766572776f726c6400000001146d696e6563726166743a7468655f6e65746865720000004000003002003f03"},
-	{"respawn", "respawn", &out.Respawn{Spawn: out.Spawn{World: overworld, Mode: 1, Death: nether, SeaLevel: 63}, Keep: 3}, "00136d696e6563726166743a6f766572776f726c6401010001146d696e6563726166743a7468655f6e65746865720000004000003002003f03"},
+	{"respawn", "respawn", &out.Respawn{Spawn: out.Spawn{World: overworld, Seed: 1234, Mode: 1, Death: nether, SeaLevel: 63}, Keep: 3}, "00136d696e6563726166743a6f766572776f726c6401010001146d696e6563726166743a7468655f6e65746865720000004000003002003f03"},
 	{"minecraft:start_configuration", "start_configuration", &out.Reconfigure{}, ""},
 	{"", "player_chat", &out.PlayerChat{Sender: testID, Content: "hi", Time: 1700000000000, Name: text.Plain("Steve"), Shown: plainText("HI"), Target: plainText("x")},
 		"00" + "00112233445566778899aabbccddeeff" + "0000" + "026869" + "0000018bcfe56800" + "0000000000000000" + "00" + "0108000248" + "49" + "00" + "01" + "0800055374657665" + "0108000178"},
@@ -172,17 +173,106 @@ func TestOutVectors(t *testing.T) {
 }
 
 func TestGoldenOut(t *testing.T) {
-	c := full(t)
-	golden := map[string]string{}
-	for _, v := range vectors(t, "play/packets_clientbound.json") {
-		golden[v.Name] = v.Hex
+	newest := full(t, latest)
+	checkOut(t, newest)
+	eachRelease(t, func(t *testing.T, r release, c *Codec) {
+		official, n := golden(t, r, "play/packets_clientbound.json"), 0
+		check := func(name string, m out.Message) {
+			n++
+			b, err := c.Append(nil, m)
+			got, want := hex.EncodeToString(b[wire.VarIntSize(wire.NewReader(b).VarInt()):]), official[name]
+			if _, bar := m.(*out.BossBar); bar { // its id was random in some versions
+				got, want = got[2*len(testID):], want[2*len(testID):]
+			}
+			if err != nil || got != want {
+				t.Errorf("%s: got %s, %v, want %s", name, got, err, want)
+			}
+		}
+		for _, v := range outVectors {
+			if r == latest && v.golden != "" && official[v.golden] != v.hex {
+				t.Errorf("%s is %s in the golden file, not %s", v.golden, official[v.golden], v.hex)
+			}
+			if _, ok := official[v.golden]; ok {
+				check(v.golden, translated(newest, c, v.message))
+			}
+		}
+		for _, v := range olderOut {
+			if v.golden == "" || r.protocol < v.first || r.protocol > v.last {
+				continue
+			}
+			if official[v.golden] != v.hex {
+				t.Errorf("%s is %s in the golden file, not %s", v.golden, official[v.golden], v.hex)
+			}
+			check(v.golden, v.message)
+		}
+		if n < 95 {
+			t.Errorf("only %d messages", n)
+		}
+	})
+}
+
+// owners tells to which registry the ids in the messages belong.
+var owners = map[string]key.Key{
+	"AddEntity.Type": entityTypes, "EntityData.Type": entityTypes, "Attribute.ID": attributes, "Effect.Effect": effects, "RemoveEffect.Effect": effects,
+	"Hurt.Type": damageTypes, "OpenScreen.Menu": "minecraft:menu", "Stack.Item": items, "Value.Type": componentTypes, "Patch.Removed": componentTypes,
+	"BlockEntityData.Type": blockEntityTypes, "BlockEvent.Block": blocks, "Explosion.Particle": particleTypes, "Explosion.Sound": sounds,
+	"Particles.Type": particleTypes, "Sound.ID": sounds, "Clock.ID": worldClocks, "Spawn.Dimension": dimensionTypes, "PlayerChat.Type": "minecraft:chat_type",
+	"RecipeData.Sets": items, "StonecutterRecipe.Input": items, "StonecutterRecipe.Result": items, "Claim.Item": items, "Claim.Added": componentTypes,
+	"Claim.Removed": componentTypes, "Beacon.Primary": effects, "Beacon.Secondary": effects,
+}
+
+// chests is the state that the golden block changes use.
+var chests = map[int32]registry.State{774: 3717, 775: 3918, 776: 3918, 777: 5474, 779: 5474}
+
+// translated gives a copy of a message the ids of another version.
+func translated[M any](from, to *Codec, m M) M {
+	v := reflect.New(reflect.TypeFor[M]()).Elem()
+	v.Set(translate(from, to, "", reflect.ValueOf(&m).Elem()))
+	return v.Interface().(M)
+}
+
+func translate(from, to *Codec, owner string, v reflect.Value) reflect.Value {
+	switch x := v.Interface().(type) {
+	case registry.ID:
+		if x == registry.None {
+			return v
+		}
+		name := from.data.Reg[owners[owner]].Keys[x]
+		return reflect.ValueOf(to.data.Reg[owners[owner]].ByKey[name])
+	case registry.State:
+		if x == chests[from.data.Version.Protocol] {
+			return reflect.ValueOf(chests[to.data.Version.Protocol])
+		}
+		return v
+	case *nbt.Compound, *nbt.List:
+		return v
 	}
-	for _, v := range outVectors {
-		if v.golden != "" && golden[v.golden] != v.hex {
-			t.Errorf("%s is %s in the golden file, not %s", v.golden, golden[v.golden], v.hex)
+	copied := reflect.New(v.Type()).Elem()
+	copied.Set(v)
+	switch {
+	case v.Kind() == reflect.Interface && !v.IsNil():
+		copied.Set(translate(from, to, owner, v.Elem()))
+	case v.Kind() == reflect.Pointer && !v.IsNil():
+		copied.Set(reflect.New(v.Type().Elem()))
+		copied.Elem().Set(translate(from, to, owner, v.Elem()))
+	case v.Kind() == reflect.Slice && !v.IsNil():
+		copied.Set(reflect.MakeSlice(v.Type(), v.Len(), v.Len()))
+		for i := range v.Len() {
+			copied.Index(i).Set(translate(from, to, owner, v.Index(i)))
+		}
+	case v.Kind() == reflect.Map && !v.IsNil():
+		copied.Set(reflect.MakeMap(v.Type()))
+		for k, x := range v.Seq2() {
+			copied.SetMapIndex(translate(from, to, owner, k), translate(from, to, owner, x))
+		}
+	case v.Kind() == reflect.Struct:
+		for i := range v.NumField() {
+			if f := v.Type().Field(i); f.IsExported() {
+				copied.Field(i).Set(translate(from, to, v.Type().Name()+"."+f.Name, v.Field(i)))
+			}
 		}
 	}
-	checkOut(t, c)
+	return copied
 }
 
 func checkOut(t *testing.T, c *Codec) {
@@ -342,36 +432,41 @@ var metadataValues = map[string]any{
 }
 
 func TestGoldenMetadata(t *testing.T) {
-	c := full(t)
-	layouts, _ := NewTable().metadata.at(779)
-	golden := vectors(t, "play/entity_data_serializers.json")
-	if len(golden) != len(layouts) || len(golden) != len(metadataValues) {
-		t.Errorf("%d vectors, %d layouts, %d values", len(golden), len(layouts), len(metadataValues))
-	}
-	for _, v := range golden {
-		name := v.Name[strings.IndexByte(v.Name, ' ')+1:]
-		b, err := encoded(c, func(e *Encoder) { layouts[name](e, metadataValues[name]) })
-		if err != nil || hex.EncodeToString(b) != v.Hex {
-			t.Errorf("%s: got %x, %v, want %s", name, b, err, v.Hex)
+	newest := full(t, latest)
+	eachRelease(t, func(t *testing.T, r release, c *Codec) {
+		layouts, _ := NewTable().metadata.at(r.protocol)
+		golden := vectors(t, r, "play/entity_data_serializers.json")
+		if len(golden) != len(layouts) || r == latest && len(golden) != len(metadataValues) {
+			t.Errorf("%d vectors, %d layouts, %d values", len(golden), len(layouts), len(metadataValues))
 		}
-	}
-	for _, entity := range c.data.Entities {
-		for _, f := range entity.Fields {
-			if len(f.Default) == 0 {
-				t.Errorf("%s has no default for %s", entity.Key, f.Name)
+		for _, v := range golden {
+			name := v.Name[strings.IndexByte(v.Name, ' ')+1:]
+			value := metadataValues[name]
+			if name == "item_stack" {
+				value = translated(newest, c, value)
+			}
+			b, err := encoded(c, func(e *Encoder) { layouts[name](e, value) })
+			if err != nil || hex.EncodeToString(b) != v.Hex {
+				t.Errorf("%s: got %x, %v, want %s", name, b, err, v.Hex)
 			}
 		}
-	}
+		for _, entity := range c.data.Entities {
+			for _, f := range entity.Fields {
+				if len(f.Default) == 0 {
+					t.Errorf("%s has no default for %s", entity.Key, f.Name)
+				}
+			}
+		}
+	})
 }
 
 func TestGoldenLight(t *testing.T) {
 	dark := make([]byte, 2048)
 	m := &out.Light{Pos: geom.ChunkPos{X: -3, Z: 5}, SkyMask: []uint64{1<<9 | 1<<1, 0}, SkyEmpty: []uint64{1}, GlowEmpty: []uint64{1, 2}, Sky: [][]byte{dark, dark}}
-	for _, f := range chunkForms {
-		c := chunkCodec(t, newMemory(), f, 68)
-		b, err := c.Append(nil, m)
-		if want := "32" + goldenHex(t, f.name, "light_update [hand, bit 65 set]"); err != nil || hex.EncodeToString(b) != want {
-			t.Errorf("%s: got %.80x, %v, want %.80s", f.name, b, err, want)
+	for _, r := range releases {
+		b, err := smallOf(t, r).Append(nil, m)
+		if want := golden(t, r, "play/packets_clientbound.json")["light_update [hand, bit 65 set]"]; err != nil || hex.EncodeToString(b[1:]) != want {
+			t.Errorf("%s: got %.80x, %v, want %.80s", r.name, b, err, want)
 		}
 	}
 }
@@ -386,27 +481,20 @@ func TestEntityData(t *testing.T) {
 }
 
 func TestGoldenEntityData(t *testing.T) {
-	c := full(t)
-	m := &out.EntityData{ID: 300, Type: 103}
-	for i := range uint8(21) {
-		m.Fields = append(m.Fields, out.Field{Index: i})
-	}
-	m.Fields[9].Value = float32(10)
-	b, err := c.Append(nil, m)
-	if want := "66" + goldenHex(t, "26.4.1", "minecraft:set_entity_data [all pig values]"); err != nil || hex.EncodeToString(b) != want {
-		t.Errorf("got %x, %v, want %s", b, err, want)
-	}
-}
-
-func goldenHex(t *testing.T, version, name string) string {
-	t.Helper()
-	for _, v := range versionVectors(t, version, "play/packets_clientbound.json") {
-		if v.Name == name {
-			return v.Hex
+	eachRelease(t, func(t *testing.T, r release, c *Codec) {
+		m := &out.EntityData{ID: 300, Type: c.data.ID(entityTypes, "minecraft:pig")}
+		for _, f := range c.data.Entities[m.Type].Fields {
+			field := out.Field{Index: f.Index}
+			if f.Name == "DATA_HEALTH_ID" {
+				field.Value = float32(10)
+			}
+			m.Fields = append(m.Fields, field)
 		}
-	}
-	t.Fatalf("no golden case %q", name)
-	return ""
+		b, err := c.Append(nil, m)
+		if want := golden(t, r, "play/packets_clientbound.json")["minecraft:set_entity_data [all pig values]"]; err != nil || hex.EncodeToString(b[1:]) != want {
+			t.Errorf("got %x, %v, want %s", b, err, want)
+		}
+	})
 }
 
 func TestBlockParticles(t *testing.T) {
@@ -441,7 +529,6 @@ func TestBlockParticles(t *testing.T) {
 }
 
 func TestGoldenParticles(t *testing.T) {
-	c := full(t)
 	options := map[string]string{
 		"geyser": "{water_blocks:3}", "geyser_plume": "{water_blocks:3}", "geyser_base": "{water_blocks:3,burst_impulse_base:0.5f}",
 		"geyser_poof": "{water_blocks:3,burst_impulse_base:0.5f}", "dragon_breath": "{power:0.5f}", "dust": "{color:16711680,scale:1.5f}",
@@ -453,25 +540,27 @@ func TestGoldenParticles(t *testing.T) {
 		"trail":              "{target:[1d,2d,3d],color:1193046,duration:30}", "shriek": "{delay:40}", "current_down": "{radius:0.5f}",
 		"bubble_column_up": "{pop_chance:0.25f}", "flame": "{}",
 	}
-	for _, v := range vectors(t, "play/particles.json") {
-		text, ok := options[v.Name]
-		if needsBlocks[v.Name] {
-			continue
+	eachRelease(t, func(t *testing.T, r release, c *Codec) {
+		for _, v := range vectors(t, r, "play/particles.json") {
+			text, ok := options[v.Name]
+			if needsBlocks[v.Name] {
+				continue
+			}
+			if !ok {
+				t.Errorf("no options for %s", v.Name)
+				continue
+			}
+			x, err := nbt.Parse(text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			name, _, _ := strings.Cut(v.Name, " ")
+			b, err := encoded(c, func(e *Encoder) { e.persistentParticle(x.(*nbt.Compound).Put("type", name)) })
+			if err != nil || hex.EncodeToString(b) != v.Hex {
+				t.Errorf("%s: got %x, %v, want %s", v.Name, b, err, v.Hex)
+			}
 		}
-		if !ok {
-			t.Errorf("no options for %s", v.Name)
-			continue
-		}
-		x, err := nbt.Parse(text)
-		if err != nil {
-			t.Fatal(err)
-		}
-		name, _, _ := strings.Cut(v.Name, " ")
-		b, err := encoded(c, func(e *Encoder) { e.persistentParticle(x.(*nbt.Compound).Put("type", name)) })
-		if err != nil || hex.EncodeToString(b) != v.Hex {
-			t.Errorf("%s: got %x, %v, want %s", v.Name, b, err, v.Hex)
-		}
-	}
+	})
 }
 
 func TestEnumsFollowTheVersion(t *testing.T) {

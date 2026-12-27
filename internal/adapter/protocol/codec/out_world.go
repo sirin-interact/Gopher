@@ -47,8 +47,23 @@ func addWorld(t *Table) {
 		e.Bool(m.Global)
 	}, "level_event")
 	Out(t, 774, light, "light_update")
+	Out(t, 774, func(e *Encoder, m *out.Particles) {
+		e.Bool(m.Force)
+		e.Bool(m.Always)
+		e.Vec(m.At)
+		e.vec3f(m.Spread)
+		e.F32(m.Speed)
+		e.I32(m.Count)
+		e.Particle(m.Type, m.Options)
+	}, "level_particles")
 	Out(t, 777, particles, "level_particles")
+	Out(t, 774, olderExplosion, "explode")
+	Out(t, 777, func(e *Encoder, m *out.Explosion) {
+		olderExplosion(e, m)
+		e.Bool(m.Sound != registry.None)
+	}, "explode")
 	Out(t, 779, explosion, "explode")
+	OutOf(t, 774, dayTime, "set_time")
 	Out(t, 775, clocks, "set_time")
 	Out(t, 774, func(e *Encoder, m *out.SpawnPoint) {
 		e.Key(m.World)
@@ -127,6 +142,35 @@ func particles(e *Encoder, m *out.Particles) {
 	e.VarInt(0)
 }
 
+const (
+	noBlockParticles = 0
+	silence          = "minecraft:intentionally_empty"
+)
+
+// olderExplosion stands for a missing particle with one of air, which clients do not draw, and for a missing sound with silence.
+func olderExplosion(e *Encoder, m *out.Explosion) {
+	e.Vec(m.At)
+	e.F32(m.Radius)
+	e.I32(m.Blocks)
+	if e.Bool(m.Knock != nil); m.Knock != nil {
+		e.Vec(*m.Knock)
+	}
+	if m.Particle != registry.None {
+		e.Particle(m.Particle, nil)
+	} else {
+		e.Named(particleTypes, "minecraft:block")
+		e.State(0)
+	}
+	if m.Sound != registry.None {
+		e.Holder(sounds, m.Sound)
+	} else {
+		e.VarInt(0)
+		e.Key(silence)
+		e.Bool(false)
+	}
+	e.VarInt(noBlockParticles)
+}
+
 func explosion(e *Encoder, m *out.Explosion) {
 	e.Vec(m.At)
 	e.F32(m.Radius)
@@ -137,7 +181,22 @@ func explosion(e *Encoder, m *out.Explosion) {
 	if e.Bool(m.Sound != registry.None); m.Sound != registry.None {
 		e.Holder(sounds, m.Sound)
 	}
-	e.VarInt(0)
+	e.VarInt(noBlockParticles)
+}
+
+// dayTime sends the only clock of 1.21.11, which is in no registry. Until the next message clients count on by themselves.
+func dayTime(e *Encoder, m *out.Time) {
+	if len(m.Clocks) == 0 {
+		return
+	}
+	day := &m.Clocks[0]
+	if day.ID != registry.None {
+		e.want("the time of day", day.ID)
+	}
+	e.Packet(0)
+	e.I64(m.Game)
+	e.I64(day.Ticks)
+	e.Bool(day.Rate != 0)
 }
 
 func clocks(e *Encoder, m *out.Time) {

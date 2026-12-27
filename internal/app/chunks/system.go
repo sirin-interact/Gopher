@@ -1,0 +1,172 @@
+package chunks
+
+import (
+	"slices"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/light"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+const (
+	unloadBudget = time.Millisecond
+	saveBudget   = time.Millisecond
+)
+
+type system struct {
+	name string
+	run  func()
+}
+
+func (s system) Name() string   { return s.name }
+func (s system) Run(*tick.Tick) { s.run() }
+
+func (s *Service) startTick() {
+	if s.main == nil {
+		return
+	}
+	s.now++
+	s.watchMemory() // now, because slots that are freed in a tick count until its end
+	for _, lv := range s.levels {
+		lv.world.Time++
+	}
+	s.info.GameTime = s.main.world.Time
+}
+
+func (s *Service) endTick() {
+	s.nextJoins()
+	s.probe()
+	s.unloadSome(s.opt.Clock() + unloadBudget)
+	s.saveSome(s.opt.Clock() + saveBudget)
+	s.retryFailed()
+}
+
+// nextJoins decides how many chunks may join before the next light phase, by what the last ones have cost.
+func (s *Service) nextJoins() {
+	if s.joined > 0 && len(s.jobs) > 0 {
+		end := s.litFrom
+		for i := range s.jobs {
+			end = max(end, s.jobs[i].end)
+		}
+		cost := (end - s.litFrom) / time.Duration(s.joined)
+		s.joinCost = max(cost, (7*s.joinCost+cost)/8, time.Microsecond)
+	}
+	s.joined = 0
+	s.quota = min(max(int(joinLight/s.joinCost), fewestJoins), mostJoins)
+	if s.held {
+		s.held = false
+		s.inbox.again()
+	}
+}
+
+// watchMemory pauses loading before blocks that change during a tick could find no memory.
+func (s *Service) watchMemory() {
+	used, limit := s.opt.Memory()
+	percent := used * 100 / limit
+	switch {
+	case !s.pressed && percent >= 90:
+		s.pressed = true
+		s.loads.pause(true)
+	case s.pressed && percent < 85:
+		s.pressed = false
+		s.loads.pause(false)
+	}
+	if s.pressed && s.loading > 0 {
+		s.warnMemory()
+	}
+}
+
+func (s *Service) warnMemory() {
+	if s.warned > 0 && s.now < s.warned+repeatWarning {
+		return
+	}
+	s.warned = max(s.now, 1)
+	n := 0
+	for _, lv := range s.levels {
+		n += len(lv.loaded)
+	}
+	used, limit := s.opt.Memory()
+	s.log.Warnf("The memory for chunks is nearly full (%d of %d MiB for %d chunks), so other chunks have to wait. A lower view distance or more memory helps",
+		used>>20, limit>>20, n)
+}
+
+// lighting updates the light of each level in groups of chunks that do not touch.
+type lighting struct{ s *Service }
+
+type lightJob struct {
+	world  *world.World
+	island []*world.Column
+	end    time.Duration // 0 until it is done
+}
+
+func (lighting) Name() string { return "light" }
+
+func (l lighting) Items(*tick.Tick) int {
+	s := l.s
+	if s.interrupted() {
+		panic("the light cannot be trusted any more")
+	}
+	s.jobs = s.jobs[:0]
+	s.litFrom = s.opt.Clock()
+	for _, lv := range s.levels {
+		for _, island := range lv.islands.Group(lv.world.Changed()) {
+			s.jobs = append(s.jobs, lightJob{world: lv.world, island: island})
+		}
+	}
+	return len(s.jobs)
+}
+
+func (l lighting) Run(_ *tick.Tick, worker, item int) {
+	s := l.s
+	if s.lights[worker] == nil {
+		s.lights[worker] = light.NewWorker(s.rules)
+	}
+	job := &s.jobs[item]
+	s.lights[worker].Update(job.world, job.island)
+	job.end = s.opt.Clock()
+}
+
+// interrupted reports whether a panic has left some light half finished.
+func (s *Service) interrupted() bool {
+	return slices.ContainsFunc(s.jobs, func(j lightJob) bool { return j.end == 0 })
+}
+
+// settleLight lights what has changed since the last tick, because none may follow before the process ends.
+// Chunks whose light cannot be computed are marked, so that it is done when they are loaded again.
+func (s *Service) settleLight() {
+	defer func() {
+		if v := recover(); v != nil {
+			s.log.Errorf("Some light could not be computed and is left to the next start: %v", v)
+			s.distrustLight()
+		}
+	}()
+	l := lighting{s}
+	if n := l.Items(nil); n > 0 {
+		s.opt.Pool.Do(n, func(worker, item int) { l.Run(nil, worker, item) })
+	}
+}
+
+// distrustLight marks all chunks whose light is out of date, and those that an interrupted job may have written to.
+func (s *Service) distrustLight() {
+	for _, job := range s.jobs {
+		if job.end != 0 {
+			continue
+		}
+		for _, c := range job.island {
+			around(c.Pos, 1, func(p geom.ChunkPos, _ int) {
+				if n := job.world.Column(p); n != nil {
+					n.Unlit()
+				}
+			})
+		}
+	}
+	for _, lv := range s.levels {
+		for _, c := range lv.loaded {
+			if c.column.NeedsLight() {
+				c.column.Unlit()
+			}
+		}
+	}
+}

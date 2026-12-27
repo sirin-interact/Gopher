@@ -2,6 +2,7 @@ package codec
 
 import (
 	"encoding/hex"
+	"fmt"
 	"maps"
 	"reflect"
 	"slices"
@@ -93,9 +94,9 @@ func TestOmittedMessage(t *testing.T) {
 func TestTableMismatch(t *testing.T) {
 	d, packets := smallData()
 	for want, damage := range map[string]func(){
-		"no layout of out.EntitySync":                              func() { d.Version.Protocol = 777 },
-		"no layout of minecraft:consumable":                        func() { d.Version.Protocol = 777 },
-		"no layout of the serverbound packet accept_teleportation": func() { d.Version.Protocol = 776 },
+		"no layout of out.EntitySync":                              func() { d.Version.Protocol = 773 },
+		"no layout of minecraft:consumable":                        func() { d.Version.Protocol = 773 },
+		"no layout of the serverbound packet accept_teleportation": func() { d.Version.Protocol = 773 },
 		"no layout of the entity data serializer dye_color":        func() { d.Version.Protocol = 776 },
 		"no packet add_entity, needed for out.AddEntity":           func() { packets["play.clientbound"][1] = "gone" },
 		"no packet level_chunk_with_light, needed for chunks":      func() { packets["play.clientbound"][47] = "gone" },
@@ -116,64 +117,94 @@ func TestTableMismatch(t *testing.T) {
 
 func TestEveryLayoutHasACodec(t *testing.T) {
 	const nothing = "385cfdbc00ec3203"
-	table, list := NewTable(), Layouts(779)
-	components, _ := table.components.at(779)
-	particles, _ := table.particles.at(779)
-	kinds := map[string]int{}
-	for name, hash := range list {
-		kind, name, _ := strings.Cut(name, "/")
-		kinds[kind]++
-		if len(hash) != 16 {
-			t.Errorf("%s/%s has the fingerprint %q", kind, name, hash)
-		}
-		if kind == "component" && components[key.MC(name)].Read == nil ||
-			kind == "particle" && (hash != nothing) != (particles[key.MC(name)].Read != nil) ||
-			kind == "serializer" && table.metadata[name] == nil {
-			t.Errorf("no codec for %s %s", kind, name)
-		}
+	table := NewTable()
+	counts := []map[string]int{
+		{"packet": 251, "component": 104, "particle": 115, "serializer": 39},
+		{"packet": 256, "component": 110, "particle": 117, "serializer": 43},
+		{"packet": 256, "component": 111, "particle": 125, "serializer": 43},
+		{"packet": 260, "component": 122, "particle": 128, "serializer": 44},
+		{"packet": 264, "component": 123, "particle": 128, "serializer": 44},
 	}
-	if want := (map[string]int{"packet": 264, "component": 123, "particle": 128, "serializer": 44}); !maps.Equal(kinds, want) {
-		t.Errorf("%v", kinds)
+	for i, r := range releases {
+		list, kinds := Layouts(r.protocol), map[string]int{}
+		components, _ := table.components.at(r.protocol)
+		particles, _ := table.particles.at(r.protocol)
+		serializers, _ := table.metadata.at(r.protocol)
+		for name, hash := range list {
+			kind, name, _ := strings.Cut(name, "/")
+			kinds[kind]++
+			if len(hash) != 16 {
+				t.Errorf("%s: %s/%s has the fingerprint %q", r.name, kind, name, hash)
+			}
+			if kind == "component" && components[key.MC(name)].Read == nil ||
+				kind == "particle" && (hash != nothing) != (particles[key.MC(name)].Read != nil) ||
+				kind == "serializer" && serializers[name] == nil {
+				t.Errorf("%s: no codec for %s %s", r.name, kind, name)
+			}
+		}
+		if !maps.Equal(kinds, counts[i]) {
+			t.Errorf("%s: %v", r.name, kinds)
+		}
+		encoders, _ := table.out.at(r.protocol)
+		for m, e := range encoders {
+			for _, p := range e.packets {
+				if _, ok := list["packet/play/clientbound/"+p]; !ok {
+					t.Errorf("%s: %s, sent for %s, is not a packet", r.name, p, m)
+				}
+			}
+		}
 	}
 	for k := range table.particles {
-		if _, ok := list["particle/"+strings.TrimPrefix(string(k), "minecraft:")]; !ok {
+		if _, ok := Layouts(779)["particle/"+strings.TrimPrefix(string(k), "minecraft:")]; !ok {
 			t.Errorf("%s is not a particle", k)
 		}
 	}
-	for _, editions := range table.out {
-		for _, p := range editions[0].layout.packets {
-			if _, ok := list["packet/play/clientbound/"+p]; !ok {
-				t.Errorf("%s is not a packet", p)
-			}
-		}
-	}
-	older := Layouts(777)
-	if _, ok := older["packet/play/clientbound/login"]; ok || len(older) != len(list)-35 || older["component/damage"] != list["component/damage"] {
-		t.Errorf("%d fingerprints for 777", len(older))
-	}
 }
 
-// TestGoldenEditions compares the first protocol of every packet with the survey of all versions.
-func TestGoldenEditions(t *testing.T) {
-	since := map[string]string{}
-	for _, row := range goldenRows(t, "layout-matrix.tsv") {
-		since[row[0]] = row[10]
-	}
-	digits := map[int32]string{774: "774", 775: "775", 776: "776", 777: "777", 779: "779"}
-	// Encoders that cover more than the packets of one layout, or a part of it that changed.
-	differ := map[string]string{"move_entity_rot": "777", "animate": "774", "swing_animation": "777", "update_recipes": "774", "player_chat": "777", "light_update": "777"}
-	table := NewTable()
-	for m, editions := range table.out {
-		e := editions[len(editions)-1]
-		for _, p := range e.layout.packets {
-			if want := since["play.cb "+p]; want != digits[e.since] && want != differ[p] {
-				t.Errorf("%s, sent for %s, is registered for %d, its layout is from %s", p, m, e.since, want)
-			}
+func (h history[K, V]) since(protocol int32, k K) (since int32) {
+	for _, e := range h[k] {
+		if e.since <= protocol {
+			since = e.since
 		}
 	}
-	for p, editions := range table.in {
-		if want := since["play.sb "+p]; want != digits[editions[len(editions)-1].since] {
-			t.Errorf("%s is registered for %d, its layout is from %s", p, editions[0].since, want)
+	return since
+}
+
+// TestGoldenEditions compares the first protocol of every layout with the survey of all versions.
+func TestGoldenEditions(t *testing.T) {
+	since := map[string][]string{}
+	for _, row := range goldenRows(t, "layout-matrix.tsv")[1:] {
+		since[row[0]] = row[6:11]
+	}
+	differ := map[string]string{
+		"move_entity_pos":     "26.4 only changed paths with several steps",
+		"move_entity_pos_rot": "26.4 only changed paths with several steps",
+		"animate":             "26.3 gave the swings their own packet",
+		"commands":            "26.2 renamed an argument type",
+		"update_recipes":      "26.1 changed the items inside",
+		"player_chat":         "26.3 only changed the filter, which is never sent",
+		"light_update":        "the bit sets inside depend on the version",
+	}
+	table := NewTable()
+	for i, r := range releases {
+		encoders, _ := table.out.at(r.protocol)
+		for m, e := range encoders {
+			for _, p := range e.packets {
+				got, want := fmt.Sprint(table.out.since(r.protocol, m)), since["play.cb "+p][i]
+				if got != want && differ[p] == "" {
+					t.Errorf("%s: %s, sent for %s, is registered for %s, its layout is from %s", r.name, p, m, got, want)
+				}
+			}
+		}
+		decoders, _ := table.in.at(r.protocol)
+		for p, read := range decoders {
+			got, want := fmt.Sprint(table.in.since(r.protocol, p)), since["play.sb "+p][i]
+			if read == nil {
+				got = "-"
+			}
+			if got != want {
+				t.Errorf("%s: %s is registered for %s, its layout is from %s", r.name, p, got, want)
+			}
 		}
 	}
 }
