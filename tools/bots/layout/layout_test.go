@@ -100,6 +100,9 @@ func TestRefused(t *testing.T) {
 		{"light_update", "00 00 01 01 00 01 01 00 01 00 00", "out of range"},
 		{"set_objective", "01 61 05", "out of range"},
 		{"open_book", "02", "out of range"},
+		{"move_entity_pos", "01 fe ff ff ff 0f 01", "out of range"},
+		{"level_event", "000007d2" + strings.Repeat("00", 13), "no event"},
+		{"entity_event", "00000001 04", "no event"},
 	} {
 		body, err := hex.DecodeString(strings.ReplaceAll(c.body, " ", ""))
 		if err != nil {
@@ -189,6 +192,43 @@ func TestChunk(t *testing.T) {
 	}
 }
 
+// TestPalettes reads a chunk of one section that is empty except for the containers of the test.
+func TestPalettes(t *testing.T) {
+	r := reader(t, mini.Data())
+	const air, oneBiome = "\x00\x00", "\x00\x00"
+	cells := func(bits int) string { return strings.Repeat("\x00", (4096+64/bits-1)/(64/bits)*8) }
+	for _, c := range []struct {
+		name, containers, why string
+		biomes                int
+	}{
+		{"single values", air + oneBiome, "", 2},
+		{"palettes", "\x04\x01\x00" + cells(4) + "\x01\x02\x00\x01" + cells(1), "", 2},
+		{"direct values", "\x10" + cells(16) + "\x09" + cells(1), "", 2},
+		{"empty palette of blocks", "\x04\x00" + cells(4) + oneBiome, "an empty palette", 2},
+		{"empty palette of biomes", air + "\x01\x00" + cells(1), "an empty palette", 2},
+		{"direct values of the only biome", air + "\x09" + cells(1), "there is only one", 1},
+		{"narrow palette", "\x03\x01\x00" + cells(3) + oneBiome, "a palette of 3 bits", 2},
+		{"cell outside of the palette", "\x04\x01\x00\x10" + cells(4)[1:] + oneBiome, "the highest value is 0", 2},
+	} {
+		r.Learn("minecraft:worldgen/biome", c.biomes)
+		var w wire.Writer
+		w.VarInt(int32(slices.Index(layout.Names(layout.Play), "level_chunk_with_light")))
+		w.Raw(make([]byte, 8))
+		w.VarInt(3)
+		for _, kind := range []int32{1, 4, 5} {
+			w.VarInt(kind)
+			w.VarInt(22)
+			w.Raw(make([]byte, 22*8))
+		}
+		w.String("\x00\x00\x00\x00" + c.containers)
+		w.Raw(make([]byte, 7))
+		_, err := readChunk(r, w.B, layout.Dimension{Sections: 1})
+		if c.why == "" && err != nil || c.why != "" && (err == nil || !strings.Contains(err.Error(), c.why)) {
+			t.Errorf("%s: %v, want %q", c.name, err, c.why)
+		}
+	}
+}
+
 func TestBind(t *testing.T) {
 	for _, c := range []struct {
 		want   string
@@ -201,6 +241,7 @@ func TestBind(t *testing.T) {
 			r := d.Reg["minecraft:data_component_type"]
 			r.Keys = append(r.Keys, "minecraft:shiny")
 		}},
+		{"no numbers of the events", func(d *registry.Data) { d.LevelEvents = nil }},
 		{"no layout of the entity data type mood", func(d *registry.Data) { d.Enums["EntityDataSerializer"] = []string{"mood"} }},
 	} {
 		d := mini.Data()

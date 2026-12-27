@@ -21,6 +21,7 @@ var (
 	errText       = errors.New("malformed text")
 	errNBT        = errors.New("wrong kind of NBT")
 	errUTF8       = errors.New("malformed UTF-8")
+	errEvent      = errors.New("no event of this version")
 	errUnasked    = errors.New("sent although no client asked for it")
 )
 

@@ -121,6 +121,8 @@ func Data() *registry.Data {
 		Version: registry.Version{Name: "26.4.1", Protocol: layout.Protocol, Data: 5141},
 		Reg:     map[key.Key]*registry.Registry{}, Enums: map[string][]string{}, Packets: layout.PacketNames(),
 		StateBits: 16, BiomeBits: 1, BiomeSize: 4096,
+		LevelEvents:  map[string]registry.LevelEvent{"PARTICLES_AND_SOUND_DESTROY_BLOCK": {Number: 2001}},
+		EntityEvents: map[string]registry.EntityEvent{"DEATH": {Number: 3}},
 	}
 	addRegistries(d, builtIn, false)
 	addRegistries(d, synced, true)

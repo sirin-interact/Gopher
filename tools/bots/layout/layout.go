@@ -51,6 +51,9 @@ type Version struct {
 	traits []uint8
 	sizes  []int32
 
+	levelEvents  map[int32]bool
+	entityEvents map[int8]bool
+
 	components, consumeEffects, particles, slotDisplays, recipes, arguments, suggestions, stats, serializers []field
 }
 
@@ -59,7 +62,7 @@ func Bind(d *registry.Data) (*Version, error) {
 	if d.Version.Protocol != Protocol {
 		return nil, fmt.Errorf("layout: version %s has protocol %d, only %d is known", d.Version.Name, d.Version.Protocol, Protocol)
 	}
-	v := &Version{data: d, states: int32(len(d.States)), sizes: make([]int32, len(slots))}
+	v := &Version{data: d, states: int32(len(d.States)), sizes: make([]int32, len(slots)), levelEvents: map[int32]bool{}, entityEvents: map[int8]bool{}}
 	problems := []error{v.checkNames()}
 	for i, name := range slots {
 		if r := d.Reg[name]; r == nil {
@@ -79,6 +82,15 @@ func Bind(d *registry.Data) (*Version, error) {
 		fields, err := table.from.bind(d)
 		*table.to = fields
 		problems = append(problems, err)
+	}
+	for _, e := range d.LevelEvents {
+		v.levelEvents[e.Number] = true
+	}
+	for _, e := range d.EntityEvents {
+		v.entityEvents[e.Number] = true
+	}
+	if len(d.LevelEvents) == 0 || len(d.EntityEvents) == 0 {
+		problems = append(problems, errors.New("no numbers of the events"))
 	}
 	if len(v.components) > maxComponents {
 		problems = append(problems, fmt.Errorf("%d item components", len(v.components)))
