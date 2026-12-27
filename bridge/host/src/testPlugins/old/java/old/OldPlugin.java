@@ -47,6 +47,34 @@ public final class OldPlugin extends JavaPlugin {
         getLogger().info((ok ? "passed " : "FAILED ") + name + ": " + outcome);
     }
 
+    enum Own { FIRST, SECOND }
+
+    abstract static class Shape {
+        abstract String name();
+    }
+
+    static final class Round extends Shape {
+        @Override
+        String name() {
+            return "round";
+        }
+    }
+
+    static final class Square extends Shape {
+        @Override
+        String name() {
+            return "square";
+        }
+    }
+
+    /** Two types of this plugin meet after a branch, in a method that has to be rewritten. */
+    static final class Branches {
+        static String nameFor(InventoryView view) {
+            Shape shape = view.getTitle().isEmpty() ? new Round() : new Square();
+            return shape.name();
+        }
+    }
+
     private static InventoryView viewTitled(String title) {
         return (InventoryView) Proxy.newProxyInstance(InventoryView.class.getClassLoader(),
                 new Class<?>[] {InventoryView.class}, (proxy, method, arguments) -> title);
@@ -84,6 +112,8 @@ public final class OldPlugin extends JavaPlugin {
         });
         check("EnumSet", "true", () -> EnumSet.of(Biome.PLAINS, Biome.DESERT).contains(Biome.DESERT));
         check("EnumSet.allOf", "true", () -> EnumSet.allOf(Biome.class).size() == Biome.values().length);
+        check("EnumSet of an own enum", "2", () -> EnumSet.allOf(Own.class).size());
+        check("own types after a branch", "square", () -> Branches.nameFor(viewTitled("a title")));
         check("switch over a former enum", "plains", () -> describe(Biome.PLAINS));
         check("ordinal", "true", () -> Biome.PLAINS.ordinal() == Arrays.asList(Biome.values()).indexOf(Biome.PLAINS));
         check("compareTo", "true", () -> Biome.PLAINS.compareTo(Biome.DESERT) != 0);

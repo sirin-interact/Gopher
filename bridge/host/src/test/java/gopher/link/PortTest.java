@@ -35,8 +35,10 @@ import java.util.function.Function;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /** Both channels against a core in the same process, which answers entity.getNumber(id) with id + 1. */
+@Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class PortTest {
     private static final int COMPLETE = 7;
     private static final int GET_NUMBER = 236;
@@ -234,6 +236,73 @@ class PortTest {
         }
     }
 
+    private static final class Unprintable extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public String getMessage() {
+            throw new IllegalStateException("no message either");
+        }
+    }
+
+    @Test
+    void failureThatCannotBePrintedIsStillAnAnswer() throws Exception {
+        start(0);
+        handler = line -> {
+            throw new Unprintable();
+        };
+        OpException failure = assertThrows(OpException.class, () -> complete("", PortTest::increment));
+        assertTrue(failure.getMessage().contains("Unprintable"), failure::getMessage);
+        handler = line -> List.of("alive");
+        assertEquals(List.of("alive"), complete("", PortTest::increment));
+    }
+
+    private int deepest;
+
+    private void measure(int depth) {
+        deepest = depth;
+        measure(depth + 1);
+    }
+
+    private int dive(int depth, int bottom) {
+        return depth < bottom ? dive(depth + 1, bottom) : ask(bottom);
+    }
+
+    @Test
+    void overflowInsideAnEventNearTheEndOfTheStackIsAnswered() throws Exception {
+        start(0);
+        int[] nested = new int[1];
+        handler = line -> switch (line) {
+            case "measure" -> {
+                assertThrows(StackOverflowError.class, () -> measure(0));
+                yield List.of();
+            }
+            case "overflow" -> {
+                nested[0]++;
+                measure(0);
+                yield List.of();
+            }
+            default -> {
+                try {
+                    yield List.of("" + dive(0, Integer.parseInt(line)));
+                } catch (StackOverflowError e) {
+                    yield List.of("refused");
+                }
+            }
+        };
+        FakeCore.Ops overflowing = (op, arguments, result) -> {
+            assertThrows(OpException.class, () -> complete("overflow", PortTest::increment));
+            increment(op, arguments, result);
+        };
+        complete("measure", PortTest::increment);
+        int limit = deepest;
+        for (int bottom = limit * 6 / 10; bottom < limit * 11 / 10; bottom += Math.max(1, limit / 400)) {
+            String answer = complete("" + bottom, overflowing).getFirst();
+            assertTrue(answer.equals("refused") || answer.equals("" + (bottom + 1)), answer);
+        }
+        assertTrue(nested[0] > 20, "only " + nested[0] + " events were nested");
+    }
+
     @Test
     void interruptedPluginsKeepTheirFlagAndTheChannel() throws Exception {
         start(0);
@@ -367,6 +436,24 @@ class PortTest {
         }
         async.stop();
         assertFalse(Thread.currentThread().isInterrupted());
+    }
+
+    @Test
+    void asyncEventThatFailsInTheWorstWayIsAnswered() throws Exception {
+        start(0);
+        AsyncPort async = new AsyncPort(core.region, hostAsync, event -> {
+            throw new Unprintable();
+        }, () -> { }, IGNORED);
+        Out out = new Out();
+        out.i32(0);
+        out.str("line");
+        out.bool(false);
+        out.list(List.<String>of(), Out::str);
+        core.async.write(Layout.EVENT, TAB_COMPLETE, 1, out);
+        In answer = core.async.read();
+        assertEquals(Layout.ERROR, core.async.kind);
+        assertTrue(Failure.read(answer).getMessage().contains("Unprintable"));
+        async.stop();
     }
 
     @Test

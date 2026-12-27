@@ -1,5 +1,5 @@
 name: PaperPlugin
-version: "2.0"
+version: 2.10
 main: paper.PaperPlugin
 bootstrapper: paper.Bootstrap
 api-version: "1.21"

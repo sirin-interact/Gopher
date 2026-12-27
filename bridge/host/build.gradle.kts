@@ -2,6 +2,7 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.security.MessageDigest
 import java.util.HexFormat
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 
 val paperApis = linkedMapOf(
     "26.4.1" to "26.4.1.build.91-beta",
@@ -123,6 +124,7 @@ val classpathLists = paperApis.keys.map { version ->
 
 tasks.test {
     useJUnitPlatform()
+    testLogging.exceptionFormat = TestExceptionFormat.FULL
     maxHeapSize = "768m"
     dependsOn(testPluginJars)
     inputs.files(classpathLists)

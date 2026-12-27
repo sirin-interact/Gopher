@@ -5,8 +5,10 @@ import gopher.boot.HostModule;
 import gopher.boot.HostSender;
 import gopher.boot.HostServer;
 import gopher.boot.HostUnsafe;
+import gopher.command.CommandHub;
 import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
+import java.util.List;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.damage.DamageSource;
@@ -67,6 +69,9 @@ public class FakeModule implements HostModule {
     @Override
     public void started(HostServer server) {
         this.server = (FakeServer) server;
+        server.commands().addCoreCommands(
+                List.of(new CommandHub.CoreCommand("plain", "A plugin replaces the short form", "")),
+                (sender, line) -> true);
     }
 
     void openWorlds() {

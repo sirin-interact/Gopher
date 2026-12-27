@@ -99,6 +99,7 @@ class HostTest {
                 () -> assertEquals(List.of("3"), run.checks("config")),
                 () -> assertEquals(List.of("org.bukkit.craftbukkit"), run.checks("package")),
                 () -> assertEquals(List.of("PlainPlugin"), run.checks("provider")),
+                () -> assertEquals(List.of("kept"), run.checks("resolved")),
                 () -> assertEquals(List.of("SimpleCommandMap"), run.checks("commandMap")),
                 () -> assertEquals(List.of("PlainPlugin", "PaperPlugin"), run.checks("enabled")),
                 () -> assertEquals(List.of("ServerLoadEvent STARTUP"), run.checks("event")),
@@ -136,7 +137,7 @@ class HostTest {
         HostRun run = HostRun.start(version, folder, "plugins", script().toString());
         assertAll(
                 () -> assertEquals(0, run.exitCode(), run::toString),
-                () -> assertEquals(List.of("30/30"), run.checks("old"), run::toString));
+                () -> assertEquals(List.of("32/32"), run.checks("old"), run::toString));
     }
 
     @ParameterizedTest
@@ -205,7 +206,7 @@ class HostTest {
                 () -> assertTrue(run.logged("TAB 5 is not loaded: it sends packets through server internals"),
                         run::toString),
                 () -> assertTrue(run.logged("Could not load plugin file broken.jar")),
-                () -> assertTrue(run.logged("Could not load PaperPlugin v2.0: it needs the plugin PlainPlugin, "
+                () -> assertTrue(run.logged("Could not load PaperPlugin v2.10: it needs the plugin PlainPlugin, "
                         + "which is not installed"), run::toString));
     }
 

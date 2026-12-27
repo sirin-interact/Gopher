@@ -54,6 +54,13 @@ class ArgumentsTest {
     }
 
     @Test
+    void unfinishedJsonIsAnErrorOfTheOneWhoTypes() {
+        VanillaArguments arguments = new VanillaArguments();
+        assertThrows(CommandSyntaxException.class, () -> arguments.component().parse(new StringReader("{\"text\":")));
+        assertThrows(CommandSyntaxException.class, () -> arguments.style().parse(new StringReader("{\"color\":")));
+    }
+
+    @Test
     void selectorsAreCheckedAgainstWhatTheArgumentAllows() throws CommandSyntaxException {
         EntitySelector.read(new StringReader("@e[type=cow, distance=..5,limit=3,sort=nearest,name=!\"a b\"]"), 0);
         EntitySelector.read(new StringReader("@p"), EntitySelector.SINGLE | EntitySelector.PLAYERS);
