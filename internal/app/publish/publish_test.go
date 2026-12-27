@@ -723,3 +723,29 @@ func TestOneTickEncodesALimitedNumberOfChunks(t *testing.T) {
 		}
 	}
 }
+
+func TestFarTeleports(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 5)
+	c := r.join(l, 0, 0, 4)
+	cow := r.spawn(l, cowType, 5, 5)
+	r.settled()
+	for _, chunks := range []float64{46_341, 50_000, 65_536, 65_537, 131_072, 1_800_000, 3_750_000} {
+		for _, way := range []geom.Vec3{{X: 1}, {Z: -1}, {X: -0.8, Z: 0.9}} {
+			r.moveTo(l, c.body, way.X*chunks*16, way.Z*chunks*16)
+			r.step()
+			c.check()
+			if c.Sees(cow) || len(c.chunks) != 0 || c.missing != len(inOrder(4)) {
+				t.Fatalf("%v chunks away: %d chunks, %d missing, sees the cow: %v", chunks, len(c.chunks), c.missing, c.Sees(cow))
+			}
+			r.moveTo(l, c.body, 0, 0)
+			r.settled()
+			c.check()
+			if !c.Sees(cow) {
+				t.Fatal("the cow is gone after the return")
+			}
+		}
+	}
+	r.checkBooks()
+}

@@ -20,8 +20,8 @@ type area struct {
 }
 
 func (a area) has(p geom.ChunkPos) bool {
-	x, z := max(0, abs(p.X-a.center.X)-1), max(0, abs(p.Z-a.center.Z)-1)
-	return x*x+z*z < a.radius*a.radius
+	x, z := int64(max(0, abs(p.X-a.center.X)-1)), int64(max(0, abs(p.Z-a.center.Z)-1))
+	return x*x+z*z < int64(a.radius)*int64(a.radius)
 }
 
 // atEdge reports whether a chunk of the area has a neighbour outside of it.
