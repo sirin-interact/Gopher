@@ -39,6 +39,7 @@ type Player struct {
 	mode     int8
 	previous int8
 	op       int
+	forced   bool // a plugin let the player in against the lists
 	gone     bool
 	leaving  bool
 
