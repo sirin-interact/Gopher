@@ -1,0 +1,193 @@
+package provision
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"time"
+)
+
+const (
+	userAgent       = "gopher-server"
+	maxAttempts     = 4
+	maxMismatches   = 2
+	stallTimeout    = 30 * time.Second
+	progressEvery   = 5 * time.Second
+	maxDocumentSize = 32 << 20
+)
+
+var errStalled = errors.New("the transfer stalled")
+
+type statusError int
+
+func (e statusError) Error() string {
+	return fmt.Sprintf("server answered %d %s", int(e), http.StatusText(int(e)))
+}
+
+func (e statusError) temporary() bool {
+	return e >= 500 || e == http.StatusRequestTimeout || e == http.StatusTooManyRequests
+}
+
+type fetcher struct {
+	client       *http.Client
+	log          *slog.Logger
+	retryDelay   time.Duration
+	stallTimeout time.Duration
+}
+
+func defaultClient() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.ResponseHeaderTimeout = stallTimeout
+	return &http.Client{Transport: transport}
+}
+
+// retry repeats work after errors that may pass. Wrong content gets one more try, because proxies do break files.
+func (f *fetcher) retry(ctx context.Context, url string, work func(context.Context) error) error {
+	delay, mismatches := f.retryDelay, 0
+	for attempt := 1; ; attempt++ {
+		err := work(ctx)
+		if err == nil {
+			return nil
+		}
+		if errors.Is(err, errContent) {
+			mismatches++
+		}
+		var status statusError
+		final := errors.As(err, &status) && !status.temporary() || mismatches == maxMismatches || attempt == maxAttempts
+		if final || ctx.Err() != nil {
+			return fmt.Errorf("download %s: %w", url, err)
+		}
+		f.log.Warn("Download interrupted, trying again", "url", url, "error", err)
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("download %s: %w", url, ctx.Err())
+		case <-time.After(delay):
+		}
+		delay *= 2
+	}
+}
+
+// download stores url at path and accepts it only with the pinned content. A broken transfer is resumed.
+func (f *fetcher) download(ctx context.Context, url, path string, want digest) error {
+	out, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+	return f.retry(ctx, url, func(ctx context.Context) error {
+		have, err := out.Seek(0, io.SeekEnd)
+		if err != nil {
+			return err
+		}
+		if have < want.size {
+			if err := f.receive(ctx, url, out, have, want.size); err != nil {
+				return err
+			}
+		}
+		if _, err := out.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+		if err := want.check(out); err != nil {
+			return errors.Join(err, out.Truncate(0))
+		}
+		return out.Sync()
+	})
+}
+
+// receive appends to out, or starts over when the server does not know ranges.
+func (f *fetcher) receive(ctx context.Context, url string, out *os.File, have, size int64) error {
+	return f.get(ctx, url, have, func(body io.Reader, resumed bool) error {
+		if !resumed {
+			if err := out.Truncate(0); err != nil {
+				return err
+			}
+			if _, err := out.Seek(0, io.SeekStart); err != nil {
+				return err
+			}
+			have = 0
+		}
+		progress := &progressReader{r: body, log: f.log, done: have, size: size, next: time.Now().Add(progressEvery)}
+		_, err := io.Copy(out, io.LimitReader(progress, size-have))
+		return err
+	})
+}
+
+func (f *fetcher) document(ctx context.Context, url string, want digest, v any) error {
+	return f.retry(ctx, url, func(ctx context.Context) error {
+		var text []byte
+		err := f.get(ctx, url, 0, func(body io.Reader, _ bool) (err error) {
+			text, err = io.ReadAll(io.LimitReader(body, maxDocumentSize))
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		if err := want.check(bytes.NewReader(text)); err != nil {
+			return err
+		}
+		return json.Unmarshal(text, v)
+	})
+}
+
+func (f *fetcher) get(ctx context.Context, url string, offset int64, use func(body io.Reader, resumed bool) error) error {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	request.Header.Set("User-Agent", userAgent)
+	if offset > 0 {
+		request.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
+	}
+	response, err := f.client.Do(request)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusPartialContent {
+		return statusError(response.StatusCode)
+	}
+	stall := time.AfterFunc(f.stallTimeout, func() { cancel(errStalled) })
+	defer stall.Stop()
+	err = use(&watchedReader{response.Body, stall, f.stallTimeout}, response.StatusCode == http.StatusPartialContent)
+	if err != nil && errors.Is(context.Cause(ctx), errStalled) {
+		return errStalled
+	}
+	return err
+}
+
+type watchedReader struct {
+	r       io.Reader
+	stall   *time.Timer
+	timeout time.Duration
+}
+
+func (w *watchedReader) Read(b []byte) (int, error) {
+	n, err := w.r.Read(b)
+	w.stall.Reset(w.timeout)
+	return n, err
+}
+
+type progressReader struct {
+	r          io.Reader
+	log        *slog.Logger
+	done, size int64
+	next       time.Time
+}
+
+func (p *progressReader) Read(b []byte) (int, error) {
+	n, err := p.r.Read(b)
+	p.done += int64(n)
+	if now := time.Now(); now.After(p.next) {
+		p.log.Info(fmt.Sprintf("Downloaded %d of %d MB", p.done>>20, p.size>>20))
+		p.next = now.Add(progressEvery)
+	}
+	return n, err
+}
