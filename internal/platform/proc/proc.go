@@ -116,7 +116,12 @@ func (p *Process) Exit() Exit {
 func (p *Process) Degraded() error { return p.degraded }
 
 // CloseInput ends the standard input of the child, which asks a plugin host to exit.
-func (p *Process) CloseInput() error { return p.input.Close() }
+func (p *Process) CloseInput() error {
+	if err := p.input.Close(); !errors.Is(err, os.ErrClosed) {
+		return err
+	}
+	return nil
+}
 
 // Kill ends the child at once. Killing an ended child does nothing.
 func (p *Process) Kill() error {
@@ -125,9 +130,15 @@ func (p *Process) Kill() error {
 		return nil
 	default:
 	}
-	p.killed.Store(true)
+	first := p.killed.CompareAndSwap(false, true)
 	err := p.cmd.Process.Kill()
-	if err == nil || errors.Is(err, os.ErrProcessDone) {
+	if err == nil {
+		return nil
+	}
+	if first {
+		p.killed.Store(false) // it ended by itself
+	}
+	if errors.Is(err, os.ErrProcessDone) {
 		return nil
 	}
 	// Windows refuses to kill a process that is already ending.

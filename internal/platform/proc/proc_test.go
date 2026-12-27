@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"testing"
@@ -26,6 +27,14 @@ func TestMain(m *testing.M) {
 	case "sleeper":
 		fmt.Println("up")
 		time.Sleep(time.Hour)
+	case "leaver":
+		c := exec.Command(os.Args[0])
+		c.Env, c.Stdout = append(os.Environ(), "PROC_TEST_ROLE=sleeper"), os.Stdout
+		if err := c.Start(); err != nil {
+			panic(err)
+		}
+		fmt.Println(c.Process.Pid)
+		os.Exit(9)
 	case "parent":
 		p, err := Start(self("sleeper"))
 		if err != nil {
@@ -93,6 +102,9 @@ func TestInputStaysOpenUntilClosed(t *testing.T) {
 	if e := wait(t, p); e.Code != 3 {
 		t.Fatal(e)
 	}
+	if err := p.CloseInput(); err != nil {
+		t.Fatal("close after the end:", err)
+	}
 }
 
 func TestKill(t *testing.T) {
@@ -110,6 +122,39 @@ func TestKill(t *testing.T) {
 	}
 	if err := p.Kill(); err != nil {
 		t.Fatal("kill after the end:", err)
+	}
+}
+
+// TestKillAfterTheEnd kills a child that has ended while its own child still holds the output open.
+func TestKillAfterTheEnd(t *testing.T) {
+	r, w := io.Pipe()
+	c := self("leaver")
+	c.Stdout = w
+	p, err := Start(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line, err := bufio.NewReader(r).ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	go io.Copy(io.Discard, r)
+	pid, err := strconv.Atoi(strings.TrimSpace(line))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if grandchild, err := os.FindProcess(pid); err == nil {
+		defer grandchild.Kill()
+	}
+	for alive(p.PID()) {
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if err := p.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	if e := wait(t, p); e.Killed || e.Code != 9 {
+		t.Fatalf("%+v", e)
 	}
 }
 
