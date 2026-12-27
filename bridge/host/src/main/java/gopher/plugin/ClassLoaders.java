@@ -5,6 +5,7 @@ import io.papermc.paper.plugin.provider.classloader.ClassLoaderAccess;
 import io.papermc.paper.plugin.provider.classloader.ConfiguredPluginClassLoader;
 import io.papermc.paper.plugin.provider.classloader.PaperClassLoaderStorage;
 import io.papermc.paper.plugin.provider.classloader.PluginClassLoaderGroup;
+import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.bukkit.plugin.java.PluginClassLoader;
@@ -56,6 +57,17 @@ public abstract class ClassLoaders implements PaperClassLoaderStorage {
         @Override
         public void remove(ConfiguredPluginClassLoader loader) {
             members.remove(loader);
+        }
+    }
+
+    /** Forgets the loader of a plugin and releases its files. A constructor that fails leaves its loader behind. */
+    static void close(PluginMeta plugin) throws IOException {
+        List<ConfiguredPluginClassLoader> members = ((ClassLoaders) PaperClassLoaderStorage.instance()).members;
+        for (ConfiguredPluginClassLoader member : members) {
+            if (member.getConfiguration() == plugin) {
+                members.remove(member);
+                member.close();
+            }
         }
     }
 

@@ -136,9 +136,13 @@ public class LifecycleTypes {
         own.type.registrations.add(new Registration(owner, own, SEQUENCE.incrementAndGet()));
     }
 
-    static void unregister(PluginMeta plugin) {
-        TYPES.values().forEach(type ->
-                type.registrations.removeIf(registration -> registration.owner.getPluginMeta() == plugin));
+    /** Returns whether the plugin had any handlers. */
+    static boolean unregister(PluginMeta plugin) {
+        boolean removed = false;
+        for (EventType type : TYPES.values()) {
+            removed |= type.registrations.removeIf(registration -> registration.owner.getPluginMeta() == plugin);
+        }
+        return removed;
     }
 
     /** Runs the COMMANDS handlers of one kind of owner by priority, monitors last. */
@@ -147,17 +151,21 @@ public class LifecycleTypes {
         LifecycleEvent event = new CommandsEvent(registrar, cause);
         List<Registration> registrations = new ArrayList<>(((EventType) LifecycleEvents.COMMANDS).registrations);
         registrations.sort(FIRING_ORDER);
+        PluginHost plugins = PluginHost.current();
         for (Registration registration : registrations) {
             if (!ownerType.isInstance(registration.owner)) {
                 continue;
             }
             PluginMeta plugin = registration.owner.getPluginMeta();
             before.accept(plugin);
+            plugins.activity().enter(plugins.indexOf(plugin));
             try {
                 registration.configuration.handler.run(event);
             } catch (Throwable e) {
                 Logger.getLogger(plugin.getName()).log(Level.SEVERE, "Could not register the commands of "
                         + plugin.getDisplayName(), e);
+            } finally {
+                plugins.activity().leave();
             }
         }
     }

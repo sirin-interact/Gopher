@@ -49,6 +49,18 @@ class LoadOrderTest {
     }
 
     @Test
+    void optionalDependenciesGiveWayInACircle() throws InvalidDescriptionException {
+        plugin("Core", "softdepend: [Addon]");
+        plugin("Addon", "depend: [Core]");
+        plugin("Bridge", "softdepend: [Main]");
+        plugin("Extension", "depend: [Library]");
+        plugin("Library", "depend: [Main]");
+        plugin("Main", "softdepend: [Extension]");
+        assertEquals("Core Addon Main Bridge Library Extension", order());
+        assertEquals(List.of(), cycles);
+    }
+
+    @Test
     void circlesAreNamedAndDoNotDropAnybody() throws InvalidDescriptionException {
         plugin("A", "softdepend: [B]");
         plugin("B", "softdepend: [C]");

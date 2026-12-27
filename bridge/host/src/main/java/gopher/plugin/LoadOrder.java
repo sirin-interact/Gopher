@@ -8,7 +8,10 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 
-/** Sorts plugins so that dependencies come first. Unrelated plugins keep the order they came in. */
+/**
+ * Sorts plugins so that dependencies come first. Unrelated plugins keep the order they came in. In a circle the
+ * dependencies that are optional give way.
+ */
 final class LoadOrder {
     private final List<PluginEntry> plugins;
     private final boolean forBootstrap;
@@ -47,12 +50,36 @@ final class LoadOrder {
         }
         path.add(plugin);
         for (PluginEntry other : plugins) {
-            if (other != plugin && comesFirst(other, plugin)) {
+            boolean optional = !requires(plugin, other);
+            if (other != plugin && comesFirst(other, plugin) && !(optional && leadsBack(other, new HashSet<>()))) {
                 visit(other);
             }
         }
         path.removeLast();
         sorted.add(plugin);
+    }
+
+    /** Whether a plugin cannot do without one of those whose turn is not over yet. */
+    private boolean leadsBack(PluginEntry plugin, Set<PluginEntry> seen) {
+        for (PluginEntry other : plugins) {
+            if (requires(plugin, other) && (path.contains(other) || seen.add(other) && leadsBack(other, seen))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean requires(PluginEntry plugin, PluginEntry other) {
+        PaperPluginMeta paper = plugin.paper();
+        if (paper == null) {
+            return plugin.meta.getPluginDependencies().stream().anyMatch(other::answersTo);
+        }
+        return dependencies(paper).stream().anyMatch(dependency -> dependency.required()
+                && dependency.order() == PaperPluginMeta.Order.BEFORE && other.answersTo(dependency.name()));
+    }
+
+    private List<PaperPluginMeta.Dependency> dependencies(PaperPluginMeta paper) {
+        return forBootstrap ? paper.bootstrapDependencies() : paper.serverDependencies();
     }
 
     private boolean comesFirst(PluginEntry other, PluginEntry plugin) {
@@ -65,8 +92,7 @@ final class LoadOrder {
         Set<String> names = new HashSet<>();
         PaperPluginMeta paper = plugin.paper();
         if (paper != null) {
-            for (PaperPluginMeta.Dependency dependency
-                    : forBootstrap ? paper.bootstrapDependencies() : paper.serverDependencies()) {
+            for (PaperPluginMeta.Dependency dependency : dependencies(paper)) {
                 if (dependency.order() == order) {
                     names.add(dependency.name());
                 }

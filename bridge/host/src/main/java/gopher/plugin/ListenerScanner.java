@@ -2,7 +2,6 @@ package gopher.plugin;
 
 import java.lang.reflect.Method;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -40,7 +39,7 @@ final class ListenerScanner {
                 continue;
             }
             Class<? extends Event> event = method.getParameterTypes()[0].asSubclass(Event.class);
-            listeners.computeIfAbsent(event, ignored -> new HashSet<>()).add(new HostListener(listener,
+            listeners.computeIfAbsent(event, ignored -> new LinkedHashSet<>()).add(new HostListener(listener,
                     EventExecutor.create(method, event), handler.priority(), plugin, handler.ignoreCancelled(),
                     index, event));
         }

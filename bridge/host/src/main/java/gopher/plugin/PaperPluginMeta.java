@@ -11,10 +11,14 @@ import org.bukkit.permissions.Permission;
 import org.bukkit.permissions.PermissionDefault;
 import org.bukkit.plugin.InvalidDescriptionException;
 import org.bukkit.plugin.PluginLoadOrder;
+import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
 import org.yaml.snakeyaml.error.YAMLException;
+import org.yaml.snakeyaml.nodes.Tag;
+import org.yaml.snakeyaml.representer.Representer;
+import org.yaml.snakeyaml.resolver.Resolver;
 
 /** The content of a paper-plugin.yml. */
 public abstract class PaperPluginMeta implements PluginMeta {
@@ -30,10 +34,26 @@ public abstract class PaperPluginMeta implements PluginMeta {
     private List<Dependency> server;
     private List<Dependency> bootstrap;
 
+    /** Numbers and dates stay text, or version 2.10 would become 2.1. */
+    private static final class TextResolver extends Resolver {
+        @Override
+        protected void addImplicitResolvers() {
+            addImplicitResolver(Tag.BOOL, BOOL, "yYnNtTfFoO");
+            addImplicitResolver(Tag.MERGE, MERGE, "<");
+            addImplicitResolver(Tag.NULL, NULL, "~nN\0");
+            addImplicitResolver(Tag.NULL, EMPTY, null);
+        }
+    }
+
+    private static Yaml yaml() {
+        DumperOptions unused = new DumperOptions();
+        return new Yaml(new SafeConstructor(new LoaderOptions()), new Representer(unused), unused, new TextResolver());
+    }
+
     static PaperPluginMeta read(InputStream in) throws InvalidDescriptionException {
         PaperPluginMeta meta = HostContext.current().synthesizer().create(CLASS_NAME);
         try {
-            if (!(new Yaml(new SafeConstructor(new LoaderOptions())).load(in) instanceof Map<?, ?> content)) {
+            if (!(yaml().load(in) instanceof Map<?, ?> content)) {
                 throw new InvalidDescriptionException("paper-plugin.yml is empty");
             }
             meta.content = content;

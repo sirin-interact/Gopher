@@ -16,6 +16,7 @@ import java.util.logging.Logger;
 import java.util.stream.Stream;
 import org.bukkit.plugin.InvalidDescriptionException;
 import org.bukkit.plugin.PluginDescriptionFile;
+import org.yaml.snakeyaml.error.YAMLException;
 
 /** Finds the plugin jars and reads their descriptors. */
 final class PluginFolder {
@@ -53,6 +54,8 @@ final class PluginFolder {
             try (InputStream in = jar.getInputStream(paper == null ? plain : paper)) {
                 return new PluginEntry(file, paper == null ? new PluginDescriptionFile(in) : PaperPluginMeta.read(in));
             }
+        } catch (YAMLException | SecurityException e) {
+            throw new InvalidDescriptionException(e, "the descriptor is not valid YAML or was changed after signing");
         }
     }
 

@@ -13,10 +13,7 @@ import io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEven
 import io.papermc.paper.plugin.loader.PluginClasspathBuilder;
 import io.papermc.paper.plugin.loader.PluginLoader;
 import io.papermc.paper.plugin.loader.library.ClassPathLibrary;
-import io.papermc.paper.plugin.provider.classloader.ConfiguredPluginClassLoader;
-import io.papermc.paper.plugin.provider.classloader.PaperClassLoaderStorage;
 import io.papermc.paper.plugin.provider.entrypoint.DependencyContext;
-import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -333,9 +330,13 @@ public final class PluginHost implements DependencyContext {
             libraries = libraryLoader.createLoader(description, extra);
         }
         JarFile jar = new JarFile(entry.file.toFile(), true, ZipFile.OPEN_READ, Runtime.version());
-        PluginClassLoader loader = new PluginClassLoader(context.loader(), description, dataFolder(entry).toFile(),
-                entry.file.toFile(), libraries, jar, this);
-        return loader.getPlugin();
+        try {
+            return new PluginClassLoader(context.loader(), description, dataFolder(entry).toFile(),
+                    entry.file.toFile(), libraries, jar, this).getPlugin();
+        } catch (Throwable e) {
+            jar.close();
+            throw e;
+        }
     }
 
     private void onLoad(PluginEntry entry) {
@@ -350,9 +351,12 @@ public final class PluginHost implements DependencyContext {
         }
     }
 
-    private static void giveUp(PluginEntry entry) {
+    private void giveUp(PluginEntry entry) {
         entry.state = PluginEntry.State.FAILED;
         LifecycleTypes.unregister(entry.meta);
+        if (entry.plugin == null) {
+            step(entry, "closing the class loader of", () -> ClassLoaders.close(entry.meta));
+        }
     }
 
     private void fail(PluginEntry entry, String what, Throwable e) {
@@ -388,16 +392,16 @@ public final class PluginHost implements DependencyContext {
         if (plugin.isEnabled()) {
             return;
         }
-        addPermissions(entry);
-        if (entry.paper() == null) {
-            Bukkit.getCommandMap().registerAll(entry.name().toLowerCase(Locale.ROOT),
-                    PluginCommandYamlParser.parse(plugin));
-        }
-        plugin.getLogger().info("Enabling " + entry.meta.getDisplayName());
         Thread thread = Thread.currentThread();
         ClassLoader contextLoader = thread.getContextClassLoader();
         activity.enter(entry.index);
         try {
+            addPermissions(entry);
+            if (entry.paper() == null) {
+                Bukkit.getCommandMap().registerAll(entry.name().toLowerCase(Locale.ROOT),
+                        PluginCommandYamlParser.parse(plugin));
+            }
+            plugin.getLogger().info("Enabling " + entry.meta.getDisplayName());
             plugin.setEnabled(true);
         } catch (Throwable e) {
             disable(entry);
@@ -477,28 +481,24 @@ public final class PluginHost implements DependencyContext {
             Bukkit.getMessenger().unregisterIncomingPluginChannel(plugin);
             Bukkit.getMessenger().unregisterOutgoingPluginChannel(plugin);
         });
-        step(entry, "removing the lifecycle handlers of", () -> LifecycleTypes.unregister(entry.meta));
-        step(entry, "closing the class loader of", () -> close(plugin.getClass().getClassLoader()));
+        step(entry, "removing the lifecycle handlers of", () -> {
+            if (LifecycleTypes.unregister(entry.meta) && commandsCollected && !Bukkit.isStopping()) {
+                collectCommands(ReloadableRegistrarEvent.Cause.RELOAD);
+            }
+        });
+        step(entry, "closing the class loader of", () -> ClassLoaders.close(entry.meta));
     }
 
-    private void step(PluginEntry entry, String what, Runnable action) {
+    @FunctionalInterface
+    private interface Step {
+        void run() throws IOException;
+    }
+
+    private void step(PluginEntry entry, String what, Step action) {
         try {
             action.run();
         } catch (Throwable e) {
             logger.log(Level.SEVERE, "Error occurred while " + what + " " + entry.meta.getDisplayName(), e);
-        }
-    }
-
-    private static void close(ClassLoader loader) {
-        if (loader instanceof ConfiguredPluginClassLoader plugin) {
-            PaperClassLoaderStorage.instance().unregisterClassloader(plugin);
-        }
-        if (loader instanceof Closeable closeable) {
-            try {
-                closeable.close();
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
         }
     }
 
@@ -562,6 +562,15 @@ public final class PluginHost implements DependencyContext {
             }
         }
         return null;
+    }
+
+    int indexOf(PluginMeta plugin) {
+        for (PluginEntry entry : plugins) {
+            if (entry.meta == plugin) {
+                return entry.index;
+            }
+        }
+        return Activity.NOBODY;
     }
 
     int indexOf(Plugin plugin) {
