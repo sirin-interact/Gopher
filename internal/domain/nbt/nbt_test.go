@@ -314,3 +314,26 @@ func BenchmarkEncode(b *testing.B) {
 		buf = Encode(buf[:0], "root", c)
 	}
 }
+
+func TestNamesWithoutCopies(t *testing.T) {
+	const name = "naïve \x00 \U0001F600"
+	b := EncodeNetwork(nil, NewCompound().Put("plain", "text").Put(name, int8(1)))
+	r := NewReader(b[1:])
+	if kind, key := r.NextKey(); kind != String || string(key) != "plain" {
+		t.Errorf("got %v %q", kind, key)
+	}
+	if v := r.StringBytes(); string(v) != "text" {
+		t.Errorf("got %q", v)
+	}
+	kind, key := r.NextKey()
+	if got := r.Text(key); kind != Byte || got != name || string(key) == name {
+		t.Errorf("got %v %q from %q", kind, got, key)
+	}
+	r.Skip(kind)
+	if kind, key := r.NextKey(); kind != End || key != nil || r.Err() != nil {
+		t.Errorf("got %v %q, %v", kind, key, r.Err())
+	}
+	if kind, _ := r.NextKey(); kind != End || r.Err() != ErrTruncated {
+		t.Errorf("got %v, %v after the end", kind, r.Err())
+	}
+}
