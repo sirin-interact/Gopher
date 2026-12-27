@@ -557,3 +557,46 @@ func TestLookups(t *testing.T) {
 		t.Error("wrong answers about the player")
 	}
 }
+
+// Clients show an error instead of a message from somebody who is not on their list.
+func TestChatOfThoseWhoAreNotOnTheList(t *testing.T) {
+	r := newRig(t, nil)
+	a, b, c := r.ready("A"), r.ready("B"), r.ready("C")
+	a.Hide(b.Body())
+	release := make(chan struct{})
+	r.plugin.chatting = func(_ context.Context, _ *Player, s *Said) error {
+		if s.Content.Value == "last words" {
+			<-release
+		}
+		return nil
+	}
+	expect := func(reader *client, chats int, line string) {
+		t.Helper()
+		var list []out.Message
+		r.until("the message", func() bool {
+			for _, m := range reader.read() {
+				switch m := m.(type) {
+				case *out.PlayerChat:
+					list = append(list, m)
+				case *out.SystemChat:
+					if plainText(m.Text) == line {
+						list = append(list, m)
+					}
+				}
+			}
+			return len(list) > 0
+		})
+		if n := len(pick[*out.PlayerChat](list)); n != chats || len(list) != 1 {
+			t.Errorf("%s got %d chat messages of %d", reader.Login(), n, len(list))
+		}
+	}
+	b.push(in.Chat{Text: "boo"})
+	expect(c, 1, "chat.type.text B boo")
+	expect(a, 0, "chat.type.text B boo")
+	b.push(in.Chat{Text: "last words"})
+	r.step()
+	b.Closed(nil)
+	r.step()
+	close(release)
+	expect(c, 0, "chat.type.text B last words")
+}

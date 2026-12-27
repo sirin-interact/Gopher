@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/platform/buf"
 )
 
 const (
@@ -285,15 +286,45 @@ func (s *Service) toEach(to []*Player, m out.Message) {
 }
 
 // Chat sends a message of a player to those who want to read any. Clients count these messages, so there is no other way.
+// They refuse them from somebody who is not on their list, and get the same words as a system message then.
 func (s *Service) Chat(m *out.PlayerChat, to []*Player) {
 	f := s.opt.Publisher.Frame(m)
 	if f == nil {
 		return
 	}
 	defer f.Release()
+	var words *buf.Frame
+	online := s.byID[m.Sender] != nil
 	for _, p := range to {
-		if !p.gone && p.settings.ChatMode < chatSystemOnly {
+		switch {
+		case p.gone || p.settings.ChatMode >= chatSystemOnly:
+		case online && !p.viewer.Hides(m.Sender):
 			p.link.QueueChat(f)
+		default:
+			if words == nil {
+				if words = s.opt.Publisher.Frame(&out.SystemChat{Text: s.inWords(m)}); words == nil {
+					return
+				}
+				defer words.Release()
+			}
+			p.link.Queue(words)
 		}
 	}
+}
+
+// inWords returns what a client makes of a chat message.
+func (s *Service) inWords(m *out.PlayerChat) text.Text {
+	content := text.Plain(m.Content)
+	if m.Shown != nil {
+		content = *m.Shown
+	}
+	switch s.opt.Data.Reg["minecraft:chat_type"].Key(m.Type) {
+	case "minecraft:emote_command":
+		return translate("chat.type.emote", m.Name, content)
+	case "minecraft:say_command":
+		return translate("chat.type.announcement", m.Name, content)
+	case "minecraft:msg_command_incoming":
+		return coloured("gray", "commands.message.display.incoming", m.Name, content)
+	}
+	return translate("chat.type.text", m.Name, content)
 }
