@@ -1,0 +1,164 @@
+config-version: 12
+settings:
+  debug: true
+  save-user-cache-on-stop-only: true
+  sample-count: 1015
+  timeout-time: 1064
+  restart-on-crash: false
+  restart-script: 'ZZ6'
+  log-villager-deaths: false
+  log-named-deaths: false
+  bungeecord: true
+  attribute:
+    maxAbsorption:
+      max: 3010
+    maxHealth:
+      max: 3011
+    movementSpeed:
+      max: 3012
+    attackDamage:
+      max: 3013
+  netty-threads: 1018
+  player-shuffle: 1015
+  user-cache-size: 2016
+  moved-too-quickly-multiplier: 10.0187
+  moved-wrongly-threshold: 0.0823
+advancements:
+  disable-saving: true
+  disabled: []
+messages:
+  whitelist: 'ZZ21'
+  unknown-command: 'ZZ22'
+  server-full: 'ZZ23'
+  outdated-client: 'ZZ24'
+  outdated-server: 'ZZ25'
+  restart: 'ZZ26'
+world-settings:
+  default:
+    below-zero-generation-in-existing-chunks: false
+    merge-radius:
+      exp: 1027
+      item: 0.5319
+    ticks-per:
+      hopper-check: 1031
+      hopper-transfer: 1039
+    hopper-amount: 1033
+    hopper-can-load-chunks: true
+    hunger:
+      combat-exhaustion: 0.1374
+      jump-sprint-exhaustion: 0.2385
+      jump-walk-exhaustion: 0.0896
+      other-multiplier: 0.0407
+      regen-exhaustion: 6.0418
+      sprint-multiplier: 0.1429
+      swim-multiplier: 0.054
+    enable-zombie-pigmen-portal-spawns: false
+    zombie-aggressive-towards-villager: false
+    dragon-death-sound-radius: 1043
+    end-portal-sound-radius: 1044
+    hanging-tick-frequency: 1145
+    wither-spawn-sound-radius: 1046
+    item-despawn-rate: 7047
+    mob-spawn-range: 1056
+    arrow-despawn-rate: 2249
+    trident-despawn-rate: 2250
+    seed-village: 10388363
+    seed-desert: 14358669
+    seed-igloo: 14358671
+    seed-jungle: 14358673
+    seed-swamp: 14358675
+    seed-monument: 10388369
+    seed-shipwreck: 165746352
+    seed-ocean: 14358679
+    seed-outpost: 165746355
+    seed-endcity: 10388373
+    seed-slime: 987235972
+    seed-nether: 30085294
+    seed-mansion: 10388382
+    seed-fossil: 14358985
+    seed-portal: 34223710
+    seed-ancientcity: 20084298
+    seed-trailruins: 83470934
+    seed-trialchambers: 94252395
+    seed-buriedtreasure: 10388389
+    seed-mineshaft: 1070
+    seed-stronghold: 1071
+    thunder-chance: 101072
+    entity-activation-range:
+      animals: 1105
+      monsters: 1106
+      raiders: 1139
+      misc: 1092
+      water: 1093
+      villagers: 1110
+      flying-monsters: 1111
+      wake-up-inactive:
+        animals-every: 2280
+        animals-for: 1181
+        animals-max-per-tick: 1086
+        flying-monsters-every: 1283
+        flying-monsters-for: 1184
+        flying-monsters-max-per-tick: 1093
+        monsters-every: 1486
+        monsters-for: 1187
+        monsters-max-per-tick: 1096
+        villagers-every: 1689
+        villagers-for: 1190
+        villagers-max-per-tick: 1095
+      villagers-work-immunity-after: 1192
+      villagers-work-immunity-for: 1113
+      villagers-active-for-panic: false
+      tick-inactive-villagers: false
+      ignore-spectators: true
+    nerf-spawner-mobs: true
+    unload-frozen-chunks: true
+    entity-tracking-range:
+      players: 1227
+      animals: 1196
+      monsters: 1197
+      misc: 1198
+      display: 1231
+      other: 1168
+    growth:
+      cactus-modifier: 1205
+      cane-modifier: 1206
+      melon-modifier: 1207
+      mushroom-modifier: 1208
+      pumpkin-modifier: 1209
+      sapling-modifier: 1210
+      beetroot-modifier: 1211
+      carrot-modifier: 1212
+      potato-modifier: 1213
+      torchflower-modifier: 1214
+      wheat-modifier: 1215
+      netherwart-modifier: 1216
+      vine-modifier: 1217
+      cocoa-modifier: 1218
+      bamboo-modifier: 1219
+      sweetberry-modifier: 1220
+      kelp-modifier: 1221
+      twistingvines-modifier: 1222
+      weepingvines-modifier: 1223
+      cavevines-modifier: 1224
+      glowberry-modifier: 1225
+      pitcherplant-modifier: 1226
+    max-tick-time:
+      tile: 1177
+      entity: 1178
+    max-tnt-per-tick: 1229
+    view-distance: 1130
+    simulation-distance: 1131
+    verbose: true
+players:
+  disable-saving: true
+stats:
+  disable-saving: true
+  forced-stats: {}
+commands:
+  tab-complete: 1136
+  send-namespaced: false
+  log: false
+  replace-commands: []
+  spam-exclusions: []
+  silent-commandblock-console: true
+  enable-spam-exclusions: true
