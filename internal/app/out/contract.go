@@ -518,7 +518,7 @@ type Property struct {
 }
 
 type Clock struct {
-	ID            registry.ID
+	ID            registry.ID // None is the time of day of 1.21.11, which has no other clock
 	Ticks         int64
 	Partial, Rate float32
 }

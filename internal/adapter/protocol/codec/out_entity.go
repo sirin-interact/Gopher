@@ -21,13 +21,22 @@ func addEntities(t *Table) {
 		e.VarInt(m.Data)
 	}, "add_entity")
 	Out(t, 774, func(e *Encoder, m *out.RemoveEntities) { e.VarInts(m.IDs) }, "remove_entities")
-	OutOf(t, 779, entityMove, "move_entity_pos", "move_entity_pos_rot", "move_entity_rot")
-	Out(t, 779, func(e *Encoder, m *out.EntitySync) {
+	OutOf(t, 774, entityMove, "move_entity_pos", "move_entity_pos_rot", "move_entity_rot")
+	OutOf(t, 777, entityPath, "move_entity_pos", "move_entity_pos_rot", "move_entity_rot")
+	Out(t, 774, func(e *Encoder, m *out.EntitySync) {
 		e.VarInt(m.ID)
-		e.VarInt(linearPath)
 		e.Vec(m.Pos)
+		e.Vec(m.Vel)
 		e.F32(m.Rot.Yaw)
 		e.F32(m.Rot.Pitch)
+		e.Bool(m.OnGround)
+	}, "entity_position_sync")
+	Out(t, 777, func(e *Encoder, m *out.EntitySync) {
+		e.path(m)
+		e.Bool(m.OnGround)
+	}, "entity_position_sync")
+	Out(t, 779, func(e *Encoder, m *out.EntitySync) {
+		e.path(m)
 		e.F32(m.HeadYaw)
 		e.Bool(m.OnGround)
 	}, "entity_position_sync")
@@ -55,6 +64,10 @@ func addEntities(t *Table) {
 		e.VarInt(m.ID)
 		e.VarInts(m.Riders)
 	}, "set_passengers")
+	Out(t, 774, func(e *Encoder, m *out.Animation) {
+		e.VarInt(m.ID)
+		e.U8(e.Ordinal(animations, m.Code))
+	}, "animate")
 	OutOf(t, 777, animation, "animate", "swing_animation")
 	Out(t, 774, func(e *Encoder, m *out.Hurt) {
 		e.VarInt(m.ID)
@@ -94,7 +107,40 @@ func (e *Encoder) VarInts(list []int32) {
 	}
 }
 
+// path writes a sync up to the rotation. This server uses no other kind of path.
+func (e *Encoder) path(m *out.EntitySync) {
+	e.VarInt(m.ID)
+	e.VarInt(linearPath)
+	e.Vec(m.Pos)
+	e.F32(m.Rot.Yaw)
+	e.F32(m.Rot.Pitch)
+}
+
 func entityMove(e *Encoder, m *out.EntityMove) {
+	switch {
+	case m.HasPos && m.HasRot:
+		e.Packet(1)
+	case m.HasPos:
+		e.Packet(0)
+	case m.HasRot:
+		e.Packet(2)
+	default:
+		return
+	}
+	e.VarInt(m.ID)
+	if m.HasPos {
+		e.I16(m.DX)
+		e.I16(m.DY)
+		e.I16(m.DZ)
+	}
+	if m.HasRot {
+		e.Angle(m.Rot.Yaw)
+		e.Angle(m.Rot.Pitch)
+	}
+	e.Bool(m.OnGround)
+}
+
+func entityPath(e *Encoder, m *out.EntityMove) {
 	switch {
 	case m.HasPos && m.HasRot:
 		e.Packet(1)

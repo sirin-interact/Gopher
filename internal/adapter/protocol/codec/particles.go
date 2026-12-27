@@ -15,6 +15,9 @@ func addParticles(t *Table) {
 	block := Shape{writeBlockOption, readBlockOption}
 	tint := Record(Req("color", Color))
 	spell := Record(Def("color", Color, int32(-1)), Def("power", Float, float32(1)))
+	t.Particle(774, "item", itemOption(CountedTemplate, (*Encoder).CountedTemplate))
+	t.Particle(774, "current_down", Shape{})
+	t.Particle(774, "bubble_column_up", Shape{})
 	since := map[string]int32{"item": 775, "geyser": 776, "geyser_plume": 776, "geyser_base": 776, "geyser_poof": 776, "current_down": 779, "bubble_column_up": 779}
 	for name, s := range map[string]Shape{
 		"block":            block,
@@ -34,7 +37,7 @@ func addParticles(t *Table) {
 		"tinted_leaves":    tint,
 		"flash":            tint,
 		"sculk_charge":     Record(Req("roll", Float)),
-		"item":             {writeItemOption, itemOption.Read},
+		"item":             itemOption(Template, (*Encoder).Template),
 		"shriek":           Record(Req("delay", VarInt)),
 		"current_down":     Record(Req("radius", Float)),
 		"bubble_column_up": Record(Def("pop_chance", Float, float32(0))),
@@ -77,14 +80,19 @@ func (e *Encoder) persistentParticle(c *nbt.Compound) {
 // State writes a global block state id.
 func (e *Encoder) State(s registry.State) { e.VarInt(int32(s)) }
 
-var itemOption = Record(Req("item", Template))
-
-func writeItemOption(e *Encoder, v any) {
-	if s, ok := v.(item.Stack); ok {
-		e.Template(s)
-		return
+// itemOption takes a stack or the persistent compound.
+func itemOption(s Shape, direct func(*Encoder, item.Stack)) Shape {
+	compound := Record(Req("item", s))
+	return Shape{
+		func(e *Encoder, v any) {
+			if s, ok := v.(item.Stack); ok {
+				direct(e, s)
+				return
+			}
+			compound.Write(e, v)
+		},
+		compound.Read,
 	}
-	itemOption.Write(e, v)
 }
 
 func writeBlockOption(e *Encoder, v any) {

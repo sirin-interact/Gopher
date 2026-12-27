@@ -58,17 +58,7 @@ func packed(values []uint16, widths ...uint8) Cells {
 	return c
 }
 
-// chunkForm is what a client of one version expects.
-type chunkForm struct {
-	name       string
-	protocol   int32
-	stateBits  uint8
-	biomeCells int
-}
-
-var chunkForms = []chunkForm{{"1.21.11", 774, 15, 64}, {"26.1.2", 775, 15, 64}, {"26.2", 776, 15, 64}, {"26.3", 777, 16, 64}, {"26.4.1", 779, 16, 4096}}
-
-func (f chunkForm) widestBiomePalette() int {
+func (f release) widestBiomePalette() int {
 	if f.biomeCells == 64 {
 		return 3
 	}
@@ -166,7 +156,7 @@ func readTestContainer(r *wire.Reader, cells, smallest, largest, direct int) []u
 	return out
 }
 
-func readTestSection(r *wire.Reader, f chunkForm, biomeBits int) section {
+func readTestSection(r *wire.Reader, f release, biomeBits int) section {
 	s := section{nonAir: r.U16()}
 	if f.protocol >= 775 {
 		s.fluid = r.U16()
@@ -176,7 +166,7 @@ func readTestSection(r *wire.Reader, f chunkForm, biomeBits int) section {
 	return s
 }
 
-func readTestSet(r *wire.Reader, f chunkForm) (set uint64) {
+func readTestSet(r *wire.Reader, f release) (set uint64) {
 	if f.protocol < 777 {
 		for i := range r.VarInt() {
 			set |= uint64(r.I64()) << (64 * i)
@@ -189,7 +179,7 @@ func readTestSet(r *wire.Reader, f chunkForm) (set uint64) {
 	return set
 }
 
-func readTestChunk(t *testing.T, b []byte, sections int, f chunkForm, biomeBits int) *parsedChunk {
+func readTestChunk(t *testing.T, b []byte, sections int, f release, biomeBits int) *parsedChunk {
 	t.Helper()
 	r := wire.NewReader(b)
 	r.VarInt()
@@ -275,16 +265,12 @@ func randomChunk(r *rand.Rand, sections, biomeCells, biomes int) *parsedChunk {
 	return p
 }
 
-// chunkCodec also makes codecs for versions that lack other layouts.
-func chunkCodec(tb testing.TB, m *memory, f chunkForm, biomes int) *Codec {
-	d, packets := smallData()
-	c := newCodec(tb, d, packets, m.views())
-	d.Version.Protocol, d.StateBits, d.BiomeSize, d.BiomeBits = f.protocol, f.stateBits, f.biomeCells, uint8(bits.Len(uint(biomes-1)))
-	c.chunk = chunkLayoutOf(d)
-	return c
+func chunkCodec(tb testing.TB, m *memory, r release, biomes int) *Codec {
+	tb.Helper()
+	d, packets := smallDataOf(r)
+	d.BiomeBits = uint8(bits.Len(uint(biomes - 1)))
+	return newCodec(tb, d, packets, m.views())
 }
-
-var today = chunkForms[len(chunkForms)-1]
 
 type signData struct{ text *nbt.Compound }
 
@@ -292,7 +278,7 @@ func (s signData) ClientData() *nbt.Compound { return s.text }
 
 func TestChunkRoundTrip(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
-	for _, f := range chunkForms {
+	for _, f := range releases {
 		for _, sections := range []int{1, 8, 16, 24, 31} {
 			for _, biomes := range []int{3, 68, 300} {
 				want := randomChunk(r, sections, f.biomeCells, biomes)
@@ -326,12 +312,12 @@ func TestChunkBlockEntities(t *testing.T) {
 		2: {Type: 7, Pos: geom.BlockPos{X: -48, Y: 65, Z: 112}, Data: signData{text}},
 		3: {Type: 7, Pos: geom.BlockPos{X: -33, Y: 0, Z: 127}, Data: signData{}},
 	}
-	codec := chunkCodec(t, m, today, 68)
+	codec := chunkCodec(t, m, latest, 68)
 	b, err := codec.AppendChunk(nil, c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := readTestChunk(t, b, 1, today, 7).entities
+	got := readTestChunk(t, b, 1, latest, 7).entities
 	slices.SortFunc(got, func(a, b parsedEntity) int { return int(a.y) - int(b.y) })
 	if expected := []parsedEntity{{58, -64, 1, nil}, {255, 0, 7, nil}, {0, 65, 7, text}}; !reflect.DeepEqual(got, expected) {
 		t.Errorf("got %v", got)
@@ -349,14 +335,14 @@ func TestChunkBlockEntities(t *testing.T) {
 
 func TestCellsOfAnotherVersion(t *testing.T) {
 	for name, v := range map[string]struct {
-		form   chunkForm
+		form   release
 		biomes bool
 		cells  Cells
 	}{
-		"groups of blocks":     {today, true, Cells{Bits: 16, Words: make([]uint64, 16)}},
-		"single blocks":        {chunkForms[0], true, Cells{Bits: 16, Words: make([]uint64, 1024)}},
-		"wide biome palette":   {chunkForms[0], true, Cells{Bits: 4, Palette: []uint16{1, 2}, Words: make([]uint64, 4)}},
-		"narrow block palette": {today, false, Cells{Bits: 2, Palette: []uint16{1, 2}, Words: make([]uint64, 128)}},
+		"groups of blocks":     {latest, true, Cells{Bits: 16, Words: make([]uint64, 16)}},
+		"single blocks":        {releases[0], true, Cells{Bits: 16, Words: make([]uint64, 1024)}},
+		"wide biome palette":   {releases[0], true, Cells{Bits: 4, Palette: []uint16{1, 2}, Words: make([]uint64, 4)}},
+		"narrow block palette": {latest, false, Cells{Bits: 2, Palette: []uint16{1, 2}, Words: make([]uint64, 128)}},
 	} {
 		c := chunkCodec(t, newMemory(), v.form, 68)
 		as := &c.chunk.blocks
@@ -370,9 +356,9 @@ func TestCellsOfAnotherVersion(t *testing.T) {
 }
 
 func TestGoldenChunks(t *testing.T) {
-	for _, f := range chunkForms {
+	for _, f := range releases {
 		sections := 0
-		for _, v := range versionVectors(t, f.name, "core/chunks.json") {
+		for _, v := range vectors(t, f, "core/chunks.json") {
 			raw := unhex(t, v.Hex)
 			m := newMemory()
 			c := chunkCodec(t, m, f, 68)
@@ -425,12 +411,12 @@ func TestGoldenChunks(t *testing.T) {
 }
 
 // terrain imitates a generated overworld chunk: uniform sections below and above, mixed ones around the surface.
-func terrain(m *memory) *world.Column {
+func terrain(m *memory, f release) *world.Column {
 	r := rand.New(rand.NewPCG(3, 4))
-	p := randomChunk(r, 24, 4096, 68)
+	p := randomChunk(r, 24, f.biomeCells, 68)
 	for i := range p.sections {
 		s := &p.sections[i]
-		s.biomes = randomCells(r, 4096, 1, 68)
+		s.biomes = randomCells(r, f.biomeCells, 1, 68)
 		s.blocks = randomCells(r, 4096, 1, 30000)
 		if i >= 2 && i < 9 {
 			palette := make([]uint16, []int{14, 24, 30, 45, 24, 15, 12}[i-2])
@@ -449,49 +435,53 @@ func terrain(m *memory) *world.Column {
 }
 
 func TestChunkDoesNotAllocate(t *testing.T) {
-	m := newMemory()
-	c, column := chunkCodec(t, m, today, 68), terrain(m)
 	f, err := frame.NewFramer(1, 1, 256, func(int) *buf.Frame { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
 	packet, framed := make([]byte, 0, 1<<20), make([]byte, 0, 1<<20)
-	expectNoAllocs(t, "chunk", func() {
-		var err error
-		if packet, err = c.AppendChunk(packet[:0], column); err != nil {
-			t.Fatal(err)
-		}
-		if framed, err = f.Append(0, framed[:0], packet); err != nil {
-			t.Fatal(err)
-		}
-	})
+	for _, r := range releases {
+		m := newMemory()
+		c, column := chunkCodec(t, m, r, 68), terrain(m, r)
+		expectNoAllocs(t, "chunk of "+r.name, func() {
+			var err error
+			if packet, err = c.AppendChunk(packet[:0], column); err != nil {
+				t.Fatal(err)
+			}
+			if framed, err = f.Append(0, framed[:0], packet); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
 }
 
 func BenchmarkChunk(b *testing.B) {
-	m := newMemory()
-	c, column := chunkCodec(b, m, today, 68), terrain(m)
-	packet, err := c.AppendChunk(nil, column)
-	if err != nil {
-		b.Fatal(err)
-	}
-	b.ReportMetric(float64(len(packet)), "raw-bytes")
-	b.Run("encode", func(b *testing.B) {
-		b.ReportAllocs()
-		for b.Loop() {
-			packet, _ = c.AppendChunk(packet[:0], column)
-		}
-	})
-	b.Run("encode and compress", func(b *testing.B) {
-		f, err := frame.NewFramer(1, 1, 256, func(int) *buf.Frame { return nil })
+	for _, r := range []release{releases[0], latest} {
+		m := newMemory()
+		c, column := chunkCodec(b, m, r, 68), terrain(m, r)
+		packet, err := c.AppendChunk(nil, column)
 		if err != nil {
 			b.Fatal(err)
 		}
-		framed, _ := f.Append(0, nil, packet)
-		b.ReportAllocs()
-		for b.Loop() {
-			packet, _ = c.AppendChunk(packet[:0], column)
-			framed, _ = f.Append(0, framed[:0], packet)
-		}
-		b.ReportMetric(float64(len(framed)), "frame-bytes")
-	})
+		b.Run(r.name+" encode", func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				packet, _ = c.AppendChunk(packet[:0], column)
+			}
+			b.ReportMetric(float64(len(packet)), "raw-bytes")
+		})
+		b.Run(r.name+" encode and compress", func(b *testing.B) {
+			f, err := frame.NewFramer(1, 1, 256, func(int) *buf.Frame { return nil })
+			if err != nil {
+				b.Fatal(err)
+			}
+			framed, _ := f.Append(0, nil, packet)
+			b.ReportAllocs()
+			for b.Loop() {
+				packet, _ = c.AppendChunk(packet[:0], column)
+				framed, _ = f.Append(0, framed[:0], packet)
+			}
+			b.ReportMetric(float64(len(framed)), "frame-bytes")
+		})
+	}
 }

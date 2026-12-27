@@ -23,7 +23,9 @@ func addInterface(t *Table) {
 		}
 	}, "player_info_remove")
 	Out(t, 774, bossBar, "boss_event")
-	Out(t, 779, commands, "commands")
+	Out(t, 774, commands(commandForm{brigadier("color"), askServer}), "commands")
+	Out(t, 776, commands(commandForm{brigadier("team_color"), askServer}), "commands")
+	Out(t, 779, commands(commandForm{(*Encoder).argument, (*Encoder).suggestion}), "commands")
 	Out(t, 774, func(e *Encoder, m *out.Suggestions) {
 		e.VarInt(m.ID)
 		e.VarInt(m.Start)
@@ -40,7 +42,30 @@ func addInterface(t *Table) {
 		e.VarInt(m.Slot)
 		e.String(m.Name)
 	}, "set_display_objective")
-	Out(t, 776, team, "set_player_team")
+	Out(t, 774, team(func(e *Encoder, m *out.Team) {
+		e.Component(m.Title)
+		e.U8(m.Flags)
+		e.VarInt(int32(m.Tags))
+		e.VarInt(int32(m.Collision))
+		if m.Color >= 0 {
+			e.VarInt(int32(m.Color))
+		} else {
+			e.VarInt(resetColor)
+		}
+		e.Component(m.Prefix)
+		e.Component(m.Suffix)
+	}), "set_player_team")
+	Out(t, 776, team(func(e *Encoder, m *out.Team) {
+		e.Component(m.Title)
+		e.Component(m.Prefix)
+		e.Component(m.Suffix)
+		e.VarInt(int32(m.Tags))
+		e.VarInt(int32(m.Collision))
+		if e.Bool(m.Color >= 0); m.Color >= 0 {
+			e.VarInt(int32(m.Color))
+		}
+		e.U8(m.Flags)
+	}), "set_player_team")
 }
 
 // playerChat starts with an index that counts per connection. The network adapter overwrites this zero.
@@ -198,25 +223,22 @@ func score(e *Encoder, m *out.Score) {
 	e.Bool(false)
 }
 
-func team(e *Encoder, m *out.Team) {
+// resetColor follows the 16 colours and the 5 styles in the enum that older teams use.
+const resetColor = 21
+
+func team(look func(*Encoder, *out.Team)) func(*Encoder, *out.Team) {
 	const add, change, join, leave = 0, 2, 3, 4
-	e.String(m.Name)
-	e.U8(m.Op)
-	if m.Op == add || m.Op == change {
-		e.Component(m.Title)
-		e.Component(m.Prefix)
-		e.Component(m.Suffix)
-		e.VarInt(int32(m.Tags))
-		e.VarInt(int32(m.Collision))
-		if e.Bool(m.Color >= 0); m.Color >= 0 {
-			e.VarInt(int32(m.Color))
+	return func(e *Encoder, m *out.Team) {
+		e.String(m.Name)
+		e.U8(m.Op)
+		if m.Op == add || m.Op == change {
+			look(e, m)
 		}
-		e.U8(m.Flags)
-	}
-	if m.Op == add || m.Op == join || m.Op == leave {
-		e.VarInt(int32(len(m.Members)))
-		for _, name := range m.Members {
-			e.String(name)
+		if m.Op == add || m.Op == join || m.Op == leave {
+			e.VarInt(int32(len(m.Members)))
+			for _, name := range m.Members {
+				e.String(name)
+			}
 		}
 	}
 }
