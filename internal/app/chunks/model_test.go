@@ -3,9 +3,9 @@ package chunks
 import (
 	"context"
 	"errors"
+	"maps"
 	"math/rand/v2"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,6 +21,38 @@ type model struct {
 	r      *rand.Rand
 	blocks map[geom.ChunkPos]map[geom.BlockPos]registry.State
 	mobs   map[geom.ChunkPos]int
+	edits  map[geom.ChunkPos]int
+}
+
+// checkDisk compares the saved chunk with the model.
+func (m *model) checkDisk(p geom.ChunkPos) {
+	im, herd := m.disk.saved("minecraft:overworld", p)
+	for b, want := range m.blocks[p] {
+		if im == nil {
+			m.t.Fatalf("chunk %v is not saved", p)
+		}
+		if got := stateIn(im, b.X, b.Y, b.Z); got != want {
+			m.t.Fatalf("saved chunk %v: block %v is %d, want %d", p, b, got, want)
+		}
+	}
+	if len(herd) != m.mobs[p] {
+		m.t.Fatalf("saved chunk %v: %d entities, want %d", p, len(herd), m.mobs[p])
+	}
+}
+
+// promise returns a check that everything is on disk that has not changed since.
+func (m *model) promise() func(error) {
+	then := maps.Clone(m.edits)
+	return func(err error) {
+		if err != nil {
+			return
+		}
+		for p, n := range then {
+			if m.edits[p] == n {
+				m.checkDisk(p)
+			}
+		}
+	}
 }
 
 func (m *model) place() geom.ChunkPos { return at(m.r.Int32N(24)-12, m.r.Int32N(24)-12) }
@@ -43,6 +75,7 @@ func (m *model) edit() {
 	if l.Blocks.Column(p) == nil {
 		return
 	}
+	m.edits[p]++
 	if m.r.IntN(4) == 0 {
 		m.mobs[p] = m.r.IntN(3)
 		herd := l.Ents.(*mobStore)
@@ -104,7 +137,7 @@ func (m *model) invariants(tickets []*Ticket) {
 
 func TestNothingIsLostInAnyOrder(t *testing.T) {
 	for seed := range uint64(4) {
-		m := &model{r: seeded(7, seed), blocks: map[geom.ChunkPos]map[geom.BlockPos]registry.State{}, mobs: map[geom.ChunkPos]int{}}
+		m := &model{r: seeded(7, seed), blocks: map[geom.ChunkPos]map[geom.BlockPos]registry.State{}, mobs: map[geom.ChunkPos]int{}, edits: map[geom.ChunkPos]int{}}
 		m.fixture = open(t, func(f *fixture) { f.interval = 100 })
 		l := m.level(0)
 		m.heard.onLoad = m.check
@@ -123,7 +156,8 @@ func TestNothingIsLostInAnyOrder(t *testing.T) {
 		})
 		tickets := []*Ticket{m.Ticket(l, m.place(), 3, 2), m.Ticket(l, m.place(), 2, 0), m.Ticket(l, m.place(), 1, -1)}
 		answers, asked := 0, 0
-		var saves, saved atomic.Int32
+		saves, saved := 0, 0
+		results := make(chan func(), 6000)
 		for step := range 6000 {
 			switch k := m.r.IntN(400); {
 			case k < 40:
@@ -145,19 +179,27 @@ func TestNothingIsLostInAnyOrder(t *testing.T) {
 				asked++
 				m.Request(l, m.place(), m.r.IntN(2) == 0, func(error) { answers++ })
 			case k < 61:
-				m.disk.set(func() { m.disk.fail = errors.New("disk full") })
+				m.disk.set(func() {
+					if m.r.IntN(2) == 0 {
+						m.disk.fail = errors.New("disk full")
+					} else {
+						m.disk.bad = map[[2]int32]bool{{m.r.Int32N(2) - 1, m.r.Int32N(2) - 1}: true}
+					}
+				})
 			case k < 65:
-				m.disk.set(func() { m.disk.fail = nil })
+				m.disk.set(func() { m.disk.fail, m.disk.bad = nil, nil })
 			case k < 66:
 				m.used.Store(95)
 			case k < 76:
 				m.used.Store(10)
 			case k < 77:
-				saves.Add(1)
-				m.Save(func(error) { saved.Add(1) })
+				saves++
+				check := m.promise()
+				m.Save(func(err error) { results <- func() { check(err); saved++ } })
 			case k < 78:
-				saves.Add(1)
-				m.SaveAll(m.r.IntN(2) == 0, func(error) { saved.Add(1) })
+				saves++
+				check := m.promise()
+				m.SaveAll(m.r.IntN(2) == 0, func(err error) { check(err); saved++ })
 			case k < 80:
 				p := m.place()
 				go func() {
@@ -168,6 +210,9 @@ func TestNothingIsLostInAnyOrder(t *testing.T) {
 					}
 				}()
 			}
+			for len(results) > 0 {
+				(<-results)()
+			}
 			m.tick(m.edit, m.edit, m.engine.Serve)
 			if step%50 == 0 {
 				m.invariants(tickets)
@@ -176,27 +221,19 @@ func TestNothingIsLostInAnyOrder(t *testing.T) {
 				time.Sleep(100 * time.Microsecond) // or the ticks run away from the background
 			}
 		}
-		m.disk.set(func() { m.disk.fail, m.disk.delay = nil, nil })
+		m.disk.set(func() { m.disk.fail, m.disk.bad, m.disk.delay = nil, nil, nil })
 		m.used.Store(0)
 		m.heard.onUnload = nil
 		m.until("the requests are answered", func() bool { return answers == asked })
-		m.until("all saving ends", func() bool { return saved.Load() == saves.Load() })
+		m.until("all saving ends", func() bool { return saved+len(results) == saves })
 		for _, ticket := range tickets {
 			ticket.Release()
 		}
 		must(t, m.save())
 		m.until("everything is unloaded", func() bool { return len(m.levels[0].chunks) == 0 })
 		m.until("everything is written", func() bool { return m.writes.bytes.Load() == 0 })
-		for p, blocks := range m.blocks {
-			im := m.disk.image(l.Dim.Key, p)
-			for b, want := range blocks {
-				if got := stateIn(im, b.X, b.Y, b.Z); got != want {
-					t.Fatalf("saved chunk %v: block %v is %d, want %d", p, b, got, want)
-				}
-			}
-			if got := len(m.disk.mobs[im]); got != m.mobs[p] {
-				t.Fatalf("saved chunk %v: %d entities, want %d", p, got, m.mobs[p])
-			}
+		for p := range m.edits {
+			m.checkDisk(p)
 		}
 		m.engine.Serve()
 		must(t, m.Close()) // waits for copies that nobody took

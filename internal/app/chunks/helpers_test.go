@@ -43,6 +43,7 @@ type disk struct {
 	files   map[[3]int32]bool // region files that are being written
 	reading map[diskKey]bool
 	fail    error
+	bad     map[[2]int32]bool // region files that cannot be written
 	broken  map[geom.ChunkPos]error
 	partial map[geom.ChunkPos]bool
 	reads   []geom.ChunkPos
@@ -74,6 +75,9 @@ func (d *disk) pace(delay func() time.Duration) { d.set(func() { d.delay = delay
 func (d *disk) Load(ctx context.Context, dim *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
 	k := diskKey{dim.Key, p}
 	d.mu.Lock()
+	if d.closed {
+		d.t.Errorf("chunk %v is read after the store was closed", p)
+	}
 	d.reads = append(d.reads, p)
 	gate := d.gate
 	im, err, partial := d.images[k], d.broken[p], d.partial[p]
@@ -157,6 +161,9 @@ func (d *disk) Save(ctx context.Context, images []*world.Image) error {
 	if d.fail != nil {
 		return d.fail
 	}
+	if d.bad[[2]int32{file[1], file[2]}] {
+		return fmt.Errorf("region file %v is locked", file)
+	}
 	for _, im := range images {
 		k := diskKey{im.Dim.Key, im.Pos}
 		if old := d.images[k]; old != nil {
@@ -192,6 +199,13 @@ func (d *disk) image(dim key.Key, p geom.ChunkPos) *world.Image {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.images[diskKey{dim, p}]
+}
+
+func (d *disk) saved(dim key.Key, p geom.ChunkPos) (*world.Image, []*nbt.Compound) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	im := d.images[diskKey{dim, p}]
+	return im, d.mobs[im]
 }
 
 func (d *disk) written() int {
@@ -312,6 +326,7 @@ type fixture struct {
 	heard     *recorder
 	log       *testLog
 	arena     *offheap.Arena[world.Class, world.Ref]
+	memory    int64 // of the arena
 	pool      *work.PhasePool
 	jobs      *work.JobPool
 	posts     sync.Mutex
@@ -329,10 +344,8 @@ type fixture struct {
 
 func newFixture(t testing.TB, prepare ...func(*fixture)) *fixture {
 	t.Helper()
-	f := &fixture{t: t, disk: newDisk(t), mobs: &mobs{}, heard: &recorder{}, log: &testLog{}}
+	f := &fixture{t: t, disk: newDisk(t), mobs: &mobs{}, heard: &recorder{}, log: &testLog{}, memory: 512 << 20}
 	var err error
-	f.arena, err = offheap.New[world.Class, world.Ref](512<<20, nil)
-	must(t, err)
 	f.pool = work.NewPool(3)
 	f.jobs = work.NewBackground(3, func(p *work.Panic) {
 		if f.panics.Add(1) > f.mayPanic.Load() {
@@ -352,6 +365,8 @@ func newFixture(t testing.TB, prepare ...func(*fixture)) *fixture {
 	for _, p := range prepare {
 		p(f)
 	}
+	f.arena, err = offheap.New[world.Class, world.Ref](f.memory, nil)
+	must(t, err)
 	_, err = f.saved.Open(t.Context())
 	must(t, err)
 	engine := tick.New(tick.Options{
@@ -410,13 +425,17 @@ func (f *fixture) tick(edits ...func()) {
 	for _, edit := range edits {
 		edit()
 	}
+	f.light()
+	f.publish()
+	f.endTick()
+	f.arena.Reclaim()
+}
+
+func (f *fixture) light() {
 	l := lighting{f.Service}
 	if n := l.Items(nil); n > 0 {
 		f.pool.Do(n, func(w, i int) { l.Run(nil, w, i) })
 	}
-	f.publish()
-	f.endTick()
-	f.arena.Reclaim()
 }
 
 // publish does what publishing does after it has sent everything.
@@ -461,6 +480,13 @@ func (f *fixture) allIn(at geom.ChunkPos, radius int32) bool {
 	missing := false
 	around(at, radius, func(p geom.ChunkPos, _ int) { missing = missing || !f.in(p) })
 	return !missing
+}
+
+// delivered is the number of finished loads that wait for a tick.
+func (f *fixture) delivered() int {
+	f.inbox.mu.Lock()
+	defer f.inbox.mu.Unlock()
+	return f.inbox.loads.len()
 }
 
 // oneByOne lets the loader have only one job.

@@ -95,9 +95,9 @@ func (s *Service) receive() {
 	}
 }
 
-func (s *Service) start(lv *level, c *chunk, rank int) {
+func (s *Service) start(lv *level, c *chunk, rank int, by *Ticket) {
 	c.state = loading
-	c.request = &request{level: lv, chunk: c, rank: rank, create: c.creators > 0}
+	c.request = &request{level: lv, chunk: c, rank: rank, by: by, create: c.creators > 0}
 	s.loading++
 	s.loads.add(c.request)
 }
@@ -111,6 +111,11 @@ func (s *Service) arrive(r *request) {
 	c.request = nil
 	s.loading--
 	err := r.err
+	if err == nil && c.loads == 0 && !r.fresh { // its place in the light phase is worth more to others
+		r.column.Release()
+		delete(lv.chunks, c.pos)
+		return
+	}
 	if err == nil {
 		if err = s.join(lv, c, r); err == nil {
 			return
@@ -121,7 +126,7 @@ func (s *Service) arrive(r *request) {
 	switch {
 	case errors.Is(err, ErrAbsent):
 		if c.creators > 0 { // since the job looked
-			s.start(lv, c, 0)
+			s.start(lv, c, 0, nil)
 		} else if c.loads == 0 {
 			delete(lv.chunks, c.pos)
 		}
@@ -197,7 +202,7 @@ func (s *Service) retryFailed() {
 		}
 		at := s.failed.pop()
 		if c := at.level.chunks[at.pos]; c != nil && c.state == failed && c.loads > 0 {
-			s.start(at.level, c, 0)
+			s.start(at.level, c, behind, nil)
 		}
 	}
 }
@@ -207,16 +212,16 @@ func (s *Service) retryFailed() {
 func (s *Service) Load(ctx context.Context, l *tick.Level, p geom.ChunkPos, create bool) (*world.Column, error) {
 	lv := s.of(l)
 	c := lv.get(p)
-	s.hold(lv, c, create, 0)
+	s.hold(lv, c, create, 0, nil)
 	defer s.release(lv, c, create)
 	for c.state != loaded {
 		var done <-chan struct{}
 		switch c.state {
 		case failed:
-			s.start(lv, c, 0)
+			s.start(lv, c, 0, nil)
 			continue
 		case leaving:
-			if s.failing {
+			if s.fails(lv, p) {
 				return nil, fmt.Errorf("chunk %d %d: %w", p.X, p.Z, ErrStorage)
 			}
 			done = s.writes.wait(c.last)
@@ -244,14 +249,15 @@ func (s *Service) Request(l *tick.Level, p geom.ChunkPos, create bool, done func
 		done(nil)
 		return
 	}
-	s.hold(lv, c, create, 0)
+	s.hold(lv, c, create, 0, nil)
 	c.waiting = append(c.waiting, waiter{create, done})
 }
 
-// Peek returns a private copy of a chunk that is not loaded. The caller releases it. Any goroutine but the tick goroutine and its
-// workers may call it. ErrLoaded means that the world has the chunk by now, so ask there.
+// Peek returns a private copy of a chunk that is not loaded. The caller releases it. Any goroutine may call it, except the tick
+// goroutine, its workers and background jobs. ErrLoaded means that the world has the chunk by now, so ask there.
 func (s *Service) Peek(ctx context.Context, l *tick.Level, p geom.ChunkPos, create bool) (*world.Column, error) {
 	lv := s.of(l)
+	var last *write
 	var saved <-chan struct{}
 	inWorld, failing := false, false
 	asked := make(chan struct{})
@@ -259,7 +265,7 @@ func (s *Service) Peek(ctx context.Context, l *tick.Level, p geom.ChunkPos, crea
 		if c := lv.chunks[p]; c != nil {
 			inWorld = c.state == loaded
 			if c.state == leaving {
-				saved, failing = s.writes.wait(c.last), s.failing
+				last, saved, failing = c.last, s.writes.wait(c.last), s.fails(lv, p)
 			}
 		}
 		close(asked)
@@ -277,6 +283,9 @@ func (s *Service) Peek(ctx context.Context, l *tick.Level, p geom.ChunkPos, crea
 	case saved != nil:
 		if err := await(ctx, saved); err != nil {
 			return nil, err
+		}
+		if last.err != nil {
+			return nil, ErrStorage
 		}
 	}
 	return s.loads.peek(ctx, lv, p, create)
@@ -303,17 +312,13 @@ func (l *loader) peek(ctx context.Context, lv *level, p geom.ChunkPos, create bo
 	var settled atomic.Bool // set by whoever is first: the job that delivers or the reader that gives up
 	err := errAborted
 	done := make(chan struct{})
-	l.mu.Lock()
-	if l.stopped != nil {
-		l.mu.Unlock()
-		return nil, context.Canceled
+	if err := l.enter(ctx); err != nil {
+		return nil, err
 	}
-	l.running++
-	k := l.lightWorker()
-	l.mu.Unlock()
 	l.jobs.Go(ctx, usual, func(ctx context.Context, slice func()) {
-		defer l.end()
+		defer l.leave()
 		defer close(done)
+		k := l.borrow()
 		c, _, _, failure := l.produce(ctx, lv, p, k, func() bool { return create }, slice)
 		column, err = c, failure
 		l.keep(k)

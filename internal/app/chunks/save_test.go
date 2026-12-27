@@ -1,13 +1,17 @@
 package chunks
 
 import (
+	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/light"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
@@ -153,7 +157,7 @@ func TestDiskFailure(t *testing.T) {
 	// The last image of chunk 0,0 fails after the chunk has gone.
 	f.Unload(l, at(0, 0))
 	f.tick()
-	f.until("the failure", func() bool { return f.failing })
+	f.until("the failure", func() bool { return len(f.failing) > 0 })
 	if f.in(at(0, 0)) || len(f.stuck) != 1 {
 		t.Fatal("the image is lost")
 	}
@@ -262,5 +266,122 @@ func TestSaveAll(t *testing.T) {
 	must(t, <-finished)
 	if f.dirty() != 0 || f.disk.written() < 169+49 || f.disk.syncs != 2 {
 		t.Fatalf("%d not saved, %d written, %d syncs", f.dirty(), f.disk.written(), f.disk.syncs)
+	}
+}
+
+func TestSaveAllWaitsForUnloadedChunks(t *testing.T) {
+	f := open(t)
+	l := f.level(0)
+	_, err := f.Load(t.Context(), l, at(0, 0), true)
+	must(t, err)
+	must(t, f.save())
+	f.tick()
+	f.put(geom.BlockPos{X: 1, Y: 1, Z: 1}, stone)
+	f.disk.pace(func() time.Duration { return 30 * time.Millisecond })
+	f.Unload(l, at(0, 0))
+	finished := false
+	f.SaveAll(false, func(err error) {
+		must(t, err)
+		finished = true
+		if stateIn(f.disk.image(l.Dim.Key, at(0, 0)), 1, 1, 1) != stone {
+			t.Error("a chunk is not saved")
+		}
+	})
+	f.until("saved", func() bool { return finished })
+}
+
+func TestOneBadFileDoesNotStopSaving(t *testing.T) {
+	f := open(t, func(f *fixture) { f.interval = 20 })
+	l := f.level(0)
+	f.Ticket(l, at(0, 0), 1, -1)
+	f.until("loaded", func() bool { return f.allIn(at(0, 0), 1) })
+	_, err := f.Load(t.Context(), l, at(9, 9), true)
+	must(t, err)
+	must(t, f.save())
+	f.tick()
+	f.disk.set(func() { f.disk.bad = map[[2]int32]bool{{0, 0}: true} })
+	f.put(geom.BlockPos{X: 9 * 16, Y: 1, Z: 9 * 16}, stone)
+	f.Unload(l, at(9, 9)) // its last image cannot be written
+	f.until("the failure", func() bool { return f.log.count("cannot be saved") > 0 })
+	f.put(geom.BlockPos{X: -1, Y: 1, Z: -1}, stone)
+	f.put(geom.BlockPos{X: 1, Y: 1, Z: 1}, stone)
+	saved := func() bool {
+		return f.writes.bytes.Load() == 0 && stateIn(f.disk.image(l.Dim.Key, at(-1, -1)), -1, 1, -1) == stone
+	}
+	for n := 0; !saved(); n++ {
+		if n > 1000 {
+			t.Fatalf("a chunk of another file is not saved, log %v", f.log.lines)
+		}
+		f.tick()
+		time.Sleep(50 * time.Microsecond)
+	}
+	f.ticks(2500)
+	if n := len(f.log.lines); n > 4 {
+		t.Errorf("%d lines in the log: %v", n, f.log.lines)
+	}
+	f.disk.set(func() { f.disk.bad = nil })
+	f.until("it works again", func() bool { return f.log.count("can be saved again") == 1 })
+	f.until("everything is written", func() bool { return f.dirty() == 0 && f.writes.bytes.Load() == 0 })
+	if stateIn(f.disk.image(l.Dim.Key, at(9, 9)), 9*16, 1, 9*16) != stone || stateIn(f.disk.image(l.Dim.Key, at(0, 0)), 1, 1, 1) != stone {
+		t.Error("something is lost")
+	}
+}
+
+func TestSavingGoesBeforeLoading(t *testing.T) {
+	f := open(t)
+	l := f.level(0)
+	f.Ticket(l, at(0, 0), 12, -1)
+	f.until("loaded", func() bool { return f.allIn(at(0, 0), 12) })
+	slow := &slowGenerator{Generator: f.levels[0].generator}
+	f.levels[0].generator = slow
+	f.Ticket(l, at(100, 0), 10, -1)
+	f.until("the generator works", func() bool { return slow.calls.Load() > 5 })
+	n := slow.calls.Load()
+	must(t, f.save())
+	if n = slow.calls.Load() - n; n > 10 {
+		t.Fatalf("%d chunks were made while the world is saved", n)
+	}
+}
+
+type slowGenerator struct {
+	port.Generator
+	calls atomic.Int32
+}
+
+func (g *slowGenerator) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
+	g.calls.Add(1)
+	time.Sleep(3 * time.Millisecond)
+	return g.Generator.Generate(ctx, d, p)
+}
+
+func TestCrashInTheMiddleOfTheLight(t *testing.T) {
+	f := open(t)
+	f.Ticket(f.level(0), at(0, 0), 3, 2)
+	f.until("loaded", func() bool { return f.allIn(at(0, 0), 3) })
+	lamp := geom.BlockPos{X: 8, Y: -58, Z: 8}
+	f.darkRoom(lamp)
+	f.tick()
+	must(t, f.save())
+	f.put(lamp, air)
+	func() {
+		neighbour := f.levels[0].chunks[at(1, 0)].column
+		d := neighbour.Dim
+		neighbour.Dim = nil
+		defer func() {
+			neighbour.Dim = d
+			if recover() == nil {
+				t.Error("the light did not get to the broken chunk")
+			}
+		}()
+		f.light()
+	}()
+	must(t, f.save())
+	for _, p := range []geom.ChunkPos{at(0, 0), at(1, 0), at(-1, -1)} {
+		if f.disk.image("minecraft:overworld", p).LightValid {
+			t.Errorf("the half finished light of chunk %v counts as good", p)
+		}
+	}
+	if !f.disk.image("minecraft:overworld", at(3, 0)).LightValid {
+		t.Error("a chunk far away has lost its light")
 	}
 }

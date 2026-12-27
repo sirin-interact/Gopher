@@ -12,8 +12,10 @@ const unloadDelay = 200 // ticks a chunk stays after its last ticket
 
 // linger unloads a chunk later, unless somebody comes back for it.
 func (s *Service) linger(lv *level, c *chunk) {
-	c.leaves = s.now + unloadDelay
-	s.leaving.push(deadline{spot{lv, c.pos}, c.leaves})
+	if leaves := s.now + unloadDelay; c.leaves != leaves {
+		c.leaves = leaves
+		s.leaving.push(deadline{spot{lv, c.pos}, leaves})
+	}
 }
 
 // Unload takes a chunk that no ticket holds out of the world at the end of a tick. It returns false when a ticket holds it.
@@ -42,6 +44,7 @@ func (s *Service) unloadSome(until time.Duration) {
 		}
 		d := s.leaving.pop()
 		if c := d.level.chunks[d.pos]; c != nil && c.leaves == d.at {
+			c.leaves = 0
 			s.unload(d.spot)
 		}
 	}
@@ -54,7 +57,7 @@ func (s *Service) unload(at spot) {
 		return
 	}
 	changed := s.changed(lv, c)
-	if changed && !s.mayWrite() || c.last != nil && s.failing {
+	if fails := s.fails(lv, c.pos); changed && (fails || s.writes.full()) || c.last != nil && fails {
 		s.linger(lv, c)
 		return
 	}
@@ -63,7 +66,7 @@ func (s *Service) unload(at spot) {
 		return // a plugin wants to keep it
 	}
 	if !discard && s.changed(lv, c) { // also by a handler
-		s.save(lv, c)
+		s.save(lv, c, s.flushes...)
 	}
 	s.opt.Entities.Unload(lv.Level, c.pos)
 	lv.settle(c, false)
