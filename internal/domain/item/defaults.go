@@ -1,0 +1,180 @@
+package item
+
+import (
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// Before this protocol some components named their tags and holders in a form of their own.
+const holderSetsInItems = 775
+
+type wireDecoder func(c *Catalog, wire []byte) (any, bool)
+
+// defaultDecoders read the default components the game logic needs. The rest stays in its network form.
+var defaultDecoders = map[key.Key]wireDecoder{
+	"minecraft:max_stack_size":           number,
+	"minecraft:max_damage":               number,
+	"minecraft:damage":                   number,
+	"minecraft:repair_cost":              number,
+	"minecraft:unbreakable":              unit,
+	"minecraft:enchantments":             emptyMap,
+	"minecraft:stored_enchantments":      emptyMap,
+	"minecraft:bundle_contents":          emptyList,
+	"minecraft:container":                emptyList,
+	"minecraft:bees":                     emptyList,
+	"minecraft:banner_patterns":          emptyList,
+	"minecraft:charged_projectiles":      emptyList,
+	"minecraft:potion_contents":          emptyPotion,
+	"minecraft:enchantable":              enchantable,
+	"minecraft:dye":                      dyeColor,
+	"minecraft:repairable":               repairable,
+	"minecraft:provides_banner_patterns": bannerPatterns,
+	"minecraft:provides_trim_material":   trimMaterial,
+}
+
+func (c *Catalog) readDefaults() {
+	names := c.Data.Reg[componentRegistry].Keys
+	type blob struct {
+		t    registry.ID
+		wire string
+	}
+	seen := map[blob]any{}
+	c.defaults = make([][]Value, len(c.Data.Items))
+	c.stackSizes = make([]int32, len(c.Data.Items))
+	for i := range c.Data.Items {
+		components := c.Data.Items[i].Components
+		values := make([]Value, len(components))
+		for k, v := range components {
+			data := v.Value
+			if data == nil {
+				id := blob{v.Type, string(v.Wire)}
+				if data = seen[id]; data == nil {
+					data = c.decodeDefault(names[v.Type], v.Wire)
+					seen[id] = data
+				}
+			}
+			values[k] = Value{Type: v.Type, Data: data}
+		}
+		c.defaults[i] = values
+		size, _ := c.Default(registry.ID(i), c.Types.MaxStackSize)
+		n, _ := nbt.AsInt64(size)
+		c.stackSizes[i] = clampStackSize(int32(n))
+	}
+}
+
+func (c *Catalog) decodeDefault(name key.Key, wire []byte) any {
+	if decode := defaultDecoders[name]; decode != nil {
+		if v, ok := decode(c, wire); ok {
+			return v
+		}
+	}
+	return Opaque(wire)
+}
+
+func varInt(b []byte) (int32, []byte, bool) {
+	var v uint32
+	for i := range min(len(b), 5) {
+		v |= uint32(b[i]&0x7F) << (7 * i)
+		if b[i] < 0x80 {
+			return int32(v), b[i+1:], true
+		}
+	}
+	return 0, nil, false
+}
+
+func number(_ *Catalog, wire []byte) (any, bool) {
+	v, rest, ok := varInt(wire)
+	return v, ok && len(rest) == 0
+}
+
+func unit(_ *Catalog, wire []byte) (any, bool) { return Unit{}, len(wire) == 0 }
+
+func isZero(wire []byte) bool { return len(wire) == 1 && wire[0] == 0 }
+
+func emptyMap(_ *Catalog, wire []byte) (any, bool)  { return nbt.NewCompound(), isZero(wire) }
+func emptyList(_ *Catalog, wire []byte) (any, bool) { return &nbt.List{}, isZero(wire) }
+
+func emptyPotion(_ *Catalog, wire []byte) (any, bool) {
+	return nbt.NewCompound(), string(wire) == "\x00\x00\x00\x00"
+}
+
+func enchantable(_ *Catalog, wire []byte) (any, bool) {
+	v, rest, ok := varInt(wire)
+	return nbt.NewCompound().Put("value", v), ok && len(rest) == 0
+}
+
+func dyeColor(c *Catalog, wire []byte) (any, bool) {
+	v, rest, ok := varInt(wire)
+	names := c.Data.Enums["DyeColor"]
+	if !ok || len(rest) > 0 || v < 0 || int(v) >= len(names) {
+		return nil, false
+	}
+	return names[v], true
+}
+
+func identifier(wire []byte) (any, bool) {
+	n, rest, ok := varInt(wire)
+	return Canonical(string(rest)), ok && int(n) == len(rest)
+}
+
+func tag(wire []byte) (any, bool) {
+	name, ok := identifier(wire)
+	return "#" + name.(string), ok
+}
+
+func (c *Catalog) holderSet(reg key.Key, wire []byte) (any, bool) {
+	n, rest, ok := varInt(wire)
+	if !ok || n < 0 || int(n)-1 > len(rest) {
+		return nil, false
+	}
+	if n == 0 {
+		return tag(rest)
+	}
+	names := make([]any, n-1)
+	for i := range names {
+		var id int32
+		if id, rest, ok = varInt(rest); !ok {
+			return nil, false
+		}
+		name := c.Name(reg, registry.ID(id))
+		if name == "" {
+			return nil, false
+		}
+		names[i] = string(name)
+	}
+	if len(names) == 1 {
+		return names[0], len(rest) == 0
+	}
+	return pack(names), len(rest) == 0
+}
+
+func repairable(c *Catalog, wire []byte) (any, bool) {
+	set, ok := c.holderSet(itemRegistry, wire)
+	if !ok {
+		return nil, false
+	}
+	return nbt.NewCompound().Put("items", set), true
+}
+
+func bannerPatterns(c *Catalog, wire []byte) (any, bool) {
+	if c.Data.Version.Protocol < holderSetsInItems {
+		return tag(wire)
+	}
+	return c.holderSet("minecraft:banner_pattern", wire)
+}
+
+func trimMaterial(c *Catalog, wire []byte) (any, bool) {
+	if c.Data.Version.Protocol < holderSetsInItems {
+		if len(wire) == 0 {
+			return nil, false
+		}
+		if byKey := wire[0] == 0; byKey {
+			return identifier(wire[1:])
+		}
+		wire = wire[1:]
+	}
+	id, rest, ok := varInt(wire)
+	name := c.Name("minecraft:trim_material", registry.ID(id-1))
+	return string(name), ok && len(rest) == 0 && name != ""
+}
