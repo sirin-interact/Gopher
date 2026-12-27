@@ -322,7 +322,7 @@ func TestDeathAndRespawn(t *testing.T) {
 	name, _ := chat.Text.Value.(*nbt.Compound).String("translate")
 	equal(t, "message", name, "death.attack.cactus")
 	status, _ := last[*out.EntityStatus](c.got)
-	equal(t, "status", status.Code, statusDeath)
+	equal(t, "status", status.Code.Number, int8(statusDeath))
 	equal(t, "hit after death", b.Hurt(p.Entity, b.Damage("minecraft:cactus"), 5), false)
 
 	b.pass(deathLasts - 1)

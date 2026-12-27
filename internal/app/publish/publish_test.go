@@ -287,14 +287,14 @@ func TestEverybodySeesWhatTheyShould(t *testing.T) {
 					e := r.spawn(l, registry.ID(r.rand.IntN(4)), coordinate(), coordinate())
 					mobs = append(mobs, mob{e, l})
 					if r.rand.IntN(3) == 0 {
-						r.Entity(e, &out.EntityStatus{ID: int32(e.ID), Code: 9}, false)
+						r.Entity(e, &out.EntityStatus{ID: int32(e.ID), Code: registry.EntityEvent{Number: 9}}, false)
 						e.Body.Pos.X += 40
 						l.Ents.Moved(e)
 					}
 				case action < 28 && len(mobs) > 0:
 					i := r.rand.IntN(len(mobs))
 					m := mobs[i]
-					r.Entity(m.Entity, &out.EntityStatus{ID: int32(m.ID), Code: 3}, true)
+					r.Entity(m.Entity, &out.EntityStatus{ID: int32(m.ID), Code: registry.EntityEvent{Number: 3}}, true)
 					m.level.Ents.Remove(m.ID, entity.Killed)
 					mobs = slices.Delete(mobs, i, i+1)
 				case len(r.clients) == 0:
@@ -440,7 +440,7 @@ func TestHiddenEntitiesSendNothing(t *testing.T) {
 		r.moveTo(l, b.body, 2+float64(i)/3, 2)
 		b.body.Body.Rot.Yaw = float32(10 * i)
 		b.body.Meta[0], b.body.MetaDirt = int8(i), 1
-		r.Entity(b.body, &out.EntityStatus{ID: int32(b.body.ID), Code: 2}, true)
+		r.Entity(b.body, &out.EntityStatus{ID: int32(b.body.ID), Code: registry.EntityEvent{Number: 2}}, true)
 		r.step()
 	}
 	r.leave(b)
@@ -492,7 +492,7 @@ func TestEventsReachThoseConcerned(t *testing.T) {
 	for _, c := range r.clients {
 		count(c)
 	}
-	status := &out.EntityStatus{ID: int32(a.body.ID), Code: 2}
+	status := &out.EntityStatus{ID: int32(a.body.ID), Code: registry.EntityEvent{Number: 2}}
 	for _, test := range []struct {
 		name    string
 		send    func()
@@ -527,7 +527,7 @@ func TestLastEventComesBeforeTheRemoval(t *testing.T) {
 	c := r.join(l, 0, 0, 2)
 	cow := r.spawn(l, cowType, 3, 3)
 	r.settled()
-	r.Entity(cow, &out.EntityStatus{ID: int32(cow.ID), Code: 3}, false)
+	r.Entity(cow, &out.EntityStatus{ID: int32(cow.ID), Code: registry.EntityEvent{Number: 3}}, false)
 	l.Ents.Remove(cow.ID, entity.Killed)
 	r.step()
 	if len(c.other) != 1 || len(c.entities) != 0 {

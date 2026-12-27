@@ -229,7 +229,7 @@ func (s *Entities) breathe(r *room, e *entity.Entity, l *Living, eye float32) {
 		}
 		if l.Air <= drownsAt {
 			l.Air = 0
-			s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: statusDrowning})
+			s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: registry.EntityEvent{Number: statusDrowning}})
 			s.Hurt(e, s.Damage(drowning), drownDamage)
 		}
 	}
@@ -269,7 +269,7 @@ func (s *Entities) die(e *entity.Entity, l *Living, src Source) {
 	s.cryOut(e)
 	l.Fire = min(l.Fire, 0)
 	e.SetFlag(s.known.flags, flagBurning, false)
-	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: statusDeath})
+	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: registry.EntityEvent{Number: statusDeath}})
 	level, at := s.Level(e), e.Body.Pos
 	drops := make([]*entity.Entity, len(d.Drops))
 	for i, st := range d.Drops {
@@ -288,7 +288,7 @@ func (s *Entities) die(e *entity.Entity, l *Living, src Source) {
 // rot removes a dead body after a while.
 func (s *Entities) rot(e *entity.Entity, l *Living) {
 	if l.DeadFor++; l.DeadFor == deathLasts {
-		s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: statusPoof})
+		s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: registry.EntityEvent{Number: statusPoof}})
 		s.exit(e, entity.Killed)
 	}
 }
