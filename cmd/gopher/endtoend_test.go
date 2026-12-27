@@ -23,6 +23,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/anvil"
 	"github.com/sirin-interact/gopher/internal/adapter/store"
 	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
+	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -558,6 +559,46 @@ func TestKilledServer(t *testing.T) {
 	}
 	r := k.start(t, dir)
 	r.stop()
+}
+
+// TestCrash wants everything back after a panic on the tick goroutine and on one of its workers.
+func TestCrash(t *testing.T) {
+	k := endToEnd(t)
+	for _, where := range []string{"tick", "worker"} {
+		t.Run(where, func(t *testing.T) {
+			dir := k.folder(t, "gamemode=creative\n")
+			r := k.start(t, dir, "GOPHER_CRASH="+where)
+			alice := r.join(client.Options{Name: "Alice"})
+			gone := beneath(alice.feet())
+			gone.X += 2
+			alice.must("dig", alice.Dig(soon(t), gone, geom.Up))
+			alice.must("take stone", alice.Give(0, "minecraft:stone", 64))
+			_, err := alice.Ping(soon(t))
+			alice.must("ping", err)
+			if err := os.WriteFile(filepath.Join(dir, "crash"), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			r.wantEnd(server.ExitCrashed)
+			r.says("The server has crashed in crashing: ")
+			if n := strings.Count(r.output(), " ERROR]: "); n != 2 {
+				t.Errorf("%d errors instead of the crash and its report", n)
+			}
+			if reports, _ := filepath.Glob(filepath.Join(dir, ".gopher", "crash", "*.txt")); len(reports) != 1 {
+				t.Errorf("%d crash reports", len(reports))
+			}
+			if err := alice.Err(); !errors.As(err, new(*client.Kicked)) {
+				t.Errorf("Alice lost the connection with %v", err)
+			}
+			if err := os.Remove(filepath.Join(dir, "crash")); err != nil {
+				t.Fatal(err)
+			}
+			r = k.start(t, dir)
+			alice = r.join(client.Options{Name: "Alice"})
+			alice.seesBlock(gone, "minecraft:air")
+			alice.until("her stone", func() bool { return alice.carries("minecraft:stone") == 64 })
+			r.stop()
+		})
+	}
 }
 
 func TestSignals(t *testing.T) {

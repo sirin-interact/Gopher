@@ -80,5 +80,29 @@ func (w *stopwatch) report() {
 func measure(e *tick.Engine, logger log.Logger) (report func()) {
 	w := &stopwatch{engine: e, logger: logger, took: make([]time.Duration, 0, windowTicks)}
 	e.AddEnd(w)
+	switch os.Getenv(crashVariable) {
+	case "tick":
+		e.AddSerial(crashing{})
+	case "worker":
+		e.AddPublish(crashingWorker{})
+	}
 	return w.report
 }
+
+// crashVariable says where the server panics as soon as its folder has a file named crash: "tick" or "worker".
+const crashVariable = "GOPHER_CRASH"
+
+type crashing struct{}
+
+func (crashing) Name() string { return "crashing" }
+
+func (crashing) Run(*tick.Tick) {
+	if _, err := os.Stat("crash"); err == nil {
+		panic("wanted by the test")
+	}
+}
+
+type crashingWorker struct{ crashing }
+
+func (crashingWorker) Items(*tick.Tick) int         { return 2 }
+func (w crashingWorker) Run(t *tick.Tick, _, _ int) { w.crashing.Run(t) }
