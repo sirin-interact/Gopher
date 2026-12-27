@@ -270,9 +270,12 @@ func (p *parser) tableEntry(n datafile.Node) func(*Context, func(item.Stack)) {
 			n.Failf("no such loot table")
 		}
 		return func(x *Context, emit func(item.Stack)) {
-			if t, err := tables.Table(name); err == nil {
-				t.roll(x, emit)
+			t, err := tables.Table(name)
+			if err != nil {
+				x.err = err
+				return
 			}
+			t.roll(x, emit)
 		}
 	}
 	return p.table(n).roll
@@ -340,18 +343,20 @@ func (q *pool) roll(x *Context, emit func(item.Stack)) {
 	}
 }
 
-// Roll appends what a table gives. Stacks are split where they are larger than their item allows.
+// Roll appends what a table gives. Stacks are split where they are larger than their item allows. When a table inside it
+// is broken, the rest is still rolled.
 func (t *Tables) Roll(dst []item.Stack, name key.Key, x *Context) ([]item.Stack, error) {
 	table, err := t.Table(name)
 	if err != nil {
 		return dst, err
 	}
 	first := len(dst)
+	x.err = nil
 	table.roll(x, func(s item.Stack) {
 		size := t.items.StackSize(s)
 		for !s.Empty() && len(dst) < first+maxStacks {
 			dst = append(dst, s.Split(size))
 		}
 	})
-	return dst, nil
+	return dst, x.err
 }

@@ -32,6 +32,7 @@ type Context struct {
 
 	surcharge int32
 	depth     int
+	err       error // of a table inside another one
 }
 
 // World answers questions about the place of a roll.

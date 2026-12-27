@@ -85,6 +85,7 @@ func TestSmallTables(t *testing.T) {
 		"data/minecraft/loot_table/ring.json":   `{"pools":[{"rolls":2,"entries":[{"type":"loot_table","value":"ring"}]},{"rolls":1,"entries":[{"type":"item","name":"stick"}]}]}`,
 		"data/minecraft/loot_table/huge.json":   `{"pools":[{"rolls":2000000000,"entries":[{"type":"item","name":"apple","modifier":{"type":"set_count","count":2000000000}}]}]}`,
 		"data/minecraft/loot_table/broken.json": `{"pools":[{"rolls":1,"entries":[{"type":"item","name":"apple","modifier":{"type":"set_color"}}]}]}`,
+		"data/minecraft/loot_table/partly.json": `{"pools":[{"rolls":1,"entries":[{"type":"loot_table","value":"broken"}]},{"rolls":1,"entries":[{"type":"item","name":"stick"}]}]}`,
 		"data/minecraft/predicate/self.json":    `"self"`,
 		"data/minecraft/loot_table/loop.json":   `{"pools":[{"rolls":1,"condition":"self","entries":[]}]}`,
 	})
@@ -118,6 +119,9 @@ func TestSmallTables(t *testing.T) {
 	}
 	if got := len(must(t, l, "huge")); got != maxStacks {
 		t.Errorf("a huge table gave %d stacks", got)
+	}
+	if got, err := l.Roll(nil, "minecraft:partly", &Context{Rand: newRand()}); err == nil || len(got) != 1 {
+		t.Errorf("a partly broken table gave %+v (%v)", got, err)
 	}
 	for _, bad := range []key.Key{"minecraft:broken", "minecraft:loop", "minecraft:missing"} {
 		if _, err := l.Table(bad); err == nil || !strings.Contains(err.Error(), string(bad)) {
