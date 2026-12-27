@@ -229,12 +229,8 @@ func (b *Blocks) runBlockEntities(*tick.Tick) {
 	b.each(func(l *level) {
 		for i := 0; i < len(l.tickers); i++ {
 			t := l.tickers[i]
-			if t.gone || !b.active(l.Level, t.at.Chunk()) {
-				continue
-			}
 			s, ok := l.world.Get(t.at)
-			if !ok || l.entity(t.at) != t.entity {
-				t.gone = true
+			if t.gone = t.gone || !ok || l.entity(t.at) != t.entity; t.gone || !b.active(l.Level, t.at.Chunk()) {
 				continue
 			}
 			if k := l.kind(s); k.run != nil && k.entityType == t.entity.Type {

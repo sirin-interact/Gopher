@@ -115,11 +115,8 @@ func (d *Storage) Save(into *nbt.Compound) {
 	}
 	if d.table != "" {
 		into.Put("LootTable", string(d.table)).Put("LootTableSeed", d.seed)
-		into.Delete("Items")
 		return
 	}
-	into.Delete("LootTable")
-	into.Delete("LootTableSeed")
 	into.Put("Items", d.Inventory.Write())
 	if d.Inventory.Len() == slotsOf["HopperBlock"] {
 		into.Put("TransferCooldown", d.cooldown)
@@ -152,6 +149,10 @@ func (l *level) storageAt(p pos) *Storage {
 	if d.table != "" {
 		table := d.table
 		d.table = ""
+		if e.Extra != nil {
+			e.Extra.Delete("LootTable")
+			e.Extra.Delete("LootTableSeed")
+		}
 		l.b.env.Goods.Fill(l.place(p, l.get(p)), table, d.seed, d.Inventory)
 		l.touched(p)
 	}

@@ -123,11 +123,12 @@ func TestSameWorldForAnyNumberOfWorkers(t *testing.T) {
 		s := newScene(t).busy()
 		before := s.hash()
 		s.random = true
+		s.rules["minecraft:random_tick_speed"] = 30
 		s.spread = func(t *tick.Tick) { s.compute(t, workers, dice(uint64(workers))) }
 		s.put(p3(-1, 1, -1), "redstone_block")
 		s.run(3)
 		s.put(p3(-1, 1, -1), "air")
-		s.run(3000)
+		s.run(600)
 		got := s.hash()
 		if got == before {
 			t.Fatal("nothing happened")

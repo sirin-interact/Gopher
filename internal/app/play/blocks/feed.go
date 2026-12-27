@@ -143,7 +143,7 @@ func idlePitcher(l *level, p pos, s state) bool {
 }
 
 func randomPitcher(l *level, p pos, s state) {
-	if !idlePitcher(l, p, s) && l.light(p) >= plantLight && l.thrives(p, s) {
+	if !idlePitcher(l, p, s) && l.rawLight(p) >= plantLight && l.thrives(p, s) {
 		l.growPitcher(p, s)
 	}
 }

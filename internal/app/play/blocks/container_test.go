@@ -263,7 +263,7 @@ func TestSavedContainer(t *testing.T) {
 	if other.count(p3(5, 1, 5)) != 1 {
 		t.Error("no loot")
 	}
-	if other.b.Saved(other.l.Level, p3(5, 1, 5)).Has("LootTable") {
+	if other.b.Saved(other.l.Level, p3(5, 1, 5)).Has("LootTable") || other.l.entity(p3(5, 1, 5)).Extra.Has("LootTable") {
 		t.Error("the loot comes twice")
 	}
 }

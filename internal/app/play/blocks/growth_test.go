@@ -10,6 +10,7 @@ import (
 func farm(t *testing.T) *scene {
 	s := newScene(t)
 	s.random = true
+	s.rules["minecraft:random_tick_speed"] = 30 // ten times as fast as usual
 	s.fill(p3(-12, 0, -12), p3(12, 0, 12), "dirt")
 	return s
 }
@@ -32,7 +33,6 @@ func TestFarm(t *testing.T) {
 		}
 		return n
 	}
-	// Seven steps of about 25 minutes each in random ticks: most of the field is ripe after a day and a half.
 	s.until(60000, "a ripe field", func() bool { return ripe() >= 40 })
 	s.expect(p3(4, 0, 4), "farmland[moisture=7]")
 	s.expect(p3(1, 0, 1), "farmland[moisture=7]")
@@ -58,13 +58,23 @@ func TestDrySoilTurnsToDirt(t *testing.T) {
 
 func TestCropsNeedLightAndSoil(t *testing.T) {
 	s := farm(t)
-	s.put(p3(0, 0, 0), "farmland[moisture=7]")
-	s.put(p3(0, 1, 0), "wheat")
+	at := p3(0, 1, 0)
 	s.sky.dark = 11
-	s.run(4000)
-	s.expect(p3(0, 1, 0), "wheat[age=0]")
+	s.put(p3(5, 1, 5), "oak_sapling")
+	s.put(p3(0, 0, 0), "farmland[moisture=7]")
+	s.put(at, "wheat")
+	s.run(2000)
+	if s.b.table.Get(s.l.get(at), block.Age) == 0 {
+		t.Error("wheat does not grow at night")
+	}
+	s.expect(p3(5, 1, 5), "oak_sapling[stage=0]")
 	s.put(p3(0, 0, 0), "stone")
-	s.expect(p3(0, 1, 0), "air")
+	s.expect(at, "air")
+	// Without the sky there is not enough light to begin with.
+	cave := sceneOf(t, s.data, "minecraft:the_nether")
+	cave.fill(p3(-2, 0, -2), p3(2, 0, 2), "farmland")
+	cave.put(at, "wheat")
+	cave.expect(at, "air")
 }
 
 func TestMelonsBearFruit(t *testing.T) {
@@ -123,7 +133,7 @@ func TestGrassSpreadsAndDies(t *testing.T) {
 	s.put(p3(0, 0, 0), "grass_block")
 	s.put(p3(3, 1, 0), "stone")
 	s.until(60000, "grass around", func() bool { return s.name(p3(2, 0, 0)) == "grass_block" && s.name(p3(0, 0, 3)) == "grass_block" })
-	s.run(5000)
+	s.run(500)
 	s.expect(p3(3, 0, 0), "dirt")
 	s.put(p3(0, 1, 0), "stone")
 	s.until(60000, "dead grass", func() bool { return s.name(p3(0, 0, 0)) == "dirt" })
@@ -250,7 +260,7 @@ func TestWorkersSkipOnlyWhatDoesNothing(t *testing.T) {
 		s.fill(p3(4, 0, 4), p3(6, 0, 6), "farmland")
 		s.fill(p3(4, 1, 4), p3(6, 1, 6), "wheat[age=6]")
 		s.fill(p3(-6, 1, -6), p3(-4, 1, -4), "oak_leaves[distance=7]")
-		s.run(3000)
+		s.run(300)
 		var all string
 		for x := int32(-12); x <= 12; x++ {
 			for z := int32(-12); z <= 12; z++ {

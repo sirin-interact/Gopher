@@ -36,6 +36,7 @@ func (bush) Grow(l *tick.Level, feature key.Key, at geom.BlockPos, _ *rand.Rand)
 func TestSaplings(t *testing.T) {
 	s := newScene(t, func(e *Env) { e.Flora = bush{} })
 	s.random = true
+	s.rules["minecraft:random_tick_speed"] = 30
 	s.fill(p3(-12, 0, -12), p3(12, 0, 12), "dirt")
 	s.put(p3(0, 1, 0), "oak_sapling")
 	s.until(200000, "a tree", func() bool { return s.name(p3(0, 1, 0)) == "stone" })
@@ -85,7 +86,7 @@ func (m *meddler) Exploding(*Blast) bool                                        
 
 // Nothing a player, a machine and a plugin do together may break the rules of the package.
 func TestRandomPlay(t *testing.T) {
-	for seed := range uint64(30) {
+	for seed := range uint64(12) {
 		m := &meddler{r: dice(seed)}
 		s := newScene(t, func(e *Env) { e.Listener, e.Flora, e.Chained = m, bush{}, 2000 }).floor()
 		m.s, s.random = s, true

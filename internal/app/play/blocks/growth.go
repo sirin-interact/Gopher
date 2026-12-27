@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
+// plantLight is what plants need. Night does not matter to crops, but it does to saplings and grass.
 const plantLight = 9
 
 func (l *level) grow(p pos, s, to state) bool { return l.turn(p, s, to, Grows, p) }
@@ -64,7 +65,7 @@ func (l *level) fertility(p pos, s state) float32 {
 func (l *level) thrives(p pos, s state) bool { return l.oneIn(int(25/l.fertility(p, s)) + 1) }
 
 func randomCrop(l *level, p pos, s state) {
-	if l.light(p) >= plantLight && l.thrives(p, s) {
+	if l.rawLight(p) >= plantLight && l.thrives(p, s) {
 		l.grow(p, s, l.riper(s, 1))
 	}
 }
@@ -76,7 +77,7 @@ func randomBeetroot(l *level, p pos, s state) {
 }
 
 func randomTorchflower(l *level, p pos, s state) {
-	if l.oneIn(3) || l.light(p) < plantLight || !l.thrives(p, s) {
+	if l.oneIn(3) || l.rawLight(p) < plantLight || !l.thrives(p, s) {
 		return
 	}
 	l.ripenTorchflower(p, s)
@@ -121,7 +122,7 @@ func randomCocoa(l *level, p pos, s state) {
 }
 
 func randomBerries(l *level, p pos, s state) {
-	if l.oneIn(5) && l.light(block.Next(p, geom.Up)) >= plantLight {
+	if l.oneIn(5) && l.rawLight(block.Next(p, geom.Up)) >= plantLight {
 		l.grow(p, s, l.riper(s, 1))
 	}
 }
@@ -131,7 +132,7 @@ func feedOne(l *level, p pos, s state, by Player) bool {
 }
 
 func randomStem(l *level, p pos, s state) {
-	if l.light(p) < plantLight || !l.thrives(p, s) {
+	if l.rawLight(p) < plantLight || !l.thrives(p, s) {
 		return
 	}
 	if !fullyGrown(l, p, s) {
@@ -683,7 +684,7 @@ func randomSnow(l *level, p pos, s state) {
 
 func tickFrost(l *level, p pos, s state) {
 	t := l.b.table
-	if (l.oneIn(3) || l.frostBeside(p, s) < 4) && int(l.rawLight(p)) > 11-t.Get(s, block.Age)-int(t.Info(s).Dampening) {
+	if (l.oneIn(3) || l.frostBeside(p, s) < 4) && int(l.light(p)) > 11-t.Get(s, block.Age)-int(t.Info(s).Dampening) {
 		if age := t.Get(s, block.Age); age < 3 {
 			l.set(p, t.With(s, block.Age, age+1), 0)
 		} else {
