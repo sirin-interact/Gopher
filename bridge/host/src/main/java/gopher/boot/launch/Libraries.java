@@ -1,6 +1,7 @@
 package gopher.boot.launch;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -21,10 +22,13 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * The jars behind the API of one Minecraft version. None of them comes with Gopher: they are downloaded once, or taken
@@ -33,7 +37,9 @@ import java.util.concurrent.Future;
 final class Libraries {
     private static final int PARALLEL = 4;
     private static final int ATTEMPTS = 3;
-    private static final Duration TIMEOUT = Duration.ofMinutes(2);
+    private static final Duration PATIENCE = Duration.ofSeconds(30);
+    /** Bytes per millisecond that every connection is expected to reach. */
+    private static final int SLOWEST = 50;
 
     /** One jar. The path is that of a Maven repository, like in a libraries folder. */
     record Library(String sha256, long size, String path, URI source) {
@@ -45,14 +51,16 @@ final class Libraries {
 
     private final List<Library> libraries;
     private final Path folder;
+    private final Duration patience;
 
     Libraries(String version, Path folder) throws IOException {
-        this(read(version), folder);
+        this(read(version), folder, PATIENCE);
     }
 
-    Libraries(List<Library> libraries, Path folder) {
+    Libraries(List<Library> libraries, Path folder, Duration patience) {
         this.libraries = libraries;
         this.folder = folder;
+        this.patience = patience;
     }
 
     private static List<Library> read(String version) throws IOException {
@@ -127,29 +135,41 @@ final class Libraries {
         return false;
     }
 
-    private static void download(Library library, HttpClient client, Path target)
-            throws IOException, InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder(library.source).timeout(TIMEOUT)
-                .header("User-Agent", "Gopher").build();
+    private void download(Library library, HttpClient client, Path target) throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder(library.source).header("User-Agent", "Gopher").build();
         IOException failure = null;
         for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
             try {
-                HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
-                try (InputStream body = response.body()) {
-                    if (response.statusCode() != 200) {
-                        throw new IOException("status " + response.statusCode());
-                    }
-                    String hash = store(body, target);
-                    if (!hash.equals(library.sha256)) {
-                        throw new IOException("the file is not the expected one, its SHA-256 is " + hash);
-                    }
-                    return;
+                HttpResponse<byte[]> response = request(request, client, patience.plusMillis(library.size / SLOWEST));
+                if (response.statusCode() != 200) {
+                    throw new IOException("status " + response.statusCode());
                 }
+                String hash = store(new ByteArrayInputStream(response.body()), target);
+                if (!hash.equals(library.sha256)) {
+                    throw new IOException("the file is not the expected one, its SHA-256 is " + hash);
+                }
+                return;
             } catch (IOException e) {
                 failure = new IOException("Cannot download " + library.source + ": " + e.getMessage(), e);
             }
         }
         throw failure;
+    }
+
+    /** The timeout of the client itself ends with the headers, a transfer that stalls later would hang for ever. */
+    private static HttpResponse<byte[]> request(HttpRequest request, HttpClient client, Duration limit)
+            throws IOException, InterruptedException {
+        CompletableFuture<HttpResponse<byte[]>> answer =
+                client.sendAsync(request, HttpResponse.BodyHandlers.ofByteArray());
+        try {
+            return answer.get(limit.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            throw new IOException("the server did not send the file within " + limit.toSeconds() + " s", e);
+        } catch (ExecutionException e) {
+            throw new IOException(e.getCause().getMessage(), e.getCause());
+        } finally {
+            answer.cancel(true);
+        }
     }
 
     private static String store(InputStream in, Path target) throws IOException {

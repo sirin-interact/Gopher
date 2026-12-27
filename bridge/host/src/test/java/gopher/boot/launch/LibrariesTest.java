@@ -10,17 +10,21 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.net.URI;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 class LibrariesTest {
@@ -54,10 +58,40 @@ class LibrariesTest {
     }
 
     private Libraries libraries() throws Exception {
+        return libraries(server.getAddress().getPort(), Duration.ofSeconds(30));
+    }
+
+    private Libraries libraries(int port, Duration patience) throws Exception {
         String hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(CONTENT));
-        URI repository = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/");
-        return new Libraries(List.of(Libraries.Library.parse(
-                hash + " " + CONTENT.length + " " + PATH + " " + repository)), folder.resolve("cache"));
+        return new Libraries(List.of(Libraries.Library.parse(hash + " " + CONTENT.length + " " + PATH
+                + " http://127.0.0.1:" + port + "/")), folder.resolve("cache"), patience);
+    }
+
+    /** The server sends the headers and the first byte of every file, and then nothing. */
+    @Test
+    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void givesUpOnATransferThatStalls() throws Exception {
+        List<Socket> connections = new CopyOnWriteArrayList<>();
+        try (ServerSocket stalling = new ServerSocket(0, 0, InetAddress.getLoopbackAddress())) {
+            Thread.ofPlatform().daemon().start(() -> {
+                try {
+                    while (true) {
+                        Socket connection = stalling.accept();
+                        connections.add(connection);
+                        connection.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Length: "
+                                + CONTENT.length + "\r\n\r\nt").getBytes(StandardCharsets.US_ASCII));
+                    }
+                } catch (IOException closed) {
+                    return;
+                }
+            });
+            IOException failure = assertThrows(IOException.class,
+                    () -> libraries(stalling.getLocalPort(), Duration.ofSeconds(1)).prepare(List.of()));
+            assertTrue(failure.getMessage().contains("did not send the file"), failure::toString);
+        }
+        for (Socket connection : connections) {
+            connection.close();
+        }
     }
 
     private Path target() {
