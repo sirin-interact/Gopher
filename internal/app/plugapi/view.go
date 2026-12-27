@@ -144,7 +144,7 @@ func kindOf(w *container.Window) string {
 	if about, ok := menus[w.Kind]; ok {
 		return about.kind
 	}
-	return kindNone
+	return kindChest
 }
 
 const lastWindowNumber = 100

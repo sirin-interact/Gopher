@@ -37,8 +37,7 @@ const (
 	kindPlayer   = "PLAYER"
 	kindEnder    = "ENDER_CHEST"
 	kindCrafting = "CRAFTING" // the four slots next to the picture of a player
-	kindChest    = "CHEST"
-	kindNone     = "CUSTOM"
+	kindChest    = "CHEST"    // also of everything that plugins make without a menu
 )
 
 // kindsOfBlocks are the types of inventories whose blocks have another name.
@@ -54,8 +53,6 @@ func kindOfBlock(block key.Key) string {
 		return "SHULKER_BOX"
 	case strings.HasSuffix(name, "chest") && name != "ender_chest":
 		return kindChest
-	case strings.HasSuffix(name, "campfire"):
-		return "CAMPFIRE"
 	case strings.HasSuffix(name, "shelf"):
 		return "SHELF"
 	}
@@ -247,7 +244,7 @@ func (o ops) InvCreate(size, menu int32, title text.Text) (int32, error) {
 	if size <= 0 {
 		return noShelf, fmt.Errorf("%w: an inventory with %d slots", ErrArgument, size)
 	}
-	x := &shelf{kind: kindNone, menu: registry.ID(menu), title: &title, holder: nobody, made: true}
+	x := &shelf{kind: kindChest, menu: registry.ID(menu), title: &title, holder: nobody, made: true}
 	if menu == noMenu && size%row == 0 && size <= mostSlots {
 		x.menu = o.api.data.ID(menuRegistry, key.MC(fmt.Sprintf("generic_9x%d", size/row)))
 	}
