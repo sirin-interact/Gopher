@@ -734,7 +734,7 @@ func TestCrowd(t *testing.T) {
 	packs, _ := filepath.Glob(filepath.Join(k.cache, "packs", minecraft+"-*.gvp"))
 	ctx, cancel := context.WithTimeout(t.Context(), length+5*time.Minute)
 	defer cancel()
-	bots := exec.CommandContext(ctx, "go", "run", "../../tools/bots", "-pack", packs[0], "-addr", r.addr, "-count", "100", "-time", length.String())
+	bots := exec.CommandContext(ctx, "go", "run", "../../tools/bots", "-pack", packs[0], "-addr", r.addr, "-count", "100", "-radius", "30", "-time", length.String())
 	page, err := bots.CombinedOutput()
 	t.Logf("%s", page)
 	if err != nil {
