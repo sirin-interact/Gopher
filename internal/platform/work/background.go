@@ -58,7 +58,7 @@ func (p *JobPool) Go(ctx context.Context, prio int, run func(ctx context.Context
 		p.mu.Unlock()
 		ended, cancel := context.WithCancel(ctx)
 		cancel()
-		go p.newWorker().run(job{prio: prio, ctx: ended, run: run})
+		go func() { p.newWorker().run(job{prio: prio, ctx: ended, run: run}) }()
 		return
 	}
 	p.seq++
@@ -126,14 +126,21 @@ type jobWorker struct {
 	yield func()
 }
 
+// newWorker belongs to the calling goroutine.
 func (p *JobPool) newWorker() *jobWorker {
+	debug.SetPanicOnFault(true)
 	w := &jobWorker{pool: p, prio: math.MinInt}
 	w.yield = w.slice
 	return w
 }
 
 func (p *JobPool) serve() {
-	debug.SetPanicOnFault(true)
+	finished := false
+	defer func() {
+		if !finished { // a job called runtime.Goexit
+			p.exited.Go(p.serve)
+		}
+	}()
 	w := p.newWorker()
 	for {
 		p.mu.Lock()
@@ -142,6 +149,7 @@ func (p *JobPool) serve() {
 		}
 		if len(p.queue) == 0 {
 			p.mu.Unlock()
+			finished = true
 			return
 		}
 		j := p.pop()

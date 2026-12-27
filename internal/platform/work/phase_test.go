@@ -75,6 +75,19 @@ func TestDoRunsEveryItemOnce(t *testing.T) {
 	}
 }
 
+func TestWakeRespectsSmallMachines(t *testing.T) {
+	p := newPool(2, spinFor(2))
+	defer p.Close()
+	parked := &p.workers[1].parked
+	for !parked.Load() {
+		time.Sleep(time.Millisecond)
+	}
+	p.Wake()
+	if !parked.Load() {
+		t.Fatal("a worker spins although it takes the processor from the caller")
+	}
+}
+
 func TestDoUsesAllWorkers(t *testing.T) {
 	const workers = 4
 	p := NewPool(workers)

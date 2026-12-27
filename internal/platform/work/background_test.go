@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -132,12 +133,29 @@ func TestBackgroundReportsPanics(t *testing.T) {
 	}
 }
 
+func TestBackgroundSurvivesExitingJobs(t *testing.T) {
+	var failures atomic.Int32
+	p := NewBackground(1, func(*Panic) { failures.Add(1) })
+	var ran atomic.Int32
+	for range 10 {
+		p.Go(t.Context(), 0, func(context.Context, func()) { runtime.Goexit() })
+		p.Go(t.Context(), 0, func(context.Context, func()) { ran.Add(1) })
+	}
+	p.Close()
+	if ran.Load() != 10 || failures.Load() != 10 {
+		t.Fatalf("%d of 10 jobs ran, %d failures", ran.Load(), failures.Load())
+	}
+}
+
 func TestJobsAfterCloseSeeAnEndedContext(t *testing.T) {
 	p := NewBackground(1, unexpected(t))
 	p.Close()
 	result := make(chan error)
 	p.Go(t.Context(), 0, func(ctx context.Context, slice func()) {
 		slice()
+		if !debug.SetPanicOnFault(true) {
+			t.Error("a memory fault would end the process")
+		}
 		result <- ctx.Err()
 	})
 	if err := <-result; !errors.Is(err, context.Canceled) {

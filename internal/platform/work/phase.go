@@ -101,6 +101,9 @@ func (p *PhasePool) Do(items int, f func(worker, item int)) {
 
 // Wake makes the workers ready for a phase that starts within a millisecond.
 func (p *PhasePool) Wake() {
+	if p.spin == 0 {
+		return
+	}
 	p.alert.Store(int64(clock.Now() + wakeAhead))
 	p.unpark(len(p.workers))
 }
