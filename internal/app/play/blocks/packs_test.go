@@ -28,15 +28,32 @@ func eachVersion(t *testing.T, f func(t *testing.T, d *registry.Data)) {
 		return
 	}
 	for _, v := range []string{"1.21.11", "26.1.2", "26.2", "26.3", "26.4.1"} {
-		t.Run(v, func(t *testing.T) {
-			path := filepath.Join(dir, v)
-			d, err := versionpack.Load(versionpack.Options{Pack: path + ".gvp", Bundle: path + ".gvpd"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			f(t, d)
-		})
+		t.Run(v, func(t *testing.T) { f(t, readPack(t, filepath.Join(dir, v))) })
 	}
+}
+
+func readPack(t testing.TB, path string) *registry.Data {
+	t.Helper()
+	d, err := versionpack.Load(versionpack.Options{Pack: path + ".gvp", Bundle: path + ".gvpd"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+var chosen *registry.Data
+
+// usualVersion is the version of all tests that play in one only: the one made by hand, or the one GOPHER_BLOCKS_VERSION
+// names in the folder of packs. Behaviour that works by hand-made facts alone shows up like this.
+func usualVersion(t testing.TB) *registry.Data {
+	name := os.Getenv("GOPHER_BLOCKS_VERSION")
+	if name == "" {
+		return blocktest.New()
+	}
+	if chosen == nil {
+		chosen = readPack(t, filepath.Join(os.Getenv("GOPHER_PACK_DIR"), name))
+	}
+	return chosen
 }
 
 // notes keeps warnings.

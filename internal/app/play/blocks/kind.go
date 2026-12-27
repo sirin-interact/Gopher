@@ -208,6 +208,10 @@ type wood struct {
 func (b *Blocks) learnExtra(info *registry.Block, k *kind) {
 	x := info.Extra
 	k.into = k.base
+	switch info.Class {
+	case "GrassBlock", "MyceliumBlock", "FarmlandBlock", "PathBlock":
+		k.into = b.stateOf("minecraft:dirt", k.base) // versions before 26.3 do not name it
+	}
 	for _, name := range [...]string{"deadBlock", "concrete", "hostBlock", "turnsInto", "baseBlock", "candleBlock", "potted"} {
 		k.into = b.stateOf(x[name], k.into)
 	}

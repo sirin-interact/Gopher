@@ -12,7 +12,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
-	"github.com/sirin-interact/gopher/internal/domain/block/blocktest"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -42,7 +41,7 @@ type scene struct {
 const size = 3 // chunks to each side of the origin
 
 func newScene(t testing.TB, change ...func(*Env)) *scene {
-	return sceneOf(t, blocktest.New(), "minecraft:overworld", change...)
+	return sceneOf(t, usualVersion(t), "minecraft:overworld", change...)
 }
 
 func sceneOf(t testing.TB, d *registry.Data, dimension key.Key, change ...func(*Env)) *scene {

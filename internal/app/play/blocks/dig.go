@@ -266,6 +266,9 @@ func (l *level) removeHalf(at pos, s state) {
 func (l *level) experience(s state, p Player) int32 {
 	info := &l.b.data.Blocks[l.b.table.Block(s)]
 	low, high := info.XPMin, info.XPMax
+	if info.Class == "SpawnerBlock" {
+		low, high = 15, 43
+	}
 	if high <= 0 {
 		return 0
 	}

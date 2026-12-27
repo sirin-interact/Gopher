@@ -168,7 +168,12 @@ func TestFire(t *testing.T) {
 		}
 		return n
 	}
-	s.until(20000, "a burned house", func() bool { return left() < 40 })
+	s.until(20000, "a burned house", func() bool {
+		if s.ticks%500 == 0 {
+			s.put(p3(-4, 1, -7), "fire") // it may have gone out before the house caught it
+		}
+		return left() < 40
+	})
 	s.put(p3(5, 0, 5), "netherrack")
 	s.put(p3(5, 1, 5), "fire")
 	s.run(3000)

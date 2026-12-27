@@ -1,7 +1,9 @@
 package blocks
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 
@@ -26,6 +28,34 @@ type known struct {
 	falling, primed registry.ID
 
 	biomes []climate
+}
+
+// settings are parts of the file of a dimension type or biome. The registries hold only what clients know of them.
+type settings struct {
+	Infiniburn string         `json:"infiniburn"`
+	Attributes map[string]any `json:"attributes"`
+}
+
+func (b *Blocks) settings(folder string, name key.Key) (s settings, err error) {
+	space, path, _ := strings.Cut(string(name), ":")
+	path = "data/" + space + "/" + folder + "/" + path + ".json"
+	doc, ok := b.data.Files(path)
+	if !ok {
+		return s, fmt.Errorf("the version has no %s", path)
+	}
+	if err = json.Unmarshal(doc, &s); err != nil {
+		err = fmt.Errorf("%s: %w", path, err)
+	}
+	return s, err
+}
+
+// is tells whether an attribute is set, alone or by a modifier.
+func (s *settings) is(name string) bool {
+	v := s.Attributes["minecraft:gameplay/"+name]
+	if change, ok := v.(map[string]any); ok {
+		v = change["argument"]
+	}
+	return v == true
 }
 
 type climate struct {
@@ -82,9 +112,8 @@ func (b *Blocks) findKnown() error {
 			k.biomes[i].rain, _ = values.Bool("has_precipitation")
 			warmth, _ := values.Float64("temperature")
 			k.biomes[i].warmth = float32(warmth)
-			attributes, _ := values.Compound("attributes")
-			if attributes != nil {
-				k.biomes[i].humid, _ = attributes.Bool("minecraft:gameplay/increased_fire_burnout")
+			if doc, err := b.settings("worldgen/biome", biomes.Keys[i]); err == nil {
+				k.biomes[i].humid = doc.is("increased_fire_burnout")
 			}
 		}
 	}

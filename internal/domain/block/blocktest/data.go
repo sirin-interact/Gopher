@@ -693,19 +693,21 @@ func addTags(d *registry.Data) {
 }
 
 func addWorlds(d *registry.Data) {
-	kinds := Register(d, "dimension_type", "overworld", "the_nether")
-	kinds.Values = []*nbt.Compound{
-		nbt.NewCompound().Put("infiniburn", "#minecraft:infiniburn_overworld").Put("attributes", nbt.NewCompound()),
-		nbt.NewCompound().Put("infiniburn", "#minecraft:infiniburn_nether").Put("attributes", nbt.NewCompound().
-			PutBool("minecraft:gameplay/water_evaporates", true).PutBool("minecraft:gameplay/fast_lava", true).
-			PutBool("minecraft:gameplay/respawn_anchor_works", true).
-			Put("minecraft:gameplay/bed_rule", nbt.NewCompound().PutBool("destroy_on_use", true))),
-	}
+	Register(d, "dimension_type", "overworld", "the_nether")
 	biomes := Register(d, "worldgen/biome", "plains", "snowy_plains", "desert")
 	climate := func(rain bool, warmth float32) *nbt.Compound {
 		return nbt.NewCompound().PutBool("has_precipitation", rain).Put("temperature", warmth).Put("attributes", nbt.NewCompound())
 	}
 	biomes.Values = []*nbt.Compound{climate(true, 0.8), climate(true, 0), climate(false, 2)}
+}
+
+// documents are files of the version, with the attributes that no registry holds.
+var documents = map[string]string{
+	"data/minecraft/dimension_type/overworld.json": `{"infiniburn": "#minecraft:infiniburn_overworld", "attributes": {
+		"minecraft:gameplay/bed_rule": {"can_sleep": "when_dark"}, "minecraft:gameplay/respawn_anchor_works": false}}`,
+	"data/minecraft/dimension_type/the_nether.json": `{"infiniburn": "#minecraft:infiniburn_nether", "attributes": {
+		"minecraft:gameplay/bed_rule": {"can_sleep": "never", "destroy_on_use": true}, "minecraft:gameplay/fast_lava": true,
+		"minecraft:gameplay/respawn_anchor_works": true, "minecraft:gameplay/water_evaporates": {"modifier": "or", "argument": true}}}`,
 }
 
 func addRest(d *registry.Data) {
@@ -720,6 +722,9 @@ func addRest(d *registry.Data) {
 	for i, name := range []string{"PARTICLES_AND_SOUND_DESTROY_BLOCK", "LAVA_FIZZ", "REDSTONE_TORCH_BURNOUT", "PARTICLES_AND_SOUND_PLANT_GROWTH", "COMPOSTER_FILL"} {
 		d.LevelEvents[name] = registry.LevelEvent{Number: int32(1500 + i)}
 	}
-	d.Files = func(string) ([]byte, bool) { return nil, false }
+	d.Files = func(path string) ([]byte, bool) {
+		doc, ok := documents[path]
+		return []byte(doc), ok
+	}
 	d.Dir = func(string) []string { return nil }
 }

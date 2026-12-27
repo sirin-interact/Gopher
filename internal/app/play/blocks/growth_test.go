@@ -159,11 +159,11 @@ func TestLeavesDecay(t *testing.T) {
 
 func TestIceAndSnow(t *testing.T) {
 	s := farm(t)
-	c := s.l.world.Column(geom.ChunkPos{})
+	c, snowy := s.l.world.Column(geom.ChunkPos{}), s.data.ID("minecraft:worldgen/biome", "minecraft:snowy_plains")
 	for x := int32(0); x < 16; x++ {
 		for z := int32(0); z < 16; z++ {
 			for y := int32(-16); y < 80; y++ {
-				c.SetBiome(x, y, z, 1)
+				c.SetBiome(x, y, z, snowy)
 			}
 		}
 	}

@@ -307,10 +307,10 @@ func TestExperienceFromOre(t *testing.T) {
 	p := s.player()
 	p.hold("diamond_pickaxe", 1)
 	for range 50 {
-		s.put(p3(0, 1, 2), "gold_ore")
+		s.put(p3(0, 1, 2), "redstone_ore")
 		before := s.crowd.points
 		s.b.breakBy(p, p3(0, 1, 2))
-		if got := s.crowd.points - before; got < 2 || got > 4 {
+		if got := s.crowd.points - before; got < 1 || got > 5 {
 			t.Fatalf("%d points", got)
 		}
 	}

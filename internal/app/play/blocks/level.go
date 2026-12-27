@@ -70,25 +70,22 @@ const deepest = 512
 func (l *level) learn() {
 	l.infiniburn = l.b.group("infiniburn_overworld")
 	kinds := l.b.data.Reg["minecraft:dimension_type"]
-	if kinds == nil || l.Dim.Type < 0 || int(l.Dim.Type) >= len(kinds.Values) || kinds.Values[l.Dim.Type] == nil {
+	if kinds == nil || l.Dim.Type < 0 || int(l.Dim.Type) >= len(kinds.Keys) {
 		return
 	}
-	values := kinds.Values[l.Dim.Type]
-	if tag, ok := values.String("infiniburn"); ok {
-		l.infiniburn = l.b.group(strings.TrimPrefix(tag, "#minecraft:"))
-	}
-	attributes, ok := values.Compound("attributes")
-	if !ok {
+	doc, err := l.b.settings("dimension_type", kinds.Keys[l.Dim.Type])
+	if err != nil {
+		l.b.env.Log.Warnf("%s follows the rules of the overworld: %v", l.Dim.Key, err)
 		return
 	}
-	l.hot, _ = attributes.Bool("minecraft:gameplay/water_evaporates")
-	l.fastLava, _ = attributes.Bool("minecraft:gameplay/fast_lava")
-	l.anchorsWork, _ = attributes.Bool("minecraft:gameplay/respawn_anchor_works")
-	if rule, ok := attributes.Compound("minecraft:gameplay/bed_rule"); ok {
-		explodes, _ := rule.Bool("explodes")
-		destroyed, _ := rule.Bool("destroy_on_use")
-		l.explosiveBeds = explodes || destroyed
+	if name, ok := strings.CutPrefix(doc.Infiniburn, "#"); ok {
+		if set, ok := l.b.table.Tag(key.Key(name)); ok {
+			l.infiniburn = set
+		}
 	}
+	l.hot, l.fastLava, l.anchorsWork = doc.is("water_evaporates"), doc.is("fast_lava"), doc.is("respawn_anchor_works")
+	rule, _ := doc.Attributes["minecraft:gameplay/bed_rule"].(map[string]any)
+	l.explosiveBeds = rule["explodes"] == true || rule["destroy_on_use"] == true
 }
 
 // get returns the state at p. Places that are not loaded look like air.
