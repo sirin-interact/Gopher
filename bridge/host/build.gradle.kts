@@ -1,0 +1,187 @@
+import java.net.HttpURLConnection
+import java.net.URI
+import java.security.MessageDigest
+import java.util.HexFormat
+
+val paperApis = linkedMapOf(
+    "26.4.1" to "26.4.1.build.91-beta",
+    "26.3" to "26.3.build.278-stable",
+    "26.2" to "26.2.build.135-stable",
+    "26.1.2" to "26.1.2.build.74-stable",
+    "1.21.11" to "1.21.11-R0.1-20261212.192922-92",
+)
+val currentApi = paperApis.keys.first()
+
+// What plugins expect on the class path of a server although paper-api does not depend on it.
+val serverLibraries = listOf(
+    "io.netty:netty-codec-http:4.2.19.Final",
+    "io.netty:netty-handler:4.2.19.Final",
+    "org.apache.logging.log4j:log4j-core:2.26.0",
+    "org.apache.logging.log4j:log4j-slf4j2-impl:2.26.0",
+    "commons-lang:commons-lang:2.6",
+    "org.apache.commons:commons-lang3:3.22.0",
+    "commons-io:commons-io:2.22.0",
+    "com.googlecode.json-simple:json-simple:1.1.1",
+    "org.xerial:sqlite-jdbc:3.55.0.0",
+    "com.mysql:mysql-connector-j:26.10.0",
+)
+
+fun runtimeName(version: String) = "server" + version.replace(".", "_")
+
+for ((version, artifact) in paperApis) {
+    configurations.create(runtimeName(version)) {
+        isTransitive = true
+        exclude("junit")
+        exclude("org.hamcrest")
+        attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+    }
+    dependencies.add(runtimeName(version), "io.papermc.paper:paper-api:$artifact")
+    serverLibraries.forEach { dependencies.add(runtimeName(version), it) }
+}
+
+val generatedCodec = file("src/gen/java")
+
+sourceSets.main {
+    java.srcDir(generatedCodec)
+}
+
+if (!generatedCodec.exists()) {
+    sourceSets.main { java.exclude("gopher/link/**") }
+    sourceSets.test { java.exclude("gopher/link/**") }
+}
+
+configurations.testImplementation {
+    extendsFrom(configurations[runtimeName(currentApi)])
+}
+
+dependencies {
+    compileOnly("io.papermc.paper:paper-api:${paperApis[currentApi]}")
+    compileOnly("org.apache.logging.log4j:log4j-core:2.26.0")
+
+    testImplementation(platform("org.junit:junit-bom:6.1.3"))
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+tasks.compileJava {
+    // sun.misc.Signal has no replacement, and its warning cannot be switched off in the source.
+    options.compilerArgs.add("-XDignore.symbol.file")
+}
+
+tasks.jar {
+    archiveFileName = "gopher-host.jar"
+    manifest.attributes("Main-Class" to "gopher.boot.launch.Launcher")
+}
+
+
+val testPlugins = mapOf(
+    "plain" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
+    "paper" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
+    "rude" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
+    "old" to "com.destroystokyo.paper:paper-api:1.12.2-R0.1-20190714.184133-413",
+)
+
+val testPluginJars = testPlugins.map { (name, api) ->
+    val sources = sourceSets.create("${name}Plugin") {
+        java.setSrcDirs(listOf("src/testPlugins/$name/java"))
+        resources.setSrcDirs(listOf("src/testPlugins/$name/resources"))
+    }
+    dependencies.add(sources.compileOnlyConfigurationName, api)
+    tasks.named<JavaCompile>(sources.compileJavaTaskName) {
+        options.compilerArgs = listOf("-Xlint:none")
+        options.release = if (name == "old") 8 else 21
+    }
+    tasks.register<Jar>("${name}PluginJar") {
+        from(sources.output)
+        archiveFileName = "$name.jar"
+        destinationDirectory = layout.buildDirectory.dir("testPlugins")
+    }
+}
+
+dependencies {
+    "paperPluginCompileOnly"(sourceSets["plainPlugin"].output)
+}
+
+/** Lists the class path of one server version, which is too long for a command line. */
+abstract class ListClasspath : DefaultTask() {
+    @get:Classpath
+    abstract val classpath: ConfigurableFileCollection
+
+    @get:OutputFile
+    abstract val list: RegularFileProperty
+
+    @TaskAction
+    fun write() = list.get().asFile.writeText(classpath.files.joinToString("\n"))
+}
+
+val classpathLists = paperApis.keys.map { version ->
+    tasks.register<ListClasspath>("list${runtimeName(version)}") {
+        classpath.from(configurations[runtimeName(version)])
+        list = layout.buildDirectory.file("classpaths/$version.txt")
+    }
+}
+
+tasks.test {
+    useJUnitPlatform()
+    maxHeapSize = "768m"
+    dependsOn(testPluginJars)
+    inputs.files(classpathLists)
+    inputs.property("packs", providers.environmentVariable("GOPHER_PACKS").orElse(""))
+    inputs.property("plugins", providers.environmentVariable("GOPHER_PLUGINS").orElse(""))
+    systemProperty("gopher.test.versions", paperApis.keys.joinToString(","))
+    systemProperty("gopher.test.build", layout.buildDirectory.get().asFile.path)
+    systemProperty("gopher.test.host", (sourceSets.main.get().output + sourceSets.test.get().output).asPath)
+    systemProperty("gopher.test.starts", providers.gradleProperty("starts").getOrElse("2"))
+    systemProperty("junit.jupiter.execution.parallel.enabled", "true")
+    systemProperty("junit.jupiter.execution.parallel.mode.default", "same_thread")
+    systemProperty("junit.jupiter.execution.parallel.config.strategy", "fixed")
+    systemProperty("junit.jupiter.execution.parallel.config.fixed.parallelism", "3")
+}
+
+/** Writes the lists of jars that the launcher fetches. Run it after changing a version above. */
+abstract class WriteClasspaths : DefaultTask() {
+    @get:Internal
+    abstract val repositories: ListProperty<String>
+
+    @get:Internal
+    abstract val classpaths: MapProperty<String, Map<String, File>>
+
+    @get:OutputDirectory
+    abstract val folder: DirectoryProperty
+
+    @TaskAction
+    fun write() {
+        classpaths.get().forEach { (version, jars) ->
+            val lines = jars.toSortedMap().map { (path, file) ->
+                val hash = MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+                "${HexFormat.of().formatHex(hash)} ${file.length()} $path ${repositoryOf(path)}"
+            }
+            folder.get().file("$version.txt").asFile.writeText(lines.joinToString("\n", postfix = "\n"))
+        }
+    }
+
+    private fun repositoryOf(path: String) = repositories.get().first { repository ->
+        val connection = URI(repository + path).toURL().openConnection() as HttpURLConnection
+        connection.requestMethod = "HEAD"
+        connection.setRequestProperty("User-Agent", "Gopher")
+        connection.responseCode == 200
+    }
+}
+
+fun mavenPath(artifact: ResolvedArtifactResult): String {
+    val id = artifact.id.componentIdentifier as ModuleComponentIdentifier
+    val folder = id.version.replace(Regex("\\d{8}\\.\\d{6}-\\d+$"), "SNAPSHOT")
+    return "${id.group.replace('.', '/')}/${id.module}/$folder/${artifact.file.name}"
+}
+
+tasks.register<WriteClasspaths>("writeClasspaths") {
+    repositories = listOf("https://repo.maven.apache.org/maven2/", "https://repo.papermc.io/repository/maven-public/")
+    folder = file("src/main/resources/gopher/classpath")
+    for (version in paperApis.keys) {
+        classpaths.put(version, configurations.named(runtimeName(version)).flatMap { configuration ->
+            configuration.incoming.artifacts.resolvedArtifacts.map { artifacts ->
+                artifacts.associate { mavenPath(it) to it.file }
+            }
+        })
+    }
+}
