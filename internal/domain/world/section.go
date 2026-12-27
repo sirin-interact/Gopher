@@ -342,15 +342,9 @@ func (s *Section) fill(m *memory, cells *[Volume]uint16) error {
 }
 
 func (s *Section) count(traits uint8, n uint16) {
-	if traits&notAir != 0 {
-		s.NonAir += n
-	}
-	if traits&hasFluid != 0 {
-		s.WithFluid += n
-	}
-	if traits&ticks != 0 {
-		s.Ticking += n
-	}
+	s.NonAir += n * uint16(traits/notAir&1)
+	s.WithFluid += n * uint16(traits/hasFluid&1)
+	s.Ticking += n * uint16(traits/ticks&1)
 }
 
 func pack4(dst *[2048]uint8, cells *[Volume]uint16, index *[maxStates]uint16) {

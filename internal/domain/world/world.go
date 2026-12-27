@@ -40,7 +40,11 @@ type entry struct {
 
 var _ Blocks = (*World)(nil)
 
-const smallestTable = 1 << 8
+const (
+	smallestTable = 1 << 8
+	hashFactor    = 0x9E3779B97F4A7C15
+	freeKey       = 1 << 63 // no chunk is that far out
+)
 
 // New returns an empty world. The dimension must be bound.
 func New(d *Dimension) *World {
@@ -56,6 +60,9 @@ func tableKey(p geom.ChunkPos) uint64 { return uint64(uint32(p.X))<<32 | uint64(
 func (w *World) resize(size int) {
 	old := w.table
 	w.table = make([]entry, size)
+	for i := range w.table {
+		w.table[i].key = freeKey
+	}
 	w.shift = uint(64 - bits.TrailingZeros(uint(size)))
 	for _, e := range old {
 		if e.col != nil {
@@ -66,11 +73,13 @@ func (w *World) resize(size int) {
 
 // lookup returns the entry of key, or the free entry where it belongs.
 func (w *World) lookup(key uint64) *entry {
-	mask := uint64(len(w.table) - 1)
-	for i := key * 0x9E3779B97F4A7C15 >> (w.shift & 63); ; i++ {
-		if e := &w.table[i&mask]; e.key == key || e.col == nil {
+	i := key * hashFactor >> (w.shift & 63)
+	for {
+		e := &w.table[i&uint64(len(w.table)-1)]
+		if e.key == key || e.key == freeKey {
 			return e
 		}
+		i++
 	}
 }
 
@@ -81,15 +90,15 @@ func (w *World) Column(p geom.ChunkPos) *Column {
 
 // Get returns the state at p. Above and below the build height there is air.
 func (w *World) Get(p geom.BlockPos) (registry.State, bool) {
-	e := w.lookup(tableKey(geom.ChunkPos{X: p.X >> 4, Z: p.Z >> 4}))
-	if e.col == nil {
+	sec := w.lookup(tableKey(geom.ChunkPos{X: p.X >> 4, Z: p.Z >> 4})).sec
+	if sec == nil {
 		return 0, false
 	}
 	rel := uint32(p.Y - w.minY)
 	if rel >= w.height {
 		return 0, true
 	}
-	s := (*Section)(unsafe.Add(unsafe.Pointer(e.sec), uintptr(rel>>4+1)*unsafe.Sizeof(Section{})))
+	s := (*Section)(unsafe.Add(unsafe.Pointer(sec), uintptr(rel>>4+1)*unsafe.Sizeof(Section{})))
 	return registry.State(s.get(&w.mem, cell(p.X, int32(rel), p.Z))), true
 }
 
@@ -113,6 +122,9 @@ func (w *World) Add(c *Column) error {
 	if c.Dim != w.Dim {
 		return fmt.Errorf("world: chunk %d,%d belongs to another dimension", c.Pos.X, c.Pos.Z)
 	}
+	if tableKey(c.Pos) == freeKey {
+		return fmt.Errorf("world: chunk %d,%d is too far out", c.Pos.X, c.Pos.Z)
+	}
 	if len(c.Sec) != int(w.Dim.Sections)+2 {
 		return fmt.Errorf("world: chunk %d,%d has %d sections, the dimension %d", c.Pos.X, c.Pos.Z, len(c.Sec)-2, w.Dim.Sections)
 	}
@@ -133,7 +145,7 @@ func (w *World) Add(c *Column) error {
 		c.LightValid = false
 	}
 	c.changes.joined = true
-	w.touched.add(c)
+	c.list()
 	w.BlockTicks.attach(c)
 	w.FluidTicks.attach(c)
 	return nil
@@ -142,25 +154,23 @@ func (w *World) Add(c *Column) error {
 // Remove takes a chunk out of the world and frees it. Keep its Image before if it has to be saved.
 func (w *World) Remove(p geom.ChunkPos) bool {
 	key := tableKey(p)
-	mask := uint64(len(w.table) - 1)
-	hole := key * 0x9E3779B97F4A7C15 >> w.shift & mask
-	for ; w.table[hole].key != key; hole = (hole + 1) & mask {
-		if w.table[hole].col == nil {
-			return false
-		}
-	}
-	c := w.table[hole].col
+	c := w.lookup(key).col
 	if c == nil {
 		return false
 	}
-	for i := (hole + 1) & mask; w.table[i].col != nil; i = (i + 1) & mask {
-		home := w.table[i].key * 0x9E3779B97F4A7C15 >> w.shift & mask
+	mask := uint64(len(w.table) - 1)
+	hole := key * hashFactor >> w.shift
+	for w.table[hole].key != key {
+		hole = (hole + 1) & mask
+	}
+	for i := (hole + 1) & mask; w.table[i].key != freeKey; i = (i + 1) & mask {
+		home := w.table[i].key * hashFactor >> w.shift
 		if (i-home)&mask >= (i-hole)&mask {
 			w.table[hole] = w.table[i]
 			hole = i
 		}
 	}
-	w.table[hole] = entry{}
+	w.table[hole] = entry{key: freeKey}
 
 	last := len(w.list) - 1
 	moved := w.list[last]

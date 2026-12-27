@@ -47,11 +47,15 @@ type touched struct {
 	spare []*marks
 }
 
-func (t *touched) add(c *Column) {
+func (c *Column) list() {
+	w := c.changes.world
+	if w == nil {
+		return
+	}
 	c.changes.listed = true
-	t.mu.Lock()
-	t.cols = append(t.cols, c)
-	t.mu.Unlock()
+	w.touched.mu.Lock()
+	w.touched.cols = append(w.touched.cols, c)
+	w.touched.mu.Unlock()
 }
 
 func (t *touched) take() *marks {
@@ -90,8 +94,8 @@ func (t *touched) remove(c *Column) {
 func (c *Column) touch() {
 	c.Rev++
 	c.Dirty = true
-	if ch := &c.changes; ch.world != nil && !ch.listed {
-		ch.world.touched.add(c)
+	if !c.changes.listed {
+		c.list()
 	}
 }
 

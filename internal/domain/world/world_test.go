@@ -201,6 +201,10 @@ func TestAddRejectsForeignColumns(t *testing.T) {
 			t.Errorf("added a column with %d sections", len(c.Sec))
 		}
 	}
+	far := geom.ChunkPos{X: -1 << 31}
+	if w.Add(w.Dim.NewColumn(far)) == nil || w.Column(far) != nil || w.Remove(far) || w.Remove(geom.ChunkPos{}) {
+		t.Error("the position that marks free entries is usable")
+	}
 	c := addColumn(t, w, 0, 0)
 	if c.Fill(3, new([Volume]uint16)) == nil {
 		t.Error("filled a section of a loaded chunk")

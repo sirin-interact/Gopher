@@ -48,6 +48,9 @@ func (c *Column) HeightWords(kind uint8) []uint64 {
 // raiseOrLower follows one block change in the maps whose bit differs between the traits of the old and new state.
 func (c *Column) raiseOrLower(x, rel, z int32, differ, now uint8) {
 	l, i := c.Dim.mem.heights, flat(x, z)
+	if rel+1 < min(l.get(&c.Heights[OceanFloor], i), l.get(&c.Heights[MotionBlockingNoLeaves], i)) {
+		return // the other two maps are never lower
+	}
 	for ; differ != 0; differ &= differ - 1 {
 		kind := bits.TrailingZeros8(differ)
 		m := &c.Heights[kind]
