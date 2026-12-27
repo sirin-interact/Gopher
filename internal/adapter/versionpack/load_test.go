@@ -66,7 +66,12 @@ func TestLoadSmallPack(t *testing.T) {
 	equal(t, "cow", d.Entities[0], registry.EntityType{
 		Key: "minecraft:cow", Class: "Cow", Width: 0.9, Height: 1.4, Eye: 1.3, TrackRange: 10, Interval: 3, Summon: true,
 		Fields: []registry.MetaField{{Class: "Entity", Name: "FLAGS", Default: []byte{0}}}, Attributes: map[registry.ID]float64{0: 10}, Immune: []registry.ID{},
-		Poses: []registry.Pose{{ID: 0, Baby: true, Width: 0.45, Height: 0.7, Eye: 0.665}, {ID: 1, Width: 0.2, Height: 0.2, Eye: 0.2}},
+		Poses:   []registry.Pose{{ID: 0, Baby: true, Width: 0.45, Height: 0.7, Eye: 0.665}, {ID: 1, Width: 0.2, Height: 0.2, Eye: 0.2}},
+		Classes: []string{"Cow"}, Loot: "minecraft:entities/cow", Seats: []geom.Vec3{{Y: 1.4}}, Placement: "on_ground", Leaves: true, SpawnsFar: true, Peaceful: true,
+	})
+	equal(t, "grip", d.Entities[1].Grip, geom.Vec3{Y: 0.6, Z: 0.1})
+	equal(t, "categories", d.Categories, []registry.Category{
+		{Name: "creature", Cap: 10, Friendly: true, Persistent: true, Vanish: 128, Stay: 32}, {Name: "misc", Cap: -1, Friendly: true, Persistent: true, Vanish: 64, Stay: 32},
 	})
 	equal(t, "attributes", d.Attributes, []registry.Attribute{{Default: 20, Min: 1, Max: 1024, Synced: true}})
 	equal(t, "immune", d.Entities[1].Immune, []registry.ID{1, 3})
