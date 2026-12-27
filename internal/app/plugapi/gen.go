@@ -891,6 +891,7 @@ type Core interface {
 	ServerStop() error                                                                                                         // op 342, free, oneway
 	ServerList(name string) ([]ListEntry, error)                                                                               // op 343, sync
 	PlayerRespawn(p int32) error                                                                                               // op 344, main
+	ViewOpenBlock(p int32, menu int32, at Loc) (int32, error)                                                                  // op 345, main
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.
@@ -1135,3 +1136,6 @@ func (Unsupported) ServerOp([16]byte, bool) error                         { retu
 func (Unsupported) ServerStop() error                                     { return ErrUnsupported }
 func (Unsupported) ServerList(string) (ret []ListEntry, err error)        { return ret, ErrUnsupported }
 func (Unsupported) PlayerRespawn(int32) error                             { return ErrUnsupported }
+func (Unsupported) ViewOpenBlock(int32, int32, Loc) (ret int32, err error) {
+	return ret, ErrUnsupported
+}

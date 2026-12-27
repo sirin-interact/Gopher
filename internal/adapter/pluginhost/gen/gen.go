@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x5bb22d30948191db
+const Schema uint64 = 0x320b9349645632f7
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -400,7 +400,7 @@ func readListEntry(args *msg.Reader) (v plugapi.ListEntry) {
 	return v
 }
 
-var ops = [345]Op{
+var ops = [346]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -537,6 +537,7 @@ var ops = [345]Op{
 	342: {Name: "server.stop", Thread: Free, Oneway: true, run: opServerStop},
 	343: {Name: "server.list", Thread: Sync, Oneway: false, run: opServerList},
 	344: {Name: "player.respawn", Thread: Main, Oneway: false, run: opPlayerRespawn},
+	345: {Name: "view.openBlock", Thread: Main, Oneway: false, run: opViewOpenBlock},
 }
 
 func opServerOnline(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
@@ -2179,6 +2180,20 @@ func opPlayerRespawn(core plugapi.Core, args *msg.Reader, res *msg.Writer) error
 	err := core.PlayerRespawn(p)
 	res.Reset()
 	return err
+}
+
+func opViewOpenBlock(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, menu, at := args.I32(), args.I32(), readLoc(args)
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ViewOpenBlock(p, menu, at)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.I32(ret)
+	return nil
 }
 
 const (

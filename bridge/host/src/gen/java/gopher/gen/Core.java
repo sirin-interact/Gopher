@@ -1539,4 +1539,16 @@ public final class Core {
         req.i32(p);
         port.call(344);
     }
+
+    /** Op 345, main. */
+    public int viewOpenBlock(int p, int menu, Loc at) {
+        Stack.check(345);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(p);
+        req.i32(menu);
+        Loc.write(req, at);
+        In ans = port.call(345);
+        return ans.i32();
+    }
 }

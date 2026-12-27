@@ -3,7 +3,7 @@
 package gopher.gen;
 
 /** An op that the core refused. */
-public final class OpException extends RuntimeException {
+public final class OpException extends IllegalStateException {
     private static final long serialVersionUID = 1L;
 
     public final Err code;
