@@ -36,14 +36,11 @@ func TestWalk(t *testing.T) {
 	if took, least := time.Since(start), 1200*time.Millisecond; took < least {
 		t.Errorf("walked 6.4 blocks in %v", took)
 	}
-	for deadline := time.Now().Add(patience); ; time.Sleep(10 * time.Millisecond) {
+	if !eventually(func() bool {
 		seen := watcher.Entities()
-		if len(seen) == 1 && seen[0].Type == "minecraft:player" && math.Hypot(seen[0].Pos.X-at.X, seen[0].Pos.Z-at.Z) < 0.01 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the other bot sees %v, not a player at %v", seen, at)
-		}
+		return len(seen) == 1 && seen[0].Type == "minecraft:player" && math.Hypot(seen[0].Pos.X-at.X, seen[0].Pos.Z-at.Z) < 0.01
+	}) {
+		t.Errorf("the other bot sees %v, not a player at %v", watcher.Entities(), at)
 	}
 }
 
@@ -296,10 +293,8 @@ func TestReconfigure(t *testing.T) {
 		if err := b.Command("again"); err != nil {
 			t.Fatal(err)
 		}
-		for deadline := time.Now().Add(patience); b.Stats().Spawns < i+2 && b.Err() == nil; time.Sleep(10 * time.Millisecond) {
-			if time.Now().After(deadline) {
-				t.Fatal("the bot did not come back")
-			}
+		if !eventually(func() bool { return b.Stats().Spawns == i+2 }) {
+			t.Fatalf("the bot did not come back: %v", b.Err())
 		}
 		if err := b.WalkTo(soon(t), 2, 2); err != nil {
 			t.Fatal(err)

@@ -116,10 +116,20 @@ func TestJoinOffline(t *testing.T) {
 		if at := b.Position(); at != (geom.Vec3{X: 0.5, Y: mini.Ground, Z: 0.5}) {
 			t.Errorf("threshold %d: stands at %v", threshold, at)
 		}
-		if n := b.Stats().Chunks; n != (2*mini.View+1)*(2*mini.View+1) {
-			t.Errorf("threshold %d: %d chunks", threshold, n)
+		const all = (2*mini.View + 1) * (2*mini.View + 1)
+		if !eventually(func() bool { return b.Stats().Chunks == all }) {
+			t.Errorf("threshold %d: %d of %d chunks, %v", threshold, b.Stats().Chunks, all, b.Err())
 		}
 	}
+}
+
+func eventually(ready func() bool) bool {
+	for deadline := time.Now().Add(patience); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if ready() {
+			return true
+		}
+	}
+	return false
 }
 
 // recorder keeps the names of the packets that a bot sends.
