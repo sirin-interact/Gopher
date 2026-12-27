@@ -1,0 +1,290 @@
+package bind
+
+import (
+	"maps"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
+	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/blocks"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/port/fake"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block/blocktest"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/entity/entitytest"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/offheap"
+	"github.com/sirin-interact/gopher/internal/platform/work"
+)
+
+// version joins the blocks and the beings of the versions other tests use.
+func version() *registry.Data {
+	d, e := blocktest.New(), entitytest.New()
+	falling, primed := d.Entities[d.ID("minecraft:entity_type", "minecraft:falling_block")], d.Entities[d.ID("minecraft:entity_type", "minecraft:tnt")]
+	for name, r := range e.Reg {
+		if d.Reg[name] == nil || name == "minecraft:entity_type" {
+			d.Reg[name] = r
+		}
+	}
+	for name, tags := range e.Tags {
+		if name != "minecraft:block" && name != "minecraft:fluid" {
+			d.Tags[name] = tags
+		}
+	}
+	d.Entities, d.Attributes, d.EntityEvents = e.Entities, e.Attributes, e.EntityEvents
+	maps.Copy(d.Enums, e.Enums)
+	kinds := d.Reg["minecraft:entity_type"]
+	for _, more := range []registry.EntityType{falling, primed} {
+		if kinds.ID(more.Key) == registry.None {
+			kinds.ByKey[more.Key] = registry.ID(len(kinds.Keys))
+			kinds.Keys = append(kinds.Keys, more.Key)
+			d.Entities = append(d.Entities, more)
+		}
+	}
+	return d
+}
+
+type rules map[key.Key]int32
+
+func (r rules) Rule(_ *tick.Level, name key.Key) int32 { return r[name] }
+func (rules) Difficulty(*tick.Level) uint8             { return 2 }
+
+type sky struct{}
+
+func (sky) Raining(*tick.Level) bool    { return false }
+func (sky) Thundering(*tick.Level) bool { return false }
+func (sky) DayTime(*tick.Level) int64   { return 6000 }
+func (sky) Darkness(*tick.Level) uint8  { return 0 }
+
+type stacks struct{}
+
+func (stacks) StackSize(item.Stack) int32               { return 64 }
+func (stacks) Encode(s item.Stack) *nbt.Compound        { return nbt.NewCompound().Put("count", s.Count) }
+func (stacks) Decode(*nbt.Compound) (item.Stack, error) { return item.Stack{Item: 1, Count: 1}, nil }
+func (stacks) Tool(item.Stack) blocks.Tool              { return blocks.Tool{} }
+func (stacks) Wear(s item.Stack, _ int32) item.Stack    { return s }
+func (stacks) Bottled() item.Stack                      { return item.Stack{} }
+func (stacks) IsWater(item.Stack) bool                  { return false }
+func (stacks) Imprint(item.Stack, *world.BlockEntity)   {}
+func (stacks) Washed(s item.Stack) (item.Stack, bool)   { return s, false }
+
+type hall struct{ heard []out.Message }
+
+func (h *hall) Watchers(*entity.Entity, out.Message)                                     {}
+func (h *hall) Near(*tick.Level, geom.Vec3, float64, *entity.Entity, out.Message)        {}
+func (h *hall) Everyone(out.Message)                                                     {}
+func (h *hall) Nearby(_ *tick.Level, _ geom.Vec3, _ float64, _ entity.ID, m out.Message) {}
+func (h *hall) Chunk(*tick.Level, geom.ChunkPos, out.Message)                            {}
+func (h *hall) Send(m out.Message)                                                       { h.heard = append(h.heard, m) }
+
+type pockets struct{ slots [41]item.Stack }
+
+func (p *pockets) Get(i int) item.Stack    { return p.slots[i] }
+func (p *pockets) Set(i int, s item.Stack) { p.slots[i] = s }
+func (p *pockets) Give(s item.Stack, _ int) item.Stack {
+	for i := range p.slots {
+		if p.slots[i].Count == 0 {
+			p.slots[i] = s
+			return item.Stack{}
+		}
+	}
+	return s
+}
+func (*pockets) Read(*nbt.List)   {}
+func (*pockets) Write() *nbt.List { return &nbt.List{} }
+
+type windows struct{ opened []blocks.Window }
+
+func (w *windows) Open(_ *entities.Player, _ blocks.Place, x blocks.Window) {
+	w.opened = append(w.opened, x)
+}
+func (*windows) Sleep(*entities.Player, geom.BlockPos) {}
+
+type nothing struct{ portals int }
+
+func (*nothing) Hatch(*tick.Level, key.Key, geom.Vec3)   {}
+func (n *nothing) InPortal(*entity.Entity, blocks.Place) { n.portals++ }
+func (*nothing) Dispense(_ blocks.Place, _ geom.Face, _ string, s item.Stack, _ *registry.Dispense) (item.Stack, bool) {
+	return s, false
+}
+
+type quietLog struct{ t testing.TB }
+
+func (quietLog) Warnf(string, ...any)                {}
+func (l quietLog) Errorf(format string, args ...any) { l.t.Errorf(format, args...) }
+
+type game struct {
+	t       *testing.T
+	d       *registry.Data
+	blocks  *blocks.Blocks
+	ents    *entities.Entities
+	hands   *Hands
+	level   *tick.Level
+	world   *world.World
+	bus     *fake.Plugins
+	hall    *hall
+	windows *windows
+}
+
+func newGame(t *testing.T, d *registry.Data) *game {
+	g := &game{t: t, d: d, bus: &fake.Plugins{}, hall: &hall{}, windows: &windows{}}
+	r := rules{"minecraft:block_drops": 1, "minecraft:entity_drops": 1, "minecraft:tnt_explodes": 1, "minecraft:fall_damage": 1}
+	var err error
+	if g.ents, err = entities.New(entities.Env{Data: d, Items: stacks{}, Rules: r, Audience: g.hall, Merge: 0.5}); err != nil {
+		t.Fatal(err)
+	}
+	beings := NewBeings(d, g.ents, &nothing{}, 1)
+	g.hands = NewHands(d, beings, g.windows)
+	g.blocks, err = blocks.New(blocks.Env{
+		Data: d, Items: stacks{}, Rules: r, Sky: sky{}, Audience: g.hall, Beings: beings, Listener: Events{Bus: g.bus}, Log: quietLog{t}, Chained: 10000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	states, err := world.NewStates(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	arena, err := offheap.New[world.Class, world.Ref](16<<20, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { arena.Close() })
+	dim := &world.Dimension{Key: "minecraft:overworld", MinY: 0, Sections: 4, SkyLight: true}
+	if err := dim.Bind(arena, states); err != nil {
+		t.Fatal(err)
+	}
+	g.world = world.New(dim)
+	stone, _ := d.ParseState("stone")
+	for x := int32(-2); x < 2; x++ {
+		for z := int32(-2); z < 2; z++ {
+			c := dim.NewColumn(geom.ChunkPos{X: x, Z: z})
+			c.Status = world.Full
+			for i := range int32(256) {
+				c.Set(i&15, 0, i>>4, stone)
+			}
+			if err := g.world.Add(c); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	g.level = &tick.Level{Dim: dim, Blocks: g.world}
+	pool := work.NewPool(1)
+	t.Cleanup(pool.Close)
+	g.ents.AddLevel(g.level)
+	g.blocks.AddLevel(g.level, g.world)
+	return g
+}
+
+func (g *game) state(text string) registry.State {
+	s, err := g.d.ParseState(text)
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	return s
+}
+
+func (g *game) name(p geom.BlockPos) string {
+	s, _ := g.world.Get(p)
+	return string(g.d.BlockOf(s).Key)
+}
+
+func (g *game) join(at geom.Vec3) *entities.Player {
+	p := g.ents.NewPlayer(entity.UUID{1}, "Digger", &pockets{}, entities.Survival)
+	p.Client = g.hall
+	g.ents.Join(p, entities.Place{Level: g.level, Pos: at})
+	return p
+}
+
+func eachVersion(t *testing.T, f func(*testing.T, *registry.Data)) {
+	t.Run("test", func(t *testing.T) { f(t, version()) })
+	dir := os.Getenv("GOPHER_PACK_DIR")
+	if dir == "" {
+		return
+	}
+	for _, v := range []string{"1.21.11", "26.1.2", "26.2", "26.3", "26.4.1"} {
+		t.Run(v, func(t *testing.T) {
+			path := filepath.Join(dir, v)
+			d, err := versionpack.Load(versionpack.Options{Pack: path + ".gvp", Bundle: path + ".gvpd"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f(t, d)
+		})
+	}
+}
+
+func TestPlayerPlacesDigsAndIsBlownAway(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		g := newGame(t, d)
+		p := g.join(geom.Vec3{X: 0.5, Y: 1, Z: 0.5})
+		me := g.hands.Of(p)
+		me.SetHeld(false, item.Stack{Item: d.ID("minecraft:item", "minecraft:dirt"), Count: 2})
+		at := geom.BlockPos{X: 0, Y: 1, Z: 2}
+		var placed, broken int
+		g.bus.On(event.KindBlockPlace, func(e event.Event) { placed++ })
+		g.bus.On(event.KindBlockBreak, func(e event.Event) {
+			broken++
+			e.(*event.BlockBreak).Cancelled = broken == 1
+		})
+		g.blocks.UseOn(me, &in.UseOn{Pos: geom.BlockPos{Z: 2}, Face: geom.Up, Cursor: [3]float32{0.5, 1, 0.5}})
+		if g.name(at) != "minecraft:dirt" || me.Held(false).Count != 1 || placed != 1 {
+			t.Fatalf("%s was placed, %d left, %d events", g.name(at), me.Held(false).Count, placed)
+		}
+		if v := g.blocks.Speed(me, g.state("dirt")); v <= 0 || v >= 1 {
+			t.Errorf("the speed on dirt is %v", v)
+		}
+		p.Mode = entities.Creative
+		g.blocks.Dig(me, &in.Dig{Pos: at, Face: geom.Up})
+		if g.name(at) != "minecraft:dirt" {
+			t.Error("a forbidden break happens")
+		}
+		g.blocks.Dig(me, &in.Dig{Pos: at, Face: geom.Up})
+		if g.name(at) != "minecraft:air" || broken != 2 {
+			t.Errorf("%s is left after %d events", g.name(at), broken)
+		}
+		p.Mode = entities.Survival
+		g.hall.heard = nil
+		g.blocks.Explode(g.level, blocks.Explosion{At: geom.Vec3{X: 2, Y: 1.5, Z: 0.5}, Power: 2, Spares: true})
+		pushed := false
+		for _, m := range g.hall.heard {
+			if x, ok := m.(*out.Explosion); ok {
+				pushed = x.Radius == 2
+			}
+		}
+		hurts := d.ID("minecraft:damage_type", "minecraft:explosion") != registry.None
+		if !pushed || hurts && p.Health >= 20 {
+			t.Errorf("explosion seen: %t, health %v", pushed, p.Health)
+		}
+	})
+}
+
+func TestFallingBlockIsSavedAndLoaded(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		g := newGame(t, d)
+		sand := g.state("sand")
+		f := &blocks.Falling{State: sand, Ticks: 7, Hurts: 2, Most: 40}
+		saved := nbt.NewCompound()
+		f.Save(g.blocks.Table(), saved)
+		e := g.hands.Beings.Spawn(g.level, d.ID("minecraft:entity_type", "minecraft:falling_block"), geom.Vec3{X: 0.5, Y: 20, Z: 0.5}, geom.Vec3{}, nil)
+		if e == nil {
+			t.Fatal("no entity")
+		}
+		e.Extra = saved
+		g.blocks.Track(g.level, e)
+		got, ok := e.Logic.(*blocks.Falling)
+		if !ok || got.State != sand || got.Ticks != 7 || got.Hurts != 2 || got.NoItem {
+			t.Errorf("loaded %+v", e.Logic)
+		}
+	})
+}

@@ -44,7 +44,11 @@ func tickDispenser(l *level, p pos, s state) {
 		l.happen(p, "SOUND_DISPENSER_FAIL", 0, 0)
 		return
 	}
-	d.Inventory.Set(slot, l.dispense(p, s, d, d.Inventory.Get(slot)))
+	st, how := d.Inventory.Get(slot), &onlyDrops
+	if int(st.Item) < len(l.b.data.Dispense) {
+		how = &l.b.data.Dispense[st.Item]
+	}
+	d.Inventory.Set(slot, l.dispense(p, s, d, st, how))
 	l.touched(p)
 }
 
@@ -67,24 +71,27 @@ func tickDropper(l *level, p pos, s state) {
 		}
 		return
 	}
-	d.Inventory.Set(slot, l.dropFrom(p, s, d.Inventory.Get(slot)))
+	d.Inventory.Set(slot, l.dispense(p, s, d, d.Inventory.Get(slot), &onlyDrops))
 	l.touched(p)
 }
 
+var onlyDrops = registry.Dispense{Kinds: []string{"drop_item"}}
+
 // dispense uses one item the way the version says and returns what is left in the slot.
-func (l *level) dispense(p pos, s state, d *Storage, st item.Stack) item.Stack {
-	info := registry.Dispense{Kinds: []string{"drop_item"}}
-	if int(st.Item) < len(l.b.data.Dispense) {
-		info = l.b.data.Dispense[st.Item]
-	}
-	used := &dispensing{l: l, at: p, state: s, way: l.b.table.Facing(s), rest: d.Inventory, stack: st, info: &info}
-	speed := geom.Vec3{}
+func (l *level) dispense(p pos, s state, d *Storage, st item.Stack, how *registry.Dispense) item.Stack {
 	single := st
 	single.Count = 1
-	if !l.b.env.Listener.Dispensing(l.place(p, s), &single, &speed) || l.get(p) != s {
+	used := &dispensing{l: l, at: p, state: s, way: l.b.table.Facing(s), rest: d.Inventory, stack: st, info: how}
+	used.speed = used.throwSpeed()
+	given := single
+	if !l.b.env.Listener.Dispensing(l.place(p, s), &given, &used.speed) || l.get(p) != s {
 		return st
 	}
-	for _, kind := range info.Kinds {
+	replaced := !l.b.env.Goods.Same(given, single)
+	if replaced {
+		used.stack = given
+	}
+	for _, kind := range how.Kinds {
 		do, ok := dispensers[kind]
 		if !ok {
 			do = (*dispensing).byBeing
@@ -94,7 +101,16 @@ func (l *level) dispense(p pos, s state, d *Storage, st item.Stack) item.Stack {
 			break
 		}
 	}
-	return used.stack
+	if !replaced {
+		return used.stack
+	}
+	if !empty(used.stack) {
+		return st
+	}
+	if st.Count--; st.Count <= 0 {
+		return item.Stack{}
+	}
+	return st
 }
 
 // dispensing is one use of a dispenser.
@@ -107,6 +123,7 @@ type dispensing struct {
 	rest  Inventory
 	stack item.Stack
 	info  *registry.Dispense
+	speed geom.Vec3 // of what is thrown
 }
 
 func (d *dispensing) front() pos { return block.Next(d.at, d.way) }
@@ -118,7 +135,7 @@ func (d *dispensing) spend(left item.Stack) {
 		return
 	}
 	if !empty(left) && !d.l.insert(allPorts(nil, d.rest), left) {
-		d.l.throwFrom(d.at, d.way, left)
+		d.throw(left)
 	}
 }
 
@@ -157,34 +174,32 @@ func (d *dispensing) byBeing() bool {
 }
 
 func (d *dispensing) drop() bool {
-	d.stack = d.l.dropFrom(d.at, d.state, d.stack)
+	single := d.stack
+	single.Count = 1
+	d.throw(single)
+	d.sound(true)
+	if d.stack.Count--; d.stack.Count <= 0 {
+		d.stack = item.Stack{}
+	}
 	return true
 }
 
-func (l *level) dropFrom(p pos, s state, st item.Stack) item.Stack {
-	single := st
-	single.Count = 1
-	l.throwFrom(p, l.b.table.Facing(s), single)
-	l.happen(p, "SOUND_DISPENSER_DISPENSE", 0, 0)
-	l.happen(p, "PARTICLES_SHOOT_SMOKE", int32(l.b.table.Facing(s)), 0)
-	if st.Count--; st.Count <= 0 {
-		return item.Stack{}
-	}
-	return st
+func (d *dispensing) throwSpeed() geom.Vec3 {
+	to, r := block.Toward(d.way), d.l.b.rand
+	force := r.Float64()*0.1 + 0.2
+	spread := func(v float64) float64 { return v + (r.Float64()-r.Float64())*0.0172275*6 }
+	return geom.Vec3{X: spread(to.X * force), Y: spread(0.2), Z: spread(to.Z * force)}
 }
 
-func (l *level) throwFrom(p pos, way face, s item.Stack) {
-	to, at := block.Toward(way), block.Middle(p)
+func (d *dispensing) throw(s item.Stack) {
+	to, at := block.Toward(d.way), block.Middle(d.at)
 	at = geom.Vec3{X: at.X + 0.7*to.X, Y: at.Y + 0.7*to.Y, Z: at.Z + 0.7*to.Z}
-	if block.Horizontal(way) {
+	if block.Horizontal(d.way) {
 		at.Y -= 0.15625
 	} else {
 		at.Y -= 0.125
 	}
-	r := l.b.rand
-	force := r.Float64()*0.1 + 0.2
-	spread := func(v float64) float64 { return v + (r.Float64()-r.Float64())*0.0172275*6 }
-	l.b.env.Beings.Throw(l.Level, at, geom.Vec3{X: spread(to.X * force), Y: spread(0.2), Z: spread(to.Z * force)}, s)
+	d.l.b.env.Beings.Throw(d.l.Level, at, d.speed, s)
 }
 
 func (d *dispensing) emptyBucket() bool {

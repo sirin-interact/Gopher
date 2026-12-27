@@ -377,8 +377,12 @@ func (g *growth) mushroom() bool {
 					continue
 				}
 				s := g.leaf[0]
-				for side, out := range map[geom.Face]bool{geom.West: x == -width || x == 1-width && az == width, geom.East: x == width || x == width-1 && az == width, geom.North: z == -width || z == 1-width && ax == width, geom.South: z == width || z == width-1 && ax == width, geom.Up: y >= height-1, geom.Down: false} {
-					s = g.table.Put(s, block.SideProperty(side), out)
+				outside := [6]bool{
+					geom.Up: y >= height-1, geom.West: x == -width || x == 1-width && az == width, geom.East: x == width || x == width-1 && az == width,
+					geom.North: z == -width || z == 1-width && ax == width, geom.South: z == width || z == width-1 && ax == width,
+				}
+				for side := geom.Down; side <= geom.East; side++ {
+					s = g.table.Put(s, block.SideProperty(side), outside[side])
 				}
 				g.put(block.Add(g.at, x, y, z), s)
 			}
