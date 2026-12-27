@@ -9,6 +9,7 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.StandardSocketOptions;
 import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
 import java.util.function.Consumer;
@@ -128,9 +129,13 @@ final class FakeCore implements AutoCloseable {
     static Doorbell[] pair() throws IOException {
         try (ServerSocketChannel server = ServerSocketChannel.open()
                 .bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0))) {
-            SocketChannel client = SocketChannel.open(server.getLocalAddress());
-            return new Doorbell[] {new Doorbell(client), new Doorbell(server.accept())};
+            return new Doorbell[] {doorbell(SocketChannel.open(server.getLocalAddress())), doorbell(server.accept())};
         }
+    }
+
+    /** Without this option Linux holds single bytes back until the other side has acknowledged the last ones. */
+    static Doorbell doorbell(SocketChannel socket) throws IOException {
+        return new Doorbell(socket.setOption(StandardSocketOptions.TCP_NODELAY, true));
     }
 
     /** Sends a call or an event and serves the ops the host makes until it answers. */

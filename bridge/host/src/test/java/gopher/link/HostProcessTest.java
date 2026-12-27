@@ -81,7 +81,7 @@ class HostProcessTest {
             socket.read(greeting);
         }
         assertEquals(channel, greeting.get(16));
-        return new Doorbell(socket);
+        return FakeCore.doorbell(socket);
     }
 
     @AfterEach
