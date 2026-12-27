@@ -3,10 +3,14 @@ package rcon
 import (
 	"context"
 	"encoding/binary"
+	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -144,4 +148,104 @@ func FuzzRead(f *testing.F) {
 			t.Fatalf("a body of %d bytes", len(body))
 		}
 	})
+}
+
+func TestGuessersDoNotLockOthersOut(t *testing.T) {
+	dial, _ := serve(t, func(_ context.Context, command string) string { return command })
+	known := dial()
+	known.send(1, kindLogin, "a secret")
+	known.expect(1, kindCommand, "")
+	for range 2 * maxClients {
+		dial() // says nothing
+	}
+	known.send(2, kindCommand, "list")
+	known.expect(2, kindOutput, "list")
+	d := door{guests: map[netip.Prefix]int{}}
+	guesser, other := netip.MustParseAddr("2001:db8::1"), netip.MustParseAddr("2001:db8:0:1::1")
+	entered := 0
+	for d.enter(guesser) {
+		entered++
+		guesser = guesser.Next()
+	}
+	if entered != maxGuests || !d.enter(other) {
+		t.Errorf("%d connections of one network, then another one is refused", entered)
+	}
+	d.leave(guesser)
+	if !d.enter(guesser) || d.enter(guesser) {
+		t.Error("a free place is not given again")
+	}
+}
+
+func TestClientsMayLogInAgain(t *testing.T) {
+	dial, _ := serve(t, func(_ context.Context, command string) string { return command })
+	c := dial()
+	for id := range int32(3) {
+		c.send(id, kindLogin, "a secret")
+		c.expect(id, kindCommand, "")
+		c.send(id, kindCommand, "say \xff")
+		c.expect(id, kindOutput, "say \ufffd")
+	}
+	c.send(4, kindLogin, "another")
+	c.expect(refused, kindCommand, "")
+	c.expectEnd()
+}
+
+// failing is a listener that has no file descriptor left for a while.
+type failing struct {
+	net.Listener
+	times int
+}
+
+func (f *failing) Accept() (net.Conn, error) {
+	if f.times > 0 {
+		f.times--
+		return nil, &net.OpError{Op: "accept", Err: syscall.EMFILE}
+	}
+	return f.Listener.Accept()
+}
+
+func TestTroubleWithAcceptPasses(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	var warnings atomic.Int32
+	s := Server{Password: "x", Execute: func(context.Context, string) string { return "" }, Warnf: func(string, ...any) { warnings.Add(1) }}
+	go func() { done <- s.Serve(ctx, &failing{listener, 2}) }()
+	conn, err := net.Dial("tcp", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	c := client{t, conn}
+	c.send(1, kindLogin, "x")
+	c.expect(1, kindCommand, "")
+	if warnings.Load() != 1 {
+		t.Errorf("%d warnings", warnings.Load())
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+}
+
+func TestWrongPasswordsAreReportedWithoutThem(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := make(chan string, 1)
+	s := Server{Password: "the secret", Warnf: func(format string, args ...any) { lines <- fmt.Sprintf(format, args...) }}
+	go func() { _ = s.Serve(t.Context(), listener) }()
+	conn, err := net.Dial("tcp", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	client{t, conn}.send(1, kindLogin, "a guess")
+	if line := <-lines; !strings.Contains(line, "127.0.0.1") || strings.Contains(line, "guess") || strings.Contains(line, "secret") {
+		t.Errorf("got %q", line)
+	}
 }
