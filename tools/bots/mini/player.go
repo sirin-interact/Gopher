@@ -117,7 +117,7 @@ func (p *Player) join() error {
 	p.Send(&out.Abilities{Flags: abilities, Fly: 0.05, Walk: 0.1})
 	p.Send(&out.HeldSlot{})
 	p.Send(&out.Position{ID: teleportID, Pos: p.Pos})
-	p.Send(&out.Time{Game: 1, Clocks: []out.Clock{{Ticks: 6000, Rate: 1}}})
+	p.Send(&out.Time{Game: 1, Clocks: []out.Clock{{ID: d.ID("minecraft:world_clock", overworld), Ticks: 6000, Rate: 1}}})
 	p.Send(&out.Event{Code: chunksFollow})
 	p.Send(&out.Center{})
 	s.players[p.entity] = p
