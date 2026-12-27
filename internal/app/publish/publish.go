@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
@@ -62,6 +63,7 @@ type Publisher struct {
 	now      uint64
 	workers  []worker
 	levels   []*level // by tick.Level.Index
+	byDim    map[key.Key]*level
 	viewers  []*Viewer
 	bodies   map[entity.ID]*Viewer
 	orders   [maxView + 1][]geom.ChunkPos
@@ -87,7 +89,7 @@ const ticksPerSecond = 20
 func New(o Options) *Publisher {
 	p := &Publisher{
 		data: o.Data, codec: o.Codec, framer: o.Framer, network: o.Network, looks: o.Looks, chunks: o.Chunks, reachOf: o.Reach, log: o.Log,
-		sendRate: math.MaxFloat32, workers: make([]worker, max(1, o.Workers)), bodies: map[entity.ID]*Viewer{},
+		sendRate: math.MaxFloat32, workers: make([]worker, max(1, o.Workers)), bodies: map[entity.ID]*Viewer{}, byDim: map[key.Key]*level{},
 	}
 	if o.SendRate > 0 {
 		p.sendRate = o.SendRate / ticksPerSecond
@@ -261,6 +263,7 @@ func (p *Publisher) levelOf(l *tick.Level) *level {
 	}
 	if p.levels[l.Index] == nil {
 		p.levels[l.Index] = newLevel(l)
+		p.byDim[l.Dim.Key] = p.levels[l.Index]
 	}
 	return p.levels[l.Index]
 }
@@ -350,12 +353,13 @@ func (p *Publisher) Frame(m out.Message) *buf.Frame {
 }
 
 // Entity sends m with the next publish to everyone who sees e, and to the player whose body e is if self is set.
-func (p *Publisher) Entity(l *tick.Level, e *entity.Entity, m out.Message, self bool) {
-	lv := p.levelOf(l)
-	t := lv.entities[e.ID]
-	if t == nil && lv.cells[chunkOf(e.Body.Pos)] != nil {
-		if t = lv.track(p, e); t != nil {
-			lv.early = append(lv.early, t)
+func (p *Publisher) Entity(e *entity.Entity, m out.Message, self bool) {
+	var t *tracked
+	if l := p.byDim[e.Dim]; l != nil {
+		if t = l.entities[e.ID]; t == nil && l.cells[chunkOf(e.Body.Pos)] != nil {
+			if t = l.track(p, e); t != nil {
+				l.early = append(l.early, t)
+			}
 		}
 	}
 	w := &p.workers[0]
@@ -370,9 +374,11 @@ func (p *Publisher) Entity(l *tick.Level, e *entity.Entity, m out.Message, self 
 }
 
 // Push sends the position and speed of e with the next publish, instead of at the usual interval of its type.
-func (p *Publisher) Push(l *tick.Level, e *entity.Entity) {
-	if t := p.levelOf(l).entities[e.ID]; t != nil {
-		t.motion.urgent = true
+func (p *Publisher) Push(e *entity.Entity) {
+	if l := p.byDim[e.Dim]; l != nil {
+		if t := l.entities[e.ID]; t != nil {
+			t.motion.urgent = true
+		}
 	}
 }
 

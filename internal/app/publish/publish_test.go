@@ -287,14 +287,14 @@ func TestEverybodySeesWhatTheyShould(t *testing.T) {
 					e := r.spawn(l, registry.ID(r.rand.IntN(4)), coordinate(), coordinate())
 					mobs = append(mobs, mob{e, l})
 					if r.rand.IntN(3) == 0 {
-						r.Entity(l, e, &out.EntityStatus{ID: int32(e.ID), Code: 9}, false)
+						r.Entity(e, &out.EntityStatus{ID: int32(e.ID), Code: 9}, false)
 						e.Body.Pos.X += 40
 						l.Ents.Moved(e)
 					}
 				case action < 28 && len(mobs) > 0:
 					i := r.rand.IntN(len(mobs))
 					m := mobs[i]
-					r.Entity(m.level, m.Entity, &out.EntityStatus{ID: int32(m.ID), Code: 3}, true)
+					r.Entity(m.Entity, &out.EntityStatus{ID: int32(m.ID), Code: 3}, true)
 					m.level.Ents.Remove(m.ID, entity.Killed)
 					mobs = slices.Delete(mobs, i, i+1)
 				case len(r.clients) == 0:
@@ -320,7 +320,7 @@ func TestEverybodySeesWhatTheyShould(t *testing.T) {
 					c.reset()
 					c.level.Ents.Remove(c.body.ID, entity.ChangedWorld)
 					c.level = level()
-					c.body.Removed = entity.Alive
+					c.body.Dim = c.level.Dim.Key
 					c.level.Ents.Add(c.body)
 					c.Enter(c.level)
 				case action < 50:
@@ -440,7 +440,7 @@ func TestHiddenEntitiesSendNothing(t *testing.T) {
 		r.moveTo(l, b.body, 2+float64(i)/3, 2)
 		b.body.Body.Rot.Yaw = float32(10 * i)
 		b.body.Meta[0], b.body.MetaDirt = int8(i), 1
-		r.Entity(l, b.body, &out.EntityStatus{ID: int32(b.body.ID), Code: 2}, true)
+		r.Entity(b.body, &out.EntityStatus{ID: int32(b.body.ID), Code: 2}, true)
 		r.step()
 	}
 	r.leave(b)
@@ -498,8 +498,8 @@ func TestEventsReachThoseConcerned(t *testing.T) {
 		send    func()
 		a, b, c int
 	}{
-		{"others", func() { r.Entity(l, a.body, status, false) }, 0, 1, 0},
-		{"all", func() { r.Entity(l, a.body, status, true) }, 1, 1, 0},
+		{"others", func() { r.Entity(a.body, status, false) }, 0, 1, 0},
+		{"all", func() { r.Entity(a.body, status, true) }, 1, 1, 0},
 		{"chunk", func() { r.Chunk(l, geom.ChunkPos{}, &out.BlockEvent{}) }, 1, 1, 0},
 		{"unwatched chunk", func() { r.Chunk(l, geom.ChunkPos{X: 99}, &out.BlockEvent{}) }, 0, 0, 0},
 		{"near", func() { r.Nearby(l, geom.Vec3{Y: 64}, 16, 0, &out.Sound{}) }, 1, 0, 0},
@@ -527,7 +527,7 @@ func TestLastEventComesBeforeTheRemoval(t *testing.T) {
 	c := r.join(l, 0, 0, 2)
 	cow := r.spawn(l, cowType, 3, 3)
 	r.settled()
-	r.Entity(l, cow, &out.EntityStatus{ID: int32(cow.ID), Code: 3}, false)
+	r.Entity(cow, &out.EntityStatus{ID: int32(cow.ID), Code: 3}, false)
 	l.Ents.Remove(cow.ID, entity.Killed)
 	r.step()
 	if len(c.other) != 1 || len(c.entities) != 0 {
@@ -616,7 +616,7 @@ func TestMovementPackets(t *testing.T) {
 	one("stop", next())
 
 	cow.Body.Pos.X += 1
-	r.Push(l, cow)
+	r.Push(cow)
 	r.publish()
 	if len(c.link.Take()) == 0 {
 		t.Error("a pushed entity waits for its interval")

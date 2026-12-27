@@ -2,6 +2,7 @@ package publish
 
 import (
 	"context"
+	"fmt"
 	"math/rand/v2"
 	"slices"
 	"sync"
@@ -14,6 +15,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
@@ -123,7 +125,7 @@ func (r *rig) addLevel(sections int32) *tick.Level {
 	if err != nil {
 		r.Fatal(err)
 	}
-	d := &world.Dimension{Key: "minecraft:overworld", Sections: sections, SkyLight: true}
+	d := &world.Dimension{Key: key.MC(fmt.Sprint("level", len(r.tick.Levels))), Sections: sections, SkyLight: true}
 	if err := d.Bind(r.slots, states); err != nil {
 		r.Fatal(err)
 	}
