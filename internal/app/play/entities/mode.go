@@ -1,0 +1,182 @@
+package entities
+
+import (
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+)
+
+// Mode is a game mode, numbered as on the wire and on disk.
+type Mode int8
+
+const (
+	NoMode Mode = iota - 1
+	Survival
+	Creative
+	Adventure
+	Spectator
+)
+
+func (m Mode) Valid() bool { return m >= Survival && m <= Spectator }
+
+// Abilities are what a player may do beyond the rules of nature.
+type Abilities struct {
+	Invulnerable, Flying, MayFly bool
+	Instabuild                   bool // breaks blocks at once and never runs out of items
+	MayBuild                     bool
+	FlySpeed, WalkSpeed          float32
+}
+
+const (
+	flySpeed  = float32(0.05)
+	walkSpeed = float32(0.1)
+)
+
+func (a *Abilities) follow(m Mode) {
+	a.Instabuild = m == Creative
+	a.MayFly = m == Creative || m == Spectator
+	a.Invulnerable = a.MayFly
+	a.Flying = m == Spectator || m == Creative && a.Flying
+	a.MayBuild = m == Survival || m == Creative
+}
+
+// Message returns the abilities as the own client wants them.
+func (a *Abilities) Message() *out.Abilities {
+	m := &out.Abilities{Fly: a.FlySpeed, Walk: a.WalkSpeed}
+	for bit, on := range [...]bool{a.Invulnerable, a.Flying, a.MayFly, a.Instabuild} {
+		if on {
+			m.Flags |= 1 << bit
+		}
+	}
+	return m
+}
+
+const (
+	eventNewMode = 3      // code of out.Event
+	infoMode     = 1 << 2 // bit of out.PlayerInfo.Mask
+)
+
+// SetMode changes the game mode. It returns false when the player has it already or a plugin refuses.
+func (s *Entities) SetMode(p *Player, m Mode) bool {
+	if !m.Valid() || p.Mode == m || !s.env.Listener.ModeChanging(p, m) {
+		return false
+	}
+	p.Previous, p.Mode = p.Mode, m
+	p.Abilities.follow(m)
+	p.reach(s)
+	p.SetFlag(s.known.flags, flagInvisible, m == Spectator)
+	p.send(&out.Event{Code: eventNewMode, Value: float32(m)})
+	p.send(p.Abilities.Message())
+	s.env.Audience.Everyone(&out.PlayerInfo{Mask: infoMode, Entries: []out.InfoEntry{{ID: p.UUID, Mode: int32(m)}}})
+	return true
+}
+
+// SetFlying takes over what a client says about flying. It returns false when the player may not, and the client is told.
+func (s *Entities) SetFlying(p *Player, on bool) bool {
+	if on == p.Abilities.Flying {
+		return true
+	}
+	if on && !p.Abilities.MayFly || !s.env.Listener.Toggling(p, Fly, on) {
+		p.send(p.Abilities.Message())
+		return false
+	}
+	p.Abilities.Flying = on
+	return true
+}
+
+var (
+	farBlocks   = out.Modifier{Key: "minecraft:creative_mode_block_range", Amount: 0.5, Op: addValue}
+	farEntities = out.Modifier{Key: "minecraft:creative_mode_entity_range", Amount: 2, Op: addValue}
+	sprinting   = out.Modifier{Key: "minecraft:sprinting", Amount: float64(float32(0.3)), Op: addTotal}
+)
+
+// reach follows the game mode with the distances at which a player can touch things.
+func (p *Player) reach(s *Entities) {
+	if p.Mode == Creative {
+		p.Modify(s.known.blockReach, farBlocks, true)
+		p.Modify(s.known.entityReach, farEntities, true)
+	} else {
+		p.Unmodify(s.known.blockReach, farBlocks.Key)
+		p.Unmodify(s.known.entityReach, farEntities.Key)
+	}
+}
+
+func (s *Entities) toggle(p *Player, flag uint8, what Stance, on bool) bool {
+	if p.Flag(s.known.flags, flag) == on || !s.env.Listener.Toggling(p, what, on) {
+		return false
+	}
+	p.SetFlag(s.known.flags, flag, on)
+	return true
+}
+
+func (s *Entities) SetSneaking(p *Player, on bool) { s.toggle(p, flagSneaking, Sneak, on) }
+
+func (s *Entities) SetSprinting(p *Player, on bool) {
+	if !s.toggle(p, flagSprinting, Sprint, on) {
+		return
+	}
+	if on {
+		p.Modify(s.known.speed, sprinting, true)
+	} else {
+		p.Unmodify(s.known.speed, sprinting.Key)
+	}
+}
+
+// SetLook takes over which parts of its skin a player shows, one bit each, and its main hand.
+func (s *Entities) SetLook(p *Player, skin uint8, leftHanded bool) {
+	hand := uint8(1)
+	if leftHanded {
+		hand = 0
+	}
+	p.Entity.Set(s.known.skin, int8(skin))
+	p.Entity.Set(s.known.mainHand, hand)
+}
+
+func (s *Entities) SetGliding(p *Player, on bool) { s.toggle(p, flagGliding, Glide, on) }
+
+// stand picks the pose a player wants and that fits where it is.
+func (s *Entities) stand(r *room, p *Player) {
+	e := p.Entity
+	sprints := e.Flag(s.known.flags, flagSprinting)
+	wet := p.fluids.EyesWet
+	if e.Flag(s.known.flags, flagSwimming) {
+		wet = p.fluids.Water > 0
+	}
+	e.SetFlag(s.known.flags, flagSwimming, sprints && wet && !p.Abilities.Flying && e.Vehicle == 0)
+	k := &s.known
+	if e.Body.Pose == k.sleeping || !s.fits(r, p, k.swimming) {
+		return
+	}
+	pose := k.standing
+	switch {
+	case e.Flag(k.flags, flagSwimming):
+		pose = k.swimming
+	case e.Flag(k.flags, flagGliding):
+		pose = k.gliding
+	case e.Flag(k.flags, flagSneaking) && !p.Abilities.Flying:
+		pose = k.crouching
+	}
+	if p.Mode != Spectator && e.Vehicle == 0 && !s.fits(r, p, pose) {
+		if pose = k.crouching; !s.fits(r, p, pose) {
+			pose = k.swimming
+		}
+	}
+	s.setPose(e, pose)
+}
+
+func (s *Entities) fits(r *room, p *Player, pose uint8) bool {
+	size, _ := s.Types.Size(p.Type, pose, false)
+	box := entity.Grow(size.At(p.Body.Pos), -boxMargin, -boxMargin, -boxMargin)
+	return r.space.Free(box, s.feet(p.Entity, &p.Living))
+}
+
+func (s *Entities) setPose(e *entity.Entity, pose uint8) {
+	if e.Body.Pose == pose {
+		return
+	}
+	size, _ := s.Types.Size(e.Type, pose, false)
+	edit(e, func(b *entity.Body) { b.Pose, b.Size = pose, size })
+	e.Set(s.known.pose, pose)
+	if r := s.roomOf(e); r != nil {
+		r.ents.Moved(e)
+	}
+}

@@ -1,0 +1,348 @@
+package entities
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+// ErrDuplicate is returned for an entity whose UUID is in the level already.
+var ErrDuplicate = errors.New("an entity with this UUID exists")
+
+func doubles(v geom.Vec3) *nbt.List { return nbt.NewList(nbt.Double, v.X, v.Y, v.Z) }
+
+func vector(c *nbt.Compound, name string) (v geom.Vec3, ok bool) {
+	l, _ := c.List(name)
+	if l.Len() != 3 {
+		return v, false
+	}
+	for i, to := range [...]*float64{&v.X, &v.Y, &v.Z} {
+		if *to, ok = nbt.AsFloat64(l.Items[i]); !ok || math.IsNaN(*to) || math.IsInf(*to, 0) {
+			return geom.Vec3{}, false
+		}
+	}
+	return v, true
+}
+
+func short(v int32) int16 { return int16(min(max(v, math.MinInt16), math.MaxInt16)) }
+
+// Save returns the entity in the form of the region files, with everything it was read with that nobody here models.
+func (s *Entities) Save(e *entity.Entity) *nbt.Compound {
+	c := e.Extra.Clone()
+	if c == nil {
+		c = nbt.NewCompound()
+	}
+	c.Put("id", string(s.Types.Info(e.Type).Key))
+	s.saveBody(e, c)
+	switch l := e.Logic.(type) {
+	case *Item:
+		l.save(s, c)
+	case *Orb:
+		l.save(c)
+	}
+	return c
+}
+
+func (s *Entities) saveBody(e *entity.Entity, c *nbt.Compound) {
+	b := &e.Body
+	c.Put("Pos", doubles(b.Pos)).Put("Motion", doubles(b.Vel)).Put("Rotation", nbt.NewList(nbt.Float, b.Rot.Yaw, b.Rot.Pitch))
+	c.Put("UUID", uuidInts(e.UUID)).PutBool("OnGround", b.OnGround)
+	if len(e.Tags) > 0 {
+		tags := nbt.NewList(nbt.String)
+		for _, t := range e.Tags {
+			tags.Append(t)
+		}
+		c.Put("Tags", tags)
+	} else {
+		c.Delete("Tags")
+	}
+}
+
+// Load creates the entity that c describes, for Enter. What cannot be loaded the caller has to save again as it is.
+func (s *Entities) Load(c *nbt.Compound) (*entity.Entity, error) {
+	name, _ := c.String("id")
+	kind := s.Types.ID(canonical(name))
+	if kind == registry.None || kind == s.known.player {
+		return nil, fmt.Errorf("no entity of type %q can be loaded", name)
+	}
+	pos, ok := vector(c, "Pos")
+	if !ok {
+		return nil, fmt.Errorf("%s without a valid position", name)
+	}
+	id, ok := loadUUID(c)
+	if !ok {
+		id = s.newUUID()
+	}
+	e := s.Types.New(s.NewID(), id, kind)
+	e.Extra = c
+	e.Body.Pos = bounded(pos)
+	s.loadBody(e, c)
+	var err error
+	switch kind {
+	case s.known.item:
+		err = s.loadItem(e, c)
+	case s.known.orb:
+		s.loadOrb(e, c)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s at %.0f %.0f %.0f: %w", name, pos.X, pos.Y, pos.Z, err)
+	}
+	return e, nil
+}
+
+func loadUUID(c *nbt.Compound) (entity.UUID, bool) {
+	v, _ := c.Get("UUID")
+	return uuidOf(v)
+}
+
+// Enter puts a loaded entity into a level.
+func (s *Entities) Enter(e *entity.Entity, l *tick.Level) error {
+	if l.Ents.ByUUID(e.UUID) != nil {
+		return ErrDuplicate
+	}
+	s.enter(e, l)
+	return nil
+}
+
+const fastest = 10 // blocks per tick, a saved entity that is faster stands still
+
+func (s *Entities) loadBody(e *entity.Entity, c *nbt.Compound) {
+	b := &e.Body
+	if v, ok := vector(c, "Motion"); ok && max(math.Abs(v.X), math.Abs(v.Y), math.Abs(v.Z)) <= fastest {
+		b.Vel = v
+	}
+	if l, _ := c.List("Rotation"); l.Len() == 2 {
+		yaw, _ := nbt.AsFloat64(l.Items[0])
+		pitch, _ := nbt.AsFloat64(l.Items[1])
+		b.Rot = turned(geom.Rot{Yaw: float32(yaw), Pitch: float32(pitch)})
+		b.HeadYaw = b.Rot.Yaw
+	}
+	b.OnGround, _ = c.Bool("OnGround")
+	e.Next = *b
+	tags, _ := c.List("Tags")
+	if tags != nil {
+		for _, t := range tags.Items {
+			if name, ok := t.(string); ok {
+				e.Tags = append(e.Tags, name)
+			}
+		}
+	}
+	for slot, name := range map[entity.Slot]string{s.known.silent: "Silent", s.known.noGravity: "NoGravity", s.known.nameShown: "CustomNameVisible"} {
+		if on, _ := c.Bool(name); on {
+			e.Set(slot, true)
+		}
+	}
+	if v, ok := c.Get("CustomName"); ok {
+		e.Set(s.known.customName, &text.Text{Value: v})
+	}
+	if glows, _ := c.Bool("Glowing"); glows {
+		e.SetFlag(s.known.flags, flagGlowing, true)
+	}
+}
+
+func (it *Item) save(s *Entities, c *nbt.Compound) {
+	c.Put("Item", s.env.Items.Encode(it.Stack))
+	c.Put("Age", short(it.age)).Put("PickupDelay", short(it.Delay)).Put("Health", short(it.Health)).Put("Fire", short(it.fire))
+	for name, id := range map[string]entity.UUID{"Owner": it.Owner, "Thrower": it.Thrower} {
+		if id != (entity.UUID{}) {
+			c.Put(name, uuidInts(id))
+		} else {
+			c.Delete(name)
+		}
+	}
+}
+
+func number(c *nbt.Compound, name string, fallback int32) int32 {
+	if v, ok := c.Int32(name); ok {
+		return v
+	}
+	return fallback
+}
+
+func (s *Entities) loadItem(e *entity.Entity, c *nbt.Compound) error {
+	saved, _ := c.Compound("Item")
+	st, err := s.env.Items.Decode(saved)
+	if err != nil {
+		return err
+	}
+	if st.Count <= 0 {
+		return errors.New("no item in it")
+	}
+	it := &Item{Health: number(c, "Health", itemHealth), Delay: number(c, "PickupDelay", 0)}
+	it.age, it.fire = number(c, "Age", 0), number(c, "Fire", 0)
+	owner, _ := c.Get("Owner")
+	it.Owner, _ = uuidOf(owner)
+	thrower, _ := c.Get("Thrower")
+	it.Thrower, _ = uuidOf(thrower)
+	e.Logic = it
+	s.setStack(e, it, st)
+	return nil
+}
+
+func (o *Orb) save(c *nbt.Compound) {
+	c.Put("Age", short(o.age)).Put("Health", short(o.Health)).Put("Value", short(o.Value)).Put("Count", o.Count).Put("Fire", short(o.fire))
+}
+
+func (s *Entities) loadOrb(e *entity.Entity, c *nbt.Compound) {
+	o := &Orb{Value: number(c, "Value", 0), Count: max(number(c, "Count", 1), 1), Health: number(c, "Health", orbHealth)}
+	o.age, o.fire = number(c, "Age", 0), number(c, "Fire", 0)
+	e.Logic = o
+	e.SetInt(s.known.value, o.Value)
+}
+
+// SavePlayer returns a player in the form of the player files.
+func (s *Entities) SavePlayer(p *Player) *nbt.Compound {
+	c := p.data.Clone()
+	if c == nil {
+		c = nbt.NewCompound()
+	}
+	s.saveBody(p.Entity, c)
+	c.Put("DataVersion", s.data.Version.Data).Put("Dimension", string(p.Dim))
+	c.Put("Health", p.Health).Put("AbsorptionAmount", p.Absorption).Put("DeathTime", short(p.DeadFor)).Put("HurtTime", int16(0))
+	c.Put("Air", short(p.Air)).Put("Fire", short(p.Fire)).Put("fall_distance", p.Fallen).PutBool("Invulnerable", p.Invulnerable)
+	c.Put("attributes", p.Attributes.save()).Put("Score", p.Score).Put("SelectedItemSlot", int32(p.Held))
+	p.Food.save(c)
+	p.XP.save(c)
+	c.Put("playerGameType", int32(p.Mode)).Delete("previousPlayerGameType")
+	if p.Previous.Valid() {
+		c.Put("previousPlayerGameType", int32(p.Previous))
+	}
+	c.Put("abilities", p.Abilities.save())
+	p.saveInventory(c)
+	if p.Ender != nil {
+		c.Put("EnderItems", p.Ender.Write())
+	}
+	c.Delete("LastDeathLocation")
+	if d := p.LastDeath; d != nil {
+		c.Put("LastDeathLocation", d.save())
+	}
+	c.Delete("respawn")
+	if h := p.Home; h != nil {
+		c.Put("respawn", h.save().Put("yaw", h.Rot.Yaw).Put("pitch", h.Rot.Pitch).PutBool("forced", h.Forced))
+	}
+	return c
+}
+
+// LoadPlayer fills a new player with what its file says, and returns where it was. at.Level is nil when the file does
+// not name a level that exists.
+func (s *Entities) LoadPlayer(p *Player, c *nbt.Compound) (at Place) {
+	p.data = c
+	s.loadBody(p.Entity, c)
+	p.Attributes.load(first(c.List("attributes")))
+	p.Invulnerable, _ = c.Bool("Invulnerable")
+	p.Air, p.Fire, p.DeadFor = number(c, "Air", fullAir), number(c, "Fire", -playerFirePause), number(c, "DeathTime", 0)
+	p.Fallen, _ = c.Float64("fall_distance")
+	p.Score, p.Held = number(c, "Score", 0), min(max(int(number(c, "SelectedItemSlot", 0)), 0), hotbarSlots-1)
+	p.SetInt(s.known.score, p.Score)
+	p.Food.load(c)
+	p.XP.load(c)
+	if m := Mode(number(c, "playerGameType", int32(p.Mode))); m.Valid() {
+		p.Mode = m
+	}
+	if m := Mode(number(c, "previousPlayerGameType", int32(NoMode))); m.Valid() {
+		p.Previous = m
+	}
+	p.Abilities.load(first(c.Compound("abilities")))
+	p.Abilities.follow(p.Mode)
+	p.reach(s)
+	p.SetFlag(s.known.flags, flagInvisible, p.Mode == Spectator)
+	p.loadInventory(c)
+	if p.Ender != nil {
+		p.Ender.Read(first(c.List("EnderItems")))
+	}
+	if health, ok := c.Float64("Health"); ok {
+		s.SetHealth(p.Entity, float32(health))
+	}
+	absorption, _ := c.Float64("AbsorptionAmount")
+	s.SetAbsorption(p.Entity, float32(absorption))
+	if spot, ok := readSpot(first(c.Compound("LastDeathLocation"))); ok {
+		p.LastDeath = &spot
+	}
+	home := first(c.Compound("respawn"))
+	if spot, ok := readSpot(home); ok {
+		yaw, _ := home.Float64("yaw")
+		pitch, _ := home.Float64("pitch")
+		forced, _ := home.Bool("forced")
+		p.Home = &Home{spot, turned(geom.Rot{Yaw: float32(yaw), Pitch: float32(pitch)}), forced}
+	}
+	dim, _ := c.String("Dimension")
+	pos, ok := vector(c, "Pos")
+	if r := s.byName[canonical(dim)]; r != nil && ok {
+		at.Level = r.Level
+	}
+	at.Pos, at.Rot = bounded(pos), p.Body.Rot
+	return at
+}
+
+func first[T any](v T, _ bool) T { return v }
+
+func readSpot(c *nbt.Compound) (Spot, bool) {
+	dim, _ := c.String("dimension")
+	v, _ := c.Get("pos")
+	pos, _ := v.([]int32)
+	if dim == "" || len(pos) != 3 {
+		return Spot{}, false
+	}
+	return Spot{canonical(dim), geom.BlockPos{X: pos[0], Y: pos[1], Z: pos[2]}}, true
+}
+
+func (s Spot) save() *nbt.Compound {
+	return nbt.NewCompound().Put("dimension", string(s.Dim)).Put("pos", []int32{s.Pos.X, s.Pos.Y, s.Pos.Z})
+}
+
+func (a *Abilities) save() *nbt.Compound {
+	return nbt.NewCompound().PutBool("invulnerable", a.Invulnerable).PutBool("flying", a.Flying).PutBool("mayfly", a.MayFly).
+		PutBool("instabuild", a.Instabuild).PutBool("mayBuild", a.MayBuild).Put("flySpeed", a.FlySpeed).Put("walkSpeed", a.WalkSpeed)
+}
+
+func (a *Abilities) load(c *nbt.Compound) {
+	a.Flying, _ = c.Bool("flying")
+	if v, ok := c.Float64("flySpeed"); ok {
+		a.FlySpeed = float32(v)
+	}
+	if v, ok := c.Float64("walkSpeed"); ok {
+		a.WalkSpeed = float32(v)
+	}
+}
+
+// saveInventory writes worn items to a place of their own, as the game does.
+func (p *Player) saveInventory(c *nbt.Compound) {
+	main, worn := nbt.NewList(nbt.CompoundKind), nbt.NewCompound()
+	for entry := range compounds(p.Inventory.Write()) {
+		slot := int(number(entry, "Slot", 0))
+		place := slices.Index(inventorySlots[:], slot)
+		if place < 0 {
+			main.Append(entry)
+			continue
+		}
+		entry = entry.Clone()
+		entry.Delete("Slot")
+		worn.Put(gearNames[place], entry)
+	}
+	c.Put("Inventory", main).Delete("equipment")
+	if worn.Len() > 0 {
+		c.Put("equipment", worn)
+	}
+}
+
+func (p *Player) loadInventory(c *nbt.Compound) {
+	all := nbt.NewList(nbt.CompoundKind)
+	for entry := range compounds(first(c.List("Inventory"))) {
+		all.Append(entry)
+	}
+	worn, _ := c.Compound("equipment")
+	for place, slot := range inventorySlots {
+		if entry, ok := worn.Compound(gearNames[place]); ok && slot >= 0 {
+			all.Append(entry.Clone().Put("Slot", int8(slot)))
+		}
+	}
+	p.Inventory.Read(all)
+}

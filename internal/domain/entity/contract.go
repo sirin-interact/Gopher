@@ -13,12 +13,15 @@ type ID int32
 
 type UUID [16]byte
 
+type Size struct{ Width, Height float32 }
+
 // Body is the part of an entity that others may read during the compute phase.
 type Body struct {
-	Pos      geom.Vec3
+	Pos      geom.Vec3 // middle of the lower side of its box
 	Vel      geom.Vec3
 	Rot      geom.Rot
 	HeadYaw  float32
+	Size     Size
 	Pose     uint8
 	OnGround bool
 }
@@ -59,9 +62,13 @@ const (
 type Store interface {
 	ByID(ID) *Entity
 	ByUUID(UUID) *Entity
+	// InChunk returns the entities in the order they were created. The result is valid until the store changes.
 	InChunk(geom.ChunkPos) []*Entity
-	InBox(geom.AABB, func(*Entity) bool)
+	// InBox visits the entities whose box overlaps the given one until visit returns false. visit must not change the store.
+	InBox(box geom.AABB, visit func(*Entity) bool)
+	// Add makes the entity alive.
 	Add(*Entity)
 	Remove(ID, Removal)
+	// Moved must be called after Body.Pos or Body.Size changed.
 	Moved(*Entity)
 }

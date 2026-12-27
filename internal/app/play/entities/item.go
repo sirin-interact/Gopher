@@ -1,0 +1,341 @@
+package entities
+
+import (
+	"math"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+const (
+	itemGravity = 0.04
+	itemHealth  = 5
+	itemDrag    = thingDrag
+
+	// NeverPicked is a delay after which nobody can pick an item up, however long it takes.
+	NeverPicked   = 32767
+	pickedAfter   = 10 // ticks, for what blocks drop
+	throwDelay    = 40
+	mergeMoving   = 2 // ticks between looks for equal items
+	mergeResting  = 40
+	mostPerThing  = 64
+	settledBounce = -0.5
+)
+
+// Item is the logic of a dropped stack.
+type Item struct {
+	Stack   item.Stack
+	Health  int32
+	Delay   int32       // ticks until it can be picked up, or NeverPicked
+	Owner   entity.UUID // the only one who may pick it up, zero for everybody
+	Thrower entity.UUID
+
+	drift
+	next  itemMotion
+	merge func(*tick.Tick)
+}
+
+// itemMotion is what act works out for the next tick.
+type itemMotion struct {
+	drift
+	delay int32
+}
+
+// Pop drops what a block at p gives, unless blocks drop nothing.
+func (s *Entities) Pop(l *tick.Level, p geom.BlockPos, st item.Stack) *entity.Entity {
+	if !s.rule(l, "minecraft:block_drops") {
+		return nil
+	}
+	around := func(v int32) float64 { return float64(v) + 0.25 + s.rand.Float64()*0.5 }
+	size, _ := s.Types.Size(s.known.item, 0, false)
+	at := geom.Vec3{X: around(p.X), Y: around(p.Y) - float64(size.Height)/2, Z: around(p.Z)}
+	return s.DropItem(l, at, geom.Vec3{X: s.rand.Float64()*0.2 - 0.1, Y: 0.2, Z: s.rand.Float64()*0.2 - 0.1}, st, pickedAfter)
+}
+
+// DropItem puts a stack into the world. It returns nil when there is nothing to drop or a plugin refuses.
+func (s *Entities) DropItem(l *tick.Level, at, speed geom.Vec3, st item.Stack, delay int32) *entity.Entity {
+	return s.release(s.newItem(at, speed, st, delay), l, st)
+}
+
+func (s *Entities) newItem(at, speed geom.Vec3, st item.Stack, delay int32) *entity.Entity {
+	e := s.Types.New(s.NewID(), s.newUUID(), s.known.item)
+	e.Body.Pos, e.Body.Vel, e.Body.Rot.Yaw = at, speed, s.rand.Float32()*360
+	e.Next = e.Body
+	it := &Item{Health: itemHealth, Delay: delay}
+	e.Logic = it
+	s.setStack(e, it, st)
+	return e
+}
+
+func (s *Entities) setStack(e *entity.Entity, it *Item, st item.Stack) {
+	it.Stack = st
+	e.Set(s.known.stack, st)
+}
+
+// release adds a new item to a level.
+func (s *Entities) release(e *entity.Entity, l *tick.Level, st item.Stack) *entity.Entity {
+	if st.Count <= 0 || !s.env.Listener.Appearing(e, st) {
+		return nil
+	}
+	s.enter(e, l)
+	return e
+}
+
+func (it *Item) bind(s *Entities, l *tick.Level, id entity.ID) {
+	it.merge = func(*tick.Tick) { s.mergeItem(l, id) }
+}
+
+func (it *Item) mergeable(s *Entities) bool {
+	return it.Delay != NeverPicked && it.age != ageless && it.age < thingLife && it.Stack.Count < s.env.Items.StackSize(it.Stack)
+}
+
+func (it *Item) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
+	s, n, b := w.s, &it.next, &e.Next
+	e.Next, n.drift, n.delay = e.Body, it.drift, it.Delay
+	dst = append(dst, moved(e))
+	if it.Stack.Count <= 0 || b.Pos.Y < float64(w.room.Dim.MinY-voidDepth) {
+		return append(dst, removeLater(e.ID))
+	}
+	now := e.Age + 1
+	eye := s.Types.Info(e.Type).Eye
+	im := w.fluidsAround(b, eye)
+	dst = w.smoulder(e, &n.drift, &im, dst)
+	if n.delay > 0 && n.delay != NeverPicked {
+		n.delay--
+	}
+	gravity := itemGravity
+	if weightless, _ := e.Meta[s.known.noGravity].(bool); weightless {
+		gravity = 0
+	}
+	switch {
+	case im.Water > floats:
+		b.Vel = drifting(b.Vel, waterDrag)
+	case im.Lava > floats:
+		b.Vel = drifting(b.Vel, lavaDrag)
+	default:
+		b.Vel.Y -= gravity
+	}
+	moves := !b.OnGround || b.Vel.X*b.Vel.X+b.Vel.Z*b.Vel.Z > restingPace || (now+int32(e.ID))%restingGap == 0
+	var f felt
+	if moves {
+		var ok bool
+		if f, ok = w.step(e, n, gravity); !ok {
+			e.Next = e.Body
+			return dst
+		}
+	} else {
+		w.space.Rest(b, entity.Stance{})
+		f = w.feel(e, &n.drift)
+	}
+	every := int32(mergeResting)
+	if blockAt(b.Pos) != blockAt(e.Body.Pos) {
+		every = mergeMoving
+	}
+	if now%every == 0 && it.mergeable(s) && w.partner(e, it) {
+		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: it.merge})
+	}
+	if n.age != ageless {
+		n.age++
+	}
+	if moves {
+		im = w.fluidsAround(b, eye)
+	} else {
+		im.Push(&b.Vel, w.room.fastLava, false)
+	}
+	dst = w.harm(e, &n.drift, &im, &f, dst)
+	if n.age >= thingLife {
+		dst = append(dst, removeLater(e.ID))
+	}
+	return dst
+}
+
+const (
+	floats    = float64(float32(0.1)) // depth from which a thing no longer falls
+	boxMargin = 1e-7
+)
+
+func drifting(v geom.Vec3, drag float64) geom.Vec3 {
+	up := v.Y
+	if up < floatSpeed {
+		up += buoyancy
+	}
+	return geom.Vec3{X: v.X * drag, Y: up, Z: v.Z * drag}
+}
+
+// step moves an item for one tick. It fails while the blocks around are not loaded.
+func (w *worker) step(e *entity.Entity, n *itemMotion, gravity float64) (felt, bool) {
+	b, friction, ok := &e.Next, itemDrag, false
+	if w.space.Stuck(entity.Grow(b.Box(), -boxMargin, -boxMargin, -boxMargin), entity.Stance{}) {
+		w.escape(e, b)
+		b.Pos = plus(b.Pos, b.Vel)
+		_, ok = w.room.Blocks.Get(blockAt(b.Pos))
+	} else {
+		var c entity.Contact
+		if c, ok = w.travel(b, &n.drift, &entity.Traits{Gravity: gravity, Drag: itemDrag}); ok && b.OnGround {
+			friction *= w.space.Friction(b, &c)
+		}
+	}
+	if !ok {
+		return felt{}, false
+	}
+	f := w.feel(e, &n.drift)
+	b.Vel = overlay(b.Vel, float64(friction), float64(itemDrag), float64(friction))
+	if b.OnGround && b.Vel.Y < 0 {
+		b.Vel.Y *= settledBounce
+	}
+	return f, true
+}
+
+func (it *Item) settle(s *Entities, e *entity.Entity) {
+	it.drift, it.Delay = it.next.drift, it.next.delay
+	e.SetFlag(s.known.flags, flagBurning, it.fire > 0)
+}
+
+func (it *Item) survives(s *Entities, damage registry.ID) bool { return s.resists(it.Stack, damage) }
+
+func (it *Item) wear(_ *entity.Entity, amount float32) int32 {
+	it.Health = int32(float32(it.Health) - amount)
+	return it.Health
+}
+
+func (s *Entities) mergeBox(b *entity.Body) geom.AABB {
+	return entity.Grow(b.Box(), s.env.Merge, 0, s.env.Merge)
+}
+
+// partner reports whether something around e may flow together with it.
+func (w *worker) partner(e *entity.Entity, it *Item) bool {
+	found := false
+	w.room.ents.InBox(w.s.mergeBox(&e.Body), func(o *entity.Entity) bool {
+		other, ok := o.Logic.(*Item)
+		found = ok && o != e && w.s.together(it, other)
+		return !found
+	})
+	return found
+}
+
+// together reports whether two items fit into one stack.
+func (s *Entities) together(a, b *Item) bool {
+	return a.Stack.Item == b.Stack.Item && a.Owner == b.Owner && a.mergeable(s) && b.mergeable(s) &&
+		a.Stack.Count+b.Stack.Count <= min(s.env.Items.StackSize(a.Stack), mostPerThing) && s.same(a.Stack, b.Stack)
+}
+
+// same reports whether two stacks of one item have the same components.
+func (s *Entities) same(a, b item.Stack) bool {
+	if a.Patch == b.Patch {
+		return true
+	}
+	a.Count, b.Count = 1, 1
+	return nbt.Equal(s.env.Items.Encode(a), s.env.Items.Encode(b))
+}
+
+func (s *Entities) mergeItem(l *tick.Level, id entity.ID) {
+	e := l.Ents.ByID(id)
+	if !alive(e) {
+		return
+	}
+	it := e.Logic.(*Item)
+	var near []*entity.Entity
+	l.Ents.InBox(s.mergeBox(&e.Body), func(o *entity.Entity) bool {
+		if _, ok := o.Logic.(*Item); ok && o != e {
+			near = append(near, o)
+		}
+		return true
+	})
+	for _, o := range near {
+		other := o.Logic.(*Item)
+		if !s.together(it, other) {
+			continue
+		}
+		to, from := e, o
+		if other.Stack.Count >= it.Stack.Count {
+			to, from = o, e
+		}
+		s.join(to, from)
+		l.Ents.Remove(from.ID, entity.Discarded)
+		if from == e {
+			return
+		}
+	}
+}
+
+func (s *Entities) join(to, from *entity.Entity) {
+	a, b := to.Logic.(*Item), from.Logic.(*Item)
+	st := a.Stack
+	st.Count += b.Stack.Count
+	s.setStack(to, a, st)
+	a.Delay, a.age = max(a.Delay, b.Delay), min(a.age, b.age)
+	a.next.delay, a.next.age = max(a.next.delay, b.next.delay), min(a.next.age, b.next.age)
+}
+
+// throwItem makes the item that somebody lets go of. With around set it falls anywhere next to the body.
+func (s *Entities) throwItem(e *entity.Entity, st item.Stack, around bool) *entity.Entity {
+	at := e.Body.Pos
+	at.Y += float64(s.eye(e)) - float64(float32(0.3))
+	var v geom.Vec3
+	if around {
+		v = s.scattered()
+	} else {
+		const speed, strew = 0.3, 0.02
+		yaw, pitch := float64(e.Body.Rot.Yaw)*math.Pi/180, float64(e.Body.Rot.Pitch)*math.Pi/180
+		angle, off := s.rand.Float64()*2*math.Pi, strew*s.rand.Float64()
+		v = geom.Vec3{
+			X: -math.Sin(yaw)*math.Cos(pitch)*speed + math.Cos(angle)*off,
+			Y: -math.Sin(pitch)*speed + 0.1 + (s.rand.Float64()-s.rand.Float64())*0.1,
+			Z: math.Cos(yaw)*math.Cos(pitch)*speed + math.Sin(angle)*off,
+		}
+	}
+	return s.newItem(at, v, st, throwDelay)
+}
+
+func (s *Entities) scattered() geom.Vec3 {
+	speed, angle := s.rand.Float64()*0.5, s.rand.Float64()*2*math.Pi
+	return geom.Vec3{X: -math.Sin(angle) * speed, Y: float64(float32(0.2)), Z: math.Cos(angle) * speed}
+}
+
+// Throw lets a player drop a stack that was taken out of its inventory already. It returns false when a plugin refuses;
+// the stack is not in the world then.
+func (s *Entities) Throw(p *Player, st item.Stack) bool {
+	if st.Count <= 0 {
+		return false
+	}
+	e := s.throwItem(p.Entity, st, false)
+	e.Logic.(*Item).Thrower = p.UUID
+	if !s.env.Listener.Dropping(p, e) || !alive(p.Entity) {
+		return false
+	}
+	return s.release(e, s.Level(p.Entity), e.Logic.(*Item).Stack) != nil
+}
+
+// pick lets a player take an item it touches.
+func (s *Entities) pick(p *Player, e *entity.Entity, it *Item) {
+	if it.Delay != 0 || it.Owner != (entity.UUID{}) && it.Owner != p.UUID {
+		return
+	}
+	room := p.room(s, it.Stack)
+	if room <= 0 && !p.Abilities.Instabuild {
+		return
+	}
+	before := it.Stack
+	if !s.env.Listener.Picking(p.Entity, e, max(before.Count-room, 0)) || !alive(e) || !alive(p.Entity) || it.Stack.Count <= 0 {
+		return
+	}
+	st := it.Stack
+	left := p.Inventory.Give(st, p.Held)
+	if p.Abilities.Instabuild {
+		left = item.Stack{}
+	}
+	if taken := st.Count - max(left.Count, 0); taken > 0 {
+		s.env.Audience.Watchers(e, &out.Pickup{Item: int32(e.ID), By: int32(p.ID), Count: taken})
+		if left.Count > 0 {
+			s.setStack(e, it, left)
+		} else {
+			s.setStack(e, it, item.Stack{})
+			s.roomOf(e).ents.Remove(e.ID, entity.Killed)
+		}
+	}
+}

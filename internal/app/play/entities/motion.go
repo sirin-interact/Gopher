@@ -1,0 +1,245 @@
+package entities
+
+import (
+	"math"
+
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+// actor is the logic of an entity that moves by itself. act runs on a worker while the world is frozen. It works out
+// e.Next and its own next state, which only it may write, and appends what else it wants to happen.
+type actor interface {
+	act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
+	// settle makes the next state the current one. It runs when the move of the entity takes effect.
+	settle(s *Entities, e *entity.Entity)
+}
+
+// worker holds the buffers of one goroutine.
+type worker struct {
+	s     *Entities
+	room  *room
+	space *entity.Space
+}
+
+type motion struct{ s *Entities }
+
+func (motion) Name() string { return "entities" }
+
+func (m motion) Regions(_ *tick.Tick, dst []tick.RegionKey) []tick.RegionKey {
+	for _, r := range m.s.rooms {
+		if r == nil {
+			continue
+		}
+		for p := range r.ents.Chunks() {
+			k := tick.RegionKey{Dim: r.Index, X: p.X >> tick.RegionShift, Z: p.Z >> tick.RegionShift}
+			if n := len(dst); n == 0 || dst[n-1] != k {
+				dst = append(dst, k)
+			}
+		}
+	}
+	return dst
+}
+
+func (m motion) Compute(_ *tick.Tick, n int, k tick.RegionKey, chunks []geom.ChunkPos, dst []tick.Intent) []tick.Intent {
+	w, r := &m.s.workers[n], m.s.rooms[k.Dim]
+	if w.space == nil {
+		w.s, w.space = m.s, m.s.shapes.Space(r.Blocks)
+	}
+	w.room, w.space.Blocks = r, r.Blocks
+	for _, p := range chunks {
+		list := r.ents.InChunk(p)
+		if len(list) == 0 || !m.s.active(r, p) {
+			continue
+		}
+		for _, e := range list {
+			if a, ok := e.Logic.(actor); ok {
+				dst = a.act(w, e, dst)
+			}
+		}
+	}
+	return dst
+}
+
+func (s *Entities) active(r *room, p geom.ChunkPos) bool {
+	if s.env.Active != nil && !s.env.Active(r.Level, p) {
+		return false
+	}
+	c := r.Blocks.Column(p)
+	return c != nil && c.Status == world.Full
+}
+
+// moved is the intent that every actor appends for each tick it lives.
+func moved(e *entity.Entity) tick.Intent {
+	return tick.Intent{Kind: tick.MoveEntity, Local: true, Entity: e.ID}
+}
+
+func (s *Entities) applyMove(_ *tick.Tick, l *tick.Level, in *tick.Intent) bool {
+	e := l.Ents.ByID(in.Entity)
+	if entity.ChunkAt(e.Body.Pos) != entity.ChunkAt(e.Next.Pos) {
+		return false
+	}
+	s.settle(e)
+	return true
+}
+
+func (s *Entities) commitMove(_ *tick.Tick, l *tick.Level, in *tick.Intent) {
+	e := l.Ents.ByID(in.Entity)
+	s.settle(e)
+	l.Ents.Moved(e)
+}
+
+func (s *Entities) settle(e *entity.Entity) {
+	e.Body = e.Next
+	e.Age++
+	if a, ok := e.Logic.(actor); ok {
+		a.settle(s, e)
+	}
+}
+
+// commitRemoval takes an entity out of the world for the reason in the field for block states.
+func (s *Entities) commitRemoval(_ *tick.Tick, l *tick.Level, in *tick.Intent) {
+	l.Ents.Remove(in.Entity, entity.Removal(in.State))
+}
+
+func removeLater(id entity.ID) tick.Intent {
+	return tick.Intent{Kind: tick.RemoveEntity, Entity: id, State: registry.State(entity.Discarded)}
+}
+
+// drift is the state of a loose thing that its motion changes.
+type drift struct {
+	grip   geom.Vec3 // of the blocks it was in, slows down the next move
+	fallen float64
+	fire   int32
+	age    int32
+}
+
+const (
+	thingDrag   = float32(0.98)
+	buoyancy    = float64(float32(5e-4))
+	floatSpeed  = float64(float32(0.06))
+	waterDrag   = float64(float32(0.99))
+	lavaDrag    = float64(float32(0.95))
+	thingLife   = 6000 // ticks
+	ageless     = -32768
+	restingGap  = 4 // ticks between the moves of a thing that lies still
+	restingPace = float64(float32(1e-5))
+)
+
+// fluidsAround updates how deep a thing is in fluids and lets the currents pull it.
+func (w *worker) fluidsAround(b *entity.Body, eye float32) entity.Immersion {
+	im := w.space.Immerse(b, eye)
+	im.Push(&b.Vel, w.room.fastLava, false)
+	return im
+}
+
+// travel moves b through the blocks, or straight on when it is stuck in one. It returns false when it cannot move yet.
+func (w *worker) travel(b *entity.Body, d *drift, t *entity.Traits) (entity.Contact, bool) {
+	way := b.Vel
+	if d.grip.X*d.grip.X+d.grip.Y*d.grip.Y+d.grip.Z*d.grip.Z > 1e-7 {
+		way = geom.Vec3{X: way.X * d.grip.X, Y: way.Y * d.grip.Y, Z: way.Z * d.grip.Z}
+		b.Vel, d.grip = geom.Vec3{}, geom.Vec3{}
+	}
+	t.Fallen = d.fallen
+	return w.space.MoveBy(b, way, t)
+}
+
+// feel is Entities.feel for a thing that has moved.
+func (w *worker) feel(e *entity.Entity, d *drift) felt {
+	f := w.s.feel(w.room.Blocks, e.Next.Box(), d.fallen+e.Body.Pos.Y-e.Next.Pos.Y)
+	e.Next.Vel.Y = f.carry(e.Next.Vel.Y)
+	return f
+}
+
+// harm appends the damage that blocks and fluids do to a thing in this tick and keeps its fire up to date.
+func (w *worker) harm(e *entity.Entity, d *drift, im *entity.Immersion, f *felt, dst []tick.Intent) []tick.Intent {
+	s := w.s
+	d.grip = f.grip
+	d.fallen += max(e.Body.Pos.Y-e.Next.Pos.Y, 0)
+	if e.Next.OnGround || im.Water > 0 || f.caught || f.grip != (geom.Vec3{}) {
+		d.fallen = 0
+	} else if im.Lava > 0 {
+		d.fallen *= lavaCushion
+	}
+	if im.Lava > 0 {
+		d.fire = max(d.fire, lavaFire)
+		dst = append(dst, hurtLater(e.ID, s.Damage(inLava).Type, lavaDamage))
+	}
+	if f.flame > 0 {
+		d.fire = max(d.fire, flameFire)
+		dst = append(dst, hurtLater(e.ID, s.Damage(inFire).Type, f.flame))
+	}
+	if f.spines > 0 {
+		dst = append(dst, hurtLater(e.ID, s.Damage(cactus).Type, f.spines))
+	}
+	if im.Water > 0 {
+		d.fire = 0
+	}
+	return dst
+}
+
+// smoulder is what fire did to a thing since the last tick.
+func (w *worker) smoulder(e *entity.Entity, d *drift, im *entity.Immersion, dst []tick.Intent) []tick.Intent {
+	if d.fire <= 0 {
+		return dst
+	}
+	if d.fire%burnEvery == 0 && im.Lava <= 0 {
+		dst = append(dst, hurtLater(e.ID, w.s.Damage(onFire).Type, 1))
+	}
+	d.fire--
+	return dst
+}
+
+func overlay(v geom.Vec3, x, y, z float64) geom.Vec3 {
+	return geom.Vec3{X: v.X * x, Y: v.Y * y, Z: v.Z * z}
+}
+
+// escape points a thing that is stuck in a block to the nearest way out.
+func (w *worker) escape(e *entity.Entity, b *entity.Body) {
+	box := b.Box()
+	at := geom.Vec3{X: b.Pos.X, Y: (box.Min.Y + box.Max.Y) / 2, Z: b.Pos.Z}
+	p := blockAt(at)
+	in := geom.Vec3{X: at.X - float64(p.X), Y: at.Y - float64(p.Y), Z: at.Z - float64(p.Z)}
+	best, way := math.Inf(1), geom.Up
+	for _, side := range [...]struct {
+		face geom.Face
+		next geom.BlockPos
+		gap  float64
+	}{
+		{geom.North, geom.BlockPos{X: p.X, Y: p.Y, Z: p.Z - 1}, in.Z},
+		{geom.South, geom.BlockPos{X: p.X, Y: p.Y, Z: p.Z + 1}, 1 - in.Z},
+		{geom.West, geom.BlockPos{X: p.X - 1, Y: p.Y, Z: p.Z}, in.X},
+		{geom.East, geom.BlockPos{X: p.X + 1, Y: p.Y, Z: p.Z}, 1 - in.X},
+		{geom.Up, geom.BlockPos{X: p.X, Y: p.Y + 1, Z: p.Z}, 1 - in.Y},
+	} {
+		if side.gap < best && !w.space.Solid(side.next) {
+			best, way = side.gap, side.face
+		}
+	}
+	speed := float64(roll(e, 0)*0.2 + 0.1)
+	b.Vel = overlay(b.Vel, 0.75, 0.75, 0.75)
+	switch way {
+	case geom.North:
+		b.Vel.Z = -speed
+	case geom.South:
+		b.Vel.Z = speed
+	case geom.West:
+		b.Vel.X = -speed
+	case geom.East:
+		b.Vel.X = speed
+	default:
+		b.Vel.Y = speed
+	}
+}
+
+// roll returns a number from 0 to 1 that depends on the entity and its age only, so that it is the same on any worker.
+func roll(e *entity.Entity, n uint64) float32 {
+	x := uint64(uint32(e.ID))<<32 | uint64(uint32(e.Age))
+	x = (x ^ n*0x9E3779B97F4A7C15) + 0x9E3779B97F4A7C15
+	x = (x ^ x>>30) * 0xBF58476D1CE4E5B9
+	x = (x ^ x>>27) * 0x94D049BB133111EB
+	return float32((x^x>>31)>>40) / (1 << 24)
+}
