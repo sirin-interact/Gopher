@@ -1,0 +1,167 @@
+package main
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/adapter/config"
+	"github.com/sirin-interact/gopher/internal/adapter/store"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/server"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/platform/work"
+)
+
+func TestCauses(t *testing.T) {
+	for _, c := range []struct {
+		sig    os.Signal
+		system string
+		want   server.Cause
+	}{
+		{os.Interrupt, "windows", server.Signal}, {syscall.SIGTERM, "windows", server.ConsoleClosed},
+		{syscall.SIGTERM, "linux", server.Signal}, {syscall.SIGHUP, "linux", server.Signal},
+	} {
+		if got := causeOf(c.sig, c.system); got != c.want {
+			t.Errorf("%v on %s: got %v", c.sig, c.system, got)
+		}
+	}
+}
+
+func TestTypedLines(t *testing.T) {
+	lines := make(chan string, 4)
+	for _, line := range []string{"list", "", "  ", " say hi "} {
+		lines <- line
+	}
+	close(lines)
+	var got []string
+	readCommands(lines, func(line string) { got = append(got, line) })
+	if !slices.Equal(got, []string{"list", "say hi"}) {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestReach(t *testing.T) {
+	d := &registry.Data{Enums: map[string][]string{"MobCategory": {"monster", "creature", "misc"}}, Entities: []registry.EntityType{
+		{Key: "minecraft:zombie", Category: 0, TrackRange: 8}, {Key: "minecraft:cow", Category: 1, TrackRange: 10}, {Key: "minecraft:item", Category: 2, TrackRange: 6},
+		{Key: "minecraft:player", Category: 2, TrackRange: 32}, {Key: "minecraft:text_display", Category: 2, TrackRange: 10}, {Key: "minecraft:marker", Category: 2},
+	}}
+	tracking := config.Tracking{Monster: 96, Animal: 33, Misc: 16, Player: 128, Display: 100, Other: 1}
+	if got := reachOf(d, &tracking, 100); !slices.Equal(got, []int32{6, 3, 1, 8, 7, 0}) {
+		t.Errorf("got %v", got)
+	}
+	if got := reachOf(d, &tracking, 50); !slices.Equal(got, []int32{3, 1, 1, 4, 4, 0}) {
+		t.Errorf("half as far: got %v", got)
+	}
+}
+
+func TestWorldNames(t *testing.T) {
+	for dim, want := range map[string]string{
+		"minecraft:overworld": "lobby", "minecraft:the_nether": "lobby_nether", "minecraft:the_end": "lobby_the_end", "mod:deep/caves": "lobby_mod_deep_caves",
+	} {
+		if got := nameOf("lobby", key.Key(dim)); got != want {
+			t.Errorf("%s: got %s", dim, got)
+		}
+	}
+}
+
+func TestPermissionsAndAliases(t *testing.T) {
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		"permissions.yml": "helper:\n  default: false\n  children: {minecraft.command.kick: true}\nstaff:\n  default: op\n  children: {helper: true}\n",
+		"commands.yml":    "aliases:\n  hi: say hello\n  two: [list, seed]\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	logger, _ := collect(t)
+	c, err := config.Load(config.Options{Dir: dir, Version: minecraft, Log: logger})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := permissionsOf(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.May(0, 2, "minecraft.command.kick") || !p.May(1, 3, "minecraft.command.kick") || !p.May(2, 2, "minecraft.command.time") {
+		t.Error("the permissions say something else")
+	}
+	aliases := plainLists(c.Aliases)
+	if two, _ := aliases["two"].([]any); len(aliases) != 2 || len(two) != 2 || two[1] != "seed" {
+		t.Errorf("got %v", aliases)
+	}
+}
+
+func TestAccounts(t *testing.T) {
+	logger, _ := collect(t)
+	names, err := store.OpenNames(filepath.Join(t.TempDir(), "usercache.json"), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	background := work.NewBackground(1, func(p *work.Panic) { t.Error(p) })
+	a := &accounts{names: names, online: true, background: background, log: logger}
+	steve := port.Profile{ID: [16]byte{1, 2, 3}, Name: "Steve"}
+	a.joined(steve)
+	background.Close()
+	for _, name := range []string{"steve", store.FormatUUID(steve.ID)} {
+		if p, ok := a.known(name); !ok || p.ID != steve.ID || p.Name != "Steve" {
+			t.Errorf("%s: got %+v, %v", name, p, ok)
+		}
+	}
+	if p, ok := a.known("Alex"); ok {
+		t.Errorf("online mode knows %+v", p)
+	}
+	a.online = false
+	if p, ok := a.known("Alex"); !ok || p.Name != "Alex" || p.ID[6]>>4 != 3 {
+		t.Errorf("offline mode knows %+v", p)
+	}
+	if _, ok := a.known(store.FormatUUID([16]byte{9})); ok {
+		t.Error("an unknown id has a player")
+	}
+}
+
+func TestSeldom(t *testing.T) {
+	n := 0
+	warn := seldom(func(string, ...any) { n++ })
+	for range 100 {
+		warn(errors.New("bad item"))
+	}
+	if n != 1 {
+		t.Errorf("%d of 100 errors in a moment were logged", n)
+	}
+}
+
+func TestIcon(t *testing.T) {
+	t.Chdir(t.TempDir())
+	logger, lines := collect(t)
+	s := &site{log: logger}
+	if s.icon() != nil {
+		t.Error("an icon out of nowhere")
+	}
+	if err := os.WriteFile(iconFile, []byte("no picture"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if s.icon() != nil {
+		t.Error("a text is no icon")
+	}
+	if out := lines(); strings.Count(out, "server-icon.png is not shown") != 1 {
+		t.Errorf("got %s", out)
+	}
+}
+
+func TestWarnings(t *testing.T) {
+	logger, lines := collect(t)
+	warnAbout(&config.Config{Properties: config.Properties{OnlineMode: true}}, logger)
+	warnAbout(&config.Config{}, logger)
+	warnAbout(&config.Config{Global: config.Global{BungeeCord: config.Forwarding{Enabled: true}}}, logger)
+	warnAbout(&config.Config{Global: config.Global{Velocity: config.Forwarding{Enabled: true}}}, logger)
+	if out := lines(); strings.Count(out, "\n") != 2 || !strings.Contains(out, "online-mode is false") || !strings.Contains(out, "BungeeCord forwarding can be forged") {
+		t.Errorf("got %s", out)
+	}
+}

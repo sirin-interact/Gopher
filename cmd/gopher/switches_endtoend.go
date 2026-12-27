@@ -1,0 +1,84 @@
+//go:build endtoend
+
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"runtime"
+	"slices"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/platform/clock"
+	"github.com/sirin-interact/gopher/internal/platform/log"
+)
+
+// needsEULA is false so that tests run without anybody's agreement. Nothing is fetched from Mojang without it.
+const needsEULA = false
+
+// sessionVariable holds the address of the session service of the tests.
+const sessionVariable = "GOPHER_SESSION_SERVICE"
+
+type redirect struct{ to *url.URL }
+
+func (r redirect) RoundTrip(request *http.Request) (*http.Response, error) {
+	request = request.Clone(request.Context())
+	request.URL.Scheme, request.URL.Host, request.Host = r.to.Scheme, r.to.Host, ""
+	return http.DefaultTransport.RoundTrip(request)
+}
+
+func sessionClient(usual *http.Client) *http.Client {
+	to, err := url.Parse(os.Getenv(sessionVariable))
+	if err != nil || to.Host == "" {
+		return usual
+	}
+	return &http.Client{Transport: redirect{to}, Timeout: 10 * time.Second}
+}
+
+const windowTicks = 6000
+
+// stopwatch notes how long every tick takes, without the calls that wait before it.
+type stopwatch struct {
+	engine *tick.Engine
+	logger log.Logger
+	took   []time.Duration
+}
+
+func (*stopwatch) Name() string { return "stopwatch" }
+
+func (w *stopwatch) Run(t *tick.Tick) {
+	w.took = append(w.took, clock.Now()-t.Start)
+	if len(w.took) == windowTicks {
+		w.report()
+	}
+}
+
+func (w *stopwatch) report() {
+	if len(w.took) == 0 {
+		return
+	}
+	slices.Sort(w.took)
+	at := func(part float64) time.Duration {
+		return w.took[int(part*float64(len(w.took)-1))].Round(time.Microsecond)
+	}
+	over, _ := slices.BinarySearch(w.took, tick.Period)
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	w.logger.Infof("Measured %d ticks: p50 %v, p99 %v, max %v, over 50 ms %d. Go heap %d MiB, from the system %d MiB, %d goroutines",
+		len(w.took), at(0.5), at(0.99), at(1), len(w.took)-over, m.HeapAlloc>>20, m.Sys>>20, runtime.NumGoroutine())
+	phases, stats := "", w.engine.Stats()
+	for i, d := range stats.Phase[:tick.PhaseIdle] {
+		phases += fmt.Sprintf(" %s %v", tick.Phase(i), d.Round(time.Microsecond))
+	}
+	w.logger.Infof("The last 5 s on average:%s", phases)
+	w.took = w.took[:0]
+}
+
+func measure(e *tick.Engine, logger log.Logger) (report func()) {
+	w := &stopwatch{engine: e, logger: logger, took: make([]time.Duration, 0, windowTicks)}
+	e.AddEnd(w)
+	return w.report
+}
