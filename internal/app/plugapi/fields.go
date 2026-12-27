@@ -1,0 +1,336 @@
+package plugapi
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"strings"
+
+	"github.com/sirin-interact/gopher/internal/app/session"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+func truth(v bool) int8 {
+	if v {
+		return 1
+	}
+	return 0
+}
+
+// packed is a chunk position as plugins number it.
+func packed(p geom.ChunkPos) int64 { return int64(p.Z)<<32 | int64(uint32(p.X)) }
+
+func unpacked(v int64) geom.ChunkPos { return geom.ChunkPos{X: int32(v), Z: int32(v >> 32)} }
+
+// generatedAt reads the field that asks whether a chunk exists, on the disk or in the world.
+func generatedAt(field string) (p geom.ChunkPos, ok bool) {
+	at, ok := strings.CutPrefix(field, "generated:")
+	if !ok {
+		return p, false
+	}
+	n, _ := fmt.Sscanf(at, "%d,%d", &p.X, &p.Z)
+	return p, n == 2
+}
+
+type worldField struct {
+	get func(a *API, l *tick.Level) any
+	set func(a *API, l *tick.Level, v any) bool // nil for what cannot be set, false for a value that does not fit
+}
+
+const (
+	rulePVP     = "minecraft:pvp"
+	savedWorlds = "GopherBukkitValues" // data of the worlds besides the main one, by dimension
+	forcedBy    = ""                   // stands for the server in the names of plugins that hold chunks
+	farthest    = 32
+)
+
+func flagField(get func(*API, *tick.Level) bool, set func(*API, *tick.Level, bool)) worldField {
+	f := worldField{get: func(a *API, l *tick.Level) any { return truth(get(a, l)) }}
+	if set != nil {
+		f.set = func(a *API, l *tick.Level, v any) bool {
+			n, ok := nbt.AsInt64(v)
+			if ok {
+				set(a, l, n != 0)
+			}
+			return ok
+		}
+	}
+	return f
+}
+
+func numberField(low, high int64, get func(*API, *tick.Level) int32, set func(*API, *tick.Level, int32)) worldField {
+	return worldField{
+		func(a *API, l *tick.Level) any { return get(a, l) },
+		func(a *API, l *tick.Level, v any) bool {
+			n, ok := nbt.AsInt64(v)
+			if ok = ok && n >= low && n <= high; ok {
+				set(a, l, int32(n))
+			}
+			return ok
+		},
+	}
+}
+
+func skyFlag(part func(*Weather) *bool) worldField {
+	return flagField(func(a *API, l *tick.Level) bool { now := a.game.Sky.Weather(l); return *part(&now) },
+		func(a *API, l *tick.Level, on bool) { a.changeSky(l, func(w *Weather) { *part(w) = on }) })
+}
+
+func skyTicks(part func(*Weather) *int32) worldField {
+	return numberField(0, math.MaxInt32, func(a *API, l *tick.Level) int32 { now := a.game.Sky.Weather(l); return *part(&now) },
+		func(a *API, l *tick.Level, n int32) { a.changeSky(l, func(w *Weather) { *part(w) = n }) })
+}
+
+func (a *API) changeSky(l *tick.Level, change func(*Weather)) {
+	now := a.game.Sky.Weather(l)
+	change(&now)
+	a.game.Sky.SetWeather(l, now)
+}
+
+func setting(part func(*session.Settings) *int32) worldField {
+	return numberField(2, farthest, func(a *API, _ *tick.Level) int32 { now := *a.game.Sessions.Settings(); return *part(&now) },
+		func(a *API, _ *tick.Level, n int32) {
+			a.game.Sessions.Change(func(s *session.Settings) { *part(s) = n })
+		})
+}
+
+// worldFields are the values of world.get and world.set.
+var worldFields = map[string]worldField{
+	"difficulty": numberField(0, 3, func(a *API, l *tick.Level) int32 { return int32(a.game.Difficulty.Difficulty(l)) },
+		func(a *API, _ *tick.Level, v int32) { a.game.Difficulty.SetDifficulty(uint8(v)) }),
+	"gameTime": {get: func(a *API, l *tick.Level) any { return a.game.Clocks.GameTime(l) }},
+	"hardcore": flagField(func(a *API, _ *tick.Level) bool { return a.levelInfo().Hardcore },
+		func(a *API, _ *tick.Level, on bool) { a.levelInfo().Hardcore = on }),
+	"pvp": flagField(func(a *API, l *tick.Level) bool { return a.game.Rules.Rule(l, rulePVP) != 0 },
+		func(a *API, l *tick.Level, on bool) { a.game.Rules.SetRule(l, rulePVP, int32(truth(on))) }),
+	"autoSave": flagField(func(a *API, _ *tick.Level) bool { return a.game.Saver.AutoSave() },
+		func(a *API, _ *tick.Level, on bool) { a.game.Saver.SetAutoSave(on) }),
+	"rain":               skyFlag(func(w *Weather) *bool { return &w.Raining }),
+	"thunder":            skyFlag(func(w *Weather) *bool { return &w.Thundering }),
+	"rainTicks":          skyTicks(func(w *Weather) *int32 { return &w.RainFor }),
+	"thunderTicks":       skyTicks(func(w *Weather) *int32 { return &w.ThunderFor }),
+	"clearTicks":         skyTicks(func(w *Weather) *int32 { return &w.ClearFor }),
+	"viewDistance":       setting(func(s *session.Settings) *int32 { return &s.View }),
+	"simulationDistance": setting(func(s *session.Settings) *int32 { return &s.Simulation }),
+	"spawn":              {(*API).spawnField, (*API).setSpawnField},
+	"data":               {(*API).worldValues, (*API).setWorldValues},
+	"folder":             {get: func(a *API, _ *tick.Level) any { return a.levelInfo().Root }},
+	"loadedChunks":       {get: loadedChunks},
+	"forcedChunks":       {(*API).forcedChunks, (*API).forceChunks},
+}
+
+func (o ops) WorldGet(w int32, field string) (any, error) {
+	l, err := o.api.level(w)
+	if err != nil {
+		return nil, err
+	}
+	if at, ok := generatedAt(field); ok {
+		return o.api.generated(l, at)
+	}
+	f, ok := worldFields[field]
+	if !ok {
+		return nil, fmt.Errorf("%w: worlds have no field %q", ErrUnsupported, field)
+	}
+	return f.get(o.api, l), nil
+}
+
+func (o ops) WorldSet(w int32, field string, v any) error {
+	l, err := o.api.level(w)
+	if err != nil {
+		return err
+	}
+	f := worldFields[field]
+	if f.set == nil {
+		return fmt.Errorf("%w: worlds have no field %q that can be set", ErrUnsupported, field)
+	}
+	if !f.set(o.api, l, v) {
+		return fmt.Errorf("%w: %v for the field %q of a world", ErrArgument, v, field)
+	}
+	return nil
+}
+
+// generated looks on the disk without bringing the chunk into the world.
+func (a *API) generated(l *tick.Level, at geom.ChunkPos) (any, error) {
+	if l.Blocks.Column(at) != nil {
+		return truth(true), nil
+	}
+	if checkChunk(at) != nil {
+		return truth(false), nil
+	}
+	found, err := aside(a, func(ctx context.Context) (bool, error) {
+		c, err := a.game.Chunks.Peek(ctx, l, at, false)
+		if err != nil {
+			return false, nil
+		}
+		c.Release()
+		return true, nil
+	})
+	return truth(found || l.Blocks.Column(at) != nil), err
+}
+
+func (a *API) spawnField(l *tick.Level) any {
+	at, look := a.spawnOf(l)
+	return nbt.NewCompound().Put("pos", []int32{at.X, at.Y, at.Z}).Put("yaw", look.Yaw).Put("pitch", look.Pitch)
+}
+
+func (a *API) spawnOf(l *tick.Level) (geom.BlockPos, geom.Rot) {
+	return a.game.Spawns.WorldSpawn(l), a.levelInfo().SpawnRot
+}
+
+func (a *API) setSpawnField(l *tick.Level, v any) bool {
+	c, _ := v.(*nbt.Compound)
+	at, _ := c.Get("pos")
+	pos, ok := at.([]int32)
+	yaw, _ := c.Float64("yaw")
+	pitch, _ := c.Float64("pitch")
+	if !ok || len(pos) != 3 || !finite(yaw, pitch) {
+		return false
+	}
+	a.game.Spawns.SetWorldSpawn(l, geom.BlockPos{X: pos[0], Y: pos[1], Z: pos[2]}, geom.Rot{Yaw: float32(yaw), Pitch: float32(pitch)})
+	return true
+}
+
+// worldValues returns what plugins keep with a world. Paper has a place for it in the level data of every world folder,
+// but the dimensions of one level share a file here.
+func (a *API) worldValues(l *tick.Level) any {
+	raw := a.levelInfo().Raw
+	if l.Index != 0 {
+		raw, _ = raw.Compound(savedWorlds)
+		raw, _ = raw.Compound(string(l.Dim.Key))
+	}
+	if c, ok := raw.Compound(savedValues); ok {
+		return c
+	}
+	return nbt.NewCompound()
+}
+
+func (a *API) setWorldValues(l *tick.Level, v any) bool {
+	c, ok := v.(*nbt.Compound)
+	info := a.levelInfo()
+	if !ok || info.Raw == nil {
+		return false
+	}
+	raw := info.Raw
+	if l.Index != 0 {
+		raw = under(under(raw, savedWorlds), string(l.Dim.Key))
+	}
+	raw.Put(savedValues, c)
+	return true
+}
+
+// under returns the compound with a name, which it makes if need be.
+func under(c *nbt.Compound, name string) *nbt.Compound {
+	inner, ok := c.Compound(name)
+	if !ok {
+		inner = nbt.NewCompound()
+		c.Put(name, inner)
+	}
+	return inner
+}
+
+func loadedChunks(_ *API, l *tick.Level) any {
+	w, ok := l.Blocks.(*world.World)
+	if !ok {
+		return []int64{}
+	}
+	list := make([]int64, 0, w.Len())
+	for c := range w.All() {
+		list = append(list, packed(c.Pos))
+	}
+	return list
+}
+
+func (a *API) forcedChunks(l *tick.Level) any {
+	list := []int64{}
+	for k := range a.tickets {
+		if k.plugin == forcedBy && k.w == int32(l.Index) {
+			list = append(list, packed(k.at))
+		}
+	}
+	return list
+}
+
+func (a *API) forceChunks(l *tick.Level, v any) bool {
+	list, ok := v.([]int64)
+	if !ok {
+		return false
+	}
+	wanted := map[geom.ChunkPos]bool{}
+	for _, p := range list {
+		wanted[unpacked(p)] = true
+		a.hold(l, unpacked(p), forcedBy)
+	}
+	for k := range a.tickets {
+		if k.plugin == forcedBy && k.w == int32(l.Index) && !wanted[k.at] {
+			a.letGo(k)
+		}
+	}
+	return true
+}
+
+// ServerState names its fields like the comment in the schema.
+func (o ops) ServerState() (any, error) {
+	a, g := o.api, &o.api.game
+	set, own := g.Sessions.Settings(), g.Properties()
+	info := a.levelInfo()
+	times := make([]int64, 0, tickSamples)
+	for i := range min(a.ticks, tickSamples) {
+		times = append(times, a.took[(a.ticks-i)%tickSamples])
+	}
+	c := nbt.NewCompound().
+		Put("maxPlayers", int32(set.Max)).Put("viewDistance", set.View).Put("simulationDistance", set.Simulation).
+		Put("port", own.Port).Put("spawnProtection", own.SpawnProtection).Put("gameMode", int32(own.Mode)).
+		Put("idleTimeout", int32(set.IdleTimeout.Minutes())).Put("tickTimes", times).
+		Put("ip", own.IP).Put("motd", own.MOTD).Put("level", info.Name)
+	for name, on := range map[string]bool{
+		"onlineMode": set.Online, "proxyOnlineMode": own.ProxyOnline, "hardcore": info.Hardcore, "whitelist": set.Whitelist,
+		"enforceWhitelist": own.EnforceWhitelist, "allowFlight": set.AllowFlight, "allowNether": own.AllowNether, "allowEnd": own.AllowEnd,
+	} {
+		c.PutBool(name, on)
+	}
+	return c, nil
+}
+
+// savedChunkValues is the key of a chunk under which Paper saves what plugins keep with it.
+const savedChunkValues = "ChunkBukkitValues"
+
+func chunkValues(c *world.Column) *nbt.Compound {
+	if v, ok := c.Extra.Compound(savedChunkValues); ok {
+		return v
+	}
+	return nbt.NewCompound()
+}
+
+func (o ops) WorldChunkData(w, x, z int32) (any, error) {
+	_, c, err := o.api.chunk(w, geom.ChunkPos{X: x, Z: z})
+	if err != nil {
+		return nil, err
+	}
+	return chunkValues(c), nil
+}
+
+func (o ops) WorldSetChunkData(w, x, z int32, data any) error {
+	values, ok := data.(*nbt.Compound)
+	if !ok {
+		return fmt.Errorf("%w: the data of a chunk is a compound, not a %T", ErrArgument, data)
+	}
+	_, c, err := o.api.chunk(w, geom.ChunkPos{X: x, Z: z})
+	if err != nil {
+		return err
+	}
+	if c.Status != world.Full {
+		return unfinished(c)
+	}
+	if c.Extra == nil {
+		c.Extra = nbt.NewCompound()
+	}
+	if c.Dirty = true; values.Len() == 0 {
+		c.Extra.Delete(savedChunkValues)
+	} else {
+		c.Extra.Put(savedChunkValues, values)
+	}
+	return nil
+}

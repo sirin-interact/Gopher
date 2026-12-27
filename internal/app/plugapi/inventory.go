@@ -1,0 +1,375 @@
+package plugapi
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/sirin-interact/gopher/internal/app/play/container"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+const menuRegistry = "minecraft:menu"
+
+// menus says which type of inventory the plugin API sees in a menu, and how many slots the menu has above those of the player.
+var menus = map[key.Key]struct {
+	kind  string
+	slots int
+}{
+	"minecraft:generic_9x1": {"CHEST", 9}, "minecraft:generic_9x2": {"CHEST", 18}, "minecraft:generic_9x3": {"CHEST", 27},
+	"minecraft:generic_9x4": {"CHEST", 36}, "minecraft:generic_9x5": {"CHEST", 45}, "minecraft:generic_9x6": {"CHEST", 54},
+	"minecraft:generic_3x3": {"DISPENSER", 9}, "minecraft:crafter_3x3": {"CRAFTER", 9}, "minecraft:anvil": {"ANVIL", 3},
+	"minecraft:beacon": {"BEACON", 1}, "minecraft:blast_furnace": {"BLAST_FURNACE", 3}, "minecraft:brewing_stand": {"BREWING", 5},
+	"minecraft:crafting": {"WORKBENCH", 10}, "minecraft:enchantment": {"ENCHANTING", 2}, "minecraft:furnace": {"FURNACE", 3},
+	"minecraft:grindstone": {"GRINDSTONE", 3}, "minecraft:hopper": {"HOPPER", 5}, "minecraft:lectern": {"LECTERN", 1},
+	"minecraft:loom": {"LOOM", 4}, "minecraft:merchant": {"MERCHANT", 3}, "minecraft:shulker_box": {"SHULKER_BOX", 27},
+	"minecraft:smithing": {"SMITHING", 4}, "minecraft:smoker": {"SMOKER", 3}, "minecraft:cartography_table": {"CARTOGRAPHY", 3},
+	"minecraft:stonecutter": {"STONECUTTER", 2}, "minecraft:jukebox": {"JUKEBOX", 1},
+}
+
+const (
+	kindPlayer   = "PLAYER"
+	kindEnder    = "ENDER_CHEST"
+	kindCrafting = "CRAFTING" // the four slots next to the picture of a player
+	kindChest    = "CHEST"
+	kindNone     = "CUSTOM"
+)
+
+// kindsOfBlocks are the types of inventories whose blocks have another name.
+var kindsOfBlocks = map[string]string{"brewing_stand": "BREWING", "crafting_table": "WORKBENCH", "enchanting_table": "ENCHANTING",
+	"cartography_table": "CARTOGRAPHY", "smithing_table": "SMITHING"}
+
+func kindOfBlock(block key.Key) string {
+	name := strings.TrimPrefix(string(block), "minecraft:")
+	switch {
+	case kindsOfBlocks[name] != "":
+		return kindsOfBlocks[name]
+	case strings.HasSuffix(name, "shulker_box"):
+		return "SHULKER_BOX"
+	case strings.HasSuffix(name, "chest") && name != "ender_chest":
+		return kindChest
+	case strings.HasSuffix(name, "campfire"):
+		return "CAMPFIRE"
+	case strings.HasSuffix(name, "shelf"):
+		return "SHELF"
+	}
+	return strings.ToUpper(name)
+}
+
+// content is what tells one inventory from another: its first slots and how many there are.
+type content struct {
+	first any // *inventory.Inventory, or *container.Window for slots that exist only there
+	slots int
+}
+
+// shelf is an inventory that plugins know by a number.
+type shelf struct {
+	id     int32
+	key    content
+	parts  []*inventory.Inventory
+	window *container.Window // instead of parts
+	kind   string
+	menu   registry.ID
+	title  *text.Text
+	at     *Loc
+	holder int32
+	made   bool // by a plugin, which gives it back
+	freed  bool // as soon as nobody looks at it
+	shown  int  // windows that a plugin opened over it
+	used   uint64
+}
+
+func (s *shelf) len() int { return s.key.slots }
+
+func (s *shelf) get(slot int) item.Stack {
+	if s.window != nil {
+		return s.window.Slots[slot].Get()
+	}
+	for _, p := range s.parts {
+		if slot < p.Len() {
+			return p.Get(slot)
+		}
+		slot -= p.Len()
+	}
+	return item.Stack{}
+}
+
+func (s *shelf) set(slot int, it item.Stack) {
+	if s.window != nil {
+		if to := &s.window.Slots[slot]; to.Inv != nil {
+			to.Inv.Set(to.Index, it)
+		}
+		return
+	}
+	for _, p := range s.parts {
+		if slot < p.Len() {
+			p.Set(slot, it)
+			return
+		}
+		slot -= p.Len()
+	}
+}
+
+// shelves are the inventories that plugins know.
+type shelves struct {
+	byID      map[int32]*shelf
+	byContent map[content]*shelf
+	last      int32
+	now       uint64
+}
+
+const (
+	shelfLife  = 10 * 60 * 20 // ticks that the number of an inventory of the game stays valid without use
+	sweepEvery = 60 * 20
+)
+
+func (s *shelves) put(x *shelf) *shelf {
+	if known := s.byContent[x.key]; known != nil {
+		known.used = s.now
+		return known
+	}
+	s.last++
+	x.id, x.used = s.last, s.now
+	s.byID[x.id], s.byContent[x.key] = x, x
+	return x
+}
+
+func (s *shelves) drop(x *shelf) {
+	delete(s.byID, x.id)
+	delete(s.byContent, x.key)
+}
+
+func (s *shelves) dropHolder(id int32) {
+	for _, x := range s.byID {
+		if x.holder == id {
+			s.drop(x)
+		}
+	}
+}
+
+// sweep forgets what the game owns and nobody asked for lately. Whoever needs it again gets another number.
+func (s *shelves) sweep(now uint64) {
+	if s.now = now; now%sweepEvery != 0 {
+		return
+	}
+	for _, x := range s.byID {
+		if !x.made && x.holder == nobody && now-x.used > shelfLife {
+			s.drop(x)
+		}
+	}
+}
+
+func (a *API) shelf(id int32) (*shelf, error) {
+	x := a.shelves.byID[id]
+	if x == nil {
+		return nil, ErrGone
+	}
+	x.used = a.shelves.now
+	return x, nil
+}
+
+func (a *API) slot(id, slot int32) (*shelf, error) {
+	x, err := a.shelf(id)
+	if err == nil && (slot < 0 || int(slot) >= x.len()) {
+		return nil, fmt.Errorf("%w: an inventory of %d slots has none with the number %d", ErrArgument, x.len(), slot)
+	}
+	return x, err
+}
+
+func (o ops) InvGet(id, slot int32) (item.Stack, error) {
+	x, err := o.api.slot(id, slot)
+	if err != nil {
+		return item.Stack{}, err
+	}
+	return x.get(int(slot)), nil
+}
+
+func (o ops) InvAll(id int32) ([]item.Stack, error) {
+	x, err := o.api.shelf(id)
+	if err != nil {
+		return nil, err
+	}
+	list := make([]item.Stack, x.len())
+	for i := range list {
+		list[i] = x.get(i)
+	}
+	return list, nil
+}
+
+func (o ops) InvSet(id, slot int32, it item.Stack) error {
+	x, err := o.api.slot(id, slot)
+	if err == nil {
+		x.set(int(slot), it)
+	}
+	return err
+}
+
+// InvSetAll empties the slots behind the end of the list.
+func (o ops) InvSetAll(id int32, items []item.Stack) error {
+	x, err := o.api.shelf(id)
+	if err != nil {
+		return err
+	}
+	if len(items) > x.len() {
+		return fmt.Errorf("%w: %d items for %d slots", ErrArgument, len(items), x.len())
+	}
+	for i := range x.len() {
+		var it item.Stack
+		if i < len(items) {
+			it = items[i]
+		}
+		x.set(i, it)
+	}
+	return nil
+}
+
+func (o ops) InvInfo(id int32) (InvInfo, error) {
+	x, err := o.api.shelf(id)
+	if err != nil {
+		return InvInfo{}, err
+	}
+	return InvInfo{Kind: x.kind, Size: int32(x.len()), Menu: int32(x.menu), Title: x.title, At: x.at, Holder: x.holder}, nil
+}
+
+const (
+	row       = 9
+	mostSlots = 6 * row
+)
+
+// InvCreate makes an inventory for a plugin. menu is -1 for one that nobody can open as it is, or for a chest of any size.
+func (o ops) InvCreate(size, menu int32, title text.Text) (int32, error) {
+	if size <= 0 {
+		return noShelf, fmt.Errorf("%w: an inventory with %d slots", ErrArgument, size)
+	}
+	x := &shelf{kind: kindNone, menu: registry.ID(menu), title: &title, holder: nobody, made: true}
+	if menu == noMenu && size%row == 0 && size <= mostSlots {
+		x.menu = o.api.data.ID(menuRegistry, key.MC(fmt.Sprintf("generic_9x%d", size/row)))
+	}
+	if x.menu != registry.None {
+		about, ok := menus[o.api.data.Reg[menuRegistry].Key(x.menu)]
+		if !ok || about.slots != int(size) {
+			return noShelf, fmt.Errorf("%w: menu %d with %d slots", ErrArgument, menu, size)
+		}
+		x.kind = about.kind
+	}
+	x.parts = []*inventory.Inventory{inventory.New(o.api.game.Items, int(size))}
+	x.key = content{x.parts[0], int(size)}
+	return o.api.shelves.put(x).id, nil
+}
+
+// freeInventory forgets an inventory once nobody looks at it any more.
+func (a *API) freeInventory(id int32) {
+	if x := a.shelves.byID[id]; x != nil {
+		if x.freed = true; x.shown == 0 {
+			a.shelves.drop(x)
+		}
+	}
+}
+
+func (a *API) shelve(x shelf) int32 {
+	for _, p := range x.parts {
+		if p == nil {
+			return noShelf
+		}
+		x.key.slots += p.Len()
+	}
+	if len(x.parts) == 0 {
+		return noShelf
+	}
+	x.key.first = x.parts[0]
+	return a.shelves.put(&x).id
+}
+
+func (o ops) BlockInventory(w int32, p geom.BlockPos, whole bool) (int32, error) {
+	if o.api.game.Blocks == nil {
+		return noShelf, ErrUnsupported
+	}
+	l, _, err := o.api.chunk(w, p.Chunk())
+	if err != nil {
+		return noShelf, err
+	}
+	return o.api.HolderOf(l, p, whole), nil
+}
+
+// HolderOf returns the number by which plugins know the inventory of a block, or -1. Whoever opens a window over the
+// inventory of a block calls it first, so that plugins can tell which block it is.
+func (a *API) HolderOf(l *tick.Level, p geom.BlockPos, whole bool) int32 {
+	s, _ := l.Blocks.Get(p)
+	kind := kindOfBlock(a.data.BlockOf(s).Key)
+	where := Loc{W: int32(l.Index), X: float64(p.X), Y: float64(p.Y), Z: float64(p.Z)}
+	menu := registry.None
+	for name, about := range menus {
+		if about.kind == kind && kind != kindChest {
+			menu = a.data.ID(menuRegistry, name)
+		}
+	}
+	return a.shelve(shelf{parts: a.game.Blocks.Inventory(l, p, whole), kind: kind, menu: menu, at: &where, holder: nobody})
+}
+
+// Values of the parameter which of entity.inventory.
+const (
+	carried uint8 = iota
+	enderChest
+)
+
+// EntityInventory returns -1 for what the entity does not have.
+func (o ops) EntityInventory(id int32, which uint8) (int32, error) {
+	e, err := o.api.entity(id)
+	if err != nil {
+		return noShelf, err
+	}
+	p, ok := e.Logic.(*entities.Player)
+	if !ok {
+		return noShelf, nil
+	}
+	x := shelf{kind: kindPlayer, menu: registry.None, holder: idOf(e)}
+	from := p.Inventory
+	if which == enderChest {
+		x.kind, from = kindEnder, p.Ender
+	} else if which != carried {
+		return noShelf, fmt.Errorf("%w: no inventory %d", ErrArgument, which)
+	}
+	v, ok := from.(*inventory.Inventory)
+	if !ok {
+		return noShelf, nil
+	}
+	x.parts = []*inventory.Inventory{v}
+	return o.api.shelve(x), nil
+}
+
+// InvViewers returns the players who look at an inventory now.
+func (o ops) InvViewers(id int32) ([]int32, error) {
+	x, err := o.api.shelf(id)
+	if err != nil {
+		return nil, err
+	}
+	var list []int32
+	for _, s := range o.api.game.Sessions.Players() {
+		w := o.api.game.Screen(bodyOf(s)).Window()
+		if w == x.window || len(x.parts) > 0 && w.Shows(x.parts[0]) {
+			list = append(list, idOf(s.Body()))
+		}
+	}
+	return list, nil
+}
+
+// menuOf returns the menu in which players see an inventory, or None.
+func (a *API) menuOf(x *shelf) registry.ID {
+	if x.menu != registry.None || x.window != nil {
+		return x.menu
+	}
+	size := x.len()
+	if x.kind == kindPlayer {
+		size = 5 * row
+	}
+	if size%row != 0 || size > mostSlots {
+		return registry.None
+	}
+	return a.data.ID(menuRegistry, key.MC(fmt.Sprintf("generic_9x%d", size/row)))
+}

@@ -1,0 +1,141 @@
+package plugapi
+
+import (
+	"slices"
+	"sync"
+
+	"github.com/sirin-interact/gopher/internal/app/play/container"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/session"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+// peer is a player whom the plugins know. Everything but id and link belongs to the tick goroutine.
+type peer struct {
+	*session.Player
+	id   int32
+	link port.Link
+
+	leave  *text.Text      // replaces the message about the end of the session
+	kicked bool            // the session ends because of one
+	core   map[string]bool // commands in its tree that are not from plugins
+
+	opening  *container.Window // plugins are being asked about it
+	title    text.Text         // of the window that opened last
+	lastView int32             // number of the window that closed last
+}
+
+// peers finds connections on any goroutine.
+type peers struct {
+	mu    sync.RWMutex
+	list  map[int32]*peer
+	stale []int32 // players who need new commands
+}
+
+func (p *peers) find(id int32) *peer {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.list[id]
+}
+
+func (p *peers) clear() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.list, p.stale = map[int32]*peer{}, nil
+}
+
+func (p *peers) remove(id int32) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.list, id)
+	p.stale = slices.DeleteFunc(p.stale, func(o int32) bool { return o == id })
+}
+
+// outdate asks for new commands at the end of the tick.
+func (p *peers) outdate(id int32) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.list[id] != nil && !slices.Contains(p.stale, id) {
+		p.stale = append(p.stale, id)
+	}
+}
+
+func (p *peers) outdated() []int32 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	list := p.stale
+	p.stale = nil
+	return list
+}
+
+// meet tells the plugins about a player the first time.
+func (a *API) meet(s *session.Player) *peer {
+	id := int32(s.Body().ID)
+	if p := a.peers.find(id); p != nil {
+		return p
+	}
+	p := &peer{Player: s, id: id, link: s.Link()}
+	a.peers.mu.Lock()
+	a.peers.list[id] = p
+	a.peers.mu.Unlock()
+	a.tellHost(func(h Host) error { return h.PlayerAdded(a.playerInfo(s)) })
+	return p
+}
+
+// part tells the plugins how a player was in the end. It never comes back; the next session is somebody new to them.
+func (a *API) part(p *peer) {
+	last := a.infoOf(p.Body())
+	a.tellHost(func(h Host) error { return h.EntityGone(p.id, WhyQuit, last) })
+	a.peers.remove(p.id)
+	a.bars.dismiss(p.id)
+	a.shelves.dropHolder(p.id)
+}
+
+// tellHost reports whether the message is on its way. It is not while the host is lost, which the server deals with, or
+// while a plugin thread is being served in the middle of another message.
+func (a *API) tellHost(tell func(Host) error) bool { return tell(a.opt.Host()) == nil }
+
+// sayGoodbye tells the plugins about entities they know that have gone in this tick.
+func (a *API) sayGoodbye() {
+	a.eachGone(func(e *entity.Entity) { a.goodbye(e) })
+}
+
+func (a *API) eachGone(f func(*entity.Entity)) {
+	for _, l := range *a.levels.Load() {
+		if l == nil {
+			continue
+		}
+		if x, ok := l.Ents.(interface{ Gone() []*entity.Entity }); ok {
+			for _, e := range x.Gone() {
+				f(e)
+			}
+		}
+	}
+}
+
+// sayGoodbyeTo makes sure that plugins get the last state of an entity before they hear that it is gone.
+func (a *API) sayGoodbyeTo(id entity.ID) {
+	a.eachGone(func(e *entity.Entity) {
+		if e.ID == id {
+			a.goodbye(e)
+		}
+	})
+}
+
+var reasons = [...]Why{
+	entity.Alive: WhyDiscarded, entity.Killed: WhyKilled, entity.Discarded: WhyDiscarded, entity.Unloaded: WhyUnloaded, entity.ChangedWorld: WhyWorld,
+	entity.Quit: WhyQuit,
+}
+
+// goodbye leaves out players: they are only gone when their session ends, whatever happens to their body.
+func (a *API) goodbye(e *entity.Entity) {
+	if _, player := e.Logic.(*entities.Player); player || !e.Seen {
+		return
+	}
+	last := a.infoOf(e)
+	if a.tellHost(func(h Host) error { return h.EntityGone(int32(e.ID), reasons[e.Removed], last) }) {
+		e.Seen = false
+	}
+}

@@ -1,0 +1,174 @@
+package plugapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/hex"
+	"fmt"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"runtime/debug"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+)
+
+func (o ops) ServerOnline() ([]PlayerInfo, error) {
+	online := o.api.game.Sessions.Players()
+	list := make([]PlayerInfo, len(online))
+	for i, p := range online {
+		list[i] = o.api.playerInfo(p)
+	}
+	return list, nil
+}
+
+const patience = 30 * time.Second // for the disk
+
+// aside runs f on another goroutine and waits for it, while plugin threads are still served.
+func aside[T any](a *API, f func(context.Context) (T, error)) (v T, err error) {
+	type outcome struct {
+		v   T
+		err error
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), patience)
+	defer cancel()
+	done, result := make(chan struct{}), make(chan outcome, 1)
+	go func() {
+		defer close(done)
+		defer func() {
+			if p := recover(); p != nil {
+				result <- outcome{err: fmt.Errorf("panic: %v\n%s", p, debug.Stack())}
+			}
+		}()
+		v, err := f(ctx)
+		result <- outcome{v, err}
+	}()
+	if err := a.opt.Loop.Wait(ctx, done); err != nil {
+		return v, err
+	}
+	r := <-result
+	return r.v, r.err
+}
+
+// savedPlayer returns the data of somebody who plays now.
+func (a *API) savedPlayer(id [16]byte) (*nbt.Compound, bool) {
+	p := a.game.Sessions.ByID(id)
+	if p == nil {
+		return nil, false
+	}
+	return a.game.Entities.SavePlayer(bodyOf(p)), true
+}
+
+// offline reads the data of a player from the disk. It may block.
+func (a *API) offline(ctx context.Context, id [16]byte) (any, error) {
+	c, err := a.game.Players.Load(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("read the data of player %s: %w", dashed(id), err)
+	}
+	if c == nil {
+		return nil, nil
+	}
+	return c, nil
+}
+
+func (o ops) ServerOffline(id [16]byte) (any, error) {
+	if c, ok := o.api.savedPlayer(id); ok {
+		return c, nil
+	}
+	return aside(o.api, func(ctx context.Context) (any, error) { return o.api.offline(ctx, id) })
+}
+
+func (o ops) ServerOfflineByName(name string) (*Profile, error) {
+	if p := o.api.game.Sessions.ByName(name); p != nil {
+		profile := profileOf(p.Profile())
+		return &profile, nil
+	}
+	if p, ok := o.api.game.Known(name); ok {
+		profile := profileOf(p)
+		return &profile, nil
+	}
+	return nil, nil
+}
+
+func (o ops) ServerKnown() ([]Profile, error) { return aside(o.api, o.api.everybody) }
+
+// everybody lists who has a player file. It may block.
+func (a *API) everybody(ctx context.Context) ([]Profile, error) {
+	names, err := a.game.Players.Names(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list the player files: %w", err)
+	}
+	list := make([]Profile, 0, len(names))
+	for id, name := range names {
+		list = append(list, Profile{ID: id, Name: name})
+	}
+	slices.SortFunc(list, func(a, b Profile) int { return bytes.Compare(a.ID[:], b.ID[:]) })
+	return list, nil
+}
+
+func dashed(id [16]byte) string {
+	b := hex.EncodeToString(id[:])
+	return b[:8] + "-" + b[8:12] + "-" + b[12:16] + "-" + b[16:20] + "-" + b[20:]
+}
+
+func (o ops) ServerWorlds() ([]WorldInfo, error) {
+	var list []WorldInfo
+	for _, l := range *o.api.levels.Load() {
+		if l != nil {
+			list = append(list, o.api.worldInfo(l))
+		}
+	}
+	return list, nil
+}
+
+func (a *API) worldInfo(l *tick.Level) WorldInfo {
+	info := a.levelInfo()
+	return WorldInfo{
+		W: int32(l.Index), Key: string(l.Dim.Key), Name: worldName(info.Name, l.Dim.Key), UUID: info.WorldIDs[l.Dim.Key],
+		Env: a.environment(l), MinY: l.Dim.MinY, MaxY: l.Dim.MinY + l.Dim.Height(), Seed: info.Seed, Sea: a.game.Sea(l),
+	}
+}
+
+// levelInfo is empty while no level is open, which plugins that load early can see.
+func (a *API) levelInfo() *port.LevelInfo {
+	if info := a.game.Level(); info != nil {
+		return info
+	}
+	return &port.LevelInfo{}
+}
+
+// Places of the Environment enum of the Bukkit API.
+const (
+	envNormal uint8 = iota
+	envNether
+	envEnd
+	envCustom
+)
+
+// worldName is what the Bukkit API calls a dimension.
+func worldName(level string, dim key.Key) string {
+	switch dim {
+	case "minecraft:overworld":
+		return level
+	case "minecraft:the_nether":
+		return level + "_nether"
+	case "minecraft:the_end":
+		return level + "_the_end"
+	}
+	return level + "_" + strings.NewReplacer(":", "_", "/", "_").Replace(string(dim))
+}
+
+func (a *API) environment(l *tick.Level) uint8 {
+	switch a.data.Reg["minecraft:dimension_type"].Key(l.Dim.Type) {
+	case "minecraft:overworld", "minecraft:overworld_caves":
+		return envNormal
+	case "minecraft:the_nether":
+		return envNether
+	case "minecraft:the_end":
+		return envEnd
+	}
+	return envCustom
+}

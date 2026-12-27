@@ -1,0 +1,229 @@
+package plugapi
+
+import (
+	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+)
+
+// Beings returns what tells the plugins about entities. Hand it to the entities package.
+func (a *API) Beings() entities.Listener { return beings{API: a} }
+
+type beings struct {
+	entities.Quiet
+	*API
+}
+
+const customDamage = "CUSTOM"
+
+// damageCauses names the types of damage in the words of the plugin API.
+var damageCauses = map[key.Key]string{
+	"arrow": "PROJECTILE", "bad_respawn_point": "BLOCK_EXPLOSION", "cactus": "CONTACT", "campfire": "CAMPFIRE", "cramming": "CRAMMING",
+	"dragon_breath": "DRAGON_BREATH", "drown": "DROWNING", "dry_out": "DRYOUT", "ender_pearl": "FALL", "explosion": "BLOCK_EXPLOSION",
+	"fall": "FALL", "falling_anvil": "FALLING_BLOCK", "falling_block": "FALLING_BLOCK", "falling_stalactite": "FALLING_BLOCK",
+	"fireball": "PROJECTILE", "fireworks": "ENTITY_EXPLOSION", "fly_into_wall": "FLY_INTO_WALL", "freeze": "FREEZE", "generic_kill": "KILL",
+	"hot_floor": "HOT_FLOOR", "in_fire": "FIRE", "in_wall": "SUFFOCATION", "indirect_magic": "MAGIC", "lava": "LAVA",
+	"lightning_bolt": "LIGHTNING", "mace_smash": "ENTITY_ATTACK", "magic": "MAGIC", "mob_attack": "ENTITY_ATTACK",
+	"mob_attack_no_aggro": "ENTITY_ATTACK", "mob_projectile": "PROJECTILE", "on_fire": "FIRE_TICK", "out_of_world": "VOID",
+	"outside_border": "WORLD_BORDER", "player_attack": "ENTITY_ATTACK", "player_explosion": "ENTITY_EXPLOSION", "sonic_boom": "SONIC_BOOM",
+	"spear": "ENTITY_ATTACK", "spit": "PROJECTILE", "stalagmite": "CONTACT", "starve": "STARVATION", "sting": "ENTITY_ATTACK",
+	"sweet_berry_bush": "CONTACT", "thorns": "THORNS", "thrown": "PROJECTILE", "trident": "PROJECTILE", "unattributed_fireball": "PROJECTILE",
+	"wind_charge": "PROJECTILE", "wither": "WITHER", "wither_skull": "PROJECTILE",
+}
+
+const vanillaPrefix = len("minecraft:")
+
+func (a *API) causeOf(s *entities.Source) string {
+	name := a.data.Reg["minecraft:damage_type"].Key(s.Type)
+	if len(name) > vanillaPrefix {
+		if cause := damageCauses[name[vanillaPrefix:]]; cause != "" {
+			return cause
+		}
+	}
+	return customDamage
+}
+
+func (b beings) Hurting(e *entity.Entity, h *entities.Hit) bool {
+	if !b.bus.Wants(event.KindEntityDamage) {
+		return true
+	}
+	x := b.hits.take()
+	defer b.hits.give(x)
+	x.ID, x.Cause, x.Type, x.Block, x.Damage = idOf(e), b.causeOf(&h.Source), int32(h.Type), noBlock, float64(h.Amount)
+	x.By, x.Direct = idOf(h.By), idOf(h.Direct)
+	if h.Direct == nil {
+		x.Direct = x.By
+	}
+	if h.At != nil {
+		x.Block = blockAt(*h.At)
+	}
+	b.bus.Fire(x)
+	if !x.Cancelled {
+		h.Amount = float32(x.Damage)
+	}
+	return !x.Cancelled
+}
+
+func (b beings) Dying(e *entity.Entity, d *entities.Death) bool {
+	p, ok := e.Logic.(*entities.Player)
+	if !ok {
+		if !b.bus.Wants(event.KindEntityDeath) {
+			return true
+		}
+		x := event.EntityDeath{ID: idOf(e), Type: int32(d.Source.Type), By: idOf(d.Source.By), Drops: d.Drops, XP: d.Experience}
+		b.bus.Fire(&x)
+		d.Drops, d.Experience = x.Drops, x.XP
+		return !x.Cancelled
+	}
+	if !b.bus.Wants(event.KindPlayerDeath) {
+		return true
+	}
+	x := event.PlayerDeath{P: idOf(e), Type: int32(d.Source.Type), By: idOf(d.Source.By), Message: d.Message, Drops: d.Drops, XP: d.Experience,
+		KeepInv: d.KeepItems, KeepLevel: d.KeepLevels}
+	b.bus.Fire(&x)
+	d.Message, d.Drops, d.Experience, d.KeepItems, d.KeepLevels = x.Message, x.Drops, x.XP, x.KeepInv, x.KeepLevel
+	if !x.Cancelled && !x.KeepLevel && x.NewXP > 0 {
+		b.game.Entities.SetExperience(p, 0, 0)
+		b.game.Entities.AddExperience(p, x.NewXP)
+		d.KeepLevels = true
+	}
+	return !x.Cancelled
+}
+
+func (b beings) Healing(e *entity.Entity, amount *float32, why entities.Heal) bool {
+	if !b.bus.Wants(event.KindEntityRegainHealth) {
+		return true
+	}
+	x := event.EntityRegainHealth{ID: idOf(e), Amount: float64(*amount), Reason: string(why)}
+	b.bus.Fire(&x)
+	*amount = float32(x.Amount)
+	return !x.Cancelled
+}
+
+func (b beings) Burning(e *entity.Entity, ticks *int32) bool {
+	if !b.bus.Wants(event.KindEntityCombust) {
+		return true
+	}
+	x := event.EntityCombust{ID: idOf(e), By: nobody, Block: noBlock, Seconds: float32(*ticks) / ticksPerSecond}
+	b.bus.Fire(&x)
+	*ticks = int32(x.Seconds * ticksPerSecond)
+	return !x.Cancelled
+}
+
+func (b beings) FoodChanging(p *entities.Player, level *int32) bool {
+	if !b.bus.Wants(event.KindFoodLevelChange) {
+		return true
+	}
+	x := event.FoodLevelChange{P: idOf(p.Entity), Food: *level}
+	b.bus.Fire(&x)
+	*level = x.Food
+	return !x.Cancelled
+}
+
+func (b beings) ModeChanging(p *entities.Player, to entities.Mode) bool {
+	if !b.bus.Wants(event.KindPlayerGameModeChange) {
+		return true
+	}
+	cause := ModeCauseUnknown
+	if b.byPlugin > 0 {
+		cause = ModeCausePlugin
+	}
+	x := event.PlayerGameModeChange{P: idOf(p.Entity), Mode: uint8(to), Cause: uint8(cause)}
+	b.bus.Fire(&x)
+	return !x.Cancelled
+}
+
+func (b beings) Toggling(p *entities.Player, what entities.Stance, on bool) bool {
+	toggles := [...]Toggle{entities.Sneak: ToggleSneak, entities.Sprint: ToggleSprint, entities.Fly: ToggleFlight}
+	if int(what) >= len(toggles) || !b.bus.Wants(event.KindPlayerToggle) {
+		return true
+	}
+	x := event.PlayerToggle{P: idOf(p.Entity), What: uint8(toggles[what]), On: on}
+	b.bus.Fire(&x)
+	return !x.Cancelled
+}
+
+func (b beings) Dropping(p *entities.Player, dropped *entity.Entity) (ok bool) {
+	if !b.bus.Wants(event.KindPlayerDropItem) {
+		return true
+	}
+	b.introducing(dropped, func() {
+		x := event.PlayerDropItem{P: idOf(p.Entity), ID: idOf(dropped), It: dropped.Logic.(*entities.Item).Stack}
+		b.bus.Fire(&x)
+		ok = !x.Cancelled
+	})
+	if !ok {
+		b.abort(dropped)
+	}
+	return ok
+}
+
+func (b beings) Picking(e, dropped *entity.Entity, left int32) bool {
+	if !b.bus.Wants(event.KindEntityPickupItem) {
+		return true
+	}
+	x := event.EntityPickupItem{ID: idOf(e), It: idOf(dropped), Left: left}
+	b.bus.Fire(&x)
+	return !x.Cancelled
+}
+
+func (b beings) Appearing(dropped *entity.Entity, st item.Stack) (ok bool) {
+	if !b.bus.Wants(event.KindItemSpawn) {
+		return true
+	}
+	b.introducing(dropped, func() {
+		x := event.ItemSpawn{ID: idOf(dropped), At: b.locOf(dropped), It: st}
+		b.bus.Fire(&x)
+		ok = !x.Cancelled
+	})
+	if !ok {
+		b.abort(dropped)
+	}
+	return ok
+}
+
+// Teleporting only hears of portals. Players are the business of the sessions, and there is no event for anything else.
+func (b beings) Teleporting(e *entity.Entity, to *entities.Place, cause string) bool {
+	if _, ok := e.Logic.(*entities.Player); ok || cause != "NETHER_PORTAL" && cause != "END_PORTAL" || !b.bus.Wants(event.KindEntityPortal) {
+		return true
+	}
+	x := event.EntityPortal{ID: idOf(e), From: b.locOf(e), To: at(int32(to.Level.Index), to.Pos, to.Rot)}
+	before := x.To
+	b.bus.Fire(&x)
+	if x.Cancelled || x.To == before {
+		return !x.Cancelled
+	}
+	l, pos, rot, err := b.place(x.To)
+	if err != nil {
+		return false
+	}
+	to.Level, to.Pos, to.Rot = l, pos, rot
+	return true
+}
+
+func (b beings) Respawning(p *entities.Player, to *entities.Place) {
+	if !b.bus.Wants(event.KindPlayerRespawn) || to.Level == nil {
+		return
+	}
+	x := event.PlayerRespawn{P: idOf(p.Entity), At: at(int32(to.Level.Index), to.Pos, to.Rot), Reason: "DEATH"}
+	x.Bed, x.Anchor = b.homeOf(p, to)
+	b.bus.Fire(&x)
+	if l, pos, rot, err := b.place(x.At); err == nil {
+		to.Level, to.Pos, to.Rot = l, pos, rot
+	}
+}
+
+// homeOf tells what brings a player back to where it wants to live.
+func (a *API) homeOf(p *entities.Player, to *entities.Place) (bed, anchor bool) {
+	if p.Home == nil || p.Home.Dim != to.Level.Dim.Key || p.Home.Forced {
+		return false, false
+	}
+	s, ok := to.Level.Blocks.Get(p.Home.Pos)
+	if !ok {
+		return false, false
+	}
+	class := a.data.BlockOf(s).Class
+	return class == "BedBlock", class == "RespawnAnchorBlock"
+}

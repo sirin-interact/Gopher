@@ -1,0 +1,168 @@
+package plugapi
+
+import (
+	"fmt"
+
+	"github.com/sirin-interact/gopher/internal/app/play/container"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+const noView int32 = -1
+
+// ViewOpen returns the number of the window, or -1 when another plugin refused.
+func (o ops) ViewOpen(id, i int32, title text.Text) (int32, error) {
+	a := o.api
+	p, _, err := a.player(id)
+	if err != nil {
+		return noView, err
+	}
+	x, err := a.shelf(i)
+	if err != nil {
+		return noView, err
+	}
+	menu := a.menuOf(x)
+	if menu == registry.None || p.Dead() {
+		return noView, fmt.Errorf("%w: the inventory cannot be opened", ErrState)
+	}
+	parts := x.parts
+	if x.kind == kindPlayer {
+		parts = append(parts[:1:1], inventory.New(a.game.Items, 5*row-x.len()))
+	}
+	screen := a.game.Screen(p)
+	w := screen.Plain(a.data.Reg[menuRegistry].Key(menu), container.Station{}, parts...)
+	for i := x.len(); w.Slots[i].Inv != w.Player; i++ {
+		w.Slots[i].Accept = nothing // a player has 41 slots, but the rows of a chest have nine
+	}
+	a.shelves.byContent[content{w, topSlots(w)}] = x
+	x.shown++
+	if !screen.Open(w, title) || screen.Window() != w {
+		a.forgetWindow(w)
+		return noView, nil
+	}
+	return w.ID(), nil
+}
+
+func nothing(item.Stack) bool { return false }
+
+func (o ops) ViewClose(id int32, reason string) error {
+	p, _, err := o.api.player(id)
+	if err != nil {
+		return err
+	}
+	o.api.game.Screen(p).Close(container.Reason(reason))
+	return nil
+}
+
+func (o ops) ViewCursor(id int32) (item.Stack, error) {
+	p, _, err := o.api.player(id)
+	if err != nil {
+		return item.Stack{}, err
+	}
+	return o.api.game.Screen(p).Window().Carried, nil
+}
+
+func (o ops) ViewSetCursor(id int32, it item.Stack) error {
+	p, _, err := o.api.player(id)
+	if err != nil {
+		return err
+	}
+	o.api.game.Screen(p).SetCursor(it)
+	return nil
+}
+
+// ViewInfo describes the window a player looks at, or the one that plugins are asked about right now.
+func (o ops) ViewInfo(id int32) (ViewInfo, error) {
+	a := o.api
+	p, s, err := a.player(id)
+	if err != nil {
+		return ViewInfo{}, err
+	}
+	x := a.meet(s)
+	w, number := x.opening, x.nextView()
+	if w == nil {
+		w = a.game.Screen(p).Window()
+		number = w.ID()
+	}
+	v := ViewInfo{View: number, Top: a.topOf(w), Menu: noMenu, Title: text.Plain("")}
+	if w.Kind != "" {
+		v.Menu, v.Title = int32(a.data.ID(menuRegistry, w.Kind)), x.title
+	}
+	return v, nil
+}
+
+// topSlots counts the slots above those of the player.
+func topSlots(w *container.Window) int {
+	n := 0
+	for n < len(w.Slots) && (w.Slots[n].Inv == nil || w.Slots[n].Inv != w.Player) {
+		n++
+	}
+	return n
+}
+
+// topOf returns the inventory above the slots of the player in a window. Slots that belong to no inventory, such as those
+// of a crafting grid with its result, are one of their own as long as the window is open.
+func (a *API) topOf(w *container.Window) int32 {
+	n := topSlots(w)
+	if n == 0 {
+		return noShelf
+	}
+	if x := a.shelves.byContent[content{w, n}]; x != nil {
+		return x.id
+	}
+	x := shelf{kind: kindOf(w), menu: a.data.ID(menuRegistry, w.Kind), holder: nobody}
+	if x.parts = partsOf(w.Slots[:n]); x.parts != nil {
+		return a.shelve(x)
+	}
+	x.window, x.key = w, content{w, n}
+	return a.shelves.put(&x).id
+}
+
+// partsOf returns the inventories that some slots show from beginning to end, or nil when they show anything else.
+func partsOf(slots []inventory.Slot) (parts []*inventory.Inventory) {
+	for len(slots) > 0 {
+		v := slots[0].Inv
+		if v == nil || v.Len() > len(slots) {
+			return nil
+		}
+		for i := range v.Len() {
+			if slots[i].Inv != v || slots[i].Index != i {
+				return nil
+			}
+		}
+		parts, slots = append(parts, v), slots[v.Len():]
+	}
+	return parts
+}
+
+func kindOf(w *container.Window) string {
+	if w.Kind == "" {
+		return kindCrafting
+	}
+	if about, ok := menus[w.Kind]; ok {
+		return about.kind
+	}
+	return kindNone
+}
+
+const lastWindowNumber = 100
+
+// nextView is the number that the next window of a player gets.
+func (p *peer) nextView() int32 { return p.lastView%lastWindowNumber + 1 }
+
+func (a *API) forgetWindow(w *container.Window) {
+	k := content{w, topSlots(w)}
+	x := a.shelves.byContent[k]
+	if x == nil {
+		return
+	}
+	delete(a.shelves.byContent, k)
+	if x.window != w {
+		x.shown--
+	}
+	if x.window == w || x.freed && x.shown == 0 {
+		a.shelves.drop(x)
+	}
+}

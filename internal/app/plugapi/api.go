@@ -1,0 +1,269 @@
+// Package plugapi connects plugins with the game: it carries out what they ask for and tells them what happens.
+package plugapi
+
+import (
+	"context"
+	"sync/atomic"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/app/cmds"
+	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/container"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/publish"
+	"github.com/sirin-interact/gopher/internal/app/session"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+// Loop is what the API needs from the tick engine.
+type Loop interface {
+	Post(f func())
+	TryReenter(f func()) bool
+	Wait(ctx context.Context, done <-chan struct{}) error
+}
+
+// Options holds what exists before the game does.
+type Options struct {
+	Data *registry.Data
+	Loop Loop
+	Now  func() time.Duration
+	Bus  event.Bus // of the server package, which refuses events while no plugin can see them
+	// Host returns the plugin host as it is now. Touch counts a change of a section, see pluginhost.Host.
+	Host  func() Host
+	Touch func(world, x, y, z int32) uint32
+	Log   tick.Logger
+}
+
+// Game is what the plugins act on. Blocks, Effects and Private may be nil, then their ops answer ErrUnsupported.
+type Game struct {
+	Entities  *entities.Entities
+	Sessions  *session.Service
+	Publisher *publish.Publisher
+	Encode    func(out.Message) ([]byte, error) // makes a frame, on any goroutine
+	Items     *item.Catalog
+	Screen    func(*entities.Player) *container.Screen
+
+	Level   func() *port.LevelInfo // while a level is open
+	Sea     func(*tick.Level) int32
+	Players port.PlayerStore
+	Access  session.Access
+	OpLevel int
+	// Known finds a player who has been here, by name or id, without waiting.
+	Known      func(nameOrID string) (port.Profile, bool)
+	Properties func() Properties
+
+	Chunks  Chunks
+	Blocks  Blocks
+	Effects Effects
+
+	Commands   *cmds.Commands
+	Crowd      cmds.Players
+	Rules      cmds.Rules
+	Difficulty cmds.Difficulty
+	Clocks     cmds.Clocks
+	Sky        Sky
+	Private    PrivateSky
+	Spawns     cmds.Spawns
+	Borders    cmds.Borders
+	Saver      cmds.Saver
+	Stop       func()
+}
+
+// Properties are settings of the server that nothing else in the game knows.
+type Properties struct {
+	ProxyOnline, EnforceWhitelist, AllowNether, AllowEnd bool
+	Port, SpawnProtection                                int32
+	Mode                                                 uint8 // of new players
+	IP, MOTD                                             string
+}
+
+// Chunks loads chunks. ChunksOf makes it from the chunk service.
+type Chunks interface {
+	// Load waits for a chunk and serves plugin threads meanwhile. Without create it fails when the chunk was never generated.
+	Load(ctx context.Context, l *tick.Level, p geom.ChunkPos, create bool) (*world.Column, error)
+	// Request calls done on the tick goroutine once the chunk is there or has failed.
+	Request(l *tick.Level, p geom.ChunkPos, create bool, done func(error))
+	// Peek returns a copy of a chunk that is not loaded, which the caller releases. Not for the tick goroutine.
+	Peek(ctx context.Context, l *tick.Level, p geom.ChunkPos, create bool) (*world.Column, error)
+	// Unload reports false when the chunk has to stay.
+	Unload(l *tick.Level, p geom.ChunkPos) bool
+	// Hold keeps a chunk loaded and running until release is called.
+	Hold(l *tick.Level, p geom.ChunkPos) (release func())
+}
+
+// Blocks changes blocks by the rules of the game.
+type Blocks interface {
+	// Set reports false when nothing changed. Without physics neither the block nor its neighbours react.
+	Set(l *tick.Level, at geom.BlockPos, s registry.State, physics bool) bool
+	SetAll(l *tick.Level, changes []BlockSet, physics bool) int
+	// Saved returns the data of the block entity at a place, or nil. SetSaved reports false when there is none.
+	Saved(l *tick.Level, at geom.BlockPos) *nbt.Compound
+	SetSaved(l *tick.Level, at geom.BlockPos, data *nbt.Compound) bool
+	// Break destroys a block with the drops a tool gets from it.
+	Break(l *tick.Level, at geom.BlockPos, tool item.Stack) bool
+	Drops(l *tick.Level, at geom.BlockPos, tool item.Stack, by *entity.Entity) []item.Stack
+	// Explode reports false when nothing happened.
+	Explode(l *tick.Level, at geom.Vec3, power float32, fire, breaks bool, source *entity.Entity) bool
+	// Inventory returns what the container at a place holds, or nil. A large chest has two parts, of which only one
+	// belongs to the place unless whole is set.
+	Inventory(l *tick.Level, at geom.BlockPos, whole bool) []*inventory.Inventory
+}
+
+// Effect is a status effect. Ticks is -1 for one that does not end.
+type Effect struct {
+	Type      registry.ID
+	Ticks     int32
+	Amplifier int32
+	Flags     uint8 // one bit for each EffectFlag
+}
+
+type Effects interface {
+	Add(*entity.Entity, Effect) bool
+	Remove(*entity.Entity, registry.ID)
+	All(*entity.Entity) []Effect
+}
+
+// Weather is what the sky does. RainFor and ThunderFor count the ticks until rain and thunder start or stop, ClearFor those
+// in which neither can start.
+type Weather struct {
+	Raining, Thundering           bool
+	RainFor, ThunderFor, ClearFor int32
+}
+
+type Sky interface {
+	Weather(*tick.Level) Weather
+	SetWeather(*tick.Level, Weather)
+}
+
+// PrivateSky shows a player another sky than the one of its world.
+type PrivateSky interface {
+	// SetTime adds ticks to the time of the world, or stops the time there when it is fixed.
+	SetTime(p *session.Player, ticks int64, fixed bool)
+	SetWeather(p *session.Player, raining bool)
+	ResetTime(*session.Player)
+	ResetWeather(*session.Player)
+}
+
+// API carries out what plugins ask for and tells them what happens in the game. Methods belong to the tick goroutine unless
+// they say otherwise.
+type API struct {
+	opt    Options
+	data   *registry.Data
+	log    tick.Logger
+	bus    event.Bus
+	game   Game
+	known  known
+	levels atomic.Pointer[[]*tick.Level] // by index
+
+	main, others Core
+	peers        peers
+	bars         bars
+	shelves      shelves
+	tickets      map[ticketKey]func()
+	unborn       []*entity.Entity // plugins know them before they are in a level
+	rights       map[string]string
+
+	revisions revisions
+	section   section
+	moves     spare[event.PlayerMove]
+	hits      spare[event.EntityDamage]
+	byPlugin  int // ops that run now and cause events which name their cause
+	took      [tickSamples]int64
+	ticks     uint64
+}
+
+// New returns an API without a game. Its listeners can be handed out before Attach.
+func New(o Options) *API {
+	a := &API{opt: o, data: o.Data, log: o.Log, bus: o.Bus}
+	a.levels.Store(&[]*tick.Level{})
+	a.forget()
+	direct := voice{api: a, deliver: (*API).tell, reused: &reused{}}
+	distant := voice{api: a, deliver: (*API).tellFromAnywhere, distant: true}
+	a.main = serverThread{ops{api: a}, direct}
+	a.others = pluginThread{ops{api: a}, distant, &Retry{With: detached{ops{api: a}}}}
+	return a
+}
+
+// Attach hands over the game. It must come before a plugin host starts.
+func (a *API) Attach(g Game) {
+	a.game = g
+	a.known = a.findKnown()
+}
+
+// Install adds the end-of-tick work to the engine. It must come after the chunk service, which unloads there, and before
+// the entities are installed, which forget who is gone.
+func (a *API) Install(e interface{ AddEnd(tick.Serial) }) { e.AddEnd(endOfTick{a}) }
+
+// Core serves the server thread of the plugin host, Async every other thread.
+func (a *API) Core() Core  { return a.main }
+func (a *API) Async() Core { return a.others }
+
+// Reset forgets everything that belonged to the plugins of a host that is gone. Call it before the next one starts.
+func (a *API) Reset() {
+	for _, release := range a.tickets {
+		release()
+	}
+	a.forget()
+}
+
+func (a *API) forget() {
+	a.tickets, a.unborn, a.byPlugin = map[ticketKey]func(){}, nil, 0
+	a.shelves = shelves{byID: map[int32]*shelf{}, byContent: map[content]*shelf{}, last: a.shelves.last}
+	a.peers.clear()
+	a.bars.clear()
+}
+
+type endOfTick struct{ *API }
+
+func (endOfTick) Name() string { return "plugins" }
+
+func (e endOfTick) Run(t *tick.Tick) {
+	e.sayGoodbye()
+	e.shelves.sweep(t.Number)
+	e.sendTrees()
+	e.took[t.Number%tickSamples] = int64(e.opt.Now() - t.Start)
+	e.ticks = t.Number
+}
+
+// tickSamples is how many ticks the plugin API remembers the length of.
+const tickSamples = 100
+
+// ops are the calls that need the tick goroutine.
+type ops struct {
+	Unsupported
+	api *API
+}
+
+// serverThread puts the ops together that need the tick goroutine and those that only send something.
+type serverThread struct {
+	ops
+	voice
+}
+
+// spare keeps events for the next time, so that frequent ones do not allocate. A handler may cause the same event again, so
+// one is not enough.
+type spare[T any] struct{ free []*T }
+
+func (s *spare[T]) take() *T {
+	if n := len(s.free); n > 0 {
+		e := s.free[n-1]
+		s.free = s.free[:n-1]
+		return e
+	}
+	return new(T)
+}
+
+func (s *spare[T]) give(e *T) {
+	var empty T
+	*e = empty
+	s.free = append(s.free, e)
+}

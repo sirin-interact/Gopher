@@ -1,0 +1,335 @@
+package plugapi
+
+import (
+	"maps"
+	"slices"
+	"strings"
+	"unicode/utf16"
+
+	"github.com/sirin-interact/gopher/internal/app/cmds"
+	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/session"
+	"github.com/sirin-interact/gopher/internal/domain/command"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+)
+
+const vanillaSpace = "minecraft:"
+
+// trusted is a sender whose right to use one command was checked by the plugins.
+type trusted struct {
+	cmds.Sender
+	granted string
+}
+
+func (t trusted) May(level int, permission string) bool {
+	return permission == t.granted && permission != "" || t.Sender.May(level, permission)
+}
+
+// ServerDispatch runs a command of the core after the plugins have checked the permission for it.
+func (o ops) ServerDispatch(sender int32, line string) (bool, error) {
+	g := &o.api.game
+	if sender == console {
+		_, ok := g.Commands.Run(g.Commands.ConsoleSource(false), line)
+		return ok, nil
+	}
+	_, s, err := o.api.player(sender)
+	if err != nil {
+		return false, err
+	}
+	src, err := o.api.trust(s, line)
+	if err != nil {
+		return false, err
+	}
+	_, ok := g.Commands.Run(src, line)
+	return ok, nil
+}
+
+func (a *API) trust(s *session.Player, line string) (*cmds.Source, error) {
+	p, ok := a.game.Crowd.Of(s.Body())
+	if !ok {
+		return nil, ErrGone
+	}
+	src := cmds.PlayerSource(p, s.Level())
+	src.Sender = trusted{p, a.permissions()[labelOf(line)]}
+	return src, nil
+}
+
+// labelOf returns the name of the command in a line, without slash and namespace.
+func labelOf(line string) string {
+	label, _, _ := strings.Cut(strings.TrimPrefix(line, "/"), " ")
+	if _, bare, ok := strings.Cut(label, ":"); ok {
+		return bare
+	}
+	return label
+}
+
+// lister sees all commands and takes down what those ask for that not everybody may use.
+type lister struct {
+	cmds.Sender
+	asked []string
+}
+
+func (l *lister) May(level int, permission string) bool {
+	if level > command.Everyone {
+		l.asked = append(l.asked, permission)
+	}
+	return true
+}
+
+type outsider struct{ cmds.Sender }
+
+func (outsider) May(level int, _ string) bool { return level <= command.Everyone }
+
+// permissions returns what the commands of the core ask for, by name. It is empty for what everybody may use.
+func (a *API) permissions() map[string]string {
+	if a.rights != nil {
+		return a.rights
+	}
+	free := map[string]bool{}
+	for _, name := range a.game.Commands.Names(outsider{}) {
+		free[name] = true
+	}
+	a.rights = map[string]string{}
+	all, next := &lister{}, 0
+	for _, name := range a.game.Commands.Names(all) {
+		permission := ""
+		if !free[name] {
+			permission = all.asked[next]
+			next++
+		}
+		space, bare, _ := strings.Cut(name, ":")
+		if _, taken := a.rights[bare]; !taken || space+":" != vanillaSpace { // commands of Gopher win
+			a.rights[bare] = permission
+		}
+	}
+	return a.rights
+}
+
+func (o ops) ServerCommands() ([]CoreCommand, error) {
+	rights := o.api.permissions()
+	list := make([]CoreCommand, 0, len(rights))
+	for _, name := range slices.Sorted(maps.Keys(rights)) {
+		list = append(list, CoreCommand{Name: name, About: "A command of the server", Permission: rights[name]})
+	}
+	return list, nil
+}
+
+// Commands puts the plugins between the players and the commands of the core. own runs the commands while no plugins can.
+func (a *API) Commands(own session.Commands) session.Commands { return crossing{a, own} }
+
+type crossing struct {
+	*API
+	own session.Commands
+}
+
+func (c crossing) Run(p *session.Player, line string) {
+	id := c.meet(p).id
+	if _, err := c.opt.Host().Command(id, line); err != nil {
+		c.log.Warnf("The plugins did not run /%s for %s: %v", line, p.Login(), err)
+	}
+}
+
+// Suggest asks whoever the command belongs to.
+func (c crossing) Suggest(p *session.Player, line string) (start int, list []out.Suggestion) {
+	x := c.meet(p)
+	bare := strings.TrimPrefix(line, "/")
+	label, _, typed := strings.Cut(bare, " ")
+	if typed && x.core[label] {
+		if src, err := c.trust(p, bare); err == nil {
+			return c.game.Commands.Suggest(src, line)
+		}
+	}
+	found, err := c.opt.Host().Complete(x.id, bare)
+	if err != nil {
+		return 0, nil
+	}
+	list = make([]out.Suggestion, len(found))
+	for i, s := range found {
+		list[i].Text = s
+	}
+	word := line[:strings.LastIndexByte(line, ' ')+1]
+	if word == "" && len(bare) < len(line) {
+		word = "/"
+	}
+	return len(utf16.Encode([]rune(word))), list
+}
+
+// ConsoleRun runs a line that was typed into the console.
+func (a *API) ConsoleRun(line string) {
+	if _, err := a.opt.Host().Command(console, line); err != nil {
+		a.log.Warnf("The plugins did not run the command: %v", err)
+	}
+}
+
+// ConsoleComplete returns whole lines.
+func (a *API) ConsoleComplete(line string) []string {
+	bare := strings.TrimPrefix(line, "/")
+	found, err := a.opt.Host().Complete(console, bare)
+	if err != nil {
+		return nil
+	}
+	before := line[:strings.LastIndexByte(line, ' ')+1]
+	for i := range found {
+		found[i] = before + found[i]
+	}
+	return found
+}
+
+// PlayerSendCommands sends the commands at the end of the tick, however often it is asked for.
+func (o ops) PlayerSendCommands(id int32) error {
+	if o.api.peers.find(id) == nil {
+		return ErrGone
+	}
+	o.api.peers.outdate(id)
+	return nil
+}
+
+func (a *API) sendTrees() {
+	for _, id := range a.peers.outdated() {
+		if p := a.peers.find(id); p != nil {
+			if tree := a.treeFor(p); tree != nil {
+				p.Viewer().Send(tree)
+			}
+		}
+	}
+}
+
+func (c crossing) Tree(p *session.Player) *out.Commands {
+	if tree := c.treeFor(c.meet(p)); tree != nil {
+		return tree
+	}
+	return c.own.Tree(p)
+}
+
+// Bits of Node.flags, as on the wire.
+const (
+	nodeRuns       = 4
+	nodeAsksServer = 16
+	nodeRestricted = 32
+)
+
+// treeFor returns all commands a player may use, or nil when the plugins do not answer. The plugins know a command of the
+// core only by name, so that its arguments come from here.
+func (a *API) treeFor(p *peer) *out.Commands {
+	nodes, err := a.opt.Host().Tree(p.id)
+	if err != nil || len(nodes) == 0 {
+		return nil
+	}
+	tree := &out.Commands{Nodes: make([]out.CommandNode, len(nodes))}
+	for i, n := range nodes {
+		tree.Nodes[i] = nodeOf(n)
+	}
+	p.core = coreNames(tree)
+	if own := a.ownTree(p); own != nil {
+		graft(tree, own, p.core)
+	}
+	tree.Nodes[0].Children = a.offered(p, tree, tree.Nodes[0].Children)
+	return tree
+}
+
+func (a *API) ownTree(p *peer) *out.Commands {
+	player, ok := a.game.Crowd.Of(p.Body())
+	if !ok {
+		return nil
+	}
+	return a.game.Commands.Tree(&lister{Sender: player}, true)
+}
+
+func nodeOf(n Node) out.CommandNode {
+	x := out.CommandNode{Kind: n.Kind, Name: n.Name, Executable: n.Flags&nodeRuns != 0, Restricted: n.Flags&nodeRestricted != 0,
+		AskServer: n.Flags&nodeAsksServer != 0, Children: n.Children, Redirect: n.Redirect, Literals: n.Literals}
+	if n.Parser != "" {
+		x.Parser = out.Parser{Type: key.Key(n.Parser), Min: n.Min, Max: n.Max}
+		if len(n.Extra) > 0 && n.Extra[0] >= '0' && n.Extra[0] <= '9' {
+			x.Parser.Flags = n.Extra[0] - '0'
+		} else {
+			x.Parser.Registry = key.Key(n.Extra)
+		}
+	}
+	return x
+}
+
+// coreNames finds the names that stand for commands of the core. Plugins enter every command with their own prefix as
+// well, so that a short name without any other prefix is not theirs.
+func coreNames(tree *out.Commands) map[string]bool {
+	names, taken := map[string]bool{}, map[string]bool{}
+	each := func(f func(space, name string)) {
+		for _, i := range tree.Nodes[0].Children {
+			space, name, ok := strings.Cut(tree.Nodes[i].Name, ":")
+			if !ok {
+				space, name = "", space
+			}
+			f(space, name)
+		}
+	}
+	each(func(space, name string) { taken[name] = taken[name] || space != "" && space+":" != vanillaSpace })
+	each(func(space, name string) {
+		if space+":" == vanillaSpace {
+			names[vanillaSpace+name] = true
+			names[name] = !taken[name]
+		}
+	})
+	return names
+}
+
+// graft gives the commands of the core in a tree the arguments they have in the tree of the core.
+func graft(tree, own *out.Commands, core map[string]bool) {
+	at := map[string]int32{}
+	for _, i := range own.Nodes[0].Children {
+		at[own.Nodes[i].Name] = i
+	}
+	moved := map[int32]int32{0: 0} // whatever leads back to the start
+	var move func(int32) int32
+	move = func(i int32) int32 {
+		if i < 0 {
+			return i
+		}
+		if to, ok := moved[i]; ok {
+			return to
+		}
+		n, to := own.Nodes[i], int32(len(tree.Nodes))
+		moved[i] = to
+		tree.Nodes = append(tree.Nodes, n)
+		n.Children = make([]int32, len(n.Children))
+		for k, child := range own.Nodes[i].Children {
+			n.Children[k] = move(child)
+		}
+		n.Redirect = move(n.Redirect)
+		tree.Nodes[to] = n
+		return to
+	}
+	children := make([]int32, len(tree.Nodes[0].Children))
+	for k, i := range tree.Nodes[0].Children {
+		children[k] = i
+		if name := tree.Nodes[i].Name; core[name] {
+			if from, ok := at[name]; ok {
+				children[k] = move(from)
+			}
+		}
+	}
+	tree.Nodes[0].Children = children
+}
+
+// offered lets plugins take commands out of what a client is told.
+func (a *API) offered(p *peer, tree *out.Commands, children []int32) []int32 {
+	if !a.bus.Wants(event.KindPlayerCommandSend) {
+		return children
+	}
+	x := event.PlayerCommandSend{P: p.id}
+	for _, i := range children {
+		x.Names = append(x.Names, tree.Nodes[i].Name)
+	}
+	a.bus.Fire(&x)
+	left := map[string]bool{}
+	for _, name := range x.Names {
+		left[name] = true
+	}
+	kept := make([]int32, 0, len(children))
+	for _, i := range children {
+		if left[tree.Nodes[i].Name] {
+			kept = append(kept, i)
+		}
+	}
+	return kept
+}

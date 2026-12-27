@@ -1,0 +1,175 @@
+package plugapi
+
+import (
+	"fmt"
+	"math"
+
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/session"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+const (
+	nobody  int32 = -1
+	console int32 = -2
+	noWorld int32 = -1
+	noShelf int32 = -1
+	noMenu  int32 = -1
+	noFace  uint8 = 255
+)
+
+// noBlock stands for a missing position.
+var noBlock = geom.BlockPos{Y: math.MinInt32}
+
+// level finds a world by its number, on any goroutine.
+func (a *API) level(w int32) (*tick.Level, error) {
+	levels := *a.levels.Load()
+	if w < 0 || int(w) >= len(levels) || levels[w] == nil {
+		return nil, ErrGone
+	}
+	return levels[w], nil
+}
+
+// entity also finds players who are dead or about to enter the world, and what is about to appear.
+func (a *API) entity(id int32) (*entity.Entity, error) {
+	if s := a.game.Sessions.Of(entity.ID(id)); s != nil {
+		return s.Body(), nil
+	}
+	for _, l := range *a.levels.Load() {
+		if l == nil || l.Ents == nil {
+			continue
+		}
+		if e := l.Ents.ByID(entity.ID(id)); e != nil {
+			return e, nil
+		}
+	}
+	for _, e := range a.unborn {
+		if e.ID == entity.ID(id) {
+			return e, nil
+		}
+	}
+	a.sayGoodbyeTo(entity.ID(id))
+	return nil, ErrGone
+}
+
+func (a *API) player(id int32) (*entities.Player, *session.Player, error) {
+	s := a.game.Sessions.Of(entity.ID(id))
+	if s == nil {
+		return nil, nil, ErrGone
+	}
+	return bodyOf(s), s, nil
+}
+
+func bodyOf(s *session.Player) *entities.Player { return s.Body().Logic.(*entities.Player) }
+
+// being finds an entity of a type that has health.
+func (a *API) being(id int32) (*entity.Entity, error) {
+	e, err := a.entity(id)
+	if err == nil && !a.known.kinds[e.Type].living {
+		return nil, fmt.Errorf("%w: %s does not live", ErrArgument, a.data.Entities[e.Type].Key)
+	}
+	return e, err
+}
+
+// living finds an entity whose health and equipment the game keeps.
+func (a *API) living(id int32) (*entity.Entity, *entities.Living, error) {
+	e, err := a.being(id)
+	if err != nil {
+		return nil, nil, err
+	}
+	l := entities.LivingOf(e)
+	if l == nil {
+		return nil, nil, fmt.Errorf("%w: %s only stands there", ErrUnsupported, a.data.Entities[e.Type].Key)
+	}
+	return e, l, nil
+}
+
+// optional finds an entity that may be nobody.
+func (a *API) optional(id int32) (*entity.Entity, error) {
+	if id == nobody {
+		return nil, nil
+	}
+	return a.entity(id)
+}
+
+// idOf returns the number of an entity for plugins, who are told from now on when it goes.
+func idOf(e *entity.Entity) int32 {
+	if e == nil {
+		return nobody
+	}
+	e.Seen = true
+	return int32(e.ID)
+}
+
+func (a *API) worldOf(e *entity.Entity) int32 {
+	l := a.game.Entities.Level(e)
+	if s := a.game.Sessions.Of(e.ID); s != nil {
+		l = s.Level()
+	}
+	if l == nil {
+		return noWorld
+	}
+	return int32(l.Index)
+}
+
+func at(w int32, p geom.Vec3, r geom.Rot) Loc {
+	return Loc{W: w, X: p.X, Y: p.Y, Z: p.Z, Yaw: r.Yaw, Pitch: r.Pitch}
+}
+
+func (a *API) locOf(e *entity.Entity) Loc { return at(a.worldOf(e), e.Body.Pos, e.Body.Rot) }
+
+// place turns a location into one of the game. Numbers that are none are refused.
+func (a *API) place(l Loc) (*tick.Level, geom.Vec3, geom.Rot, error) {
+	level, err := a.level(l.W)
+	if err != nil {
+		return nil, geom.Vec3{}, geom.Rot{}, err
+	}
+	p, r := position(l)
+	for _, v := range [...]float64{p.X, p.Y, p.Z, float64(r.Yaw), float64(r.Pitch)} {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return nil, geom.Vec3{}, geom.Rot{}, ErrArgument
+		}
+	}
+	return level, p, r, nil
+}
+
+func position(l Loc) (geom.Vec3, geom.Rot) {
+	return geom.Vec3{X: l.X, Y: l.Y, Z: l.Z}, geom.Rot{Yaw: l.Yaw, Pitch: l.Pitch}
+}
+
+// blockAt keeps to the numbers that blocks can have.
+func blockAt(p geom.Vec3) geom.BlockPos {
+	whole := func(v float64) int32 { return int32(min(max(math.Floor(v), math.MinInt32), math.MaxInt32)) }
+	return geom.BlockPos{X: whole(p.X), Y: whole(p.Y), Z: whole(p.Z)}
+}
+
+func (a *API) infoOf(e *entity.Entity) EntityInfo {
+	return EntityInfo{
+		ID: idOf(e), UUID: e.UUID, Type: int32(e.Type), At: a.locOf(e), Vel: e.Body.Vel, Flags: a.flagsOf(e),
+		Name: meta[*text.Text](e, a.known.name),
+	}
+}
+
+func profileOf(p port.Profile) Profile {
+	r := Profile{ID: p.ID, Name: p.Name}
+	for _, x := range p.Properties {
+		prop := Prop{Name: x.Name, Value: x.Value}
+		if x.Signature != "" {
+			prop.Sig = &x.Signature
+		}
+		r.Props = append(r.Props, prop)
+	}
+	return r
+}
+
+func (a *API) playerInfo(s *session.Player) PlayerInfo {
+	first, last := visits(bodyOf(s))
+	return PlayerInfo{
+		Base: a.infoOf(s.Body()), Name: s.Login(), Profile: profileOf(s.Profile()), Locale: s.Settings().Locale, Mode: s.Mode(),
+		Address: s.Link().Remote().String(), First: first, Last: last,
+	}
+}

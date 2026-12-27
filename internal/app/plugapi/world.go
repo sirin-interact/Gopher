@@ -1,0 +1,377 @@
+package plugapi
+
+import (
+	"fmt"
+	"math"
+	"math/rand/v2"
+	"strconv"
+
+	"github.com/sirin-interact/gopher/internal/app/cmds"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+// WorldChunk loads a chunk, and generates it if need be. Without load it reports whether the chunk goes at the end of the tick.
+func (o ops) WorldChunk(w, x, z int32, load bool) (bool, error) {
+	p := geom.ChunkPos{X: x, Z: z}
+	if load {
+		_, _, err := o.api.chunk(w, p)
+		return err == nil, err
+	}
+	l, err := o.api.level(w)
+	return err == nil && o.api.game.Chunks.Unload(l, p), err
+}
+
+// WorldChunkAsync answers with a note, for which the server thread has to be free to listen.
+func (o ops) WorldChunkAsync(w, x, z int32, create bool, token int64) error {
+	o.api.request(w, geom.ChunkPos{X: x, Z: z}, create, func(err error) { o.api.done(token, err == nil) })
+	return nil
+}
+
+// request loads a chunk without waiting and calls then between two ticks.
+func (a *API) request(w int32, p geom.ChunkPos, create bool, then func(error)) {
+	a.later(func() {
+		l, err := a.level(w)
+		if err == nil {
+			err = checkChunk(p)
+		}
+		if err != nil {
+			then(err)
+			return
+		}
+		a.game.Chunks.Request(l, p, create, then)
+	})
+}
+
+func (a *API) later(f func()) { a.opt.Loop.Post(f) }
+
+func (a *API) done(token int64, ok bool) {
+	a.tellHost(func(h Host) error { return h.Done(token, ok) })
+}
+
+func (o ops) WorldLoaded(w, x, z int32) (bool, error) {
+	l, err := o.api.level(w)
+	return err == nil && l.Blocks.Column(geom.ChunkPos{X: x, Z: z}) != nil, err
+}
+
+func (o ops) WorldPlayers(w int32) ([]int32, error) {
+	l, err := o.api.level(w)
+	if err != nil {
+		return nil, err
+	}
+	var list []int32
+	for _, p := range o.api.game.Sessions.Players() {
+		if p.Level() == l {
+			list = append(list, idOf(p.Body()))
+		}
+	}
+	return list, nil
+}
+
+var everywhere = Box{
+	Min: geom.Vec3{X: math.Inf(-1), Y: math.Inf(-1), Z: math.Inf(-1)}, Max: geom.Vec3{X: math.Inf(1), Y: math.Inf(1), Z: math.Inf(1)},
+}
+
+func (o ops) WorldEntities(w int32, box *Box) ([]EntityInfo, error) {
+	l, err := o.api.level(w)
+	if err != nil {
+		return nil, err
+	}
+	if box == nil {
+		box = &everywhere
+	}
+	var list []EntityInfo
+	l.Ents.InBox(geom.AABB{Min: box.Min, Max: box.Max}, func(e *entity.Entity) bool {
+		list = append(list, o.api.infoOf(e))
+		return true
+	})
+	return list, nil
+}
+
+const (
+	dropDelay   = 10 // ticks
+	insideBlock = 0.25
+	dropSpread  = 0.1
+	dropSpeed   = 0.2
+)
+
+// WorldDropItem returns -1 when another plugin refused. A natural drop starts somewhere around the place.
+func (o ops) WorldDropItem(where Loc, it item.Stack, natural bool) (int32, error) {
+	a := o.api
+	l, p, _, err := a.place(where)
+	if err != nil {
+		return nobody, err
+	}
+	if it.Count <= 0 {
+		return nobody, fmt.Errorf("%w: nothing to drop", ErrArgument)
+	}
+	around := func(spread float64) float64 { return (rand.Float64()*2 - 1) * spread }
+	if natural {
+		p.X, p.Y, p.Z = p.X+around(insideBlock), p.Y+around(insideBlock), p.Z+around(insideBlock)
+	}
+	speed := geom.Vec3{X: around(dropSpread), Y: dropSpeed, Z: around(dropSpread)}
+	return idOf(a.game.Entities.DropItem(l, p, speed, it, dropDelay)), nil
+}
+
+func (o ops) WorldSpawnPoint(w int32) (Loc, error) {
+	l, err := o.api.level(w)
+	if err != nil {
+		return Loc{}, err
+	}
+	pos, look := o.api.spawnOf(l)
+	return at(w, geom.Vec3{X: float64(pos.X), Y: float64(pos.Y), Z: float64(pos.Z)}, look), nil
+}
+
+const tickMillis = 50
+
+func (o ops) WorldBorder(w int32) (Border, error) {
+	l, err := o.api.level(w)
+	if err != nil {
+		return Border{}, err
+	}
+	b := o.api.game.Borders.Border(l)
+	return Border{X: b.X, Z: b.Z, Size: b.Size, Target: b.Target, Millis: b.Ticks * tickMillis, Damage: b.Damage, Buffer: b.Buffer,
+		Warn: b.Warn, WarnTime: b.WarnTicks / ticksPerSecond}, nil
+}
+
+const ticksPerSecond = 20
+
+func (o ops) WorldSetBorder(w int32, b Border) error {
+	l, err := o.api.level(w)
+	if err != nil {
+		return err
+	}
+	for _, v := range [...]float64{b.X, b.Z, b.Size, b.Target, b.Damage, b.Buffer} {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return ErrArgument
+		}
+	}
+	o.api.game.Borders.SetBorder(l, borderOf(b))
+	return nil
+}
+
+func borderOf(b Border) cmds.Border {
+	return cmds.Border{X: b.X, Z: b.Z, Size: b.Size, Target: b.Target, Ticks: b.Millis / tickMillis, Damage: b.Damage, Buffer: b.Buffer,
+		Warn: b.Warn, WarnTicks: b.WarnTime * ticksPerSecond}
+}
+
+const clockRegistry = "minecraft:world_clock"
+
+// clock finds a clock, or the one of the level for a number below 0. Versions without clocks have one with the number None.
+func (a *API) clock(l *tick.Level, id int32) (registry.ID, error) {
+	clocks := a.data.Reg[clockRegistry]
+	if clocks == nil {
+		return registry.None, nil
+	}
+	if id >= 0 {
+		if int(id) >= len(clocks.Keys) {
+			return registry.None, ErrArgument
+		}
+		return registry.ID(id), nil
+	}
+	types := a.data.Reg["minecraft:dimension_type"]
+	if l.Dim.Type < 0 || int(l.Dim.Type) >= len(types.Values) {
+		return registry.None, ErrState
+	}
+	name, _ := types.Values[l.Dim.Type].String("default_clock")
+	if found := clocks.ID(key.Key(name)); found != registry.None {
+		return found, nil
+	}
+	return registry.None, ErrState
+}
+
+// WorldTime counts all ticks of the clock of a world. A world without a clock stands at 0.
+func (o ops) WorldTime(w int32) (int64, error) {
+	l, err := o.api.level(w)
+	if err != nil {
+		return 0, err
+	}
+	id, err := o.api.clock(l, -1)
+	if err != nil {
+		return 0, nil
+	}
+	return o.api.game.Clocks.Clock(id).Ticks, nil
+}
+
+func (o ops) WorldSetTime(w, clock int32, ticks int64) error {
+	l, err := o.api.level(w)
+	if err != nil {
+		return err
+	}
+	id, err := o.api.clock(l, clock)
+	if err != nil {
+		return err
+	}
+	c := o.api.game.Clocks.Clock(id)
+	c.Ticks = ticks
+	o.api.game.Clocks.SetClock(id, c)
+	return nil
+}
+
+// WorldWeather lets it rain and thunder for some ticks, or stay dry when a number is below 0. 0 changes nothing.
+func (o ops) WorldWeather(w, rain, thunder int32) error {
+	l, err := o.api.level(w)
+	if err != nil {
+		return err
+	}
+	now := o.api.game.Sky.Weather(l)
+	for _, part := range [...]struct {
+		ticks int32
+		on    *bool
+		left  *int32
+	}{{rain, &now.Raining, &now.RainFor}, {thunder, &now.Thundering, &now.ThunderFor}} {
+		if part.ticks != 0 {
+			*part.on, *part.left = part.ticks > 0, max(part.ticks, -max(part.ticks, -math.MaxInt32))
+		}
+	}
+	now.ClearFor = 0
+	o.api.game.Sky.SetWeather(l, now)
+	return nil
+}
+
+func (a *API) rule(name string) (cmds.Rule, error) {
+	for _, r := range a.game.Rules.Rules() {
+		if string(r.Name) == name {
+			return r, nil
+		}
+	}
+	return cmds.Rule{}, fmt.Errorf("%w: no game rule %q", ErrArgument, name)
+}
+
+func (o ops) WorldRule(w int32, name string) (string, error) {
+	l, err := o.api.level(w)
+	if err != nil {
+		return "", err
+	}
+	r, err := o.api.rule(name)
+	if err != nil {
+		return "", err
+	}
+	v := o.api.game.Rules.Rule(l, r.Name)
+	if r.Switch {
+		return strconv.FormatBool(v != 0), nil
+	}
+	return strconv.Itoa(int(v)), nil
+}
+
+// WorldSetRule reports false for a value the rule cannot have.
+func (o ops) WorldSetRule(w int32, name, value string) (bool, error) {
+	l, err := o.api.level(w)
+	if err != nil {
+		return false, err
+	}
+	r, err := o.api.rule(name)
+	if err != nil {
+		return false, err
+	}
+	v, err := strconv.ParseInt(value, 10, 32)
+	if r.Switch {
+		v, err = 0, nil
+		if value == "true" {
+			v = 1
+		} else if value != "false" {
+			return false, nil
+		}
+	}
+	if err != nil || !r.Switch && (v < int64(r.Min) || v > int64(r.Max)) {
+		return false, nil
+	}
+	o.api.game.Rules.SetRule(l, r.Name, int32(v))
+	return true, nil
+}
+
+func (o ops) WorldExplode(where Loc, power float32, fire, breaks bool, source int32) (bool, error) {
+	if o.api.game.Blocks == nil {
+		return false, ErrUnsupported
+	}
+	l, p, _, err := o.api.place(where)
+	if err != nil {
+		return false, err
+	}
+	e, err := o.api.optional(source)
+	if err != nil {
+		return false, err
+	}
+	return o.api.game.Blocks.Explode(l, p, power, fire, breaks, e), nil
+}
+
+// heightmaps are the maps by their place in the HeightMap enum of the Bukkit API. The two of world generation are gone in a
+// finished chunk, where the map of the same blocks takes their place.
+var heightmaps = [...]uint8{world.MotionBlocking, world.MotionBlockingNoLeaves, world.OceanFloor, world.OceanFloor, world.WorldSurface, world.WorldSurface}
+
+func heightmap(kind uint8) (uint8, error) {
+	if int(kind) >= len(heightmaps) {
+		return 0, ErrArgument
+	}
+	return heightmaps[kind], nil
+}
+
+func (o ops) WorldHighest(w, x, z int32, kind uint8) (int32, error) {
+	at, err := heightmap(kind)
+	if err != nil {
+		return 0, err
+	}
+	_, c, err := o.api.chunk(w, geom.ChunkPos{X: x >> 4, Z: z >> 4})
+	if err != nil {
+		return 0, err
+	}
+	return c.Height(at, x, z) - 1, nil
+}
+
+func (o ops) WorldSave(w int32, flush bool) error {
+	if _, err := o.api.level(w); err != nil {
+		return err
+	}
+	o.api.game.Saver.Save(flush, func(err error) {
+		if err != nil {
+			o.api.log.Errorf("A save that a plugin asked for has failed: %v", err)
+		}
+	})
+	return nil
+}
+
+type ticketKey struct {
+	plugin string
+	w      int32
+	at     geom.ChunkPos
+}
+
+// WorldTickets keeps a chunk loaded for a plugin or lets it go. It reports false when that was so already.
+func (o ops) WorldTickets(w, x, z int32, plugin string, add bool) (bool, error) {
+	l, err := o.api.level(w)
+	if err != nil {
+		return false, err
+	}
+	if plugin == forcedBy {
+		return false, fmt.Errorf("%w: a ticket of nobody", ErrArgument)
+	}
+	at := geom.ChunkPos{X: x, Z: z}
+	if add {
+		return o.api.hold(l, at, plugin), checkChunk(at)
+	}
+	return o.api.letGo(ticketKey{plugin, w, at}), nil
+}
+
+func (a *API) hold(l *tick.Level, at geom.ChunkPos, plugin string) bool {
+	k := ticketKey{plugin, int32(l.Index), at}
+	if a.tickets[k] != nil || checkChunk(at) != nil {
+		return false
+	}
+	a.tickets[k] = a.game.Chunks.Hold(l, at)
+	return true
+}
+
+func (a *API) letGo(k ticketKey) bool {
+	release := a.tickets[k]
+	if release == nil {
+		return false
+	}
+	delete(a.tickets, k)
+	release()
+	return true
+}

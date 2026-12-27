@@ -1,0 +1,67 @@
+package plugapi
+
+import (
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/app/chunks"
+	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+)
+
+var _ chunks.Listener = Lands{}
+
+// ChunksOf adapts the chunk service for the API.
+func ChunksOf(s *chunks.Service) Chunks { return keeper{s} }
+
+type keeper struct{ *chunks.Service }
+
+// Hold also loads the chunks around, without which nothing moves in a chunk.
+func (k keeper) Hold(l *tick.Level, p geom.ChunkPos) (release func()) {
+	return k.Ticket(l, p, 1, 0).Release
+}
+
+// Lands tells the plugins about worlds and chunks. Hand it to the chunk service as its listener.
+type Lands struct{ api *API }
+
+func (a *API) Lands() Lands { return Lands{a} }
+
+// WorldAdded comes before the first chunk of a world, and once more for every new plugin host.
+func (l Lands) WorldAdded(w *tick.Level) {
+	a := l.api
+	levels := slices.Clone(*a.levels.Load())
+	for len(levels) <= int(w.Index) {
+		levels = append(levels, nil)
+	}
+	if levels[w.Index] != w {
+		levels[w.Index] = w
+		a.levels.Store(&levels)
+		a.countWrites(w)
+	}
+	info := a.worldInfo(w)
+	if err := a.opt.Host().WorldAdded(info); err != nil {
+		a.log.Errorf("The plugins were not told about the world %s: %v", info.Name, err)
+	}
+}
+
+func (l Lands) WorldLoaded(w *tick.Level) {
+	if l.api.bus.Wants(event.KindWorldLoad) {
+		l.api.bus.Fire(&event.WorldLoad{W: int32(w.Index)})
+	}
+}
+
+func (l Lands) ChunkLoaded(w *tick.Level, p geom.ChunkPos, fresh bool) {
+	if l.api.bus.Wants(event.KindChunkLoad) {
+		l.api.bus.Fire(&event.ChunkLoad{W: int32(w.Index), X: p.X, Z: p.Z, Fresh: fresh})
+	}
+}
+
+// ChunkUnloading returns whether the chunk is saved. A plugin may only choose not to.
+func (l Lands) ChunkUnloading(w *tick.Level, p geom.ChunkPos, save bool) bool {
+	if !l.api.bus.Wants(event.KindChunkUnload) {
+		return save
+	}
+	e := event.ChunkUnload{W: int32(w.Index), X: p.X, Z: p.Z, Save: save}
+	l.api.bus.Fire(&e)
+	return e.Save
+}
