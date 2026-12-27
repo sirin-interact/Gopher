@@ -1,0 +1,211 @@
+package entity
+
+import (
+	"math"
+	"math/rand/v2"
+	"slices"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+)
+
+func at(id ID, x, y, z float64, width float32) *Entity {
+	e := &Entity{ID: id, UUID: UUID{byte(id), byte(id >> 8), byte(id >> 16)}}
+	e.Body.Pos, e.Body.Size = geom.Vec3{X: x, Y: y, Z: z}, Size{width, width}
+	return e
+}
+
+func ids(list []*Entity) []ID {
+	var out []ID
+	for _, e := range list {
+		out = append(out, e.ID)
+	}
+	return out
+}
+
+func inBox(x Store, box geom.AABB) []ID {
+	var out []ID
+	x.InBox(box, func(e *Entity) bool {
+		out = append(out, e.ID)
+		return true
+	})
+	slices.Sort(out)
+	return out
+}
+
+// TestIndexModel compares the index with a plain list after random changes.
+func TestIndexModel(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 2))
+	x := NewIndex("minecraft:overworld")
+	model := map[ID]*Entity{}
+	random := func() geom.Vec3 {
+		return geom.Vec3{X: r.Float64()*200 - 100, Y: r.Float64()*20 + 60, Z: r.Float64()*200 - 100}
+	}
+	pick := func() *Entity {
+		list := make([]ID, 0, len(model))
+		for id := range model {
+			list = append(list, id)
+		}
+		if len(list) == 0 {
+			return nil
+		}
+		slices.Sort(list)
+		return model[list[r.IntN(len(list))]]
+	}
+	next, gone := ID(0), 0
+	for step := range 20_000 {
+		switch n := r.IntN(10); {
+		case n < 4:
+			next++
+			p := random()
+			e := at(next, p.X, p.Y, p.Z, float32(r.IntN(4)))
+			x.Add(e)
+			model[next] = e
+		case n < 7:
+			if e := pick(); e != nil {
+				e.Body.Pos = random()
+				if n == 4 {
+					e.Body.Size = Size{float32(r.IntN(8)), 1}
+				}
+				x.Moved(e)
+			}
+		default:
+			if e := pick(); e != nil {
+				x.Remove(e.ID, Killed)
+				delete(model, e.ID)
+				gone++
+				if e.Removed != Killed || x.ByID(e.ID) != nil || x.ByUUID(e.UUID) != nil {
+					t.Fatalf("step %d: entity %d is still there", step, e.ID)
+				}
+			}
+		}
+		if step%50 != 0 {
+			continue
+		}
+		p := random()
+		box := Grow(geom.AABB{Min: p, Max: p}, r.Float64()*30, r.Float64()*5, r.Float64()*30)
+		var want []ID
+		for id, e := range model {
+			if Overlap(e.Body.Box(), box) {
+				want = append(want, id)
+			}
+		}
+		slices.Sort(want)
+		if got := inBox(x, box); !slices.Equal(got, want) {
+			t.Fatalf("step %d: box %v has %v, want %v", step, box, got, want)
+		}
+	}
+	if x.Len() != len(model) || len(x.Gone()) != gone {
+		t.Fatalf("%d entities and %d gone, want %d and %d", x.Len(), len(x.Gone()), len(model), gone)
+	}
+	chunks, all := map[geom.ChunkPos][]ID{}, 0
+	for id, e := range model {
+		if x.ByID(id) != e || x.ByUUID(e.UUID) != e {
+			t.Fatalf("entity %d is missing", id)
+		}
+		chunks[ChunkAt(e.Body.Pos)] = append(chunks[ChunkAt(e.Body.Pos)], id)
+	}
+	for range x.All() {
+		all++
+	}
+	seen := 0
+	for p := range x.Chunks() {
+		seen++
+		want := chunks[p]
+		slices.Sort(want)
+		if got := ids(x.InChunk(p)); !slices.Equal(got, want) {
+			t.Fatalf("chunk %v has %v, want %v", p, got, want)
+		}
+	}
+	if all != len(model) || seen != len(chunks) {
+		t.Fatalf("%d entities in %d chunks, want %d in %d", all, seen, len(model), len(chunks))
+	}
+	x.Sweep()
+	if len(x.Gone()) != 0 {
+		t.Error("Sweep kept something")
+	}
+}
+
+func TestInBoxStops(t *testing.T) {
+	x := NewIndex("a")
+	for i := range ID(5) {
+		x.Add(at(i+1, 1, 1, 1, 1))
+	}
+	visited := 0
+	x.InBox(geom.AABB{Max: geom.Vec3{X: 2, Y: 2, Z: 2}}, func(*Entity) bool {
+		visited++
+		return visited < 2
+	})
+	if visited != 2 {
+		t.Errorf("visited %d entities, want 2", visited)
+	}
+}
+
+func TestInBoxTakesAnyBox(t *testing.T) {
+	x := NewIndex("a")
+	x.Add(at(1, 5, 5, 5, 1))
+	inf := math.Inf(1)
+	for _, box := range []geom.AABB{
+		{Min: geom.Vec3{X: -inf, Y: -inf, Z: -inf}, Max: geom.Vec3{X: inf, Y: inf, Z: inf}},
+		{Min: geom.Vec3{X: 1e300, Y: 1e300, Z: 1e300}, Max: geom.Vec3{X: 1e301, Y: 1e301, Z: 1e301}},
+		{Min: geom.Vec3{X: math.NaN()}, Max: geom.Vec3{X: math.NaN()}},
+		{Min: geom.Vec3{X: 10}, Max: geom.Vec3{X: -10}},
+		{Min: geom.Vec3{X: math.MaxInt32 * 16.0}, Max: geom.Vec3{X: math.MaxInt32*16.0 + 20}},
+	} {
+		x.InBox(box, func(*Entity) bool { return true })
+	}
+}
+
+func TestAddRevives(t *testing.T) {
+	x, y := NewIndex("a"), NewIndex("b")
+	e := at(7, 1, 1, 1, 1)
+	x.Add(e)
+	x.Remove(7, ChangedWorld)
+	y.Add(e)
+	if e.Removed != Alive || e.Dim != "b" || y.ByID(7) != e {
+		t.Errorf("the entity is %+v", e)
+	}
+}
+
+func TestHotStoreCallsDoNotAllocate(t *testing.T) {
+	x := NewIndex("a")
+	var list []*Entity
+	for i := range ID(200) {
+		e := at(i+1, float64(i%20)*8, 64, float64(i/20)*8, 1)
+		x.Add(e)
+		list = append(list, e)
+	}
+	count := 0
+	visit := func(*Entity) bool { count++; return true }
+	box := geom.AABB{Min: geom.Vec3{X: 10, Y: 60, Z: 10}, Max: geom.Vec3{X: 60, Y: 70, Z: 60}}
+	n := testing.AllocsPerRun(100, func() {
+		x.InBox(box, visit)
+		x.ByID(5)
+		for _, e := range list[:20] {
+			e.Body.Pos.X += 16
+			x.Moved(e)
+			e.Body.Pos.X -= 16
+			x.Moved(e)
+		}
+	})
+	if n != 0 {
+		t.Errorf("%v allocations", n)
+	}
+	if count == 0 {
+		t.Error("the box is empty")
+	}
+}
+
+func BenchmarkInBox(b *testing.B) {
+	x := NewIndex("a")
+	r := rand.New(rand.NewPCG(1, 1))
+	for i := range ID(1000) {
+		x.Add(at(i+1, r.Float64()*96, 64, r.Float64()*96, 0.6))
+	}
+	visit := func(*Entity) bool { return true }
+	b.ReportAllocs()
+	for i := range b.N {
+		p := geom.Vec3{X: float64(i % 96), Y: 64, Z: 48}
+		x.InBox(Grow(geom.AABB{Min: p, Max: p}, 1.3, 2, 1.3), visit)
+	}
+}

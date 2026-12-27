@@ -1,0 +1,289 @@
+package entity
+
+import (
+	"math"
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+// Space moves entities through the blocks of one dimension. It has buffers of its own, so goroutines must not share one.
+type Space struct {
+	Blocks world.Blocks
+	shapes *Shapes
+	found  []geom.AABB
+	spare  []geom.AABB
+	steps  []float32
+}
+
+func (s *Shapes) Space(b world.Blocks) *Space { return &Space{Blocks: b, shapes: s} }
+
+// cells is the range of blocks whose shapes may reach into a box.
+type cells struct{ from, to geom.BlockPos }
+
+func cellsAround(b geom.AABB) cells {
+	return cells{
+		geom.BlockPos{X: floor(b.Min.X-margin) - 1, Y: floor(b.Min.Y-margin) - 1, Z: floor(b.Min.Z-margin) - 1},
+		geom.BlockPos{X: floor(b.Max.X+margin) + 1, Y: floor(b.Max.Y+margin) + 1, Z: floor(b.Max.Z+margin) + 1},
+	}
+}
+
+// most is a limit for the blocks one search looks at. Only a broken speed gets near it.
+const most = 1 << 18
+
+func (c cells) tooMany() bool {
+	x, y, z := int64(c.to.X)-int64(c.from.X)+1, int64(c.to.Y)-int64(c.from.Y)+1, int64(c.to.Z)-int64(c.from.Z)+1
+	return x <= 0 || y <= 0 || z <= 0 || x > most || y > most || z > most || x*y > most || x*y*z > most
+}
+
+func outer(d, size int32) int {
+	if d == 0 || d == size {
+		return 1
+	}
+	return 0
+}
+
+// search calls visit with every state whose shape may reach into area until visit returns false. It fails when one of
+// the blocks inside of area is not loaded.
+func (s *Space) search(area geom.AABB, visit func(geom.BlockPos, registry.State) bool) (loaded bool) {
+	c := cellsAround(area)
+	if c.tooMany() {
+		return false
+	}
+	sx, sy, sz := c.to.X-c.from.X, c.to.Y-c.from.Y, c.to.Z-c.from.Z
+	for dy := range sy + 1 {
+		for dz := range sz + 1 {
+			sides := outer(dy, sy) + outer(dz, sz)
+			for dx := range sx + 1 {
+				outside := sides + outer(dx, sx)
+				if outside == 3 {
+					continue
+				}
+				p := geom.BlockPos{X: c.from.X + dx, Y: c.from.Y + dy, Z: c.from.Z + dz}
+				state, ok := s.Blocks.Get(p)
+				if !ok && outside == 0 {
+					return false
+				}
+				o := &s.shapes.states[state]
+				if !ok || o.kind == passable || outside > 0 && !o.large && !o.moves || outside == 2 && !o.moves {
+					continue
+				}
+				if !visit(p, state) {
+					return true
+				}
+			}
+		}
+	}
+	return true
+}
+
+// collect fills found with the boxes in area.
+func (s *Space) collect(area geom.AABB, feet float64, st Stance) bool {
+	s.found = s.found[:0]
+	return s.search(area, func(p geom.BlockPos, state registry.State) bool {
+		s.append(area, p, state, feet, st)
+		return true
+	})
+}
+
+func (s *Space) append(area geom.AABB, p geom.BlockPos, state registry.State, feet float64, st Stance) {
+	if s.shapes.states[state].kind == cube {
+		if b := cubeAt(p); Overlap(area, b) {
+			s.found = append(s.found, b)
+		}
+		return
+	}
+	s.spare = s.shapes.appendBoxes(s.spare[:0], state, p, feet, st)
+	for _, b := range s.spare {
+		if collide(area, b) {
+			s.found = append(s.found, b)
+		}
+	}
+}
+
+// Free reports whether nothing solid is inside of box. Blocks that are not loaded count as solid.
+func (s *Space) Free(box geom.AABB, st Stance) bool { return s.probe(box, st) && len(s.found) == 0 }
+
+// Stuck reports whether something solid is inside of box. It is false when not all blocks are loaded.
+func (s *Space) Stuck(box geom.AABB, st Stance) bool { return s.probe(box, st) && len(s.found) > 0 }
+
+// probe looks for one obstacle in box.
+func (s *Space) probe(box geom.AABB, st Stance) (loaded bool) {
+	s.found = s.found[:0]
+	return s.search(box, func(p geom.BlockPos, state registry.State) bool {
+		s.append(box, p, state, box.Min.Y, st)
+		return len(s.found) == 0
+	})
+}
+
+// Slide returns how far box gets on the way d, sliding along what it touches. A box on the ground climbs edges up to
+// the height step. It fails when not all blocks around are loaded.
+func (s *Space) Slide(box geom.AABB, d geom.Vec3, step float32, grounded bool, st Stance) (geom.Vec3, bool) {
+	if d == (geom.Vec3{}) {
+		return d, true
+	}
+	if !s.collect(sweep(box, d), box.Min.Y, st) {
+		return geom.Vec3{}, false
+	}
+	got := s.slide(box, d)
+	landed := d.Y < 0 && got.Y != d.Y
+	if step <= 0 || !landed && !grounded || got.X == d.X && got.Z == d.Z {
+		return got, true
+	}
+	base := box
+	if landed {
+		base = shift(box, geom.Vec3{Y: got.Y})
+	}
+	area := sweep(base, geom.Vec3{X: d.X, Y: float64(step), Z: d.Z})
+	if !landed {
+		area.Min.Y -= above
+	}
+	if !s.collect(area, box.Min.Y, st) {
+		return geom.Vec3{}, false
+	}
+	s.steps = s.steps[:0]
+	for _, b := range s.found {
+		for _, y := range [...]float64{b.Min.Y, b.Max.Y} {
+			if h := float32(y - base.Min.Y); h >= 0 && h != float32(got.Y) && h <= step {
+				s.steps = append(s.steps, h)
+			}
+		}
+	}
+	slices.Sort(s.steps)
+	for _, h := range s.steps {
+		if up := s.slide(base, geom.Vec3{X: d.X, Y: float64(h), Z: d.Z}); up.X*up.X+up.Z*up.Z > got.X*got.X+got.Z*got.Z {
+			up.Y -= box.Min.Y - base.Min.Y
+			return up, true
+		}
+	}
+	return got, true
+}
+
+// slide moves along one axis after the other: up or down first, then the longer way.
+func (s *Space) slide(box geom.AABB, d geom.Vec3) geom.Vec3 {
+	if len(s.found) == 0 {
+		return d
+	}
+	var got geom.Vec3
+	got.Y = s.alongY(box, d.Y)
+	box = shift(box, geom.Vec3{Y: got.Y})
+	if math.Abs(d.X) < math.Abs(d.Z) {
+		got.Z = s.alongZ(box, d.Z)
+		got.X = s.alongX(shift(box, geom.Vec3{Z: got.Z}), d.X)
+	} else {
+		got.X = s.alongX(box, d.X)
+		got.Z = s.alongZ(shift(box, geom.Vec3{X: got.X}), d.Z)
+	}
+	return got
+}
+
+func (s *Space) alongX(box geom.AABB, d float64) float64 {
+	for i := range s.found {
+		b := &s.found[i]
+		if math.Abs(d) < margin {
+			return 0
+		}
+		if between(box.Min.Y, box.Max.Y, b.Min.Y, b.Max.Y) && between(box.Min.Z, box.Max.Z, b.Min.Z, b.Max.Z) {
+			d = stop(d, box.Min.X, box.Max.X, b.Min.X, b.Max.X)
+		}
+	}
+	return d
+}
+
+func (s *Space) alongY(box geom.AABB, d float64) float64 {
+	for i := range s.found {
+		b := &s.found[i]
+		if math.Abs(d) < margin {
+			return 0
+		}
+		if between(box.Min.X, box.Max.X, b.Min.X, b.Max.X) && between(box.Min.Z, box.Max.Z, b.Min.Z, b.Max.Z) {
+			d = stop(d, box.Min.Y, box.Max.Y, b.Min.Y, b.Max.Y)
+		}
+	}
+	return d
+}
+
+func (s *Space) alongZ(box geom.AABB, d float64) float64 {
+	for i := range s.found {
+		b := &s.found[i]
+		if math.Abs(d) < margin {
+			return 0
+		}
+		if between(box.Min.X, box.Max.X, b.Min.X, b.Max.X) && between(box.Min.Y, box.Max.Y, b.Min.Y, b.Max.Y) {
+			d = stop(d, box.Min.Z, box.Max.Z, b.Min.Z, b.Max.Z)
+		}
+	}
+	return d
+}
+
+func between(low, high, from, to float64) bool { return high-margin > from && low+margin < to }
+
+// stop shortens the way d of something from low to high in front of an obstacle.
+func stop(d, low, high, from, to float64) float64 {
+	if d > 0 {
+		if gap := from - high; gap >= -margin {
+			return min(d, gap)
+		}
+	} else if gap := to - low; gap <= margin {
+		return max(d, gap)
+	}
+	return d
+}
+
+// Support finds the block that carries a box standing at feet.
+func (s *Space) Support(box geom.AABB, feet geom.Vec3, st Stance) (geom.BlockPos, bool) {
+	const depth = 1e-6
+	box.Min.Y, box.Max.Y = box.Min.Y-depth, box.Min.Y
+	// Nothing is closer than the block right below the middle.
+	if p := blockAt(geom.Vec3{X: feet.X, Y: box.Min.Y, Z: feet.Z}); s.carries(box, p, feet.Y, st) {
+		return p, true
+	}
+	var best geom.BlockPos
+	distance, found := math.Inf(1), false
+	s.search(box, func(p geom.BlockPos, state registry.State) bool {
+		s.found = s.found[:0]
+		s.append(box, p, state, feet.Y, st)
+		if len(s.found) == 0 {
+			return true
+		}
+		d := squared(geom.Vec3{X: float64(p.X) + 0.5 - feet.X, Y: float64(p.Y) + 0.5 - feet.Y, Z: float64(p.Z) + 0.5 - feet.Z})
+		if d < distance || d == distance && before(p, best) {
+			best, distance, found = p, d, true
+		}
+		return true
+	})
+	return best, found
+}
+
+func (s *Space) carries(box geom.AABB, p geom.BlockPos, feet float64, st Stance) bool {
+	state, ok := s.Blocks.Get(p)
+	if !ok {
+		return false
+	}
+	s.found = s.found[:0]
+	s.append(box, p, state, feet, st)
+	return len(s.found) > 0
+}
+
+func before(a, b geom.BlockPos) bool {
+	if a.Y != b.Y {
+		return a.Y < b.Y
+	}
+	if a.Z != b.Z {
+		return a.Z < b.Z
+	}
+	return a.X < b.X
+}
+
+// Touches reports whether the block at p is solid somewhere inside of box.
+func (s *Space) Touches(box geom.AABB, p geom.BlockPos) bool {
+	return s.carries(box, p, box.Min.Y, Stance{})
+}
+
+// Solid reports whether the block at p fills its whole space.
+func (s *Space) Solid(p geom.BlockPos) bool {
+	state, ok := s.Blocks.Get(p)
+	return ok && s.shapes.states[state].kind == cube
+}
