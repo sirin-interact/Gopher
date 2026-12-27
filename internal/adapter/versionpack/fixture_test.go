@@ -103,6 +103,10 @@ func smallPack() tables {
 			"entity_type": []uint8{0, 1, 1, 2, 2}, "accessor": []uint8{0, 1, 0, 0, 2}, "wire": [][]byte{{0}, {2, 0, 1}, {0}, {0}, {}}, "random": []uint8{0, 0, 0, 0, 1},
 		},
 		"entity_attribute": {"entity_type": []uint8{0}, "attribute": []uint8{0}, "base": []float64{10}},
+		"attribute":        {"name": []string{"max_health"}, "default": []float64{20}, "min": []float64{1}, "max": []float64{1024}, "synced": []uint8{1}},
+		"entity_pose": {
+			"entity_type": []uint8{0, 0}, "pose": []uint8{0, 1}, "baby": []uint8{1, 0}, "width": []float32{0.45, 0.2}, "height": []float32{0.7, 0.2}, "eye_height": []float32{0.665, 0.2},
+		},
 
 		"fuel":         {"item": []uint8{1}, "ticks": []uint16{300}, "ticks_fast": []uint8{150}, "speed": []float32{1}, "speed_fast": []float32{2}},
 		"compostable":  {"item": []uint8{1}, "chance": []float32{0.3}},
