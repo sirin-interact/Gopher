@@ -50,5 +50,10 @@ func V779() *Table {
 	addComponents(t)
 	addParticles(t)
 	addMetadata(t)
+	addWorld(t)
+	addEntities(t)
+	addContainers(t)
+	addPlayer(t)
+	addInterface(t)
 	return t
 }

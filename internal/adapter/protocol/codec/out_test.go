@@ -1,0 +1,508 @@
+package codec
+
+import (
+	"encoding/hex"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"math"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+func plainText(s string) *text.Text { t := text.Plain(s); return &t }
+
+func ptr[T any](v T) *T { return &v }
+
+var (
+	testID    = [16]byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF}
+	overworld = key.MC("overworld")
+	origin    = geom.Vec3{X: 1, Y: 2, Z: 3}
+	far       = geom.Vec3{X: 1.5, Y: 64, Z: -2.5}
+	far2      = geom.BlockPos{X: 18357644, Y: 831, Z: -20882616}
+	near      = geom.BlockPos{X: 1, Y: 2, Z: 3}
+	nether    = &out.Death{World: key.MC("the_nether"), Pos: near}
+	blade     = item.Stack{Item: 1073, Count: 1, Patch: &item.Patch{
+		Set: []item.Value{{Type: 3, Data: int32(5)}, {Type: 6, Data: "Blade"}}, Removed: []registry.ID{12}}}
+)
+
+// outVectors come from the codec of the official server. The name is that of the golden case, "" for a case built here by hand.
+var outVectors = []struct {
+	golden, packet string
+	message        out.Message
+	hex            string
+}{
+	{"minecraft:add_entity", "add_entity", &out.AddEntity{ID: 300, UUID: testID, Type: 103, Pos: far, Vel: geom.Vec3{X: 0.1, Y: -0.25, Z: 1.5},
+		Rot: geom.Rot{Yaw: 90, Pitch: 10}, HeadYaw: 45}, "ac0200112233445566778899aabbccddeeff673ff80000000000004050000000000000c0040000000000009219dffcdffe07402000"},
+	{"minecraft:add_entity [zero motion, data]", "add_entity", &out.AddEntity{ID: 301, UUID: testID, Type: 52, Data: 1}, "ad0200112233445566778899aabbccddeeff340000000000000000000000000000000000000000000000000000000001"},
+	{"minecraft:add_entity_motion", "add_entity_motion", &out.EntityImpulse{ID: 300, Vel: geom.Vec3{Y: 0.42}}, "ac02f9ff7fff6b81"},
+	{"minecraft:animate [action 0]", "animate", &out.Animation{ID: 300, Code: out.WakeUp}, "ac0200"},
+	{"minecraft:animate [action 1]", "animate", &out.Animation{ID: 300, Code: out.CriticalHit}, "ac0201"},
+	{"minecraft:animate [action 2]", "animate", &out.Animation{ID: 300, Code: out.MagicCriticalHit}, "ac0202"},
+	{"minecraft:swing_animation", "swing_animation", &out.Animation{ID: 300, Code: out.SwingMain}, "ac02000106"},
+	{"swing_animation [hand]", "swing_animation", &out.Animation{ID: 300, Code: out.SwingOff}, "ac02010106"},
+	{"minecraft:entity_position_sync [linear]", "entity_position_sync", &out.EntitySync{ID: 300, Pos: far, Rot: geom.Rot{Yaw: 90, Pitch: 10}, HeadYaw: 45, OnGround: true}, "ac02003ff80000000000004050000000000000c00400000000000042b40000412000004234000001"},
+	{"minecraft:move_entity_pos", "move_entity_pos", &out.EntityMove{ID: 300, DX: 0x1000, DY: -1, DZ: 0x800, HasPos: true, OnGround: true}, "ac02011000ffff0800"},
+	{"minecraft:move_entity_pos_rot", "move_entity_pos_rot", &out.EntityMove{ID: 300, DX: 0x1000, DY: -1, DZ: 0x800, Rot: geom.Rot{Yaw: 90, Pitch: -9.84375}, HasPos: true, HasRot: true, OnGround: true}, "ac02011000ffff080040f9"},
+	{"minecraft:move_entity_rot", "move_entity_rot", &out.EntityMove{ID: 300, Rot: geom.Rot{Yaw: 90, Pitch: -9.84375}, HasRot: true}, "ac020040f9"},
+	{"minecraft:rotate_head", "rotate_head", &out.EntityHead{ID: 300, Yaw: 45}, "ac0220"},
+	{"minecraft:set_entity_motion", "set_entity_motion", &out.EntityVelocity{ID: 300, Vel: geom.Vec3{X: 0.1, Y: -0.25, Z: 1.5}}, "ac029219dffcdffe"},
+	{"minecraft:remove_entities", "remove_entities", &out.RemoveEntities{IDs: []int32{1, 300}}, "0201ac02"},
+	{"minecraft:set_entity_data [empty]", "set_entity_data", &out.EntityData{ID: 300, Type: 103}, "ac02ff"},
+	{"minecraft:set_equipment", "set_equipment", &out.Equipment{ID: 300, Slots: []out.EquipmentSlot{{Slot: 0, Item: item.Stack{Item: 1, Count: 1}}, {Slot: 5}}}, "ac0280010100000500"},
+	{"minecraft:update_attributes", "update_attributes", &out.Attributes{ID: 300, Values: []out.Attribute{{ID: 26, Base: 0.25,
+		Modifiers: []out.Modifier{{Key: key.MC("sprinting"), Amount: 0.3, Op: 2}}}}}, "ac02011a3fd000000000000001136d696e6563726166743a737072696e74696e673fd333333333333302"},
+	{"minecraft:update_mob_effect [blend]", "update_mob_effect", &out.Effect{ID: 300, Amplifier: 1, Duration: 600, Flags: 14}, "ac020001d8040e"},
+	{"minecraft:update_mob_effect [infinite ambient]", "update_mob_effect", &out.Effect{ID: 300, Amplifier: 255, Duration: -1, Flags: 1}, "ac0200ff01ffffffff0f01"},
+	{"minecraft:remove_mob_effect", "remove_mob_effect", &out.RemoveEffect{ID: 300}, "ac0200"},
+	{"minecraft:damage_event [no source]", "damage_event", &out.Hurt{ID: 300, Type: 10, Cause: -1, Direct: -1}, "ac020a000000"},
+	{"minecraft:damage_event [entity + pos]", "damage_event", &out.Hurt{ID: 300, Cause: 5, Direct: 6, At: &origin}, "ac02000607013ff000000000000040000000000000004008000000000000"},
+	{"minecraft:entity_event", "entity_event", &out.EntityStatus{ID: 300, Code: 35}, "0000012c23"},
+	{"minecraft:set_passengers [empty]", "set_passengers", &out.Passengers{ID: 300}, "ac0200"},
+	{"minecraft:take_item_entity", "take_item_entity", &out.Pickup{Item: 7, By: 300, Count: 64}, "07ac0240"},
+	{"minecraft:open_screen", "open_screen", &out.OpenScreen{Container: 1, Menu: 2, Title: text.Text{Value: nbt.NewCompound().Put("translate", "container.chest")}}, "01020a0800097472616e736c617465000f636f6e7461696e65722e636865737400"},
+	{"minecraft:container_close", "container_close", &out.CloseScreen{Container: 1}, "01"},
+	{"minecraft:container_set_content", "container_set_content", &out.Contents{State: 5, Items: []item.Stack{{Item: 1, Count: 64}, {}, blade}}, "000503400100000001b1080201030506080005426c6164650c00"},
+	{"minecraft:container_set_slot", "container_set_slot", &out.Slot{Container: 1, State: 6, Slot: 36, Item: item.Stack{Item: 1, Count: 3}}, "0106002403010000"},
+	{"minecraft:container_set_data", "container_set_data", &out.ContainerProperty{Container: 1, Prop: 2, Value: 200}, "01000200c8"},
+	{"minecraft:set_cursor_item", "set_cursor_item", &out.CursorItem{Item: item.Stack{Item: 1, Count: 2}}, "02010000"},
+	{"minecraft:set_held_slot", "set_held_slot", &out.HeldSlot{Slot: 3}, "03"},
+	{"minecraft:open_book", "open_book", &out.OpenBook{}, "00"},
+	{"minecraft:set_health", "set_health", &out.Health{Health: 17.5, Food: 18, Saturation: 4.5}, "418c00001240900000"},
+	{"minecraft:set_experience", "set_experience", &out.Experience{Bar: 0.5, Level: 7, Total: 100}, "3f0000000764"},
+	{"minecraft:player_abilities [creative]", "player_abilities", &out.Abilities{Flags: 13, Fly: 0.05, Walk: 0.1}, "0d3d4ccccd3dcccccd"},
+	{"", "update_recipes", &out.Recipes{Data: out.RecipeData{Sets: map[key.Key][]registry.ID{"a:b": {1, 67}},
+		Stonecutter: []out.StonecutterRecipe{{Input: []registry.ID{6}, Result: item.Stack{Item: 838, Count: 2}}}}}, "0103613a62020143" + "01" + "020605c606020000"},
+	{"minecraft:block_changed_ack", "block_changed_ack", &out.BlockAck{Seq: 17}, "11"},
+	{"minecraft:block_destruction", "block_destruction", &out.BreakProgress{Entity: 300, Pos: far2, Stage: 5}, "ac024607632c15b4833f05"},
+	{"minecraft:block_entity_data", "block_entity_data", &out.BlockEntityData{Pos: far2, Type: 1, Data: nbt.NewCompound().Put("s", "hi").Put("n", int32(7))}, "4607632c15b4833f010a08000173000268690300016e0000000700"},
+	{"minecraft:block_event", "block_event", &out.BlockEvent{Pos: far2, A: 1, B: 1, Block: 245}, "4607632c15b4833f0101f501"},
+	{"minecraft:block_update", "block_update", &out.BlockChange{Pos: far2, State: 5474}, "4607632c15b4833fe22a"},
+	{"minecraft:level_event", "level_event", &out.WorldEvent{Code: 2001, Pos: far2, Data: 1}, "000007d14607632c15b4833f0000000100"},
+	{"minecraft:forget_level_chunk", "forget_level_chunk", &out.ForgetChunk{Pos: geom.ChunkPos{X: -3, Z: 5}}, "00000005fffffffd"},
+	{"minecraft:set_chunk_cache_center", "set_chunk_cache_center", &out.Center{X: -3, Z: 5}, "fdffffff0f05"},
+	{"minecraft:set_chunk_cache_radius", "set_chunk_cache_radius", &out.ViewDistance{Chunks: 12}, "0c"},
+	{"minecraft:set_simulation_distance", "set_simulation_distance", &out.SimulationDistance{Chunks: 10}, "0a"},
+	{"minecraft:chunk_batch_finished", "chunk_batch_finished", &out.BatchEnd{Chunks: 9}, "09"},
+	{"minecraft:chunk_batch_start", "chunk_batch_start", &out.BatchStart{}, ""},
+	{"minecraft:section_blocks_update [decoded from hand-built bytes]", "section_blocks_update", &out.SectionChange{X: -3, Y: 4, Z: 5, Cells: []out.Cell{{Index: 0x123, State: 1}, {Index: 0xFFF, State: 5474}}}, "fffff4000050000402a322ffdfd80a"},
+	{"minecraft:explode [silent]", "explode", &out.Explosion{At: origin, Radius: 4, Particle: registry.None, Sound: registry.None}, "3ff0000000000000400000000000000040080000000000004080000000000000000000"},
+	{"", "explode", &out.Explosion{At: origin, Radius: 4, Blocks: 12, Particle: 29, Sound: 501},
+		"3ff000000000000040000000000000004008000000000000" + "40800000" + "0000000c" + "011d" + "01f603" + "00"},
+	{"", "level_particles", &out.Particles{Type: 40, Force: true, At: origin, Spread: [3]float32{0.1, 0.2, 0.3}, Speed: 0.5, Count: 10},
+		"280100" + "3ff000000000000040000000000000004008000000000000" + "3dcccccd3e4ccccd3e99999a" + "3f0000003f0000003f000000" + "0a00"},
+	{"minecraft:sound [registered]", "sound", &out.Sound{ID: 1145, At: far, Entity: -1, Volume: 1, Pitch: 1, Seed: 7}, "fa08000000000c00000200ffffffec3f8000003f8000000000000000000007"},
+	{"minecraft:sound [direct with fixed range]", "sound", &out.Sound{ID: registry.None, Name: "my:sound", Range: 16, Source: 7, At: far, Entity: -1, Volume: 1, Pitch: 0.5, Seed: 7}, "00086d793a736f756e640141800000070000000c00000200ffffffec3f8000003f0000000000000000000007"},
+	{"minecraft:sound_entity", "sound_entity", &out.Sound{ID: 1145, Source: 10, Entity: 300, Volume: 1, Pitch: 1, Seed: 7}, "fa080aac023f8000003f8000000000000000000007"},
+	{"minecraft:stop_sound [all]", "stop_sound", &out.StopSound{Source: -1}, "00"},
+	{"minecraft:stop_sound [source]", "stop_sound", &out.StopSound{Source: 1}, "0101"},
+	{"minecraft:stop_sound [name]", "stop_sound", &out.StopSound{Source: -1, Name: "a:b"}, "0203613a62"},
+	{"minecraft:stop_sound [both]", "stop_sound", &out.StopSound{Source: 1, Name: "a:b"}, "030103613a62"},
+	{"minecraft:initialize_border", "initialize_border", &out.Border{From: 5.9999968e7, To: 5.9999968e7, MaxSize: 29999984, Warn: 5, WarnTime: 15}, "00000000000000000000000000000000418c9c3700000000418c9c370000000000f086a70e050f"},
+	{"minecraft:game_event", "game_event", &out.Event{Code: 7, Value: 0.5}, "073f000000"},
+	{"minecraft:set_time", "set_time", &out.Time{Game: 1000, Clocks: []out.Clock{{Ticks: 6000, Rate: 1}}}, "00000000000003e80100f02e000000003f800000"},
+	{"set_time [heartbeat]", "set_time", &out.Time{Game: 1000}, "00000000000003e800"},
+	{"minecraft:open_sign_editor", "open_sign_editor", &out.OpenSign{Pos: far2}, "4607632c15b4833f00"},
+	{"open_sign_editor [front hand]", "open_sign_editor", &out.OpenSign{Pos: near, Front: true}, "000000400000300201"},
+	{"minecraft:set_default_spawn_position", "set_default_spawn_position", &out.SpawnPoint{World: overworld, Pos: geom.BlockPos{X: 1, Y: 64, Z: 3}, Rot: geom.Rot{Yaw: 90}}, "136d696e6563726166743a6f766572776f726c64000000400000304042b4000000000000"},
+	{"minecraft:boss_event [add]", "boss_event", &out.BossBar{ID: testID, Title: text.Plain("Boss"), Value: 0.5, Color: 5, Style: 2, Flags: 5}, "00112233445566778899aabbccddeeff00080004426f73733f000000050205"},
+	{"minecraft:boss_event [remove]", "boss_event", &out.BossBar{ID: testID, Op: 1}, "00112233445566778899aabbccddeeff01"},
+	{"minecraft:boss_event [progress]", "boss_event", &out.BossBar{ID: testID, Op: 2, Value: 0.5}, "00112233445566778899aabbccddeeff023f000000"},
+	{"minecraft:boss_event [name]", "boss_event", &out.BossBar{ID: testID, Op: 3, Title: text.Plain("Boss")}, "00112233445566778899aabbccddeeff03080004426f7373"},
+	{"minecraft:boss_event [style]", "boss_event", &out.BossBar{ID: testID, Op: 4, Color: 5, Style: 2}, "00112233445566778899aabbccddeeff040502"},
+	{"minecraft:boss_event [properties]", "boss_event", &out.BossBar{ID: testID, Op: 5, Flags: 5}, "00112233445566778899aabbccddeeff0505"},
+	{"minecraft:set_objective [remove]", "set_objective", &out.Objective{Name: "kills", Op: 1}, "056b696c6c7301"},
+	{"minecraft:set_objective [change, no format]", "set_objective", &out.Objective{Name: "kills", Op: 2, Title: text.Plain("Kills"), Hearts: true}, "056b696c6c73020800054b696c6c730100"},
+	{"minecraft:set_display_objective [sidebar]", "set_display_objective", &out.ShowObjective{Slot: 1, Name: "kills"}, "01056b696c6c73"},
+	{"minecraft:set_display_objective [clear]", "set_display_objective", &out.ShowObjective{}, "0000"},
+	{"minecraft:set_score [plain]", "set_score", &out.Score{Owner: "Steve", Objective: "kills", Value: 5}, "055374657665056b696c6c73050000"},
+	{"minecraft:reset_score [one]", "reset_score", &out.Score{Owner: "Steve", Objective: "kills", Remove: true}, "05537465766501056b696c6c73"},
+	{"minecraft:reset_score [all]", "reset_score", &out.Score{Owner: "Steve", Remove: true}, "05537465766500"},
+	{"minecraft:set_player_team [create]", "set_player_team", &out.Team{Name: "red", Title: text.Plain("red"), Prefix: text.Plain("[R]"), Color: 12, Flags: 3, Members: []string{"Steve"}}, "03726564000800037265640800035b525d0800000000010c0301055374657665"},
+	{"set_player_team [modify, no colour]", "set_player_team", &out.Team{Name: "red", Op: 2, Title: text.Plain("red"), Tags: 2, Collision: 3, Color: -1, Flags: 1}, "037265640208000372656408000008000002030001"},
+	{"minecraft:set_player_team [remove]", "set_player_team", &out.Team{Name: "red", Op: 1}, "0372656401"},
+	{"minecraft:set_player_team [join]", "set_player_team", &out.Team{Name: "red", Op: 3, Members: []string{"Alex"}}, "03726564030104416c6578"},
+	{"minecraft:set_player_team [leave]", "set_player_team", &out.Team{Name: "red", Op: 4, Members: []string{"Alex"}}, "03726564040104416c6578"},
+	{"minecraft:tab_list", "tab_list", &out.TabHeader{Header: text.Plain("h"), Footer: text.Plain("f")}, "0800016808000166"},
+	{"minecraft:keep_alive", "keep_alive", &out.KeepAlive{ID: 123456789}, "00000000075bcd15"},
+	{"minecraft:pong_response", "pong_response", &out.Pong{Time: 99}, "0000000000000063"},
+	{"minecraft:disconnect", "disconnect", &out.Disconnect{Reason: text.Plain("bye")}, "080003627965"},
+	{"minecraft:system_chat", "system_chat", &out.SystemChat{Text: text.Plain("hi")}, "080002686900"},
+	{"minecraft:custom_payload [brand]", "custom_payload", &out.Payload{Channel: key.MC("brand"), Data: []byte("\x07vanilla")}, "0f6d696e6563726166743a6272616e640776616e696c6c61"},
+	{"minecraft:resource_pack_pop", "resource_pack_pop", &out.Pack{ID: testID}, "0100112233445566778899aabbccddeeff"},
+	{"minecraft:resource_pack_push", "resource_pack_push", &out.Pack{ID: testID, URL: "https://a.b/p.zip", Required: true, Prompt: plainText("p")}, "00112233445566778899aabbccddeeff1168747470733a2f2f612e622f702e7a697000010108000170"},
+	{"minecraft:player_position", "player_position", &out.Position{ID: 3, Pos: origin, Rot: geom.Rot{Yaw: 90, Pitch: 10}, Relative: 24}, "033ff00000000000004000000000000000400800000000000000000000000000000000000000000000000000000000000042b400004120000000000018"},
+	{"minecraft:player_info_remove", "player_info_remove", &out.PlayerInfoRemove{IDs: [][16]byte{testID}}, "0100112233445566778899aabbccddeeff"},
+	{"minecraft:player_info_update [all 8 actions, decoded from hand-built bytes]", "player_info_update", &out.PlayerInfo{Mask: 0xFF, Entries: []out.InfoEntry{{ID: testID, Name: "Steve",
+		Properties: []out.Property{{Name: "textures", Value: "dmFsdWU="}}, Mode: 1, Listed: true, Latency: 42, Order: 5, Hat: true}}}, "ff0100112233445566778899aabbccddeeff0553746576650108746578747572657308646d46736457553d000001012a000501"},
+	{"minecraft:login", "login", &out.Login{Entity: 300, Worlds: []key.Key{overworld}, MaxPlayers: 20, View: 12, Simulation: 10, DeathScreen: true,
+		Spawn: out.Spawn{World: overworld, Previous: -1, Death: nether, SeaLevel: 63}, Online: true}, "0000012c0001136d696e6563726166743a6f766572776f726c64140c0a00010000136d696e6563726166743a6f766572776f726c6400000001146d696e6563726166743a7468655f6e65746865720000004000003002003f0100"},
+	{"minecraft:respawn", "respawn", &out.Respawn{Spawn: out.Spawn{World: overworld, Previous: -1, Death: nether, SeaLevel: 63}, Keep: 3}, "00136d696e6563726166743a6f766572776f726c6400000001146d696e6563726166743a7468655f6e65746865720000004000003002003f03"},
+	{"respawn", "respawn", &out.Respawn{Spawn: out.Spawn{World: overworld, Mode: 1, Death: nether, SeaLevel: 63}, Keep: 3}, "00136d696e6563726166743a6f766572776f726c6401010001146d696e6563726166743a7468655f6e65746865720000004000003002003f03"},
+	{"minecraft:start_configuration", "start_configuration", &out.Reconfigure{}, ""},
+	{"", "player_chat", &out.PlayerChat{Sender: testID, Content: "hi", Time: 1700000000000, Name: text.Plain("Steve"), Shown: plainText("HI"), Target: plainText("x")},
+		"00" + "00112233445566778899aabbccddeeff" + "0000" + "026869" + "0000018bcfe56800" + "0000000000000000" + "00" + "0108000248" + "49" + "00" + "01" + "0800055374657665" + "0108000178"},
+	{"minecraft:command_suggestions", "command_suggestions", &out.Suggestions{ID: 7, Start: 1, Length: 3, List: []out.Suggestion{{Text: "game", Tip: plainText("tip")}}}, "070103010467616d6501080003746970"},
+	{"commands [hand, integer min 0 with ask_server suggestions]", "commands", &out.Commands{Nodes: []out.CommandNode{
+		{Children: []int32{1}, Redirect: -1},
+		{Kind: 1, Name: "foo", Executable: true, Children: []int32{2}, Redirect: -1},
+		{Kind: 2, Name: "n", Executable: true, Redirect: -1, Parser: out.Parser{Type: key.MC("integer"), Min: ptr(0.0)}, AskServer: true},
+	}}, "0300010105010203666f6f1600016e1801000000000000"},
+}
+
+func TestOutVectors(t *testing.T) {
+	checkOut(t, small(t))
+}
+
+func TestGoldenOut(t *testing.T) {
+	c := full(t)
+	golden := map[string]string{}
+	for _, v := range vectors(t, "play/packets_clientbound.json") {
+		golden[v.Name] = v.Hex
+	}
+	for _, v := range outVectors {
+		if v.golden != "" && golden[v.golden] != v.hex {
+			t.Errorf("%s is %s in the golden file, not %s", v.golden, golden[v.golden], v.hex)
+		}
+	}
+	checkOut(t, c)
+}
+
+func checkOut(t *testing.T, c *Codec) {
+	t.Helper()
+	_, packets := smallData()
+	for _, v := range outVectors {
+		id := slices.Index(packets["play.clientbound"], v.packet)
+		want := hex.EncodeToString(wireVarInt(int32(id))) + v.hex
+		b, err := c.Append([]byte{0xEE}, v.message)
+		if err != nil || hex.EncodeToString(b) != "ee"+want {
+			t.Errorf("%s %s: got %x, %v, want %s", v.packet, v.golden, b[1:], err, want)
+		}
+	}
+}
+
+func split(t *testing.T, c *Codec, m out.Message) []string {
+	t.Helper()
+	b, err := c.Append(nil, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parts []string
+	for p := range wire.Packets(b) {
+		parts = append(parts, hex.EncodeToString(p))
+	}
+	return parts
+}
+
+func TestMessagesOfSeveralPackets(t *testing.T) {
+	c := small(t)
+	title := &out.Title{Title: plainText("T"), Subtitle: plainText("S"), In: 10, Stay: 70, Out: 20, Times: true, Reset: true}
+	parts := []string{"0f01", "760000000a0000004600000014", "7308000153", "7508000154"}
+	if got := split(t, c, title); !slices.Equal(got, parts) {
+		t.Errorf("title: %v", got)
+	}
+	bundle := &out.Bundle{Items: []out.Message{&out.KeepAlive{ID: 1}, title, &out.EntityMove{ID: 1}, &out.Bundle{Items: []out.Message{&out.HeldSlot{Slot: 3}}}, &out.Raw{Data: []byte{1, 2}}, &out.Raw{}}}
+	want := slices.Concat([]string{"00", "2e0000000000000001"}, parts, []string{"6c03", "0102", "00"})
+	if got := split(t, c, bundle); !slices.Equal(got, want) {
+		t.Errorf("bundle: %v, want %v", got, want)
+	}
+	for _, m := range []out.Message{&out.Title{}, &out.EntityMove{ID: 5}, &out.Raw{}} {
+		if got := split(t, c, m); len(got) != 0 {
+			t.Errorf("%T: %v, want nothing", m, got)
+		}
+	}
+	if _, err := c.Append(nil, &out.Bundle{Items: make([]out.Message, maxBundle+1)}); err == nil {
+		t.Error("a bundle with too many messages was accepted")
+	}
+}
+
+func TestOmittedMessage(t *testing.T) {
+	d, packets := smallData()
+	table := V779()
+	table.Omit(&out.EntityImpulse{})
+	c, err := New(Config{Table: table, Data: d, Packets: packets})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := c.Append([]byte{1}, &out.EntityImpulse{ID: 1}); err != nil || len(b) != 1 {
+		t.Errorf("%x, %v", b, err)
+	}
+}
+
+func TestClonedTable(t *testing.T) {
+	d, packets := smallData()
+	older := V779().Clone()
+	Out(older, func(e *Encoder, m *out.EntityHead) { e.I32(m.ID) }, "rotate_head")
+	older.Component("damage", Int)
+	older.Particle("flame", Record(Req("size", VarInt)))
+	Metadata(older, "byte", func(e *Encoder, v string) { e.String(v) })
+	older.Enum(soundSources, "MUSIC", "MASTER")
+	older.In("punch", func(d *Decoder) in.Message { return in.Swing{Off: d.Bool()} })
+	older.Chunk(func(e *Encoder, _ *world.Column) { e.U8(9) })
+	c, err := New(Config{Table: older, Data: d, Packets: packets})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []struct {
+		message    out.Message
+		old, today string
+	}{
+		{&out.EntityHead{ID: 1, Yaw: 90}, "5600000001", "560140"},
+		{&out.CursorItem{Item: item.Stack{Item: 1, Count: 1, Patch: &item.Patch{Set: []item.Value{{Type: 3, Data: int32(5)}}}}}, "63010101000300000005", "630101010003" + "05"},
+		{&out.StopSound{Source: 0}, "7a0101", "7a0100"},
+		{&out.EntityData{ID: 1, Type: 103, Fields: []out.Field{{Value: "x"}}}, "660100000178ff", ""},
+	} {
+		if b, err := c.Append(nil, v.message); err != nil || hex.EncodeToString(b) != v.old {
+			t.Errorf("clone: %T gives %x, %v, want %s", v.message, b, err, v.old)
+		}
+		if b, _ := small(t).Append(nil, v.message); hex.EncodeToString(b) != v.today {
+			t.Errorf("original: %T gives %x, want %s", v.message, b, v.today)
+		}
+	}
+	if m, err := c.Decode([]byte{0x2e, 1}); err != nil || m != (in.Message)(in.Swing{Off: true}) {
+		t.Errorf("%+v, %v", m, err)
+	}
+	if b, err := c.AppendChunk(nil, &world.Column{}); err != nil || hex.EncodeToString(b) != "2f09" {
+		t.Errorf("chunk: %x, %v", b, err)
+	}
+}
+
+func TestInvalidMessages(t *testing.T) {
+	c := small(t)
+	for name, m := range map[string]out.Message{
+		"unknown item":        &out.CursorItem{Item: item.Stack{Item: 5000, Count: 1}},
+		"negative menu":       &out.OpenScreen{Menu: -1},
+		"unknown entity type": &out.EntityData{Type: 163},
+		"unknown metadata":    &out.EntityData{Type: 103, Fields: []out.Field{{Index: 200, Value: int8(1)}}},
+		"gap in metadata":     &out.EntityData{Type: 103, Fields: []out.Field{{Index: 5, Value: int8(1)}}},
+		"metadata type":       &out.EntityData{Type: 103, Fields: []out.Field{{Index: 0, Value: int32(1)}}},
+		"long name":           &out.PlayerInfo{Mask: 1, Entries: []out.InfoEntry{{Name: strings.Repeat("x", 17)}}},
+		"no equipment":        &out.Equipment{ID: 1},
+		"equipment slot":      &out.Equipment{ID: 1, Slots: []out.EquipmentSlot{{Slot: 8}}},
+		"sound source":        &out.Sound{ID: 1, Source: 11, Entity: -1},
+		"boss bar operation":  &out.BossBar{Op: 6},
+		"animation":           &out.Animation{Code: 5},
+		"recipes":             &out.Recipes{Data: 7},
+		"block entity data":   &out.BlockEntityData{Type: 1, Data: 7},
+		"light array":         &out.Light{Sky: [][]byte{{1}}},
+		"attributes":          &out.Attributes{Values: make([]out.Attribute, 129)},
+		"sound name":          &out.Sound{ID: registry.None, Name: "a:Not A Key", Entity: -1},
+		"payload":             &out.Payload{Channel: "a:b", Data: make([]byte, maxPayload+1)},
+		"argument type":       &out.Commands{Nodes: []out.CommandNode{{Kind: 2, Name: "x", Redirect: -1, Parser: out.Parser{Type: "minecraft:nonsense"}}}},
+		"pattern argument":    &out.Commands{Nodes: []out.CommandNode{{Kind: 2, Name: "x", Redirect: -1, Parser: out.Parser{Type: "minecraft:pattern"}}}},
+	} {
+		if b, err := c.Append([]byte{7}, m); err == nil || len(b) != 1 {
+			t.Errorf("%s: got %x, %v", name, b, err)
+		}
+	}
+}
+
+func TestBrokenComponentIsLeftOut(t *testing.T) {
+	d, packets := smallData()
+	var warnings []error
+	c, err := New(Config{Table: V779(), Data: d, Packets: packets, Warn: func(err error) { warnings = append(warnings, err) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stack := item.Stack{Item: 1, Count: 1, Patch: &item.Patch{
+		Set:     []item.Value{{Type: 3, Data: int32(5)}, {Type: 12, Data: "legendary"}, {Type: 6, Data: "x"}, {Type: 999, Data: "x"}},
+		Removed: []registry.ID{4},
+	}}
+	b, err := c.Append(nil, &out.CursorItem{Item: stack})
+	if want := "63" + "0101" + "0201" + "0305" + "0608000178" + "04"; err != nil || hex.EncodeToString(b) != want {
+		t.Errorf("got %x, %v, want %s", b, err, want)
+	}
+	if len(warnings) != 2 || !strings.Contains(warnings[0].Error(), "minecraft:rarity") {
+		t.Errorf("warnings: %v", warnings)
+	}
+}
+
+func TestEveryMessageHasAnEncoder(t *testing.T) {
+	f, err := parser.ParseFile(token.NewFileSet(), filepath.Join("..", "..", "..", "app", "out", "contract.go"), nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registered := map[string]bool{}
+	for m := range V779().out {
+		registered[m.Elem().Name()] = true
+	}
+	n := 0
+	ast.Inspect(f, func(node ast.Node) bool {
+		spec, ok := node.(*ast.TypeSpec)
+		if !ok {
+			return true
+		}
+		s, ok := spec.Type.(*ast.StructType)
+		if !ok || len(s.Fields.List) == 0 || len(s.Fields.List[0].Names) != 0 {
+			return true
+		}
+		if n++; !registered[spec.Name.Name] {
+			t.Errorf("no encoder for %s", spec.Name.Name)
+		}
+		return true
+	})
+	if n != len(registered) {
+		t.Errorf("%d messages, %d encoders", n, len(registered))
+	}
+}
+
+var metadataValues = map[string]any{
+	"byte": int8(-2), "int": int32(300), "long": int64(300), "float": float32(1.5), "string": "hi",
+	"component": text.Plain("hi"), "optional_component": plainText("hi"), "item_stack": item.Stack{Item: 1, Count: 3}, "boolean": true,
+	"rotations": [3]float32{1, 2, 3}, "block_pos": near, "optional_block_pos": &near, "direction": geom.West,
+	"optional_living_entity_reference": (*entity.UUID)(&testID), "block_state": registry.State(1), "optional_block_state": registry.State(1),
+	"particle":      nbt.NewCompound().Put("type", "flame"),
+	"particles":     []*nbt.Compound{nbt.NewCompound().Put("type", "entity_effect").Put("color", int32(-0xEDCBAA))},
+	"villager_data": [3]int32{0, 5, 3}, "optional_unsigned_int": int32(5), "pose": uint8(10),
+	"cat_variant": registry.ID(9), "cat_sound_variant": registry.ID(1), "cow_variant": registry.ID(0), "cow_sound_variant": registry.ID(1),
+	"wolf_variant": registry.ID(0), "wolf_sound_variant": registry.ID(0), "frog_variant": registry.ID(0), "pig_variant": registry.ID(0),
+	"pig_sound_variant": registry.ID(0), "chicken_variant": registry.ID(0), "chicken_sound_variant": registry.ID(1), "zombie_nautilus_variant": registry.ID(1),
+	"optional_global_pos": nbt.NewCompound().Put("dimension", "overworld").Put("pos", []int32{1, 2, 3}),
+	"painting_variant":    registry.ID(24), "sniffer_state": uint8(5), "armadillo_state": uint8(2), "copper_golem_state": uint8(1),
+	"weathering_copper_state": uint8(3), "vector3": [3]float32{1, 2, 3}, "quaternion": [4]float32{0, 0, 0, 1},
+	"resolvable_profile": nbt.NewCompound().Put("name", "Steve"), "humanoid_arm": uint8(0), "dye_color": uint8(14),
+}
+
+func TestGoldenMetadata(t *testing.T) {
+	c, table := full(t), V779()
+	golden := vectors(t, "play/entity_data_serializers.json")
+	if len(golden) != len(table.metadata) || len(golden) != len(metadataValues) {
+		t.Errorf("%d vectors, %d layouts, %d values", len(golden), len(table.metadata), len(metadataValues))
+	}
+	for _, v := range golden {
+		name := v.Name[strings.IndexByte(v.Name, ' ')+1:]
+		b, err := encoded(c, func(e *Encoder) { table.metadata[name](e, metadataValues[name]) })
+		if err != nil || hex.EncodeToString(b) != v.Hex {
+			t.Errorf("%s: got %x, %v, want %s", name, b, err, v.Hex)
+		}
+	}
+	for _, entity := range c.data.Entities {
+		for _, f := range entity.Fields {
+			if len(f.Default) == 0 {
+				t.Errorf("%s has no default for %s", entity.Key, f.Name)
+			}
+		}
+	}
+}
+
+func TestGoldenLight(t *testing.T) {
+	c := full(t)
+	dark := make([]byte, 2048)
+	m := &out.Light{Pos: geom.ChunkPos{X: -3, Z: 5}, SkyMask: []uint64{1<<9 | 1<<1, 0}, SkyEmpty: []uint64{1}, GlowEmpty: []uint64{1, 2}, Sky: [][]byte{dark, dark}}
+	b, err := c.Append(nil, m)
+	for _, v := range vectors(t, "play/packets_clientbound.json") {
+		if v.Name == "light_update [hand, bit 65 set]" && (err != nil || hex.EncodeToString(b) != "32"+v.Hex) {
+			t.Errorf("got %x, %v, want 32%s", b[:40], err, v.Hex[:80])
+		}
+	}
+}
+
+func TestEntityData(t *testing.T) {
+	c := small(t)
+	b, err := c.Append(nil, &out.EntityData{ID: 300, Type: 103, Fields: []out.Field{
+		{Index: 0, Value: int8(2)}, {Index: 1, Value: int32(300)}, {Index: 2, Value: plainText("hi")}, {Index: 3}, {Index: 2, Value: (*text.Text)(nil)}, {Index: 19, Value: registry.ID(2)}}})
+	if want := "66ac02" + "000002" + "0101ac02" + "0206010800026869" + "030800" + "020600" + "131c02" + "ff"; err != nil || hex.EncodeToString(b) != want {
+		t.Errorf("got %x, %v, want %s", b, err, want)
+	}
+}
+
+func TestBlockParticles(t *testing.T) {
+	c := small(t)
+	write := func(options any) string {
+		b, err := encoded(c, func(e *Encoder) { e.Particle(1, options) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return hex.EncodeToString(b)
+	}
+	for state := range registry.State(5) {
+		name, ok := stateName(c.data, state)
+		if !ok {
+			t.Fatal(state)
+		}
+		direct, named := write(state), write(nbt.NewCompound().Put("block_state", name))
+		if direct != named {
+			t.Errorf("state %d: %s and %s", state, direct, named)
+		}
+		if got, err := encoded(c, func(e *Encoder) { e.Particle(1, c.particles[1].Read(decoder(c, []byte{byte(state)}))) }); err != nil || hex.EncodeToString(got) != direct {
+			t.Errorf("state %d reads back as %x, %v", state, got, err)
+		}
+	}
+	old := nbt.NewCompound().Put("block_state", nbt.NewCompound().Put("Name", "lamp").Put("Properties", nbt.NewCompound().Put("axis", "y").Put("lit", "true")))
+	if got := write(old); got != "0103" {
+		t.Errorf("old notation: %s", got)
+	}
+	if got := write(item.Stack{Item: 1, Count: 1}); got != "0101010000" {
+		t.Errorf("item: %s", got)
+	}
+}
+
+func TestGoldenParticles(t *testing.T) {
+	c := full(t)
+	options := map[string]string{
+		"geyser": "{water_blocks:3}", "geyser_plume": "{water_blocks:3}", "geyser_base": "{water_blocks:3,burst_impulse_base:0.5f}",
+		"geyser_poof": "{water_blocks:3,burst_impulse_base:0.5f}", "dragon_breath": "{power:0.5f}", "dust": "{color:16711680,scale:1.5f}",
+		"dust_color_transition": "{from_color:16711680,to_color:65280,scale:1f}", "effect": "{color:1193046,power:0.5f}",
+		"instant_effect": "{color:1193046,power:0.5f}", "entity_effect": "{color:-2146290602}", "tinted_leaves": "{color:-2146290602}", "flash": "{color:-2146290602}",
+		"sculk_charge": "{roll:0.5f}", "item": `{item:{id:"apple"}}`, "item hand": `{item:{id:"apple"}}`,
+		"vibration":          `{destination:{type:"block",pos:[I;1,2,3]},arrival_in_ticks:20}`,
+		"vibration (entity)": `{destination:{type:"entity",source_entity:300,y_offset:0.5f},arrival_in_ticks:20}`,
+		"trail":              "{target:[1d,2d,3d],color:1193046,duration:30}", "shriek": "{delay:40}", "current_down": "{radius:0.5f}",
+		"bubble_column_up": "{pop_chance:0.25f}", "flame": "{}",
+	}
+	for _, v := range vectors(t, "play/particles.json") {
+		text, ok := options[v.Name]
+		if needsBlocks[v.Name] {
+			continue
+		}
+		if !ok {
+			t.Errorf("no options for %s", v.Name)
+			continue
+		}
+		x, err := nbt.Parse(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name, _, _ := strings.Cut(v.Name, " ")
+		b, err := encoded(c, func(e *Encoder) { e.persistentParticle(x.(*nbt.Compound).Put("type", name)) })
+		if err != nil || hex.EncodeToString(b) != v.Hex {
+			t.Errorf("%s: got %x, %v, want %s", v.Name, b, err, v.Hex)
+		}
+	}
+}
+
+func TestEnumsFollowTheVersion(t *testing.T) {
+	d, packets := smallData()
+	d.Enums[equipmentSlots] = []string{"head", "mainhand"}
+	c := newCodec(t, d, packets, nil)
+	b, err := c.Append(nil, &out.Equipment{ID: 1, Slots: []out.EquipmentSlot{{Slot: 0}, {Slot: 5}}})
+	if err != nil || hex.EncodeToString(b) != "6901"+"8100"+"0000" {
+		t.Errorf("got %x, %v", b, err)
+	}
+	if _, err := c.Append(nil, &out.Equipment{ID: 1, Slots: []out.EquipmentSlot{{Slot: 1}}}); err == nil {
+		t.Error("a slot this version lacks was accepted")
+	}
+}
+
+func TestLongBounds(t *testing.T) {
+	c := small(t)
+	p := out.Parser{Type: key.MC("long"), Min: ptr(-math.MaxFloat64), Max: ptr(float64(math.MaxInt64))}
+	b, err := encoded(c, func(e *Encoder) { e.argument(&p) })
+	if err != nil || hex.EncodeToString(b) != "1d0380000000000000007fffffffffffffff" {
+		t.Errorf("got %x, %v", b, err)
+	}
+}
