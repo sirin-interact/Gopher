@@ -1,0 +1,266 @@
+package chunks
+
+import (
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/light"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+// darkRoom is a block of stone with a torch in the middle, in the chunks around 0,0.
+func (f *fixture) darkRoom(torchAt geom.BlockPos) {
+	for x := torchAt.X - 9; x <= torchAt.X+9; x++ {
+		for z := torchAt.Z - 9; z <= torchAt.Z+9; z++ {
+			f.put(geom.BlockPos{X: x, Y: torchAt.Y + 2, Z: z}, stone)
+		}
+	}
+	f.put(torchAt, torch)
+}
+
+// checkLight compares the light of the saved chunks around the origin with that of a world that is lit from nothing.
+func (f *fixture) checkLight(radius int32) {
+	f.t.Helper()
+	d := &world.Dimension{Key: "minecraft:check", MinY: f.info.Dimensions[0].MinY, Sections: f.info.Dimensions[0].Sections, SkyLight: true}
+	must(f.t, d.Bind(f.arena, f.states))
+	fresh := world.New(d)
+	k := light.NewWorker(f.rules)
+	around(at(0, 0), radius, func(p geom.ChunkPos, _ int) {
+		im := f.disk.image(f.info.Dimensions[0].Key, p)
+		if im == nil || !im.LightValid {
+			f.t.Fatalf("chunk %v is saved without light", p)
+		}
+		c := d.NewColumn(p)
+		must(f.t, restore(c, im))
+		c.LightValid = false
+		k.Fill(c)
+		must(f.t, fresh.Add(c))
+	})
+	var islands light.Islands
+	for _, island := range islands.Group(fresh.Changed()) {
+		k.Update(fresh, island)
+	}
+	around(at(0, 0), radius-1, func(p geom.ChunkPos, _ int) {
+		im, c := f.disk.image(f.info.Dimensions[0].Key, p), fresh.Column(p)
+		for i := range im.Sections() {
+			for _, l := range [...]world.Light{world.Sky, world.Glow} {
+				if *im.Levels(l, i) != *c.Levels(l, i) {
+					f.t.Fatalf("chunk %v section %d: light %d is saved wrong", p, i, l)
+				}
+			}
+		}
+	})
+	around(at(0, 0), radius, func(p geom.ChunkPos, _ int) { fresh.Remove(p) })
+}
+
+func TestShutdownSavesEverythingWithItsLight(t *testing.T) {
+	f := open(t)
+	f.Ticket(f.level(0), at(0, 0), 3, 2)
+	f.until("loaded", func() bool { return f.allIn(at(0, 0), 3) })
+	must(t, f.save())
+	n := f.disk.written()
+	f.tick()
+	must(t, f.save())
+	if f.disk.written() != n {
+		t.Fatalf("%d unchanged chunks were written", f.disk.written()-n)
+	}
+
+	f.darkRoom(geom.BlockPos{X: 0, Y: -58, Z: 0})
+	first := make(chan error, 1)
+	f.Save(func(err error) { first <- err })
+	f.put(geom.BlockPos{X: 1, Y: -58, Z: 0}, stone) // by a plugin that is being disabled
+	must(t, <-first)
+	must(t, f.save())
+	if s := stateIn(f.disk.image("minecraft:overworld", at(0, 0)), 1, -58, 0); s != stone {
+		t.Fatalf("the change after the first save is lost, block %d", s)
+	}
+	f.checkLight(3)
+	must(t, f.Close())
+}
+
+func TestLightThatCannotBeComputedIsMarked(t *testing.T) {
+	f := open(t)
+	f.Ticket(f.level(0), at(0, 0), 2, 1)
+	f.until("loaded", func() bool { return f.allIn(at(0, 0), 2) })
+	must(t, f.save())
+	f.tick()
+	f.put(geom.BlockPos{X: 20, Y: -50, Z: 0}, torch)
+	for i := range f.lights {
+		f.lights[i] = new(light.Worker) // panics when it is used
+	}
+	must(t, f.save())
+	if im := f.disk.image("minecraft:overworld", at(1, 0)); im.LightValid || stateIn(im, 20, -50, 0) != torch {
+		t.Fatalf("light valid %v", im.LightValid)
+	}
+	if f.log.count("Some light could not be computed") != 1 {
+		t.Fatalf("log %v", f.log.lines)
+	}
+}
+
+func TestBrokenChunkDoesNotStopTheOthers(t *testing.T) {
+	f := open(t)
+	f.Ticket(f.level(0), at(0, 0), 1, 0)
+	f.until("loaded", func() bool { return f.allIn(at(0, 0), 1) })
+	f.levels[0].chunks[at(0, 0)].column.Dim = nil
+	err := f.save()
+	if err == nil || f.disk.written() != 49+8 {
+		t.Fatalf("%d chunks written, error %v", f.disk.written(), err)
+	}
+}
+
+func TestSavingWaitsForTheDiskInsteadOfFillingTheMemory(t *testing.T) {
+	f := open(t)
+	f.writes.most = 40 * imageExtra
+	f.Ticket(f.level(0), at(0, 0), 8, 0)
+	f.until("loaded", func() bool { return f.allIn(at(0, 0), 8) })
+	f.until("unlisted", func() bool { return f.writes.bytes.Load() == 0 })
+	n := f.disk.written()
+	most := int64(0)
+	var mu sync.Mutex
+	f.disk.pace(func() time.Duration {
+		mu.Lock()
+		defer mu.Unlock()
+		most = max(most, f.writes.bytes.Load())
+		return 100 * time.Microsecond
+	})
+	must(t, f.save())
+	if f.disk.written()-n < 17*17 {
+		t.Fatalf("%d chunks written", f.disk.written()-n)
+	}
+	if most > f.writes.most+16<<10 {
+		t.Fatalf("%d bytes waited for the disk", most)
+	}
+}
+
+func TestDiskFailure(t *testing.T) {
+	f := open(t)
+	l := f.level(0)
+	full := errors.New("disk full")
+	home := f.Ticket(l, at(0, 0), 2, 1)
+	f.until("loaded", func() bool { return f.allIn(at(0, 0), 2) })
+	must(t, f.save())
+	f.tick()
+	home.Release()
+	block := func(i int32) geom.BlockPos { return geom.BlockPos{X: i * 16, Y: 0, Z: 0} }
+	f.put(block(0), stone)
+	f.put(block(1), dirt)
+	f.disk.set(func() { f.disk.fail = full })
+
+	// The last image of chunk 0,0 fails after the chunk has gone.
+	f.Unload(l, at(0, 0))
+	f.tick()
+	f.until("the failure", func() bool { return f.failing })
+	if f.in(at(0, 0)) || len(f.stuck) != 1 {
+		t.Fatal("the image is lost")
+	}
+	if _, err := f.Load(t.Context(), l, at(0, 0), true); !errors.Is(err, ErrStorage) {
+		t.Fatalf("got %v for a chunk whose last state is not on disk", err)
+	}
+	var asked error
+	f.SaveAll(false, func(err error) { asked = err })
+	f.until("the command", func() bool { return asked != nil })
+
+	// Changed chunks stay, unchanged ones go, and there is no new terrain.
+	f.Ticket(l, at(40, 0), 0, -1)
+	f.ticks(retryAfter - 20)
+	if f.in(at(40, 0)) {
+		t.Fatal("new terrain was made")
+	}
+	f.ticks(5 * retryAfter)
+	if !f.in(at(1, 0)) || f.in(at(-1, 0)) {
+		t.Fatalf("changed chunk there: %v, unchanged chunk there: %v", f.in(at(1, 0)), f.in(at(-1, 0)))
+	}
+	if err := f.save(); !errors.Is(err, full) {
+		t.Fatalf("got %v", err)
+	}
+	if n := f.log.count("cannot be saved"); n < 1 || n > 2 {
+		t.Fatalf("log %v", f.log.lines)
+	}
+
+	f.disk.set(func() { f.disk.fail = nil })
+	f.until("it works again", func() bool { return f.log.count("can be saved again") == 1 })
+	f.until("everything goes on", func() bool { return f.in(at(40, 0)) && !f.in(at(1, 0)) && f.writes.bytes.Load() == 0 })
+	for i, want := range []registry.State{stone, dirt} {
+		p := at(int32(i), 0)
+		if s := stateIn(f.disk.image(l.Dim.Key, p), int32(i)*16, 0, 0); s != want {
+			t.Errorf("chunk %v has block %d", p, s)
+		}
+	}
+	_, err := f.Load(t.Context(), l, at(0, 0), false)
+	must(t, err)
+	must(t, f.save())
+}
+
+func TestAutoSaveIsSpreadOverItsInterval(t *testing.T) {
+	const interval = 60
+	f := open(t, func(f *fixture) { f.interval = interval })
+	f.Ticket(f.level(0), at(0, 0), 5, 0)
+	f.until("loaded", func() bool { return f.allIn(at(0, 0), 5) })
+	f.ticks(2 * interval)
+	must(t, f.save())
+	f.tick()
+	touch := func() {
+		around(at(0, 0), 5, func(p geom.ChunkPos, _ int) {
+			b := geom.BlockPos{X: p.X * 16, Y: 9, Z: p.Z * 16}
+			old, _ := f.level(0).Blocks.Get(b)
+			f.put(b, stone+dirt-max(old, stone))
+		})
+	}
+	n := f.disk.written()
+	most := 0
+	for range 2 * interval {
+		before := f.dirty()
+		f.tick()
+		most = max(most, before-f.dirty())
+	}
+	if f.disk.written() != n {
+		t.Fatal("unchanged chunks were written")
+	}
+	touch()
+	for range 2 * interval {
+		before := f.dirty()
+		f.tick()
+		most = max(most, before-f.dirty())
+	}
+	if f.dirty() != 0 {
+		t.Fatalf("%d chunks are still not saved", f.dirty())
+	}
+	if most > (121+49+interval-1)/interval {
+		t.Fatalf("%d chunks were copied in one tick", most)
+	}
+	f.SetAutoSave(false)
+	touch()
+	f.ticks(3 * interval)
+	if f.dirty() != 121 || f.AutoSave() {
+		t.Fatalf("%d changed chunks after save-off", f.dirty())
+	}
+}
+
+func (f *fixture) dirty() (n int) {
+	for _, c := range f.levels[0].loaded {
+		if c.column.Dirty {
+			n++
+		}
+	}
+	return n
+}
+
+func TestSaveAll(t *testing.T) {
+	f := open(t)
+	f.Ticket(f.level(0), at(0, 0), 6, 0)
+	f.until("loaded", func() bool { return f.allIn(at(0, 0), 6) })
+	finished := make(chan error, 2)
+	for _, sync := range []bool{false, true} {
+		f.SaveAll(sync, func(err error) { finished <- err })
+	}
+	f.until("both are done", func() bool { return len(finished) == 2 })
+	must(t, <-finished)
+	must(t, <-finished)
+	if f.dirty() != 0 || f.disk.written() < 169+49 || f.disk.syncs != 2 {
+		t.Fatalf("%d not saved, %d written, %d syncs", f.dirty(), f.disk.written(), f.disk.syncs)
+	}
+}
