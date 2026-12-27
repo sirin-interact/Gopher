@@ -208,7 +208,7 @@ func (s *Service) retryFailed() {
 }
 
 // Load returns a chunk and waits for it when it has to be read or, with create, generated. Plugin threads are served meanwhile.
-// ErrAbsent means that it was never generated. An unfinished chunk is returned as it is.
+// ErrAbsent means that it was never finished. When nothing can finish it, a chunk that was only begun is returned as it is.
 func (s *Service) Load(ctx context.Context, l *tick.Level, p geom.ChunkPos, create bool) (*world.Column, error) {
 	lv := s.of(l)
 	c := lv.get(p)

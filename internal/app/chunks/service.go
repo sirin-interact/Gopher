@@ -116,6 +116,7 @@ type level struct {
 	*tick.Level
 	world     *world.World
 	generator port.Generator
+	parallel  int   // chunks that a remote generator makes at once, 0 for one that needs workers
 	refusal   error // why there is no generator
 	chunks    map[geom.ChunkPos]*chunk
 	loaded    []*chunk
@@ -223,6 +224,8 @@ func (s *Service) addLevel(d *world.Dimension) error {
 	lv.Level = &tick.Level{Dim: d, Blocks: lv.world}
 	if lv.generator, lv.refusal = s.opt.Generator(d); lv.refusal != nil {
 		s.log.Warnf("%s gets no new chunks: %v", d.Key, lv.refusal)
+	} else if r, ok := lv.generator.(Remote); ok {
+		lv.parallel = max(r.Parallel(), 1)
 	}
 	s.engine.AddLevel(lv.Level)
 	if int(lv.Index) != len(s.levels) {

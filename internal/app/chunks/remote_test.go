@@ -1,0 +1,150 @@
+package chunks
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+func withRemote(parallel int, before func()) (*remote, func(*fixture)) {
+	r := &remote{parallel: parallel, before: before}
+	return r, func(f *fixture) { r.Generator, f.generator, f.workers = f.generator, r, 1 }
+}
+
+// bare has a level but no chunks, not even those of the spawn.
+func bare(t *testing.T, prepare func(*fixture)) *fixture {
+	t.Helper()
+	f := newFixture(t, prepare)
+	f.Service.info = &f.info
+	must(t, f.addLevel(f.info.Dimensions[0]))
+	return f
+}
+
+func TestRemoteGeneratorTakesNoWorker(t *testing.T) {
+	gate := make(chan struct{})
+	r, prepare := withRemote(3, func() { <-gate })
+	f := bare(t, prepare)
+	l := f.level(0)
+	must(t, f.disk.Save(t.Context(), []*world.Image{imageOf(t, f, at(20, 0))}))
+	hold := f.Ticket(l, at(0, 0), 2, -1)
+	f.until("the generator is busy", func() bool { return len(r.made()) == 3 })
+	f.Ticket(l, at(20, 0), 0, -1)
+	f.until("a saved chunk is loaded meanwhile", func() bool { return f.in(at(20, 0)) })
+	if n := len(r.made()); n != 3 {
+		t.Errorf("%d chunks at once", n)
+	}
+	hold.Move(at(40, 40)) // nobody wants the others any more
+	close(gate)
+	f.until("loaded", func() bool { return f.allIn(at(40, 40), 2) })
+	if n := len(r.made()); n != 3+25 {
+		t.Errorf("%d chunks were made", n)
+	}
+	if r.atMost != 3 {
+		t.Errorf("%d chunks at once", r.atMost)
+	}
+}
+
+func imageOf(t *testing.T, f *fixture, p geom.ChunkPos) *world.Image {
+	t.Helper()
+	flat, err := ParseFlat(f.data, "")
+	must(t, err)
+	c, _, err := flat.Generate(t.Context(), f.levels[0].Dim, p)
+	must(t, err)
+	defer c.Release()
+	return world.NewImage(c, nil)
+}
+
+// unmade is the number of chunks that wait for the generator.
+func (f *fixture) unmade() int {
+	f.loads.mu.Lock()
+	defer f.loads.mu.Unlock()
+	return len(f.loads.unmade)
+}
+
+func TestRemoteGeneratorMakesTheClosestFirst(t *testing.T) {
+	gate := make(chan struct{})
+	r, prepare := withRemote(1, func() { <-gate })
+	f := bare(t, prepare)
+	hold := f.Ticket(f.level(0), at(0, 0), 4, -1)
+	f.until("everything waits for the generator", func() bool { return f.unmade() == 80 })
+	hold.Move(at(3, 0))
+	f.until("everything waits again", func() bool { return f.unmade() == 80 })
+	close(gate)
+	f.until("loaded", func() bool { return f.allIn(at(3, 0), 4) })
+	last := int32(0)
+	for _, p := range r.made()[1:] {
+		distance := (p.X-3)*(p.X-3) + p.Z*p.Z
+		if distance < last {
+			t.Fatalf("%v came too late", p)
+		}
+		last = distance
+	}
+}
+
+func TestSomebodyWhoWaitsIsServedFirst(t *testing.T) {
+	gate := make(chan struct{})
+	r, prepare := withRemote(1, func() { <-gate })
+	f := bare(t, prepare)
+	l := f.level(0)
+	f.Ticket(l, at(0, 0), 1, -1)
+	f.until("the generator is busy", func() bool { return f.unmade() == 8 && len(r.made()) == 1 })
+	go func() {
+		for len(r.made()) < 2 {
+			time.Sleep(time.Millisecond)
+		}
+		close(gate)
+	}()
+	_, err := f.Load(t.Context(), l, at(1, 1), true)
+	must(t, err)
+	if made := r.made(); made[1] != at(1, 1) {
+		t.Errorf("made %v", made)
+	}
+}
+
+func TestBegunChunksAreFinished(t *testing.T) {
+	for name, prepare := range map[string]func(*fixture){
+		"local":  func(*fixture) {},
+		"remote": func(f *fixture) { f.generator = &remote{Generator: f.generator, parallel: 2} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := open(t, prepare)
+			l := f.level(0)
+			f.disk.begun[at(1, 0)] = true
+			if _, err := f.Load(t.Context(), l, at(1, 0), false); !errors.Is(err, ErrAbsent) {
+				t.Fatalf("got %v", err)
+			}
+			f.Ticket(l, at(0, 0), 1, 0)
+			f.until("loaded", func() bool { return f.allIn(at(0, 0), 1) })
+			c := l.Blocks.Column(at(1, 0))
+			if c.Status != world.Full || c.Get(16, -64, 0) == 0 || f.heard.count("load 1 0 true") != 1 {
+				t.Fatal("the chunk was not finished or not announced as new")
+			}
+			must(t, f.save())
+			if f.disk.image(l.Dim.Key, at(1, 0)) == nil {
+				t.Fatal("the finished chunk was not saved")
+			}
+		})
+	}
+}
+
+func TestBegunChunksStayWithoutAGenerator(t *testing.T) {
+	f := bare(t, func(f *fixture) { f.refusal = errors.New("no terrain") })
+	f.disk.begun[at(1, 0)] = true
+	c, err := f.Load(t.Context(), f.level(0), at(1, 0), true)
+	must(t, err)
+	if c.Status != world.Partial {
+		t.Fatal("the chunk was finished")
+	}
+}
+
+func TestAPanicOfARemoteGeneratorIsReported(t *testing.T) {
+	_, prepare := withRemote(1, func() { panic("broken") })
+	f := bare(t, prepare)
+	f.mayPanic.Store(1)
+	if _, err := f.Load(t.Context(), f.level(0), at(0, 0), true); !errors.Is(err, errAborted) || f.panics.Load() != 1 {
+		t.Fatalf("got %v and %d panics", err, f.panics.Load())
+	}
+}

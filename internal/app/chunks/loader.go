@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 
@@ -45,8 +46,9 @@ type request struct {
 	rank   int     // lower goes first
 	by     *Ticket // whose distance the rank is, nil for a rank that does not follow a ticket
 	seq    uint64
-	index  int  // in the queue, -1 once a job has it
-	create bool // may be generated
+	home   *queue // it waits in, for a worker or for the generator
+	index  int    // in there, -1 once a job has it
+	create bool   // may be generated
 	over   bool
 	done   chan struct{} // nil while nobody waits
 
@@ -80,6 +82,10 @@ func (q *queue) Pop() any {
 	return r
 }
 
+// Remote is implemented by generators that work outside of this process. Waiting for them takes no worker, and they get up to Parallel
+// chunks at once.
+type Remote interface{ Parallel() int }
+
 // loader reads, generates and lights chunks in the background, the closest first.
 type loader struct {
 	ctx     context.Context
@@ -94,6 +100,8 @@ type loader struct {
 
 	mu      sync.Mutex
 	queue   queue
+	unmade  queue // chunks that a remote generator has to make
+	making  int   // chunks that it is making
 	seq     uint64
 	waiting int // jobs that have not started
 	running int // jobs, waiting ones included
@@ -115,13 +123,24 @@ func (l *loader) add(r *request) {
 	defer l.mu.Unlock()
 	r.seq = l.seq
 	l.seq++
-	heap.Push(&l.queue, r)
+	l.wait(r, &l.queue)
 	l.launch()
 }
 
+func (l *loader) wait(r *request, in *queue) {
+	r.home = in
+	heap.Push(in, r)
+}
+
 func (l *loader) launch() {
-	for l.running < l.limit && l.waiting < len(l.queue) && !l.paused && l.stopped == nil {
+	if l.paused || l.stopped != nil {
+		return
+	}
+	for l.running < l.limit && l.waiting < len(l.queue) {
 		l.start(usual)
+	}
+	for len(l.unmade) > 0 && l.making < l.unmade[0].level.parallel {
+		l.order(l.unmade[0])
 	}
 }
 
@@ -160,7 +179,7 @@ func (l *loader) approach(r *request, rank int, by *Ticket) {
 func (l *loader) move(r *request, rank int) {
 	if r.index >= 0 && r.rank != now && r.rank != rank {
 		r.rank = rank
-		heap.Fix(&l.queue, r.index)
+		heap.Fix(r.home, r.index)
 	}
 }
 
@@ -171,7 +190,7 @@ func (l *loader) drop(r *request) bool {
 	if r.index < 0 {
 		return false
 	}
-	heap.Remove(&l.queue, r.index)
+	heap.Remove(r.home, r.index)
 	return true
 }
 
@@ -181,7 +200,11 @@ func (l *loader) hurry(r *request) <-chan struct{} {
 	defer l.mu.Unlock()
 	if r.index >= 0 && r.rank != now {
 		l.move(r, now)
-		l.start(urgent)
+		if r.home == &l.unmade {
+			l.order(r)
+		} else {
+			l.start(urgent)
+		}
 	}
 	if r.done == nil {
 		r.done = make(chan struct{})
@@ -211,7 +234,7 @@ func (l *loader) stop() <-chan struct{} {
 }
 
 func (l *loader) rest() {
-	if l.stopped != nil && l.running+len(l.readers) == 0 && !l.ended {
+	if l.stopped != nil && l.running+l.making+len(l.readers) == 0 && !l.ended {
 		l.ended = true
 		close(l.stopped)
 	}
@@ -219,11 +242,80 @@ func (l *loader) rest() {
 
 func (l *loader) work(ctx context.Context, slice func()) {
 	r, k := l.take()
-	defer l.finish(r, k)
-	if r != nil {
-		r.err = errAborted // stands when the store or the generator panics
-		r.column, r.mobs, r.fresh, r.err = l.produce(ctx, r.level, r.chunk.pos, k, func() bool { return l.mayCreate(r) }, slice)
+	defer func() { l.finish(r, k) }()
+	if r == nil {
+		return
 	}
+	r.err = errAborted // stands when the store or the generator panics
+	create := func() bool { return l.mayCreate(r) }
+	if r.level.parallel == 0 {
+		r.column, r.mobs, r.fresh, r.err = l.produce(ctx, r.level, r.chunk.pos, k, create, slice)
+		return
+	}
+	r.column, r.mobs, r.err = l.read(ctx, r.level, r.chunk.pos, create)
+	if r.err == nil && r.column == nil {
+		l.leaveToOthers(r)
+		r = nil
+	} else if r.err == nil {
+		slice()
+		l.complete(r.column, k, slice)
+	}
+}
+
+// leaveToOthers has a remote generator make a chunk.
+func (l *loader) leaveToOthers(r *request) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.wait(r, &l.unmade)
+	if r.done != nil {
+		l.order(r)
+	} else {
+		l.launch()
+	}
+}
+
+func (l *loader) order(r *request) {
+	heap.Remove(&l.unmade, r.index)
+	l.making++
+	go l.fetch(r)
+}
+
+// fetch waits for a chunk of a remote generator and gives the rest of the work back to the pool.
+func (l *loader) fetch(r *request) {
+	var fault *work.Panic
+	func() {
+		defer func() {
+			if v := recover(); v != nil {
+				fault = &work.Panic{Value: v, Stack: debug.Stack()}
+			}
+		}()
+		r.column, r.mobs, r.err = l.generate(l.ctx, r.level, r.chunk.pos)
+	}()
+	l.jobs.Go(l.ctx, l.fetched(r), func(_ context.Context, slice func()) {
+		k := l.borrow()
+		defer l.finish(r, k)
+		if fault != nil {
+			r.err = errAborted
+			panic(fault)
+		}
+		if r.err == nil {
+			r.fresh, r.column.Dirty = true, true
+			l.complete(r.column, k, slice)
+		}
+	})
+}
+
+// fetched counts the generator's part of the work as done and returns how urgent the rest is.
+func (l *loader) fetched(r *request) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.making--
+	l.running++
+	l.launch()
+	if r.done != nil {
+		return urgent
+	}
+	return usual
 }
 
 func (l *loader) take() (r *request, k *light.Worker) {
@@ -316,33 +408,48 @@ func (l *loader) mayCreate(r *request) bool {
 	return r.create
 }
 
+// read returns nil for a chunk that has to be made, because it is new or only begun, and ErrAbsent when create does not agree to that.
+func (l *loader) read(ctx context.Context, lv *level, p geom.ChunkPos, create func() bool) (*world.Column, []*nbt.Compound, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	c, mobs, err := l.store.Load(ctx, lv.Dim, p)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read the chunk: %w", err)
+	}
+	if c != nil && c.Status == world.Partial && c.Extra.Has("status") && lv.refusal == nil {
+		c.Release()
+		c = nil
+	}
+	if c == nil && !create() {
+		return nil, nil, ErrAbsent
+	}
+	return c, mobs, nil
+}
+
 // produce reads a chunk, or generates it when create agrees at that moment, and lights it if its light is missing.
 func (l *loader) produce(ctx context.Context, lv *level, p geom.ChunkPos, k *light.Worker, create func() bool, slice func()) (
 	c *world.Column, mobs []*nbt.Compound, fresh bool, err error) {
-	if err := ctx.Err(); err != nil {
+	if c, mobs, err = l.read(ctx, lv, p, create); err != nil {
 		return nil, nil, false, err
-	}
-	c, mobs, err = l.store.Load(ctx, lv.Dim, p)
-	if err != nil {
-		return nil, nil, false, fmt.Errorf("read the chunk: %w", err)
 	}
 	slice()
 	if c == nil {
-		if !create() {
-			return nil, nil, false, ErrAbsent
-		}
 		if c, mobs, err = l.generate(ctx, lv, p); err != nil {
 			return nil, nil, false, err
 		}
-		fresh = true
+		fresh, c.Dirty = true, true
 		slice()
 	}
+	l.complete(c, k, slice)
+	return c, mobs, fresh, nil
+}
+
+func (l *loader) complete(c *world.Column, k *light.Worker, slice func()) {
 	if c.Status == world.Full && !c.LightValid {
 		k.Fill(c)
 		slice()
 	}
-	c.Dirty = c.Dirty || fresh
-	return c, mobs, fresh, nil
 }
 
 func (l *loader) generate(ctx context.Context, lv *level, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
