@@ -32,6 +32,7 @@ type terminal struct {
 	output  *log.Output
 	logger  log.Logger
 	signals chan os.Signal
+	version string // of Minecraft
 }
 
 func start(line cli.Line) int {
@@ -54,7 +55,11 @@ func start(line cli.Line) int {
 	}
 	defer t.output.Close()
 	t.logger = t.output.Logger()
-	t.logger.Infof("Starting Gopher %s for Minecraft %s", buildinfo.String(), minecraft)
+	version, reason := chooseVersion(line)
+	if t.version = version; reason != "" {
+		reason = ", because " + reason
+	}
+	t.logger.Infof("Starting Gopher %s for Minecraft %s%s", buildinfo.String(), version, reason)
 	for _, note := range line.Notes {
 		t.logger.Warnf("%s", note)
 	}
@@ -73,17 +78,7 @@ func boot(line cli.Line, t *terminal) (code int, err error) {
 			return 0, err
 		}
 	}
-	settings, err := config.Load(config.Options{
-		Version:        minecraft,
-		Properties:     line.Properties,
-		Universe:       line.WorldContainer,
-		PropertiesFile: line.PropertiesFile,
-		BukkitFile:     line.BukkitFile,
-		SpigotFile:     line.SpigotFile,
-		CommandsFile:   line.CommandsFile,
-		PaperDir:       line.PaperDir,
-		Log:            t.logger,
-	})
+	settings, err := config.Load(configFiles(line, t.version, t.logger))
 	if err != nil {
 		return 0, err
 	}

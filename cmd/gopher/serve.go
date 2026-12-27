@@ -81,7 +81,7 @@ func serve(line cli.Line, settings *config.Config, agreed bool, t *terminal) (co
 		},
 		Watchdog: server.Watchdog{Warn: 10 * time.Second, Every: 5 * time.Second, Timeout: time.Minute},
 		Prepare: []func(context.Context) error{func(ctx context.Context) (err error) {
-			s.data, err = loadData(ctx, line, agreed, s.log)
+			s.data, err = loadData(ctx, line, t.version, agreed, s.log)
 			return err
 		}},
 		Assemble: s.assemble,
