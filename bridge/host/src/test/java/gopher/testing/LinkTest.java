@@ -1,0 +1,88 @@
+package gopher.testing;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import gopher.boot.launch.ApiLoader;
+import gopher.synth.ClassIndex;
+import gopher.synth.ClassInfo;
+import java.io.File;
+import java.io.IOException;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.constantpool.FieldRefEntry;
+import java.lang.classfile.constantpool.InterfaceMethodRefEntry;
+import java.lang.classfile.constantpool.MemberRefEntry;
+import java.lang.classfile.constantpool.PoolEntry;
+import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Stream;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+
+/** The host is compiled once, against the newest API. It has to link against all the others as well. */
+class LinkTest {
+    /** Only reached through a method that this version of the API does not have either. */
+    private static final Set<String> UNREACHABLE = Set.of(
+            "LegacyGameRule$Traits.class: org/bukkit/GameRule.getDefaultValue()Ljava/lang/Object;");
+
+    static List<String> versions() {
+        return HostRun.versions();
+    }
+
+    @ParameterizedTest
+    @MethodSource("versions")
+    void hostLinksAgainstEveryApi(String version) throws IOException {
+        List<URL> classpath = new ArrayList<>();
+        for (String entry : System.getProperty("gopher.test.host").split(File.pathSeparator)) {
+            classpath.add(new File(entry).toURI().toURL());
+        }
+        for (String entry : Files.readAllLines(HostRun.BUILD.resolve("classpaths").resolve(version + ".txt"))) {
+            classpath.add(new File(entry).toURI().toURL());
+        }
+        Set<String> broken = new TreeSet<>();
+        try (ApiLoader loader = new ApiLoader(classpath.toArray(URL[]::new), ClassLoader.getPlatformClassLoader())) {
+            ClassIndex index = new ClassIndex(loader::classFile);
+            for (Path file : hostClasses()) {
+                for (PoolEntry entry : ClassFile.of().parse(Files.readAllBytes(file)).constantPool()) {
+                    if (entry instanceof MemberRefEntry member && !links(index, member)) {
+                        broken.add(file.getFileName() + ": " + member.owner().asInternalName() + "."
+                                + member.name().stringValue() + member.type().stringValue());
+                    }
+                }
+            }
+        }
+        broken.removeAll(UNREACHABLE);
+        assertEquals(Set.of(), broken);
+    }
+
+    private static List<Path> hostClasses() throws IOException {
+        try (Stream<Path> files = Files.walk(HostRun.BUILD.resolve("classes/java/main"))) {
+            return files.filter(file -> file.toString().endsWith(".class")).toList();
+        }
+    }
+
+    private static boolean links(ClassIndex index, MemberRefEntry member) {
+        String owner = member.owner().asInternalName();
+        if (owner.startsWith("[") || owner.startsWith("java/") || owner.startsWith("gopher/")) {
+            return true;
+        }
+        ClassInfo info = index.find(owner);
+        String name = member.name().stringValue();
+        String type = member.type().stringValue();
+        if (info == null) {
+            return false;
+        }
+        if (member instanceof FieldRefEntry) {
+            return index.hasField(owner, name, type);
+        }
+        if (name.equals("<init>")) {
+            return info.constructors().contains(type);
+        }
+        return index.method(owner, name, type) != null
+                && member instanceof InterfaceMethodRefEntry == info.isInterface();
+    }
+}

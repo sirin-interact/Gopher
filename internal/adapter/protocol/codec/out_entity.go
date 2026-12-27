@@ -47,7 +47,7 @@ func addEntities(t *Table) {
 	Out(t, 774, entityData, "set_entity_data")
 	Out(t, 774, func(e *Encoder, m *out.EntityStatus) {
 		e.I32(m.ID)
-		e.I8(m.Code)
+		e.I8(m.Code.Number)
 	}, "entity_event")
 	Out(t, 774, equipment, "set_equipment")
 	Out(t, 774, entityAttributes, "update_attributes")

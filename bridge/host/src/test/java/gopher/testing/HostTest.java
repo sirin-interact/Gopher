@@ -1,0 +1,275 @@
+package gopher.testing;
+
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.jar.JarFile;
+import java.util.jar.JarOutputStream;
+import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+
+/** The whole plugin host with a fake core, against every supported version of the API. */
+@Execution(ExecutionMode.CONCURRENT)
+class HostTest {
+    private static final Path PLUGINS = HostRun.BUILD.resolve("testPlugins");
+
+    @TempDir
+    Path folder;
+
+    static List<String> versions() {
+        return HostRun.versions();
+    }
+
+    private Path script(String... lines) throws IOException {
+        return Files.write(folder.resolve("script.txt"), List.of(lines));
+    }
+
+    private void install(String... plugins) throws IOException {
+        Files.createDirectories(folder.resolve("plugins"));
+        for (String plugin : plugins) {
+            Files.copy(PLUGINS.resolve(plugin + ".jar"), folder.resolve("plugins").resolve(plugin + ".jar"));
+        }
+    }
+
+    /** Criteria need a scoreboard, skin patches need item values. The template is never meant to be initialised. */
+    @ParameterizedTest
+    @MethodSource("versions")
+    void everyApiClassInitialisesAndEveryOpenTypeCanBeImplemented(String version) throws IOException {
+        Path events = Files.write(folder.resolve("events.txt"), ApiEvents.of(HostRun.apiJar(versions().getFirst())));
+        HostRun run = HostRun.start(version, folder, "api", HostRun.apiJar(version).toString(), events.toString());
+        List<String> unexpected = run.results("uninitialised").stream()
+                .filter(line -> !line.startsWith("org/bukkit/scoreboard/Criteria"))
+                .filter(line -> !line.contains("ResolvableProfile$SkinPatch"))
+                .filter(line -> !line.contains("EventExecutorTemplate"))
+                .filter(line -> HostRun.hasRealPacks() || !line.contains("Tag"))
+                .toList();
+        assertAll(
+                () -> assertEquals(0, run.exitCode(), run::toString),
+                () -> assertEquals(List.of(), unexpected),
+                () -> assertEquals(List.of(), run.results("unimplemented").stream()
+                        .filter(line -> !line.startsWith("org/bukkit/plugin/java/JavaPlugin")).toList()),
+                () -> assertTrue(Integer.parseInt(run.results("implemented").getFirst()) > 900),
+                () -> assertEquals(List.of(), run.results("unconstructible")),
+                () -> assertTrue(Integer.parseInt(run.results("constructible").getFirst()) > 250));
+    }
+
+    @ParameterizedTest
+    @MethodSource("versions")
+    void racingThreadsDoNotDeadlockAfterWarmUp(String version) throws IOException {
+        Path roots = Files.write(folder.resolve("roots.txt"), ServerRoots.of(HostRun.apiJar(version)));
+        for (int seed = 0; seed < Integer.getInteger("gopher.test.starts"); seed++) {
+            HostRun run = HostRun.start(version, folder.resolve("run" + seed), "race", roots.toString(), "" + seed);
+            assertAll(
+                    () -> assertEquals(0, run.exitCode(), run::toString),
+                    () -> assertEquals(List.of("0"), run.results("stuck"), run::toString),
+                    () -> assertEquals(List.of("found"), run.results("service"), run::toString));
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("versions")
+    void pluginsOfBothKindsLiveThroughAllStages(String version) throws IOException {
+        install("plain", "paper");
+        HostRun run = HostRun.start(version, folder, "plugins", script(
+                "plain a b",
+                "join Alice",
+                "as Alice /plain x",
+                "as Alice secret",
+                "as Alice tree creative 1 ~2 3 4",
+                "as Alice branch survival ^ ^ ^1 5",
+                "as Alice tree survival 1 2 3 9",
+                "as Alice basic a b ",
+                "complete Alice tree s",
+                "complete Alice undecided x",
+                "tree Alice",
+                "nothing",
+                "disable PaperPlugin",
+                "as Alice basic again").toString());
+        assertAll(
+                () -> assertEquals(0, run.exitCode(), run::toString),
+                () -> assertEquals(List.of("[PlainPlugin, PaperPlugin]"), run.results("loaded")),
+                () -> assertEquals(List.of("PlainPlugin enabled", "PaperPlugin enabled"), run.results("plugin")),
+                () -> assertEquals(List.of("0"), run.checks("worlds before load")),
+                () -> assertEquals(List.of("3"), run.checks("config")),
+                () -> assertEquals(List.of("org.bukkit.craftbukkit"), run.checks("package")),
+                () -> assertEquals(List.of("PlainPlugin"), run.checks("provider")),
+                () -> assertEquals(List.of("kept"), run.checks("resolved")),
+                () -> assertEquals(List.of("[]"), run.checks("broken serializers")),
+                () -> assertEquals(List.of("SimpleCommandMap true"), run.checks("commandMap")),
+                () -> assertEquals(List.of("PlainPlugin", "PaperPlugin"), run.checks("enabled")),
+                () -> assertEquals(List.of("ServerLoadEvent STARTUP"), run.checks("event")),
+                () -> assertEquals(List.of("PaperPlugin"), run.checks("bootstrap")),
+                () -> assertEquals(List.of("made by the bootstrapper"), run.checks("origin")),
+                () -> assertEquals(List.of("a class of PlainPlugin"), run.checks("joined")),
+                () -> assertEquals(List.of("rejected"), run.checks("getCommand")),
+                () -> assertEquals(List.of("plain [a, b] ticked true", "plain [x] ticked true"), run.checks("command")),
+                () -> assertEquals(List.of("CREATIVE 66 4", "SURVIVAL 64 5"), run.checks("arguments")),
+                () -> assertEquals(List.of("[a, b, ]"), run.checks("basic")),
+                () -> assertEquals(List.of("[spectator, survival]", "[]"), run.results("complete")),
+                () -> assertEquals(List.of("true", "false"), run.results("command")),
+                () -> assertEquals(List.of("true"), run.checks("stopping")),
+                () -> assertEquals(List.of("0"), run.results("threads")),
+                () -> assertTrue(run.logged("You do not have permission"), run::toString),
+                () -> assertTrue(run.logged("Could not pass event PlayerJoinEvent to PlainPlugin v1.0")),
+                () -> assertTrue(run.logged("[missing] org.bukkit.Server#getSpawnRadius()I [PlainPlugin at")));
+        checkTree(run.results("node"));
+    }
+
+    private static void checkTree(List<String> nodes) {
+        assertAll(
+                () -> assertTrue(nodes.getFirst().contains("kind=0")),
+                () -> assertTrue(nodes.stream().anyMatch(node -> node.contains("name=plainplugin:plain,"))),
+                () -> assertTrue(nodes.stream().anyMatch(node ->
+                        node.contains("name=count") && node.contains("minimum=1.0, maximum=5.0"))),
+                () -> assertFalse(nodes.stream().anyMatch(node -> node.contains("name=secret"))),
+                () -> assertFalse(nodes.stream().anyMatch(node -> node.contains("gopher:callback"))));
+    }
+
+    @ParameterizedTest
+    @MethodSource("versions")
+    void pluginFromMinecraft112FindsWhatItWasCompiledAgainst(String version) throws IOException {
+        install("old");
+        HostRun run = HostRun.start(version, folder, "plugins", script().toString());
+        assertAll(
+                () -> assertEquals(0, run.exitCode(), run::toString),
+                () -> assertEquals(List.of("38/38"), run.checks("old"), run::toString));
+    }
+
+    @ParameterizedTest
+    @MethodSource("versions")
+    void commandsOfCoreAliasesAndCallbacksShareOneMap(String version) throws IOException {
+        install("plain");
+        Files.writeString(folder.resolve("commands.yml"), "aliases:\n  hello:\n  - plain $1- again\n");
+        Files.writeString(folder.resolve("permissions.yml"),
+                "server.extra:\n  default: true\n  children:\n    plain.secret: true\n");
+        HostRun run = HostRun.start(version, folder, "plugins", script(
+                "join Alice",
+                "as Alice hello world",
+                "as Alice secret",
+                "core seed",
+                "core plain",
+                "as Alice seed 5",
+                "as Alice minecraft:plain 6",
+                "as Alice plain 7",
+                "as Alice //wand 8",
+                "dispatch Alice /wand 9",
+                "dispatch Alice /plain 10",
+                "click Alice",
+                "plugins",
+                "help plain",
+                "help seed").toString());
+        assertAll(
+                () -> assertEquals(0, run.exitCode(), run::toString),
+                () -> assertEquals(List.of("plain [world, again] ticked true", "secret [] ticked true",
+                        "plain [7] ticked true", "/wand [8] ticked true", "/wand [9] ticked true",
+                        "plain [10] ticked true"), run.checks("command"), run::toString),
+                () -> assertEquals(List.of("Alice seed 5", "Alice plain 6"), run.results("core")),
+                () -> assertEquals(List.of("true"), run.results("clicked")),
+                () -> assertEquals(List.of("true", "true", "true"), run.results("command")),
+                () -> assertTrue(run.logged("PlainPlugin"), run::toString),
+                () -> assertTrue(run.logged("Answers with its arguments"), run::toString),
+                () -> assertTrue(run.logged("A command of the core"), run::toString));
+    }
+
+    @Test
+    void eventsReachTheirHandlersWithoutAllocating() throws IOException {
+        install("plain");
+        HostRun run = HostRun.start(versions().getFirst(), folder, "plugins", script("measure events").toString());
+        assertAll(
+                () -> assertEquals(0, run.exitCode(), run::toString),
+                () -> assertEquals(List.of("true"), run.results("event.handled")),
+                () -> assertEquals(List.of("0"), run.results("event.bytes")));
+    }
+
+    @Test
+    void pluginThatRefusesToStopDoesNotKeepTheProcessAlive() throws IOException {
+        install("rude", "plain");
+        HostRun run = HostRun.start(versions().getFirst(), folder, "plugins", script().toString());
+        assertAll(
+                () -> assertEquals(0, run.exitCode(), run::toString),
+                () -> assertEquals(List.of("1"), run.results("threads")),
+                () -> assertTrue(run.logged("RudePlugin did not stop its threads: rude worker"), run::toString),
+                () -> assertEquals(List.of("true"), run.checks("stopping"), "other plugins are still disabled"));
+    }
+
+    @Test
+    void pluginsThatCannotWorkAreNamedAndLeftOut() throws IOException {
+        install("paper");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(folder.resolve("plugins/tab.jar")))) {
+            jar.putNextEntry(new ZipEntry("plugin.yml"));
+            jar.write("name: TAB\nversion: 5\nmain: none.Here\n".getBytes(StandardCharsets.UTF_8));
+        }
+        Files.writeString(folder.resolve("plugins/broken.jar"), "this is no archive");
+        HostRun run = HostRun.start(versions().getFirst(), folder, "plugins", script().toString());
+        assertAll(
+                () -> assertEquals(0, run.exitCode(), run::toString),
+                () -> assertEquals(List.of("[PaperPlugin]"), run.results("loaded")),
+                () -> assertTrue(run.logged("TAB 5 is not loaded: it sends packets through server internals"),
+                        run::toString),
+                () -> assertTrue(run.logged("Could not load plugin file broken.jar")),
+                () -> assertTrue(run.logged("Could not load PaperPlugin v2.10: it needs the plugin PlainPlugin, "
+                        + "which is not installed"), run::toString));
+    }
+
+    /** Its class loader exists already when it turns out that the main class does not. */
+    @Test
+    void pluginThatFailedHalfwayOffersNoClasses() throws IOException {
+        install("plain");
+        String path = "rude/RudePlugin.class";
+        try (JarFile rude = new JarFile(PLUGINS.resolve("rude.jar").toFile());
+                JarOutputStream jar = new JarOutputStream(
+                        Files.newOutputStream(folder.resolve("plugins/halfway.jar")))) {
+            jar.putNextEntry(new ZipEntry("plugin.yml"));
+            jar.write("name: Halfway\nversion: 1\nmain: rude.Nothing\n".getBytes(StandardCharsets.UTF_8));
+            jar.putNextEntry(new ZipEntry(path));
+            rude.getInputStream(rude.getEntry(path)).transferTo(jar);
+        }
+        HostRun run = HostRun.start(versions().getFirst(), folder, "plugins",
+                script("sees PlainPlugin rude.RudePlugin").toString());
+        assertAll(
+                () -> assertEquals(0, run.exitCode(), run::toString),
+                () -> assertTrue(run.logged("Could not load Halfway"), run::toString),
+                () -> assertEquals(List.of("false"), run.results("sees"), run::toString));
+    }
+
+    /** Real plugins are not part of this repository. GOPHER_PLUGINS names a folder with their jars. */
+    @ParameterizedTest
+    @MethodSource("versions")
+    void luckPermsAcceptsALoginAndDecidesPermissions(String version) throws IOException {
+        String jars = System.getenv("GOPHER_PLUGINS");
+        assumeTrue(jars != null && HostRun.hasRealPacks(), "needs GOPHER_PLUGINS and GOPHER_PACKS");
+        install("plain");
+        try (Stream<Path> files = Files.walk(Path.of(jars))) {
+            for (Path file : files.filter(file -> file.toString().endsWith(".jar")).toList()) {
+                Files.copy(file, folder.resolve("plugins").resolve(file.getFileName()));
+            }
+        }
+        HostRun run = HostRun.start(version, folder, "plugins", script(
+                "join Alice",
+                "as Alice secret",
+                "lp user Alice permission set plain.secret true",
+                "wait 200",
+                "as Alice secret").toString());
+        assertAll(
+                () -> assertEquals(0, run.exitCode(), run::toString),
+                () -> assertEquals(List.of("Alice accepted with "
+                        + "me.lucko.luckperms.bukkit.inject.permissible.LuckPermsPermissible"), run.results("join")),
+                () -> assertTrue(run.results("plugin").stream().allMatch(line -> line.endsWith(" enabled")),
+                        run::toString),
+                () -> assertEquals(List.of("secret [] ticked true"), run.checks("command")));
+    }
+}
