@@ -124,7 +124,7 @@ type refusal struct{ error }
 
 func (refusal) Reason() text.Text { return text.Plain("No room") }
 
-func TestSessionRefuses(t *testing.T) {
+func TestSessionRefusesPlayer(t *testing.T) {
 	n, d := newNetwork(t, options(t, false)), newDoor()
 	d.join = func(context.Context, *inbox) error { return refusal{errors.New("full")} }
 	start(t, n, d)
@@ -137,11 +137,16 @@ func TestSessionRefuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.wantDisconnect(t, "No room")
+	c.wantEnd(t)
+}
 
+func TestSessionRefusesMessage(t *testing.T) {
+	n, d := newNetwork(t, options(t, false)), newDoor()
 	d.join = func(_ context.Context, i *inbox) error {
 		i.push = func(in.Message) error { return refusal{errors.New("inbox is full")} }
 		return nil
 	}
+	start(t, n, d)
 	c, player := connect(t, n, d, false)
 	c.send(sentTickEnd, nil)
 	c.wantDisconnect(t, "No room")

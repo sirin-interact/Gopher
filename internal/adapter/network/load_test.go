@@ -238,7 +238,7 @@ func TestConnectionsLeaveNothing(t *testing.T) {
 		connects = 100_000
 	}
 	n, d := newNetwork(t, options(t, false)), newDoor()
-	start(t, n, d)
+	stop := start(t, n, d)
 	shared := buf.Get(0)
 	shared.B = append(shared.B, payload(n, 0, 1000)...)
 	go func() {
@@ -253,7 +253,10 @@ func TestConnectionsLeaveNothing(t *testing.T) {
 			}
 		}
 	}()
-	defer close(d.joined)
+	defer func() {
+		stop()
+		close(d.joined)
+	}()
 	addr := n.Addr().String()
 	visit := func(number int) error {
 		c, err := dial(addr)
