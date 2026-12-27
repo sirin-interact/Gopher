@@ -1,0 +1,19 @@
+name: PlainPlugin
+version: "1.0"
+main: plain.PlainPlugin
+api-version: "1.21"
+softdepend: [NotInstalled]
+commands:
+  plain:
+    description: Answers with its arguments
+    usage: /plain <words>
+    aliases: [pl]
+    permission: plain.use
+  secret:
+    description: Nobody may use this
+    permission: plain.secret
+permissions:
+  plain.use:
+    default: true
+  plain.secret:
+    default: false

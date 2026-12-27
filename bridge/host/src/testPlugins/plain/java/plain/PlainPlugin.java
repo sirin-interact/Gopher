@@ -1,0 +1,85 @@
+package plain;
+
+import java.lang.reflect.Field;
+import java.util.List;
+import org.bukkit.Bukkit;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.server.PluginEnableEvent;
+import org.bukkit.event.server.ServerLoadEvent;
+import org.bukkit.plugin.java.JavaPlugin;
+
+/** An ordinary plugin with a plugin.yml. */
+public final class PlainPlugin extends JavaPlugin implements Listener {
+    private int ticks;
+
+    /** Called by a plugin that joins our class path. */
+    public static String shared() {
+        return "a class of PlainPlugin";
+    }
+
+    @Override
+    public void onLoad() {
+        getLogger().info("CHECK worlds before load=" + Bukkit.getWorlds().size());
+    }
+
+    @Override
+    public void onEnable() {
+        getConfig().addDefault("section.value", 3);
+        getConfig().options().copyDefaults(true);
+        saveConfig();
+        reloadConfig();
+        getLogger().info("CHECK config=" + getConfig().getInt("section.value"));
+        getServer().getPluginManager().registerEvents(this, this);
+        getServer().getPluginManager().registerEvents(new Failing(), this);
+        Bukkit.getScheduler().runTaskTimer(this, () -> ticks++, 1, 1);
+        Bukkit.getServicesManager().register(Runnable.class, () -> { }, this, org.bukkit.plugin.ServicePriority.Normal);
+        getLogger().info("CHECK package=" + Bukkit.getServer().getClass().getPackage().getName());
+        getLogger().info("CHECK provider=" + JavaPlugin.getProvidingPlugin(PlainPlugin.class).getName());
+        getLogger().info("CHECK commandMap=" + commandMapField());
+        getLogger().info("CHECK missing=" + Bukkit.getServer().getSpawnRadius());
+    }
+
+    private static String commandMapField() {
+        try {
+            Field field = Bukkit.getServer().getClass().getDeclaredField("commandMap");
+            field.setAccessible(true);
+            return field.get(Bukkit.getServer()).getClass().getSimpleName();
+        } catch (ReflectiveOperationException e) {
+            return e.toString();
+        }
+    }
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] arguments) {
+        sender.sendMessage("CHECK command=" + label + " " + List.of(arguments) + " ticked " + (ticks > 0));
+        return true;
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onServerLoad(ServerLoadEvent event) {
+        getLogger().info("CHECK event=" + event.getEventName() + " " + event.getType());
+    }
+
+    @EventHandler
+    public void onEnable(PluginEnableEvent event) {
+        getLogger().info("CHECK enabled=" + event.getPlugin().getName());
+    }
+
+    @Override
+    public void onDisable() {
+        getLogger().info("CHECK stopping=" + Bukkit.isStopping());
+    }
+
+    /** Its exception must not keep other handlers from running. */
+    public static final class Failing implements Listener {
+        @EventHandler(priority = EventPriority.LOWEST)
+        public void onJoin(PlayerJoinEvent event) {
+            throw new IllegalStateException("a handler of PlainPlugin fails on purpose");
+        }
+    }
+}
