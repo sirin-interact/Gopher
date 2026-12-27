@@ -348,7 +348,7 @@ func (s *schema) goOps(g *source) {
 	g.p("var ops = [%d]Op{", last+1)
 	for _, m := range s.methods {
 		if m.kind == "op" {
-			g.p("%d: {Name: %q, Thread: %s, Loads: %t, Oneway: %t, run: op%s},", m.number, m.full(), exported(m.thread), m.loads, m.oneway, m.goName())
+			g.p("%d: {Name: %q, Thread: %s, Oneway: %t, run: op%s},", m.number, m.full(), exported(m.thread), m.oneway, m.goName())
 		}
 	}
 	g.p("}\n")

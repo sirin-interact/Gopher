@@ -23,7 +23,6 @@ const (
 type Op struct {
 	Name   string
 	Thread Thread
-	Loads  bool
 	Oneway bool
 
 	run func(plugapi.Core, *msg.Reader, *msg.Writer) error
