@@ -7,14 +7,16 @@ import (
 
 // Reader is a cursor over a byte slice. The first error sticks and later reads return zero values.
 type Reader struct {
-	buf []byte
-	pos int
-	err error
+	buf  []byte
+	pos  int
+	err  error
+	size int
+	max  int
 }
 
-func NewReader(b []byte) *Reader { return &Reader{buf: b} }
+func NewReader(b []byte) *Reader { return &Reader{buf: b, max: math.MaxInt} }
 
-func (r *Reader) Reset(b []byte) { *r = Reader{buf: b} }
+func (r *Reader) Reset(b []byte) { *r = Reader{buf: b, max: math.MaxInt} }
 func (r *Reader) Err() error     { return r.err }
 func (r *Reader) Pos() int       { return r.pos }
 func (r *Reader) Remaining() int { return len(r.buf) - r.pos }
@@ -24,6 +26,13 @@ func (r *Reader) fail(err error) {
 		r.err = err
 	}
 	r.pos = len(r.buf)
+}
+
+// count adds to the size of the decoded values as the game measures it.
+func (r *Reader) count(n int) {
+	if r.size += n; r.size > r.max {
+		r.fail(ErrSize)
+	}
 }
 
 func (r *Reader) take(n int) []byte {
@@ -126,8 +135,10 @@ func (r *Reader) rawString() []byte {
 	return r.take(int(binary.BigEndian.Uint16(b)))
 }
 
-func (r *Reader) String() string {
-	s, err := decodeMUTF8(r.rawString())
+func (r *Reader) String() string { return r.text(r.rawString()) }
+
+func (r *Reader) text(b []byte) string {
+	s, err := decodeMUTF8(b)
 	if err != nil {
 		r.fail(err)
 	}
@@ -175,7 +186,7 @@ var minSize = [...]int{End: 1, Byte: 1, Short: 2, Int: 4, Long: 8, Float: 4, Dou
 func (r *Reader) Skip(k Kind) { r.skip(k, 0) }
 
 func (r *Reader) skip(k Kind, depth int) {
-	if depth > MaxDepth {
+	if depth >= MaxDepth && (k == ListKind || k == CompoundKind) {
 		r.fail(ErrDepth)
 		return
 	}
@@ -225,10 +236,23 @@ func (r *Reader) Raw(k Kind) Raw {
 
 func (r *Reader) Value(k Kind) any { return r.value(k, 0) }
 
+const (
+	arraySize    = 24
+	listSize     = 36
+	stringSize   = 36
+	compoundSize = 48
+	entrySize    = 28 + 36
+)
+
+var numberSize = [...]int{Byte: 9, Short: 10, Int: 12, Long: 16, Float: 12, Double: 16}
+
 func (r *Reader) value(k Kind, depth int) any {
-	if depth > MaxDepth {
+	if depth >= MaxDepth && (k == ListKind || k == CompoundKind) {
 		r.fail(ErrDepth)
 		return nil
+	}
+	if k >= Byte && k <= Double {
+		r.count(numberSize[k])
 	}
 	switch k {
 	case Byte:
@@ -244,27 +268,40 @@ func (r *Reader) value(k Kind, depth int) any {
 	case Double:
 		return r.Double()
 	case ByteArray:
-		return append([]byte{}, r.ByteArray()...)
+		b := r.ByteArray()
+		r.count(arraySize + len(b))
+		return append([]byte{}, b...)
 	case String:
-		return r.String()
+		b := r.rawString()
+		r.count(stringSize + 2*units(b))
+		return r.text(b)
 	case IntArray:
-		return r.IntArray()
+		v := r.IntArray()
+		r.count(arraySize + 4*len(v))
+		return v
 	case LongArray:
-		return r.LongArray()
+		v := r.LongArray()
+		r.count(arraySize + 8*len(v))
+		return v
 	case ListKind:
 		ek, n := r.ListHeader()
+		r.count(listSize + 4*n)
 		l := &List{Kind: ek, Items: make([]any, 0, min(n, 1024))}
 		for i := 0; i < n && r.err == nil; i++ {
 			l.Items = append(l.Items, r.value(ek, depth+1))
 		}
 		return l
 	case CompoundKind:
+		r.count(compoundSize)
 		c := &Compound{}
 		for {
-			ek, name := r.Next()
+			ek := r.kind()
 			if ek == End {
 				return c
 			}
+			b := r.rawString()
+			r.count(entrySize + 2*units(b))
+			name := r.text(b)
 			v := r.value(ek, depth+1)
 			if r.err != nil {
 				return c
@@ -289,11 +326,16 @@ func Decode(b []byte) (string, *Compound, error) {
 
 // DecodeNetwork reads a nameless root value and returns the number of bytes consumed.
 func DecodeNetwork(b []byte) (any, int, error) {
-	r := NewReader(b)
-	k := r.kind()
-	if k == End {
-		return nil, r.pos, r.err
+	v, n, _, err := DecodeUntrusted(b, math.MaxInt)
+	return v, n, err
+}
+
+// DecodeUntrusted is DecodeNetwork for input from outside. It fails when the values count more than limit bytes, and returns that count.
+// Clients use the same measure and disconnect above MaxSize.
+func DecodeUntrusted(b []byte, limit int) (v any, n, size int, err error) {
+	r := Reader{buf: b, max: limit}
+	if k := r.kind(); k != End {
+		v = r.Value(k)
 	}
-	v := r.Value(k)
-	return v, r.pos, r.err
+	return v, r.pos, r.size, r.err
 }
