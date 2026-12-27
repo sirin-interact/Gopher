@@ -3,6 +3,7 @@ package wire
 import (
 	"encoding/hex"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -116,4 +117,37 @@ func encodeString(s string) string {
 	var w Writer
 	w.String(s)
 	return string(w.B)
+}
+
+func TestBatch(t *testing.T) {
+	collect := func(b []byte) (out []string) {
+		for p := range Packets(b) {
+			out = append(out, string(p))
+		}
+		return out
+	}
+	b := BeginBatch([]byte("before"))
+	for _, p := range []string{"one", "", "three"} {
+		var at int
+		b, at = BeginPart(b)
+		b = EndPart(append(b, p...), at)
+	}
+	if got := collect(b[len("before"):]); !slices.Equal(got, []string{"one", "three"}) {
+		t.Errorf("got %q", got)
+	}
+	for in, want := range map[string][]string{
+		"":                                      nil,
+		"single":                                {"single"},
+		batchMark:                               nil,
+		batchMark + "\x00\x00":                  nil,
+		batchMark + "\x00\x00\x00\x09short":     {"short"},
+		batchMark + "\xff\xff\xff\xff" + "rest": {"rest"},
+	} {
+		if got := collect([]byte(in)); !slices.Equal(got, want) {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+	for range Packets(b[len("before"):]) {
+		break
+	}
 }
