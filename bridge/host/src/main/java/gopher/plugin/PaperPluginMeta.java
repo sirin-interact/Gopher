@@ -1,0 +1,195 @@
+package gopher.plugin;
+
+import gopher.boot.HostContext;
+import io.papermc.paper.plugin.configuration.PluginMeta;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import org.bukkit.permissions.Permission;
+import org.bukkit.permissions.PermissionDefault;
+import org.bukkit.plugin.InvalidDescriptionException;
+import org.bukkit.plugin.PluginLoadOrder;
+import org.yaml.snakeyaml.LoaderOptions;
+import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
+import org.yaml.snakeyaml.error.YAMLException;
+
+/** The content of a paper-plugin.yml. */
+public abstract class PaperPluginMeta implements PluginMeta {
+    static final String CLASS_NAME = "gopher.impl.PaperPluginMeta";
+    private static final String NAME_PATTERN = "[A-Za-z0-9_.-]+";
+
+    /** Where another plugin stands in the load order. */
+    enum Order { BEFORE, AFTER, OMIT }
+
+    record Dependency(String name, Order order, boolean required, boolean joinsClasspath) {}
+
+    private Map<?, ?> content;
+    private List<Dependency> server;
+    private List<Dependency> bootstrap;
+
+    static PaperPluginMeta read(InputStream in) throws InvalidDescriptionException {
+        PaperPluginMeta meta = HostContext.current().synthesizer().create(CLASS_NAME);
+        try {
+            if (!(new Yaml(new SafeConstructor(new LoaderOptions())).load(in) instanceof Map<?, ?> content)) {
+                throw new InvalidDescriptionException("paper-plugin.yml is empty");
+            }
+            meta.content = content;
+        } catch (YAMLException e) {
+            throw new InvalidDescriptionException(e, "paper-plugin.yml is not valid YAML");
+        }
+        for (String required : List.of("name", "version", "main", "api-version")) {
+            if (meta.text(required) == null) {
+                throw new InvalidDescriptionException("paper-plugin.yml has no " + required);
+            }
+        }
+        if (!meta.getName().matches(NAME_PATTERN)) {
+            throw new InvalidDescriptionException("plugin name '" + meta.getName() + "' contains invalid characters");
+        }
+        Map<?, ?> dependencies = meta.content.get("dependencies") instanceof Map<?, ?> map ? map : Map.of();
+        meta.server = dependencies(dependencies.get("server"));
+        meta.bootstrap = dependencies(dependencies.get("bootstrap"));
+        return meta;
+    }
+
+    private static List<Dependency> dependencies(Object section) throws InvalidDescriptionException {
+        if (!(section instanceof Map<?, ?> entries)) {
+            return List.of();
+        }
+        List<Dependency> result = new ArrayList<>();
+        for (Map.Entry<?, ?> entry : entries.entrySet()) {
+            Map<?, ?> settings = entry.getValue() instanceof Map<?, ?> map ? map : Map.of();
+            Object load = settings.get("load");
+            Order order;
+            try {
+                order = load == null ? Order.OMIT : Order.valueOf(load.toString().toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException e) {
+                throw new InvalidDescriptionException(e, "dependency " + entry.getKey() + " has an unknown load order");
+            }
+            result.add(new Dependency(entry.getKey().toString(), order,
+                    !Boolean.FALSE.equals(settings.get("required")),
+                    !Boolean.FALSE.equals(settings.get("join-classpath"))));
+        }
+        return List.copyOf(result);
+    }
+
+    private String text(String key) {
+        Object value = content.get(key);
+        return value == null ? null : value.toString();
+    }
+
+    private List<String> texts(String key) {
+        return switch (content.get(key)) {
+            case null -> List.of();
+            case List<?> list -> list.stream().map(String::valueOf).toList();
+            case Object single -> List.of(single.toString());
+        };
+    }
+
+    List<Dependency> serverDependencies() {
+        return server;
+    }
+
+    List<Dependency> bootstrapDependencies() {
+        return bootstrap;
+    }
+
+    String loader() {
+        return text("loader");
+    }
+
+    String bootstrapper() {
+        return text("bootstrapper");
+    }
+
+    boolean hasOpenClassLoader() {
+        return Boolean.TRUE.equals(content.get("has-open-classloader"));
+    }
+
+    @Override
+    public String getName() {
+        return text("name");
+    }
+
+    @Override
+    public String getMainClass() {
+        return text("main");
+    }
+
+    @Override
+    public String getVersion() {
+        return text("version");
+    }
+
+    @Override
+    public String getAPIVersion() {
+        return text("api-version");
+    }
+
+    @Override
+    public String getLoggerPrefix() {
+        return text("prefix");
+    }
+
+    @Override
+    public String getDescription() {
+        return text("description");
+    }
+
+    @Override
+    public String getWebsite() {
+        return text("website");
+    }
+
+    @Override
+    public PluginLoadOrder getLoadOrder() {
+        return "STARTUP".equalsIgnoreCase(text("load")) ? PluginLoadOrder.STARTUP : PluginLoadOrder.POSTWORLD;
+    }
+
+    @Override
+    public List<String> getPluginDependencies() {
+        return server.stream().filter(Dependency::required).map(Dependency::name).toList();
+    }
+
+    @Override
+    public List<String> getPluginSoftDependencies() {
+        return server.stream().filter(dependency -> !dependency.required()).map(Dependency::name).toList();
+    }
+
+    @Override
+    public List<String> getLoadBeforePlugins() {
+        return server.stream().filter(dependency -> dependency.order() == Order.AFTER).map(Dependency::name).toList();
+    }
+
+    @Override
+    public List<String> getProvidedPlugins() {
+        return texts("provides");
+    }
+
+    @Override
+    public List<String> getAuthors() {
+        List<String> authors = new ArrayList<>(texts("author"));
+        authors.addAll(texts("authors"));
+        return List.copyOf(authors);
+    }
+
+    @Override
+    public List<String> getContributors() {
+        return texts("contributors");
+    }
+
+    @Override
+    public List<Permission> getPermissions() {
+        return content.get("permissions") instanceof Map<?, ?> nodes
+                ? Permission.loadPermissions(nodes, "Permission node '%s' is invalid", getPermissionDefault())
+                : List.of();
+    }
+
+    @Override
+    public PermissionDefault getPermissionDefault() {
+        PermissionDefault value = text("defaultPerm") == null ? null : PermissionDefault.getByName(text("defaultPerm"));
+        return value == null ? PermissionDefault.OP : value;
+    }
+}
