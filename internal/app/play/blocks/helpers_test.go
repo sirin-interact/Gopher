@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -571,3 +572,5 @@ func dice(seed uint64) *rand.Rand { return rand.New(rand.NewPCG(seed, 1)) }
 func entityOf(s *scene, p pos, saved *nbt.Compound) *world.BlockEntity {
 	return &world.BlockEntity{Type: s.data.BlockOf(s.l.get(p)).Entity, Pos: p, Extra: saved}
 }
+
+var _ cmds.Blocks = (*Blocks)(nil)
