@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -161,28 +162,28 @@ func insidePortal(l *level, p pos, s state, e being) { l.b.env.Beings.InPortal(e
 // FindPortal returns the lowest block of the closest nether portal within a distance in the loaded chunks.
 func (b *Blocks) FindPortal(l *tick.Level, near geom.BlockPos, distance int32) (geom.BlockPos, bool) {
 	lvl := b.of(l)
-	first, last := block.Add(near, -distance, 0, -distance).Chunk(), block.Add(near, distance, 0, distance).Chunk()
 	var best pos
 	closest := int64(-1)
-	for x := first.X; x <= last.X; x++ {
-		for z := first.Z; z <= last.Z; z++ {
-			c := lvl.world.Column(geom.ChunkPos{X: x, Z: z})
-			if c == nil || c.Status != world.Full {
+	// away is how far the nearest place of a chunk is along one axis.
+	away := func(chunk, at int32) int64 { return max(int64(chunk)<<4-int64(at), int64(at)-int64(chunk)<<4-15, 0) }
+	for c := range lvl.world.All() {
+		if c.Status != world.Full || max(away(c.Pos.X, near.X), away(c.Pos.Z, near.Z)) > int64(distance) {
+			continue
+		}
+		for i := 1; i <= int(l.Dim.Sections); i++ {
+			if !lvl.mayHold(c, i, b.known.portal) {
 				continue
 			}
-			for i := 1; i <= int(l.Dim.Sections); i++ {
-				if lvl.mayHold(c, i, b.known.portal) {
-					lvl.eachIn(c, i, b.known.portal, func(p pos) {
-						dx, dy, dz := int64(p.X-near.X), int64(p.Y-near.Y), int64(p.Z-near.Z)
-						if max(dx, -dx, dz, -dz) > int64(distance) {
-							return
-						}
-						if d := dx*dx + dy*dy + dz*dz; closest < 0 || d < closest || d == closest && p.Y < best.Y {
-							closest, best = d, p
-						}
-					})
+			lvl.eachIn(c, i, b.known.portal, func(p pos) {
+				dx, dy, dz := int64(p.X)-int64(near.X), int64(p.Y)-int64(near.Y), int64(p.Z)-int64(near.Z)
+				if max(dx, -dx, dz, -dz) > int64(distance) {
+					return
 				}
-			}
+				d := dx*dx + dy*dy + dz*dz
+				if closest < 0 || cmp.Or(cmp.Compare(d, closest), cmp.Compare(p.Y, best.Y), cmp.Compare(p.X, best.X), cmp.Compare(p.Z, best.Z)) < 0 {
+					closest, best = d, p
+				}
+			})
 		}
 	}
 	if closest < 0 {

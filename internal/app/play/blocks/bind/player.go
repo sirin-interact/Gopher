@@ -5,6 +5,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
@@ -25,17 +26,23 @@ type Hands struct {
 	Windows Windows
 	// Builds tells whether an adventurer may change a block with what it holds. Nil forbids it always.
 	Builds func(p *entities.Player, at geom.BlockPos, s registry.State) bool
+	// Master tells whether somebody may place and break command blocks and the like in creative mode. Nil forbids it always.
+	Master func(p *entities.Player) bool
 
+	masters                             block.Set
 	reach, efficiency, speed, submerged registry.ID // attributes
 	shapes                              *entity.Shapes
+	table                               *block.Table
 	spaces                              map[*tick.Level]*entity.Space
 }
 
-func NewHands(d *registry.Data, b *Beings, w Windows) *Hands {
+func NewHands(t *block.Table, b *Beings, w Windows) *Hands {
+	d := t.Data
 	attribute := func(name string) registry.ID { return d.ID("minecraft:attribute", key.MC(name)) }
 	return &Hands{
 		Beings: b, Windows: w, reach: attribute("block_interaction_range"), efficiency: attribute("mining_efficiency"),
 		speed: attribute("block_break_speed"), submerged: attribute("submerged_mining_speed"), shapes: entity.NewShapes(d), spaces: map[*tick.Level]*entity.Space{},
+		table: t, masters: t.Class("CommandBlock", "JigsawBlock", "StructureBlock", "TestBlock", "TestInstanceBlock"),
 	}
 }
 
@@ -82,6 +89,10 @@ func (x player) Builds(at geom.BlockPos, s registry.State) bool {
 		return false
 	case entities.Adventure:
 		return x.h.Builds != nil && x.h.Builds(x.p, at, s)
+	}
+	now, _ := x.Level().Blocks.Get(at)
+	if x.h.table.In(s, x.h.masters) || x.h.table.In(now, x.h.masters) {
+		return x.Creative() && x.h.Master != nil && x.h.Master(x.p)
 	}
 	return true
 }

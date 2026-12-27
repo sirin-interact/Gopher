@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 func (s *scene) item(name string, count int32) item.Stack {
@@ -424,5 +425,81 @@ func TestIdleHoppersDoNotAllocate(t *testing.T) {
 	s.run(1)
 	if n := testing.AllocsPerRun(100, func() { s.b.runBlockEntities(nil) }); n != 0 {
 		t.Errorf("%v allocations", n)
+	}
+}
+
+// swapper changes what dispensers give.
+type swapper struct {
+	Quiet
+	act func(at Place, s *item.Stack)
+}
+
+func (w *swapper) Dispensing(at Place, s *item.Stack, _ *geom.Vec3) bool {
+	w.act(at, s)
+	return true
+}
+
+func TestListenerChangesWhatIsDispensed(t *testing.T) {
+	w := &swapper{}
+	s := newScene(t, func(e *Env) { e.Listener = w }).floor()
+	at := p3(0, 1, 0)
+	content := func(at Place) Inventory { return s.l.storageAt(at.Pos).Inventory }
+	for _, c := range []struct {
+		what          string
+		act           func(at Place, s *item.Stack)
+		stone, others int32 // that lie there or are left
+	}{
+		{"nothing", func(Place, *item.Stack) {}, 3, 0},
+		{"gives something else", func(_ Place, st *item.Stack) { *st = s.item("dirt", 5) }, 2, 1},
+		{"gives nothing", func(_ Place, st *item.Stack) { *st = item.Stack{} }, 3, 0},
+		{"takes everything", func(at Place, _ *item.Stack) { content(at).Set(0, item.Stack{}) }, 0, 0},
+		{"fills up", func(at Place, _ *item.Stack) { content(at).Set(0, s.item("stone", 10)) }, 10, 0},
+		{"breaks it", func(at Place, _ *item.Stack) { s.b.BreakAt(s.l.Level, at.Pos, false, nil) }, 3, 0},
+	} {
+		w.act = func(Place, *item.Stack) {}
+		s.put(at, "dispenser[facing=east]")
+		s.stock(at, 0, "stone", 3)
+		s.crowd.dropped = nil
+		w.act = c.act
+		tickDispenser(s.l, at, s.l.get(at))
+		if n := s.count(at) + s.crowd.dropped["stone"]; n != c.stone || s.crowd.dropped["dirt"] != c.others {
+			t.Errorf("a plugin %s: %d stones and %d dirt, want %d and %d", c.what, n, s.crowd.dropped["dirt"], c.stone, c.others)
+		}
+		s.b.Set(s.l.Level, at, 0, true)
+	}
+}
+
+func TestClientsSeeOnlyWhatTheyDraw(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.Version.Name == "test" {
+			return
+		}
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		at := p3(0, 1, 0)
+		for name, shown := range map[string]bool{
+			"command_block": false, "lectern": false, "chest": false, "jukebox": false, "white_banner": true, "campfire": true, "player_head": true, "spawner": true,
+		} {
+			s.put(at, "air")
+			s.put(at, name)
+			s.b.SetEntityData(s.l.Level, at, nbt.NewCompound().Put("Secret", "word").Put("LootTable", "minecraft:x"))
+			var seen *nbt.Compound
+			if data, ok := s.l.entity(at).Data.(interface{ ClientData() *nbt.Compound }); ok {
+				seen = data.ClientData()
+			}
+			if word, _ := seen.String("Secret"); (word != "") != shown || seen.Len() > 1 {
+				t.Errorf("clients see %v of %s", seen, name)
+			}
+		}
+	})
+}
+
+// Chunks of other generators may lack the block entities of their blocks.
+func TestClickMakesAMissingBlockEntity(t *testing.T) {
+	s := newScene(t).floor()
+	p := s.player()
+	at := p3(0, 1, 2)
+	s.raw(at, "chest")
+	if p.click(at, geom.Up); len(p.windows) != 1 || s.l.storageAt(at) == nil {
+		t.Errorf("%d windows", len(p.windows))
 	}
 }

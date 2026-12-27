@@ -74,8 +74,11 @@ func (l *level) click(at pos, c *Click) result {
 	}
 	c.Stack = c.By.Held(c.Off)
 	k := l.kind(s)
+	if k.entity != nil && l.entity(at) == nil {
+		l.ensureEntity(at, s) // not every generator makes them
+	}
 	if c.By.Spectator() {
-		if d := l.peek(at); d != nil && d.table == "" {
+		if d := l.peek(at); useBlock && d != nil && d.table == "" {
 			return k.use(l, at, s, c)
 		}
 		return passed

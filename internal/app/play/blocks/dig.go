@@ -139,7 +139,7 @@ func (b *Blocks) finishDigging(p Player, at pos) {
 // goesOn reports whether the block and the player are still there.
 func (d *digger) goesOn() bool {
 	s := d.level.get(d.at)
-	if d.player.Level() != d.level.Level || d.level.kind(s) != d.level.kind(d.state) {
+	if d.player.Body().Removed != entity.Alive || d.player.Level() != d.level.Level || d.level.kind(s) != d.level.kind(d.state) {
 		return false
 	}
 	d.state = s

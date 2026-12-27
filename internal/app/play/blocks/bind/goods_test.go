@@ -11,11 +11,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/block/blocktest"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
-	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/item/itemtest"
-	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -136,36 +134,12 @@ func TestContentTravelsWithTheItem(t *testing.T) {
 	}
 }
 
-// real runs the whole chain on a real version: items, tools, loot, recipes, entities and blocks.
+// The whole chain runs on real versions: items, tools, loot, recipes, entities and blocks.
 func TestRealVersions(t *testing.T) {
-	eachVersion(t, func(t *testing.T, d *registry.Data) {
-		if d.Version.Name == "test" {
-			t.Skip("needs a real version")
-		}
-		table, err := block.New(d)
-		if err != nil {
-			t.Fatal(err)
-		}
-		types, err := entity.NewTypes(d)
-		if err != nil {
-			t.Fatal(err)
-		}
-		goods, err := NewGoods(table, types, quietLog{t}, 1)
-		if err != nil {
-			t.Fatal(err)
-		}
-		g := newGame(t, d, func(e *blocks.Env) { e.Items, e.Goods, e.Spoils = goods, goods, goods })
-		p := g.join(geom.Vec3{X: 0.5, Y: 1, Z: 0.5})
-		p.Inventory = inventory.New(goods.Items, inventory.PlayerSize)
-		p.Entity.Body.OnGround = true
-		me := g.hands.Of(p)
-		hold := func(name string) { me.SetHeld(false, item.Stack{Item: d.ID("minecraft:item", key.MC(name)), Count: 1}) }
+	eachShop(t, func(t *testing.T, g *shop) {
+		d, me, goods, table, screen := g.d, g.me, g.goods, g.goods.table, g.screen
 		ticks := func(tool, text string) int {
-			if tool == "" {
-				me.SetHeld(false, item.Stack{})
-			} else {
-				hold(tool)
-			}
+			g.hold(tool)
 			return int(1/g.blocks.Speed(me, g.state(text)) + 0.99)
 		}
 		// Known times to dig, in ticks.
@@ -182,47 +156,19 @@ func TestRealVersions(t *testing.T) {
 			}
 		}
 
-		at := geom.BlockPos{X: 1, Y: 1, Z: 2}
-		var drops []item.Stack
-		dig := func(tool, text string) map[string]int32 {
-			t.Helper()
-			if tool == "" {
-				me.SetHeld(false, item.Stack{})
-			} else {
-				hold(tool)
-			}
-			for e := range g.items() {
-				g.level.Ents.Remove(e.ID, 2)
-			}
-			g.blocks.Set(g.level, at, g.state(text), false)
-			b := &in.Dig{Action: in.StartDig, Pos: at, Face: geom.Up}
-			g.blocks.Dig(me, b)
-			for range 6000 {
-				if g.name(at) == "minecraft:air" {
-					break
-				}
-				g.tick()
-				b.Action = in.FinishDig
-				g.blocks.Dig(me, b)
-			}
-			got := map[string]int32{}
-			drops = drops[:0]
-			for e := range g.items() {
-				s := g.hands.Beings.Stack(e)
-				drops = append(drops, s)
-				got[string(d.Items[s.Item].Key)] += s.Count
-			}
-			return got
-		}
 		for _, c := range []struct {
 			tool, text, want string
 			n                int32
 		}{
-			{"iron_pickaxe", "stone", "minecraft:cobblestone", 1}, {"", "stone", "", 0}, {"iron_pickaxe", "diamond_ore", "minecraft:diamond", 1},
-			{"stone_pickaxe", "diamond_ore", "", 0}, {"", "oak_door[half=lower]", "minecraft:oak_door", 1}, {"", "snow[layers=3]", "", 0},
-			{"wooden_shovel", "snow[layers=3]", "minecraft:snowball", 3}, {"", "oak_slab[type=double]", "minecraft:oak_slab", 2},
+			{"iron_pickaxe", "stone", "cobblestone", 1}, {"", "stone", "", 0}, {"iron_pickaxe", "diamond_ore", "diamond", 1},
+			{"stone_pickaxe", "diamond_ore", "", 0}, {"", "oak_door[half=lower]", "oak_door", 1}, {"", "snow[layers=3]", "", 0},
+			{"wooden_shovel", "snow[layers=3]", "snowball", 3}, {"", "oak_slab[type=double]", "oak_slab", 2},
 		} {
-			got := dig(c.tool, c.text)
+			g.clean()
+			g.hold(c.tool)
+			g.blocks.Set(g.level, at, g.state(c.text), false)
+			g.dig(at)
+			got := g.lying()
 			if c.n == 0 && len(got) != 0 || c.n > 0 && (len(got) != 1 || got[c.want] != c.n) {
 				t.Errorf("%q gets %v from %s, want %d %s", c.tool, got, c.text, c.n, c.want)
 			}
@@ -230,15 +176,13 @@ func TestRealVersions(t *testing.T) {
 
 		// Whatever breaks, its loot table works.
 		for s := range registry.State(len(d.States)) {
-			goods.Drops(g.level, nil, &blocks.Broken{Pos: at, State: s, By: p.Entity})
+			goods.Drops(g.level, nil, &blocks.Broken{Pos: at, State: s, By: me.Body()})
 		}
 		if len(goods.complains) != 0 {
 			t.Errorf("loot tables that do not work: %v", goods.complains)
 		}
 
 		// Windows show what the blocks hold.
-		screen := container.NewScreen(goods.Book, &guest{g.hall}, p.Inventory.(*inventory.Inventory), nil)
-		g.screens(screen)
 		me.SetHeld(false, item.Stack{})
 		for text, slots := range map[string]int{
 			"chest": 27, "barrel": 27, "shulker_box": 27, "hopper": 5, "dispenser": 9, "furnace": 3, "brewing_stand": 5, "crafting_table": 10, "anvil": 3, "enchanting_table": 2,
@@ -266,10 +210,8 @@ func TestRealVersions(t *testing.T) {
 		// A shulker box takes its content along.
 		g.blocks.Set(g.level, at, g.state("shulker_box"), true)
 		g.fill(at, 3, "apple", 9)
-		hold("iron_pickaxe")
-		for e := range g.items() {
-			g.level.Ents.Remove(e.ID, 2)
-		}
+		g.hold("iron_pickaxe")
+		g.clean()
 		if !g.blocks.BreakAt(g.level, at, true, nil) {
 			t.Fatal("the box does not break")
 		}

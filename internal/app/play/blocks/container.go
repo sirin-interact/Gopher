@@ -129,7 +129,10 @@ func (d *Storage) Save(into *nbt.Compound) {
 		return
 	}
 	if d.table != "" {
-		into.Put("LootTable", string(d.table)).Put("LootTableSeed", d.seed)
+		into.Put("LootTable", string(d.table))
+		if d.seed != 0 {
+			into.Put("LootTableSeed", d.seed)
+		}
 		return
 	}
 	into.Put("Items", d.Inventory.Write())

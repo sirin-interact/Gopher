@@ -121,15 +121,3 @@ func (b *Blocks) withOrientation(s state, front, top face) state {
 	}
 	return next
 }
-
-// frontOf returns the front of a crafter.
-func (b *Blocks) frontOf(s state) face {
-	word, _ := b.data.Blocks[b.table.Block(s)].Value(s, "orientation")
-	front, _, _ := strings.Cut(word, "_")
-	for f, name := range faceNames {
-		if name == front {
-			return face(f)
-		}
-	}
-	return geom.North
-}

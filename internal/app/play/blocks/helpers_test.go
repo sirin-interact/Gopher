@@ -204,9 +204,19 @@ func (s *scene) run(ticks int) {
 	}
 }
 
+// regions lists every region once, like the engine does.
+func (s *scene) regions(t *tick.Tick) (keys []tick.RegionKey) {
+	for _, k := range (randomTicks{s.b}).Regions(t, nil) {
+		if !slices.Contains(keys, k) {
+			keys = append(keys, k)
+		}
+	}
+	return keys
+}
+
 func (s *scene) search(t *tick.Tick) {
 	r := randomTicks{s.b}
-	for _, key := range r.Regions(t, nil) {
+	for _, key := range s.regions(t) {
 		var chunks []geom.ChunkPos
 		for c := range s.l.world.All() {
 			if c.Pos.X>>tick.RegionShift == key.X && c.Pos.Z>>tick.RegionShift == key.Z {

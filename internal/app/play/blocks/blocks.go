@@ -43,6 +43,8 @@ type Env struct {
 	Log      Logger
 	// Active tells in which loaded chunks blocks tick. Nil stands for all of them. Workers call it too.
 	Active func(*tick.Level, geom.ChunkPos) bool
+	// Regions appends the regions that have such chunks, so that nobody has to go through all of them. It may be nil.
+	Regions func(*tick.Level, []tick.RegionKey) []tick.RegionKey
 	// MostTNT is how much lit TNT of a level moves or explodes in one tick, the rest waits. 0 means no limit.
 	MostTNT int
 	// Chained is the longest chain of neighbour updates one change may start. Negative means no limit.

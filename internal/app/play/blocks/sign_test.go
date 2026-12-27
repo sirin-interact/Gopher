@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"math"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
@@ -90,6 +91,9 @@ func TestPortalsAreFoundAndBuilt(t *testing.T) {
 	}
 	if _, ok := s.b.FindPortal(s.l.Level, p3(40, 9, 40), 16); ok {
 		t.Error("found a portal that is too far")
+	}
+	if _, ok := s.b.FindPortal(s.l.Level, p3(40, 9, 40), math.MaxInt32); !ok {
+		t.Error("no portal in the whole world")
 	}
 	// It stays whole when a neighbour changes, and entities notice it.
 	s.put(p3(first.X, first.Y, first.Z+1), "stone")

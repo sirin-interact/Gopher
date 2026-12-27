@@ -44,11 +44,14 @@ func tickDispenser(l *level, p pos, s state) {
 		l.happen(p, "SOUND_DISPENSER_FAIL", 0, 0)
 		return
 	}
-	st, how := d.Inventory.Get(slot), &onlyDrops
-	if int(st.Item) < len(l.b.data.Dispense) {
-		how = &l.b.data.Dispense[st.Item]
+	l.dispense(p, s, d, slot, l.b.dispenses)
+}
+
+func (b *Blocks) dispenses(s item.Stack) *registry.Dispense {
+	if int(s.Item) < len(b.data.Dispense) {
+		return &b.data.Dispense[s.Item]
 	}
-	d.Inventory.Set(slot, l.dispense(p, s, d, st, how))
+	return &onlyDrops
 }
 
 func tickDropper(l *level, p pos, s state) {
@@ -67,26 +70,29 @@ func tickDropper(l *level, p pos, s state) {
 		l.moveOne([]Port{{Inventory: d.Inventory, Index: slot}}, p, to, at, false)
 		return
 	}
-	d.Inventory.Set(slot, l.dispense(p, s, d, d.Inventory.Get(slot), &onlyDrops))
+	l.dispense(p, s, d, slot, func(item.Stack) *registry.Dispense { return &onlyDrops })
 }
 
 var onlyDrops = registry.Dispense{Kinds: []string{"drop_item"}}
 
-// dispense uses one item the way the version says and returns what is left in the slot.
-func (l *level) dispense(p pos, s state, d *Storage, st item.Stack, how *registry.Dispense) item.Stack {
-	single := st
-	single.Count = 1
-	used := &dispensing{l: l, at: p, state: s, way: l.b.table.Facing(s), rest: d.Inventory, stack: st, info: how}
+// dispense uses one item of a slot. how tells what the version does with an item.
+func (l *level) dispense(p pos, s state, d *Storage, slot int, how func(item.Stack) *registry.Dispense) {
+	single := d.Inventory.Get(slot).WithCount(1)
+	used := &dispensing{l: l, at: p, state: s, way: l.b.table.Facing(s), rest: d.Inventory}
 	used.speed = used.throwSpeed()
 	given := single
-	if !l.b.env.Listener.Dispensing(l.place(p, s), &given, &used.speed) || l.get(p) != s {
-		return st
+	allowed := l.b.env.Listener.Dispensing(l.place(p, s), &given, &used.speed)
+	// The listener may have changed the content or taken the block away.
+	st := d.Inventory.Get(slot)
+	if given.Count = min(given.Count, 1); !allowed || empty(given) || l.get(p) != s || !item.Same(st, single) {
+		return
 	}
 	replaced := !item.Same(given, single)
-	if replaced {
+	if used.stack = st; replaced {
 		used.stack = given
 	}
-	for _, kind := range how.Kinds {
+	used.info = how(given)
+	for _, kind := range used.info.Kinds {
 		do, ok := dispensers[kind]
 		if !ok {
 			do = (*dispensing).byBeing
@@ -96,16 +102,13 @@ func (l *level) dispense(p pos, s state, d *Storage, st item.Stack, how *registr
 			break
 		}
 	}
-	if !replaced {
-		return used.stack
+	if replaced {
+		if item.Equal(used.stack, given) {
+			return
+		}
+		used.stack = st.WithCount(st.Count - 1)
 	}
-	if !empty(used.stack) {
-		return st
-	}
-	if st.Count--; st.Count <= 0 {
-		return item.Stack{}
-	}
-	return st
+	d.Inventory.Set(slot, used.stack)
 }
 
 // dispensing is one use of a dispenser.

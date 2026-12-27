@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -17,6 +18,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // shop is a game with the items, loot tables and windows of a real version and one player.
@@ -222,5 +224,61 @@ func TestContentDropsWithoutDropsOfBlocks(t *testing.T) {
 		if got := s.lying(); len(got) != 1 || got["diamond"] != 5 {
 			t.Errorf("without drops of blocks a chest with 5 diamonds leaves %v", got)
 		}
+	})
+}
+
+// Whatever plugins and other versions keep in a block entity is still there when the chunk is saved.
+func TestDataOfBlockEntitiesIsKept(t *testing.T) {
+	const text = `{CustomName:"x",lock:{items:"minecraft:stick"},PublicBukkitValues:{"a:b":1},Command:"say hi",patterns:[{color:"red",pattern:"minecraft:cross"}],
+		Items:[{Slot:0b,id:"minecraft:diamond",count:5,components:{"minecraft:custom_name":"y"}},{Slot:1b,id:"plugin:unknown",count:1}]}`
+	eachShop(t, func(t *testing.T, s *shop) {
+		for i := range s.d.Blocks {
+			b := &s.d.Blocks[i]
+			if b.Entity == registry.None {
+				continue
+			}
+			s.put(at, "air")
+			s.world.Set(at, b.Default)
+			v, err := nbt.Parse(text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			saved := v.(*nbt.Compound)
+			c := s.world.Column(at.Chunk())
+			c.PutEntity(&world.BlockEntity{Type: b.Entity, Pos: at, Extra: saved.Clone()})
+			s.blocks.Attach(s.level, c)
+			now := s.blocks.EntityData(s.level, at)
+			for name, want := range saved.All() {
+				if got, _ := now.Get(name); !nbt.Equal(want, got) {
+					t.Errorf("%s of %s was %s and is %s", name, b.Key, nbt.Format(want), nbt.Format(got))
+				}
+			}
+		}
+	})
+}
+
+func TestCommandBlocksNeedPermission(t *testing.T) {
+	eachShop(t, func(t *testing.T, s *shop) {
+		p := s.ents.Players()[0]
+		tries := func(want bool, what string) {
+			t.Helper()
+			s.put(at, "air")
+			s.hold("command_block")
+			s.click(block.Next(at, geom.Down))
+			if placed := s.name(at) == "minecraft:command_block"; placed != want {
+				t.Errorf("%s places a command block: %t", what, placed)
+			}
+			s.put(at, "command_block")
+			s.blocks.Dig(s.me, &in.Dig{Action: in.StartDig, Pos: at, Face: geom.Up})
+			if broken := s.name(at) == "minecraft:air"; broken != want {
+				t.Errorf("%s breaks a command block: %t", what, broken)
+			}
+		}
+		p.Mode = entities.Creative
+		tries(false, "a player in creative mode")
+		s.hands.Master = func(*entities.Player) bool { return true }
+		tries(true, "an operator")
+		p.Mode = entities.Survival
+		tries(false, "an operator in survival mode")
 	})
 }

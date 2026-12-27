@@ -84,7 +84,7 @@ func (l *level) adopt(e blockEntity) {
 	if k.read != nil {
 		e.Data = k.read(l.b, saved)
 	} else {
-		e.Data = &plainData{of: e}
+		e.Data = &plainData{of: e, shown: k.shown}
 	}
 	l.follow(e)
 }
@@ -124,19 +124,29 @@ func (l *level) refresh(p pos) {
 	}
 }
 
-// plainData belongs to block entities without behaviour. Their data stays as it is, and clients see all of it that is
-// not the business of the server.
-type plainData struct{ of blockEntity }
+// plainData belongs to block entities without behaviour. Their data stays as it is.
+type plainData struct {
+	of    blockEntity
+	shown bool
+}
 
-func plainEntity(*level, pos, state) entityData { return &plainData{} }
+func plainEntity(l *level, _ pos, s state) entityData { return &plainData{shown: l.kind(s).shown} }
+
+// shownClasses are the blocks that clients draw with the data of their entity. All others keep it to themselves, such as
+// the commands in command blocks.
+var shownClasses = []string{
+	"BannerBlock", "WallBannerBlock", "BeaconBlock", "BrushableBlock", "CampfireBlock", "ConduitBlock", "CopperGolemStatueBlock", "WeatheringCopperGolemStatueBlock",
+	"CreakingHeartBlock", "DecoratedPotBlock", "EndGatewayBlock", "JigsawBlock", "PiglinWallSkullBlock", "PlayerHeadBlock", "PlayerWallHeadBlock", "ShelfBlock", "SkullBlock",
+	"SpawnerBlock", "StructureBlock", "TrialSpawnerBlock", "VaultBlock", "WallSkullBlock", "WitherSkullBlock", "WitherWallSkullBlock",
+}
 
 func (d *plainData) Save(*nbt.Compound) {}
 
 // hidden are the keys that say more than a client should know, or nothing to it.
-var hidden = [...]string{"id", "x", "y", "z", "keepPacked", "Items", "LootTable", "LootTableSeed", "lock", "components", "server_data", "bees"}
+var hidden = [...]string{"id", "x", "y", "z", "keepPacked", "LootTable", "LootTableSeed", "lock", "components", "server_data", "SpawnPotentials"}
 
 func (d *plainData) ClientData() *nbt.Compound {
-	if d.of == nil || d.of.Extra == nil {
+	if !d.shown || d.of == nil || d.of.Extra == nil {
 		return nil
 	}
 	return visible(d.of.Extra)
@@ -256,7 +266,7 @@ func (b *Blocks) SetEntityData(l *tick.Level, at geom.BlockPos, data *nbt.Compou
 	if k.read != nil {
 		e.Data = k.read(b, e.Extra)
 	} else {
-		e.Data = &plainData{of: e}
+		e.Data = &plainData{of: e, shown: k.shown}
 	}
 	if was != nil {
 		was.retire()

@@ -90,7 +90,7 @@ func (s *scene) compute(t *tick.Tick, workers int, r *rand.Rand) {
 		s.b.picks = append(s.b.picks, nil)
 	}
 	x := randomTicks{s.b}
-	keys := x.Regions(t, nil)
+	keys := s.regions(t)
 	r.Shuffle(len(keys), func(i, j int) { keys[i], keys[j] = keys[j], keys[i] })
 	shares := make([][]func(w int), workers)
 	for _, key := range keys {

@@ -15,6 +15,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port/fake"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/block/blocktest"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/entitytest"
@@ -149,7 +150,11 @@ func newGame(t *testing.T, d *registry.Data, change ...func(*blocks.Env)) *game 
 		t.Fatal(err)
 	}
 	beings := NewBeings(d, g.ents, &nothing{}, 1)
-	g.hands = NewHands(d, beings, g.windows)
+	table, err := block.New(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.hands = NewHands(table, beings, g.windows)
 	env := blocks.Env{
 		Data: d, Items: stacks{}, Rules: r, Sky: sky{}, Audience: g.hall, Beings: beings, Listener: Events{Bus: g.bus}, Log: quietLog{t}, Chained: 10000,
 	}

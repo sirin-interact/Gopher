@@ -1,6 +1,8 @@
 package blocks
 
 import (
+	"slices"
+
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -161,7 +163,7 @@ type kind struct {
 	number           float32
 	delay            int32
 	feature          key.Key
-	name             string // sort of a skull, color of a bed
+	shown            bool // clients draw it with the data of its block entity
 	lidOpen, lidShut registry.ID
 }
 
@@ -179,6 +181,7 @@ func (b *Blocks) learnKinds() {
 		if k.entity == nil && info.Entity != registry.None {
 			k.entity = plainEntity
 		}
+		k.shown = slices.Contains(shownClasses, info.Class)
 		b.learnExtra(info, k)
 	}
 	b.learnSupport()
@@ -213,11 +216,6 @@ func (b *Blocks) learnExtra(info *registry.Block, k *kind) {
 	k.number = number(x["growPerTickProbability"], number(x["maxWeight"], number(x["fireDamage"], 0)))
 	k.delay = int32(number(x["ticksToStayPressed"], 0))
 	k.lidOpen, k.lidShut = b.soundNamed(x["openSound"]), b.soundNamed(x["closeSound"])
-	for _, name := range [...]string{"type", "color"} {
-		if s, ok := x[name].(string); ok {
-			k.name = s
-		}
-	}
 	if x["isSticky"] == true {
 		k.traits |= sticky
 	}

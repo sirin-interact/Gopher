@@ -75,14 +75,16 @@ func (r randomTicks) Regions(_ *tick.Tick, dst []tick.RegionKey) []tick.RegionKe
 		if l.speed = min(max(l.rule("minecraft:random_tick_speed"), 0), mostRandom); l.speed == 0 {
 			continue
 		}
-		first := len(dst)
+		if r.b.env.Regions != nil {
+			dst = r.b.env.Regions(l.Level, dst)
+			continue
+		}
 		for c := range l.world.All() {
-			if c.Status == world.Full && l.active(c) {
-				dst = append(dst, tick.RegionKey{Dim: l.Index, X: c.Pos.X >> tick.RegionShift, Z: c.Pos.Z >> tick.RegionShift})
+			k := tick.RegionKey{Dim: l.Index, X: c.Pos.X >> tick.RegionShift, Z: c.Pos.Z >> tick.RegionShift}
+			if n := len(dst); (n == 0 || dst[n-1] != k) && c.Status == world.Full && l.active(c) {
+				dst = append(dst, k)
 			}
 		}
-		slices.SortFunc(dst[first:], func(a, b tick.RegionKey) int { return cmp.Or(cmp.Compare(a.Z, b.Z), cmp.Compare(a.X, b.X)) })
-		dst = append(dst[:first], slices.Compact(dst[first:])...)
 	}
 	return dst
 }
@@ -96,6 +98,7 @@ const (
 func (r randomTicks) Compute(t *tick.Tick, w int, key tick.RegionKey, chunks []geom.ChunkPos, dst []tick.Intent) []tick.Intent {
 	b := r.b
 	l := b.levels[key.Dim]
+	picks := b.picks[w]
 	for _, at := range chunks {
 		c := l.world.Column(at)
 		if c == nil || c.Status != world.Full || !l.active(c) {
@@ -117,11 +120,11 @@ func (r randomTicks) Compute(t *tick.Tick, w int, key tick.RegionKey, chunks []g
 				p := pos{X: at.X<<4 | int32(cell&15), Y: l.Dim.MinY + (i-1)<<4 + int32(cell>>8), Z: at.Z<<4 | int32(cell>>4&15)}
 				if flags&registry.TicksRandomly != 0 {
 					if k := &b.kinds[b.table.Block(s)]; k.random != nil && (k.idle == nil || !k.idle(l, p, s)) {
-						b.picks[w] = append(b.picks[w], pick{key.Dim, pickBlock, at, p, s})
+						picks = append(picks, pick{key.Dim, pickBlock, at, p, s})
 					}
 				}
 				if flags&registry.FluidTicksRandomly != 0 {
-					b.picks[w] = append(b.picks[w], pick{key.Dim, pickFluid, at, p, s})
+					picks = append(picks, pick{key.Dim, pickFluid, at, p, s})
 				}
 			}
 		}
@@ -129,10 +132,11 @@ func (r randomTicks) Compute(t *tick.Tick, w int, key tick.RegionKey, chunks []g
 			if n := source.Uint64(); n>>32%weatherOneIn == 0 {
 				x, z := int32(n&15), int32(n>>4&15)
 				p := pos{X: at.X<<4 | x, Y: c.Height(world.MotionBlocking, x, z), Z: at.Z<<4 | z}
-				b.picks[w] = append(b.picks[w], pick{level: key.Dim, kind: pickWeather, chunk: at, at: p})
+				picks = append(picks, pick{level: key.Dim, kind: pickWeather, chunk: at, at: p})
 			}
 		}
 	}
+	b.picks[w] = picks
 	return dst
 }
 

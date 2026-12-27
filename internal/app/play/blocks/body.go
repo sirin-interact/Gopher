@@ -44,7 +44,6 @@ const (
 	primeFuse   = 80
 	blastPower  = 4
 	mostFallen  = 600 // ticks until a falling block gives up
-	outOfWorld  = 64  // blocks below the world
 	longestFall = 100
 )
 
