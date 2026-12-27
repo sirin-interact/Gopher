@@ -1,0 +1,127 @@
+package login
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/crypt"
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
+)
+
+// malformed marks input that breaks the protocol.
+type malformed struct{ err error }
+
+func (m *malformed) Error() string { return m.err.Error() }
+func (m *malformed) Unwrap() error { return m.err }
+
+func invalid(format string, args ...any) error { return &malformed{fmt.Errorf(format, args...)} }
+
+// writer collects packets as frames. The first error sticks.
+type writer struct {
+	frames    *frame.Encoder
+	threshold int
+	packet    wire.Writer
+	out       []byte
+	err       error
+}
+
+func (w *writer) begin(id int32) *wire.Writer {
+	w.packet.Reset()
+	w.packet.VarInt(id)
+	return &w.packet
+}
+
+func (w *writer) end() {
+	if w.err == nil {
+		w.out, w.err = w.frames.Append(w.out, w.packet.B, w.threshold)
+	}
+}
+
+// stream reads and writes the packets of one connection on one goroutine.
+type stream struct {
+	writer
+	raw     net.Conn
+	in      *frame.Reader
+	body    wire.Reader
+	ahead   []byte       // read while looking for a legacy ping
+	idle    func() error // called when the read deadline passes; nil ends the connection instead
+	encrypt *crypt.CFB8
+}
+
+func newStream(raw net.Conn, frames *frame.Encoder) *stream {
+	c := &stream{writer: writer{frames: frames, threshold: -1}, raw: raw}
+	c.in = frame.NewReader(c, frame.MaxPacket)
+	return c
+}
+
+// Read feeds the frame reader. Deadlines end here, because a frame reader cannot resume inside a frame.
+func (c *stream) Read(p []byte) (int, error) {
+	if len(c.ahead) > 0 {
+		n := copy(p, c.ahead)
+		c.ahead = c.ahead[n:]
+		return n, nil
+	}
+	for {
+		n, err := c.raw.Read(p)
+		if n > 0 || c.idle == nil || !errors.Is(err, os.ErrDeadlineExceeded) {
+			return n, err
+		}
+		if err := c.idle(); err != nil {
+			return 0, err
+		}
+	}
+}
+
+// next sends what is waiting, then reads a packet that stays valid until the following call.
+func (c *stream) next() (int32, *wire.Reader, error) {
+	if err := c.flush(); err != nil {
+		return 0, nil, err
+	}
+	b, err := c.in.Next()
+	if err != nil {
+		if errors.Is(err, frame.ErrLength) || errors.Is(err, frame.ErrCompression) {
+			err = &malformed{err}
+		}
+		return 0, nil, err
+	}
+	c.body.Reset(b)
+	id := c.body.VarInt()
+	if err := c.body.Err(); err != nil {
+		return 0, nil, &malformed{err}
+	}
+	return id, &c.body, nil
+}
+
+func (c *stream) flush() error {
+	if c.err != nil || len(c.out) == 0 {
+		return c.err
+	}
+	if c.encrypt != nil {
+		c.encrypt.XORKeyStream(c.out, c.out)
+	}
+	if c.err = c.raw.SetWriteDeadline(time.Now().Add(writeTimeout)); c.err == nil {
+		_, c.err = c.raw.Write(c.out)
+	}
+	c.out = c.out[:0]
+	return c.err
+}
+
+// release drops the buffers that only login and configuration need.
+func (c *stream) release() error {
+	c.idle, c.out, c.packet.B = nil, nil, nil
+	return c.raw.SetDeadline(time.Time{})
+}
+
+func (c *stream) secure(keys *crypt.Session) {
+	c.encrypt = keys.Encrypt
+	c.in.SetDecrypter(keys.Decrypt)
+}
+
+func (c *stream) compress(threshold int) {
+	c.threshold = threshold
+	c.in.SetCompression(threshold)
+}

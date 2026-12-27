@@ -1,0 +1,61 @@
+package login
+
+import (
+	"net"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
+)
+
+const (
+	nextStatus   = 1
+	nextLogin    = 2
+	nextTransfer = 3
+
+	maxHost = 1024
+)
+
+type intention struct {
+	protocol int32
+	host     string // as received: proxies, mod loaders and clients append data
+	port     uint16
+	next     int32
+}
+
+func (s *Server) readIntention(c *stream) (h intention, err error) {
+	limit := maxHost
+	if s.Proxy != nil {
+		if channel, _ := s.Proxy.Query(); channel == "" {
+			limit = wire.MaxString
+		}
+	}
+	id, r, err := c.next()
+	if err != nil {
+		return h, err
+	}
+	if id != intentionPacket {
+		return h, invalid("packet %#x", id)
+	}
+	h = intention{protocol: r.VarInt(), host: r.String(limit), port: r.U16(), next: r.VarInt()}
+	if err := r.Close(); err != nil {
+		return h, invalid("%w", err)
+	}
+	if h.next < nextStatus || h.next > nextTransfer {
+		return h, invalid("next state %d", h.next)
+	}
+	return h, nil
+}
+
+// typed returns the host:port that the player typed. Newer clients keep it in the query when an SRV record led elsewhere.
+func (h intention) typed() string {
+	host, _, _ := strings.Cut(h.host, "\x00")
+	host, query, found := strings.Cut(host, "?")
+	if found {
+		if q, _ := url.ParseQuery(query); q.Get("_o") != "" {
+			return q.Get("_o")
+		}
+	}
+	return net.JoinHostPort(strings.TrimSuffix(host, "."), strconv.Itoa(int(h.port)))
+}
