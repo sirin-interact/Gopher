@@ -62,6 +62,9 @@ func Load(o Options) (*registry.Data, error) {
 	if err := files.addDocuments(s.documents); err != nil {
 		return nil, fmt.Errorf("version pack %s: %w", o.Pack, err)
 	}
+	if err := s.checkFiles(files); err != nil {
+		return nil, fmt.Errorf("data bundle %s does not belong to version pack %s: %w", o.Bundle, o.Pack, err)
+	}
 	warn := func(err error) {
 		if o.Warn != nil {
 			o.Warn(err)
@@ -110,6 +113,7 @@ func parseStatic(b []byte, layouts map[string]string) (*static, error) {
 	s.readStates()
 	s.readItems()
 	s.readEntities()
+	s.readRules()
 	s.readDocuments()
 	if len(s.problems) > 0 {
 		return nil, errors.Join(s.problems...)
@@ -178,8 +182,15 @@ func (s *static) readVersion() {
 	}
 }
 
+// readDocuments reads the trades of versions that have them in code, and gives them the registries that later versions have.
 func (s *static) readDocuments() {
-	if s.tables["document"] == nil {
+	var missing []string
+	for _, name := range []string{"trade_set", "villager_trade"} {
+		if s.data.Reg[key.MC(name)] == nil {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) == 0 && s.tables["document"] == nil {
 		return
 	}
 	t := s.table("document")
@@ -188,6 +199,43 @@ func (s *static) readDocuments() {
 	for i, path := range paths {
 		s.documents[path] = []byte(docs[i])
 	}
+	for _, name := range missing {
+		var entries []string
+		for _, path := range slices.Sorted(maps.Keys(s.documents)) {
+			if entry, ok := strings.CutPrefix(path, "data/minecraft/"+name+"/"); ok {
+				entries = append(entries, strings.TrimSuffix(entry, ".json"))
+			}
+		}
+		if len(entries) == 0 && !t.absent {
+			s.problems.addf("table document has no %s", name)
+		}
+		s.addRegistry(name, entries, true, false)
+	}
+}
+
+// checkFiles looks for the file of every registry entry, because the bundle does not say which version it is for.
+func (s *static) checkFiles(files *fileSet) error {
+	missing, first := 0, ""
+	for r, dynamic := range s.dynamic {
+		if !dynamic {
+			continue
+		}
+		_, dir, _ := strings.Cut(string(r.Name), ":")
+		for _, k := range r.Keys {
+			namespace, entry, _ := strings.Cut(string(k), ":")
+			path := "data/" + namespace + "/" + dir + "/" + entry + ".json"
+			if _, ok := files.files[path]; ok {
+				continue
+			}
+			if missing++; first == "" || path < first {
+				first = path
+			}
+		}
+	}
+	if missing > 0 {
+		return fmt.Errorf("%d files are missing, such as %s", missing, first)
+	}
+	return nil
 }
 
 // indexBits returns how many bits an index below n needs.

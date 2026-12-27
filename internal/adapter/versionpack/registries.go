@@ -2,16 +2,26 @@ package versionpack
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
+// Orders that the core relies on: heightmap types, the bits of StateInfo.Sturdy and the values of StateInfo.Push.
+var fixedOrders = map[string][]string{
+	"Direction":       {"down", "up", "north", "south", "west", "east"},
+	"SupportType":     {"full", "center", "rigid"},
+	"PushReaction":    {"push_pull", "push", "popped", "immoveable", "ignore_entity"},
+	"Heightmap$Types": {"WORLD_SURFACE_WG", "WORLD_SURFACE", "OCEAN_FLOOR_WG", "OCEAN_FLOOR", "MOTION_BLOCKING", "MOTION_BLOCKING_NO_LEAVES"},
+}
+
 // requiredRegistries are referred to by other tables or by registry.Data itself.
 var requiredRegistries = []key.Key{
 	"minecraft:attribute", "minecraft:block", "minecraft:block_entity_type", "minecraft:data_component_type", "minecraft:entity_type",
-	"minecraft:fluid", "minecraft:item", "minecraft:sound_event", "minecraft:worldgen/biome",
+	"minecraft:fluid", "minecraft:item", "minecraft:potion", "minecraft:sound_event", "minecraft:worldgen/biome",
 }
 
 func (s *static) readRegistries() {
@@ -19,20 +29,7 @@ func (s *static) readRegistries() {
 	names, builtin, order, entries := t.strings("name"), t.bools("builtin"), integers[uint8](t, "sync_order"), t.stringLists("entries")
 	s.data.Reg = make(map[key.Key]*registry.Registry, len(names))
 	for i, name := range names {
-		list := entries.at(i)
-		r := &registry.Registry{Name: toKey(name), Keys: make([]key.Key, len(list)), ByKey: make(map[key.Key]registry.ID, len(list)), Synced: order[i] > 0}
-		for id, entry := range list {
-			r.Keys[id] = toKey(entry)
-			r.ByKey[r.Keys[id]] = registry.ID(id)
-		}
-		if len(r.ByKey) != len(list) {
-			s.problems.addf("registry %s has duplicate entries", r.Name)
-		}
-		if r.Synced {
-			r.Values, r.Wire = make([]*nbt.Compound, len(list)), make([][]byte, len(list))
-		}
-		s.dynamic[r] = !builtin[i]
-		s.data.Reg[r.Name] = r
+		s.addRegistry(name, entries.at(i), !builtin[i], order[i] > 0)
 	}
 	for _, name := range requiredRegistries {
 		if len(s.registry(name).Keys) == 0 && !t.absent {
@@ -61,6 +58,25 @@ func (s *static) readRegistries() {
 			}
 		}
 	}
+}
+
+func (s *static) addRegistry(name string, entries []string, dynamic, synced bool) {
+	r := &registry.Registry{Name: toKey(name), Keys: make([]key.Key, len(entries)), ByKey: make(map[key.Key]registry.ID, len(entries)), Synced: synced}
+	for id, entry := range entries {
+		r.Keys[id] = toKey(entry)
+		r.ByKey[r.Keys[id]] = registry.ID(id)
+	}
+	if len(r.ByKey) != len(entries) {
+		s.problems.addf("registry %s has duplicate entries", r.Name)
+	}
+	if dynamic || synced {
+		r.Values = make([]*nbt.Compound, len(entries))
+	}
+	if synced {
+		r.Wire = make([][]byte, len(entries))
+	}
+	s.dynamic[r] = dynamic
+	s.data.Reg[r.Name] = r
 }
 
 func setValue(r *registry.Registry, id registry.ID, wire []byte) error {
@@ -106,15 +122,27 @@ func (s *static) mirrors(t *table) []key.Key {
 
 func (s *static) readNames() {
 	t := s.table("enum")
-	names, constants := t.strings("name"), t.stringLists("values")
+	names, values := t.strings("name"), t.stringLists("values")
+	constants := values
 	// Older extractors stored the lower-case names only.
 	if _, ok := t.columns["constants"]; ok {
 		constants = t.stringLists("constants")
 	}
 	s.data.Enums = make(map[string][]string, len(names)+2)
+	orders := maps.Clone(fixedOrders)
 	for i, name := range names {
+		if want, ok := orders[name]; ok && slices.Equal(values.at(i), want) {
+			delete(orders, name)
+		}
 		s.data.Enums[name] = constants.at(i)
 	}
+	for _, name := range slices.Sorted(maps.Keys(orders)) {
+		if !t.absent {
+			s.problems.addf("enum %s is missing or has another order than %q", name, orders[name])
+		}
+	}
+	// Its constants can have another order than StateInfo.Push.
+	delete(s.data.Enums, "PushReaction")
 	s.data.Enums["MobCategory"] = s.table("mob_category").strings("name")
 	s.data.Enums["EntityDataSerializer"] = s.table("data_serializer").strings("name")
 	s.readPackets()

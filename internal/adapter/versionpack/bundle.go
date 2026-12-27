@@ -79,7 +79,9 @@ func (s *fileSet) remove(path string) {
 	delete(s.tags, path)
 }
 
+// seal ends all changes. Tags are resolved by then.
 func (s *fileSet) seal() {
+	s.tags = nil
 	s.paths = make([]string, 0, len(s.files))
 	for path := range s.files {
 		s.paths = append(s.paths, path)

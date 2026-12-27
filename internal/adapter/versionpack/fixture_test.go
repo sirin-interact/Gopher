@@ -30,13 +30,13 @@ func smallPack() tables {
 		},
 		"warning": {},
 		"registry": {
-			"name": []string{"block", "item", "entity_type", "fluid", "sound_event", "attribute", "block_entity_type", "data_component_type", "worldgen/biome", "damage_type", "worldgen/noise", "block_transformer"},
+			"name": []string{"block", "item", "entity_type", "fluid", "sound_event", "attribute", "block_entity_type", "data_component_type", "worldgen/biome", "damage_type", "worldgen/noise", "block_transformer", "potion", "trade_set", "villager_trade"},
 			"entries": [][]string{
 				{"air", "oak_log", "chest", "creaking_heart"}, {"air", "oak_log"}, {"cow", "villager", "zombie_villager"}, {"empty", "water"},
-				{"step", "hit"}, {"max_health"}, {"chest"}, {"max_stack_size"}, {"desert", "plains", "swamp"}, {"fall"}, {"cave"}, {"axe"},
+				{"step", "hit"}, {"max_health"}, {"chest"}, {"max_stack_size"}, {"desert", "plains", "swamp"}, {"fall"}, {"cave"}, {"axe"}, {"water", "awkward"}, {"farmer/level_1"}, {"farmer/1/wheat"},
 			},
-			"builtin":    []uint8{1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0},
-			"sync_order": []uint8{0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 0, 3},
+			"builtin":    []uint8{1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 0, 0},
+			"sync_order": []uint8{0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 0, 3, 0, 0, 0},
 		},
 		"registry_data": {
 			"registry": []string{"worldgen/biome", "worldgen/biome", "worldgen/biome", "damage_type", "block_transformer"},
@@ -46,7 +46,13 @@ func smallPack() tables {
 				compound("exhaustion", float32(0)), nbt.EncodeNetwork(nil, nbt.NewList(nbt.String, "strip")),
 			},
 		},
-		"enum":            {"name": []string{"Pose"}, "values": [][]string{{"standing", "sleeping"}}, "constants": [][]string{{"STANDING", "SLEEPING"}}},
+		"enum": {
+			"name": []string{"Pose", "DyeColor", "Direction", "SupportType", "PushReaction", "Heightmap$Types"},
+			"values": [][]string{
+				{"standing", "sleeping"}, {"white", "brown"}, fixedOrders["Direction"], fixedOrders["SupportType"], fixedOrders["PushReaction"], fixedOrders["Heightmap$Types"],
+			},
+			"constants": [][]string{{"STANDING", "SLEEPING"}, {"WHITE", "BROWN"}, {"DOWN"}, {"FULL"}, {"NORMAL", "DESTROY"}, {"WORLD_SURFACE_WG"}},
+		},
 		"mob_category":    {"name": []string{"creature", "misc"}},
 		"data_serializer": {"name": []string{"byte", "villager_data"}},
 		"packet": {
@@ -64,7 +70,7 @@ func smallPack() tables {
 			"first_state": []uint8{0, 1, 4, 10}, "state_count": []uint8{1, 3, 6, 1}, "default_state": []uint8{0, 2, 7, 10}, "properties": [][]uint8{{}, {0}, {0, 1}, {}},
 			"extra": []string{"", `{"color":"brown","flammable":true}`, "", ""}, "loot_table": []string{"", "blocks/oak_log", "blocks/chest", ""}, "item": []uint8{0, 1, 0, 0}, "block_entity": []uint8{0, 0, 1, 0},
 			"explosion_resistance": []float32{0, 2, 2.5, 1}, "friction": []float32{0.6, 0.6, 0.6, 0.6}, "speed_factor": []float32{1, 1, 1, 1}, "jump_factor": []float32{1, 1, 1, 1},
-			"bounce_restitution": []float32{0, 0, 0, 0}, "fall_distance_reduction": []float32{0, 0, 0, 0}, "xp_min": []uint8{0, 0, 0, 0}, "xp_max": []uint8{0, 0, 0, 0},
+			"bounce_restitution": []float32{0, 0, 0, 0}, "fall_distance_reduction": []float32{0, 0, 0, 0}, "fall_damage_multiplier": []float32{1, 1, 0.2, 1}, "xp_min": []uint8{0, 0, 0, 0}, "xp_max": []uint8{0, 0, 0, 0},
 			"offset": []uint8{0, 0, 0, 0}, "max_offset_xz": []float32{0, 0, 0, 0}, "max_offset_y": []float32{0, 0, 0, 0}, "ignite_odds": []uint8{0, 5, 0, 0}, "burn_odds": []uint8{0, 5, 0, 0}, "dynamic_shape": []uint8{0, 0, 0, 0},
 		},
 		"state_flag": {"name": flags},
@@ -72,25 +78,42 @@ func smallPack() tables {
 			"flags": repeat(11, uint32(1)<<slices.Index(flags, "can_occlude")|1<<slices.Index(flags, "solid")), "destroy_speed": repeat(11, float32(2)), "sturdy": repeat(11, uint32(0x3ffff)),
 			"light": repeat(11, uint8(0)), "dampening": repeat(11, uint8(15)), "push": repeat(11, uint8(0)), "map_color": repeat(11, uint8(13)), "instrument": repeat(11, uint8(4)),
 			"collision": repeat(11, uint8(1)), "outline": repeat(11, uint8(1)), "occlusion": repeat(11, uint8(1)), "support": repeat(11, uint8(1)), "interaction": repeat(11, uint8(0)), "visual": repeat(11, uint8(2)),
-			"fluid": repeat(11, uint8(0)), "sound": repeat(11, uint8(1)), "spawn_rule": repeat(11, uint8(1)),
+			"heightmaps": repeat(11, uint8(0b111111)),
+			"fluid":      repeat(11, uint8(0)), "sound": repeat(11, uint8(1)), "spawn_rule": repeat(11, uint8(1)),
 		},
 		"fluid_state": {
 			"fluid": []uint8{0, 1}, "amount": []uint8{0, 8}, "source": []uint8{0, 1}, "falling": []uint8{0, 0}, "height": []float32{0, 0.875}, "block_state": []uint8{0, 0},
 		},
 		"component_value": {"type": []uint8{0, 0}, "wire": [][]byte{{64}, {16}}},
-		"item":            {"name": []string{"air", "oak_log"}, "block": []uint8{0, 2}, "craft_remainder": []uint8{0, 1}, "components": [][]uint8{{0}, {1}}},
+		"item":            {"name": []string{"air", "oak_log"}, "block": []uint8{0, 2}, "craft_remainder": []uint8{0, 1}, "components": [][]uint8{{0}, {1}}, "entity": []uint8{0, 1}, "dye": []uint8{0, 2}, "transformer": []string{"", "axe"}},
 		"entity_type": {
 			"name": []string{"cow", "villager", "zombie_villager"}, "classes": [][]string{{"Cow"}, {"Villager"}, {"ZombieVillager"}}, "category": []uint8{0, 1, 0},
 			"width": []float32{0.9, 0.6, 0.6}, "height": []float32{1.4, 1.95, 1.95}, "eye_height": []float32{1.3, 1.62, 1.74},
-			"tracking_range": []uint8{10, 10, 8}, "update_interval": []uint32{3, 3, math.MaxInt32}, "fire_immune": []uint8{0, 0, 0}, "summonable": []uint8{1, 1, 1},
+			"tracking_range": []uint8{10, 10, 8}, "update_interval": []uint32{3, 3, math.MaxInt32}, "fire_immune": []uint8{0, 0, 0}, "summonable": []uint8{1, 1, 1}, "immune_blocks": [][]uint8{{}, {1, 3}, {}},
 		},
 		"accessor": {
 			"owner": []string{"Entity", "Villager", "ZombieVillager"}, "name": []string{"FLAGS", "DATA", "DATA"}, "id": []uint8{0, 1, 1}, "serializer": []uint8{0, 1, 1},
 		},
 		"entity_data": {
-			"entity_type": []uint8{0, 1, 1, 2, 2}, "accessor": []uint8{0, 1, 0, 0, 2}, "wire": [][]byte{{0}, {2, 0, 1}, {0}, {0}, {}},
+			"entity_type": []uint8{0, 1, 1, 2, 2}, "accessor": []uint8{0, 1, 0, 0, 2}, "wire": [][]byte{{0}, {2, 0, 1}, {0}, {0}, {}}, "random": []uint8{0, 0, 0, 0, 1},
 		},
 		"entity_attribute": {"entity_type": []uint8{0}, "attribute": []uint8{0}, "base": []float64{10}},
+
+		"fuel":         {"item": []uint8{1}, "ticks": []uint16{300}, "ticks_fast": []uint8{150}, "speed": []float32{1}, "speed_fast": []float32{2}},
+		"compostable":  {"item": []uint8{1}, "chance": []float32{0.3}},
+		"brewing_fuel": {"item": []uint8{1}, "uses": []uint8{20}, "speed": []float32{1}},
+		"brewing":      {"container": []uint8{0, 1}, "potion": []uint8{1, 0}, "reagent": []uint8{1, 1}, "result_container": []uint8{0, 0}, "result_potion": []uint8{2, 0}},
+		"dispense": {
+			"item": []uint8{0, 1}, "kinds": [][]string{{"drop_item"}, {"shoot_projectile", "drop_item"}}, "power": []float32{0, 1.1}, "uncertainty": []float32{0, 6},
+			"scale": []float32{0, 0.7}, "offset_y": []float32{0, 0.1}, "sound": []uint8{0, 2},
+		},
+		"block_transform_entry": {
+			"tool": []string{"axe", "axe"}, "entry": []uint8{0, 1}, "type": []string{"default", "copper_chest"}, "sound": []uint8{1, 0}, "level_event": []uint16{0, 3005}, "disallowed_faces": []uint8{1, 0},
+			"loot_table": []string{"till/rooted_dirt", ""}, "drop_strategy": []string{"clicked_face", ""}, "update_from_neighbors": []uint8{0, 1}, "consume_item": []uint8{1, 1}, "item_damage": []uint8{1, 1},
+		},
+		"block_transform": {
+			"tool": []string{"axe", "axe", "axe"}, "entry": []uint8{0, 1, 0}, "from": []uint8{1, 2, 3}, "to_state": []uint8{0, 10, 2}, "copy_properties": []uint8{1, 1, 0}, "needs_air_above": []uint8{0, 0, 1},
+		},
 	}
 }
 
@@ -232,14 +255,22 @@ func encodeBundle(files map[string]string) []byte {
 
 func smallBundle() map[string]string {
 	return map[string]string{
-		"data/minecraft/tags/block/logs.json":              `{"values":["oak_log","minecraft:chest",{"id":"minecraft:gone","required":false}]}`,
-		"data/minecraft/tags/block/mineable/axe.json":      `{"values":["#logs","minecraft:oak_log","minecraft:creaking_heart"]}`,
-		"data/minecraft/tags/worldgen/biome/is_warm.json":  `{"values":["minecraft:swamp","minecraft:desert"]}`,
-		"data/minecraft/tags/function/tick.json":           `{"values":["minecraft:nothing"]}`,
-		"data/minecraft/worldgen/biome/plains.json":        `{"temperature":0.8}`,
-		"data/minecraft/recipe/stick.json":                 `{"type":"minecraft:crafting_shaped"}`,
-		"data/minecraft/recipe/chest.json":                 `{"type":"minecraft:crafting_shaped"}`,
-		"data/minecraft/recipes_are_elsewhere/ignored.txt": `x`,
+		"data/minecraft/tags/block/logs.json":               `{"values":["oak_log","minecraft:chest",{"id":"minecraft:gone","required":false}]}`,
+		"data/minecraft/tags/block/mineable/axe.json":       `{"values":["#logs","minecraft:oak_log","minecraft:creaking_heart"]}`,
+		"data/minecraft/tags/worldgen/biome/is_warm.json":   `{"values":["minecraft:swamp","minecraft:desert"]}`,
+		"data/minecraft/tags/function/tick.json":            `{"values":["minecraft:nothing"]}`,
+		"data/minecraft/tags/villager_trade/farmer.json":    `{"values":["minecraft:farmer/1/wheat"]}`,
+		"data/minecraft/worldgen/biome/desert.json":         `{"temperature":2}`,
+		"data/minecraft/worldgen/biome/plains.json":         `{"temperature":0.8}`,
+		"data/minecraft/worldgen/biome/swamp.json":          `{"temperature":0.8}`,
+		"data/minecraft/damage_type/fall.json":              `{"exhaustion":0}`,
+		"data/minecraft/worldgen/noise/cave.json":           `{"firstOctave":-8}`,
+		"data/minecraft/block_transformer/axe.json":         `["strip"]`,
+		"data/minecraft/trade_set/farmer/level_1.json":      `{"trades":"#minecraft:farmer"}`,
+		"data/minecraft/villager_trade/farmer/1/wheat.json": `{"gives":1}`,
+		"data/minecraft/recipe/stick.json":                  `{"type":"minecraft:crafting_shaped"}`,
+		"data/minecraft/recipe/chest.json":                  `{"type":"minecraft:crafting_shaped"}`,
+		"data/minecraft/recipes_are_elsewhere/ignored.txt":  `x`,
 	}
 }
 

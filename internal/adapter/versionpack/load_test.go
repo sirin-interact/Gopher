@@ -60,17 +60,23 @@ func TestLoadSmallPack(t *testing.T) {
 	equal(t, "water", d.Fluids[1], registry.FluidState{Fluid: 1, Amount: 8, Source: true, Height: 0.875})
 
 	equal(t, "items", d.Items, []registry.Item{
-		{Key: "minecraft:air", Block: registry.None, Remainder: registry.None, Components: []registry.Component{{Wire: []byte{64}}}},
-		{Key: "minecraft:oak_log", Block: 1, Remainder: 0, Components: []registry.Component{{Wire: []byte{16}}}},
+		{Key: "minecraft:air", Block: registry.None, Remainder: registry.None, Entity: registry.None, Dye: registry.None, Components: []registry.Component{{Wire: []byte{64}}}},
+		{Key: "minecraft:oak_log", Block: 1, Remainder: 0, Entity: 0, Dye: 1, Transformer: "axe", Components: []registry.Component{{Wire: []byte{16}}}},
 	})
 	equal(t, "cow", d.Entities[0], registry.EntityType{
 		Key: "minecraft:cow", Class: "Cow", Width: 0.9, Height: 1.4, Eye: 1.3, TrackRange: 10, Interval: 3, Summon: true,
-		Fields: []registry.MetaField{{Class: "Entity", Name: "FLAGS", Default: []byte{0}}}, Attributes: map[registry.ID]float64{0: 10},
+		Fields: []registry.MetaField{{Class: "Entity", Name: "FLAGS", Default: []byte{0}}}, Attributes: map[registry.ID]float64{0: 10}, Immune: []registry.ID{},
 	})
+	equal(t, "immune", d.Entities[1].Immune, []registry.ID{1, 3})
+	equal(t, "fall damage", d.Blocks[2].FallDamage, float32(0.2))
+	equal(t, "heightmaps", s.Heightmaps, uint8(0b111111))
 	equal(t, "villager fields", []uint8{d.Entities[1].Fields[0].Index, d.Entities[1].Fields[1].Index}, []uint8{0, 1})
 
 	equal(t, "packets", d.Packets, map[string][]string{"play.clientbound": {"bundle_delimiter", "add_entity"}, "login.serverbound": {"hello"}})
-	equal(t, "enums", d.Enums, map[string][]string{"Pose": {"STANDING", "SLEEPING"}, "MobCategory": {"creature", "misc"}, "EntityDataSerializer": {"byte", "villager_data"}})
+	equal(t, "enums", d.Enums, map[string][]string{
+		"Pose": {"STANDING", "SLEEPING"}, "DyeColor": {"WHITE", "BROWN"}, "MobCategory": {"creature", "misc"}, "EntityDataSerializer": {"byte", "villager_data"},
+		"Direction": {"DOWN"}, "SupportType": {"FULL"}, "Heightmap$Types": {"WORLD_SURFACE_WG"},
+	})
 
 	biomes := d.Reg["minecraft:worldgen/biome"]
 	v, _ := biomes.Values[1].Float64("temperature")
@@ -97,9 +103,33 @@ func TestLoadSmallPack(t *testing.T) {
 	equal(t, "no files", len(d.Dir("data/zzz/")), 0)
 }
 
+func TestRules(t *testing.T) {
+	d, err := loadSmall(t, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const none = registry.None
+	equal(t, "fuels", d.Fuels, []registry.Fuel{{Item: 1, Ticks: 300, FastTicks: 150, Speed: 1, FastSpeed: 2}})
+	equal(t, "composts", d.Composts, []registry.Compost{{Item: 1, Chance: 0.3}})
+	equal(t, "brewing fuels", d.BrewingFuels, []registry.BrewingFuel{{Item: 1, Uses: 20, Speed: 1}})
+	equal(t, "brewing", d.Brewing, []registry.Brewing{{Container: 0, Potion: 0, Reagent: 1, Result: 0, ResultPotion: 1}, {Container: 1, Potion: none, Reagent: 1, Result: 0, ResultPotion: none}})
+	equal(t, "dispense", d.Dispense, []registry.Dispense{
+		{Kinds: []string{"drop_item"}, Sound: none},
+		{Kinds: []string{"shoot_projectile", "drop_item"}, Power: 1.1, Uncertainty: 6, Scale: 0.7, OffsetY: 0.1, Sound: 1},
+	})
+	equal(t, "transforms", d.Transforms, []registry.Transform{
+		{
+			Tool: "axe", Changes: []registry.BlockChange{{From: 1, To: 0, KeepProperties: true}, {From: 3, To: 2, NeedsAirAbove: true}}, ForbiddenFaces: 1,
+			Loot: "minecraft:till/rooted_dirt", Drop: "clicked_face", ConsumesItem: true, Damage: 1,
+		},
+		{Tool: "axe", Changes: []registry.BlockChange{{From: 2, To: 10, KeepProperties: true}}, BothHalves: true, UpdateNeighbors: true, Sound: none, LevelEvent: 3005, ConsumesItem: true, Damage: 1},
+	})
+}
+
 func TestKnownGapsAreFilled(t *testing.T) {
 	d, err := loadSmall(t, func(p tables) {
-		p["block"]["classes"] = [][]string{{"AirBlock"}, {"RedStoneOreBlock"}, {"CalibratedSculkSensorBlock"}, {"CreakingHeartBlock"}}
+		p["block"]["classes"] = [][]string{{"AirBlock"}, {"DropExperienceBlock"}, {"ChestBlock"}, {"CreakingHeartBlock"}}
+		p["block"]["xp_max"] = []uint8{0, 2, 0, 0}
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -108,10 +138,13 @@ func TestKnownGapsAreFilled(t *testing.T) {
 	for _, b := range d.Blocks {
 		xp = append(xp, [2]int32{b.XPMin, b.XPMax})
 	}
-	equal(t, "experience", xp, [][2]int32{{}, {1, 5}, {5, 5}, {20, 24}})
+	equal(t, "experience", xp, [][2]int32{{}, {0, 2}, {}, {20, 24}})
 	equal(t, "random villager data", d.Entities[2].Fields[1].Default, []byte{2, 0, 1})
 
-	_, err = loadSmall(t, func(p tables) { p["entity_data"]["wire"] = [][]byte{{0}, {}, {0}, {0}, {}} }, nil)
+	_, err = loadSmall(t, func(p tables) {
+		p["entity_data"]["wire"] = [][]byte{{0}, {}, {0}, {0}, {}}
+		p["entity_data"]["random"] = []uint8{0, 1, 0, 0, 1}
+	}, nil)
 	wantError(t, err, "minecraft:villager has no default for Villager.DATA", "minecraft:zombie_villager has no default")
 }
 
@@ -187,6 +220,40 @@ func TestDocumentsFillTheBundle(t *testing.T) {
 	equal(t, "tag", d.Tags["minecraft:item"]["minecraft:new"], []registry.ID{1})
 }
 
+// Trades are code in the oldest version. Everything else must not see a difference.
+func TestDocumentsBecomeRegistries(t *testing.T) {
+	old := func(p tables) {
+		names := p["registry"]["name"].([]string)
+		p["registry"]["name"] = append(slices.Clone(names[:13]), "worldgen/carver", "worldgen/feature")
+		p["registry"]["entries"].([][]string)[13], p["registry"]["entries"].([][]string)[14] = nil, nil
+	}
+	_, err := loadSmall(t, old, nil)
+	wantError(t, err, "missing table document")
+	_, err = loadSmall(t, func(p tables) {
+		old(p)
+		p["document"] = map[string]any{"path": []string{"data/minecraft/trade_set/a.json"}, "json": []string{"{}"}}
+	}, nil)
+	wantError(t, err, "document has no villager_trade")
+
+	d, err := loadSmall(t, func(p tables) {
+		old(p)
+		p["document"] = map[string]any{
+			"path": []string{"data/minecraft/villager_trade/farmer/1/wheat.json", "data/minecraft/villager_trade/b.json", "data/minecraft/trade_set/farmer/level_1.json", "data/minecraft/tags/villager_trade/farmer/level_1.json"},
+			"json": []string{"{}", "{}", "{}", `{"values":["minecraft:farmer/1/wheat"]}`},
+		}
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trades := d.Reg["minecraft:villager_trade"]
+	equal(t, "trades", trades.Keys, []key.Key{"minecraft:b", "minecraft:farmer/1/wheat"})
+	equal(t, "sets", d.Reg["minecraft:trade_set"].Keys, []key.Key{"minecraft:farmer/level_1"})
+	equal(t, "tag", d.Tags["minecraft:villager_trade"]["minecraft:farmer/level_1"], []registry.ID{1})
+	if trades.Values == nil || trades.Synced {
+		t.Error("trades look like something that clients know")
+	}
+}
+
 func TestBrokenPacksAreRefused(t *testing.T) {
 	cases := map[string]struct {
 		change func(tables)
@@ -217,7 +284,19 @@ func TestBrokenPacksAreRefused(t *testing.T) {
 		"packet twice":        {func(p tables) { p["packet"]["id"] = []uint8{0, 0, 0} }, []string{"add_entity", "bundle_delimiter"}},
 		"packet gap":          {func(p tables) { p["packet"]["id"] = []uint8{0, 2, 0} }, []string{"packet 1 of play.clientbound"}},
 		"entity class":        {func(p tables) { p["entity_type"]["classes"].([][]string)[0] = nil }, []string{"minecraft:cow has no class"}},
-		"metadata index":      {func(p tables) { p["accessor"]["id"] = []uint8{1, 1, 2} }, []string{"minecraft:villager", "index 1"}},
+		"flat rows":           {func(p tables) { p["brewing_fuel"]["item"] = []uint8{2} }, []string{"brewing_fuel.item"}},
+		"unsorted rows":       {func(p tables) { p["dispense"]["item"] = []uint8{1, 0} }, []string{"dispense.item"}},
+		"dispense rows": {func(p tables) {
+			for name, column := range p["dispense"] {
+				p["dispense"][name] = reflect.ValueOf(column).Slice(0, 1).Interface()
+			}
+		}, []string{"dispense has 1 rows", "2 items"}},
+		"transform type":  {func(p tables) { p["block_transform_entry"]["type"] = []string{"default", "lever"} }, []string{"axe", "lever"}},
+		"transform order": {func(p tables) { p["block_transform_entry"]["entry"] = []uint8{0, 2} }, []string{"entry 2 of axe"}},
+		"transform entry": {func(p tables) { p["block_transform"]["entry"] = []uint8{0, 1, 7} }, []string{"entry 7 of axe"}},
+		"transform block": {func(p tables) { p["block_transform"]["from"] = []uint8{3, 2, 1} }, []string{"block_transform", "row 2 of axe"}},
+		"transformer":     {func(p tables) { p["item"]["transformer"] = []string{"", "spoon"} }, []string{"minecraft:oak_log", "spoon"}},
+		"metadata index":  {func(p tables) { p["accessor"]["id"] = []uint8{1, 1, 2} }, []string{"minecraft:villager", "index 1"}},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -231,6 +310,11 @@ func TestDamagedFilesAreRefused(t *testing.T) {
 	pack, bundle := smallPack().encode(), encodeBundle(smallBundle())
 	change := func(b []byte, f func([]byte) []byte) []byte { return f(slices.Clone(b)) }
 	flip := func(at int) func([]byte) []byte { return func(b []byte) []byte { b[at] ^= 1; return b } }
+
+	tags := smallBundle()
+	tags["data/minecraft/tags/block/x.json"] = `{"values":["minecraft:nope"]}`
+	tags["data/minecraft/tags/block/y.json"] = `{"values":["#x"]}`
+	tags["data/minecraft/tags/block/z.json"] = `{"values":["#z"]}`
 
 	cases := map[string]struct {
 		pack, bundle []byte
@@ -247,11 +331,7 @@ func TestDamagedFilesAreRefused(t *testing.T) {
 		"bundle index":  {pack, bundle[:20], []string{"v.gvpd", "truncated index"}},
 		"bundle order":  {pack, change(bundle, flip(23)), []string{"v.gvpd", "index"}},
 		"broken tag":    {pack, encodeBundle(map[string]string{"data/minecraft/tags/block/x.json": `{"values":[{"required":true}]}`}), []string{"tags/block/x.json"}},
-		"tag entry": {pack, encodeBundle(map[string]string{
-			"data/minecraft/tags/block/x.json": `{"values":["minecraft:nope"]}`,
-			"data/minecraft/tags/block/y.json": `{"values":["#x"]}`,
-			"data/minecraft/tags/block/z.json": `{"values":["#z"]}`,
-		}), []string{"minecraft:x of minecraft:block", "minecraft:nope", "missing entry #minecraft:x", "missing entry #minecraft:z"}},
+		"tag entry":     {pack, encodeBundle(tags), []string{"minecraft:x of minecraft:block", "minecraft:nope", "missing entry #minecraft:x", "missing entry #minecraft:z"}},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -316,4 +396,45 @@ func FuzzParseBundle(f *testing.F) {
 			files.list("data/")
 		}
 	})
+}
+
+// Whoever sends tags must be able to tell a registry that every client has from one that stays on the server.
+func TestServerOnlyRegistriesHaveValues(t *testing.T) {
+	d, err := loadSmall(t, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	noise := d.Reg["minecraft:worldgen/noise"]
+	if noise.Values == nil || noise.Wire != nil || noise.Synced {
+		t.Errorf("worldgen/noise looks like a built-in registry: %+v", noise)
+	}
+}
+
+func TestBundleOfAnotherVersionIsRefused(t *testing.T) {
+	bundle := smallBundle()
+	delete(bundle, "data/minecraft/worldgen/biome/plains.json")
+	_, err := Load(writeOptions(t, smallPack().encode(), encodeBundle(bundle)))
+	wantError(t, err, "v.gvpd", "data/minecraft/worldgen/biome/plains.json")
+
+	_, err = Load(writeOptions(t, smallPack().encode(), encodeBundle(nil)))
+	wantError(t, err, "v.gvpd", "data/minecraft/")
+}
+
+func TestOnlyRandomDefaultsAreFilled(t *testing.T) {
+	_, err := loadSmall(t, func(p tables) { p["entity_data"]["wire"].([][]byte)[2] = nil }, nil)
+	wantError(t, err, "minecraft:villager has no default for Entity.FLAGS")
+}
+
+func TestPushReactionsKeepTheirMeaning(t *testing.T) {
+	d, err := loadSmall(t, func(p tables) {
+		p["state"]["push"] = []uint8{0, 1, 2, 3, 4, 0, 0, 0, 0, 0, 0}
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names, ok := d.Enums["PushReaction"]; ok {
+		t.Errorf("PushReaction is %v, which is not the order of StateInfo.Push", names)
+	}
+	_, err = loadSmall(t, func(p tables) { p["enum"]["values"].([][]string)[3] = []string{"full", "rigid", "center"} }, nil)
+	wantError(t, err, "SupportType")
 }

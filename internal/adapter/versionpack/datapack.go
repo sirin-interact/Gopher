@@ -256,8 +256,9 @@ func (s *static) addEntry(name string, doc []byte) error {
 	if id == registry.None {
 		id = registry.ID(len(r.Keys))
 		r.Keys, r.ByKey[k] = append(r.Keys, k), id
+		r.Values = append(r.Values, nil)
 		if r.Synced {
-			r.Values, r.Wire = append(r.Values, nil), append(r.Wire, nil)
+			r.Wire = append(r.Wire, nil)
 		}
 	}
 	if !r.Synced {

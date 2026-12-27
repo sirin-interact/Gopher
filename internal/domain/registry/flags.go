@@ -18,6 +18,15 @@ const (
 	FluidTicksRandomly
 )
 
+// Values of StateInfo.Push, the same for every version.
+const (
+	PushPull uint8 = iota
+	PushOnly
+	PushBreaks
+	PushBlocked
+	PushIgnored
+)
+
 // BlockSound holds the sounds of a block. A missing sound is None.
 type BlockSound struct {
 	Volume, Pitch                 float32

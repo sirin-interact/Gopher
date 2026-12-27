@@ -2,20 +2,10 @@ package versionpack
 
 import "github.com/sirin-interact/gopher/internal/domain/registry"
 
-// brokenXP holds experience ranges that some versions keep inside a method, where the extractor cannot see them.
-var brokenXP = map[string][2]int32{
-	"RedStoneOreBlock":           {1, 5},
-	"SculkSensorBlock":           {5, 5},
-	"CalibratedSculkSensorBlock": {5, 5},
-	"SculkShriekerBlock":         {5, 5},
-	"CreakingHeartBlock":         {20, 24},
-}
-
 func (s *static) fillGaps() {
 	for i := range s.data.Blocks {
-		b := &s.data.Blocks[i]
-		if xp, ok := brokenXP[b.Class]; ok && b.XPMax == 0 {
-			b.XPMin, b.XPMax = xp[0], xp[1]
+		if b := &s.data.Blocks[i]; b.Class == "CreakingHeartBlock" && b.XPMax == 0 {
+			b.XPMin, b.XPMax = 20, 24
 		}
 	}
 	s.fillRandomDefaults()

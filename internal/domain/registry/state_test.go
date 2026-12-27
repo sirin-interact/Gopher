@@ -1,7 +1,6 @@
 package registry
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
@@ -21,7 +20,7 @@ func testData() *Data {
 			{Key: "minecraft:cobweb", Class: "WebBlock", First: 17, Default: 17},
 			{Key: "minecraft:oak_leaves", Class: "LeavesBlock", First: 18, Default: 18},
 		},
-		Tags: map[key.Key]map[key.Key][]ID{"minecraft:block": {"minecraft:leaves": {3}, "minecraft:some": {0, 2}}},
+		Tags: map[key.Key]map[key.Key][]ID{"minecraft:block": {"minecraft:some": {0, 2}}},
 	}
 	blocks := &Registry{Name: "minecraft:block", ByKey: map[key.Key]ID{}}
 	for i := range d.Blocks {
@@ -29,11 +28,9 @@ func testData() *Data {
 		blocks.Keys = append(blocks.Keys, b.Key)
 		blocks.ByKey[b.Key] = ID(i)
 		for range b.Count() {
-			d.States = append(d.States, StateInfo{Block: ID(i), Flags: Solid})
+			d.States = append(d.States, StateInfo{Block: ID(i)})
 		}
 	}
-	d.States[0].Flags = Air
-	d.States[1].Fluid = 1
 	d.Reg = map[key.Key]*Registry{"minecraft:block": blocks}
 	return d
 }
@@ -116,19 +113,36 @@ func TestLookups(t *testing.T) {
 	}
 }
 
-func TestHeightmapMasks(t *testing.T) {
-	d := testData()
-	pick := func() []uint8 {
-		m := d.HeightmapMasks()
-		return []uint8{m[0], m[1], m[2], m[17], m[18]}
+func TestRuleLookups(t *testing.T) {
+	d := &Data{
+		Fuels:        []Fuel{{Item: 2, Ticks: 100}, {Item: 5, Ticks: 300}, {Item: 9, Ticks: 1600}},
+		Composts:     []Compost{{Item: 5, Chance: 0.3}},
+		BrewingFuels: []BrewingFuel{{Item: 7, Uses: 20}},
 	}
-	if got, want := pick(), []uint8{0, 0b111111, 0b111111, 0b000011, 0b011111}; !slices.Equal(got, want) {
-		t.Errorf("by class: %b, want %b", got, want)
+	for item := range ID(11) {
+		f, ok := d.Fuel(item)
+		if want := map[ID]int32{2: 100, 5: 300, 9: 1600}[item]; f.Ticks != want || ok != (want != 0) {
+			t.Errorf("item %d burns for %d ticks (%v), want %d", item, f.Ticks, ok, want)
+		}
 	}
-	d.Tags["minecraft:block"]["minecraft:blocks_motion_in_heightmap"] = []ID{2}
-	d.Tags["minecraft:block"]["minecraft:blocks_motion_in_heightmap_no_leaves"] = []ID{3}
-	if got, want := pick(), []uint8{0, 0b110011, 0b000011, 0b011111, 0b100011}; !slices.Equal(got, want) {
-		t.Errorf("by tag: %b, want %b", got, want)
+	if c, ok := d.Compost(5); !ok || c.Chance != 0.3 {
+		t.Errorf("compost %v %v", c, ok)
+	}
+	if f, ok := d.BrewingFuel(7); !ok || f.Uses != 20 {
+		t.Errorf("brewing fuel %v %v", f, ok)
+	}
+	if _, ok := d.Compost(None); ok {
+		t.Error("no item composts")
+	}
+	axe := Transform{Changes: []BlockChange{{From: 1, To: 10}, {From: 4, To: 40}}}
+	if c, ok := axe.Change(4); !ok || c.To != 40 {
+		t.Errorf("change of block 4 is %v %v", c, ok)
+	}
+	if _, ok := axe.Change(3); ok {
+		t.Error("block 3 changes")
+	}
+	if n := testing.AllocsPerRun(100, func() { d.Fuel(5); axe.Change(4) }); n != 0 {
+		t.Errorf("%v allocations", n)
 	}
 }
 

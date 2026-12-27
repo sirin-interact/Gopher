@@ -13,6 +13,7 @@ func (s *static) readItems() {
 	t = s.table("item")
 	keys := s.mirrors(t)
 	blocks, remainders, components := t.optionalIDs("block", s.entries("block")), t.optionalIDs("craft_remainder", t.rows), t.idLists("components", len(types))
+	entities, dyes, transformers := t.optionalIDs("entity", s.entries("entity_type")), t.optionalIDs("dye", len(s.data.Enums["DyeColor"])), t.strings("transformer")
 	if len(s.problems) > 0 {
 		return
 	}
@@ -23,7 +24,9 @@ func (s *static) readItems() {
 	s.data.Items = make([]registry.Item, t.rows)
 	for i := range s.data.Items {
 		from, to := components.starts[i], components.starts[i+1]
-		s.data.Items[i] = registry.Item{Key: keys[i], Block: blocks[i], Remainder: remainders[i], Components: all[from:to:to]}
+		s.data.Items[i] = registry.Item{
+			Key: keys[i], Block: blocks[i], Remainder: remainders[i], Entity: entities[i], Dye: dyes[i], Transformer: transformers[i], Components: all[from:to:to],
+		}
 	}
 }
 
@@ -33,6 +36,7 @@ func (s *static) readEntities() {
 	width, height, eye := t.float32s("width"), t.float32s("height"), t.float32s("eye_height")
 	track, interval := integers[int32](t, "tracking_range"), integers[int32](t, "update_interval")
 	fireImmune, summon := t.bools("fire_immune"), t.bools("summonable")
+	immune := t.idLists("immune_blocks", s.entries("block"))
 
 	a := s.table("accessor")
 	owners, names := a.strings("owner"), a.strings("name")
@@ -40,6 +44,7 @@ func (s *static) readEntities() {
 
 	f := s.table("entity_data")
 	fieldTypes, accessors, wire := f.ids("entity_type", t.rows), f.ids("accessor", a.rows), f.byteLists("wire")
+	random := f.bools("random")
 
 	v := s.table("entity_attribute")
 	valueTypes, attributes, base := v.ids("entity_type", t.rows), v.ids("attribute", s.entries("attribute")), v.float64s("base")
@@ -51,7 +56,7 @@ func (s *static) readEntities() {
 	for i := range s.data.Entities {
 		s.data.Entities[i] = registry.EntityType{
 			Key: keys[i], Width: width[i], Height: height[i], Eye: eye[i], Category: uint8(category[i]),
-			TrackRange: track[i], Interval: interval[i], FireImmune: fireImmune[i], Summon: summon[i],
+			TrackRange: track[i], Interval: interval[i], Immune: immune.at(i), FireImmune: fireImmune[i], Summon: summon[i],
 		}
 		if c := classes.at(i); len(c) > 0 {
 			s.data.Entities[i].Class = c[0]
@@ -61,6 +66,9 @@ func (s *static) readEntities() {
 	}
 	for i, id := range fieldTypes {
 		e, accessor := &s.data.Entities[id], accessors[i]
+		if len(wire.at(i)) == 0 && !random[i] {
+			s.problems.addf("entity_data: %s has no default for %s.%s", e.Key, owners[accessor], names[accessor])
+		}
 		e.Fields = append(e.Fields, registry.MetaField{Class: owners[accessor], Name: names[accessor], Index: indexes[accessor], Serializer: serializers[accessor], Default: wire.at(i)})
 	}
 	for i := range s.data.Entities {

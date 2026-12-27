@@ -80,6 +80,7 @@ func (s *static) readBlocks() {
 	items, entities := t.ids("item", s.entries("item")), t.optionalIDs("block_entity", s.entries("block_entity_type"))
 	resistance, friction, speed := t.float32s("explosion_resistance"), t.float32s("friction"), t.float32s("speed_factor")
 	jump, bounce, fall := t.float32s("jump_factor"), t.float32s("bounce_restitution"), t.float32s("fall_distance_reduction")
+	fallDamage := t.float32s("fall_damage_multiplier")
 	xpMin, xpMax := integers[int32](t, "xp_min"), integers[int32](t, "xp_max")
 	offset, offsetXZ, offsetY := integers[uint8](t, "offset"), t.float32s("max_offset_xz"), t.float32s("max_offset_y")
 	ignite, burn, dynamic := integers[uint8](t, "ignite_odds"), integers[uint8](t, "burn_odds"), t.bools("dynamic_shape")
@@ -106,7 +107,7 @@ func (s *static) readBlocks() {
 		*b = registry.Block{
 			Key: keys[i], Extra: parsed[extra[i]], First: first[i], Default: defaults[i], Props: strides(properties, props.at(i)),
 			Item: items[i], Entity: entities[i], Loot: toKey(loot[i]),
-			Resistance: resistance[i], Friction: friction[i], Speed: speed[i], Jump: jump[i], Bounce: bounce[i], FallReduction: fall[i],
+			Resistance: resistance[i], Friction: friction[i], Speed: speed[i], Jump: jump[i], Bounce: bounce[i], FallReduction: fall[i], FallDamage: fallDamage[i],
 			XPMin: xpMin[i], XPMax: xpMax[i], Offset: offset[i], MaxOffsetXZ: offsetXZ[i], MaxOffsetY: offsetY[i],
 			IgniteOdds: ignite[i], BurnOdds: burn[i], DynamicShape: dynamic[i],
 		}
@@ -173,6 +174,7 @@ func (s *static) readStates() {
 	flagNames := s.readFlagNames()
 	t := s.table("state")
 	flags, hardness, sturdy := integers[uint32](t, "flags"), t.float32s("destroy_speed"), integers[uint32](t, "sturdy")
+	heightmaps := integers[uint8](t, "heightmaps")
 	light, dampening, push := integers[uint8](t, "light"), integers[uint8](t, "dampening"), integers[uint8](t, "push")
 	mapColor, instrument := integers[uint8](t, "map_color"), integers[uint8](t, "instrument")
 	shapes := len(s.data.Shapes)
@@ -186,7 +188,7 @@ func (s *static) readStates() {
 	s.data.States = make([]registry.StateInfo, t.rows)
 	for i := range s.data.States {
 		s.data.States[i] = registry.StateInfo{
-			Hardness: hardness[i], Light: light[i], Dampening: dampening[i], Push: push[i], MapColor: mapColor[i], Instrument: instrument[i],
+			Hardness: hardness[i], Light: light[i], Dampening: dampening[i], Push: push[i], MapColor: mapColor[i], Instrument: instrument[i], Heightmaps: heightmaps[i],
 			Collision: collision[i], Outline: outline[i], Occlusion: occlusion[i], Support: support[i], Interact: interact[i], View: view[i],
 			Sturdy: sturdy[i], Fluid: fluid[i], Sound: sound[i], SpawnRule: spawn[i],
 		}

@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -304,20 +305,168 @@ func TestVanillaFacts(t *testing.T) {
 	})
 }
 
-func TestHeightmapMasksMatchPack(t *testing.T) {
+func TestVanillaRules(t *testing.T) {
 	eachPack(t, func(t *testing.T, version string, d *registry.Data) {
-		types := []string{"WORLD_SURFACE_WG", "WORLD_SURFACE", "OCEAN_FLOOR_WG", "OCEAN_FLOOR", "MOTION_BLOCKING", "MOTION_BLOCKING_NO_LEAVES"}
-		equal(t, "types", d.Enums["Heightmap$Types"], types)
-		p := rawPack(t, version)
-		if _, ok := p.table("state").columns["heightmaps"]; !ok {
-			t.Skip("the pack has no heightmap column")
+		item := func(name string) registry.ID {
+			id := d.ID("minecraft:item", key.MC(name))
+			if name != "" && id == registry.None {
+				t.Fatalf("no item %s", name)
+			}
+			return id
 		}
-		want, wrong := integers[uint8](p.table("state"), "heightmaps"), 0
-		for s, mask := range d.HeightmapMasks() {
-			if mask != want[s] {
-				if wrong++; wrong < 10 {
-					t.Errorf("%s: %06b, want %06b", d.AppendState(nil, registry.State(s)), mask, want[s])
+		potion := func(name string) registry.ID { return d.ID("minecraft:potion", key.MC(name)) }
+		state := func(text string) registry.State {
+			s, err := d.ParseState(text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return s
+		}
+
+		coal, _ := d.Fuel(item("coal"))
+		// Recipes for blast furnaces and smokers take 100 ticks up to 26.2 and 200 from then on.
+		fast := float32(1)
+		if d.Version.Protocol >= 777 {
+			fast = 2
+		}
+		equal(t, "coal", coal, registry.Fuel{Item: item("coal"), Ticks: 1600, FastTicks: 800, Speed: 1, FastSpeed: fast})
+		lava, _ := d.Fuel(item("lava_bucket"))
+		equal(t, "lava", lava.Ticks, int32(20000))
+		_, burns := d.Fuel(item("stone"))
+		equal(t, "stone burns", burns, false)
+		seeds, _ := d.Compost(item("wheat_seeds"))
+		cake, _ := d.Compost(item("cake"))
+		equal(t, "compost", []float32{seeds.Chance, cake.Chance}, []float32{0.3, 1})
+		powder, _ := d.BrewingFuel(item("blaze_powder"))
+		equal(t, "blaze powder", powder, registry.BrewingFuel{Item: item("blaze_powder"), Uses: 20, Speed: 1})
+
+		brew := func(container, in, reagent string) (string, string) {
+			for _, b := range d.Brewing {
+				if b.Container == item(container) && (b.Potion == registry.None || b.Potion == potion(in)) && b.Reagent == item(reagent) {
+					out := in
+					if b.ResultPotion != registry.None {
+						out = strings.TrimPrefix(string(d.Reg["minecraft:potion"].Key(b.ResultPotion)), "minecraft:")
+					}
+					return strings.TrimPrefix(string(d.Items[b.Result].Key), "minecraft:"), out
 				}
+			}
+			return "", ""
+		}
+		for _, c := range [][5]string{
+			{"potion", "water", "nether_wart", "potion", "awkward"}, {"splash_potion", "awkward", "sugar", "splash_potion", "swiftness"},
+			{"potion", "swiftness", "gunpowder", "splash_potion", "swiftness"}, {"splash_potion", "healing", "dragon_breath", "lingering_potion", "healing"},
+			{"potion", "water", "dirt", "", ""},
+		} {
+			out, contents := brew(c[0], c[1], c[2])
+			equal(t, "brewing "+strings.Join(c[:3], " "), []string{out, contents}, c[3:])
+		}
+
+		transform := func(tool, from string) (*registry.Transform, registry.BlockChange) {
+			for i := range d.Transforms {
+				if c, ok := d.Transforms[i].Change(d.ID("minecraft:block", key.MC(from))); ok && d.Transforms[i].Tool == d.Items[item(tool)].Transformer {
+					return &d.Transforms[i], c
+				}
+			}
+			t.Fatalf("%s does nothing to %s", tool, from)
+			return nil, registry.BlockChange{}
+		}
+		sounds := d.Reg["minecraft:sound_event"]
+		for _, c := range []struct {
+			tool, from, to string
+			keep, air      bool
+			event          int32
+			sound          key.Key
+		}{
+			{"iron_axe", "oak_log", "stripped_oak_log", true, false, 0, "minecraft:item.axe.strip"},
+			{"iron_axe", "exposed_copper", "copper_block", false, false, 3005, "minecraft:item.axe.scrape"},
+			{"iron_axe", "waxed_copper_chest", "copper_chest", true, false, 3004, "minecraft:item.axe.wax_off"},
+			{"iron_shovel", "grass_block", "dirt_path", false, true, 0, "minecraft:item.shovel.flatten"},
+			{"iron_hoe", "dirt", "farmland", false, true, 0, "minecraft:item.hoe.till"},
+			{"iron_hoe", "rooted_dirt", "dirt", false, false, 0, "minecraft:item.hoe.till"},
+		} {
+			entry, change := transform(c.tool, c.from)
+			got := []any{change.To, change.KeepProperties, change.NeedsAirAbove, entry.LevelEvent, sounds.Key(entry.Sound), entry.BothHalves}
+			equal(t, c.tool+" on "+c.from, got, []any{state(c.to), c.keep, c.air, c.event, c.sound, strings.HasSuffix(c.from, "chest")})
+		}
+		path, _ := transform("iron_shovel", "grass_block")
+		roots, _ := transform("iron_hoe", "rooted_dirt")
+		equal(t, "faces, loot", []any{path.ForbiddenFaces, roots.ForbiddenFaces, roots.Loot, roots.Drop}, []any{uint8(1), uint8(0), key.Key("minecraft:till/rooted_dirt"), "clicked_face"})
+		if _, change := transform("honeycomb", "copper_block"); change.To != state("waxed_copper_block") {
+			t.Error("honeycomb does not wax copper")
+		}
+
+		arrow, dirt := d.Dispense[item("arrow")], d.Dispense[item("dirt")]
+		equal(t, "arrow", []any{arrow.Kinds, arrow.Power, arrow.Uncertainty}, []any{[]string{"shoot_projectile"}, float32(1.1), float32(6)})
+		equal(t, "dirt", []any{dirt.Kinds[len(dirt.Kinds)-1], dirt.Power}, []any{"drop_item", float32(0)})
+		equal(t, "fire charge", sounds.Key(d.Dispense[item("fire_charge")].Sound), key.Key("minecraft:entity.blaze.shoot"))
+
+		entities := d.Reg["minecraft:entity_type"]
+		egg, stick, dye := d.Items[item("zombie_spawn_egg")], d.Items[item("stick")], d.Items[item("red_dye")]
+		equal(t, "placed entities", []key.Key{entities.Key(egg.Entity), entities.Key(d.Items[item("oak_boat")].Entity), entities.Key(stick.Entity)}, []key.Key{"minecraft:zombie", "minecraft:oak_boat", ""})
+		if stick.Dye != registry.None || !strings.EqualFold(d.Enums["DyeColor"][dye.Dye], "red") {
+			t.Errorf("dye of stick is %d, of red dye %d", stick.Dye, dye.Dye)
+		}
+
+		fall := func(name string) float32 { return d.Blocks[d.ID("minecraft:block", key.MC(name))].FallDamage }
+		equal(t, "fall damage", []float32{fall("stone"), fall("hay_block"), fall("slime_block")}, []float32{1, 0.2, 0})
+		fox := d.Entities[d.ID("minecraft:entity_type", "minecraft:fox")]
+		equal(t, "fox", fox.Immune, []registry.ID{d.ID("minecraft:block", "minecraft:sweet_berry_bush")})
+
+		push := func(text string) uint8 { return d.States[state(text)].Push }
+		equal(t, "push", []uint8{push("stone"), push("white_glazed_terracotta"), push("torch"), push("obsidian")}, []uint8{registry.PushPull, registry.PushOnly, registry.PushBreaks, registry.PushBlocked})
+
+		// From 26.3 on water in leaves counts for the height without leaves.
+		wet := uint8(0b011111)
+		if d.Version.Protocol >= 777 {
+			wet = 0b111111
+		}
+		heights := func(text string) uint8 { return d.States[state(text)].Heightmaps }
+		equal(t, "heightmaps", []uint8{heights("air"), heights("torch"), heights("water"), heights("oak_leaves"), heights("oak_leaves[waterlogged=true]"), heights("stone")}, []uint8{0, 0b000011, 0b110011, 0b011111, wet, 0b111111})
+	})
+}
+
+// Rules did not change between the versions, so every pack must agree with the newest one.
+func TestRulesAgreeAcrossVersions(t *testing.T) {
+	type rules struct {
+		fuel, compost map[key.Key][3]float32
+	}
+	all := map[string]rules{}
+	eachPack(t, func(t *testing.T, version string, d *registry.Data) {
+		r := rules{map[key.Key][3]float32{}, map[key.Key][3]float32{}}
+		for _, f := range d.Fuels {
+			r.fuel[d.Items[f.Item].Key] = [3]float32{float32(f.Ticks), float32(f.FastTicks), f.Speed}
+		}
+		for _, c := range d.Composts {
+			r.compost[d.Items[c.Item].Key] = [3]float32{c.Chance}
+		}
+		all[version] = r
+	})
+	newest := all["26.4.1"]
+	for version, r := range all {
+		for k, want := range r.fuel {
+			if newest.fuel[k] != want {
+				t.Errorf("%s: fuel %s is %v, in 26.4.1 %v", version, k, want, newest.fuel[k])
+			}
+		}
+		for k, want := range r.compost {
+			if newest.compost[k] != want {
+				t.Errorf("%s: compost %s is %v, in 26.4.1 %v", version, k, want, newest.compost[k])
+			}
+		}
+	}
+}
+
+func TestTradesExistInEveryVersion(t *testing.T) {
+	eachPack(t, func(t *testing.T, version string, d *registry.Data) {
+		trades, sets := d.Reg["minecraft:villager_trade"], d.Reg["minecraft:trade_set"]
+		if len(trades.Keys) < 380 || len(sets.Keys) != 68 {
+			t.Errorf("%d trades in %d sets", len(trades.Keys), len(sets.Keys))
+		}
+		for _, set := range sets.Keys {
+			doc, _ := d.Files("data/minecraft/trade_set/" + strings.TrimPrefix(string(set), "minecraft:") + ".json")
+			var v struct{ Trades string }
+			if err := json.Unmarshal(doc, &v); err != nil || len(d.Tags["minecraft:villager_trade"][key.Key(strings.TrimPrefix(v.Trades, "#"))]) == 0 {
+				t.Errorf("%s has no trades: %s (%v)", set, doc, err)
 			}
 		}
 	})
@@ -386,8 +535,10 @@ func TestTagsMatchGolden(t *testing.T) {
 		var g goldenFile
 		readJSONFile(t, &g, golden, version, "core", "tags_full.json")
 		c, total := g.packet(t, 0), 0
+		sent := map[key.Key]bool{}
 		for range c.varint() {
 			name := key.Key(c.text())
+			sent[name] = true
 			tags := c.varint()
 			equal(t, "tags of "+string(name), len(d.Tags[name]), tags)
 			for range tags {
@@ -405,6 +556,12 @@ func TestTagsMatchGolden(t *testing.T) {
 		}
 		if c.short || len(c.b) > 0 {
 			t.Error("golden packet was not read to its end")
+		}
+		// Clients refuse tags of registries that only the server has.
+		for name := range d.Tags {
+			if known := d.Reg[name].Values == nil || d.Reg[name].Synced; known && !sent[name] && name != "minecraft:potion" {
+				t.Errorf("tags of %s look like something for clients", name)
+			}
 		}
 		t.Logf("%d tags", total)
 	})
@@ -513,6 +670,20 @@ func TestConvertedEntriesMatchNetworkData(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestLoadWithinBudget(t *testing.T) {
+	dir, best := envDir(t, "GOPHER_PACK_DIR"), time.Hour
+	for range 5 {
+		start := time.Now()
+		if _, err := Load(Options{Pack: filepath.Join(dir, "26.4.1.gvp"), Bundle: filepath.Join(dir, "26.4.1.gvpd")}); err != nil {
+			t.Fatal(err)
+		}
+		best = min(best, time.Since(start))
+	}
+	if best > 150*time.Millisecond {
+		t.Errorf("loading takes %v", best)
+	}
 }
 
 func BenchmarkLoad(b *testing.B) {

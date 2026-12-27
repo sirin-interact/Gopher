@@ -51,7 +51,9 @@ func TestDatapackEntriesFollowVanillaOnes(t *testing.T) {
 	equal(t, "biome bits", d.BiomeBits, uint8(3))
 	equal(t, "tag", d.Tags["minecraft:worldgen/biome"]["minecraft:hills"], []registry.ID{1, 3})
 	equal(t, "damage types", d.Reg["minecraft:damage_type"].Custom, []bool(nil))
-	equal(t, "noises", d.Reg["minecraft:worldgen/noise"].Keys, []key.Key{"minecraft:cave", "aaa:bumps"})
+	noises := d.Reg["minecraft:worldgen/noise"]
+	equal(t, "noises", noises.Keys, []key.Key{"minecraft:cave", "aaa:bumps"})
+	equal(t, "values of noises", len(noises.Values), 2)
 
 	wire, _, err := nbt.DecodeNetwork(biomes.Wire[1])
 	want := nbt.NewCompound().Put("temperature", 1.5).PutBool("has_precipitation", true)
@@ -139,7 +141,7 @@ func TestDatapackOverlaysAndFilters(t *testing.T) {
 	equal(t, "files", got, []string{`x.json"new"`, `y.json"base"`, `z.json"span"`})
 	equal(t, "recipes", d.Dir("data/minecraft/recipe/"), []string{"data/minecraft/recipe/chest.json"})
 	equal(t, "biomes", len(d.Reg["minecraft:worldgen/biome"].Keys), 3)
-	for _, part := range []string{"filter ignored", "cannot remove 1 registry entries", `"../up"`} {
+	for _, part := range []string{"filter ignored", "cannot remove 3 registry entries", `"../up"`} {
 		if !strings.Contains(warnings, part) {
 			t.Errorf("warnings do not name %q:\n%s", part, warnings)
 		}
