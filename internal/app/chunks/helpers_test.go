@@ -320,26 +320,29 @@ func (l *testLog) count(part string) (n int) {
 // fixture runs the service without the loop of the engine, so that a test decides when a tick happens.
 type fixture struct {
 	*Service
-	t         testing.TB
-	disk      *disk
-	mobs      *mobs
-	heard     *recorder
-	log       *testLog
-	arena     *offheap.Arena[world.Class, world.Ref]
-	memory    int64 // of the arena
-	pool      *work.PhasePool
-	jobs      *work.JobPool
-	posts     sync.Mutex
-	posted    []func()
-	live      bool // the engine runs what is posted
-	generator port.Generator
-	refusal   error
-	saved     fake.Levels
-	interval  int
-	used      atomic.Int64 // of 100 bytes of memory
-	info      port.LevelInfo
-	panics    atomic.Int32
-	mayPanic  atomic.Int32
+	t          testing.TB
+	data       *registry.Data
+	disk       *disk
+	store      port.ChunkStore // disk unless a test wants another
+	mobs       *mobs
+	heard      *recorder
+	log        *testLog
+	arena      *offheap.Arena[world.Class, world.Ref]
+	memory     int64 // of the arena
+	pool       *work.PhasePool
+	jobs       *work.JobPool
+	posts      sync.Mutex
+	posted     []func()
+	live       bool // the engine runs what is posted
+	generator  port.Generator
+	refusal    error
+	saved      fake.Levels
+	levelStore port.LevelStore
+	interval   int
+	used       atomic.Int64 // of 100 bytes of memory
+	info       port.LevelInfo
+	panics     atomic.Int32
+	mayPanic   atomic.Int32
 }
 
 func newFixture(t testing.TB, prepare ...func(*fixture)) *fixture {
@@ -352,8 +355,9 @@ func newFixture(t testing.TB, prepare ...func(*fixture)) *fixture {
 			t.Errorf("a job panicked: %v\n%s", p.Value, p.Stack)
 		}
 	})
-	data := testData()
-	f.generator, err = ParseFlat(data, "")
+	f.data = testData()
+	f.store, f.levelStore = f.disk, &f.saved
+	f.generator, err = ParseFlat(f.data, "")
 	must(t, err)
 	f.info = port.LevelInfo{
 		Spawn: geom.BlockPos{Y: 64},
@@ -375,9 +379,9 @@ func newFixture(t testing.TB, prepare ...func(*fixture)) *fixture {
 	})
 	engine.Bind()
 	f.Service, err = New(Options{
-		Engine: engine, Pool: f.pool, Background: f.jobs, Workers: 3, Clock: clock.Now, Log: f.log, Data: data, Slots: f.arena,
+		Engine: engine, Pool: f.pool, Background: f.jobs, Workers: 3, Clock: clock.Now, Log: f.log, Data: f.data, Slots: f.arena,
 		Memory: func() (int64, int64) { return f.used.Load(), 100 },
-		Store:  f.disk, Levels: &f.saved, Entities: f.mobs, Listener: f.heard,
+		Store:  f.store, Levels: f.levelStore, Entities: f.mobs, Listener: f.heard,
 		Generator: func(*world.Dimension) (port.Generator, error) { return f.generator, f.refusal },
 		AutoSave:  func(*world.Dimension) int { return f.interval },
 	})
