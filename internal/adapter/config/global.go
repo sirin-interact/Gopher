@@ -1,0 +1,161 @@
+package config
+
+import (
+	"math"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+// Global is paper-global.yml.
+type Global struct {
+	Save struct{ Players, Stats, Advancements bool }
+
+	MovedTooQuickly  float64 // multiplier of the allowed speed
+	MovedWrongly     float64 // tolerated squared distance
+	PlayerCollisions bool
+	ChunkRates       ChunkRates
+	MatchClientView  bool // send no more chunks than the client's own view distance
+
+	TabCompletion       bool
+	NamespacedCommands  bool // list "plugin:command" too
+	SilentCommandBlocks bool
+	LogCommands         bool
+	ConsoleMayAll       bool // the console has every permission
+	Debug               bool
+
+	Kick         Kick
+	NoPermission text.Text
+
+	AutoSaveInterval   int // ticks between saves of players and global data, 0 for never
+	CompressionLevel   int // -1 for the default of the library
+	ConnectionThrottle time.Duration
+	Nether, End        bool
+	UserCacheSize      int
+	StatusSample       int // names in the server list
+	CheckNames         bool
+	PacketLimit        PacketLimit
+
+	MinimumAPI       string // empty for any
+	PermissionsFile  string
+	PermissionsFirst bool   // load them before the plugins
+	UpdateFolder     string // inside the plugin folder, empty to install no updates
+	WorldContainer   string
+	Generators       map[string]Generator // by world name
+
+	ProxyProtocol        bool
+	Velocity, BungeeCord Forwarding
+}
+
+// ChunkRates limits chunks per player and second. A negative value stands for no limit.
+type ChunkRates struct{ Generate, Load, Send float64 }
+
+// Kick holds what a player reads when the connection ends. A zero OutdatedClient or OutdatedServer stands for the message of the game.
+type Kick struct {
+	AuthenticationDown, ConnectionThrottle, FlyingPlayer, FlyingVehicle      text.Text
+	OutdatedClient, OutdatedServer, Restart, ServerFull, Shutdown, Whitelist text.Text
+}
+
+// PacketLimit ends connections that send more than Rate packets per second, measured over Interval.
+type PacketLimit struct {
+	Rate     float64 // 0 for no limit
+	Interval time.Duration
+	Drop     bool // drop packets instead of ending the connection
+	Message  text.Text
+}
+
+// Forwarding is the way a proxy tells who a player is.
+type Forwarding struct {
+	Enabled bool
+	Online  bool // the proxy checks accounts
+	Secret  string
+}
+
+func (s *settings) global(version string) Global {
+	g := Global{
+		MovedTooQuickly:  s.decimal("anticheat.moved-too-quickly-multiplier", 10),
+		MovedWrongly:     s.decimal("anticheat.moved-wrongly-threshold", 0.0625),
+		PlayerCollisions: s.flag("collisions.enable-player-collisions", true),
+		ChunkRates: ChunkRates{
+			Generate: s.decimal("chunk-loading-basic.player-max-chunk-generate-rate", -1),
+			Load:     s.decimal("chunk-loading-basic.player-max-chunk-load-rate", 100),
+			Send:     s.decimal("chunk-loading-basic.player-max-chunk-send-rate", 75),
+		},
+		MatchClientView: s.flag("chunk-loading-advanced.auto-config-send-distance", true),
+
+		TabCompletion:       s.flag("commands.tab-completion", true),
+		NamespacedCommands:  s.flag("commands.send-namespaced-commands", true),
+		SilentCommandBlocks: s.flag("commands.silent-command-block-console", false),
+		LogCommands:         s.flag("logging.command-execution", true),
+		ConsoleMayAll:       s.flag("console.has-all-permissions", false),
+		Debug:               s.flag("logging.debug", false),
+
+		Kick: s.kick(version),
+		NoPermission: s.message("messages.no-permission", "<red>I'm sorry, but you do not have permission to perform this command. "+
+			"Please contact the server administrators if you believe that this is in error.", ""),
+
+		AutoSaveInterval:   s.number("misc.auto-save-interval", 6000, 0, math.MaxInt32),
+		CompressionLevel:   -1,
+		ConnectionThrottle: time.Duration(max(0, s.number("misc.connection-throttle", 4000, -1, math.MaxInt32))) * time.Millisecond,
+		Nether:             s.flag("misc.enable-nether", true),
+		End:                s.flag("misc.enable-end", true),
+		UserCacheSize:      s.number("players.user-cache-size", 1000, 0, math.MaxInt32),
+		StatusSample:       s.number("players.sample-count", 12, 0, math.MaxInt32),
+		CheckNames:         s.flag("unsupported-settings.perform-username-validation", true),
+		PacketLimit: PacketLimit{
+			Rate:     max(0, s.decimal("packet-limiter.all-packets.max-packet-rate", 500)),
+			Interval: time.Duration(min(max(0, s.decimal("packet-limiter.all-packets.interval", 7)), 3600) * float64(time.Second)),
+			Drop:     s.choice("packet-limiter.all-packets.action", 0, "KICK", "DROP") == 1,
+			Message:  s.message("packet-limiter.kick-message", "<red><lang:disconnect.exceeded_packet_rate>", ""),
+		},
+
+		MinimumAPI:       s.text("misc.minimum-api", "none"),
+		PermissionsFile:  s.text("misc.permissions-file", "permissions.yml"),
+		PermissionsFirst: s.flag("misc.load-permissions-yml-before-plugins", true),
+		UpdateFolder:     s.free("misc.update-folder", "update"),
+		WorldContainer:   s.text("misc.world-container", "."),
+
+		ProxyProtocol: s.flag("proxies.proxy-protocol", false),
+		Velocity: Forwarding{
+			Enabled: s.flag("proxies.velocity.enabled", false),
+			Online:  s.flag("proxies.velocity.online-mode", true),
+			Secret:  s.text("proxies.velocity.secret", ""),
+		},
+		BungeeCord: Forwarding{
+			Enabled: s.flag("proxies.bungee-cord.enabled", false),
+			Online:  s.flag("proxies.bungee-cord.online-mode", true),
+		},
+	}
+	g.Save.Players = !s.flag("players.disable-saving", false)
+	g.Save.Stats = !s.flag("stats.disable-saving", false)
+	g.Save.Advancements = !s.flag("advancements.disable-saving", false)
+	if level := s.optional("misc.compression-level", byGame, 0); level.Set {
+		g.CompressionLevel = min(level.Value, 9)
+	}
+	if g.MinimumAPI == "none" {
+		g.MinimumAPI = ""
+	}
+	return g
+}
+
+func (s *settings) kick(version string) Kick {
+	outdated := func(key, usual string) text.Text {
+		t := s.message(key, usual, version)
+		if v, ok := s.find(key); !ok || v.Value == usual {
+			return text.Text{}
+		}
+		return t
+	}
+	return Kick{
+		AuthenticationDown: s.message("messages.kick.authentication-servers-down", "<lang:multiplayer.disconnect.authservers_down>", ""),
+		ConnectionThrottle: s.message("messages.kick.connection-throttle", "Connection throttled! Please wait before reconnecting.", ""),
+		FlyingPlayer:       s.message("messages.kick.flying-player", "<lang:multiplayer.disconnect.flying>", ""),
+		FlyingVehicle:      s.message("messages.kick.flying-vehicle", "<lang:multiplayer.disconnect.flying>", ""),
+		OutdatedClient:     outdated("messages.kick.outdated-client", "<lang:multiplayer.disconnect.outdated_client>"),
+		OutdatedServer:     outdated("messages.kick.outdated-server", "<lang:multiplayer.disconnect.outdated_server>"),
+		Restart:            s.message("messages.kick.restart", "Server is restarting", ""),
+		ServerFull:         s.message("messages.kick.server-full", "<lang:multiplayer.disconnect.server_full>", ""),
+		Shutdown:           s.message("messages.kick.shutdown", "<lang:multiplayer.disconnect.server_shutdown>", ""),
+		Whitelist:          s.message("messages.kick.whitelist", "<lang:multiplayer.disconnect.not_whitelisted>", ""),
+	}
+}

@@ -3,6 +3,7 @@ package versionpack
 import (
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 
@@ -151,6 +152,7 @@ func (s *static) readNames() {
 	delete(s.data.Enums, "PushReaction")
 	s.data.Enums["MobCategory"] = s.table("mob_category").strings("name")
 	s.data.Enums["EntityDataSerializer"] = s.table("data_serializer").strings("name")
+	s.readConstants()
 	s.readPackets()
 
 	t = s.table("block_sound")
@@ -168,6 +170,46 @@ func (s *static) readNames() {
 	for i := range s.data.Spawns {
 		s.data.Spawns[i] = types.at(i)
 	}
+}
+
+func (s *static) readConstants() {
+	t := s.table("constant")
+	classes, names, numbers := t.strings("class"), t.strings("name"), integers[int32](t, "value")
+	limits := map[string]int32{"LevelEvent": math.MaxInt32, "EntityEvent": math.MaxInt8, "ClientboundAnimatePacket": math.MaxUint8}
+	found := map[string]bool{}
+	levels, entities, animations := map[string]registry.LevelEvent{}, map[string]registry.EntityEvent{}, []string{}
+	for i, class := range classes {
+		name, number := names[i], numbers[i]
+		limit, wanted := limits[class]
+		if !wanted {
+			continue
+		}
+		found[class] = true
+		if number < 0 || number > limit {
+			s.problems.addf("constant: %s.%s is %d, want 0 to %d", class, name, number, limit)
+			continue
+		}
+		switch class {
+		case "LevelEvent":
+			levels[name] = registry.LevelEvent{Number: number}
+		case "EntityEvent":
+			entities[name] = registry.EntityEvent{Number: int8(number)}
+		default:
+			for len(animations) <= int(number) {
+				animations = append(animations, "")
+			}
+			if other := animations[number]; other != "" {
+				s.problems.addf("constant: %d of %s is both %s and %s", number, class, other, name)
+			}
+			animations[number] = name
+		}
+	}
+	for _, class := range slices.Sorted(maps.Keys(limits)) {
+		if !found[class] && !t.absent {
+			s.problems.addf("constant: no numbers of %s", class)
+		}
+	}
+	s.data.LevelEvents, s.data.EntityEvents, s.data.Enums["ClientboundAnimatePacket"] = levels, entities, animations
 }
 
 func (s *static) readPackets() {

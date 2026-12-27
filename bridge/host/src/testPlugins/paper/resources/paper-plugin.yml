@@ -1,0 +1,15 @@
+name: PaperPlugin
+version: 2.10
+main: paper.PaperPlugin
+bootstrapper: paper.Bootstrap
+api-version: "1.21"
+load: POSTWORLD
+dependencies:
+  server:
+    PlainPlugin:
+      load: BEFORE
+      required: true
+      join-classpath: true
+permissions:
+  paper.use:
+    default: true
