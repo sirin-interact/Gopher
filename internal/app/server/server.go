@@ -28,7 +28,7 @@ type Host interface {
 	Alive() bool
 	// Dump makes the host log its threads. Any goroutine.
 	Dump()
-	// Kill ends the process at once, so that a waiting call returns. Any goroutine.
+	// Kill ends the process at once, so that a waiting call returns. It may come more than once. Any goroutine.
 	Kill()
 	// Close asks the process to end and kills it when ctx is over.
 	Close(ctx context.Context) error
@@ -87,7 +87,7 @@ type Options struct {
 type limits struct {
 	disable, disableOnCrash, disableOnClose time.Duration
 	closeHost, saveOnCrash, hangUp          time.Duration
-	lossWindow                              time.Duration
+	lossWindow, crash                       time.Duration
 }
 
 var defaultLimits = limits{
@@ -98,6 +98,7 @@ var defaultLimits = limits{
 	saveOnCrash:    time.Minute,
 	hangUp:         2 * time.Second,
 	lossWindow:     10 * time.Minute,
+	crash:          3 * time.Minute,
 }
 
 type Server struct {
@@ -198,6 +199,7 @@ func (s *Server) Stop(c Cause) {
 func (s *Server) Run(ctx context.Context) (code int) {
 	s.engine.Bind()
 	defer context.AfterFunc(ctx, func() { s.Stop(Signal) })()
+	defer context.AfterFunc(s.patience, s.host.Kill)()
 	defer func() {
 		if v := recover(); v != nil {
 			code = s.crash(v, debug.Stack())

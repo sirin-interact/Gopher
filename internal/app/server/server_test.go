@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -113,6 +114,11 @@ func TestFailedStart(t *testing.T) {
 			},
 			[]string{"assemble", "open level", "load", "enable start-up", "host killed", "host closed", "disconnect: closed", "release lock"},
 		},
+		"worlds": {
+			func(r *rig) { r.worlds.openErr = broken },
+			append(slices.Clone(fullStart[:5]), "save players", "save level.dat", "save worlds", "disable", "host closed", "disconnect: closed",
+				"save players", "save worlds", "close worlds", "save level.dat", "release lock"),
+		},
 		"port in use": {
 			func(r *rig) { r.listenErr = broken },
 			append(slices.Clone(fullStart[:7]), "save players", "save level.dat", "save worlds", "disable", "host closed", "disconnect: closed",
@@ -187,6 +193,31 @@ func TestPluginsGetLimitedTimeToShutDown(t *testing.T) {
 			if r.count("save worlds") != 2 || r.count("host killed") != 1 {
 				t.Errorf("journal: %q", r.list())
 			}
+		})
+	}
+}
+
+func TestHangingHandlerDoesNotPreventTheStop(t *testing.T) {
+	for name, stop := range map[string]func(*rig){
+		"second signal": func(r *rig) { r.Stop(Signal); r.Stop(Signal) },
+		"console closed": func(r *rig) {
+			r.limits.disableOnClose = 20 * time.Millisecond
+			r.Stop(ConsoleClosed)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, nil)
+			r.runUntilDone()
+			entered := make(chan struct{})
+			r.host.On(breakKind, func(event.Event) { close(entered); <-r.host.gone() })
+			r.Engine().Post(func() { r.Plugins().Fire(&blockBreak{kind: breakKind}) })
+			<-entered
+			stop(r)
+			r.wantCode(ExitOK)
+			if r.count("save worlds") != 2 || r.count("load") != 0 {
+				t.Errorf("journal: %q", r.list())
+			}
+			r.wantLockReleased()
 		})
 	}
 }
@@ -299,6 +330,40 @@ func TestHostLostDuringFire(t *testing.T) {
 	r.wantCode(ExitOK)
 }
 
+func TestLoginsAreDeniedUntilThePluginsAreBack(t *testing.T) {
+	r := newRig(t, nil)
+	r.runUntilDone()
+	seen := 0
+	r.onTick(func() {
+		r.host.On(breakKind, func(event.Event) { seen++ })
+		r.host.onEnable = func(context.Context, bool) error {
+			if err := r.Plugins().FireAsync(t.Context(), &blockBreak{}); !errors.Is(err, ErrHostLost) {
+				t.Errorf("FireAsync before all plugins are enabled = %v", err)
+			}
+			if !r.Plugins().Wants(99) {
+				t.Error("Wants is false before the plugins had a chance to register")
+			}
+			e := &blockBreak{kind: breakKind}
+			if r.Plugins().Fire(e); e.Cancelled {
+				t.Error("a plugin does not see its own events while it is enabled")
+			}
+			return nil
+		}
+	})
+	r.host.Kill()
+	r.until("the restart", func() bool { return r.count("accept logins") == 1 })
+	r.onTick(func() {
+		if seen != 2 {
+			t.Errorf("%d events seen while enabling, want 2", seen)
+		}
+		if err := r.Plugins().FireAsync(t.Context(), &blockBreak{}); err != nil || r.Plugins().Wants(99) {
+			t.Errorf("after the restart: FireAsync = %v, Wants = %v", err, r.Plugins().Wants(99))
+		}
+	})
+	r.Stop(Command)
+	r.wantCode(ExitOK)
+}
+
 func TestNothingIsSimulatedAfterTheLoss(t *testing.T) {
 	r := newRig(t, nil)
 	r.runUntilDone()
@@ -394,7 +459,7 @@ func TestFireInsideAParallelPhaseIsRefused(t *testing.T) {
 type fireInBatch struct{ s *Server }
 
 func (fireInBatch) Name() string               { return "publish" }
-func (fireInBatch) Items(*tick.Tick) int       { return 1 }
+func (fireInBatch) Items(*tick.Tick) int       { return 10 }
 func (f fireInBatch) Run(*tick.Tick, int, int) { f.s.Plugins().Fire(&blockBreak{}) }
 
 func TestCrash(t *testing.T) {
@@ -445,6 +510,45 @@ func TestCrashDuringShutdownStillSaves(t *testing.T) {
 	}
 }
 
+func TestCrashInsideAHandlerLeavesThePluginsAlone(t *testing.T) {
+	r := newRig(t, nil)
+	r.runUntilDone()
+	r.host.On(breakKind, func(event.Event) {
+		r.host.health.Store(&port.HostHealth{Running: true, Baton: true})
+		panic("an operation of the plugin broke the core")
+	})
+	r.Engine().Post(func() { r.Plugins().Fire(&blockBreak{kind: breakKind}) })
+	r.wantCode(ExitCrashed)
+	if r.count("disable") != 0 || r.count("save worlds") != 1 {
+		t.Errorf("journal: %q", r.list())
+	}
+	r.wantLockReleased()
+}
+
+func TestCrashThatCannotSaveStillEnds(t *testing.T) {
+	r := newRig(t, nil)
+	r.limits.crash = 50 * time.Millisecond
+	var broken sync.Mutex
+	r.players.onSave = broken.Lock
+	r.runUntilDone()
+	r.onTick(func() {
+		r.Engine().AddSerial(systemFunc{"players", func(*tick.Tick) {
+			broken.Lock()
+			panic("died with the lock held")
+		}})
+	})
+	select {
+	case code := <-r.exits:
+		if code != ExitCrashed {
+			t.Errorf("exit code %d", code)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatalf("the crashed server hangs\nlog:\n%s", r.log)
+	}
+	broken.Unlock()
+	r.wantCode(ExitCrashed)
+}
+
 func fastWatchdog(o *Options) {
 	o.Watchdog = Watchdog{Warn: 200 * time.Millisecond, Every: 50 * time.Millisecond, Timeout: 500 * time.Millisecond}
 }
@@ -475,6 +579,25 @@ func TestWatchdogEndsAHangingHandler(t *testing.T) {
 	}
 	if !strings.Contains(log, "Ending the plugin host") || r.count("host dump") < 2 {
 		t.Errorf("journal: %q\nlog: %s", r.list(), log)
+	}
+	r.Stop(Command)
+	r.wantCode(ExitOK)
+}
+
+func TestWatchdogWithOnlyATimeoutIsNotNoisy(t *testing.T) {
+	r := newRig(t, func(o *Options) { o.Watchdog.Timeout = time.Minute })
+	r.runUntilDone()
+	r.host.On(breakKind, func(event.Event) {
+		since := time.Now()
+		for time.Since(since) < 100*time.Millisecond {
+			r.host.health.Store(&port.HostHealth{Running: true, Baton: true, For: time.Since(since), Where: "SlowPlugin"})
+			time.Sleep(time.Millisecond)
+		}
+		r.host.health.Store(nil)
+	})
+	r.onTick(func() { r.Plugins().Fire(&blockBreak{kind: breakKind}) })
+	if log := r.log.String(); strings.Contains(log, "not returned") {
+		t.Errorf("warned at once: %.300s", log)
 	}
 	r.Stop(Command)
 	r.wantCode(ExitOK)

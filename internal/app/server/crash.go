@@ -19,6 +19,10 @@ var crashedMessage = text.Plain("The server has crashed.")
 func (s *Server) crash(v any, stack []byte) int {
 	s.stopping.Store(true)
 	s.watching.Store(false)
+	defer time.AfterFunc(s.limits.crash, func() {
+		s.log.Errorf("Saving after the crash does not get on. Giving up")
+		s.opt.Exit(ExitCrashed)
+	}).Stop()
 	s.log.Errorf("The server has crashed in %s: %v", s.engine.Where(), v)
 	s.dump(fmt.Sprintf("%v\nin %s\n\n%s", v, s.engine.Where(), stack))
 

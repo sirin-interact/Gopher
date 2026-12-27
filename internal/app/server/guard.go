@@ -14,7 +14,8 @@ import (
 var ErrHostLost = errors.New("the plugin host is gone")
 
 const (
-	hostUp = iota
+	hostUp         = iota
+	hostRestarting // the plugins see events of the tick goroutine, but not all of them are enabled
 	hostLost
 	hostClosed
 )
@@ -37,7 +38,7 @@ func (g *guard) Wants(k event.Kind) bool {
 	switch g.state.Load() {
 	case hostUp:
 		return g.host.Wants(k)
-	case hostLost:
+	case hostRestarting, hostLost:
 		return true
 	}
 	return false
@@ -48,7 +49,7 @@ func (g *guard) Fire(e event.Event) {
 		panic("server: event fired while workers are running")
 	}
 	switch g.state.Load() {
-	case hostUp:
+	case hostUp, hostRestarting:
 		g.timed(func() { g.host.Fire(e) })
 		if g.state.Load() == hostLost {
 			deny(e)
@@ -92,7 +93,8 @@ func (g *guard) timed(call func()) {
 	if g.depth == 0 {
 		g.engine.AddPluginWait(g.now() - start)
 	}
-	if !g.host.Alive() && g.state.CompareAndSwap(hostUp, hostLost) {
+	if g.state.Load() < hostLost && !g.host.Alive() {
+		g.state.Store(hostLost)
 		g.lost()
 	}
 }

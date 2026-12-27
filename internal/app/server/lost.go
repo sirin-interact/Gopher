@@ -39,7 +39,7 @@ func (s *Server) replaceHost() {
 	s.game.Players.Disconnect(restartMessage)
 
 	s.log.Infof("Starting a new plugin host")
-	s.guard.state.Store(hostUp)
+	s.guard.state.Store(hostRestarting)
 	err := s.bringUp(s.starting, func() error { s.game.Worlds.Announce(); return nil })
 	if s.Stopping() {
 		return
@@ -49,6 +49,7 @@ func (s *Server) replaceHost() {
 		s.stopFailed(ExitCrashed)
 		return
 	}
+	s.guard.state.Store(hostUp)
 	s.game.Players.Accept(true)
 	s.watching.Store(true)
 	s.log.Infof("The plugins are back after %.3f seconds", (s.opt.Clock.Now() - started).Seconds())

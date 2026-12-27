@@ -20,6 +20,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/clock"
+	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 // journal records what happened, in order.
@@ -53,16 +55,6 @@ func (j *journal) clear() {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	j.entries = nil
-}
-
-type oneWorkerPool struct{}
-
-func (oneWorkerPool) Workers() int { return 1 }
-func (oneWorkerPool) Wake()        {}
-func (oneWorkerPool) Do(items int, f func(worker, item int)) {
-	for i := range items {
-		f(0, i)
-	}
 }
 
 type noSlots struct{ world.Slots }
@@ -266,8 +258,6 @@ func (l *testLog) String() string {
 	return l.b.String()
 }
 
-var processStart = time.Now()
-
 func newRig(t testing.TB, change func(*Options)) *rig {
 	j := &journal{}
 	r := &rig{
@@ -282,9 +272,11 @@ func newRig(t testing.TB, change func(*Options)) *rig {
 		code:     make(chan int, 1),
 		serveErr: make(chan error, 1),
 	}
+	pool := work.NewPool(2)
+	t.Cleanup(pool.Close)
 	opt := Options{
-		Clock:    tick.Clock{Now: func() time.Duration { return time.Since(processStart) }, Pause: runtime.Gosched},
-		Pool:     oneWorkerPool{},
+		Clock:    tick.Clock{Now: clock.Now, Pause: runtime.Gosched},
+		Pool:     pool,
 		Slots:    noSlots{},
 		Host:     r.host,
 		Log:      r.log,

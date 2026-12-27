@@ -1,13 +1,16 @@
 package server
 
 import (
+	"cmp"
 	"sync"
 	"time"
 )
 
 // Watchdog limits how long one plugin handler, or the server itself, may hold up the tick. A Timeout of 0 turns it off.
 type Watchdog struct {
-	Warn, Every, Timeout time.Duration
+	Warn    time.Duration // 10 s if 0
+	Every   time.Duration // 5 s if 0
+	Timeout time.Duration
 }
 
 const watchEvery = 500 * time.Millisecond
@@ -21,7 +24,8 @@ func (s *Server) startWatchdog() (stop func()) {
 	var done sync.WaitGroup
 	done.Go(func() {
 		w := watcher{Watchdog: s.opt.Watchdog, s: s}
-		w.run(quit, max(min(watchEvery, s.opt.Watchdog.Warn/4), time.Millisecond))
+		w.Warn, w.Every = cmp.Or(w.Warn, 10*time.Second), cmp.Or(w.Every, 5*time.Second)
+		w.run(quit, max(min(watchEvery, w.Warn/4, w.Timeout/4), time.Millisecond))
 	})
 	return func() {
 		close(quit)
