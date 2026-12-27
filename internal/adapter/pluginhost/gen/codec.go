@@ -75,6 +75,7 @@ func CallName(number uint16) string { return calls[number] }
 type Transport interface {
 	Begin() *msg.Writer
 	Call(number uint16) (*msg.Reader, error)
+	End(answer *msg.Reader) error
 	Note(number uint16) error
 }
 

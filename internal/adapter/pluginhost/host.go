@@ -18,7 +18,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
-	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/platform/shm"
 )
 
@@ -125,19 +124,12 @@ func eventName(k event.Kind) string {
 	return fmt.Sprint(uint16(k))
 }
 
-// kickOther is the position of KICK_OTHER in the result enums of both login events of the Bukkit API.
-const kickOther = 4
-
-var unavailable = text.Plain("The plugins of this server are not available right now.")
-
 func refuse(e event.Event) {
 	switch e := e.(type) {
 	case interface{ SetCancelled(bool) }:
 		e.SetCancelled(true)
-	case *event.PlayerLogin:
-		e.Result, e.Kick = kickOther, unavailable
-	case *event.AsyncPlayerPreLogin:
-		e.Result, e.Kick = kickOther, unavailable
+	case interface{ Deny() }:
+		e.Deny()
 	}
 }
 
@@ -183,11 +175,23 @@ func (h *Host) Dump() {
 
 // Err returns why the host was lost, or nil. Any goroutine may call it.
 func (h *Host) Err() error {
-	s := h.current.Load()
-	if s == nil || s.stopping.Load() {
-		return nil
+	if s := h.current.Load(); s != nil && s.err() != errStopped {
+		return s.err()
 	}
-	return s.err()
+	return nil
+}
+
+// Alive is false from the moment the host is lost, or Load has failed, until the next Load. Any goroutine may call it.
+func (h *Host) Alive() bool {
+	s := h.current.Load()
+	return s == nil || s.err() == nil
+}
+
+// Kill ends the host at once, so that a waiting call returns. Any goroutine may call it.
+func (h *Host) Kill() {
+	if s := h.current.Load(); s != nil {
+		s.lose(errKilled)
+	}
 }
 
 // Health may be called from any goroutine.
@@ -279,7 +283,18 @@ func (h *Host) Disable(ctx context.Context) error {
 	h.running.Store(false)
 	s.enabled.Store(false)
 	err := s.within(ctx, func() error { return gen.Client{T: s.main}.Disable() })
-	if err == nil {
+	return errors.Join(err, h.Close(ctx))
+}
+
+// Close ends the host like Disable, but does not disable the plugins first. After Disable it does nothing.
+func (h *Host) Close(ctx context.Context) error {
+	s := h.current.Load()
+	if s == nil {
+		return nil
+	}
+	h.running.Store(false)
+	var err error
+	if s.err() == nil {
 		err = s.exit(ctx, h.o.StopTimeout)
 	}
 	s.close()

@@ -128,6 +128,7 @@ const (
 	opLoc      = 121
 	opMessage  = 122
 	opRemove   = 230
+	opFree     = 271
 	eventBreak = uint16(event.KindBlockBreak)
 )
 
@@ -175,6 +176,10 @@ func TestMalformedRecordsEndTheSession(t *testing.T) {
 		{"broken free op from a plugin thread", "malformed", func(p *puppet, _ uint32) { p.send(1, ring.Header{Kind: ring.Oneway, Method: opMessage}, le(1)) }},
 		{"broken sync op from a plugin thread", "malformed", func(p *puppet, _ uint32) { p.send(1, call, le(1)) }},
 		{"answer nobody asked for", "unknown call", func(p *puppet, _ uint32) { p.send(1, ring.Header{Kind: ring.Return, ID: 3}, nil) }},
+		{"mixed fragments from plugin threads", "fragments", func(p *puppet, _ uint32) {
+			p.send(1, ring.Header{Kind: ring.Call, Method: opLoc, ID: 1, Flags: ring.More}, nil)
+			p.send(1, ring.Header{Kind: ring.Oneway, Method: opFree}, le(1))
+		}},
 		{"doorbell closed", "lost", func(p *puppet, _ uint32) { p.doors[0].Close() }},
 		{"plugin doorbell closed", "lost", func(p *puppet, _ uint32) { p.doors[1].Close() }},
 	} {
@@ -192,7 +197,7 @@ func TestMalformedRecordsEndTheSession(t *testing.T) {
 			start := time.Now()
 			login := &event.PlayerLogin{}
 			h.Fire(login)
-			if login.Result != kickOther || login.Kick.Value == nil || time.Since(start) > time.Second {
+			if login.Result == 0 || login.Kick.Value == nil || time.Since(start) > time.Second {
 				t.Errorf("a login must be denied at once: %+v", login)
 			}
 			if err := h.FireAsync(t.Context(), &event.AsyncChat{}); !errors.Is(err, ErrLost) {
@@ -207,6 +212,59 @@ func TestMalformedRecordsEndTheSession(t *testing.T) {
 	}
 }
 
+func TestMalformedAnswersToCallsEndTheSession(t *testing.T) {
+	for name, call := range map[string]func(h *Host) error{
+		"without result": func(h *Host) error { return h.API().Heartbeat(1) },
+		"with result":    func(h *Host) error { _, err := h.API().Load(); return err },
+	} {
+		h, p, _ := pair(t, plugapi.Unsupported{})
+		go func() { p.send(0, ring.Header{Kind: ring.Return, ID: p.receive(0).ID}, le(9, 9)) }()
+		if err := call(h); !errors.Is(err, ErrLost) {
+			t.Error(name, err)
+		}
+		lost(t, h, "malformed")
+	}
+}
+
+// TestDoorbellNobodyReads plays a host that always asks for a bell and never listens. The tick goroutine must not wait for ever.
+func TestDoorbellNobodyReads(t *testing.T) {
+	h, p, _ := pair(t, plugapi.Unsupported{})
+	h.current.Load().doors[0].(*net.TCPConn).SetWriteBuffer(1 << 10)
+	p.doors[0].(*net.TCPConn).SetReadBuffer(1 << 10)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for h.Err() == nil {
+			h.Prewake()
+		}
+	}()
+	for end := time.Now().Add(time.Minute); h.Err() == nil && time.Now().Before(end); {
+		p.down[0].Arm()
+		for {
+			if _, ok, _ := p.down[0].Next(); !ok {
+				break
+			}
+			if p.down[0].Release() {
+				p.doors[0].Write(bell)
+			}
+		}
+	}
+	lost(t, h, "timeout")
+	<-done
+}
+
+func TestKillLimitBelowWarnLimit(t *testing.T) {
+	h, p, _ := pair(t, plugapi.Unsupported{}, func(o *Options) { o.HangKill = 200 * time.Millisecond })
+	h.current.Load().enabled.Store(true)
+	go p.receive(0)
+	start := time.Now()
+	h.Fire(&event.BlockBreak{})
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("a host that may hang for 200 ms was ended after %v", d)
+	}
+	lost(t, h, "no progress")
+}
+
 func TestLostHostKeepsItsSubscriptions(t *testing.T) {
 	h, p, log := pair(t, plugapi.Unsupported{})
 	h.current.Load().region.SetWanted(eventBreak, true)
@@ -215,7 +273,7 @@ func TestLostHostKeepsItsSubscriptions(t *testing.T) {
 	if !h.Wants(event.KindBlockBreak) || h.Wants(event.KindBlockPlace) {
 		t.Fatal("the subscriptions changed")
 	}
-	if h.Health().Running {
+	if h.Health().Running || h.Alive() {
 		t.Fatal("still running")
 	}
 	for end := time.Now().Add(5 * time.Second); !log.contains("plugin host lost"); time.Sleep(time.Millisecond) {

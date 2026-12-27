@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/platform/clock"
+	"github.com/sirin-interact/gopher/internal/platform/spin"
 )
 
 // checkTime fails on a missed budget only on a quiet machine, which GOPHER_PERF=1 declares.
@@ -27,9 +29,9 @@ func median(n int, f func()) time.Duration { return quantile(n, 0.5, f) }
 func quantile(n int, q float64, f func()) time.Duration {
 	took := make([]time.Duration, n)
 	for i := range took {
-		start := now()
+		start := clock.Now()
 		f()
-		took[i] = now() - start
+		took[i] = clock.Now() - start
 	}
 	slices.Sort(took)
 	return took[int(float64(n)*q)]
@@ -76,12 +78,12 @@ func TestBudgets(t *testing.T) {
 				for range n {
 					time.Sleep(20 * time.Millisecond)
 					j.Prewake()
-					for start := now(); now()-start < 200*time.Microsecond; {
-						procyield(10)
+					for start := clock.Now(); clock.Now()-start < 200*time.Microsecond; {
+						spin.Pause(10)
 					}
-					start := now()
+					start := clock.Now()
 					tick()
-					took = append(took, now()-start)
+					took = append(took, clock.Now()-start)
 				}
 				slices.Sort(took)
 				return took
@@ -112,9 +114,9 @@ func TestBudgets(t *testing.T) {
 				checkTime(t, "copying a section", nanos("fetches 5000"), 5*time.Microsecond)
 			}
 			t.Logf("%-40s %10v", "one call of an op, inside a handler", func() time.Duration {
-				start := now()
+				start := clock.Now()
 				j.ask("get 20000")
-				return (now() - start) / 20000
+				return (clock.Now() - start) / 20000
 			}())
 		})
 	}

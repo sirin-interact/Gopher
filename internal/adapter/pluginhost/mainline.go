@@ -15,8 +15,7 @@ const (
 	// MaxDepth is how many events and calls may be nested inside each other.
 	MaxDepth = 256
 
-	maxSpill    = 64 << 20
-	keepScratch = 1 << 20
+	maxSpill = 64 << 20
 )
 
 var errDepth = errors.New("too many events inside each other")
@@ -33,8 +32,8 @@ type mainline struct {
 	args    msg.Reader
 	res     msg.Writer
 	release func()
-	held    bool   // the last record is still in the ring
-	parts   []byte // a message put together from fragments
+	held    bool // the last record is still in the ring
+	parts   message
 
 	spill      []ring.Record // records moved aside while the outgoing ring was full
 	spillBytes int
@@ -139,29 +138,18 @@ func (m *mainline) record() (ring.Record, error) {
 
 // next returns the next whole message. Its payload is valid until free.
 func (m *mainline) next() (ring.Record, error) {
-	rec, err := m.record()
-	if err != nil || rec.Flags&ring.More == 0 {
-		return rec, err
-	}
-	whole := rec.Header
-	if cap(m.parts) > keepScratch {
-		m.parts = nil
-	}
-	m.parts = m.parts[:0]
 	for {
-		if rec.Kind != whole.Kind || rec.Method != whole.Method || rec.ID != whole.ID {
-			return rec, m.s.lose(violation("fragments of two messages are mixed"))
-		}
-		if len(m.parts)+len(rec.Payload) > maxMessage {
-			return rec, m.s.lose(violation("message exceeds %d bytes", maxMessage))
-		}
-		m.parts = append(m.parts, rec.Payload...)
-		m.free()
-		if rec.Flags&ring.More == 0 {
-			return ring.Record{Header: whole, Payload: m.parts}, nil
-		}
-		if rec, err = m.record(); err != nil {
+		rec, err := m.record()
+		if err != nil || m.parts.whole(rec) {
 			return rec, err
+		}
+		done, err := m.parts.add(rec)
+		m.free()
+		if err != nil {
+			return rec, m.s.lose(violation("%w", err))
+		}
+		if done {
+			return ring.Record{Header: m.parts.head, Payload: m.parts.body}, nil
 		}
 	}
 }
@@ -348,13 +336,15 @@ func (m *mainline) fire(e event.Event) error {
 	return m.check(def.ReadAnswer(args, e))
 }
 
-// Begin, Call and Note implement gen.Transport.
+// Begin, Call, End and Note implement gen.Transport.
 func (m *mainline) Begin() *msg.Writer {
 	m.res.Reset()
 	return &m.res
 }
 
 func (m *mainline) Call(number uint16) (*msg.Reader, error) { return m.exchange(ring.Call, number) }
+
+func (m *mainline) End(args *msg.Reader) error { return m.check(args.End()) }
 
 // Note does not wake the host. Notes travel with the next call, event or prewake.
 func (m *mainline) Note(number uint16) error {

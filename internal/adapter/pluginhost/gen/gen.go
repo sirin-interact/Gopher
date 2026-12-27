@@ -1773,7 +1773,7 @@ func (c Client) Boot(data []byte, dir string, version string) error {
 	if err != nil {
 		return err
 	}
-	return args.End()
+	return c.T.End(args)
 }
 
 func (c Client) Load() ([]string, error) {
@@ -1784,7 +1784,7 @@ func (c Client) Load() ([]string, error) {
 		return none, err
 	}
 	ret := readList(args, 4, (*msg.Reader).Str)
-	return ret, args.End()
+	return ret, c.T.End(args)
 }
 
 func (c Client) Enable(postworld bool) error {
@@ -1794,7 +1794,7 @@ func (c Client) Enable(postworld bool) error {
 	if err != nil {
 		return err
 	}
-	return args.End()
+	return c.T.End(args)
 }
 
 func (c Client) Heartbeat(tick int64) error {
@@ -1804,7 +1804,7 @@ func (c Client) Heartbeat(tick int64) error {
 	if err != nil {
 		return err
 	}
-	return args.End()
+	return c.T.End(args)
 }
 
 func (c Client) Disable() error {
@@ -1813,7 +1813,7 @@ func (c Client) Disable() error {
 	if err != nil {
 		return err
 	}
-	return args.End()
+	return c.T.End(args)
 }
 
 func (c Client) Command(sender int32, line string) (bool, error) {
@@ -1826,7 +1826,7 @@ func (c Client) Command(sender int32, line string) (bool, error) {
 		return none, err
 	}
 	ret := args.Bool()
-	return ret, args.End()
+	return ret, c.T.End(args)
 }
 
 func (c Client) Complete(sender int32, line string) ([]string, error) {
@@ -1839,7 +1839,7 @@ func (c Client) Complete(sender int32, line string) ([]string, error) {
 		return none, err
 	}
 	ret := readList(args, 4, (*msg.Reader).Str)
-	return ret, args.End()
+	return ret, c.T.End(args)
 }
 
 func (c Client) Tree(p int32) ([]plugapi.Node, error) {
@@ -1851,7 +1851,7 @@ func (c Client) Tree(p int32) ([]plugapi.Node, error) {
 		return none, err
 	}
 	ret := readList(args, 28, readNode)
-	return ret, args.End()
+	return ret, c.T.End(args)
 }
 
 func (c Client) WorldAdded(info plugapi.WorldInfo) error {
@@ -1861,7 +1861,7 @@ func (c Client) WorldAdded(info plugapi.WorldInfo) error {
 	if err != nil {
 		return err
 	}
-	return args.End()
+	return c.T.End(args)
 }
 
 func (c Client) WorldRemoved(w int32) error {
@@ -1871,7 +1871,7 @@ func (c Client) WorldRemoved(w int32) error {
 	if err != nil {
 		return err
 	}
-	return args.End()
+	return c.T.End(args)
 }
 
 func (c Client) PlayerAdded(info plugapi.PlayerInfo) error {

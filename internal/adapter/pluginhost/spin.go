@@ -3,11 +3,10 @@ package pluginhost
 import (
 	"runtime"
 	"time"
-	_ "unsafe" // for linkname
-)
 
-//go:linkname procyield runtime.procyield
-func procyield(cycles uint32)
+	"github.com/sirin-interact/gopher/internal/platform/clock"
+	"github.com/sirin-interact/gopher/internal/platform/spin"
+)
 
 const (
 	missesAllowed = 3
@@ -49,11 +48,11 @@ func (s *spinner) until(ready func() bool) bool {
 			s.misses = 0
 			return true
 		}
-		procyield(1)
+		spin.Pause(1)
 		if i&15 != 15 {
 			continue
 		}
-		t := now()
+		t := clock.Now()
 		if end == 0 {
 			end = t + s.budget
 		}

@@ -14,18 +14,20 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost/ring"
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
+	"github.com/sirin-interact/gopher/internal/platform/clock"
 	"github.com/sirin-interact/gopher/internal/platform/proc"
 	"github.com/sirin-interact/gopher/internal/platform/shm"
 )
 
-// maxMessage bounds one message put together from fragments.
-const maxMessage = 64 << 20
+// doorPatience is how long the other side may leave hundreds of doorbell bytes unread.
+const doorPatience = 3 * time.Second
 
 var (
 	// ErrLost is wrapped by every error that means the plugin host is gone.
 	ErrLost = errors.New("plugin host lost")
 
 	errStopped = fmt.Errorf("%w: stopped", ErrLost)
+	errKilled  = fmt.Errorf("%w: killed on request", ErrLost)
 	bell       = []byte{1}
 )
 
@@ -113,7 +115,9 @@ func (s *session) listen() {
 }
 
 func (s *session) ring(channel int) {
-	if _, err := s.doors[channel].Write(bell); err != nil {
+	door := s.doors[channel]
+	door.SetWriteDeadline(time.Now().Add(doorPatience))
+	if _, err := door.Write(bell); err != nil {
 		s.lose(hungUp(err))
 	}
 }
@@ -214,13 +218,13 @@ func (s *session) dropped(op *gen.Op, err error) {
 }
 
 func (s *session) logOp(op *gen.Op, err error) {
-	if n, ok := s.limit.allow(op.Name, now()); ok {
+	if n, ok := s.limit.allow(op.Name, clock.Now()); ok {
 		s.log.Warn("plugin call failed", "op", op.Name, "error", err, "unreported", n)
 	}
 }
 
 func (s *session) logCall(name string, err error) {
-	if n, ok := s.limit.allow(name, now()); ok {
+	if n, ok := s.limit.allow(name, clock.Now()); ok {
 		s.log.Error("a call to the plugins failed", "call", name, "error", err, "unreported", n)
 	}
 }

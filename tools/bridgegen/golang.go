@@ -417,7 +417,7 @@ func (s *schema) goClient(g *source) {
 		case m.result == nil:
 			g.p("args, err := c.T.Call(Call%s)", m.goName())
 			g.p("if err != nil { return err }")
-			g.p("return args.End()")
+			g.p("return c.T.End(args)")
 		default:
 			g.p("args, err := c.T.Call(Call%s)", m.goName())
 			g.p("if err != nil {")
@@ -425,7 +425,7 @@ func (s *schema) goClient(g *source) {
 			g.p("return none, err")
 			g.p("}")
 			g.p("ret := %s", s.goRead("args", *m.result))
-			g.p("return ret, args.End()")
+			g.p("return ret, c.T.End(args)")
 		}
 		g.p("}\n")
 	}

@@ -6,6 +6,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost/gen"
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost/ring"
+	"github.com/sirin-interact/gopher/internal/platform/clock"
 )
 
 // dump asks the host for its thread stacks. It uses the async channel, because the server thread may be the one that hangs.
@@ -14,7 +15,11 @@ func (s *session) dump() { s.async.send(ring.Header{Kind: ring.Oneway, Method: g
 // watch reports a handler that does not return and finally ends the host. Time the core spends on an op does not count,
 // nor do starting and stopping, which their callers limit.
 func (s *session) watch(warn, repeat, kill time.Duration) {
-	step := min(max(min(warn, repeat)/10, 5*time.Millisecond), time.Second)
+	first := warn
+	if kill > 0 {
+		first = min(warn, kill)
+	}
+	step := min(max(min(first, repeat)/10, 5*time.Millisecond), time.Second)
 	tick := time.NewTicker(step)
 	defer tick.Stop()
 	var (
@@ -22,7 +27,7 @@ func (s *session) watch(warn, repeat, kill time.Duration) {
 		turn    uint64
 		started time.Duration
 		next    time.Duration
-		before  = now()
+		before  = clock.Now()
 	)
 	for {
 		select {
@@ -30,17 +35,17 @@ func (s *session) watch(warn, repeat, kill time.Duration) {
 			return
 		case <-tick.C:
 		}
-		t := now()
+		t := clock.Now()
 		current, status := s.turn.Load(), s.region.Status()
 		status.Heartbeat = 0
 		if current>>1 != turn {
 			turn = current >> 1
-			started, handler, next = t, status, warn
+			started, handler, next = t, status, first
 			s.turnSeen.Store(&turnStart{turn, t})
 		}
 		switch {
 		case status != handler:
-			started, handler, next = t, status, warn
+			started, handler, next = t, status, first
 		case current&1 == 0:
 			started += t - before
 		}
@@ -68,5 +73,5 @@ func (s *session) busyFor() time.Duration {
 	if turn == 0 || seen == nil || seen.turn != turn {
 		return 0
 	}
-	return now() - seen.at
+	return clock.Now() - seen.at
 }

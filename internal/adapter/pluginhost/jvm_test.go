@@ -17,6 +17,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/platform/clock"
 )
 
 func (j *jvm) healthy() {
@@ -61,10 +62,11 @@ func TestStackOverflowLeavesTheChannelIntact(t *testing.T) {
 	for _, c := range []struct {
 		stack  string
 		rounds int
-	}{{"1048576", 300}, {"16777216", 5}} {
+		flags  []string
+	}{{"1048576", 300, nil}, {"16777216", 5, nil}, {"1048576", 20, []string{"-XX:FreqInlineSize=2000"}}} {
 		core := &core{}
 		j, o := peerOptions(t, core)
-		j.boot.Flags = append(j.boot.Flags, "-Dpeer.stack="+c.stack)
+		j.boot.Flags = append(append(j.boot.Flags, "-Dpeer.stack="+c.stack), c.flags...)
 		j.Host = New(o)
 		if err := j.Load(t.Context(), j.boot); err != nil {
 			t.Fatal(err)
@@ -77,7 +79,7 @@ func TestStackOverflowLeavesTheChannelIntact(t *testing.T) {
 			}
 			j.healthy()
 		}
-		t.Logf("%d overflows of a stack of %s bytes, %d ops", c.rounds, c.stack, core.gets.Load()+core.sets.Load())
+		t.Logf("%d overflows of a stack of %s bytes, %d ops %s", c.rounds, c.stack, core.gets.Load()+core.sets.Load(), c.flags)
 		j.stop()
 	}
 }
@@ -237,8 +239,9 @@ func TestSectionCopiesAreNeverStale(t *testing.T) {
 
 func TestHangingHandlerIsReportedAndEnded(t *testing.T) {
 	j := startJVM(t, &core{}, func(o *Options) {
-		o.HangWarn, o.HangRepeat, o.HangKill = 200*time.Millisecond, 200*time.Millisecond, 900*time.Millisecond
+		o.HangWarn, o.HangRepeat, o.HangKill = 200*time.Millisecond, time.Second, 3*time.Second
 	})
+	j.Fire(&event.PlayerCommandPreprocess{Line: "loads the classes"})
 	if err := j.Enable(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +262,7 @@ func TestHangingHandlerIsReportedAndEnded(t *testing.T) {
 	if where := <-seen; where != "Beta in PlayerCommandPreprocess" {
 		t.Fatalf("%q", where)
 	}
-	if !e.Cancelled || took < 800*time.Millisecond || took > 5*time.Second || !errors.Is(j.Err(), ErrLost) {
+	if !e.Cancelled || took < 2900*time.Millisecond || took > 15*time.Second || !errors.Is(j.Err(), ErrLost) {
 		t.Fatal(e.Cancelled, took, j.Err())
 	}
 	if !j.eventually("a plugin blocks the server") || !j.eventually("thread dump") || !j.eventually("gopher.peer.Peer.hang") || !j.eventually("no progress") {
@@ -397,6 +400,39 @@ func TestDisableWithDeadline(t *testing.T) {
 	}
 	if j.Health().Running || j.Wants(1) {
 		t.Fatal("still running")
+	}
+}
+
+// TestKillWhileAHandlerRuns ends the host from another goroutine, as a watchdog or a second Ctrl+C does.
+func TestKillWhileAHandlerRuns(t *testing.T) {
+	j := startJVM(t, &core{})
+	time.AfterFunc(100*time.Millisecond, j.Kill)
+	e := &event.PlayerCommandPreprocess{Line: "hang spin"}
+	j.Fire(e)
+	if !e.Cancelled || j.Alive() || !strings.Contains(j.Err().Error(), "killed on request") {
+		t.Fatal(e.Cancelled, j.Alive(), j.Err())
+	}
+	child := j.current.Load().child
+	select {
+	case <-child.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("the JVM still runs")
+	}
+	if err := j.Close(t.Context()); err != nil || !j.Alive() || j.Wants(1) {
+		t.Fatal(err)
+	}
+}
+
+func TestCloseWithoutDisabling(t *testing.T) {
+	j := startJVM(t, &core{})
+	child := j.current.Load().child
+	for range 2 {
+		if err := j.Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if e := child.Exit(); e.Killed || e.Code != 0 || j.out.contains("disabled") || j.log.String() != "" {
+		t.Fatal(e, j.out, j.log)
 	}
 }
 
@@ -539,7 +575,7 @@ func TestTorture(t *testing.T) {
 		for range r.IntN(40) {
 			switch r.IntN(4) {
 			case 0:
-				for t := now(); now()-t < time.Duration(r.IntN(300))*time.Microsecond; {
+				for t := clock.Now(); clock.Now()-t < time.Duration(r.IntN(300))*time.Microsecond; {
 				}
 			default:
 				e := &event.BlockBreak{XP: int32(events)}

@@ -26,7 +26,7 @@ type async struct {
 	args    msg.Reader
 	res     msg.Writer
 	release func()
-	parts   []byte
+	parts   message
 
 	requests sync.Pool
 
@@ -94,23 +94,18 @@ func (a *async) pump() {
 }
 
 func (a *async) receive(rec ring.Record) error {
-	if rec.Flags&ring.More == 0 && len(a.parts) == 0 {
+	if a.parts.whole(rec) {
 		return a.handle(rec, a.release)
 	}
-	if len(a.parts)+len(rec.Payload) > maxMessage {
-		return a.s.lose(violation("message exceeds %d bytes", maxMessage))
-	}
-	a.parts = append(a.parts, rec.Payload...)
+	done, err := a.parts.add(rec)
 	a.free()
-	if rec.Flags&ring.More != 0 {
+	if err != nil {
+		return a.s.lose(violation("%w", err))
+	}
+	if !done {
 		return nil
 	}
-	rec.Payload = a.parts
-	err := a.handle(rec, nil)
-	if a.parts = a.parts[:0]; cap(a.parts) > keepScratch {
-		a.parts = nil
-	}
-	return err
+	return a.handle(ring.Record{Header: a.parts.head, Payload: a.parts.body}, nil)
 }
 
 func (a *async) handle(rec ring.Record, release func()) error {

@@ -41,6 +41,7 @@ type noTransport struct{}
 func (noTransport) Begin() *msg.Writer { return &msg.Writer{} }
 
 func (noTransport) Call(uint16) (*msg.Reader, error) { return nil, ErrLost }
+func (noTransport) End(*msg.Reader) error            { return ErrLost }
 func (noTransport) Note(uint16) error                { return ErrLost }
 
 func (h *Host) start(ctx context.Context, b port.Boot) (s *session, err error) {
@@ -116,7 +117,9 @@ func (h *Host) start(ctx context.Context, b port.Boot) (s *session, err error) {
 
 func (h *Host) arguments(b port.Boot) []string {
 	args := append([]string{}, b.Flags...)
-	args = append(args, "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8")
+	args = append(args, "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
+		// Inlined, the stack check would guard its caller too late. Tuning flags of operators can cause that.
+		"-XX:CompileCommand=quiet", "-XX:CompileCommand=dontinline,gopher/gen/Stack.check")
 	if needsBase64Workaround(javaVersion(h.o.Java)) {
 		args = append(args, "-XX:-UseBASE64Intrinsics")
 		h.o.Log.Warn("this Java has a security hole in its Base64 decoder (CVE-2026-114938), please update it", "java", h.o.Java)
