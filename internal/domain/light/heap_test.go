@@ -73,6 +73,7 @@ const (
 	carpet
 	snow
 	lamp
+	ember
 	kinds
 )
 
@@ -103,6 +104,7 @@ func testData() *registry.Data {
 			carpet:    {Flags: registry.Occludes, Occlusion: 5},
 			snow:      {Flags: shaped, Occlusion: 6},
 			lamp:      {Flags: registry.Solid | shaped, Occlusion: 2, Light: 9},
+			ember:     {Flags: registry.Solid | registry.Occludes, Occlusion: 1, Dampening: 15, Light: 3},
 		},
 	}
 }

@@ -218,6 +218,56 @@ func TestStaleBorders(t *testing.T) {
 	}
 }
 
+// TestStaleNeighboursLoadedTogether loads two chunks at once after a torch at their border became a weaker light unnoticed by one of them.
+func TestStaleNeighboursLoadedTogether(t *testing.T) {
+	f := newFixture(t, testData(), 0, 1, true)
+	k, g := NewWorker(f.rules), new(Islands)
+	a, b, at := geom.ChunkPos{}, geom.ChunkPos{X: 1}, geom.BlockPos{X: 15, Y: 8, Z: 8}
+	var rock [world.Volume]uint16
+	for i := range rock {
+		rock[i] = stone
+	}
+	for _, p := range []geom.ChunkPos{a, b} {
+		c := f.world.Dim.NewColumn(p)
+		must(t, c.Fill(1, &rock))
+		must(t, f.world.Add(c))
+	}
+	unload := func(p geom.ChunkPos) *world.Column {
+		settle(k, g, f.world)
+		saved := copyColumn(t, f.world.Dim, f.world.Column(p), true)
+		f.world.Remove(p)
+		return saved
+	}
+	for x := range int32(8) {
+		f.world.Set(geom.BlockPos{X: at.X + x, Y: at.Y, Z: at.Z}, air)
+	}
+	f.world.Set(at, torch)
+	savedB := unload(b)
+	f.world.Set(at, ember)
+	savedA := unload(a)
+	must(t, f.world.Add(savedA))
+	must(t, f.world.Add(savedB))
+	settle(k, g, f.world)
+	newOracle(f.data, f.world).check(t, "both loaded")
+}
+
+// TestShapesAtSectionBorders covers the lowest layer of a section above one without blocks, and the lowest layer of the world.
+func TestShapesAtSectionBorders(t *testing.T) {
+	for _, y := range []int32{0, 32} {
+		f := newFixture(t, testData(), 0, 3, true)
+		k := NewWorker(f.rules)
+		c := f.world.Dim.NewColumn(geom.ChunkPos{})
+		for x := range int32(16) {
+			for z := range int32(16) {
+				c.Set(x, y, z, []registry.State{slabLow, slabHigh, stairs, air}[(x>>2+z>>2)&3])
+			}
+		}
+		k.Fill(c)
+		must(t, f.world.Add(c))
+		newOracle(f.data, f.world).check(t, fmt.Sprint("shapes at y ", y))
+	}
+}
+
 func TestLoadingDoesNotChangeChunks(t *testing.T) {
 	f := newFixture(t, testData(), 0, 4, true)
 	k, r := NewWorker(f.rules), seeded(14, 14)

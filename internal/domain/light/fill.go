@@ -69,12 +69,24 @@ func (k *Worker) findFloor(c *world.Column) {
 		k.floor[j] = -1
 		k.above[j] = 0
 	}
-	for i := len(c.Sec) - 2; i > 0 && left > 0; i-- {
+	mixed := false // the section above was not clear throughout
+	for i := len(c.Sec) - 2; i >= 0 && left > 0; i-- {
 		b := c.Blocks(i)
 		if r := k.rules.states[b.Single]; b.Bits == 0 && r.isClear() && r.shape() == 0 {
+			if !mixed {
+				continue
+			}
+			mixed = false
+			for j, above := range k.above {
+				if k.floor[j] < 0 && above.shape() != 0 && k.rules.blocked(above, r, geom.Down) {
+					k.floor[j] = int32(i+1) << 4
+					left--
+				}
+			}
 			k.above = [256]rule{}
 			continue
 		}
+		mixed = true
 		b.Unpack(k.cells[:])
 		for y := int32(15); y >= 0; y-- {
 			for j, v := range k.cells[y<<8 : y<<8+256] {
@@ -92,9 +104,7 @@ func (k *Worker) findFloor(c *world.Column) {
 		}
 	}
 	for j, f := range k.floor {
-		if f < 0 {
-			k.floor[j] = 0
-		}
+		k.floor[j] = max(f, 0)
 	}
 }
 

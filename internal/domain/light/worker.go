@@ -176,7 +176,7 @@ func (k *Worker) runFade() {
 					continue
 				}
 				k.set(s, i, 0)
-				k.fade[have] = append(k.fade[have], n|allFaces&^toward(f^1))
+				k.fade[have] = append(k.fade[have], n|allFaces)
 				if s.glows {
 					if own := k.rule(s, i).emission(); own > 0 {
 						k.spread[own] = append(k.spread[own], n|allFaces|emits|shaped)
