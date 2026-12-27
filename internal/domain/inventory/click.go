@@ -1,0 +1,396 @@
+package inventory
+
+import (
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/domain/item"
+)
+
+// Mode is a way to click. The numbers are those of the protocol.
+type Mode uint8
+
+const (
+	Pickup Mode = iota
+	QuickMove
+	Swap
+	Clone
+	Throw
+	Drag
+	PickupAll
+)
+
+const (
+	Outside       = -999
+	offhandButton = 40
+)
+
+// Click is what a player did with the mouse or keyboard in a menu.
+type Click struct {
+	Slot, Button int
+	Mode         Mode
+	Creative     bool
+}
+
+// Range is a part of a menu that items are moved to, from First to Last-1.
+type Range struct {
+	First, Last int
+	Backwards   bool
+}
+
+// Menu is what a player sees in one window. Only the tick goroutine may use it.
+type Menu struct {
+	Items   *item.Catalog
+	Slots   []Slot
+	Carried item.Stack
+	Player  *Inventory
+	// Route names the places a shift-click on a slot moves its item to. The first range that takes something is used.
+	Route func(slot int, s item.Stack) []Range
+	// Drop receives items that leave the menu into the world.
+	Drop func(item.Stack)
+
+	drag drag
+}
+
+type drag struct {
+	phase, kind int
+	slots       []int
+}
+
+const (
+	dragIdle = iota
+	dragging
+)
+
+const (
+	dragSplit = iota
+	dragOneEach
+	dragClone
+)
+
+func (d *drag) reset() { d.phase, d.slots = dragIdle, d.slots[:0] }
+
+// Click does what the game does for a click. Nonsense from a client changes nothing.
+func (m *Menu) Click(c Click) {
+	if c.Slot != Outside && c.Slot != -1 && (c.Slot < 0 || c.Slot >= len(m.Slots)) {
+		return
+	}
+	if c.Mode == Drag {
+		m.dragged(c)
+		return
+	}
+	if m.drag.phase != dragIdle {
+		m.drag.reset()
+		return
+	}
+	switch c.Mode {
+	case Pickup, QuickMove:
+		if c.Button != 0 && c.Button != 1 {
+			return
+		}
+		if c.Slot == Outside {
+			n := m.Carried.Count
+			if c.Button == 1 {
+				n = 1
+			}
+			m.drop(m.Carried.Split(n))
+			return
+		}
+		if c.Slot < 0 {
+			return
+		}
+		if c.Mode == QuickMove {
+			m.quickMove(c.Slot)
+		} else {
+			m.pickup(&m.Slots[c.Slot], c.Button == 1)
+		}
+	case Swap:
+		if c.Slot >= 0 && (c.Button >= 0 && c.Button < HotbarSize || c.Button == offhandButton) {
+			m.swap(&m.Slots[c.Slot], c.Button)
+		}
+	case Clone:
+		if c.Slot < 0 || !c.Creative || !m.Carried.Empty() {
+			return
+		}
+		if s := m.Slots[c.Slot].Get(); !s.Empty() {
+			m.Carried = s.WithCount(m.Items.StackSize(s))
+		}
+	case Throw:
+		if c.Slot >= 0 && m.Carried.Empty() {
+			m.throw(&m.Slots[c.Slot], c.Button == 1)
+		}
+	case PickupAll:
+		if c.Slot >= 0 {
+			m.pickupAll(&m.Slots[c.Slot], c.Button == 0)
+		}
+	}
+}
+
+func (m *Menu) drop(s item.Stack) {
+	if !s.Empty() && m.Drop != nil {
+		m.Drop(s)
+	}
+}
+
+// give returns an item to the player, or to the ground when there is no room.
+func (m *Menu) give(s item.Stack) { m.drop(m.Player.Give(s, -1)) }
+
+// carry puts an item on the cursor. Taking an output may have changed the cursor, so it can be in use.
+func (m *Menu) carry(s item.Stack) {
+	switch {
+	case s.Empty():
+	case m.Carried.Empty():
+		m.Carried = s
+	case item.Same(m.Carried, s):
+		n := min(m.Items.StackSize(s)-m.Carried.Count, s.Count)
+		if n > 0 {
+			m.Carried.Count += n
+			s = s.WithCount(s.Count - n)
+		}
+		m.give(s)
+	default:
+		m.give(s)
+	}
+}
+
+func (m *Menu) pickup(s *Slot, right bool) {
+	if m.clickBundle(s, right) {
+		return
+	}
+	have := s.Get()
+	switch {
+	case have.Empty():
+		m.place(s, right)
+	case !s.open():
+	case m.Carried.Empty():
+		n := have.Count
+		if right {
+			n = (n + 1) / 2
+		}
+		m.carry(s.take(n))
+	case s.accepts(m.Carried):
+		if item.Same(have, m.Carried) {
+			m.place(s, right)
+		} else if m.Carried.Count <= s.size(m.Carried) {
+			got := s.take(have.Count)
+			rest := s.put(m.Carried)
+			m.Carried = got
+			m.give(rest)
+		}
+	case item.Same(have, m.Carried):
+		if have.Count <= m.Items.StackSize(have)-m.Carried.Count {
+			m.carry(s.take(have.Count))
+		}
+	}
+}
+
+// place moves the carried items, or one of them, into a slot.
+func (m *Menu) place(s *Slot, one bool) {
+	moving := m.Carried
+	if one {
+		moving = moving.WithCount(min(moving.Count, 1))
+	}
+	rest := s.put(moving)
+	m.Carried = m.Carried.WithCount(m.Carried.Count - moving.Count + rest.Count)
+}
+
+func (m *Menu) quickMove(at int) {
+	s := &m.Slots[at]
+	first := s.Get()
+	for !first.Empty() && s.open() {
+		have := s.Get()
+		if have.Empty() || have.Item != first.Item || !m.move(s, at, have) {
+			return
+		}
+	}
+}
+
+// move sends the content of a slot along its route and reports whether something moved.
+func (m *Menu) move(s *Slot, at int, have item.Stack) bool {
+	if m.Route == nil {
+		return false
+	}
+	ranges := m.Route(at, have)
+	if s.Output != nil {
+		for _, r := range ranges {
+			if m.fits(have, r) {
+				got := s.take(have.Count)
+				m.drop(m.insert(got, r))
+				return !got.Empty()
+			}
+		}
+		return false
+	}
+	for _, r := range ranges {
+		if !m.fits(have, r) {
+			continue
+		}
+		got := s.Inv.Take(s.Index, have.Count)
+		rest := m.insert(got, r)
+		if s.Taken != nil && rest.Count < got.Count {
+			s.Taken(got.WithCount(got.Count - rest.Count))
+		}
+		m.give(s.Inv.put(s.Index, rest, rest.Count+s.Get().Count))
+		// Two slots can show the same place, and then the item may be back where it was.
+		return s.Get().Count < have.Count
+	}
+	return false
+}
+
+// each calls f for the slots of r until it returns false.
+func (m *Menu) each(r Range, f func(*Slot) bool) {
+	for i := range r.Last - r.First {
+		at := r.First + i
+		if r.Backwards {
+			at = r.Last - 1 - i
+		}
+		if !f(&m.Slots[at]) {
+			return
+		}
+	}
+}
+
+func (m *Menu) fits(s item.Stack, r Range) bool {
+	fits := false
+	m.each(r, func(to *Slot) bool {
+		have := to.Get()
+		fits = to.accepts(s) && (have.Empty() || item.Same(have, s) && have.Count < to.size(s))
+		return !fits
+	})
+	return fits
+}
+
+// insert puts s on top of the same item, then into the first empty slot, and returns the rest.
+func (m *Menu) insert(s item.Stack, r Range) item.Stack {
+	if m.Items.StackSize(s) > 1 {
+		m.each(r, func(to *Slot) bool {
+			if !to.Get().Empty() {
+				s = to.put(s)
+			}
+			return !s.Empty()
+		})
+	}
+	m.each(r, func(to *Slot) bool {
+		if to.Get().Empty() {
+			s = to.put(s)
+		}
+		return !s.Empty()
+	})
+	return s
+}
+
+func (m *Menu) swap(s *Slot, button int) {
+	have, hot := s.Get(), m.Player.Get(button)
+	switch {
+	case have.Empty() && hot.Empty():
+	case hot.Empty():
+		m.give(m.Player.put(button, s.take(have.Count), have.Count))
+	case !s.accepts(hot) || !have.Empty() && !s.open():
+	case have.Empty():
+		m.give(s.put(m.Player.Take(button, s.size(hot))))
+	default:
+		got := s.take(have.Count)
+		rest := s.put(m.Player.Take(button, hot.Count))
+		m.give(m.Player.put(button, rest, rest.Count))
+		m.give(m.Player.put(button, got, got.Count))
+	}
+}
+
+func (m *Menu) throw(s *Slot, all bool) {
+	first := s.Get()
+	for {
+		n := int32(1)
+		if all {
+			n = s.Get().Count
+		}
+		got := s.take(n)
+		m.drop(got)
+		if !all || got.Empty() || s.Get().Item != first.Item {
+			return
+		}
+	}
+}
+
+func (m *Menu) pickupAll(s *Slot, forwards bool) {
+	if m.Carried.Empty() || !s.Get().Empty() && s.open() {
+		return
+	}
+	all := Range{0, len(m.Slots), !forwards}
+	for _, fullStacks := range [...]bool{false, true} {
+		m.each(all, func(from *Slot) bool {
+			size := m.Items.StackSize(m.Carried)
+			have := from.Get()
+			if from.Output == nil && item.Same(have, m.Carried) && (fullStacks || have.Count != size) {
+				m.carry(from.takeUpTo(size - m.Carried.Count))
+			}
+			return m.Carried.Count < size
+		})
+	}
+}
+
+func (m *Menu) dragged(c Click) {
+	const start, add, end = 0, 1, 2
+	step, kind := c.Button&3, c.Button>>2&3
+	d := &m.drag
+	switch {
+	case m.Carried.Empty():
+		d.reset()
+	case step == start && d.phase == dragIdle && (kind == dragSplit || kind == dragOneEach || kind == dragClone && c.Creative):
+		d.phase, d.kind = dragging, kind
+	case step == add && d.phase == dragging:
+		if c.Slot >= 0 && m.dragFits(c.Slot, len(d.slots)+1) && !slices.Contains(d.slots, c.Slot) {
+			d.slots = append(d.slots, c.Slot)
+		}
+	case step == end && d.phase == dragging:
+		if len(d.slots) == 1 {
+			at := d.slots[0]
+			d.reset()
+			m.Click(Click{Slot: at, Button: d.kind, Creative: c.Creative})
+			return
+		}
+		m.spread()
+		d.reset()
+	default:
+		d.reset()
+	}
+}
+
+func (m *Menu) dragFits(at, slots int) bool {
+	s := &m.Slots[at]
+	have := s.Get()
+	return s.accepts(m.Carried) && (have.Empty() || item.Same(have, m.Carried) && have.Count <= m.Items.StackSize(have)) &&
+		(m.drag.kind == dragClone || int(m.Carried.Count) >= slots)
+}
+
+// spread gives every slot of a drag its share.
+func (m *Menu) spread() {
+	d := &m.drag
+	if len(d.slots) == 0 {
+		return
+	}
+	source, left := m.Carried, m.Carried.Count
+	share := int32(1)
+	switch d.kind {
+	case dragSplit:
+		share = source.Count / int32(len(d.slots))
+	case dragClone:
+		share = m.Items.StackSize(source)
+	}
+	for _, at := range d.slots {
+		if !m.dragFits(at, len(d.slots)) {
+			continue
+		}
+		n := share
+		if d.kind != dragClone {
+			n = min(n, left)
+		}
+		rest := m.Slots[at].put(source.WithCount(n))
+		left -= n - rest.Count
+	}
+	m.Carried = source.WithCount(left)
+}
+
+// DragSlots returns the slots of the drag that is going on.
+func (m *Menu) DragSlots() []int { return m.drag.slots }
+
+// Reset forgets an unfinished drag.
+func (m *Menu) Reset() { m.drag.reset() }

@@ -1,0 +1,140 @@
+// Package inventory holds rows of item slots and the rules by which clicks move items between them.
+//
+// Items are moved as values: whatever takes a stack out of a slot returns it, and whatever puts one in returns the rest.
+// No stack is ever in two places, whatever a client sends.
+package inventory
+
+import (
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/domain/item"
+)
+
+// Slots of a player inventory.
+const (
+	HotbarSize = 9
+	MainSize   = 36 // with the hotbar
+	Feet       = 36
+	Legs       = 37
+	Chest      = 38
+	Head       = 39
+	Offhand    = 40
+	PlayerSize = 41
+)
+
+// Inventory is a row of slots. Only the tick goroutine may use it.
+type Inventory struct {
+	items   *item.Catalog
+	slots   []item.Stack
+	limit   int32
+	rev     uint64
+	watcher func(slot int)
+}
+
+func New(c *item.Catalog, size int) *Inventory {
+	return &Inventory{items: c, slots: make([]item.Stack, size)}
+}
+
+func (v *Inventory) Len() int { return len(v.slots) }
+
+// Rev grows with every change.
+func (v *Inventory) Rev() uint64 { return v.rev }
+
+// Watch sets the function that is told about every changed slot.
+func (v *Inventory) Watch(f func(slot int)) { v.watcher = f }
+
+// Limit caps every stack below what its item allows. 0 removes the cap.
+func (v *Inventory) Limit(n int32) { v.limit = n }
+
+// Size returns how many items like s fit into one slot.
+func (v *Inventory) Size(s item.Stack) int32 {
+	n := v.items.StackSize(s)
+	if v.limit > 0 {
+		n = min(n, v.limit)
+	}
+	return n
+}
+
+func (v *Inventory) Get(i int) item.Stack {
+	if i < 0 || i >= len(v.slots) {
+		return item.Stack{}
+	}
+	return v.slots[i]
+}
+
+// All returns a copy of the content.
+func (v *Inventory) All() []item.Stack { return slices.Clone(v.slots) }
+
+// Set replaces the content of a slot. What was there is gone.
+func (v *Inventory) Set(i int, s item.Stack) {
+	if i < 0 || i >= len(v.slots) {
+		return
+	}
+	if s.Empty() {
+		s = item.Stack{}
+	}
+	v.slots[i] = s
+	v.rev++
+	if v.watcher != nil {
+		v.watcher(i)
+	}
+}
+
+// Take removes up to n items from a slot and returns them.
+func (v *Inventory) Take(i int, n int32) item.Stack {
+	s := v.Get(i)
+	taken := s.Split(n)
+	if !taken.Empty() {
+		v.Set(i, s)
+	}
+	return taken
+}
+
+// Clear empties the inventory and returns what was in it.
+func (v *Inventory) Clear() []item.Stack {
+	var out []item.Stack
+	for i := range v.slots {
+		if s := v.Take(i, v.slots[i].Count); !s.Empty() {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// Put adds s to a slot that is empty or holds the same item, and returns what did not fit.
+func (v *Inventory) Put(i int, s item.Stack) item.Stack { return v.put(i, s, v.Size(s)) }
+
+func (v *Inventory) put(i int, s item.Stack, size int32) item.Stack {
+	have := v.Get(i)
+	if s.Empty() || i < 0 || i >= len(v.slots) || !have.Empty() && !item.Same(have, s) {
+		return s
+	}
+	n := min(size-have.Count, s.Count)
+	if n <= 0 {
+		return s
+	}
+	v.Set(i, s.WithCount(have.Count+n))
+	return s.WithCount(s.Count - n)
+}
+
+// Add puts s into the slots from first to last-1, on top of the same item before empty ones, and returns the rest.
+func (v *Inventory) Add(s item.Stack, first, last int) item.Stack {
+	for _, empty := range [...]bool{false, true} {
+		for i := first; i < last && !s.Empty(); i++ {
+			if v.Get(i).Empty() == empty {
+				s = v.Put(i, s)
+			}
+		}
+	}
+	return s
+}
+
+// Give adds s to a player inventory in the order players expect, and returns the rest. held is the selected hotbar slot.
+func (v *Inventory) Give(s item.Stack, held int) item.Stack {
+	for _, i := range [...]int{held, Offhand} {
+		if !v.Get(i).Empty() {
+			s = v.Put(i, s)
+		}
+	}
+	return v.Add(s, 0, MainSize)
+}
