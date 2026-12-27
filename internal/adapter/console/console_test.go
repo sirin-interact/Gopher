@@ -147,6 +147,21 @@ func TestCloseDoesNotWaitForAPanel(t *testing.T) {
 	}
 }
 
+func TestCloseRestoresATerminalThatTakesNoOutput(t *testing.T) {
+	out := blocked{make(chan struct{})}
+	defer close(out.released)
+	c := newConsole(out, nil)
+	c.columns = func() int { return usualColumns }
+	c.editor = &editor{}
+	restored := false
+	c.restore = append(c.restore, func() { restored = true })
+	go func() { _, _ = c.Write([]byte("line\n")) }()
+	time.Sleep(20 * time.Millisecond)
+	if err := c.Close(); err == nil || !restored {
+		t.Errorf("got %v, restored: %v", err, restored)
+	}
+}
+
 func TestTheEndOfTheFileIsAKeyInATerminal(t *testing.T) {
 	c := newConsole(io.Discard, nil)
 	in := &chunks{parts: []string{"one\n", "", "two\n"}}

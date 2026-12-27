@@ -139,6 +139,11 @@ func (c *Console) Close() error {
 	var err error
 	c.once.Do(func() {
 		close(c.closed)
+		defer func() {
+			for _, restore := range slices.Backward(c.restore) {
+				restore()
+			}
+		}()
 		// Selected text in a Windows console stops everybody who writes to it.
 		for deadline := time.Now().Add(closeTimeout); !c.mu.TryLock(); time.Sleep(time.Millisecond) {
 			if time.Now().After(deadline) {
@@ -150,9 +155,6 @@ func (c *Console) Close() error {
 		if c.editor != nil {
 			_, err = io.WriteString(c.out, eraseLine)
 			c.editor = nil
-		}
-		for _, restore := range slices.Backward(c.restore) {
-			restore()
 		}
 	})
 	return err
