@@ -1,0 +1,87 @@
+package gopher.link;
+
+import gopher.gen.Layout;
+import java.io.IOException;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+import java.lang.invoke.VarHandle;
+import java.nio.ByteOrder;
+import java.nio.channels.FileChannel;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+
+/** The memory shared with the core. It stays mapped for the life of the process. */
+public final class Region {
+    static final ValueLayout.OfInt INT = ValueLayout.JAVA_INT.withOrder(ByteOrder.LITTLE_ENDIAN);
+    static final ValueLayout.OfLong LONG = ValueLayout.JAVA_LONG.withOrder(ByteOrder.LITTLE_ENDIAN);
+    static final VarHandle INTS = INT.varHandle();
+    static final VarHandle LONGS = LONG.varHandle();
+
+    final MemorySegment memory;
+
+    private Region(MemorySegment memory) {
+        this.memory = memory;
+    }
+
+    static Region map(Path file) throws IOException {
+        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ, StandardOpenOption.WRITE)) {
+            return of(channel.map(FileChannel.MapMode.READ_WRITE, 0, channel.size(), Arena.global()));
+        }
+    }
+
+    static Region of(MemorySegment memory) {
+        if ((long) LONGS.getVolatile(memory, (long) Layout.OFF_MAGIC) != Layout.MAGIC
+                || memory.get(INT, Layout.OFF_VERSION) != Layout.VERSION) {
+            throw new IllegalStateException("the shared memory is not a bridge region of version " + Layout.VERSION);
+        }
+        if (memory.get(LONG, Layout.OFF_SCHEMA) != Layout.SCHEMA) {
+            throw new IllegalStateException("core and plugin host were built for different versions of the bridge");
+        }
+        return new Region(memory);
+    }
+
+    Ring ring(int channel, boolean up) {
+        long entry = Layout.OFF_TABLE + (long) channel * Layout.TABLE_STRIDE;
+        long control = memory.get(INT, entry + Layout.TABLE_CONTROL) + (up ? Layout.CONTROL_STRIDE : 0);
+        long data = memory.get(LONG, entry + (up ? Layout.TABLE_UP : Layout.TABLE_DOWN));
+        int log2 = memory.get(ValueLayout.JAVA_BYTE, entry + (up ? Layout.TABLE_UP_LOG2 : Layout.TABLE_DOWN_LOG2));
+        return new Ring(memory, control, data, 1L << log2);
+    }
+
+    int fragmentSize(int channel) {
+        return memory.get(INT, Layout.OFF_TABLE + (long) channel * Layout.TABLE_STRIDE + Layout.TABLE_FRAGMENT);
+    }
+
+    long spinNanos() {
+        return memory.get(INT, Layout.OFF_SPIN);
+    }
+
+    /** Tells the core whether anybody listens to an event. Any thread. */
+    public void wanted(int event, boolean wanted) {
+        long word = Layout.OFF_WANTED + (event >> 5) * 4L;
+        int bit = 1 << (event & 31);
+        if (wanted) {
+            INTS.getAndBitwiseOr(memory, word, bit);
+        } else {
+            INTS.getAndBitwiseAnd(memory, word, ~bit);
+        }
+    }
+
+    /** Counter of changes to a section. It goes up with every block that changes there. */
+    public int sectionRevision(int world, int x, int y, int z) {
+        return (int) INTS.getVolatile(memory, Layout.section(world, x, y, z));
+    }
+
+    /** What the server thread is doing, for the watchdog of the core. The plugin is an index or -1. */
+    void busyWith(int plugin, int what, long since, int depth) {
+        INTS.setOpaque(memory, (long) Layout.OFF_PLUGIN, plugin + 1);
+        INTS.setOpaque(memory, (long) Layout.OFF_EVENT, what);
+        INTS.setOpaque(memory, (long) Layout.OFF_DEPTH, depth);
+        LONGS.setOpaque(memory, (long) Layout.OFF_SINCE, since);
+    }
+
+    void heartbeat(long tick) {
+        LONGS.setOpaque(memory, (long) Layout.OFF_HEARTBEAT, tick);
+    }
+}

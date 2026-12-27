@@ -1,0 +1,117 @@
+package gopher.command;
+
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.context.StringRange;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.suggestion.Suggestion;
+import com.mojang.brigadier.suggestion.Suggestions;
+import com.mojang.brigadier.tree.CommandNode;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
+import io.papermc.paper.plugin.configuration.PluginMeta;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandException;
+import org.bukkit.command.CommandSender;
+import org.bukkit.command.PluginIdentifiableCommand;
+import org.bukkit.plugin.Plugin;
+
+/** Shows one root node of the Brigadier tree in the Bukkit command map. */
+final class BrigadierCommand extends Command implements PluginIdentifiableCommand {
+    private static final int SHOWN_CONTEXT = 10;
+    private static final long LONGEST_WAIT_MILLIS = 100;
+    private static final Suggestions NO_SUGGESTIONS = new Suggestions(StringRange.at(0), List.of());
+
+    private final CommandDispatcher<CommandSourceStack> dispatcher;
+    private final CommandNode<CommandSourceStack> node;
+    private final PluginMeta owner;
+
+    BrigadierCommand(CommandDispatcher<CommandSourceStack> dispatcher, CommandNode<CommandSourceStack> node,
+            PluginMeta owner, String description) {
+        super(node.getName());
+        this.dispatcher = dispatcher;
+        this.node = node;
+        this.owner = owner;
+        setDescription(description == null ? "" : description);
+        setUsage("/" + node.getName());
+    }
+
+    CommandNode<CommandSourceStack> node() {
+        return node;
+    }
+
+    @Override
+    public Plugin getPlugin() {
+        return owner == null ? null : Bukkit.getPluginManager().getPlugin(owner.getName());
+    }
+
+    @Override
+    public boolean testPermissionSilent(CommandSender sender) {
+        return node.canUse(CommandSource.of(sender));
+    }
+
+    @Override
+    public boolean execute(CommandSender sender, String label, String[] arguments) {
+        return execute(sender, arguments.length == 0 ? label : label + ' ' + String.join(" ", arguments));
+    }
+
+    /** Runs the line as it was typed: argument arrays have lost trailing spaces. */
+    boolean execute(CommandSender sender, String line) {
+        String input = getName() + line.substring(endOfLabel(line));
+        try {
+            dispatcher.execute(input, CommandSource.of(sender));
+        } catch (CommandSyntaxException e) {
+            sender.sendMessage(TextMessage.toComponent(e.getRawMessage()).colorIfAbsent(NamedTextColor.RED));
+            if (e.getInput() != null && e.getCursor() >= 0) {
+                sender.sendMessage(position(e.getInput(), e.getCursor()));
+            }
+        } catch (RuntimeException | Error e) {
+            throw new CommandException("Unhandled exception executing command '" + getName() + "'", e);
+        }
+        return true;
+    }
+
+    private static int endOfLabel(String line) {
+        int space = line.indexOf(' ');
+        return space < 0 ? line.length() : space;
+    }
+
+    private static Component position(String input, int cursor) {
+        int end = Math.min(cursor, input.length());
+        int start = Math.max(0, end - SHOWN_CONTEXT);
+        Component text = Component.text((start > 0 ? "..." : "") + input.substring(start, end));
+        if (end < input.length()) {
+            text = text.append(Component.text(input.substring(end), NamedTextColor.RED, TextDecoration.UNDERLINED));
+        }
+        return Component.empty().color(NamedTextColor.GRAY).clickEvent(ClickEvent.suggestCommand("/" + input))
+                .append(text)
+                .append(Component.translatable("command.context.here", NamedTextColor.RED, TextDecoration.ITALIC));
+    }
+
+    @Override
+    public List<String> tabComplete(CommandSender sender, String label, String[] arguments) {
+        return suggestions(sender, label + ' ' + String.join(" ", arguments));
+    }
+
+    @Override
+    public List<String> tabComplete(CommandSender sender, String label, String[] arguments, Location target) {
+        return tabComplete(sender, label, arguments);
+    }
+
+    /**
+     * The wait must have an end: plugins may complete suggestions in a task for this very thread, and Brigadier never
+     * answers when they fail.
+     */
+    private List<String> suggestions(CommandSender sender, String line) {
+        String input = getName() + line.substring(endOfLabel(line));
+        return dispatcher.getCompletionSuggestions(dispatcher.parse(input, CommandSource.of(sender)))
+                .completeOnTimeout(NO_SUGGESTIONS, LONGEST_WAIT_MILLIS, TimeUnit.MILLISECONDS).join()
+                .getList().stream().map(Suggestion::getText).toList();
+    }
+}

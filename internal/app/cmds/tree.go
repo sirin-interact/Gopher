@@ -1,0 +1,75 @@
+package cmds
+
+import (
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/command"
+)
+
+// Tree returns the commands src may use, in the form clients get them.
+// spaced adds every command a second time with its namespace.
+func (c *Commands) Tree(src command.Source, spaced bool) *out.Commands {
+	x := exporter{src: src, index: map[*command.Node]int32{}}
+	x.nodes = append(x.nodes, out.CommandNode{Redirect: -1})
+	x.addChildren(0, c.root)
+	if spaced {
+		x.addChildren(0, c.spaced)
+	}
+	for i := 1; i < len(x.nodes); i++ {
+		n := x.queue[i-1]
+		x.addChildren(int32(i), n)
+		if n.Redirect == nil {
+			continue
+		}
+		// An alias may have taken the place of the target, then its children are copied.
+		if target, ok := x.index[n.Redirect]; ok {
+			x.nodes[i].Redirect = target
+		} else {
+			x.addChildren(int32(i), n.Redirect)
+		}
+	}
+	return &out.Commands{Nodes: x.nodes}
+}
+
+// Names lists the commands src may use, with their namespace.
+func (c *Commands) Names(src command.Source) []string {
+	var names []string
+	for _, n := range c.spaced.Children {
+		if n.Visible(src) {
+			names = append(names, n.Name)
+		}
+	}
+	return names
+}
+
+type exporter struct {
+	src   command.Source
+	nodes []out.CommandNode // breadth first
+	queue []*command.Node   // the node behind nodes[i+1]
+	index map[*command.Node]int32
+}
+
+func (x *exporter) addChildren(parent int32, n *command.Node) {
+	for _, child := range n.Children {
+		if !child.Visible(x.src) {
+			continue
+		}
+		i := int32(len(x.nodes))
+		x.nodes[parent].Children = append(x.nodes[parent].Children, i)
+		x.nodes = append(x.nodes, export(child))
+		x.queue = append(x.queue, child)
+		x.index[child] = i
+	}
+}
+
+func export(n *command.Node) out.CommandNode {
+	node := out.CommandNode{
+		Kind: 1, Name: n.Name, Executable: n.Exec != nil, Redirect: -1,
+		Restricted: n.Level > command.Everyone, AskServer: n.Hinted(),
+	}
+	if n.Arg != nil {
+		s := n.Arg.Spec()
+		node.Kind = 2
+		node.Parser = out.Parser{Type: s.Type, Min: s.Min, Max: s.Max, Flags: s.Flags, Registry: s.Registry}
+	}
+	return node
+}

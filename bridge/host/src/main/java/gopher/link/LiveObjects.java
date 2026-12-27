@@ -1,0 +1,33 @@
+package gopher.link;
+
+import gopher.boot.HostModule;
+import gopher.gen.Core;
+import gopher.gen.EntityInfo;
+import gopher.gen.Event;
+import gopher.gen.PlayerInfo;
+import gopher.gen.Why;
+import gopher.gen.WorldInfo;
+import org.bukkit.command.CommandSender;
+
+/** The module that knows worlds, entities and players. There is exactly one. */
+public interface LiveObjects extends HostModule {
+    /** Called before anything else. Ops may be used from now on, from any thread. */
+    void connect(Core core, Region region);
+
+    /** The sender behind an id of the core. */
+    CommandSender sender(int id);
+
+    /** Runs the handlers of an event, on the server thread or, for async events, on a thread of its own. */
+    void event(Event event);
+
+    void worldAdded(WorldInfo info);
+
+    void worldRemoved(int world);
+
+    void playerAdded(PlayerInfo info);
+
+    void entityGone(int entity, Why why, EntityInfo last);
+
+    /** The outcome of an op that was given a token. */
+    void done(long token, boolean ok);
+}
