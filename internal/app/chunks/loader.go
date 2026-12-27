@@ -17,13 +17,17 @@ import (
 	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
-// Priorities on the background pool. Loading and saving are equal, so that neither starves the other.
+// Priorities on the background pool. Loading and automatic saving are equal, so that neither starves the other.
 const (
 	usual  = 10
+	hasty  = 15 // saving everything, for which there may be little time
 	urgent = 20
 )
 
-const now = math.MinInt // rank of a chunk the tick goroutine waits for
+const (
+	now    = math.MinInt // rank of a chunk the tick goroutine waits for
+	behind = math.MaxInt // of one that has failed before, because reading from a broken disk may take long
+)
 
 var (
 	// ErrAbsent means that the chunk was never generated.
@@ -38,7 +42,8 @@ var (
 type request struct {
 	level  *level
 	chunk  *chunk
-	rank   int // lower goes first
+	rank   int     // lower goes first
+	by     *Ticket // whose distance the rank is, nil for a rank that does not follow a ticket
 	seq    uint64
 	index  int  // in the queue, -1 once a job has it
 	create bool // may be generated
@@ -80,7 +85,8 @@ type loader struct {
 	ctx     context.Context
 	store   port.ChunkStore
 	jobs    work.Background
-	limit   int // jobs at once, apart from urgent ones
+	limit   int           // jobs at once, apart from urgent ones and those of readers
+	readers chan struct{} // holds one value for each job of a reader
 	rules   *light.Rules
 	deliver func(*request)
 	run     func(context.Context, func())
@@ -99,6 +105,7 @@ type loader struct {
 
 func newLoader(ctx context.Context, o Options, rules *light.Rules, deliver func(*request)) *loader {
 	l := &loader{ctx: ctx, store: o.Store, jobs: o.Background, limit: max(o.Workers, 1), rules: rules, deliver: deliver}
+	l.readers = make(chan struct{}, l.limit)
 	l.run = l.work
 	return l
 }
@@ -125,17 +132,29 @@ func (l *loader) start(prio int) {
 }
 
 // want updates a request after another holder came.
-func (l *loader) want(r *request, create bool, rank int) {
+func (l *loader) want(r *request, create bool, rank int, by *Ticket) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	r.create = r.create || create
-	l.move(r, min(r.rank, rank))
+	l.approach(r, rank, by)
 }
 
-func (l *loader) rerank(r *request, rank int) {
+// rerank updates a request after a ticket has moved.
+func (l *loader) rerank(r *request, rank int, by *Ticket) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.move(r, rank)
+	if r.by == by {
+		l.move(r, rank)
+	} else {
+		l.approach(r, rank, by)
+	}
+}
+
+func (l *loader) approach(r *request, rank int, by *Ticket) {
+	if rank < r.rank {
+		r.by = by
+		l.move(r, rank)
+	}
 }
 
 func (l *loader) move(r *request, rank int) {
@@ -192,7 +211,7 @@ func (l *loader) stop() <-chan struct{} {
 }
 
 func (l *loader) rest() {
-	if l.stopped != nil && l.running == 0 && !l.ended {
+	if l.stopped != nil && l.running+len(l.readers) == 0 && !l.ended {
 		l.ended = true
 		close(l.stopped)
 	}
@@ -215,6 +234,36 @@ func (l *loader) take() (r *request, k *light.Worker) {
 		r = heap.Pop(&l.queue).(*request)
 	}
 	return r, l.lightWorker()
+}
+
+// enter waits until a reader may start a job, unless the loader has stopped. leave has to follow.
+func (l *loader) enter(ctx context.Context) error {
+	select {
+	case l.readers <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	l.mu.Lock()
+	stopped := l.stopped != nil
+	l.mu.Unlock()
+	if stopped {
+		l.leave()
+		return context.Canceled
+	}
+	return nil
+}
+
+func (l *loader) leave() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	<-l.readers
+	l.rest()
+}
+
+func (l *loader) borrow() *light.Worker {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.lightWorker()
 }
 
 func (l *loader) lightWorker() *light.Worker {

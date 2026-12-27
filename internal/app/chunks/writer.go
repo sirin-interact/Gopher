@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/work"
 )
@@ -39,6 +40,10 @@ type fileKey struct {
 	x, z  int32
 }
 
+func fileOf(lv *level, p geom.ChunkPos) fileKey {
+	return fileKey{lv, p.X >> fileShift, p.Z >> fileShift}
+}
+
 // file is a region file with images to write. Only one job at a time has it, so an old image never replaces a newer one.
 type file struct {
 	key             fileKey
@@ -60,6 +65,12 @@ func newFlush(done func(error)) *flush {
 	f := &flush{done: done}
 	f.open.Store(1)
 	return f
+}
+
+// fail counts a chunk that cannot even be handed to the disk.
+func (f *flush) fail(err error) {
+	f.open.Add(1)
+	f.finish(err)
 }
 
 func (f *flush) finish(err error) {
@@ -93,6 +104,7 @@ type writer struct {
 	files   map[fileKey]*file
 	order   fifo[*file] // files with queued images and without a job
 	limit   int
+	prio    int
 	waiting int // jobs that have not started
 	running int // jobs, waiting ones included
 	drains  []drain
@@ -110,13 +122,13 @@ func newWriter(o Options, deliver func(*write)) *writer {
 	return w
 }
 
-// hurry lets the writer have all workers instead of half of them.
+// hurry lets the writer have all workers instead of half of them, and before anything is loaded.
 func (w *writer) hurry(on bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.limit = w.workers
+	w.limit, w.prio = w.workers, hasty
 	if !on {
-		w.limit = max(w.workers/2, 1)
+		w.limit, w.prio = max(w.workers/2, 1), usual
 	}
 	w.launch()
 }
@@ -129,7 +141,7 @@ func (w *writer) add(n *write) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.bytes.Add(n.size())
-	key := fileKey{n.level, n.image.Pos.X >> fileShift, n.image.Pos.Z >> fileShift}
+	key := fileOf(n.level, n.chunk.pos)
 	f := w.files[key]
 	if f == nil {
 		f = &file{key: key}
@@ -154,7 +166,7 @@ func (w *writer) launch() {
 	for w.running < w.limit && w.waiting < w.order.len() {
 		w.running++
 		w.waiting++
-		w.jobs.Go(context.Background(), usual, w.run)
+		w.jobs.Go(context.Background(), w.prio, w.run)
 	}
 }
 

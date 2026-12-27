@@ -105,10 +105,10 @@ func (t *Ticket) set(now area) {
 	t.area = now
 	around(now.at, now.radius, func(p geom.ChunkPos, rank int) {
 		if !within(p, was.at, was.radius) {
-			s.hold(lv, lv.get(p), true, rank)
+			s.hold(lv, lv.get(p), true, rank, t)
 		} else if s.loading > 0 {
 			if c := lv.chunks[p]; c.state == loading {
-				s.loads.rerank(c.request, rank)
+				s.loads.rerank(c.request, rank, t)
 			}
 		}
 	})
@@ -147,12 +147,12 @@ func (s *Service) Viewers(simulation func(*tick.Level) int) *Viewers {
 
 // View replaces what a player asked for before. It never adds or removes chunks at once.
 func (v *Viewers) View(viewer uint32, l *tick.Level, center geom.ChunkPos, radius int32) {
-	old := v.tickets[viewer]
-	if old != nil && old.level.Level == l && old.radius == radius {
-		old.Move(center)
+	old, active := v.tickets[viewer], min(v.simulation(l), int(radius)-1)
+	if old != nil && old.level.Level == l {
+		old.set(area{center, radius, int32(active)})
 		return
 	}
-	v.tickets[viewer] = v.s.Ticket(l, center, int(radius), min(v.simulation(l), int(radius)-1))
+	v.tickets[viewer] = v.s.Ticket(l, center, int(radius), active)
 	if old != nil {
 		old.Release()
 	}
@@ -174,16 +174,20 @@ func (lv *level) get(p geom.ChunkPos) *chunk {
 	return c
 }
 
-func (s *Service) hold(lv *level, c *chunk, create bool, rank int) {
+func (s *Service) hold(lv *level, c *chunk, create bool, rank int, by *Ticket) {
 	c.loads++
 	if create {
 		c.creators++
 	}
 	switch c.state {
 	case vacant:
-		s.start(lv, c, rank)
+		s.start(lv, c, rank, by)
 	case loading:
-		s.loads.want(c.request, create, rank)
+		s.loads.want(c.request, create, rank, by)
+	case failed:
+		if create && c.creators == 1 { // it may have failed only because nobody wanted it made
+			s.start(lv, c, rank, by)
+		}
 	}
 }
 

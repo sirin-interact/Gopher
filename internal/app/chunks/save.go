@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -15,9 +16,11 @@ const repeatWarning = 1200 // ticks between two warnings about the same trouble
 // Save writes in the background what is not on disk yet, then calls done once from any goroutine. It returns when all images are
 // made, and waits for the disk when there are too many of them.
 func (s *Service) Save(done func(error)) {
-	f := newFlush(done)
 	s.writes.hurry(true)
-	defer s.writes.hurry(false)
+	f := newFlush(func(err error) {
+		s.writes.hurry(false)
+		done(err)
+	})
 	s.collect()
 	s.settleLight()
 	s.writes.join(f)
@@ -29,8 +32,7 @@ func (s *Service) Save(done func(error)) {
 				s.collect()
 			}
 			if err := s.trySave(lv, c, f); err != nil {
-				f.open.Add(1)
-				f.finish(err)
+				f.fail(err)
 			}
 		}
 	}
@@ -80,9 +82,9 @@ func (s *Service) written(w *write) {
 	}
 	w.settled = true
 	c, lv := w.chunk, w.level
-	last := c.last == w
+	last, file := c.last == w, fileOf(lv, c.pos)
 	if w.err != nil {
-		s.trouble(w.err)
+		s.trouble(file, w.err)
 		switch {
 		case last && c.state == leaving:
 			s.stuck = append(s.stuck, w)
@@ -91,10 +93,12 @@ func (s *Service) written(w *write) {
 		}
 		return
 	}
-	if s.failing {
-		s.failing = false
-		s.loads.frozen.Store(false)
-		s.log.Infof("The world can be saved again")
+	if s.failing[file] {
+		delete(s.failing, file)
+		if len(s.failing) == 0 {
+			s.loads.frozen.Store(false)
+			s.log.Infof("The world can be saved again")
+		}
 		s.requeue()
 	}
 	if !last {
@@ -106,48 +110,56 @@ func (s *Service) written(w *write) {
 	}
 	c.state = vacant
 	if c.loads > 0 {
-		s.start(lv, c, 0)
+		s.start(lv, c, 0, nil)
 	} else {
 		delete(lv.chunks, c.pos)
 	}
 }
 
-// trouble stops everything that needs the disk until a write works again.
-func (s *Service) trouble(err error) {
-	if !s.failing || s.now >= s.reported+repeatWarning {
+// trouble stops everything that needs a region file until it can be written again. The other files are still saved.
+func (s *Service) trouble(file fileKey, err error) {
+	if len(s.failing) == 0 || s.now >= s.reported+repeatWarning {
 		s.reported = s.now
 		s.log.Errorf("Chunks cannot be saved. They stay in memory, and no new ones are made until it works again: %v", err)
 	}
-	s.failing = true
+	if len(s.failing) == 0 {
+		s.probeAt = s.now + retryAfter
+	}
+	s.failing[file] = true
 	s.loads.frozen.Store(true)
-	s.probeAt = s.now + retryAfter
 }
 
-// probe tries a write every ten seconds while the disk fails.
+func (s *Service) fails(lv *level, p geom.ChunkPos) bool {
+	return len(s.failing) > 0 && s.failing[fileOf(lv, p)]
+}
+
+// probe tries a write to every broken file every ten seconds.
 func (s *Service) probe() {
-	if !s.failing || s.now < s.probeAt || s.writes.bytes.Load() > 0 {
+	if len(s.failing) == 0 || s.now < s.probeAt || s.writes.bytes.Load() > 0 {
 		return
 	}
 	s.collect()
 	s.probeAt = s.now + retryAfter
-	if len(s.stuck) > 0 {
-		s.requeue()
-		return
+	tried := map[fileKey]bool{}
+	for _, w := range s.stuck {
+		tried[fileOf(w.level, w.chunk.pos)] = true
 	}
+	s.requeue()
 	for _, lv := range s.levels {
 		for _, c := range lv.loaded {
-			if s.changed(lv, c) {
+			if f := fileOf(lv, c.pos); s.failing[f] && !tried[f] && s.changed(lv, c) {
+				tried[f] = true
 				s.save(lv, c)
-				return
 			}
 		}
 	}
-	s.failing = false // nothing is left to write
-	s.loads.frozen.Store(false)
+	for f := range s.failing {
+		if !tried[f] { // nothing is left to write there
+			delete(s.failing, f)
+		}
+	}
+	s.loads.frozen.Store(len(s.failing) > 0)
 }
-
-// mayWrite reports whether it makes sense to copy more chunks for the disk.
-func (s *Service) mayWrite() bool { return !s.failing && !s.writes.full() }
 
 // requeue tries the images of unloaded chunks again.
 func (s *Service) requeue(flushes ...*flush) {
@@ -204,10 +216,6 @@ func (s *Service) newRound(lv *level) {
 
 // saveSome spreads each round of automatic saving over its interval. After SaveAll it goes as fast as the tick allows.
 func (s *Service) saveSome(until time.Duration) {
-	if s.failing {
-		s.endFlushes(ErrStorage)
-		return
-	}
 	open := false
 	for _, lv := range s.levels {
 		if len(s.flushes) == 0 && (s.manual || s.opt.AutoSave(lv.Dim) <= 0) {
@@ -221,24 +229,26 @@ func (s *Service) saveSome(until time.Duration) {
 			left := int(lv.roundEnds - s.now)
 			n = (n + left - 1) / left
 		}
-		for ; n > 0 && s.mayWrite() && s.opt.Clock() < until; n-- {
+		for ; n > 0 && !s.writes.full() && s.opt.Clock() < until; n-- {
 			last := len(lv.unsaved) - 1
 			p := lv.unsaved[last]
 			lv.unsaved = lv.unsaved[:last]
-			if c := lv.chunks[p]; c != nil && c.state == loaded && s.changed(lv, c) {
+			switch c := lv.chunks[p]; {
+			case c == nil || c.state != loaded || !s.changed(lv, c):
+			case s.fails(lv, p):
+				for _, f := range s.flushes {
+					f.fail(ErrStorage)
+				}
+			default:
 				s.save(lv, c, s.flushes...)
 			}
 		}
 		open = open || len(lv.unsaved) > 0
 	}
 	if !open {
-		s.endFlushes(nil)
+		for _, f := range s.flushes {
+			f.finish(nil)
+		}
+		s.flushes = nil
 	}
-}
-
-func (s *Service) endFlushes(err error) {
-	for _, f := range s.flushes {
-		f.finish(err)
-	}
-	s.flushes = nil
 }

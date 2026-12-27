@@ -1,9 +1,11 @@
 package chunks
 
 import (
+	"slices"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/light"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
@@ -96,13 +98,16 @@ type lighting struct{ s *Service }
 type lightJob struct {
 	world  *world.World
 	island []*world.Column
-	end    time.Duration
+	end    time.Duration // 0 until it is done
 }
 
 func (lighting) Name() string { return "light" }
 
 func (l lighting) Items(*tick.Tick) int {
 	s := l.s
+	if s.interrupted() {
+		panic("the light cannot be trusted any more")
+	}
 	s.jobs = s.jobs[:0]
 	s.litFrom = s.opt.Clock()
 	for _, lv := range s.levels {
@@ -123,24 +128,45 @@ func (l lighting) Run(_ *tick.Tick, worker, item int) {
 	job.end = s.opt.Clock()
 }
 
+// interrupted reports whether a panic has left some light half finished.
+func (s *Service) interrupted() bool {
+	return slices.ContainsFunc(s.jobs, func(j lightJob) bool { return j.end == 0 })
+}
+
 // settleLight lights what has changed since the last tick, because none may follow before the process ends.
 // Chunks whose light cannot be computed are marked, so that it is done when they are loaded again.
 func (s *Service) settleLight() {
 	defer func() {
 		if v := recover(); v != nil {
 			s.log.Errorf("Some light could not be computed and is left to the next start: %v", v)
-			clear(s.lights)
-			for _, lv := range s.levels {
-				for _, c := range lv.loaded {
-					if c.column.NeedsLight() {
-						c.column.Unlit()
-					}
-				}
-			}
+			s.distrustLight()
 		}
 	}()
 	l := lighting{s}
 	if n := l.Items(nil); n > 0 {
 		s.opt.Pool.Do(n, func(worker, item int) { l.Run(nil, worker, item) })
+	}
+}
+
+// distrustLight marks all chunks whose light is out of date, and those that an interrupted job may have written to.
+func (s *Service) distrustLight() {
+	for _, job := range s.jobs {
+		if job.end != 0 {
+			continue
+		}
+		for _, c := range job.island {
+			around(c.Pos, 1, func(p geom.ChunkPos, _ int) {
+				if n := job.world.Column(p); n != nil {
+					n.Unlit()
+				}
+			})
+		}
+	}
+	for _, lv := range s.levels {
+		for _, c := range lv.loaded {
+			if c.column.NeedsLight() {
+				c.column.Unlit()
+			}
+		}
 	}
 }

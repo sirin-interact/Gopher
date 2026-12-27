@@ -66,6 +66,27 @@ func TestOpenLoadsTheSpawnAndTellsPlugins(t *testing.T) {
 	}
 }
 
+func TestSpawnIsChosenOnce(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		raw  *nbt.Compound
+		y    int32
+	}{
+		{"new", nbt.NewCompound().PutBool("initialized", false), -60},
+		{"known", nbt.NewCompound().PutBool("initialized", true), 64},
+		{"old", nbt.NewCompound(), 64},
+	} {
+		f := newFixture(t, func(f *fixture) { f.info.Raw = c.raw })
+		must(t, f.Open(t.Context(), &f.info))
+		if f.info.Spawn.Y != c.y {
+			t.Errorf("%s level: the spawn is at %v", c.name, f.info.Spawn)
+		}
+		if again, _ := f.info.Raw.Bool("initialized"); c.name == "new" && !again {
+			t.Error("the spawn would be chosen again")
+		}
+	}
+}
+
 func TestOpenFailsWhenNobodyCanMakeTheSpawn(t *testing.T) {
 	reason := errors.New("the terrain needs an accepted EULA")
 	f := newFixture(t, func(f *fixture) { f.generator, f.refusal = nil, reason })
@@ -718,6 +739,127 @@ func TestQuietTicksDoNotAllocate(t *testing.T) {
 	}); n != 0 {
 		t.Fatalf("%v allocations", n)
 	}
+}
+
+func TestTicketFromAFailedRequest(t *testing.T) {
+	f := open(t)
+	l := f.level(0)
+	f.Request(l, at(0, 0), false, func(err error) {
+		if errors.Is(err, ErrAbsent) {
+			f.Ticket(l, at(0, 0), 0, -1)
+		}
+	})
+	if _, err := f.Load(t.Context(), l, at(0, 0), false); !errors.Is(err, ErrAbsent) {
+		t.Fatalf("got %v", err)
+	}
+	f.until("generated", func() bool { return f.in(at(0, 0)) })
+}
+
+func TestManyLoadsOfOneChunk(t *testing.T) {
+	f := open(t)
+	for range 1000 {
+		_, err := f.Load(t.Context(), f.level(0), at(0, 0), true)
+		must(t, err)
+	}
+	if n := f.leaving.len(); n > 60 {
+		t.Fatalf("%d entries for one chunk", n)
+	}
+}
+
+func TestSimulationDistanceChanges(t *testing.T) {
+	f := open(t)
+	l := f.level(0)
+	distance := 1
+	v := f.Viewers(func(*tick.Level) int { return distance })
+	v.View(1, l, at(0, 0), 4)
+	f.until("loaded", func() bool { return f.Active(l, at(1, 0)) && f.allIn(at(0, 0), 4) })
+	distance = 2
+	v.View(1, l, at(0, 0), 4)
+	if !f.Active(l, at(2, 0)) {
+		t.Fatal("the simulation distance did not change")
+	}
+}
+
+func TestTeleportDoesNotWaitForTheOldPlace(t *testing.T) {
+	f := open(t)
+	l := f.level(0)
+	p := f.Ticket(l, at(0, 0), 10, -1)
+	f.until("loaded", func() bool { return f.allIn(at(0, 0), 10) })
+	p.Release()
+	f.until("gone", func() bool { return len(f.levels[0].chunks) == 0 })
+	p.Resize(10, -1)
+	for f.delivered() < 441 {
+		time.Sleep(time.Millisecond)
+	}
+	p.Move(at(1000, 0))
+	f.heard.onLoad = func(_ *tick.Level, p geom.ChunkPos) {
+		if p.X < 900 {
+			t.Errorf("chunk %v came although nobody wants it", p)
+		}
+	}
+	f.until("the new place", func() bool { return f.allIn(at(1000, 0), 10) })
+	if n := len(f.levels[0].chunks); n != 441 {
+		t.Errorf("%d chunks are known", n)
+	}
+}
+
+func TestAPassingPlayerDoesNotDelayOthers(t *testing.T) {
+	f := open(t)
+	l := f.level(0)
+	f.oneByOne()
+	gate := make(chan struct{})
+	f.disk.set(func() { f.disk.gate = gate })
+	f.Ticket(l, at(50, 50), 0, -1)
+	f.until("the first read", func() bool { return len(f.disk.order()) == 1 })
+	f.Ticket(l, at(0, 0), 4, -1)
+	other := f.Ticket(l, at(5, 0), 6, -1)
+	other.Move(at(6, 0))
+	f.disk.set(func() { f.disk.gate = nil })
+	close(gate)
+	f.until("loaded", func() bool { return f.allIn(at(0, 0), 4) })
+	if i := slices.Index(f.disk.order(), at(0, 0)); i > 2 {
+		t.Fatalf("the chunk with the player came after %d others", i)
+	}
+}
+
+func TestRetriesComeLast(t *testing.T) {
+	f := open(t)
+	l := f.level(0)
+	f.oneByOne()
+	f.disk.set(func() {
+		around(at(0, 0), 3, func(p geom.ChunkPos, _ int) { f.disk.broken[p] = errors.New("bad sector") })
+	})
+	f.Ticket(l, at(0, 0), 3, -1)
+	f.until("failures", func() bool { return f.failed.len() == 49 })
+	f.ticks(retryAfter - 1)
+	gate := make(chan struct{})
+	f.disk.set(func() { f.disk.gate, f.disk.reads = gate, nil })
+	f.until("the retry", func() bool { return len(f.disk.order()) == 1 })
+	f.Ticket(l, at(100, 0), 1, -1)
+	f.disk.set(func() { f.disk.gate = nil })
+	close(gate)
+	f.until("loaded", func() bool { return f.allIn(at(100, 0), 1) })
+	around(at(100, 0), 1, func(p geom.ChunkPos, _ int) {
+		if i := slices.Index(f.disk.order(), p); i > 9 {
+			t.Errorf("chunk %v was read after %d others", p, i)
+		}
+	})
+}
+
+func TestWalkingWithLittleMemory(t *testing.T) {
+	const radius = 8
+	f := open(t, func(f *fixture) { f.generator, f.memory = hills{}, 16<<20 })
+	f.opt.Memory = func() (int64, int64) { s := f.arena.Stats(); return s.Used, s.Limit }
+	p := f.Ticket(f.level(0), at(0, 0), radius, -1)
+	for x := range int32(60) {
+		p.Move(at(x, 0))
+		f.until("the next row", func() bool { return f.allIn(at(x, 0), radius) })
+	}
+	if f.log.count("nearly full") == 0 {
+		t.Error("there was enough memory")
+	}
+	s := f.arena.Stats()
+	t.Logf("%d of %d KiB used, %d taken from the system", s.Used>>10, s.Limit>>10, s.Committed>>10)
 }
 
 // switchable is a generator that can fail.

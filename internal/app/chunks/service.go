@@ -49,9 +49,11 @@ type Options struct {
 	Log        tick.Logger
 	Data       *registry.Data
 	Slots      world.Slots
-	Memory     func() (used, limit int64) // behind Slots; nil for no limit
-	Store      port.ChunkStore
-	Levels     port.LevelStore
+	// Memory is what the slots in use take, and their limit. Counting what Slots has from the system would keep loading paused long
+	// after chunks have gone. Nil for no limit.
+	Memory func() (used, limit int64)
+	Store  port.ChunkStore
+	Levels port.LevelStore
 	// Generator returns what makes the new chunks of a dimension, or why it gets none.
 	Generator func(*world.Dimension) (port.Generator, error)
 	Entities  Entities
@@ -90,8 +92,8 @@ type Service struct {
 	unloads   fifo[spot] // asked for by plugins
 	pressed   bool       // memory is nearly full
 	warned    uint64
-	stuck     []*write // images of unloaded chunks that could not be written
-	failing   bool     // the last write failed
+	stuck     []*write         // images of unloaded chunks that could not be written
+	failing   map[fileKey]bool // region files whose last write failed
 	probeAt   uint64
 	reported  uint64
 	manual    bool // automatic saving is off
@@ -145,7 +147,8 @@ func New(o Options) (*Service, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
 		opt: o, engine: o.Engine, post: o.Engine.Post, log: o.Log, states: states, rules: rules,
-		lights: make([]*light.Worker, o.Pool.Workers()), quota: mostJoins, joinCost: joinLight / mostJoins, cancelAll: cancel,
+		lights: make([]*light.Worker, o.Pool.Workers()), quota: mostJoins, joinCost: joinLight / mostJoins,
+		failing: map[fileKey]bool{}, cancelAll: cancel,
 	}
 	s.inbox.post = func() { s.post(s.receive) }
 	s.loads = newLoader(ctx, o, rules, s.inbox.addLoad)
@@ -192,8 +195,12 @@ func (s *Service) loadSpawn(ctx context.Context) error {
 	if c.Status != world.Full {
 		s.log.Errorf("The spawn at %d %d is in a chunk that is not finished or belongs to another version, so nobody can enter there", at.X, at.Z)
 	}
-	if s.info.Raw == nil { // a new level, which stands on whatever was generated
+	if s.info.Raw == nil {
+		s.info.Raw = nbt.NewCompound().PutBool("initialized", false)
+	}
+	if chosen, known := s.info.Raw.Bool("initialized"); known && !chosen && c.Status == world.Full { // a new level
 		s.info.Spawn.Y = c.Height(world.MotionBlocking, at.X, at.Z)
+		s.info.Raw.PutBool("initialized", true)
 	}
 	around(at.Chunk(), spawnRadius, func(p geom.ChunkPos, _ int) {
 		if ctx.Err() == nil {
