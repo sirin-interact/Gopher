@@ -22,6 +22,7 @@ import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.UUID;
 import org.bukkit.entity.Player;
 
 /** The process of the plugin host: connects to the core and runs its calls until the core lets go. */
@@ -219,5 +220,10 @@ public final class HostProcess implements Calls {
     @Override
     public void dump() {
         ThreadDump.log();
+    }
+
+    @Override
+    public void opChanged(UUID player, boolean op) {
+        live.opChanged(player, op);
     }
 }

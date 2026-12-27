@@ -44,6 +44,12 @@ type AttrMod struct {
 	Op     uint8
 }
 
+type CoreCommand struct {
+	Name       string
+	About      string
+	Permission string
+}
+
 type Node struct {
 	Kind     uint8
 	Name     string
@@ -55,6 +61,15 @@ type Node struct {
 	Max      *float64
 	Extra    string
 	Literals []string
+}
+
+type InvInfo struct {
+	Kind   string
+	Size   int32
+	Menu   int32
+	Title  *text.Text
+	At     *Loc
+	Holder int32
 }
 
 type Box struct {
@@ -80,11 +95,27 @@ type AttrState struct {
 	Mods  []AttrMod
 }
 
+type ViewInfo struct {
+	View  int32
+	Top   int32
+	Menu  int32
+	Title text.Text
+}
+
 type Hit struct {
 	P    geom.BlockPos
 	Face uint8
 	At   geom.Vec3
 	ID   int32
+}
+
+type ListEntry struct {
+	ID     [16]byte
+	Target string
+	Why    string
+	Since  int64
+	Until  int64
+	Source string
 }
 
 type Err uint8
@@ -127,6 +158,601 @@ func (v Why) String() string {
 	return "unknown"
 }
 
+type Flag uint8
+
+const (
+	FlagBurning Flag = iota
+	FlagSneaking
+	FlagSprinting
+	FlagSwimming
+	FlagInvisible
+	FlagGlowing
+	FlagGliding
+	FlagOnGround
+	FlagSilent
+	FlagNoGravity
+	FlagInvulnerable
+	FlagPersistent
+	FlagNameShown
+	FlagDead
+	FlagNoAi
+	FlagLeftHanded
+	FlagAggressive
+	FlagSleeping
+	FlagPicksUp
+	FlagCollides
+	FlagMayFly
+	FlagFlying
+	FlagInWater
+	FlagInLava
+	FlagInRain
+	FlagInPowder
+	FlagUsesItem
+	FlagBlocking
+	FlagSitting
+	FlagTamed
+	FlagBaby
+	FlagLeashed
+)
+
+var namesFlag = [...]string{"burning", "sneaking", "sprinting", "swimming", "invisible", "glowing", "gliding", "onGround", "silent", "noGravity", "invulnerable", "persistent", "nameShown", "dead", "noAi", "leftHanded", "aggressive", "sleeping", "picksUp", "collides", "mayFly", "flying", "inWater", "inLava", "inRain", "inPowder", "usesItem", "blocking", "sitting", "tamed", "baby", "leashed"}
+
+func (v Flag) String() string {
+	if int(v) < len(namesFlag) {
+		return namesFlag[v]
+	}
+	return "unknown"
+}
+
+type Num uint8
+
+const (
+	NumFlags Num = iota
+	NumHealth
+	NumMaxHealth
+	NumAbsorption
+	NumAir
+	NumMaxAir
+	NumFire
+	NumFrozen
+	NumFallen
+	NumAge
+	NumImmuneFor
+	NumMaxImmuneFor
+	NumLastDamage
+	NumPortalCooldown
+	NumWidth
+	NumHeight
+	NumEyeHeight
+	NumHeadYaw
+	NumBodyYaw
+	NumPose
+	NumVehicle
+	NumKiller
+	NumTarget
+	NumLeashHolder
+	NumArrows
+	NumStingers
+	NumHurtFor
+	NumUsedFor
+	NumUseLeft
+	NumBreedingAge
+	NumInLove
+	NumPickupDelay
+	NumExperience
+	NumFuse
+	NumYield
+	NumFood
+	NumSaturation
+	NumExhaustion
+	NumMode
+	NumPreviousMode
+	NumLevel
+	NumLevelBar
+	NumTotalExperience
+	NumHeldSlot
+	NumSleptFor
+	NumAttackCooldown
+	NumFlySpeed
+	NumWalkSpeed
+	NumPing
+	NumViewDistance
+	NumSimulationDistance
+	NumSpectated
+	NumDeathAge
+)
+
+var namesNum = [...]string{"flags", "health", "maxHealth", "absorption", "air", "maxAir", "fire", "frozen", "fallen", "age", "immuneFor", "maxImmuneFor", "lastDamage", "portalCooldown", "width", "height", "eyeHeight", "headYaw", "bodyYaw", "pose", "vehicle", "killer", "target", "leashHolder", "arrows", "stingers", "hurtFor", "usedFor", "useLeft", "breedingAge", "inLove", "pickupDelay", "experience", "fuse", "yield", "food", "saturation", "exhaustion", "mode", "previousMode", "level", "levelBar", "totalExperience", "heldSlot", "sleptFor", "attackCooldown", "flySpeed", "walkSpeed", "ping", "viewDistance", "simulationDistance", "spectated", "deathAge"}
+
+func (v Num) String() string {
+	if int(v) < len(namesNum) {
+		return namesNum[v]
+	}
+	return "unknown"
+}
+
+type Keep uint8
+
+const (
+	KeepX Keep = iota
+	KeepY
+	KeepZ
+	KeepYaw
+	KeepPitch
+	KeepVelocityX
+	KeepVelocityY
+	KeepVelocityZ
+	KeepTurnVelocity
+	KeepPassengers
+	KeepVehicle
+	KeepView
+)
+
+var namesKeep = [...]string{"x", "y", "z", "yaw", "pitch", "velocityX", "velocityY", "velocityZ", "turnVelocity", "passengers", "vehicle", "view"}
+
+func (v Keep) String() string {
+	if int(v) < len(namesKeep) {
+		return namesKeep[v]
+	}
+	return "unknown"
+}
+
+type EffectFlag uint8
+
+const (
+	EffectFlagAmbient EffectFlag = iota
+	EffectFlagParticles
+	EffectFlagIcon
+)
+
+var namesEffectFlag = [...]string{"ambient", "particles", "icon"}
+
+func (v EffectFlag) String() string {
+	if int(v) < len(namesEffectFlag) {
+		return namesEffectFlag[v]
+	}
+	return "unknown"
+}
+
+type BarFlag uint8
+
+const (
+	BarFlagDarkSky BarFlag = iota
+	BarFlagMusic
+	BarFlagFog
+	BarFlagVisible
+)
+
+var namesBarFlag = [...]string{"darkSky", "music", "fog", "visible"}
+
+func (v BarFlag) String() string {
+	if int(v) < len(namesBarFlag) {
+		return namesBarFlag[v]
+	}
+	return "unknown"
+}
+
+type BarPart uint8
+
+const (
+	BarPartTitle BarPart = iota
+	BarPartValue
+	BarPartStyle
+	BarPartFlags
+)
+
+var namesBarPart = [...]string{"title", "value", "style", "flags"}
+
+func (v BarPart) String() string {
+	if int(v) < len(namesBarPart) {
+		return namesBarPart[v]
+	}
+	return "unknown"
+}
+
+type QuitReason uint8
+
+const (
+	QuitReasonDisconnected QuitReason = iota
+	QuitReasonKicked
+	QuitReasonTimedOut
+	QuitReasonErroneousState
+)
+
+var namesQuitReason = [...]string{"disconnected", "kicked", "timedOut", "erroneousState"}
+
+func (v QuitReason) String() string {
+	if int(v) < len(namesQuitReason) {
+		return namesQuitReason[v]
+	}
+	return "unknown"
+}
+
+type Action uint8
+
+const (
+	ActionLeftClickBlock Action = iota
+	ActionRightClickBlock
+	ActionLeftClickAir
+	ActionRightClickAir
+	ActionPhysical
+)
+
+var namesAction = [...]string{"leftClickBlock", "rightClickBlock", "leftClickAir", "rightClickAir", "physical"}
+
+func (v Action) String() string {
+	if int(v) < len(namesAction) {
+		return namesAction[v]
+	}
+	return "unknown"
+}
+
+type Result uint8
+
+const (
+	ResultDeny Result = iota
+	ResultDefault
+	ResultAllow
+)
+
+var namesResult = [...]string{"deny", "default", "allow"}
+
+func (v Result) String() string {
+	if int(v) < len(namesResult) {
+		return namesResult[v]
+	}
+	return "unknown"
+}
+
+type Click uint8
+
+const (
+	ClickLeft Click = iota
+	ClickShiftLeft
+	ClickRight
+	ClickShiftRight
+	ClickWindowBorderLeft
+	ClickWindowBorderRight
+	ClickMiddle
+	ClickNumberKey
+	ClickDoubleClick
+	ClickDrop
+	ClickControlDrop
+	ClickCreative
+	ClickSwapOffhand
+	ClickUnknown
+)
+
+var namesClick = [...]string{"left", "shiftLeft", "right", "shiftRight", "windowBorderLeft", "windowBorderRight", "middle", "numberKey", "doubleClick", "drop", "controlDrop", "creative", "swapOffhand", "unknown"}
+
+func (v Click) String() string {
+	if int(v) < len(namesClick) {
+		return namesClick[v]
+	}
+	return "unknown"
+}
+
+type SlotAction uint8
+
+const (
+	SlotActionNothing SlotAction = iota
+	SlotActionPickupAll
+	SlotActionPickupSome
+	SlotActionPickupHalf
+	SlotActionPickupOne
+	SlotActionPlaceAll
+	SlotActionPlaceSome
+	SlotActionPlaceOne
+	SlotActionSwapWithCursor
+	SlotActionDropAllCursor
+	SlotActionDropOneCursor
+	SlotActionDropAllSlot
+	SlotActionDropOneSlot
+	SlotActionMoveToOtherInventory
+	SlotActionHotbarMoveAndReadd
+	SlotActionHotbarSwap
+	SlotActionCloneStack
+	SlotActionCollectToCursor
+	SlotActionUnknown
+	SlotActionPickupFromBundle
+	SlotActionPickupAllIntoBundle
+	SlotActionPickupSomeIntoBundle
+	SlotActionPlaceFromBundle
+	SlotActionPlaceAllIntoBundle
+	SlotActionPlaceSomeIntoBundle
+)
+
+var namesSlotAction = [...]string{"nothing", "pickupAll", "pickupSome", "pickupHalf", "pickupOne", "placeAll", "placeSome", "placeOne", "swapWithCursor", "dropAllCursor", "dropOneCursor", "dropAllSlot", "dropOneSlot", "moveToOtherInventory", "hotbarMoveAndReadd", "hotbarSwap", "cloneStack", "collectToCursor", "unknown", "pickupFromBundle", "pickupAllIntoBundle", "pickupSomeIntoBundle", "placeFromBundle", "placeAllIntoBundle", "placeSomeIntoBundle"}
+
+func (v SlotAction) String() string {
+	if int(v) < len(namesSlotAction) {
+		return namesSlotAction[v]
+	}
+	return "unknown"
+}
+
+type Admission uint8
+
+const (
+	AdmissionAllowed Admission = iota
+	AdmissionKickFull
+	AdmissionKickBanned
+	AdmissionKickWhitelist
+	AdmissionKickOther
+)
+
+var namesAdmission = [...]string{"allowed", "kickFull", "kickBanned", "kickWhitelist", "kickOther"}
+
+func (v Admission) String() string {
+	if int(v) < len(namesAdmission) {
+		return namesAdmission[v]
+	}
+	return "unknown"
+}
+
+type Blast uint8
+
+const (
+	BlastKeep Blast = iota
+	BlastDestroy
+	BlastDestroyWithDecay
+	BlastTriggerBlock
+)
+
+var namesBlast = [...]string{"keep", "destroy", "destroyWithDecay", "triggerBlock"}
+
+func (v Blast) String() string {
+	if int(v) < len(namesBlast) {
+		return namesBlast[v]
+	}
+	return "unknown"
+}
+
+type Drag uint8
+
+const (
+	DragSingle Drag = iota
+	DragEven
+)
+
+var namesDrag = [...]string{"single", "even"}
+
+func (v Drag) String() string {
+	if int(v) < len(namesDrag) {
+		return namesDrag[v]
+	}
+	return "unknown"
+}
+
+type Fishing uint8
+
+const (
+	FishingFishing Fishing = iota
+	FishingCaughtFish
+	FishingCaughtEntity
+	FishingInGround
+	FishingFailedAttempt
+	FishingReelIn
+	FishingBite
+	FishingLured
+)
+
+var namesFishing = [...]string{"fishing", "caughtFish", "caughtEntity", "inGround", "failedAttempt", "reelIn", "bite", "lured"}
+
+func (v Fishing) String() string {
+	if int(v) < len(namesFishing) {
+		return namesFishing[v]
+	}
+	return "unknown"
+}
+
+type ModeCause uint8
+
+const (
+	ModeCausePlugin ModeCause = iota
+	ModeCauseCommand
+	ModeCauseDefaultGamemode
+	ModeCauseHardcoreDeath
+	ModeCauseGamemodeSwitcher
+	ModeCauseUnknown
+)
+
+var namesModeCause = [...]string{"plugin", "command", "defaultGamemode", "hardcoreDeath", "gamemodeSwitcher", "unknown"}
+
+func (v ModeCause) String() string {
+	if int(v) < len(namesModeCause) {
+		return namesModeCause[v]
+	}
+	return "unknown"
+}
+
+type Ignition uint8
+
+const (
+	IgnitionLava Ignition = iota
+	IgnitionFlintAndSteel
+	IgnitionSpread
+	IgnitionLightning
+	IgnitionFireball
+	IgnitionEnderCrystal
+	IgnitionExplosion
+	IgnitionArrow
+)
+
+var namesIgnition = [...]string{"lava", "flintAndSteel", "spread", "lightning", "fireball", "enderCrystal", "explosion", "arrow"}
+
+func (v Ignition) String() string {
+	if int(v) < len(namesIgnition) {
+		return namesIgnition[v]
+	}
+	return "unknown"
+}
+
+type Tree uint8
+
+const (
+	TreeTree Tree = iota
+	TreeBigTree
+	TreeRedwood
+	TreeTallRedwood
+	TreeBirch
+	TreeJungle
+	TreeSmallJungle
+	TreeCocoaTree
+	TreeJungleBush
+	TreeRedMushroom
+	TreeBrownMushroom
+	TreeSwamp
+	TreeAcacia
+	TreeDarkOak
+	TreeMegaRedwood
+	TreeMegaPine
+	TreeTallBirch
+	TreeChorusPlant
+	TreeCrimsonFungus
+	TreeWarpedFungus
+	TreeAzalea
+	TreeMangrove
+	TreeTallMangrove
+	TreeCherry
+	TreePaleOak
+	TreePaleOakCreaking
+	TreeRedPoplar
+	TreeOrangePoplar
+	TreeYellowPoplar
+)
+
+var namesTree = [...]string{"tree", "bigTree", "redwood", "tallRedwood", "birch", "jungle", "smallJungle", "cocoaTree", "jungleBush", "redMushroom", "brownMushroom", "swamp", "acacia", "darkOak", "megaRedwood", "megaPine", "tallBirch", "chorusPlant", "crimsonFungus", "warpedFungus", "azalea", "mangrove", "tallMangrove", "cherry", "paleOak", "paleOakCreaking", "redPoplar", "orangePoplar", "yellowPoplar"}
+
+func (v Tree) String() string {
+	if int(v) < len(namesTree) {
+		return namesTree[v]
+	}
+	return "unknown"
+}
+
+type BedResult uint8
+
+const (
+	BedResultOk BedResult = iota
+	BedResultNotPossibleHere
+	BedResultNotPossibleNow
+	BedResultTooFarAway
+	BedResultObstructed
+	BedResultNotSafe
+	BedResultOtherProblem
+	BedResultExplosion
+)
+
+var namesBedResult = [...]string{"ok", "notPossibleHere", "notPossibleNow", "tooFarAway", "obstructed", "notSafe", "otherProblem", "explosion"}
+
+func (v BedResult) String() string {
+	if int(v) < len(namesBedResult) {
+		return namesBedResult[v]
+	}
+	return "unknown"
+}
+
+type Unhanging uint8
+
+const (
+	UnhangingEntity Unhanging = iota
+	UnhangingExplosion
+	UnhangingObstruction
+	UnhangingPhysics
+	UnhangingDefault
+)
+
+var namesUnhanging = [...]string{"entity", "explosion", "obstruction", "physics", "default"}
+
+func (v Unhanging) String() string {
+	if int(v) < len(namesUnhanging) {
+		return namesUnhanging[v]
+	}
+	return "unknown"
+}
+
+type Bolt uint8
+
+const (
+	BoltCommand Bolt = iota
+	BoltCustom
+	BoltSpawner
+	BoltTrident
+	BoltTrap
+	BoltWeather
+	BoltEnchantment
+	BoltUnknown
+)
+
+var namesBolt = [...]string{"command", "custom", "spawner", "trident", "trap", "weather", "enchantment", "unknown"}
+
+func (v Bolt) String() string {
+	if int(v) < len(namesBolt) {
+		return namesBolt[v]
+	}
+	return "unknown"
+}
+
+type KickCause uint8
+
+const (
+	KickCausePlugin KickCause = iota
+	KickCauseWhitelist
+	KickCauseBanned
+	KickCauseIpBanned
+	KickCauseKicked
+	KickCauseFlyingPlayer
+	KickCauseFlyingVehicle
+	KickCauseTimeout
+	KickCauseIdling
+	KickCauseInvalidVehicleMovement
+	KickCauseInvalidPlayerMovement
+	KickCauseInvalidEntityAttacked
+	KickCauseInvalidPayload
+	KickCauseInvalidCookie
+	KickCauseSpam
+	KickCauseIllegalAction
+	KickCauseIllegalCharacters
+	KickCauseOutOfOrderChat
+	KickCauseUnsignedChat
+	KickCauseChatValidationFailed
+	KickCauseExpiredProfilePublicKey
+	KickCauseInvalidPublicKeySignature
+	KickCauseTooManyPendingChats
+	KickCauseSelfInteraction
+	KickCauseDuplicateLogin
+	KickCauseResourcePackRejection
+	KickCauseRestartCommand
+	KickCauseUnknown
+)
+
+var namesKickCause = [...]string{"plugin", "whitelist", "banned", "ipBanned", "kicked", "flyingPlayer", "flyingVehicle", "timeout", "idling", "invalidVehicleMovement", "invalidPlayerMovement", "invalidEntityAttacked", "invalidPayload", "invalidCookie", "spam", "illegalAction", "illegalCharacters", "outOfOrderChat", "unsignedChat", "chatValidationFailed", "expiredProfilePublicKey", "invalidPublicKeySignature", "tooManyPendingChats", "selfInteraction", "duplicateLogin", "resourcePackRejection", "restartCommand", "unknown"}
+
+func (v KickCause) String() string {
+	if int(v) < len(namesKickCause) {
+		return namesKickCause[v]
+	}
+	return "unknown"
+}
+
+type Toggle uint8
+
+const (
+	ToggleSneak Toggle = iota
+	ToggleSprint
+	ToggleFlight
+)
+
+var namesToggle = [...]string{"sneak", "sprint", "flight"}
+
+func (v Toggle) String() string {
+	if int(v) < len(namesToggle) {
+		return namesToggle[v]
+	}
+	return "unknown"
+}
+
 // Core answers the calls of plugins. Ops of class free also run on goroutines other than the tick goroutine.
 type Core interface {
 	ServerOnline() ([]PlayerInfo, error)                                                                                       // op 100, sync
@@ -134,6 +760,8 @@ type Core interface {
 	ServerOfflineByName(name string) (*Profile, error)                                                                         // op 102, sync
 	ServerDispatch(sender int32, line string) (bool, error)                                                                    // op 103, main
 	ServerWorlds() ([]WorldInfo, error)                                                                                        // op 104, sync
+	ServerState() (any, error)                                                                                                 // op 105, sync
+	ServerCommands() ([]CoreCommand, error)                                                                                    // op 106, sync
 	BlockGet(w int32, p geom.BlockPos) (registry.State, error)                                                                 // op 110, sync, loads
 	BlockView(w int32, p geom.BlockPos) (BlockView, error)                                                                     // op 111, sync, loads
 	BlockSection(w int32, x int32, y int32, z int32) ([]byte, error)                                                           // op 112, sync, loads
@@ -144,6 +772,7 @@ type Core interface {
 	PlayerInvAll(p int32) ([]item.Stack, error)                                                                                // op 124, sync
 	InvGet(i int32, slot int32) (item.Stack, error)                                                                            // op 125, sync
 	InvAll(i int32) ([]item.Stack, error)                                                                                      // op 126, sync
+	InvInfo(i int32) (InvInfo, error)                                                                                          // op 127, sync
 	BlockSet(w int32, p geom.BlockPos, s registry.State, physics bool) (uint32, error)                                         // op 200, main, loads
 	BlockSetMany(w int32, list []BlockSet, physics bool) (int32, error)                                                        // op 201, main, loads
 	BlockSetEntity(w int32, p geom.BlockPos, data any) error                                                                   // op 202, main, loads
@@ -159,6 +788,12 @@ type Core interface {
 	WorldParticle(at Loc, type_ int32, opt []byte, count int32, spread geom.Vec3, speed float64, force bool, to []int32) error // op 218, free, oneway
 	WorldSpawnPoint(w int32) (Loc, error)                                                                                      // op 219, sync
 	WorldBorder(w int32) (Border, error)                                                                                       // op 220, sync
+	WorldMake(at Loc, type_ int32, data any) (int32, error)                                                                    // op 221, main
+	WorldAdd(id int32, reason string) (bool, error)                                                                            // op 222, main
+	WorldGet(w int32, field string) (any, error)                                                                               // op 223, sync
+	WorldSet(w int32, field string, v any) error                                                                               // op 224, main
+	ServerKnown() ([]Profile, error)                                                                                           // op 225, sync
+	BlockInventory(w int32, p geom.BlockPos, whole bool) (int32, error)                                                        // op 226, sync, loads
 	EntityRemove(id int32) error                                                                                               // op 230, main
 	EntityTeleport(id int32, to Loc, cause string, flags uint32) (bool, error)                                                 // op 231, main, loads
 	EntityTeleportAsync(id int32, to Loc, cause string, flags uint32, token int64) error                                       // op 232, sync, oneway
@@ -177,6 +812,8 @@ type Core interface {
 	EntityPDC(id int32) (any, error)                                                                                           // op 245, sync
 	EntitySetPDC(id int32, data any) error                                                                                     // op 246, main
 	EntityShooter(id int32) (int32, error)                                                                                     // op 247, sync
+	EntityByUUID(id [16]byte) (int32, error)                                                                                   // op 248, sync
+	EntityInventory(id int32, which uint8) (int32, error)                                                                      // op 249, sync
 	PlayerKick(p int32, why text.Text) error                                                                                   // op 250, main
 	PlayerSetInvItem(p int32, slot int16, it item.Stack) error                                                                 // op 251, main
 	PlayerSetInvAll(p int32, items []item.Stack) error                                                                         // op 252, main
@@ -201,6 +838,7 @@ type Core interface {
 	ViewClose(p int32, reason string) error                                                                                    // op 276, main
 	ViewCursor(p int32) (item.Stack, error)                                                                                    // op 277, sync
 	ViewSetCursor(p int32, it item.Stack) error                                                                                // op 278, main
+	ViewInfo(p int32) (ViewInfo, error)                                                                                        // op 279, sync
 	BarCreate(id [16]byte, title text.Text, color uint8, style uint8, flags uint8) error                                       // op 280, free, oneway
 	BarUpdate(id [16]byte, what uint8, title text.Text, value float32, color uint8, style uint8, flags uint8) error            // op 281, free, oneway
 	BarViewers(id [16]byte, add []int32, del []int32) error                                                                    // op 282, free, oneway
@@ -220,6 +858,9 @@ type Core interface {
 	WorldTickets(w int32, x int32, z int32, plugin string, add bool) (bool, error)                                             // op 312, main
 	BlockSetBiome(w int32, p geom.BlockPos, biome int32) error                                                                 // op 313, main, loads
 	BlockDrops(w int32, p geom.BlockPos, tool item.Stack, by int32) ([]item.Stack, error)                                      // op 314, main
+	WorldEffect(w int32, p geom.BlockPos, id int32, data int32, to []int32) error                                              // op 315, free, oneway
+	WorldChunkData(w int32, x int32, z int32) (any, error)                                                                     // op 316, sync, loads
+	WorldSetChunkData(w int32, x int32, z int32, data any) error                                                               // op 317, main, loads
 	EntityDamage(id int32, amount float64, type_ int32, by int32) error                                                        // op 320, main
 	EntityEffectRemove(id int32, type_ int32) error                                                                            // op 321, main
 	EntityRide(id int32, rider int32, on bool) (bool, error)                                                                   // op 322, main
@@ -229,6 +870,7 @@ type Core interface {
 	EntitySetMeta(id int32, field string, v any) error                                                                         // op 326, main
 	EntityLaunch(id int32, type_ int32, vel geom.Vec3) (int32, error)                                                          // op 327, main
 	EntityTarget(id int32, target int32) error                                                                                 // op 328, main
+	EntitySetModifiers(id int32, attr int32, mods []AttrMod) error                                                             // op 329, main
 	PlayerFly(p int32, allow bool, flying bool, fly float32, walk float32) error                                               // op 330, main
 	PlayerListName(p int32, name *text.Text, order int32) error                                                                // op 331, free, oneway
 	PlayerClientTime(p int32, ticks int64, fixed bool, reset bool) error                                                       // op 332, main
@@ -242,6 +884,8 @@ type Core interface {
 	ServerPardon(list string, target string) error                                                                             // op 340, main
 	ServerOp(id [16]byte, on bool) error                                                                                       // op 341, main
 	ServerStop() error                                                                                                         // op 342, free, oneway
+	ServerList(name string) ([]ListEntry, error)                                                                               // op 343, sync
+	PlayerRespawn(p int32) error                                                                                               // op 344, main
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.
@@ -260,6 +904,7 @@ type Host interface {
 	EntityGone(id int32, why Why, last EntityInfo) error  // note 12
 	Done(token int64, ok bool) error                      // note 13
 	Dump() error                                          // note 14
+	OpChanged(id [16]byte, on bool) error                 // note 15
 }
 
 // Retry is returned by an op of a plugin thread that would have to wait on the tick goroutine.
@@ -278,6 +923,8 @@ func (Unsupported) ServerOffline([16]byte) (ret any, err error)          { retur
 func (Unsupported) ServerOfflineByName(string) (ret *Profile, err error) { return ret, ErrUnsupported }
 func (Unsupported) ServerDispatch(int32, string) (ret bool, err error)   { return ret, ErrUnsupported }
 func (Unsupported) ServerWorlds() (ret []WorldInfo, err error)           { return ret, ErrUnsupported }
+func (Unsupported) ServerState() (ret any, err error)                    { return ret, ErrUnsupported }
+func (Unsupported) ServerCommands() (ret []CoreCommand, err error)       { return ret, ErrUnsupported }
 func (Unsupported) BlockGet(int32, geom.BlockPos) (ret registry.State, err error) {
 	return ret, ErrUnsupported
 }
@@ -296,6 +943,7 @@ func (Unsupported) PlayerInvItem(int32, int16) (ret item.Stack, err error) {
 func (Unsupported) PlayerInvAll(int32) (ret []item.Stack, err error) { return ret, ErrUnsupported }
 func (Unsupported) InvGet(int32, int32) (ret item.Stack, err error)  { return ret, ErrUnsupported }
 func (Unsupported) InvAll(int32) (ret []item.Stack, err error)       { return ret, ErrUnsupported }
+func (Unsupported) InvInfo(int32) (ret InvInfo, err error)           { return ret, ErrUnsupported }
 func (Unsupported) BlockSet(int32, geom.BlockPos, registry.State, bool) (ret uint32, err error) {
 	return ret, ErrUnsupported
 }
@@ -327,9 +975,17 @@ func (Unsupported) WorldSound(Loc, string, uint8, float32, float32, int64, []int
 func (Unsupported) WorldParticle(Loc, int32, []byte, int32, geom.Vec3, float64, bool, []int32) error {
 	return ErrUnsupported
 }
-func (Unsupported) WorldSpawnPoint(int32) (ret Loc, err error) { return ret, ErrUnsupported }
-func (Unsupported) WorldBorder(int32) (ret Border, err error)  { return ret, ErrUnsupported }
-func (Unsupported) EntityRemove(int32) error                   { return ErrUnsupported }
+func (Unsupported) WorldSpawnPoint(int32) (ret Loc, err error)       { return ret, ErrUnsupported }
+func (Unsupported) WorldBorder(int32) (ret Border, err error)        { return ret, ErrUnsupported }
+func (Unsupported) WorldMake(Loc, int32, any) (ret int32, err error) { return ret, ErrUnsupported }
+func (Unsupported) WorldAdd(int32, string) (ret bool, err error)     { return ret, ErrUnsupported }
+func (Unsupported) WorldGet(int32, string) (ret any, err error)      { return ret, ErrUnsupported }
+func (Unsupported) WorldSet(int32, string, any) error                { return ErrUnsupported }
+func (Unsupported) ServerKnown() (ret []Profile, err error)          { return ret, ErrUnsupported }
+func (Unsupported) BlockInventory(int32, geom.BlockPos, bool) (ret int32, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) EntityRemove(int32) error { return ErrUnsupported }
 func (Unsupported) EntityTeleport(int32, Loc, string, uint32) (ret bool, err error) {
 	return ret, ErrUnsupported
 }
@@ -353,15 +1009,17 @@ func (Unsupported) EntityEffects(int32) (ret []byte, err error) { return ret, Er
 func (Unsupported) EntityAttribute(int32, int32) (ret *AttrState, err error) {
 	return ret, ErrUnsupported
 }
-func (Unsupported) EntitySetAttribute(int32, int32, float64) error  { return ErrUnsupported }
-func (Unsupported) EntityPDC(int32) (ret any, err error)            { return ret, ErrUnsupported }
-func (Unsupported) EntitySetPDC(int32, any) error                   { return ErrUnsupported }
-func (Unsupported) EntityShooter(int32) (ret int32, err error)      { return ret, ErrUnsupported }
-func (Unsupported) PlayerKick(int32, text.Text) error               { return ErrUnsupported }
-func (Unsupported) PlayerSetInvItem(int32, int16, item.Stack) error { return ErrUnsupported }
-func (Unsupported) PlayerSetInvAll(int32, []item.Stack) error       { return ErrUnsupported }
-func (Unsupported) PlayerResync(int32) error                        { return ErrUnsupported }
-func (Unsupported) PlayerSetMode(int32, uint8) error                { return ErrUnsupported }
+func (Unsupported) EntitySetAttribute(int32, int32, float64) error      { return ErrUnsupported }
+func (Unsupported) EntityPDC(int32) (ret any, err error)                { return ret, ErrUnsupported }
+func (Unsupported) EntitySetPDC(int32, any) error                       { return ErrUnsupported }
+func (Unsupported) EntityShooter(int32) (ret int32, err error)          { return ret, ErrUnsupported }
+func (Unsupported) EntityByUUID([16]byte) (ret int32, err error)        { return ret, ErrUnsupported }
+func (Unsupported) EntityInventory(int32, uint8) (ret int32, err error) { return ret, ErrUnsupported }
+func (Unsupported) PlayerKick(int32, text.Text) error                   { return ErrUnsupported }
+func (Unsupported) PlayerSetInvItem(int32, int16, item.Stack) error     { return ErrUnsupported }
+func (Unsupported) PlayerSetInvAll(int32, []item.Stack) error           { return ErrUnsupported }
+func (Unsupported) PlayerResync(int32) error                            { return ErrUnsupported }
+func (Unsupported) PlayerSetMode(int32, uint8) error                    { return ErrUnsupported }
 func (Unsupported) PlayerTitle(int32, *text.Text, *text.Text, int32, int32, int32, bool) error {
 	return ErrUnsupported
 }
@@ -387,6 +1045,7 @@ func (Unsupported) ViewOpen(int32, int32, text.Text) (ret int32, err error) {
 func (Unsupported) ViewClose(int32, string) error                            { return ErrUnsupported }
 func (Unsupported) ViewCursor(int32) (ret item.Stack, err error)             { return ret, ErrUnsupported }
 func (Unsupported) ViewSetCursor(int32, item.Stack) error                    { return ErrUnsupported }
+func (Unsupported) ViewInfo(int32) (ret ViewInfo, err error)                 { return ret, ErrUnsupported }
 func (Unsupported) BarCreate([16]byte, text.Text, uint8, uint8, uint8) error { return ErrUnsupported }
 func (Unsupported) BarUpdate([16]byte, uint8, text.Text, float32, uint8, uint8, uint8) error {
 	return ErrUnsupported
@@ -422,6 +1081,13 @@ func (Unsupported) BlockSetBiome(int32, geom.BlockPos, int32) error { return Err
 func (Unsupported) BlockDrops(int32, geom.BlockPos, item.Stack, int32) (ret []item.Stack, err error) {
 	return ret, ErrUnsupported
 }
+func (Unsupported) WorldEffect(int32, geom.BlockPos, int32, int32, []int32) error {
+	return ErrUnsupported
+}
+func (Unsupported) WorldChunkData(int32, int32, int32) (ret any, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) WorldSetChunkData(int32, int32, int32, any) error       { return ErrUnsupported }
 func (Unsupported) EntityDamage(int32, float64, int32, int32) error        { return ErrUnsupported }
 func (Unsupported) EntityEffectRemove(int32, int32) error                  { return ErrUnsupported }
 func (Unsupported) EntityRide(int32, int32, bool) (ret bool, err error)    { return ret, ErrUnsupported }
@@ -433,6 +1099,7 @@ func (Unsupported) EntityLaunch(int32, int32, geom.Vec3) (ret int32, err error) 
 	return ret, ErrUnsupported
 }
 func (Unsupported) EntityTarget(int32, int32) error                     { return ErrUnsupported }
+func (Unsupported) EntitySetModifiers(int32, int32, []AttrMod) error    { return ErrUnsupported }
 func (Unsupported) PlayerFly(int32, bool, bool, float32, float32) error { return ErrUnsupported }
 func (Unsupported) PlayerListName(int32, *text.Text, int32) error       { return ErrUnsupported }
 func (Unsupported) PlayerClientTime(int32, int64, bool, bool) error     { return ErrUnsupported }
@@ -448,3 +1115,5 @@ func (Unsupported) ServerBan(string, string, string, int64, string) error { retu
 func (Unsupported) ServerPardon(string, string) error                     { return ErrUnsupported }
 func (Unsupported) ServerOp([16]byte, bool) error                         { return ErrUnsupported }
 func (Unsupported) ServerStop() error                                     { return ErrUnsupported }
+func (Unsupported) ServerList(string) (ret []ListEntry, err error)        { return ret, ErrUnsupported }
+func (Unsupported) PlayerRespawn(int32) error                             { return ErrUnsupported }

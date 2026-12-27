@@ -195,6 +195,9 @@ public final class Peer implements Calls {
     }
 
     @Override
+    public void opChanged(UUID id, boolean on) {}
+
+    @Override
     public List<String> complete(int sender, String line) {
         String[] a = line.split(" ");
         try {
