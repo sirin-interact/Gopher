@@ -80,9 +80,13 @@ func TestSmallTables(t *testing.T) {
 			{"type":"item","name":"stick"}]}]}]}`,
 		"data/minecraft/loot_table/nested.json": `{"pools":[{"rolls":2,"bonus_rolls":1,"entries":[{"type":"loot_table","value":"choice"}]},
 			{"rolls":1,"entries":[{"type":"loot_table","value":{"pools":[{"rolls":1,"entries":[{"type":"tag","name":"fruit"}]}]}}]}]}`,
-		"data/minecraft/loot_table/worn.json":   `{"pools":[{"rolls":1,"entries":[{"type":"item","name":"sword","modifier":[{"type":"set_damage","damage":0.25}]}]}]}`,
-		"data/minecraft/loot_table/none.json":   `{"pools":[{"rolls":1,"entries":[{"type":"item","name":"apple","modifier":[{"type":"set_count","count":0},{"type":"set_count","count":5}]}]}]}`,
+		"data/minecraft/loot_table/worn.json": `{"pools":[{"rolls":1,"entries":[{"type":"item","name":"sword","modifier":[{"type":"set_damage","damage":0.25}]}]}]}`,
+		"data/minecraft/loot_table/none.json": `{"pools":[{"rolls":1,"entries":[{"type":"item","name":"apple","modifier":[{"type":"discard"},{"type":"set_count","count":5}]},
+			{"type":"item","name":"apple","modifier":{"type":"set_count","count":-1}}]}]}`,
+		"data/minecraft/loot_table/raised.json": `{"pools":[{"rolls":1,"entries":[{"type":"item","name":"apple","modifier":[{"type":"set_count","count":0},{"type":"set_count","count":5,"add":true}]}]}]}`,
 		"data/minecraft/loot_table/ring.json":   `{"pools":[{"rolls":2,"entries":[{"type":"loot_table","value":"ring"}]},{"rolls":1,"entries":[{"type":"item","name":"stick"}]}]}`,
+		"data/minecraft/loot_table/wide.json": `{"pools":[{"rolls":4000,"entries":[{"type":"loot_table","value":{"pools":[{"rolls":4000,"entries":[{"type":"loot_table",
+			"value":{"pools":[{"rolls":4000,"entries":[{"type":"empty"}]}]}}]}]}}]}]}`,
 		"data/minecraft/loot_table/huge.json":   `{"pools":[{"rolls":2000000000,"entries":[{"type":"item","name":"apple","modifier":{"type":"set_count","count":2000000000}}]}]}`,
 		"data/minecraft/loot_table/broken.json": `{"pools":[{"rolls":1,"entries":[{"type":"item","name":"apple","modifier":{"type":"set_color"}}]}]}`,
 		"data/minecraft/loot_table/partly.json": `{"pools":[{"rolls":1,"entries":[{"type":"loot_table","value":"broken"}]},{"rolls":1,"entries":[{"type":"item","name":"stick"}]}]}`,
@@ -114,8 +118,17 @@ func TestSmallTables(t *testing.T) {
 	if len(worn) != 1 || l.items.Damage(worn[0]) != 75 {
 		t.Errorf("worn: %+v", worn)
 	}
-	if got := tally(t, l, "none", Context{}, 1); len(got) != 0 {
+	if got := tally(t, l, "none", Context{}, 20); len(got) != 0 {
 		t.Errorf("an empty stack came back: %v", got)
+	}
+	if got := tally(t, l, "raised", Context{}, 1); got["apple"] != 5 {
+		t.Errorf("a count that was 0 for a while: %v", got)
+	}
+	if got, err := l.Roll(nil, "minecraft:ring", &Context{Rand: newRand()}); err == nil || len(got) != 1 {
+		t.Errorf("a table inside itself gave %+v (%v)", got, err)
+	}
+	if got := must(t, l, "wide"); len(got) > maxRolls {
+		t.Errorf("tables with many rolls inside each other gave %d stacks", len(got))
 	}
 	if got := len(must(t, l, "huge")); got != maxStacks {
 		t.Errorf("a huge table gave %d stacks", got)
@@ -134,6 +147,9 @@ func TestSmallTables(t *testing.T) {
 		if _, err := l.Table(bad); err == nil || !strings.Contains(err.Error(), string(bad)) {
 			t.Errorf("%s: %v", bad, err)
 		}
+	}
+	if _, kept := l.loaded["minecraft:missing"]; kept {
+		t.Error("the name of a missing table is kept")
 	}
 }
 
@@ -259,6 +275,10 @@ func TestPackDrops(t *testing.T) {
 		plain, more := tally(t, l, "entities/cow", Context{This: mob{}}, 3000), tally(t, l, "entities/cow", Context{This: mob{}, Attacker: looting}, 3000)
 		if !near(plain["beef"], 6000, 200) || !near(more["beef"], 10500, 400) {
 			t.Errorf("cows gave %v, and %v with looting", plain, more)
+		}
+		flesh := tally(t, l, "entities/zombie", Context{This: mob{}, Attacker: looting}, 6000)
+		if !near(flesh["rotten_flesh"], 15000, 600) {
+			t.Errorf("zombies gave %v with looting", flesh)
 		}
 		red := mob{components: map[key.Key]any{"minecraft:sheep/color": "red"}, details: map[string]any{"sheep/sheared": false}}
 		if got := tally(t, l, "entities/sheep", Context{This: red}, 20); got["red_wool"] != 20 || got["white_wool"] != 0 {

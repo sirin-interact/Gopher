@@ -36,8 +36,9 @@ type Context struct {
 	rolled    []item.Stack
 	modifiers []modifier // around the present entry
 	options   []option
+	active    []*Table // those being rolled, the outermost first
+	rolls     int
 	surcharge int32
-	depth     int
 	err       error // of a table inside another one
 }
 

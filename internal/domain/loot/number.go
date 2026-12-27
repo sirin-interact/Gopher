@@ -24,7 +24,7 @@ func (n uniform) whole(x *Context) int32 {
 	if least >= most {
 		return least
 	}
-	return least + int32(x.Rand.IntN(int(most-least)+1))
+	return least + int32(x.Rand.IntN(int(most)-int(least)+1))
 }
 
 func (n uniform) real(x *Context) float32 {

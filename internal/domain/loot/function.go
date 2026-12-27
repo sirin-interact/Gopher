@@ -13,7 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// modifier changes a rolled item. An empty result throws it away.
+// modifier changes a rolled item, which may have a count of 0.
 type modifier func(*Context, item.Stack) item.Stack
 
 func unchanged(_ *Context, s item.Stack) item.Stack { return s }
@@ -39,9 +39,6 @@ func (p *parser) modifiers(n datafile.Node) modifier {
 	}
 	return func(x *Context, s item.Stack) item.Stack {
 		for _, f := range list {
-			if s.Empty() {
-				return s
-			}
 			s = f(x, s)
 		}
 		return s
@@ -79,10 +76,12 @@ func (p *parser) function(n datafile.Node) modifier {
 	case "minecraft:set_count":
 		count, add := readNumber(n.Field("count")), n.Field("add").BoolOr(false)
 		return func(x *Context, s item.Stack) item.Stack {
-			if !add {
-				return s.WithCount(count.whole(x))
+			before := int32(0)
+			if add {
+				before = max(s.Count, 0)
 			}
-			return s.WithCount(s.Count + count.whole(x))
+			s.Count = before + count.whole(x)
+			return s
 		}
 	case "minecraft:limit_count":
 		return limitCount(n.Field("limit"))
@@ -97,20 +96,23 @@ func (p *parser) function(n datafile.Node) modifier {
 					left++
 				}
 			}
-			return s.WithCount(left)
+			s.Count = left
+			return s
 		}
 	case "minecraft:apply_bonus":
 		return p.applyBonus(n)
 	case "minecraft:enchanted_count_increase":
 		id, count, limit := p.enchantment(n), readNumber(n.Field("count")), n.Field("limit").IntOr(0)
 		return func(x *Context, s item.Stack) item.Stack {
-			if level := p.attackerLevel(x, id); level > 0 {
-				s.Count += round(float32(level) * count.real(x))
+			level := p.attackerLevel(x, id)
+			if level <= 0 {
+				return s
 			}
+			s.Count = max(s.Count, 0) + round(float32(level)*count.real(x))
 			if limit > 0 {
 				s.Count = min(s.Count, limit)
 			}
-			return s.WithCount(s.Count)
+			return s
 		}
 	case "minecraft:furnace_smelt":
 		return func(_ *Context, s item.Stack) item.Stack {
@@ -243,7 +245,7 @@ func limitCount(n datafile.Node) modifier {
 		if most != nil {
 			s.Count = min(s.Count, most.whole(x))
 		}
-		return s.WithCount(s.Count)
+		return s
 	}
 }
 
@@ -273,7 +275,8 @@ func (p *parser) applyBonus(n datafile.Node) modifier {
 		formula.Failf("unknown formula")
 	}
 	return func(x *Context, s item.Stack) item.Stack {
-		return s.WithCount(bonus(x, s.Count, p.enchantments.Active(x.Tool, id)))
+		s.Count = bonus(x, max(s.Count, 0), p.enchantments.Active(x.Tool, id))
+		return s
 	}
 }
 
