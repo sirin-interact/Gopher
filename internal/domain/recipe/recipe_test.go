@@ -142,6 +142,10 @@ func TestRepair(t *testing.T) {
 	if got, _ = craft(b, cells); got.Item != b.stack("axe", 1) {
 		t.Errorf("over-repaired item is %+v", got.Item)
 	}
+	cells[2], cells[6] = b.Items.With(b.stack("axe", 1), b.Items.Types.Unbreakable, item.Unit{}), b.Items.WithDamage(b.stack("axe", 1), 100)
+	if got, _ = craft(b, cells); got.Item != b.stack("axe", 1) {
+		t.Errorf("an unbreakable item gives %+v", got.Item)
+	}
 }
 
 // example picks the first item of every ingredient of a recipe.
