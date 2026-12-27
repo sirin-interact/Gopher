@@ -1,0 +1,241 @@
+// Package login takes a new connection from the first byte to the play state.
+package login
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"net"
+	"net/netip"
+	"os"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/crypt"
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+const (
+	loginTimeout     = 30 * time.Second
+	writeTimeout     = 30 * time.Second
+	beatInterval     = 15 * time.Second
+	legacyWait       = 200 * time.Millisecond
+	lingerTime       = time.Second
+	compressionLevel = 6
+)
+
+// Forwarder reads the identity that a trusted proxy vouches for.
+type Forwarder interface {
+	// Query is the login query that asks for it. An empty channel means that it is part of the handshake host.
+	Query() (channel key.Key, payload []byte)
+	// Identify gets the host or the answer to the query, nil when the client did not understand the query.
+	Identify(name string, data []byte) (port.Profile, netip.Addr, error)
+}
+
+type Options struct {
+	Data *registry.Data
+	// Packets finds a packet id by state, direction and name, as the version pack spells them.
+	Packets func(state, direction, name string) (id int32, ok bool)
+	// Custom reports entries that the client's own copy of the game does not contain in this form. It may be nil.
+	Custom func(registry, entry key.Key) bool
+	// Value finds the NBT of a synchronized entry. Without it Registry.Values is used, which cannot hold entries that are lists.
+	Value func(registry, entry key.Key) any
+
+	Auth   port.Auth
+	Online bool      // players have genuine accounts: checked here, or by the proxy when Proxy is set
+	Proxy  Forwarder // replaces Auth and encryption
+
+	Transfers bool
+	AnyName   bool // accept every name that vanilla accepts, not only letters, digits, '_' and '.'
+	Threshold int  // smallest packet that is compressed, negative for never
+	Brand     string
+	Pack      *out.Pack
+
+	// These replace vanilla's messages when they are set.
+	OutdatedClient, OutdatedServer text.Text
+}
+
+// Server holds everything that connections share. It is safe for concurrent use.
+type Server struct {
+	Options
+	layout  layout
+	ids     packetIDs
+	session [16]byte
+	rsa     *crypt.RSA
+	frames  *frame.Encoder
+
+	// frames that every connection gets; vanilla leaves out the entries that the client has itself
+	opening, vanilla, full, pack []byte
+
+	loginTimeout, beatInterval, legacyWait, lingerTime time.Duration
+}
+
+func New(o Options) (*Server, error) {
+	s := &Server{Options: o, loginTimeout: loginTimeout, beatInterval: beatInterval, legacyWait: legacyWait, lingerTime: lingerTime}
+	if o.Auth == nil && o.Proxy == nil {
+		return nil, errors.New("login: neither Auth nor Proxy is set")
+	}
+	var ok bool
+	if s.layout, ok = layouts[o.Data.Version.Protocol]; !ok {
+		return nil, fmt.Errorf("login: no layout for protocol %d", o.Data.Version.Protocol)
+	}
+	if s.layout.packs == nil {
+		s.layout.packs = []string{o.Data.Version.Name}
+	}
+	var err error
+	if s.frames, err = frame.NewEncoder(compressionLevel); err != nil {
+		return nil, fmt.Errorf("login: %w", err)
+	}
+	if s.ids, err = s.layout.packets(o.Packets); err != nil {
+		return nil, fmt.Errorf("login: %w", err)
+	}
+	if !s.layout.acknowledged && o.Online && o.Proxy == nil {
+		if s.rsa, err = crypt.NewRSA(); err != nil {
+			return nil, fmt.Errorf("login: %w", err)
+		}
+	}
+	if err = s.prepare(); err != nil {
+		return nil, fmt.Errorf("login: %w", err)
+	}
+	rand.Read(s.session[:])
+	return s, nil
+}
+
+// Session is a connection that reached the play state. The fields belong to the caller from then on.
+type Session struct {
+	Reader      *frame.Reader  // already decrypts and decompresses
+	Encrypt     *crypt.CFB8    // nil when the connection is not encrypted
+	Threshold   int            // negative when compression is off
+	Remote      netip.AddrPort // the player's own address, also behind a proxy
+	Host        string         // host:port as the player typed it
+	Transferred bool
+	Player      port.Player
+
+	server *Server
+	stream *stream
+}
+
+// Refusal is a connection that was closed with a message for the player.
+type Refusal struct {
+	Player  string // empty when the client did not say its name yet
+	Message text.Text
+	Err     error // nil when the server simply said no
+}
+
+func (r *Refusal) Error() string {
+	s := "login: refused: " + plain(r.Message.Value)
+	if r.Err != nil {
+		s += ": " + r.Err.Error()
+	}
+	return s
+}
+
+func (r *Refusal) Unwrap() error     { return r.Err }
+func (r *Refusal) Reason() text.Text { return r.Message }
+
+func refuse(key string) error { return &Refusal{Message: translate(key)} }
+
+type reasoned interface{ Reason() text.Text }
+
+// because gives err a message for the player, unless it already has one or is a timeout.
+func because(doing string, err error, key string) error {
+	err = fmt.Errorf("%s: %w", doing, err)
+	if known := reasoned(nil); errors.As(err, &known) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	return &Refusal{Message: translate(key), Err: err}
+}
+
+// Accept serves a new connection. After a status request the session is nil without an error. The caller always closes raw.
+func (s *Server) Accept(ctx context.Context, raw net.Conn, remote netip.AddrPort, door port.Door) (*Session, error) {
+	defer context.AfterFunc(ctx, func() { raw.Close() })()
+	remote = netip.AddrPortFrom(remote.Addr().Unmap(), remote.Port())
+	session, err := s.accept(ctx, raw, remote, door)
+	if err != nil && ctx.Err() != nil {
+		return nil, fmt.Errorf("login: %w", context.Cause(ctx))
+	}
+	return session, err
+}
+
+func (s *Server) accept(ctx context.Context, raw net.Conn, remote netip.AddrPort, door port.Door) (*Session, error) {
+	if err := raw.SetReadDeadline(time.Now().Add(s.loginTimeout)); err != nil {
+		return nil, fmt.Errorf("login: %w", err)
+	}
+	c := newStream(raw, s.frames)
+	if done, err := s.legacyPing(ctx, c, remote, door); done || err != nil {
+		return nil, err
+	}
+	h, err := s.readIntention(c)
+	if err != nil {
+		return nil, fmt.Errorf("login: handshake: %w", err)
+	}
+	if h.next == nextStatus {
+		return nil, s.status(ctx, c, h, remote, door)
+	}
+	a := &attempt{Server: s, stream: c, door: door, intention: h, remote: remote}
+	session, err := a.run(ctx)
+	if err != nil {
+		return nil, a.fail(err)
+	}
+	return session, nil
+}
+
+// Reconfigure repeats the configuration once the client has left the play state. Nobody else may use the connection meanwhile.
+func (s *Session) Reconfigure(ctx context.Context) error {
+	defer context.AfterFunc(ctx, func() { s.stream.raw.Close() })()
+	s.Reader.SetLimit(maxPacket)
+	a := &attempt{Server: s.server, stream: s.stream, name: s.Player.Profile.Name, stage: configuring}
+	err := a.configure(&s.Player)
+	if err != nil && ctx.Err() != nil {
+		return fmt.Errorf("login: %w", context.Cause(ctx))
+	}
+	if err != nil {
+		return a.fail(err)
+	}
+	return nil
+}
+
+// fail tells the client why the connection ends, if it can still understand it.
+func (a *attempt) fail(err error) error {
+	var known reasoned
+	var bad *malformed
+	refusal := &Refusal{Player: a.name, Err: err}
+	switch {
+	case errors.As(err, &known):
+		if refusal.Message = known.Reason(); refusal.Message.Value == nil {
+			refusal.Message = translate("multiplayer.disconnect.generic")
+		}
+	case errors.As(err, &bad):
+		refusal.Message = translate("disconnect.packetError")
+	case errors.Is(err, os.ErrDeadlineExceeded), errors.Is(err, context.DeadlineExceeded):
+		refusal.Message = translate("multiplayer.disconnect.slow_login")
+	default:
+		return fmt.Errorf("login: %w", err)
+	}
+	if r, ok := err.(*Refusal); ok {
+		refusal.Err = r.Err
+	}
+	switch a.stage {
+	case loggingIn:
+		w := a.begin(loginDisconnect)
+		w.String(string(appendJSON(nil, refusal.Message.Value)))
+		a.end()
+	case configuring:
+		w := a.begin(a.ids.config.out.disconnect)
+		w.NBT(refusal.Message.Value)
+		a.end()
+	case silent:
+		return refusal
+	}
+	if err := a.flush(); err == nil {
+		a.linger(a.lingerTime)
+	} else if refusal.Err == nil {
+		refusal.Err = err
+	}
+	return refusal
+}
