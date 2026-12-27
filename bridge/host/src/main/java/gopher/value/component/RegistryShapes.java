@@ -27,16 +27,17 @@ import gopher.value.nbt.NbtException;
 import gopher.value.nbt.Snbt;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 
 /** Shapes that name entries of registries, and the larger values that are built from them. */
 final class RegistryShapes {
     private static final String TAG = "#";
     private static final String AIR = "minecraft:air";
     private static final int MAX_CONTAINER_SLOTS = 256;
+    private static final int MAX_INNER_COUNT = 99;
     private static final Set<String> TEXT_KINDS = Set.of("text", "translate", "keybind", "score", "selector", "nbt",
             "sprite", "player", "object");
 
@@ -252,6 +253,9 @@ final class RegistryShapes {
         if (id.equals(AIR) || count < 1) {
             throw new NbtException("an empty stack cannot be part of another value");
         }
+        if (count > MAX_INNER_COUNT && protocol > ComponentShapes.V1_21_11) {
+            throw new NbtException("a stack inside another value holds at most " + MAX_INNER_COUNT + ", not " + count);
+        }
         boolean counted = count != 1 || protocol <= ComponentShapes.V1_21_11;
         return Compound.builder().put("id", id).put("count", counted ? count : null)
                 .put("components", patch.isEmpty() ? null : patch).build();
@@ -305,18 +309,18 @@ final class RegistryShapes {
         return itemOf(names.name("item", id), count, patch.build());
     }
 
+    /** Ordered by slot. Of several items in one slot the last one stays, as in the game. */
     private Object normaliseContainer(Object value) {
-        List<Object> slots = new ArrayList<>();
-        Set<Integer> used = new HashSet<>();
+        Map<Integer, Object> slots = new TreeMap<>();
         for (Object element : elements(value)) {
             Compound slot = compound(element);
             int index = slot.integer("slot", -1);
-            if (index < 0 || index >= MAX_CONTAINER_SLOTS || !used.add(index)) {
-                throw new NbtException("slot " + slot.get("slot") + " is invalid or used twice");
+            if (index < 0 || index >= MAX_CONTAINER_SLOTS) {
+                throw new NbtException("there is no slot " + slot.get("slot"));
             }
-            slots.add(Compound.builder().put("slot", index).put("item", item.normalise(slot.get("item"))).build());
+            slots.put(index, Compound.builder().put("slot", index).put("item", item.normalise(slot.get("item"))).build());
         }
-        return List.copyOf(slots);
+        return List.copyOf(slots.values());
     }
 
     private Object readContainer(Wire in) {

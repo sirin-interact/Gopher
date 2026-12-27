@@ -22,6 +22,8 @@ final class Shapes {
     static final Shape LONG = of(value -> number(value).longValue(), Wire::longInteger);
     static final Shape FLOAT = of(value -> number(value).floatValue(), Wire::decimal);
     static final Shape DOUBLE = of(value -> number(value).doubleValue(), Wire::longDecimal);
+    static final Shape NOT_NEGATIVE = decimal(0, Float.MAX_VALUE);
+    static final Shape POSITIVE = decimal(Float.MIN_VALUE, Float.MAX_VALUE);
     static final Shape BOOL = of(value -> Nbt.flag(number(value).byteValue() != 0), Wire::flagValue);
     static final Shape UNSIGNED_BYTE = of(Shapes::unsignedByte, in -> (byte) in.varInt());
     static final Shape STRING = of(Shapes::string, Wire::string);
@@ -135,6 +137,20 @@ final class Shapes {
 
     static Shape between(int low, int high) {
         return of(value -> range(number(value).intValue(), low, high), Wire::varInt);
+    }
+
+    static Shape atLeast(int low) {
+        return between(low, Integer.MAX_VALUE);
+    }
+
+    static Shape decimal(float low, float high) {
+        return of(value -> {
+            float number = number(value).floatValue();
+            if (!(number >= low && number <= high)) {
+                throw new NbtException(number + " is not between " + low + " and " + high);
+            }
+            return number;
+        }, Wire::decimal);
     }
 
     static Shape text(int limit) {
