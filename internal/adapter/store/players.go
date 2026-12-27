@@ -18,6 +18,7 @@ import (
 
 // Players implements port.PlayerStore.
 type Players struct {
+	level    *Level
 	dir      string
 	version  int32
 	worlds   *worldIDs
@@ -33,12 +34,25 @@ var _ port.PlayerStore = (*Players)(nil)
 func (l *Level) Players(names *NameCache) *Players {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return &Players{dir: l.layout.players(), version: l.version, worlds: &l.ids, names: names, upgrader: l.o.Upgrader, log: l.o.Log}
+	return &Players{level: l, dir: l.layout.players(), version: l.version, worlds: &l.ids, names: names, upgrader: l.o.Upgrader, log: l.o.Log}
 }
 
 func (p *Players) file(id [16]byte) string { return filepath.Join(p.dir, FormatUUID(id)+".dat") }
 
-func (p *Players) lock(id [16]byte) *sync.Mutex { return &p.locks[id[15]%64] }
+// lock returns a function to call when the file of the player is no longer in use.
+func (p *Players) lock(id [16]byte) (unlock func(), err error) {
+	p.level.inUse.RLock()
+	if !p.level.open {
+		p.level.inUse.RUnlock()
+		return nil, ErrClosed
+	}
+	mu := &p.locks[id[15]%64]
+	mu.Lock()
+	return func() {
+		mu.Unlock()
+		p.level.inUse.RUnlock()
+	}, nil
+}
 
 // Load returns nil when the player is new, and the save before when the last one is damaged.
 func (p *Players) Load(ctx context.Context, id [16]byte) (*nbt.Compound, error) {
@@ -54,16 +68,24 @@ func (p *Players) Load(ctx context.Context, id [16]byte) (*nbt.Compound, error) 
 	}
 	most, _ := data.Int64("WorldUUIDMost")
 	least, _ := data.Int64("WorldUUIDLeast")
-	if dim, ok := p.worlds.dimension(whole(most, least)); ok {
+	id = whole(most, least)
+	name, _ := data.String("Dimension")
+	if own, ok := p.worlds.id(key.Key(name)); ok && own == id {
+		return data, nil // copied worlds have the same id
+	}
+	if dim, ok := p.worlds.dimension(id); ok {
 		data.Put("Dimension", string(dim)) // Paper goes by the id as well
 	}
 	return data, nil
 }
 
 func (p *Players) read(id [16]byte) (*nbt.Compound, error) {
-	p.lock(id).Lock()
-	defer p.lock(id).Unlock()
-	data, err := readOrRestore(p.file(id), p.log)
+	unlock, err := p.lock(id)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	data, err := readOrRestore(p.file(id), "", p.log)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -133,8 +155,11 @@ func (p *Players) Save(ctx context.Context, id [16]byte, data *nbt.Compound) err
 		out.Delete("WorldUUIDMost")
 		out.Delete("WorldUUIDLeast")
 	}
-	p.lock(id).Lock()
-	defer p.lock(id).Unlock()
+	unlock, err := p.lock(id)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := writeNBT(p.file(id), p.file(id)+"_old", out); err != nil {
 		return fmt.Errorf("save player %s: %w", FormatUUID(id), err)
 	}

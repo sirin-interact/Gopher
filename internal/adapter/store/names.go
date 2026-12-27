@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -18,10 +16,11 @@ const nameLifetime = 30 * 24 * time.Hour
 type NameCache struct {
 	name  string
 	limit int
+	now   func() time.Time
 
-	mu      sync.Mutex
+	file    sync.Mutex   // held while the file is written, which can take long
+	mu      sync.RWMutex // guards entries, which only a holder of file replaces
 	entries []cachedName // the latest first
-	now     func() time.Time
 }
 
 type cachedName struct {
@@ -33,7 +32,7 @@ type cachedName struct {
 // OpenNames reads the cache. One that cannot be read is replaced by the next Add, and the error says why.
 func OpenNames(name string, limit int) (*NameCache, error) {
 	c := &NameCache{name: name, limit: limit, now: time.Now}
-	content, err := os.ReadFile(name)
+	content, err := readFile(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return c, nil
 	}
@@ -56,17 +55,20 @@ func OpenNames(name string, limit int) (*NameCache, error) {
 
 // Add remembers the name of a player and writes the file.
 func (c *NameCache) Add(id [16]byte, name string) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.entries = slices.DeleteFunc(c.entries, func(e cachedName) bool {
-		return e.id == id || strings.EqualFold(e.name, name) || !e.expires.After(c.now())
-	})
-	c.entries = slices.Insert(c.entries, 0, cachedName{id, name, c.now().Add(nameLifetime)})
-	if len(c.entries) > c.limit {
-		c.entries = c.entries[:c.limit]
+	c.file.Lock()
+	defer c.file.Unlock()
+	next := []cachedName{{id, name, c.now().Add(nameLifetime)}}
+	for _, e := range c.entries {
+		if e.id != id && !strings.EqualFold(e.name, name) && e.expires.After(c.now()) {
+			next = append(next, e)
+		}
 	}
-	rows := make([]object, len(c.entries))
-	for i, e := range c.entries {
+	next = next[:min(len(next), max(c.limit, 0))]
+	c.mu.Lock()
+	c.entries = next
+	c.mu.Unlock()
+	rows := make([]object, len(next))
+	for i, e := range next {
 		rows[i] = object{{"name", e.name}, {"uuid", FormatUUID(e.id)}, {"expiresOn", e.expires.Format(dateFormat)}}
 	}
 	content, err := json.Marshal(rows)
@@ -81,8 +83,8 @@ func (c *NameCache) Add(id [16]byte, name string) error {
 
 // Find returns the player with a name, in any case.
 func (c *NameCache) Find(name string) (id [16]byte, exact string, ok bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.mu.RLock()
+	defer c.mu.RUnlock()
 	for _, e := range c.entries {
 		if strings.EqualFold(e.name, name) {
 			return e.id, e.name, true
@@ -97,8 +99,8 @@ func (c *NameCache) All() map[[16]byte]string {
 	if c == nil {
 		return names
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.mu.RLock()
+	defer c.mu.RUnlock()
 	for _, e := range c.entries {
 		names[e.id] = e.name
 	}

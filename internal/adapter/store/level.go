@@ -57,7 +57,8 @@ type Level struct {
 
 	mu     sync.Mutex // held while files are written
 	layout layout
-	open   bool
+	inUse  sync.RWMutex // held for reading while the file of a player is, so that Close waits
+	open   bool         // changes with mu and inUse held, one of them is enough to read it
 	locks  []*os.File
 	levels map[string]*nbt.Compound // Data of level.dat by folder. Only 1.21.11 on Paper has more than one
 	ids    worldIDs
@@ -111,6 +112,14 @@ func (l *Level) Folder(dim key.Key) string { return l.layout.folder(dim) }
 
 func levelFile(dir string) string { return filepath.Join(dir, "level.dat") }
 
+func hasLevel(dir string) bool { return exists(levelFile(dir)) || exists(levelFile(dir)+"_old") }
+
+func (l *Level) setOpen(open bool) {
+	l.inUse.Lock()
+	defer l.inUse.Unlock()
+	l.open = open
+}
+
 // Open locks and reads the world, or creates it.
 func (l *Level) Open(ctx context.Context) (*port.LevelInfo, error) {
 	l.mu.Lock()
@@ -126,12 +135,12 @@ func (l *Level) Open(ctx context.Context) (*port.LevelInfo, error) {
 		l.unlock()
 		return nil, fmt.Errorf("open world %s: %w", l.o.Dir, err)
 	}
-	l.open = true
+	l.setOpen(true)
 	return info, nil
 }
 
 func (l *Level) start() (*port.LevelInfo, error) {
-	created := exists(levelFile(l.o.Dir)) || exists(levelFile(l.o.Dir)+"_old")
+	created := hasLevel(l.o.Dir)
 	if !created && l.o.New == nil {
 		return nil, fs.ErrNotExist
 	}
@@ -198,14 +207,11 @@ func (l *Level) unlock() {
 }
 
 func (l *Level) readLevel(dir string) (*nbt.Compound, error) {
-	root, err := readOrRestore(levelFile(dir), l.o.Log)
+	root, err := readOrRestore(levelFile(dir), "Data", l.o.Log)
 	if err != nil {
 		return nil, err
 	}
-	data, ok := root.Compound("Data")
-	if !ok {
-		return nil, fmt.Errorf("%s has no Data", levelFile(dir))
-	}
+	data, _ := root.Compound("Data")
 	if v, _ := data.Int32("DataVersion"); v != l.version {
 		saved, _ := data.Compound("Version")
 		name, _ := saved.String("Name")
@@ -288,7 +294,7 @@ func (l *Level) info(main *nbt.Compound, dims []*world.Dimension, seed int64) (*
 	source := main
 	i.GameTime, _ = main.Int64("Time")
 	if !l.layout.old && l.layout.paper {
-		own, err := l.saved(overworld, overrides)
+		own, err := l.savedOverrides(overworld)
 		if err != nil {
 			return nil, err
 		}
@@ -395,9 +401,19 @@ func putDifficulty(data *nbt.Compound, info *port.LevelInfo) {
 	settings.Put("difficulty", difficulties[info.Difficulty]).PutBool("hardcore", info.Hardcore)
 }
 
+// savedOverrides returns nil for a damaged file, because level.dat has the same.
+func (l *Level) savedOverrides(dim key.Key) (*nbt.Compound, error) {
+	data, err := l.saved(dim, overrides)
+	if errors.Is(err, ErrCorrupted) {
+		l.o.Log.Warnf("Using level.dat instead of the settings of %s: %v", dim, err)
+		return nil, nil
+	}
+	return data, err
+}
+
 // saveOverrides writes what Paper keeps for each world. Only the overworld follows the level in all of it.
 func (l *Level) saveOverrides(dim key.Key, info *port.LevelInfo) error {
-	data, err := l.saved(dim, overrides)
+	data, err := l.savedOverrides(dim)
 	if err != nil {
 		return err
 	}
@@ -444,9 +460,9 @@ func (l *Level) saved(dim, name key.Key) (*nbt.Compound, error) {
 		}
 	}
 	path, other := l.layout.file(dim, name)
-	root, err := readNBT(path)
+	root, err := readNBT(path, "data")
 	if errors.Is(err, fs.ErrNotExist) && other != "" {
-		root, err = readNBT(other)
+		root, err = readNBT(other, "data")
 	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -454,10 +470,7 @@ func (l *Level) saved(dim, name key.Key) (*nbt.Compound, error) {
 	if err != nil {
 		return nil, fmt.Errorf("saved data %s: %w", name, err)
 	}
-	data, ok := root.Compound("data")
-	if !ok {
-		return nil, fmt.Errorf("saved data %s has no content", name)
-	}
+	data, _ := root.Compound("data")
 	return data, nil
 }
 
@@ -531,7 +544,7 @@ func (l *Level) findID(dim key.Key) (id [16]byte, stored bool, err error) {
 			return uuidOf(words), true, nil
 		}
 	}
-	b, err := os.ReadFile(l.layout.uid(dim))
+	b, err := readFile(l.layout.uid(dim))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return id, false, err
 	}
@@ -543,11 +556,11 @@ func (l *Level) findID(dim key.Key) (id [16]byte, stored bool, err error) {
 	return id, false, nil
 }
 
-// Close gives the world free for other processes.
+// Close gives the world free for other processes. Players cannot be loaded or saved from then on.
 func (l *Level) Close() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.open = false
+	l.setOpen(false)
 	l.unlock()
 	return nil
 }

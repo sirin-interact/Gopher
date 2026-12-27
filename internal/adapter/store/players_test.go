@@ -62,6 +62,37 @@ func TestPlayersComeBack(t *testing.T) {
 	}
 }
 
+func TestPlayersAfterClose(t *testing.T) {
+	l, _ := openLevel(t, Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, 5141), New: &NewWorld{}})
+	p := l.Players(nil)
+	must(t, l.Close())
+	if err := p.Save(background, [16]byte{1}, nbt.NewCompound()); !errors.Is(err, ErrClosed) || exists(p.file([16]byte{1})) {
+		t.Errorf("a player was written into a world that others may use by now: %v", err)
+	}
+	if _, err := p.Load(background, [16]byte{1}); !errors.Is(err, ErrClosed) {
+		t.Errorf("error is %v", err)
+	}
+}
+
+func TestCopiedWorldsWithTheSameID(t *testing.T) {
+	dir := t.TempDir()
+	o := Options{Dir: filepath.Join(dir, "world"), Data: testData(t, 4671), New: &NewWorld{}}
+	l, info := openLevel(t, o)
+	id := info.WorldIDs[overworld]
+	must(t, l.Close())
+	must(t, os.WriteFile(filepath.Join(dir, "world_nether", "uid.dat"), id[:], 0o644))
+	l, _ = openLevel(t, o)
+	p := l.Players(nil)
+	for _, dim := range []key.Key{overworld, nether} {
+		must(t, p.Save(background, id, nbt.NewCompound().Put("Dimension", string(dim))))
+		data, err := p.Load(background, id)
+		must(t, err)
+		if v, _ := data.String("Dimension"); v != string(dim) {
+			t.Errorf("a player of %s is in %s", dim, v)
+		}
+	}
+}
+
 func TestDamagedPlayers(t *testing.T) {
 	l, _ := openLevel(t, Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, 5141), New: &NewWorld{}})
 	p := l.Players(nil)
@@ -84,7 +115,7 @@ func TestDamagedPlayers(t *testing.T) {
 	} {
 		must(t, damage())
 		expect(1)
-		if _, err := readNBT(p.file(id)); err != nil {
+		if _, err := readNBT(p.file(id), ""); err != nil {
 			t.Errorf("the next save would replace the only good file: %v", err)
 		}
 	}

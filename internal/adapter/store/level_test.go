@@ -248,6 +248,9 @@ func TestIDOfAnUpgradedWorld(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(o.Dir, "uid.dat"), id[:], 0o644))
 	for range 2 {
 		l, info := openLevel(t, o)
+		if lobby, err := l.WorldID("plugin:lobby"); err != nil || lobby == id {
+			t.Errorf("a world without an id has that of the overworld, %v", err)
+		}
 		if info.WorldIDs[overworld] != id {
 			t.Errorf("id is %x", info.WorldIDs[overworld])
 		}
@@ -326,18 +329,97 @@ func TestDamagedLevelFile(t *testing.T) {
 	}
 }
 
+// TestWorldWithoutLevelFile is about a world whose chunks are all there, which a new seed would ruin.
+func TestWorldWithoutLevelFile(t *testing.T) {
+	o := Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, 5141), New: &NewWorld{Seed: 1}}
+	l, info := openLevel(t, o)
+	info.GameTime = 50
+	must(t, l.Save(info))
+	must(t, l.Close())
+	must(t, os.Remove(levelFile(o.Dir)))
+	must(t, os.Remove(levelFile(o.Dir)+"_old"))
+	o.New = &NewWorld{Seed: 2}
+	if _, info = openLevel(t, o); info.Seed != 1 || info.GameTime != 50 {
+		t.Errorf("the seed is %d and the time %d", info.Seed, info.GameTime)
+	}
+}
+
+func TestVanillaLayoutIsFoundWithoutLevelFile(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "world")
+	settings := nbt.NewCompound().Put("seed", int64(3)).Put("dimensions", normalTerrain())
+	must(t, writeNBT(dataPath(dir, genSettings), "", nbt.NewCompound().Put("data", settings)))
+	must(t, writeNBT(levelFile(dir)+"_old", "", snbt(t, `{Data:{DataVersion:5141}}`)))
+	if l, _ := openLevel(t, Options{Dir: dir, Data: testData(t, 5141)}); l.layout.paper {
+		t.Error("a vanilla world would be saved in the layout of Paper")
+	}
+}
+
+// linkToItself puts a file in place that is there but cannot be read, whoever tries.
+func linkToItself(t *testing.T, name string) {
+	t.Helper()
+	must(t, os.RemoveAll(name))
+	if err := os.Symlink(filepath.Base(name), name); err != nil {
+		t.Skip(err)
+	}
+	t.Cleanup(func() {
+		if info, err := os.Lstat(name); err != nil || info.Mode()&fs.ModeSymlink == 0 {
+			t.Errorf("%s was replaced", name)
+		}
+	})
+}
+
+func TestFilesThatCannotBeReadStay(t *testing.T) {
+	o := Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, 5141), New: &NewWorld{}}
+	l, info := openLevel(t, o)
+	p := l.Players(nil)
+	id := [16]byte{1}
+	for range 2 {
+		must(t, p.Save(background, id, nbt.NewCompound()))
+		must(t, l.Save(info))
+	}
+	linkToItself(t, p.file(id))
+	if data, err := p.Load(background, id); err == nil {
+		t.Errorf("the save before the last one was used: %s", nbt.Format(data))
+	}
+	must(t, l.Close())
+	linkToItself(t, levelFile(o.Dir))
+	if _, err := NewLevel(o).Open(background); err == nil {
+		t.Error("the save before the last one was used")
+	}
+	must(t, os.Remove(levelFile(o.Dir)+"_old"))
+	if _, err := NewLevel(o).Open(background); err == nil {
+		t.Error("a new world was created")
+	}
+}
+
+func TestDamagedSettingsOfADimension(t *testing.T) {
+	l, info := openLevel(t, Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, 5141), New: &NewWorld{}})
+	must(t, os.WriteFile(l.layout.own(nether, overrides), []byte("garbage"), 0o644))
+	info.GameTime = 77
+	must(t, l.Save(info))
+	for _, d := range info.Dimensions {
+		own, err := l.Saved(d, overrides)
+		must(t, err)
+		if n, _ := own.Int64("game_time"); n != 77 {
+			t.Errorf("game time of %s is %d", d.Key, n)
+		}
+	}
+}
+
 func TestDamagedSavedDataIsCopied(t *testing.T) {
 	l, _ := openLevel(t, Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, 5141), New: &NewWorld{}})
 	name := dataPath(l.o.Dir, "minecraft:scoreboard")
 	must(t, os.MkdirAll(filepath.Dir(name), 0o755))
-	must(t, os.WriteFile(name, []byte{0x1F, 0x8B, 1}, 0o644))
-	for range 2 {
-		if _, err := l.Saved(nil, "minecraft:scoreboard"); !errors.Is(err, ErrCorrupted) {
-			t.Errorf("error is %v", err)
+	for i, content := range [][]byte{{0x1F, 0x8B, 1}, nbt.Encode(nil, "", snbt(t, `{Objectives:[]}`))} {
+		must(t, os.WriteFile(name, content, 0o644))
+		for range 2 {
+			if _, err := l.Saved(nil, "minecraft:scoreboard"); !errors.Is(err, ErrCorrupted) {
+				t.Errorf("error is %v", err)
+			}
 		}
-	}
-	if copies, _ := filepath.Glob(filepath.Join(filepath.Dir(name), "scoreboard_corrupted_*.dat")); len(copies) != 1 {
-		t.Errorf("copies: %v", copies)
+		if copies, _ := filepath.Glob(filepath.Join(filepath.Dir(name), "scoreboard_corrupted_*.dat")); len(copies) != i+1 {
+			t.Errorf("copies: %v", copies)
+		}
 	}
 }
 
@@ -461,7 +543,7 @@ func treesBelow(t *testing.T, dir string) map[string]*nbt.Compound {
 		if !strings.HasSuffix(name, ".dat") || strings.Contains(name, "/paper/") || strings.HasSuffix(name, "uid.dat") {
 			continue
 		}
-		tree, err := readNBT(filepath.Join(dir, name))
+		tree, err := readNBT(filepath.Join(dir, name), "")
 		must(t, err)
 		out[name] = tree
 	}
