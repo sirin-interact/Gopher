@@ -187,6 +187,27 @@ func TestMissingChunksCannotBeEntered(t *testing.T) {
 	}
 }
 
+func TestWaitingForTheChunkAfterATeleport(t *testing.T) {
+	r := newRig(t, nil)
+	r.game.step = func(*entity.Entity, geom.Vec3) Step { return Step{} }
+	c := r.ready("Steve")
+	target := geom.Vec3{X: 5000, Y: 64, Z: 8}
+	c.Teleport(Place{Pos: target}, "COMMAND")
+	for range 10 {
+		c.confirm()
+		c.moveTo(target.X, target.Y, target.Z)
+		r.step()
+	}
+	if n := len(pick[*out.Position](c.got)); n != 2 || c.pos() != target || c.walk.pending != 0 {
+		t.Errorf("%d teleports, at %v, waiting for %d", n, c.pos(), c.walk.pending)
+	}
+	c.moveTo(target.X+0.2, target.Y, target.Z)
+	r.step()
+	if c.pos() != target {
+		t.Error("walked in a chunk that is not there")
+	}
+}
+
 func TestBadMovesEndTheSession(t *testing.T) {
 	here := geom.Vec3{X: 8, Y: 64, Z: 8}
 	for name, list := range map[string][]in.Message{

@@ -178,6 +178,9 @@ func (p *Player) stands() bool {
 func (p *Player) allowed(from *entity.Body, to geom.Vec3) bool {
 	w, set := &p.walk, p.s.Settings()
 	w.moves++
+	if to == from.Pos {
+		return true
+	}
 	limit := walkLimit
 	if from.Pose == poseGliding {
 		limit = glideLimit
