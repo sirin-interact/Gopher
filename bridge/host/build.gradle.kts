@@ -17,6 +17,10 @@ val currentApi = paperApis.keys.first()
 val serverLibraries = listOf(
     "io.netty:netty-codec-http:4.2.19.Final",
     "io.netty:netty-handler:4.2.19.Final",
+    "io.netty:netty-transport-native-epoll:4.2.19.Final:linux-x86_64",
+    "io.netty:netty-transport-native-epoll:4.2.19.Final:linux-aarch_64",
+    "io.netty:netty-transport-native-kqueue:4.2.19.Final:osx-x86_64",
+    "io.netty:netty-transport-native-kqueue:4.2.19.Final:osx-aarch_64",
     "org.apache.logging.log4j:log4j-core:2.26.0",
     "org.apache.logging.log4j:log4j-slf4j2-impl:2.26.0",
     "commons-lang:commons-lang:2.6",

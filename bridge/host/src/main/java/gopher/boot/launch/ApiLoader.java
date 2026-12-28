@@ -70,6 +70,13 @@ public final class ApiLoader extends URLClassLoader {
         this.adapter = adapter;
     }
 
+    /** Adds jars behind the others, whose classes nobody changes. */
+    public void add(List<Path> jars) throws IOException {
+        for (Path jar : jars) {
+            addURL(jar.toUri().toURL());
+        }
+    }
+
     public boolean generates(String className) {
         return generators.containsKey(className);
     }

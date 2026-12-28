@@ -13,6 +13,7 @@ public final class HostClasses {
     public static void install(Synthesizer synthesizer) {
         synthesizer.register(ClassSpec.named(COMMAND_MAP).extending(SimpleCommandMap.class.getName()));
         synthesizer.register(ClassSpec.named(CommandSource.CLASS_NAME).extending(CommandSource.class.getName()));
-        synthesizer.register(ClassSpec.named(PluginCommands.CLASS_NAME).extending(PluginCommands.class.getName()));
+        synthesizer.register(ClassSpec.named(PluginCommands.CLASS_NAME).extending(PluginCommands.class.getName())
+                .field(PluginCommands.CLOSED_FIELD, "boolean"));
     }
 }

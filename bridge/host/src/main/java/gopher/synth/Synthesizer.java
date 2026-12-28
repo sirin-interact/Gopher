@@ -7,6 +7,7 @@ import gopher.boot.launch.ApiLoader;
 import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeBuilder;
+import java.lang.classfile.TypeKind;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
@@ -258,7 +259,7 @@ public final class Synthesizer {
                     writeState(type);
                 }
                 writeConstructors(type);
-                spec.fields().forEach((name, fieldType) -> writeField(type, name, ClassDesc.of(fieldType)));
+                spec.fields().forEach((name, fieldType) -> writeField(type, name, "boolean".equals(fieldType) ? ConstantDescs.CD_boolean : ClassDesc.of(fieldType)));
                 List<MethodInfo> missing = missingMethods();
                 writeOverridingTraits(type, missing);
                 missing.forEach(method -> writeMissing(type, method));
@@ -285,9 +286,9 @@ public final class Synthesizer {
             String accessor = "field$" + name;
             type.withField(name, fieldType, ClassFile.ACC_PRIVATE);
             method(type, accessor, MethodTypeDesc.of(fieldType), ClassFile.ACC_PUBLIC,
-                    code -> code.aload(0).getfield(self, name, fieldType).areturn());
+                    code -> code.aload(0).getfield(self, name, fieldType).return_(TypeKind.from(fieldType)));
             method(type, accessor, MethodTypeDesc.of(CD_void, fieldType), ClassFile.ACC_PUBLIC,
-                    code -> code.aload(0).aload(1).putfield(self, name, fieldType).return_());
+                    code -> code.aload(0).loadLocal(TypeKind.from(fieldType), 1).putfield(self, name, fieldType).return_());
         }
 
         /** Traits may also replace concrete methods: those of Object and the defaults of API interfaces. */

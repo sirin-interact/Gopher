@@ -12,6 +12,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
+import org.bukkit.Bukkit;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitScheduler;
@@ -38,12 +39,15 @@ public final class HostScheduler implements BukkitScheduler {
         return add(plugin, (Consumer<? super BukkitTask>) task -> action.run(), sync, delay, period);
     }
 
-    /** Work for other threads need not wait for a tick when nobody asked for a delay. */
+    /**
+     * Work for other threads starts with a tick, too. Plugins finish what the work needs in the time until then, although
+     * nobody promises it to them. When the server stops, there are no more ticks to wait for.
+     */
     private Task add(Plugin plugin, Consumer<? super BukkitTask> action, boolean sync, long delay, long period) {
         if (action == null) {
             throw new IllegalArgumentException("nothing to run");
         }
-        if (sync || delay > 0 || period > 0) {
+        if (sync || delay > 0 || period > 0 || !Bukkit.isStopping()) {
             return queue.add(plugin, task -> action.accept(task.view()), sync, delay, period);
         }
         Task task = new Task(queue.nextId(), plugin, now -> action.accept(now.view()), false, 0, ONCE);

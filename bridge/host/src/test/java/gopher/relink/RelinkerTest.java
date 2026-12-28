@@ -2,13 +2,22 @@ package gopher.relink;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.mojang.brigadier.arguments.ArgumentType;
 import gopher.synth.ClassIndex;
 import gopher.testing.HostRun;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.classfile.ClassFile;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.constant.MethodTypeDesc;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -20,6 +29,7 @@ import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
 import java.util.logging.Logger;
 import java.util.zip.ZipEntry;
+import org.bukkit.NamespacedKey;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -88,6 +98,35 @@ class RelinkerTest {
         assertEquals("(I)Lorg/bukkit/map/MapView;",
                 INDEX.methodAccepting("org/bukkit/Server", "getMap", "(S)").descriptor());
         assertNull(INDEX.methodAccepting("org/bukkit/Server", "getMap", "(Ljava/lang/String;)"));
+    }
+
+    /** Cloud looks for argument types in classes that are not there, wherever a plugin has put it. */
+    @Test
+    void commandLibrariesFindArgumentTypes() throws IOException, ReflectiveOperationException {
+        String name = "shaded.cloud.bukkit.internal.MinecraftArgumentTypes";
+        ClassDesc failure = ClassDesc.of("java.lang.IllegalStateException");
+        byte[] original = ClassFile.of().build(ClassDesc.of(name), type -> type.withFlags(ClassFile.ACC_PUBLIC)
+                .withMethodBody(ConstantDescs.CLASS_INIT_NAME, ConstantDescs.MTD_void, ClassFile.ACC_STATIC, code -> code
+                        .new_(failure).dup().invokespecial(failure, ConstantDescs.INIT_NAME, ConstantDescs.MTD_void).athrow())
+                .withMethodBody("getClassByKey", MethodTypeDesc.of(ConstantDescs.CD_Class, ClassDesc.of(NamespacedKey.class.getName())),
+                        ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC, code -> code.aconst_null().areturn()));
+        String path = name.replace('.', '/') + ".class";
+        Path file = folder.resolve("cloud.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(file))) {
+            jar.putNextEntry(new ZipEntry(path));
+            jar.write(original);
+        }
+        byte[] adapted = new Relinker(INDEX, file, false, QUIET).process(path, original);
+        Class<?> types = new ClassLoader(RelinkerTest.class.getClassLoader()) {
+            Class<?> define() {
+                return defineClass(name, adapted, 0, adapted.length);
+            }
+        }.define();
+        Method find = types.getMethod("getClassByKey", NamespacedKey.class);
+        Class<?> entity = (Class<?>) find.invoke(null, NamespacedKey.minecraft("entity"));
+        assertInstanceOf(ArgumentType.class, entity.getConstructor(boolean.class, boolean.class).newInstance(true, false));
+        assertInstanceOf(IllegalArgumentException.class, assertThrows(InvocationTargetException.class,
+                () -> find.invoke(null, NamespacedKey.minecraft("nothing"))).getCause());
     }
 
     private static byte[] damage(byte[] classFile, Random random) {

@@ -52,7 +52,10 @@ public final class ClassSpec {
         return this;
     }
 
-    /** Declares a field that plugins look up on this very class. The base reaches it through field$name accessors. */
+    /**
+     * Declares a field that plugins look up on this very class. The base reaches it through field$name accessors. Of the
+     * primitive types only boolean is known.
+     */
     public ClassSpec field(String fieldName, String typeName) {
         fields.put(fieldName, typeName);
         return this;

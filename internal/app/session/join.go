@@ -136,8 +136,12 @@ func (p *Player) sendRights() {
 
 // arrive tells the client what it needs in a new level before chunks can follow.
 func (p *Player) arrive() {
-	l := p.level
-	p.viewer.Enter(l)
+	p.viewer.Enter(p.level)
+	p.settle()
+}
+
+// settle gives a new player object of the client its place and everything that belongs to it.
+func (p *Player) settle() {
 	for _, m := range p.s.opt.Game.Own(p.body, nil) {
 		p.viewer.Send(m)
 	}
@@ -146,7 +150,7 @@ func (p *Player) arrive() {
 	}
 	p.walk.reset(p)
 	p.place(p.body.Body.Pos, p.body.Body.Rot, 0)
-	for _, m := range p.s.opt.Worlds.Scene(l, nil) {
+	for _, m := range p.s.opt.Worlds.Scene(p.level, nil) {
 		p.viewer.Send(m)
 	}
 	p.viewer.Send(&out.Event{Code: waitForChunks})
@@ -177,11 +181,16 @@ func (p *Player) Respawn(to Place, keep uint8) {
 	p.viewer.Leave()
 	p.level = to.Level
 	p.s.opt.Game.Move(p.body, to)
-	spawn := p.s.opt.Worlds.Login(to.Level).Spawn
+	p.spawn(keep)
+	p.arrive()
+}
+
+// spawn lets the client make a new object for its player.
+func (p *Player) spawn(keep uint8) {
+	spawn := p.s.opt.Worlds.Login(p.level).Spawn
 	p.personal(&spawn)
 	p.viewer.Send(&out.Respawn{Spawn: spawn, Keep: keep})
 	p.sendRights()
-	p.arrive()
 }
 
 // unlink takes the player off its vehicle and everything off the player.

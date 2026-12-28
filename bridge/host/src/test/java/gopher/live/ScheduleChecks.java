@@ -69,6 +69,8 @@ final class ScheduleChecks {
     public static void tasksRunElsewhere() throws Exception {
         CompletableFuture<Boolean> primary = new CompletableFuture<>();
         Bukkit.getScheduler().runTaskAsynchronously(Anybody.PLUGIN, () -> primary.complete(Bukkit.isPrimaryThread()));
+        Thread.sleep(50);
+        holds(!primary.isDone(), "not before the next tick");
         ticks(1);
         same(false, primary.get(5, TimeUnit.SECONDS));
         CountDownLatch often = new CountDownLatch(3);

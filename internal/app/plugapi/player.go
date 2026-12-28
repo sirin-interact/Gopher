@@ -3,6 +3,7 @@ package plugapi
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -119,6 +120,21 @@ func (o ops) PlayerSetMode(id int32, mode uint8) error {
 			s.SetMode(uint8(p.Mode))
 		}
 	})
+	return nil
+}
+
+// longestName is what clients accept.
+const longestName = 16
+
+func (o ops) PlayerSetProfile(id int32, to Profile) error {
+	_, s, err := o.api.player(id)
+	if err != nil {
+		return err
+	}
+	if to.Name == "" || utf8.RuneCountInString(to.Name) > longestName {
+		return fmt.Errorf("%w: a player cannot be called %q", ErrArgument, to.Name)
+	}
+	s.SetProfile(to.Name, profileFrom(to).Properties)
 	return nil
 }
 

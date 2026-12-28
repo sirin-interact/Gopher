@@ -5,6 +5,7 @@ import static java.lang.constant.ConstantDescs.CD_Object;
 import static java.lang.constant.ConstantDescs.CD_String;
 import static java.lang.constant.ConstantDescs.CD_void;
 
+import gopher.command.GameArguments;
 import gopher.synth.ClassIndex;
 import gopher.synth.ClassInfo;
 import gopher.synth.Convert;
@@ -18,6 +19,7 @@ import java.lang.classfile.ClassModel;
 import java.lang.classfile.ClassTransform;
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.CodeElement;
+import java.lang.classfile.MethodModel;
 import java.lang.classfile.Opcode;
 import java.lang.classfile.TypeKind;
 import java.lang.classfile.constantpool.ClassEntry;
@@ -31,6 +33,7 @@ import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.classfile.instruction.NewObjectInstruction;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDesc;
+import java.lang.constant.ConstantDescs;
 import java.lang.constant.DirectMethodHandleDesc;
 import java.lang.constant.DirectMethodHandleDesc.Kind;
 import java.lang.constant.DynamicCallSiteDesc;
@@ -69,6 +72,9 @@ public final class Relinker {
     private static final String MATERIAL_DESCRIPTOR = "L" + MATERIAL + ";";
     private static final String OLD_DATA = "org/bukkit/material/";
     private static final String OLD_COMMAND_MAP = "(Lorg/bukkit/Server;)V";
+    private static final String OFFICIAL_SERVER = "net/minecraft/server/MinecraftServer";
+    private static final String CLOUD_ARGUMENTS = "/bukkit/internal/MinecraftArgumentTypes";
+    private static final String CLOUD_LOOKUP = "getClassByKey";
     private static final ClassDesc CD_ENUM = ClassDesc.ofInternalName(ENUM);
     private static final ClassDesc CD_ENUM_MAP = ClassDesc.ofInternalName(ENUM_MAP);
     private static final ClassDesc CD_MATERIAL = ClassDesc.ofInternalName(MATERIAL);
@@ -79,6 +85,7 @@ public final class Relinker {
     private static final ClassDesc CONVERT = descOf(Convert.class);
     private static final ClassDesc REMOVED = descOf(RemovedMembers.class);
     private static final ClassDesc NAMES = descOf(ApiNames.class);
+    private static final ClassDesc ARGUMENTS = descOf(GameArguments.class);
     private static final ClassDesc FORMER_ENUMS = descOf(FormerEnums.class);
     private static final ClassDesc FORMER_MAP = descOf(FormerEnumMap.class);
     private static final String FORMER_SET = FormerEnumSet.class.getName().replace('.', '/');
@@ -115,6 +122,36 @@ public final class Relinker {
         return report;
     }
 
+    private boolean hasInternals() {
+        return index.find(OFFICIAL_SERVER) != null;
+    }
+
+    /** Cloud, which many plugins carry along for their commands, looks for the argument types of the game there. */
+    private boolean findsArguments(String type) {
+        return type.endsWith(CLOUD_ARGUMENTS) && !hasInternals();
+    }
+
+    private static byte[] withOwnArguments(ClassModel model) {
+        return ClassFile.of().transformClass(model, (type, element) -> {
+            boolean lookup = element instanceof MethodModel method && method.methodName().equalsString(CLOUD_LOOKUP);
+            boolean start = element instanceof MethodModel method
+                    && method.methodName().equalsString(ConstantDescs.CLASS_INIT_NAME);
+            if (!lookup && !start) {
+                type.with(element);
+                return;
+            }
+            MethodModel method = (MethodModel) element;
+            MethodTypeDesc form = method.methodTypeSymbol();
+            type.withMethodBody(method.methodName().stringValue(), form, method.flags().flagsMask(), code -> {
+                if (lookup) {
+                    code.aload(0).invokestatic(ARGUMENTS, "byKey", form).areturn();
+                } else {
+                    code.return_();
+                }
+            });
+        });
+    }
+
     /** The class as it can be linked today. Most classes are returned untouched. */
     public byte[] process(String path, byte[] classFile) {
         if (!report.adapted().contains(path)) {
@@ -122,6 +159,9 @@ public final class Relinker {
         }
         try {
             ClassModel model = ClassFile.of().parse(withRenamedTypes(classFile));
+            if (findsArguments(model.thisClass().asInternalName())) {
+                return withOwnArguments(model);
+            }
             boolean formerEnums = mentionsFormerEnum(model);
             byte[] rewritten = writer().transformClass(model, ClassTransform.transformingMethodBodies(
                     (code, element) -> {
@@ -222,7 +262,7 @@ public final class Relinker {
             boolean formerEnums = false;
             boolean enums = false;
             boolean enumSet = false;
-            boolean changed = false;
+            boolean changed = findsArguments(self);
             for (PoolEntry entry : model.constantPool()) {
                 if (entry instanceof ClassEntry type) {
                     String name = type.asInternalName();
@@ -250,7 +290,7 @@ public final class Relinker {
             String owner = member.owner().asInternalName();
             boolean direct = owner.equals(CRAFT_STACK) && member.name().equalsString(HANDLE);
             boolean reflected = owner.equals(FIELD) && member.name().equalsString("get");
-            return (direct || reflected) && index.find(CRAFT_STACK) != null;
+            return (direct || reflected) && hasInternals();
         }
 
         private boolean needsWork(MemberRefEntry member) {
@@ -516,7 +556,7 @@ public final class Relinker {
         MethodTypeDesc type = call.typeSymbol();
         switch (owner) {
             case FIELD -> {
-                boolean concernsUs = name.equals("get") && index.find(CRAFT_STACK) != null;
+                boolean concernsUs = name.equals("get") && hasInternals();
                 if (concernsUs) {
                     code.invokestatic(HANDLES, "read", type.insertParameterTypes(0, ClassDesc.ofInternalName(FIELD)));
                 }
