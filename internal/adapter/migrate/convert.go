@@ -29,7 +29,7 @@ const (
 // convert makes the files that take the place of the old ones, and changes none of those. It returns the folders that need new files, and
 // those that have become part of the level.
 func (t *takeover) convert(ctx context.Context, w origin, files roots) (exchanged, gone []string, err error) {
-	merge := t.Version.Data >= newFolders && len(w.sides) > 0
+	merge := t.merges(w)
 	for _, suffix := range w.suffixes() {
 		if err := os.RemoveAll(filepath.Join(w.dir+suffix, workDir)); err != nil {
 			return nil, nil, err
@@ -49,9 +49,6 @@ func (t *takeover) convert(ctx context.Context, w origin, files roots) (exchange
 		}
 		if err := w.giveLevel(suffix, dir); err != nil {
 			return nil, nil, err
-		}
-		if w.version >= t.Version.Data {
-			continue
 		}
 		if err := t.upgrade(ctx, dir); err != nil {
 			return nil, nil, err
@@ -91,6 +88,17 @@ func (w origin) leftOut(suffix string, merge bool) func(name string) bool {
 	}
 }
 
+// unused returns a file that the converted world would not have although it may matter, or "".
+func (w origin) unused(files roots, merge bool) string {
+	left := w.leftOut("", merge)
+	for _, f := range files[""] {
+		if left(f.name) && f.name != "level.dat_old" {
+			return f.name
+		}
+	}
+	return ""
+}
+
 // giveLevel puts a usable level.dat into a converted folder: the save before a damaged one, or that of the first world when a dimension has none.
 func (w origin) giveLevel(suffix, dir string) error {
 	if root, err := store.ReadNBT(filepath.Join(dir, "level.dat")); err == nil && root.Has("Data") {
@@ -105,13 +113,12 @@ func (w origin) giveLevel(suffix, dir string) error {
 }
 
 func (t *takeover) prepare(ctx context.Context, files tree, dir string) error {
-	var copied int64
-	if links, err := canLink(files, dir); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
-	} else if links {
-		copied = files.without(isRegion).size()
-	} else {
-		copied = files.size()
+	}
+	copied, err := files.withoutLinks(dir)
+	if err != nil {
+		return err
 	}
 	if err := needSpace(filepath.Dir(dir), copied, "the conversion of the world"); err != nil {
 		return err
@@ -119,35 +126,55 @@ func (t *takeover) prepare(ctx context.Context, files tree, dir string) error {
 	return files.copyTo(ctx, dir, isRegion, func(int64) {})
 }
 
-// canLink tries whether the files with chunks can be shared instead of copied.
-func canLink(files tree, dir string) (bool, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return false, err
-	}
-	for _, f := range files {
+// withoutLinks returns how much space the files take in dir. Those with chunks are shared, except where links are not possible.
+func (t tree) withoutLinks(dir string) (bytes int64, err error) {
+	canLink := map[string]bool{} // by folder, because each can be on a device of its own
+	for _, f := range t {
 		if isRegion(f.name) {
-			probe := filepath.Join(dir, "probe")
-			if os.Link(f.path, probe) != nil {
-				return false, nil
+			from := filepath.Dir(f.path)
+			can, known := canLink[from]
+			if !known {
+				probe := filepath.Join(dir, "probe")
+				if can = os.Link(f.path, probe) == nil; can {
+					if err := os.Remove(probe); err != nil {
+						return 0, err
+					}
+				}
+				canLink[from] = can
 			}
-			return true, os.Remove(probe)
+			if can {
+				continue
+			}
 		}
+		bytes += f.space()
 	}
-	return true, nil
+	return bytes, nil
 }
 
 func (t *takeover) upgrade(ctx context.Context, dir string) error {
+	version, err := versionOf(dir)
+	if err != nil || version >= t.Version.Data {
+		return err
+	}
 	if err := t.Upgrader.Folder(ctx, dir); err != nil {
 		return err
 	}
-	level, err := store.ReadLevel(dir)
-	if err != nil {
+	if version, err = versionOf(dir); err != nil {
 		return err
 	}
-	if v, _ := level.Int32("DataVersion"); v != t.Version.Data {
-		return fmt.Errorf("the upgrade of the world ended at data version %d instead of %d", v, t.Version.Data)
+	if version != t.Version.Data {
+		return fmt.Errorf("the upgrade of the world ended at data version %d instead of %d", version, t.Version.Data)
 	}
 	return nil
+}
+
+func versionOf(dir string) (int32, error) {
+	level, err := store.ReadLevel(dir)
+	if err != nil {
+		return 0, err
+	}
+	version, _ := level.Int32("DataVersion")
+	return version, nil
 }
 
 func playerFolder(dir string, version int32) string {
@@ -281,7 +308,8 @@ func (p paperWorld) take(from string, s side, border bool) error {
 	for _, place := range places {
 		for _, f := range files {
 			rest, ok := strings.CutPrefix(f.name, place.from)
-			if !ok || placed[f.name] || belongsToServer(rest) || strings.HasPrefix(rest, "dimensions/") {
+			made := strings.HasPrefix(rest, "dimensions/") && !isRegion(rest) // by the upgrade, for dimensions that are elsewhere
+			if !ok || placed[f.name] || belongsToServer(rest) || made {
 				continue
 			}
 			placed[f.name] = true

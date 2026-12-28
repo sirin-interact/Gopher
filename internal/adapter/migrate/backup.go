@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,39 +31,84 @@ var settingFiles = []string{
 
 // KeepSettings copies the settings and lists in the folder server before Gopher first writes to one. own is the folder for files of Gopher.
 func KeepSettings(server, own string, more ...string) error {
-	to := filepath.Join(own, backups, settings)
-	if exists(to) {
-		return nil
+	folder := filepath.Join(own, backups)
+	to := filepath.Join(folder, settings)
+	if !exists(to) {
+		// Another start may do the same at the same time. Neither writes to a file before one of them is done.
+		if err := keepSettings(server, to, append(more, settingFiles...)); err != nil && !exists(to) {
+			return fmt.Errorf("keep a copy of the settings: %w", err)
+		}
 	}
-	if err := keepSettings(server, to, append(more, settingFiles...)); err != nil {
-		return fmt.Errorf("keep a copy of the settings: %w", err)
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), settings+"-") && strings.HasSuffix(e.Name(), partial) {
+			_ = os.RemoveAll(filepath.Join(folder, e.Name())) // of a start that was interrupted, the next one tries again
+		}
 	}
 	return nil
 }
 
 func keepSettings(server, to string, names []string) error {
-	unfinished := to + partial
-	if err := os.RemoveAll(unfinished); err != nil {
+	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(unfinished, 0o755); err != nil {
+	unfinished, err := os.MkdirTemp(filepath.Dir(to), settings+"-*"+partial)
+	if err != nil {
 		return err
 	}
-	kept := map[string]bool{"": true}
-	for _, name := range names {
-		if kept[name] {
+	defer os.RemoveAll(unfinished)
+	if err := os.Chmod(unfinished, 0o755); err != nil {
+		return err
+	}
+	places, err := placesOf(server, names)
+	if err != nil {
+		return err
+	}
+	for _, name := range slices.Sorted(maps.Keys(places)) { // folders come before what is in them
+		target := filepath.Join(unfinished, name)
+		if exists(target) {
 			continue
 		}
-		kept[name] = true
-		path := name
-		if !filepath.IsAbs(name) {
-			path = filepath.Join(server, name)
-		}
-		if err := copyAny(path, filepath.Join(unfinished, filepath.Base(name))); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := copyAny(places[name], target); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 	}
 	return finishFolder(unfinished, to)
+}
+
+// placesOf returns where the files come from, by their names in the copy. Those of the server folder keep theirs.
+func placesOf(server string, names []string) (map[string]string, error) {
+	server, err := filepath.Abs(server)
+	if err != nil {
+		return nil, err
+	}
+	places, outside := map[string]string{}, []string{}
+	for _, name := range names {
+		if name == "" {
+			continue
+		}
+		if !filepath.IsAbs(name) {
+			name = filepath.Join(server, name)
+		}
+		name = filepath.Clean(name)
+		if inside, err := filepath.Rel(server, name); err == nil && filepath.IsLocal(inside) && inside != "." {
+			places[inside] = name
+		} else if !slices.Contains(outside, name) {
+			outside = append(outside, name)
+		}
+	}
+	for _, name := range outside {
+		base := filepath.Base(name)
+		place := base
+		for i := 2; places[place] != ""; i++ {
+			place = fmt.Sprintf("%d_%s", i, base)
+		}
+		places[place] = name
+	}
+	return places, nil
 }
 
 // copyAny copies a file or a folder.
@@ -71,9 +118,12 @@ func copyAny(from, to string) error {
 		return err
 	}
 	if !info.IsDir() {
+		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+			return err
+		}
 		return file{path: from, size: info.Size(), modified: info.ModTime()}.copy(to)
 	}
-	t, err := list(from)
+	t, err := listWith(from, func(string) error { return nil })
 	if err != nil {
 		return err
 	}
@@ -121,6 +171,15 @@ func (r roots) size() (bytes int64) {
 	return bytes
 }
 
+func (r roots) space() (bytes int64) {
+	for _, t := range r {
+		for _, f := range t {
+			bytes += f.space()
+		}
+	}
+	return bytes
+}
+
 func (r roots) files() (n int) {
 	for _, t := range r {
 		n += len(t)
@@ -139,7 +198,7 @@ func (t *takeover) backUp(ctx context.Context, w origin, files roots) (string, e
 		return last, nil
 	}
 	size := files.size()
-	if err := needSpace(folder, size, "a backup"); err != nil {
+	if err := needSpace(folder, files.space(), "a backup"); err != nil {
 		return "", err
 	}
 	to := filepath.Join(folder, name+"_"+time.Now().Format(dateForm))

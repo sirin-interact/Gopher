@@ -19,7 +19,7 @@ const (
 	largeCopiers = 4 // more would only make a hard disk jump between the files
 	smallCopiers = 16
 
-	deepest  = 64              // folders in folders, more is a link that leads back to itself
+	deepest  = 64              // folders in folders
 	timeUnit = 2 * time.Second // smallest difference that every file system can store
 )
 
@@ -30,6 +30,10 @@ type file struct {
 	size     int64
 	modified time.Time
 }
+
+const block = 4096 // file systems give whole ones to files
+
+func (f file) space() int64 { return (f.size + block - 1) / block * block }
 
 type tree []file
 
@@ -51,36 +55,55 @@ func (t tree) without(skip func(name string) bool) tree {
 	return slices.DeleteFunc(slices.Clone(t), func(f file) bool { return skip(f.name) })
 }
 
-// list returns the files below dir in order, except those that no copy of a world needs.
+// list returns the files below dir in order, except those that no copy of a world needs. It fails when a link leads to nothing, because the
+// device with a part of the world may be missing.
 func list(dir string) (tree, error) {
-	var t tree
-	err := walk(dir, "", 0, func(f file) { t = append(t, f) })
-	return t, err
+	return listWith(dir, func(name string) error {
+		return fmt.Errorf("%s leads to nothing. Bring back what belongs there, or delete it if the server does not need it", name)
+	})
 }
 
-func walk(dir, prefix string, depth int, found func(file)) error {
-	if depth > deepest {
-		return fmt.Errorf("%s is too deep, it may contain a link to a folder around it", dir)
+func listWith(dir string, missing func(name string) error) (tree, error) {
+	root, err := os.Stat(dir)
+	if err != nil {
+		return nil, err
+	}
+	w := walk{missing: missing}
+	err = w.folder(dir, "", []fs.FileInfo{root})
+	return w.found, err
+}
+
+type walk struct {
+	found   tree
+	missing func(name string) error
+}
+
+// folder adds what is in dir. within are this folder and those around it.
+func (w *walk) folder(dir, prefix string, within []fs.FileInfo) error {
+	if len(within) > deepest {
+		return fmt.Errorf("%s is too deep", dir)
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err
 	}
 	for _, e := range entries {
-		if e.Name() == lockFile || e.Name() == workDir && depth == 0 {
+		if e.Name() == lockFile || e.Name() == workDir && len(within) == 1 {
 			continue
 		}
 		path, name := filepath.Join(dir, e.Name()), prefix+e.Name()
 		info, err := os.Stat(path)
 		switch {
-		case errors.Is(err, fs.ErrNotExist): // a link to nowhere
-			continue
+		case errors.Is(err, fs.ErrNotExist):
+			err = w.missing(path)
 		case err != nil:
-			return err
 		case info.IsDir():
-			err = walk(path, name+"/", depth+1, found)
+			if !e.IsDir() && slices.ContainsFunc(within, func(around fs.FileInfo) bool { return os.SameFile(around, info) }) {
+				return fmt.Errorf("%s is a link to a folder around it, so it has no end. Delete it", path)
+			}
+			err = w.folder(path, name+"/", append(slices.Clip(within), info))
 		case info.Mode().IsRegular():
-			found(file{path, name, info.Size(), info.ModTime()})
+			w.found = append(w.found, file{path, name, info.Size(), info.ModTime()})
 		}
 		if err != nil {
 			return err

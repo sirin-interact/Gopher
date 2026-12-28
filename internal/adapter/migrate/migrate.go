@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -35,6 +36,21 @@ type Options struct {
 	Settings      []string // remarks about the configuration, for the report
 
 	Log log.Logger
+
+	before func(stage string) error // each rename and each deletion, for tests
+}
+
+// stages of an exchange that a test can stop.
+const (
+	stageMove  = "move"
+	stageClean = "clean"
+)
+
+func (o Options) stopped(stage string) error {
+	if o.before == nil {
+		return nil
+	}
+	return o.before(stage)
 }
 
 type takeover struct {
@@ -70,15 +86,22 @@ func (t *takeover) run(ctx context.Context) error {
 		return err
 	}
 	if lost {
-		w.version, w.name = t.Version.Data, t.Version.Name
+		w.version, w.oldest, w.name = t.Version.Data, t.Version.Data, t.Version.Name
 		if files, err := list(t.Dir); err != nil && !errors.Is(err, fs.ErrNotExist) || len(files) == 0 {
 			return errors.Join(ignoreMissing(err), t.remember(record{To: t.Version.Name, Version: t.Version.Data}))
 		}
+		for _, s := range []side{nether, theEnd} {
+			if exists(t.Dir + s.suffix) {
+				w.sides = append(w.sides, s) // for the backup
+			}
+		}
+		isKnown = false // whatever happened to it, these files need a backup
+		t.Log.Warnf("The world %q has no level.dat, so the server makes a new one with new settings. Put back that of a backup if you have one", filepath.Base(t.Dir))
 	}
-	if w.version > t.Version.Data {
-		return &store.VersionError{Name: w.name, Have: w.version, Want: t.Version.Data}
+	if w.newest > t.Version.Data {
+		return &store.VersionError{Name: w.newestName, Have: w.newest, Want: t.Version.Data}
 	}
-	convert := w.version < t.Version.Data || !w.old && len(w.sides) > 0
+	convert := w.oldest < t.Version.Data || !lost && !w.old && len(w.sides) > 0
 	switch {
 	case convert || !isKnown && !w.ours():
 		return t.takeOver(ctx, w, convert, isKnown)
@@ -99,11 +122,13 @@ func (t *takeover) takeOver(ctx context.Context, w origin, convert, isKnown bool
 	if err := t.lock(w.suffixes()); err != nil {
 		return err
 	}
-	r := record{Software: w.software(), From: w.name, To: t.Version.Name, Version: t.Version.Data}
+	r := record{Software: w.software(), From: w.name, To: t.Version.Name, Version: t.Version.Data, Lost: w.level == nil}
 	if isKnown {
 		r.Software = brand
 	}
-	t.Log.Infof("The world %q comes from Minecraft %s and %s", filepath.Base(t.Dir), r.From, r.Software)
+	if !r.Lost {
+		t.Log.Infof("The world %q comes from Minecraft %s and %s", filepath.Base(t.Dir), r.From, r.Software)
+	}
 	if w.modded() {
 		t.Log.Warnf("The world comes from a server with mods. Blocks, items and creatures of mods do not exist here")
 	}
@@ -112,6 +137,10 @@ func (t *takeover) takeOver(ctx context.Context, w origin, convert, isKnown bool
 		return err
 	}
 	if t.NoBackup {
+		if unused := w.unused(files, t.merges(w)); convert && unused != "" {
+			return fmt.Errorf("the server before did not use %s, because the folder %s has these files too. Without a backup they would be lost, "+
+				"so put them somewhere else, or start without --no-backup", filepath.Join(t.Dir, unused), filepath.Base(t.Dir)+"_...")
+		}
 		t.Log.Warnf("There will be no backup of the world, as you asked for")
 	} else if r.Backup, err = t.backUp(ctx, w, files); err != nil {
 		var space *SpaceError
@@ -123,7 +152,7 @@ func (t *takeover) takeOver(ctx context.Context, w origin, convert, isKnown bool
 	if !convert {
 		return t.conclude(ctx, r)
 	}
-	if w.version < t.Version.Data {
+	if w.oldest < t.Version.Data {
 		t.Log.Infof("Converting the world to Minecraft %s. Older versions cannot open it afterwards, only the backup", t.Version.Name)
 	} else {
 		t.Log.Infof("Putting the dimensions of the world into one folder, as Paper does")
@@ -140,12 +169,20 @@ func (t *takeover) takeOver(ctx context.Context, w origin, convert, isKnown bool
 			r.Merged = append(r.Merged, name)
 		}
 	}
+	for _, suffix := range gone {
+		if err := os.MkdirAll(filepath.Join(t.Dir+suffix, workDir), 0o755); err != nil {
+			return errors.Join(err, t.discard(w.suffixes()))
+		}
+	}
 	j := journal{record: r, Roots: roots, Gone: gone}
 	if err := j.enter(t.Dir, stepOut); err != nil {
 		return err
 	}
 	return t.exchange(ctx, j)
 }
+
+// merges reports whether the dimensions of a world move into the folder of the level.
+func (t *takeover) merges(w origin) bool { return t.Version.Data >= newFolders && len(w.sides) > 0 }
 
 func (t *takeover) lock(suffixes []string) error {
 	for _, suffix := range suffixes {
@@ -197,8 +234,13 @@ func (t *takeover) resume(ctx context.Context) error {
 // dropUnfinished deletes what is left of a conversion that did not get far enough to be of use.
 func (t *takeover) dropUnfinished() error {
 	for _, suffix := range []string{"", nether.suffix, theEnd.suffix} {
-		if !exists(filepath.Join(t.Dir+suffix, workDir)) {
+		work := filepath.Join(t.Dir+suffix, workDir)
+		if !exists(work) {
 			continue
+		}
+		if moved := filepath.Join(work, former); exists(moved) {
+			return fmt.Errorf("%s has files of the world, but %s is missing, which tells what to do with them. Put them back into %s and delete %s",
+				moved, journalFile(t.Dir), t.Dir+suffix, work)
 		}
 		if err := t.lock([]string{suffix}); err != nil { // it may belong to a server that is at work
 			return err
@@ -210,50 +252,156 @@ func (t *takeover) dropUnfinished() error {
 	return nil
 }
 
-// exchange puts the converted files in the place of the old ones. All it does are renames, and the journal says how far it got.
+// exchange puts the converted files in the place of the old ones and deletes what is not needed any more. The journal says how far it got.
 func (t *takeover) exchange(ctx context.Context, j journal) error {
-	for _, next := range []struct{ step, after, from, to string }{{stepOut, stepIn, "", former}, {stepIn, stepClean, fresh, ""}} {
-		if j.Step != next.step {
-			continue
-		}
-		for _, suffix := range j.Roots {
-			root := t.Dir + suffix
-			work := filepath.Join(root, workDir)
-			from, to := filepath.Join(work, next.from), root
-			if next.to != "" {
-				from, to = root, filepath.Join(work, next.to)
-			}
-			if err := moveAll(ctx, from, to); errors.Is(err, errUsed) {
-				return fmt.Errorf("%w. Delete the folder of the world and put its backup in that place: %s", err, j.Backup)
-			} else if err != nil {
-				return err
-			}
-		}
-		if err := j.enter(t.Dir, next.after); err != nil {
+	if j.Step != stepClean {
+		if err := t.swap(&j); err != nil {
 			return err
 		}
+		if err := j.enter(t.Dir, stepClean); err != nil {
+			return err
+		}
+	}
+	if err := t.stopped(stageClean); err != nil {
+		return err
 	}
 	t.unlock(j.Gone...)
 	for _, suffix := range j.Gone {
-		if err := os.RemoveAll(t.Dir + suffix); err != nil { // the server does not read it any more
+		if err := removeMerged(t.Dir + suffix); err != nil { // the server does not read it any more
 			t.Log.Warnf("Delete the folder %s yourself, its files are in the world now: %v", t.Dir+suffix, err)
 		}
 	}
+	clean := true
 	for _, suffix := range j.Roots {
-		if err := os.RemoveAll(filepath.Join(t.Dir+suffix, workDir, former)); err != nil {
-			return err
+		old := filepath.Join(t.Dir+suffix, workDir, former)
+		if err := os.RemoveAll(old); err != nil {
+			clean = false
+			t.Log.Warnf("The files from before the conversion in %s cannot be deleted. The next start tries it again: %v", old, err)
 		}
 	}
-	if err := t.conclude(ctx, j.record); err != nil {
+	if err := t.stopped(stageClean); err != nil {
+		return err
+	}
+	if err := t.conclude(ctx, j.record); err != nil || !clean {
+		return err
+	}
+	if err := t.stopped(stageClean); err != nil {
 		return err
 	}
 	return t.discard(j.Roots)
 }
 
+// removeMerged deletes a folder whose files are in the level now. Its mark goes last, because a folder without one was put there since.
+func removeMerged(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !exists(filepath.Join(dir, workDir)) {
+		return errors.New("somebody put it there after the conversion")
+	}
+	var errs []error
+	for _, e := range entries {
+		if e.Name() != workDir {
+			errs = append(errs, os.RemoveAll(filepath.Join(dir, e.Name())))
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		return err
+	}
+	return os.RemoveAll(dir)
+}
+
 var errUsed = errors.New("something else has used the world since its conversion was interrupted")
 
-func moveAll(ctx context.Context, from, to string) error {
-	if err := os.MkdirAll(to, 0o755); err != nil {
+// swap only renames, and nobody can cancel it, because another server would make a new world in a folder that is half empty.
+// When something is in the way, it puts everything back.
+func (t *takeover) swap(j *journal) error {
+	err := t.forwards(j)
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, errUsed) {
+		if j.Backup != "" {
+			return fmt.Errorf("%w. Delete the folder of the world and put its backup in that place: %s", err, j.Backup)
+		}
+		return fmt.Errorf("%w. There is no backup, so delete nothing. The files of the world from before are in %s", err, t.places(j, former))
+	}
+	if back := t.backwards(j); back != nil {
+		return fmt.Errorf("%w. A part of the world is in %s now. Start Gopher again to finish this, and no other server before that",
+			errors.Join(err, back), t.places(j, ""))
+	}
+	return fmt.Errorf("the converted files cannot take the place of the old ones, so the world stays as it was: %w", err)
+}
+
+// places names folders for messages.
+func (t *takeover) places(j *journal, name string) string {
+	var all []string
+	for _, suffix := range j.Roots {
+		all = append(all, filepath.Join(t.Dir+suffix, workDir, name))
+	}
+	return strings.Join(all, " and ")
+}
+
+func (t *takeover) forwards(j *journal) error {
+	if j.Step == stepOut {
+		if err := t.moveRoots(j, "", former); err != nil {
+			return err
+		}
+		if err := j.enter(t.Dir, stepIn); err != nil {
+			return err
+		}
+	}
+	return t.moveRoots(j, fresh, "")
+}
+
+func (t *takeover) backwards(j *journal) error {
+	if j.Step == stepIn {
+		if err := t.moveRoots(j, "", fresh); err != nil {
+			return err
+		}
+		if err := j.enter(t.Dir, stepOut); err != nil {
+			return err
+		}
+	}
+	if err := t.moveRoots(j, former, ""); err != nil {
+		return err
+	}
+	if err := t.stopped(stageMove); err != nil {
+		return err
+	}
+	// Without the journal nobody goes on with what is deleted next.
+	if err := errors.Join(os.Remove(journalFile(t.Dir)), store.SyncDir(filepath.Join(t.Dir, workDir))); err != nil {
+		return err
+	}
+	if err := t.discard(slices.Concat(j.Roots, j.Gone)); err != nil {
+		t.Log.Warnf("The next start deletes what is left of the conversion: %v", err)
+	}
+	return nil
+}
+
+// moveRoots moves files between the folders of a world and one in their working folders. "" is the folder of the world itself.
+func (t *takeover) moveRoots(j *journal, from, to string) error {
+	for _, suffix := range j.Roots {
+		root := t.Dir + suffix
+		place := func(name string) string {
+			if name == "" {
+				return root
+			}
+			return filepath.Join(root, workDir, name)
+		}
+		if err := t.moveAll(place(from), place(to)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (t *takeover) moveAll(from, to string) error {
+	if err := errors.Join(os.MkdirAll(from, 0o755), os.MkdirAll(to, 0o755)); err != nil {
 		return err
 	}
 	entries, err := os.ReadDir(from)
@@ -264,7 +412,7 @@ func moveAll(ctx context.Context, from, to string) error {
 		if e.Name() == lockFile || e.Name() == workDir {
 			continue
 		}
-		if err := ctx.Err(); err != nil {
+		if err := t.stopped(stageMove); err != nil {
 			return err
 		}
 		if target := filepath.Join(to, e.Name()); exists(target) {
@@ -273,7 +421,7 @@ func moveAll(ctx context.Context, from, to string) error {
 			return err
 		}
 	}
-	return errors.Join(ctx.Err(), store.SyncDir(from), store.SyncDir(to))
+	return errors.Join(store.SyncDir(from), store.SyncDir(to))
 }
 
 // conclude reports first, so that the report comes again when the record is missing.

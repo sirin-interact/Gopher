@@ -73,6 +73,10 @@ func (p *page) items(list []string) {
 func (p *page) about(world string, r record) {
 	fmt.Fprintf(p, "Gopher runs this server since %s.\n", time.Now().Format("2006-01-02 15:04"))
 	p.section("World")
+	if r.Lost {
+		fmt.Fprintf(p, "  %s had no level.dat, so nobody can tell which version saved it. The server made a new one with new settings.\n", world)
+		return
+	}
 	if !r.Converted {
 		fmt.Fprintf(p, "  %s was saved by Minecraft %s with %s. Its files stay as they are.\n", world, r.From, r.Software)
 		return

@@ -2,7 +2,6 @@ package migrate
 
 import (
 	"bufio"
-	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -376,40 +375,32 @@ func TestWithoutBackup(t *testing.T) {
 	}
 }
 
-// interrupted ends after a number of questions whether it has ended.
-type interrupted struct {
-	context.Context
-	left   int
-	cancel context.CancelFunc
-}
+var errKilled = errors.New("killed by the test")
 
-func (i *interrupted) Err() error {
-	if i.left--; i.left < 0 {
-		i.cancel()
+// killedAfter lets an exchange of files get a number of steps further, and then none, as when the process ends.
+func killedAfter(steps int) func(string) error {
+	return func(string) error {
+		if steps--; steps < 0 {
+			return errKilled
+		}
+		return nil
 	}
-	return i.Context.Err()
 }
 
 // halfway interrupts the exchange of files at the first step that wanted accepts.
 func halfway(t *testing.T, o Options, wanted func(journal) bool) {
 	t.Helper()
-	left := 0
-	for range 200 {
-		ctx, cancel := context.WithCancel(t.Context())
-		if err := Run(&interrupted{ctx, left, cancel}, o); err == nil {
-			break
+	for steps := 0; ; steps = 1 {
+		o.before = killedAfter(steps)
+		if err := Run(t.Context(), o); !errors.Is(err, errKilled) {
+			t.Fatalf("it was never interrupted at the right moment, %v", err)
 		}
 		j, err := readJournal(o.Dir)
-		switch {
-		case err != nil:
-			left++
-		case wanted(j):
+		must(t, err)
+		if wanted(j) {
 			return
-		default:
-			left = 1 // file by file
 		}
 	}
-	t.Fatal("it was never interrupted at the right moment")
 }
 
 // TestInterruptedAtEveryStep stops the exchange of the files before each rename and lets the next start go on.
@@ -433,12 +424,13 @@ func TestInterruptedAtEveryStep(t *testing.T) {
 				dir := t.TempDir()
 				must(t, os.CopyFS(dir, os.DirFS(begun)))
 				o := options(dir, k.to)
-				ctx, cancel := context.WithCancel(t.Context())
-				err := Run(&interrupted{ctx, stops, cancel}, o)
+				o.before = killedAfter(stops)
+				err := Run(t.Context(), o)
 				done = err == nil
-				if err != nil && !errors.Is(err, context.Canceled) {
+				if err != nil && !errors.Is(err, errKilled) {
 					t.Fatalf("stop %d: %v", stops, err)
 				}
+				o.before = nil
 				if name, _, err := SavedBy(o.Dir); err != nil || name != k.to.Name {
 					t.Fatalf("stop %d: the world is one of %s, %v", stops, name, err)
 				}
@@ -535,16 +527,6 @@ func TestLinkedFolders(t *testing.T) {
 	checkBackup(t, o, before, 1)
 	if content, err := os.ReadFile(filepath.Join(elsewhere, "world", nether.folder, "region", "r.0.0.mca")); err != nil || !strings.HasPrefix(string(content), "nether") {
 		t.Errorf("the nether is not where the link leads to: %.20s, %v", content, err)
-	}
-}
-
-func TestSpentLoops(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.Symlink(dir, filepath.Join(dir, "again")); err != nil {
-		t.Skipf("no links here: %v", err)
-	}
-	if _, err := list(dir); err == nil {
-		t.Error("a folder that contains itself was listed")
 	}
 }
 

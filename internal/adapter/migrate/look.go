@@ -72,6 +72,10 @@ type origin struct {
 	paper   bool   // folders as Paper has them since 26.1
 	bukkit  bool   // it belongs to a server with plugins
 	sides   []side // dimensions with a folder of their own
+
+	// These also look at the sides. A dimension that was switched off stays as the last version that opened it has left it.
+	oldest, newest int32
+	newestName     string
 }
 
 // look fails with fs.ErrNotExist when there is no level.dat.
@@ -96,13 +100,36 @@ func look(dir string) (origin, error) {
 			w.paper = w.paper && exists(filepath.Join(dir, overworld, "data", name+".dat"))
 		}
 	}
-	for _, s := range sidesOf(w.dimensions()) {
+	dimensions := w.dimensions()
+	for name := range dimensions.All() {
+		if namespace, rest, _ := strings.Cut(name, ":"); !filepath.IsLocal(namespace) || !filepath.IsLocal(filepath.FromSlash(rest)) || path.Clean(rest) == "." {
+			return w, fmt.Errorf("the world %s has a dimension %q, whose files would not be in a folder of their own", dir, name)
+		}
+	}
+	w.oldest, w.newest, w.newestName = w.version, w.version, w.name
+	for _, s := range sidesOf(dimensions) {
 		if !w.paper && (exists(filepath.Join(dir+s.suffix, s.inside(w.old))) || w.old && exists(filepath.Join(dir+s.suffix, "level.dat"))) {
 			w.sides = append(w.sides, s)
+			w.compare(dir + s.suffix)
 		}
 	}
 	w.bukkit = w.paper || len(w.sides) > 0 || w.level.Has("Bukkit.Version")
 	return w, nil
+}
+
+// compare takes the version of a side into account. One without a usable level.dat gets that of the first world.
+func (w *origin) compare(side string) {
+	level, err := store.ReadLevel(side)
+	if err != nil {
+		return
+	}
+	version, _ := level.Int32("DataVersion")
+	w.oldest = min(w.oldest, version)
+	if version > w.newest {
+		names, _ := level.Compound("Version")
+		w.newest = version
+		w.newestName, _ = names.String("Name")
+	}
 }
 
 // dimensions returns what the world says about its dimensions, nil when that is nowhere.

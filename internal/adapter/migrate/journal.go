@@ -36,6 +36,7 @@ type record struct {
 	Folders   []string `json:"folders,omitempty"` // that a converted world had before
 	Merged    []string `json:"merged,omitempty"`  // those of them that became part of the first one
 	Converted bool     `json:"converted,omitempty"`
+	Lost      bool     `json:"lost,omitempty"` // there was no level.dat
 }
 
 // journal exists while converted files are put in their place.
@@ -53,9 +54,15 @@ func readJournal(dir string) (journal, error) {
 	return j, readJSON(journalFile(dir), &j)
 }
 
+// enter keeps the step before when the new one cannot be written.
 func (j *journal) enter(dir, step string) error {
-	j.Step = step
-	return writeJSON(journalFile(dir), j)
+	next := *j
+	next.Step = step
+	if err := writeJSON(journalFile(dir), next); err != nil {
+		return err
+	}
+	*j = next
+	return nil
 }
 
 func readJSON(name string, v any) error {
