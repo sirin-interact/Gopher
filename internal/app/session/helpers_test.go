@@ -229,6 +229,7 @@ func (c *commands) Tree(*Player) *out.Commands { return &out.Commands{} }
 // events is a plugin that a test can program.
 type events struct {
 	NoEvents
+	ping        func(context.Context)
 	preLogin    func(port.LoginAttempt, *port.Admission) error
 	login       func(port.LoginAttempt, *port.Admission)
 	joined      func(*Player, *text.Text)
@@ -242,6 +243,11 @@ type events struct {
 	completing  func(context.Context, string, *Completion) error
 }
 
+func (e *events) Ping(ctx context.Context, _ port.StatusQuery, _ *port.StatusReply) {
+	if e.ping != nil {
+		e.ping(ctx)
+	}
+}
 func (e *events) PreLogin(_ context.Context, a port.LoginAttempt, v *port.Admission) error {
 	if e.preLogin == nil {
 		return nil

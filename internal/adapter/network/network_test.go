@@ -451,6 +451,42 @@ func TestLoginsPerAddress(t *testing.T) {
 	}
 }
 
+// TestMostConnections: the server needs open files for more than connections.
+func TestMostConnections(t *testing.T) {
+	n, d := newNetwork(t, options(t, false)), newDoor()
+	if n.mostOpen < 100 {
+		t.Errorf("only %d connections", n.mostOpen)
+	}
+	n.mostOpen = 2
+	start(t, n, d)
+	var idle []*client
+	for range 2 {
+		c, err := dial(n.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.conn.Close()
+		idle = append(idle, c)
+	}
+	eventually(t, "idle connections", func() bool { return n.open.Load() == 2 })
+	refused, err := dial(n.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer refused.conn.Close()
+	refused.wantEnd(t)
+	idle[0].conn.Close()
+	eventually(t, "end of a connection", func() bool { return n.open.Load() == 1 })
+	next, err := dial(n.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.conn.Close()
+	if err := next.join("Steve", false); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestProxyHeaderNeedsOption(t *testing.T) {
 	n, d := newNetwork(t, options(t, false)), newDoor()
 	start(t, n, d)
@@ -526,6 +562,36 @@ func TestProxyTurnsThrottleOff(t *testing.T) {
 }
 
 type forwarder struct{ login.Forwarder }
+
+// TestBrokenTunnel: when the plugins that look at packets do not answer, players are told, and the server stays in their list.
+func TestBrokenTunnel(t *testing.T) {
+	o := options(t, false)
+	o.Tunnel = func(context.Context, *net.TCPConn, netip.AddrPort) (Tunnel, error) {
+		return nil, errors.New("no answer")
+	}
+	n, d := newNetwork(t, o), newDoor()
+	start(t, n, d)
+	c, err := dial(n.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.conn.Close()
+	c.handshake(2)
+	c.send(0, func(w *wire.Writer) { w.String("Steve"); w.UUID([16]byte{}) })
+	if got := c.want(t, 0).String(1000); !strings.Contains(got, "multiplayer.disconnect.slow_login") {
+		t.Errorf("refused with %s", got)
+	}
+	c.wantEnd(t)
+	if c, err = dial(n.Addr().String()); err != nil {
+		t.Fatal(err)
+	}
+	defer c.conn.Close()
+	c.handshake(1)
+	c.send(0, nil)
+	if !strings.Contains(c.want(t, 0).String(1000), "26.3") {
+		t.Error("no status")
+	}
+}
 
 // TestRefusedWithoutPlugins: an address with too many logins does not keep the plugins busy.
 func TestRefusedWithoutPlugins(t *testing.T) {

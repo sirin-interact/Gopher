@@ -272,12 +272,6 @@ func (m mover) Teleport(e *entity.Entity, to cmds.Place) *entity.Entity {
 	return m.entities.Teleport(e, entities.Place{Level: to.Level, Pos: to.Pos, Rot: to.Rot}, byCommand)
 }
 
-// open loads the chunk where an entity is about to appear. Nobody moves or saves what is outside of the loaded chunks.
-func (g *Game) open(l *tick.Level, at geom.Vec3) error {
-	_, err := g.chunks.Load(context.Background(), l, entity.ChunkAt(at), true)
-	return err
-}
-
 type pockets struct{ *Game }
 
 // Give leaves out what the item has anyway, so that it goes together with others of its kind.

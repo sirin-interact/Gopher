@@ -30,6 +30,7 @@ func (s *Server) shutdown() {
 	if s.stopServe != nil {
 		s.stopServe()
 	}
+	defer s.reassure()()
 	if err := s.await(context.Background(), first.wait); err != nil {
 		s.log.Warnf("The first save failed, everything depends on the second one: %v", err)
 	}
@@ -44,6 +45,25 @@ func (s *Server) shutdown() {
 	}
 	if s.worldsOpen {
 		s.log.Infof("Everything is saved")
+	}
+}
+
+// reassure tells the operator that a server with a slow disk has not hung, until the returned function is called.
+func (s *Server) reassure() (stop func()) {
+	ticker, quit := time.NewTicker(s.limits.saveWord), make(chan struct{})
+	go func() {
+		for {
+			select {
+			case <-ticker.C:
+				s.log.Infof("Still saving. The disk takes its time, please do not end the server")
+			case <-quit:
+				return
+			}
+		}
+	}()
+	return func() {
+		ticker.Stop()
+		close(quit)
 	}
 }
 

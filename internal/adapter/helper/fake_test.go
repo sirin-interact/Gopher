@@ -447,7 +447,9 @@ func TestMissingJavaIsReported(t *testing.T) {
 // TestJavaThatDoesNotStart blames no request, because the next Java may do.
 func TestJavaThatDoesNotStart(t *testing.T) {
 	var runs atomic.Int32
+	var said bytes.Buffer
 	h, _ := pretended(t, func(o *Options) {
+		o.Log = slog.New(slog.NewTextHandler(&said, nil))
 		o.Running = func(on bool) {
 			if on {
 				runs.Add(1)
@@ -468,6 +470,9 @@ func TestJavaThatDoesNotStart(t *testing.T) {
 	}
 	if len(h.refused) != 0 || runs.Load() != 0 {
 		t.Errorf("%d requests are refused, %d runs did not end", len(h.refused), runs.Load())
+	}
+	if strings.Contains(said.String(), "less care") {
+		t.Errorf("the operator reads about a process that is gone: %s", &said)
 	}
 }
 

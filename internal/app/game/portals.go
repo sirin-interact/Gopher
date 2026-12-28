@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"math"
 	"slices"
 	"sync"
@@ -42,12 +43,28 @@ type passage struct {
 	ticks int32  // in a row
 	rests uint64 // tick until which no portal works for it
 	away  bool   // somebody looks for the other side
+	since uint64 // the tick in which that began
 }
 
 type portals struct {
 	by map[entity.ID]*passage
 	// known are the portals that somebody has come through, which may be in chunks that are not loaded now.
 	known map[int16][]geom.BlockPos
+	// searches are those in files, which many things in one portal share. They stay for a while when they were in vain.
+	searches map[searchKey]*search
+}
+
+type searchKey struct {
+	level    int16
+	at       geom.ChunkPos
+	distance int32
+}
+
+type search struct {
+	waiting []func(at geom.BlockPos, ok bool, err error)
+	over    bool
+	until   uint64 // tick until which nobody has to look again
+	err     error
 }
 
 // InPortal is told in every tick in which an entity touches a portal.
@@ -92,7 +109,7 @@ func (o others) InPortal(e *entity.Entity, at blocks.Place) {
 			return
 		}
 	}
-	x.away = true
+	x.away, x.since = true, g.thisTick()
 	id, from := e.ID, at
 	// The world must not change while blocks are looked at.
 	g.leaving = append(g.leaving, func() { g.enterPortal(id, from, nether) })
@@ -110,7 +127,9 @@ func (g *Game) turnPortals(*tick.Tick) {
 	for _, leave := range list {
 		leave()
 	}
+	g.comfort()
 	if g.now%forgetPortal == 0 {
+		maps.DeleteFunc(g.portals.searches, func(_ searchKey, s *search) bool { return s.over && s.until <= g.now })
 		for id, x := range g.portals.by {
 			if !x.away && x.last+forgetPortal < g.now && x.rests < g.now {
 				delete(g.portals.by, id)
@@ -173,11 +192,17 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 		return
 	}
 	_, alongX, _, _ := g.blocks.PortalAt(at.Level, at.Pos)
-	g.seekPortal(way, func(found *geom.BlockPos, err error) {
+	var found *geom.BlockPos
+	g.within(g.limits.passage, func(done func(error)) {
+		g.seekPortal(way, func(at *geom.BlockPos, err error) { found = at; done(err) })
+	}, func(err error) {
 		e := at.Level.Ents.ByID(id)
 		if x.away = false; e == nil || err != nil || found == nil && !way.Create {
 			if stay(); isNews(err) {
 				g.log.Warnf("Nothing is behind the portal at %d %d %d: %v", at.Pos.X, at.Pos.Y, at.Pos.Z, err)
+			}
+			if e != nil && x.last+leftPortal >= g.thisTick() {
+				g.refuse(e, err)
 			}
 			return
 		}
@@ -238,16 +263,44 @@ func (g *Game) seekPortal(way plugapi.Passage, done func(*geom.BlockPos, error))
 		arrive(*best, best)
 		return
 	}
+	g.search(l, near, way.Search, func(at geom.BlockPos, ok bool, err error) {
+		if err != nil {
+			done(nil, err)
+		} else if ok {
+			arrive(at, &at)
+		} else {
+			arrive(near, nil)
+		}
+	})
+}
+
+// search calls done with the closest portal in chunks that are not loaded.
+func (g *Game) search(l *tick.Level, near geom.BlockPos, distance int32, done func(at geom.BlockPos, ok bool, err error)) {
+	key := searchKey{l.Index, near.Chunk(), distance}
+	s := g.portals.searches[key]
+	switch {
+	case s != nil && !s.over:
+		s.waiting = append(s.waiting, done)
+		return
+	case s != nil && s.until > g.now:
+		done(geom.BlockPos{}, false, s.err)
+		return
+	}
+	s = &search{waiting: []func(geom.BlockPos, bool, error){done}}
+	if g.portals.searches == nil {
+		g.portals.searches = map[searchKey]*search{}
+	}
+	g.portals.searches[key] = s
 	go func() {
-		at, ok, err := g.searchFiles(l, near, way.Search)
+		at, ok, err := g.searchFiles(l, near, distance)
 		g.opt.Engine.Post(func() {
-			if err != nil {
-				done(nil, err)
-			} else if ok {
-				arrive(at, &at)
-			} else {
-				arrive(near, nil)
+			if s.over, s.err = true, err; !ok {
+				s.until = g.now + 2*retryPortal
 			}
+			for _, done := range s.waiting {
+				done(at, ok, err)
+			}
+			s.waiting = nil
 		})
 	}()
 }
@@ -470,10 +523,19 @@ func (g *Game) follow(e *entity.Entity, to *tick.Level, middle geom.BlockPos, ca
 	id, from, x := e.ID, g.entities.Level(e), g.portals.by[e.ID]
 	who := g.personOf(e)
 	isPlayer := who != nil && who.session != nil
+	portal := block.At(e.Body.Pos)
 	if isPlayer {
 		who.session.Hold() // there may be lava below the portal
 	}
-	g.withChunks(to, middle.Chunk(), 1, func(err error) {
+	g.within(g.limits.passage, func(done func(error)) {
+		g.withChunks(to, middle.Chunk(), 1, func(err error) {
+			if err == nil && isPlayer && cause == entities.ThroughEnd && to.Dim.Key != theEnd {
+				g.reachHome(who.body, func(error) { done(nil) }) // else the spawn is good enough
+				return
+			}
+			done(err)
+		})
+	}, func(err error) {
 		e := from.Ents.ByID(id)
 		if x.away = false; isPlayer {
 			if !who.session.Held() {
@@ -488,6 +550,12 @@ func (g *Game) follow(e *entity.Entity, to *tick.Level, middle geom.BlockPos, ca
 		if e == nil || err != nil {
 			if stay(); isNews(err) {
 				g.log.Warnf("Nothing is behind the end portal: %v", err)
+			}
+			if e != nil {
+				g.refuse(e, err)
+			}
+			if isPlayer {
+				g.putBack(who, portal)
 			}
 			return
 		}

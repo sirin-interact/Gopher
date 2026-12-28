@@ -137,12 +137,16 @@ type Game struct {
 	portals portals
 	leaving []func() // what portals do at the end of the simulation
 
+	limits    limits
+	returning map[entity.ID]uint64 // the dead who wait for the land around their bed, with the tick in which they began
+
 	toldSwings bool // clients report every swing of an arm
 }
 
 // New builds the game and registers its systems with the engine.
 func New(o Options) (*Game, error) {
-	g := &Game{opt: o, log: o.Log, data: o.Data, byBody: map[entity.ID]*person{}, shapes: entity.NewShapes(o.Data), rand: rand.New(rand.NewPCG(rand.Uint64(), 0))}
+	g := &Game{opt: o, log: o.Log, data: o.Data, byBody: map[entity.ID]*person{}, shapes: entity.NewShapes(o.Data), rand: rand.New(rand.NewPCG(rand.Uint64(), 0)),
+		limits: usualLimits, returning: map[entity.ID]uint64{}}
 	g.levels = &levels{LevelStore: o.Levels, game: g}
 	table, err := g.readData()
 	if err != nil {

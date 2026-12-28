@@ -6,6 +6,7 @@ import (
 	"math"
 	"runtime/debug"
 	"sync/atomic"
+	"time"
 )
 
 // ReenterLimit is the number of waiting calls at which TryReenter refuses more.
@@ -101,6 +102,8 @@ func (e *Engine) Wait(ctx context.Context, done <-chan struct{}) error {
 	if e.InParallel() {
 		panic("tick: Wait called while workers are running")
 	}
+	e.waits.Add(1)
+	defer e.waits.Add(-1)
 	for {
 		e.Serve()
 		select {
@@ -115,6 +118,39 @@ func (e *Engine) Wait(ctx context.Context, done <-chan struct{}) error {
 			}
 		case <-e.wake:
 		}
+	}
+}
+
+// Waiting reports whether the tick goroutine waits for work in the background. Any goroutine may ask.
+func (e *Engine) Waiting() bool { return e.waits.Load() > 0 }
+
+const (
+	firstWord = 2 * time.Second
+	nextWord  = 10 * time.Second
+)
+
+// WaitFor is Wait that says in the log what everybody waits for once it takes long.
+func (e *Engine) WaitFor(ctx context.Context, done <-chan struct{}, what func() string) error {
+	start, word := e.clock.Now(), firstWord
+	for said := false; ; said = true {
+		soon, cancel := context.WithTimeout(ctx, word)
+		err := e.Wait(soon, done)
+		cancel()
+		passed := (e.clock.Now() - start).Seconds()
+		switch {
+		case err == nil:
+			if said {
+				e.log.Infof("The server goes on after %.0f seconds. It has waited for %s", passed, what())
+			}
+			return nil
+		case ctx.Err() != nil:
+			if said {
+				e.log.Warnf("The server goes on without %s after %.0f seconds", what(), passed)
+			}
+			return ctx.Err()
+		}
+		e.log.Warnf("The server stands still and has waited for %s for %.0f seconds", what(), passed)
+		word = nextWord
 	}
 }
 
