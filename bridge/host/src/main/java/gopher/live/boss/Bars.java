@@ -26,6 +26,7 @@ public final class Bars {
     private static final Map<NamespacedKey, KeyedBossBar> NAMED = new ConcurrentHashMap<>();
     /** What each player sees, for as long as the player does. */
     private static final Map<Player, Set<BossBar>> SEEN = new ConcurrentHashMap<>();
+    private static final Map<Player, Set<HostBossBar>> WATCHED = new ConcurrentHashMap<>();
 
     private Bars() {}
 
@@ -71,10 +72,25 @@ public final class Bars {
         return Set.copyOf(SEEN.getOrDefault(player, Set.of()));
     }
 
-    /** The core takes bars away from players who leave. */
+    static void watches(Player player, HostBossBar bar, boolean on) {
+        WATCHED.compute(player, (ignored, known) -> {
+            Set<HostBossBar> bars = known == null ? ConcurrentHashMap.newKeySet() : known;
+            if (on) {
+                bars.add(bar);
+            } else {
+                bars.remove(bar);
+            }
+            return bars.isEmpty() ? null : bars;
+        });
+    }
+
+    /** Whoever comes back is somebody new, to whom a plugin has to show its bars again. */
     public static void left(Player player) {
         for (BossBar bar : of(player)) {
             hide(bar, player);
+        }
+        for (HostBossBar bar : Set.copyOf(WATCHED.getOrDefault(player, Set.of()))) {
+            bar.removePlayer(player);
         }
     }
 

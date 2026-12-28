@@ -13,6 +13,7 @@ import org.bukkit.DyeColor;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.entity.AbstractHorse;
 import org.bukkit.entity.AnimalTamer;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
@@ -114,12 +115,28 @@ public final class AnimalTraits {
     public static final class Taming {
         private Taming() {}
 
+        /** Horses keep it among flags of their own. */
+        private static final String HORSE = "DATA_ID_FLAGS";
+        private static final int TAMED = 2;
+
+        private static int flags(HostEntity self) {
+            return self.field(HORSE) instanceof Number bits ? bits.intValue() : 0;
+        }
+
+        private static void tame(HostEntity self, boolean tamed) {
+            if (self instanceof AbstractHorse) {
+                self.field(HORSE, (byte) (tamed ? flags(self) | TAMED : flags(self) & ~TAMED));
+            } else {
+                self.flag(Flag.TAMED, tamed);
+            }
+        }
+
         public static boolean isTamed(HostEntity self) {
-            return self.flag(Flag.TAMED);
+            return self instanceof AbstractHorse ? (flags(self) & TAMED) != 0 : self.flag(Flag.TAMED);
         }
 
         public static void setTamed(HostEntity self, boolean tamed) {
-            self.flag(Flag.TAMED, tamed);
+            tame(self, tamed);
             if (!tamed) {
                 self.field("Owner", Compound.EMPTY);
             }
@@ -135,7 +152,7 @@ public final class AnimalTraits {
         }
 
         public static void setOwner(HostEntity self, AnimalTamer owner) {
-            self.flag(Flag.TAMED, owner != null);
+            tame(self, owner != null);
             self.field("Owner", FieldTable.stored(owner == null ? null : owner.getUniqueId()));
         }
     }

@@ -325,6 +325,22 @@ final class PlayerChecks {
         bans.pardon(eve.getPlayerProfile());
     }
 
+    /** Whoever comes back sees nothing of an old bar until a plugin shows it again. */
+    public static void barsAreShownAgain() {
+        org.bukkit.boss.BossBar bar = Bukkit.createBossBar("for all", BarColor.BLUE, BarStyle.SOLID);
+        BossBar other = BossBar.bossBar(Component.text("x"), 1, BossBar.Color.RED, BossBar.Overlay.PROGRESS);
+        for (int i = 0; i < 2; i++) {
+            Player grace = player("Grace");
+            int since = core.sent().size();
+            bar.addPlayer(grace);
+            grace.showBossBar(other);
+            same(2L, core.sent().stream().skip(since)
+                    .filter(line -> line.startsWith("bar shown to [" + grace.getEntityId() + "]")).count());
+            core.quit(grace.getEntityId());
+            same(List.of(), bar.getPlayers());
+        }
+    }
+
     /** Bars of both kinds become the same ops. */
     public static void barsAreShown() {
         Player alice = player("Alice");

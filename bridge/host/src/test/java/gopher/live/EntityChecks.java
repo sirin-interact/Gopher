@@ -34,11 +34,14 @@ import org.bukkit.entity.Cow;
 import org.bukkit.entity.Display;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Horse;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Rabbit;
 import org.bukkit.entity.Sheep;
+import org.bukkit.entity.Tameable;
+import org.bukkit.entity.Wolf;
 import org.bukkit.entity.Zombie;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.EquipmentSlotGroup;
@@ -236,6 +239,18 @@ final class EntityChecks {
         Matrix4f got = new Matrix4f().translation(parts.getTranslation()).rotate(parts.getLeftRotation())
                 .scale(parts.getScale()).rotate(parts.getRightRotation());
         holds(got.equals(new Matrix4f(wanted).m33(1), 1e-3f), wanted + " became " + got);
+    }
+
+    public static void animalsHaveOwners() {
+        for (Class<? extends Tameable> kind : List.of(Wolf.class, Horse.class)) {
+            Tameable animal = world().spawn(place(), kind);
+            holds(!animal.isTamed() && animal.getOwner() == null, "wild");
+            animal.setOwner(player("Alice"));
+            holds(animal.isTamed(), kind + " is tame");
+            same(player("Alice"), animal.getOwner());
+            animal.setTamed(false);
+            holds(!animal.isTamed() && animal.getOwner() == null, "wild again");
+        }
     }
 
     public static void armorStandsLockTheirSlots() {

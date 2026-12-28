@@ -148,12 +148,14 @@ public abstract class HostBossBar implements BossBar {
         }
         if (players.add(player)) {
             bar.add(player);
+            Bars.watches(player, this, true);
         }
     }
 
     @Override
     public synchronized void removePlayer(Player player) {
         if (players.remove(player)) {
+            Bars.watches(player, this, false);
             bar.remove(player);
             if (players.isEmpty()) {
                 bar.free();
@@ -164,19 +166,14 @@ public abstract class HostBossBar implements BossBar {
     @Override
     public synchronized void removeAll() {
         if (!players.isEmpty()) {
+            players.forEach(player -> Bars.watches(player, this, false));
             players.clear();
             bar.free();
         }
     }
 
-    /** Whoever left in the meantime does not count. */
     @Override
     public synchronized List<Player> getPlayers() {
-        for (Player player : List.copyOf(players)) {
-            if (!player.isOnline()) {
-                removePlayer(player);
-            }
-        }
         return List.copyOf(players);
     }
 
