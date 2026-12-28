@@ -12,8 +12,9 @@ import (
 
 // Causes of teleports through portals, in the words of the plugin API.
 const (
-	ThroughNether = "NETHER_PORTAL"
-	ThroughEnd    = "END_PORTAL"
+	ThroughNether  = "NETHER_PORTAL"
+	ThroughEnd     = "END_PORTAL"
+	ThroughGateway = "END_GATEWAY"
 )
 
 // Place is a spot in a level.

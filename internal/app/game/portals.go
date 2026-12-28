@@ -145,7 +145,12 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 			x.away, x.rests = false, g.thisTick()+retryPortal
 		}
 	}
-	e, to := at.Level.Ents.ByID(id), g.otherSide(at.Level, nether)
+	e := at.Level.Ents.ByID(id)
+	if e != nil && g.data.BlockOf(at.State).Class == "EndGatewayBlock" {
+		g.throughGateway(e, at, stay)
+		return
+	}
+	to := g.otherSide(at.Level, nether)
 	if e == nil || to == nil {
 		stay()
 		return
@@ -385,18 +390,75 @@ func (g *Game) arrive(e *entity.Entity, to entities.Place, cause string, x *pass
 
 // throughEnd leads to the platform in the End, and from there back home.
 func (g *Game) throughEnd(e *entity.Entity, to *land, stay func()) {
-	id, from, x := e.ID, g.entities.Level(e), g.portals.by[e.ID]
-	place := entities.Place{Level: to.level, Rot: geom.Rot{Yaw: arrivalYaw}}
 	middle := block.At(geom.Vec3{X: 100, Y: 49})
-	p, isPlayer := e.Logic.(*entities.Player)
-	who := g.personOf(e)
-	if isPlayer = isPlayer && who != nil && who.session != nil; isPlayer {
-		who.session.Hold() // there may be lava below the portal
-	}
 	if to.dim.Key != theEnd {
 		middle = g.levels.info.Spawn
 	}
-	g.withChunks(to.level, middle.Chunk(), 1, func(err error) {
+	g.follow(e, to.level, middle, entities.ThroughEnd, stay, func(e *entity.Entity) entities.Place {
+		if to.dim.Key == theEnd {
+			at := g.blocks.EndPlatform(to.level)
+			return entities.Place{Level: to.level, Pos: middleOf(at), Rot: geom.Rot{Yaw: arrivalYaw}}
+		}
+		if p, ok := e.Logic.(*entities.Player); ok {
+			if home, ok := g.home(p); ok {
+				return home
+			}
+		}
+		return g.start()
+	})
+}
+
+const gatewayReach = 5 // blocks around the exit of a gateway in which it looks for ground
+
+// throughGateway leads to the exit that a gateway knows. Those in the land of the End know the way back to its middle.
+func (g *Game) throughGateway(e *entity.Entity, at blocks.Place, stay func()) {
+	saved := g.blocks.Saved(at.Level, at.Pos)
+	v, _ := saved.Get("exit_portal")
+	exit, _ := v.([]int32)
+	if len(exit) != 3 {
+		stay()
+		return
+	}
+	middle := geom.BlockPos{X: exit[0], Y: exit[1], Z: exit[2]}
+	g.follow(e, at.Level, middle, entities.ThroughGateway, stay, func(e *entity.Entity) entities.Place {
+		if exact, _ := saved.Bool("ExactTeleport"); !exact {
+			if ground, ok := highestAround(at.Level, middle); ok {
+				middle = ground
+			}
+		}
+		return entities.Place{Level: at.Level, Pos: middleOf(middle), Rot: e.Body.Rot}
+	})
+}
+
+func middleOf(at geom.BlockPos) geom.Vec3 {
+	return geom.Vec3{X: float64(at.X) + 0.5, Y: float64(at.Y), Z: float64(at.Z) + 0.5}
+}
+
+// highestAround returns the place above the highest ground near another one.
+func highestAround(l *tick.Level, at geom.BlockPos) (best geom.BlockPos, found bool) {
+	for x := at.X - gatewayReach; x <= at.X+gatewayReach; x++ {
+		for z := at.Z - gatewayReach; z <= at.Z+gatewayReach; z++ {
+			c := l.Blocks.Column(geom.BlockPos{X: x, Z: z}.Chunk())
+			if c == nil {
+				continue
+			}
+			if y := c.Height(world.MotionBlocking, x, z); y > l.Dim.MinY && (!found || y > best.Y) {
+				best, found = geom.BlockPos{X: x, Y: y, Z: z}, true
+			}
+		}
+	}
+	return best, found
+}
+
+// follow sends an entity on when the chunks on the other side are there. A player waits for them inside of the portal.
+func (g *Game) follow(e *entity.Entity, to *tick.Level, middle geom.BlockPos, cause string, stay func(), place func(*entity.Entity) entities.Place) {
+	id, from, x := e.ID, g.entities.Level(e), g.portals.by[e.ID]
+	who := g.personOf(e)
+	isPlayer := who != nil && who.session != nil
+	if isPlayer {
+		who.session.Hold() // there may be lava below the portal
+	}
+	g.withChunks(to, middle.Chunk(), 1, func(err error) {
 		e := from.Ents.ByID(id)
 		if x.away = false; isPlayer {
 			if !who.session.Held() {
@@ -414,22 +476,13 @@ func (g *Game) throughEnd(e *entity.Entity, to *land, stay func()) {
 			}
 			return
 		}
-		if to.dim.Key == theEnd {
-			at := g.blocks.EndPlatform(to.level)
-			place.Pos = geom.Vec3{X: float64(at.X) + 0.5, Y: float64(at.Y), Z: float64(at.Z) + 0.5}
-		} else if place = g.start(); isPlayer {
-			if home, ok := g.home(p); ok {
-				place = home
-			}
-		}
-		if isPlayer && g.api != nil {
-			way := plugapi.Passage{To: place}
-			if !g.api.Porting(p, &way, entities.ThroughEnd) || e.Removed != entity.Alive || math.IsNaN(way.To.Pos.X) {
+		way := plugapi.Passage{To: place(e)}
+		if p, ok := e.Logic.(*entities.Player); ok && g.api != nil && cause == entities.ThroughEnd {
+			if !g.api.Porting(p, &way, cause) || e.Removed != entity.Alive || math.IsNaN(way.To.Pos.X) {
 				stay()
 				return
 			}
-			place = way.To
 		}
-		g.arrive(e, place, entities.ThroughEnd, x)
+		g.arrive(e, way.To, cause, x)
 	})
 }
