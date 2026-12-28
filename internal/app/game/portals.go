@@ -111,11 +111,11 @@ func (g *Game) turnPortals(*tick.Tick) {
 
 // otherSide returns the dimension behind a portal, or nil.
 func (g *Game) otherSide(l *tick.Level, nether bool) *land {
-	to := overworld
+	to, from := overworld, g.land(l).kind
 	switch {
-	case nether && l.Dim.Key != theNether:
+	case nether && from != theNether:
 		to = theNether
-	case !nether && l.Dim.Key != theEnd:
+	case !nether && from != theEnd:
 		to = theEnd
 	}
 	for other := range g.all() {

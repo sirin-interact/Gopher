@@ -196,6 +196,19 @@ func TestWorldsThatCannotBeMade(t *testing.T) {
 	}
 }
 
+func TestPortalsOfAddedWorlds(t *testing.T) {
+	r, _ := startWithAtlas(t)
+	l := r.create(plugapi.NewWorld{Key: "minecraft:embers", Name: "embers", Env: 1, Gen: "normal"})
+	r.do(func() {
+		if to := r.otherSide(l, true); to != r.main() {
+			t.Errorf("a portal in a world like the nether leads to %+v", to)
+		}
+		if to := r.otherSide(r.main().level, true); to == nil || to.dim.Key != theNether {
+			t.Errorf("a portal in the overworld leads to %+v", to)
+		}
+	})
+}
+
 func TestTypesOfWorlds(t *testing.T) {
 	for _, c := range []struct {
 		env        uint8
@@ -286,6 +299,12 @@ func TestWorldsLeaveNothingBehind(t *testing.T) {
 		})
 	}
 	heap := func() int64 {
+		var from uint64
+		r.do(func() { from = r.now })
+		r.until("chunks would have been unloaded", func() (late bool) {
+			r.do(func() { late = r.now > from+300 })
+			return late
+		})
 		r.do(func() {
 			if err := r.levels.write(r.levels.take()); err != nil {
 				t.Error(err)

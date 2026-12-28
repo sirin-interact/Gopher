@@ -70,7 +70,7 @@ func (r realm) Create(w plugapi.NewWorld) (*tick.Level, error) {
 		return nil, fmt.Errorf("there is no environment %d", w.Env)
 	}
 	kind, settings, _ := strings.Cut(w.Gen, ";")
-	place := &land{name: w.Name}
+	place := &land{name: w.Name, kind: kinds[w.Env]}
 	if place.byPlugin = kind == byPlugin; place.byPlugin {
 		place.layered = settings != ""
 		kind, settings, _ = strings.Cut(settings, ";")

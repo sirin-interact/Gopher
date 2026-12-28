@@ -24,7 +24,8 @@ type land struct {
 	dim       *world.Dimension
 	level     *tick.Level // nil until the chunk service has opened it
 	space     *entity.Space
-	name      string // for plugins
+	name      string  // for plugins
+	kind      key.Key // the dimension of the game that it is like
 	settings  World
 	seed      int64
 	generator *nbt.Compound
