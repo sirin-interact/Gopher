@@ -490,13 +490,13 @@ func TestMissingGenerators(t *testing.T) {
 	d = newDisk(d.data)
 	r = start(t, d, func(o *Options) {
 		world := o.World
-		o.World = func(k key.Key) World {
-			w := world(k)
-			w.Refusal = errors.New("a plugin makes it")
+		o.World = func(k key.Key, name string) World {
+			w := world(k, name)
+			w.Generator = "Plots:big"
 			return w
 		}
 	})
-	if code := <-r.ended; code != server.ExitFailed || r.log.count("a plugin makes it") == 0 {
+	if code := <-r.ended; code != server.ExitFailed || r.log.count("its generator Plots:big is a plugin") == 0 {
 		t.Errorf("code %d, log %q", code, r.log.lines)
 	}
 	close(r.ended)

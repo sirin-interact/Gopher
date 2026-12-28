@@ -1,0 +1,199 @@
+package plugapi
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/port/fake"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+func TestWorldsOfPlugins(t *testing.T) {
+	r := newRig(t)
+	r.join("Steve")
+	var loaded []int32
+	stay := true
+	r.host.On(event.KindWorldLoad, func(e event.Event) { loaded = append(loaded, e.(*event.WorldLoad).W) })
+	r.host.On(event.KindWorldUnload, func(e event.Event) { e.(*event.WorldUnload).Cancelled = stay })
+	r.do(func() {
+		core := r.api.Core()
+		for _, key := range []string{"", "arena", ":arena", "minecraft:"} {
+			_, err := core.WorldCreate(NewWorld{Key: key, Name: "arena"})
+			r.wantErr("a world with the key "+key, err, ErrArgument)
+		}
+		_, err := core.WorldCreate(NewWorld{Key: "minecraft:overworld", Name: "world"})
+		r.wantErr("a second overworld", err, ErrState)
+		info, err := core.WorldCreate(NewWorld{Key: "minecraft:arena", Name: "Arena"})
+		if err != nil || info.W != 2 || info.Key != "minecraft:arena" || !slices.Equal(loaded, []int32{2}) {
+			t.Fatalf("got %+v, %v, loaded %v", info, err, loaded)
+		}
+		if last := r.host.worlds[len(r.host.worlds)-1]; last.W != 2 {
+			t.Errorf("the plugins know %+v", last)
+		}
+		if err := core.WorldSet(2, "data", nbt.NewCompound().Put("a", "b")); err != nil {
+			t.Error(err)
+		}
+		if v, _ := core.WorldGet(2, "data"); !v.(*nbt.Compound).Has("a") || r.info.Raw.Has(savedWorlds) {
+			t.Error("the world does not keep its data itself")
+		}
+		if ok, err := core.WorldTickets(2, 0, 0, "Arenas", true); !ok || err != nil {
+			t.Errorf("a ticket: %v, %v", ok, err)
+		}
+		if _, err := core.WorldChunk(2, 0, 0, true); err != nil {
+			t.Error(err)
+		}
+		if ok, err := core.WorldUnload(0, true); ok || err != nil {
+			t.Errorf("the main world: %v, %v", ok, err)
+		}
+		if ok, err := core.WorldUnload(2, true); ok || err != nil {
+			t.Errorf("another plugin keeps the world: %v, %v", ok, err)
+		}
+		stay = false
+		if ok, err := core.WorldUnload(2, true); !ok || err != nil {
+			t.Errorf("unload: %v, %v", ok, err)
+		}
+		if !slices.Contains(r.host.log, "no world 2") || len(r.api.tickets) != 0 {
+			t.Errorf("%d tickets are left, the plugins heard %q", len(r.api.tickets), r.host.log)
+		}
+		_, err = core.WorldUnload(2, true)
+		r.wantErr("a world that is gone", err, ErrGone)
+		if list, _ := core.ServerWorlds(); len(list) != 2 {
+			t.Errorf("worlds are %+v", list)
+		}
+	})
+}
+
+func TestAWorldWithPlayersStays(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		if ok, err := r.api.Core().EntityTeleport(c.id, Loc{W: 1, X: 8, Y: 0, Z: 8}, "PLUGIN", 0); !ok || err != nil {
+			t.Fatal(ok, err)
+		}
+	})
+	r.ticks(2)
+	r.do(func() {
+		if ok, err := r.api.Core().WorldUnload(1, false); ok || err != nil {
+			t.Errorf("unloaded: %v, %v", ok, err)
+		}
+	})
+}
+
+// numbers is the form of a section or its biomes on the way to a plugin.
+func numbers(list ...uint16) (b []byte) {
+	for _, v := range list {
+		b = binary.LittleEndian.AppendUint16(b, v)
+	}
+	return b
+}
+
+func TestChunksOfPlugins(t *testing.T) {
+	r := newRig(t)
+	stone, chest := uint16(r.data.Blocks[r.data.ID("minecraft:block", "minecraft:stone")].Default), uint16(r.data.Blocks[r.data.ID("minecraft:block", "minecraft:chest")].Default)
+	dim, at := r.levels[0].Dim, geom.ChunkPos{X: -2, Z: 3}
+	cells := make([]uint16, world.Volume)
+	cells[5<<8|4<<4|3] = chest
+	var seen *event.ChunkGenerate
+	m := r.api.Maker(7, nil)
+	if _, _, err := m.Generate(t.Context(), dim, at); !errors.Is(err, errNoMaker) {
+		t.Errorf("without a plugin: %v", err)
+	}
+	answer := func(e *event.ChunkGenerate) {
+		e.Sections, e.Biomes = [][]byte{numbers(stone), numbers(cells...)}, [][]byte{numbers(1)}
+		e.Tiles = []any{nbt.NewCompound().Put("x", int32(-32+3)).Put("y", int32(5)).Put("z", int32(48+4)).Put("id", "minecraft:chest").Put("LootTable", "a:b")}
+		e.Entities = []any{nbt.NewCompound().Put("id", "minecraft:cow")}
+	}
+	r.host.On(event.KindChunkGenerate, func(e event.Event) { seen = e.(*event.ChunkGenerate); answer(seen) })
+	c, mobs, err := m.Generate(t.Context(), dim, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if seen.W != 7 || seen.X != -2 || seen.Z != 3 || len(mobs) != 1 {
+		t.Errorf("the plugin was asked for %+v and made %d entities", seen, len(mobs))
+	}
+	if c.Get(-32, -16, 48) != 1 && uint16(c.Get(-32, -16, 48)) != stone || uint16(c.Get(-29, 5, 52)) != chest || c.Get(-32, 20, 48) != 0 {
+		t.Error("the blocks are wrong")
+	}
+	if c.Biome(-32, -16, 48) != 1 || c.Biome(-32, 20, 48) != 0 {
+		t.Error("the biomes are wrong")
+	}
+	if e := c.Entity(geom.BlockPos{X: -29, Y: 5, Z: 52}); e == nil || !e.Extra.Has("LootTable") || e.Extra.Has("x") {
+		t.Errorf("the chest is %+v", e)
+	}
+	if h := c.Height(world.MotionBlocking, -29, 52); h != 6 {
+		t.Errorf("height is %d", h)
+	}
+	c.Release()
+
+	under := fake.GeneratorFunc(func(_ context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
+		c := d.NewColumn(p)
+		cells := [world.Volume]uint16(cells)
+		return c, []*nbt.Compound{nbt.NewCompound()}, c.Fill(2, &cells)
+	})
+	var given int
+	answer = func(e *event.ChunkGenerate) { given = len(e.Sections[1]) }
+	c, mobs, err = r.api.Maker(7, under).Generate(t.Context(), dim, at)
+	if err != nil || given != stateBytes*world.Volume || uint16(c.Get(-29, 5, 52)) != chest || len(mobs) != 1 {
+		t.Errorf("what is underneath got lost: %d bytes, %v", given, err)
+	}
+	c.Release()
+
+	for what, spoil := range map[string]func(*event.ChunkGenerate){
+		"blocks: ":         func(e *event.ChunkGenerate) { e.Sections = [][]byte{numbers(65535)} },
+		"section 0: ":      func(e *event.ChunkGenerate) { e.Sections = [][]byte{{1}} },
+		"biomes: ":         func(e *event.ChunkGenerate) { e.Biomes = [][]byte{numbers(65535)} },
+		"a block entity":   func(e *event.ChunkGenerate) { e.Tiles = []any{nbt.NewCompound()} },
+		"an entity that":   func(e *event.ChunkGenerate) { e.Entities = []any{"cow"} },
+		"at 0 0 0":         func(e *event.ChunkGenerate) { e.Tiles = []any{nil} },
+		"bytes for 4096 p": func(e *event.ChunkGenerate) { e.Sections = [][]byte{nil} },
+	} {
+		answer = spoil
+		if _, _, err := m.Generate(t.Context(), dim, at); err == nil || !strings.Contains(err.Error(), what) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	if n, _ := m.(interface{ Parallel() int }); n == nil || n.Parallel() < 1 {
+		t.Error("a worker would wait for the plugin")
+	}
+}
+
+// deaf never answers.
+type deaf struct{ event.Bus }
+
+func (deaf) Wants(event.Kind) bool { return true }
+func (deaf) FireAsync(ctx context.Context, _ event.Event) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestAGeneratorThatHangs(t *testing.T) {
+	r := newRig(t)
+	m := &maker{api: &API{bus: deaf{}, data: r.data}, patience: 20 * time.Millisecond}
+	if _, _, err := m.Generate(t.Context(), r.levels[0].Dim, geom.ChunkPos{}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestGeneratorsOfTheSettings(t *testing.T) {
+	r := newRig(t)
+	r.host.generators = map[string]string{"Plots:big": "", "Caves": "normal"}
+	r.do(func() {
+		if under, err := r.api.Generator("minecraft:plots", "plots", "Caves"); under != "normal" || err != nil {
+			t.Errorf("got %q, %v", under, err)
+		}
+		if _, err := r.api.Generator("minecraft:plots", "plots", "Missing"); err == nil {
+			t.Error("found a generator that is not there")
+		}
+	})
+}
+
+var _ port.Generator = (*maker)(nil)

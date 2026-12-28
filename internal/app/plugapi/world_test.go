@@ -436,8 +436,6 @@ func TestWorldRest(t *testing.T) {
 		if ok, err := core.WorldExplode(r.here(3, 3, 3), 4, true, true, c.id); !ok || err != nil {
 			t.Errorf("explosion: %v, %v", ok, err)
 		}
-		_, err = core.WorldCreate(NewWorld{Key: "minecraft:new", Name: "new", Seed: 1, Gen: "flat"})
-		r.wantErr("a new world", err, ErrUnsupported)
 	})
 	if !slices.Equal(r.ether.Rules()[:1], []cmds.Rule{{Name: "minecraft:pvp", Switch: true, Max: 1}}) {
 		t.Error("rules")

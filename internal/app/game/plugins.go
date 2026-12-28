@@ -64,6 +64,7 @@ func (g *Game) attachPlugins() {
 		Screen:  func(p *entities.Player) *container.Screen { return g.byBody[p.ID].screen },
 		Entered: g.blocks.Track,
 		Level:   func() *port.LevelInfo { return g.levels.info },
+		Worlds:  realm{g},
 		Sea:     func(l *tick.Level) int32 { return g.seaLevel(g.land(l)) },
 		Players: o.Players, Access: o.Lists, OpLevel: o.OpLevel, Known: o.Known, Properties: g.properties,
 		Enforce: func(on bool) { o.Enforced = on }, WelcomeAs: func(m entities.Mode) { o.Mode = uint8(m) },

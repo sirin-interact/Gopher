@@ -4,9 +4,13 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/cmds"
+	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -59,6 +63,54 @@ func (a *API) promise(token int64) (done func(ok bool)) {
 			a.tellHost(func(h Host) error { return h.Done(token, ok) })
 		}
 	}
+}
+
+// WorldCreate also tells the plugins about the world. It comes to them before its first chunk.
+func (o ops) WorldCreate(w NewWorld) (*WorldInfo, error) {
+	a := o.api
+	if namespace, path, ok := strings.Cut(w.Key, ":"); !ok || namespace == "" || path == "" || w.Name == "" {
+		return nil, fmt.Errorf("%w: a world cannot have the key %q", ErrArgument, w.Key)
+	}
+	for _, l := range *a.levels.Load() {
+		if l != nil && string(l.Dim.Key) == w.Key {
+			return nil, fmt.Errorf("%w: the world %s is open already", ErrState, w.Key)
+		}
+	}
+	l, err := a.game.Worlds.Create(w)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrState, err)
+	}
+	a.Lands().WorldLoaded(l)
+	info := a.worldInfo(l)
+	return &info, nil
+}
+
+// WorldUnload reports false for the main world, for one with players and when another plugin keeps it.
+func (o ops) WorldUnload(w int32, save bool) (bool, error) {
+	a := o.api
+	l, err := a.level(w)
+	if err != nil || w == 0 || a.populated(l) {
+		return false, err
+	}
+	if a.bus.Wants(event.KindWorldUnload) {
+		e := event.WorldUnload{W: w}
+		if a.bus.Fire(&e); e.Cancelled || a.populated(l) {
+			return false, nil
+		}
+		if _, err := a.level(w); err != nil {
+			return true, nil
+		}
+	}
+	if err := a.game.Worlds.Unload(l, save); err != nil {
+		return false, fmt.Errorf("%w: %w", ErrState, err)
+	}
+	a.sayGoodbye()
+	a.forgetWorld(w)
+	return true, nil
+}
+
+func (a *API) populated(l *tick.Level) bool {
+	return slices.ContainsFunc(a.game.Sessions.Players(), func(p *session.Player) bool { return p.Level() == l })
 }
 
 func (o ops) WorldLoaded(w, x, z int32) (bool, error) {

@@ -249,7 +249,7 @@ func (s *site) loginOptions() login.Options {
 func (s *site) rules(f *archive) (game.Options, error) {
 	c := s.settings
 	lands := &lands{site: s, level: f.level, known: map[key.Key]*land{}}
-	main, err := lands.of(overworld)
+	main, err := lands.of(overworld, c.LevelName)
 	if err != nil {
 		return game.Options{}, err
 	}

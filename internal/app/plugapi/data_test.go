@@ -44,6 +44,10 @@ func testData() *registry.Data {
 	} {
 		itemtest.Registry(d, "minecraft:"+name, entries)
 	}
+	d.Blocks = slices.Clone(d.Blocks)
+	for i := range d.Blocks {
+		d.Blocks[i].Entity = d.ID("minecraft:block_entity_type", d.Blocks[i].Key)
+	}
 	for i := range d.States {
 		d.States[i].Outline = d.States[i].Collision
 	}

@@ -1,6 +1,7 @@
 package plugapi
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/chunks"
@@ -42,6 +43,33 @@ func (l Lands) WorldAdded(w *tick.Level) {
 	if err := a.opt.Host().WorldAdded(info); err != nil {
 		a.log.Errorf("The plugins were not told about the world %s: %v", info.Name, err)
 	}
+}
+
+// forgetWorld comes after everything in a world has gone.
+func (a *API) forgetWorld(w int32) {
+	for k := range a.tickets {
+		if k.w == w {
+			a.letGo(k)
+		}
+	}
+	levels := slices.Clone(*a.levels.Load())
+	levels[w] = nil
+	a.levels.Store(&levels)
+	if err := a.opt.Host().WorldRemoved(w); err != nil {
+		a.log.Errorf("The plugins were not told that a world is gone: %v", err)
+	}
+}
+
+// Generator asks which plugin makes the chunks of a world that the settings want one for. It returns the generator underneath.
+func (a *API) Generator(key, name, wanted string) (under string, err error) {
+	found, err := a.opt.Host().Generator(key, name, wanted)
+	switch {
+	case err != nil:
+		return "", fmt.Errorf("generator %s: %w", wanted, err)
+	case found == nil:
+		return "", fmt.Errorf("no plugin has the generator %s", wanted)
+	}
+	return *found, nil
 }
 
 func (l Lands) WorldLoaded(w *tick.Level) {

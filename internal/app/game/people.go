@@ -87,7 +87,7 @@ func (g bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, e
 		at = g.entities.LoadPlayer(body, saved)
 		g.effects.load(body.Entity, saved)
 	}
-	if at.Level == nil {
+	if at.Level == nil || g.land(at.Level).closed {
 		if g.main().level == nil {
 			return session.Avatar{}, errors.New("no world is open")
 		}
@@ -317,7 +317,7 @@ func (g *Game) respawn(p *person) {
 	p.screen.Close(container.Died)
 	to := g.start()
 	if home := p.body.Home; home != nil {
-		for _, l := range g.lands {
+		for l := range g.all() {
 			if l.dim.Key == home.Dim {
 				at := geom.Vec3{X: float64(home.Pos.X) + 0.5, Y: float64(home.Pos.Y), Z: float64(home.Pos.Z) + 0.5}
 				to = entities.Place{Level: l.level, Pos: at, Rot: home.Rot}

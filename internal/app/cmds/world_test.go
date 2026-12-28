@@ -341,7 +341,7 @@ func (g *game) Clock(id registry.ID) Clock               { return g.clocks[id] }
 func (g *game) SetClock(id registry.ID, c Clock)         { g.clocks[id] = c }
 func (g *game) SetWeather(_ *tick.Level, s Sky, t int32) { g.note("weather %d for %d", s, t) }
 func (g *game) Difficulty(*tick.Level) uint8             { return g.level }
-func (g *game) SetDifficulty(d uint8)                    { g.level = d }
+func (g *game) SetDifficulty(_ *tick.Level, d uint8)     { g.level = d }
 func (g *game) WorldSpawn(*tick.Level) geom.BlockPos     { return geom.BlockPos{X: 8, Y: 64, Z: 8} }
 func (g *game) SetWorldSpawn(_ *tick.Level, at geom.BlockPos, look geom.Rot) {
 	g.note("world spawn %v %v", at, look)

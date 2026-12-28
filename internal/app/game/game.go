@@ -39,10 +39,9 @@ import (
 
 // World holds the settings of one dimension.
 type World struct {
-	Simulation int // chunks around a player that run
-	AutoSave   int // ticks between two saves of a chunk, 0 for never
-	// Refusal is why the world gets no new chunks, nil when nothing speaks against them.
-	Refusal error
+	Simulation int    // chunks around a player that run
+	AutoSave   int    // ticks between two saves of a chunk, 0 for never
+	Generator  string // the plugin that makes the chunks, empty for none
 	// Reach returns how many chunks away an entity type is visible.
 	Reach func(registry.ID) int32
 }
@@ -70,15 +69,15 @@ type Options struct {
 	Lists   session.Access
 
 	Sessions   session.Settings
-	World      func(key.Key) World // settings of a dimension
-	Closed     map[key.Key]bool    // dimensions that stay out of the game
-	SendRate   float32             // chunks per second for one player, 0 for no limit
-	ItemMerge  float64             // blocks between equal items that flow together
-	MostTNT    int                 // lit TNT of a level that moves or explodes in one tick, 0 for no limit
-	Chained    int                 // longest chain of neighbour updates, negative for no limit
-	SaveEvery  uint64              // ticks between two saves of the level data, 0 for never
-	Mode       uint8               // of new players
-	ForceMode  bool                // also for those who come back
+	World      func(dim key.Key, name string) World // settings of a dimension
+	Closed     map[key.Key]bool                     // dimensions that stay out of the game
+	SendRate   float32                              // chunks per second for one player, 0 for no limit
+	ItemMerge  float64                              // blocks between equal items that flow together
+	MostTNT    int                                  // lit TNT of a level that moves or explodes in one tick, 0 for no limit
+	Chained    int                                  // longest chain of neighbour updates, negative for no limit
+	SaveEvery  uint64                               // ticks between two saves of the level data, 0 for never
+	Mode       uint8                                // of new players
+	ForceMode  bool                                 // also for those who come back
 	Difficulty uint8
 	OpLevel    int // of new operators
 
@@ -152,8 +151,8 @@ func New(o Options) (*Game, error) {
 	listeners := g.addPlugins()
 	if g.chunks, err = chunks.New(chunks.Options{
 		Engine: o.Engine, Pool: o.Pool, Background: o.Background, Workers: o.Workers, Clock: o.Clock, Log: o.Log, Data: o.Data,
-		Slots: o.Slots, Memory: o.Memory, Store: o.Chunks, Levels: g.levels, Generator: g.levels.generator, Entities: &herds{game: g}, Listener: listeners.chunks,
-		AutoSave: func(d *world.Dimension) int { return o.World(d.Key).AutoSave },
+		Slots: o.Slots, Memory: o.Memory, Store: o.Chunks, Levels: g.levels, Generator: g.levels.maker, Entities: &herds{game: g}, Listener: listeners.chunks,
+		AutoSave: func(d *world.Dimension) int { return g.landOf(d).settings.AutoSave },
 	}); err != nil {
 		return nil, err
 	}
@@ -166,8 +165,8 @@ func New(o Options) (*Game, error) {
 	g.effects = newEffects(g)
 	g.publisher = publish.New(publish.Options{
 		Data: o.Data, Codec: o.Codec, Framer: o.Framer, Network: o.Network, Looks: looks{}, Workers: o.Pool.Workers(), SendRate: o.SendRate, Log: o.Log,
-		Chunks: g.chunks.Viewers(func(l *tick.Level) int { return o.World(l.Dim.Key).Simulation }),
-		Reach:  func(l *tick.Level, kind registry.ID) int32 { return o.World(l.Dim.Key).Reach(kind) },
+		Chunks: g.chunks.Viewers(func(l *tick.Level) int { return g.land(l).settings.Simulation }),
+		Reach:  func(l *tick.Level, kind registry.ID) int32 { return g.land(l).settings.Reach(kind) },
 	})
 	g.sharedFlags = g.entities.Types.Slot("Entity", "DATA_SHARED_FLAGS_ID")
 	g.addBoards()
@@ -195,6 +194,7 @@ func New(o Options) (*Game, error) {
 	o.Engine.AddCommit(tick.BlockEntities, system{"windows", g.turnPeople})
 	o.Engine.AddCommit(tick.BlockEntities, system{"scoreboards", g.turnBoards})
 	o.Engine.AddEnd(system{"level data", g.levels.autosave})
+	o.Engine.AddEnd(system{"closed worlds", g.clearWorlds})
 	g.publisher.Attach(o.Engine)
 	g.addCommands()
 	if g.api != nil {

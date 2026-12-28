@@ -64,6 +64,7 @@ type Game struct {
 	Seat   func(*entities.Player) boards.Seat // who sees a board
 
 	Level   func() *port.LevelInfo // while a level is open
+	Worlds  Worlds
 	Sea     func(*tick.Level) int32
 	Players port.PlayerStore
 	Access  session.Access
@@ -89,6 +90,25 @@ type Game struct {
 	Borders    cmds.Borders
 	Saver      cmds.Saver
 	Stop       func() // on any goroutine
+}
+
+// Worlds makes worlds and knows what each of them has of its own.
+type Worlds interface {
+	Create(NewWorld) (*tick.Level, error)
+	Unload(l *tick.Level, save bool) error
+	About(*tick.Level) About
+	// Values returns what plugins keep with a world. It is false for one that has no place for it.
+	Values(*tick.Level) (*nbt.Compound, bool)
+	SetValues(*tick.Level, *nbt.Compound)
+}
+
+type About struct {
+	Name   string
+	ID     [16]byte
+	Seed   int64
+	Folder string
+	Spawn  geom.BlockPos
+	Look   geom.Rot
 }
 
 // Properties are settings of the server that nothing else in the game knows.

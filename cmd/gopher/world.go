@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -65,8 +64,8 @@ func flatWorld() *nbt.Compound {
 // land is a dimension with its settings.
 type land struct {
 	config.World
-	refusal error
-	reach   []int32 // in chunks, by entity type
+	generator string  // the plugin that makes its chunks
+	reach     []int32 // in chunks, by entity type
 }
 
 // lands reads the settings of dimensions when they are first needed. Only the tick goroutine uses it.
@@ -76,32 +75,16 @@ type lands struct {
 	known map[key.Key]*land
 }
 
-// nameOf is what Paper calls the world of a dimension.
-func nameOf(level string, dim key.Key) string {
-	switch dim {
-	case overworld:
-		return level
-	case nether:
-		return level + "_nether"
-	case theEnd:
-		return level + "_the_end"
-	}
-	return level + "_" + strings.NewReplacer(":", "_", "/", "_").Replace(string(dim))
-}
-
-func (l *lands) of(dim key.Key) (*land, error) {
+// of also takes what plugins call the world, because the settings name it so.
+func (l *lands) of(dim key.Key, name string) (*land, error) {
 	if w := l.known[dim]; w != nil {
 		return w, nil
 	}
 	c := l.site.settings
-	name := nameOf(c.LevelName, dim)
-	w := &land{}
+	w := &land{generator: c.Generators[name].Generator}
 	var err error
 	if w.World, err = c.World(name, filepath.Join(l.level.Folder(dim), worldFile)); err != nil {
 		return nil, err
-	}
-	if g := c.Generators[name]; g.Generator != "" {
-		w.refusal = fmt.Errorf("its generator %s is a plugin", g.Generator)
 	}
 	if w.AntiXray.Enabled {
 		l.site.log.Warnf("Anti-xray is on for %s, but Gopher does not hide ores yet", name)
@@ -111,14 +94,14 @@ func (l *lands) of(dim key.Key) (*land, error) {
 	return w, nil
 }
 
-func (l *lands) world(dim key.Key) game.World {
-	w, err := l.of(dim)
+func (l *lands) world(dim key.Key, name string) game.World {
+	w, err := l.of(dim, name)
 	if err != nil {
 		l.site.log.Errorf("The settings of %s cannot be read, so it gets those of the overworld: %v", dim, err)
 		w = l.known[overworld]
 		l.known[dim] = w
 	}
-	return game.World{Simulation: w.SimulationDistance, AutoSave: w.AutoSaveInterval, Refusal: w.refusal, Reach: func(kind registry.ID) int32 { return w.reach[kind] }}
+	return game.World{Simulation: w.SimulationDistance, AutoSave: w.AutoSaveInterval, Generator: w.generator, Reach: func(kind registry.ID) int32 { return w.reach[kind] }}
 }
 
 // reachOf turns the tracking distances into chunks for every entity type. Types that clients never see stay invisible.

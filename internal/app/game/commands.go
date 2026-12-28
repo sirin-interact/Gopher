@@ -32,7 +32,7 @@ func (g *Game) addCommands() {
 		Data: g.data, Lang: g.lang, Version: o.Version, Stop: o.Stop,
 		Print:   func(line string) { g.log.Infof("%s", line) },
 		Levels:  g.openLevels,
-		Seed:    func(*tick.Level) int64 { return g.levels.info.Seed },
+		Seed:    func(l *tick.Level) int64 { return g.land(l).seed },
 		Players: crowd{g}, Entities: population{g}, Components: components{g}, Chat: chat{g}, Modes: modes{g}, Mover: mover{g},
 		Inventories: pockets{g}, Blocks: g.blocks, Spawner: spawner{g}, Vitals: vitals{g}, Experience: experience{g},
 		Clocks: timepiece{g}, Rules: rules{g}, Difficulty: rules{g}, Weather: weather{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g}, Scoreboard: g.boards,
@@ -49,7 +49,7 @@ func (g *Game) addCommands() {
 
 func (g *Game) openLevels() []*tick.Level {
 	var list []*tick.Level
-	for _, l := range g.lands {
+	for l := range g.all() {
 		if l.level != nil {
 			list = append(list, l.level)
 		}
@@ -355,16 +355,22 @@ func (x experience) Set(p cmds.Player, level, points int32) {
 
 type spawns struct{ *Game }
 
-func (s spawns) WorldSpawn(*tick.Level) geom.BlockPos { return s.levels.info.Spawn }
+func (s spawns) WorldSpawn(l *tick.Level) geom.BlockPos {
+	at, _ := s.spawnIn(s.land(l))
+	return at
+}
 
-// SetWorldSpawn knows one spawn, in the first dimension.
+// SetWorldSpawn knows one spawn for all dimensions of the level, in the first of them.
 func (s spawns) SetWorldSpawn(l *tick.Level, at geom.BlockPos, look geom.Rot) {
-	if l != s.main().level {
-		return
+	switch place := s.land(l); {
+	case place.own != nil:
+		place.own.Spawn, place.own.SpawnRot, place.own.Begun = at, look, true
+		s.publisher.Everywhere(l, s.spawnMessage(place))
+	case place == s.main():
+		s.levels.info.Spawn, s.levels.info.SpawnRot = at, look
+		s.spawn.Move(at.Chunk())
+		s.publisher.Everyone(s.spawnMessage(place))
 	}
-	s.levels.info.Spawn, s.levels.info.SpawnRot = at, look
-	s.spawn.Move(at.Chunk())
-	s.publisher.Everyone(s.spawnMessage())
 }
 
 func (s spawns) SetSpawn(p cmds.Player, l *tick.Level, at geom.BlockPos, look geom.Rot) {

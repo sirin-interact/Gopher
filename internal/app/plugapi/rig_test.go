@@ -70,6 +70,7 @@ type gone struct {
 
 // host is a plugin host whose plugins are functions of the test. What the core tells it is kept in order.
 type host struct {
+	generators map[string]string
 	fake.Plugins
 	lost     error
 	log      []string // everything it was told, and the names of events
@@ -139,9 +140,19 @@ func (h *host) WorldAdded(w WorldInfo) error {
 	h.note("world %s", w.Name)
 	return h.lost
 }
-func (h *host) WorldRemoved(int32) error { return h.lost }
+func (h *host) WorldRemoved(w int32) error {
+	h.note("no world %d", w)
+	return h.lost
+}
 
-func (h *host) Generator(string, string, string) (*string, error) { return nil, h.lost }
+func (h *host) Generator(key, name, wanted string) (*string, error) {
+	under, ok := h.generators[wanted]
+	if h.lost != nil || !ok {
+		return nil, h.lost
+	}
+	h.note("generator %s for %s %s", wanted, key, name)
+	return &under, nil
+}
 
 func (h *host) PlayerAdded(p PlayerInfo) error {
 	h.players = append(h.players, p)
@@ -443,7 +454,7 @@ func (x *ether) Rules() []cmds.Rule {
 func (x *ether) Rule(_ *tick.Level, name key.Key) int32       { return x.rules[name] }
 func (x *ether) SetRule(_ *tick.Level, name key.Key, v int32) { x.rules[name] = v }
 func (x *ether) Difficulty(*tick.Level) uint8                 { return x.difficulty }
-func (x *ether) SetDifficulty(v uint8)                        { x.difficulty = v }
+func (x *ether) SetDifficulty(_ *tick.Level, v uint8)         { x.difficulty = v }
 func (x *ether) GameTime(*tick.Level) int64                   { return 77 }
 func (x *ether) Clock(id registry.ID) cmds.Clock              { return x.clocks[id] }
 func (x *ether) SetClock(id registry.ID, c cmds.Clock)        { x.clocks[id] = c }
@@ -559,6 +570,47 @@ func (r *rig) held(p geom.ChunkPos) bool {
 	return err != nil || !r.chunks.Unload(r.levels[0], p)
 }
 
+// atlas makes worlds of nothing but their name.
+type atlas struct {
+	*rig
+	values map[*tick.Level]*nbt.Compound
+	fail   error
+}
+
+func (x *atlas) Create(w NewWorld) (*tick.Level, error) {
+	if x.fail != nil {
+		return nil, x.fail
+	}
+	d := dimension(x.data, "minecraft:overworld")
+	d.Key = key.Key(w.Key)
+	l, err := x.chunks.Add(context.Background(), d)
+	if err == nil {
+		x.values[l] = nil
+	}
+	return l, err
+}
+
+func (x *atlas) Unload(l *tick.Level, save bool) error {
+	if x.fail != nil {
+		return x.fail
+	}
+	return x.chunks.CloseLevel(context.Background(), l, save)
+}
+
+func (x *atlas) About(l *tick.Level) About {
+	name := string(l.Dim.Key)
+	if l.Index < 2 {
+		name = [...]string{"world", "world_nether"}[l.Index]
+	}
+	return About{Name: name, ID: x.info.WorldIDs[l.Dim.Key], Seed: 42, Folder: "world", Spawn: x.ether.spawn, Look: x.info.SpawnRot}
+}
+
+func (x *atlas) Values(l *tick.Level) (*nbt.Compound, bool) {
+	v, own := x.values[l]
+	return v, own
+}
+func (x *atlas) SetValues(l *tick.Level, to *nbt.Compound) { x.values[l] = to }
+
 func ok[T any](v T, err error) T {
 	if err != nil {
 		panic(err)
@@ -606,7 +658,7 @@ func newRig(t testing.TB) *rig {
 	r.api.Attach(Game{
 		Entities: r.entities, Sessions: r.sessions, Publisher: r.publisher, Encode: encode, Items: r.items, Recipes: r.book,
 		Screen: func(p *entities.Player) *container.Screen { return r.people[p.ID].screen },
-		Level:  func() *port.LevelInfo { return r.info }, Sea: func(*tick.Level) int32 { return 63 }, Players: r.disk, Access: lists, OpLevel: 4,
+		Level:  func() *port.LevelInfo { return r.info }, Worlds: &atlas{rig: r, values: map[*tick.Level]*nbt.Compound{}}, Sea: func(*tick.Level) int32 { return 63 }, Players: r.disk, Access: lists, OpLevel: 4,
 		Known: func(who string) (port.Profile, bool) {
 			known := port.Profile{ID: idFor("Alex"), Name: "Alex"}
 			return known, strings.EqualFold(who, known.Name) || who == dashed(known.ID)
