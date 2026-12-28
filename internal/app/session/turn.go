@@ -282,16 +282,23 @@ func (p *Player) speak(m in.Chat) {
 	})
 }
 
+// longestChat is what clients accept from another player, in UTF-16 units.
+const longestChat = 256
+
 func (p *Player) say(m in.Chat, line string, said *Said) {
-	if said.Line != nil {
-		p.s.log.Infof("%s", p.s.opt.Plain(*said.Line))
-		p.s.toEach(said.To, &out.SystemChat{Text: *said.Line})
-		return
-	}
 	message := &out.PlayerChat{Sender: p.profile.ID, Content: line, Time: m.Time, Salt: m.Salt, Name: p.Name(),
 		Type: p.s.opt.Data.ID("minecraft:chat_type", "minecraft:chat")}
 	if shown, plain := said.Content.Value.(string); !plain || shown != line {
 		message.Shown = &said.Content
+	}
+	if said.Line == nil && units(line) > longestChat {
+		words := p.s.inWords(message)
+		said.Line = &words
+	}
+	if said.Line != nil {
+		p.s.log.Infof("%s", p.s.opt.Plain(*said.Line))
+		p.s.toEach(said.To, &out.SystemChat{Text: *said.Line})
+		return
 	}
 	p.s.log.Infof("<%s> %s", p.profile.Name, p.s.opt.Plain(said.Content))
 	p.s.Chat(message, said.To)
