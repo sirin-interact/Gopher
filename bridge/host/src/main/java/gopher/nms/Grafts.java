@@ -63,7 +63,6 @@ final class Grafts {
     private final Map<String, String> imports = new HashMap<>();
     /** Classes that get another superclass, which extends the present one. */
     private final Map<String, String> parents = new HashMap<>();
-
     private final Differences version;
 
     Grafts() {

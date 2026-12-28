@@ -299,6 +299,8 @@ func testSnooping(t *testing.T, version string) {
 	e.says("The next task runs")
 	e.command("snoop beasts")
 	e.says("Looked behind all beasts")
+	e.command("snoop rummage Alice")
+	e.says("Rummaged through everything")
 	e.bob.Close()
 	e.says("Remembers")
 	e.command("snoop trip Alice")

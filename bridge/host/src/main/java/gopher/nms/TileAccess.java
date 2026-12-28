@@ -43,6 +43,9 @@ public final class TileAccess {
         return Bridges.fromTag(call(official, Grafts.REPLACED + "saveWithoutMetadata", Internals.hollow().data().access));
     }
 
+    /** Nobody has to remember that, because every one of them is looked at again. */
+    public static void changed(Object level, Object position) {}
+
     /** Changes that went around the load method are found at the end of the tick. */
     static void settle() {
         for (int left = LOANS.size(); left > 0; left--) {

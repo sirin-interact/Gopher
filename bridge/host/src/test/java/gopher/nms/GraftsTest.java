@@ -40,6 +40,7 @@ class GraftsTest {
         Differences newest = Differences.of(NEWEST);
         assertEquals(ROOT + "world.scores.TeamColor", newest.type(ROOT + "world.scores.TeamColor"));
         assertFalse(newest.lacks(ROOT + "commands.ParseContext"));
+        assertFalse(Differences.of("27.1").lacks(ROOT + "commands.ParseContext"));
     }
 
     /**

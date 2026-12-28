@@ -29,7 +29,6 @@ final class Differences {
     private final Set<String> missing = new HashSet<>();
     /** Lines in the form of grafts.txt, which are only for older versions. */
     final List<String> grafts = new ArrayList<>();
-
     /** Where Spigot keeps CraftBukkit, or null when it does not rename anything. */
     String spigot;
 
@@ -39,9 +38,10 @@ final class Differences {
         return HERE;
     }
 
+    /** A version that is not in the list is taken for the newest one. */
     static Differences of(String version) {
         Differences all = new Differences();
-        for (String older : VERSIONS.subList(1, VERSIONS.indexOf(version) + 1)) {
+        for (String older : VERSIONS.subList(1, Math.max(0, VERSIONS.indexOf(version)) + 1)) {
             all.read(FOLDER + older + ".txt");
         }
         return all;
