@@ -35,6 +35,7 @@ func attributes() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.CREATE_NO_WINDOW}
 }
 
+func watch(int) (func(), error)  { return func() {}, nil }
 func launch(cmd *exec.Cmd) error { return cmd.Start() }
 func adjust(int, int) error      { return nil }
 func forget(int)                 {}

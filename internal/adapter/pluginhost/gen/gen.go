@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x710c2430dd56e746
+const Schema uint64 = 0x92a8d266934e28d1
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -644,7 +644,7 @@ var ops = [422]Op{
 	345: {Name: "view.openBlock", Thread: Main, Oneway: false, run: opViewOpenBlock},
 	346: {Name: "recipe.add", Thread: Main, Oneway: false, run: opRecipeAdd},
 	347: {Name: "recipe.remove", Thread: Main, Oneway: false, run: opRecipeRemove},
-	348: {Name: "player.setStat", Thread: Main, Oneway: false, run: opPlayerSetStat},
+	348: {Name: "player.setStat", Thread: Sync, Oneway: false, run: opPlayerSetStat},
 	400: {Name: "board.create", Thread: Sync, Oneway: false, run: opBoardCreate},
 	401: {Name: "board.free", Thread: Sync, Oneway: true, run: opBoardFree},
 	402: {Name: "board.objectives", Thread: Sync, Oneway: false, run: opBoardObjectives},
@@ -666,7 +666,7 @@ var ops = [422]Op{
 	418: {Name: "board.setTeam", Thread: Sync, Oneway: false, run: opBoardSetTeam},
 	419: {Name: "board.removeTeam", Thread: Sync, Oneway: false, run: opBoardRemoveTeam},
 	420: {Name: "board.members", Thread: Sync, Oneway: false, run: opBoardMembers},
-	421: {Name: "player.board", Thread: Main, Oneway: false, run: opPlayerBoard},
+	421: {Name: "player.board", Thread: Sync, Oneway: false, run: opPlayerBoard},
 }
 
 func opServerOnline(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
