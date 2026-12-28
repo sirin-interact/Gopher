@@ -444,3 +444,135 @@ func TestPortalsOfEveryVersion(t *testing.T) {
 		}
 	})
 }
+
+func TestFriendsOfEveryVersion(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		a := r.join("Alice")
+		who := a.person()
+		at := a.at()
+		births := hear[event.CreatureSpawn](h, nil)
+
+		// Two cows with wheat have a calf.
+		one, two := r.put("minecraft:cow", plusX(at, 1.5)), r.put("minecraft:cow", plusX(at, 2.5))
+		r.do(func() { one.Logic.(*entities.Mob).Still, two.Logic.(*entities.Mob).Still = false, false })
+		r.must("give Alice minecraft:wheat 5")
+		*births = nil
+		a.push(in.Interact{Entity: int32(one.ID)}, in.Interact{Entity: int32(two.ID)})
+		r.until("a calf", func() bool { return len(r.of("minecraft:cow")) == 3 })
+		r.do(func() {
+			if st := who.screen.Inv.Get(0); st.Count != 3 || len(*births) != 1 || (*births)[0].Reason != "BREEDING" {
+				t.Errorf("Alice has %d wheat left, the plugins heard of %+v", st.Count, *births)
+			}
+		})
+		r.must("clear Alice")
+
+		// A farmer trades.
+		farmer := r.put("minecraft:villager", geom.Vec3{X: at.X, Y: at.Y, Z: at.Z + 2})
+		r.do(func() { r.entities.SetJob(farmer, r.data.ID("minecraft:villager_profession", "minecraft:farmer"), 1) })
+		a.push(in.Interact{Entity: int32(farmer.ID)})
+		a.settle()
+		window, offers := last[*out.OpenScreen](a), last[*out.Offers](a)
+		if len(offers.List) == 0 || offers.Container != window.Container {
+			t.Fatalf("the farmer offers %+v in %+v", offers, window)
+		}
+		r.do(func() {
+			price := offers.List[0].First
+			who.screen.Inv.Set(9, price.WithCount(price.Count*2))
+		})
+		a.push(in.Trade{Index: 0})
+		a.settle()
+		a.push(in.Click{Container: window.Container, Slot: 2, Mode: in.QuickMove})
+		a.settle()
+		r.do(func() {
+			if n := farmer.Logic.(*entities.Mob).Nature.(*entities.Villager).Trader.Offers[0].Uses; n == 0 {
+				t.Error("nothing was traded")
+			}
+		})
+		a.push(in.CloseContainer{Container: window.Container})
+		a.settle()
+		r.do(func() {
+			if r.entities.Serves(who.body, farmer) {
+				t.Error("the farmer still waits for Alice")
+			}
+			r.entities.Kill(farmer)
+		})
+
+		// Alice rows, and gets off beside her boat.
+		r.must("clear Alice")
+		r.must("give Alice minecraft:oak_boat")
+		boarded := hear[event.VehicleEnter](h, nil)
+		a.look(90, 60)
+		a.push(in.Use{})
+		a.settle()
+		boats := r.of("minecraft:oak_boat")
+		if len(boats) != 1 {
+			t.Fatalf("there are %d boats", len(boats))
+		}
+		a.push(in.Interact{Entity: int32(boats[0].ID)})
+		a.settle()
+		if !has(a, func(m *out.Passengers) bool { return m.ID == int32(boats[0].ID) && len(m.Riders) == 1 && m.Riders[0] == int32(who.body.ID) }) || len(*boarded) != 1 {
+			t.Errorf("Alice does not see that she sits, the plugins heard of %+v", *boarded)
+		}
+		var from geom.Vec3
+		r.do(func() { from = boats[0].Body.Pos })
+		a.push(in.VehicleMove{Pos: plusX(from, -0.5), Rot: geom.Rot{Yaw: 90}, OnGround: true}, in.TickEnd{})
+		a.settle()
+		a.push(in.VehicleMove{Pos: plusX(from, -40), OnGround: true}, in.TickEnd{})
+		a.settle()
+		r.do(func() {
+			if got := boats[0].Body.Pos; got.X > from.X-0.4 || got.X < from.X-0.7 {
+				t.Errorf("the boat goes from %+v to %+v", from, got)
+			}
+		})
+		if m := last[*out.VehicleMove](a); m.Pos.X > from.X-0.4 || m.Pos.X < from.X-0.7 {
+			t.Errorf("the client hears that its boat is at %+v", m.Pos)
+		}
+		a.push(in.Input{Flags: 32})
+		a.settle()
+		a.confirm()
+		r.do(func() {
+			if who.body.Vehicle != 0 || len(*boarded) != 2 || !(*boarded)[1].Exit {
+				t.Errorf("Alice still sits, the plugins heard of %+v", *boarded)
+			}
+			r.entities.Kill(boats[0])
+		})
+
+		// A dispenser shoots at a pig.
+		pig := r.put("minecraft:pig", geom.Vec3{X: 1.5, Y: 4, Z: 6.5})
+		r.must("setblock 1 4 1 minecraft:dispenser[facing=south]{Items:[{Slot:0b,id:\"minecraft:arrow\",count:5}]}")
+		r.must("setblock 2 4 1 minecraft:redstone_block")
+		r.until("the arrow of the dispenser", func() (hit bool) {
+			r.do(func() { hit = entities.LivingOf(pig).Health < 10 })
+			return hit
+		})
+	})
+}
+
+// TestMobsSurviveARestart saves a rider on its mount, with effects and names.
+func TestMobsSurviveARestart(t *testing.T) {
+	d := newDisk(testData())
+	r := start(t, d, nil)
+	r.join("Alice")
+	pig, chicken := r.put("minecraft:pig", geom.Vec3{X: 5.5, Y: 4, Z: 5.5}), r.put("minecraft:chicken", geom.Vec3{X: 5.5, Y: 5, Z: 5.5})
+	r.do(func() {
+		r.entities.Mount(chicken, pig)
+		r.entities.AddEffect(chicken, entities.Effect{ID: d.data.ID("minecraft:mob_effect", "minecraft:speed"), Level: 3, Ticks: entities.Endless})
+		r.entities.SetHealth(pig, 3)
+	})
+	r.stop(0)
+
+	r = start(t, d, nil)
+	r.join("Alice")
+	pigs, chickens := r.of("minecraft:pig"), r.of("minecraft:chicken")
+	if len(pigs) != 1 || len(chickens) != 1 {
+		t.Fatalf("%d pigs and %d chickens come back", len(pigs), len(chickens))
+	}
+	r.do(func() {
+		if chickens[0].Vehicle != pigs[0].ID || entities.LivingOf(pigs[0]).Health != 3 || !pigs[0].Logic.(*entities.Mob).Stays {
+			t.Errorf("the chicken rides on %d, not on %d, which has %v health", chickens[0].Vehicle, pigs[0].ID, entities.LivingOf(pigs[0]).Health)
+		}
+		if list := entities.LivingOf(chickens[0]).Effects(); len(list) != 1 || list[0].Level != 3 {
+			t.Errorf("the chicken has the effects %+v", list)
+		}
+	})
+}
