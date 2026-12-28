@@ -304,7 +304,7 @@ func (l *level) hitBelow(e being, f *Falling) {
 		return true
 	})
 	for _, o := range hit {
-		l.b.env.Beings.Hurt(o, source, damage, e)
+		l.b.env.Beings.Hurt(o, source, damage, nil, e)
 	}
 	if l.kind(f.State).is(anvil) && damage > 0 && l.chance(0.05+float32(fallen)*0.05) {
 		if next := l.kind(f.State).second; next != block.Air {

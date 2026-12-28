@@ -27,7 +27,7 @@ func (g *Game) addBlocks(table *block.Table) (err error) {
 	beings := bind.NewBeings(o.Data, g.entities, others{g}, g.rand.Uint64())
 	env := blocks.Env{
 		Data: o.Data, Items: g.goods, Goods: g.goods, Spoils: g.goods, Flora: flora.New(table), Rules: rules{g}, Sky: heavens{g}, Audience: g.publisher,
-		Beings: beings, Log: g.log, Active: g.chunks.Active, Regions: g.chunks.Regions, MostTNT: o.MostTNT, Chained: o.Chained, Seed: g.rand.Uint64(),
+		Beings: beings, Log: g.log, Active: g.chunks.Active, Regions: g.chunks.Regions, MostTNT: o.MostTNT, Chained: o.Chained, Seed: g.rand.Uint64(), Conceals: g.publisher.Conceals,
 	}
 	env.Listener = mining{blocks.Quiet{}, g}
 	if g.api != nil {
@@ -130,7 +130,9 @@ func (g *Game) dig(p *person, m in.Dig) {
 	case in.SwapHands:
 		g.swapHands(p)
 	case in.ReleaseUse:
-		g.entities.Release(p.body)
+		if !g.entities.Release(p.body) {
+			p.screen.Resend()
+		}
 	case in.CancelUse:
 		g.entities.StopUsing(p.body)
 	case in.StartDig:
@@ -147,7 +149,7 @@ func (g *Game) dig(p *person, m in.Dig) {
 
 // showBlock corrects a client that has guessed wrong.
 func (g *Game) showBlock(p *person, at geom.BlockPos) {
-	if s, ok := p.session.Level().Blocks.Get(at); ok && p.session.Viewer().Has(at.Chunk()) {
+	if s, ok := p.session.Level().Blocks.Get(at); ok && p.session.Viewer().Has(at.Chunk()) && !g.publisher.Conceals(p.session.Level(), at) {
 		p.Send(&out.BlockChange{Pos: at, State: s})
 	}
 }
@@ -186,8 +188,11 @@ func (g *Game) use(p *person, m in.Use) {
 		p.screen.Resend()
 		return
 	}
+	held := p.hand.Held(m.Off)
 	if g.blocks.Use(p.hand, m.Off) || p.alive() && g.entities.UseItem(p.body, m.Off) {
 		g.used(p, m.Off)
+	} else if !held.Empty() {
+		p.screen.Resend() // the client may have used it up
 	}
 }
 

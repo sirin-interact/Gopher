@@ -426,7 +426,10 @@ func (s saver) SetAutoSave(on bool) {
 // keeper lets players in and puts them out.
 type keeper struct{ *Game }
 
-func (keeper) Kick(p cmds.Player, why text.Text) { personIn(p).session.Kick(why) }
+func (keeper) Kick(p cmds.Player, why text.Text) {
+	who := personIn(p)
+	who.body.Settled(func() { who.session.Kick(why) })
+}
 
 func (k keeper) Whitelisted() (on, enforced bool) {
 	return k.sessions.Settings().Whitelist, k.opt.Enforced

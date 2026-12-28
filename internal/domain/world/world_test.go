@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 // checkColumn compares counters and height maps with values computed from the blocks.
@@ -253,12 +254,14 @@ func TestRemovedColumnCannotBeUsed(t *testing.T) {
 	if len(w.Changed()) != 0 {
 		t.Error("a removed column is listed as changed")
 	}
-	defer func() {
-		if recover() == nil {
-			t.Fatal("a removed column still answers")
-		}
-	}()
-	c.Get(0, 0, 0)
+	work.Roomy(func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("a removed column still answers")
+			}
+		}()
+		c.Get(0, 0, 0)
+	})
 }
 
 func TestChangesOfOneTick(t *testing.T) {

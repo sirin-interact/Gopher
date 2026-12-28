@@ -540,9 +540,10 @@ func (b bot) collects(name key.Key, count int32) {
 		middle := math.Floor(item) + 0.5
 		return middle + min(max(middle-bot, -0.25), 0.25)
 	}
+	const far = 24 // blocks, what died farther away is no concern of the bot
 	b.until(fmt.Sprintf("%d of %s", count, name), func() bool {
 		all, at := b.Entities(), b.Position()
-		if i := slices.IndexFunc(all, func(e client.Entity) bool { return e.Type == "minecraft:item" }); i >= 0 {
+		if i := slices.IndexFunc(all, func(e client.Entity) bool { return e.Type == "minecraft:item" && distance(e.Pos, at) < far }); i >= 0 {
 			b.walk(behind(all[i].Pos.X, at.X), behind(all[i].Pos.Z, at.Z))
 		}
 		return b.carries(name) == count

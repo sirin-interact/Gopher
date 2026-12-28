@@ -49,7 +49,9 @@ type Env struct {
 	MostTNT int
 	// Chained is the longest chain of neighbour updates one change may start. Negative means no limit.
 	Chained int
-	Seed    uint64
+	// Conceals names places that clients must not learn about. It may be nil.
+	Conceals func(*tick.Level, geom.BlockPos) bool
+	Seed     uint64
 }
 
 type Logger interface {
@@ -96,7 +98,8 @@ type Beings interface {
 	SetStack(l *tick.Level, e *entity.Entity, s item.Stack)
 
 	// Hurt takes the name of a damage type. by is nil when no being is to blame.
-	Hurt(e *entity.Entity, damage key.Key, amount float32, by *entity.Entity)
+	// by is who is to blame, direct what has hit. Both may be nil.
+	Hurt(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity)
 	Ignite(e *entity.Entity, ticks int32)
 	// Douse puts out the flames of an entity, and reports false when there were none.
 	Douse(*entity.Entity) bool

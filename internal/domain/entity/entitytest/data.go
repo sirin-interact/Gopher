@@ -323,7 +323,7 @@ func addAttributes(d *registry.Data) {
 
 func addDamage(d *registry.Data) {
 	names := []string{"cactus", "drown", "fall", "generic_kill", "in_fire", "in_wall", "lava", "mob_attack", "on_fire", "out_of_world", "player_attack", "starve", "stalagmite", "sweet_berry_bush", "hot_floor", "campfire",
-		"cramming", "arrow", "mob_projectile", "thrown", "explosion", "ender_pearl", "magic", "indirect_magic", "wither"}
+		"cramming", "arrow", "mob_projectile", "thrown", "explosion", "ender_pearl", "magic", "indirect_magic", "wither", "player_explosion"}
 	register(d, "damage_type", names...)
 	r := d.Reg["minecraft:damage_type"]
 	for _, name := range names {

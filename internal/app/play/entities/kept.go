@@ -10,7 +10,10 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-const savedFleeting = "Gopher.Fleeting"
+const (
+	savedFleeting    = "Gopher.Fleeting"
+	savedKeepsLevels = "Gopher.KeepsLevels" // of somebody who is dead
+)
 
 // Fleeting reports whether an entity goes for good together with its chunk, because a plugin wants it so. Whoever freezes the
 // entities of a chunk leaves it out.
@@ -89,10 +92,16 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	} else {
 		fresh.Extra.Delete(passengers)
 	}
+	if was, now := LivingOf(e), LivingOf(fresh); was != nil && now != nil && was.listed == e {
+		now.listed = e
+	}
 	e.Logic, e.Extra, e.Tags = fresh.Logic, fresh.Extra, fresh.Tags
 	edit(e, func(b *entity.Body) { b.Size = fresh.Body.Size })
 	if l := s.Level(e); l != nil && l.Ents.ByID(e.ID) == e {
 		l.Ents.Moved(e)
+		if b := LivingOf(e); b != nil && len(b.ailments) > 0 {
+			s.listAiling(e, b)
+		}
 		if x, ok := e.Logic.(bound); ok {
 			x.bind(s, l, e.ID)
 		}

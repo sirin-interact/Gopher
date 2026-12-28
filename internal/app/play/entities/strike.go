@@ -108,7 +108,7 @@ type blow struct {
 }
 
 func (s *Entities) blowOf(p *Player, e *entity.Entity) blow {
-	x := blow{weapon: p.Gear[MainHand], slot: p.Held, force: p.force(s), src: Source{Type: s.Damage(playerAttack).Type, By: p.Entity}}
+	x := blow{weapon: p.equipment(MainHand), slot: p.Held, force: p.force(s), src: Source{Type: s.Damage(playerAttack).Type, By: p.Entity}}
 	x.strong, x.runs = x.force > fullForce, p.Flag(s.known.flags, flagSprinting)
 	usual := float32(p.Value(s.known.attackDamage))
 	if s.isItem(x.weapon, "minecraft:mace") && p.Fallen > smashFrom && !p.Flag(s.known.flags, flagGliding) {
