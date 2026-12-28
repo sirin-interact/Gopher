@@ -2,10 +2,13 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"net"
 	"os"
@@ -84,14 +87,43 @@ func endToEnd(t *testing.T) *kit {
 	return prepared.kit
 }
 
+// build makes the server, and with the program of the plugin host one that runs plugins.
 func (k *kit) build() error {
 	if runtime.GOOS == "windows" {
 		k.program += ".exe"
 	}
-	if out, err := exec.Command("go", "build", "-tags", "endtoend", "-o", k.program, ".").CombinedOutput(); err != nil {
+	args := []string{"build", "-tags", "endtoend"}
+	if jar := hostProgram(); jar != "" {
+		here, err := os.Getwd()
+		if err != nil {
+			return err
+		}
+		overlay, err := json.Marshal(map[string]any{"Replace": map[string]string{filepath.Join(here, "gopher-host.jar"): jar}})
+		if err == nil {
+			err = os.WriteFile(k.program+".json", overlay, 0o644)
+		}
+		if err != nil {
+			return err
+		}
+		args = append(args[:2], "endtoend,release", "-overlay", k.program+".json")
+	}
+	if out, err := exec.Command("go", append(args, "-o", k.program, ".")...).CombinedOutput(); err != nil {
 		return fmt.Errorf("build: %w\n%s", err, out)
 	}
 	return nil
+}
+
+// hostProgram returns the jar that the Gradle task :host:jar has built, or nothing. GOPHER_HOST_JAR names another one.
+func hostProgram() string {
+	path := cmp.Or(os.Getenv("GOPHER_HOST_JAR"), filepath.Join("..", "..", "bridge", "host", "build", "libs", "gopher-host.jar"))
+	path, err := filepath.Abs(path)
+	if err == nil {
+		_, err = os.Stat(path)
+	}
+	if err != nil {
+		return ""
+	}
+	return path
 }
 
 func (k *kit) provision(dir, jar string) error {
@@ -132,13 +164,40 @@ func (k *kit) load() error {
 func (k *kit) folder(t *testing.T, properties string) string {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.CopyFS(filepath.Join(dir, ".gopher", "cache", "packs"), os.DirFS(filepath.Join(k.cache, "packs"))); err != nil {
-		t.Fatal(err)
+	for _, part := range []string{"packs", "libraries"} {
+		if err := link(filepath.Join(k.cache, part), filepath.Join(dir, ".gopher", "cache", part)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			t.Fatal(err)
+		}
 	}
 	if err := os.WriteFile(filepath.Join(dir, "server.properties"), []byte(testRules+properties), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return dir
+}
+
+// link gives a folder the files of another one. They are big, so it copies them only where links are not possible.
+func link(from, to string) error {
+	return filepath.WalkDir(from, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name, err := filepath.Rel(from, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(to, name)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		if os.Link(path, target) == nil {
+			return nil
+		}
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, content, 0o644)
+	})
 }
 
 // running is a server process.
@@ -149,14 +208,18 @@ type running struct {
 	input io.WriteCloser
 	addr  string
 	ended chan struct{}
+	*transcript
+}
 
+// transcript is what a server has said.
+type transcript struct {
 	mu   sync.Mutex
 	said bytes.Buffer
 	more chan struct{} // closed with every output
 	read int           // how much earlier calls of expect have passed
 }
 
-func (r *running) Write(p []byte) (int, error) {
+func (r *transcript) Write(p []byte) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.said.Write(p)
@@ -165,7 +228,7 @@ func (r *running) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (r *running) output() string {
+func (r *transcript) output() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.said.String()
@@ -187,7 +250,7 @@ func (k *kit) start(t *testing.T, dir string, environment ...string) *running {
 // launch does not wait until the server is ready.
 func (k *kit) launch(t *testing.T, dir string, environment ...string) *running {
 	t.Helper()
-	r := &running{T: t, kit: k, cmd: exec.Command(k.program, append([]string{"nogui"}, k.args...)...), ended: make(chan struct{}), more: make(chan struct{})}
+	r := &running{T: t, kit: k, cmd: exec.Command(k.program, append([]string{"nogui"}, k.args...)...), ended: make(chan struct{}), transcript: &transcript{more: make(chan struct{})}}
 	r.cmd.Dir, r.cmd.Env = dir, append(os.Environ(), environment...)
 	r.cmd.Stdout, r.cmd.Stderr = r, r
 	k.apart(r.cmd)
@@ -672,7 +735,7 @@ func TestStopWhilePreparing(t *testing.T) {
 	}
 }
 
-// TestPluginsKeepTheServerClosed: a server must not open without the plugins that protect it.
+// TestPluginsKeepTheServerClosed: a build that cannot run plugins must not open without those that protect it.
 func TestPluginsKeepTheServerClosed(t *testing.T) {
 	k := endToEnd(t)
 	dir := k.folder(t, "")
@@ -682,10 +745,14 @@ func TestPluginsKeepTheServerClosed(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "plugins", "guard.jar"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(k.program)
+	plain := filepath.Join(t.TempDir(), "plain.exe")
+	if out, err := exec.Command("go", "build", "-tags", "endtoend", "-o", plain, ".").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	cmd := exec.Command(plain)
 	cmd.Dir = dir
 	out, err := cmd.Output()
-	if cmd.ProcessState.ExitCode() != exitFailed || !strings.Contains(string(out), "cannot run plugins yet") {
+	if cmd.ProcessState.ExitCode() != exitFailed || !strings.Contains(string(out), "has no plugin host") {
 		t.Errorf("got %v and %s", err, out)
 	}
 }
@@ -792,12 +859,18 @@ func TestCrowd(t *testing.T) {
 		t.Error(err)
 	}
 	r.stop()
+	r.checkTicks(15 * time.Millisecond)
+}
+
+// checkTicks compares the length of the ticks with a limit for the 99th percentile.
+func (r *running) checkTicks(limit time.Duration) {
+	r.Helper()
 	measured := regexp.MustCompile(`Measured (\d+) ticks: p50 (\S+), p99 (\S+), max (\S+), over 50 ms (\d+)\..*`)
 	for _, m := range measured.FindAllStringSubmatch(r.output(), -1) {
-		t.Log(m[0])
+		r.Log(m[0])
 		p99, err := time.ParseDuration(m[3])
-		if late, _ := strconv.Atoi(m[5]); err != nil || p99 > 15*time.Millisecond || late > 0 {
-			t.Errorf("too slow: p99 %v, %d ticks over 50 ms, %v", p99, late, err)
+		if late, _ := strconv.Atoi(m[5]); err != nil || p99 > limit || late > 0 {
+			r.Errorf("too slow: p99 %v, %d ticks over 50 ms, %v", p99, late, err)
 		}
 	}
 }

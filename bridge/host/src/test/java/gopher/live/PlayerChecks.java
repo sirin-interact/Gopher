@@ -59,6 +59,18 @@ final class PlayerChecks {
                 && heard(since, "Alice <- everybody"), "all of it");
     }
 
+    public static void commandsOfTheCoreNeedTheirPermission() {
+        Player alice = player("Alice");
+        String command = "minecraft:gamemode creative";
+        int since = core.sent().size();
+        holds(alice.performCommand(command), "a command");
+        holds(!heard(since, "core command of Alice") && heard(since, "do not have permission"), "refused");
+        alice.setOp(true);
+        holds(alice.performCommand(command), "a command");
+        holds(heard(since, "core command of Alice: gamemode creative"), "allowed");
+        alice.setOp(false);
+    }
+
     public static void playersAreChanged() {
         Player alice = player("Alice");
         alice.setGameMode(GameMode.CREATIVE);

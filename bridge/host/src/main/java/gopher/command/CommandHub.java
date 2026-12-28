@@ -284,7 +284,8 @@ public final class CommandHub {
 
         @Override
         public boolean execute(CommandSender sender, String label, String[] arguments) {
-            return dispatcher.dispatch(sender,
+            // The core believes that this was checked, so that plugins decide about its commands too.
+            return !testPermission(sender) || dispatcher.dispatch(sender,
                     arguments.length == 0 ? getName() : getName() + ' ' + String.join(" ", arguments));
         }
     }
