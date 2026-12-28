@@ -194,6 +194,9 @@ func (b beings) Teleporting(e *entity.Entity, to *entities.Place, cause string) 
 	if err != nil {
 		return false
 	}
+	if _, _, err := b.chunk(x.To.W, blockAt(pos).Chunk()); err != nil {
+		return false
+	}
 	to.Level, to.Pos, to.Rot = l, pos, rot
 	return true
 }

@@ -518,6 +518,7 @@ func TestItemsOnTheGround(t *testing.T) {
 	})
 	r.heard("the item", func() bool { return seen[event.KindEntityPickupItem] > 1 })
 	r.do(func() { refuse[event.KindEntityPickupItem] = false })
-	r.heard("the inventory", func() bool { it, _ := r.api.Core().PlayerInvItem(c.id, 0); return it.Count == 3 })
+	// The three stones and those that nobody could drop.
+	r.heard("the inventory", func() bool { it, _ := r.api.Core().PlayerInvItem(c.id, 0); return it.Count == 5 })
 	r.heard("the goodbye", func() bool { return len(r.host.gone) == 3 && r.host.gone[2].why == WhyKilled })
 }
