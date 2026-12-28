@@ -1,0 +1,90 @@
+# Members that a real server has on top of the official classes and of the API, and who does their work here.
+#   use TYPE                         TYPE may be written without its package below
+#   in TYPE                          the lines below add to an existing class, or replace members of the same name and type
+#   class TYPE, abstract TYPE, interface TYPE       the lines below make a new one, behind "extends" comes its superclass
+#   parent TYPE TYPE                 the first class gets the second one between itself and its superclass
+
+use net.minecraft.core.RegistryAccess
+use net.minecraft.network.Connection
+use net.minecraft.network.DisconnectionDetails
+use net.minecraft.network.chat.Component
+use net.minecraft.network.protocol.Packet
+use net.minecraft.resources.Identifier
+use net.minecraft.server.MinecraftServer
+use net.minecraft.server.dedicated.DedicatedPlayerList
+use net.minecraft.server.dedicated.DedicatedServer
+use net.minecraft.server.level.ServerPlayer
+use net.minecraft.server.network.ServerCommonPacketListenerImpl
+use net.minecraft.world.entity.Entity
+use net.minecraft.world.item.ItemStack
+use org.bukkit.craftbukkit.CraftServer
+use org.bukkit.craftbukkit.entity.CraftEntity
+use org.bukkit.craftbukkit.entity.CraftLivingEntity
+use org.bukkit.craftbukkit.entity.CraftPlayer
+
+in Connection
+void channelRead0(io.netty.channel.ChannelHandlerContext, Packet) = Connections.received
+
+in ServerCommonPacketListenerImpl
+Connection getConnection() = Handles.connectionOf
+
+in net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket
+void <init>(java.util.EnumSet, java.util.List) = Packets.playerInfo
+void <init>(java.util.EnumSet, net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket$Entry) = Packets.playerInfo
+
+in MinecraftServer
+static MinecraftServer getServer() = Handles.anyServer
+
+in Entity
+CraftEntity bukkitEntity
+CraftEntity getBukkitEntity() = Handles.entityOf
+
+in ServerPlayer
+CraftPlayer getBukkitEntity() = Handles.entityOf
+
+in CraftServer
+DedicatedServer getServer() = Handles.server
+DedicatedPlayerList getHandle() = Handles.playerList
+
+abstract CraftEntity extends gopher.boot.HostSender
+Entity getHandle() = Handles.entity
+
+abstract CraftLivingEntity extends gopher.live.entity.HostEntity
+net.minecraft.world.entity.LivingEntity getHandle() = Handles.entity
+
+parent gopher.live.entity.HostEntity CraftEntity
+parent gopher.live.entity.HostLiving CraftLivingEntity
+
+in org.bukkit.craftbukkit.entity.CraftHumanEntity
+net.minecraft.world.entity.player.Player getHandle() = Handles.entity
+
+in CraftPlayer
+ServerPlayer getHandle() = Handles.player
+com.mojang.authlib.GameProfile getProfile() = Handles.profile
+
+class org.bukkit.craftbukkit.inventory.CraftItemStack
+static ItemStack asNMSCopy(org.bukkit.inventory.ItemStack) = Bridges.toOfficial
+static org.bukkit.inventory.ItemStack asBukkitCopy(ItemStack) = Bridges.fromOfficial
+static org.bukkit.inventory.ItemStack asCraftMirror(ItemStack) = Bridges.fromOfficial
+
+class org.bukkit.craftbukkit.CraftEquipmentSlot
+static net.minecraft.world.entity.EquipmentSlot getNMS(org.bukkit.inventory.EquipmentSlot) = Bridges.toOfficial
+
+class org.bukkit.craftbukkit.util.CraftNamespacedKey
+static Identifier toMinecraft(org.bukkit.NamespacedKey) = Bridges.toOfficial
+static org.bukkit.NamespacedKey fromMinecraft(Identifier) = Bridges.fromOfficialNamespacedKey
+
+class io.papermc.paper.adventure.PaperAdventure
+static Component asVanilla(net.kyori.adventure.text.Component) = Bridges.toOfficial
+static net.kyori.adventure.text.Component asAdventure(Component) = Bridges.fromOfficialText
+static Identifier asVanilla(net.kyori.adventure.key.Key) = Bridges.toOfficial
+static net.kyori.adventure.key.Key asAdventure(Identifier) = Bridges.fromOfficialKey
+
+interface io.papermc.paper.network.ChannelInitializeListener
+void afterInitChannel(io.netty.channel.Channel)
+
+class io.papermc.paper.network.ChannelInitializeListenerHolder
+static void addListener(net.kyori.adventure.key.Key, io.papermc.paper.network.ChannelInitializeListener) = ChannelListeners.add
+static io.papermc.paper.network.ChannelInitializeListener removeListener(net.kyori.adventure.key.Key) = ChannelListeners.remove
+static boolean hasListener(net.kyori.adventure.key.Key) = ChannelListeners.has
+static java.util.Map getListeners() = ChannelListeners.all

@@ -40,8 +40,9 @@ type link struct {
 	*Network
 	id     uint32
 	remote netip.AddrPort
-	conn   *net.TCPConn
-	raw    syscall.RawConn
+	conn   socket
+	raw    syscall.RawConn // nil with a tunnel
+	tunnel Tunnel          // nil for most
 	ctx    context.Context
 	cancel context.CancelFunc
 	forget func() bool // ends the wait for the server to stop
@@ -75,15 +76,20 @@ type link struct {
 
 var _ port.Link = (*link)(nil)
 
-func (n *Network) newLink(ctx context.Context, conn *net.TCPConn, session *login.Session) (*link, error) {
-	raw, err := conn.SyscallConn()
-	if err == nil {
-		err = prepareSocket(raw)
+func (n *Network) newLink(ctx context.Context, conn *net.TCPConn, tunnel Tunnel, session *login.Session) (*link, error) {
+	l := &link{Network: n, id: n.lastID.Add(1), remote: session.Remote, conn: conn, tunnel: tunnel, encrypt: session.Encrypt}
+	if tunnel != nil {
+		l.conn = tunnel
+	} else {
+		raw, err := conn.SyscallConn()
+		if err == nil {
+			err = prepareSocket(raw)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("network: %w", err)
+		}
+		l.raw = raw
 	}
-	if err != nil {
-		return nil, fmt.Errorf("network: %w", err)
-	}
-	l := &link{Network: n, id: n.lastID.Add(1), remote: session.Remote, conn: conn, raw: raw, encrypt: session.Encrypt}
 	l.attempt = func(fd uintptr) bool {
 		l.sent, l.fault = sendNow(fd, l.output)
 		return true
@@ -97,6 +103,9 @@ func (n *Network) newLink(ctx context.Context, conn *net.TCPConn, session *login
 		l.end(because("multiplayer.disconnect.server_shutdown", errShutdown))
 		l.cancel()
 	})
+	if tunnel != nil {
+		tunnel.Playing(session.Player.Profile.ID, l.QueueOwn)
+	}
 	return l, nil
 }
 
@@ -108,7 +117,7 @@ func (l *link) Queue(f *buf.Frame) { l.QueueOwn(f.B) }
 
 func (l *link) QueueOwn(frame []byte) {
 	l.mu.Lock()
-	defer l.mu.Unlock()
+	defer l.unlock()
 	if !l.takes(len(frame)) {
 		return
 	}
@@ -127,7 +136,7 @@ func (l *link) QueueChat(f *buf.Frame) {
 		return
 	}
 	l.mu.Lock()
-	defer l.mu.Unlock()
+	defer l.unlock()
 	if !l.takes(message.size()) {
 		return
 	}
@@ -138,11 +147,21 @@ func (l *link) QueueChat(f *buf.Frame) {
 
 func (l *link) Inject(frame []byte) {
 	l.mu.Lock()
-	defer l.mu.Unlock()
+	defer l.unlock()
 	if l.takes(len(frame)) {
 		l.side = room(l.side, len(frame))
 		l.side.B = append(l.side.B, frame...)
 	}
+}
+
+// unlock also passes on what was queued when somebody wants to see it before the tick goes on.
+func (l *link) unlock() {
+	var f *buf.Frame
+	if l.tunnel != nil && l.phase == open && l.tunnel.Eager() {
+		f = l.gather()
+	}
+	l.mu.Unlock()
+	l.write(f)
 }
 
 func (l *link) Pending() int {
@@ -154,7 +173,13 @@ func (l *link) Pending() int {
 // Close sends what is queued and then the reason. It does not wait for that.
 func (l *link) Close(reason text.Text) { l.shut(&ending{reason, errKicked}, true) }
 
-func (l *link) backlog() int { return l.unsent + size(l.ready) }
+func (l *link) backlog() int {
+	n := l.unsent + size(l.ready)
+	if l.tunnel != nil {
+		n += l.tunnel.Pending()
+	}
+	return n
+}
 
 func (l *link) takes(n int) bool {
 	if n == 0 || l.phase != open || l.switching {

@@ -4,14 +4,18 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/adapter/network"
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost"
 	"github.com/sirin-interact/gopher/internal/adapter/provision"
+	"github.com/sirin-interact/gopher/internal/adapter/rawpipe"
 	"github.com/sirin-interact/gopher/internal/app/game"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
@@ -22,13 +26,17 @@ import (
 // hostDir holds the plugin host. The path is relative, because Java cannot read every absolute one.
 var hostDir = filepath.Join(".gopher", "cache", "host")
 
-func (s *site) newHost() *pluginhost.Host {
+// serverList names the jars of the official server for plugins that use parts of it.
+const serverList = "server-jars.txt"
+
+func (s *site) newHost(packets *rawpipe.Hub) *pluginhost.Host {
 	return pluginhost.New(pluginhost.Options{
 		Main:      pluginhost.Main,
 		Data:      s.hostData,
 		Component: s.component,
 		Output:    pluginhost.NewJournal(passOn(s.log)),
 		Log:       slog.New(records{logger: s.log}),
+		Packets:   packets,
 	})
 }
 
@@ -74,6 +82,13 @@ func (s *site) prepareHost(ctx context.Context, files *provision.Provisioner, pa
 	if err := fetchLibraries(ctx, files, s.terminal.version); err != nil {
 		return err
 	}
+	jars, err := files.ServerJars(ctx, s.terminal.version)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(hostDir, serverList), []byte(strings.Join(jars, "\n")+"\n"), 0o644); err != nil {
+		return fmt.Errorf("unpack the plugin host: %w", err)
+	}
 	s.host.SetProgram(java.Path, jar)
 	return nil
 }
@@ -111,7 +126,7 @@ func (s *site) hostFlags() []string {
 	flags := []string{
 		"-Dgopher.plugins.update=" + c.UpdateFolder, "-Dgopher.api.minimum=" + c.MinimumAPI,
 		"-Dgopher.permissions.file=" + c.PermissionsFile, "-Dgopher.permissions.first=" + strconv.FormatBool(c.PermissionsFirst),
-		"-Dgopher.console.all=" + strconv.FormatBool(c.ConsoleMayAll),
+		"-Dgopher.console.all=" + strconv.FormatBool(c.ConsoleMayAll), "-Dgopher.server.jars=" + filepath.Join(hostDir, serverList),
 		pluginhost.JournalFlag, "-Dgopher.version=" + s.terminal.version, "-Dfile.encoding=UTF-8", "-Djava.awt.headless=true",
 		// Libraries of plugins use these without asking, and the warnings about it only alarm operators.
 		"--enable-native-access=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow",
@@ -126,6 +141,20 @@ func (s *site) hostFlags() []string {
 		flags = append(flags, "-Dgopher.plugins.more="+strings.Join(more, string(os.PathListSeparator)))
 	}
 	return append(flags, s.flags...)
+}
+
+// tunnel lets plugins see the packets of a connection when any of them wants to.
+func (s *site) tunnel() func(context.Context, *net.TCPConn, netip.AddrPort) (network.Tunnel, error) {
+	if s.packets == nil {
+		return nil
+	}
+	return func(ctx context.Context, tcp *net.TCPConn, remote netip.AddrPort) (network.Tunnel, error) {
+		c, err := s.packets.Accept(ctx, tcp, remote)
+		if c == nil {
+			return nil, err
+		}
+		return c, nil
+	}
 }
 
 func picksCollector(flag string) bool {

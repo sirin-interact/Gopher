@@ -8,13 +8,13 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 
 /** Edits the constant pool of a class file directly. */
-final class ConstantPool {
+public final class ConstantPool {
     private static final int HEADER = 8;
 
     private ConstantPool() {}
 
     /** Renames a type everywhere: class references, descriptors and signatures all live in text entries of the pool. */
-    static byte[] renameType(byte[] classFile, String from, String to) {
+    public static byte[] renameType(byte[] classFile, String from, String to) {
         ByteArrayOutputStream result = new ByteArrayOutputStream(classFile.length + 256);
         DataInputStream in = new DataInputStream(new ByteArrayInputStream(classFile));
         DataOutputStream out = new DataOutputStream(result);

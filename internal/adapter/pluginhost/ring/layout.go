@@ -11,7 +11,7 @@ import (
 
 const (
 	Magic   = 0x3142524548504f47 // "GOPHERB1"
-	Version = 1
+	Version = 2
 
 	OffMagic    = 0x00
 	OffVersion  = 0x08
@@ -65,13 +65,26 @@ const (
 const (
 	MainChannel = iota
 	AsyncChannel
+	PacketChannel // the host opens its door only for plugins that look at packets, until then its memory is never touched
 	Channels
 )
 
-var capacities = [Channels][2]int{{20, 20}, {20, 22}} // log2 of bytes, down and up
+var capacities = [Channels][2]int{{20, 20}, {20, 22}, {22, 22}} // log2 of bytes, down and up
 
 // Size is the number of bytes of a region.
-const Size = OffData + 1<<20 + 1<<20 + 1<<20 + 1<<22
+const Size = OffData + 1<<20 + 1<<20 + 1<<20 + 1<<22 + 1<<22 + 1<<22
+
+// Methods of the records in the packet channel. They are one-way, and their id is the number of the connection.
+const (
+	PacketOpen    = 1 + iota // down: somebody connects, payload: his address
+	PacketAnswer             // up: u8, whether plugins want to see this connection
+	PacketIn                 // from the client: down before the plugins, up after them
+	PacketOut                // to the client: down before the plugins, up after them or from them
+	PacketMark               // comes back when everything before it has passed
+	PacketDivert             // up: from now on plugins want to see this connection
+	PacketPlaying            // down: the login is over, payload: uuid of the player
+	PacketClose              // either side ends the connection
+)
 
 var errAlign = errors.New("ring: memory is not aligned")
 

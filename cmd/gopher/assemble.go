@@ -181,7 +181,7 @@ func (s *site) openLinks() (l *links, err error) {
 	l.network, err = network.New(network.Options{
 		Login: door, Codec: l.codec, Workers: s.pool.Workers(), Level: level, Throttle: c.ConnectionThrottle, LoginsPerAddr: cmp.Or(c.LoginsPerIP, -1),
 		PacketRate: c.PacketLimit.Rate, PacketInterval: c.PacketLimit.Interval, ProxyProtocol: c.ProxyProtocol, HideAddrs: !c.LogIPs,
-		Throttled: c.Kick.ConnectionThrottle, TooManyPackets: c.PacketLimit.Message, Log: s.log,
+		Throttled: c.Kick.ConnectionThrottle, TooManyPackets: c.PacketLimit.Message, Tunnel: s.tunnel(), Log: s.log,
 	})
 	return l, err
 }

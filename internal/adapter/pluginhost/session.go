@@ -57,8 +57,10 @@ type session struct {
 	log    *slog.Logger
 	limit  logLimit
 
-	main  *mainline
-	async *async
+	main    *mainline
+	async   *async
+	lobby   *lobby
+	packets atomic.Pointer[channel] // nil until plugins ask for packets
 
 	turn     atomic.Uint32 // id of the outermost call, 0 while the server thread of the host is idle
 	seen     sighting
@@ -78,7 +80,7 @@ func newSession(region *ring.Region, doors [ring.Channels]net.Conn, table *msg.T
 
 func (s *session) run() {
 	s.tasks.Go(s.listen)
-	s.tasks.Go(s.async.pump)
+	s.tasks.Go(func() { s.async.pump(s.async.handle) })
 	s.tasks.Go(func() {
 		<-s.ended
 		if err := s.err(); err != errStopped {
@@ -108,8 +110,7 @@ func (s *session) listen() {
 // dump asks the host for its thread stacks. It uses the async channel, because the server thread may be the one that hangs.
 func (s *session) dump() { s.async.send(ring.Header{Kind: ring.Oneway, Method: gen.CallDump}, nil) }
 
-func (s *session) ring(channel int) {
-	door := s.doors[channel]
+func (s *session) knock(door net.Conn) {
 	door.SetWriteDeadline(time.Now().Add(doorPatience))
 	if _, err := door.Write(bell); err != nil {
 		s.lose(hungUp(err))
@@ -174,7 +175,15 @@ func (s *session) close() {
 	s.lose(errStopped)
 	s.kill()
 	for _, d := range s.doors {
-		d.Close()
+		if d != nil {
+			d.Close()
+		}
+	}
+	if s.lobby != nil {
+		s.lobby.close()
+	}
+	if c := s.packets.Load(); c != nil {
+		c.door.Close()
 	}
 	s.tasks.Wait()
 }

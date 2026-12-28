@@ -1,0 +1,60 @@
+package pluginhost
+
+import (
+	"github.com/sirin-interact/gopher/internal/adapter/pluginhost/ring"
+)
+
+// Packets owns the connections whose packets plugins may look at. The methods and their order are those of the ring package.
+type Packets interface {
+	// Attach comes as soon as plugins ask for packets. send never blocks and does nothing once the host is gone.
+	Attach(send func(method uint16, connection uint32, body []byte))
+	// Receive gets everything the host sends. An error ends the host.
+	Receive(method uint16, connection uint32, body []byte) error
+	// Detach may run at the same time as the last Receive.
+	Detach()
+}
+
+// welcome waits until the host wants packets, which it does only for some plugins.
+func (s *session) welcome(packets Packets) {
+	for {
+		select {
+		case <-s.ended:
+			return
+		case g := <-s.lobby.ready:
+			if g.channel != ring.PacketChannel || packets == nil || s.packets.Load() != nil {
+				g.conn.Close()
+				continue
+			}
+			c := &channel{}
+			c.open(s, ring.PacketChannel, g.conn)
+			s.packets.Store(c)
+			s.tasks.Go(func() { s.pass(c, packets) })
+		}
+	}
+}
+
+func (s *session) pass(c *channel, packets Packets) {
+	packets.Attach(func(method uint16, connection uint32, body []byte) {
+		c.send(ring.Header{Kind: ring.Oneway, Method: method, ID: connection}, body)
+	})
+	s.tasks.Go(func() {
+		<-s.ended
+		c.abort(s.err())
+		packets.Detach()
+	})
+	c.pump(func(rec ring.Record, release func()) error {
+		var err error
+		if rec.Kind != ring.Oneway {
+			err = violation("record kind %d among packets", rec.Kind)
+		} else if refused := packets.Receive(rec.Method, rec.ID, rec.Payload); refused != nil {
+			err = violation("%w", refused)
+		}
+		if release != nil {
+			release()
+		}
+		if err != nil {
+			return s.lose(err)
+		}
+		return nil
+	})
+}

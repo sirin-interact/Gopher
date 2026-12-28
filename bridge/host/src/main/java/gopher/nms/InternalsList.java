@@ -1,0 +1,43 @@
+package gopher.nms;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Properties;
+
+/** What is known about plugins that use server internals. */
+public final class InternalsList {
+    private static final String FILE = "/gopher/nms/plugins.txt";
+    private static final String WITH = "with";
+    private static final String WITHOUT = "without";
+
+    private final Properties lines = new Properties();
+
+    public InternalsList() {
+        try (InputStream in = InternalsList.class.getResourceAsStream(FILE);
+                Reader reader = new InputStreamReader(in, StandardCharsets.UTF_8)) {
+            lines.load(reader);
+        } catch (IOException e) {
+            throw new UncheckedIOException("reading " + FILE, e);
+        }
+    }
+
+    /** Why a plugin cannot work, or null. */
+    public String refusal(String plugin) {
+        String line = lines.getProperty(plugin);
+        return line == null || line.equals(WITH) || line.equals(WITHOUT) ? null : line;
+    }
+
+    /** Whether the plugin is known not to work without them, even when it does not link to them. */
+    boolean needsInternals(String plugin) {
+        return WITH.equals(lines.getProperty(plugin));
+    }
+
+    /** Plugins that nobody has tried need them when they name any. */
+    boolean mayNeedInternals(String plugin) {
+        return lines.getProperty(plugin, WITH).equals(WITH);
+    }
+}

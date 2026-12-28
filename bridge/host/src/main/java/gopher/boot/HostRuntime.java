@@ -11,6 +11,7 @@ import gopher.command.HostClasses;
 import gopher.command.HostHelpMap;
 import gopher.command.TextMessage;
 import gopher.command.VanillaArguments;
+import gopher.nms.Internals;
 import gopher.plugin.ClassLoaders;
 import gopher.plugin.HostPluginLoader;
 import gopher.plugin.HostPluginManager;
@@ -22,6 +23,7 @@ import gopher.synth.Missing;
 import gopher.synth.Synthesizer;
 import io.papermc.paper.ServerBuildInfo;
 import io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent;
+import java.net.InetSocketAddress;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -80,6 +82,7 @@ public final class HostRuntime {
         WarmUp.run(context);
         modules.forEach(module -> module.started(server));
 
+        Internals.serverStarted(new InetSocketAddress(server.getIp(), server.getPort()));
         plugins.discover();
         plugins.link();
         plugins.bootstrap();
@@ -135,6 +138,7 @@ public final class HostRuntime {
             return;
         }
         plugins.enable(PluginLoadOrder.POSTWORLD);
+        Internals.await();
         DefaultPermissions.registerCorePermissions();
         if (!HostSettings.PERMISSIONS_FIRST) {
             plugins.permissionFile().reload();

@@ -1,0 +1,253 @@
+package gopher.nms;
+
+import static gopher.nms.Official.allocate;
+import static gopher.nms.Official.create;
+import static gopher.nms.Official.type;
+
+import gopher.gen.Layout;
+import gopher.link.PacketPort;
+import io.netty.bootstrap.ServerBootstrap;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufAllocator;
+import io.netty.buffer.ByteBufUtil;
+import io.netty.buffer.Unpooled;
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelFuture;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInitializer;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+/** All connections of the server, as far as plugins can touch them. */
+public final class Connections implements PacketPort.Receiver {
+    private static final int PATIENCE_SECONDS = 5;
+
+    private final PacketPort port;
+    private final PacketLoop loop;
+    private final Protocols protocols;
+    private final Hollow hollow;
+    private final Logger logger;
+    private final Map<Integer, PlayerConnection> open = new ConcurrentHashMap<>();
+    private final Map<UUID, PlayerConnection> players = new ConcurrentHashMap<>();
+    private final Map<Channel, PlayerConnection> waiting = new HashMap<>();
+    private final Set<PlayerConnection> unflushed = new LinkedHashSet<>();
+    private final int leavePlay;
+    private ChannelFuture gate;
+    private ByteBuf pieces;
+
+    Connections(PacketPort port, Protocols protocols, Hollow hollow, Logger logger) {
+        this.port = port;
+        this.protocols = protocols;
+        this.hollow = hollow;
+        this.logger = logger;
+        loop = new PacketLoop(port, this, logger);
+        leavePlay = leavePlayId();
+    }
+
+    /** Opens what looks like the port of the server. */
+    ChannelFuture listen(InetSocketAddress address) {
+        gate = new ServerBootstrap().group(loop).channelFactory(GateChannel::new)
+                .childHandler(new Initializer()).bind(address).syncUninterruptibly();
+        return gate;
+    }
+
+    private final class Initializer extends ChannelInitializer<Channel> {
+        @Override
+        protected void initChannel(Channel channel) {
+            waiting.get(channel).initialise();
+            ChannelListeners.afterInit(channel);
+        }
+    }
+
+    GateChannel gate() {
+        return (GateChannel) gate.channel();
+    }
+
+    Protocols protocols() {
+        return protocols;
+    }
+
+    Logger logger() {
+        return logger;
+    }
+
+    void prepareListener(Object listener, Object connection, UUID player) {
+        hollow.prepareListener(listener, connection, player);
+    }
+
+    /** The number of the packet after which the client leaves the play phase. It has no content. */
+    private int leavePlayId() {
+        ByteBuf bytes = Unpooled.buffer();
+        try {
+            Object packet = Official.constant(
+                    type("network.protocol.game.ClientboundStartConfigurationPacket"), "INSTANCE");
+            Official.call(Official.call(protocols.play.clientbound(), "codec"), "encode", bytes, packet);
+            return firstVarInt(bytes);
+        } finally {
+            bytes.release();
+        }
+    }
+
+    boolean leavesPlay(Protocols.Phase phase, ByteBuf packet) {
+        return phase == protocols.play && firstVarInt(packet) == leavePlay;
+    }
+
+    private static int firstVarInt(ByteBuf bytes) {
+        int value = 0;
+        int at = bytes.readerIndex();
+        for (int shift = 0; shift < 35 && at < bytes.writerIndex(); shift += 7) {
+            byte part = bytes.getByte(at++);
+            value |= (part & 0x7F) << shift;
+            if (part >= 0) {
+                break;
+            }
+        }
+        return value;
+    }
+
+    @Override
+    public void record(int method, int connection, ByteBuffer body, boolean more) {
+        if (pieces == null) {
+            pieces = ByteBufAllocator.DEFAULT.heapBuffer(body.remaining());
+        }
+        pieces.writeBytes(body);
+        if (more) {
+            return;
+        }
+        ByteBuf whole = pieces;
+        pieces = null;
+        PlayerConnection target = open.get(connection);
+        if (target == null || method == Layout.PACKET_OPEN) {
+            try {
+                if (method == Layout.PACKET_OPEN) {
+                    accept(connection, whole.toString(StandardCharsets.UTF_8));
+                }
+            } finally {
+                whole.release();
+            }
+            return;
+        }
+        switch (method) {
+            case Layout.PACKET_IN -> target.clientPacket(whole);
+            case Layout.PACKET_OUT -> {
+                target.serverPacket(whole);
+                unflushed.add(target);
+            }
+            default -> {
+                try {
+                    control(method, target, whole);
+                } finally {
+                    whole.release();
+                }
+            }
+        }
+    }
+
+    private void control(int method, PlayerConnection target, ByteBuf body) {
+        switch (method) {
+            case Layout.PACKET_MARK -> {
+                target.channel.flush();
+                send(Layout.PACKET_MARK, target.id, body);
+            }
+            case Layout.PACKET_PLAYING -> {
+                UUID player = new UUID(body.readLong(), body.readLong());
+                target.playing(player);
+                players.put(player, target);
+            }
+            case Layout.PACKET_CLOSE -> target.closeFromCore();
+            default -> throw new IllegalStateException("unknown record " + method + " of the core");
+        }
+    }
+
+    void flush() {
+        if (unflushed.isEmpty()) {
+            return;
+        }
+        for (PlayerConnection connection : unflushed) {
+            connection.channel.flush();
+        }
+        unflushed.clear();
+    }
+
+    private void accept(int id, String address) {
+        int colon = address.lastIndexOf(':');
+        String host = address.substring(0, colon).replaceAll("[\\[\\]]|%.*", "");
+        PlayerConnection connection = new PlayerConnection(this, id,
+                new InetSocketAddress(host, Integer.parseInt(address.substring(colon + 1))));
+        open.put(id, connection);
+        waiting.put(connection.channel, connection);
+        try {
+            gate().accept(connection.channel);
+        } catch (RuntimeException e) {
+            logger.log(Level.WARNING, "A plugin failed to accept a connection", e);
+        } finally {
+            waiting.remove(connection.channel);
+        }
+        // Plugins often add their handlers in a task of their own.
+        loop.execute(() -> connection.answer(hollow.gateIsTouched(gate()) || ChannelListeners.exist()));
+    }
+
+    void send(int method, int connection, byte[] body) {
+        send(method, connection, ByteBuffer.wrap(body));
+    }
+
+    void send(int method, int connection, ByteBuf body) {
+        if (body.nioBufferCount() == 1) {
+            send(method, connection, body.nioBuffer());
+        } else {
+            send(method, connection, ByteBuffer.wrap(ByteBufUtil.getBytes(body)));
+        }
+    }
+
+    private void send(int method, int connection, ByteBuffer body) {
+        try {
+            port.send(method, connection, body);
+        } catch (IOException e) {
+            throw new IllegalStateException("the core does not answer any more", e);
+        }
+    }
+
+    void forget(PlayerConnection connection) {
+        open.remove(connection.id);
+        if (connection.player() != null) {
+            players.remove(connection.player(), connection);
+        }
+    }
+
+    /** Replaces the method with which a Connection hands over what the client sent. */
+    public static void received(Object connection, ChannelHandlerContext context, Object packet) {
+        if (context.channel() instanceof PlayerChannel channel
+                && channel.wire() instanceof PlayerConnection own && own.connection == connection) {
+            own.received(packet);
+        }
+    }
+
+    /** The Connection of a player, or null when the core has none for him. */
+    Object connectionOf(UUID player) {
+        PlayerConnection connection = players.get(player);
+        if (connection == null && !loop.inEventLoop()) {
+            try {
+                loop.submit(() -> {}).get(PATIENCE_SECONDS, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (ExecutionException | TimeoutException e) {
+                logger.log(Level.WARNING, "The network thread of the plugins is stuck", e);
+            }
+            connection = players.get(player);
+        }
+        return connection == null ? null : connection.connection;
+    }
+}

@@ -1,0 +1,24 @@
+# Plugins that use server internals. "with" loads the internals for them, "without" says that they do well without,
+# anything else is the reason why they are not loaded.
+AxGraves=with
+BedWars1058=with
+BentoBox=with
+DecentHolograms=with
+EzChestShop=with
+FancyHolograms=with
+FancyNpcs=with
+FastAsyncWorldEdit=with
+GrimAC=with
+GSit=with
+InteractiveChat=with
+InvSeePlusPlus=with
+NBTAPI=with
+Orebfuscator=with
+packetevents=with
+ProtocolLib=with
+SimpleScore=with
+TAB=with
+Themis=with
+Veinminer=with
+ViaVersion=with
+ZNPCsPlus=with

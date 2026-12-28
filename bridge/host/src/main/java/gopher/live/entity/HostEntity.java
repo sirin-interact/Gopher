@@ -71,6 +71,8 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     private static final double TINY = 1e-7;
 
     private volatile int id;
+    /** What getHandle returns. Only plugins that use server internals set it. */
+    private volatile Object official;
     private UUID uuid;
     private EntityType type;
     /** What the core said when the object was made, in case nobody ever tells how the entity ended. */
@@ -117,6 +119,14 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     public final boolean isGone() {
         return last != null;
+    }
+
+    public Object official() {
+        return official;
+    }
+
+    public void official(Object official) {
+        this.official = official;
     }
 
     @Override

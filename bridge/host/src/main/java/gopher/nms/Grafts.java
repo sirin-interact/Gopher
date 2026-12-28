@@ -1,0 +1,222 @@
+package gopher.nms;
+
+import gopher.relink.ConstantPool;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
+import java.lang.classfile.ClassBuilder;
+import java.lang.classfile.ClassElement;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassTransform;
+import java.lang.classfile.CodeBuilder;
+import java.lang.classfile.FieldModel;
+import java.lang.classfile.MethodModel;
+import java.lang.classfile.TypeKind;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.constant.MethodTypeDesc;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Members that plugins find on a real server, but not in the official classes or the API. grafts.txt lists them together
+ * with the methods of this package that do the work. In those, every type that exists only at run time is an Object.
+ */
+final class Grafts {
+    private static final String TABLE = "/gopher/nms/grafts.txt";
+    private static final Pattern MEMBER = Pattern.compile(
+            "(?<static>static )?(?<type>\\S+) (?<name>[\\w<>]+)(?:\\((?<parameters>.*)\\)(?: = (?<helper>\\w+)\\.(?<method>\\w+))?)?");
+    private static final List<String> OFFICIAL = List.of("net.minecraft.", "com.mojang.", "org.bukkit.craftbukkit.",
+            "io.papermc.paper.adventure.", "io.papermc.paper.network.");
+    private static final Map<String, ClassDesc> PRIMITIVES = Map.of("void", ConstantDescs.CD_void,
+            "boolean", ConstantDescs.CD_boolean, "byte", ConstantDescs.CD_byte, "char", ConstantDescs.CD_char,
+            "short", ConstantDescs.CD_short, "int", ConstantDescs.CD_int, "long", ConstantDescs.CD_long,
+            "float", ConstantDescs.CD_float, "double", ConstantDescs.CD_double);
+
+    private enum Kind { EXISTING, CLASS, ABSTRACT, INTERFACE }
+
+    /** The helper is null for fields and abstract methods. */
+    private record Member(boolean isStatic, ClassDesc type, String name, MethodTypeDesc method, ClassDesc helper, String target) {}
+
+    private record Owner(Kind kind, String superName, List<Member> members) {}
+
+    private final Map<String, Owner> owners = new LinkedHashMap<>();
+    private final Map<String, String> imports = new HashMap<>();
+    /** Classes that get another superclass, which extends the present one. */
+    private final Map<String, String> parents = new HashMap<>();
+
+    Grafts() {
+        try (InputStream in = Grafts.class.getResourceAsStream(TABLE);
+                BufferedReader lines = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+            List<Member> members = null;
+            for (String line = lines.readLine(); line != null; line = lines.readLine()) {
+                if (line.isEmpty() || line.startsWith("#")) {
+                    continue;
+                }
+                String[] words = line.split(" ");
+                switch (words[0]) {
+                    case "use" -> imports.put(words[1].substring(words[1].lastIndexOf('.') + 1), words[1]);
+                    case "parent" -> parents.put(words[1], name(words[2]));
+                    case "in", "class", "abstract", "interface" -> {
+                        members = new ArrayList<>();
+                        Kind kind = words[0].equals("in") ? Kind.EXISTING : Kind.valueOf(words[0].toUpperCase(Locale.ROOT));
+                        owners.put(name(words[1]), new Owner(kind, words.length > 3 ? name(words[3]) : null, members));
+                    }
+                    default -> members.add(member(line));
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("reading " + TABLE, e);
+        }
+    }
+
+    private Member member(String line) {
+        Matcher parts = MEMBER.matcher(line);
+        if (!parts.matches()) {
+            throw new IllegalStateException(TABLE + " has a wrong line: " + line);
+        }
+        ClassDesc type = type(parts.group("type"));
+        String parameters = parts.group("parameters");
+        MethodTypeDesc method = parameters == null ? null : MethodTypeDesc.of(type,
+                parameters.isEmpty() ? List.of() : Arrays.stream(parameters.split(", ")).map(this::type).toList());
+        String helper = parts.group("helper");
+        return new Member(parts.group("static") != null, type, parts.group("name"), method,
+                helper == null ? null : ClassDesc.of(Grafts.class.getPackageName() + "." + helper), parts.group("method"));
+    }
+
+    private String name(String type) {
+        return imports.getOrDefault(type, type);
+    }
+
+    private ClassDesc type(String name) {
+        if (name.endsWith("[]")) {
+            return type(name.substring(0, name.length() - 2)).arrayType();
+        }
+        ClassDesc primitive = PRIMITIVES.get(name);
+        return primitive == null ? ClassDesc.of(name(name)) : primitive;
+    }
+
+    /** Whether the class exists already and has to be changed. */
+    boolean concerns(String className) {
+        Owner owner = owners.get(className);
+        return owner != null && owner.kind == Kind.EXISTING || parents.containsKey(className);
+    }
+
+    /** The classes that exist nowhere else. */
+    List<String> newClasses() {
+        return owners.entrySet().stream().filter(owner -> owner.getValue().kind != Kind.EXISTING)
+                .map(Map.Entry::getKey).toList();
+    }
+
+    byte[] generate(String className) {
+        Owner owner = owners.get(className);
+        ClassDesc self = ClassDesc.of(className);
+        return ClassFile.of().build(self, type -> {
+            if (owner.kind == Kind.INTERFACE) {
+                type.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_INTERFACE | ClassFile.ACC_ABSTRACT);
+            } else {
+                ClassDesc parent = owner.superName == null ? ConstantDescs.CD_Object : ClassDesc.of(owner.superName);
+                int flags = ClassFile.ACC_PUBLIC | ClassFile.ACC_SUPER;
+                type.withFlags(owner.kind == Kind.ABSTRACT ? flags | ClassFile.ACC_ABSTRACT : flags).withSuperclass(parent);
+                type.withMethodBody(ConstantDescs.INIT_NAME, ConstantDescs.MTD_void, ClassFile.ACC_PUBLIC, code ->
+                        code.aload(0).invokespecial(parent, ConstantDescs.INIT_NAME, ConstantDescs.MTD_void).return_());
+            }
+            owner.members.forEach(member -> add(type, self, member));
+        });
+    }
+
+    /** Adds the members to a class file. They replace those that have the same name and type. */
+    byte[] graft(String className, byte[] classFile) {
+        String parent = parents.get(className);
+        if (parent != null) {
+            return ConstantPool.renameType(classFile, owners.get(parent).superName.replace('.', '/'), parent.replace('.', '/'));
+        }
+        Owner owner = owners.get(className);
+        ClassDesc self = ClassDesc.of(className);
+        ClassTransform replace = ClassTransform.dropping(element -> owner.members.stream().anyMatch(m -> isSame(element, m)));
+        ClassFile files = ClassFile.of();
+        return files.transformClass(files.parse(classFile), replace.andThen(ClassTransform.endHandler(type ->
+                owner.members.forEach(member -> add(type, self, member)))));
+    }
+
+    private static boolean isSame(ClassElement element, Member member) {
+        return switch (element) {
+            case MethodModel method -> member.method != null && method.methodName().equalsString(member.name)
+                    && method.methodTypeSymbol().equals(member.method);
+            case FieldModel field -> member.method == null && field.fieldName().equalsString(member.name);
+            default -> false;
+        };
+    }
+
+    private static void add(ClassBuilder type, ClassDesc self, Member member) {
+        int flags = ClassFile.ACC_PUBLIC | (member.isStatic ? ClassFile.ACC_STATIC : 0);
+        if (member.method == null) {
+            type.withField(member.name, member.type, flags);
+        } else if (member.helper == null) {
+            type.withMethod(member.name, member.method, flags | ClassFile.ACC_ABSTRACT, method -> {});
+        } else if (member.name.equals(ConstantDescs.INIT_NAME)) {
+            type.withMethodBody(member.name, member.method, flags, code -> construct(code, self, member));
+        } else {
+            type.withMethodBody(member.name, member.method, flags, code -> {
+                if (!member.isStatic) {
+                    code.aload(0);
+                }
+                load(code, member.method, member.isStatic ? 0 : 1);
+                MethodTypeDesc helper = erased(member.method);
+                code.invokestatic(member.helper, member.target,
+                        member.isStatic ? helper : helper.insertParameterTypes(0, ConstantDescs.CD_Object));
+                finish(code, helper.returnType(), member.type);
+            });
+        }
+    }
+
+    /** For classes that extend Object. The helper fills in the fields. */
+    private static void construct(CodeBuilder code, ClassDesc self, Member member) {
+        code.aload(0).invokespecial(ConstantDescs.CD_Object, ConstantDescs.INIT_NAME, ConstantDescs.MTD_void).aload(0);
+        load(code, member.method, 1);
+        code.invokestatic(member.helper, member.target, erased(member.method)
+                .insertParameterTypes(0, ConstantDescs.CD_Object)).return_();
+    }
+
+    private static void load(CodeBuilder code, MethodTypeDesc method, int first) {
+        int slot = first;
+        for (ClassDesc parameter : method.parameterList()) {
+            TypeKind kind = TypeKind.from(parameter);
+            code.loadLocal(kind, slot);
+            slot += kind.slotSize();
+        }
+    }
+
+    private static void finish(CodeBuilder code, ClassDesc from, ClassDesc to) {
+        if (!from.equals(to)) {
+            code.checkcast(to);
+        }
+        code.return_(TypeKind.from(to));
+    }
+
+    private static MethodTypeDesc erased(MethodTypeDesc method) {
+        return MethodTypeDesc.of(erased(method.returnType()), method.parameterList().stream().map(Grafts::erased).toList());
+    }
+
+    private static ClassDesc erased(ClassDesc type) {
+        ClassDesc element = type;
+        while (element.isArray()) {
+            element = element.componentType();
+        }
+        if (element.isPrimitive()) {
+            return type;
+        }
+        String name = element.packageName() + ".";
+        return OFFICIAL.stream().anyMatch(name::startsWith) ? ConstantDescs.CD_Object : type;
+    }
+}

@@ -30,6 +30,14 @@ public final class ApiLoader extends URLClassLoader {
         registerAsParallelCapable();
     }
 
+    /** Changes class files before they are defined. */
+    public interface Adapter {
+        boolean concerns(String className);
+
+        byte[] adapt(String className, byte[] classFile);
+    }
+
+    private volatile Adapter adapter;
     private final Map<String, Supplier<byte[]>> generators = new ConcurrentHashMap<>();
     private final Map<String, byte[]> generated = new ConcurrentHashMap<>();
     private final Map<String, String> services = new ConcurrentHashMap<>();
@@ -43,6 +51,13 @@ public final class ApiLoader extends URLClassLoader {
     /** The class is generated on first use. The generator must be a pure function: it may run twice. */
     public void generate(String className, Supplier<byte[]> generator) {
         generators.put(className, generator);
+    }
+
+    /** Adds jars behind the others. The adapter sees all classes that are defined from now on. */
+    public void extend(List<URL> jars, Adapter adapter) {
+        this.adapter = adapter;
+        generated.keySet().removeIf(adapter::concerns);
+        jars.forEach(this::addURL);
     }
 
     public boolean generates(String className) {
@@ -60,17 +75,22 @@ public final class ApiLoader extends URLClassLoader {
             return generatedBytes(className, generator);
         }
         try (InputStream in = getResourceAsStream(className.replace('.', '/') + ".class")) {
-            return in == null ? null : in.readAllBytes();
+            return in == null ? null : adapted(className, in.readAllBytes());
         } catch (IOException e) {
             throw new UncheckedIOException("reading class " + className, e);
         }
+    }
+
+    private byte[] adapted(String className, byte[] classFile) {
+        Adapter current = adapter;
+        return current == null || !current.concerns(className) ? classFile : current.adapt(className, classFile);
     }
 
     // No lock here: a generator may ask for other generated classes, and class loading holds locks of its own.
     private byte[] generatedBytes(String className, Supplier<byte[]> generator) {
         byte[] bytes = generated.get(className);
         if (bytes == null) {
-            byte[] fresh = generator.get();
+            byte[] fresh = adapted(className, generator.get());
             byte[] earlier = generated.putIfAbsent(className, fresh);
             bytes = earlier == null ? fresh : earlier;
         }
@@ -83,10 +103,14 @@ public final class ApiLoader extends URLClassLoader {
             return ApiLoader.class.getClassLoader().loadClass(name);
         }
         Supplier<byte[]> generator = generators.get(name);
-        if (generator == null) {
+        Adapter current = adapter;
+        if (generator == null && (current == null || !current.concerns(name))) {
             return super.findClass(name);
         }
-        byte[] bytes = generatedBytes(name, generator);
+        byte[] bytes = classFile(name);
+        if (bytes == null) {
+            throw new ClassNotFoundException(name);
+        }
         return defineClass(name, bytes, 0, bytes.length, generatedDomain);
     }
 

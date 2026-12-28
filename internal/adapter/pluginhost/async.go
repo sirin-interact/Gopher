@@ -14,31 +14,17 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 )
 
-const (
-	maxBacklog = 64 << 20
-	// backlogEvery is the number of records after which the pump looks at the backlog even if plugin threads never stop sending.
-	backlogEvery = 256
-)
-
 // async is the channel for every thread of the host except the server thread.
-// The pump goroutine is its only reader. Anybody may write; nobody ever blocks on it.
 type async struct {
-	s    *session
+	channel
 	core plugapi.Core
-	in   *ring.Consumer
 
-	args    msg.Reader
-	res     msg.Writer
-	release func()
-	parts   message
+	args msg.Reader
+	res  msg.Writer
 
 	requests sync.Pool
 
-	mu      sync.Mutex // guards the fields below
-	out     *ring.Producer
-	backlog []ring.Record // fragments that did not fit
-	bytes   int
-	dead    error
+	// guarded by the mutex of the channel
 	last    uint32
 	waiting map[uint32]*answer
 }
@@ -51,11 +37,9 @@ type answer struct {
 }
 
 func newAsync(s *session, core plugapi.Core) *async {
-	a := &async{s: s, core: core, waiting: map[uint32]*answer{}}
-	a.out, _ = s.region.Down(ring.AsyncChannel)
-	_, a.in = s.region.Up(ring.AsyncChannel)
+	a := &async{core: core, waiting: map[uint32]*answer{}}
+	a.open(s, ring.AsyncChannel, s.doors[ring.AsyncChannel])
 	a.args.Table, a.res.Table = s.table, s.table
-	a.release = a.free
 	a.requests.New = func() any {
 		r := &request{a: a}
 		r.args.Table, r.res.Table = s.table, s.table
@@ -63,56 +47,6 @@ func newAsync(s *session, core plugapi.Core) *async {
 		return r
 	}
 	return a
-}
-
-func (a *async) free() {
-	if a.in.Release() {
-		a.s.ring(ring.AsyncChannel)
-	}
-}
-
-func (a *async) pump() {
-	var buf [64]byte
-	for n := 1; ; n++ {
-		rec, ok, err := a.in.Next()
-		if err != nil {
-			a.s.lose(violation("%w", err))
-			return
-		}
-		if ok {
-			if n%backlogEvery == 0 {
-				a.retryBacklog()
-			}
-			if err := a.receive(rec); err != nil {
-				return
-			}
-			continue
-		}
-		a.retryBacklog()
-		a.in.Arm()
-		if !a.in.Readable() {
-			if _, err := a.s.doors[ring.AsyncChannel].Read(buf[:]); err != nil {
-				a.s.lose(hungUp(err))
-				return
-			}
-		}
-		a.in.Disarm()
-	}
-}
-
-func (a *async) receive(rec ring.Record) error {
-	if a.parts.whole(rec) {
-		return a.handle(rec, a.release)
-	}
-	done, err := a.parts.add(rec)
-	a.free()
-	if err != nil {
-		return a.s.lose(violation("%w", err))
-	}
-	if !done {
-		return nil
-	}
-	return a.handle(ring.Record{Header: a.parts.head, Payload: a.parts.body}, nil)
 }
 
 func (a *async) handle(rec ring.Record, release func()) error {
@@ -221,100 +155,11 @@ func (r *request) finish(err error) {
 	r.recycle()
 }
 
-// send never blocks. What does not fit into the ring waits in the backlog.
-func (a *async) send(h ring.Header, body []byte) {
-	a.mu.Lock()
-	if a.dead != nil {
-		a.mu.Unlock()
-		return
-	}
-	var err error
-	for err == nil {
-		part := body[:min(len(body), ring.Fragment)]
-		body = body[len(part):]
-		h.Flags = 0
-		if len(body) > 0 {
-			h.Flags = ring.More
-		}
-		err = a.put(h, part)
-		if len(body) == 0 {
-			break
-		}
-	}
-	a.push(err)
-}
-
-// put adds one record to the ring or, to keep the order, to the backlog. Called with mu held.
-func (a *async) put(h ring.Header, part []byte) error {
-	if len(a.backlog) == 0 {
-		dst, ok, err := a.out.Reserve(h, len(part))
-		if err != nil {
-			return err
-		}
-		if ok {
-			copy(dst, part)
-			return nil
-		}
-	}
-	if a.bytes += len(part) + ring.HeaderSize; a.bytes > maxBacklog {
-		return fmt.Errorf("more than %d bytes are waiting", maxBacklog)
-	}
-	a.backlog = append(a.backlog, ring.Record{Header: h, Payload: append([]byte{}, part...)})
-	return nil
-}
-
-// push publishes the ring and refills it from the backlog. Called with mu held, which it releases.
-func (a *async) push(err error) {
-	ringBell := false
-	for err == nil {
-		for len(a.backlog) > 0 {
-			f := a.backlog[0]
-			dst, ok, reserveErr := a.out.Reserve(f.Header, len(f.Payload))
-			if err = reserveErr; !ok {
-				break
-			}
-			copy(dst, f.Payload)
-			a.bytes -= len(f.Payload) + ring.HeaderSize
-			a.backlog[0] = ring.Record{}
-			if a.backlog = a.backlog[1:]; len(a.backlog) == 0 {
-				a.backlog = nil
-			}
-		}
-		ringBell = a.out.Publish() || ringBell
-		if len(a.backlog) == 0 {
-			break
-		}
-		// The pump goroutine wakes up and comes back here as soon as the host has made room.
-		a.out.Arm()
-		if !a.out.Room(len(a.backlog[0].Payload)) {
-			break
-		}
-	}
-	a.mu.Unlock()
-	if err != nil {
-		a.s.lose(violation("%w", err))
-	} else if ringBell {
-		a.s.ring(ring.AsyncChannel)
-	}
-}
-
-func (a *async) retryBacklog() {
-	a.mu.Lock()
-	if len(a.backlog) == 0 || a.dead != nil {
-		a.mu.Unlock()
-		return
-	}
-	a.push(nil)
-}
-
 // abort fails everybody who waits for an answer. The ring is not touched afterwards.
 func (a *async) abort(err error) {
+	a.channel.abort(err)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.dead != nil {
-		return
-	}
-	a.dead, a.backlog = err, nil
 	for id, w := range a.waiting {
 		delete(a.waiting, id)
 		w.err = err

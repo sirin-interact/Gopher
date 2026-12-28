@@ -70,6 +70,10 @@ func (l *link) collect() *buf.Frame {
 	if l.tick != nil {
 		l.usual = len(l.tick.B)
 	}
+	return l.gather()
+}
+
+func (l *link) gather() *buf.Frame {
 	l.ready = joined(joined(l.ready, l.side), l.tick)
 	l.side, l.tick = nil, nil
 	return l.claim()
@@ -115,6 +119,15 @@ func (l *link) write(f *buf.Frame) {
 
 // send hands an encrypted frame to the system without waiting. What does not fit is left to a goroutine.
 func (l *link) send(f *buf.Frame) *buf.Frame {
+	if l.tunnel != nil {
+		err := l.tunnel.Queue(f.B)
+		f.Release()
+		if err != nil {
+			l.fail(fmt.Errorf("network: %w", err))
+			return nil
+		}
+		return l.settle()
+	}
 	l.output = f.B
 	err := l.raw.Write(l.attempt)
 	if err == nil {
