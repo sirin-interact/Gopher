@@ -90,6 +90,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04-arm, macos-latest]
     runs-on: ${{ matrix.os }}
+    # macOS is built but not supported yet.
     continue-on-error: ${{ matrix.os == 'macos-latest' }}
     timeout-minutes: 60
     steps:
