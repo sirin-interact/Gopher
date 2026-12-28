@@ -97,6 +97,12 @@ func (p *parser) condition(n datafile.Node) condition {
 		return func(x *Context) bool { e := pick(x); return e != nil && test(e) }
 	case "minecraft:damage_source_properties":
 		return p.damageSource(n.Field("predicate"))
+	case "minecraft:weather_check":
+		rain, thunder := n.Field("raining"), n.Field("thundering")
+		wet, loud := rain.BoolOr(false), thunder.BoolOr(false)
+		return func(x *Context) bool {
+			return (!rain.Present() || x.Rain == wet) && (!thunder.Present() || x.Thunder == loud)
+		}
 	case "minecraft:location_check":
 		test := p.placeTest(n.Field("predicate"))
 		offset := geom.BlockPos{X: n.Field("offsetX").IntOr(0), Y: n.Field("offsetY").IntOr(0), Z: n.Field("offsetZ").IntOr(0)}
@@ -188,6 +194,9 @@ func (p *parser) damageSource(n datafile.Node) condition {
 		case "source_entity":
 			test := p.entityTest(v)
 			tests = append(tests, func(x *Context) bool { return x.Attacker != nil && test(x.Attacker) })
+		case "is_direct":
+			want := v.BoolOr(true)
+			tests = append(tests, func(x *Context) bool { return (x.Attacker == x.Direct) == want })
 		case "direct_entity":
 			test := p.entityTest(v)
 			tests = append(tests, func(x *Context) bool { return x.Direct != nil && test(x.Direct) })
