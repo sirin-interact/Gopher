@@ -310,11 +310,14 @@ func testSnooping(t *testing.T, version string) {
 		b.Close()
 	}
 	e.says("Nobody is stuck")
-	e.command("stop")
-	e.wantEnd(exitOK)
 	if complaint := regexp.MustCompile(`(?:WARN|ERROR)\]: \[SnoopPlugin\].*`).FindString(e.output()); complaint != "" {
 		t.Error(complaint)
 	}
+	e.command("snoop grumble")
+	e.bob, e.toBob = e.enter("Bob")
+	e.says("Could not pass event PlayerLoginEvent to SnoopPlugin")
+	e.command("stop")
+	e.wantEnd(exitOK)
 }
 
 // TestSnoopingBehindProxies: what proxies tell the server about a player passes the plugins unharmed.

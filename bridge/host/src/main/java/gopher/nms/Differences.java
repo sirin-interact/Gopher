@@ -30,6 +30,9 @@ final class Differences {
     /** Lines in the form of grafts.txt, which are only for older versions. */
     final List<String> grafts = new ArrayList<>();
 
+    /** Where Spigot keeps CraftBukkit, or null when it does not rename anything. */
+    String spigot;
+
     private Differences() {}
 
     static Differences here() {
@@ -50,6 +53,7 @@ final class Differences {
             switch (words[0]) {
                 case "was" -> former.put(words[1], words[2]);
                 case "without" -> missing.add(words[1]);
+                case "spigot" -> spigot = words[1];
                 default -> grafts.add(line);
             }
         }

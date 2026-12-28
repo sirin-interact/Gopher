@@ -7,6 +7,7 @@ import java.io.Reader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Properties;
+import java.util.Set;
 
 /** What is known about plugins that use server internals. */
 public final class InternalsList {
@@ -36,7 +37,29 @@ public final class InternalsList {
         };
     }
 
-    /** The same for a plugin that comes while the server runs. By then it is too late to prepare anything. */
+    /**
+     * Whether a plugin failed because it names official classes like Spigot does. Paper translates that with data that is not
+     * ours to give away. The names are those of internals that the plugin uses and that do not exist here.
+     */
+    public static boolean lacksTranslation(Set<String> unknown, Throwable failure) {
+        return lacksTranslation(Differences.here(), unknown, failure);
+    }
+
+    static boolean lacksTranslation(Differences version, Set<String> unknown, Throwable failure) {
+        String place = version.spigot;
+        if (place == null || unknown.stream().noneMatch(name -> name.startsWith(place))) {
+            return false;
+        }
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            String about = String.valueOf(cause.getMessage()).replace('/', '.');
+            if (cause instanceof LinkageError && unknown.stream().anyMatch(about::contains)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The refusal of a plugin that comes while the server runs. By then it is too late to prepare anything. */
     public String lateRefusal(String plugin) {
         String reason = refusal(plugin);
         return reason != null || !needsInternals(plugin) || Internals.exist() ? reason

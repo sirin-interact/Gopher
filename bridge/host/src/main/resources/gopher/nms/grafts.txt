@@ -262,8 +262,11 @@ static RegistryAccess getMinecraftRegistry() = Handles.registries
 
 class org.bukkit.craftbukkit.util.CraftChatMessage
 static Component[] fromString(java.lang.String) = ChatTexts.lines
+static Component[] fromString(java.lang.String, boolean) = ChatTexts.lines
 static Component fromStringOrNull(java.lang.String) = ChatTexts.orNull
+static Component fromStringOrNull(java.lang.String, boolean) = ChatTexts.orNull
 static Component fromStringOrEmpty(java.lang.String) = ChatTexts.one
+static Component fromStringOrEmpty(java.lang.String, boolean) = ChatTexts.one
 static java.lang.String fromComponent(Component) = ChatTexts.legacy
 static Component fromJSON(java.lang.String) = ChatTexts.fromJson
 static Component fromJSONOrNull(java.lang.String) = ChatTexts.fromJsonOrNull

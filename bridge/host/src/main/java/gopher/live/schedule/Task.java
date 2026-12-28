@@ -1,7 +1,7 @@
 package gopher.live.schedule;
 
-import gopher.live.Live;
 import gopher.plugin.PluginHost;
+import gopher.plugin.PluginLog;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import java.util.function.Consumer;
 import java.util.logging.Level;
@@ -201,12 +201,8 @@ final class Task implements ScheduledTask, Comparable<Task> {
     }
 
     private void report(Throwable failure) {
-        try {
-            plugin.getLogger().log(Level.WARNING, "Task #" + id + " for " + plugin.getPluginMeta().getDisplayName()
-                    + " generated an exception", failure);
-        } catch (Throwable e) {
-            Live.logger().warning("Task #" + id + " failed, and so did its report: " + e);
-        }
+        PluginLog.failure(plugin, Level.WARNING, "Task #" + id + " for " + plugin.getPluginMeta().getDisplayName()
+                + " generated an exception", failure);
     }
 
     /** By the tick in which they are due, then in the order in which they were made. */
