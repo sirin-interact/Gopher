@@ -44,7 +44,10 @@ func (b *Bot) Attack(id int32) error {
 }
 
 // Meet uses what the bot holds on an entity, or gets into it.
-func (b *Bot) Meet(id int32) error {
+func (b *Bot) Meet(id int32) error { return b.MeetAt(id, chest) }
+
+// MeetAt is Meet with a click at a height above the feet of the entity.
+func (b *Bot) MeetAt(id int32, height float64) error {
 	return b.act(func() error {
 		if _, err := b.face(id); err != nil {
 			return err
@@ -55,7 +58,7 @@ func (b *Bot) Meet(id int32) error {
 				w.VarInt(id)
 				w.VarInt(clickAt)
 				w.F32(0)
-				w.F32(chest)
+				w.F32(float32(height))
 				w.F32(0)
 				w.VarInt(mainHand)
 				w.Bool(b.body.sneaking)
@@ -71,7 +74,7 @@ func (b *Bot) Meet(id int32) error {
 		b.send("interact", func(w *wire.Writer) {
 			w.VarInt(id)
 			w.VarInt(mainHand)
-			w.Velocity(0, chest, 0)
+			w.Velocity(0, height, 0)
 			w.Bool(b.body.sneaking)
 		})
 		return nil
