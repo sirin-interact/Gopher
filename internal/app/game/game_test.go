@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -19,6 +20,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 func TestDayOnTheServer(t *testing.T) {
@@ -515,6 +517,53 @@ func TestOlderStateNeverWins(t *testing.T) {
 	if d.saved(rulesData).Has("minecraft:max_minecart_speed") {
 		t.Error("a rule that is not in the game was saved")
 	}
+}
+
+// counted notes what is written to the level store.
+type counted struct {
+	port.LevelStore
+	names []string
+	fail  error
+}
+
+func (c *counted) PutSaved(d *world.Dimension, name key.Key, data *nbt.Compound) error {
+	if c.fail != nil {
+		return c.fail
+	}
+	c.names = append(c.names, strings.ReplaceAll(string(d.Key+" "+name), "minecraft:", ""))
+	return c.LevelStore.PutSaved(d, name, data)
+}
+
+func TestOnlyChangesOfTheLevelAreWritten(t *testing.T) {
+	d := newDisk(testData())
+	r := start(t, d, nil)
+	radius := d.data.ID(ruleRegistry, "minecraft:respawn_radius")
+	r.do(func() {
+		c := &counted{LevelStore: r.levels.LevelStore}
+		r.levels.LevelStore = c
+		save := func() []string {
+			c.names = nil
+			if err := r.levels.Save(nil); (err != nil) != (c.fail != nil) {
+				t.Error(err)
+			}
+			return c.names
+		}
+		save()
+		if got := save(); len(got) != 0 {
+			t.Errorf("nothing changed, but %q was written", got)
+		}
+		r.lands[1].rules[radius]++
+		if got := save(); !slices.Equal(got, []string{"the_nether game_rules", "overworld game_rules"}) {
+			t.Errorf("a rule of the nether changed, and %q was written", got)
+		}
+		r.lands[0].rules[radius]++
+		c.fail = errors.New("no space")
+		save()
+		c.fail = nil
+		if got := save(); len(got) != 2 {
+			t.Errorf("after a failure %q was written", got)
+		}
+	})
 }
 
 func TestUnknownEntitiesStayInTheirFile(t *testing.T) {

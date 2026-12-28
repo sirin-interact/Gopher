@@ -567,7 +567,7 @@ func TestDataOfAPlayerWhoComesBackAtOnce(t *testing.T) {
 
 func TestSaving(t *testing.T) {
 	r := newRig(t, func(o *Options) { o.Settings.Autosave = 10 })
-	r.saves.retryAfter = time.Millisecond
+	r.saves.retryAfter = 100 * time.Millisecond
 	save := func() error {
 		t.Helper()
 		var err error
@@ -591,6 +591,9 @@ func TestSaving(t *testing.T) {
 	r.store.fail.Store(true)
 	if err := save(); err == nil || strings.Count(err.Error(), "disk is full") != 2 {
 		t.Errorf("got %v", err)
+	}
+	if n := r.log.count("disk is full"); n != 1 {
+		t.Errorf("%d lines in the log", n)
 	}
 	r.store.fail.Store(false)
 	r.until("another try", func() bool {
