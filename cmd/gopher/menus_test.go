@@ -23,7 +23,7 @@ var menus = []struct {
 }{
 	{"zmenu", nil, "26.4.1", tryMenu},
 	{"screamingbedwars", nil, "", tryBedWars},
-	{"cratereloaded", []string{"vaultunlocked", "essentialsx"}, "1.21.11", tryCrates},
+	{"cratereloaded", []string{"vaultunlocked", "essentialsx"}, "1.21.11", tryFoodCrate},
 	{"plugmanx", []string{"playerpoints"}, "", tryReloading},
 	{"one-life-one-totem", nil, "", tryTotem},
 	{"keepchunks", nil, "", tryKeptChunks},
@@ -178,7 +178,7 @@ func tryBedWars(e *evening) {
 	e.bob.within(startLimit, "the lobby", func() bool { return e.bob.carries("minecraft:brick") == 0 })
 }
 
-func tryCrates(e *evening) {
+func tryFoodCrate(e *evening) {
 	e.command("crate give to Bob FoodPack 1")
 	e.bob.until("his crate", func() bool { return e.bob.carries("minecraft:minecart") == 1 })
 	slot := slices.IndexFunc(e.bob.Slots()[firstHotbar:], func(s layout.Stack) bool { return s.Count > 0 })
