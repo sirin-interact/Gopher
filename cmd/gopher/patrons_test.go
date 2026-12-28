@@ -240,12 +240,20 @@ func tryRollback(e *insider) {
 		_, err := e.alice.Hear(brief(e.T), func(m client.Message) bool { return strings.Contains(m.Text, "removed x20 diamond") })
 		return err == nil
 	})
-	e.alice.runs("co rollback u:Bob t:1h r:10")
-	e.alice.hears("Rollback completed")
+	repair := func(how, answer string) {
+		e.Helper()
+		e.alice.until(answer, func() bool { // or the database is busy
+			e.alice.runs("co " + how + " u:Bob t:1h r:10")
+			ctx, cancel := context.WithTimeout(e.Context(), 3*time.Second)
+			defer cancel()
+			_, err := e.alice.Hear(ctx, func(m client.Message) bool { return strings.Contains(m.Text, answer) })
+			return err == nil
+		})
+	}
+	repair("rollback", "Rollback completed")
 	e.alice.seesBlock(clay, "minecraft:clay")
 	inside(20)
-	e.alice.runs("co restore u:Bob t:1h r:10")
-	e.alice.hears("Restore completed")
+	repair("restore", "Restore completed")
 	e.alice.seesBlock(clay, "minecraft:air")
 	inside(0)
 }
@@ -315,8 +323,10 @@ func trySpawners(e *insider) {
 	place(spawnerAt, geom.West, 2)
 	place(spawnerAt, geom.West, 1)
 	e.takes(e.alice, "minecraft:diamond_pickaxe[enchantments={silk_touch:1}]")
-	_ = e.alice.Dig(soon(e.T), spawnerAt, geom.West) // the other spawners stay
-	e.alice.until("a spawner of the stack", func() bool { return e.alice.carries(spawner) == 2 })
+	slowly, done := context.WithTimeout(e.Context(), time.Minute) // bots dig as if with bare hands
+	defer done()
+	go func() { _ = e.alice.Dig(slowly, spawnerAt, geom.West) }() // it would wait for the block to go, but the other spawners stay
+	e.alice.within(time.Minute, "a spawner of the stack", func() bool { return e.alice.carries(spawner) == 2 })
 	e.alice.seesBlock(spawnerAt, spawner)
 	e.toAlice.forget()
 	e.alice.must("open", e.alice.Open(soon(e.T), spawnerAt, geom.West))
@@ -387,8 +397,11 @@ func tryCrates(e *insider) {
 	e.command("crates give virtual CrateExample 3 Alice")
 	e.alice.hears("3 Basic Crate Key")
 	e.alice.runs("crates")
-	e.gets(e.toAlice, "container_set_content")
-	const crate = 11
+	const crate, inventorySize = 11, 46
+	e.alice.until("the crates", func() bool {
+		s := e.alice.Slots()
+		return len(s) > inventorySize && s[crate].Count > 0
+	})
 	e.alice.must("open the crate", e.alice.Click(crate, 1, client.Pickup))
 	e.bob.hears("Alice is opening a Basic Crate")
 	e.alice.hears("You have won")
