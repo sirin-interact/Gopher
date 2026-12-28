@@ -332,6 +332,12 @@ func (l *testLog) find(part string) string {
 
 func (l *testLog) has(part string) bool { return l.find(part) != "" }
 
+func (l *testLog) count(part string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return strings.Count(strings.Join(l.lines, "\n"), part)
+}
+
 // players is a store that a test can break or block.
 type players struct {
 	fake.Players

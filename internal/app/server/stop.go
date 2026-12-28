@@ -117,9 +117,9 @@ func (s *Server) save(parts ...func(done func(error))) *writes {
 	return w
 }
 
-// saveAll starts with the small files, because the process may be cut off.
+// saveAll begins with what cannot be replaced, because the process may be cut off. The others go on while the level is written.
 func (s *Server) saveAll() *writes {
-	return s.save(s.game.Players.Save, s.saveLevel, s.game.Worlds.Save)
+	return s.save(s.game.Players.Save, s.game.Worlds.Save, s.saveLevel)
 }
 
 func (s *Server) saveLevel(done func(error)) {
