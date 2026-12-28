@@ -22,7 +22,8 @@ const (
 
 // Brewing is the state of one brewing stand.
 type Brewing struct {
-	Slots *inventory.Inventory
+	Slots    *inventory.Inventory
+	Listener Worker // may be nil
 
 	book         *recipe.Book
 	fuel, full   int32 // uses left and of a fresh fuel
@@ -55,8 +56,17 @@ func (b *Brewing) Tick() Brewed {
 	}
 	if b.fuel <= 0 {
 		if fuel, ok := b.book.BrewingFuel(b.Slots.Get(brewFuel)); ok {
+			have, uses := b.Slots.Get(brewFuel), true
+			if b.Listener != nil {
+				fuel.Uses, uses, ok = b.Listener.Fueling(have, fuel.Uses)
+			}
+			if !ok || b.Slots.Get(brewFuel) != have {
+				return Brewed{Active: true}
+			}
 			b.fuel, b.full, b.speed = fuel.Uses, fuel.Uses, fuel.Speed
-			b.Slots.Take(brewFuel, 1)
+			if uses {
+				b.Slots.Take(brewFuel, 1)
+			}
 		}
 	}
 	reagent, can := b.Slots.Get(brewReagent), b.brewable()
@@ -67,7 +77,7 @@ func (b *Brewing) Tick() Brewed {
 		if !can || reagent.Item != b.reagent {
 			b.left = 0
 		} else if b.left == 0 {
-			out.Done, out.Spill = true, b.finish(reagent)
+			out.Spill, out.Done = b.finish(reagent)
 		}
 	case can && b.fuel > 0:
 		b.fuel--
@@ -94,14 +104,26 @@ func (b *Brewing) brewable() bool {
 	return b.can
 }
 
-func (b *Brewing) finish(reagent item.Stack) (spill item.Stack) {
-	for i := range bottles {
-		if made, ok := b.book.Brew(b.Slots.Get(i), reagent); ok {
-			b.Slots.Set(i, made)
+func (b *Brewing) finish(reagent item.Stack) (spill item.Stack, done bool) {
+	var made [bottles]item.Stack
+	for i := range made {
+		made[i] = b.Slots.Get(i)
+		if x, ok := b.book.Brew(made[i], reagent); ok {
+			made[i] = x
 		}
 	}
+	if b.Listener != nil {
+		list, rev := made, b.Slots.Rev() // of its own, so that made stays off the heap without a listener
+		if !b.Listener.Brewing(list[:], b.fuel) || b.Slots.Rev() != rev {
+			return item.Stack{}, false
+		}
+		made = list
+	}
+	for i, x := range made {
+		b.Slots.Set(i, x)
+	}
 	b.Slots.Take(brewReagent, 1)
-	return b.Slots.Put(brewReagent, remainder(b.book.Items, reagent))
+	return b.Slots.Put(brewReagent, remainder(b.book.Items, reagent)), true
 }
 
 // Bottles tells which of the three places hold a bottle.

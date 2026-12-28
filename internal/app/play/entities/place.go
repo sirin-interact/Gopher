@@ -151,8 +151,17 @@ func (s *Entities) SetVelocity(e *entity.Entity, v geom.Vec3) {
 	if !ok {
 		return
 	}
+	p, ok := e.Logic.(*Player)
+	if ok {
+		if v, ok = s.env.Listener.Hurling(p, v); !ok || !alive(e) {
+			return
+		}
+		if v, ok = limited(v); !ok {
+			return
+		}
+	}
 	edit(e, func(b *entity.Body) { b.Vel = v })
-	if p, ok := e.Logic.(*Player); ok {
+	if p != nil {
 		p.send(&out.EntityVelocity{ID: int32(e.ID), Vel: v})
 	}
 }

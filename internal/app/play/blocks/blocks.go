@@ -131,7 +131,9 @@ type Items interface {
 	// Tool returns how a stack digs.
 	Tool(item.Stack) Tool
 	// Wear returns what is left of a tool that was used, after its enchantments had their say.
-	Wear(s item.Stack, points int32) item.Stack
+	// Wear returns how many of some points an item loses, as far as its enchantments do not prevent it, Worn what is left then.
+	Wear(s item.Stack, points int32) int32
+	Worn(s item.Stack, points int32) item.Stack
 	// Bottled returns a bottle of water, and IsWater recognises one.
 	Bottled() item.Stack
 	IsWater(item.Stack) bool

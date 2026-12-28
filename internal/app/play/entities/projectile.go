@@ -62,10 +62,10 @@ type impact struct {
 // flight is how a kind of projectile flies and what it does when it hits something.
 type flight struct {
 	gravity, drag, wetDrag float64
-	arrow                  bool                                                    // gets stuck, and falls after it moved
-	kept                   bool                                                    // only who threw it can take it back
-	fallback               key.Key                                                 // item when the saved form names none
-	taints                 func(s *Entities, x *Projectile, victim *entity.Entity) // what an arrow does besides its damage; may be nil
+	arrow                  bool                                                        // gets stuck, and falls after it moved
+	kept                   bool                                                        // only who threw it can take it back
+	fallback               key.Key                                                     // item when the saved form names none
+	taints                 func(s *Entities, x *Projectile, victim, by *entity.Entity) // what an arrow does besides its damage; may be nil
 	lands                  func(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity)
 }
 
@@ -453,7 +453,7 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 	}
 	s.aftermath(o, src, x.Weapon)
 	if s.in(r, o) && x.flight.taints != nil {
-		x.flight.taints(s, x, o)
+		x.flight.taints(s, x, o, by)
 	}
 	if !s.in(r, e) {
 		return

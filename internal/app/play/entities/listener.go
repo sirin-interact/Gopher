@@ -12,6 +12,8 @@ import (
 // Listener is told what is about to happen and forbids it by returning false. It may change what it is given by pointer,
 // and the world.
 type Listener interface {
+	Details
+
 	Hurting(e *entity.Entity, h *Hit) bool
 	// Dying is asked after the health ran out. A being that may not die gets its full health back.
 	Dying(e *entity.Entity, d *Death) bool

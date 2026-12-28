@@ -63,6 +63,8 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 	}
 	set := s.Settings()
 	p.body, p.level, p.mode, p.previous = a.Body, a.At.Level, a.Mode, a.Previous
+	s.events.Settling(p, &a.At)
+	p.body, p.level, p.mode, p.previous = a.Body, a.At.Level, a.Mode, a.Previous
 	p.refresh()
 	s.opt.Game.Configure(p.body, p.settings)
 	p.active = s.now

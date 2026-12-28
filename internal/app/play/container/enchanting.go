@@ -20,6 +20,7 @@ type enchanting struct {
 	shelves func() int32
 	costs   [enchantOffers]int32
 	clues   [enchantOffers]enchant.Level
+	told    [enchantOffers]Offer // to the listener
 	rev     uint64
 	ready   bool
 }
@@ -37,7 +38,8 @@ func (e *enchanting) refresh() {
 	if table.Enchantable(x) <= 0 || !table.Holds(x) || len(table.On(x)) > 0 {
 		return
 	}
-	e.costs = table.Offers(enchant.NewSeeded(int64(e.screen.player.EnchantSeed())), e.shelves(), x)
+	shelves := e.shelves()
+	e.costs = table.Offers(enchant.NewSeeded(int64(e.screen.player.EnchantSeed())), shelves, x)
 	for i, cost := range e.costs {
 		if cost <= 0 {
 			continue
@@ -45,6 +47,19 @@ func (e *enchanting) refresh() {
 		if list, r := e.roll(i, x); len(list) > 0 {
 			e.clues[i] = list[r.IntN(len(list))]
 		}
+	}
+	if l := e.screen.listener; l != nil {
+		for i := range e.told {
+			e.told[i] = Offer{e.clues[i], e.costs[i]}
+		}
+		allowed := l.Offering(e.window, x, shelves, e.told[:])
+		for i, o := range e.told {
+			if !allowed || o.Cost <= 0 {
+				o = Offer{Level: enchant.Level{ID: registry.None, Level: -1}}
+			}
+			e.clues[i], e.costs[i] = o.Level, o.Cost
+		}
+		e.window.seen.pending = true
 	}
 }
 
@@ -70,6 +85,15 @@ func (e *enchanting) take(n int32) {
 		return
 	}
 	list, _ := e.roll(int(n), x)
+	if l := e.screen.listener; l != nil {
+		// What a plugin has offered is not what the seed gives.
+		if hint := e.clues[n]; hint.ID != registry.None && !slices.Contains(list, hint) {
+			list = append(slices.DeleteFunc(list, func(o enchant.Level) bool { return o.ID == hint.ID }), hint)
+		}
+		if !l.Enchanting(e.window, x, n, &cost, &list) || e.in.Get(0) != x || !p.Creative() && (e.in.Get(1).Count < price || p.Levels() < cost) {
+			return
+		}
+	}
 	if len(list) == 0 {
 		return
 	}

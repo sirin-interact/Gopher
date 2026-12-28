@@ -37,6 +37,8 @@ type person struct {
 	body     *entities.Player
 	session  *session.Player // nil until the player is in the world
 	screen   *container.Screen
+	told     clientChoice // to plugins
+	toldOnce bool
 	hand     blocks.Player
 	click    click
 	curtain  curtain
@@ -229,7 +231,35 @@ func (g bodies) Own(e *entity.Entity, dst []out.Message) []out.Message {
 }
 
 func (g bodies) Configure(e *entity.Entity, s in.Settings) {
+	g.adjusted(g.personOf(e), &s)
 	g.entities.SetLook(g.personOf(e).body, s.SkinParts, s.LeftHanded)
+}
+
+// adjusted tells plugins which settings somebody has changed since joining.
+func (g *Game) adjusted(p *person, s *in.Settings) {
+	was, known := p.told, p.toldOnce
+	p.told, p.toldOnce = clientChoice{s.Locale, s.LeftHanded}, true
+	if g.api == nil || !known || was == p.told {
+		return
+	}
+	locale, hand := "", uint8(noHand)
+	if was.locale != s.Locale {
+		locale = s.Locale
+	}
+	if was.leftHanded != s.LeftHanded {
+		hand = 0
+		if s.LeftHanded {
+			hand = 1
+		}
+	}
+	g.api.Adjusted(p.body, locale, hand)
+}
+
+const noHand = 255
+
+type clientChoice struct {
+	locale     string
+	leftHanded bool
 }
 
 // handle registers who carries out what clients ask for.
@@ -259,9 +289,15 @@ func (g *Game) handle() {
 		}
 	})
 	on(g, func(p *person, m in.Swing) {
-		if g.swing(p, m.Off); g.api != nil && !m.Off {
-			g.hitAir(p)
+		if g.api != nil {
+			if !m.Off {
+				g.hitAir(p)
+			}
+			if !p.alive() || !g.api.Swinging(p.body, m.Off) {
+				return
+			}
 		}
+		g.swing(p, m.Off)
 	})
 	on(g, g.dig)
 	on(g, g.useOn)
@@ -269,6 +305,7 @@ func (g *Game) handle() {
 	on(g, func(p *person, m in.SignText) { g.blocks.Write(p.hand, &m) })
 	if g.api != nil {
 		session.Handle(g.sessions, func(s *session.Player, m in.ClickAction) { g.api.Clicked(g.personOf(s.Body()).body, m) })
+		session.Handle(g.sessions, func(s *session.Player, m in.ResourcePack) { g.api.Unpacked(g.personOf(s.Body()).body, m) })
 		session.Handle(g.sessions, func(s *session.Player, m in.Payload) { g.api.Received(g.personOf(s.Body()).body, m) })
 	}
 	session.Handle(g.sessions, func(s *session.Player, _ in.WantStats) { g.showStatistics(g.personOf(s.Body())) })

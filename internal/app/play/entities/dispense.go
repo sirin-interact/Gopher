@@ -37,7 +37,7 @@ func (s *Entities) Dispense(kind string, d Dispenser) (left item.Stack, ok bool)
 		return used, s.dispenseArmor(d, front)
 	case "shear":
 		for _, e := range s.beingsIn(d.Level, front) {
-			if s.Shear(e, d.Item) {
+			if s.Shear(e, &Shears{At: d.At, Tool: d.Item}) {
 				left, _ = s.wornDown(d.Item, 1)
 				return left, true
 			}

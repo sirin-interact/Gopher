@@ -142,7 +142,7 @@ func (p *Player) step(m in.Move) {
 			return
 		}
 	}
-	if !p.announce(&to) {
+	if from.OnGround && !to.OnGround && to.Pos.Y > from.Pos.Y && !p.jump(&to) || !p.announce(&to) {
 		return
 	}
 	if to.Rot != from.Rot {
@@ -215,6 +215,19 @@ func (p *Player) allowed(from *entity.Body, to geom.Vec3) bool {
 		return false
 	}
 	return !s.Blocked
+}
+
+func (p *Player) jump(to *entity.Body) bool {
+	before := p.walk.last
+	p.walk.asked = Place{Level: p.level, Pos: to.Pos, Rot: to.Rot}
+	back, ok := p.s.events.Jumping(p, &p.walk.asked)
+	if p.gone || p.walk.last != before {
+		return false // a plugin has teleported the player meanwhile
+	}
+	if !ok {
+		p.Teleport(back, "PLUGIN")
+	}
+	return ok
 }
 
 // announce asks plugins about a move that is long enough. They may stop it or send the player elsewhere.
@@ -313,6 +326,7 @@ func (w *walk) end(p *Player) {
 	now := p.s.now
 	if !w.loaded && now-w.since >= patience {
 		w.loaded = true
+		p.s.events.Shown(p, true)
 	}
 	if w.pending != 0 && now-w.sentAt > resendAfter {
 		// with a new number, the answers of a client with a long delay would always come too late

@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/item/itemtest"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -468,3 +469,9 @@ func TestPackMenus(t *testing.T) {
 		}
 	})
 }
+
+func (j *judge) Making(*Window, *item.Stack, bool) {}
+
+func (j *judge) Offering(*Window, item.Stack, int32, []Offer) bool { return true }
+
+func (j *judge) Enchanting(*Window, item.Stack, int32, *int32, *[]enchant.Level) bool { return true }
