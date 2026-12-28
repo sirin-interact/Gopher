@@ -219,6 +219,8 @@ func tryScript(e *insider) {
 	e.alice.collects("minecraft:gold_ingot", 3)
 }
 
+const clickPause = 400 * time.Millisecond // some plugins do not like it faster
+
 func tryRollback(e *insider) {
 	e.settle("setblock 1 -60 1 clay", "setblock 2 -60 0 chest{Items:[{Slot:0b,id:\"minecraft:diamond\",count:20}]}")
 	clay, chest := geom.BlockPos{X: 1, Y: -60, Z: 1}, geom.BlockPos{X: 2, Y: -60}
@@ -235,25 +237,26 @@ func tryRollback(e *insider) {
 		e.alice.until("what is in the chest", func() bool { return e.alice.carries("minecraft:diamond") == want })
 		e.alice.must("close the chest", e.alice.CloseWindow())
 	}
-	e.alice.until("the log", func() bool { // it is written every few seconds
-		e.alice.runs("co lookup u:Bob t:1h a:-container")
-		_, err := e.alice.Hear(brief(e.T), func(m client.Message) bool { return strings.Contains(m.Text, "removed x20 diamond") })
-		return err == nil
-	})
-	repair := func(how, answer string) {
+	// It writes its log every few seconds, and refuses to look into it meanwhile.
+	insists := func(command, answer string) {
 		e.Helper()
-		e.alice.until(answer, func() bool { // or the database is busy
-			e.alice.runs("co " + how + " u:Bob t:1h r:10")
-			ctx, cancel := context.WithTimeout(e.Context(), 3*time.Second)
+		e.alice.until(answer, func() bool {
+			time.Sleep(clickPause)
+			e.alice.runs(command)
+			ctx, cancel := context.WithTimeout(e.Context(), patience/3)
 			defer cancel()
-			_, err := e.alice.Hear(ctx, func(m client.Message) bool { return strings.Contains(m.Text, answer) })
-			return err == nil
+			m, err := e.alice.Hear(ctx, func(m client.Message) bool {
+				return strings.Contains(m.Text, answer) || strings.Contains(m.Text, "Database busy") || strings.Contains(m.Text, "No results found")
+			})
+			return err == nil && strings.Contains(m.Text, answer)
 		})
 	}
-	repair("rollback", "Rollback completed")
+	insists("co lookup u:Bob t:1h a:-container", "removed x20 diamond")
+	insists("co rollback u:Bob t:1h r:10", "Rollback completed")
 	e.alice.seesBlock(clay, "minecraft:clay")
 	inside(20)
-	repair("restore", "Restore completed")
+	time.Sleep(4 * time.Second) // what the rollback did is written later, too
+	insists("co restore u:Bob t:1h r:10", "Restore completed")
 	e.alice.seesBlock(clay, "minecraft:air")
 	inside(0)
 }
@@ -302,8 +305,6 @@ func (b bot) taps(p geom.BlockPos, face geom.Face) {
 }
 
 var spawnerAt = geom.BlockPos{X: 1, Y: -60}
-
-const clickPause = 400 * time.Millisecond // the plugin ignores faster clicks
 
 func trySpawners(e *insider) {
 	e.settle()
