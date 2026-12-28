@@ -203,12 +203,15 @@ func (b *Blocks) Tree(l *tick.Level, at geom.BlockPos, species int, r *rand.Rand
 	return nil, false
 }
 
-// EditSign lets a player write on a sign. It is false when there is none.
+// EditSign lets a player write on a sign unless a listener refuses. It is false when there is none.
 func (b *Blocks) EditSign(p Player, at geom.BlockPos, front bool) bool {
 	l := b.of(p.Level())
 	d := l.signAt(at)
 	if d == nil {
 		return false
+	}
+	if !l.b.env.Listener.Signing(p, l.place(at, l.get(at)), front, signByPlugin) || l.signAt(at) != d {
+		return true
 	}
 	d.writer = p.Body().ID
 	p.Open(l.place(at, l.get(at)), Window{Kind: SignText, Front: front})

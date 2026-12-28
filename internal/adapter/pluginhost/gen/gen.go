@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x8e3d9f05456e9001
+const Schema uint64 = 0x91030e46550c24d2
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -105,6 +105,29 @@ func readKickCause(args *msg.Reader) plugapi.KickCause    { return plugapi.KickC
 
 func writeToggle(res *msg.Writer, v plugapi.Toggle) { res.U8(uint8(v)) }
 func readToggle(args *msg.Reader) plugapi.Toggle    { return plugapi.Toggle(args.Enum(3)) }
+
+func writeLearning(res *msg.Writer, v plugapi.Learning) { res.U8(uint8(v)) }
+func readLearning(args *msg.Reader) plugapi.Learning    { return plugapi.Learning(args.Enum(3)) }
+
+func writeHusbandry(res *msg.Writer, v plugapi.Husbandry) { res.U8(uint8(v)) }
+func readHusbandry(args *msg.Reader) plugapi.Husbandry    { return plugapi.Husbandry(args.Enum(4)) }
+
+func writeCooking(res *msg.Writer, v plugapi.Cooking) { res.U8(uint8(v)) }
+func readCooking(args *msg.Reader) plugapi.Cooking    { return plugapi.Cooking(args.Enum(3)) }
+
+func writeEffected(res *msg.Writer, v plugapi.Effected) { res.U8(uint8(v)) }
+func readEffected(args *msg.Reader) plugapi.Effected    { return plugapi.Effected(args.Enum(4)) }
+
+func writePackStatus(res *msg.Writer, v plugapi.PackStatus) { res.U8(uint8(v)) }
+func readPackStatus(args *msg.Reader) plugapi.PackStatus    { return plugapi.PackStatus(args.Enum(8)) }
+
+func writePortalReason(res *msg.Writer, v plugapi.PortalReason) { res.U8(uint8(v)) }
+func readPortalReason(args *msg.Reader) plugapi.PortalReason {
+	return plugapi.PortalReason(args.Enum(3))
+}
+
+func writeCauldron(res *msg.Writer, v plugapi.Cauldron) { res.U8(uint8(v)) }
+func readCauldron(args *msg.Reader) plugapi.Cauldron    { return plugapi.Cauldron(args.Enum(11)) }
 
 func writeLoc(res *msg.Writer, v plugapi.Loc) {
 	res.I32(v.W)
@@ -529,6 +552,34 @@ func writeTrading(res *msg.Writer, v plugapi.Trading) {
 func readTrading(args *msg.Reader) (v plugapi.Trading) {
 	v.ID = args.I32()
 	v.Chosen = args.I32()
+	return v
+}
+
+func writeEffectState(res *msg.Writer, v plugapi.EffectState) {
+	res.I32(v.Type)
+	res.I32(v.Ticks)
+	res.I32(v.Amp)
+	res.U8(v.Flags)
+}
+
+func readEffectState(args *msg.Reader) (v plugapi.EffectState) {
+	v.Type = args.I32()
+	v.Ticks = args.I32()
+	v.Amp = args.I32()
+	v.Flags = args.U8()
+	return v
+}
+
+func writeEnchantOffer(res *msg.Writer, v plugapi.EnchantOffer) {
+	res.I32(v.Enchant)
+	res.I32(v.Level)
+	res.I32(v.Cost)
+}
+
+func readEnchantOffer(args *msg.Reader) (v plugapi.EnchantOffer) {
+	v.Enchant = args.I32()
+	v.Level = args.I32()
+	v.Cost = args.I32()
 	return v
 }
 
@@ -3207,7 +3258,7 @@ func (c Client) Generator(key string, name string, wanted string) (*string, erro
 	return ret, c.T.End(args)
 }
 
-var events = [141]Event{
+var events = [190]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
 	3:   {Name: "PlayerInteract", Async: false, write: eventPlayerInteract, read: answerPlayerInteract},
@@ -3296,6 +3347,36 @@ var events = [141]Event{
 	112: {Name: "WorldSave", Async: false, write: eventWorldSave, read: answerWorldSave},
 	113: {Name: "ChunkGenerate", Async: true, write: eventChunkGenerate, read: answerChunkGenerate},
 	140: {Name: "EntityResurrect", Async: false, write: eventEntityResurrect, read: answerEntityResurrect},
+	160: {Name: "PlayerSettings", Async: false, write: eventPlayerSettings, read: answerPlayerSettings},
+	161: {Name: "PlayerChunk", Async: false, write: eventPlayerChunk, read: answerPlayerChunk},
+	162: {Name: "Shatter", Async: false, write: eventShatter, read: answerShatter},
+	163: {Name: "EntityShear", Async: false, write: eventEntityShear, read: answerEntityShear},
+	164: {Name: "Animal", Async: false, write: eventAnimal, read: answerAnimal},
+	165: {Name: "EntityTransform", Async: false, write: eventEntityTransform, read: answerEntityTransform},
+	166: {Name: "VehicleDestroy", Async: false, write: eventVehicleDestroy, read: answerVehicleDestroy},
+	167: {Name: "EntityPlace", Async: false, write: eventEntityPlace, read: answerEntityPlace},
+	168: {Name: "ItemWear", Async: false, write: eventItemWear, read: answerItemWear},
+	169: {Name: "PlayerExperience", Async: false, write: eventPlayerExperience, read: answerPlayerExperience},
+	170: {Name: "EntityEffect", Async: false, write: eventEntityEffect, read: answerEntityEffect},
+	171: {Name: "Cloud", Async: false, write: eventCloud, read: answerCloud},
+	172: {Name: "Weather", Async: false, write: eventWeather, read: answerWeather},
+	173: {Name: "PrepareResult", Async: false, write: eventPrepareResult, read: answerPrepareResult},
+	174: {Name: "Enchant", Async: false, write: eventEnchant, read: answerEnchant},
+	175: {Name: "PlayerSwing", Async: false, write: eventPlayerSwing, read: answerPlayerSwing},
+	176: {Name: "ItemFate", Async: false, write: eventItemFate, read: answerItemFate},
+	177: {Name: "EntityPose", Async: false, write: eventEntityPose, read: answerEntityPose},
+	178: {Name: "PlayerOpenSign", Async: false, write: eventPlayerOpenSign, read: answerPlayerOpenSign},
+	179: {Name: "Cook", Async: false, write: eventCook, read: answerCook},
+	180: {Name: "Brew", Async: false, write: eventBrew, read: answerBrew},
+	181: {Name: "PortalCreate", Async: false, write: eventPortalCreate, read: answerPortalCreate},
+	182: {Name: "ClientState", Async: false, write: eventClientState, read: answerClientState},
+	183: {Name: "PlayerBedLeave", Async: false, write: eventPlayerBedLeave, read: answerPlayerBedLeave},
+	184: {Name: "CauldronLevel", Async: false, write: eventCauldronLevel, read: answerCauldronLevel},
+	185: {Name: "EntityPush", Async: false, write: eventEntityPush, read: answerEntityPush},
+	186: {Name: "PlayerJump", Async: false, write: eventPlayerJump, read: answerPlayerJump},
+	187: {Name: "GearChange", Async: false, write: eventGearChange, read: answerGearChange},
+	188: {Name: "PlayerSpawnPlace", Async: false, write: eventPlayerSpawnPlace, read: answerPlayerSpawnPlace},
+	189: {Name: "PlayerVelocity", Async: false, write: eventPlayerVelocity, read: answerPlayerVelocity},
 }
 
 func eventPlayerJoin(res *msg.Writer, ev event.Event) bool {
@@ -3956,6 +4037,7 @@ func eventEntityPickupItem(res *msg.Writer, ev event.Event) bool {
 	res.I32(e.ID)
 	res.I32(e.It)
 	res.I32(e.Left)
+	res.I32(e.Arrow)
 	return true
 }
 
@@ -5225,6 +5307,7 @@ func eventEntityPortal(res *msg.Writer, ev event.Event) bool {
 	writeLoc(res, e.From)
 	writeLoc(res, e.To)
 	res.I32(e.Search)
+	res.Bool(e.Through)
 	return true
 }
 
@@ -5416,4 +5499,730 @@ func eventEntityResurrect(res *msg.Writer, ev event.Event) bool {
 func answerEntityResurrect(args *msg.Reader, ev event.Event) error {
 	ev.(*event.EntityResurrect).Cancelled = args.Mask(0x80000000) != 0
 	return args.End()
+}
+
+func eventPlayerSettings(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.PlayerSettings)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.Str(e.Locale)
+	res.U8(e.Hand)
+	return true
+}
+
+func answerPlayerSettings(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
+}
+
+func eventPlayerChunk(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.PlayerChunk)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.W)
+	res.I32(e.X)
+	res.I32(e.Z)
+	res.Bool(e.On)
+	return true
+}
+
+func answerPlayerChunk(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
+}
+
+func eventShatter(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.Shatter)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.ID)
+	res.I32(e.Hit)
+	res.I32(e.N)
+	res.Bool(e.On)
+	res.I32(e.Kind_)
+	return true
+}
+
+func answerShatter(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x7)
+	e := ev.(*event.Shatter)
+	next := *e
+	if changed&0x1 != 0 {
+		next.N = args.I32()
+	}
+	if changed&0x2 != 0 {
+		next.On = args.Bool()
+	}
+	if changed&0x4 != 0 {
+		next.Kind_ = args.I32()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	return err
+}
+
+func eventEntityShear(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.EntityShear)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.ID)
+	res.Pos(e.Block)
+	res.Item(e.Tool)
+	res.U8(e.Hand)
+	writeList(res, e.Drops, (*msg.Writer).Item)
+	return true
+}
+
+func answerEntityShear(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.EntityShear)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Drops = readList(args, 12, (*msg.Reader).Item)
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventAnimal(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.Animal)
+	if !ok {
+		return false
+	}
+	res.U8(e.What)
+	res.I32(e.ID)
+	res.I32(e.By)
+	res.I32(e.Mother)
+	res.I32(e.Father)
+	res.Item(e.It)
+	res.I32(e.N)
+	return true
+}
+
+func answerAnimal(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.Animal)
+	next := *e
+	if changed&0x1 != 0 {
+		next.N = args.I32()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventEntityTransform(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.EntityTransform)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	writeList(res, e.Into, (*msg.Writer).I32)
+	res.Str(e.Reason)
+	res.I32(e.N)
+	return true
+}
+
+func answerEntityTransform(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.EntityTransform)
+	next := *e
+	if changed&0x1 != 0 {
+		next.N = args.I32()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventVehicleDestroy(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.VehicleDestroy)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.By)
+	return true
+}
+
+func answerVehicleDestroy(args *msg.Reader, ev event.Event) error {
+	ev.(*event.VehicleDestroy).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventEntityPlace(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.EntityPlace)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.ID)
+	res.Pos(e.Block)
+	res.U8(e.Face)
+	res.U8(e.Hand)
+	return true
+}
+
+func answerEntityPlace(args *msg.Reader, ev event.Event) error {
+	ev.(*event.EntityPlace).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventItemWear(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.ItemWear)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.Item(e.It)
+	res.U8(e.Slot)
+	res.I32(e.Orb)
+	res.I32(e.Usual)
+	res.I32(e.Points)
+	return true
+}
+
+func answerItemWear(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.ItemWear)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Points = args.I32()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventPlayerExperience(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.PlayerExperience)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.U8(e.What)
+	res.I32(e.Orb)
+	res.I32(e.Was)
+	res.I32(e.N)
+	return true
+}
+
+func answerPlayerExperience(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.PlayerExperience)
+	next := *e
+	if changed&0x1 != 0 {
+		next.N = args.I32()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventEntityEffect(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.EntityEffect)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	writeOpt(res, e.Was, writeEffectState)
+	writeOpt(res, e.Now, writeEffectState)
+	res.U8(e.How)
+	res.Str(e.Cause)
+	res.I32(e.By)
+	res.Bool(e.Replace)
+	return true
+}
+
+func answerEntityEffect(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.EntityEffect)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Replace = args.Bool()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventCloud(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.Cloud)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.Potion)
+	res.I32(e.Hit)
+	writeList(res, e.Near, (*msg.Writer).I32)
+	return true
+}
+
+func answerCloud(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.Cloud)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Near = readList(args, 4, (*msg.Reader).I32)
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventWeather(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.Weather)
+	if !ok {
+		return false
+	}
+	res.I32(e.W)
+	res.Bool(e.Thunder)
+	res.Bool(e.On)
+	res.Str(e.Cause)
+	return true
+}
+
+func answerWeather(args *msg.Reader, ev event.Event) error {
+	ev.(*event.Weather).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventPrepareResult(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.PrepareResult)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.View)
+	res.Item(e.Result)
+	res.Bool(e.Repair)
+	return true
+}
+
+func answerPrepareResult(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x1)
+	e := ev.(*event.PrepareResult)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Result = args.Item()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	return err
+}
+
+func eventEnchant(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.Enchant)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.View)
+	res.Pos(e.Block)
+	res.Item(e.It)
+	res.I8(e.Button)
+	res.I32(e.Bonus)
+	res.I32(e.Cost)
+	writeList(res, e.Offers, writeEnchantOffer)
+	return true
+}
+
+func answerEnchant(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000003)
+	e := ev.(*event.Enchant)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Cost = args.I32()
+	}
+	if changed&0x2 != 0 {
+		next.Offers = readList(args, 12, readEnchantOffer)
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventPlayerSwing(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.PlayerSwing)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.U8(e.Hand)
+	return true
+}
+
+func answerPlayerSwing(args *msg.Reader, ev event.Event) error {
+	ev.(*event.PlayerSwing).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventItemFate(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.ItemFate)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.Into)
+	return true
+}
+
+func answerItemFate(args *msg.Reader, ev event.Event) error {
+	ev.(*event.ItemFate).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventEntityPose(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.EntityPose)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.Bool(e.Swims)
+	res.Bool(e.On)
+	return true
+}
+
+func answerEntityPose(args *msg.Reader, ev event.Event) error {
+	ev.(*event.EntityPose).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventPlayerOpenSign(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.PlayerOpenSign)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.Pos(e.Block)
+	res.Bool(e.Front)
+	res.Str(e.Cause)
+	return true
+}
+
+func answerPlayerOpenSign(args *msg.Reader, ev event.Event) error {
+	ev.(*event.PlayerOpenSign).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventCook(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.Cook)
+	if !ok {
+		return false
+	}
+	res.I32(e.W)
+	res.Pos(e.Block)
+	res.U8(e.What)
+	res.Item(e.It)
+	res.Str(e.Recipe)
+	res.Item(e.Made)
+	res.I32(e.Ticks)
+	res.Bool(e.Lit)
+	res.Bool(e.Uses)
+	return true
+}
+
+func answerCook(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x8000000f)
+	e := ev.(*event.Cook)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Made = args.Item()
+	}
+	if changed&0x2 != 0 {
+		next.Ticks = args.I32()
+	}
+	if changed&0x4 != 0 {
+		next.Lit = args.Bool()
+	}
+	if changed&0x8 != 0 {
+		next.Uses = args.Bool()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventBrew(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.Brew)
+	if !ok {
+		return false
+	}
+	res.I32(e.W)
+	res.Pos(e.Block)
+	res.Bool(e.Fuel)
+	res.Item(e.It)
+	writeList(res, e.Made, (*msg.Writer).Item)
+	res.I32(e.Power)
+	res.Bool(e.Uses)
+	return true
+}
+
+func answerBrew(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000007)
+	e := ev.(*event.Brew)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Made = readList(args, 12, (*msg.Reader).Item)
+	}
+	if changed&0x2 != 0 {
+		next.Power = args.I32()
+	}
+	if changed&0x4 != 0 {
+		next.Uses = args.Bool()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventPortalCreate(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.PortalCreate)
+	if !ok {
+		return false
+	}
+	res.I32(e.W)
+	res.I32(e.By)
+	res.U8(e.Reason)
+	writeList(res, e.Blocks, writeBlockSet)
+	return true
+}
+
+func answerPortalCreate(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.PortalCreate)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Blocks = readList(args, 16, readBlockSet)
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventClientState(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.ClientState)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.Bool(e.Loaded)
+	res.Bool(e.Late)
+	res.UUID(e.Pack)
+	res.U8(e.Status)
+	return true
+}
+
+func answerClientState(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
+}
+
+func eventPlayerBedLeave(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.PlayerBedLeave)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.Pos(e.Bed)
+	return true
+}
+
+func answerPlayerBedLeave(args *msg.Reader, ev event.Event) error {
+	ev.(*event.PlayerBedLeave).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventCauldronLevel(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.CauldronLevel)
+	if !ok {
+		return false
+	}
+	res.I32(e.W)
+	res.Pos(e.Block)
+	res.I32(e.By)
+	res.U8(e.Reason)
+	res.State(e.To)
+	return true
+}
+
+func answerCauldronLevel(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.CauldronLevel)
+	next := *e
+	if changed&0x1 != 0 {
+		next.To = args.State()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventEntityPush(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.EntityPush)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.By)
+	res.Str(e.Cause)
+	res.F64(e.Strength)
+	res.Vec(e.Push)
+	return true
+}
+
+func answerEntityPush(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.EntityPush)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Push = args.Vec()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventPlayerJump(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.PlayerJump)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	writeLoc(res, e.From)
+	writeLoc(res, e.To)
+	return true
+}
+
+func answerPlayerJump(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.PlayerJump)
+	next := *e
+	if changed&0x1 != 0 {
+		next.From = readLoc(args)
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventGearChange(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.GearChange)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	writeList(res, e.Slots, (*msg.Writer).U8)
+	writeList(res, e.Was, (*msg.Writer).Item)
+	writeList(res, e.Now, (*msg.Writer).Item)
+	return true
+}
+
+func answerGearChange(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
+}
+
+func eventPlayerSpawnPlace(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.PlayerSpawnPlace)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	writeLoc(res, e.At)
+	return true
+}
+
+func answerPlayerSpawnPlace(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x1)
+	e := ev.(*event.PlayerSpawnPlace)
+	next := *e
+	if changed&0x1 != 0 {
+		next.At = readLoc(args)
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	return err
+}
+
+func eventPlayerVelocity(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.PlayerVelocity)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.Vec(e.V)
+	return true
+}
+
+func answerPlayerVelocity(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.PlayerVelocity)
+	next := *e
+	if changed&0x1 != 0 {
+		next.V = args.Vec()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
 }

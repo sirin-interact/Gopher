@@ -12,10 +12,12 @@ import (
 type ailments struct{ *Game }
 
 func (a ailments) Add(e *entity.Entity, x plugapi.Effect) bool {
-	return a.entities.AddEffect(e, entities.Effect{ID: x.Type, Level: x.Amplifier, Ticks: x.Ticks, Flags: x.Flags})
+	return a.entities.AddEffect(e, entities.Effect{ID: x.Type, Level: x.Amplifier, Ticks: x.Ticks, Flags: x.Flags}, entities.FromPlugin, nil)
 }
 
-func (a ailments) Remove(e *entity.Entity, id registry.ID) { a.entities.RemoveEffect(e, id) }
+func (a ailments) Remove(e *entity.Entity, id registry.ID) {
+	a.entities.RemoveEffect(e, id, entities.FromPlugin)
+}
 
 func (a ailments) All(e *entity.Entity) []plugapi.Effect {
 	l := entities.LivingOf(e)
@@ -40,11 +42,13 @@ func (v vitals) AddEffect(e *entity.Entity, x cmds.Effect) bool {
 	if x.Particles {
 		flags |= entities.Visible
 	}
-	return v.entities.AddEffect(e, entities.Effect{ID: x.ID, Level: int32(x.Amplifier), Ticks: x.Ticks, Flags: flags})
+	return v.entities.AddEffect(e, entities.Effect{ID: x.ID, Level: int32(x.Amplifier), Ticks: x.Ticks, Flags: flags}, entities.ByOrder, nil)
 }
 
 func (v vitals) RemoveEffect(e *entity.Entity, id registry.ID) bool {
-	return v.entities.RemoveEffect(e, id)
+	return v.entities.RemoveEffect(e, id, entities.ByOrder)
 }
-func (v vitals) ClearEffects(e *entity.Entity) bool { return v.entities.ClearEffects(e) }
-func (v vitals) Instant(id registry.ID) bool        { return v.entities.WorksAtOnce(id) }
+func (v vitals) ClearEffects(e *entity.Entity) bool {
+	return v.entities.ClearEffects(e, entities.ByOrder)
+}
+func (v vitals) Instant(id registry.ID) bool { return v.entities.WorksAtOnce(id) }

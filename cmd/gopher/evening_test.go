@@ -217,9 +217,9 @@ func (g *guest) finds(what key.Key) (found client.Entity) {
 	return found
 }
 
-func (g *guest) slotOf(name key.Key) int {
-	id := int32(g.k.data.ID("minecraft:item", name))
-	return slices.IndexFunc(g.Slots(), func(s layout.Stack) bool { return s.Count > 0 && s.Item == id })
+func (b bot) slotOf(name key.Key) int {
+	id := int32(b.k.data.ID("minecraft:item", name))
+	return slices.IndexFunc(b.Slots(), func(s layout.Stack) bool { return s.Count > 0 && s.Item == id })
 }
 
 func (p *party) trades(g *guest) {

@@ -565,7 +565,7 @@ func TestEffectsOnOthers(t *testing.T) {
 	poison, speed := d.data.ID("minecraft:mob_effect", "minecraft:poison"), d.data.ID("minecraft:mob_effect", "minecraft:speed")
 	hear(h, func(e *event.EntityDamage) {
 		if e.ID == int32(alice.body.ID) {
-			r.entities.AddEffect(bob.body.Entity, entities.Effect{ID: speed, Ticks: 20})
+			r.entities.AddEffect(bob.body.Entity, entities.Effect{ID: speed, Ticks: 20}, entities.ByUnknown, nil)
 		}
 	})
 	left := func() (ticks int32) {
@@ -576,7 +576,44 @@ func TestEffectsOnOthers(t *testing.T) {
 		})
 		return ticks
 	}
-	r.do(func() { r.entities.AddEffect(alice.body.Entity, entities.Effect{ID: poison, Ticks: 26}) })
+	r.do(func() {
+		r.entities.AddEffect(alice.body.Entity, entities.Effect{ID: poison, Ticks: 26}, entities.ByUnknown, nil)
+	})
 	r.until("the effect on Bob", func() bool { return left() > 0 })
 	r.until("its end", func() bool { return left() == 0 })
+}
+
+// TestPluginsHearOfClients tells what a client says about itself, and lets a plugin keep a player on the ground.
+func TestPluginsHearOfClients(t *testing.T) {
+	r, h := startWithPlugins(t, newDisk(testData()))
+	loaded, settings := hear[event.ClientState](h, nil), hear[event.PlayerSettings](h, nil)
+	jumps := hear(h, func(e *event.PlayerJump) { e.Cancelled = true })
+	swings := hear(h, func(e *event.PlayerSwing) { e.Cancelled = true })
+	a := r.join("Alice")
+	a.settle()
+	a.push(in.Settings{Locale: "de_de", ViewDistance: 3, SkinParts: 127}, in.Settings{Locale: "de_de", ViewDistance: 3, LeftHanded: true}, in.Settings{Locale: "de_de", ViewDistance: 4, LeftHanded: true},
+		in.ResourcePack{ID: [16]byte{7}, Status: 3})
+	a.settle()
+	if len(*settings) != 2 || (*settings)[0].Locale != "de_de" || (*settings)[0].Hand != noHand || (*settings)[1].Locale != "" || (*settings)[1].Hand != 1 {
+		t.Errorf("the plugins heard of the settings %+v", *settings)
+	}
+	if n := len(*loaded); n != 2 || !(*loaded)[0].Loaded || (*loaded)[0].Late || (*loaded)[1].Loaded || (*loaded)[1].Pack != [16]byte{7} || (*loaded)[1].Status != 3 {
+		t.Errorf("the plugins heard %+v from the client", *loaded)
+	}
+
+	at := a.at()
+	up := at
+	up.Y += 0.4
+	a.push(in.Move{Pos: at, HasPos: true, OnGround: true}, in.TickEnd{})
+	a.settle()
+	a.push(in.Move{Pos: up, HasPos: true}, in.TickEnd{})
+	a.settle()
+	if len(*jumps) != 1 || a.at() != at {
+		t.Errorf("Alice is at %v after %d jumps that a plugin forbids", a.at(), len(*jumps))
+	}
+	a.push(in.Swing{Off: true})
+	a.settle()
+	if len(*swings) != 1 || (*swings)[0].Hand != 1 {
+		t.Errorf("the plugins saw the arm move like %+v", *swings)
+	}
 }

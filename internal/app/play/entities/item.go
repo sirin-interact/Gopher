@@ -66,6 +66,13 @@ func (s *Entities) DropItem(l *tick.Level, at, speed geom.Vec3, st item.Stack, d
 	return e
 }
 
+// Loose returns an item that is not in the world.
+func (s *Entities) Loose(l *tick.Level, at geom.Vec3, st item.Stack) *entity.Entity {
+	e := s.newItem(at, geom.Vec3{}, st, 0)
+	e.Dim = l.Dim.Key
+	return e
+}
+
 func (s *Entities) newItem(at, speed geom.Vec3, st item.Stack, delay int32) *entity.Entity {
 	e := s.Types.New(s.NewID(), s.newUUID(), s.known.item)
 	speed, _ = limited(speed)
@@ -258,12 +265,21 @@ func (s *Entities) mergeItem(l *tick.Level, id entity.ID) {
 	})
 	for _, o := range near {
 		other := o.Logic.(*Item)
-		if !s.together(it, other) {
+		if !alive(o) || !s.together(it, other) {
 			continue
 		}
 		to, from := e, o
 		if other.Stack.Count >= it.Stack.Count {
 			to, from = o, e
+		}
+		if !s.env.Listener.Merging(from, to) {
+			continue
+		}
+		if !alive(e) {
+			return
+		}
+		if !alive(o) || !s.together(it, other) {
+			continue
 		}
 		s.join(to, from)
 		s.exit(from, entity.Discarded)

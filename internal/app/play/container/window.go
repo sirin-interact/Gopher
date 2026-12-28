@@ -8,8 +8,10 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -27,6 +29,7 @@ type Station struct {
 	Valid  func() bool // false once the player has to let go of it
 	Used   func()      // the player took what the station made
 	Closed func()
+	At     *geom.BlockPos // nil for a window without a block
 }
 
 // Reason says why a window closed, in the words of the plugin API.
@@ -50,7 +53,19 @@ type Listener interface {
 	Dragging(w *Window, d *inventory.Spread) bool
 	// Preparing may replace what an anvil offers, and its price.
 	Preparing(w *Window, result *item.Stack, cost *int32)
+	// Making may replace what a grid, a grindstone or a smithing table offers. repairs tells whether it is one item out of two.
+	Making(w *Window, result *item.Stack, repairs bool)
+	// Offering may change what an enchanting table offers, or forbid it. Enchanting is asked before it does that, and may change
+	// the levels it takes and what it gives.
+	Offering(w *Window, x item.Stack, shelves int32, offers []Offer) bool
+	Enchanting(w *Window, x item.Stack, button int32, cost *int32, gives *[]enchant.Level) bool
 	Closed(w *Window, why Reason)
+}
+
+// Offer is one of the lines of an enchanting table: what it says it gives, and the levels a player needs.
+type Offer struct {
+	enchant.Level
+	Cost int32
 }
 
 // Window is one menu of one player. Only the tick goroutine may use it.
@@ -118,6 +133,25 @@ func (w *Window) Name() string {
 		return ""
 	}
 	return w.named()
+}
+
+// Replace puts something else in place of what the window makes now. It returns false for a slot without an output.
+func (w *Window) Replace(slot int, s item.Stack) bool {
+	if slot < 0 || slot >= len(w.Slots) {
+		return false
+	}
+	var c *computed
+	switch x := w.Slots[slot].Output.(type) {
+	case *computed:
+		c = x
+	case *crafting:
+		c = &x.computed
+	default:
+		return false
+	}
+	c.Offer()
+	c.made, w.seen.pending = s, true
+	return true
 }
 
 // Shows reports whether a slot of the window belongs to v.

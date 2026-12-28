@@ -219,6 +219,7 @@ type API struct {
 	merchants    map[int32]*container.Trader // of plugins
 	tickets      map[ticketKey]func()
 	unborn       []*entity.Entity // made by plugins and in no level yet
+	expected     *peer            // whose client has no world yet
 	arriving     []*entity.Entity // plugins are being asked whether they may appear
 	era          int              // counts the plugin hosts
 	rights       map[string]string
@@ -273,7 +274,7 @@ func (a *API) Reset() {
 }
 
 func (a *API) forget() {
-	a.tickets, a.unborn, a.arriving, a.byPlugin = map[ticketKey]func(){}, nil, nil, 0
+	a.tickets, a.unborn, a.arriving, a.expected, a.byPlugin = map[ticketKey]func(){}, nil, nil, nil, 0
 	a.merchants = map[int32]*container.Trader{}
 	a.era++
 	a.shelves = shelves{byID: map[int32]*shelf{}, byContent: map[content]*shelf{}, last: a.shelves.last}
@@ -291,6 +292,7 @@ func (e endOfTick) Run(t *tick.Tick) {
 		e.welcome(p)
 	}
 	e.sendTrees()
+	e.tellChunks()
 	e.sayGoodbye()
 	if e.shelves.sweep(t.Number); t.Number%sweepEvery == 0 && len(e.shelves.byID) > manyShelves {
 		e.log.Warnf("The plugins keep %d inventories. One of them may create them again and again without letting go", len(e.shelves.byID))

@@ -37,6 +37,8 @@ type Port struct {
 // Machine is a furnace or a brewing stand.
 type Machine interface {
 	Inventory() Inventory
+	// Listen names who is asked from now on, nil for nobody.
+	Listen(Worker)
 	// Tick works for one tick.
 	Tick() Work
 	// Working says how the block shows it: 1 for a burning furnace, one bit per bottle for a brewing stand.
@@ -349,7 +351,15 @@ func runMachine(l *level, p pos, s state, e blockEntity) {
 	if !ok || d.Machine == nil {
 		return
 	}
+	var asked Worker
+	if l.b.hot&Works != 0 {
+		asked = l.b.env.Listener.Working(l.place(p, s))
+	}
+	d.Machine.Listen(asked)
 	work := d.Machine.Tick()
+	if asked != nil && l.get(p) != s {
+		return
+	}
 	if c := l.world.Column(p.Chunk()); work.Changed && c != nil {
 		c.Dirty = true
 	}

@@ -7,6 +7,7 @@ import org.bukkit.Registry;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.block.Biome;
 import org.bukkit.damage.DamageType;
+import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.EntityType;
 import org.bukkit.inventory.MenuType;
 import org.bukkit.potion.PotionEffectType;
@@ -16,6 +17,7 @@ public final class Registries {
     public static final Ids<EntityType> ENTITIES = new Ids<>("entity_type", Registry.ENTITY_TYPE);
     public static final Ids<Particle> PARTICLES = new Ids<>("particle_type", Registry.PARTICLE_TYPE);
     public static final Ids<PotionEffectType> EFFECTS = new Ids<>("mob_effect", registry(RegistryKey.MOB_EFFECT));
+    public static final Ids<Enchantment> ENCHANTMENTS = new Ids<>("enchantment", registry(RegistryKey.ENCHANTMENT));
     public static final Ids<Attribute> ATTRIBUTES = new Ids<>("attribute", registry(RegistryKey.ATTRIBUTE));
     public static final Ids<Biome> BIOMES = new Ids<>("worldgen/biome", registry(RegistryKey.BIOME));
     public static final Ids<DamageType> DAMAGE = new Ids<>("damage_type", registry(RegistryKey.DAMAGE_TYPE));

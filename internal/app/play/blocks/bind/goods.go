@@ -230,9 +230,9 @@ func (r *wire) flag() bool     { return r.take(1)[0] != 0 }
 func (r *wire) float() float32 { return math.Float32frombits(binary.BigEndian.Uint32(r.take(4))) }
 func (r *wire) text() string   { return string(r.take(r.count())) }
 
-func (g *Goods) Wear(s item.Stack, points int32) item.Stack {
+func (g *Goods) Wear(s item.Stack, points int32) int32 {
 	if !g.Items.Damageable(s) {
-		return s
+		return 0
 	}
 	if level := g.Enchants.Active(s, g.unbreak); level > 0 {
 		for range points {
@@ -241,10 +241,14 @@ func (g *Goods) Wear(s item.Stack, points int32) item.Stack {
 			}
 		}
 	}
+	return max(points, 0)
+}
+
+func (g *Goods) Worn(s item.Stack, points int32) item.Stack {
 	if points <= 0 {
 		return s
 	}
-	if left := g.Items.Damage(s) + points; left < g.Items.MaxDamage(s) {
+	if left := g.Items.Damage(s) + min(points, math.MaxInt32/2); left < g.Items.MaxDamage(s) {
 		return g.Items.WithDamage(s, left)
 	}
 	return item.Stack{}
@@ -398,6 +402,7 @@ type oven struct {
 func (o *oven) Inventory() blocks.Inventory        { return o.Slots }
 func (o *oven) Reach(side geom.Face) []blocks.Port { return o.reach[side] }
 func (o *oven) Experience() int32                  { return o.Furnace.Experience(o.rand) }
+func (o *oven) Listen(w blocks.Worker)             { o.Furnace.Listener = w }
 func (o *oven) Tick() (w blocks.Work) {
 	w.Changed = o.Furnace.Tick()
 	w.Spill, o.spilled = o.spilled, item.Stack{}
@@ -419,6 +424,8 @@ type stand struct {
 func (b *stand) Inventory() blocks.Inventory        { return b.Slots }
 func (b *stand) Reach(side geom.Face) []blocks.Port { return b.reach[side] }
 func (*stand) Experience() int32                    { return 0 }
+
+func (b *stand) Listen(w blocks.Worker) { b.Brewing.Listener = w }
 
 func (b *stand) Tick() blocks.Work {
 	done := b.Brewing.Tick()

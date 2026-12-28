@@ -54,6 +54,14 @@ enum KickCause : u8 { plugin, whitelist, banned, ipBanned, kicked, flyingPlayer,
 	chatValidationFailed, expiredProfilePublicKey, invalidPublicKeySignature, tooManyPendingChats, selfInteraction, duplicateLogin,
 	resourcePackRejection, restartCommand, unknown }
 enum Toggle : u8 { sneak, sprint, flight }
+// What PlayerExperience, Animal, Cook and ClientState tell of.
+enum Learning : u8 { orb, points, level }
+enum Husbandry : u8 { dye, regrow, love, breed }
+enum Cooking : u8 { burn, start, finish }
+enum Effected : u8 { added, changed, cleared, removed }
+enum PackStatus : u8 { successfullyLoaded, declined, failedDownload, accepted, downloaded, invalidUrl, failedReload, discarded }
+enum PortalReason : u8 { fire, netherPair, endPlatform }
+enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWash, armorWash, shulkerWash, extinguish, evaporate, naturalFill, unknown }
 
 // Other numbers. A block at the y -2147483648 means none. The block of an inventory with two chests is the one with the first slots. A velocity of NaN in
 // entity.launch means the usual one. Titles keep times of -1. Targets of bans are ids of players, names or addresses. Heightmaps: motion blocking, the same
@@ -409,7 +417,8 @@ event 30 PlayerDropItem main cancel E1 { p player; id entity; it item; }
 event 31 BlockBurn main cancel E1 { w world; block pos; s state; from pos; }
 event 32 AsyncChat async cancel E1 { p player; signed bool; mut message text; viewers list<player>; mut hidden list<player>; mut line opt<text>; }
 event 33 BlockExplode main cancel E1 { w world; block pos; s state; mut blocks list<pos>; mut yield f32; }
-event 34 EntityPickupItem main cancel E1 { id entity; it entity; left i32; }
+// The arrow is -1 for what is no arrow. For one that was stuck, the item is only there while the event runs.
+event 34 EntityPickupItem main cancel E1 { id entity; it entity; left i32; arrow entity; }
 event 35 PlayerInteractEntity main cancel E1 { p player; id entity; hand u8; at vec; precise bool; }
 event 36 WorldLoad main E1 { w world; }
 event 37 AsyncTabComplete async cancel E1 { sender entity; line str; mut done bool; mut list list<str>; }
@@ -467,7 +476,7 @@ event 103 UnknownCommand main E2 { sender entity; line str; mut message opt<text
 // The icon is a PNG or nothing, the sample are the players that a client shows by name. With -1 players online, clients see no number at all.
 event 104 ServerListPing async E2 { address str; host str; mut motd text; mut max i32; mut online i32; mut icon bytes; mut version str; mut protocol i32; mut sample list<Profile>; mut hidden bool; }
 event 105 BlockRedstone main E2 { w world; block pos; old u8; mut now u8; }
-event 106 EntityPortal main cancel E2 { id entity; from Loc; mut to Loc; mut search i32; }
+event 106 EntityPortal main cancel E2 { id entity; from Loc; mut to Loc; mut search i32; through bool; }
 event 107 ExplosionPrime main cancel E2 { id entity; mut radius f32; mut fire bool; }
 event 108 PrepareAnvil main E2 { p player; view i32; mut result item; mut cost i32; }
 event 109 VehicleEnter main cancel E2 { id entity; by entity; exit bool; }
@@ -480,3 +489,48 @@ event 113 ChunkGenerate async E2 { w world; x i32; z i32; mut sections list<byte
 
 // Somebody would die now. The hand holds a totem, or is 255 without one. Then nothing saves the being unless a handler wants it to live.
 event 140 EntityResurrect main cancel E2 { id entity; hand u8; }
+
+// ---- E2: what few plugins listen to, but those live from it ----------------------------------------------------------
+// Tells only what is new: the language is empty and the hand 255 when they stay the same.
+event 160 PlayerSettings main E2 { p player; locale str; hand u8; }
+event 161 PlayerChunk main E2 { p player; w world; x i32; z i32; on bool; }
+// An egg or a bottle with experience breaks: n are the chicks or the points, on says whether there are any or whether it is shown. Bottles have no player.
+event 162 Shatter main E2 { p player; id entity; hit entity; mut n i32; mut on bool; mut kind i32; }
+// Without a player it is the dispenser at the block.
+event 163 EntityShear main cancel E2 { p player; id entity; block pos; tool item; hand u8; mut drops list<item>; }
+// n is the color, the time or the experience.
+event 164 Animal main cancel E2 { what u8; id entity; by entity; mother entity; father entity; it item; mut n i32; }
+// Comes first with the number of what a slime falls apart into, then with those.
+event 165 EntityTransform main cancel E2 { id entity; into list<entity>; reason str; mut n i32; }
+event 166 VehicleDestroy main cancel E2 { id entity; by entity; }
+event 167 EntityPlace main cancel E2 { p player; id entity; block pos; face u8; hand u8; }
+// With an orb it is repaired by the points instead, for which it uses up the experience.
+event 168 ItemWear main cancel E2 { p player; it item; slot u8; orb entity; usual i32; mut points i32; }
+event 169 PlayerExperience main cancel E2 { p player; what u8; orb entity; was i32; mut n i32; }
+struct EffectState { type i32; ticks i32; amp i32; flags u8; }
+event 170 EntityEffect main cancel E2 { id entity; was opt<EffectState>; now opt<EffectState>; how u8; cause str; by entity; mut replace bool; }
+// With a potion the cloud is new, without one it is about to touch those near.
+event 171 Cloud main cancel E2 { id entity; potion entity; hit entity; mut near list<entity>; }
+event 172 Weather main cancel E2 { w world; thunder bool; on bool; cause str; }
+event 173 PrepareResult main E2 { p player; view i32; mut result item; repair bool; }
+struct EnchantOffer { enchant i32; level i32; cost i32; }
+// Button -1 asks for what a table offers, other ones for what the chosen offer does.
+event 174 Enchant main cancel E2 { p player; view i32; block pos; it item; button i8; bonus i32; mut cost i32; mut offers list<EnchantOffer>; }
+event 175 PlayerSwing main cancel E2 { p player; hand u8; }
+// The item flows into another one, or it has been there for too long.
+event 176 ItemFate main cancel E2 { id entity; into entity; }
+event 177 EntityPose main cancel E2 { id entity; swims bool; on bool; }
+event 178 PlayerOpenSign main cancel E2 { p player; block pos; front bool; cause str; }
+event 179 Cook main cancel E2 { w world; block pos; what u8; it item; recipe str; mut made item; mut ticks i32; mut lit bool; mut uses bool; }
+// Fuel is about to go into the stand, or the bottles are done.
+event 180 Brew main cancel E2 { w world; block pos; fuel bool; it item; mut made list<item>; mut power i32; mut uses bool; }
+event 181 PortalCreate main cancel E2 { w world; by entity; reason u8; mut blocks list<BlockSet>; }
+// The client shows the world, or says what became of a resource pack.
+event 182 ClientState main E2 { p player; loaded bool; late bool; pack uuid; status u8; }
+event 183 PlayerBedLeave main cancel E2 { p player; bed pos; }
+event 184 CauldronLevel main cancel E2 { w world; block pos; by entity; reason u8; mut to state; }
+event 185 EntityPush main cancel E2 { id entity; by entity; cause str; strength f64; mut push vec; }
+event 186 PlayerJump main cancel E2 { p player; mut from Loc; to Loc; }
+event 187 GearChange main E2 { id entity; slots list<u8>; was list<item>; now list<item>; }
+event 188 PlayerSpawnPlace main E2 { p player; mut at Loc; }
+event 189 PlayerVelocity main cancel E2 { p player; mut v vec; }

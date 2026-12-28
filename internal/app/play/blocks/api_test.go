@@ -51,12 +51,29 @@ func TestLidsOfPlugins(t *testing.T) {
 	}
 }
 
+// clerk is a listener that hears why somebody writes.
+type clerk struct {
+	Quiet
+	why     string
+	refuses bool
+}
+
+func (c *clerk) Signing(_ Player, _ Place, _ bool, why string) bool {
+	c.why = why
+	return !c.refuses
+}
+
 func TestSignsForPlugins(t *testing.T) {
-	s := newScene(t).floor()
+	c := &clerk{refuses: true}
+	s := newScene(t, func(e *Env) { e.Listener = c }).floor()
 	at := p3(0, 1, 2)
 	s.put(at, "oak_sign")
 	p := s.player()
 	p.stand(0.5, 1, 0.5, south, 50)
+	if !s.b.EditSign(p, at, true) || c.why != signByPlugin || len(p.windows) != 0 {
+		t.Errorf("after a refusal of %q: %+v", c.why, p.windows)
+	}
+	c.refuses = false
 	if s.b.EditSign(p, p3(0, 0, 2), true) || !s.b.EditSign(p, at, false) || len(p.windows) != 1 || p.windows[0].Front {
 		t.Fatalf("windows %+v", p.windows)
 	}

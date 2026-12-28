@@ -55,7 +55,7 @@ const letsGo = 8 // blocks from which on a window closes
 // station keeps a window open as long as its block is there and the player is near.
 func (s *Screens) station(p *entities.Player, at blocks.Place) container.Station {
 	kind := s.Blocks.Table().Block(at.State)
-	return container.Station{Valid: func() bool {
+	return container.Station{At: &at.Pos, Valid: func() bool {
 		now, ok := at.Level.Blocks.Get(at.Pos)
 		return ok && s.Blocks.Table().Block(now) == kind && s.Ents.Level(p.Entity) == at.Level && between(p.Entity.Body.Pos, block.Middle(at.Pos)) <= letsGo*letsGo
 	}}

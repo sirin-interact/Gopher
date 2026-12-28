@@ -133,10 +133,25 @@ func (l *level) lightPortal(p pos) bool {
 		return false
 	}
 	s := l.b.table.With(l.b.known.portal, block.Axis, block.AxisOf(f.along))
+	changes := make([]Change, 0, f.width*f.height)
 	for y := range f.height {
 		for i := range f.width {
-			l.set(block.Far(block.Add(f.corner, 0, y, 0), f.along, i), s, rigid)
+			changes = append(changes, Change{Pos: block.Far(block.Add(f.corner, 0, y, 0), f.along, i), State: s})
 		}
+	}
+	return l.openPortal(changes, false)
+}
+
+func (l *level) openPortal(changes []Change, paired bool) bool {
+	if !l.b.env.Listener.Opening(l.Level, nil, paired, &changes) {
+		return false
+	}
+	for _, c := range changes {
+		flags := notify
+		if l.kind(c.State).is(portal) {
+			flags = rigid
+		}
+		l.set(c.Pos, c.State, flags)
 	}
 	return true
 }
@@ -271,6 +286,8 @@ func (b *Blocks) MakePortal(l *tick.Level, near geom.BlockPos, axis int) (geom.B
 	}
 	low, high := l.Dim.MinY+1, l.Dim.MinY+height-6
 	near.Y = min(max(near.Y, low), high)
+	var changes []Change
+	put := func(p pos, s state) { changes = append(changes, Change{Pos: p, State: s}) }
 	site, found := lvl.portalSite(near, along, low, high)
 	if !found {
 		site = near
@@ -282,9 +299,9 @@ func (b *Blocks) MakePortal(l *tick.Level, near geom.BlockPos, axis int) (geom.B
 		for i := int32(0); i < 2; i++ {
 			for out := int32(-1); out <= 1; out++ {
 				at := block.Far(block.Far(site, along, i), block.Right(along), out)
-				lvl.set(block.Next(at, geom.Down), b.known.obsidian, notify)
+				put(block.Next(at, geom.Down), b.known.obsidian)
 				for y := range int32(3) {
-					lvl.set(block.Add(at, 0, y, 0), block.Air, notify)
+					put(block.Add(at, 0, y, 0), block.Air)
 				}
 			}
 		}
@@ -292,17 +309,17 @@ func (b *Blocks) MakePortal(l *tick.Level, near geom.BlockPos, axis int) (geom.B
 	for i := int32(-1); i <= 2; i++ {
 		for y := int32(-1); y <= 3; y++ {
 			if i == -1 || i == 2 || y == -1 || y == 3 {
-				lvl.set(block.Add(block.Far(site, along, i), 0, y, 0), b.known.obsidian, notify)
+				put(block.Add(block.Far(site, along, i), 0, y, 0), b.known.obsidian)
 			}
 		}
 	}
 	s := b.table.With(b.known.portal, block.Axis, axis)
 	for i := range int32(2) {
 		for y := range int32(3) {
-			lvl.set(block.Add(block.Far(site, along, i), 0, y, 0), s, rigid)
+			put(block.Add(block.Far(site, along, i), 0, y, 0), s)
 		}
 	}
-	return site, true
+	return site, lvl.openPortal(changes, true)
 }
 
 // portalSite looks for the closest ground with room for a portal, and rather one where a player can also step out.

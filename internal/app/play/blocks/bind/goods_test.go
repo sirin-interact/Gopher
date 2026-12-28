@@ -103,13 +103,13 @@ func TestToolsWearOut(t *testing.T) {
 	pick := item.Stack{Item: g.table.Data.ID("minecraft:item", "minecraft:diamond_pickaxe"), Count: 1}
 	uses := 0
 	for ; !pick.Empty() && uses < 1000; uses++ {
-		pick = g.Wear(pick, 1)
+		pick = g.Worn(pick, g.Wear(pick, 1))
 	}
 	if uses != 100 {
 		t.Errorf("the pickaxe broke after %d uses, want 100", uses)
 	}
 	dirt := item.Stack{Item: g.table.Data.ID("minecraft:item", "minecraft:dirt"), Count: 5}
-	if g.Wear(dirt, 3) != dirt {
+	if g.Wear(dirt, 3) != 0 {
 		t.Error("dirt wears out")
 	}
 }

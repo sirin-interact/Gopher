@@ -31,9 +31,19 @@ const (
 	bottomTakeables = "minecraft:furnace_fuel_bottom_takeable"
 )
 
+// Worker is asked about what a furnace or brewing stand is about to do, and may change it. It returns false to forbid it.
+type Worker interface {
+	Burning(fuel item.Stack, ticks int32) (lasts int32, uses, ok bool)
+	Starting(in item.Stack, recipe key.Key, ticks int32) int32
+	Cooking(in item.Stack, recipe key.Key, made item.Stack) (item.Stack, bool)
+	Fueling(fuel item.Stack, times int32) (lasts int32, uses, ok bool)
+	Brewing(made []item.Stack, fuel int32) bool
+}
+
 // Furnace is the state of one furnace, blast furnace or smoker.
 type Furnace struct {
-	Slots *inventory.Inventory
+	Slots    *inventory.Inventory
+	Listener Worker // may be nil
 	// Spill receives the empty bucket of a fuel of which more is left, so that it has no place in the furnace.
 	Spill func(item.Stack)
 
@@ -80,6 +90,11 @@ func (f *Furnace) Tick() bool {
 	fits := r != nil && f.fits(r.Result)
 	if fits && f.lit == 0 {
 		f.ignite(r)
+		fits = item.Same(f.Slots.Get(furnaceInput), in)
+	}
+	if fits && f.lit > 0 && f.done == 0 && f.Listener != nil {
+		f.needed = max(f.Listener.Starting(in, r.Name, f.needed), 1)
+		fits = item.Same(f.Slots.Get(furnaceInput), in)
 	}
 	switch {
 	case fits && f.lit > 0:
@@ -125,9 +140,19 @@ func (f *Furnace) ignite(r *recipe.Cooking) {
 	if ticks <= 0 {
 		return
 	}
-	used := f.Slots.Take(furnaceFuel, 1)
-	if left := f.Slots.Put(furnaceFuel, remainder(f.book.Items, used)); !left.Empty() && f.Spill != nil {
-		f.Spill(left)
+	uses := true
+	if f.Listener != nil {
+		have := f.Slots.Get(furnaceFuel)
+		var ok bool
+		if ticks, uses, ok = f.Listener.Burning(have, ticks); !ok || ticks <= 0 || f.Slots.Get(furnaceFuel) != have {
+			return
+		}
+	}
+	if uses {
+		used := f.Slots.Take(furnaceFuel, 1)
+		if left := f.Slots.Put(furnaceFuel, remainder(f.book.Items, used)); !left.Empty() && f.Spill != nil {
+			f.Spill(left)
+		}
 	}
 	before := f.needed
 	f.lit, f.burn, f.speed = ticks, ticks, speed
@@ -152,8 +177,18 @@ func remainder(c *item.Catalog, s item.Stack) item.Stack {
 func (f *Furnace) finish(r *recipe.Cooking) {
 	c := f.book.Items
 	f.done = 0
+	made := r.Result
+	if f.Listener != nil {
+		have := f.Slots.Get(furnaceInput)
+		var ok bool
+		if made, ok = f.Listener.Cooking(have, r.Name, made); !ok || !made.Empty() && !f.fits(made) || f.Slots.Get(furnaceInput) != have {
+			return
+		}
+	}
 	in := f.Slots.Take(furnaceInput, 1)
-	f.Slots.Put(furnaceResult, r.Result)
+	if !made.Empty() {
+		f.Slots.Put(furnaceResult, made)
+	}
 	f.owed[r.Name]++
 	bucket := f.Slots.Get(furnaceFuel)
 	if in.Item == c.Item("minecraft:wet_sponge") && f.bucket(bucket) && bucket.Count == 1 {
