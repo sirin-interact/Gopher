@@ -72,6 +72,8 @@ import org.bukkit.event.inventory.InventoryType;
  */
 public final class MemoryCore implements Link {
     private static final Logger CHAT = Logger.getLogger("chat");
+    /** A rule that the API knows and no world has. */
+    public static final String EXPERIMENT = "minecraft:max_minecart_speed";
     private static final int NONE = -1;
     private static final int CONSOLE = -2;
     private static final int OWN_VIEW = 0;
@@ -1343,7 +1345,14 @@ public final class MemoryCore implements Link {
                 world.time = in.i64();
             }
             case 301 -> out.i64(world(in.i32()).time);
-            case 303 -> out.str(world(in.i32()).rules.getOrDefault(in.str(), "true"));
+            case 303 -> {
+                CoreWorld world = world(in.i32());
+                String rule = in.str();
+                if (rule.equals(EXPERIMENT)) {
+                    throw error(Err.ARGUMENT, "no game rule " + rule);
+                }
+                out.str(world.rules.getOrDefault(rule, "true"));
+            }
             case 304 -> {
                 world(in.i32()).rules.put(in.str(), in.str());
                 out.bool(true);

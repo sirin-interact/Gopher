@@ -31,6 +31,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -90,6 +91,8 @@ public abstract class HostWorld implements World {
     private static final int ON_SERVER_CLOCK = -1;
     private static final Environment[] ENVIRONMENTS =
             {Environment.NORMAL, Environment.NETHER, Environment.THE_END, Environment.CUSTOM};
+
+    private static final Map<GameRule<?>, Boolean> RULES = new ConcurrentHashMap<>();
 
     private final Map<Plugin, Set<Long>> tickets = new ConcurrentHashMap<>();
     private ChunkData chunkData;
@@ -869,7 +872,22 @@ public abstract class HostWorld implements World {
 
     @Override
     public String[] getGameRules() {
-        return Arrays.stream(GameRule.values()).map(GameRule::getName).toArray(String[]::new);
+        return Arrays.stream(GameRule.values()).filter(this::has).map(GameRule::getName).toArray(String[]::new);
+    }
+
+    /** Rules of experiments are part of the API, but no world without the experiment has them. */
+    private boolean has(GameRule<?> rule) {
+        return RULES.computeIfAbsent(rule, asked -> {
+            try {
+                Live.core().worldRule(id(), asked.getKey().toString());
+                return true;
+            } catch (OpException e) {
+                if (e.code != Err.ARGUMENT) {
+                    throw e;
+                }
+                return false;
+            }
+        });
     }
 
     @Override
@@ -890,6 +908,9 @@ public abstract class HostWorld implements World {
         if (view != null) {
             return (T) view.toLegacy().apply(getGameRuleValue(view.modern()));
         }
+        if (!has(rule)) {
+            throw new IllegalArgumentException("No world has the game rule " + rule.getKey());
+        }
         String value = Live.core().worldRule(id(), rule.getKey().toString());
         return (T) (rule.getType() == Boolean.class ? (Object) Boolean.valueOf(value) : Integer.valueOf(value));
     }
@@ -897,14 +918,14 @@ public abstract class HostWorld implements World {
     @Override
     public boolean setGameRuleValue(String rule, String value) {
         GameRule<?> known = GameRule.getByName(rule);
-        return known != null && Live.core().worldSetRule(id(), known.getKey().toString(), value);
+        return known != null && has(known) && Live.core().worldSetRule(id(), known.getKey().toString(), value);
     }
 
     @Override
     public <T> boolean setGameRule(GameRule<T> rule, T value) {
         LegacyGameRule view = LegacyGameRule.of(rule);
         Object stored = view == null ? value : view.toModern().apply(value);
-        return Live.core().worldSetRule(id(), rule.getKey().toString(), stored.toString());
+        return has(rule) && Live.core().worldSetRule(id(), rule.getKey().toString(), stored.toString());
     }
 
     @Override
@@ -986,7 +1007,7 @@ public abstract class HostWorld implements World {
 
     @Override
     public WorldType getWorldType() {
-        return WorldType.NORMAL;
+        return field("type") instanceof String type ? WorldType.valueOf(type.toUpperCase(Locale.ROOT)) : WorldType.NORMAL;
     }
 
     @Override

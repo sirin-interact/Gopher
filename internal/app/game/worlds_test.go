@@ -1,6 +1,7 @@
 package game
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -96,7 +97,7 @@ func TestAWorldComesAndGoes(t *testing.T) {
 	l := r.create(arena(stoneFloor))
 	r.do(func() {
 		about := realm{r.Game}.About(l)
-		if about.Name != "Arena" || about.Seed != 5 || about.ID == [16]byte{} || about.Folder != "worlds/minecraft:arena" || about.Spawn != (geom.BlockPos{Y: 10}) {
+		if about.Name != "Arena" || about.Type != "flat" || about.Seed != 5 || about.ID == [16]byte{} || about.Folder != "worlds/minecraft:arena" || about.Spawn != (geom.BlockPos{Y: 10}) {
 			t.Errorf("the world is %+v", about)
 		}
 		if d := (rules{r.Game}); d.Difficulty(l) != easy || d.Difficulty(r.main().level) == easy {
@@ -205,6 +206,8 @@ func TestTypesOfWorlds(t *testing.T) {
 			t.Error(err)
 		} else if _, settings := generatorOf(g); settings != c.want {
 			t.Errorf("%d %s: got %s", c.env, c.kind, nbt.Format(g))
+		} else if kind := typeOf(g); c.env == 0 && kind != cmp.Or(c.kind, "normal") {
+			t.Errorf("%s has become %s", c.kind, kind)
 		}
 	}
 	for dim, want := range map[key.Key]string{overworld: "lobby", theNether: "lobby_nether", theEnd: "lobby_the_end", "mod:deep/caves": "lobby_mod_deep_caves"} {

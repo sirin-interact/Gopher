@@ -53,7 +53,7 @@ type realm struct{ *Game }
 func (r realm) About(l *tick.Level) plugapi.About {
 	place := r.land(l)
 	at, look := r.spawnIn(place)
-	a := plugapi.About{Name: place.name, ID: r.levels.info.WorldIDs[l.Dim.Key], Seed: place.seed, Folder: r.levels.info.Root, Spawn: at, Look: look}
+	a := plugapi.About{Name: place.name, ID: r.levels.info.WorldIDs[l.Dim.Key], Seed: place.seed, Folder: r.levels.info.Root, Type: typeOf(place.generator), Spawn: at, Look: look}
 	if s, ok := r.opt.Levels.(port.WorldStore); ok {
 		a.Folder = s.WorldFolder(l.Dim)
 	}
@@ -299,6 +299,20 @@ func terrain(env uint8, kind, settings string) (*nbt.Compound, error) {
 		return nbt.NewCompound().Put("type", flatTerrain).Put("settings", layers), nil
 	}
 	return nil, fmt.Errorf("there is no type of world %q", kind)
+}
+
+// typeOf is the opposite of terrain.
+func typeOf(generator *nbt.Compound) string {
+	kind, settings := generatorOf(generator)
+	if kind == flatTerrain {
+		return "flat"
+	}
+	for _, name := range []string{"large_biomes", "amplified"} {
+		if settings == "minecraft:"+name {
+			return name
+		}
+	}
+	return "normal"
 }
 
 func (g *Game) spawnIn(l *land) (geom.BlockPos, geom.Rot) {

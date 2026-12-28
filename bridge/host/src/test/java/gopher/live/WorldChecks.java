@@ -191,6 +191,18 @@ final class WorldChecks {
         same(3, world().getGameRuleValue(GameRule.SPAWN_RADIUS));
     }
 
+    public static void rulesOfExperimentsAreLeftOut() {
+        for (GameRule<?> rule : GameRule.values()) {
+            boolean listed = List.of(world().getGameRules()).contains(rule.getName());
+            boolean experiment = rule.getKey().toString().equals(MemoryCore.EXPERIMENT);
+            same(!experiment, listed);
+            if (experiment) {
+                fails(IllegalArgumentException.class, () -> world().getGameRuleValue(rule));
+                holds(!world().setGameRuleValue(rule.getName(), "3"), "there is nothing to set");
+            }
+        }
+    }
+
     public static void raysHitBlocks() {
         RayTraceResult hit = world().rayTraceBlocks(new Location(world(), 40.5, 80, 40.5), new Vector(0, -1, 0), 60,
                 FluidCollisionMode.NEVER);

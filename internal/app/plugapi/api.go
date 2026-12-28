@@ -109,6 +109,7 @@ type About struct {
 	ID     [16]byte
 	Seed   int64
 	Folder string
+	Type   string // of the land: normal, flat, large_biomes or amplified
 	Spawn  geom.BlockPos
 	Look   geom.Rot
 }

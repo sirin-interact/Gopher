@@ -352,7 +352,7 @@ func TestWorldFields(t *testing.T) {
 				t.Errorf("%s: %v, %v, want %v", field, got, err, v)
 			}
 		}
-		for field, v := range map[string]any{"gameTime": int64(77), "folder": "world"} {
+		for field, v := range map[string]any{"gameTime": int64(77), "folder": "world", "type": "flat"} {
 			if got, err := core.WorldGet(0, field); err != nil || got != v {
 				t.Errorf("%s: %v, %v", field, got, err)
 			}

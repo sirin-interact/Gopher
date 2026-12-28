@@ -130,6 +130,7 @@ var worldFields = map[string]worldField{
 	"spawn":              {(*API).spawnField, (*API).setSpawnField},
 	"data":               {(*API).worldValues, (*API).setWorldValues},
 	"folder":             {get: func(a *API, l *tick.Level) any { return a.game.Worlds.About(l).Folder }},
+	"type":               {get: func(a *API, l *tick.Level) any { return a.game.Worlds.About(l).Type }},
 	"loadedChunks":       {get: loadedChunks},
 	"forcedChunks":       {(*API).forcedChunks, (*API).forceChunks},
 	"refresh":            {set: refreshChunk},
