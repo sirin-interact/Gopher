@@ -241,3 +241,36 @@ func TestBrokenArrows(t *testing.T) {
 		b.pass(3)
 	}
 }
+
+// TestSearchesTakeTurns counts how many of a horde look for a way to somebody they cannot reach.
+func TestSearchesTakeTurns(t *testing.T) {
+	b := newMeadow(t, nil)
+	b.blocks.Fill(8, 64, 8, 8, 73, 8, "stone")
+	p, _ := b.join("Anna", 8.5, 74, 8.5)
+	b.horde(320, geom.Vec3{X: 8, Y: 64, Z: 8})
+	for _, e := range b.of("zombie") {
+		b.aimAt(e.Logic.(*Mob), p.Entity)
+	}
+	nowhere, looked := geom.Vec3{Y: -1}, map[entity.ID]int{}
+	for range 100 {
+		for _, e := range b.of("zombie") {
+			e.Logic.(*Mob).mind.goal = nowhere
+		}
+		b.pass(1)
+		n := 0
+		for _, e := range b.of("zombie") {
+			if e.Logic.(*Mob).mind.goal != nowhere {
+				looked[e.ID]++
+				n++
+			}
+		}
+		if n > 30 {
+			t.Fatalf("%d searches in one tick", n)
+		}
+	}
+	for _, e := range b.of("zombie") {
+		if looked[e.ID] == 0 {
+			t.Errorf("%d never had its turn", e.ID)
+		}
+	}
+}

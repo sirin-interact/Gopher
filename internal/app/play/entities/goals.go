@@ -33,7 +33,7 @@ func stroll(rank int8, pace float64) goal {
 	const every, patience = 60, 100
 	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
 		m := &t.m.mind
-		if m.idle >= patience || len(t.e.Riders) > 0 || m.dice.below(every) != 0 {
+		if m.idle >= patience || len(t.e.Riders) > 0 || m.dice.below(every) != 0 || !t.mayLook() {
 			return false
 		}
 		side := int32(10)
@@ -114,7 +114,7 @@ func (t *thought) mob(id entity.ID) (*entity.Entity, *Mob) {
 func panics(rank int8, pace float64) goal {
 	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
 		m := t.m
-		if t.e.Age >= m.scared && m.Fire <= 0 {
+		if t.e.Age >= m.scared && m.Fire <= 0 || !t.mayLook() {
 			return false
 		}
 		if m.Fire > 0 {
@@ -196,7 +196,7 @@ func tempted(rank int8, pace float64) goal {
 // chase keeps a being on the way to another one without looking for a new way all the time.
 func (t *thought) chase(o *entity.Entity, pace float64, reach int32) {
 	m := &t.m.mind
-	if m.retry--; m.retry > 0 || t.walking() && between(o.Body.Pos, m.goal) < 1 && m.dice.below(20) != 0 {
+	if m.retry--; m.retry > 0 || t.walking() && between(o.Body.Pos, m.goal) < 1 && m.dice.below(20) != 0 || !t.mayLook() {
 		return
 	}
 	m.retry = 2 + m.dice.below(4)
@@ -220,7 +220,7 @@ const mostFailed = 4
 // closest finds the nearest being around that fits.
 func (t *thought) closest(side, up float64, fits func(*entity.Entity, *Mob) bool) (best *entity.Entity) {
 	most := math.Inf(1)
-	t.w.room.ents.InBox(entity.Grow(t.e.Body.Box(), side, up, side), func(o *entity.Entity) bool {
+	t.w.room.ents.Around(entity.Grow(t.e.Body.Box(), side, up, side), func(o *entity.Entity) bool {
 		if m, ok := o.Logic.(*Mob); ok && o != t.e && !m.Dead() && fits(o, m) {
 			if d := between(o.Body.Pos, t.e.Body.Pos); d < most {
 				best, most = o, d
@@ -281,7 +281,7 @@ func followsParent(rank int8, pace float64) goal {
 		d := between(o.Body.Pos, t.b.Pos)
 		return d >= near && d <= far
 	}, run: func(t *thought) {
-		if t.m.mind.retry--; t.m.mind.retry <= 0 {
+		if t.m.mind.retry--; t.m.mind.retry <= 0 && t.mayLook() {
 			t.m.mind.retry = 5
 			o, _ := t.mob(t.m.mind.parent)
 			t.walk(o.Body.Pos, pace, 1)
@@ -334,11 +334,12 @@ func chews(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 // shuns keeps a being away from others it is afraid of.
 func shuns(rank int8, class string, reach, slow, fast float64) goal {
 	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
-		if !t.w.room.has(t.w.s.classes[class]) {
+		kinds := t.w.s.classes[class]
+		if !t.w.room.has(kinds) {
 			return false
 		}
-		o := t.closest(reach, 3, func(o *entity.Entity, _ *Mob) bool { return t.w.s.Types.Info(o.Type).Is(class) })
-		if o == nil {
+		o := t.closest(reach, 3, func(o *entity.Entity, _ *Mob) bool { return contains(kinds, o.Type) })
+		if o == nil || !t.mayLook() {
 			return false
 		}
 		from := o.Body.Pos

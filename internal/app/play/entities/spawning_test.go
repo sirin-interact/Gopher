@@ -3,6 +3,8 @@ package entities
 import (
 	"fmt"
 	"math"
+	"math/rand/v2"
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -171,7 +173,7 @@ func TestCapsBelongToPlayers(t *testing.T) {
 	b.appearFor(2400)
 	around := func(p *Player) (n int) {
 		for _, e := range append(b.of("zombie"), b.of("spider")...) {
-			if c, h := entity.ChunkAt(e.Body.Pos), entity.ChunkAt(p.Body.Pos); close(h, c) {
+			if c, h := entity.ChunkAt(e.Body.Pos), entity.ChunkAt(p.Body.Pos); max(abs(h.X-c.X), abs(h.Z-c.Z)) <= spawnReach {
 				n++
 			}
 		}
@@ -184,6 +186,32 @@ func TestCapsBelongToPlayers(t *testing.T) {
 	b.Leave(b.Players()[0])
 	b.appearFor(4)
 	equal(t, "chunks without players", [2]int{len(b.rooms[0].zone.chunks), len(b.rooms[0].zone.regions)}, [2]int{})
+}
+
+func TestCensusCountsForEverybodyAround(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 1))
+	chunk := func() geom.ChunkPos { return geom.ChunkPos{X: r.Int32N(80) - 40, Z: r.Int32N(80) - 40} }
+	for range 50 {
+		var c census
+		for range r.IntN(40) {
+			c.homes = append(c.homes, chunk())
+			c.at = append(c.at, make([]int32, 2))
+		}
+		slices.SortFunc(c.homes, byPlace)
+		want := make([]int32, len(c.homes))
+		for range 200 {
+			p := chunk()
+			c.add(p, 1)
+			for i, h := range c.homes {
+				if max(abs(h.X-p.X), abs(h.Z-p.Z)) <= spawnReach {
+					want[i]++
+				}
+			}
+		}
+		for i := range want {
+			equal(t, fmt.Sprint("beings around ", c.homes[i]), c.at[i][1], want[i])
+		}
+	}
 }
 
 func TestSlimeChunks(t *testing.T) {

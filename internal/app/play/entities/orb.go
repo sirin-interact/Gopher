@@ -201,7 +201,7 @@ func twins(e *entity.Entity, o *Orb, x *entity.Entity) (*Orb, bool) {
 
 func (w *worker) twin(e *entity.Entity, o *Orb) bool {
 	found := false
-	w.room.ents.InBox(entity.Grow(e.Body.Box(), orbMerge, orbMerge, orbMerge), func(x *entity.Entity) bool {
+	w.room.ents.Around(entity.Grow(e.Body.Box(), orbMerge, orbMerge, orbMerge), func(x *entity.Entity) bool {
 		_, found = twins(e, o, x)
 		return !found
 	})

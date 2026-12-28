@@ -28,7 +28,10 @@ type worker struct {
 	who   path.Walker
 	now   thought
 	close []geom.Vec3 // players around the region at hand
-	_     [64]byte    // keeps the workers out of each other's cache lines
+
+	turns  int32    // of beings that look for a way in the chunk at hand
+	wishes int      // of this tick to look for a way
+	_      [64]byte // keeps the workers out of each other's cache lines
 }
 
 type motion struct{ s *Entities }
@@ -36,11 +39,17 @@ type motion struct{ s *Entities }
 func (motion) Name() string { return "entities" }
 
 func (m motion) Regions(_ *tick.Tick, dst []tick.RegionKey) []tick.RegionKey {
+	m.s.wishes = 0
+	for i := range m.s.workers {
+		m.s.wishes += m.s.workers[i].wishes
+		m.s.workers[i].wishes = 0
+	}
 	for _, r := range m.s.rooms {
 		if r == nil {
 			continue
 		}
 		m.s.look(r)
+		r.ents.Arrange()
 		for p := range r.ents.Chunks() {
 			k := tick.RegionKey{Dim: r.Index, X: p.X >> tick.RegionShift, Z: p.Z >> tick.RegionShift}
 			if n := len(dst); n == 0 || dst[n-1] != k {
@@ -59,6 +68,7 @@ func (m motion) Compute(_ *tick.Tick, n int, k tick.RegionKey, chunks []geom.Chu
 		if len(list) == 0 || !m.s.active(r, p) {
 			continue
 		}
+		w.turns = int32(1 + len(list)/mostSeekers + m.s.wishes/mostSearches)
 		for _, e := range list {
 			if a, ok := e.Logic.(actor); ok {
 				dst = a.act(w, e, dst)

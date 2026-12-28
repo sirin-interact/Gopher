@@ -288,6 +288,19 @@ const (
 	mostDrop       = 3
 )
 
+// mostSearches is how many ways all beings together may look for in a tick before they have to take turns, and
+// mostSeekers how many beings of one chunk can do so in every tick.
+const (
+	mostSearches = 128
+	mostSeekers  = 32
+)
+
+// mayLook reports whether it is the turn of a being to look for a way. Turns depend on what is the same on any worker.
+func (t *thought) mayLook() bool {
+	t.w.wishes++
+	return (t.e.Age+int32(t.e.ID))>>1%t.w.turns == 0
+}
+
 func (t *thought) sight() float64 { return t.m.power(&t.w.s.known).sight }
 
 // walker describes how a being gets on.
@@ -302,7 +315,7 @@ func (t *thought) walker() *path.Walker {
 // inset is how far the middle of a being is from the corner of the blocks it takes up.
 func (t *thought) inset() float64 { return float64(int32(t.b.Size.Width+1)) / 2 }
 
-// walk looks for a way to a place and starts to follow it. It returns whether the way gets there.
+// walk looks for a way to a place and starts to follow it. It returns whether the way gets there. Whoever calls it has asked mayLook.
 func (t *thought) walk(to geom.Vec3, pace float64, reach int32) bool {
 	m, b, f := &t.m.mind, t.b, t.w.paths
 	if !b.OnGround && t.m.fluids.Water <= 0 && t.m.fluids.Lava <= 0 {

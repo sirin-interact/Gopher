@@ -431,7 +431,7 @@ func (t *thought) crowd() {
 		return
 	}
 	others, most := int32(0), t.w.room.cramming
-	t.w.room.ents.InBox(t.b.Box(), func(o *entity.Entity) bool {
+	t.w.room.ents.Around(t.b.Box(), func(o *entity.Entity) bool {
 		if o == t.e || !pushes(o) || o.Vehicle == t.e.ID || t.e.Vehicle != 0 && o.Vehicle == t.e.Vehicle {
 			return true
 		}

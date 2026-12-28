@@ -143,10 +143,11 @@ func huntsPlayers(rank int8, when func(*thought) bool) goal {
 // hunts makes a being hunt the closest one of a class.
 func hunts(rank int8, class string) goal {
 	return goal{rank: rank, uses: aims, begin: func(t *thought) bool {
-		if t.m.mind.dice.below(huntOdds) != 0 || !t.w.room.has(t.w.s.classes[class]) {
+		kinds := t.w.s.classes[class]
+		if t.m.mind.dice.below(huntOdds) != 0 || !t.w.room.has(kinds) {
 			return false
 		}
-		o := t.closest(t.sight(), 4, func(o *entity.Entity, _ *Mob) bool { return t.w.s.Types.Info(o.Type).Is(class) && t.fair(o) != nil })
+		o := t.closest(t.sight(), 4, func(o *entity.Entity, _ *Mob) bool { return contains(kinds, o.Type) && t.fair(o) != nil })
 		if o == nil {
 			return false
 		}
@@ -342,7 +343,7 @@ func (t *thought) face(o *entity.Entity) {
 // hidesFromSun makes a burning being look for shade.
 func hidesFromSun(rank int8, pace float64) goal {
 	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
-		if t.prey() != nil || !t.w.room.sunny || t.m.Fire <= 0 || t.m.Gear[Head].Count > 0 || !t.w.room.open(blockAt(t.b.Pos)) {
+		if t.prey() != nil || !t.w.room.sunny || t.m.Fire <= 0 || t.m.Gear[Head].Count > 0 || !t.w.room.open(blockAt(t.b.Pos)) || !t.mayLook() {
 			return false
 		}
 		for range placeTries {

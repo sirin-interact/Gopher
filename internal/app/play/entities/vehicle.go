@@ -65,7 +65,7 @@ func (h *Hull) show(s *Entities, e *entity.Entity) {
 // meet pushes a vessel away from the beings around it, and finds one that it takes along.
 func (h *Hull) meet(w *worker, e *entity.Entity, b *entity.Body, strength float64, takes bool) {
 	h.taking, h.pushed = 0, geom.Vec3{}
-	w.room.ents.InBox(entity.Grow(b.Box(), shipReach, -0.01, shipReach), func(o *entity.Entity) bool {
+	w.room.ents.Around(entity.Grow(b.Box(), shipReach, -0.01, shipReach), func(o *entity.Entity) bool {
 		if o == e || o.Vehicle == e.ID || e.Vehicle == o.ID || !pushes(o) && !isVessel(o) {
 			return true
 		}

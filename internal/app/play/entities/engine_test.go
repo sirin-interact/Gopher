@@ -132,6 +132,14 @@ func (b *lab) scatterBeings(n int) {
 	b.light(64)
 }
 
+// horde surrounds a place with zombies.
+func (b *lab) horde(n int, at geom.Vec3) {
+	r := rand.New(rand.NewPCG(8, 8))
+	for range n {
+		b.Spawn(b.level, b.Types.ID("minecraft:zombie"), plus(at, geom.Vec3{X: r.Float64()*16 - 8, Z: r.Float64()*16 - 8}), Summoned).Logic.(*Mob).Stays = true
+	}
+}
+
 func (b *lab) hash() string {
 	var list []*entity.Entity
 	for e := range b.level.Ents.(*entity.Index).All() {
@@ -203,6 +211,7 @@ func runScene(t *testing.T, workers, ticks int) (hash string) {
 	}
 	b.scatterThings(400, 200, 24)
 	b.scatterBeings(300)
+	b.horde(200, geom.Vec3{X: -6, Y: 64, Z: 4})
 	done := 0
 	e.AddEnd(system{"count", func(*tick.Tick) {
 		if done++; done == ticks {
@@ -213,7 +222,7 @@ func runScene(t *testing.T, workers, ticks int) (hash string) {
 	if err := e.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if n := b.level.Ents.(*entity.Index).Len(); n < 300 || n >= 1100 {
+	if n := b.level.Ents.(*entity.Index).Len(); n < 300 || n >= 1300 {
 		t.Errorf("%d entities are left, that is no good scene", n)
 	}
 	return hash

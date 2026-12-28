@@ -220,7 +220,7 @@ func (s *Entities) mergeBox(b *entity.Body) geom.AABB {
 // partner reports whether something around e may flow together with it.
 func (w *worker) partner(e *entity.Entity, it *Item) bool {
 	found := false
-	w.room.ents.InBox(w.s.mergeBox(&e.Body), func(o *entity.Entity) bool {
+	w.room.ents.Around(w.s.mergeBox(&e.Body), func(o *entity.Entity) bool {
 		other, ok := o.Logic.(*Item)
 		found = ok && o != e && w.s.together(it, other)
 		return !found

@@ -115,6 +115,7 @@ type Entities struct {
 	players  []*Player
 	byBody   map[entity.ID]*Player
 	workers  []worker
+	wishes   int // of the last tick to look for a way
 	rand     *rand.Rand
 	last     entity.ID
 	turn     []*Player        // buffer

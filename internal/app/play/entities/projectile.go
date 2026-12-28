@@ -270,7 +270,7 @@ func (x *Projectile) first(w *worker, e *entity.Entity, from, to geom.Vec3, shoo
 	margin := min(max(float64(e.Age-1)/20, 0), widestHit)
 	area := entity.Grow(sweptBox(e.Body.Box(), geom.Vec3{X: to.X - from.X, Y: to.Y - from.Y, Z: to.Z - from.Z}), 1, 1, 1)
 	share = math.Inf(1)
-	w.room.ents.InBox(area, func(o *entity.Entity) bool {
+	w.room.ents.Around(area, func(o *entity.Entity) bool {
 		if o == e || !x.away && shooter != nil && (o == shooter || o.Vehicle != 0 && o.Vehicle == shooter.Vehicle || o.Vehicle == shooter.ID) || !hittable(o) || slices.Contains(x.struck, o.ID) {
 			return true
 		}

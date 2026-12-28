@@ -100,7 +100,7 @@ func (z *zone) cover(r *room, home geom.ChunkPos, by int32) {
 // census counts the beings that share the limits of their category.
 type census struct {
 	total   []int32         // by category
-	homes   []geom.ChunkPos // of the players when it was taken
+	homes   []geom.ChunkPos // of the players when it was taken, by row
 	at      [][]int32       // by home and category
 	charges []charge
 	open    uint64 // categories with room for more, one bit each
@@ -144,15 +144,19 @@ func (s *Entities) count(r *room) {
 
 // add counts one more being of a category for everybody who lives around a chunk.
 func (c *census) add(p geom.ChunkPos, group uint8) {
-	for i, home := range c.homes {
-		if close(home, p) {
+	for i, end := c.rows(p); i < end; i++ {
+		if abs(c.homes[i].X-p.X) <= spawnReach {
 			c.at[i][group]++
 		}
 	}
 }
 
-func close(home, p geom.ChunkPos) bool {
-	return max(abs(home.X-p.X), abs(home.Z-p.Z)) <= spawnReach
+// rows returns the range of the homes in the rows around a chunk.
+func (c *census) rows(p geom.ChunkPos) (first, end int) {
+	before := func(home geom.ChunkPos, z int32) int { return int(home.Z) - int(z) }
+	first, _ = slices.BinarySearchFunc(c.homes, p.Z-spawnReach, before)
+	n, _ := slices.BinarySearchFunc(c.homes[first:], p.Z+spawnReach+1, before)
+	return first, first + n
 }
 
 func abs(v int32) int32 { return max(v, -v) }
@@ -170,8 +174,9 @@ func (s *Entities) allows(r *room, group uint8, p geom.ChunkPos) bool {
 	if int64(r.census.total[group]) >= int64(limit)*int64(len(r.zone.chunks))/spawnSquare {
 		return false
 	}
-	for i, home := range r.census.homes {
-		if close(home, p) && r.census.at[i][group] < limit {
+	c := &r.census
+	for i, end := c.rows(p); i < end; i++ {
+		if abs(c.homes[i].X-p.X) <= spawnReach && c.at[i][group] < limit {
 			return true
 		}
 	}
