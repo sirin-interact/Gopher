@@ -254,7 +254,9 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
     @Override
     public int getCooldown(Key group) {
         Integer end = pauses.get(group.asString());
-        return end == null ? 0 : Math.max(0, end - Live.tick());
+        int known = end == null ? 0 : Math.max(0, end - Live.tick());
+        // The game lets items wait as well, such as ender pearls and shields.
+        return field("cooldown:" + group.asString()) instanceof Number ticks ? Math.max(known, ticks.intValue()) : known;
     }
 
     @Override

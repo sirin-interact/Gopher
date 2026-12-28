@@ -356,9 +356,19 @@ func (s *Entities) coolDown(p *Player, st item.Stack) {
 func (s *Entities) SetCooldown(p *Player, group key.Key, ticks int32) {
 	p.pauses = slices.DeleteFunc(p.pauses, func(x pause) bool { return x.until <= p.Age || x.group == group })
 	if ticks > 0 {
-		p.pauses = append(p.pauses, pause{group, p.Age + ticks})
+		p.pauses = append(p.pauses, pause{group, p.Age + min(ticks, math.MaxInt32-p.Age)})
 	}
 	p.send(&out.Cooldown{Group: group, Ticks: max(ticks, 0)})
+}
+
+// Cooldown returns the ticks until a player may use a group of items again.
+func (p *Player) Cooldown(group key.Key) int32 {
+	for _, x := range p.pauses {
+		if x.group == group {
+			return max(x.until-p.Age, 0)
+		}
+	}
+	return 0
 }
 
 // --- armor --------------------------------------------------------------------------------------------------------------

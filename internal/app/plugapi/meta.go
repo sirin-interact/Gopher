@@ -85,6 +85,9 @@ func (o ops) EntityMeta(id int32, name string) (any, error) {
 	}
 	// Plugins look at these all the time, and the whole saved form of a player takes long to make.
 	p, isPlayer := e.Logic.(*entities.Player)
+	if group, ok := strings.CutPrefix(name, cooldownField); ok && isPlayer {
+		return p.Cooldown(key.Key(group)), nil
+	}
 	switch {
 	case isPlayer && told[name] != nil:
 		if s := o.api.game.Sessions.Of(e.ID); s != nil {
