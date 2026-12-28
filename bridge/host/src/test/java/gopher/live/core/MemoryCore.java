@@ -234,9 +234,14 @@ public final class MemoryCore implements Link {
         };
     }
 
+    /** Whether the host has asked for an event. */
+    public boolean wants(int number) {
+        return TestRegion.wanted(region).get(number);
+    }
+
     /** Fires an event when somebody listens. The fields are written in the order of the schema. */
     public Answer fire(int number, Consumer<Out> fields) {
-        if (!everything && !TestRegion.wanted(region).get(number)) {
+        if (!everything && !wants(number)) {
             return Answer.UNHEARD;
         }
         Out out = new Out();

@@ -1,11 +1,13 @@
 # Plugins that use server internals, by name. A line says one of these things:
 #   with          the plugin needs them
+#   better with   some of its features need them, the rest works without
 #   without       it does well without them, although it names some
 #   anything else why the plugin cannot work, so it is not loaded
 # Plugins that are not listed get server internals when they link to them. Listed ones are not searched at the start.
 AxGraves=with
 BedWars1058=with
 BentoBox=with
+CrazyCrates=with
 DecentHolograms=with
 EzChestShop=with
 FancyHolograms=with
@@ -26,10 +28,10 @@ FastAsyncWorldEdit=edits chunk sections of server internals, which Gopher keeps 
 GSit=lets players sit on entities of its own that only exist in server internals
 InvSeePlusPlus=opens inventories of its own through server internals
 Orebfuscator=reads chunk sections of server internals, which Gopher keeps elsewhere
+LevelledMobs=better with
 AuraSkills=without
 Chunky=without
 CrateReloaded=without
-CrazyCrates=without
 DeluxeMenus=without
 Essentials=without
 Geyser-Spigot=without

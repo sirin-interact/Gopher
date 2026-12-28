@@ -425,8 +425,8 @@ func (p *Publisher) Push(e *entity.Entity) {
 // Chunk sends m with the next publish to everyone who has the chunk already.
 func (p *Publisher) Chunk(l *tick.Level, at geom.ChunkPos, m out.Message) {
 	if c := p.levelOf(l).cells[at]; c != nil {
-		if c.mask != nil {
-			if b, ok := m.(*out.BlockEntityData); ok && c.mask.has(b.Pos) {
+		if b, ok := m.(*out.BlockEntityData); ok {
+			if col := l.Blocks.Column(at); c.mask != nil && c.mask.has(b.Pos) || col != nil && col.Changed(b.Pos) {
 				return // it comes with the block
 			}
 		}

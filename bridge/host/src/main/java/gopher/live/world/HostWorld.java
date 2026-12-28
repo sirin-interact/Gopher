@@ -1,5 +1,6 @@
 package gopher.live.world;
 
+import gopher.boot.FeatureFlags;
 import gopher.boot.HostContext;
 import gopher.boot.LegacyGameRule;
 import gopher.gen.Box;
@@ -47,6 +48,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.Difficulty;
 import org.bukkit.Effect;
+import org.bukkit.FeatureFlag;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.GameRule;
 import org.bukkit.HeightMap;
@@ -141,6 +143,11 @@ public abstract class HostWorld implements World {
     @Override
     public Environment getEnvironment() {
         return ENVIRONMENTS[info.env()];
+    }
+
+    @Override
+    public Set<FeatureFlag> getFeatureFlags() {
+        return FeatureFlags.USUAL;
     }
 
     @Override
