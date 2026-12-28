@@ -6,7 +6,6 @@ import gopher.gen.BlockView;
 import gopher.live.Live;
 import gopher.live.world.HostWorld;
 import gopher.live.world.PlannedBlock;
-import gopher.live.world.Worlds;
 import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
 import gopher.value.Values;
@@ -100,12 +99,15 @@ public final class BlockStates {
     }
 
     public static BlockState of(Block block, boolean snapshot) {
-        BlockView view = Live.core().blockView(
-                Worlds.idOf(block.getWorld()), block.getX(), block.getY(), block.getZ());
-        Compound tile = view.data() == null ? null : (Compound) NbtReader.network(view.data());
-        int planned = PlannedBlock.at((HostWorld) block.getWorld(), block.getX(), block.getY(), block.getZ());
-        return planned < 0 ? create(block, BlockForms.of(view.s()), tile, snapshot)
-                : planned(block, BlockForms.of(planned));
+        HostWorld world = (HostWorld) block.getWorld();
+        int planned = PlannedBlock.at(world, block.getX(), block.getY(), block.getZ());
+        if (planned >= 0) {
+            return create(block, BlockForms.of(planned),
+                    PlannedBlock.tileAt(world, block.getX(), block.getY(), block.getZ()), snapshot);
+        }
+        BlockView view = Live.core().blockView(world.id(), block.getX(), block.getY(), block.getZ());
+        return create(block, BlockForms.of(view.s()),
+                view.data() == null ? null : (Compound) NbtReader.network(view.data()), snapshot);
     }
 
     /** What a block is going to be. */

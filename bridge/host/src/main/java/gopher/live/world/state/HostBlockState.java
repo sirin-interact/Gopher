@@ -4,7 +4,7 @@ import gopher.live.Fields;
 import gopher.live.Live;
 import gopher.live.world.HostWorld;
 import gopher.live.world.OldData;
-import gopher.live.world.Worlds;
+import gopher.live.world.PlannedBlock;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtWriter;
 import gopher.value.persistent.DataContainer;
@@ -77,8 +77,9 @@ public abstract class HostBlockState implements BlockState, Fields {
         if (tile == null || kind == null || !kind.equals(BlockStates.entityOf(data))) {
             return;
         }
-        Live.core().blockSetEntity(Worlds.idOf(block.getWorld()), block.getX(), block.getY(), block.getZ(),
-                NbtWriter.network(tile));
+        if (!PlannedBlock.keep(getWorld(), block.getX(), block.getY(), block.getZ(), tile)) {
+            Live.core().blockSetEntity(getWorld().id(), block.getX(), block.getY(), block.getZ(), NbtWriter.network(tile));
+        }
     }
 
     public boolean isSnapshot() {

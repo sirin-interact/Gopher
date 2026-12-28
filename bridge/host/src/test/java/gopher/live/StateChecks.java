@@ -1,12 +1,20 @@
 package gopher.live;
 
+import static gopher.live.LiveChecks.core;
+import static gopher.live.LiveChecks.player;
+import static gopher.live.LiveChecks.ticks;
 import static gopher.live.LiveChecks.world;
 import static gopher.value.Check.holds;
 import static gopher.value.Check.needsPack;
 import static gopher.value.Check.same;
 
+import gopher.live.world.state.HostBlockState;
+import gopher.value.nbt.Compound;
+import gopher.value.nbt.NbtWriter;
+import java.util.ArrayList;
 import java.util.List;
 import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
 import org.bukkit.DyeColor;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -19,6 +27,12 @@ import org.bukkit.block.Sign;
 import org.bukkit.block.TileState;
 import org.bukkit.block.sign.Side;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.HandlerList;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 
@@ -102,6 +116,50 @@ final class StateChecks {
         holds(!((TileState) block.getState()).getPersistentDataContainer().has(key), "not before the update");
         state.update();
         same("Alice", ((TileState) block.getState()).getPersistentDataContainer().get(key, PersistentDataType.STRING));
+    }
+
+    /** Plugins mark blocks while they are being placed. The core has them only when the event is over. */
+    public static void placedBlocksAreMarked() {
+        needsPack();
+        NamespacedKey key = new NamespacedKey("rules", "owner");
+        List<String> seen = new ArrayList<>();
+        boolean[] refuse = {false};
+        Listener listener = new Listener() {
+            @EventHandler
+            void on(BlockPlaceEvent event) {
+                TileState state = (TileState) event.getBlockPlaced().getState();
+                state.getPersistentDataContainer().set(key, PersistentDataType.STRING, "Alice");
+                holds(state.update(), "marked");
+                event.setCancelled(refuse[0]);
+            }
+
+            @EventHandler(priority = EventPriority.MONITOR)
+            void later(BlockPlaceEvent event) {
+                seen.add(owner(event.getBlock()));
+            }
+
+            private String owner(Block block) {
+                return ((TileState) block.getState()).getPersistentDataContainer().get(key, PersistentDataType.STRING);
+            }
+        };
+        Player alice = player("Alice");
+        Block block = world().getBlockAt(7, 80, -40);
+        Bukkit.getPluginManager().registerEvents(listener, Anybody.PLUGIN);
+        ticks(1);
+        try {
+            holds(core.place(alice.getEntityId(), 7, 80, -40, Material.CHEST), "placed");
+            Live.core().blockSetEntity(0, 7, 80, -40, NbtWriter.network(Compound.of("LootTable", "minecraft:x")));
+            refuse[0] = true;
+            holds(!core.place(alice.getEntityId(), 8, 80, -40, Material.CHEST), "refused");
+        } finally {
+            HandlerList.unregisterAll(listener);
+        }
+        ticks(1);
+        same(List.of("Alice", "Alice"), seen);
+        TileState state = (TileState) block.getState();
+        same("Alice", state.getPersistentDataContainer().get(key, PersistentDataType.STRING));
+        same("minecraft:x", ((HostBlockState) state).field("LootTable"));
+        same(Material.AIR, world().getBlockAt(8, 80, -40).getType());
     }
 
     public static void spawnersAndBannersAreChanged() {
