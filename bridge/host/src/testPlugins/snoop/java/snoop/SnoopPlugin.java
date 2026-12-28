@@ -16,6 +16,8 @@ import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -113,6 +115,7 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
                 case "later" -> later(channel(Bukkit.getPlayerExact(arguments[1])));
                 case "fail" -> fail();
                 case "trip" -> trip(channel(Bukkit.getPlayerExact(arguments[1])));
+                case "beasts" -> beasts();
                 case "crowd" -> crowd(Integer.parseInt(arguments[1]));
                 default -> getLogger().warning("Knows no " + arguments[0]);
             }
@@ -148,6 +151,34 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
             }
         });
         getLogger().info("The next bundle gets a handler in between");
+    }
+
+    /** Looks behind one entity of every type. */
+    private void beasts() throws ReflectiveOperationException {
+        World world = Bukkit.getWorlds().getFirst();
+        int seen = 0;
+        for (EntityType type : EntityType.values()) {
+            if (type == EntityType.PLAYER || !type.isSpawnable()) {
+                continue;
+            }
+            Entity entity;
+            try {
+                entity = world.spawnEntity(world.getSpawnLocation(), type);
+            } catch (RuntimeException e) {
+                continue; // others may not appear this way
+            }
+            entity.setCustomName("Beast");
+            Object handle = call(entity, "getHandle");
+            boolean same = call(handle, "getBukkitEntity") == entity && call(handle, "getId").equals(entity.getEntityId())
+                    && call(handle, "getUUID").equals(entity.getUniqueId());
+            String name = String.valueOf(call(call(handle, "getCustomName"), "getString"));
+            if (!same || !name.equals("Beast") || call(handle, "getEntityData") == null) {
+                getLogger().warning("There is something else behind " + type + ": " + handle);
+            }
+            entity.remove();
+            seen++;
+        }
+        getLogger().info("Looked behind " + (seen > 100 ? "all" : seen) + " beasts");
     }
 
     private void fail() throws ReflectiveOperationException {

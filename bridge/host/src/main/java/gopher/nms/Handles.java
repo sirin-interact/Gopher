@@ -57,12 +57,18 @@ public final class Handles {
         return handle;
     }
 
-    /** Only players have an object behind them so far. */
+    /** Plugins can read from what is behind an entity that is no player. What they change there stays there. */
     public static Object entity(Object entity) {
         if (entity instanceof HostPlayer) {
             return player(entity);
         }
-        throw new UnsupportedOperationException("Gopher has no internals for entities other than players");
+        HostEntity host = (HostEntity) entity;
+        Object handle = Internals.hollow().entityOf(host);
+        if (Bukkit.isPrimaryThread() && !host.isGone() && !Integer.valueOf(Live.tick()).equals(Official.get(handle, "refreshed"))) {
+            Official.set(handle, "refreshed", Live.tick());
+            EntityAccess.refresh(handle, host);
+        }
+        return handle;
     }
 
     /** Runs work on the server thread like the official server: at once when this is it, otherwise in the next tick. */
