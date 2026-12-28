@@ -12,7 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
-var errShort = errors.New("the chunk ends too early")
+var errShort = errors.New("the answer ends too early")
 
 // numbers knows what the numbers of the JVM are here. Datapacks can give biomes other ones.
 type numbers struct {

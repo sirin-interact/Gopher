@@ -172,6 +172,9 @@ func (h *Helper) Origin(ctx context.Context) (p geom.ChunkPos, err error) {
 	err = h.ask(ctx, findOrigin, nil, func(_ context.Context, _ *session, answer []byte) error {
 		r := reader{b: answer}
 		p = geom.ChunkPos{X: int32(r.u32()), Z: int32(r.u32())}
+		if r.failed {
+			return errShort
+		}
 		return nil
 	})
 	if err != nil {
@@ -376,18 +379,18 @@ func (h *Helper) rest() {
 // Close ends the JVM after it has written the chunks that are only begun. Calls under way fail.
 func (h *Helper) Close() error {
 	h.mu.Lock()
-	s, leaving := h.session, h.leaving
-	h.closed, h.session = true, nil
+	h.closed = true
+	if h.session != nil {
+		h.session, h.leaving = nil, h.session
+	}
+	last := h.leaving
 	if h.idle != nil {
 		h.idle.Stop()
 	}
 	h.mu.Unlock()
-	if s != nil {
-		s.abort(ErrClosed)
-		s.stop()
-	}
-	if leaving != nil {
-		<-leaving.ended
+	if last != nil {
+		last.abort(ErrClosed)
+		last.stop()
 	}
 	return nil
 }

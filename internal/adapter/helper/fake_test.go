@@ -468,6 +468,24 @@ func TestCloseWaitsForAProcessThatIsLeaving(t *testing.T) {
 	}
 }
 
+func TestEverybodyWhoClosesWaits(t *testing.T) {
+	t.Setenv("GOPHER_TEST_FAREWELL", "300ms")
+	h, _ := pretended(t, nil)
+	if _, err := order(t, h, "hello"); err != nil {
+		t.Fatal(err)
+	}
+	var group sync.WaitGroup
+	for range 3 {
+		group.Go(func() {
+			must(t, h.Close())
+			if _, err := os.Stat(h.o.Dir + "/running"); err == nil {
+				t.Error("the process is still writing")
+			}
+		})
+	}
+	group.Wait()
+}
+
 func TestCloseInterruptsAStart(t *testing.T) {
 	starting := make(chan struct{})
 	h, _ := pretended(t, func(o *Options) {
