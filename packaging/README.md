@@ -24,6 +24,7 @@ gh attestation verify gopher-linux-amd64 --repo sirin-interact/Gopher
 Gopher needs Java 25; a runtime without compiler is enough. It uses the folder in which it starts, which may be empty or that of a Paper server.
 Stop Paper first and keep a copy of the folder.
 
+Start it in a terminal, on Linux after `chmod +x gopher-linux-amd64`. macOS is not supported yet.
 The first start creates `eula.txt` and ends. Read the [Minecraft EULA](https://aka.ms/MinecraftEULA), set `eula=true` if you agree, and start again.
 
 ## Linux with systemd
