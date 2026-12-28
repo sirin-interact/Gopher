@@ -212,6 +212,25 @@ func TestBlockEntityFollowsItsBlock(t *testing.T) {
 	}
 }
 
+func TestOldDataComesBeforeTheNewBlock(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 3)
+	c := r.join(l, 0, 0, 2)
+	r.settled()
+	at := geom.BlockPos{X: 1, Y: 2, Z: 3}
+	r.Chunk(l, geom.ChunkPos{}, &out.BlockEntityData{Pos: at, Type: 7, Data: sign{"old"}.ClientData()})
+	l.Blocks.Set(at, 5)
+	l.Blocks.Column(geom.ChunkPos{}).PutEntity(&world.BlockEntity{Pos: at, Type: 7, Data: sign{"new"}})
+	r.step()
+	if len(c.other) != 2 {
+		t.Fatalf("got %d messages", len(c.other))
+	}
+	if text, _ := c.other[1].(*out.BlockEntityData).Data.(*nbt.Compound).String("text"); text != "new" {
+		t.Errorf("the client ends with the %s data", text)
+	}
+}
+
 func TestLightGoesToTheEdgeOnly(t *testing.T) {
 	r := newRig(t, 1, nil)
 	l := r.addLevel(1)
