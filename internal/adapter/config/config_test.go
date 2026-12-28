@@ -133,7 +133,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 			t.Errorf("%s %s=%s: is listed as %s, but changed the result: %v", file, key, value, class, changed)
 		}
 	}
-	if count["honoured"] != 45+49+112 || count["silent"] != 7+20+12+4+6 {
+	if count["honoured"] != 45+50+114 || count["silent"] != 7+20+11+4+6 {
 		t.Errorf("unexpected number of keys: %v", count)
 	}
 	for _, table := range []struct {
@@ -142,11 +142,11 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 		count        int
 	}{
 		{"server.properties", "", unsupported.properties, 20},
-		{"global", "", unsupported.global, 58},
-		{"world", "", unsupported.world, 176},
+		{"global", "", unsupported.global, 57},
+		{"world", "", unsupported.world, 175},
 		{"bukkit", "", unsupported.bukkit, 3},
-		{"spigot", "", unsupported.spigot, 9},
-		{"spigot", "world-settings.default.", unsupported.spigotWorld, 56},
+		{"spigot", "", unsupported.spigot, 8},
+		{"spigot", "world-settings.default.", unsupported.spigotWorld, 55},
 	} {
 		n := 0
 		eachLeaf(table.prefix, table.root, func(key string, leaf *yaml.Node) {
@@ -502,7 +502,7 @@ func TestLevelTypeMustBeAName(t *testing.T) {
 
 func TestUnsupportedCommandSettings(t *testing.T) {
 	c, log := files{"server.properties": "white-list=false\n", "commands.yml": "command-block-overrides: [say]\nignore-vanilla-permissions: true\naliases: {a: [b]}\n"}.load(t)
-	if len(c.Aliases) != 1 || len(log.warn) != 1 || !strings.Contains(log.warn[0], ": command-block-overrides, ignore-vanilla-permissions in commands.yml") {
+	if len(c.Aliases) != 1 || len(c.VanillaOrders) != 1 || c.VanillaOrders[0] != "say" || len(log.warn) != 1 || !strings.Contains(log.warn[0], ": ignore-vanilla-permissions in commands.yml") {
 		t.Errorf("got %v, %q", c.Aliases, log.warn)
 	}
 }

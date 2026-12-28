@@ -1,5 +1,4 @@
 commands:
-  silent-commandblock-console: false
 advancements:
   disable-saving: false
   disabled: [minecraft:story/disabled]
