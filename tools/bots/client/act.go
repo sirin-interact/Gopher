@@ -313,6 +313,13 @@ func (b *Bot) CloseWindow() error {
 	})
 }
 
+// Window returns the number of the open window, 0 without one.
+func (b *Bot) Window() int32 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.windows.id
+}
+
 // Slots returns the content of the open window or, without one, of the inventory.
 func (b *Bot) Slots() []layout.Stack {
 	b.mu.Lock()
