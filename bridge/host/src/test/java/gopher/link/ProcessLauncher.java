@@ -22,7 +22,7 @@ public final class ProcessLauncher {
             classpath.add(new File(entry).toURI().toURL());
         }
         ApiLoader loader = new ApiLoader(classpath.toArray(URL[]::new), ClassLoader.getPlatformClassLoader());
-        loader.service("gopher.boot.HostModule", "gopher.link.LiveFake");
+        loader.service("gopher.boot.HostModule", "gopher.value.ValueModule\ngopher.link.LiveFake");
         Thread.currentThread().setContextClassLoader(loader);
         loader.loadClass("gopher.link.HostProcess").getMethod("main", ApiLoader.class).invoke(null, loader);
     }

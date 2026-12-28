@@ -1,0 +1,618 @@
+package blocks
+
+import (
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// opening makes the use function of blocks that show a window without content of their own.
+func opening(kind WindowKind) func(*level, pos, state, *Click) result {
+	return func(l *level, p pos, s state, c *Click) result {
+		c.By.Open(l.place(p, s), Window{Kind: kind})
+		return done
+	}
+}
+
+func useEnderChest(l *level, p pos, s state, c *Click) result {
+	if !l.lidBlocked(p) {
+		c.By.Open(l.place(p, s), Window{Kind: EnderChest})
+	}
+	return done
+}
+
+// openShulker opens the box when its lid has room.
+func openShulker(l *level, p pos, s state, c *Click) result {
+	at := block.Next(p, l.b.table.Facing(s))
+	if l.b.table.Any(l.get(at), registry.FullCollision) {
+		return done
+	}
+	return openStorage(l, p, s, c)
+}
+
+// keepContent leaves everything in a shulker box, because the item that drops carries it.
+func keepContent(*level, pos, state) {}
+
+// --- cauldrons ------------------------------------------------------------------------------------------------------
+
+func cauldronMeasure(l *level, _ pos, s state) int {
+	if l.b.is(s, l.b.known.lavaCauldron) {
+		return 3
+	}
+	return l.b.table.Get(s, block.Level)
+}
+
+func useCauldronWith(l *level, p pos, s state, c *Click) result {
+	k, t := &l.b.known, l.b.table
+	id := c.Stack.Item
+	empty, water, lava, snow := l.b.is(s, k.cauldron), l.b.is(s, k.waterCauldron), l.b.is(s, k.lavaCauldron), l.b.is(s, k.snowyPot)
+	full := t.Get(s, block.Level) == 3
+	swap := func(to item.Stack, next state, sound registry.ID) result {
+		l.set(p, next, notify)
+		l.sound(p, sound, 1, 1, 0)
+		l.swapFor(c, to)
+		return done
+	}
+	x := &l.b.sounds
+	switch {
+	case id == k.waterBucket:
+		return swap(one(k.bucket), t.With(k.waterCauldron, block.Level, 3), x.BucketEmpty)
+	case id == k.lavaBucket:
+		return swap(one(k.bucket), k.lavaCauldron, x.BucketEmptyLava)
+	case id == k.snowBucket:
+		return swap(one(k.bucket), t.With(k.snowyPot, block.Level, 3), x.BucketEmptySnow)
+	case id == k.bucket && lava:
+		return swap(one(k.lavaBucket), k.cauldron, x.BucketFillLava)
+	case id == k.bucket && water && full:
+		return swap(one(k.waterBucket), k.cauldron, x.BucketFill)
+	case id == k.bucket && snow && full:
+		return swap(one(k.snowBucket), k.cauldron, x.BucketFillSnow)
+	case id == k.bottle && water:
+		return swap(l.b.env.Items.Bottled(), l.lowered(s), x.BottleFill)
+	case l.b.env.Items.IsWater(c.Stack) && (empty || water && !full):
+		next := k.waterCauldron
+		if water {
+			next = t.With(s, block.Level, t.Get(s, block.Level)+1)
+		} else {
+			next = t.With(next, block.Level, 1)
+		}
+		return swap(one(k.bottle), next, x.BottleEmpty)
+	case water:
+		if washed, ok := l.b.env.Items.Washed(c.Stack); ok {
+			l.set(p, l.lowered(s), notify)
+			l.swapFor(c, washed)
+			return done
+		}
+	}
+	return passed
+}
+
+// lowered returns a cauldron with one level less.
+func (l *level) lowered(s state) state {
+	if n := l.b.table.Get(s, block.Level); n > 1 {
+		return l.b.table.With(s, block.Level, n-1)
+	}
+	return l.b.known.cauldron
+}
+
+func insideCauldron(l *level, p pos, s state, e being) {
+	hot := l.b.is(s, l.b.known.lavaCauldron)
+	surface := 6 + 3*l.b.table.Get(s, block.Level)
+	if hot {
+		surface = 15
+	}
+	if e.Body.Pos.Y > float64(p.Y)+float64(surface)/16 {
+		return
+	}
+	if hot {
+		l.b.env.Beings.Ignite(e, 300)
+		l.b.env.Beings.Hurt(e, "minecraft:lava", 4, nil)
+		return
+	}
+	if l.b.env.Beings.Douse(e) {
+		l.set(p, l.lowered(s), notify)
+	}
+}
+
+// --- candles, campfires and cake ------------------------------------------------------------------------------------
+
+func useCandle(l *level, p pos, s state, c *Click) result {
+	if !l.b.table.Is(s, block.Lit) || !empty(c.Stack) {
+		return passed
+	}
+	l.set(p, l.doused(p, s), notify)
+	return done
+}
+
+// doused returns a state without its flame, and lets everybody hear it go out.
+func (l *level) doused(p pos, s state) state {
+	k := l.kind(s)
+	if !k.is(burnable) || !l.b.table.Is(s, block.Lit) {
+		return s
+	}
+	sound := l.b.sounds.CandleExtinguish
+	if k.is(campfire) {
+		sound = l.b.sounds.FireExtinguish
+	}
+	l.sound(p, sound, 1, 1, 0)
+	return l.b.table.Put(s, block.Lit, false)
+}
+
+func struckCandle(l *level, p pos, s state, by being, _ face, _ geom.Vec3) {
+	if by != nil && l.b.env.Beings.Describe(by).Burning && !l.b.table.Is(s, block.Lit) && !l.b.table.Is(s, block.Waterlogged) {
+		l.set(p, l.b.table.Put(s, block.Lit, true), notify)
+	}
+}
+
+func cakeMeasure(l *level, _ pos, s state) int { return 14 - 2*l.b.table.Get(s, block.Bites) }
+
+func useCake(l *level, p pos, s state, c *Click) result {
+	if !c.By.Feed(2, 0.1) {
+		return passed
+	}
+	t := l.b.table
+	if n := t.Get(s, block.Bites); n < 6 {
+		l.set(p, t.With(s, block.Bites, n+1), notify)
+	} else {
+		l.remove(p, notify)
+	}
+	return done
+}
+
+func useCakeWith(l *level, p pos, s state, c *Click) result {
+	if l.b.table.Get(s, block.Bites) != 0 {
+		return passed
+	}
+	topped := l.b.candleCakes[l.b.blockOf(c.Stack)]
+	if topped == block.Air {
+		return passed
+	}
+	l.sound(p, l.b.sounds.CakeCandle, 1, 1, 0)
+	l.set(p, topped, notify)
+	l.spend(c)
+	return done
+}
+
+func useCandleCake(l *level, p pos, s state, c *Click) result {
+	if c.Side == geom.Up || c.Cursor.Y > 0.5 {
+		if r := useCandle(l, p, s, c); r != passed {
+			return r
+		}
+	}
+	cake := l.b.known.cake
+	if cake == block.Air || !c.By.Feed(2, 0.1) {
+		return passed
+	}
+	l.spoil(&Broken{Pos: p, State: s, By: c.By.Body()})
+	l.set(p, l.b.table.With(cake, block.Bites, 1), notify)
+	return done
+}
+
+// --- composter ------------------------------------------------------------------------------------------------------
+
+const (
+	compostFull  = 7
+	compostReady = 8
+)
+
+func composterMeasure(l *level, _ pos, s state) int { return l.b.table.Get(s, block.Level) }
+
+func useComposterWith(l *level, p pos, s state, c *Click) result {
+	if l.b.table.Get(s, block.Level) >= compostReady {
+		return passed
+	}
+	if _, ok := l.b.data.Compost(c.Stack.Item); !ok {
+		return passed
+	}
+	if l.b.table.Get(s, block.Level) < compostFull {
+		l.compost(p, s, c.Stack.Item)
+		l.spend(c)
+	}
+	return done
+}
+
+// compost puts one item into a composter. The first layer always succeeds.
+func (l *level) compost(p pos, s state, id registry.ID) bool {
+	compost, ok := l.b.data.Compost(id)
+	n := l.b.table.Get(s, block.Level)
+	if !ok || n >= compostFull {
+		return false
+	}
+	raised := n == 0 && compost.Chance > 0 || l.b.rand.Float64() < float64(compost.Chance)
+	up := int32(0)
+	if raised {
+		up = 1
+		s = l.b.table.With(s, block.Level, n+1)
+		l.set(p, s, notify)
+		if n+1 == compostFull {
+			l.schedule(p, s, 20)
+		}
+	}
+	l.happen(p, "COMPOSTER_FILL", up, 0)
+	return true
+}
+
+func tickComposter(l *level, p pos, s state) {
+	if l.b.table.Get(s, block.Level) == compostFull {
+		l.set(p, l.b.table.With(s, block.Level, compostReady), notify)
+		l.sound(p, l.b.sounds.ComposterReady, 1, 1, 0)
+	}
+}
+
+func placedComposter(l *level, p pos, s, _ state, _ bool) {
+	if l.b.table.Get(s, block.Level) == compostFull {
+		l.schedule(p, s, 20)
+	}
+}
+
+func useComposter(l *level, p pos, s state, _ *Click) result {
+	if l.b.table.Get(s, block.Level) != compostReady {
+		return passed
+	}
+	l.toss(block.Next(p, geom.Up), one(l.b.known.boneMeal))
+	l.set(p, l.b.table.With(s, block.Level, 0), notify)
+	l.sound(p, l.b.sounds.ComposterEmpty, 1, 1, 0)
+	return done
+}
+
+// --- beds, anchors and portals --------------------------------------------------------------------------------------
+
+// useBed sends the player to sleep at the head of the bed, or destroys both where nobody can sleep.
+func useBed(l *level, p pos, s state, c *Click) result {
+	other := block.Next(p, l.otherHalf(s))
+	if !l.completes(s, l.get(other)) {
+		return refused
+	}
+	head, foot := p, other
+	if l.b.table.Get(s, block.Part) == block.Foot {
+		head, foot = other, p
+	}
+	if !l.explosiveBeds {
+		c.By.Sleep(head)
+		return done
+	}
+	l.remove(foot, rigid)
+	l.burst(head, c.By)
+	return done
+}
+
+// useStrawBed is only for sleeping, whatever happens to other beds in the dimension.
+func useStrawBed(l *level, p pos, s state, c *Click) result {
+	if l.explosiveBeds {
+		return passed
+	}
+	return useBed(l, p, s, c)
+}
+
+// burst lets a block explode that a player cannot use in this dimension.
+func (l *level) burst(p pos, by Player) {
+	s := l.get(p)
+	l.remove(p, notify)
+	l.explode(&explosion{at: block.Middle(p), power: 5, fire: true, by: by.Body(), block: s, decay: l.flag("minecraft:block_explosion_drop_decay")})
+}
+
+// Occupy marks both halves of a bed as used or free.
+func (b *Blocks) Occupy(at Place, taken bool) {
+	l := b.of(at.Level)
+	if s := l.get(at.Pos); l.kind(s).is(bed) {
+		l.set(at.Pos, b.table.Put(s, block.Occupied, taken), notify)
+	}
+}
+
+func anchorMeasure(l *level, _ pos, s state) int { return l.b.table.Get(s, block.Charges) * 15 / 4 }
+
+func useAnchorWith(l *level, p pos, s state, c *Click) result {
+	n := l.b.table.Get(s, block.Charges)
+	if c.Stack.Item != l.b.known.glowstone || n >= 4 {
+		return passed
+	}
+	l.set(p, l.b.table.With(s, block.Charges, n+1), notify)
+	l.sound(p, l.b.sounds.AnchorCharge, 1, 1, 0)
+	l.spend(c)
+	return done
+}
+
+func useAnchor(l *level, p pos, s state, c *Click) result {
+	if l.b.table.Get(s, block.Charges) == 0 {
+		return passed
+	}
+	if !l.anchorsWork {
+		l.burst(p, c.By)
+		return done
+	}
+	c.By.SetHome(l.Level, p)
+	return done
+}
+
+func frameMeasure(l *level, _ pos, s state) int { return fullPower * l.b.table.Get(s, block.Eye) }
+
+// fillFrame puts an eye into the frame of an end portal, and opens the portal when it was the last one.
+func (l *level) fillFrame(at pos, c *Click) result {
+	t := l.b.table
+	s := l.get(at)
+	if !l.kind(s).is(portalFrameBlock) || t.Is(s, block.Eye) {
+		return passed
+	}
+	l.set(at, t.Put(s, block.Eye, true), 0)
+	l.measured(at, t.Block(s))
+	l.spend(c)
+	l.happen(at, "END_PORTAL_FRAME_FILL", 0, 0)
+	if corner, ok := l.endRing(at); ok {
+		for x := range int32(3) {
+			for z := range int32(3) {
+				l.set(block.Add(corner, x, 0, z), l.b.known.endPortal, 0)
+			}
+		}
+		l.happen(block.Add(corner, 1, 0, 1), "SOUND_END_PORTAL_SPAWN", 0, 0)
+	}
+	return done
+}
+
+// endRing looks for a whole ring of twelve frames with eyes around p. It returns the corner of its inside.
+func (l *level) endRing(p pos) (pos, bool) {
+	t := l.b.table
+	for x := int32(-3); x <= 3; x++ {
+		for z := int32(-3); z <= 3; z++ {
+			corner := block.Add(p, x, 0, z)
+			whole := true
+			for _, side := range block.Sides {
+				for i := int32(-1); i <= 1 && whole; i++ {
+					at := block.Add(corner, 1, 0, 1)
+					at = block.Far(block.Far(at, side, 2), block.Right(side), i)
+					s := l.get(at)
+					whole = l.kind(s).is(portalFrameBlock) && t.Is(s, block.Eye) && t.Facing(s) == block.Opposite(side)
+				}
+			}
+			if whole {
+				return corner, true
+			}
+		}
+	}
+	return pos{}, false
+}
+
+// --- small things ---------------------------------------------------------------------------------------------------
+
+func lightOre(l *level, p pos, s state) {
+	if !l.b.table.Is(s, block.Lit) {
+		l.set(p, l.b.table.Put(s, block.Lit, true), notify)
+	}
+}
+
+func attackOre(l *level, p pos, s state, _ Player) { lightOre(l, p, s) }
+
+func steppedOre(l *level, p pos, s state, e being) {
+	if !l.b.env.Beings.Describe(e).Sneaking {
+		lightOre(l, p, s)
+	}
+}
+
+func useOre(l *level, p pos, s state, c *Click) result {
+	lightOre(l, p, s)
+	return passed
+}
+
+func randomOre(l *level, p pos, s state) {
+	l.set(p, l.b.table.Put(s, block.Lit, false), notify)
+}
+
+func idleUnlit(l *level, _ pos, s state) bool { return !l.b.table.Is(s, block.Lit) }
+
+// teleportEgg moves a dragon egg to a free place near.
+func (l *level) teleportEgg(p pos, s state) {
+	r := l.b.rand
+	for range 1000 {
+		to := block.Add(p, r.Int32N(16)-r.Int32N(16), r.Int32N(8)-r.Int32N(8), r.Int32N(16)-r.Int32N(16))
+		if !l.air(to) || !l.loaded(to) || !l.inside(to) {
+			continue
+		}
+		if l.b.env.Listener.Flowing(l.place(p, s), to, geom.Down) && l.get(p) == s {
+			l.set(to, s, 0)
+			l.remove(p, 0)
+		}
+		return
+	}
+}
+
+func useEgg(l *level, p pos, s state, _ *Click) result {
+	l.teleportEgg(p, s)
+	return done
+}
+
+func attackEgg(l *level, p pos, s state, _ Player) { l.teleportEgg(p, s) }
+
+func usePotWith(l *level, p pos, s state, c *Click) result {
+	planted := l.b.potted[l.b.blockOf(c.Stack)]
+	switch {
+	case planted == block.Air:
+		return passed
+	case l.kind(s).into != block.Air:
+		return refused
+	}
+	l.set(p, planted, notify)
+	l.spend(c)
+	return done
+}
+
+func usePot(l *level, p pos, s state, c *Click) result {
+	plant := l.kind(s).into
+	if plant == block.Air {
+		return passed
+	}
+	c.By.Give(one(l.b.data.Blocks[l.b.table.Block(plant)].Item))
+	l.set(p, l.b.emptyPot, notify)
+	return done
+}
+
+func usePumpkinWith(l *level, p pos, s state, c *Click) result {
+	if c.Stack.Item != l.b.known.shears || l.b.known.carved == block.Air {
+		return passed
+	}
+	side := c.Side
+	if !block.Horizontal(side) {
+		side = block.Opposite(block.Looking(c.By.Body().Body.Rot.Yaw))
+	}
+	l.sound(p, l.b.sounds.PumpkinCarve, 1, 1, 0)
+	l.set(p, l.b.table.Turn(l.b.known.carved, side), notify)
+	l.spoilTable(p, "minecraft:carve/pumpkin", c.Stack, s)
+	l.wearOut(c, 1)
+	return done
+}
+
+func hiveMeasure(l *level, _ pos, s state) int { return l.b.table.Get(s, block.Honey) }
+
+const hiveFull = 5
+
+func useHiveWith(l *level, p pos, s state, c *Click) result {
+	k := &l.b.known
+	if l.b.table.Get(s, block.Honey) < hiveFull {
+		return passed
+	}
+	switch c.Stack.Item {
+	case k.shears:
+		l.sound(p, l.b.sounds.HiveShear, 1, 1, 0)
+		l.spoilTable(p, "minecraft:harvest/beehive", c.Stack, s)
+		l.wearOut(c, 1)
+	case k.bottle:
+		l.sound(p, l.b.sounds.BottleFill, 1, 1, 0)
+		l.swapFor(c, one(k.honeyBottle))
+	default:
+		return passed
+	}
+	l.set(p, l.b.table.With(s, block.Honey, 0), notify)
+	return done
+}
+
+func feedRooted(l *level, p pos, _ state, by Player) bool {
+	down := block.Next(p, geom.Down)
+	roots, ok := l.b.table.Find("minecraft:hanging_roots")
+	return ok && l.air(down) && l.fertilized(p, l.get(p), by, Change{down, roots})
+}
+
+// spoilTable drops what a loot table gives without destroying the block.
+func (l *level) spoilTable(p pos, table key.Key, tool item.Stack, s state) {
+	if l.b.env.Spoils == nil {
+		return
+	}
+	l.scatter(p, l.b.env.Spoils.Roll(l.Level, l.b.takeDrops(), table, &Broken{Pos: p, State: s, Tool: tool}))
+}
+
+func dugInfested(l *level, p pos, s state, broken *Broken, by Player) {
+	if by == nil || !by.Creative() {
+		l.releaseSilverfish(p, broken)
+	}
+}
+
+func (l *level) releaseSilverfish(p pos, broken *Broken) {
+	if l.b.env.Spoils != nil && l.b.env.Spoils.Experience(broken.Tool, 1) == 0 {
+		return
+	}
+	l.b.env.Beings.Hatch(l.Level, "minecraft:silverfish", geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5})
+}
+
+func blownInfested(l *level, p pos, _ state) { l.releaseSilverfish(p, &Broken{}) }
+
+func tiltDripleaf(l *level, p pos, s state, to int, sound registry.ID, delay int32) {
+	t := l.b.table
+	s = t.With(s, block.Tilt, to)
+	l.set(p, s, notify)
+	if sound != registry.None {
+		l.sound(p, sound, 1, l.b.rand.Float32()*0.4+0.8, 0)
+	}
+	if delay > 0 {
+		l.schedule(p, s, delay)
+	}
+}
+
+func insideDripleaf(l *level, p pos, s state, e being) {
+	t := l.b.table
+	if t.Get(s, block.Tilt) != block.TiltNone || l.powered(p) || !e.Body.OnGround || e.Body.Pos.Y <= float64(p.Y)+11./16 {
+		return
+	}
+	if l.b.env.Listener.Triggering(e, l.place(p, s)) && l.get(p) == s {
+		tiltDripleaf(l, p, s, block.TiltUnstable, registry.None, 10)
+	}
+}
+
+func tickDripleaf(l *level, p pos, s state) {
+	t, x := l.b.table, &l.b.sounds
+	if l.powered(p) {
+		if t.Get(s, block.Tilt) != block.TiltNone {
+			tiltDripleaf(l, p, s, block.TiltNone, x.DripleafUp, 0)
+		}
+		return
+	}
+	switch t.Get(s, block.Tilt) {
+	case block.TiltUnstable:
+		tiltDripleaf(l, p, s, block.TiltPartial, x.DripleafDown, 10)
+	case block.TiltPartial:
+		tiltDripleaf(l, p, s, block.TiltFull, x.DripleafDown, 100)
+	case block.TiltFull:
+		tiltDripleaf(l, p, s, block.TiltNone, x.DripleafUp, 0)
+	}
+}
+
+func updateDripleaf(l *level, p pos, s state, _ registry.ID, _ bool) {
+	if l.b.table.Get(s, block.Tilt) != block.TiltNone && l.powered(p) {
+		tiltDripleaf(l, p, s, block.TiltNone, l.b.sounds.DripleafUp, 0)
+	}
+}
+
+func insidePlate(l *level, p pos, s state, _ being) {
+	if plateStrength(l, p, s) == 0 {
+		l.weigh(p, s)
+	}
+}
+
+func insideLily(l *level, p pos, s state, e being) {
+	if l.b.boats[e.Type] {
+		l.destroy(p, true)
+	}
+}
+
+func insideButton(l *level, p pos, s state, _ being) {
+	if l.kind(s).wood.byArrow && !l.b.table.Is(s, block.Powered) && l.arrowIn(p, s) {
+		l.press(p, s)
+	}
+}
+
+// EnchantingPower counts the bookshelves that an enchanting table can use: two blocks away with nothing in between.
+func (b *Blocks) EnchantingPower(l *tick.Level, table geom.BlockPos) (n int32) {
+	lvl := b.of(l)
+	for x := int32(-2); x <= 2; x++ {
+		for z := int32(-2); z <= 2; z++ {
+			if max(x, -x, z, -z) != 2 {
+				continue
+			}
+			for y := range int32(2) {
+				if b.table.In(lvl.get(block.Add(table, x, y, z)), b.tags.PowerProviders) && b.table.In(lvl.get(block.Add(table, x/2, y, z/2)), b.tags.PowerTransmitters) {
+					n++
+				}
+			}
+		}
+	}
+	return n
+}
+
+// AnvilUsed wears an anvil out after somebody took something from it.
+func (b *Blocks) AnvilUsed(l *tick.Level, at geom.BlockPos) {
+	lvl := b.of(l)
+	s := lvl.get(at)
+	k := lvl.kind(s)
+	if !k.is(anvil) {
+		return
+	}
+	switch {
+	case !lvl.chance(0.12):
+		lvl.happen(at, "SOUND_ANVIL_USED", 0, 0)
+	case k.second != block.Air:
+		lvl.set(at, b.table.Copy(s, k.second), 0)
+		lvl.happen(at, "SOUND_ANVIL_USED", 0, 0)
+	default:
+		lvl.remove(at, 0)
+		lvl.happen(at, "SOUND_ANVIL_BROKEN", 0, 0)
+	}
+}

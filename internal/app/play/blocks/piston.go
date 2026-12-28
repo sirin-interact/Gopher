@@ -1,0 +1,523 @@
+package blocks
+
+import (
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+// pushLimit is how many blocks a piston moves.
+const pushLimit = 12
+
+// Kinds of the block event of a piston.
+const (
+	pistonExtends uint8 = iota
+	pistonPulls
+	pistonDrops // retracts so soon that it leaves the block behind
+)
+
+func (l *level) extended(s state) bool { return l.b.table.Is(s, block.Extended) }
+
+func (l *level) fitsBase(head, base state) bool {
+	t, k := l.b.table, l.kind(base)
+	return k.is(pistonBase) && l.extended(base) && t.Facing(base) == t.Facing(head) && k.is(sticky) == (t.Get(head, block.Type) == block.PistonSticky)
+}
+
+// pistonFed reports whether a piston has power. Power for the place above it counts too.
+func (l *level) pistonFed(p pos, facing face) bool {
+	for side := geom.Down; side <= geom.East; side++ {
+		if side != facing && l.weak(block.Next(p, side), block.Opposite(side)) > 0 {
+			return true
+		}
+	}
+	up := block.Next(p, geom.Up)
+	for side := geom.Up; side <= geom.East; side++ {
+		if l.weak(block.Next(up, side), block.Opposite(side)) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func placedPiston(l *level, p pos, s, old state, _ bool) {
+	if l.kind(old) != l.kind(s) {
+		l.checkPiston(p, s)
+	}
+}
+
+func updatePiston(l *level, p pos, s state, _ registry.ID, _ bool) { l.checkPiston(p, s) }
+
+func (l *level) checkPiston(p pos, s state) {
+	facing := l.b.table.Facing(s)
+	switch fed := l.pistonFed(p, facing); {
+	case fed && !l.extended(s):
+		if _, _, ok := l.pushed(p, facing, true); ok {
+			l.announce(p, s, pistonExtends, uint8(facing))
+		}
+	case !fed && l.extended(s):
+		if !l.kind(s).is(sticky) && !l.b.env.Listener.Moving(l.place(p, s), facing, false, nil) {
+			return
+		}
+		kind := pistonPulls
+		if m := l.movingAt(block.Far(p, facing, 2)); m != nil && m.facing == facing && m.extending && (m.progress < 0.5 || l.world.Time == m.ticked) {
+			kind = pistonDrops
+		}
+		l.announce(p, s, kind, uint8(facing))
+	}
+}
+
+// movable reports whether a piston gets a block out of its place.
+func (l *level) movable(p pos, s state, way face, breaks bool, piston face) bool {
+	t := l.b.table
+	info, k := t.Info(s), l.kind(s)
+	switch {
+	case !l.inside(p) || !l.loaded(p):
+		return false
+	case t.Any(s, registry.Air):
+		return true
+	case info.Hardness < 0 || way == geom.Down && p.Y == l.Dim.MinY || way == geom.Up && p.Y == l.Dim.MinY+l.Dim.Height()-1:
+		return false
+	case k.is(pistonBase):
+		return !l.extended(s)
+	}
+	switch info.Push {
+	case registry.PushBlocked:
+		return false
+	case registry.PushBreaks:
+		return breaks
+	case registry.PushOnly:
+		return way == piston
+	}
+	return k.entity == nil
+}
+
+func (l *level) sticks(s state) bool { return l.b.is(s, l.b.known.slime) || l.b.is(s, l.b.known.honey) }
+
+// stuck reports whether two neighbours hold on to each other. Slime and honey do not.
+func (l *level) stuck(a, b state) bool {
+	if l.sticks(a) && l.sticks(b) {
+		return l.b.table.Block(a) == l.b.table.Block(b)
+	}
+	return l.sticks(a) || l.sticks(b)
+}
+
+// shove is the search for the blocks one stroke of a piston moves.
+type shove struct {
+	l      *level
+	piston pos
+	facing face // of the piston
+	way    face // of the blocks
+	push   []pos
+	breaks []pos
+}
+
+// pushed returns the blocks that move and those that break. It fails when something does not move.
+func (l *level) pushed(piston pos, facing face, extend bool) (push, breaks []pos, ok bool) {
+	x := shove{l: l, piston: piston, facing: facing, way: facing}
+	start := block.Next(piston, facing)
+	if !extend {
+		x.way, start = block.Opposite(facing), block.Far(piston, facing, 2)
+	}
+	s := l.get(start)
+	if !l.movable(start, s, x.way, false, facing) {
+		if extend && l.b.table.Info(s).Push == registry.PushBreaks && l.inside(start) {
+			return nil, []pos{start}, true
+		}
+		return nil, nil, false
+	}
+	if !x.line(start, x.way) {
+		return nil, nil, false
+	}
+	for i := 0; i < len(x.push); i++ {
+		if l.sticks(l.get(x.push[i])) && !x.branches(x.push[i]) {
+			return nil, nil, false
+		}
+	}
+	return x.push, x.breaks, true
+}
+
+// line adds the block at p with all blocks before it, and those that stick behind it.
+func (x *shove) line(p pos, from face) bool {
+	l := x.l
+	s := l.get(p)
+	if l.b.table.Any(s, registry.Air) || !l.movable(p, s, x.way, false, from) || p == x.piston || slices.Contains(x.push, p) {
+		return true
+	}
+	back := block.Opposite(x.way)
+	n := int32(1)
+	if len(x.push)+1 > pushLimit {
+		return false
+	}
+	for l.sticks(s) {
+		at := block.Far(p, back, n)
+		behind := l.get(at)
+		if l.b.table.Any(behind, registry.Air) || !l.stuck(s, behind) || !l.movable(at, behind, x.way, false, back) || at == x.piston {
+			break
+		}
+		if n++; int(n)+len(x.push) > pushLimit {
+			return false
+		}
+		s = behind
+	}
+	added := 0
+	for i := n - 1; i >= 0; i-- {
+		x.push = append(x.push, block.Far(p, back, i))
+		added++
+	}
+	for ahead := int32(1); ; ahead++ {
+		at := block.Far(p, x.way, ahead)
+		if i := slices.Index(x.push, at); i >= 0 {
+			// Blocks of an earlier line move first, so this line goes before them.
+			line := slices.Clone(x.push[len(x.push)-added:])
+			x.push = slices.Insert(x.push[:len(x.push)-added], i, line...)
+			for j := range i + added + 1 {
+				if l.sticks(l.get(x.push[j])) && !x.branches(x.push[j]) {
+					return false
+				}
+			}
+			return true
+		}
+		s := l.get(at)
+		if l.b.table.Any(s, registry.Air) {
+			return true
+		}
+		if !l.movable(at, s, x.way, true, x.way) || at == x.piston {
+			return false
+		}
+		if l.b.table.Info(s).Push == registry.PushBreaks {
+			x.breaks = append(x.breaks, at)
+			return true
+		}
+		if len(x.push) >= pushLimit {
+			return false
+		}
+		x.push = append(x.push, at)
+		added++
+	}
+}
+
+// branches adds the lines beside a sticky block.
+func (x *shove) branches(p pos) bool {
+	s := x.l.get(p)
+	for side := geom.Down; side <= geom.East; side++ {
+		if block.AxisOf(side) == block.AxisOf(x.way) {
+			continue
+		}
+		at := block.Next(p, side)
+		if x.l.stuck(x.l.get(at), s) && !x.line(at, side) {
+			return false
+		}
+	}
+	return true
+}
+
+func eventPiston(l *level, p pos, s state, what, _ uint8) bool {
+	t := l.b.table
+	facing := t.Facing(s)
+	out := t.Put(s, block.Extended, true)
+	switch fed := l.pistonFed(p, facing); {
+	case fed && what != pistonExtends:
+		l.set(p, out, 0)
+		return false
+	case !fed && what == pistonExtends:
+		return false
+	}
+	if what == pistonExtends {
+		if !l.stroke(p, s, facing, true) {
+			return false
+		}
+		l.set(p, out, notify|moved)
+		l.sound(p, l.b.sounds.PistonExtend, 0.5, l.b.rand.Float32()*0.25+0.6, 0)
+		return true
+	}
+	front := block.Next(p, facing)
+	l.finishMoving(front)
+	k := l.kind(s)
+	mover := t.With(t.Turn(l.b.known.mover, facing), block.Type, block.PistonNormal)
+	if k.is(sticky) {
+		mover = t.With(mover, block.Type, block.PistonSticky)
+	}
+	l.putMoving(p, mover, &movingData{state: t.Turn(k.base, facing), facing: facing, source: true}, rigid|unplaced)
+	l.around(p, t.Block(mover), noFace)
+	l.reshapeAround(p, mover, 0, deepest)
+	if k.is(sticky) {
+		far := block.Far(p, facing, 2)
+		there := l.get(far)
+		dropped := false
+		if m := l.movingAt(far); m != nil && m.facing == facing && m.extending {
+			l.finishMoving(far)
+			dropped = true
+		}
+		if !dropped {
+			pulls := what == pistonPulls && !t.Any(there, registry.Air) && l.movable(far, there, block.Opposite(facing), false, facing) &&
+				(t.Info(there).Push == registry.PushPull || l.kind(there).is(pistonBase))
+			if !pulls || !l.stroke(p, s, facing, false) {
+				l.set(front, block.Air, notify)
+			}
+		}
+	} else {
+		l.set(front, block.Air, notify)
+	}
+	l.sound(p, l.b.sounds.PistonContract, 0.5, l.b.rand.Float32()*0.15+0.6, 0)
+	return true
+}
+
+// stroke moves everything one block.
+func (l *level) stroke(p pos, s state, facing face, extend bool) bool {
+	t := l.b.table
+	front := block.Next(p, facing)
+	if !extend && l.kind(l.get(front)).is(pistonHead) {
+		l.set(front, block.Air, rigid)
+	}
+	push, breaks, ok := l.pushed(p, facing, extend)
+	if !ok {
+		return false
+	}
+	now := l.get(p)
+	if !l.b.env.Listener.Moving(l.place(p, s), facing, extend, slices.Concat(push, breaks)) || l.get(p) != now {
+		return false
+	}
+	// The listener may have changed the blocks.
+	if push, breaks, ok = l.pushed(p, facing, extend); !ok {
+		return false
+	}
+	way := facing
+	if !extend {
+		way = block.Opposite(facing)
+	}
+	states, left := make([]state, len(push)), slices.Clone(push)
+	gone := make([]state, len(breaks))
+	for i := len(breaks) - 1; i >= 0; i-- {
+		at := breaks[i]
+		gone[i] = l.get(at)
+		l.spoil(&Broken{Pos: at, State: gone[i], Entity: l.entity(at)})
+		if !l.kind(gone[i]).is(fire) {
+			l.b.showBreak(l, at, gone[i], 0)
+		}
+		l.set(at, block.Air, rigid)
+	}
+	arrives := func(at pos) {
+		if i := slices.Index(left, at); i >= 0 {
+			left = slices.Delete(left, i, i+1)
+		}
+	}
+	for i := len(push) - 1; i >= 0; i-- {
+		// Each block leaves its place first. An update on the way, such as from an observer that goes, would double it otherwise.
+		states[i] = l.get(push[i])
+		l.set(push[i], block.Air, rigid|moved)
+		to := block.Next(push[i], way)
+		arrives(to)
+		l.putMoving(to, t.Turn(l.b.known.mover, facing), &movingData{state: states[i], facing: facing, extending: extend}, rigid|moved|sealed)
+	}
+	if extend {
+		head := t.With(t.Turn(l.b.known.pistonHead, facing), block.Type, block.PistonNormal)
+		if l.kind(s).is(sticky) {
+			head = t.With(head, block.Type, block.PistonSticky)
+		}
+		arrives(front)
+		l.putMoving(front, t.With(t.Turn(l.b.known.mover, facing), block.Type, t.Get(head, block.Type)), &movingData{state: head, facing: facing, extending: true, source: true}, rigid|moved|sealed)
+	}
+	was := func(at pos) state { return states[slices.Index(push, at)] }
+	for _, at := range left {
+		old := was(at)
+		if k := l.kind(old); k.diagonal != nil {
+			k.diagonal(l, at, old, 0, deepest-1)
+		}
+		l.reshapeAround(at, block.Air, 0, deepest-1)
+	}
+	for i := len(breaks) - 1; i >= 0; i-- {
+		l.reshapeAround(breaks[i], block.Air, 0, deepest-1)
+		l.around(breaks[i], t.Block(gone[i]), noFace)
+	}
+	for i := len(push) - 1; i >= 0; i-- {
+		l.around(push[i], t.Block(states[i]), noFace)
+	}
+	if extend {
+		l.around(front, t.Block(l.b.known.pistonHead), noFace)
+	}
+	return true
+}
+
+func removedHead(l *level, p pos, s state, _ bool) {
+	at := block.Next(p, block.Opposite(l.b.table.Facing(s)))
+	if base := l.get(at); l.fitsBase(s, base) {
+		l.destroy(at, true)
+	}
+}
+
+func shapeHead(l *level, p pos, s state, side face, _ state) state {
+	if side == block.Opposite(l.b.table.Facing(s)) && !pistonHeadStands(l, p, s) {
+		return block.Air
+	}
+	return s
+}
+
+// updateHead passes an update on to the piston behind the head.
+func updateHead(l *level, p pos, s state, source registry.ID, _ bool) {
+	if pistonHeadStands(l, p, s) {
+		l.tell(block.Next(p, block.Opposite(l.b.table.Facing(s))), source, p)
+	}
+}
+
+// movingData is a block on its way.
+type movingData struct {
+	state     state
+	facing    face // of the piston
+	extending bool
+	source    bool // the piston itself or its head
+	progress  float64
+	before    float64
+	ticked    int64
+	table     *block.Table
+}
+
+func (m *movingData) way() face {
+	if m.extending {
+		return m.facing
+	}
+	return block.Opposite(m.facing)
+}
+
+func (l *level) movingAt(p pos) *movingData {
+	if e := l.entity(p); e != nil {
+		m, _ := e.Data.(*movingData)
+		return m
+	}
+	return nil
+}
+
+func (l *level) putMoving(p pos, s state, m *movingData, how change) {
+	m.table = l.b.table
+	l.dropEntity(p)
+	l.set(p, s, how)
+	if l.get(p) == s {
+		l.dropEntity(p)
+		l.adoptData(p, l.b.known.pistonEntity, m)
+	}
+}
+
+func (l *level) runMoving(p pos, m *movingData) {
+	m.ticked = l.world.Time
+	m.before = m.progress
+	if m.before < 1 {
+		next := min(m.progress+0.5, 1)
+		l.carry(p, m, next)
+		m.progress = next
+		return
+	}
+	l.dropEntity(p)
+	if !l.kind(l.get(p)).is(movingPiston) {
+		return
+	}
+	s := l.settle(p, m.state)
+	if l.b.table.Any(s, registry.Air) {
+		l.set(p, m.state, rigid|unplaced)
+		l.become(p, m.state, s, notify, deepest)
+		return
+	}
+	s = l.b.table.Put(s, block.Waterlogged, false)
+	l.set(p, s, notify|moved)
+	l.tell(p, l.b.table.Block(s), p)
+}
+
+// finishMoving puts a block that is on its way in its place at once.
+func (l *level) finishMoving(p pos) {
+	m := l.movingAt(p)
+	if m == nil || m.before >= 1 {
+		return
+	}
+	l.dropEntity(p)
+	if !l.kind(l.get(p)).is(movingPiston) {
+		return
+	}
+	s := block.Air
+	if !m.source {
+		s = l.settle(p, m.state)
+	}
+	l.set(p, s, notify)
+	l.tell(p, l.b.table.Block(s), p)
+}
+
+// carry moves the beings in the way of a moving block, and those that stick to it.
+func (l *level) carry(p pos, m *movingData, next float64) {
+	t := l.b.table
+	step := next - m.progress
+	shape := t.Walls(m.state)
+	if m.source && !m.extending {
+		shape = t.Walls(t.With(t.Turn(l.b.known.pistonHead, m.facing), block.Short, 1))
+	}
+	if len(shape) == 0 {
+		return
+	}
+	way := block.Toward(m.way())
+	// The block starts one place behind.
+	off := m.progress - 1
+	launch := l.b.is(m.state, l.b.known.slime)
+	var hit []being
+	for _, b := range shape {
+		at := block.Shift(block.Placed(b, p), way.X*off, way.Y*off, way.Z*off)
+		at = block.Stretch(at, way.X*step, way.Y*step, way.Z*step)
+		l.Ents.InBox(at, func(e being) bool {
+			if !slices.Contains(hit, e) {
+				hit = append(hit, e)
+			}
+			return true
+		})
+	}
+	const extra = 0.01
+	for _, e := range hit {
+		if launch {
+			l.fling(e, m.way())
+		}
+		d := step + extra
+		l.shove(e, geom.Vec3{X: way.X * d, Y: way.Y * d, Z: way.Z * d})
+	}
+	if l.b.is(m.state, l.b.known.honey) && block.Horizontal(m.way()) {
+		top := geom.AABB{Min: geom.Vec3{Y: 0.9375}, Max: geom.Vec3{X: 1, Y: 1.5, Z: 1}}
+		at := block.Shift(block.Placed(top, p), way.X*off, 0, way.Z*off)
+		l.Ents.InBox(at, func(e being) bool {
+			if e.Body.OnGround && !slices.Contains(hit, e) {
+				hit = append(hit, e)
+				l.riders = append(l.riders, e)
+			}
+			return true
+		})
+		for _, e := range l.riders {
+			l.shove(e, geom.Vec3{X: way.X * step, Z: way.Z * step})
+		}
+		l.riders = l.riders[:0]
+	}
+}
+
+// Save implements the saved form of a moving block.
+func (m *movingData) Save(into *nbt.Compound) {
+	into.Put("blockState", stateName(m.table, m.state)).Put("facing", int32(m.facing)).Put("progress", float32(m.before)).
+		PutBool("extending", m.extending).PutBool("source", m.source)
+}
+
+func (m *movingData) ClientData() *nbt.Compound {
+	c := nbt.NewCompound()
+	m.Save(c)
+	return c
+}
+
+func readMoving(b *Blocks, c *nbt.Compound) entityData {
+	m := &movingData{table: b.table, state: b.readState(c, "blockState")}
+	facing, _ := c.Int32("facing")
+	m.facing = face(min(max(facing, 0), int32(geom.East)))
+	m.progress, _ = c.Float64("progress")
+	m.before = m.progress
+	m.extending, _ = c.Bool("extending")
+	m.source, _ = c.Bool("source")
+	return m
+}
+
+func runMovingPiston(l *level, p pos, _ state, e *world.BlockEntity) {
+	if m, ok := e.Data.(*movingData); ok {
+		l.runMoving(p, m)
+	}
+}

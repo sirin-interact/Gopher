@@ -3,6 +3,7 @@ package gopher.scenario;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import gopher.boot.HostContext;
 import gopher.boot.HostSender;
+import gopher.value.profile.Profiles;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -39,7 +40,7 @@ public abstract class FakePlayer extends HostSender implements HumanEntity {
         UUID id = UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8));
         InetAddress address = InetAddress.getLoopbackAddress();
         AsyncPlayerPreLoginEvent early = new AsyncPlayerPreLoginEvent(
-                name, address, address, id, false, FakeProfile.of(id, name));
+                name, address, address, id, false, Profiles.of(id, name));
         Thread authenticator = new Thread(() -> server.getPluginManager().callEvent(early), "Authenticator");
         authenticator.start();
         authenticator.join();
@@ -161,7 +162,7 @@ public abstract class FakePlayer extends HostSender implements HumanEntity {
         }
 
         public static PlayerProfile getPlayerProfile(Player self) {
-            return FakeProfile.of(self.getUniqueId(), self.getName());
+            return Profiles.of(self.getUniqueId(), self.getName());
         }
 
         public static String getDisplayName(Player self) {

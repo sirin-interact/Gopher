@@ -6,11 +6,14 @@ import (
 	"strings"
 )
 
-// layouts lists the fingerprints of the layouts that the table was written for, each with the first protocol that has it,
-// in the order of the network ids of 26.4.1.
+// layouts lists the fingerprints of the layouts that the table was written for, each with the first protocol that has it.
+// Those of one version are in the order of its network ids.
 //
 //go:embed layouts.txt
 var layouts string
+
+// gone takes the place of a fingerprint in the first protocol without the packet or value.
+const gone = "-"
 
 // Layouts maps "kind/name", for example "component/damage", to the fingerprint that the version pack of a protocol must have.
 func Layouts(protocol int32) map[string]string {
@@ -29,7 +32,9 @@ func Layouts(protocol int32) map[string]string {
 	}
 	m := make(map[string]string, len(newest))
 	for name, e := range newest {
-		m[name] = e.hash
+		if e.hash != gone {
+			m[name] = e.hash
+		}
 	}
 	return m
 }

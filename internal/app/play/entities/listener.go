@@ -18,6 +18,7 @@ type Listener interface {
 	ModeChanging(p *Player, to Mode) bool
 	// Toggling is asked when a client sneaks, sprints, flies or glides, or stops to.
 	Toggling(p *Player, what Stance, on bool) bool
+	// Dropping and Appearing may remove the item, which then never gets into the world.
 	Dropping(p *Player, dropped *entity.Entity) bool
 	// Picking is asked before a being takes an item. left is what does not fit.
 	Picking(e, dropped *entity.Entity, left int32) bool

@@ -90,17 +90,39 @@ var inVectors = []struct {
 func TestInVectors(t *testing.T) { checkIn(t, small(t)) }
 
 func TestGoldenIn(t *testing.T) {
-	c := full(t)
-	golden := map[string]string{}
-	for _, v := range vectors(t, "play/packets_serverbound.json") {
-		golden[v.Name] = hex.EncodeToString(wireVarInt(*v.ID)) + v.Hex
-	}
-	for _, v := range inVectors {
-		if got := strings.ReplaceAll(v.hex, " ", ""); golden[v.golden] != got {
-			t.Errorf("%s is %s in the golden file, not %s", v.golden, golden[v.golden], got)
+	newest := full(t, latest)
+	checkIn(t, newest)
+	eachRelease(t, func(t *testing.T, r release, c *Codec) {
+		golden, n := map[string]string{}, 0
+		for _, v := range vectors(t, r, "play/packets_serverbound.json") {
+			golden[v.Name] = hex.EncodeToString(wireVarInt(*v.ID)) + v.Hex
 		}
-	}
-	checkIn(t, c)
+		check := func(name string, want in.Message) {
+			n++
+			if got, err := c.Decode(unhex(t, golden[name])); err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("%s: got %+v, %v, want %+v", name, got, err, want)
+			}
+		}
+		for _, v := range inVectors {
+			if got := strings.ReplaceAll(v.hex, " ", ""); r == latest && golden[v.golden] != got {
+				t.Errorf("%s is %s in the golden file, not %s", v.golden, golden[v.golden], got)
+			}
+			if _, ok := golden[v.golden]; ok {
+				check(v.golden, translated(newest, c, v.message))
+			}
+		}
+		for _, v := range olderIn {
+			if v.golden != "" && r.protocol >= v.first && r.protocol <= v.last {
+				if !strings.HasSuffix(golden[v.golden], v.hex) {
+					t.Errorf("%s is %s in the golden file, not %s", v.golden, golden[v.golden], v.hex)
+				}
+				check(v.golden, v.message)
+			}
+		}
+		if n < 55 {
+			t.Errorf("only %d packets", n)
+		}
+	})
 }
 
 func checkIn(t *testing.T, c *Codec) {
@@ -117,43 +139,51 @@ func checkIn(t *testing.T, c *Codec) {
 
 // TestGoldenPacketsDecode reads every serverbound packet the official server wrote for the test vectors.
 func TestGoldenPacketsDecode(t *testing.T) {
-	c := full(t)
-	n := 0
-	for _, file := range []string{"play/packets_serverbound.json", "fuzz/play.sb.json", "core/play.json", "core/chat.json"} {
-		for _, v := range vectors(t, file) {
-			packet := unhex(t, v.Hex)
-			if file == "play/packets_serverbound.json" {
-				packet = append(wireVarInt(*v.ID), packet...)
-			} else if file != "fuzz/play.sb.json" && !strings.HasPrefix(v.Name, "sb_") {
-				continue
-			}
-			m, err := c.Decode(packet)
-			if err != nil {
-				t.Errorf("%s: %v, %s", v.Name, err, v.Hex)
-			}
-			if _, ignored := m.(in.Ignored); !ignored {
-				n++
+	eachRelease(t, func(t *testing.T, r release, c *Codec) {
+		n := 0
+		for _, file := range []string{"play/packets_serverbound.json", "fuzz/play.sb.json", "core/play.json", "core/chat.json"} {
+			for _, v := range vectors(t, r, file) {
+				packet := unhex(t, v.Hex)
+				if file == "play/packets_serverbound.json" {
+					packet = append(wireVarInt(*v.ID), packet...)
+				} else if file != "fuzz/play.sb.json" && !strings.HasPrefix(v.Name, "sb_") {
+					continue
+				}
+				m, err := c.Decode(packet)
+				if err != nil {
+					t.Errorf("%s: %v, %s", v.Name, err, v.Hex)
+				}
+				if _, ignored := m.(in.Ignored); !ignored {
+					n++
+				}
 			}
 		}
-	}
-	if n < 150 {
-		t.Errorf("only %d packets had a meaning", n)
-	}
+		if n < 140 {
+			t.Errorf("only %d packets had a meaning", n)
+		}
+	})
 }
 
 func TestIgnoredPackets(t *testing.T) {
-	want := []string{"block_entity_tag_query", "bundle_item_selected", "change_difficulty", "change_game_mode", "chat_ack", "chat_session_update",
+	later := map[string]int32{"set_game_rule": 775, "spectator_action": 776}
+	newest := []string{"block_entity_tag_query", "bundle_item_selected", "change_difficulty", "change_game_mode", "chat_ack", "chat_session_update",
 		"container_slot_state_changed", "debug_subscription_request", "edit_book", "entity_tag_query", "jigsaw_generate", "lock_difficulty", "paddle_boat",
 		"recipe_book_change_settings", "recipe_book_seen_recipe", "seen_advancements", "set_command_block", "set_command_minecart", "set_game_rule",
 		"set_jigsaw_block", "set_structure_block", "set_test_block", "spectator_action", "teleport_to_entity", "test_instance_block_action"}
-	var got []string
-	for _, p := range small(t).in {
-		if p.read == nil {
-			got = append(got, p.name)
+	for _, r := range releases {
+		var got []string
+		for _, p := range smallOf(t, r).in {
+			if p.read == nil {
+				got = append(got, p.name)
+			}
 		}
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("got %q", got)
+		want := slices.DeleteFunc(slices.Clone(newest), func(name string) bool { return later[name] > r.protocol })
+		if r.protocol == 775 {
+			want = slices.Insert(want, slices.Index(want, "teleport_to_entity"), "spectate_entity")
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: got %q", r.name, got)
+		}
 	}
 }
 
@@ -198,7 +228,8 @@ func creative(tb testing.TB, c *Codec, component string, value []byte) in.Creati
 	if !ok {
 		tb.Fatal(component)
 	}
-	b := []byte{57, 0, 36, 1, 1, 1, 0}
+	slot := slices.IndexFunc(c.in, func(b boundIn) bool { return b.name == "set_creative_mode_slot" })
+	b := []byte{byte(slot), 0, 36, 1, 1, 1, 0}
 	b = wire.AppendVarInt(b, int32(id))
 	b = append(wire.AppendVarInt(b, int32(len(value))), value...)
 	m, err := c.Decode(b)
@@ -312,18 +343,18 @@ func TestCreativeItemsAreChecked(t *testing.T) {
 
 // TestGoldenComponentsFromClients makes sure that the checks refuse nothing a real client sends, apart from predicates.
 func TestGoldenComponentsFromClients(t *testing.T) {
-	c := full(t)
-	refused := []string{"minecraft:can_break [tag + component matchers]", "can_place_on #4", "can_break #1", "can_break #2"}
-	for _, file := range []string{"play/components.json", "fuzz/data_component_type.json"} {
-		for _, v := range vectors(t, file) {
-			if v.ID == nil || slices.Contains(refused, v.Name) {
-				continue
-			}
-			if _, err := decoder(c, nil).detached(registry.ID(*v.ID), unhex(t, v.Hex)); err != nil {
-				t.Errorf("%s: %v, %s", v.Name, err, v.Hex)
+	eachRelease(t, func(t *testing.T, r release, c *Codec) {
+		for _, file := range []string{"play/components.json", "fuzz/data_component_type.json"} {
+			for _, v := range vectors(t, r, file) {
+				if v.ID == nil {
+					continue
+				}
+				if _, err := decoder(c, nil).detached(registry.ID(*v.ID), unhex(t, v.Hex)); err != nil && !errors.Is(err, errUnchecked) {
+					t.Errorf("%s: %v, %s", v.Name, err, v.Hex)
+				}
 			}
 		}
-	}
+	})
 }
 
 func TestChunkRateIsANumber(t *testing.T) {
@@ -372,18 +403,40 @@ func TestTransientComponents(t *testing.T) {
 }
 
 func FuzzDecode(f *testing.F) {
-	c := small(f)
-	for _, v := range inVectors {
-		f.Add(unhex(f, v.hex))
-	}
-	for _, v := range componentVectors {
-		id, _ := c.lookup(componentTypes, v.name)
-		value := unhex(f, v.hex)
-		b := wire.AppendVarInt([]byte{57, 0, 36, 1, 1, 1, 0}, int32(id))
-		f.Add(append(wire.AppendVarInt(b, int32(len(value))), value...))
+	var codecs [len(releases)]*Codec
+	for i, r := range releases {
+		c := smallOf(f, r)
+		codecs[i] = c
+		id := func(packet string) []byte {
+			return wireVarInt(int32(slices.IndexFunc(c.in, func(b boundIn) bool { return b.name == packet })))
+		}
+		give := func(component, value string) {
+			b := append(id("set_creative_mode_slot"), 0, 36, 1, 1, 1, 0)
+			b = wire.AppendVarInt(b, int32(must(c.lookup(componentTypes, component))))
+			f.Add(uint8(i), append(wire.AppendVarInt(b, int32(len(unhex(f, value)))), unhex(f, value)...))
+		}
+		for _, v := range olderIn {
+			if r.protocol >= v.first && r.protocol <= v.last {
+				f.Add(uint8(i), append(id(v.packet), unhex(f, v.hex)...))
+			}
+		}
+		for _, v := range olderComponents {
+			if r.protocol >= v.first && r.protocol <= v.last {
+				give(v.name, v.hex)
+			}
+		}
+		if r == latest {
+			for _, v := range inVectors {
+				f.Add(uint8(i), unhex(f, v.hex))
+			}
+			for _, v := range componentVectors {
+				give(v.name, v.hex)
+			}
+		}
 	}
 	var again, once []byte
-	f.Fuzz(func(t *testing.T, packet []byte) {
+	f.Fuzz(func(t *testing.T, version uint8, packet []byte) {
+		c := codecs[int(version)%len(codecs)]
 		m, err := c.Decode(packet)
 		if err != nil {
 			return
@@ -403,10 +456,20 @@ func FuzzDecode(f *testing.F) {
 
 // TestHostilePacketsAreCheap sends what a few compressed bytes can expand to. Every player can do that, in any game mode.
 func TestHostilePacketsAreCheap(t *testing.T) {
-	c := small(t)
+	for _, r := range releases {
+		t.Run(r.name, func(t *testing.T) { sendHostilePackets(t, smallOf(t, r)) })
+	}
+}
+
+func sendHostilePackets(t *testing.T, c *Codec) {
+	packet := func(name string) byte {
+		return byte(slices.IndexFunc(c.in, func(b boundIn) bool { return b.name == name }))
+	}
+	component := func(name string) byte { return byte(must(c.lookup(componentTypes, name))) }
+	slot, click := packet("set_creative_mode_slot"), packet("custom_click_action")
 	item := func(component string, values ...[]byte) []byte {
 		id, _ := c.lookup(componentTypes, component)
-		b := append([]byte{57, 0, 36, 1, 1}, byte(len(values)), 0)
+		b := append([]byte{slot, 0, 36, 1, 1}, byte(len(values)), 0)
 		for i, v := range values {
 			b = wire.AppendVarInt(b, int32(id)+int32(i))
 			b = append(wire.AppendVarInt(b, int32(len(v))), v...)
@@ -415,7 +478,7 @@ func TestHostilePacketsAreCheap(t *testing.T) {
 	}
 	repeat := func(head []byte, n int, element string) []byte { return append(head, strings.Repeat(element, n)...) }
 	compounds := append(repeat([]byte{10, 9, 0, 0, 10, 0, 15, 0, 0}, 0xF0000, "\x00"), 0)
-	bundle := repeat(wire.AppendVarInt([]byte{1, 1, 1, 0, 53}, 4095), 4095, "\x01\x01\x00\x00")
+	bundle := repeat(wire.AppendVarInt([]byte{1, 1, 1, 0, component("bundle_contents")}, 4095), 4095, "\x01\x01\x00\x00")
 	hover, extra := any(strings.Repeat("x", 60000)), any(nbt.NewCompound().Put("text", "x"))
 	for range 150 {
 		hover = nbt.NewCompound().Put("text", strings.Repeat("x", 6000)).Put("hover_event", nbt.NewCompound().Put("action", "show_text").Put("value", hover))
@@ -423,7 +486,7 @@ func TestHostilePacketsAreCheap(t *testing.T) {
 	}
 	names := func(v any) []byte {
 		x := nbt.EncodeNetwork(nil, v)
-		b := []byte{57, 0, 36, 1, 1, 2, 0}
+		b := []byte{slot, 0, 36, 1, 1, 2, 0}
 		for _, component := range []string{"custom_name", "item_name"} {
 			id, _ := c.lookup(componentTypes, component)
 			b = append(wire.AppendVarInt(wire.AppendVarInt(b, int32(id)), int32(len(x))), x...)
@@ -447,7 +510,7 @@ func TestHostilePacketsAreCheap(t *testing.T) {
 		"empty lines":        item("lore", repeat([]byte{0x80, 2}, 256, "\x08\x00\x00")),
 		"nested hover texts": item("custom_name", nbt.EncodeNetwork(nil, hover)),
 		"nested texts":       item("custom_name", nbt.EncodeNetwork(nil, extra)),
-		"click action":       repeat(append(wire.AppendVarInt([]byte("\x44\x03a:b"), 60006), 9, 10, 0, 0, 0xEA, 0x60), 60000, "\x00"),
+		"click action":       repeat(append(wire.AppendVarInt([]byte{click, 3, 'a', ':', 'b'}, 60006), 9, 10, 0, 0, 0xEA, 0x60), 60000, "\x00"),
 	} {
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)

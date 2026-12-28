@@ -1,0 +1,177 @@
+package plugapi
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+// pluginThread serves threads of the plugin host other than the server thread. Its ops run whenever the tick goroutine waits,
+// so they never wait themselves: what is not loaded is read on another goroutine and stays out of the world.
+type pluginThread struct {
+	ops
+	voice
+	retry *Retry
+}
+
+func (t pluginThread) BlockGet(w int32, p geom.BlockPos) (registry.State, error) {
+	if !t.ops.api.loaded(w, p.Chunk()) {
+		return 0, t.retry
+	}
+	return t.ops.BlockGet(w, p)
+}
+
+func (t pluginThread) BlockView(w int32, p geom.BlockPos) (BlockView, error) {
+	if !t.ops.api.loaded(w, p.Chunk()) {
+		return BlockView{}, t.retry
+	}
+	return t.ops.BlockView(w, p)
+}
+
+func (t pluginThread) BlockSection(w, x, y, z int32) ([]byte, error) {
+	if !t.ops.api.loaded(w, geom.ChunkPos{X: x, Z: z}) {
+		return nil, t.retry
+	}
+	return t.ops.BlockSection(w, x, y, z)
+}
+
+func (t pluginThread) WorldHighest(w, x, z int32, kind uint8) (int32, error) {
+	if !t.ops.api.loaded(w, geom.ChunkPos{X: x >> 4, Z: z >> 4}) {
+		return 0, t.retry
+	}
+	return t.ops.WorldHighest(w, x, z, kind)
+}
+
+func (t pluginThread) WorldGet(w int32, field string) (any, error) {
+	if at, ok := generatedAt(field); ok && !t.ops.api.loaded(w, at) {
+		return nil, t.retry
+	}
+	return t.ops.WorldGet(w, field)
+}
+
+func (t pluginThread) WorldChunkData(w, x, z int32) (any, error) {
+	if !t.ops.api.loaded(w, geom.ChunkPos{X: x, Z: z}) {
+		return nil, t.retry
+	}
+	return t.ops.WorldChunkData(w, x, z)
+}
+
+// BlockInventory gives out nothing for a chunk that is not loaded, because its containers are not in the world.
+func (t pluginThread) BlockInventory(w int32, p geom.BlockPos, whole bool) (int32, error) {
+	if !t.ops.api.loaded(w, p.Chunk()) {
+		return noShelf, ErrUnloaded
+	}
+	return t.ops.BlockInventory(w, p, whole)
+}
+
+func (t pluginThread) ServerOffline(id [16]byte) (any, error) {
+	if c, ok := t.ops.api.savedPlayer(id); ok {
+		return c, nil
+	}
+	return nil, t.retry
+}
+
+func (t pluginThread) ServerKnown() ([]Profile, error) { return nil, t.retry }
+
+// detached answers ops on a goroutine that may block.
+type detached struct{ ops }
+
+// tries is how often a chunk may come and go while somebody looks for it.
+const tries = 3
+
+// read calls f with a chunk, in the world or not. In the world f runs on the tick goroutine.
+func (d detached) read(w int32, p geom.ChunkPos, create bool, f func(*world.Column)) error {
+	l, err := d.api.level(w)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), patience)
+	defer cancel()
+	for range tries {
+		var c *world.Column
+		if c, err = d.api.game.Chunks.Peek(ctx, l, p, create); err == nil {
+			defer c.Release()
+			f(c)
+			return nil
+		}
+		found, asked := false, make(chan struct{})
+		if !d.api.opt.Loop.TryReenter(func() {
+			defer close(asked)
+			if c := l.Blocks.Column(p); c != nil {
+				found = true
+				f(c)
+			}
+		}) {
+			return fmt.Errorf("%w: too many calls are waiting", ErrInternal)
+		}
+		select {
+		case <-asked:
+		case <-ctx.Done():
+			return missing(ctx.Err())
+		}
+		if found {
+			return nil
+		}
+	}
+	return missing(err)
+}
+
+func (d detached) BlockGet(w int32, p geom.BlockPos) (s registry.State, err error) {
+	err = d.read(w, p.Chunk(), true, func(c *world.Column) { s = c.Get(p.X, p.Y, p.Z) })
+	return s, err
+}
+
+func (d detached) BlockView(w int32, p geom.BlockPos) (v BlockView, err error) {
+	err = d.read(w, p.Chunk(), true, func(c *world.Column) {
+		v = viewIn(c, p)
+		if e := c.Entity(p); e != nil && e.Extra != nil {
+			v.Data = e.Extra.Clone()
+		}
+	})
+	return v, err
+}
+
+func (d detached) BlockSection(w, x, y, z int32) (b []byte, err error) {
+	var s section
+	err = d.read(w, geom.ChunkPos{X: x, Z: z}, true, func(c *world.Column) { b = s.of(c, y) })
+	return b, err
+}
+
+func (d detached) WorldHighest(w, x, z int32, kind uint8) (y int32, err error) {
+	at, err := heightmap(kind)
+	if err != nil {
+		return 0, err
+	}
+	err = d.read(w, geom.ChunkPos{X: x >> 4, Z: z >> 4}, true, func(c *world.Column) { y = c.Height(at, x, z) - 1 })
+	return y, err
+}
+
+func (d detached) WorldGet(w int32, field string) (any, error) {
+	at, _ := generatedAt(field)
+	return truth(d.generated(w, at)), nil
+}
+
+// generated takes every failure for a chunk that is not there.
+func (d detached) generated(w int32, at geom.ChunkPos) bool {
+	return d.read(w, at, false, func(*world.Column) {}) == nil
+}
+
+func (d detached) WorldChunkData(w, x, z int32) (data any, err error) {
+	err = d.read(w, geom.ChunkPos{X: x, Z: z}, true, func(c *world.Column) { data = chunkValues(c).Clone() })
+	return data, err
+}
+
+func (d detached) ServerOffline(id [16]byte) (any, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), patience)
+	defer cancel()
+	return d.api.offline(ctx, id)
+}
+
+func (d detached) ServerKnown() ([]Profile, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), patience)
+	defer cancel()
+	return d.api.everybody(ctx)
+}

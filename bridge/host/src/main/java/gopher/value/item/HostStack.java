@@ -1,0 +1,398 @@
+package gopher.value.item;
+
+import gopher.value.Values;
+import gopher.value.component.ComponentShapes;
+import gopher.value.data.DataComponents;
+import gopher.value.meta.Metas;
+import gopher.value.nbt.Compound;
+import gopher.value.nbt.Nbt;
+import gopher.value.persistent.DataContainer;
+import gopher.value.storage.StackStorage;
+import io.papermc.paper.datacomponent.DataComponentType;
+import io.papermc.paper.inventory.tooltip.TooltipContext;
+import io.papermc.paper.persistence.PersistentDataContainerView;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
+import net.kyori.adventure.text.Component;
+import org.bukkit.Material;
+import org.bukkit.configuration.serialization.DelegateDeserialization;
+import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataContainer;
+
+/**
+ * The stack behind every stack of the API. It overrides whatever the API class forwards, because a method that is
+ * missing here would call itself. Components are immutable and shared, so copies are cheap.
+ */
+@DelegateDeserialization(ItemStack.class)
+public final class HostStack extends ItemStack {
+    private static final String ENCHANTMENTS = "minecraft:enchantments";
+    private static final String DAMAGE = "minecraft:damage";
+
+    private ItemKind kind;
+    private int count;
+    private Compound patch;
+    private Consumer<HostStack> onChange;
+
+    HostStack(ItemKind kind, int count, Compound patch) {
+        this.kind = kind;
+        this.count = count;
+        this.patch = patch;
+    }
+
+    void onChange(Consumer<HostStack> onChange) {
+        this.onChange = onChange;
+    }
+
+    private void changed() {
+        if (onChange != null) {
+            onChange.accept(this);
+        }
+    }
+
+    public ItemKind kind() {
+        return kind;
+    }
+
+    /** The components that differ from those of the item type. */
+    public Compound patch() {
+        return patch;
+    }
+
+    /** The same without components that are never saved. */
+    public Compound storedPatch() {
+        Compound stored = patch;
+        for (String name : patch.entries().keySet()) {
+            if (ComponentShapes.isTransient(name)) {
+                stored = stored.without(name);
+            }
+        }
+        return stored;
+    }
+
+    /** Replaces all components. The values must be normalised. */
+    public void patch(Compound replacement) {
+        patch = kind.withoutDefaults(replacement);
+        changed();
+    }
+
+    /** The disk form of a component, or null. */
+    public Object component(String name) {
+        Object own = patch.get(name);
+        if (own != null) {
+            return own;
+        }
+        boolean removed = !patch.isEmpty() && patch.has(ComponentShapes.REMOVED + name);
+        return removed ? null : kind.defaults().get(name);
+    }
+
+    /** Sets the normalised value of a component. */
+    public void component(String name, Object value) {
+        Compound rest = patch.without(ComponentShapes.REMOVED + name);
+        patch = Nbt.equal(value, kind.defaults().get(name)) ? rest.without(name) : rest.with(name, value);
+        changed();
+    }
+
+    private void removeComponent(String name) {
+        Compound rest = patch.without(name);
+        patch = kind.defaults().has(name) ? rest.with(ComponentShapes.REMOVED + name, Compound.EMPTY) : rest;
+        changed();
+    }
+
+    @Override
+    public boolean isEmpty() {
+        return count <= 0 || kind.isAir();
+    }
+
+    @Override
+    public Material getType() {
+        return isEmpty() ? Material.AIR : kind.material();
+    }
+
+    @Override
+    public void setType(Material type) {
+        ItemKind wanted = Values.current().items().of(type);
+        if (wanted == null) {
+            throw new IllegalArgumentException(type + " is not an item");
+        }
+        if (isEmpty() && !wanted.isAir()) {
+            count = Math.max(count, 1);
+        }
+        kind = wanted;
+        patch = kind.withoutDefaults(patch);
+        changed();
+    }
+
+    @Override
+    public ItemStack withType(Material type) {
+        HostStack copy = clone();
+        copy.setType(type);
+        return copy;
+    }
+
+    @Override
+    public int getAmount() {
+        return isEmpty() ? 0 : count;
+    }
+
+    @Override
+    public void setAmount(int amount) {
+        count = amount;
+        changed();
+    }
+
+    @Override
+    public int getMaxStackSize() {
+        return component("minecraft:max_stack_size") instanceof Number size ? size.intValue() : kind.maxStackSize();
+    }
+
+    @Override
+    public short getDurability() {
+        return component(DAMAGE) instanceof Number damage ? damage.shortValue() : 0;
+    }
+
+    @Override
+    public void setDurability(short durability) {
+        if (component("minecraft:max_damage") instanceof Number largest) {
+            component(DAMAGE, Math.clamp(durability, 0, largest.intValue()));
+        }
+    }
+
+    @Override
+    public boolean isSimilar(ItemStack stack) {
+        if (stack == null) {
+            return false;
+        }
+        HostStack other = Stacks.unwrap(stack);
+        if (isEmpty() || other.isEmpty()) {
+            return isEmpty() && other.isEmpty();
+        }
+        return kind == other.kind && patch.equals(other.patch);
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        return other instanceof ItemStack stack && isSimilar(stack) && getAmount() == stack.getAmount();
+    }
+
+    @Override
+    public int hashCode() {
+        return isEmpty() ? 0 : 31 * (31 * kind.id() + count) + patch.hashCode();
+    }
+
+    @Override
+    public HostStack clone() {
+        return new HostStack(kind, count, patch);
+    }
+
+    @Override
+    public boolean hasItemMeta() {
+        return !isEmpty() && !patch.isEmpty();
+    }
+
+    @Override
+    public ItemMeta getItemMeta() {
+        return isEmpty() ? null : Metas.of(kind, patch);
+    }
+
+    @Override
+    public boolean setItemMeta(ItemMeta meta) {
+        if (isEmpty() || meta != null && !Metas.fits(meta, kind)) {
+            return false;
+        }
+        patch(meta == null ? Compound.EMPTY : Metas.patchFor(kind, meta));
+        return true;
+    }
+
+    @Override
+    public Map<String, Object> serialize() {
+        return StackStorage.toMap(this);
+    }
+
+    @Override
+    public byte[] serializeAsBytes() {
+        return StackStorage.toBytes(this);
+    }
+
+    @Override
+    public PersistentDataContainerView getPersistentDataContainer() {
+        return DataContainer.of(Metas.pluginData(patch));
+    }
+
+    @Override
+    public boolean editPersistentDataContainer(Consumer<PersistentDataContainer> editor) {
+        if (isEmpty()) {
+            return false;
+        }
+        DataContainer container = DataContainer.of(Metas.pluginData(patch));
+        editor.accept(container);
+        patch(Metas.withPluginData(patch, container.toNbt()));
+        return true;
+    }
+
+    private Compound enchantments() {
+        return component(ENCHANTMENTS) instanceof Compound levels ? levels : Compound.EMPTY;
+    }
+
+    @Override
+    public boolean containsEnchantment(Enchantment enchantment) {
+        return getEnchantmentLevel(enchantment) > 0;
+    }
+
+    @Override
+    public int getEnchantmentLevel(Enchantment enchantment) {
+        return Enchantments.level(enchantments(), enchantment);
+    }
+
+    @Override
+    public Map<Enchantment, Integer> getEnchantments() {
+        return Enchantments.toJava(enchantments());
+    }
+
+    @Override
+    public void addUnsafeEnchantment(Enchantment enchantment, int level) {
+        if (!isEmpty()) {
+            component(ENCHANTMENTS, Enchantments.with(enchantments(), enchantment, level));
+        }
+    }
+
+    @Override
+    public int removeEnchantment(Enchantment enchantment) {
+        int level = getEnchantmentLevel(enchantment);
+        if (level > 0) {
+            component(ENCHANTMENTS, Enchantments.with(enchantments(), enchantment, 0));
+        }
+        return level;
+    }
+
+    @Override
+    public void removeEnchantments() {
+        component(ENCHANTMENTS, Compound.EMPTY);
+    }
+
+    @Override
+    public String translationKey() {
+        return StackTexts.translationKey(this);
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public String getTranslationKey() {
+        return translationKey();
+    }
+
+    @Override
+    public Component effectiveName() {
+        return StackTexts.effectiveName(this);
+    }
+
+    @Override
+    public List<Component> computeTooltipLines(TooltipContext context, Player player) {
+        return StackTexts.tooltip(this);
+    }
+
+    @Override
+    public int getMaxItemUseDuration(LivingEntity user) {
+        return ItemUse.duration(this);
+    }
+
+    @Override
+    public boolean isRepairableBy(ItemStack material) {
+        return ItemUse.isRepairableBy(this, material);
+    }
+
+    @Override
+    public boolean canRepair(ItemStack damaged) {
+        return ItemUse.isRepairableBy(Stacks.unwrap(damaged), this);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T> T getData(DataComponentType.Valued<T> type) {
+        String name = DataComponents.name(type);
+        Object stored = component(name);
+        return stored == null ? null : (T) DataComponents.toJava(name, stored);
+    }
+
+    @Override
+    public boolean hasData(DataComponentType type) {
+        return component(DataComponents.name(type)) != null;
+    }
+
+    @Override
+    public Set<DataComponentType> getDataTypes() {
+        return DataComponents.types(kind.defaults(), patch);
+    }
+
+    @Override
+    public <T> void setData(DataComponentType.Valued<T> type, T value) {
+        String name = DataComponents.name(type);
+        component(name, DataComponents.toStored(name, value));
+    }
+
+    @Override
+    public void setData(DataComponentType.NonValued type) {
+        component(DataComponents.name(type), Compound.EMPTY);
+    }
+
+    @Override
+    public void unsetData(DataComponentType type) {
+        removeComponent(DataComponents.name(type));
+    }
+
+    @Override
+    public void resetData(DataComponentType type) {
+        String name = DataComponents.name(type);
+        patch = patch.without(name).without(ComponentShapes.REMOVED + name);
+        changed();
+    }
+
+    @Override
+    public void copyDataFrom(ItemStack source, Predicate<DataComponentType> filter) {
+        HostStack other = Stacks.unwrap(source);
+        Set<String> names = new TreeSet<>(other.kind.defaults().entries().keySet());
+        other.patch.forEach((name, value) ->
+                names.add(name.startsWith(ComponentShapes.REMOVED) ? name.substring(1) : name));
+        for (String name : names) {
+            if (filter.test(DataComponents.type(name))) {
+                Object value = other.component(name);
+                if (value == null) {
+                    removeComponent(name);
+                } else {
+                    component(name, value);
+                }
+            }
+        }
+    }
+
+    @Override
+    public boolean isDataOverridden(DataComponentType type) {
+        String name = DataComponents.name(type);
+        return patch.has(name) || patch.has(ComponentShapes.REMOVED + name);
+    }
+
+    @Override
+    public boolean matchesWithoutData(ItemStack stack, Set<DataComponentType> excluded, boolean ignoreCount) {
+        HostStack other = Stacks.unwrap(stack);
+        if (kind != other.kind || !ignoreCount && getAmount() != other.getAmount()) {
+            return false;
+        }
+        return without(excluded).equals(other.without(excluded));
+    }
+
+    private Compound without(Set<DataComponentType> types) {
+        Compound result = patch;
+        for (DataComponentType type : types) {
+            String name = DataComponents.name(type);
+            result = result.without(name).without(ComponentShapes.REMOVED + name);
+        }
+        return result;
+    }
+}

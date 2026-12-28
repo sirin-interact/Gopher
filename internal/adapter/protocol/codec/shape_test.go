@@ -32,7 +32,7 @@ var componentVectors = []struct{ name, hex, persistent string }{
 	{"can_place_on", "010102f50101010b77617465726c6f676765640104747275650" + "10a0300016e00000007000000", `{blocks:"minecraft:chest",state:{waterlogged:"true"},nbt:"{n:7}"}`},
 	{"can_break", "0101000e6d696e6563726166743a6c6f677300000103050101000a0a000664616d6167650300036d696e000000030000",
 		`{blocks:"#minecraft:logs",components:{"minecraft:damage":5},predicates:{"minecraft:damage":{damage:{min:3}}}}`},
-	{"attribute_modifiers", "020203613a624004000000000000000100" + "0003613a6240040000000000000007020800016f",
+	{"attribute_modifiers", "020303613a624004000000000000000100" + "0103613a6240040000000000000007020800016f",
 		`[{type:"minecraft:attack_damage",id:"a:b",amount:2.5d,operation:"add_value",slot:"mainhand"},{type:"minecraft:armor",id:"a:b",amount:2.5d,operation:"add_value",slot:"head",display:{type:"override",value:"o"}}]`},
 	{"custom_model_data", "013fc000000201000101730100ff00ff", `{floats:[1.5f],flags:[B;1B,0B],strings:["s"],colors:[I;16711935]}`},
 	{"tooltip_display", "01000103", `{hidden_components:["minecraft:damage"]}`},
@@ -85,24 +85,23 @@ var componentVectors = []struct{ name, hex, persistent string }{
 func TestComponentVectors(t *testing.T) {
 	c := small(t)
 	for _, v := range componentVectors {
-		s := shapeOf(t, c, v.name)
-		d := decoder(c, unhex(t, v.hex))
-		got := plain(s.Read(d))
-		if err := d.Close(); err != nil {
-			t.Errorf("%s: %v", v.name, err)
-			continue
-		}
-		want, err := nbt.Parse(v.persistent)
-		if err != nil {
-			t.Fatal(v.name, err)
-		}
-		if !nbt.Equal(got, want) {
-			t.Errorf("%s: read %s, want %s", v.name, nbt.Format(got), v.persistent)
-		}
-		b, err := encoded(c, func(e *Encoder) { s.Write(e, want) })
-		if err != nil || hex.EncodeToString(b) != v.hex {
-			t.Errorf("%s: wrote %x, %v, want %s", v.name, b, err, v.hex)
-		}
+		checkComponent(t, c, v.name, v.hex, v.persistent)
+	}
+}
+
+func checkComponent(t *testing.T, c *Codec, name, wire, persistent string) {
+	t.Helper()
+	s, version := shapeOf(t, c, name), c.data.Version.Name
+	want, err := nbt.Parse(persistent)
+	if err != nil {
+		t.Fatal(name, err)
+	}
+	d := decoder(c, unhex(t, wire))
+	if got := plain(s.Read(d)); d.Close() != nil || !nbt.Equal(got, want) {
+		t.Errorf("%s: %s: read %s, %v, want %s", version, name, nbt.Format(got), d.Err(), persistent)
+	}
+	if b, err := encoded(c, func(e *Encoder) { s.Write(e, want) }); err != nil || hex.EncodeToString(b) != wire {
+		t.Errorf("%s: %s: wrote %x, %v, want %s", version, name, b, err, wire)
 	}
 }
 
@@ -196,10 +195,11 @@ func TestErrorsAreShort(t *testing.T) {
 	}
 }
 
-func TestGoldenComponents(t *testing.T) {
-	c := full(t)
+func TestGoldenComponents(t *testing.T) { eachRelease(t, goldenComponents) }
+
+func goldenComponents(t *testing.T, r release, c *Codec) {
 	seen := map[int32]bool{}
-	for _, v := range vectors(t, "play/components.json") {
+	for _, v := range vectors(t, r, "play/components.json") {
 		if v.ID == nil {
 			continue
 		}
@@ -212,7 +212,9 @@ func TestGoldenComponents(t *testing.T) {
 			continue
 		}
 		b, err := encoded(c, func(e *Encoder) { s.Write(e, got) })
-		if again := s.Read(decoder(c, b)); err != nil || len(b) != len(v.Hex)/2 || render(plain(again)) != render(plain(got)) {
+		name, isName := got.(string)
+		short := r.protocol == 774 && isName && strings.HasSuffix(v.Hex, hex.EncodeToString([]byte(name))) // this server refers to known entries by id
+		if again := s.Read(decoder(c, b)); err != nil || len(b) != len(v.Hex)/2 && !short || render(plain(again)) != render(plain(got)) {
 			t.Errorf("%s: wrote %x, %v, want %s", v.Name, b, err, v.Hex)
 		}
 		if _, transient := got.(item.Opaque); transient {
@@ -234,22 +236,29 @@ func TestGoldenComponents(t *testing.T) {
 
 var needsBlocks = map[string]bool{"block": true, "block_marker": true, "falling_dust": true, "dust_pillar": true, "block_crumble": true}
 
-// lossy lists random values that the persistent form of the game cannot hold either.
-var lossy = map[string]string{
-	"can_place_on #2":        "names a property twice",
-	"can_break #1":           "a component and a predicate share their name",
-	"can_break #2":           "requires a component twice",
-	"profile #2":             "partial profile with name and id",
-	"profile #4":             "partial profile with name and id",
-	"container #1":           "empty last slot",
-	"container #4":           "empty last slot",
-	"sulfur_cube_content #0": "component that is never saved",
-	"item #0":                "component that is never saved",
+// lossy lists random values that the persistent form of the game cannot hold either, some only in one version.
+var lossy = map[string][]string{
+	"names a property twice":                         {"1.21.11 can_break #3", "26.1.2 can_break #4", "26.2 can_break #4", "26.3 can_break #4", "26.4.1 can_place_on #2"},
+	"a component and a predicate share their name":   {"can_break #1"},
+	"requires a component twice, or one never saved": {"26.1.2 can_break #2", "26.2 can_break #2", "26.4.1 can_break #2"},
+	"is a partial profile with name and id":          {"profile #2", "profile #4"},
+	"has an empty last slot":                         {"container #1", "container #4", "1.21.11 container #2", "26.3 container #3"},
+	"contains an item with a component never saved":  {"sulfur_cube_content #0", "item #0", "26.2 charged_projectiles #1"},
+}
+
+func isLossy(r release, name string) bool {
+	for _, names := range lossy {
+		if slices.Contains(names, name) || slices.Contains(names, r.name+" "+name) {
+			return true
+		}
+	}
+	return false
 }
 
 // TestGoldenRoundTrips feeds values that the official decoder accepted through the persistent form and back.
-func TestGoldenRoundTrips(t *testing.T) {
-	c := full(t)
+func TestGoldenRoundTrips(t *testing.T) { eachRelease(t, goldenRoundTrips) }
+
+func goldenRoundTrips(t *testing.T, r release, c *Codec) {
 	for _, group := range []struct {
 		file  string
 		shape func(registry.ID) Shape
@@ -257,9 +266,9 @@ func TestGoldenRoundTrips(t *testing.T) {
 		{"fuzz/data_component_type.json", func(id registry.ID) Shape { return c.components[id] }},
 		{"fuzz/particle_type.json", func(id registry.ID) Shape { return c.particles[id] }},
 	} {
-		for _, v := range vectors(t, group.file) {
+		for _, v := range vectors(t, r, group.file) {
 			s := group.shape(registry.ID(*v.ID))
-			if name, _, _ := strings.Cut(v.Name, " "); needsBlocks[name] || lossy[v.Name] != "" || s.Read == nil && v.Hex == "" {
+			if name, _, _ := strings.Cut(v.Name, " "); needsBlocks[name] || isLossy(r, v.Name) || s.Read == nil && v.Hex == "" {
 				continue
 			}
 			if s.Read == nil {

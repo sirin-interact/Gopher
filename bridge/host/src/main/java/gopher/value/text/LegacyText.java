@@ -1,0 +1,167 @@
+package gopher.value.text;
+
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TextComponent;
+import net.kyori.adventure.text.flattener.ComponentFlattener;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.Style;
+import net.kyori.adventure.text.format.TextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+
+/** Text with section signs. A colour ends all formats, so names and lore written this way are not italic. */
+public final class LegacyText {
+    private static final char SECTION = '\u00a7';
+    private static final char HEX = 'x';
+    private static final int HEX_LENGTH = 14;
+    private static final int HEX_COLOR_DIGITS = 6;
+    private static final HexFormat HEX_DIGITS = HexFormat.of().withUpperCase();
+    private static final String COLOR_CODES = "0123456789abcdef";
+    private static final List<NamedTextColor> COLORS = List.of(
+            NamedTextColor.BLACK, NamedTextColor.DARK_BLUE, NamedTextColor.DARK_GREEN, NamedTextColor.DARK_AQUA,
+            NamedTextColor.DARK_RED, NamedTextColor.DARK_PURPLE, NamedTextColor.GOLD, NamedTextColor.GRAY,
+            NamedTextColor.DARK_GRAY, NamedTextColor.BLUE, NamedTextColor.GREEN, NamedTextColor.AQUA,
+            NamedTextColor.RED, NamedTextColor.LIGHT_PURPLE, NamedTextColor.YELLOW, NamedTextColor.WHITE);
+    private static final Map<Character, TextDecoration> FORMATS = Map.of(
+            'l', TextDecoration.BOLD, 'o', TextDecoration.ITALIC, 'n', TextDecoration.UNDERLINED,
+            'm', TextDecoration.STRIKETHROUGH, 'k', TextDecoration.OBFUSCATED);
+    /** The order in which the codes are written. */
+    private static final String FORMAT_CODES = "lonmk";
+    private static final Style RESET = Style.style().decorations(
+            Map.of(TextDecoration.BOLD, TextDecoration.State.FALSE, TextDecoration.ITALIC, TextDecoration.State.FALSE,
+                    TextDecoration.UNDERLINED, TextDecoration.State.FALSE,
+                    TextDecoration.STRIKETHROUGH, TextDecoration.State.FALSE,
+                    TextDecoration.OBFUSCATED, TextDecoration.State.FALSE)).build();
+
+    private LegacyText() {}
+
+    public static Component parse(String text) {
+        TextComponent.Builder root = Component.text();
+        Style style = Style.empty();
+        int start = 0;
+        int i = 0;
+        while (i < text.length()) {
+            int length = codeLength(text, i);
+            if (length == 0) {
+                i++;
+                continue;
+            }
+            append(root, text.substring(start, i), style);
+            style = styled(style, text.substring(i, i + length).toLowerCase(Locale.ROOT));
+            i += length;
+            start = i;
+        }
+        append(root, text.substring(start), style);
+        return root.asComponent();
+    }
+
+    private static void append(TextComponent.Builder root, String text, Style style) {
+        if (!text.isEmpty()) {
+            root.append(Component.text(text, style));
+        }
+    }
+
+    private static int codeLength(String text, int position) {
+        if (text.charAt(position) != SECTION || position + 1 == text.length()) {
+            return 0;
+        }
+        char code = Character.toLowerCase(text.charAt(position + 1));
+        if (code == HEX) {
+            return isHex(text, position) ? HEX_LENGTH : 0;
+        }
+        return code == 'r' || COLOR_CODES.indexOf(code) >= 0 || FORMATS.containsKey(code) ? 2 : 0;
+    }
+
+    /** A free colour is written as x and its six digits, each behind a section sign. */
+    private static boolean isHex(String text, int position) {
+        if (position + HEX_LENGTH > text.length()) {
+            return false;
+        }
+        for (int i = position + 2; i < position + HEX_LENGTH; i += 2) {
+            if (text.charAt(i) != SECTION || Character.digit(text.charAt(i + 1), 16) < 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static Style styled(Style style, String code) {
+        char kind = code.charAt(1);
+        if (kind == HEX) {
+            return RESET.color(TextColor.color(Integer.parseInt(code.substring(2).replace("" + SECTION, ""), 16)));
+        }
+        if (kind == 'r') {
+            return RESET;
+        }
+        TextDecoration format = FORMATS.get(kind);
+        return format == null ? RESET.color(COLORS.get(COLOR_CODES.indexOf(kind)))
+                : style.decoration(format, true);
+    }
+
+    public static String print(Component component) {
+        Printer printer = new Printer();
+        printer.print(component, Style.empty());
+        return printer.out.toString();
+    }
+
+    /** The six digits of a colour. */
+    static String hex(TextColor color) {
+        return HEX_DIGITS.toHexDigits(color.value(), HEX_COLOR_DIGITS);
+    }
+
+    private static final class Printer {
+        private final StringBuilder out = new StringBuilder();
+        private Style current = Style.empty();
+
+        void print(Component component, Style inherited) {
+            Style style = component.style().merge(inherited, Style.Merge.Strategy.IF_ABSENT_ON_TARGET);
+            ComponentFlattener.basic().flatten(component.children(List.of()), part -> append(part, style));
+            component.children().forEach(child -> print(child, style));
+        }
+
+        private void append(String text, Style style) {
+            if (!text.isEmpty()) {
+                printCodes(style);
+                current = style;
+                out.append(text);
+            }
+        }
+
+        private void printCodes(Style style) {
+            boolean same = Objects.equals(style.color(), current.color());
+            for (TextDecoration format : FORMATS.values()) {
+                same &= style.hasDecoration(format) || !current.hasDecoration(format);
+            }
+            boolean restarts = !same || isReset(style) && !isReset(current) && style.color() == null;
+            if (restarts) {
+                printColor(style.color());
+            }
+            for (int i = 0; i < FORMAT_CODES.length(); i++) {
+                TextDecoration format = FORMATS.get(FORMAT_CODES.charAt(i));
+                if (style.hasDecoration(format) && (restarts || !current.hasDecoration(format))) {
+                    out.append(SECTION).append(FORMAT_CODES.charAt(i));
+                }
+            }
+        }
+
+        private static boolean isReset(Style style) {
+            return FORMATS.values().stream().noneMatch(format ->
+                    style.decoration(format) == TextDecoration.State.NOT_SET);
+        }
+
+        private void printColor(TextColor color) {
+            if (color == null) {
+                out.append(SECTION).append('r');
+            } else if (color instanceof NamedTextColor named) {
+                out.append(SECTION).append(COLOR_CODES.charAt(COLORS.indexOf(named)));
+            } else {
+                out.append(SECTION).append(HEX);
+                hex(color).chars().forEach(digit -> out.append(SECTION).append((char) digit));
+            }
+        }
+    }
+}

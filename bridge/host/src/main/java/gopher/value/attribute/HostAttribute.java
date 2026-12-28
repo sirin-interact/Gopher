@@ -1,0 +1,157 @@
+package gopher.value.attribute;
+
+import gopher.boot.pack.PackTables;
+import gopher.boot.registry.Element;
+import gopher.gen.AttrMod;
+import gopher.gen.AttrState;
+import gopher.value.Values;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import net.kyori.adventure.key.Key;
+import org.bukkit.NamespacedKey;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
+import org.bukkit.attribute.AttributeModifier;
+
+/** The value of an attribute with everything that changes it. */
+public abstract class HostAttribute implements AttributeInstance {
+    /** Hears about every change to an instance that belongs to somebody. */
+    public interface Owner {
+        void changed(HostAttribute instance);
+    }
+
+    private static final class Limits {
+        private static final PackTables.Table TABLE = Values.current().host().pack().tables().table("attribute");
+        private static final double[] LOWEST = TABLE.rows() == 0 ? new double[0] : TABLE.doubles("min");
+        private static final double[] HIGHEST = TABLE.rows() == 0 ? new double[0] : TABLE.doubles("max");
+    }
+
+    private Attribute attribute;
+    private double base;
+    private double defaultBase;
+    private Owner owner = instance -> { };
+    private final Map<String, AttributeModifier> modifiers = new LinkedHashMap<>();
+
+    void fill(Attribute attribute, double base, Owner owner) {
+        this.attribute = attribute;
+        this.base = base;
+        this.defaultBase = base;
+        this.owner = owner;
+    }
+
+    /** Takes over what the core knows without reporting it back. */
+    public void load(AttrState state) {
+        base = state.base();
+        modifiers.clear();
+        for (AttrMod modifier : state.mods()) {
+            modifiers.put(modifier.key(), new AttributeModifier(NamespacedKey.fromString(modifier.key()),
+                    modifier.amount(), AttributeModifier.Operation.values()[modifier.op()]));
+        }
+    }
+
+    public AttrState store() {
+        List<AttrMod> mods = new ArrayList<>();
+        modifiers.forEach((key, modifier) ->
+                mods.add(new AttrMod(key, modifier.getAmount(), modifier.getOperation().ordinal())));
+        return new AttrState(base, getValue(), mods);
+    }
+
+    @Override
+    public Attribute getAttribute() {
+        return attribute;
+    }
+
+    @Override
+    public double getBaseValue() {
+        return base;
+    }
+
+    @Override
+    public void setBaseValue(double value) {
+        base = value;
+        owner.changed(this);
+    }
+
+    @Override
+    public double getDefaultValue() {
+        return defaultBase;
+    }
+
+    @Override
+    public Collection<AttributeModifier> getModifiers() {
+        return List.copyOf(modifiers.values());
+    }
+
+    @Override
+    public AttributeModifier getModifier(Key key) {
+        return modifiers.get(key.asString());
+    }
+
+    @Override
+    public AttributeModifier getModifier(UUID id) {
+        return modifiers.get(keyOf(id));
+    }
+
+    private static String keyOf(UUID id) {
+        return "minecraft:" + id;
+    }
+
+    @Override
+    public void addModifier(AttributeModifier modifier) {
+        if (modifiers.putIfAbsent(modifier.getKey().toString(), modifier) != null) {
+            throw new IllegalArgumentException("the modifier " + modifier.getKey() + " is already there");
+        }
+        owner.changed(this);
+    }
+
+    @Override
+    public void addTransientModifier(AttributeModifier modifier) {
+        addModifier(modifier);
+    }
+
+    private void remove(String key) {
+        if (modifiers.remove(key) != null) {
+            owner.changed(this);
+        }
+    }
+
+    @Override
+    public void removeModifier(Key key) {
+        remove(key.asString());
+    }
+
+    @Override
+    public void removeModifier(UUID id) {
+        remove(keyOf(id));
+    }
+
+    @Override
+    public void removeModifier(AttributeModifier modifier) {
+        remove(modifier.getKey().toString());
+    }
+
+    /** Sums first, then the shares of the sum, then every factor on its own. */
+    @Override
+    public double getValue() {
+        double sum = base;
+        for (AttributeModifier modifier : modifiers.values()) {
+            sum += modifier.getOperation() == AttributeModifier.Operation.ADD_NUMBER ? modifier.getAmount() : 0;
+        }
+        double result = sum;
+        for (AttributeModifier modifier : modifiers.values()) {
+            result += modifier.getOperation() == AttributeModifier.Operation.ADD_SCALAR
+                    ? sum * modifier.getAmount() : 0;
+        }
+        for (AttributeModifier modifier : modifiers.values()) {
+            boolean factor = modifier.getOperation() == AttributeModifier.Operation.MULTIPLY_SCALAR_1;
+            result *= factor ? 1 + modifier.getAmount() : 1;
+        }
+        int id = Element.of(attribute).id();
+        return id < 0 || id >= Limits.LOWEST.length ? result
+                : Double.isNaN(result) ? Limits.LOWEST[id] : Math.clamp(result, Limits.LOWEST[id], Limits.HIGHEST[id]);
+    }
+}

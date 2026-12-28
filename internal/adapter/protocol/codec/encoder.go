@@ -82,7 +82,7 @@ func (e *Encoder) want(what string, got any) {
 	case nbt.ByteArray, nbt.IntArray, nbt.LongArray, nbt.ListKind, nbt.CompoundKind:
 		e.Fail(fmt.Errorf("want %s, got %s", what, kind))
 	default:
-		e.Fail(fmt.Errorf("want %s, got %T %.80v", what, got, got))
+		e.Fail(fmt.Errorf("want %s, got %T %.80s", what, got, fmt.Sprint(got)))
 	}
 }
 

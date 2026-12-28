@@ -80,7 +80,7 @@ type (
 		At       geom.Vec3
 		Sneaking bool
 	}
-	Swing struct {
+	Swing struct { // up to 26.2 clients also report the swings of what they use
 		base
 		Off bool
 	}
