@@ -202,7 +202,7 @@ func TestJoinAfterThePluginHostWasLost(t *testing.T) {
 	}()
 	waitFor(t, "the queued join", func() bool { r.loop.mu.Lock(); defer r.loop.mu.Unlock(); return len(r.loop.queue) > 0 })
 	lose()
-	r.step()
+	r.steps(2)
 	if err := <-done; !errors.Is(err, errClosed) {
 		t.Errorf("queued before: %v", err)
 	}
@@ -348,7 +348,7 @@ func TestLeaveFiresWhileThePlayerIsThere(t *testing.T) {
 	}
 	a.read()
 	b.Closed(errFlood)
-	r.step()
+	r.steps(2)
 	list := a.read()
 	if len(pick[*out.PlayerInfoRemove](list)) != 1 || len(pick[*out.SystemChat](list)) != 0 || len(pick[*out.RemoveEntities](list)) != 1 {
 		t.Errorf("got %s", kinds(list))
@@ -496,4 +496,95 @@ func TestTheListsAreAskedAgainWhenAPlayerEnters(t *testing.T) {
 	remote := p.link.Remote()
 	p.Reconfigure()
 	enter(port.LoginAttempt{Profile: guest.Profile, Remote: remote}, "")
+}
+
+// TestCrowdOfGoodbyes: plugins may take long for each, so there is one at a time in the order in which the connections were lost.
+func TestCrowdOfGoodbyes(t *testing.T) {
+	r := newRig(t, func(o *Options) { o.Settings.Max = 9 })
+	var all []*client
+	for i := range 9 {
+		all = append(all, r.ready(fmt.Sprint("P", i)))
+	}
+	var order []string
+	r.plugin.left = func(p *Player, _ *text.Text) { order = append(order, p.Login()) }
+	for _, c := range all {
+		c.Closed(nil)
+	}
+	for before := 0; len(order) < len(all); before = len(order) {
+		if r.step(); len(order) > before+1 {
+			t.Fatalf("%d players left at once", len(order)-before)
+		}
+		if len(order) == 1 {
+			if v := r.admit(r.attempt("New")); !v.OK {
+				t.Errorf("the places of those who are leaving are taken: %s", plainText(v.Reason))
+			}
+			if v := r.admit(r.attempt("P8")); !v.OK || !slices.Contains(order, "P8") {
+				t.Errorf("P8 comes back before it has left: %v, %v", v, order)
+			}
+		}
+	}
+	r.steps(len(all))
+	if len(order) != len(all) || order[0] != "P0" || order[len(all)-1] != "P7" {
+		t.Errorf("left: %v", order)
+	}
+}
+
+func TestJoinsInOneTick(t *testing.T) {
+	r := newRig(t, func(o *Options) { o.Settings.Joins = 2 })
+	var admitted []port.LoginAttempt
+	for i := range 6 {
+		admitted = append(admitted, r.attempt(fmt.Sprint("P", i)))
+		r.admit(admitted[i])
+	}
+	join := func(ctx context.Context, i int) <-chan error {
+		a, end := admitted[i], make(chan error, 1)
+		go func() {
+			_, err := r.Join(ctx, &nobody{remote: a.Remote}, port.Player{Profile: a.Profile})
+			end <- err
+		}()
+		waitFor(t, "the join", func() bool { r.loop.pump(); return r.Online()+len(r.passage.in) > i })
+		return end
+	}
+	wantEnd := func(end <-chan error, want error) {
+		t.Helper()
+		select {
+		case err := <-end:
+			if !errors.Is(err, want) {
+				t.Errorf("a join ended with %v, want %v", err, want)
+			}
+		case <-time.After(patience10s):
+			t.Error("a connection still waits")
+		}
+	}
+	ctx, giveUp := context.WithCancel(context.Background())
+	var ends []<-chan error
+	for i := range 4 {
+		ends = append(ends, join(context.Background(), i))
+	}
+	impatient, late := join(ctx, 4), join(context.Background(), 5)
+	for _, want := range []int{2, 4} {
+		for range 10 { // as often as the engine likes before the next tick
+			r.loop.pump()
+		}
+		if r.Online() != want {
+			t.Errorf("%d players are in, want %d", r.Online(), want)
+		}
+		if want == 4 {
+			break
+		}
+		r.step()
+	}
+	for _, end := range ends {
+		wantEnd(end, nil)
+	}
+	giveUp()
+	wantEnd(impatient, context.Canceled)
+	r.Accept(false)
+	wantEnd(late, errClosed)
+	r.Accept(true)
+	r.step()
+	r.join("Fresh")
+	if r.Online() != 5 || len(r.passage.in) != 0 {
+		t.Errorf("%d players are in and %d wait", r.Online(), len(r.passage.in))
+	}
 }

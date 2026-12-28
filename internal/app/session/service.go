@@ -100,6 +100,7 @@ type Settings struct {
 	Anonymous   bool // the server list shows no names
 
 	Max              int
+	Joins            int  // in one tick, 0 for no limit
 	Online           bool // accounts are verified, so clients can make a chat session
 	View, Simulation int32
 	Whitelist        bool
@@ -156,9 +157,10 @@ type Service struct {
 	settled  bool // clients say where a teleport left them
 	ranks    [len(rankEvents)]registry.EntityEvent
 
-	gate   gate
-	passes passes
-	saves  *saver
+	gate    gate
+	passes  passes
+	passage passage
+	saves   *saver
 
 	now      uint64
 	players  []*Player // in the order they joined
@@ -237,7 +239,11 @@ func (s *Service) Change(f func(*Settings)) {
 }
 
 // Accept opens or closes the server for logins. Closing also refuses everybody who was admitted but is not in the game yet.
-func (s *Service) Accept(open bool) { s.gate.set(open) }
+func (s *Service) Accept(open bool) {
+	if s.gate.set(open); !open {
+		s.turnAway()
+	}
+}
 
 func (s *Service) Online() int { return len(s.players) }
 
@@ -291,7 +297,8 @@ const latencyEvery = 600 // ticks
 
 // Run handles what the players sent since the last tick.
 func (s *Service) Run(t *tick.Tick) {
-	s.now = t.Number
+	s.now, s.passage.entered = t.Number, 0
+	s.next()
 	s.turns = append(s.turns[:0], s.players...)
 	for _, p := range s.turns {
 		if !p.gone {

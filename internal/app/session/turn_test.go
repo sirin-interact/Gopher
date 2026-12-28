@@ -445,7 +445,7 @@ func TestHide(t *testing.T) {
 	r.step()
 	a.read()
 	d.Closed(nil)
-	r.step()
+	r.steps(2)
 	if list := kinds(a.read()); list != "SystemChat" {
 		t.Errorf("a hidden player leaves with %s", list)
 	}

@@ -202,11 +202,13 @@ func (s *Service) judge(a port.LoginAttempt, v *port.Admission) {
 		deny(v, banned(ban, "multiplayer.disconnect.banned_ip"))
 		return
 	}
-	online := len(s.players)
-	if s.byID[v.Profile.ID] != nil {
-		online--
+	staying := 0
+	for _, p := range s.players {
+		if !p.lost && p.profile.ID != v.Profile.ID {
+			staying++
+		}
 	}
-	if online >= set.Max {
+	if staying >= set.Max {
 		deny(v, or(set.Full, "multiplayer.disconnect.server_full"))
 	}
 }
