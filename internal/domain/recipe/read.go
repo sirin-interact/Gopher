@@ -31,6 +31,7 @@ var oldSpecials = map[string]string{
 		"shapes":{"large_ball":"fire_charge","star":"gold_nugget","burst":"feather","creeper":"#skulls"}}`,
 	"minecraft:crafting_special_mapcloning": `{"input":"filled_map","material":"map","material_count":{"min":1,"max":8},
 		"add_material_count_to_result":true,"result":{}}`,
+	"minecraft:crafting_special_mapextending":     `{"map":"filled_map","material":"paper","result":{}}`,
 	"minecraft:crafting_special_shielddecoration": `{"banner":"#banners","target":"shield","result":{}}`,
 	"minecraft:crafting_special_tippedarrow":      `{"source":"lingering_potion","material":"arrow","result":{"id":"tipped_arrow","count":8}}`,
 }
@@ -107,7 +108,7 @@ func (b *Book) reader(name key.Key, kind string, n datafile.Node) func() {
 	case "minecraft:crafting_special_repairitem":
 		return craft(repair{})
 	case "minecraft:crafting_special_mapextending":
-		return craft(never{})
+		return craft(&mapExtending{chart: part("map"), material: part("material"), result: b.result(n.Field("result"))})
 	case "minecraft:smelting":
 		return b.cook(name, Furnace, n)
 	case "minecraft:blasting":

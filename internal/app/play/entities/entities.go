@@ -41,6 +41,8 @@ type Env struct {
 	Active func(*tick.Level, geom.ChunkPos) bool
 	// Travel takes a player to another place together with its client. Nil lets the entities move it alone.
 	Travel func(p *Player, to Place, cause string) bool
+	// Framed hears of every item frame that comes into a level with an item or gets another one. It may be nil.
+	Framed func(e *entity.Entity, st item.Stack)
 	// Parting gives a player who is about to die what it holds in its windows. It may be nil.
 	Parting func(p *Player)
 	// Settings returns what the owner has decided about a level. Nil stands for the usual settings everywhere.
