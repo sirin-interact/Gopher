@@ -1,0 +1,145 @@
+package blocks
+
+import (
+	"reflect"
+	"strings"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// messages are used again and again, because a message is only valid while it is sent.
+type messages struct {
+	sound    out.Sound
+	happened out.WorldEvent
+	event    out.BlockEvent
+	cracks   out.BreakProgress
+	data     out.BlockEntityData
+	blast    out.Explosion
+	smoke    out.Particles
+}
+
+// sounds are numbers of the version. soundNames has an entry for every field.
+type sounds struct {
+	SignWaxFail, GlowInk, Ink, Dye                                                                               registry.ID
+	LeverClick, TripwireAttach, TripwireDetach, TripwireClickOn, TripwireClickOff, ComparatorClick, PistonExtend registry.ID
+	PistonContract, FireExtinguish, CandleExtinguish, BottleFill, BottleEmpty, BucketFill, BucketEmpty           registry.ID
+	BucketFillLava, BucketEmptyLava, BucketFillSnow, BucketEmptySnow, FlintUse, ChargeUse, AnchorCharge          registry.ID
+	SpongeAbsorb, SpongeDry, TntPrimed, Explode, ComposterEmpty, ComposterReady, BellUse                         registry.ID
+	DripleafDown, DripleafUp, BerriesPick, CaveVinesPick, HiveShear, ChestOpen, ChestClose                       registry.ID
+	BarrelOpen, BarrelClose, ShulkerOpen, ShulkerClose, BulbOn, BulbOff, PumpkinCarve                            registry.ID
+	CakeCandle, TurtleCrack, TurtleBreak, EggHatch                                                               registry.ID
+}
+
+var soundNames = map[string]string{
+	"SignWaxFail": "block.sign.waxed_interact_fail", "GlowInk": "item.glow_ink_sac.use", "Ink": "item.ink_sac.use", "Dye": "item.dye.use",
+	"LeverClick": "block.lever.click", "TripwireAttach": "block.tripwire.attach", "TripwireDetach": "block.tripwire.detach",
+	"TripwireClickOn": "block.tripwire.click_on", "TripwireClickOff": "block.tripwire.click_off", "ComparatorClick": "block.comparator.click",
+	"PistonExtend": "block.piston.extend", "PistonContract": "block.piston.contract", "FireExtinguish": "block.fire.extinguish", "CandleExtinguish": "block.candle.extinguish", "BottleFill": "item.bottle.fill",
+	"BottleEmpty": "item.bottle.empty", "BucketFill": "item.bucket.fill", "BucketEmpty": "item.bucket.empty", "BucketFillLava": "item.bucket.fill_lava",
+	"BucketEmptyLava": "item.bucket.empty_lava", "BucketFillSnow": "item.bucket.fill_powder_snow", "BucketEmptySnow": "item.bucket.empty_powder_snow",
+	"FlintUse": "item.flintandsteel.use", "ChargeUse": "item.firecharge.use", "AnchorCharge": "block.respawn_anchor.charge",
+	"SpongeAbsorb": "block.sponge.absorb", "SpongeDry": "block.wet_sponge.dries",
+	"TntPrimed": "entity.tnt.primed", "Explode": "entity.generic.explode", "ComposterEmpty": "block.composter.empty", "ComposterReady": "block.composter.ready", "BellUse": "block.bell.use",
+	"DripleafDown": "block.big_dripleaf.tilt_down",
+	"DripleafUp":   "block.big_dripleaf.tilt_up", "BerriesPick": "block.sweet_berry_bush.pick_berries", "CaveVinesPick": "block.cave_vines.pick_berries",
+	"HiveShear": "block.beehive.shear", "ChestOpen": "block.chest.open", "ChestClose": "block.chest.close",
+	"BarrelOpen": "block.barrel.open", "BarrelClose": "block.barrel.close", "ShulkerOpen": "block.shulker_box.open", "ShulkerClose": "block.shulker_box.close",
+	"BulbOn": "block.copper_bulb.turn_on", "BulbOff": "block.copper_bulb.turn_off", "PumpkinCarve": "block.pumpkin.carve",
+	"CakeCandle": "block.cake.add_candle", "TurtleCrack": "entity.turtle.egg_crack",
+	"TurtleBreak": "entity.turtle.egg_break", "EggHatch": "entity.turtle.egg_hatch"}
+
+func (b *Blocks) findSounds() {
+	fields := reflect.ValueOf(&b.sounds).Elem()
+	for i := range fields.NumField() {
+		fields.Field(i).SetInt(int64(b.data.ID("minecraft:sound_event", key.MC(soundNames[fields.Type().Field(i).Name]))))
+	}
+}
+
+const (
+	blockSounds = 4 // number of out.Sound.Source
+
+	near    = 16
+	farther = 64
+)
+
+// sound plays at the middle of a block for everybody near, except for one entity that hears it already.
+func (l *level) sound(p pos, id registry.ID, volume, pitch float32, except entity.ID) {
+	l.soundAt(block.Middle(p), id, volume, pitch, except)
+}
+
+func (l *level) soundAt(at geom.Vec3, id registry.ID, volume, pitch float32, except entity.ID) {
+	if id == registry.None {
+		return
+	}
+	m := &l.b.messages.sound
+	*m = out.Sound{ID: id, Range: -1, Source: blockSounds, At: at, Entity: -1, Volume: volume, Pitch: pitch, Seed: l.b.rand.Int64()}
+	l.b.env.Audience.Nearby(l.Level, at, near*float64(max(volume, 1)), except, m)
+}
+
+// ownSound plays one of the sounds a block has for itself, the way placing and breaking do.
+func (l *level) ownSound(p pos, s state, pick func(*registry.BlockSound) registry.ID, except entity.ID) {
+	info := l.b.table.Info(s)
+	if int(info.Sound) >= len(l.b.data.Sounds) {
+		return
+	}
+	own := &l.b.data.Sounds[info.Sound]
+	l.sound(p, pick(own), (own.Volume+1)/2, own.Pitch*0.8, except)
+}
+
+func placeSound(s *registry.BlockSound) registry.ID { return s.Place }
+
+// happen shows one of the numbered effects. A name the version lacks shows nothing.
+func (l *level) happen(p pos, name string, data int32, except entity.ID) {
+	e, ok := l.b.data.LevelEvents[name]
+	if !ok {
+		return
+	}
+	l.showEvent(p, e, data, except)
+}
+
+func (l *level) showEvent(p pos, e registry.LevelEvent, data int32, except entity.ID) {
+	m := &l.b.messages.happened
+	*m = out.WorldEvent{Code: e, Pos: p, Data: data}
+	l.b.env.Audience.Nearby(l.Level, block.Middle(p), farther, except, m)
+}
+
+func (b *Blocks) showBreak(l *level, p pos, s state, except entity.ID) {
+	l.happen(p, "PARTICLES_AND_SOUND_DESTROY_BLOCK", int32(s), except)
+}
+
+// blockEvent is an animation that starts at the end of the tick, when the block still wants it.
+type blockEvent struct {
+	at   pos
+	id   registry.ID
+	a, b uint8
+}
+
+func (l *level) announce(p pos, s state, a, b uint8) {
+	e := blockEvent{p, l.b.table.Block(s), a, b}
+	if _, waits := l.announced[e]; !waits {
+		l.announced[e] = struct{}{}
+		l.events = append(l.events, e)
+	}
+}
+
+// show tells everybody near about a block event.
+func (l *level) show(e blockEvent) {
+	m := &l.b.messages.event
+	*m = out.BlockEvent{Pos: e.at, A: e.a, B: e.b, Block: e.id}
+	l.b.env.Audience.Nearby(l.Level, block.Middle(e.at), farther, 0, m)
+}
+
+func (l *level) smoke(at geom.Vec3, name string, count int32, spread float32, speed float32) {
+	id := l.b.data.ID("minecraft:particle_type", key.MC(strings.ToLower(name)))
+	if id == registry.None {
+		return
+	}
+	m := &l.b.messages.smoke
+	*m = out.Particles{Type: id, At: at, Spread: [3]float32{spread, spread, spread}, Speed: speed, Count: count}
+	l.b.env.Audience.Nearby(l.Level, at, 32, 0, m)
+}

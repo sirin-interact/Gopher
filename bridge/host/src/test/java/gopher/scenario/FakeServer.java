@@ -1,8 +1,7 @@
 package gopher.scenario;
 
-import com.destroystokyo.paper.profile.PlayerProfile;
 import gopher.boot.HostContext;
-import gopher.boot.HostServer;
+import gopher.value.ValueServer;
 import io.papermc.paper.threadedregions.scheduler.AsyncScheduler;
 import io.papermc.paper.threadedregions.scheduler.GlobalRegionScheduler;
 import io.papermc.paper.threadedregions.scheduler.RegionScheduler;
@@ -23,15 +22,13 @@ import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.event.world.WorldInitEvent;
 import org.bukkit.event.world.WorldLoadEvent;
-import org.bukkit.inventory.ItemFactory;
 import org.bukkit.inventory.Recipe;
 
 /** Server methods that the core answers in the real host. */
-public abstract class FakeServer extends HostServer {
+public abstract class FakeServer extends ValueServer {
     private final List<World> worlds = new ArrayList<>();
     private final Map<UUID, Player> players = new LinkedHashMap<>();
     private final FakeScheduler scheduler = HostContext.current().synthesizer().create(FakeModule.SCHEDULER);
-    private final ItemFactory items = HostContext.current().synthesizer().create(FakeModule.ITEMS);
 
     public void addWorld(String name, NamespacedKey key, World.Environment environment) {
         FakeWorld world = HostContext.current().synthesizer().create(FakeModule.WORLD);
@@ -71,11 +68,6 @@ public abstract class FakeServer extends HostServer {
     @Override
     public AsyncScheduler getAsyncScheduler() {
         return scheduler(AsyncScheduler.class, FakeRegions.Async.class);
-    }
-
-    @Override
-    public ItemFactory getItemFactory() {
-        return items;
     }
 
     @Override
@@ -128,26 +120,6 @@ public abstract class FakeServer extends HostServer {
     @Override
     public OfflinePlayer[] getOfflinePlayers() {
         return new OfflinePlayer[0];
-    }
-
-    @Override
-    public PlayerProfile createProfile(UUID id) {
-        return FakeProfile.of(id, null);
-    }
-
-    @Override
-    public PlayerProfile createProfile(String name) {
-        return FakeProfile.of(null, name);
-    }
-
-    @Override
-    public PlayerProfile createProfile(UUID id, String name) {
-        return FakeProfile.of(id, name);
-    }
-
-    @Override
-    public PlayerProfile createProfileExact(UUID id, String name) {
-        return FakeProfile.of(id, name);
     }
 
     @Override

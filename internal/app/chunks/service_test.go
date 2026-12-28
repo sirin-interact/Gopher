@@ -213,7 +213,7 @@ func TestViewers(t *testing.T) {
 	v.View(9, over, at(50, 50), 1)
 	v.Forget(9)
 	v.Forget(10)
-	f.until("the nether", func() bool { return f.Active(nether, at(1, 1)) })
+	f.until("the nether", func() bool { return f.Active(nether, at(1, 1)) && f.loading == 0 })
 	f.ticks(unloadDelay + 2)
 	if !f.allIn(at(2, 0), 3) || f.in(at(-2, 0)) || f.in(at(50, 50)) || !f.Active(nether, at(1, 1)) || f.Active(nether, at(2, 0)) {
 		t.Fatal("wrong chunks are left")
@@ -481,7 +481,7 @@ func TestReturnWhileTheLastImageIsWritten(t *testing.T) {
 
 // TestReturnBehindALongQueue asks for a chunk whose last image is behind those of many others.
 func TestReturnBehindALongQueue(t *testing.T) {
-	const files, perFile = 12, 10
+	const files, perFile, most = 12, 10, 80
 	f := open(t)
 	l := f.level(0)
 	places := []geom.ChunkPos{}
@@ -505,7 +505,7 @@ func TestReturnBehindALongQueue(t *testing.T) {
 	before := f.disk.written()
 	_, err := f.Load(t.Context(), l, last, false)
 	must(t, err)
-	if n := f.disk.written() - before; n > 80 {
+	if n := f.disk.rank(last) - before; n > most {
 		t.Errorf("the server waited for %d images", n)
 	}
 	f.disk.pace(nil)
@@ -514,7 +514,7 @@ func TestReturnBehindALongQueue(t *testing.T) {
 	before = f.disk.written()
 	f.Ticket(l, last, 0, -1)
 	f.until("back", func() bool { return f.in(last) })
-	if n := f.disk.written() - before; n > 80 {
+	if n := f.disk.rank(last) - before; n > most {
 		t.Errorf("a player waited for %d images", n)
 	}
 }

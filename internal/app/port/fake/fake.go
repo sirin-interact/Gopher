@@ -88,6 +88,8 @@ type Link struct {
 	Num  uint32
 	Addr netip.AddrPort
 
+	Injected atomic.Int32 // frames that did not wait for their turn
+
 	mu     sync.Mutex
 	frames [][]byte
 	reason *text.Text
@@ -99,7 +101,7 @@ func (l *Link) ID() uint32             { return l.Num }
 func (l *Link) Remote() netip.AddrPort { return l.Addr }
 func (l *Link) Queue(f *buf.Frame)     { l.QueueOwn(f.B) }
 func (l *Link) QueueChat(f *buf.Frame) { l.QueueOwn(f.B) }
-func (l *Link) Inject(b []byte)        { l.QueueOwn(b) }
+func (l *Link) Inject(b []byte)        { l.Injected.Add(1); l.QueueOwn(b) }
 func (l *Link) Pending() int           { return 0 }
 
 func (l *Link) QueueOwn(b []byte) {

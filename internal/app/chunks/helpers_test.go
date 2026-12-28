@@ -48,6 +48,7 @@ type disk struct {
 	partial map[geom.ChunkPos]bool
 	reads   []geom.ChunkPos
 	writes  int
+	ranks   map[geom.ChunkPos]int // how many images were written before the last one of a chunk
 	syncs   int
 	closed  bool
 	gate    chan struct{} // reads wait while it is open
@@ -56,7 +57,7 @@ type disk struct {
 func newDisk(t testing.TB) *disk {
 	return &disk{
 		t: t, images: map[diskKey]*world.Image{}, mobs: map[*world.Image][]*nbt.Compound{},
-		files: map[[3]int32]bool{}, reading: map[diskKey]bool{},
+		files: map[[3]int32]bool{}, reading: map[diskKey]bool{}, ranks: map[geom.ChunkPos]int{},
 		broken: map[geom.ChunkPos]error{}, partial: map[geom.ChunkPos]bool{},
 	}
 }
@@ -169,7 +170,7 @@ func (d *disk) Save(ctx context.Context, images []*world.Image) error {
 		if old := d.images[k]; old != nil {
 			delete(d.mobs, old)
 		}
-		d.images[k] = im
+		d.images[k], d.ranks[im.Pos] = im, d.writes
 		d.writes++
 	}
 	return nil
@@ -212,6 +213,12 @@ func (d *disk) written() int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.writes
+}
+
+func (d *disk) rank(p geom.ChunkPos) int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.ranks[p]
 }
 
 func (d *disk) order() []geom.ChunkPos {

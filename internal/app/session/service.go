@@ -2,6 +2,7 @@
 package session
 
 import (
+	"context"
 	"errors"
 	"reflect"
 	"slices"
@@ -255,6 +256,12 @@ func (s *Service) ByName(name string) *Player {
 		}
 	}
 	return nil
+}
+
+// Saved returns the newest data of somebody who is away, also when it is still on the way to the disk, and nil for somebody new.
+// It may block. Any goroutine may call it.
+func (s *Service) Saved(ctx context.Context, id [16]byte) (*nbt.Compound, error) {
+	return s.saves.load(ctx, id)
 }
 
 // Save writes the data of all players in the background and then calls done from any goroutine.

@@ -1,0 +1,116 @@
+package blocks
+
+import (
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+// Player is somebody who digs, places and uses blocks.
+type Player interface {
+	Body() *entity.Entity
+	Level() *tick.Level
+	Eyes() geom.Vec3
+	Sneaking() bool
+	// Reach is how far away blocks may be.
+	Reach() float64
+	// Builds is false for spectators, and for adventurers without a fitting item.
+	Builds(at geom.BlockPos, s registry.State) bool
+	Creative() bool
+	Spectator() bool
+	Held(off bool) item.Stack
+	SetHeld(off bool, s item.Stack)
+	// Give puts a stack into the inventory, or on the ground when it is full.
+	Give(item.Stack)
+	// Has reports whether the inventory holds such an item.
+	Has(item.Stack) bool
+	Digging() Digging
+	Tire(exhaustion float32)
+	// Feed fills hunger and saturation, and reports false when the player is not hungry.
+	Feed(points int32, saturation float32) bool
+	Send(out.Message)
+	// Open shows the window of a block. The block says what it is.
+	Open(at Place, w Window)
+	Sleep(at geom.BlockPos)
+	SetHome(l *tick.Level, at geom.BlockPos)
+}
+
+// Digging is what a player adds to the speed of a tool.
+type Digging struct {
+	Efficiency float32 // attribute mining_efficiency
+	Speed      float32 // attribute block_break_speed
+	Submerged  float32 // attribute submerged_mining_speed
+	Haste      int     // level of haste or conduit power, 0 without
+	Fatigue    int     // level of mining fatigue, 0 without
+	UnderWater bool
+	OnGround   bool
+}
+
+// Tool is how a stack digs.
+type Tool struct {
+	Rules  []ToolRule // the first one that fits wins
+	Speed  float32    // where no rule fits, 1 for a hand
+	Wear   int32      // for every block
+	Gentle bool       // does not break blocks in creative mode
+}
+
+// ToolRule holds for some blocks. Speed is 0 when the rule leaves it open.
+type ToolRule struct {
+	Blocks block.Set
+	Speed  float32
+	Drops  int8 // 1 when the tool is good enough, -1 when it is not, 0 when the rule leaves it open
+}
+
+func (b *Blocks) toolSpeed(tool *Tool, s state) float32 {
+	for i := range tool.Rules {
+		if r := &tool.Rules[i]; r.Speed > 0 && b.table.In(s, r.Blocks) {
+			return r.Speed
+		}
+	}
+	return max(tool.Speed, 1)
+}
+
+// harvests tells whether a block drops something when it is dug with a tool.
+func (b *Blocks) harvests(tool *Tool, s state) bool {
+	if !b.table.Any(s, registry.NeedsTool) {
+		return true
+	}
+	for i := range tool.Rules {
+		if r := &tool.Rules[i]; r.Drops != 0 && b.table.In(s, r.Blocks) {
+			return r.Drops > 0
+		}
+	}
+	return false
+}
+
+// Window says what a block shows to a player who opens it.
+type Window struct {
+	Kind WindowKind
+	// Entities holds the block entity, and for double chests both, the one of the first rows first.
+	Entities [2]*world.BlockEntity
+	Front    bool // the side of a sign
+}
+
+type WindowKind uint8
+
+const (
+	Crafting WindowKind = iota
+	Anvil
+	Cartography
+	Enchanting
+	Grindstone
+	Loom
+	Smithing
+	Stonecutting
+	EnderChest
+	Container // the block entity says what it is
+	Book
+	Beacon
+	SignText
+	Command
+)

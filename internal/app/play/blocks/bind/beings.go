@@ -1,0 +1,175 @@
+package bind
+
+import (
+	"math"
+	"math/rand/v2"
+	"strings"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/blocks"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+func floor(v float64) int32 { return int32(math.Floor(v)) }
+
+// Others is what entities do that this server may not know yet.
+type Others interface {
+	Hatch(l *tick.Level, kind key.Key, at geom.Vec3)
+	InPortal(e *entity.Entity, at blocks.Place)
+	Dispense(at blocks.Place, way geom.Face, kind string, s item.Stack, how *registry.Dispense) (item.Stack, bool)
+}
+
+// Beings implements blocks.Beings with the entity package.
+type Beings struct {
+	Ents *entities.Entities
+	Others
+
+	data  *registry.Data
+	flags entity.Slot
+	stack entity.Slot
+	firm  registry.ID // attribute
+	solid []bool      // entity types that leave no room for blocks
+	light []bool      // entity types that press nothing
+	rand  *rand.Rand
+}
+
+var _ blocks.Beings = (*Beings)(nil)
+
+const sneakingFlag = 2
+
+func NewBeings(d *registry.Data, ents *entities.Entities, others Others, seed uint64) *Beings {
+	b := &Beings{
+		Ents: ents, Others: others, data: d, flags: ents.Types.Slot("Entity", "DATA_SHARED_FLAGS_ID"), stack: ents.Types.Slot("ItemEntity", "DATA_ITEM"),
+		firm: d.ID("minecraft:attribute", "minecraft:explosion_knockback_resistance"), solid: make([]bool, len(d.Entities)), light: make([]bool, len(d.Entities)),
+		rand: rand.New(rand.NewPCG(seed, 1)),
+	}
+	for i := range d.Entities {
+		class := d.Entities[i].Class
+		switch {
+		case strings.HasPrefix(class, "Minecart"), strings.HasSuffix(class, "Boat"), strings.HasSuffix(class, "Raft"),
+			class == "FallingBlockEntity", class == "PrimedTnt", class == "EndCrystal":
+			b.solid[i] = true
+		}
+		b.light[i] = class == "Bat"
+	}
+	return b
+}
+
+func (b *Beings) Describe(e *entity.Entity) blocks.Being {
+	_, eyes := b.Ents.Types.Size(e.Type, e.Body.Pose, false)
+	d := blocks.Being{Eyes: eyes, Sneaking: e.Flag(b.flags, sneakingFlag), InTheWay: b.solid[e.Type], Weighs: !b.light[e.Type]}
+	if l := entities.LivingOf(e); l != nil {
+		d.Living, d.InTheWay, d.Burning = true, true, l.Fire > 0
+		if b.firm != registry.None {
+			d.Firm = l.Value(b.firm)
+		}
+	}
+	if p, ok := e.Logic.(*entities.Player); ok && p.Mode == entities.Spectator {
+		return blocks.Being{Eyes: eyes, BlastOff: true}
+	}
+	return d
+}
+
+func (b *Beings) Spawn(l *tick.Level, kind registry.ID, at, speed geom.Vec3, logic any) *entity.Entity {
+	if kind < 0 || int(kind) >= len(b.data.Entities) {
+		return nil
+	}
+	var id entity.UUID
+	high, low := b.rand.Uint64(), b.rand.Uint64()
+	for i := range 8 {
+		id[i], id[i+8] = byte(high>>(8*i)), byte(low>>(8*i))
+	}
+	id[6], id[8] = id[6]&0x0F|0x40, id[8]&0x3F|0x80
+	e := b.Ents.Types.New(b.Ents.NewID(), id, kind)
+	e.Logic, e.Body.Pos, e.Body.Vel = logic, at, speed
+	e.Next = e.Body
+	if b.Ents.Enter(e, l) != nil {
+		return nil
+	}
+	return e
+}
+
+func (b *Beings) Pop(l *tick.Level, p geom.BlockPos, s item.Stack) { b.Ents.Pop(l, p, s) }
+
+const throwPause = 10 // ticks until a thrown item can be picked up
+
+func (b *Beings) Throw(l *tick.Level, at, speed geom.Vec3, s item.Stack) {
+	b.Ents.DropItem(l, at, speed, s, throwPause)
+}
+
+func (b *Beings) Award(l *tick.Level, at geom.Vec3, points int32) { b.Ents.Award(l, at, points) }
+
+func (b *Beings) Stack(e *entity.Entity) item.Stack {
+	if it, ok := e.Logic.(*entities.Item); ok {
+		return it.Stack
+	}
+	return item.Stack{}
+}
+
+func (b *Beings) SetStack(l *tick.Level, e *entity.Entity, s item.Stack) {
+	it, ok := e.Logic.(*entities.Item)
+	if !ok {
+		return
+	}
+	if s.Count <= 0 {
+		l.Ents.Remove(e.ID, entity.Discarded)
+		return
+	}
+	it.Stack = s
+	e.Set(b.stack, s)
+}
+
+func (b *Beings) Hurt(e *entity.Entity, damage key.Key, amount float32, by *entity.Entity) {
+	src := b.Ents.Damage(damage)
+	if src.Type == registry.None {
+		return
+	}
+	src.By = by
+	b.Ents.Hurt(e, src, amount)
+}
+
+func (b *Beings) Ignite(e *entity.Entity, ticks int32) { b.Ents.Ignite(e, ticks) }
+
+func (b *Beings) Douse(e *entity.Entity) bool {
+	l := entities.LivingOf(e)
+	if l == nil || l.Fire <= 0 {
+		return false
+	}
+	l.Fire = 0
+	return true
+}
+
+func (b *Beings) PlayerNear(l *tick.Level, at geom.Vec3, distance float64) bool {
+	for _, p := range b.Ents.Players() {
+		if b.Ents.Level(p.Entity) == l && p.Mode != entities.Spectator && between(p.Entity.Body.Pos, at) < distance*distance {
+			return true
+		}
+	}
+	return false
+}
+
+func between(a, b geom.Vec3) float64 {
+	return (a.X-b.X)*(a.X-b.X) + (a.Y-b.Y)*(a.Y-b.Y) + (a.Z-b.Z)*(a.Z-b.Z)
+}
+
+const blastHeard = 64
+
+func (b *Beings) Blasted(l *tick.Level, m *out.Explosion, pushed map[entity.ID]geom.Vec3) {
+	for _, p := range b.Ents.Players() {
+		if p.Client == nil || b.Ents.Level(p.Entity) != l || between(p.Entity.Body.Pos, m.At) >= blastHeard*blastHeard {
+			continue
+		}
+		m.Knock = nil
+		if v, ok := pushed[p.Entity.ID]; ok {
+			m.Knock = &v
+		}
+		p.Client.Send(m)
+	}
+	m.Knock = nil
+}
