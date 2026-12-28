@@ -212,6 +212,23 @@ func TestBlockEntityFollowsItsBlock(t *testing.T) {
 	}
 }
 
+// TestDataOfANewBlockComesOnce has a plugin that places a sign and writes on it at once.
+func TestDataOfANewBlockComesOnce(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 3)
+	c := r.join(l, 0, 0, 2)
+	r.settled()
+	at := geom.BlockPos{X: 1, Y: 2, Z: 3}
+	l.Blocks.Set(at, 5)
+	l.Blocks.Column(geom.ChunkPos{}).PutEntity(&world.BlockEntity{Pos: at, Type: 7, Data: sign{"new"}})
+	r.Chunk(l, geom.ChunkPos{}, &out.BlockEntityData{Pos: at, Type: 7, Data: sign{"new"}.ClientData()})
+	r.step()
+	if len(c.other) != 1 {
+		t.Errorf("the client got %d messages about the data", len(c.other))
+	}
+}
+
 func TestOldDataComesBeforeTheNewBlock(t *testing.T) {
 	r := newRig(t, 1, nil)
 	l := r.addLevel(1)

@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"math/bits"
 	"slices"
+
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"sync"
 	"unsafe"
 )
@@ -164,6 +166,12 @@ func (c *Column) ChangedSections() uint64 { return c.changes.blocks }
 
 // ChangedCells returns the changed blocks of a section named by ChangedSections.
 func (c *Column) ChangedCells(section int) *Cells { return &c.changes.marks[section].blocks }
+
+// HasChanged reports whether the block at p is among the changed ones.
+func (c *Column) HasChanged(p geom.BlockPos) bool {
+	section := int(p.Y>>4-c.Dim.MinY>>4) + 1
+	return section >= 0 && c.changes.blocks>>uint(section)&1 != 0 && c.ChangedCells(section).Has(int(p.Y&15<<8|p.Z&15<<4|p.X&15))
+}
 
 // ChangedLight has a bit for every index of Sec whose light changed.
 func (c *Column) ChangedLight(l Light) uint64 { return c.changes.light[l] }
