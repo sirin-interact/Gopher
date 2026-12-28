@@ -46,8 +46,11 @@ type parser struct {
 	nested       int // files read inside each other
 }
 
+// noLoot is the name of a table without a file, for beings and chests that shall have nothing.
+const noLoot key.Key = "minecraft:empty"
+
 func New(b *recipe.Book) *Tables {
-	t := &Tables{loaded: map[key.Key]loaded{}}
+	t := &Tables{loaded: map[key.Key]loaded{noLoot: {table: &Table{}}}}
 	t.parser = parser{items: b.Items, enchantments: b.Enchantments, recipes: b, book: b.Items.Item("minecraft:book"), tables: t}
 	return t
 }

@@ -463,7 +463,12 @@ func (b bot) must(what string, err error) {
 
 func (b bot) until(what string, ok func() bool) {
 	b.t.Helper()
-	for end := time.Now().Add(patience); !ok(); time.Sleep(20 * time.Millisecond) {
+	b.within(patience, what, ok)
+}
+
+func (b bot) within(limit time.Duration, what string, ok func() bool) {
+	b.t.Helper()
+	for end := time.Now().Add(limit); !ok(); time.Sleep(20 * time.Millisecond) {
 		if err := b.Err(); err != nil || time.Now().After(end) {
 			b.t.Fatalf("%s does not see %s: %v", b.Name(), what, err)
 		}
@@ -472,8 +477,12 @@ func (b bot) until(what string, ok func() bool) {
 
 func (b bot) hears(text string) {
 	b.t.Helper()
-	_, err := b.Hear(soon(b.t), func(m client.Message) bool { return strings.Contains(m.Text, text) })
-	b.must("hear "+text, err)
+	var others []string
+	_, err := b.Hear(soon(b.t), func(m client.Message) bool {
+		others = append(others, m.Text)
+		return strings.Contains(m.Text, text)
+	})
+	b.must(fmt.Sprintf("hear %s among %q", text, others), err)
 }
 
 func (b bot) runs(line string) {
@@ -532,9 +541,10 @@ func (b bot) collects(name key.Key, count int32) {
 		middle := math.Floor(item) + 0.5
 		return middle + min(max(middle-bot, -0.25), 0.25)
 	}
+	const far = 24 // blocks, what died farther away is no concern of the bot
 	b.until(fmt.Sprintf("%d of %s", count, name), func() bool {
 		all, at := b.Entities(), b.Position()
-		if i := slices.IndexFunc(all, func(e client.Entity) bool { return e.Type == "minecraft:item" }); i >= 0 {
+		if i := slices.IndexFunc(all, func(e client.Entity) bool { return e.Type == "minecraft:item" && distance(e.Pos, at) < far }); i >= 0 {
 			b.walk(behind(all[i].Pos.X, at.X), behind(all[i].Pos.Z, at.Z))
 		}
 		return b.carries(name) == count
@@ -569,6 +579,7 @@ func testPlay(t *testing.T, k *kit) {
 	arms := newArms(k)
 	alice, bob := r.join(client.Options{Name: "Alice", Record: tape.Record}), r.join(client.Options{Name: "Bob", Record: arms.record})
 	r.says("Alice joined the game")
+	r.command("gamerule random_tick_speed 0") // or grass grows over the dirt that Alice places
 	alice.seesPlayer(bob.Position())
 	home := alice.feet()
 	away := int32(1) // from Bob, who would pick up what Alice digs

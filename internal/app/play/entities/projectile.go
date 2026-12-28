@@ -410,7 +410,7 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 	if x.Weapon.Patch != nil {
 		power = float64(s.sharpened(x.Weapon, o, src, float32(power)))
 	}
-	damage := power
+	damage := min(power, math.MaxInt32)
 	if !x.flight.kept {
 		damage = math.Ceil(min(pace*power, math.MaxInt32))
 	}

@@ -634,7 +634,7 @@ func (a *API) setHealth(e *entity.Entity, l *entities.Living, v float64) error {
 	case l.Dead():
 		return fmt.Errorf("%w: it is dead", ErrState)
 	case v == 0:
-		a.game.Entities.Kill(e)
+		a.game.Entities.Die(e)
 	default:
 		a.game.Entities.SetHealth(e, float32(v))
 	}

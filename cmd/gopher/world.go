@@ -14,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/chunks"
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/game"
+	"github.com/sirin-interact/gopher/internal/app/publish"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -146,9 +147,6 @@ func (l *lands) of(dim key.Key) (*land, error) {
 	if g := c.Generators[name]; g.Generator != "" {
 		w.refusal = fmt.Errorf("its generator %s is a plugin", g.Generator)
 	}
-	if w.AntiXray.Enabled {
-		l.site.log.Warnf("Anti-xray is on for %s, but Gopher does not hide ores yet", name)
-	}
 	w.reach = reachOf(l.site.data, &w.Tracking, c.EntityRange)
 	l.known[dim] = w
 	return w, nil
@@ -161,7 +159,7 @@ func (l *lands) world(dim key.Key) game.World {
 		w = l.known[overworld]
 		l.known[dim] = w
 	}
-	return game.World{Simulation: w.SimulationDistance, AutoSave: w.AutoSaveInterval, PortalSearch: w.PortalSearchRadius, Refusal: w.refusal, Reach: func(kind registry.ID) int32 { return w.reach[kind] }}
+	return game.World{Simulation: w.SimulationDistance, AutoSave: w.AutoSaveInterval, PortalSearch: w.PortalSearchRadius, Refusal: w.refusal, AntiXray: publish.AntiXray(w.AntiXray), Reach: func(kind registry.ID) int32 { return w.reach[kind] }}
 }
 
 // reachOf turns the tracking distances into chunks for every entity type. Types that clients never see stay invisible.

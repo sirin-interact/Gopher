@@ -1,0 +1,233 @@
+package entities
+
+import (
+	"math"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
+)
+
+func TestPausesEndWithALife(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	b.hold(p, "ender_pearl", 5)
+	p.Age = 1_000_000
+	b.SetCooldown(p, "minecraft:ender_pearl", 20)
+	b.Kill(p.Entity)
+	b.Respawn(p, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
+	b.hold(p, "ender_pearl", 5)
+	equal(t, "throws in the next life", b.UseItem(p, false), true)
+}
+
+func TestEndlessPauses(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	b.hold(p, "snowball", 5)
+	p.Age = 100
+	b.SetCooldown(p, "minecraft:snowball", math.MaxInt32)
+	equal(t, "throws during a pause", b.UseItem(p, false), false)
+}
+
+func TestTheDeadLetGoOfTheirItem(t *testing.T) {
+	b := newMeadow(t, nil)
+	b.rules.off["keep"] = true
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	p.Inventory.Set(inventorySlots[OffHand], b.stack("shield", 1))
+	b.UseItem(p, true)
+	b.pass(10)
+	b.Kill(p.Entity) // keeps the inventory
+	b.Respawn(p, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
+	equal(t, "blocks in the next life", p.Blocking(), false)
+	b.pass(1)
+	equal(t, "shown with a shield up", p.Flag(b.known.living, usesItem), false)
+}
+
+func TestKeptLevelsOutlastAVisit(t *testing.T) {
+	b := newMeadow(t, nil)
+	b.rules.off["keep"] = true
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	b.SetExperience(p, 30, 5)
+	b.Kill(p.Entity)
+	b.pass(deathLasts + 1)
+	saved := b.SavePlayer(p)
+	b.Leave(p)
+	q := b.NewPlayer(p.UUID, p.Name, &testInventory{s: b.Entities}, Survival)
+	b.Join(q, b.LoadPlayer(q, saved))
+	b.pass(deathLasts + 1)
+	equal(t, "the body lies around", alive(q.Entity), false)
+	b.Respawn(q, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
+	equal(t, "level", q.XP.Level, 30)
+	if again := b.SavePlayer(q); again.Len() == 0 {
+		t.Error("nothing is saved")
+	} else if _, ok := again.Get(savedKeepsLevels); ok {
+		t.Error("the living are saved as dead")
+	}
+}
+
+// frugal keeps arrows from being used up.
+type frugal struct{ Quiet }
+
+func (frugal) Bending(_, _ *entity.Entity, x *BowShot) bool { x.Uses = false; return true }
+
+func TestArrowsThatAreNotUsedUp(t *testing.T) {
+	b := newMeadow(t, func(e *Env) { e.Listener = frugal{} })
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	b.hold(p, "bow", 1)
+	p.Inventory.Set(12, b.stack("arrow", 1))
+	b.Look(p.Entity, geom.Rot{Pitch: 30})
+	equal(t, "shoots", b.ShootBow(p, false, 30), true)
+	b.until("the arrow is stuck", 100, func() bool { return b.of("arrow")[0].Logic.(*Projectile).stuck })
+	b.pass(10)
+	b.Move(p.Entity, Place{Level: b.level, Pos: b.of("arrow")[0].Body.Pos})
+	b.pass(3)
+	n := int32(0)
+	for i := range allSlots {
+		if st := p.Inventory.Get(i); b.isItem(st, "minecraft:arrow") {
+			n += st.Count
+		}
+	}
+	equal(t, "arrows", n, 1)
+}
+
+func TestRefusedShots(t *testing.T) {
+	b := newMeadow(t, func(e *Env) { e.Listener = grounding{} })
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	p.Inventory.Set(12, b.stack("arrow", 1))
+	for _, name := range []string{"bow", "trident"} {
+		b.hold(p, name, 1)
+		b.UseItem(p, false)
+		equal(t, name+" that was barely used", b.Release(p), name == "trident")
+		b.UseItem(p, false)
+		b.pass(25)
+		equal(t, name, b.Release(p), false)
+	}
+	equal(t, "arrows", p.Inventory.Get(12).Count, 1)
+}
+
+// grounding lets nothing fly.
+type grounding struct{ Quiet }
+
+func (grounding) Launching(_, _ *entity.Entity) bool { return false }
+
+func TestMendedBowsStillShoot(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	b.hold(p, "bow", 1)
+	p.Inventory.Set(12, b.stack("arrow", 1))
+	b.UseItem(p, false)
+	b.pass(25)
+	p.Inventory.Set(p.Held, b.env.Items.WithDamage(p.Inventory.Get(p.Held), 3))
+	b.Release(p)
+	equal(t, "arrows in the air", len(b.of("arrow")), 1)
+	equal(t, "wear of the bow", b.env.Items.Damage(p.Inventory.Get(p.Held)), 4)
+}
+
+func TestHandsAreAsFastAsTheirPlayer(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	q, _ := b.join("Bela", 0.5, 64, 2.5)
+	q.Inventory.Set(inventorySlots[OffHand], b.stack("shield", 1))
+	b.Look(q.Entity, geom.Rot{Yaw: 180})
+	b.UseItem(q, true)
+	p.Inventory.Set(0, b.stack("iron_sword", 1))
+	p.Inventory.Set(1, b.stack("iron_axe", 1))
+	b.pass(10)
+	b.Select(p, 1)
+	b.Attack(p, q.Entity)
+	equal(t, "the shield is up after an axe", q.Blocking(), false)
+
+	b.pass(30)
+	q.Inventory.Set(inventorySlots[OffHand], b.stack("totem_of_undying", 1))
+	b.Hurt(q.Entity, b.Damage("minecraft:magic"), 100)
+	equal(t, "died with a totem in the hand", q.Dead(), false)
+	equal(t, "the totem afterwards", q.Inventory.Get(inventorySlots[OffHand]), item.Stack{})
+}
+
+type cursed struct{ noSpells }
+
+func (cursed) Vanishes(st item.Stack) bool { return st.Patch != nil }
+
+func TestCursedItemsVanish(t *testing.T) {
+	b := newMeadow(t, func(e *Env) { e.Spells = cursed{} })
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	p.Inventory.Set(3, b.enchanted("iron_sword"))
+	p.Inventory.Set(4, b.stack("stone", 1))
+	b.Kill(p.Entity)
+	items, _ := b.things()
+	if len(items) != 1 || items["minecraft:stone"] != 1 {
+		t.Errorf("left behind: %v", items)
+	}
+}
+
+func TestArrowsFallOffAgain(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	p.SetInt(b.known.arrows, 29)
+	b.pass(25)
+	equal(t, "arrows", p.Meta[b.known.arrows], any(int32(28)))
+	b.Kill(p.Entity)
+	b.Respawn(p, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
+	equal(t, "arrows in the next life", p.Meta[b.known.arrows], any(int32(0)))
+}
+
+func TestEndlessTridentHits(t *testing.T) {
+	b := newMeadow(t, nil)
+	cow, _ := b.put("cow", 0.5, 64, 2.5)
+	e := b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:trident"), At: geom.Vec3{X: 0.5, Y: 64.5, Z: 0.5}, Way: geom.Vec3{Z: 1}, Force: 1, Damage: 1e300, Crit: true})
+	b.strikesAt(e, e.Logic.(*Projectile), impact{other: cow.ID, speed: geom.Vec3{Z: 1}})
+	equal(t, "dead", LivingOf(cow).Dead(), true)
+}
+
+// TestRewrittenEffects is about plugins that write the data of a being: its effects go on, each once in a tick.
+func TestRewrittenEffects(t *testing.T) {
+	b := newMeadow(t, nil)
+	speed := b.effect("speed")
+	rewrite := func(e *entity.Entity, from *entity.Entity) *Mob {
+		saved := b.Save(from).Put("UUID", uuidInts(e.UUID))
+		if err := b.Rewrite(e, saved); err != nil {
+			t.Fatal(err)
+		}
+		return e.Logic.(*Mob)
+	}
+	left := func(m *Mob) int32 { return m.ailment(speed).Ticks }
+
+	sick, _ := b.put("cow", 0.5, 64, 0.5)
+	b.afflict(sick, "speed", 0, 100)
+	m := rewrite(sick, sick)
+	b.afflict(sick, "regeneration", 0, 100)
+	b.pass(10)
+	equal(t, "ticks left after a rewrite", left(m), 90)
+
+	well, _ := b.put("cow", 5.5, 64, 0.5)
+	m = rewrite(well, sick)
+	b.pass(10)
+	equal(t, "ticks left of written effects", left(m), 80)
+}
+
+type mending struct{ noSpells }
+
+func (mending) Change(q loot.Quantity, _ string, st item.Stack, v float32, _ *loot.Context) float32 {
+	if q == loot.RepairByXP && st.Patch != nil {
+		return 2 * v
+	}
+	return v
+}
+
+func TestMending(t *testing.T) {
+	b := newMeadow(t, func(e *Env) { e.Spells = mending{} })
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	worn := func(slot int) int32 { return b.env.Items.Damage(p.Inventory.Get(slot)) }
+	p.Inventory.Set(0, b.env.Items.WithDamage(b.enchanted("iron_sword"), 10))
+	p.Inventory.Set(inventorySlots[Feet], b.env.Items.WithDamage(b.enchanted("iron_boots"), 4))
+	p.Inventory.Set(1, b.env.Items.WithDamage(b.enchanted("iron_axe"), 10)) // not in a hand
+	equal(t, "points left of a few", b.mend(p, 3), 0)
+	equal(t, "wear after a few points", worn(0)+worn(inventorySlots[Feet]), 8)
+	equal(t, "points left of many", b.mend(p, 10), 6)
+	equal(t, "wear after many points", worn(0)+worn(inventorySlots[Feet]), 0)
+	equal(t, "wear of what lies in the bag", worn(1), 10)
+	b.Award(b.level, p.Body.Pos, 7)
+	b.until("the experience", 100, func() bool { return p.XP.Total == 7 })
+}

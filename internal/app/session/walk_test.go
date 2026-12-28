@@ -499,3 +499,27 @@ func TestChangeOfTheLevel(t *testing.T) {
 	r.steps(2)
 	r.checkEmpty()
 }
+
+func TestHeldPlayersStay(t *testing.T) {
+	r := newRig(t, nil)
+	c := r.ready("Steve")
+	from := c.pos()
+	c.Hold()
+	for i := range 2 * longestFloat {
+		c.moveTo(from.X, from.Y-min(float64(i)/4, 9), from.Z)
+		r.step()
+	}
+	if c.pos() != from || !c.Held() || len(pick[*out.Position](c.read())) != 0 || c.ended() != "" {
+		t.Fatalf("at %v, held: %t, ended: %q", c.pos(), c.Held(), c.ended())
+	}
+	c.Put()
+	sent := pick[*out.Position](c.read())
+	if c.Held() || len(sent) != 1 || sent[0].Pos != from {
+		t.Fatalf("held: %t, %+v", c.Held(), sent)
+	}
+	c.push(in.TeleportDone{ID: sent[0].ID, Pos: from})
+	c.moveTo(from.X+0.2, from.Y, from.Z)
+	if r.step(); !near(c.pos(), geom.Vec3{X: from.X + 0.2, Y: from.Y, Z: from.Z}) {
+		t.Errorf("at %v", c.pos())
+	}
+}

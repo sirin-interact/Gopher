@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -131,4 +132,10 @@ func (m mining) Breaking(p blocks.Player, b *blocks.Break) bool {
 		who.tally.add(mined, m.game.data.Blocks[m.game.data.States[b.State].Block].Key, 1)
 	}
 	return true
+}
+
+// Damaging also tells clients what is behind the block, which they see as soon as it is gone.
+func (m mining) Damaging(p blocks.Player, at blocks.Place, side geom.Face, instant *bool) bool {
+	m.game.publisher.Uncover(at.Level, at.Pos)
+	return m.Listener.Damaging(p, at, side, instant)
 }

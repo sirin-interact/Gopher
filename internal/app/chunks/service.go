@@ -93,6 +93,8 @@ type Service struct {
 	unloads   fifo[spot] // asked for by plugins
 	raw       fifo[spot] // chunks to settle
 	stalled   bool       // nobody makes or upgrades chunks at the moment
+	worked    uint64     // when the last answer came that proves the opposite
+	refused   uint64     // and when the last one that says so
 	arrival   *arrival   // of the spawn area, nil when it is there
 	pressed   bool       // memory is nearly full
 	warned    uint64

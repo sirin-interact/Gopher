@@ -278,10 +278,11 @@ func (l *Level) dimension(name key.Key, entry *nbt.Compound) (*world.Dimension, 
 	height, _ := t.Int32("height")
 	sky, _ := t.Bool("has_skylight")
 	scale, _ := t.Float64("coordinate_scale")
+	logical, _ := t.Int32("logical_height")
 	if height < 16 || height%16 != 0 || minY%16 != 0 {
 		return nil, fmt.Errorf("dimension type %s has %d blocks from height %d on", typeName, height, minY)
 	}
-	return &world.Dimension{Key: name, Type: id, MinY: minY, Sections: height / 16, SkyLight: sky, Coord: scale}, nil
+	return &world.Dimension{Key: name, Type: id, MinY: minY, Sections: height / 16, SkyLight: sky, Coord: scale, Logical: logical}, nil
 }
 
 var difficulties = []string{"peaceful", "easy", "normal", "hard"}

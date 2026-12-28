@@ -103,6 +103,9 @@ func (s *Entities) Shoot(l *tick.Level, x Shot) *entity.Entity {
 	if x.Bow != nil && x.By != nil && !s.env.Listener.Bending(x.By, e, x.Bow) || !s.env.Listener.Launching(e, x.By) || x.By != nil && !alive(x.By) {
 		return nil
 	}
+	if x.Bow != nil && !x.Bow.Uses && p.Pickup == Anybody {
+		p.Pickup = CreativeOnly
+	}
 	s.enter(e, l)
 	return e
 }

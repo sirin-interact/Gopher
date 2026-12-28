@@ -11,6 +11,28 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
+// Die ends a life without damage, which somebody could prevent.
+func (s *Entities) Die(e *entity.Entity) {
+	l := LivingOf(e)
+	if !alive(e) || l == nil || l.Dead() {
+		return
+	}
+	if p, ok := e.Logic.(*Player); ok {
+		s.WakeUp(p)
+	}
+	s.SetHealth(e, 0)
+	s.die(e, l, s.Damage(anything))
+}
+
+// Settled calls f now, or once p has left everything behind when it is about to die.
+func (p *Player) Settled(f func()) {
+	if p.dying {
+		p.afterwards = append(p.afterwards, f)
+		return
+	}
+	f()
+}
+
 // lastWill fills in what a dying player leaves behind unless a plugin changes it.
 func (s *Entities) lastWill(p *Player, d *Death) {
 	l := s.Level(p.Entity)
@@ -23,7 +45,7 @@ func (s *Entities) lastWill(p *Player, d *Death) {
 		return
 	}
 	for i := range allSlots {
-		if st := p.Inventory.Get(i); st.Count > 0 {
+		if st := p.Inventory.Get(i); st.Count > 0 && !s.env.Spells.Vanishes(st) {
 			d.Drops = append(d.Drops, st)
 		}
 	}
@@ -58,7 +80,8 @@ func (s *Entities) Respawn(p *Player, to Place) (Place, bool) {
 	if alive(p.Entity) {
 		s.exit(p.Entity, entity.Killed)
 	}
-	p.Food = fed
+	s.StopUsing(p)
+	p.Food, p.pauses = fed, nil
 	if !p.keepsLevels {
 		p.Score, p.XP = 0, Experience{Seed: p.XP.Seed}
 		p.SetInt(s.known.score, 0)
@@ -71,6 +94,7 @@ func (s *Entities) Respawn(p *Player, to Place) (Place, bool) {
 	p.Replace(s.known.flags, int8(0))
 	p.SetFlag(s.known.flags, flagInvisible, p.Mode == Spectator)
 	p.SetInt(s.known.air, fullAir)
+	p.SetInt(s.known.arrows, 0)
 	s.setPose(p.Entity, s.known.standing)
 	s.SetHealth(p.Entity, float32(p.Value(s.known.maxHealth)))
 	s.SetAbsorption(p.Entity, 0)
@@ -150,8 +174,8 @@ func (s *Entities) deathMessage(p *Player, src Source) text.Text {
 		}
 		return translate(name, victim)
 	}
-	if l := LivingOf(by); l != nil && src.By != nil {
-		if title, _ := s.component(l.Gear[MainHand], "minecraft:custom_name"); l.Gear[MainHand].Count > 0 && title != nil {
+	if src.By != nil && LivingOf(by) != nil {
+		if title, _ := s.component(held(by), "minecraft:custom_name"); held(by).Count > 0 && title != nil {
 			return translate(name+".item", victim, s.NameOf(by), translate("chat.square_brackets", text.Text{Value: title}))
 		}
 	}

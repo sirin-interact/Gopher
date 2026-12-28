@@ -20,7 +20,7 @@ type Index struct {
 	spare []*cell
 	gone  []*Entity
 	kinds []int   // entities by type
-	reach float64 // half the width of the widest entity so far
+	reach float64 // half the width of the widest entity, or of one that was here not long ago
 	order uint64  // number of the last call of Arrange
 }
 
@@ -143,7 +143,17 @@ func (x *Index) Arrange() {
 			c.forget()
 		}
 	}
+	if x.order%measureEvery == 0 {
+		x.reach = 0
+		for _, c := range x.list {
+			for _, e := range c.ents {
+				x.widen(e)
+			}
+		}
+	}
 }
+
+const measureEvery = 1200 // calls of Arrange, one in a tick
 
 // Around is InBox, but faster in a crowd as long as nothing has moved since the last call of Arrange. It visits the
 // entities in another order, and misses those that moved without a call of Moved.

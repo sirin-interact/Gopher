@@ -478,7 +478,9 @@ public final class PluginHost implements DependencyContext {
                 collectCommands(ReloadableRegistrarEvent.Cause.RELOAD);
             }
         });
-        step(entry, "closing the class loader of", () -> ClassLoaders.close(entry.meta));
+        if (!Bukkit.isStopping()) { // threads of its libraries may go on until the process ends
+            step(entry, "closing the class loader of", () -> ClassLoaders.close(entry.meta));
+        }
     }
 
     @FunctionalInterface

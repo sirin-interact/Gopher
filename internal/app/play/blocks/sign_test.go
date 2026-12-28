@@ -125,3 +125,17 @@ func TestNewTextOfSignsReachesNewPlayers(t *testing.T) {
 		t.Error("the revision of the chunk is the old one")
 	}
 }
+
+func TestPortalsStayBelowTheRoof(t *testing.T) {
+	for _, c := range []struct{ floor, from, want int32 }{{0, 18, 1}, {-1, 100, 10}} {
+		s := newScene(t)
+		s.l.Dim.Logical = 20 - s.l.Dim.MinY
+		s.fill(p3(-40, 20, -40), p3(40, 20, 40), "stone")
+		if c.floor >= 0 {
+			s.fill(p3(-40, c.floor, -40), p3(40, c.floor, 40), "stone")
+		}
+		if at, ok := s.b.MakePortal(s.l.Level, p3(0, c.from, 0), 0); !ok || at.Y != c.want {
+			t.Errorf("from %d with ground at %d: portal at %v", c.from, c.floor, at)
+		}
+	}
+}

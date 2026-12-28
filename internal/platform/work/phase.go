@@ -59,7 +59,7 @@ func newPool(workers int, spin time.Duration) *PhasePool {
 	}
 	for i := 1; i < workers; i++ {
 		p.workers[i].wake = make(chan struct{}, 1)
-		p.exited.Go(func() { p.serve(i) })
+		p.exited.Go(func() { Roomy(func() { p.serve(i) }) })
 	}
 	return p
 }
