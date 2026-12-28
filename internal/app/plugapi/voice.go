@@ -13,7 +13,8 @@ import (
 )
 
 // voice sends things to players. On the tick goroutine they are queued in order with everything else a player gets.
-// On other goroutines they go out at once, and only connections are touched.
+// On other goroutines they go out at once, and only connections are touched. Only somebody whose login has not left the server
+// yet gets them with the next tick, because a client understands nothing before.
 type voice struct {
 	api     *API
 	deliver func(a *API, to []*peer, m out.Message) error
@@ -51,8 +52,20 @@ func (a *API) tellFromAnywhere(to []*peer, m out.Message) error {
 	if err != nil {
 		return err
 	}
+	var waiting []*peer
 	for _, p := range to {
-		p.link.Inject(frame)
+		if p.seated.Load() {
+			p.link.Inject(frame)
+		} else {
+			waiting = append(waiting, p)
+		}
+	}
+	if len(waiting) > 0 {
+		a.later(func() {
+			for _, p := range waiting {
+				p.link.QueueOwn(frame)
+			}
+		})
 	}
 	return nil
 }

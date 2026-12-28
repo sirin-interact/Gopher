@@ -11,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/port/fake"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -613,6 +614,36 @@ func TestPromisesOfAnotherHost(t *testing.T) {
 			t.Errorf("the new host heard %v", r.host.done)
 		}
 	})
+}
+
+// TestMessageBeforeTheLogin sends something from a plugin thread while the login of the player has not left the server yet.
+func TestMessageBeforeTheLogin(t *testing.T) {
+	r := newRig(t)
+	var injected int32
+	r.host.On(event.KindPlayerJoin, func(e event.Event) {
+		id, done := e.(*event.PlayerJoin).P, make(chan struct{})
+		go func() {
+			defer close(done)
+			if err := r.api.Async().PlayerMessage(id, text.Plain("welcome"), false); err != nil {
+				t.Error(err)
+			}
+		}()
+		<-done
+		injected = r.sessions.Of(entity.ID(id)).Link().(*fake.Link).Injected.Load()
+	})
+	c := r.join("Steve")
+	if injected != 0 {
+		t.Error("the message overtakes the login")
+	}
+	welcomed := func() bool {
+		return slices.ContainsFunc(c.read(), func(m out.Message) bool { s, ok := m.(*out.SystemChat); return ok && s.Text == text.Plain("welcome") })
+	}
+	r.until("the message", welcomed)
+	c.forget()
+	r.ticks(1)
+	if err := r.api.Async().PlayerMessage(c.id, text.Plain("welcome"), false); err != nil || c.link.Injected.Load() != 1 || !welcomed() {
+		t.Errorf("a later message waits: %v", err)
+	}
 }
 
 func TestBothMeetings(t *testing.T) {

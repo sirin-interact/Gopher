@@ -3,6 +3,7 @@ package plugapi
 import (
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
@@ -15,8 +16,9 @@ import (
 // peer is a player whom the plugins know. Everything but id and link belongs to the tick goroutine.
 type peer struct {
 	*session.Player
-	id   int32
-	link port.Link
+	id     int32
+	link   port.Link
+	seated atomic.Bool // its login is on the way, so that nothing can overtake it any more
 
 	leave  *text.Text      // replaces the message about the end of the session
 	kicked bool            // the session ends because of one
@@ -31,7 +33,24 @@ type peer struct {
 type peers struct {
 	mu    sync.RWMutex
 	list  map[int32]*peer
+	fresh []*peer // since the end of the last tick
 	stale []int32 // players who need new commands
+}
+
+func (p *peers) add(x *peer) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.list[x.id], p.fresh = x, append(p.fresh, x)
+}
+
+// seat is called after everything that players have got in a tick was sent.
+func (p *peers) seat() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, x := range p.fresh {
+		x.seated.Store(true)
+	}
+	p.fresh = nil
 }
 
 func (p *peers) find(id int32) *peer {
@@ -43,7 +62,7 @@ func (p *peers) find(id int32) *peer {
 func (p *peers) clear() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.list, p.stale = map[int32]*peer{}, nil
+	p.list, p.fresh, p.stale = map[int32]*peer{}, nil, nil
 }
 
 func (p *peers) remove(id int32) {
@@ -77,9 +96,7 @@ func (a *API) meet(s *session.Player) *peer {
 		return p
 	}
 	p := &peer{Player: s, id: id, link: s.Link()}
-	a.peers.mu.Lock()
-	a.peers.list[id] = p
-	a.peers.mu.Unlock()
+	a.peers.add(p)
 	a.tellHost(func(h Host) error { return h.PlayerAdded(a.playerInfo(s)) })
 	return p
 }

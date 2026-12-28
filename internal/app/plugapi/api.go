@@ -230,6 +230,7 @@ type endOfTick struct{ *API }
 func (endOfTick) Name() string { return "plugins" }
 
 func (e endOfTick) Run(t *tick.Tick) {
+	e.peers.seat()
 	e.sendTrees()
 	e.sayGoodbye()
 	e.shelves.sweep(t.Number)
