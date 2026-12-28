@@ -329,7 +329,7 @@ func (s *Entities) Interact(p *Player, e *entity.Entity, t Touch) bool {
 	case m.kind != nil && m.kind.eats(st):
 		return s.feed(e, m, use)
 	case s.isItem(st, "minecraft:shears") && s.Shear(e, st):
-		s.blunt(p, slot, st)
+		s.blunt(p, slot, st, 1)
 		return true
 	case s.data.Items[st.Item].Dye != registry.None:
 		if s.Dye(e, uint8(s.data.Items[st.Item].Dye)) {
@@ -344,7 +344,7 @@ func (s *Entities) Interact(p *Player, e *entity.Entity, t Touch) bool {
 			x.show(s, e)
 			s.play(e, "minecraft:item.flintandsteel.use", 1, s.rand.Float32()*0.4+0.8, true)
 			if s.carries(st, "minecraft:max_damage") {
-				s.blunt(p, slot, st)
+				s.blunt(p, slot, st, 1)
 			} else {
 				use()
 			}

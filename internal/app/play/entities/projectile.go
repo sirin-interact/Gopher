@@ -32,22 +32,24 @@ type Projectile struct {
 	Pierce int8       // beings that an arrow goes through
 	Weapon item.Stack // it was shot with
 	Fire   int32      // ticks it still burns
-	Push   float32    // blocks per tick that enchantments add to its impact
 
-	flight  *flight
-	shooter entity.ID
-	away    bool      // it is no longer inside of who shot it
-	start   geom.Vec3 // of its last move
-	wet     bool
-	stuck   bool
-	in      geom.BlockPos  // that it is stuck in
-	held    registry.State // of that block
-	shake   int32
-	life    int32 // ticks since it got stuck
-	struck  []entity.ID
-	deeds   []impact
-	dice    dice
-	work    func(*tick.Tick)
+	flight    *flight
+	shooter   entity.ID
+	away      bool      // it is no longer inside of who shot it
+	start     geom.Vec3 // of its last move
+	wet       bool
+	stuck     bool
+	dealt     bool // a trident hits only once
+	loyalty   int32
+	returning bool           // to its owner
+	in        geom.BlockPos  // that it is stuck in
+	held      registry.State // of that block
+	shake     int32
+	life      int32 // ticks since it got stuck
+	struck    []entity.ID
+	deeds     []impact
+	dice      dice
+	work      func(*tick.Tick)
 }
 
 // impact is something that a projectile ran into, for the tick goroutine.
@@ -60,9 +62,10 @@ type impact struct {
 // flight is how a kind of projectile flies and what it does when it hits something.
 type flight struct {
 	gravity, drag, wetDrag float64
-	arrow                  bool    // gets stuck, and falls after it moved
-	kept                   bool    // only who threw it can take it back
-	fallback               key.Key // item when the saved form names none
+	arrow                  bool                                                    // gets stuck, and falls after it moved
+	kept                   bool                                                    // only who threw it can take it back
+	fallback               key.Key                                                 // item when the saved form names none
+	taints                 func(s *Entities, x *Projectile, victim *entity.Entity) // what an arrow does besides its damage; may be nil
 	lands                  func(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity)
 }
 
@@ -89,11 +92,13 @@ func newFlights() map[string]*flight {
 	}
 	trident := arrow("minecraft:trident")
 	trident.wetDrag, trident.kept = trident.drag, true
+	plain, spectral := arrow("minecraft:arrow"), arrow("minecraft:spectral_arrow")
+	plain.taints, spectral.taints = poisons, marks
 	return map[string]*flight{
-		"Arrow": arrow("minecraft:arrow"), "SpectralArrow": arrow("minecraft:spectral_arrow"), "ThrownTrident": trident,
+		"Arrow": plain, "SpectralArrow": spectral, "ThrownTrident": trident,
 		"Snowball": thrown(0.03, "minecraft:snowball", nil), "ThrownEgg": thrown(0.03, "minecraft:egg", hatches), "ThrownEnderpearl": thrown(0.03, "minecraft:ender_pearl", carries),
-		"ThrownExperienceBottle": thrown(0.07, "minecraft:experience_bottle", teaches), "ThrownSplashPotion": thrown(0.05, "minecraft:splash_potion", nil),
-		"ThrownLingeringPotion": thrown(0.05, "minecraft:lingering_potion", nil),
+		"ThrownExperienceBottle": thrown(0.07, "minecraft:experience_bottle", teaches), "ThrownSplashPotion": thrown(0.05, "minecraft:splash_potion", splashes),
+		"ThrownLingeringPotion": thrown(0.05, "minecraft:lingering_potion", lingers),
 	}
 }
 
@@ -112,6 +117,12 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 	}
 	if x.shake > 0 {
 		x.shake--
+	}
+	if x.loyalty > 0 && (x.dealt || x.stuck && x.life > returnAfter) {
+		if by := x.shooterIn(r); by != nil && hittable(by) {
+			x.comeBack(b, by, float64(w.s.eye(by)))
+			return dst
+		}
 	}
 	if x.flight.arrow {
 		if x.stuck && !x.loose(w, b) {
@@ -168,6 +179,23 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.work})
 	}
 	return dst
+}
+
+const returnAfter = 4 // ticks that a loyal trident stays in a block
+
+// comeBack flies a loyal trident to its owner, through everything.
+func (x *Projectile) comeBack(b *entity.Body, by *entity.Entity, eyes float64) {
+	way := geom.Vec3{X: by.Body.Pos.X - b.Pos.X, Y: by.Body.Pos.Y + eyes - b.Pos.Y, Z: by.Body.Pos.Z - b.Pos.Z}
+	x.dealt, x.stuck, x.returning = true, false, true
+	b.Pos.Y += way.Y * 0.015 * float64(x.loyalty)
+	n := math.Sqrt(way.X*way.X + way.Y*way.Y + way.Z*way.Z)
+	b.Vel = overlay(b.Vel, 0.95, 0.95, 0.95)
+	if n > tiny {
+		f := 0.05 * float64(x.loyalty) / n
+		b.Vel = plus(b.Vel, geom.Vec3{X: way.X * f, Y: way.Y * f, Z: way.Z * f})
+	}
+	b.Pos = plus(b.Pos, b.Vel)
+	x.turn(b, b.Vel)
 }
 
 // loose reports whether an arrow falls out of its block, because that has changed and nothing else holds it.
@@ -269,6 +297,9 @@ func (x *Projectile) shooterIn(r *room) *entity.Entity {
 // first finds the being that a projectile meets first on its way.
 func (x *Projectile) first(w *worker, e *entity.Entity, from, to geom.Vec3, shooter *entity.Entity) (victim *entity.Entity, share float64) {
 	margin := min(max(float64(e.Age-1)/20, 0), widestHit)
+	if x.dealt {
+		return nil, 0
+	}
 	area := entity.Grow(sweptBox(e.Body.Box(), geom.Vec3{X: to.X - from.X, Y: to.Y - from.Y, Z: to.Z - from.Z}), 1, 1, 1)
 	share = math.Inf(1)
 	w.room.ents.Around(area, func(o *entity.Entity) bool {
@@ -364,21 +395,32 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 		}
 	}
 	pace := math.Sqrt(speed.X*speed.X + speed.Y*speed.Y + speed.Z*speed.Z)
-	damage := math.Ceil(min(pace*x.Damage, math.MaxInt32))
+	by := s.shooterOf(e, x)
+	src := Source{Type: s.Damage(arrowHit).Type, By: by, Direct: e}
+	if x.flight.kept {
+		src.Type = s.Damage(tridentHit).Type
+	}
+	power := x.Damage
+	if x.Weapon.Patch != nil {
+		power = float64(s.sharpened(x.Weapon, o, src, float32(power)))
+	}
+	damage := power
+	if !x.flight.kept {
+		damage = math.Ceil(min(pace*power, math.MaxInt32))
+	}
 	if !(damage > 0) {
 		damage = 0
 	}
 	if x.Crit {
 		damage += float64(s.rand.Int64N(int64(damage)/2 + 2))
 	}
-	by := s.shooterOf(e, x)
 	if x.Fire > 0 {
 		s.Ignite(o, fireOnHit)
 	}
 	if !s.in(r, o) || !s.in(r, e) {
 		return
 	}
-	if !s.Hurt(o, Source{Type: s.Damage(arrowHit).Type, By: by, Direct: e}, float32(damage)) {
+	if !s.Hurt(o, src, float32(damage)) {
 		if s.in(r, e) {
 			// It falls to the ground.
 			edit(e, func(b *entity.Body) {
@@ -395,15 +437,26 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 			n, _ := o.Meta[s.known.arrows].(int32)
 			o.SetInt(s.known.arrows, n+1)
 		}
-		if flat := math.Hypot(speed.X, speed.Z); x.Push > 0 && flat > 0 {
-			f := float64(x.Push) * 0.6 * max(1-l.Value(s.known.steadiness), 0) / flat
+		if flat, push := math.Hypot(speed.X, speed.Z), s.punch(x.Weapon, o, src, 0); push > 0 && flat > 0 {
+			f := float64(push) * 0.6 * max(1-l.Value(s.known.steadiness), 0) / flat
 			s.SetVelocity(o, plus(o.Body.Vel, geom.Vec3{X: speed.X * f, Y: 0.1, Z: speed.Z * f}))
 		}
 		if p, ok := s.playerOf(by); ok && isPlayer(o) && o != by {
 			p.send(&out.Event{Code: eventArrowHit})
 		}
 	}
+	s.aftermath(o, src, x.Weapon)
+	if s.in(r, o) && x.flight.taints != nil {
+		x.flight.taints(s, x, o)
+	}
 	if !s.in(r, e) {
+		return
+	}
+	if x.flight.kept {
+		s.play(e, "minecraft:item.trident.hit", 1, 1, true)
+		x.dealt = true
+		edit(e, func(b *entity.Body) { b.Vel = geom.Vec3{X: speed.X * -0.01, Y: speed.Y * -0.1, Z: speed.Z * -0.01} })
+		x.struck = x.struck[:0]
 		return
 	}
 	s.sound(r.Level, e.Body.Pos, "minecraft:entity.arrow.hit", sourceNeutral, 1, 1.2/(s.rand.Float32()*0.2+0.9))

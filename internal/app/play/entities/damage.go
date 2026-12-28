@@ -7,7 +7,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -30,7 +32,10 @@ const (
 	belowWorld key.Key = "minecraft:out_of_world"
 	Killed     key.Key = "minecraft:generic_kill"
 	magic      key.Key = "minecraft:magic"
-	withering  key.Key = "minecraft:wither"
+
+	indirectMagic key.Key = "minecraft:indirect_magic"
+	tridentHit    key.Key = "minecraft:trident"
+	withering     key.Key = "minecraft:wither"
 )
 
 // Source says what hurts somebody.
@@ -67,7 +72,7 @@ type hurt struct {
 
 	fire, fall, drowning, freezing           bool
 	ignoresArmor, ignoresEffects             bool
-	ignoresResistance                        bool
+	ignoresResistance, ignoresShields        bool
 	ignoresEnchantments, ignoresInvulnerable bool
 	ignoresCooldown, noKnockback             bool
 	onHelmet                                 bool
@@ -103,7 +108,7 @@ func (s *Entities) readDamageTypes() {
 		}
 		for tag, to := range map[key.Key]*bool{
 			"is_fire": &h.fire, "is_fall": &h.fall, "is_drowning": &h.drowning, "is_freezing": &h.freezing,
-			"bypasses_armor": &h.ignoresArmor, "bypasses_effects": &h.ignoresEffects, "bypasses_resistance": &h.ignoresResistance,
+			"bypasses_armor": &h.ignoresArmor, "bypasses_effects": &h.ignoresEffects, "bypasses_resistance": &h.ignoresResistance, "bypasses_shield": &h.ignoresShields,
 			"bypasses_enchantments": &h.ignoresEnchantments, "bypasses_invulnerability": &h.ignoresInvulnerable,
 			"bypasses_cooldown": &h.ignoresCooldown, "no_knockback": &h.noKnockback,
 			"damages_helmet": &h.onHelmet,
@@ -126,6 +131,7 @@ const (
 	hitPush      = float64(float32(0.4))
 	helmetShare  = 0.75
 	armorDivisor = 25
+	freezeExtra  = 5
 	wearDivisor  = 4
 	blameTicks   = 100
 	fright       = 40 // ticks
@@ -254,6 +260,9 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 		}
 	}
 	amount = max(amount, 0)
+	if h.freezing && s.data.Tagged(entityTypes, "minecraft:freeze_hurts_extra_types", e.Type) {
+		amount *= freezeExtra
+	}
 	if h.onHelmet && l.Gear[Head].Count > 0 {
 		s.wearOff(e, l, src.Type, amount, Head)
 		amount *= helmetShare
@@ -274,6 +283,10 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	if fresh {
 		l.pause = hurtPause
 	}
+	if s.shielded(e, &src, h, hit.Amount) {
+		l.lastHurt = 0
+		return false
+	}
 	l.blame(e, src.By)
 	if s.data.Tagged(damageTypes, "minecraft:panic_causes", src.Type) {
 		l.scared = e.Age + fright
@@ -285,7 +298,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	if fresh {
 		s.showHit(e, l, &src, h)
 	}
-	if l.Dead() {
+	if l.Dead() && !s.savedByTotem(e, l, h) {
 		s.die(e, l, src)
 	} else if fresh {
 		s.cry(e, src.Type)
@@ -300,17 +313,20 @@ func (s *Entities) takeHealth(e *entity.Entity, l *Living, src *Source, h *hurt,
 			s.wearOff(e, l, src.Type, amount, Feet, Legs, Chest, Head)
 		}
 		armor, toughness := float32(math.Floor(l.Value(s.known.armor))), float32(l.Value(s.known.toughness))
-		armor = min(max(armor-amount/(2+toughness/4), armor*0.2), 20)
-		amount *= 1 - armor/armorDivisor
+		share := min(max(armor-amount/(2+toughness/4), armor*0.2), 20) / armorDivisor
+		if weapon := weaponOf(src); weapon.Patch != nil {
+			share = min(max(s.env.Spells.Change(loot.ArmorShare, gearNames[MainHand], weapon, share, s.hitContext(e, *src)), 0), 1)
+		}
+		amount *= 1 - share
 	}
 	if level := l.Effect(s.known.resistance); level > 0 && !h.ignoresEffects && !h.ignoresResistance {
 		amount *= 1 - float32(min(level, fullShare))/fullShare
 	}
-	if s.env.Armor != nil && !h.ignoresEffects && !h.ignoresEnchantments {
+	if !h.ignoresEffects && !h.ignoresEnchantments {
 		var points float32
-		for _, st := range l.Gear {
-			if st.Count > 0 {
-				points += s.env.Armor.Protection(st, src.Type)
+		for slot, st := range l.Gear {
+			if st.Count > 0 && st.Patch != nil {
+				points = s.env.Spells.Change(loot.Protection, gearNames[slot], st, points, s.hitContext(e, *src))
 			}
 		}
 		amount *= 1 - min(max(points, 0), 20)/armorDivisor
@@ -329,15 +345,35 @@ func (s *Entities) takeHealth(e *entity.Entity, l *Living, src *Source, h *hurt,
 
 func (s *Entities) wearOff(e *entity.Entity, l *Living, damage registry.ID, amount float32, slots ...uint8) {
 	p, ok := e.Logic.(*Player)
-	if s.env.Armor == nil || amount <= 0 || !ok {
+	if amount <= 0 || !ok {
 		return
 	}
 	points := int32(min(max(1, float64(amount)/wearDivisor), math.MaxInt32))
 	for _, slot := range slots {
-		if st := p.Inventory.Get(inventorySlots[slot]); st.Count > 0 && !s.resists(st, damage) {
-			p.Inventory.Set(inventorySlots[slot], s.env.Armor.Wear(st, points))
+		if st := p.Inventory.Get(inventorySlots[slot]); st.Count > 0 && !s.resists(st, damage) && s.wearsOnHits(st) {
+			s.wearSlot(p, inventorySlots[slot], slot, st, points)
 		}
 	}
+}
+
+// wearsOnHits reports whether an item suffers when its wearer is hit.
+func (s *Entities) wearsOnHits(st item.Stack) bool {
+	c := s.compoundPart(st, wornPart)
+	on, known := c.Bool("damage_on_hurt")
+	return c != nil && (on || !known)
+}
+
+// weaponOf returns what a hit was made with.
+func weaponOf(src *Source) item.Stack {
+	if src.Direct != nil {
+		if x, ok := src.Direct.Logic.(*Projectile); ok {
+			return x.Weapon
+		}
+	}
+	if l := LivingOf(src.By); l != nil && (src.Direct == nil || src.Direct == src.By) {
+		return l.Gear[MainHand]
+	}
+	return item.Stack{}
 }
 
 func (s *Entities) showHit(e *entity.Entity, l *Living, src *Source, h *hurt) {

@@ -122,14 +122,9 @@ func (x *thief) Appearing(*entity.Entity, item.Stack) bool         { return x.st
 func (x *thief) Spawning(*entity.Entity, *tick.Level, Reason) bool { return x.steal() }
 func (x *thief) Hurting(*entity.Entity, *Hit) bool                 { return x.steal() }
 
-// lasting is armor that never breaks.
-type lasting struct{ testArmor }
-
-func (*lasting) Wear(s item.Stack, _ int32) item.Stack { return s }
-
 func TestNothingComesBackAfterAnEvent(t *testing.T) {
 	x := &thief{}
-	b := newMeadow(t, func(e *Env) { e.Listener, e.Weapons, e.Armor = x, &testWeapons{}, &lasting{} })
+	b := newMeadow(t, func(e *Env) { e.Listener, e.Spells = x, testSpells{} })
 	p, _ := b.join("Anna", 0.5, 64, 0.5)
 	x.p = p
 	b.env.Loot = &testLoot{b: b}
@@ -328,14 +323,13 @@ func TestPlayersOnlyHitWhatCanBeHit(t *testing.T) {
 }
 
 func TestIgnitersAreUsedUp(t *testing.T) {
-	w := &testWeapons{}
-	b := newMeadow(t, func(e *Env) { e.Weapons = w })
+	b := newMeadow(t, nil)
 	p, _ := b.join("Anna", 0.5, 64, 1.5)
 	e, m := b.put("creeper", 0.5, 64, 0.5)
 	b.hold(p, "flint_and_steel", 3)
 	equal(t, "lights", b.Interact(p, e, Touch{}), true)
 	equal(t, "lit", m.Nature.(*Creeper).Lit, true)
-	equal(t, "left", p.Inventory.Get(p.Held).Count+int32(w.used), 2)
+	equal(t, "left", p.Inventory.Get(p.Held).Count+b.used(), 2)
 }
 
 func TestEndermenHurryWhateverElseSlowsThem(t *testing.T) {

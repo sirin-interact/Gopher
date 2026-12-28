@@ -327,16 +327,19 @@ func feelsTheSun(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 		s.Ignite(e, sunFire)
 		return
 	}
-	if s.env.Armor == nil || s.rand.IntN(2) == 0 {
+	left, broke := s.wornDown(helmet, s.rand.Int32N(2))
+	if left == helmet {
 		return
 	}
-	left := s.env.Armor.Wear(helmet, 1)
 	s.dress(e, &m.Living, func(slot uint8) item.Stack {
 		if slot == Head {
 			return left
 		}
 		return m.Gear[slot]
 	})
+	if broke {
+		s.shatter(e, Head)
+	}
 }
 
 func (t *thought) kindle(ticks int32) {

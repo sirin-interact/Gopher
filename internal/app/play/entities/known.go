@@ -38,6 +38,7 @@ type known struct {
 	gravity, stepHeight, jumpStrength                      registry.ID
 	followRange, temptRange                                registry.ID
 	attackDamage, attackPush, attackSpeed                  registry.ID
+	sweeping                                               registry.ID // None in versions without it
 
 	// Status effects, None for those the version does not have.
 	absorbing, resistance, fireproof registry.ID
@@ -48,6 +49,7 @@ type known struct {
 
 	death, poof, drowning         registry.EntityEvent
 	hearts, happy, eatGrass, jump registry.EntityEvent
+	eaten, revived                registry.EntityEvent
 
 	dirt registry.State // 0 when there is none
 }
@@ -150,13 +152,14 @@ func (s *Entities) findKnown() (known, error) {
 		name string
 	}{
 		{&k.death, "DEATH"}, {&k.poof, "POOF"}, {&k.drowning, "DROWN_PARTICLES"}, {&k.hearts, "IN_LOVE_HEARTS"}, {&k.happy, "VILLAGER_HAPPY"},
-		{&k.eatGrass, "EAT_GRASS"}, {&k.jump, "TELEPORT"},
+		{&k.eatGrass, "EAT_GRASS"}, {&k.jump, "TELEPORT"}, {&k.eaten, "USE_ITEM_COMPLETE"}, {&k.revived, "PROTECTED_FROM_DEATH"},
 	} {
 		var err error
 		if *w.to, err = s.data.EntityEvent(w.name); err != nil {
 			problems = append(problems, err)
 		}
 	}
+	k.sweeping = s.data.ID(attributes, "minecraft:sweeping_damage_ratio")
 	k.dirt = s.plainState("minecraft:dirt")
 	return k, errors.Join(problems...)
 }

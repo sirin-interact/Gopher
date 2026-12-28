@@ -2,6 +2,7 @@ package entities
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -56,7 +57,8 @@ type ailment struct {
 
 // remedy is what an effect does besides changing attributes.
 type remedy struct {
-	flag uint8 // of the entity
+	flag   uint8         // of the entity
+	spares []registry.ID // types that it has no power over
 	// work is called once in every rhythm of the effect. level counts from 1.
 	work func(s *Entities, e *entity.Entity, l *Living, level int32)
 	// atOnce is for effects that do not last. share is how much of a thrown potion reaches somebody.
@@ -116,6 +118,23 @@ func (s *Entities) readEffects() {
 		{&s.known.blindness, "blindness"},
 	} {
 		*w.to = r.ID(key.MC(string(w.name)))
+	}
+	tags := s.data.Tags[entityTypes]
+	for id := range s.remedies {
+		_, name, _ := strings.Cut(string(r.Key(registry.ID(id))), ":")
+		s.remedies[id].spares = tags[key.MC("immune_to_"+name)]
+	}
+	// Up to 26.3 the undead have one tag for both, and spiders none.
+	if undead, ok := tags["minecraft:ignores_poison_and_regen"]; ok {
+		for _, id := range [...]registry.ID{s.known.poison, s.known.regeneration} {
+			if s.isEffect(id) {
+				s.remedies[id].spares = undead
+			}
+		}
+	}
+	if s.isEffect(s.known.poison) {
+		x := &s.remedies[s.known.poison]
+		x.spares = slices.Concat(x.spares, s.classes["Spider"])
 	}
 }
 
@@ -179,10 +198,7 @@ func (l *Living) Effects() []Effect {
 
 // immune reports whether an effect has no power over a being.
 func (s *Entities) immune(e *entity.Entity, id registry.ID) bool {
-	if id != s.known.poison && id != s.known.regeneration {
-		return false
-	}
-	return s.data.Tagged(entityTypes, "minecraft:ignores_poison_and_regen", e.Type) || id == s.known.poison && s.Types.Info(e.Type).Is("Spider")
+	return slices.Contains(s.remedies[id].spares, e.Type)
 }
 
 // lasts compares durations.

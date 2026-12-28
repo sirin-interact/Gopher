@@ -60,6 +60,8 @@ type Player struct {
 	wants       uint8     // what its client wants a vehicle to do
 	put         bool      // moved by the server without a teleport
 	orbPause    int32
+	using       using
+	pauses      []pause
 	keepsLevels bool  // when it respawns
 	level       int32 // tick of the last sound of a new level
 	shown       status
@@ -219,6 +221,7 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		s.rot(e, &p.Living)
 	} else {
 		p.wear(s)
+		s.tickUsing(p)
 		// Every step may ask a listener, who may send the player to another level.
 		if !ghost {
 			s.digest(s.roomOf(e), p)

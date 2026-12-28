@@ -27,14 +27,15 @@ type Env struct {
 	Rules    Rules
 	Audience Audience
 	Listener Listener    // nil when nobody listens
-	Armor    Armor       // nil when worn items never wear off and have no enchantments
-	Weapons  Weapons     // the same for weapons
+	Spells   Spells      // nil when enchantments do nothing
 	Loot     Loot        // nil when beings leave nothing
 	Shops    Shops       // nil when nobody can trade
 	Sky      Sky         // nil for a sunny day that never ends
 	Blasts   Blasts      // nil when nothing explodes
 	Ground   Ground      // nil when changed blocks concern nobody
 	Warn     func(error) // hears of broken loot tables; may be nil
+	// Component turns a component from its network form into the saved one. It may be nil when all items have the saved form.
+	Component func(t registry.ID, wire []byte) (any, error)
 	// Active tells in which loaded chunks entities move. Nil stands for all of them.
 	Active func(*tick.Level, geom.ChunkPos) bool
 	// Merge is how far apart equal items flow together, sideways between their boxes.
@@ -46,16 +47,13 @@ type Env struct {
 // Items answers questions about stacks. The item catalog implements it.
 type Items interface {
 	StackSize(item.Stack) int32
+	Damageable(item.Stack) bool
+	Damage(item.Stack) int32
+	MaxDamage(item.Stack) int32
+	WithDamage(st item.Stack, points int32) item.Stack
+	With(st item.Stack, component registry.ID, saved any) item.Stack
 	Encode(item.Stack) *nbt.Compound
 	Decode(*nbt.Compound) (item.Stack, error)
-}
-
-// Armor answers what enchantments and durability of worn items do.
-type Armor interface {
-	// Wear returns what is left of a worn piece after it took a hit.
-	Wear(s item.Stack, points int32) item.Stack
-	// Protection returns the protection points of a worn piece against a damage type.
-	Protection(s item.Stack, damage registry.ID) float32
 }
 
 // Sky knows weather and time.
@@ -90,39 +88,41 @@ type Audience interface {
 type Entities struct {
 	Types *entity.Types
 
-	env      Env
-	data     *registry.Data
-	shapes   *entity.Shapes
-	terrain  *path.Terrain
-	known    known
-	hurts    []hurt
-	gear     [][]modifier // attribute modifiers of the plain items
-	touches  []touch      // by block
-	kinds    []*species   // by entity type, nil for those that only stand there
-	flights  []*flight    // by entity type, nil for those that do not fly
-	looks    [][]seen     // by entity type
-	babies   []entity.Slot
-	locks    []entity.Slot // of babies that never grow up
-	breeds   map[registry.ID]*breed
-	classes  map[string][]registry.ID // entity types that extend a class
-	lawn     []bool                   // grass, by block
-	fodder   []bool                   // what sheep eat, by block
-	tracks   map[registry.State]*track
-	jobs     []registry.ID // professions that blocks lead to, by block
-	habitats []habitat     // by biome
-	rolling  loot.Context
-	remedies []remedy         // by status effect
-	ailing   []*entity.Entity // that have effects, in the order they got the first one
-	rooms    []*room          // by level index
-	byName   map[key.Key]*room
-	players  []*Player
-	byBody   map[entity.ID]*Player
-	workers  []worker
-	turns    int32 // of the beings that look for a way
-	rand     *rand.Rand
-	last     entity.ID
-	turn     []*Player        // buffer
-	near     []*entity.Entity // buffer
+	partTypes [itemParts]registry.ID
+	env       Env
+	data      *registry.Data
+	shapes    *entity.Shapes
+	terrain   *path.Terrain
+	known     known
+	hurts     []hurt
+	gear      [][]modifier // attribute modifiers of the plain items
+	touches   []touch      // by block
+	kinds     []*species   // by entity type, nil for those that only stand there
+	flights   []*flight    // by entity type, nil for those that do not fly
+	looks     [][]seen     // by entity type
+	babies    []entity.Slot
+	locks     []entity.Slot // of babies that never grow up
+	breeds    map[registry.ID]*breed
+	classes   map[string][]registry.ID // entity types that extend a class
+	lawn      []bool                   // grass, by block
+	fodder    []bool                   // what sheep eat, by block
+	tracks    map[registry.State]*track
+	jobs      []registry.ID // professions that blocks lead to, by block
+	habitats  []habitat     // by biome
+	rolling   loot.Context
+	parts     [][]any          // components of the plain items, by item and part
+	remedies  []remedy         // by status effect
+	ailing    []*entity.Entity // that have effects, in the order they got the first one
+	rooms     []*room          // by level index
+	byName    map[key.Key]*room
+	players   []*Player
+	byBody    map[entity.ID]*Player
+	workers   []worker
+	turns     int32 // of the beings that look for a way
+	rand      *rand.Rand
+	last      entity.ID
+	turn      []*Player        // buffer
+	near      []*entity.Entity // buffer
 }
 
 // room is one level with what it takes to move things in it.
@@ -162,11 +162,15 @@ func New(env Env) (*Entities, error) {
 	if s.known, err = s.findKnown(); err != nil {
 		return nil, fmt.Errorf("entities of version %s: %w", env.Data.Version.Name, err)
 	}
+	if env.Spells == nil {
+		s.env.Spells = noSpells{}
+	}
 	s.readDamageTypes()
 	s.readGear()
-	s.readEffects()
+	s.readParts()
 	s.readTouches()
 	s.readKinds()
+	s.readEffects()
 	s.readLooks()
 	s.readTracks()
 	s.readJobs()

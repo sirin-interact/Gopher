@@ -43,7 +43,50 @@ type Listener interface {
 	Striking(e *entity.Entity, h *Impact) bool
 	Boarding(rider, vehicle *entity.Entity) bool
 	Leaving(rider, vehicle *entity.Entity) bool
+
+	// Targeting is asked before a being hunts somebody. to becomes nil when it gives up, or is somebody else.
+	Targeting(e *entity.Entity, to **entity.Entity, why Aim) bool
+	// Bending is asked before an arrow leaves a bow or crossbow.
+	Bending(by, arrow *entity.Entity, x *BowShot) bool
+	// Splashing is asked before a thrown potion reaches those around. It may change the shares.
+	Splashing(e *entity.Entity, wet []Splash) bool
+	// Consuming is asked before a player has eaten or drunk something. left takes its place when it is not nil.
+	Consuming(p *Player, st *item.Stack, off bool, left **item.Stack) bool
+	// Cracking is asked before somebody damages a boat or minecart.
+	Cracking(e, by *entity.Entity, points *float32) bool
+	// Rolls reports whether anybody wants to hear of the ways of vehicles, Rolled tells of one.
+	Rolls() bool
+	Rolled(e *entity.Entity, from entity.Body)
+	// Resting is asked before a player goes to bed, with what speaks against it. It returns what is to happen.
+	Resting(p *Player, bed geom.BlockPos, how BedResult) BedResult
 }
+
+// Aim says why a being hunts somebody, in the words of the plugin API.
+type Aim string
+
+const (
+	AtPlayer    Aim = "CLOSEST_PLAYER"
+	AtPrey      Aim = "CLOSEST_ENTITY"
+	AtAttacker  Aim = "TARGET_ATTACKED_ENTITY"
+	ForOthers   Aim = "TARGET_ATTACKED_NEARBY_ENTITY"
+	Forgotten   Aim = "FORGOT_TARGET"
+	AtFood      Aim = "TEMPT"
+	AimByPlugin Aim = "CUSTOM"
+)
+
+// BedResult is what comes of going to bed.
+type BedResult uint8
+
+const (
+	Sleeps BedResult = iota
+	NotHere
+	NotNow
+	TooFar
+	Obstructed
+	NotSafe
+	NoReason // somebody does not want it
+	BedExplodes
+)
 
 // Impact is what a projectile hits, an entity or a block.
 type Impact struct {
@@ -115,3 +158,12 @@ func (Quiet) Launching(_, _ *entity.Entity) bool                          { retu
 func (Quiet) Striking(*entity.Entity, *Impact) bool                       { return true }
 func (Quiet) Boarding(_, _ *entity.Entity) bool                           { return true }
 func (Quiet) Leaving(_, _ *entity.Entity) bool                            { return true }
+
+func (Quiet) Targeting(*entity.Entity, **entity.Entity, Aim) bool         { return true }
+func (Quiet) Bending(_, _ *entity.Entity, _ *BowShot) bool                { return true }
+func (Quiet) Splashing(*entity.Entity, []Splash) bool                     { return true }
+func (Quiet) Consuming(*Player, *item.Stack, bool, **item.Stack) bool     { return true }
+func (Quiet) Cracking(_, _ *entity.Entity, _ *float32) bool               { return true }
+func (Quiet) Rolls() bool                                                 { return false }
+func (Quiet) Rolled(*entity.Entity, entity.Body)                          {}
+func (Quiet) Resting(_ *Player, _ geom.BlockPos, how BedResult) BedResult { return how }

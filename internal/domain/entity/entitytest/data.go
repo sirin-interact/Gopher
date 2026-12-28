@@ -146,6 +146,43 @@ var railShapes = []string{
 	"north_south", "east_west", "ascending_east", "ascending_west", "ascending_north", "ascending_south", "south_east", "south_west", "north_west", "north_east",
 }
 
+// addUses gives items what they have in their saved form.
+func addUses(d *registry.Data) {
+	c := func(pairs ...any) *nbt.Compound {
+		x := nbt.NewCompound()
+		for i := 0; i < len(pairs); i += 2 {
+			x.Put(pairs[i].(string), pairs[i+1])
+		}
+		return x
+	}
+	give := func(name, component string, v any) {
+		it := &d.Items[d.ID("minecraft:item", key.MC(name))]
+		it.Components = append(it.Components, registry.Component{Type: d.ID("minecraft:data_component_type", key.MC(component)), Value: v})
+	}
+	for name, slot := range map[string]string{"iron_chestplate": "chest", "leather_boots": "feet", "iron_boots": "feet", "elytra": "chest"} {
+		give(name, "equippable", c("slot", slot))
+	}
+	for name, points := range map[string]int32{"iron_sword": 1, "iron_axe": 2, "iron_shovel": 2} {
+		give(name, "weapon", c("item_damage_per_attack", points))
+	}
+	give("iron_axe", "weapon", c("item_damage_per_attack", int32(2), "disable_blocking_for_seconds", float32(5)))
+	give("bread", "food", c("nutrition", int32(5), "saturation", float32(6)))
+	give("bread", "consumable", c("consume_seconds", float32(1.6)))
+	effects := func(list ...any) *nbt.List { return nbt.NewList(nbt.CompoundKind, list...) }
+	give("golden_apple", "food", c("nutrition", int32(4), "saturation", float32(9.6), "can_always_eat", int8(1)))
+	give("golden_apple", "consumable", c("on_consume_effects", effects(c("type", "minecraft:apply_effects", "effects", effects(c("id", "minecraft:regeneration", "duration", int32(100), "amplifier", int8(1)))))))
+	give("chorus_fruit", "consumable", c("on_consume_effects", effects(c("type", "minecraft:teleport_randomly"))))
+	give("chorus_fruit", "use_cooldown", c("seconds", float32(1)))
+	give("milk_bucket", "consumable", c("animation", "drink", "on_consume_effects", effects(c("type", "minecraft:clear_all_effects"))))
+	give("milk_bucket", "use_remainder", c("id", "minecraft:bucket", "count", int32(1)))
+	give("potion", "consumable", c("animation", "drink"))
+	give("potion", "use_remainder", c("id", "minecraft:glass_bottle", "count", int32(1)))
+	give("ender_pearl", "use_cooldown", c("seconds", float32(1)))
+	give("shield", "blocks_attacks", c("block_delay_seconds", float32(0.25)))
+	give("totem_of_undying", "death_protection", c("death_effects", effects(c("type", "minecraft:clear_all_effects"),
+		c("type", "minecraft:apply_effects", "effects", effects(c("id", "minecraft:absorption", "duration", int32(100), "amplifier", int8(1)))))))
+}
+
 // passable are the blocks with a shape that beings walk into all the same.
 var passable = []string{"honey_block", "scaffolding", "snow", "ladder"}
 
@@ -160,7 +197,7 @@ func New() *registry.Data {
 		StateBits: 15, BiomeSize: 4096, BiomeBits: 1,
 		EntityEvents: map[string]registry.EntityEvent{
 			"DEATH": {Number: 3}, "POOF": {Number: 60}, "DROWN_PARTICLES": {Number: 67}, "IN_LOVE_HEARTS": {Number: 18}, "VILLAGER_HAPPY": {Number: 14},
-			"VILLAGER_ANGRY": {Number: 13}, "EAT_GRASS": {Number: 10}, "TELEPORT": {Number: 46},
+			"VILLAGER_ANGRY": {Number: 13}, "EAT_GRASS": {Number: 10}, "TELEPORT": {Number: 46}, "USE_ITEM_COMPLETE": {Number: 9}, "PROTECTED_FROM_DEATH": {Number: 35}, "MAINHAND_BREAK": {Number: 47},
 		},
 	}
 	register(d, "fluid", "empty", "water", "lava")
@@ -406,7 +443,8 @@ var (
 	missiles = []object{
 		{"arrow", "Arrow AbstractArrow", 0.5, 0.13, arrowFields}, {"spectral_arrow", "SpectralArrow AbstractArrow", 0.5, 0.13, arrowFields},
 		{"egg", "ThrownEgg ThrowableItemProjectile", 0.25, 0.2125, throwFields}, {"ender_pearl", "ThrownEnderpearl ThrowableItemProjectile", 0.25, 0.2125, throwFields},
-		{"snowball", "Snowball ThrowableItemProjectile", 0.25, 0.2125, throwFields},
+		{"snowball", "Snowball ThrowableItemProjectile", 0.25, 0.2125, throwFields}, {"splash_potion", "ThrownSplashPotion ThrowableItemProjectile", 0.25, 0.2125, throwFields},
+		{"trident", "ThrownTrident AbstractArrow", 0.5, 0.13, arrowFields},
 	}
 )
 
@@ -517,10 +555,12 @@ func addBeings(d *registry.Data) {
 var dyes = []string{"WHITE", "ORANGE", "MAGENTA", "LIGHT_BLUE", "YELLOW", "LIME", "PINK", "GRAY", "LIGHT_GRAY", "CYAN", "PURPLE", "BLUE", "BROWN", "GREEN", "RED", "BLACK"}
 
 func addItems(d *registry.Data) {
-	register(d, "data_component_type", "attribute_modifiers", "custom_name", "damage_resistant", "glider")
+	register(d, "data_component_type", "attribute_modifiers", "custom_name", "damage_resistant", "glider", "food", "consumable", "use_remainder", "use_cooldown", "blocks_attacks",
+		"weapon", "equippable", "death_protection", "potion_contents", "charged_projectiles", "damage")
 	names := []string{
 		"air", "stone", "egg", "iron_chestplate", "netherite_ingot", "leather_boots", "elytra", "wheat", "wheat_seeds", "carrot", "shears", "red_dye", "bucket", "milk_bucket",
 		"name_tag", "bow", "arrow", "iron_sword", "iron_shovel", "flint_and_steel", "cow_spawn_egg", "white_wool", "snowball", "ender_pearl", "minecart", "oak_boat", "emerald", "bread",
+		"crossbow", "trident", "shield", "totem_of_undying", "potion", "splash_potion", "tipped_arrow", "glass_bottle", "iron_axe", "golden_apple", "chorus_fruit", "iron_boots",
 	}
 	register(d, "item", names...)
 	for _, name := range names {
@@ -538,7 +578,7 @@ func addItems(d *registry.Data) {
 	tag(d, "item", "pig_food", "carrot")
 	tag(d, "item", "chicken_food", "wheat_seeds")
 	tag(d, "item", "swords", "iron_sword")
-	tag(d, "item", "arrows", "arrow")
+	tag(d, "item", "arrows", "arrow", "tipped_arrow")
 	tag(d, "item", "creeper_igniters", "flint_and_steel")
 	// Armor 6 and toughness 1 on the chest, in network form.
 	id := "\x1aminecraft:armor.chestplate"
@@ -548,4 +588,5 @@ func addItems(d *registry.Data) {
 	d.Items[3].Components = []registry.Component{{Type: 0, Wire: wire}}
 	d.Items[4].Components = []registry.Component{{Type: 2, Wire: []byte("\x00\x11minecraft:is_fire")}}
 	d.Items[6].Components = []registry.Component{{Type: 3}}
+	addUses(d)
 }

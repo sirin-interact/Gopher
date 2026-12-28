@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -38,11 +39,20 @@ type Shot struct {
 	Force  float32   // blocks per tick
 	Spread float32   // how far it may miss
 	Damage float64   // of arrows, 0 for the usual one
-	Push   float32
 	Crit   bool
 	Pickup Pickup
 	Pierce int8
-	Fire   int32 // ticks
+	Fire   int32    // ticks
+	Turn   float32  // degrees to the side, for ShootFrom
+	Bow    *BowShot // nil for what no bow or crossbow shoots
+}
+
+// BowShot is what a listener may know about a shot from a bow. It can keep the arrow from being used up.
+type BowShot struct {
+	Bow, Arrow item.Stack
+	Off        bool
+	Force      float32
+	Uses       bool
 }
 
 // Shoot lets a projectile fly. It returns nil when somebody objects, or the type is none.
@@ -52,13 +62,23 @@ func (s *Entities) Shoot(l *tick.Level, x Shot) *entity.Entity {
 	}
 	e := s.Types.New(s.NewID(), s.newUUID(), x.Kind)
 	p := &Projectile{
-		Item: x.Item, Weapon: x.Weapon, Damage: x.Damage, Crit: x.Crit, Pickup: x.Pickup, Pierce: x.Pierce, Fire: x.Fire, Push: x.Push, flight: s.flights[x.Kind], dice: dice(s.rand.Uint64()),
+		Item: x.Item, Weapon: x.Weapon, Damage: x.Damage, Crit: x.Crit, Pickup: x.Pickup, Pierce: x.Pierce, Fire: x.Fire, flight: s.flights[x.Kind], dice: dice(s.rand.Uint64()),
 	}
 	if p.Damage == 0 {
 		p.Damage = arrowDamage
 	}
 	if p.Item.Count <= 0 {
 		p.Item = s.one(p.flight.fallback)
+	}
+	if x.Weapon.Patch != nil {
+		c := &loot.Context{Rand: s.rand, Tool: p.Item}
+		p.loyalty = int32(min(max(s.env.Spells.Change(loot.ReturnSpeed, "", x.Weapon, 0, c), 0), math.MaxInt8))
+		p.Pierce = int8(min(max(s.env.Spells.Change(loot.Piercing, "", x.Weapon, float32(p.Pierce), c), 0), math.MaxInt8))
+		for _, d := range s.env.Spells.Launched(nil, x.Weapon, c) {
+			if d.Kind == loot.Ignites {
+				p.Fire = max(p.Fire, int32(d.Amount*perSecond))
+			}
+		}
 	}
 	if x.By != nil {
 		p.shooter, p.Owner = x.By.ID, x.By.UUID
@@ -80,15 +100,22 @@ func (s *Entities) Shoot(l *tick.Level, x Shot) *entity.Entity {
 	b.HeadYaw = b.Rot.Yaw
 	e.Next = *b
 	s.wrap(e, p)
-	if !s.env.Listener.Launching(e, x.By) || x.By != nil && !alive(x.By) {
+	if x.Bow != nil && x.By != nil && !s.env.Listener.Bending(x.By, e, x.Bow) || !s.env.Listener.Launching(e, x.By) || x.By != nil && !alive(x.By) {
 		return nil
 	}
 	s.enter(e, l)
 	return e
 }
 
-// wrap shows what a thrown item looks like.
+// wrap shows what a thrown item or a dipped arrow looks like.
 func (s *Entities) wrap(e *entity.Entity, x *Projectile) {
+	if slot := s.Types.Of(e.Type, "Arrow", "ID_EFFECT_COLOR"); slot != entity.NoSlot {
+		color := int32(-1)
+		if effects, tint := s.potionIn(x.Item, 1); len(effects) > 0 {
+			color = tint
+		}
+		e.SetInt(slot, color)
+	}
 	if slot := s.Types.Of(e.Type, "ThrowableItemProjectile", "DATA_ITEM_STACK"); slot != entity.NoSlot && x.Item.Count > 0 {
 		e.Set(slot, x.Item)
 	}
@@ -99,7 +126,7 @@ func (s *Entities) ShootFrom(by *entity.Entity, x Shot, lift float32) *entity.En
 	x.By, x.At = by, by.Body.Pos
 	x.At.Y += float64(s.eye(by)) - mouthGap
 	look := by.Body.Rot
-	yaw, pitch := float64(look.Yaw)*math.Pi/180, float64(look.Pitch)*math.Pi/180
+	yaw, pitch := float64(look.Yaw+x.Turn)*math.Pi/180, float64(look.Pitch)*math.Pi/180
 	x.Way = geom.Vec3{X: -math.Sin(yaw) * math.Cos(pitch), Y: -math.Sin(pitch - float64(lift)*math.Pi/180), Z: math.Cos(yaw) * math.Cos(pitch)}
 	e := s.Shoot(s.Level(by), x)
 	if e != nil {
@@ -147,6 +174,7 @@ func shootsArrow(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if m.Fire > 0 {
 		shot.Fire = fireOnHit
 	}
+	shot.Bow = &BowShot{Bow: shot.Weapon, Arrow: s.one("minecraft:arrow"), Force: d.n}
 	if s.Shoot(s.Level(e), shot) != nil {
 		s.play(e, "minecraft:entity.skeleton.shoot", 1, 1/(s.rand.Float32()*0.4+0.8), true)
 	}
@@ -196,15 +224,7 @@ func (s *Entities) ThrowItem(p *Player, off bool) bool {
 // use takes one item out of a slot, unless a listener has put something else there.
 func (p *Player) use(slot int, was item.Stack) {
 	if st := p.Inventory.Get(slot); !p.Abilities.Instabuild && st.Count > 0 && st.Item == was.Item {
-		st.Count--
-		p.Inventory.Set(slot, st)
-	}
-}
-
-// blunt wears off the tool in a slot, unless a listener has put something else there.
-func (s *Entities) blunt(p *Player, slot int, was item.Stack) {
-	if st := p.Inventory.Get(slot); s.env.Weapons != nil && !p.Abilities.Instabuild && st.Count > 0 && st.Item == was.Item {
-		p.Inventory.Set(slot, s.env.Weapons.Blunt(st))
+		p.Inventory.Set(slot, shrunk(st))
 	}
 }
 
@@ -240,49 +260,58 @@ func (s *Entities) CanDraw(p *Player) bool {
 	return ok || p.Abilities.Instabuild
 }
 
+// takeAmmunition finds what a player shoots with a weapon. free is set when it is not used up, slot is -1 when it comes from nowhere.
+func (s *Entities) takeAmmunition(p *Player, weapon item.Stack) (arrow item.Stack, slot int, free, ok bool) {
+	at, found := s.ammunition(p)
+	if !found {
+		return s.one("minecraft:arrow"), -1, true, p.Abilities.Instabuild
+	}
+	arrow = p.Inventory.Get(at).WithCount(1)
+	used := float32(1)
+	if weapon.Patch != nil {
+		used = s.env.Spells.Change(loot.Ammunition, "", weapon, 1, &loot.Context{Rand: s.rand, Tool: arrow})
+	}
+	return arrow, at, p.Abilities.Instabuild || used <= 0, true
+}
+
+// arrowKind returns the entity that an arrow becomes.
+func (s *Entities) arrowKind(arrow item.Stack) registry.ID {
+	if s.isItem(arrow, "minecraft:spectral_arrow") {
+		return s.Types.ID("minecraft:spectral_arrow")
+	}
+	return s.known.arrow
+}
+
 // ShootBow lets a player shoot the bow that it has drawn for some ticks. It returns false when nothing flies.
 func (s *Entities) ShootBow(p *Player, off bool, ticks int32) bool {
 	slot := p.slot(off)
 	weapon, force := p.Inventory.Get(slot), drawn(ticks)
-	if !alive(p.Entity) || p.Dead() || !s.isItem(weapon, bow) || float64(force) < 0.1 || !s.CanDraw(p) {
+	if !alive(p.Entity) || p.Dead() || !s.isItem(weapon, bow) || float64(force) < 0.1 {
 		return false
 	}
-	at, found := s.ammunition(p)
-	arrow := s.one("minecraft:arrow")
-	if found {
-		arrow = p.Inventory.Get(at)
-		arrow.Count = 1
+	arrow, at, free, ok := s.takeAmmunition(p, weapon)
+	if !ok {
+		return false
 	}
-	shot := Shot{Kind: s.known.arrow, Item: arrow, Weapon: weapon, Force: force * bowForce, Spread: 1, Crit: force >= 1, Pickup: Anybody}
-	if s.isItem(arrow, "minecraft:spectral_arrow") {
-		shot.Kind = s.Types.ID("minecraft:spectral_arrow")
-	}
-	free := p.Abilities.Instabuild
-	if s.env.Weapons != nil {
-		extra := s.env.Weapons.Shot(weapon, arrow)
-		shot.Push, shot.Fire = extra.Push, extra.Fire
-		if extra.Damage > 0 {
-			shot.Damage = arrowDamage + extra.Damage
-		}
-		free = free || extra.Endless
-	}
+	shot := Shot{Kind: s.arrowKind(arrow), Item: arrow, Weapon: weapon, Force: force * bowForce, Spread: 1, Crit: force >= 1, Pickup: Anybody}
 	if free {
 		shot.Pickup = CreativeOnly
 	}
+	shot.Bow = &BowShot{Bow: weapon, Arrow: arrow, Off: off, Force: force, Uses: !free}
 	if s.ShootFrom(p.Entity, shot, 0) == nil {
 		return false
 	}
 	s.play(p.Entity, "minecraft:entity.arrow.shoot", 1, 1/(s.rand.Float32()*0.4+1.2)+force*0.5, true)
-	if !free && found {
+	if shot.Bow.Uses && at >= 0 {
 		p.use(at, arrow)
 	}
-	s.blunt(p, slot, weapon)
+	s.blunt(p, slot, weapon, 1)
 	return true
 }
 
 // collect lets a player take an arrow that is stuck.
 func (s *Entities) collect(p *Player, e *entity.Entity, x *Projectile) {
-	if !x.flight.arrow || !x.stuck || x.shake > 0 || x.Pickup == Nobody || x.Pickup == CreativeOnly && !p.Abilities.Instabuild ||
+	if !x.flight.arrow || !x.stuck && !x.returning || x.shake > 0 || x.Pickup == Nobody || x.Pickup == CreativeOnly && !p.Abilities.Instabuild ||
 		x.flight.kept && x.Owner != (entity.UUID{}) && x.Owner != p.UUID {
 		return
 	}
@@ -368,6 +397,9 @@ func (x *Projectile) save(s *Entities, _ *entity.Entity, c *nbt.Compound) {
 	}
 	c.Put("damage", x.Damage).Put("pickup", int8(x.Pickup)).Put("life", short(x.life)).PutBool("inGround", x.stuck).PutBool("crit", x.Crit)
 	c.Put("shake", int8(x.shake)).Put("PierceLevel", x.Pierce)
+	if x.flight.kept {
+		c.PutBool("DealtDamage", x.dealt)
+	}
 	if x.Item.Count > 0 {
 		c.Put("item", s.env.Items.Encode(x.Item))
 	}
@@ -386,10 +418,14 @@ func (s *Entities) loadProjectile(e *entity.Entity, c *nbt.Compound) {
 		name = "item"
 		x.Damage, x.Pickup, x.life = decimal(c, "damage", arrowDamage), Pickup(min(max(number(c, "pickup", 0), 0), int32(CreativeOnly))), number(c, "life", 0)
 		x.stuck, _ = c.Bool("inGround")
+		x.dealt, _ = c.Bool("DealtDamage")
 		x.Crit, _ = c.Bool("crit")
 		x.shake, x.Pierce = number(c, "shake", 0), int8(min(max(number(c, "PierceLevel", 0), 0), math.MaxInt8))
 		x.in, x.held = blockAt(e.Body.Pos), unknownState
 		x.Weapon = s.savedStack(c, "weapon")
+		if x.Weapon.Patch != nil {
+			x.loyalty = int32(min(max(s.env.Spells.Change(loot.ReturnSpeed, "", x.Weapon, 0, &loot.Context{Rand: s.rand}), 0), math.MaxInt8))
+		}
 	}
 	if x.Item = s.savedStack(c, name); x.Item.Count <= 0 {
 		x.Item = s.one(x.flight.fallback)

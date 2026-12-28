@@ -9,43 +9,73 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// testWeapons enchants everything in the same way. Each use takes one off a stack.
-type testWeapons struct{ used int }
+// testSpells enchants everything with a custom name in the same way.
+type testSpells struct{ noSpells }
 
-func (*testWeapons) Sharpness(item.Stack, registry.ID) float32 { return 3 }
-func (*testWeapons) Push(item.Stack) float32                   { return 2 }
-func (*testWeapons) Flame(item.Stack) int32                    { return 80 }
-func (*testWeapons) Sweep(item.Stack) float32                  { return 0.5 }
-func (w *testWeapons) Blunt(st item.Stack) item.Stack          { w.used++; return st }
-func (*testWeapons) Shot(_, _ item.Stack) Bonus {
-	return Bonus{Damage: 2, Push: 2, Fire: 100, Endless: true}
+func (testSpells) Change(q loot.Quantity, slot string, st item.Stack, v float32, _ *loot.Context) float32 {
+	if st.Patch == nil || q == loot.Protection && slot == "mainhand" {
+		return v
+	}
+	switch q {
+	case loot.DamageDealt:
+		return v + 3
+	case loot.Knockback:
+		return v + 2
+	case loot.Protection:
+		return v + 10
+	case loot.Ammunition:
+		return 0
+	}
+	return v
+}
+
+func (testSpells) After(dst []loot.Deed, by loot.Side, _ string, st item.Stack, _ *loot.Context) []loot.Deed {
+	if st.Patch != nil && by == loot.Attacker {
+		dst = append(dst, loot.Deed{Kind: loot.Ignites, To: loot.Victim, Amount: 4})
+	}
+	return dst
+}
+
+func (testSpells) Launched(dst []loot.Deed, _ item.Stack, _ *loot.Context) []loot.Deed {
+	return append(dst, loot.Deed{Kind: loot.Ignites, Amount: 5})
+}
+
+// enchanted gives an item what testSpells wants to see.
+func (b *lab) enchanted(name string) item.Stack {
+	return b.env.Items.With(b.stack(name, 1), b.data.ID(components, "minecraft:custom_name"), "Sting")
+}
+
+func (b *lab) used() (n int32) {
+	n, *b.env.Items.(testItems).used = *b.env.Items.(testItems).used, 0
+	return n
 }
 
 func TestEnchantedWeapons(t *testing.T) {
-	w := &testWeapons{}
-	b := newMeadow(t, func(e *Env) { e.Weapons = w })
+	b := newMeadow(t, func(e *Env) { e.Spells = testSpells{} })
 	p, _ := b.join("Anna", 0.5, 64, 2.5)
 	b.Look(p.Entity, geom.Rot{Yaw: 180})
 	e, m := b.put("horse", 0.5, 64, 0.5)
 	_, n := b.put("horse", 1.9, 64, 0.5)
 	m.Still, n.Still = true, true
-	b.hold(p, "iron_sword", 1)
+	p.Inventory.Set(p.Held, b.enchanted("iron_sword"))
+	p.wear(b.Entities)
 	p.swung = 100
 	b.Attack(p, e)
-	equal(t, "health of the victim and its neighbour", [2]float32{m.Health, n.Health}, [2]float32{53 - 1 - 3, 53 - 1 - 0.5})
+	equal(t, "health of the victim and its neighbour", [2]float32{m.Health, n.Health}, [2]float32{53 - 1 - 3, 53 - 1})
 	equal(t, "burns", m.Fire > 0, true)
 	if v := e.Body.Vel; v.Z > -0.6 {
 		t.Errorf("pushed with %v", v)
 	}
-	equal(t, "uses of the sword", w.used, 1)
+	equal(t, "uses of the sword", b.used(), 1)
 
 	z, y := b.put("zombie", 0.5, 64, 4.5)
 	b.dress(z, &y.Living, func(slot uint8) item.Stack {
 		if slot == MainHand {
-			return b.stack("iron_shovel", 1)
+			return b.enchanted("iron_shovel")
 		}
 		return item.Stack{}
 	})
@@ -54,24 +84,24 @@ func TestEnchantedWeapons(t *testing.T) {
 	b.exit(z, entity.Discarded)
 
 	b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 20.5}})
-	b.hold(p, "bow", 1)
+	p.Inventory.Set(p.Held, b.enchanted("bow"))
 	p.Inventory.Set(5, b.stack("arrow", 3))
-	w.used = 0
+	b.used()
 	equal(t, "shoots", b.ShootBow(p, false, 40), true)
 	arrow := b.of("arrow")[0].Logic.(*Projectile)
-	equal(t, "arrow", [3]any{arrow.Damage, arrow.Pickup, p.Inventory.Get(5).Count}, [3]any{4.0, CreativeOnly, int32(3)})
-	equal(t, "uses of the bow", w.used, 1)
+	equal(t, "arrow", [4]any{arrow.Damage, arrow.Pickup, arrow.Fire, p.Inventory.Get(5).Count}, [4]any{2.0, CreativeOnly, int32(100), int32(3)})
+	equal(t, "uses of the bow", b.used(), 1)
 	b.hold(p, "stone", 1)
 	p.Inventory.Set(inventorySlots[OffHand], b.stack("bow", 1))
 	equal(t, "shoots with the other hand", b.ShootBow(p, true, 40), true)
 }
 
 func TestArrowsPush(t *testing.T) {
-	b := newMeadow(t, nil)
+	b := newMeadow(t, func(e *Env) { e.Spells = testSpells{} })
 	p, c := b.join("Anna", 0.5, 64, 9.5)
 	q, _ := b.join("Bela", 4.5, 64, 9.5)
 	shoot := func(z float64) {
-		b.Shoot(b.level, Shot{Kind: b.known.arrow, By: p.Entity, At: geom.Vec3{X: 0.5, Y: 65, Z: z}, Way: geom.Vec3{X: 1}, Force: 2, Push: 2})
+		b.Shoot(b.level, Shot{Kind: b.known.arrow, By: p.Entity, At: geom.Vec3{X: 0.5, Y: 65, Z: z}, Way: geom.Vec3{X: 1}, Force: 2, Weapon: b.enchanted("bow")})
 		b.pass(5)
 	}
 	shoot(9.5)

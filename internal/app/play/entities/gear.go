@@ -246,6 +246,11 @@ func (s *Entities) dress(e *entity.Entity, l *Living, now func(slot uint8) item.
 				l.modify(m)
 			}
 		}
+		if st.Patch != nil {
+			for _, b := range s.env.Spells.Boosts(nil, gearNames[slot], st) {
+				l.modify(modifier{Modifier: out.Modifier{Key: b.Key, Amount: b.Amount, Op: b.Op}, id: b.Attribute, worn: slot + 1})
+			}
+		}
 		l.Gear[slot] = st
 		changed = append(changed, out.EquipmentSlot{Slot: slot, Item: st})
 	}
