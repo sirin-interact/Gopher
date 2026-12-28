@@ -4,7 +4,10 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/port/fake"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -128,6 +131,44 @@ func TestBars(t *testing.T) {
 		}
 		if want := []uint8{barAdd, barTitle, barProgress, barRemove, barAdd, barRemove, barAdd, barRemove}; !slices.Equal(ops, want) {
 			t.Errorf("operations %v, want %v", ops, want)
+		}
+	})
+}
+
+// TestBarsKeepTheirOrder changes a bar from a plugin thread that the server thread has shown in the same tick. Whatever plugin
+// threads send goes out before the messages that wait for the end of the tick.
+func TestBarsKeepTheirOrder(t *testing.T) {
+	r := newRig(t)
+	id := [16]byte{7}
+	bars := func(c *client) (ops []uint8) {
+		for _, m := range c.read() {
+			if b, ok := m.(*out.BossBar); ok {
+				ops = append(ops, b.Op)
+			}
+		}
+		return ops
+	}
+	r.host.On(event.KindPlayerJoin, func(e event.Event) {
+		p, core := e.(*event.PlayerJoin).P, r.api.Core()
+		_ = core.BarCreate(id, text.Plain("boss"), 0, 0, 1<<BarFlagVisible)
+		_ = core.BarViewers(id, []int32{p}, nil)
+		_ = r.api.Async().BarUpdate(id, 1<<BarPartValue, text.Text{}, 0.5, 0, 0, 0)
+		if n := r.sessions.Of(entity.ID(p)).Link().(*fake.Link).Injected.Load(); n != 0 {
+			t.Error("a bar overtakes the login")
+		}
+	})
+	c := r.join("Steve")
+	r.until("the bar", func() bool { return slices.Equal(bars(c), []uint8{barAdd}) })
+	if last[*out.BossBar](c).Value != 0.5 {
+		t.Error("the bar comes with an old value")
+	}
+	r.do(func() {
+		before := c.link.Injected.Load()
+		_ = r.api.Core().BarViewers(id, nil, []int32{c.id})
+		_ = r.api.Core().BarViewers(id, []int32{c.id}, nil)
+		_ = r.api.Async().BarUpdate(id, 1<<BarPartValue, text.Text{}, 0.7, 0, 0, 0)
+		if n := c.link.Injected.Load() - before; n != 3 {
+			t.Errorf("only %d of 3 messages take the same way", n)
 		}
 	})
 }

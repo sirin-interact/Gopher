@@ -230,7 +230,9 @@ type endOfTick struct{ *API }
 func (endOfTick) Name() string { return "plugins" }
 
 func (e endOfTick) Run(t *tick.Tick) {
-	e.peers.seat()
+	for _, p := range e.peers.arrivals() { // everything they got until now has been sent
+		e.welcome(p)
+	}
 	e.sendTrees()
 	e.sayGoodbye()
 	e.shelves.sweep(t.Number)

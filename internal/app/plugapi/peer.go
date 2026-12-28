@@ -43,14 +43,12 @@ func (p *peers) add(x *peer) {
 	p.list[x.id], p.fresh = x, append(p.fresh, x)
 }
 
-// seat is called after everything that players have got in a tick was sent.
-func (p *peers) seat() {
+func (p *peers) arrivals() []*peer {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for _, x := range p.fresh {
-		x.seated.Store(true)
-	}
+	list := p.fresh
 	p.fresh = nil
+	return list
 }
 
 func (p *peers) find(id int32) *peer {

@@ -27,8 +27,8 @@ type bar struct {
 	viewers             []int32
 }
 
-// bars are the boss bars of plugins. Any goroutine may use them; the lock is held until everybody was told, which keeps the
-// messages about one bar in order.
+// bars are the boss bars of plugins. Any goroutine may use them. The lock is held until everybody was told, and everybody is told
+// in the same way: clients end the connection when they hear of a change before they have the bar.
 type bars struct {
 	mu   sync.Mutex
 	list map[[16]byte]*bar
@@ -47,6 +47,34 @@ func (b *bars) clear() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.list = map[[16]byte]*bar{}
+}
+
+// tellBar sends m to those of the players whose login has gone out. The others get their bars from welcome.
+func (a *API) tellBar(ids []int32, m out.Message) error {
+	var to []*peer
+	for _, id := range ids {
+		if p := a.peers.find(id); p != nil && p.seated.Load() {
+			to = append(to, p)
+		}
+	}
+	if len(to) == 0 {
+		return nil
+	}
+	return a.tellFromAnywhere(to, m)
+}
+
+// welcome gives a player the bars that were meant for it while its login was on the way.
+func (a *API) welcome(p *peer) {
+	a.bars.mu.Lock()
+	defer a.bars.mu.Unlock()
+	p.seated.Store(true)
+	for _, b := range a.bars.list {
+		if b.visible() && slices.Contains(b.viewers, p.id) {
+			if err := a.tellBar([]int32{p.id}, b.message(barAdd)); err != nil {
+				a.log.Warnf("A bar does not reach %s: %v", p.Login(), err)
+			}
+		}
+	}
 }
 
 func (b *bar) visible() bool { return b.flags>>BarFlagVisible&1 != 0 }
@@ -93,15 +121,15 @@ func (v voice) BarUpdate(id [16]byte, what uint8, title text.Text, value float32
 	}
 	switch {
 	case b.visible() && !was:
-		return v.many(b.viewers, b.message(barAdd))
+		return v.api.tellBar(b.viewers, b.message(barAdd))
 	case !b.visible() && was:
-		return v.many(b.viewers, b.message(barRemove))
+		return v.api.tellBar(b.viewers, b.message(barRemove))
 	case !was:
 		return nil
 	}
 	for part, op := range [...]uint8{BarPartTitle: barTitle, BarPartValue: barProgress, BarPartStyle: barStyle, BarPartFlags: barFlags} {
 		if has(BarPart(part)) {
-			if err := v.many(b.viewers, b.message(op)); err != nil {
+			if err := v.api.tellBar(b.viewers, b.message(op)); err != nil {
 				return err
 			}
 		}
@@ -133,10 +161,10 @@ func (v voice) BarViewers(id [16]byte, add, del []int32) error {
 	if !b.visible() {
 		return nil
 	}
-	if err := v.many(left, b.message(barRemove)); err != nil {
+	if err := v.api.tellBar(left, b.message(barRemove)); err != nil {
 		return err
 	}
-	return v.many(come, b.message(barAdd))
+	return v.api.tellBar(come, b.message(barAdd))
 }
 
 func (v voice) BarFree(id [16]byte) error {
@@ -151,5 +179,5 @@ func (v voice) BarFree(id [16]byte) error {
 	if !b.visible() {
 		return nil
 	}
-	return v.many(b.viewers, b.message(barRemove))
+	return v.api.tellBar(b.viewers, b.message(barRemove))
 }
