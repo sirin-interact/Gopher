@@ -58,6 +58,9 @@ func (l *level) explode(x *explosion) bool {
 		return false
 	}
 	x.power = min(x.power, strongest)
+	if x.by == nil && x.source != nil && l.b.env.Beings.Describe(x.source).Living {
+		x.by = x.source
+	}
 	x.yield = 1
 	if x.decay {
 		x.yield = min(1/x.power, 1)
@@ -187,7 +190,7 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 		} else if x.block != block.Air {
 			source = "minecraft:bad_respawn_point"
 		}
-		l.b.env.Beings.Hurt(e, source, damage, x.by)
+		l.b.env.Beings.Hurt(e, source, damage, x.by, x.source)
 		if e.Removed != entity.Alive {
 			continue
 		}

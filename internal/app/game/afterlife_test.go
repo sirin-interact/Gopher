@@ -8,6 +8,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -104,6 +106,50 @@ func TestPluginsEndALifeWithoutDamage(t *testing.T) {
 	})
 	if len(*hits) != 0 {
 		t.Errorf("the plugins heard of %+v", *hits)
+	}
+}
+
+// TestWhoIsBehindAnExplosion looks at what plugins hear, which protect against creepers and TNT by the damager and the cause.
+func TestWhoIsBehindAnExplosion(t *testing.T) {
+	r, h := startWithPlugins(t, newDisk(testData()))
+	r.run("difficulty normal")
+	hits := hear[event.EntityDamage](h, nil)
+	who := r.join("Alice").person()
+	at := who.body.Body.Pos
+	heard := func(what string, by, direct *entity.Entity) {
+		t.Helper()
+		r.until("the explosion", func() (done bool) {
+			r.do(func() { done = len(*hits) > 0 })
+			return done
+		})
+		r.do(func() {
+			id := int32(-1)
+			if by != nil {
+				id = int32(by.ID)
+			}
+			if x := (*hits)[0]; x.Cause != "ENTITY_EXPLOSION" || x.ID != int32(who.body.ID) || x.Direct != int32(direct.ID) || x.By != id {
+				t.Errorf("%s: the plugins heard of %+v", what, x)
+			}
+			*hits = nil
+		})
+	}
+	var thing *entity.Entity
+	r.do(func() {
+		thing = r.entities.DropItem(r.main().level, plusX(at, 9), geom.Vec3{}, item.Stack{Item: itemOf(r.disk.data, "minecraft:stone"), Count: 1}, 0)
+		if _, err := h.core.WorldExplode(plugapi.Loc{X: at.X + 1, Y: at.Y, Z: at.Z}, 1, false, false, int32(thing.ID)); err != nil {
+			t.Error(err)
+		}
+	})
+	heard("a thing", nil, thing)
+	creeper := r.put("minecraft:creeper", plusX(at, 2))
+	r.do(func() {
+		m := creeper.Logic.(*entities.Mob)
+		m.Still, m.Nature.(*entities.Creeper).Lit, m.Nature.(*entities.Creeper).Swell = false, true, 29
+		who.body.SetPause(0)
+	})
+	heard("a creeper", creeper, creeper)
+	if !r.pullBack(creeper, at) {
+		t.Error("the creeper is still there")
 	}
 }
 

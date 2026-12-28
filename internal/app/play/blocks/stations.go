@@ -109,7 +109,7 @@ func insideCauldron(l *level, p pos, s state, e being) {
 	}
 	if hot {
 		l.b.env.Beings.Ignite(e, 300)
-		l.b.env.Beings.Hurt(e, "minecraft:lava", 4, nil)
+		l.b.env.Beings.Hurt(e, "minecraft:lava", 4, nil, nil)
 		return
 	}
 	if l.b.env.Beings.Douse(e) {

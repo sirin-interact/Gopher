@@ -125,12 +125,12 @@ func (b *Beings) SetStack(l *tick.Level, e *entity.Entity, s item.Stack) {
 	e.Set(b.stack, s)
 }
 
-func (b *Beings) Hurt(e *entity.Entity, damage key.Key, amount float32, by *entity.Entity) {
+func (b *Beings) Hurt(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity) {
 	src := b.Ents.Damage(damage)
 	if src.Type == registry.None {
 		return
 	}
-	src.By = by
+	src.By, src.Direct = by, direct
 	b.Ents.Hurt(e, src, amount)
 }
 
