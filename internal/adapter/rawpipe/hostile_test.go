@@ -184,3 +184,22 @@ func TestManyConnections(t *testing.T) {
 		t.Errorf("%d connections are still known", len(h.conns))
 	}
 }
+
+// TestInboxNeverEmpty: the server keeps up, but there is always something left to read.
+func TestInboxNeverEmpty(t *testing.T) {
+	var i inbox
+	i.init()
+	defer i.stop()
+	piece := make([]byte, 1000)
+	add := func(b []byte) ([]byte, error) { return append(b, piece...), nil }
+	i.put(false, add)
+	for range 10000 {
+		i.put(false, add)
+		if n, err := i.Read(piece); n != len(piece) || err != nil {
+			t.Fatal(n, err)
+		}
+	}
+	if cap(i.b) > 1<<20 {
+		t.Errorf("%d bytes for one packet", cap(i.b))
+	}
+}
