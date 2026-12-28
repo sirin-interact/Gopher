@@ -189,6 +189,9 @@ func (f fakeUpgrader) Folder(ctx context.Context, dir string) error {
 	if f.broken != nil {
 		return f.broken
 	}
+	if _, err := store.ReadNBT(filepath.Join(dir, "data", "Fortress.dat")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err // as Minecraft does
+	}
 	root, err := store.ReadNBT(filepath.Join(dir, "level.dat"))
 	if err != nil {
 		return err

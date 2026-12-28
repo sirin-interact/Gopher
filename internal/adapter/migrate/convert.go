@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -48,6 +49,9 @@ func (t *takeover) convert(ctx context.Context, w origin, files roots) (exchange
 			return nil, nil, err
 		}
 		if err := w.giveLevel(suffix, dir); err != nil {
+			return nil, nil, err
+		}
+		if err := t.setAside(dir, files[suffix]); err != nil {
 			return nil, nil, err
 		}
 		if err := t.upgrade(ctx, dir); err != nil {
@@ -149,6 +153,27 @@ func (t tree) withoutLinks(dir string) (bytes int64, err error) {
 		bytes += f.space()
 	}
 	return bytes, nil
+}
+
+// structures matches the files with the structures of worlds from before Minecraft 1.13.
+var structures = regexp.MustCompile(`(^|/)data/(EndCity|Fortress|Mansion|Mineshaft|Monument|Stronghold|Temple|Village)(_index)?\.dat$`)
+
+// setAside gives damaged files another name when Minecraft's own upgrade would give up because of them.
+func (t *takeover) setAside(dir string, files tree) error {
+	for _, f := range files {
+		if !structures.MatchString(f.name) {
+			continue
+		}
+		name := filepath.Join(dir, filepath.FromSlash(f.name))
+		if _, err := store.ReadNBT(name); err == nil || errors.Is(err, fs.ErrNotExist) {
+			continue
+		} else if renamed := store.Rename(name, name+"_damaged"); renamed != nil {
+			return renamed
+		} else {
+			t.Log.Warnf("Structures of old chunks may be incomplete, because %s is damaged: %v", f.path, err)
+		}
+	}
+	return nil
 }
 
 func (t *takeover) upgrade(ctx context.Context, dir string) error {

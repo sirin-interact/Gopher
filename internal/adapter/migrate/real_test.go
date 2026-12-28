@@ -253,6 +253,9 @@ func TestRealChunksOfOldVersions(t *testing.T) {
 			for _, version := range []string{"1.12.2", "1.13.2", "1.17.1"} { // these files have different places
 				must(t, os.CopyFS(filepath.Join(o.Dir, "region"), os.DirFS(filepath.Join(old, version))))
 			}
+			for _, name := range []string{"data/Fortress.dat", "data/Village_index.dat", "data/map_7.dat", "region/r.9.9.mca"} {
+				write(t, filepath.Join(o.Dir, name), "damaged")
+			}
 			must(t, Run(t.Context(), o))
 			w := to.open(t, o.Dir, h)
 			if w.info.Seed != 4242 || w.info.Spawn != (geom.BlockPos{X: 10, Y: 70, Z: -20}) || w.info.Difficulty != 2 {

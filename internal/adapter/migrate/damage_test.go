@@ -297,3 +297,14 @@ func TestWorldStaysLockedUntilTheEnd(t *testing.T) {
 		}
 	}
 }
+
+func TestDamagedStructuresStopNothing(t *testing.T) {
+	o := options(t.TempDir(), v2641)
+	oldBukkit(t, o.Dir, v1211)
+	write(t, filepath.Join(o.Dir, "data", "Fortress.dat"), "")
+	write(t, filepath.Join(o.Dir+"_nether", "data", "Fortress.dat"), "damaged")
+	before := contentOf(t, filepath.Dir(o.Dir))
+	must(t, Run(t.Context(), o))
+	checkResult(t, o, "paper")
+	checkBackup(t, o, before, 1)
+}
