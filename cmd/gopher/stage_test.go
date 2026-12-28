@@ -20,6 +20,29 @@ func TestStage(t *testing.T) {
 	}
 }
 
+// stageFallsDown ends the process of the plugins. The world stays and gets its generator back when the new plugins ask for it.
+func (r *running) stageFallsDown(alice bot) bot {
+	r.Helper()
+	p, err := os.FindProcess(javaBelow(r.cmd.Process.Pid))
+	if err == nil {
+		err = p.Kill()
+	}
+	if err != nil {
+		r.Fatal(err)
+	}
+	r.expect(regexp.MustCompile(`The plugins are back after \d+\.\d+ seconds`), startLimit)
+	<-alice.Done()
+	alice = r.join(client.Options{Name: "Alice"})
+	if alice.World() != "minecraft:arena" {
+		r.Errorf("Alice comes back to %s", alice.World())
+	}
+	alice.runs("stage open arena")
+	alice.hears("opened arena with seed 7")
+	alice.runs("minecraft:tp Alice 400 21 400")
+	alice.seesBlock(geom.BlockPos{X: 400, Y: 20, Z: 400}, "minecraft:quartz_block")
+	return alice
+}
+
 func testStage(t *testing.T, version string) {
 	if hostProgram() == "" {
 		t.Skip("the plugin host is not built")
@@ -78,7 +101,11 @@ func testStage(t *testing.T, version string) {
 		alice.seesBlock(dug, "minecraft:air")
 	}
 	again()
-	r.stop()
+	if version == newest() {
+		alice = r.stageFallsDown(alice)
+	}
+	r.command("stop")
+	r.wantEnd(exitOK)
 
 	r = k.start(t, dir)
 	alice = r.join(client.Options{Name: "Alice"})
