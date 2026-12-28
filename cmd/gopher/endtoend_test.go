@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -22,6 +23,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/anvil"
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/adapter/store"
@@ -171,10 +173,9 @@ func (k *kit) load() (err error) {
 	return err
 }
 
-// folder makes a server folder that needs nothing from outside.
-func (k *kit) folder(t *testing.T, properties string) string {
+// copyPack prepares the version in a server folder.
+func (k *kit) copyPack(t *testing.T, dir string) {
 	t.Helper()
-	dir := t.TempDir()
 	packs := filepath.Join(dir, ".gopher", "cache", "packs")
 	if err := os.MkdirAll(packs, 0o755); err != nil {
 		t.Fatal(err)
@@ -188,6 +189,13 @@ func (k *kit) folder(t *testing.T, properties string) string {
 			t.Fatal(err)
 		}
 	}
+}
+
+// folder makes a server folder that needs nothing from outside.
+func (k *kit) folder(t *testing.T, properties string) string {
+	t.Helper()
+	dir := t.TempDir()
+	k.copyPack(t, dir)
 	if err := os.WriteFile(filepath.Join(dir, "server.properties"), []byte(testRules+properties), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -472,6 +480,10 @@ func testPlay(t *testing.T, k *kit) {
 	dir := k.folder(t, "")
 	r := k.start(t, dir)
 
+	if s := r.status(); s.Version.Protocol != k.data.Version.Protocol || !strings.HasSuffix(s.Version.Name, " "+k.version) {
+		t.Errorf("the list of servers shows %+v", s)
+	}
+
 	recording := filepath.Join(t.TempDir(), "alice.capture")
 	tape, err := capture.Create(recording, k.data.Version.Protocol)
 	if err != nil {
@@ -562,6 +574,53 @@ func testPlay(t *testing.T, k *kit) {
 		t.Fatal(err)
 	}
 	k.showToGame(t, recording)
+}
+
+type status struct {
+	Version struct {
+		Name     string
+		Protocol int32
+	}
+}
+
+// status asks for what players see before they join.
+func (r *running) status() (s status) {
+	r.Helper()
+	conn, err := net.Dial("tcp", r.addr)
+	if err != nil {
+		r.Fatal(err)
+	}
+	defer conn.Close()
+	const wantStatus = 1
+	var hello wire.Writer
+	hello.VarInt(0)
+	hello.VarInt(r.kit.data.Version.Protocol)
+	hello.String("localhost")
+	hello.U16(25565)
+	hello.VarInt(wantStatus)
+	frames, err := frame.NewEncoder(1)
+	if err != nil {
+		r.Fatal(err)
+	}
+	for _, packet := range [][]byte{hello.B, {0}} {
+		b, err := frames.Append(nil, packet, -1)
+		if err == nil {
+			_, err = conn.Write(b)
+		}
+		if err != nil {
+			r.Fatal(err)
+		}
+	}
+	answer, err := frame.NewReader(conn, frame.MaxPacket).Next()
+	if err != nil {
+		r.Fatal(err)
+	}
+	reader := wire.NewReader(answer)
+	reader.VarInt()
+	if err := json.Unmarshal([]byte(reader.String(wire.MaxString)), &s); err != nil {
+		r.Error(err)
+	}
+	return s
 }
 
 // checkFolders wants the files where Paper has them in this version.
@@ -758,6 +817,31 @@ func TestCrash(t *testing.T) {
 			r.stop()
 		})
 	}
+}
+
+// TestWorldOfAnOlderVersion: nobody converts worlds yet, so another version must leave them alone.
+func TestWorldOfAnOlderVersion(t *testing.T) {
+	older, newer := endToEnd(t, provision.Versions()[0]), endToEnd(t, newest())
+	dir := older.folder(t, "")
+	older.start(t, dir).stop()
+	level := filepath.Join(dir, "world", "level.dat")
+	before, err := os.ReadFile(level)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newer.copyPack(t, dir)
+	cmd := exec.Command(newer.program, "--minecraft", newer.version)
+	cmd.Dir = dir
+	out, _ := cmd.Output()
+	if cmd.ProcessState.ExitCode() != exitFailed || !strings.Contains(string(out), "the world was saved by Minecraft "+older.version) {
+		t.Errorf("got exit code %d and %s", cmd.ProcessState.ExitCode(), out)
+	}
+	if after, err := os.ReadFile(level); err != nil || !bytes.Equal(after, before) {
+		t.Errorf("the world has changed, %v", err)
+	}
+	r := older.start(t, dir)
+	r.join(client.Options{Name: "Alice"})
+	r.stop()
 }
 
 func TestSignals(t *testing.T) {
