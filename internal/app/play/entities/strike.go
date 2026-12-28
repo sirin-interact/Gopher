@@ -72,7 +72,7 @@ func (s *Entities) shove(o, by *entity.Entity, points float32) {
 		return
 	}
 	sin, cos := math.Sincos(float64(by.Body.Rot.Yaw) * math.Pi / 180)
-	s.Knock(o, l, float64(points)*pushShare, sin, -cos)
+	s.Knock(o, l, by, ShovedByHit, float64(points)*pushShare, sin, -cos)
 }
 
 // Reaches reports whether a player is close enough to an entity to touch it.

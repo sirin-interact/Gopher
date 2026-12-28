@@ -240,7 +240,7 @@ func (s *Entities) mergeOrbs(l *tick.Level, id entity.ID) {
 
 // takeOrb gives a player the points of one orb.
 func (s *Entities) takeOrb(p *Player, e *entity.Entity, o *Orb) {
-	if p.orbPause > 0 {
+	if p.orbPause > 0 || !s.env.Listener.Gathering(p, e) || !alive(e) || !alive(p.Entity) || p.Dead() {
 		return
 	}
 	p.orbPause = orbPause
@@ -249,16 +249,19 @@ func (s *Entities) takeOrb(p *Player, e *entity.Entity, o *Orb) {
 	if o.Count <= 0 {
 		s.exit(e, entity.Killed)
 	}
-	if left := s.mend(p, o.Value); left > 0 {
-		s.AddExperience(p, left)
+	if left := s.mend(p, e, o.Value); left > 0 {
+		if left = s.env.Listener.Learning(p, e, left); left != 0 {
+			s.AddExperience(p, left)
+		}
 	}
 }
 
 // mend repairs what a player wears and holds, as far as enchantments turn experience into that. It returns the points that are left.
-func (s *Entities) mend(p *Player, points int32) int32 {
+func (s *Entities) mend(p *Player, orb *entity.Entity, points int32) int32 {
 	for points > 0 {
 		var some [gearSlots]struct {
 			slot int
+			gear uint8
 			st   item.Stack
 			most int32 // that the points repair
 		}
@@ -272,7 +275,7 @@ func (s *Entities) mend(p *Player, points int32) int32 {
 			if by == float32(points) || !(by >= 1) {
 				continue
 			}
-			some[n].slot, some[n].st, some[n].most = inventorySlots[gear], st, int32(min(by, math.MaxInt32/2))
+			some[n].slot, some[n].gear, some[n].st, some[n].most = inventorySlots[gear], gear, st, int32(min(by, math.MaxInt32/2))
 			if gear == MainHand {
 				some[n].slot = p.Held
 			}
@@ -284,8 +287,16 @@ func (s *Entities) mend(p *Player, points int32) int32 {
 		x := &some[s.rand.IntN(n)]
 		worn := s.env.Items.Damage(x.st)
 		healed := min(x.most, worn)
+		uses := int32(int64(points) * int64(healed) / int64(x.most))
+		if !s.env.Listener.Mending(p, orb, x.st, x.gear, uses, &healed) || p.Inventory.Get(x.slot) != x.st {
+			break
+		}
+		healed = min(max(healed, 0), worn)
 		p.Inventory.Set(x.slot, s.env.Items.WithDamage(x.st, worn-healed))
-		points -= int32(int64(points) * int64(healed) / int64(x.most))
+		if uses = int32(int64(points) * int64(healed) / int64(x.most)); healed == 0 {
+			break
+		}
+		points -= uses
 	}
 	return points
 }

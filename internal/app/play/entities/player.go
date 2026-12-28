@@ -58,11 +58,15 @@ type Player struct {
 	// HealthScale is what the own client believes the most health to be, 0 for the truth.
 	HealthScale float32
 
-	went        geom.Vec3 // since the last tick
-	swung       int32     // ticks since its last hit
-	wants       uint8     // what its client wants a vehicle to do
-	put         bool      // moved by the server without a teleport
-	mounted     bool      // its file has the vehicle that it left the game with
+	went      geom.Vec3 // since the last tick
+	swung     int32     // ticks since its last hit
+	wants     uint8     // what its client wants a vehicle to do
+	put       bool      // moved by the server without a teleport
+	mounted   bool      // its file has the vehicle that it left the game with
+	levelTold struct {
+		known bool
+		level int32
+	}
 	orbPause    int32
 	using       using
 	bed         Bed // while it sleeps
@@ -278,6 +282,12 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		if alive(e) {
 			s.stand(s.roomOf(e), p)
 		}
+	}
+	if !p.levelTold.known {
+		p.levelTold.known, p.levelTold.level = true, p.XP.Level
+	} else if was := p.levelTold.level; was != p.XP.Level {
+		p.levelTold.level = p.XP.Level
+		s.env.Listener.Levelled(p, was)
 	}
 	s.inform(p)
 }

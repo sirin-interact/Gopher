@@ -147,6 +147,9 @@ func (b beings) ModeChanging(p *entities.Player, to entities.Mode) bool {
 }
 
 func (b beings) Toggling(p *entities.Player, what entities.Stance, on bool) bool {
+	if what == entities.Glide {
+		return b.posing(p.Entity, false, on)
+	}
 	toggles := [...]Toggle{entities.Sneak: ToggleSneak, entities.Sprint: ToggleSprint, entities.Fly: ToggleFlight}
 	if int(what) >= len(toggles) || !b.bus.Wants(event.KindPlayerToggle) {
 		return true
@@ -174,7 +177,7 @@ func (b beings) Picking(e, dropped *entity.Entity, left int32) bool {
 	if !b.bus.Wants(event.KindEntityPickupItem) {
 		return true
 	}
-	x := event.EntityPickupItem{ID: idOf(e), It: idOf(dropped), Left: left}
+	x := event.EntityPickupItem{ID: idOf(e), It: idOf(dropped), Left: left, Arrow: nobody}
 	b.bus.Fire(&x)
 	return !x.Cancelled
 }
@@ -183,12 +186,13 @@ func (b beings) Appearing(dropped *entity.Entity, st item.Stack) bool {
 	return b.appearing(dropped, st)
 }
 
-// Teleporting only hears of portals. Players are the business of the sessions, and there is no event for anything else.
+// Teleporting is not about players, who are the business of the sessions.
 func (b beings) Teleporting(e *entity.Entity, to *entities.Place, cause string) bool {
-	if _, ok := e.Logic.(*entities.Player); ok || cause != entities.ThroughNether && cause != entities.ThroughEnd || !b.bus.Wants(event.KindEntityPortal) {
+	if _, ok := e.Logic.(*entities.Player); ok || !b.bus.Wants(event.KindEntityPortal) {
 		return true
 	}
-	x := event.EntityPortal{ID: idOf(e), From: b.locOf(e), To: at(int32(to.Level.Index), to.Pos, to.Rot)}
+	x := event.EntityPortal{ID: idOf(e), From: b.locOf(e), To: at(int32(to.Level.Index), to.Pos, to.Rot),
+		Through: cause == entities.ThroughNether || cause == entities.ThroughEnd}
 	before := x.To
 	b.bus.Fire(&x)
 	if x.Cancelled || x.To == before {

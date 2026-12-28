@@ -628,7 +628,7 @@ func TestMobsSurviveARestart(t *testing.T) {
 	pig, chicken := r.put("minecraft:pig", geom.Vec3{X: 5.5, Y: 4, Z: 5.5}), r.put("minecraft:chicken", geom.Vec3{X: 5.5, Y: 5, Z: 5.5})
 	r.do(func() {
 		r.entities.Mount(chicken, pig)
-		r.entities.AddEffect(chicken, entities.Effect{ID: d.data.ID("minecraft:mob_effect", "minecraft:speed"), Level: 3, Ticks: entities.Endless})
+		r.entities.AddEffect(chicken, entities.Effect{ID: d.data.ID("minecraft:mob_effect", "minecraft:speed"), Level: 3, Ticks: entities.Endless}, entities.ByUnknown, nil)
 		r.entities.SetHealth(pig, 3)
 	})
 	r.stop(0)

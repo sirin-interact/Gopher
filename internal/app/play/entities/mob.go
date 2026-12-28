@@ -17,11 +17,13 @@ import (
 // is its own: its act changes it on a worker, the tick goroutine at any other time.
 type Mob struct {
 	Living
-	Growth int32  // ticks until a baby has grown up below 0, until it can breed again above 0
-	Love   int32  // ticks in which it looks for a partner
-	Stays  bool   // never vanishes by itself
-	Still  bool   // has no will of its own
-	Nature nature // what only its species has, such as *Sheep, or nil
+	Growth int32      // ticks until a baby has grown up below 0, until it can breed again above 0
+	Love   int32      // ticks in which it looks for a partner
+	fed    entity.ID  // who has made it look for a partner
+	meal   item.Stack // that was used for it
+	Stays  bool       // never vanishes by itself
+	Still  bool       // has no will of its own
+	Nature nature     // what only its species has, such as *Sheep, or nil
 
 	kind   *species // nil for beings that only stand there
 	mind   mind

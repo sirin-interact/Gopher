@@ -75,7 +75,10 @@ func (p *Player) handle(m in.Message) {
 		p.confirm(m)
 		return
 	case in.Loaded:
-		p.walk.loaded = true
+		if !p.walk.loaded {
+			p.walk.loaded = true
+			p.s.events.Shown(p, false)
+		}
 		return
 	case in.BatchDone:
 		p.viewer.Answered(m.ChunksPerTick)

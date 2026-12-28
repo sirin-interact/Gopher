@@ -24,6 +24,13 @@ type Events interface {
 	// Changed is called when the player is in another level than before.
 	Changed(p *Player, from *tick.Level)
 
+	// Settling may change where a player begins, before it is in the world.
+	Settling(p *Player, to *Place)
+	// Shown is called when the client shows the world. late says that it never told, and nobody waits any longer.
+	Shown(p *Player, late bool)
+	// Jumping is asked before a player leaves the ground upwards. It returns where to put the player instead.
+	Jumping(p *Player, to *Place) (back Place, ok bool)
+
 	// False stops what is about to happen.
 	Kicking(p *Player, reason *text.Text) bool
 	Moving(p *Player, to *Place) bool
@@ -58,6 +65,9 @@ func (NoEvents) Login(port.LoginAttempt, *port.Admission)                       
 func (NoEvents) Joined(*Player, *text.Text)                                         {}
 func (NoEvents) Left(*Player, *text.Text)                                           {}
 func (NoEvents) Changed(*Player, *tick.Level)                                       {}
+func (NoEvents) Settling(*Player, *Place)                                           {}
+func (NoEvents) Shown(*Player, bool)                                                {}
+func (NoEvents) Jumping(*Player, *Place) (Place, bool)                              { return Place{}, true }
 func (NoEvents) Kicking(*Player, *text.Text) bool                                   { return true }
 func (NoEvents) Moving(*Player, *Place) bool                                        { return true }
 func (NoEvents) Teleporting(*Player, *Place, string) bool                           { return true }
