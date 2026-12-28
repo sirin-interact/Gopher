@@ -135,11 +135,12 @@ final class HollowLevels {
     private void addBiomes(Object level) {
         Class<?> managerType = type("world.level.biome.BiomeManager");
         Class<?> source = managerType.getConstructors()[0].getParameterTypes()[0];
-        Object biomes = Stand.in(source, Map.of("getNoiseBiome", holder("BIOME", Key.key("plains"))));
-        Object manager = create(managerType, biomes, 0L);
+        Map<String, Object> answers = Map.of("getNoiseBiome", holder("BIOME", Key.key("plains")));
+        Object manager = create(managerType, Stand.in(source, answers), 0L);
         for (String field : new String[] {"biomeManager", "uncachedBiomeResolver"}) {
             if (Official.hasField(level.getClass(), field)) {
-                set(level, field, manager);
+                Class<?> kind = Official.field(level.getClass(), field).getType();
+                set(level, field, kind.isInstance(manager) ? manager : Stand.in(kind, answers));
             }
         }
     }

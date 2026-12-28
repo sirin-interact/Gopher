@@ -358,9 +358,7 @@ func tryLevels(e *insider) {
 	e.settle()
 	e.alice.runs("lm summon 1 zombie 30")
 	e.alice.hears("Lvl.30")
-	if e.kit.version == insiderVersion { // the names are packets
-		e.gets(e.toAlice, "set_entity_data", "30 ", "entity.minecraft.zombie")
-	}
+	e.gets(e.toAlice, "set_entity_data", "30 ", "entity.minecraft.zombie") // the names are packets
 	e.takes(e.alice, "minecraft:diamond_sword[enchantments={sharpness:40}]")
 	e.alice.slays(e.alice.sees("minecraft:zombie"))
 	e.command("minecraft:summon zombie 3 -60 3")

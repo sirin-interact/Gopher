@@ -77,8 +77,9 @@ class JarScanTest {
         String version = System.getProperty("gopher.version");
         InternalsList list = new InternalsList();
         try {
-            System.setProperty("gopher.version", "1.21.11");
-            assertEquals("needs server internals, but Gopher only has them for Minecraft 26.4.1", list.refusal("ProtocolLib"));
+            System.setProperty("gopher.version", "27.1");
+            assertEquals("needs server internals, but Gopher only has them for Minecraft 26.4.1, 26.3, 26.2, 26.1.2, 1.21.11",
+                    list.refusal("ProtocolLib"));
             assertEquals(null, list.refusal("WorldEdit"));
             System.setProperty("gopher.version", "26.4.1");
             assertEquals("needs server internals, but the official server is missing", list.refusal("ProtocolLib"));
@@ -89,5 +90,16 @@ class JarScanTest {
                 System.setProperty("gopher.version", version);
             }
         }
+    }
+
+    @Test
+    void saysWhenOnlyTheNamesOfSpigotWouldDo() {
+        Differences old = Differences.of("1.21.11");
+        Set<String> spigot = Set.of("org.bukkit.craftbukkit.v1_21_R7.CraftServer");
+        Throwable missing = new ExceptionInInitializerError(new NoClassDefFoundError("net/minecraft/world/level/World"));
+        assertTrue(InternalsList.lacksTranslation(old, spigot, missing));
+        assertFalse(InternalsList.lacksTranslation(old, spigot, new NoClassDefFoundError("com/example/Missing")));
+        assertFalse(InternalsList.lacksTranslation(old, Set.of("net.minecraft.core.BlockPosition"), missing));
+        assertFalse(InternalsList.lacksTranslation(Differences.of("26.1.2"), spigot, missing));
     }
 }

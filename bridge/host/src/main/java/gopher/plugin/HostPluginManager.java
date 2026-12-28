@@ -138,7 +138,7 @@ public abstract class HostPluginManager implements PluginManager {
     private void report(RegisteredListener listener, Event event, Throwable failure) {
         Plugin plugin = listener.getPlugin();
         String message = "Could not pass event " + event.getEventName() + " to " + plugin.getPluginMeta().getDisplayName();
-        plugin.getLogger().log(Level.SEVERE, message, failure);
+        PluginLog.failure(plugin, Level.SEVERE, message, failure);
         if (!(event instanceof ServerExceptionEvent)) {
             callEvent(new ServerExceptionEvent(
                     new ServerEventException(message, failure, plugin, listener.getListener(), event)));
