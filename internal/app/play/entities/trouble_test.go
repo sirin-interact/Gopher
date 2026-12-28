@@ -2,14 +2,17 @@ package entities
 
 import (
 	"math"
+	"slices"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 func TestBabiesAreTempted(t *testing.T) {
@@ -272,5 +275,209 @@ func TestSearchesTakeTurns(t *testing.T) {
 		if looked[e.ID] == 0 {
 			t.Errorf("%d never had its turn", e.ID)
 		}
+	}
+}
+
+func TestFrightInterruptsAStroll(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 2.5, 64, 0.5)
+	const panicking, strolling = 1 << 1, 1 << 5
+	for range 10 {
+		e, m := b.put("cow", 0.5, 64, 4.5)
+		b.until("the cow strolls", 4000, func() bool { return m.mind.goals&strolling != 0 })
+		b.Hurt(e, Source{Type: b.Damage(playerAttack).Type, By: p.Entity}, 1)
+		b.until("the cow panics", fright, func() bool { return m.mind.goals&panicking != 0 })
+		equal(t, "knows where to run", m.mind.at < len(m.mind.way), true)
+		b.exit(e, entity.Discarded)
+	}
+}
+
+func TestTheDeadDoNothing(t *testing.T) {
+	blasts := &testBlasts{}
+	b := newMeadow(t, func(e *Env) { e.Blasts = blasts })
+	p, _ := b.join("Anna", 0.5, 64, 1.5)
+	e, m := b.put("creeper", 0.5, 64, 0.5)
+	b.pass(1)
+	m.deeds = append(m.deeds, deed{do: strikes, other: p.ID}, deed{do: explodes})
+	b.Hurt(e, Source{Type: b.Damage(playerAttack).Type, By: p.Entity}, 1000)
+	b.carryOut(b.level, e.ID)
+	equal(t, "explosions", len(blasts.list), 0)
+	equal(t, "health", p.Health, float32(20))
+	b.pass(deathLasts)
+	equal(t, "gone", alive(e), false)
+}
+
+func TestPlayersOnlyHitWhatCanBeHit(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 1.5)
+	dropped := b.DropItem(b.level, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, geom.Vec3{}, b.stack("stone", 1), 100)
+	orb := b.newOrb(geom.Vec3{X: 0.5, Y: 64, Z: 4}, 5)
+	b.enter(orb, b.level)
+	arrow := b.Shoot(b.level, Shot{Kind: b.known.arrow, At: geom.Vec3{X: 1.5, Y: 65, Z: 1.5}, Way: geom.Vec3{Y: 1}, Force: 1})
+	for _, e := range []*entity.Entity{dropped, orb, arrow} {
+		for range 30 {
+			equal(t, "hits", b.Attack(p, e), false)
+		}
+		equal(t, "is still there", alive(e), true)
+	}
+}
+
+func TestIgnitersAreUsedUp(t *testing.T) {
+	w := &testWeapons{}
+	b := newMeadow(t, func(e *Env) { e.Weapons = w })
+	p, _ := b.join("Anna", 0.5, 64, 1.5)
+	e, m := b.put("creeper", 0.5, 64, 0.5)
+	b.hold(p, "flint_and_steel", 3)
+	equal(t, "lights", b.Interact(p, e, Touch{}), true)
+	equal(t, "lit", m.Nature.(*Creeper).Lit, true)
+	equal(t, "left", p.Inventory.Get(p.Held).Count+int32(w.used), 2)
+}
+
+func TestEndermenHurryWhateverElseSlowsThem(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 8.5, 64, 0.5)
+	_, m := b.put("enderman", 0.5, 64, 0.5)
+	m.Modify(b.known.speed, out.Modifier{Key: "test:slow", Amount: -0.01}, false)
+	slow := m.Value(b.known.speed)
+	b.aimAt(m, p.Entity)
+	b.pass(2)
+	near(t, "speed", m.Value(b.known.speed), slow+hurried.Amount)
+	m.mind.target, m.mind.hunts = 0, 0
+	b.pass(2)
+	near(t, "speed later", m.Value(b.known.speed), slow)
+}
+
+func TestOffersKeepWhatNobodyKnows(t *testing.T) {
+	shop := &testShop{}
+	b := newMeadow(t, func(e *Env) { e.Shops = shop })
+	p, _ := b.join("Anna", 0.5, 64, 1.5)
+	offer := func(sells string) *nbt.Compound {
+		return nbt.NewCompound().Put("buy", nbt.NewCompound().Put("id", "minecraft:wheat").Put("count", int32(20))).
+			Put("sell", nbt.NewCompound().Put("id", sells).Put("count", int32(1))).Put("uses", int32(3)).Put("maxUses", int32(16)).PutBool("rewardExp", false).
+			Put("xp", int32(2)).Put("priceMultiplier", float32(0.05)).Put("specialPrice", int32(0)).Put("demand", int32(1)).PutBool("Paper.IgnoreDiscounts", true)
+	}
+	offers := nbt.NewCompound().Put("Recipes", nbt.NewList(nbt.CompoundKind, offer("minecraft:emerald"), offer("other:thing")))
+	saved := nbt.NewCompound().Put("id", "minecraft:villager").Put("Pos", doubles(geom.Vec3{X: 0.5, Y: 64, Z: 0.5})).Put("Offers", offers)
+	e, err := b.Load(saved.Clone())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Enter(e, b.level); err != nil {
+		t.Fatal(err)
+	}
+	if again := first(b.Save(e).Compound("Offers")); !nbt.Equal(again, offers) {
+		t.Errorf("saved %s, want %s", nbt.Format(again), nbt.Format(offers))
+	}
+	equal(t, "opens", b.Interact(p, e, Touch{}), true)
+	shop.trader.Traded(&shop.trader.Offers[0])
+	if _, points := b.things(); points != 0 {
+		t.Errorf("%d points for a trade without a reward", points)
+	}
+	b.SetJob(e, b.data.ID(professions, "minecraft:farmer"), 1)
+	if _, ok := b.Save(e).Get("Offers"); ok {
+		t.Error("a villager with a new job is saved with the offers of the old one")
+	}
+}
+
+func TestRidersOfPlayersAreSaved(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 1.5)
+	bird, _ := b.put("chicken", 0.5, 64, 0.5)
+	equal(t, "mounts", b.Mount(bird, p.Entity), true)
+	at := entity.ChunkAt(p.Body.Pos)
+	equal(t, "saved", len(b.SaveChunk(b.level, at)), 1)
+	b.UnloadChunk(b.level, at)
+	equal(t, "gone", alive(bird), false)
+	equal(t, "riders", len(p.Riders), 0)
+	equal(t, "the player stays", alive(p.Entity), true)
+}
+
+func TestJumpsFromFarAbove(t *testing.T) {
+	r, _ := newRealLab(t, 4)
+	r.place(-64, 60, -64, 63, 63, 63, "stone")
+	e, m := r.put("enderman", 0.5, highest, 0.5)
+	equal(t, "finds the ground", r.evades(e, m), true)
+	equal(t, "height", e.Body.Pos.Y, 64)
+}
+
+func TestLockedBabies(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 1.5)
+	for _, locked := range []bool{true, false} {
+		c := nbt.NewCompound().Put("id", "minecraft:cow").Put("Pos", doubles(geom.Vec3{X: 0.5, Y: 64, Z: 0.5})).Put("Age", int32(-2)).PutBool("AgeLocked", locked)
+		e, err := b.Load(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := b.Enter(e, b.level); err != nil {
+			t.Fatal(err)
+		}
+		b.hold(p, "wheat", 1)
+		equal(t, "eats", b.Interact(p, e, Touch{}), !locked)
+		b.pass(5)
+		equal(t, "is still a baby", e.Logic.(*Mob).Baby(), locked)
+	}
+}
+
+// TestNothingIsLost saves a loaded entity of every type again.
+func TestNothingIsLost(t *testing.T) { newMeadow(t, nil).loseNothing() }
+
+func (b *lab) loseNothing() {
+	stack := func(id string) *nbt.Compound { return nbt.NewCompound().Put("id", id).Put("count", int32(1)) }
+	for i := range b.data.Entities {
+		info, kind := &b.data.Entities[i], registry.ID(i)
+		if kind == b.known.player {
+			continue
+		}
+		c := nbt.NewCompound().Put("id", string(info.Key)).Put("Pos", doubles(geom.Vec3{X: 1.5, Y: 74, Z: 2.5})).Put("Motion", doubles(geom.Vec3{X: 0.5, Y: 0.1})).
+			Put("Rotation", nbt.NewList(nbt.Float, float32(33), float32(-12))).Put("UUID", []int32{1, 2, 3, int32(i)}).PutBool("OnGround", false).
+			Put("Air", int16(300)).Put("Fire", int16(-1)).Put("fall_distance", 0.0).PutBool("Invulnerable", false).Put("Tags", nbt.NewList(nbt.String, "one", "two")).
+			Put("CustomName", "Bob").PutBool("CustomNameVisible", true).PutBool("Silent", true).PutBool("NoGravity", true).PutBool("Glowing", true).
+			Put("Item", stack("minecraft:stone")).Put("item", stack("minecraft:arrow")).Put("weapon", stack("minecraft:bow")).
+			Put("Items", nbt.NewList(nbt.CompoundKind, stack("minecraft:stone").Put("Slot", int8(3)), stack("other:thing").Put("Slot", int8(4)))).
+			Put("Owner", []int32{9, 8, 7, 6}).Put("Color", int8(3)).Put("Variant", int32(2)).Put("variant", "minecraft:cold").PutBool("Tame", true).
+			Put("Paper.Origin", doubles(geom.Vec3{X: 1})).Put("BukkitValues", nbt.NewCompound().Put("some:plugin", "x")).
+			Put("NextThing", nbt.NewCompound().Put("deep", nbt.NewList(nbt.Int, int32(1))))
+		if info.Is("LivingEntity") {
+			c.Put("Health", float32(1)).Put("HurtTime", int16(0)).Put("DeathTime", int16(0)).Put("AbsorptionAmount", float32(0)).Put("Brain", nbt.NewCompound().Put("memories", nbt.NewCompound())).
+				Put("active_effects", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("id", "minecraft:speed").Put("duration", int32(4)))).
+				Put("equipment", nbt.NewCompound().Put("saddle", stack("minecraft:stone")).Put("head", stack("other:hat"))).
+				Put("attributes", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("id", "minecraft:follow_range").Put("base", 12.5).Put("modifiers", nbt.NewList(nbt.CompoundKind,
+					nbt.NewCompound().Put("id", "some:mod").Put("amount", 0.5).Put("operation", "add_value"))), nbt.NewCompound().Put("id", "other:attribute").Put("base", 4.0)))
+		}
+		if info.Is("Mob") {
+			c.PutBool("PersistenceRequired", true).PutBool("LeftHanded", true).PutBool("NoAI", true)
+		}
+		if info.Is("AgeableMob") {
+			c.Put("Age", int32(-300)).Put("ForcedAge", int32(4)).Put("InLove", int32(0)).PutBool("AgeLocked", true)
+		}
+		e, err := b.Load(c.Clone())
+		if err != nil {
+			b.t.Errorf("%s: %v", info.Key, err)
+			continue
+		}
+		if err := b.Enter(e, b.level); err != nil {
+			b.t.Fatal(err)
+		}
+		still := e.Body
+		b.pass(3)
+		if !alive(e) {
+			b.t.Errorf("%s is gone: %v", info.Key, e.Removed)
+			continue
+		}
+		moves := b.kinds[i] != nil || b.flights[i] != nil || info.Is("VehicleEntity") || kind == b.known.item || kind == b.known.orb
+		if !moves && e.Body != still {
+			b.t.Errorf("%s has moved to %+v", info.Key, e.Body)
+		}
+		again := b.Save(e)
+		for k, want := range c.All() {
+			if moves && slices.Contains([]string{"Pos", "Motion", "Rotation", "fall_distance"}, k) || k == "attributes" && info.Class == "Slime" || k == "Age" && b.locks[i] == entity.NoSlot {
+				continue
+			}
+			if got, ok := again.Get(k); !ok || !nbt.Equal(got, want) {
+				b.t.Errorf("%s: %s is %s, want %s", info.Key, k, nbt.Format(got), nbt.Format(want))
+			}
+		}
+		b.exit(e, entity.Discarded)
 	}
 }

@@ -351,8 +351,7 @@ func hidesFromSun(rank int8, pace float64) goal {
 			here := blockAt(t.b.Pos)
 			p := geom.BlockPos{X: here.X + m.dice.below(20) - 10, Y: here.Y + m.dice.below(6) - 3, Z: here.Z + m.dice.below(20) - 10}
 			if t.w.paths.Stands(p) && !t.w.room.open(p) {
-				t.walk(middle(p), pace, 1)
-				return t.walking()
+				return t.leave(middle(p), pace)
 			}
 		}
 		return false

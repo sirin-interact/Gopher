@@ -102,6 +102,7 @@ type Entities struct {
 	flights  []*flight    // by entity type, nil for those that do not fly
 	looks    [][]seen     // by entity type
 	babies   []entity.Slot
+	locks    []entity.Slot // of babies that never grow up
 	breeds   map[registry.ID]*breed
 	classes  map[string][]registry.ID // entity types that extend a class
 	lawn     []bool                   // grass, by block

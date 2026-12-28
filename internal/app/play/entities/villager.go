@@ -23,7 +23,8 @@ type Villager struct {
 	Type, Job registry.ID
 	Trader    container.Trader
 
-	stocked  bool // its offers were made
+	stocked  bool            // its offers were made
+	unread   []*nbt.Compound // saved offers that this version cannot make sense of
 	customer entity.ID
 	wait     int32 // ticks until it rises to the next level
 	restocks int   // today
@@ -80,10 +81,12 @@ func (x *Villager) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
 	saved, _ := c.Compound("Offers")
 	list, ok := saved.List("Recipes")
 	if x.stocked = ok; ok {
-		x.Trader.Offers = nil
+		x.Trader.Offers, x.unread = nil, nil
 		for o := range compounds(list) {
 			if offer, ok := s.readOffer(o); ok {
 				x.Trader.Offers = append(x.Trader.Offers, offer)
+			} else {
+				x.unread = append(x.unread, o)
 			}
 		}
 	}
@@ -93,6 +96,7 @@ func (s *Entities) readOffer(c *nbt.Compound) (o item.Offer, ok bool) {
 	o.First, o.Second, o.Result = s.savedStack(c, "buy"), s.savedStack(c, "buyB"), s.savedStack(c, "sell")
 	o.Uses, o.MaxUses, o.XP = number(c, "uses", 0), number(c, "maxUses", 4), number(c, "xp", 1)
 	o.Demand, o.Discount, o.PriceFactor = number(c, "demand", 0), number(c, "specialPrice", 0), float32(decimal(c, "priceMultiplier", 0))
+	o.Extra = c
 	return o, o.First.Count > 0 && o.Result.Count > 0
 }
 
@@ -101,19 +105,35 @@ func (x *Villager) save(s *Entities, c *nbt.Compound) {
 		Put("level", x.Trader.Level)
 	c.Put("VillagerData", about).Put("Xp", x.Trader.XP).Put("RestocksToday", int32(x.restocks))
 	if !x.stocked {
+		c.Delete("Offers")
 		return
 	}
 	list := nbt.NewList(nbt.CompoundKind)
 	for i := range x.Trader.Offers {
 		o := &x.Trader.Offers[i]
-		saved := nbt.NewCompound().Put("buy", s.env.Items.Encode(o.First)).Put("sell", s.env.Items.Encode(o.Result)).Put("uses", o.Uses).Put("maxUses", o.MaxUses).
-			PutBool("rewardExp", true).Put("xp", o.XP).Put("priceMultiplier", o.PriceFactor).Put("specialPrice", o.Discount).Put("demand", o.Demand)
+		saved := nbt.NewCompound()
+		if o.Extra != nil {
+			saved = o.Extra.Clone()
+		}
+		saved.Put("buy", s.env.Items.Encode(o.First)).Put("sell", s.env.Items.Encode(o.Result)).Put("uses", o.Uses).Put("maxUses", o.MaxUses).
+			PutBool("rewardExp", rewards(o)).Put("xp", o.XP).Put("priceMultiplier", o.PriceFactor).Put("specialPrice", o.Discount).Put("demand", o.Demand)
 		if o.Second.Count > 0 {
 			saved.Put("buyB", s.env.Items.Encode(o.Second))
+		} else {
+			saved.Delete("buyB")
 		}
 		list.Append(saved)
 	}
+	for _, c := range x.unread {
+		list.Append(c)
+	}
 	c.Put("Offers", nbt.NewCompound().Put("Recipes", list))
+}
+
+// rewards reports whether a player gets experience for a trade.
+func rewards(o *item.Offer) bool {
+	on, known := o.Extra.Bool("rewardExp")
+	return on || !known
 }
 
 func (x *Villager) show(s *Entities, e *entity.Entity) {
@@ -148,7 +168,7 @@ func (s *Entities) SetJob(e *entity.Entity, job registry.ID, level int32) {
 	}
 	if x, ok := m.Nature.(*Villager); ok {
 		x.Job, x.Trader = job, container.Trader{Level: min(max(level, 1), mostLevels), Villager: true}
-		x.stocked = false
+		x.stocked, x.unread = false, nil
 		x.show(s, e)
 	}
 }
@@ -229,9 +249,11 @@ func (s *Entities) traded(e *entity.Entity, x *Villager, o *item.Offer) {
 	if need := levelXP[x.Trader.Level-1]; before < need && x.Trader.XP >= need {
 		points += 5
 	}
-	at := e.Body.Pos
-	at.Y += 0.5
-	s.Award(s.Level(e), at, points)
+	if rewards(o) {
+		at := e.Body.Pos
+		at.Y += 0.5
+		s.Award(s.Level(e), at, points)
+	}
 	s.call(e, "yes")
 }
 

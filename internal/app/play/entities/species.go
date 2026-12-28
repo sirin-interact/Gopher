@@ -99,7 +99,9 @@ func newKinds() map[string]*species {
 
 	villager := &species{
 		goals: []goal{staysAfloat(0), trades(1), shuns(1, "Zombie", 8, 0.5, 0.6), panics(1, 0.75), followsParent(4, 0.6), stroll(5, 0.5), watches(6, 8), glances(7)},
-		costs: path.Plain, voice: "villager", loud: 1, calls: 80, act: works, nature: func() nature { return &Villager{restock: -restockPause, Trader: container.Trader{Villager: true}} },
+		costs: path.Plain, voice: "villager", loud: 1, calls: 80, act: works, nature: func() nature {
+			return &Villager{restock: -restockPause, Trader: container.Trader{Level: 1, Villager: true}}
+		},
 	}
 	villager.costs[path.WoodenDoor] = 0
 

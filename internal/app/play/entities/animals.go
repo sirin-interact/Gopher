@@ -48,6 +48,16 @@ func (s *Entities) resize(e *entity.Entity, m *Mob) {
 	}
 }
 
+// locked reports whether a being stays as old as it is.
+func (s *Entities) locked(e *entity.Entity) bool {
+	slot := s.locks[e.Type]
+	if slot == entity.NoSlot {
+		return false
+	}
+	on, _ := e.Meta[slot].(bool)
+	return on
+}
+
 func growsUp(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	if m.Growth == -1 {
 		s.SetGrowth(e, 0)
@@ -56,6 +66,9 @@ func growsUp(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 
 // ages lets a baby grow by some seconds at once.
 func (s *Entities) ages(e *entity.Entity, m *Mob, seconds int32) {
+	if s.locked(e) {
+		return
+	}
 	s.SetGrowth(e, min(m.Growth+seconds*perSecond, 0))
 }
 
@@ -330,6 +343,11 @@ func (s *Entities) Interact(p *Player, e *entity.Entity, t Touch) bool {
 			x.Lit = true
 			x.show(s, e)
 			s.play(e, "minecraft:item.flintandsteel.use", 1, s.rand.Float32()*0.4+0.8, true)
+			if s.carries(st, "minecraft:max_damage") {
+				s.blunt(p, slot, st)
+			} else {
+				use()
+			}
 			return true
 		}
 	case s.data.Items[st.Item].Entity == e.Type && slices.Contains(s.data.Entities[e.Type].Classes, "AgeableMob"):
@@ -341,7 +359,7 @@ func (s *Entities) Interact(p *Player, e *entity.Entity, t Touch) bool {
 func (s *Entities) feed(e *entity.Entity, m *Mob, use func()) bool {
 	switch {
 	case m.Growth == 0 && m.kind.breeds && s.Breed(e):
-	case m.Baby():
+	case m.Baby() && !s.locked(e):
 		s.ages(e, m, max(-m.Growth/perSecond/mealShare, 1))
 		s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.happy})
 	default:

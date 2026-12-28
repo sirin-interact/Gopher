@@ -111,6 +111,11 @@ func (a *Attributes) modify(m modifier) {
 	x.update(a.data)
 }
 
+func (a *Attributes) modified(id registry.ID, k key.Key) bool {
+	x := a.find(id)
+	return x != nil && slices.ContainsFunc(x.mods, func(m modifier) bool { return m.Key == k })
+}
+
 func (a *Attributes) Unmodify(id registry.ID, k key.Key) {
 	if x := a.find(id); x != nil {
 		a.rev++

@@ -241,7 +241,7 @@ type seen struct {
 // readLooks finds the looks that each type has.
 func (s *Entities) readLooks() {
 	s.looks = make([][]seen, len(s.data.Entities))
-	s.babies = make([]entity.Slot, len(s.data.Entities))
+	s.babies, s.locks = make([]entity.Slot, len(s.data.Entities)), make([]entity.Slot, len(s.data.Entities))
 	for i := range s.data.Entities {
 		info, kind := &s.data.Entities[i], registry.ID(i)
 		for _, l := range allLooks {
@@ -249,7 +249,7 @@ func (s *Entities) readLooks() {
 				s.looks[i] = append(s.looks[i], seen{l, slot})
 			}
 		}
-		s.babies[i] = entity.NoSlot
+		s.babies[i], s.locks[i] = entity.NoSlot, s.Types.Of(kind, "AgeableMob", "AGE_LOCKED")
 		for _, class := range info.Classes {
 			if slot := s.Types.Of(kind, class, "DATA_BABY_ID"); slot != entity.NoSlot {
 				s.babies[i] = slot

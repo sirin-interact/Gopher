@@ -41,11 +41,7 @@ func stroll(rank int8, pace float64) goal {
 			side = 15
 		}
 		to, ok := t.place(side, 7, nil)
-		if !ok {
-			return false
-		}
-		t.walk(to, pace, 1)
-		return t.walking()
+		return ok && t.leave(to, pace)
 	}, stay: walking, end: halts}
 }
 
@@ -119,15 +115,11 @@ func panics(rank int8, pace float64) goal {
 		}
 		if m.Fire > 0 {
 			if at, ok := t.water(5); ok {
-				t.walk(at, pace, 1)
-				return t.walking()
+				return t.leave(at, pace)
 			}
 		}
 		to, ok := t.place(5, 4, nil)
-		if ok {
-			t.walk(to, pace, 1)
-		}
-		return ok && t.walking()
+		return ok && t.leave(to, pace)
 	}, stay: walking, end: halts}
 }
 
@@ -347,9 +339,8 @@ func shuns(rank int8, class string, reach, slow, fast float64) goal {
 		if !ok || between(to, from) < between(t.b.Pos, from) {
 			return false
 		}
-		t.walk(to, slow, 1)
 		t.m.mind.feared = o.ID
-		return t.walking()
+		return t.leave(to, slow)
 	}, stay: walking, run: func(t *thought) {
 		t.m.mind.pace = slow
 		if o := t.w.room.ents.ByID(t.m.mind.feared); o != nil && between(o.Body.Pos, t.b.Pos) < 49 {

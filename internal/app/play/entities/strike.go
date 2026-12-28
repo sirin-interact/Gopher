@@ -121,6 +121,10 @@ func (s *Entities) Attack(p *Player, e *entity.Entity) bool {
 	if !alive(p.Entity) || !alive(e) || e == p.Entity || p.Dead() || p.Mode == Spectator || s.roomOf(e) != s.roomOf(p.Entity) || !s.Reaches(p, e) {
 		return false
 	}
+	switch e.Logic.(type) {
+	case thing, *Projectile:
+		return false
+	}
 	weapon, slot, force := p.Gear[MainHand], p.Held, p.force(s)
 	p.swung = 0
 	damage := float32(p.Value(s.known.attackDamage)) * (0.2 + force*force*0.8)

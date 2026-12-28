@@ -122,9 +122,11 @@ func (t *thought) choose(list []goal, running *uint32) {
 		for part, by := range held {
 			free = free && (g.uses>>part&1 == 0 || by < 0 || list[by].rank > g.rank)
 		}
-		if !free || !g.begin(t) {
+		if t.looked = false; !free || !g.begin(t) {
 			continue
 		}
+		// The way that the new goal has just found must outlive the end of the old ones.
+		way, at := t.m.mind.way, t.m.mind.at
 		for part, by := range held {
 			if g.uses>>part&1 == 0 {
 				continue
@@ -133,6 +135,9 @@ func (t *thought) choose(list []goal, running *uint32) {
 				stop(by)
 			}
 			held[part] = i
+		}
+		if t.looked {
+			t.m.mind.way, t.m.mind.at = way, at
 		}
 		*running |= 1 << i
 	}
@@ -329,8 +334,14 @@ func (t *thought) walk(to geom.Vec3, pace float64, reach int32) bool {
 	var found bool
 	goal := f.Ground(blockAt(geom.Vec3{X: to.X - corner.X, Y: to.Y, Z: to.Z - corner.Z}), deepest)
 	m.way, found = f.Find(m.way, who, from, goal, reach, float32(limit), int(limit*visitsPerBlock))
-	m.origin, m.slow, m.goal = b.Pos, 0, to
+	m.origin, m.slow, m.goal, t.looked = b.Pos, 0, to, true
 	return found
+}
+
+// leave is walk for a goal that begins with it. It returns whether there is a way at least part of the distance.
+func (t *thought) leave(to geom.Vec3, pace float64) bool {
+	t.walk(to, pace, 1)
+	return t.looked && t.walking()
 }
 
 // follow goes on with the way of a being.

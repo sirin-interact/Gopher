@@ -443,7 +443,7 @@ func addBeings(d *registry.Data) {
 		classes := append(strings.Fields(b.classes), "PathfinderMob", "Mob", "LivingEntity", "Entity")
 		mob := []registry.MetaField{field("Mob", "DATA_MOB_FLAGS_ID")}
 		if slices.Contains(classes, "AgeableMob") {
-			mob = append(mob, field("AgeableMob", "DATA_BABY_ID"))
+			mob = append(mob, field("AgeableMob", "DATA_BABY_ID"), field("AgeableMob", "AGE_LOCKED"))
 		}
 		t := registry.EntityType{
 			Key: key.MC(b.name), Class: classes[0], Classes: classes, Width: b.width, Height: b.height, Eye: b.eye, Category: 1, Summon: true, Peaceful: !b.monster,

@@ -424,8 +424,7 @@ func flickers(t *thought) {
 		t.hurt(drowning, waterDamage)
 	}
 	o := t.prey()
-	fast := t.m.find(s.known.speed) != nil && len(t.m.find(s.known.speed).mods) > 0
-	if fast != (o != nil) {
+	if t.m.modified(s.known.speed, hurriedKey) != (o != nil) {
 		t.plan(deed{do: hurries, other: m.target})
 	}
 	switch {
@@ -481,7 +480,8 @@ func (t *thought) jumpAway(to *geom.Vec3) {
 // landing finds the dry ground below a place where the being has room.
 func (s *Entities) landing(r *room, sp *entity.Space, size entity.Size, at geom.Vec3) (geom.Vec3, bool) {
 	d := s.data
-	for p := blockAt(at); p.Y > r.Dim.MinY; p.Y-- {
+	p := blockAt(at)
+	for p.Y = min(p.Y, r.Dim.MinY+r.Dim.Height()); p.Y > r.Dim.MinY; p.Y-- {
 		state, ok := r.Blocks.Get(p)
 		if !ok {
 			return at, false

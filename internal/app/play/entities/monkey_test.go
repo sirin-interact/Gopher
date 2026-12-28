@@ -207,7 +207,10 @@ func (b *lab) nonsense(r *rand.Rand, at Place, some *entity.Entity) {
 		}
 		l := b.Level(some)
 		before := b.rooms[l.Index].ents.Len()
-		for _, saved := range b.UnloadChunk(l, entity.ChunkAt(some.Body.Pos)) {
+		at := entity.ChunkAt(some.Body.Pos)
+		list := b.SaveChunk(l, at)
+		b.UnloadChunk(l, at)
+		for _, saved := range list {
 			again, err := b.Load(saved)
 			if err == nil {
 				err = b.Enter(again, l)

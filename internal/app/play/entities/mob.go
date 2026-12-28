@@ -111,6 +111,8 @@ type thought struct {
 	near  *Player // the closest one, nil for nobody
 	far   float64 // squared distance to near
 	asked bool    // whether near is known
+
+	looked bool // for a way, in the goal that begins
 }
 
 func (t *thought) plan(d deed) { t.m.deeds = append(t.m.deeds, d) }
@@ -132,7 +134,8 @@ func (s *Entities) carryOut(l *tick.Level, id entity.ID) {
 	if !ok {
 		return
 	}
-	for i := 0; i < len(m.deeds) && alive(e); i++ {
+	// Who was killed since it planned them does nothing any more.
+	for i := 0; i < len(m.deeds) && alive(e) && (!m.Dead() || m.DeadFor > 0); i++ {
 		d := m.deeds[i]
 		d.do(s, e, m, &d)
 	}
@@ -166,7 +169,7 @@ func (t *thought) live() {
 	if m.kind == nil {
 		return
 	}
-	if m.Growth == -1 {
+	if m.Growth == -1 && !w.s.locked(e) {
 		t.plan(deed{do: growsUp})
 	}
 	if b.Pos.Y < float64(w.room.Dim.MinY-voidDepth) {
@@ -476,7 +479,7 @@ func (m *Mob) settle(s *Entities, e *entity.Entity) {
 	}
 	if m.Growth > 0 {
 		m.Growth--
-	} else if m.Growth < -1 {
+	} else if m.Growth < -1 && !s.locked(e) {
 		m.Growth++
 	}
 }

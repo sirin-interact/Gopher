@@ -249,6 +249,7 @@ func (x spawning) Compute(t *tick.Tick, n int, k tick.RegionKey, chunks []geom.C
 			continue
 		}
 		d := dice(s.env.Seed ^ t.Number*0x9E3779B97F4A7C15 ^ uint64(uint32(p.X))<<32 ^ uint64(uint32(p.Z)) ^ uint64(k.Dim)<<60)
+		d = dice(d.next()) // otherwise the numbers of one tick are those of the last one, moved by a place
 		for group := range s.data.Categories {
 			if r.census.open>>group&1 == 0 || !s.allows(r, uint8(group), p) {
 				continue

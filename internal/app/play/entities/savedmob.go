@@ -174,23 +174,29 @@ func isPlayer(e *entity.Entity) bool {
 func (s *Entities) SaveChunk(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
 	var list []*nbt.Compound
 	for _, e := range l.Ents.InChunk(p) {
-		if isPlayer(e) || e.Vehicle != 0 {
-			continue
+		if hasEntry(l, e) {
+			list = append(list, s.Save(e))
 		}
-		list = append(list, s.Save(e))
 	}
 	return list
 }
 
-// UnloadChunk is SaveChunk for a chunk that leaves the memory: what it returns is no longer in the level.
-func (s *Entities) UnloadChunk(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
-	list := s.SaveChunk(l, p)
+// UnloadChunk takes everything that SaveChunk returns out of the level.
+func (s *Entities) UnloadChunk(l *tick.Level, p geom.ChunkPos) {
 	for _, e := range slices.Clone(l.Ents.InChunk(p)) {
-		if !isPlayer(e) && e.Vehicle == 0 {
+		if alive(e) && hasEntry(l, e) {
 			s.unload(e)
 		}
 	}
-	return list
+}
+
+// hasEntry reports whether an entity is saved on its own. Riders of players are, because players are not saved with chunks.
+func hasEntry(l *tick.Level, e *entity.Entity) bool {
+	if isPlayer(e) {
+		return false
+	}
+	v := l.Ents.ByID(e.Vehicle)
+	return v == nil || isPlayer(v)
 }
 
 func (s *Entities) unload(e *entity.Entity) {
