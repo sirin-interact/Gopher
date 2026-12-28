@@ -274,8 +274,6 @@ func tryDiscord(e *outsider) {
 func tryAccounts(e *outsider) {
 	e.alice, e.toAlice = e.enter("Alice")
 	e.bob, e.toBob = e.enter("Bob")
-	e.command("op Bob")
-	e.says("Made Bob a server operator")
 	e.bob.hears("/register")
 	at := e.bob.Position()
 	short, cancel := context.WithTimeout(e.Context(), 3*time.Second) // whoever does not log in has to leave after a while
@@ -285,19 +283,19 @@ func tryAccounts(e *outsider) {
 		e.Errorf("Bob walks %.2f blocks before he has logged in", d)
 	}
 	e.bob.must("chat", e.bob.Chat("let me in"))
-	e.bob.runs("minecraft:time set 1000")
+	e.bob.runs("minecraft:me waves")
 	e.alice.runs("register apple42 apple42")
 	e.alice.hears("Successfully registered")
 	e.bob.runs("register banana42 banana42")
-	e.bob.hears("Successfully registered")
+	e.bob.hears("Successful login")
 	e.bob.must("chat", e.bob.Chat("here I am"))
 	e.alice.hears("here I am")
-	if e.toAlice.has("player_chat", "let me in") || e.toAlice.has("system_chat", "let me in") || strings.Contains(e.output(), "commands.time.set") {
+	e.bob.runs("minecraft:me bows")
+	e.gets(e.toAlice, "player_chat", "bows")
+	if e.toAlice.has("player_chat", "let me in") || e.toAlice.has("system_chat", "let me in") || e.toAlice.has("player_chat", "waves") || e.toAlice.has("system_chat", "waves") {
 		e.Error("Bob could chat or use commands before he had logged in")
 	}
 	e.bob.walk(at.X+2, at.Z)
-	e.bob.runs("minecraft:time set 1000")
-	e.bob.hears("commands.time.set")
 	at = e.bob.Position()
 	e.bob.Close()
 	e.says("Bob left the game")
@@ -386,7 +384,7 @@ func tryVotes(e *outsider) {
 }
 
 func tryChannels(e *outsider) {
-	for _, permission := range []string{"channel.global", "channel.global.see", "channel.global.speak", "whisper", "whisper.reply"} {
+	for _, permission := range []string{"channel.global", "channel.global.see", "channel.global.speak", "whisper", "whisper.send", "whisper.receive", "whisper.reply"} {
 		e.command("lp group default permission set carbon." + permission + " true")
 		e.says("Set carbon." + permission + " to true for default")
 	}
