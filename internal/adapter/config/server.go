@@ -64,6 +64,7 @@ type Properties struct {
 	LevelType         key.Key
 	Seed              *int64 // nil for a random one
 	MaxWorldSize      int
+	NeighborUpdates   int // longest chain, negative for no limit
 	SyncChunkWrites   bool
 	RegionCompression string // deflate, lz4 or none
 }
@@ -104,6 +105,7 @@ func (s *settings) server(version string) Properties {
 		LoginsPerIP:          s.number("max-logins-per-ip", 64, -1, math.MaxInt32),
 		MaxPlayers:           s.number("max-players", 20, 0, math.MaxInt32),
 		MaxWorldSize:         s.number("max-world-size", maxWorldSize, 1, maxWorldSize),
+		NeighborUpdates:      s.number("max-chained-neighbor-updates", 1_000_000, math.MinInt32, math.MaxInt32),
 		MOTD:                 text.Plain(s.free("motd", "A Minecraft Server")),
 		CompressionThreshold: s.number("network-compression-threshold", 256, -1, math.MaxInt32),
 		OnlineMode:           s.flag("online-mode", true),

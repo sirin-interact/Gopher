@@ -11,6 +11,20 @@ func framed(level, thread, tag, text string) string {
 	return "\x02" + strings.Join([]string{level, thread, tag, text}, "\x1f") + "\x03\n"
 }
 
+// TestJournalAfterAKilledHost: the next host writes into the same journal.
+func TestJournalAfterAKilledHost(t *testing.T) {
+	var got []string
+	j := NewJournal(func(e Entry) { got = append(got, e.Thread+"|"+e.Tag+"|"+e.Text) })
+	for _, part := range []string{"\x02I\x1fServer thread\x1fShop\x1fcut o", "\x02I\x1fMain\x1f\x1fnew host\x03\n", "\x02W", "\x02I\x1fMain\x1f\x1fand another\x03\n"} {
+		if _, err := j.Write([]byte(part)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want := []string{"Server thread|Shop|cut o", "Main||new host", "||W", "Main||and another"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func TestJournal(t *testing.T) {
 	in := "Picked up _JAVA_OPTIONS: -Xmx1G\nOpenJDK 64-Bit Server VM warning: Sharing is off\r\n\n" +
 		framed("I", "Server thread", "LuckPerms", "Hello") +

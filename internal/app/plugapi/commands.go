@@ -179,14 +179,16 @@ func (c crossing) Suggest(p *session.Player, line string) (start int, list []out
 
 // ConsoleRun runs a line that was typed into the console.
 func (a *API) ConsoleRun(line string) {
-	a.run(console, line, a.game.Commands.ConsoleSource(false).Sender.Send)
+	a.run(console, line, a.game.Commands.Console().Send)
 }
 
 func (a *API) run(sender int32, line string, say func(text.Text)) {
 	switch known, err := a.opt.Host().Command(sender, line); {
 	case err != nil:
 		a.log.Warnf("The plugins did not run the command: %v", err)
-		say(text.Plain("The plugins did not run the command"))
+		if sender != console {
+			say(text.Plain("The plugins did not run the command"))
+		}
 	case !known:
 		a.unknown(sender, line, say)
 	}

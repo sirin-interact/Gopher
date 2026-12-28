@@ -72,11 +72,14 @@ func (j *Journal) next(b []byte) int {
 		mark, start = '\n', 0
 	}
 	end := bytes.IndexByte(b, mark)
-	if start == 0 {
-		if next := bytes.IndexByte(b, entryStart); next > 0 && (end < 0 || next < end) { // the plain line has no end of its own
+	// Neither a plain line nor an entry has an end of its own when the host was killed or prints an entry in between.
+	if next := bytes.IndexByte(b[1:], entryStart) + 1; next > 0 && (end < 0 || next < end) {
+		if start == 0 {
 			j.plain(b[:next])
-			return next
+		} else {
+			j.entry(b[1:next])
 		}
+		return next
 	}
 	switch {
 	case end >= 0:
@@ -90,16 +93,20 @@ func (j *Journal) next(b []byte) int {
 		j.plain(b[:end])
 		return end + 1
 	}
-	parts := strings.SplitN(string(b[1:end]), string(rune(entrySeparator)), entryParts)
-	if len(parts) < entryParts {
-		j.plain(b[1:end])
-	} else {
-		j.write(Entry{severityOf(parts[0]), parts[1], parts[2], parts[3]})
-	}
+	j.entry(b[1:end])
 	if end+1 < len(b) && b[end+1] == '\n' {
 		end++
 	}
 	return end + 1
+}
+
+func (j *Journal) entry(b []byte) {
+	parts := strings.SplitN(string(b), string(rune(entrySeparator)), entryParts)
+	if len(parts) < entryParts {
+		j.plain(b)
+	} else {
+		j.write(Entry{severityOf(parts[0]), parts[1], parts[2], parts[3]})
+	}
 }
 
 func severityOf(letter string) Severity {

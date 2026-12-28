@@ -47,7 +47,7 @@ func PlayerSource(p Player, l *tick.Level) *Source {
 
 // ConsoleSource makes the source of a line from the console. quiet keeps operators from reading along.
 func (c *Commands) ConsoleSource(quiet bool) *Source {
-	s := &Source{Sender: console{c}, Quiet: quiet}
+	s := &Source{Sender: c.Console(), Quiet: quiet}
 	if levels := c.env.Levels(); len(levels) > 0 {
 		s.Level = levels[0]
 		if c.env.Spawns != nil {
@@ -57,6 +57,9 @@ func (c *Commands) ConsoleSource(quiet bool) *Source {
 	}
 	return s
 }
+
+// Console returns who answers go to that nobody else reads. Any goroutine may send to it.
+func (c *Commands) Console() Sender { return console{c} }
 
 // console prints answers as plain text.
 type console struct{ cmds *Commands }
