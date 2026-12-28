@@ -13,35 +13,41 @@
 </p>
 
 <p align="center">
-  <a href="#try-the-cli">Quick start</a> ·
+  <a href="#try-the-server">Quick start</a> ·
   <a href="#build-and-test">Build &amp; test</a> ·
   <a href="https://github.com/sirin-interact/Gopher/commits/main/">Recent changes</a>
 </p>
 
 > [!IMPORTANT]
-> **Early development.** The CLI currently supports only `gopher version`.
-> It can't start a server or load plugins yet.
+> **Early development.** Do not use it for a world you care about yet.
+> The server runs Minecraft 26.4.1 with flat worlds. Plugins do not load yet.
 
-## Try the CLI
+Gopher keeps the world, players and network in Go and will run existing Bukkit, Spigot and Paper plugin jars in a separate Java process.
 
-Install [Go 1.26.1 or later](https://go.dev/dl/) and run the following command from the repository root.
+## Try the server
+
+You need [Go 1.26.1 or later](https://go.dev/dl/) and Java 25.
 
 ```sh
-go run ./cmd/gopher version
+go build ./cmd/gopher
+./gopher
 ```
 
-The CLI prints `gopher dev` and appends a short commit hash when available.
+1. The first start creates `eula.txt`. Read the [Minecraft EULA](https://aka.ms/MinecraftEULA) and set `eula=true` if you agree.
+2. Start it again. Gopher downloads the official server from Mojang once and prepares its game data on your machine.
+3. Join `localhost`. Without `white-list=false` in `server.properties`, only listed players may join.
+
+Gopher reads the configuration files of an existing Paper folder. Run `gopher --help` for all options.
 
 ## Build and test
 
 ```sh
-go build ./cmd/gopher
 go test ./...
 go vet ./...
+cd bridge && ./gradlew build
 ```
 
-The executable is named `gopher` (`gopher.exe` on Windows).
-The [CI workflow](.github/workflows/ci.yml) builds the CLI for Linux (amd64, arm64), Windows (amd64), and macOS (arm64).
+The [CI workflow](.github/workflows/ci.yml) tests on Linux and Windows and builds for Linux (amd64, arm64), Windows (amd64) and macOS (arm64).
 
 ---
 

@@ -74,6 +74,7 @@ func TestLoadSmallPack(t *testing.T) {
 		{Name: "creature", Cap: 10, Friendly: true, Persistent: true, Vanish: 128, Stay: 32}, {Name: "misc", Cap: -1, Friendly: true, Persistent: true, Vanish: 64, Stay: 32},
 	})
 	equal(t, "attributes", d.Attributes, []registry.Attribute{{Default: 20, Min: 1, Max: 1024, Synced: true}})
+	equal(t, "game rules", d.GameRules, []registry.GameRule{{Switch: true, Default: 1, Max: 1}, {Hidden: true, Default: 8, Min: 1, Max: 1000}})
 	equal(t, "immune", d.Entities[1].Immune, []registry.ID{1, 3})
 	equal(t, "fall damage", d.Blocks[2].FallDamage, float32(0.2))
 	equal(t, "heightmaps", s.Heightmaps, uint8(0b111111))
@@ -249,7 +250,7 @@ func TestDocumentsFillTheBundle(t *testing.T) {
 func TestDocumentsBecomeRegistries(t *testing.T) {
 	old := func(p tables) {
 		names := p["registry"]["name"].([]string)
-		p["registry"]["name"] = append(slices.Clone(names[:13]), "worldgen/carver", "worldgen/feature")
+		p["registry"]["name"] = append(slices.Clone(names[:13]), "worldgen/carver", "worldgen/feature", "game_rule")
 		p["registry"]["entries"].([][]string)[13], p["registry"]["entries"].([][]string)[14] = nil, nil
 	}
 	_, err := loadSmall(t, old, nil)
