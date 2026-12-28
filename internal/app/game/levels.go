@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -48,7 +49,7 @@ type levels struct {
 	written uint64
 	stored  map[storedKey][]byte // what the files hold
 	states  map[*world.Dimension]port.WorldState
-	dropped map[*world.Dimension]bool
+	dropped map[*world.Dimension]uint64 // by the last snapshot that may still know them
 	closed  bool
 }
 
@@ -205,8 +206,8 @@ func (s *levels) write(t *snapshot) error {
 	if s.closed || t.seq <= s.written {
 		return nil
 	}
-	t.data = slices.DeleteFunc(t.data, func(d savedData) bool { return s.dropped[d.dim] })
-	t.info.Dimensions = slices.DeleteFunc(slices.Clone(t.info.Dimensions), func(d *world.Dimension) bool { return s.dropped[d] })
+	t.data = slices.DeleteFunc(t.data, func(d savedData) bool { return s.isDropped(d.dim) })
+	t.info.Dimensions = slices.DeleteFunc(slices.Clone(t.info.Dimensions), func(d *world.Dimension) bool { return s.isDropped(d) })
 	errs := s.writeStates(t.states)
 	for _, d := range s.changed(t.data) {
 		at := storedKey{d.dim.Key, d.name}
@@ -221,7 +222,13 @@ func (s *levels) write(t *snapshot) error {
 		return err
 	}
 	s.written = t.seq
+	maps.DeleteFunc(s.dropped, func(_ *world.Dimension, last uint64) bool { return last <= t.seq })
 	return nil
+}
+
+func (s *levels) isDropped(d *world.Dimension) bool {
+	_, ok := s.dropped[d]
+	return ok
 }
 
 func (s *levels) writeStates(states map[*world.Dimension]port.WorldState) (errs []error) {
@@ -230,7 +237,7 @@ func (s *levels) writeStates(states map[*world.Dimension]port.WorldState) (errs 
 		return nil
 	}
 	for d, state := range states {
-		if s.dropped[d] || s.states[d] == state {
+		if s.isDropped(d) || s.states[d] == state {
 			continue
 		}
 		if err := store.PutWorld(d, state); err != nil {

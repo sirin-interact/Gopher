@@ -387,7 +387,9 @@ func TestWorldsComeAndGo(t *testing.T) {
 	for _, name := range []string{"minecraft:overworld", "minecraft:the_nether"} {
 		dimensions.Put(name, nbt.NewCompound())
 	}
-	settings := func(seed int64) *nbt.Compound { return nbt.NewCompound().Put("seed", seed).Put("dimensions", dimensions) }
+	settings := func(seed int64) *nbt.Compound {
+		return nbt.NewCompound().Put("seed", seed).Put("dimensions", dimensions)
+	}
 	folder := func(name key.Key) string { return filepath.Join(server, strings.ReplaceAll(string(name), ":", "_")) }
 	add := func(name key.Key, seed int64) *opened {
 		t.Helper()

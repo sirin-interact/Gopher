@@ -540,7 +540,9 @@ func TestLandOfAddedWorlds(t *testing.T) {
 	eachEdition(t, func(t *testing.T, e edition) {
 		few := []geom.ChunkPos{{X: 3, Z: -2}, {X: 4, Z: -2}}
 		root := t.TempDir()
-		folder := func(name key.Key) string { return filepath.Join(root, filepath.Base(filepath.FromSlash(strings.ReplaceAll(string(name), ":", "/")))) }
+		folder := func(name key.Key) string {
+			return filepath.Join(root, filepath.Base(filepath.FromSlash(strings.ReplaceAll(string(name), ":", "/"))))
+		}
 		settings, level := e.settings(t, filepath.Join(t.TempDir(), "world"))
 		seeded := func(seed int64) *nbt.Compound { return settings.Clone().Put("seed", seed) }
 		land := func(h *Helper, d *world.Dimension) (sums [][sha256.Size]byte) {

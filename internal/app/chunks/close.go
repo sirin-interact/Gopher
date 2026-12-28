@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -17,6 +18,9 @@ var ErrClosed = errors.New("the world is closed")
 func (s *Service) Add(ctx context.Context, d *world.Dimension) (*tick.Level, error) {
 	if s.info == nil {
 		return nil, errors.New("the level is not open yet")
+	}
+	if len(s.levels) > math.MaxInt16 {
+		return nil, errors.New("so many worlds have been opened that the server has to restart before the next one")
 	}
 	lv, err := s.addLevel(d)
 	if err != nil {

@@ -4,11 +4,13 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"runtime"
 	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/port/fake"
@@ -258,6 +260,84 @@ func TestGeneratorsThatTheSettingsName(t *testing.T) {
 		_, open, _ := r.Parts()
 		if open.Announce(); len(h.lines) != 1 || r.log.count("no plugin has the generator Plots:big") != 1 {
 			t.Errorf("new plugins were asked for %q", h.lines)
+		}
+	})
+}
+
+// TestWorldsLeaveNothingBehind makes and unloads the same worlds again and again, with chunks, bodies and tickets in them.
+func TestWorldsLeaveNothingBehind(t *testing.T) {
+	r, _ := startWithAtlas(t)
+	round := func() {
+		t.Helper()
+		l := r.create(arena(stoneFloor))
+		r.do(func() {
+			if _, err := r.chunks.Load(context.Background(), l, geom.ChunkPos{}, true); err != nil {
+				t.Fatal(err)
+			}
+			r.chunks.Ticket(l, geom.ChunkPos{X: 2}, 2, 1)
+			r.portals.known = map[int16][]geom.BlockPos{l.Index: {{}}}
+			if err := (realm{r.Game}).Unload(l, true); err != nil {
+				t.Fatal(err)
+			}
+		})
+		r.until("the end of the world", func() (gone bool) {
+			r.do(func() { gone = r.lands[l.Index] == nil })
+			return gone
+		})
+	}
+	heap := func() int64 {
+		r.do(func() {
+			if err := r.levels.write(r.levels.take()); err != nil {
+				t.Error(err)
+			}
+		})
+		var m runtime.MemStats
+		runtime.GC()
+		runtime.GC()
+		runtime.ReadMemStats(&m)
+		return int64(m.HeapAlloc)
+	}
+	for range 30 {
+		round()
+	}
+	const rounds = 100
+	before := heap()
+	for range rounds {
+		round()
+	}
+	if grown := (heap() - before) / rounds; grown > 1000 {
+		t.Errorf("every world leaves %d bytes behind", grown)
+	}
+	r.do(func() {
+		if len(r.levels.dropped)+len(r.levels.states)+len(r.portals.known) > 0 {
+			t.Errorf("%d dropped, %d states and %d portals are remembered", len(r.levels.dropped), len(r.levels.states), len(r.portals.known))
+		}
+	})
+}
+
+// TestBlocksOfAWorldThatIsGone asks for a world that somebody still remembers, as open windows do.
+func TestBlocksOfAWorldThatIsGone(t *testing.T) {
+	r, _ := startWithAtlas(t)
+	l := r.create(arena(stoneFloor))
+	r.do(func() {
+		if err := (realm{r.Game}).Unload(l, true); err != nil {
+			t.Fatal(err)
+		}
+	})
+	r.until("the end of the world", func() (gone bool) {
+		r.do(func() { gone = r.lands[l.Index] == nil })
+		return gone
+	})
+	r.do(func() {
+		at := geom.BlockPos{Y: 5}
+		if n := r.blocks.EnchantingPower(l, at); n != 0 {
+			t.Errorf("%d shelves", n)
+		}
+		r.blocks.AnvilUsed(l, at)
+		r.blocks.Closed(l, at)
+		r.blocks.Occupy(blocks.Place{Level: l, Pos: at}, false)
+		if r.blocks.Set(l, at, 1, true) || r.blocks.EntityData(l, at) != nil || len(r.blocks.Inventories(l, at, true)) > 0 {
+			t.Error("there are still blocks")
 		}
 	})
 }

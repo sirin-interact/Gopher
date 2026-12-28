@@ -36,7 +36,7 @@ final class Terrain {
     private static final long FEWEST = 1024;
     /** What is left for worlds besides the game itself and the work under way. */
     private static final long ROOM = Runtime.getRuntime().maxMemory() - GAME - Integer.getInteger("max.bg.threads", 1) * THREAD;
-    private static final int WORLDS = (int) Math.clamp(ROOM / (WORLD + FEWEST * CHUNK), 1, 8);
+    private static final int WORLDS = Math.clamp(ROOM / (WORLD + FEWEST * CHUNK), 1, 8);
     /** So long a world stays without work while there are others, or while others wait for its place. */
     private static final long REST = TimeUnit.SECONDS.toNanos(60);
     private static final long SHORT_REST = TimeUnit.SECONDS.toNanos(2);

@@ -182,6 +182,7 @@ type Blocks struct {
 	known  known
 	sounds sounds
 	levels []*level // by level index
+	gone   *level   // stands in for those that were removed
 	rand   *rand.Rand
 	shapes *entity.Shapes
 
@@ -242,10 +243,20 @@ func (b *Blocks) AddLevel(l *tick.Level, w *world.World) {
 	b.levels[l.Index] = lvl
 }
 
-// RemoveLevel forgets a level whose chunks are gone.
-func (b *Blocks) RemoveLevel(l *tick.Level) { b.levels[l.Index] = nil }
+// RemoveLevel forgets a level whose chunks are gone. Who still asks for its blocks, such as an open window, finds none.
+func (b *Blocks) RemoveLevel(l *tick.Level) {
+	if b.gone == nil {
+		b.gone = b.levels[l.Index]
+	}
+	b.levels[l.Index] = nil
+}
 
-func (b *Blocks) of(l *tick.Level) *level { return b.levels[l.Index] }
+func (b *Blocks) of(l *tick.Level) *level {
+	if lvl := b.levels[l.Index]; lvl != nil {
+		return lvl
+	}
+	return b.gone
+}
 
 // Engine runs the systems of the package.
 type Engine interface {

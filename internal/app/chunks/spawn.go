@@ -17,6 +17,9 @@ const (
 	searchRadius = 5 // chunks around the origin that may have the spawn of a new world
 
 	progressEvery = time.Second
+
+	belowCeiling = 64 // where the game looks for a spawn in dimensions like the Nether
+	bodyRoom     = 2  // free blocks that somebody needs there
 )
 
 // Seeker is implemented by generators that know around which chunk the spawn of a new world has to be.
@@ -116,7 +119,7 @@ func (s *Service) chooseSpawn(ctx context.Context, lv *level, at geom.BlockPos) 
 	if seeks {
 		at = geom.BlockPos{X: origin.X<<4 + 8, Z: origin.Z<<4 + 8}
 	}
-	at.Y = c.Height(world.MotionBlocking, at.X, at.Z)
+	at.Y = s.topOf(c, at.X, at.Z)
 	for p := range spiral(origin, searchRadius) {
 		if !seeks {
 			break
@@ -150,6 +153,17 @@ func spiral(from geom.ChunkPos, radius int32) iter.Seq[geom.ChunkPos] {
 	}
 }
 
+// topOf is where somebody comes down, or the height below the ceiling of a dimension.
+func (s *Service) topOf(c *world.Column, x, z int32) int32 {
+	top := c.Height(world.MotionBlocking, x, z)
+	if types := s.opt.Data.Reg["minecraft:dimension_type"]; types != nil && c.Dim.Type >= 0 && int(c.Dim.Type) < len(types.Values) {
+		if covered, _ := types.Values[c.Dim.Type].Bool("has_ceiling"); covered {
+			return min(top, belowCeiling)
+		}
+	}
+	return top
+}
+
 // dryPlace returns the first place in a chunk where somebody can stand under the sky without getting wet.
 func (s *Service) dryPlace(c *world.Column) (geom.BlockPos, bool) {
 	d := s.opt.Data
@@ -159,13 +173,21 @@ func (s *Service) dryPlace(c *world.Column) (geom.BlockPos, bool) {
 			if top == c.Dim.MinY || surface <= top && surface > c.Height(world.OceanFloor, x, z) {
 				continue
 			}
-			for y := top; y >= c.Dim.MinY; y-- {
-				state := &d.States[c.Get(x, y, z)]
+			from, room := s.topOf(c, x, z), 0
+			if from == top {
+				room = bodyRoom // the sky
+			}
+			for y := from; y >= c.Dim.MinY; y-- {
+				id := c.Get(x, y, z)
+				state := &d.States[id]
 				if d.Fluids[state.Fluid].Amount > 0 {
 					break
 				}
-				if state.Sturdy>>(3*uint(geom.Up))&1 != 0 {
+				if state.Sturdy>>(3*uint(geom.Up))&1 != 0 && room >= bodyRoom {
 					return geom.BlockPos{X: x, Y: y + 1, Z: z}, true
+				}
+				if room++; id != 0 && from != top {
+					room = 0
 				}
 			}
 		}

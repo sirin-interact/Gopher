@@ -843,3 +843,84 @@ func watchMemory(pid int, over <-chan struct{}) <-chan [2]int {
 	}()
 	return result
 }
+
+// TestLandOfGuests has Multiverse make worlds with Minecraft's own land beside the level, throw them away and make them again.
+func TestLandOfGuests(t *testing.T) {
+	jar := filepath.Join(os.Getenv("GOPHER_PLUGINS"), "multiverse-core.jar")
+	if _, err := os.Stat(jar); err != nil || hostProgram() == "" {
+		t.Skip("there is no Multiverse or no plugin host")
+	}
+	for _, version := range []string{provision.Versions()[0], newest()} {
+		t.Run(version, func(t *testing.T) { testLandOfGuests(t, endToEnd(t, version), jar) })
+	}
+}
+
+func testLandOfGuests(t *testing.T, k *kit, jar string) {
+	run := *k
+	k = &run
+	k.args = hostOptions
+	dir := k.landFolder(t, "simulation-distance=3\n", jar)
+	r := k.startLand(t, dir)
+	alice := r.join(client.Options{Name: "Alice", View: 3})
+	r.command("op Alice")
+	r.says("Made Alice a server operator")
+	visit := func(world string) (ground geom.BlockPos, kind string) {
+		t.Helper()
+		alice.runs("mv tp " + world)
+		alice.until(world, func() bool { return alice.World() == "minecraft:"+world })
+		ctx, cancel := context.WithTimeout(t.Context(), landLimit)
+		defer cancel()
+		alice.must("arrive in "+world, alice.Settle(ctx))
+		ground = beneath(alice.feet())
+		s, ok := alice.Block(ground)
+		if !ok || len(k.data.Shapes[k.data.States[s].Collision]) == 0 {
+			t.Errorf("in %s Alice stands at %v on %s", world, ground, k.data.BlockOf(s).Key)
+		}
+		return ground, string(k.data.BlockOf(s).Key)
+	}
+	home := func() {
+		t.Helper()
+		alice.runs("mv tp world")
+		alice.until("the level", func() bool { return alice.World() == string(overworld) })
+	}
+	create := func(world, kind string) {
+		t.Helper()
+		r.command("mv create " + world + " " + kind + " -s 77")
+		r.expect(regexp.MustCompile(`World '`+world+`' created!`), landLimit)
+	}
+	places := map[string]geom.BlockPos{}
+	for world, kind := range map[string]string{"hills": "normal", "fire": "nether", "islands": "the_end"} {
+		create(world, kind)
+		at, on := visit(world)
+		t.Logf("%s begins at %v on %s", world, at, on)
+		places[world] = at
+	}
+	home()
+	for world := range places {
+		r.command("mv unload " + world)
+		r.says("World '" + world + "' unloaded!")
+		r.command("mv load " + world)
+		r.expect(regexp.MustCompile(`World '`+world+`' loaded!`), landLimit)
+	}
+	if at, _ := visit("hills"); at != places["hills"] {
+		t.Errorf("the hills begin at %v after they were loaded again, not at %v", at, places["hills"])
+	}
+	home()
+	r.command("mv delete hills")
+	r.command(regexp.MustCompile(`mv confirm \d+`).FindString(r.expect(regexp.MustCompile(`Run /mv confirm \d+ to continue`), patience)))
+	r.says("World 'hills' deleted!")
+	create("hills", "normal")
+	if at, _ := visit("hills"); at != places["hills"] {
+		t.Errorf("the new hills begin at %v, not at %v", at, places["hills"])
+	}
+	home()
+	r.stop()
+	for line := range strings.Lines(r.output()) {
+		if strings.Contains(line, " ERROR]") || strings.Contains(line, "cannot make land") || strings.Contains(line, "is in the air") {
+			t.Errorf("the server said %s", line)
+		}
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, helperDir, "worlds", "*", "place")); len(left) != len(places) {
+		t.Errorf("begun chunks are kept for %v", left)
+	}
+}

@@ -144,11 +144,12 @@ func (r realm) Unload(l *tick.Level, save bool) error {
 	}
 	place.closed, place.gone = true, r.now+restBefore
 	r.levels.unlist(l.Dim)
+	newest := r.levels.seq
 	if err := r.aside(func() (err error) {
 		if last != nil {
 			err = r.levels.write(last)
 		}
-		return errors.Join(err, r.levels.drop(store, l.Dim))
+		return errors.Join(err, r.levels.drop(store, l.Dim, newest))
 	}); err != nil {
 		r.log.Errorf("%s is closed, but its settings may not be saved: %v", place.name, err)
 	}
@@ -199,6 +200,7 @@ func (g *Game) clearWorlds(t *tick.Tick) {
 		if g.lands[i] = nil; place.level == nil {
 			continue
 		}
+		delete(g.portals.known, place.level.Index)
 		g.opt.Engine.RemoveLevel(place.level)
 		g.publisher.RemoveLevel(place.level)
 		g.blocks.RemoveLevel(place.level)
@@ -221,14 +223,15 @@ func (s *levels) unlist(d *world.Dimension) {
 	delete(s.info.WorldIDs, d.Key)
 }
 
-// drop gives the files of a world free. No snapshot writes to them from then on.
-func (s *levels) drop(store port.WorldStore, d *world.Dimension) error {
+// drop gives the files of a world free. No snapshot writes to them from then on, of which last is the newest.
+func (s *levels) drop(store port.WorldStore, d *world.Dimension, last uint64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.dropped == nil {
-		s.dropped = map[*world.Dimension]bool{}
+		s.dropped = map[*world.Dimension]uint64{}
 	}
-	s.dropped[d] = true
+	s.dropped[d] = last
+	delete(s.states, d)
 	maps.DeleteFunc(s.stored, func(k storedKey, _ []byte) bool { return k.dim == d.Key })
 	return store.DropWorld(d)
 }
