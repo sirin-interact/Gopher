@@ -50,6 +50,8 @@ import net.kyori.adventure.key.Key;
 import net.kyori.adventure.sound.SoundStop;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.HoverEvent;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.title.Title;
 import net.kyori.adventure.title.TitlePart;
 import net.kyori.adventure.translation.Translator;
@@ -552,7 +554,28 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public void sendMessage(Component message, ChatType.Bound type) {
-        send(Component.translatable("chat.type.text", type.name(), message), false);
+        send(inWords(message, type), false);
+    }
+
+    /** What the client would make of a message of this type. */
+    private static Component inWords(Component message, ChatType.Bound type) {
+        Component target = type.target() == null ? Component.empty() : type.target();
+        return switch (type.type().key().asString()) {
+            case "paper:raw" -> message;
+            case "minecraft:say_command" -> Component.translatable("chat.type.announcement", type.name(), message);
+            case "minecraft:emote_command" -> Component.translatable("chat.type.emote", type.name(), message);
+            case "minecraft:msg_command_incoming" -> whispered("commands.message.display.incoming", type.name(), message);
+            case "minecraft:msg_command_outgoing" -> whispered("commands.message.display.outgoing", target, message);
+            case "minecraft:team_msg_command_incoming" ->
+                    Component.translatable("chat.type.team.text", target, type.name(), message);
+            case "minecraft:team_msg_command_outgoing" ->
+                    Component.translatable("chat.type.team.sent", target, type.name(), message);
+            default -> Component.translatable("chat.type.text", type.name(), message);
+        };
+    }
+
+    private static Component whispered(String form, Component who, Component message) {
+        return Component.translatable(form, who, message).color(NamedTextColor.GRAY).decorate(TextDecoration.ITALIC);
     }
 
     @Override

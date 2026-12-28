@@ -27,6 +27,9 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.locks.LockSupport;
 import net.kyori.adventure.bossbar.BossBar;
+import net.kyori.adventure.chat.ChatType;
+import net.kyori.adventure.chat.SignedMessage;
+import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.md_5.bungee.api.chat.TextComponent;
@@ -307,6 +310,17 @@ final class PlayerChecks {
         holds(heard(since, "Alice looks like Carol"), "another name");
         same(alice.getUniqueId(), alice.getPlayerProfile().getId());
         same("Alice", alice.getName());
+    }
+
+    public static void messagesHaveTheFormOfTheirType() {
+        Player alice = player("Alice");
+        SignedMessage message = SignedMessage.system("hidden", Component.text("shown"));
+        int since = core.sent().size();
+        alice.sendMessage(message, ChatType.chatType(Key.key("paper:raw")).bind(Component.text("Bob")));
+        alice.sendMessage(Component.text("plain"), ChatType.CHAT.bind(Component.text("Bob")));
+        List<String> lines = core.sent().stream().skip(since).toList();
+        same("Alice <- shown", lines.get(0).replace("\u00a7f", ""));
+        holds(lines.get(1).contains("plain") && !lines.get(1).equals("Alice <- plain"), lines.get(1));
     }
 
     /** Plugins look these up by their names, because the API does not have them. */
