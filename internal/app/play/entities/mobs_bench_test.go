@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -122,8 +123,11 @@ func herd(t testing.TB, workers, ticks, warmup int, prepare func(*lab)) (took []
 	b, slots := newPlain(t)
 	pool := work.NewPool(workers)
 	defer pool.Close()
+	// The clock of the engine jumps to the next tick as soon as one is done, so that nobody waits.
+	var skipped atomic.Int64
+	now := func() time.Duration { return clock.Now() + time.Duration(skipped.Load()) }
 	e := tick.New(tick.Options{
-		Clock: tick.Clock{Now: clock.Now, Pause: func() { spin.Pause(1) }}, Pool: pool, Plugins: &fake.Plugins{}, Slots: slots, Online: func() int { return 1 }, Log: testLog{t},
+		Clock: tick.Clock{Now: now, Pause: func() { spin.Pause(1) }}, Pool: pool, Plugins: &fake.Plugins{}, Slots: slots, Online: func() int { return 1 }, Log: testLog{t},
 	})
 	e.AddLevel(b.level)
 	b.Install(e, workers)
@@ -132,9 +136,9 @@ func herd(t testing.TB, workers, ticks, warmup int, prepare func(*lab)) (took []
 	e.AddInput(system{"start", func(*tick.Tick) { start = clock.Now() }})
 	n := 0
 	e.AddEnd(system{"stop", func(tk *tick.Tick) {
-		if n++; n > warmup {
-			took = append(took, clock.Now()-start)
-		}
+		took = append(took, clock.Now()-start)
+		skipped.Add(int64(max(tick.Period-took[n], 0)))
+		n++
 		for _, p := range b.Players() {
 			b.SetHealth(p.Entity, 20)
 		}
@@ -146,7 +150,7 @@ func herd(t testing.TB, workers, ticks, warmup int, prepare func(*lab)) (took []
 	if err := e.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	return took, b.level.Ents.(*entity.Index).Len()
+	return took[warmup:], b.level.Ents.(*entity.Index).Len()
 }
 
 func BenchmarkCrowd(b *testing.B) {
@@ -173,6 +177,7 @@ func TestHerdBudget(t *testing.T) {
 	const runs, budget, slowest = 5, 8 * time.Millisecond, 16 * time.Millisecond
 	for name, prepare := range map[string]func(*lab){
 		"spread out": func(l *lab) { l.populate(herdSize, 100) },
+		"at night":   func(l *lab) { l.populate(herdSize, 100); l.nightfall() },
 		"in a crowd": func(l *lab) { l.pack(herdSize / 4) },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -195,6 +200,17 @@ func TestHerdBudget(t *testing.T) {
 			}
 		})
 	}
+}
+
+// nightfall lets monsters and animals appear by themselves.
+func (b *lab) nightfall() {
+	h, err := b.readHabitat([]byte(oldBiome))
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	b.habitats = []habitat{h}
+	b.env.Sky = &testSky{darkness: night}
+	b.light(64)
 }
 
 // pack puts zombies, half as many cows and one player into a few chunks.
