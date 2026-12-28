@@ -1,6 +1,8 @@
 package entities
 
 import (
+	"cmp"
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -499,7 +501,7 @@ func TestStandsThatRestCostNothing(t *testing.T) {
 	w.enter(b.Entities, b.rooms[0])
 	equal(t, "intents", len(e.Logic.(actor).act(w, e, nil)), 0)
 	b.blocks.Put(0, 63, 1, "air")
-	b.pass(3)
+	b.pass(restingGap + 2)
 	if e.Body.Pos.Y >= 64 {
 		t.Error("it hovers over a hole")
 	}
@@ -660,35 +662,42 @@ func TestLeadsComeBackWithTheWorld(t *testing.T) {
 
 var _ Ground = (*testGround)(nil)
 
-func BenchmarkStandsAndFrames(bench *testing.B) {
-	b := newLab(bench, nil)
-	b.blocks.Fill(-64, 63, -64, 64, 63, 64, "stone")
-	for i := range 5000 {
-		x, z := int32(i%100)-50, int32(i/100)-25
-		c := nbt.NewCompound().Put("id", "minecraft:armor_stand").Put("Pos", doubles(geom.Vec3{X: float64(x) + 0.5, Y: 64, Z: float64(z) + 0.5}))
-		if i%2 == 0 {
-			c.Put("id", "minecraft:item_frame").Put("Facing", int8(1)).Put("block_pos", []int32{x, 64, z})
-		}
-		e, err := b.Load(c)
-		if err != nil {
-			bench.Fatal(err)
-		}
-		if err := b.Enter(e, b.level); err != nil {
-			bench.Fatal(err)
-		}
-	}
-	b.pass(20)
-	m := motion{b.Entities}
-	var intents []tick.Intent
-	for bench.Loop() {
-		intents = intents[:0]
-		for _, k := range m.Regions(&tick.Tick{}, nil) {
-			var chunks []geom.ChunkPos
-			for j := range int32(16) {
-				chunks = append(chunks, geom.ChunkPos{X: k.X<<2 + j&3, Z: k.Z<<2 + j>>2})
+// BenchmarkStanding compares 5,000 armor stands and frames with as many beings that do nothing at all.
+func BenchmarkStanding(bench *testing.B) {
+	for name, kinds := range map[string][2]string{"stands and frames": {"armor_stand", "item_frame"}, "others": {"horse", "horse"}} {
+		bench.Run(name, func(bench *testing.B) {
+			b := newLab(bench, nil)
+			b.blocks.Fill(-64, 63, -64, 64, 63, 64, "stone")
+			for i := range 5000 {
+				x, z := int32(i%100)-50, int32(i/100)-25
+				c := nbt.NewCompound().Put("id", "minecraft:"+kinds[i%2]).Put("Pos", doubles(geom.Vec3{X: float64(x) + 0.5, Y: 64, Z: float64(z) + 0.5})).
+					Put("Facing", int8(1)).Put("block_pos", []int32{x, 64, z})
+				e, err := b.Load(c)
+				if err != nil {
+					bench.Fatal(err)
+				}
+				if err := b.Enter(e, b.level); err != nil {
+					bench.Fatal(err)
+				}
 			}
-			intents = m.Compute(&tick.Tick{}, 0, k, chunks, intents)
-		}
+			b.pass(20)
+			m := motion{b.Entities}
+			tk := &tick.Tick{}
+			var intents []tick.Intent
+			for bench.Loop() {
+				regions := m.Regions(tk, nil)
+				slices.SortFunc(regions, func(a, b tick.RegionKey) int { return cmp.Or(cmp.Compare(a.Z, b.Z), cmp.Compare(a.X, b.X)) })
+				for _, k := range slices.Compact(regions) {
+					var chunks []geom.ChunkPos
+					for j := range int32(16) {
+						chunks = append(chunks, geom.ChunkPos{X: k.X<<2 + j&3, Z: k.Z<<2 + j>>2})
+					}
+					intents = m.Compute(tk, 0, k, chunks, intents[:0])
+				}
+			}
+			if len(intents) > 0 {
+				bench.Errorf("%d intents of what only stands there", len(intents))
+			}
+		})
 	}
-	bench.ReportMetric(float64(len(intents)), "intents")
 }

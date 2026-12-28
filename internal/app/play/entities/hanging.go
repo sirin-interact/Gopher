@@ -236,7 +236,7 @@ func (s *Entities) holds(r *room, space *entity.Space, e *entity.Entity, h *Hang
 		}
 	}
 	free := true
-	r.ents.InBox(box, func(o *entity.Entity) bool {
+	r.ents.Around(box, func(o *entity.Entity) bool {
 		x, ok := o.Logic.(*Hanging)
 		if !ok || o == e || x.Side != h.Side && (h.frame || o.Type != e.Type) {
 			return true

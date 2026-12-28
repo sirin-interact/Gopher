@@ -25,6 +25,7 @@ type Stand struct {
 	grip   geom.Vec3
 	rest   rest
 	at     geom.Vec3 // where it rests
+	nap    int32     // ticks until it looks at the blocks again
 	floats bool      // while it rests
 	fixed  bool      // plugins want that nothing moves it
 	idle   bool      // or that nothing at all happens to it
@@ -228,9 +229,10 @@ func (x *Stand) rests(w *worker, e *entity.Entity) bool {
 	if !r.now || x.Fire > 0 || e.Body.Vel != r.speed || e.Body.Pos != x.at || x.floats != x.weightless(w.s, e) {
 		return false
 	}
-	if x.floats {
+	if x.nap--; x.floats || x.nap > 0 {
 		return true
 	}
+	x.nap = restingGap
 	base, _ := w.room.Blocks.Get(x.ground.Support)
 	here, _ := w.room.Blocks.Get(blockAt(e.Body.Pos))
 	return base == r.base && here == r.here
