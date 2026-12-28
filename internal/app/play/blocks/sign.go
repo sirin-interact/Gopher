@@ -1,6 +1,8 @@
 package blocks
 
 import (
+	"strings"
+
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -164,6 +166,24 @@ func useSignWith(l *level, p pos, s state, c *Click) result {
 	return done
 }
 
+// plainLine leaves out what nobody can type: control characters, and the codes that would colour the text.
+func plainLine(line string) string {
+	var kept strings.Builder
+	code := false
+	for _, r := range line {
+		switch {
+		case code && strings.ContainsRune("0123456789abcdefklmnorxABCDEFKLMNORX", r):
+			code = false
+		case r == '§':
+			code = true
+		case r >= ' ' && r != 0x7F:
+			code = false
+			kept.WriteRune(r)
+		}
+	}
+	return kept.String()
+}
+
 const longestLine = 384
 
 // Write puts the text of a player on a sign.
@@ -179,7 +199,7 @@ func (b *Blocks) Write(p Player, m *in.SignText) {
 		if len(line) > longestLine {
 			return
 		}
-		lines[i].Value = line
+		lines[i].Value = plainLine(line)
 	}
 	s := l.get(m.Pos)
 	if !b.env.Listener.Writing(p, l.place(m.Pos, s), m.Front, &lines) || l.signAt(m.Pos) != d {
