@@ -114,7 +114,7 @@ func (p *Player) SetMode(mode uint8) {
 }
 
 const (
-	inboxSize = 2048
+	inboxSize = 8192 // enough for a minute in which a plugin holds up the ticks
 	creative  = 1
 	spectator = 3
 )

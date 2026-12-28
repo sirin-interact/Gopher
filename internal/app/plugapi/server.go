@@ -25,8 +25,8 @@ func (o ops) ServerOnline() ([]PlayerInfo, error) {
 
 const patience = 30 * time.Second // for the disk
 
-// aside runs f on another goroutine and waits for it, while plugin threads are still served.
-func aside[T any](a *API, f func(context.Context) (T, error)) (v T, err error) {
+// aside runs f on another goroutine and waits for it, while plugin threads are still served. The log says what it is when it takes long.
+func aside[T any](a *API, what string, f func(context.Context) (T, error)) (v T, err error) {
 	type outcome struct {
 		v   T
 		err error
@@ -44,7 +44,7 @@ func aside[T any](a *API, f func(context.Context) (T, error)) (v T, err error) {
 		v, err := f(ctx)
 		result <- outcome{v, err}
 	}()
-	if err := a.opt.Loop.Wait(ctx, done); err != nil {
+	if err := a.opt.Loop.WaitFor(ctx, done, func() string { return what }); err != nil {
 		return v, err
 	}
 	r := <-result
@@ -76,7 +76,7 @@ func (o ops) ServerOffline(id [16]byte) (any, error) {
 	if c, ok := o.api.savedPlayer(id); ok {
 		return c, nil
 	}
-	return aside(o.api, func(ctx context.Context) (any, error) { return o.api.offline(ctx, id) })
+	return aside(o.api, "the data of a player who is away", func(ctx context.Context) (any, error) { return o.api.offline(ctx, id) })
 }
 
 func (o ops) ServerOfflineByName(name string) (*Profile, error) {
@@ -91,7 +91,9 @@ func (o ops) ServerOfflineByName(name string) (*Profile, error) {
 	return nil, nil
 }
 
-func (o ops) ServerKnown() ([]Profile, error) { return aside(o.api, o.api.everybody) }
+func (o ops) ServerKnown() ([]Profile, error) {
+	return aside(o.api, "the list of all players", o.api.everybody)
+}
 
 // everybody lists who has a player file. It may block.
 func (a *API) everybody(ctx context.Context) ([]Profile, error) {

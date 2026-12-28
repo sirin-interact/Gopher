@@ -174,7 +174,7 @@ func (a *API) generated(l *tick.Level, at geom.ChunkPos) (any, error) {
 	if checkChunk(at) != nil {
 		return truth(false), nil
 	}
-	found, err := aside(a, func(ctx context.Context) (bool, error) {
+	found, err := aside(a, "a look at the saved chunks", func(ctx context.Context) (bool, error) {
 		c, err := a.game.Chunks.Peek(ctx, l, at, false)
 		if err != nil {
 			return false, nil

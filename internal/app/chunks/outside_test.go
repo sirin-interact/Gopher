@@ -251,3 +251,38 @@ func TestSettlingKeepsToItsTime(t *testing.T) {
 	}
 	clear(f.levels[0].chunks)
 }
+
+// TestNobodyWaitsForEveryLateChunk is about loops over chunks while nobody makes any.
+func TestNobodyWaitsForEveryLateChunk(t *testing.T) {
+	gate := make(chan struct{})
+	_, prepare := withRemote(4, func() { <-gate })
+	f := bare(t, prepare)
+	l := f.level(0)
+	load := func(p geom.ChunkPos) (time.Duration, error) {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		start := time.Now()
+		_, err := f.Load(ctx, l, p, true)
+		return time.Since(start), err
+	}
+	if _, err := load(at(0, 0)); !errors.Is(err, ErrLate) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("got %v", err)
+	}
+	if f.log.count("waited for chunk 0 0 of minecraft:overworld") != 1 || f.log.count("goes on without chunk 0 0") != 1 {
+		t.Errorf("log: %q", f.log.lines)
+	}
+	if took, err := load(at(1, 0)); !errors.Is(err, ErrLate) || took > 3*time.Second {
+		t.Errorf("the second chunk: %v after %v", err, took)
+	}
+	must(t, f.disk.Save(t.Context(), []*world.Image{imageOf(t, f, at(20, 0))}))
+	if _, err := load(at(20, 0)); err != nil {
+		t.Errorf("a saved chunk: %v", err)
+	}
+	close(gate)
+	if _, err := load(at(2, 0)); err != nil {
+		t.Error(err)
+	}
+	if f.overdue != [2]bool{} {
+		t.Errorf("still late: %v", f.overdue)
+	}
+}

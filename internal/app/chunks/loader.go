@@ -35,6 +35,8 @@ var (
 	ErrAbsent = errors.New("the chunk does not exist")
 	// ErrStorage means that chunks cannot be written at the moment, so no new ones are made.
 	ErrStorage = errors.New("the world cannot be saved at the moment")
+	// ErrLate means that somebody has waited for a chunk for as long as he may. It is still on its way.
+	ErrLate = fmt.Errorf("the chunk takes too long: %w", context.DeadlineExceeded)
 
 	errAborted = errors.New("the job was aborted")
 )
@@ -236,6 +238,13 @@ func (l *loader) hurry(r *request) <-chan struct{} {
 		}
 	}
 	return r.done
+}
+
+// abroad reports whether a request waits for another process. Without a request somebody waits for the disk.
+func (l *loader) abroad(r *request) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return r != nil && r.home != &l.queue
 }
 
 func (l *loader) pause(on bool) {

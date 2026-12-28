@@ -656,7 +656,7 @@ func TestSlowLandBehindPortals(t *testing.T) {
 		open := sync.OnceFunc(func() { close(gate) })
 		t.Cleanup(open)
 		r.disk.chunks.mu.Lock()
-		r.disk.chunks.delay = func(name key.Key) {
+		r.disk.chunks.delay = func(name key.Key, _ geom.ChunkPos) {
 			if name != overworld {
 				<-gate
 			}

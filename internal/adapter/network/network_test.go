@@ -527,6 +527,36 @@ func TestProxyTurnsThrottleOff(t *testing.T) {
 
 type forwarder struct{ login.Forwarder }
 
+// TestBrokenTunnel: when the plugins that look at packets do not answer, players are told, and the server stays in their list.
+func TestBrokenTunnel(t *testing.T) {
+	o := options(t, false)
+	o.Tunnel = func(context.Context, *net.TCPConn, netip.AddrPort) (Tunnel, error) {
+		return nil, errors.New("no answer")
+	}
+	n, d := newNetwork(t, o), newDoor()
+	start(t, n, d)
+	c, err := dial(n.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.conn.Close()
+	c.handshake(2)
+	c.send(0, func(w *wire.Writer) { w.String("Steve"); w.UUID([16]byte{}) })
+	if got := c.want(t, 0).String(1000); !strings.Contains(got, "multiplayer.disconnect.slow_login") {
+		t.Errorf("refused with %s", got)
+	}
+	c.wantEnd(t)
+	if c, err = dial(n.Addr().String()); err != nil {
+		t.Fatal(err)
+	}
+	defer c.conn.Close()
+	c.handshake(1)
+	c.send(0, nil)
+	if !strings.Contains(c.want(t, 0).String(1000), "26.3") {
+		t.Error("no status")
+	}
+}
+
 // TestRefusedWithoutPlugins: an address with too many logins does not keep the plugins busy.
 func TestRefusedWithoutPlugins(t *testing.T) {
 	o := options(t, false)

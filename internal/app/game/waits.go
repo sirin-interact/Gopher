@@ -1,0 +1,118 @@
+package game
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/app/chunks"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/session"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+const (
+	firstWord = 20 // ticks until somebody who waits for land is told so
+	nextWord  = 40 // before the last one has faded
+)
+
+// limits are how long somebody waits for land that has to be read, made or upgraded.
+type limits struct {
+	home    time.Duration // after which the dead come back at the spawn of the world
+	passage time.Duration // behind a portal; the first land after a while also has to wait for the start of Minecraft's own code
+	command time.Duration // while everything stands still
+}
+
+var usualLimits = limits{home: 40 * time.Second, passage: 2 * time.Minute, command: 8 * time.Second}
+
+var (
+	noLand   = text.Plain("The land behind this portal cannot be made at the moment.")
+	lateLand = text.Plain("The land behind this portal is not ready yet. Please try again in a moment.")
+)
+
+// within calls done with what start passes on, or with chunks.ErrLate when that takes too long.
+func (g *Game) within(limit time.Duration, start func(done func(error)), done func(error)) {
+	over := false
+	var clock *time.Timer
+	end := func(err error) {
+		if !over {
+			over = true
+			clock.Stop()
+			done(err)
+		}
+	}
+	clock = time.AfterFunc(limit, func() { g.opt.Engine.Post(func() { end(chunks.ErrLate) }) })
+	start(end)
+}
+
+// open loads the chunk where an entity is about to appear. Nobody moves or saves what is outside of the loaded chunks.
+func (g *Game) open(l *tick.Level, at geom.Vec3) error {
+	ctx, cancel := context.WithTimeout(context.Background(), g.limits.command)
+	defer cancel()
+	_, err := g.chunks.Load(ctx, l, entity.ChunkAt(at), true)
+	return err
+}
+
+// reachHome calls done once the land around the bed or anchor of a player is there or cannot be had. A home without land is forgotten.
+func (g *Game) reachHome(p *entities.Player, done func(error)) {
+	home := p.Home
+	if home != nil {
+		for _, l := range g.lands {
+			if l.dim.Key == home.Dim && l.level != nil {
+				g.within(g.limits.home, func(done func(error)) { g.chunks.Request(l.level, home.Pos.Chunk(), false, done) }, func(err error) {
+					if errors.Is(err, chunks.ErrAbsent) && p.Home == home {
+						p.Home = nil
+					}
+					done(err)
+				})
+				return
+			}
+		}
+	}
+	done(nil)
+}
+
+// comfort tells those who wait for land that it is on its way.
+func (g *Game) comfort() {
+	word := translated("multiplayer.downloadingTerrain")
+	for _, p := range g.people {
+		since, waits := g.returning[p.body.ID]
+		if x := g.portals.by[p.body.ID]; !waits && x != nil && x.away && (p.session.Held() || x.last+leftPortal >= g.thisTick()) {
+			since, waits = x.since, true
+		}
+		if passed := g.thisTick() - since; waits && passed >= firstWord && (passed-firstWord)%nextWord == 0 {
+			p.body.Tell(word, true)
+		}
+	}
+}
+
+// refuse tells somebody why a portal leads nowhere.
+func (g *Game) refuse(e *entity.Entity, err error) {
+	p, ok := e.Logic.(*entities.Player)
+	switch {
+	case !ok || err == nil:
+	case errors.Is(err, chunks.ErrLate):
+		p.Tell(lateLand, true)
+	default:
+		p.Tell(noLand, true)
+	}
+}
+
+// putBack lets go of somebody who has waited in a portal, on firm ground because there may be lava below it.
+func (g *Game) putBack(p *person, portal geom.BlockPos) {
+	l := p.session.Level()
+	for far := range int32(3) {
+		for _, way := range [...]geom.BlockPos{{X: far}, {X: -far}, {Z: far}, {Z: -far}} {
+			from := geom.BlockPos{X: portal.X + way.X, Y: portal.Y, Z: portal.Z + way.Z}
+			at := g.entities.BesideBed(l.Index, entities.Bed{Head: from, Foot: from})
+			if spot := middleOf(from); at.X != spot.X || at.Z != spot.Z { // else there is nothing beside it
+				p.session.Teleport(session.Place{Level: l, Pos: at, Rot: p.body.Body.Rot}, entities.ThroughEnd)
+				return
+			}
+		}
+	}
+	p.session.Put()
+}

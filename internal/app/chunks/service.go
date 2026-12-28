@@ -100,6 +100,7 @@ type Service struct {
 	refused   uint64     // and when the last one that says so
 	arrival   *arrival   // of the spawn area, nil when it is there
 	pressed   bool       // memory is nearly full
+	overdue   [2]bool    // the last one who waited for a chunk of the disk, or of another process, has given up
 	warned    uint64
 	stuck     []*write         // images of unloaded chunks that could not be written
 	failing   map[fileKey]bool // region files whose last write failed

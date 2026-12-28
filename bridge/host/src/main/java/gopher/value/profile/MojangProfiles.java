@@ -9,10 +9,12 @@ import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import java.io.IOException;
+import java.net.ConnectException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -27,13 +29,17 @@ import java.util.logging.Logger;
 public final class MojangProfiles implements ProfileSource {
     private static final URI NAMES = URI.create("https://api.minecraftservices.com/minecraft/profile/lookup/name/");
     private static final URI PROFILES = URI.create("https://sessionserver.mojang.com/session/minecraft/profile/");
-    private static final Duration TIMEOUT = Duration.ofSeconds(10);
+    private static final Duration TIMEOUT = Duration.ofSeconds(5);
+    /** How long nobody asks after there was no answer. Many plugins look up lists of players on the server thread. */
+    private static final Duration SILENCE = Duration.ofSeconds(30);
     private static final long KEPT_NANOS = Duration.ofMinutes(10).toNanos();
     private static final int MAX_KEPT = 1000;
 
     private final URI names;
     private final URI profiles;
     private final Logger logger;
+    private final Duration timeout;
+    private volatile Long silentSince;
     private final Map<String, Answer> answers = Collections.synchronizedMap(new LinkedHashMap<>() {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, Answer> eldest) {
@@ -49,10 +55,11 @@ public final class MojangProfiles implements ProfileSource {
     }
 
     public MojangProfiles(Logger logger) {
-        this(logger, NAMES, PROFILES);
+        this(logger, NAMES, PROFILES, TIMEOUT);
     }
 
-    MojangProfiles(Logger logger, URI names, URI profiles) {
+    MojangProfiles(Logger logger, URI names, URI profiles, Duration timeout) {
+        this.timeout = timeout;
         this.logger = logger;
         this.names = names;
         this.profiles = profiles;
@@ -113,9 +120,14 @@ public final class MojangProfiles implements ProfileSource {
         if (known != null && System.nanoTime() - known.time < KEPT_NANOS) {
             return known.content;
         }
-        HttpRequest request = HttpRequest.newBuilder(address).timeout(TIMEOUT).header("User-Agent", "Gopher").build();
+        Long silent = silentSince;
+        if (silent != null && System.nanoTime() - silent < SILENCE.toNanos()) {
+            return null;
+        }
+        HttpRequest request = HttpRequest.newBuilder(address).timeout(timeout).header("User-Agent", "Gopher").build();
         try {
             HttpResponse<String> response = Client.HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+            silentSince = null;
             JsonObject content = response.statusCode() == 200 && !response.body().isEmpty()
                     ? JsonParser.parseString(response.body()).getAsJsonObject() : null;
             if (content != null || response.statusCode() == 204 || response.statusCode() == 404) {
@@ -124,6 +136,11 @@ public final class MojangProfiles implements ProfileSource {
                 logger.warning("Looking up a profile failed with status " + response.statusCode());
             }
             return content;
+        } catch (HttpTimeoutException | ConnectException e) {
+            silentSince = System.nanoTime();
+            logger.warning("Profiles cannot be looked up, the next try is in "
+                    + SILENCE.toSeconds() + " seconds: " + e);
+            return null;
         } catch (IOException | JsonParseException | IllegalStateException e) {
             logger.warning("Looking up a profile failed: " + e);
             return null;
