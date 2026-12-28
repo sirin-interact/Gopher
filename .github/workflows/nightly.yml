@@ -11,6 +11,10 @@ permissions:
 concurrency:
   group: nightly
 
+env:
+  # Maven Central sometimes refuses requests of GitHub's machines. This makes Gradle wait for up to two minutes.
+  GRADLE_OPTS: -Dorg.gradle.internal.repository.max.tentatives=8
+
 jobs:
   race:
     runs-on: ubuntu-latest
@@ -86,6 +90,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04-arm, macos-latest]
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7

@@ -17,6 +17,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Maven Central sometimes refuses requests of GitHub's machines. This makes Gradle wait for up to two minutes.
+  GRADLE_OPTS: -Dorg.gradle.internal.repository.max.tentatives=8
+
 jobs:
   test:
     strategy:
@@ -127,7 +131,7 @@ jobs:
         env:
           FILE: ${{ matrix.file }}
         run: |
-          shasum -a 256 -c SHA256SUMS
+          sha256sum -c SHA256SUMS
           chmod +x "$FILE"
           "./$FILE" --version
           "./$FILE" | tee first.log
