@@ -124,7 +124,8 @@ public final class CommandHub {
     public void collectPluginCommands(ReloadableRegistrarEvent.Cause cause) {
         known.values().removeIf(BrigadierCommand.class::isInstance);
         replaced.forEach((label, command) -> {
-            if (!(command instanceof PluginIdentifiableCommand owned) || owned.getPlugin().isEnabled()) {
+            Plugin owner = command instanceof PluginIdentifiableCommand owned ? owned.getPlugin() : null;
+            if (owner == null || owner.isEnabled()) {
                 known.putIfAbsent(label, command);
             }
         });
