@@ -288,6 +288,7 @@ func (*news) Chunk(*tick.Level, geom.ChunkPos, out.Message) {}
 
 // crowd holds the entities.
 type crowd struct {
+	frames  map[pos]int // that look east
 	scene   *scene
 	store   *entity.Index
 	types   *entity.Types
@@ -346,6 +347,13 @@ func (*crowd) Ignite(*entity.Entity, int32)     {}
 func (c *crowd) InPortal(*entity.Entity, Place) { c.portals++ }
 func (*crowd) Douse(*entity.Entity) bool        { return false }
 
+func (*crowd) Tie(*entity.Entity, geom.BlockPos, bool) bool { return false }
+func (c *crowd) Signal(_ *tick.Level, at geom.BlockPos, side geom.Face) int {
+	if n, ok := c.frames[at]; ok && side == geom.East {
+		return n
+	}
+	return -1
+}
 func (*crowd) PlayerNear(*tick.Level, geom.Vec3, float64) bool                { return true }
 func (c *crowd) Blasted(*tick.Level, *out.Explosion, map[entity.ID]geom.Vec3) { c.blasts++ }
 

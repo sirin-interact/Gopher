@@ -1,0 +1,477 @@
+package entities
+
+import (
+	"math"
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// lead ties a being or a boat to somebody or to a fence.
+type lead struct {
+	e, holder *entity.Entity // holder is nil until the one from the saved form shows up
+	waits     int32          // ticks that it has been looked for
+}
+
+// Knot is the logic of a knot on a fence. It is there as long as a lead is.
+type Knot struct {
+	At   geom.BlockPos
+	wait int32
+}
+
+// Untying says why a lead comes off, in the words of the plugin API.
+type Untying string
+
+const (
+	HolderGone Untying = "HOLDER_GONE"
+	ByHand     Untying = "PLAYER_UNLEASH"
+	TooLong    Untying = "DISTANCE"
+	ByShears   Untying = "SHEAR"
+	SomeReason Untying = "UNKNOWN"
+)
+
+const (
+	savedLead   = "leash"
+	leadBreaks  = 12.0 // blocks
+	leadPulls   = 6.0
+	leadForce   = 0.4 // of the pull at its full strength
+	leadReach   = 16.0
+	leadWaits   = 100 // ticks
+	knotHeight  = 0.375
+	knotWide    = 0.1875
+	knotLow     = 0.125
+	knotHigh    = 0.375
+	mostPulled  = 1.5 // blocks per tick
+	leadLiftsAt = 0.5 // blocks above the being from which on its lead lifts it
+)
+
+// leashable are the classes that decide whether their beings go on a lead, the closest one wins.
+var leashable = map[string]bool{
+	"TamableAnimal": true, "Axolotl": true, "Dolphin": true, "Squid": true, "Zoglin": true, "Hoglin": true, "Mob": true, "AbstractBoat": true,
+	"AmbientCreature": false, "AgeableWaterCreature": false, "WaterAnimal": false, "Panda": false, "Turtle": false, "AbstractVillager": false,
+	"EnderDragon": false, "Ghast": false, "Monster": false, "Phantom": false, "Shulker": false, "Slime": false, "MagmaCube": false,
+}
+
+func (s *Entities) canLead(kind registry.ID) bool {
+	for _, class := range s.Types.Info(kind).Classes {
+		if may, known := leashable[class]; known {
+			return may
+		}
+	}
+	return false
+}
+
+func (r *room) leadOf(e *entity.Entity) *lead { return r.leads[e.ID] }
+
+// HolderOf returns who holds the lead of an entity, or nil.
+func (s *Entities) HolderOf(e *entity.Entity) *entity.Entity {
+	if r := s.roomOf(e); r != nil {
+		if t := r.leadOf(e); t != nil {
+			return t.holder
+		}
+	}
+	return nil
+}
+
+// remindLead looks for the lead in the saved form of an entity that enters a level.
+func (s *Entities) remindLead(r *room, e *entity.Entity) {
+	if _, ok := e.Extra.Get(savedLead); ok && s.canLead(e.Type) {
+		r.addLead(&lead{e: e})
+	}
+}
+
+func (r *room) addLead(t *lead) {
+	if r.leads == nil {
+		r.leads = map[entity.ID]*lead{}
+	}
+	r.leads[t.e.ID] = t
+	r.tied = append(r.tied, t)
+}
+
+func (r *room) cutLead(e *entity.Entity) {
+	delete(r.leads, e.ID)
+	r.tied = slices.DeleteFunc(r.tied, func(t *lead) bool { return t.e == e })
+}
+
+// Lead ties an entity to a holder without asking anybody. Nil unties it. It returns false when that cannot be.
+func (s *Entities) Lead(e, holder *entity.Entity) bool {
+	r := s.roomOf(e)
+	if r == nil || !s.in(r, e) || r.ents.ByID(e.ID) != e || !s.canLead(e.Type) {
+		return false
+	}
+	if holder == nil {
+		if r.leadOf(e) == nil {
+			return false
+		}
+		s.untie(r, e, false)
+		return true
+	}
+	if !s.in(r, holder) || r.ents.ByID(holder.ID) != holder || holder == e {
+		return false
+	}
+	if old := r.leadOf(e); old != nil {
+		was := old.holder
+		if old.holder = holder; was != nil && was != holder {
+			s.freeKnot(r, was)
+		}
+	} else {
+		r.addLead(&lead{e: e, holder: holder})
+	}
+	if e.Extra == nil {
+		e.Extra = nbt.NewCompound()
+	}
+	if k, ok := holder.Logic.(*Knot); ok {
+		e.Extra.Put(savedLead, []int32{k.At.X, k.At.Y, k.At.Z})
+	} else {
+		e.Extra.Put(savedLead, nbt.NewCompound().Put("UUID", uuidInts(holder.UUID)))
+	}
+	if m, ok := e.Logic.(*Mob); ok {
+		m.Stays = true
+	}
+	s.env.Audience.Watchers(e, &out.Leash{ID: int32(e.ID), Holder: int32(holder.ID)})
+	return true
+}
+
+// untie takes the lead off an entity, and drops it.
+func (s *Entities) untie(r *room, e *entity.Entity, drops bool) {
+	t := r.leadOf(e)
+	if t == nil {
+		return
+	}
+	r.cutLead(e)
+	e.Extra.Delete(savedLead)
+	if alive(e) {
+		s.env.Audience.Watchers(e, &out.Leash{ID: int32(e.ID)})
+	}
+	if t.holder != nil {
+		s.freeKnot(r, t.holder)
+	}
+	if st := s.one("minecraft:lead"); drops && st.Count > 0 {
+		s.DropItem(r.Level, e.Body.Pos, s.scattered(), st, pickedAfter)
+	}
+}
+
+// loosen is untie after asking whether somebody objects.
+func (s *Entities) loosen(r *room, e *entity.Entity, p *Player, why Untying, off, drops bool) bool {
+	if !s.env.Listener.Untying(e, p, why, off, &drops) || r.leadOf(e) == nil {
+		return false
+	}
+	s.untie(r, e, drops)
+	return true
+}
+
+// freeKnot takes a knot away that nothing hangs on any more.
+func (s *Entities) freeKnot(r *room, knot *entity.Entity) {
+	if _, ok := knot.Logic.(*Knot); ok && alive(knot) && !slices.ContainsFunc(r.tied, func(t *lead) bool { return t.holder == knot }) {
+		s.exit(knot, entity.Discarded)
+	}
+}
+
+// tickLeads pulls everything on a lead along, and breaks those that are too long.
+func (s *Entities) tickLeads(*tick.Tick) {
+	for _, r := range s.rooms {
+		if r == nil || len(r.tied) == 0 {
+			continue
+		}
+		for _, t := range slices.Clone(r.tied) {
+			if r.leads[t.e.ID] == t {
+				s.pull(r, t)
+			}
+		}
+	}
+}
+
+func (s *Entities) pull(r *room, t *lead) {
+	e := t.e
+	drops := s.rule(r.Level, "minecraft:entity_drops")
+	if !alive(e) {
+		if e.Removed == entity.Unloaded {
+			r.cutLead(e) // it comes back with its chunk
+		} else {
+			s.untie(r, e, drops)
+		}
+		return
+	}
+	if t.holder == nil {
+		if s.findHolder(r, t); t.holder == nil {
+			if t.waits++; t.waits > leadWaits {
+				s.untie(r, e, drops)
+			}
+			return
+		}
+	}
+	if l := LivingOf(t.holder); !s.in(r, t.holder) || l != nil && l.Dead() {
+		if s.env.Listener.Untying(e, nil, HolderGone, false, &drops); r.leads[e.ID] == t {
+			s.untie(r, e, drops)
+		}
+		return
+	}
+	d := geom.Vec3{X: t.holder.Body.Pos.X - e.Body.Pos.X, Y: t.holder.Body.Pos.Y - e.Body.Pos.Y, Z: t.holder.Body.Pos.Z - e.Body.Pos.Z}
+	far := math.Sqrt(d.X*d.X + d.Y*d.Y + d.Z*d.Z)
+	if far > leadBreaks {
+		if s.loosen(r, e, nil, TooLong, false, drops) {
+			s.sound(r.Level, e.Body.Pos, "minecraft:item.lead.break", sourceNeutral, 1, 1)
+		}
+		return
+	}
+	if far <= leadPulls || e.Vehicle != 0 {
+		return
+	}
+	force := func(v float64) float64 { v /= far; return math.Copysign(v*v*leadForce, v) }
+	v := plus(e.Body.Vel, geom.Vec3{X: force(d.X), Y: force(d.Y), Z: force(d.Z)})
+	if d.Y < leadLiftsAt {
+		v.Y = e.Body.Vel.Y
+	}
+	keep := func(v float64) float64 { return min(max(v, -mostPulled), mostPulled) }
+	v = geom.Vec3{X: keep(v.X), Y: keep(v.Y), Z: keep(v.Z)}
+	edit(e, func(b *entity.Body) { b.Vel = v })
+	if l := LivingOf(e); l != nil && d.Y >= leadLiftsAt {
+		l.Fallen = 0
+	}
+}
+
+// findHolder looks for the one that the saved form names.
+func (s *Entities) findHolder(r *room, t *lead) {
+	v, _ := t.e.Extra.Get(savedLead)
+	if at, ok := v.([]int32); ok && len(at) == 3 {
+		p := geom.BlockPos{X: at[0], Y: at[1], Z: at[2]}
+		if _, loaded := r.Blocks.Get(p); loaded {
+			if knot := s.knotAt(r, p); knot != nil {
+				s.Lead(t.e, knot)
+			}
+		}
+		return
+	}
+	c, _ := v.(*nbt.Compound)
+	id, _ := c.Get("UUID")
+	if u, ok := uuidOf(id); ok {
+		if o := r.ents.ByUUID(u); o != nil {
+			s.Lead(t.e, o)
+		}
+	}
+}
+
+// --- knots --------------------------------------------------------------------------------------------------------------
+
+func (s *Entities) isFence(r *room, p geom.BlockPos) bool {
+	state, ok := r.Blocks.Get(p)
+	return ok && s.data.Tagged(blocks, "minecraft:fences", s.data.States[state].Block)
+}
+
+// knotAt returns the knot on a fence, a new one when there is none yet. It is nil where no fence is.
+func (s *Entities) knotAt(r *room, p geom.BlockPos) *entity.Entity {
+	kind := s.Types.ID("minecraft:leash_knot")
+	if kind == registry.None || !s.isFence(r, p) {
+		return nil
+	}
+	if e := s.oldKnot(r, p); e != nil {
+		return e
+	}
+	e := s.newKnot(kind, p)
+	s.enter(e, r.Level)
+	return e
+}
+
+func (s *Entities) oldKnot(r *room, p geom.BlockPos) (e *entity.Entity) {
+	low := middle(p)
+	r.ents.InBox(geom.AABB{Min: low, Max: plus(low, geom.Vec3{X: 0.01, Y: 1, Z: 0.01})}, func(o *entity.Entity) bool {
+		if k, ok := o.Logic.(*Knot); ok && k.At == p {
+			e = o
+		}
+		return e == nil
+	})
+	return e
+}
+
+func (s *Entities) newKnot(kind registry.ID, p geom.BlockPos) *entity.Entity {
+	e := s.Types.New(s.NewID(), s.newUUID(), kind)
+	s.fasten(e, p)
+	return e
+}
+
+// fasten gives a knot its logic and its place. It is never saved: the leads know where it is.
+func (s *Entities) fasten(e *entity.Entity, p geom.BlockPos) {
+	e.Logic = &Knot{At: p, wait: looksEvery}
+	at := middle(p)
+	at.Y += knotHeight
+	hold := &entity.Hold{Block: p, Space: geom.AABB{Min: geom.Vec3{X: -knotWide, Y: -knotLow, Z: -knotWide}, Max: geom.Vec3{X: knotWide, Y: knotHigh, Z: knotWide}}}
+	edit(e, func(b *entity.Body) { b.Pos, b.Vel, b.Hold = at, geom.Vec3{}, hold })
+	SetFleeting(e, true)
+}
+
+func (k *Knot) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
+	if k.wait--; k.wait > 0 {
+		return dst
+	}
+	if k.wait = looksEvery; !w.s.isFence(w.room, k.At) || !slices.ContainsFunc(w.room.tied, func(t *lead) bool { return t.holder == e }) {
+		dst = append(dst, removeLater(e.ID))
+	}
+	return dst
+}
+
+func (k *Knot) settle(*Entities, *entity.Entity) {}
+
+func (s *Entities) hurtKnot(e *entity.Entity, src Source) bool {
+	l := s.Level(e)
+	if p, _ := s.playerOf(src.By); s.spares(l, src.By) || p != nil && p.Mode == Spectator {
+		return false
+	}
+	why, by := ByNobody, src.By
+	if s.data.Tagged(damageTypes, "minecraft:is_explosion", src.Type) {
+		why = ByBlast
+	} else if by != nil {
+		why = ByBeing
+	}
+	if !s.env.Listener.Unhanging(e, by, why) || !alive(e) {
+		return false
+	}
+	s.play(e, "minecraft:item.lead.untied", 1, 1, true)
+	s.exit(e, entity.Killed)
+	return true
+}
+
+// --- what players do ----------------------------------------------------------------------------------------------------
+
+// heldBy returns everything near a place whose lead somebody holds.
+func (r *room) heldBy(holder *entity.Entity, at geom.Vec3) (list []*entity.Entity) {
+	for _, t := range r.tied {
+		p := t.e.Body.Pos
+		if t.holder == holder && alive(t.e) && max(math.Abs(p.X-at.X), math.Abs(p.Y-at.Y), math.Abs(p.Z-at.Z)) <= leadReach {
+			list = append(list, t.e)
+		}
+	}
+	return list
+}
+
+// useLead is a click on something that may be or go on a lead. done is false when leads have nothing to do with it.
+func (s *Entities) useLead(p *Player, e *entity.Entity, t Touch) (done bool) {
+	if !s.canLead(e.Type) {
+		return false
+	}
+	r, slot := s.roomOf(e), p.slot(t.Off)
+	st, tied := p.Inventory.Get(slot), r.leadOf(e)
+	if t.Sneaks && len(r.tied) > 0 {
+		if s.tieAll(r, p, e, t.Off) {
+			return true
+		}
+	}
+	switch {
+	case tied != nil && s.isItem(st, "minecraft:shears"):
+		if !s.loosen(r, e, p, ByShears, t.Off, true) {
+			return true
+		}
+		s.play(e, "minecraft:item.shears.snip", 1, 1, true)
+		s.blunt(p, slot, st, 1)
+		return true
+	case tied != nil && tied.holder == p.Entity:
+		if s.loosen(r, e, p, ByHand, t.Off, !p.Abilities.Instabuild) {
+			s.play(e, "minecraft:item.lead.untied", 1, 1, true)
+		}
+		return true
+	case s.isItem(st, "minecraft:lead"):
+		if tied != nil && (tied.holder == nil || isPlayer(tied.holder)) {
+			return false
+		}
+		if !s.env.Listener.Tying(e, p.Entity, p, t.Off) {
+			s.env.Audience.Watchers(e, &out.Leash{ID: int32(e.ID), Holder: holderID(r.leadOf(e))}) // its client believes that it worked
+			return true
+		}
+		if !s.in(r, e) || !s.in(r, p.Entity) || p.Dead() || p.Inventory.Get(slot) != st || r.leadOf(e) != tied {
+			return true
+		}
+		if tied != nil {
+			s.untie(r, e, true)
+		}
+		if s.Lead(e, p.Entity) {
+			s.play(e, "minecraft:item.lead.tied", 1, 1, true)
+			p.use(slot, st)
+		}
+		return true
+	}
+	return false
+}
+
+func holderID(t *lead) int32 {
+	if t == nil || t.holder == nil {
+		return 0
+	}
+	return int32(t.holder.ID)
+}
+
+// tieAll ties everything that a player leads to another holder.
+func (s *Entities) tieAll(r *room, p *Player, to *entity.Entity, off bool) (some bool) {
+	for _, e := range r.heldBy(p.Entity, to.Body.Pos) {
+		if e == to || s.HolderOf(to) == e || !s.env.Listener.Tying(e, to, p, off) || !s.in(r, e) || !s.in(r, to) || s.HolderOf(e) != p.Entity {
+			continue
+		}
+		some = s.Lead(e, to) || some
+	}
+	if some {
+		s.play(to, "minecraft:item.lead.tied", 1, 1, true)
+	}
+	return some
+}
+
+// Tie lets a player tie everything it leads to a fence. It returns false when there is nothing.
+func (s *Entities) Tie(p *Player, at geom.BlockPos, off bool) bool {
+	r := s.roomOf(p.Entity)
+	if r == nil || len(r.tied) == 0 || !s.isFence(r, at) || len(r.heldBy(p.Entity, middle(at))) == 0 {
+		return false
+	}
+	kind := s.Types.ID("minecraft:leash_knot")
+	knot := s.oldKnot(r, at)
+	if fresh := knot == nil; fresh && kind != registry.None {
+		knot = s.newKnot(kind, at)
+		knot.Dim = r.Dim.Key
+		if !s.env.Listener.Placing(p, knot, at, noSide, off, item.Stack{}) || !s.in(r, p.Entity) || !s.isFence(r, at) {
+			return false
+		}
+		s.enter(knot, r.Level)
+	}
+	if knot == nil {
+		return false
+	}
+	some := s.tieAll(r, p, knot, off)
+	s.freeKnot(r, knot)
+	return some
+}
+
+const noSide geom.Face = 255
+
+// useKnot ties what a player leads to a knot, or takes over what hangs on it.
+func (s *Entities) useKnot(p *Player, knot *entity.Entity, t Touch) bool {
+	r := s.roomOf(knot)
+	if st := p.Inventory.Get(p.slot(t.Off)); s.isItem(st, "minecraft:shears") {
+		cut := false
+		for _, e := range r.heldBy(knot, knot.Body.Pos) {
+			cut = s.loosen(r, e, p, ByShears, t.Off, true) || cut
+		}
+		if cut {
+			s.sound(r.Level, knot.Body.Pos, "minecraft:item.shears.snip", sourceNeutral, 1, 1)
+			s.blunt(p, p.slot(t.Off), st, 1)
+		}
+		return cut
+	}
+	if s.tieAll(r, p, knot, t.Off) {
+		return true
+	}
+	if t.Sneaks {
+		return false
+	}
+	some := false
+	for _, e := range r.heldBy(knot, knot.Body.Pos) {
+		if s.env.Listener.Tying(e, p.Entity, p, t.Off) && s.in(r, e) && s.in(r, p.Entity) && s.HolderOf(e) == knot {
+			some = s.Lead(e, p.Entity) || some
+		}
+	}
+	if some {
+		s.sound(r.Level, knot.Body.Pos, "minecraft:item.lead.untied", sourceNeutral, 1, 1)
+	}
+	return some
+}

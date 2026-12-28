@@ -31,6 +31,8 @@ func (s *Entities) Dispense(kind string, d Dispenser) (left item.Stack, ok bool)
 		return used, s.Spawn(d.Level, s.data.Items[d.Item.Item].Entity, middle(front), Dispensed) != nil
 	case "place_boat":
 		return used, s.dispenseBoat(d, front)
+	case "place_armor_stand":
+		return used, s.dispenseStand(d, front)
 	case "place_minecart":
 		return used, s.dispenseCart(d, front)
 	case "equip":

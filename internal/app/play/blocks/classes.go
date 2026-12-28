@@ -123,7 +123,7 @@ var classes = map[string]behavior{
 
 	// Shapes that depend on the neighbours.
 	"DoorBlock": doorLike, "TrapDoorBlock": hatch, "StairBlock": stair, "SlabBlock": halfBlock, "IronBarsBlock": bars, "StainedGlassPaneBlock": bars,
-	"FenceBlock":     {place: placeSettled, shape: shapeFence, traits: fence},
+	"FenceBlock":     {place: placeSettled, shape: shapeFence, use: useFence, traits: fence},
 	"FenceGateBlock": {place: placeGate, shape: shapeGate, update: updateHatch, use: useDoor, traits: gate},
 	"WallBlock":      {place: placeSettled, shape: shapeWall, traits: wall},
 	"LadderBlock":    {place: placeLadder, stands: onWall},

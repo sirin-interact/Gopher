@@ -122,7 +122,11 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		now.listed = e
 	}
 	e.Logic, e.Extra, e.Tags = fresh.Logic, fresh.Extra, fresh.Tags
-	edit(e, func(b *entity.Body) { b.Size = fresh.Body.Size })
+	edit(e, func(b *entity.Body) {
+		if b.Size = fresh.Body.Size; fresh.Body.Hold != nil {
+			b.Pos, b.Rot, b.HeadYaw, b.Hold = fresh.Body.Pos, fresh.Body.Rot, fresh.Body.HeadYaw, fresh.Body.Hold
+		}
+	})
 	if l := s.Level(e); l != nil && l.Ents.ByID(e.ID) == e {
 		l.Ents.Moved(e)
 		if b := LivingOf(e); b != nil && len(b.ailments) > 0 {

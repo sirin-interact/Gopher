@@ -296,6 +296,7 @@ func (b *lab) pass(n int) {
 		}
 		b.tickPlayers(tk)
 		b.tickRiders(tk)
+		b.tickLeads(tk)
 		b.tickEffects(tk)
 		b.sweep(tk)
 	}

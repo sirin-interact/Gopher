@@ -70,6 +70,9 @@ func (b *Beings) Describe(e *entity.Entity) blocks.Being {
 			d.Firm = l.Value(b.firm)
 		}
 	}
+	if e.Body.Hold != nil {
+		d.Firm = 1
+	}
 	if p, ok := e.Logic.(*entities.Player); ok && p.Mode == entities.Spectator {
 		return blocks.Being{Eyes: eyes, BlastOff: true}
 	}
@@ -156,6 +159,15 @@ func (b *Beings) PlayerNear(l *tick.Level, at geom.Vec3, distance float64) bool 
 
 func between(a, b geom.Vec3) float64 {
 	return (a.X-b.X)*(a.X-b.X) + (a.Y-b.Y)*(a.Y-b.Y) + (a.Z-b.Z)*(a.Z-b.Z)
+}
+
+func (b *Beings) Signal(l *tick.Level, at geom.BlockPos, side geom.Face) int {
+	return b.Ents.Signal(l, at, side)
+}
+
+func (b *Beings) Tie(by *entity.Entity, at geom.BlockPos, off bool) bool {
+	p, ok := by.Logic.(*entities.Player)
+	return ok && b.Ents.Tie(p, at, off)
 }
 
 const blastHeard = 64

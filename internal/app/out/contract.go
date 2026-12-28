@@ -190,6 +190,11 @@ type (
 		ID     int32
 		Riders []int32
 	}
+	Leash struct {
+		base
+		ID     int32
+		Holder int32 // 0 for nobody
+	}
 	Animation struct {
 		base
 		ID   int32

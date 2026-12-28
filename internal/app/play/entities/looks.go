@@ -3,6 +3,7 @@ package entities
 import (
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -296,4 +297,16 @@ func (s *Entities) Data(e *entity.Entity) int32 {
 		return int32(geom.South)
 	}
 	return 0
+}
+
+// LeadOf tells a new viewer who holds the lead of e. It is nil without one.
+func (s *Entities) LeadOf(e *entity.Entity) *out.Leash {
+	r := s.roomOf(e)
+	if r == nil || len(r.tied) == 0 {
+		return nil
+	}
+	if id := holderID(r.leadOf(e)); id != 0 {
+		return &out.Leash{ID: int32(e.ID), Holder: id}
+	}
+	return nil
 }

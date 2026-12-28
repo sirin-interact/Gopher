@@ -7,7 +7,21 @@ import (
 )
 
 // Box returns the space the body takes up.
-func (b *Body) Box() geom.AABB { return b.Size.At(b.Pos) }
+func (b *Body) Box() geom.AABB {
+	if b.Hold != nil {
+		return shift(b.Hold.Space, b.Pos)
+	}
+	return b.Size.At(b.Pos)
+}
+
+// half returns how far a body reaches sideways.
+func (b *Body) half() float64 {
+	if b.Hold != nil {
+		s := &b.Hold.Space
+		return max(-s.Min.X, s.Max.X, -s.Min.Z, s.Max.Z)
+	}
+	return float64(b.Size.Width) / 2
+}
 
 // At returns the box of an entity of this size that stands at p.
 func (s Size) At(p geom.Vec3) geom.AABB {

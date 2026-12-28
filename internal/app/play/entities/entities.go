@@ -72,6 +72,8 @@ type Sky interface {
 // Ground changes blocks and lets everything around react to it. It returns false when nothing changed.
 type Ground interface {
 	Change(l *tick.Level, at geom.BlockPos, to registry.State) bool
+	// Measured lets the comparators around a place look again.
+	Measured(l *tick.Level, at geom.BlockPos)
 }
 
 // Feeling lets blocks react to the entities that touch them.
@@ -133,8 +135,11 @@ type Entities struct {
 	byName    map[key.Key]*room
 	players   []*Player
 	byBody    map[entity.ID]*Player
+	hangings  hangings
+	stands    stands
 	workers   []worker
-	turns     int32 // of the beings that look for a way
+	turns     int32  // of the beings that look for a way
+	clock     uint64 // ticks since the start
 	rand      *rand.Rand
 	last      entity.ID
 	turn      []*Player        // buffer
@@ -158,6 +163,8 @@ type room struct {
 	moon float64
 
 	ridden []entity.ID // everything with riders
+	leads  map[entity.ID]*lead
+	tied   []*lead // the same in the order they came
 	gloom  gloom
 	zone   zone
 	census census
@@ -188,6 +195,8 @@ func New(env Env) (*Entities, error) {
 	s.readKinds()
 	s.readEffects()
 	s.readLooks()
+	s.readHangings()
+	s.readStands()
 	s.readTracks()
 	s.readJobs()
 	if err := s.readBreeds(); err != nil {
@@ -278,6 +287,7 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.AddCommit(tick.Entities, system{"players", s.tickPlayers})
 	e.AddCommit(tick.Entities, system{"riders", s.tickRiders})
 	e.AddCommit(tick.Entities, system{"vehicles", s.tickVehicles})
+	e.AddCommit(tick.Entities, system{"leads", s.tickLeads})
 	e.AddCommit(tick.Entities, system{"status effects", s.tickEffects})
 	e.AddEnd(system{"removed entities", s.sweep})
 }
@@ -291,6 +301,7 @@ func (s system) Name() string     { return s.name }
 func (s system) Run(t *tick.Tick) { s.run(t) }
 
 func (s *Entities) sweep(*tick.Tick) {
+	s.clock++
 	for _, r := range s.rooms {
 		if r == nil {
 			continue

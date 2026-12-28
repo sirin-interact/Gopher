@@ -489,7 +489,7 @@ func (b *lab) loseNothing() {
 		}
 		again := b.Save(e)
 		for k, want := range c.All() {
-			if moves && slices.Contains([]string{"Pos", "Motion", "Rotation", "fall_distance"}, k) || k == "attributes" && info.Class == "Slime" || k == "Age" && b.locks[i] == entity.NoSlot {
+			if (moves || info.Is("BlockAttachedEntity")) && slices.Contains([]string{"Pos", "Motion", "Rotation", "fall_distance"}, k) || k == "attributes" && info.Class == "Slime" || k == "Age" && b.locks[i] == entity.NoSlot {
 				continue
 			}
 			if got, ok := again.Get(k); !ok || !nbt.Equal(got, want) {

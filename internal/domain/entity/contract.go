@@ -24,6 +24,13 @@ type Body struct {
 	Size     Size
 	Pose     uint8
 	OnGround bool
+	Hold     *Hold // nil for everything that does not hang
+}
+
+// Hold is how something hangs on a block. It never changes, whoever moves the thing puts another one in its place.
+type Hold struct {
+	Block geom.BlockPos // it is in. Clients hear of this one instead of the position
+	Space geom.AABB     // it takes up, seen from the position
 }
 
 // Entity is changed only by the tick goroutine. In the compute phase the owning region may write Next and Scratch, nothing else.

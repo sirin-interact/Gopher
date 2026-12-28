@@ -109,6 +109,10 @@ type Beings interface {
 	// the stack, and false when this kind has nothing to do here.
 	Dispense(at Place, way geom.Face, kind string, s item.Stack, how *registry.Dispense) (item.Stack, bool)
 	PlayerNear(l *tick.Level, at geom.Vec3, distance float64) bool
+	// Signal returns what a comparator reads from the item frame in a block that looks to a side, or -1 without one.
+	Signal(l *tick.Level, at geom.BlockPos, side geom.Face) int
+	// Tie lets a player tie what it leads to a fence. It returns false when there is nothing.
+	Tie(by *entity.Entity, at geom.BlockPos, off bool) bool
 	// Blasted shows an explosion to the players near. pushed holds what it did to the speed of everybody.
 	Blasted(l *tick.Level, m *out.Explosion, pushed map[entity.ID]geom.Vec3)
 }

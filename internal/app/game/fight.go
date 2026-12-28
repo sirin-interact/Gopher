@@ -40,6 +40,8 @@ func (w ground) Change(l *tick.Level, at geom.BlockPos, to registry.State) bool 
 	return w.blocks.Set(l, at, to, true)
 }
 
+func (w ground) Measured(l *tick.Level, at geom.BlockPos) { w.blocks.Measured(l, at) }
+
 func (w ground) Explode(l *tick.Level, at geom.Vec3, power float32, fire, spares bool, source *entity.Entity) {
 	w.blocks.Explode(l, blocks.Explosion{At: at, Power: power, Fire: fire, Spares: spares, Source: source})
 }

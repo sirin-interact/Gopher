@@ -115,6 +115,13 @@ func (b *Blocks) Notify(l *tick.Level, at geom.BlockPos, old registry.State) {
 	}
 }
 
+// Measured lets the comparators around a place look again at what is there, such as an item frame.
+func (b *Blocks) Measured(l *tick.Level, at geom.BlockPos) {
+	if lvl := b.of(l); lvl.loaded(at) {
+		lvl.measured(at, b.table.Block(lvl.get(at)))
+	}
+}
+
 // Saved returns the data of the block entity at a place, or nil.
 func (b *Blocks) Saved(l *tick.Level, at geom.BlockPos) *nbt.Compound { return b.EntityData(l, at) }
 
