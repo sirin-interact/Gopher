@@ -7,8 +7,12 @@ import gopher.live.player.HostPlayer;
 import gopher.value.item.HostStack;
 import gopher.value.persistent.DataContainer;
 import java.lang.reflect.Field;
+import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Queue;
+import java.util.stream.Stream;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
@@ -68,6 +72,11 @@ public final class Handles {
     /** What the official server knows of somebody who runs a command. */
     public static Object commandSource(CommandSender sender) {
         Object source = Official.allocate(Official.type("commands.CommandSourceStack"));
+        describe(source, sender);
+        return source;
+    }
+
+    static void describe(Object source, CommandSender sender) {
         Official.set(source, "server", Internals.hollow().server());
         Official.set(source, "bukkitSender", sender);
         Location at = sender instanceof Entity entity ? entity.getLocation() : Bukkit.getWorlds().getFirst().getSpawnLocation();
@@ -79,7 +88,6 @@ public final class Handles {
         if (sender instanceof HostPlayer player) {
             Official.set(source, "entity", player(player));
         }
-        return source;
     }
 
     /** The sources that we give to commands are official ones, too. */
@@ -89,6 +97,34 @@ public final class Handles {
     }
 
     public static void nothing(Object self) {}
+
+    /** Players in the game are kicked by the core. Whoever still logs in is told by the official code. */
+    public static void disconnect(Object listener, Object details) {
+        if (Official.hasField(listener.getClass(), "player") && Official.get(listener, "player") != null) {
+            Player player = (Player) entityOf(Official.get(listener, "player"));
+            Component reason = Bridges.fromOfficialText(Official.call(details, "reason"));
+            Live.nextTick(() -> player.kick(reason));
+        } else {
+            Official.call(listener, Grafts.REPLACED + "disconnect", details);
+        }
+    }
+
+    public static Collection<String> playerNames(Object source) {
+        return Bukkit.getOnlinePlayers().stream().map(Player::getName).toList();
+    }
+
+    public static Collection<String> noNames(Object source) {
+        return List.of();
+    }
+
+    public static Stream<Object> noKeys(Object source) {
+        return Stream.of();
+    }
+
+    public static Object validation(Object source, Object holder, Object parameters) {
+        Object context = Official.callStatic(Official.type("commands.ParseContext"), "of", source);
+        return Official.call(context, "getOrCreateValidationWrapper", holder, parameters);
+    }
 
     public static Object registries() {
         return Internals.hollow().data().access;

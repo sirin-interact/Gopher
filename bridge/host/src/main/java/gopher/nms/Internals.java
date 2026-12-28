@@ -2,6 +2,7 @@ package gopher.nms;
 
 import gopher.boot.launch.ApiLoader;
 import gopher.link.Region;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.MalformedURLException;
@@ -162,6 +163,14 @@ public final class Internals {
         Internals internals = current;
         if (internals != null && internals.hollow.state() == Future.State.SUCCESS) {
             internals.hollow.resultNow().tick();
+        }
+    }
+
+    /** The sources that we give to commands are official ones as well, with fields that plugins and the game read. */
+    public static void complete(CommandSourceStack source) {
+        if (current != null) {
+            hollow();
+            Handles.describe(source, source.getSender());
         }
     }
 

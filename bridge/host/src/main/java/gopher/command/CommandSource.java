@@ -3,6 +3,7 @@ package gopher.command;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import gopher.boot.HostContext;
+import gopher.nms.Internals;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import java.util.List;
 import java.util.function.Predicate;
@@ -48,6 +49,7 @@ public abstract class CommandSource implements CommandSourceStack {
         source.sender = sender;
         source.executor = executor;
         source.location = location;
+        Internals.complete(source);
         return source;
     }
 

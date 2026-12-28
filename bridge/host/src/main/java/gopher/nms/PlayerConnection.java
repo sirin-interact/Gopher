@@ -24,7 +24,8 @@ import java.util.logging.Level;
 final class PlayerConnection implements PlayerChannel.Wire {
     private static final Class<?> CONNECTION = type("network.Connection");
     private static final MethodHandle CHANNEL = Official.getter(CONNECTION, "channel");
-    private static final Class<?> UNCONFIGURED = type("network.UnconfiguredPipelineHandler$Inbound");
+    private static final Class<?> UNCONFIGURED_INBOUND = type("network.UnconfiguredPipelineHandler$Inbound");
+    private static final Class<?> UNCONFIGURED_OUTBOUND = type("network.UnconfiguredPipelineHandler$Outbound");
     private static final Class<?> DELIMITER = type("network.protocol.game.ClientboundBundleDelimiterPacket");
     private static final Class<?> BUNDLE = type("network.protocol.game.ClientboundBundlePacket");
     private static final Class<?> INTENTION = type("network.protocol.handshake.ClientIntentionPacket");
@@ -188,6 +189,7 @@ final class PlayerConnection implements PlayerChannel.Wire {
         try {
             phase.encode(bytes, packet);
             connections.send(Layout.PACKET_IN, id, bytes);
+            Clicks.look(this, packet);
             if (Protocols.isTerminal(packet)) {
                 follow(phase, packet);
             }
@@ -220,9 +222,16 @@ final class PlayerConnection implements PlayerChannel.Wire {
         Official.call(connection, "setupInboundProtocol", phase.serverbound(), listener(phase));
     }
 
+    /** The official encoder changes its phase by the packets it sees, but most pass here as bytes. */
     private void outbound(Protocols.Phase phase) {
         outbound = phase;
         channel.flush();
+        if (channel.direct().get("encoder") != null) {
+            channel.direct().replace("encoder", "outbound_config", (ChannelHandler) create(UNCONFIGURED_OUTBOUND));
+        }
+        if (channel.direct().get("unbundler") != null) {
+            channel.direct().remove("unbundler");
+        }
         Official.call(connection, "setupOutboundProtocol", phase.clientbound());
     }
 
@@ -231,7 +240,7 @@ final class PlayerConnection implements PlayerChannel.Wire {
         this.player = player;
         Protocols.Phase play = connections.protocols().play;
         if (inbound != play) {
-            channel.direct().replace("decoder", "inbound_config", (ChannelHandler) create(UNCONFIGURED));
+            channel.direct().replace("decoder", "inbound_config", (ChannelHandler) create(UNCONFIGURED_INBOUND));
             enter(play, true);
         }
     }

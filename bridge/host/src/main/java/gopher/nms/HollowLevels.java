@@ -23,7 +23,7 @@ import org.bukkit.World;
  */
 final class HollowLevels {
     /** Entities that exist only for plugins must not have the number of one in the core, which counts from 1. */
-    private static final int FIRST_ENTITY = 1 << 30;
+    static final int FIRST_ENTITY = 1 << 30;
 
     private final OfficialData data;
     private final Object server;

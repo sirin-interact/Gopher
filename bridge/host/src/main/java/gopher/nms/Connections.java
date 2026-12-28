@@ -197,7 +197,8 @@ public final class Connections implements PacketPort.Receiver {
             waiting.remove(connection.channel);
         }
         // Plugins often add their handlers in a task of their own.
-        loop.execute(() -> connection.answer(hollow.gateIsTouched(gate()) || ChannelListeners.exist()));
+        loop.execute(() -> connection.answer(
+                hollow.gateIsTouched(gate()) || ChannelListeners.exist() || Clicks.areWanted()));
     }
 
     void send(int method, int connection, byte[] body) {

@@ -57,8 +57,8 @@ final class Grafts {
     private record Member(boolean isStatic, ClassDesc type, String name, MethodTypeDesc method, ClassDesc helper,
             String target, List<Integer> passed) {}
 
-    /** The other type is the superclass of a new class, or an interface that an existing one gets. */
-    private record Owner(Kind kind, String other, List<Member> members) {}
+    /** The others are the superclass of a new class, or interfaces that an existing one gets. */
+    private record Owner(Kind kind, List<String> others, List<Member> members) {}
 
     private final Map<String, Owner> owners = new LinkedHashMap<>();
     private final Map<String, String> imports = new HashMap<>();
@@ -80,7 +80,8 @@ final class Grafts {
                     case "in", "class", "abstract", "interface" -> {
                         members = new ArrayList<>();
                         Kind kind = words[0].equals("in") ? Kind.EXISTING : Kind.valueOf(words[0].toUpperCase(Locale.ROOT));
-                        owners.put(name(words[1]), new Owner(kind, words.length > 3 ? name(words[3]) : null, members));
+                        owners.put(name(words[1]),
+                                new Owner(kind, Arrays.stream(words).skip(3).map(this::name).toList(), members));
                     }
                     default -> members.add(member(line));
                 }
@@ -137,7 +138,8 @@ final class Grafts {
             if (owner.kind == Kind.INTERFACE) {
                 type.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_INTERFACE | ClassFile.ACC_ABSTRACT);
             } else {
-                ClassDesc parent = owner.other == null ? ConstantDescs.CD_Object : ClassDesc.of(owner.other);
+                ClassDesc parent = owner.others.isEmpty()
+                        ? ConstantDescs.CD_Object : ClassDesc.of(owner.others.getFirst());
                 int flags = ClassFile.ACC_PUBLIC | ClassFile.ACC_SUPER;
                 type.withFlags(owner.kind == Kind.ABSTRACT ? flags | ClassFile.ACC_ABSTRACT : flags).withSuperclass(parent);
                 type.withMethodBody(ConstantDescs.INIT_NAME, ConstantDescs.MTD_void, ClassFile.ACC_PUBLIC, code ->
@@ -185,9 +187,9 @@ final class Grafts {
         ClassFile files = ClassFile.of();
         ClassModel model = files.parse(classFile);
         return files.transformClass(model, replace.andThen(ClassTransform.endHandler(type -> {
-            if (owner.other != null) {
+            if (!owner.others.isEmpty()) {
                 List<ClassDesc> interfaces = new ArrayList<>(model.interfaces().stream().map(ClassEntry::asSymbol).toList());
-                interfaces.add(ClassDesc.of(owner.other));
+                owner.others.stream().map(ClassDesc::of).forEach(interfaces::add);
                 type.withInterfaceSymbols(interfaces);
             }
             owner.members.forEach(member -> add(type, self, member));
