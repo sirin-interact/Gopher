@@ -164,6 +164,10 @@ func (m *monkey) plain(t reflect.Type) reflect.Value {
 		if x := m.tag(0); x != nil {
 			v.Set(reflect.ValueOf(x))
 		}
+	case reflect.Struct:
+		for i := range v.NumField() {
+			v.Field(i).Set(m.value(v.Field(i).Type()))
+		}
 	default:
 		panic("no idea for " + t.String())
 	}
@@ -236,7 +240,7 @@ func TestEverythingAtRandom(t *testing.T) {
 	for i := range face.NumMethod() {
 		m.ops = append(m.ops, face.Method(i))
 	}
-	for k := event.Kind(1); k <= event.KindLightningStrike; k++ {
+	for k := event.Kind(1); k <= event.KindWorldSave; k++ {
 		switch k {
 		case event.KindAsyncChat, event.KindAsyncPlayerPreLogin, event.KindAsyncTabComplete, event.KindServerListPing:
 			continue // these come on goroutines of the connections

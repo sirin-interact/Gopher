@@ -49,6 +49,7 @@ func (h *host) PlayerAdded(p plugapi.PlayerInfo) error {
 	h.players = append(h.players, p.Name)
 	return nil
 }
+func (*host) Generator(string, string, string) (*string, error) { return nil, nil }
 func (h *host) Complete(_ int32, line string) ([]string, error) { return []string{line + "!"}, nil }
 func (h *host) Touch(int32, int32, int32, int32) uint32         { h.touched++; return uint32(h.touched) }
 func (h *host) Command(sender int32, line string) (bool, error) {

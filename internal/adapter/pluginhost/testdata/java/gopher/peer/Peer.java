@@ -198,6 +198,11 @@ public final class Peer implements Calls {
     public void opChanged(UUID id, boolean on) {}
 
     @Override
+    public String generator(String key, String name, String wanted) {
+        return wanted.isEmpty() ? null : key + " " + name + " " + wanted;
+    }
+
+    @Override
     public List<String> complete(int sender, String line) {
         String[] a = line.split(" ");
         try {
