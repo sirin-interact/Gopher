@@ -249,14 +249,19 @@ func testFightsWithPlugins(t *testing.T, k *kit, witness, jars string) {
 	(&evening{running: r}).end()
 }
 
-// clears takes everything out of the world but the players.
+// clears takes everything out of the world but the players. Beings that die where the world stands still stay there.
 func (r *running) clears(b bot) {
 	r.Helper()
+	at := b.Position()
+	const moves = 72 // blocks around a player in which chunks are simulated
+	left := func(e client.Entity) bool {
+		return e.Type != "minecraft:player" && math.Abs(e.Pos.X-at.X) < moves && math.Abs(e.Pos.Z-at.Z) < moves
+	}
 	r.command("minecraft:gamerule minecraft:mob_drops false")
 	r.command("minecraft:kill @e[type=!player]")
 	time.Sleep(2 * time.Second)
 	b.until("an empty field", func() bool {
-		if !slices.ContainsFunc(b.Entities(), func(e client.Entity) bool { return e.Type != "minecraft:player" }) {
+		if !slices.ContainsFunc(b.Entities(), left) {
 			return true
 		}
 		r.command("minecraft:kill @e[type=!player]") // also what is left of slimes
