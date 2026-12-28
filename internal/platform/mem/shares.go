@@ -6,8 +6,8 @@ import (
 )
 
 const (
-	smallestHelper = 384 * mib // enough for the terrain of Minecraft with two threads
-	largestHelper  = 768 * mib // and with eight
+	smallestHelper = 384 * mib // makes the terrain of Minecraft, but at half the speed
+	largestHelper  = 768 * mib // enough for eight threads
 )
 
 // Shares divides what is left for the core between worlds, the Go heap and a helper, a JVM that lives only while it is needed.
@@ -22,7 +22,7 @@ type Shares struct {
 
 // Share returns the shares of a server that may use limit bytes in total.
 func (p Plan) Share(limit int64) *Shares {
-	return &Shares{plan: p, helper: min(max(limit/8/heapStep*heapStep, smallestHelper), largestHelper)}
+	return &Shares{plan: p, helper: min(max(limit/4/heapStep*heapStep, smallestHelper), largestHelper)}
 }
 
 // HelperHeap is the -Xmx of the helper.

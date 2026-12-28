@@ -16,9 +16,9 @@ func TestShares(t *testing.T) {
 		cramped       bool
 	}{
 		{gib, false, 384, 64, true},
-		{2 * gib, false, 384, 835, false},
-		{2 * gib, true, 384, 68, true},
-		{4 * gib, true, 512, 1203, false},
+		{2 * gib, false, 512, 735, false},
+		{2 * gib, true, 512, 64, true},
+		{4 * gib, true, 768, 1004, false},
 		{8 * gib, true, 768, 3185, false},
 		{64 * gib, false, 768, 46725, false},
 	} {
