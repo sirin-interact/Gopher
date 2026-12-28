@@ -6,6 +6,7 @@ import (
 	"iter"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/world"
@@ -20,7 +21,7 @@ const (
 
 // Seeker is implemented by generators that know around which chunk the spawn of a new world has to be.
 type Seeker interface {
-	Origin(context.Context) (geom.ChunkPos, error)
+	Origin(context.Context, *world.Dimension) (geom.ChunkPos, error)
 }
 
 // arrival tells the operator how much of the spawn area is there.
@@ -35,12 +36,15 @@ func (s *Service) loadSpawn(ctx context.Context) error {
 		s.info.Raw = nbt.NewCompound().PutBool("initialized", false)
 	}
 	if chosen, known := s.info.Raw.Bool("initialized"); known && !chosen {
-		if err := s.chooseSpawn(ctx); err != nil {
+		at, err := s.chooseSpawn(ctx, s.main, s.info.Spawn)
+		if err != nil {
 			return err
 		}
+		s.info.Spawn = at
+		s.info.Raw.PutBool("initialized", true)
 	}
 	at := s.info.Spawn
-	defer s.expect(at.Chunk()).Release()
+	defer s.expect(s.main, at.Chunk()).Release()
 	defer func() { s.arrival = nil }()
 	c, err := s.Load(ctx, s.main.Level, at.Chunk(), true)
 	switch {
@@ -60,11 +64,11 @@ func (s *Service) loadSpawn(ctx context.Context) error {
 }
 
 // expect asks for the chunks around a place, so that they can be made at the same time.
-func (s *Service) expect(at geom.ChunkPos) *Ticket {
-	if s.arrival == nil || s.arrival.at != at {
-		s.arrival = &arrival{s.main, at, s.opt.Clock()}
+func (s *Service) expect(lv *level, at geom.ChunkPos) *Ticket {
+	if s.arrival == nil || s.arrival.at != at || s.arrival.level != lv {
+		s.arrival = &arrival{lv, at, s.opt.Clock()}
 	}
-	return s.Ticket(s.main.Level, at, spawnRadius, -1)
+	return s.Ticket(lv.Level, at, spawnRadius, -1)
 }
 
 // progress is called for every chunk that has arrived.
@@ -84,27 +88,31 @@ func (s *Service) progress() {
 	s.log.Infof("Preparing spawn area: %d%%", there*100/all)
 }
 
-// chooseSpawn finds the place in a new world where the game would put it.
-func (s *Service) chooseSpawn(ctx context.Context) error {
-	origin := s.info.Spawn.Chunk()
-	seeker, seeks := s.main.generator.(Seeker)
+// ChooseSpawn finds the place in a new world where the game would put its spawn, or only the height of at when the terrain is not that of the game.
+func (s *Service) ChooseSpawn(ctx context.Context, l *tick.Level, at geom.BlockPos) (geom.BlockPos, error) {
+	defer func() { s.arrival = nil }()
+	return s.chooseSpawn(ctx, s.of(l), at)
+}
+
+func (s *Service) chooseSpawn(ctx context.Context, lv *level, at geom.BlockPos) (geom.BlockPos, error) {
+	origin := at.Chunk()
+	seeker, seeks := lv.generator.(Seeker)
 	if seeks {
 		if err := s.offTick(ctx, func() (err error) {
-			origin, err = seeker.Origin(ctx)
+			origin, err = seeker.Origin(ctx, lv.Dim)
 			return err
 		}); err != nil {
-			return fmt.Errorf("choose the spawn: %w", err)
+			return at, fmt.Errorf("choose the spawn: %w", err)
 		}
 	}
-	defer s.expect(origin).Release()
-	c, err := s.Load(ctx, s.main.Level, origin, true)
+	defer s.expect(lv, origin).Release()
+	c, err := s.Load(ctx, lv.Level, origin, true)
 	if err != nil {
-		return err
+		return at, err
 	}
 	if c.Status != world.Full {
-		return fmt.Errorf("the generator has not finished chunk %d %d", origin.X, origin.Z)
+		return at, fmt.Errorf("the generator has not finished chunk %d %d", origin.X, origin.Z)
 	}
-	at := s.info.Spawn
 	if seeks {
 		at = geom.BlockPos{X: origin.X<<4 + 8, Z: origin.Z<<4 + 8}
 	}
@@ -113,17 +121,15 @@ func (s *Service) chooseSpawn(ctx context.Context) error {
 		if !seeks {
 			break
 		}
-		if c, err = s.Load(ctx, s.main.Level, p, true); err != nil {
-			return err
+		if c, err = s.Load(ctx, lv.Level, p, true); err != nil {
+			return at, err
 		}
 		if place, ok := s.dryPlace(c); ok {
 			at = place
 			break
 		}
 	}
-	s.info.Spawn = at
-	s.info.Raw.PutBool("initialized", true)
-	return nil
+	return at, nil
 }
 
 // spiral yields a chunk and those up to radius away in the order in which the game looks at them.

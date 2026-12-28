@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/platform/proc"
 )
@@ -26,6 +27,7 @@ const (
 	upgradeFolder
 	listRegistries
 	findOrigin
+	closeWorld
 )
 
 const (
@@ -106,7 +108,7 @@ func (s *session) call(ctx context.Context, kind byte, request []byte) ([]byte, 
 		case out <- next:
 			out = nil
 		case a := <-result:
-			if kind != listRegistries && !errors.Is(a.err, errLost) {
+			if kind != listRegistries && kind != closeWorld && !errors.Is(a.err, errLost) {
 				s.mu.Lock()
 				s.useful = true
 				s.mu.Unlock()
@@ -154,9 +156,9 @@ func frame(id uint32, kind byte, request []byte) net.Buffers {
 	return net.Buffers{append(binary.BigEndian.AppendUint32(head, id), kind), request}
 }
 
-// write sends the requests, and before the first one that may need it the world.
-func (s *session) write(world func() []byte) {
-	told := false
+// write sends the requests, and before each of them what it has to know about worlds.
+func (s *session) write(news func(*told) net.Buffers) {
+	known := &told{places: map[key.Key]*opened{}}
 	for {
 		var next net.Buffers
 		select {
@@ -164,10 +166,7 @@ func (s *session) write(world func() []byte) {
 		case <-s.ended:
 			return
 		}
-		if w := world(); w != nil && !told {
-			told = true
-			next = append(frame(0, openWorld, w), next...)
-		}
+		next = append(news(known), next...)
 		if _, err := next.WriteTo(s.conn); err != nil {
 			s.close(nil)
 			return
@@ -295,13 +294,13 @@ func (s *session) stop() {
 }
 
 // numbers asks once what the numbers in chunks stand for.
-func (s *session) numbers(ctx context.Context, d *registry.Data) (*numbers, error) {
+func (s *session) numbers(ctx context.Context, d *registry.Data, dim key.Key) (*numbers, error) {
 	s.learning.Lock()
 	defer s.learning.Unlock()
 	if s.learned != nil {
 		return s.learned, nil
 	}
-	list, err := s.call(ctx, listRegistries, nil)
+	list, err := s.call(ctx, listRegistries, appendText(nil, string(dim)))
 	if err != nil {
 		return nil, err
 	}

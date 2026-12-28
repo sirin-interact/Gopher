@@ -346,7 +346,11 @@ func (l *loader) order(r *request) {
 
 // fetch waits for the other process and gives the rest of the work back to the pool.
 func (l *loader) fetch(r *request) {
-	fault, err := safely(l.ctx, r.errand.ask)
+	ctx, stop := context.WithCancel(l.ctx)
+	forget := context.AfterFunc(r.level.ctx, stop) // nobody waits for the chunks of a closed level
+	fault, err := safely(ctx, r.errand.ask)
+	forget()
+	stop()
 	l.jobs.Go(l.ctx, l.fetched(r), func(_ context.Context, slice func()) {
 		k, done := l.borrow(), r
 		defer func() { l.finish(done, k) }()

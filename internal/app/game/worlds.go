@@ -114,13 +114,13 @@ func (r realm) settle(ctx context.Context, place *land) {
 	if place.own.Begun {
 		return
 	}
-	c, err := r.chunks.Load(ctx, place.level, place.own.Spawn.Chunk(), true)
-	if err != nil || c.Status != world.Full {
+	at, err := r.chunks.ChooseSpawn(ctx, place.level, place.own.Spawn)
+	if err != nil {
 		place.own.Spawn.Y = place.dim.MinY + place.dim.Height()/2
-		r.log.Warnf("The spawn of %s is in the air until its chunks can be made", place.name)
+		r.log.Warnf("The spawn of %s is in the air until its chunks can be made: %v", place.name, err)
 		return
 	}
-	place.own.Spawn.Y = c.Height(world.MotionBlocking, place.own.Spawn.X, place.own.Spawn.Z)
+	place.own.Spawn = at
 	place.own.Begun = true
 	r.levels.saveLater(r.levels.complain)
 }

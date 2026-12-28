@@ -71,7 +71,7 @@ func (h *Helper) start() *session {
 		}
 		go h.report(s)
 		go s.read()
-		go s.write(h.opened)
+		go s.write(h.news)
 		go s.watch(h.o.Silence)
 	}()
 	return s

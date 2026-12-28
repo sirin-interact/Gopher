@@ -378,7 +378,7 @@ func TestOriginIsNearTheSpawnOfTheGame(t *testing.T) {
 	eachEdition(t, func(t *testing.T, e edition) {
 		h := e.helper(t, nil)
 		e.open(t, h, t.TempDir())
-		origin, err := h.Origin(t.Context())
+		origin, err := h.Origin(t.Context(), dimension(t, e.data, "minecraft:overworld"))
 		must(t, err)
 		data, _ := readSaved(t, filepath.Join(root, "world", e.version, "universe", "world", "level.dat")).Compound("Data")
 		spawn, _ := at(t, data, "spawn", "pos").([]int32)
@@ -455,7 +455,7 @@ func TestSavedChunksLeaveOurFiles(t *testing.T) {
 		must(t, saved.Save(t.Context(), images))
 		h = e.helper(t, func(o *Options) { o.Dir = own })
 		e.open(t, h, dir)
-		_, err := h.Origin(t.Context())
+		_, err := h.Origin(t.Context(), dimension(t, e.data, "minecraft:overworld"))
 		must(t, err)
 		must(t, h.Close())
 		if kept := keptIn(t, own); kept[geom.ChunkPos{X: 1, Z: 1}] || !kept[geom.ChunkPos{X: 3, Z: 1}] {
@@ -530,6 +530,70 @@ func TestDatapacksAndSettingsAreHeard(t *testing.T) {
 		}
 		if got := block("minecraft:overworld", 40, -61, 40); got != "minecraft:sponge" {
 			t.Errorf("the overworld is made of %s", got)
+		}
+	})
+}
+
+// TestLandOfAddedWorlds has worlds with seeds and names of their own beside the level, which come and go while the process runs.
+func TestLandOfAddedWorlds(t *testing.T) {
+	const overworld, nether = key.Key("minecraft:overworld"), key.Key("minecraft:the_nether")
+	eachEdition(t, func(t *testing.T, e edition) {
+		few := []geom.ChunkPos{{X: 3, Z: -2}, {X: 4, Z: -2}}
+		root := t.TempDir()
+		folder := func(name key.Key) string { return filepath.Join(root, filepath.Base(filepath.FromSlash(strings.ReplaceAll(string(name), ":", "/")))) }
+		settings, level := e.settings(t, filepath.Join(t.TempDir(), "world"))
+		seeded := func(seed int64) *nbt.Compound { return settings.Clone().Put("seed", seed) }
+		land := func(h *Helper, d *world.Dimension) (sums [][sha256.Size]byte) {
+			t.Helper()
+			for _, p := range few {
+				c, _, err := h.Generate(t.Context(), d, p)
+				must(t, err)
+				sum := sha256.New()
+				for i := 1; i <= int(c.Dim.Sections); i++ {
+					for k := range world.Volume {
+						_ = binary.Write(sum, binary.LittleEndian, c.StateAt(i, k))
+					}
+				}
+				sums = append(sums, [sha256.Size]byte(sum.Sum(nil)))
+				c.Release()
+			}
+			return sums
+		}
+		own := func(o *Options) { o.Threads = alone }
+		want := map[key.Key][][sha256.Size]byte{}
+		alike := e.helper(t, own)
+		must(t, alike.Open(World{Dir: t.TempDir(), Folder: func(name key.Key) string { return filepath.Join(root, "alone", filepath.Base(string(name[10:]))) }, Settings: seeded(77), Level: level}))
+		for _, kind := range []key.Key{overworld, nether} {
+			want[kind] = land(alike, dimension(t, e.data, kind))
+		}
+		must(t, alike.Close())
+
+		h := e.helper(t, func(o *Options) { own(o); o.Heap = 1 << 30 })
+		must(t, h.Open(World{Dir: root, Folder: folder, Settings: seeded(1234), Level: level}))
+		main := land(h, dimension(t, e.data, overworld))
+		names := map[key.Key]key.Key{"minecraft:first": overworld, "other:second": nether}
+		for round := range 3 {
+			for name, kind := range names {
+				must(t, h.Open(World{Dir: root, Folder: folder, Settings: seeded(77), Level: level, Name: name, Kind: kind}))
+				d := dimension(t, e.data, kind)
+				d.Key = name
+				if _, err := h.Origin(t.Context(), d); err != nil {
+					t.Error(err)
+				}
+				if got := land(h, d); !slices.Equal(got, want[kind]) {
+					t.Errorf("round %d: %s has other land than a level with its seed", round, name)
+				}
+			}
+			for name := range names {
+				start := time.Now()
+				must(t, h.Drop(t.Context(), name))
+				t.Logf("%s closed in %v", name, time.Since(start))
+				must(t, os.RemoveAll(folder(name)))
+				must(t, os.RemoveAll(filepath.Join(h.o.Dir, addedFolder)))
+			}
+		}
+		if got := land(h, dimension(t, e.data, overworld)); !slices.Equal(got, main) {
+			t.Error("the level has other land than before")
 		}
 	})
 }
