@@ -27,6 +27,7 @@ var ruleDefaults = []struct {
 	{"immediate_respawn", registry.GameRule{Switch: true, Max: 1}}, {"limited_crafting", registry.GameRule{Switch: true, Max: 1}},
 	{"reduced_debug_info", registry.GameRule{Switch: true, Max: 1}}, {"respawn_radius", registry.GameRule{Max: 100}},
 	{"send_command_feedback", registry.GameRule{Switch: true, Default: 1, Max: 1}}, {"log_admin_commands", registry.GameRule{Switch: true, Default: 1, Max: 1}},
+	{"pvp", registry.GameRule{Switch: true, Default: 1, Max: 1}}, {"mob_drops", registry.GameRule{Switch: true, Default: 1, Max: 1}},
 	{"max_minecart_speed", registry.GameRule{Hidden: true, Default: 8, Max: 100}}, {"max_block_modifications", registry.GameRule{Default: 100, Max: 100}},
 }
 

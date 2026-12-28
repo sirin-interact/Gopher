@@ -1,0 +1,446 @@
+package game
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/codec"
+	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
+	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/plugapi"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+)
+
+// of returns the entities of a type in the main level.
+func (r *rig) of(name key.Key) (list []*entity.Entity) {
+	r.Helper()
+	kind := r.disk.data.ID("minecraft:entity_type", name)
+	r.do(func() {
+		l := r.main().level
+		for x := int32(-6); x <= 6; x++ {
+			for z := int32(-6); z <= 6; z++ {
+				for _, e := range l.Ents.InChunk(geom.ChunkPos{X: x, Z: z}) {
+					if e.Type == kind {
+						list = append(list, e)
+					}
+				}
+			}
+		}
+	})
+	return list
+}
+
+func (r *rig) put(name key.Key, at geom.Vec3) *entity.Entity {
+	r.Helper()
+	var e *entity.Entity
+	r.do(func() {
+		if e = r.entities.Spawn(r.main().level, r.disk.data.ID("minecraft:entity_type", name), at, entities.ByPlugin); e != nil {
+			if m, ok := e.Logic.(*entities.Mob); ok {
+				m.Still, m.Stays = true, true
+			}
+		}
+	})
+	if e == nil {
+		r.Fatalf("%s does not appear", name)
+	}
+	return e
+}
+
+// pullBack puts somebody who was pushed away where it was, and reports whether it is gone.
+func (r *rig) pullBack(e *entity.Entity, to geom.Vec3) (gone bool) {
+	r.Helper()
+	r.do(func() {
+		if gone = e.Removed != entity.Alive; !gone {
+			r.entities.Move(e, entities.Place{Level: r.entities.Level(e), Pos: to})
+		}
+	})
+	return gone
+}
+
+func plusX(p geom.Vec3, x float64) geom.Vec3 { return geom.Vec3{X: p.X + x, Y: p.Y, Z: p.Z} }
+
+// TestPlayersFight hits a player and an animal, and looks at what clients and plugins hear of it.
+func TestPlayersFight(t *testing.T) {
+	r, h := startWithPlugins(t, newDisk(testData()))
+	a, b := r.join("Alice"), r.join("Bob")
+	alice, bob := a.person(), b.person()
+	deaths := hear(h, func(e *event.EntityDeath) { e.XP = 7 })
+	clicks := hear[event.PlayerInteract](h, nil)
+	spared := false
+	hits := hear(h, func(e *event.EntityDamage) { e.Cancelled = spared })
+
+	a.push(in.Attack{Entity: int32(bob.body.ID)}, in.Swing{})
+	a.settle()
+	r.do(func() {
+		if bob.body.Health >= 20 {
+			t.Error("Bob is not hurt")
+		}
+	})
+	if len(*hits) != 1 || (*hits)[0].ID != int32(bob.body.ID) || (*hits)[0].By != int32(alice.body.ID) || (*hits)[0].Cause != "ENTITY_ATTACK" {
+		t.Errorf("the plugins heard of %+v", *hits)
+	}
+	if len(*clicks) != 0 {
+		t.Errorf("a hit is also a click into the air: %+v", *clicks)
+	}
+	if !has(b, func(m *out.Hurt) bool { return m.ID == int32(bob.body.ID) && m.Cause == int32(alice.body.ID) }) ||
+		!has(b, func(m *out.EntityVelocity) bool { return m.ID == int32(bob.body.ID) }) {
+		t.Error("the client of Bob does not see the hit")
+	}
+
+	cow := r.put("minecraft:cow", plusX(alice.body.Body.Pos, 1))
+	spared = true
+	a.push(in.Attack{Entity: int32(cow.ID)})
+	a.settle()
+	r.do(func() {
+		if entities.LivingOf(cow).Health != 10 {
+			t.Error("a hit that a plugin forbids hurts")
+		}
+	})
+	spared = false
+	r.until("the death of the cow", func() (gone bool) {
+		a.wait(12)
+		a.push(in.Attack{Entity: int32(cow.ID)})
+		a.settle()
+		gone = r.pullBack(cow, plusX(alice.body.Body.Pos, 1))
+		return gone
+	})
+	if len(*deaths) != 1 || (*deaths)[0].By != int32(alice.body.ID) {
+		t.Errorf("the plugins heard of %+v", *deaths)
+	}
+	r.until("the experience", func() (got bool) {
+		r.do(func() { got = alice.body.XP.Total == 7 })
+		return got
+	})
+}
+
+// eachRealVersion runs a test for every pack in GOPHER_PACK_DIR, in flat worlds.
+func eachRealVersion(t *testing.T, test func(t *testing.T, r *rig, h *host)) {
+	dir := os.Getenv("GOPHER_PACK_DIR")
+	if dir == "" {
+		t.Skip("GOPHER_PACK_DIR is not set")
+	}
+	packs, err := filepath.Glob(filepath.Join(dir, "*.gvp"))
+	if err != nil || len(packs) == 0 {
+		t.Fatalf("no packs found: %v", err)
+	}
+	for _, pack := range packs {
+		t.Run(strings.TrimSuffix(filepath.Base(pack), ".gvp"), func(t *testing.T) {
+			data, err := versionpack.Load(versionpack.Options{Pack: pack, Bundle: pack + "d", Layouts: codec.Layouts})
+			if err != nil {
+				t.Fatal(err)
+			}
+			c, err := codec.New(codec.Config{Table: codec.NewTable(), Data: data, Packets: data.Packets})
+			if err != nil {
+				t.Fatal(err)
+			}
+			d := newDisk(data)
+			if _, err := d.levels.Open(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			made := d.saved(genSettings)
+			list, _ := made.Compound("dimensions")
+			flat, _ := list.Compound(string(overworld))
+			d.put(genSettings, nbt.NewCompound().Put("dimensions", nbt.NewCompound().Put(string(overworld), flat).Put(string(theNether), flat)))
+			if err := d.levels.Close(); err != nil {
+				t.Fatal(err)
+			}
+			h := &host{own: "greet"}
+			r := start(t, d, func(o *Options) {
+				o.Component, o.Difficulty = c.Component, 2
+				o.Plugins = &Plugins{Bus: h, Host: func() plugapi.Host { return h }, Touch: h.Touch}
+				world := o.World
+				o.World = func(name key.Key) World {
+					w := world(name)
+					w.PortalSearch = 128
+					return w
+				}
+			})
+			r.run("gamerule minecraft:spawn_mobs false")
+			test(t, r, h)
+		})
+	}
+}
+
+func (r *rig) must(line string) {
+	r.Helper()
+	if said := r.run(line); strings.Contains(said, "<--") || strings.Contains(strings.ToLower(said), "unknown") || strings.Contains(said, "command.") {
+		r.Fatalf("%s: %s", line, said)
+	}
+}
+
+func (c *client) look(yaw, pitch float32) {
+	c.r.Helper()
+	c.push(in.Move{Rot: geom.Rot{Yaw: yaw, Pitch: pitch}, HasRot: true, OnGround: true}, in.TickEnd{})
+	c.settle()
+}
+
+func (c *client) wait(ticks uint64) {
+	c.r.Helper()
+	from := c.r.server.Engine().Stats().Ticks
+	c.r.until("some ticks", func() bool { return c.r.server.Engine().Stats().Ticks >= from+ticks })
+}
+
+func TestCombatOfEveryVersion(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		a := r.join("Alice")
+		who := a.person()
+		at := a.at()
+		targets := hear[event.EntityTarget](h, nil)
+		shots := hear[event.EntityShootBow](h, nil)
+
+		// A sharp sword kills a zombie, which leaves experience.
+		r.must(`give Alice minecraft:diamond_sword[minecraft:enchantments={"minecraft:sharpness":5}]`)
+		zombie := r.put("minecraft:zombie", plusX(at, 2))
+		a.wait(20)
+		a.push(in.Attack{Entity: int32(zombie.ID)})
+		a.settle()
+		r.do(func() {
+			if left := entities.LivingOf(zombie).Health; left > 10.5 || left < 8.5 {
+				t.Errorf("a sword with sharpness leaves a zombie %v health", left)
+			}
+			if st := who.screen.Inv.Get(0); r.items.Damage(st) != 1 {
+				t.Errorf("the sword has %d damage", r.items.Damage(st))
+			}
+		})
+		r.until("the death of the zombie", func() (gone bool) {
+			a.wait(13)
+			a.push(in.Attack{Entity: int32(zombie.ID)})
+			a.settle()
+			gone = r.pullBack(zombie, plusX(at, 2))
+			return gone
+		})
+		r.until("the experience", func() (got bool) {
+			r.do(func() { got = who.body.XP.Total >= 5 })
+			return got
+		})
+
+		// An arrow from a drawn bow hits a cow.
+		r.must("clear Alice")
+		r.must("give Alice minecraft:bow")
+		r.must("give Alice minecraft:arrow 3")
+		cow := r.put("minecraft:cow", geom.Vec3{X: at.X, Y: at.Y, Z: at.Z + 6})
+		a.look(0, 5)
+		a.push(in.Use{})
+		a.wait(24)
+		a.push(in.Dig{Action: in.ReleaseUse})
+		r.until("the arrow", func() (hit bool) {
+			r.do(func() { hit = entities.LivingOf(cow).Health < 5 })
+			return hit
+		})
+		if len(*shots) != 1 || (*shots)[0].Force != 1 {
+			t.Errorf("the plugins heard of the shots %+v", *shots)
+		}
+
+		// A potion makes strong, bread feeds.
+		r.must("clear Alice")
+		r.must(`give Alice minecraft:potion[minecraft:potion_contents={potion:"minecraft:strength"}]`)
+		a.push(in.Use{})
+		strength := r.data.ID("minecraft:mob_effect", "minecraft:strength")
+		r.until("the potion", func() (works bool) {
+			r.do(func() { works = who.body.Effect(strength) == 1 })
+			return works
+		})
+		r.do(func() {
+			if st := who.screen.Inv.Get(0); st.Item != itemOf(r.data, "minecraft:glass_bottle") {
+				t.Errorf("Alice holds %+v after the potion", st)
+			}
+			who.body.Food.Level = 5
+		})
+		r.must("clear Alice")
+		r.must("give Alice minecraft:bread")
+		a.push(in.Use{})
+		r.until("the meal", func() (fed bool) {
+			r.do(func() { fed = who.body.Food.Level == 10 })
+			return fed
+		})
+
+		// A mob with a will of its own finds Alice and hurts her, and her armor protects her.
+		r.must("clear Alice")
+		r.must("time set midnight")
+		hunter := r.put("minecraft:zombie", plusX(at, 5))
+		r.do(func() { hunter.Logic.(*entities.Mob).Still = false })
+		r.until("a hit of the zombie", func() (hurt bool) {
+			r.do(func() { hurt = who.body.Health < 20 })
+			return hurt
+		})
+		if len(*targets) == 0 || (*targets)[0].Target != int32(who.body.ID) || (*targets)[0].Reason != "CLOSEST_PLAYER" {
+			t.Errorf("the plugins heard of the targets %+v", *targets)
+		}
+		r.do(func() { r.entities.Kill(hunter) })
+	})
+}
+
+// TestLootOfEveryVersion lets beings die and looks for what they leave.
+func TestLootOfEveryVersion(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
+		r.join("Alice")
+		at := geom.Vec3{X: 12.5, Y: 4, Z: 12.5}
+		for range 12 {
+			cow := r.put("minecraft:cow", at)
+			r.do(func() { r.entities.Kill(cow) })
+		}
+		r.until("beef", func() bool {
+			for _, e := range r.of("minecraft:item") {
+				if it, ok := e.Logic.(*entities.Item); ok && it.Stack.Item == itemOf(r.data, "minecraft:beef") {
+					return true
+				}
+			}
+			return false
+		})
+	})
+}
+
+func TestBedsOfEveryVersion(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		a, b := r.join("Alice"), r.join("Bob")
+		who, bob := a.person(), b.person()
+		p := a.at()
+		foot := geom.BlockPos{X: int32(p.X) + 1, Y: int32(p.Y), Z: int32(p.Z)}
+		r.must(fmt.Sprintf("setblock %d %d %d minecraft:red_bed[part=foot,facing=east] strict", foot.X, foot.Y, foot.Z))
+		r.must(fmt.Sprintf("setblock %d %d %d minecraft:red_bed[part=head,facing=east] strict", foot.X+1, foot.Y, foot.Z))
+		use := in.UseOn{Pos: foot, Face: geom.Up, Cursor: [3]float32{0.5, 0.5, 0.5}}
+		tries := hear[event.PlayerBedEnter](h, nil)
+		r.must("time set noon")
+		a.push(use)
+		a.settle()
+		if _, asleep := who.body.Asleep(); asleep || len(*tries) != 1 || (*tries)[0].Result != uint8(entities.NotNow) {
+			t.Fatalf("Alice sleeps %v at noon, the plugins heard of %+v", asleep, *tries)
+		}
+		if !has(a, func(m *out.SystemChat) bool { return m.ActionBar && strings.Contains(plain(m.Text), "no_sleep") }) {
+			t.Error("nobody tells Alice why she cannot sleep")
+		}
+		r.must("time set midnight")
+		a.settle()
+		a.push(use)
+		a.settle()
+		sleeps := func(p *person) (on bool) {
+			r.do(func() { _, on = p.body.Asleep() })
+			return on
+		}
+		if !sleeps(who) {
+			t.Fatalf("Alice does not sleep at midnight: %+v", *tries)
+		}
+		b.push(use)
+		b.settle()
+		if sleeps(bob) {
+			t.Error("two people sleep in one bed")
+		}
+		a.wait(110)
+		if !sleeps(who) {
+			t.Fatal("the night ends although Bob is up")
+		}
+		r.must("gamerule minecraft:players_sleeping_percentage 50")
+		r.until("the morning", func() bool { return !sleeps(who) })
+		r.do(func() {
+			if day := (heavens{r.Game}).DayTime(r.main().level) % 24000; day > 200 {
+				t.Errorf("Alice wakes up at %d", day)
+			}
+			if who.body.Home == nil || who.body.Body.Pose != r.entities.Types.Pose("standing") {
+				t.Error("Alice does not stand beside her new home")
+			}
+		})
+		if bed, ok := r.blockName(geom.BlockPos{X: foot.X + 1, Y: foot.Y, Z: foot.Z}, "occupied"); !ok || bed != "false" {
+			t.Errorf("the bed is still taken: %q", bed)
+		}
+
+		// Alice comes back at her bed, until somebody takes it away.
+		r.must("tp Alice 40 20 40")
+		r.must("kill Alice")
+		a.push(in.Respawn{})
+		r.until("her return", who.back)
+		if got := a.at(); got.X > p.X+5 || got.X < p.X-5 {
+			t.Errorf("Alice comes back at %+v, her bed is at %+v", got, foot)
+		}
+		r.must(fmt.Sprintf("setblock %d %d %d minecraft:air", foot.X, foot.Y, foot.Z))
+		r.must("kill Alice")
+		a.push(in.Respawn{})
+		r.until("her second return", who.back)
+		if !has(a, func(m *out.SystemChat) bool { return strings.Contains(plain(m.Text), "spawn.not_valid") }) {
+			t.Error("nobody tells Alice that her bed is gone")
+		}
+	})
+}
+
+func (p *person) back() (alive bool) {
+	p.game.opt.Engine.Post(func() {})
+	return !p.body.Dead() && p.body.Removed == entity.Alive
+}
+
+func (r *rig) blockName(p geom.BlockPos, property string) (string, bool) {
+	s := r.block(p)
+	return r.data.BlockOf(s).Value(s, property)
+}
+
+// confirm answers the last teleport like a client.
+func (c *client) confirm() {
+	c.r.Helper()
+	c.settle()
+	m := last[*out.Position](c)
+	c.push(in.TeleportDone{ID: m.ID, Pos: m.Pos, Rot: m.Rot}, in.Loaded{})
+	c.settle()
+}
+
+func TestPortalsOfEveryVersion(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		a := r.join("Alice")
+		who := a.person()
+		passages := hear[event.PlayerPortal](h, nil)
+		x, y, z := int32(4), int32(4), int32(4)
+		r.must(fmt.Sprintf("fill %d %d %d %d %d %d minecraft:obsidian", x, y, z, x+3, y+4, z))
+		r.must(fmt.Sprintf("fill %d %d %d %d %d %d minecraft:air", x+1, y+1, z, x+2, y+3, z))
+		r.must("tp Alice 5.5 4 6.5")
+		a.confirm()
+		r.must("give Alice minecraft:flint_and_steel")
+		a.push(in.UseOn{Pos: geom.BlockPos{X: x + 1, Y: y, Z: z}, Face: geom.Up, Cursor: [3]float32{0.5, 1, 0.5}})
+		a.settle()
+		if s := r.block(geom.BlockPos{X: x + 1, Y: y + 1, Z: z}); r.data.BlockOf(s).Key != "minecraft:nether_portal" {
+			t.Fatalf("there is %s in the frame", r.data.BlockOf(s).Key)
+		}
+		pig := r.put("minecraft:pig", geom.Vec3{X: 5.5, Y: 5, Z: 4.5})
+		r.do(func() { pig.Logic.(*entities.Mob).Still = false })
+		r.must("tp Alice 6 5 4.5")
+		a.confirm()
+		level := func() (name key.Key) {
+			r.do(func() { name = r.entities.Level(who.body.Entity).Dim.Key })
+			return name
+		}
+		r.until("the nether", func() bool { return level() == theNether })
+		a.confirm()
+		if len(*passages) != 1 || (*passages)[0].Cause != "NETHER_PORTAL" || !(*passages)[0].Create || (*passages)[0].Search != netherReach {
+			t.Errorf("the plugins heard of %+v", *passages)
+		}
+		r.until("the pig", func() (found bool) {
+			r.do(func() {
+				nether := r.entities.Level(who.body.Entity)
+				nether.Ents.InBox(entity.Grow(who.body.Body.Box(), 20, 20, 20), func(e *entity.Entity) bool {
+					found = e.Type == pig.Type
+					return !found
+				})
+			})
+			return found
+		})
+		a.wait(30)
+		if level() != theNether {
+			t.Fatal("Alice goes back at once")
+		}
+		// The way back leads to the same portal, although it is no longer loaded or was built by hand.
+		var out geom.Vec3
+		r.do(func() { out = who.body.Body.Pos })
+		a.push(in.Move{Pos: geom.Vec3{X: out.X, Y: out.Y, Z: out.Z + 2}, HasPos: true, OnGround: true}, in.TickEnd{})
+		a.wait(20)
+		a.push(in.Move{Pos: out, HasPos: true, OnGround: true}, in.TickEnd{})
+		r.until("the overworld", func() bool { return level() == overworld })
+		if got := a.at(); got.X < 4 || got.X > 8 || got.Z < 3 || got.Z > 6 {
+			t.Errorf("Alice comes out at %+v", got)
+		}
+	})
+}
