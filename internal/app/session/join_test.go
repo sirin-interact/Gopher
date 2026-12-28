@@ -182,7 +182,7 @@ func TestJoinAfterThePluginHostWasLost(t *testing.T) {
 	}
 
 	a = r.attempt("Checked")
-	r.plugin.preLogin = func(port.LoginAttempt, *port.Admission) error { lose(); return nil }
+	r.plugin.preLogin = func(port.LoginAttempt, *port.Admission) error { return r.loop.Ask(context.Background(), lose) }
 	if v := r.admit(a); v.OK {
 		t.Error("admitted although the plugins were lost during the check")
 	}
