@@ -52,6 +52,9 @@ public interface Calls {
     /** Note 15. */
     void opChanged(UUID id, boolean on);
 
+    /** Call 16. */
+    String generator(String key, String name, String wanted);
+
     /** Runs a call or note. out holds nothing but the result afterwards. */
     static void run(Calls calls, int number, In in, Out out) {
         switch (number) {
@@ -153,6 +156,15 @@ public interface Calls {
                 in.end();
                 calls.opChanged(id, on);
                 out.reset();
+            }
+            case 16 -> {
+                String key = in.str();
+                String name = in.str();
+                String wanted = in.str();
+                in.end();
+                String ret = calls.generator(key, name, wanted);
+                out.reset();
+                out.opt(ret, Out::str);
             }
             default -> throw new IllegalArgumentException("unknown call " + number);
         }

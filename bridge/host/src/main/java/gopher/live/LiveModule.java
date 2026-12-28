@@ -129,6 +129,11 @@ public final class LiveModule implements LiveObjects {
     }
 
     @Override
+    public String generator(String key, String name, String wanted) {
+        return null;
+    }
+
+    @Override
     public void done(long token, boolean ok) {
         Live.pending().done(token, ok);
     }
