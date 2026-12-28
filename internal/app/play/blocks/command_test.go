@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/play/machine"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -170,4 +171,25 @@ func TestLoopsOfCommandBlocksEnd(t *testing.T) {
 	if s.run(3); r.take() != "go,a,b,c,d,e,b,c,d,e,b" {
 		t.Error("the limit does not hold")
 	}
+}
+
+func TestLightBlocksGetBrighter(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if _, err := d.ParseState("light"); err != nil {
+			t.Skip("no light blocks")
+		}
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		p := s.player()
+		s.put(p3(1, 1, 0), "light[level=14]")
+		if s.l.click(p3(1, 1, 0), &Click{By: p}); s.b.table.Get(s.l.get(p3(1, 1, 0)), block.Level) != 14 {
+			t.Error("everybody can change it")
+		}
+		p.creative = true
+		for _, want := range []int{15, 0, 1} {
+			s.l.click(p3(1, 1, 0), &Click{By: p})
+			if got := s.b.table.Get(s.l.get(p3(1, 1, 0)), block.Level); got != want {
+				t.Errorf("the level is %d, want %d", got, want)
+			}
+		}
+	})
 }

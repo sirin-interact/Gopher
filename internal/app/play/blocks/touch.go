@@ -22,9 +22,10 @@ func (b *Blocks) Inside(l *tick.Level, e *entity.Entity) {
 				p := pos{X: x, Y: y, Z: z}
 				s := lvl.get(p)
 				if k := lvl.kind(s); k.inside != nil && e.Removed == entity.Alive {
-					done := b.acting(e, p)
+					was := b.deed
+					b.deed = deed{e, p}
 					k.inside(lvl, p, s, e)
-					done()
+					b.deed = was
 				}
 			}
 		}
