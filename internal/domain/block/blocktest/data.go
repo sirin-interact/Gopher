@@ -104,6 +104,7 @@ large_amethyst_bud AmethystClusterBlock small hard=1.5 push=2 facing:n6 waterlog
 amethyst_cluster AmethystClusterBlock small hard=1.5 push=2 facing:n6 waterlogged default=facing:up
 dripstone_block Block cube hard=1.5
 pointed_dripstone PointedDripstoneBlock pole hard=1.5 push=2 random thickness:tip_merge/tip/frustum/middle/base vertical_direction:up/down waterlogged default=thickness:tip/vertical_direction:up
+spawner SpawnerBlock clear hard=5 blast=5 tool entity=mob_spawner
 packed_ice Block cube hard=0.5
 icicle IcicleBlock pole hard=0.5 push=2 random attached thickness:tip_merge/tip/frustum/middle/base vertical_direction:up/down waterlogged default=thickness:tip/vertical_direction:up
 ice_crystal IceCrystalBlock small hard=1.5 push=2 light=4 facing:n6 waterlogged default=facing:up

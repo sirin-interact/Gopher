@@ -331,7 +331,16 @@ func (c *crowd) add(kind string, at geom.Vec3) *entity.Entity {
 }
 
 func (c *crowd) Hatch(_ *tick.Level, kind key.Key, _ geom.Vec3) { c.hatched = append(c.hatched, kind) }
-func (c *crowd) Remove(_ *tick.Level, e *entity.Entity)         { c.store.Remove(e.ID, entity.Discarded) }
+func (c *crowd) Release(_ Place, b *Brood) Birth {
+	kind, _ := b.Being.String("id")
+	if int32(len(c.hatched)) >= b.Crowd {
+		return Crowded
+	}
+	c.hatched = append(c.hatched, key.Key(kind))
+	return Born
+}
+
+func (c *crowd) Remove(_ *tick.Level, e *entity.Entity) { c.store.Remove(e.ID, entity.Discarded) }
 
 func (c *crowd) Pop(_ *tick.Level, _ geom.BlockPos, s item.Stack) {
 	if c.dropped == nil {

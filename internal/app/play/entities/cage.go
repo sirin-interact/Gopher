@@ -1,0 +1,120 @@
+package entities
+
+import (
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+// Caged is what a spawner tries to let out: a saved entity, the rules for its place when it has own ones, how far away it may
+// appear, and how many of its kind are enough.
+type Caged struct {
+	Being, Rules *nbt.Compound
+	Reach, Crowd int32
+}
+
+// Uncage lets one being out of a spawner. It returns nil when the place it tried is no good, or when there are enough.
+func (s *Entities) Uncage(l *tick.Level, at geom.BlockPos, c *Caged) (e *entity.Entity, crowded bool) {
+	name, _ := c.Being.String("id")
+	kind, r := s.Types.ID(canonical(name)), s.rooms[l.Index]
+	if kind == registry.None || kind == s.known.player || r == nil {
+		return nil, true
+	}
+	spread := func(v int32) float64 { return float64(v) + 0.5 + (s.rand.Float64()-s.rand.Float64())*float64(c.Reach) }
+	spot := geom.Vec3{X: spread(at.X), Y: float64(at.Y + s.rand.Int32N(3) - 1), Z: spread(at.Z)}
+	if own, ok := vector(c.Being, "Pos"); ok {
+		spot = own
+	}
+	if !s.welcomes(r, kind, blockAt(spot), c.Rules) || !r.space.Free(s.sizeOf(kind).At(spot), entity.Stance{}) {
+		return nil, false
+	}
+	near := int32(0)
+	reach := float64(c.Reach)
+	around := geom.AABB{
+		Min: geom.Vec3{X: float64(at.X) - reach, Y: float64(at.Y) - reach, Z: float64(at.Z) - reach},
+		Max: geom.Vec3{X: float64(at.X) + 1 + reach, Y: float64(at.Y) + 1 + reach, Z: float64(at.Z) + 1 + reach},
+	}
+	l.Ents.InBox(around, func(o *entity.Entity) bool {
+		if o.Type == kind {
+			near++
+		}
+		return near < c.Crowd
+	})
+	if near >= c.Crowd {
+		return nil, true
+	}
+	if s.isMob(kind) && c.Being.Len() == 1 {
+		e = s.newMob(kind, spot)
+		s.finish(e, l, FromCage)
+	} else {
+		data := c.Being.Clone()
+		data.Put("Pos", nbt.NewList(nbt.Double, spot.X, spot.Y, spot.Z)).Put("Rotation", nbt.NewList(nbt.Float, s.rand.Float32()*360, float32(0)))
+		data.Delete("UUID")
+		var err error
+		if e, err = s.Load(data); err != nil {
+			return nil, true
+		}
+	}
+	if !s.env.Listener.Releasing(e, l, at) || l.Ents.ByID(e.ID) != nil {
+		return nil, false
+	}
+	if LivingOf(e) == nil {
+		if s.Enter(e, l) != nil {
+			return nil, false
+		}
+	} else if !s.appear(e, l, FromCage) {
+		return nil, false
+	}
+	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.poof})
+	return e, false
+}
+
+// anyLight are the monsters that spawners let out in the light too.
+var anyLight = map[string]bool{"Blaze": true, "Silverfish": true, "MagmaCube": true, "Slime": true}
+
+// welcomes reports whether a spawner may put a type at a place. Beings need no ground there.
+func (s *Entities) welcomes(r *room, kind registry.ID, at geom.BlockPos, rules *nbt.Compound) bool {
+	c := r.Blocks.Column(at.Chunk())
+	if c == nil {
+		return false
+	}
+	info := &s.data.Entities[kind]
+	hostile := !s.data.Categories[info.Category].Friendly
+	if hostile && s.env.Rules.Difficulty(r.Level) == peaceful {
+		return false
+	}
+	if rules != nil {
+		return lightFits(rules, "block_light_limit", c.LightAt(world.Glow, at.X, at.Y, at.Z)) && lightFits(rules, "sky_light_limit", c.LightAt(world.Sky, at.X, at.Y, at.Z))
+	}
+	switch {
+	case anyLight[info.Class]:
+	case info.Is("Monster"):
+		w := worker{s: s, room: r}
+		d := dice(s.rand.Uint64())
+		return w.gloomy(&d, at)
+	case info.Is("Animal"):
+		below, _ := r.Blocks.Get(geom.BlockPos{X: at.X, Y: at.Y - 1, Z: at.Z})
+		return s.data.Tagged(blocks, "minecraft:animals_spawnable_on", s.data.States[below].Block) && r.brightness(at) > animalLight
+	}
+	return true
+}
+
+// lightFits reports whether a light level is in a range of a document, which may be a single number or a pair. Without it only
+// darkness is.
+func lightFits(rules *nbt.Compound, name string, light uint8) bool {
+	least, most := int32(0), int32(0)
+	if n, ok := rules.Int32(name); ok {
+		least, most = n, n
+	} else if span, ok := rules.Compound(name); ok {
+		least, most = number(span, "min_inclusive", 0), number(span, "max_inclusive", 15)
+	} else if pair, ok := rules.List(name); ok && pair.Len() == 2 {
+		low, _ := nbt.AsFloat64(pair.Items[0])
+		high, _ := nbt.AsFloat64(pair.Items[1])
+		least, most = int32(low), int32(high)
+	}
+	return int32(light) >= least && int32(light) <= most
+}

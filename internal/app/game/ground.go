@@ -83,6 +83,18 @@ func (o others) Hatch(l *tick.Level, kind key.Key, at geom.Vec3) {
 	}
 }
 
+func (o others) Release(at blocks.Place, b *blocks.Brood) blocks.Birth {
+	e, crowded := o.entities.Uncage(at.Level, at.Pos, &entities.Caged{Being: b.Being, Rules: b.Rules, Reach: b.Reach, Crowd: b.Crowd})
+	switch {
+	case crowded:
+		return blocks.Crowded
+	case e == nil:
+		return blocks.NoRoom
+	}
+	o.blocks.Track(at.Level, e)
+	return blocks.Born
+}
+
 func (o others) Dispense(at blocks.Place, way geom.Face, kind string, s item.Stack, how *registry.Dispense) (item.Stack, bool) {
 	return o.entities.Dispense(kind, entities.Dispenser{Level: at.Level, At: at.Pos, Way: way, Item: s, How: how})
 }

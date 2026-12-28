@@ -317,7 +317,7 @@ var classes = map[string]behavior{
 	// Blocks that hold something but do not yet work with it. They are placed and kept like in the game.
 	"BeaconBlock": opened(Beacon), "LecternBlock": facing(placeToward), "JukeboxBlock": inert, "ChiseledBookShelfBlock": facing(placeToward),
 	"DecoratedPotBlock": facing(placeAhead), "ShelfBlock": facing(placeToward), "CrafterBlock": facing(placeOrientation), "ConduitBlock": facing(placeSoaked),
-	"SpawnerBlock": inert, "TrialSpawnerBlock": inert, "VaultBlock": facing(placeToward), "CommandBlock": facing(placeTowardAny), "StructureBlock": inert,
+	"SpawnerBlock": {entity: newCage, read: readCage, run: runCage, useWith: useCageWith, event: silentEvent}, "TrialSpawnerBlock": inert, "VaultBlock": facing(placeToward), "CommandBlock": facing(placeTowardAny), "StructureBlock": inert,
 	"TestBlock": inert, "TestInstanceBlock": inert,
 	"JigsawBlock": facing(placeJigsaw), "CreakingHeartBlock": pillar, "SculkCatalystBlock": inert, "SculkSensorBlock": facing(placeSoaked),
 	"CalibratedSculkSensorBlock": facing(placeAhead), "SculkShriekerBlock": facing(placeSoaked), "DriedGhastBlock": facing(placeToward), "SnifferEggBlock": inert,

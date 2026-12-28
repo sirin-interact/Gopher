@@ -86,6 +86,8 @@ type Beings interface {
 	Spawn(l *tick.Level, kind registry.ID, at, speed geom.Vec3, logic any) *entity.Entity
 	// Hatch lets an animal or monster appear.
 	Hatch(l *tick.Level, kind key.Key, at geom.Vec3)
+	// Release lets one being out of a spawner when there is room for it.
+	Release(at Place, b *Brood) Birth
 	// Pop drops an item somewhere inside of a block.
 	Pop(l *tick.Level, p geom.BlockPos, s item.Stack)
 	// Throw makes an item that flies.

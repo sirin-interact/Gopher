@@ -97,6 +97,8 @@ const (
 	KindPlayerCustomClick       Kind = 111
 	KindWorldSave               Kind = 112
 	KindChunkGenerate           Kind = 113
+	KindSpawnerSpawn            Kind = 190
+	KindBlockCook               Kind = 191
 )
 
 func (c *Cancel) SetCancelled(v bool) { c.Cancelled = v }
@@ -1014,3 +1016,23 @@ type ChunkGenerate struct { // event 113
 }
 
 func (*ChunkGenerate) Kind() Kind { return KindChunkGenerate }
+
+type SpawnerSpawn struct { // event 190
+	Cancel
+	Info  EntityInfo
+	W     int32
+	Block geom.BlockPos
+}
+
+func (*SpawnerSpawn) Kind() Kind { return KindSpawnerSpawn }
+
+type BlockCook struct { // event 191
+	Cancel
+	W      int32
+	Block  geom.BlockPos
+	Source item.Stack
+	Result item.Stack // mut
+	Recipe string
+}
+
+func (*BlockCook) Kind() Kind { return KindBlockCook }

@@ -21,6 +21,7 @@ func floor(v float64) int32 { return int32(math.Floor(v)) }
 // Others is what entities do that this server may not know yet.
 type Others interface {
 	Hatch(l *tick.Level, kind key.Key, at geom.Vec3)
+	Release(at blocks.Place, b *blocks.Brood) blocks.Birth
 	InPortal(e *entity.Entity, at blocks.Place)
 	Dispense(at blocks.Place, way geom.Face, kind string, s item.Stack, how *registry.Dispense) (item.Stack, bool)
 }

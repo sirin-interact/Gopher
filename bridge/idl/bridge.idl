@@ -424,3 +424,7 @@ event 112 WorldSave main E2 { w world; }
 // Makes a chunk of a world with a generator of a plugin. Sections and biomes begin at the bottom of the world and have the forms of block.section and
 // block.biomes. A list that is too short stands for air and for the biome 0. What comes from the core is what is underneath.
 event 113 ChunkGenerate async E2 { w world; x i32; z i32; mut sections list<bytes>; mut biomes list<bytes>; mut tiles list<nbt>; mut entities list<nbt>; }
+// Comes before CreatureSpawn, which follows with the reason SPAWNER.
+event 190 SpawnerSpawn main cancel E2 { info EntityInfo; w world; block pos; }
+// For blocks that cook without a window, such as campfires. The recipe is the name of the one in use.
+event 191 BlockCook main cancel E2 { w world; block pos; source item; mut result item; recipe str; }

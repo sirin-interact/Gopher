@@ -46,6 +46,7 @@ func (w *whim) Teleporting(*entity.Entity, *Place, string) bool { return w.answe
 func (w *whim) Respawning(*Player, *Place)                      { w.answer() }
 func (w *whim) Appearing(*entity.Entity, item.Stack) bool       { return w.answer() }
 
+func (w *whim) Releasing(*entity.Entity, *tick.Level, geom.BlockPos) bool   { return w.answer() }
 func (w *whim) Spawning(*entity.Entity, *tick.Level, Reason) bool           { return w.answer() }
 func (w *whim) Changing(*entity.Entity, geom.BlockPos, registry.State) bool { return w.answer() }
 func (w *whim) Priming(*entity.Entity, *float32, *bool) bool                { return w.answer() }
