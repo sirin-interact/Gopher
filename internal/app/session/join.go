@@ -87,7 +87,7 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 
 	at := p.body.Body.Pos
 	s.log.Infof("%s logged in with entity id %d at (%v, %v, %v)", s.nameFor(p.profile.Name, p.link.Remote()), p.body.ID, at.X, at.Y, at.Z)
-	message := coloured("yellow", "multiplayer.player.joined", p.Name())
+	message := coloured("yellow", "multiplayer.player.joined", s.opt.NameOf(p))
 	s.events.Joined(p, &message)
 	if p.gone {
 		if p.returns {
@@ -221,7 +221,7 @@ func (s *Service) leave(p *Player, why string) {
 	}
 	p.leaving = true
 	s.log.Infof("%s lost connection: %s", p.profile.Name, why)
-	message := coloured("yellow", "multiplayer.player.left", p.Name())
+	message := coloured("yellow", "multiplayer.player.left", s.opt.NameOf(p))
 	s.events.Left(p, &message)
 	p.remove()
 	p.inbox.close(errGone)

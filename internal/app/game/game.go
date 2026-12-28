@@ -15,6 +15,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks/bind"
+	"github.com/sirin-interact/gopher/internal/app/play/boards"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
@@ -30,6 +31,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/recipe"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/scoreboard"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/work"
 )
@@ -116,6 +119,7 @@ type Game struct {
 	hands     *bind.Hands
 	windows   bind.Screens
 	publisher *publish.Publisher
+	boards    *boards.Boards
 	sessions  *session.Service
 	commands  *cmds.Commands
 
@@ -127,6 +131,12 @@ type Game struct {
 	people []*person // in the order they joined
 	byBody map[entity.ID]*person
 	online []cmds.Player // the same people for commands
+
+	armor        registry.ID // the attribute
+	sharedFlags  entity.Slot
+	boardEdition int                    // of the boards that the next two fields are about
+	followed     []int                  // indices of the gauges that objectives ask for
+	timed        []scoreboard.Criterion // statistics that grow every tick and that objectives ask for
 
 	toldSwings bool // clients report every swing of an arm
 }
@@ -148,7 +158,7 @@ func New(o Options) (*Game, error) {
 		return nil, err
 	}
 	if g.entities, err = entities.New(entities.Env{
-		Data: o.Data, Items: g.items, Rules: rules{g}, Audience: audience{g}, Listener: shield{mourning{listeners.entities, g}, g}, Active: g.chunks.Active, Merge: o.ItemMerge,
+		Data: o.Data, Items: g.items, Rules: rules{g}, Audience: audience{g}, Listener: factions{shield{listeners.entities, g}, g}, Active: g.chunks.Active, Merge: o.ItemMerge,
 		Seed: g.rand.Uint64(),
 	}); err != nil {
 		return nil, err
@@ -159,9 +169,12 @@ func New(o Options) (*Game, error) {
 		Chunks: g.chunks.Viewers(func(l *tick.Level) int { return o.World(l.Dim.Key).Simulation }),
 		Reach:  func(l *tick.Level, kind registry.ID) int32 { return o.World(l.Dim.Key).Reach(kind) },
 	})
+	g.sharedFlags = g.entities.Types.Slot("Entity", "DATA_SHARED_FLAGS_ID")
+	g.addBoards()
 	g.sessions = session.New(session.Options{
 		Loop: o.Engine, Now: o.Clock, Data: o.Data, Publisher: g.publisher, Encode: o.Encode, Store: o.Players,
 		Access: g.opt.Lists, Game: bodies{g}, Worlds: scenery{g}, Commands: listeners.commands, Events: listeners.sessions, Plain: g.lang.Plain, Static: g.greetings(),
+		NameOf: func(p *session.Player) text.Text { return g.decorated(g.personOf(p.Body())) },
 		May: func(p *session.Player, level int, permission string) bool {
 			return o.Permissions.May(p.Op(), level, permission)
 		},
@@ -180,6 +193,7 @@ func New(o Options) (*Game, error) {
 	g.entities.Install(o.Engine, o.Pool.Workers())
 	o.Engine.AddCommit(tick.Entities, g.effects)
 	o.Engine.AddCommit(tick.BlockEntities, system{"windows", g.turnPeople})
+	o.Engine.AddCommit(tick.BlockEntities, system{"scoreboards", g.turnBoards})
 	o.Engine.AddEnd(system{"level data", g.levels.autosave})
 	g.publisher.Attach(o.Engine)
 	g.addCommands()
@@ -219,7 +233,7 @@ func (g *Game) readData() (table *block.Table, err error) {
 	if g.goods, err = bind.NewGoods(table, types, g.log, g.rand.Uint64()); err != nil {
 		return nil, fmt.Errorf("items: %w", err)
 	}
-	g.items, g.book = g.goods.Items, g.goods.Book
+	g.items, g.book, g.armor = g.goods.Items, g.goods.Book, g.data.ID("minecraft:attribute", "minecraft:armor")
 	return table, nil
 }
 

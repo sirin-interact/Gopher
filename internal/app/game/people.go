@@ -33,15 +33,17 @@ const (
 
 // person is a player with everything that belongs to it. It is what windows know of the player.
 type person struct {
-	game    *Game
-	body    *entities.Player
-	session *session.Player // nil until the player is in the world
-	screen  *container.Screen
-	hand    blocks.Player
-	click   click
-	curtain curtain
-	tally   *tally
-	busy    uint64 // tick in which the player last did something to a block or with an item
+	game     *Game
+	body     *entities.Player
+	session  *session.Player // nil until the player is in the world
+	screen   *container.Screen
+	hand     blocks.Player
+	click    click
+	curtain  curtain
+	tally    *tally
+	gauges   gauges // as boards show them
+	measured bool   // gauges have been read
+	busy     uint64 // tick in which the player last did something to a block or with an item
 }
 
 func (p *person) Send(m out.Message) {
@@ -110,7 +112,7 @@ func (g bodies) Save(e *entity.Entity) *nbt.Compound {
 	p := g.personOf(e)
 	if p.session != nil && p.session.Gone() {
 		p.screen.Close(container.Disconnected)
-		p.tally.add(custom, leaves, 1)
+		p.count(custom, leaves, 1)
 	}
 	c := g.entities.SavePlayer(p.body)
 	g.effects.save(e, c)
@@ -127,6 +129,7 @@ func (g bodies) Join(e *entity.Entity, at session.Place) {
 	g.entities.Refresh(p.body)
 	g.people = append(g.people, p)
 	g.listOnline()
+	g.boards.Show(p, g.boards.Main())
 	if tell := g.opt.Joined; tell != nil {
 		tell(p.session.Profile())
 	}
@@ -142,6 +145,7 @@ func (g bodies) Leave(e *entity.Entity) {
 	g.entities.Leave(p.body)
 	delete(g.byBody, e.ID)
 	g.people = slices.DeleteFunc(g.people, func(o *person) bool { return o == p })
+	g.boards.Leave(p)
 	g.listOnline()
 }
 
@@ -149,10 +153,11 @@ func (g bodies) Look(e *entity.Entity, r geom.Rot) { g.entities.Look(e, r) }
 
 func (g bodies) Walk(e *entity.Entity, to geom.Vec3, ground bool) bool {
 	p, l := g.personOf(e), g.entities.Level(e)
-	fallen := p.body.Fallen + max(e.Body.Pos.Y-to.Y, 0)
+	fallen, before := p.body.Fallen+max(e.Body.Pos.Y-to.Y, 0), e.Body
 	if !g.entities.Walk(p.body, to, ground) {
 		return false
 	}
+	p.travelled(&before)
 	if !p.Spectator() {
 		at := e.Body.Pos
 		if g.touch(p, fallen); !p.alive() || g.entities.Level(e) != l || e.Body.Pos != at {

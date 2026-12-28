@@ -74,7 +74,7 @@ func (g *Game) Complete(ctx context.Context, line string) (list []string) {
 type player struct{ *person }
 
 func (p player) May(level int, permission string) bool { return p.session.May(level, permission) }
-func (p player) Name() text.Text                       { return p.session.Name() }
+func (p player) Name() text.Text                       { return p.game.decorated(p.person) }
 func (p player) Send(t text.Text)                      { p.session.Send(t) }
 func (p player) Login() string                         { return p.session.Login() }
 func (p player) Body() *entity.Entity                  { return p.body.Entity }
@@ -144,8 +144,6 @@ func (p population) CustomName(e *entity.Entity) (text.Text, bool) {
 	return *name, true
 }
 
-func (population) Team(*entity.Entity) string                          { return "" }
-func (population) Score(*entity.Entity, string) (int32, bool)          { return 0, false }
 func (population) Advanced(cmds.Player, key.Key, string) bool          { return false }
 func (population) Passes(*entity.Entity, key.Key) (passes, known bool) { return false, false }
 

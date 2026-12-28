@@ -142,6 +142,7 @@ type Options struct {
 	Events    Events                                             // nil without plugins
 	May       func(p *Player, level int, permission string) bool // nil: operators of that level
 	Plain     func(text.Text) string                             // renders a text for the log
+	NameOf    func(*Player) text.Text                            // how messages call a player, nil for Name
 	Static    []out.Message                                      // sent to everybody after the login, such as recipes
 	Settings  Settings
 	Log       tick.Logger
@@ -194,6 +195,9 @@ func New(o Options) *Service {
 	}
 	if s.events == nil {
 		s.events = NoEvents{}
+	}
+	if s.opt.NameOf == nil {
+		s.opt.NameOf = (*Player).Name
 	}
 	for level, name := range rankEvents {
 		var err error

@@ -5,7 +5,6 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
-	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -14,12 +13,16 @@ import (
 const savedTally = "stats"
 
 const (
-	custom = key.Key("minecraft:custom")
-	mined  = key.Key("minecraft:mined")
+	custom   = key.Key("minecraft:custom")
+	mined    = key.Key("minecraft:mined")
+	killed   = key.Key("minecraft:killed")
+	killedBy = key.Key("minecraft:killed_by")
 
-	deaths     = key.Key("minecraft:deaths")
-	leaves     = key.Key("minecraft:leave_game")
-	sinceDeath = key.Key("minecraft:time_since_death")
+	deaths      = key.Key("minecraft:deaths")
+	mobKills    = key.Key("minecraft:mob_kills")
+	playerKills = key.Key("minecraft:player_kills")
+	leaves      = key.Key("minecraft:leave_game")
+	sinceDeath  = key.Key("minecraft:time_since_death")
 )
 
 // durations grow with every tick that a player is here.
@@ -93,22 +96,6 @@ func (g *Game) statistic(p *entities.Player, kind, name key.Key) int32 {
 	return g.byBody[p.ID].tally.get(kind, name, g.now)
 }
 
-// mourning counts deaths that nobody has prevented.
-type mourning struct {
-	entities.Listener
-	game *Game
-}
-
-func (m mourning) Dying(e *entity.Entity, d *entities.Death) bool {
-	if !m.Listener.Dying(e, d) {
-		return false
-	}
-	if p := m.game.personOf(e); p != nil {
-		p.tally.died(m.game.now)
-	}
-	return true
-}
-
 // mining counts blocks that players break.
 type mining struct {
 	blocks.Listener
@@ -120,7 +107,7 @@ func (m mining) Breaking(p blocks.Player, b *blocks.Break) bool {
 		return false
 	}
 	if who := m.game.personOf(p.Body()); who != nil && !who.Creative() {
-		who.tally.add(mined, m.game.data.Blocks[m.game.data.States[b.State].Block].Key, 1)
+		who.count(mined, m.game.data.Blocks[m.game.data.States[b.State].Block].Key, 1)
 	}
 	return true
 }
