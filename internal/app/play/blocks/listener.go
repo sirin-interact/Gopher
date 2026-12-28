@@ -55,6 +55,8 @@ type Listener interface {
 	// Triggering is asked before an entity makes a block react, such as a pressure plate.
 	Triggering(e *entity.Entity, at Place) bool
 	Dispensing(at Place, s *item.Stack, speed *geom.Vec3) bool
+	// Cooking is asked before a campfire turns food into a meal, which it may change.
+	Cooking(at Place, food item.Stack, meal *item.Stack, recipe key.Key) bool
 	// Transferring is asked before a hopper or dropper moves one item. pull tells which of the two is at work.
 	Transferring(from, to Place, s item.Stack, pull bool) bool
 	// Collecting is asked before a hopper takes an item from the ground.
@@ -177,6 +179,7 @@ func (Quiet) Touching(*entity.Entity, Place, registry.State) bool             { 
 func (Quiet) Triggering(*entity.Entity, Place) bool                           { return true }
 func (Quiet) Transferring(Place, Place, item.Stack, bool) bool                { return true }
 func (Quiet) Collecting(Place, *entity.Entity) bool                           { return true }
+func (Quiet) Cooking(Place, item.Stack, *item.Stack, key.Key) bool            { return true }
 func (Quiet) Dispensing(Place, *item.Stack, *geom.Vec3) bool                  { return true }
 func (Quiet) Wearing(_ Player, _ bool, _, points int32) int32                 { return points }
 func (Quiet) Signing(Player, Place, bool, string) bool                        { return true }

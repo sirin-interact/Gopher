@@ -419,9 +419,13 @@ func shapeSpike(l *level, p pos, s state, side face, _ state) state {
 }
 
 func tickSpike(l *level, p pos, s state) {
-	if spikeStands(l, p, s) {
-		return
+	if !spikeStands(l, p, s) {
+		l.dropSpike(p, s)
 	}
+}
+
+// dropSpike lets a spike fall that hangs, with all below it. One that stands breaks.
+func (l *level) dropSpike(p pos, s state) {
 	if face(l.b.table.Get(s, block.Vertical)) == geom.Up {
 		l.destroy(p, true)
 		return

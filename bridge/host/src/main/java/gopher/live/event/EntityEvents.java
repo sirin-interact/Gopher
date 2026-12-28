@@ -24,6 +24,8 @@ import java.util.Map;
 import org.bukkit.ExplosionResult;
 import org.bukkit.Location;
 import org.bukkit.block.Block;
+import org.bukkit.block.CreatureSpawner;
+import org.bukkit.block.TrialSpawner;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.damage.DamageType;
 import org.bukkit.entity.Entity;
@@ -67,6 +69,8 @@ import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.entity.PotionSplashEvent;
 import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.entity.ProjectileLaunchEvent;
+import org.bukkit.event.entity.SpawnerSpawnEvent;
+import org.bukkit.event.entity.TrialSpawnerSpawnEvent;
 import org.bukkit.event.hanging.HangingBreakByEntityEvent;
 import org.bukkit.event.hanging.HangingBreakEvent;
 import org.bukkit.event.hanging.HangingPlaceEvent;
@@ -109,6 +113,8 @@ final class EntityEvents {
                 EntitySpawnEvent.class);
         bridge.on(Events.CreatureSpawn.NUMBER, EntityEvents::spawned, CreatureSpawnEvent.class, EntitySpawnEvent.class,
                 VehicleCreateEvent.class);
+        bridge.on(Events.SpawnerSpawn.NUMBER, EntityEvents::released, SpawnerSpawnEvent.class,
+                TrialSpawnerSpawnEvent.class, EntitySpawnEvent.class);
         bridge.on(Events.EntityRegainHealth.NUMBER, EntityEvents::healed, EntityRegainHealthEvent.class);
         bridge.on(Events.ProjectileHit.NUMBER, EntityEvents::hit, ProjectileHitEvent.class);
         bridge.on(Events.VehicleDamage.NUMBER, EntityEvents::vehicleDamaged, VehicleDamageEvent.class);
@@ -235,6 +241,15 @@ final class EntityEvents {
                 ? new CreatureSpawnEvent(living, Enums.named(CreatureSpawnEvent.SpawnReason.class, e.reason(),
                         CreatureSpawnEvent.SpawnReason.DEFAULT))
                 : new EntitySpawnEvent(entity));
+    }
+
+    private static void released(Events.SpawnerSpawn e) {
+        Entity entity = Live.entities().of(e.info());
+        switch (Wire.block(e.w(), e.block()).getState(false)) {
+            case CreatureSpawner spawner -> EventBridge.call(e, new SpawnerSpawnEvent(entity, spawner));
+            case TrialSpawner spawner -> EventBridge.call(e, new TrialSpawnerSpawnEvent(entity, spawner));
+            default -> EventBridge.call(e, new EntitySpawnEvent(entity)); // a plugin has replaced the block meanwhile
+        }
     }
 
     private static void healed(Events.EntityRegainHealth e) {

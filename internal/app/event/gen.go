@@ -128,6 +128,8 @@ const (
 	KindGearChange              Kind = 187
 	KindPlayerSpawnPlace        Kind = 188
 	KindPlayerVelocity          Kind = 189
+	KindSpawnerSpawn            Kind = 190
+	KindBlockCook               Kind = 191
 )
 
 func (c *Cancel) SetCancelled(v bool) { c.Cancelled = v }
@@ -1381,3 +1383,23 @@ type PlayerVelocity struct { // event 189
 }
 
 func (*PlayerVelocity) Kind() Kind { return KindPlayerVelocity }
+
+type SpawnerSpawn struct { // event 190
+	Cancel
+	Info  EntityInfo
+	W     int32
+	Block geom.BlockPos
+}
+
+func (*SpawnerSpawn) Kind() Kind { return KindSpawnerSpawn }
+
+type BlockCook struct { // event 191
+	Cancel
+	W      int32
+	Block  geom.BlockPos
+	Source item.Stack
+	Result item.Stack // mut
+	Recipe string
+}
+
+func (*BlockCook) Kind() Kind { return KindBlockCook }

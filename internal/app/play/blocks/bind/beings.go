@@ -20,7 +20,8 @@ func floor(v float64) int32 { return int32(math.Floor(v)) }
 
 // Others is what entities do that this server may not know yet.
 type Others interface {
-	Hatch(l *tick.Level, kind key.Key, at geom.Vec3)
+	Hatch(l *tick.Level, kind key.Key, at geom.Vec3, why string) bool
+	Release(at blocks.Place, b *blocks.Brood) blocks.Birth
 	InPortal(e *entity.Entity, at blocks.Place)
 	Dispense(at blocks.Place, way geom.Face, kind string, s item.Stack, how *registry.Dispense) (item.Stack, bool)
 }
@@ -70,8 +71,11 @@ func (b *Beings) Describe(e *entity.Entity) blocks.Being {
 			d.Firm = l.Value(b.firm)
 		}
 	}
-	if p, ok := e.Logic.(*entities.Player); ok && p.Mode == entities.Spectator {
-		return blocks.Being{Eyes: eyes, BlastOff: true}
+	if p, ok := e.Logic.(*entities.Player); ok {
+		if p.Mode == entities.Spectator {
+			return blocks.Being{Eyes: eyes, BlastOff: true}
+		}
+		d.Creative = p.Mode == entities.Creative
 	}
 	return d
 }
@@ -132,6 +136,21 @@ func (b *Beings) Hurt(e *entity.Entity, damage key.Key, amount float32, by, dire
 	}
 	src.By, src.Direct = by, direct
 	b.Ents.Hurt(e, src, amount)
+}
+
+func (b *Beings) Afflict(e *entity.Entity, effect key.Key, level, ticks int32, ambient bool, cause string) {
+	x := entities.Effect{ID: b.data.ID("minecraft:mob_effect", effect), Level: level, Ticks: ticks, Flags: entities.Visible | entities.Icon}
+	if ambient {
+		x.Flags |= entities.Ambient
+	}
+	b.Ents.AddEffect(e, x, entities.Dose(cause), nil)
+}
+
+func (b *Beings) Push(e *entity.Entity, speed geom.Vec3) {
+	if p, ok := e.Logic.(*entities.Player); ok && (p.Mode == entities.Spectator || p.Abilities.Flying) {
+		return
+	}
+	b.Ents.SetVelocity(e, speed)
 }
 
 func (b *Beings) Ignite(e *entity.Entity, ticks int32) { b.Ents.Ignite(e, ticks) }

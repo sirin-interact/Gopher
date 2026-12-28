@@ -657,6 +657,11 @@ public final class MemoryCore implements Link {
         return worlds.get(world).get(x, y, z);
     }
 
+    /** What the block entity there saves, or null. */
+    public Compound tile(int world, int x, int y, int z) {
+        return worlds.get(world).tiles.get(new Pos(x, y, z));
+    }
+
     /** Puts a block there behind the back of the plugins. */
     public void setSilently(int world, int x, int y, int z, int state) {
         set(worlds.get(world), x, y, z, state);

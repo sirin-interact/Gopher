@@ -2,6 +2,7 @@ package gopher.live.structure;
 
 import gopher.live.structure.HostStructure.Body;
 import gopher.live.structure.HostStructure.Cell;
+import gopher.value.Values;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtException;
 import gopher.value.nbt.NbtReader;
@@ -115,7 +116,7 @@ final class StructureFiles {
     static void write(HostStructure structure, OutputStream out) throws IOException {
         List<Object> palettes = new ArrayList<>();
         List<Object> blocks = new ArrayList<>();
-        boolean brief = Bukkit.getUnsafe().getProtocolVersion() >= SHORT_BLOCKS;
+        boolean brief = Values.current().protocol() >= SHORT_BLOCKS;
         for (List<Cell> cells : structure.palettes()) {
             // all palettes number their blocks alike, so each gets one entry for every block
             boolean only = structure.palettes().size() == 1;

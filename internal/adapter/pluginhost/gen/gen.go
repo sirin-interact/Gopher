@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x91030e46550c24d2
+const Schema uint64 = 0xbf7c73f9ad5501d1
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -3258,7 +3258,7 @@ func (c Client) Generator(key string, name string, wanted string) (*string, erro
 	return ret, c.T.End(args)
 }
 
-var events = [190]Event{
+var events = [192]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
 	3:   {Name: "PlayerInteract", Async: false, write: eventPlayerInteract, read: answerPlayerInteract},
@@ -3377,6 +3377,8 @@ var events = [190]Event{
 	187: {Name: "GearChange", Async: false, write: eventGearChange, read: answerGearChange},
 	188: {Name: "PlayerSpawnPlace", Async: false, write: eventPlayerSpawnPlace, read: answerPlayerSpawnPlace},
 	189: {Name: "PlayerVelocity", Async: false, write: eventPlayerVelocity, read: answerPlayerVelocity},
+	190: {Name: "SpawnerSpawn", Async: false, write: eventSpawnerSpawn, read: answerSpawnerSpawn},
+	191: {Name: "BlockCook", Async: false, write: eventBlockCook, read: answerBlockCook},
 }
 
 func eventPlayerJoin(res *msg.Writer, ev event.Event) bool {
@@ -6218,6 +6220,50 @@ func answerPlayerVelocity(args *msg.Reader, ev event.Event) error {
 	next := *e
 	if changed&0x1 != 0 {
 		next.V = args.Vec()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventSpawnerSpawn(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.SpawnerSpawn)
+	if !ok {
+		return false
+	}
+	writeEntityInfo(res, e.Info)
+	res.I32(e.W)
+	res.Pos(e.Block)
+	return true
+}
+
+func answerSpawnerSpawn(args *msg.Reader, ev event.Event) error {
+	ev.(*event.SpawnerSpawn).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventBlockCook(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.BlockCook)
+	if !ok {
+		return false
+	}
+	res.I32(e.W)
+	res.Pos(e.Block)
+	res.Item(e.Source)
+	res.Item(e.Result)
+	res.Str(e.Recipe)
+	return true
+}
+
+func answerBlockCook(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.BlockCook)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Result = args.Item()
 	}
 	err := args.End()
 	if err == nil {

@@ -534,3 +534,7 @@ event 186 PlayerJump main cancel E2 { p player; mut from Loc; to Loc; }
 event 187 GearChange main E2 { id entity; slots list<u8>; was list<item>; now list<item>; }
 event 188 PlayerSpawnPlace main E2 { p player; mut at Loc; }
 event 189 PlayerVelocity main cancel E2 { p player; mut v vec; }
+// Comes before CreatureSpawn, which follows with the reason SPAWNER.
+event 190 SpawnerSpawn main cancel E2 { info EntityInfo; w world; block pos; }
+// For blocks that cook without a window, such as campfires. The recipe is the name of the one in use.
+event 191 BlockCook main cancel E2 { w world; block pos; source item; mut result item; recipe str; }

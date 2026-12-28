@@ -129,6 +129,8 @@ public final class Events {
             case 187 -> new GearChange(in);
             case 188 -> new PlayerSpawnPlace(in);
             case 189 -> new PlayerVelocity(in);
+            case 190 -> new SpawnerSpawn(in);
+            case 191 -> new BlockCook(in);
             default -> throw new IllegalArgumentException("unknown event " + number);
         };
         in.end();
@@ -5493,6 +5495,86 @@ public final class Events {
         void body(Out out) {
             if ((changed & 0x1) != 0) {
                 out.vec(this.v);
+            }
+        }
+    }
+
+    public static final class SpawnerSpawn extends Event {
+        public static final int NUMBER = 190;
+        private final EntityInfo info;
+        private final int w;
+        private final Pos block;
+
+        SpawnerSpawn(In in) {
+            super(NUMBER, true);
+            this.info = EntityInfo.read(in);
+            this.w = in.i32();
+            this.block = in.pos();
+        }
+
+        public EntityInfo info() {
+            return this.info;
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class BlockCook extends Event {
+        public static final int NUMBER = 191;
+        private final int w;
+        private final Pos block;
+        private final Item source;
+        private Item result;
+        private final String recipe;
+
+        BlockCook(In in) {
+            super(NUMBER, true);
+            this.w = in.i32();
+            this.block = in.pos();
+            this.source = in.item();
+            this.result = in.item();
+            this.recipe = in.str();
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public Item source() {
+            return this.source;
+        }
+
+        public Item result() {
+            return this.result;
+        }
+
+        public void result(Item v) {
+            this.result = v;
+            changed |= 0x1;
+        }
+
+        public String recipe() {
+            return this.recipe;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.item(this.result);
             }
         }
     }

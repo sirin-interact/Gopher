@@ -84,8 +84,10 @@ type Beings interface {
 	Describe(*entity.Entity) Being
 	// Spawn makes a new entity of a kind with its own logic. It returns nil when that failed.
 	Spawn(l *tick.Level, kind registry.ID, at, speed geom.Vec3, logic any) *entity.Entity
-	// Hatch lets an animal or monster appear.
-	Hatch(l *tick.Level, kind key.Key, at geom.Vec3)
+	// Hatch lets an animal or monster appear. why is a reason in the words of the plugin API. It fails when a plugin objects.
+	Hatch(l *tick.Level, kind key.Key, at geom.Vec3, why string) bool
+	// Release lets one being out of a spawner when there is room for it.
+	Release(at Place, b *Brood) Birth
 	// Pop drops an item somewhere inside of a block.
 	Pop(l *tick.Level, p geom.BlockPos, s item.Stack)
 	// Throw makes an item that flies.
@@ -101,6 +103,10 @@ type Beings interface {
 	// by is who is to blame, direct what has hit. Both may be nil.
 	Hurt(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity)
 	Ignite(e *entity.Entity, ticks int32)
+	// Afflict gives a being a status effect. Level counts from 0. The cause is one in the words of the plugin API.
+	Afflict(e *entity.Entity, effect key.Key, level, ticks int32, ambient bool, cause string)
+	// Push changes the speed of an entity. The client of a player is told.
+	Push(e *entity.Entity, speed geom.Vec3)
 	// Douse puts out the flames of an entity, and reports false when there were none.
 	Douse(*entity.Entity) bool
 	// InPortal tells that an entity is inside of a portal block.
@@ -122,6 +128,7 @@ type Being struct {
 	InTheWay bool    // no block may be put where it is
 	Weighs   bool    // presses plates and strings
 	BlastOff bool    // explosions do nothing to it
+	Creative bool    // plays in creative mode
 	Firm     float64 // share of the push of an explosion it resists
 }
 

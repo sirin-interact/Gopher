@@ -22,8 +22,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.ExplosionResult;
+import org.bukkit.NamespacedKey;
 import org.bukkit.TreeType;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
@@ -32,6 +34,7 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockBurnEvent;
+import org.bukkit.event.block.BlockCookEvent;
 import org.bukkit.event.block.BlockDamageEvent;
 import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
@@ -58,6 +61,8 @@ import org.bukkit.event.world.EntitiesUnloadEvent;
 import org.bukkit.event.world.StructureGrowEvent;
 import org.bukkit.event.world.WorldLoadEvent;
 import org.bukkit.event.world.WorldUnloadEvent;
+import org.bukkit.inventory.CookingRecipe;
+import org.bukkit.inventory.Recipe;
 import org.bukkit.util.Vector;
 
 /** What happens to blocks, chunks and worlds. */
@@ -80,6 +85,7 @@ final class BlockEvents {
         bridge.on(Events.SignChange.NUMBER, BlockEvents::written, SignChangeEvent.class);
         bridge.on(Events.BlockDispense.NUMBER, BlockEvents::dispensed, BlockDispenseEvent.class);
         bridge.on(Events.BlockFade.NUMBER, BlockEvents::faded, BlockFadeEvent.class);
+        bridge.on(Events.BlockCook.NUMBER, BlockEvents::cooked, BlockCookEvent.class);
         bridge.on(Events.BlockIgnite.NUMBER, BlockEvents::ignited, BlockIgniteEvent.class);
         bridge.on(Events.ChunkLoad.NUMBER, BlockEvents::chunkLoaded, ChunkLoadEvent.class,
                 ChunkPopulateEvent.class, EntitiesLoadEvent.class);
@@ -191,6 +197,18 @@ final class BlockEvents {
     private static void faded(Events.BlockFade e) {
         Block block = Wire.block(e.w(), e.block());
         EventBridge.call(e, new BlockFadeEvent(block, Wire.state(block, e.to())));
+    }
+
+    private static void cooked(Events.BlockCook e) {
+        NamespacedKey name = e.recipe().isEmpty() ? null : NamespacedKey.fromString(e.recipe());
+        Recipe recipe = name == null ? null : Bukkit.getRecipe(name);
+        BlockCookEvent event = new BlockCookEvent(Wire.block(e.w(), e.block()), Wire.item(e.source()),
+                Wire.item(e.result()), recipe instanceof CookingRecipe<?> cooking ? cooking : null);
+        EventBridge.call(e, event);
+        Item result = Stacks.toWire(event.getResult());
+        if (!Wire.same(e.result(), result)) {
+            e.result(result);
+        }
     }
 
     private static void ignited(Events.BlockIgnite e) {

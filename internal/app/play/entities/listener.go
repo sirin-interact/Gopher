@@ -33,6 +33,8 @@ type Listener interface {
 
 	// Spawning is asked before a being that is no player appears.
 	Spawning(e *entity.Entity, l *tick.Level, why Reason) bool
+	// Releasing is asked before that for everything a spawner lets out.
+	Releasing(e *entity.Entity, l *tick.Level, cage geom.BlockPos) bool
 	// Changing is asked before a being replaces a block.
 	Changing(e *entity.Entity, at geom.BlockPos, to registry.State) bool
 	// Priming is asked before something explodes.
@@ -154,6 +156,7 @@ func (Quiet) Appearing(*entity.Entity, item.Stack) bool       { return true }
 func (Quiet) Teleporting(*entity.Entity, *Place, string) bool { return true }
 func (Quiet) Respawning(*Player, *Place)                      {}
 
+func (Quiet) Releasing(*entity.Entity, *tick.Level, geom.BlockPos) bool   { return true }
 func (Quiet) Spawning(*entity.Entity, *tick.Level, Reason) bool           { return true }
 func (Quiet) Changing(*entity.Entity, geom.BlockPos, registry.State) bool { return true }
 func (Quiet) Priming(*entity.Entity, *float32, *bool) bool                { return true }

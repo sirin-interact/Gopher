@@ -1,5 +1,6 @@
 package gopher.live.world.state;
 
+import gopher.value.Values;
 import gopher.value.data.Locations;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
@@ -151,13 +152,23 @@ public final class StationTraits {
         private static final List<DecoratedPot.Side> SIDES =
                 List.of(DecoratedPot.Side.BACK, DecoratedPot.Side.LEFT, DecoratedPot.Side.RIGHT, DecoratedPot.Side.FRONT);
 
+        /** Since 26.3 a pot has a stack for each side. */
+        private static final int STACKS = 777;
+
         private OfPot() {}
+
+        private static String nameOf(DecoratedPot.Side side) {
+            return side.name().toLowerCase(Locale.ROOT);
+        }
 
         public static Map<DecoratedPot.Side, Material> getSherds(HostBlockState self) {
             List<Object> saved = list(self, SHERDS);
             Map<DecoratedPot.Side, Material> sherds = new EnumMap<>(DecoratedPot.Side.class);
             for (int i = 0; i < SIDES.size(); i++) {
-                Material material = i < saved.size() ? Material.matchMaterial((String) saved.get(i)) : null;
+                Object side = self.field(SHERDS) instanceof Compound sides ? sides.get(nameOf(SIDES.get(i)))
+                        : i < saved.size() ? saved.get(i) : null;
+                Object name = side instanceof Compound stack ? stack.string("id") : side;
+                Material material = name == null ? null : Material.matchMaterial((String) name);
                 sherds.put(SIDES.get(i), material == null ? Material.BRICK : material);
             }
             return sherds;
@@ -174,7 +185,13 @@ public final class StationTraits {
                 throw new IllegalArgumentException(sherd + " is no sherd of a pot");
             }
             sherds.put(side, now);
-            self.field(SHERDS, SIDES.stream().<Object>map(each -> sherds.get(each).getKey().toString()).toList());
+            if (Values.current().protocol() < STACKS) {
+                self.field(SHERDS, SIDES.stream().<Object>map(each -> sherds.get(each).getKey().toString()).toList());
+                return;
+            }
+            Compound.Builder sides = Compound.builder();
+            sherds.forEach((each, material) -> sides.put(nameOf(each), Compound.of("id", material.getKey().toString())));
+            self.field(SHERDS, sides.build());
         }
 
         public static List<Material> getShards(HostBlockState self) {

@@ -225,6 +225,17 @@ func (b beings) Spawning(e *entity.Entity, _ *tick.Level, why entities.Reason) b
 	return b.spawning(e, string(why))
 }
 
+func (b beings) Releasing(e *entity.Entity, l *tick.Level, cage geom.BlockPos) bool {
+	if !b.bus.Wants(event.KindSpawnerSpawn) {
+		return true
+	}
+	return b.introducing(e, func() bool {
+		x := event.SpawnerSpawn{Info: b.infoOf(e), W: int32(l.Index), Block: cage}
+		b.bus.Fire(&x)
+		return !x.Cancelled
+	})
+}
+
 func (b beings) Changing(e *entity.Entity, at geom.BlockPos, to registry.State) bool {
 	if !b.bus.Wants(event.KindEntityChangeBlock) {
 		return true

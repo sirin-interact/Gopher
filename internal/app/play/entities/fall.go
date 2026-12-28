@@ -82,7 +82,7 @@ func (s *Entities) impact(sp *entity.Space, e *entity.Entity, body *entity.Body,
 	switch b.Class {
 	case "PowderSnowBlock":
 		return "", 0
-	case "PointedDripstoneBlock":
+	case "PointedDripstoneBlock", "IcicleBlock":
 		// The table has what the tip of a spike does to a fall of ten blocks.
 		depth, share = l.Fallen, 1
 		if s.isSpike(b, state) {

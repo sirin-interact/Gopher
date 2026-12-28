@@ -247,9 +247,12 @@ func (l *level) land(e being, f *Falling, p pos, here state) {
 	fits := t.Any(here, registry.Replaceable|registry.Air) || l.givesWay(p, c)
 	under := l.get(block.Next(p, geom.Down))
 	hangs := l.fallsThrough(under) && !(k.is(concretePowder) && l.touchesWater(p))
-	stays := (k.stands == nil || k.stands(l, p, s)) && !hangs
+	stays := (k.stands == nil || k.stands(l, p, s)) && !hangs && !(k.is(spike) && !spikeStands(l, p, s))
 	if !fits || !stays {
 		l.loseBody(e, f)
+		if k.thud != "" {
+			l.happen(p, k.thud, 0, 0)
+		}
 		return
 	}
 	s = l.soaked(p, s)

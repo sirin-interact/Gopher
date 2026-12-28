@@ -199,9 +199,7 @@ org.bukkit.event.entity.PigZapEvent
 org.bukkit.event.entity.PigZombieAngerEvent
 org.bukkit.event.entity.PiglinBarterEvent
 org.bukkit.event.entity.PlayerLeashEntityEvent
-org.bukkit.event.entity.SpawnerSpawnEvent
 org.bukkit.event.entity.StriderTemperatureChangeEvent
-org.bukkit.event.entity.TrialSpawnerSpawnEvent
 org.bukkit.event.entity.VillagerAcquireTradeEvent
 org.bukkit.event.entity.VillagerCareerChangeEvent
 org.bukkit.event.entity.VillagerReplenishTradeEvent

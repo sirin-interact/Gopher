@@ -7,6 +7,8 @@ import static gopher.value.Check.holds;
 import static gopher.value.Check.needsPack;
 import static gopher.value.Check.same;
 
+import gopher.value.Values;
+import gopher.value.nbt.Compound;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -189,6 +191,8 @@ final class PlaceChecks {
                 copy -> copy.setSherd(DecoratedPot.Side.LEFT, Material.SKULL_POTTERY_SHERD));
         same(Material.SKULL_POTTERY_SHERD, pot.getSherd(DecoratedPot.Side.LEFT));
         same(List.of(Material.BRICK, Material.SKULL_POTTERY_SHERD, Material.BRICK, Material.BRICK), pot.getShards());
+        same(Values.current().protocol() < 777 ? "[brick, skull, brick, brick]" : "{back: brick, front: brick, left: skull, right: brick}",
+                sherdsOf(core.tile(0, 90, 70, 90).get("sherds")));
         fails(IllegalArgumentException.class, () -> pot.setSherd(DecoratedPot.Side.LEFT, Material.STONE));
         CreatureSpawner spawner = changed(Material.SPAWNER, CreatureSpawner.class, copy -> {
             copy.setSpawnedType(EntityType.PIG);
@@ -198,6 +202,20 @@ final class PlaceChecks {
         same(EntityType.PIG, entry.getSnapshot().getEntityType());
         same(new SpawnRule(0, 7, 2, 9), entry.getSpawnRule());
         same(3, entry.getSpawnWeight());
+    }
+
+    /** The saved form in short words. */
+    private static String sherdsOf(Object saved) {
+        if (saved instanceof Compound sides) {
+            return sides.entries().entrySet().stream().sorted(java.util.Map.Entry.comparingByKey())
+                    .map(side -> side.getKey() + ": " + shortened(((Compound) side.getValue()).string("id")))
+                    .collect(java.util.stream.Collectors.joining(", ", "{", "}"));
+        }
+        return ((List<?>) saved).stream().map(name -> shortened((String) name)).toList().toString();
+    }
+
+    private static String shortened(String name) {
+        return name.replace("minecraft:", "").replace("_pottery_sherd", "");
     }
 
     public static void lidsStayOpen() {

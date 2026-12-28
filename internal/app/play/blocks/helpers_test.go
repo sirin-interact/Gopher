@@ -301,11 +301,21 @@ type crowd struct {
 	hatched []key.Key
 	shots   int
 	portals int
+	ailing  []key.Key
+	refuses bool // everything that spawners let out
+	refused int
+	pushed  geom.Vec3
 }
+
+func (c *crowd) Afflict(_ *entity.Entity, effect key.Key, _, _ int32, _ bool, _ string) {
+	c.ailing = append(c.ailing, effect)
+}
+
+func (c *crowd) Push(e *entity.Entity, v geom.Vec3) { c.pushed, e.Body.Vel = v, v }
 
 func (c *crowd) Describe(e *entity.Entity) Being {
 	name := c.scene.data.Entities[e.Type].Key
-	living := name == "minecraft:cow" || name == "minecraft:player"
+	living := name == "minecraft:cow" || name == "minecraft:stray" || name == "minecraft:player"
 	return Being{Eyes: 0.5, Living: living, InTheWay: living, Weighs: true, Burning: c.burning}
 }
 
@@ -322,8 +332,28 @@ func (c *crowd) add(kind string, at geom.Vec3) *entity.Entity {
 	return c.Spawn(nil, c.scene.data.ID("minecraft:entity_type", key.MC(kind)), at, geom.Vec3{}, nil)
 }
 
-func (c *crowd) Hatch(_ *tick.Level, kind key.Key, _ geom.Vec3) { c.hatched = append(c.hatched, kind) }
-func (c *crowd) Remove(_ *tick.Level, e *entity.Entity)         { c.store.Remove(e.ID, entity.Discarded) }
+func (c *crowd) Hatch(_ *tick.Level, kind key.Key, _ geom.Vec3, _ string) bool {
+	c.hatched = append(c.hatched, kind)
+	return !c.refuses
+}
+
+func (c *crowd) Release(_ Place, b *Brood) Birth {
+	if c.refuses {
+		c.refused++
+		return Refused
+	}
+	kind, _ := b.Being.String("id")
+	if int32(len(c.hatched)) >= b.Crowd {
+		return Crowded
+	}
+	c.hatched = append(c.hatched, key.Key(kind))
+	if b.Trial {
+		b.Born = c.add("cow", geom.Vec3{X: 0.5, Y: 1, Z: 3.5})
+	}
+	return Born
+}
+
+func (c *crowd) Remove(_ *tick.Level, e *entity.Entity) { c.store.Remove(e.ID, entity.Discarded) }
 
 func (c *crowd) Pop(_ *tick.Level, _ geom.BlockPos, s item.Stack) {
 	if c.dropped == nil {
@@ -386,6 +416,12 @@ type shelf struct {
 }
 
 func (g goods) Inventory(n int) Inventory { return &shelf{slots: make([]item.Stack, n)} }
+
+// Roast makes the item with the next number in ten ticks of everything but bone meal.
+func (goods) Roast(s item.Stack) (item.Stack, int32, key.Key, bool) {
+	return item.Stack{Item: s.Item + 1, Count: 1}, 10, "test:meal", s.Item > 0
+}
+
 func (goods) Fill(_ Place, _ key.Key, _ int64, into Inventory) {
 	into.Set(0, item.Stack{Item: 1, Count: 1})
 }
@@ -549,6 +585,7 @@ type builder struct {
 	scene     *scene
 	body      *entity.Entity
 	hands     [2]item.Stack
+	bar       [9]item.Stack
 	creative  bool
 	spectator bool
 	sneaking  bool
@@ -599,6 +636,20 @@ func (b *builder) SetHeld(off bool, s item.Stack) {
 	} else {
 		b.hands[0] = s
 	}
+}
+
+func (b *builder) Slot(i int) item.Stack {
+	if i == 0 {
+		return b.hands[0]
+	}
+	return b.bar[i]
+}
+
+func (b *builder) SetSlot(i int, s item.Stack) {
+	if i == 0 {
+		b.hands[0] = s
+	}
+	b.bar[i] = s
 }
 
 func (b *builder) hold(name string, count int32) {
