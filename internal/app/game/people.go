@@ -301,11 +301,27 @@ func (g *Game) selectSlot(p *person, m in.HeldSlot) {
 }
 
 func (g *Game) respawn(p *person) {
-	if !p.body.Dead() {
+	id := p.body.ID
+	if _, waits := g.returning[id]; waits || !p.body.Dead() {
 		return
 	}
-	p.screen.Close(container.Died)
+	g.returning[id] = g.thisTick()
 	had := p.body.Home != nil
+	g.reachHome(p.body, func(err error) {
+		if delete(g.returning, id); p.session.Gone() || !p.body.Dead() {
+			return
+		}
+		if err != nil && p.body.Home != nil {
+			g.log.Warnf("%s cannot come back at its bed: %v", p.body.Name, err)
+			p.body.Tell(translated("block.minecraft.spawn.not_valid"), false)
+		}
+		g.revive(p, had)
+	})
+}
+
+// revive brings somebody back at its bed or anchor, or at the spawn when it has none any more.
+func (g *Game) revive(p *person, had bool) {
+	p.screen.Close(container.Died)
 	to, ok := g.home(p.body)
 	if ok {
 		if _, anchored := g.blocks.AnchorAt(to.Level, p.body.Home.Pos); anchored {
