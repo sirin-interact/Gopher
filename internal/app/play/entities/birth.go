@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -299,6 +300,16 @@ const (
 	gearPoints = 3     // most experience for one
 )
 
+// battered returns a piece of equipment as it is after the fights of its owner.
+func (s *Entities) battered(st item.Stack) item.Stack {
+	if !s.env.Items.Damageable(st) {
+		return st
+	}
+	most := s.env.Items.MaxDamage(st)
+	left := s.rand.Int32N(1 + s.rand.Int32N(max(most-3, 1)))
+	return s.env.Items.WithDamage(st, most-max(left, 1))
+}
+
 // leave fills in what a dead being that is no player leaves behind.
 func (s *Entities) leave(e *entity.Entity, m *Mob, src Source, d *Death) {
 	l, info := s.Level(e), s.Types.Info(e.Type)
@@ -323,8 +334,13 @@ func (s *Entities) leave(e *entity.Entity, m *Mob, src Source, d *Death) {
 			continue
 		}
 		chance := decimal(chances, gearNames[slot], usualDrop)
-		if chance > 1 || byPlayer && s.rand.Float64() < chance {
+		if chance > 0 && chance <= 1 && tool.Patch != nil {
+			chance = min(float64(s.env.Spells.Change(loot.GearDrop, gearNames[MainHand], tool, float32(chance), s.hitContext(e, src))), 1)
+		}
+		if chance > 1 {
 			d.Drops = append(d.Drops, st)
+		} else if byPlayer && s.rand.Float64() < chance {
+			d.Drops = append(d.Drops, s.battered(st))
 		}
 		if chance <= 1 {
 			worn += 1 + s.rand.Int32N(gearPoints)

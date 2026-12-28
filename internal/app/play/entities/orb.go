@@ -6,6 +6,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -240,5 +242,43 @@ func (s *Entities) takeOrb(p *Player, e *entity.Entity, o *Orb) {
 	if o.Count <= 0 {
 		s.exit(e, entity.Killed)
 	}
-	s.AddExperience(p, o.Value)
+	if left := s.mend(p, o.Value); left > 0 {
+		s.AddExperience(p, left)
+	}
+}
+
+// mend repairs what a player wears and holds, as far as enchantments turn experience into that. It returns the points that are left.
+func (s *Entities) mend(p *Player, points int32) int32 {
+	for points > 0 {
+		var some [gearSlots]struct {
+			slot int
+			st   item.Stack
+			most int32 // that the points repair
+		}
+		n := 0
+		for gear := range BodyArmor {
+			st := p.equipment(gear)
+			if st.Count <= 0 || st.Patch == nil || !s.env.Items.Damageable(st) || s.env.Items.Damage(st) <= 0 {
+				continue
+			}
+			by := s.env.Spells.Change(loot.RepairByXP, gearNames[gear], st, float32(points), &loot.Context{Rand: s.rand, Tool: st})
+			if by == float32(points) || !(by >= 1) {
+				continue
+			}
+			some[n].slot, some[n].st, some[n].most = inventorySlots[gear], st, int32(min(by, math.MaxInt32/2))
+			if gear == MainHand {
+				some[n].slot = p.Held
+			}
+			n++
+		}
+		if n == 0 {
+			break
+		}
+		x := &some[s.rand.IntN(n)]
+		worn := s.env.Items.Damage(x.st)
+		healed := min(x.most, worn)
+		p.Inventory.Set(x.slot, s.env.Items.WithDamage(x.st, worn-healed))
+		points -= int32(int64(points) * int64(healed) / int64(x.most))
+	}
+	return points
 }

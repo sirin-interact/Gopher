@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 )
 
 func TestPausesEndWithALife(t *testing.T) {
@@ -178,4 +179,55 @@ func TestEndlessTridentHits(t *testing.T) {
 	e := b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:trident"), At: geom.Vec3{X: 0.5, Y: 64.5, Z: 0.5}, Way: geom.Vec3{Z: 1}, Force: 1, Damage: 1e300, Crit: true})
 	b.strikesAt(e, e.Logic.(*Projectile), impact{other: cow.ID, speed: geom.Vec3{Z: 1}})
 	equal(t, "dead", LivingOf(cow).Dead(), true)
+}
+
+// TestRewrittenEffects is about plugins that write the data of a being: its effects go on, each once in a tick.
+func TestRewrittenEffects(t *testing.T) {
+	b := newMeadow(t, nil)
+	speed := b.effect("speed")
+	rewrite := func(e *entity.Entity, from *entity.Entity) *Mob {
+		saved := b.Save(from).Put("UUID", uuidInts(e.UUID))
+		if err := b.Rewrite(e, saved); err != nil {
+			t.Fatal(err)
+		}
+		return e.Logic.(*Mob)
+	}
+	left := func(m *Mob) int32 { return m.ailment(speed).Ticks }
+
+	sick, _ := b.put("cow", 0.5, 64, 0.5)
+	b.afflict(sick, "speed", 0, 100)
+	m := rewrite(sick, sick)
+	b.afflict(sick, "regeneration", 0, 100)
+	b.pass(10)
+	equal(t, "ticks left after a rewrite", left(m), 90)
+
+	well, _ := b.put("cow", 5.5, 64, 0.5)
+	m = rewrite(well, sick)
+	b.pass(10)
+	equal(t, "ticks left of written effects", left(m), 80)
+}
+
+type mending struct{ noSpells }
+
+func (mending) Change(q loot.Quantity, _ string, st item.Stack, v float32, _ *loot.Context) float32 {
+	if q == loot.RepairByXP && st.Patch != nil {
+		return 2 * v
+	}
+	return v
+}
+
+func TestMending(t *testing.T) {
+	b := newMeadow(t, func(e *Env) { e.Spells = mending{} })
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	worn := func(slot int) int32 { return b.env.Items.Damage(p.Inventory.Get(slot)) }
+	p.Inventory.Set(0, b.env.Items.WithDamage(b.enchanted("iron_sword"), 10))
+	p.Inventory.Set(inventorySlots[Feet], b.env.Items.WithDamage(b.enchanted("iron_boots"), 4))
+	p.Inventory.Set(1, b.env.Items.WithDamage(b.enchanted("iron_axe"), 10)) // not in a hand
+	equal(t, "points left of a few", b.mend(p, 3), 0)
+	equal(t, "wear after a few points", worn(0)+worn(inventorySlots[Feet]), 8)
+	equal(t, "points left of many", b.mend(p, 10), 6)
+	equal(t, "wear after many points", worn(0)+worn(inventorySlots[Feet]), 0)
+	equal(t, "wear of what lies in the bag", worn(1), 10)
+	b.Award(b.level, p.Body.Pos, 7)
+	b.until("the experience", 100, func() bool { return p.XP.Total == 7 })
 }
