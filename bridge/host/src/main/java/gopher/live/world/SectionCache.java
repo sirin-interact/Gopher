@@ -249,9 +249,12 @@ final class SectionCache {
         if (!physics && waits(world, x, y, z, state)) {
             return;
         }
+        Section section = section(world, x >> 4, y >> 4, z >> 4);
+        int lastChanged = section.lastChanged;
+        section.lastChanged = NEVER; // until this one has not failed
         int revision = physics ? Live.core().blockSet(world, x, y, z, state, true)
                 : overtaking(() -> Live.core().blockSet(world, x, y, z, state, false));
-        Section section = section(world, x >> 4, y >> 4, z >> 4);
+        section.lastChanged = lastChanged;
         if (section.fetched && revision == section.revision + 1) {
             section.set(index(x, y, z), state);
             section.revision = revision;
