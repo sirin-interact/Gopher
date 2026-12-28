@@ -136,6 +136,17 @@ var outVectors = []struct {
 	{"minecraft:set_score [plain]", "set_score", &out.Score{Owner: "Steve", Objective: "kills", Value: 5}, "055374657665056b696c6c73050000"},
 	{"minecraft:reset_score [one]", "reset_score", &out.Score{Owner: "Steve", Objective: "kills", Remove: true}, "05537465766501056b696c6c73"},
 	{"minecraft:reset_score [all]", "reset_score", &out.Score{Owner: "Steve", Remove: true}, "05537465766500"},
+	{"minecraft:set_objective [add, blank format]", "set_objective", &out.Objective{Name: "kills", Title: text.Plain("Kills"), Hearts: true, Format: nbt.NewCompound().Put("type", "blank")}, "056b696c6c73000800054b696c6c73010100"},
+	{"minecraft:set_score [display + fixed]", "set_score", &out.Score{Owner: "Steve", Objective: "kills", Value: -5, Shown: plainText("S"),
+		Format: nbt.NewCompound().Put("type", "minecraft:fixed").Put("value", "five")}, "055374657665056b696c6c73fbffffff0f0108000153010208000466697665"},
+	{"minecraft:set_score [styled]", "set_score", &out.Score{Owner: "Steve", Objective: "kills", Value: 5,
+		Format: nbt.NewCompound().Put("type", "styled").PutBool("bold", true)}, "055374657665056b696c6c73050001010a010004626f6c640100"},
+	{"minecraft:show_dialog [registry holder]", "show_dialog", &out.Dialog{ID: 2}, "03"},
+	{"minecraft:show_dialog [inline notice]", "show_dialog", &out.Dialog{ID: registry.None, Body: nbt.NewCompound().Put("action", nbt.NewCompound().Put("label", "OK")).
+		Put("title", "Hi").Put("type", "minecraft:notice")}, "000a0a0006616374696f6e0800056c6162656c00024f4b000800057469746c65000248690800047479706500106d696e6563726166743a6e6f7469636500"},
+	{"minecraft:clear_dialog", "clear_dialog", &out.Dialog{ID: registry.None}, ""},
+	{"minecraft:award_stats", "award_stats", &out.Statistics{Values: []out.Statistic{{Kind: 8, Entry: 23, Value: 12}}}, "0108170c"},
+	{"minecraft:award_stats [item stat]", "award_stats", &out.Statistics{Values: []out.Statistic{{Kind: 2, Entry: 1, Value: 300}}}, "010201ac02"},
 	{"minecraft:set_player_team [create]", "set_player_team", &out.Team{Name: "red", Title: text.Plain("red"), Prefix: text.Plain("[R]"), Color: 12, Flags: 3, Members: []string{"Steve"}}, "03726564000800037265640800035b525d0800000000010c0301055374657665"},
 	{"set_player_team [modify, no colour]", "set_player_team", &out.Team{Name: "red", Op: 2, Title: text.Plain("red"), Tags: 2, Collision: 3, Color: -1, Flags: 1}, "037265640208000372656408000008000002030001"},
 	{"minecraft:set_player_team [remove]", "set_player_team", &out.Team{Name: "red", Op: 1}, "0372656401"},
@@ -218,6 +229,7 @@ var owners = map[string]key.Key{
 	"BlockEntityData.Type": blockEntityTypes, "BlockEvent.Block": blocks, "Explosion.Particle": particleTypes, "Explosion.Sound": sounds,
 	"Particles.Type": particleTypes, "Sound.ID": sounds, "Clock.ID": worldClocks, "Spawn.Dimension": dimensionTypes, "PlayerChat.Type": "minecraft:chat_type",
 	"RecipeData.Sets": items, "StonecutterRecipe.Input": items, "StonecutterRecipe.Result": items, "Claim.Item": items, "Claim.Added": componentTypes,
+	"Dialog.ID": "minecraft:dialog", "Statistic.Kind": "minecraft:stat_type", "Statistic.Entry": "minecraft:custom_stat",
 	"Claim.Removed": componentTypes, "Beacon.Primary": effects, "Beacon.Secondary": effects,
 }
 
