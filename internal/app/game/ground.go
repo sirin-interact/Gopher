@@ -130,7 +130,9 @@ func (g *Game) dig(p *person, m in.Dig) {
 	case in.SwapHands:
 		g.swapHands(p)
 	case in.ReleaseUse:
-		g.entities.Release(p.body)
+		if !g.entities.Release(p.body) {
+			p.screen.Resend()
+		}
 	case in.CancelUse:
 		g.entities.StopUsing(p.body)
 	case in.StartDig:
@@ -186,8 +188,11 @@ func (g *Game) use(p *person, m in.Use) {
 		p.screen.Resend()
 		return
 	}
+	held := p.hand.Held(m.Off)
 	if g.blocks.Use(p.hand, m.Off) || p.alive() && g.entities.UseItem(p.body, m.Off) {
 		g.used(p, m.Off)
+	} else if !held.Empty() {
+		p.screen.Resend() // the client may have used it up
 	}
 }
 

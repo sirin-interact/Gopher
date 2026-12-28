@@ -14,8 +14,8 @@ import (
 	"github.com/sirin-interact/gopher/tools/bots/client"
 )
 
-// guests are plugins about worlds, boards, claims, menus and shops. Their files are only used when they are in GOPHER_PLUGINS.
-var guests = []struct {
+// visitors are plugins about worlds, boards, claims, menus and shops. Their files are only used when they are in GOPHER_PLUGINS.
+var visitors = []struct {
 	jar   string
 	needs []string
 	try   func(*evening)
@@ -32,7 +32,7 @@ var guests = []struct {
 func TestGuests(t *testing.T) { withGate(t, testGuests) }
 
 func testGuests(t *testing.T, k *kit, jars string) {
-	for _, p := range guests {
+	for _, p := range visitors {
 		t.Run(p.jar, func(t *testing.T) {
 			var files []string
 			for _, name := range append(slices.Clone(p.needs), p.jar) {

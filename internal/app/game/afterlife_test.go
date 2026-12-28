@@ -1,0 +1,179 @@
+package game
+
+import (
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/plugapi"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+// lying counts the items of a type that lie around.
+func (r *rig) lying(name key.Key) (n int32) {
+	r.Helper()
+	list := r.of("minecraft:item")
+	r.do(func() {
+		for _, e := range list {
+			if it := e.Logic.(*entities.Item); it.Stack.Item == itemOf(r.disk.data, name) {
+				n += it.Stack.Count
+			}
+		}
+	})
+	return n
+}
+
+func TestTheDeadLeaveWhatTheirWindowsHold(t *testing.T) {
+	d := newDisk(testData())
+	r, h := startWithPlugins(t, d)
+	deaths := hear[event.PlayerDeath](h, nil)
+	a := r.join("Alice")
+	who := a.person()
+	stone := item.Stack{Item: itemOf(d.data, "minecraft:stone"), Count: 5}
+	r.do(func() {
+		who.screen.Window().Carried = stone
+		crafts := &who.screen.Window().Slots[1]
+		crafts.Inv.Set(crafts.Index, stone)
+		r.entities.Kill(who.body.Entity)
+	})
+	if len(*deaths) != 1 || len((*deaths)[0].Drops) != 1 || (*deaths)[0].Drops[0].Count != 10 {
+		t.Errorf("the plugins heard of %+v", *deaths)
+	}
+	if n := r.lying("minecraft:stone"); n != 10 {
+		t.Errorf("%d stones lie around", n)
+	}
+	a.push(in.Respawn{})
+	a.settle()
+	r.do(func() {
+		for i := range who.screen.Inv.Len() {
+			if st := who.screen.Inv.Get(i); !st.Empty() {
+				t.Errorf("slot %d of the next life has %+v", i, st)
+			}
+		}
+	})
+}
+
+// TestKickedByTheirDeath is about plugins that put out whoever dies.
+func TestKickedByTheirDeath(t *testing.T) {
+	for _, way := range []struct {
+		name string
+		kick func(r *rig, h *host, p *person)
+	}{
+		{"plugin", func(_ *rig, h *host, p *person) { _ = h.core.PlayerKick(int32(p.body.ID), text.Plain("dead")) }},
+		{"command", func(r *rig, _ *host, p *person) { keeper{r.Game}.Kick(player{p}, text.Plain("dead")) }},
+	} {
+		t.Run(way.name, func(t *testing.T) {
+			d := newDisk(testData())
+			r, h := startWithPlugins(t, d)
+			a := r.join("Alice")
+			who := a.person()
+			h.On(event.KindPlayerDeath, func(event.Event) { way.kick(r, h, who) })
+			r.hold(who, 2, "minecraft:stone", 5)
+			var saved *nbt.Compound
+			r.do(func() {
+				r.entities.Kill(who.body.Entity)
+				if !who.session.Gone() {
+					t.Error("Alice is still there")
+				}
+				saved = r.entities.SavePlayer(who.body)
+			})
+			if n := r.lying("minecraft:stone"); n != 5 {
+				t.Errorf("%d stones lie around", n)
+			}
+			if list, _ := saved.List("Inventory"); list.Len() != 0 {
+				t.Errorf("Alice also keeps %s", nbt.Format(saved))
+			}
+		})
+	}
+}
+
+func TestPluginsEndALifeWithoutDamage(t *testing.T) {
+	r, h := startWithPlugins(t, newDisk(testData()))
+	hits := hear(h, func(e *event.EntityDamage) { e.Cancelled = true })
+	a := r.join("Alice")
+	who := a.person()
+	r.do(func() {
+		if err := h.core.EntitySetNumber(int32(who.body.ID), uint16(plugapi.NumHealth), 0); err != nil || !who.body.Dead() {
+			t.Errorf("%v, health %v", err, who.body.Health)
+		}
+	})
+	if len(*hits) != 0 {
+		t.Errorf("the plugins heard of %+v", *hits)
+	}
+}
+
+// TestWhoIsBehindAnExplosion looks at what plugins hear, which protect against creepers and TNT by the damager and the cause.
+func TestWhoIsBehindAnExplosion(t *testing.T) {
+	r, h := startWithPlugins(t, newDisk(testData()))
+	r.run("difficulty normal")
+	hits := hear[event.EntityDamage](h, nil)
+	who := r.join("Alice").person()
+	at := who.body.Body.Pos
+	heard := func(what string, by, direct *entity.Entity) {
+		t.Helper()
+		r.until("the explosion", func() (done bool) {
+			r.do(func() { done = len(*hits) > 0 })
+			return done
+		})
+		r.do(func() {
+			id := int32(-1)
+			if by != nil {
+				id = int32(by.ID)
+			}
+			if x := (*hits)[0]; x.Cause != "ENTITY_EXPLOSION" || x.ID != int32(who.body.ID) || x.Direct != int32(direct.ID) || x.By != id {
+				t.Errorf("%s: the plugins heard of %+v", what, x)
+			}
+			*hits = nil
+		})
+	}
+	var thing *entity.Entity
+	r.do(func() {
+		thing = r.entities.DropItem(r.main().level, plusX(at, 9), geom.Vec3{}, item.Stack{Item: itemOf(r.disk.data, "minecraft:stone"), Count: 1}, 0)
+		if _, err := h.core.WorldExplode(plugapi.Loc{X: at.X + 1, Y: at.Y, Z: at.Z}, 1, false, false, int32(thing.ID)); err != nil {
+			t.Error(err)
+		}
+	})
+	heard("a thing", nil, thing)
+	creeper := r.put("minecraft:creeper", plusX(at, 2))
+	r.do(func() {
+		m := creeper.Logic.(*entities.Mob)
+		m.Still, m.Nature.(*entities.Creeper).Lit, m.Nature.(*entities.Creeper).Swell = false, true, 29
+		who.body.SetPause(0)
+	})
+	heard("a creeper", creeper, creeper)
+	if !r.pullBack(creeper, at) {
+		t.Error("the creeper is still there")
+	}
+}
+
+// TestRefusedThrowsAreTakenBack is about clients, which use up at once what they throw.
+func TestRefusedThrowsAreTakenBack(t *testing.T) {
+	d := newDisk(testData())
+	r, h := startWithPlugins(t, d)
+	a := r.join("Alice")
+	who := a.person()
+	h.On(event.KindProjectileLaunch, func(e event.Event) { e.(*event.ProjectileLaunch).Cancelled = true })
+	resent := func() (n int) {
+		for _, m := range a.read() {
+			if _, ok := m.(*out.Contents); ok {
+				n++
+			}
+		}
+		return n
+	}
+	r.hold(who, 0, "minecraft:snowball", 5)
+	a.settle()
+	before := resent()
+	a.push(in.Use{})
+	a.settle()
+	if n := resent(); n != before+1 {
+		t.Errorf("a snowball: %d times the whole inventory", n-before)
+	}
+}

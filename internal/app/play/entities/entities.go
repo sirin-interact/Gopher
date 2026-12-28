@@ -40,6 +40,8 @@ type Env struct {
 	Active func(*tick.Level, geom.ChunkPos) bool
 	// Travel takes a player to another place together with its client. Nil lets the entities move it alone.
 	Travel func(p *Player, to Place, cause string) bool
+	// Parting gives a player who is about to die what it holds in its windows. It may be nil.
+	Parting func(p *Player)
 	// Merge is how far apart equal items flow together, sideways between their boxes.
 	Merge float64
 	Seed  uint64
@@ -290,9 +292,16 @@ func (s system) Run(t *tick.Tick) { s.run(t) }
 
 func (s *Entities) sweep(*tick.Tick) {
 	for _, r := range s.rooms {
-		if r != nil {
-			r.ents.Sweep()
+		if r == nil {
+			continue
 		}
+		for _, e := range r.ents.Gone() {
+			// Blocks and plugins take entities out of the store without a word to their riders.
+			if !alive(e) && (e.Vehicle != 0 || len(e.Riders) > 0) {
+				s.letGo(r, e)
+			}
+		}
+		r.ents.Sweep()
 	}
 }
 

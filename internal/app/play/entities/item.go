@@ -307,18 +307,30 @@ func (s *Entities) scattered() geom.Vec3 {
 	return geom.Vec3{X: -math.Sin(angle) * speed, Y: float64(float32(0.2)), Z: math.Cos(angle) * speed}
 }
 
-// Throw lets a player drop a stack that was taken out of its inventory already. It returns false when a plugin refuses;
-// the stack is not in the world then.
+// Throw lets a player drop a stack that was taken out of its inventory already. It returns false when a plugin refuses: the
+// player gets the stack back then, as far as it has room.
 func (s *Entities) Throw(p *Player, st item.Stack) bool {
 	if st.Count <= 0 {
 		return false
 	}
 	e := s.throwItem(p.Entity, st)
-	e.Logic.(*Item).Thrower, e.Dim = p.UUID, p.Dim
-	if !s.env.Listener.Dropping(p, e) || !alive(p.Entity) {
+	it := e.Logic.(*Item)
+	it.Thrower, e.Dim = p.UUID, p.Dim
+	if !s.env.Listener.Dropping(p, e) {
+		s.takeBack(p, it.Stack)
 		return false
 	}
-	return !alive(e) || s.release(e, s.Level(p.Entity), e.Logic.(*Item).Stack)
+	return !alive(e) || s.release(e, s.Level(p.Entity), it.Stack)
+}
+
+// takeBack returns what a player may not drop, to its hand if that is empty.
+func (s *Entities) takeBack(p *Player, st item.Stack) {
+	if p.Inventory.Get(p.Held).Count <= 0 {
+		p.Inventory.Set(p.Held, st)
+	} else if left := p.Inventory.Give(st, p.Held); left.Count > 0 {
+		e := s.throwItem(p.Entity, left)
+		s.release(e, s.Level(p.Entity), left)
+	}
 }
 
 // taken shows how something flies to whoever picks it up.

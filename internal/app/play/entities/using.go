@@ -115,24 +115,28 @@ func (p *Player) Using() (st item.Stack, ticks, left int32) {
 // Blocking reports whether a player holds up a shield that protects it.
 func (p *Player) Blocking() bool { return p.using.what == holdsShield && p.using.ticks >= shieldRaised }
 
-// Release ends the use of an item as its player wants: a bow shoots.
-func (s *Entities) Release(p *Player) {
+// Release ends the use of an item as its player wants: a bow shoots. It returns false when nothing flies that its client may
+// have seen.
+func (s *Entities) Release(p *Player) bool {
 	u := p.using
-	if s.StopUsing(p); u.what == idle || p.Inventory.Get(p.slot(u.off)) != u.st {
-		return
+	now := p.Inventory.Get(p.slot(u.off))
+	if s.StopUsing(p); u.what == idle || now.Count <= 0 || now.Item != u.st.Item {
+		return true
 	}
+	u.st = now
 	switch u.what {
 	case drawsBow:
-		s.ShootBow(p, u.off, u.ticks)
+		return s.ShootBow(p, u.off, u.ticks)
 	case loadsCrossbow:
 		if u.ticks >= s.loadTime(u.st) {
 			s.load(p, u.off, u.st)
 		}
 	case aimsTrident:
 		if u.ticks >= tridentTime {
-			s.throwTrident(p, u.off, u.st)
+			return s.throwTrident(p, u.off, u.st)
 		}
 	}
+	return true
 }
 
 // tickUsing goes on with the use of an item.
@@ -485,28 +489,29 @@ func (s *Entities) shootCrossbow(p *Player, off bool, st item.Stack) bool {
 
 // --- tridents -----------------------------------------------------------------------------------------------------------
 
-func (s *Entities) throwTrident(p *Player, off bool, st item.Stack) {
+func (s *Entities) throwTrident(p *Player, off bool, st item.Stack) bool {
 	slot := p.slot(off)
 	if s.env.Items.Damageable(st) && s.env.Items.Damage(st) >= s.env.Items.MaxDamage(st)-1 {
-		return // the last use is not for throwing
+		return true // the last use is not for throwing
 	}
 	if spin := s.env.Spells.Change(loot.SpinForce, "", st, 0, &loot.Context{Rand: s.rand, Tool: st}); spin > 0 {
 		s.whirl(p, slot, st, float64(spin))
-		return
+		return true
 	}
 	left, broke := s.wornDown(st, 1)
 	if broke {
-		return
+		return true
 	}
 	shot := Shot{Kind: s.Types.ID("minecraft:trident"), Item: left.WithCount(1), Weapon: left.WithCount(1), Force: tridentForce, Spread: 1, Damage: tridentDamage, Pickup: Anybody}
 	if p.Abilities.Instabuild {
 		shot.Pickup = CreativeOnly
 	}
 	if s.ShootFrom(p.Entity, shot, 0) == nil {
-		return
+		return false
 	}
 	s.play(p.Entity, "minecraft:item.trident.throw", 1, 1, true)
 	p.use(slot, st)
+	return true
 }
 
 // whirl pulls a player along with its trident, in water and rain.
@@ -553,7 +558,7 @@ func (s *Entities) shielded(e *entity.Entity, src *Source, h *hurt, amount float
 	if by != nil && missile == nil && alive(by) && (src.Direct == nil || src.Direct == by) {
 		if l := LivingOf(by); l != nil {
 			s.Knock(by, l, 0.5, e.Body.Pos.X-by.Body.Pos.X, e.Body.Pos.Z-by.Body.Pos.Z)
-			if seconds := decimal(s.compoundPart(l.Gear[MainHand], weaponPart), "disable_blocking_for_seconds", 0); seconds > 0 {
+			if seconds := decimal(s.compoundPart(held(by), weaponPart), "disable_blocking_for_seconds", 0); seconds > 0 {
 				s.SetCooldown(p, s.groupOf(st), int32(seconds*perSecond))
 				s.StopUsing(p)
 				s.play(e, "minecraft:item.shield.break", 0.8, 0.8+s.rand.Float32()*0.4, true)
@@ -577,19 +582,16 @@ func (s *Entities) savedByTotem(e *entity.Entity, l *Living, h *hurt) bool {
 	}
 	for _, gear := range [...]uint8{MainHand, OffHand} {
 		st := l.Gear[gear]
+		p, ok := e.Logic.(*Player)
+		if ok {
+			st = p.equipment(gear)
+		}
 		about := s.compoundPart(st, totemPart)
 		if about == nil {
 			continue
 		}
-		if p, ok := e.Logic.(*Player); ok {
-			slot := p.Held
-			if gear == OffHand {
-				slot = inventorySlots[OffHand]
-			}
-			if p.Inventory.Get(slot) != st {
-				continue
-			}
-			p.Inventory.Set(slot, shrunk(st))
+		if ok {
+			p.Inventory.Set(p.slot(gear == OffHand), shrunk(st))
 			p.wear(s)
 		} else {
 			s.dress(e, l, func(slot uint8) item.Stack {

@@ -31,6 +31,7 @@ const (
 	inWall     key.Key = "minecraft:in_wall"
 	belowWorld key.Key = "minecraft:out_of_world"
 	Killed     key.Key = "minecraft:generic_kill"
+	anything   key.Key = "minecraft:generic"
 	magic      key.Key = "minecraft:magic"
 
 	indirectMagic key.Key = "minecraft:indirect_magic"
@@ -372,8 +373,8 @@ func weaponOf(src *Source) item.Stack {
 			return x.Weapon
 		}
 	}
-	if l := LivingOf(src.By); l != nil && (src.Direct == nil || src.Direct == src.By) {
-		return l.Gear[MainHand]
+	if src.By != nil && (src.Direct == nil || src.Direct == src.By) {
+		return held(src.By)
 	}
 	return item.Stack{}
 }

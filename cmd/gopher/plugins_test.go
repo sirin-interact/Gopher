@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"os/exec"
@@ -71,6 +72,10 @@ func (k *kit) pluginFolder(t *testing.T, properties string, jars ...string) stri
 	t.Helper()
 	dir := k.folder(t, properties)
 	k.share(t, dir, "server")
+	// Plugins have their libraries downloaded at the first start, which takes minutes. A cache may have them already.
+	if err := os.CopyFS(filepath.Join(dir, "libraries"), os.DirFS(filepath.Join(k.cache, "plugin-libraries"))); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
+	}
 	for _, jar := range jars {
 		content, err := os.ReadFile(jar)
 		if err == nil {

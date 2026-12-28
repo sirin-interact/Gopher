@@ -38,7 +38,8 @@ func register(d *registry.Data, name string, entries ...string) { itemtest.Regis
 func testData() *registry.Data {
 	d := entitytest.New()
 	things := itemtest.Data(itemtest.Spec{Name: "stone"}, itemtest.Spec{Name: "glass"}, itemtest.Spec{Name: "chest"}, itemtest.Spec{Name: "leather_boots", Stack: 1},
-		itemtest.Spec{Name: "oak_stairs"}, itemtest.Spec{Name: "iron_pickaxe", Durability: 250, Components: map[string]any{"tool": nbt.NewCompound().Put("default_mining_speed", float32(50))}})
+		itemtest.Spec{Name: "oak_stairs"}, itemtest.Spec{Name: "iron_pickaxe", Durability: 250, Components: map[string]any{"tool": nbt.NewCompound().Put("default_mining_speed", float32(50))}},
+		itemtest.Spec{Name: "snowball", Stack: 16})
 	d.Items, d.Enums["DyeColor"] = things.Items, things.Enums["DyeColor"]
 	for _, name := range []key.Key{"minecraft:item", "minecraft:data_component_type"} {
 		d.Reg[name] = things.Reg[name]

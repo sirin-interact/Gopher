@@ -286,9 +286,30 @@ func (s *Entities) burn(e *entity.Entity, l *Living) {
 
 // die is called once, right after the health ran out.
 func (s *Entities) die(e *entity.Entity, l *Living, src Source) {
-	d, level, at, mouth := Death{Source: src}, s.Level(e), e.Body.Pos, s.mouth(e)
 	p, isPlayer := e.Logic.(*Player)
-	if isPlayer {
+	if !isPlayer {
+		s.perish(e, l, nil, src)
+		return
+	}
+	p.dying = true
+	s.perish(e, l, p, src)
+	p.dying = false
+	list := p.afterwards
+	p.afterwards = nil
+	for _, f := range list {
+		f()
+	}
+}
+
+// perish is the death of somebody. p is nil for what is no player.
+func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
+	if p != nil && s.env.Parting != nil {
+		if s.env.Parting(p); !alive(e) {
+			return
+		}
+	}
+	d, level, at, mouth := Death{Source: src}, s.Level(e), e.Body.Pos, s.mouth(e)
+	if p != nil {
 		s.lastWill(p, &d)
 	}
 	m, isMob := e.Logic.(*Mob)
@@ -304,7 +325,7 @@ func (s *Entities) die(e *entity.Entity, l *Living, src Source) {
 	if !alive(e) {
 		return
 	}
-	if isPlayer {
+	if p != nil {
 		s.bury(p, &d, Spot{level.Dim.Key, blockAt(at)})
 	}
 	// The listener may have brought it back to life, but what it leaves behind it has lost.
@@ -330,7 +351,7 @@ func (s *Entities) die(e *entity.Entity, l *Living, src Source) {
 
 // rot removes a dead body after a while.
 func (s *Entities) rot(e *entity.Entity, l *Living) {
-	if l.DeadFor++; l.DeadFor == deathLasts {
+	if l.DeadFor++; l.DeadFor >= deathLasts {
 		s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.poof})
 		s.exit(e, entity.Killed)
 	}

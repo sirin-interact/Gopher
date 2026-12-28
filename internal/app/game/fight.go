@@ -22,7 +22,7 @@ func (g *Game) addEntities(listener entities.Listener) (err error) {
 	complained := map[string]bool{}
 	g.entities, err = entities.New(entities.Env{
 		Data: g.data, Items: g.items, Rules: rules{g}, Audience: audience{g}, Listener: factions{listener, g}, Spells: spells, Loot: g.goods.Loot, Shops: shops{g},
-		Sky: heavens{g}, Blasts: ground{g}, Ground: ground{g}, Active: g.chunks.Active, Merge: g.opt.ItemMerge, Component: g.opt.Component, Travel: g.travel,
+		Sky: heavens{g}, Blasts: ground{g}, Ground: ground{g}, Active: g.chunks.Active, Merge: g.opt.ItemMerge, Component: g.opt.Component, Travel: g.travel, Parting: g.part,
 		Seed: g.rand.Uint64(), Warn: func(err error) {
 			if said := err.Error(); !complained[said] {
 				complained[said] = true
@@ -66,6 +66,13 @@ func (g *Game) travel(p *entities.Player, to entities.Place, cause string) bool 
 		return false
 	}
 	return who.session.Teleport(session.Place{Level: to.Level, Pos: to.Pos, Rot: to.Rot}, cause)
+}
+
+// part takes a dying player away from its window, before anybody counts what it leaves.
+func (g *Game) part(p *entities.Player) {
+	if who := g.personOf(p.Entity); who != nil {
+		who.screen.Close(container.Died)
+	}
 }
 
 func (g *Game) attack(p *person, m in.Attack) {
