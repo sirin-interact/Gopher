@@ -97,6 +97,7 @@ public final class Events {
             case 111 -> new PlayerCustomClick(in);
             case 112 -> new WorldSave(in);
             case 113 -> new ChunkGenerate(in);
+            case 140 -> new EntityResurrect(in);
             default -> throw new IllegalArgumentException("unknown event " + number);
         };
         in.end();
@@ -3978,6 +3979,30 @@ public final class Events {
             if ((changed & 0x8) != 0) {
                 out.list(this.entities, Out::bytes);
             }
+        }
+    }
+
+    public static final class EntityResurrect extends Event {
+        public static final int NUMBER = 140;
+        private final int id;
+        private final int hand;
+
+        EntityResurrect(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.hand = in.u8();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int hand() {
+            return this.hand;
+        }
+
+        @Override
+        void body(Out out) {
         }
     }
 }

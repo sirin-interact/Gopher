@@ -53,6 +53,7 @@ import org.bukkit.event.entity.EntityMountEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.entity.EntityPortalEvent;
 import org.bukkit.event.entity.EntityRegainHealthEvent;
+import org.bukkit.event.entity.EntityResurrectEvent;
 import org.bukkit.event.entity.EntityShootBowEvent;
 import org.bukkit.event.entity.EntitySpawnEvent;
 import org.bukkit.event.entity.EntityTargetEvent;
@@ -117,6 +118,7 @@ final class EntityEvents {
         bridge.on(Events.ExplosionPrime.NUMBER, EntityEvents::primed, ExplosionPrimeEvent.class);
         bridge.on(Events.VehicleEnter.NUMBER, EntityEvents::boarded, VehicleEnterEvent.class,
                 VehicleExitEvent.class, EntityMountEvent.class, EntityDismountEvent.class);
+        bridge.on(Events.EntityResurrect.NUMBER, EntityEvents::revived, EntityResurrectEvent.class);
         bridge.on(Events.LightningStrike.NUMBER, EntityEvents::struck, LightningStrikeEvent.class);
     }
 
@@ -373,6 +375,14 @@ final class EntityEvents {
         if (event.getFire() != e.fire()) {
             e.fire(event.getFire());
         }
+    }
+
+    /** Without a totem the event starts cancelled, and whoever dies lives on when a plugin changes that. */
+    private static void revived(Events.EntityResurrect e) {
+        EquipmentSlot hand = Wire.hand(e.hand());
+        EntityResurrectEvent event = new EntityResurrectEvent(Wire.entity(e.id(), LivingEntity.class), hand);
+        event.setCancelled(hand == null);
+        EventBridge.call(e, event);
     }
 
     /** Anything can be ridden, but only boats, carts, horses and the like are vehicles. */

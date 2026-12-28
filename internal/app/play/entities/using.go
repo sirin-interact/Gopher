@@ -565,38 +565,49 @@ func entityLogic[T any](e *entity.Entity) (x T, ok bool) {
 	return x, ok
 }
 
-// savedByTotem keeps somebody alive who holds a totem.
+// NoTotem stands for the hand of somebody who holds no totem.
+const NoTotem = math.MaxUint8
+
+// savedByTotem keeps somebody alive who holds a totem, or whom a listener does not want to die.
 func (s *Entities) savedByTotem(e *entity.Entity, l *Living, h *hurt) bool {
 	if h.ignoresInvulnerable {
 		return false
 	}
+	hand, _ := s.totemOf(e, l)
+	if !s.env.Listener.Reviving(e, hand) || !l.Dead() || s.roomOf(e) == nil {
+		return !l.Dead()
+	}
+	hand, st := s.totemOf(e, l) // the listener may have taken it
+	if hand == NoTotem {
+		st = item.Stack{Item: s.data.ID("minecraft:item", "minecraft:totem_of_undying"), Count: 1}
+	} else if p, ok := e.Logic.(*Player); ok {
+		p.Inventory.Set(p.slot(hand == OffHand), shrunk(st))
+		p.wear(s)
+	} else {
+		s.dress(e, l, func(slot uint8) item.Stack {
+			if slot == hand {
+				return shrunk(st)
+			}
+			return l.Gear[slot]
+		})
+	}
+	s.SetHealth(e, 1)
+	s.workOf(e, first(s.compoundPart(st, totemPart).List("death_effects")))
+	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.revived})
+	return true
+}
+
+func (s *Entities) totemOf(e *entity.Entity, l *Living) (hand uint8, st item.Stack) {
 	for _, gear := range [...]uint8{MainHand, OffHand} {
 		st := l.Gear[gear]
-		p, ok := e.Logic.(*Player)
-		if ok {
+		if p, ok := e.Logic.(*Player); ok {
 			st = p.equipment(gear)
 		}
-		about := s.compoundPart(st, totemPart)
-		if about == nil {
-			continue
+		if s.compoundPart(st, totemPart) != nil {
+			return gear, st
 		}
-		if ok {
-			p.Inventory.Set(p.slot(gear == OffHand), shrunk(st))
-			p.wear(s)
-		} else {
-			s.dress(e, l, func(slot uint8) item.Stack {
-				if slot == gear {
-					return shrunk(st)
-				}
-				return l.Gear[slot]
-			})
-		}
-		s.SetHealth(e, 1)
-		s.workOf(e, first(about.List("death_effects")))
-		s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.revived})
-		return true
 	}
-	return false
+	return NoTotem, item.Stack{}
 }
 
 func shrunk(st item.Stack) item.Stack {

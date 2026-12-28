@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x92a8d266934e28d1
+const Schema uint64 = 0xc9daf3d9fcee39e3
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -2823,7 +2823,7 @@ func (c Client) Generator(key string, name string, wanted string) (*string, erro
 	return ret, c.T.End(args)
 }
 
-var events = [114]Event{
+var events = [141]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
 	3:   {Name: "PlayerInteract", Async: false, write: eventPlayerInteract, read: answerPlayerInteract},
@@ -2911,6 +2911,7 @@ var events = [114]Event{
 	111: {Name: "PlayerCustomClick", Async: false, write: eventPlayerCustomClick, read: answerPlayerCustomClick},
 	112: {Name: "WorldSave", Async: false, write: eventWorldSave, read: answerWorldSave},
 	113: {Name: "ChunkGenerate", Async: true, write: eventChunkGenerate, read: answerChunkGenerate},
+	140: {Name: "EntityResurrect", Async: false, write: eventEntityResurrect, read: answerEntityResurrect},
 }
 
 func eventPlayerJoin(res *msg.Writer, ev event.Event) bool {
@@ -4996,4 +4997,19 @@ func answerChunkGenerate(args *msg.Reader, ev event.Event) error {
 		*e = next
 	}
 	return err
+}
+
+func eventEntityResurrect(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.EntityResurrect)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.U8(e.Hand)
+	return true
+}
+
+func answerEntityResurrect(args *msg.Reader, ev event.Event) error {
+	ev.(*event.EntityResurrect).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
 }
