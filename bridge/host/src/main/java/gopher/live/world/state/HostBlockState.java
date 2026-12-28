@@ -33,7 +33,6 @@ public abstract class HostBlockState implements BlockState, Fields {
     /** Null when the block is in no world. */
     private Block block;
     private BlockData data;
-    /** What the block entity saves, or null for a block without one. */
     private Compound tile;
     /** The type of that block entity. */
     private String kind;
@@ -48,8 +47,20 @@ public abstract class HostBlockState implements BlockState, Fields {
         this.snapshot = snapshot;
     }
 
-    final Compound tile() {
+    /** What the block entity saves, or null for a block without one. */
+    public final Compound tile() {
         return tile;
+    }
+
+    /** Replaces all of it. The world changes with the next update. */
+    public final void tile(Compound tile) {
+        this.tile = tile;
+        container = null;
+    }
+
+    /** The type of the block entity, or null. */
+    public final String kindOfTile() {
+        return kind;
     }
 
     /** Whether there is a world behind this copy. */

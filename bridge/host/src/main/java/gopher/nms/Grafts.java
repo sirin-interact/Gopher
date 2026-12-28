@@ -21,6 +21,7 @@ import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
+import java.lang.reflect.AccessFlag;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -37,6 +38,8 @@ import java.util.regex.Pattern;
  * with the methods of this package that do the work. In those, every type that exists only at run time is an Object.
  */
 final class Grafts {
+    /** Methods that were replaced go on under a name with this in front. */
+    static final String REPLACED = "official$";
     private static final String TABLE = "/gopher/nms/grafts.txt";
     private static final Pattern MEMBER = Pattern.compile(
             "(?<static>static )?(?<type>\\S+) (?<name>[\\w<>]+)(?:\\((?<parameters>[^)]*)\\)"
@@ -144,7 +147,7 @@ final class Grafts {
         });
     }
 
-    /** Adds the members to a class file. They replace those that have the same name and type. */
+    /** Adds the members to a class file. They take the place of those that have the same name and type. */
     byte[] graft(String className, byte[] classFile) {
         String parent = parents.get(className);
         byte[] result = parent == null ? classFile : reparent(classFile, ClassDesc.of(parent));
@@ -172,7 +175,13 @@ final class Grafts {
 
     private static byte[] graft(String className, Owner owner, byte[] classFile) {
         ClassDesc self = ClassDesc.of(className);
-        ClassTransform replace = ClassTransform.dropping(element -> owner.members.stream().anyMatch(m -> isSame(element, m)));
+        ClassTransform replace = (type, element) -> {
+            if (owner.members.stream().anyMatch(member -> isSame(element, member))) {
+                keep(type, element);
+            } else {
+                type.with(element);
+            }
+        };
         ClassFile files = ClassFile.of();
         ClassModel model = files.parse(classFile);
         return files.transformClass(model, replace.andThen(ClassTransform.endHandler(type -> {
@@ -194,6 +203,13 @@ final class Grafts {
         };
     }
 
+    private static void keep(ClassBuilder type, ClassElement element) {
+        if (element instanceof MethodModel method && !method.methodName().equalsString(ConstantDescs.INIT_NAME)) {
+            type.withMethod(REPLACED + method.methodName().stringValue(), method.methodTypeSymbol(),
+                    method.flags().flagsMask(), copy -> method.forEach(copy));
+        }
+    }
+
     private static void add(ClassBuilder type, ClassDesc self, Member member) {
         int flags = ClassFile.ACC_PUBLIC | (member.isStatic ? ClassFile.ACC_STATIC : 0);
         if (member.method == null) {
@@ -210,9 +226,8 @@ final class Grafts {
                     code.aload(0);
                 }
                 load(code, member.method, member.isStatic ? 0 : 1);
-                MethodTypeDesc helper = erased(member.method);
-                code.invokestatic(member.helper, member.target,
-                        member.isStatic ? helper : helper.insertParameterTypes(0, ConstantDescs.CD_Object));
+                MethodTypeDesc helper = helperType(member);
+                code.invokestatic(member.helper, member.target, helper);
                 finish(code, helper.returnType(), member.type);
             });
         }
@@ -222,8 +237,42 @@ final class Grafts {
     private static void construct(CodeBuilder code, Member member) {
         code.aload(0).invokespecial(ConstantDescs.CD_Object, ConstantDescs.INIT_NAME, ConstantDescs.MTD_void).aload(0);
         load(code, member.method, 1);
-        code.invokestatic(member.helper, member.target, erased(member.method)
-                .insertParameterTypes(0, ConstantDescs.CD_Object)).return_();
+        code.invokestatic(member.helper, member.target, helperType(member)).return_();
+    }
+
+    /** The class file is read, because loading the class could need the one that is being changed. */
+    private static List<MethodModel> publicMethods(ClassDesc helper) {
+        String file = helper.displayName() + ".class";
+        try (InputStream in = Grafts.class.getResourceAsStream(file)) {
+            if (in == null) {
+                throw new IllegalStateException(TABLE + " names the missing class " + helper.displayName());
+            }
+            return ClassFile.of().parse(in.readAllBytes()).methods().stream()
+                    .filter(method -> method.flags().has(AccessFlag.PUBLIC) && method.flags().has(AccessFlag.STATIC)).toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException("reading " + file, e);
+        }
+    }
+
+    /** The helper takes the object first, unless the member is static, and may return a more precise type. */
+    private static MethodTypeDesc helperType(Member member) {
+        MethodTypeDesc wanted = erased(member.method);
+        List<ClassDesc> parameters = member.isStatic
+                ? wanted.parameterList() : wanted.insertParameterTypes(0, ConstantDescs.CD_Object).parameterList();
+        for (MethodModel method : publicMethods(member.helper)) {
+            MethodTypeDesc type = method.methodTypeSymbol();
+            if (method.methodName().equalsString(member.target) && type.parameterList().equals(parameters)) {
+                return type;
+            }
+        }
+        throw new IllegalStateException("no public method " + member.helper.displayName() + '.' + member.target
+                + " takes " + parameters.stream().map(ClassDesc::displayName).toList());
+    }
+
+    /** Fails when a line names a method that does not exist here. */
+    void check() {
+        owners.values().stream().flatMap(owner -> owner.members.stream())
+                .filter(member -> member.helper != null).forEach(Grafts::helperType);
     }
 
     /** Calls the constructor that takes only some of the arguments. */

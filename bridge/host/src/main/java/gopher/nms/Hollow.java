@@ -79,6 +79,9 @@ final class Hollow {
         fillCollections(recipes);
         Object managers = allocate(type("server.ReloadableServerResources"));
         set(managers, "recipes", recipes);
+        if (Official.exists("server.ReloadableServerRegistries$Holder")) {
+            set(managers, "fullRegistryHolder", create(type("server.ReloadableServerRegistries$Holder"), data.access));
+        }
         set(server, "resources", create(type("server.MinecraftServer$ReloadableResources"), null, managers));
     }
 
@@ -98,6 +101,8 @@ final class Hollow {
     }
 
     void tick() {
+        StackTwin.settle();
+        TileAccess.settle();
         try {
             processPackets.invokeExact();
         } catch (Throwable e) {

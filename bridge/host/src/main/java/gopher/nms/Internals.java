@@ -15,8 +15,10 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Future;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import org.bukkit.command.CommandSender;
 
 /**
  * What plugins find that reach around the API: the classes of the operator's own official server, with hollow objects
@@ -161,6 +163,11 @@ public final class Internals {
         if (internals != null && internals.hollow.state() == Future.State.SUCCESS) {
             internals.hollow.resultNow().tick();
         }
+    }
+
+    /** Argument types of the game only work while its own code would parse a command. */
+    public static <T> T whileParsing(CommandSender sender, Supplier<T> action) {
+        return current == null ? action.get() : ParseScope.run(sender, action);
     }
 
     static Hollow hollow() {

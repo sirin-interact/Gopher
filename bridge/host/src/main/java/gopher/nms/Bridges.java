@@ -7,6 +7,7 @@ import static gopher.nms.Official.create;
 import static gopher.nms.Official.type;
 
 import gopher.gen.Item;
+import gopher.value.block.BlockForms;
 import gopher.value.block.HostBlockData;
 import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
@@ -28,6 +29,7 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
 
 /** Turns values of the API into those of the official classes and back. They meet in their stored form. */
 public final class Bridges {
@@ -69,11 +71,35 @@ public final class Bridges {
         return create(stackType, call(kind, "builtInRegistryHolder"), host.getAmount(), patch);
     }
 
+    public static ItemMeta metaOf(Object stack) {
+        return fromOfficial(stack).getItemMeta();
+    }
+
     public static Object copy(ItemStack stack) {
         return Stacks.unwrap(stack).clone();
     }
 
-    public static ItemStack fromOfficial(Object stack) {
+    /** The official form that belongs to this very stack. Changes of either show in the other. */
+    public static Object handleOf(Object stack) {
+        if (!(stack instanceof HostStack host)) {
+            return toOfficial((ItemStack) stack);
+        }
+        if (host.twin() instanceof StackTwin twin) {
+            return twin.official;
+        }
+        return host.isEmpty() ? toOfficial(host) : StackTwin.of(host, toOfficial(host)).official;
+    }
+
+    /** The counterpart of handleOf. */
+    public static HostStack mirror(Object official) {
+        HostStack stack = fromOfficial(official);
+        if (!stack.isEmpty()) {
+            StackTwin.of(stack, official);
+        }
+        return stack;
+    }
+
+    public static HostStack fromOfficial(Object stack) {
         if ((boolean) call(stack, "isEmpty")) {
             return Stacks.empty();
         }
@@ -118,6 +144,18 @@ public final class Bridges {
 
     public static NamespacedKey fromOfficialNamespacedKey(Object key) {
         return key == null ? null : new NamespacedKey((String) call(key, "getNamespace"), (String) call(key, "getPath"));
+    }
+
+    static BlockData fromOfficialState(Object state) {
+        return BlockForms.of((int) call(constant(type("world.level.block.Block"), "BLOCK_STATE_REGISTRY"), "getId", state));
+    }
+
+    static EquipmentSlot fromOfficialSlot(Object slot) {
+        return switch (slot.toString().toUpperCase(Locale.ROOT)) {
+            case "MAINHAND" -> EquipmentSlot.HAND;
+            case "OFFHAND" -> EquipmentSlot.OFF_HAND;
+            case String name -> EquipmentSlot.valueOf(name);
+        };
     }
 
     static Object toOfficial(BlockData data) {

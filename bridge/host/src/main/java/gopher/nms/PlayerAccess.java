@@ -1,0 +1,66 @@
+package gopher.nms;
+
+import static gopher.nms.Official.call;
+import static gopher.nms.Official.constant;
+import static gopher.nms.Official.set;
+import static gopher.nms.Official.type;
+
+import gopher.live.player.HostPlayer;
+import org.bukkit.Location;
+import org.bukkit.block.Block;
+import org.bukkit.inventory.ItemStack;
+
+/** What plugins do to a hollow player happens to the one in the core. */
+public final class PlayerAccess {
+    private PlayerAccess() {}
+
+    private static HostPlayer of(Object official) {
+        return Official.get(official, "bukkitEntity") instanceof HostPlayer player ? player : null;
+    }
+
+    /** Plugins read much of it out of fields, so these follow the core once per tick while somebody asks. */
+    static void refresh(Object official, HostPlayer player) {
+        Location at = player.getLocation();
+        call(official, "absSnapTo", at.getX(), at.getY(), at.getZ(), at.getYaw(), at.getPitch());
+        call(official, "setShiftKeyDown", player.isSneaking());
+        call(official, "setSprinting", player.isSprinting());
+        call(official, "setPose", constant(type("world.entity.Pose"), player.isSneaking() ? "CROUCHING" : "STANDING"));
+        call(official, "setOnGround", player.isOnGround());
+        set(Official.get(official, "gameMode"), "gameModeForPlayer",
+                constant(type("world.level.GameType"), player.getGameMode().name()));
+        set(official, "level", Internals.hollow().levels().of(player.getWorld()));
+    }
+
+    /** Players and creatures that only a plugin knows keep their own items. */
+    public static Object item(Object official, Object slot) {
+        HostPlayer player = of(official);
+        if (player == null) {
+            return call(official, Grafts.REPLACED + "getItemBySlot", slot);
+        }
+        return Bridges.handleOf(player.getInventory().getItem(Bridges.fromOfficialSlot(slot)));
+    }
+
+    public static void setItem(Object official, Object slot, Object stack) {
+        HostPlayer player = of(official);
+        if (player == null) {
+            call(official, Grafts.REPLACED + "setItemSlot", slot, stack);
+            return;
+        }
+        ItemStack item = Bridges.fromOfficial(stack);
+        player.getInventory().setItem(Bridges.fromOfficialSlot(slot), item);
+    }
+
+    public static boolean destroyBlock(Object gameMode, Object position) {
+        HostPlayer player = of(Official.get(gameMode, "player"));
+        Block block = LevelAccess.block(Internals.hollow().levels().of(player.getWorld()), position);
+        return player.breakBlock(block);
+    }
+
+    public static void exhaust(Object official, float amount) {
+        HostPlayer player = of(official);
+        if (player == null) {
+            return;
+        }
+        player.setExhaustion(player.getExhaustion() + amount);
+    }
+}

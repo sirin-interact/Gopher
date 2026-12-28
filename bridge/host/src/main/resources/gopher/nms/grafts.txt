@@ -41,6 +41,8 @@ in net.minecraft.server.level.ServerEntity
 void <init>(net.minecraft.server.level.ServerLevel, Entity, net.minecraft.world.entity.UpdateInterval, boolean, net.minecraft.server.level.ServerEntity$Synchronizer, java.util.Set) = this(0, 1, 2, 3, 4)
 
 in net.minecraft.world.entity.LivingEntity
+ItemStack getItemBySlot(net.minecraft.world.entity.EquipmentSlot) = PlayerAccess.item
+void setItemSlot(net.minecraft.world.entity.EquipmentSlot, ItemStack) = PlayerAccess.setItem
 void startUsingItem(net.minecraft.world.InteractionHand, boolean) = Handles.useItem
 
 in net.minecraft.world.entity.TamableAnimal
@@ -49,12 +51,39 @@ void setInSittingPose(boolean, boolean) = Handles.sitInPose
 in net.minecraft.world.entity.animal.fox.Fox
 void setSitting(boolean, boolean) = Handles.sit
 
+in net.minecraft.server.network.ServerGamePacketListenerImpl
+void chat(java.lang.String, net.minecraft.network.chat.PlayerChatMessage, boolean) = Handles.chat
+
+in net.minecraft.server.level.ServerChunkCache
+boolean isChunkLoaded(int, int) = LevelAccess.isChunkLoaded
+boolean hasChunk(int, int) = LevelAccess.isChunkLoaded
+
+in net.minecraft.server.level.ServerPlayerGameMode
+boolean destroyBlock(net.minecraft.core.BlockPos) = PlayerAccess.destroyBlock
+
+in net.minecraft.world.entity.player.Player
+void causeFoodExhaustion(float) = PlayerAccess.exhaust
+
+in net.minecraft.world.level.block.entity.BlockEntity
+java.lang.Object lentBlock
+void loadWithComponents(net.minecraft.world.level.storage.ValueInput) = TileAccess.load
+void saveWithFullMetadata(net.minecraft.world.level.storage.ValueOutput) = TileAccess.saveAll
+void saveWithoutMetadata(net.minecraft.world.level.storage.ValueOutput) = TileAccess.save
+net.minecraft.nbt.CompoundTag saveWithoutMetadata(net.minecraft.core.HolderGetter$Provider) = TileAccess.saveAsTag
+
+in net.minecraft.world.level.block.Block
+int getExpDrop(net.minecraft.world.level.block.state.BlockState, net.minecraft.server.level.ServerLevel, net.minecraft.core.BlockPos, ItemStack, boolean) = LevelAccess.noExperience
+
 in MinecraftServer
+CraftServer server
 java.util.Queue processQueue
 void execute(java.lang.Runnable) = Handles.execute
 static MinecraftServer getServer() = Handles.anyServer
 
+parent gopher.command.CommandSource CommandSourceStack
+
 in CommandSourceStack implements io.papermc.paper.command.brigadier.CommandSourceStack
+void <init>() = Handles.nothing
 org.bukkit.command.CommandSender bukkitSender
 org.bukkit.command.CommandSender getBukkitSender() = Handles.senderOf
 org.bukkit.command.CommandSender getSender() = Handles.senderOf
@@ -63,10 +92,19 @@ class org.bukkit.craftbukkit.command.VanillaCommandWrapper
 static CommandSourceStack getListener(org.bukkit.command.CommandSender) = Handles.commandSource
 
 in net.minecraft.world.level.Level
+net.minecraft.world.level.block.state.BlockState getBlockState(net.minecraft.core.BlockPos) = LevelAccess.blockState
+net.minecraft.world.level.material.FluidState getFluidState(net.minecraft.core.BlockPos) = LevelAccess.fluidState
+net.minecraft.world.level.block.entity.BlockEntity getBlockEntity(net.minecraft.core.BlockPos) = TileAccess.at
+boolean setBlock(net.minecraft.core.BlockPos, net.minecraft.world.level.block.state.BlockState, int, int) = LevelAccess.setBlock
+boolean destroyBlock(net.minecraft.core.BlockPos, boolean, Entity, int) = LevelAccess.destroyBlock
+boolean removeBlock(net.minecraft.core.BlockPos, boolean) = LevelAccess.removeBlock
+boolean isLoaded(net.minecraft.core.BlockPos) = LevelAccess.isLoaded
+net.minecraft.world.level.BlockGetter getChunkForCollisions(int, int) = LevelAccess.noChunk
 org.bukkit.craftbukkit.CraftWorld bukkitWorld
 org.bukkit.craftbukkit.CraftWorld getWorld() = Handles.worldOf
 
 in net.minecraft.server.level.ServerLevel
+void levelEvent(Entity, int, net.minecraft.core.BlockPos, int) = LevelAccess.levelEvent
 org.bukkit.craftbukkit.CraftWorld getWorld() = Handles.worldOf
 
 in org.bukkit.craftbukkit.CraftWorld
@@ -85,6 +123,7 @@ CraftEntity getBukkitEntity() = Handles.entityOf
 
 in ServerPlayer
 Component listName
+java.lang.Object refreshed
 CraftPlayer getBukkitEntity() = Handles.entityOf
 
 in CraftServer
@@ -108,6 +147,8 @@ net.minecraft.world.entity.player.Player getHandle() = Handles.entity
 in CraftPlayer
 ServerPlayer getHandle() = Handles.player
 com.mojang.authlib.GameProfile getProfile() = Handles.profile
+void addChannel(java.lang.String) = Handles.addChannel
+void removeChannel(java.lang.String) = Handles.removeChannel
 
 abstract org.bukkit.craftbukkit.block.CraftBlockState extends java.lang.Object
 net.minecraft.world.level.block.state.BlockState getHandle() = Handles.blockState
@@ -123,12 +164,40 @@ org.bukkit.craftbukkit.CraftWorld getCraftWorld() = Handles.craftWorld
 parent gopher.value.item.HostStack org.bukkit.craftbukkit.inventory.CraftItemStack
 
 class org.bukkit.craftbukkit.inventory.CraftItemStack extends org.bukkit.inventory.ItemStack
+ItemStack handle
 static ItemStack asNMSCopy(org.bukkit.inventory.ItemStack) = Bridges.toOfficial
 static org.bukkit.inventory.ItemStack asBukkitCopy(ItemStack) = Bridges.fromOfficial
-static org.bukkit.inventory.ItemStack asBukkitMirror(ItemStack) = Bridges.fromOfficial
-static org.bukkit.craftbukkit.inventory.CraftItemStack asCraftMirror(ItemStack) = Bridges.fromOfficial
+static org.bukkit.inventory.ItemStack asBukkitMirror(ItemStack) = Bridges.mirror
+static org.bukkit.craftbukkit.inventory.CraftItemStack asCraftMirror(ItemStack) = Bridges.mirror
 static org.bukkit.craftbukkit.inventory.CraftItemStack asCraftCopy(org.bukkit.inventory.ItemStack) = Bridges.copy
 static ItemStack unwrap(org.bukkit.inventory.ItemStack) = Bridges.toOfficial
+static org.bukkit.inventory.meta.ItemMeta getItemMeta(ItemStack) = Bridges.metaOf
+
+abstract org.bukkit.craftbukkit.inventory.CraftMetaItem extends java.lang.Object
+parent gopher.value.meta.HostMeta org.bukkit.craftbukkit.inventory.CraftMetaItem
+
+in org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer
+net.minecraft.nbt.CompoundTag toTagCompound() = Handles.dataTag
+java.util.Map getRaw() = Handles.dataEntries
+void putAll(net.minecraft.nbt.CompoundTag) = Handles.putData
+
+class org.bukkit.craftbukkit.CraftRegistry
+static RegistryAccess getMinecraftRegistry() = Handles.registries
+
+class org.bukkit.craftbukkit.util.CraftChatMessage
+static Component[] fromString(java.lang.String) = ChatTexts.lines
+static Component fromStringOrNull(java.lang.String) = ChatTexts.orNull
+static Component fromStringOrEmpty(java.lang.String) = ChatTexts.one
+static java.lang.String fromComponent(Component) = ChatTexts.legacy
+static Component fromJSON(java.lang.String) = ChatTexts.fromJson
+static Component fromJSONOrNull(java.lang.String) = ChatTexts.fromJsonOrNull
+static java.lang.String toJSON(Component) = ChatTexts.toJson
+
+class org.bukkit.craftbukkit.map.RenderData
+byte[] buffer
+java.util.ArrayList cursors
+
+abstract org.bukkit.craftbukkit.map.CraftMapView extends java.lang.Object
 
 class org.bukkit.craftbukkit.CraftEquipmentSlot
 static net.minecraft.world.entity.EquipmentSlot getNMS(org.bukkit.inventory.EquipmentSlot) = Bridges.toOfficial

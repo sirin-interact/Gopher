@@ -1,13 +1,22 @@
 package gopher.nms;
 
 import gopher.live.entity.HostEntity;
+import gopher.command.CommandSource;
+import gopher.live.Live;
 import gopher.live.player.HostPlayer;
+import gopher.value.item.HostStack;
+import gopher.value.persistent.DataContainer;
+import java.lang.reflect.Field;
+import java.util.Map;
 import java.util.Queue;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Player;
 
 /** What the getHandle methods of the CraftBukkit classes and their counterparts in the official classes return. */
 public final class Handles {
@@ -26,8 +35,16 @@ public final class Handles {
     }
 
     public static Object player(Object player) {
-        Object handle = ((HostPlayer) player).official();
-        return handle != null ? handle : Internals.hollow().playerOf((HostPlayer) player);
+        HostPlayer host = (HostPlayer) player;
+        Object handle = host.official();
+        if (handle == null) {
+            handle = Internals.hollow().playerOf(host);
+        }
+        if (Bukkit.isPrimaryThread() && !host.isGone() && !Integer.valueOf(Live.tick()).equals(Official.get(handle, "refreshed"))) {
+            Official.set(handle, "refreshed", Live.tick());
+            PlayerAccess.refresh(handle, host);
+        }
+        return handle;
     }
 
     /** Only players have an object behind them so far. */
@@ -53,14 +70,54 @@ public final class Handles {
         Object source = Official.allocate(Official.type("commands.CommandSourceStack"));
         Official.set(source, "server", Internals.hollow().server());
         Official.set(source, "bukkitSender", sender);
+        Location at = sender instanceof Entity entity ? entity.getLocation() : Bukkit.getWorlds().getFirst().getSpawnLocation();
+        Official.set(source, "level", level(at.getWorld()));
+        Official.set(source, "worldPosition",
+                Official.create(Official.type("world.phys.Vec3"), at.getX(), at.getY(), at.getZ()));
+        Official.set(source, "permissions", Official.constant(Official.type("server.permissions.PermissionSet"),
+                sender.isOp() ? "ALL_PERMISSIONS" : "NO_PERMISSIONS"));
         if (sender instanceof HostPlayer player) {
             Official.set(source, "entity", player(player));
         }
         return source;
     }
 
+    /** The sources that we give to commands are official ones, too. */
     public static CommandSender senderOf(Object source) {
-        return (CommandSender) Official.get(source, "bukkitSender");
+        return source instanceof CommandSource own
+                ? own.getSender() : (CommandSender) Official.get(source, "bukkitSender");
+    }
+
+    public static void nothing(Object self) {}
+
+    public static Object registries() {
+        return Internals.hollow().data().access;
+    }
+
+    public static void addChannel(Object player, String channel) {
+        ((HostPlayer) player).listens(channel, true);
+    }
+
+    public static void removeChannel(Object player, String channel) {
+        ((HostPlayer) player).listens(channel, false);
+    }
+
+    /** Lets a player say something. Signatures are of no use here. */
+    public static void chat(Object listener, String text, Object message, boolean async) {
+        ((Player) entityOf(Official.get(listener, "player"))).chat(text);
+    }
+
+    public static Object dataTag(Object container) {
+        return Bridges.toTag(((DataContainer) container).toNbt());
+    }
+
+    @SuppressWarnings("unchecked")
+    public static Map<String, Object> dataEntries(Object container) {
+        return new DataEntries((DataContainer) container, (Map<String, Object>) Official.get(dataTag(container), "tags"));
+    }
+
+    public static void putData(Object container, Object tag) {
+        ((DataContainer) container).putAll(Bridges.fromTag(tag));
     }
 
     /** Paper lets the caller choose whether plugins hear of these. Nobody would, because the entity is not in the core. */
@@ -113,6 +170,11 @@ public final class Handles {
     public static void markDirty(Object entityData, Object accessor) {
         Official.call(Official.call(entityData, "getItem", accessor), "setDirty", true);
         Official.set(entityData, "isDirty", true);
+    }
+
+    /** Stands in for Field.get in plugins, because no field can hold what an item stack is at the moment. */
+    public static Object read(Field field, Object target) throws IllegalAccessException {
+        return target instanceof HostStack && field.getName().equals("handle") ? Bridges.handleOf(target) : field.get(target);
     }
 
     public static Object profile(Object player) {
