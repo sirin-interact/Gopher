@@ -43,7 +43,7 @@ import (
 
 const (
 	patience   = 30 * time.Second
-	startLimit = 60 * time.Second
+	startLimit = 3 * time.Minute // plugins download their libraries
 	testRules  = "server-ip=127.0.0.1\nserver-port=0\nwhite-list=false\nonline-mode=false\nview-distance=6\nsimulation-distance=5\nspawn-protection=0\n"
 )
 
