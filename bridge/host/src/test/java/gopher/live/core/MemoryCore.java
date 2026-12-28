@@ -37,6 +37,7 @@ import gopher.live.world.state.BlockStates;
 import gopher.value.Values;
 import gopher.value.block.BlockForms;
 import gopher.value.data.Forms;
+import gopher.value.item.Stacks;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtReader;
 import gopher.value.nbt.NbtWriter;
@@ -1016,6 +1017,12 @@ public final class MemoryCore implements Link {
         return entity;
     }
 
+    private static Item lying(CoreEntity thing) {
+        Object stored = thing.fields.getOrDefault("DATA_ITEM", thing.fields.get("Item"));
+        return stored instanceof Compound item ? Stacks.toWire(Stacks.fromForeign(item))
+                : (Item) thing.fields.getOrDefault("item", Item.EMPTY);
+    }
+
     /** The number of an entity, or none when a plugin has refused it. */
     private int admitted(CoreEntity entity, Answer answer) {
         if (answer.cancelled()) {
@@ -1092,7 +1099,7 @@ public final class MemoryCore implements Link {
                 entity.riders.forEach(rider -> entity(rider).set(Num.VEHICLE, NONE));
                 entity.riders.clear();
             }
-            case 240 -> out.item((Item) entity.fields.getOrDefault("item", Item.EMPTY));
+            case 240 -> out.item(lying(entity));
             case 241 -> {
                 entity.effects.put(in.i32(), new int[] {in.i32(), in.i32(), in.u8()});
                 out.bool(true);

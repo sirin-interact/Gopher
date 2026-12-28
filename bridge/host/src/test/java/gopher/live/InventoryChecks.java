@@ -19,7 +19,9 @@ import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
+import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Zombie;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
@@ -30,9 +32,12 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.ItemType;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.RecipeChoice;
 import org.bukkit.inventory.ShapedRecipe;
+import org.bukkit.inventory.ShapelessRecipe;
+import org.bukkit.inventory.SmithingTransformRecipe;
 
 /** Inventories of players, blocks and plugins. */
 final class InventoryChecks {
@@ -108,6 +113,31 @@ final class InventoryChecks {
         mine.setAmount(1);
         same(7, inventory.getItem(4).getAmount());
         inventory.clear();
+    }
+
+    /** The same goes for the cursor, for what creatures wear and for things on the ground. Otherwise items double. */
+    public static void oldStacksChangeNothing() {
+        Player alice = player("Alice");
+        alice.setItemOnCursor(stones(5));
+        ItemStack cursor = alice.getItemOnCursor();
+        cursor.setAmount(4);
+        same(stones(4), alice.getItemOnCursor());
+        alice.setItemOnCursor(null);
+        cursor.setAmount(3);
+        same(true, alice.getItemOnCursor().isEmpty());
+        Zombie zombie = world().spawn(alice.getLocation(), Zombie.class);
+        zombie.getEquipment().setHelmet(stones(1));
+        ItemStack helmet = zombie.getEquipment().getHelmet();
+        zombie.getEquipment().setHelmet(null);
+        helmet.setAmount(2);
+        same(true, zombie.getEquipment().getHelmet().isEmpty());
+        Item item = world().dropItem(alice.getLocation(), stones(5));
+        ItemStack lying = item.getItemStack();
+        lying.setAmount(4);
+        same(stones(4), item.getItemStack());
+        item.setItemStack(new ItemStack(Material.DIAMOND));
+        lying.setAmount(64);
+        same(new ItemStack(Material.DIAMOND), item.getItemStack());
     }
 
     public static void playersWearAndHold() {
@@ -202,7 +232,32 @@ final class InventoryChecks {
                 + "key:{d:['minecraft:dirt'],s:{items:[{id:'minecraft:stick',count:1}]}},"
                 + "result:{id:'minecraft:diamond_sword',count:1}}"), core.recipes().get(key.toString()));
         holds(Bukkit.removeRecipe(key) && !Bukkit.removeRecipe(key) && Bukkit.getRecipe(key) == null, "removed");
+        holds(Bukkit.addRecipe(new SmithingTransformRecipe(key, new ItemStack(Material.DIAMOND), RecipeChoice.empty(),
+                RecipeChoice.itemType(ItemType.STONE, ItemType.DIRT), new RecipeChoice.MaterialChoice(Material.STICK))), "smithing");
+        same(Snbt.parse("{type:'minecraft:smithing_transform',base:['minecraft:stone','minecraft:dirt'],"
+                + "addition:['minecraft:stick'],result:{id:'minecraft:diamond',count:1}}"), core.recipes().get(key.toString()));
+        holds(Bukkit.removeRecipe(key), "removed");
+        ShapelessRecipe strange = new ShapelessRecipe(key, new ItemStack(Material.DIAMOND));
+        holds(!Bukkit.addRecipe(strange.addIngredient(new Heavy())) && Bukkit.getRecipe(key) == null, "the core cannot ask");
         same(Map.of(), core.recipes());
+    }
+
+    /** An ingredient that only the plugin itself can judge. */
+    private record Heavy() implements RecipeChoice {
+        @Override
+        public ItemStack getItemStack() {
+            return new ItemStack(Material.ANVIL);
+        }
+
+        @Override
+        public RecipeChoice clone() {
+            return this;
+        }
+
+        @Override
+        public boolean test(ItemStack item) {
+            return item.getAmount() > 10;
+        }
     }
 
     /** The core gets back what a plugin has made and forgotten. */

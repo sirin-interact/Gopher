@@ -11,6 +11,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Execution;
@@ -37,8 +39,9 @@ class LiveTest {
         assertAll(
                 () -> assertEquals(0, run.exitCode(), run::toString),
                 () -> assertEquals(List.of(), run.results("live.failed"), run::toString),
-                () -> assertEquals(List.of("8x not in this core [host] -> ignored"),
-                        run.results("missing").stream().filter(line -> line.endsWith("ignored")).toList()),
+                () -> assertEquals(Set.of("8x not in this core [host] -> ignored",
+                                "1x ingredients of the type Heavy [host] -> ignored"),
+                        run.results("missing").stream().filter(line -> line.endsWith("ignored")).collect(Collectors.toSet())),
                 () -> assertTrue(Integer.parseInt(run.results("live.passed").getFirst()) > 40, run::toString));
     }
 

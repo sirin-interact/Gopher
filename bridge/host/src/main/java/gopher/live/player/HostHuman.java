@@ -12,7 +12,9 @@ import gopher.live.entity.HostLiving;
 import gopher.live.entity.Spawner;
 import gopher.live.inventory.HostPlayerInventory;
 import gopher.live.inventory.HostView;
+import gopher.live.inventory.Mirrors;
 import gopher.live.world.Places;
+import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
 import java.lang.ref.Reference;
 import java.util.List;
@@ -173,8 +175,12 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
 
     @Override
     public ItemStack getItemOnCursor() {
+        return Mirrors.of(cursor(), this::cursor, this::setItemOnCursor);
+    }
+
+    private HostStack cursor() {
         gopher.gen.Item stored = ask(Live.core()::viewCursor);
-        return stored == null ? Stacks.empty() : Stacks.mirror(stored, this::setItemOnCursor);
+        return stored == null ? Stacks.empty() : Stacks.fromWire(stored);
     }
 
     @Override
