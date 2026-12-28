@@ -262,6 +262,10 @@ func TestVanillaFacts(t *testing.T) {
 		equal(t, "chest", d.Reg["minecraft:block_entity_type"].Key(block("chest").Entity), key.Key("minecraft:chest"))
 		equal(t, "water", d.Fluids[state("water").Fluid], registry.FluidState{Fluid: d.ID("minecraft:fluid", "minecraft:water"), Amount: 8, Source: true, Height: float32(8) / 9, Block: block("water").Default})
 		equal(t, "classes", []string{block("oak_door").Class, block("chest").Class, entity("zombie").Class}, []string{"DoorBlock", "ChestBlock", "Zombie"})
+		equal(t, "zombie", []bool{entity("zombie").Is("Monster"), entity("zombie").Is("Animal"), entity("zombie").SpawnsFar, entity("zombie").Peaceful, entity("cow").Peaceful}, []bool{true, false, false, false, true})
+		equal(t, "zombie spawns", []string{entity("zombie").Placement, entity("squid").Placement, entity("allay").Placement, string(entity("zombie").Loot)}, []string{"on_ground", "in_water", "", "minecraft:entities/zombie"})
+		equal(t, "monsters", d.Categories[entity("zombie").Category], registry.Category{Name: "monster", Cap: 70, Vanish: 128, Stay: 32})
+		equal(t, "boat seats", len(entity("oak_boat").Seats), 1)
 		equal(t, "items", []registry.ID{block("water").Item, d.Items[d.ID("minecraft:item", "minecraft:stick")].Block}, []registry.ID{registry.None, registry.None})
 		equal(t, "bucket", d.Items[d.ID("minecraft:item", "minecraft:lava_bucket")].Remainder, d.ID("minecraft:item", "minecraft:bucket"))
 

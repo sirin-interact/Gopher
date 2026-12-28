@@ -57,6 +57,17 @@ func (t *Types) Slot(class, field string) Slot {
 	return NoSlot
 }
 
+// Of finds a metadata field like Slot, but only when the given type has it.
+func (t *Types) Of(kind registry.ID, class, field string) Slot {
+	s := t.Slot(class, field)
+	if s == NoSlot || !slices.ContainsFunc(t.data.Entities[kind].Fields, func(f registry.MetaField) bool {
+		return Slot(f.Index) == s && f.Class == class && f.Name == field
+	}) {
+		return NoSlot
+	}
+	return s
+}
+
 // Pose returns the number of a pose. Poses the version does not have count as standing.
 func (t *Types) Pose(name string) uint8 { return t.poses[name] }
 

@@ -50,6 +50,7 @@ type Options struct {
 	Component func(id registry.ID, disk any) any // turns the disk form of an item component into the one of package item
 	Output    io.Writer                          // standard output and error of the host
 	Log       *slog.Logger
+	Packets   Packets // for plugins that look at packets, may be nil
 
 	StartTimeout time.Duration // until the host connects, 60 s
 }

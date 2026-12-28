@@ -1,0 +1,153 @@
+package entities
+
+import (
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// Dispenser is one use of a dispenser on what is in front of it.
+type Dispenser struct {
+	Level *tick.Level
+	At    geom.BlockPos
+	Way   geom.Face
+	Item  item.Stack // one of it is used
+	How   *registry.Dispense
+}
+
+// Dispense lets a dispenser do something of a kind to entities, or make one. It returns what is left of the items, which counts
+// only when something happens.
+func (s *Entities) Dispense(kind string, d Dispenser) (left item.Stack, ok bool) {
+	front := beside(d.At, d.Way)
+	used := shrunk(d.Item)
+	switch kind {
+	case "shoot_projectile":
+		return used, s.dispenseShot(d)
+	case "spawn_mob":
+		return used, s.Spawn(d.Level, s.data.Items[d.Item.Item].Entity, middle(front), Dispensed) != nil
+	case "place_boat":
+		return used, s.dispenseBoat(d, front)
+	case "place_minecart":
+		return used, s.dispenseCart(d, front)
+	case "equip":
+		return used, s.dispenseArmor(d, front)
+	case "shear":
+		for _, e := range s.beingsIn(d.Level, front) {
+			if s.Shear(e, d.Item) {
+				left, _ = s.wornDown(d.Item, 1)
+				return left, true
+			}
+		}
+	}
+	return d.Item, false
+}
+
+// facing returns the direction of a side of a block.
+func facing(side geom.Face) geom.Vec3 {
+	p := beside(geom.BlockPos{}, side)
+	return geom.Vec3{X: float64(p.X), Y: float64(p.Y), Z: float64(p.Z)}
+}
+
+func (s *Entities) dispenseShot(d Dispenser) bool {
+	x := Shot{Item: d.Item.WithCount(1), Way: facing(d.Way), Force: d.How.Power, Spread: d.How.Uncertainty, Pickup: Anybody}
+	if s.data.Tagged(itemTypes, "minecraft:arrows", d.Item.Item) {
+		x.Kind = s.arrowKind(d.Item)
+	} else if how, ok := throws[s.data.Items[d.Item.Item].Key]; ok {
+		x.Kind = s.Types.ID(how.kind)
+	} else {
+		return false
+	}
+	x.At = middle(d.At)
+	x.At.Y += 0.5 + float64(d.How.OffsetY)
+	scale := float64(d.How.Scale)
+	x.At = plus(x.At, geom.Vec3{X: x.Way.X * scale, Y: x.Way.Y * scale, Z: x.Way.Z * scale})
+	return s.Shoot(d.Level, x) != nil
+}
+
+func (s *Entities) dispenseBoat(d Dispenser, front geom.BlockPos) bool {
+	kind := s.Types.ID(s.data.Items[d.Item.Item].Key)
+	if kind == registry.None {
+		return false
+	}
+	wet := func(p geom.BlockPos) bool {
+		state, _ := d.Level.Blocks.Get(p)
+		f := &s.data.Fluids[s.data.States[state].Fluid]
+		return f.Amount > 0 && s.data.Tagged("minecraft:fluid", "minecraft:water", f.Fluid)
+	}
+	at := middle(front)
+	at = plus(at, geom.Vec3{X: facing(d.Way).X * 0.25, Z: facing(d.Way).Z * 0.25})
+	switch {
+	case wet(front):
+		at.Y++
+	case !wet(beside(front, geom.Down)):
+		return false
+	}
+	return s.Launch(d.Level, kind, at, yawTo(facing(d.Way))) != nil
+}
+
+func (s *Entities) dispenseCart(d Dispenser, front geom.BlockPos) bool {
+	kind := s.Types.ID(s.data.Items[d.Item.Item].Key)
+	if kind == registry.None {
+		return false
+	}
+	for _, p := range [...]geom.BlockPos{front, beside(front, geom.Down)} {
+		if state, _ := d.Level.Blocks.Get(p); s.tracks[state] != nil {
+			at := middle(p)
+			at.Y += railHeight
+			return s.Launch(d.Level, kind, at, 0) != nil
+		}
+	}
+	return false
+}
+
+func (s *Entities) beingsIn(l *tick.Level, p geom.BlockPos) (list []*entity.Entity) {
+	low := geom.Vec3{X: float64(p.X), Y: float64(p.Y), Z: float64(p.Z)}
+	l.Ents.InBox(geom.AABB{Min: low, Max: plus(low, geom.Vec3{X: 1, Y: 1, Z: 1})}, func(e *entity.Entity) bool {
+		if LivingOf(e) != nil && hittable(e) {
+			list = append(list, e)
+		}
+		return true
+	})
+	return list
+}
+
+// dispenseArmor puts a piece of armor on the first being in front that has room for it.
+func (s *Entities) dispenseArmor(d Dispenser, front geom.BlockPos) bool {
+	about := s.compoundPart(d.Item, wornPart)
+	place, _ := about.String("slot")
+	gear := slices.Index(gearNames[:], place)
+	if can, known := about.Bool("dispensable"); gear < 0 || known && !can {
+		return false
+	}
+	wearers, limited := about.Get("allowed_entities")
+	for _, e := range s.beingsIn(d.Level, front) {
+		if limited && !slices.Contains(s.named(entityTypes, wearers), e.Type) {
+			continue
+		}
+		l, one := LivingOf(e), d.Item.WithCount(1)
+		if p, ok := e.Logic.(*Player); ok {
+			slot := inventorySlots[gear]
+			if slot < 0 || p.Inventory.Get(slot).Count > 0 {
+				continue
+			}
+			p.Inventory.Set(slot, one)
+			return true
+		}
+		if m, ok := e.Logic.(*Mob); !ok || l.Gear[gear].Count > 0 || !limited && (m.kind == nil || !s.Types.Info(e.Type).Is("Monster")) {
+			continue
+		}
+		s.dress(e, l, func(slot uint8) item.Stack {
+			if int(slot) == gear {
+				return one
+			}
+			return l.Gear[slot]
+		})
+		e.Logic.(*Mob).Stays = true
+		return true
+	}
+	return false
+}

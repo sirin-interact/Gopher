@@ -19,6 +19,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/helper"
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost"
 	"github.com/sirin-interact/gopher/internal/adapter/provision"
+	"github.com/sirin-interact/gopher/internal/adapter/rawpipe"
 	"github.com/sirin-interact/gopher/internal/app/game"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -58,6 +59,7 @@ type site struct {
 	helper     *helper.Helper   // nil until the data is there
 	host       *pluginhost.Host // nil without plugins
 	flags      []string         // for its JVM
+	packets    *rawpipe.Hub     // nil without plugins
 	game       *game.Game       // belongs to the tick goroutine
 	running    atomic.Bool      // ticks have begun
 }
@@ -116,7 +118,10 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 	}
 	if plugins {
 		s.flags = plan.Flags
-		s.host = s.newHost()
+		if s.packets, err = rawpipe.New(max(settings.CompressionLevel, fastest)); err != nil {
+			return 0, err
+		}
+		s.host = s.newHost(s.packets)
 		o.Host = s.host
 		o.Prepare = append(o.Prepare, func(ctx context.Context) error { return s.prepareHost(ctx, packed) })
 	}

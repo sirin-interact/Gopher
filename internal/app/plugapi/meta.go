@@ -197,7 +197,11 @@ func (o ops) EntitySetMeta(id int32, name string, v any) error {
 	if err != nil {
 		return err
 	}
-	if do := orders[name]; do != nil {
+	do := orders[name]
+	if group, ok := strings.CutPrefix(name, cooldownField); ok {
+		do = func(a *API, e *entity.Entity, v any) (bool, error) { return a.coolDown(e, group, v) }
+	}
+	if do != nil {
 		if ok, err := do(o.api, e, v); !ok || err != nil {
 			return cmp.Or(err, fmt.Errorf("%w: %v for the field %q", ErrArgument, v, name))
 		}

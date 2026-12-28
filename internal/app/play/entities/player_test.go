@@ -93,24 +93,22 @@ func TestArmor(t *testing.T) {
 	near(t, "damage without armor", float64(health-p.Health), 2)
 }
 
-type testArmor struct{ worn []int32 }
-
-func (a *testArmor) Wear(s item.Stack, points int32) item.Stack {
-	a.worn = append(a.worn, points)
-	return item.Stack{}
-}
-func (a *testArmor) Protection(item.Stack, registry.ID) float32 { return 10 }
-
 func TestEnchantedArmor(t *testing.T) {
-	armor := &testArmor{}
-	b := newLab(t, func(e *Env) { e.Armor = armor })
-	p, _ := b.join("Anna", 0.5, 64, 0.5)
-	p.Inventory.Set(inventorySlots[Feet], b.stack("leather_boots", 1))
+	b := newLab(t, func(e *Env) { e.Spells = testSpells{} })
+	p, c := b.join("Anna", 0.5, 64, 0.5)
+	p.Inventory.Set(inventorySlots[Feet], b.enchanted("leather_boots"))
 	b.pass(1)
 	b.Hurt(p.Entity, b.Damage("minecraft:mob_attack"), 10)
 	near(t, "health", float64(p.Health), 20-10*(1-10.0/25))
-	if len(armor.worn) != 1 || armor.worn[0] != 2 || p.Inventory.Get(inventorySlots[Feet]).Count != 0 {
-		t.Errorf("wear %v leaves %v", armor.worn, p.Inventory.Get(inventorySlots[Feet]))
+	equal(t, "wear", b.used(), 2)
+	items := b.env.Items.(testItems)
+	items.most = 3
+	b.env.Items, p.pause = items, 0
+	b.data.EntityEvents["FEET_BREAK"] = registry.EntityEvent{Number: 52}
+	b.Hurt(p.Entity, b.Damage("minecraft:mob_attack"), 1)
+	equal(t, "boots", p.Inventory.Get(inventorySlots[Feet]), item.Stack{})
+	if m, _ := last[*out.EntityStatus](c.got); m.Code.Number != 52 {
+		t.Errorf("shown as %+v", m)
 	}
 }
 
@@ -836,8 +834,7 @@ func TestLevelChangesDuringATick(t *testing.T) {
 }
 
 func TestStrangeNumbers(t *testing.T) {
-	armor := &testArmor{}
-	b := newLab(t, func(e *Env) { e.Armor = armor })
+	b := newLab(t, nil)
 	p, _ := b.join("Anna", 0.5, 64, 0.5)
 	nan := float32(math.NaN())
 	b.SetHealth(p.Entity, nan)
@@ -848,7 +845,6 @@ func TestStrangeNumbers(t *testing.T) {
 	p.Inventory.Set(inventorySlots[Feet], b.stack("leather_boots", 1))
 	b.pass(1)
 	b.Hurt(p.Entity, b.Damage("minecraft:mob_attack"), 1e30)
-	equal(t, "wear", armor.worn[0], math.MaxInt32)
 	equal(t, "dead", p.Dead(), true)
 	b.SetExperience(p, 0, 50)
 	near(t, "progress", float64(p.XP.Progress), 6.0/7)

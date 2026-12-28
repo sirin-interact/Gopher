@@ -70,6 +70,12 @@ func (sky) Darkness(*tick.Level) uint8  { return 0 }
 
 type stacks struct{}
 
+func (stacks) Damageable(item.Stack) bool                         { return false }
+func (stacks) Damage(item.Stack) int32                            { return 0 }
+func (stacks) MaxDamage(item.Stack) int32                         { return 0 }
+func (stacks) WithDamage(s item.Stack, _ int32) item.Stack        { return s }
+func (stacks) With(s item.Stack, _ registry.ID, _ any) item.Stack { return s }
+
 func (stacks) StackSize(item.Stack) int32               { return 64 }
 func (stacks) Encode(s item.Stack) *nbt.Compound        { return nbt.NewCompound().Put("count", s.Count) }
 func (stacks) Decode(*nbt.Compound) (item.Stack, error) { return item.Stack{Item: 1, Count: 1}, nil }

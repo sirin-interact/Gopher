@@ -44,6 +44,9 @@ func Parse(doc []byte) (Node, error) {
 // Err returns the first problem found in the file.
 func (n Node) Err() error { return n.f.err }
 
+// Apart returns the same value with problems of its own.
+func (n Node) Apart() Node { return Node{f: &file{}, path: n.path, v: n.v} }
+
 func (n Node) Failf(format string, args ...any) {
 	if n.f.err == nil {
 		path := n.path

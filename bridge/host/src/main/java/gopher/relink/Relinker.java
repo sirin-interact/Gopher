@@ -62,6 +62,9 @@ public final class Relinker {
     private static final String MATERIAL = "org/bukkit/Material";
     private static final String ITEM_STACK = "org/bukkit/inventory/ItemStack";
     private static final String COMMAND_MAP = "org/bukkit/command/SimpleCommandMap";
+    private static final String CRAFT_STACK = "org/bukkit/craftbukkit/inventory/CraftItemStack";
+    private static final String HANDLE = "handle";
+    private static final String FIELD = "java/lang/reflect/Field";
     private static final String OLD_COMMAND_MAP = "(Lorg/bukkit/Server;)V";
     private static final ClassDesc CD_ENUM = ClassDesc.ofInternalName(ENUM);
     private static final ClassDesc CD_ENUM_MAP = ClassDesc.ofInternalName(ENUM_MAP);
@@ -75,6 +78,9 @@ public final class Relinker {
     private static final ClassDesc FORMER_ENUMS = descOf(FormerEnums.class);
     private static final ClassDesc FORMER_MAP = descOf(FormerEnumMap.class);
     private static final String FORMER_SET = FormerEnumSet.class.getName().replace('.', '/');
+    /** Only used once server internals are there. */
+    private static final ClassDesc BRIDGES = ClassDesc.of("gopher.nms.Bridges");
+    private static final ClassDesc HANDLES = ClassDesc.of("gopher.nms.Handles");
     private static final MethodTypeDesc CONVERSION = MethodTypeDesc.of(CD_Object, CD_Object, CD_Class);
 
     private final ClassIndex index;
@@ -209,8 +215,8 @@ public final class Relinker {
                     if (ApiNames.isInternal(name) && !own.contains(name) && index.find(name) == null) {
                         internals.add(name.replace('/', '.'));
                     }
-                } else if (entry instanceof MemberRefEntry member && ApiNames.isApi(member.owner().asInternalName())) {
-                    changed |= needsWork(member);
+                } else if (entry instanceof MemberRefEntry member) {
+                    changed |= ApiNames.isApi(member.owner().asInternalName()) ? needsWork(member) : readsHandle(member);
                 }
             }
             if (enumSet) {
@@ -220,6 +226,14 @@ public final class Relinker {
             if (changed || formerEnums && enums) {
                 adapted.add(path);
             }
+        }
+
+        /** What an item stack holds is no field here, so the instructions that read it have to change. */
+        private boolean readsHandle(MemberRefEntry member) {
+            String owner = member.owner().asInternalName();
+            boolean direct = owner.equals(CRAFT_STACK) && member.name().equalsString(HANDLE);
+            boolean reflected = owner.equals(FIELD) && member.name().equalsString("get");
+            return (direct || reflected) && index.find(CRAFT_STACK) != null;
         }
 
         private boolean needsWork(MemberRefEntry member) {
@@ -326,6 +340,10 @@ public final class Relinker {
         String owner = access.owner().asInternalName();
         String name = access.name().stringValue();
         String type = access.type().stringValue();
+        if (access.opcode() == Opcode.GETFIELD && owner.equals(CRAFT_STACK) && name.equals(HANDLE)) {
+            code.invokestatic(BRIDGES, "handleOf", MethodTypeDesc.of(CD_Object, CD_Object)).checkcast(access.typeSymbol());
+            return true;
+        }
         boolean concernsUs = access.opcode() == Opcode.GETSTATIC && ApiNames.isApi(owner)
                 && index.find(owner) != null && !index.hasField(owner, name, type);
         if (!concernsUs) {
@@ -356,6 +374,13 @@ public final class Relinker {
         String name = call.name().stringValue();
         MethodTypeDesc type = call.typeSymbol();
         switch (owner) {
+            case FIELD -> {
+                boolean concernsUs = name.equals("get") && index.find(CRAFT_STACK) != null;
+                if (concernsUs) {
+                    code.invokestatic(HANDLES, "read", type.insertParameterTypes(0, ClassDesc.ofInternalName(FIELD)));
+                }
+                return concernsUs;
+            }
             case ENUM_MAP -> {
                 return formerEnums && rewriteEnumMapCall(code, name, type);
             }

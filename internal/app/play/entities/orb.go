@@ -3,7 +3,6 @@ package entities
 import (
 	"math"
 
-	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -202,7 +201,7 @@ func twins(e *entity.Entity, o *Orb, x *entity.Entity) (*Orb, bool) {
 
 func (w *worker) twin(e *entity.Entity, o *Orb) bool {
 	found := false
-	w.room.ents.InBox(entity.Grow(e.Body.Box(), orbMerge, orbMerge, orbMerge), func(x *entity.Entity) bool {
+	w.room.ents.Around(entity.Grow(e.Body.Box(), orbMerge, orbMerge, orbMerge), func(x *entity.Entity) bool {
 		_, found = twins(e, o, x)
 		return !found
 	})
@@ -226,7 +225,7 @@ func (s *Entities) mergeOrbs(l *tick.Level, id entity.ID) {
 		other := x.Logic.(*Orb)
 		o.Count += other.Count
 		o.age, o.next.age = min(o.age, other.age), min(o.next.age, other.next.age)
-		l.Ents.Remove(x.ID, entity.Discarded)
+		s.exit(x, entity.Discarded)
 	}
 }
 
@@ -236,10 +235,10 @@ func (s *Entities) takeOrb(p *Player, e *entity.Entity, o *Orb) {
 		return
 	}
 	p.orbPause = orbPause
-	s.env.Audience.Watchers(e, &out.Pickup{Item: int32(e.ID), By: int32(p.ID), Count: 1})
+	s.taken(e, p.Entity, 1)
 	o.Count--
 	if o.Count <= 0 {
-		s.roomOf(e).ents.Remove(e.ID, entity.Killed)
+		s.exit(e, entity.Killed)
 	}
 	s.AddExperience(p, o.Value)
 }

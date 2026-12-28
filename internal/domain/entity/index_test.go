@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 func at(id ID, x, y, z float64, width float32) *Entity {
@@ -59,6 +60,7 @@ func TestIndexModel(t *testing.T) {
 			next++
 			p := random()
 			e := at(next, p.X, p.Y, p.Z, float32(r.IntN(4)))
+			e.Type = registry.ID(r.IntN(5))
 			x.Add(e)
 			model[next] = e
 		case n < 7:
@@ -98,8 +100,9 @@ func TestIndexModel(t *testing.T) {
 	if x.Len() != len(model) || len(x.Gone()) != gone {
 		t.Fatalf("%d entities and %d gone, want %d and %d", x.Len(), len(x.Gone()), len(model), gone)
 	}
-	chunks, all := map[geom.ChunkPos][]ID{}, 0
+	chunks, all, kinds := map[geom.ChunkPos][]ID{}, 0, map[registry.ID]int{}
 	for id, e := range model {
+		kinds[e.Type]++
 		if x.ByID(id) != e || x.ByUUID(e.UUID) != e {
 			t.Fatalf("entity %d is missing", id)
 		}
@@ -107,6 +110,11 @@ func TestIndexModel(t *testing.T) {
 	}
 	for range x.All() {
 		all++
+	}
+	for kind := registry.None; kind < 7; kind++ {
+		if x.Count(kind) != kinds[kind] {
+			t.Errorf("%d entities of type %d, want %d", x.Count(kind), kind, kinds[kind])
+		}
 	}
 	seen := 0
 	for p := range x.Chunks() {
@@ -123,6 +131,69 @@ func TestIndexModel(t *testing.T) {
 	x.Sweep()
 	if len(x.Gone()) != 0 {
 		t.Error("Sweep kept something")
+	}
+}
+
+// TestAroundFindsTheSame compares Around with InBox while a crowd comes, moves and goes.
+func TestAroundFindsTheSame(t *testing.T) {
+	r := rand.New(rand.NewPCG(3, 2))
+	x := NewIndex("a")
+	random := func() geom.Vec3 {
+		return geom.Vec3{X: r.NormFloat64()*12 - 8, Y: r.Float64() * 4, Z: r.NormFloat64()*12 - 8}
+	}
+	around := func(box geom.AABB) (out []ID) {
+		x.Around(box, func(e *Entity) bool { out = append(out, e.ID); return true })
+		slices.Sort(out)
+		return out
+	}
+	var list []*Entity
+	most := 0
+	for step := range 600 {
+		if step%200 < 120 {
+			for range 5 {
+				p := random()
+				e := at(ID(step*5+len(list)*4000+1), p.X, p.Y, p.Z, float32(r.IntN(30))/10)
+				x.Add(e)
+				list = append(list, e)
+			}
+		}
+		for range min(len(list), step%200/20) {
+			i := r.IntN(len(list))
+			x.Remove(list[i].ID, Killed)
+			list = slices.Delete(list, i, i+1)
+		}
+		if step > 0 {
+			for _, e := range list {
+				e.Body.Pos = random()
+				x.Moved(e)
+			}
+			x.Arrange()
+			// Whoever comes and goes after that has to be found as well.
+			for _, e := range list[:min(len(list), step%7)] {
+				e.Body.Pos = random()
+				e.Body.Pos.X += 16
+				x.Moved(e)
+			}
+		}
+		for range 20 {
+			p := random()
+			box := Grow(geom.AABB{Min: p, Max: p}, r.Float64()*8, r.Float64()*2, r.Float64()*8)
+			want := inBox(x, box)
+			if got := around(box); !slices.Equal(got, want) {
+				t.Fatalf("step %d: %v has %v, want %v", step, box, got, want)
+			}
+		}
+		most = max(most, len(list))
+	}
+	if most < 300 {
+		t.Errorf("only %d entities are no crowd", most)
+	}
+	inf := math.Inf(1)
+	for _, d := range []float64{1e9, 1e12, inf} {
+		if got := around(geom.AABB{Min: geom.Vec3{X: -d, Y: -d, Z: -d}, Max: geom.Vec3{X: d, Y: d, Z: d}}); len(got) != len(list) {
+			t.Errorf("%d of %d entities within %g blocks", len(got), len(list), d)
+		}
+		around(geom.AABB{Min: geom.Vec3{X: d}, Max: geom.Vec3{X: d}})
 	}
 }
 

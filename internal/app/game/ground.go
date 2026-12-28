@@ -36,7 +36,8 @@ func (g *Game) addBlocks(table *block.Table) (err error) {
 	if g.blocks, err = blocks.New(env); err != nil {
 		return err
 	}
-	g.windows = bind.Screens{Blocks: g.blocks, Ents: g.entities, Log: g.log, Rest: closed{}, Of: func(p *entities.Player) *container.Screen {
+	g.entities.SetFeeling(g.blocks)
+	g.windows = bind.Screens{Blocks: g.blocks, Ents: g.entities, Log: g.log, Rest: furniture{g}, Of: func(p *entities.Player) *container.Screen {
 		if who := g.byBody[p.ID]; who != nil {
 			return who.screen
 		}
@@ -47,9 +48,7 @@ func (g *Game) addBlocks(table *block.Table) (err error) {
 		s := g.sessions.Of(p.ID)
 		return s != nil && s.May(gamemasters, "")
 	}
-	g.hands.Pace = func(p *entities.Player) (haste, fatigue int) {
-		return int(g.effects.level(p.Entity, g.effects.haste)), int(g.effects.level(p.Entity, g.effects.fatigue))
-	}
+	g.hands.Pace = g.entities.Pace
 	return nil
 }
 
@@ -65,11 +64,11 @@ func (w windows) Open(p *entities.Player, at blocks.Place, what blocks.Window) {
 
 func (w windows) Sleep(p *entities.Player, at geom.BlockPos) { w.Game.windows.Sleep(p, at) }
 
-// closed stands for the windows and beds that do nothing yet.
-type closed struct{}
+// furniture are the beds, and the windows that do nothing yet.
+type furniture struct{ *Game }
 
-func (closed) Open(*entities.Player, blocks.Place, blocks.Window) {}
-func (closed) Sleep(*entities.Player, geom.BlockPos)              {}
+func (furniture) Open(*entities.Player, blocks.Place, blocks.Window) {}
+func (f furniture) Sleep(p *entities.Player, at geom.BlockPos)       { f.sleep(p, at) }
 
 // others is what blocks do to entities beyond the entity package.
 type others struct{ *Game }
@@ -84,10 +83,8 @@ func (o others) Hatch(l *tick.Level, kind key.Key, at geom.Vec3) {
 	}
 }
 
-func (others) InPortal(*entity.Entity, blocks.Place) {}
-
-func (others) Dispense(_ blocks.Place, _ geom.Face, _ string, s item.Stack, _ *registry.Dispense) (item.Stack, bool) {
-	return s, false
+func (o others) Dispense(at blocks.Place, way geom.Face, kind string, s item.Stack, how *registry.Dispense) (item.Stack, bool) {
+	return o.entities.Dispense(kind, entities.Dispenser{Level: at.Level, At: at.Pos, Way: way, Item: s, How: how})
 }
 
 // heavens tells blocks about weather and time.
@@ -132,6 +129,10 @@ func (g *Game) dig(p *person, m in.Dig) {
 		p.screen.DropHeld(m.Action == in.DropStack)
 	case in.SwapHands:
 		g.swapHands(p)
+	case in.ReleaseUse:
+		g.entities.Release(p.body)
+	case in.CancelUse:
+		g.entities.StopUsing(p.body)
 	case in.StartDig:
 		if p.busy = g.thisTick(); g.api != nil && !g.api.Striking(p.body, m.Pos, m.Face) {
 			g.blocks.StopDigging(p.hand)
@@ -146,7 +147,7 @@ func (g *Game) dig(p *person, m in.Dig) {
 
 // showBlock corrects a client that has guessed wrong.
 func (g *Game) showBlock(p *person, at geom.BlockPos) {
-	if s, ok := p.session.Level().Blocks.Get(at); ok {
+	if s, ok := p.session.Level().Blocks.Get(at); ok && p.session.Viewer().Has(at.Chunk()) {
 		p.Send(&out.BlockChange{Pos: at, State: s})
 	}
 }
@@ -169,7 +170,7 @@ func (g *Game) useOn(p *person, m in.UseOn) {
 	p.click = click{tick: g.thisTick(), off: m.Off, item: true}
 	p.busy = g.thisTick()
 	held := p.hand.Held(m.Off)
-	if g.blocks.UseOn(p.hand, &m) {
+	if g.blocks.UseOn(p.hand, &m) || p.click.item && p.alive() && m.Face <= geom.East && g.blocks.Reaches(p.hand, m.Pos) && g.entities.UseOn(p.body, m.Off, m.Pos, m.Face) {
 		g.used(p, m.Off)
 	}
 	if !held.Empty() && g.data.Items[held.Item].Block > 0 && item.Equal(held, p.hand.Held(m.Off)) {
@@ -185,7 +186,7 @@ func (g *Game) use(p *person, m in.Use) {
 		p.screen.Resend()
 		return
 	}
-	if g.blocks.Use(p.hand, m.Off) {
+	if g.blocks.Use(p.hand, m.Off) || p.alive() && g.entities.UseItem(p.body, m.Off) {
 		g.used(p, m.Off)
 	}
 }

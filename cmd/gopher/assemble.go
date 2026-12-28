@@ -60,7 +60,7 @@ func (s *site) assemble(context.Context, *server.Server) (*server.Game, error) {
 	if err != nil {
 		return nil, err
 	}
-	o.Codec, o.Framer, o.Encode, o.Network = links.codec, links.framer, links.encode, links.network
+	o.Codec, o.Framer, o.Encode, o.Network, o.Component = links.codec, links.framer, links.encode, links.network, links.codec.Component
 	g, err := game.New(o)
 	if err != nil {
 		return nil, err
@@ -182,7 +182,7 @@ func (s *site) openLinks() (l *links, err error) {
 	l.network, err = network.New(network.Options{
 		Login: door, Codec: l.codec, Workers: s.pool.Workers(), Level: level, Throttle: c.ConnectionThrottle, LoginsPerAddr: cmp.Or(c.LoginsPerIP, -1),
 		PacketRate: c.PacketLimit.Rate, PacketInterval: c.PacketLimit.Interval, ProxyProtocol: c.ProxyProtocol, HideAddrs: !c.LogIPs,
-		Throttled: c.Kick.ConnectionThrottle, TooManyPackets: c.PacketLimit.Message, Log: s.log,
+		Throttled: c.Kick.ConnectionThrottle, TooManyPackets: c.PacketLimit.Message, Tunnel: s.tunnel(), Log: s.log,
 	})
 	return l, err
 }

@@ -132,6 +132,11 @@ func (p population) Each(l *tick.Level, visit func(*entity.Entity) bool) {
 	}
 }
 
+func (population) Alive(e *entity.Entity) bool {
+	l := entities.LivingOf(e)
+	return l == nil || !l.Dead()
+}
+
 func (p population) CustomName(e *entity.Entity) (text.Text, bool) {
 	slot := p.entities.Types.Slot("Entity", "DATA_CUSTOM_NAME")
 	if int(slot) >= len(e.Meta) {
@@ -325,10 +330,12 @@ func (s spawner) Summon(l *tick.Level, kind registry.ID, at geom.Vec3, rot geom.
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", cmds.ErrSummon, err)
 	}
-	if err := s.entities.Enter(e, l); errors.Is(err, entities.ErrDuplicate) {
+	if ok, err := s.entities.Introduce(e, l, entities.Summoned); errors.Is(err, entities.ErrDuplicate) {
 		return nil, cmds.ErrDuplicate
 	} else if err != nil {
 		return nil, err
+	} else if !ok {
+		return nil, cmds.ErrSummon
 	}
 	s.blocks.Track(l, e)
 	return e, nil

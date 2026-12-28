@@ -15,6 +15,7 @@ import org.bukkit.block.data.BlockData;
 /** What items and block data need from the blocks of the worlds. */
 public final class LiveBlocks implements BlockWorld {
     private static final String ENTITY_DATA = "minecraft:block_entity_data";
+    private static final String SHIELD = "minecraft:shield";
     private static final String STATE = "minecraft:block_state";
     private static final String CONTAINER = "minecraft:container";
     private static final String ITEMS = "Items";
@@ -38,10 +39,11 @@ public final class LiveBlocks implements BlockWorld {
 
     @Override
     public BlockState fromItem(ItemKind item, Compound components) {
-        if (item.block() == null) {
+        String block = item.name().equals(SHIELD) ? bannerOf(components) : item.block();
+        if (block == null) {
             throw new IllegalArgumentException(item + " places no block");
         }
-        BlockData data = BlockForms.of(Values.current().blocks().byName(item.block()).defaultState());
+        BlockData data = BlockForms.of(Values.current().blocks().byName(block).defaultState());
         Compound properties = components.compound(STATE);
         if (properties != null) {
             data = BlockForms.with(data, properties.entries());
@@ -57,6 +59,12 @@ public final class LiveBlocks implements BlockWorld {
             tile.put(ITEMS, container.stream().map(LiveBlocks::toSaved).toList());
         }
         return BlockStates.create(null, data, tile.build(), true);
+    }
+
+    /** A shield shows the patterns of a banner. */
+    private static String bannerOf(Compound components) {
+        String color = components.string("minecraft:base_color");
+        return "minecraft:" + (color == null ? "white" : color) + "_banner";
     }
 
     /** {slot: 3, item: {id, count}} becomes {Slot: 3b, id, count}. */

@@ -17,8 +17,6 @@ import (
 // Saved keys of what the game does not model.
 const (
 	savedPicksUp  = "CanPickUpLoot"
-	savedAge      = "Age"
-	savedLove     = "InLove"
 	savedCooldown = "PortalCooldown"
 )
 
@@ -72,6 +70,7 @@ func (a *API) flagsOf(e *entity.Entity) uint32 {
 	case isPlayer:
 		hand, chosen := meta[any](e, a.known.mainHand).(uint8)
 		put(FlagLeftHanded, chosen && hand == leftHand)
+		put(FlagBlocking, p.Blocking())
 		put(FlagFlying, p.Abilities.Flying)
 		put(FlagMayFly, p.Abilities.MayFly)
 		x := a.peers.find(int32(e.ID))
@@ -145,6 +144,7 @@ func (o ops) EntitySetFlags(id int32, mask, value uint32) error {
 		}
 	}
 	p, isPlayer := e.Logic.(*entities.Player)
+	m, isMob := e.Logic.(*entities.Mob)
 	if mask&wings != 0 && !isPlayer {
 		return fmt.Errorf("%w: only players fly", ErrArgument)
 	}
@@ -179,12 +179,20 @@ func (o ops) EntitySetFlags(id int32, mask, value uint32) error {
 			kept(e).PutBool(savedPicksUp, on)
 		}
 	})
-	each(FlagNoAi, func(on bool) { e.SetFlag(k.mob, bitNoAI, on); kept(e).PutBool("NoAI", on) })
+	each(FlagNoAi, func(on bool) {
+		if e.SetFlag(k.mob, bitNoAI, on); isMob {
+			m.Still = on
+		}
+	})
 	each(FlagLeftHanded, func(on bool) { e.SetFlag(k.mob, bitLeftHanded, on); kept(e).PutBool("LeftHanded", on) })
 	each(FlagAggressive, func(on bool) { e.SetFlag(k.mob, bitAggressive, on) })
 	each(FlagSitting, func(on bool) { e.SetFlag(k.tame, bitSitting, on); kept(e).PutBool("Sitting", on) })
 	each(FlagTamed, func(on bool) { e.SetFlag(k.tame, bitTamed, on) })
-	each(FlagBaby, func(on bool) { e.Set(k.baby, on) })
+	each(FlagBaby, func(on bool) {
+		if isMob && m.Baby() != on {
+			a.game.Entities.SetGrowth(e, childhood*map[bool]int32{true: -1}[on])
+		}
+	})
 	if mask&wings == 0 {
 		return nil
 	}
@@ -205,6 +213,7 @@ func (a *API) tellAbilities(p *entities.Player) {
 
 const (
 	fullAir      = 300
+	childhood    = 24000 // ticks
 	hurtPause    = 20
 	mostFood     = 20
 	hotbar       = 9
@@ -266,7 +275,13 @@ func (a *API) bodyNumber(e *entity.Entity, n Num) (float64, bool) {
 // companion returns the entity that a number names, or nobody.
 func (a *API) companion(e *entity.Entity, n Num) int32 {
 	l, level := entities.LivingOf(e), a.game.Entities.Level(e)
-	if n != NumKiller || l == nil || level == nil || level.Ents == nil {
+	if l == nil || level == nil || level.Ents == nil {
+		return nobody
+	}
+	if n == NumTarget {
+		return idOf(level.Ents.ByID(entities.TargetOf(e)))
+	}
+	if n != NumKiller {
 		return nobody
 	}
 	if by := level.Ents.ByID(l.Attacker()); by != nil {
@@ -319,13 +334,26 @@ func (a *API) livingNumber(e *entity.Entity, n Num) (float64, bool) {
 		return fullAir, true
 	case NumMaxImmuneFor:
 		return hurtPause, true
-	case NumBreedingAge:
-		v, _ := saved(e).Float64(savedAge)
-		return v, k.baby != entity.NoSlot
-	case NumInLove:
-		v, _ := saved(e).Float64(savedLove)
-		return v, k.baby != entity.NoSlot
-	case NumUsedFor, NumUseLeft, NumHurtFor:
+	case NumBreedingAge, NumInLove:
+		m, ok := e.Logic.(*entities.Mob)
+		if !ok || k.baby == entity.NoSlot {
+			return 0, k.baby != entity.NoSlot
+		}
+		if n == NumInLove {
+			return float64(m.Love), true
+		}
+		return float64(m.Growth), true
+	case NumUsedFor, NumUseLeft:
+		p, ok := e.Logic.(*entities.Player)
+		if !ok {
+			return 0, true
+		}
+		_, ticks, left := p.Using()
+		if n == NumUseLeft {
+			return float64(left), true
+		}
+		return float64(ticks), true
+	case NumHurtFor:
 		return 0, true
 	}
 	l := entities.LivingOf(e)
@@ -548,14 +576,13 @@ func (a *API) setLiving(e *entity.Entity, n Num, v float64) (bool, error) {
 	case n == NumBreedingAge && k.baby != entity.NoSlot:
 		age, err := whole(v, math.MinInt32, math.MaxInt32)
 		if err == nil {
-			kept(e).Put(savedAge, age)
-			e.Set(k.baby, age < 0)
+			a.game.Entities.SetGrowth(e, age)
 		}
 		return true, err
 	case n == NumInLove && k.baby != entity.NoSlot:
 		ticks, err := whole(v, 0, math.MaxInt32)
-		if err == nil {
-			kept(e).Put(savedLove, ticks)
+		if m, ok := e.Logic.(*entities.Mob); err == nil && ok {
+			m.Love = ticks
 		}
 		return true, err
 	}

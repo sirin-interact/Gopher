@@ -62,6 +62,11 @@ type Dispense struct {
 	Sound                              ID
 }
 
+// Is reports whether an entity type has or extends a class.
+func (t *EntityType) Is(class string) bool {
+	return t.Class == class || slices.Contains(t.Classes, class)
+}
+
 // Fuel returns what item does as fuel, or false when it does not burn.
 func (d *Data) Fuel(item ID) (Fuel, bool) {
 	return find(d.Fuels, item, func(f Fuel) ID { return f.Item })

@@ -76,6 +76,8 @@ func readNumber(n datafile.Node) number {
 		return uniform{readNumber(n.Field("min")), readNumber(n.Field("max"))}
 	case "minecraft:binomial":
 		return binomial{readNumber(n.Field("n")), readNumber(n.Field("p"))}
+	case "minecraft:enchantment_level":
+		return byLevel{readLevelValue(n.Field("amount"))}
 	case "minecraft:sum", "minecraft:add":
 		var parts sum
 		for _, part := range n.Field("inputs", "summands").List() {
@@ -102,6 +104,58 @@ func readPerLevel(n datafile.Node) perLevel {
 		return perLevel{}
 	}
 	return perLevel{float32(n.Field("base").Float()), float32(n.Field("per_level_above_first").Float())}
+}
+
+// levelValue is a number that depends on the level of an enchantment.
+type levelValue func(level int32) float32
+
+type byLevel struct{ value levelValue }
+
+func (n byLevel) whole(x *Context) int32  { return round(n.real(x)) }
+func (n byLevel) real(x *Context) float32 { return n.value(x.level) }
+
+func readLevelValue(n datafile.Node) levelValue {
+	if n.IsNumber() {
+		v := float32(n.Float())
+		return func(int32) float32 { return v }
+	}
+	of := func(name string) levelValue { return readLevelValue(n.Field(name)) }
+	switch kind := n.Field("type").Name(); kind {
+	case "minecraft:linear":
+		return readPerLevel(n).at
+	case "minecraft:levels_squared":
+		added := float32(n.Field("added").Float())
+		return func(level int32) float32 { return float32(level*level) + added }
+	case "minecraft:fraction":
+		above, below := of("numerator"), of("denominator")
+		return func(level int32) float32 {
+			if by := below(level); by != 0 {
+				return above(level) / by
+			}
+			return 0
+		}
+	case "minecraft:clamped":
+		value, least, most := of("value"), float32(n.Field("min").Float()), float32(n.Field("max").Float())
+		return func(level int32) float32 { return min(max(value(level), least), most) }
+	case "minecraft:exponent":
+		base, power := of("base"), of("power")
+		return func(level int32) float32 { return float32(math.Pow(float64(base(level)), float64(power(level)))) }
+	case "minecraft:lookup":
+		var values []float32
+		for _, v := range n.Field("values").List() {
+			values = append(values, float32(v.Float()))
+		}
+		fallback := of("fallback")
+		return func(level int32) float32 {
+			if level >= 1 && int(level) <= len(values) {
+				return values[level-1]
+			}
+			return fallback(level)
+		}
+	default:
+		n.Failf("unknown level value %q", kind)
+		return func(int32) float32 { return 0 }
+	}
 }
 
 // bounds is a range where a missing end is open.

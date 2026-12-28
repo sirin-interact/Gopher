@@ -1,0 +1,125 @@
+package game
+
+import (
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/blocks"
+	"github.com/sirin-interact/gopher/internal/app/play/container"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/session"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// addEntities connects the beings with the rest of the game. The blocks and sessions they ask come later.
+func (g *Game) addEntities(listener entities.Listener) (err error) {
+	spells, err := g.goods.Loot.Spells()
+	if err != nil {
+		g.log.Warnf("Some enchantments do less than they should: %v", err)
+	}
+	complained := map[string]bool{}
+	g.entities, err = entities.New(entities.Env{
+		Data: g.data, Items: g.items, Rules: rules{g}, Audience: audience{g}, Listener: mourning{listener, g}, Spells: spells, Loot: g.goods.Loot, Shops: shops{g},
+		Sky: heavens{g}, Blasts: ground{g}, Ground: ground{g}, Active: g.chunks.Active, Merge: g.opt.ItemMerge, Component: g.opt.Component, Travel: g.travel,
+		Seed: g.rand.Uint64(), Warn: func(err error) {
+			if said := err.Error(); !complained[said] {
+				complained[said] = true
+				g.log.Warnf("%s", said)
+			}
+		},
+	})
+	return err
+}
+
+// ground is what beings do to blocks.
+type ground struct{ *Game }
+
+func (w ground) Change(l *tick.Level, at geom.BlockPos, to registry.State) bool {
+	return w.blocks.Set(l, at, to, true)
+}
+
+func (w ground) Explode(l *tick.Level, at geom.Vec3, power float32, fire, spares bool, source *entity.Entity) {
+	w.blocks.Explode(l, blocks.Explosion{At: at, Power: power, Fire: fire, Spares: spares, Source: source})
+}
+
+// shops shows players what villagers offer.
+type shops struct{ *Game }
+
+func (w shops) Open(p *entities.Player, trader *entity.Entity, t *container.Trader) bool {
+	who := w.personOf(p.Entity)
+	if who == nil {
+		return false
+	}
+	window := who.screen.Merchant(container.Station{
+		Valid:  func() bool { return w.entities.Serves(p, trader) },
+		Closed: func() { w.entities.EndTrade(p, trader) },
+	}, t)
+	return window != nil && who.screen.Open(window, w.entities.NameOf(trader))
+}
+
+// travel takes a player to another place together with its client.
+func (g *Game) travel(p *entities.Player, to entities.Place, cause string) bool {
+	who := g.personOf(p.Entity)
+	if who == nil || who.session == nil {
+		return false
+	}
+	return who.session.Teleport(session.Place{Level: to.Level, Pos: to.Pos, Rot: to.Rot}, cause)
+}
+
+func (g *Game) attack(p *person, m in.Attack) {
+	p.busy = g.thisTick()
+	if e := p.session.Level().Ents.ByID(entity.ID(m.Entity)); e != nil {
+		g.entities.Attack(p.body, e)
+	}
+}
+
+// meet lets a player use an entity, once the plugins have had their say.
+func (g *Game) meet(p *person, m in.Interact) {
+	e := p.session.Level().Ents.ByID(entity.ID(m.Entity))
+	if p.busy = g.thisTick(); e == nil || e == p.body.Entity || p.Spectator() || !g.entities.Reaches(p.body, e) {
+		return
+	}
+	if g.api != nil && !g.api.Meeting(p.body, e, m) {
+		p.screen.Resend()
+		return
+	}
+	if e.Removed == entity.Alive && p.alive() && g.entities.Interact(p.body, e, entities.Touch{Off: m.Off, Sneaks: m.Sneaking, At: m.At}) {
+		g.used(p, m.Off)
+	}
+}
+
+// steer takes over what the keys of a player ask for.
+func (g *Game) steer(p *person, m in.Input) {
+	g.entities.SetSneaking(p.body, m.Flags&keyboardDown != 0)
+	const ahead, back, left, right, jump = 1, 2, 4, 8, 16
+	var wants uint8
+	for bit, want := range map[uint8]uint8{
+		ahead: entities.WantsAhead, back: entities.WantsBack, left: entities.WantsLeft, right: entities.WantsRight, jump: entities.WantsUp, keyboardDown: entities.WantsOff,
+	} {
+		if m.Flags&bit != 0 {
+			wants |= want
+		}
+	}
+	g.entities.Steer(p.body, wants)
+}
+
+// drive follows the vehicle that the client of a player moves, and corrects the client where that cannot be.
+func (g *Game) drive(p *person, m in.VehicleMove) {
+	v := p.session.Level().Ents.ByID(p.body.Vehicle)
+	if v == nil || g.entities.Drive(p.body, m.Pos, m.Rot, m.OnGround) {
+		return
+	}
+	p.Send(&out.VehicleMove{Pos: v.Body.Pos, Rot: v.Body.Rot})
+}
+
+// turnPeople runs at the end of the simulation, so that clients hear of everything that changed in this tick.
+func (g *Game) turnPeople(*tick.Tick) {
+	for _, p := range g.people {
+		if p.body.Placed() && p.alive() && p.session != nil && !p.session.Gone() {
+			p.session.Put()
+		}
+		p.screen.Sync()
+	}
+}

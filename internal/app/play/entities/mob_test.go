@@ -1,0 +1,474 @@
+package entities
+
+import (
+	"math"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+// testSky is a sky that the test sets.
+type testSky struct {
+	raining  bool
+	darkness uint8
+	day      int64
+}
+
+func (s *testSky) Raining(*tick.Level) bool    { return s.raining }
+func (s *testSky) Thundering(*tick.Level) bool { return false }
+func (s *testSky) DayTime(*tick.Level) int64   { return s.day }
+func (s *testSky) Darkness(*tick.Level) uint8  { return s.darkness }
+
+const night = 11
+
+// newMeadow is a lab with grass at the height of 64.
+func newMeadow(t testing.TB, change func(*Env)) *lab {
+	b := newLab(t, change)
+	b.blocks.Fill(-48, 63, -48, 48, 63, 48, "grass_block")
+	return b
+}
+
+// put lets a mob appear without anything that is up to chance.
+func (b *lab) put(name string, x, y, z float64) (*entity.Entity, *Mob) {
+	b.t.Helper()
+	kind := b.Types.ID(key.MC(name))
+	if kind == registry.None {
+		b.t.Fatalf("no type %s", name)
+	}
+	e := b.newMob(kind, geom.Vec3{X: x, Y: y, Z: z})
+	e.Body.Rot, e.Body.HeadYaw = geom.Rot{}, 0
+	e.Next = e.Body
+	b.present(e, e.Logic.(*Mob))
+	b.enter(e, b.level)
+	return e, e.Logic.(*Mob)
+}
+
+func (b *lab) hold(p *Player, name string, n int32) {
+	p.Inventory.Set(p.Held, b.stack(name, n))
+	p.wear(b.Entities)
+}
+
+func (b *lab) of(name string) (list []*entity.Entity) {
+	for e := range b.level.Ents.(*entity.Index).All() {
+		if b.data.Entities[e.Type].Key == key.MC(name) {
+			list = append(list, e)
+		}
+	}
+	return list
+}
+
+// until runs ticks until something is true.
+func (b *lab) until(what string, most int, ok func() bool) int {
+	b.t.Helper()
+	for n := range most {
+		if ok() {
+			return n
+		}
+		b.pass(1)
+	}
+	b.t.Fatalf("not after %d ticks: %s", most, what)
+	return most
+}
+
+func flat(a, b *entity.Entity) float64 {
+	return math.Hypot(a.Body.Pos.X-b.Body.Pos.X, a.Body.Pos.Z-b.Body.Pos.Z)
+}
+
+func TestMobsStrollWhilePlayersAreClose(t *testing.T) {
+	b := newMeadow(t, nil)
+	b.blocks.Fill(-12, 64, -12, 12, 65, -12, "stone")
+	b.blocks.Fill(-12, 64, 12, 12, 65, 12, "stone")
+	b.blocks.Fill(-12, 64, -12, -12, 65, 12, "stone")
+	b.blocks.Fill(12, 64, -12, 12, 65, 12, "stone")
+	b.blocks.Fill(4, 64, -4, 6, 64, 4, "stone")
+	for i, name := range []string{"cow", "pig", "sheep", "chicken", "villager"} {
+		b.put(name, float64(2*i)-6.5, 64, 6.5)
+	}
+	way := map[entity.ID]float64{}
+	last := map[entity.ID]geom.Vec3{}
+	watch := func(ticks int) (total float64) {
+		clear(way)
+		for range ticks {
+			b.pass(1)
+			for e := range b.level.Ents.(*entity.Index).All() {
+				if _, ok := e.Logic.(*Mob); !ok {
+					continue
+				}
+				if p, ok := last[e.ID]; ok {
+					way[e.ID] += math.Sqrt(between(p, e.Body.Pos))
+				}
+				last[e.ID] = e.Body.Pos
+				if p := e.Body.Pos; max(math.Abs(p.X), math.Abs(p.Z)) > 12 || p.Y < 64 || p.Y > 65.5 {
+					t.Fatalf("%s got to %v", b.data.Entities[e.Type].Key, p)
+				}
+				if !b.rooms[0].space.Free(entity.Grow(e.Body.Box(), -1e-6, -1e-6, -1e-6), entity.Stance{}) {
+					t.Fatalf("%s is inside of a block at %v", b.data.Entities[e.Type].Key, e.Body.Pos)
+				}
+			}
+		}
+		for _, w := range way {
+			total += w
+		}
+		return total
+	}
+	watch(300)
+	if d := watch(400); d > 0.5 {
+		t.Errorf("with nobody around the mobs walked %.1f blocks: %v", d, way)
+	}
+	b.join("Anna", 9, 64, 9)
+	watch(1500)
+	for e := range b.level.Ents.(*entity.Index).All() {
+		if m, ok := e.Logic.(*Mob); ok && way[e.ID] < 3 {
+			t.Errorf("%s walked only %.1f blocks, %+v", b.data.Entities[e.Type].Key, way[e.ID], m.mind.way)
+		}
+	}
+}
+
+func TestPanic(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 2.5, 64, 0.5)
+	for _, name := range []string{"cow", "pig", "sheep", "chicken"} {
+		e, m := b.put(name, 0.5, 64, 0.5)
+		from := e.Body.Pos
+		b.Hurt(e, Source{Type: b.Damage(playerAttack).Type, By: p.Entity}, 1)
+		b.pass(60)
+		if d := math.Hypot(e.Body.Pos.X-from.X, e.Body.Pos.Z-from.Z); d < 2 {
+			t.Errorf("a %s that was hit ran only %.1f blocks, %d %d", name, d, m.scared, e.Age)
+		}
+		b.exit(e, entity.Discarded)
+	}
+}
+
+func TestTemptation(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 8.5, 64, 0.5)
+	for name, food := range map[string]string{"cow": "wheat", "pig": "carrot", "sheep": "wheat", "chicken": "wheat_seeds"} {
+		e, _ := b.put(name, 0.5, 64, 0.5)
+		b.hold(p, "stone", 1)
+		b.pass(5)
+		b.hold(p, food, 1)
+		b.until(name+" follows "+food, 300, func() bool { return flat(e, p.Entity) < 2.6 })
+		b.exit(e, entity.Discarded)
+	}
+}
+
+func TestBreeding(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 1.5)
+	a, am := b.put("cow", 0.5, 64, 0.5)
+	c, cm := b.put("cow", 3.5, 64, 0.5)
+	a.Extra.Put("variant", "minecraft:cold")
+	c.Extra.Put("variant", "minecraft:cold")
+	b.hold(p, "wheat", 3)
+	equal(t, "feeds one", b.Interact(p, a, Touch{}), true)
+	equal(t, "feeds it twice", b.Interact(p, a, Touch{}), false)
+	equal(t, "feeds the other", b.Interact(p, c, Touch{}), true)
+	equal(t, "wheat that is left", p.Inventory.Get(0).Count, 1)
+	b.hold(p, "stone", 1)
+	b.until("a calf", 300, func() bool { return len(b.of("cow")) == 3 })
+	calf := b.of("cow")[2]
+	m := calf.Logic.(*Mob)
+	if !m.Baby() || am.Growth <= 0 || cm.Growth <= 0 || am.Love+cm.Love != 0 {
+		t.Errorf("growth %d of the calf, %d and %d of the parents, love %d %d", m.Growth, am.Growth, cm.Growth, am.Love, cm.Love)
+	}
+	equal(t, "size", calf.Body.Size, entity.Size{Width: 0.45, Height: 0.7})
+	equal(t, "shown as a baby", calf.Meta[b.babies[calf.Type]], any(true))
+	look, _ := calf.Extra.String("variant")
+	equal(t, "look", look, "minecraft:cold")
+	if items, points := b.things(); points < 1 || points > 7 || len(items) > 0 {
+		t.Errorf("birth left %v and %d points", items, points)
+	}
+	b.hold(p, "wheat", 1)
+	before := m.Growth
+	b.Move(p.Entity, Place{Level: b.level, Pos: calf.Body.Pos})
+	equal(t, "feeds the calf", b.Interact(p, calf, Touch{}), true)
+	if saved := m.Growth - before; saved < 2300 || saved > 2500 {
+		t.Errorf("a meal saves %d ticks", saved)
+	}
+	equal(t, "breeds again at once", b.Breed(a), false)
+	m.Growth = -3
+	b.pass(5)
+	equal(t, "grown up", [2]any{m.Growth, calf.Body.Size}, [2]any{int32(0), entity.Size{Width: 0.9, Height: 1.4}})
+	equal(t, "still shown as a baby", calf.Meta[b.babies[calf.Type]], any(false))
+}
+
+func TestBabiesFollow(t *testing.T) {
+	b := newMeadow(t, nil)
+	mother, _ := b.put("sheep", 6.5, 64, 0.5)
+	mother.Logic.(*Mob).Still = true
+	lamb, _ := b.put("sheep", 0.5, 64, 0.5)
+	b.SetGrowth(lamb, -childhood)
+	b.until("the lamb is with its mother", 300, func() bool { return flat(mother, lamb) < 3.2 })
+}
+
+// testLoot gives one stone for every table.
+type testLoot struct {
+	b    *lab
+	seen []key.Key
+	last lootView
+}
+
+type lootView struct {
+	byPlayer, fire, baby bool
+	color                any
+	size                 any
+}
+
+func TestSheep(t *testing.T) {
+	tables := &testLoot{}
+	b := newMeadow(t, func(e *Env) { e.Loot = tables })
+	tables.b = b
+	p, _ := b.join("Anna", 0.5, 64, 1.5)
+	e, m := b.put("sheep", 0.5, 64, 0.5)
+	x := m.Nature.(*Sheep)
+	b.hold(p, "red_dye", 1)
+	equal(t, "dyes", b.Interact(p, e, Touch{}), true)
+	equal(t, "color", e.Meta[b.known.wool], any(int8(14)))
+	equal(t, "dye that is left", p.Inventory.Get(0).Count, 0)
+	b.hold(p, "shears", 1)
+	equal(t, "shears", b.Interact(p, e, Touch{}), true)
+	equal(t, "shears again", b.Interact(p, e, Touch{}), false)
+	equal(t, "naked", e.Meta[b.known.wool], any(int8(14|16)))
+	equal(t, "table", tables.seen[0], key.Key("minecraft:shearing/sheep"))
+	equal(t, "color in the table", tables.last.color, any("red"))
+	m.mind.goals = 0
+	b.until("the sheep eats grass", 60000, func() bool { return !x.Sheared })
+	at := blockAt(e.Body.Pos)
+	at.Y--
+	if s, _ := b.blocks.Get(at); b.data.BlockOf(s).Key != "minecraft:dirt" {
+		t.Errorf("there is %s below the sheep", b.data.BlockOf(s).Key)
+	}
+	equal(t, "wool", e.Meta[b.known.wool], any(int8(14)))
+	b.rules.off["minecraft:mob_griefing"] = true
+	b.blocks.Fill(-48, 63, -48, 48, 63, 48, "grass_block")
+	x.Sheared = true
+	b.until("the sheep eats without harm", 60000, func() bool { return !x.Sheared })
+	at = blockAt(e.Body.Pos)
+	at.Y--
+	if s, _ := b.blocks.Get(at); b.data.BlockOf(s).Key != "minecraft:grass_block" {
+		t.Error("the grass is gone although mobs may not change blocks")
+	}
+}
+
+func TestChickens(t *testing.T) {
+	tables := &testLoot{}
+	b := newMeadow(t, func(e *Env) { e.Loot = tables })
+	tables.b = b
+	e, m := b.put("chicken", 0.5, 80, 0.5)
+	b.pass(150)
+	equal(t, "lands unhurt", [2]any{m.Health, e.Body.OnGround}, [2]any{float32(4), true})
+	m.Nature.(*Chicken).Egg = 3
+	b.pass(5)
+	if got, _ := b.things(); got["minecraft:stone"] != 1 {
+		t.Errorf("laid %v", got)
+	}
+	if egg := m.Nature.(*Chicken).Egg; egg < layEvery-5 || egg > 2*layEvery {
+		t.Errorf("the next egg comes in %d ticks", egg)
+	}
+}
+
+func TestMilkNamesAndEggs(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 1.5)
+	e, m := b.put("cow", 0.5, 64, 0.5)
+	b.hold(p, "bucket", 2)
+	equal(t, "milks", b.Interact(p, e, Touch{}), true)
+	equal(t, "buckets", [2]item.Stack{p.Inventory.Get(0), p.Inventory.Get(1)}, [2]item.Stack{b.stack("bucket", 1), b.stack("milk_bucket", 1)})
+	tag := b.stack("name_tag", 1)
+	p.Inventory.Set(0, tag)
+	equal(t, "plain tag", b.Interact(p, e, Touch{}), false)
+	tag.Patch = &item.Patch{Set: []item.Value{{Type: b.data.ID(components, "minecraft:custom_name"), Data: "Berta"}}}
+	p.Inventory.Set(0, tag)
+	equal(t, "names", b.Interact(p, e, Touch{}), true)
+	equal(t, "name", *e.Meta[b.known.customName].(*text.Text), text.Plain("Berta"))
+	equal(t, "stays", m.Stays, true)
+	b.hold(p, "cow_spawn_egg", 1)
+	equal(t, "hatches", b.Interact(p, e, Touch{}), true)
+	if list := b.of("cow"); len(list) != 2 || !list[1].Logic.(*Mob).Baby() {
+		t.Error("no calf next to the cow")
+	}
+	b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 20, Y: 64, Z: 0.5}})
+	b.hold(p, "bucket", 1)
+	equal(t, "milks from far away", b.Interact(p, e, Touch{}), false)
+}
+
+func TestDrowningAndSwimming(t *testing.T) {
+	b := newMeadow(t, nil)
+	b.blocks.Fill(-6, 56, -6, 6, 63, 6, "water")
+	b.blocks.Fill(-6, 55, -6, 6, 55, 6, "stone")
+	cow, m := b.put("cow", 0.5, 60, 0.5)
+	zombie, z := b.put("zombie", 3.5, 60, 0.5)
+	b.pass(500)
+	if top := cow.Body.Pos.Y; !alive(cow) || top < 62.5 || m.Health != 10 {
+		t.Errorf("the cow is at %v with %v health", top, m.Health)
+	}
+	if !alive(zombie) || z.Air != fullAir || zombie.Body.Pos.Y > 58 {
+		t.Errorf("the zombie at %v has %d air", zombie.Body.Pos, z.Air)
+	}
+	b.blocks.Fill(-6, 62, -6, 6, 62, 6, "stone")
+	b.blocks.Fill(-6, 56, -6, 6, 61, 6, "water")
+	b.Move(cow, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 57, Z: 0.5}})
+	b.until("the cow below the ice drowns", 1000, func() bool { return m.Dead() })
+}
+
+func TestFallsOfMobs(t *testing.T) {
+	b := newMeadow(t, nil)
+	e, m := b.put("cow", 0.5, 71, 0.5)
+	b.until("lands", 100, func() bool { return e.Body.OnGround })
+	b.pass(1)
+	equal(t, "health after a fall of 7 blocks", m.Health, float32(6))
+	e, m = b.put("pig", 8.5, 90, 0.5)
+	b.until("dies", 100, func() bool { return m.Dead() })
+	b.pass(deathLasts)
+	equal(t, "gone", alive(e), false)
+}
+
+func TestHarmfulPlacesForMobs(t *testing.T) {
+	for name, want := range map[string]string{"cactus": "dies", "fire": "burns", "lava": "burns", "magma_block": "dies", "sweet_berry_bush[age=3]": "nothing"} {
+		b := newMeadow(t, nil)
+		e, m := b.put("cow", 0.5, 64, 0.5)
+		m.Still = true
+		if name == "magma_block" {
+			b.blocks.Fill(-2, 63, -2, 2, 63, 2, name)
+		} else {
+			b.blocks.Put(0, 64, 0, name)
+		}
+		burned := false
+		for range 400 {
+			b.pass(1)
+			burned = burned || e.Flag(b.known.flags, flagBurning)
+		}
+		if got := map[bool]string{true: "burns", false: map[bool]string{true: "dies", false: "nothing"}[m.Dead()]}[burned]; got != want {
+			t.Errorf("a cow in %s: %s, want %s, health %v", name, got, want, m.Health)
+		}
+	}
+}
+
+func TestMobsPushEachOther(t *testing.T) {
+	b := newMeadow(t, nil)
+	x, m := b.put("cow", 0.5, 64, 0.5)
+	y, n := b.put("cow", 0.7, 64, 0.5)
+	m.Still, n.Still = true, true
+	b.pass(60)
+	if entity.Overlap(x.Body.Box(), y.Body.Box()) {
+		t.Errorf("cows still overlap at %v and %v", x.Body.Pos, y.Body.Pos)
+	}
+	b.blocks.Fill(9, 64, 9, 11, 65, 11, "stone")
+	b.blocks.Fill(10, 64, 10, 10, 65, 10, "air")
+	var herd []*Mob
+	for range 40 {
+		_, m := b.put("cow", 10.5, 64, 10.5)
+		m.Still = true
+		herd = append(herd, m)
+	}
+	b.rules.cramming = 24
+	b.pass(400)
+	left := 0
+	for _, m := range herd {
+		if !m.Dead() {
+			left++
+		}
+	}
+	if left > 25 || left < 20 {
+		t.Errorf("%d of 40 cows survive in one hole", left)
+	}
+}
+
+func TestSavedMobs(t *testing.T) {
+	b := newMeadow(t, nil)
+	common := func(name string) *nbt.Compound {
+		return nbt.NewCompound().Put("id", "minecraft:"+name).Put("Pos", doubles(geom.Vec3{X: 1.5, Y: 64, Z: 2.5})).Put("UUID", []int32{1, 2, 3, 4}).Put("Health", float32(3)).
+			PutBool("PersistenceRequired", true).Put("Brain", nbt.NewCompound().Put("memories", nbt.NewCompound()))
+	}
+	for _, saved := range []*nbt.Compound{
+		common("cow").Put("Age", int32(-500)).Put("variant", "minecraft:warm").Put("ForcedAge", int32(3)),
+		common("sheep").Put("Color", int8(5)).PutBool("Sheared", true).Put("InLove", int32(40)),
+		common("chicken").Put("EggLayTime", int32(77)).PutBool("IsChickenJockey", true),
+		common("creeper").PutBool("powered", true).Put("Fuse", int16(20)).Put("ExplosionRadius", int8(6)).PutBool("ignited", true),
+		common("slime").Put("Size", int32(3)).PutBool("wasOnGround", true),
+		common("enderman").Put("carriedBlockState", "minecraft:grass_block"),
+		common("zombie").PutBool("IsBaby", true).PutBool("NoAI", true).Put("equipment", nbt.NewCompound().Put("mainhand", nbt.NewCompound().Put("id", "minecraft:iron_sword").Put("count", int32(1)))),
+		common("villager").Put("VillagerData", nbt.NewCompound().Put("type", "minecraft:desert").Put("profession", "minecraft:farmer").Put("level", int32(2))).Put("Xp", int32(12)).
+			Put("Offers", nbt.NewCompound().Put("Recipes", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("buy", nbt.NewCompound().Put("id", "minecraft:wheat").Put("count", int32(20))).
+				Put("sell", nbt.NewCompound().Put("id", "minecraft:emerald").Put("count", int32(1))).Put("uses", int32(3)).Put("maxUses", int32(16)).PutBool("rewardExp", true).
+				Put("xp", int32(2)).Put("priceMultiplier", float32(0.05)).Put("specialPrice", int32(0)).Put("demand", int32(1))))),
+	} {
+		name, _ := saved.String("id")
+		e, err := b.Load(saved.Clone())
+		if err != nil {
+			t.Fatal(err)
+		}
+		again := b.Save(e)
+		for k, v := range saved.All() {
+			if got, ok := again.Get(k); !ok || !nbt.Equal(got, v) {
+				t.Errorf("%s: %s is %v, want %v", name, k, got, v)
+			}
+		}
+		second, err := b.Load(again)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if third := b.Save(second); !nbt.Equal(third, again) {
+			t.Errorf("%s changes when it is saved twice:\n%s\n%s", name, nbt.Format(again), nbt.Format(third))
+		}
+	}
+}
+
+func TestPassengers(t *testing.T) {
+	b := newMeadow(t, nil)
+	at := doubles(geom.Vec3{X: 1.5, Y: 64, Z: 2.5})
+	rider := nbt.NewCompound().Put("id", "minecraft:zombie").Put("Pos", at).Put("UUID", []int32{5, 6, 7, 8})
+	saved := nbt.NewCompound().Put("id", "minecraft:chicken").Put("Pos", at).Put("UUID", []int32{1, 2, 3, 4}).Put("Passengers", nbt.NewList(nbt.CompoundKind, rider))
+	e, err := b.Load(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Enter(e, b.level); err != nil {
+		t.Fatal(err)
+	}
+	zombies := b.of("zombie")
+	if len(zombies) != 1 || zombies[0].Vehicle != e.ID || len(e.Riders) != 1 {
+		t.Fatalf("riders %v, zombies %d", e.Riders, len(zombies))
+	}
+	b.pass(50)
+	z := zombies[0]
+	if flat(z, e) > 0.5 || z.Body.Pos.Y-e.Body.Pos.Y < 0.3 {
+		t.Errorf("the zombie is at %v, its chicken at %v", z.Body.Pos, e.Body.Pos)
+	}
+	list := b.SaveChunk(b.level, entity.ChunkAt(e.Body.Pos))
+	if len(list) != 1 {
+		t.Fatalf("%d entities are saved for a chicken with a rider", len(list))
+	}
+	if inner, _ := list[0].List("Passengers"); inner.Len() != 1 {
+		t.Errorf("saved without its rider: %s", nbt.Format(list[0]))
+	}
+	b.Kill(e)
+	b.pass(deathLasts + 1)
+	equal(t, "rides on nothing", z.Vehicle, entity.ID(0))
+	b.pass(10)
+	equal(t, "stands on the ground", z.Body.OnGround, true)
+}
+
+func TestLooks(t *testing.T) {
+	b := newMeadow(t, nil)
+	e, _ := b.put("creeper", 0.5, 64, 0.5)
+	x := e.Logic.(*Mob).Nature.(*Creeper)
+	x.Charge = true
+	x.show(b.Entities, e)
+	equal(t, "charged", e.Meta[b.known.charged], any(true))
+	c, _ := last[*out.EntityStatus](b.audience.watchers)
+	if c != nil {
+		t.Errorf("unexpected %v", c)
+	}
+}
+
+// sunlight makes the test world know its light: full light of the sky everywhere.
+func (b *lab) sunlight() { b.blocks.Sunlight() }

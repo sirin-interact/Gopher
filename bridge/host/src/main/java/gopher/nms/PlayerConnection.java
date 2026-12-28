@@ -1,0 +1,277 @@
+package gopher.nms;
+
+import static gopher.nms.Official.constant;
+import static gopher.nms.Official.create;
+import static gopher.nms.Official.type;
+
+import gopher.gen.Layout;
+import io.netty.buffer.ByteBuf;
+import io.netty.channel.ChannelHandler;
+import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.channel.ChannelOutboundHandlerAdapter;
+import io.netty.channel.ChannelPipeline;
+import java.lang.invoke.MethodHandle;
+import java.net.SocketAddress;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.logging.Level;
+
+/**
+ * One connection as plugins see it: a channel with the pipeline of the official server and its Connection at the end. It
+ * follows the phases by the packets that pass. Everything but the constructor runs on the network thread.
+ */
+final class PlayerConnection implements PlayerChannel.Wire {
+    private static final Class<?> CONNECTION = type("network.Connection");
+    private static final MethodHandle CHANNEL = Official.getter(CONNECTION, "channel");
+    private static final Class<?> UNCONFIGURED_INBOUND = type("network.UnconfiguredPipelineHandler$Inbound");
+    private static final Class<?> UNCONFIGURED_OUTBOUND = type("network.UnconfiguredPipelineHandler$Outbound");
+    private static final Class<?> DELIMITER = type("network.protocol.game.ClientboundBundleDelimiterPacket");
+    private static final Class<?> BUNDLE = type("network.protocol.game.ClientboundBundlePacket");
+    private static final Class<?> INTENTION = type("network.protocol.handshake.ClientIntentionPacket");
+    private static final List<String> ENCODERS = List.of("encoder", "outbound_config");
+
+    final int id;
+    final PlayerChannel channel;
+    final Object connection;
+    private final Connections connections;
+
+    private Protocols.Phase inbound;
+    private Protocols.Phase outbound;
+    private boolean diverted;
+    /** Packets of the core come through here. Until then it has some that those of plugins must not overtake. */
+    private boolean passing;
+    private boolean answered;
+    private boolean wantsObjects;
+    private boolean closedByCore;
+    private boolean complained;
+    private List<Object> bundle;
+    private UUID player;
+
+    PlayerConnection(Connections connections, int id, SocketAddress remote) {
+        this.connections = connections;
+        this.id = id;
+        channel = new PlayerChannel(connections.gate(), connections.gate().localAddress(), remote, this);
+        connection = create(CONNECTION, constant(type("network.protocol.PacketFlow"), "SERVERBOUND"));
+        Official.set(connection, "protocolVersion", Official.callStatic(type("SharedConstants"), "getProtocolVersion"));
+    }
+
+    /** Builds the pipeline like the official server. The core cuts and joins the frames, so two handlers have no work. */
+    void initialise() {
+        ChannelPipeline pipeline = channel.direct();
+        pipeline.addLast("timeout", new ChannelInboundHandlerAdapter());
+        Official.callStatic(CONNECTION, "configureSerialization", pipeline,
+                constant(type("network.protocol.PacketFlow"), "SERVERBOUND"), false, null);
+        pipeline.replace("splitter", "splitter", new ChannelInboundHandlerAdapter());
+        pipeline.replace("prepender", "prepender", new ChannelOutboundHandlerAdapter());
+        Official.call(connection, "configurePacketHandler", pipeline);
+        inbound = connections.protocols().handshake;
+        Official.call(connection, "setListenerForServerboundHandshake", listener(inbound));
+        channel.onPipelineChange(this::pipelineChanged);
+    }
+
+    private Object listener(Protocols.Phase phase) {
+        Object listener = phase.newListener();
+        connections.prepareListener(listener, connection, player);
+        return listener;
+    }
+
+    /** Plugins may see the connection from its first packet, or join in later. */
+    void answer(boolean everybody) {
+        answered = true;
+        diverted = everybody || isTouched();
+        passing = diverted;
+        connections.send(Layout.PACKET_ANSWER, id, new byte[] {(byte) (diverted ? 1 : 0)});
+    }
+
+    private void pipelineChanged() {
+        if (!channel.eventLoop().inEventLoop()) {
+            channel.eventLoop().execute(this::pipelineChanged);
+            return;
+        }
+        boolean afterEncoder = false;
+        wantsObjects = false;
+        for (String name : channel.direct().names()) {
+            ChannelHandler handler = channel.direct().get(name);
+            wantsObjects |= afterEncoder && handler != null && WatchedPipeline.isForeign(handler);
+            afterEncoder |= ENCODERS.contains(name);
+        }
+        if (answered && !diverted && isTouched()) {
+            diverted = true;
+            connections.send(Layout.PACKET_DIVERT, id, new byte[0]);
+        }
+    }
+
+    private boolean isTouched() {
+        for (var handler : channel.direct()) {
+            if (WatchedPipeline.isForeign(handler.getValue())) {
+                return true;
+            }
+        }
+        return isProxied();
+    }
+
+    /** Some plugins put a channel of their own into the Connection to see what it sends. */
+    private boolean isProxied() {
+        try {
+            Object current = CHANNEL.invoke(connection);
+            return current != null && current != channel;
+        } catch (Throwable e) {
+            throw Official.rethrow(e);
+        }
+    }
+
+    void clientPacket(ByteBuf packet) {
+        channel.direct().fireChannelRead(packet);
+        channel.direct().fireChannelReadComplete();
+    }
+
+    /** Only plugins at the end of the pipeline get the packet as an object, because reading it takes time. */
+    void serverPacket(ByteBuf packet) {
+        if (!passing) {
+            channel.flush();
+            passing = true;
+        }
+        if (outbound == null) {
+            packet.release();
+            return;
+        }
+        if (!wantsObjects && !isProxied()) {
+            boolean leaves = connections.leavesPlay(outbound, packet);
+            channel.write(packet, channel.voidPromise());
+            if (leaves) {
+                outbound(connections.protocols().configuration);
+            }
+            return;
+        }
+        Object decoded;
+        int start = packet.readerIndex();
+        try {
+            decoded = outbound.decode(packet);
+        } catch (Throwable e) {
+            complain("A packet cannot be shown to plugins", e);
+            channel.write(packet.readerIndex(start), channel.voidPromise());
+            return;
+        }
+        packet.release();
+        gather(decoded);
+    }
+
+    /** On a real server a bundle is one packet until the last moment. */
+    private void gather(Object packet) {
+        if (DELIMITER.isInstance(packet)) {
+            List<Object> complete = bundle;
+            bundle = complete == null ? new ArrayList<>() : null;
+            if (complete != null) {
+                send(create(BUNDLE, complete));
+            }
+        } else if (bundle != null) {
+            bundle.add(packet);
+        } else {
+            send(packet);
+        }
+    }
+
+    private void send(Object packet) {
+        try {
+            Protocols.send(connection, packet);
+            if (outbound == connections.protocols().play && Protocols.isTerminal(packet)) {
+                outbound(connections.protocols().configuration);
+            }
+        } catch (Throwable e) {
+            complain("A packet of the server did not pass the plugins", e);
+        }
+    }
+
+    private void complain(String what, Throwable e) {
+        if (!complained) {
+            complained = true;
+            connections.logger().log(Level.WARNING, what + ". Later ones like it are not reported", e);
+        }
+    }
+
+    /** What the client sent has reached the end of the pipeline. */
+    void received(Object packet) {
+        Protocols.Phase phase = inbound;
+        ByteBuf bytes = channel.alloc().buffer();
+        try {
+            phase.encode(bytes, packet);
+            connections.send(Layout.PACKET_IN, id, bytes);
+            Clicks.look(this, packet);
+            if (Protocols.isTerminal(packet)) {
+                follow(phase, packet);
+            }
+        } catch (Throwable e) {
+            throw Official.rethrow(e);
+        } finally {
+            bytes.release();
+        }
+    }
+
+    private void follow(Protocols.Phase phase, Object packet) {
+        Protocols protocols = connections.protocols();
+        if (INTENTION.isInstance(packet)) {
+            boolean asks = Official.call(packet, "intention").toString().equals("STATUS");
+            enter(asks ? protocols.status : protocols.login, true);
+        } else if (phase == protocols.login) {
+            enter(protocols.configuration, true);
+        } else if (phase == protocols.configuration) {
+            enter(protocols.play, true);
+        } else if (phase == protocols.play) {
+            enter(protocols.configuration, false);
+        }
+    }
+
+    private void enter(Protocols.Phase phase, boolean bothWays) {
+        if (bothWays) {
+            outbound(phase);
+        }
+        inbound = phase;
+        Official.call(connection, "setupInboundProtocol", phase.serverbound(), listener(phase));
+    }
+
+    /** The official encoder changes its phase by the packets it sees, but most pass here as bytes. */
+    private void outbound(Protocols.Phase phase) {
+        outbound = phase;
+        channel.flush();
+        if (channel.direct().get("encoder") != null) {
+            channel.direct().replace("encoder", "outbound_config", (ChannelHandler) create(UNCONFIGURED_OUTBOUND));
+        }
+        if (channel.direct().get("unbundler") != null) {
+            channel.direct().remove("unbundler");
+        }
+        Official.call(connection, "setupOutboundProtocol", phase.clientbound());
+    }
+
+    /** The login is over. When it did not pass here, the pipeline still waits for the first packet. */
+    void playing(UUID player) {
+        this.player = player;
+        Protocols.Phase play = connections.protocols().play;
+        if (inbound != play) {
+            channel.direct().replace("decoder", "inbound_config", (ChannelHandler) create(UNCONFIGURED_INBOUND));
+            enter(play, true);
+        }
+    }
+
+    @Override
+    public void packet(ByteBuf packet) {
+        connections.send(passing ? Layout.PACKET_OUT : Layout.PACKET_INJECT, id, packet);
+    }
+
+    void closeFromCore() {
+        closedByCore = true;
+        channel.close();
+    }
+
+    @Override
+    public void closed() {
+        if (!closedByCore) {
+            connections.send(Layout.PACKET_CLOSE, id, new byte[0]);
+        }
+        connections.forget(this);
+    }
+
+    UUID player() {
+        return player;
+    }
+}

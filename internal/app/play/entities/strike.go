@@ -1,0 +1,225 @@
+package entities
+
+import (
+	"math"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+const (
+	mobAttack    key.Key = "minecraft:mob_attack"
+	playerAttack key.Key = "minecraft:player_attack"
+	cramming     key.Key = "minecraft:cramming"
+
+	maceSmash key.Key = "minecraft:mace_smash"
+
+	smashFrom   = 1.5 // blocks of a fall
+	weakShare   = 0.2 // of the damage that a hit without any pause does
+	pushShare   = 0.5 // of a block per tick, for each point of attack knockback
+	critical    = 1.5
+	fullForce   = 0.9 // share of the pause between two hits from which on a hit is a strong one
+	sweepSide   = 1.0
+	sweepUp     = 0.25
+	sweepReach  = 9.0 // squared
+	attackCost  = 0.1
+	lagReach    = 3 // blocks that a client may be ahead
+	halfSwing   = 0.5
+	mostAttacks = 20 // ticks per second
+)
+
+// swing shows others how a being moves its main hand.
+func (s *Entities) swing(e *entity.Entity) {
+	s.env.Audience.Watchers(e, &out.Animation{ID: int32(e.ID), Code: out.SwingMain})
+}
+
+// strikes is a hit with a mob's own hands, or with what it holds.
+func strikes(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	o := s.roomOf(e).ents.ByID(d.other)
+	if !alive(o) {
+		return
+	}
+	s.swing(e)
+	weapon, src := m.Gear[MainHand], Source{Type: s.Damage(mobAttack).Type, By: e}
+	if !s.Hurt(o, src, s.sharpened(weapon, o, src, float32(m.Value(s.known.attackDamage)))) {
+		return
+	}
+	if alive(o) {
+		s.shove(o, e, s.punch(weapon, o, src, float32(m.Value(s.known.attackPush))))
+	}
+	s.aftermath(o, src, weapon)
+	if alive(o) && alive(e) && m.kind != nil && m.kind.hit != nil {
+		m.kind.hit(s, e, m, o)
+	}
+}
+
+// kindles sets the victim of a burning being on fire.
+func kindles(s *Entities, e *entity.Entity, m *Mob, victim *entity.Entity) {
+	if harm := s.adversity(s.Level(e), blockAt(e.Body.Pos)); m.Fire > 0 && m.Gear[MainHand].Count <= 0 && s.rand.Float32() < harm*0.3 {
+		s.Ignite(victim, 2*int32(harm)*perSecond)
+	}
+}
+
+// shove pushes a being the way its attacker looks.
+func (s *Entities) shove(o, by *entity.Entity, points float32) {
+	l := LivingOf(o)
+	if points <= 0 || l == nil {
+		return
+	}
+	sin, cos := math.Sincos(float64(by.Body.Rot.Yaw) * math.Pi / 180)
+	s.Knock(o, l, float64(points)*pushShare, sin, -cos)
+}
+
+// Reaches reports whether a player is close enough to an entity to touch it.
+func (s *Entities) Reaches(p *Player, e *entity.Entity) bool {
+	eyes := p.Body.Pos
+	eyes.Y += float64(s.eye(p.Entity))
+	b := e.Body.Box()
+	d := geom.Vec3{
+		X: max(b.Min.X-eyes.X, 0, eyes.X-b.Max.X), Y: max(b.Min.Y-eyes.Y, 0, eyes.Y-b.Max.Y), Z: max(b.Min.Z-eyes.Z, 0, eyes.Z-b.Max.Z),
+	}
+	reach := p.Value(s.known.entityReach) + lagReach
+	return d.X*d.X+d.Y*d.Y+d.Z*d.Z < reach*reach
+}
+
+// force returns how much of the pause since the last hit is over, from 0 to 1.
+func (p *Player) force(s *Entities) float32 {
+	pause := mostAttacks / p.Value(s.known.attackSpeed)
+	return float32(min(max((float64(p.swung)+halfSwing)/pause, 0), 1))
+}
+
+// blow is one hit of a player with what it holds.
+type blow struct {
+	weapon item.Stack
+	slot   int
+	force  float32
+	src    Source
+	damage float32
+	push   float32
+	strong bool // the pause since the last hit was long enough
+	runs   bool
+	crit   bool
+	smash  bool // a mace after a fall
+}
+
+func (s *Entities) blowOf(p *Player, e *entity.Entity) blow {
+	x := blow{weapon: p.Gear[MainHand], slot: p.Held, force: p.force(s), src: Source{Type: s.Damage(playerAttack).Type, By: p.Entity}}
+	x.strong, x.runs = x.force > fullForce, p.Flag(s.known.flags, flagSprinting)
+	usual := float32(p.Value(s.known.attackDamage))
+	if s.isItem(x.weapon, "minecraft:mace") && p.Fallen > smashFrom && !p.Flag(s.known.flags, flagGliding) {
+		x.smash, x.src.Type = true, s.Damage(maceSmash).Type
+	}
+	extra := s.sharpened(x.weapon, e, x.src, usual) - usual
+	x.damage = usual * (weakShare + x.force*x.force*(1-weakShare))
+	if x.smash {
+		x.damage += s.smashed(p, x.weapon, e, x.src)
+	}
+	x.push = s.punch(x.weapon, e, x.src, float32(p.Value(s.known.attackPush)))
+	if x.runs && x.strong {
+		x.push++
+	}
+	x.crit = x.strong && !x.runs && p.Fallen > 0 && !p.Body.OnGround && p.Vehicle == 0 && p.fluids.Water <= 0 && !p.Abilities.Flying &&
+		p.Effect(s.known.blindness) == 0 && LivingOf(e) != nil
+	if x.crit {
+		x.damage *= critical
+	}
+	x.damage += extra * x.force
+	return x
+}
+
+// smashed is what a fall adds to the damage of a mace: much for the first blocks, less for the others.
+func (s *Entities) smashed(p *Player, weapon item.Stack, e *entity.Entity, src Source) float32 {
+	depth := float32(p.Fallen)
+	bonus := 4*min(depth, 3) + 2*min(max(depth-3, 0), 5) + max(depth-8, 0)
+	if weapon.Patch != nil {
+		bonus += s.env.Spells.Change(loot.SmashDamage, gearNames[MainHand], weapon, 0, s.hitContext(e, src)) * depth
+	}
+	return bonus
+}
+
+// Attack lets a player hit an entity. It returns false when that is not possible.
+func (s *Entities) Attack(p *Player, e *entity.Entity) bool {
+	if !alive(p.Entity) || !alive(e) || e == p.Entity || p.Dead() || p.Mode == Spectator || s.roomOf(e) != s.roomOf(p.Entity) || !s.Reaches(p, e) {
+		return false
+	}
+	switch e.Logic.(type) {
+	case thing, *Projectile:
+		return false
+	}
+	x := s.blowOf(p, e)
+	p.swung = 0
+	if x.damage <= 0 {
+		return false
+	}
+	if x.runs && x.strong {
+		s.play(p.Entity, "minecraft:entity.player.attack.knockback", 1, 1, true)
+	}
+	if !s.Hurt(e, x.src, x.damage) {
+		s.play(p.Entity, "minecraft:entity.player.attack.nodamage", 1, 1, true)
+		return true
+	}
+	if alive(e) {
+		s.shove(e, p.Entity, x.push)
+	}
+	if x.push > 0 {
+		s.SetSprinting(p, false)
+	}
+	sweeps := x.strong && !x.crit && !x.runs && p.Body.OnGround && x.weapon.Count > 0 && s.data.Tagged(itemTypes, "minecraft:swords", x.weapon.Item)
+	switch {
+	case x.smash:
+		p.Fallen = 0
+		s.play(p.Entity, "minecraft:item.mace.smash_air", 1, 1, true)
+	case sweeps:
+		s.sweepAside(p, e, x.src, x.damage)
+	case x.crit:
+		s.play(p.Entity, "minecraft:entity.player.attack.crit", 1, 1, true)
+		s.show(e, &out.Animation{ID: int32(e.ID), Code: out.CriticalHit})
+	case x.strong:
+		s.play(p.Entity, "minecraft:entity.player.attack.strong", 1, 1, true)
+	default:
+		s.play(p.Entity, "minecraft:entity.player.attack.weak", 1, 1, true)
+	}
+	s.aftermath(e, x.src, x.weapon)
+	if LivingOf(e) != nil && alive(p.Entity) {
+		if points := s.attackWear(x.weapon); points > 0 {
+			s.blunt(p, x.slot, x.weapon, points)
+		}
+	}
+	p.Tire(attackCost)
+	return true
+}
+
+// attackWear returns how much a hit wears off a weapon. What is none does not suffer.
+func (s *Entities) attackWear(weapon item.Stack) int32 {
+	if c := s.compoundPart(weapon, weaponPart); c != nil {
+		return number(c, "item_damage_per_attack", 1)
+	}
+	return 0
+}
+
+// sweepAside hits everybody next to a victim.
+func (s *Entities) sweepAside(p *Player, e *entity.Entity, src Source, damage float32) {
+	hit := float32(1)
+	if s.known.sweeping != registry.None {
+		hit += float32(p.Value(s.known.sweeping)) * damage
+	}
+	r := s.roomOf(p.Entity)
+	var near []*entity.Entity
+	r.ents.InBox(entity.Grow(e.Body.Box(), sweepSide, sweepUp, sweepSide), func(o *entity.Entity) bool {
+		if o != e && o != p.Entity && LivingOf(o) != nil && between(o.Body.Pos, p.Body.Pos) < sweepReach {
+			near = append(near, o)
+		}
+		return true
+	})
+	for _, o := range near {
+		if s.in(r, o) && s.in(r, p.Entity) && s.Hurt(o, src, hit) && s.in(r, o) {
+			s.shove(o, p.Entity, 0.8)
+		}
+	}
+	s.play(p.Entity, "minecraft:entity.player.attack.sweep", 1, 1, true)
+}

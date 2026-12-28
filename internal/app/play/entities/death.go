@@ -63,12 +63,10 @@ func (s *Entities) Respawn(p *Player, to Place) (Place, bool) {
 		p.Score, p.XP = 0, Experience{Seed: p.XP.Seed}
 		p.SetInt(s.known.score, 0)
 	}
+	s.ClearEffects(p.Entity)
 	p.unmodifyAll()
 	p.reach(s)
-	if p.data != nil {
-		p.data.Delete("active_effects")
-	}
-	p.Living = Living{Attributes: p.Attributes, Air: fullAir, Fire: -playerFirePause, Invulnerable: p.Invulnerable}
+	p.Living = Living{Attributes: p.Attributes, listed: p.listed, Air: fullAir, Fire: -playerFirePause, Invulnerable: p.Invulnerable}
 	p.Age, p.level, p.orbPause = 0, 0, 0
 	p.Replace(s.known.flags, int8(0))
 	p.SetFlag(s.known.flags, flagInvisible, p.Mode == Spectator)
@@ -83,6 +81,17 @@ func (s *Entities) Respawn(p *Player, to Place) (Place, bool) {
 	p.wear(s)
 	return to, true
 }
+
+// SetHome lets a player come back at a bed or respawn anchor after its death.
+func (s *Entities) SetHome(p *Player, h Home) {
+	if p.Home == nil || p.Home.Spot != h.Spot {
+		p.Tell(translate("block.minecraft.set_spawn"), false)
+	}
+	p.Home = &h
+}
+
+// Tell shows a message to a player, above its hotbar or in the chat.
+func (p *Player) Tell(m text.Text, above bool) { p.send(&out.SystemChat{Text: m, ActionBar: above}) }
 
 func translate(name string, with ...text.Text) text.Text {
 	c := nbt.NewCompound().Put("translate", name)

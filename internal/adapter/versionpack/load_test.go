@@ -66,7 +66,12 @@ func TestLoadSmallPack(t *testing.T) {
 	equal(t, "cow", d.Entities[0], registry.EntityType{
 		Key: "minecraft:cow", Class: "Cow", Width: 0.9, Height: 1.4, Eye: 1.3, TrackRange: 10, Interval: 3, Summon: true,
 		Fields: []registry.MetaField{{Class: "Entity", Name: "FLAGS", Default: []byte{0}}}, Attributes: map[registry.ID]float64{0: 10}, Immune: []registry.ID{},
-		Poses: []registry.Pose{{ID: 0, Baby: true, Width: 0.45, Height: 0.7, Eye: 0.665}, {ID: 1, Width: 0.2, Height: 0.2, Eye: 0.2}},
+		Poses:   []registry.Pose{{ID: 0, Baby: true, Width: 0.45, Height: 0.7, Eye: 0.665}, {ID: 1, Width: 0.2, Height: 0.2, Eye: 0.2}},
+		Classes: []string{"Cow"}, Loot: "minecraft:entities/cow", Seats: []geom.Vec3{{Y: 1.4}}, Placement: "on_ground", Leaves: true, SpawnsFar: true, Peaceful: true,
+	})
+	equal(t, "grip", d.Entities[1].Grip, geom.Vec3{Y: 0.6, Z: 0.1})
+	equal(t, "categories", d.Categories, []registry.Category{
+		{Name: "creature", Cap: 10, Friendly: true, Persistent: true, Vanish: 128, Stay: 32}, {Name: "misc", Cap: -1, Friendly: true, Persistent: true, Vanish: 64, Stay: 32},
 	})
 	equal(t, "attributes", d.Attributes, []registry.Attribute{{Default: 20, Min: 1, Max: 1024, Synced: true}})
 	equal(t, "game rules", d.GameRules, []registry.GameRule{{Switch: true, Default: 1, Max: 1}, {Hidden: true, Default: 8, Min: 1, Max: 1000}})
@@ -118,6 +123,11 @@ func TestRules(t *testing.T) {
 	equal(t, "fuels", d.Fuels, []registry.Fuel{{Item: 1, Ticks: 300, FastTicks: 150, Speed: 1, FastSpeed: 2}})
 	equal(t, "composts", d.Composts, []registry.Compost{{Item: 1, Chance: 0.3}})
 	equal(t, "brewing fuels", d.BrewingFuels, []registry.BrewingFuel{{Item: 1, Uses: 20, Speed: 1}})
+	equal(t, "effects", d.Effects, []registry.EffectType{
+		{Color: 3402751, Rhythms: []int32{0, 0}, Boosts: []registry.EffectBoost{{Key: "minecraft:effect.speed", Amount: 0.2, Op: 2}}, Sound: none},
+		{Harmful: true, Color: 8889187, Rhythms: []int32{25, 12}},
+	})
+	equal(t, "potions", d.Potions, [][]registry.PotionEffect{nil, {{Effect: 1, Level: 1, Ticks: 432, Visible: true, Icon: true}}})
 	equal(t, "brewing", d.Brewing, []registry.Brewing{{Container: 0, Potion: 0, Reagent: 1, Result: 0, ResultPotion: 1}, {Container: 1, Potion: none, Reagent: 1, Result: 0, ResultPotion: none}})
 	equal(t, "dispense", d.Dispense, []registry.Dispense{
 		{Kinds: []string{"drop_item"}, Sound: none},
@@ -245,7 +255,7 @@ func TestDocumentsFillTheBundle(t *testing.T) {
 func TestDocumentsBecomeRegistries(t *testing.T) {
 	old := func(p tables) {
 		names := p["registry"]["name"].([]string)
-		p["registry"]["name"] = append(slices.Clone(names[:13]), "worldgen/carver", "worldgen/feature", "game_rule")
+		p["registry"]["name"] = append(slices.Clone(names[:13]), "worldgen/carver", "worldgen/feature", "game_rule", "mob_effect")
 		p["registry"]["entries"].([][]string)[13], p["registry"]["entries"].([][]string)[14] = nil, nil
 	}
 	_, err := loadSmall(t, old, nil)

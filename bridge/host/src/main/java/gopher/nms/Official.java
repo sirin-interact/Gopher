@@ -1,0 +1,229 @@
+package gopher.nms;
+
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Executable;
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import sun.reflect.ReflectionFactory;
+
+/**
+ * Reaches into the classes of the official server. They exist only at run time, so everything goes by name. What is
+ * called often keeps a method handle instead.
+ */
+final class Official {
+    private static final String ROOT = "net.minecraft.";
+    private static final Map<String, List<Method>> METHODS = new ConcurrentHashMap<>();
+    private static final Map<String, Field> FIELDS = new ConcurrentHashMap<>();
+    private static final MethodHandles.Lookup LOOKUP = MethodHandles.lookup();
+
+    private Official() {}
+
+    /** A class of the game, without the common start of its name. */
+    static Class<?> type(String name) {
+        return named(ROOT + name);
+    }
+
+    static Class<?> named(String name) {
+        try {
+            return Class.forName(name, true, Official.class.getClassLoader());
+        } catch (ClassNotFoundException e) {
+            throw new IllegalStateException("this version has no class " + name, e);
+        }
+    }
+
+    static boolean exists(String name) {
+        return Official.class.getClassLoader().getResource((ROOT + name).replace('.', '/') + ".class") != null;
+    }
+
+    static Object call(Object target, String method, Object... arguments) {
+        return invoke(target.getClass(), target, method, arguments);
+    }
+
+    static Object callStatic(Class<?> type, String method, Object... arguments) {
+        return invoke(type, null, method, arguments);
+    }
+
+    private static Object invoke(Class<?> type, Object target, String name, Object[] arguments) {
+        for (Method method : methods(type, name)) {
+            if (Modifier.isStatic(method.getModifiers()) == (target == null) && fits(method, arguments)) {
+                try {
+                    return method.invoke(target, arguments);
+                } catch (IllegalAccessException e) {
+                    throw new IllegalStateException(e);
+                } catch (InvocationTargetException e) {
+                    throw rethrow(e.getCause());
+                }
+            }
+        }
+        throw new IllegalStateException(type.getName() + " has no fitting method " + name);
+    }
+
+    @SuppressWarnings("unchecked")
+    static <E extends Throwable> RuntimeException rethrow(Throwable failure) throws E {
+        throw (E) failure;
+    }
+
+    /** Overriding methods come first. */
+    private static List<Method> methods(Class<?> type, String name) {
+        return METHODS.computeIfAbsent(type.getName() + '#' + name, ignored -> {
+            List<Method> found = new ArrayList<>();
+            for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+                addMethods(found, current, name);
+            }
+            addInterfaceMethods(found, type, name);
+            return found;
+        });
+    }
+
+    private static void addMethods(List<Method> found, Class<?> type, String name) {
+        for (Method method : type.getDeclaredMethods()) {
+            if (method.getName().equals(name) && !method.isBridge()) {
+                method.setAccessible(true);
+                found.add(method);
+            }
+        }
+    }
+
+    private static void addInterfaceMethods(List<Method> found, Class<?> type, String name) {
+        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+            for (Class<?> parent : current.getInterfaces()) {
+                addMethods(found, parent, name);
+                addInterfaceMethods(found, parent, name);
+            }
+        }
+    }
+
+    private static boolean fits(Executable member, Object[] arguments) {
+        Class<?>[] types = member.getParameterTypes();
+        if (types.length != arguments.length) {
+            return false;
+        }
+        for (int i = 0; i < types.length; i++) {
+            Class<?> wanted = MethodType.methodType(types[i]).wrap().returnType();
+            if (arguments[i] == null ? types[i].isPrimitive() : !wanted.isInstance(arguments[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static Object create(Class<?> type, Object... arguments) {
+        for (Constructor<?> constructor : type.getDeclaredConstructors()) {
+            if (fits(constructor, arguments)) {
+                try {
+                    constructor.setAccessible(true);
+                    return constructor.newInstance(arguments);
+                } catch (InvocationTargetException e) {
+                    throw rethrow(e.getCause());
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+        }
+        throw new IllegalStateException(type.getName() + " has no fitting constructor");
+    }
+
+    /** An object whose constructor never ran. All its fields are empty. */
+    static Object allocate(Class<?> type) {
+        try {
+            return ReflectionFactory.getReflectionFactory()
+                    .newConstructorForSerialization(type, Object.class.getDeclaredConstructor()).newInstance();
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("cannot make an empty " + type.getName(), e);
+        }
+    }
+
+    static Field field(Class<?> type, String name) {
+        return FIELDS.computeIfAbsent(type.getName() + '#' + name, ignored -> {
+            for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+                try {
+                    Field field = current.getDeclaredField(name);
+                    field.setAccessible(true);
+                    return field;
+                } catch (NoSuchFieldException e) {
+                    continue;
+                }
+            }
+            throw new IllegalStateException(type.getName() + " has no field " + name);
+        });
+    }
+
+    static boolean hasField(Class<?> type, String name) {
+        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+            for (Field field : current.getDeclaredFields()) {
+                if (field.getName().equals(name)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    static Object get(Object target, String field) {
+        return read(field(target.getClass(), field), target);
+    }
+
+    static Object constant(Class<?> type, String field) {
+        return read(field(type, field), null);
+    }
+
+    static Object read(Field field, Object target) {
+        try {
+            return field.get(target);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    static void set(Object target, String field, Object value) {
+        write(field(target.getClass(), field), target, value);
+    }
+
+    static void write(Field field, Object target, Object value) {
+        try {
+            field.set(target, value);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** A handle in which every type of the official server has become Object. */
+    static MethodHandle handle(Class<?> type, String method, Class<?>... parameters) {
+        try {
+            Method found = type.getDeclaredMethod(method, parameters);
+            found.setAccessible(true);
+            return erased(LOOKUP.unreflect(found));
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(type.getName() + '.' + method, e);
+        }
+    }
+
+    static MethodHandle getter(Class<?> type, String field) {
+        try {
+            return erased(LOOKUP.unreflectGetter(field(type, field)));
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static MethodHandle erased(MethodHandle handle) {
+        MethodType type = handle.type();
+        for (int i = 0; i < type.parameterCount(); i++) {
+            type = type.changeParameterType(i, erased(type.parameterType(i)));
+        }
+        return handle.asType(type.changeReturnType(erased(type.returnType())));
+    }
+
+    private static Class<?> erased(Class<?> type) {
+        return type.getName().startsWith(ROOT) ? Object.class : type;
+    }
+}

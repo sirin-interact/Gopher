@@ -22,6 +22,7 @@ type Context struct {
 	This, Attacker, Direct Entity
 	DamageType             registry.ID // ignored without Damage
 	Damage                 bool
+	Thunder, Rain          bool // weather at the place
 
 	At    geom.BlockPos
 	World World // nil: no place
@@ -39,6 +40,7 @@ type Context struct {
 	active    []*Table // those being rolled, the outermost first
 	rolls     int
 	surcharge int32
+	level     int32 // of the enchantment that asks
 	err       error // of a table inside another one
 }
 

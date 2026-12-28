@@ -43,7 +43,7 @@ import (
 
 const (
 	patience   = 30 * time.Second
-	startLimit = 60 * time.Second
+	startLimit = 3 * time.Minute // plugins download their libraries
 	testRules  = "server-ip=127.0.0.1\nserver-port=0\nwhite-list=false\nonline-mode=false\nview-distance=6\nsimulation-distance=5\nspawn-protection=0\n"
 	flatRules  = "level-type=flat\ngenerate-structures=false\n" // unless a test wants other land
 )
@@ -229,9 +229,7 @@ func (k *kit) folder(t *testing.T, properties string) string {
 	t.Helper()
 	dir := t.TempDir()
 	k.copyPack(t, dir)
-	if err := link(filepath.Join(k.cache, "libraries"), filepath.Join(dir, ".gopher", "cache", "libraries")); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		t.Fatal(err)
-	}
+	k.share(t, dir, "libraries")
 	if !strings.Contains(properties, "level-type=") {
 		properties += flatRules
 	}
@@ -239,6 +237,14 @@ func (k *kit) folder(t *testing.T, properties string) string {
 		t.Fatal(err)
 	}
 	return dir
+}
+
+// share gives a server folder a part of the cache, if there is one.
+func (k *kit) share(t *testing.T, dir, part string) {
+	t.Helper()
+	if err := link(filepath.Join(k.cache, part), filepath.Join(dir, ".gopher", "cache", part)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
+	}
 }
 
 // link gives a folder the files of another one. They are big, so it copies them only where links are not possible.

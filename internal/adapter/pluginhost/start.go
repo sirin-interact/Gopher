@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost/gen"
@@ -74,7 +75,12 @@ func (h *Host) start(ctx context.Context, b port.Boot) (s *session, err error) {
 	if err != nil {
 		return nil, err
 	}
-	defer l.Close()
+	lobby := newLobby(l, token)
+	defer func() {
+		if s == nil {
+			lobby.close()
+		}
+	}()
 
 	child, err := proc.Start(proc.Command{
 		Path:     h.o.Java,
@@ -92,7 +98,7 @@ func (h *Host) start(ctx context.Context, b port.Boot) (s *session, err error) {
 	if err := child.Degraded(); err != nil {
 		h.o.Log.Warn("the plugin host is less protected than usual", "error", err)
 	}
-	doors, err := connect(ctx, l, token, child)
+	doors, err := lobby.connect(ctx, child)
 	if err != nil {
 		return nil, errors.Join(err, child.Kill())
 	}
@@ -103,8 +109,9 @@ func (h *Host) start(ctx context.Context, b port.Boot) (s *session, err error) {
 	table := msg.NewTable(data)
 	table.Component = h.o.Component
 	s = newSession(region, doors, table, h.game, h.o.Log)
-	s.mem, s.child = mem, child
+	s.mem, s.child, s.lobby = mem, child, lobby
 	s.run()
+	s.tasks.Go(func() { s.welcome(h.o.Packets) })
 	if err := s.within(ctx, s.main.hello); err != nil {
 		s.close()
 		return nil, err
@@ -197,31 +204,50 @@ type greeted struct {
 	conn    net.Conn
 }
 
-// connect accepts one connection per channel. Anybody on this machine may be able to connect, so each has to show the token.
-func connect(ctx context.Context, l net.Listener, token [tokenSize]byte, child *proc.Process) (doors [ring.Channels]net.Conn, err error) {
-	ready := make(chan greeted)
-	done := make(chan struct{})
-	defer close(done)
+// lobby accepts the connections of the host. Anybody on this machine may be able to connect, so each has to show the token.
+type lobby struct {
+	listener net.Listener
+	ready    chan greeted
+	done     chan struct{}
+	once     sync.Once
+}
+
+func newLobby(l net.Listener, token [tokenSize]byte) *lobby {
+	b := &lobby{listener: l, ready: make(chan greeted), done: make(chan struct{})}
 	go func() {
 		for {
 			c, err := l.Accept()
 			if err != nil {
 				return
 			}
-			go func() {
-				channel, err := greet(c, token)
-				if err != nil {
-					c.Close()
-					return
-				}
-				select {
-				case ready <- greeted{channel, c}:
-				case <-done:
-					c.Close()
-				}
-			}()
+			go b.admit(c, token)
 		}
 	}()
+	return b
+}
+
+func (b *lobby) admit(c net.Conn, token [tokenSize]byte) {
+	channel, err := greet(c, token)
+	if err != nil {
+		c.Close()
+		return
+	}
+	select {
+	case b.ready <- greeted{channel, c}:
+	case <-b.done:
+		c.Close()
+	}
+}
+
+func (b *lobby) close() {
+	b.once.Do(func() {
+		close(b.done)
+		b.listener.Close()
+	})
+}
+
+// connect waits for the channels that every host needs.
+func (b *lobby) connect(ctx context.Context, child *proc.Process) (doors [ring.Channels]net.Conn, err error) {
 	defer func() {
 		if err != nil {
 			for _, c := range doors {
@@ -235,10 +261,10 @@ func connect(ctx context.Context, l net.Listener, token [tokenSize]byte, child *
 	if child != nil {
 		ended = child.Done()
 	}
-	for missing := len(doors); missing > 0; {
+	for missing := ring.PacketChannel; missing > 0; {
 		select {
-		case g := <-ready:
-			if doors[g.channel] != nil {
+		case g := <-b.ready:
+			if g.channel >= ring.PacketChannel || doors[g.channel] != nil {
 				g.conn.Close()
 				continue
 			}

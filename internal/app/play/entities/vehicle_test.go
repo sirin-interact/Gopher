@@ -1,0 +1,144 @@
+package entities
+
+import (
+	"math"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+)
+
+func (b *lab) launch(name string, x, y, z float64) *entity.Entity {
+	b.t.Helper()
+	e := b.Launch(b.level, b.Types.ID(key.MC(name)), geom.Vec3{X: x, Y: y, Z: z}, 0)
+	if e == nil {
+		b.t.Fatalf("no room for a %s", name)
+	}
+	return e
+}
+
+func TestRiding(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 2.5)
+	q, _ := b.join("Bela", 0.5, 64, -1.5)
+	r, _ := b.join("Cora", 2.5, 64, 0.5)
+	boat := b.launch("oak_boat", 0.5, 64, 0.5)
+	equal(t, "while sneaking", b.Interact(p, boat, Touch{Sneaks: true}), false)
+	equal(t, "gets in", b.Interact(p, boat, Touch{}), true)
+	equal(t, "gets in twice", b.Interact(p, boat, Touch{}), false)
+	equal(t, "the second one", b.Interact(q, boat, Touch{}), true)
+	equal(t, "the third one", b.Interact(r, boat, Touch{}), false)
+	b.pass(3)
+	near(t, "seat of the first one", p.Body.Pos.Z-boat.Body.Pos.Z, 0.2)
+	near(t, "seat of the second one", q.Body.Pos.Z-boat.Body.Pos.Z, -0.6)
+	near(t, "height", p.Body.Pos.Y-boat.Body.Pos.Y, float64(boat.Body.Size.Height)/3)
+	equal(t, "drives", b.Drive(p, geom.Vec3{X: 3.5, Y: 64, Z: 0.5}, geom.Rot{Yaw: 90}, false), true)
+	equal(t, "the second one drives", b.Drive(q, geom.Vec3{X: 3.5, Y: 64, Z: 0.5}, geom.Rot{}, false), false)
+	near(t, "the first one comes along", p.Body.Pos.X, 3.5-0.2)
+	equal(t, "drives too fast", b.Drive(p, geom.Vec3{X: 40, Y: 64, Z: 0.5}, geom.Rot{}, false), false)
+	b.blocks.Fill(5, 64, -3, 7, 66, 3, "stone")
+	equal(t, "drives into a wall", b.Drive(p, geom.Vec3{X: 5.5, Y: 64, Z: 0.5}, geom.Rot{}, false), false)
+	before := boat.Body.Pos
+	b.pass(5)
+	equal(t, "stays where the client left it", boat.Body.Pos, before)
+	b.Steer(p, WantsAhead|WantsLeft)
+	equal(t, "paddles", [2]any{boat.Meta[b.known.paddleLeft], boat.Meta[b.known.paddleRight]}, [2]any{any(true), any(true)})
+	b.Steer(p, WantsOff)
+	if p.Vehicle != 0 || !p.Placed() || p.Placed() || !b.rooms[0].space.Free(entity.Grow(p.Body.Box(), -1e-6, -1e-6, -1e-6), entity.Stance{}) || math.Abs(p.Body.Pos.Y-64) > 0.01 {
+		t.Errorf("got off at %v, vehicle %d", p.Body.Pos, p.Vehicle)
+	}
+	equal(t, "riders", len(boat.Riders), 1)
+	b.Leave(q)
+	b.pass(2)
+	equal(t, "riders after one has left the game", len(boat.Riders), 0)
+}
+
+func TestVehiclesBreak(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 2.5)
+	boat := b.launch("oak_boat", 0.5, 64, 0.5)
+	b.Interact(p, boat, Touch{})
+	q, _ := b.join("Bela", 0.5, 64, -1.5)
+	for range 4 {
+		q.swung = 100
+		b.Attack(q, boat)
+	}
+	equal(t, "after four hits", alive(boat), true)
+	near(t, "cracks", float64(boat.Meta[b.known.cracks].(float32)), 40)
+	q.swung = 100
+	b.Attack(q, boat)
+	equal(t, "after five", alive(boat), false)
+	b.pass(1)
+	equal(t, "the rider is free", p.Vehicle, entity.ID(0))
+	if items, _ := b.things(); items["minecraft:oak_boat"] != 1 {
+		t.Errorf("a broken boat leaves %v", items)
+	}
+	cart := b.launch("chest_minecart", 0.5, 64, 0.5)
+	cart.Extra.Put("Items", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("id", "minecraft:stone").Put("count", int32(7)).Put("Slot", int8(3))))
+	b.SetMode(q, Creative)
+	q.swung = 100
+	b.Attack(q, cart)
+	if items, _ := b.things(); alive(cart) || items["minecraft:stone"] != 7 || items["minecraft:chest_minecart"] != 0 {
+		t.Errorf("a minecart broken in creative mode leaves %v", items)
+	}
+	cart = b.launch("minecart", 5.5, 64, 0.5)
+	b.Hurt(cart, b.Damage("minecraft:cactus"), 2)
+	b.pass(30)
+	equal(t, "the cracks close", cart.Logic.(*Cart).Damage, float32(0))
+}
+
+func TestCartsTakeMobsAlong(t *testing.T) {
+	b := newMeadow(t, nil)
+	b.blocks.Fill(-20, 64, 0, 20, 64, 0, "rail[shape=east_west]")
+	pig, m := b.put("pig", 3.5, 64, 0.5)
+	m.Still = true
+	cart := b.launch("minecart", 0.5, 64.0625, 0.5)
+	b.SetVelocity(cart, geom.Vec3{X: 0.4})
+	b.until("the pig rides", 40, func() bool { return pig.Vehicle == cart.ID })
+	from := cart.Body.Pos.X
+	b.pass(20)
+	if cart.Body.Pos.X < from+1 || flat(pig, cart) > 0.1 {
+		t.Errorf("the cart is at %v, the pig at %v", cart.Body.Pos, pig.Body.Pos)
+	}
+	saved := b.SaveChunk(b.level, entity.ChunkAt(cart.Body.Pos))
+	if len(saved) != 1 {
+		t.Fatalf("%d entities are saved", len(saved))
+	}
+	again, err := b.Load(saved[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.exit(pig, entity.Unloaded)
+	b.exit(cart, entity.Unloaded)
+	if err := b.Enter(again, b.level); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "riders after loading", len(again.Riders), 1)
+	chest := b.launch("chest_minecart", -3.5, 64.0625, 0.5)
+	other, n := b.put("pig", -1.5, 64, 0.5)
+	n.Still = true
+	b.SetVelocity(chest, geom.Vec3{X: 0.4})
+	b.pass(20)
+	equal(t, "rides in a chest", other.Vehicle, entity.ID(0))
+}
+
+func TestPlayersStartCarts(t *testing.T) {
+	b := newMeadow(t, nil)
+	b.blocks.Fill(-20, 64, 0, 20, 64, 0, "rail[shape=east_west]")
+	p, _ := b.join("Anna", 0.5, 64, 1.5)
+	cart := b.launch("minecart", 0.5, 64.0625, 0.5)
+	b.Interact(p, cart, Touch{})
+	b.Look(p.Entity, geom.Rot{Yaw: -90})
+	b.pass(20)
+	near(t, "without a wish", cart.Body.Pos.X, 0.5)
+	b.Steer(p, WantsAhead)
+	b.pass(100)
+	if cart.Body.Pos.X < 1 {
+		t.Errorf("the cart got to %v", cart.Body.Pos)
+	}
+	b.Teleport(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 9.5}}, "PLUGIN")
+	b.pass(2)
+	equal(t, "rides after a teleport", [2]any{p.Vehicle, p.Body.Pos.Z}, [2]any{entity.ID(0), 9.5})
+}

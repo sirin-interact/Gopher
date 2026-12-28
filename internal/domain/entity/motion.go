@@ -61,7 +61,9 @@ func (s *Space) MoveBy(b *Body, d geom.Vec3, t *Traits) (Contact, bool) {
 	if f := float64(s.slowdown(b, &c, t.Living)); f != 1 {
 		b.Vel.X, b.Vel.Z = b.Vel.X*f, b.Vel.Z*f
 	}
-	s.stick(b, &c, t.Stance)
+	if !t.Living {
+		s.Stick(b, &c, t.Stance)
+	}
 	return c, true
 }
 
@@ -79,12 +81,12 @@ func (s *Space) Rest(b *Body, st Stance) {
 	if b.OnGround && (b.Vel.X != 0 || b.Vel.Z != 0) {
 		var c Contact
 		c.Support, c.Supported = s.Support(b.Box(), b.Pos, st)
-		s.stick(b, &c, st)
+		s.Stick(b, &c, st)
 	}
 }
 
-// stick slows down what lies on slime.
-func (s *Space) stick(b *Body, c *Contact, st Stance) {
+// Stick slows down what is on slime. Beings feel it after their move.
+func (s *Space) Stick(b *Body, c *Contact, st Stance) {
 	up := math.Abs(b.Vel.Y)
 	if b.OnGround && up < stickySpeed && !st.Sinks && s.groundAt(s.below(b, c, stepDepth)).slime {
 		f := stickyShare + up*stickyShare/2
@@ -156,6 +158,38 @@ func (s *Space) slowdown(b *Body, c *Contact, living bool) float32 {
 // Friction returns the share of its speed that a thing keeps when it slides over the ground.
 func (s *Space) Friction(b *Body, c *Contact) float32 {
 	return s.groundAt(s.below(b, c, slipDepth)).friction
+}
+
+// Ground returns the mean friction of the blocks that a box rests on, 0 when there are none.
+func (s *Space) Ground(box geom.AABB) float32 {
+	const depth = 0.001
+	box.Min.Y, box.Max.Y = box.Min.Y-depth, box.Min.Y
+	sum, n := float32(0), 0
+	s.search(box, func(p geom.BlockPos, state registry.State) bool {
+		s.found = s.found[:0]
+		if s.append(box, p, state, box.Max.Y, Stance{}); len(s.found) > 0 {
+			sum += s.shapes.ground[s.shapes.data.States[state].Block].friction
+			n++
+		}
+		return true
+	})
+	if n == 0 {
+		return 0
+	}
+	return sum / float32(n)
+}
+
+// Slip is Friction for a being that walks.
+func (s *Space) Slip(b *Body, c *Contact) float32 {
+	return s.groundAt(s.below(b, c, dragDepth)).friction
+}
+
+// Spring returns the share of the usual force that a being jumps with.
+func (s *Space) Spring(b *Body, c *Contact) float32 {
+	if inside := s.groundAt(blockAt(b.Pos)); inside.jump != 1 {
+		return inside.jump
+	}
+	return s.groundAt(s.below(b, c, dragDepth)).jump
 }
 
 // Below returns the block that takes the fall of a body that came to the ground on the way d.

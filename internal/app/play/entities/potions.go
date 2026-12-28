@@ -1,0 +1,367 @@
+package entities
+
+import (
+	"math"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+const (
+	potions = "minecraft:potion"
+
+	waterTint    = 0x385DC6
+	splashSide   = 4.0
+	splashUp     = 2.0
+	splashReach  = 16.0 // squared
+	leastSplash  = 20   // ticks, a shorter rest of an effect does not count
+	markedFor    = 200  // ticks
+	dippedShare  = 0.125
+	cloudShare   = 0.25
+	cloudRadius  = 3.0
+	cloudLasts   = 600
+	cloudWaits   = 10
+	cloudShrinks = 0.5 // blocks for everybody it touches
+	cloudPause   = 20  // ticks until it touches somebody again
+	cloudEvery   = 5
+	cloudLeast   = 0.5
+	cloudHeight  = 0.5
+	cloudWidest  = 32.0
+	bareSkin     = 1 // damage of water to those who cannot stand it
+)
+
+// potionIn returns the effects of a potion or a dipped arrow, and its color. scale changes how long those of the kind of potion last.
+func (s *Entities) potionIn(st item.Stack, scale float64) (list []Effect, tint int32) {
+	return s.brewed(s.part(st, potionPart), s.scaleOf(st, scale))
+}
+
+func (s *Entities) scaleOf(st item.Stack, usual float64) float64 {
+	if own, ok := s.part(st, scalePart).(float32); ok {
+		return float64(own)
+	}
+	return usual
+}
+
+// brewed is potionIn for the saved contents of a potion.
+func (s *Entities) brewed(contents any, scale float64) (list []Effect, tint int32) {
+	name, _ := contents.(string)
+	c, _ := contents.(*nbt.Compound)
+	if c != nil {
+		name, _ = c.String("potion")
+	}
+	if id := s.data.ID(potions, canonical(name)); id >= 0 && int(id) < len(s.data.Potions) {
+		for _, x := range s.data.Potions[id] {
+			e := Effect{ID: x.Effect, Level: x.Level, Ticks: x.Ticks}
+			if !s.data.Effects[x.Effect].Instant {
+				e.Ticks = max(int32(float64(x.Ticks)*scale), 1)
+			}
+			for bit, on := range [...]bool{x.Ambient, x.Visible, x.Icon} {
+				if on {
+					e.Flags |= 1 << bit
+				}
+			}
+			list = append(list, e)
+		}
+	}
+	for own := range compounds(first(c.List("custom_effects"))) {
+		if x, ok := s.ReadEffect(own); ok {
+			list = append(list, x)
+		}
+	}
+	if own, ok := c.Int32("custom_color"); ok {
+		return list, own
+	}
+	return list, s.mixed(list)
+}
+
+// mixed returns the color of several effects together.
+func (s *Entities) mixed(list []Effect) int32 {
+	var r, g, b, n int32
+	for _, x := range list {
+		if x.Flags&Visible == 0 {
+			continue
+		}
+		c, w := s.data.Effects[x.ID].Color, x.Level+1
+		r, g, b, n = r+w*(c>>16&0xFF), g+w*(c>>8&0xFF), b+w*(c&0xFF), n+w
+	}
+	if n == 0 {
+		return waterTint
+	}
+	return r/n<<16 | g/n<<8 | b/n
+}
+
+// drink gives a being the effects of a potion.
+func (s *Entities) drink(e *entity.Entity, list []Effect) {
+	for _, x := range list {
+		if !alive(e) || LivingOf(e).Dead() {
+			return
+		}
+		s.dose(e, x, 1, Source{Type: registry.None})
+	}
+}
+
+// dose gives somebody a share of an effect.
+func (s *Entities) dose(e *entity.Entity, x Effect, share float64, by Source) {
+	if !s.isEffect(x.ID) || s.immune(e, x.ID) {
+		return
+	}
+	if f := s.remedies[x.ID].atOnce; f != nil && s.data.Effects[x.ID].Instant {
+		if l := LivingOf(e); l != nil && !l.Dead() {
+			f(s, e, l, x.Level+1, share, by)
+		}
+		return
+	}
+	if x.Ticks != Endless {
+		if x.Ticks = int32(share*float64(x.Ticks) + 0.5); share < 1 && x.Ticks <= leastSplash {
+			return
+		}
+	}
+	s.AddEffect(e, x)
+}
+
+// Splash is how much of a potion reaches a being, from 0 to 1.
+type Splash struct {
+	Entity *entity.Entity
+	Share  float64
+}
+
+// splashes breaks a thrown potion over everybody around.
+func splashes(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
+	r, by := s.roomOf(e), s.shooterOf(e, x)
+	list, tint := s.potionIn(x.Item, 1)
+	src := Source{Type: s.Damage(indirectMagic).Type, By: by, Direct: e}
+	var wet []Splash
+	r.ents.InBox(entity.Grow(e.Body.Box(), splashSide, splashUp, splashSide), func(o *entity.Entity) bool {
+		far := between(o.Body.Pos, e.Body.Pos)
+		if l := LivingOf(o); l == nil || l.Dead() || far >= splashReach || !hittable(o) {
+			return true
+		}
+		share := 1 - math.Sqrt(far)/math.Sqrt(splashReach)
+		if o == victim {
+			share = 1
+		}
+		wet = append(wet, Splash{o, share})
+		return true
+	})
+	atOnce := false
+	for _, x := range list {
+		atOnce = atOnce || s.data.Effects[x.ID].Instant
+	}
+	event := "PARTICLES_SPELL_POTION_SPLASH"
+	if atOnce {
+		event = "PARTICLES_INSTANT_POTION_SPLASH"
+	}
+	at := e.Body.Pos
+	if len(list) == 0 {
+		s.douse(r, wet, src)
+	} else if s.env.Listener.Splashing(e, wet) {
+		for _, w := range wet {
+			for _, x := range list {
+				if s.in(r, w.Entity) && w.Share > 0 {
+					s.dose(w.Entity, x, w.Share, src)
+				}
+			}
+		}
+	}
+	s.happen(r.Level, blockAt(at), event, tint)
+}
+
+// happen shows an event of the game to everybody around.
+func (s *Entities) happen(l *tick.Level, at geom.BlockPos, name string, data int32) {
+	const heard = 64
+	if x, ok := s.data.LevelEvents[name]; ok {
+		s.env.Audience.Near(l, middle(at), heard, nil, &out.WorldEvent{Code: x, Pos: at, Data: data})
+	}
+}
+
+// douse is what plain water does.
+func (s *Entities) douse(r *room, wet []Splash, src Source) {
+	for _, w := range wet {
+		if !s.in(r, w.Entity) {
+			continue
+		}
+		if m, ok := w.Entity.Logic.(*Mob); ok {
+			if _, ok := m.Nature.(*Enderman); ok {
+				s.Hurt(w.Entity, src, bareSkin)
+			}
+		}
+		if l := LivingOf(w.Entity); s.in(r, w.Entity) && l.Fire > 0 {
+			l.Fire = 0
+		}
+	}
+}
+
+// poisons is what a dipped arrow does.
+func poisons(s *Entities, x *Projectile, victim *entity.Entity) {
+	list, _ := s.potionIn(x.Item, dippedShare)
+	for _, e := range list {
+		s.AddEffect(victim, e)
+	}
+}
+
+func marks(s *Entities, _ *Projectile, victim *entity.Entity) {
+	s.AddEffect(victim, Effect{ID: s.data.ID(effectTypes, "minecraft:glowing"), Ticks: markedFor, Flags: Visible | Icon})
+}
+
+// --- clouds -------------------------------------------------------------------------------------------------------------
+
+// Cloud is the logic of the cloud that a lingering potion leaves.
+type Cloud struct {
+	Owner         entity.UUID
+	Radius        float64
+	OnUse, Fades  float64 // change of the radius for everybody it touches, and for every tick
+	Waits, Pauses int32   // ticks until it touches anybody, and somebody again
+	Lasts         int32   // Endless when it stays
+
+	contents any // of the potion, as they are saved
+	scale    float64
+
+	list    []Effect
+	tint    int32
+	shooter entity.ID
+	touched map[entity.ID]int32 // age at which somebody can be touched again
+	work    func(*tick.Tick)
+}
+
+// lingers leaves a cloud where a potion breaks.
+func lingers(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
+	c := &Cloud{Radius: cloudRadius, OnUse: -cloudShrinks, Fades: -cloudRadius / cloudLasts, Waits: cloudWaits, Pauses: cloudPause, Lasts: cloudLasts}
+	c.fill(s, s.part(x.Item, potionPart), s.scaleOf(x.Item, cloudShare))
+	r, by := s.roomOf(e), s.shooterOf(e, x)
+	at := e.Body.Pos
+	s.happen(r.Level, blockAt(at), "PARTICLES_SPELL_POTION_SPLASH", c.tint)
+	kind := s.Types.ID("minecraft:area_effect_cloud")
+	if len(c.list) == 0 || kind == registry.None {
+		return
+	}
+	cloud := s.Types.New(s.NewID(), s.newUUID(), kind)
+	cloud.Extra = nbt.NewCompound()
+	cloud.Body.Pos = at
+	if by != nil {
+		c.shooter, c.Owner = by.ID, by.UUID
+	}
+	cloud.Logic = c
+	c.show(s, cloud)
+	s.enter(cloud, r.Level)
+}
+
+func (c *Cloud) fill(s *Entities, contents any, scale float64) {
+	c.contents, c.scale, c.touched = contents, scale, map[entity.ID]int32{}
+	c.list, c.tint = s.brewed(contents, scale)
+}
+
+func (c *Cloud) bind(s *Entities, l *tick.Level, id entity.ID) {
+	c.work = func(*tick.Tick) { s.haunt(l, id) }
+}
+
+func (c *Cloud) show(s *Entities, e *entity.Entity) {
+	const class = "AreaEffectCloud"
+	if slot := s.Types.Of(e.Type, class, "DATA_RADIUS"); slot != entity.NoSlot {
+		e.SetFloat(slot, float32(c.Radius))
+	}
+	if slot := s.Types.Of(e.Type, class, "DATA_WAITING"); slot != entity.NoSlot {
+		e.Set(slot, e.Age < c.Waits)
+	}
+	if slot := s.Types.Of(e.Type, class, "DATA_PARTICLE"); slot != entity.NoSlot && e.Meta[slot] == nil {
+		e.Set(slot, nbt.NewCompound().Put("type", swirlOption).Put("color", int32(uint32(swirl)|uint32(c.tint)&0xFFFFFF)))
+	}
+	size := entity.Size{Width: float32(c.Radius * 2), Height: cloudHeight}
+	if e.Body.Size != size {
+		edit(e, func(b *entity.Body) { b.Size = size })
+	}
+}
+
+func (c *Cloud) act(_ *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
+	e.Next = e.Body
+	dst = append(dst, moved(e))
+	if c.Lasts != Endless && int64(e.Age) >= int64(c.Waits)+int64(c.Lasts) || c.Radius < cloudLeast {
+		return append(dst, removeLater(e.ID))
+	}
+	if e.Age >= c.Waits {
+		c.Radius = min(c.Radius+c.Fades, cloudWidest)
+		if e.Age%cloudEvery == 0 {
+			dst = append(dst, tick.Intent{Kind: tick.Custom, Do: c.work})
+		}
+	}
+	return dst
+}
+
+func (c *Cloud) settle(s *Entities, e *entity.Entity) { c.show(s, e) }
+
+// haunt lets a cloud touch those who are in it.
+func (s *Entities) haunt(l *tick.Level, id entity.ID) {
+	e := l.Ents.ByID(id)
+	if e == nil {
+		return
+	}
+	c, ok := e.Logic.(*Cloud)
+	if !ok {
+		return
+	}
+	for id, until := range c.touched {
+		if e.Age >= until {
+			delete(c.touched, id)
+		}
+	}
+	r := s.roomOf(e)
+	var near []*entity.Entity
+	r.ents.InBox(e.Body.Box(), func(o *entity.Entity) bool {
+		if _, was := c.touched[o.ID]; was || LivingOf(o) == nil || !hittable(o) {
+			return true
+		}
+		if x, z := o.Body.Pos.X-e.Body.Pos.X, o.Body.Pos.Z-e.Body.Pos.Z; x*x+z*z <= c.Radius*c.Radius {
+			near = append(near, o)
+		}
+		return true
+	})
+	by := r.owner(&c.shooter, c.Owner)
+	for _, o := range near {
+		if !s.in(r, o) || !s.in(r, e) || c.Radius < cloudLeast {
+			return
+		}
+		c.touched[o.ID] = e.Age + c.Pauses
+		for _, x := range c.list {
+			if s.in(r, o) {
+				s.dose(o, x, instantShare(s, x), Source{Type: s.Damage(indirectMagic).Type, By: by, Direct: e})
+			}
+		}
+		c.Radius = min(c.Radius+c.OnUse, cloudWidest)
+	}
+}
+
+// instantShare is how much of an effect a cloud gives: half of those that work at once.
+func instantShare(s *Entities, x Effect) float64 {
+	if s.data.Effects[x.ID].Instant {
+		return 0.5
+	}
+	return 1
+}
+
+func (c *Cloud) save(s *Entities, e *entity.Entity, into *nbt.Compound) {
+	into.Put("Age", e.Age).Put("Duration", c.Lasts).Put("Radius", float32(c.Radius)).Put("WaitTime", c.Waits).Put("ReapplicationDelay", c.Pauses).
+		Put("RadiusOnUse", float32(c.OnUse)).Put("RadiusPerTick", float32(c.Fades)).Put("potion_duration_scale", float32(c.scale))
+	if c.Owner != (entity.UUID{}) {
+		into.Put("Owner", uuidInts(c.Owner))
+	}
+	if c.contents != nil {
+		into.Put("potion_contents", c.contents)
+	}
+}
+
+func (s *Entities) loadCloud(e *entity.Entity, saved *nbt.Compound) {
+	limited := func(name string, usual, least float64) float64 {
+		return min(max(decimal(saved, name, usual), least), cloudWidest)
+	}
+	c := &Cloud{Radius: limited("Radius", cloudRadius, 0), OnUse: limited("RadiusOnUse", 0, -cloudWidest), Fades: limited("RadiusPerTick", 0, -cloudWidest)}
+	c.Waits, c.Pauses, c.Lasts = number(saved, "WaitTime", cloudWaits), number(saved, "ReapplicationDelay", cloudPause), number(saved, "Duration", Endless)
+	c.Owner, _ = uuidOf(first(saved.Get("Owner")))
+	contents, _ := saved.Get("potion_contents")
+	c.fill(s, contents, decimal(saved, "potion_duration_scale", 1))
+	e.Age, e.Logic = number(saved, "Age", 0), c
+	c.show(s, e)
+}

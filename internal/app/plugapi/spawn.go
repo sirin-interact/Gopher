@@ -111,6 +111,7 @@ func (o ops) EntityLaunch(id, kind int32, v geom.Vec3) (int32, error) {
 		return nobody, ErrArgument
 	}
 	a.game.Entities.SetVelocity(shot, v)
+	a.game.Entities.SetShooter(shot, e)
 	ok, err := a.add(shot, func() bool {
 		return !a.bus.Wants(event.KindProjectileLaunch) || a.introducing(shot, func() bool {
 			x := event.ProjectileLaunch{ID: idOf(shot), By: idOf(e)}
@@ -122,6 +123,22 @@ func (o ops) EntityLaunch(id, kind int32, v geom.Vec3) (int32, error) {
 		return nobody, err
 	}
 	return idOf(shot), nil
+}
+
+// EntityTarget makes a being hunt another one, or nobody. Beings that never hunt take no notice.
+func (o ops) EntityTarget(id, target int32) error {
+	e, err := o.api.being(id)
+	if err != nil {
+		return err
+	}
+	var victim *entity.Entity
+	if target != nobody {
+		if victim, err = o.api.being(target); err != nil {
+			return err
+		}
+	}
+	o.api.game.Entities.SetTarget(e, victim, entities.AimByPlugin)
+	return nil
 }
 
 // direction returns where somebody looks.

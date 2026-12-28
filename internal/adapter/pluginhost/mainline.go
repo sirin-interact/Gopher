@@ -67,7 +67,7 @@ func (m *mainline) free() {
 	if m.held {
 		m.held = false
 		if m.in.Release() {
-			m.s.ring(ring.MainChannel)
+			m.s.knock(m.s.doors[ring.MainChannel])
 		}
 	}
 }
@@ -231,7 +231,7 @@ func (m *mainline) makeRoom(n int) error {
 
 func (m *mainline) flush() {
 	if m.out.Publish() {
-		m.s.ring(ring.MainChannel)
+		m.s.knock(m.s.doors[ring.MainChannel])
 	}
 }
 

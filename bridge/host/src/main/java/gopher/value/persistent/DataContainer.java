@@ -58,6 +58,14 @@ public abstract class DataContainer implements PersistentDataContainer, Persiste
         return content;
     }
 
+    public void replaceAll(Compound entries) {
+        replace(entries);
+    }
+
+    public void putAll(Compound entries) {
+        replace(Compound.builder().putAll(content).putAll(entries).build());
+    }
+
     @Override
     public <P, C> void set(NamespacedKey key, PersistentDataType<P, C> type, C value) {
         requireArguments(key, type);

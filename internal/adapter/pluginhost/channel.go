@@ -1,0 +1,184 @@
+package pluginhost
+
+import (
+	"fmt"
+	"net"
+	"sync"
+
+	"github.com/sirin-interact/gopher/internal/adapter/pluginhost/ring"
+)
+
+const (
+	maxBacklog = 64 << 20
+	// backlogEvery is the number of records after which the pump looks at the backlog even if the host never stops sending.
+	backlogEvery = 256
+)
+
+// channel is a pair of rings that does not belong to the tick goroutine.
+// The pump goroutine is its only reader. Anybody may write; nobody ever blocks on it.
+type channel struct {
+	s       *session
+	door    net.Conn
+	in      *ring.Consumer
+	release func()
+	parts   message
+
+	mu      sync.Mutex // guards the fields below
+	out     *ring.Producer
+	backlog []ring.Record // fragments that did not fit
+	bytes   int
+	dead    error
+}
+
+func (c *channel) open(s *session, number int, door net.Conn) {
+	c.s, c.door = s, door
+	c.out, _ = s.region.Down(number)
+	_, c.in = s.region.Up(number)
+	c.release = c.free
+}
+
+func (c *channel) free() {
+	if c.in.Release() {
+		c.s.knock(c.door)
+	}
+}
+
+// pump passes on whole messages. handle has to call release, unless it is nil, when it does not need the payload any more.
+func (c *channel) pump(handle func(rec ring.Record, release func()) error) {
+	var buf [64]byte
+	for n := 1; ; n++ {
+		rec, ok, err := c.in.Next()
+		if err != nil {
+			c.s.lose(violation("%w", err))
+			return
+		}
+		if ok {
+			if n%backlogEvery == 0 {
+				c.retryBacklog()
+			}
+			if err := c.receive(rec, handle); err != nil {
+				return
+			}
+			continue
+		}
+		c.retryBacklog()
+		c.in.Arm()
+		if !c.in.Readable() {
+			if _, err := c.door.Read(buf[:]); err != nil {
+				c.s.lose(hungUp(err))
+				return
+			}
+		}
+		c.in.Disarm()
+	}
+}
+
+func (c *channel) receive(rec ring.Record, handle func(ring.Record, func()) error) error {
+	if c.parts.whole(rec) {
+		return handle(rec, c.release)
+	}
+	done, err := c.parts.add(rec)
+	c.free()
+	if err != nil {
+		return c.s.lose(violation("%w", err))
+	}
+	if !done {
+		return nil
+	}
+	return handle(ring.Record{Header: c.parts.head, Payload: c.parts.body}, nil)
+}
+
+// send never blocks. What does not fit into the ring waits in the backlog.
+func (c *channel) send(h ring.Header, body []byte) {
+	c.mu.Lock()
+	if c.dead != nil {
+		c.mu.Unlock()
+		return
+	}
+	var err error
+	for err == nil {
+		part := body[:min(len(body), ring.Fragment)]
+		body = body[len(part):]
+		h.Flags = 0
+		if len(body) > 0 {
+			h.Flags = ring.More
+		}
+		err = c.put(h, part)
+		if len(body) == 0 {
+			break
+		}
+	}
+	c.push(err)
+}
+
+// put adds one record to the ring or, to keep the order, to the backlog. Called with mu held.
+func (c *channel) put(h ring.Header, part []byte) error {
+	if len(c.backlog) == 0 {
+		dst, ok, err := c.out.Reserve(h, len(part))
+		if err != nil {
+			return err
+		}
+		if ok {
+			copy(dst, part)
+			return nil
+		}
+	}
+	if c.bytes += len(part) + ring.HeaderSize; c.bytes > maxBacklog {
+		return fmt.Errorf("more than %d bytes are waiting", maxBacklog)
+	}
+	c.backlog = append(c.backlog, ring.Record{Header: h, Payload: append([]byte{}, part...)})
+	return nil
+}
+
+// push publishes the ring and refills it from the backlog. Called with mu held, which it releases.
+func (c *channel) push(err error) {
+	ringBell := false
+	for err == nil {
+		for len(c.backlog) > 0 {
+			f := c.backlog[0]
+			dst, ok, reserveErr := c.out.Reserve(f.Header, len(f.Payload))
+			if err = reserveErr; !ok {
+				break
+			}
+			copy(dst, f.Payload)
+			c.bytes -= len(f.Payload) + ring.HeaderSize
+			c.backlog[0] = ring.Record{}
+			if c.backlog = c.backlog[1:]; len(c.backlog) == 0 {
+				c.backlog = nil
+			}
+		}
+		ringBell = c.out.Publish() || ringBell
+		if len(c.backlog) == 0 {
+			break
+		}
+		// The pump goroutine wakes up and comes back here as soon as the host has made room.
+		c.out.Arm()
+		if !c.out.Room(len(c.backlog[0].Payload)) {
+			break
+		}
+	}
+	c.mu.Unlock()
+	if err != nil {
+		c.s.lose(violation("%w", err))
+	} else if ringBell {
+		c.s.knock(c.door)
+	}
+}
+
+func (c *channel) retryBacklog() {
+	c.mu.Lock()
+	if len(c.backlog) == 0 || c.dead != nil {
+		c.mu.Unlock()
+		return
+	}
+	c.push(nil)
+}
+
+// abort makes sure that the ring is not touched any more.
+func (c *channel) abort(err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.dead == nil {
+		c.dead, c.backlog = err, nil
+	}
+}
