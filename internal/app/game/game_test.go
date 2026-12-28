@@ -539,6 +539,10 @@ func TestUnknownEntitiesStayInTheirFile(t *testing.T) {
 		if saved := h.Freeze(l, p); len(saved) != 2 || saved[0] != strange {
 			t.Errorf("saved %v", saved)
 		}
+		entities.SetFleeting(l.Ents.InChunk(p)[0], true)
+		if saved := h.Freeze(l, p); len(saved) != 1 || saved[0] != strange {
+			t.Errorf("saved %v, although a plugin does not want the cow to last", saved)
+		}
 		h.Unload(l, p)
 		if saved := h.Freeze(l, p); len(saved) != 0 || len(l.Ents.InChunk(p)) != 0 {
 			t.Errorf("%v stays after the chunk", saved)

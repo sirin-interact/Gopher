@@ -9,12 +9,14 @@ import static gopher.value.Check.holds;
 import static gopher.value.Check.same;
 
 import gopher.gen.Events;
+import gopher.live.player.Addresses;
 import gopher.synth.Missing;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import net.kyori.adventure.bossbar.BossBar;
@@ -225,6 +227,44 @@ final class PlayerChecks {
             out.str(channel);
             out.bytes(data.getBytes(StandardCharsets.UTF_8));
         });
+    }
+
+    public static void experienceHasALimit() {
+        Player alice = player("Alice");
+        alice.setLevel(0);
+        alice.setExp(0);
+        alice.setTotalExperience(0);
+        alice.giveExp(17);
+        same("2 0.0909 17", String.format(Locale.ROOT, "%d %.4f %d", alice.getLevel(), alice.getExp(), alice.getTotalExperience()));
+        alice.giveExp(Integer.MAX_VALUE);
+        holds(alice.getLevel() > 21_800 && alice.getExp() >= 0 && alice.getExp() < 1, "level " + alice.getLevel());
+        same(Integer.MAX_VALUE, alice.getTotalExperience());
+        alice.giveExp(Integer.MAX_VALUE);
+        holds(alice.getLevel() > 21_800 && alice.calculateTotalExperiencePoints() > 0, "level " + alice.getLevel());
+        alice.giveExp(-Integer.MAX_VALUE);
+        holds(alice.getLevel() < 10, "level " + alice.getLevel());
+        alice.setLevel(Integer.MAX_VALUE);
+        alice.giveExp(1);
+        holds(alice.getLevel() > 0, "level " + alice.getLevel());
+        alice.setLevel(0);
+        alice.setExp(0);
+        alice.setTotalExperience(0);
+    }
+
+    /** Somebody who is here for the first time has not played before, but plays since a moment. */
+    public static void newcomersHaveADate() {
+        Player alice = player("Alice");
+        long now = System.currentTimeMillis();
+        holds(!alice.hasPlayedBefore(), "new");
+        holds(now - alice.getFirstPlayed() < 600_000 && now - alice.getLastLogin() < 600_000, "since " + alice.getFirstPlayed());
+    }
+
+    public static void addressesAreRead() {
+        same("/127.0.0.1:25565", Addresses.parse("127.0.0.1:25565").toString());
+        same(25565, Addresses.parse("[::1]:25565").getPort());
+        same("fe80:0:0:0:0:0:0:1", Addresses.parse("[fe80::1%Ethernet 2]:4000").getAddress().getHostAddress());
+        same(4000, Addresses.parse("[fe80::1%eth0]:4000").getPort());
+        same(0, Addresses.parse("fe80::1%eth0").getPort());
     }
 
     /** What the core cannot do yet does not disturb a plugin, which only wants to be on the safe side. */

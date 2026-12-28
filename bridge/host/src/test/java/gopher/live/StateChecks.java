@@ -64,6 +64,22 @@ final class StateChecks {
         holds(again.getSide(Side.FRONT).isGlowingText() && !again.getSide(Side.BACK).isGlowingText(), "one side glows");
     }
 
+    /** What a block had inside goes when another block takes its place. */
+    public static void statesBecomeOtherBlocks() {
+        needsPack();
+        Block block = fresh(6, Material.CHEST);
+        ((Chest) block.getState()).getInventory().setItem(0, new ItemStack(Material.DIAMOND));
+        BlockState state = block.getState();
+        state.setType(Material.STONE);
+        holds(state.update(true), "stone");
+        same(Material.STONE, block.getType());
+        block.setType(Material.CHEST);
+        state = block.getState();
+        state.setBlockData(Material.BARREL.createBlockData());
+        holds(state.update(true) && state.copy().update(true), "a barrel");
+        same(Material.BARREL, block.getType());
+    }
+
     /** The inventory of a chest is real, that of its copy is not. */
     public static void chestsHaveTwoInventories() {
         needsPack();

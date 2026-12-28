@@ -35,6 +35,8 @@ public abstract class HostBlockState implements BlockState, Fields {
     private BlockData data;
     /** What the block entity saves, or null for a block without one. */
     private Compound tile;
+    /** The type of that block entity. */
+    private String kind;
     private boolean snapshot = true;
     private DataContainer container;
 
@@ -42,6 +44,7 @@ public abstract class HostBlockState implements BlockState, Fields {
         this.block = block;
         this.data = data;
         this.tile = tile;
+        kind = BlockStates.entityOf(data);
         this.snapshot = snapshot;
     }
 
@@ -69,7 +72,11 @@ public abstract class HostBlockState implements BlockState, Fields {
         }
     }
 
+    /** A plugin may have made another block of this copy, which cannot take what the old one had inside. */
     private void saveTile() {
+        if (tile == null || kind == null || !kind.equals(BlockStates.entityOf(data))) {
+            return;
+        }
         Live.core().blockSetEntity(Worlds.idOf(block.getWorld()), block.getX(), block.getY(), block.getZ(),
                 NbtWriter.network(tile));
     }
@@ -227,9 +234,7 @@ public abstract class HostBlockState implements BlockState, Fields {
         if (!now.equals(data)) {
             block.setBlockData(data, physics);
         }
-        if (tile != null) {
-            saveTile();
-        }
+        saveTile();
         return true;
     }
 

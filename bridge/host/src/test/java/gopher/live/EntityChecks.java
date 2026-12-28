@@ -43,6 +43,10 @@ import org.bukkit.entity.Sheep;
 import org.bukkit.entity.Tameable;
 import org.bukkit.entity.Wolf;
 import org.bukkit.entity.Zombie;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.HandlerList;
+import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntitySpawnEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.EquipmentSlotGroup;
 import org.bukkit.inventory.ItemStack;
@@ -74,6 +78,51 @@ final class EntityChecks {
         same(true, world().getNearbyEntities(place(), 1, 1, 1).stream().anyMatch(entity -> entity == cow));
         same(EntityType.COW, cow.getType());
         holds(cow.isValid() && !cow.isDead() && cow.getWorld() == world(), "alive");
+    }
+
+    /** The API promises an entity, whatever other plugins say to it. */
+    public static void refusedEntitiesAreGone() {
+        Player alice = player("Alice");
+        Listener listener = new Listener() {
+            @EventHandler
+            void on(EntitySpawnEvent event) {
+                event.setCancelled(true);
+            }
+        };
+        Bukkit.getPluginManager().registerEvents(listener, Anybody.PLUGIN);
+        ticks(1);
+        ItemStack stone = new ItemStack(Material.STONE, 2);
+        List<Entity> refused;
+        try {
+            refused = List.of(world().spawn(place(), Cow.class), world().spawn(place(), Cow.class, cow -> { }),
+                    world().dropItem(place(), stone), world().dropItemNaturally(place(), stone, item -> { }),
+                    alice.launchProjectile(Arrow.class), alice.launchProjectile(Arrow.class, null, arrow -> { }),
+                    world().spawnFallingBlock(place(), Material.STONE.createBlockData()));
+        } finally {
+            HandlerList.unregisterAll(listener);
+        }
+        for (Entity entity : refused) {
+            holds(!entity.isValid() && entity.isDead() && entity.getWorld() == world(), entity + " is in no world");
+            entity.setVelocity(new Vector(0, 1, 0));
+            same(null, Bukkit.getEntity(entity.getUniqueId()));
+        }
+        ticks(1);
+    }
+
+    /** With a function or without, things fall in the same way. */
+    public static void dropsAreScattered() {
+        ItemStack stone = new ItemStack(Material.STONE);
+        List<Location> places = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            Item item = world().dropItemNaturally(place(), stone, fresh -> {
+                same(10, fresh.getPickupDelay());
+                holds(fresh.getVelocity().getY() > 0.1, "it jumps");
+            });
+            places.add(item.getLocation());
+            holds(item.getLocation().distance(place()) < 0.5, "near");
+        }
+        holds(places.stream().distinct().count() > 10, "scattered");
+        same(place(), world().dropItem(place(), stone, fresh -> { }).getLocation());
     }
 
     /** The function sees the entity before anybody else does. */

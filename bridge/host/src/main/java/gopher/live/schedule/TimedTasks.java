@@ -3,6 +3,7 @@ package gopher.live.schedule;
 import gopher.boot.HostContext;
 import io.papermc.paper.threadedregions.scheduler.AsyncScheduler;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -45,7 +46,14 @@ final class TimedTasks implements AsyncScheduler {
             return;
         }
         try {
-            clock.schedule(() -> workers.start(repeating(task)), nanos, TimeUnit.NANOSECONDS);
+            Future<?> start = clock.schedule(() -> workers.start(repeating(task)), nanos, TimeUnit.NANOSECONDS);
+            task.onEnd(() -> {
+                start.cancel(false);
+                queue.forget(task);
+            });
+            if (task.isCancelled()) {
+                start.cancel(false);
+            }
         } catch (RejectedExecutionException stopping) {
             task.cancel();
         }

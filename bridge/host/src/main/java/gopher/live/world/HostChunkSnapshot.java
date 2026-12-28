@@ -65,7 +65,8 @@ public abstract class HostChunkSnapshot implements ChunkSnapshot {
         if (blockX < 0 || blockX >= WIDTH || blockZ < 0 || blockZ >= WIDTH || y < minY || y >= maxY) {
             throw new IllegalArgumentException("no block of a chunk is at " + blockX + ", " + y + ", " + blockZ);
         }
-        return sections[y - minY >> 4][SectionCache.index(blockX, y, blockZ)];
+        char[] section = sections[y - minY >> 4];
+        return section[section.length == 1 ? 0 : SectionCache.index(blockX, y, blockZ)];
     }
 
     @Override

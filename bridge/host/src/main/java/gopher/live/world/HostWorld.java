@@ -38,6 +38,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import net.kyori.adventure.audience.Audience;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
@@ -475,7 +476,7 @@ public abstract class HostWorld implements World {
     }
 
     private <T> List<T> entitiesOf(Class<T> type) {
-        return entitiesIn(null).stream().filter(type::isInstance).map(type::cast).toList();
+        return entitiesIn(null).stream().filter(type::isInstance).map(type::cast).collect(Collectors.toList());
     }
 
     @Override
@@ -508,7 +509,8 @@ public abstract class HostWorld implements World {
     @Override
     public Collection<Entity> getEntitiesByClasses(Class<?>... types) {
         return entitiesIn(null).stream()
-                .filter(entity -> Arrays.stream(types).anyMatch(type -> type.isInstance(entity))).toList();
+                .filter(entity -> Arrays.stream(types).anyMatch(type -> type.isInstance(entity)))
+                .collect(Collectors.toList());
     }
 
     @Override

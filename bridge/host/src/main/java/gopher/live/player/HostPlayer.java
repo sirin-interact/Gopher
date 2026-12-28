@@ -108,6 +108,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
     /** Entities that this player sees although others do not, or the other way round, and who wants it so. */
     private final Map<Integer, Set<Plugin>> exceptions = new ConcurrentHashMap<>();
     private final Set<String> channels = ConcurrentHashMap.newKeySet();
+    private final long arrival = System.currentTimeMillis();
     private PlayerInfo info;
     private double[] lastNumbers;
     private PlayerProfile profile;
@@ -229,7 +230,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public long getFirstPlayed() {
-        return info.first();
+        return hasPlayedBefore() ? info.first() : arrival;
     }
 
     @Override
@@ -240,7 +241,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public long getLastLogin() {
-        return info.last();
+        return arrival;
     }
 
     @Override
@@ -1411,6 +1412,10 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     // ---- experience ----
 
+    private static int positive(long points) {
+        return Math.clamp(points, 0, Integer.MAX_VALUE);
+    }
+
     private void experience(int level, float bar, int total) {
         change(core -> core.playerLevel(getEntityId(), level, bar, total));
     }
@@ -1457,17 +1462,13 @@ public abstract class HostPlayer extends HostHuman implements Player {
     @Override
     public int calculateTotalExperiencePoints() {
         int level = getLevel();
-        return Levels.upTo(level) + Math.round(getExp() * Levels.toNext(level));
+        return positive(Levels.upTo(level) + Math.round((double) getExp() * Levels.toNext(level)));
     }
 
     @Override
     public void setExperienceLevelAndProgress(int points) {
-        int level = 0;
-        int left = points;
-        while (left >= Levels.toNext(level)) {
-            left -= Levels.toNext(level++);
-        }
-        experience(level, (float) left / Levels.toNext(level), getTotalExperience());
+        int level = Levels.reached(points);
+        experience(level, (float) (points - Levels.upTo(level)) / Levels.toNext(level), getTotalExperience());
     }
 
     @Override
@@ -1477,13 +1478,10 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public void giveExp(int points, boolean mending) {
-        int total = Math.max(0, calculateTotalExperiencePoints() + points);
-        int level = 0;
-        while (total >= Levels.upTo(level + 1)) {
-            level++;
-        }
-        experience(level, (float) (total - Levels.upTo(level)) / Levels.toNext(level),
-                Math.max(0, getTotalExperience() + points));
+        int now = positive((long) calculateTotalExperiencePoints() + points);
+        int level = Levels.reached(now);
+        experience(level, (float) (now - Levels.upTo(level)) / Levels.toNext(level),
+                positive((long) getTotalExperience() + points));
     }
 
     @Override

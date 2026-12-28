@@ -55,7 +55,7 @@ func isPlayer(e *entity.Entity) bool {
 func (h *herds) Freeze(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
 	list := slices.Clone(h.refused[spot{l.Index, p}])
 	for _, e := range l.Ents.InChunk(p) {
-		if !isPlayer(e) {
+		if !isPlayer(e) && !entities.Fleeting(e) {
 			list = append(list, h.game.entities.Save(e))
 		}
 	}

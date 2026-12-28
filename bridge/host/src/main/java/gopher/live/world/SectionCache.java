@@ -107,14 +107,9 @@ final class SectionCache {
         return values;
     }
 
-    /** The states of a whole section, for a snapshot. Never changed afterwards. */
+    /** The states of a section for a snapshot, or a single one when all blocks have the same. */
     static char[] copy(int world, int x, int y, int z) {
-        Section section = new Section(world, x, y, z);
-        fetch(section);
-        if (section.states == null) {
-            section.set(0, section.single);
-        }
-        return section.states;
+        return chars(Live.core().blockSection(world, x, y, z));
     }
 
     /** Only when nothing else has changed since the last look, the old copy with the new block is right. */

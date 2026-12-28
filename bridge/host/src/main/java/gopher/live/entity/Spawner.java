@@ -6,7 +6,9 @@ import gopher.live.world.Places;
 import gopher.value.item.Stacks;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtWriter;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 import org.bukkit.Location;
 import org.bukkit.entity.AbstractArrow;
@@ -30,6 +32,12 @@ public final class Spawner {
             "org.bukkit.entity.Fireball", EntityType.FIREBALL,
             "org.bukkit.entity.Hanging", EntityType.ITEM_FRAME,
             "org.bukkit.entity.LingeringPotion", EntityType.LINGERING_POTION);
+
+    /** How things fall, as the core lets them fall when no function wants to see them first. */
+    private static final int DROP_DELAY = 10;
+    private static final double DROP_SPEED = 0.2;
+    private static final double DROP_SPREAD = 0.1;
+    private static final double INSIDE_BLOCK = 0.25;
 
     private Spawner() {}
 
@@ -68,14 +76,24 @@ public final class Spawner {
         return Live.core().worldAdd(entity.getEntityId(), reason.name());
     }
 
+    /** The API promises an entity even when somebody has forbidden it. That one is in no world and never will be. */
+    static Entity present(int id, Location at, EntityType type, Compound data) {
+        Entity entity = Live.entities().byId(id);
+        if (entity == null) {
+            entity = make(at, type, data);
+            entity.remove();
+        }
+        return entity;
+    }
+
     public static Entity spawn(
             Location at, EntityType type, Compound data, Consumer<Entity> change, SpawnReason reason) {
         if (at.getWorld() == null) {
             throw new IllegalArgumentException("the location has no world");
         }
         if (change == null) {
-            return Live.entities().byId(Live.core().worldSpawn(
-                    Places.toWire(at), Registries.ENTITIES.of(type), NbtWriter.network(data), reason.name()));
+            return present(Live.core().worldSpawn(
+                    Places.toWire(at), Registries.ENTITIES.of(type), NbtWriter.network(data), reason.name()), at, type, data);
         }
         Entity entity = make(at, type, data);
         change.accept(entity);
@@ -93,12 +111,18 @@ public final class Spawner {
         if (item == null || item.isEmpty()) {
             throw new IllegalArgumentException("cannot drop nothing");
         }
+        Compound data = Compound.builder().put("Item", Stacks.toTemplate(item)).put("PickupDelay", (short) DROP_DELAY)
+                .put("Motion", List.of(around(DROP_SPREAD), DROP_SPEED, around(DROP_SPREAD))).build();
         if (change == null) {
-            return (Item) Live.entities().byId(
-                    Live.core().worldDropItem(Places.toWire(at), Stacks.toWire(item), scattered));
+            return (Item) present(
+                    Live.core().worldDropItem(Places.toWire(at), Stacks.toWire(item), scattered), at, EntityType.ITEM, data);
         }
-        Compound data = Compound.builder().put("Item", Stacks.toTemplate(item))
-                .put("scattered", scattered ? true : null).build();
-        return (Item) spawn(at, EntityType.ITEM, data, entity -> change.accept((Item) entity), SpawnReason.CUSTOM);
+        Location place = scattered
+                ? at.clone().add(around(INSIDE_BLOCK), around(INSIDE_BLOCK), around(INSIDE_BLOCK)) : at;
+        return (Item) spawn(place, EntityType.ITEM, data, entity -> change.accept((Item) entity), SpawnReason.CUSTOM);
+    }
+
+    private static double around(double spread) {
+        return ThreadLocalRandom.current().nextDouble(-spread, spread);
     }
 }

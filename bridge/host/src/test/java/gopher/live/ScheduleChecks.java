@@ -7,6 +7,8 @@ import static gopher.value.Check.fails;
 import static gopher.value.Check.holds;
 import static gopher.value.Check.same;
 
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -89,6 +91,23 @@ final class ScheduleChecks {
         same(List.of("ran", "once", "ran", "retired"), seen);
         same(null, cow.getScheduler().run(Anybody.PLUGIN, task -> { }, null));
         fails(IllegalArgumentException.class, () -> cow.getScheduler().runDelayed(Anybody.PLUGIN, task -> { }, null, 0));
+    }
+
+    /** A task may have days to wait. Nobody keeps it that long after it was called off. */
+    public static void cancelledTasksAreForgotten() throws InterruptedException {
+        Object held = new Object();
+        WeakReference<Object> forgotten = new WeakReference<>(held);
+        start(held).cancel();
+        held = null;
+        for (int i = 0; i < 100 && forgotten.get() != null; i++) {
+            System.gc();
+            Thread.sleep(10);
+        }
+        same(null, forgotten.get());
+    }
+
+    private static ScheduledTask start(Object held) {
+        return Bukkit.getAsyncScheduler().runDelayed(Anybody.PLUGIN, task -> held.hashCode(), 1, TimeUnit.DAYS);
     }
 
     /** Another thread gives an entity work while the server runs it. What has run is not called off later. */
