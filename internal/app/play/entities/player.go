@@ -54,6 +54,8 @@ type Player struct {
 	Score     int32
 	LastDeath *Spot // nil when it never died
 	Home      *Home // nil for the spawn of the world
+	// HealthScale is what the own client believes the most health to be, 0 for the truth.
+	HealthScale float32
 
 	went        geom.Vec3 // since the last tick
 	orbPause    int32
@@ -78,7 +80,7 @@ type Home struct {
 
 // status is what the own client knows.
 type status struct {
-	health         float32
+	health, scale  float32
 	food           int32
 	hungry         bool // no saturation left
 	xp             Experience
@@ -230,16 +232,38 @@ func (s *Entities) inform(p *Player) {
 		}
 		if list := p.news(false); list != nil {
 			s.show(p.Entity, &out.Attributes{ID: int32(p.ID), Values: list})
+			p.shown.scale = 0
 		}
 	}
+	s.scale(p)
 	if hungry := p.Food.Saturation == 0; !p.shown.known || p.shown.health != p.Health || p.shown.food != p.Food.Level || p.shown.hungry != hungry {
 		p.shown.known, p.shown.health, p.shown.food, p.shown.hungry = true, p.Health, p.Food.Level, hungry
-		p.send(&out.Health{Health: p.Health, Saturation: p.Food.Saturation, Food: p.Food.Level})
+		p.send(&out.Health{Health: s.shownHealth(p), Saturation: p.Food.Saturation, Food: p.Food.Level})
 	}
 	if !p.shown.xpKnown || p.shown.xp != p.XP {
 		p.shown.xpKnown, p.shown.xp = true, p.XP
 		p.send(&out.Experience{Bar: p.XP.Progress, Level: p.XP.Level, Total: p.XP.Total})
 	}
+}
+
+// scale makes the own client believe in another number of hearts.
+func (s *Entities) scale(p *Player) {
+	if p.shown.scale == p.HealthScale {
+		return
+	}
+	most := float64(p.HealthScale)
+	if most == 0 {
+		most = p.Value(s.known.maxHealth)
+	}
+	p.shown.scale, p.shown.known = p.HealthScale, false
+	p.send(&out.Attributes{ID: int32(p.ID), Values: []out.Attribute{{ID: s.known.maxHealth, Base: most}}})
+}
+
+func (s *Entities) shownHealth(p *Player) float32 {
+	if p.HealthScale == 0 {
+		return p.Health
+	}
+	return p.Health * p.HealthScale / float32(p.Value(s.known.maxHealth))
 }
 
 // Refresh makes the next tick send everything again that the own client knows about its player.

@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks/bind"
+	"github.com/sirin-interact/gopher/internal/app/play/boards"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
@@ -67,7 +68,8 @@ func (g *Game) attachPlugins() {
 		Players: o.Players, Access: o.Lists, OpLevel: o.OpLevel, Known: o.Known, Properties: func() plugapi.Properties { return o.Plugins.Properties },
 		Chunks: plugapi.ChunksOf(g.chunks), Blocks: yard{g}, Effects: g.effects, Commands: g.commands, Crowd: crowd{g}, Rules: rules{g}, Difficulty: rules{g},
 		Clocks: timepiece{g}, Sky: skies{g}, Private: curtains{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g}, Stop: o.Stop,
-		Statistic: g.statistic,
+		Statistic: g.statistic, SetStatistic: g.setStatistic,
+		Boards: g.boards, Seat: func(p *entities.Player) boards.Seat { return g.byBody[p.ID] },
 	})
 }
 

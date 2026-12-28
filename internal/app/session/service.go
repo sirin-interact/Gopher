@@ -232,9 +232,11 @@ func (s *Service) Change(f func(*Settings)) {
 	f(&next)
 	s.settings.Store(next.completed())
 	if next.View != old.View {
-		s.opt.Publisher.Everyone(&out.ViewDistance{Chunks: next.View})
 		for _, p := range s.players {
-			p.viewer.SetView(p.view())
+			if p.ownView == 0 {
+				p.viewer.Send(&out.ViewDistance{Chunks: next.View})
+				p.viewer.SetView(p.View())
+			}
 		}
 	}
 	if next.Simulation != old.Simulation {

@@ -36,6 +36,7 @@ type Player struct {
 	level    *tick.Level
 	viewer   *publish.Viewer
 	settings in.Settings
+	ownView  int32 // chunks instead of those of the server, 0 for the same
 	mode     int8
 	previous int8
 	op       int

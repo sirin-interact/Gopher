@@ -66,7 +66,7 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 	p.refresh()
 	s.opt.Game.Configure(p.body, p.settings)
 	p.active = s.now
-	p.viewer = s.opt.Publisher.Add(p.link, p.body, p.view())
+	p.viewer = s.opt.Publisher.Add(p.link, p.body, p.View())
 	p.viewer.SetSpectator(p.mode == spectator)
 	s.players = append(s.players, p)
 	s.byBody[p.body.ID], s.byID[p.profile.ID] = p, p

@@ -119,7 +119,6 @@ func (s *Entities) hurtOf(t registry.ID) *hurt {
 
 const (
 	hurtPause    = 20 // ticks after a hit
-	hurtOverlap  = 10 // of them in which only the difference to a harder hit counts
 	hitPush      = float64(float32(0.4))
 	helmetShare  = 0.75
 	armorDivisor = 25
@@ -253,7 +252,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 		amount *= helmetShare
 	}
 	amount = countable(amount)
-	fresh := l.pause <= hurtOverlap || h.ignoresCooldown
+	fresh := l.pause <= l.MostPause()/2 || h.ignoresCooldown // later only the difference to a harder hit counts
 	hit := Hit{src, amount}
 	if !fresh {
 		if amount <= l.lastHurt {
@@ -266,7 +265,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	}
 	l.lastHurt = amount
 	if fresh {
-		l.pause = hurtPause
+		l.pause = l.MostPause()
 	}
 	l.blame(e, src.By)
 	s.takeHealth(e, l, &src, h, countable(hit.Amount))

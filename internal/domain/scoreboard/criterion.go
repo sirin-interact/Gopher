@@ -62,6 +62,15 @@ func ParseCriterion(s string) (c Criterion, ok bool) {
 	return c, c.Kind != "" && c.Name != ""
 }
 
+// CriterionOf is ParseCriterion that also takes names nobody counts anything for, as plugins and old files have them.
+func CriterionOf(s string) Criterion {
+	c, ok := ParseCriterion(s)
+	if !ok {
+		return Criterion{Name: key.Key(s)}
+	}
+	return c
+}
+
 func undotted(s string) key.Key {
 	space, path, ok := strings.Cut(s, ".")
 	if !ok {

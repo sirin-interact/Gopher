@@ -62,7 +62,7 @@ func (a *API) flagsOf(e *entity.Entity) uint32 {
 	if k.living {
 		put(FlagSleeping, e.Body.Pose == a.known.sleeping && a.known.sleeping != 0)
 		put(FlagUsesItem, e.Flag(k.hand, bitUsesItem))
-		put(FlagCollides, true)
+		put(FlagCollides, l == nil || !l.Aloof)
 		put(FlagBaby, meta[bool](e, k.baby))
 		put(FlagSitting, e.Flag(k.tame, bitSitting))
 		put(FlagTamed, e.Flag(k.tame, bitTamed))
@@ -125,7 +125,7 @@ func (a *API) rainsAt(l *tick.Level, at geom.BlockPos) bool {
 // settable are the flags that do not follow from something else.
 const settable = 1<<FlagBurning | 1<<FlagSneaking | 1<<FlagSprinting | 1<<FlagSwimming | 1<<FlagInvisible | 1<<FlagGlowing | 1<<FlagGliding |
 	1<<FlagSilent | 1<<FlagNoGravity | 1<<FlagInvulnerable | 1<<FlagPersistent | 1<<FlagNameShown | 1<<FlagNoAi | 1<<FlagLeftHanded |
-	1<<FlagAggressive | 1<<FlagPicksUp | 1<<FlagMayFly | 1<<FlagFlying | 1<<FlagSitting | 1<<FlagTamed | 1<<FlagBaby
+	1<<FlagAggressive | 1<<FlagPicksUp | 1<<FlagCollides | 1<<FlagMayFly | 1<<FlagFlying | 1<<FlagSitting | 1<<FlagTamed | 1<<FlagBaby
 
 const wings = 1<<FlagFlying | 1<<FlagMayFly
 
@@ -179,6 +179,11 @@ func (o ops) EntitySetFlags(id int32, mask, value uint32) error {
 			kept(e).PutBool(savedPicksUp, on)
 		}
 	})
+	each(FlagCollides, func(on bool) {
+		if l := entities.LivingOf(e); l != nil {
+			l.Aloof = !on
+		}
+	})
 	each(FlagNoAi, func(on bool) { e.SetFlag(k.mob, bitNoAI, on); kept(e).PutBool("NoAI", on) })
 	each(FlagLeftHanded, func(on bool) { e.SetFlag(k.mob, bitLeftHanded, on); kept(e).PutBool("LeftHanded", on) })
 	each(FlagAggressive, func(on bool) { e.SetFlag(k.mob, bitAggressive, on) })
@@ -206,6 +211,7 @@ func (a *API) tellAbilities(p *entities.Player) {
 const (
 	fullAir      = 300
 	hurtPause    = 20
+	mostShock    = 72000
 	mostFood     = 20
 	hotbar       = 9
 	noAttackWait = 1 // of the strength of an attack
@@ -310,14 +316,21 @@ func (a *API) livingNumber(e *entity.Entity, n Num) (float64, bool) {
 	if !k.living {
 		return 0, false
 	}
+	l := entities.LivingOf(e)
 	switch n {
 	case NumArrows:
 		return float64(meta[int32](e, k.arrows)), true
 	case NumStingers:
 		return float64(meta[int32](e, k.stingers)), true
 	case NumMaxAir:
+		if l != nil {
+			return float64(l.MostAir()), true
+		}
 		return fullAir, true
 	case NumMaxImmuneFor:
+		if l != nil {
+			return float64(l.MostPause()), true
+		}
 		return hurtPause, true
 	case NumBreedingAge:
 		v, _ := saved(e).Float64(savedAge)
@@ -328,7 +341,6 @@ func (a *API) livingNumber(e *entity.Entity, n Num) (float64, bool) {
 	case NumUsedFor, NumUseLeft, NumHurtFor:
 		return 0, true
 	}
-	l := entities.LivingOf(e)
 	if l == nil {
 		return a.savedHealth(e, n)
 	}
@@ -418,7 +430,7 @@ func (a *API) playerNumber(e *entity.Entity, n Num) (float64, bool) {
 	case NumPing:
 		return float64(s.Latency().Milliseconds()), true
 	case NumViewDistance:
-		return float64(min(int32(s.Settings().ViewDistance), a.game.Sessions.Settings().View)), true
+		return float64(s.View()), true
 	case NumSimulationDistance:
 		return float64(a.game.Sessions.Settings().Simulation), true
 	}
@@ -594,6 +606,26 @@ func (a *API) setLiving(e *entity.Entity, n Num, v float64) (bool, error) {
 	case NumLastDamage:
 		l.SetLastHurt(float32(v))
 		return true, nil
+	case NumMaxAir:
+		ticks, err := whole(v, 1, math.MaxInt16)
+		if err == nil {
+			l.Lungs = ticks
+		}
+		return true, err
+	case NumMaxImmuneFor:
+		ticks, err := whole(v, 0, mostShock)
+		if err == nil {
+			if l.Shock = ticks; ticks == 0 {
+				l.Shock = -1
+			}
+		}
+		return true, err
+	case NumKiller:
+		by, err := a.optional(int32(v))
+		if err == nil {
+			entities.Blame(e, by)
+		}
+		return true, err
 	}
 	return false, nil
 }
@@ -659,6 +691,12 @@ func (a *API) setPlayer(e *entity.Entity, n Num, v float64) (bool, error) {
 		if s := a.game.Sessions.Of(e.ID); s != nil {
 			s.Viewer().Send(&out.HeldSlot{Slot: slot})
 		}
+	case NumViewDistance:
+		chunks, err := whole(v, 2, farthest)
+		if s := a.game.Sessions.Of(e.ID); err == nil && s != nil {
+			s.SetView(chunks)
+		}
+		return true, err
 	case NumFlySpeed:
 		return speeds(float32(v), p.Abilities.WalkSpeed*speedOfAPI)
 	case NumWalkSpeed:

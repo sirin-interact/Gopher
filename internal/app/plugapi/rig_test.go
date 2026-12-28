@@ -18,6 +18,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/boards"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port"
@@ -38,6 +39,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/buf"
 	"github.com/sirin-interact/gopher/internal/platform/clock"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
 	"github.com/sirin-interact/gopher/internal/platform/work"
@@ -531,6 +533,8 @@ type rig struct {
 	chunks    *chunks.Service
 	blocks    *masonry
 	ether     *ether
+	boards    *boards.Boards
+	stats     []string
 	people    map[entity.ID]*person
 	disk      *fake.Players
 	lists     session.Access
@@ -540,6 +544,12 @@ type rig struct {
 	stopped   atomic.Int32
 	links     uint32
 }
+
+// seat is a player who looks at a board.
+type seat struct{ *session.Player }
+
+func (s seat) Send(m out.Message) { s.Viewer().Send(m) }
+func (s seat) Queue(f *buf.Frame) { s.Link().Queue(f) }
 
 // held reports whether something keeps a chunk of the first world loaded.
 func (r *rig) held(p geom.ChunkPos) bool {
@@ -590,6 +600,7 @@ func newRig(t testing.TB) *rig {
 	r.info = &port.LevelInfo{Name: "world", Root: "world", Seed: 42, Raw: nbt.NewCompound(), Spawn: geom.BlockPos{X: 8, Z: 8},
 		Dimensions: []*world.Dimension{dimension(r.data, "minecraft:overworld"), dimension(r.data, "minecraft:the_nether")},
 		WorldIDs:   map[key.Key][16]byte{"minecraft:overworld": {1}}}
+	r.boards = boards.New(boards.Options{Frame: r.publisher.Frame, NameOf: func(owner string) (text.Text, bool) { return text.Plain("~" + owner), true }})
 	r.api.Attach(Game{
 		Entities: r.entities, Sessions: r.sessions, Publisher: r.publisher, Encode: encode, Items: r.items, Recipes: r.book,
 		Screen: func(p *entities.Player) *container.Screen { return r.people[p.ID].screen },
@@ -603,6 +614,11 @@ func newRig(t testing.TB) *rig {
 		},
 		Chunks: ChunksOf(r.chunks), Blocks: r.blocks, Effects: potions{r.ether}, Commands: r.commands, Crowd: r.ether, Rules: r.ether, Difficulty: r.ether,
 		Clocks: r.ether, Sky: r.ether, Private: curtains{r.ether}, Spawns: r.ether, Borders: r.ether, Saver: r.ether, Stop: func() { r.stopped.Add(1) },
+		Boards: r.boards, Seat: func(p *entities.Player) boards.Seat { return seat{r.sessions.Of(p.ID)} },
+		SetStatistic: func(_ *entities.Player, kind, name key.Key, value int32) bool {
+			r.stats = append(r.stats, fmt.Sprint(kind, name, value))
+			return kind != "a:b"
+		},
 		Statistic: func(_ *entities.Player, kind, name key.Key) int32 {
 			if kind == "minecraft:mined" && name == "minecraft:stone" {
 				return 7

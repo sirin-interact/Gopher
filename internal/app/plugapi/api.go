@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/boards"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port"
@@ -56,6 +57,11 @@ type Game struct {
 	Screen    func(*entities.Player) *container.Screen
 	Entered   func(*tick.Level, *entity.Entity) // hears of entities that plugins have put into a level; may be nil
 	Statistic func(p *entities.Player, kind, name key.Key) int32
+	// SetStatistic reports false for a statistic that the version does not have.
+	SetStatistic func(p *entities.Player, kind, name key.Key, value int32) bool
+
+	Boards *boards.Boards
+	Seat   func(*entities.Player) boards.Seat // who sees a board
 
 	Level   func() *port.LevelInfo // while a level is open
 	Sea     func(*tick.Level) int32
@@ -176,6 +182,7 @@ type API struct {
 	bars         bars
 	guests       guests
 	shelves      shelves
+	panels       panels
 	tickets      map[ticketKey]func()
 	unborn       []*entity.Entity // made by plugins and in no level yet
 	arriving     []*entity.Entity // plugins are being asked whether they may appear
@@ -226,6 +233,7 @@ func (a *API) Reset() {
 	if a.game.Recipes != nil {
 		a.game.Recipes.Restore()
 	}
+	a.game.Boards.Reset()
 	a.forget()
 }
 
@@ -233,6 +241,7 @@ func (a *API) forget() {
 	a.tickets, a.unborn, a.arriving, a.byPlugin = map[ticketKey]func(){}, nil, nil, 0
 	a.era++
 	a.shelves = shelves{byID: map[int32]*shelf{}, byContent: map[content]*shelf{}, last: a.shelves.last}
+	a.panels = panels{byID: map[int32]*boards.Board{}, last: a.panels.last}
 	a.peers.clear()
 	a.bars.clear()
 }

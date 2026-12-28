@@ -302,7 +302,7 @@ func TestFilesComeBackUnchanged(t *testing.T) {
 func TestBrokenEntriesAreLeftOut(t *testing.T) {
 	b, broken := Load(newClient(t), parse(t, `{Objectives:[{Name:"a",CriteriaName:"nonsense",DisplayName:""},{Name:"b",DisplayName:""},{Name:"b",DisplayName:""}],
 		PlayerScores:[{Name:"Alex",Objective:"a",Score:1}],DisplaySlots:{nowhere:"b",list:"a"},Teams:[{Name:"x",TeamColor:"reset"},{Name:"x"}]}`))
-	if len(broken) != 6 || len(b.Objectives()) != 1 || len(b.Teams()) != 1 {
+	if len(broken) != 3 || len(b.Objectives()) != 2 || len(b.Teams()) != 1 {
 		t.Errorf("%d objectives, %d teams, %v", len(b.Objectives()), len(b.Teams()), broken)
 	}
 	if x := b.Team("x"); x.Color != Colorless || !x.FriendlyFire || !x.SeeInvisible || !reflect.DeepEqual(x.Title, text.Plain("x")) {

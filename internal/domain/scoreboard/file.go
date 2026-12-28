@@ -122,14 +122,10 @@ func (b *Board) loadObjective(c *nbt.Compound) error {
 	if !ok {
 		word = string(Dummy)
 	}
-	criterion, known := ParseCriterion(word)
-	if !known {
-		return fmt.Errorf("the objective %q with the criterion %q", name, word)
-	}
 	look, _ := c.String("RenderType")
 	updates, _ := c.Bool("display_auto_update")
 	format, _ := c.Compound("format")
-	if b.Add(Objective{Name: name, Criterion: criterion, Title: textIn(c, "DisplayName", name), Hearts: look == "hearts", Updates: updates,
+	if b.Add(Objective{Name: name, Criterion: CriterionOf(word), Title: textIn(c, "DisplayName", name), Hearts: look == "hearts", Updates: updates,
 		Format: format, rest: c}) == nil {
 		return fmt.Errorf("a second objective %q", name)
 	}

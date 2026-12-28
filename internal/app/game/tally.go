@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/scoreboard"
 )
 
 // savedTally is where the player store expects the statistics.
@@ -94,6 +95,18 @@ func (t *tally) save(now uint64) *nbt.Compound {
 // Statistic is a number that plugins ask for.
 func (g *Game) statistic(p *entities.Player, kind, name key.Key) int32 {
 	return g.byBody[p.ID].tally.get(kind, name, g.now)
+}
+
+// setStatistic also changes the scores of objectives about it.
+func (g *Game) setStatistic(p *entities.Player, kind, name key.Key, value int32) bool {
+	if _, _, ok := scoreboard.StatisticOf(g.data, kind, name); !ok {
+		return false
+	}
+	t := g.byBody[p.ID].tally
+	t.settle(g.now)
+	t.counts[statistic{kind, name}] = value
+	g.boards.Set(scoreboard.Criterion{Kind: kind, Name: name}, p.Name, value)
+	return true
 }
 
 // mining counts blocks that players break.
