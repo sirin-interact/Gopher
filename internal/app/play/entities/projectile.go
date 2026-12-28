@@ -80,6 +80,7 @@ func (x *Projectile) lasts(set *Settings) int32 {
 type flight struct {
 	gravity, drag, wetDrag float64
 	arrow                  bool                                                        // gets stuck, and falls after it moved
+	breaks                 bool                                                        // spills over everybody around instead of hitting somebody
 	kept                   bool                                                        // only who threw it can take it back
 	burns, large           bool                                                        // is a fireball, and one that others can hit
 	push                   float64                                                     // blocks per tick that it gains in every tick
@@ -114,11 +115,16 @@ func newFlights() map[string]*flight {
 	trident.wetDrag, trident.kept = trident.drag, true
 	plain, spectral := arrow("minecraft:arrow"), arrow("minecraft:spectral_arrow")
 	plain.taints, spectral.taints = poisons, marks
+	flask := func(gravity float64, name key.Key, lands func(*Entities, *entity.Entity, *Projectile, *entity.Entity)) *flight {
+		f := thrown(gravity, name, lands)
+		f.breaks = true
+		return f
+	}
 	return map[string]*flight{
 		"Arrow": plain, "SpectralArrow": spectral, "ThrownTrident": trident,
 		"Snowball": thrown(0.03, "minecraft:snowball", nil), "ThrownEgg": thrown(0.03, "minecraft:egg", hatches), "ThrownEnderpearl": thrown(0.03, "minecraft:ender_pearl", carries),
-		"ThrownExperienceBottle": thrown(0.07, "minecraft:experience_bottle", teaches), "ThrownSplashPotion": thrown(0.05, "minecraft:splash_potion", splashes),
-		"ThrownLingeringPotion": thrown(0.05, "minecraft:lingering_potion", lingers),
+		"ThrownExperienceBottle": flask(0.07, "minecraft:experience_bottle", teaches), "ThrownSplashPotion": flask(0.05, "minecraft:splash_potion", splashes),
+		"ThrownLingeringPotion": flask(0.05, "minecraft:lingering_potion", lingers),
 		"SmallFireball":         {drag: ballDrag, wetDrag: wetBallDrag, push: ballPush, burns: true, harm: "minecraft:fireball", fallback: "minecraft:fire_charge", lands: scorches},
 		"LargeFireball":         {drag: ballDrag, wetDrag: wetBallDrag, push: ballPush, burns: true, large: true, harm: "minecraft:fireball", fallback: "minecraft:fire_charge", lands: blazes},
 		"WitherSkull":           {drag: ballDrag, wetDrag: wetBallDrag, push: ballPush, harm: "minecraft:wither_skull", lands: withers},
@@ -405,7 +411,7 @@ func (s *Entities) strikesAt(e *entity.Entity, x *Projectile, d impact) {
 		return
 	}
 	if !x.flight.arrow {
-		if h.Entity != nil && x.flight.harm == "" {
+		if h.Entity != nil && x.flight.harm == "" && !x.flight.breaks {
 			points := float32(0)
 			if s.Types.Info(e.Type).Class == "Snowball" && s.Types.Info(h.Entity.Type).Class == "Blaze" {
 				points = snowOnBlaze
@@ -430,7 +436,7 @@ func (s *Entities) strikesAt(e *entity.Entity, x *Projectile, d impact) {
 		return
 	}
 	if h.Entity == nil {
-		s.sound(r.Level, e.Body.Pos, "minecraft:entity.arrow.hit", sourceNeutral, 1, 1.2/(s.rand.Float32()*0.2+0.9))
+		s.thud(r, e, x, true)
 		if s.feeling != nil {
 			s.feeling.Strike(r.Level, h.Block, h.Face, h.At, e)
 		}
@@ -491,7 +497,7 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 		}
 		if flat, push := math.Hypot(speed.X, speed.Z), s.punch(x.Weapon, o, src, 0); push > 0 && flat > 0 {
 			f := float64(push) * 0.6 * max(1-l.Value(s.known.steadiness), 0) / flat
-			s.SetVelocity(o, plus(o.Body.Vel, geom.Vec3{X: speed.X * f, Y: 0.1, Z: speed.Z * f}))
+			s.hurl(o, plus(o.Body.Vel, geom.Vec3{X: speed.X * f, Y: 0.1, Z: speed.Z * f}))
 		}
 		if p, ok := s.playerOf(by); ok && isPlayer(o) && o != by {
 			p.send(&out.Event{Code: eventArrowHit})
@@ -511,8 +517,20 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 		x.struck = x.struck[:0]
 		return
 	}
-	s.sound(r.Level, e.Body.Pos, "minecraft:entity.arrow.hit", sourceNeutral, 1, 1.2/(s.rand.Float32()*0.2+0.9))
+	s.thud(r, e, x, false)
 	if x.spent() {
 		s.exit(e, entity.Discarded)
 	}
+}
+
+// thud is the sound of an arrow that hits something.
+func (s *Entities) thud(r *room, e *entity.Entity, x *Projectile, ground bool) {
+	name := key.Key("minecraft:entity.arrow.hit")
+	switch {
+	case x.flight.kept && ground:
+		name = "minecraft:item.trident.hit_ground"
+	case s.isItem(x.Weapon, crossbow):
+		name = "minecraft:item.crossbow.hit"
+	}
+	s.sound(r.Level, e.Body.Pos, name, sourceNeutral, 1, 1.2/(s.rand.Float32()*0.2+0.9))
 }

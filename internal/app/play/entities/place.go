@@ -22,6 +22,7 @@ type Place struct {
 	Level *tick.Level
 	Pos   geom.Vec3
 	Rot   geom.Rot
+	Nudge bool // the client of a player adds the way to where it is by now
 }
 
 // edit changes a body and what a running move is going to make of it, so that the move does not undo the change.
@@ -166,23 +167,33 @@ func limited(v geom.Vec3) (geom.Vec3, bool) {
 }
 
 // SetVelocity replaces the speed of an entity. The client of a player moves its body, so a player keeps it for one tick.
-func (s *Entities) SetVelocity(e *entity.Entity, v geom.Vec3) {
+func (s *Entities) SetVelocity(e *entity.Entity, v geom.Vec3) { s.setVelocity(e, v, v) }
+
+// setVelocity tells the client of a player another speed than the one that later pushes add to.
+func (s *Entities) setVelocity(e *entity.Entity, v, told geom.Vec3) {
 	v, ok := limited(v)
 	if !ok {
 		return
 	}
 	p, ok := e.Logic.(*Player)
 	if ok {
-		if v, ok = s.env.Listener.Hurling(p, v); !ok || !alive(e) {
+		if told, ok = limited(told); !ok {
 			return
 		}
-		if v, ok = limited(v); !ok {
+		was := told
+		if told, ok = s.env.Listener.Hurling(p, told); !ok || !alive(e) {
 			return
+		}
+		if told, ok = limited(told); !ok {
+			return
+		}
+		if told != was {
+			v = told
 		}
 	}
 	edit(e, func(b *entity.Body) { b.Vel = v })
 	if p != nil {
-		p.send(&out.EntityVelocity{ID: int32(e.ID), Vel: v})
+		p.send(&out.EntityVelocity{ID: int32(e.ID), Vel: told})
 	}
 }
 

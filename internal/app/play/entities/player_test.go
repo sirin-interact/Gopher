@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"reflect"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -132,10 +133,11 @@ func TestKnockback(t *testing.T) {
 	if v == nil {
 		t.Fatal("no push")
 	}
-	near(t, "x", v.Vel.X, -0.4)
-	near(t, "y", v.Vel.Y, 0.4)
+	near(t, "x", v.Vel.X, -0.4*0.6*0.91) // as much as a player keeps that slides over the ground for a tick
+	near(t, "y", v.Vel.Y, (0.4-0.0784/2-0.08)*0.98)
 	near(t, "z", v.Vel.Z, 0)
-	equal(t, "speed", [2]geom.Vec3{p.Body.Vel, p.Next.Vel}, [2]geom.Vec3{v.Vel, v.Vel})
+	near(t, "speed", p.Body.Vel.X, -0.4)
+	equal(t, "next speed", p.Next.Vel, p.Body.Vel)
 	hit, _ := last[*out.Hurt](c.got)
 	equal(t, "cause", hit.Cause, int32(q.ID))
 	b.rules.off["minecraft:pvp"] = true
@@ -920,4 +922,38 @@ func TestRemovalIntents(t *testing.T) {
 	b.commitRemoval(nil, b.level, &tick.Intent{Entity: p.ID, State: registry.State(entity.Discarded)})
 	equal(t, "reason", p.Removed, entity.Discarded)
 	equal(t, "players of the level", len(b.rooms[0].players), 0)
+}
+
+// TestStrikes looks at a player that another one hits: its client has to hear of the whole push at once.
+func TestStrikes(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, c := b.join("Anna", 0.5, 64, 0.5)
+	q, _ := b.join("Bela", 2.5, 64, 0.5)
+	strike := func(ground bool, went float64) geom.Vec3 {
+		p.pause, q.swung, c.got = 0, 100, nil
+		p.Body.Vel, p.Body.OnGround, p.went.Y = geom.Vec3{}, ground, went
+		equal(t, "hits", b.Attack(q, p.Entity), true)
+		v, ok := last[*out.EntityVelocity](c.got)
+		if !ok {
+			t.Fatal("no push")
+		}
+		return v.Vel
+	}
+	v := strike(true, 0)
+	near(t, "x", v.X, -0.4)
+	near(t, "y", v.Y, 0.4-0.0784/2)
+	tilt, _ := last[*out.HurtTilt](c.got)
+	near(t, "tilt", float64(tilt.Yaw), float64(-p.Body.Rot.Yaw))
+	near(t, "y in the fall", strike(false, -0.5).Y, (-0.5-0.08)*0.98)
+}
+
+func TestLastWords(t *testing.T) {
+	b := newLab(t, nil)
+	p, c := b.join("Anna", 0.5, 64, 0.5)
+	b.Hurt(p.Entity, b.Damage("minecraft:fall"), 100)
+	m, ok := last[*out.Dying](c.got)
+	told, _ := last[*out.SystemChat](b.audience.everyone)
+	if !ok || m.ID != int32(p.ID) || m.Message.Value == nil || !reflect.DeepEqual(m.Message, told.Text) {
+		t.Errorf("the screen says %+v, everybody hears %+v", m, told)
+	}
 }

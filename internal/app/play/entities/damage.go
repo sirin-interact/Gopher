@@ -345,6 +345,9 @@ func (s *Entities) takeHealth(e *entity.Entity, l *Living, src *Source, h *hurt,
 	if left == 0 {
 		return
 	}
+	if p, ok := s.playerOf(src.By); ok && s.striking && left > 2 {
+		s.spray(p.Entity, e, "minecraft:damage_indicator", int32(left/2), [3]float32{0.1, 0, 0.1}, 0.2)
+	}
 	if p, ok := e.Logic.(*Player); ok {
 		p.Tire(h.exhaustion)
 	}
@@ -402,7 +405,11 @@ func (s *Entities) showHit(e *entity.Entity, l *Living, src *Source, h *hurt) {
 		if src.By != nil {
 			why = ShovedByHit
 		}
-		s.Knock(e, l, src.By, why, hitPush, at.X-e.Body.Pos.X, at.Z-e.Body.Pos.Z)
+		x, z := at.X-e.Body.Pos.X, at.Z-e.Body.Pos.Z
+		if p, ok := e.Logic.(*Player); ok {
+			p.send(&out.HurtTilt{ID: int32(e.ID), Yaw: float32(math.Atan2(z, x)*180/math.Pi) - e.Body.Rot.Yaw})
+		}
+		s.Knock(e, l, src.By, why, hitPush, x, z)
 	}
 }
 
@@ -416,15 +423,55 @@ func (s *Entities) Knock(e *entity.Entity, l *Living, by *entity.Entity, why Sho
 		x, z = (s.rand.Float64()-s.rand.Float64())*0.01, (s.rand.Float64()-s.rand.Float64())*0.01
 		n = math.Hypot(x, z)
 	}
-	v := e.Body.Vel
-	v.X, v.Z = v.X/2-x/n*strength, v.Z/2-z/n*strength
+	was := s.paceOf(e)
+	v := geom.Vec3{X: was.X/2 - x/n*strength, Y: was.Y, Z: was.Z/2 - z/n*strength}
 	if e.Body.OnGround {
 		v.Y = min(0.4, v.Y/2+strength)
 	}
-	was := e.Body.Vel
 	if push, ok := s.env.Listener.Shoving(e, by, why, strength, geom.Vec3{X: v.X - was.X, Y: v.Y - was.Y, Z: v.Z - was.Z}); ok && alive(e) {
-		s.SetVelocity(e, plus(was, push))
+		s.hurl(e, plus(was, push))
 	}
+}
+
+const (
+	fallSpeed = 0.08
+	flatDrag  = float64(float32(0.91))
+	footing   = 0.5 // blocks below the feet where the ground slows a being down
+)
+
+// paceOf is the speed that a being has before a push. That of a player follows from where its client went last.
+func (s *Entities) paceOf(e *entity.Entity) geom.Vec3 {
+	v := e.Body.Vel
+	p, ok := e.Logic.(*Player)
+	if !ok || v != (geom.Vec3{}) || p.Abilities.Flying || p.Vehicle != 0 || p.fluids.Water > 0 || p.Flag(s.known.flags, flagGliding) {
+		return v
+	}
+	var went float64
+	if !e.Body.OnGround {
+		if went = p.went.Y; went == 0 {
+			went = p.pace.Y
+		}
+	}
+	v.Y = (went - fallSpeed) * airDrag
+	return v
+}
+
+// hurl pushes a being. A player that is hit during a tick has slowed down once before its client hears of it, unlike one that
+// another player strikes between the ticks.
+func (s *Entities) hurl(e *entity.Entity, v geom.Vec3) {
+	if _, ok := e.Logic.(*Player); !ok || s.striking {
+		s.SetVelocity(e, v)
+		return
+	}
+	drag := flatDrag
+	if e.Body.OnGround {
+		feet := e.Body.Pos
+		feet.Y -= footing
+		if below, ok := s.Level(e).Blocks.Get(blockAt(feet)); ok {
+			drag *= float64(s.data.BlockOf(below).Friction)
+		}
+	}
+	s.setVelocity(e, v, geom.Vec3{X: v.X * drag, Y: (v.Y - fallSpeed) * airDrag, Z: v.Z * drag})
 }
 
 const tiny = float64(float32(1e-5))

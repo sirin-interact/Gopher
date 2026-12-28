@@ -2,6 +2,7 @@ package entities
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -93,8 +94,16 @@ func TestCrossbows(t *testing.T) {
 	b.pass(20)
 	b.Release(p)
 	equal(t, "loaded too early", b.loaded(p.Inventory.Get(p.Held)), false)
+	b.audience.near = nil
 	b.UseItem(p, false)
 	b.pass(26)
+	var heard []string
+	for _, m := range b.audience.near {
+		if m, ok := m.(*out.Sound); ok {
+			heard = append(heard, string(b.data.Reg["minecraft:sound_event"].Key(m.ID)))
+		}
+	}
+	equal(t, "sounds", strings.Join(heard, " "), "minecraft:item.crossbow.loading_start minecraft:item.crossbow.loading_middle minecraft:item.crossbow.loading_end")
 	b.Release(p)
 	equal(t, "loaded", b.loaded(p.Inventory.Get(p.Held)), true)
 	equal(t, "arrows", p.Inventory.Get(5).Count, 1)
@@ -218,12 +227,12 @@ func TestArmorIsPutOn(t *testing.T) {
 
 func TestSplashPotions(t *testing.T) {
 	b := newMeadow(t, nil)
-	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	p, c := b.join("Anna", 0.5, 64, 0.5)
 	_, far := b.put("cow", 3.5, 64, 0.5)
 	zombie, z := b.put("zombie", 0.5, 64, 2)
 	b.LivingStill(zombie)
 	z.Health = 10
-	b.data.LevelEvents = map[string]registry.LevelEvent{"PARTICLES_INSTANT_POTION_SPLASH": {Number: 2007}}
+	b.data.LevelEvents = map[string]registry.LevelEvent{"PARTICLES_INSTANT_POTION_SPLASH": {Number: 2007}, "SOUND_INSTANT_POTION_SPLASH": {Number: 1054}}
 	b.data.Tags[entityTypes] = map[key.Key][]registry.ID{"minecraft:inverted_healing_and_harm": {zombie.Type}}
 	p.Inventory.Set(p.Held, b.potion("splash_potion", "strong_healing"))
 	b.SetHealth(p.Entity, 5)
@@ -237,8 +246,13 @@ func TestSplashPotions(t *testing.T) {
 	if !z.Dead() && z.Health > 4 {
 		t.Errorf("a zombie has %v left", z.Health)
 	}
-	if m, ok := last[*out.WorldEvent](b.audience.near); !ok || m.Code.Number != 2007 {
+	if m, ok := last[*out.WorldEvent](b.audience.near); !ok || m.Code.Number != 1054 || count[*out.WorldEvent](b.audience.near) != 2 {
 		t.Errorf("shown as %+v", m)
+	}
+	for _, m := range c.got {
+		if m, ok := m.(*out.Hurt); ok && m.Type == b.Damage(thrown).Type {
+			t.Error("the bottle hurts")
+		}
 	}
 }
 

@@ -208,7 +208,9 @@ func New() *registry.Data {
 	addBeings(d)
 	addItems(d)
 	register(d, "sound_event", "entity.player.hurt", "entity.player.hurt_on_fire", "entity.player.hurt_drown", "entity.player.death", "entity.player.levelup",
-		"entity.player.big_fall", "entity.player.small_fall", "entity.generic.extinguish_fire")
+		"entity.player.big_fall", "entity.player.small_fall", "entity.generic.extinguish_fire",
+		"item.crossbow.loading_start", "item.crossbow.loading_middle", "item.crossbow.loading_end", "item.crossbow.hit", "entity.arrow.hit")
+	register(d, "particle_type", "damage_indicator", "sweep_attack")
 	register(d, "worldgen/biome", "plains", "desert")
 	register(d, "painting_variant", "alban", "pool", "match", "pointer", "earth")
 	for _, size := range [][2]int32{{1, 1}, {2, 1}, {2, 2}, {4, 4}, {2, 2}} {

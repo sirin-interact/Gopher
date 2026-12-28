@@ -35,6 +35,7 @@ type using struct {
 	st    item.Stack
 	ticks int32
 	lasts int32
+	wound int // sounds of a crossbow so far
 }
 
 const (
@@ -135,7 +136,7 @@ func (s *Entities) Release(p *Player) bool {
 	case drawsBow:
 		return s.ShootBow(p, u.off, u.ticks)
 	case loadsCrossbow:
-		if u.ticks >= s.loadTime(u.st) {
+		if u.ticks >= s.loadTime(u.st) && !s.loaded(u.st) {
 			s.load(p, u.off, u.st)
 		}
 	case aimsTrident:
@@ -163,6 +164,9 @@ func (s *Entities) tickUsing(p *Player) {
 	}
 	if u.what == holdsSpear {
 		s.charge(p, u.st, u.ticks)
+	}
+	if u.what == loadsCrossbow {
+		s.winds(p, u)
 	}
 	if u.ticks < u.lasts {
 		return
@@ -443,6 +447,34 @@ func (s *Entities) loaded(st item.Stack) bool {
 func (s *Entities) loadTime(st item.Stack) int32 {
 	seconds := s.env.Spells.Change(loot.ChargeTime, "", st, crossbowTime/float32(perSecond), &loot.Context{Rand: s.rand, Tool: st})
 	return max(int32(seconds*perSecond), 0)
+}
+
+const (
+	windStart  = 0.2 // parts of the time that a crossbow takes, after which it can be heard
+	windMiddle = 0.5
+)
+
+// winds lets everybody hear how a crossbow is drawn, and loads it as soon as that is done.
+func (s *Entities) winds(p *Player, u *using) {
+	if s.loaded(u.st) {
+		return
+	}
+	part := float32(u.ticks) / float32(max(s.loadTime(u.st), 1))
+	if part >= 1 {
+		s.load(p, u.off, u.st)
+		return
+	}
+	sound := key.Key("")
+	switch {
+	case part >= windStart && u.wound == 0:
+		sound = "minecraft:item.crossbow.loading_start"
+	case part >= windMiddle && u.wound == 1:
+		sound = "minecraft:item.crossbow.loading_middle"
+	default:
+		return
+	}
+	u.wound++
+	s.play(p.Entity, sound, 0.5, 1, true)
 }
 
 // load puts an arrow into a crossbow.

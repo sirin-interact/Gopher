@@ -207,6 +207,26 @@ type (
 		Cause, Direct int32 // entity ids, -1 = none
 		At            *geom.Vec3
 	}
+	HurtTilt struct { // shakes the view of a player that is hit
+		base
+		ID  int32
+		Yaw float32 // where the hit comes from, relative to the view
+	}
+	Dying struct { // what the screen of a dead player says
+		base
+		ID      int32
+		Message text.Text
+	}
+	Difficulty struct {
+		base
+		Level  uint8
+		Locked bool
+	}
+	ServerInfo struct {
+		base
+		MOTD text.Text
+		Icon []byte // PNG, may be empty
+	}
 	Effect struct {
 		base
 		ID        int32
