@@ -1,0 +1,98 @@
+package blocks
+
+import (
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+)
+
+// Inside tells the blocks an entity is in about it. The entity package calls it after a move.
+func (b *Blocks) Inside(l *tick.Level, e *entity.Entity) {
+	lvl := b.of(l)
+	const skin = 1e-5
+	box := e.Body.Box()
+	from := block.At(geom.Vec3{X: box.Min.X + skin, Y: box.Min.Y + skin, Z: box.Min.Z + skin})
+	to := block.At(geom.Vec3{X: box.Max.X - skin, Y: box.Max.Y - skin, Z: box.Max.Z - skin})
+	for y := from.Y; y <= to.Y; y++ {
+		for z := from.Z; z <= to.Z; z++ {
+			for x := from.X; x <= to.X; x++ {
+				p := pos{X: x, Y: y, Z: z}
+				s := lvl.get(p)
+				if k := lvl.kind(s); k.inside != nil && e.Removed == entity.Alive {
+					k.inside(lvl, p, s, e)
+				}
+			}
+		}
+	}
+}
+
+// Step tells the block below an entity that it walks on it.
+func (b *Blocks) Step(l *tick.Level, at geom.BlockPos, e *entity.Entity) {
+	lvl := b.of(l)
+	s := lvl.get(at)
+	if k := lvl.kind(s); k.stepOn != nil {
+		k.stepOn(lvl, at, s, e)
+	}
+}
+
+// Land tells a block that an entity fell on it from a height.
+func (b *Blocks) Land(l *tick.Level, at geom.BlockPos, e *entity.Entity, fallen float64) {
+	lvl := b.of(l)
+	s := lvl.get(at)
+	if k := lvl.kind(s); k.landed != nil {
+		k.landed(lvl, at, s, e, fallen)
+	}
+}
+
+// Strike tells a block that a projectile hit it.
+func (b *Blocks) Strike(l *tick.Level, at geom.BlockPos, side geom.Face, where geom.Vec3, by *entity.Entity) {
+	lvl := b.of(l)
+	s := lvl.get(at)
+	if k := lvl.kind(s); k.struck != nil {
+		k.struck(lvl, at, s, by, side, where)
+	}
+}
+
+var plateArea = geom.AABB{Min: geom.Vec3{X: 0.0625, Z: 0.0625}, Max: geom.Vec3{X: 0.9375, Y: 0.25, Z: 0.9375}}
+
+// loadOn counts what presses a plate or a string. Not everything is heavy enough for every plate.
+func (l *level) loadOn(p pos, s state, everything bool) int {
+	n := 0
+	var asked []being
+	l.Ents.InBox(block.Placed(plateArea, p), func(e being) bool {
+		if who := l.b.env.Beings.Describe(e); who.Weighs && (everything || who.Living) {
+			asked = append(asked, e)
+		}
+		return true
+	})
+	for _, e := range asked {
+		if l.b.env.Listener.Triggering(e, l.place(p, s)) {
+			n++
+		}
+	}
+	return n
+}
+
+func (l *level) arrowIn(p pos, s state) bool {
+	hit := false
+	for _, b := range l.b.table.Outline(s, p) {
+		l.Ents.InBox(block.Placed(b, p), func(e being) bool {
+			hit = l.isArrow(e)
+			return !hit
+		})
+	}
+	return hit
+}
+
+func (l *level) isArrow(e being) bool { return e != nil && l.b.arrows[e.Type] }
+
+func (l *level) cartsOn(p pos) bool {
+	area := geom.AABB{Min: geom.Vec3{X: 0.2, Z: 0.2}, Max: geom.Vec3{X: 0.8, Y: 0.8, Z: 0.8}}
+	found := false
+	l.Ents.InBox(block.Placed(area, p), func(e being) bool {
+		found = l.b.carts[e.Type]
+		return !found
+	})
+	return found
+}

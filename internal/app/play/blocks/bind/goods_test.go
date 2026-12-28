@@ -1,0 +1,269 @@
+package bind
+
+import (
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/play/blocks"
+	"github.com/sirin-interact/gopher/internal/app/play/container"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/block/blocktest"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
+	"github.com/sirin-interact/gopher/internal/domain/item/itemtest"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// stocked gives the items of the test version the components of real ones.
+func stocked(t *testing.T) *Goods {
+	t.Helper()
+	d, x := blocktest.New(), itemtest.Data(itemtest.Spec{Name: "pick", Durability: 100})
+	kinds := x.Reg["minecraft:data_component_type"]
+	kinds.ByKey["minecraft:tool"] = registry.ID(len(kinds.Keys))
+	kinds.Keys = append(kinds.Keys, "minecraft:tool")
+	for name, r := range x.Reg {
+		if d.Reg[name] == nil {
+			d.Reg[name] = r
+		}
+	}
+	plain, pick := x.Items[0].Components, x.Items[1].Components
+	for i := range d.Items {
+		d.Items[i].Components = plain
+	}
+	d.Items[d.ID("minecraft:item", "minecraft:diamond_pickaxe")].Components = pick
+	d.Enums["DyeColor"] = x.Enums["DyeColor"]
+	itemtest.Registry(d, "enchantment", []string{"unbreaking"}, nbt.NewCompound())
+	table, err := block.New(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	types, err := entity.NewTypes(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := NewGoods(table, types, quietLog{t}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+func TestToolsAreReadInBothForms(t *testing.T) {
+	g := stocked(t)
+	d := g.table.Data
+	ore, dirt := d.ID("minecraft:block", "minecraft:gold_ore"), d.ID("minecraft:block", "minecraft:dirt")
+	saved := nbt.NewCompound().Put("rules", nbt.NewList(nbt.CompoundKind,
+		nbt.NewCompound().Put("blocks", "minecraft:gold_ore").Put("speed", float32(8)).PutBool("correct_for_drops", true),
+		nbt.NewCompound().Put("blocks", "#minecraft:dirt").PutBool("correct_for_drops", false),
+	)).Put("damage_per_block", int32(2)).PutBool("can_destroy_blocks_in_creative", false)
+	sent := []byte{2, 2, byte(ore), 1, 0x41, 0, 0, 0, 1, 1, 0}
+	if ore > 127 {
+		sent = []byte{2, 2, byte(ore)&127 | 128, byte(ore >> 7), 1, 0x41, 0, 0, 0, 1, 1, 0}
+	}
+	tag := "minecraft:dirt"
+	sent = append(append(sent, byte(len(tag))), tag...)
+	sent = append(sent, 0, 1, 0, 0x3F, 0x80, 0, 0, 2, 0)
+	for name, form := range map[string]any{"saved": saved, "sent": item.Opaque(sent)} {
+		tool, err := g.readTool(form)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if len(tool.Rules) != 2 || tool.Rules[0].Speed != 8 || tool.Rules[0].Drops != 1 || tool.Rules[1].Drops != -1 || tool.Speed != 1 || tool.Wear != 2 || !tool.Gentle {
+			t.Errorf("%s: %+v", name, tool)
+		}
+		if s := d.Blocks[ore].Default; !g.table.In(s, tool.Rules[0].Blocks) || g.table.In(s, tool.Rules[1].Blocks) || !g.table.In(d.Blocks[dirt].Default, tool.Rules[1].Blocks) {
+			t.Errorf("%s: the rules hold for other blocks", name)
+		}
+	}
+	for n := range sent {
+		if _, err := g.sentTool(sent[:n]); err == nil {
+			t.Errorf("a tool cut after %d bytes is read", n)
+		}
+	}
+}
+
+func FuzzTool(f *testing.F) {
+	f.Add([]byte{1, 0, 1, 'a', 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1})
+	f.Add([]byte{0xFF, 0xFF, 0xFF, 0xFF, 7, 0xFF, 0xFF, 0xFF, 0xFF, 7})
+	d := blocktest.New()
+	table, err := block.New(d)
+	if err != nil {
+		f.Fatal(err)
+	}
+	g := &Goods{Items: &item.Catalog{Data: d}, table: table}
+	f.Fuzz(func(_ *testing.T, b []byte) { _, _ = g.sentTool(b) })
+}
+
+func TestToolsWearOut(t *testing.T) {
+	g := stocked(t)
+	pick := item.Stack{Item: g.table.Data.ID("minecraft:item", "minecraft:diamond_pickaxe"), Count: 1}
+	uses := 0
+	for ; !pick.Empty() && uses < 1000; uses++ {
+		pick = g.Wear(pick, 1)
+	}
+	if uses != 100 {
+		t.Errorf("the pickaxe broke after %d uses, want 100", uses)
+	}
+	dirt := item.Stack{Item: g.table.Data.ID("minecraft:item", "minecraft:dirt"), Count: 5}
+	if g.Wear(dirt, 3) != dirt {
+		t.Error("dirt wears out")
+	}
+}
+
+func TestContentTravelsWithTheItem(t *testing.T) {
+	g := stocked(t)
+	dirt := g.table.Data.ID("minecraft:item", "minecraft:dirt")
+	v := g.Inventory(27)
+	v.Set(4, item.Stack{Item: dirt, Count: 7})
+	box := g.Items.With(item.Stack{Item: dirt, Count: 1}, g.Items.Types.Container, g.contentOf(v))
+	data := g.Imprint(box)
+	items, ok := data.List("Items")
+	if !ok {
+		t.Fatalf("the block gets %v", data)
+	}
+	again := g.Inventory(27)
+	if again.Read(items); again.Get(4) != (item.Stack{Item: dirt, Count: 7}) {
+		t.Errorf("slot 4 holds %v", again.Get(4))
+	}
+	if g.Imprint(item.Stack{Item: dirt, Count: 1}) != nil {
+		t.Error("a plain item leaves a mark")
+	}
+}
+
+// The whole chain runs on real versions: items, tools, loot, recipes, entities and blocks.
+func TestRealVersions(t *testing.T) {
+	eachShop(t, func(t *testing.T, g *shop) {
+		d, me, goods, table, screen := g.d, g.me, g.goods, g.goods.table, g.screen
+		ticks := func(tool, text string) int {
+			g.hold(tool)
+			return int(1/g.blocks.Speed(me, g.state(text)) + 0.99)
+		}
+		// Known times to dig, in ticks.
+		for _, c := range []struct {
+			tool, text string
+			want       int
+		}{
+			{"", "stone", 150}, {"wooden_pickaxe", "stone", 23}, {"stone_pickaxe", "stone", 12}, {"iron_pickaxe", "stone", 8}, {"diamond_pickaxe", "stone", 6},
+			{"golden_pickaxe", "stone", 4}, {"iron_pickaxe", "obsidian", 834}, {"diamond_pickaxe", "obsidian", 188}, {"iron_shovel", "dirt", 3},
+			{"iron_axe", "oak_log", 10}, {"shears", "cobweb", 8}, {"iron_sword", "cobweb", 8}, {"stone_pickaxe", "diamond_ore", 75},
+		} {
+			if got := ticks(c.tool, c.text); got != c.want {
+				t.Errorf("%q digs %s in %d ticks, want %d", c.tool, c.text, got, c.want)
+			}
+		}
+
+		for _, c := range []struct {
+			tool, text, want string
+			n                int32
+		}{
+			{"iron_pickaxe", "stone", "cobblestone", 1}, {"", "stone", "", 0}, {"iron_pickaxe", "diamond_ore", "diamond", 1},
+			{"stone_pickaxe", "diamond_ore", "", 0}, {"", "oak_door[half=lower]", "oak_door", 1}, {"", "snow[layers=3]", "", 0},
+			{"wooden_shovel", "snow[layers=3]", "snowball", 3}, {"", "oak_slab[type=double]", "oak_slab", 2},
+		} {
+			g.clean()
+			g.hold(c.tool)
+			g.blocks.Set(g.level, at, g.state(c.text), false)
+			g.dig(at)
+			got := g.lying()
+			if c.n == 0 && len(got) != 0 || c.n > 0 && (len(got) != 1 || got[c.want] != c.n) {
+				t.Errorf("%q gets %v from %s, want %d %s", c.tool, got, c.text, c.n, c.want)
+			}
+		}
+
+		// Whatever breaks, its loot table works.
+		for s := range registry.State(len(d.States)) {
+			goods.Drops(g.level, nil, &blocks.Broken{Pos: at, State: s, By: me.Body()})
+		}
+		if len(goods.complains) != 0 {
+			t.Errorf("loot tables that do not work: %v", goods.complains)
+		}
+
+		// Windows show what the blocks hold.
+		me.SetHeld(false, item.Stack{})
+		for text, slots := range map[string]int{
+			"chest": 27, "barrel": 27, "shulker_box": 27, "hopper": 5, "dispenser": 9, "furnace": 3, "brewing_stand": 5, "crafting_table": 10, "anvil": 3, "enchanting_table": 2,
+		} {
+			g.blocks.Set(g.level, at, g.state(text), true)
+			g.blocks.UseOn(me, &in.UseOn{Pos: at, Face: geom.Up, Cursor: [3]float32{0.5, 1, 0.5}})
+			if w := screen.Window(); len(w.Slots) != slots+36 {
+				t.Errorf("the window of %s has %d slots, want %d", text, len(w.Slots), slots+36)
+			}
+			g.blocks.Set(g.level, at, block.Air, true)
+			if screen.Sync(); screen.Window().Kind != "" {
+				t.Errorf("the window of %s stays open", text)
+			}
+		}
+		g.put(at, "barrel")
+		g.blocks.UseOn(me, &in.UseOn{Pos: at, Face: geom.Up, Cursor: [3]float32{0.5, 1, 0.5}})
+		if s, _ := g.world.Get(at); !table.Is(s, block.Open) {
+			t.Error("the barrel is shut while somebody looks into it")
+		}
+		screen.Close(container.ByPlugin)
+		if s, _ := g.world.Get(at); table.Is(s, block.Open) {
+			t.Error("the barrel stays open")
+		}
+
+		// A shulker box takes its content along.
+		g.blocks.Set(g.level, at, g.state("shulker_box"), true)
+		g.fill(at, 3, "apple", 9)
+		g.hold("iron_pickaxe")
+		g.clean()
+		if !g.blocks.BreakAt(g.level, at, true, nil) {
+			t.Fatal("the box does not break")
+		}
+		var box item.Stack
+		n := 0
+		for e := range g.items() {
+			box = g.hands.Beings.Stack(e)
+			n++
+		}
+		if n != 1 {
+			t.Fatalf("%d stacks lie around", n)
+		}
+		me.SetHeld(false, box)
+		g.blocks.UseOn(me, &in.UseOn{Pos: geom.BlockPos{X: 1, Z: 2}, Face: geom.Up, Cursor: [3]float32{0.5, 1, 0.5}})
+		if g.name(at) != "minecraft:shulker_box" || g.held(at, 3) != 9 {
+			t.Errorf("%s holds %d apples again", g.name(at), g.held(at, 3))
+		}
+
+		// Two hoppers feed a furnace, a third one empties it.
+		f := geom.BlockPos{X: -4, Y: 3, Z: 4}
+		g.put(f, "furnace[facing=north]")
+		g.put(block.Next(f, geom.Up), "hopper[facing=down]")
+		g.put(block.Next(f, geom.East), "hopper[facing=west]")
+		g.put(block.Next(f, geom.Down), "hopper[facing=down]")
+		g.put(block.Far(f, geom.Down, 2), "chest")
+		g.fill(block.Next(f, geom.Up), 0, "iron_ore", 3)
+		g.fill(block.Next(f, geom.East), 0, "coal", 1)
+		for range 700 {
+			g.tick()
+		}
+		if got := g.held(block.Far(f, geom.Down, 2), 0); got != 3 {
+			t.Errorf("%d bars arrived, want 3", got)
+		}
+	})
+}
+
+// guest is a player who only looks at windows.
+type guest struct{ *hall }
+
+func (*guest) Drop(item.Stack)      {}
+func (*guest) Held() int            { return 0 }
+func (*guest) Creative() bool       { return false }
+func (*guest) Spectator() bool      { return false }
+func (*guest) Levels() int32        { return 0 }
+func (*guest) AddLevels(int32)      {}
+func (*guest) Reward(int32)         {}
+func (*guest) Rand() enchant.Rand   { return enchant.NewSeeded(1) }
+func (*guest) EnchantSeed() int32   { return 1 }
+func (*guest) SetEnchantSeed(int32) {}
+
+func (g *game) screens(screen *container.Screen) {
+	g.hands.Windows = &Screens{
+		Blocks: g.blocks, Ents: g.ents, Log: quietLog{g.t}, Of: func(*entities.Player) *container.Screen { return screen }, Rest: g.windows,
+	}
+}

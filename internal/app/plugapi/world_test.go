@@ -1,0 +1,429 @@
+package plugapi
+
+import (
+	"encoding/binary"
+	"errors"
+	"math"
+	"slices"
+	"sync/atomic"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/cmds"
+	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+func TestBlocks(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core := r.api.Core()
+		stone, p := r.state("minecraft:stone"), geom.BlockPos{X: 3, Y: 5, Z: 3}
+		if s, err := core.BlockGet(0, geom.BlockPos{X: 3, Y: -1, Z: 3}); s != stone || err != nil {
+			t.Errorf("ground: %d, %v", s, err)
+		}
+		for _, y := range []int32{-1000, 1000} {
+			if s, err := core.BlockGet(0, geom.BlockPos{X: 3, Y: y, Z: 3}); s != 0 || err != nil {
+				t.Errorf("outside of the world: %d, %v", s, err)
+			}
+			if _, err := core.BlockSet(0, geom.BlockPos{X: 3, Y: y, Z: 3}, stone, true); err != nil {
+				t.Errorf("a change outside of the world: %v", err)
+			}
+		}
+		if _, err := core.BlockSet(0, p, stone, true); err != nil {
+			t.Error(err)
+		}
+		if s, _ := core.BlockGet(0, p); s != stone {
+			t.Errorf("the block is %d", s)
+		}
+		_, err := core.BlockSet(0, p, registry.State(len(r.data.States)), true)
+		r.wantErr("an unknown state", err, ErrArgument)
+		_, err = core.BlockSet(5, p, stone, true)
+		r.wantErr("an unknown world", err, ErrGone)
+		_, err = core.BlockGet(0, geom.BlockPos{X: math.MaxInt32})
+		r.wantErr("a chunk far away", err, ErrArgument)
+
+		if n, err := core.BlockSetMany(0, []BlockSet{{X: 1, Y: 1, Z: 1, S: stone}, {X: 2, Y: 1, Z: 1, S: stone}, {X: 3, Y: 5, Z: 3, S: stone}, {X: 1, Y: 9999, Z: 1, S: stone}}, false); n != 2 || err != nil {
+			t.Errorf("many blocks: %d, %v", n, err)
+		}
+		r.blocks.saved[p] = nbt.NewCompound().Put("id", "minecraft:sign")
+		if v, err := core.BlockView(0, p); err != nil || v.S != stone || v.Data.(*nbt.Compound).Len() != 1 {
+			t.Errorf("view: %+v, %v", v, err)
+		}
+		if err := core.BlockSetEntity(0, p, nbt.NewCompound()); err != nil {
+			t.Error(err)
+		}
+		r.wantErr("data without a block entity", core.BlockSetEntity(0, geom.BlockPos{X: 1, Y: 1, Z: 1}, nbt.NewCompound()), ErrState)
+		if drops, err := core.BlockDrops(0, p, item.Stack{}, nobody); len(drops) != 1 || err != nil {
+			t.Errorf("drops: %v, %v", drops, err)
+		}
+		if ok, err := core.BlockBreakNaturally(0, p, item.Stack{}); !ok || err != nil {
+			t.Errorf("break: %v, %v", ok, err)
+		}
+		if err := core.BlockSetBiome(0, p, 1); err != nil {
+			t.Error(err)
+		}
+		if v, _ := core.BlockView(0, p); v.Biome != 1 {
+			t.Errorf("biome %d", v.Biome)
+		}
+		r.wantErr("an unknown biome", core.BlockSetBiome(0, p, 7), ErrArgument)
+	})
+}
+
+func TestSections(t *testing.T) {
+	r := newRig(t)
+	stone := uint16(r.state("minecraft:stone"))
+	r.do(func() {
+		core := r.api.Core()
+		for y, want := range map[int32]uint16{-1: stone, 0: 0, 90: 0, -90: 0} {
+			if b, err := core.BlockSection(0, 0, y, 0); err != nil || len(b) != 2 || binary.LittleEndian.Uint16(b) != want {
+				t.Errorf("section %d: %d bytes %v, %v", y, len(b), b[:2], err)
+			}
+		}
+		if _, err := core.BlockSet(0, geom.BlockPos{X: 1, Y: 2, Z: 3}, registry.State(stone), false); err != nil {
+			t.Fatal(err)
+		}
+		b, err := core.BlockSection(0, 0, 0, 0)
+		if err != nil || len(b) != 2*world.Volume || binary.LittleEndian.Uint16(b[2*(2<<8|3<<4|1):]) != stone {
+			t.Errorf("a section with one block: %d bytes, %v", len(b), err)
+		}
+	})
+}
+
+// TestSectionCopies plays the cache of the plugin host: it patches its copy only when the counter is exactly one higher.
+func TestSectionCopies(t *testing.T) {
+	r := newRig(t)
+	stone, p := r.state("minecraft:stone"), geom.BlockPos{X: 3, Y: 5, Z: 3}
+	at := sectionKey{0, 0, 0, 0}
+	r.do(func() {
+		core := r.api.Core()
+		before := r.touched[at]
+		if got, _ := core.BlockSet(0, p, stone, true); got != before+1 || r.touched[at] != got {
+			t.Errorf("one change: %d after %d, the counter is %d", got, before, r.touched[at])
+		}
+		before = r.touched[at]
+		if got, _ := core.BlockSet(0, p, stone, true); got == before+1 {
+			t.Error("a copy is patched although nothing was written")
+		}
+		// A handler changes another block of the section and the same one again.
+		depth := 0
+		r.host.On(event.KindBlockPhysics, func(event.Event) {
+			if depth++; depth == 1 {
+				if _, err := core.BlockSet(0, geom.BlockPos{X: 4, Y: 5, Z: 3}, stone, false); err != nil {
+					t.Error(err)
+				}
+				if _, err := core.BlockSet(0, p, stone, false); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+		before = r.touched[at]
+		if got, _ := core.BlockSet(0, p, 0, true); got == before+1 && got == r.touched[at] {
+			t.Error("a copy is patched although a handler changed the section as well")
+		}
+	})
+}
+
+func TestChunks(t *testing.T) {
+	r := newRig(t)
+	r.host.track("load", event.KindChunkLoad)
+	r.host.track("unload", event.KindChunkUnload)
+	far := geom.ChunkPos{X: 30, Z: 2}
+	r.do(func() {
+		core := r.api.Core()
+		if ok, _ := core.WorldLoaded(0, far.X, far.Z); ok {
+			t.Error("the chunk is loaded")
+		}
+		if ok, err := core.WorldChunk(0, far.X, far.Z, true); !ok || err != nil {
+			t.Errorf("load: %v, %v", ok, err)
+		}
+		if list, _ := core.WorldGet(0, "loadedChunks"); !slices.Contains(list.([]int64), int64(2)<<32|30) || slices.Contains(list.([]int64), int64(2)<<32|31) {
+			t.Errorf("loaded chunks %v", list)
+		}
+		if ok, err := core.WorldTickets(0, far.X, far.Z, "Chunky", true); !ok || err != nil {
+			t.Errorf("ticket: %v, %v", ok, err)
+		}
+		if ok, _ := core.WorldTickets(0, far.X, far.Z, "Chunky", true); ok {
+			t.Error("the same ticket twice")
+		}
+		if ok, _ := core.WorldChunk(0, far.X, far.Z, false); ok {
+			t.Error("a chunk with a ticket goes")
+		}
+		if ok, _ := core.WorldTickets(0, far.X, far.Z, "Chunky", false); !ok {
+			t.Error("the ticket stays")
+		}
+		if ok, _ := core.WorldTickets(0, far.X, far.Z, "Chunky", false); ok {
+			t.Error("a ticket that is gone was given back")
+		}
+		if ok, _ := core.WorldChunk(0, far.X, far.Z, false); !ok {
+			t.Error("the chunk stays")
+		}
+		if ok, _ := core.WorldLoaded(0, far.X, far.Z); !ok {
+			t.Error("the chunk went inside of an op")
+		}
+		if !slices.Equal(r.host.log[len(r.host.log)-1:], []string{"load"}) {
+			t.Errorf("log %q", r.host.log)
+		}
+	})
+	r.heard("the unload", func() bool { return slices.Contains(r.host.log, "unload") })
+	r.do(func() {
+		core := r.api.Core()
+		if ok, _ := core.WorldLoaded(0, far.X, far.Z); ok {
+			t.Error("the chunk is still loaded")
+		}
+		if _, err := core.BlockGet(0, geom.BlockPos{X: far.X << 4, Z: far.Z << 4}); err != nil {
+			t.Error(err)
+		}
+		if ok, _ := core.WorldLoaded(0, far.X, far.Z); !ok {
+			t.Error("reading does not load the chunk")
+		}
+		forced := []int64{int64(far.X), int64(40)<<32 | 40}
+		if err := core.WorldSet(0, "forcedChunks", forced); err != nil {
+			t.Error(err)
+		}
+		if got, _ := core.WorldGet(0, "forcedChunks"); len(got.([]int64)) != 2 || !r.held(geom.ChunkPos{X: far.X}) {
+			t.Errorf("forced chunks %v", got)
+		}
+		if err := core.WorldSet(0, "forcedChunks", forced[:1]); err != nil || r.held(geom.ChunkPos{X: 40, Z: 40}) || !r.held(geom.ChunkPos{X: far.X}) {
+			t.Errorf("the wrong chunks are held: %v", err)
+		}
+		if err := core.WorldChunkAsync(0, 20, 20, true, 5); err != nil {
+			t.Error(err)
+		}
+		if err := core.WorldChunkAsync(0, unmade, 0, false, 6); err != nil {
+			t.Error(err)
+		}
+		for token, at := range map[int64][3]int32{7: {8, 0, 0}, 8: {0, math.MaxInt32, 0}, 9: {0, math.MinInt32, math.MinInt32}} {
+			if err := core.WorldChunkAsync(at[0], at[1], at[2], true, token); err != nil {
+				t.Error(err)
+			}
+		}
+		_, err := core.WorldChunk(0, math.MinInt32, 0, true)
+		r.wantErr("a chunk far away", err, ErrArgument)
+		_, err = core.WorldTickets(0, math.MaxInt32, 0, "Chunky", true)
+		r.wantErr("a ticket far away", err, ErrArgument)
+		if len(r.host.done) != 0 {
+			t.Error("an asynchronous load answers inside of the op")
+		}
+	})
+	r.heard("the chunks", func() bool { return len(r.host.done) == 5 })
+	r.do(func() {
+		if !r.host.done[5] || r.host.done[6] || r.host.done[7] || r.host.done[8] || r.host.done[9] {
+			t.Errorf("outcomes %v", r.host.done)
+		}
+		core := r.api.Core()
+		for field, want := range map[string]int8{"generated:0,0": 1, "generated:40,3": 1, "generated:60,3": 0, "generated:2147483647,0": 0} {
+			if v, err := core.WorldGet(0, field); v != want || err != nil {
+				t.Errorf("%s: %v, %v", field, v, err)
+			}
+		}
+		if ok, _ := core.WorldLoaded(0, 40, 3); ok {
+			t.Error("asking for a chunk loads it")
+		}
+		values := nbt.NewCompound().Put("a:b", int8(1))
+		if err := core.WorldSetChunkData(0, 0, 0, values); err != nil {
+			t.Error(err)
+		}
+		if v, err := core.WorldChunkData(0, 0, 0); err != nil || v != any(values) {
+			t.Errorf("chunk data %v, %v", v, err)
+		}
+	})
+}
+
+func TestWorldFields(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core := r.api.Core()
+		for field, v := range map[string]any{
+			"difficulty": int32(2), "hardcore": int8(1), "pvp": int8(1), "autoSave": int8(1), "rain": int8(1), "thunder": int8(1), "rainTicks": int32(100),
+			"thunderTicks": int32(200), "clearTicks": int32(300), "viewDistance": int32(5), "simulationDistance": int32(4),
+			"spawn": nbt.NewCompound().Put("pos", []int32{1, 2, 3}).Put("yaw", float32(4)).Put("pitch", float32(5)), "data": nbt.NewCompound().Put("a", "b"),
+		} {
+			if err := core.WorldSet(0, field, v); err != nil {
+				t.Errorf("set %s: %v", field, err)
+			}
+			if got, err := core.WorldGet(0, field); err != nil || nbt.Format(got) != nbt.Format(v) {
+				t.Errorf("%s: %v, %v, want %v", field, got, err, v)
+			}
+		}
+		for field, v := range map[string]any{"gameTime": int64(77), "folder": "world"} {
+			if got, err := core.WorldGet(0, field); err != nil || got != v {
+				t.Errorf("%s: %v, %v", field, got, err)
+			}
+			r.wantErr("set "+field, core.WorldSet(0, field, v), ErrUnsupported)
+		}
+		r.wantErr("a difficulty of 9", core.WorldSet(0, "difficulty", int32(9)), ErrArgument)
+		r.wantErr("a spawn without a place", core.WorldSet(0, "spawn", nbt.NewCompound()), ErrArgument)
+		_, err := core.WorldGet(0, "nonsense")
+		r.wantErr("an unknown field", err, ErrUnsupported)
+		if v, _ := core.WorldGet(1, "data"); v.(*nbt.Compound).Len() != 0 {
+			t.Error("two worlds share their data")
+		}
+		if err := core.WorldSet(1, "data", nbt.NewCompound().Put("c", "d")); err != nil {
+			t.Error(err)
+		}
+		if v, _ := core.WorldGet(0, "data"); !v.(*nbt.Compound).Has("a") {
+			t.Error("the data of the other world is gone")
+		}
+		if at, err := core.WorldSpawnPoint(0); err != nil || at != (Loc{X: 1, Y: 2, Z: 3, Yaw: 4, Pitch: 5}) {
+			t.Errorf("spawn %+v, %v", at, err)
+		}
+		if err := core.WorldWeather(0, -500, 600); err != nil {
+			t.Error(err)
+		}
+		if r.ether.weather != (Weather{Thundering: true, RainFor: 500, ThunderFor: 600}) {
+			t.Errorf("weather %+v", r.ether.weather)
+		}
+	})
+}
+
+func TestWorldRest(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		worlds, _ := core.ServerWorlds()
+		want := WorldInfo{Key: "minecraft:overworld", Name: "world", UUID: [16]byte{1}, MinY: -16, MaxY: 48, Seed: 42, Sea: 63}
+		if len(worlds) != 2 || worlds[0] != want || worlds[1].Env != 1 || worlds[1].Name != "world_nether" || worlds[1].W != 1 {
+			t.Errorf("worlds %+v", worlds)
+		}
+		if !slices.Equal(r.host.worlds, worlds) {
+			t.Errorf("the host heard of %+v", r.host.worlds)
+		}
+		if list, _ := core.WorldPlayers(0); !slices.Equal(list, []int32{c.id}) {
+			t.Errorf("players %v", list)
+		}
+		if err := core.WorldSetTime(0, -1, 24000); err != nil {
+			t.Error(err)
+		}
+		if v, _ := core.WorldTime(0); v != 24000 {
+			t.Errorf("time %d", v)
+		}
+		r.wantErr("an unknown clock", core.WorldSetTime(0, 5, 1), ErrArgument)
+		if ok, err := core.WorldSetRule(0, "minecraft:pvp", "true"); !ok || err != nil {
+			t.Errorf("rule: %v, %v", ok, err)
+		}
+		if v, _ := core.WorldRule(0, "minecraft:pvp"); v != "true" {
+			t.Errorf("rule %q", v)
+		}
+		if ok, _ := core.WorldSetRule(0, "minecraft:respawn_radius", "101"); ok {
+			t.Error("a radius beyond the limit")
+		}
+		_, err := core.WorldRule(0, "minecraft:nonsense")
+		r.wantErr("an unknown rule", err, ErrArgument)
+		border := Border{X: 1, Z: 2, Size: 50, Target: 60, Millis: 1000, Damage: 0.2, Buffer: 5, Warn: 6, WarnTime: 15}
+		if err := core.WorldSetBorder(0, border); err != nil {
+			t.Error(err)
+		}
+		if got, _ := core.WorldBorder(0); got != border {
+			t.Errorf("border %+v", got)
+		}
+		r.wantErr("a border without a size", core.WorldSetBorder(0, Border{Size: math.NaN()}), ErrArgument)
+		if y, err := core.WorldHighest(0, 3, 3, 0); y != -1 || err != nil {
+			t.Errorf("highest block %d, %v", y, err)
+		}
+		_, err = core.WorldHighest(0, 3, 3, 9)
+		r.wantErr("an unknown map", err, ErrArgument)
+		if err := core.WorldSave(0, true); err != nil || r.ether.saves != 1 {
+			t.Errorf("saves %d, %v", r.ether.saves, err)
+		}
+		if ok, err := core.WorldExplode(r.here(3, 3, 3), 4, true, true, c.id); !ok || err != nil {
+			t.Errorf("explosion: %v, %v", ok, err)
+		}
+		_, err = core.WorldCreate("new", 0, 1, "flat")
+		r.wantErr("a new world", err, ErrUnsupported)
+	})
+	if !slices.Equal(r.ether.Rules()[:1], []cmds.Rule{{Name: "minecraft:pvp", Switch: true, Max: 1}}) {
+		t.Error("rules")
+	}
+}
+
+func TestRayTrace(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core := r.api.Core()
+		down := geom.Vec3{Y: -2}
+		hit, err := core.WorldRayTrace(r.here(3.5, 5, 3.5), down, 10, 0, false, true)
+		if err != nil || hit == nil || hit.P != (geom.BlockPos{X: 3, Y: -1, Z: 3}) || hit.Face != uint8(geom.Up) || hit.At != (geom.Vec3{X: 3.5, Z: 3.5}) || hit.ID != nobody {
+			t.Errorf("hit %+v, %v", hit, err)
+		}
+		cow := r.spawnCow(r.here(3.5, 0, 3.5))
+		if hit, _ = core.WorldRayTrace(r.here(3.5, 5, 3.5), down, 10, 0, false, true); hit == nil || hit.ID != cow {
+			t.Errorf("hit %+v instead of the cow", hit)
+		}
+		if hit, _ = core.WorldRayTrace(r.here(3.5, 5, 3.5), down, 1, 0, false, true); hit != nil {
+			t.Errorf("hit %+v beyond the end", hit)
+		}
+		_, err = core.WorldRayTrace(r.here(3.5, 5, 3.5), geom.Vec3{}, 1, 0, false, true)
+		r.wantErr("no direction", err, ErrArgument)
+	})
+}
+
+// TestPluginThreads asks from outside of the tick goroutine, like the pump of the bridge does.
+func TestPluginThreads(t *testing.T) {
+	r := newRig(t)
+	r.disk.List = map[[16]byte]string{idFor("Alex"): "Alex"}
+	if err := r.disk.Save(r.Context(), idFor("Alex"), nbt.NewCompound().Put("Score", int32(3))); err != nil {
+		t.Fatal(err)
+	}
+	// call runs an op the way the bridge does: at the next safe point, and elsewhere when the op says so.
+	var elsewhere atomic.Int32
+	call := func(op func(Core) error) error {
+		answer := make(chan error, 1)
+		r.engine.Reenter(func() { answer <- op(r.api.Async()) })
+		err := <-answer
+		var retry *Retry
+		if errors.As(err, &retry) {
+			elsewhere.Add(1)
+			return op(retry.With)
+		}
+		return err
+	}
+	far := geom.BlockPos{X: 25 << 4, Y: -1}
+	stone := r.state("minecraft:stone")
+	for _, x := range []struct {
+		name string
+		op   func(Core) error
+		far  bool
+	}{
+		{"a loaded block", func(c Core) error { s, err := c.BlockGet(0, geom.BlockPos{Y: -1}); return same(err, s, stone) }, false},
+		{"a far block", func(c Core) error { s, err := c.BlockGet(0, far); return same(err, s, stone) }, true},
+		{"a far view", func(c Core) error { v, err := c.BlockView(0, far); return same(err, v.S, stone) }, true},
+		{"a far section", func(c Core) error { b, err := c.BlockSection(0, 25, -1, 0); return same(err, len(b), 2) }, true},
+		{"a far height", func(c Core) error { y, err := c.WorldHighest(0, far.X, 0, 0); return same(err, y, -1) }, true},
+		{"a chunk that exists", func(c Core) error { v, err := c.WorldGet(0, "generated:25,0"); return same(err, v, any(int8(1))) }, true},
+		{"a chunk that does not", func(c Core) error { v, err := c.WorldGet(0, "generated:75,0"); return same(err, v, any(int8(0))) }, true},
+		{"a player who is away", func(c Core) error {
+			v, err := c.ServerOffline(idFor("Alex"))
+			return same(err, v != nil, true)
+		}, true},
+		{"somebody unknown", func(c Core) error { v, err := c.ServerOffline(idFor("Nobody")); return same(err, v, nil) }, true},
+		{"everybody", func(c Core) error { l, err := c.ServerKnown(); return same(err, len(l), 1) }, true},
+		{"a world", func(c Core) error { l, err := c.ServerWorlds(); return same(err, len(l), 2) }, false},
+	} {
+		before := elsewhere.Load()
+		if err := call(x.op); err != nil {
+			t.Errorf("%s: %v", x.name, err)
+		}
+		if away := elsewhere.Load() != before; away != x.far {
+			t.Errorf("%s: asked elsewhere: %v", x.name, away)
+		}
+	}
+	r.do(func() {
+		if ok, _ := r.api.Core().WorldLoaded(0, 25, 0); ok {
+			t.Error("a plugin thread brings a chunk into the world")
+		}
+		_, err := r.api.Async().BlockInventory(0, far, false)
+		r.wantErr("a chest in a chunk that is not loaded", err, ErrUnloaded)
+	})
+}
+
+func same[T comparable](err error, got, want T) error {
+	if err == nil && got != want {
+		return errors.New("a wrong answer")
+	}
+	return err
+}

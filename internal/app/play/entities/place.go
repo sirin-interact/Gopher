@@ -91,6 +91,7 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 		s.unseat(r, e)
 		s.setPlace(e, to.Pos, to.Rot)
 		r.ents.Moved(e)
+		s.sit(r, e)
 		return e
 	}
 	s.exit(e, entity.ChangedWorld)

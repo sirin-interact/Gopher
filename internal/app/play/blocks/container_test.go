@@ -1,0 +1,521 @@
+package blocks
+
+import (
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+func (s *scene) item(name string, count int32) item.Stack {
+	return item.Stack{Item: s.data.ID("minecraft:item", key.MC(name)), Count: count}
+}
+
+func (s *scene) stock(p pos, slot int, name string, count int32) {
+	s.t.Helper()
+	d := s.l.storageAt(p)
+	if d == nil {
+		s.t.Fatalf("%s at %v holds nothing", s.text(p), p)
+	}
+	d.Inventory.Set(slot, s.item(name, count))
+}
+
+func (s *scene) count(p pos) (n int32) {
+	if d := s.l.storageAt(p); d != nil {
+		for i := range d.Inventory.Len() {
+			n += d.Inventory.Get(i).Count
+		}
+	}
+	return n
+}
+
+func TestDoubleChest(t *testing.T) {
+	s := newScene(t).floor()
+	p := s.player()
+	p.stand(0.5, 1, 0.5, south, 40)
+	p.hold("chest", 5)
+	p.click(p3(2, 0, 3), geom.Up)
+	p.click(p3(3, 0, 3), geom.Up)
+	s.expect(p3(2, 1, 3), "chest[facing=north,type=left]")
+	s.expect(p3(3, 1, 3), "chest[facing=north,type=right]")
+	p.hands[0] = item.Stack{}
+	p.click(p3(3, 1, 3), geom.North)
+	if len(p.windows) != 1 || p.windows[0].Entities[0].Pos != p3(3, 1, 3) || p.windows[0].Entities[1].Pos != p3(2, 1, 3) {
+		t.Fatalf("windows %+v", p.windows)
+	}
+	s.b.Opened(s.l.Level, p3(3, 1, 3))
+	s.run(1)
+	if n := len(s.news.events); n != 2 || s.news.events[0].B != 1 {
+		t.Errorf("events %+v", s.news.events)
+	}
+	s.b.Closed(s.l.Level, p3(3, 1, 3))
+	s.stock(p3(3, 1, 3), 5, "stone", 64)
+	s.put(p3(2, 2, 3), "stone")
+	p.click(p3(3, 1, 3), geom.North)
+	if len(p.windows) != 1 {
+		t.Error("a chest below a block opens")
+	}
+	s.b.breakBy(p, p3(3, 1, 3))
+	s.expect(p3(2, 1, 3), "chest[type=single]")
+	if s.crowd.dropped["stone"] != 64 {
+		t.Errorf("dropped %v", s.crowd.dropped)
+	}
+}
+
+func TestComparatorMeasuresContent(t *testing.T) {
+	s := newScene(t).floor()
+	at := p3(0, 1, 0)
+	s.put(at, "chest[facing=north]")
+	s.put(p3(1, 1, 0), "comparator[facing=west]")
+	s.put(p3(2, 1, 0), "redstone_wire")
+	for _, c := range []struct {
+		slots int
+		count int32
+		want  string
+	}{{0, 0, "0"}, {1, 1, "1"}, {1, 64, "1"}, {2, 64, "2"}, {14, 64, "8"}, {27, 64, "15"}} {
+		for i := range 27 {
+			if i < c.slots {
+				s.stock(at, i, "stone", c.count)
+			} else {
+				s.stock(at, i, "stone", 0)
+			}
+		}
+		s.run(2)
+		s.expect(p3(2, 1, 0), "redstone_wire[power="+c.want+"]")
+	}
+}
+
+func TestHopperLine(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(0, 3, 0), "chest")
+	s.put(p3(0, 2, 0), "hopper[facing=east]")
+	s.put(p3(1, 2, 0), "hopper[facing=east]")
+	s.put(p3(2, 2, 0), "hopper[facing=down]")
+	s.put(p3(2, 1, 0), "chest")
+	s.stock(p3(0, 3, 0), 0, "stone", 20)
+	first := s.until(200, "one item at the end", func() bool { return s.count(p3(2, 1, 0)) == 1 })
+	second := s.until(200, "the next one", func() bool { return s.count(p3(2, 1, 0)) == 2 })
+	if first > 40 || second != 8 {
+		t.Errorf("the first item takes %d ticks, the next one comes after %d", first, second)
+	}
+	s.until(400, "everything at the end", func() bool { return s.count(p3(2, 1, 0)) == 20 })
+	s.run(50)
+	if n := s.count(p3(0, 2, 0)) + s.count(p3(1, 2, 0)) + s.count(p3(2, 2, 0)) + s.count(p3(0, 3, 0)); n != 0 {
+		t.Errorf("%d items are on their way", n)
+	}
+	s.stock(p3(0, 3, 0), 0, "stone", 5)
+	s.put(p3(0, 2, 1), "redstone_block")
+	s.expect(p3(0, 2, 0), "hopper[enabled=false]")
+	s.run(100)
+	if n := s.count(p3(0, 3, 0)); n != 5 {
+		t.Errorf("a hopper with power left %d items, want 5", n)
+	}
+}
+
+func TestHopperCollectsAndFeedsFurnace(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(0, 3, 0), "hopper[facing=down]")
+	s.put(p3(0, 2, 0), "furnace")
+	s.put(p3(0, 1, 0), "hopper[facing=east]")
+	s.put(p3(1, 1, 0), "barrel")
+	e := s.crowd.Spawn(nil, s.data.ID("minecraft:entity_type", "minecraft:item"), geom.Vec3{X: 0.5, Y: 4, Z: 0.5}, geom.Vec3{}, &lying{s.item("cobblestone", 3)})
+	s.run(10)
+	if e.Removed == 0 {
+		t.Fatal("the item still lies there")
+	}
+	s.expect(p3(0, 2, 0), "furnace[lit=true]")
+	s.until(400, "three bars in the barrel", func() bool { return s.count(p3(1, 1, 0)) == 3 })
+	s.expect(p3(0, 2, 0), "furnace[lit=false]")
+}
+
+func TestHoppersNeitherLoseNorMakeItems(t *testing.T) {
+	r := dice(5)
+	for round := range 30 {
+		s := newScene(t).floor()
+		var places []pos
+		for x := int32(0); x < 4; x++ {
+			for y := int32(1); y < 5; y++ {
+				p := p3(x, y, 0)
+				places = append(places, p)
+				if r.IntN(3) == 0 {
+					s.put(p, "chest")
+				} else {
+					s.put(p, "hopper[facing="+[]string{"down", "east", "west", "north", "south"}[r.IntN(5)]+"]")
+				}
+			}
+		}
+		total := int32(0)
+		for _, p := range places {
+			n := r.Int32N(100)
+			if n > 64 {
+				n = 0
+			}
+			s.stock(p, r.IntN(5), []string{"stone", "dirt"}[r.IntN(2)], n)
+			total += n
+		}
+		s.run(600)
+		now := int32(0)
+		for _, p := range places {
+			now += s.count(p)
+		}
+		if now != total {
+			t.Fatalf("round %d: %d items became %d", round, total, now)
+		}
+	}
+}
+
+func TestDispenser(t *testing.T) {
+	s := newScene(t).floor()
+	at, front := p3(0, 1, 0), p3(1, 1, 0)
+	fire := func(name string, count int32) {
+		t.Helper()
+		s.put(at, "dispenser[facing=east]")
+		s.stock(at, 0, name, count)
+		s.put(p3(-1, 1, 0), "redstone_block")
+		s.run(3)
+		if s.l.storageAt(at).Inventory.Get(0).Count != count {
+			t.Error("the dispenser works at once")
+		}
+		s.run(1)
+		s.put(p3(-1, 1, 0), "air")
+		s.expect(at, "dispenser[triggered=false]")
+	}
+	fire("stone", 2)
+	if s.crowd.dropped["stone"] != 1 || s.count(at) != 1 {
+		t.Errorf("dropped %v, %d left", s.crowd.dropped, s.count(at))
+	}
+	fire("water_bucket", 1)
+	s.expect(front, "water[level=0]")
+	if got := s.l.storageAt(at).Inventory.Get(0); got != s.item("bucket", 1) {
+		t.Errorf("left is %v", got)
+	}
+	fire("bucket", 1)
+	s.expect(front, "air")
+	if got := s.l.storageAt(at).Inventory.Get(0); got != s.item("water_bucket", 1) {
+		t.Errorf("left is %v", got)
+	}
+	fire("flint_and_steel", 1)
+	s.expect(front, "fire")
+	s.put(front, "air")
+	fire("tnt", 1)
+	if len(s.l.bodies) != 1 {
+		t.Error("no TNT")
+	}
+	fire("fire_charge", 4)
+	if s.crowd.shots != 1 || s.count(at) != 3 {
+		t.Errorf("%d shots, %d left", s.crowd.shots, s.count(at))
+	}
+}
+
+func TestDropperFillsChest(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(0, 1, 0), "dropper[facing=east]")
+	s.put(p3(1, 1, 0), "chest")
+	s.stock(p3(0, 1, 0), 3, "stone", 2)
+	for range 3 {
+		s.put(p3(0, 2, 0), "redstone_block")
+		s.run(4)
+		s.put(p3(0, 2, 0), "air")
+		s.run(4)
+	}
+	if s.count(p3(1, 1, 0)) != 2 || len(s.crowd.dropped) != 0 {
+		t.Errorf("%d in the chest, dropped %v", s.count(p3(1, 1, 0)), s.crowd.dropped)
+	}
+}
+
+func TestSavedContainer(t *testing.T) {
+	s := newScene(t).floor()
+	at := p3(0, 1, 0)
+	s.put(at, "hopper")
+	s.stock(at, 2, "dirt", 7)
+	s.l.entity(at).Extra = nbt.NewCompound().Put("CustomName", "Funnel")
+	saved := s.b.Saved(s.l.Level, at)
+	if name, _ := saved.String("CustomName"); name != "Funnel" {
+		t.Errorf("saved as %v", saved)
+	}
+	other := newScene(t).floor()
+	other.raw(at, "hopper")
+	c := other.l.world.Column(at.Chunk())
+	c.PutEntity(entityOf(other, at, saved))
+	other.b.Attach(other.l.Level, c)
+	if got := other.l.storageAt(at).Inventory.Get(2); got != s.item("dirt", 7) {
+		t.Errorf("loaded %v", got)
+	}
+	if name, _ := other.b.Saved(other.l.Level, at).String("CustomName"); name != "Funnel" {
+		t.Error("the name is lost")
+	}
+	other.put(p3(0, 0, 0), "chest")
+	other.run(8)
+	if other.count(p3(0, 0, 0)) == 0 {
+		t.Error("a loaded hopper does not work")
+	}
+	// Loot is laid out when somebody looks.
+	other.raw(p3(5, 1, 5), "chest")
+	c.PutEntity(entityOf(other, p3(5, 1, 5), nbt.NewCompound().Put("LootTable", "minecraft:chests/simple_dungeon").Put("LootTableSeed", int64(4))))
+	other.b.Attach(other.l.Level, c)
+	if table, _ := other.b.Saved(other.l.Level, p3(5, 1, 5)).String("LootTable"); table != "minecraft:chests/simple_dungeon" {
+		t.Error("the loot table is lost")
+	}
+	if other.count(p3(5, 1, 5)) != 1 {
+		t.Error("no loot")
+	}
+	if other.b.Saved(other.l.Level, p3(5, 1, 5)).Has("LootTable") || other.l.entity(p3(5, 1, 5)).Extra.Has("LootTable") {
+		t.Error("the loot comes twice")
+	}
+}
+
+func TestComposter(t *testing.T) {
+	s := newScene(t).floor()
+	p := s.player()
+	at := p3(0, 1, 2)
+	s.put(at, "composter")
+	p.hold("wheat_seeds", 64)
+	p.click(at, geom.Up)
+	s.expect(at, "composter[level=1]")
+	for range 60 {
+		p.click(at, geom.Up)
+	}
+	s.expect(at, "composter[level=7]")
+	s.run(20)
+	s.expect(at, "composter[level=8]")
+	s.put(p3(0, 0, 2), "hopper")
+	s.run(10)
+	s.expect(at, "composter[level=0]")
+	if s.count(p3(0, 0, 2)) != 1 {
+		t.Error("the hopper got no bone meal")
+	}
+	s.put(p3(0, 2, 2), "hopper")
+	s.stock(p3(0, 2, 2), 0, "wheat_seeds", 1)
+	s.run(10)
+	s.expect(at, "composter[level=1]")
+}
+
+func TestTrappedChest(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(0, 1, 0), "trapped_chest")
+	s.put(p3(1, 1, 0), "redstone_wire")
+	s.b.Opened(s.l.Level, p3(0, 1, 0))
+	s.b.Opened(s.l.Level, p3(0, 1, 0))
+	s.expect(p3(1, 1, 0), "redstone_wire[power=2]")
+	s.b.Closed(s.l.Level, p3(0, 1, 0))
+	s.b.Closed(s.l.Level, p3(0, 1, 0))
+	s.expect(p3(1, 1, 0), "redstone_wire[power=0]")
+	s.put(p3(5, 1, 5), "barrel")
+	s.b.Opened(s.l.Level, p3(5, 1, 5))
+	if !s.is(p3(5, 1, 5), block.Open) {
+		t.Error("the barrel is shut")
+	}
+}
+
+// Plugins and commands replace what a block entity knows while others still work with it.
+func TestReplacedContentIsWatchedAndTheOldOneIsGone(t *testing.T) {
+	s := newScene(t).floor()
+	at := p3(0, 1, 0)
+	s.put(at, "chest")
+	s.put(p3(1, 1, 0), "comparator[facing=west]")
+	s.stock(at, 0, "stone", 64)
+	old := s.l.storageAt(at)
+	s.b.SetEntityData(s.l.Level, at, s.b.Saved(s.l.Level, at))
+	if n := old.Inventory.Get(0).Count; n != 0 || s.count(at) != 64 {
+		t.Errorf("%d items in the old chest, %d in the new one", n, s.count(at))
+	}
+	old.Inventory.Set(1, s.item("stone", 1))
+	if s.count(at)+old.Inventory.Get(1).Count != 64 {
+		t.Error("the old chest still takes items")
+	}
+	c := s.l.world.Column(at.Chunk())
+	c.Dirty = false
+	for i := range 27 {
+		s.stock(at, i, "stone", 64)
+	}
+	if !c.Dirty {
+		t.Error("the chunk is not saved again")
+	}
+	s.run(2)
+	if n := s.l.comparatorOutput(p3(1, 1, 0)); n != 15 {
+		t.Errorf("the comparator reads %d", n)
+	}
+}
+
+func TestContentOfLostContainers(t *testing.T) {
+	s := newScene(t).floor()
+	at := p3(0, 1, 0)
+	s.rules["minecraft:block_drops"] = 0
+	s.put(at, "chest")
+	s.stock(at, 0, "stone", 5)
+	d := s.l.storageAt(at)
+	s.b.BreakAt(s.l.Level, at, true, nil)
+	if n := s.crowd.dropped["stone"]; n != 5 || s.crowd.dropped["chest"] != 0 {
+		t.Errorf("dropped %v", s.crowd.dropped)
+	}
+	if n := d.Inventory.Get(0).Count; n != 0 {
+		t.Errorf("%d items are in the broken chest too", n)
+	}
+	// A plugin that sets a block takes care of the content itself.
+	s.put(at, "chest")
+	s.stock(at, 0, "stone", 5)
+	s.b.Set(s.l.Level, at, s.state("dirt"), true)
+	s.put(at, "chest")
+	s.stock(at, 0, "stone", 5)
+	s.b.SetAll(s.l.Level, []Change{{at, s.state("dirt")}}, true)
+	if n := s.crowd.dropped["stone"]; n != 5 {
+		t.Errorf("%d items dropped, want 5", n)
+	}
+	s.put(at, "furnace")
+	s.stock(at, 0, "cobblestone", 2)
+	s.run(25)
+	s.b.BreakAt(s.l.Level, at, true, nil)
+	if s.crowd.points != 2 {
+		t.Errorf("%d points for two bars", s.crowd.points)
+	}
+}
+
+// thief takes the items out of a hopper or removes blocks while it is asked about the transfer.
+type thief struct {
+	Quiet
+	act func(from, to Place)
+}
+
+func (h *thief) Transferring(from, to Place, _ item.Stack, _ bool) bool {
+	h.act(from, to)
+	return true
+}
+
+func TestListenerChangesContainersDuringTransfer(t *testing.T) {
+	h := &thief{}
+	s := newScene(t, func(e *Env) { e.Listener = h }).floor()
+	up, down := p3(0, 2, 0), p3(0, 1, 0)
+	stolen := int32(0)
+	for what, act := range map[string]func(from, to Place){
+		"empties the hopper": func(from, _ Place) {
+			d := s.l.storageAt(from.Pos)
+			stolen += d.Inventory.Get(0).Count
+			d.Inventory.Set(0, item.Stack{})
+		},
+		"breaks the hopper": func(from, _ Place) { s.b.BreakAt(s.l.Level, from.Pos, false, nil) },
+		"breaks the chest":  func(_, to Place) { s.b.BreakAt(s.l.Level, to.Pos, false, nil) },
+	} {
+		h.act = func(Place, Place) {}
+		s.put(up, "air")
+		s.put(down, "air")
+		s.put(down, "chest")
+		s.put(up, "hopper[facing=down]")
+		s.stock(up, 0, "stone", 3)
+		stolen, s.crowd.dropped = 0, nil
+		h.act = act
+		s.run(1)
+		if n := s.count(up) + s.count(down) + stolen + s.crowd.dropped["stone"]; n != 3 {
+			t.Errorf("a plugin %s: 3 items became %d", what, n)
+		}
+	}
+}
+
+func TestIdleHoppersDoNotAllocate(t *testing.T) {
+	s := newScene(t).floor()
+	for x := int32(0); x < 5; x++ {
+		s.put(p3(x, 1, 0), "hopper")
+	}
+	s.put(p3(1, 2, 0), "chest")
+	s.put(p3(2, 2, 0), "chest")
+	s.stock(p3(3, 1, 0), 0, "stone", 1)
+	s.run(1)
+	if n := testing.AllocsPerRun(100, func() { s.b.runBlockEntities(nil) }); n != 0 {
+		t.Errorf("%v allocations", n)
+	}
+}
+
+// swapper changes what dispensers give.
+type swapper struct {
+	Quiet
+	act func(at Place, s *item.Stack)
+}
+
+func (w *swapper) Dispensing(at Place, s *item.Stack, _ *geom.Vec3) bool {
+	w.act(at, s)
+	return true
+}
+
+func TestListenerChangesWhatIsDispensed(t *testing.T) {
+	w := &swapper{}
+	s := newScene(t, func(e *Env) { e.Listener = w }).floor()
+	at := p3(0, 1, 0)
+	content := func(at Place) Inventory { return s.l.storageAt(at.Pos).Inventory }
+	for _, c := range []struct {
+		what          string
+		act           func(at Place, s *item.Stack)
+		stone, others int32 // that lie there or are left
+	}{
+		{"nothing", func(Place, *item.Stack) {}, 3, 0},
+		{"gives something else", func(_ Place, st *item.Stack) { *st = s.item("dirt", 5) }, 2, 1},
+		{"gives nothing", func(_ Place, st *item.Stack) { *st = item.Stack{} }, 3, 0},
+		{"takes everything", func(at Place, _ *item.Stack) { content(at).Set(0, item.Stack{}) }, 0, 0},
+		{"fills up", func(at Place, _ *item.Stack) { content(at).Set(0, s.item("stone", 10)) }, 10, 0},
+		{"breaks it", func(at Place, _ *item.Stack) { s.b.BreakAt(s.l.Level, at.Pos, false, nil) }, 3, 0},
+	} {
+		w.act = func(Place, *item.Stack) {}
+		s.put(at, "dispenser[facing=east]")
+		s.stock(at, 0, "stone", 3)
+		s.crowd.dropped = nil
+		w.act = c.act
+		tickDispenser(s.l, at, s.l.get(at))
+		if n := s.count(at) + s.crowd.dropped["stone"]; n != c.stone || s.crowd.dropped["dirt"] != c.others {
+			t.Errorf("a plugin %s: %d stones and %d dirt, want %d and %d", c.what, n, s.crowd.dropped["dirt"], c.stone, c.others)
+		}
+		s.b.Set(s.l.Level, at, 0, true)
+	}
+}
+
+func TestClientsSeeOnlyWhatTheyDraw(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.Version.Name == "test" {
+			return
+		}
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		at := p3(0, 1, 0)
+		for name, shown := range map[string]bool{
+			"command_block": false, "lectern": false, "chest": false, "jukebox": false, "white_banner": true, "campfire": true, "player_head": true, "spawner": true,
+		} {
+			s.put(at, "air")
+			s.put(at, name)
+			s.b.SetEntityData(s.l.Level, at, nbt.NewCompound().Put("Secret", "word").Put("LootTable", "minecraft:x"))
+			var seen *nbt.Compound
+			if data, ok := s.l.entity(at).Data.(interface{ ClientData() *nbt.Compound }); ok {
+				seen = data.ClientData()
+			}
+			if word, _ := seen.String("Secret"); (word != "") != shown || seen.Len() > 1 {
+				t.Errorf("clients see %v of %s", seen, name)
+			}
+		}
+	})
+}
+
+// Chunks of other generators may lack the block entities of their blocks.
+func TestClickMakesAMissingBlockEntity(t *testing.T) {
+	s := newScene(t).floor()
+	p := s.player()
+	at := p3(0, 1, 2)
+	s.raw(at, "chest")
+	if p.click(at, geom.Up); len(p.windows) != 1 || s.l.storageAt(at) == nil {
+		t.Errorf("%d windows", len(p.windows))
+	}
+}
+
+func TestFullBoxSurvivesCreativeMode(t *testing.T) {
+	s := newScene(t).floor()
+	p := s.player()
+	p.creative = true
+	at := p3(0, 1, 2)
+	for _, n := range []int32{0, 5} {
+		s.put(at, "shulker_box")
+		s.stock(at, 0, "stone", n)
+		s.crowd.dropped = nil
+		s.b.breakBy(p, at)
+		if got := s.crowd.dropped["shulker_box"]; (got == 1) != (n > 0) || len(s.crowd.dropped) > 1 {
+			t.Errorf("a box with %d items leaves %v", n, s.crowd.dropped)
+		}
+	}
+}

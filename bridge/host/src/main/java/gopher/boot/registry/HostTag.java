@@ -54,6 +54,16 @@ final class HostTag<T extends Keyed> implements Tag<T> {
     }
 
     @Override
+    public boolean equals(Object other) {
+        return other instanceof HostTag<?> tag && key.equals(tag.key) && members.equals(tag.members);
+    }
+
+    @Override
+    public int hashCode() {
+        return key.hashCode();
+    }
+
+    @Override
     public String toString() {
         return "#" + key.key().asString();
     }

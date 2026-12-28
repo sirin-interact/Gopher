@@ -1,0 +1,142 @@
+package plugapi
+
+import (
+	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/play/container"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+// Windows returns what tells the plugins about the windows of a player. Hand it to the screen of that player.
+func (a *API) Windows(p *entities.Player) container.Listener { return windows{a, p} }
+
+type windows struct {
+	*API
+	p *entities.Player
+}
+
+// peer returns nil for a player who is not in the game yet or no longer.
+func (w windows) peer() *peer { return w.peers.find(int32(w.p.ID)) }
+
+func (w windows) Opening(v *container.Window, title *text.Text) bool {
+	x := w.peer()
+	if x == nil {
+		return true
+	}
+	outer := x.opening
+	x.opening, x.title = v, *title
+	defer func() { x.opening = outer }()
+	if !w.bus.Wants(event.KindInventoryOpen) {
+		return true
+	}
+	e := event.InventoryOpen{P: x.id, View: x.nextView(), Title: title}
+	w.bus.Fire(&e)
+	if e.Title != nil {
+		*title, x.title = *e.Title, *e.Title
+	}
+	return !e.Cancelled
+}
+
+const dropsAll = 1 // button of a throw
+
+// clickOf names a click in the words of the plugin API. hotbar is -1 when no number key was pressed.
+func clickOf(c inventory.Click) (click Click, hotbar int8) {
+	second := c.Button == 1
+	pick := func(first, other Click) Click {
+		if second {
+			return other
+		}
+		return first
+	}
+	switch c.Mode {
+	case inventory.Pickup:
+		return pick(ClickLeft, ClickRight), -1
+	case inventory.QuickMove:
+		return pick(ClickShiftLeft, ClickShiftRight), -1
+	case inventory.Swap:
+		if c.Button == inventory.Offhand {
+			return ClickSwapOffhand, -1
+		}
+		return ClickNumberKey, int8(c.Button)
+	case inventory.Clone:
+		return ClickMiddle, -1
+	case inventory.Throw:
+		if c.Slot == inventory.Outside {
+			return pick(ClickLeft, ClickRight), -1
+		}
+		if c.Button == dropsAll {
+			return ClickControlDrop, -1
+		}
+		return ClickDrop, -1
+	case inventory.PickupAll:
+		return ClickDoubleClick, -1
+	}
+	return ClickUnknown, -1
+}
+
+func (w windows) Clicking(v *container.Window, c inventory.Click, a inventory.Action) bool {
+	x := w.peer()
+	if x == nil {
+		return true
+	}
+	click, hotbar := clickOf(c)
+	if made, ok := v.Recipe(); ok && c.Slot == 0 && w.bus.Wants(event.KindCraftItem) {
+		e := event.CraftItem{P: x.id, View: v.ID(), Recipe: string(made.Recipe.Name), Result: made.Item, Click: uint8(click)}
+		w.bus.Fire(&e)
+		return !e.Cancelled
+	}
+	if !w.bus.Wants(event.KindInventoryClick) {
+		return true
+	}
+	e := event.InventoryClick{P: x.id, View: v.ID(), Raw: int16(c.Slot), Click: uint8(click), Action: uint8(a), Hotbar: hotbar, Cursor: v.Carried,
+		Result: uint8(ResultDefault)}
+	if c.Slot >= 0 && c.Slot < len(v.Slots) {
+		e.Current = v.Slots[c.Slot].Get()
+	}
+	w.bus.Fire(&e)
+	return !e.Cancelled && e.Result != uint8(ResultDeny)
+}
+
+func (w windows) Dragging(v *container.Window, d *inventory.Spread) bool {
+	x := w.peer()
+	if x == nil || !w.bus.Wants(event.KindInventoryDrag) {
+		return true
+	}
+	kind := DragEven
+	if d.One {
+		kind = DragSingle
+	}
+	e := event.InventoryDrag{P: x.id, View: v.ID(), Kind_: uint8(kind), Slots: make([]int16, len(d.Slots)), Items: d.Items, Old: v.Carried, Cursor: d.Left}
+	for i, slot := range d.Slots {
+		e.Slots[i] = int16(slot)
+	}
+	w.bus.Fire(&e)
+	d.Left = e.Cursor
+	return !e.Cancelled
+}
+
+func (w windows) Preparing(v *container.Window, result *item.Stack, cost *int32) {
+	x := w.peer()
+	if x == nil || !w.bus.Wants(event.KindPrepareAnvil) {
+		return
+	}
+	e := event.PrepareAnvil{P: x.id, View: v.ID(), Result: *result, Cost: *cost}
+	w.bus.Fire(&e)
+	*result, *cost = e.Result, e.Cost
+}
+
+func (w windows) Closed(v *container.Window, why container.Reason) {
+	x := w.peer()
+	if x == nil {
+		return
+	}
+	if w.bus.Wants(event.KindInventoryClose) {
+		w.bus.Fire(&event.InventoryClose{P: x.id, View: v.ID(), Reason: string(why)})
+	}
+	if v.Kind != "" {
+		x.lastView = v.ID()
+		w.forgetWindow(v)
+	}
+}

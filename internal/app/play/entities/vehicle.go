@@ -99,10 +99,19 @@ func (s *Entities) takeAlong(l *tick.Level, id entity.ID) {
 
 // Mount lets a being ride on something. It returns false when there is no room, or somebody objects.
 func (s *Entities) Mount(rider, vehicle *entity.Entity) bool {
-	if !s.hasSeat(rider, vehicle) || !s.env.Listener.Boarding(rider, vehicle) || !s.hasSeat(rider, vehicle) {
+	return s.climbOn(rider, vehicle, s.hasSeat)
+}
+
+// Ride is Mount however many ride already.
+func (s *Entities) Ride(rider, vehicle *entity.Entity) bool {
+	return s.climbOn(rider, vehicle, s.rideable)
+}
+
+func (s *Entities) climbOn(rider, vehicle *entity.Entity, may func(rider, vehicle *entity.Entity) bool) bool {
+	if !may(rider, vehicle) || !s.env.Listener.Boarding(rider, vehicle) || !may(rider, vehicle) {
 		return false
 	}
-	if rider.Vehicle != 0 && (!s.Dismount(rider) || !s.hasSeat(rider, vehicle)) {
+	if rider.Vehicle != 0 && (!s.Dismount(rider) || !may(rider, vehicle)) {
 		return false
 	}
 	s.mount(rider, vehicle)
@@ -110,8 +119,32 @@ func (s *Entities) Mount(rider, vehicle *entity.Entity) bool {
 	return true
 }
 
+// Seat is Ride without asking anybody.
+func (s *Entities) Seat(rider, vehicle *entity.Entity) bool {
+	if !s.rideable(rider, vehicle) {
+		return false
+	}
+	r := s.roomOf(vehicle)
+	s.unseat(r, rider)
+	s.mount(rider, vehicle)
+	s.sit(r, vehicle)
+	return true
+}
+
+// Unseat takes a being off what it rides without asking anybody. It stays where it is.
+func (s *Entities) Unseat(rider *entity.Entity) {
+	r := s.roomOf(rider)
+	if rider.Vehicle == 0 || r == nil {
+		return
+	}
+	s.unseat(r, rider)
+	if p, ok := rider.Logic.(*Player); ok {
+		p.put = true
+	}
+}
+
 func (s *Entities) hasSeat(rider, vehicle *entity.Entity) bool {
-	if !alive(rider) || !alive(vehicle) || rider == vehicle || s.roomOf(rider) != s.roomOf(vehicle) || rider.Vehicle == vehicle.ID || s.carriedBy(vehicle, rider) {
+	if !s.rideable(rider, vehicle) {
 		return false
 	}
 	if v, ok := vehicle.Logic.(vessel); ok {
@@ -120,9 +153,18 @@ func (s *Entities) hasSeat(rider, vehicle *entity.Entity) bool {
 	return len(vehicle.Riders) == 0
 }
 
+// rideable reports whether one being could ride on another if there were room.
+func (s *Entities) rideable(rider, vehicle *entity.Entity) bool {
+	if !alive(rider) || !alive(vehicle) || rider == vehicle || rider.Vehicle == vehicle.ID {
+		return false
+	}
+	r := s.roomOf(vehicle)
+	return r != nil && r.ents.ByID(vehicle.ID) == vehicle && r.ents.ByID(rider.ID) == rider && !s.carriedBy(vehicle, rider)
+}
+
 func (s *Entities) mount(rider, vehicle *entity.Entity) {
 	r := s.roomOf(vehicle)
-	if len(vehicle.Riders) == 0 {
+	if !slices.Contains(r.ridden, vehicle.ID) {
 		r.ridden = append(r.ridden, vehicle.ID)
 	}
 	rider.Vehicle, vehicle.Riders = vehicle.ID, append(slices.Clone(vehicle.Riders), rider.ID)

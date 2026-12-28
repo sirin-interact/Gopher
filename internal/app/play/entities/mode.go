@@ -111,9 +111,14 @@ func (s *Entities) toggle(p *Player, flag uint8, what Stance, on bool) bool {
 func (s *Entities) SetSneaking(p *Player, on bool) { s.toggle(p, flagSneaking, Sneak, on) }
 
 func (s *Entities) SetSprinting(p *Player, on bool) {
-	if !s.toggle(p, flagSprinting, Sprint, on) {
-		return
+	if s.toggle(p, flagSprinting, Sprint, on) {
+		s.Sprint(p, on)
 	}
+}
+
+// Sprint is SetSprinting without asking anybody.
+func (s *Entities) Sprint(p *Player, on bool) {
+	p.SetFlag(s.known.flags, flagSprinting, on)
 	if on {
 		p.Modify(s.known.speed, sprinting, true)
 	} else {

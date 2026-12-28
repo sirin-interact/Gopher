@@ -1,0 +1,304 @@
+package blocks
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+)
+
+func TestPistonPushesAndPulls(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(0, 1, 0), "sticky_piston[facing=east]")
+	s.put(p3(1, 1, 0), "stone")
+	s.put(p3(2, 1, 0), "oak_planks")
+	s.put(p3(-1, 1, 0), "redstone_block")
+	s.run(1)
+	s.expect(p3(0, 1, 0), "sticky_piston[extended=true]")
+	s.expect(p3(1, 1, 0), "moving_piston[type=sticky]")
+	s.expect(p3(3, 1, 0), "moving_piston")
+	s.run(2)
+	s.expect(p3(1, 1, 0), "piston_head[facing=east,type=sticky]")
+	s.expect(p3(2, 1, 0), "stone")
+	s.expect(p3(3, 1, 0), "oak_planks")
+	s.put(p3(-1, 1, 0), "air")
+	s.run(3)
+	s.expect(p3(0, 1, 0), "sticky_piston[extended=false,facing=east]")
+	s.expect(p3(1, 1, 0), "stone")
+	s.expect(p3(2, 1, 0), "air")
+	s.expect(p3(3, 1, 0), "oak_planks")
+	if len(s.l.tickers) != 0 {
+		t.Errorf("%d block entities still tick", len(s.l.tickers))
+	}
+}
+
+func TestPistonLimit(t *testing.T) {
+	for _, n := range []int32{12, 13} {
+		s := newScene(t).floor()
+		s.put(p3(0, 1, 0), "piston[facing=east]")
+		s.fill(p3(1, 1, 0), p3(n, 1, 0), "stone")
+		s.put(p3(0, 2, 0), "redstone_block")
+		s.run(3)
+		if out := s.is(p3(0, 1, 0), block.Extended); out != (n == 12) {
+			t.Errorf("piston with %d blocks extended: %t", n, out)
+		}
+	}
+}
+
+func TestPistonIsStoppedOrBreaks(t *testing.T) {
+	for _, c := range []struct {
+		block, after string
+		out          bool
+	}{{"obsidian", "obsidian", false}, {"chest", "chest", false}, {"torch", "air", true}, {"bedrock", "bedrock", false}, {"piston", "piston", true}} {
+		s := newScene(t).floor()
+		s.put(p3(0, 1, 0), "piston[facing=east]")
+		s.put(p3(1, 1, 0), c.block)
+		s.put(p3(0, 1, 1), "redstone_block")
+		s.run(3)
+		if out := s.is(p3(0, 1, 0), block.Extended); out != c.out {
+			t.Errorf("%s: extended is %t", c.block, out)
+		}
+		if c.after == c.block && c.out {
+			s.expect(p3(2, 1, 0), c.after)
+		}
+	}
+}
+
+// Power for the place above a piston counts, but the piston notices it only with the next update.
+func TestPistonPowerFromAbove(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(0, 1, 0), "piston[facing=east]")
+	s.put(p3(1, 2, 0), "redstone_block")
+	s.run(3)
+	s.expect(p3(0, 1, 0), "piston[extended=false]")
+	s.put(p3(-1, 1, 0), "stone")
+	s.run(3)
+	s.expect(p3(0, 1, 0), "piston[extended=true]")
+}
+
+func TestSlimeTakesNeighboursAlong(t *testing.T) {
+	s := newScene(t)
+	s.put(p3(0, 1, 0), "sticky_piston[facing=up]")
+	s.put(p3(0, 2, 0), "slime_block")
+	s.put(p3(1, 2, 0), "stone")
+	s.put(p3(-1, 2, 0), "honey_block")
+	s.put(p3(0, 2, 1), "slime_block")
+	s.put(p3(0, 2, 2), "oak_planks")
+	s.put(p3(0, 0, 0), "redstone_block")
+	s.run(3)
+	s.expect(p3(0, 3, 0), "slime_block")
+	s.expect(p3(1, 3, 0), "stone")
+	s.expect(p3(-1, 2, 0), "honey_block")
+	s.expect(p3(0, 3, 2), "oak_planks")
+	s.put(p3(0, 0, 0), "air")
+	s.run(3)
+	s.expect(p3(1, 2, 0), "stone")
+	s.expect(p3(0, 2, 2), "oak_planks")
+}
+
+func TestShortPulseLeavesBlockBehind(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(0, 1, 0), "sticky_piston[facing=east]")
+	s.put(p3(1, 1, 0), "stone")
+	s.put(p3(-1, 1, 0), "redstone_block")
+	s.run(1)
+	s.put(p3(-1, 1, 0), "air")
+	s.run(4)
+	s.expect(p3(0, 1, 0), "sticky_piston[extended=false]")
+	s.expect(p3(1, 1, 0), "air")
+	s.expect(p3(2, 1, 0), "stone")
+}
+
+// Two pairs of sticky pistons open and close a door of two by two blocks.
+func TestPistonDoor(t *testing.T) {
+	s := newScene(t).floor()
+	for y := int32(1); y <= 2; y++ {
+		s.put(p3(-3, y, 0), "sticky_piston[facing=east]")
+		s.put(p3(-2, y, 0), "stone")
+		s.put(p3(4, y, 0), "sticky_piston[facing=west]")
+		s.put(p3(3, y, 0), "stone")
+		s.put(p3(-4, y, 0), "stone")
+		s.put(p3(5, y, 0), "stone")
+	}
+	switchDoor := func(on bool) {
+		text := "air"
+		if on {
+			text = "redstone_block"
+		}
+		for y := int32(1); y <= 2; y++ {
+			s.put(p3(-3, y, 1), text)
+			s.put(p3(4, y, 1), text)
+		}
+		s.run(4)
+	}
+	for range 5 {
+		switchDoor(true)
+		for y := int32(1); y <= 2; y++ {
+			s.expect(p3(-1, y, 0), "stone")
+			s.expect(p3(2, y, 0), "stone")
+			s.expect(p3(-2, y, 0), "piston_head")
+		}
+		switchDoor(false)
+		for y := int32(1); y <= 2; y++ {
+			s.expect(p3(-2, y, 0), "stone")
+			s.expect(p3(-1, y, 0), "air")
+			s.expect(p3(3, y, 0), "stone")
+			s.expect(p3(2, y, 0), "air")
+		}
+	}
+}
+
+func TestPistonCarriesEntities(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(0, 1, 0), "piston[facing=east]")
+	cow := s.crowd.add("cow", geom.Vec3{X: 1.5, Y: 1, Z: 0.5})
+	s.put(p3(-1, 1, 0), "redstone_block")
+	s.run(3)
+	if x := cow.Body.Pos.X; x < 2.49 || x > 2.6 {
+		t.Errorf("the cow stands at %v", x)
+	}
+}
+
+func TestBrokenPistonTakesItsOtherHalfAlong(t *testing.T) {
+	s := newScene(t).floor()
+	p := s.player()
+	build := func() {
+		s.put(p3(2, 1, 0), "piston[facing=up]")
+		s.put(p3(1, 1, 0), "redstone_block")
+		s.run(3)
+		s.expect(p3(2, 2, 0), "piston_head")
+	}
+	build()
+	s.b.breakBy(p, p3(2, 2, 0))
+	s.expect(p3(2, 1, 0), "air")
+	build()
+	s.b.breakBy(p, p3(2, 1, 0))
+	s.expect(p3(2, 2, 0), "air")
+	if n := s.crowd.dropped["piston"]; n != 2 {
+		t.Errorf("%d pistons dropped, want 2", n)
+	}
+}
+
+func TestHeadBrokenInCreativeModeDropsNothing(t *testing.T) {
+	s := newScene(t).floor()
+	p := s.player()
+	p.creative = true
+	s.put(p3(0, 1, 2), "piston[facing=up]")
+	s.put(p3(1, 1, 2), "redstone_block")
+	s.run(3)
+	s.expect(p3(0, 2, 2), "piston_head")
+	s.b.breakBy(p, p3(0, 2, 2))
+	s.expect(p3(0, 1, 2), "air")
+	s.expect(p3(0, 2, 2), "air")
+	if len(s.crowd.dropped) != 0 {
+		t.Errorf("dropped %v", s.crowd.dropped)
+	}
+}
+
+// Whatever a piston moves, in the end there is as much of it as before.
+func TestPistonsNeitherLoseNorMakeBlocks(t *testing.T) {
+	r := dice(3)
+	words := []string{"air", "air", "slime_block", "honey_block", "stone", "oak_planks", "obsidian", "observer[facing=down]", "tnt"}
+	s := newScene(t).floor()
+	s.sky.time = 6000
+	for round := range 400 {
+		s.run(20) // what still moves comes to rest
+		for _, e := range s.l.bodies {
+			s.crowd.Remove(s.l.Level, e)
+		}
+		for c := range s.l.world.All() {
+			for _, e := range c.Entities {
+				s.l.dropEntity(e.Pos) // fill leaves them behind
+			}
+		}
+		s.fill(p3(-9, 1, -9), p3(9, 12, 9), "air")
+		s.run(1)
+		for x := int32(-3); x <= 3; x++ {
+			for y := int32(1); y <= 4; y++ {
+				for z := int32(-3); z <= 3; z++ {
+					s.raw(p3(x, y, z), words[r.IntN(len(words))])
+				}
+			}
+		}
+		at := p3(0, 2, 0)
+		facing := []string{"up", "north", "south", "west", "east"}[r.IntN(5)]
+		s.raw(at, "sticky_piston[facing="+facing+"]")
+		power := p3(0, 1, 0)
+		s.raw(power, "bedrock")
+		count := func() (n [3]int) {
+			for x := int32(-6); x <= 6; x++ {
+				for y := int32(1); y <= 8; y++ {
+					for z := int32(-6); z <= 6; z++ {
+						name := s.name(p3(x, y, z))
+						if m := s.l.movingAt(p3(x, y, z)); m != nil {
+							name = strings.TrimPrefix(string(s.data.BlockOf(m.state).Key), "minecraft:")
+						}
+						switch name {
+						case "slime_block", "honey_block":
+							n[0]++
+						case "stone", "oak_planks", "obsidian", "observer":
+							n[1]++
+						case "tnt":
+							n[2]++
+						}
+					}
+				}
+			}
+			return n
+		}
+		before := count()
+		s.put(power, "daylight_detector[power=15]") // does not move
+		s.run(5)
+		s.put(power, "bedrock")
+		s.run(5)
+		after := count()
+		for _, e := range s.l.bodies {
+			if _, lit := e.Logic.(*Primed); lit {
+				after[2]++
+			}
+		}
+		if after != before {
+			t.Fatalf("round %d, facing %s: %v became %v", round, facing, before, after)
+		}
+	}
+}
+
+// An observer that is pushed away tells the TNT beside it, which goes off in the middle of the stroke.
+func TestPistonDoesNotDoubleTnt(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(0, 1, 0), "piston[facing=east]")
+	s.raw(p3(1, 1, 0), "tnt")
+	s.raw(p3(1, 2, 0), "redstone_block")
+	s.raw(p3(2, 1, 0), "observer[facing=east,powered=true]")
+	s.l.schedule(p3(2, 1, 0), s.l.get(p3(2, 1, 0)), 2)
+	s.put(p3(-1, 1, 0), "redstone_block")
+	s.run(4)
+	s.expect(p3(3, 1, 0), "observer")
+	if n := len(s.l.bodies); n != 1 || s.name(p3(2, 1, 0)) == "tnt" {
+		t.Errorf("%d lit TNT, and %s was pushed", n, s.name(p3(2, 1, 0)))
+	}
+}
+
+// guard forbids pistons to touch some places.
+type guard struct {
+	Quiet
+	keep pos
+}
+
+func (g *guard) Moving(_ Place, _ geom.Face, _ bool, list []geom.BlockPos) bool {
+	return !slices.Contains(list, g.keep)
+}
+
+func TestListenerHearsOfBlocksPistonsBreak(t *testing.T) {
+	g := &guard{keep: p3(2, 1, 0)}
+	s := newScene(t, func(e *Env) { e.Listener = g }).floor()
+	s.put(p3(0, 1, 0), "piston[facing=east]")
+	s.put(p3(1, 1, 0), "stone")
+	s.put(p3(2, 1, 0), "torch")
+	s.put(p3(0, 2, 0), "redstone_block")
+	s.run(3)
+	s.expect(p3(2, 1, 0), "torch")
+	s.expect(p3(0, 1, 0), "piston[extended=false]")
+}
