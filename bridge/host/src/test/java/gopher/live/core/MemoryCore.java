@@ -174,13 +174,17 @@ public final class MemoryCore implements Link {
         return recipes;
     }
 
-    /** What players were sent, one line per message. */
+    /** What players were sent so far, one line per message. */
     public List<String> sent() {
-        return sent;
+        synchronized (sent) {
+            return List.copyOf(sent);
+        }
     }
 
     private void tell(String line) {
-        sent.add(line);
+        synchronized (sent) {
+            sent.add(line);
+        }
         CHAT.info(line);
     }
 
