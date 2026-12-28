@@ -22,6 +22,7 @@ type Stack struct {
 func item(r *Reader) { r.Stack() }
 
 func (r *Reader) Stack() Stack {
+	defer r.join(r.words())
 	n := r.VarInt()
 	if n < 0 {
 		r.Fail(errItem)

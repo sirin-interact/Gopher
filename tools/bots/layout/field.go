@@ -30,6 +30,7 @@ type Reader struct {
 	wire.Reader
 	version *Version
 	sizes   []int32
+	trace   *trace // nil most of the time
 }
 
 // field reads one part of a packet and fails the reader when no client could have read it.
@@ -98,7 +99,7 @@ func int64s(r *Reader)   { r.I64() }
 func varint(r *Reader)   { r.VarInt() }
 func varlong(r *Reader)  { r.VarLong() }
 func uuid(r *Reader)     { r.Take(16) }
-func pos(r *Reader)      { r.Take(8) }
+func pos(r *Reader)      { r.BlockPos() }
 func chunkPos(r *Reader) { r.Take(8) }
 func velocity(r *Reader) { r.Velocity() }
 func rest(r *Reader)     { r.Rest() }
@@ -252,6 +253,7 @@ func (r *Reader) id(slot int) int32 {
 		r.Fail(errRegistry)
 		return 0
 	}
+	r.rename(slot, v)
 	return v
 }
 
@@ -269,6 +271,8 @@ func holder(registry string, inline ...field) field {
 			f(r)
 		case v < 0 || v > r.sizes[s]:
 			r.Fail(errRegistry)
+		default:
+			r.rename(s, v-1)
 		}
 	}
 }
@@ -297,6 +301,7 @@ func (r *Reader) state(v int32) {
 	if v < 0 || v >= r.version.states {
 		r.Fail(errRegistry)
 	}
+	r.renameState(v)
 }
 
 // bySlot selects the fields by an entry of a registry. The names are resolved by Bind.

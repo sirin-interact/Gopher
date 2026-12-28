@@ -58,6 +58,8 @@ type Options struct {
 	// Record sees every packet in both directions, before it is judged. It must not keep the packet, and it must be safe for
 	// concurrent use.
 	Record func(state string, clientbound bool, packet []byte)
+	// Watch hears of every packet of the play state. Its values, as words, are there for those that want them during the call.
+	Watch func(packet string, values func() []string)
 }
 
 // Stats counts what a bot has seen so far.
