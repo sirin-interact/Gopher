@@ -146,7 +146,7 @@ class HostTest {
         HostRun run = HostRun.start(version, folder, "plugins", script("join Alice", "old", "as Alice middle").toString());
         assertAll(
                 () -> assertEquals(0, run.exitCode(), run::toString),
-                () -> assertEquals(List.of("49/49"), run.checks("old"), run::toString),
+                () -> assertEquals(List.of("48/48"), run.checks("old"), run::toString),
                 () -> assertEquals(List.of("13/13"), run.checks("middle"), run::toString),
                 () -> assertEquals(List.of("3/3"), run.checks("entities"), run::toString),
                 () -> assertEquals(HostRun.hasRealPacks() ? List.of("12/12") : run.checks("blocks"), run.checks("blocks"),

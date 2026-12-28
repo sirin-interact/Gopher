@@ -1,7 +1,9 @@
 package gopher.relink;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import gopher.synth.ClassIndex;
 import gopher.testing.HostRun;
@@ -79,6 +81,13 @@ class RelinkerTest {
                 assertNotNull(assertDoesNotThrow(() -> relinker.process(name, damaged)));
             });
         }
+    }
+
+    @Test
+    void parametersMayHaveBecomeMoreGeneral() {
+        assertEquals("(I)Lorg/bukkit/map/MapView;",
+                INDEX.methodAccepting("org/bukkit/Server", "getMap", "(S)").descriptor());
+        assertNull(INDEX.methodAccepting("org/bukkit/Server", "getMap", "(Ljava/lang/String;)"));
     }
 
     private static byte[] damage(byte[] classFile, Random random) {

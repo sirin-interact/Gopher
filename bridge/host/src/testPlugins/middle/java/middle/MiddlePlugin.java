@@ -109,7 +109,8 @@ public final class MiddlePlugin extends JavaPlugin implements Listener {
             return name;
         });
         check("item that is changed before it drops", "77", () -> {
-            Item item = world.dropItem(at.clone().add(0, 20, 0), new ItemStack(Material.CHAIN), made -> made.setPickupDelay(77));
+            Item item = world.dropItem(at.clone().add(0, 20, 0), new ItemStack(Material.CHAIN),
+                    made -> made.setPickupDelay(77));
             int delay = item.getPickupDelay();
             item.remove();
             return delay;

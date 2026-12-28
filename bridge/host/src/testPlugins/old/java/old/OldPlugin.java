@@ -118,7 +118,8 @@ public final class OldPlugin extends JavaPlugin {
                 holds(new ItemStack(Material.GRASS), "GRASS_BLOCK") + " "
                 + holds(new ItemStack(Material.MELON), "MELON_SLICE") + " "
                 + holds(new ItemStack(Material.BRICK), "BRICKS"));
-        check("material of today", "true", () -> holds(new ItemStack(Material.matchMaterial("diamond sword")), "DIAMOND_SWORD"));
+        check("material of today", "true", () ->
+                holds(new ItemStack(Material.matchMaterial("diamond sword")), "DIAMOND_SWORD"));
         check("question to a material", "true 16 false", () ->
                 Material.WOOL.isBlock() + " " + Material.SIGN.getMaxStackSize() + " " + Material.TORCH.isSolid());
         check("switch over materials", "wool", () -> name(new ItemStack(Material.WOOL, 1, (short) 3).getType()));
@@ -142,7 +143,6 @@ public final class OldPlugin extends JavaPlugin {
         check("material id shared by two old names", "61 73", () ->
                 Material.FURNACE.getId() + " " + Material.REDSTONE_ORE.getId());
         check("material that was forgotten", "true", () -> holds(new ItemStack(Material.GRASS_PATH), "DIRT_PATH"));
-        check("map by its old number", "false", () -> Bukkit.getMap((short) 7) != null);
         check("renamed color", "LIGHT_GRAY", () -> DyeColor.SILVER);
         check("material by id", "WOOL", () -> Material.getMaterial(35).name());
         check("material data", "true", () -> holds(new MaterialData(Material.WOOL, (byte) 14).toItemStack(1), "RED_WOOL"));
@@ -238,7 +238,8 @@ public final class OldPlugin extends JavaPlugin {
         check("block by number", "true NORTH true", () -> {
             block.setTypeIdAndData(53, (byte) (3 | 4), false);
             org.bukkit.material.Stairs stairs = (org.bukkit.material.Stairs) block.getState().getData();
-            return (block.getType() == Material.WOOD_STAIRS) + " " + stairs.getAscendingDirection() + " " + stairs.isInverted();
+            return (block.getType() == Material.WOOD_STAIRS) + " " + stairs.getAscendingDirection() + " "
+                    + stairs.isInverted();
         });
         check("block number at a place", "53", () -> world.getBlockTypeIdAt(block.getLocation()));
         check("sign on a wall", "EAST WEST", () -> {
@@ -266,7 +267,8 @@ public final class OldPlugin extends JavaPlugin {
         });
         check("material as an item and as a block", "true true", () -> {
             block.setTypeIdAndData(63, (byte) 4, false);
-            return (block.getType() == Material.SIGN_POST) + " " + (new ItemStack(Material.SIGN).getType() == Material.SIGN);
+            return (block.getType() == Material.SIGN_POST) + " "
+                    + (new ItemStack(Material.SIGN).getType() == Material.SIGN);
         });
         check("particle of a block", "null", () -> {
             world.spawnParticle(Particle.BLOCK_CRACK, block.getLocation(), 5, new MaterialData(Material.STONE));
@@ -279,22 +281,25 @@ public final class OldPlugin extends JavaPlugin {
             sand.remove();
             return name;
         });
-        check("transparent blocks", "AIR", () -> {
+        check("air", "AIR true", () -> {
             block.setType(Material.AIR);
-            return block.getType().name();
+            return block.getType().name() + " " + block.isEmpty();
         });
         block.setType(Material.AIR);
     }
 
-    /** Blocks that come back with another number. Each has the count of its numbers, less than 0 when they do not begin with 0. */
+    /** Blocks that come back with another number. A count of numbers is less than 0 when they do not begin with 0. */
     private static List<String> lostNumbers(Block block) {
         List<String> lost = new ArrayList<>();
-        int[][] all = {{1, 7}, {3, 3}, {5, 6}, {6, 6}, {12, 2}, {17, 12}, {18, 8}, {23, 6}, {24, 3}, {26, 4}, {27, 6}, {29, 6}, {31, -3},
-            {33, 6}, {35, 16}, {44, 16}, {50, -6}, {53, 8}, {54, -6}, {55, 16}, {59, 8}, {60, 8}, {61, -6}, {63, 16}, {64, 8}, {65, -6}, {66, 10},
-            {67, 8}, {68, -6}, {69, 16}, {70, 2}, {77, 6}, {78, 8}, {86, 4}, {92, 7}, {93, 16}, {95, 16}, {96, 16}, {97, 6}, {98, 4}, {106, 16},
-            {107, 16}, {115, 4}, {117, 8}, {120, 8}, {126, 6}, {127, 12}, {131, 16}, {139, 2}, {141, 8}, {145, 12}, {149, 16}, {155, 5},
-            {159, 16}, {160, 16}, {162, 2}, {167, 16}, {168, 3}, {171, 16}, {175, 6}, {176, 16}, {179, 1}, {198, 6}, {218, 6},
-            {235, 4}, {251, 16}, {252, 16}};
+        int[][] all = {
+            {1, 7}, {3, 3}, {5, 6}, {6, 6}, {12, 2}, {17, 12}, {18, 8}, {23, 6}, {24, 3}, {26, 4}, {27, 6}, {29, 6},
+            {31, -3}, {33, 6}, {35, 16}, {44, 16}, {50, -6}, {53, 8}, {54, -6}, {55, 16}, {59, 8}, {60, 8},
+            {61, -6}, {63, 16}, {64, 8}, {65, -6}, {66, 10}, {67, 8}, {68, -6}, {69, 16}, {70, 2}, {77, 6}, {78, 8},
+            {86, 4}, {92, 7}, {93, 16}, {95, 16}, {96, 16}, {97, 6}, {98, 4}, {106, 16}, {107, 16}, {115, 4},
+            {117, 8}, {120, 8}, {126, 6}, {127, 12}, {131, 16}, {139, 2}, {141, 8}, {145, 12}, {149, 16}, {155, 5},
+            {159, 16}, {160, 16}, {162, 2}, {167, 16}, {168, 3}, {171, 16}, {175, 6}, {176, 16}, {179, 1}, {198, 6},
+            {218, 6}, {235, 4}, {251, 16}, {252, 16}
+        };
         for (int[] kind : all) {
             for (int data = kind[1] < 0 ? kind[0] == 31 || kind[0] == 50 ? 1 : 2 : 0; data < Math.abs(kind[1]); data++) {
                 block.setTypeIdAndData(kind[0], (byte) data, false);

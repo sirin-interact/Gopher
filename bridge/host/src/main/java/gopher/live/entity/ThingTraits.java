@@ -22,6 +22,7 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.TreeSpecies;
 import org.bukkit.block.BlockFace;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.FallingBlock;
 import org.bukkit.inventory.EquipmentSlot;
@@ -377,7 +378,8 @@ public final class ThingTraits {
         private OfFallingBlock() {}
 
         public static Material getMaterial(HostEntity self) {
-            return ((FallingBlock) self).getBlockData().getMaterial();
+            BlockData block = ((FallingBlock) self).getBlockData();
+            return block == null ? Material.AIR : block.getMaterial();
         }
     }
 

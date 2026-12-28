@@ -41,7 +41,6 @@ import net.kyori.adventure.text.Component;
 import net.md_5.bungee.api.chat.BaseComponent;
 import org.bukkit.BanList;
 import org.bukkit.GameMode;
-import org.bukkit.GameRule;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.OfflinePlayer;
@@ -78,6 +77,7 @@ public abstract class LiveServer extends ValueServer {
 
     private final TickClock clock = new TickClock();
     private Recipes recipes;
+    private Integer spawnRadius;
 
     TickClock clock() {
         return clock;
@@ -616,12 +616,12 @@ public abstract class LiveServer extends ValueServer {
 
     @Override
     public int getSpawnRadius() {
-        return ServerState.number("spawnProtection");
+        return spawnRadius == null ? ServerState.number("spawnProtection") : spawnRadius;
     }
 
     @Override
     public void setSpawnRadius(int radius) {
-        Live.worlds().all().getFirst().setGameRule(GameRule.SPAWN_RADIUS, radius);
+        spawnRadius = radius;
     }
 
     /** The core has no scoreboards yet. Many plugins only keep the manager, so there is one that refuses to work. */

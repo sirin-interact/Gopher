@@ -32,7 +32,7 @@ func TestOldPlugins(t *testing.T) {
 			k := *endToEnd(t, version)
 			k.args = hostOptions
 			e := &evening{running: k.start(t, k.pluginFolder(t, "gamemode=creative\n", jars...))}
-			for _, all := range []string{"CHECK old=49/49", "CHECK middle=13/13"} {
+			for _, all := range []string{"CHECK old=48/48", "CHECK middle=13/13"} {
 				if !strings.Contains(e.output(), all) {
 					t.Errorf("no plugin says %s", all)
 				}

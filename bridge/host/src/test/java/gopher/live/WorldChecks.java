@@ -186,9 +186,11 @@ final class WorldChecks {
 
     public static void rulesHaveNumbers() {
         needsPack();
-        Bukkit.setSpawnRadius(3);
-        same(3, Bukkit.getSpawnRadius());
+        world().setGameRule(GameRule.SPAWN_RADIUS, 3);
         same(3, world().getGameRuleValue(GameRule.SPAWN_RADIUS));
+        same(16, Bukkit.getSpawnRadius());
+        Bukkit.setSpawnRadius(4);
+        same(4, Bukkit.getSpawnRadius());
     }
 
     public static void raysHitBlocks() {

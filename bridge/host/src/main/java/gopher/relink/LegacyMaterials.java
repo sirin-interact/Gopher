@@ -12,6 +12,7 @@ public final class LegacyMaterials {
     private static final Map<String, String> MODERN = new HashMap<>();
     /** Blocks that shared an old one without a number of their own, or that only the item had. */
     private static final Map<String, String> SHARED = Map.ofEntries(
+            Map.entry("CAVE_AIR", "AIR"), Map.entry("VOID_AIR", "AIR"),
             Map.entry("WALL_TORCH", "TORCH"), Map.entry("REDSTONE_WALL_TORCH", "REDSTONE_TORCH_ON"),
             Map.entry("WATER_CAULDRON", "CAULDRON"), Map.entry("ATTACHED_MELON_STEM", "MELON_STEM"),
             Map.entry("ATTACHED_PUMPKIN_STEM", "PUMPKIN_STEM"), Map.entry("OAK_WOOD", "LOG"),

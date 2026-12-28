@@ -69,9 +69,10 @@ final class PluginScript {
     /**
      * Lines: "join NAME", "quit NAME", "as NAME COMMAND", "complete NAME LINE", "tree NAME", "wait TICKS",
      * "measure events", "core NAME" to add a command of the core, "dispatch NAME LINE" to run a command the way a
-     * plugin does, "disable PLUGIN", "unload PLUGIN", "sees PLUGIN CLASS", "click NAME" to click on a callback, "say NAME TEXT",
-     * "dig NAME X Y Z", "place NAME X Y Z MATERIAL", "move NAME X Y Z", "slot NAME NUMBER" to click into a window,
-     * "close NAME", "load FILE" to add a plugin like plugin managers do, "reload TYPE" to unload and load all entities of a type, or a console command.
+     * plugin does, "disable PLUGIN", "unload PLUGIN" and "load FILE" to do what plugin managers do,
+     * "sees PLUGIN CLASS", "click NAME" to click on a callback, "say NAME TEXT", "dig NAME X Y Z",
+     * "place NAME X Y Z MATERIAL", "move NAME X Y Z", "slot NAME NUMBER" to click into a window, "close NAME",
+     * "reload TYPE" to unload and load all entities of a type, or a console command.
      */
     private void step(String line) throws InterruptedException {
         String[] words = line.split(" ", 3);
