@@ -17,6 +17,7 @@ import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Stream;
 import net.kyori.adventure.text.Component;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Entity;
@@ -35,6 +36,7 @@ import org.bukkit.inventory.PlayerInventory;
 public final class Inventories {
     private static final String PREFIX = "org.bukkit.craftbukkit.inventory.CraftInventory";
     private static final String API = "org.bukkit.inventory.";
+    private static final String USUAL = "Inventory";
     private static final int NONE = -1;
     private static final int ROW = 9;
     private static final int MOST_ROWS = 6;
@@ -70,6 +72,9 @@ public final class Inventories {
 
     public static void install(Synthesizer synthesizer) {
         synthesizer.register(ClassSpec.named(HostPlayerInventory.CLASS).extending(HostPlayerInventory.class.getName()));
+        register(synthesizer, HostInventory.class, USUAL);
+        Stream.concat(INTERFACES.values().stream(), Stream.of("DoubleChestInventory")).distinct()
+                .filter(api -> synthesizer.exists(API + api)).forEach(api -> register(synthesizer, HostInventory.class, api));
         HalfInventory.install(synthesizer);
         HostView.install(synthesizer);
     }
@@ -83,13 +88,25 @@ public final class Inventories {
     }
 
     private static Class<?> implementation(Class<?> base, String api) {
-        String name = PREFIX + (base == HostInventory.class ? "" : "Local") + api.replace("Inventory", "");
-        return CLASSES.computeIfAbsent(name, ignored -> {
-            Synthesizer synthesizer = HostContext.current().synthesizer();
-            String exists = synthesizer.exists(API + api) ? api : "Inventory";
-            return synthesizer.load(synthesizer.register(ClassSpec.named(name).extending(base.getName())
-                    .implementing(API + exists).traits(traits(api)).genericBody(SlotNames.class.getName())));
-        });
+        Synthesizer synthesizer = HostContext.current().synthesizer();
+        if (base == HostInventory.class) {
+            String name = nameOf(base, synthesizer.exists(API + api) ? api : USUAL);
+            return CLASSES.computeIfAbsent(name, synthesizer::load);
+        }
+        return CLASSES.computeIfAbsent(nameOf(base, api), ignored -> synthesizer.load(register(synthesizer, base, api)));
+    }
+
+    private static String nameOf(Class<?> base, String api) {
+        return PREFIX + (base == HostInventory.class ? "" : "Local") + api.replace("Inventory", "");
+    }
+
+    /** All that show an inventory of the core extend the usual one, which plugins may extend as well. */
+    private static String register(Synthesizer synthesizer, Class<?> base, String api) {
+        boolean core = base == HostInventory.class;
+        ClassSpec spec = ClassSpec.named(nameOf(base, api)).extending(core && !api.equals(USUAL) ? PREFIX : base.getName())
+                .implementing(API + (synthesizer.exists(API + api) ? api : USUAL)).traits(traits(api))
+                .genericBody(SlotNames.class.getName());
+        return synthesizer.register(core && api.equals(USUAL) ? spec.open() : spec);
     }
 
     private static String[] traits(String api) {
@@ -157,6 +174,13 @@ public final class Inventories {
         return byId(Live.core().entityInventory(Entities.idOf(entity), which));
     }
 
+    /** An inventory whose items are somewhere else than in the core. */
+    public static Inventory around(SlotSource source) {
+        HostInventory inventory = HostContext.current().synthesizer().instantiate(classFor(source.type()), null);
+        inventory.describe(source);
+        return inventory;
+    }
+
     /** The inventory of a block, or null. A double chest is one inventory unless only this half is wanted. */
     public HostInventory of(Block block, boolean whole) {
         return byId(Live.core().blockInventory(
@@ -215,7 +239,7 @@ public final class Inventories {
      */
     public boolean open(HumanEntity player, Inventory inventory) {
         HostInventory shown = switch (inventory) {
-            case HostInventory own -> own;
+            case HostInventory own when own.source() == null -> own;
             case PlayerInventory other -> of(other.getHolder(), 0);
             default -> {
                 HostInventory copy = (HostInventory) create(inventory.getHolder(), inventory.getSize(), null);

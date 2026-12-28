@@ -276,6 +276,15 @@ func (s *Service) Saved(ctx context.Context, id [16]byte) (*nbt.Compound, error)
 	return s.saves.load(ctx, id)
 }
 
+// Keep saves other data for somebody who is away. It returns false for a player who is here.
+func (s *Service) Keep(id [16]byte, data *nbt.Compound) bool {
+	if s.ByID(id) != nil {
+		return false
+	}
+	s.saves.put(id, data)
+	return true
+}
+
 // Save writes the data of all players in the background and then calls done from any goroutine.
 // It also runs after a crash, so one broken player must not stop the others from being saved.
 func (s *Service) Save(done func(error)) {

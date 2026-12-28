@@ -20,6 +20,7 @@ import gopher.live.entity.Teleports;
 import gopher.live.player.HostPlayer;
 import gopher.live.world.Places;
 import gopher.live.world.Worlds;
+import gopher.nms.Internals;
 import gopher.value.damage.DamageSources;
 import gopher.value.data.DialogCallbacks;
 import gopher.value.item.Stacks;
@@ -173,6 +174,7 @@ final class PlayerEvents {
 
     private static void quit(Events.PlayerQuit e) {
         HostPlayer player = Wire.player(e.p());
+        Internals.leaving(player);
         Component message = Wire.text(e.message());
         PlayerQuitEvent event = new PlayerQuitEvent(player, message, QUITS[e.reason()]);
         EventBridge.call(e, event);

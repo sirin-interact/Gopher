@@ -254,6 +254,13 @@ public final class Connections implements PacketPort.Receiver {
         }
     }
 
+    void watch(UUID player) {
+        PlayerConnection connection = players.get(player);
+        if (connection != null) {
+            connection.watch();
+        }
+    }
+
     /** The Connection of a player, or null when the core has none for him. */
     Object connectionOf(UUID player) {
         PlayerConnection connection = players.get(player);

@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x2c261377ff89270c
+const Schema uint64 = 0xb0584f5a55d1b959
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -572,7 +572,7 @@ func readEnchantOffer(args *msg.Reader) (v plugapi.EnchantOffer) {
 	return v
 }
 
-var ops = [542]Op{
+var ops = [621]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -741,6 +741,7 @@ var ops = [542]Op{
 	492: {Name: "block.fit", Thread: Main, Oneway: false, run: opBlockFit},
 	540: {Name: "entity.hang", Thread: Main, Oneway: false, run: opEntityHang},
 	541: {Name: "entity.lead", Thread: Main, Oneway: false, run: opEntityLead},
+	620: {Name: "server.keep", Thread: Sync, Oneway: false, run: opServerKeep},
 }
 
 func opServerOnline(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
@@ -2768,6 +2769,20 @@ func opEntityLead(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 		return err
 	}
 	ret, err := core.EntityLead(id, holder)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.Bool(ret)
+	return nil
+}
+
+func opServerKeep(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	id, data := args.UUID(), args.NBT()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ServerKeep(id, data)
 	res.Reset()
 	if err != nil {
 		return err

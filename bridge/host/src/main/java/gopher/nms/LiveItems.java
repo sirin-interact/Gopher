@@ -22,14 +22,16 @@ final class LiveItems extends AbstractList<Object> {
     private static final Object EMPTY = Official.constant(type("world.item.ItemStack"), "EMPTY");
 
     private final Supplier<? extends Inventory> source;
+    private final int first;
     private final Object[] lent;
     /** What the core had, as each side sees it. */
     private final ItemStack[] known;
     private final Object[] before;
     private int tick = -1;
 
-    private LiveItems(Supplier<? extends Inventory> source, int size) {
+    private LiveItems(Supplier<? extends Inventory> source, int first, int size) {
         this.source = source;
+        this.first = first;
         lent = new Object[size];
         known = new ItemStack[size];
         before = new Object[size];
@@ -39,7 +41,12 @@ final class LiveItems extends AbstractList<Object> {
 
     /** As the list class of the game. */
     static Object of(Supplier<? extends Inventory> source, int size) {
-        return Official.create(type("core.NonNullList"), new LiveItems(source, size), EMPTY);
+        return of(source, 0, size);
+    }
+
+    /** When the source answers null, its owner has left, and the list goes on alone with what it had. */
+    static Object of(Supplier<? extends Inventory> source, int first, int size) {
+        return Official.create(type("core.NonNullList"), new LiveItems(source, first, size), EMPTY);
     }
 
     @Override
@@ -68,11 +75,16 @@ final class LiveItems extends AbstractList<Object> {
         settle();
         tick = Live.tick();
         USED.add(this);
-        ItemStack[] now = source.get().getContents();
+        Inventory inventory = source.get();
+        if (inventory == null) {
+            return;
+        }
+        ItemStack[] all = inventory.getContents();
         for (int i = 0; i < lent.length; i++) {
-            if (now[i] == null ? known[i] != null : !now[i].equals(known[i])) {
-                known[i] = now[i] == null ? null : now[i].clone();
-                lent[i] = Bridges.toOfficial(now[i]);
+            ItemStack now = all[first + i];
+            if (now == null ? known[i] != null : !now.equals(known[i])) {
+                known[i] = now == null ? null : now.clone();
+                lent[i] = Bridges.toOfficial(now);
                 before[i] = copy(lent[i]);
             }
         }
@@ -91,10 +103,11 @@ final class LiveItems extends AbstractList<Object> {
             return;
         }
         tick = -1;
-        for (int i = 0; i < lent.length; i++) {
+        Inventory inventory = source.get();
+        for (int i = 0; i < lent.length && inventory != null; i++) {
             if (!isSame(lent[i], before[i])) {
                 ItemStack item = Bridges.fromOfficial(lent[i]);
-                source.get().setItem(i, item);
+                inventory.setItem(first + i, item);
                 known[i] = item.isEmpty() ? null : item;
                 before[i] = copy(lent[i]);
             }

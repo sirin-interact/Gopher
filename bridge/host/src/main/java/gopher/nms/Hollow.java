@@ -59,6 +59,7 @@ final class Hollow {
         Object players = allocate(type("server.dedicated.DedicatedPlayerList"));
         fillCollections(players);
         set(players, "server", server);
+        set(players, "playerIo", StandIns.storage());
         set(server, "playerList", players);
         levels = new HollowLevels(data, server);
         fillServer();
@@ -80,6 +81,7 @@ final class Hollow {
         set(server, "debugSubscribers", create(type("util.debug.ServerDebugSubscribers"), server));
         Object recipes = allocate(type("world.item.crafting.RecipeManager"));
         fillCollections(recipes);
+        set(recipes, "recipes", constant(type("world.item.crafting.RecipeMap"), "EMPTY"));
         Object managers = allocate(type("server.ReloadableServerResources"));
         set(managers, "recipes", recipes);
         if (Official.exists("server.ReloadableServerRegistries$Holder")) {
@@ -135,9 +137,14 @@ final class Hollow {
         ((List<Object>) Official.get(serverConnection, "channels")).add(gate);
     }
 
+    void watch(UUID player) {
+        connections.watch(player);
+    }
+
     /** Fills the fields in which a real CraftServer keeps the official server. */
     void adorn(Object craftServer) {
         set(craftServer, "console", server);
+        set(server, "server", craftServer);
         set(craftServer, "playerList", Official.get(server, "playerList"));
     }
 

@@ -40,6 +40,7 @@ var insiders = []struct {
 	{"axgraves", "AxGraves", nil, tryGraves},
 	{"veinminer", "Veinminer", nil, tryVeins},
 	{"gsit", "GSit", nil, trySeats},
+	{"invsee-plus-plus", "InvSeePlusPlus", nil, tryPockets},
 	{"interactivechat", "InteractiveChat", []string{"protocollib", "luckperms", "placeholderapi", "vaultunlocked"}, tryChatItems},
 }
 
@@ -520,4 +521,60 @@ func trySeats(e *insider) {
 	e.alice.must("get up", e.alice.GetOff())
 	e.command("kill @e[type=armor_stand]")
 	e.says("No entity was found")
+}
+
+// tryPockets: Alice looks into the inventory of Bob and takes things, also while he is away.
+func tryPockets(e *insider) {
+	const diamond, apple, pearl = key.Key("minecraft:diamond"), key.Key("minecraft:apple"), key.Key("minecraft:ender_pearl")
+	where := func(name key.Key) (at []int) {
+		id := int32(e.kit.data.ID("minecraft:item", name))
+		for i, s := range e.alice.Slots() {
+			if s.Count > 0 && s.Item == id {
+				at = append(at, i)
+			}
+		}
+		return at
+	}
+	moves := func(name key.Key) {
+		e.Helper()
+		e.alice.until(string(name), func() bool { return len(where(name)) == 1 })
+		slots := len(e.alice.Slots())
+		e.alice.must("take it", e.alice.Click(where(name)[0], 0, client.Pickup))
+		e.alice.must("put it down", e.alice.Click(slots-1, 0, client.Pickup))
+		_, err := e.alice.Ping(soon(e.T))
+		e.alice.must("ping", err)
+		e.alice.until("it in the last slot", func() bool { at := where(name); return len(at) == 1 && at[0] == slots-1 })
+		e.alice.must("close the window", e.alice.CloseWindow())
+		e.alice.until("it in the inventory", func() bool { return e.alice.carries(name) > 0 })
+	}
+	e.command("give Bob minecraft:diamond 5")
+	e.command("give Bob minecraft:apple 3")
+	e.bob.until("his things", func() bool { return e.bob.carries(diamond) == 5 && e.bob.carries(apple) == 3 })
+	e.alice.runs("invsee Bob")
+	moves(diamond)
+	e.bob.until("fewer things", func() bool { return e.bob.carries(diamond) == 0 && e.bob.carries(apple) == 3 })
+
+	e.command("give Alice minecraft:ender_pearl 2")
+	e.alice.until("pearls", func() bool { return e.alice.carries(pearl) == 2 })
+	e.alice.runs("endersee Bob")
+	e.alice.until("the ender chest", func() bool { return len(e.alice.Slots()) == 27+36 && len(where(pearl)) == 1 })
+	e.alice.must("take the pearls", e.alice.Click(where(pearl)[0], 0, client.Pickup))
+	e.alice.must("give the pearls", e.alice.Click(4, 0, client.Pickup))
+	e.alice.must("close the ender chest", e.alice.CloseWindow())
+	e.alice.until("no pearls", func() bool { return e.alice.carries(pearl) == 0 })
+	e.alice.runs("endersee Bob")
+	moves(pearl)
+
+	e.bob.Close()
+	e.says("Bob left the game")
+	e.command("clear Alice")
+	e.alice.runs("invsee Bob")
+	moves(apple)
+	time.Sleep(2 * time.Second) // the plugin saves in the background
+	e.bob, e.toBob = e.enter("Bob")
+	_, err := e.bob.Ping(soon(e.T))
+	e.bob.must("ping", err)
+	if n := e.bob.carries(apple); n != 0 || e.alice.carries(apple) != 3 {
+		e.Errorf("Bob has %d apples and Alice %d", n, e.alice.carries(apple))
+	}
 }

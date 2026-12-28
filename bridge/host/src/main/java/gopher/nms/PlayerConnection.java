@@ -87,6 +87,16 @@ final class PlayerConnection implements PlayerChannel.Wire {
         connections.send(Layout.PACKET_ANSWER, id, new byte[] {(byte) (diverted ? 1 : 0)});
     }
 
+    /** From now on the packets of the client pass here. */
+    void watch() {
+        if (!channel.eventLoop().inEventLoop()) {
+            channel.eventLoop().execute(this::watch);
+        } else if (answered && !diverted) {
+            diverted = true;
+            connections.send(Layout.PACKET_DIVERT, id, new byte[0]);
+        }
+    }
+
     private void pipelineChanged() {
         if (!channel.eventLoop().inEventLoop()) {
             channel.eventLoop().execute(this::pipelineChanged);
@@ -200,6 +210,9 @@ final class PlayerConnection implements PlayerChannel.Wire {
     /** What the client sent has reached the end of the pipeline. */
     void received(Object packet) {
         Protocols.Phase phase = inbound;
+        if (Menus.takes(player, packet)) {
+            return;
+        }
         ByteBuf bytes = channel.alloc().buffer();
         try {
             phase.encode(bytes, packet);

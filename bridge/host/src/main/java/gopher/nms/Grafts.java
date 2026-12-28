@@ -190,7 +190,8 @@ final class Grafts {
                 type.withMethodBody(ConstantDescs.INIT_NAME, ConstantDescs.MTD_void, ClassFile.ACC_PUBLIC, code ->
                         code.aload(0).invokespecial(parent, ConstantDescs.INIT_NAME, ConstantDescs.MTD_void).return_());
             }
-            owner.members.forEach(member -> add(type, self, member));
+            ClassDesc parent = owner.others.isEmpty() ? ConstantDescs.CD_Object : ClassDesc.of(owner.others.getFirst());
+            owner.members.forEach(member -> add(type, self, parent, member));
         });
     }
 
@@ -257,7 +258,10 @@ final class Grafts {
                 owner.others.stream().map(ClassDesc::of).forEach(interfaces::add);
                 type.withInterfaceSymbols(interfaces);
             }
-            owner.members.forEach(member -> add(type, self, member));
+            if (owner.members.stream().anyMatch(member -> member.name.equals(ConstantDescs.INIT_NAME))) {
+                type.withFlags(model.flags().flagsMask() & ~ClassFile.ACC_FINAL);
+            }
+            owner.members.forEach(member -> add(type, self, model.superclass().orElseThrow().asSymbol(), member));
         })));
     }
 
@@ -277,7 +281,7 @@ final class Grafts {
         }
     }
 
-    private static void add(ClassBuilder type, ClassDesc self, Member member) {
+    private static void add(ClassBuilder type, ClassDesc self, ClassDesc parent, Member member) {
         int flags = ClassFile.ACC_PUBLIC | (member.isStatic ? ClassFile.ACC_STATIC : 0);
         if (member.method == null) {
             type.withField(member.name, member.type, flags);
@@ -286,7 +290,7 @@ final class Grafts {
         } else if (member.helper == null) {
             type.withMethod(member.name, member.method, flags | ClassFile.ACC_ABSTRACT, method -> {});
         } else if (member.name.equals(ConstantDescs.INIT_NAME)) {
-            type.withMethodBody(member.name, member.method, flags, code -> construct(code, member));
+            type.withMethodBody(member.name, member.method, flags, code -> construct(code, parent, member));
         } else {
             type.withMethodBody(member.name, member.method, flags, code -> {
                 if (!member.isStatic) {
@@ -300,9 +304,9 @@ final class Grafts {
         }
     }
 
-    /** For classes that extend Object. The helper fills in the fields. */
-    private static void construct(CodeBuilder code, Member member) {
-        code.aload(0).invokespecial(ConstantDescs.CD_Object, ConstantDescs.INIT_NAME, ConstantDescs.MTD_void).aload(0);
+    /** The superclass has a constructor without arguments. The helper fills in the fields. */
+    private static void construct(CodeBuilder code, ClassDesc parent, Member member) {
+        code.aload(0).invokespecial(parent, ConstantDescs.INIT_NAME, ConstantDescs.MTD_void).aload(0);
         load(code, member.method, 1);
         code.invokestatic(member.helper, member.target, helperType(member)).return_();
     }

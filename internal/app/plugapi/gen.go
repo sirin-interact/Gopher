@@ -1217,6 +1217,7 @@ type Core interface {
 	BlockFit(w int32, p geom.BlockPos, s registry.State) (registry.State, error)                                               // op 492, main, loads
 	EntityHang(id int32, face uint8, variant string, force bool) (bool, error)                                                 // op 540, main
 	EntityLead(id int32, holder int32) (bool, error)                                                                           // op 541, main
+	ServerKeep(id [16]byte, data any) (bool, error)                                                                            // op 620, sync
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.
@@ -1505,4 +1506,5 @@ func (Unsupported) BlockFit(int32, geom.BlockPos, registry.State) (ret registry.
 func (Unsupported) EntityHang(int32, uint8, string, bool) (ret bool, err error) {
 	return ret, ErrUnsupported
 }
-func (Unsupported) EntityLead(int32, int32) (ret bool, err error) { return ret, ErrUnsupported }
+func (Unsupported) EntityLead(int32, int32) (ret bool, err error)  { return ret, ErrUnsupported }
+func (Unsupported) ServerKeep([16]byte, any) (ret bool, err error) { return ret, ErrUnsupported }

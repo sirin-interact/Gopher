@@ -12,6 +12,7 @@ import gopher.live.entity.HostLiving;
 import gopher.live.entity.Spawner;
 import gopher.live.inventory.HostPlayerInventory;
 import gopher.live.inventory.HostView;
+import gopher.live.inventory.PluginWindow;
 import gopher.live.inventory.Mirrors;
 import gopher.live.world.Places;
 import gopher.value.item.HostStack;
@@ -44,6 +45,8 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
     /** The ticks in which items may be used again, by their group. */
     private HostPlayerInventory inventory;
     private HostView view;
+    /** What a plugin shows instead of a window of the core, or null. */
+    private volatile PluginWindow window;
 
     @Override
     public HostPlayerInventory getInventory() {
@@ -67,9 +70,29 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
 
     /** The open window. The object stays the same while the window does, and keeps its inventory alive. */
     @Override
-    public HostView getOpenInventory() {
+    public InventoryView getOpenInventory() {
+        PluginWindow shown = window;
+        if (shown != null) {
+            return shown.view();
+        }
         HostView open = ask(id -> view(HostView.CURRENT));
         return open == null ? HostView.closed(this) : open;
+    }
+
+    public PluginWindow window() {
+        return window;
+    }
+
+    public void window(PluginWindow shown) {
+        window = shown;
+    }
+
+    /** The client shows only one window at a time. */
+    private void replaceWindow() {
+        PluginWindow shown = window;
+        if (shown != null) {
+            shown.close(InventoryCloseEvent.Reason.OPEN_NEW, false);
+        }
     }
 
     /** The window with this number, which an event of the core has named. */
@@ -96,6 +119,7 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
     /** The inventory is held until the window holds it, because the core frees what nobody holds. */
     @Override
     public InventoryView openInventory(Inventory inventory) {
+        replaceWindow();
         try {
             return isGone() || !Live.inventories().open(this, inventory) ? null : getOpenInventory();
         } finally {
@@ -114,6 +138,7 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
         if (isGone() || !force && !List.of(blocks).contains(place.getBlock().getType())) {
             return null;
         }
+        replaceWindow();
         try {
             int view = Live.core().viewOpenBlock(getEntityId(), Registries.MENUS.of(menu), Places.toWire(place));
             return view < 0 ? null : getOpenInventory();
@@ -167,11 +192,19 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
 
     @Override
     public void closeInventory(InventoryCloseEvent.Reason reason) {
+        PluginWindow shown = window;
+        if (shown != null) {
+            shown.close(reason, true);
+            return;
+        }
         change(core -> core.viewClose(getEntityId(), reason.name()));
     }
 
     @Override
     public ItemStack getItemOnCursor() {
+        if (window != null) {
+            return window.cursor();
+        }
         return Mirrors.of(cursor(), this::cursor, this::setItemOnCursor);
     }
 
@@ -182,6 +215,10 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
 
     @Override
     public void setItemOnCursor(ItemStack item) {
+        if (window != null) {
+            window.cursor(item);
+            return;
+        }
         change(core -> core.viewSetCursor(getEntityId(), Stacks.toWire(item)));
     }
 

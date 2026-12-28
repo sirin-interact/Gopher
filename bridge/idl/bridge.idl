@@ -356,6 +356,10 @@ op 540 entity.hang(id entity, face u8, variant str, force bool) -> bool main T2;
 // Without a holder the lead comes off. Answers false when that cannot be.
 op 541 entity.lead(id entity, holder entity) -> bool main T2;
 
+// ---- what plugins do around the API ---------------------------------------------------------------------------------
+// Replaces the file of a player who is away. It has the form of server.offline and may lack the statistics. Answers false for somebody who plays.
+op 620 server.keep(id uuid, data nbt) -> bool sync T3;
+
 // ---- events: E0, 20 or more plugins --------------------------------------------------------------------------------
 event 1 PlayerJoin main E0 { p player; mut message opt<text>; }
 event 2 PlayerQuit main E0 { p player; mut message opt<text>; reason u8; }

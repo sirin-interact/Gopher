@@ -1883,4 +1883,15 @@ public final class Core {
         In ans = port.call(541);
         return ans.bool();
     }
+
+    /** Op 620, sync. */
+    public boolean serverKeep(UUID id, byte[] data) {
+        Stack.check(620);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.uuid(id);
+        req.bytes(data);
+        In ans = port.call(620);
+        return ans.bool();
+    }
 }
