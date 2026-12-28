@@ -42,7 +42,8 @@ const (
 	uselessRuns = 2 // in a row, without a single answer, after which starting has to pause
 	pause       = 30 * time.Second
 	mostRefused = 1 << 16
-	mostCalls   = 256 // at once
+	grudge      = 10 * time.Minute // against a request that crashed the JVM twice
+	mostCalls   = 256              // at once
 )
 
 // Runtime is what the helper runs on.
@@ -83,6 +84,7 @@ type World struct {
 type Helper struct {
 	o        Options
 	farewell time.Duration
+	grudge   time.Duration
 	room     chan struct{} // holds a value for each call, and as many as fit for one that may have crashed the JVM before
 	filling  chan struct{} // holds a value while somebody fills room
 
@@ -97,7 +99,12 @@ type Helper struct {
 	calls   int
 	idle    *time.Timer
 	closed  bool
-	refused map[[sha256.Size]byte]error // requests that crashed the JVM twice
+	refused map[[sha256.Size]byte]refusal // requests that crashed the JVM twice
+}
+
+type refusal struct {
+	err   error
+	until time.Time // because the system may have ended the JVM both times, such as when memory is short
 }
 
 var (
@@ -118,7 +125,8 @@ func New(o Options) *Helper {
 		o.Running = func(bool) {}
 	}
 	return &Helper{
-		o: o, places: map[key.Key]*opened{}, ending: map[string]chan struct{}{}, farewell: farewell, room: make(chan struct{}, mostCalls), filling: make(chan struct{}, 1), refused: map[[sha256.Size]byte]error{},
+		o: o, places: map[key.Key]*opened{}, ending: map[string]chan struct{}{}, farewell: farewell, room: make(chan struct{}, mostCalls),
+		filling: make(chan struct{}, 1), refused: map[[sha256.Size]byte]refusal{}, grudge: grudge,
 	}
 }
 
@@ -301,7 +309,7 @@ func (h *Helper) ask(ctx context.Context, kind byte, request []byte, use func(co
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		if len(h.refused) < mostRefused {
-			h.refused[nameOf(kind, request)] = err
+			h.refused[nameOf(kind, request)] = refusal{err, time.Now().Add(h.grudge)}
 		}
 	}
 	return err
@@ -311,14 +319,20 @@ func nameOf(kind byte, request []byte) [sha256.Size]byte {
 	return sha256.Sum256(append([]byte{kind}, request...))
 }
 
-// refusal returns what happened to a request that crashed the JVM twice.
+// refusal returns what happened to a request that crashed the JVM twice, until it may try again.
 func (h *Helper) refusal(kind byte, request []byte) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if len(h.refused) == 0 {
 		return nil
 	}
-	return h.refused[nameOf(kind, request)]
+	name := nameOf(kind, request)
+	no := h.refused[name]
+	if no.err != nil && !time.Now().Before(no.until) {
+		delete(h.refused, name)
+		return nil
+	}
+	return no.err
 }
 
 // occupy takes the places of so many calls and returns what gives them back.

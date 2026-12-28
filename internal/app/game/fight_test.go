@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/codec"
@@ -14,6 +15,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -469,6 +471,7 @@ func TestTheEndOfEveryVersion(t *testing.T) {
 		if level() != overworld {
 			t.Fatal("Alice left although a plugin forbids it")
 		}
+		a.confirm()
 		r.do(func() { refuse = false })
 		a.push(in.Move{Pos: geom.Vec3{X: 4.5, Y: 4, Z: 6.5}, HasPos: true, OnGround: true}, in.TickEnd{})
 		a.wait(110)
@@ -490,8 +493,20 @@ func TestTheEndOfEveryVersion(t *testing.T) {
 			}
 		})
 		a.wait(15)
+		gate := geom.BlockPos{X: 100, Y: 49, Z: 0}
 		r.do(func() {
-			r.blocks.Set(end, geom.BlockPos{X: 100, Y: 49, Z: 0}, stateOf(r.data, "minecraft:end_portal"), true)
+			r.blocks.Set(end, gate, stateOf(r.data, "minecraft:end_gateway"), true)
+			r.blocks.SetEntityData(end, gate, nbt.NewCompound().Put("exit_portal", []int32{40, 30, -40}))
+		})
+		r.until("the exit of the gateway", func() bool { return a.at().X < 50 })
+		if at := a.at(); who.session.Level() != end || at.X < 35 || at.X > 46 || at.Z < -45 || at.Z > -34 || at.Y != 4 {
+			t.Errorf("Alice comes out of the gateway at %+v", at)
+		}
+		a.confirm()
+		a.wait(15)
+		r.do(func() {
+			here := block.At(who.body.Body.Pos)
+			r.blocks.Set(end, here, stateOf(r.data, "minecraft:end_portal"), true)
 		})
 		r.until("the way home", func() bool { return level() == overworld })
 		if at := a.at(); at.X < 8 || at.X > 11 || at.Z < 8 || at.Z > 11 {
@@ -631,5 +646,66 @@ func TestMobsSurviveARestart(t *testing.T) {
 		if list := entities.LivingOf(chickens[0]).Effects(); len(list) != 1 || list[0].Level != 3 {
 			t.Errorf("the chicken has the effects %+v", list)
 		}
+	})
+}
+
+// TestSlowLandBehindPortals: the other side may take a minute to be made, and the world goes on meanwhile.
+func TestSlowLandBehindPortals(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
+		gate := make(chan struct{})
+		open := sync.OnceFunc(func() { close(gate) })
+		t.Cleanup(open)
+		r.disk.chunks.mu.Lock()
+		r.disk.chunks.delay = func(name key.Key) {
+			if name != overworld {
+				<-gate
+			}
+		}
+		r.disk.chunks.mu.Unlock()
+		a, b := r.join("Alice"), r.join("Bob")
+		alice, bob := a.person(), b.person()
+		level := func(p *person) (name key.Key) {
+			r.do(func() { name = r.entities.Level(p.body.Entity).Dim.Key })
+			return name
+		}
+		away := func(p *person) (away bool) {
+			r.do(func() {
+				x := r.portals.by[p.body.ID]
+				away = x != nil && x.away
+			})
+			return away
+		}
+		r.must("fill 3 3 3 6 6 5 minecraft:obsidian")
+		r.must("fill 4 4 4 5 5 4 minecraft:lava")
+		r.must("fill 4 6 4 5 6 4 minecraft:end_portal")
+		r.must("fill 13 3 4 16 7 4 minecraft:obsidian")
+		r.must("fill 14 4 4 15 6 4 minecraft:air")
+		r.must("setblock 14 4 4 minecraft:fire")
+		r.must("gamemode survival Alice")
+		r.must("tp Alice 5 6 4.5")
+		a.confirm()
+		r.must("tp Bob 15 4 4.5")
+		b.confirm()
+		r.until("both in their portals", func() bool { return away(alice) && away(bob) })
+		b.push(in.Move{Pos: geom.Vec3{X: 15, Y: 4, Z: 6.5}, HasPos: true, OnGround: true}, in.TickEnd{})
+		for i := range 40 {
+			a.push(in.Move{Pos: geom.Vec3{X: 5, Y: 6 - float64(i)/20, Z: 4.5}, HasPos: true}, in.TickEnd{})
+			a.wait(1)
+		}
+		open()
+		r.until("the End", func() bool { return level(alice) == theEnd })
+		r.until("the end of the search", func() bool { return !away(bob) })
+		a.confirm()
+		a.wait(5)
+		r.do(func() {
+			if alice.body.Health < 20 || alice.body.Fire > 0 {
+				t.Errorf("Alice has %v health and burns for %d ticks", alice.body.Health, alice.body.Fire)
+			}
+		})
+		if at := b.at(); level(bob) != overworld || at.Z != 6.5 {
+			t.Errorf("Bob has left the portal, but is in %s at %v", level(bob), at)
+		}
+		b.push(in.Move{Pos: geom.Vec3{X: 15, Y: 4, Z: 4.5}, HasPos: true, OnGround: true}, in.TickEnd{})
+		r.until("the nether", func() bool { return level(bob) == theNether })
 	})
 }

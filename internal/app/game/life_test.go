@@ -16,6 +16,21 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
+// lying counts the items of a kind on the ground.
+func (r *rig) lying(name key.Key) (n int32) {
+	r.Helper()
+	r.do(func() {
+		for _, l := range r.lands {
+			for e := range l.level.Ents.(*entity.Index).All() {
+				if it, ok := e.Logic.(*entities.Item); ok && it.Stack.Item == itemOf(r.disk.data, name) {
+					n += it.Stack.Count
+				}
+			}
+		}
+	})
+	return n
+}
+
 // has counts the items of a kind that a person carries.
 func (p *person) has(name key.Key) (n int32) {
 	for i := range inventory.PlayerSize {

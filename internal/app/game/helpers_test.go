@@ -83,6 +83,7 @@ type chunkStore struct {
 	mu     sync.Mutex
 	images map[geom.ChunkPos]*world.Image
 	mobs   map[geom.ChunkPos][]*nbt.Compound
+	delay  func(key.Key) // of every chunk
 }
 
 func (c *chunkStore) Freeze(col *world.Column, mobs []*nbt.Compound) *world.Image {
@@ -107,6 +108,12 @@ func (c *chunkStore) Save(ctx context.Context, images []*world.Image) error {
 
 // Load builds saved chunks anew from their images.
 func (c *chunkStore) Load(_ context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
+	c.mu.Lock()
+	delay := c.delay
+	c.mu.Unlock()
+	if delay != nil {
+		delay(d.Key)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	im := c.images[p]

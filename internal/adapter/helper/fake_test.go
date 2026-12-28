@@ -237,6 +237,16 @@ func TestSecondCrashIsReported(t *testing.T) {
 	if _, err := order(t, h, "hello"); err != nil {
 		t.Error(err)
 	}
+
+	// Somebody else may have ended the processes, so it is not refused for ever.
+	h.grudge = 0
+	if _, err := order(t, h, "crash another chunk"); err == nil {
+		t.Error("nothing crashed")
+	}
+	before := starts.Load()
+	if _, err := order(t, h, "crash another chunk"); err == nil || starts.Load() == before {
+		t.Errorf("the chunk is not tried again: %v", err)
+	}
 }
 
 func TestBrokenAnswerIsACrash(t *testing.T) {
