@@ -82,7 +82,8 @@ final class Reflect {
             return;
         }
         for (Method m : type.getDeclaredMethods()) {
-            if (m.getName().equals(key.name) && m.getParameterCount() == key.arguments && Modifier.isStatic(m.getModifiers()) == key.isStatic && !m.isBridge()) {
+            boolean fits = m.getName().equals(key.name) && m.getParameterCount() == key.arguments && Modifier.isStatic(m.getModifiers()) == key.isStatic;
+            if (fits && !m.isBridge()) {
                 found.add(m);
             }
         }
@@ -96,11 +97,12 @@ final class Reflect {
         Class<?>[] parameters = member.getParameterTypes();
         for (int i = 0; i < parameters.length; i++) {
             Class<?> parameter = parameters[i];
-            if (arguments[i] == null) {
-                if (parameter.isPrimitive()) {
+            if (parameter.isPrimitive()) {
+                parameter = MethodType.methodType(parameter).wrap().returnType();
+                if (!parameter.isInstance(arguments[i])) {
                     return false;
                 }
-            } else if (!parameter.isInstance(arguments[i]) && !(parameter.isPrimitive() && MethodType.methodType(parameter).wrap().returnType().isInstance(arguments[i]))) {
+            } else if (arguments[i] != null && !parameter.isInstance(arguments[i])) {
                 return false;
             }
         }

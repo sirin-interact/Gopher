@@ -48,9 +48,13 @@ const (
 func (h *Helper) start() *session {
 	s := newSession()
 	s.tail.to = h.o.Output
-	world := h.world
+	world, before := h.world, h.leaving
+	h.leaving = nil
 	go func() {
 		defer close(s.ready)
+		if before != nil {
+			<-before.ended // both use the same files
+		}
 		ctx, cancel := context.WithTimeoutCause(context.Background(), startLimit, fmt.Errorf("no sign of life within %v", startLimit))
 		defer cancel()
 		if err := h.launch(ctx, s); err != nil {
@@ -76,6 +80,9 @@ func (h *Helper) launch(ctx context.Context, s *session) error {
 	}
 	dir, err := filepath.Abs(h.o.Dir)
 	if err != nil {
+		return err
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "logs")); err != nil { // the game starts a new file each time
 		return err
 	}
 	jar, err := writeJar(dir)
@@ -131,7 +138,7 @@ func (h *Helper) arguments(r Runtime, dir, jar string) ([]string, error) {
 		"-Dmax.bg.threads=" + strconv.Itoa(h.o.Threads),
 		"-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8", "-Djava.awt.headless=true",
 		"-XX:+ExitOnOutOfMemoryError",
-		"-XX:+UseParallelGC", "-XX:ParallelGCThreads=" + strconv.Itoa(h.o.Threads),
+		"-XX:+UseG1GC", "-XX:ConcGCThreads=1", "-XX:ParallelGCThreads=" + strconv.Itoa(h.o.Threads),
 	}
 	if r.Major >= noFinalFields {
 		args = append(args, "--enable-final-field-mutation=ALL-UNNAMED")

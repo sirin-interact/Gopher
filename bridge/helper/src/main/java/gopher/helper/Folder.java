@@ -10,9 +10,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.BiPredicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -26,8 +28,8 @@ final class Folder {
         saved("(maps/\\d+|map_\\d+)", "MAP_DATA"),
         saved("(chunk_tickets|chunks)", "FORCED_CHUNKS"),
         saved("raids(_end)?", "RAIDS"),
-        saved("(custom_boss_events|ender_dragon_fight|game_rules|random_sequences|scheduled_events|scoreboard|stopwatches|wandering_trader|weather|world_border"
-            + "|world_clocks|world_gen_settings)", ""));
+        saved("(custom_boss_events|ender_dragon_fight|game_rules|random_sequences|scheduled_events|scoreboard|stopwatches|wandering_trader"
+            + "|weather|world_border|world_clocks|world_gen_settings)", ""));
 
     private final Fixers fixers;
     private final Path root;
@@ -51,12 +53,14 @@ final class Folder {
     }
 
     private void level() throws IOException {
-        Object access = call(callStatic(game("world.level.storage.LevelStorageSource"), "createDefault", root.getParent()), "createAccess", root.getFileName().toString());
+        Object source = callStatic(game("world.level.storage.LevelStorageSource"), "createDefault", root.getParent());
+        Object access = call(source, "createAccess", root.getFileName().toString());
         Object upgraded;
         try {
             if (Reflect.hasGame("util.filefix.FileFixerUpper")) {
                 Object files = callStatic(game("util.datafix.DataFixers"), "getFileFixer");
-                upgraded = call(files, "fix", access, call(access, "getUnfixedDataTagWithFallback"), construct(game("util.worldupdate.UpgradeProgress")));
+                Object progress = construct(game("util.worldupdate.UpgradeProgress"));
+                upgraded = call(files, "fix", access, call(access, "getUnfixedDataTagWithFallback"), progress);
             } else {
                 upgraded = call(access, "getDataTag");
             }
@@ -71,7 +75,8 @@ final class Folder {
     }
 
     private List<Path> dataFolders() throws IOException {
-        try (Stream<Path> all = Files.find(root, 5, (path, about) -> about.isDirectory() && path.endsWith("data") && !path.endsWith("players/data"))) {
+        BiPredicate<Path, BasicFileAttributes> isData = (path, about) -> about.isDirectory() && path.endsWith("data") && !path.endsWith("players/data");
+        try (Stream<Path> all = Files.find(root, 5, isData)) {
             return all.toList();
         }
     }

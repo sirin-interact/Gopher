@@ -168,7 +168,7 @@ public final class Main {
         }
         int x = (Integer) call(chunk, "getIntOr", "xPos", 0);
         int z = (Integer) call(chunk, "getIntOr", "zPos", 0);
-        return CompletableFuture.supplyAsync(this::terrain, workers).thenCompose(t -> t.chunk(dimension, x, z, true)).thenApplyAsync(made -> made.dimension().form.file(made.chunk()), workers);
+        return terrain().chunk(dimension, x, z, true).thenApplyAsync(made -> made.dimension().form.file(made.chunk()), workers);
     }
 
     /** Names what chunks refer to by number: how many block states there are, and the biomes. */

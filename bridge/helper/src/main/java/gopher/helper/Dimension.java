@@ -20,9 +20,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
@@ -35,8 +37,13 @@ import java.util.function.Supplier;
  */
 final class Dimension implements Source {
     private static final int KEPT = 256;
+    private static final int LET_GO = 16; // in one tick, when memory is short
+    private static final int BACKLOG = 128; // chunks on their way to the disk, which take more memory there than before
     private static final long KEPT_FOR = TimeUnit.SECONDS.toNanos(60);
     private static final String REGION = "region";
+    /** Steps after which a chunk still holds nothing of its neighbours. */
+    private static final Set<String> ALONE = Set.of("minecraft:empty", "minecraft:structure_starts", "minecraft:structure_references",
+        "minecraft:noise_biomes", "minecraft:biomes", "minecraft:noise", "minecraft:surface");
 
     /** A chunk that somebody has asked for. It stays for a while, since its neighbours usually follow. */
     private static final class Wanted {
@@ -61,11 +68,13 @@ final class Dimension implements Source {
     private final Object storage;
     private final Object ticket;
     private final Object lastStep;
-    private final Object firstShared; // step from which on a chunk may hold something of its neighbours
+    private final Executor background;
     private final Executor files;
     private final Regions world;
     private final Regions own;
+    private final Executor writer = Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().name("writer").factory());
     private final Map<Long, Integer> stored = new ConcurrentHashMap<>();
+    private final Map<Long, CompletableFuture<Object>> leaving = new ConcurrentHashMap<>();
     private final Map<Long, Wanted> wanted = new HashMap<>();
     private final Deque<Wanted> done = new ArrayDeque<>();
 
@@ -73,10 +82,9 @@ final class Dimension implements Source {
         form = new ChunkForm(level, registries);
         chunks = call(level, "getChunkSource");
         map = get(chunks, "chunkMap");
+        background = (Executor) callStatic(game("util.Util"), "backgroundExecutor");
         files = (Executor) callStatic(game("util.Util"), "ioPool");
-        Class<?> status = game("world.level.chunk.status.ChunkStatus");
-        lastStep = getStatic(status, "SPAWN");
-        firstShared = getStatic(status, Reflect.hasField(status, "CARVERS") ? "CARVERS" : "TERRAIN");
+        lastStep = getStatic(game("world.level.chunk.status.ChunkStatus"), "SPAWN");
         Class<?> kind = game("server.level.TicketType");
         ticket = construct(game("server.level.Ticket"), construct(kind, getStatic(kind, "NO_TIMEOUT"), getStatic(kind, "FLAG_LOADING")),
             callStatic(game("server.level.ChunkLevel"), "byStatus", lastStep));
@@ -125,7 +133,8 @@ final class Dimension implements Source {
         chunk.old = old;
         wanted.put(key(x, z), chunk);
         call(chunks, "addTicket", ticket, chunk.position);
-        ((CompletableFuture<?>) call(chunks, "getChunkFutureMainThread", x, z, lastStep, true)).whenComplete((result, problem) -> finish(chunk, result, problem));
+        CompletableFuture<?> made = (CompletableFuture<?>) call(chunks, "getChunkFutureMainThread", x, z, lastStep, true);
+        made.whenComplete((result, problem) -> finish(chunk, result, problem));
         return chunk.finished;
     }
 
@@ -147,9 +156,10 @@ final class Dimension implements Source {
         return (Boolean) call(chunks, "pollTask");
     }
 
-    /** Lets go of chunks, and with them of everything around them. */
-    void tick(boolean closing) throws IOException {
+    /** Lets go of old chunks, and with them of everything around them. */
+    void tick(boolean closing, boolean crowded) throws IOException {
         long now = System.nanoTime();
+        int most = closing ? 0 : crowded ? Math.min(KEPT, Math.max(done.size() - LET_GO, 0)) : KEPT;
         for (Wanted chunk : List.copyOf(wanted.values())) {
             if (chunk.finished.isCompletedExceptionally()) {
                 release(chunk);
@@ -158,7 +168,8 @@ final class Dimension implements Source {
                 done.add(chunk);
             }
         }
-        while (!done.isEmpty() && (closing || done.size() > KEPT || now - done.peek().since > KEPT_FOR)) {
+        boolean flowing = closing || leaving.size() + (Integer) call(get(storage, "pendingWrites"), "size") < BACKLOG;
+        while (flowing && (done.size() > most || !done.isEmpty() && now - done.peek().since > KEPT_FOR)) {
             release(done.remove());
         }
         BooleanSupplier always = () -> true;
@@ -191,24 +202,25 @@ final class Dimension implements Source {
         Class<?> finished = game("world.level.chunk.ImposterProtoChunk");
         for (Object holder : List.copyOf(((Map<?, ?>) get(map, "visibleChunkMap")).values())) {
             Object chunk = call(holder, "getLatestChunk");
-            if (begun.isInstance(chunk) && !finished.isInstance(chunk) && !(Boolean) call(call(chunk, "getPersistedStatus"), "isBefore", firstShared)) {
+            if (begun.isInstance(chunk) && !finished.isInstance(chunk) && !ALONE.contains(call(chunk, "getPersistedStatus").toString())) {
                 call(map, "save", chunk);
             }
         }
     }
 
-    boolean isEmpty() {
-        return (Integer) call(map, "size") == 0;
+    /** Counts the chunks in memory, whatever their state. */
+    int size() {
+        return (Integer) call(map, "size");
     }
 
     private void release(Wanted chunk) throws IOException {
         wanted.remove(key(chunk.x, chunk.z));
         if (!chunk.finished.isCompletedExceptionally()) {
-            Object holder = call(map, "getUpdatingChunkIfPresent", call(chunk.position, Reflect.has(chunk.position.getClass(), "pack", 0) ? "pack" : "toLong"));
+            String number = Reflect.has(chunk.position.getClass(), "pack", 0) ? "pack" : "toLong";
+            Object holder = call(map, "getUpdatingChunkIfPresent", call(chunk.position, number));
             call(call(holder, "getLatestChunk"), "tryMarkSaved"); // in our files it would come back without its entities
             if (!chunk.old && world.saved(chunk.x, chunk.z) < chunk.askedAt) {
-                Finished finished = chunk.finished.join();
-                store(storage, chunk.position, () -> form.unfinished(finished));
+                store(storage, chunk.position, chunk.finished.thenApplyAsync(form::unfinished, background)::join);
             } else if (own.saved(chunk.x, chunk.z) != 0) {
                 remove(chunk.position);
             }
@@ -218,7 +230,7 @@ final class Dimension implements Source {
 
     private void remove(Object position) {
         stored.remove(key(x(position), z(position)));
-        Storage.own(storage, "store", position, (Supplier<?>) () -> null);
+        writer.execute(() -> Storage.own(storage, "store", position, (Supplier<?>) () -> null));
     }
 
     /** Removes chunks from our files that the core has saved since. */
@@ -230,18 +242,24 @@ final class Dimension implements Source {
         }
     }
 
-    CompletableFuture<?> flush() {
-        return (CompletableFuture<?>) call(storage, "synchronize", true);
+    /** Waits until everything is on the disk. */
+    void flush() {
+        CompletableFuture.runAsync(() -> { }, writer).join();
+        ((CompletableFuture<?>) call(storage, "synchronize", true)).join();
     }
 
     @Override
     public CompletableFuture<Object> load(Object storage, Object position) {
-        return existing(position).thenCompose(tag -> tag == null ? Storage.own(storage, "loadAsync", position) : CompletableFuture.completedFuture(Optional.of(tag)));
+        CompletableFuture<Object> last = leaving.get(key(x(position), z(position)));
+        return (last != null ? last : existing(position)).thenCompose(tag -> tag == null
+            ? Storage.own(storage, "loadAsync", position)
+            : CompletableFuture.completedFuture(Optional.of(tag)));
     }
 
     @Override
     public CompletableFuture<Object> scan(Object storage, Object position, Object visitor) {
-        return existing(position).thenCompose(tag -> {
+        CompletableFuture<Object> last = leaving.get(key(x(position), z(position)));
+        return (last != null ? last : existing(position)).thenCompose(tag -> {
             if (tag == null) {
                 return Storage.own(storage, "scanChunk", position, visitor);
             }
@@ -250,10 +268,40 @@ final class Dimension implements Source {
         });
     }
 
+    /**
+     * The storage of the game has one thread, which would wait here until the chunk is packed, and everybody who loads one with it. So it gets
+     * the chunk when it is ready. New chunks that hold nothing of their neighbours yet come out the same again and are not kept.
+     */
     @Override
     public CompletableFuture<Object> store(Object storage, Object position, Supplier<?> tag) {
-        stored.put(key(x(position), z(position)), (int) (System.currentTimeMillis() / 1000));
-        return Storage.own(storage, "store", position, tag);
+        int x = x(position);
+        int z = z(position);
+        long key = key(x, z);
+        boolean fresh = !stored.containsKey(key) && isNew(x, z);
+        stored.put(key, (int) (System.currentTimeMillis() / 1000));
+        CompletableFuture<Object> content = new CompletableFuture<>();
+        leaving.put(key, content);
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                Object packed = tag.get();
+                Object kept = fresh && ALONE.contains(Fixers.status(packed)) ? null : packed;
+                content.complete(kept);
+                return Storage.own(storage, "store", position, (Supplier<?>) () -> kept);
+            } catch (Throwable e) {
+                content.completeExceptionally(e);
+                throw e;
+            } finally {
+                leaving.remove(key, content);
+            }
+        }, writer).thenCompose(written -> written);
+    }
+
+    private boolean isNew(int x, int z) {
+        try {
+            return world.saved(x, z) == 0 && own.saved(x, z) == 0;
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     private static int x(Object position) {

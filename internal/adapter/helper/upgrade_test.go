@@ -217,6 +217,14 @@ func (e edition) upgradeChunks(t *testing.T, file string) {
 		}
 		places, upgraded[p] = append(places, p), c
 	}
+	if p, ok := begunIn(t, file); ok {
+		if c := load(t, saved, d, p); c.Status != world.Partial || !c.Extra.Has("status") {
+			t.Fatalf("chunk %v is not only begun", p)
+		}
+		c, _, err := h.Generate(t.Context(), d, p)
+		must(t, err)
+		places, upgraded[p] = append(places, p), c
+	}
 	want := e.chunks(t, e.referenceIn(t, alone, dim, func(level string) { place(e.folder(level, dim)) }, places), nil)
 	var sum difference
 	for _, p := range places {
@@ -238,13 +246,12 @@ var (
 	decorated = append([]string{"decorated", "features", "minecraft:features", "minecraft:initialize_light", "minecraft:light"}, finished...)
 )
 
-// finishedIn lists the chunks of a region file that were finished in their version and whose neighbours had their trees and ores. Otherwise
-// the game would add those of the neighbours, even to a finished chunk.
-func finishedIn(tb testing.TB, name string) (all []geom.ChunkPos) {
+// statesIn returns how far each chunk of a region file is, in the words of its version.
+func statesIn(tb testing.TB, name string) map[geom.ChunkPos]string {
 	tb.Helper()
 	b, err := os.ReadFile(name)
 	must(tb, err)
-	status := map[geom.ChunkPos]string{}
+	states := map[geom.ChunkPos]string{}
 	for i := range 1024 {
 		at := int(binary.BigEndian.Uint32(b[4*i:])>>8) * 4096
 		if at == 0 {
@@ -260,26 +267,53 @@ func finishedIn(tb testing.TB, name string) (all []geom.ChunkPos) {
 		}
 		x, _ := c.Int32("xPos")
 		z, _ := c.Int32("zPos")
-		text, _ := c.String("Status")
+		status, _ := c.String("Status")
 		populated, _ := c.Bool("TerrainPopulated")
 		if lit, _ := c.Bool("LightPopulated"); populated && lit {
-			text = "full"
+			status = "full"
 		} else if populated {
-			text = "features"
+			status = "features"
 		}
-		status[geom.ChunkPos{X: x, Z: z}] = text
+		states[geom.ChunkPos{X: x, Z: z}] = status
 	}
-	for p, text := range status {
-		inside := slices.Contains(finished, text)
+	return states
+}
+
+func inOrder(places []geom.ChunkPos) []geom.ChunkPos {
+	slices.SortFunc(places, func(a, b geom.ChunkPos) int { return cmp.Or(cmp.Compare(a.X, b.X), cmp.Compare(a.Z, b.Z)) })
+	return places
+}
+
+// finishedIn lists the chunks that were finished in their version and whose neighbours had their trees and ores. Otherwise the game would
+// add those of the neighbours, even to a finished chunk.
+func finishedIn(tb testing.TB, name string) (all []geom.ChunkPos) {
+	tb.Helper()
+	states := statesIn(tb, name)
+	for p, state := range states {
+		inside := slices.Contains(finished, state)
 		for dx := range int32(3) {
 			for dz := range int32(3) {
-				inside = inside && slices.Contains(decorated, status[geom.ChunkPos{X: p.X + dx - 1, Z: p.Z + dz - 1}])
+				inside = inside && slices.Contains(decorated, states[geom.ChunkPos{X: p.X + dx - 1, Z: p.Z + dz - 1}])
 			}
 		}
 		if inside {
 			all = append(all, p)
 		}
 	}
-	slices.SortFunc(all, func(a, b geom.ChunkPos) int { return cmp.Or(cmp.Compare(a.X, b.X), cmp.Compare(a.Z, b.Z)) })
-	return all
+	return inOrder(all)
+}
+
+// begunIn returns the first chunk that had its trees and ores but was not finished.
+func begunIn(tb testing.TB, name string) (geom.ChunkPos, bool) {
+	tb.Helper()
+	var all []geom.ChunkPos
+	for p, state := range statesIn(tb, name) {
+		if slices.Contains(decorated, state) && !slices.Contains(finished, state) {
+			all = append(all, p)
+		}
+	}
+	if len(all) == 0 {
+		return geom.ChunkPos{}, false
+	}
+	return inOrder(all)[0], true
 }

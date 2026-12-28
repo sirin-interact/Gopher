@@ -80,7 +80,8 @@ type Helper struct {
 	mu      sync.Mutex
 	world   []byte // the request that opens it
 	session *session
-	useless int // runs in a row
+	leaving *session // the last one that was stopped, which may still write
+	useless int      // runs in a row
 	calls   int
 	idle    *time.Timer
 	closed  bool
@@ -331,7 +332,7 @@ func (h *Helper) rest() {
 		h.mu.Unlock()
 		return
 	}
-	h.session = nil
+	h.session, h.leaving = nil, s
 	h.mu.Unlock()
 	s.stop()
 }

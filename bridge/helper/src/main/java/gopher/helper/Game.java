@@ -30,6 +30,7 @@ final class Game {
     /** Must run on the thread that will also run the levels. */
     Game(World world) {
         Bootstrap.run();
+        callStatic(game("world.level.chunk.storage.RegionFileVersion"), "configure", "lz4"); // for our own files, which nobody else reads
         access = call(callStatic(game("world.level.storage.LevelStorageSource"), "createDefault", world.scratch()), "createAccess", LEVEL);
         Object packs = callStatic(game("server.packs.repository.ServerPacksSource"), "createPackRepository", world.datapacks(),
             call(call(access, "parent"), "getWorldDirValidator"));
@@ -79,7 +80,8 @@ final class Game {
         } else {
             Object rules = construct(game("world.level.gamerules.GameRules"), call(config, "enabledFeatures"));
             Object normal = getStatic(game("world.Difficulty"), "NORMAL");
-            data = construct(levelData, construct(levelSettings, LEVEL, survival, false, normal, false, rules, config), call(generation, "options"), special, stability);
+            Object named = construct(levelSettings, LEVEL, survival, false, normal, false, rules, config);
+            data = construct(levelData, named, call(generation, "options"), special, stability);
             cookie = data;
         }
         call(data, "setInitialized", true);

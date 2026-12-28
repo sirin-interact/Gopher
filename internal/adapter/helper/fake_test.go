@@ -60,11 +60,17 @@ func pretend(port string) error {
 		b = append(binary.BigEndian.AppendUint32(b, id), kind)
 		_, _ = c.Write(append(b, text...))
 	}
+	// The real one also locks its files.
+	lock := "running"
+	if err := os.Mkdir(lock, 0o755); err != nil && os.Getenv("GOPHER_TEST_LOCK") != "" {
+		return err
+	}
 	worlds := 0
 	for {
 		var size [4]byte
 		if _, err := io.ReadFull(c, size[:]); errors.Is(err, io.EOF) {
-			return nil
+			time.Sleep(50 * time.Millisecond)
+			return os.Remove(lock)
 		} else if err != nil {
 			return err
 		}
@@ -217,6 +223,20 @@ func TestSilentProcessIsGivenUp(t *testing.T) {
 	h, starts := pretended(t, func(o *Options) { o.Silence = 300 * time.Millisecond })
 	if _, err := order(t, h, "hang"); err == nil || !strings.Contains(err.Error(), "no answer") || starts.Load() != 2 {
 		t.Errorf("%v after %d starts", err, starts.Load())
+	}
+}
+
+func TestNextProcessWaitsForTheLast(t *testing.T) {
+	t.Setenv("GOPHER_TEST_LOCK", "1")
+	h, starts := pretended(t, func(o *Options) { o.Idle = time.Millisecond })
+	for range 10 {
+		if _, err := order(t, h, "hello"); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if starts.Load() < 2 {
+		t.Error("the process was never stopped")
 	}
 }
 

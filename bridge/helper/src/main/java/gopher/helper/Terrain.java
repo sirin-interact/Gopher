@@ -23,6 +23,8 @@ final class Terrain {
     private static final long TICK = TimeUnit.MILLISECONDS.toNanos(50);
     private static final long PAUSE = TimeUnit.MILLISECONDS.toNanos(1);
     private static final long QUIET = TimeUnit.SECONDS.toNanos(5);
+    /** How many chunks fit into the memory besides the game itself and the work under way. */
+    private static final long MOST = Math.max((Runtime.getRuntime().maxMemory() - (300L << 20)) / (90 << 10), 1024);
     private static final long CLOSING = TimeUnit.SECONDS.toNanos(20);
 
     /** A finished chunk and the dimension that can write it. */
@@ -158,28 +160,28 @@ final class Terrain {
         return busy;
     }
 
+    private int size() {
+        return dimensions.values().stream().mapToInt(Dimension::size).sum();
+    }
+
     private void tick(boolean leaving) throws IOException {
+        boolean crowded = size() > MOST;
         for (Dimension dimension : dimensions.values()) {
-            dimension.tick(leaving);
+            dimension.tick(leaving, crowded);
         }
         ((Queue<?>) get(game.server, "pendingRunnables")).clear(); // points of interest for villagers, which the core finds by itself
     }
 
     private void save() throws IOException {
         long until = System.nanoTime() + CLOSING;
-        boolean empty = false;
-        while (!empty && System.nanoTime() < until) {
+        while (size() > 0 && System.nanoTime() < until) {
             tick(true);
             if (!step()) {
                 LockSupport.parkNanos(this, PAUSE);
             }
-            empty = true;
-            for (Dimension dimension : dimensions.values()) {
-                empty &= dimension.isEmpty();
-            }
         }
         for (Dimension dimension : dimensions.values()) {
-            dimension.flush().join();
+            dimension.flush();
         }
     }
 

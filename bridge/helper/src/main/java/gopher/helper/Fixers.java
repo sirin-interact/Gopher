@@ -63,7 +63,7 @@ final class Fixers {
         return upgraded;
     }
 
-    private static String status(Object chunk) {
+    static String status(Object chunk) {
         String status = Nbt.string(chunk, "status");
         return status.isEmpty() ? Nbt.string(chunk, "Status") : status;
     }
