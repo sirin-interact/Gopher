@@ -26,6 +26,10 @@ func (s *Entities) fall(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
 		l.Fallen = 0
 		return
 	}
+	if len(l.ailments) > 0 && (l.Effect(s.known.softFall) > 0 || l.Effect(s.known.lift) > 0) {
+		l.Fallen = 0
+		return
+	}
 	wet := l.fluids.Water > 0
 	if d.Y < 0 {
 		from := geom.Vec3{X: e.Body.Pos.X - d.X, Y: e.Body.Pos.Y - d.Y, Z: e.Body.Pos.Z - d.Z}

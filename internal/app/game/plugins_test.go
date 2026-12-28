@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port/fake"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -360,29 +361,14 @@ func TestEffects(t *testing.T) {
 	r := start(t, d, nil)
 	a := r.join("Alice")
 	who := a.person()
-	id := func(name key.Key) registry.ID { return d.data.ID(effectRegistry, name) }
+	id := func(name key.Key) registry.ID { return d.data.ID("minecraft:mob_effect", name) }
 	speed := d.data.ID("minecraft:attribute", "minecraft:movement_speed")
 	usual := who.body.Value(speed)
 	if said := r.run("effect give Alice minecraft:speed 100 1"); strings.Contains(said, "failed") {
 		t.Fatal(said)
 	}
-	r.do(func() {
-		if got := who.body.Value(speed); got < usual*1.39 || got > usual*1.41 {
-			t.Errorf("the pace is %v instead of %v", got, usual*1.4)
-		}
-		if r.effects.add(who.body.Entity, effect{id: id("minecraft:speed"), left: 5000}) {
-			t.Error("a weaker effect takes the place of a stronger one")
-		}
-		if !r.effects.add(who.body.Entity, effect{id: id("minecraft:invisibility"), left: endless}) || !who.body.Flag(r.effects.flags, 1<<invisible) {
-			t.Error("Alice can be seen")
-		}
-		if !r.effects.add(who.body.Entity, effect{id: id("minecraft:absorption"), left: 100}) || who.body.Absorption != 4 {
-			t.Errorf("absorption %v", who.body.Absorption)
-		}
-		who.body.Absorption = 1
-	})
 	a.settle()
-	if m := last[*out.Effect](a); m.Effect != id("minecraft:absorption") {
+	if m := last[*out.Effect](a); m.Effect != id("minecraft:speed") || m.Amplifier != 1 {
 		t.Errorf("the client heard of %+v", m)
 	}
 
@@ -391,52 +377,18 @@ func TestEffects(t *testing.T) {
 	a = r.join("Alice")
 	who = a.person()
 	r.do(func() {
-		list := r.effects.All(who.body.Entity)
-		if len(list) != 3 || list[0].Amplifier != 1 || list[0].Ticks > 2000 || list[0].Ticks < 1000 || list[1].Ticks != endless || who.body.Absorption != 1 {
-			t.Errorf("Alice comes back with %+v and %v of absorption", list, who.body.Absorption)
+		list := ailments{r.Game}.All(who.body.Entity)
+		if got := who.body.Value(speed); len(list) != 1 || list[0].Amplifier != 1 || list[0].Ticks > 2000 || got < usual*1.39 || got > usual*1.41 {
+			t.Errorf("Alice comes back with %+v and a pace of %v", list, got)
 		}
 	})
 	if !has(a, func(m *out.Effect) bool { return m.Effect == id("minecraft:speed") }) {
 		t.Error("the client does not know what works after a new login")
 	}
-
 	r.run("effect clear Alice")
 	r.do(func() {
-		if len(r.effects.All(who.body.Entity)) != 0 || who.body.Value(speed) != usual || who.body.Flag(r.effects.flags, 1<<invisible) || who.body.Absorption != 0 {
+		if len(who.body.Effects()) != 0 || who.body.Value(speed) != usual {
 			t.Error("something is left of the effects")
-		}
-		e := who.body.Entity
-		r.entities.SetHealth(e, 10)
-		r.effects.add(e, effect{id: id("minecraft:instant_health"), level: 0, left: 1})
-		if who.body.Health != 14 {
-			t.Errorf("healed to %v", who.body.Health)
-		}
-		r.effects.add(e, effect{id: id("minecraft:resistance"), level: 1, left: 100})
-		who.body.SetPause(0)
-		r.entities.Hurt(e, r.entities.Damage("minecraft:cactus"), 5)
-		if who.body.Health != 11 {
-			t.Errorf("hurt to %v", who.body.Health)
-		}
-		r.effects.add(e, effect{id: id("minecraft:fire_resistance"), left: 3})
-		if r.entities.Hurt(e, r.entities.Damage("minecraft:lava"), 5) {
-			t.Error("lava hurts")
-		}
-	})
-	r.until("the end of the effect", func() (gone bool) {
-		r.do(func() { gone = r.effects.level(who.body.Entity, id("minecraft:fire_resistance")) == 0 })
-		return gone
-	})
-	r.do(func() {
-		if r.effects.add(who.body.Entity, effect{id: 99, left: 5}) || r.effects.add(who.body.Entity, effect{id: 0, left: -7}) || r.effects.add(who.body.Entity, effect{id: 0}) {
-			t.Error("an effect that cannot be works")
-		}
-	})
-	r.run("kill Alice")
-	a.push(in.Respawn{})
-	a.settle()
-	r.do(func() {
-		if len(r.effects.All(who.body.Entity)) != 0 {
-			t.Error("effects outlive death")
 		}
 	})
 }
@@ -446,21 +398,21 @@ func TestEffectsOnOthers(t *testing.T) {
 	d := newDisk(testData())
 	r, h := startWithPlugins(t, d)
 	alice, bob := r.join("Alice").person(), r.join("Bob").person()
-	poison, speed := d.data.ID(effectRegistry, "minecraft:poison"), d.data.ID(effectRegistry, "minecraft:speed")
+	poison, speed := d.data.ID("minecraft:mob_effect", "minecraft:poison"), d.data.ID("minecraft:mob_effect", "minecraft:speed")
 	hear(h, func(e *event.EntityDamage) {
 		if e.ID == int32(alice.body.ID) {
-			r.effects.add(bob.body.Entity, effect{id: speed, left: 20})
+			r.entities.AddEffect(bob.body.Entity, entities.Effect{ID: speed, Ticks: 20})
 		}
 	})
 	left := func() (ticks int32) {
 		r.do(func() {
-			if x := r.effects.find(bob.body.Entity, speed); x != nil {
-				ticks = x.left
+			for _, x := range bob.body.Effects() {
+				ticks = x.Ticks
 			}
 		})
 		return ticks
 	}
-	r.do(func() { r.effects.add(alice.body.Entity, effect{id: poison, left: 26}) })
+	r.do(func() { r.entities.AddEffect(alice.body.Entity, entities.Effect{ID: poison, Ticks: 26}) })
 	r.until("the effect on Bob", func() bool { return left() > 0 })
 	r.until("its end", func() bool { return left() == 0 })
 }

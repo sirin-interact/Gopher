@@ -253,7 +253,7 @@ func (t *thought) suffer(rests bool) {
 		t.hurt(inWall, 1)
 	}
 	switch {
-	case m.kind.gills || !m.fluids.EyesWet:
+	case m.kind.gills || !m.fluids.EyesWet || m.breathesWater(&w.s.known):
 		m.Air = min(m.Air+breath, fullAir)
 	default:
 		if m.Air--; m.Air <= drownsAt {

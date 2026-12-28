@@ -76,6 +76,9 @@ const (
 	Satiated  Heal = "SATIATED"
 	Peaceful  Heal = "REGEN"
 	ByCommand Heal = "CUSTOM"
+
+	ByMagic         Heal = "MAGIC"
+	ByMagicOverTime Heal = "MAGIC_REGEN"
 )
 
 // Stance is something a player does with its body.

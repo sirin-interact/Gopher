@@ -111,7 +111,9 @@ type Entities struct {
 	jobs     []registry.ID // professions that blocks lead to, by block
 	habitats []habitat     // by biome
 	rolling  loot.Context
-	rooms    []*room // by level index
+	remedies []remedy         // by status effect
+	ailing   []*entity.Entity // that have effects, in the order they got the first one
+	rooms    []*room          // by level index
 	byName   map[key.Key]*room
 	players  []*Player
 	byBody   map[entity.ID]*Player
@@ -162,6 +164,7 @@ func New(env Env) (*Entities, error) {
 	}
 	s.readDamageTypes()
 	s.readGear()
+	s.readEffects()
 	s.readTouches()
 	s.readKinds()
 	s.readLooks()
@@ -234,6 +237,7 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.AddParallel(tick.Entities, motion{s})
 	e.AddCommit(tick.Entities, system{"players", s.tickPlayers})
 	e.AddCommit(tick.Entities, system{"riders", s.tickRiders})
+	e.AddCommit(tick.Entities, system{"status effects", s.tickEffects})
 	e.AddEnd(system{"removed entities", s.sweep})
 }
 

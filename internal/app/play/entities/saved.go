@@ -264,6 +264,7 @@ func (s *Entities) SavePlayer(p *Player) *nbt.Compound {
 	c.Put("Health", p.Health).Put("AbsorptionAmount", p.Absorption).Put("DeathTime", short(p.DeadFor)).Put("HurtTime", int16(0))
 	c.Put("Air", short(p.Air)).Put("Fire", short(p.Fire)).Put("fall_distance", p.Fallen).PutBool("Invulnerable", p.Invulnerable)
 	c.PutBool("FallFlying", p.Flag(s.known.flags, flagGliding))
+	s.saveEffects(&p.Living, c)
 	c.Put("attributes", p.Attributes.save()).Put("Score", p.Score).Put("SelectedItemSlot", int32(p.Held))
 	p.Food.save(c)
 	p.XP.save(c)
@@ -293,6 +294,7 @@ func (s *Entities) LoadPlayer(p *Player, c *nbt.Compound) (at Place) {
 	p.data = c
 	s.loadBody(p.Entity, c)
 	p.Attributes.load(first(c.List("attributes")))
+	s.loadEffects(p.Entity, &p.Living, c)
 	p.Invulnerable, _ = c.Bool("Invulnerable")
 	gliding, _ := c.Bool("FallFlying")
 	p.SetFlag(s.known.flags, flagGliding, gliding)

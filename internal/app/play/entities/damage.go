@@ -29,6 +29,8 @@ const (
 	inWall     key.Key = "minecraft:in_wall"
 	belowWorld key.Key = "minecraft:out_of_world"
 	Killed     key.Key = "minecraft:generic_kill"
+	magic      key.Key = "minecraft:magic"
+	withering  key.Key = "minecraft:wither"
 )
 
 // Source says what hurts somebody.
@@ -65,6 +67,7 @@ type hurt struct {
 
 	fire, fall, drowning, freezing           bool
 	ignoresArmor, ignoresEffects             bool
+	ignoresResistance                        bool
 	ignoresEnchantments, ignoresInvulnerable bool
 	ignoresCooldown, noKnockback             bool
 	onHelmet                                 bool
@@ -100,7 +103,7 @@ func (s *Entities) readDamageTypes() {
 		}
 		for tag, to := range map[key.Key]*bool{
 			"is_fire": &h.fire, "is_fall": &h.fall, "is_drowning": &h.drowning, "is_freezing": &h.freezing,
-			"bypasses_armor": &h.ignoresArmor, "bypasses_effects": &h.ignoresEffects,
+			"bypasses_armor": &h.ignoresArmor, "bypasses_effects": &h.ignoresEffects, "bypasses_resistance": &h.ignoresResistance,
 			"bypasses_enchantments": &h.ignoresEnchantments, "bypasses_invulnerability": &h.ignoresInvulnerable,
 			"bypasses_cooldown": &h.ignoresCooldown, "no_knockback": &h.noKnockback,
 			"damages_helmet": &h.onHelmet,
@@ -242,7 +245,7 @@ const (
 
 func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount float32) bool {
 	h := s.hurtOf(src.Type)
-	if l.Dead() || s.spared(e, l, &src, h) {
+	if l.Dead() || s.spared(e, l, &src, h) || h.fire && l.Effect(s.known.fireproof) > 0 {
 		return false
 	}
 	if _, ok := e.Logic.(*Player); ok {
@@ -299,6 +302,9 @@ func (s *Entities) takeHealth(e *entity.Entity, l *Living, src *Source, h *hurt,
 		armor, toughness := float32(math.Floor(l.Value(s.known.armor))), float32(l.Value(s.known.toughness))
 		armor = min(max(armor-amount/(2+toughness/4), armor*0.2), 20)
 		amount *= 1 - armor/armorDivisor
+	}
+	if level := l.Effect(s.known.resistance); level > 0 && !h.ignoresEffects && !h.ignoresResistance {
+		amount *= 1 - float32(min(level, fullShare))/fullShare
 	}
 	if s.env.Armor != nil && !h.ignoresEffects && !h.ignoresEnchantments {
 		var points float32

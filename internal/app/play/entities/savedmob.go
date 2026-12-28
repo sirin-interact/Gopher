@@ -13,6 +13,7 @@ import (
 func (s *Entities) loadMob(e *entity.Entity, c *nbt.Compound) {
 	m := s.newLogic(e)
 	m.Attributes.load(first(c.List("attributes")))
+	s.loadEffects(e, &m.Living, c)
 	s.loadGear(m, c)
 	m.Growth, m.Love = number(c, "Age", 0), number(c, "InLove", 0)
 	if young, _ := c.Bool("IsBaby"); young {
@@ -84,6 +85,7 @@ func (m *Mob) save(s *Entities, e *entity.Entity, c *nbt.Compound) {
 		note(c, "IsBaby", switched(m.Baby()), !m.Baby())
 	}
 	m.saveGear(s, c)
+	s.saveEffects(&m.Living, c)
 	if m.Nature != nil {
 		m.Nature.save(s, c)
 	}

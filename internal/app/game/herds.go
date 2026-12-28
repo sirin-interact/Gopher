@@ -47,7 +47,6 @@ func (h *herds) Load(l *tick.Level, p geom.ChunkPos, saved []*nbt.Compound) {
 			continue
 		}
 		h.game.blocks.Track(l, e)
-		h.game.effects.load(e, c)
 	}
 }
 

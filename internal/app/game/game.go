@@ -111,7 +111,6 @@ type Game struct {
 	api       *plugapi.API // nil without a plugin host
 	chunks    *chunks.Service
 	entities  *entities.Entities
-	effects   *effects
 	blocks    *blocks.Blocks
 	hands     *bind.Hands
 	windows   bind.Screens
@@ -146,12 +145,11 @@ func New(o Options) (*Game, error) {
 		return nil, err
 	}
 	if g.entities, err = entities.New(entities.Env{
-		Data: o.Data, Items: g.items, Rules: rules{g}, Audience: audience{g}, Listener: shield{mourning{listeners.entities, g}, g}, Active: g.chunks.Active, Merge: o.ItemMerge,
+		Data: o.Data, Items: g.items, Rules: rules{g}, Audience: audience{g}, Listener: mourning{listeners.entities, g}, Active: g.chunks.Active, Merge: o.ItemMerge,
 		Seed: g.rand.Uint64(),
 	}); err != nil {
 		return nil, err
 	}
-	g.effects = newEffects(g)
 	g.publisher = publish.New(publish.Options{
 		Data: o.Data, Codec: o.Codec, Framer: o.Framer, Network: o.Network, Looks: looks{g.entities}, Workers: o.Pool.Workers(), SendRate: o.SendRate, Log: o.Log,
 		Chunks: g.chunks.Viewers(func(l *tick.Level) int { return o.World(l.Dim.Key).Simulation }),
@@ -176,7 +174,6 @@ func New(o Options) (*Game, error) {
 	}
 	g.blocks.Install(o.Engine, o.Pool.Workers())
 	g.entities.Install(o.Engine, o.Pool.Workers())
-	o.Engine.AddCommit(tick.Entities, g.effects)
 	o.Engine.AddCommit(tick.BlockEntities, system{"windows", g.turnPeople})
 	o.Engine.AddEnd(system{"level data", g.levels.autosave})
 	g.publisher.Attach(o.Engine)

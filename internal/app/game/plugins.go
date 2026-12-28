@@ -67,7 +67,7 @@ func (g *Game) attachPlugins() {
 		Level:   func() *port.LevelInfo { return g.levels.info },
 		Sea:     func(l *tick.Level) int32 { return g.seaLevel(g.land(l)) },
 		Players: o.Players, Access: o.Lists, OpLevel: o.OpLevel, Known: o.Known, Properties: func() plugapi.Properties { return o.Plugins.Properties },
-		Chunks: plugapi.ChunksOf(g.chunks), Blocks: yard{g}, Effects: g.effects, Commands: g.commands, Crowd: crowd{g}, Rules: rules{g}, Difficulty: rules{g},
+		Chunks: plugapi.ChunksOf(g.chunks), Blocks: yard{g}, Effects: ailments{g}, Commands: g.commands, Crowd: crowd{g}, Rules: rules{g}, Difficulty: rules{g},
 		Sky: skies{g}, Private: curtains{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g}, Stop: o.Stop,
 		Statistic: g.statistic,
 	}

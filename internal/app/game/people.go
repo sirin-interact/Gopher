@@ -83,7 +83,6 @@ func (g bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, e
 	var at entities.Place
 	if saved != nil {
 		at = g.entities.LoadPlayer(body, saved)
-		g.effects.load(body.Entity, saved)
 	}
 	if at.Level == nil {
 		if g.main().level == nil {
@@ -113,7 +112,6 @@ func (g bodies) Save(e *entity.Entity) *nbt.Compound {
 		p.tally.add(custom, leaves, 1)
 	}
 	c := g.entities.SavePlayer(p.body)
-	g.effects.save(e, c)
 	if g.opt.Statistics {
 		c.Put(savedTally, p.tally.save(g.now))
 	}
@@ -219,7 +217,7 @@ func (g bodies) Own(e *entity.Entity, dst []out.Message) []out.Message {
 	p.screen.Close(container.Teleported)
 	p.screen.Resend()
 	g.entities.Refresh(p.body)
-	return g.effects.messages(e, append(dst, p.body.Abilities.Message(), &out.HeldSlot{Slot: int32(p.body.Held)}))
+	return g.entities.EffectMessages(p.body, append(dst, p.body.Abilities.Message(), &out.HeldSlot{Slot: int32(p.body.Held)}))
 }
 
 func (g bodies) Configure(e *entity.Entity, s in.Settings) {
@@ -307,7 +305,6 @@ func (g *Game) respawn(p *person) {
 			}
 		}
 	}
-	g.effects.clear(p.body.Entity)
 	if at, ok := g.entities.Respawn(p.body, to); ok {
 		p.session.Respawn(session.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot}, 0)
 	}

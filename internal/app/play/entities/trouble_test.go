@@ -464,7 +464,7 @@ func (b *lab) loseNothing() {
 			Put("NextThing", nbt.NewCompound().Put("deep", nbt.NewList(nbt.Int, int32(1))))
 		if info.Is("LivingEntity") {
 			c.Put("Health", float32(1)).Put("HurtTime", int16(0)).Put("DeathTime", int16(0)).Put("AbsorptionAmount", float32(0)).Put("Brain", nbt.NewCompound().Put("memories", nbt.NewCompound())).
-				Put("active_effects", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("id", "minecraft:speed").Put("duration", int32(4)))).
+				Put("active_effects", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("id", "other:effect").Put("duration", int32(4)))).
 				Put("equipment", nbt.NewCompound().Put("saddle", stack("minecraft:stone")).Put("head", stack("other:hat"))).
 				Put("attributes", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("id", "minecraft:follow_range").Put("base", 12.5).Put("modifiers", nbt.NewList(nbt.CompoundKind,
 					nbt.NewCompound().Put("id", "some:mod").Put("amount", 0.5).Put("operation", "add_value"))), nbt.NewCompound().Put("id", "other:attribute").Put("base", 4.0)))

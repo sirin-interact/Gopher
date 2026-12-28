@@ -70,6 +70,15 @@ func (t *thought) stride(g gait, d *drift) bool {
 	if weightless, _ := t.e.Meta[t.w.s.known.noGravity].(bool); weightless {
 		gravity = 0
 	}
+	lift := int32(0)
+	if len(m.ailments) > 0 {
+		lift = m.Effect(t.w.s.known.lift)
+		if soft := m.Effect(t.w.s.known.softFall) > 0; soft || lift > 0 {
+			if m.Fallen = 0; soft && b.Vel.Y <= 0 {
+				gravity = min(gravity, softGravity)
+			}
+		}
+	}
 	height := b.Pos.Y
 	traits := entity.Traits{Stance: t.w.s.feet(t.e, &m.Living), Gravity: gravity, Drag: float32(airDrag), Step: float32(able.step), Living: true}
 	switch {
@@ -109,7 +118,11 @@ func (t *thought) stride(g gait, d *drift) bool {
 		if !t.step(d, &traits, g.jump) {
 			return false
 		}
-		b.Vel.Y -= gravity
+		if lift > 0 {
+			b.Vel.Y += (liftSpeed*float64(lift) - b.Vel.Y) * liftShare
+		} else {
+			b.Vel.Y -= gravity
+		}
 		drag := float64(slip * legDrag)
 		b.Vel = overlay(b.Vel, drag, airDrag, drag)
 	}
@@ -192,7 +205,11 @@ func (t *thought) leap(want bool) bool {
 	case depth > 0 && (!b.OnGround || depth > deep):
 		b.Vel.Y += paddle
 	case (b.OnGround || im.Water > 0 && depth <= deep) && m.landed == 0:
-		if force := float32(m.power(&t.w.s.known).jump) * t.w.space.Spring(b, &m.ground); force > 1e-5 {
+		force := float32(m.power(&t.w.s.known).jump) * t.w.space.Spring(b, &m.ground)
+		if len(m.ailments) > 0 {
+			force += hopHigher * float32(m.Effect(t.w.s.known.hop))
+		}
+		if force > 1e-5 {
 			b.Vel.Y = max(b.Vel.Y, float64(force))
 		}
 		m.landed = jumpPause

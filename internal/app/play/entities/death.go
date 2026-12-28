@@ -63,12 +63,10 @@ func (s *Entities) Respawn(p *Player, to Place) (Place, bool) {
 		p.Score, p.XP = 0, Experience{Seed: p.XP.Seed}
 		p.SetInt(s.known.score, 0)
 	}
+	s.ClearEffects(p.Entity)
 	p.unmodifyAll()
 	p.reach(s)
-	if p.data != nil {
-		p.data.Delete("active_effects")
-	}
-	p.Living = Living{Attributes: p.Attributes, Air: fullAir, Fire: -playerFirePause, Invulnerable: p.Invulnerable}
+	p.Living = Living{Attributes: p.Attributes, listed: p.listed, Air: fullAir, Fire: -playerFirePause, Invulnerable: p.Invulnerable}
 	p.Age, p.level, p.orbPause = 0, 0, 0
 	p.Replace(s.known.flags, int8(0))
 	p.SetFlag(s.known.flags, flagInvisible, p.Mode == Spectator)

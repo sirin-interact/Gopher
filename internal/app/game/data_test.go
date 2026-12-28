@@ -91,7 +91,6 @@ func testData() *registry.Data {
 	register(d, "minecraft:world_clock", "overworld", "the_end")
 	register(d, "minecraft:worldgen/biome", "plains")
 	register(d, "minecraft:menu", "generic_9x3")
-	register(d, "minecraft:mob_effect", "speed", "invisibility", "poison", "regeneration", "instant_health", "absorption", "fire_resistance", "resistance", "haste")
 	params := func(name string, parts ...any) *nbt.Compound {
 		return nbt.NewCompound().Put("chat", nbt.NewCompound().Put("translation_key", name).Put("parameters", nbt.NewList(nbt.String, parts...)))
 	}

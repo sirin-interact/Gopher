@@ -167,6 +167,7 @@ func New() *registry.Data {
 	addBlocks(d)
 	addAttributes(d)
 	addDamage(d)
+	addEffects(d)
 	addBeings(d)
 	addItems(d)
 	register(d, "sound_event", "entity.player.hurt", "entity.player.hurt_on_fire", "entity.player.hurt_drown", "entity.player.death", "entity.player.levelup",
@@ -285,7 +286,7 @@ func addAttributes(d *registry.Data) {
 
 func addDamage(d *registry.Data) {
 	names := []string{"cactus", "drown", "fall", "generic_kill", "in_fire", "in_wall", "lava", "mob_attack", "on_fire", "out_of_world", "player_attack", "starve", "stalagmite", "sweet_berry_bush", "hot_floor", "campfire",
-		"cramming", "arrow", "mob_projectile", "thrown", "explosion", "ender_pearl"}
+		"cramming", "arrow", "mob_projectile", "thrown", "explosion", "ender_pearl", "magic", "indirect_magic", "wither"}
 	register(d, "damage_type", names...)
 	r := d.Reg["minecraft:damage_type"]
 	for _, name := range names {
@@ -304,13 +305,49 @@ func addDamage(d *registry.Data) {
 	tag(d, kind, "is_fire", "in_fire", "on_fire", "lava", "hot_floor", "campfire")
 	tag(d, kind, "is_fall", "fall", "stalagmite")
 	tag(d, kind, "is_drowning", "drown")
-	tag(d, kind, "bypasses_armor", "on_fire", "in_wall", "drown", "starve", "fall", "out_of_world", "generic_kill", "stalagmite")
+	tag(d, kind, "bypasses_armor", "on_fire", "in_wall", "drown", "starve", "fall", "out_of_world", "generic_kill", "stalagmite", "magic", "indirect_magic", "wither")
+	tag(d, kind, "bypasses_resistance", "out_of_world", "generic_kill")
 	tag(d, kind, "bypasses_effects", "starve")
 	tag(d, kind, "bypasses_invulnerability", "out_of_world", "generic_kill")
 	tag(d, kind, "bypasses_cooldown", "generic_kill")
 	tag(d, kind, "panic_causes", "cactus", "hot_floor", "in_fire", "lava", "on_fire", "mob_attack", "player_attack", "arrow")
 	tag(d, kind, "no_impact", "drown")
 	tag(d, kind, "no_knockback", "in_fire", "on_fire", "lava", "hot_floor", "in_wall", "drown", "starve", "cactus", "fall", "out_of_world", "generic_kill", "sweet_berry_bush", "stalagmite", "campfire")
+}
+
+func addEffects(d *registry.Data) {
+	attribute := func(name string) registry.ID { return d.ID("minecraft:attribute", key.MC(name)) }
+	var names []string
+	for _, x := range []struct {
+		name    string
+		rhythms []int32
+		boost   string
+		amount  float64
+		op      uint8
+	}{
+		{name: "speed", boost: "movement_speed", amount: 0.2, op: 2}, {name: "slowness", boost: "movement_speed", amount: -0.15, op: 2},
+		{name: "haste", boost: "attack_speed", amount: 0.1, op: 2}, {name: "strength", boost: "attack_damage", amount: 3}, {name: "weakness", boost: "attack_damage", amount: -4},
+		{name: "instant_health", rhythms: []int32{1}}, {name: "instant_damage", rhythms: []int32{1}}, {name: "jump_boost", boost: "safe_fall_distance", amount: 1},
+		{name: "regeneration", rhythms: []int32{50, 25, 12}}, {name: "resistance"}, {name: "fire_resistance"}, {name: "water_breathing"}, {name: "invisibility"},
+		{name: "hunger", rhythms: []int32{1}}, {name: "poison", rhythms: []int32{25, 12, 6}}, {name: "wither", rhythms: []int32{40, 20, 10}},
+		{name: "health_boost", boost: "max_health", amount: 4}, {name: "absorption", rhythms: []int32{1}, boost: "max_absorption", amount: 4},
+		{name: "saturation", rhythms: []int32{1}}, {name: "glowing"}, {name: "levitation"}, {name: "slow_falling"},
+	} {
+		names = append(names, x.name)
+		e := registry.EffectType{Rhythms: x.rhythms, Color: 0x123456, Sound: registry.None}
+		e.Instant = strings.HasPrefix(x.name, "instant") || x.name == "saturation"
+		if x.boost != "" {
+			e.Boosts = []registry.EffectBoost{{Attribute: attribute(x.boost), Key: key.MC("effect." + x.name), Amount: x.amount, Op: x.op}}
+		}
+		d.Effects = append(d.Effects, e)
+	}
+	register(d, "mob_effect", names...)
+	effect := func(name string) registry.ID { return d.ID("minecraft:mob_effect", key.MC(name)) }
+	register(d, "potion", "water", "swiftness", "strong_healing", "harming")
+	d.Potions = [][]registry.PotionEffect{
+		nil, {{Effect: effect("speed"), Ticks: 3600, Visible: true, Icon: true}}, {{Effect: effect("instant_health"), Level: 1, Ticks: 1, Visible: true, Icon: true}},
+		{{Effect: effect("instant_damage"), Ticks: 1, Visible: true, Icon: true}},
+	}
 }
 
 // being is a type that is no player.

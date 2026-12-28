@@ -59,6 +59,9 @@ type bound interface {
 func (s *Entities) enter(e *entity.Entity, l *tick.Level) {
 	r := s.rooms[l.Index]
 	r.ents.Add(e)
+	if b := LivingOf(e); b != nil && len(b.ailments) > 0 {
+		s.listAiling(e, b)
+	}
 	switch x := e.Logic.(type) {
 	case *Player:
 		r.players = append(r.players, x)

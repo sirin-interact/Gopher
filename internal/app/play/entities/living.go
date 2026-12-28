@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -23,6 +24,10 @@ type Living struct {
 	Fallen             float64 // distance since it last stood
 	DeadFor            int32
 	Gear               [gearSlots]item.Stack // as others see it
+
+	ailments []ailment       // by id
+	listed   *entity.Entity  // its place in the list of those with effects
+	strange  []*nbt.Compound // effects that this version does not have
 
 	pause    int32 // ticks in which hits count less
 	lastHurt float32
@@ -243,7 +248,7 @@ func (s *Entities) breathe(r *room, e *entity.Entity, l *Living, eye float32) {
 	switch {
 	case !l.fluids.EyesWet || s.data.BlockOf(state).Class == "BubbleColumnBlock":
 		l.Air = min(l.Air+breath, fullAir)
-	case isPlayer && p.Abilities.Invulnerable:
+	case isPlayer && p.Abilities.Invulnerable, l.breathesWater(&s.known):
 	default:
 		if spare := l.Value(s.known.oxygen); spare <= 0 || s.rand.Float64() < 1/(spare+1) {
 			l.Air--
@@ -255,6 +260,11 @@ func (s *Entities) breathe(r *room, e *entity.Entity, l *Living, eye float32) {
 		}
 	}
 	e.SetInt(s.known.air, l.Air)
+}
+
+// breathesWater reports whether an effect keeps a being from drowning.
+func (l *Living) breathesWater(k *known) bool {
+	return len(l.ailments) > 0 && (l.Effect(k.gills) > 0 || l.Effect(k.conduit) > 0)
 }
 
 func (s *Entities) burn(e *entity.Entity, l *Living) {
