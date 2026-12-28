@@ -1,0 +1,333 @@
+package plugapi
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/container"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+func (r *rig) stones(n int32) item.Stack {
+	return item.Stack{Item: r.item("minecraft:stone"), Count: n}
+}
+
+func TestInventories(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		id, err := core.InvCreate(27, noMenu, text.Plain("Shop"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info, _ := core.InvInfo(id); info.Kind != "CHEST" || info.Size != 27 || info.Title == nil || info.At != nil || info.Holder != nobody ||
+			info.Menu != int32(r.data.ID(menuRegistry, "minecraft:generic_9x3")) {
+			t.Errorf("info %+v", info)
+		}
+		if err := core.InvSet(id, 3, r.stones(5)); err != nil {
+			t.Error(err)
+		}
+		if it, _ := core.InvGet(id, 3); it != r.stones(5) {
+			t.Errorf("slot 3 holds %v", it)
+		}
+		if err := core.InvSetAll(id, []item.Stack{r.stones(1), r.stones(2)}); err != nil {
+			t.Error(err)
+		}
+		if all, _ := core.InvAll(id); len(all) != 27 || all[1] != r.stones(2) || !all[3].Empty() {
+			t.Errorf("content %v", all)
+		}
+		_, err = core.InvGet(id, 27)
+		r.wantErr("slot 27", err, ErrArgument)
+		r.wantErr("too many items", core.InvSetAll(id, make([]item.Stack, 28)), ErrArgument)
+		_, err = core.InvCreate(0, noMenu, text.Plain(""))
+		r.wantErr("no slots", err, ErrArgument)
+		_, err = core.InvCreate(4, int32(r.data.ID(menuRegistry, "minecraft:hopper")), text.Plain(""))
+		r.wantErr("a hopper with 4 slots", err, ErrArgument)
+		if odd, err := core.InvCreate(7, noMenu, text.Plain("")); err != nil {
+			t.Error(err)
+		} else if _, err := core.ViewOpen(c.id, odd, text.Plain("")); err == nil {
+			t.Error("7 slots fit into no window")
+		}
+		if err := core.InvFree(id); err != nil {
+			t.Error(err)
+		}
+		_, err = core.InvGet(id, 0)
+		r.wantErr("an inventory that was given back", err, ErrGone)
+
+		own, err := core.EntityInventory(c.id, carried)
+		if err != nil || own == noShelf {
+			t.Fatalf("inventory of a player: %d, %v", own, err)
+		}
+		if info, _ := core.InvInfo(own); info.Kind != "PLAYER" || info.Size != 41 || info.Holder != c.id {
+			t.Errorf("info %+v", info)
+		}
+		if err := core.PlayerSetInvItem(c.id, 40, r.stones(7)); err != nil {
+			t.Error(err)
+		}
+		if it, _ := core.InvGet(own, 40); it != r.stones(7) {
+			t.Errorf("the off hand holds %v", it)
+		}
+		if again, _ := core.EntityInventory(c.id, carried); again != own {
+			t.Error("the same inventory has two numbers")
+		}
+		ender, err := core.EntityInventory(c.id, enderChest)
+		if info, _ := core.InvInfo(ender); err != nil || info.Kind != "ENDER_CHEST" || info.Size != 27 {
+			t.Errorf("ender chest %+v, %v", info, err)
+		}
+		if v, err := core.EntityInventory(r.spawnCow(r.here(3, 1, 3)), carried); v != noShelf || err != nil {
+			t.Errorf("inventory of a cow: %d, %v", v, err)
+		}
+
+		at := geom.BlockPos{X: 4, Y: 1, Z: 4}
+		r.blocks.chests[at] = []*inventory.Inventory{inventory.New(r.items, 27), inventory.New(r.items, 27)}
+		half, _ := core.BlockInventory(0, at, false)
+		whole, _ := core.BlockInventory(0, at, true)
+		if a, _ := core.InvInfo(half); a.Size != 27 || a.At == nil || *a.At != (Loc{X: 4, Y: 1, Z: 4}) {
+			t.Errorf("one half %+v", a)
+		}
+		if err := core.InvSet(whole, 30, r.stones(9)); err != nil {
+			t.Error(err)
+		}
+		if got := r.blocks.chests[at][1].Get(3); got != r.stones(9) || half == whole {
+			t.Errorf("the other half holds %v", got)
+		}
+		if none, err := core.BlockInventory(0, geom.BlockPos{X: 1, Y: 1, Z: 1}, false); none != noShelf || err != nil {
+			t.Errorf("inventory of air: %d, %v", none, err)
+		}
+	})
+}
+
+func TestForgottenInventories(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core := r.api.Core()
+		at := geom.BlockPos{X: 4, Y: 1, Z: 4}
+		r.blocks.chests[at] = []*inventory.Inventory{inventory.New(r.items, 27)}
+		chest, _ := core.BlockInventory(0, at, false)
+		made, _ := core.InvCreate(9, noMenu, text.Plain(""))
+		r.api.shelves.sweep(sweepEvery * (shelfLife/sweepEvery + 2))
+		if _, err := core.InvInfo(chest); err != ErrGone {
+			t.Errorf("an inventory of the game that nobody used: %v", err)
+		}
+		if _, err := core.InvInfo(made); err != nil {
+			t.Errorf("an inventory of a plugin: %v", err)
+		}
+		if again, _ := core.BlockInventory(0, at, false); again == noShelf || again == chest {
+			t.Errorf("the new number is %d after %d", again, chest)
+		}
+	})
+}
+
+func TestTooManyInventories(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		warnings := func() (n int) {
+			r.log.mu.Lock()
+			defer r.log.mu.Unlock()
+			for _, line := range r.log.lines {
+				if strings.Contains(line, "inventories") {
+					n++
+				}
+			}
+			return n
+		}
+		id, _ := r.api.Core().InvCreate(9, noMenu, text.Plain(""))
+		x := r.api.shelves.byID[id]
+		endOfTick{r.api}.Run(&tick.Tick{Number: sweepEvery})
+		for i := range int32(manyShelves) {
+			r.api.shelves.byID[-i-10] = x
+		}
+		endOfTick{r.api}.Run(&tick.Tick{Number: sweepEvery + 1})
+		if n := warnings(); n != 0 {
+			t.Errorf("%d warnings too early", n)
+		}
+		endOfTick{r.api}.Run(&tick.Tick{Number: 2 * sweepEvery})
+		if n := warnings(); n != 1 {
+			t.Errorf("%d warnings", n)
+		}
+	})
+}
+
+func TestViews(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	var opened, closed []string
+	refuse := false
+	r.host.On(event.KindInventoryOpen, func(e event.Event) {
+		x := e.(*event.InventoryOpen)
+		v, err := r.api.Core().ViewInfo(x.P)
+		info, _ := r.api.Core().InvInfo(v.Top)
+		if err != nil || v.View != x.View || info.Size != 27 {
+			t.Errorf("while a window opens: %+v, %+v, %v", v, info, err)
+		}
+		opened = append(opened, info.Kind)
+		renamed := text.Plain("Sale")
+		x.Title, x.Cancelled = &renamed, refuse
+	})
+	r.host.On(event.KindInventoryClose, func(e event.Event) { closed = append(closed, e.(*event.InventoryClose).Reason) })
+	r.do(func() {
+		core := r.api.Core()
+		if v, err := core.ViewInfo(c.id); err != nil || v.View != 0 || v.Menu != noMenu {
+			t.Errorf("without a window: %+v, %v", v, err)
+		} else if info, _ := core.InvInfo(v.Top); info.Kind != "CRAFTING" || info.Size != 5 {
+			t.Errorf("above the own inventory: %+v", info)
+		}
+		shop, _ := core.InvCreate(27, noMenu, text.Plain("Shop"))
+		number, err := core.ViewOpen(c.id, shop, text.Plain("Shop"))
+		if err != nil || number <= 0 {
+			t.Fatalf("open: %d, %v", number, err)
+		}
+		if m := last[*out.OpenScreen](c); m.Title != text.Plain("Sale") || m.Container != number {
+			t.Errorf("the client opens %+v", m)
+		}
+		if v, _ := core.ViewInfo(c.id); v.View != number || v.Top != shop || v.Title != text.Plain("Sale") {
+			t.Errorf("view %+v", v)
+		}
+		if list, _ := core.InvViewers(shop); !slices.Equal(list, []int32{c.id}) {
+			t.Errorf("viewers %v", list)
+		}
+		if err := core.InvFree(shop); err != nil {
+			t.Error(err)
+		}
+		if _, err := core.InvInfo(shop); err != nil {
+			t.Error("an inventory is gone while somebody looks at it")
+		}
+		if err := core.ViewSetCursor(c.id, r.stones(4)); err != nil {
+			t.Error(err)
+		}
+		if it, _ := core.ViewCursor(c.id); it != r.stones(4) {
+			t.Errorf("the cursor holds %v", it)
+		}
+		if err := core.ViewClose(c.id, "PLUGIN"); err != nil {
+			t.Error(err)
+		}
+		if it, _ := core.PlayerInvItem(c.id, 0); it != r.stones(4) {
+			t.Errorf("the cursor fell into nothing: %v", it)
+		}
+		if _, err := core.InvInfo(shop); err != ErrGone {
+			t.Errorf("the inventory is still there: %v", err)
+		}
+		refuse = true
+		again, _ := core.InvCreate(27, noMenu, text.Plain("Shop"))
+		if number, err := core.ViewOpen(c.id, again, text.Plain("Shop")); number != noView || err != nil {
+			t.Errorf("a refused window: %d, %v", number, err)
+		}
+		if !slices.Equal(opened, []string{"CHEST", "CHEST"}) || !slices.Equal(closed, []string{"PLUGIN"}) {
+			t.Errorf("opened %v, closed %v", opened, closed)
+		}
+		if n := len(r.api.shelves.byContent) - len(r.api.shelves.byID); n != 0 {
+			t.Errorf("%d windows were not forgotten", n)
+		}
+	})
+}
+
+// TestWindowOfPlayer opens the 41 slots of a player in rows of nine.
+func TestWindowOfPlayer(t *testing.T) {
+	r := newRig(t)
+	c, other := r.join("Steve"), r.join("Alex")
+	r.do(func() {
+		core := r.api.Core()
+		_ = core.PlayerSetInvItem(other.id, 0, r.stones(3))
+		_ = core.PlayerSetInvItem(c.id, 0, r.stones(9))
+		theirs, _ := core.EntityInventory(other.id, carried)
+		if _, err := core.ViewOpen(c.id, theirs, text.Plain("")); err != nil {
+			t.Fatal(err)
+		}
+		if v, _ := core.ViewInfo(c.id); v.Top != theirs {
+			t.Errorf("above is %d, want %d", v.Top, theirs)
+		}
+		w := r.screen(c).Window()
+		hotbar := len(w.Slots) - 9
+		r.screen(c).Click(in.Click{Container: w.ID(), Slot: int16(hotbar)})
+		r.screen(c).Click(in.Click{Container: w.ID(), Slot: 43})
+		if got := w.Carried; got != r.stones(9) {
+			t.Errorf("a slot that no player has took something, the cursor holds %v", got)
+		}
+	})
+}
+
+func (r *rig) screen(c *client) *container.Screen {
+	return r.api.game.Screen(bodyOf(r.api.peers.find(c.id).Player))
+}
+
+func TestClicks(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	var clicks []event.InventoryClick
+	var drags []event.InventoryDrag
+	deny := false
+	r.host.On(event.KindInventoryClick, func(e event.Event) {
+		x := e.(*event.InventoryClick)
+		clicks = append(clicks, *x)
+		if deny {
+			x.Result = uint8(ResultDeny)
+		}
+	})
+	r.host.On(event.KindInventoryDrag, func(e event.Event) {
+		x := e.(*event.InventoryDrag)
+		drags = append(drags, *x)
+		x.Cursor = r.stones(1)
+	})
+	r.do(func() {
+		core := r.api.Core()
+		shop, _ := core.InvCreate(9, noMenu, text.Plain("Shop"))
+		_ = core.InvSet(shop, 0, r.stones(10))
+		number, _ := core.ViewOpen(c.id, shop, text.Plain("Shop"))
+		screen := r.screen(c)
+		for _, x := range []struct {
+			m      in.Click
+			click  Click
+			action SlotAction
+			hotbar int8
+		}{
+			{in.Click{Slot: 0}, ClickLeft, SlotActionPickupAll, -1}, {in.Click{Slot: 1, Button: 1}, ClickRight, SlotActionPlaceOne, -1},
+			{in.Click{Slot: 2}, ClickLeft, SlotActionPlaceAll, -1}, {in.Click{Slot: 2, Mode: in.ClickMode(inventory.QuickMove)}, ClickShiftLeft, SlotActionMoveToOtherInventory, -1},
+			{in.Click{Slot: 1, Button: 3, Mode: in.ClickMode(inventory.Swap)}, ClickNumberKey, SlotActionHotbarSwap, 3},
+			{in.Click{Slot: 1, Button: 40, Mode: in.ClickMode(inventory.Swap)}, ClickSwapOffhand, SlotActionNothing, -1},
+			{in.Click{Slot: 5, Mode: in.ClickMode(inventory.Throw)}, ClickDrop, SlotActionNothing, -1},
+			{in.Click{Slot: -999}, ClickLeft, SlotActionNothing, -1},
+		} {
+			x.m.Container = number
+			clicks = nil
+			screen.Click(x.m)
+			if len(clicks) != 1 {
+				t.Errorf("%+v: %d events", x.m, len(clicks))
+				continue
+			}
+			got := clicks[0]
+			if got.P != c.id || got.View != number || got.Raw != x.m.Slot || Click(got.Click) != x.click || SlotAction(got.Action) != x.action || got.Hotbar != x.hotbar {
+				t.Errorf("%+v: %v %v %+v", x.m, Click(got.Click), SlotAction(got.Action), got)
+			}
+		}
+		_ = core.InvSet(shop, 0, r.stones(10))
+		deny = true
+		screen.Click(in.Click{Container: number, Slot: 0})
+		if it, _ := core.InvGet(shop, 0); it != r.stones(10) {
+			t.Errorf("a denied click took something: %v", it)
+		}
+		deny = false
+		_ = core.ViewSetCursor(c.id, r.stones(8))
+		drag := func(slot int16, button int8) {
+			screen.Click(in.Click{Container: number, Slot: slot, Button: button, Mode: in.ClickMode(inventory.Drag)})
+		}
+		drag(-999, 0)
+		drag(6, 1)
+		drag(7, 1)
+		drag(-999, 2)
+		if len(drags) != 1 || !slices.Equal(drags[0].Slots, []int16{6, 7}) || drags[0].Old != r.stones(8) || Drag(drags[0].Kind_) != DragEven {
+			t.Errorf("drags %+v", drags)
+		}
+		if it, _ := core.ViewCursor(c.id); it != r.stones(1) {
+			t.Errorf("the cursor holds %v, not what the plugin put there", it)
+		}
+	})
+}

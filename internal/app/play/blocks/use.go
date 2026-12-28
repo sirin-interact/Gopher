@@ -1,0 +1,552 @@
+package blocks
+
+import (
+	"math"
+
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// Click is the use of a block with one hand.
+type Click struct {
+	By     Player
+	Off    bool
+	Side   geom.Face
+	Cursor geom.Vec3 // inside of the block, 0 to 1
+	Stack  item.Stack
+}
+
+// result tells what a click did.
+type result uint8
+
+const (
+	passed  result = iota // nothing, somebody else may try
+	refused               // nothing, and nobody else may
+	done
+)
+
+const looseReach = 1 // how much farther than its reach a client may click, because it moved meanwhile
+
+func (b *Blocks) inReach(p Player, at pos) bool {
+	eyes, reach := p.Eyes(), p.Reach()+looseReach
+	near := func(v float64, low int32) float64 { return v - min(max(v, float64(low)), float64(low)+1) }
+	x, y, z := near(eyes.X, at.X), near(eyes.Y, at.Y), near(eyes.Z, at.Z)
+	return x*x+y*y+z*z <= reach*reach
+}
+
+// UseOn handles a click on a block. It reports false when neither the block nor the item had a use for it.
+func (b *Blocks) UseOn(p Player, m *in.UseOn) bool {
+	l := b.of(p.Level())
+	if m.Face > geom.East || !b.inReach(p, m.Pos) || !l.loaded(m.Pos) {
+		b.correct(p, m.Pos)
+		return false
+	}
+	c := &Click{By: p, Off: m.Off, Side: m.Face, Stack: p.Held(m.Off)}
+	for i, at := range [3]*float64{&c.Cursor.X, &c.Cursor.Y, &c.Cursor.Z} {
+		if v := float64(m.Cursor[i]); math.Abs(v-0.5) <= 0.5000001 {
+			*at = v
+		} else {
+			return false
+		}
+	}
+	r := l.click(m.Pos, c)
+	b.correct(p, m.Pos)
+	b.correct(p, block.Next(m.Pos, m.Face))
+	return r != passed
+}
+
+// correct tells a client what is really there, because it guessed what its click does.
+func (b *Blocks) correct(p Player, at pos) {
+	if s, ok := b.of(p.Level()).world.Get(at); ok {
+		p.Send(&out.BlockChange{Pos: at, State: s})
+	}
+}
+
+func (l *level) click(at pos, c *Click) result {
+	s := l.get(at)
+	useBlock, useItem := l.b.env.Listener.Using(c.By, l.place(at, s), c)
+	if l.get(at) != s {
+		return refused
+	}
+	c.Stack = c.By.Held(c.Off)
+	k := l.kind(s)
+	if k.entity != nil && l.entity(at) == nil {
+		l.ensureEntity(at, s) // not every generator makes them
+	}
+	if c.By.Spectator() {
+		if d := l.peek(at); useBlock && d != nil && d.table == "" {
+			return k.use(l, at, s, c)
+		}
+		return passed
+	}
+	hands := !empty(c.By.Held(false)) || !empty(c.By.Held(true))
+	if useBlock && !(c.By.Sneaking() && hands) {
+		if k.useWith != nil && !empty(c.Stack) {
+			if r := k.useWith(l, at, s, c); r != passed {
+				return r
+			}
+		}
+		if k.use != nil && !c.Off {
+			if r := k.use(l, at, s, c); r != passed {
+				return r
+			}
+		}
+	}
+	if !useItem || empty(c.Stack) {
+		return passed
+	}
+	return l.apply(at, c)
+}
+
+// apply uses the item in the hand on a block.
+func (l *level) apply(at pos, c *Click) result {
+	b, k := l.b, &l.b.known
+	id := c.Stack.Item
+	if tool := b.data.Items[id].Transformer; tool != "" {
+		if r := l.transform(at, c, tool); r != passed {
+			return r
+		}
+	}
+	switch id {
+	case k.boneMeal:
+		return l.useBoneMeal(at, c)
+	case k.flint, k.fireCharge:
+		return l.kindle(at, c)
+	case k.eye:
+		return l.fillFrame(at, c)
+	case k.snowBucket:
+		if r := l.build(at, c); r != passed {
+			return r
+		}
+	}
+	if b.data.Items[id].Block > 0 {
+		return l.build(at, c)
+	}
+	return passed
+}
+
+// spend takes one of the used items away, except from players in creative mode.
+func (l *level) spend(c *Click) {
+	if c.By.Creative() {
+		return
+	}
+	s := c.By.Held(c.Off)
+	s.Count--
+	if s.Count <= 0 {
+		s = item.Stack{}
+	}
+	c.By.SetHeld(c.Off, s)
+}
+
+// swapFor replaces one of the used items by another, such as a full bucket by an empty one.
+func (l *level) swapFor(c *Click, to item.Stack) {
+	switch s := c.By.Held(c.Off); {
+	case c.By.Creative():
+		if to.Item != l.b.known.bucket && !c.By.Has(to) {
+			c.By.Give(to)
+		}
+	case s.Count <= 1:
+		c.By.SetHeld(c.Off, to)
+	default:
+		l.spend(c)
+		c.By.Give(to)
+	}
+}
+
+func (l *level) wearOut(c *Click, points int32) {
+	if !c.By.Creative() {
+		c.By.SetHeld(c.Off, l.b.env.Items.Wear(c.By.Held(c.Off), points))
+	}
+}
+
+func empty(s item.Stack) bool { return s.Count <= 0 || s.Item <= 0 }
+
+func one(id registry.ID) item.Stack {
+	if id == registry.None {
+		return item.Stack{}
+	}
+	return item.Stack{Item: id, Count: 1}
+}
+
+// blockOf returns the block a stack puts down, or air.
+func (b *Blocks) blockOf(s item.Stack) registry.ID { return max(b.data.Items[s.Item].Block, 0) }
+
+// givesWay reports whether a new block may take the place of what is at p.
+func (l *level) givesWay(p pos, c *placing) bool {
+	s, ok := l.world.Get(p)
+	if !ok || !l.inside(p) {
+		return false
+	}
+	if k := l.kind(s); k.merges != nil && l.b.isItemOf(c.stack, s) {
+		return k.merges(l, c, s)
+	}
+	if l.kind(s).is(snowLayer) {
+		return l.b.table.Get(s, block.Layers) == 1
+	}
+	return l.b.table.Any(s, registry.Replaceable)
+}
+
+func (b *Blocks) isItemOf(stack item.Stack, s state) bool {
+	return !empty(stack) && b.data.Blocks[b.table.Block(s)].Item == stack.Item
+}
+
+// build puts the block of the item in the hand beside the clicked one, or in its place.
+func (l *level) build(at pos, c *Click) result {
+	p := c.By
+	w := &placing{at: at, side: c.Side, cursor: c.Cursor, look: p.Body().Body.Rot, by: p, stack: c.Stack, replacing: true, sneaking: p.Sneaking()}
+	if clicked := l.get(at); l.kind(clicked).is(scaffold) && l.b.isItemOf(c.Stack, clicked) {
+		if !l.extend(w) {
+			return refused
+		}
+	} else if !l.givesWay(at, w) {
+		w.at, w.replacing = block.Next(at, c.Side), false
+		if !l.givesWay(w.at, w) {
+			return refused
+		}
+	}
+	s, ok := l.choose(w, c.Stack.Item)
+	if !ok || !p.Builds(w.at, s) || !l.free(w.at, s) {
+		return refused
+	}
+	old := l.get(w.at)
+	if !l.announcePlacing(w, s, old, at, c.Off) {
+		return refused
+	}
+	if !l.set(w.at, s, notify) {
+		return refused
+	}
+	if now := l.get(w.at); l.kind(now) == l.kind(s) {
+		l.imprint(w.at, c.Stack)
+		if k := l.kind(now); k.followed != nil {
+			k.followed(l, w.at, now, w)
+		}
+	}
+	l.ownSound(w.at, s, placeSound, p.Body().ID)
+	if c.Stack.Item == l.b.known.snowBucket {
+		l.swapFor(c, one(l.b.known.bucket))
+	} else {
+		l.spend(c)
+	}
+	return done
+}
+
+// imprint gives a new block entity what its item carried.
+func (l *level) imprint(p pos, s item.Stack) {
+	if l.entity(p) == nil {
+		return
+	}
+	more := l.b.env.Items.Imprint(s)
+	if more == nil {
+		return
+	}
+	data := l.b.EntityData(l.Level, p)
+	for name, v := range more.All() {
+		data.Put(name, v)
+	}
+	l.b.SetEntityData(l.Level, p, data)
+}
+
+// announcePlacing shows the new block to the listener as if it was there already, without any effect on the neighbours.
+func (l *level) announcePlacing(w *placing, s, old state, against pos, off bool) bool {
+	if _, ok := l.world.Set(w.at, s); !ok {
+		return false
+	}
+	allowed := l.b.env.Listener.Placing(w.by, l.place(w.at, s), old, against, off)
+	if l.get(w.at) != s {
+		return false
+	}
+	l.world.Set(w.at, old)
+	return allowed
+}
+
+// transform strips, tills, flattens, scrapes and waxes, as the version says.
+func (l *level) transform(at pos, c *Click, tool string) result {
+	b := l.b
+	s := l.get(at)
+	for i := range b.data.Transforms {
+		t := &b.data.Transforms[i]
+		if t.Tool != tool {
+			continue
+		}
+		to, ok := t.Change(b.table.Block(s))
+		if !ok {
+			continue
+		}
+		if t.ForbiddenFaces>>c.Side&1 != 0 || to.NeedsAirAbove && !l.air(block.Next(at, geom.Up)) {
+			return passed
+		}
+		next := to.To
+		if to.KeepProperties {
+			next = b.table.Copy(s, next)
+		}
+		if !c.By.Builds(at, next) || !b.env.Listener.Touching(c.By.Body(), l.place(at, s), next) || l.get(at) != s {
+			return refused
+		}
+		how := change(0)
+		if t.UpdateNeighbors {
+			how = notify
+		}
+		if l.kind(s).is(chest) && t.BothHalves {
+			l.transformHalf(at, s, next, how)
+		}
+		l.set(at, next, how)
+		l.sound(at, t.Sound, 1, 1, 0)
+		if t.LevelEvent.Number != 0 {
+			l.showEvent(at, t.LevelEvent, 0, 0)
+		}
+		if t.Loot != "" {
+			l.spoilTable(block.Next(at, c.Side), t.Loot, c.Stack, s)
+		}
+		if l.b.env.Items.StackSize(c.Stack) == 1 {
+			l.wearOut(c, t.Damage)
+		} else if t.ConsumesItem {
+			l.spend(c)
+		}
+		return done
+	}
+	return passed
+}
+
+func (l *level) transformHalf(at pos, s, to state, how change) {
+	t := l.b.table
+	if t.Get(s, block.Type) == block.ChestSingle {
+		return
+	}
+	half := block.Next(at, l.joinedAt(s))
+	if other := l.get(half); l.sameChest(s, other) {
+		l.set(half, t.Copy(other, to), how|rigid)
+	}
+}
+
+// attack lets a block react to a player who starts to dig it.
+func (l *level) attack(p Player, at pos, s state) {
+	if k := l.kind(s); k.attacked != nil {
+		k.attacked(l, at, s, p)
+	}
+}
+
+// Use handles the use of an item in the air: buckets, bottles and plants that float find their own target.
+func (b *Blocks) Use(p Player, off bool) bool {
+	l, k := b.of(p.Level()), &b.known
+	c := &Click{By: p, Off: off, Stack: p.Held(off)}
+	if empty(c.Stack) || p.Spectator() {
+		return false
+	}
+	switch id := c.Stack.Item; {
+	case id == k.bucket:
+		return l.scoop(c)
+	case id == k.waterBucket:
+		return l.pour(c, k.water)
+	case id == k.lavaBucket:
+		return l.pour(c, k.lava)
+	case id == k.bottle:
+		return l.fillBottle(c)
+	case b.data.Items[id].Block > 0 && b.kinds[b.data.Items[id].Block].is(floating):
+		at, side, ok := l.aim(p, true)
+		if !ok {
+			return false
+		}
+		c.Side = side
+		return l.build(block.Next(at, geom.Up), c) == done
+	}
+	return false
+}
+
+// aim finds the block a player looks at. With fluids, their sources count as blocks too.
+func (l *level) aim(p Player, fluids bool) (pos, face, bool) {
+	from, way := p.Eyes(), block.Gazing(p.Body().Body.Rot)
+	reach := p.Reach()
+	to := geom.Vec3{X: from.X + way.X*reach, Y: from.Y + way.Y*reach, Z: from.Z + way.Z*reach}
+	return l.trace(from, to, fluids)
+}
+
+// trace returns the first block on the way from one point to another, and the side that was hit.
+func (l *level) trace(from, to geom.Vec3, fluids bool) (hit pos, side face, ok bool) {
+	t := l.b.table
+	block.Walk(from, to, func(p pos) bool {
+		s := l.get(p)
+		best := 2.0
+		boxes := t.Outline(s, p)
+		if fluids && t.Fluid(s).Source {
+			boxes = append(boxes[:len(boxes):len(boxes)], block.Cube)
+		}
+		for _, box := range boxes {
+			if at, f, in := block.Clip(block.Placed(box, p), from, to); in && at < best {
+				best, side, hit, ok = at, f, p, true
+			}
+		}
+		return !ok
+	})
+	return hit, side, ok
+}
+
+// scooped reports whether a bucket gets a fluid out of a block. Kelp and seagrass keep theirs.
+func (l *level) scooped(s state) bool {
+	t := l.b.table
+	return t.Fluid(s).Source && (t.Has(s, block.Waterlogged) || l.kind(s).is(liquid|bubbles))
+}
+
+func (l *level) scoop(c *Click) bool {
+	t, k := l.b.table, &l.b.known
+	at, side, ok := l.aim(c.By, true)
+	if !ok || !c.By.Builds(at, block.Air) {
+		return false
+	}
+	s := l.get(at)
+	var full registry.ID
+	var sound registry.ID
+	rest := block.Air
+	switch {
+	case l.kind(s).is(powderSnow):
+		full, sound = k.snowBucket, l.b.sounds.BucketFillSnow
+	case !l.scooped(s):
+		return false
+	case t.Liquid(s) == block.Water:
+		full, sound = k.waterBucket, l.b.sounds.BucketFill
+		if t.Is(s, block.Waterlogged) {
+			rest = t.Put(s, block.Waterlogged, false)
+		}
+	default:
+		full, sound = k.lavaBucket, l.b.sounds.BucketFillLava
+	}
+	if !l.b.env.Listener.Filling(c.By, l.place(at, s), side, true, c.Off) || l.get(at) != s {
+		l.b.correct(c.By, at)
+		return false
+	}
+	l.set(at, rest, notify)
+	if l.kind(s).is(powderSnow) {
+		l.b.showBreak(l, at, s, 0)
+	}
+	l.sound(at, sound, 1, 1, 0)
+	l.swapFor(c, one(full))
+	return true
+}
+
+func (l *level) pour(c *Click, fluid state) bool {
+	at, side, ok := l.aim(c.By, false)
+	if !ok {
+		return false
+	}
+	t := l.b.table
+	if s := l.get(at); !(t.Has(s, block.Waterlogged) && t.Liquid(fluid) == block.Water && !c.By.Sneaking()) && !t.Any(s, registry.Replaceable) {
+		at = block.Next(at, side)
+	}
+	s, ok := l.world.Get(at)
+	if !ok || !l.inside(at) || !c.By.Builds(at, fluid) || !l.b.env.Listener.Filling(c.By, l.place(at, s), side, false, c.Off) || l.get(at) != s {
+		l.b.correct(c.By, at)
+		return false
+	}
+	if !l.pourInto(at, fluid) {
+		l.b.correct(c.By, at)
+		return false
+	}
+	l.swapFor(c, one(l.b.known.bucket))
+	return true
+}
+
+// pourInto empties a bucket at a place. Water vanishes where it is too hot.
+func (l *level) pourInto(at pos, fluid state) bool {
+	t := l.b.table
+	s := l.get(at)
+	wet := t.Liquid(fluid) == block.Water
+	holds := wet && t.Has(s, block.Waterlogged)
+	if !holds && !t.Any(s, registry.Replaceable|registry.Air) {
+		return false
+	}
+	if wet && l.hot {
+		l.sound(at, l.b.sounds.FireExtinguish, 0.5, 2.6, 0)
+		l.happen(at, "PARTICLES_WATER_EVAPORATING", 0, 0)
+		return true
+	}
+	if holds {
+		if t.Is(s, block.Waterlogged) {
+			return false
+		}
+		now := t.Put(s, block.Waterlogged, true)
+		if l.kind(s).is(burnable) {
+			now = t.Put(l.doused(at, s), block.Waterlogged, true)
+		}
+		l.set(at, now, notify)
+		l.wake(at, now)
+	} else {
+		if !t.Any(s, registry.Air|registry.Liquid) {
+			l.destroy(at, true)
+		}
+		if !l.set(at, fluid, notify) && l.get(at) != fluid {
+			return false
+		}
+	}
+	sound := l.b.sounds.BucketEmptyLava
+	if wet {
+		sound = l.b.sounds.BucketEmpty
+	}
+	l.sound(at, sound, 1, 1, 0)
+	return true
+}
+
+func (l *level) fillBottle(c *Click) bool {
+	at, _, ok := l.aim(c.By, true)
+	if !ok || l.b.table.Liquid(l.get(at)) != block.Water {
+		return false
+	}
+	l.sound(at, l.b.sounds.BottleFill, 1, 1, 0)
+	l.swapFor(c, l.b.env.Items.Bottled())
+	return true
+}
+
+// kindle uses flint and steel or a fire charge.
+func (l *level) kindle(at pos, c *Click) result {
+	b, t := l.b, l.b.table
+	s := l.get(at)
+	spark := ByFlint
+	if c.Stack.Item == b.known.fireCharge {
+		spark = ByFireball
+	}
+	target, now := at, state(0)
+	if k := l.kind(s); k.is(burnable) && !t.Is(s, block.Lit) && !t.Is(s, block.Waterlogged) {
+		now = t.Put(s, block.Lit, true)
+	} else {
+		target = block.Next(at, c.Side)
+		if !l.air(target) {
+			return passed
+		}
+		now = l.fireAt(target)
+		if !l.portalFits(target, block.Right(block.Looking(c.By.Body().Body.Rot.Yaw))) && !l.kind(now).stands(l, target, now) {
+			return passed
+		}
+	}
+	old := l.get(target)
+	if !c.By.Builds(target, now) || !b.env.Listener.Igniting(l.place(target, old), spark, c.By.Body(), at) || l.get(target) != old {
+		return refused
+	}
+	sound, pitch := b.sounds.FlintUse, b.rand.Float32()*0.4+0.8
+	if spark == ByFireball {
+		sound, pitch = b.sounds.ChargeUse, (b.rand.Float32()-b.rand.Float32())*0.2+1
+	}
+	l.sound(target, sound, 1, pitch, 0)
+	l.set(target, now, notify)
+	if spark == ByFireball {
+		l.spend(c)
+	} else {
+		l.wearOut(c, 1)
+	}
+	return done
+}
+
+func (l *level) useBoneMeal(at pos, c *Click) result {
+	s := l.get(at)
+	k := l.kind(s)
+	if k.fertilize == nil {
+		return passed
+	}
+	if !k.fertilize(l, at, s, c.By) {
+		return passed
+	}
+	l.spend(c)
+	l.happen(at, "PARTICLES_AND_SOUND_PLANT_GROWTH", 15, 0)
+	return done
+}

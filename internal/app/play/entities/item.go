@@ -59,7 +59,11 @@ func (s *Entities) Pop(l *tick.Level, p geom.BlockPos, st item.Stack) *entity.En
 
 // DropItem puts a stack into the world. It returns nil when there is nothing to drop or a plugin refuses.
 func (s *Entities) DropItem(l *tick.Level, at, speed geom.Vec3, st item.Stack, delay int32) *entity.Entity {
-	return s.release(s.newItem(at, speed, st, delay), l, st)
+	e := s.newItem(at, speed, st, delay)
+	if !s.release(e, l, st) || !alive(e) {
+		return nil
+	}
+	return e
 }
 
 func (s *Entities) newItem(at, speed geom.Vec3, st item.Stack, delay int32) *entity.Entity {
@@ -78,13 +82,16 @@ func (s *Entities) setStack(e *entity.Entity, it *Item, st item.Stack) {
 	e.Set(s.known.stack, st)
 }
 
-// release adds a new item to a level.
-func (s *Entities) release(e *entity.Entity, l *tick.Level, st item.Stack) *entity.Entity {
+// release adds a new item to a level unless a plugin refuses. A plugin may also take it for itself, then it is gone.
+func (s *Entities) release(e *entity.Entity, l *tick.Level, st item.Stack) bool {
+	e.Dim = l.Dim.Key
 	if st.Count <= 0 || !s.env.Listener.Appearing(e, st) {
-		return nil
+		return false
 	}
-	s.enter(e, l)
-	return e
+	if alive(e) {
+		s.enter(e, l)
+	}
+	return true
 }
 
 // SetDelay changes after how many ticks the item can be picked up, also while a move of it is on the way.
@@ -307,11 +314,11 @@ func (s *Entities) Throw(p *Player, st item.Stack) bool {
 		return false
 	}
 	e := s.throwItem(p.Entity, st)
-	e.Logic.(*Item).Thrower = p.UUID
+	e.Logic.(*Item).Thrower, e.Dim = p.UUID, p.Dim
 	if !s.env.Listener.Dropping(p, e) || !alive(p.Entity) {
 		return false
 	}
-	return s.release(e, s.Level(p.Entity), e.Logic.(*Item).Stack) != nil
+	return !alive(e) || s.release(e, s.Level(p.Entity), e.Logic.(*Item).Stack)
 }
 
 // pick lets a player take an item it touches.

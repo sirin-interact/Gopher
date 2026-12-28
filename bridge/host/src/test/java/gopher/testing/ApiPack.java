@@ -32,6 +32,19 @@ final class ApiPack {
             "world_clock", "io/papermc/paper/world/WorldClocks",
             "timeline", "io/papermc/paper/world/Timelines");
 
+    /** Kinds of values that items and dialogs are made of, which the API does not name. */
+    private static final Map<String, List<String>> UNNAMED = Map.of(
+            "data_component_type", List.of("bees", "block_entity_data", "bucket_entity_data", "container_loot",
+                    "creative_slot_lock", "custom_data", "debug_stick_state", "entity_data", "lock",
+                    "map_decorations"),
+            "consume_effect_type", List.of("apply_effects", "clear_all_effects", "play_sound", "remove_effects",
+                    "teleport_randomly"),
+            "dialog_type", List.of("confirmation", "dialog_list", "multi_action", "notice", "server_links"),
+            "dialog_body_type", List.of("item", "plain_message"),
+            "dialog_action_type", List.of("change_page", "copy_to_clipboard", "custom", "dynamic/custom",
+                    "dynamic/run_command", "open_url", "run_command", "show_dialog", "suggest_command"),
+            "input_control_type", List.of("boolean", "number_range", "single_option", "text"));
+
     private ApiPack() {}
 
     static byte[] of(Path apiJar) throws IOException {
@@ -50,6 +63,10 @@ final class ApiPack {
                 }
             }
         }
+        UNNAMED.forEach((path, names) -> {
+            List<String> known = registries.computeIfAbsent(path, missing -> new ArrayList<>());
+            names.stream().filter(name -> !known.contains(name)).forEach(known::add);
+        });
         return PackWriter.join(PackWriter.tables(registries), PackWriter.datapack(Map.of()));
     }
 

@@ -3,6 +3,7 @@ package session
 import (
 	"reflect"
 	"strings"
+	"time"
 	"unicode/utf16"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
@@ -173,7 +174,14 @@ func (p *Player) typed(line string) bool {
 }
 
 func (p *Player) command(line string) {
-	if !p.typed(line) {
+	if p.typed(line) {
+		p.Order(line)
+	}
+}
+
+// Order runs a command as if the player had typed it.
+func (p *Player) Order(line string) {
+	if p.gone {
 		return
 	}
 	if p.s.Settings().LogCommands {
@@ -244,8 +252,21 @@ func (p *Player) chat(m in.Chat) {
 		p.viewer.Send(&out.SystemChat{Text: coloured("red", "chat.disabled.options")})
 		return
 	}
+	if p.typed(m.Text) {
+		p.speak(m)
+	}
+}
+
+// Speak sends a line to the chat as if the player had typed it.
+func (p *Player) Speak(line string) {
+	if !p.gone {
+		p.speak(in.Chat{Text: line, Time: time.Now().UnixMilli()})
+	}
+}
+
+func (p *Player) speak(m in.Chat) {
 	line := strings.Join(strings.Fields(m.Text), " ")
-	if !p.typed(m.Text) || line == "" {
+	if line == "" {
 		return
 	}
 	said := &Said{Content: text.Plain(line), To: p.s.Players()}
@@ -261,16 +282,23 @@ func (p *Player) chat(m in.Chat) {
 	})
 }
 
+// longestChat is what clients accept from another player, in UTF-16 units.
+const longestChat = 256
+
 func (p *Player) say(m in.Chat, line string, said *Said) {
-	if said.Line != nil {
-		p.s.log.Infof("%s", p.s.opt.Plain(*said.Line))
-		p.s.toEach(said.To, &out.SystemChat{Text: *said.Line})
-		return
-	}
 	message := &out.PlayerChat{Sender: p.profile.ID, Content: line, Time: m.Time, Salt: m.Salt, Name: p.Name(),
 		Type: p.s.opt.Data.ID("minecraft:chat_type", "minecraft:chat")}
 	if shown, plain := said.Content.Value.(string); !plain || shown != line {
 		message.Shown = &said.Content
+	}
+	if said.Line == nil && units(line) > longestChat {
+		words := p.s.inWords(message)
+		said.Line = &words
+	}
+	if said.Line != nil {
+		p.s.log.Infof("%s", p.s.opt.Plain(*said.Line))
+		p.s.toEach(said.To, &out.SystemChat{Text: *said.Line})
+		return
 	}
 	p.s.log.Infof("<%s> %s", p.profile.Name, p.s.opt.Plain(said.Content))
 	p.s.Chat(message, said.To)

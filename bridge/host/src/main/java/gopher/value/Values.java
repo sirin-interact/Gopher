@@ -1,0 +1,95 @@
+package gopher.value;
+
+import gopher.boot.HostContext;
+import gopher.boot.pack.Pack;
+import gopher.boot.pack.PackTables;
+import gopher.value.block.BlockKinds;
+import gopher.value.component.ComponentShapes;
+import gopher.value.component.Vocabulary;
+import gopher.value.item.ItemKinds;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/** What all value types share: the names, forms and tables of the running version. */
+public final class Values {
+    /** The protocol of the newest version, for packs in tests that do not name theirs. */
+    private static final int NEWEST_PROTOCOL = 779;
+    private static final int NEWEST_DATA_VERSION = 5141;
+    private static volatile Values current;
+
+    private final HostContext host;
+    private final int protocol;
+    private final int dataVersion;
+    private final ComponentShapes shapes;
+    private final ItemKinds items;
+    private final BlockKinds blocks;
+
+    private Values(HostContext host) {
+        this.host = host;
+        Pack pack = host.pack();
+        Map<String, String> meta = meta(pack);
+        protocol = number(meta, "protocol", NEWEST_PROTOCOL);
+        dataVersion = number(meta, "data_version", NEWEST_DATA_VERSION);
+        Vocabulary vocabulary = new Vocabulary(pack);
+        shapes = new ComponentShapes(vocabulary, protocol);
+        items = new ItemKinds(pack, shapes, host.loader());
+        blocks = new BlockKinds(pack, vocabulary, host.loader());
+    }
+
+    static void install(HostContext host) {
+        current = new Values(host);
+    }
+
+    public static Values current() {
+        return current;
+    }
+
+    private static Map<String, String> meta(Pack pack) {
+        PackTables.Table table = pack.tables().table("meta");
+        Map<String, String> meta = new HashMap<>();
+        if (table.rows() > 0) {
+            String[] keys = table.strings("key");
+            String[] values = table.strings("value");
+            for (int i = 0; i < keys.length; i++) {
+                meta.put(keys[i], values[i]);
+            }
+        }
+        return meta;
+    }
+
+    /** The names of an enum of the game in the order of their numbers, which differ between versions. */
+    public List<String> constants(String enumName) {
+        PackTables.Table enums = host.pack().tables().table("enum");
+        int row = enums.rows() == 0 ? -1 : List.of(enums.strings("name")).indexOf(enumName);
+        return row < 0 ? List.of() : List.of(enums.stringLists("values")[row]);
+    }
+
+    private static int number(Map<String, String> meta, String key, int absent) {
+        return meta.containsKey(key) ? Integer.parseInt(meta.get(key)) : absent;
+    }
+
+    public HostContext host() {
+        return host;
+    }
+
+    public int protocol() {
+        return protocol;
+    }
+
+    public int dataVersion() {
+        return dataVersion;
+    }
+
+    public ComponentShapes shapes() {
+        return shapes;
+    }
+
+    public ItemKinds items() {
+        return items;
+    }
+
+    public BlockKinds blocks() {
+        return blocks;
+    }
+}
