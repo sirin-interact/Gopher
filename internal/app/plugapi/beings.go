@@ -268,6 +268,91 @@ func (b beings) riding(rider, vehicle *entity.Entity, leaves bool) bool {
 	return !x.Cancelled
 }
 
+func (b beings) Targeting(e *entity.Entity, to **entity.Entity, why entities.Aim) bool {
+	if !b.bus.Wants(event.KindEntityTarget) {
+		return true
+	}
+	x := event.EntityTarget{ID: idOf(e), Target: idOf(*to), Reason: string(why)}
+	before := x.Target
+	b.bus.Fire(&x)
+	if x.Target != before {
+		*to = nil
+		if l := b.game.Entities.Level(e); l != nil && x.Target != nobody {
+			*to = l.Ents.ByID(entity.ID(x.Target))
+		}
+	}
+	return !x.Cancelled
+}
+
+func (b beings) Bending(by, arrow *entity.Entity, s *entities.BowShot) bool {
+	if !b.bus.Wants(event.KindEntityShootBow) {
+		return true
+	}
+	return b.introducing(arrow, func() bool {
+		x := event.EntityShootBow{ID: idOf(by), Bow: s.Bow, Arrow: s.Arrow, Projectile: idOf(arrow), Hand: handOf(s.Off), Force: s.Force, Consume: s.Uses}
+		b.bus.Fire(&x)
+		s.Uses = x.Consume
+		return !x.Cancelled
+	})
+}
+
+func (b beings) Splashing(e *entity.Entity, wet []entities.Splash) bool {
+	if !b.bus.Wants(event.KindPotionSplash) {
+		return true
+	}
+	x := event.PotionSplash{ID: idOf(e)}
+	for _, w := range wet {
+		x.Hit, x.Intensity = append(x.Hit, idOf(w.Entity)), append(x.Intensity, w.Share)
+	}
+	b.bus.Fire(&x)
+	for i := range min(len(wet), len(x.Intensity)) {
+		wet[i].Share = min(max(x.Intensity[i], 0), 1)
+	}
+	return !x.Cancelled
+}
+
+func (b beings) Consuming(p *entities.Player, st *item.Stack, off bool, left **item.Stack) bool {
+	if !b.bus.Wants(event.KindPlayerItemConsume) {
+		return true
+	}
+	x := event.PlayerItemConsume{P: idOf(p.Entity), It: *st, Hand: handOf(off)}
+	b.bus.Fire(&x)
+	*st, *left = x.It, x.Left
+	return !x.Cancelled
+}
+
+func (b beings) Cracking(e, by *entity.Entity, points *float32) bool {
+	if !b.bus.Wants(event.KindVehicleDamage) {
+		return true
+	}
+	x := event.VehicleDamage{ID: idOf(e), By: idOf(by), Damage: float64(*points)}
+	b.bus.Fire(&x)
+	*points = float32(x.Damage)
+	return !x.Cancelled
+}
+
+func (b beings) Rolls() bool { return b.bus.Wants(event.KindVehicleMove) }
+
+func (b beings) Rolled(e *entity.Entity, from entity.Body) {
+	to := b.locOf(e)
+	b.bus.Fire(&event.VehicleMove{ID: idOf(e), From: at(to.W, from.Pos, from.Rot), To: to})
+}
+
+func (b beings) Resting(p *entities.Player, bed geom.BlockPos, how entities.BedResult) entities.BedResult {
+	if !b.bus.Wants(event.KindPlayerBedEnter) {
+		return how
+	}
+	x := event.PlayerBedEnter{P: idOf(p.Entity), Bed: bed, Result: uint8(how), Use: uint8(ResultDefault)}
+	b.bus.Fire(&x)
+	switch {
+	case x.Cancelled || x.Use == uint8(ResultDeny):
+		return entities.NoReason
+	case x.Use == uint8(ResultAllow) && how != entities.NotHere:
+		return entities.Sleeps
+	}
+	return how
+}
+
 // homeOf tells what brings a player back to where it wants to live.
 func (a *API) homeOf(p *entities.Player, to *entities.Place) (bed, anchor bool) {
 	if p.Home == nil || p.Home.Dim != to.Level.Dim.Key || p.Home.Forced {

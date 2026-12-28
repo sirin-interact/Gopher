@@ -59,9 +59,72 @@ func keeps(t *thought) bool {
 	return true
 }
 
-func gives(t *thought) { t.m.mind.target, t.m.mind.lost = 0, 0 }
+func gives(t *thought) {
+	if t.m.mind.target != 0 {
+		t.m.mind.target, t.m.mind.lost = 0, 0
+		t.plan(deed{do: forgetsTarget})
+	}
+}
 
-func (t *thought) aim(o *entity.Entity) { t.m.mind.target, t.m.mind.lost = o.ID, 0 }
+func (t *thought) aim(o *entity.Entity, why Aim) {
+	t.m.mind.target, t.m.mind.lost = o.ID, 0
+	t.plan(deed{do: asksForTarget, other: o.ID, name: key.Key(why)})
+}
+
+// asksForTarget lets listeners object to whom a being hunts. It then does nothing of what it has planned in this tick.
+func asksForTarget(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	o := s.roomOf(e).ents.ByID(d.other)
+	if o == nil || m.mind.target != d.other {
+		return
+	}
+	to := o
+	if s.env.Listener.Targeting(e, &to, Aim(d.name)) && to == o {
+		return
+	}
+	if m.deeds = m.deeds[:0]; to == o || to == nil || !alive(to) || to == e {
+		m.mind.target = 0
+		return
+	}
+	m.mind.target = to.ID
+}
+
+func forgetsTarget(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	var to *entity.Entity
+	if s.env.Listener.Targeting(e, &to, Forgotten); alive(to) && to != e {
+		m.hunt(to)
+	}
+}
+
+// hunt makes a being hunt somebody whom none of its goals has chosen. One that never hunts does not.
+func (m *Mob) hunt(o *entity.Entity) bool {
+	if m.kind == nil || len(m.kind.hunts) == 0 {
+		return false
+	}
+	m.mind.target, m.mind.lost = o.ID, 0
+	m.mind.hunts |= 1
+	return true
+}
+
+// SetTarget makes a being hunt somebody, or nobody when o is nil. It returns false when it does not hunt, or somebody objects.
+func (s *Entities) SetTarget(e, o *entity.Entity, why Aim) bool {
+	m, ok := e.Logic.(*Mob)
+	if !ok || !alive(e) || !s.env.Listener.Targeting(e, &o, why) || !alive(e) {
+		return false
+	}
+	if o == nil {
+		m.mind.target = 0
+		return true
+	}
+	return s.roomOf(o) == s.roomOf(e) && LivingOf(o) != nil && m.hunt(o)
+}
+
+// TargetOf returns whom a being hunts, or 0.
+func TargetOf(e *entity.Entity) entity.ID {
+	if m, ok := e.Logic.(*Mob); ok {
+		return m.mind.target
+	}
+	return 0
+}
 
 // strikesBack makes a being hunt whoever hurt it. With calls it asks its own kind for help.
 func strikesBack(rank int8, calls bool) goal {
@@ -75,7 +138,7 @@ func strikesBack(rank int8, calls bool) goal {
 		if o == nil {
 			return false
 		}
-		t.aim(o)
+		t.aim(o, AtAttacker)
 		if calls {
 			t.plan(deed{do: callsForHelp, other: o.ID})
 		}
@@ -85,14 +148,19 @@ func strikesBack(rank int8, calls bool) goal {
 
 func callsForHelp(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	reach := m.Value(s.known.followRange)
-	s.roomOf(e).ents.InBox(entity.Grow(entity.Size{Width: 1, Height: 1}.At(e.Body.Pos), reach, 10, reach), func(o *entity.Entity) bool {
+	r := s.roomOf(e)
+	var others []*entity.Entity
+	r.ents.InBox(entity.Grow(entity.Size{Width: 1, Height: 1}.At(e.Body.Pos), reach, 10, reach), func(o *entity.Entity) bool {
 		if x, ok := o.Logic.(*Mob); ok && o != e && o.Type == e.Type && x.mind.target == 0 && !x.Dead() {
-			// The first goal of those who call for help is the one that strikes back.
-			x.mind.target, x.mind.lost = d.other, 0
-			x.mind.hunts |= 1
+			others = append(others, o)
 		}
 		return true
 	})
+	for _, o := range others {
+		if victim := r.ents.ByID(d.other); victim != nil && s.in(r, o) {
+			s.SetTarget(o, victim, ForOthers)
+		}
+	}
 }
 
 const huntOdds = 5
@@ -135,7 +203,7 @@ func huntsPlayers(rank int8, when func(*thought) bool) goal {
 		if best == nil {
 			return false
 		}
-		t.aim(best)
+		t.aim(best, AtPlayer)
 		return true
 	}, stay: keeps, end: gives}
 }
@@ -151,7 +219,7 @@ func hunts(rank int8, class string) goal {
 		if o == nil {
 			return false
 		}
-		t.aim(o)
+		t.aim(o, AtPrey)
 		return true
 	}, stay: keeps, end: gives}
 }

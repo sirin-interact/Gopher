@@ -107,10 +107,13 @@ func (s *Entities) StopUsing(p *Player) {
 	}
 }
 
-// Using returns the item that a player uses and for how many ticks. The stack is empty when it uses none.
-func (p *Player) Using() (st item.Stack, off bool, ticks int32) {
-	return p.using.st, p.using.off, p.using.ticks
+// Using returns the item that a player uses, for how many ticks, and how many are left. The stack is empty when it uses none.
+func (p *Player) Using() (st item.Stack, ticks, left int32) {
+	return p.using.st, p.using.ticks, p.using.lasts - p.using.ticks
 }
+
+// Blocking reports whether a player holds up a shield that protects it.
+func (p *Player) Blocking() bool { return p.using.what == holdsShield && p.using.ticks >= shieldRaised }
 
 // Release ends the use of an item as its player wants: a bow shoots.
 func (s *Entities) Release(p *Player) {
@@ -514,7 +517,7 @@ func (s *Entities) whirl(p *Player, slot int, st item.Stack, force float64) {
 // shielded reports whether a shield keeps a hit away, and wears it off. It also throws those back who hit with their hands.
 func (s *Entities) shielded(e *entity.Entity, src *Source, h *hurt, amount float32) bool {
 	p, ok := e.Logic.(*Player)
-	if !ok || p.using.what != holdsShield || p.using.ticks < shieldRaised || amount <= 0 || h.ignoresShields {
+	if !ok || !p.Blocking() || amount <= 0 || h.ignoresShields {
 		return false
 	}
 	missile, _ := entityLogic[*Projectile](src.Direct)

@@ -142,6 +142,13 @@ func (s *Entities) ShootFrom(by *entity.Entity, x Shot, lift float32) *entity.En
 	return e
 }
 
+// SetShooter says who shot a projectile that is not on its way yet.
+func (s *Entities) SetShooter(e, by *entity.Entity) {
+	if x, ok := e.Logic.(*Projectile); ok {
+		x.shooter, x.Owner, x.away = by.ID, by.UUID, false
+	}
+}
+
 func (s *Entities) shooterOf(e *entity.Entity, x *Projectile) *entity.Entity {
 	r := s.roomOf(e)
 	if by := r.ents.ByID(x.shooter); alive(by) {
@@ -389,6 +396,7 @@ func (x *Projectile) save(s *Entities, _ *entity.Entity, c *nbt.Compound) {
 		c.Put("Owner", uuidInts(x.Owner))
 	}
 	note(c, "Fire", short(x.Fire), x.Fire == 0)
+	note(c, "LeftOwner", switched(x.away), !x.away)
 	if !x.flight.arrow {
 		if x.Item.Count > 0 {
 			c.Put("Item", s.env.Items.Encode(x.Item))
@@ -430,7 +438,7 @@ func (s *Entities) loadProjectile(e *entity.Entity, c *nbt.Compound) {
 	if x.Item = s.savedStack(c, name); x.Item.Count <= 0 {
 		x.Item = s.one(x.flight.fallback)
 	}
-	x.away = true
+	x.away, _ = c.Bool("LeftOwner")
 	e.Logic = x
 	s.wrap(e, x)
 }

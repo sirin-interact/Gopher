@@ -386,7 +386,7 @@ func notices(rank int8) goal {
 		if x.staring -= 2; x.staring > 0 {
 			return false
 		}
-		t.aim(p.Entity)
+		t.aim(p.Entity, AtPlayer)
 		return true
 	}, stay: keeps, end: func(t *thought) {
 		x := t.m.Nature.(*Enderman)

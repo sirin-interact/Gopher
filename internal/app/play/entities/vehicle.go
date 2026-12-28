@@ -423,15 +423,14 @@ func (s *Entities) hurtVessel(e *entity.Entity, v vessel, src Source, amount flo
 	if lasts, _ := e.Extra.Bool("Invulnerable"); lasts && !s.hurtOf(src.Type).ignoresInvulnerable {
 		return false
 	}
-	hit := Hit{src, amount}
-	if !s.env.Listener.Hurting(e, &hit) || !alive(e) {
+	if !s.env.Listener.Cracking(e, src.By, &amount) || !alive(e) {
 		return false
 	}
 	h.side, h.rocking = -h.side, rocksFor
 	if h.side == 0 {
 		h.side = 1
 	}
-	h.Damage += countable(hit.Amount) * hullHit
+	h.Damage += countable(amount) * hullHit
 	h.show(s, e)
 	p, _ := s.playerOf(src.By)
 	creative := p != nil && p.Abilities.Instabuild
