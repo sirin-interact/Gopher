@@ -1,6 +1,7 @@
 package game
 
 import (
+	"context"
 	"errors"
 	"math"
 	"math/rand/v2"
@@ -14,6 +15,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/port/fake"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -500,6 +502,31 @@ func TestMissingGenerators(t *testing.T) {
 		t.Errorf("code %d, log %q", code, r.log.lines)
 	}
 	close(r.ended)
+}
+
+func TestTerrain(t *testing.T) {
+	d := newDisk(testData())
+	made := 0
+	other := fake.GeneratorFunc(func(_ context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
+		made++
+		return d.NewColumn(p), nil, nil
+	})
+	r := start(t, d, func(o *Options) { o.Terrain = other })
+	r.do(func() {
+		for i, want := range []int{0, 1} { // the overworld is flat
+			g, err := r.levels.generator(r.lands[i].dim)
+			if err == nil {
+				_, _, err = g.Generate(t.Context(), r.lands[i].dim, geom.ChunkPos{X: 99})
+			}
+			if err != nil || made != want {
+				t.Errorf("%s: %d chunks came from the other generator, %v", r.lands[i].dim.Key, made, err)
+			}
+		}
+	})
+	if n := r.log.count("gets no new chunks"); n != 0 {
+		t.Errorf("%d warnings: %q", n, r.log.lines)
+	}
+	r.stop(server.ExitOK)
 }
 
 func TestOlderStateNeverWins(t *testing.T) {

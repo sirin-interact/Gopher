@@ -66,6 +66,7 @@ type Options struct {
 
 	Sessions   session.Settings
 	World      func(key.Key) World // settings of a dimension
+	Terrain    port.Generator      // for all worlds that are not flat, nil when nobody can make it
 	Closed     map[key.Key]bool    // dimensions that stay out of the game
 	SendRate   float32             // chunks per second for one player, 0 for no limit
 	ItemMerge  float64             // blocks between equal items that flow together

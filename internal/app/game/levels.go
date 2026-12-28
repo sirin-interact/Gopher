@@ -98,7 +98,10 @@ func (s *levels) generator(d *world.Dimension) (port.Generator, error) {
 	kind, settings := generatorOf(s.game.landOf(d).generator)
 	flat, ok := settings.(*nbt.Compound)
 	if kind != "minecraft:flat" || !ok {
-		return nil, fmt.Errorf("terrain of the type %q needs Minecraft's own generator, which Gopher cannot run yet", strings.TrimPrefix(kind, "minecraft:"))
+		if s.game.opt.Terrain != nil {
+			return s.game.opt.Terrain, nil
+		}
+		return nil, fmt.Errorf("terrain of the type %q needs Minecraft's own generator", strings.TrimPrefix(kind, "minecraft:"))
 	}
 	f, err := chunks.ReadFlat(s.game.data, flat)
 	if err != nil {
