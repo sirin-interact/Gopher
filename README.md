@@ -19,7 +19,7 @@
 </p>
 
 > [!IMPORTANT]
-> **Early development.** Gopher starts a server for Minecraft 26.4.1 on which players can walk, chat, build with simple blocks and use commands.
+> **Early development.** Gopher starts a server for Minecraft 1.21.11, 26.1.2, 26.2, 26.3 or 26.4.1 on which players can walk, chat, build with simple blocks and use commands.
 > New worlds are flat, most of the game is still missing, and it doesn't load plugins yet.
 
 ## Try the server
@@ -32,6 +32,9 @@ go build ./cmd/gopher
 
 Run it in an empty folder. It stops and asks you to agree to the [Minecraft EULA](https://aka.ms/MinecraftEULA) in `eula.txt`.
 The next start downloads the original server from Mojang, reads its data with Java, and opens the server. Type `stop` to save the world and end it.
+
+A new world is for 26.4.1 unless you choose another version, for example with `gopher --minecraft 1.21.11`. After that, Gopher runs the version that saved the world.
+It doesn't convert worlds between versions yet.
 
 ## Build and test
 
