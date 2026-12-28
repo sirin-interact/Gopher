@@ -1,0 +1,535 @@
+package helper
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/adapter/anvil"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+var _ anvil.EntityUpgrader = (*Helper)(nil)
+
+// number reads a setting of the slow tests.
+func number(tb testing.TB, name string, otherwise int) int {
+	tb.Helper()
+	text := os.Getenv(name)
+	if text == "" {
+		return otherwise
+	}
+	n, err := strconv.Atoi(text)
+	must(tb, err)
+	return n
+}
+
+// reference has the game alone make chunks, as many at once as it has threads, and returns the folder of the level, whose files hold them and
+// all that is begun. Between two groups the game ends and starts again.
+func (e edition) reference(tb testing.TB, threads int, dim key.Key, groups ...[]geom.ChunkPos) string {
+	tb.Helper()
+	return e.referenceIn(tb, threads, dim, func(string) {}, groups...)
+}
+
+// referenceIn lets prepare put files into the folder of the level first.
+func (e edition) referenceIn(tb testing.TB, threads int, dim key.Key, prepare func(level string), groups ...[]geom.ChunkPos) string {
+	tb.Helper()
+	dir := tb.TempDir()
+	prepare(filepath.Join(dir, "terrain"))
+	settings, _ := e.settings(tb, filepath.Join(tb.TempDir(), "world"))
+	structures, _ := settings.Get("generate_structures")
+	writeCompound(tb, filepath.Join(dir, "settings.nbt"), settings.Put("generate_features", structures))
+	packs := nbt.NewCompound().Put("Enabled", nbt.NewList(nbt.String, "vanilla")).Put("Disabled", nbt.NewList(nbt.String))
+	writeCompound(tb, filepath.Join(dir, "level.nbt"), nbt.NewCompound().Put("DataPacks", packs))
+	for _, places := range groups {
+		list := make([]string, len(places))
+		for i, p := range places {
+			list[i] = fmt.Sprintf("%d,%d", p.X, p.Z)
+		}
+		e.java(tb, threads, dir, "Reference", dir, string(dim), strconv.Itoa(threads), strings.Join(list, ";"))
+	}
+	return filepath.Join(dir, "terrain")
+}
+
+func (e edition) chunks(tb testing.TB, level string, upgrader port.Upgrader) *anvil.Store {
+	tb.Helper()
+	s := e.store(tb, level, upgrader)
+	tb.Cleanup(func() { must(tb, s.Close()) })
+	return s
+}
+
+// store has to be closed by the caller.
+func (e edition) store(tb testing.TB, level string, upgrader port.Upgrader) *anvil.Store {
+	tb.Helper()
+	s, err := anvil.New(anvil.Options{Data: e.data, Folder: func(dim key.Key) string { return e.folder(level, dim) }, Upgrader: upgrader})
+	must(tb, err)
+	return s
+}
+
+func load(tb testing.TB, s *anvil.Store, d *world.Dimension, p geom.ChunkPos) *world.Column {
+	tb.Helper()
+	c, _, err := s.Load(tb.Context(), d, p)
+	must(tb, err)
+	if c == nil {
+		tb.Fatalf("there is no chunk %v", p)
+	}
+	return c
+}
+
+// differences counts the blocks and biomes that two chunks do not share, and logs the first ones.
+func (e edition) differences(t *testing.T, want, got *world.Column) (blocks, biomes int) {
+	t.Helper()
+	for i := 1; i <= int(want.Dim.Sections); i++ {
+		for k := range world.Volume {
+			a, b := want.StateAt(i, k), got.StateAt(i, k)
+			if a == b {
+				continue
+			}
+			if blocks++; blocks <= 5 {
+				y := want.Dim.MinY + int32(i-1)*16 + int32(k>>8)
+				t.Logf("block %d,%d,%d is %s instead of %s", int(want.Pos.X)*16+k&15, y, int(want.Pos.Z)*16+k>>4&15, e.data.AppendState(nil, b), e.data.AppendState(nil, a))
+			}
+		}
+		for k := range int32(world.Volume) {
+			x, y, z := k&15, want.Dim.MinY+int32(i-1)*16+k>>8, k>>4&15
+			if want.Biome(x, y, z) != got.Biome(x, y, z) {
+				biomes++
+			}
+		}
+	}
+	return blocks, biomes
+}
+
+// otherDifferences names what else two chunks do not share.
+func otherDifferences(want, got *world.Column) (names []string) {
+	differ := func(name string, same bool) {
+		if !same {
+			names = append(names, name)
+		}
+	}
+	differ("heights", want.Heights == got.Heights)
+	differ("number of block entities", len(want.Entities) == len(got.Entities))
+	for at, a := range want.Entities {
+		b := got.Entities[at]
+		if b == nil {
+			names = append(names, fmt.Sprintf("block entity at %v", at))
+			continue
+		}
+		for _, e := range []*world.BlockEntity{a, b} {
+			e.Extra.Delete("keepPacked") // the game notes in which form it has the block entity in memory
+		}
+		if a.Type != b.Type || !nbt.Equal(a.Extra, b.Extra) {
+			names = append(names, fmt.Sprintf("block entity at %v, %s instead of %s", at, nbt.Format(b.Extra), nbt.Format(a.Extra)))
+		}
+	}
+	differ("block ticks", slices.Equal(want.BlockTicks, got.BlockTicks))
+	differ("fluid ticks", slices.Equal(want.FluidTicks, got.FluidTicks))
+	differ("inhabited time", want.Inhabited == got.Inhabited)
+	for name, v := range want.Extra.All() {
+		other, _ := got.Extra.Get(name)
+		differ(name, other != nil && nbt.Equal(v, other))
+	}
+	for name := range got.Extra.All() {
+		differ(name, want.Extra.Has(name))
+	}
+	return names
+}
+
+// TestTerrainIsThatOfTheGame compares with chunks that only the game has touched. GOPHER_TERRAIN_SIDE makes the square larger.
+func TestTerrainIsThatOfTheGame(t *testing.T) {
+	side := number(t, "GOPHER_TERRAIN_SIDE", 6)
+	eachEdition(t, func(t *testing.T, e edition) {
+		for _, dim := range []key.Key{"minecraft:overworld", "minecraft:the_nether", "minecraft:the_end"} {
+			t.Run(string(dim[len("minecraft:"):]), func(t *testing.T) {
+				d := e.compare(t, alone, dim, side)
+				if !d.tolerable() {
+					t.Error("not the same")
+				}
+			})
+		}
+	})
+}
+
+type difference struct{ chunks, equal, blocks, biomes, others, entities int }
+
+// places tells which entities are where, in order.
+func places(entities []*nbt.Compound) (all []string) {
+	for _, e := range entities {
+		id, _ := e.Get("id")
+		at, _ := e.Get("Pos")
+		all = append(all, nbt.Format(nbt.NewCompound().Put("id", id).Put("Pos", at)))
+	}
+	slices.Sort(all)
+	return all
+}
+
+// tolerable allows for the few blocks in which two runs of the game itself can differ, even with one thread: where the trees and ores of
+// neighbours meet, those that come last win, and the ticks of the game may change who is last.
+func (d difference) tolerable() bool {
+	return d.equal*4 >= d.chunks*3 && d.blocks <= d.chunks*50 && d.biomes == 0
+}
+
+// compare generates a square of land with the helper and with the game alone.
+func (e edition) compare(t *testing.T, threads int, dim key.Key, side int) (sum difference) {
+	land := square(side)
+	for i := range land {
+		land[i].X, land[i].Z = land[i].X-300, land[i].Z+100
+	}
+	saved := e.chunks(t, e.reference(t, threads, dim, land), nil)
+	h := e.helper(t, func(o *Options) { o.Threads = threads })
+	e.open(t, h, t.TempDir())
+	d := dimension(t, e.data, dim)
+	start := time.Now()
+	e.generate(t, h, d, land, threads, func(got *world.Column, entities []*nbt.Compound) {
+		want, others, err := saved.Load(t.Context(), d, got.Pos)
+		must(t, err)
+		sum.add(t, e, want, got)
+		sum.entities += len(others)
+		if a, b := places(others), places(entities); !slices.Equal(a, b) {
+			sum.others++
+			t.Logf("chunk %v has the entities %v instead of %v", got.Pos, b, a)
+		}
+		want.Release()
+		got.Release()
+	})
+	t.Logf("%+v in %v", sum, time.Since(start))
+	return sum
+}
+
+func (d *difference) add(t *testing.T, e edition, want, got *world.Column) {
+	t.Helper()
+	blocks, biomes := e.differences(t, want, got)
+	others := otherDifferences(want, got)
+	d.chunks, d.blocks, d.biomes = d.chunks+1, d.blocks+blocks, d.biomes+biomes
+	switch {
+	case len(others) > 0:
+		d.others++
+		t.Logf("chunk %v differs in %v", got.Pos, others)
+	case blocks+biomes == 0:
+		d.equal++
+	}
+}
+
+func square(side int) (all []geom.ChunkPos) {
+	for x := range int32(side) {
+		for z := range int32(side) {
+			all = append(all, geom.ChunkPos{X: x, Z: z})
+		}
+	}
+	return all
+}
+
+// generate asks for chunks in order, so many at once, and hands them over one by one.
+func (e edition) generate(tb testing.TB, h *Helper, d *world.Dimension, all []geom.ChunkPos, most int, take func(*world.Column, []*nbt.Compound)) {
+	tb.Helper()
+	var mu sync.Mutex
+	var group sync.WaitGroup
+	room := make(chan struct{}, most)
+	for _, p := range all {
+		room <- struct{}{}
+		group.Go(func() {
+			defer func() { <-room }()
+			c, entities, err := h.Generate(tb.Context(), d, p)
+			if err != nil {
+				tb.Errorf("chunk %v: %v", p, err)
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			take(c, entities)
+		})
+	}
+	group.Wait()
+}
+
+// apart counts the blocks and biomes below a height that two chunks do not share.
+func apart(a, b *world.Column, below int32) (blocks, biomes int) {
+	for y := a.Dim.MinY; y < below; y++ {
+		for i := range int32(256) {
+			x, z := a.Pos.X*16+i&15, a.Pos.Z*16+i>>4
+			if a.Get(x, y, z) != b.Get(x, y, z) {
+				blocks++
+			}
+			if a.Biome(x, y, z) != b.Biome(x, y, z) {
+				biomes++
+			}
+		}
+	}
+	return blocks, biomes
+}
+
+// TestTerrainIsThatOfRunWorlds compares with worlds that a ticking game has made with the same seed, below GOPHER_REFERENCE. They have changed
+// since then, and the game does not make the same ones again either, so the measure is how far it is from them itself.
+func TestTerrainIsThatOfRunWorlds(t *testing.T) {
+	root := os.Getenv("GOPHER_REFERENCE")
+	if root == "" {
+		t.Skip("GOPHER_REFERENCE is not set")
+	}
+	eachEdition(t, func(t *testing.T, e edition) {
+		const dim, builtFrom = key.Key("minecraft:overworld"), 190
+		level := filepath.Join(root, "world", e.version, "universe", "world")
+		saved, d := e.chunks(t, level, nil), dimension(t, e.data, dim)
+		var land []geom.ChunkPos
+		for p := range keptIn(t, e.folder(level, dim)) {
+			c := load(t, saved, d, p)
+			if c.Status == world.Full {
+				land = append(land, p)
+			}
+			c.Release()
+		}
+		inOrder(land)
+		again := e.chunks(t, e.reference(t, threads, dim, land), nil)
+		h := e.helper(t, nil)
+		e.open(t, h, t.TempDir())
+		ours, itself, biomes := 0, 0, 0
+		e.generate(t, h, d, land, threads, func(c *world.Column, _ []*nbt.Compound) {
+			first, second := load(t, saved, d, c.Pos), load(t, again, d, c.Pos)
+			b, n := apart(first, c, builtFrom)
+			ours, biomes = ours+b, biomes+n
+			b, _ = apart(first, second, builtFrom)
+			itself += b
+			first.Release()
+			second.Release()
+			c.Release()
+		})
+		t.Logf("%d chunks, %d blocks and %d biomes differ, and %d blocks of the game alone", len(land), ours, biomes, itself)
+		if len(land) == 0 || biomes > 0 || ours > 2*itself+100 {
+			t.Error("not the same")
+		}
+	})
+}
+
+// digest covers the names and the content of all files in a folder.
+func digest(tb testing.TB, dir string) [sha256.Size]byte {
+	tb.Helper()
+	sum := sha256.New()
+	must(tb, filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		content, err := os.ReadFile(path)
+		fmt.Fprintf(sum, "%s %d\n", path, len(content))
+		sum.Write(content)
+		return err
+	}))
+	return [sha256.Size]byte(sum.Sum(nil))
+}
+
+// TestBegunChunksAreFinishedLikeByTheGame explores a world with the game, goes on with the helper in two runs, and compares with what the
+// game alone makes when it goes the same way and is restarted as often.
+func TestBegunChunksAreFinishedLikeByTheGame(t *testing.T) {
+	eachEdition(t, func(t *testing.T, e edition) {
+		const dim = key.Key("minecraft:overworld")
+		explored := square(4)
+		first := []geom.ChunkPos{{X: 4, Z: 0}, {X: 4, Z: 1}, {X: 4, Z: 2}, {X: 5, Z: 1}}
+		second := []geom.ChunkPos{{X: 4, Z: 3}, {X: 5, Z: 2}, {X: 3, Z: 4}, {X: 6, Z: 0}}
+		want := e.chunks(t, e.reference(t, alone, dim, explored, first, second), nil)
+		folder := e.reference(t, alone, dim, explored)
+		saved := e.chunks(t, folder, nil)
+		d, own := dimension(t, e.data, dim), t.TempDir()
+		for _, places := range [][]geom.ChunkPos{first, second} {
+			h := e.helper(t, func(o *Options) { o.Threads, o.Dir = alone, own })
+			e.open(t, h, folder)
+			before := digest(t, folder)
+			var sum difference
+			var images []*world.Image
+			for _, p := range places {
+				if c := load(t, saved, d, p); c.Status != world.Partial || !c.Extra.Has("status") {
+					t.Fatalf("chunk %v is not only begun", p)
+				}
+				c, _, err := h.Generate(t.Context(), d, p)
+				must(t, err)
+				sum.add(t, e, load(t, want, d, p), c)
+				images = append(images, saved.Freeze(c, nil))
+			}
+			t.Logf("%+v", sum)
+			if !sum.tolerable() {
+				t.Error("not the same")
+			}
+			must(t, h.Close())
+			if digest(t, folder) != before {
+				t.Error("the helper has changed files of the world")
+			}
+			must(t, saved.Save(t.Context(), images))
+		}
+	})
+}
+
+// TestOriginIsNearTheSpawnOfTheGame uses worlds that the game has made with the same seed, below GOPHER_REFERENCE.
+func TestOriginIsNearTheSpawnOfTheGame(t *testing.T) {
+	root := os.Getenv("GOPHER_REFERENCE")
+	if root == "" {
+		t.Skip("GOPHER_REFERENCE is not set")
+	}
+	eachEdition(t, func(t *testing.T, e edition) {
+		h := e.helper(t, nil)
+		e.open(t, h, t.TempDir())
+		origin, err := h.Origin(t.Context())
+		must(t, err)
+		data, _ := readSaved(t, filepath.Join(root, "world", e.version, "universe", "world", "level.dat")).Compound("Data")
+		spawn, _ := at(t, data, "spawn", "pos").([]int32)
+		if len(spawn) != 3 {
+			t.Fatalf("no spawn in %s", nbt.Format(data))
+		}
+		chosen := geom.BlockPos{X: spawn[0], Z: spawn[2]}.Chunk()
+		t.Logf("the game looks around %v and has chosen %v", origin, chosen)
+		if max(origin.X-chosen.X, chosen.X-origin.X, origin.Z-chosen.Z, chosen.Z-origin.Z) > 5 {
+			t.Error("too far away")
+		}
+	})
+}
+
+// TestTerrainGoesOnAfterACrash kills the process while it works.
+func TestTerrainGoesOnAfterACrash(t *testing.T) {
+	eachEdition(t, func(t *testing.T, e edition) {
+		h := e.helper(t, nil)
+		e.open(t, h, t.TempDir())
+		d := dimension(t, e.data, "minecraft:overworld")
+		done := 0
+		e.generate(t, h, d, square(8), h.Parallel(), func(c *world.Column, _ []*nbt.Compound) {
+			if done++; done == 20 {
+				h.mu.Lock()
+				s := h.session
+				h.mu.Unlock()
+				must(t, s.child.Kill())
+			}
+			if c.Get(c.Pos.X*16, d.MinY, c.Pos.Z*16) == 0 {
+				t.Errorf("chunk %v is empty", c.Pos)
+			}
+			c.Release()
+		})
+		if done != 64 {
+			t.Errorf("%d chunks", done)
+		}
+	})
+}
+
+// keptIn lists the chunks of all region files below a folder.
+func keptIn(tb testing.TB, root string) map[geom.ChunkPos]bool {
+	tb.Helper()
+	kept := map[geom.ChunkPos]bool{}
+	must(tb, filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		var x, z int32
+		if n, _ := fmt.Sscanf(filepath.Base(path), "r.%d.%d.mca", &x, &z); err != nil || entry.IsDir() || n < 2 || filepath.Base(filepath.Dir(path)) != "region" {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		for i := range int32(min(1024, len(b)/4)) {
+			if binary.BigEndian.Uint32(b[4*i:]) != 0 {
+				kept[geom.ChunkPos{X: x<<5 + i&31, Z: z<<5 + i>>5}] = true
+			}
+		}
+		return err
+	}))
+	return kept
+}
+
+// TestSavedChunksLeaveOurFiles looks at what is left when the core has saved every finished chunk.
+func TestSavedChunksLeaveOurFiles(t *testing.T) {
+	eachEdition(t, func(t *testing.T, e edition) {
+		dir, own := t.TempDir(), t.TempDir()
+		saved := e.chunks(t, dir, nil)
+		d := dimension(t, e.data, "minecraft:overworld")
+		h := e.helper(t, func(o *Options) { o.Dir = own })
+		e.open(t, h, dir)
+		var images []*world.Image
+		e.generate(t, h, d, square(3), 4, func(c *world.Column, _ []*nbt.Compound) { images = append(images, saved.Freeze(c, nil)) })
+		must(t, h.Close())
+		if kept := keptIn(t, own); !kept[geom.ChunkPos{X: 1, Z: 1}] || !kept[geom.ChunkPos{X: 3, Z: 1}] || kept[geom.ChunkPos{X: 8, Z: 1}] {
+			t.Errorf("%d chunks are kept, but not those that are needed", len(kept))
+		}
+		must(t, saved.Save(t.Context(), images))
+		h = e.helper(t, func(o *Options) { o.Dir = own })
+		e.open(t, h, dir)
+		_, err := h.Origin(t.Context())
+		must(t, err)
+		must(t, h.Close())
+		if kept := keptIn(t, own); kept[geom.ChunkPos{X: 1, Z: 1}] || !kept[geom.ChunkPos{X: 3, Z: 1}] {
+			t.Errorf("%d chunks are left, but not those that are needed", len(kept))
+		}
+	})
+}
+
+// TestDamagedNeighboursStopNobody has a chunk in the world that nobody can read.
+func TestDamagedNeighboursStopNobody(t *testing.T) {
+	eachEdition(t, func(t *testing.T, e edition) {
+		const dim = key.Key("minecraft:overworld")
+		folder := e.reference(t, threads, dim, square(3))
+		name := filepath.Join(e.folder(folder, dim), "region", "r.0.0.mca")
+		content, err := os.ReadFile(name)
+		must(t, err)
+		start := int(binary.BigEndian.Uint32(content[4*(2+32):])>>8) * 4096
+		for i := range 512 {
+			content[start+100+i] ^= 0x5A
+		}
+		must(t, os.WriteFile(name, content, 0o644))
+		starts := 0
+		h := e.helper(t, func(o *Options) {
+			run := o.Runtime
+			o.Runtime = func(ctx context.Context) (Runtime, error) {
+				starts++
+				return run(ctx)
+			}
+		})
+		e.open(t, h, folder)
+		c, _, err := h.Generate(t.Context(), dimension(t, e.data, dim), geom.ChunkPos{X: 3, Z: 1})
+		if err != nil || starts != 1 {
+			t.Fatalf("%v after %d starts", err, starts)
+		}
+		c.Release()
+		if after, err := os.ReadFile(name); err != nil || !bytes.Equal(after, content) {
+			t.Error("the damaged file has changed")
+		}
+	})
+}
+
+// TestDatapacksAndSettingsAreHeard builds the end of diamonds with a datapack, and a flat overworld with the settings of the world.
+func TestDatapacksAndSettingsAreHeard(t *testing.T) {
+	eachEdition(t, func(t *testing.T, e edition) {
+		dir := t.TempDir()
+		pack := filepath.Join(dir, "datapacks", "gems")
+		for _, kind := range []string{"noise_settings", "material_rule"} { // the blocks moved to the second one in 26.3
+			name := "data/minecraft/worldgen/" + kind + "/end.json"
+			if content, ok := e.data.Files(name); ok {
+				must(t, os.MkdirAll(filepath.Dir(filepath.Join(pack, name)), 0o755))
+				must(t, os.WriteFile(filepath.Join(pack, name), bytes.ReplaceAll(content, []byte("minecraft:end_stone"), []byte("minecraft:diamond_block")), 0o644))
+			}
+		}
+		must(t, os.WriteFile(filepath.Join(pack, "pack.mcmeta"), []byte(`{"pack":{"description":"gems","min_format":94,"max_format":9999}}`), 0o644))
+		generation, level := e.settings(t, filepath.Join(t.TempDir(), "world"))
+		level.Put("DataPacks", snbt(t, `{Enabled:["vanilla","file/gems"],Disabled:[]}`))
+		flat := `{type:"minecraft:overworld",generator:{type:"minecraft:flat",settings:{biome:"minecraft:desert",features:0b,lakes:0b,structure_overrides:[],
+			layers:[{block:"minecraft:bedrock",height:1},{block:"minecraft:sponge",height:3}]}}}`
+		dimensions, _ := generation.Compound("dimensions")
+		dimensions.Put("minecraft:overworld", snbt(t, flat))
+
+		h := e.helper(t, nil)
+		must(t, h.Open(World{Dir: dir, Folder: func(dim key.Key) string { return e.folder(dir, dim) }, Settings: generation, Level: level}))
+		block := func(dim key.Key, x, y, z int32) string {
+			c, _, err := h.Generate(t.Context(), dimension(t, e.data, dim), geom.ChunkPos{X: x >> 4, Z: z >> 4})
+			must(t, err)
+			defer c.Release()
+			return string(e.data.BlockOf(c.Get(x, y, z)).Key)
+		}
+		if got := block("minecraft:the_end", 40, 50, 40); got != "minecraft:diamond_block" {
+			t.Errorf("the end is made of %s", got)
+		}
+		if got := block("minecraft:overworld", 40, -61, 40); got != "minecraft:sponge" {
+			t.Errorf("the overworld is made of %s", got)
+		}
+	})
+}

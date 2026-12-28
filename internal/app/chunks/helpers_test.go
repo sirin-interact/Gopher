@@ -46,6 +46,7 @@ type disk struct {
 	bad     map[[2]int32]bool // region files that cannot be written
 	broken  map[geom.ChunkPos]error
 	partial map[geom.ChunkPos]bool
+	begun   map[geom.ChunkPos]bool // chunks that a generator has left unfinished
 	reads   []geom.ChunkPos
 	writes  int
 	ranks   map[geom.ChunkPos]int // how many images were written before the last one of a chunk
@@ -58,7 +59,7 @@ func newDisk(t testing.TB) *disk {
 	return &disk{
 		t: t, images: map[diskKey]*world.Image{}, mobs: map[*world.Image][]*nbt.Compound{},
 		files: map[[3]int32]bool{}, reading: map[diskKey]bool{}, ranks: map[geom.ChunkPos]int{},
-		broken: map[geom.ChunkPos]error{}, partial: map[geom.ChunkPos]bool{},
+		broken: map[geom.ChunkPos]error{}, partial: map[geom.ChunkPos]bool{}, begun: map[geom.ChunkPos]bool{},
 	}
 }
 
@@ -82,18 +83,22 @@ func (d *disk) Load(ctx context.Context, dim *world.Dimension, p geom.ChunkPos) 
 	d.reads = append(d.reads, p)
 	gate := d.gate
 	im, err, partial := d.images[k], d.broken[p], d.partial[p]
+	begun := im == nil && d.begun[p]
 	mobs := d.mobs[im]
 	d.mu.Unlock()
 	if gate != nil {
 		<-gate
 	}
 	d.sleep()
-	if err != nil || im == nil && !partial {
+	if err != nil || im == nil && !partial && !begun {
 		return nil, nil, err
 	}
 	c := dim.NewColumn(p)
-	if partial {
+	if partial || begun {
 		c.Status = world.Partial
+		if begun {
+			c.Extra = nbt.NewCompound().Put("status", "minecraft:features")
+		}
 		return c, nil, nil
 	}
 	if err := restore(c, im); err != nil {
@@ -225,6 +230,43 @@ func (d *disk) order() []geom.ChunkPos {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return slices.Clone(d.reads)
+}
+
+// remote makes the chunks of another generator elsewhere.
+type remote struct {
+	port.Generator
+	parallel int
+	before   func() // runs in the place of the work
+
+	mu     sync.Mutex
+	order  []geom.ChunkPos
+	at     int // once
+	atMost int
+}
+
+func (r *remote) Parallel() int { return r.parallel }
+
+func (r *remote) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
+	r.mu.Lock()
+	r.order = append(r.order, p)
+	r.at++
+	r.atMost = max(r.atMost, r.at)
+	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.at--
+	}()
+	if r.before != nil {
+		r.before()
+	}
+	return r.Generator.Generate(ctx, d, p)
+}
+
+func (r *remote) made() []geom.ChunkPos {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.order)
 }
 
 func stateIn(im *world.Image, x, y, z int32) registry.State {
@@ -404,6 +446,8 @@ func newFixture(t testing.TB, prepare ...func(*fixture)) *fixture {
 		f.posted = append(f.posted, do)
 	}
 	t.Cleanup(func() {
+		f.cancelAll()
+		<-f.loads.stop()
 		f.jobs.Close()
 		f.pool.Close()
 		must(t, f.arena.Close())
