@@ -177,9 +177,10 @@ func (s *site) openLinks() (l *links, err error) {
 	if err != nil {
 		return nil, err
 	}
+	rate, interval := packetLimit(c)
 	l.network, err = network.New(network.Options{
 		Login: door, Codec: l.codec, Workers: s.pool.Workers(), Level: level, Throttle: c.ConnectionThrottle, LoginsPerAddr: cmp.Or(c.LoginsPerIP, -1),
-		PacketRate: c.PacketLimit.Rate, PacketInterval: c.PacketLimit.Interval, ProxyProtocol: c.ProxyProtocol, HideAddrs: !c.LogIPs,
+		PacketRate: rate, PacketInterval: interval, DropPackets: c.PacketLimit.Drop, ProxyProtocol: c.ProxyProtocol, HideAddrs: !c.LogIPs,
 		Throttled: c.Kick.ConnectionThrottle, TooManyPackets: c.PacketLimit.Message, Tunnel: s.tunnel(), Log: s.log,
 	})
 	return l, err
@@ -236,7 +237,7 @@ func (s *site) loginOptions() login.Options {
 		o.Proxy, o.Online = auth.Bungee{}, c.BungeeCord.Online
 	case c.OnlineMode:
 		mojang := auth.NewMojang()
-		mojang.Client, mojang.Down = sessionClient(mojang.Client), c.Kick.AuthenticationDown
+		mojang.Client, mojang.Down, mojang.CheckAddr = sessionClient(mojang.Client), c.Kick.AuthenticationDown, c.SameAddress
 		o.Auth, o.Online = mojang, true
 	default:
 		o.Auth = auth.Offline{}
@@ -271,7 +272,7 @@ func (s *site) rules(f *archive) (game.Options, error) {
 	}
 	accounts := &accounts{names: f.names, online: online}
 	o := game.Options{
-		Engine: s.server.Engine(), Stop: func() { s.server.Stop(server.Command) }, Clock: clock.Now, Pool: s.pool, Background: s.background,
+		Engine: s.server.Engine(), Stop: func() { s.server.Stop(server.Command) }, Restart: s.restart, Clock: clock.Now, Pool: s.pool, Background: s.background,
 		Workers: s.helpers, Slots: s.arena, Log: s.log, Version: buildinfo.String(), Data: s.data,
 		Memory: s.memory,
 		Levels: helped{f.level, s.helper, s.log, &root{}}, Chunks: f.chunks, Players: f.level.Players(f.names), Lists: f.lists,
@@ -280,11 +281,13 @@ func (s *site) rules(f *archive) (game.Options, error) {
 			Max: c.MaxPlayers, Joins: c.JoinsPerTick, Online: online, View: int32(main.ViewDistance), Simulation: int32(main.SimulationDistance), Whitelist: c.Whitelist,
 			AllowFlight: c.AllowFlight, MovedTooQuickly: c.MovedTooQuickly, MovedWrongly: c.MovedWrongly, IdleTimeout: c.IdleTimeout,
 			Autosave: players, LogCommands: c.LogCommands, HideAddrs: !c.LogIPs,
+			Sample: cmp.Or(c.StatusSample, -1), ChatLines: cmp.Or(c.ChatLines, -1), CommandLines: cmp.Or(c.CommandLines, -1), Unlimited: c.FreeCommands, NoTab: !c.TabCompletion,
 			Full: c.Kick.ServerFull, NotWhitelisted: c.Kick.Whitelist, Flying: c.Kick.FlyingPlayer, Closed: c.Kick.Shutdown,
 		},
 		World: lands.world, Terrain: watchLand(s.helper), Closed: map[key.Key]bool{nether: !c.Nether, theEnd: !c.End},
-		SendRate: float32(max(c.ChunkRates.Send, 0)), ItemMerge: main.ItemMergeRadius, MostTNT: max(main.MaxTNTPerTick, 0), Chained: c.NeighborUpdates, SaveEvery: autosave,
+		SendRate: float32(max(c.ChunkRate, 0)), Chained: c.NeighborUpdates, SaveEvery: autosave,
 		Mode: c.Gamemode, ForceMode: c.ForceGamemode, Difficulty: c.Difficulty, OpLevel: c.OpLevel,
+		SpawnProtection: c.SpawnProtection, NoCollisions: !c.PlayerCollisions, QuietConsole: !c.TellConsole, QuietRemote: !c.TellRemote,
 		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Statistics: c.Save.Stats, Enforced: c.EnforceWhitelist, Reload: f.guests.Reload,
 		Known: accounts.known, Joined: accounts.joined,
 	}

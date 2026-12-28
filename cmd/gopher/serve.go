@@ -62,6 +62,7 @@ type site struct {
 	packets    *rawpipe.Hub     // nil without plugins
 	game       *game.Game       // belongs to the tick goroutine
 	running    atomic.Bool      // ticks have begun
+	returns    atomic.Bool      // the script for a restart runs at the end
 }
 
 // serve runs the server until it is told to stop and returns the exit code.
@@ -100,12 +101,13 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 		Clock:   tick.Clock{Now: clock.Now, Pause: func() { spin.Pause(shortSpin) }},
 		Started: t.began,
 		Pool:    s.pool, Slots: s.arena, Log: s.log,
+		Closed: settings.Kick.Shutdown, Restarted: settings.Kick.Restart,
 		CrashDir: filepath.Join(".gopher", "crash"),
 		Exit: func(code int) {
 			t.output.Flush(flushTimeout)
 			os.Exit(code)
 		},
-		Watchdog: watchdog(),
+		Watchdog: watchdog(settings.Timeout),
 		Prepare: []func(context.Context) error{func(ctx context.Context) (err error) {
 			s.pack, err = s.files.Pack(ctx, t.version)
 			close(packed)
@@ -114,6 +116,9 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 			}
 			if s.data, err = loadData(s.pack, s.log); err != nil {
 				return err
+			}
+			for _, name := range raiseLimits(s.data, settings.Highest) {
+				s.log.Warnf("attributes.overrides names %s, which Minecraft %s does not have", name, t.version)
 			}
 			return s.takeOver(ctx)
 		}},
@@ -134,7 +139,11 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 	go s.obey(quit)
 	s.server.Engine().Post(func() { s.running.Store(true) })
 	go readCommands(t.screen.Lines(), s.execute)
-	return s.server.Run(context.Background()), nil
+	code = s.server.Run(context.Background())
+	if s.returns.Load() {
+		s.startAgain()
+	}
+	return code, nil
 }
 
 // causeOf: Windows reports a closed console as SIGTERM and ends the process a few seconds later.

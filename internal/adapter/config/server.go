@@ -31,7 +31,6 @@ type Properties struct {
 	Port uint16
 
 	OnlineMode           bool
-	EnforceSecureProfile bool
 	Whitelist            bool
 	EnforceWhitelist     bool
 	AcceptsTransfers     bool
@@ -39,6 +38,8 @@ type Properties struct {
 	LoginsPerIP          int           // connections of one address that are not in the game yet, 0 or less for no limit
 	IdleTimeout          time.Duration // 0 for never
 	CompressionThreshold int           // negative for never
+	PacketRate           int           // packets a player may send in a second, 0 for no limit besides PacketLimit
+	SameAddress          bool          // players must log in to their account from the address that connects
 	LogIPs               bool
 
 	Status            bool // answer the server list
@@ -48,17 +49,18 @@ type Properties struct {
 
 	RCON RCON
 
-	Difficulty             uint8 // 0 peaceful to 3 hard
-	Gamemode               uint8 // 0 survival, 1 creative, 2 adventure, 3 spectator
-	ForceGamemode          bool
-	Hardcore               bool
-	AllowFlight            bool
-	SpawnProtection        int // blocks
-	ViewDistance           int
-	SimulationDistance     int
-	EntityRange            int // percent
-	OpLevel, FunctionLevel int
-	BroadcastConsoleToOps  bool
+	Difficulty              uint8 // 0 peaceful to 3 hard
+	Gamemode                uint8 // 0 survival, 1 creative, 2 adventure, 3 spectator
+	ForceGamemode           bool
+	Hardcore                bool
+	AllowFlight             bool
+	SpawnProtection         int // blocks
+	ViewDistance            int
+	SimulationDistance      int
+	EntityRange             int // percent
+	OpLevel                 int
+	TellConsole, TellRemote bool // operators read what the console and RCON do
+	ChatLines, CommandLines int  // that a player can write at once, 0 for no limit
 
 	LevelName         string
 	LevelType         key.Key
@@ -82,21 +84,24 @@ func (p Properties) Address() string { return net.JoinHostPort(p.Host, strconv.I
 
 func (s *settings) server(version string) Properties {
 	return Properties{
-		AcceptsTransfers:      s.flag("accepts-transfers", false),
-		AllowFlight:           s.flag("allow-flight", false),
-		BroadcastConsoleToOps: s.flag("broadcast-console-to-ops", true),
-		Difficulty:            uint8(s.choice("difficulty", 1, "peaceful", "easy", "normal", "hard")),
+		AcceptsTransfers: s.flag("accepts-transfers", false),
+		AllowFlight:      s.flag("allow-flight", false),
+		TellConsole:      s.flag("broadcast-console-to-ops", true),
+		TellRemote:       s.flag("broadcast-rcon-to-ops", true),
+		ChatLines:        s.number("chat-spam-threshold-seconds", 10, 0, maxIdleMinutes),
+		CommandLines:     s.number("command-spam-threshold-seconds", 10, 0, maxIdleMinutes),
+		PacketRate:       s.number("rate-limit", 0, 0, math.MaxInt32),
+		SameAddress:      s.flag("prevent-proxy-connections", false),
+		Difficulty:       uint8(s.choice("difficulty", 1, "peaceful", "easy", "normal", "hard")),
 		RCON: RCON{
 			Enabled:  s.flag("enable-rcon", false),
 			Password: s.text("rcon.password", ""),
 			Port:     uint16(s.number("rcon.port", 25575, 0, math.MaxUint16)),
 		},
 		Status:               s.flag("enable-status", true),
-		EnforceSecureProfile: s.flag("enforce-secure-profile", true),
 		EnforceWhitelist:     s.flag("enforce-whitelist", false),
 		EntityRange:          s.number("entity-broadcast-range-percentage", 100, 10, 1000),
 		ForceGamemode:        s.flag("force-gamemode", false),
-		FunctionLevel:        s.number("function-permission-level", 2, 0, 4),
 		Gamemode:             uint8(s.choice("gamemode", 0, "survival", "creative", "adventure", "spectator")),
 		Hardcore:             s.flag("hardcore", false),
 		HideOnlinePlayers:    s.flag("hide-online-players", false),

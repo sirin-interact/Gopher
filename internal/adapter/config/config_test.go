@@ -133,7 +133,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 			t.Errorf("%s %s=%s: is listed as %s, but changed the result: %v", file, key, value, class, changed)
 		}
 	}
-	if count["honoured"] != 42+52+71 || count["silent"] != 5+15+9+4+6 {
+	if count["honoured"] != 45+49+112 || count["silent"] != 7+20+12+4+6 {
 		t.Errorf("unexpected number of keys: %v", count)
 	}
 	for _, table := range []struct {
@@ -141,12 +141,12 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 		root         *yaml.Node
 		count        int
 	}{
-		{"server.properties", "", unsupported.properties, 25},
-		{"global", "", unsupported.global, 69 - 3 - 2 - 3},
-		{"world", "", unsupported.world, 220},
+		{"server.properties", "", unsupported.properties, 20},
+		{"global", "", unsupported.global, 58},
+		{"world", "", unsupported.world, 176},
 		{"bukkit", "", unsupported.bukkit, 3},
-		{"spigot", "", unsupported.spigot, 15},
-		{"spigot", "world-settings.default.", unsupported.spigotWorld, 83},
+		{"spigot", "", unsupported.spigot, 10},
+		{"spigot", "world-settings.default.", unsupported.spigotWorld, 56},
 	} {
 		n := 0
 		eachLeaf(table.prefix, table.root, func(key string, leaf *yaml.Node) {
@@ -158,7 +158,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 				value = "{other: 1}"
 			}
 			got, log := one(t, table.file, key, value)
-			if len(log.warn) != 1 || !strings.Contains(log.warn[0], ": "+key) {
+			if len(log.warn) != 1 || !strings.Contains(log.warn[0], " "+key+" in ") {
 				t.Errorf("%s %s=%s: want one warning with the key, got %q", table.file, key, value, log.warn)
 			}
 			if !reflect.DeepEqual(got, usual) {
@@ -206,8 +206,11 @@ func TestOldFilesMeanTheSameAsConvertedOnes(t *testing.T) {
 	}
 	old, _ := files{"bukkit.yml": read("bukkit.yml"), "spigot.yml": read("spigot.yml")}.load(t)
 	converted, _ := files{globalPath: read("paper-global.yml"), worldPath: read("paper-world-defaults.yml")}.load(t)
-	if got, want := seen(t, old), seen(t, converted); !reflect.DeepEqual(got, want) {
-		t.Errorf("old files:\n%+v\nconverted files:\n%+v", got, want)
+	got, want := seen(t, old), seen(t, converted)
+	got.FreeCommands = want.FreeCommands // the converter forgets that the list is empty
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("old files:\n%+v\nconverted files:\n%+v", got.Global, want.Global)
+		t.Errorf("old files:\n%+v\nconverted files:\n%+v", got.World, want.World)
 	}
 	if usual, _ := (files{}).load(t); reflect.DeepEqual(seen(t, usual), seen(t, old)) {
 		t.Error("the old files have no effect")
@@ -257,13 +260,13 @@ func TestWorldFiles(t *testing.T) {
 	folder := files{
 		"server.properties": "white-list=false\n",
 		worldPath:           "chunks: {view-distance: 6, simulation-distance: 5}\n",
-		former:              "chunks: {view-distance: 3}\ntick-rates: {grass-spread: 9}\n",
+		former:              "chunks: {view-distance: 3}\ntick-rates: {mob-spawner: 9}\n",
 	}
 	c, log := folder.load(t)
 	if w := world(t, c, "world", place, former); w.ViewDistance != 3 || w.SimulationDistance != 5 {
 		t.Errorf("former place: got %+v", w)
 	}
-	if len(log.warn) != 1 || !strings.Contains(log.warn[0], former+": ") || !strings.Contains(log.warn[0], "tick-rates.grass-spread=9") {
+	if len(log.warn) != 1 || !strings.HasSuffix(log.warn[0], "tick-rates.mob-spawner in "+former) {
 		t.Errorf("got %q", log.warn)
 	}
 	folder[place] = "chunks: {view-distance: 4}\n"
@@ -469,7 +472,7 @@ func TestEmptyMessagesStayEmpty(t *testing.T) {
 		{"spigot.yml": "messages: {whitelist: ''}\n", globalPath: "messages: {no-permission: ''}\n"},
 	} {
 		c, _ := folder.load(t)
-		if c.NoPermission.Value != "" || c.Kick.Whitelist.Value != "" {
+		if c.NoPermission != "" || c.Kick.Whitelist.Value != "" {
 			t.Errorf("got %+v and %+v", c.NoPermission, c.Kick.Whitelist)
 		}
 	}
@@ -498,7 +501,7 @@ func TestLevelTypeMustBeAName(t *testing.T) {
 
 func TestUnsupportedCommandSettings(t *testing.T) {
 	c, log := files{"server.properties": "white-list=false\n", "commands.yml": "command-block-overrides: [say]\nignore-vanilla-permissions: true\naliases: {a: [b]}\n"}.load(t)
-	if len(c.Aliases) != 1 || len(log.warn) != 1 || !strings.Contains(log.warn[0], "command-block-overrides") || !strings.Contains(log.warn[0], "ignore-vanilla-permissions=true") {
+	if len(c.Aliases) != 1 || len(log.warn) != 1 || !strings.Contains(log.warn[0], ": command-block-overrides, ignore-vanilla-permissions in commands.yml") {
 		t.Errorf("got %v, %q", c.Aliases, log.warn)
 	}
 }

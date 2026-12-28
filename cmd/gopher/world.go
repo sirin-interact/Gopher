@@ -146,7 +146,10 @@ func (l *lands) world(dim key.Key, name string) game.World {
 		w = l.known[overworld]
 		l.known[dim] = w
 	}
-	return game.World{Simulation: w.SimulationDistance, AutoSave: w.AutoSaveInterval, PortalSearch: w.PortalSearchRadius, Generator: w.generator, AntiXray: publish.AntiXray(w.AntiXray), Reach: func(kind registry.ID) int32 { return w.reach[kind] }}
+	return game.World{
+		Radius: l.site.settings.MaxWorldSize, OpenSigns: w.SignsInSpawnProtection, PortalFar: !w.PortalSearchScaled, Beings: beingsOf(&w.World, dim), Blocks: blocksOf(&w.World),
+		Simulation: w.SimulationDistance, AutoSave: w.AutoSaveInterval, PortalSearch: w.PortalSearchRadius, Generator: w.generator, AntiXray: publish.AntiXray(w.AntiXray), Reach: func(kind registry.ID) int32 { return w.reach[kind] },
+	}
 }
 
 // reachOf turns the tracking distances into chunks for every entity type. Types that clients never see stay invisible.

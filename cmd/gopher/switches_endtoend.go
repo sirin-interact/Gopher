@@ -34,10 +34,9 @@ const sessionVariable = "GOPHER_SESSION_SERVICE"
 // watchdogVariable is how long a plugin may take before its host is ended.
 const watchdogVariable = "GOPHER_WATCHDOG"
 
-func watchdog() server.Watchdog {
-	limit, err := time.ParseDuration(os.Getenv(watchdogVariable))
-	if err != nil {
-		limit = time.Minute
+func watchdog(limit time.Duration) server.Watchdog {
+	if own, err := time.ParseDuration(os.Getenv(watchdogVariable)); err == nil {
+		limit = own
 	}
 	return server.Watchdog{Warn: limit / 6, Every: limit / 12, Timeout: limit}
 }

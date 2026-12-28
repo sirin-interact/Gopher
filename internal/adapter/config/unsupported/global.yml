@@ -1,4 +1,5 @@
 advancements:
+  disable-saving: false
   disabled: [minecraft:story/disabled]
   strict-dimension-check: false
 anticheat:
@@ -14,16 +15,6 @@ anticheat:
           also-obfuscate: []
           dont-obfuscate: [minecraft:damage]
           sanitize-count: true
-attributes:
-  overrides: !whole
-    minecraft:attack_damage:
-      max: 2048.0
-    minecraft:max_absorption:
-      max: 2048.0
-    minecraft:max_health:
-      max: 1024.0
-    minecraft:movement_speed:
-      max: 1024.0
 block-updates:
   disable-chorus-plant-updates: false
   disable-mushroom-block-updates: false
@@ -32,6 +23,7 @@ block-updates:
 chunk-system:
   plugin-loaded-chunk-timeout: 600
 commands:
+  silent-command-block-console: false
   ride-command-allow-player-as-vehicle: false
   server-side-dimension-suggestions: true
   suggest-player-names-when-null-tab-completions: true
@@ -44,9 +36,12 @@ item-validation:
     total-multiplier: 0.98
   resolve-selectors-in-books: false
 logging:
+  debug: false
   named-living-entity-deaths: true
   villager-deaths: true
 messages:
+  kick:
+    flying-vehicle: <lang:multiplayer.disconnect.flying>
   send-command-parse-failure-message: true
   use-display-name-in-quit-message: false
 misc:
@@ -75,14 +70,9 @@ scoreboards:
   save-empty-scoreboard-teams: true
   track-plugin-scoreboards: false
 spam-limiter:
-  commands:
-    enabled: false
-    exclusions: [/skill]
   incoming-packet-threshold: 300
   recipe-spam-increment: 1
   recipe-spam-limit: 20
-  tab-spam-increment: 1
-  tab-spam-limit: 500
 stats:
   forced-custom-stat-values: {}
 time:
@@ -99,5 +89,3 @@ unsupported-settings:
   update-equipment-on-player-actions: true
 watchdog:
   restart-on-crash: true
-  restart-script: ./start.sh
-  timeout-seconds: 60
