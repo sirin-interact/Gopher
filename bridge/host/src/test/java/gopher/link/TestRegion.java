@@ -3,6 +3,7 @@ package gopher.link;
 import gopher.gen.In;
 import gopher.gen.Layout;
 import gopher.gen.Out;
+import java.io.IOException;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.util.BitSet;
@@ -13,6 +14,11 @@ public final class TestRegion {
 
     public static Region create() {
         return FakeCore.format(Arena.global().allocate(FakeCore.SIZE, Long.BYTES), 0);
+    }
+
+    /** The packets of players when there are none. */
+    public static PacketPort packets() throws IOException {
+        return new PacketPort(create(), FakeCore.pair()[0]);
     }
 
     /** Counts a change of a section, as the core does with every block. */
