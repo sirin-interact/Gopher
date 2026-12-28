@@ -1,0 +1,153 @@
+package gopher.live.world.state;
+
+import gopher.boot.HostContext;
+import gopher.boot.pack.PackTables;
+import gopher.gen.BlockView;
+import gopher.live.Live;
+import gopher.live.world.HostWorld;
+import gopher.live.world.PlannedBlock;
+import gopher.synth.ClassSpec;
+import gopher.synth.Synthesizer;
+import gopher.value.Values;
+import gopher.value.block.BlockForms;
+import gopher.value.nbt.Compound;
+import gopher.value.nbt.NbtReader;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockState;
+import org.bukkit.block.data.BlockData;
+
+/** Makes copies of blocks. The interface of a copy follows from the block entity that belongs to the block. */
+public final class BlockStates {
+    private static final String PREFIX = "org.bukkit.craftbukkit.block.Craft";
+    private static final String API = "org.bukkit.block.";
+    private static final String PLAIN = "BlockState";
+    /** Where the API calls a block entity something else than the game does. */
+    private static final Map<String, String> RENAMED = Map.of("mob_spawner", "CreatureSpawner",
+            "trapped_chest", "Chest", "structure_block", "Structure", "piston", "MovingPiston");
+    private static final Map<String, Class<?>> TRAITS = new LinkedHashMap<>();
+    private static final Map<String, Supplier<HostBlockState>> FACTORIES = new ConcurrentHashMap<>();
+
+    static {
+        TRAITS.put("org.bukkit.block.Sign", TileTraits.OfSign.class);
+        TRAITS.put("org.bukkit.block.Skull", TileTraits.OfSkull.class);
+        TRAITS.put("org.bukkit.block.Banner", TileTraits.OfBanner.class);
+        TRAITS.put("org.bukkit.block.Bed", TileTraits.Colored.class);
+        TRAITS.put("org.bukkit.block.ShulkerBox", TileTraits.Colored.class);
+        TRAITS.put("org.bukkit.block.Chest", ContainerTraits.OfChest.class);
+        TRAITS.put("org.bukkit.block.Jukebox", ContainerTraits.OfJukebox.class);
+        TRAITS.put("org.bukkit.block.Campfire", ContainerTraits.OfCampfire.class);
+        TRAITS.put("org.bukkit.block.Dispenser", ContainerTraits.OfDispenser.class);
+        TRAITS.put("org.bukkit.block.Lidded", ContainerTraits.Lid.class);
+        TRAITS.put("org.bukkit.block.Lockable", ContainerTraits.Lock.class);
+        TRAITS.put("org.bukkit.spawner.BaseSpawner", SpawnerTraits.class);
+        TRAITS.put("org.bukkit.block.EndGateway", TileTraits.OfGateway.class);
+        TRAITS.put("org.bukkit.inventory.BlockInventoryHolder", ContainerTraits.class);
+        TRAITS.put("org.bukkit.Nameable", TileTraits.Named.class);
+    }
+
+    /** The type of the block entity for each block that has one. */
+    private static final class Entities {
+        private static final Map<String, String> BY_BLOCK = read();
+
+        private static Map<String, String> read() {
+            Map<String, String> types = new HashMap<>();
+            PackTables.Table table = HostContext.current().pack().tables().table("block_entity_type");
+            if (table.rows() > 0) {
+                String[] names = table.strings("name");
+                int[] blocks = table.ints("blocks");
+                int[] offsets = table.offsets("blocks");
+                List<String> blockNames = HostContext.current().pack().keys("block");
+                for (int i = 0; i < names.length; i++) {
+                    for (int j = offsets[i]; j < offsets[i + 1]; j++) {
+                        types.put(blockNames.get(blocks[j]), names[i]);
+                    }
+                }
+            }
+            return types;
+        }
+    }
+
+    private BlockStates() {}
+
+    /** The interface of the API for a type of block entity. */
+    private static String interfaceFor(String entity) {
+        if (entity == null) {
+            return PLAIN;
+        }
+        String known = RENAMED.get(entity);
+        if (known == null) {
+            StringBuilder name = new StringBuilder();
+            for (String word : entity.split("_")) {
+                name.append(Character.toUpperCase(word.charAt(0))).append(word.substring(1));
+            }
+            known = name.toString();
+        }
+        return HostContext.current().synthesizer().exists(API + known) ? known : "TileState";
+    }
+
+    /** The name of the block entity that belongs to the block, or null. */
+    static String entityOf(BlockData block) {
+        String type = Entities.BY_BLOCK.get(Values.current().blocks().ofState(BlockForms.stateOf(block)).name());
+        return type == null ? null : "minecraft:" + type;
+    }
+
+    public static BlockState of(Block block, boolean snapshot) {
+        HostWorld world = (HostWorld) block.getWorld();
+        int planned = PlannedBlock.at(world, block.getX(), block.getY(), block.getZ());
+        if (planned >= 0) {
+            return create(block, BlockForms.of(planned),
+                    PlannedBlock.tileAt(world, block.getX(), block.getY(), block.getZ()), snapshot);
+        }
+        BlockView view = Live.core().blockView(world.id(), block.getX(), block.getY(), block.getZ());
+        return create(block, BlockForms.of(view.s()),
+                view.data() == null ? null : (Compound) NbtReader.network(view.data()), snapshot);
+    }
+
+    /** What a block is going to be. */
+    public static BlockState planned(Block block, BlockData data) {
+        return create(block, data, null, true);
+    }
+
+    static BlockState create(Block block, BlockData data, Compound tile, boolean snapshot) {
+        String entity = Entities.BY_BLOCK.get(Values.current().blocks().ofState(BlockForms.stateOf(data)).name());
+        HostBlockState state = FACTORIES.computeIfAbsent(entity == null ? "" : entity, BlockStates::factory).get();
+        state.fill(block, data, tile == null && entity != null ? Compound.EMPTY : tile, snapshot);
+        return state;
+    }
+
+    private static Supplier<HostBlockState> factory(String entity) {
+        Synthesizer synthesizer = HostContext.current().synthesizer();
+        String kind = interfaceFor(entity.isEmpty() ? null : entity);
+        return synthesizer.factory(synthesizer.load(register(synthesizer, kind)));
+    }
+
+    static String register(Synthesizer synthesizer, String kind) {
+        ClassSpec spec = ClassSpec.named(PREFIX + kind).extending(HostBlockState.class.getName());
+        if (!kind.equals(PLAIN)) {
+            Class<?> api = synthesizer.load(API + kind);
+            List<String> traits = new ArrayList<>();
+            TRAITS.forEach((name, trait) -> {
+                if (synthesizer.exists(name) && synthesizer.load(name).isAssignableFrom(api)) {
+                    traits.add(trait.getName());
+                }
+            });
+            spec.implementing(API + kind).traits(traits.toArray(String[]::new))
+                    .genericBody(TileProperties.class.getName());
+        }
+        return synthesizer.register(spec);
+    }
+
+    /** The registered classes for every kind of block entity, for a look at what they miss. */
+    public static List<Class<?>> classes() {
+        Synthesizer synthesizer = HostContext.current().synthesizer();
+        return Entities.BY_BLOCK.values().stream().map(BlockStates::interfaceFor).distinct().sorted()
+                .<Class<?>>map(kind -> synthesizer.load(register(synthesizer, kind))).toList();
+    }
+}

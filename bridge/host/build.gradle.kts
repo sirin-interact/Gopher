@@ -25,6 +25,7 @@ val serverLibraries = listOf(
     "com.googlecode.json-simple:json-simple:1.1.1",
     "org.xerial:sqlite-jdbc:3.55.0.0",
     "com.mysql:mysql-connector-j:26.10.0",
+    "io.leangen.geantyref:geantyref:1.3.16",
 )
 
 fun runtimeName(version: String) = "server" + version.replace(".", "_")
@@ -70,6 +71,7 @@ tasks.jar {
 val testPlugins = mapOf(
     "plain" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "paper" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
+    "rules" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "rude" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "old" to "com.destroystokyo.paper:paper-api:1.12.2-R0.1-20190714.184133-413",
 )

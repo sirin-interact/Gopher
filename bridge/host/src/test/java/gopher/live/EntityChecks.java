@@ -1,0 +1,386 @@
+package gopher.live;
+
+import static gopher.live.LiveChecks.core;
+import static gopher.live.LiveChecks.elsewhere;
+import static gopher.live.LiveChecks.player;
+import static gopher.live.LiveChecks.ticks;
+import static gopher.live.LiveChecks.world;
+import static gopher.value.Check.fails;
+import static gopher.value.Check.holds;
+import static gopher.value.Check.same;
+
+import gopher.boot.HostContext;
+import gopher.gen.Loc;
+import gopher.live.entity.EntityKinds;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+import java.util.Set;
+import java.util.UUID;
+import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
+import org.bukkit.DyeColor;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.World;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
+import org.bukkit.attribute.AttributeModifier;
+import org.bukkit.entity.ArmorStand;
+import org.bukkit.entity.Arrow;
+import org.bukkit.entity.BlockDisplay;
+import org.bukkit.entity.Cow;
+import org.bukkit.entity.Display;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Horse;
+import org.bukkit.entity.Item;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.Rabbit;
+import org.bukkit.entity.Sheep;
+import org.bukkit.entity.Tameable;
+import org.bukkit.entity.Wolf;
+import org.bukkit.entity.Zombie;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.HandlerList;
+import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntitySpawnEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.EquipmentSlotGroup;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.metadata.FixedMetadataValue;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+import org.bukkit.util.Transformation;
+import org.bukkit.util.Vector;
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+
+/** Entities and what becomes of them. */
+@SuppressWarnings("deprecation")
+final class EntityChecks {
+    private static final int DEAD = 100_000;
+
+    private EntityChecks() {}
+
+    private static Location place() {
+        return new Location(world(), 10, 64, 10);
+    }
+
+    public static void oneObjectStandsForOneEntity() {
+        Cow cow = world().spawn(place(), Cow.class);
+        same(true, Bukkit.getEntity(cow.getUniqueId()) == cow);
+        same(true, world().getEntitiesByClass(Cow.class).contains(cow));
+        same(true, world().getNearbyEntities(place(), 1, 1, 1).stream().anyMatch(entity -> entity == cow));
+        same(EntityType.COW, cow.getType());
+        holds(cow.isValid() && !cow.isDead() && cow.getWorld() == world(), "alive");
+    }
+
+    /** The API promises an entity, whatever other plugins say to it. */
+    public static void refusedEntitiesAreGone() {
+        Player alice = player("Alice");
+        Listener listener = new Listener() {
+            @EventHandler
+            void on(EntitySpawnEvent event) {
+                event.setCancelled(true);
+            }
+        };
+        Bukkit.getPluginManager().registerEvents(listener, Anybody.PLUGIN);
+        ticks(1);
+        ItemStack stone = new ItemStack(Material.STONE, 2);
+        List<Entity> refused;
+        try {
+            refused = List.of(world().spawn(place(), Cow.class), world().spawn(place(), Cow.class, cow -> { }),
+                    world().dropItem(place(), stone), world().dropItemNaturally(place(), stone, item -> { }),
+                    alice.launchProjectile(Arrow.class), alice.launchProjectile(Arrow.class, null, arrow -> { }),
+                    world().spawnFallingBlock(place(), Material.STONE.createBlockData()));
+        } finally {
+            HandlerList.unregisterAll(listener);
+        }
+        for (Entity entity : refused) {
+            holds(!entity.isValid() && entity.isDead() && entity.getWorld() == world(), entity + " is in no world");
+            entity.setVelocity(new Vector(0, 1, 0));
+            same(null, Bukkit.getEntity(entity.getUniqueId()));
+        }
+        ticks(1);
+    }
+
+    /** With a function or without, things fall in the same way. */
+    public static void dropsAreScattered() {
+        ItemStack stone = new ItemStack(Material.STONE);
+        List<Location> places = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            Item item = world().dropItemNaturally(place(), stone, fresh -> {
+                same(10, fresh.getPickupDelay());
+                holds(fresh.getVelocity().getY() > 0.1, "it jumps");
+            });
+            places.add(item.getLocation());
+            holds(item.getLocation().distance(place()) < 0.5, "near");
+        }
+        holds(places.stream().distinct().count() > 10, "scattered");
+        same(place(), world().dropItem(place(), stone, fresh -> { }).getLocation());
+    }
+
+    /** The function sees the entity before anybody else does. */
+    public static void spawningCallsTheFunctionFirst() {
+        List<String> order = new ArrayList<>();
+        Sheep sheep = world().spawn(place(), Sheep.class, fresh -> {
+            order.add("function " + fresh.isValid());
+            fresh.setColor(DyeColor.RED);
+            fresh.customName(Component.text("Dolly"));
+        });
+        same(List.of("function false"), order);
+        same(DyeColor.RED, sheep.getColor());
+        same("Dolly", sheep.getCustomName());
+        holds(sheep.isValid(), "in the world");
+    }
+
+    public static void entitiesAreChanged() {
+        Zombie zombie = world().spawn(place(), Zombie.class);
+        zombie.setVelocity(new Vector(0, 1, 0));
+        same(new Vector(0, 1, 0), zombie.getVelocity());
+        zombie.setGlowing(true);
+        zombie.setSilent(true);
+        zombie.setGravity(false);
+        zombie.setFireTicks(40);
+        zombie.setBaby();
+        holds(zombie.isGlowing() && zombie.isSilent() && !zombie.hasGravity() && !zombie.isAdult(), "flags");
+        same(40, zombie.getFireTicks());
+        zombie.addScoreboardTag("guard");
+        same(Set.of("guard"), zombie.getScoreboardTags());
+        holds(zombie.teleport(place().add(5, 0, 0)), "moved");
+        same(15.0, zombie.getLocation().getX());
+        zombie.getEquipment().setHelmet(new ItemStack(Material.IRON_HELMET));
+        same(Material.IRON_HELMET, zombie.getEquipment().getHelmet().getType());
+        zombie.setMetadata("mark", new FixedMetadataValue(Anybody.PLUGIN, 5));
+        same(5, zombie.getMetadata("mark").getFirst().asInt());
+        NamespacedKey key = new NamespacedKey("rules", "rank");
+        zombie.getPersistentDataContainer().set(key, PersistentDataType.INTEGER, 3);
+        same(3, Bukkit.getEntity(zombie.getUniqueId()).getPersistentDataContainer()
+                .get(key, PersistentDataType.INTEGER));
+        Rabbit rabbit = world().spawn(place(), Rabbit.class);
+        rabbit.setRabbitType(Rabbit.Type.THE_KILLER_BUNNY);
+        same(Rabbit.Type.THE_KILLER_BUNNY, rabbit.getRabbitType());
+    }
+
+    public static void effectsAndAttributesCount() {
+        LivingEntity cow = world().spawn(place(), Cow.class);
+        cow.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 200, 1, true, false));
+        PotionEffect effect = cow.getPotionEffect(PotionEffectType.SPEED);
+        same(200, effect.getDuration());
+        same(1, effect.getAmplifier());
+        holds(effect.isAmbient() && !effect.hasParticles(), "how it looks");
+        cow.removePotionEffect(PotionEffectType.SPEED);
+        same(0, cow.getActivePotionEffects().size());
+        AttributeInstance speed = cow.getAttribute(Attribute.MOVEMENT_SPEED);
+        speed.setBaseValue(0.5);
+        AttributeModifier faster = new AttributeModifier(new NamespacedKey("rules", "faster"), 0.1,
+                AttributeModifier.Operation.ADD_NUMBER, EquipmentSlotGroup.ANY);
+        speed.addModifier(faster);
+        same(0.5, speed.getBaseValue());
+        same(List.of(faster), List.copyOf(speed.getModifiers()));
+        fails(IllegalArgumentException.class, () -> speed.addModifier(faster));
+        speed.removeModifier(faster);
+        same(0, speed.getModifiers().size());
+    }
+
+    public static void vehiclesCarry() {
+        Cow cow = world().spawn(place(), Cow.class);
+        Zombie rider = world().spawn(place(), Zombie.class);
+        holds(cow.addPassenger(rider), "mounted");
+        same(List.of(rider), cow.getPassengers());
+        same(cow, rider.getVehicle());
+        fails(IllegalArgumentException.class, () -> cow.addPassenger(cow));
+        holds(rider.leaveVehicle() && cow.isEmpty(), "dismounted");
+    }
+
+    /** In another world the core gives an entity another number. Plugins that hold it need not know. */
+    public static void entitiesLiveOnInOtherWorlds() {
+        Player alice = player("Alice");
+        Cow cow = world().spawn(place(), Cow.class);
+        int before = cow.getEntityId();
+        int[] ran = {0};
+        List<String> retired = new ArrayList<>();
+        cow.getScheduler().runAtFixedRate(Anybody.PLUGIN, task -> ran[0]++, () -> retired.add("retired"), 1, 1);
+        alice.hideEntity(Anybody.PLUGIN, cow);
+        cow.setVisibleByDefault(false);
+        alice.showEntity(Anybody.PLUGIN, cow);
+        World nether = Bukkit.getWorld("world_nether");
+        holds(cow.teleport(new Location(nether, 1, 70, 1)), "gone");
+        holds(cow.isValid() && cow.getEntityId() != before, "alive under another number");
+        same(nether, cow.getWorld());
+        same(70.0, cow.getLocation().getY());
+        same(true, Bukkit.getEntity(cow.getUniqueId()) == cow);
+        holds(!cow.isVisibleByDefault() && alice.canSee(cow), "seen as before");
+        cow.setGlowing(true);
+        holds(cow.isGlowing(), "changed as before");
+        ticks(3);
+        same(3, ran[0]);
+        same(List.of(), retired);
+        core.kill(cow.getEntityId());
+        holds(cow.isDead() && alice.canSee(cow), "dead, and nobody has an opinion on it");
+        same(List.of("retired"), retired);
+        same(70.0, cow.getLocation().getY());
+    }
+
+    /** Another thread may ask for an entity before the server thread hears of its end. */
+    public static void otherThreadsMeetTheDead() throws InterruptedException {
+        Cow cow = world().spawn(place(), Cow.class);
+        Runnable news = core.killSilently(cow.getEntityId());
+        elsewhere(() -> {
+            same(place(), cow.getLocation());
+            holds(cow.isDead() && !cow.isValid(), "dead");
+            same(0.0, cow.getHealth());
+            same(null, Bukkit.getEntity(cow.getUniqueId()));
+        });
+        news.run();
+        holds(cow.isDead(), "still dead");
+        same(place(), cow.getLocation());
+    }
+
+    /** What has died shows its last state, and nothing can be done to it. */
+    public static void theDeadStayAsTheyWere() {
+        Cow cow = world().spawn(place(), Cow.class);
+        cow.customName(Component.text("Berta"));
+        UUID uuid = cow.getUniqueId();
+        cow.damage(5);
+        same(15.0, cow.getHealth());
+        cow.damage(50);
+        holds(cow.isDead() && !cow.isValid(), "dead");
+        same("Berta", cow.getCustomName());
+        same(10.0, cow.getLocation().getX());
+        same(null, Bukkit.getEntity(uuid));
+        cow.remove();
+        cow.customName(Component.text("Resi"));
+        cow.setVelocity(new Vector(1, 1, 1));
+        holds(!cow.teleport(place()) && !cow.addPassenger(world().spawn(place(), Cow.class)), "nothing happens");
+        same("Berta", cow.getCustomName());
+    }
+
+    /** Any matrix comes out of its parts again, also one that mirrors, shears or makes something flat. */
+    public static void displaysTakeMatrices() {
+        BlockDisplay display = world().spawn(place(), BlockDisplay.class);
+        Random random = new Random(4);
+        for (int i = 0; i < 500; i++) {
+            Matrix4f wanted = new Matrix4f();
+            for (int column = 0; column < 4; column++) {
+                for (int row = 0; row < 3; row++) {
+                    wanted.set(column, row, i % 5 == 0 && column == 1 ? 0 : random.nextFloat() * 4 - 2);
+                }
+            }
+            sameMatrix(wanted, display);
+        }
+        Quaternionf turn = new Quaternionf().rotateXYZ(1, 2, 3);
+        sameMatrix(new Matrix4f().translation(1, 2, 3).rotate(turn).scale(2, 3, 4), display);
+        holds(display.getTransformation().getRightRotation().equals(new Quaternionf(), 1e-4f), "one rotation is enough");
+        holds(display.getTransformation().getScale().equals(new Vector3f(2, 3, 4), 1e-4f), "the scale stays in order");
+        sameMatrix(new Matrix4f(), display);
+        sameMatrix(new Matrix4f().zero().setTranslation(1, 1, 1), display);
+    }
+
+    private static void sameMatrix(Matrix4f wanted, Display display) {
+        display.setTransformationMatrix(wanted);
+        Transformation parts = display.getTransformation();
+        Matrix4f got = new Matrix4f().translation(parts.getTranslation()).rotate(parts.getLeftRotation())
+                .scale(parts.getScale()).rotate(parts.getRightRotation());
+        holds(got.equals(new Matrix4f(wanted).m33(1), 1e-3f), wanted + " became " + got);
+    }
+
+    public static void animalsHaveOwners() {
+        for (Class<? extends Tameable> kind : List.of(Wolf.class, Horse.class)) {
+            Tameable animal = world().spawn(place(), kind);
+            holds(!animal.isTamed() && animal.getOwner() == null, "wild");
+            animal.setOwner(player("Alice"));
+            holds(animal.isTamed(), kind + " is tame");
+            same(player("Alice"), animal.getOwner());
+            animal.setTamed(false);
+            holds(!animal.isTamed() && animal.getOwner() == null, "wild again");
+        }
+    }
+
+    public static void armorStandsLockTheirSlots() {
+        ArmorStand stand = world().spawn(place(), ArmorStand.class);
+        same(Set.of(), stand.getDisabledSlots());
+        stand.setDisabledSlots(EquipmentSlot.HEAD, EquipmentSlot.HAND);
+        stand.addDisabledSlots(EquipmentSlot.FEET);
+        stand.removeDisabledSlots(EquipmentSlot.HAND);
+        same(Set.of(EquipmentSlot.HEAD, EquipmentSlot.FEET), stand.getDisabledSlots());
+        stand.setHelmet(new ItemStack(Material.STONE));
+        same(Material.STONE, stand.getItem(EquipmentSlot.HEAD).getType());
+        holds(stand.isSlotDisabled(EquipmentSlot.HEAD) && !stand.isSlotDisabled(EquipmentSlot.HAND), "the head only");
+    }
+
+    public static void itemsAndArrowsKnowTheirOrigin() {
+        Item item = world().dropItem(place(), new ItemStack(Material.DIAMOND, 3));
+        same(3, item.getItemStack().getAmount());
+        item.setPickupDelay(100);
+        same(100, item.getPickupDelay());
+        Player alice = player("Alice");
+        Arrow arrow = alice.launchProjectile(Arrow.class);
+        same(alice, arrow.getShooter());
+        same(EntityType.ARROW, arrow.getType());
+    }
+
+    /** Every type has a class that is what the API says, and all of its methods can be listed. */
+    public static void everyTypeHasAClass() throws ReflectiveOperationException {
+        for (Class<?> kind : EntityKinds.classes(HostContext.current().synthesizer())) {
+            holds(kind.getMethods().length > 100 && kind.getSimpleName().startsWith("Craft"), kind.getName());
+        }
+        for (Object object : List.of(Bukkit.getServer(), world(), world().getChunkAt(0, 0), world().getBlockAt(0, 0, 0),
+                player("Alice"), player("Alice").getInventory(), player("Alice").getOpenInventory())) {
+            holds(object.getClass().getMethods().length > 10 && object.toString() != null, object.toString());
+        }
+        for (EntityType type : EntityType.values()) {
+            if (type != EntityType.PLAYER && type != EntityType.UNKNOWN && type.isSpawnable()) {
+                Entity entity = Bukkit.getEntity(uuidOf(type));
+                holds(type.getEntityClass().isInstance(entity) && entity.toString() != null && entity.getName() != null,
+                        type.name());
+            }
+        }
+    }
+
+    static UUID uuidOf(EntityType type) {
+        int id = core.spawn(type.getKey().getKey(), new Loc(0, 0, 64, 0, 0, 0));
+        return Live.entities().byId(id).getUniqueId();
+    }
+
+    /** Neither the core nor the table of the host grows with what a plugin refuses to forget. */
+    public static void theDeadCostTheCoreNothing() {
+        System.gc();
+        ticks(2);
+        int inCore = core.entityCount();
+        int inHost = Live.entities().count();
+        List<Entity> graveyard = new ArrayList<>(DEAD);
+        for (int i = 0; i < DEAD; i++) {
+            int id = core.spawn("cow", new Loc(0, i, 64, 0, 0, 0));
+            Entity cow = Live.entities().byId(id);
+            graveyard.add(cow);
+            core.kill(id);
+        }
+        same(inCore, core.entityCount());
+        holds(Live.entities().count() <= inHost, "the table has grown to " + Live.entities().count());
+        same(4711.0, graveyard.get(4711).getLocation().getX());
+        holds(graveyard.stream().noneMatch(Entity::isValid), "all of them are gone");
+        List<Integer> ops = core.record();
+        graveyard.forEach(Entity::remove);
+        same(List.of(), ops);
+    }
+
+    /** What no plugin holds is forgotten, although it lives on in the core. */
+    public static void objectsNobodyHoldsAreForgotten() throws InterruptedException {
+        int before = Live.entities().count();
+        for (int i = 0; i < 1000; i++) {
+            Live.entities().byId(core.spawn("pig", new Loc(0, i, 64, 500, 0, 0)));
+        }
+        for (int i = 0; i < 50 && Live.entities().count() > before; i++) {
+            System.gc();
+            Thread.sleep(20);
+            ticks(1);
+        }
+        holds(Live.entities().count() <= before, Live.entities().count() + " are left");
+    }
+}

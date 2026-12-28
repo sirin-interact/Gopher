@@ -56,6 +56,8 @@ func TestOptions(t *testing.T) {
 		"--world lobby":                props("level-name", "lobby"),
 		"--level-name lobby":           props("level-name", "lobby"),
 		"-w lobby":                     props("level-name", "lobby"),
+		"--minecraft 1.21.11":          with(func(l *Line) { l.Minecraft = "1.21.11" }),
+		"provision --minecraft=26.2":   with(func(l *Line) { l.Action, l.Minecraft = Provision, "26.2" }),
 		"--universe w":                 with(func(l *Line) { l.WorldContainer = "w" }),
 		"--world-container w":          with(func(l *Line) { l.WorldContainer = "w" }),
 		"--world-dir w":                with(func(l *Line) { l.WorldContainer = "w" }),

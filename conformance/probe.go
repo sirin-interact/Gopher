@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/provision"
+	"github.com/sirin-interact/gopher/tools/bots/capture"
 )
 
 const (
@@ -181,6 +182,8 @@ type result struct {
 	Value       any            // the decoded fields
 	Registries  map[string]int // sizes, once the configuration is complete
 	Sections    []section      // of a chunk
+
+	sent []byte
 }
 
 type section struct {
@@ -199,18 +202,18 @@ func (r *result) name() string {
 }
 
 // check returns one result for each packet of a capture.
-func (p *probe) check(ctx context.Context, capture string) (results []result, err error) {
-	capture, err = filepath.Abs(capture)
+func (p *probe) check(ctx context.Context, path string) (results []result, err error) {
+	path, err = filepath.Abs(path)
 	if err != nil {
 		return nil, err
 	}
 	report := filepath.Join(p.dir, "report.jsonl")
 	ctx, cancel := context.WithTimeout(ctx, javaTimeout)
 	defer cancel()
-	command := exec.CommandContext(ctx, p.java, javaMemory, "-cp", p.classPath, mainClass, capture, report)
+	command := exec.CommandContext(ctx, p.java, javaMemory, "-cp", p.classPath, mainClass, path, report)
 	command.Dir = filepath.Join(p.dir, "run")
 	if output, err := command.CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("probe %s: %w\n%s", capture, err, output)
+		return nil, fmt.Errorf("probe %s: %w\n%s", path, err, output)
 	}
 	f, err := os.Open(report)
 	if err != nil {
@@ -226,14 +229,27 @@ func (p *probe) check(ctx context.Context, capture string) (results []result, er
 		}
 		results = append(results, r)
 	}
-	return results, lines.Err()
+	if err := lines.Err(); err != nil {
+		return nil, err
+	}
+	_, packets, err := capture.Read(path)
+	if err != nil {
+		return nil, err
+	}
+	if len(packets) != len(results) {
+		return nil, fmt.Errorf("%s: the client saw %d of %d packets", path, len(results), len(packets))
+	}
+	for i := range results {
+		results[i].sent = packets[i].Data
+	}
+	return results, nil
 }
 
 func (r *result) problem() string {
 	switch {
 	case r.Error != "":
 		return r.Error
-	case r.Again != "":
+	case r.Again != "" && !sameText(r.sent, r.Again):
 		return "the game writes it differently: " + r.Again
 	}
 	return ""

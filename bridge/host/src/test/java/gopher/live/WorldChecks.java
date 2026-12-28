@@ -1,0 +1,247 @@
+package gopher.live;
+
+import static gopher.live.LiveChecks.core;
+import static gopher.live.LiveChecks.elsewhere;
+import static gopher.live.LiveChecks.ticks;
+import static gopher.live.LiveChecks.world;
+import static gopher.value.Check.fails;
+import static gopher.value.Check.holds;
+import static gopher.value.Check.needsPack;
+import static gopher.value.Check.same;
+
+import gopher.live.core.MemoryCore;
+import java.util.List;
+import java.util.Random;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
+import org.bukkit.ChunkSnapshot;
+import org.bukkit.Difficulty;
+import org.bukkit.FluidCollisionMode;
+import org.bukkit.GameRule;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Particle;
+import org.bukkit.Sound;
+import org.bukkit.World;
+import org.bukkit.WorldCreator;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.entity.Cow;
+import org.bukkit.persistence.PersistentDataContainer;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.util.BoundingBox;
+import org.bukkit.util.RayTraceResult;
+import org.bukkit.util.Vector;
+
+/** Worlds, chunks and blocks. */
+@SuppressWarnings("deprecation")
+final class WorldChecks {
+    private static final int BLOCK_GET = 110;
+    private static final int BLOCK_SECTION = 112;
+    private static final int GROUND = 63;
+
+    private WorldChecks() {}
+
+    public static void blocksAreReadAndWritten() {
+        Block block = world().getBlockAt(3, GROUND, 3);
+        same(Material.GRASS_BLOCK, block.getType());
+        same(Material.AIR, block.getRelative(BlockFace.UP).getType());
+        block.setType(Material.OAK_LOG);
+        same(Material.OAK_LOG, block.getType());
+        same(MemoryCore.state(Material.OAK_LOG), core.blockAt(0, 3, GROUND, 3));
+        block.setBlockData(Material.STONE.createBlockData());
+        same(Material.STONE, world().getBlockData(3, GROUND, 3).getMaterial());
+        same(block, block.getLocation().getBlock());
+        same(BlockFace.NORTH, block.getFace(block.getRelative(BlockFace.NORTH)));
+        same(GROUND, world().getHighestBlockYAt(3, 3));
+        holds(block.getState().getType() == Material.STONE && !block.isEmpty() && !block.isLiquid(), "a stone");
+        holds(block.breakNaturally() && block.isEmpty(), "broken");
+    }
+
+    /** The first read asks for the block, the second for its section, and all others for nothing. */
+    public static void blocksAreReadFromACopy() {
+        ticks(1);
+        List<Integer> ops = core.record();
+        for (int i = 0; i < 4096; i++) {
+            same(i >> 8 == 15 ? Material.GRASS_BLOCK : Material.DIRT,
+                    world().getType(320 + (i & 15), 48 + (i >> 8), 320 + (i >> 4 & 15)));
+        }
+        same(List.of(BLOCK_GET, BLOCK_SECTION), ops);
+    }
+
+    /** Changes come from plugins and from the core. Sections 16 chunks apart share a counter. */
+    public static void copiesAreNeverOld() throws InterruptedException {
+        Random random = new Random(20);
+        Material[] materials = {Material.STONE, Material.DIRT, Material.SAND, Material.OAK_LOG, Material.AIR};
+        Runnable mixed = () -> {
+            for (int i = 0; i < 20_000; i++) {
+                int x = random.nextInt(4) * 256 + random.nextInt(2);
+                int y = 40 + random.nextInt(2);
+                int state = MemoryCore.state(materials[random.nextInt(materials.length)]);
+                switch (random.nextInt(4)) {
+                    case 0 -> core.setSilently(0, x, y, 1, state);
+                    case 1 -> {
+                        if (Bukkit.isPrimaryThread()) {
+                            world().getBlockAt(x, y, 1).setType(materials[random.nextInt(materials.length)]);
+                        }
+                    }
+                    default -> { }
+                }
+                int expected = core.blockAt(0, x, y, 1);
+                same(expected, MemoryCore.state(world().getType(x, y, 1)));
+            }
+        };
+        mixed.run();
+        elsewhere(mixed);
+        mixed.run();
+    }
+
+    /** A copy that another thread has made must follow what this one does. */
+    public static void writesReachTheCopiesOfOtherThreads() throws Exception {
+        Block block = world().getBlockAt(600, 30, 600);
+        CompletableFuture<Void> warm = new CompletableFuture<>();
+        CompletableFuture<Void> written = new CompletableFuture<>();
+        CompletableFuture<Material> seen = new CompletableFuture<>();
+        Thread reader = new Thread(() -> {
+            for (int i = 0; i < 3; i++) {
+                block.getType();
+            }
+            warm.complete(null);
+            written.join();
+            seen.complete(block.getType());
+        });
+        reader.start();
+        warm.get();
+        block.setType(Material.SAND);
+        written.complete(null);
+        same(Material.SAND, seen.get());
+    }
+
+    public static void chunksComeAndGo() {
+        World world = world();
+        holds(!world.isChunkLoaded(70, 70), "nobody has been there");
+        Chunk chunk = world.getChunkAt(70, 70);
+        holds(!chunk.isLoaded(), "an object loads nothing");
+        CompletableFuture<Chunk> arrives = world.getChunkAtAsync(70, 70);
+        holds(!arrives.isDone(), "it takes a tick");
+        ticks(1);
+        same(chunk, arrives.join());
+        holds(chunk.isLoaded() && List.of(world.getLoadedChunks()).contains(chunk), "loaded");
+        same(1120, chunk.getBlock(0, 5, 0).getX());
+        ChunkSnapshot before = chunk.getChunkSnapshot();
+        chunk.getBlock(1, GROUND, 1).setType(Material.SAND);
+        same(Material.GRASS_BLOCK, before.getBlockType(1, GROUND, 1));
+        same(Material.SAND, chunk.getChunkSnapshot().getBlockType(1, GROUND, 1));
+        same(GROUND, before.getHighestBlockYAt(1, 1));
+        holds(chunk.unload(), "unloaded");
+        ticks(1);
+        holds(!chunk.isLoaded(), "gone");
+        same(Material.SAND, chunk.getBlock(1, GROUND, 1).getType());
+        holds(chunk.isLoaded(), "back");
+    }
+
+    /** All objects of a chunk or world look at the same container. */
+    public static void dataOfPluginsStaysWithItsPlace() {
+        NamespacedKey key = new NamespacedKey("rules", "mark");
+        world().getChunkAt(1, 1).getPersistentDataContainer().set(key, PersistentDataType.STRING, "here");
+        same("here", world().getChunkAt(1, 1).getPersistentDataContainer().get(key, PersistentDataType.STRING));
+        holds(!world().getChunkAt(1, 2).getPersistentDataContainer().has(key), "another chunk");
+        PersistentDataContainer one = world().getChunkAt(1, 1).getPersistentDataContainer();
+        PersistentDataContainer other = world().getChunkAt(1, 1).getPersistentDataContainer();
+        NamespacedKey second = new NamespacedKey("rules", "second");
+        one.set(key, PersistentDataType.STRING, "changed");
+        other.set(second, PersistentDataType.STRING, "added");
+        same(Set.of(key, second), world().getChunkAt(1, 1).getPersistentDataContainer().getKeys());
+        same("changed", other.get(key, PersistentDataType.STRING));
+        world().getPersistentDataContainer().set(key, PersistentDataType.INTEGER, 7);
+        same(7, Bukkit.getWorld("world").getPersistentDataContainer().get(key, PersistentDataType.INTEGER));
+    }
+
+    public static void worldsHaveSettings() {
+        World world = world();
+        same("world", world.getName());
+        same(World.Environment.NORMAL, world.getEnvironment());
+        same(-64, world.getMinHeight());
+        same(320, world.getMaxHeight());
+        same(world, Bukkit.getWorld(world.getUID()));
+        world.setTime(18000);
+        same(18000L, world.getTime());
+        holds(!world.isDayTime(), "night");
+        world.setDifficulty(Difficulty.HARD);
+        same(Difficulty.HARD, world.getDifficulty());
+        world.setGameRule(GameRule.KEEP_INVENTORY, false);
+        same(false, world.getGameRuleValue(GameRule.KEEP_INVENTORY));
+        world.setStorm(true);
+        holds(world.hasStorm(), "rain");
+        world.setSpawnLocation(new Location(world, 5, 70, 6));
+        same(new Location(world, 5.5, 70, 6.5).toBlockLocation(), world.getSpawnLocation().toBlockLocation());
+        world.getWorldBorder().setSize(100);
+        same(100.0, world.getWorldBorder().getSize());
+        holds(!world.getWorldBorder().isInside(new Location(world, 80, 64, 0)), "outside");
+        world.getWorldBorder().reset();
+    }
+
+    public static void rulesHaveNumbers() {
+        needsPack();
+        Bukkit.setSpawnRadius(3);
+        same(3, Bukkit.getSpawnRadius());
+        same(3, world().getGameRuleValue(GameRule.SPAWN_RADIUS));
+    }
+
+    public static void raysHitBlocks() {
+        RayTraceResult hit = world().rayTraceBlocks(new Location(world(), 40.5, 80, 40.5), new Vector(0, -1, 0), 60,
+                FluidCollisionMode.NEVER);
+        same(world().getBlockAt(40, GROUND, 40), hit.getHitBlock());
+        same(BlockFace.UP, hit.getHitBlockFace());
+        same(null, world().rayTraceBlocks(new Location(world(), 40.5, 80, 40.5), new Vector(0, 1, 0), 10));
+    }
+
+    public static void soundsAndParticlesGoOut() {
+        int before = core.sent().size();
+        world().playSound(new Location(world(), 1, 2, 3), Sound.BLOCK_ANVIL_LAND, 1, 1);
+        world().spawnParticle(Particle.FLAME, new Location(world(), 1, 2, 3), 5);
+        world().spawnParticle(Particle.DUST, new Location(world(), 1, 2, 3), 1,
+                new Particle.DustOptions(org.bukkit.Color.RED, 1));
+        same(3, core.sent().size() - before);
+        same("sound minecraft:block.anvil.land at 1.0 2.0 3.0", core.sent().get(before));
+        fails(IllegalArgumentException.class, () -> world().spawnParticle(Particle.FLAME, 0, 0, 0, 1, "nonsense"));
+    }
+
+    public static void worldsAreMadeAndGiven() {
+        World made = new WorldCreator("extra").type(org.bukkit.WorldType.FLAT).createWorld();
+        same("world extra is flat", core.sent().getLast());
+        same(made, Bukkit.getWorld("extra"));
+        same(made, Bukkit.createWorld(new WorldCreator("extra")));
+        Block held = made.getBlockAt(0, GROUND, 0);
+        same(Material.GRASS_BLOCK, held.getType());
+        holds(Bukkit.unloadWorld(made, false), "unloaded");
+        same(null, Bukkit.getWorld("extra"));
+        fails(IllegalStateException.class, held::getType);
+    }
+
+    /** Plugins take things out of the lists they get. */
+    public static void listsBelongToWhoAsks() {
+        Location place = new Location(world(), 300, 64, 300);
+        world().spawn(place, Cow.class);
+        world().getLivingEntities().clear();
+        world().getEntitiesByClass(Cow.class).clear();
+        world().getEntitiesByClasses(Cow.class).clear();
+        world().getEntities().clear();
+        world().getPlayers().clear();
+        world().getNearbyEntities(place, 1, 1, 1).clear();
+        world().getBlockAt(300, GROUND, 300).getDrops().clear();
+        same(1, world().getNearbyEntities(place, 1, 1, 1).size());
+    }
+
+    public static void boxesFindEntities() {
+        Location place = new Location(world(), 200, 64, 200);
+        core.spawn("pig", new gopher.gen.Loc(0, 200, 64, 200, 0, 0));
+        same(1, world().getNearbyEntities(BoundingBox.of(place, 2, 2, 2)).size());
+        same(0, world().getNearbyEntities(BoundingBox.of(place, 2, 2, 2), entity -> entity.isDead()).size());
+        same(1, world().getNearbyEntities(place, 3, 3, 3).size());
+        same(0, world().getNearbyEntities(place.clone().add(50, 0, 0), 3, 3, 3).size());
+    }
+}

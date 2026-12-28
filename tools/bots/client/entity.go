@@ -78,17 +78,7 @@ func (b *Bot) moveEntity(id int32, to func(geom.Vec3) geom.Vec3) error {
 
 func (b *Bot) onEntityStep(r *layout.Reader) error {
 	id := r.VarInt()
-	steps := r.VarInt() >> 1
-	if steps > 0 {
-		r.Bool()
-	}
-	var x, y, z int64
-	for i := int32(0); i == 0 || i < steps; i++ {
-		if steps > 0 {
-			r.VarInt()
-		}
-		x, y, z = x+int64(r.I16()), y+int64(r.I16()), z+int64(r.I16())
-	}
+	x, y, z := r.Delta()
 	return b.moveEntity(id, func(p geom.Vec3) geom.Vec3 {
 		return geom.Vec3{X: p.X + float64(x)/deltaScale, Y: p.Y + float64(y)/deltaScale, Z: p.Z + float64(z)/deltaScale}
 	})
@@ -96,16 +86,8 @@ func (b *Bot) onEntityStep(r *layout.Reader) error {
 
 func (b *Bot) onEntitySync(r *layout.Reader) error {
 	id := r.VarInt()
-	var to geom.Vec3
-	if stepped := r.VarInt() == 1; !stepped {
-		to = vec(r)
-	} else {
-		for range r.VarInt() {
-			to = vec(r)
-			r.VarInt()
-		}
-	}
-	return b.moveEntity(id, func(geom.Vec3) geom.Vec3 { return to })
+	x, y, z := r.Path()
+	return b.moveEntity(id, func(geom.Vec3) geom.Vec3 { return geom.Vec3{X: x, Y: y, Z: z} })
 }
 
 func (b *Bot) onEntityTeleport(r *layout.Reader) error {
@@ -153,13 +135,10 @@ func (b *Bot) onPassengers(r *layout.Reader) error {
 	return nil
 }
 
+// onPickup is about an item and whoever takes it, who may stand in a chunk that the client does not have yet.
 func (b *Bot) onPickup(r *layout.Reader) error {
-	for range 2 {
-		if _, err := b.entity(r.VarInt()); err != nil {
-			return err
-		}
-	}
-	return nil
+	_, err := b.entity(r.VarInt())
+	return err
 }
 
 // Entity is something the bot sees.

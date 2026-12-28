@@ -1,4 +1,4 @@
-// Command bots joins a 26.4.1 server with many players that walk, watch each other, chat, dig, place and click. It fails when the
+// Command bots joins a server with many players that walk, watch each other, chat, dig, place and click. It fails when the
 // server sends any of them something that a vanilla client could not read or would not expect, or leaves out what they wait for.
 package main
 
@@ -17,7 +17,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/tools/bots/capture"
 	"github.com/sirin-interact/gopher/tools/bots/client"
-	"github.com/sirin-interact/gopher/tools/bots/layout"
 	"github.com/sirin-interact/gopher/tools/bots/session"
 )
 
@@ -57,6 +56,7 @@ func run(ctx context.Context, arguments []string, output io.Writer) (err error) 
 		return errors.New("-pack is required, -count and -rate must be positive, and -view goes from 2 to 32")
 	}
 	s.view, s.length = int8(*view), *length
+	s.limit += time.Duration(s.radius / 2 * float64(time.Second)) // enough to walk from one side to the other
 	if s.actions, err = findActions(*do); err != nil {
 		return err
 	}
@@ -75,7 +75,7 @@ func run(ctx context.Context, arguments []string, output io.Writer) (err error) 
 		s.account = service.Account
 	}
 	if *record != "" {
-		w, err := capture.Create(*record, layout.Protocol)
+		w, err := capture.Create(*record, s.data.Version.Protocol)
 		if err != nil {
 			return err
 		}

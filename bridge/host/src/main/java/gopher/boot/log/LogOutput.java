@@ -60,7 +60,7 @@ public final class LogOutput {
         StringWriter trace = new StringWriter();
         try {
             failure.printStackTrace(new PrintWriter(trace, true));
-        } catch (RuntimeException e) {
+        } catch (Throwable e) {
             return failure.getClass().getName() + " (cannot be printed)";
         }
         return trace.toString().stripTrailing().replace(System.lineSeparator(), "\n");

@@ -762,9 +762,12 @@ type Core interface {
 	ServerWorlds() ([]WorldInfo, error)                                                                                        // op 104, sync
 	ServerState() (any, error)                                                                                                 // op 105, sync
 	ServerCommands() ([]CoreCommand, error)                                                                                    // op 106, sync
+	ServerSet(field string, v any) error                                                                                       // op 107, main
 	BlockGet(w int32, p geom.BlockPos) (registry.State, error)                                                                 // op 110, sync, loads
 	BlockView(w int32, p geom.BlockPos) (BlockView, error)                                                                     // op 111, sync, loads
 	BlockSection(w int32, x int32, y int32, z int32) ([]byte, error)                                                           // op 112, sync, loads
+	BlockLight(w int32, x int32, y int32, z int32) ([]byte, error)                                                             // op 113, sync, loads
+	BlockBiomes(w int32, x int32, y int32, z int32) ([]byte, error)                                                            // op 114, sync, loads
 	EntityInfo(id int32) (EntityInfo, error)                                                                                   // op 120, sync
 	EntityLoc(id int32) (Loc, error)                                                                                           // op 121, sync
 	PlayerMessage(p int32, m text.Text, bar bool) error                                                                        // op 122, free, oneway
@@ -861,6 +864,8 @@ type Core interface {
 	WorldEffect(w int32, p geom.BlockPos, id int32, data int32, to []int32) error                                              // op 315, free, oneway
 	WorldChunkData(w int32, x int32, z int32) (any, error)                                                                     // op 316, sync, loads
 	WorldSetChunkData(w int32, x int32, z int32, data any) error                                                               // op 317, main, loads
+	WorldTiles(w int32, x int32, z int32) ([]geom.BlockPos, error)                                                             // op 318, sync, loads
+	WorldTrackedBy(w int32, x int32, z int32) ([]int32, error)                                                                 // op 319, sync
 	EntityDamage(id int32, amount float64, type_ int32, by int32) error                                                        // op 320, main
 	EntityEffectRemove(id int32, type_ int32) error                                                                            // op 321, main
 	EntityRide(id int32, rider int32, on bool) (bool, error)                                                                   // op 322, main
@@ -886,6 +891,9 @@ type Core interface {
 	ServerStop() error                                                                                                         // op 342, free, oneway
 	ServerList(name string) ([]ListEntry, error)                                                                               // op 343, sync
 	PlayerRespawn(p int32) error                                                                                               // op 344, main
+	ViewOpenBlock(p int32, menu int32, at Loc) (int32, error)                                                                  // op 345, main
+	RecipeAdd(key string, recipe any) error                                                                                    // op 346, main
+	RecipeRemove(key string) error                                                                                             // op 347, main
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.
@@ -925,6 +933,7 @@ func (Unsupported) ServerDispatch(int32, string) (ret bool, err error)   { retur
 func (Unsupported) ServerWorlds() (ret []WorldInfo, err error)           { return ret, ErrUnsupported }
 func (Unsupported) ServerState() (ret any, err error)                    { return ret, ErrUnsupported }
 func (Unsupported) ServerCommands() (ret []CoreCommand, err error)       { return ret, ErrUnsupported }
+func (Unsupported) ServerSet(string, any) error                          { return ErrUnsupported }
 func (Unsupported) BlockGet(int32, geom.BlockPos) (ret registry.State, err error) {
 	return ret, ErrUnsupported
 }
@@ -932,6 +941,12 @@ func (Unsupported) BlockView(int32, geom.BlockPos) (ret BlockView, err error) {
 	return ret, ErrUnsupported
 }
 func (Unsupported) BlockSection(int32, int32, int32, int32) (ret []byte, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) BlockLight(int32, int32, int32, int32) (ret []byte, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) BlockBiomes(int32, int32, int32, int32) (ret []byte, err error) {
 	return ret, ErrUnsupported
 }
 func (Unsupported) EntityInfo(int32) (ret EntityInfo, err error) { return ret, ErrUnsupported }
@@ -1087,7 +1102,13 @@ func (Unsupported) WorldEffect(int32, geom.BlockPos, int32, int32, []int32) erro
 func (Unsupported) WorldChunkData(int32, int32, int32) (ret any, err error) {
 	return ret, ErrUnsupported
 }
-func (Unsupported) WorldSetChunkData(int32, int32, int32, any) error       { return ErrUnsupported }
+func (Unsupported) WorldSetChunkData(int32, int32, int32, any) error { return ErrUnsupported }
+func (Unsupported) WorldTiles(int32, int32, int32) (ret []geom.BlockPos, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) WorldTrackedBy(int32, int32, int32) (ret []int32, err error) {
+	return ret, ErrUnsupported
+}
 func (Unsupported) EntityDamage(int32, float64, int32, int32) error        { return ErrUnsupported }
 func (Unsupported) EntityEffectRemove(int32, int32) error                  { return ErrUnsupported }
 func (Unsupported) EntityRide(int32, int32, bool) (ret bool, err error)    { return ret, ErrUnsupported }
@@ -1117,3 +1138,8 @@ func (Unsupported) ServerOp([16]byte, bool) error                         { retu
 func (Unsupported) ServerStop() error                                     { return ErrUnsupported }
 func (Unsupported) ServerList(string) (ret []ListEntry, err error)        { return ret, ErrUnsupported }
 func (Unsupported) PlayerRespawn(int32) error                             { return ErrUnsupported }
+func (Unsupported) ViewOpenBlock(int32, int32, Loc) (ret int32, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) RecipeAdd(string, any) error { return ErrUnsupported }
+func (Unsupported) RecipeRemove(string) error   { return ErrUnsupported }

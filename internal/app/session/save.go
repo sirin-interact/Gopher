@@ -12,27 +12,29 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
-	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 const (
-	savePriority = 1
-	retryAfter   = 10 * time.Second
+	savesAtOnce = 8 // most of the time goes into waiting for the disk
+	retryAfter  = 10 * time.Second
 )
 
-// saver writes player data one file after the other. What is not on the disk yet stays in memory, and somebody who comes back gets that.
+// saver writes player data, several files at once. What is not on the disk yet stays in memory, and somebody who comes back gets that.
 type saver struct {
 	store      port.PlayerStore
-	background work.Background
 	log        tick.Logger
 	retryAfter time.Duration
 
 	mu      sync.Mutex
 	pending map[[16]byte]*nbt.Compound
-	queue   [][16]byte // to be written now
-	failed  [][16]byte // to be tried again later
-	busy    bool
+	queue   [][16]byte            // to be written now
+	writing map[[16]byte]struct{} // not in the queue, so that an old file never replaces a newer one
+	failed  [][16]byte            // to be tried again later
 	flushes []*flush
+}
+
+func newSaver(store port.PlayerStore, log tick.Logger) *saver {
+	return &saver{store: store, log: log, retryAfter: retryAfter, pending: map[[16]byte]*nbt.Compound{}, writing: map[[16]byte]struct{}{}}
 }
 
 // flush waits until all data that was pending when it began has been tried.
@@ -51,7 +53,7 @@ func (s *saver) put(id [16]byte, data *nbt.Compound) {
 }
 
 func (s *saver) enqueue(id [16]byte) {
-	if !slices.Contains(s.queue, id) {
+	if _, busy := s.writing[id]; !busy && !slices.Contains(s.queue, id) {
 		s.queue = append(s.queue, id)
 	}
 }
@@ -75,35 +77,33 @@ func (s *saver) flush(done func(error)) {
 }
 
 func (s *saver) start() {
-	if !s.busy && len(s.queue) > 0 {
-		s.busy = true
-		s.background.Go(context.Background(), savePriority, s.work)
+	for len(s.queue) > 0 && len(s.writing) < savesAtOnce {
+		id := s.queue[0]
+		s.queue = s.queue[1:]
+		if data, waits := s.pending[id]; waits {
+			s.writing[id] = struct{}{}
+			go s.write(id, data)
+		}
 	}
 }
 
-func (s *saver) work(_ context.Context, slice func()) {
-	for {
-		s.mu.Lock()
-		if len(s.queue) == 0 {
-			s.busy = false
-			s.mu.Unlock()
-			return
+func (s *saver) write(id [16]byte, data *nbt.Compound) {
+	err := protected(func() error { return s.store.Save(context.Background(), id, data) })
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.writing, id)
+	if err != nil {
+		err = saveError(id, err)
+		if len(s.failed) == 0 { // a full disk fails everybody
+			s.log.Errorf("Cannot %v. The data of all who are not saved stays in memory for another try", err)
 		}
-		id := s.queue[0]
-		s.queue = s.queue[1:]
-		data, waits := s.pending[id]
-		s.mu.Unlock()
-		if !waits {
-			continue
-		}
-		err := protected(func() error { return s.store.Save(context.Background(), id, data) })
-		if err != nil {
-			err = saveError(id, err)
-			s.log.Errorf("Cannot %v. The data stays in memory for another try", err)
-		}
-		s.tried(id, data, err)
-		slice()
 	}
+	if s.pending[id] == data {
+		s.tried(id, err)
+	} else {
+		s.enqueue(id)
+	}
+	s.start()
 }
 
 func saveError(id [16]byte, err error) error {
@@ -120,12 +120,7 @@ func protected(f func() error) (err error) {
 	return f()
 }
 
-func (s *saver) tried(id [16]byte, data *nbt.Compound, err error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.pending[id] != data {
-		return // newer data is in the queue
-	}
+func (s *saver) tried(id [16]byte, err error) {
 	if err == nil {
 		delete(s.pending, id)
 	} else {

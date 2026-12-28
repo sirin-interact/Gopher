@@ -18,6 +18,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.jar.Manifest;
@@ -181,10 +183,17 @@ final class PaperPluginLoader extends URLClassLoader implements ConfiguredPlugin
             throw new IllegalArgumentException("Plugin already initialized!");
         }
         plugin = instance;
-        PluginDescriptionFile description =
-                new PluginDescriptionFile(meta.getName(), meta.getVersion(), meta.getMainClass());
-        instance.init(Bukkit.getServer(), description, dataFolder, file.toFile(), this, meta,
+        instance.init(Bukkit.getServer(), description(), dataFolder, file.toFile(), this, meta,
                 PaperPluginLogger.getLogger(meta));
+    }
+
+    /** The older form, for plugins that still ask for it. */
+    private PluginDescriptionFile description() {
+        return new PluginDescriptionFile(meta.getName(), meta.getName(), meta.getProvidedPlugins(), meta.getMainClass(),
+                null, meta.getPluginDependencies(), meta.getPluginSoftDependencies(), meta.getLoadBeforePlugins(),
+                meta.getVersion(), Map.of(), meta.getDescription(), meta.getAuthors(), meta.getContributors(),
+                meta.getWebsite(), meta.getLoggerPrefix(), meta.getLoadOrder(), meta.getPermissions(),
+                meta.getPermissionDefault(), Set.of(), meta.getAPIVersion(), List.of());
     }
 
     @Override

@@ -1,0 +1,62 @@
+package gopher.live.entity;
+
+import gopher.gen.Keep;
+import io.papermc.paper.entity.TeleportFlag;
+import java.util.EnumSet;
+import java.util.Set;
+
+/** The flags of teleports. */
+public final class Teleports {
+    static final TeleportFlag[] NO_FLAGS = {};
+    /** Only the direction changes. */
+    static final int TURN = bit(Keep.PASSENGERS) | bit(Keep.VEHICLE) | bit(Keep.VIEW) | bit(Keep.VELOCITYX)
+            | bit(Keep.VELOCITYY) | bit(Keep.VELOCITYZ);
+
+    private Teleports() {}
+
+    private static int bit(Keep what) {
+        return 1 << what.ordinal();
+    }
+
+    static int bits(TeleportFlag... flags) {
+        int bits = 0;
+        for (TeleportFlag flag : flags) {
+            bits |= bit(switch (flag) {
+                case TeleportFlag.EntityState state -> switch (state) {
+                    case RETAIN_PASSENGERS -> Keep.PASSENGERS;
+                    case RETAIN_VEHICLE -> Keep.VEHICLE;
+                    case RETAIN_OPEN_INVENTORY -> Keep.VIEW;
+                };
+                case TeleportFlag.Relative relative -> of(relative);
+                default -> throw new IllegalArgumentException("unknown flag " + flag);
+            });
+        }
+        return bits;
+    }
+
+    /** Positions have two names in the API, and which of them is the constant depends on the version. */
+    private static Keep of(TeleportFlag.Relative relative) {
+        return switch (relative.name()) {
+            case "X", "POSITION_X" -> Keep.X;
+            case "Y", "POSITION_Y" -> Keep.Y;
+            case "Z", "POSITION_Z" -> Keep.Z;
+            case "YAW" -> Keep.YAW;
+            case "PITCH" -> Keep.PITCH;
+            case "VELOCITY_X" -> Keep.VELOCITYX;
+            case "VELOCITY_Y" -> Keep.VELOCITYY;
+            case "VELOCITY_Z" -> Keep.VELOCITYZ;
+            default -> Keep.TURNVELOCITY;
+        };
+    }
+
+    /** The flags of a teleport of the core. */
+    public static Set<TeleportFlag.Relative> relative(int bits) {
+        Set<TeleportFlag.Relative> flags = EnumSet.noneOf(TeleportFlag.Relative.class);
+        for (TeleportFlag.Relative flag : TeleportFlag.Relative.values()) {
+            if ((bits & bits(flag)) != 0) {
+                flags.add(flag);
+            }
+        }
+        return flags;
+    }
+}

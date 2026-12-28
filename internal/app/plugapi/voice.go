@@ -178,9 +178,9 @@ func (v voice) PlayerCompass(id int32, to Loc) error {
 	return v.one(id, &out.SpawnPoint{World: l.Dim.Key, Pos: blockAt(p), Rot: r})
 }
 
-// named puts names in the place of the numbers of block states, as the options of particles have them on disk.
+// named puts names in the place of the numbers of block states, as particles and entities have them on disk.
 func (a *API) named(options *nbt.Compound) *nbt.Compound {
-	for _, field := range [...]string{"block_state", "BlockState"} {
+	for _, field := range [...]string{"block_state", savedState} {
 		n, ok := options.Int64(field)
 		if !ok || n < 0 || int(n) >= len(a.data.States) {
 			continue

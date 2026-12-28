@@ -14,11 +14,11 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/port/fake"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/text"
-	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 func TestChat(t *testing.T) {
@@ -567,7 +567,7 @@ func TestDataOfAPlayerWhoComesBackAtOnce(t *testing.T) {
 
 func TestSaving(t *testing.T) {
 	r := newRig(t, func(o *Options) { o.Settings.Autosave = 10 })
-	r.saves.retryAfter = time.Millisecond
+	r.saves.retryAfter = 100 * time.Millisecond
 	save := func() error {
 		t.Helper()
 		var err error
@@ -591,6 +591,9 @@ func TestSaving(t *testing.T) {
 	r.store.fail.Store(true)
 	if err := save(); err == nil || strings.Count(err.Error(), "disk is full") != 2 {
 		t.Errorf("got %v", err)
+	}
+	if n := r.log.count("disk is full"); n != 1 {
+		t.Errorf("%d lines in the log", n)
 	}
 	r.store.fail.Store(false)
 	r.until("another try", func() bool {
@@ -646,10 +649,9 @@ func TestOneBrokenPlayerDoesNotStopTheOthersFromBeingSaved(t *testing.T) {
 }
 
 func TestSaverKeepsTheNewestData(t *testing.T) {
-	background := work.NewBackground(2, func(*work.Panic) {})
-	defer background.Close()
 	store := &players{}
-	s := saver{store: store, background: background, log: &testLog{}, retryAfter: time.Millisecond, pending: map[[16]byte]*nbt.Compound{}}
+	s := newSaver(store, &testLog{})
+	s.retryAfter = time.Millisecond
 	var wg sync.WaitGroup
 	for id := range byte(8) {
 		wg.Go(func() {
@@ -671,11 +673,59 @@ func TestSaverKeepsTheNewestData(t *testing.T) {
 	}
 	wg.Wait()
 	store.fail.Store(false)
-	waitFor(t, "the last write", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return len(s.pending) == 0 && !s.busy })
+	waitFor(t, "the last write", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return len(s.pending)+len(s.writing) == 0 })
 	for id := range byte(8) {
 		data, _ := store.Players.Load(context.Background(), [16]byte{id})
 		if n, _ := data.Int32("n"); n != 199 {
 			t.Errorf("the disk has %d", n)
+		}
+	}
+}
+
+// gated is a slow disk. Every write waits for a value in open.
+type gated struct {
+	fake.Players
+	begun chan [16]byte
+	open  chan struct{}
+}
+
+func (g *gated) Save(ctx context.Context, id [16]byte, data *nbt.Compound) error {
+	g.begun <- id
+	<-g.open
+	return g.Players.Save(ctx, id, data)
+}
+
+func TestSeveralFilesAreWrittenAtOnce(t *testing.T) {
+	const players = 3 * savesAtOnce
+	store := &gated{begun: make(chan [16]byte, players+1), open: make(chan struct{})}
+	s := newSaver(store, &testLog{})
+	for id := range byte(players) {
+		s.put([16]byte{id}, nbt.NewCompound().Put("n", int32(1)))
+	}
+	var busy [16]byte
+	for range savesAtOnce {
+		busy = <-store.begun
+	}
+	s.put(busy, nbt.NewCompound().Put("n", int32(2)))
+	done := make(chan error, 1)
+	s.flush(func(err error) { done <- err })
+	select {
+	case id := <-store.begun:
+		t.Fatalf("%x is written too early", id)
+	case <-time.After(20 * time.Millisecond):
+	}
+	close(store.open)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	for id := range byte(players) {
+		want := int32(1)
+		if id == busy[0] {
+			want = 2
+		}
+		data, _ := store.Players.Load(t.Context(), [16]byte{id})
+		if n, _ := data.Int32("n"); n != want {
+			t.Errorf("the disk has %d of player %d, want %d", n, id, want)
 		}
 	}
 }

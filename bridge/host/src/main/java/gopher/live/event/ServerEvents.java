@@ -1,0 +1,168 @@
+package gopher.live.event;
+
+import com.destroystokyo.paper.event.server.AsyncTabCompleteEvent;
+import com.destroystokyo.paper.event.server.PaperServerListPingEvent;
+import com.destroystokyo.paper.network.StatusClient;
+import com.destroystokyo.paper.profile.PlayerProfile;
+import gopher.boot.HostContext;
+import gopher.command.CommandSource;
+import gopher.gen.Admission;
+import gopher.gen.Events;
+import gopher.gen.Profile;
+import gopher.live.Enums;
+import gopher.live.LiveModule;
+import gopher.live.player.Addresses;
+import gopher.synth.Constructors;
+import gopher.synth.HostObject;
+import gopher.value.Values;
+import gopher.value.profile.Profiles;
+import io.papermc.paper.connection.PlayerLoginConnection;
+import io.papermc.paper.event.player.AsyncChatEvent;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodType;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.SocketAddress;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Entity;
+import org.bukkit.event.command.UnknownCommandEvent;
+import org.bukkit.event.player.AsyncPlayerChatEvent;
+import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
+import org.bukkit.event.player.PlayerChatEvent;
+import org.bukkit.event.server.ServerListPingEvent;
+import org.bukkit.util.CachedServerIcon;
+
+/** Logins, lists and commands. Some of it runs beside the server thread. */
+final class ServerEvents {
+    private static final AsyncPlayerPreLoginEvent.Result[] LOGINS = Enums.table(
+            AsyncPlayerPreLoginEvent.Result.class, Admission.values(), AsyncPlayerPreLoginEvent.Result.KICK_OTHER);
+    /** The raw address and, in some versions, the contact have changed their types. */
+    private static final MethodHandle PRE_LOGIN = Constructors.of(MethodType.methodType(AsyncPlayerPreLoginEvent.class,
+            String.class, InetAddress.class, InetAddress.class, SocketAddress.class, UUID.class, boolean.class,
+            PlayerProfile.class, String.class, PlayerLoginConnection.class));
+    private static final MethodHandle PING = Constructors.of(MethodType.methodType(PaperServerListPingEvent.class,
+            StatusClient.class, Component.class, int.class, int.class, String.class, int.class,
+            CachedServerIcon.class, String.class));
+
+    private ServerEvents() {}
+
+    static void register(EventBridge bridge) {
+        bridge.on(Events.AsyncPlayerPreLogin.NUMBER, ServerEvents::preLogin, AsyncPlayerPreLoginEvent.class);
+        bridge.on(Events.AsyncChat.NUMBER, Chat::handle, AsyncChatEvent.class,
+                AsyncPlayerChatEvent.class, PlayerChatEvent.class);
+        bridge.on(Events.AsyncTabComplete.NUMBER, ServerEvents::complete, AsyncTabCompleteEvent.class);
+        bridge.on(Events.UnknownCommand.NUMBER, ServerEvents::unknown, UnknownCommandEvent.class);
+        bridge.on(Events.ServerListPing.NUMBER, ServerEvents::ping, ServerListPingEvent.class);
+    }
+
+    private static void preLogin(Events.AsyncPlayerPreLogin e) {
+        InetSocketAddress address = Addresses.parse(e.address());
+        PlayerProfile profile = Profiles.fromWire(e.profile());
+        AsyncPlayerPreLoginEvent event;
+        try {
+            event = (AsyncPlayerPreLoginEvent) PRE_LOGIN.invokeExact(e.profile().name(), address.getAddress(),
+                    address.getAddress(), (SocketAddress) address, e.profile().id(), e.transferred(), profile, e.host(),
+                    (PlayerLoginConnection) null);
+        } catch (Throwable failure) {
+            throw Failures.unchecked(failure);
+        }
+        if (e.result() != Admission.ALLOWED.ordinal()) {
+            event.disallow(LOGINS[e.result()], Wire.text(e.kick()));
+        }
+        EventBridge.call(e, event);
+        if (event.getLoginResult() != LOGINS[e.result()]) {
+            e.result(Enums.number(LOGINS, event.getLoginResult()));
+        }
+        if (event.getLoginResult() != AsyncPlayerPreLoginEvent.Result.ALLOWED) {
+            e.kick(Wire.text(event.kickMessage()));
+        }
+        Profile now = Profiles.toWire(event.getPlayerProfile());
+        if (!now.equals(e.profile())) {
+            e.profile(now);
+        }
+    }
+
+    private static void complete(Events.AsyncTabComplete e) {
+        CommandSender sender = LiveModule.senderOf(e.sender());
+        Location at = sender instanceof Entity entity ? entity.getLocation() : null;
+        AsyncTabCompleteEvent event = new AsyncTabCompleteEvent(
+                sender, new ArrayList<>(e.list()), e.line(), e.line().startsWith("/"), at);
+        event.setHandled(e.done());
+        EventBridge.call(e, event);
+        if (event.isHandled() != e.done()) {
+            e.done(event.isHandled());
+        }
+        List<String> names = event.getCompletions();
+        if (!names.equals(e.list())) {
+            e.list(names);
+        }
+    }
+
+    private static void unknown(Events.UnknownCommand e) {
+        Component message = Wire.text(e.message());
+        UnknownCommandEvent event =
+                new UnknownCommandEvent(CommandSource.of(LiveModule.senderOf(e.sender())), e.line(), message);
+        EventBridge.call(e, event);
+        if (event.message() != message) {
+            e.message(Wire.text(event.message()));
+        }
+    }
+
+    /** Somebody who looks at the server list. */
+    public static final class ClientTraits {
+        private record Client(InetSocketAddress address, String host) {}
+
+        private ClientTraits() {}
+
+        private static Client client(Object self) {
+            return HostObject.stateOf(self);
+        }
+
+        public static InetSocketAddress getAddress(Object self) {
+            return client(self).address;
+        }
+
+        public static InetSocketAddress getSocketAddress(Object self) {
+            return client(self).address;
+        }
+
+        public static int getProtocolVersion(Object self) {
+            return Values.current().protocol();
+        }
+
+        public static InetSocketAddress getVirtualHost(Object self) {
+            String host = client(self).host;
+            return host.isEmpty() ? null : InetSocketAddress.createUnresolved(host, Bukkit.getPort());
+        }
+    }
+
+    private static void ping(Events.ServerListPing e) {
+        StatusClient client = HostContext.current().synthesizer().create(StatusClient.class.getName(),
+                new ClientTraits.Client(Addresses.parse(e.address()), e.host()), ClientTraits.class.getName());
+        Component motd = Wire.text(e.motd());
+        PaperServerListPingEvent event;
+        try {
+            event = (PaperServerListPingEvent) PING.invokeExact(client, motd, e.online(), e.max(),
+                    Bukkit.getName() + ' ' + Bukkit.getMinecraftVersion(), Values.current().protocol(),
+                    (CachedServerIcon) null, "");
+        } catch (Throwable failure) {
+            throw Failures.unchecked(failure);
+        }
+        EventBridge.call(e, event);
+        if (event.motd() != motd) {
+            e.motd(Wire.text(event.motd()));
+        }
+        if (event.getMaxPlayers() != e.max()) {
+            e.max(event.getMaxPlayers());
+        }
+        if (event.getNumPlayers() != e.online()) {
+            e.online(event.getNumPlayers());
+        }
+    }
+}

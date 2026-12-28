@@ -27,6 +27,8 @@ var options = []option{
 	{names: "--max-players --size -s", value: "number", help: "how many players may join", apply: property("max-players", number(0, 1<<31-1))},
 	{names: "--online-mode -o", value: "true|false", help: "check that players own the game", apply: property("online-mode", boolean)},
 	{names: "--world --level-name -w", value: "name", help: "name of the world", apply: property("level-name", present)},
+	{names: "--minecraft", value: "version", help: "Minecraft version to run, normally the one that saved the world",
+		apply: text(func(l *Line) *string { return &l.Minecraft })},
 	{names: "--universe --world-container --world-dir -W", value: "folder", help: "folder that contains the world",
 		apply: text(func(l *Line) *string { return &l.WorldContainer })},
 	{names: "--plugins -P", value: "folder", help: "plugin folder, normally plugins", apply: text(func(l *Line) *string { return &l.Plugins })},

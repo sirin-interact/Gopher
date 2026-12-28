@@ -1,0 +1,186 @@
+package gopher.live.player;
+
+import gopher.boot.HostContext;
+import gopher.boot.HostSender;
+import gopher.gen.EntityInfo;
+import gopher.gen.PlayerInfo;
+import gopher.gen.Profile;
+import gopher.live.Live;
+import gopher.synth.ClassSpec;
+import gopher.synth.Synthesizer;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentSkipListMap;
+import org.bukkit.OfflinePlayer;
+import org.bukkit.entity.Player;
+import org.bukkit.permissions.PermissibleBase;
+
+/** The players who are online, and those who have been. */
+public final class Players {
+    static final String HUMAN = "org.bukkit.craftbukkit.entity.CraftHumanEntity";
+    static final String PLAYER = "org.bukkit.craftbukkit.entity.CraftPlayer";
+    static final String OFFLINE = "org.bukkit.craftbukkit.CraftOfflinePlayer";
+
+    private static final int MANY_GUESTS = 512;
+    private static final int LONG_WAIT = 20 * 60 * 5;
+
+    private record Guest(HostPlayer player, int since) {}
+
+    /** In the order in which they joined. */
+    private final Map<Integer, HostPlayer> online = new ConcurrentSkipListMap<>();
+    private final Map<UUID, HostPlayer> byUuid = new ConcurrentHashMap<>();
+    /** The core does not say when somebody gives up between the login and the world. */
+    private final Map<UUID, Guest> waiting = new ConcurrentHashMap<>();
+    private final Map<String, HostPlayer> byName = new ConcurrentHashMap<>();
+    private final Collection<Player> view = Collections.unmodifiableCollection(online.values());
+
+    /** Permission plugins look for the field perm in the class of humans. */
+    public static void install(Synthesizer synthesizer) {
+        synthesizer.register(ClassSpec.named(HUMAN).extending(HostPlayer.class.getName())
+                .traits(NewerPlayer.class.getName())
+                .field(HostSender.PERMISSION_FIELD, PermissibleBase.class.getName()).open());
+        synthesizer.register(ClassSpec.named(PLAYER).extending(HUMAN));
+        synthesizer.register(ClassSpec.named(OFFLINE).extending(HostOfflinePlayer.class.getName()));
+    }
+
+    private static HostPlayer create(PlayerInfo info) {
+        HostPlayer player = HostContext.current().synthesizer().create(PLAYER);
+        player.describe(info);
+        player.field$perm(new PermissibleBase(player));
+        return player;
+    }
+
+    /** A player who logs in has no entity yet. Until he joins, his object only shows what is known of him. */
+    public HostPlayer login(PlayerInfo info) {
+        HostPlayer player = create(info);
+        player.waitAt(Live.worlds().all().getFirst().getSpawnLocation());
+        int now = Live.tick();
+        if (waiting.size() >= MANY_GUESTS) {
+            waiting.values().removeIf(guest -> now - guest.since > LONG_WAIT);
+        }
+        waiting.put(player.getUniqueId(), new Guest(player, now));
+        return player;
+    }
+
+    /** Those who were let in and are not in the world. */
+    public int guests() {
+        return waiting.size();
+    }
+
+    public void refused(HostPlayer player) {
+        waiting.computeIfPresent(player.getUniqueId(), (id, guest) -> guest.player == player ? null : guest);
+    }
+
+    /** The object is the one of the login, because permission plugins have changed it. */
+    public HostPlayer joined(PlayerInfo info) {
+        Guest guest = waiting.remove(info.base().uuid());
+        HostPlayer player = guest == null ? create(info) : guest.player.arrive(info);
+        Live.entities().replace(player);
+        online.put(player.getEntityId(), player);
+        byUuid.put(player.getUniqueId(), player);
+        byName.put(player.getName().toLowerCase(Locale.ROOT), player);
+        Live.entities().hideUnseenFrom(player);
+        return player;
+    }
+
+    /** An entity turned out to be a player whom nobody has announced yet. Null when he has left since. */
+    public HostPlayer late(EntityInfo info) {
+        for (PlayerInfo player : Live.core().serverOnline()) {
+            if (player.base().id() == info.id()) {
+                return create(player);
+            }
+        }
+        return null;
+    }
+
+    public void gone(int id) {
+        HostPlayer player = online.remove(id);
+        if (player != null) {
+            byUuid.remove(player.getUniqueId(), player);
+            byName.remove(player.getName().toLowerCase(Locale.ROOT), player);
+        }
+    }
+
+    public Collection<Player> online() {
+        return view;
+    }
+
+    boolean isOnline(HostPlayer player) {
+        return online.get(player.getEntityId()) == player;
+    }
+
+    public HostPlayer byUuid(UUID id) {
+        return byUuid.get(id);
+    }
+
+    /** The player with exactly this name, whatever the case. */
+    public Player byName(String name) {
+        return byName.get(name.toLowerCase(Locale.ROOT));
+    }
+
+    /** The player whose name starts like this and goes on for the fewest letters. */
+    public Player byStart(String start) {
+        Player exact = byName(start);
+        if (exact != null) {
+            return exact;
+        }
+        Player best = null;
+        for (Player player : online.values()) {
+            if (player.getName().regionMatches(true, 0, start, 0, start.length())
+                    && (best == null || player.getName().length() < best.getName().length())) {
+                best = player;
+            }
+        }
+        return best;
+    }
+
+    public List<Player> of(int[] ids) {
+        List<Player> players = new ArrayList<>(ids.length);
+        for (int id : ids) {
+            if (Live.entities().byId(id) instanceof Player player) {
+                players.add(player);
+            }
+        }
+        return players;
+    }
+
+    public OfflinePlayer offline(UUID id) {
+        HostPlayer player = byUuid(id);
+        return player == null ? offline(id, null) : player;
+    }
+
+    private static OfflinePlayer offline(UUID id, String name) {
+        HostOfflinePlayer player = HostContext.current().synthesizer().create(OFFLINE);
+        player.describe(id, name);
+        return player;
+    }
+
+    /** A player whom this server knows, or null. */
+    public OfflinePlayer cached(String name) {
+        Player player = byName(name);
+        if (player != null) {
+            return player;
+        }
+        Profile known = Live.core().serverOfflineByName(name);
+        return known == null ? null : offline(known.id(), known.name());
+    }
+
+    public OfflinePlayer unknown(UUID id, String name) {
+        return offline(id, name);
+    }
+
+    public OfflinePlayer[] all() {
+        List<OfflinePlayer> all = new ArrayList<>();
+        for (Profile known : Live.core().serverKnown()) {
+            HostPlayer player = byUuid(known.id());
+            all.add(player == null ? offline(known.id(), known.name()) : player);
+        }
+        return all.toArray(OfflinePlayer[]::new);
+    }
+}

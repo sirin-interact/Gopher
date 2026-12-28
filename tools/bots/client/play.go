@@ -63,7 +63,6 @@ type playState struct {
 	lastQuestion  int32
 	pings         map[int64]*ping
 	lastPing      int64
-	lastTeleport  int32
 	positioned    bool // the server has said where the player is
 	view          int32
 	center        geom.ChunkPos
@@ -121,12 +120,12 @@ type handler func(*Bot, *layout.Reader) error
 func (b *Bot) resetPlay() {
 	b.playState = playState{
 		bundle: -1, batch: -1, players: map[[16]byte]string{}, bossBars: map[[16]byte]bool{}, teams: map[string]map[string]bool{},
-		objectives: map[string]bool{}, questions: map[int32]*question{}, pings: map[int64]*ping{}, lastTeleport: -1,
+		objectives: map[string]bool{}, questions: map[int32]*question{}, pings: map[int64]*ping{},
 	}
 }
 
 func (b *Bot) play(id int32) error {
-	name := layout.Name(b.state, id)
+	name := b.game.version.Name(b.state, id)
 	if b.state == layout.Configuration {
 		return b.configuring(name)
 	}
@@ -362,16 +361,13 @@ func (b *Bot) onTeleport(r *layout.Reader) error {
 	pos, vel := vec(r), vec(r)
 	rot := geom.Rot{Yaw: r.F32(), Pitch: r.F32()}
 	relative := r.I32()
-	if id == b.lastTeleport {
-		return fmt.Errorf("%w: id %d again", errOrder, id)
-	}
 	if b.spawned {
 		b.stats.Corrections++
 	}
 	if b.body.goal != nil {
 		b.body.goal.nearest = math.Inf(1)
 	}
-	b.lastTeleport, b.positioned = id, true
+	b.positioned = true
 	at := &b.body
 	add := func(flag int32, v *float64, change float64) {
 		if relative&flag == 0 {
@@ -393,10 +389,18 @@ func (b *Bot) onTeleport(r *layout.Reader) error {
 	}
 	at.rot = geom.Rot{Yaw: rot.Yaw, Pitch: min(max(rot.Pitch, -90), 90)}
 	at.sentPos, at.sentRot = at.pos, at.rot
+	later := b.game.habits.movesAfterwards
 	b.send("accept_teleportation", func(w *wire.Writer) {
-		w.VarInt(id)
-		at.write(w)
+		if w.VarInt(id); !later {
+			at.write(w)
+		}
 	})
+	if later {
+		b.send("move_player_pos_rot", func(w *wire.Writer) {
+			at.write(w)
+			w.U8(0)
+		})
+	}
 	return nil
 }
 

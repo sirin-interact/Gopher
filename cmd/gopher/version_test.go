@@ -1,0 +1,69 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/adapter/cli"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+)
+
+func TestChooseVersion(t *testing.T) {
+	world := func(version string) string {
+		data := nbt.NewCompound().Put("Version", nbt.NewCompound().Put("Name", version))
+		return string(nbt.Encode(nil, "", nbt.NewCompound().Put("Data", data)))
+	}
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+		line  cli.Line
+		want  string
+	}{
+		{"empty folder", nil, cli.Line{}, "26.4.1"},
+		{"option", map[string]string{"world/level.dat": world("26.2")}, cli.Line{Minecraft: "1.21.11"}, "1.21.11"},
+		{"world", map[string]string{"world/level.dat": world("1.21.11"), "versions/26.3/x": ""}, cli.Line{}, "1.21.11"},
+		{"world with another name", map[string]string{"server.properties": "level-name=lobby\n", "lobby/level.dat": world("26.1.2")}, cli.Line{}, "26.1.2"},
+		{"world in another folder", map[string]string{"worlds/world/level.dat": world("26.3")}, cli.Line{WorldContainer: "worlds"}, "26.3"},
+		{"folder of an older Paper", map[string]string{"bukkit.yml": "settings:\n  world-container: worlds\n", "worlds/world/level.dat": world("1.21.11")}, cli.Line{}, "1.21.11"},
+		{"save before the last one", map[string]string{"world/level.dat": "torn", "world/level.dat_old": world("26.2")}, cli.Line{}, "26.2"},
+		{"damaged world", map[string]string{"world/level.dat": "torn", "versions/26.2/x": ""}, cli.Line{}, "26.4.1"},
+		{"world of a version that Gopher lacks", map[string]string{"world/level.dat": world("1.20.4"), "versions/26.2/x": ""}, cli.Line{}, "26.4.1"},
+		{"earlier server", map[string]string{"versions/26.1.2/x": "", "versions/26.3/x": "", "versions/27.1/x": ""}, cli.Line{}, "26.3"},
+		{"broken configuration", map[string]string{"spigot.yml": "a: b: c\n", "versions/26.2/x": ""}, cli.Line{}, "26.2"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			for name, content := range c.files {
+				if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(name, []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got, _ := chooseVersion(c.line); got != c.want {
+				t.Errorf("got %s, want %s", got, c.want)
+			}
+			if found, err := filepath.Glob("*"); err != nil || len(found) > len(c.files) {
+				t.Errorf("looking left %q behind, %v", found, err)
+			}
+		})
+	}
+}
+
+func TestVersionInTheLog(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "versions", "26.2"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for line, want := range map[string]string{
+		"":                    " for Minecraft 26.2, because it ran in this folder before\n",
+		"--minecraft 1.21.11": " for Minecraft 1.21.11\n",
+	} {
+		if r := gopher(t, dir, line); r.code != 0 || !strings.Contains(r.out, want) {
+			t.Errorf("%s: got %+v", line, r)
+		}
+	}
+}

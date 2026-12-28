@@ -31,9 +31,9 @@ public final class Linkage {
         return new ConstantCallSite(MethodHandles.dropArguments(typed, 0, type.parameterList()));
     }
 
-    /** The body class supplies a handle of type (Object self, Object[] arguments) -> Object. */
+    /** The body class supplies a handle of type (Object self, Object[] arguments) -> Object, or null for none. */
     public static CallSite generic(
-            MethodHandles.Lookup caller, String name, MethodType type, Class<?> bodyClass, String owner)
+            MethodHandles.Lookup caller, String name, MethodType type, Class<?> bodyClass, String owner, int nullable)
             throws ReflectiveOperationException {
         MethodRef ref = new MethodRef(owner, name, type.dropParameterTypes(0, 1));
         MethodHandle body;
@@ -45,6 +45,9 @@ public final class Linkage {
             throw e;
         } catch (Throwable e) {
             throw new IllegalStateException("binding " + ref, e);
+        }
+        if (body == null) {
+            return missing(caller, name, type, owner, nullable);
         }
         MethodHandle spread = body.asType(MethodType.methodType(Object.class, Object.class, Object[].class))
                 .asCollector(Object[].class, ref.arity());

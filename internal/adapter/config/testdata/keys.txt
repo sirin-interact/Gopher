@@ -16,6 +16,7 @@ honoured server.properties level-name changed
 honoured server.properties level-seed 7
 honoured server.properties level-type minecraft\:flat
 honoured server.properties log-ips false
+honoured server.properties max-logins-per-ip 5
 honoured server.properties max-players 21
 honoured server.properties max-world-size 5000
 honoured server.properties motd changed

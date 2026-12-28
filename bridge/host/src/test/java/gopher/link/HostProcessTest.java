@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import gopher.gen.Err;
 import gopher.gen.In;
 import gopher.gen.Layout;
 import gopher.gen.OpException;
@@ -19,9 +20,11 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -35,6 +38,10 @@ import org.junit.jupiter.api.io.TempDir;
 class HostProcessTest {
     private static final int CONSOLE = -2;
     private static final int ALICE = 7;
+    private static final int STATE = 105;
+    private static final int COMMANDS = 106;
+    private static final int MESSAGE = 122;
+    private static final int LIST = 343;
     private static final String TOKEN = "00112233445566778899aabbccddeeff";
 
     @TempDir
@@ -43,6 +50,7 @@ class HostProcessTest {
     private final Arena arena = Arena.ofShared();
     private Process process;
     private FakeCore core;
+    private final List<String> heard = new ArrayList<>();
     private Path log;
 
     @BeforeEach
@@ -92,7 +100,20 @@ class HostProcessTest {
     }
 
     private In call(int number, Consumer<Out> arguments) {
-        return core.exchange(Layout.CALL, number, arguments, (op, in, result) -> result.f64(in.i32()));
+        return core.exchange(Layout.CALL, number, arguments, this::answer);
+    }
+
+    /** The ops that the host needs for this test. */
+    private void answer(int op, In in, Out result) {
+        switch (op) {
+            case STATE -> result.bytes(new byte[0]);
+            case COMMANDS, LIST -> result.i32(0);
+            case MESSAGE -> {
+                in.i32();
+                heard.add(new String(in.bytes(), StandardCharsets.UTF_8));
+            }
+            default -> throw new OpException(Err.UNSUPPORTED, "no op " + op + " in this test");
+        }
     }
 
     private void note(int number, Consumer<Out> arguments) throws IOException {
@@ -156,7 +177,7 @@ class HostProcessTest {
                 () -> assertEquals(0, process.exitValue(), output),
                 () -> assertTrue(System.nanoTime() - before < TimeUnit.SECONDS.toNanos(3), "within the time the core gives"),
                 () -> assertTrue(output.contains("CHECK command=plain [from, the, console]"), output),
-                () -> assertTrue(output.contains("Alice <- CHECK command=plain [from, Alice]"), output),
+                () -> assertTrue(heard.stream().anyMatch(text -> text.contains("CHECK command=plain [from, Alice]")), output),
                 () -> assertTrue(output.contains("Threads of the plugin host:"), output),
                 () -> assertTrue(output.contains("CHECK stopping=true"), output));
     }

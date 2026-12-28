@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"log/slog"
 	"maps"
@@ -16,7 +15,6 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/adapter/cli"
-	"github.com/sirin-interact/gopher/internal/adapter/config"
 	"github.com/sirin-interact/gopher/internal/platform/log"
 )
 
@@ -27,7 +25,11 @@ func TestMain(m *testing.M) {
 		main()
 		return
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	if prepared.dir != "" {
+		_ = os.RemoveAll(prepared.dir)
+	}
+	os.Exit(code)
 }
 
 type result struct {
@@ -155,7 +157,7 @@ func TestInitSettings(t *testing.T) {
 
 func TestMistakesStopBeforeAnythingIsWritten(t *testing.T) {
 	dir := t.TempDir()
-	for _, line := range []string{"--wrld lobby", "lobby", "--port none", "provision 26.4.1 1.0"} {
+	for _, line := range []string{"--wrld lobby", "lobby", "--port none", "provision 26.4.1 1.0", "--minecraft 1.0"} {
 		if r := gopher(t, dir, line); r.code != 1 || r.out != "" || !strings.HasPrefix(r.problems, "gopher: ") {
 			t.Errorf("%s: got %+v", line, r)
 		}
@@ -178,7 +180,7 @@ func TestBrokenConfiguration(t *testing.T) {
 
 func TestVersionAndHelp(t *testing.T) {
 	dir := t.TempDir()
-	if r := gopher(t, dir, "version"); r.code != 0 || !strings.HasPrefix(r.out, "gopher ") || !strings.Contains(r.out, "Minecraft "+minecraft) {
+	if r := gopher(t, dir, "version"); r.code != 0 || !strings.HasPrefix(r.out, "gopher ") || !strings.Contains(r.out, "(Minecraft 1.21.11, 26.1.2, 26.2, 26.3, 26.4.1)") {
 		t.Errorf("got %+v", r)
 	}
 	if r := gopher(t, dir, "--help"); r.code != 0 || r.out != cli.Usage() {
@@ -219,66 +221,6 @@ func TestNothingIsFetchedWithoutPermission(t *testing.T) {
 	}
 }
 
-// TestRealServer needs <version>/server.jar below GOPHER_MOJANG.
-func TestRealServer(t *testing.T) {
-	jars := os.Getenv("GOPHER_MOJANG")
-	if jars == "" {
-		t.Skip("GOPHER_MOJANG is not set")
-	}
-	jar, err := os.ReadFile(filepath.Join(jars, minecraft, "server.jar"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	if err := os.Mkdir(filepath.Join(dir, "cache"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "cache", "mojang_"+minecraft+".jar"), jar, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		if r := gopher(t, dir, "provision"); r.code != 0 || !strings.HasSuffix(r.out, " INFO]: The data of Minecraft 26.4.1 is ready\n") {
-			t.Fatalf("got %+v", r)
-		}
-	}
-	t.Chdir(dir)
-	logger, lines := collect(t)
-	settings, err := config.Load(config.Options{Version: minecraft, Log: logger})
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = serve(t.Context(), cli.Line{Offline: true}, settings, false, logger)
-	if out := lines(); !errors.Is(err, errIncomplete) || !strings.Contains(out, "Loaded the data of Minecraft 26.4.1") {
-		t.Errorf("got %v and %s", err, out)
-	}
-	data, err := loadData(t.Context(), cli.Line{Offline: true}, false, log.Logger{})
-	if err != nil || data.Version.Protocol != protocol {
-		t.Errorf("got protocol %+v, %v", data, err)
-	}
-}
-
-func TestStoppedWhileStarting(t *testing.T) {
-	logger, lines := collect(t)
-	ctx, stop := context.WithCancel(t.Context())
-	if code := exitCode(ctx, errIncomplete, logger); code != 1 {
-		t.Errorf("exit code %d for a failure", code)
-	}
-	typed := make(chan string, 3)
-	typed <- "list"
-	typed <- " /stop "
-	close(typed)
-	stopOnCommand(typed, stop)
-	if ctx.Err() == nil {
-		t.Fatal("the stop command does nothing")
-	}
-	if code := exitCode(ctx, ctx.Err(), logger); code != 0 {
-		t.Errorf("exit code %d for a stop", code)
-	}
-	if out := lines(); strings.Count(out, "ERROR") != 1 {
-		t.Errorf("got %s", out)
-	}
-}
-
 func TestOutputThatNobodyReads(t *testing.T) {
 	reader, writer, err := os.Pipe()
 	if err != nil {
@@ -301,7 +243,7 @@ func TestOutputThatNobodyReads(t *testing.T) {
 func TestHeapOfThePlugins(t *testing.T) {
 	t.Setenv("_JAVA_OPTIONS", "-Dx=y -Xmx512G")
 	logger, lines := collect(t)
-	if err := divideMemory(cli.Line{JVM: []string{"-Xmx1G"}, ExtraPlugins: []string{"a.jar"}}, logger); err != nil {
+	if _, err := divideMemory(cli.Line{JVM: []string{"-Xmx1G"}}, true, logger); err != nil {
 		t.Error(err)
 	}
 	if out := lines(); !strings.Contains(out, "-Xmx512G asks for a 512.0G plugin heap") {

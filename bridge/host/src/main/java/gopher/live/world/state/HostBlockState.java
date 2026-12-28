@@ -1,0 +1,287 @@
+package gopher.live.world.state;
+
+import gopher.live.Fields;
+import gopher.live.Live;
+import gopher.live.world.HostWorld;
+import gopher.live.world.OldData;
+import gopher.live.world.PlannedBlock;
+import gopher.value.nbt.Compound;
+import gopher.value.nbt.NbtWriter;
+import gopher.value.persistent.DataContainer;
+import java.util.Collection;
+import java.util.List;
+import java.util.Objects;
+import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockState;
+import org.bukkit.block.data.BlockData;
+import org.bukkit.entity.Entity;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.material.MaterialData;
+import org.bukkit.metadata.MetadataValue;
+import org.bukkit.persistence.PersistentDataContainer;
+import org.bukkit.plugin.Plugin;
+
+/**
+ * A copy of a block with everything in it. Changes reach the world with update, or at once when the state was asked for
+ * without a snapshot.
+ */
+public abstract class HostBlockState implements BlockState, Fields {
+    /** Null when the block is in no world. */
+    private Block block;
+    private BlockData data;
+    /** What the block entity saves, or null for a block without one. */
+    private Compound tile;
+    /** The type of that block entity. */
+    private String kind;
+    private boolean snapshot = true;
+    private DataContainer container;
+
+    void fill(Block block, BlockData data, Compound tile, boolean snapshot) {
+        this.block = block;
+        this.data = data;
+        this.tile = tile;
+        kind = BlockStates.entityOf(data);
+        this.snapshot = snapshot;
+    }
+
+    final Compound tile() {
+        return tile;
+    }
+
+    /** Whether there is a world behind this copy. */
+    final boolean hasPlace() {
+        return block != null;
+    }
+
+    @Override
+    public final Object field(String name) {
+        Object value = tile == null ? null : tile.get(name);
+        return value == null ? Compound.EMPTY : value;
+    }
+
+    @Override
+    public final void field(String name, Object value) {
+        Compound before = tile == null ? Compound.EMPTY : tile;
+        tile = value instanceof Compound nothing && nothing.isEmpty() ? before.without(name) : before.with(name, value);
+        if (!snapshot && hasPlace()) {
+            saveTile();
+        }
+    }
+
+    /** A plugin may have made another block of this copy, which cannot take what the old one had inside. */
+    private void saveTile() {
+        if (tile == null || kind == null || !kind.equals(BlockStates.entityOf(data))) {
+            return;
+        }
+        if (!PlannedBlock.keep(getWorld(), block.getX(), block.getY(), block.getZ(), tile)) {
+            Live.core().blockSetEntity(getWorld().id(), block.getX(), block.getY(), block.getZ(), NbtWriter.network(tile));
+        }
+    }
+
+    public boolean isSnapshot() {
+        return snapshot;
+    }
+
+    public PersistentDataContainer getPersistentDataContainer() {
+        if (container == null) {
+            container = DataContainer.of(field(DataContainer.STORED) instanceof Compound stored ? stored : Compound.EMPTY)
+                    .onChange(changed -> field(DataContainer.STORED, changed));
+        }
+        return container;
+    }
+
+    private Block place() {
+        if (block == null) {
+            throw new IllegalStateException("this state belongs to no block in a world");
+        }
+        return block;
+    }
+
+    @Override
+    public Block getBlock() {
+        return place();
+    }
+
+    @Override
+    public HostWorld getWorld() {
+        return (HostWorld) place().getWorld();
+    }
+
+    @Override
+    public Chunk getChunk() {
+        return place().getChunk();
+    }
+
+    @Override
+    public int getX() {
+        return block == null ? 0 : block.getX();
+    }
+
+    @Override
+    public int getY() {
+        return block == null ? 0 : block.getY();
+    }
+
+    @Override
+    public int getZ() {
+        return block == null ? 0 : block.getZ();
+    }
+
+    @Override
+    public Location getLocation() {
+        return block == null ? new Location(null, 0, 0, 0) : block.getLocation();
+    }
+
+    @Override
+    public Location getLocation(Location target) {
+        return block == null ? target : block.getLocation(target);
+    }
+
+    @Override
+    public boolean isPlaced() {
+        return block != null;
+    }
+
+    @Override
+    public Material getType() {
+        return data.getMaterial();
+    }
+
+    @Override
+    public void setType(Material type) {
+        if (type != getType()) {
+            data = type.createBlockData();
+        }
+    }
+
+    @Override
+    public BlockData getBlockData() {
+        return data.clone();
+    }
+
+    @Override
+    public void setBlockData(BlockData data) {
+        this.data = data.clone();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public MaterialData getData() {
+        return OldData.dataOf(getType());
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void setData(MaterialData old) {
+        setType(Bukkit.getUnsafe().fromLegacy(old));
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public byte getRawData() {
+        return OldData.of(getType());
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void setRawData(byte old) {
+        setData(new MaterialData(Bukkit.getUnsafe().toLegacy(getType()), old));
+    }
+
+    @Override
+    public byte getLightLevel() {
+        return place().getLightLevel();
+    }
+
+    @Override
+    public boolean isCollidable() {
+        return getType().isCollidable();
+    }
+
+    @Override
+    public boolean isSuffocating() {
+        return getType().isOccluding();
+    }
+
+    @Override
+    public Collection<ItemStack> getDrops(ItemStack tool, Entity entity) {
+        return place().getDrops(tool, entity);
+    }
+
+    @Override
+    public boolean update() {
+        return update(false);
+    }
+
+    @Override
+    public boolean update(boolean force) {
+        return update(force, true);
+    }
+
+    /** Fails when somebody has put another block there, unless forced. */
+    @Override
+    public boolean update(boolean force, boolean physics) {
+        if (block == null) {
+            return true;
+        }
+        BlockData now = block.getBlockData();
+        if (now.getMaterial() != getType() && !force) {
+            return false;
+        }
+        if (!now.equals(data)) {
+            block.setBlockData(data, physics);
+        }
+        saveTile();
+        return true;
+    }
+
+    @Override
+    public BlockState copy() {
+        return BlockStates.create(block, data.clone(), tile, true);
+    }
+
+    @Override
+    public BlockState copy(Location to) {
+        return BlockStates.create(to.getBlock(), data.clone(), tile, true);
+    }
+
+    @Override
+    public void setMetadata(String name, MetadataValue value) {
+        place().setMetadata(name, value);
+    }
+
+    @Override
+    public List<MetadataValue> getMetadata(String name) {
+        return place().getMetadata(name);
+    }
+
+    @Override
+    public boolean hasMetadata(String name) {
+        return place().hasMetadata(name);
+    }
+
+    @Override
+    public void removeMetadata(String name, Plugin plugin) {
+        place().removeMetadata(name, plugin);
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        return other instanceof HostBlockState state && state.data.equals(data)
+                && Objects.equals(state.block, block) && Objects.equals(state.tile, tile);
+    }
+
+    @Override
+    public int hashCode() {
+        return data.hashCode() * 31 + (block == null ? 0 : block.hashCode());
+    }
+
+    @Override
+    public String toString() {
+        return getClass().getSimpleName() + "{data=" + data + ", place=" + block + "}";
+    }
+}

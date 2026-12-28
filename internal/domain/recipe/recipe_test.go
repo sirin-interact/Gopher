@@ -177,8 +177,10 @@ func TestPackRecipes(t *testing.T) {
 		}
 		cooked := map[*Cooking]bool{}
 		for i := range b.cooking {
-			for _, r := range b.cooking[i] {
-				cooked[r] = true
+			for _, list := range b.cooking[i] {
+				for _, r := range list {
+					cooked[r] = true
+				}
 			}
 		}
 		brewed := 0

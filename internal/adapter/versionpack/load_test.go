@@ -69,6 +69,7 @@ func TestLoadSmallPack(t *testing.T) {
 		Poses: []registry.Pose{{ID: 0, Baby: true, Width: 0.45, Height: 0.7, Eye: 0.665}, {ID: 1, Width: 0.2, Height: 0.2, Eye: 0.2}},
 	})
 	equal(t, "attributes", d.Attributes, []registry.Attribute{{Default: 20, Min: 1, Max: 1024, Synced: true}})
+	equal(t, "game rules", d.GameRules, []registry.GameRule{{Switch: true, Default: 1, Max: 1}, {Hidden: true, Default: 8, Min: 1, Max: 1000}})
 	equal(t, "immune", d.Entities[1].Immune, []registry.ID{1, 3})
 	equal(t, "fall damage", d.Blocks[2].FallDamage, float32(0.2))
 	equal(t, "heightmaps", s.Heightmaps, uint8(0b111111))
@@ -244,7 +245,7 @@ func TestDocumentsFillTheBundle(t *testing.T) {
 func TestDocumentsBecomeRegistries(t *testing.T) {
 	old := func(p tables) {
 		names := p["registry"]["name"].([]string)
-		p["registry"]["name"] = append(slices.Clone(names[:13]), "worldgen/carver", "worldgen/feature")
+		p["registry"]["name"] = append(slices.Clone(names[:13]), "worldgen/carver", "worldgen/feature", "game_rule")
 		p["registry"]["entries"].([][]string)[13], p["registry"]["entries"].([][]string)[14] = nil, nil
 	}
 	_, err := loadSmall(t, old, nil)
@@ -375,19 +376,26 @@ func TestLayouts(t *testing.T) {
 		p["layout"] = map[string]any{"kind": []string{"packet", "component"}, "name": []string{"play/clientbound/add_entity", "damage"}, "hash": []string{"a1", "b2"}}
 	}
 	check := func(want map[string]string) error {
-		_, err := loadSmall(t, withLayouts, func(o *Options) { o.Layouts = want })
+		_, err := loadSmall(t, withLayouts, func(o *Options) {
+			o.Layouts = func(protocol int32) map[string]string {
+				if protocol != 779 {
+					t.Errorf("asked for protocol %d", protocol)
+				}
+				return want
+			}
+		})
 		return err
 	}
 	if err := check(map[string]string{"packet/play/clientbound/add_entity": "a1", "component/damage": "b2"}); err != nil {
 		t.Error(err)
 	}
-	if err := check(nil); err != nil {
+	if _, err := loadSmall(t, withLayouts, nil); err != nil {
 		t.Error(err)
 	}
 	wantError(t, check(map[string]string{"component/damage": "b2"}), "unknown layout: packet/play/clientbound/add_entity (a1)")
 	wantError(t, check(map[string]string{"component/damage": "b3", "particle/dust": "c3"}), "layout of component/damage is b2, the codec was written for b3", "missing layout: particle/dust")
 
-	_, err := loadSmall(t, nil, func(o *Options) { o.Layouts = map[string]string{} })
+	_, err := loadSmall(t, nil, func(o *Options) { o.Layouts = func(int32) map[string]string { return nil } })
 	wantError(t, err, "missing table layout")
 }
 

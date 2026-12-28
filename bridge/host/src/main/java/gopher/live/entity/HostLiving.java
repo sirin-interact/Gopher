@@ -1,0 +1,558 @@
+package gopher.live.entity;
+
+import gopher.boot.HostContext;
+import gopher.gen.AttrState;
+import gopher.gen.EffectFlag;
+import gopher.gen.Flag;
+import gopher.gen.Num;
+import gopher.live.FieldTable;
+import gopher.live.Live;
+import gopher.live.Registries;
+import gopher.live.world.Rays;
+import gopher.value.attribute.AttributeValues;
+import gopher.value.attribute.HostAttribute;
+import gopher.value.nbt.Compound;
+import gopher.value.nbt.Nbt;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Consumer;
+import org.bukkit.FluidCollisionMode;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.damage.DamageSource;
+import org.bukkit.damage.DamageType;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
+import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
+import org.bukkit.event.entity.EntityRegainHealthEvent.RegainReason;
+import org.bukkit.inventory.EntityEquipment;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+import org.bukkit.util.BlockIterator;
+import org.bukkit.util.RayTraceResult;
+import org.bukkit.util.Vector;
+
+/** A creature or a player. */
+public abstract class HostLiving extends HostEntity implements LivingEntity {
+    private static final int BYTES_PER_EFFECT = 13;
+
+    private volatile HostEquipment equipment;
+
+    // ---- health ----
+
+    @Override
+    public double getHealth() {
+        return number(Num.HEALTH);
+    }
+
+    @Override
+    public void setHealth(double health) {
+        double most = getMaxHealth();
+        if (!(health >= 0 && health <= most) && !isGone()) {
+            throw new IllegalArgumentException("a health of " + health + " is not between 0 and " + most);
+        }
+        number(Num.HEALTH, health);
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public double getMaxHealth() {
+        return number(Num.MAXHEALTH);
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void setMaxHealth(double health) {
+        AttributeInstance most = getAttribute(Attribute.MAX_HEALTH);
+        if (health <= 0) {
+            throw new IllegalArgumentException("the maximum of health has to be above 0");
+        }
+        if (most != null) {
+            most.setBaseValue(health);
+            if (getHealth() > health) {
+                setHealth(health);
+            }
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void resetMaxHealth() {
+        AttributeInstance most = getAttribute(Attribute.MAX_HEALTH);
+        if (most != null) {
+            setMaxHealth(most.getDefaultValue());
+        }
+    }
+
+    @Override
+    public double getAbsorptionAmount() {
+        return number(Num.ABSORPTION);
+    }
+
+    @Override
+    public void setAbsorptionAmount(double amount) {
+        number(Num.ABSORPTION, amount);
+    }
+
+    @Override
+    public void heal(double amount, RegainReason reason) {
+        if (!isDead()) {
+            setHealth(Math.min(getMaxHealth(), getHealth() + amount));
+        }
+    }
+
+    @Override
+    public void damage(double amount) {
+        damage(amount, DamageType.GENERIC, Entities.NOBODY);
+    }
+
+    @Override
+    public void damage(double amount, Entity source) {
+        DamageType type = source instanceof Player ? DamageType.PLAYER_ATTACK
+                : source instanceof LivingEntity ? DamageType.MOB_ATTACK : DamageType.GENERIC;
+        damage(amount, type, Entities.idOf(source));
+    }
+
+    @Override
+    public void damage(double amount, DamageSource source) {
+        damage(amount, source.getDamageType(), Entities.idOf(source.getDirectEntity()));
+    }
+
+    private void damage(double amount, DamageType type, int source) {
+        change(core -> core.entityDamage(getEntityId(), amount, Registries.DAMAGE.of(type), source));
+    }
+
+    @Override
+    public Player getKiller() {
+        return entity(Num.KILLER) instanceof Player killer ? killer : null;
+    }
+
+    @Override
+    public void setKiller(Player killer) {
+        number(Num.KILLER, Entities.idOf(killer));
+    }
+
+    @Override
+    public int getNoDamageTicks() {
+        return integer(Num.IMMUNEFOR);
+    }
+
+    @Override
+    public void setNoDamageTicks(int ticks) {
+        number(Num.IMMUNEFOR, ticks);
+    }
+
+    @Override
+    public int getMaximumNoDamageTicks() {
+        return integer(Num.MAXIMMUNEFOR);
+    }
+
+    @Override
+    public void setMaximumNoDamageTicks(int ticks) {
+        number(Num.MAXIMMUNEFOR, ticks);
+    }
+
+    @Override
+    public double getLastDamage() {
+        return number(Num.LASTDAMAGE);
+    }
+
+    @Override
+    public void setLastDamage(double damage) {
+        number(Num.LASTDAMAGE, damage);
+    }
+
+    @Override
+    public int getRemainingAir() {
+        return integer(Num.AIR);
+    }
+
+    @Override
+    public void setRemainingAir(int ticks) {
+        number(Num.AIR, ticks);
+    }
+
+    @Override
+    public int getMaximumAir() {
+        return integer(Num.MAXAIR);
+    }
+
+    @Override
+    public void setMaximumAir(int ticks) {
+        number(Num.MAXAIR, ticks);
+    }
+
+    @Override
+    public int getArrowsInBody() {
+        return integer(Num.ARROWS);
+    }
+
+    @Override
+    public void setArrowsInBody(int count, boolean fireEvent) {
+        number(Num.ARROWS, count);
+    }
+
+    @Override
+    public int getBeeStingersInBody() {
+        return integer(Num.STINGERS);
+    }
+
+    @Override
+    public void setBeeStingersInBody(int count) {
+        number(Num.STINGERS, count);
+    }
+
+    // ---- attributes and effects ----
+
+    @Override
+    public AttributeInstance getAttribute(Attribute attribute) {
+        int number = Registries.ATTRIBUTES.of(attribute);
+        AttrState state = ask(id -> Live.core().entityAttribute(id, number));
+        if (state == null) {
+            return null;
+        }
+        AttributeInstance usual = AttributeValues.defaults(getType().getKey()).getAttribute(attribute);
+        HostAttribute instance = AttributeValues.of(attribute, usual == null ? state.base() : usual.getBaseValue(),
+                changed -> store(number, changed.store()));
+        instance.load(state);
+        return instance;
+    }
+
+    private void store(int attribute, AttrState state) {
+        change(core -> {
+            core.entitySetAttribute(getEntityId(), attribute, state.base());
+            core.entitySetModifiers(getEntityId(), attribute, state.mods());
+        });
+    }
+
+    @Override
+    public Collection<PotionEffect> getActivePotionEffects() {
+        List<PotionEffect> effects = new ArrayList<>();
+        byte[] packed = ask(Live.core()::entityEffects);
+        if (packed == null) {
+            return effects;
+        }
+        ByteBuffer in = ByteBuffer.wrap(packed).order(ByteOrder.LITTLE_ENDIAN);
+        for (int left = in.getInt(); left > 0 && in.remaining() >= BYTES_PER_EFFECT; left--) {
+            PotionEffectType type = Registries.EFFECTS.get(in.getInt());
+            int ticks = in.getInt();
+            int amplifier = in.getInt();
+            int flags = in.get();
+            if (type != null) {
+                effects.add(new PotionEffect(type, ticks, amplifier, has(flags, EffectFlag.AMBIENT),
+                        has(flags, EffectFlag.PARTICLES), has(flags, EffectFlag.ICON)));
+            }
+        }
+        return effects;
+    }
+
+    private static boolean has(int flags, EffectFlag flag) {
+        return (flags & 1 << flag.ordinal()) != 0;
+    }
+
+    @Override
+    public PotionEffect getPotionEffect(PotionEffectType type) {
+        for (PotionEffect effect : getActivePotionEffects()) {
+            if (effect.getType().equals(type)) {
+                return effect;
+            }
+        }
+        return null;
+    }
+
+    @Override
+    public boolean hasPotionEffect(PotionEffectType type) {
+        return getPotionEffect(type) != null;
+    }
+
+    @Override
+    public boolean addPotionEffect(PotionEffect effect) {
+        int flags = (effect.isAmbient() ? 1 << EffectFlag.AMBIENT.ordinal() : 0)
+                | (effect.hasParticles() ? 1 << EffectFlag.PARTICLES.ordinal() : 0)
+                | (effect.hasIcon() ? 1 << EffectFlag.ICON.ordinal() : 0);
+        int type = Registries.EFFECTS.of(effect.getType());
+        return Boolean.TRUE.equals(ask(id -> Live.core().entityEffectAdd(
+                id, type, effect.getDuration(), effect.getAmplifier(), flags)));
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public boolean addPotionEffect(PotionEffect effect, boolean force) {
+        return addPotionEffect(effect);
+    }
+
+    @Override
+    public boolean addPotionEffects(Collection<PotionEffect> effects) {
+        boolean all = true;
+        for (PotionEffect effect : effects) {
+            all &= addPotionEffect(effect);
+        }
+        return all;
+    }
+
+    @Override
+    public void removePotionEffect(PotionEffectType type) {
+        change(core -> core.entityEffectRemove(getEntityId(), Registries.EFFECTS.of(type)));
+    }
+
+    @Override
+    public boolean clearActivePotionEffects() {
+        Collection<PotionEffect> effects = getActivePotionEffects();
+        effects.forEach(effect -> removePotionEffect(effect.getType()));
+        return !effects.isEmpty();
+    }
+
+    // ---- looking ----
+
+    @Override
+    public double getEyeHeight() {
+        return number(Num.EYEHEIGHT);
+    }
+
+    @Override
+    public double getEyeHeight(boolean ignorePose) {
+        return getEyeHeight();
+    }
+
+    @Override
+    public Location getEyeLocation() {
+        return getLocation().add(0, getEyeHeight(), 0);
+    }
+
+    private List<Block> lookThrough(Set<Material> transparent, int distance, int kept) {
+        List<Block> seen = new ArrayList<>();
+        BlockIterator way = new BlockIterator(this, Math.clamp(distance, 1, 120));
+        while (way.hasNext()) {
+            Block block = way.next();
+            seen.add(block);
+            if (seen.size() > kept) {
+                seen.removeFirst();
+            }
+            Material type = block.getType();
+            if (transparent == null ? !type.isAir() : !transparent.contains(type)) {
+                break;
+            }
+        }
+        return seen;
+    }
+
+    @Override
+    public List<Block> getLineOfSight(Set<Material> transparent, int distance) {
+        return lookThrough(transparent, distance, Integer.MAX_VALUE);
+    }
+
+    @Override
+    public Block getTargetBlock(Set<Material> transparent, int distance) {
+        return lookThrough(transparent, distance, 1).getFirst();
+    }
+
+    @Override
+    public List<Block> getLastTwoTargetBlocks(Set<Material> transparent, int distance) {
+        return lookThrough(transparent, distance, 2);
+    }
+
+    @Override
+    public Block getTargetBlockExact(int distance, FluidCollisionMode fluids) {
+        RayTraceResult hit = rayTraceBlocks(distance, fluids);
+        return hit == null ? null : hit.getHitBlock();
+    }
+
+    @Override
+    public BlockFace getTargetBlockFace(int distance, FluidCollisionMode fluids) {
+        RayTraceResult hit = rayTraceBlocks(distance, fluids);
+        return hit == null ? null : hit.getHitBlockFace();
+    }
+
+    @Override
+    public RayTraceResult rayTraceBlocks(double distance, FluidCollisionMode fluids) {
+        Location eyes = getEyeLocation();
+        return eyes.getWorld().rayTraceBlocks(eyes, eyes.getDirection(), distance, fluids, false);
+    }
+
+    @Override
+    public RayTraceResult rayTraceEntities(int distance, boolean ignoreBlocks) {
+        Location eyes = getEyeLocation();
+        Vector direction = eyes.getDirection();
+        RayTraceResult wall = ignoreBlocks ? null : rayTraceBlocks(distance, FluidCollisionMode.NEVER);
+        double reach = wall == null ? distance : wall.getHitPosition().distance(eyes.toVector());
+        return Rays.nearest(eyes.toVector(), direction, reach, 0, getNearbyEntities(distance, distance, distance));
+    }
+
+    @Override
+    public Entity getTargetEntity(int distance, boolean ignoreBlocks) {
+        RayTraceResult hit = rayTraceEntities(distance, ignoreBlocks);
+        return hit == null ? null : hit.getHitEntity();
+    }
+
+    @Override
+    public boolean hasLineOfSight(Location to) {
+        return to.getWorld() == getWorld() && getWorld().lineOfSightExists(getEyeLocation(), to);
+    }
+
+    @Override
+    public boolean hasLineOfSight(Entity other) {
+        return hasLineOfSight(other instanceof LivingEntity living ? living.getEyeLocation() : other.getLocation());
+    }
+
+    @Override
+    public float getBodyYaw() {
+        return (float) number(Num.BODYYAW);
+    }
+
+    @Override
+    public void setBodyYaw(float yaw) {
+        number(Num.BODYYAW, yaw);
+    }
+
+    // ---- state ----
+
+    @Override
+    public boolean isGliding() {
+        return flag(Flag.GLIDING);
+    }
+
+    @Override
+    public void setGliding(boolean gliding) {
+        flag(Flag.GLIDING, gliding);
+    }
+
+    @Override
+    public boolean isSwimming() {
+        return flag(Flag.SWIMMING);
+    }
+
+    @Override
+    public void setSwimming(boolean swimming) {
+        flag(Flag.SWIMMING, swimming);
+    }
+
+    @Override
+    public boolean isSleeping() {
+        return flag(Flag.SLEEPING);
+    }
+
+    @Override
+    public boolean hasAI() {
+        return !flag(Flag.NOAI);
+    }
+
+    @Override
+    public void setAI(boolean ai) {
+        flag(Flag.NOAI, !ai);
+    }
+
+    @Override
+    public boolean isCollidable() {
+        return flag(Flag.COLLIDES);
+    }
+
+    @Override
+    public void setCollidable(boolean collidable) {
+        flag(Flag.COLLIDES, collidable);
+    }
+
+    @Override
+    public boolean getCanPickupItems() {
+        return flag(Flag.PICKSUP);
+    }
+
+    @Override
+    public void setCanPickupItems(boolean pickup) {
+        flag(Flag.PICKSUP, pickup);
+    }
+
+    @Override
+    public boolean getRemoveWhenFarAway() {
+        return !(field("PersistenceRequired") instanceof Number stays) || stays.intValue() == 0;
+    }
+
+    @Override
+    public void setRemoveWhenFarAway(boolean remove) {
+        field("PersistenceRequired", Nbt.flag(!remove));
+    }
+
+    @Override
+    public boolean hasActiveItem() {
+        return flag(Flag.USESITEM);
+    }
+
+    @Override
+    public int getActiveItemUsedTime() {
+        return integer(Num.USEDFOR);
+    }
+
+    @Override
+    public int getActiveItemRemainingTime() {
+        return integer(Num.USELEFT);
+    }
+
+    @Override
+    public void setActiveItemRemainingTime(int ticks) {
+        number(Num.USELEFT, ticks);
+    }
+
+    @Override
+    public EquipmentSlot getActiveItemHand() {
+        return field("DATA_LIVING_ENTITY_FLAGS") instanceof Number flags && (flags.intValue() & 2) != 0
+                ? EquipmentSlot.OFF_HAND : EquipmentSlot.HAND;
+    }
+
+    @Override
+    public ItemStack getActiveItem() {
+        return hasActiveItem() ? getEquipment().getItem(getActiveItemHand()) : ItemStack.empty();
+    }
+
+    @Override
+    public void swingMainHand() {
+        field("swing", EquipmentSlot.HAND.ordinal());
+    }
+
+    @Override
+    public void swingOffHand() {
+        field("swing", EquipmentSlot.OFF_HAND.ordinal());
+    }
+
+    @Override
+    public EntityEquipment getEquipment() {
+        if (equipment == null) {
+            equipment = HostContext.current().synthesizer().<HostEquipment>create(HostEquipment.CLASS).of(this);
+        }
+        return equipment;
+    }
+
+    /** Without a velocity the projectile flies as fast as when the creature shoots it. */
+    @Override
+    public <T extends Projectile> T launchProjectile(
+            Class<? extends T> type, Vector velocity, Consumer<? super T> change) {
+        if (isGone()) {
+            throw new IllegalStateException(getName() + " is not in a world");
+        }
+        EntityType kind = Spawner.typeOf(type);
+        if (change == null) {
+            double speed = velocity == null ? Double.NaN : 0;
+            Vector wanted = velocity == null ? new Vector() : velocity;
+            return type.cast(Spawner.present(Live.core().entityLaunch(getEntityId(), Registries.ENTITIES.of(kind),
+                    wanted.getX() + speed, wanted.getY() + speed, wanted.getZ() + speed), getEyeLocation(), kind,
+                    Compound.of("Owner", FieldTable.stored(getUniqueId()))));
+        }
+        T projectile = type.cast(Spawner.make(getEyeLocation(), kind, Compound.EMPTY));
+        projectile.setShooter(this);
+        projectile.setVelocity(velocity == null ? getLocation().getDirection() : velocity);
+        change.accept(projectile);
+        Spawner.add(projectile, SpawnReason.CUSTOM);
+        return projectile;
+    }
+}

@@ -1,0 +1,276 @@
+package gopher.live;
+
+import static gopher.live.LiveChecks.core;
+import static gopher.live.LiveChecks.player;
+import static gopher.live.LiveChecks.ticks;
+import static gopher.live.LiveChecks.world;
+import static gopher.value.Check.fails;
+import static gopher.value.Check.holds;
+import static gopher.value.Check.same;
+
+import gopher.live.inventory.HostInventory;
+import gopher.value.nbt.Snbt;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.block.Block;
+import org.bukkit.entity.Item;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.Zombie;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.HandlerList;
+import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.InventoryView;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.ItemType;
+import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.inventory.RecipeChoice;
+import org.bukkit.inventory.ShapedRecipe;
+import org.bukkit.inventory.ShapelessRecipe;
+import org.bukkit.inventory.SmithingTransformRecipe;
+
+/** Inventories of players, blocks and plugins. */
+final class InventoryChecks {
+    private InventoryChecks() {}
+
+    private static ItemStack stones(int amount) {
+        return new ItemStack(Material.STONE, amount);
+    }
+
+    public static void itemsAreAddedAndTaken() {
+        Inventory chest = Bukkit.createInventory(null, 9);
+        same(Map.of(), new HashMap<>(chest.addItem(stones(40), stones(40))));
+        same(64, chest.getItem(0).getAmount());
+        same(16, chest.getItem(1).getAmount());
+        same(2, chest.firstEmpty());
+        same(0, chest.first(Material.STONE));
+        holds(chest.contains(Material.STONE, 80) && !chest.contains(Material.STONE, 81), "80 stones");
+        same(Map.of(), new HashMap<>(chest.removeItem(stones(70))));
+        same(10, Arrays.stream(chest.getContents()).filter(item -> item != null).mapToInt(ItemStack::getAmount).sum());
+        ItemStack[] full = new ItemStack[9];
+        Arrays.fill(full, stones(64));
+        chest.setContents(full);
+        same(5, chest.addItem(stones(5)).get(0).getAmount());
+        same(-1, chest.firstEmpty());
+        chest.clear();
+        holds(chest.isEmpty(), "empty");
+        fails(IllegalArgumentException.class, () -> Bukkit.createInventory(null, 10));
+        fails(IndexOutOfBoundsException.class, () -> chest.getItem(9));
+    }
+
+    /** The numbers of windows come again. */
+    public static void windowsAreNotTakenForOlderOnes() {
+        Player alice = player("Alice");
+        core.numberWindowsFrom(7);
+        Inventory first = Bukkit.createInventory(null, 9);
+        Inventory second = Bukkit.createInventory(null, 18);
+        alice.openInventory(first);
+        core.closeWindow(alice.getEntityId(), "PLAYER");
+        core.numberWindowsFrom(7);
+        List<Inventory> clicked = new ArrayList<>();
+        Listener listener = new Listener() {
+            @EventHandler
+            void on(InventoryClickEvent event) {
+                clicked.add(event.getInventory());
+            }
+        };
+        core.open(alice.getEntityId(), ((gopher.live.inventory.HostInventory) second).id());
+        Bukkit.getPluginManager().registerEvents(listener, Anybody.PLUGIN);
+        LiveChecks.runtime.plugins().subscriptions().refresh();
+        core.click(alice.getEntityId(), 0);
+        HandlerList.unregisterAll(listener);
+        same(List.of(second), clicked);
+        alice.closeInventory();
+    }
+
+    /** A stack from a slot changes the slot, but only while the slot still holds it. */
+    public static void stacksWriteIntoTheirSlot() {
+        PlayerInventory inventory = player("Alice").getInventory();
+        inventory.setItem(4, stones(10));
+        ItemStack held = inventory.getItem(4);
+        held.setAmount(3);
+        same(3, core.carried(player("Alice").getEntityId(), 4).count());
+        held.setAmount(2);
+        same(2, inventory.getItem(4).getAmount());
+        inventory.setItem(4, new ItemStack(Material.DIAMOND));
+        held.setAmount(64);
+        same(new ItemStack(Material.DIAMOND), inventory.getItem(4));
+        ItemStack last = inventory.getItem(4);
+        last.setAmount(0);
+        same(null, inventory.getItem(4));
+        ItemStack mine = stones(7);
+        inventory.setItem(4, mine);
+        mine.setAmount(1);
+        same(7, inventory.getItem(4).getAmount());
+        inventory.clear();
+    }
+
+    /** The same goes for the cursor, for what creatures wear and for things on the ground. Otherwise items double. */
+    public static void oldStacksChangeNothing() {
+        Player alice = player("Alice");
+        alice.setItemOnCursor(stones(5));
+        ItemStack cursor = alice.getItemOnCursor();
+        cursor.setAmount(4);
+        same(stones(4), alice.getItemOnCursor());
+        alice.setItemOnCursor(null);
+        cursor.setAmount(3);
+        same(true, alice.getItemOnCursor().isEmpty());
+        Zombie zombie = world().spawn(alice.getLocation(), Zombie.class);
+        zombie.getEquipment().setHelmet(stones(1));
+        ItemStack helmet = zombie.getEquipment().getHelmet();
+        zombie.getEquipment().setHelmet(null);
+        helmet.setAmount(2);
+        same(true, zombie.getEquipment().getHelmet().isEmpty());
+        Item item = world().dropItem(alice.getLocation(), stones(5));
+        ItemStack lying = item.getItemStack();
+        lying.setAmount(4);
+        same(stones(4), item.getItemStack());
+        item.setItemStack(new ItemStack(Material.DIAMOND));
+        lying.setAmount(64);
+        same(new ItemStack(Material.DIAMOND), item.getItemStack());
+    }
+
+    public static void playersWearAndHold() {
+        PlayerInventory inventory = player("Alice").getInventory();
+        inventory.setHelmet(new ItemStack(Material.IRON_HELMET));
+        inventory.setItemInOffHand(stones(2));
+        inventory.setHeldItemSlot(3);
+        inventory.setItemInMainHand(stones(1));
+        same(3, inventory.getHeldItemSlot());
+        same(1, inventory.getItem(3).getAmount());
+        same(Material.IRON_HELMET, inventory.getItem(39).getType());
+        same(2, inventory.getItem(40).getAmount());
+        same(Material.IRON_HELMET, inventory.getItem(EquipmentSlot.HEAD).getType());
+        same(4, inventory.getArmorContents().length);
+        same(36, inventory.getStorageContents().length);
+        same(41, inventory.getSize());
+        holds(inventory.getItem(EquipmentSlot.CHEST).isEmpty(), "never null for equipment");
+        same(player("Alice"), inventory.getHolder());
+        inventory.clear();
+    }
+
+    public static void windowsOpenAndClose() {
+        Player alice = player("Alice");
+        InventoryHolder owner = new InventoryHolder() {
+            private final Inventory menu = Bukkit.createInventory(this, 27, net.kyori.adventure.text.Component.text("Menu"));
+
+            @Override
+            public Inventory getInventory() {
+                return menu;
+            }
+        };
+        InventoryView view = alice.openInventory(owner.getInventory());
+        same("Menu", view.getTitle());
+        same(true, alice.getOpenInventory().getTopInventory().getHolder() == owner);
+        same(java.util.List.of(alice), owner.getInventory().getViewers());
+        same(27 + 36, view.countSlots() - 5);
+        same(9, view.convertSlot(27));
+        same(0, view.convertSlot(54));
+        view.setItem(1, stones(3));
+        same(3, owner.getInventory().getItem(1).getAmount());
+        view.setCursor(stones(9));
+        same(9, alice.getItemOnCursor().getAmount());
+        alice.closeInventory();
+        same(InventoryType.CRAFTING, alice.getOpenInventory().getType());
+        same(0, owner.getInventory().getViewers().size());
+        alice.setItemOnCursor(null);
+    }
+
+    public static void blocksOpenTheirWindows() {
+        Player alice = player("Alice");
+        same(null, alice.openWorkbench(null, false));
+        InventoryView bench = alice.openWorkbench(null, true);
+        same(InventoryType.WORKBENCH, bench.getType());
+        same(10, bench.getTopInventory().getSize());
+        world().getBlockAt(0, 90, 0).setType(Material.ANVIL);
+        same(InventoryType.ANVIL, alice.openAnvil(world().getBlockAt(0, 90, 0).getLocation(), false).getType());
+        alice.closeInventory();
+    }
+
+    /** The core forgets the number of an inventory that nobody has used for a while, but not what is in it. */
+    public static void inventoriesOfBlocksOutliveTheirNumbers() {
+        Block chest = world().getBlockAt(0, 95, 0);
+        chest.setType(Material.CHEST);
+        HostInventory inventory = Live.inventories().of(chest, true);
+        inventory.setItem(3, stones(5));
+        int number = inventory.id();
+        core.renumberInventories();
+        same(5, inventory.getItem(3).getAmount());
+        holds(inventory.id() != number, "another number");
+        same(true, Live.inventories().of(chest, true) == inventory);
+        core.renumberInventories();
+        inventory.setItem(4, stones(6));
+        same(6, Live.inventories().of(chest, true).getItem(4).getAmount());
+        core.renumberInventories();
+        chest.setType(Material.AIR);
+        same(null, inventory.getItem(3));
+        inventory.setItem(3, stones(1));
+        holds(inventory.isEmpty(), "gone with its block");
+    }
+
+    public static void pluginsAddRecipes() {
+        NamespacedKey key = new NamespacedKey("rules", "sword");
+        ShapedRecipe recipe = new ShapedRecipe(key, new ItemStack(Material.DIAMOND_SWORD));
+        recipe.shape(" d ", " d ", " s ");
+        recipe.setIngredient('d', Material.DIRT);
+        recipe.setIngredient('s', new RecipeChoice.ExactChoice(new ItemStack(Material.STICK)));
+        holds(Bukkit.addRecipe(recipe), "added");
+        same(recipe, Bukkit.getRecipe(key));
+        holds(Bukkit.getRecipesFor(new ItemStack(Material.DIAMOND_SWORD)).contains(recipe), "found");
+        fails(IllegalStateException.class, () -> Bukkit.addRecipe(recipe));
+        same(Snbt.parse("{type:'minecraft:crafting_shaped',group:'',category:'misc',pattern:['d','d','s'],"
+                + "key:{d:['minecraft:dirt'],s:{items:[{id:'minecraft:stick',count:1}]}},"
+                + "result:{id:'minecraft:diamond_sword',count:1}}"), core.recipes().get(key.toString()));
+        holds(Bukkit.removeRecipe(key) && !Bukkit.removeRecipe(key) && Bukkit.getRecipe(key) == null, "removed");
+        holds(Bukkit.addRecipe(new SmithingTransformRecipe(key, new ItemStack(Material.DIAMOND), RecipeChoice.empty(),
+                RecipeChoice.itemType(ItemType.STONE, ItemType.DIRT), new RecipeChoice.MaterialChoice(Material.STICK))), "smithing");
+        same(Snbt.parse("{type:'minecraft:smithing_transform',base:['minecraft:stone','minecraft:dirt'],"
+                + "addition:['minecraft:stick'],result:{id:'minecraft:diamond',count:1}}"), core.recipes().get(key.toString()));
+        holds(Bukkit.removeRecipe(key), "removed");
+        ShapelessRecipe strange = new ShapelessRecipe(key, new ItemStack(Material.DIAMOND));
+        holds(!Bukkit.addRecipe(strange.addIngredient(new Heavy())) && Bukkit.getRecipe(key) == null, "the core cannot ask");
+        same(Map.of(), core.recipes());
+    }
+
+    /** An ingredient that only the plugin itself can judge. */
+    private record Heavy() implements RecipeChoice {
+        @Override
+        public ItemStack getItemStack() {
+            return new ItemStack(Material.ANVIL);
+        }
+
+        @Override
+        public RecipeChoice clone() {
+            return this;
+        }
+
+        @Override
+        public boolean test(ItemStack item) {
+            return item.getAmount() > 10;
+        }
+    }
+
+    /** The core gets back what a plugin has made and forgotten. */
+    public static void forgottenInventoriesAreGivenBack() throws InterruptedException {
+        int before = core.inventoryCount();
+        for (int i = 0; i < 500; i++) {
+            Bukkit.createInventory(null, 9);
+        }
+        for (int i = 0; i < 50 && core.inventoryCount() > before; i++) {
+            System.gc();
+            Thread.sleep(20);
+            ticks(1);
+        }
+        holds(core.inventoryCount() <= before, core.inventoryCount() + " instead of " + before);
+    }
+}

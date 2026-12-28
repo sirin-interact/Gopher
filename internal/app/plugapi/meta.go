@@ -1,6 +1,7 @@
 package plugapi
 
 import (
+	"cmp"
 	"encoding/binary"
 	"fmt"
 	"math"
@@ -83,7 +84,15 @@ func (o ops) EntityMeta(id int32, name string) (any, error) {
 		return v, nil
 	}
 	// Plugins look at these all the time, and the whole saved form of a player takes long to make.
+	p, isPlayer := e.Logic.(*entities.Player)
 	switch {
+	case isPlayer && told[name] != nil:
+		if s := o.api.game.Sessions.Of(e.ID); s != nil {
+			return told[name](p, s, o.api), nil
+		}
+		return nbt.NewCompound(), nil
+	case undone(name):
+		return nbt.NewCompound(), nil
 	case name == savedTags && len(e.Tags) > 0:
 		list := nbt.NewList(nbt.String)
 		for _, tag := range e.Tags {
@@ -103,6 +112,9 @@ func (o ops) EntityMeta(id int32, name string) (any, error) {
 		return all, nil
 	}
 	if v, ok := all.Get(name); ok {
+		if s, known := o.api.stateOf(v); name == savedState && known {
+			return int32(s), nil
+		}
 		return v, nil
 	}
 	return nbt.NewCompound(), nil
@@ -185,6 +197,15 @@ func (o ops) EntitySetMeta(id int32, name string, v any) error {
 	if err != nil {
 		return err
 	}
+	if do := orders[name]; do != nil {
+		if ok, err := do(o.api, e, v); !ok || err != nil {
+			return cmp.Or(err, fmt.Errorf("%w: %v for the field %q", ErrArgument, v, name))
+		}
+		return nil
+	}
+	if undone(name) || told[name] != nil {
+		return fmt.Errorf("%w: field %q", ErrUnsupported, name)
+	}
 	c, isCompound := v.(*nbt.Compound)
 	clear := v == nil || isCompound && c.Len() == 0
 	s, kind, ok := o.api.synced(e, name)
@@ -259,7 +280,7 @@ func (a *API) setSaved(e *entity.Entity, name string, v any, clear bool) error {
 	default:
 		c.Put(name, v)
 	}
-	if err := a.game.Entities.Rewrite(e, c); err != nil {
+	if err := a.game.Entities.Rewrite(e, a.named(c)); err != nil {
 		return fmt.Errorf("%w: %w", ErrArgument, err)
 	}
 	return nil

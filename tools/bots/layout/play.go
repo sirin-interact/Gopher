@@ -1,9 +1,12 @@
 package layout
 
 import (
+	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -19,9 +22,12 @@ var (
 	numberFormat = choice(none, compound, text)
 	chatType     = seq(holder("chat_type", chatDecoration, chatDecoration), text, opt(text))
 	objective    = method(objectiveBody, none, objectiveBody)
-	teamBody     = seq(text, text, text, below(4), below(4), opt(below(16)), byteBelow(4))
+	teamBody     = since(mc26_2, seq(text, text, text, below(4), below(4), opt(below(16)), byteBelow(4)), olderTeamBody)
 	members      = list(text8)
 	team         = method(seq(teamBody, members), none, teamBody, members, members)
+
+	// The color was the position among all formatting codes, of which 21 stands for none.
+	olderTeamBody = seq(text, byteBelow(4), below(4), below(4), below(22), text, text)
 
 	objectiveBody  = seq(text, below(2), opt(numberFormat))
 	chatDecoration = seq(text8, list(below(3)), compound)
@@ -45,10 +51,27 @@ func packedSignature(r *Reader) {
 	}
 }
 
-func bitSet(r *Reader) {
-	if b := r.Bytes(maxChunkData); len(b) > 0 && b[len(b)-1] == 0 {
+func bitSet(r *Reader) { r.bitSet(maxChunkData) }
+
+// bitSet reads a set of small numbers, eight to a byte. The last byte is never empty.
+func (r *Reader) bitSet(limit int) []byte {
+	if r.version.protocol >= mc26_3 {
+		b := r.Bytes(limit)
+		if len(b) > 0 && b[len(b)-1] == 0 {
+			r.Fail(errRange)
+		}
+		return b
+	}
+	const word = 8
+	b := r.Take(word * r.Len(limit/word))
+	if n := len(b); n > 0 && binary.BigEndian.Uint64(b[n-word:]) == 0 {
 		r.Fail(errRange)
 	}
+	set := make([]byte, 0, len(b))
+	for i := 0; i < len(b); i += word {
+		set = binary.LittleEndian.AppendUint64(set, binary.BigEndian.Uint64(b[i:]))
+	}
+	return bytes.TrimRight(set, "\x00")
 }
 
 var playerChat = seq(natural, uuid, varint, opt(raw(256)), str(256), int64s, int64s, listUpTo(20, packedSignature), opt(text),
@@ -93,7 +116,26 @@ func relatives(r *Reader) {
 	}
 }
 
-var step = seq(vector, varint)
+// olderPreviousMode is a game mode or -1 for none.
+func olderPreviousMode(r *Reader) {
+	if mode := r.I8(); mode < -1 || mode > 3 {
+		r.Fail(errRange)
+	}
+}
+
+func olderAnimation(r *Reader) {
+	const unused, last = 1, 5
+	if kind := r.U8(); kind == unused || kind > last {
+		r.Fail(errRange)
+	}
+}
+
+var debris = list(particle, float, float, varint)
+
+var (
+	step         = seq(vector, varint)
+	startsAtOnce = since(mc26_4, boolean, none)
+)
 
 // path is where an entity is or, in steps, how it gets there.
 func path(r *Reader) {
@@ -108,7 +150,7 @@ func path(r *Reader) {
 		for range n {
 			step(r)
 		}
-		boolean(r)
+		startsAtOnce(r)
 	default:
 		r.Fail(errRange)
 	}
@@ -123,11 +165,40 @@ func delta(r *Reader) {
 		r.Take(6)
 		return
 	}
-	boolean(r)
+	startsAtOnce(r)
 	for i := int32(0); i < steps && r.Err() == nil; i++ {
 		varint(r)
 		r.Take(6)
 	}
+}
+
+// Delta reads a movement behind the entity id, summed up over its steps.
+func (r *Reader) Delta() (x, y, z int64) {
+	steps := int32(0)
+	if r.version.protocol >= mc26_3 {
+		if steps = r.VarInt() >> 1; steps > 0 {
+			startsAtOnce(r)
+		}
+	}
+	for i := int32(0); i == 0 || i < steps; i++ {
+		if steps > 0 {
+			r.VarInt()
+		}
+		x, y, z = x+int64(r.I16()), y+int64(r.I16()), z+int64(r.I16())
+	}
+	return x, y, z
+}
+
+// Path reads where an entity goes, behind its id in entity_position_sync.
+func (r *Reader) Path() (x, y, z float64) {
+	if r.version.protocol < mc26_3 || r.VarInt() == 0 {
+		return r.F64(), r.F64(), r.F64()
+	}
+	for range r.VarInt() {
+		x, y, z = r.F64(), r.F64(), r.F64()
+		r.VarInt()
+	}
+	return x, y, z
 }
 
 func levelEvent(r *Reader) {
@@ -190,15 +261,10 @@ var (
 	offer = seq(cost, someItem, opt(cost), boolean, times(4, int32s), float, int32s)
 )
 
-func someItem(r *Reader) {
-	if r.Stack().Count == 0 {
-		r.Fail(errItem)
-	}
-}
-
 var (
-	advancement = seq(identifier, opt(identifier), opt(display), list(list(text8)), boolean, float, float)
-	display     = seq(text, text, template, below(3), displayFlags)
+	treePosition = times(2, float)
+	advancement  = seq(identifier, opt(identifier), opt(display), list(list(text8)), boolean, since(mc26_3, treePosition, none))
+	display      = seq(text, text, template, below(3), displayFlags, since(mc26_3, none, treePosition))
 )
 
 func displayFlags(r *Reader) {
@@ -248,8 +314,8 @@ func particles() *bySlot {
 		"item":                  template,
 		"vibration":             seq(positionSource, varint),
 		"trail":                 seq(vector, int32s, varint),
-		"current_down":          float,
-		"bubble_column_up":      float,
+		"current_down":          since(mc26_4, float, none),
+		"bubble_column_up":      since(mc26_4, float, none),
 		"shriek":                varint,
 	}}
 }
@@ -268,7 +334,7 @@ func slotDisplays() *bySlot {
 		"only_with_component": seq(slotDisplay, id("data_component_type")),
 		"item":                id("item"),
 		"item_stack":          template,
-		"tag":                 set("item"),
+		"tag":                 since(mc26_3, set("item"), identifier),
 		"dyed":                seq(slotDisplay, slotDisplay),
 		"smithing_trim":       seq(slotDisplay, slotDisplay, trimPattern),
 		"with_remainder":      seq(slotDisplay, slotDisplay),
@@ -411,20 +477,27 @@ func arguments() *bySlot {
 			}
 		}
 	}
-	of := func(registry string) field { return id(registry) }
+	of := func(registry string) field { return since(mc26_4, id(registry), none) }
 	return &bySlot{registry: "command_argument_type", other: none, cases: map[string]field{
+		"brigadier:double":       bounds(double),
+		"brigadier:float":        bounds(float),
+		"brigadier:integer":      bounds(int32s),
+		"brigadier:long":         bounds(int64s),
+		"brigadier:string":       below(3),
 		"double":                 bounds(double),
 		"float":                  bounds(float),
 		"integer":                bounds(int32s),
 		"long":                   bounds(int64s),
-		"time":                   bounds(int32s),
+		"time":                   since(mc26_4, bounds(int32s), int32s),
 		"entity":                 byteBelow(4),
 		"score_holder":           boolean,
-		"vec2":                   boolean,
-		"vec3":                   boolean,
+		"vec2":                   since(mc26_4, boolean, none),
+		"vec3":                   since(mc26_4, boolean, none),
 		"pattern":                seq(text8, opt(text)),
 		"resource":               identifier,
+		"resource_key":           identifier,
 		"resource_or_tag":        identifier,
+		"resource_or_tag_key":    identifier,
 		"resource_selector":      identifier,
 		"context_float_provider": of("context_key_set"),
 		"context_int_provider":   of("context_key_set"),
@@ -438,6 +511,23 @@ func arguments() *bySlot {
 func suggestions() *bySlot {
 	return &bySlot{registry: "command_suggestion_type", other: none, cases: map[string]field{"literal": list(text8)}}
 }
+
+func suggestion(r *Reader) { r.version.suggestions[r.id(suggestionSlot)](r) }
+
+// olderSuggestion is a name that clients have built in.
+func olderSuggestion(r *Reader) {
+	switch string(r.chars(wire.MaxString)) {
+	case "minecraft:ask_server", "minecraft:available_sounds", "minecraft:summonable_entities":
+	case "minecraft:post_effects":
+		if r.version.protocol < mc26_3 {
+			r.Fail(errCommands)
+		}
+	default:
+		r.Fail(errCommands)
+	}
+}
+
+var suggestedBy = since(mc26_4, suggestion, olderSuggestion)
 
 type node struct {
 	kind     uint8
@@ -469,7 +559,7 @@ func commands(r *Reader) {
 		if n.kind == nodeArgument && r.Err() == nil {
 			r.version.arguments[r.id(argumentSlot)](r)
 			if flags&nodeSuggestions != 0 {
-				r.version.suggestions[r.id(suggestionSlot)](r)
+				suggestedBy(r)
 			}
 		}
 		if r.Err() != nil {

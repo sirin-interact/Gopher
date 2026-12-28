@@ -47,20 +47,33 @@ enum KickCause : u8 { plugin, whitelist, banned, ipBanned, kicked, flyingPlayer,
 	resourcePackRejection, restartCommand, unknown }
 enum Toggle : u8 { sneak, sprint, flight }
 
-// Other numbers. Faces: down, up, north, south, west, east, 255 for none. Hands: 0 main, 1 off, 255 none. Dimensions (env): normal, nether, end,
-// custom. Modes: survival, creative, adventure, spectator. Causes and reasons given as str are the names of the constants of the API, such as
-// ENDER_PEARL. Slots of players count as in the API: 0-8 hotbar, 9-35 storage, 36 boots to 39 helmet, 40 off hand, -1 the selected one. Slots of
-// equipment: main hand, off hand, feet, legs, chest, head, body, saddle. An empty list of receivers means everybody near enough.
-// A section is 4096 states as u16, x fastest, then z, then y, or a single u16 when all of it is the same.
+// Other numbers. A block at the y -2147483648 means none. The block of an inventory with two chests is the one with the first slots. A velocity of NaN in
+// entity.launch means the usual one. Titles keep times of -1. Targets of bans are ids of players, names or addresses. Heightmaps: motion blocking, the same
+// without leaves, ocean floor, the same while generating, world surface, the same while generating. Categories of sounds count as in the game. Faces: down, up,
+// north, south, west, east, 255 for none. Hands: 0 main, 1 off, 255 none. Dimensions (env): normal, nether, end, custom. Modes: survival, creative, adventure,
+// spectator. Causes and reasons given as str are the names of the constants of the API, such as ENDER_PEARL. Slots of players count as in the API: 0-8 hotbar,
+// 9-35 storage, 36 boots to 39 helmet, 40 off hand, -1 the selected one. Slots of equipment: main hand, off hand, feet, legs, chest, head, body, saddle. An
+// empty list of receivers means everybody near enough.
+// playerAdded comes after PlayerLogin was allowed and before PlayerJoin. Everything but a player becomes a new entity in another world: entityGone with the
+// reason world then has the entity as it is there, under its new number, in last.
+// A section is 4096 states as u16, x fastest, then z, then y, or a single u16 when all of it is the same. Its light is 4096 or one u8 with the
+// light of the sky in the upper half, its biomes are 4096, 64 or one u16. All three count sections, not blocks.
 // The effects of an entity are a u32 count, then type i32, ticks i32 (-1 for ever), amplifier i32, flags u8 each.
-// The options of a particle are network NBT in the form that commands use, or nothing.
+// The options of a particle are a compound in the form that commands use, with a number for a block state, or nothing.
 // Fields of entity.meta: a synced value under its name in the version pack (DATA_WOOL_ID), a key of the saved form (ExplosionRadius), or all of
-// the saved form under the empty name. What the entity does not have is an empty compound.
+// the saved form under the empty name. What the entity does not have is an empty compound. Values are plain NBT: block states and enums are
+// numbers, entries of registries are names, items are {id, count, components}, vectors and rotations are lists.
+// The generator of world.create is a type of world (normal, flat, void, large_biomes, amplified), then a semicolon and settings if there are any.
+// Some fields of entity.setMeta are orders: effect (the number of an entity event of the game), swing (a slot of equipment), explode, and respawn ({dimension,
+// pos: [I;x,y,z], yaw, pitch, forced}, or nothing). Players can be asked for locale, brand, clientViewDistance and anvilText. What the core does not carry out
+// yet are sleepingIgnored, healthScaled, healthScale, hurtDirection and cooldown:GROUP (ticks). BlockState is the number of a block state.
+// Data for world.spawn and world.make are such fields.
 // Fields of world.get and world.set: difficulty and gameTime (numbers), hardcore, pvp, autoSave, rain, thunder (0 or 1), rainTicks, thunderTicks,
 // clearTicks, viewDistance, simulationDistance, spawn ({pos: [I;x,y,z], yaw, pitch}), data (the PublicBukkitValues), folder (a path), and
 // loadedChunks and forcedChunks (long arrays with z in the upper half).
-// Fields of server.state: onlineMode, proxyOnlineMode, hardcore, whitelist, enforceWhitelist, allowFlight, allowNether, allowEnd (0 or 1), maxPlayers,
-// port, viewDistance, simulationDistance, spawnProtection, idleTimeout, gameMode, tickTimes (nanoseconds, a long array), ip, motd, level (strings).
+// Fields of server.state: onlineMode, proxyOnlineMode, hardcore, whitelist, enforceWhitelist, allowFlight, allowNether, allowEnd (0 or 1),
+// maxPlayers, port, viewDistance, simulationDistance, spawnProtection, idleTimeout, gameMode, tickTimes (nanoseconds, a long array), ip, motd, level (strings).
+// server.set takes whitelist, maxPlayers, idleTimeout and motd, until the server stops.
 // world.get also has generated:x,z (1 for a chunk that is loaded or on the disk), world.set also has refresh (a chunk to send again, as above).
 // tickTimes begin with the newest tick.
 // Windows: 0 is the one a player always has, with menu -1, no title and the crafting grid with its result on top. view.open gives -1 when
@@ -107,15 +120,19 @@ note 15 opChanged(id uuid, on bool);
 
 // ---- T0: 30 or more plugins ---------------------------------------------------------------------------------------
 op 100 server.online() -> list<PlayerInfo> sync T0;
+// The file of a player, with his statistics added under the name stats.
 op 101 server.offline(id uuid) -> opt<nbt> sync T0;
 op 102 server.offlineByName(name str) -> opt<Profile> sync T0;
 op 103 server.dispatch(sender entity, line str) -> bool main T0;
 op 104 server.worlds() -> list<WorldInfo> sync T0;
 op 105 server.state() -> nbt sync T0;
 op 106 server.commands() -> list<CoreCommand> sync T0;
+op 107 server.set(field str, v nbt) main T2;
 op 110 block.get(w world, p pos) -> state sync loads T0;
 op 111 block.view(w world, p pos) -> BlockView sync loads T0;
 op 112 block.section(w world, x i32, y i32, z i32) -> bytes sync loads T0;
+op 113 block.light(w world, x i32, y i32, z i32) -> bytes sync loads T2;
+op 114 block.biomes(w world, x i32, y i32, z i32) -> bytes sync loads T2;
 op 120 entity.info(id entity) -> EntityInfo sync T0;
 op 121 entity.loc(id entity) -> Loc sync T0;
 op 122 player.message(p player, m text, bar bool) free oneway T0;
@@ -222,6 +239,8 @@ op 314 block.drops(w world, p pos, tool item, by entity) -> list<item> main T2;
 op 315 world.effect(w world, p pos, id i32, data i32, to list<player>) free oneway T2;
 op 316 world.chunkData(w world, x i32, z i32) -> nbt sync loads T2;
 op 317 world.setChunkData(w world, x i32, z i32, data nbt) main loads T2;
+op 318 world.tiles(w world, x i32, z i32) -> list<pos> sync loads T2;
+op 319 world.trackedBy(w world, x i32, z i32) -> list<player> sync T2;
 op 320 entity.damage(id entity, amount f64, type i32, by entity) main T2;
 op 321 entity.effectRemove(id entity, type i32) main T2;
 op 322 entity.ride(id entity, rider entity, on bool) -> bool main T2;
@@ -248,6 +267,11 @@ op 342 server.stop() free oneway T2;
 op 343 server.list(name str) -> list<ListEntry> sync T2;
 struct ListEntry { id uuid; target str; why str; since i64; until i64; source str; }
 op 344 player.respawn(p player) main T2;
+// Opens what a click on a workbench, an anvil or a similar block at this place opens, whether or not there is one. Answers the window or -1.
+op 345 view.openBlock(p player, menu i32, at Loc) -> i32 main T2;
+// A recipe has the form of a datapack. An ingredient may also be {items: [stacks]}, for items with exactly these components.
+op 346 recipe.add(key str, recipe nbt) main T2;
+op 347 recipe.remove(key str) main T2;
 
 // ---- events: E0, 20 or more plugins --------------------------------------------------------------------------------
 event 1 PlayerJoin main E0 { p player; mut message opt<text>; }

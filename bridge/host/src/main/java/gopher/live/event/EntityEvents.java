@@ -1,0 +1,391 @@
+package gopher.live.event;
+
+import com.google.common.base.Function;
+import gopher.gen.Blast;
+import gopher.gen.Bolt;
+import gopher.gen.Events;
+import gopher.gen.Pos;
+import gopher.gen.Unhanging;
+import gopher.live.Enums;
+import gopher.live.Live;
+import gopher.live.Registries;
+import gopher.live.entity.Entities;
+import gopher.live.world.Places;
+import gopher.synth.Constructors;
+import gopher.value.block.BlockForms;
+import gopher.value.damage.DamageSources;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodType;
+import java.util.Arrays;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.bukkit.ExplosionResult;
+import org.bukkit.Location;
+import org.bukkit.block.Block;
+import org.bukkit.damage.DamageSource;
+import org.bukkit.damage.DamageType;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Hanging;
+import org.bukkit.entity.Item;
+import org.bukkit.entity.LightningStrike;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
+import org.bukkit.entity.ThrownPotion;
+import org.bukkit.entity.Vehicle;
+import org.bukkit.event.entity.CreatureSpawnEvent;
+import org.bukkit.event.entity.EntityChangeBlockEvent;
+import org.bukkit.event.entity.EntityCombustByBlockEvent;
+import org.bukkit.event.entity.EntityCombustByEntityEvent;
+import org.bukkit.event.entity.EntityCombustEvent;
+import org.bukkit.event.entity.EntityDamageByBlockEvent;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityDamageEvent.DamageCause;
+import org.bukkit.event.entity.EntityDamageEvent.DamageModifier;
+import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.EntityInteractEvent;
+import org.bukkit.event.entity.EntityPickupItemEvent;
+import org.bukkit.event.entity.EntityPortalEvent;
+import org.bukkit.event.entity.EntityRegainHealthEvent;
+import org.bukkit.event.entity.EntityShootBowEvent;
+import org.bukkit.event.entity.EntitySpawnEvent;
+import org.bukkit.event.entity.EntityTargetEvent;
+import org.bukkit.event.entity.EntityTargetLivingEntityEvent;
+import org.bukkit.event.entity.ExplosionPrimeEvent;
+import org.bukkit.event.entity.ItemSpawnEvent;
+import org.bukkit.event.entity.PotionSplashEvent;
+import org.bukkit.event.entity.ProjectileHitEvent;
+import org.bukkit.event.entity.ProjectileLaunchEvent;
+import org.bukkit.event.hanging.HangingBreakByEntityEvent;
+import org.bukkit.event.hanging.HangingBreakEvent;
+import org.bukkit.event.hanging.HangingPlaceEvent;
+import org.bukkit.event.player.PlayerAttemptPickupItemEvent;
+import org.bukkit.event.player.PlayerPickupItemEvent;
+import org.bukkit.event.vehicle.VehicleDamageEvent;
+import org.bukkit.event.vehicle.VehicleEnterEvent;
+import org.bukkit.event.vehicle.VehicleExitEvent;
+import org.bukkit.event.vehicle.VehicleMoveEvent;
+import org.bukkit.event.weather.LightningStrikeEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
+
+/** What happens to entities. */
+final class EntityEvents {
+    private static final DamageModifier[] MODIFIERS = DamageModifier.values();
+    private static final ExplosionResult[] BLASTS =
+            Enums.table(ExplosionResult.class, Blast.values(), ExplosionResult.DESTROY);
+    private static final HangingBreakEvent.RemoveCause[] UNHANGINGS = Enums.table(
+            HangingBreakEvent.RemoveCause.class, Unhanging.values(), HangingBreakEvent.RemoveCause.DEFAULT);
+    private static final LightningStrikeEvent.Cause[] BOLTS =
+            Enums.table(LightningStrikeEvent.Cause.class, Bolt.values(), LightningStrikeEvent.Cause.UNKNOWN);
+    private static final MethodHandle VEHICLE_DAMAGE = Constructors.of(MethodType.methodType(
+            VehicleDamageEvent.class, Vehicle.class, DamageSource.class, Entity.class, double.class));
+    private static final MethodHandle HANGING_BREAK = Constructors.of(MethodType.methodType(HangingBreakByEntityEvent.class,
+            Hanging.class, Entity.class, DamageSource.class, HangingBreakEvent.RemoveCause.class));
+
+    private EntityEvents() {}
+
+    static void register(EventBridge bridge) {
+        bridge.on(Events.EntityDamage.NUMBER, EntityEvents::damaged, EntityDamageEvent.class);
+        bridge.on(Events.EntityExplode.NUMBER, EntityEvents::exploded, EntityExplodeEvent.class);
+        bridge.on(Events.EntityChangeBlock.NUMBER, EntityEvents::changedBlock, EntityChangeBlockEvent.class);
+        bridge.on(Events.EntityPickupItem.NUMBER, EntityEvents::pickedUp, EntityPickupItemEvent.class,
+                PlayerPickupItemEvent.class, PlayerAttemptPickupItemEvent.class);
+        bridge.on(Events.EntityDeath.NUMBER, EntityEvents::died, EntityDeathEvent.class);
+        bridge.on(Events.ProjectileLaunch.NUMBER, EntityEvents::launched, ProjectileLaunchEvent.class,
+                EntitySpawnEvent.class);
+        bridge.on(Events.CreatureSpawn.NUMBER, EntityEvents::spawned, CreatureSpawnEvent.class, EntitySpawnEvent.class);
+        bridge.on(Events.EntityRegainHealth.NUMBER, EntityEvents::healed, EntityRegainHealthEvent.class);
+        bridge.on(Events.ProjectileHit.NUMBER, EntityEvents::hit, ProjectileHitEvent.class);
+        bridge.on(Events.VehicleDamage.NUMBER, EntityEvents::vehicleDamaged, VehicleDamageEvent.class);
+        bridge.on(Events.EntityInteract.NUMBER, EntityEvents::interacted, EntityInteractEvent.class);
+        bridge.on(Events.EntityTarget.NUMBER, EntityEvents::targeted, EntityTargetEvent.class);
+        bridge.on(Events.PotionSplash.NUMBER, EntityEvents::splashed, PotionSplashEvent.class);
+        bridge.on(Events.HangingPlace.NUMBER, EntityEvents::hung, HangingPlaceEvent.class);
+        bridge.on(Events.HangingBreak.NUMBER, EntityEvents::unhung, HangingBreakEvent.class);
+        bridge.on(Events.EntityCombust.NUMBER, EntityEvents::ignited, EntityCombustEvent.class);
+        bridge.on(Events.EntityShootBow.NUMBER, EntityEvents::shot, EntityShootBowEvent.class);
+        bridge.on(Events.ItemSpawn.NUMBER, EntityEvents::itemSpawned, ItemSpawnEvent.class, EntitySpawnEvent.class);
+        bridge.on(Events.VehicleMove.NUMBER, EntityEvents::vehicleMoved, VehicleMoveEvent.class);
+        bridge.on(Events.EntityPortal.NUMBER, EntityEvents::ported, EntityPortalEvent.class);
+        bridge.on(Events.ExplosionPrime.NUMBER, EntityEvents::primed, ExplosionPrimeEvent.class);
+        bridge.on(Events.VehicleEnter.NUMBER, EntityEvents::boarded, VehicleEnterEvent.class, VehicleExitEvent.class);
+        bridge.on(Events.LightningStrike.NUMBER, EntityEvents::struck, LightningStrikeEvent.class);
+    }
+
+    /** Later parts take away from what earlier ones have left, so each is a share of the rest. */
+    private static void damaged(Events.EntityDamage e) {
+        Entity entity = Wire.entity(e.id(), Entity.class);
+        Entity by = Wire.entity(e.by());
+        Entity direct = e.direct() == Entities.NOBODY ? by : Wire.entity(e.direct());
+        Block block = Wire.block(entity, e.block());
+        DamageSource source = DamageSources.of(Registries.DAMAGE.get(e.type()), by, direct,
+                block == null ? null : block.getLocation());
+        DamageCause cause = Enums.named(DamageCause.class, e.cause(), DamageCause.CUSTOM);
+        Map<DamageModifier, Double> parts = new EnumMap<>(DamageModifier.class);
+        Map<DamageModifier, Function<? super Double, Double>> shares =
+                new EnumMap<>(DamageModifier.class);
+        double[] given = e.parts();
+        double left = 0;
+        for (int i = 0; i < MODIFIERS.length; i++) {
+            double part = i < given.length ? given[i] : i == 0 ? e.damage() : 0;
+            if (i == 0 || part != 0) {
+                double share = i == 0 || left == 0 ? 0 : part / left;
+                parts.put(MODIFIERS[i], part);
+                shares.put(MODIFIERS[i], rest -> share * rest);
+                left += part;
+            }
+        }
+        EntityDamageEvent event = direct != null
+                ? new EntityDamageByEntityEvent(direct, entity, cause, source, parts, shares, false)
+                : block != null ? new EntityDamageByBlockEvent(block, block.getState(), entity, cause, source, parts, shares)
+                : new EntityDamageEvent(entity, cause, source, parts, shares);
+        if (!EventBridge.call(e, event)) {
+            return;
+        }
+        entity.setLastDamageCause(event);
+        double[] now = new double[MODIFIERS.length];
+        boolean changed = false;
+        for (int i = 0; i < now.length; i++) {
+            now[i] = event.isApplicable(MODIFIERS[i]) ? event.getDamage(MODIFIERS[i]) : 0;
+            changed |= now[i] != parts.getOrDefault(MODIFIERS[i], 0.0);
+        }
+        if (changed) {
+            e.damage(event.getDamage());
+            e.parts(now);
+        }
+    }
+
+    private static void exploded(Events.EntityExplode e) {
+        EntityExplodeEvent event = new EntityExplodeEvent(Wire.entity(e.id()), Wire.location(e.at()),
+                Wire.blocks(Wire.world(e.at().w()), e.blocks()), e.yield(), BLASTS[e.result()]);
+        EventBridge.call(e, event);
+        List<Pos> left = Wire.places(event.blockList());
+        if (!left.equals(e.blocks())) {
+            e.blocks(left);
+        }
+        if (event.getYield() != e.yield()) {
+            e.yield(event.getYield());
+        }
+    }
+
+    private static void changedBlock(Events.EntityChangeBlock e) {
+        EventBridge.call(e, new EntityChangeBlockEvent(Wire.entity(e.id(), Entity.class),
+                Wire.block(e.w(), e.block()), BlockForms.of(e.to())));
+    }
+
+    /** Old plugins listen to events that only know players. */
+    @SuppressWarnings("deprecation")
+    private static void pickedUp(Events.EntityPickupItem e) {
+        LivingEntity entity = Wire.entity(e.id(), LivingEntity.class);
+        Item item = Wire.entity(e.it(), Item.class);
+        if (entity instanceof Player player) {
+            if (!EventBridge.call(e, new PlayerAttemptPickupItemEvent(player, item, e.left()))
+                    || !EventBridge.call(e, new PlayerPickupItemEvent(player, item, e.left()))) {
+                return;
+            }
+        }
+        EventBridge.call(e, new EntityPickupItemEvent(entity, item, e.left()));
+    }
+
+    private static void died(Events.EntityDeath e) {
+        Entity by = Wire.entity(e.by());
+        List<ItemStack> drops = Wire.items(e.drops());
+        EntityDeathEvent event = new EntityDeathEvent(Wire.entity(e.id(), LivingEntity.class),
+                DamageSources.of(Registries.DAMAGE.get(e.type()), by, by, null), drops, e.xp());
+        EventBridge.call(e, event);
+        e.drops(Wire.wire(event.getDrops()));
+        if (event.getDroppedExp() != e.xp()) {
+            e.xp(event.getDroppedExp());
+        }
+    }
+
+    private static void launched(Events.ProjectileLaunch e) {
+        EventBridge.call(e, new ProjectileLaunchEvent(Wire.entity(e.id(), Entity.class)));
+    }
+
+    private static void spawned(Events.CreatureSpawn e) {
+        Entity entity = Live.entities().of(e.info());
+        EventBridge.call(e, entity instanceof LivingEntity living
+                ? new CreatureSpawnEvent(living, Enums.named(CreatureSpawnEvent.SpawnReason.class, e.reason(),
+                        CreatureSpawnEvent.SpawnReason.DEFAULT))
+                : new EntitySpawnEvent(entity));
+    }
+
+    private static void healed(Events.EntityRegainHealth e) {
+        EntityRegainHealthEvent event = new EntityRegainHealthEvent(Wire.entity(e.id(), Entity.class), e.amount(),
+                Enums.named(EntityRegainHealthEvent.RegainReason.class, e.reason(),
+                        EntityRegainHealthEvent.RegainReason.CUSTOM));
+        EventBridge.call(e, event);
+        if (event.getAmount() != e.amount()) {
+            e.amount(event.getAmount());
+        }
+    }
+
+    private static void hit(Events.ProjectileHit e) {
+        Projectile projectile = Wire.entity(e.id(), Projectile.class);
+        Block block = Wire.block(projectile, e.block());
+        EventBridge.call(e, new ProjectileHitEvent(projectile, Wire.entity(e.hit()), block,
+                block == null ? null : Places.face(e.face())));
+    }
+
+    private static void vehicleDamaged(Events.VehicleDamage e) {
+        Entity by = Wire.entity(e.by());
+        DamageSource source = DamageSources.of(DamageType.GENERIC, by, by, null);
+        VehicleDamageEvent event;
+        try {
+            event = (VehicleDamageEvent) VEHICLE_DAMAGE.invokeExact(Wire.entity(e.id(), Vehicle.class), source, by, e.damage());
+        } catch (Throwable failure) {
+            throw Failures.unchecked(failure);
+        }
+        EventBridge.call(e, event);
+        if (event.getDamage() != e.damage()) {
+            e.damage(event.getDamage());
+        }
+    }
+
+    private static void interacted(Events.EntityInteract e) {
+        EventBridge.call(e, new EntityInteractEvent(Wire.entity(e.id(), Entity.class), Wire.block(e.w(), e.block())));
+    }
+
+    private static void targeted(Events.EntityTarget e) {
+        Entity entity = Wire.entity(e.id(), Entity.class);
+        Entity target = Wire.entity(e.target());
+        EntityTargetEvent.TargetReason reason = Enums.named(
+                EntityTargetEvent.TargetReason.class, e.reason(), EntityTargetEvent.TargetReason.UNKNOWN);
+        EntityTargetEvent event = target == null || target instanceof LivingEntity
+                ? new EntityTargetLivingEntityEvent(entity, (LivingEntity) target, reason)
+                : new EntityTargetEvent(entity, target, reason);
+        EventBridge.call(e, event);
+        int chosen = Entities.idOf(event.getTarget());
+        if (chosen != e.target()) {
+            e.target(chosen);
+        }
+    }
+
+    private static void splashed(Events.PotionSplash e) {
+        ThrownPotion potion = Wire.entity(e.id(), ThrownPotion.class);
+        Map<LivingEntity, Double> affected = new HashMap<>();
+        LivingEntity[] hit = new LivingEntity[e.hit().length];
+        for (int i = 0; i < hit.length; i++) {
+            hit[i] = Wire.entity(e.hit()[i], LivingEntity.class);
+            affected.put(hit[i], e.intensity()[i]);
+        }
+        PotionSplashEvent event = new PotionSplashEvent(potion, null, null, null, affected);
+        EventBridge.call(e, event);
+        double[] intensity = new double[hit.length];
+        for (int i = 0; i < hit.length; i++) {
+            intensity[i] = event.getIntensity(hit[i]);
+        }
+        if (!Arrays.equals(intensity, e.intensity())) {
+            e.intensity(intensity);
+        }
+    }
+
+    private static void hung(Events.HangingPlace e) {
+        Hanging hanging = Wire.entity(e.id(), Hanging.class);
+        Player player = Wire.entity(e.p()) instanceof Player someone ? someone : null;
+        EventBridge.call(e, new HangingPlaceEvent(hanging, player, Wire.block(hanging, e.block()),
+                Places.face(e.face()), EquipmentSlot.HAND, Wire.item(e.it())));
+    }
+
+    private static void unhung(Events.HangingBreak e) {
+        Hanging hanging = Wire.entity(e.id(), Hanging.class);
+        Entity by = Wire.entity(e.by());
+        if (by == null) {
+            EventBridge.call(e, new HangingBreakEvent(hanging, UNHANGINGS[e.cause()]));
+            return;
+        }
+        DamageSource source = DamageSources.of(DamageType.GENERIC, by, by, null);
+        try {
+            EventBridge.call(e, (HangingBreakByEntityEvent) HANGING_BREAK.invokeExact(
+                    hanging, by, source, UNHANGINGS[e.cause()]));
+        } catch (Throwable failure) {
+            throw Failures.unchecked(failure);
+        }
+    }
+
+    private static void ignited(Events.EntityCombust e) {
+        Entity entity = Wire.entity(e.id(), Entity.class);
+        Entity by = Wire.entity(e.by());
+        Block block = Wire.block(entity, e.block());
+        EntityCombustEvent event = by != null ? new EntityCombustByEntityEvent(by, entity, e.seconds())
+                : block != null ? new EntityCombustByBlockEvent(block, entity, e.seconds())
+                : new EntityCombustEvent(entity, e.seconds());
+        EventBridge.call(e, event);
+        float seconds = event.getDuration();
+        if (seconds != e.seconds()) {
+            e.seconds(seconds);
+        }
+    }
+
+    private static void shot(Events.EntityShootBow e) {
+        EntityShootBowEvent event = new EntityShootBowEvent(Wire.entity(e.id(), LivingEntity.class),
+                Wire.item(e.bow()), Wire.itemOrNull(e.arrow()), Wire.entity(e.projectile(), Entity.class),
+                Wire.hand(e.hand()), e.force(), e.consume());
+        EventBridge.call(e, event);
+        if (event.shouldConsumeItem() != e.consume()) {
+            e.consume(event.shouldConsumeItem());
+        }
+    }
+
+    private static void itemSpawned(Events.ItemSpawn e) {
+        EventBridge.call(e, new ItemSpawnEvent(Wire.entity(e.id(), Item.class)));
+    }
+
+    private static void vehicleMoved(Events.VehicleMove e) {
+        EventBridge.call(e, new VehicleMoveEvent(
+                Wire.entity(e.id(), Vehicle.class), Wire.location(e.from()), Wire.location(e.to())));
+    }
+
+    private static void ported(Events.EntityPortal e) {
+        Location to = Wire.location(e.to());
+        EntityPortalEvent event = new EntityPortalEvent(
+                Wire.entity(e.id(), Entity.class), Wire.location(e.from()), to.clone(), e.search());
+        if (!EventBridge.call(e, event)) {
+            return;
+        }
+        if (event.getTo() == null) {
+            e.cancelled(true);
+            return;
+        }
+        if (!event.getTo().equals(to)) {
+            e.to(Places.toWire(event.getTo()));
+        }
+        if (event.getSearchRadius() != e.search()) {
+            e.search(event.getSearchRadius());
+        }
+    }
+
+    private static void primed(Events.ExplosionPrime e) {
+        ExplosionPrimeEvent event = new ExplosionPrimeEvent(Wire.entity(e.id(), Entity.class), e.radius(), e.fire());
+        EventBridge.call(e, event);
+        if (event.getRadius() != e.radius()) {
+            e.radius(event.getRadius());
+        }
+        if (event.getFire() != e.fire()) {
+            e.fire(event.getFire());
+        }
+    }
+
+    private static void boarded(Events.VehicleEnter e) {
+        Vehicle vehicle = Wire.entity(e.id(), Vehicle.class);
+        EventBridge.call(e, e.exit()
+                ? new VehicleExitEvent(vehicle, Wire.entity(e.by(), LivingEntity.class))
+                : new VehicleEnterEvent(vehicle, Wire.entity(e.by(), Entity.class)));
+    }
+
+    /** The core tells only the place. Nobody can find the bolt before it has struck. */
+    private static void struck(Events.LightningStrike e) {
+        Location at = Wire.location(e.at());
+        LightningStrike bolt = null;
+        for (Entity entity : at.getWorld().getNearbyEntities(at, 1, 1, 1)) {
+            bolt = entity instanceof LightningStrike strike ? strike : bolt;
+        }
+        EventBridge.call(e, new LightningStrikeEvent(at.getWorld(), bolt, BOLTS[e.cause()]));
+    }
+}

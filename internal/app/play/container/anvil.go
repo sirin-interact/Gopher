@@ -237,7 +237,7 @@ func (s *Screen) Anvil(st Station) *Window {
 	w.add(inventory.Slot{Output: a, Locked: a.unaffordable})
 	w.addPlayer()
 	w.Route = w.joining(2)
-	w.refresh, w.rename = a.refresh, a.rename
+	w.refresh, w.rename, w.named = a.refresh, a.rename, func() string { return a.name }
 	w.props = func(p *properties) { p.add(int16(min(a.cost, math.MaxInt16))) }
 	return w
 }

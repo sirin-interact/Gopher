@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/crypt"
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -20,9 +22,10 @@ import (
 
 // script is a server that says what a test tells it, without compression.
 type script struct {
-	t    *testing.T
-	conn net.Conn
-	in   *frame.Reader
+	t       *testing.T
+	packets map[string][]string
+	conn    net.Conn
+	in      *frame.Reader
 }
 
 func (s *script) say(state layout.State, name string, body func(*wire.Writer)) {
@@ -32,11 +35,7 @@ func (s *script) say(state layout.State, name string, body func(*wire.Writer)) {
 		s.t.Fatal(err)
 	}
 	var w wire.Writer
-	for i, n := range layout.Names(state) {
-		if n == name {
-			w.VarInt(int32(i))
-		}
-	}
+	w.VarInt(int32(slices.Index(s.packets[state.String()+".clientbound"], name)))
 	if body != nil {
 		body(&w)
 	}
@@ -55,33 +54,30 @@ func (s *script) hear(state layout.State, name string) *wire.Reader {
 		return wire.NewReader(nil)
 	}
 	r := wire.NewReader(b)
-	if id := r.VarInt(); id != layout.ID(state, name) {
+	if id := r.VarInt(); int(id) != slices.Index(s.packets[state.String()+".serverbound"], name) {
 		s.t.Errorf("got packet %d instead of %s", id, name)
 	}
 	return r
 }
 
 // play joins a scripted server and returns how that ended.
-func play(t *testing.T, act func(*script)) error {
+func play(t *testing.T, protocol int32, act func(*script)) error {
 	t.Helper()
-	game, err := testGame()
-	if err != nil {
-		t.Fatal(err)
-	}
+	game := gameOf(t, protocol)
 	here, there := net.Pipe()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		defer there.Close()
 		there.SetDeadline(time.Now().Add(patience))
-		s := &script{t, there, frame.NewReader(there, frame.MaxPacket)}
+		s := &script{t, layout.PacketNames(protocol), there, frame.NewReader(there, frame.MaxPacket)}
 		s.in.Next()
 		s.hear(layout.Login, "hello")
 		act(s)
 	}()
 	ctx, cancel := context.WithTimeout(t.Context(), patience)
 	defer cancel()
-	_, err = game.Join(ctx, here, client.Options{Name: "Steve", Host: "localhost:25565"})
+	_, err := game.Join(ctx, here, client.Options{Name: "Steve", Host: "localhost:25565"})
 	<-done
 	return err
 }
@@ -172,7 +168,48 @@ func TestLoginRules(t *testing.T) {
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if err := play(t, c.act); err == nil || !strings.Contains(err.Error(), c.want) {
+			if err := play(t, mini.Newest, c.act); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("ended with %v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
+// TestOlderLoginRules is about the login before 26.4, in which every step takes effect at once.
+func TestOlderLoginRules(t *testing.T) {
+	threshold := func(w *wire.Writer) { w.VarInt(256) }
+	for _, c := range []struct {
+		name, want string
+		act        func(*script)
+	}{
+		{"threshold twice", "login_compression twice", func(s *script) {
+			s.say(layout.Login, "login_compression", threshold)
+			s.conn.Write([]byte{4, 0, 3, 0x80, 2})
+		}},
+		{"broken key", "not an RSA key", func(s *script) {
+			s.say(layout.Login, "hello", func(w *wire.Writer) {
+				w.String("")
+				w.Bytes(make([]byte, 162))
+				w.Bytes(make([]byte, 4))
+				w.Bool(false)
+			})
+		}},
+		{"account wanted", "the bot has none", func(s *script) {
+			exchange, err := crypt.NewRSA()
+			if err != nil {
+				s.t.Error(err)
+			}
+			s.say(layout.Login, "hello", func(w *wire.Writer) {
+				w.String("")
+				w.Bytes(exchange.PublicKey())
+				w.Bytes(make([]byte, 4))
+				w.Bool(true)
+			})
+		}},
+		{"end of a later version", "trailing data", func(s *script) { s.say(layout.Login, "login_finished", finished(0)) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if err := play(t, 775, c.act); err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Errorf("ended with %v, want %q", err, c.want)
 			}
 		})
@@ -188,7 +225,7 @@ func enterConfiguration(s *script) {
 }
 
 func TestConfigurationAnswers(t *testing.T) {
-	err := play(t, func(s *script) {
+	err := play(t, mini.Newest, func(s *script) {
 		s.say(layout.Login, "custom_query", func(w *wire.Writer) {
 			w.VarInt(7)
 			w.String("velocity:player_info")
@@ -264,7 +301,7 @@ func TestIncompleteRegistries(t *testing.T) {
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			d := mini.Data()
+			d := mini.Data(mini.Newest)
 			c.change(d)
 			_, err := serve(t, mini.Options{Data: d, Threshold: 256})(client.Options{Name: "Steve"})
 			if err == nil || !strings.Contains(err.Error(), c.want) {

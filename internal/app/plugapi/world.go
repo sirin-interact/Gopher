@@ -80,6 +80,21 @@ func (o ops) WorldPlayers(w int32) ([]int32, error) {
 	return list, nil
 }
 
+// WorldTrackedBy returns the players whose clients have a chunk.
+func (o ops) WorldTrackedBy(w, x, z int32) ([]int32, error) {
+	l, err := o.api.level(w)
+	if err != nil {
+		return nil, err
+	}
+	var list []int32
+	for _, p := range o.api.game.Sessions.Players() {
+		if p.Level() == l && p.Viewer().Has(geom.ChunkPos{X: x, Z: z}) {
+			list = append(list, idOf(p.Body()))
+		}
+	}
+	return list, nil
+}
+
 var everywhere = Box{
 	Min: geom.Vec3{X: math.Inf(-1), Y: math.Inf(-1), Z: math.Inf(-1)}, Max: geom.Vec3{X: math.Inf(1), Y: math.Inf(1), Z: math.Inf(1)},
 }

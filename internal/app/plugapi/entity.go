@@ -51,6 +51,7 @@ func (o ops) EntityRemove(id int32) error {
 	}
 	o.api.free(e, 0)
 	l.Ents.Remove(e.ID, entity.Discarded)
+	o.api.goodbye(e)
 	return nil
 }
 
@@ -127,6 +128,9 @@ func (o ops) EntityTeleport(id int32, to Loc, cause string, flags uint32) (bool,
 	moved := a.game.Entities.Teleport(e, target, cause)
 	if moved == nil {
 		return false, nil
+	}
+	if moved != e {
+		a.goodbye(e)
 	}
 	a.carry(moved, l)
 	return true, nil

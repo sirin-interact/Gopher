@@ -20,7 +20,7 @@ func TestRealPacks(t *testing.T) {
 	for _, r := range releases {
 		t.Run(r.name, func(t *testing.T) {
 			pack := filepath.Join(dir, r.name+".gvp")
-			d, err := versionpack.Load(versionpack.Options{Pack: pack, Bundle: pack + "d", Layouts: Layouts(r.protocol)})
+			d, err := versionpack.Load(versionpack.Options{Pack: pack, Bundle: pack + "d", Layouts: Layouts})
 			if err != nil {
 				t.Fatal(err)
 			}

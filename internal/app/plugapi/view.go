@@ -8,6 +8,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -47,6 +49,62 @@ func (o ops) ViewOpen(id, i int32, title text.Text) (int32, error) {
 	}
 	a.shelves.byContent[content{w, topSlots(w)}] = x
 	x.shown++
+	if !screen.Open(w, title) || screen.Window() != w {
+		a.forgetWindow(w)
+		return noView, nil
+	}
+	return w.ID(), nil
+}
+
+// tables are the blocks whose windows a plugin can open anywhere, by their menu, and the names of these windows.
+var tables = map[key.Key]struct {
+	title string
+	open  func(s *container.Screen, shelves func() int32) *container.Window
+}{
+	"minecraft:crafting": {"crafting", func(s *container.Screen, _ func() int32) *container.Window {
+		return s.CraftingTable(container.Station{})
+	}},
+	"minecraft:anvil": {"repair", func(s *container.Screen, _ func() int32) *container.Window { return s.Anvil(container.Station{}) }},
+	"minecraft:enchantment": {"enchant", func(s *container.Screen, shelves func() int32) *container.Window {
+		return s.EnchantingTable(container.Station{}, shelves)
+	}},
+	"minecraft:grindstone": {"grindstone_title", func(s *container.Screen, _ func() int32) *container.Window { return s.Grindstone(container.Station{}) }},
+	"minecraft:loom":       {"loom", func(s *container.Screen, _ func() int32) *container.Window { return s.Loom(container.Station{}) }},
+	"minecraft:smithing": {"upgrade", func(s *container.Screen, _ func() int32) *container.Window {
+		return s.SmithingTable(container.Station{})
+	}},
+	"minecraft:stonecutter": {"stonecutter", func(s *container.Screen, _ func() int32) *container.Window { return s.Stonecutter(container.Station{}) }},
+}
+
+// ViewOpenBlock opens the window of a block that need not be there, and that stays open wherever the player goes. It returns
+// -1 when another plugin refused.
+func (o ops) ViewOpenBlock(id, menu int32, where Loc) (int32, error) {
+	a := o.api
+	p, _, err := a.player(id)
+	if err != nil {
+		return noView, err
+	}
+	name := a.data.Reg[menuRegistry].Key(registry.ID(menu))
+	table, ok := tables[name]
+	if !ok {
+		return noView, fmt.Errorf("%w: no window of a block for the menu %q", ErrUnsupported, name)
+	}
+	if p.Dead() {
+		return noView, fmt.Errorf("%w: %s is dead", ErrState, p.Name)
+	}
+	l, pos, _, err := a.place(where)
+	if err != nil {
+		return noView, err
+	}
+	shelves := func() int32 {
+		if a.game.Blocks == nil {
+			return 0
+		}
+		return a.game.Blocks.EnchantingPower(l, blockAt(pos))
+	}
+	screen := a.game.Screen(p)
+	w := table.open(screen, shelves)
+	title := text.Text{Value: nbt.NewCompound().Put("translate", "container."+table.title)}
 	if !screen.Open(w, title) || screen.Window() != w {
 		a.forgetWindow(w)
 		return noView, nil

@@ -1,16 +1,64 @@
 package layout
 
-// packet is one line of a protocol. Its position is its id.
+import "slices"
+
+// packet is one line of a protocol. Its position among those of a version is its id.
 type packet struct {
 	name   string
 	fields field
 }
 
+// span is the first protocol with a packet and the first one without it, 0 for none.
+type span struct{ from, to int32 }
+
+// spans has the packets that some versions lack.
+var spans = map[string]span{
+	"login.clientbound hello":             {0, mc26_4},
+	"login.clientbound key":               {mc26_4, 0},
+	"login.clientbound login_compression": {0, mc26_4},
+	"login.clientbound setup_compression": {mc26_4, 0},
+	"login.clientbound apply_options":     {mc26_4, 0},
+	"login.serverbound options_applied":   {mc26_4, 0},
+
+	"configuration.clientbound post_effects": {mc26_3, 0},
+	"configuration.clientbound commands":     {mc26_4, 0},
+
+	"play.clientbound add_entity_motion":      {mc26_4, 0},
+	"play.clientbound add_transient_block":    {mc26_3, 0},
+	"play.clientbound game_rule_values":       {mc26_1, 0},
+	"play.clientbound low_disk_space_warning": {mc26_1, 0},
+	"play.clientbound post_effects":           {mc26_3, 0},
+	"play.clientbound swing_animation":        {mc26_3, 0},
+
+	"play.serverbound attack":           {mc26_1, 0},
+	"play.serverbound punch":            {mc26_3, 0},
+	"play.serverbound set_game_rule":    {mc26_1, 0},
+	"play.serverbound spectate_entity":  {mc26_1, mc26_2},
+	"play.serverbound spectator_action": {mc26_2, 0},
+	"play.serverbound swing":            {0, mc26_3},
+}
+
+func (s span) lacks(protocol int32) bool { return protocol < s.from || s.to != 0 && protocol >= s.to }
+
+func clientboundOf(s State, protocol int32) []packet {
+	return slices.DeleteFunc(slices.Clone(clientbound[s]), func(p packet) bool {
+		return spans[s.String()+".clientbound "+p.name].lacks(protocol)
+	})
+}
+
+func serverboundOf(s State, protocol int32) []string {
+	return slices.DeleteFunc(slices.Clone(serverbound[s]), func(name string) bool {
+		return spans[s.String()+".serverbound "+name].lacks(protocol)
+	})
+}
+
 func login() []packet {
 	return []packet{
 		{"login_disconnect", str(1 << 18)},
+		{"hello", seq(str(20), bytesUpTo(384), bytesUpTo(128), boolean)},
 		{"key", seq(int64s, str(20), bytesUpTo(384), boolean)},
-		{"login_finished", seq(uuid, str(16), listUpTo(16, property), uuid, byteBelow(4))},
+		{"login_finished", seq(uuid, str(16), listUpTo(16, property), since(mc26_2, uuid, none), since(mc26_4, byteBelow(4), none))},
+		{"login_compression", natural},
 		{"setup_compression", natural},
 		{"custom_query", seq(varint, identifier, rest)},
 		{"cookie_request", identifier},
@@ -22,7 +70,7 @@ var (
 	cookie      = seq(identifier, bytesUpTo(5120))
 	payload     = seq(identifier, rest)
 	packPush    = seq(uuid, text8, str(40), boolean, opt(text))
-	transfer    = seq(text8, varint, list(text8, text8))
+	transfer    = seq(text8, varint, since(mc26_4, list(text8, text8), none))
 	reports     = listUpTo(32, str(128), str(4096))
 	links       = list(either(below(10), text), text8)
 	packs       = list(text8, text8, text8)
@@ -69,16 +117,21 @@ var (
 	blockTag   = seq(pos, id("block_entity_type"), compoundOrNone)
 	gameMode   = below(4)
 	borderSize = double
-)
 
-var spawn = seq(id("dimension_type"), identifier, gameMode, below(5), boolean, opt(identifier, pos), varint, varint)
+	// Before 26.4 the seed and a flag for debug worlds came along.
+	seed       = since(mc26_4, none, int64s)
+	debugWorld = since(mc26_4, none, boolean)
+
+	spawnModes = since(mc26_3, seq(gameMode, below(5)), seq(byteBelow(4), olderPreviousMode))
+	spawn      = seq(id("dimension_type"), identifier, seed, spawnModes, debugWorld, boolean, opt(identifier, pos), varint, varint)
+)
 
 func play() []packet {
 	return []packet{
 		{"bundle_delimiter", none},
 		{"add_entity", seq(entityID, uuid, id("entity_type"), vector, velocity, times(3, angle), varint)},
 		{"add_entity_motion", seq(entityID, velocity)},
-		{"animate", seq(entityID, byteBelow(3))},
+		{"animate", seq(entityID, since(mc26_3, byteBelow(3), olderAnimation))},
 		{"award_stats", list(stat, varint)},
 		{"block_changed_ack", natural},
 		{"block_destruction", seq(entityID, pos, byte8)},
@@ -111,8 +164,9 @@ func play() []packet {
 		{"disconnect", text},
 		{"disguised_chat", seq(text, chatType)},
 		{"entity_event", seq(eventID, entityEvent)},
-		{"entity_position_sync", seq(entityID, path, times(3, float), boolean)},
-		{"explode", seq(vector, float, int32s, opt(particle), opt(sound), list(particle, float, float, varint))},
+		{"entity_position_sync", seq(entityID, since(mc26_3, path, times(2, vector)), since(mc26_4, times(3, float), rotation), boolean)},
+		{"explode", since(mc26_4, seq(vector, float, int32s, opt(particle), opt(sound), debris),
+			seq(vector, float, int32s, opt(vector), particle, sound, debris, since(mc26_3, boolean, none)))},
 		{"add_transient_block", seq(pos, state)},
 		{"forget_level_chunk", chunkPos},
 		{"game_event", seq(byteBelow(14), float)},
@@ -124,16 +178,17 @@ func play() []packet {
 		{"keep_alive", int64s},
 		{"level_chunk_with_light", seq(int32s, int32s, rest)},
 		{"level_event", seq(levelEvent, pos, int32s, boolean)},
-		{"level_particles", seq(particle, boolean, boolean, vector, times(6, float), varint, below(3))},
+		{"level_particles", since(mc26_3, seq(particle, boolean, boolean, vector, times(6, float), varint, below(3)),
+			seq(boolean, boolean, vector, times(4, float), int32s, particle))},
 		{"light_update", seq(varint, varint, light)},
-		{"login", seq(eventID, boolean, identifiers, varint, varint, varint, times(3, boolean), spawn, boolean, boolean)},
+		{"login", seq(eventID, boolean, identifiers, varint, varint, varint, times(3, boolean), spawn, since(mc26_2, boolean, none), boolean)},
 		{"low_disk_space_warning", none},
 		{"map_item_data", seq(varint, byte8, boolean, opt(list(id("map_decoration_type"), times(3, byte8), opt(text))), mapPatch)},
 		{"merchant_offers", seq(container, list(offer), varint, varint, boolean, boolean)},
-		{"move_entity_pos", seq(entityID, delta)},
-		{"move_entity_pos_rot", seq(entityID, delta, angles)},
+		{"move_entity_pos", seq(entityID, since(mc26_3, delta, seq(raw(6), boolean)))},
+		{"move_entity_pos_rot", seq(entityID, since(mc26_3, seq(delta, angles), seq(raw(6), angles, boolean)))},
 		{"move_minecart_along_track", seq(entityID, list(vector, vector, angles, float))},
-		{"move_entity_rot", seq(entityID, boolean, angles)},
+		{"move_entity_rot", seq(entityID, since(mc26_3, seq(boolean, angles), seq(angles, boolean)))},
 		{"move_vehicle", seq(vector, rotation)},
 		{"open_book", below(2)},
 		{"open_screen", seq(container, id("menu"), text)},
@@ -191,7 +246,7 @@ func play() []packet {
 		{"set_score", seq(text8, text8, varint, opt(text), opt(numberFormat))},
 		{"set_simulation_distance", natural},
 		{"set_subtitle_text", text},
-		{"set_time", seq(int64s, list(id("world_clock"), varlong, float, float))},
+		{"set_time", seq(int64s, since(mc26_1, list(id("world_clock"), varlong, float, float), seq(int64s, boolean)))},
 		{"set_title_text", text},
 		{"set_titles_animation", times(3, int32s)},
 		{"sound_entity", seq(sound, soundSource, entityID, float, float, int64s)},
@@ -237,6 +292,6 @@ var serverbound = [states][]string{
 		"player_abilities", "player_action", "player_command", "player_input", "player_loaded", "pong", "punch", "recipe_book_change_settings",
 		"recipe_book_seen_recipe", "rename_item", "resource_pack", "seen_advancements", "select_trade", "set_beacon", "set_carried_item",
 		"set_command_block", "set_command_minecart", "set_creative_mode_slot", "set_game_rule", "set_jigsaw_block", "set_structure_block",
-		"set_test_block", "sign_update", "spectator_action", "teleport_to_entity", "test_instance_block_action", "use_item_on", "use_item",
+		"set_test_block", "sign_update", "spectate_entity", "spectator_action", "swing", "teleport_to_entity", "test_instance_block_action", "use_item_on", "use_item",
 		"custom_click_action"},
 }

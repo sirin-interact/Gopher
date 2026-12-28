@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/session"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -105,26 +106,28 @@ func TestUnloadedEntity(t *testing.T) {
 	})
 }
 
-// TestGoodbyeComesFirst removes an entity and asks for it in the same tick: the plugins must have its last state by then.
+// TestGoodbyeComesFirst asks for an entity in the tick in which the game or a plugin has removed it: the plugins must have its
+// last state by then.
 func TestGoodbyeComesFirst(t *testing.T) {
 	r := newRig(t)
 	r.do(func() {
 		core := r.api.Core()
-		cow := r.spawnCow(r.here(3, 1, 3))
-		if err := core.EntityRemove(cow); err != nil {
-			t.Error(err)
-		}
+		first, second := r.spawnCow(r.here(3, 1, 3)), r.spawnCow(r.here(4, 1, 3))
+		r.levels[0].Ents.Remove(entity.ID(first), entity.Killed)
 		if len(r.host.gone) != 0 {
 			t.Error("the goodbye came early")
 		}
-		_, err := core.EntityLoc(cow)
+		_, err := core.EntityLoc(first)
 		if !errors.Is(err, ErrGone) || len(r.host.gone) != 1 || r.host.gone[0].last.At.X != 3 {
+			t.Errorf("%v, the plugins heard %+v", err, r.host.gone)
+		}
+		if err := core.EntityRemove(second); err != nil || len(r.host.gone) != 2 || r.host.gone[1].last.At.X != 4 {
 			t.Errorf("%v, the plugins heard %+v", err, r.host.gone)
 		}
 	})
 	r.ticks(2)
 	r.do(func() {
-		if n := len(r.host.gone); n != 1 {
+		if n := len(r.host.gone); n != 2 {
 			t.Errorf("%d goodbyes", n)
 		}
 	})

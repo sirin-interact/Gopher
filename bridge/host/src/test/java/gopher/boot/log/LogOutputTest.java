@@ -28,7 +28,7 @@ class LogOutputTest {
 
             @Override
             public String getMessage() {
-                throw new IllegalStateException();
+                throw new NoClassDefFoundError();
             }
         };
         new LogOutput(bytes, false).write(LogOutput.Level.ERROR, "Plugin", "It broke", failure);

@@ -41,7 +41,7 @@ func (b *Bot) login(ctx context.Context) error {
 		return fmt.Errorf("the name has %d characters, allowed are 1 to %d", n, maxName)
 	}
 	b.write("handshake", intentionPacket, func(w *wire.Writer) {
-		w.VarInt(layout.Protocol)
+		w.VarInt(b.game.data.Version.Protocol)
 		w.String(host)
 		w.U16(uint16(port))
 		w.VarInt(wantLogin)
@@ -63,7 +63,7 @@ func (b *Bot) login(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if err := l.handle(ctx, layout.Name(layout.Login, id)); err != nil {
+		if err := l.handle(ctx, b.game.version.Name(layout.Login, id)); err != nil {
 			return err
 		}
 	}
@@ -89,6 +89,13 @@ func (l *loginState) handle(ctx context.Context, packet string) error {
 		})
 	case "cookie_request":
 		l.answerCookie(r.Identifier())
+	case "hello":
+		return l.shareSecret(ctx, r)
+	case "login_compression":
+		if l.Bot.threshold >= 0 {
+			return unexpected(packet, "twice")
+		}
+		l.compress(int(r.VarInt()))
 	case "key":
 		return l.exchangeKeys(ctx, r)
 	case "setup_compression":
@@ -107,7 +114,6 @@ func (l *loginState) handle(ctx context.Context, packet string) error {
 				r.String(1024)
 			}
 		}
-		r.UUID()
 		if l.keys != nil {
 			return unexpected(packet, "before the agreed encryption was switched on")
 		}
@@ -118,7 +124,7 @@ func (l *loginState) handle(ctx context.Context, packet string) error {
 			return fmt.Errorf("logged in as %q instead of %q", name, l.options.Name)
 		}
 		l.uuid = id
-		if err := l.apply(r.U8(), "login_acknowledged"); err != nil {
+		if err := l.apply(l.lastOptions(r), "login_acknowledged"); err != nil {
 			return err
 		}
 		if l.threshold >= 0 && l.Bot.threshold < 0 {
@@ -130,23 +136,75 @@ func (l *loginState) handle(ctx context.Context, packet string) error {
 	return nil
 }
 
+// lastOptions reads the end of login_finished, which versions before 26.4 do not have.
+func (l *loginState) lastOptions(r *layout.Reader) uint8 {
+	rest := r.Rest()
+	if len(rest) <= len(l.uuid) {
+		return 0
+	}
+	return rest[len(l.uuid)]
+}
+
+// shareSecret is the exchange before 26.4, after which both sides encrypt at once.
+func (l *loginState) shareSecret(ctx context.Context, r *layout.Reader) error {
+	if l.encrypt != nil {
+		return unexpected("hello", "twice")
+	}
+	serverID, public, challenge, authenticate := r.String(20), r.Bytes(384), r.Bytes(128), r.Bool()
+	keys, secret, proof, err := newSecret(serverID, public, challenge)
+	if err != nil {
+		return err
+	}
+	if authenticate {
+		if err := l.authenticate(ctx, keys); err != nil {
+			return err
+		}
+	}
+	l.send("key", func(w *wire.Writer) {
+		w.Bytes(secret)
+		w.Bytes(proof)
+	})
+	if err := l.flush(); err != nil {
+		return fmt.Errorf("write: %w", err)
+	}
+	l.encrypted(keys)
+	return nil
+}
+
+func (l *loginState) authenticate(ctx context.Context, k *keys) error {
+	if l.options.Account == nil {
+		return errors.New("the server wants an account, the bot has none")
+	}
+	if err := l.options.Account.Join(ctx, k.serverID); err != nil {
+		return fmt.Errorf("session service: %w", err)
+	}
+	l.online = true
+	return nil
+}
+
+func (l *loginState) encrypted(k *keys) {
+	l.encrypt = k.encrypt
+	l.in.SetDecrypter(k.decrypt)
+}
+
+func (l *loginState) compress(threshold int) {
+	l.Bot.threshold = threshold
+	l.in.SetCompression(threshold)
+}
+
 func (l *loginState) exchangeKeys(ctx context.Context, r *layout.Reader) error {
 	if l.keys != nil || l.encrypt != nil {
 		return unexpected("key", "twice")
 	}
-	offer := keyOffer{salt: r.I64(), serverID: r.String(20), key: r.Bytes(384), authenticate: r.Bool()}
+	offer := keyOffer{protocol: l.game.data.Version.Protocol, salt: r.I64(), serverID: r.String(20), key: r.Bytes(384), authenticate: r.Bool()}
 	keys, answer, err := offer.accept(l.options.Name)
 	if err != nil {
 		return err
 	}
 	if offer.authenticate {
-		if l.options.Account == nil {
-			return errors.New("the server wants an account, the bot has none")
+		if err := l.authenticate(ctx, keys); err != nil {
+			return err
 		}
-		if err := l.options.Account.Join(ctx, keys.serverID); err != nil {
-			return fmt.Errorf("session service: %w", err)
-		}
-		l.online = true
 	}
 	l.keys = keys
 	l.send("key", func(w *wire.Writer) {
@@ -170,13 +228,11 @@ func (l *loginState) apply(options uint8, answer string) error {
 		return fmt.Errorf("write: %w", err)
 	}
 	if encrypt {
-		l.encrypt = l.keys.encrypt
-		l.in.SetDecrypter(l.keys.decrypt)
+		l.encrypted(l.keys)
 		l.keys = nil
 	}
 	if compress {
-		l.Bot.threshold = l.threshold
-		l.in.SetCompression(l.threshold)
+		l.compress(l.threshold)
 	}
 	return nil
 }
@@ -187,10 +243,12 @@ func (b *Bot) introduce() {
 		w.String("minecraft:brand")
 		w.String("vanilla")
 	})
-	b.send("custom_payload", func(w *wire.Writer) {
-		w.String("minecraft:mod_list")
-		w.VarInt(0)
-	})
+	if b.game.habits.listsMods {
+		b.send("custom_payload", func(w *wire.Writer) {
+			w.String("minecraft:mod_list")
+			w.VarInt(0)
+		})
+	}
 	b.send("client_information", func(w *wire.Writer) {
 		const (
 			fullChat     = 0
