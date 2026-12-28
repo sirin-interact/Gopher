@@ -1,5 +1,6 @@
 package gopher.boot;
 
+import com.destroystokyo.paper.util.VersionFetcher;
 import gopher.plugin.PluginHost;
 import gopher.relink.LegacyMaterials;
 import io.papermc.paper.registry.RegistryAccess;
@@ -41,6 +42,11 @@ public abstract class HostUnsafe implements UnsafeValues {
     @Override
     public <T extends Keyed> T get(RegistryKey<T> registry, NamespacedKey key) {
         return RegistryAccess.registryAccess().getRegistry(registry).get(key);
+    }
+
+    /** Up to 26.1.2 it is here. */
+    public VersionFetcher getVersionFetcher() {
+        return new Releases();
     }
 
     @Override

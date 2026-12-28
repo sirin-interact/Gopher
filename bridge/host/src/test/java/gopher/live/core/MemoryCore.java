@@ -1433,9 +1433,7 @@ public final class MemoryCore implements Link {
             }
             case 335 -> out.opt(entity(in.i32()).home, MemoryCore::writeLoc);
             case 336 -> {
-                entity(in.i32());
-                in.str();
-                in.str();
+                tell("count of " + entity(in.i32()).login + " " + in.str() + " " + in.str());
                 out.i32(7);
             }
             case 337 -> {

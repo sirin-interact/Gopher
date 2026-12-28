@@ -2,6 +2,7 @@ package gopher.live.player;
 
 import gopher.live.Live;
 import gopher.value.nbt.Compound;
+import java.util.Locale;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Statistic;
 
@@ -29,7 +30,37 @@ final class Statistics {
         if (statistic.getType() != Statistic.Type.UNTYPED) {
             throw new IllegalArgumentException(statistic + " needs a material or an entity type");
         }
-        return statistic.getKey().toString();
+        return NamespacedKey.minecraft(renamed(statistic)).toString();
+    }
+
+    /** The API kept the names of older versions. */
+    private static String renamed(Statistic statistic) {
+        return switch (statistic) {
+            case ARMOR_CLEANED -> "clean_armor";
+            case BANNER_CLEANED -> "clean_banner";
+            case BEACON_INTERACTION -> "interact_with_beacon";
+            case BREWINGSTAND_INTERACTION -> "interact_with_brewingstand";
+            case CAKE_SLICES_EATEN -> "eat_cake_slice";
+            case CAULDRON_FILLED -> "fill_cauldron";
+            case CAULDRON_USED -> "use_cauldron";
+            case CHEST_OPENED -> "open_chest";
+            case CRAFTING_TABLE_INTERACTION -> "interact_with_crafting_table";
+            case DISPENSER_INSPECTED -> "inspect_dispenser";
+            case DROP_COUNT -> "drop";
+            case DROPPER_INSPECTED -> "inspect_dropper";
+            case ENDERCHEST_OPENED -> "open_enderchest";
+            case FLOWER_POTTED -> "pot_flower";
+            case FURNACE_INTERACTION -> "interact_with_furnace";
+            case HOPPER_INSPECTED -> "inspect_hopper";
+            case ITEM_ENCHANTED -> "enchant_item";
+            case NOTEBLOCK_PLAYED -> "play_noteblock";
+            case NOTEBLOCK_TUNED -> "tune_noteblock";
+            case PLAY_ONE_MINUTE -> "play_time";
+            case RECORD_PLAYED -> "play_record";
+            case SHULKER_BOX_OPENED -> "open_shulker_box";
+            case TRAPPED_CHEST_TRIGGERED -> "trigger_trapped_chest";
+            default -> statistic.name().toLowerCase(Locale.ROOT);
+        };
     }
 
     static int get(HostPlayer player, Statistic statistic, String key) {

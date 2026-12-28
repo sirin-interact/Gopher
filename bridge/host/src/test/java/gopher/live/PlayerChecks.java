@@ -17,6 +17,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.locks.LockSupport;
 import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -117,7 +118,24 @@ final class PlayerChecks {
         alice.playerListName(Component.text("top"));
         same(7, alice.getStatistic(Statistic.JUMP));
         fails(IllegalArgumentException.class, () -> alice.getStatistic(Statistic.MINE_BLOCK));
+        int since = core.sent().size();
         same(7, alice.getStatistic(Statistic.MINE_BLOCK, Material.STONE));
+        same(7, alice.getStatistic(Statistic.PLAY_ONE_MINUTE));
+        holds(heard(since, "count of Alice minecraft:mined minecraft:stone")
+                && heard(since, "count of Alice minecraft:custom minecraft:play_time"), "names of the game");
+    }
+
+    public static void theVersionIsKnown() {
+        int since = core.sent().size();
+        Player alice = player("Alice");
+        alice.setOp(true);
+        holds(alice.performCommand("bukkit:version"), "a command");
+        for (int i = 0; i < 100 && !heard(since, "github.com"); i++) {
+            ticks(1);
+            LockSupport.parkNanos(10_000_000);
+        }
+        holds(heard(since, "Gopher") && heard(since, "github.com"), "the version");
+        alice.setOp(false);
     }
 
     public static void playersWaitBetweenUses() {
