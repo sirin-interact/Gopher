@@ -28,6 +28,7 @@ type Line struct {
 	JVM       []string // options for the JVM that runs the plugins
 	KeepHeap  bool
 	NoPlugins bool
+	NoBackup  bool // of a world that Gopher has not had before
 
 	NoConsole bool
 	NoEditor  bool

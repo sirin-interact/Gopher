@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -41,5 +42,43 @@ func TestStatistics(t *testing.T) {
 		if copies, _ := filepath.Glob(filepath.Join(filepath.Dir(file), "*_corrupted_*")); len(copies) != 1 {
 			t.Errorf("version %d: %d copies of the damaged file", version, len(copies))
 		}
+	}
+}
+
+// TestStatisticsOfOlderVersions: players come back after years, and the first save replaces their file.
+func TestStatisticsOfOlderVersions(t *testing.T) {
+	const flat = `{"stat.jump":7,"achievement.openInventory":1}`
+	for _, c := range []struct {
+		name, saved string
+		broken      error
+		want        string // nothing when they start again
+		copies      int
+	}{
+		{"1.12", flat, nil, `{"minecraft:custom":{"minecraft:jump":7}}`, 0},
+		{"1.12 that cannot be upgraded", flat, errors.New("wanted by the test"), "", 1},
+		{"1.20 that cannot be upgraded", `{"stats":{"minecraft:mined":{"minecraft:grass":3}},"DataVersion":3700}`, errors.New("wanted by the test"), `{"minecraft:mined":{"minecraft:grass":3}}`, 1},
+		{"damaged", `{"stats":`, nil, "", 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l, _ := openLevel(t, Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, 5141), New: &NewWorld{}, Upgrader: playerUpgrader{c.broken}})
+			p, id := l.Players(nil), [16]byte{1}
+			must(t, p.Save(background, id, snbt(t, `{Pos:[1.0d,2.0d,3.0d]}`)))
+			must(t, errors.Join(os.MkdirAll(p.stats, 0o755), os.WriteFile(p.statsFile(id), []byte(c.saved), 0o644)))
+			data, err := p.Load(background, id)
+			must(t, err)
+			stats, ok := data.Compound(savedStats)
+			if ok != (c.want != "") || ok && !nbt.Equal(stats, snbt(t, c.want)) {
+				t.Errorf("the player has %s", nbt.Format(data))
+			}
+			copies, _ := filepath.Glob(filepath.Join(p.stats, "*_corrupted_*"))
+			if len(copies) != c.copies {
+				t.Fatalf("there are %d copies", len(copies))
+			}
+			for _, name := range copies {
+				if content, err := os.ReadFile(name); err != nil || string(content) != c.saved {
+					t.Errorf("the copy has %s, %v", content, err)
+				}
+			}
+		})
 	}
 }

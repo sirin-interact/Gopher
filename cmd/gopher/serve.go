@@ -109,10 +109,13 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 		Prepare: []func(context.Context) error{func(ctx context.Context) (err error) {
 			s.pack, err = s.files.Pack(ctx, t.version)
 			close(packed)
-			if err == nil {
-				s.data, err = loadData(s.pack, s.log)
+			if err != nil {
+				return err
 			}
-			return err
+			if s.data, err = loadData(s.pack, s.log); err != nil {
+				return err
+			}
+			return s.takeOver(ctx)
 		}},
 		Assemble: s.assemble,
 	}

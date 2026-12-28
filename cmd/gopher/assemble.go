@@ -8,7 +8,6 @@ import (
 	"image/png"
 	"math"
 	"os"
-	"path/filepath"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -47,7 +46,6 @@ const (
 // assemble builds everything that needs the version data. It runs on the tick goroutine.
 func (s *site) assemble(context.Context, *server.Server) (*server.Game, error) {
 	s.log.Infof("Loaded the data of Minecraft %s with %d blocks and %d items", s.data.Version.Name, len(s.data.Blocks), len(s.data.Items))
-	s.helper = s.newHelper()
 	files, err := s.openFiles()
 	if err != nil {
 		return nil, err
@@ -113,7 +111,7 @@ type archive struct {
 
 func (s *site) openFiles() (*archive, error) {
 	c := s.settings
-	dir := filepath.Join(c.WorldContainer, c.LevelName)
+	dir := levelDir(c)
 	f := &archive{level: store.NewLevel(store.Options{Dir: dir, Data: s.data, New: s.newWorld(dir), Upgrader: s.helper, Log: s.log})}
 	compression, err := anvil.ParseCompression(c.RegionCompression)
 	if err != nil {

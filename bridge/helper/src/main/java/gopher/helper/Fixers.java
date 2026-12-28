@@ -5,6 +5,7 @@ import static gopher.helper.Reflect.callStatic;
 import static gopher.helper.Reflect.construct;
 import static gopher.helper.Reflect.game;
 import static gopher.helper.Reflect.getStatic;
+import static gopher.helper.Reflect.type;
 
 import java.util.Set;
 
@@ -46,6 +47,14 @@ final class Fixers {
         Object upgraded = call(getStatic(game("util.datafix.DataFixTypes"), type), "updateToCurrentVersion", fixer, tag, from);
         call(upgraded, "putInt", "DataVersion", current);
         return upgraded;
+    }
+
+    /** Statistics are the only upgraded data in JSON. */
+    String statistics(String json, int from) {
+        Object tree = callStatic(type("com.google.gson.JsonParser"), "parseString", json);
+        Object old = construct(type("com.mojang.serialization.Dynamic"), getStatic(type("com.mojang.serialization.JsonOps"), "INSTANCE"), tree);
+        Object upgraded = call(getStatic(game("util.datafix.DataFixTypes"), "STATS"), "updateToCurrentVersion", fixer, old, from);
+        return call(upgraded, "getValue").toString();
     }
 
     /** Chunks change in different ways in different dimensions. The generator is the type of the one that made them, or empty. */

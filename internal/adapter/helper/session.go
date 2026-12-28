@@ -28,6 +28,7 @@ const (
 	listRegistries
 	findOrigin
 	closeWorld
+	upgradeStatistics
 )
 
 const (

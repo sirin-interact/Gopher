@@ -271,6 +271,11 @@ func (h *Helper) Entities(ctx context.Context, from int32, data []byte) ([]byte,
 	return h.upgrade(ctx, upgradeEntities, append(binary.BigEndian.AppendUint32(nil, uint32(from)), data...))
 }
 
+// Statistics upgrades the file with the statistics of a player, which is JSON.
+func (h *Helper) Statistics(ctx context.Context, from int32, data []byte) ([]byte, error) {
+	return h.upgrade(ctx, upgradeStatistics, append(binary.BigEndian.AppendUint32(nil, uint32(from)), data...))
+}
+
 // Folder upgrades a level folder that nobody has open: where its files are, level.dat and the saved data, but no chunks and no players.
 // Saved data that cannot be read stays as it is, with a warning in the log.
 func (h *Helper) Folder(ctx context.Context, dir string) error {

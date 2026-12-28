@@ -26,6 +26,13 @@ func (playerUpgrader) Chunk(context.Context, key.Key, int32, []byte) ([]byte, er
 }
 func (playerUpgrader) Folder(context.Context, string) error { return errors.New("no folder") }
 
+func (u playerUpgrader) Statistics(_ context.Context, from int32, data []byte) ([]byte, error) {
+	if from == oldestStats {
+		data = []byte(`{"stats":{"minecraft:custom":{"minecraft:jump":7}},"DataVersion":5141}`)
+	}
+	return data, u.err
+}
+
 func TestPlayersComeBack(t *testing.T) {
 	for _, version := range []int32{4671, 5141} {
 		l, info := openLevel(t, Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, version), New: &NewWorld{}})

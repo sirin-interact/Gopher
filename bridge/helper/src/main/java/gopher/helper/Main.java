@@ -30,6 +30,7 @@ public final class Main {
     private static final byte REGISTRIES = 6;
     private static final byte ORIGIN = 7;
     private static final byte CLOSE = 8;
+    private static final byte UPGRADE_STATISTICS = 9;
 
     private static final CompletableFuture<Void> ENDED = CompletableFuture.completedFuture(null);
     private static final Place NOWHERE = new Place(new Land(null, ENDED), "");
@@ -89,6 +90,11 @@ public final class Main {
                 }
                 case UPGRADE_PLAYER -> upgrade(id, "PLAYER", in.readInt(), in.readAllBytes());
                 case UPGRADE_ENTITIES -> upgrade(id, "ENTITY_CHUNK", in.readInt(), in.readAllBytes());
+                case UPGRADE_STATISTICS -> {
+                    int from = in.readInt();
+                    String json = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+                    answer(id, fixers.thenApplyAsync(f -> f.statistics(json, from).getBytes(StandardCharsets.UTF_8), workers));
+                }
                 case UPGRADE_FOLDER -> {
                     Path folder = Path.of(new String(in.readAllBytes(), StandardCharsets.UTF_8));
                     answer(id, fixers.thenApplyAsync(f -> run(() -> String.join("\n", Folder.upgrade(f, folder)).getBytes(StandardCharsets.UTF_8)), workers));

@@ -227,30 +227,6 @@ func (l *Level) readLevel(dir string) (*nbt.Compound, error) {
 	return data, nil
 }
 
-// SavedBy returns the name of the version that saved the world in dir. It fails with fs.ErrNotExist when there is none.
-func SavedBy(dir string) (string, error) {
-	var errs []error
-	for _, name := range []string{levelFile(dir), levelFile(dir) + "_old"} {
-		content, err := readFile(name)
-		if err == nil {
-			var root *nbt.Compound
-			if root, err = parseNBT(content); err == nil {
-				data, _ := root.Compound("Data")
-				version, _ := data.Compound("Version")
-				id, _ := version.String("Name")
-				return id, nil
-			}
-		}
-		if !errors.Is(err, fs.ErrNotExist) {
-			errs = append(errs, err)
-		}
-	}
-	if len(errs) == 0 {
-		return "", fs.ErrNotExist
-	}
-	return "", fmt.Errorf("version of world %s: %w", dir, errors.Join(errs...))
-}
-
 func (l *Level) writeLevel(dir string, data *nbt.Compound) error {
 	name := levelFile(dir)
 	if err := writeNBT(name, name+"_old", nbt.NewCompound().Put("Data", data)); err != nil {
