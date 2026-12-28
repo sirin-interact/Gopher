@@ -340,15 +340,11 @@ func TestBusyDiskHealsToo(t *testing.T) {
 	f.until("the failure", func() bool { return len(f.failing) > 0 })
 	f.disk.set(func() { f.disk.bad = nil })
 	f.disk.pace(func() time.Duration { return 5 * time.Millisecond })
-	for range 6 * retryAfter {
-		if len(f.failing) == 0 {
-			return
-		}
+	f.until("another attempt", func() bool {
 		f.put(geom.BlockPos{X: 40 << 4, Z: int32(f.now & 15)}, []registry.State{stone, dirt}[f.now>>4&1])
 		f.Service.save(f.levels[0], f.levels[0].chunks[at(40, 0)])
-		f.tick()
-	}
-	t.Error("the disk works again, but nobody has tried it")
+		return len(f.failing) == 0
+	})
 }
 
 func TestSavingGoesBeforeLoading(t *testing.T) {
