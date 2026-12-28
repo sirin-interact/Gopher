@@ -125,6 +125,7 @@ public final class MemoryCore implements Link {
 
     public MemoryCore(Region region) {
         this.region = region;
+        settings.put("spawnProtection", 16);
         settings.putAll(Map.of("onlineMode", (byte) 0, "maxPlayers", 20, "port", 25565, "viewDistance", 10,
                 "simulationDistance", 10, "motd", "A Minecraft Server", "ip", "", "level", "world", "gameMode", 0,
                 "tickTimes", new long[] {5_000_000, 7_000_000}));
@@ -196,6 +197,9 @@ public final class MemoryCore implements Link {
         if (thread == Link.MAIN && Thread.currentThread() != serverThread) {
             throw new IllegalStateException("This may only be done on the server thread, not on "
                     + Thread.currentThread().getName());
+        }
+        if (Thread.currentThread() == serverThread && live != null) {
+            live.settle();
         }
         return new Port() {
             @Override
@@ -812,12 +816,63 @@ public final class MemoryCore implements Link {
                     in.uuid();
                     tell(login + " looks like " + in.str());
                     in.list(property -> property.str() + property.str() + property.opt(In::str));
-                } else {
+                } else if (op < 490) {
                     boards.run(op, in, out);
+                } else {
+                    runEdits(op, in, out);
                 }
             }
             default -> throw error(Err.UNSUPPORTED, "op " + op);
         }
+    }
+
+    private void runEdits(int op, In in, Out out) {
+        CoreWorld world = world(in.i32());
+        switch (op) {
+            case 490 -> out.ints(in.list(MemoryCore::readCells).stream().mapToInt(cells -> {
+                cells.each((x, y, z, state) -> world.set(x, y, z, state));
+                return TestRegion.touch(region, world.info.w(), cells.x, cells.y, cells.z);
+            }).toArray());
+            case 491 -> {
+                List<Edited> list = in.list(MemoryCore::readCells);
+                boolean placed = in.bool();
+                boolean neighbours = in.bool();
+                list.forEach(cells -> cells.each((x, y, z, state) -> reactions.add(new Reaction(new Pos(x, y, z), state, placed, neighbours))));
+            }
+            default -> throw error(Err.UNSUPPORTED, "op " + op);
+        }
+    }
+
+    /** Somebody asked for what a change without physics had left out. */
+    public record Reaction(Pos at, int old, boolean placed, boolean neighbours) {}
+
+    private final List<Reaction> reactions = new ArrayList<>();
+
+    public List<Reaction> reactions() {
+        return reactions;
+    }
+
+    private interface OneCell {
+        void at(int x, int y, int z, int state);
+    }
+
+    private record Edited(int x, int y, int z, byte[] mask, byte[] states) {
+        void each(OneCell action) {
+            ByteBuffer all = ByteBuffer.wrap(states).order(ByteOrder.LITTLE_ENDIAN);
+            for (int i = 0; i < 4096; i++) {
+                if (mask.length == 0 || (mask[i >> 3] >> (i & 7) & 1) != 0) {
+                    int state = states.length == 2 ? all.getChar(0) : all.getChar();
+                    action.at((x << 4) + (i & 15), (y << 4) + (i >> 8), (z << 4) + (i >> 4 & 15), state);
+                }
+            }
+            if (all.hasRemaining() && states.length != 2) {
+                throw error(Err.ARGUMENT, "more states than blocks");
+            }
+        }
+    }
+
+    private static Edited readCells(In in) {
+        return new Edited(in.i32(), in.i32(), in.i32(), in.bytes(), in.bytes());
     }
 
     private void runCommon(int op, In in, Out out) {

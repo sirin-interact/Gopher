@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"math"
+	"math/bits"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -260,6 +262,127 @@ func (o ops) BlockSetMany(w int32, list []BlockSet, physics bool) (int32, error)
 		return 0, nil
 	}
 	return int32(a.game.Blocks.SetAll(l, kept, physics)), nil
+}
+
+// spread turns the wire form of some blocks of a section into the cells and their states.
+func (e *Cells) spread(cells *world.Cells, states *[world.Volume]uint16) error {
+	n := world.Volume
+	switch len(e.Mask) {
+	case 0:
+		for i := range cells {
+			cells[i] = math.MaxUint64
+		}
+	case len(cells) * 8:
+		n = 0
+		for i := range cells {
+			cells[i] = binary.LittleEndian.Uint64(e.Mask[8*i:])
+			n += bits.OnesCount64(cells[i])
+		}
+	default:
+		return fmt.Errorf("%w: a mask of %d bytes", ErrArgument, len(e.Mask))
+	}
+	step := stateBytes
+	if len(e.States) == stateBytes {
+		step = 0
+	} else if len(e.States) != n*stateBytes {
+		return fmt.Errorf("%w: %d bytes of states for %d blocks", ErrArgument, len(e.States), n)
+	}
+	at := 0
+	cells.Each(func(i int) {
+		states[i] = binary.LittleEndian.Uint16(e.States[at:])
+		at += step
+	})
+	return nil
+}
+
+func (o ops) BlockEdit(w int32, list []Cells) ([]int32, error) {
+	a := o.api
+	if a.game.Blocks == nil {
+		return nil, ErrUnsupported
+	}
+	var mask world.Cells
+	for i := range list {
+		if err := list[i].spread(&mask, &a.wanted); err != nil {
+			return nil, err
+		}
+		var err error
+		mask.Each(func(i int) { err = cmp.Or(err, a.checkState(registry.State(a.wanted[i]))) })
+		if err != nil {
+			return nil, err
+		}
+		if _, c, err := a.chunk(w, geom.ChunkPos{X: list[i].X, Z: list[i].Z}); err != nil {
+			return nil, err
+		} else if c.Status != world.Full {
+			return nil, unfinished(c)
+		}
+	}
+	revisions := make([]int32, len(list))
+	for i := range list {
+		e := &list[i]
+		at := sectionKey{w, e.X, e.Y, e.Z}
+		l, c, err := a.chunk(w, geom.ChunkPos{X: e.X, Z: e.Z})
+		if err != nil {
+			return nil, err
+		}
+		revisions[i] = int32(a.editSection(l, c, at, e))
+	}
+	return revisions, nil
+}
+
+func (a *API) editSection(l *tick.Level, c *world.Column, at sectionKey, e *Cells) uint32 {
+	i, ok := sectionAt(c, e.Y)
+	if !ok {
+		return a.unlike(at)
+	}
+	var mask world.Cells
+	c.Blocks(i).Unpack(a.section.cells[:])
+	_ = e.spread(&mask, &a.section.cells)
+	a.wanted = a.section.cells
+	revision, writes := a.during(at, func() { a.game.Blocks.Edit(l, c, i, &a.wanted) })
+	if writes != 1 {
+		return a.unlike(at)
+	}
+	return revision
+}
+
+// BlockReact leaves out what is not loaded any more.
+func (o ops) BlockReact(w int32, list []Cells, placed, neighbours bool) error {
+	a := o.api
+	if a.game.Blocks == nil {
+		return ErrUnsupported
+	}
+	l, err := a.level(w)
+	if err != nil {
+		return err
+	}
+	var mask world.Cells
+	var olds [world.Volume]uint16 // of its own, because reactions may lead to further edits
+	for i := range list {
+		e := &list[i]
+		if err := e.spread(&mask, &olds); err != nil {
+			return err
+		}
+		c := l.Blocks.Column(geom.ChunkPos{X: e.X, Z: e.Z})
+		if c == nil || c.Status != world.Full {
+			continue
+		}
+		if section, ok := sectionAt(c, e.Y); ok {
+			a.game.Blocks.React(l, c, section, &mask, &olds, placed, neighbours)
+		}
+	}
+	return nil
+}
+
+func (o ops) BlockFit(w int32, p geom.BlockPos, s registry.State) (registry.State, error) {
+	a := o.api
+	if err := a.checkState(s); err != nil {
+		return 0, err
+	}
+	l, ok, err := a.changing(w, p)
+	if err != nil || !ok {
+		return s, err
+	}
+	return a.game.Blocks.Fit(l, p, s), nil
 }
 
 func (o ops) BlockSetEntity(w int32, p geom.BlockPos, data any) error {

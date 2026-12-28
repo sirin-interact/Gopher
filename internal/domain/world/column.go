@@ -37,23 +37,88 @@ func (c *Column) Set(x, y, z int32, v registry.State) (old registry.State, ok bo
 	if rel < 0 || i >= len(c.Sec)-1 || int(v) >= m.states.count {
 		return 0, false
 	}
-	s := &c.Sec[i]
 	at := cell(x, rel, z)
-	before, ok := s.set(m, at, uint16(v))
+	before, ok := c.put(i, at, uint16(v))
 	if before == uint16(v) || !ok {
 		return registry.State(before), ok
 	}
-	was, now := m.states.traits[before], m.states.traits[uint16(v)]
+	c.Sec[i].Rev++
+	c.changed(i, at, m.states.light[before] != m.states.light[uint16(v)])
+	return registry.State(before), true
+}
+
+// put changes a cell with the counters and height maps, but without a record of it.
+func (c *Column) put(i, at int, v uint16) (before uint16, ok bool) {
+	m, s := &c.Dim.mem, &c.Sec[i]
+	before, ok = s.set(m, at, v)
+	if before == v || !ok {
+		return before, ok
+	}
+	was, now := m.states.traits[before], m.states.traits[v]
 	if was != now {
 		s.count(now&^was, 1)
 		s.count(was&^now, ^uint16(0))
-		if differ := (was ^ now) & heightTypes; differ != 0 {
-			c.raiseOrLower(x, rel, z, differ, now)
+		c.followHeights(i, at, was, now)
+	}
+	return before, true
+}
+
+func (c *Column) followHeights(section, at int, was, now uint8) {
+	if differ := (was ^ now) & heightTypes; differ != 0 {
+		c.raiseOrLower(int32(at&15), int32((section-1)<<4|at>>8), int32(at>>4&15), differ, now)
+	}
+}
+
+// fewCells is how many changes are cheaper one by one than with the whole section.
+const fewCells = 64
+
+// Replace gives all blocks of section i new states and counts as a single change. It returns how many blocks were different.
+// It is false, and nothing has changed, when a state is unknown or no memory is left.
+func (c *Column) Replace(i int, cells *[Volume]uint16) (n int, ok bool) {
+	if i < 1 || i > len(c.Sec)-2 {
+		return 0, false
+	}
+	m := &c.Dim.mem
+	sc := scratches.Get().(*scratch)
+	defer scratches.Put(sc)
+	old := &sc.cells
+	c.Sec[i].blocks(m).Unpack(old[:])
+	var differ, relight Cells
+	for at, v := range cells {
+		if v != old[at] {
+			if int(v) >= m.states.count {
+				return 0, false
+			}
+			n++
+			differ.add(at)
+			if m.states.light[v] != m.states.light[old[at]] {
+				relight.add(at)
+			}
 		}
 	}
-	s.Rev++
-	c.changed(i, at, m.states.light[before] != m.states.light[uint16(v)])
-	return registry.State(before), true
+	if n == 0 {
+		return 0, true
+	}
+	if n <= fewCells {
+		ok = true
+		differ.Each(func(at int) {
+			if ok {
+				_, ok = c.put(i, at, cells[at])
+			}
+		})
+		if !ok {
+			differ.Each(func(at int) { c.put(i, at, old[at]) })
+			return 0, false
+		}
+	} else {
+		if c.Sec[i].fill(m, cells) != nil {
+			return 0, false
+		}
+		differ.Each(func(at int) { c.followHeights(i, at, m.states.traits[old[at]], m.states.traits[cells[at]]) })
+	}
+	c.Sec[i].Rev++
+	c.changedMany(i, &differ, &relight)
+	return n, true
 }
 
 // Fill replaces the blocks of section i of a column that is not in a world yet and leaves the height maps alone. It can fail with ErrFull.

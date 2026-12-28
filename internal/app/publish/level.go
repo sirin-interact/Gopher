@@ -61,6 +61,7 @@ type cell struct {
 	index    int
 	watchers int32
 	stale    bool // its entities are no longer those in list
+	again    bool // so many blocks have changed that clients need all of it again
 	known    []member
 	list     []*tracked // the farthest visible ones first
 	arrived  []*tracked // in this tick
@@ -292,7 +293,7 @@ func (l *level) settle(p *Publisher, c *cell) {
 // sortActive keeps the cells that have news, in the order viewers search them.
 func (l *level) sortActive() {
 	for _, c := range l.work {
-		if len(c.frame) > 0 || len(c.arrived) > 0 || len(c.left) > 0 || len(c.light) > 0 {
+		if len(c.frame) > 0 || len(c.arrived) > 0 || len(c.left) > 0 || len(c.light) > 0 || c.again {
 			l.active = append(l.active, c)
 		}
 	}
@@ -304,7 +305,7 @@ func (l *level) finish(p *Publisher) {
 	for _, c := range l.work {
 		clear(c.arrived)
 		clear(c.left)
-		c.arrived, c.left, c.column = c.arrived[:0], c.left[:0], nil
+		c.arrived, c.left, c.column, c.again = c.arrived[:0], c.left[:0], nil, false
 		c.events, c.frame, c.tail, c.light = trimmed(c.events), trimmed(c.frame), trimmed(c.tail), trimmed(c.light)
 		c.tiers = c.tiers[:0]
 	}

@@ -1822,4 +1822,41 @@ public final class Core {
         Profile.write(req, profile);
         port.call(450);
     }
+
+    /** Op 490, main, loads. */
+    public int[] blockEdit(int w, List<Cells> list) {
+        Stack.check(490);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(w);
+        req.list(list, Cells::write);
+        In ans = port.call(490);
+        return ans.ints();
+    }
+
+    /** Op 491, main. */
+    public void blockReact(int w, List<Cells> list, boolean placed, boolean neighbours) {
+        Stack.check(491);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(w);
+        req.list(list, Cells::write);
+        req.bool(placed);
+        req.bool(neighbours);
+        port.call(491);
+    }
+
+    /** Op 492, main, loads. */
+    public int blockFit(int w, int pX, int pY, int pZ, int s) {
+        Stack.check(492);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(w);
+        req.i32(pX);
+        req.i32(pY);
+        req.i32(pZ);
+        req.i32(s);
+        In ans = port.call(492);
+        return ans.i32();
+    }
 }
