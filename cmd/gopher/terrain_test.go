@@ -40,14 +40,14 @@ const (
 	diaryName  = "land.txt"
 )
 
-// landFolder makes a server folder that can make land. It needs the files of the official server in the cache as well.
-func (k *kit) landFolder(t *testing.T, properties string) string {
+// landFolder makes a server folder that can make land, with plugins if there are any. It needs the files of the official server in the cache.
+func (k *kit) landFolder(t *testing.T, properties string, plugins ...string) string {
 	t.Helper()
 	servers, _ := filepath.Glob(filepath.Join(k.cache, "server", k.version+"*"))
 	if len(servers) == 0 {
 		t.Skip("the cache has no server of this version")
 	}
-	dir := k.folder(t, landRules+properties)
+	dir := k.pluginFolder(t, landRules+properties, plugins...)
 	for _, from := range servers {
 		if err := link(from, filepath.Join(dir, ".gopher", "cache", "server", filepath.Base(from))); err != nil {
 			t.Fatal(err)
@@ -562,6 +562,29 @@ func TestStopInFlight(t *testing.T) {
 	if !like.isTheSameLand() {
 		t.Error("this is other land than that of Minecraft")
 	}
+}
+
+// TestPluginsReadTheLand has one plugin look into every world while it starts, and another one make land in the nether and the end.
+func TestPluginsReadTheLand(t *testing.T) {
+	k, jars := gateFolder(t, newest())
+	worlds := filepath.Join(jars, "multiverse-core.jar")
+	if _, err := os.Stat(worlds); err != nil {
+		t.Skip("GOPHER_PLUGINS has no multiverse-core.jar")
+	}
+	r := k.startLand(t, k.landFolder(t, "", worlds, filepath.Join(jars, "chunky.jar")))
+	r.command("mv list")
+	r.says("world_nether - NETHER")
+	r.says("world_the_end - THE_END")
+	for _, name := range []string{"the_nether", "the_end"} {
+		r.command("chunky world minecraft:" + name)
+		r.says("World changed to")
+		r.command("chunky radius 60")
+		r.command("chunky start")
+		r.expect(regexp.MustCompile(`Task finished for minecraft:`+name+`\. Processed: \d+ chunks \(100\.00%\)`), landLimit)
+	}
+	r.command("stop")
+	r.wantEnd(exitOK)
+	r.quiet()
 }
 
 // oldWorlds returns the region files <version>/r.X.Z.mca below GOPHER_OLD_WORLDS.
