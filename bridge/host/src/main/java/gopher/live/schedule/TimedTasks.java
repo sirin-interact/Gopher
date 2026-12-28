@@ -28,10 +28,10 @@ final class TimedTasks implements AsyncScheduler {
 
     private ScheduledTask add(Plugin plugin, Consumer<ScheduledTask> action, long delay, long period, TimeUnit unit) {
         if (action == null) {
-            throw new IllegalArgumentException("Task may not be null");
+            throw new IllegalArgumentException("no task");
         }
         if (delay < 0) {
-            throw new IllegalArgumentException("Delay may not be < 0");
+            throw new IllegalArgumentException("a delay cannot be negative");
         }
         Task task = new Task(queue.nextId(), plugin, action::accept, false, 0, unit.toNanos(period));
         queue.enter(task);
@@ -74,7 +74,7 @@ final class TimedTasks implements AsyncScheduler {
     public ScheduledTask runAtFixedRate(
             Plugin plugin, Consumer<ScheduledTask> action, long delay, long period, TimeUnit unit) {
         if (period <= 0) {
-            throw new IllegalArgumentException("Period may not be <= 0");
+            throw new IllegalArgumentException("a period has to be above 0");
         }
         return add(plugin, action, delay, period, unit);
     }

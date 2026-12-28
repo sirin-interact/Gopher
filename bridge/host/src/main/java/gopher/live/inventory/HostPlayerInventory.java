@@ -130,7 +130,7 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
     @Override
     public void setHeldItemSlot(int slot) {
         if (slot < 0 || slot >= HOTBAR) {
-            throw new IllegalArgumentException("Slot (" + slot + ") is not between 0 and 8 inclusive");
+            throw new IllegalArgumentException("the hotbar has no slot " + slot);
         }
         entity.number(Num.HELDSLOT, slot);
     }

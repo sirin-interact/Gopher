@@ -166,7 +166,7 @@ public final class Inventories {
     public Inventory create(InventoryHolder holder, int size, Component title) {
         if (size <= 0 || size % ROW != 0 || size > ROW * MOST_ROWS) {
             throw new IllegalArgumentException(
-                    "Size for custom inventory must be a multiple of 9 between 9 and 54 slots (got " + size + ")");
+                    "an inventory has one to six rows of nine slots, not " + size + " slots");
         }
         MenuType menu = switch (size / ROW) {
             case 1 -> MenuType.GENERIC_9X1;
@@ -182,7 +182,7 @@ public final class Inventories {
     public Inventory create(InventoryHolder holder, InventoryType type, Component title) {
         MenuType menu = type.getMenuType();
         if (!type.isCreatable() || menu == null) {
-            throw new IllegalArgumentException("InventoryType." + type + " cannot be used to create an inventory");
+            throw new IllegalArgumentException("nobody can make an inventory of the type " + type);
         }
         return create(holder, type, type.getDefaultSize(), menu, title);
     }
@@ -209,7 +209,10 @@ public final class Inventories {
         return true;
     }
 
-    /** Opens a window unless somebody refuses, or the player is dead. An inventory that a plugin has written itself is copied, because the core cannot ask it. */
+    /**
+     * Opens a window unless somebody refuses, or the player is dead. An inventory that a plugin has written itself is
+     * copied, because the core cannot ask it.
+     */
     public boolean open(HumanEntity player, Inventory inventory) {
         HostInventory shown = switch (inventory) {
             case HostInventory own -> own;

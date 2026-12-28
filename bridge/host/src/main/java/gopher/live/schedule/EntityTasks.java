@@ -25,7 +25,7 @@ public final class EntityTasks implements EntityScheduler {
 
     private Task add(Plugin plugin, Consumer<ScheduledTask> action, Runnable retired, long delay, long period) {
         if (action == null) {
-            throw new IllegalArgumentException("Task may not be null");
+            throw new IllegalArgumentException("no task");
         }
         TickQueue queue = Live.schedulers().queue();
         synchronized (this) {
@@ -82,7 +82,7 @@ public final class EntityTasks implements EntityScheduler {
     @Override
     public ScheduledTask runDelayed(Plugin plugin, Consumer<ScheduledTask> action, Runnable retired, long delay) {
         if (delay <= 0) {
-            throw new IllegalArgumentException("Delay ticks may not be <= 0");
+            throw new IllegalArgumentException("a delay has to be at least one tick");
         }
         return add(plugin, action, retired, delay, 0);
     }
@@ -91,7 +91,7 @@ public final class EntityTasks implements EntityScheduler {
     public ScheduledTask runAtFixedRate(
             Plugin plugin, Consumer<ScheduledTask> action, Runnable retired, long delay, long period) {
         if (delay <= 0 || period <= 0) {
-            throw new IllegalArgumentException("Delay and period ticks may not be <= 0");
+            throw new IllegalArgumentException("a delay and a period have to be at least one tick");
         }
         return add(plugin, action, retired, delay, period);
     }

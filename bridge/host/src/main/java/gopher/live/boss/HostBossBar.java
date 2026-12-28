@@ -132,7 +132,7 @@ public abstract class HostBossBar implements BossBar {
     @Override
     public synchronized void setProgress(double progress) {
         if (!(progress >= 0 && progress <= 1)) {
-            throw new IllegalArgumentException("Progress must be between 0.0 and 1.0 (" + progress + ")");
+            throw new IllegalArgumentException("a bar cannot be filled to " + progress);
         }
         this.progress = progress;
         changed(BarPart.VALUE);

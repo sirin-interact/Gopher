@@ -72,7 +72,7 @@ public final class Recipes {
         }
         NamespacedKey key = keyed.getKey();
         if (recipes.containsKey(key)) {
-            throw new IllegalStateException("Duplicate recipe ignored with ID " + key);
+            throw new IllegalStateException("there is a recipe with the key " + key + " already");
         }
         try {
             Live.core().recipeAdd(key.toString(), NbtWriter.network(RecipeForms.of(recipe)));

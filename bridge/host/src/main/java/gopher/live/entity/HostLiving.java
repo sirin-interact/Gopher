@@ -60,7 +60,7 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
     public void setHealth(double health) {
         double most = getMaxHealth();
         if (!(health >= 0 && health <= most) && !isGone()) {
-            throw new IllegalArgumentException("Health value (" + health + ") must be between 0 and " + most);
+            throw new IllegalArgumentException("a health of " + health + " is not between 0 and " + most);
         }
         number(Num.HEALTH, health);
     }

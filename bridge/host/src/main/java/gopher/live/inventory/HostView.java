@@ -134,10 +134,10 @@ public abstract class HostView implements InventoryView {
             return null;
         }
         if (raw < 0) {
-            throw new IllegalArgumentException("Negative, non outside slot " + raw);
+            throw new IllegalArgumentException("no slot has the number " + raw);
         }
         if (raw >= countSlots()) {
-            throw new IllegalArgumentException("Slot " + raw + " greater than inventory slot count");
+            throw new IllegalArgumentException("the window has only " + countSlots() + " slots, not " + raw);
         }
         return raw < top.getSize() ? top : getBottomInventory();
     }

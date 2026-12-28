@@ -332,7 +332,7 @@ public final class TileTraits {
         /** Each kind of head is a block of its own today. */
         @SuppressWarnings("deprecation")
         public static void setSkullType(HostBlockState self, SkullType type) {
-            throw new UnsupportedOperationException("Must change block type");
+            throw new UnsupportedOperationException("each kind of head is a block of its own, so change the block");
         }
     }
 

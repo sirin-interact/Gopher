@@ -15,11 +15,11 @@ public final class Selection {
             StringReader reader = new StringReader(selector);
             EntitySelector parsed = EntitySelector.read(reader, 0);
             if (reader.canRead()) {
-                throw new IllegalArgumentException("Spurious trailing data in selector: " + selector);
+                throw new IllegalArgumentException("there is something behind the selector: " + selector);
             }
             return List.copyOf(parsed.entities(CommandSource.of(sender)));
         } catch (CommandSyntaxException e) {
-            throw new IllegalArgumentException("Could not parse selector: " + selector, e);
+            throw new IllegalArgumentException("not a selector: " + selector, e);
         }
     }
 }

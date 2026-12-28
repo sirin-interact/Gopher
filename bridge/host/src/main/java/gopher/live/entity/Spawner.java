@@ -49,7 +49,7 @@ public final class Spawner {
             }
         }
         if (general == null) {
-            throw new IllegalArgumentException("Cannot spawn an entity for " + wanted.getName());
+            throw new IllegalArgumentException("no type of entity is a " + wanted.getName());
         }
         return general;
     }

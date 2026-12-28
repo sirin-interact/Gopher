@@ -254,7 +254,7 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
     @Override
     public void setCooldown(Key group, int ticks) {
         if (ticks < 0) {
-            throw new IllegalArgumentException("Cannot have negative cooldown");
+            throw new IllegalArgumentException("an item cannot wait for " + ticks + " ticks");
         }
         int now = Live.tick();
         pauses.values().removeIf(end -> end <= now);

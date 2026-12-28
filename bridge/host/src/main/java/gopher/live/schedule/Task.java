@@ -25,10 +25,10 @@ final class Task implements ScheduledTask, Comparable<Task> {
     /** The period is 0 for a task that runs once. */
     Task(int id, Plugin plugin, Consumer<Task> action, boolean sync, long due, long period) {
         if (plugin == null || action == null) {
-            throw new IllegalArgumentException("Plugin and task cannot be null");
+            throw new IllegalArgumentException("a task needs a plugin and something to run");
         }
         if (!plugin.isEnabled()) {
-            throw new IllegalPluginAccessException("Plugin attempted to register task while disabled");
+            throw new IllegalPluginAccessException(plugin.getName() + " is disabled and cannot start tasks");
         }
         this.id = id;
         this.plugin = plugin;

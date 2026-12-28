@@ -307,7 +307,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
     @Override
     public void setHealthScale(double scale) {
         if (!(scale > 0 && scale <= Float.MAX_VALUE)) {
-            throw new IllegalArgumentException("Health value (" + scale + ") must be greater than 0");
+            throw new IllegalArgumentException("health cannot be shown on a scale of " + scale);
         }
         healthScale = scale;
         field("healthScale", scale);
@@ -1340,14 +1340,14 @@ public abstract class HostPlayer extends HostHuman implements Player {
     @Override
     public void setFlying(boolean flying) {
         if (flying && !getAllowFlight()) {
-            throw new IllegalArgumentException("Player is not allowed to fly (check #getAllowFlight())");
+            throw new IllegalArgumentException(getName() + " may not fly");
         }
         fly(getAllowFlight(), flying, getFlySpeed(), getWalkSpeed());
     }
 
     private static float checkedSpeed(float speed) {
         if (!(speed >= -1 && speed <= 1)) {
-            throw new IllegalArgumentException("Speed value (" + speed + ") need to be between -1f and 1f");
+            throw new IllegalArgumentException("a speed of " + speed + " is not between -1 and 1");
         }
         return speed;
     }
@@ -1423,7 +1423,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
     @Override
     public void setLevel(int level) {
         if (level < 0) {
-            throw new IllegalArgumentException("Experience level must not be negative (" + level + ")");
+            throw new IllegalArgumentException("there is no level " + level);
         }
         experience(level, getExp(), getTotalExperience());
     }
@@ -1436,7 +1436,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
     @Override
     public void setExp(float progress) {
         if (!(progress >= 0 && progress <= 1)) {
-            throw new IllegalArgumentException("Experience progress must be between 0.0 and 1.0 (" + progress + ")");
+            throw new IllegalArgumentException("nobody has " + progress + " of a level");
         }
         experience(getLevel(), progress, getTotalExperience());
     }
@@ -1449,7 +1449,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
     @Override
     public void setTotalExperience(int points) {
         if (points < 0) {
-            throw new IllegalArgumentException("Total experience points must not be negative (" + points + ")");
+            throw new IllegalArgumentException("nobody has " + points + " points of experience");
         }
         experience(getLevel(), getExp(), points);
     }

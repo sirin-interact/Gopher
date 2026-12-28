@@ -14,14 +14,14 @@ final class Regions {
     private static ScheduledTask add(
             TickQueue queue, Plugin plugin, Consumer<ScheduledTask> action, long delay, long period) {
         if (action == null) {
-            throw new IllegalArgumentException("Task may not be null");
+            throw new IllegalArgumentException("no task");
         }
         return queue.add(plugin, action::accept, true, delay, period);
     }
 
     private static long positive(long ticks, String what) {
         if (ticks <= 0) {
-            throw new IllegalArgumentException(what + " ticks may not be <= 0");
+            throw new IllegalArgumentException(what + " has to be at least one tick");
         }
         return ticks;
     }
@@ -56,7 +56,7 @@ final class Regions {
     record Region(TickQueue queue) implements RegionScheduler {
         private static void require(World world) {
             if (world == null) {
-                throw new IllegalArgumentException("World may not be null");
+                throw new IllegalArgumentException("no world");
             }
         }
 

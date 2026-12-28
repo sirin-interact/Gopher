@@ -33,7 +33,7 @@ public final class HostScheduler implements BukkitScheduler {
 
     private Task add(Plugin plugin, Runnable action, boolean sync, long delay, long period) {
         if (action == null) {
-            throw new IllegalArgumentException("Runnable cannot be null");
+            throw new IllegalArgumentException("nothing to run");
         }
         return add(plugin, (Consumer<? super BukkitTask>) task -> action.run(), sync, delay, period);
     }
@@ -41,7 +41,7 @@ public final class HostScheduler implements BukkitScheduler {
     /** Work for other threads need not wait for a tick when nobody asked for a delay. */
     private Task add(Plugin plugin, Consumer<? super BukkitTask> action, boolean sync, long delay, long period) {
         if (action == null) {
-            throw new IllegalArgumentException("Task cannot be null");
+            throw new IllegalArgumentException("nothing to run");
         }
         if (sync || delay > 0 || period > 0) {
             return queue.add(plugin, task -> action.accept(task.view()), sync, delay, period);
@@ -58,7 +58,7 @@ public final class HostScheduler implements BukkitScheduler {
     }
 
     private static UnsupportedOperationException useRunnable(String method) {
-        return new UnsupportedOperationException("Use BukkitRunnable#" + method);
+        return new UnsupportedOperationException("call " + method + " on the BukkitRunnable itself");
     }
 
     @Override
@@ -252,7 +252,7 @@ public final class HostScheduler implements BukkitScheduler {
     @Override
     public void cancelTasks(Plugin plugin) {
         if (plugin == null) {
-            throw new IllegalArgumentException("Cannot cancel tasks of null plugin");
+            throw new IllegalArgumentException("no plugin");
         }
         queue.cancel(plugin);
     }

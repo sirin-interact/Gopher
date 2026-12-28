@@ -88,7 +88,7 @@ public abstract class HostBlockState implements BlockState, Fields {
 
     private Block place() {
         if (block == null) {
-            throw new IllegalStateException("The blockState must be placed to call this method");
+            throw new IllegalStateException("this state belongs to no block in a world");
         }
         return block;
     }
