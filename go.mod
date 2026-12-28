@@ -2,6 +2,8 @@ module github.com/sirin-interact/gopher
 
 go 1.26.1
 
+toolchain go1.26.12
+
 require (
 	github.com/klauspost/compress v1.21.0
 	go.yaml.in/yaml/v3 v3.0.6

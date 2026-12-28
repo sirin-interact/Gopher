@@ -10,7 +10,7 @@ if [[ ! $version =~ ^[0-9A-Za-z][0-9A-Za-z.+-]*$ ]]; then
   exit 1
 fi
 
-GOTOOLCHAIN=go$(awk '$1 == "go" { print $2 }' go.mod)
+GOTOOLCHAIN=$(awk '$1 == "go" { v = "go" $2 } $1 == "toolchain" { v = $2 } END { print v }' go.mod)
 export GOTOOLCHAIN CGO_ENABLED=0 GOAMD64=v1 GOARM64=v8.0 GOEXPERIMENT='' GOFLAGS=-mod=readonly LC_ALL=C
 
 (cd bridge && ./gradlew --no-daemon :host:jar)
