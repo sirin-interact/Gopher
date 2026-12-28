@@ -2,15 +2,16 @@ package gopher.live.recipe;
 
 import gopher.value.item.Stacks;
 import gopher.value.nbt.Compound;
+import io.papermc.paper.registry.TypedKey;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import net.kyori.adventure.key.Key;
 import org.bukkit.Material;
 import org.bukkit.inventory.BlastingRecipe;
 import org.bukkit.inventory.CampfireRecipe;
 import org.bukkit.inventory.CookingRecipe;
-import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.Recipe;
 import org.bukkit.inventory.RecipeChoice;
 import org.bukkit.inventory.ShapedRecipe;
@@ -23,6 +24,7 @@ import org.bukkit.inventory.StonecuttingRecipe;
 final class RecipeForms {
     private RecipeForms() {}
 
+    /** Fails with an UnsupportedOperationException for what the core cannot carry out yet. */
     static Compound of(Recipe recipe) {
         Compound.Builder form = Compound.builder().put("result", Stacks.toTemplate(recipe.getResult()));
         switch (recipe) {
@@ -39,7 +41,7 @@ final class RecipeForms {
                     .put("template", ingredient(smithing.getTemplate())).put("base", ingredient(smithing.getBase()))
                     .put("addition", ingredient(smithing.getAddition()));
             default -> throw new UnsupportedOperationException(
-                    "Gopher cannot add recipes of the type " + recipe.getClass().getSimpleName() + " yet");
+                    "recipes of the type " + recipe.getClass().getSimpleName());
         }
         return form.build();
     }
@@ -49,7 +51,7 @@ final class RecipeForms {
         Compound.Builder keys = Compound.builder();
         List<String> rows = new ArrayList<>(List.of(recipe.getShape()));
         for (Map.Entry<Character, RecipeChoice> entry : recipe.getChoiceMap().entrySet()) {
-            Object ingredient = entry.getValue() == null ? null : ingredient(entry.getValue());
+            Object ingredient = ingredient(entry.getValue());
             if (ingredient == null) {
                 rows.replaceAll(row -> row.replace(entry.getKey(), ' '));
             } else {
@@ -91,17 +93,22 @@ final class RecipeForms {
         return category.name().toLowerCase(Locale.ROOT);
     }
 
+    /** Null for a slot that stays empty. */
     private static Object ingredient(RecipeChoice choice) {
         return switch (choice) {
+            case null -> null;
             case RecipeChoice.MaterialChoice materials ->
                     materials.getChoices().stream().map(Material::getKey).map(Object::toString).toList();
             case RecipeChoice.ExactChoice stacks ->
                     Compound.of("items", stacks.getChoices().stream().map(Stacks::toTemplate).toList());
-            default -> List.of(typeOf(choice.getItemStack()));
+            case RecipeChoice.ItemTypeChoice types ->
+                    types.itemTypes().values().stream().map(TypedKey::key).map(Key::asString).toList();
+            default -> {
+                if (choice == RecipeChoice.empty()) {
+                    yield null;
+                }
+                throw new UnsupportedOperationException("ingredients of the type " + choice.getClass().getSimpleName());
+            }
         };
-    }
-
-    private static String typeOf(ItemStack item) {
-        return item.getType().getKey().toString();
     }
 }
