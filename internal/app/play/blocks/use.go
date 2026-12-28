@@ -67,6 +67,9 @@ func (b *Blocks) correct(p Player, at pos) {
 	if !within(p, at, looseReach+1) { // the block next to the clicked one counts too
 		return
 	}
+	if b.env.Conceals != nil && b.env.Conceals(p.Level(), at) {
+		return
+	}
 	if s, ok := b.of(p.Level()).world.Get(at); ok {
 		p.Send(&out.BlockChange{Pos: at, State: s})
 	}
