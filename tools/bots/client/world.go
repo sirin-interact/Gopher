@@ -56,6 +56,11 @@ func (b *Bot) onBatchEnd(r *layout.Reader) error {
 	b.batch = -1
 	for p := range b.world.columns {
 		if err := b.inView(p); err != nil {
+			if b.world.leftovers[p] {
+				delete(b.world.columns, p)
+				delete(b.world.leftovers, p)
+				continue
+			}
 			return fmt.Errorf("%w, but the server never took it back", err)
 		}
 	}
@@ -91,6 +96,7 @@ func (b *Bot) onChunk(r *layout.Reader) error {
 		return fmt.Errorf("chunk %d %d: %w", p.X, p.Z, err)
 	}
 	b.world.columns[p] = &column{chunk: chunk}
+	delete(b.world.leftovers, p)
 	b.stats.Chunks++
 	return nil
 }

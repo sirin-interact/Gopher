@@ -97,6 +97,8 @@ type world struct {
 	dim      layout.Dimension
 	columns  map[geom.ChunkPos]*column
 	entities map[int32]entity
+
+	leftovers map[geom.ChunkPos]bool // columns from before a respawn in the same world
 }
 
 type column struct {
@@ -112,7 +114,7 @@ type entity struct {
 }
 
 func newWorld(name string, dim layout.Dimension) world {
-	return world{name, dim, map[geom.ChunkPos]*column{}, map[int32]entity{}}
+	return world{name: name, dim: dim, columns: map[geom.ChunkPos]*column{}, entities: map[int32]entity{}}
 }
 
 // handler takes a packet whose form is checked already, so reading it cannot fail.
@@ -276,6 +278,11 @@ func (b *Bot) spawnIn(r *layout.Reader) error {
 	for id, e := range b.world.entities {
 		e.stale = true
 		b.world.entities[id] = e
+	}
+	// Nobody takes back what a player saw where it died.
+	b.world.leftovers = map[geom.ChunkPos]bool{}
+	for p := range b.world.columns {
+		b.world.leftovers[p] = true
 	}
 	b.revived = true
 	return nil

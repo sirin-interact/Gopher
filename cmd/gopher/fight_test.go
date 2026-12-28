@@ -1,11 +1,17 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"fmt"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -258,4 +264,52 @@ func (r *running) clears(b bot) {
 		return false
 	})
 	r.command("minecraft:gamerule minecraft:mob_drops true")
+}
+
+const (
+	siegePlayers = 100
+	siegeRow     = 10
+	siegeGap     = 96 // blocks between two players, so that everybody has monsters of its own
+)
+
+// TestSiege spreads a hundred bots over the land, lets the night fill it with as many mobs as may live there, and wants the ticks
+// to stay short while everybody fights.
+func TestSiege(t *testing.T) {
+	seconds, err := strconv.Atoi(os.Getenv("GOPHER_PERF"))
+	if err != nil {
+		t.Skip("GOPHER_PERF is not set")
+	}
+	k := endToEnd(t, newest())
+	length := max(time.Duration(seconds)*time.Second, time.Minute)
+	r := k.start(t, k.folder(t, nightRules+"max-players=200\nview-distance=10\nsimulation-distance=10\n"))
+	r.command("time set midnight")
+	r.command("gamerule minecraft:advance_time false")
+	ctx, cancel := context.WithTimeout(t.Context(), length+5*time.Minute)
+	defer cancel()
+	bots := exec.CommandContext(ctx, "go", "run", "../../tools/bots", "-pack", k.pack(), "-addr", r.addr, "-count", strconv.Itoa(siegePlayers), "-radius", "20",
+		"-time", (length + time.Minute).String(), "-do", "walk,fight,watch,fight,dig,fight,place,fight,click,fight,chat")
+	var page bytes.Buffer
+	bots.Stdout, bots.Stderr = &page, &page
+	if err := bots.Start(); err != nil {
+		t.Fatal(err)
+	}
+	r.says(fmt.Sprintf("Bot%d joined the game", siegePlayers))
+	time.Sleep(5 * time.Second)
+	for i := range siegePlayers {
+		x, z := (i%siegeRow-siegeRow/2)*siegeGap, (i/siegeRow-siegeRow/2)*siegeGap
+		r.command(fmt.Sprintf("tp Bot%d %d -60 %d", i+1, x, z))
+		r.command(fmt.Sprintf("spawnpoint Bot%d %d -60 %d", i+1, x, z))
+	}
+	census := regexp.MustCompile(`(?m)^.*effect.* to (\d+) targets.*$`)
+	for end := time.Now().Add(length + 30*time.Second); time.Now().Before(end); time.Sleep(30 * time.Second) {
+		r.command("effect give @e[type=!player,type=!item,type=!experience_orb,type=!arrow] minecraft:luck 1 0 true")
+		t.Logf("beings: %s", census.FindStringSubmatch(r.expect(census, patience))[1])
+	}
+	err = bots.Wait()
+	// Not everybody gets where it wants to go at night, but nobody may lose the connection.
+	if t.Logf("%s", &page); err != nil && !strings.Contains(page.String(), "attempts to walk failed") || strings.Contains(page.String(), "bots: lost") {
+		t.Error(err)
+	}
+	r.stop()
+	r.checkTicks(25*time.Millisecond, 3)
 }
