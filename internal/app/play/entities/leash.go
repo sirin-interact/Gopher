@@ -33,7 +33,6 @@ const (
 	ByHand     Untying = "PLAYER_UNLEASH"
 	TooLong    Untying = "DISTANCE"
 	ByShears   Untying = "SHEAR"
-	SomeReason Untying = "UNKNOWN"
 )
 
 const (
@@ -130,9 +129,6 @@ func (s *Entities) Lead(e, holder *entity.Entity) bool {
 		e.Extra.Put(savedLead, []int32{k.At.X, k.At.Y, k.At.Z})
 	} else {
 		e.Extra.Put(savedLead, nbt.NewCompound().Put("UUID", uuidInts(holder.UUID)))
-	}
-	if m, ok := e.Logic.(*Mob); ok {
-		m.Stays = true
 	}
 	s.env.Audience.Watchers(e, &out.Leash{ID: int32(e.ID), Holder: int32(holder.ID)})
 	return true
@@ -262,8 +258,8 @@ func heels(rank int8, pace float64) goal {
 		}
 		return nil
 	}
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool { return len(t.w.room.leads) > 0 && holder(t) != nil }, stay: func(t *thought) bool { return holder(t) != nil },
-		run: func(t *thought) { t.chase(holder(t), pace, 1) }, end: halts}
+	led := func(t *thought) bool { return len(t.w.room.leads) > 0 && holder(t) != nil }
+	return goal{rank: rank, uses: walks, begin: led, stay: led, run: func(t *thought) { t.chase(holder(t), pace, 1) }, end: halts}
 }
 
 // findHolder looks for the one that the saved form names.

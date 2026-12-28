@@ -56,6 +56,17 @@ func (w *whim) Reviving(*entity.Entity, uint8) bool                         { re
 func (w *whim) Boarding(_, _ *entity.Entity) bool                           { return w.answer() }
 func (w *whim) Leaving(_, _ *entity.Entity) bool                            { return w.answer() }
 
+func (w *whim) Placing(*Player, *entity.Entity, geom.BlockPos, geom.Face, bool, item.Stack) bool {
+	return w.answer()
+}
+func (w *whim) Unhanging(_, _ *entity.Entity, _ Unhanging) bool              { return w.answer() }
+func (w *whim) Framing(*Player, *entity.Entity, *item.Stack, FrameDeed) bool { return w.answer() }
+func (w *whim) Arming(*Player, *entity.Entity, item.Stack, item.Stack, uint8, bool) bool {
+	return w.answer()
+}
+func (w *whim) Tying(_, _ *entity.Entity, _ *Player, _ bool) bool          { return w.answer() }
+func (w *whim) Untying(*entity.Entity, *Player, Untying, bool, *bool) bool { return w.answer() }
+
 func (w *whim) Bending(_, _ *entity.Entity, _ *BowShot) bool            { return w.answer() }
 func (w *whim) Splashing(*entity.Entity, []Splash) bool                 { return w.answer() }
 func (w *whim) Consuming(*Player, *item.Stack, bool, **item.Stack) bool { return w.answer() }
@@ -108,6 +119,7 @@ func (b *lab) mischief(r *rand.Rand) {
 	}
 	b.nonsense(r, at(), some)
 	b.magic(r, at(), some)
+	b.decorate(r, at(), some)
 	place := at()
 	b.DropItem(place.Level, place.Pos, geom.Vec3{X: 0.1}, b.stack([]string{"stone", "egg", "iron_chestplate"}[r.IntN(3)], 1), r.Int32N(20))
 	if r.IntN(3) == 0 {
@@ -155,6 +167,53 @@ func (b *lab) mischief(r *rand.Rand) {
 		}
 		q.Client = p.Client
 		b.Join(q, place)
+	}
+}
+
+// decorate does something with frames, paintings, armor stands or leads.
+func (b *lab) decorate(r *rand.Rand, at Place, some *entity.Entity) {
+	if len(b.players) == 0 {
+		return
+	}
+	p := b.players[r.IntN(len(b.players))]
+	if !alive(p.Entity) || p.Mode == Spectator {
+		return
+	}
+	names := []string{"item_frame", "glow_item_frame", "painting", "armor_stand", "lead", "shears", "stone", "iron_chestplate"}
+	b.hold(p, names[r.IntN(len(names))], 1+r.Int32N(2))
+	block := blockAt(plus(p.Body.Pos, geom.Vec3{X: r.Float64()*4 - 2, Y: r.Float64()*3 - 1, Z: r.Float64()*4 - 2}))
+	if r.IntN(3) == 0 {
+		b.UseOn(p, false, block, geom.Face(r.IntN(6)))
+	}
+	room := b.roomOf(p.Entity)
+	var near []*entity.Entity
+	room.ents.InBox(entity.Grow(p.Body.Box(), 4, 4, 4), func(e *entity.Entity) bool {
+		if e != p.Entity {
+			near = append(near, e)
+		}
+		return true
+	})
+	for range min(len(near), 4) {
+		e := near[r.IntN(len(near))]
+		switch r.IntN(8) {
+		case 0:
+			b.Attack(p, e)
+		case 1:
+			b.Lead(e, near[r.IntN(len(near))])
+		case 2:
+			b.Lead(e, nil)
+		case 3:
+			b.Tie(p, block, false)
+		case 4:
+			b.Rehang(e, geom.Face(r.IntN(6)), registry.ID(r.IntN(5)), r.IntN(2) == 0)
+		default:
+			b.Interact(p, e, Touch{Sneaks: r.IntN(4) == 0, At: geom.Vec3{Y: r.Float64() * 2}})
+		}
+	}
+	if some != nil && alive(some) && r.IntN(4) == 0 {
+		if err := b.Rewrite(some, b.Save(some)); err != nil && !isPlayer(some) {
+			b.t.Error(err)
+		}
 	}
 }
 
@@ -316,7 +375,18 @@ func (b *lab) check(step int) {
 	found := 0
 	for _, r := range b.rooms {
 		here := map[entity.ID]bool{}
+		if len(r.leads) != len(r.tied) {
+			b.t.Fatalf("step %d: %d leads, but %d in order", step, len(r.leads), len(r.tied))
+		}
+		for _, t := range r.tied {
+			if r.leads[t.e.ID] != t || t.holder == t.e {
+				b.t.Fatalf("step %d: a lead of %d is wrong", step, t.e.ID)
+			}
+		}
 		for e := range r.ents.All() {
+			if h, ok := e.Logic.(*Hanging); ok && (e.Body.Hold == nil || e.Body.Hold.Block != h.At) {
+				b.t.Fatalf("step %d: %d hangs in %v, but clients hear of %+v", step, e.ID, h.At, e.Body.Hold)
+			}
 			if e.Removed != entity.Alive || e.Dim != r.Dim.Key || r.ents.ByID(e.ID) != e {
 				b.t.Fatalf("step %d: entity %d is in %s but says %s, %d", step, e.ID, r.Dim.Key, e.Dim, e.Removed)
 			}
