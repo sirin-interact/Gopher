@@ -59,6 +59,8 @@ type Player struct {
 	HealthScale float32
 
 	went        geom.Vec3 // since the last tick
+	pace        geom.Vec3 // in the last tick
+	touched     []touched // by its spear
 	cushion     *float64  // height from which on a fall counts, after a push by its own wind charge
 	swung       int32     // ticks since its last hit
 	wants       uint8     // what its client wants a vehicle to do
@@ -259,7 +261,7 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 	if !alive(e) {
 		return
 	}
-	p.went = geom.Vec3{}
+	p.pace, p.went = p.went, geom.Vec3{}
 	p.swung++
 	edit(e, func(b *entity.Body) { b.Vel = geom.Vec3{} })
 	if p.Dead() {

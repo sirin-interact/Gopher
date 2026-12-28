@@ -25,6 +25,7 @@ const (
 	aimsTrident
 	holdsShield
 	looksThrough
+	holdsSpear
 )
 
 // using is the item that a player uses at the moment.
@@ -83,6 +84,9 @@ func (s *Entities) UseItem(p *Player, off bool) bool {
 		return s.begin(p, using{what: holdsShield, off: off, st: st, lasts: forEver})
 	case name == "minecraft:spyglass":
 		return s.begin(p, using{what: looksThrough, off: off, st: st, lasts: spyglass})
+	case s.part(st, kineticPart) != nil:
+		p.touched = p.touched[:0]
+		return s.begin(p, using{what: holdsSpear, off: off, st: st, lasts: forEver})
 	case name == rocketItem:
 		return s.pull(p, off, st)
 	case s.part(st, bookPart) != nil:
@@ -156,6 +160,9 @@ func (s *Entities) tickUsing(p *Player) {
 	u.st = now
 	if u.ticks++; u.what == consumes && u.ticks > int32(float64(u.lasts)*quietShare) && u.ticks%chewEvery == 0 {
 		s.chew(p, u.st, 0.5)
+	}
+	if u.what == holdsSpear {
+		s.charge(p, u.st, u.ticks)
 	}
 	if u.ticks < u.lasts {
 		return

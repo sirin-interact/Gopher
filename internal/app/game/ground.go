@@ -133,6 +133,10 @@ func (g *Game) dig(p *person, m in.Dig) {
 		if !g.entities.Release(p.body) {
 			p.screen.Resend()
 		}
+	case in.Stab:
+		if g.entities.Stab(p.body) {
+			g.used(p, false)
+		}
 	case in.CancelUse:
 		g.entities.StopUsing(p.body)
 	case in.StartDig:
