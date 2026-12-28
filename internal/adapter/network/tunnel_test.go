@@ -221,3 +221,22 @@ func TestPluginsLost(t *testing.T) {
 		}
 	}
 }
+
+// TestDetourBehindProxy: the time limit for the PROXY header ends with the header.
+func TestDetourBehindProxy(t *testing.T) {
+	o := options(t, false)
+	o.ProxyProtocol = true
+	n, d, _ := withPlugins(t, o, true)
+	c := dialFrom(t, n, "198.51.100.7")
+	if err := c.join("Steve", false); err != nil {
+		t.Fatal(err)
+	}
+	i := receive(t, d.joined, "join")
+	select {
+	case err := <-i.closed:
+		t.Fatalf("the connection ended with %v", err)
+	case <-time.After(proxyHeaderWait + time.Second):
+	}
+	c.send(sentChat, func(w *wire.Writer) { w.String("hello") })
+	receive(t, i.messages, "chat")
+}
