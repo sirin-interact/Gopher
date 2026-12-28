@@ -61,6 +61,7 @@ type impact struct {
 type flight struct {
 	gravity, drag, wetDrag float64
 	arrow                  bool    // gets stuck, and falls after it moved
+	kept                   bool    // only who threw it can take it back
 	fallback               key.Key // item when the saved form names none
 	lands                  func(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity)
 }
@@ -87,7 +88,7 @@ func newFlights() map[string]*flight {
 		return &flight{gravity: 0.05, drag: float64(float32(0.99)), wetDrag: float64(float32(0.6)), arrow: true, fallback: name}
 	}
 	trident := arrow("minecraft:trident")
-	trident.wetDrag = trident.drag
+	trident.wetDrag, trident.kept = trident.drag, true
 	return map[string]*flight{
 		"Arrow": arrow("minecraft:arrow"), "SpectralArrow": arrow("minecraft:spectral_arrow"), "ThrownTrident": trident,
 		"Snowball": thrown(0.03, "minecraft:snowball", nil), "ThrownEgg": thrown(0.03, "minecraft:egg", hatches), "ThrownEnderpearl": thrown(0.03, "minecraft:ender_pearl", carries),

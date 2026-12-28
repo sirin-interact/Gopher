@@ -149,3 +149,31 @@ func TestListenersForbidMore(t *testing.T) {
 	b.pass(100)
 	equal(t, "creeper", [2]any{alive(e), len(blasts.list)}, [2]any{true, 0})
 }
+
+func TestArrowsCrossBorders(t *testing.T) {
+	b, _ := newRealLab(t, 4)
+	b.place(-64, 60, -64, 63, 63, 63, "stone")
+	shoot := func(x, y float64, way geom.Vec3, force float32) *entity.Entity {
+		e := b.Shoot(b.level, Shot{Kind: b.known.arrow, At: geom.Vec3{X: x, Y: y, Z: 0.5}, Way: way, Force: force})
+		b.pass(1)
+		return e
+	}
+	// Through four regions, with a cow on the border between two chunks of the last one.
+	cow, m := b.put("cow", 48, 64, 0.5)
+	m.Still = true
+	arrow := shoot(-60.5, 65.2, geom.Vec3{X: 1, Y: 0.04}, 8)
+	b.until("the arrow hits", 40, func() bool { return !alive(arrow) })
+	equal(t, "arrows in the cow", cow.Meta[b.known.arrows], any(int32(1)))
+	if m.Health >= 10 {
+		t.Error("the cow is not hurt")
+	}
+	// Nothing flies out of the loaded world, however fast it is.
+	for _, force := range []float32{1, 50} {
+		arrow = shoot(30.5, 90, geom.Vec3{X: 1, Y: 0.1}, force)
+		b.pass(60)
+		equal(t, "is still there", alive(arrow), true)
+		if x := arrow.Body.Pos.X; x >= 64 || x < 30 || b.level.Ents.InChunk(entity.ChunkAt(arrow.Body.Pos))[0] != arrow {
+			t.Errorf("an arrow with a speed of %v got to %v", force, arrow.Body.Pos)
+		}
+	}
+}

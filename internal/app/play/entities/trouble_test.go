@@ -377,6 +377,23 @@ func TestOffersKeepWhatNobodyKnows(t *testing.T) {
 	}
 }
 
+func TestTridentsBelongToSomebody(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	flights := newFlights()
+	for _, c := range []struct {
+		flight string
+		owner  entity.UUID
+		takes  bool
+	}{{"ThrownTrident", entity.UUID{1}, false}, {"ThrownTrident", p.UUID, true}, {"ThrownTrident", entity.UUID{}, true}, {"Arrow", entity.UUID{1}, true}} {
+		e := b.Shoot(b.level, Shot{Kind: b.known.arrow, At: geom.Vec3{X: 0.5, Y: 64.5, Z: 0.5}, Way: geom.Vec3{Y: -1}, Force: 1, Pickup: Anybody})
+		x := e.Logic.(*Projectile)
+		x.flight, x.Owner = flights[c.flight], c.owner
+		b.pass(arrowShake + 5)
+		equal(t, c.flight+" is taken", !alive(e), c.takes)
+	}
+}
+
 func TestRidersOfPlayersAreSaved(t *testing.T) {
 	b := newMeadow(t, nil)
 	p, _ := b.join("Anna", 0.5, 64, 1.5)

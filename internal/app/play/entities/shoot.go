@@ -282,7 +282,8 @@ func (s *Entities) ShootBow(p *Player, off bool, ticks int32) bool {
 
 // collect lets a player take an arrow that is stuck.
 func (s *Entities) collect(p *Player, e *entity.Entity, x *Projectile) {
-	if !x.flight.arrow || !x.stuck || x.shake > 0 || x.Pickup == Nobody || x.Pickup == CreativeOnly && !p.Abilities.Instabuild {
+	if !x.flight.arrow || !x.stuck || x.shake > 0 || x.Pickup == Nobody || x.Pickup == CreativeOnly && !p.Abilities.Instabuild ||
+		x.flight.kept && x.Owner != (entity.UUID{}) && x.Owner != p.UUID {
 		return
 	}
 	if x.Pickup == Anybody && !p.Abilities.Instabuild {
