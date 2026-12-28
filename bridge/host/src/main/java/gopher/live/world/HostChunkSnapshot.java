@@ -5,6 +5,7 @@ import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.value.Values;
 import gopher.value.block.BlockForms;
+import java.util.Arrays;
 import net.kyori.adventure.key.Key;
 import org.bukkit.ChunkSnapshot;
 import org.bukkit.Material;
@@ -34,7 +35,21 @@ public abstract class HostChunkSnapshot implements ChunkSnapshot {
         return snapshot;
     }
 
-    private void fill(HostWorld world, int chunkX, int chunkZ, boolean withBiomes, boolean withLight) {
+    /** Air, with the biomes that would be there. */
+    static HostChunkSnapshot empty(HostWorld world, int x, int z, boolean withBiomes) {
+        HostChunkSnapshot snapshot = HostContext.current().synthesizer().create(CLASS);
+        snapshot.describe(world, x, z);
+        Arrays.fill(snapshot.sections, new char[] {(char) BlockForms.stateOf(BlockForms.of(Material.AIR))});
+        if (withBiomes) {
+            snapshot.biomes = new char[snapshot.sections.length][];
+            for (int i = 0; i < snapshot.biomes.length; i++) {
+                snapshot.biomes[i] = Sections.chars(Live.core().blockBiomes(world.id(), x, (snapshot.minY >> 4) + i, z));
+            }
+        }
+        return snapshot;
+    }
+
+    private void describe(HostWorld world, int chunkX, int chunkZ) {
         x = chunkX;
         z = chunkZ;
         minY = world.getMinHeight();
@@ -43,6 +58,10 @@ public abstract class HostChunkSnapshot implements ChunkSnapshot {
         worldKey = world.key();
         fullTime = world.getFullTime();
         sections = new char[maxY - minY >> 4][];
+    }
+
+    private void fill(HostWorld world, int chunkX, int chunkZ, boolean withBiomes, boolean withLight) {
+        describe(world, chunkX, chunkZ);
         if (withBiomes) {
             biomes = new char[sections.length][];
         }
@@ -154,6 +173,16 @@ public abstract class HostChunkSnapshot implements ChunkSnapshot {
             default -> Sections.index(blockX, y, blockZ);
         };
         return Registries.BIOMES.get(section[cell]);
+    }
+
+    @Override
+    public double getRawBiomeTemperature(int blockX, int blockZ) {
+        return getRawBiomeTemperature(blockX, minY, blockZ);
+    }
+
+    @Override
+    public double getRawBiomeTemperature(int blockX, int y, int blockZ) {
+        return Weathers.temperature(getBiome(blockX, y, blockZ));
     }
 
     @Override

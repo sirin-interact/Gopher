@@ -48,9 +48,9 @@ public abstract class HostView implements InventoryView {
         Class<?> type = CLASSES.computeIfAbsent(api.getName(), name -> {
             Synthesizer synthesizer = HostContext.current().synthesizer();
             return synthesizer.load(synthesizer.register(ClassSpec.named(PREFIX + api.getSimpleName())
-                    .extending(HostView.class.getName()).implementing(name).traits(AnvilTraits.class.getName())));
+                    .extending(HostView.class.getName()).implementing(name).traits(ViewTraits.of(api.getSimpleName()))));
         });
-        HostView view = HostContext.current().synthesizer().instantiate(type, new AnvilTraits.Costs());
+        HostView view = HostContext.current().synthesizer().instantiate(type, AnvilTraits.costsOf(top));
         view.player = player;
         view.info = info;
         view.top = top;
@@ -116,6 +116,26 @@ public abstract class HostView implements InventoryView {
     @Override
     public String getTitle() {
         return Texts.toLegacy(title);
+    }
+
+    /** Only the window that is open can get another title. */
+    @Override
+    public void setTitle(String title) {
+        if (isOwn() || player.getOpenInventory() != this) {
+            throw new IllegalArgumentException("this window has no title that could change");
+        }
+        this.title = Texts.fromLegacy(title);
+        Live.core().viewSetTitle(player.getEntityId(), Texts.toBytes(this.title));
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public boolean setProperty(Property property, int value) {
+        if (isOwn() || property.getType() != getType()) {
+            return false;
+        }
+        Live.core().viewSetNumber(player.getEntityId(), (short) property.getId(), (short) value);
+        return true;
     }
 
     @Override

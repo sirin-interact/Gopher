@@ -24,6 +24,7 @@ import gopher.value.nbt.NbtReader;
 import gopher.value.nbt.NbtWriter;
 import gopher.value.persistent.DataContainer;
 import io.papermc.paper.math.Position;
+import io.papermc.paper.world.MoonPhase;
 import java.io.File;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -34,18 +35,22 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import net.kyori.adventure.audience.Audience;
+import org.bukkit.BlockChangeDelegate;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
+import org.bukkit.ChunkSnapshot;
 import org.bukkit.Difficulty;
 import org.bukkit.Effect;
 import org.bukkit.FeatureFlag;
@@ -58,6 +63,7 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.SoundCategory;
+import org.bukkit.TreeType;
 import org.bukkit.World;
 import org.bukkit.WorldBorder;
 import org.bukkit.WorldType;
@@ -65,6 +71,7 @@ import org.bukkit.block.Biome;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.FallingBlock;
@@ -72,6 +79,7 @@ import org.bukkit.entity.Item;
 import org.bukkit.entity.LightningStrike;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.SpawnCategory;
 import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.generator.BiomeProvider;
 import org.bukkit.generator.BlockPopulator;
@@ -90,6 +98,8 @@ public abstract class HostWorld implements World {
     /** Further away than any place in a world. */
     static final double FAR = 1e8;
     private static final int DAY = 24000;
+    private static final double SCATTER = 0.0075;
+    private static final int TICKS_BETWEEN_ANIMALS = 400;
     private static final int ON_SERVER_CLOCK = -1;
     private static final Environment[] ENVIRONMENTS =
             {Environment.NORMAL, Environment.NETHER, Environment.THE_END, Environment.CUSTOM};
@@ -639,6 +649,124 @@ public abstract class HostWorld implements World {
     @Override
     public boolean createExplosion(Location at, float power, boolean fire, boolean breaks, Entity source) {
         return Live.core().worldExplode(Places.toWire(at), power, fire, breaks, Entities.idOf(source));
+    }
+
+    @Override
+    public boolean createExplosion(
+            Entity source, Location at, float power, boolean fire, boolean breaks, boolean sparesSource) {
+        return createExplosion(at, power, fire, breaks, source);
+    }
+
+    @Override
+    public <T extends AbstractArrow> T spawnArrow(
+            Location at, Vector direction, float speed, float spread, Class<T> type) {
+        Random random = ThreadLocalRandom.current();
+        double scatter = SCATTER * spread;
+        Vector way = direction.clone().normalize().add(new Vector(random.nextGaussian() * scatter,
+                random.nextGaussian() * scatter, random.nextGaussian() * scatter)).multiply(speed);
+        return spawn(at.clone().setDirection(way), type, arrow -> arrow.setVelocity(way), SpawnReason.CUSTOM);
+    }
+
+    // ---- trees ----
+
+    @Override
+    public boolean generateTree(Location at, TreeType species) {
+        return Trees.grow(this, at, null, species);
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public boolean generateTree(Location at, TreeType species, BlockChangeDelegate receiver) {
+        return Trees.grow(this, at, species, receiver);
+    }
+
+    @Override
+    public boolean generateTree(Location at, Random random, TreeType species) {
+        return Trees.grow(this, at, random, species);
+    }
+
+    @Override
+    public boolean generateTree(Location at, Random random, TreeType species, Consumer<? super BlockState> change) {
+        return change == null ? generateTree(at, random, species) : Trees.growChanged(this, at, random, species, change);
+    }
+
+    @Override
+    public boolean generateTree(Location at, Random random, TreeType species, Predicate<? super BlockState> wanted) {
+        return wanted == null ? generateTree(at, random, species) : Trees.grow(this, at, random, species, wanted);
+    }
+
+    /** Fences and walls are higher than their block. */
+    @Override
+    public boolean hasCollisionsIn(BoundingBox box) {
+        BoundingBox wanted = box.clone();
+        for (int x = (int) Math.floor(box.getMinX()); x <= Math.floor(box.getMaxX()); x++) {
+            for (int z = (int) Math.floor(box.getMinZ()); z <= Math.floor(box.getMaxZ()); z++) {
+                for (int y = (int) Math.floor(box.getMinY()) - 1; y <= Math.floor(box.getMaxY()); y++) {
+                    for (BoundingBox part : getBlockAt(x, y, z).getCollisionShape().getBoundingBoxes()) {
+                        if (part.clone().shift(x, y, z).overlaps(wanted)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    // ---- climate and creatures ----
+
+    @Override
+    public double getTemperature(int x, int z) {
+        return getTemperature(x, getSeaLevel(), z);
+    }
+
+    @Override
+    public double getTemperature(int x, int y, int z) {
+        return Weathers.temperature(getBiome(x, y, z));
+    }
+
+    @Override
+    public double getHumidity(int x, int z) {
+        return getHumidity(x, getSeaLevel(), z);
+    }
+
+    @Override
+    public double getHumidity(int x, int y, int z) {
+        return Weathers.humidity(getBiome(x, y, z));
+    }
+
+    @Override
+    public ChunkSnapshot getEmptyChunkSnapshot(int x, int z, boolean withBiomes, boolean withTemperature) {
+        return HostChunkSnapshot.empty(this, x, z, withBiomes || withTemperature);
+    }
+
+    /** The caps that the core keeps, for each player. */
+    @Override
+    public int getSpawnLimit(SpawnCategory category) {
+        return switch (category) {
+            case MONSTER -> 70;
+            case ANIMAL -> 10;
+            case AMBIENT -> 15;
+            case WATER_AMBIENT -> 20;
+            case WATER_ANIMAL, WATER_UNDERGROUND_CREATURE, AXOLOTL -> 5;
+            default -> throw new IllegalArgumentException("nothing of the category " + category + " appears by itself");
+        };
+    }
+
+    @Override
+    public long getTicksPerSpawns(SpawnCategory category) {
+        getSpawnLimit(category);
+        return category == SpawnCategory.ANIMAL ? TICKS_BETWEEN_ANIMALS : 1;
+    }
+
+    @Override
+    public boolean hasBonusChest() {
+        return false;
+    }
+
+    @Override
+    public MoonPhase getMoonPhase() {
+        return MoonPhase.getPhase(getFullTime() / DAY);
     }
 
     @Override

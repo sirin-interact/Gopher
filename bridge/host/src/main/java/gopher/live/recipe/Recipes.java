@@ -28,6 +28,7 @@ import org.bukkit.inventory.CampfireRecipe;
 import org.bukkit.inventory.CookingRecipe;
 import org.bukkit.inventory.CraftingRecipe;
 import org.bukkit.inventory.FurnaceRecipe;
+import org.bukkit.inventory.ItemCraftResult;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.Recipe;
 import org.bukkit.inventory.RecipeChoice;
@@ -49,6 +50,9 @@ public final class Recipes {
 
     private final Map<NamespacedKey, Recipe> recipes = Collections.synchronizedMap(new LinkedHashMap<>());
 
+    /** What the version brings. */
+    private final Map<NamespacedKey, Recipe> usual;
+
     public Recipes() {
         Pack pack = HostContext.current().pack();
         for (String name : pack.keys(REGISTRY)) {
@@ -58,6 +62,7 @@ public final class Recipes {
                 recipes.put(key, recipe);
             }
         }
+        usual = Map.copyOf(recipes);
     }
 
     public Collection<Recipe> all() {
@@ -99,6 +104,35 @@ public final class Recipes {
             return false;
         }
         return recipes.remove(key) != null;
+    }
+
+    /** The recipe for what lies in a grid, or null. */
+    public Recipe crafting(ItemStack[] grid) {
+        return Crafting.find(all(), grid);
+    }
+
+    public ItemCraftResult craft(ItemStack[] grid) {
+        return Crafting.craft(crafting(grid), grid);
+    }
+
+    public void clear() {
+        keys().forEach(this::remove);
+    }
+
+    /** Those of the version come back and all others go. */
+    public void reset() {
+        keys().stream().filter(key -> recipes.get(key) != usual.get(key)).forEach(this::remove);
+        usual.forEach((key, recipe) -> {
+            if (!recipes.containsKey(key)) {
+                add(recipe);
+            }
+        });
+    }
+
+    private List<NamespacedKey> keys() {
+        synchronized (recipes) {
+            return List.copyOf(recipes.keySet());
+        }
     }
 
     public Recipe byKey(NamespacedKey key) {

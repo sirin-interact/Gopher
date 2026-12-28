@@ -8,11 +8,14 @@ import gopher.live.board.HostCriteria;
 import gopher.live.boss.Bars;
 import gopher.live.boss.HostBossBar;
 import gopher.live.entity.Snapshots;
+import gopher.live.loot.LootTraits;
 import gopher.live.player.HostBanList;
 import gopher.live.player.Whitelist;
 import gopher.live.recipe.Recipes;
+import gopher.live.structure.HostStructures;
 import gopher.live.terrain.Terrain;
 import gopher.live.terrain.Terrains;
+import gopher.live.trade.Merchants;
 import gopher.live.world.HostBorder;
 import gopher.live.world.HostWorld;
 import gopher.live.world.Worlds;
@@ -22,12 +25,18 @@ import gopher.value.nbt.Nbt;
 import gopher.value.profile.HostProfile;
 import gopher.value.profile.Profiles;
 import gopher.value.text.Texts;
+import io.papermc.paper.ban.BanListType;
 import io.papermc.paper.configuration.ServerConfiguration;
+import io.papermc.paper.datapack.DatapackManager;
 import io.papermc.paper.math.Position;
 import io.papermc.paper.threadedregions.scheduler.AsyncScheduler;
 import io.papermc.paper.threadedregions.scheduler.GlobalRegionScheduler;
 import io.papermc.paper.threadedregions.scheduler.RegionScheduler;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.io.IOException;
 import java.net.InetAddress;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -37,8 +46,10 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
@@ -49,6 +60,7 @@ import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.Server;
+import org.bukkit.ServerTickManager;
 import org.bukkit.World;
 import org.bukkit.WorldBorder;
 import org.bukkit.WorldCreator;
@@ -62,28 +74,37 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityFactory;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.SpawnCategory;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.server.BroadcastMessageEvent;
 import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemCraftResult;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.Merchant;
 import org.bukkit.inventory.Recipe;
+import org.bukkit.loot.LootTable;
 import org.bukkit.permissions.Permissible;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.messaging.StandardMessenger;
 import org.bukkit.scheduler.BukkitScheduler;
 import org.bukkit.scoreboard.Criteria;
 import org.bukkit.scoreboard.ScoreboardManager;
+import org.bukkit.structure.StructureManager;
+import org.bukkit.util.CachedServerIcon;
 
 /** The server with everything that lives in the core. */
 public abstract class LiveServer extends ValueServer {
     private static final String OPERATORS = "ops";
     private static final double NANOS_PER_MILLI = 1e6;
+    private static final int FARTHEST = 29_999_984;
 
     private final TickClock clock = new TickClock();
     private Recipes recipes;
     private ScoreboardManager scoreboards;
+    private StructureManager structures;
+    private Optional<CachedServerIcon> icon;
 
     TickClock clock() {
         return clock;
@@ -296,6 +317,22 @@ public abstract class LiveServer extends ValueServer {
     @SuppressWarnings({"unchecked", "rawtypes"})
     public <T extends BanList<?>> T getBanList(BanList.Type type) {
         return (T) (BanList) (type == BanList.Type.IP ? HostBanList.addresses() : HostBanList.players());
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <B extends BanList<E>, E> B getBanList(BanListType<B> type) {
+        return (B) (type == BanListType.IP ? HostBanList.addresses() : HostBanList.players());
+    }
+
+    @Override
+    public void reloadWhitelist() {
+        dispatchCommand(getConsoleSender(), "minecraft:whitelist reload");
+    }
+
+    @Override
+    public void savePlayers() {
+        dispatchCommand(getConsoleSender(), "minecraft:save-all");
     }
 
     @Override
@@ -565,6 +602,49 @@ public abstract class LiveServer extends ValueServer {
     }
 
     @Override
+    public int getMaxWorldSize() {
+        return FARTHEST;
+    }
+
+    @Override
+    public int getSpawnLimit(SpawnCategory category) {
+        return getWorlds().getFirst().getSpawnLimit(category);
+    }
+
+    @Override
+    public int getTicksPerSpawns(SpawnCategory category) {
+        return (int) getWorlds().getFirst().getTicksPerSpawns(category);
+    }
+
+    @Override
+    public boolean getGenerateStructures() {
+        return getWorlds().getFirst().canGenerateStructures();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public String getWorldType() {
+        return "minecraft:" + getWorlds().getFirst().getWorldType().getName().toLowerCase(Locale.ROOT);
+    }
+
+    /** There is no such pause here. */
+    @Override
+    public long getConnectionThrottle() {
+        return -1;
+    }
+
+    @Override
+    public Component shutdownMessage() {
+        return Component.text("Server closed");
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public String getShutdownMessage() {
+        return Texts.toLegacy(shutdownMessage());
+    }
+
+    @Override
     public boolean getAllowNether() {
         return ServerState.flag("allowNether");
     }
@@ -680,6 +760,140 @@ public abstract class LiveServer extends ValueServer {
     @Override
     public boolean removeRecipe(NamespacedKey key) {
         return recipes().remove(key);
+    }
+
+    @Override
+    public boolean addRecipe(Recipe recipe, boolean resend) {
+        return addRecipe(recipe);
+    }
+
+    @Override
+    public boolean addRecipes(Iterable<Recipe> added) {
+        boolean all = true;
+        for (Recipe recipe : added) {
+            all &= addRecipe(recipe);
+        }
+        return all;
+    }
+
+    @Override
+    public boolean removeRecipe(NamespacedKey key, boolean resend) {
+        return removeRecipe(key);
+    }
+
+    @Override
+    public boolean removeRecipes(Iterable<NamespacedKey> keys) {
+        boolean all = true;
+        for (NamespacedKey key : keys) {
+            all &= removeRecipe(key);
+        }
+        return all;
+    }
+
+    @Override
+    public void clearRecipes() {
+        recipes().clear();
+    }
+
+    @Override
+    public void resetRecipes() {
+        recipes().reset();
+    }
+
+    /** Every change is sent at once. */
+    @Override
+    public void updateRecipes() {}
+
+    @Override
+    public Recipe getCraftingRecipe(ItemStack[] grid, World world) {
+        return recipes().crafting(grid);
+    }
+
+    @Override
+    public ItemCraftResult craftItemResult(ItemStack[] grid, World world) {
+        return recipes().craft(grid);
+    }
+
+    @Override
+    public ItemCraftResult craftItemResult(ItemStack[] grid, World world, Player player) {
+        return recipes().craft(grid);
+    }
+
+    // ---- merchants, loot and structures ----
+
+    @Override
+    public Merchant createMerchant() {
+        return Merchants.create(null);
+    }
+
+    @Override
+    public Merchant createMerchant(Component title) {
+        return Merchants.create(title);
+    }
+
+    @Override
+    public Merchant createMerchant(String title) {
+        return Merchants.create(title == null ? null : Texts.fromLegacy(title));
+    }
+
+    @Override
+    public LootTable getLootTable(NamespacedKey key) {
+        return LootTraits.of(key);
+    }
+
+    @Override
+    public synchronized StructureManager getStructureManager() {
+        if (structures == null) {
+            structures = new HostStructures(getLevelDirectory());
+        }
+        return structures;
+    }
+
+    // ---- the look of the server ----
+
+    @Override
+    public CachedServerIcon getServerIcon() {
+        if (icon == null) {
+            Path file = HostContext.current().serverFolder().resolve("server-icon.png");
+            try {
+                icon = Optional.ofNullable(Files.exists(file) ? HostIcon.read(file) : null);
+            } catch (IOException | IllegalArgumentException e) {
+                icon = Optional.empty();
+            }
+        }
+        return icon.orElse(null);
+    }
+
+    @Override
+    public CachedServerIcon loadServerIcon(File file) throws IOException {
+        if (!file.isFile()) {
+            throw new IllegalArgumentException(file + " is not a file");
+        }
+        return HostIcon.read(file.toPath());
+    }
+
+    @Override
+    public CachedServerIcon loadServerIcon(BufferedImage image) throws IOException {
+        return HostIcon.of(image);
+    }
+
+    @Override
+    public CommandSender createCommandSender(Consumer<? super Component> feedback) {
+        return FeedbackTraits.of(feedback);
+    }
+
+    @Override
+    public ServerTickManager getServerTickManager() {
+        return part(ServerTickManager.class, ServerTraits.Ticking.class);
+    }
+
+    @Override
+    public DatapackManager getDatapackManager() {
+        return part(DatapackManager.class, ServerTraits.Packs.class);
+    }
+
+    private static <T> T part(Class<T> type, Class<?> traits) {
+        return HostContext.current().synthesizer().create(type.getName(), null, traits.getName());
     }
 
     @Override

@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.function.Predicate;
 import org.bukkit.Chunk;
 import org.bukkit.ChunkSnapshot;
+import org.bukkit.block.Biome;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.data.BlockData;
@@ -173,6 +174,11 @@ public abstract class HostChunk implements Chunk {
     @Override
     public boolean contains(BlockData block) {
         return getChunkSnapshot(false, false, false, false).contains(block);
+    }
+
+    @Override
+    public boolean contains(Biome biome) {
+        return getChunkSnapshot(false, true, false, false).contains(biome);
     }
 
     @Override

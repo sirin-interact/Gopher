@@ -2,6 +2,7 @@ package gopher.live.player;
 
 import com.destroystokyo.paper.profile.PlayerProfile;
 import gopher.live.Live;
+import gopher.value.data.Locations;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtReader;
 import gopher.value.persistent.DataContainer;
@@ -39,7 +40,7 @@ public abstract class HostOfflinePlayer implements OfflinePlayer {
     }
 
     /** What the game has saved, or an empty compound for somebody who never played here. */
-    private Compound saved() {
+    Compound saved() {
         byte[] file = Live.core().serverOffline(id);
         return file == null ? Compound.EMPTY : (Compound) NbtReader.network(file);
     }
@@ -185,6 +186,11 @@ public abstract class HostOfflinePlayer implements OfflinePlayer {
         World world = worldOf(respawn.string("dimension"));
         return at.size() < 3 || world == null ? null
                 : new Location(world, decimal(at, 0), decimal(at, 1), decimal(at, 2));
+    }
+
+    Location lastDeath() {
+        Compound at = saved().compound("LastDeathLocation");
+        return at == null || at.isEmpty() ? null : Locations.toJava(at);
     }
 
     @Override

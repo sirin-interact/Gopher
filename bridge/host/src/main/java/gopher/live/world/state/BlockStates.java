@@ -4,6 +4,7 @@ import gopher.boot.HostContext;
 import gopher.boot.pack.PackTables;
 import gopher.gen.BlockView;
 import gopher.live.Live;
+import gopher.live.loot.LootTraits;
 import gopher.live.world.HostWorld;
 import gopher.live.world.PlannedBlock;
 import gopher.synth.ClassSpec;
@@ -35,6 +36,16 @@ public final class BlockStates {
     private static final Map<String, Supplier<HostBlockState>> FACTORIES = new ConcurrentHashMap<>();
 
     static {
+        TRAITS.put("org.bukkit.loot.Lootable", LootTraits.Hidden.class);
+        TRAITS.put("com.destroystokyo.paper.loottable.LootableInventory", LootTraits.Refilled.class);
+        TRAITS.put("org.bukkit.block.Beacon", StationTraits.OfBeacon.class);
+        TRAITS.put("org.bukkit.block.Beehive", StationTraits.OfHive.class);
+        TRAITS.put("org.bukkit.block.DecoratedPot", StationTraits.OfPot.class);
+        TRAITS.put("org.bukkit.block.Crafter", StationTraits.OfCrafter.class);
+        TRAITS.put("org.bukkit.block.ChiseledBookshelf", StationTraits.OfBookshelf.class);
+        TRAITS.put("org.bukkit.block.CommandBlock", StationTraits.OfCommands.class);
+        TRAITS.put("org.bukkit.block.Structure", StationTraits.OfStructure.class);
+        TRAITS.put("org.bukkit.block.TrialSpawner", StationTraits.OfTrial.class);
         TRAITS.put("org.bukkit.block.Sign", TileTraits.OfSign.class);
         TRAITS.put("org.bukkit.block.Skull", TileTraits.OfSkull.class);
         TRAITS.put("org.bukkit.block.Banner", TileTraits.OfBanner.class);

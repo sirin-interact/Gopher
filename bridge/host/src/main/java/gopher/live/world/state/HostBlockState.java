@@ -30,8 +30,11 @@ import org.bukkit.plugin.Plugin;
  * without a snapshot.
  */
 public abstract class HostBlockState implements BlockState, Fields {
+    private static final int[] NOWHERE = new int[3];
+
     /** Null when the block is in no world. */
     private Block block;
+    private int[] offset = NOWHERE;
     private BlockData data;
     private Compound tile;
     /** The type of that block entity. */
@@ -45,6 +48,11 @@ public abstract class HostBlockState implements BlockState, Fields {
         this.tile = tile;
         kind = BlockStates.entityOf(data);
         this.snapshot = snapshot;
+    }
+
+    /** Where a block is inside of something that is in no world. */
+    public final void at(int x, int y, int z) {
+        offset = new int[] {x, y, z};
     }
 
     /** What the block entity saves, or null for a block without one. */
@@ -129,22 +137,22 @@ public abstract class HostBlockState implements BlockState, Fields {
 
     @Override
     public int getX() {
-        return block == null ? 0 : block.getX();
+        return block == null ? offset[0] : block.getX();
     }
 
     @Override
     public int getY() {
-        return block == null ? 0 : block.getY();
+        return block == null ? offset[1] : block.getY();
     }
 
     @Override
     public int getZ() {
-        return block == null ? 0 : block.getZ();
+        return block == null ? offset[2] : block.getZ();
     }
 
     @Override
     public Location getLocation() {
-        return block == null ? new Location(null, 0, 0, 0) : block.getLocation();
+        return block == null ? new Location(null, getX(), getY(), getZ()) : block.getLocation();
     }
 
     @Override

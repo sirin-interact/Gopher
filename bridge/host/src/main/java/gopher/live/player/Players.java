@@ -45,8 +45,10 @@ public final class Players {
         synthesizer.register(ClassSpec.named(HUMAN).extending(HostPlayer.class.getName())
                 .traits(NewerPlayer.class.getName())
                 .field(HostSender.PERMISSION_FIELD, PermissibleBase.class.getName()).open());
-        synthesizer.register(ClassSpec.named(PLAYER).extending(HUMAN).traits(HostPlayer.Traits.class.getName()));
-        synthesizer.register(ClassSpec.named(OFFLINE).extending(HostOfflinePlayer.class.getName()));
+        synthesizer.register(ClassSpec.named(PLAYER).extending(HUMAN).traits(HostPlayer.Traits.class.getName(),
+                Shown.class.getName()));
+        synthesizer.register(ClassSpec.named(OFFLINE).extending(HostOfflinePlayer.class.getName())
+                .traits(OfflineStatistics.class.getName()));
         synthesizer.register(ClassSpec.named(HostConnection.CLASS).extending(HostConnection.class.getName()));
     }
 

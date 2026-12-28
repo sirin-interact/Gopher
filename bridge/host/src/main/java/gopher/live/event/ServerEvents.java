@@ -10,6 +10,7 @@ import gopher.gen.Admission;
 import gopher.gen.Events;
 import gopher.gen.Profile;
 import gopher.live.Enums;
+import gopher.live.HostIcon;
 import gopher.live.Live;
 import gopher.live.LiveModule;
 import gopher.live.player.Addresses;
@@ -51,6 +52,8 @@ final class ServerEvents {
     private static final MethodHandle PING = Constructors.of(MethodType.methodType(PaperServerListPingEvent.class,
             StatusClient.class, Component.class, int.class, int.class, String.class, int.class,
             CachedServerIcon.class, String.class));
+
+    private static final int UNTOLD = -1;
 
     private ServerEvents() {}
 
@@ -150,23 +153,45 @@ final class ServerEvents {
         StatusClient client = HostContext.current().synthesizer().create(StatusClient.class.getName(),
                 new ClientTraits.Client(Addresses.parse(e.address()), e.host()), ClientTraits.class.getName());
         Component motd = Wire.text(e.motd());
+        CachedServerIcon icon = HostIcon.of(e.icon());
+        String version = e.version().isEmpty() ? Bukkit.getName() + ' ' + Bukkit.getMinecraftVersion() : e.version();
         PaperServerListPingEvent event;
         try {
             event = (PaperServerListPingEvent) PING.invokeExact(client, motd, e.online(), e.max(),
-                    Bukkit.getName() + ' ' + Bukkit.getMinecraftVersion(), Values.current().protocol(),
-                    (CachedServerIcon) null, "");
+                    version, e.protocol(), icon, "");
         } catch (Throwable failure) {
             throw Failures.unchecked(failure);
         }
-        EventBridge.call(e, event);
+        for (Profile player : e.sample()) {
+            event.getListedPlayers().add(new PaperServerListPingEvent.ListedPlayerInfo(player.name(), player.id()));
+        }
+        Bukkit.getPluginManager().callEvent(event);
+        if (event.isCancelled()) {
+            e.hidden(true);
+        }
+        if (!version.equals(event.getVersion())) {
+            e.version(event.getVersion());
+        }
+        if (event.getProtocolVersion() != e.protocol()) {
+            e.protocol(event.getProtocolVersion());
+        }
+        if (event.getServerIcon() != icon) {
+            e.icon(HostIcon.bytesOf(event.getServerIcon()));
+        }
+        List<Profile> sample = event.getListedPlayers().stream()
+                .map(player -> new Profile(player.id(), player.name(), List.of())).toList();
+        if (!sample.equals(e.sample())) {
+            e.sample(sample);
+        }
         if (event.motd() != motd) {
             e.motd(Wire.text(event.motd()));
         }
         if (event.getMaxPlayers() != e.max()) {
             e.max(event.getMaxPlayers());
         }
-        if (event.getNumPlayers() != e.online()) {
-            e.online(event.getNumPlayers());
+        int online = event.shouldHidePlayers() ? UNTOLD : event.getNumPlayers();
+        if (online != e.online()) {
+            e.online(online);
         }
     }
 }
