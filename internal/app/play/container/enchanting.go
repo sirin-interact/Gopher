@@ -100,11 +100,15 @@ func (e *enchanting) take(n int32) {
 	if !p.Creative() {
 		e.in.Take(1, price)
 	}
-	e.in.Set(0, e.screen.book.Enchantments.Enchant(x, list))
+	made := e.screen.book.Enchantments.Enchant(x, list)
+	e.in.Set(0, made)
 	e.ready = false
 	p.SetEnchantSeed(int32(uint32(p.Rand().IntN(math.MaxUint32 + 1))))
 	p.AddLevels(-min(price, p.Levels()))
 	e.window.used()
+	if tell := e.screen.hooks.Enchanted; tell != nil {
+		tell(made, price)
+	}
 }
 
 // EnchantingTable returns the window of an enchanting table. shelves counts the bookshelves around it.

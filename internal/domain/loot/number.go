@@ -173,6 +173,9 @@ func readBounds(n datafile.Node) bounds {
 		v := n.Float()
 		return bounds{v, v, true, true}
 	}
+	if n.Present() && !n.IsObject() {
+		n.Failf("want a number or a range")
+	}
 	least, most := n.Field("min"), n.Field("max")
 	return bounds{least.FloatOr(0), most.FloatOr(0), least.Present(), most.Present()}
 }

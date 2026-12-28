@@ -175,6 +175,26 @@ func TestMatches(t *testing.T) {
 	}
 }
 
+func TestSameByHash(t *testing.T) {
+	c := testCatalog(t)
+	h, stone, sword := item.NewHashes(c), stack(c, "stone", 1), stack(c, "sword", 1)
+	var all []item.Stack
+	for range 2 { // equal ones that share nothing
+		all = append(all, item.Stack{}, stone, stone.WithCount(3), sword, c.WithDamage(sword, 5), c.WithDamage(sword, 6),
+			c.With(stone, c.Types.CustomName, "Blade"), c.With(sword, c.Types.CustomName, "Blade"), c.With(c.WithDamage(sword, 5), c.Types.CustomName, "Blade"),
+			c.With(stone, component(c, "custom_data"), nbt.NewCompound().Put("a", int32(1)).Put("b", int32(2))),
+			c.With(stone, component(c, "custom_data"), nbt.NewCompound().Put("b", int32(2)).Put("a", int32(1))),
+			c.With(stone, component(c, "creative_slot_lock"), item.Opaque{1}), c.With(stone, component(c, "creative_slot_lock"), item.Opaque{2})) // without a hash
+	}
+	for i, a := range all {
+		for j, b := range all {
+			if want := item.Same(a, b); h.Same(a, b) != want {
+				t.Errorf("%d and %d are the same: want %v", i, j, want)
+			}
+		}
+	}
+}
+
 func TestBundles(t *testing.T) {
 	c := testCatalog(t)
 	stone, pearl, bundle := stack(c, "stone", 64), stack(c, "ender_pearl", 16), stack(c, "bundle", 1)

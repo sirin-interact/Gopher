@@ -114,12 +114,17 @@ func (s *Screen) SmithingTable(st Station) *Window {
 	for i := range inputs {
 		inputs[i].Accept = func(x item.Stack) bool { return s.book.FitsSmithing(i, x) }
 	}
-	made := w.station(s, true, func(in *inventory.Inventory) item.Stack {
-		out, _ := s.book.Forge(in.Get(0), in.Get(1), in.Get(2))
+	var by *recipe.Smithing
+	made := w.station(s, true, func(in *inventory.Inventory) (out item.Stack) {
+		out, by = s.book.Forge(in.Get(0), in.Get(1), in.Get(2))
 		return out
 	}, func(in *inventory.Inventory) {
+		forged, used := by, make([]item.Stack, result)
 		for i := range result {
-			in.Take(i, 1)
+			used[i] = in.Take(i, 1)
+		}
+		if forged != nil { // otherwise only a listener has made something of it
+			s.crafted(forged.Name, used)
 		}
 	}, inputs[:]...)
 	w.addPlayer()
@@ -163,7 +168,12 @@ func (s *Screen) Stonecutter(st Station) *Window {
 			return item.Stack{}
 		}
 		return choices[picked].Result
-	}, func(in *inventory.Inventory) { in.Take(0, 1) }, inventory.Slot{})
+	}, func(in *inventory.Inventory) {
+		used := in.Take(0, 1)
+		if picked != nonePicked { // otherwise only a plugin has made something of it
+			s.crafted(choices[picked].Name, []item.Stack{used})
+		}
+	}, inventory.Slot{})
 	w.addPlayer()
 	w.Route = func(at int, x item.Stack) []inventory.Range {
 		switch {

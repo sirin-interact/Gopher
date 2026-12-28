@@ -116,6 +116,9 @@ func (p *parser) file(kind string, name key.Key) (datafile.Node, error) {
 
 // include reads another file as part of the one that names it.
 func (p *parser) include(kind string, n datafile.Node, read func(*parser, datafile.Node)) {
+	if n.Err() != nil {
+		return // or a file that names itself twice would be read 2^maxDepth times
+	}
 	inner := *p
 	if inner.nested++; inner.nested > maxDepth {
 		n.Failf("files include each other")
@@ -133,7 +136,7 @@ func (p *parser) include(kind string, n datafile.Node, read func(*parser, datafi
 
 func (p *parser) predicateFile(n datafile.Node) condition {
 	c := condition(never)
-	p.include("predicate", n, func(p *parser, doc datafile.Node) { c = p.condition(doc) })
+	p.include("predicate", n, func(p *parser, doc datafile.Node) { c = p.needed(doc) })
 	return c
 }
 

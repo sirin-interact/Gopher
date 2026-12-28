@@ -1,0 +1,47 @@
+package container
+
+import (
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+)
+
+// Hooks tell the progress of a player what was made and paid for. Each may be nil, and must not change what a window shows.
+type Hooks struct {
+	// May tells whether the player is allowed to craft a recipe.
+	May func(recipe key.Key) bool
+	// Crafted is told what a recipe of a crafting grid, smithing table or stonecutter used up.
+	Crafted func(recipe key.Key, used []item.Stack)
+	// Cooked is told the recipes of everything that came out of a furnace since the last time.
+	Cooked func(recipes []key.Key)
+	// Enchanted is told the levels that the player paid, not those that the offer asked for.
+	Enchanted func(made item.Stack, levels int32)
+	// Brewed is told about a bottle that the player took out of a brewing stand.
+	Brewed func(potion key.Key)
+}
+
+// SetHooks replaces who is told what the player makes.
+func (s *Screen) SetHooks(h Hooks) {
+	s.hooks = h
+	s.Relearn()
+}
+
+// Relearn looks again at what the player is allowed to craft. What a plugin has made of a grid stays as long as the recipe is the same.
+func (s *Screen) Relearn() {
+	for _, w := range [...]*Window{s.own, s.open} {
+		if w == nil || w.crafts == nil {
+			continue
+		}
+		c := w.crafts
+		if made, _ := s.book.CraftIf(&c.grid, s.hooks.May); made.Recipe != c.entry {
+			w.again(&c.computed)
+		}
+	}
+}
+
+func (s *Screen) crafted(recipe key.Key, used []item.Stack) {
+	if s.hooks.Crafted != nil {
+		s.hooks.Crafted(recipe, slices.DeleteFunc(used, item.Stack.Empty))
+	}
+}

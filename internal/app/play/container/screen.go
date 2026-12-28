@@ -42,6 +42,7 @@ type Screen struct {
 	book     *recipe.Book
 	player   Player
 	listener Listener
+	hooks    Hooks
 	hashes   *item.Hashes
 	own      *Window
 	open     *Window
@@ -340,7 +341,8 @@ func (s *Screen) DropHeld(all bool) {
 		return
 	}
 	// Dropping can change the slot again, and then the client has to hear of it.
-	if at := w.places[held]; at != notInWindow && item.Equal(w.seen.slots[at], before) {
+	if at := w.places[held]; at != notInWindow {
+		w.seen.wrong[at] = w.seen.wrong[at] || !item.Equal(w.seen.slots[at], before)
 		w.seen.slots[at] = s.Inv.Get(held)
 	}
 	s.player.Drop(x)
