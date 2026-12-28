@@ -99,12 +99,12 @@ func (h *Host) start(ctx context.Context, b port.Boot) (s *session, err error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := child.Degraded(); err != nil {
-		h.o.Log.Warn("the plugin host is less protected than usual", "error", err)
-	}
 	doors, err := lobby.connect(ctx, child)
 	if err != nil {
 		return nil, errors.Join(err, child.Kill())
+	}
+	if err := child.Degraded(); err != nil {
+		h.o.Log.Warn("the plugin host is less protected than usual", "error", err)
 	}
 	data := b.Data
 	if data == nil {

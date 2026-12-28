@@ -120,9 +120,7 @@ func (h *Helper) launch(ctx context.Context, s *session) error {
 		return err
 	}
 	h.o.Running(true)
-	if err := errors.Join(s.child.Degraded(), yield(s.child.PID())); err != nil {
-		h.o.Log.Warn("The helper runs with less care than usual", "error", err)
-	}
+	careless := errors.Join(s.child.Degraded(), yield(s.child.PID()))
 	c, err := accept(ctx, l, token, s.child)
 	if err != nil {
 		_ = s.child.Kill()
@@ -132,6 +130,9 @@ func (h *Helper) launch(ctx context.Context, s *session) error {
 			err = fmt.Errorf("%w: %s", err, last)
 		}
 		return err
+	}
+	if careless != nil { // a child that has ended refuses everything
+		h.o.Log.Warn("The helper runs with less care than usual", "error", careless)
 	}
 	s.conn = c.(*net.TCPConn)
 	return nil
