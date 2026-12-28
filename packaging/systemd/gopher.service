@@ -5,7 +5,7 @@ Wants=network-online.target
 After=network-online.target gopher.socket
 Requires=gopher.socket
 StartLimitIntervalSec=10min
-StartLimitBurst=4
+StartLimitBurst=10
 
 [Service]
 Type=exec
