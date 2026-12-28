@@ -31,8 +31,10 @@ class LogOutputTest {
                 throw new NoClassDefFoundError();
             }
         };
+        failure.initCause(new IllegalStateException("the reason"));
         new LogOutput(bytes, false).write(LogOutput.Level.ERROR, "Plugin", "It broke", failure);
         assertTrue(written().contains("It broke\n" + failure.getClass().getName()), this::written);
+        assertTrue(written().contains("\n\tat ") && written().contains("Caused by: " + failure.getCause()), this::written);
     }
 
     @Test
