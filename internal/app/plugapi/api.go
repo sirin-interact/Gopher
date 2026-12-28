@@ -51,6 +51,7 @@ type Game struct {
 	Encode    func(out.Message) ([]byte, error) // makes a frame, on any goroutine
 	Items     *item.Catalog
 	Screen    func(*entities.Player) *container.Screen
+	Entered   func(*tick.Level, *entity.Entity) // hears of entities that plugins have put into a level; may be nil
 
 	Level   func() *port.LevelInfo // while a level is open
 	Sea     func(*tick.Level) int32

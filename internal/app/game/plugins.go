@@ -63,6 +63,7 @@ func (g *Game) attachPlugins() {
 	a := plugapi.Game{
 		Entities: g.entities, Sessions: g.sessions, Publisher: g.publisher, Encode: o.Encode, Items: g.items,
 		Screen:  func(p *entities.Player) *container.Screen { return g.byBody[p.ID].screen },
+		Entered: g.blocks.Track,
 		Level:   func() *port.LevelInfo { return g.levels.info },
 		Sea:     func(l *tick.Level) int32 { return g.seaLevel(g.land(l)) },
 		Players: o.Players, Access: o.Lists, OpLevel: o.OpLevel, Known: o.Known, Properties: func() plugapi.Properties { return o.Plugins.Properties },

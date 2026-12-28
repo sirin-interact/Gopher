@@ -91,6 +91,9 @@ func (a *API) add(e *entity.Entity, reason string) (bool, error) {
 		a.abort(e)
 		return false, fmt.Errorf("%w: %w", ErrState, err)
 	}
+	if entered := a.game.Entered; entered != nil {
+		entered(l, e)
+	}
 	return true, nil
 }
 
