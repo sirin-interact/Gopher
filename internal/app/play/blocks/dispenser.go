@@ -1,0 +1,373 @@
+package blocks
+
+import (
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+const dispenserDelay = 4
+
+func updateDispenser(l *level, p pos, s state, _ registry.ID, _ bool) {
+	fed := l.powered(p) || l.powered(block.Next(p, geom.Up))
+	on := l.b.table.Is(s, block.Triggered)
+	switch {
+	case fed && !on:
+		l.schedule(p, s, dispenserDelay)
+		l.set(p, l.b.table.Put(s, block.Triggered, true), 0)
+	case !fed && on:
+		l.set(p, l.b.table.Put(s, block.Triggered, false), 0)
+	}
+}
+
+// chosenSlot picks one of the filled slots at random, or returns -1.
+func (l *level) chosenSlot(v Inventory) int {
+	slot, n := -1, 0
+	for i := range v.Len() {
+		if !empty(v.Get(i)) {
+			if n++; l.oneIn(n) {
+				slot = i
+			}
+		}
+	}
+	return slot
+}
+
+func tickDispenser(l *level, p pos, s state) {
+	d := l.storageAt(p)
+	if d == nil {
+		return
+	}
+	slot := l.chosenSlot(d.Inventory)
+	if slot < 0 {
+		l.happen(p, "SOUND_DISPENSER_FAIL", 0, 0)
+		return
+	}
+	l.dispense(p, s, d, slot, l.b.dispenses)
+}
+
+func (b *Blocks) dispenses(s item.Stack) *registry.Dispense {
+	if int(s.Item) < len(b.data.Dispense) {
+		return &b.data.Dispense[s.Item]
+	}
+	return &onlyDrops
+}
+
+func tickDropper(l *level, p pos, s state) {
+	d := l.storageAt(p)
+	if d == nil {
+		return
+	}
+	slot := l.chosenSlot(d.Inventory)
+	if slot < 0 {
+		l.happen(p, "SOUND_DISPENSER_FAIL", 0, 0)
+		return
+	}
+	way := l.b.table.Facing(s)
+	at := block.Next(p, way)
+	if to := l.ports(nil, at, block.Opposite(way)); len(to) > 0 {
+		l.moveOne([]Port{{Inventory: d.Inventory, Index: slot}}, p, to, at, false)
+		return
+	}
+	l.dispense(p, s, d, slot, func(item.Stack) *registry.Dispense { return &onlyDrops })
+}
+
+var onlyDrops = registry.Dispense{Kinds: []string{"drop_item"}}
+
+// dispense uses one item of a slot. how tells what the version does with an item.
+func (l *level) dispense(p pos, s state, d *Storage, slot int, how func(item.Stack) *registry.Dispense) {
+	single := d.Inventory.Get(slot).WithCount(1)
+	used := &dispensing{l: l, at: p, state: s, way: l.b.table.Facing(s), rest: d.Inventory}
+	used.speed = used.throwSpeed()
+	given := single
+	allowed := l.b.env.Listener.Dispensing(l.place(p, s), &given, &used.speed)
+	// The listener may have changed the content or taken the block away.
+	st := d.Inventory.Get(slot)
+	if given.Count = min(given.Count, 1); !allowed || empty(given) || l.get(p) != s || !item.Same(st, single) {
+		return
+	}
+	replaced := !item.Same(given, single)
+	if used.stack = st; replaced {
+		used.stack = given
+	}
+	used.info = how(given)
+	for _, kind := range used.info.Kinds {
+		do, ok := dispensers[kind]
+		if !ok {
+			do = (*dispensing).byBeing
+			used.kind = kind
+		}
+		if do(used) {
+			break
+		}
+	}
+	if replaced {
+		if item.Equal(used.stack, given) {
+			return
+		}
+		used.stack = st.WithCount(st.Count - 1)
+	}
+	d.Inventory.Set(slot, used.stack)
+}
+
+// dispensing is one use of a dispenser.
+type dispensing struct {
+	l     *level
+	at    pos
+	state state
+	way   face
+	kind  string
+	rest  Inventory
+	stack item.Stack
+	info  *registry.Dispense
+	speed geom.Vec3 // of what is thrown
+}
+
+func (d *dispensing) front() pos { return block.Next(d.at, d.way) }
+
+// spend uses up one item, and puts what is left of it into the dispenser or in front of it.
+func (d *dispensing) spend(left item.Stack) {
+	if d.stack.Count--; d.stack.Count <= 0 {
+		d.stack = left
+		return
+	}
+	if !empty(left) && !insert(allPorts(nil, d.rest, nil), left) {
+		d.throw(left)
+	}
+}
+
+func (d *dispensing) sound(ok bool) {
+	name := "SOUND_DISPENSER_DISPENSE"
+	if !ok {
+		name = "SOUND_DISPENSER_FAIL"
+	}
+	d.l.happen(d.at, name, 0, 0)
+	if ok {
+		d.l.happen(d.at, "PARTICLES_SHOOT_SMOKE", int32(d.way), 0)
+	}
+}
+
+// dispensers are the kinds that have to do with blocks. Everything else is the business of entities.
+var dispensers = map[string]func(*dispensing) bool{
+	"drop_item":             (*dispensing).drop,
+	"empty_bucket":          (*dispensing).emptyBucket,
+	"fill_bucket":           (*dispensing).fillBucket,
+	"fill_bottle":           (*dispensing).fillBottle,
+	"ignite":                (*dispensing).ignite,
+	"grow_plant":            (*dispensing).growPlant,
+	"spawn_tnt":             (*dispensing).spawnTnt,
+	"place_block":           (*dispensing).placeBlock,
+	"charge_respawn_anchor": (*dispensing).chargeAnchor,
+	"transform_block":       (*dispensing).transform,
+}
+
+func (d *dispensing) byBeing() bool {
+	left, ok := d.l.b.env.Beings.Dispense(d.l.place(d.at, d.state), d.way, d.kind, d.stack, d.info)
+	if ok {
+		d.stack = left
+		d.sound(true)
+	}
+	return ok
+}
+
+func (d *dispensing) drop() bool {
+	single := d.stack
+	single.Count = 1
+	d.throw(single)
+	d.sound(true)
+	if d.stack.Count--; d.stack.Count <= 0 {
+		d.stack = item.Stack{}
+	}
+	return true
+}
+
+func (d *dispensing) throwSpeed() geom.Vec3 {
+	to, r := block.Toward(d.way), d.l.b.rand
+	force := r.Float64()*0.1 + 0.2
+	spread := func(v float64) float64 { return v + (r.Float64()-r.Float64())*0.0172275*6 }
+	return geom.Vec3{X: spread(to.X * force), Y: spread(0.2), Z: spread(to.Z * force)}
+}
+
+func (d *dispensing) throw(s item.Stack) {
+	to, at := block.Toward(d.way), block.Middle(d.at)
+	at = geom.Vec3{X: at.X + 0.7*to.X, Y: at.Y + 0.7*to.Y, Z: at.Z + 0.7*to.Z}
+	if block.Horizontal(d.way) {
+		at.Y -= 0.15625
+	} else {
+		at.Y -= 0.125
+	}
+	d.l.b.env.Beings.Throw(d.l.Level, at, d.speed, s)
+}
+
+func (d *dispensing) emptyBucket() bool {
+	k := &d.l.b.known
+	fluid := block.Air
+	switch d.stack.Item {
+	case k.waterBucket:
+		fluid = k.water
+	case k.lavaBucket:
+		fluid = k.lava
+	case k.snowBucket:
+		if !d.l.air(d.front()) || !d.l.set(d.front(), d.l.b.kinds[d.l.b.blockOf(d.stack)].base, notify) {
+			return false
+		}
+	default:
+		return false
+	}
+	if fluid != block.Air && (!d.l.inside(d.front()) || !d.l.pourInto(d.front(), fluid)) {
+		return false
+	}
+	d.spend(one(k.bucket))
+	d.sound(true)
+	return true
+}
+
+func (d *dispensing) fillBucket() bool {
+	l, t, k := d.l, d.l.b.table, &d.l.b.known
+	s := l.get(d.front())
+	full := k.waterBucket
+	switch {
+	case l.kind(s).is(powderSnow):
+		full = k.snowBucket
+	case !l.scooped(s):
+		return false
+	case t.Liquid(s) == block.Lava:
+		full = k.lavaBucket
+	}
+	rest := block.Air
+	if t.Is(s, block.Waterlogged) {
+		rest = t.Put(s, block.Waterlogged, false)
+	}
+	l.set(d.front(), rest, notify)
+	d.spend(one(full))
+	d.sound(true)
+	return true
+}
+
+func (d *dispensing) fillBottle() bool {
+	l, t := d.l, d.l.b.table
+	s := l.get(d.front())
+	switch {
+	case l.kind(s).is(hive) && t.Get(s, block.Honey) == hiveFull:
+		l.set(d.front(), t.With(s, block.Honey, 0), notify)
+		d.spend(one(l.b.known.honeyBottle))
+	case t.Liquid(s) == block.Water:
+		d.spend(l.b.env.Items.Bottled())
+	default:
+		return false
+	}
+	d.sound(true)
+	return true
+}
+
+func (d *dispensing) ignite() bool {
+	l, t := d.l, d.l.b.table
+	at := d.front()
+	s := l.get(at)
+	ok := true
+	switch fire := l.fireAt(at); {
+	case l.kind(s).is(explosive):
+		if ok = l.prime(at, nil, primeFuse); ok {
+			l.set(at, block.Air, notify)
+		}
+	case l.kind(s).is(burnable) && !t.Is(s, block.Lit) && !t.Is(s, block.Waterlogged):
+		l.set(at, t.Put(s, block.Lit, true), notify)
+	case t.Any(s, registry.Air) && (l.kind(fire).stands(l, at, fire) || l.portalFits(at, block.Right(d.way))):
+		if ok = l.b.env.Listener.Igniting(l.place(at, s), ByFlint, nil, d.at) && l.get(at) == s; ok {
+			l.set(at, fire, notify)
+		}
+	default:
+		ok = false
+	}
+	if ok {
+		d.stack = l.b.env.Items.Wear(d.stack, 1)
+	}
+	d.sound(ok)
+	return true
+}
+
+func (d *dispensing) growPlant() bool {
+	at := d.front()
+	s := d.l.get(at)
+	k := d.l.kind(s)
+	ok := k.fertilize != nil && k.fertilize(d.l, at, s, nil)
+	if ok {
+		d.l.happen(at, "PARTICLES_AND_SOUND_PLANT_GROWTH", 15, 0)
+		d.spend(item.Stack{})
+	}
+	d.sound(ok)
+	return true
+}
+
+func (d *dispensing) spawnTnt() bool {
+	ok := d.l.prime(d.front(), nil, primeFuse)
+	if ok {
+		d.spend(item.Stack{})
+	}
+	d.sound(ok)
+	return true
+}
+
+func (d *dispensing) placeBlock() bool {
+	l := d.l
+	at := d.front()
+	id := l.b.data.Items[d.stack.Item].Block
+	side := geom.Up
+	if l.air(block.Next(at, geom.Down)) {
+		side = d.way
+	}
+	c := &placing{at: at, side: side, stack: d.stack}
+	ok := id > 0 && l.givesWay(at, c)
+	if ok {
+		s := l.b.table.Turn(l.soaked(at, l.b.kinds[id].base), side)
+		if ok = l.free(at, s) && l.set(at, s, notify); ok {
+			l.imprint(at, d.stack)
+			d.spend(item.Stack{})
+		}
+	}
+	d.sound(ok)
+	return true
+}
+
+func (d *dispensing) chargeAnchor() bool {
+	at := d.front()
+	s := d.l.get(at)
+	if !d.l.kind(s).is(anchor) || d.l.b.table.Get(s, block.Charges) >= 4 {
+		return false
+	}
+	d.l.set(at, d.l.b.table.With(s, block.Charges, d.l.b.table.Get(s, block.Charges)+1), notify)
+	d.l.sound(at, d.l.b.sounds.AnchorCharge, 1, 1, 0)
+	d.spend(item.Stack{})
+	d.sound(true)
+	return true
+}
+
+func (d *dispensing) transform() bool {
+	l, at := d.l, d.front()
+	s := l.get(at)
+	tool := l.b.data.Items[d.stack.Item].Transformer
+	for i := range l.b.data.Transforms {
+		t := &l.b.data.Transforms[i]
+		to, ok := t.Change(l.b.table.Block(s))
+		if t.Tool != tool || !ok {
+			continue
+		}
+		next := to.To
+		if to.KeepProperties {
+			next = l.b.table.Copy(s, next)
+		}
+		l.set(at, next, notify)
+		if t.LevelEvent.Number != 0 {
+			l.showEvent(at, t.LevelEvent, 0, 0)
+		}
+		if l.b.env.Items.StackSize(d.stack) == 1 {
+			d.stack = l.b.env.Items.Wear(d.stack, t.Damage)
+		} else if t.ConsumesItem {
+			d.spend(item.Stack{})
+		}
+		d.sound(true)
+		return true
+	}
+	return false
+}

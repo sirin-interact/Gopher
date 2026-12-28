@@ -1,0 +1,269 @@
+package plugapi
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/session"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+// Sessions returns what tells the plugins about players. Hand it to the session service.
+func (a *API) Sessions() session.Events { return crowd{a} }
+
+type crowd struct{ *API }
+
+// shown turns a message that nobody sees into none at all.
+func shown(t *text.Text) *text.Text {
+	if t.Value == nil {
+		return nil
+	}
+	return t
+}
+
+func put(to, from *text.Text) {
+	if from == nil {
+		*to = text.Text{}
+	} else {
+		*to = *from
+	}
+}
+
+func (c crowd) Ping(ctx context.Context, q port.StatusQuery, r *port.StatusReply) {
+	if !c.bus.Wants(event.KindServerListPing) {
+		return
+	}
+	e := event.ServerListPing{Address: q.Remote.String(), Host: q.Host, Motd: r.MOTD, Max: int32(r.Max), Online: int32(r.Online)}
+	if c.bus.FireAsync(ctx, &e) == nil {
+		r.MOTD, r.Max, r.Online = e.Motd, int(e.Max), int(e.Online)
+	}
+}
+
+func (c crowd) PreLogin(ctx context.Context, a port.LoginAttempt, v *port.Admission) error {
+	if !c.bus.Wants(event.KindAsyncPlayerPreLogin) {
+		return nil
+	}
+	e := event.AsyncPlayerPreLogin{Profile: profileOf(v.Profile), Address: a.Remote.String(), Host: a.Host, Transferred: a.Transferred}
+	if err := c.bus.FireAsync(ctx, &e); err != nil {
+		return err
+	}
+	v.Profile = profileFrom(e.Profile)
+	if e.Result != uint8(AdmissionAllowed) {
+		v.OK, v.Reason = false, e.Kick
+	}
+	return nil
+}
+
+func profileFrom(p Profile) port.Profile {
+	r := port.Profile{ID: p.ID, Name: p.Name}
+	for _, x := range p.Props {
+		q := out.Property{Name: x.Name, Value: x.Value}
+		if x.Sig != nil {
+			q.Signature = *x.Sig
+		}
+		r.Properties = append(r.Properties, q)
+	}
+	return r
+}
+
+// verdict finds out in the words of the plugin API why the access lists refused somebody.
+func (c crowd) verdict(v *port.Admission) Admission {
+	set := c.game.Sessions.Settings()
+	key := translationOf(v.Reason)
+	switch {
+	case v.OK:
+		return AdmissionAllowed
+	case v.Reason.Value != nil && v.Reason == set.Full, key == "multiplayer.disconnect.server_full":
+		return AdmissionKickFull
+	case v.Reason.Value != nil && v.Reason == set.NotWhitelisted, key == "multiplayer.disconnect.not_whitelisted":
+		return AdmissionKickWhitelist
+	case key == "multiplayer.disconnect.banned.reason", key == "multiplayer.disconnect.banned", key == "multiplayer.disconnect.banned_ip.reason":
+		return AdmissionKickBanned
+	}
+	return AdmissionKickOther
+}
+
+func translationOf(t text.Text) string {
+	c, _ := t.Value.(*nbt.Compound)
+	key, _ := c.String("translate")
+	return key
+}
+
+// Login asks before the player has an entity, so its number is nobody.
+func (c crowd) Login(a port.LoginAttempt, v *port.Admission) {
+	if !c.bus.Wants(event.KindPlayerLogin) {
+		return
+	}
+	e := event.PlayerLogin{
+		Info: PlayerInfo{Base: EntityInfo{ID: nobody, UUID: v.Profile.ID, Type: int32(c.data.ID("minecraft:entity_type", "minecraft:player")), At: Loc{W: noWorld}},
+			Name: v.Profile.Name, Profile: profileOf(v.Profile), Address: a.Remote.String()},
+		Host: a.Host, Result: uint8(c.verdict(v)), Kick: v.Reason,
+	}
+	c.bus.Fire(&e)
+	if v.OK = e.Result == uint8(AdmissionAllowed); !v.OK {
+		v.Reason = e.Kick
+	}
+}
+
+func (c crowd) Joined(p *session.Player, message *text.Text) {
+	id := c.meet(p).id
+	if !c.bus.Wants(event.KindPlayerJoin) {
+		return
+	}
+	e := event.PlayerJoin{P: id, Message: shown(message)}
+	c.bus.Fire(&e)
+	put(message, e.Message)
+}
+
+// Left closes the window first, because afterwards the player is nobody any more to the plugins.
+func (c crowd) Left(p *session.Player, message *text.Text) {
+	x := c.meet(p)
+	c.game.Screen(bodyOf(p)).Close("DISCONNECT")
+	noteVisit(bodyOf(p), time.Now())
+	if x.leave != nil {
+		*message = *x.leave
+	}
+	if c.bus.Wants(event.KindPlayerQuit) {
+		reason := QuitReasonDisconnected
+		if x.kicked {
+			reason = QuitReasonKicked
+		}
+		e := event.PlayerQuit{P: x.id, Message: shown(message), Reason: uint8(reason)}
+		c.bus.Fire(&e)
+		put(message, e.Message)
+	}
+	c.part(x)
+}
+
+func (c crowd) Changed(p *session.Player, from *tick.Level) {
+	if c.bus.Wants(event.KindPlayerChangedWorld) {
+		c.bus.Fire(&event.PlayerChangedWorld{P: idOf(p.Body()), From: int32(from.Index)})
+	}
+}
+
+// kickCauses names the reasons of the server by the message that players get.
+var kickCauses = map[string]KickCause{
+	"multiplayer.disconnect.idling": KickCauseIdling, "disconnect.spam": KickCauseSpam, "multiplayer.disconnect.flying": KickCauseFlyingPlayer,
+	"multiplayer.disconnect.kicked": KickCauseKicked, "multiplayer.disconnect.banned": KickCauseBanned,
+	"multiplayer.disconnect.banned.reason": KickCauseBanned, "multiplayer.disconnect.banned_ip.reason": KickCauseIpBanned,
+	"multiplayer.disconnect.ip_banned": KickCauseIpBanned, "multiplayer.disconnect.not_whitelisted": KickCauseWhitelist,
+	"multiplayer.disconnect.duplicate_login": KickCauseDuplicateLogin, "multiplayer.disconnect.illegal_characters": KickCauseIllegalCharacters,
+}
+
+func (c crowd) Kicking(p *session.Player, reason *text.Text) bool {
+	x := c.meet(p)
+	if !c.bus.Wants(event.KindPlayerKick) {
+		x.kicked = true
+		return true
+	}
+	cause, ok := kickCauses[translationOf(*reason)]
+	switch {
+	case c.byPlugin > 0:
+		cause = KickCausePlugin
+	case !ok:
+		cause = KickCauseUnknown
+	}
+	leave := text.Text{Value: nbt.NewCompound().Put("translate", "multiplayer.player.left").Put("color", "yellow").
+		Put("with", nbt.NewList(nbt.String, p.Login()))}
+	usual := leave
+	e := event.PlayerKick{P: x.id, Reason: *reason, Leave: leave, Cause: uint8(cause)}
+	c.bus.Fire(&e)
+	if e.Cancelled {
+		return false
+	}
+	*reason, x.kicked = e.Reason, true
+	if e.Leave != usual {
+		x.leave = &e.Leave
+	}
+	return true
+}
+
+func (c crowd) Moving(p *session.Player, to *session.Place) bool {
+	if !c.bus.Wants(event.KindPlayerMove) {
+		return true
+	}
+	body := p.Body()
+	e := c.moves.take()
+	defer c.moves.give(e)
+	e.P, e.From, e.Ground = idOf(body), at(int32(p.Level().Index), body.Body.Pos, body.Body.Rot), body.Body.OnGround
+	e.To = at(int32(to.Level.Index), to.Pos, to.Rot)
+	before := e.To
+	c.bus.Fire(e)
+	if e.Cancelled {
+		return false
+	}
+	return e.To == before || c.replace(to, e.To)
+}
+
+// replace takes over where a plugin wants somebody to go. It reports false when there is no such place.
+func (a *API) replace(to *session.Place, wish Loc) bool {
+	l, pos, rot, err := a.place(wish)
+	if err != nil {
+		return false
+	}
+	to.Level, to.Pos, to.Rot = l, pos, rot
+	return true
+}
+
+func (c crowd) Teleporting(p *session.Player, to *session.Place, cause string) bool {
+	if !c.bus.Wants(event.KindPlayerTeleport) {
+		return true
+	}
+	body := p.Body()
+	e := event.PlayerTeleport{P: idOf(body), From: at(int32(p.Level().Index), body.Body.Pos, body.Body.Rot),
+		To: at(int32(to.Level.Index), to.Pos, to.Rot), Cause: cause, Flags: uint32(to.Relative)}
+	before := e.To
+	c.bus.Fire(&e)
+	if e.Cancelled {
+		return false
+	}
+	return e.To == before || c.replace(to, e.To)
+}
+
+func (c crowd) Command(p *session.Player, line *string) bool {
+	if !c.bus.Wants(event.KindPlayerCommandPreprocess) {
+		return true
+	}
+	e := event.PlayerCommandPreprocess{P: idOf(p.Body()), Line: *line}
+	c.bus.Fire(&e)
+	*line = e.Line
+	return !e.Cancelled
+}
+
+func (c crowd) Chatting(ctx context.Context, p *session.Player, said *session.Said) error {
+	if !c.bus.Wants(event.KindAsyncChat) {
+		return nil
+	}
+	e := event.AsyncChat{P: int32(p.Body().ID), Message: said.Content, Viewers: make([]int32, len(said.To))}
+	for i, to := range said.To {
+		e.Viewers[i] = int32(to.Body().ID)
+	}
+	if err := c.bus.FireAsync(ctx, &e); err != nil {
+		return err
+	}
+	said.Cancelled, said.Content, said.Line = e.Cancelled, e.Message, e.Line
+	if len(e.Hidden) > 0 {
+		said.To = slices.DeleteFunc(slices.Clone(said.To), func(to *session.Player) bool { return slices.Contains(e.Hidden, int32(to.Body().ID)) })
+	}
+	return nil
+}
+
+func (c crowd) Completing(ctx context.Context, p *session.Player, line string, r *session.Completion) error {
+	if !c.bus.Wants(event.KindAsyncTabComplete) {
+		return nil
+	}
+	e := event.AsyncTabComplete{Sender: int32(p.Body().ID), Line: line}
+	if err := c.bus.FireAsync(ctx, &e); err != nil {
+		return err
+	}
+	if r.List, r.Done = e.List, e.Done; e.Cancelled {
+		r.List, r.Done = nil, true
+	}
+	return nil
+}

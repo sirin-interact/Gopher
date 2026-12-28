@@ -1,0 +1,106 @@
+package blocks
+
+import (
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/command"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// Set changes a block for a plugin. Without physics neither the block nor its neighbours react. What a container held
+// vanishes, plugins that restore blocks would double it otherwise. It reports false when nothing changed.
+func (b *Blocks) Set(l *tick.Level, at geom.BlockPos, s registry.State, physics bool) bool {
+	how := notify | sealed
+	if !physics {
+		how = rigid | unplaced | sealed
+	}
+	return b.of(l).set(at, s, how)
+}
+
+// SetAll changes many blocks like Set and lets their neighbours react afterwards. It returns how many blocks changed.
+func (b *Blocks) SetAll(l *tick.Level, changes []Change, physics bool) int {
+	lvl := b.of(l)
+	olds := make([]registry.State, len(changes))
+	n := 0
+	for i, c := range changes {
+		olds[i] = lvl.get(c.Pos)
+		if lvl.set(c.Pos, c.State, rigid|unplaced|sealed) {
+			n++
+		}
+	}
+	if !physics {
+		return n
+	}
+	for i, c := range changes {
+		if now := lvl.get(c.Pos); now == c.State && now != olds[i] {
+			lvl.announceChange(c.Pos, olds[i], now)
+		}
+	}
+	return n
+}
+
+// announceChange lets the neighbours react to a change that was made without them.
+func (l *level) announceChange(p pos, old, now state) {
+	k := l.kind(now)
+	l.around(p, l.b.table.Block(old), noFace)
+	if l.b.table.Any(now, registry.AnalogOutput) {
+		l.measured(p, k.id)
+	}
+	l.reshapeAround(p, now, 0, deepest-1)
+}
+
+// Place puts a block with its data down for a command, in the form its neighbours give it unless its properties were
+// written out. strict leaves out what blocks do when they come and go.
+func (b *Blocks) Place(l *tick.Level, at geom.BlockPos, want command.Block, strict bool) bool {
+	lvl := b.of(l)
+	s := want.State
+	how := change(0)
+	if strict {
+		how = rigid | unplaced | sealed
+	} else {
+		s = b.keep(lvl.settle(at, s), want)
+		if lvl.get(at) != s {
+			// What a container held vanishes, commands do not drop it.
+			lvl.dropEntity(at)
+		}
+	}
+	changed := lvl.set(at, s, how)
+	if want.Data != nil && lvl.get(at) == s {
+		changed = b.SetEntityData(l, at, want.Data) || changed
+	}
+	return changed
+}
+
+// keep puts the properties back that a command wrote out.
+func (b *Blocks) keep(s registry.State, want command.Block) registry.State {
+	if b.table.Block(s) != b.table.Block(want.State) {
+		return s
+	}
+	info := &b.data.Blocks[b.table.Block(s)]
+	for _, name := range want.Fixed {
+		if v, ok := info.Value(want.State, name); ok {
+			s, _ = info.With(s, name, v)
+		}
+	}
+	return s
+}
+
+// Break destroys a block for a command, with drops.
+func (b *Blocks) Break(l *tick.Level, at geom.BlockPos) bool { return b.of(l).destroy(at, true) }
+
+// Notify lets the neighbours react to a block that was put down by Place.
+func (b *Blocks) Notify(l *tick.Level, at geom.BlockPos, old registry.State) {
+	lvl := b.of(l)
+	lvl.around(at, b.table.Block(old), noFace)
+	if s := lvl.get(at); b.table.Any(s, registry.AnalogOutput) {
+		lvl.measured(at, b.table.Block(s))
+	}
+}
+
+// Saved returns the data of the block entity at a place, or nil.
+func (b *Blocks) Saved(l *tick.Level, at geom.BlockPos) *nbt.Compound { return b.EntityData(l, at) }
+
+// Table answers questions about states.
+func (b *Blocks) Table() *block.Table { return b.table }

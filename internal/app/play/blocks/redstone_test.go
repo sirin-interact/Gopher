@@ -1,0 +1,379 @@
+package blocks
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+)
+
+func TestWireLosesPowerWithDistance(t *testing.T) {
+	s := newScene(t).floor()
+	for x := int32(1); x <= 17; x++ {
+		s.put(p3(x, 1, 0), "redstone_wire")
+	}
+	s.put(p3(0, 1, 0), "redstone_block")
+	for x := int32(1); x <= 17; x++ {
+		s.expect(p3(x, 1, 0), fmt.Sprintf("redstone_wire[power=%d,east=side,west=side,north=none,south=none]", max(0, 16-x)))
+	}
+	s.put(p3(0, 1, 0), "air")
+	for x := int32(1); x <= 17; x++ {
+		s.expect(p3(x, 1, 0), "redstone_wire[power=0]")
+	}
+}
+
+func TestWireForms(t *testing.T) {
+	s := newScene(t).floor()
+	at := p3(0, 1, 0)
+	s.put(at, "redstone_wire")
+	s.expect(at, "redstone_wire[north=none,south=none,east=none,west=none]")
+	s.put(p3(1, 1, 0), "redstone_wire")
+	s.expect(at, "redstone_wire[north=none,south=none,east=side,west=side]")
+	s.put(p3(0, 1, 1), "lever[face=floor]")
+	s.expect(at, "redstone_wire[north=none,south=side,east=side,west=none]")
+	s.put(p3(0, 1, 1), "air")
+	s.put(p3(1, 1, 0), "stone")
+	s.put(p3(1, 2, 0), "redstone_wire")
+	s.expect(at, "redstone_wire[east=up]")
+	s.put(p3(0, 2, 0), "stone")
+	s.expect(at, "redstone_wire[east=side,north=side]")
+	s.put(p3(0, 2, 0), "glass")
+	s.expect(at, "redstone_wire[east=up]")
+}
+
+func TestWireNeedsGround(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(0, 1, 0), "redstone_wire")
+	s.put(p3(0, 0, 0), "air")
+	s.expect(p3(0, 1, 0), "air")
+	if s.crowd.dropped["redstone"] != 1 {
+		t.Errorf("dropped %v", s.crowd.dropped)
+	}
+}
+
+func TestLeverPowersThroughBlock(t *testing.T) {
+	s := newScene(t).floor()
+	p := s.player()
+	s.put(p3(2, 1, 0), "stone")
+	s.put(p3(1, 1, 0), "lever[face=wall,facing=west]")
+	s.put(p3(3, 1, 0), "redstone_lamp")
+	s.put(p3(2, 1, 1), "redstone_wire")
+	if !p.click(p3(1, 1, 0), geom.West) {
+		t.Fatal("the lever did nothing")
+	}
+	s.expect(p3(1, 1, 0), "lever[powered=true]")
+	s.expect(p3(3, 1, 0), "redstone_lamp[lit=true]")
+	s.expect(p3(2, 1, 1), "redstone_wire[power=15]")
+	p.click(p3(1, 1, 0), geom.West)
+	s.expect(p3(3, 1, 0), "redstone_lamp[lit=true]")
+	s.run(4)
+	s.expect(p3(3, 1, 0), "redstone_lamp[lit=false]")
+}
+
+func TestTorchInverts(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(1, 1, 0), "stone")
+	s.put(p3(2, 1, 0), "redstone_wall_torch[facing=east]")
+	s.put(p3(0, 1, 0), "redstone_block")
+	s.expect(p3(2, 1, 0), "redstone_wall_torch[lit=true]")
+	s.put(p3(1, 2, 0), "redstone_block")
+	// A redstone block powers its neighbours but does not get through them.
+	s.run(4)
+	s.expect(p3(2, 1, 0), "redstone_wall_torch[lit=true]")
+	s.put(p3(1, 1, 1), "lever[face=wall,facing=south]")
+	s.player().click(p3(1, 1, 1), geom.South)
+	s.run(1)
+	s.expect(p3(2, 1, 0), "redstone_wall_torch[lit=true]")
+	s.run(1)
+	s.expect(p3(2, 1, 0), "redstone_wall_torch[lit=false]")
+}
+
+func TestTorchBurnsOut(t *testing.T) {
+	s := newScene(t).floor()
+	// The torch feeds the block it hangs on.
+	s.put(p3(0, 1, 0), "stone")
+	s.put(p3(0, 2, 1), "stone")
+	s.put(p3(0, 1, 1), "redstone_wall_torch[facing=south]")
+	s.put(p3(0, 2, 0), "redstone_wire")
+	s.run(80)
+	s.expect(p3(0, 1, 1), "redstone_wall_torch[lit=false]")
+	s.run(60)
+	s.expect(p3(0, 1, 1), "redstone_wall_torch[lit=false]")
+}
+
+// repeaters returns when each repeater of a line turns on after its input did.
+func TestRepeaterDelays(t *testing.T) {
+	for delay := 1; delay <= 4; delay++ {
+		s := newScene(t).floor()
+		s.put(p3(2, 1, 0), fmt.Sprintf("repeater[facing=west,delay=%d]", delay))
+		s.put(p3(3, 1, 0), "redstone_wire")
+		s.put(p3(1, 1, 0), "redstone_block")
+		s.run(2*delay - 1)
+		s.expect(p3(2, 1, 0), "repeater[powered=false]")
+		s.run(1)
+		s.expect(p3(2, 1, 0), "repeater[powered=true]")
+		s.expect(p3(3, 1, 0), "redstone_wire[power=15]")
+		s.put(p3(1, 1, 0), "air")
+		s.run(2 * delay)
+		s.expect(p3(3, 1, 0), "redstone_wire[power=0]")
+	}
+}
+
+func TestRepeaterStretchesShortPulse(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(2, 1, 0), "repeater[facing=west,delay=4]")
+	s.put(p3(1, 1, 0), "redstone_block")
+	s.run(1)
+	s.put(p3(1, 1, 0), "air")
+	on := 0
+	for range 40 {
+		s.run(1)
+		if s.is(p3(2, 1, 0), block.Powered) {
+			on++
+		}
+	}
+	if on != 8 {
+		t.Errorf("the pulse lasts %d ticks, want 8", on)
+	}
+}
+
+func TestRepeaterLocks(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(2, 1, 0), "repeater[facing=west]")
+	s.put(p3(2, 1, 1), "repeater[facing=south]")
+	s.put(p3(2, 1, 2), "redstone_block")
+	s.run(4)
+	s.expect(p3(2, 1, 0), "repeater[locked=true,powered=false]")
+	s.put(p3(1, 1, 0), "redstone_block")
+	s.run(6)
+	s.expect(p3(2, 1, 0), "repeater[powered=false]")
+	s.put(p3(2, 1, 2), "air")
+	s.run(6)
+	s.expect(p3(2, 1, 0), "repeater[locked=false,powered=true]")
+}
+
+func TestComparator(t *testing.T) {
+	s := newScene(t).floor()
+	p := s.player()
+	in, out := p3(1, 1, 0), p3(3, 1, 0)
+	s.put(p3(2, 1, 0), "comparator[facing=west]")
+	s.put(out, "redstone_wire")
+	s.put(in, "composter[level=5]")
+	s.run(2)
+	s.expect(out, "redstone_wire[power=5]")
+	s.put(p3(2, 1, 1), "redstone_block")
+	s.run(2)
+	s.expect(out, "redstone_wire[power=0]")
+	s.put(p3(2, 1, 1), "air")
+	s.put(in, "cake[bites=2]")
+	s.run(2)
+	s.expect(out, "redstone_wire[power=10]")
+	p.click(p3(2, 1, 0), geom.Up)
+	s.expect(p3(2, 1, 0), "comparator[mode=subtract]")
+	s.put(p3(2, 1, 1), "redstone_wire[power=0]")
+	s.put(p3(2, 1, 2), "target[power=4]")
+	s.run(2)
+	s.expect(out, "redstone_wire[power=6]")
+}
+
+// A clock of repeaters in a ring keeps its pulse.
+func TestClockKeepsRunning(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(0, 1, 0), "repeater[facing=west,delay=2]")
+	s.put(p3(1, 1, 0), "redstone_wire")
+	s.put(p3(1, 1, 1), "redstone_wire")
+	s.put(p3(0, 1, 1), "repeater[facing=east,delay=2]")
+	s.put(p3(-1, 1, 1), "redstone_wire")
+	s.put(p3(-1, 1, 0), "redstone_wire")
+	s.put(p3(-1, 1, -1), "redstone_block")
+	s.run(3)
+	s.put(p3(-1, 1, -1), "air")
+	var turns []int
+	was := s.is(p3(0, 1, 0), block.Powered)
+	for i := range 160 {
+		s.run(1)
+		if now := s.is(p3(0, 1, 0), block.Powered); now != was {
+			turns = append(turns, i)
+			was = now
+		}
+	}
+	if len(turns) < 36 {
+		t.Fatalf("the clock turned %d times: %v", len(turns), turns)
+	}
+	for i := 3; i < len(turns); i++ {
+		if period := turns[i] - turns[i-2]; period != 8 {
+			t.Fatalf("period %d at %d, want 8: %v", period, turns[i], turns)
+		}
+	}
+}
+
+func TestObserverSeesChanges(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(1, 1, 0), "observer[facing=west]")
+	s.put(p3(2, 1, 0), "redstone_wire")
+	s.run(10)
+	s.put(p3(0, 1, 0), "stone")
+	s.run(1)
+	s.expect(p3(1, 1, 0), "observer[powered=false]")
+	s.run(1)
+	s.expect(p3(2, 1, 0), "redstone_wire[power=15]")
+	s.run(2)
+	s.expect(p3(2, 1, 0), "redstone_wire[power=0]")
+}
+
+func TestButtonAndPlate(t *testing.T) {
+	s := newScene(t).floor()
+	p := s.player()
+	for _, c := range []struct {
+		block string
+		ticks int
+	}{{"stone_button", 20}, {"oak_button", 30}} {
+		s.put(p3(0, 1, 3), c.block+"[face=floor]")
+		p.click(p3(0, 1, 3), geom.Up)
+		s.run(c.ticks - 1)
+		s.expect(p3(0, 1, 3), c.block+"[powered=true]")
+		s.run(1)
+		s.expect(p3(0, 1, 3), c.block+"[powered=false]")
+	}
+	plate := p3(5, 1, 5)
+	s.put(plate, "stone_pressure_plate")
+	s.put(p3(6, 1, 5), "redstone_lamp")
+	cow := s.crowd.add("cow", geom.Vec3{X: 5.5, Y: 1, Z: 5.5})
+	s.b.Inside(s.l.Level, cow)
+	s.expect(p3(6, 1, 5), "redstone_lamp[lit=true]")
+	s.run(100)
+	s.expect(plate, "stone_pressure_plate[powered=true]")
+	s.crowd.Remove(s.l.Level, cow)
+	s.run(24)
+	s.expect(plate, "stone_pressure_plate[powered=false]")
+	s.expect(p3(6, 1, 5), "redstone_lamp[lit=false]")
+}
+
+func TestDoorsFollowPower(t *testing.T) {
+	s := newScene(t).floor()
+	p := s.player()
+	s.raw(p3(2, 1, 0), "iron_door[half=lower]")
+	s.raw(p3(2, 2, 0), "iron_door[half=upper]")
+	if p.click(p3(2, 1, 0), geom.North) {
+		t.Error("an iron door opens by hand")
+	}
+	s.put(p3(2, 0, 0), "redstone_block")
+	s.expect(p3(2, 1, 0), "iron_door[open=true,powered=true]")
+	s.expect(p3(2, 2, 0), "iron_door[open=true,powered=true]")
+	s.put(p3(2, 0, 0), "stone")
+	s.expect(p3(2, 2, 0), "iron_door[open=false,powered=false]")
+	s.put(p3(2, 2, 0), "air")
+	s.expect(p3(2, 1, 0), "air")
+}
+
+func TestRails(t *testing.T) {
+	s := newScene(t).floor()
+	for z := int32(0); z < 12; z++ {
+		s.put(p3(0, 1, z), "powered_rail")
+	}
+	s.put(p3(1, 1, 0), "redstone_block")
+	for z := int32(0); z < 12; z++ {
+		s.expect(p3(0, 1, z), fmt.Sprintf("powered_rail[powered=%t,shape=north_south]", z <= 8))
+	}
+	s.put(p3(10, 1, 0), "rail")
+	s.put(p3(11, 1, 0), "rail")
+	s.expect(p3(10, 1, 0), "rail[shape=east_west]")
+	s.put(p3(10, 1, 1), "rail")
+	s.expect(p3(10, 1, 0), "rail[shape=south_east]")
+	s.put(p3(12, 1, 0), "stone")
+	s.put(p3(12, 2, 0), "rail")
+	s.expect(p3(11, 1, 0), "rail[shape=ascending_east]")
+}
+
+func TestTripwire(t *testing.T) {
+	s := newScene(t)
+	s.put(p3(0, 1, -1), "stone")
+	s.put(p3(0, 1, 5), "stone")
+	p := s.player()
+	for z := int32(1); z < 4; z++ {
+		s.put(p3(0, 1, z), "tripwire")
+	}
+	p.hold("tripwire_hook", 2)
+	p.stand(2.5, 1, 2.5, 180, 0)
+	p.click(p3(0, 1, -1), geom.South)
+	p.stand(2.5, 1, 2.5, 0, 0)
+	p.click(p3(0, 1, 5), geom.North)
+	s.expect(p3(0, 1, 0), "tripwire_hook[attached=true,facing=south,powered=false]")
+	s.expect(p3(0, 1, 4), "tripwire_hook[attached=true,facing=north]")
+	s.expect(p3(0, 1, 2), "tripwire[attached=true]")
+	cow := s.crowd.add("cow", geom.Vec3{X: 0.5, Y: 1, Z: 2.5})
+	s.b.Inside(s.l.Level, cow)
+	s.expect(p3(0, 1, 0), "tripwire_hook[powered=true]")
+	s.crowd.Remove(s.l.Level, cow)
+	s.run(25)
+	s.expect(p3(0, 1, 0), "tripwire_hook[powered=false]")
+	// Cutting the string gives a pulse before the hooks let go.
+	s.l.destroy(p3(0, 1, 2), true)
+	s.expect(p3(0, 1, 0), "tripwire_hook[powered=true]")
+	s.run(10)
+	s.expect(p3(0, 1, 0), "tripwire_hook[attached=false,powered=false]")
+}
+
+func TestCopperBulbToggles(t *testing.T) {
+	s := newScene(t).floor()
+	at := p3(0, 1, 0)
+	s.put(at, "copper_bulb")
+	for i := range 4 {
+		s.put(p3(1, 1, 0), "redstone_block")
+		s.expect(at, fmt.Sprintf("copper_bulb[lit=%t,powered=true]", i%2 == 0))
+		s.put(p3(1, 1, 0), "air")
+		s.expect(at, fmt.Sprintf("copper_bulb[lit=%t,powered=false]", i%2 == 0))
+	}
+}
+
+func TestRepeatersBeforeOthersAreFaster(t *testing.T) {
+	s := newScene(t).floor()
+	for z, c := range []struct {
+		next string
+		want int8
+	}{{"stone", -1}, {"repeater[facing=west]", -3}, {"comparator[facing=north]", -3}, {"repeater[facing=east]", -1}} {
+		at := p3(0, 1, int32(3*z))
+		s.put(at, "repeater[facing=west]")
+		s.put(block.Next(at, geom.East), c.next)
+		s.put(block.Next(at, geom.West), "redstone_block")
+		found := false
+		for _, w := range s.l.world.Column(at.Chunk()).BlockTicks {
+			if w.Pos == at {
+				if found = true; w.Priority != c.want {
+					t.Errorf("before %s the priority is %d, want %d", c.next, w.Priority, c.want)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("before %s nothing is scheduled", c.next)
+		}
+	}
+}
+
+func TestSlopingRailNeedsItsHill(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(1, 1, 0), "stone")
+	s.put(p3(1, 2, 0), "rail")
+	s.put(p3(0, 1, 0), "rail")
+	s.expect(p3(0, 1, 0), "rail[shape=ascending_east]")
+	s.put(p3(1, 1, 0), "air")
+	s.expect(p3(0, 1, 0), "air")
+}
+
+// Block events of chunks that do not run wait for them.
+func TestPistonsWaitForTheirChunk(t *testing.T) {
+	runs := false
+	s := newScene(t, func(e *Env) { e.Active = func(*tick.Level, geom.ChunkPos) bool { return runs } }).floor()
+	s.put(p3(0, 1, 0), "piston[facing=east]")
+	s.put(p3(0, 2, 0), "redstone_block")
+	s.run(5)
+	s.expect(p3(0, 1, 0), "piston[extended=false]")
+	runs = true
+	s.run(3)
+	s.expect(p3(1, 1, 0), "piston_head")
+	if len(s.l.events)+len(s.l.announced) != 0 {
+		t.Error("events are left")
+	}
+}

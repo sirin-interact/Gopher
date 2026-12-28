@@ -1,0 +1,160 @@
+package plugapi
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+)
+
+func literal(name string, children ...int32) Node {
+	return Node{Kind: 1, Name: name, Flags: nodeRuns, Children: children, Redirect: -1}
+}
+
+// tree is what the plugin host makes of "home" of a plugin, "gamemode" of the core, and "time" that a plugin has taken over.
+func pluginTree(int32) []Node {
+	return []Node{
+		{Kind: 0, Children: []int32{1, 2, 3, 4, 5, 6, 7}, Redirect: -1},
+		literal("home", 8), literal("essentials:home", 8), literal("gamemode", 8), literal("minecraft:gamemode", 8), literal("time", 8),
+		literal("essentials:time", 8), literal("minecraft:time", 8),
+		{Kind: 2, Name: "args", Flags: nodeRuns | nodeAsksServer, Redirect: -1, Parser: "minecraft:greedy_string"},
+	}
+}
+
+func child(t *out.Commands, of int32, name string) (out.CommandNode, bool) {
+	for _, i := range t.Nodes[of].Children {
+		if t.Nodes[i].Name == name {
+			return t.Nodes[i], true
+		}
+	}
+	return out.CommandNode{}, false
+}
+
+func TestCommandTree(t *testing.T) {
+	r := newRig(t)
+	r.host.tree = pluginTree
+	c := r.join("Steve")
+	tree := last[*out.Commands](c)
+	for name, typed := range map[string]bool{"home": false, "gamemode": true, "minecraft:gamemode": true, "time": false, "minecraft:time": true} {
+		n, ok := child(tree, 0, name)
+		if !ok || len(n.Children) == 0 {
+			t.Errorf("%s: %+v, %v", name, n, ok)
+			continue
+		}
+		if plain := tree.Nodes[n.Children[0]].Name == "args"; plain == typed {
+			t.Errorf("%s has the arguments %+v", name, tree.Nodes[n.Children[0]])
+		}
+	}
+	for i, n := range tree.Nodes {
+		if i > 0 && n.Kind == 0 {
+			t.Errorf("a second root at %d", i)
+		}
+		for _, k := range append(slices.Clone(n.Children), n.Redirect) {
+			if k < -1 || int(k) >= len(tree.Nodes) {
+				t.Errorf("node %d leads to %d of %d", i, k, len(tree.Nodes))
+			}
+		}
+	}
+
+	r.host.On(event.KindPlayerCommandSend, func(e event.Event) {
+		x := e.(*event.PlayerCommandSend)
+		x.Names = slices.DeleteFunc(x.Names, func(name string) bool { return strings.Contains(name, "home") })
+	})
+	r.do(func() {
+		c.forget()
+		for range 3 {
+			if err := r.api.Core().PlayerSendCommands(c.id); err != nil {
+				t.Error(err)
+			}
+		}
+		r.wantErr("commands for nobody", r.api.Core().PlayerSendCommands(77), ErrGone)
+	})
+	r.until("new commands", func() bool { return count[*out.Commands](c) > 0 })
+	r.ticks(2)
+	if n := count[*out.Commands](c); n != 1 {
+		t.Errorf("the commands came %d times", n)
+	}
+	if _, ok := child(last[*out.Commands](c), 0, "home"); ok {
+		t.Error("a hidden command is there")
+	}
+}
+
+func TestDispatch(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		list, err := core.ServerCommands()
+		if err != nil || !slices.Contains(list, CoreCommand{Name: "gamemode", About: "A command of the server", Permission: "minecraft.command.gamemode"}) {
+			t.Errorf("commands %+v, %v", list, err)
+		}
+		if i := slices.IndexFunc(list, func(c CoreCommand) bool { return c.Name == "help" }); i < 0 || list[i].Permission != "" {
+			t.Errorf("help is not for everybody: %+v", list)
+		}
+		// Steve is no operator, but the plugins have checked its permission for this one command.
+		if ok, err := core.ServerDispatch(c.id, "gamemode creative"); !ok || err != nil {
+			t.Errorf("gamemode: %v, %v", ok, err)
+		}
+		if v, _ := core.EntityGetNumber(c.id, uint16(NumMode)); v != 1 {
+			t.Errorf("mode %v", v)
+		}
+		if ok, _ := core.ServerDispatch(c.id, "nonsense"); ok {
+			t.Error("an unknown command works")
+		}
+		if ok, err := core.ServerDispatch(console, "time set 5"); !ok || err != nil || r.ether.clocks[0].Ticks != 5 {
+			t.Errorf("console: %v, %v, %+v", ok, err, r.ether.clocks)
+		}
+		_, err = core.ServerDispatch(4711, "help")
+		r.wantErr("a command of nobody", err, ErrGone)
+	})
+}
+
+func TestSuggestions(t *testing.T) {
+	r := newRig(t)
+	r.host.tree = pluginTree
+	var asked []string
+	r.host.complete = func(_ int32, line string) []string {
+		asked = append(asked, line)
+		return []string{"cave", "castle"}
+	}
+	r.host.On(event.KindAsyncTabComplete, func(e event.Event) {
+		if x := e.(*event.AsyncTabComplete); strings.HasPrefix(strings.TrimPrefix(x.Line, "/"), "warp") {
+			x.Done, x.List = true, []string{"spawn"}
+		}
+	})
+	c := r.join("Steve")
+	for i, x := range []struct {
+		line   string
+		start  int32
+		length int32
+		want   string
+	}{{"/home ca", 6, 2, "cave castle"}, {"/gamemode cr", 10, 2, "creative"}, {"/warp ", 6, 0, "spawn"}, {"/ho", 1, 2, "cave castle"}} {
+		c.push(in.Suggest{ID: int32(i), Line: x.line})
+		r.until("suggestions", func() bool { return count[*out.Suggestions](c) == i+1 })
+		m := last[*out.Suggestions](c)
+		var got []string
+		for _, s := range m.List {
+			got = append(got, s.Text)
+		}
+		if m.Start != x.start || m.Length != x.length || strings.Join(got, " ") != x.want {
+			t.Errorf("%q: %+v, want %+v", x.line, m, x)
+		}
+	}
+	r.do(func() {
+		if !slices.Equal(asked, []string{"home ca", "ho"}) {
+			t.Errorf("the plugins completed %q", asked)
+		}
+		if list := r.api.ConsoleComplete("/home ca"); !slices.Equal(list, []string{"/home cave", "/home castle"}) {
+			t.Errorf("console: %q", list)
+		}
+		var ran string
+		r.host.command = func(sender int32, line string) bool { ran = line; return sender == console }
+		r.api.ConsoleRun("stop")
+		if ran != "stop" {
+			t.Errorf("the console ran %q", ran)
+		}
+	})
+}

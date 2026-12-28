@@ -1,0 +1,152 @@
+package bind
+
+import (
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/blocks"
+	"github.com/sirin-interact/gopher/internal/app/play/container"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+// Screens implements Windows with the windows of the container package.
+type Screens struct {
+	Blocks *blocks.Blocks
+	Ents   *entities.Entities
+	Log    blocks.Logger
+	// Of returns the screen of a player, or nil when it has none.
+	Of func(*entities.Player) *container.Screen
+	// Rest opens what is no container: beacons, command blocks and beds.
+	Rest Windows
+}
+
+var _ Windows = (*Screens)(nil)
+
+// titles are the names of windows by the class of their block.
+var titles = map[string]string{
+	"ChestBlock": "chest", "TrappedChestBlock": "chest", "CopperChestBlock": "chest", "WeatheringCopperChestBlock": "chest", "BarrelBlock": "barrel",
+	"ShulkerBoxBlock": "shulkerBox", "EnderChestBlock": "enderchest", "FurnaceBlock": "furnace", "BlastFurnaceBlock": "blast_furnace", "SmokerBlock": "smoker",
+	"BrewingStandBlock": "brewing", "DispenserBlock": "dispenser", "DropperBlock": "dropper", "HopperBlock": "hopper", "CraftingTableBlock": "crafting",
+	"AnvilBlock": "repair", "EnchantingTableBlock": "enchant", "GrindstoneBlock": "grindstone_title", "LoomBlock": "loom", "SmithingTableBlock": "upgrade",
+	"StonecutterBlock": "stonecutter",
+}
+
+func (s *Screens) title(at blocks.Place, w *blocks.Window) text.Text {
+	for _, e := range w.Entities {
+		if e == nil {
+			continue
+		}
+		if name, ok := e.Extra.Get("CustomName"); ok {
+			return text.Text{Value: name}
+		}
+	}
+	name := titles[s.Blocks.Table().Data.BlockOf(at.State).Class]
+	if w.Entities[1] != nil {
+		name = "chestDouble"
+	}
+	return text.Text{Value: nbt.NewCompound().Put("translate", "container."+name)}
+}
+
+const letsGo = 8 // blocks from which on a window closes
+
+// station keeps a window open as long as its block is there and the player is near.
+func (s *Screens) station(p *entities.Player, at blocks.Place) container.Station {
+	kind := s.Blocks.Table().Block(at.State)
+	return container.Station{Valid: func() bool {
+		now, ok := at.Level.Blocks.Get(at.Pos)
+		return ok && s.Blocks.Table().Block(now) == kind && s.Ents.Level(p.Entity) == at.Level && between(p.Entity.Body.Pos, block.Middle(at.Pos)) <= letsGo*letsGo
+	}}
+}
+
+func (s *Screens) Open(p *entities.Player, at blocks.Place, w blocks.Window) {
+	if w.Kind == blocks.SignText {
+		if p.Client != nil {
+			p.Client.Send(&out.OpenSign{Pos: at.Pos, Front: w.Front})
+		}
+		return
+	}
+	screen := s.Of(p)
+	if screen == nil {
+		return
+	}
+	st := s.station(p, at)
+	var window *container.Window
+	switch w.Kind {
+	case blocks.Crafting:
+		window = screen.CraftingTable(st)
+	case blocks.Anvil:
+		st.Used = func() { s.Blocks.AnvilUsed(at.Level, at.Pos) }
+		window = screen.Anvil(st)
+	case blocks.Enchanting:
+		window = screen.EnchantingTable(st, func() int32 { return s.Blocks.EnchantingPower(at.Level, at.Pos) })
+	case blocks.Grindstone:
+		window = screen.Grindstone(st)
+	case blocks.Loom:
+		window = screen.Loom(st)
+	case blocks.Smithing:
+		window = screen.SmithingTable(st)
+	case blocks.Stonecutting:
+		window = screen.Stonecutter(st)
+	case blocks.EnderChest:
+		if own, ok := p.Ender.(*inventory.Inventory); ok {
+			window, _ = screen.Chest(st, own)
+		}
+	case blocks.Container:
+		window = s.storage(p, screen, st, at, &w)
+	default:
+		s.Rest.Open(p, at, w)
+		return
+	}
+	if window != nil && screen.Open(window, s.title(at, &w)) && window.Station.Closed != nil {
+		s.Blocks.Opened(at.Level, at.Pos)
+	}
+}
+
+func (s *Screens) storage(p *entities.Player, screen *container.Screen, st container.Station, at blocks.Place, w *blocks.Window) *container.Window {
+	var parts []*inventory.Inventory
+	for _, e := range w.Entities {
+		if e == nil {
+			continue
+		}
+		d, ok := e.Data.(*blocks.Storage)
+		if !ok {
+			return nil
+		}
+		v, ok := d.Inventory.(*inventory.Inventory)
+		if !ok {
+			return nil
+		}
+		parts = append(parts, v)
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	if p.Mode != entities.Spectator {
+		st.Closed = func() { s.Blocks.Closed(at.Level, at.Pos) }
+	}
+	switch m := w.Entities[0].Data.(*blocks.Storage).Machine.(type) {
+	case *oven:
+		return screen.Furnace(st, m.Furnace)
+	case *stand:
+		return screen.BrewingStand(st, m.Brewing)
+	}
+	switch s.Blocks.Table().Data.BlockOf(at.State).Class {
+	case "ShulkerBoxBlock":
+		return screen.ShulkerBox(st, parts[0])
+	case "HopperBlock":
+		return screen.Hopper(st, parts[0])
+	case "DispenserBlock", "DropperBlock":
+		return screen.Dispenser(st, parts[0])
+	}
+	window, err := screen.Chest(st, parts...)
+	if err != nil {
+		s.Log.Errorf("Cannot open the chest at %v: %v", at.Pos, err)
+		return nil
+	}
+	return window
+}
+
+func (s *Screens) Sleep(p *entities.Player, at geom.BlockPos) { s.Rest.Sleep(p, at) }

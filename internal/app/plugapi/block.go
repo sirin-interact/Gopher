@@ -1,0 +1,249 @@
+package plugapi
+
+import (
+	"context"
+	"encoding/binary"
+	"fmt"
+
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+// chunk returns a chunk and waits for it when it is not loaded.
+func (a *API) chunk(w int32, p geom.ChunkPos) (*tick.Level, *world.Column, error) {
+	l, err := a.level(w)
+	if err != nil {
+		return nil, nil, err
+	}
+	if c := l.Blocks.Column(p); c != nil {
+		return l, c, nil
+	}
+	if err := checkChunk(p); err != nil {
+		return nil, nil, err
+	}
+	c, err := a.game.Chunks.Load(context.Background(), l, p, true)
+	if err != nil {
+		return nil, nil, missing(err)
+	}
+	return l, c, nil
+}
+
+const farthestChunk = 30_000_000 >> 4
+
+// checkChunk refuses chunks beyond the end of the world, where the game does not calculate right any more.
+func checkChunk(p geom.ChunkPos) error {
+	if p.X < -farthestChunk || p.X > farthestChunk || p.Z < -farthestChunk || p.Z > farthestChunk {
+		return fmt.Errorf("%w: there is no chunk %d %d", ErrArgument, p.X, p.Z)
+	}
+	return nil
+}
+
+// missing is the failure to load a chunk.
+func missing(err error) error { return fmt.Errorf("%w: %w", ErrUnloaded, err) }
+
+// loaded also is true for what does not exist, because there is nothing to wait for.
+func (a *API) loaded(w int32, p geom.ChunkPos) bool {
+	l, err := a.level(w)
+	return err != nil || l.Blocks.Column(p) != nil || checkChunk(p) != nil
+}
+
+func (o ops) BlockGet(w int32, p geom.BlockPos) (registry.State, error) {
+	l, err := o.api.level(w)
+	if err != nil {
+		return 0, err
+	}
+	if s, ok := l.Blocks.Get(p); ok {
+		return s, nil
+	}
+	_, c, err := o.api.chunk(w, p.Chunk())
+	if err != nil {
+		return 0, err
+	}
+	return c.Get(p.X, p.Y, p.Z), nil
+}
+
+func inside(d *world.Dimension, y int32) bool { return y >= d.MinY && y < d.MinY+d.Height() }
+
+// viewIn returns everything but the block entity, which only the game can put into words.
+func viewIn(c *world.Column, p geom.BlockPos) BlockView {
+	v := BlockView{S: c.Get(p.X, p.Y, p.Z)}
+	if inside(c.Dim, p.Y) {
+		v.Biome = int32(c.Biome(p.X, p.Y, p.Z))
+		v.Light = c.LightAt(world.Glow, p.X, p.Y, p.Z) | c.LightAt(world.Sky, p.X, p.Y, p.Z)<<4
+	}
+	return v
+}
+
+func (o ops) BlockView(w int32, p geom.BlockPos) (BlockView, error) {
+	l, c, err := o.api.chunk(w, p.Chunk())
+	if err != nil {
+		return BlockView{}, err
+	}
+	v := viewIn(c, p)
+	if b := o.api.game.Blocks; b != nil {
+		if saved := b.Saved(l, p); saved != nil {
+			v.Data = saved
+		}
+	}
+	return v, nil
+}
+
+const stateBytes = 2
+
+// section is a buffer for one section on its way to a plugin.
+type section struct {
+	cells [world.Volume]uint16
+	bytes [world.Volume * stateBytes]byte
+}
+
+// of returns one state for a section that is the same everywhere, or all of them.
+func (s *section) of(c *world.Column, y int32) []byte {
+	i := int(y - c.Dim.MinY>>4 + 1)
+	if i <= 0 || i >= len(c.Sec)-1 {
+		clear(s.bytes[:stateBytes])
+		return s.bytes[:stateBytes]
+	}
+	blocks := c.Blocks(i)
+	if blocks.Bits == 0 {
+		binary.LittleEndian.PutUint16(s.bytes[:], blocks.Single)
+		return s.bytes[:stateBytes]
+	}
+	blocks.Unpack(s.cells[:])
+	for i, v := range s.cells {
+		binary.LittleEndian.PutUint16(s.bytes[stateBytes*i:], v)
+	}
+	return s.bytes[:]
+}
+
+// BlockSection returns bytes that are valid until the next call.
+func (o ops) BlockSection(w, x, y, z int32) ([]byte, error) {
+	_, c, err := o.api.chunk(w, geom.ChunkPos{X: x, Z: z})
+	if err != nil {
+		return nil, err
+	}
+	return o.api.section.of(c, y), nil
+}
+
+// changing is the start of every op that changes a block. It is false for a place outside of the world, where nothing happens.
+func (a *API) changing(w int32, p geom.BlockPos) (l *tick.Level, ok bool, err error) {
+	if a.game.Blocks == nil {
+		return nil, false, ErrUnsupported
+	}
+	l, c, err := a.chunk(w, p.Chunk())
+	if err != nil {
+		return nil, false, err
+	}
+	if c.Status != world.Full {
+		return nil, false, unfinished(c)
+	}
+	return l, inside(l.Dim, p.Y), nil
+}
+
+func unfinished(c *world.Column) error {
+	return fmt.Errorf("%w: chunk %d %d is not finished", ErrUnloaded, c.Pos.X, c.Pos.Z)
+}
+
+func (a *API) checkState(s registry.State) error {
+	if int(s) >= len(a.data.States) {
+		return fmt.Errorf("%w: no block state %d", ErrArgument, s)
+	}
+	return nil
+}
+
+// BlockSet returns the counter of the section after the change. It is only one higher than before when nothing but this block
+// has changed, so that a copy of the section can be brought up to date.
+func (o ops) BlockSet(w int32, p geom.BlockPos, s registry.State, physics bool) (uint32, error) {
+	a := o.api
+	if err := a.checkState(s); err != nil {
+		return 0, err
+	}
+	l, ok, err := a.changing(w, p)
+	if err != nil {
+		return 0, err
+	}
+	at := sectionKey{w, p.X >> 4, p.Y >> 4, p.Z >> 4}
+	if !ok {
+		return a.unlike(at), nil
+	}
+	revision, writes := a.during(at, func() { a.game.Blocks.Set(l, p, s, physics) })
+	if now, _ := l.Blocks.Get(p); writes == 0 || now != s {
+		return a.unlike(at), nil
+	}
+	return revision, nil
+}
+
+func (o ops) BlockSetMany(w int32, list []BlockSet, physics bool) (int32, error) {
+	a := o.api
+	var l *tick.Level
+	kept := list[:0]
+	for _, b := range list {
+		if err := a.checkState(b.S); err != nil {
+			return 0, err
+		}
+		level, ok, err := a.changing(w, geom.BlockPos{X: b.X, Y: b.Y, Z: b.Z})
+		if err != nil {
+			return 0, err
+		}
+		if l = level; ok {
+			kept = append(kept, b)
+		}
+	}
+	if len(kept) == 0 {
+		return 0, nil
+	}
+	return int32(a.game.Blocks.SetAll(l, kept, physics)), nil
+}
+
+func (o ops) BlockSetEntity(w int32, p geom.BlockPos, data any) error {
+	c, ok := data.(*nbt.Compound)
+	if !ok {
+		return fmt.Errorf("%w: a block entity takes a compound, not a %T", ErrArgument, data)
+	}
+	l, ok, err := o.api.changing(w, p)
+	if err != nil {
+		return err
+	}
+	if !ok || !o.api.game.Blocks.SetSaved(l, p, c) {
+		return fmt.Errorf("%w: no block entity at %d %d %d", ErrState, p.X, p.Y, p.Z)
+	}
+	return nil
+}
+
+// BlockSetBiome does not tell the clients, like the plugin API.
+func (o ops) BlockSetBiome(w int32, p geom.BlockPos, biome int32) error {
+	if r := o.api.data.Reg["minecraft:worldgen/biome"]; r == nil || biome < 0 || int(biome) >= len(r.Keys) {
+		return fmt.Errorf("%w: no biome %d", ErrArgument, biome)
+	}
+	l, c, err := o.api.chunk(w, p.Chunk())
+	if err != nil {
+		return err
+	}
+	if c.Status != world.Full {
+		return unfinished(c)
+	}
+	if inside(l.Dim, p.Y) && c.SetBiome(p.X, p.Y, p.Z, registry.ID(biome)) {
+		c.Dirty = true
+	}
+	return nil
+}
+
+func (o ops) BlockBreakNaturally(w int32, p geom.BlockPos, tool item.Stack) (bool, error) {
+	l, ok, err := o.api.changing(w, p)
+	return ok && err == nil && o.api.game.Blocks.Break(l, p, tool), err
+}
+
+func (o ops) BlockDrops(w int32, p geom.BlockPos, tool item.Stack, by int32) ([]item.Stack, error) {
+	e, err := o.api.optional(by)
+	if err != nil {
+		return nil, err
+	}
+	l, ok, err := o.api.changing(w, p)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return o.api.game.Blocks.Drops(l, p, tool, e), nil
+}

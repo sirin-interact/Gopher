@@ -1,0 +1,141 @@
+package flora
+
+import (
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
+	"github.com/sirin-interact/gopher/internal/app/play/blocks"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/block/blocktest"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+// ground is a plain with nothing above it.
+type ground struct {
+	soil    registry.State
+	ceiling int32
+}
+
+func (g ground) Get(p geom.BlockPos) (registry.State, bool) {
+	if p.Y < 64 || g.ceiling > 0 && p.Y >= g.ceiling {
+		return g.soil, true
+	}
+	return block.Air, true
+}
+func (ground) Set(geom.BlockPos, registry.State) (registry.State, bool) { return 0, false }
+func (ground) Column(geom.ChunkPos) *world.Column                       { return nil }
+
+func level(soil registry.State, ceiling int32) *tick.Level {
+	return &tick.Level{Dim: &world.Dimension{MinY: 0, Sections: 16}, Blocks: ground{soil, ceiling}}
+}
+
+var made = map[string]string{
+	"data/minecraft/worldgen/feature/oak.json": `{"type":"minecraft:tree","trunk_provider":{"id":"minecraft:oak_log","properties":{"axis":"y"}},
+		"foliage_provider":{"id":"minecraft:oak_leaves"},"trunk_placer":{"type":"minecraft:straight_trunk_placer","base_height":4,"height_rand_a":2},
+		"foliage_placer":{"type":"minecraft:blob_foliage_placer","height":3,"offset":0,"radius":2}}`,
+	"data/minecraft/worldgen/configured_feature/spruce.json": `{"type":"minecraft:tree","config":{"trunk_provider":{"type":"x","state":{"Name":"minecraft:oak_log"}},
+		"foliage_provider":{"type":"x","state":{"Name":"minecraft:oak_leaves"}},"trunk_placer":{"type":"minecraft:giant_trunk_placer","base_height":13,"height_rand_b":14},
+		"foliage_placer":{"type":"minecraft:mega_pine_foliage_placer","crown_height":{"min_inclusive":3,"max_inclusive":7},"radius":0,"offset":0}}}`,
+	"data/minecraft/worldgen/feature/broken.json": `{"type":`,
+}
+
+func check(t *testing.T, f *Flora, feature key.Key, soil registry.State) {
+	t.Helper()
+	at := geom.BlockPos{X: 100, Y: 64, Z: -30}
+	r := rand.New(rand.NewPCG(1, 2))
+	grown := 0
+	for range 50 {
+		changes, ok := f.Grow(level(soil, 0), feature, at, r)
+		if !ok {
+			continue
+		}
+		grown++
+		logs, leaves, seen := 0, 0, map[geom.BlockPos]bool{}
+		p := f.plants[feature]
+		for _, c := range changes {
+			if seen[c.Pos] {
+				t.Fatalf("%s changes %v twice", feature, c.Pos)
+			}
+			seen[c.Pos] = true
+			if dx, dz := c.Pos.X-at.X, c.Pos.Z-at.Z; max(dx, -dx, dz, -dz) > 15 || c.Pos.Y < at.Y-1 || c.Pos.Y > at.Y+60 {
+				t.Fatalf("%s reaches %v", feature, c.Pos)
+			}
+			switch {
+			case f.table.Block(c.State) == f.table.Block(p.log[0]):
+				logs++
+			case c.Pos.Y >= at.Y:
+				leaves++
+			}
+		}
+		if logs < 3 || leaves < 8 {
+			t.Fatalf("%s has %d logs and %d leaves", feature, logs, leaves)
+		}
+	}
+	if grown < 45 {
+		t.Errorf("%s grew %d of 50 times", feature, grown)
+	}
+	if _, ok := f.Grow(level(soil, 66), feature, at, r); ok {
+		t.Errorf("%s grows through the ceiling", feature)
+	}
+}
+
+func TestTreesOfTheTestVersion(t *testing.T) {
+	d := blocktest.New()
+	d.Files = func(path string) ([]byte, bool) {
+		doc, ok := made[path]
+		return []byte(doc), ok
+	}
+	table, err := block.New(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := New(table)
+	soil, _ := table.Find("minecraft:grass_block")
+	check(t, f, "minecraft:oak", soil)
+	check(t, f, "minecraft:spruce", soil)
+	stone, _ := table.Find("minecraft:stone")
+	for _, name := range []key.Key{"minecraft:oak", "minecraft:broken", "minecraft:missing"} {
+		if _, ok := f.Grow(level(stone, 0), name, geom.BlockPos{Y: 64}, rand.New(rand.NewPCG(1, 1))); ok {
+			t.Errorf("%s grows on stone", name)
+		}
+	}
+}
+
+func TestPlantsOfEveryVersion(t *testing.T) {
+	dir := os.Getenv("GOPHER_PACK_DIR")
+	if dir == "" {
+		t.Skip("GOPHER_PACK_DIR is not set")
+	}
+	for _, v := range []string{"1.21.11", "26.1.2", "26.2", "26.3", "26.4.1"} {
+		t.Run(v, func(t *testing.T) {
+			path := filepath.Join(dir, v)
+			d, err := versionpack.Load(versionpack.Options{Pack: path + ".gvp", Bundle: path + ".gvpd"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			table, err := block.New(d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := New(table)
+			for _, feature := range blocks.Plants(d) {
+				soil := key.Key("minecraft:grass_block")
+				switch feature {
+				case "minecraft:crimson_fungus_planted":
+					soil = "minecraft:crimson_nylium"
+				case "minecraft:warped_fungus_planted":
+					soil = "minecraft:warped_nylium"
+				}
+				s, _ := table.Find(soil)
+				check(t, f, feature, s)
+			}
+		})
+	}
+}

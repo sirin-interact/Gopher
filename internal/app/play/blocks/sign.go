@@ -1,0 +1,191 @@
+package blocks
+
+import (
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+// signData is what stands on a sign. Everything stays in the saved form, because plugins and commands use it like that.
+type signData struct {
+	sides  [2]*nbt.Compound // front and back
+	waxed  bool
+	writer entity.ID // who may write on it now
+}
+
+var signSides = [2]string{"front_text", "back_text"}
+
+func newSign(*level, pos, state) entityData {
+	return &signData{sides: [2]*nbt.Compound{written([4]text.Text{}), written([4]text.Text{})}}
+}
+
+func readSign(_ *Blocks, saved *nbt.Compound) entityData {
+	d := &signData{}
+	d.waxed, _ = saved.Bool("is_waxed")
+	for i, name := range signSides {
+		if side, ok := saved.Compound(name); ok {
+			d.sides[i] = side
+		} else {
+			d.sides[i] = written([4]text.Text{})
+		}
+	}
+	return d
+}
+
+// written returns a side with black lines.
+func written(lines [4]text.Text) *nbt.Compound {
+	plain := true
+	for i := range lines {
+		if lines[i].Value == nil {
+			lines[i].Value = ""
+		}
+		_, ok := lines[i].Value.(string)
+		plain = plain && ok
+	}
+	list := &nbt.List{}
+	for _, line := range lines {
+		if word, ok := line.Value.(string); ok && !plain {
+			line.Value = nbt.NewCompound().Put("text", word) // a list holds one kind of values
+		}
+		list.Append(line.Value)
+	}
+	return nbt.NewCompound().Put("messages", list).Put("color", "black").PutBool("has_glowing_text", false)
+}
+
+func (d *signData) Save(into *nbt.Compound) {
+	for i, name := range signSides {
+		into.Put(name, d.sides[i])
+	}
+	into.PutBool("is_waxed", d.waxed)
+}
+
+func (d *signData) ClientData() *nbt.Compound {
+	c := nbt.NewCompound()
+	d.Save(c)
+	return c
+}
+
+func (l *level) signAt(p pos) *signData {
+	if e := l.entity(p); e != nil {
+		d, _ := e.Data.(*signData)
+		return d
+	}
+	return nil
+}
+
+// facingFront reports whether somebody stands before the front of a sign.
+func (l *level) facingFront(p pos, s state, who geom.Vec3) bool {
+	t := l.b.table
+	way := block.Toward(t.Facing(s))
+	if t.Has(s, block.Rotation) {
+		way = block.Gazing(geom.Rot{Yaw: float32(t.Get(s, block.Rotation)) * 22.5})
+	}
+	at := block.Middle(p)
+	return (who.X-at.X)*way.X+(who.Z-at.Z)*way.Z >= 0
+}
+
+func followSign(l *level, p pos, s state, c *placing) {
+	if d := l.signAt(p); d != nil && c.by != nil {
+		d.writer = c.by.Body().ID
+		c.by.Open(l.place(p, s), Window{Kind: SignText, Front: true})
+	}
+}
+
+func useSign(l *level, p pos, s state, c *Click) result {
+	d := l.signAt(p)
+	if d == nil || !c.By.Builds(p, s) {
+		return passed
+	}
+	if d.waxed {
+		l.sound(p, l.b.sounds.SignWaxFail, 1, 1, 0)
+		return refused
+	}
+	if other := l.Ents.ByID(d.writer); d.writer != 0 && d.writer != c.By.Body().ID && other != nil && l.near(other, p) {
+		return refused
+	}
+	d.writer = c.By.Body().ID
+	c.By.Open(l.place(p, s), Window{Kind: SignText, Front: l.facingFront(p, s, c.By.Body().Body.Pos)})
+	return done
+}
+
+// near tells whether a writer is still close to the sign.
+func (l *level) near(e being, p pos) bool {
+	const reach = 8
+	at, mid := e.Body.Pos, block.Middle(p)
+	return squared(at.X-mid.X, at.Y-mid.Y, at.Z-mid.Z) <= reach*reach
+}
+
+func useSignWith(l *level, p pos, s state, c *Click) result {
+	d := l.signAt(p)
+	if d == nil || d.waxed || !c.By.Builds(p, s) {
+		return passed
+	}
+	side := d.sides[1]
+	if l.facingFront(p, s, c.By.Body().Body.Pos) {
+		side = d.sides[0]
+	}
+	info, k := &l.b.data.Items[c.Stack.Item], &l.b.known
+	glowing, _ := side.Bool("has_glowing_text")
+	switch {
+	case info.Transformer == "honeycomb":
+		d.waxed = true
+		l.happen(p, "PARTICLES_WAX_ON", 0, 0)
+	case c.Stack.Item == k.glowInk && !glowing:
+		side.PutBool("has_glowing_text", true)
+		l.sound(p, l.b.sounds.GlowInk, 1, 1, 0)
+	case c.Stack.Item == k.ink && glowing:
+		side.PutBool("has_glowing_text", false)
+		l.sound(p, l.b.sounds.Ink, 1, 1, 0)
+	case info.Dye != registry.None && int(info.Dye) < len(l.b.dyes):
+		if now, _ := side.String("color"); now == l.b.dyes[info.Dye] {
+			return passed
+		}
+		side.Put("color", l.b.dyes[info.Dye])
+		l.sound(p, l.b.sounds.Dye, 1, 1, 0)
+	default:
+		return passed
+	}
+	l.spend(c)
+	l.refresh(p)
+	return done
+}
+
+const longestLine = 384
+
+// Write puts the text of a player on a sign.
+func (b *Blocks) Write(p Player, m *in.SignText) {
+	l := b.of(p.Level())
+	d := l.signAt(m.Pos)
+	if d == nil || d.waxed || d.writer != p.Body().ID || !b.inReach(p, m.Pos) {
+		return
+	}
+	d.writer = 0
+	var lines [4]text.Text
+	for i, line := range m.Lines {
+		if len(line) > longestLine {
+			return
+		}
+		lines[i].Value = line
+	}
+	s := l.get(m.Pos)
+	if !b.env.Listener.Writing(p, l.place(m.Pos, s), m.Front, &lines) || l.signAt(m.Pos) != d {
+		l.refresh(m.Pos)
+		return
+	}
+	side := 1
+	if m.Front {
+		side = 0
+	}
+	text := written(lines)
+	for _, keep := range [...]string{"color", "has_glowing_text"} {
+		if v, ok := d.sides[side].Get(keep); ok {
+			text.Put(keep, v)
+		}
+	}
+	d.sides[side] = text
+	l.refresh(m.Pos)
+}

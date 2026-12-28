@@ -1,0 +1,477 @@
+package blocks
+
+import (
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// Inventory holds stacks. The inventory package implements it.
+type Inventory interface {
+	Len() int
+	Get(i int) item.Stack
+	Set(i int, s item.Stack)
+	// Put adds a stack to a slot and returns what did not fit. Take removes up to n items.
+	Put(i int, s item.Stack) item.Stack
+	Take(i int, n int32) item.Stack
+	// Retire empties it for good and returns what was in it. Whoever still holds it can neither take nor put.
+	Retire() []item.Stack
+	// Watch calls f after every change.
+	Watch(f func(slot int))
+	Read(*nbt.List)
+	Write() *nbt.List
+}
+
+// Port is a slot that hoppers reach from one side of a container.
+type Port struct {
+	Inventory Inventory
+	Index     int
+	Takes     func(item.Stack) bool // nil for everything
+	Gives     func(item.Stack) bool
+}
+
+// Machine is a furnace or a brewing stand.
+type Machine interface {
+	Inventory() Inventory
+	// Tick works for one tick.
+	Tick() Work
+	// Working says how the block shows it: 1 for a burning furnace, one bit per bottle for a brewing stand.
+	Working() int
+	// Experience returns what the work was worth since the last call.
+	Experience() int32
+	Reach(side geom.Face) []Port
+	Read(*nbt.Compound)
+	Write(*nbt.Compound)
+}
+
+// Work is what a machine did in one tick.
+type Work struct {
+	Changed bool
+	Spill   item.Stack // has no room in the machine
+	Event   string     // name of a level event, or empty
+}
+
+// Goods makes what containers hold.
+type Goods interface {
+	Inventory(slots int) Inventory
+	// Machine makes the furnace or brewing stand of a block class.
+	Machine(class string) Machine
+	// Fill puts the content of a loot table into a container that nobody has opened yet.
+	Fill(at Place, table key.Key, seed int64, into Inventory)
+}
+
+// Storage is the block entity data of everything that holds stacks.
+type Storage struct {
+	Inventory Inventory
+	Machine   Machine // nil for plain containers
+
+	table    key.Key // loot that waits for the first look
+	seed     int64
+	viewers  int
+	cooldown int32 // of a hopper
+	ticked   int64
+}
+
+var slotsOf = map[string]int{
+	"ChestBlock": 27, "TrappedChestBlock": 27, "CopperChestBlock": 27, "WeatheringCopperChestBlock": 27, "BarrelBlock": 27, "ShulkerBoxBlock": 27,
+	"DispenserBlock": 9, "DropperBlock": 9, "HopperBlock": 5,
+}
+
+func (b *Blocks) newStorage(class string) *Storage {
+	if b.env.Goods == nil {
+		return nil
+	}
+	if n := slotsOf[class]; n > 0 {
+		return &Storage{Inventory: b.env.Goods.Inventory(n)}
+	}
+	m := b.env.Goods.Machine(class)
+	if m == nil {
+		return nil
+	}
+	return &Storage{Inventory: m.Inventory(), Machine: m}
+}
+
+func storageOf(class string) (func(*level, pos, state) entityData, func(*Blocks, *nbt.Compound) entityData) {
+	fresh := func(l *level, _ pos, _ state) entityData {
+		if d := l.b.newStorage(class); d != nil {
+			return d
+		}
+		return &plainData{}
+	}
+	read := func(b *Blocks, saved *nbt.Compound) entityData {
+		d := b.newStorage(class)
+		if d == nil {
+			return &plainData{}
+		}
+		if d.Machine != nil {
+			d.Machine.Read(saved)
+			return d
+		}
+		items, _ := saved.List("Items")
+		d.Inventory.Read(items)
+		if table, ok := saved.String("LootTable"); ok {
+			d.table = key.Key(table)
+			d.seed, _ = saved.Int64("LootTableSeed")
+		}
+		d.cooldown, _ = saved.Int32("TransferCooldown")
+		return d
+	}
+	return fresh, read
+}
+
+func (d *Storage) Save(into *nbt.Compound) {
+	if d.Machine != nil {
+		d.Machine.Write(into)
+		return
+	}
+	if d.table != "" {
+		into.Put("LootTable", string(d.table))
+		if d.seed != 0 {
+			into.Put("LootTableSeed", d.seed)
+		}
+		return
+	}
+	into.Put("Items", d.Inventory.Write())
+	if d.Inventory.Len() == slotsOf["HopperBlock"] {
+		into.Put("TransferCooldown", d.cooldown)
+	}
+}
+
+// storing gives a behaviour what all containers have.
+func storing(class string, b behavior) behavior {
+	b.entity, b.read = storageOf(class)
+	b.measure = fullness
+	if b.emptied == nil {
+		b.emptied = spill
+	}
+	if b.use == nil {
+		b.use = openStorage
+	}
+	return b
+}
+
+// peek returns a container as it is, with its loot still hidden.
+func (l *level) peek(p pos) *Storage {
+	if e := l.entity(p); e != nil {
+		d, _ := e.Data.(*Storage)
+		return d
+	}
+	return nil
+}
+
+func (l *level) isVacant(p pos) bool {
+	d := l.peek(p)
+	return d == nil || isEmpty(d.Inventory)
+}
+
+// storageAt returns the content of a container, after its loot was laid out.
+func (l *level) storageAt(p pos) *Storage {
+	d := l.peek(p)
+	if d == nil {
+		return nil
+	}
+	if d.table != "" {
+		table := d.table
+		d.table = ""
+		if e := l.entity(p); e.Extra != nil {
+			e.Extra.Delete("LootTable")
+			e.Extra.Delete("LootTableSeed")
+		}
+		l.b.env.Goods.Fill(l.place(p, l.get(p)), table, d.seed, d.Inventory)
+	}
+	return d
+}
+
+// spill drops everything a broken container holds.
+func spill(l *level, p pos, _ state) {
+	d := l.storageAt(p)
+	if d == nil {
+		return
+	}
+	for _, s := range d.retire() {
+		l.toss(p, s)
+	}
+	if d.Machine != nil {
+		if points := d.Machine.Experience(); points > 0 {
+			l.b.env.Beings.Award(l.Level, block.Middle(p), points)
+		}
+	}
+	l.measured(p, l.b.table.Block(l.get(p)))
+}
+
+// retire takes everything out for good, so that a window that is still open cannot take it once more.
+func (d *Storage) retire() []item.Stack {
+	d.Inventory.Watch(nil)
+	return d.Inventory.Retire()
+}
+
+// halves returns the two parts of a double chest, the one of the first rows first.
+func (l *level) halves(p pos, s state) (first, second pos, double bool) {
+	t := l.b.table
+	kind := t.Get(s, block.Type)
+	if !l.kind(s).is(chest) || kind == block.ChestSingle {
+		return p, pos{}, false
+	}
+	other := block.Next(p, l.joinedAt(s))
+	if there := l.get(other); !l.kind(there).is(chest) || !l.sameChest(s, there) || t.Get(there, block.Type) == kind || t.Get(there, block.Type) == block.ChestSingle {
+		return p, pos{}, false
+	}
+	if kind == block.ChestRight {
+		return p, other, true
+	}
+	return other, p, true
+}
+
+func fullness(l *level, p pos, s state) int {
+	first, second, double := l.halves(p, s)
+	slots, filled, any := 0, float32(0), false
+	count := func(d *Storage) {
+		if d == nil {
+			return
+		}
+		slots += d.Inventory.Len()
+		for i := range d.Inventory.Len() {
+			if st := d.Inventory.Get(i); !empty(st) {
+				filled += float32(st.Count) / float32(max(l.b.env.Items.StackSize(st), 1))
+				any = true
+			}
+		}
+	}
+	count(l.storageAt(first))
+	if double {
+		count(l.storageAt(second))
+	}
+	if !any || slots == 0 {
+		return 0
+	}
+	return 1 + int(filled/float32(slots)*14)
+}
+
+// lidBlocked reports whether something above keeps a chest shut.
+func (l *level) lidBlocked(p pos) bool {
+	return l.b.table.Any(l.get(block.Next(p, geom.Up)), registry.Conducts)
+}
+
+func openStorage(l *level, p pos, s state, c *Click) result {
+	first, second, double := l.halves(p, s)
+	if l.kind(s).is(chest) && (l.lidBlocked(first) || double && l.lidBlocked(second)) {
+		return done
+	}
+	w := Window{Kind: Container}
+	if d := l.storageAt(first); d == nil {
+		return passed
+	}
+	w.Entities[0] = l.entity(first)
+	if double && l.storageAt(second) != nil {
+		w.Entities[1] = l.entity(second)
+	}
+	c.By.Open(l.place(p, s), w)
+	return done
+}
+
+// Opened counts the players who look into a container, so that its lid moves. The caller tells when a window that was
+// shown by Player.Open was really opened, and calls Closed for every one of them.
+func (b *Blocks) Opened(l *tick.Level, at geom.BlockPos) { b.of(l).look(at, 1) }
+func (b *Blocks) Closed(l *tick.Level, at geom.BlockPos) { b.of(l).look(at, -1) }
+
+func (l *level) look(p pos, by int) {
+	s := l.get(p)
+	first, second, double := l.halves(p, s)
+	for _, at := range [2]pos{first, second} {
+		if at == second && !double {
+			break
+		}
+		if d := l.storageAt(at); d != nil {
+			l.moveLid(at, l.get(at), d, by, at == first)
+		}
+	}
+}
+
+func (l *level) moveLid(p pos, s state, d *Storage, by int, loud bool) {
+	was := d.viewers
+	d.viewers = max(0, d.viewers+by)
+	k := l.kind(s)
+	x := &l.b.sounds
+	open, shut := x.ChestOpen, x.ChestClose
+	switch {
+	case k.is(shulkerBox):
+		open, shut = x.ShulkerOpen, x.ShulkerClose
+	case l.b.table.Has(s, block.Open):
+		open, shut = x.BarrelOpen, x.BarrelClose
+	case !k.is(chest):
+		return
+	}
+	if k.lidOpen != registry.None {
+		open, shut = k.lidOpen, k.lidShut
+	}
+	if (was == 0) != (d.viewers == 0) {
+		sound := shut
+		if d.viewers > 0 {
+			sound = open
+		}
+		if loud {
+			l.sound(p, sound, 0.5, l.b.rand.Float32()*0.1+0.9, 0)
+		}
+		if l.b.table.Has(s, block.Open) {
+			l.set(p, l.b.table.Put(s, block.Open, d.viewers > 0), notify)
+		}
+	}
+	if !l.b.table.Has(s, block.Open) {
+		l.announce(p, s, 1, uint8(min(d.viewers, 255)))
+	}
+	if k.power != nil && was != d.viewers {
+		aroundWithBelow(l, p, s)
+	}
+}
+
+func trappedPower(l *level, p pos, _ state, _ face) int {
+	if d := l.peek(p); d != nil {
+		return min(d.viewers, fullPower)
+	}
+	return 0
+}
+
+func trappedStrong(l *level, p pos, s state, side face) int {
+	if side == geom.Down {
+		return trappedPower(l, p, s, side)
+	}
+	return 0
+}
+
+// runMachine lets a furnace or brewing stand work, and shows it.
+func runMachine(l *level, p pos, s state, e blockEntity) {
+	d, ok := e.Data.(*Storage)
+	if !ok || d.Machine == nil {
+		return
+	}
+	work := d.Machine.Tick()
+	if c := l.world.Column(p.Chunk()); work.Changed && c != nil {
+		c.Dirty = true
+	}
+	if !empty(work.Spill) {
+		l.toss(p, work.Spill)
+	}
+	if work.Event != "" {
+		l.happen(p, work.Event, 0, 0)
+	}
+	t, now := l.b.table, d.Machine.Working()
+	next := t.Put(s, block.Lit, now&1 != 0)
+	if t.Has(s, block.HasBottle0) {
+		for i := range 3 {
+			next = t.Put(next, block.HasBottle0+block.Property(i), now>>i&1 != 0)
+		}
+	}
+	if next != s {
+		l.set(p, next, notify)
+	}
+}
+
+// ports adds the slots that a container offers at a side to list.
+func (l *level) ports(list []Port, p pos, side face) []Port {
+	s := l.get(p)
+	if l.kind(s).is(composter) {
+		return l.composterPorts(list, p, side)
+	}
+	first, second, double := l.halves(p, s)
+	d := l.storageAt(first)
+	if d == nil {
+		return list
+	}
+	if d.Machine != nil {
+		return append(list, d.Machine.Reach(side)...)
+	}
+	var takes func(item.Stack) bool
+	if l.kind(s).is(shulkerBox) {
+		takes = l.b.fitsInBox
+	}
+	list = allPorts(list, d.Inventory, takes)
+	if double {
+		if d := l.storageAt(second); d != nil {
+			list = allPorts(list, d.Inventory, takes)
+		}
+	}
+	return list
+}
+
+func allPorts(list []Port, v Inventory, takes func(item.Stack) bool) []Port {
+	for i := range v.Len() {
+		list = append(list, Port{Inventory: v, Index: i, Takes: takes})
+	}
+	return list
+}
+
+// insert puts one item into the first port that takes it.
+func insert(to []Port, s item.Stack) bool {
+	s.Count = 1
+	for _, port := range to {
+		if (port.Takes == nil || port.Takes(s)) && empty(port.Inventory.Put(port.Index, s)) {
+			return true
+		}
+	}
+	return false
+}
+
+// moveOne moves one item from the first port at a that gives something the ports at b take. pull tells which of the two is
+// at work.
+func (l *level) moveOne(from []Port, a pos, to []Port, b pos, pull bool) bool {
+	for _, port := range from {
+		s := port.Inventory.Get(port.Index)
+		if empty(s) || port.Gives != nil && !port.Gives(s) {
+			continue
+		}
+		if !l.b.env.Listener.Transferring(l.place(a, l.get(a)), l.place(b, l.get(b)), s.WithCount(1), pull) || !item.Equal(port.Inventory.Get(port.Index), s) {
+			continue
+		}
+		if insert(to, s) {
+			port.Inventory.Take(port.Index, 1)
+			return true
+		}
+	}
+	return false
+}
+
+// compostSlot makes a composter look like a slot.
+type compostSlot struct {
+	Inventory
+	l      *level
+	p      pos
+	output bool
+}
+
+func (c compostSlot) Get(int) item.Stack {
+	if s := c.l.get(c.p); c.output && c.l.b.table.Get(s, block.Level) == compostReady {
+		return one(c.l.b.known.boneMeal)
+	}
+	return item.Stack{}
+}
+
+func (c compostSlot) Put(_ int, s item.Stack) item.Stack {
+	if !c.l.compost(c.p, c.l.get(c.p), s.Item) {
+		return s
+	}
+	return item.Stack{}
+}
+
+func (c compostSlot) Take(int, int32) item.Stack {
+	s := c.Get(0)
+	c.l.set(c.p, c.l.b.table.With(c.l.get(c.p), block.Level, 0), notify)
+	return s
+}
+
+func (l *level) composterPorts(list []Port, p pos, side face) []Port {
+	level := l.b.table.Get(l.get(p), block.Level)
+	switch {
+	case side == geom.Up && level < compostFull:
+		return append(list, Port{Inventory: compostSlot{l: l, p: p}, Takes: func(s item.Stack) bool {
+			_, ok := l.b.data.Compost(s.Item)
+			return ok
+		}})
+	case side == geom.Down && level == compostReady:
+		return append(list, Port{Inventory: compostSlot{l: l, p: p, output: true}})
+	}
+	return list
+}
