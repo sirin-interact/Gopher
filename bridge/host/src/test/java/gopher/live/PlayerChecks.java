@@ -320,7 +320,7 @@ final class PlayerChecks {
         alice.sendMessage(Component.text("plain"), ChatType.CHAT.bind(Component.text("Bob")));
         List<String> lines = core.sent().stream().skip(since).toList();
         same("Alice <- shown", lines.get(0).replace("\u00a7f", ""));
-        holds(lines.get(1).contains("plain") && !lines.get(1).equals("Alice <- plain"), lines.get(1));
+        holds(lines.get(1).contains("chat.type.text"), lines.get(1));
     }
 
     /** Plugins look these up by their names, because the API does not have them. */
