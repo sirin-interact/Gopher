@@ -444,12 +444,12 @@ var (
 		{"arrow", "Arrow AbstractArrow", 0.5, 0.13, arrowFields}, {"spectral_arrow", "SpectralArrow AbstractArrow", 0.5, 0.13, arrowFields},
 		{"egg", "ThrownEgg ThrowableItemProjectile", 0.25, 0.2125, throwFields}, {"ender_pearl", "ThrownEnderpearl ThrowableItemProjectile", 0.25, 0.2125, throwFields},
 		{"snowball", "Snowball ThrowableItemProjectile", 0.25, 0.2125, throwFields}, {"splash_potion", "ThrownSplashPotion ThrowableItemProjectile", 0.25, 0.2125, throwFields},
-		{"trident", "ThrownTrident AbstractArrow", 0.5, 0.13, arrowFields},
+		{"trident", "ThrownTrident AbstractArrow", 0.5, 0.13, arrowFields}, {"lingering_potion", "ThrownLingeringPotion ThrowableItemProjectile", 0.25, 0.2125, throwFields},
 	}
 )
 
 func addBeings(d *registry.Data) {
-	names := []string{"experience_orb", "item", "player"}
+	names := []string{"area_effect_cloud", "experience_orb", "item", "player"}
 	for _, b := range beings {
 		names = append(names, b.name)
 	}
@@ -491,6 +491,10 @@ func addBeings(d *registry.Data) {
 	}
 	*at("item") = registry.EntityType{
 		Key: "minecraft:item", Class: "ItemEntity", Width: 0.25, Height: 0.25, Eye: 0.2125, Category: 2, Fields: fields(everything, []registry.MetaField{field("ItemEntity", "DATA_ITEM")}),
+	}
+	*at("area_effect_cloud") = registry.EntityType{
+		Key: "minecraft:area_effect_cloud", Class: "AreaEffectCloud", Width: 6, Height: 0.5, Category: 2, Summon: true,
+		Fields: fields(everything, []registry.MetaField{field("AreaEffectCloud", "DATA_RADIUS"), field("AreaEffectCloud", "DATA_WAITING")}),
 	}
 	*at("player") = registry.EntityType{
 		Key: "minecraft:player", Class: "Player", Width: 0.6, Height: 1.8, Eye: 1.62, Category: 2, Fields: fields(everything, living, player),
@@ -560,7 +564,7 @@ func addItems(d *registry.Data) {
 	names := []string{
 		"air", "stone", "egg", "iron_chestplate", "netherite_ingot", "leather_boots", "elytra", "wheat", "wheat_seeds", "carrot", "shears", "red_dye", "bucket", "milk_bucket",
 		"name_tag", "bow", "arrow", "iron_sword", "iron_shovel", "flint_and_steel", "cow_spawn_egg", "white_wool", "snowball", "ender_pearl", "minecart", "oak_boat", "emerald", "bread",
-		"crossbow", "trident", "shield", "totem_of_undying", "potion", "splash_potion", "tipped_arrow", "glass_bottle", "iron_axe", "golden_apple", "chorus_fruit", "iron_boots",
+		"crossbow", "trident", "shield", "totem_of_undying", "potion", "splash_potion", "lingering_potion", "tipped_arrow", "glass_bottle", "iron_axe", "golden_apple", "chorus_fruit", "iron_boots",
 	}
 	register(d, "item", names...)
 	for _, name := range names {

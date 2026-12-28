@@ -205,6 +205,39 @@ func TestSplashPotions(t *testing.T) {
 	}
 }
 
+func TestCloudsLinger(t *testing.T) {
+	b := newMeadow(t, nil)
+	anna, _ := b.join("Anna", 0.5, 64, 0.5)
+	b.Look(anna.Entity, geom.Rot{Pitch: 90})
+	anna.Inventory.Set(anna.Held, b.potion("lingering_potion", "swiftness"))
+	equal(t, "throws", b.UseItem(anna, false), true)
+	b.until("a cloud", 40, func() bool { return len(b.of("area_effect_cloud")) == 1 })
+	b.pass(9)
+	equal(t, "effects of a fresh cloud", len(anna.Effects()), 0)
+	b.pass(6)
+	if list := anna.Effects(); len(list) != 1 || list[0].ID != b.effect("speed") || list[0].Ticks < 890 || list[0].Ticks > 900 {
+		t.Errorf("the cloud gives %+v", list)
+	}
+	e := b.of("area_effect_cloud")[0]
+	if c := e.Logic.(*Cloud); c.Radius > 2.5 || c.Radius < 2.45 || e.Body.Size.Width != float32(2*c.Radius) {
+		t.Errorf("it shrinks to %v, %v wide", c.Radius, e.Body.Size.Width)
+	}
+
+	b.ClearEffects(anna.Entity)
+	saved := b.SaveChunk(b.level, entity.ChunkAt(e.Body.Pos))
+	b.UnloadChunk(b.level, entity.ChunkAt(e.Body.Pos))
+	equal(t, "clouds in a chunk that is gone", len(b.of("area_effect_cloud")), 0)
+	for _, c := range saved {
+		if again, err := b.Load(c); err != nil || b.Enter(again, b.level) != nil {
+			t.Fatal("the cloud does not come back", err)
+		}
+	}
+	b.pass(6)
+	equal(t, "effects of a loaded cloud", anna.Effect(b.effect("speed")), 1)
+	b.Teleport(anna.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 20.5, Y: 64, Z: 0.5}}, "PLUGIN")
+	b.until("it is gone", 600, func() bool { return len(b.of("area_effect_cloud")) == 0 })
+}
+
 func TestDippedArrows(t *testing.T) {
 	b := newMeadow(t, nil)
 	cow, m := b.put("cow", 4.5, 64, 0.5)

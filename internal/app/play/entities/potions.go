@@ -31,19 +31,28 @@ const (
 	cloudEvery   = 5
 	cloudLeast   = 0.5
 	cloudHeight  = 0.5
+	cloudWidest  = 32.0
 	bareSkin     = 1 // damage of water to those who cannot stand it
 )
 
 // potionIn returns the effects of a potion or a dipped arrow, and its color. scale changes how long those of the kind of potion last.
 func (s *Entities) potionIn(st item.Stack, scale float64) (list []Effect, tint int32) {
-	v := s.part(st, potionPart)
-	name, _ := v.(string)
-	c, _ := v.(*nbt.Compound)
+	return s.brewed(s.part(st, potionPart), s.scaleOf(st, scale))
+}
+
+func (s *Entities) scaleOf(st item.Stack, usual float64) float64 {
+	if own, ok := s.part(st, scalePart).(float32); ok {
+		return float64(own)
+	}
+	return usual
+}
+
+// brewed is potionIn for the saved contents of a potion.
+func (s *Entities) brewed(contents any, scale float64) (list []Effect, tint int32) {
+	name, _ := contents.(string)
+	c, _ := contents.(*nbt.Compound)
 	if c != nil {
 		name, _ = c.String("potion")
-	}
-	if own, ok := s.part(st, scalePart).(float32); ok {
-		scale = float64(own)
 	}
 	if id := s.data.ID(potions, canonical(name)); id >= 0 && int(id) < len(s.data.Potions) {
 		for _, x := range s.data.Potions[id] {
@@ -203,10 +212,14 @@ func marks(s *Entities, _ *Projectile, victim *entity.Entity) {
 
 // Cloud is the logic of the cloud that a lingering potion leaves.
 type Cloud struct {
-	Item   item.Stack // the potion
-	Owner  entity.UUID
-	Radius float64
-	Lasts  int32
+	Owner         entity.UUID
+	Radius        float64
+	OnUse, Fades  float64 // change of the radius for everybody it touches, and for every tick
+	Waits, Pauses int32   // ticks until it touches anybody, and somebody again
+	Lasts         int32   // Endless when it stays
+
+	contents any // of the potion, as they are saved
+	scale    float64
 
 	list    []Effect
 	tint    int32
@@ -217,24 +230,29 @@ type Cloud struct {
 
 // lingers leaves a cloud where a potion breaks.
 func lingers(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
-	list, tint := s.potionIn(x.Item, cloudShare)
+	c := &Cloud{Radius: cloudRadius, OnUse: -cloudShrinks, Fades: -cloudRadius / cloudLasts, Waits: cloudWaits, Pauses: cloudPause, Lasts: cloudLasts}
+	c.fill(s, s.part(x.Item, potionPart), s.scaleOf(x.Item, cloudShare))
 	r, by := s.roomOf(e), s.shooterOf(e, x)
 	at := e.Body.Pos
-	s.happen(r.Level, blockAt(at), "PARTICLES_SPELL_POTION_SPLASH", tint)
+	s.happen(r.Level, blockAt(at), "PARTICLES_SPELL_POTION_SPLASH", c.tint)
 	kind := s.Types.ID("minecraft:area_effect_cloud")
-	if len(list) == 0 || kind == registry.None {
+	if len(c.list) == 0 || kind == registry.None {
 		return
 	}
 	cloud := s.Types.New(s.NewID(), s.newUUID(), kind)
 	cloud.Extra = nbt.NewCompound()
 	cloud.Body.Pos = at
-	c := &Cloud{Item: x.Item, Radius: cloudRadius, Lasts: cloudLasts, list: list, tint: tint, touched: map[entity.ID]int32{}}
 	if by != nil {
 		c.shooter, c.Owner = by.ID, by.UUID
 	}
 	cloud.Logic = c
 	c.show(s, cloud)
 	s.enter(cloud, r.Level)
+}
+
+func (c *Cloud) fill(s *Entities, contents any, scale float64) {
+	c.contents, c.scale, c.touched = contents, scale, map[entity.ID]int32{}
+	c.list, c.tint = s.brewed(contents, scale)
 }
 
 func (c *Cloud) bind(s *Entities, l *tick.Level, id entity.ID) {
@@ -247,7 +265,7 @@ func (c *Cloud) show(s *Entities, e *entity.Entity) {
 		e.SetFloat(slot, float32(c.Radius))
 	}
 	if slot := s.Types.Of(e.Type, class, "DATA_WAITING"); slot != entity.NoSlot {
-		e.Set(slot, e.Age < cloudWaits)
+		e.Set(slot, e.Age < c.Waits)
 	}
 	if slot := s.Types.Of(e.Type, class, "DATA_PARTICLE"); slot != entity.NoSlot && e.Meta[slot] == nil {
 		e.Set(slot, nbt.NewCompound().Put("type", swirlOption).Put("color", int32(uint32(swirl)|uint32(c.tint)&0xFFFFFF)))
@@ -261,11 +279,11 @@ func (c *Cloud) show(s *Entities, e *entity.Entity) {
 func (c *Cloud) act(_ *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
 	e.Next = e.Body
 	dst = append(dst, moved(e))
-	if e.Age >= cloudWaits+c.Lasts || c.Radius < cloudLeast {
+	if c.Lasts != Endless && int64(e.Age) >= int64(c.Waits)+int64(c.Lasts) || c.Radius < cloudLeast {
 		return append(dst, removeLater(e.ID))
 	}
-	if e.Age >= cloudWaits {
-		c.Radius -= cloudRadius / cloudLasts
+	if e.Age >= c.Waits {
+		c.Radius = min(c.Radius+c.Fades, cloudWidest)
 		if e.Age%cloudEvery == 0 {
 			dst = append(dst, tick.Intent{Kind: tick.Custom, Do: c.work})
 		}
@@ -301,18 +319,18 @@ func (s *Entities) haunt(l *tick.Level, id entity.ID) {
 		}
 		return true
 	})
-	by := r.ents.ByID(c.shooter)
+	by := r.owner(&c.shooter, c.Owner)
 	for _, o := range near {
 		if !s.in(r, o) || !s.in(r, e) || c.Radius < cloudLeast {
 			return
 		}
-		c.touched[o.ID] = e.Age + cloudPause
+		c.touched[o.ID] = e.Age + c.Pauses
 		for _, x := range c.list {
 			if s.in(r, o) {
 				s.dose(o, x, instantShare(s, x), Source{Type: s.Damage(indirectMagic).Type, By: by, Direct: e})
 			}
 		}
-		c.Radius -= cloudShrinks
+		c.Radius = min(c.Radius+c.OnUse, cloudWidest)
 	}
 }
 
@@ -325,12 +343,25 @@ func instantShare(s *Entities, x Effect) float64 {
 }
 
 func (c *Cloud) save(s *Entities, e *entity.Entity, into *nbt.Compound) {
-	into.Put("Age", e.Age).Put("Duration", c.Lasts).Put("Radius", float32(c.Radius)).Put("WaitTime", int32(cloudWaits)).Put("ReapplicationDelay", int32(cloudPause)).
-		Put("RadiusOnUse", float32(-cloudShrinks)).Put("RadiusPerTick", float32(-cloudRadius/cloudLasts))
+	into.Put("Age", e.Age).Put("Duration", c.Lasts).Put("Radius", float32(c.Radius)).Put("WaitTime", c.Waits).Put("ReapplicationDelay", c.Pauses).
+		Put("RadiusOnUse", float32(c.OnUse)).Put("RadiusPerTick", float32(c.Fades)).Put("potion_duration_scale", float32(c.scale))
 	if c.Owner != (entity.UUID{}) {
 		into.Put("Owner", uuidInts(c.Owner))
 	}
-	if v, ok := s.part(c.Item, potionPart).(*nbt.Compound); ok && v.Len() > 0 {
-		into.Put("potion_contents", v)
+	if c.contents != nil {
+		into.Put("potion_contents", c.contents)
 	}
+}
+
+func (s *Entities) loadCloud(e *entity.Entity, saved *nbt.Compound) {
+	limited := func(name string, usual, least float64) float64 {
+		return min(max(decimal(saved, name, usual), least), cloudWidest)
+	}
+	c := &Cloud{Radius: limited("Radius", cloudRadius, 0), OnUse: limited("RadiusOnUse", 0, -cloudWidest), Fades: limited("RadiusPerTick", 0, -cloudWidest)}
+	c.Waits, c.Pauses, c.Lasts = number(saved, "WaitTime", cloudWaits), number(saved, "ReapplicationDelay", cloudPause), number(saved, "Duration", Endless)
+	c.Owner, _ = uuidOf(first(saved.Get("Owner")))
+	contents, _ := saved.Get("potion_contents")
+	c.fill(s, contents, decimal(saved, "potion_duration_scale", 1))
+	e.Age, e.Logic = number(saved, "Age", 0), c
+	c.show(s, e)
 }

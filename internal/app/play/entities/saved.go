@@ -124,6 +124,8 @@ func (s *Entities) Load(c *nbt.Compound) (*entity.Entity, error) {
 			s.loadProjectile(e, c)
 		case s.Types.Info(kind).Is("VehicleEntity"):
 			s.loadVessel(e, c)
+		case s.Types.Info(kind).Class == "AreaEffectCloud":
+			s.loadCloud(e, c)
 		default:
 			s.dressUp(e)
 		}

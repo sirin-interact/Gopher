@@ -150,13 +150,17 @@ func (s *Entities) SetShooter(e, by *entity.Entity) {
 }
 
 func (s *Entities) shooterOf(e *entity.Entity, x *Projectile) *entity.Entity {
-	r := s.roomOf(e)
-	if by := r.ents.ByID(x.shooter); alive(by) {
+	return s.roomOf(e).owner(&x.shooter, x.Owner)
+}
+
+// owner finds who belongs to an id, or to a UUID when the id is not known yet.
+func (r *room) owner(id *entity.ID, u entity.UUID) *entity.Entity {
+	if by := r.ents.ByID(*id); alive(by) {
 		return by
 	}
-	if x.Owner != (entity.UUID{}) {
-		if by := r.ents.ByUUID(x.Owner); alive(by) {
-			x.shooter = by.ID
+	if u != (entity.UUID{}) {
+		if by := r.ents.ByUUID(u); alive(by) {
+			*id = by.ID
 			return by
 		}
 	}
