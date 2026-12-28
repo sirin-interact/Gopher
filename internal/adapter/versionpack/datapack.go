@@ -266,7 +266,7 @@ func (s *static) addEntry(name string, doc []byte) error {
 	if r == nil || !s.dynamic[r] || !isJSON {
 		return nil
 	}
-	v, err := nbtFromJSON(doc)
+	v, err := NBT(doc)
 	if err != nil {
 		return err
 	}

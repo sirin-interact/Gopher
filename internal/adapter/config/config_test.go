@@ -141,7 +141,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 		root         *yaml.Node
 		count        int
 	}{
-		{"server.properties", "", unsupported.properties, 27},
+		{"server.properties", "", unsupported.properties, 25},
 		{"global", "", unsupported.global, 69 - 3 - 2 - 3},
 		{"world", "", unsupported.world, 220},
 		{"bukkit", "", unsupported.bukkit, 3},
@@ -397,12 +397,17 @@ func TestPropertiesValues(t *testing.T) {
 	c, _ := files{"server.properties": `white-list=false
 level-seed=Gopher
 level-type=largeBiomes
+generate-structures=false
+generator-settings={"biome"\:"minecraft\:desert"}
 motd=\u00A7aGr\u00FC\u00DFe\n\uD55C\uAE00 한글
 server-ip=::1
 resource-pack=https://example.org/a.zip
 resource-pack-prompt={"text":"Take it","bold":true,"extra":["now"]}
 player-idle-timeout=5
 `}.load(t)
+	if c.Structures || c.GeneratorSettings != `{"biome":"minecraft:desert"}` {
+		t.Errorf("structures %v, settings %q", c.Structures, c.GeneratorSettings)
+	}
 	if *c.Seed != 2138620333 || c.LevelType != "minecraft:large_biomes" || c.MOTD.Value != "§aGrüße\n한글 한글" || c.Address() != "[::1]:25565" || c.IdleTimeout.Minutes() != 5 {
 		t.Errorf("got %+v, seed %d", c.Properties, *c.Seed)
 	}

@@ -12,8 +12,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
-// nbtFromJSON converts a data file to the NBT form that clients accept in registry_data. Key order is kept.
-func nbtFromJSON(doc []byte) (any, error) {
+// NBT converts a data file to the form that the game saves and that clients accept in registry_data. Key order is kept.
+func NBT(doc []byte) (any, error) {
 	d := json.NewDecoder(bytes.NewReader(doc))
 	d.UseNumber()
 	v, err := readJSON(d, 0)

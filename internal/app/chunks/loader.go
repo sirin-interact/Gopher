@@ -46,9 +46,10 @@ type request struct {
 	rank   int     // lower goes first
 	by     *Ticket // whose distance the rank is, nil for a rank that does not follow a ticket
 	seq    uint64
-	home   *queue // it waits in, for a worker or for the generator
+	home   *queue // it waits in, for a worker or for another process
 	index  int    // in there, -1 once a job has it
-	create bool   // may be generated
+	errand errand
+	create bool // may be generated
 	over   bool
 	done   chan struct{} // nil while nobody waits
 
@@ -82,6 +83,21 @@ func (q *queue) Pop() any {
 	return r
 }
 
+// errand is what another process does for a chunk.
+type errand struct {
+	lane *lane
+	most int // at once in the lane
+	ask  func(context.Context) error
+	// rest goes on in the background after ask went well. It reports false when the chunk is on its next errand.
+	rest func(k *light.Worker, slice func()) bool
+}
+
+// lane keeps errands of one kind from taking the place of others.
+type lane struct {
+	queue queue
+	busy  int
+}
+
 // Remote is implemented by generators that work outside of this process. Waiting for them takes no worker, and they get up to Parallel
 // chunks at once.
 type Remote interface{ Parallel() int }
@@ -90,6 +106,7 @@ type Remote interface{ Parallel() int }
 type loader struct {
 	ctx     context.Context
 	store   port.ChunkStore
+	staged  port.StagedStore // nil when the store has no errands
 	jobs    work.Background
 	limit   int           // jobs at once, apart from urgent ones and those of readers
 	readers chan struct{} // holds one value for each job of a reader
@@ -100,8 +117,8 @@ type loader struct {
 
 	mu      sync.Mutex
 	queue   queue
-	unmade  queue // chunks that a remote generator has to make
-	making  int   // chunks that it is making
+	making  lane // chunks for a remote generator
+	renewal lane // chunks of older versions
 	seq     uint64
 	waiting int // jobs that have not started
 	running int // jobs, waiting ones included
@@ -113,6 +130,7 @@ type loader struct {
 
 func newLoader(ctx context.Context, o Options, rules *light.Rules, deliver func(*request)) *loader {
 	l := &loader{ctx: ctx, store: o.Store, jobs: o.Background, limit: max(o.Workers, 1), rules: rules, deliver: deliver}
+	l.staged, _ = o.Store.(port.StagedStore)
 	l.readers = make(chan struct{}, l.limit)
 	l.run = l.work
 	return l
@@ -139,8 +157,10 @@ func (l *loader) launch() {
 	for l.running < l.limit && l.waiting < len(l.queue) {
 		l.start(usual)
 	}
-	for len(l.unmade) > 0 && l.making < l.unmade[0].level.parallel {
-		l.order(l.unmade[0])
+	for _, n := range [...]*lane{&l.making, &l.renewal} {
+		for len(n.queue) > 0 && n.busy < n.queue[0].errand.most {
+			l.order(n.queue[0])
+		}
 	}
 }
 
@@ -200,10 +220,10 @@ func (l *loader) hurry(r *request) <-chan struct{} {
 	defer l.mu.Unlock()
 	if r.index >= 0 && r.rank != now {
 		l.move(r, now)
-		if r.home == &l.unmade {
-			l.order(r)
-		} else {
+		if r.home == &l.queue {
 			l.start(urgent)
+		} else {
+			l.order(r)
 		}
 	}
 	if r.done == nil {
@@ -234,7 +254,7 @@ func (l *loader) stop() <-chan struct{} {
 }
 
 func (l *loader) rest() {
-	if l.stopped != nil && l.running+l.making+len(l.readers) == 0 && !l.ended {
+	if l.stopped != nil && l.running+l.making.busy+l.renewal.busy+len(l.readers) == 0 && !l.ended {
 		l.ended = true
 		close(l.stopped)
 	}
@@ -247,26 +267,70 @@ func (l *loader) work(ctx context.Context, slice func()) {
 		return
 	}
 	r.err = errAborted // stands when the store or the generator panics
-	create := func() bool { return l.mayCreate(r) }
-	if r.level.parallel == 0 {
-		r.column, r.mobs, r.fresh, r.err = l.produce(ctx, r.level, r.chunk.pos, k, create, slice)
-		return
-	}
-	r.column, r.mobs, r.err = l.read(ctx, r.level, r.chunk.pos, create)
-	if r.err == nil && r.column == nil {
-		l.leaveToOthers(r)
+	if !l.begin(ctx, r, k, slice) {
 		r = nil
-	} else if r.err == nil {
-		slice()
-		l.complete(r.column, k, slice)
 	}
 }
 
-// leaveToOthers has a remote generator make a chunk.
-func (l *loader) leaveToOthers(r *request) {
+// begin reads a chunk. It reports false when the chunk is on an errand, whose rest comes later.
+func (l *loader) begin(ctx context.Context, r *request, k *light.Worker, slice func()) bool {
+	c, mobs, later, err := l.read(ctx, r.level, r.chunk.pos)
+	if later == nil {
+		return l.proceed(ctx, r, k, slice, c, mobs, err)
+	}
+	l.send(r, errand{&l.renewal, max(l.staged.Parallel(), 1), upgrade(later), func(k *light.Worker, slice func()) bool {
+		c, mobs, err := later.Finish()
+		return l.proceed(ctx, r, k, slice, c, mobs, err)
+	}})
+	return false
+}
+
+func upgrade(later *port.Later) func(context.Context) error {
+	return func(ctx context.Context) error {
+		if err := later.Wait(ctx); err != nil {
+			return refused{fmt.Errorf("upgrade the chunk: %w", err)}
+		}
+		return nil
+	}
+}
+
+// proceed takes what the store has of a chunk, and has the chunk made when that is nothing.
+func (l *loader) proceed(ctx context.Context, r *request, k *light.Worker, slice func(), c *world.Column, mobs []*nbt.Compound, err error) bool {
+	lv, p := r.level, r.chunk.pos
+	if c, err = usable(lv, c, err, l.mayCreate(r)); err != nil {
+		r.err = err
+		return true
+	}
+	slice()
+	produce := func(ctx context.Context) (err error) {
+		c, mobs, err = l.generate(ctx, lv, p)
+		return err
+	}
+	settle := func(k *light.Worker, slice func()) bool {
+		l.complete(c, k, slice)
+		r.column, r.mobs, r.err = c, mobs, nil
+		return true
+	}
+	if c != nil {
+		return settle(k, slice)
+	}
+	r.fresh = true
+	if lv.parallel > 0 {
+		l.send(r, errand{&l.making, lv.parallel, produce, settle})
+		return false
+	}
+	if r.err = produce(ctx); r.err != nil {
+		return true
+	}
+	slice()
+	return settle(k, slice)
+}
+
+func (l *loader) send(r *request, e errand) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.wait(r, &l.unmade)
+	r.errand = e
+	l.wait(r, &e.lane.queue)
 	if r.done != nil {
 		l.order(r)
 	} else {
@@ -275,44 +339,44 @@ func (l *loader) leaveToOthers(r *request) {
 }
 
 func (l *loader) order(r *request) {
-	heap.Remove(&l.unmade, r.index)
-	l.making++
+	heap.Remove(r.home, r.index)
+	r.errand.lane.busy++
 	go l.fetch(r)
 }
 
-// fetch waits for a chunk of a remote generator and gives the rest of the work back to the pool.
+// fetch waits for the other process and gives the rest of the work back to the pool.
 func (l *loader) fetch(r *request) {
-	var fault *work.Panic
-	r.column, r.mobs, fault, r.err = l.ask(l.ctx, r.level, r.chunk.pos)
+	fault, err := safely(l.ctx, r.errand.ask)
 	l.jobs.Go(l.ctx, l.fetched(r), func(_ context.Context, slice func()) {
-		k := l.borrow()
-		defer l.finish(r, k)
-		if fault != nil {
+		k, done := l.borrow(), r
+		defer func() { l.finish(done, k) }()
+		if r.err = err; fault != nil {
 			panic(fault)
 		}
-		if r.err == nil {
-			r.fresh, r.column.Dirty = true, true
-			l.complete(r.column, k, slice)
+		if err == nil {
+			r.err = errAborted
+			if !r.errand.rest(k, slice) {
+				done = nil
+			}
 		}
 	})
 }
 
-// ask returns a panic of a remote generator, so that a job of the pool can report it.
-func (l *loader) ask(ctx context.Context, lv *level, p geom.ChunkPos) (c *world.Column, mobs []*nbt.Compound, fault *work.Panic, err error) {
+// safely returns a panic, so that a job of the pool can report it.
+func safely(ctx context.Context, f func(context.Context) error) (fault *work.Panic, err error) {
 	defer func() {
 		if v := recover(); v != nil {
-			c, mobs, fault, err = nil, nil, &work.Panic{Value: v, Stack: debug.Stack()}, errAborted
+			fault, err = &work.Panic{Value: v, Stack: debug.Stack()}, errAborted
 		}
 	}()
-	c, mobs, err = l.generate(ctx, lv, p)
-	return c, mobs, nil, err
+	return nil, f(ctx)
 }
 
-// fetched counts the generator's part of the work as done and returns how urgent the rest is.
+// fetched counts the errand as done and returns how urgent the rest is.
 func (l *loader) fetched(r *request) int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.making--
+	r.errand.lane.busy--
 	l.running++
 	l.launch()
 	if r.done != nil {
@@ -411,41 +475,31 @@ func (l *loader) mayCreate(r *request) bool {
 	return r.create
 }
 
-// read returns nil for a chunk that has to be made, because it is new or only begun, and ErrAbsent when create does not agree to that.
-func (l *loader) read(ctx context.Context, lv *level, p geom.ChunkPos, create func() bool) (*world.Column, []*nbt.Compound, error) {
+func (l *loader) read(ctx context.Context, lv *level, p geom.ChunkPos) (c *world.Column, mobs []*nbt.Compound, later *port.Later, err error) {
 	if err := ctx.Err(); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	c, mobs, err := l.store.Load(ctx, lv.Dim, p)
+	if l.staged != nil {
+		c, mobs, later, err = l.staged.Begin(ctx, lv.Dim, p)
+	} else {
+		c, mobs, err = l.store.Load(ctx, lv.Dim, p)
+	}
+	return c, mobs, later, err
+}
+
+// usable returns nil for a chunk that has to be made, because it is new or only begun, and ErrAbsent when create does not allow that.
+func usable(lv *level, c *world.Column, err error, create bool) (*world.Column, error) {
 	if err != nil {
-		return nil, nil, fmt.Errorf("read the chunk: %w", err)
+		return nil, fmt.Errorf("read the chunk: %w", err)
 	}
 	if c != nil && c.Status == world.Partial && c.Extra.Has("status") && lv.refusal == nil {
 		c.Release()
 		c = nil
 	}
-	if c == nil && !create() {
-		return nil, nil, ErrAbsent
+	if c == nil && !create {
+		return nil, ErrAbsent
 	}
-	return c, mobs, nil
-}
-
-// produce reads a chunk, or generates it when create agrees at that moment, and lights it if its light is missing.
-func (l *loader) produce(ctx context.Context, lv *level, p geom.ChunkPos, k *light.Worker, create func() bool, slice func()) (
-	c *world.Column, mobs []*nbt.Compound, fresh bool, err error) {
-	if c, mobs, err = l.read(ctx, lv, p, create); err != nil {
-		return nil, nil, false, err
-	}
-	slice()
-	if c == nil {
-		if c, mobs, err = l.generate(ctx, lv, p); err != nil {
-			return nil, nil, false, err
-		}
-		fresh, c.Dirty = true, true
-		slice()
-	}
-	l.complete(c, k, slice)
-	return c, mobs, fresh, nil
+	return c, nil
 }
 
 func (l *loader) complete(c *world.Column, k *light.Worker, slice func()) {
@@ -469,10 +523,11 @@ func (l *loader) generate(ctx context.Context, lv *level, p geom.ChunkPos) (*wor
 	if err != nil {
 		return nil, nil, refused{fmt.Errorf("generate the chunk: %w", err)}
 	}
+	c.Dirty = true
 	return c, mobs, nil
 }
 
-// refused is a chunk that the generator did not make.
+// refused is a chunk that nobody has made or upgraded.
 type refused struct{ error }
 
 func (r refused) Unwrap() error { return r.error }
