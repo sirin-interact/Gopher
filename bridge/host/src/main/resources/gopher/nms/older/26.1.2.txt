@@ -6,3 +6,7 @@ without net.minecraft.server.network.ServerGamePacketListenerImpl.detectCommandR
 
 in io.papermc.paper.adventure.PaperAdventure
 static net.minecraft.ChatFormatting asVanilla(net.kyori.adventure.text.format.TextColor) = Bridges.toOfficialTeamColor
+
+in net.minecraft.server.network.ServerGamePacketListenerImpl
+void detectRateSpam() = Handles.nothing
+void detectRateSpam(java.lang.String) = Handles.nothing

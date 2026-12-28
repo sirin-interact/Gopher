@@ -110,6 +110,8 @@ public final class Handles {
 
     public static void nothing(Object self) {}
 
+    public static void nothing(Object self, String about) {}
+
     public static boolean never(Object self) {
         return false;
     }
