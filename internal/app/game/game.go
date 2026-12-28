@@ -44,6 +44,8 @@ type World struct {
 	Refusal error
 	// Reach returns how many chunks away an entity type is visible.
 	Reach func(registry.ID) int32
+	// AntiXray says which blocks clients do not learn about.
+	AntiXray publish.AntiXray
 }
 
 type Options struct {
@@ -160,8 +162,13 @@ func New(o Options) (*Game, error) {
 	}
 	g.publisher = publish.New(publish.Options{
 		Data: o.Data, Codec: o.Codec, Framer: o.Framer, Network: o.Network, Looks: looks{g.entities}, Workers: o.Pool.Workers(), SendRate: o.SendRate, Log: o.Log,
-		Chunks: g.chunks.Viewers(func(l *tick.Level) int { return o.World(l.Dim.Key).Simulation }),
-		Reach:  func(l *tick.Level, kind registry.ID) int32 { return o.World(l.Dim.Key).Reach(kind) },
+		Chunks:   g.chunks.Viewers(func(l *tick.Level) int { return o.World(l.Dim.Key).Simulation }),
+		Reach:    func(l *tick.Level, kind registry.ID) int32 { return o.World(l.Dim.Key).Reach(kind) },
+		AntiXray: func(l *tick.Level) publish.AntiXray { return o.World(l.Dim.Key).AntiXray },
+		Trusted: func(e *entity.Entity) bool {
+			p := g.sessions.Of(e.ID)
+			return p != nil && p.May(command.Moderator, "paper.antixray.bypass")
+		},
 	})
 	g.sessions = session.New(session.Options{
 		Loop: o.Engine, Now: o.Clock, Data: o.Data, Publisher: g.publisher, Encode: o.Encode, Store: o.Players,

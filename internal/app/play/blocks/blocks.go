@@ -49,7 +49,9 @@ type Env struct {
 	MostTNT int
 	// Chained is the longest chain of neighbour updates one change may start. Negative means no limit.
 	Chained int
-	Seed    uint64
+	// Conceals names places that clients must not learn about. It may be nil.
+	Conceals func(*tick.Level, geom.BlockPos) bool
+	Seed     uint64
 }
 
 type Logger interface {
