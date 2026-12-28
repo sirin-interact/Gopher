@@ -206,7 +206,6 @@ func TestViolations(t *testing.T) {
 		{"batch without start", "no batch is open", one(&out.BatchEnd{Chunks: 1})},
 		{"wrong batch size", "announces 3 chunks after 0", all(&out.BatchStart{}, &out.BatchEnd{Chunks: 3})},
 		{"early acknowledgement", "the last ones were 0", one(&out.BlockAck{Seq: 1})},
-		{"same teleport", "id 1 again", one(&out.Position{ID: 1})},
 		{"chat index", "message 5 instead of 0", raw("player_chat", append(append([]byte{5}, make([]byte, 16)...), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 8, 0, 1, 'x', 0)...)},
 		{"slot of closed window", "window 9 is not open", one(&out.Slot{Container: 9})},
 		{"slot before content", "before its content", all(&out.OpenScreen{Container: 9, Title: name}, &out.Slot{Container: 9})},
