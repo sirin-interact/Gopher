@@ -163,6 +163,8 @@ final class WorldChecks {
         same(Difficulty.HARD, world.getDifficulty());
         world.setGameRule(GameRule.KEEP_INVENTORY, false);
         same(false, world.getGameRuleValue(GameRule.KEEP_INVENTORY));
+        Bukkit.setSpawnRadius(3);
+        same(3, Bukkit.getSpawnRadius());
         world.setStorm(true);
         holds(world.hasStorm(), "rain");
         world.setSpawnLocation(new Location(world, 5, 70, 6));

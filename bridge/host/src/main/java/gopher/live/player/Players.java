@@ -6,7 +6,6 @@ import gopher.gen.EntityInfo;
 import gopher.gen.PlayerInfo;
 import gopher.gen.Profile;
 import gopher.live.Live;
-import gopher.live.entity.HostEntity;
 import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
 import java.util.ArrayList;
@@ -31,6 +30,7 @@ public final class Players {
     /** In the order in which they joined. */
     private final Map<Integer, HostPlayer> online = new ConcurrentSkipListMap<>();
     private final Map<UUID, HostPlayer> byUuid = new ConcurrentHashMap<>();
+    private final Map<UUID, HostPlayer> waiting = new ConcurrentHashMap<>();
     private final Map<String, HostPlayer> byName = new ConcurrentHashMap<>();
     private final Collection<Player> view = Collections.unmodifiableCollection(online.values());
 
@@ -43,20 +43,29 @@ public final class Players {
         synthesizer.register(ClassSpec.named(OFFLINE).extending(HostOfflinePlayer.class.getName()));
     }
 
-    /** The object of a player who logs in. It is the same one that joins, because permission plugins have changed it. */
-    public HostPlayer login(PlayerInfo info) {
-        HostEntity known = Live.entities().known(info.base().id());
-        if (known instanceof HostPlayer player) {
-            return player;
-        }
+    private static HostPlayer create(PlayerInfo info) {
         HostPlayer player = HostContext.current().synthesizer().create(PLAYER);
         player.describe(info);
         player.field$perm(new PermissibleBase(player));
-        return (HostPlayer) Live.entities().enter(player);
+        return player;
     }
 
+    /** A player who logs in has no entity yet. Until he joins, his object only shows what is known of him. */
+    public HostPlayer login(PlayerInfo info) {
+        HostPlayer player = create(info);
+        player.waitAt(Live.worlds().all().getFirst().getSpawnLocation());
+        waiting.put(player.getUniqueId(), player);
+        return player;
+    }
+
+    public void refused(HostPlayer player) {
+        waiting.remove(player.getUniqueId(), player);
+    }
+
+    /** The object is the one of the login, because permission plugins have changed it. */
     public HostPlayer joined(PlayerInfo info) {
-        HostPlayer player = login(info);
+        HostPlayer earlier = waiting.remove(info.base().uuid());
+        HostPlayer player = (HostPlayer) Live.entities().enter(earlier == null ? create(info) : earlier.arrive(info));
         online.put(player.getEntityId(), player);
         byUuid.put(player.getUniqueId(), player);
         byName.put(player.getName().toLowerCase(Locale.ROOT), player);
@@ -68,7 +77,7 @@ public final class Players {
     public HostPlayer late(EntityInfo info) {
         for (PlayerInfo player : Live.core().serverOnline()) {
             if (player.base().id() == info.id()) {
-                return login(player);
+                return create(player);
             }
         }
         throw new IllegalStateException("the core knows no player with the entity id " + info.id());

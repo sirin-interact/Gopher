@@ -138,6 +138,9 @@ final class PlayerEvents {
         if (!event.kickMessage().equals(message)) {
             e.kick(Wire.text(event.kickMessage()));
         }
+        if (event.getResult() != PlayerLoginEvent.Result.ALLOWED) {
+            Live.players().refused(player);
+        }
     }
 
     private static void join(Events.PlayerJoin e) {
@@ -293,10 +296,11 @@ final class PlayerEvents {
     }
 
     private static void command(Events.PlayerCommandPreprocess e) {
+        String line = '/' + e.line();
         PlayerCommandPreprocessEvent event = new PlayerCommandPreprocessEvent(
-                Wire.player(e.p()), e.line(), new HashSet<>(Live.players().online()));
-        if (EventBridge.call(e, event) && !event.getMessage().equals(e.line())) {
-            e.line(event.getMessage());
+                Wire.player(e.p()), line, new HashSet<>(Live.players().online()));
+        if (EventBridge.call(e, event) && !event.getMessage().equals(line)) {
+            e.line(event.getMessage().startsWith("/") ? event.getMessage().substring(1) : event.getMessage());
         }
     }
 

@@ -8,6 +8,7 @@ import static gopher.value.Check.fails;
 import static gopher.value.Check.holds;
 import static gopher.value.Check.same;
 
+import gopher.live.inventory.HostInventory;
 import gopher.value.nbt.Snbt;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -15,6 +16,7 @@ import java.util.Map;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.EquipmentSlot;
@@ -132,6 +134,27 @@ final class InventoryChecks {
         world().getBlockAt(0, 90, 0).setType(Material.ANVIL);
         same(InventoryType.ANVIL, alice.openAnvil(world().getBlockAt(0, 90, 0).getLocation(), false).getType());
         alice.closeInventory();
+    }
+
+    /** The core forgets the number of an inventory that nobody has used for a while, but not what is in it. */
+    public static void inventoriesOfBlocksOutliveTheirNumbers() {
+        Block chest = world().getBlockAt(0, 95, 0);
+        chest.setType(Material.CHEST);
+        HostInventory inventory = Live.inventories().of(chest, true);
+        inventory.setItem(3, stones(5));
+        int number = inventory.id();
+        core.renumberInventories();
+        same(5, inventory.getItem(3).getAmount());
+        holds(inventory.id() != number, "another number");
+        same(true, Live.inventories().of(chest, true) == inventory);
+        core.renumberInventories();
+        inventory.setItem(4, stones(6));
+        same(6, Live.inventories().of(chest, true).getItem(4).getAmount());
+        core.renumberInventories();
+        chest.setType(Material.AIR);
+        same(null, inventory.getItem(3));
+        inventory.setItem(3, stones(1));
+        holds(inventory.isEmpty(), "gone with its block");
     }
 
     public static void pluginsAddRecipes() {

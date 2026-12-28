@@ -45,6 +45,7 @@ final class CoreWorld {
         fields.put("viewDistance", 10);
         fields.put("simulationDistance", 10);
         fields.put("folder", name);
+        rules.put("minecraft:respawn_radius", "10");
     }
 
     static long pack(int x, int z) {

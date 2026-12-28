@@ -2,6 +2,7 @@ package gopher.live.inventory;
 
 import gopher.boot.HostContext;
 import gopher.gen.InvInfo;
+import gopher.gen.Loc;
 import gopher.live.Enums;
 import gopher.live.Live;
 import gopher.live.Registries;
@@ -175,10 +176,24 @@ public final class Inventories {
 
     private HostInventory create(InventoryHolder holder, InventoryType type, int size, MenuType menu, Component title) {
         Component shown = title == null ? type.defaultTitle() : title;
-        int number = Registries.MENUS.of(menu);
+        int number = type == InventoryType.PLAYER ? NONE : Registries.MENUS.of(menu);
         byte[] text = Texts.toBytes(shown);
         int id = Live.core().invCreate(size, number, text);
         return enter(id, new InvInfo(type.name(), size, number, text, null, NONE), holder, shown);
+    }
+
+    /** Finds the inventory of a block again under its new number. Answers whether there still is one. */
+    boolean renumber(HostInventory inventory) {
+        Loc at = inventory.at();
+        int fresh = Live.core().blockInventory(at.w(), (int) at.x(), (int) at.y(), (int) at.z(),
+                inventory.getSize() == DOUBLE_CHEST);
+        if (fresh == NONE || Live.core().invInfo(fresh).size() != inventory.getSize()) {
+            return false;
+        }
+        known.remove(inventory.id());
+        inventory.id(fresh);
+        known.putIfAbsent(fresh, new Handle(inventory, false, collected));
+        return true;
     }
 
     /** Opens a window. An inventory that a plugin has written itself is copied, because the core cannot ask it. */

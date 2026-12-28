@@ -164,7 +164,7 @@ public final class EventSamples {
     /** Whoever logs in is not in the core yet. */
     private void writeEntity(Out out, String event) {
         if (event.equals("PlayerLogin")) {
-            MemoryCore.writeEntity(out, new CoreEntity(number(), new UUID(6, number()), MemoryCore.entityType("player"),
+            MemoryCore.writeEntity(out, new CoreEntity(-1, new UUID(6, number()), MemoryCore.entityType("player"),
                     new Loc(0, 4, 101, 4, 0, 0)).info());
         } else {
             MemoryCore.writeEntity(out, Live.core().entityInfo(entity(event, "")));

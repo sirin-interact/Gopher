@@ -81,6 +81,12 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
         id = info.id();
         uuid = info.uuid();
         this.type = type;
+        last = null;
+    }
+
+    /** The core does not have the entity yet. It is described the first time and again when it is there. */
+    protected final void notYet(EntityInfo expected) {
+        last = expected;
     }
 
     /** Called when the core has no such entity any more. */

@@ -125,6 +125,17 @@ public abstract class HostPlayer extends HostHuman implements Player {
         displayName = Component.text(info.name());
     }
 
+    void waitAt(Location place) {
+        EntityInfo base = info.base();
+        notYet(new EntityInfo(base.id(), base.uuid(), base.type(), Places.toWire(place), base.vel(), 0, null));
+    }
+
+    HostPlayer arrive(PlayerInfo info) {
+        this.info = info;
+        describe(info.base(), EntityType.PLAYER);
+        return this;
+    }
+
     /** Reads what plugins may still ask for after the player has left. */
     public void remember() {
         double[] numbers = new double[Num.values().length];

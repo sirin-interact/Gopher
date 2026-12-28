@@ -284,24 +284,24 @@ public final class MemoryCore implements Link {
         if (early[0].has(1)) {
             return NONE;
         }
-        CoreEntity player = new CoreEntity(++lastEntity, uuid, entityType("player"), worlds.get(0).spawn);
-        player.login = name;
-        player.carried = CoreEntity.empty(CoreEntity.CARRIED);
-        player.title = Texts.toBytes(Component.translatable("container.crafting"));
-        player.top = add("CRAFTING", 5, NONE, null, null, player.id).id;
-        entities.put(player.id, player);
-        names.put(uuid, name);
+        PlayerInfo guest = new PlayerInfo(new EntityInfo(NONE, uuid, entityType("player"), new Loc(NONE, 0, 0, 0, 0, 0),
+                new Vec(0, 0, 0), 0, null), name, new Profile(uuid, name, List.of()), "", 0, "127.0.0.1:50000", 0, 0);
         Answer login = fire(Events.PlayerLogin.NUMBER, out -> {
-            writePlayer(out, player.player());
+            writePlayer(out, guest);
             out.str("localhost");
             out.u8(0);
             out.bytes(Texts.toBytes(Component.empty()));
         });
         if (login.has(0)) {
-            entities.remove(player.id);
-            live.entityGone(player.id, Why.QUIT, player.info());
             return NONE;
         }
+        CoreEntity player = new CoreEntity(++lastEntity, uuid, entityType("player"), worlds.get(0).spawn);
+        player.login = name;
+        player.carried = CoreEntity.empty(CoreEntity.CARRIED);
+        player.title = Texts.toBytes(Component.empty());
+        player.top = add("CRAFTING", 5, NONE, null, null, player.id).id;
+        entities.put(player.id, player);
+        names.put(uuid, name);
         live.playerAdded(player.player());
         fire(Events.PlayerJoin.NUMBER, out -> {
             out.i32(player.id);
@@ -448,7 +448,7 @@ public final class MemoryCore implements Link {
         inventories.get(viewer.top).viewers.remove(player);
         viewer.view = OWN_VIEW;
         viewer.top = own(player);
-        viewer.title = Texts.toBytes(Component.translatable("container.crafting"));
+        viewer.title = Texts.toBytes(Component.empty());
     }
 
     private int own(int player) {
@@ -491,7 +491,7 @@ public final class MemoryCore implements Link {
         return !answer.cancelled();
     }
 
-    /** The line that a player has entered, after plugins have seen it, or null when they do not let it pass. */
+    /** The line that a player has entered, without its slash, after plugins have seen it, or null when they do not let it pass. */
     public String command(int player, String line) {
         Answer answer = fire(Events.PlayerCommandPreprocess.NUMBER, out -> {
             out.i32(player);
@@ -532,6 +532,16 @@ public final class MemoryCore implements Link {
 
     public int entityCount() {
         return entities.size();
+    }
+
+    /** Every inventory of a block gets another number. */
+    public void renumberInventories() {
+        blockInventories.values().forEach(places -> places.replaceAll((at, number) -> {
+            CoreInventory old = inventories.remove(number);
+            CoreInventory fresh = add(old.info.kind(), old.items.length, old.info.menu(), null, old.info.at(), NONE);
+            System.arraycopy(old.items, 0, fresh.items, 0, old.items.length);
+            return fresh.id;
+        }));
     }
 
     public int inventoryCount() {

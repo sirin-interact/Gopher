@@ -116,7 +116,7 @@ final class PluginScript {
 
     /** The way of a command that a player enters: other plugins may see and change it first. */
     private void as(String name, String line) {
-        String entered = core.command(core.players(name), line.startsWith("/") ? line : "/" + line);
+        String entered = core.command(core.players(name), line.startsWith("/") ? line.substring(1) : line);
         if (entered != null) {
             Scenario.result("as", runtime.commands().execute(player(name), entered));
         }

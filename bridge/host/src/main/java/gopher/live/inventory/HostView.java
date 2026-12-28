@@ -24,6 +24,8 @@ import org.bukkit.inventory.MenuType;
 public abstract class HostView implements InventoryView {
     /** The number that asks for the window that is open now. */
     public static final int CURRENT = -1;
+    /** The window that is always there. */
+    private static final int OWN = 0;
     private static final String PREFIX = "org.bukkit.craftbukkit.inventory.Craft";
     private static final int HOTBAR = 9;
     private static final int UPPER_ROWS = 27;
@@ -52,7 +54,7 @@ public abstract class HostView implements InventoryView {
         view.player = player;
         view.info = info;
         view.top = top;
-        view.title = Texts.fromBytes(info.title());
+        view.title = info.view() == OWN ? Component.translatable("container.crafting") : Texts.fromBytes(info.title());
         return view;
     }
 
