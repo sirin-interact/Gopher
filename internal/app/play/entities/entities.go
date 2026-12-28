@@ -40,6 +40,8 @@ type Env struct {
 	Active func(*tick.Level, geom.ChunkPos) bool
 	// Travel takes a player to another place together with its client. Nil lets the entities move it alone.
 	Travel func(p *Player, to Place, cause string) bool
+	// Parting gives a player who is about to die what it holds in its windows. It may be nil.
+	Parting func(p *Player)
 	// Merge is how far apart equal items flow together, sideways between their boxes.
 	Merge float64
 	Seed  uint64

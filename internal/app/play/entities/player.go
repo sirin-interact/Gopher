@@ -66,7 +66,10 @@ type Player struct {
 	sleeps      bool
 	slept       int32
 	pauses      []pause
-	keepsLevels bool  // when it respawns
+	keepsLevels bool // when it respawns
+	dying       bool
+	afterwards  []func()
+	plucked     int32 // ticks until an arrow falls off its body
 	level       int32 // tick of the last sound of a new level
 	shown       status
 	data        *nbt.Compound // keys nobody models, saved unchanged
@@ -181,6 +184,36 @@ func (p *Player) equipment(slot uint8) item.Stack {
 	return item.Stack{}
 }
 
+// held returns what somebody has in its main hand. The equipment that others see follows a player only once in a tick.
+func held(e *entity.Entity) item.Stack {
+	if p, ok := e.Logic.(*Player); ok {
+		return p.equipment(MainHand)
+	}
+	if l := LivingOf(e); l != nil {
+		return l.Gear[MainHand]
+	}
+	return item.Stack{}
+}
+
+const (
+	arrowsAtOnce = 30 // from which on they fall off one by one in every tick
+	pluckPause   = 20 // ticks for every arrow below that
+)
+
+// pluck lets the arrows fall off that are stuck in a player.
+func (p *Player) pluck(s *Entities) {
+	n, _ := p.Meta[s.known.arrows].(int32)
+	if n <= 0 {
+		return
+	}
+	if p.plucked <= 0 {
+		p.plucked = pluckPause * max(arrowsAtOnce-n, 0)
+	}
+	if p.plucked--; p.plucked <= 0 {
+		p.SetInt(s.known.arrows, n-1)
+	}
+}
+
 func (p *Player) wear(s *Entities) {
 	held := p.Gear[MainHand].Item
 	if s.dress(p.Entity, &p.Living, p.equipment); p.Gear[MainHand].Item != held {
@@ -225,6 +258,7 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		s.rot(e, &p.Living)
 	} else {
 		p.wear(s)
+		p.pluck(s)
 		s.tickUsing(p)
 		if p.sleeps {
 			p.slept = min(p.slept+1, DeeplyAfter)

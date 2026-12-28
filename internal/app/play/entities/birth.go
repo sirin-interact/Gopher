@@ -312,14 +312,14 @@ func (s *Entities) leave(e *entity.Entity, m *Mob, src Source, d *Death) {
 		table = canonical(own)
 	}
 	var tool item.Stack
-	if by := LivingOf(src.By); by != nil {
-		tool = by.Gear[MainHand]
+	if src.By != nil {
+		tool = held(src.By)
 	}
 	d.Drops = s.roll(e, table, Occasion{Source: src, Damage: true, ByPlayer: byPlayer, Tool: tool})
 	chances, _ := e.Extra.Compound("drop_chances")
 	worn := int32(0)
 	for slot, st := range m.Gear {
-		if st.Count <= 0 {
+		if st.Count <= 0 || s.env.Spells.Vanishes(st) {
 			continue
 		}
 		chance := decimal(chances, gearNames[slot], usualDrop)

@@ -10,7 +10,10 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-const savedFleeting = "Gopher.Fleeting"
+const (
+	savedFleeting    = "Gopher.Fleeting"
+	savedKeepsLevels = "Gopher.KeepsLevels" // of somebody who is dead
+)
 
 // Fleeting reports whether an entity goes for good together with its chunk, because a plugin wants it so. Whoever freezes the
 // entities of a chunk leaves it out.
