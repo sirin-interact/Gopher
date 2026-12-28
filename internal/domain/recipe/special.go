@@ -98,14 +98,14 @@ func (r *fireworkStar) ingredients() ([]Ingredient, bool) {
 func (r *fireworkStar) craft(b *Book, g *Grid) item.Stack {
 	var fuel, trail, twinkle bool
 	shape := ""
-	var dyes []int32
+	dyes := nbt.NewList(nbt.Int)
 	once := func(seen *bool) bool { again := *seen; *seen = true; return !again }
 	for _, s := range g.used() {
 		ok := true
 		switch {
 		case s.Empty():
 		case r.dyes.Has(s):
-			dyes = append(dyes, colors[b.Items.Color(s)].firework)
+			dyes.Append(colors[b.Items.Color(s)].firework)
 		case r.fuel.Has(s):
 			ok = once(&fuel)
 		case r.trail.Has(s):
@@ -125,7 +125,7 @@ func (r *fireworkStar) craft(b *Book, g *Grid) item.Stack {
 			return item.Stack{}
 		}
 	}
-	if !fuel || len(dyes) == 0 {
+	if !fuel || dyes.Len() == 0 {
 		return item.Stack{}
 	}
 	if shape == "" {
@@ -155,10 +155,10 @@ func (r *fireworkFade) craft(b *Book, g *Grid) item.Stack {
 	if !ok {
 		return item.Stack{}
 	}
-	var fade []int32
+	fade := nbt.NewList(nbt.Int)
 	for _, s := range g.used() {
 		if r.dyes.Has(s) {
-			fade = append(fade, colors[b.Items.Color(s)].firework)
+			fade.Append(colors[b.Items.Color(s)].firework)
 		}
 	}
 	v, _ := b.Items.Get(target, b.Items.Types.FireworkExplosion)
