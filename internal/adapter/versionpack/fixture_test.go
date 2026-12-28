@@ -30,13 +30,13 @@ func smallPack() tables {
 		},
 		"warning": {},
 		"registry": {
-			"name": []string{"block", "item", "entity_type", "fluid", "sound_event", "attribute", "block_entity_type", "data_component_type", "worldgen/biome", "damage_type", "worldgen/noise", "block_transformer", "potion", "trade_set", "villager_trade", "game_rule"},
+			"name": []string{"block", "item", "entity_type", "fluid", "sound_event", "attribute", "block_entity_type", "data_component_type", "worldgen/biome", "damage_type", "worldgen/noise", "block_transformer", "potion", "trade_set", "villager_trade", "game_rule", "mob_effect"},
 			"entries": [][]string{
 				{"air", "oak_log", "chest", "creaking_heart"}, {"air", "oak_log"}, {"cow", "villager", "zombie_villager"}, {"empty", "water"},
-				{"step", "hit"}, {"max_health"}, {"chest"}, {"max_stack_size"}, {"desert", "plains", "swamp"}, {"fall"}, {"cave"}, {"axe"}, {"water", "awkward"}, {"farmer/level_1"}, {"farmer/1/wheat"}, {"pvp", "max_minecart_speed"},
+				{"step", "hit"}, {"max_health"}, {"chest"}, {"max_stack_size"}, {"desert", "plains", "swamp"}, {"fall"}, {"cave"}, {"axe"}, {"water", "awkward"}, {"farmer/level_1"}, {"farmer/1/wheat"}, {"pvp", "max_minecart_speed"}, {"speed", "poison"},
 			},
-			"builtin":    []uint8{1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 0, 0, 1},
-			"sync_order": []uint8{0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 0, 3, 0, 0, 0, 0},
+			"builtin":    []uint8{1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 0, 0, 1, 1},
+			"sync_order": []uint8{0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 0, 3, 0, 0, 0, 0, 0},
 		},
 		"registry_data": {
 			"registry": []string{"worldgen/biome", "worldgen/biome", "worldgen/biome", "damage_type", "block_transformer"},
@@ -119,6 +119,15 @@ func smallPack() tables {
 		"game_rule": {
 			"name": []string{"pvp", "max_minecart_speed"}, "type": []string{"boolean", "integer"}, "default": []uint8{1, 8}, "min": []uint8{0, 1}, "max": []uint16{1, 1000},
 			"features": [][]string{{}, {"minecart_improvements"}},
+		},
+		"mob_effect": {
+			"name": []string{"speed", "poison"}, "category": []string{"beneficial", "harmful"}, "instant": []uint8{0, 0}, "color": []uint32{3402751, 8889187},
+			"tick_period": [][]uint8{{0, 0}, {25, 12}}, "sound_on_added": []uint8{0, 1},
+		},
+		"mob_effect_modifier": {"effect": []uint8{0}, "attribute": []uint8{0}, "id": []string{"effect.speed"}, "amount": []float64{0.2}, "operation": []uint8{2}},
+		"potion":              {"name": []string{"water", "awkward"}},
+		"potion_effect": {
+			"potion": []uint8{1}, "effect": []uint8{1}, "amplifier": []uint8{1}, "duration": []uint16{432}, "ambient": []uint8{0}, "visible": []uint8{1}, "icon": []uint8{1},
 		},
 		"fuel":         {"item": []uint8{1}, "ticks": []uint16{300}, "ticks_fast": []uint8{150}, "speed": []float32{1}, "speed_fast": []float32{2}},
 		"compostable":  {"item": []uint8{1}, "chance": []float32{0.3}},

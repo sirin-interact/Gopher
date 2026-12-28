@@ -123,6 +123,11 @@ func TestRules(t *testing.T) {
 	equal(t, "fuels", d.Fuels, []registry.Fuel{{Item: 1, Ticks: 300, FastTicks: 150, Speed: 1, FastSpeed: 2}})
 	equal(t, "composts", d.Composts, []registry.Compost{{Item: 1, Chance: 0.3}})
 	equal(t, "brewing fuels", d.BrewingFuels, []registry.BrewingFuel{{Item: 1, Uses: 20, Speed: 1}})
+	equal(t, "effects", d.Effects, []registry.EffectType{
+		{Color: 3402751, Rhythms: []int32{0, 0}, Boosts: []registry.EffectBoost{{Key: "minecraft:effect.speed", Amount: 0.2, Op: 2}}, Sound: none},
+		{Harmful: true, Color: 8889187, Rhythms: []int32{25, 12}},
+	})
+	equal(t, "potions", d.Potions, [][]registry.PotionEffect{nil, {{Effect: 1, Level: 1, Ticks: 432, Visible: true, Icon: true}}})
 	equal(t, "brewing", d.Brewing, []registry.Brewing{{Container: 0, Potion: 0, Reagent: 1, Result: 0, ResultPotion: 1}, {Container: 1, Potion: none, Reagent: 1, Result: 0, ResultPotion: none}})
 	equal(t, "dispense", d.Dispense, []registry.Dispense{
 		{Kinds: []string{"drop_item"}, Sound: none},
@@ -250,7 +255,7 @@ func TestDocumentsFillTheBundle(t *testing.T) {
 func TestDocumentsBecomeRegistries(t *testing.T) {
 	old := func(p tables) {
 		names := p["registry"]["name"].([]string)
-		p["registry"]["name"] = append(slices.Clone(names[:13]), "worldgen/carver", "worldgen/feature", "game_rule")
+		p["registry"]["name"] = append(slices.Clone(names[:13]), "worldgen/carver", "worldgen/feature", "game_rule", "mob_effect")
 		p["registry"]["entries"].([][]string)[13], p["registry"]["entries"].([][]string)[14] = nil, nil
 	}
 	_, err := loadSmall(t, old, nil)

@@ -14,6 +14,41 @@ func (s *static) readRules() {
 	s.readDispense(items, sounds)
 	s.readTransforms(sounds)
 	s.readGameRules()
+	s.readEffects(sounds)
+}
+
+func (s *static) readEffects(sounds int) {
+	t := s.table("mob_effect")
+	s.mirrors(t)
+	category, instant, color := t.strings("category"), t.bools("instant"), integers[int32](t, "color")
+	rhythms, sound := t.integerLists("tick_period"), t.optionalIDs("sound_on_added", sounds)
+
+	b := s.table("mob_effect_modifier")
+	effect, attribute, id := b.ids("effect", t.rows), b.ids("attribute", s.entries("attribute")), b.strings("id")
+	amount, op := b.float64s("amount"), integers[uint8](b, "operation")
+
+	p := s.table("potion")
+	s.mirrors(p)
+	e := s.table("potion_effect")
+	potion, given, level, ticks := e.ids("potion", p.rows), e.ids("effect", t.rows), integers[int32](e, "amplifier"), integers[int32](e, "duration")
+	ambient, visible, icon := e.bools("ambient"), e.bools("visible"), e.bools("icon")
+	if len(s.problems) > 0 {
+		return
+	}
+	s.data.Effects = make([]registry.EffectType, t.rows)
+	for i := range s.data.Effects {
+		s.data.Effects[i] = registry.EffectType{Harmful: category[i] == "harmful", Instant: instant[i], Color: color[i], Rhythms: rhythms.at(i), Sound: sound[i]}
+	}
+	for i, id := range id {
+		x := &s.data.Effects[effect[i]]
+		x.Boosts = append(x.Boosts, registry.EffectBoost{Attribute: attribute[i], Key: toKey(id), Amount: amount[i], Op: op[i]})
+	}
+	s.data.Potions = make([][]registry.PotionEffect, p.rows)
+	for i, to := range potion {
+		s.data.Potions[to] = append(s.data.Potions[to], registry.PotionEffect{
+			Effect: given[i], Level: level[i], Ticks: ticks[i], Ambient: ambient[i], Visible: visible[i], Icon: icon[i],
+		})
+	}
 }
 
 func (s *static) readGameRules() {

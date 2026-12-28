@@ -165,6 +165,29 @@ type GameRule struct {
 	Default, Min, Max int32
 }
 
+// EffectType is a status effect. Rhythms holds the ticks between two times it works, by level, 0 where it does not work by itself.
+type EffectType struct {
+	Harmful, Instant bool
+	Color            int32
+	Rhythms          []int32
+	Boosts           []EffectBoost
+	Sound            ID // when somebody gets it, or None
+}
+
+// EffectBoost changes an attribute while an effect lasts, by the amount once more for every level.
+type EffectBoost struct {
+	Attribute ID
+	Key       key.Key
+	Amount    float64
+	Op        uint8
+}
+
+type PotionEffect struct {
+	Effect                 ID
+	Level, Ticks           int32 // the first level is 0
+	Ambient, Visible, Icon bool
+}
+
 // Data is built once at start and never changes afterwards. Everything may read it without locks, nothing may write to it.
 type Data struct {
 	Version      Version
@@ -189,6 +212,8 @@ type Data struct {
 	Composts     []Compost                    // sorted by item
 	BrewingFuels []BrewingFuel                // sorted by item
 	Brewing      []Brewing                    // sorted by container, potion and reagent
+	Effects      []EffectType                 // by id of minecraft:mob_effect
+	Potions      [][]PotionEffect             // by id of minecraft:potion
 	Transforms   []Transform                  // the first one of a tool that has the block wins
 	Dispense     []Dispense                   // by item id
 	Files        func(path string) ([]byte, bool)

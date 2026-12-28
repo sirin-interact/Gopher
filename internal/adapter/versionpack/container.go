@@ -344,6 +344,11 @@ func (t *table) float64Lists(name string) lists[float64] {
 	return lists[float64]{c.starts, c.float64s()}
 }
 
+func (t *table) integerLists(name string) lists[int32] {
+	c := t.find(name, true, integerKinds...)
+	return lists[int32]{c.starts, convert[int32](t, name, c)}
+}
+
 func (t *table) byteLists(name string) lists[byte] {
 	c := t.find(name, true, kindU8)
 	return lists[byte]{c.starts, bytes.Clone(c.data)}
