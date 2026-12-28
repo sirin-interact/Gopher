@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/anvil"
+	"github.com/sirin-interact/gopher/internal/adapter/migrate"
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/adapter/provision"
@@ -245,11 +246,11 @@ func (k *kit) start(t *testing.T, dir string, environment ...string) *running {
 	return r
 }
 
-// launch does not wait until the server is ready. The version is only given for a new world, later the world decides.
+// launch does not wait until the server is ready. The version is only given when the world does not decide for it.
 func (k *kit) launch(t *testing.T, dir string, environment ...string) *running {
 	t.Helper()
 	r := &running{T: t, kit: k, cmd: exec.Command(k.program, "nogui"), ended: make(chan struct{}), more: make(chan struct{})}
-	if _, err := os.Stat(filepath.Join(dir, "world", "level.dat")); err != nil {
+	if saved, _, err := migrate.SavedBy(filepath.Join(dir, "world")); err != nil || saved != k.version {
 		r.cmd.Args = append(r.cmd.Args, "--minecraft", k.version)
 	}
 	r.cmd.Dir, r.cmd.Env = dir, append(os.Environ(), environment...)
@@ -648,7 +649,7 @@ func (k *kit) checkFolders(t *testing.T, dir string) {
 			t.Errorf("no file %s, %v", name, err)
 		}
 	}
-	if saved, err := store.SavedBy(filepath.Join(dir, "world")); err != nil || saved != k.version {
+	if saved, _, err := migrate.SavedBy(filepath.Join(dir, "world")); err != nil || saved != k.version {
 		t.Errorf("the world says that Minecraft %s saved it, %v", saved, err)
 	}
 }
@@ -851,31 +852,6 @@ func TestCrash(t *testing.T) {
 	}
 }
 
-// TestWorldOfAnOlderVersion: nobody converts worlds yet, so another version must leave them alone.
-func TestWorldOfAnOlderVersion(t *testing.T) {
-	older, newer := endToEnd(t, provision.Versions()[0]), endToEnd(t, newest())
-	dir := older.folder(t, "")
-	older.start(t, dir).stop()
-	level := filepath.Join(dir, "world", "level.dat")
-	before, err := os.ReadFile(level)
-	if err != nil {
-		t.Fatal(err)
-	}
-	newer.copyPack(t, dir)
-	cmd := exec.Command(newer.program, "--minecraft", newer.version)
-	cmd.Dir = dir
-	out, _ := cmd.Output()
-	if cmd.ProcessState.ExitCode() != exitFailed || !strings.Contains(string(out), "the world was saved by Minecraft "+older.version) {
-		t.Errorf("got exit code %d and %s", cmd.ProcessState.ExitCode(), out)
-	}
-	if after, err := os.ReadFile(level); err != nil || !bytes.Equal(after, before) {
-		t.Errorf("the world has changed, %v", err)
-	}
-	r := older.start(t, dir)
-	r.join(client.Options{Name: "Alice"})
-	r.stop()
-}
-
 func TestSignals(t *testing.T) {
 	k := endToEnd(t, newest())
 	for _, name := range signalNames {
@@ -961,16 +937,7 @@ func TestPluginsKeepTheServerClosed(t *testing.T) {
 func TestExistingWorld(t *testing.T) { eachVersion(t, testExistingWorld) }
 
 func testExistingWorld(t *testing.T, k *kit) {
-	reference := os.Getenv("GOPHER_REFERENCE")
-	if reference == "" {
-		t.Skip("GOPHER_REFERENCE is not set")
-	}
-	dir := k.folder(t, "gamemode=creative\n")
-	level := filepath.Join(dir, "world")
-	if err := os.CopyFS(level, os.DirFS(filepath.Join(reference, "world", k.version, "universe", "world"))); err != nil {
-		t.Fatal(err)
-	}
-	saved := repair(t, k, level, geom.BlockPos{X: 8, Y: 120, Z: 8})
+	dir, saved := k.existing(t, false)
 	r := k.start(t, dir)
 	alice := r.join(client.Options{Name: "Alice"})
 	at := alice.feet()

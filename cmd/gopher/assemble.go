@@ -8,7 +8,6 @@ import (
 	"image/png"
 	"math"
 	"os"
-	"path/filepath"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -103,13 +102,13 @@ type archive struct {
 
 func (s *site) openFiles() (*archive, error) {
 	c := s.settings
-	dir := filepath.Join(c.WorldContainer, c.LevelName)
-	f := &archive{level: store.NewLevel(store.Options{Dir: dir, Data: s.data, New: s.newWorld(dir), Log: s.log})}
+	dir := levelDir(c)
+	f := &archive{level: store.NewLevel(store.Options{Dir: dir, Data: s.data, New: s.newWorld(dir), Upgrader: s.helper, Log: s.log})}
 	compression, err := anvil.ParseCompression(c.RegionCompression)
 	if err != nil {
 		return nil, err
 	}
-	if f.chunks, err = anvil.New(anvil.Options{Data: s.data, Folder: f.level.Folder, Compression: compression, Durable: c.SyncChunkWrites, Log: s.log}); err != nil {
+	if f.chunks, err = anvil.New(anvil.Options{Data: s.data, Folder: f.level.Folder, Compression: compression, Durable: c.SyncChunkWrites, Upgrader: s.helper, Log: s.log}); err != nil {
 		return nil, err
 	}
 	if f.names, err = store.OpenNames(c.UserCacheFile, c.UserCacheSize); err != nil {
@@ -266,7 +265,7 @@ func (s *site) rules(f *archive) (game.Options, error) {
 		Engine: s.server.Engine(), Stop: func() { s.server.Stop(server.Command) }, Clock: clock.Now, Pool: s.pool, Background: s.background,
 		Workers: s.helpers, Slots: s.arena, Log: s.log, Version: buildinfo.String(), Data: s.data,
 		Memory: s.memory,
-		Levels: f.level, Chunks: f.chunks, Players: f.level.Players(f.names), Lists: f.lists,
+		Levels: helped{f.level, s.helper, s.log}, Chunks: f.chunks, Players: f.level.Players(f.names), Lists: f.lists,
 		Sessions: session.Settings{
 			MOTD: c.MOTD, Icon: s.icon(), VersionName: brand + " " + s.data.Version.Name, Hidden: !c.Status, Anonymous: c.HideOnlinePlayers,
 			Max: c.MaxPlayers, Online: online, View: int32(main.ViewDistance), Simulation: int32(main.SimulationDistance), Whitelist: c.Whitelist,
@@ -274,7 +273,7 @@ func (s *site) rules(f *archive) (game.Options, error) {
 			Autosave: players, LogCommands: c.LogCommands, HideAddrs: !c.LogIPs,
 			Full: c.Kick.ServerFull, NotWhitelisted: c.Kick.Whitelist, Flying: c.Kick.FlyingPlayer, Closed: c.Kick.Shutdown,
 		},
-		World: lands.world, Closed: map[key.Key]bool{nether: !c.Nether, theEnd: !c.End},
+		World: lands.world, Terrain: s.helper, Closed: map[key.Key]bool{nether: !c.Nether, theEnd: !c.End},
 		SendRate: float32(max(c.ChunkRates.Send, 0)), ItemMerge: main.ItemMergeRadius, SaveEvery: autosave,
 		Mode: c.Gamemode, ForceMode: c.ForceGamemode, Difficulty: c.Difficulty, OpLevel: c.OpLevel,
 		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Enforced: c.EnforceWhitelist, Reload: f.guests.Reload,

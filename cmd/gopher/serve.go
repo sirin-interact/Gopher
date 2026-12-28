@@ -16,6 +16,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/cli"
 	"github.com/sirin-interact/gopher/internal/adapter/config"
 	"github.com/sirin-interact/gopher/internal/adapter/console/rcon"
+	"github.com/sirin-interact/gopher/internal/adapter/helper"
 	"github.com/sirin-interact/gopher/internal/app/game"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -48,8 +49,9 @@ type site struct {
 	helpers    int // workers of background
 	arena      *offheap.Arena[world.Class, world.Ref]
 	data       *registry.Data
-	game       *game.Game  // belongs to the tick goroutine
-	running    atomic.Bool // ticks have begun
+	helper     *helper.Helper // runs Minecraft's own code for worlds of older versions
+	game       *game.Game     // belongs to the tick goroutine
+	running    atomic.Bool    // ticks have begun
 }
 
 // serve runs the server until it is told to stop and returns the exit code.
@@ -85,8 +87,10 @@ func serve(line cli.Line, settings *config.Config, agreed bool, t *terminal) (co
 		},
 		Watchdog: server.Watchdog{Warn: 10 * time.Second, Every: 5 * time.Second, Timeout: time.Minute},
 		Prepare: []func(context.Context) error{func(ctx context.Context) (err error) {
-			s.data, err = loadData(ctx, line, t.version, agreed, s.log)
-			return err
+			if s.data, err = loadData(ctx, line, t.version, agreed, s.log); err != nil {
+				return err
+			}
+			return s.takeOver(ctx)
 		}},
 		Assemble: s.assemble,
 	})
@@ -95,7 +99,11 @@ func serve(line cli.Line, settings *config.Config, agreed bool, t *terminal) (co
 	go s.obey(quit)
 	s.server.Engine().Post(func() { s.running.Store(true) })
 	go readCommands(t.screen.Lines(), s.execute)
-	return s.server.Run(context.Background()), nil
+	code = s.server.Run(context.Background())
+	if s.helper != nil {
+		_ = s.helper.Close() // the world is saved, and the helper has nothing that cannot be made again
+	}
+	return code, nil
 }
 
 // causeOf: Windows reports a closed console as SIGTERM and ends the process a few seconds later.

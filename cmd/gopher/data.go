@@ -57,14 +57,18 @@ func prepare(line cli.Line, problems io.Writer) int {
 	return exitOK
 }
 
-func pack(ctx context.Context, line cli.Line, version string, agreed bool, logger log.Logger) (provision.Pack, error) {
-	p, err := provision.New(provision.Options{
+func provisioner(line cli.Line, agreed bool, logger log.Logger) (*provision.Provisioner, error) {
+	return provision.New(provision.Options{
 		ServerDir:    ".",
 		JavaPath:     line.Java,
 		EULAAccepted: agreed,
 		Offline:      line.Offline,
 		Log:          slog.New(records{logger: logger}),
 	})
+}
+
+func pack(ctx context.Context, line cli.Line, version string, agreed bool, logger log.Logger) (provision.Pack, error) {
+	p, err := provisioner(line, agreed, logger)
 	if err != nil {
 		return provision.Pack{}, err
 	}

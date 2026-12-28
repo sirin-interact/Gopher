@@ -88,6 +88,7 @@ func TestOptions(t *testing.T) {
 		"--java /opt/jdk":              with(func(l *Line) { l.Java = "/opt/jdk" }),
 		"--keep-heap":                  with(func(l *Line) { l.KeepHeap = true }),
 		"--no-plugins":                 with(func(l *Line) { l.NoPlugins = true }),
+		"--no-backup":                  with(func(l *Line) { l.NoBackup = true }),
 	} {
 		if got := parse(t, line); !reflect.DeepEqual(got, want) {
 			t.Errorf("%q: got %+v, want %+v", line, got, want)
