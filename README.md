@@ -60,6 +60,10 @@ go build -tags release ./cmd/gopher
 
 Put the jars into `plugins`. The first start downloads the Paper API and its libraries. The log says for every plugin how well it fits.
 
+### On a server
+
+The folder [packaging](packaging/README.md) has a systemd unit, a Dockerfile and a Pterodactyl egg, with instructions.
+
 ## Build and test
 
 ```sh
@@ -68,7 +72,8 @@ go vet ./...
 cd bridge && ./gradlew build
 ```
 
-The [CI workflow](.github/workflows/ci.yml) tests on Linux and Windows and builds for Linux (amd64, arm64), Windows (amd64) and macOS (arm64).
+`packaging/build.sh <version>` builds the programs for Linux (amd64, arm64), Windows (amd64) and macOS (arm64) with the plugin host inside.
+The [CI workflow](.github/workflows/ci.yml) tests on Linux and Windows and starts each of these programs once on its own system.
 
 ---
 
