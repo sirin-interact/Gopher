@@ -18,7 +18,13 @@ public final class Region {
     static final VarHandle INTS = INT.varHandle();
     static final VarHandle LONGS = LONG.varHandle();
 
+    /** Opens the door of a channel. */
+    interface Doors {
+        Doorbell open(int channel) throws IOException;
+    }
+
     final MemorySegment memory;
+    private Doors doors;
 
     private Region(MemorySegment memory) {
         this.memory = memory;
@@ -39,6 +45,15 @@ public final class Region {
             throw new IllegalStateException("core and plugin host were built for different versions of the bridge");
         }
         return new Region(memory);
+    }
+
+    void doors(Doors doors) {
+        this.doors = doors;
+    }
+
+    /** Asks the core for the packets of players. Only once per process. */
+    public PacketPort openPackets() throws IOException {
+        return new PacketPort(this, doors.open(Layout.PACKET_CHANNEL));
     }
 
     Ring ring(int channel, boolean up) {

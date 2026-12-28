@@ -209,16 +209,16 @@ class HostTest {
     @Test
     void pluginsThatCannotWorkAreNamedAndLeftOut() throws IOException {
         install("paper");
-        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(folder.resolve("plugins/tab.jar")))) {
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(folder.resolve("plugins/orebfuscator.jar")))) {
             jar.putNextEntry(new ZipEntry("plugin.yml"));
-            jar.write("name: TAB\nversion: 5\nmain: none.Here\n".getBytes(StandardCharsets.UTF_8));
+            jar.write("name: Orebfuscator\nversion: 5\nmain: none.Here\n".getBytes(StandardCharsets.UTF_8));
         }
         Files.writeString(folder.resolve("plugins/broken.jar"), "this is no archive");
         HostRun run = HostRun.start(versions().getFirst(), folder, "plugins", script().toString());
         assertAll(
                 () -> assertEquals(0, run.exitCode(), run::toString),
                 () -> assertEquals(List.of("[PaperPlugin]"), run.results("loaded")),
-                () -> assertTrue(run.logged("TAB 5 is not loaded: it sends packets through server internals"),
+                () -> assertTrue(run.logged("Orebfuscator 5 is not loaded: it reads chunk sections of server internals"),
                         run::toString),
                 () -> assertTrue(run.logged("Could not load plugin file broken.jar")),
                 () -> assertTrue(run.logged("Could not load PaperPlugin v2.10: it needs the plugin PlainPlugin, "

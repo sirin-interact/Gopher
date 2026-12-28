@@ -1,13 +1,14 @@
 package network
 
-import "net"
+import "github.com/sirin-interact/gopher/internal/adapter/protocol/login"
 
 const statusIntent = 1
 
 // gate delivers nothing beyond the handshake until admit has let a login pass.
 type gate struct {
-	*net.TCPConn
-	admit func() error
+	socket
+	tunnel Tunnel // nil for most
+	admit  func() error
 
 	open  bool
 	sized bool
@@ -16,9 +17,16 @@ type gate struct {
 	last  byte // the handshake ends with what the client wants
 }
 
+func (g *gate) Cover() login.Cover {
+	if g.tunnel == nil {
+		return nil
+	}
+	return g.tunnel
+}
+
 func (g *gate) Read(p []byte) (int, error) {
 	if g.open || len(p) == 0 {
-		return g.TCPConn.Read(p)
+		return g.socket.Read(p)
 	}
 	if g.sized && g.left == 0 {
 		g.open = true
@@ -27,13 +35,13 @@ func (g *gate) Read(p []byte) (int, error) {
 				return 0, err
 			}
 		}
-		return g.TCPConn.Read(p)
+		return g.socket.Read(p)
 	}
 	most := 1
 	if g.sized {
 		most = g.left
 	}
-	n, err := g.TCPConn.Read(p[:min(len(p), most)])
+	n, err := g.socket.Read(p[:min(len(p), most)])
 	if n > 0 {
 		g.follow(p[:n])
 	}

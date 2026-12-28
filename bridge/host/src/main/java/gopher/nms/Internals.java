@@ -1,0 +1,208 @@
+package gopher.nms;
+
+import gopher.boot.launch.ApiLoader;
+import gopher.link.Region;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
+import java.io.File;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Future;
+import java.util.function.Supplier;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import org.bukkit.Server;
+import org.bukkit.World;
+import org.bukkit.command.CommandSender;
+
+/**
+ * What plugins find that reach around the API: the classes of the operator's own official server, with hollow objects
+ * behind them, and the packets of players. Nothing of it is loaded until a plugin turns out to need it.
+ */
+public final class Internals {
+    /** Names a file that lists the official server and its libraries, one jar per line. */
+    private static final String JARS = "gopher.server.jars";
+    /** The only version whose classes this package knows. */
+    private static final String VERSION = "26.4.1";
+    private static volatile Internals current;
+
+    private final Region region;
+    private final Logger logger;
+    private final Thread serverThread = Thread.currentThread();
+    private final CompletableFuture<InetSocketAddress> address = new CompletableFuture<>();
+    private final CompletableFuture<Hollow> hollow = new CompletableFuture<>();
+
+    private Internals(Region region, Logger logger) {
+        this.region = region;
+        this.logger = logger;
+    }
+
+    /**
+     * Looks through the plugins and prepares internals when any of them needs them. This has to happen before other classes
+     * of the host are loaded, because some of them get more members then.
+     */
+    public static void startIfNeeded(ApiLoader loader, Path serverFolder, List<Path> plugins, Region region) {
+        Logger logger = Logger.getLogger("Gopher");
+        InternalsList known = new InternalsList();
+        List<JarScan> needed = plugins.parallelStream().map(plugin -> scan(plugin, known, logger))
+                .filter(scan -> scan != null && (scan.isLinked() || known.needsInternals(scan.plugin))).toList();
+        if (needed.isEmpty() || shortage() != null) {
+            return;
+        }
+        Set<String> calls = new HashSet<>();
+        needed.forEach(scan -> calls.addAll(scan.calls));
+        logger.info("Preparing server internals for " + String.join(", ", needed.stream().map(scan -> scan.plugin).toList()));
+        try {
+            start(loader, serverFolder, calls, region, logger);
+        } catch (IOException e) {
+            logger.log(Level.SEVERE, "Plugins that need server internals will not work", e);
+        }
+    }
+
+    /** Why there are none for any plugin, or null. */
+    static String shortage() {
+        if (!VERSION.equals(System.getProperty("gopher.version"))) {
+            return "Gopher only has them for Minecraft " + VERSION;
+        }
+        String jars = System.getProperty(JARS);
+        return jars == null || new File(jars).length() == 0 ? "the official server is missing" : null;
+    }
+
+    private static JarScan scan(Path plugin, InternalsList known, Logger logger) {
+        try {
+            return JarScan.of(plugin, known);
+        } catch (IOException e) {
+            logger.log(Level.FINE, "Cannot look into " + plugin, e);
+            return null;
+        }
+    }
+
+    /** Makes the official classes visible and loads their data, which takes a few seconds, on a thread of its own. */
+    private static void start(ApiLoader loader, Path folder, Set<String> calls, Region region, Logger logger)
+            throws IOException {
+        Grafts grafts = new Grafts();
+        AccessWidener widener = new AccessWidener(calls);
+        loader.extend(jars(folder, loader), new ApiLoader.Adapter() {
+            @Override
+            public boolean concerns(String className) {
+                return className.startsWith("net.minecraft.") || grafts.concerns(className);
+            }
+
+            @Override
+            public byte[] adapt(String className, byte[] classFile) {
+                byte[] open = className.startsWith("net.minecraft.") ? widener.widen(classFile) : classFile;
+                return grafts.concerns(className) ? grafts.graft(className, open) : open;
+            }
+        });
+        for (String name : grafts.newClasses()) {
+            loader.generate(name, () -> grafts.generate(name));
+        }
+        Internals internals = new Internals(region, logger);
+        current = internals;
+        Thread thread = new Thread(internals::prepare, "Official data");
+        thread.setDaemon(true);
+        thread.setContextClassLoader(loader);
+        thread.start();
+    }
+
+    /** Leaves out the libraries that the API brings along already. */
+    private static List<Path> jars(Path folder, ApiLoader loader) throws IOException {
+        Set<String> known = new HashSet<>();
+        for (URL url : loader.getURLs()) {
+            known.add(artifactOf(url.getPath()));
+        }
+        List<Path> jars = new ArrayList<>();
+        for (String line : Files.readAllLines(folder.resolve(System.getProperty(JARS)))) {
+            if (known.add(artifactOf(line))) {
+                jars.add(folder.resolve(line));
+            }
+        }
+        return jars;
+    }
+
+    private static String artifactOf(String path) {
+        String file = path.substring(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
+        return file.replaceFirst("-\\d.*", "");
+    }
+
+    private void prepare() {
+        long begin = System.nanoTime();
+        try {
+            OfficialData data = new OfficialData();
+            Protocols protocols = new Protocols(data.access);
+            Hollow objects = new Hollow(data, serverThread);
+            Connections connections = new Connections(region.openPackets(), protocols, objects, logger);
+            objects.connect(connections, connections.listen(address.join()));
+            Hollow.warmUp();
+            logger.info(String.format("Prepared server internals for plugins in %.1f s", (System.nanoTime() - begin) / 1e9));
+            hollow.complete(objects);
+        } catch (Throwable e) {
+            logger.log(Level.SEVERE, "Plugins that need server internals will not work: these cannot be prepared", e);
+            hollow.completeExceptionally(e);
+        }
+    }
+
+    /** The server object exists. */
+    public static void serverStarted(Server server) {
+        if (current != null) {
+            current.address.complete(new InetSocketAddress(server.getIp(), server.getPort()));
+        }
+    }
+
+    /** Waits until everything is there, because plugins read some of it out of fields. */
+    public static void await(Object server) {
+        if (current != null) {
+            Hollow objects = current.hollow.handle((done, failure) -> done).join();
+            if (objects != null) {
+                objects.adorn(server);
+            }
+        }
+    }
+
+    public static void worldRemoved(World world) {
+        if (current != null) {
+            hollow().levels().forget(world);
+        }
+    }
+
+    /** Runs what plugins gave the official server to do on its thread. */
+    public static void heartbeat() {
+        Internals internals = current;
+        if (internals != null && internals.hollow.state() == Future.State.SUCCESS) {
+            internals.hollow.resultNow().tick();
+        }
+    }
+
+    /** The sources that we give to commands are official ones as well, with fields that plugins and the game read. */
+    public static void complete(CommandSourceStack source) {
+        if (current != null) {
+            hollow();
+            Handles.describe(source, source.getSender());
+        }
+    }
+
+    /** Argument types of the game only work while its own code would parse a command. */
+    public static <T> T whileParsing(CommandSender sender, Supplier<T> action) {
+        return current == null ? action.get() : ParseScope.run(sender, action);
+    }
+
+    static Hollow hollow() {
+        Internals internals = current;
+        if (internals == null) {
+            throw new IllegalStateException("no plugin has asked for server internals");
+        }
+        try {
+            return internals.hollow.join();
+        } catch (CompletionException e) {
+            throw new IllegalStateException("server internals could not be prepared", e.getCause());
+        }
+    }
+}

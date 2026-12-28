@@ -31,6 +31,8 @@ type Players interface {
 type Entities interface {
 	// Each visits every entity of a level, players included.
 	Each(l *tick.Level, visit func(*entity.Entity) bool)
+	// Alive is false for a being whose health has run out, although it may lie there for a while.
+	Alive(*entity.Entity) bool
 	CustomName(*entity.Entity) (text.Text, bool)
 	Team(*entity.Entity) string
 	Score(e *entity.Entity, objective string) (int32, bool)
@@ -114,10 +116,8 @@ func narrow(low, high float64) bool {
 
 // matches does not allocate, except for the options that need the saved form of an entity.
 func (q *search) matches(e *entity.Entity, p Player) bool {
-	if q.Variable == 'e' || q.Variable == 'n' {
-		if e.Removed != entity.Alive {
-			return false
-		}
+	if (q.Variable == 'e' || q.Variable == 'n') && (e.Removed != entity.Alive || !q.c.env.Entities.Alive(e)) {
+		return false
 	}
 	if q.single != nil && e.Dim != q.single.Dim.Key {
 		return false

@@ -5,6 +5,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // Inside tells the blocks an entity is in about it. The entity package calls it after a move.
@@ -25,6 +26,12 @@ func (b *Blocks) Inside(l *tick.Level, e *entity.Entity) {
 			}
 		}
 	}
+}
+
+// Reacts tells whether a block wants to hear of what is inside of it, stands on it, or falls on it.
+func (b *Blocks) Reacts(id registry.ID) (inside, under, hit bool) {
+	k := &b.kinds[id]
+	return k.inside != nil, k.stepOn != nil, k.landed != nil
 }
 
 // Step tells the block below an entity that it walks on it.

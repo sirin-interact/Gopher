@@ -181,3 +181,25 @@ func TestSourcesFillWhatStandsBetween(t *testing.T) {
 	s.run(20)
 	s.expect(p3(1, 1, 0), "oak_slab[waterlogged=true]")
 }
+
+// TestFinish: the generator puts springs into walls and fences beside each other, and leaves the rest to the game.
+func TestFinish(t *testing.T) {
+	s := newScene(t).floor()
+	s.fill(p3(-1, 1, -1), p3(-1, 3, 1), "stone")
+	s.raw(p3(-1, 2, 0), "water")
+	s.raw(p3(5, 1, 5), "oak_fence")
+	s.raw(p3(6, 1, 5), "oak_fence")
+	s.raw(p3(8, 5, 8), "torch")
+	s.run(20)
+	s.expect(p3(0, 1, 0), "air")
+	s.b.Finish(s.l.Level, []pos{p3(-1, 2, 0), p3(5, 1, 5), p3(6, 1, 5), p3(8, 5, 8)})
+	s.run(20)
+	s.expect(p3(-1, 2, 0), "water[level=0]")
+	s.expect(p3(0, 1, 0), "water")
+	s.expect(p3(5, 1, 5), "oak_fence[east=true,west=false]")
+	s.expect(p3(6, 1, 5), "oak_fence[east=false,west=true]")
+	s.expect(p3(8, 5, 8), "air")
+	if len(s.crowd.dropped) != 0 {
+		t.Errorf("dropped %v", s.crowd.dropped)
+	}
+}

@@ -195,6 +195,41 @@ func (b *Blocks) FindPortal(l *tick.Level, near geom.BlockPos, distance int32) (
 	return best, true
 }
 
+// PortalsIn calls f for every block of a nether portal in a chunk, which does not have to be part of the level. Any goroutine that
+// owns the chunk may call it.
+func (b *Blocks) PortalsIn(l *tick.Level, c *world.Column, f func(geom.BlockPos)) {
+	lvl := b.of(l)
+	for i := 1; i <= int(l.Dim.Sections); i++ {
+		if lvl.mayHold(c, i, b.known.portal) {
+			lvl.eachIn(c, i, b.known.portal, f)
+		}
+	}
+}
+
+// PortalAt describes the nether portal that a block belongs to: its lowest corner, whether it runs along the x axis, and its width.
+func (b *Blocks) PortalAt(l *tick.Level, at geom.BlockPos) (corner geom.BlockPos, alongX bool, width int32, ok bool) {
+	lvl := b.of(l)
+	s := lvl.get(at)
+	if !lvl.kind(s).is(portal) || !b.table.Has(s, block.Axis) {
+		return at, false, 0, false
+	}
+	way := geom.East
+	if alongX = b.table.Get(s, block.Axis) != block.AxisZ; !alongX {
+		way = geom.South
+	}
+	same := func(p pos) bool { return lvl.kind(lvl.get(p)).is(portal) }
+	for n := 0; n < highestPortal && same(block.Next(at, geom.Down)); n++ {
+		at = block.Next(at, geom.Down)
+	}
+	for n := 0; n < widestPortal && same(block.Next(at, block.Opposite(way))); n++ {
+		at = block.Next(at, block.Opposite(way))
+	}
+	for width = 1; width < widestPortal && same(block.Far(at, way, width)); {
+		width++
+	}
+	return at, alongX, width, true
+}
+
 // mayHold looks into the palette of a section, which is much shorter than the section.
 func (l *level) mayHold(c *world.Column, section int, of state) bool {
 	id := l.b.table.Block(of)

@@ -9,7 +9,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/session"
-	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -57,39 +56,20 @@ func (o ops) EntityRemove(id int32) error {
 
 // free takes an entity off its vehicle and everything off the entity, except for what the bits of Keep say.
 func (a *API) free(e *entity.Entity, keep uint32) {
-	l := a.game.Entities.Level(e)
+	l, game := a.game.Entities.Level(e), a.game.Entities
 	if l == nil {
 		return
 	}
 	if keep>>KeepVehicle&1 == 0 {
-		if v := l.Ents.ByID(e.Vehicle); v != nil {
-			v.Riders = without(v.Riders, e.ID)
-		}
-		e.Vehicle = 0
+		game.Unseat(e)
 	}
 	if keep>>KeepPassengers&1 == 0 {
 		for _, id := range e.Riders {
 			if r := l.Ents.ByID(id); r != nil {
-				r.Vehicle = 0
+				game.Unseat(r)
 			}
 		}
-		e.Riders = nil
 	}
-}
-
-// carry moves everything that rides on an entity to where that is now.
-func (a *API) carry(e *entity.Entity, l *tick.Level) {
-	for _, id := range e.Riders {
-		if r := l.Ents.ByID(id); r != nil {
-			a.game.Entities.Move(r, entities.Place{Level: l, Pos: e.Body.Pos, Rot: r.Body.Rot})
-			a.carry(r, l)
-		}
-	}
-}
-
-// without copies, because the publisher may still compare with the old list.
-func without(list []entity.ID, id entity.ID) []entity.ID {
-	return slices.DeleteFunc(slices.Clone(list), func(o entity.ID) bool { return o == id })
 }
 
 // EntityTeleport loads the chunk an entity goes to first. In another world everything but a player becomes a new entity, so
@@ -124,6 +104,7 @@ func (o ops) EntityTeleport(id int32, to Loc, cause string, flags uint32) (bool,
 	if from == nil || from.Ents.ByID(e.ID) != e {
 		return a.relocate(e, target), nil
 	}
+	vehicle := e.Vehicle
 	a.free(e, flags)
 	moved := a.game.Entities.Teleport(e, target, cause)
 	if moved == nil {
@@ -132,7 +113,9 @@ func (o ops) EntityTeleport(id int32, to Loc, cause string, flags uint32) (bool,
 	if moved != e {
 		a.goodbye(e)
 	}
-	a.carry(moved, l)
+	if v := l.Ents.ByID(vehicle); v != nil && flags>>KeepVehicle&1 != 0 {
+		a.game.Entities.Seat(moved, v)
+	}
 	return true, nil
 }
 
@@ -151,15 +134,14 @@ func (a *API) teleportPlayer(s *session.Player, to session.Place, cause string, 
 	}
 	if s.Level() == l {
 		if v := l.Ents.ByID(vehicle); v != nil && flags>>KeepVehicle&1 != 0 {
-			v.Riders, e.Vehicle = append(slices.Clone(v.Riders), e.ID), vehicle
+			a.game.Entities.Seat(e, v)
 		}
 		if flags>>KeepPassengers&1 != 0 {
 			for _, id := range riders {
 				if r := l.Ents.ByID(id); r != nil {
-					e.Riders, r.Vehicle = append(e.Riders, id), e.ID
+					a.game.Entities.Seat(r, e)
 				}
 			}
-			a.carry(e, l)
 		}
 	}
 	if screen := a.game.Screen(bodyOf(s)); flags>>KeepView&1 == 0 && screen.Window().Kind != "" {
@@ -238,11 +220,10 @@ func (o ops) EntityEject(id int32) (bool, error) {
 	}
 	for _, r := range e.Riders {
 		if r := l.Ents.ByID(r); r != nil {
-			r.Vehicle = 0
+			o.api.game.Entities.Dismount(r)
 		}
 	}
-	e.Riders = nil
-	return true, nil
+	return len(e.Riders) == 0, nil
 }
 
 // EntityRide puts a rider on an entity or takes it off. It refuses circles and riders from other worlds.
@@ -255,30 +236,11 @@ func (o ops) EntityRide(id, rider int32, on bool) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	game := o.api.game.Entities
 	if !on {
-		if r.Vehicle != e.ID {
-			return false, nil
-		}
-		e.Riders, r.Vehicle = without(e.Riders, r.ID), 0
-		return true, nil
+		return r.Vehicle == e.ID && game.Dismount(r), nil
 	}
-	l := o.api.game.Entities.Level(e)
-	if l == nil || l.Ents.ByID(e.ID) != e || l.Ents.ByID(r.ID) != r || r.Vehicle == e.ID {
-		return false, nil
-	}
-	for v := e; v != nil; v = l.Ents.ByID(v.Vehicle) {
-		if v == r {
-			return false, nil
-		}
-		if v.Vehicle == 0 {
-			break
-		}
-	}
-	if v := l.Ents.ByID(r.Vehicle); v != nil {
-		v.Riders = without(v.Riders, r.ID)
-	}
-	e.Riders, r.Vehicle = append(slices.Clone(e.Riders), r.ID), e.ID
-	return true, nil
+	return game.Ride(r, e), nil
 }
 
 // EntityItem returns what a dropped item is, or what another entity shows, such as an item frame.
@@ -422,6 +384,9 @@ func (o ops) EntityShooter(id int32) (int32, error) {
 	}
 	if it, ok := e.Logic.(*entities.Item); ok {
 		return idOf(o.api.byUUID(it.Thrower)), nil
+	}
+	if x, ok := e.Logic.(*entities.Projectile); ok {
+		return idOf(o.api.byUUID(x.Owner)), nil
 	}
 	owner, _ := saved(e).Get("Owner")
 	if ints, ok := owner.([]int32); ok && len(ints) == 4 {

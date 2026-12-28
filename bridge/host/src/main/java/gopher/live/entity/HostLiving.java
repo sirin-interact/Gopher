@@ -19,8 +19,10 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 import org.bukkit.FluidCollisionMode;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.attribute.Attribute;
@@ -29,8 +31,10 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.damage.DamageType;
+import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
@@ -39,6 +43,7 @@ import org.bukkit.event.entity.EntityRegainHealthEvent.RegainReason;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.util.BlockIterator;
@@ -523,6 +528,39 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
     @Override
     public void swingOffHand() {
         field("swing", EquipmentSlot.OFF_HAND.ordinal());
+    }
+
+    /** Wears a tool or a piece of armour like its use does. A broken one leaves an empty stack. */
+    @Override
+    public ItemStack damageItemStack(ItemStack stack, int amount) {
+        boolean isCreative = this instanceof HumanEntity human && human.getGameMode() == GameMode.CREATIVE;
+        if (stack.isEmpty() || isCreative || !(stack.getItemMeta() instanceof Damageable meta) || meta.isUnbreakable()) {
+            return stack;
+        }
+        int most = meta.hasMaxDamage() ? meta.getMaxDamage() : stack.getType().getMaxDurability();
+        if (most <= 0) {
+            return stack;
+        }
+        int resistance = stack.getEnchantmentLevel(Enchantment.UNBREAKING);
+        int wear = 0;
+        for (int i = 0; i < amount; i++) {
+            wear += ThreadLocalRandom.current().nextInt(resistance + 1) == 0 ? 1 : 0;
+        }
+        if (meta.getDamage() + wear >= most) {
+            stack.setAmount(stack.getAmount() - 1);
+            return stack.isEmpty() ? ItemStack.empty() : stack;
+        }
+        meta.setDamage(meta.getDamage() + wear);
+        stack.setItemMeta(meta);
+        return stack;
+    }
+
+    @Override
+    public void damageItemStack(EquipmentSlot slot, int amount) {
+        EntityEquipment equipment = getEquipment();
+        if (equipment != null) {
+            equipment.setItem(slot, damageItemStack(equipment.getItem(slot), amount));
+        }
     }
 
     @Override

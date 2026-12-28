@@ -1,0 +1,454 @@
+package entities
+
+import (
+	"math"
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+const (
+	spawnReach   = 8   // chunks around a player in which beings appear
+	spawnSquare  = 289 // chunks that one player keeps populated
+	spawnTurns   = 4   // each region has its turn once in so many ticks, and makes up for the others then
+	animalsEvery = 400 // ticks between the attempts of categories that never vanish
+	spawnGroups  = 3
+	mostInGroup  = 4
+	spawnSide    = 6
+	leastFar     = 24.0 // blocks from the nearest player
+	eyesight     = 128.0
+	animalLight  = 8
+	surfaceSlime = 7
+	deepSlime    = 40
+	caveSky      = 32
+)
+
+// zone is the part of a level in which beings appear by themselves.
+type zone struct {
+	homes   []geom.ChunkPos          // of players, each one once
+	chunks  map[geom.ChunkPos]int32  // number of homes that are close
+	regions map[tick.RegionKey]int32 // number of its chunks in the zone
+	list    []tick.RegionKey
+	next    []geom.ChunkPos // buffer
+}
+
+// move follows the players.
+func (z *zone) move(r *room) {
+	z.next = z.next[:0]
+	for _, p := range r.players {
+		if p.Mode != Spectator {
+			z.next = append(z.next, entity.ChunkAt(p.Body.Pos))
+		}
+	}
+	slices.SortFunc(z.next, byPlace)
+	z.next = slices.Compact(z.next)
+	if slices.Equal(z.next, z.homes) {
+		return
+	}
+	if z.chunks == nil {
+		z.chunks, z.regions = map[geom.ChunkPos]int32{}, map[tick.RegionKey]int32{}
+	}
+	for _, home := range z.next {
+		if _, ok := slices.BinarySearchFunc(z.homes, home, byPlace); !ok {
+			z.cover(r, home, 1)
+		}
+	}
+	for _, home := range z.homes {
+		if _, ok := slices.BinarySearchFunc(z.next, home, byPlace); !ok {
+			z.cover(r, home, -1)
+		}
+	}
+	z.homes = append(z.homes[:0], z.next...)
+	z.list = z.list[:0]
+	for k := range z.regions {
+		z.list = append(z.list, k)
+	}
+}
+
+func byPlace(a, b geom.ChunkPos) int {
+	if a.Z != b.Z {
+		return int(a.Z) - int(b.Z)
+	}
+	return int(a.X) - int(b.X)
+}
+
+func (z *zone) cover(r *room, home geom.ChunkPos, by int32) {
+	for x := home.X - spawnReach; x <= home.X+spawnReach; x++ {
+		for y := home.Z - spawnReach; y <= home.Z+spawnReach; y++ {
+			p, k := geom.ChunkPos{X: x, Z: y}, tick.RegionKey{Dim: r.Index, X: x >> tick.RegionShift, Z: y >> tick.RegionShift}
+			n := z.chunks[p] + by
+			switch {
+			case n == 0:
+				delete(z.chunks, p)
+				if z.regions[k]--; z.regions[k] == 0 {
+					delete(z.regions, k)
+				}
+			case n == 1 && by > 0:
+				z.chunks[p] = n
+				z.regions[k]++
+			default:
+				z.chunks[p] = n
+			}
+		}
+	}
+}
+
+// census counts the beings that share the limits of their category.
+type census struct {
+	total   []int32         // by category
+	homes   []geom.ChunkPos // of the players when it was taken, by row
+	at      [][]int32       // by home and category
+	charges []charge
+	open    uint64 // categories with room for more, one bit each
+}
+
+// charge is a being that keeps others at a distance.
+type charge struct {
+	at     geom.Vec3
+	amount float64
+}
+
+func (s *Entities) count(r *room) {
+	c := &r.census
+	c.total = append(c.total[:0], make([]int32, len(s.data.Categories))...)
+	c.homes = append(c.homes[:0], r.zone.homes...)
+	c.at = slices.Grow(c.at[:0], len(c.homes))[:len(c.homes)]
+	for i := range c.at {
+		c.at[i] = append(c.at[i][:0], make([]int32, len(s.data.Categories))...)
+	}
+	c.charges = c.charges[:0]
+	for p := range r.ents.Chunks() {
+		if _, near := r.zone.chunks[p]; !near && len(r.zone.chunks) > 0 {
+			continue
+		}
+		for _, e := range r.ents.InChunk(p) {
+			m, ok := e.Logic.(*Mob)
+			if !ok || m.kind == nil || m.remains(e) {
+				continue
+			}
+			group := s.data.Entities[e.Type].Category
+			c.total[group]++
+			c.add(p, group)
+			if h := s.habitat(r, blockAt(e.Body.Pos)); h != nil && len(h.costs) > 0 {
+				if cost, ok := h.costs[e.Type]; ok {
+					c.charges = append(c.charges, charge{e.Body.Pos, cost.charge})
+				}
+			}
+		}
+	}
+}
+
+// add counts one more being of a category for everybody who lives around a chunk.
+func (c *census) add(p geom.ChunkPos, group uint8) {
+	for i, end := c.rows(p); i < end; i++ {
+		if abs(c.homes[i].X-p.X) <= spawnReach {
+			c.at[i][group]++
+		}
+	}
+}
+
+// rows returns the range of the homes in the rows around a chunk.
+func (c *census) rows(p geom.ChunkPos) (first, end int) {
+	before := func(home geom.ChunkPos, z int32) int { return int(home.Z) - int(z) }
+	first, _ = slices.BinarySearchFunc(c.homes, p.Z-spawnReach, before)
+	n, _ := slices.BinarySearchFunc(c.homes[first:], p.Z+spawnReach+1, before)
+	return first, first + n
+}
+
+func abs(v int32) int32 { return max(v, -v) }
+
+func (s *Entities) habitat(r *room, p geom.BlockPos) *habitat {
+	if id := r.Biome(p); id >= 0 && int(id) < len(s.habitats) {
+		return &s.habitats[id]
+	}
+	return nil
+}
+
+// allows reports whether a category may grow around a chunk.
+func (s *Entities) allows(r *room, group uint8, p geom.ChunkPos) bool {
+	limit := s.data.Categories[group].Cap
+	if int64(r.census.total[group]) >= int64(limit)*int64(len(r.zone.chunks))/spawnSquare {
+		return false
+	}
+	c := &r.census
+	for i, end := c.rows(p); i < end; i++ {
+		if abs(c.homes[i].X-p.X) <= spawnReach && c.at[i][group] < limit {
+			return true
+		}
+	}
+	return false
+}
+
+// spawning lets beings appear by themselves.
+type spawning struct{ s *Entities }
+
+func (spawning) Name() string { return "spawning" }
+
+func (x spawning) Regions(t *tick.Tick, dst []tick.RegionKey) []tick.RegionKey {
+	s := x.s
+	if len(s.habitats) == 0 {
+		return dst
+	}
+	for _, r := range s.rooms {
+		if r == nil {
+			continue
+		}
+		s.look(r)
+		r.zone.move(r)
+		if r.census.open = 0; len(r.zone.homes) == 0 || !s.rule(r.Level, "minecraft:spawn_mobs") {
+			continue
+		}
+		if t.Number%spawnTurns == 0 || r.census.total == nil {
+			s.count(r)
+		}
+		monsters := r.difficulty != peaceful && s.rule(r.Level, "minecraft:spawn_monsters")
+		for i := range s.data.Categories {
+			c := &s.data.Categories[i]
+			if c.Cap < 0 || !c.Friendly && !monsters || c.Persistent && t.Number%animalsEvery >= spawnTurns {
+				continue
+			}
+			if int64(r.census.total[i]) < int64(c.Cap)*int64(len(r.zone.chunks))/spawnSquare {
+				r.census.open |= 1 << i
+			}
+		}
+		if r.census.open == 0 {
+			continue
+		}
+		for _, k := range r.zone.list {
+			if turnOf(k) == t.Number%spawnTurns {
+				dst = append(dst, k)
+			}
+		}
+	}
+	return dst
+}
+
+func turnOf(k tick.RegionKey) uint64 { return uint64(uint32(k.X*7+k.Z*3)) % spawnTurns }
+
+func (x spawning) Compute(t *tick.Tick, n int, k tick.RegionKey, chunks []geom.ChunkPos, dst []tick.Intent) []tick.Intent {
+	s := x.s
+	w, r := &s.workers[n], s.rooms[k.Dim]
+	w.enter(s, r)
+	w.close = w.close[:0]
+	const half = 8 << tick.RegionShift
+	middle := geom.Vec3{X: float64(k.X)*2*half + half, Z: float64(k.Z)*2*half + half}
+	for _, p := range r.players {
+		if at := p.Body.Pos; p.Mode != Spectator && max(math.Abs(at.X-middle.X), math.Abs(at.Z-middle.Z)) < half+eyesight+spawnSide*mostInGroup {
+			w.close = append(w.close, at)
+		}
+	}
+	if len(w.close) == 0 {
+		return dst
+	}
+	for _, p := range chunks {
+		if r.zone.chunks[p] == 0 || !s.active(r, p) {
+			continue
+		}
+		d := dice(s.env.Seed ^ t.Number*0x9E3779B97F4A7C15 ^ uint64(uint32(p.X))<<32 ^ uint64(uint32(p.Z)) ^ uint64(k.Dim)<<60)
+		d = dice(d.next()) // otherwise the numbers of one tick are those of the last one, moved by a place
+		for group := range s.data.Categories {
+			if r.census.open>>group&1 == 0 || !s.allows(r, uint8(group), p) {
+				continue
+			}
+			rounds := spawnTurns
+			if s.data.Categories[group].Persistent {
+				rounds = 1
+			}
+			for range rounds {
+				dst = w.attempt(&d, p, uint8(group), dst)
+			}
+		}
+	}
+	return dst
+}
+
+// attempt tries to let a few beings of a category appear around a random place of a chunk.
+func (w *worker) attempt(d *dice, p geom.ChunkPos, group uint8, dst []tick.Intent) []tick.Intent {
+	r, s := w.room, w.s
+	c := r.Blocks.Column(p)
+	x, z := p.X<<4+d.below(16), p.Z<<4+d.below(16)
+	y := r.Dim.MinY + d.below(c.Height(world.WorldSurface, x, z)-r.Dim.MinY+2)
+	if state, _ := r.Blocks.Get(geom.BlockPos{X: x, Y: y, Z: z}); y <= r.Dim.MinY || s.data.States[state].Flags&registry.Conducts != 0 {
+		return dst
+	}
+	made := 0
+	for range spawnGroups {
+		var pick *spawn
+		at := geom.BlockPos{X: x, Y: y, Z: z}
+		size := 1 + d.below(mostInGroup)
+		for i := int32(0); i < size; i++ {
+			at.X += d.below(spawnSide) - d.below(spawnSide)
+			at.Z += d.below(spawnSide) - d.below(spawnSide)
+			spot := middle(at)
+			far := math.Inf(1)
+			for _, q := range w.close {
+				far = min(far, between(q, spot))
+			}
+			if far <= leastFar*leastFar || far > eyesight*eyesight {
+				continue
+			}
+			h := s.habitat(r, at)
+			if h == nil {
+				continue
+			}
+			if pick == nil {
+				if pick = h.pick(d, group); pick == nil {
+					break
+				}
+				size = pick.least + d.below(pick.most-pick.least+1)
+			}
+			if pick.kind == registry.None || !h.has(group, pick.kind) || !w.suits(d, pick.kind, at, far) || !s.affords(r, h, pick.kind, spot) {
+				continue
+			}
+			dst = append(dst, tick.Intent{Kind: tick.SpawnEntity, Pos: at, State: registry.State(pick.kind)})
+			if made++; made >= mostInGroup {
+				return dst
+			}
+		}
+	}
+	return dst
+}
+
+func (h *habitat) pick(d *dice, group uint8) *spawn {
+	if h.totals == nil || h.totals[group] == 0 {
+		return nil
+	}
+	n := d.below(h.totals[group])
+	for i := range h.spawns[group] {
+		x := &h.spawns[group][i]
+		if n -= x.weight; n < 0 {
+			return x
+		}
+	}
+	return nil
+}
+
+func (h *habitat) has(group uint8, kind registry.ID) bool {
+	return h.spawns != nil && slices.ContainsFunc(h.spawns[group], func(x spawn) bool { return x.kind == kind })
+}
+
+// affords reports whether a being would be far enough from others of its kind, where a biome wants that.
+func (s *Entities) affords(r *room, h *habitat, kind registry.ID, at geom.Vec3) bool {
+	cost, ok := h.costs[kind]
+	if !ok {
+		return true
+	}
+	sum := 0.0
+	for _, c := range r.census.charges {
+		if d := math.Sqrt(between(c.at, at)); d > 0 {
+			sum += c.amount / d
+		} else {
+			return false
+		}
+	}
+	return sum*cost.charge <= cost.budget
+}
+
+// suits reports whether a place is good for a type.
+func (w *worker) suits(d *dice, kind registry.ID, at geom.BlockPos, far float64) bool {
+	s, r := w.s, w.room
+	info := &s.data.Entities[kind]
+	if about := &s.data.Categories[info.Category]; !info.SpawnsFar && far > sq(about.Vanish) || !s.roomy(r, kind, at) {
+		return false
+	}
+	switch {
+	case info.Class == "Slime":
+		if !w.slimes(d, at) {
+			return false
+		}
+	case info.Is("Monster"):
+		if !w.gloomy(d, at) {
+			return false
+		}
+	case info.Is("Animal"):
+		below, _ := r.Blocks.Get(geom.BlockPos{X: at.X, Y: at.Y - 1, Z: at.Z})
+		if !s.data.Tagged(blocks, "minecraft:animals_spawnable_on", s.data.States[below].Block) || r.brightness(at) <= animalLight {
+			return false
+		}
+	}
+	return w.space.Free(s.sizeOf(kind).At(middle(at)), entity.Stance{})
+}
+
+func (s *Entities) sizeOf(kind registry.ID) entity.Size {
+	info := &s.data.Entities[kind]
+	return entity.Size{Width: info.Width, Height: info.Height}
+}
+
+// roomy reports whether the blocks at a place let a type stand there.
+func (s *Entities) roomy(r *room, kind registry.ID, at geom.BlockPos) bool {
+	if s.data.Entities[kind].Placement != "on_ground" {
+		return s.data.Entities[kind].Placement == "no_restrictions"
+	}
+	below, ok := r.Blocks.Get(geom.BlockPos{X: at.X, Y: at.Y - 1, Z: at.Z})
+	if !ok {
+		return false
+	}
+	if _, may := slices.BinarySearch(s.data.Spawns[s.data.States[below].SpawnRule], kind); !may {
+		return false
+	}
+	for up := range int32(2) {
+		state, _ := r.Blocks.Get(geom.BlockPos{X: at.X, Y: at.Y + up, Z: at.Z})
+		info := &s.data.States[state]
+		if info.Flags&(registry.FullCollision|registry.SignalSource) != 0 || s.data.Fluids[info.Fluid].Amount > 0 || s.touches[info.Block].kind == flame ||
+			s.touches[info.Block].kind == bush || s.data.Tagged(blocks, "minecraft:prevent_mob_spawning_inside", info.Block) {
+			return false
+		}
+	}
+	return true
+}
+
+// gloomy reports whether it is dark enough for monsters.
+func (w *worker) gloomy(d *dice, at geom.BlockPos) bool {
+	c := w.room.Blocks.Column(at.Chunk())
+	if c == nil || !c.LightValid {
+		return false
+	}
+	sky, g := c.LightAt(world.Sky, at.X, at.Y, at.Z), &w.room.gloom
+	if int32(sky) > d.below(caveSky) || c.LightAt(world.Glow, at.X, at.Y, at.Z) > g.blocks {
+		return false
+	}
+	return int32(w.room.brightness(at)) <= g.least+d.below(g.most-g.least+1)
+}
+
+// slimes reports whether a slime may appear: in swamps, and deep below some chunks.
+func (w *worker) slimes(d *dice, at geom.BlockPos) bool {
+	s, r := w.s, w.room
+	if r.difficulty == peaceful {
+		return false
+	}
+	if at.Y > 50 && at.Y < 70 && s.data.Tagged(biomes, "minecraft:allows_surface_slime_spawns", r.Biome(at)) && d.share() < 0.5 && d.share() < r.moon &&
+		int32(r.brightness(at)) <= d.below(surfaceSlime+1) {
+		return true
+	}
+	p := at.Chunk()
+	return at.Y < deepSlime && d.below(10) == 0 && slimy(s.env.World, p.X, p.Z)
+}
+
+// commitSpawn lets one being appear, if there is still room for it.
+func (s *Entities) commitSpawn(_ *tick.Tick, l *tick.Level, in *tick.Intent) {
+	r, kind := s.rooms[l.Index], registry.ID(in.State)
+	group := s.data.Entities[kind].Category
+	if !s.allows(r, group, in.Pos.Chunk()) || !s.roomy(r, kind, in.Pos) {
+		return
+	}
+	at, h, crowded := middle(in.Pos), s.habitat(r, in.Pos), false
+	if h == nil || !s.affords(r, h, kind, at) {
+		return
+	}
+	r.ents.InBox(s.sizeOf(kind).At(at), func(o *entity.Entity) bool {
+		crowded = pushes(o)
+		return !crowded
+	})
+	if crowded || s.Spawn(l, kind, at, Naturally) == nil {
+		return
+	}
+	r.census.total[group]++
+	r.census.add(in.Pos.Chunk(), group)
+	if cost, ok := h.costs[kind]; ok {
+		r.census.charges = append(r.census.charges, charge{at, cost.charge})
+	}
+}

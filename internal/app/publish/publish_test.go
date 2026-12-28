@@ -915,3 +915,28 @@ func TestRefresh(t *testing.T) {
 		t.Error("the chunk comes for ever")
 	}
 }
+
+func TestOldNewsIsNotSentAgain(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 5)
+	a := r.join(l, 40, 0, 2) // two chunks away, because a chunk with entities has news in every tick
+	r.settled()
+	home := geom.ChunkPos{}
+	news := func(times int) {
+		for range times {
+			r.Chunk(l, home, &out.BlockEntityData{})
+		}
+		r.step()
+		r.step()
+	}
+	news(1)
+	b := r.join(l, 40, 0, 2)
+	r.settled()
+	if got, late := count[*out.BlockEntityData](a.other), count[*out.BlockEntityData](b.other); got != 1 || late != 0 {
+		t.Errorf("%d messages, %d for somebody who came later", got, late)
+	}
+	news(keptBuffer/4 + 1) // so much that the buffer is given up
+	r.join(l, 40, 0, 2)
+	r.settled()
+}

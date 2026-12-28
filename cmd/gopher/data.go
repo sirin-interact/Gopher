@@ -54,6 +54,9 @@ func prepare(line cli.Line, problems io.Writer) int {
 	}
 	for _, version := range versions {
 		_, err := files.Pack(ctx, version)
+		if err == nil {
+			_, err = files.ServerJars(ctx, version) // for new land
+		}
 		if err == nil && len(hostJar) > 0 {
 			err = fetchLibraries(ctx, files, version)
 		}

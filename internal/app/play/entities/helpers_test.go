@@ -3,6 +3,7 @@ package entities
 import (
 	"cmp"
 	"errors"
+	"math"
 	"slices"
 	"testing"
 
@@ -18,7 +19,54 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
-type testItems struct{ data *registry.Data }
+// testItems wear off when they are tools, weapons or armor. used counts the points.
+type testItems struct {
+	data *registry.Data
+	used *int32
+	most int32 // points until something breaks, 0 for never
+}
+
+var lasting = map[key.Key]bool{
+	"minecraft:iron_sword": true, "minecraft:iron_shovel": true, "minecraft:iron_axe": true, "minecraft:bow": true, "minecraft:crossbow": true, "minecraft:trident": true,
+	"minecraft:shield": true, "minecraft:leather_boots": true, "minecraft:iron_boots": true, "minecraft:iron_chestplate": true, "minecraft:flint_and_steel": true, "minecraft:shears": true,
+}
+
+func (t testItems) Damageable(s item.Stack) bool { return lasting[t.data.Items[s.Item].Key] }
+
+func (t testItems) damage() registry.ID { return t.data.ID(components, "minecraft:damage") }
+
+func (t testItems) Damage(s item.Stack) int32 {
+	if s.Patch != nil {
+		for _, v := range s.Patch.Set {
+			if v.Type == t.damage() {
+				return v.Data.(int32)
+			}
+		}
+	}
+	return 0
+}
+
+func (t testItems) MaxDamage(item.Stack) int32 {
+	if t.most > 0 {
+		return t.most
+	}
+	return math.MaxInt32
+}
+
+func (t testItems) WithDamage(s item.Stack, points int32) item.Stack {
+	*t.used += points - t.Damage(s)
+	return t.With(s, t.damage(), points)
+}
+
+func (t testItems) With(s item.Stack, component registry.ID, saved any) item.Stack {
+	p := &item.Patch{}
+	if s.Patch != nil {
+		p.Set = slices.DeleteFunc(slices.Clone(s.Patch.Set), func(v item.Value) bool { return v.Type == component })
+	}
+	p.Set = append(p.Set, item.Value{Type: component, Data: saved})
+	s.Patch = p
+	return s
+}
 
 func (t testItems) StackSize(s item.Stack) int32 {
 	switch t.data.Items[s.Item].Key {
@@ -49,17 +97,27 @@ func (t testItems) Decode(c *nbt.Compound) (item.Stack, error) {
 		return item.Stack{}, errors.New("unknown item")
 	}
 	count, _ := c.Int32("count")
-	return item.Stack{Item: id, Count: count}, nil
+	st := item.Stack{Item: id, Count: count}
+	if parts, ok := c.Compound("components"); ok {
+		for name, v := range parts.All() {
+			st = t.With(st, t.data.ID(components, key.Key(name)), v)
+		}
+	}
+	return st, nil
 }
 
 type testRules struct {
 	off        map[key.Key]bool
 	difficulty uint8
+	cramming   int32
 }
 
 func (r *testRules) Rule(_ *tick.Level, name key.Key) int32 {
-	if name == "minecraft:respawn_radius" {
+	switch name {
+	case "minecraft:respawn_radius":
 		return 2
+	case "minecraft:max_entity_cramming":
+		return r.cramming
 	}
 	if r.off[name] || name == "minecraft:keep_inventory" && !r.off["keep"] {
 		return 0
@@ -164,7 +222,7 @@ func newLab(t testing.TB, change func(*Env)) *lab { return newLabWith(t, entityt
 func newLabWith(t testing.TB, d *registry.Data, change func(*Env)) *lab {
 	t.Helper()
 	b := &lab{t: t, data: d, blocks: entitytest.NewBlocks(d, 8), rules: &testRules{off: map[key.Key]bool{}, difficulty: normal}, audience: &testAudience{}}
-	env := Env{Data: d, Items: testItems{d}, Rules: b.rules, Audience: b.audience, Merge: 0.5, Seed: 1}
+	env := Env{Data: d, Items: testItems{data: d, used: new(int32)}, Rules: b.rules, Audience: b.audience, Merge: 0.5, Seed: 1}
 	if change != nil {
 		change(&env)
 	}
@@ -179,7 +237,7 @@ func newLabWith(t testing.TB, d *registry.Data, change func(*Env)) *lab {
 }
 
 func (b *lab) addLevel(name key.Key, index int16) *tick.Level {
-	l := &tick.Level{Index: index, Dim: &world.Dimension{Key: name, Type: b.data.ID("minecraft:dimension_type", name), MinY: -64, Sections: 24}, Blocks: b.blocks}
+	l := &tick.Level{Index: index, Dim: &world.Dimension{Key: name, Type: b.data.ID("minecraft:dimension_type", name), MinY: -64, Sections: 24, SkyLight: name == "minecraft:overworld"}, Blocks: b.blocks}
 	b.AddLevel(l)
 	return l
 }
@@ -237,6 +295,8 @@ func (b *lab) pass(n int) {
 			}
 		}
 		b.tickPlayers(tk)
+		b.tickRiders(tk)
+		b.tickEffects(tk)
 		b.sweep(tk)
 	}
 }

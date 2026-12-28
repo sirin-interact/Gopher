@@ -20,7 +20,7 @@
 
 > [!IMPORTANT]
 > **Early development.** Do not use it for a world you care about yet.
-> The server runs Minecraft 1.21.11, 26.1.2, 26.2, 26.3 or 26.4.1. New worlds are flat. Plugins that need Minecraft's own classes do not load.
+> The server runs Minecraft 1.21.11, 26.1.2, 26.2, 26.3 or 26.4.1. Plugins that need Minecraft's own classes load on 26.4.1 only.
 
 Gopher keeps the world, players and network in Go and runs existing Bukkit, Spigot and Paper plugin jars in a separate Java process.
 
@@ -48,6 +48,11 @@ Put `gopher` into the folder of a Paper, Spigot, CraftBukkit or vanilla server a
 - Worlds of versions that Gopher does not run are converted to the next one that it does, as is any world when you choose a newer version with `--minecraft`.
 - `.gopher/report.txt` tells what changed, how to go back, and which plugins and settings will not work.
 
+### Worlds
+
+New worlds follow `level-seed`, `level-type`, `generator-settings` and `generate-structures`. The official server file makes the land in a Java process of its own.
+That process runs only while there is new land to make or old land to upgrade, and takes up to 1.1 GB meanwhile. Without it, finished land stays playable.
+
 ### Plugins
 
 The Java part has to be inside the server. Build it with JDK 25, and then the server with the tag `release`.
@@ -59,6 +64,8 @@ go build -tags release ./cmd/gopher
 ```
 
 Put the jars into `plugins`. The first start downloads the Paper API and its libraries. The log says for every plugin how well it fits.
+
+Some plugins use the classes of the Minecraft server itself or look at the packets of players, for example ProtocolLib, ViaVersion, TAB and FancyNpcs. With Minecraft 26.4.1 they get these classes from the official server on your machine, which makes the start a few seconds longer. With the other versions they do not load. FastAsyncWorldEdit, GSit, InvSee++ and Orebfuscator do not load at all.
 
 ### On a server
 

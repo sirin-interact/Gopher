@@ -1,0 +1,436 @@
+package entities
+
+import (
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+const (
+	childhood  = 24000 // ticks
+	recovery   = 6000  // ticks until an animal can breed again
+	inLove     = 600   // ticks
+	mealShare  = 10    // of the rest of its childhood that a meal saves
+	grassMeal  = 60    // seconds of its childhood that grass saves
+	perSecond  = 20
+	birthWorth = 7
+)
+
+// SetGrowth makes a being younger or older. Below 0 it is a baby.
+func (s *Entities) SetGrowth(e *entity.Entity, ticks int32) {
+	m, ok := e.Logic.(*Mob)
+	if !ok {
+		return
+	}
+	was := m.Baby()
+	if m.Growth = ticks; was != m.Baby() {
+		s.resize(e, m)
+	}
+}
+
+// resize follows a change of the age or size of a being.
+func (s *Entities) resize(e *entity.Entity, m *Mob) {
+	size, eyes := s.Types.Size(e.Type, e.Body.Pose, m.Baby())
+	if x, ok := m.Nature.(*Slime); ok {
+		size, eyes = entity.Size{Width: size.Width * float32(x.Size), Height: size.Height * float32(x.Size)}, eyes*float32(x.Size)
+	}
+	m.eyes = eyes
+	edit(e, func(b *entity.Body) { b.Size = size })
+	e.Set(s.babies[e.Type], m.Baby())
+	if r := s.roomOf(e); r != nil && r.ents.ByID(e.ID) == e {
+		r.ents.Moved(e)
+	}
+}
+
+// locked reports whether a being stays as old as it is.
+func (s *Entities) locked(e *entity.Entity) bool {
+	slot := s.locks[e.Type]
+	if slot == entity.NoSlot {
+		return false
+	}
+	on, _ := e.Meta[slot].(bool)
+	return on
+}
+
+func growsUp(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	if m.Growth == -1 {
+		s.SetGrowth(e, 0)
+	}
+}
+
+// ages lets a baby grow by some seconds at once.
+func (s *Entities) ages(e *entity.Entity, m *Mob, seconds int32) {
+	if s.locked(e) {
+		return
+	}
+	s.SetGrowth(e, min(m.Growth+seconds*perSecond, 0))
+}
+
+// Breed makes an animal look for a partner.
+func (s *Entities) Breed(e *entity.Entity) bool {
+	m, ok := e.Logic.(*Mob)
+	if !ok || !alive(e) || m.Dead() || m.kind == nil || !m.kind.breeds || m.Growth != 0 || m.Love > 0 {
+		return false
+	}
+	m.Love = inLove
+	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.hearts})
+	return true
+}
+
+// givesBirth ends the courtship of two animals.
+func givesBirth(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	o := s.roomOf(e).ents.ByID(d.other)
+	if !alive(o) {
+		return
+	}
+	x, ok := o.Logic.(*Mob)
+	if !ok || x.Dead() || !m.ready() || !x.ready() {
+		return
+	}
+	child := s.newMob(e.Type, e.Body.Pos)
+	s.SetGrowth(child, -childhood)
+	s.inherit(child, e, o)
+	s.present(child, child.Logic.(*Mob))
+	m.Growth, x.Growth, m.Love, x.Love = recovery, recovery, 0, 0
+	if !s.appear(child, s.Level(e), Bred) {
+		return
+	}
+	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.hearts})
+	if level := s.Level(e); level != nil && s.rule(level, "minecraft:mob_drops") {
+		s.Award(level, e.Body.Pos, 1+s.rand.Int32N(birthWorth))
+	}
+}
+
+// inherit gives a child the looks of one of its parents, and sheep a mix of their colors.
+func (s *Entities) inherit(child, a, b *entity.Entity) {
+	from := a
+	if s.rand.IntN(2) == 0 {
+		from = b
+	}
+	for _, name := range heritable {
+		if v, ok := from.Extra.Get(name); ok {
+			child.Extra.Put(name, v)
+		}
+	}
+	x, ok := child.Logic.(*Mob).Nature.(*Sheep)
+	if !ok {
+		return
+	}
+	one, two := a.Logic.(*Mob).Nature.(*Sheep).Color, b.Logic.(*Mob).Nature.(*Sheep).Color
+	x.Color = one
+	if s.rand.IntN(2) == 0 {
+		x.Color = two
+	}
+	names := s.data.Enums["DyeColor"]
+	if max(int(one), int(two)) >= len(names) {
+		return
+	}
+	for _, m := range mixes {
+		if m[0] == names[one] && m[1] == names[two] || m[0] == names[two] && m[1] == names[one] {
+			x.Color = uint8(max(slices.Index(names, m[2]), 0))
+		}
+	}
+}
+
+// mixes are the pairs of dyes that make a new color.
+var mixes = [...][3]string{
+	{"RED", "YELLOW", "ORANGE"}, {"BLUE", "WHITE", "LIGHT_BLUE"}, {"BLUE", "GREEN", "CYAN"}, {"BLACK", "WHITE", "GRAY"}, {"GRAY", "WHITE", "LIGHT_GRAY"},
+	{"GREEN", "WHITE", "LIME"}, {"RED", "WHITE", "PINK"}, {"PURPLE", "PINK", "MAGENTA"}, {"RED", "BLUE", "PURPLE"},
+}
+
+// --- sheep --------------------------------------------------------------------------------------------------------------
+
+// Sheep is what only sheep have. Color is an index into the dye colors.
+type Sheep struct {
+	Color   uint8
+	Sheared bool
+}
+
+const (
+	woolBits = 15
+	shornBit = 16
+)
+
+func (x *Sheep) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
+	x.Color = uint8(number(c, "Color", 0)) & woolBits
+	x.Sheared, _ = c.Bool("Sheared")
+}
+
+func (x *Sheep) save(_ *Entities, c *nbt.Compound) {
+	c.Put("Color", int8(x.Color)).PutBool("Sheared", x.Sheared)
+}
+
+func (x *Sheep) show(s *Entities, e *entity.Entity) {
+	wool := x.Color
+	if x.Sheared {
+		wool |= shornBit
+	}
+	e.Set(s.known.wool, int8(wool))
+}
+
+// bites eats the grass at the feet of a sheep.
+func bites(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	r := s.roomOf(e)
+	at, left, ok := s.grass(r, e.Body.Pos)
+	if !ok {
+		return
+	}
+	if s.rule(r.Level, "minecraft:mob_griefing") {
+		if !s.change(e, at, left) || !s.in(r, e) {
+			return
+		}
+	}
+	if x, ok := m.Nature.(*Sheep); ok {
+		x.Sheared = false
+		x.show(s, e)
+	}
+	if m.Baby() {
+		s.ages(e, m, grassMeal)
+	}
+}
+
+// change lets a being replace a block, unless somebody objects.
+func (s *Entities) change(e *entity.Entity, at geom.BlockPos, to registry.State) bool {
+	r := s.roomOf(e)
+	was, ok := r.Blocks.Get(at)
+	if !ok || !s.env.Listener.Changing(e, at, to) || !s.in(r, e) {
+		return false
+	}
+	if now, _ := r.Blocks.Get(at); now != was {
+		return false
+	}
+	if s.env.Ground != nil {
+		return s.env.Ground.Change(r.Level, at, to)
+	}
+	_, ok = r.Blocks.Set(at, to)
+	return ok
+}
+
+// Shear takes the wool of a sheep. It returns false when there is none.
+func (s *Entities) Shear(e *entity.Entity, tool item.Stack) bool {
+	m, ok := e.Logic.(*Mob)
+	if !ok || !alive(e) {
+		return false
+	}
+	x, ok := m.Nature.(*Sheep)
+	if !ok || x.Sheared || m.Baby() || m.Dead() {
+		return false
+	}
+	s.play(e, "minecraft:entity.sheep.shear", 1, 1, true)
+	drops := s.roll(e, "minecraft:shearing/sheep", Occasion{Tool: tool})
+	x.Sheared = true
+	x.show(s, e)
+	for _, st := range drops {
+		up := e.Body.Pos
+		up.Y++
+		spread := func() float64 { return (s.rand.Float64() - s.rand.Float64()) * 0.1 }
+		s.DropItem(s.Level(e), up, geom.Vec3{X: spread(), Y: s.rand.Float64() * 0.05, Z: spread()}, st, pickedAfter)
+	}
+	return true
+}
+
+// Dye gives a sheep another color.
+func (s *Entities) Dye(e *entity.Entity, color uint8) bool {
+	m, ok := e.Logic.(*Mob)
+	if !ok || !alive(e) || m.Dead() {
+		return false
+	}
+	x, ok := m.Nature.(*Sheep)
+	if !ok || x.Sheared || x.Color == color&woolBits {
+		return false
+	}
+	x.Color = color & woolBits
+	x.show(s, e)
+	return true
+}
+
+// --- chickens -----------------------------------------------------------------------------------------------------------
+
+// Chicken is what only chickens have.
+type Chicken struct {
+	Egg    int32 // ticks until the next one
+	Ridden bool  // came with a rider and vanishes like a monster
+}
+
+const (
+	layEvery  = 6000
+	flutter   = 0.6 // share of the speed of a fall that is left
+	eggsTable = "minecraft:gameplay/chicken_lay"
+)
+
+func (x *Chicken) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
+	x.Egg = number(c, "EggLayTime", layEvery+s.rand.Int32N(layEvery))
+	x.Ridden, _ = c.Bool("IsChickenJockey")
+}
+
+func (x *Chicken) save(_ *Entities, c *nbt.Compound) {
+	c.Put("EggLayTime", x.Egg).PutBool("IsChickenJockey", x.Ridden)
+}
+
+func (*Chicken) show(*Entities, *entity.Entity) {}
+
+func broods(t *thought) {
+	x := t.m.Nature.(*Chicken)
+	if t.m.Baby() || x.Ridden {
+		return
+	}
+	if x.Egg--; x.Egg <= 0 {
+		x.Egg = layEvery + t.m.mind.dice.below(layEvery)
+		t.plan(deed{do: lays})
+	}
+}
+
+func lays(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
+	s.play(e, "minecraft:entity.chicken.egg", 1, s.voice(), true)
+	for _, st := range s.roll(e, eggsTable, Occasion{}) {
+		s.DropItem(s.Level(e), e.Body.Pos, geom.Vec3{X: s.rand.Float64()*0.2 - 0.1, Y: 0.2, Z: s.rand.Float64()*0.2 - 0.1}, st, pickedAfter)
+	}
+}
+
+// --- what players do with animals ---------------------------------------------------------------------------------------
+
+// Touch is a click of a player on an entity.
+type Touch struct {
+	Off     bool // with the off hand
+	Sneaks  bool
+	Precise bool
+	At      geom.Vec3 // relative to the feet of the entity
+}
+
+// Interact lets a player use what it holds on an entity. It returns whether the hand moves.
+func (s *Entities) Interact(p *Player, e *entity.Entity, t Touch) bool {
+	r := s.roomOf(p.Entity)
+	if !alive(p.Entity) || !alive(e) || e == p.Entity || p.Dead() || p.Mode == Spectator || s.roomOf(e) != r || !s.Reaches(p, e) {
+		return false
+	}
+	if !s.env.Listener.Touching(p, e, t) || !s.in(r, e) || !s.in(r, p.Entity) {
+		return false
+	}
+	m, ok := e.Logic.(*Mob)
+	if !ok {
+		return s.board(p, e, t)
+	}
+	if m.Dead() {
+		return false
+	}
+	slot := p.slot(t.Off)
+	st := p.Inventory.Get(slot)
+	use := func() { p.use(slot, st) }
+	switch {
+	case st.Count <= 0:
+	case s.isItem(st, "minecraft:name_tag"):
+		return s.christen(e, m, st, use)
+	case m.kind != nil && m.kind.eats(st):
+		return s.feed(e, m, use)
+	case s.isItem(st, "minecraft:shears") && s.Shear(e, st):
+		s.blunt(p, slot, st, 1)
+		return true
+	case s.data.Items[st.Item].Dye != registry.None:
+		if s.Dye(e, uint8(s.data.Items[st.Item].Dye)) {
+			use()
+			return true
+		}
+	case s.isItem(st, "minecraft:bucket") && s.Types.Info(e.Type).Is("AbstractCow") && !m.Baby():
+		return s.milk(p, e, slot)
+	case s.data.Tagged(itemTypes, "minecraft:creeper_igniters", st.Item):
+		if x, ok := m.Nature.(*Creeper); ok {
+			x.Lit = true
+			x.show(s, e)
+			s.play(e, "minecraft:item.flintandsteel.use", 1, s.rand.Float32()*0.4+0.8, true)
+			if s.carries(st, "minecraft:max_damage") {
+				s.blunt(p, slot, st, 1)
+			} else {
+				use()
+			}
+			return true
+		}
+	case s.data.Items[st.Item].Entity == e.Type && slices.Contains(s.data.Entities[e.Type].Classes, "AgeableMob"):
+		return s.hatchBeside(e, use)
+	}
+	return s.interactWith(p, e, m, t)
+}
+
+func (s *Entities) feed(e *entity.Entity, m *Mob, use func()) bool {
+	switch {
+	case m.Growth == 0 && m.kind.breeds && s.Breed(e):
+	case m.Baby() && !s.locked(e):
+		s.ages(e, m, max(-m.Growth/perSecond/mealShare, 1))
+		s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.happy})
+	default:
+		return false
+	}
+	use()
+	s.play(e, "minecraft:entity.generic.eat", 1, s.voice(), true)
+	return true
+}
+
+func (s *Entities) milk(p *Player, e *entity.Entity, slot int) bool {
+	full := s.data.ID(itemTypes, "minecraft:milk_bucket")
+	if full == registry.None {
+		return false
+	}
+	s.play(e, "minecraft:entity.cow.milk", 1, 1, true)
+	return s.swap(p, slot, item.Stack{Item: full, Count: 1})
+}
+
+// swap uses up one item of a slot and gives the player another one for it.
+func (s *Entities) swap(p *Player, slot int, made item.Stack) bool {
+	st := p.Inventory.Get(slot)
+	if p.Abilities.Instabuild {
+		return true
+	}
+	if st.Count--; st.Count <= 0 {
+		p.Inventory.Set(slot, made)
+		return true
+	}
+	p.Inventory.Set(slot, st)
+	if left := p.Inventory.Give(made, p.Held); left.Count > 0 {
+		s.Throw(p, left)
+	}
+	return true
+}
+
+// interactWith is what a click on a being does when the item in the hand does nothing.
+func (s *Entities) interactWith(p *Player, e *entity.Entity, m *Mob, t Touch) bool {
+	if x, ok := m.Nature.(*Villager); ok && !t.Off {
+		return s.trade(p, e, m, x)
+	}
+	return false
+}
+
+// christen gives a being the name on a name tag.
+func (s *Entities) christen(e *entity.Entity, m *Mob, tag item.Stack, use func()) bool {
+	name, plain := s.component(tag, "minecraft:custom_name")
+	if plain || name == nil {
+		return false
+	}
+	e.Replace(s.known.customName, &text.Text{Value: name})
+	m.Stays = true
+	use()
+	return true
+}
+
+// hatchBeside makes a baby of the same kind out of a spawn egg.
+func (s *Entities) hatchBeside(e *entity.Entity, use func()) bool {
+	child := s.newMob(e.Type, e.Body.Pos)
+	l := s.Level(e)
+	s.finish(child, l, Hatched)
+	for _, name := range heritable {
+		if v, ok := e.Extra.Get(name); ok {
+			child.Extra.Put(name, v)
+		}
+	}
+	s.SetGrowth(child, -childhood)
+	s.present(child, child.Logic.(*Mob))
+	if !s.appear(child, l, Hatched) {
+		return false
+	}
+	use()
+	return true
+}

@@ -159,6 +159,24 @@ func (d *Decoder) patchSize() (added, removed int) {
 	return d.Count(known, 1), d.Count(known, 1)
 }
 
+// Component returns the saved form of a component from its network form. One without a layout stays as it is.
+func (c *Codec) Component(id registry.ID, wire []byte) (any, error) {
+	if id < 0 || int(id) >= len(c.components) {
+		return nil, fmt.Errorf("codec: no component %d", id)
+	}
+	d := c.decoders.Get().(*Decoder)
+	d.depth, d.memory = 0, 0
+	defer func() {
+		d.Reset(nil)
+		c.decoders.Put(d)
+	}()
+	v, err := d.detached(id, wire)
+	if err != nil {
+		return nil, fmt.Errorf("codec: component %s: %w", c.data.Reg[componentTypes].Key(id), err)
+	}
+	return v, nil
+}
+
 // detached decodes one component on its own. A type without a layout stays as it came.
 func (d *Decoder) detached(id registry.ID, raw []byte) (any, error) {
 	s := d.codec.components[id]

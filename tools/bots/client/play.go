@@ -1,6 +1,7 @@
 package client
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -24,6 +25,7 @@ const (
 	eventChunksFollow = 13
 
 	flagFlying       = 2
+	flagMayFly       = 4
 	flagInstantBuild = 8
 )
 
@@ -48,6 +50,7 @@ type playState struct {
 	chunksFollow  bool
 	self          int32
 	instantBuild  bool
+	mayFly        bool
 	health        float32
 	deadTicks     int
 	bundle        int // packets in the open bundle, -1 outside of one
@@ -97,6 +100,8 @@ type world struct {
 	dim      layout.Dimension
 	columns  map[geom.ChunkPos]*column
 	entities map[int32]entity
+
+	leftovers map[geom.ChunkPos]bool // columns from before a respawn in the same world
 }
 
 type column struct {
@@ -112,7 +117,7 @@ type entity struct {
 }
 
 func newWorld(name string, dim layout.Dimension) world {
-	return world{name, dim, map[geom.ChunkPos]*column{}, map[int32]entity{}}
+	return world{name: name, dim: dim, columns: map[geom.ChunkPos]*column{}, entities: map[int32]entity{}}
 }
 
 // handler takes a packet whose form is checked already, so reading it cannot fail.
@@ -142,10 +147,11 @@ func (b *Bot) play(id int32) error {
 	if h == nil {
 		return nil
 	}
-	if err := h(b, b.reader); err != nil {
-		return fmt.Errorf("%s: %w", name, err)
+	err := h(b, b.reader)
+	if err == nil || b.options.Lenient && errors.Is(err, errOrder) {
+		return nil
 	}
-	return nil
+	return fmt.Errorf("%s: %w", name, err)
 }
 
 var handlers = map[string]handler{
@@ -277,6 +283,11 @@ func (b *Bot) spawnIn(r *layout.Reader) error {
 		e.stale = true
 		b.world.entities[id] = e
 	}
+	// Nobody takes back what a player saw where it died.
+	b.world.leftovers = map[geom.ChunkPos]bool{}
+	for p := range b.world.columns {
+		b.world.leftovers[p] = true
+	}
 	b.revived = true
 	return nil
 }
@@ -333,7 +344,7 @@ func (b *Bot) onGameEvent(r *layout.Reader) error {
 
 func (b *Bot) onAbilities(r *layout.Reader) error {
 	flags := r.U8()
-	b.instantBuild = flags&flagInstantBuild != 0
+	b.instantBuild, b.mayFly = flags&flagInstantBuild != 0, flags&flagMayFly != 0
 	b.body.flying = flags&flagFlying != 0
 	return nil
 }

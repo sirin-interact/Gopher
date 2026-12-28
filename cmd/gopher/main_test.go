@@ -246,7 +246,7 @@ func TestOutputThatNobodyReads(t *testing.T) {
 func TestHeapOfThePlugins(t *testing.T) {
 	t.Setenv("_JAVA_OPTIONS", "-Dx=y -Xmx512G")
 	logger, lines := collect(t)
-	if _, err := divideMemory(cli.Line{JVM: []string{"-Xmx1G"}}, true, logger); err != nil {
+	if _, _, err := divideMemory(cli.Line{JVM: []string{"-Xmx1G"}}, true, logger); err != nil {
 		t.Error(err)
 	}
 	if out := lines(); !strings.Contains(out, "-Xmx512G asks for a 512.0G plugin heap") {

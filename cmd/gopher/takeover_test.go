@@ -35,21 +35,7 @@ func (k *kit) linkServer(t *testing.T, dir string) {
 		t.Skipf("the cache has no server of Minecraft %s, %v", k.version, err)
 	}
 	for _, server := range servers {
-		to := filepath.Join(dir, ".gopher", "cache", "server", filepath.Base(server))
-		if err := filepath.WalkDir(server, func(path string, d os.DirEntry, err error) error {
-			name, relErr := filepath.Rel(server, path)
-			switch {
-			case err != nil || relErr != nil:
-				return errors.Join(err, relErr)
-			case d.IsDir():
-				return os.MkdirAll(filepath.Join(to, name), 0o755)
-			}
-			if os.Link(path, filepath.Join(to, name)) == nil {
-				return nil
-			}
-			content, err := os.ReadFile(path)
-			return errors.Join(err, os.WriteFile(filepath.Join(to, name), content, 0o644))
-		}); err != nil {
+		if err := link(server, filepath.Join(dir, ".gopher", "cache", "server", filepath.Base(server))); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -62,7 +48,7 @@ func (k *kit) existing(t *testing.T, bukkit bool) (dir string, blocks map[geom.B
 	if reference == "" {
 		t.Skip("GOPHER_REFERENCE is not set")
 	}
-	dir = k.folder(t, "gamemode=creative\n")
+	dir = k.landFolder(t, "gamemode=creative\n")
 	level := filepath.Join(dir, "world")
 	if err := os.CopyFS(level, os.DirFS(filepath.Join(reference, "world", k.version, "universe", "world"))); err != nil {
 		t.Fatal(err)

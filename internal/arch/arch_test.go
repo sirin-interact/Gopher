@@ -25,6 +25,7 @@ var rules = map[string][]string{
 	"internal/app/port":           {"internal/app/in", "internal/app/out", "internal/app/event", "internal/domain", "internal/platform/buf"},
 	"internal/adapter":            {"internal/app/port", "internal/app/in", "internal/app/out", "internal/app/event", "internal/domain", "internal/platform"},
 	"internal/adapter/network":    {"internal/adapter/protocol", "internal/app/port", "internal/app/in", "internal/app/out", "internal/domain", "internal/platform"},
+	"internal/adapter/rawpipe":    {"internal/adapter/pluginhost/ring", "internal/adapter/protocol", "internal/domain", "internal/platform"},
 	"internal/adapter/pluginhost": {"internal/app/plugapi", "internal/app/port", "internal/app/event", "internal/domain", "internal/platform"},
 	"internal/adapter/migrate":    {"internal/adapter/anvil", "internal/adapter/store", "internal/adapter/config", "internal/app/port", "internal/domain", "internal/platform"},
 	"cmd/gopher":                  {"internal"},

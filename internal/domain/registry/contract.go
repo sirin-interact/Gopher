@@ -118,14 +118,32 @@ type MetaField struct {
 type EntityType struct {
 	Key                  key.Key
 	Class                string
+	Classes              []string // Class and all it extends, up to Entity
 	Width, Height, Eye   float32
-	Category             uint8
+	Category             uint8 // index into Data.Categories
 	TrackRange, Interval int32
 	Fields               []MetaField // sorted by index, inherited fields included
 	Attributes           map[ID]float64
 	Immune               []ID // blocks that do not hurt it, sorted
 	Poses                []Pose
 	FireImmune, Summon   bool
+	Loot                 key.Key     // table of what it drops, "" for none
+	Seats                []geom.Vec3 // where riders sit, above the middle of its feet
+	Grip                 geom.Vec3   // point of it that touches the seat below
+	Placement            string      // where it appears by itself: "on_ground", "in_water", "in_lava", "no_restrictions", "" for never
+	Leaves               bool        // it may appear on top of leaves
+	SpawnsFar            bool        // also appears farther from players than it lives
+	Peaceful             bool        // also appears in peaceful worlds
+}
+
+// Category is a group of beings that share limits for how many appear by themselves.
+type Category struct {
+	Name       string
+	Cap        int32 // for each player, below 0 for no limit
+	Friendly   bool
+	Persistent bool  // its members never vanish
+	Vanish     int32 // blocks from the nearest player where they vanish at once
+	Stay       int32 // blocks within which they never vanish
 }
 
 // Pose is the size of an entity in one pose.
@@ -147,6 +165,29 @@ type GameRule struct {
 	Default, Min, Max int32
 }
 
+// EffectType is a status effect. Rhythms holds the ticks between two times it works, by level, 0 where it does not work by itself.
+type EffectType struct {
+	Harmful, Instant bool
+	Color            int32
+	Rhythms          []int32
+	Boosts           []EffectBoost
+	Sound            ID // when somebody gets it, or None
+}
+
+// EffectBoost changes an attribute while an effect lasts, by the amount once more for every level.
+type EffectBoost struct {
+	Attribute ID
+	Key       key.Key
+	Amount    float64
+	Op        uint8
+}
+
+type PotionEffect struct {
+	Effect                 ID
+	Level, Ticks           int32 // the first level is 0
+	Ambient, Visible, Icon bool
+}
+
 // Data is built once at start and never changes afterwards. Everything may read it without locks, nothing may write to it.
 type Data struct {
 	Version      Version
@@ -156,6 +197,7 @@ type Data struct {
 	Fluids       []FluidState
 	Items        []Item
 	Entities     []EntityType
+	Categories   []Category
 	Attributes   []Attribute
 	GameRules    []GameRule
 	Reg          map[key.Key]*Registry
@@ -170,6 +212,8 @@ type Data struct {
 	Composts     []Compost                    // sorted by item
 	BrewingFuels []BrewingFuel                // sorted by item
 	Brewing      []Brewing                    // sorted by container, potion and reagent
+	Effects      []EffectType                 // by id of minecraft:mob_effect
+	Potions      [][]PotionEffect             // by id of minecraft:potion
 	Transforms   []Transform                  // the first one of a tool that has the block wins
 	Dispense     []Dispense                   // by item id
 	Files        func(path string) ([]byte, bool)

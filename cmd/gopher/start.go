@@ -113,10 +113,10 @@ func boot(line cli.Line, t *terminal) (code int, err error) {
 	return serve(line, settings, agreed, plugins, t)
 }
 
-func divideMemory(line cli.Line, plugins bool, logger log.Logger) (mem.Plan, error) {
+func divideMemory(line cli.Line, plugins bool, logger log.Logger) (mem.Plan, *mem.Shares, error) {
 	limit, err := mem.Detect()
 	if err != nil {
-		return mem.Plan{}, err
+		return mem.Plan{}, nil, err
 	}
 	logger.Infof("This server may use %s", limit)
 	plan := mem.WithoutPlugins(limit.Bytes)
@@ -129,7 +129,7 @@ func divideMemory(line cli.Line, plugins bool, logger log.Logger) (mem.Plan, err
 		logger.Warnf("%s", warning)
 	}
 	plan.Apply()
-	return plan, nil
+	return plan, plan.Share(limit.Bytes), nil
 }
 
 func hasPlugins(line cli.Line) (bool, error) {

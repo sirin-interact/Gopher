@@ -44,7 +44,8 @@ public abstract class HostBlockData implements BlockData {
         return kind;
     }
 
-    int state() {
+    /** The number of this state in the version pack. */
+    public int state() {
         return state;
     }
 

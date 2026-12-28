@@ -1,0 +1,145 @@
+package gopher.nms;
+
+import static gopher.nms.Official.allocate;
+import static gopher.nms.Official.call;
+import static gopher.nms.Official.callStatic;
+import static gopher.nms.Official.constant;
+import static gopher.nms.Official.create;
+import static gopher.nms.Official.set;
+import static gopher.nms.Official.type;
+
+import gopher.live.Live;
+import java.lang.reflect.RecordComponent;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
+import net.kyori.adventure.key.Key;
+import org.bukkit.World;
+
+/**
+ * Levels in which nothing lives. They let plugins make entities, which then exist only for the packets that describe
+ * them.
+ */
+final class HollowLevels {
+    /** Entities that exist only for plugins must not have the number of one in the core, which counts from 1. */
+    static final int FIRST_ENTITY = 1 << 30;
+
+    private final OfficialData data;
+    private final Object server;
+    private final Map<World, Object> levels = new HashMap<>();
+    private final Map<World, Crowd> crowds = new HashMap<>();
+
+    private record Crowd(int tick, List<Object> players) {}
+
+    HollowLevels(OfficialData data, Object server) {
+        for (String owner : List.of("world.entity.Entity", "world.level.Level", "server.level.ServerLevel", "server.MinecraftServer")) {
+            if (Official.hasField(type(owner), "ENTITY_COUNTER")) {
+                ((AtomicInteger) constant(type(owner), "ENTITY_COUNTER")).set(FIRST_ENTITY);
+            }
+        }
+        this.data = data;
+        this.server = server;
+    }
+
+    synchronized Object of(World world) {
+        return levels.computeIfAbsent(world, this::build);
+    }
+
+    /** Plugins ask often, also from their own threads, so one answer has to do for a tick. */
+    synchronized List<Object> players(World world) {
+        int now = Live.tick();
+        Crowd known = crowds.get(world);
+        if (known == null || known.tick != now) {
+            known = new Crowd(now, world.getPlayers().stream().map(Handles::player).toList());
+            crowds.put(world, known);
+        }
+        return known.players;
+    }
+
+    synchronized void forget(World world) {
+        levels.remove(world);
+        crowds.remove(world);
+    }
+
+    private Object build(World world) {
+        Object level = allocate(type("server.level.ServerLevel"));
+        Object chunks = allocate(type("server.level.ServerChunkCache"));
+        Object chunkMap = allocate(type("server.level.ChunkMap"));
+        Hollow.fillCollections(level);
+        Hollow.fillCollections(chunks);
+        Hollow.fillCollections(chunkMap);
+        Object levelData = Stand.in(type("world.level.storage.ServerLevelData"), Map.of("getLevelName", world.getName(),
+                "getGameTime", world.getGameTime(), "getDifficulty", difficulty(world)));
+        set(level, "server", server);
+        set(level, "thread", Official.get(server, "serverThread"));
+        set(level, "registryAccess", data.access);
+        set(level, "dimension", dimensionKey(world.key()));
+        set(level, "dimensionTypeRegistration", dimensionType(world));
+        set(level, "random", callStatic(type("util.RandomSource"), "create"));
+        set(level, "damageSources", create(type("world.damagesource.DamageSources"), data.access));
+        set(level, "levelData", levelData);
+        set(level, "serverLevelData", levelData);
+        set(level, "chunkSource", chunks);
+        set(level, "bukkitWorld", world);
+        set(level, "environmentAttributes",
+                call(callStatic(type("world.attribute.EnvironmentAttributeSystem"), "builder"), "build"));
+        set(chunks, "chunkMap", chunkMap);
+        set(chunks, "level", level);
+        set(chunkMap, "level", level);
+        set(chunkMap, "worldGenContext", worldGenContext(level));
+        addBiomes(level);
+        return level;
+    }
+
+    /** Some mobs ask the generator how deep the sea is. */
+    private static Object worldGenContext(Object level) {
+        Class<?> generator = type("world.level.chunk.ChunkGenerator");
+        RecordComponent[] components = type("world.level.chunk.status.WorldGenContext").getRecordComponents();
+        Object[] arguments = new Object[components.length];
+        for (int i = 0; i < arguments.length; i++) {
+            if (components[i].getType() == generator) {
+                arguments[i] = allocate(type("world.level.levelgen.DebugLevelSource"));
+            } else if (components[i].getType().isInstance(level)) {
+                arguments[i] = level;
+            }
+        }
+        return create(type("world.level.chunk.status.WorldGenContext"), arguments);
+    }
+
+    private static Object difficulty(World world) {
+        return constant(type("world.Difficulty"), world.getDifficulty().name());
+    }
+
+    private static Object dimensionKey(Key key) {
+        return callStatic(type("resources.ResourceKey"), "create",
+                constant(type("core.registries.Registries"), "DIMENSION"), Bridges.toOfficial(key));
+    }
+
+    private Object dimensionType(World world) {
+        String name = switch (world.getEnvironment()) {
+            case NETHER -> "the_nether";
+            case THE_END -> "the_end";
+            default -> "overworld";
+        };
+        return holder("DIMENSION_TYPE", Key.key(name));
+    }
+
+    private Object holder(String registry, Key key) {
+        Object entries = call(data.access, "lookupOrThrow", constant(type("core.registries.Registries"), registry));
+        return ((Optional<?>) call(entries, "get", Bridges.toOfficial(key))).orElseThrow();
+    }
+
+    private void addBiomes(Object level) {
+        Class<?> managerType = type("world.level.biome.BiomeManager");
+        Class<?> source = managerType.getConstructors()[0].getParameterTypes()[0];
+        Object biomes = Stand.in(source, Map.of("getNoiseBiome", holder("BIOME", Key.key("plains"))));
+        Object manager = create(managerType, biomes, 0L);
+        for (String field : new String[] {"biomeManager", "uncachedBiomeResolver"}) {
+            if (Official.hasField(level.getClass(), field)) {
+                set(level, field, manager);
+            }
+        }
+    }
+}

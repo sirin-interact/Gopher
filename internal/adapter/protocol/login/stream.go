@@ -45,10 +45,17 @@ func (w *writer) end() {
 	}
 }
 
+// Cover is what lies between the login and the socket when others look at the packets. It encrypts and compresses instead.
+type Cover interface {
+	Secure(*crypt.Session)
+	Compress(threshold int)
+}
+
 // stream reads and writes the packets of one connection on one goroutine.
 type stream struct {
 	writer
 	raw     net.Conn
+	cover   Cover // usually nil
 	in      *frame.Reader
 	body    wire.Reader
 	ahead   []byte       // read while looking for a legacy ping
@@ -59,6 +66,9 @@ type stream struct {
 func newStream(raw net.Conn, frames *frame.Encoder) *stream {
 	c := &stream{writer: writer{frames: frames, threshold: -1}, raw: raw}
 	c.in = frame.NewReader(c, maxPacket)
+	if covered, ok := raw.(interface{ Cover() Cover }); ok {
+		c.cover = covered.Cover()
+	}
 	return c
 }
 
@@ -133,11 +143,18 @@ func (c *stream) release() error {
 }
 
 func (c *stream) secure(keys *crypt.Session) {
+	if c.cover != nil {
+		c.cover.Secure(keys)
+		return
+	}
 	c.encrypt = keys.Encrypt
 	c.in.SetDecrypter(keys.Decrypt)
 }
 
 func (c *stream) compress(threshold int) {
+	if c.cover != nil && c.flush() == nil {
+		c.cover.Compress(threshold)
+	}
 	c.threshold = threshold
 	c.in.SetCompression(threshold)
 }

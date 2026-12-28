@@ -62,7 +62,7 @@ type Store struct {
 	copied  map[string]bool // files that were copied because of damage
 }
 
-var _ port.ChunkStore = (*Store)(nil)
+var _ port.StagedStore = (*Store)(nil)
 
 func New(o Options) (*Store, error) { return newStore(o, osDisk{}) }
 
@@ -118,15 +118,45 @@ func (s *Store) read(k regionKey, p geom.ChunkPos, b *buffers) ([]byte, error) {
 
 // Load returns nil when there is no chunk, and world.Partial when it is unreadable or unfinished. Extra then has the status of an unfinished one.
 func (s *Store) Load(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
+	c, entities, later, err := s.Begin(ctx, d, p)
+	if err != nil || later == nil {
+		return c, entities, err
+	}
+	if err := later.Wait(ctx); err != nil {
+		return nil, nil, fmt.Errorf("load chunk %d,%d of %s: %w", p.X, p.Z, d.Key, err)
+	}
+	return later.Finish()
+}
+
+// Begin leaves the upgrade of a chunk from an older version to the caller.
+func (s *Store) Begin(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, *port.Later, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if im := s.pending.newest(chunkKey{d.Key, p}); im != nil {
-		return s.thaw(im, d)
+		c, entities, err := s.thaw(im, d)
+		return c, entities, nil, err
 	}
 	b := bufferPool.Get().(*buffers)
 	defer b.free()
-	c, entities, err := s.load(ctx, d, p, b)
+	c, entities, old, err := s.load(d, p, b)
+	if err == nil && old != nil {
+		return nil, nil, &port.Later{Wait: old.upgrade, Finish: old.finish}, nil
+	}
+	c, entities, err = s.conclude(d, p, c, entities, err)
+	return c, entities, nil, err
+}
+
+// Parallel is how many chunks can be upgraded at once.
+func (s *Store) Parallel() int {
+	if u, ok := s.upgrader.(interface{ Parallel() int }); ok {
+		return u.Parallel()
+	}
+	return 1
+}
+
+// conclude turns what is wrong with a chunk into one that stays as it is.
+func (s *Store) conclude(d *world.Dimension, p geom.ChunkPos, c *world.Column, entities []*nbt.Compound, err error) (*world.Column, []*nbt.Compound, error) {
 	var extra *nbt.Compound
 	var status unfinished
 	switch {
@@ -148,80 +178,93 @@ func (s *Store) Load(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (
 	return c, nil, nil
 }
 
-func (s *Store) load(ctx context.Context, d *world.Dimension, p geom.ChunkPos, b *buffers) (*world.Column, []*nbt.Compound, error) {
+func (s *Store) load(d *world.Dimension, p geom.ChunkPos, b *buffers) (*world.Column, []*nbt.Compound, *oldChunk, error) {
 	raw, err := s.read(s.region(d.Key, regionDir, p), p, b)
 	if err != nil || raw == nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	t, err := s.current(raw, func(from int32) ([]byte, error) { return s.upgrader.Chunk(ctx, d.Key, from, raw) })
+	t, old, err := s.inspect(raw)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
+	}
+	if old {
+		o, err := s.setAside(d, p, raw, b)
+		return nil, nil, o, err
 	}
 	c, entities, err := s.dialect.column(t, d, p)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	saved, err := s.loadEntities(ctx, d, p, b)
-	if err != nil {
+	raw, old, err = s.readEntities(d, p, b)
+	var saved []*nbt.Compound
+	if err == nil && raw != nil && !old {
+		saved, err = s.entities(d, p, raw)
+	}
+	if err != nil || old {
 		c.Release()
-		return nil, nil, err
 	}
-	return c, append(entities, saved...), nil
+	if err == nil && old {
+		var o *oldChunk
+		if raw, err = s.read(s.region(d.Key, regionDir, p), p, b); err == nil {
+			o, err = s.setAside(d, p, raw, b)
+		}
+		return nil, nil, o, err
+	}
+	return c, append(entities, saved...), nil, err
 }
 
 // errOld marks data that nobody here can upgrade.
 var errOld = errors.New("saved by an older version")
 
-// current reads NBT and has it upgraded when it is from an older version.
-func (s *Store) current(raw []byte, upgrade func(from int32) ([]byte, error)) (*tree, error) {
-	t, err := readTree(raw)
-	if err != nil || t.version == s.dialect.version {
-		return t, err
+// inspect reads NBT and tells whether it is from an older version.
+func (s *Store) inspect(raw []byte) (t *tree, old bool, err error) {
+	t, err = readTree(raw)
+	switch {
+	case err != nil || t.version == s.dialect.version:
+		return t, false, err
+	case t.version > s.dialect.version:
+		return nil, false, damaged("saved by a newer version, data version %d", t.version)
+	case s.upgrader == nil:
+		return nil, false, errOld
 	}
-	if t.version > s.dialect.version {
-		return nil, damaged("saved by a newer version, data version %d", t.version)
-	}
-	if s.upgrader == nil {
-		return nil, errOld
-	}
-	if raw, err = upgrade(t.version); err != nil {
-		return nil, err
-	}
-	return readTree(raw)
+	return t, true, nil
 }
 
-func (s *Store) loadEntities(ctx context.Context, d *world.Dimension, p geom.ChunkPos, b *buffers) ([]*nbt.Compound, error) {
-	k := s.region(d.Key, entityDir, p)
-	raw, err := s.read(k, p, b)
-	if raw == nil && err == nil {
-		return nil, nil
+// readEntities returns the NBT with the entities of a chunk, nil when there are none that anybody can read.
+func (s *Store) readEntities(d *world.Dimension, p geom.ChunkPos, b *buffers) (raw []byte, old bool, err error) {
+	if raw, err = s.read(s.region(d.Key, entityDir, p), p, b); err == nil && raw != nil {
+		_, old, err = s.inspect(raw)
 	}
-	upgraded := false
-	var entities []*nbt.Compound
+	if _, able := s.upgrader.(EntityUpgrader); old && !able {
+		return nil, false, errOld
+	}
+	if err != nil {
+		return nil, false, s.loseEntities(d, p, err)
+	}
+	return raw, old, nil
+}
+
+func (s *Store) entities(d *world.Dimension, p geom.ChunkPos, raw []byte) (list []*nbt.Compound, err error) {
+	t, err := readTree(raw)
 	if err == nil {
-		var t *tree
-		t, err = s.current(raw, func(from int32) ([]byte, error) {
-			u, ok := s.upgrader.(EntityUpgrader)
-			if !ok {
-				return nil, errOld
-			}
-			upgraded = true
-			return u.Entities(ctx, from, raw)
-		})
-		if err == nil {
-			entities, err = readEntities(t, p)
-		}
+		list, err = readEntities(t, p)
 	}
-	if errors.Is(err, errDamaged) {
-		// The blocks are fine, so the chunk is used and will be saved again. That would lose what is left of the entities.
-		s.log.Errorf("The entities of chunk %d,%d in %s are lost, a copy of the file is kept: %v", p.X, p.Z, d.Key, err)
-		r := region{dir: k.dir, x: k.x, z: k.z}
-		return nil, errors.Join(s.keepCopy(r.name()), s.keepCopy(r.externalName(indexOf(p))))
+	if err != nil {
+		return nil, s.loseEntities(d, p, err)
 	}
-	if upgraded {
-		dropLegacy(entities)
+	return list, nil
+}
+
+// loseEntities returns all errors but damage. The blocks are fine then, so the chunk is used and will be saved again. That would lose
+// what is left of the entities.
+func (s *Store) loseEntities(d *world.Dimension, p geom.ChunkPos, err error) error {
+	if !errors.Is(err, errDamaged) {
+		return err
 	}
-	return entities, err
+	s.log.Errorf("The entities of chunk %d,%d in %s are lost, a copy of the file is kept: %v", p.X, p.Z, d.Key, err)
+	k := s.region(d.Key, entityDir, p)
+	r := region{dir: k.dir, x: k.x, z: k.z}
+	return errors.Join(s.keepCopy(r.name()), s.keepCopy(r.externalName(indexOf(p))))
 }
 
 func (s *Store) keepCopy(name string) error {

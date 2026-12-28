@@ -47,7 +47,7 @@ func linked(t testing.TB, n *Network, encrypted bool) (*link, *client) {
 		decrypt, _ := crypt.NewDecrypter(secret, secret)
 		c.reader.SetDecrypter(decrypt)
 	}
-	l, err := n.newLink(t.Context(), server, s)
+	l, err := n.newLink(t.Context(), server, nil, s)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,6 +10,12 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
 
+// Causes of teleports through portals, in the words of the plugin API.
+const (
+	ThroughNether = "NETHER_PORTAL"
+	ThroughEnd    = "END_PORTAL"
+)
+
 // Place is a spot in a level.
 type Place struct {
 	Level *tick.Level
@@ -59,6 +65,9 @@ type bound interface {
 func (s *Entities) enter(e *entity.Entity, l *tick.Level) {
 	r := s.rooms[l.Index]
 	r.ents.Add(e)
+	if b := LivingOf(e); b != nil && len(b.ailments) > 0 {
+		s.listAiling(e, b)
+	}
 	switch x := e.Logic.(type) {
 	case *Player:
 		r.players = append(r.players, x)
@@ -69,6 +78,7 @@ func (s *Entities) enter(e *entity.Entity, l *tick.Level) {
 
 func (s *Entities) exit(e *entity.Entity, why entity.Removal) {
 	r := s.roomOf(e)
+	s.letGo(r, e)
 	r.ents.Remove(e.ID, why)
 	if p, ok := e.Logic.(*Player); ok {
 		r.players = slices.DeleteFunc(r.players, func(o *Player) bool { return o == p })
@@ -81,16 +91,27 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 	if l := LivingOf(e); l != nil {
 		l.Fallen = 0
 	}
+	if p, ok := e.Logic.(*Player); ok && p.sleeps {
+		s.WakeUp(p)
+		p.put = false
+	}
+	if m, ok := e.Logic.(*Mob); ok {
+		m.ground, m.rest = entity.Contact{}, rest{}
+		m.mind.way, m.mind.at = m.mind.way[:0], 0
+	}
 	if s.Level(e) == to.Level {
+		r := s.roomOf(e)
+		s.unseat(r, e)
 		s.setPlace(e, to.Pos, to.Rot)
-		s.roomOf(e).ents.Moved(e)
+		r.ents.Moved(e)
+		s.sit(r, e)
 		return e
 	}
 	s.exit(e, entity.ChangedWorld)
 	if _, ok := e.Logic.(*Player); !ok {
 		copied := *e
 		e = &copied
-		e.ID, e.Seen, e.Vehicle, e.Riders = s.NewID(), false, 0, nil
+		e.ID, e.Seen = s.NewID(), false
 		e.Meta, e.Tags = slices.Clone(e.Meta), slices.Clone(e.Tags)
 	}
 	s.setPlace(e, to.Pos, to.Rot)
@@ -100,6 +121,12 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 
 // Teleport is Move after asking plugins. It returns nil when they refuse or e is gone.
 func (s *Entities) Teleport(e *entity.Entity, to Place, cause string) *entity.Entity {
+	if p, ok := e.Logic.(*Player); ok && alive(e) && s.env.Travel != nil && s.byBody[e.ID] == p {
+		if !s.env.Travel(p, to, cause) || !alive(e) {
+			return nil
+		}
+		return e
+	}
 	if !alive(e) || !s.env.Listener.Teleporting(e, &to, cause) || !alive(e) || to.Level == nil {
 		return nil
 	}
@@ -139,7 +166,7 @@ func (s *Entities) Look(e *entity.Entity, r geom.Rot) {
 // when the player is dead, gone or in another place afterwards.
 func (s *Entities) Walk(p *Player, to geom.Vec3, ground bool) bool {
 	e, r := p.Entity, s.roomOf(p.Entity)
-	if !alive(e) || p.Dead() {
+	if !alive(e) || p.Dead() || p.sleeps {
 		return false
 	}
 	to = bounded(to)

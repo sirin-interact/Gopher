@@ -4,11 +4,16 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"slices"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // whim is a listener that sometimes refuses and sometimes changes the world in the middle of a question.
@@ -39,6 +44,35 @@ func (w *whim) Dropping(*Player, *entity.Entity) bool           { return w.answe
 func (w *whim) Picking(_, _ *entity.Entity, _ int32) bool       { return w.answer() }
 func (w *whim) Teleporting(*entity.Entity, *Place, string) bool { return w.answer() }
 func (w *whim) Respawning(*Player, *Place)                      { w.answer() }
+func (w *whim) Appearing(*entity.Entity, item.Stack) bool       { return w.answer() }
+
+func (w *whim) Spawning(*entity.Entity, *tick.Level, Reason) bool           { return w.answer() }
+func (w *whim) Changing(*entity.Entity, geom.BlockPos, registry.State) bool { return w.answer() }
+func (w *whim) Priming(*entity.Entity, *float32, *bool) bool                { return w.answer() }
+func (w *whim) Touching(*Player, *entity.Entity, Touch) bool                { return w.answer() }
+func (w *whim) Launching(_, _ *entity.Entity) bool                          { return w.answer() }
+func (w *whim) Striking(*entity.Entity, *Impact) bool                       { return w.answer() }
+func (w *whim) Boarding(_, _ *entity.Entity) bool                           { return w.answer() }
+func (w *whim) Leaving(_, _ *entity.Entity) bool                            { return w.answer() }
+
+func (w *whim) Bending(_, _ *entity.Entity, _ *BowShot) bool            { return w.answer() }
+func (w *whim) Splashing(*entity.Entity, []Splash) bool                 { return w.answer() }
+func (w *whim) Consuming(*Player, *item.Stack, bool, **item.Stack) bool { return w.answer() }
+func (w *whim) Cracking(_, _ *entity.Entity, _ *float32) bool           { return w.answer() }
+func (w *whim) Rolls() bool                                             { return true }
+func (w *whim) Rolled(*entity.Entity, entity.Body)                      { w.answer() }
+func (w *whim) Targeting(_ *entity.Entity, to **entity.Entity, _ Aim) bool {
+	if p := w.b.players; w.r.IntN(20) == 0 && len(p) > 0 {
+		*to = p[w.r.IntN(len(p))].Entity
+	}
+	return w.answer()
+}
+func (w *whim) Resting(_ *Player, _ geom.BlockPos, how BedResult) BedResult {
+	if !w.answer() {
+		return NoReason
+	}
+	return how
+}
 
 // mischief does one random thing that some part of the server could do at any time.
 func (b *lab) mischief(r *rand.Rand) {
@@ -71,6 +105,8 @@ func (b *lab) mischief(r *rand.Rand) {
 			}
 		}
 	}
+	b.nonsense(r, at(), some)
+	b.magic(r, at(), some)
 	place := at()
 	b.DropItem(place.Level, place.Pos, geom.Vec3{X: 0.1}, b.stack([]string{"stone", "egg", "iron_chestplate"}[r.IntN(3)], 1), r.Int32N(20))
 	if r.IntN(3) == 0 {
@@ -121,6 +157,158 @@ func (b *lab) mischief(r *rand.Rand) {
 	}
 }
 
+// magic does something with effects, items in use, beds or dispensers.
+func (b *lab) magic(r *rand.Rand, at Place, some *entity.Entity) {
+	oneOf := func(names ...string) string { return names[r.IntN(len(names))] }
+	if some != nil {
+		switch r.IntN(6) {
+		case 0, 1:
+			ticks := r.Int32N(200)
+			if ticks == 0 {
+				ticks = Endless
+			}
+			b.AddEffect(some, Effect{ID: registry.ID(r.IntN(len(b.data.Effects))), Level: r.Int32N(256), Ticks: ticks, Flags: Visible})
+		case 2:
+			b.RemoveEffect(some, registry.ID(r.IntN(len(b.data.Effects))))
+		case 3:
+			b.ClearEffects(some)
+		case 4:
+			if len(b.players) > 0 {
+				b.SetTarget(some, b.players[r.IntN(len(b.players))].Entity, AimByPlugin)
+			}
+		}
+	}
+	block := blockAt(at.Pos)
+	if r.IntN(4) == 0 {
+		kinds := []string{"shoot_projectile", "spawn_mob", "place_boat", "place_minecart", "equip", "shear"}
+		names := []string{"arrow", "cow_spawn_egg", "oak_boat", "minecart", "iron_chestplate", "shears"}
+		n := r.IntN(len(kinds))
+		b.Dispense(kinds[n], Dispenser{Level: at.Level, At: block, Way: geom.Face(r.IntN(6)), Item: b.stack(names[n], 1+r.Int32N(3)), How: &registry.Dispense{Power: 1.1, Uncertainty: 6, Scale: 0.7}})
+	}
+	if len(b.players) == 0 {
+		return
+	}
+	p := b.players[r.IntN(len(b.players))]
+	off := r.IntN(4) == 0
+	switch r.IntN(9) {
+	case 0, 1:
+		p.Inventory.Set(r.IntN(allSlots), b.stack("arrow", 5))
+		b.hold(p, oneOf("bread", "golden_apple", "chorus_fruit", "milk_bucket", "bow", "crossbow", "trident", "shield", "snowball", "leather_boots", "oak_boat", "splash_potion"), 1+r.Int32N(3))
+		b.UseItem(p, off)
+	case 2:
+		p.Inventory.Set(p.Held, b.potion(oneOf("potion", "splash_potion", "lingering_potion", "tipped_arrow"), oneOf("swiftness", "strong_healing", "unknown")))
+		b.UseItem(p, off)
+	case 3, 4:
+		b.Release(p)
+	case 5:
+		b.StopUsing(p)
+	case 6:
+		if alive(p.Entity) {
+			head := blockAt(p.Body.Pos)
+			b.GoToBed(p, Bed{Head: head, Foot: beside(head, geom.South), Way: geom.North}, BedResult(r.IntN(4)))
+		}
+	case 7:
+		b.WakeUp(p)
+	case 8:
+		if alive(p.Entity) {
+			b.hold(p, oneOf("cow_spawn_egg", "minecart", "oak_boat"), 2)
+			b.UseOn(p, off, block, geom.Face(r.IntN(6)))
+		}
+	}
+}
+
+// nonsense does something with mobs, projectiles or vehicles.
+func (b *lab) nonsense(r *rand.Rand, at Place, some *entity.Entity) {
+	random := func(names ...key.Key) registry.ID { return b.Types.ID(names[r.IntN(len(names))]) }
+	switch r.IntN(6) {
+	case 0:
+		if b.rooms[at.Level.Index].ents.Len() < 200 {
+			b.Spawn(at.Level, random("minecraft:cow", "minecraft:sheep", "minecraft:chicken", "minecraft:zombie", "minecraft:skeleton", "minecraft:creeper", "minecraft:slime", "minecraft:enderman", "minecraft:villager", "minecraft:horse"), at.Pos, Summoned)
+		}
+	case 1:
+		b.Launch(at.Level, random("minecraft:oak_boat", "minecraft:minecart", "minecraft:tnt_minecart"), at.Pos, at.Rot.Yaw)
+	case 2:
+		b.Shoot(at.Level, Shot{Kind: random("minecraft:arrow", "minecraft:snowball", "minecraft:egg", "minecraft:ender_pearl"), At: at.Pos, Way: geom.Vec3{X: r.Float64() - 0.5, Y: -r.Float64()}, Force: 1.5})
+	}
+	if some == nil {
+		return
+	}
+	var other *entity.Entity
+	if room := b.roomOf(some); room != nil {
+		for e := range room.ents.All() {
+			if e != some && (other == nil || r.IntN(4) == 0) {
+				other = e
+			}
+		}
+	}
+	var p *Player
+	if len(b.players) > 0 {
+		p = b.players[r.IntN(len(b.players))]
+	}
+	switch r.IntN(14) {
+	case 0, 1, 2:
+		if other != nil {
+			b.Mount(some, other)
+		}
+	case 3:
+		b.Dismount(some)
+	case 4:
+		b.Breed(some)
+	case 5:
+		b.SetGrowth(some, r.Int32N(100)-50)
+	case 6:
+		b.Shear(some, item.Stack{})
+	case 7:
+		if p != nil {
+			b.EndTrade(p, some)
+		}
+	case 8:
+		if p != nil && alive(p.Entity) {
+			b.hold(p, []string{"wheat", "egg", "shears", "bucket", "red_dye"}[r.IntN(5)], 3)
+			b.Interact(p, some, Touch{})
+		}
+	case 9:
+		if p != nil && alive(p.Entity) {
+			if r.IntN(4) > 0 {
+				b.Teleport(p.Entity, Place{Level: b.Level(some), Pos: plus(some.Body.Pos, geom.Vec3{X: 1})}, "PLUGIN")
+			}
+			b.hold(p, []string{"iron_sword", "iron_axe", "trident", "stone"}[r.IntN(4)], 1)
+			b.Attack(p, some)
+		}
+	case 10:
+		if p != nil && alive(p.Entity) {
+			b.hold(p, "egg", 3)
+			b.ThrowItem(p, false)
+		}
+	case 11:
+		if p != nil {
+			b.Steer(p, uint8(r.IntN(256)))
+			b.Drive(p, plus(p.Body.Pos, geom.Vec3{X: r.Float64() - 0.5}), geom.Rot{Yaw: r.Float32() * 360}, true)
+		}
+	case 12:
+		if !alive(some) {
+			break
+		}
+		l := b.Level(some)
+		before := b.rooms[l.Index].ents.Len()
+		at := entity.ChunkAt(some.Body.Pos)
+		list := b.SaveChunk(l, at)
+		b.UnloadChunk(l, at)
+		for _, saved := range list {
+			again, err := b.Load(saved)
+			if err == nil {
+				err = b.Enter(again, l)
+			}
+			if err != nil {
+				b.t.Errorf("%s does not come back: %v", nbt.Format(saved), err)
+			}
+		}
+		if after := b.rooms[l.Index].ents.Len(); after != before {
+			b.t.Errorf("%d entities, %d after a chunk was gone for a while", before, after)
+		}
+	}
+}
+
 // check looks for contradictions in the state of all entities.
 func (b *lab) check(step int) {
 	b.t.Helper()
@@ -136,6 +324,26 @@ func (b *lab) check(step int) {
 			}
 			if p, ok := e.Logic.(*Player); ok {
 				here[p.ID] = true
+			}
+			if v := r.ents.ByID(e.Vehicle); e.Vehicle != 0 && (v == nil || !slices.Contains(v.Riders, e.ID)) {
+				b.t.Fatalf("step %d: %d rides %d, which does not know it: %v", step, e.ID, e.Vehicle, v)
+			}
+			for i, id := range e.Riders {
+				if o := r.ents.ByID(id); o == nil || o.Vehicle != e.ID || slices.Contains(e.Riders[:i], id) {
+					b.t.Fatalf("step %d: %d carries %v, but %d is %v", step, e.ID, e.Riders, id, o)
+				}
+			}
+			above := e
+			for range 100 {
+				if above = r.ents.ByID(above.Vehicle); above == nil {
+					break
+				}
+			}
+			if above != nil {
+				b.t.Fatalf("step %d: %d rides in a circle", step, e.ID)
+			}
+			if l := LivingOf(e); l != nil && !(l.Health >= 0 && l.Health <= float32(l.Value(b.known.maxHealth))) {
+				b.t.Fatalf("step %d: %d has health %v", step, e.ID, l.Health)
 			}
 		}
 		for _, p := range r.players {
@@ -179,9 +387,13 @@ func TestAnythingAtAnyTime(t *testing.T) {
 		for i := range 5 {
 			b.join(fmt.Sprint(i), float64(i*4), 66, float64(i))
 		}
-		for step := range 250 {
+		for step := range 150 {
 			for range 3 {
 				b.mischief(r)
+			}
+			if step%10 == 0 {
+				b.Respawn(b.players[r.IntN(len(b.players))], Place{Level: b.level, Pos: geom.Vec3{X: 5, Y: 66}})
+				b.pass(35) // long enough for a meal
 			}
 			b.pass(1)
 			b.check(step)

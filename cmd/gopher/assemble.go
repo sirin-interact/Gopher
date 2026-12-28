@@ -58,7 +58,7 @@ func (s *site) assemble(context.Context, *server.Server) (*server.Game, error) {
 	if err != nil {
 		return nil, err
 	}
-	o.Codec, o.Framer, o.Encode, o.Network = links.codec, links.framer, links.encode, links.network
+	o.Codec, o.Framer, o.Encode, o.Network, o.Component = links.codec, links.framer, links.encode, links.network, links.codec.Component
 	g, err := game.New(o)
 	if err != nil {
 		return nil, err
@@ -180,7 +180,7 @@ func (s *site) openLinks() (l *links, err error) {
 	l.network, err = network.New(network.Options{
 		Login: door, Codec: l.codec, Workers: s.pool.Workers(), Level: level, Throttle: c.ConnectionThrottle, LoginsPerAddr: cmp.Or(c.LoginsPerIP, -1),
 		PacketRate: c.PacketLimit.Rate, PacketInterval: c.PacketLimit.Interval, ProxyProtocol: c.ProxyProtocol, HideAddrs: !c.LogIPs,
-		Throttled: c.Kick.ConnectionThrottle, TooManyPackets: c.PacketLimit.Message, Log: s.log,
+		Throttled: c.Kick.ConnectionThrottle, TooManyPackets: c.PacketLimit.Message, Tunnel: s.tunnel(), Log: s.log,
 	})
 	return l, err
 }
@@ -274,7 +274,7 @@ func (s *site) rules(f *archive) (game.Options, error) {
 		Engine: s.server.Engine(), Stop: func() { s.server.Stop(server.Command) }, Clock: clock.Now, Pool: s.pool, Background: s.background,
 		Workers: s.helpers, Slots: s.arena, Log: s.log, Version: buildinfo.String(), Data: s.data,
 		Memory: s.memory,
-		Levels: helped{f.level, s.helper, s.log}, Chunks: f.chunks, Players: f.level.Players(f.names), Lists: f.lists,
+		Levels: helped{f.level, s.helper}, Chunks: f.chunks, Players: f.level.Players(f.names), Lists: f.lists,
 		Sessions: session.Settings{
 			MOTD: c.MOTD, Icon: s.icon(), VersionName: brand + " " + s.data.Version.Name, Hidden: !c.Status, Anonymous: c.HideOnlinePlayers,
 			Max: c.MaxPlayers, Joins: c.JoinsPerTick, Online: online, View: int32(main.ViewDistance), Simulation: int32(main.SimulationDistance), Whitelist: c.Whitelist,
@@ -282,7 +282,7 @@ func (s *site) rules(f *archive) (game.Options, error) {
 			Autosave: players, LogCommands: c.LogCommands, HideAddrs: !c.LogIPs,
 			Full: c.Kick.ServerFull, NotWhitelisted: c.Kick.Whitelist, Flying: c.Kick.FlyingPlayer, Closed: c.Kick.Shutdown,
 		},
-		World: lands.world, Closed: map[key.Key]bool{nether: !c.Nether, theEnd: !c.End},
+		World: lands.world, Terrain: watchLand(s.helper), Closed: map[key.Key]bool{nether: !c.Nether, theEnd: !c.End},
 		SendRate: float32(max(c.ChunkRates.Send, 0)), ItemMerge: main.ItemMergeRadius, MostTNT: max(main.MaxTNTPerTick, 0), Chained: c.NeighborUpdates, SaveEvery: autosave,
 		Mode: c.Gamemode, ForceMode: c.ForceGamemode, Difficulty: c.Difficulty, OpLevel: c.OpLevel,
 		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Statistics: c.Save.Stats, Enforced: c.EnforceWhitelist, Reload: f.guests.Reload,
@@ -300,7 +300,7 @@ func (s *site) rules(f *archive) (game.Options, error) {
 // memory leaves out what the arena has from the system but does not need at the moment.
 func (s *site) memory() (used, limit int64) {
 	m := s.arena.Stats()
-	return m.Used, m.Limit
+	return m.Used, min(m.Limit, s.shares.WorldLimit())
 }
 
 func (s *site) icon() []byte {

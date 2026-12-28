@@ -237,6 +237,21 @@ func TestFillDoesNotAllocatePerBlock(t *testing.T) {
 	}
 }
 
+func TestSelectorsPassTheDeadOver(t *testing.T) {
+	g, alice := zoo()
+	c := New(g.env())
+	for i, e := range find(t, c, PlayerSource(alice, g.levels[0]), "@e[limit=3]") {
+		if i > 0 { // Bob and Bessie
+			e.Extra.PutBool("Dead", true)
+		}
+	}
+	for selector, want := range map[string]int{"@e": 4, "@e[distance=..5]": 2, "@n[type=cow]": 1, "@a": 2, "00000000-0000-0000-0000-000000000003": 1} {
+		if got := find(t, c, PlayerSource(alice, g.levels[0]), selector); len(got) != want {
+			t.Errorf("%s finds %d instead of %d", selector, len(got), want)
+		}
+	}
+}
+
 func TestVisitsOnlyTheLevelOfTheSource(t *testing.T) {
 	g, alice := zoo()
 	env := g.env()

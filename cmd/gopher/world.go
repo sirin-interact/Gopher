@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -9,6 +10,8 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/adapter/config"
 	"github.com/sirin-interact/gopher/internal/adapter/store"
+	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
+	"github.com/sirin-interact/gopher/internal/app/chunks"
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/game"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -23,7 +26,6 @@ const (
 
 	worldFile    = "paper-world.yml"
 	blocksAChunk = 16
-	flatType     = "minecraft:flat"
 )
 
 // newWorld describes the world that is created when there is none in dir.
@@ -33,33 +35,73 @@ func (s *site) newWorld(dir string) *store.NewWorld {
 	if c.Seed != nil {
 		seed = *c.Seed
 	}
-	if _, err := os.Stat(filepath.Join(dir, "level.dat")); err != nil && c.LevelType != flatType {
-		s.log.Warnf("Gopher cannot make terrain of the type %s yet, so the new world %q is flat", strings.TrimPrefix(string(c.LevelType), "minecraft:"), c.LevelName)
+	warnf := s.log.Warnf
+	if _, err := os.Stat(filepath.Join(dir, "level.dat")); err == nil {
+		warnf = func(string, ...any) {} // about settings that only count for new worlds
 	}
-	return &store.NewWorld{Seed: seed, GameType: int32(c.Gamemode), Difficulty: c.Difficulty, Hardcore: c.Hardcore, Structures: true, Dimensions: flatWorld()}
+	return &store.NewWorld{
+		Seed: seed, GameType: int32(c.Gamemode), Difficulty: c.Difficulty, Hardcore: c.Hardcore, Structures: c.Structures,
+		Dimensions: dimensionsOf(s.data, c.LevelType, c.GeneratorSettings, warnf),
+	}
 }
 
-// flatWorld has the layers of Minecraft's usual flat world. The nether and the end wait for a generator.
-func flatWorld() *nbt.Compound {
-	layers := nbt.NewList(nbt.CompoundKind)
-	for _, l := range []struct {
-		block  string
-		height int32
-	}{{"bedrock", 1}, {"dirt", 2}, {"grass_block", 1}} {
-		layers.Append(nbt.NewCompound().Put("block", "minecraft:"+l.block).Put("height", l.height))
+// dimensionsOf returns the dimensions of a type of world. Like the game it falls back to normal worlds and classic layers.
+func dimensionsOf(d *registry.Data, kind key.Key, settings string, warnf func(string, ...any)) *nbt.Compound {
+	dimensions, err := presetOf(d, kind)
+	if err != nil {
+		warnf("level-type %s is unknown, so the new world is a normal one: %v", kind, err)
+		return nil
 	}
-	flat := nbt.NewCompound().Put("biome", "minecraft:plains").PutBool("features", false).PutBool("lakes", false).
-		Put("layers", layers).Put("structure_overrides", nbt.NewList(nbt.String))
-	dimension := func(kind key.Key, generator *nbt.Compound) *nbt.Compound {
-		return nbt.NewCompound().Put("type", string(kind)).Put("generator", generator)
+	if settings = strings.TrimSpace(settings); settings == "" || settings == "{}" {
+		return dimensions
 	}
-	noise := func(settings string, biomes *nbt.Compound) *nbt.Compound {
-		return nbt.NewCompound().Put("type", "minecraft:noise").Put("settings", settings).Put("biome_source", biomes)
+	main, _ := dimensions.Compound(string(overworld))
+	generator, _ := main.Compound("generator")
+	if name, _ := generator.String("type"); name != "minecraft:flat" {
+		warnf("generator-settings only count for worlds of the type flat, not for %s", kind)
+		return dimensions
 	}
-	return nbt.NewCompound().
-		Put(string(overworld), dimension(overworld, nbt.NewCompound().Put("type", flatType).Put("settings", flat))).
-		Put(string(nether), dimension(nether, noise("minecraft:nether", nbt.NewCompound().Put("type", "minecraft:multi_noise").Put("preset", "minecraft:nether")))).
-		Put(string(theEnd), dimension(theEnd, noise("minecraft:end", nbt.NewCompound().Put("type", "minecraft:the_end"))))
+	layers, err := flatSettings(d, settings)
+	if err != nil {
+		warnf("generator-settings are not used, the new world gets grass on dirt: %v", err)
+		return dimensions
+	}
+	generator.Put("settings", layers)
+	return dimensions
+}
+
+func presetOf(d *registry.Data, kind key.Key) (*nbt.Compound, error) {
+	space, path, _ := strings.Cut(string(kind), ":")
+	name := "data/" + space + "/worldgen/world_preset/" + path + ".json"
+	file, ok := d.Files(name)
+	if !ok {
+		return nil, fmt.Errorf("there is no file %s", name)
+	}
+	v, err := versionpack.NBT(file)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", name, err)
+	}
+	preset, _ := v.(*nbt.Compound)
+	dimensions, ok := preset.Compound("dimensions")
+	if !ok {
+		return nil, fmt.Errorf("%s has no dimensions", name)
+	}
+	return dimensions, nil
+}
+
+func flatSettings(d *registry.Data, settings string) (*nbt.Compound, error) {
+	v, err := versionpack.NBT([]byte(settings))
+	if err != nil {
+		return nil, err
+	}
+	layers, ok := v.(*nbt.Compound)
+	if !ok {
+		return nil, errors.New("they are no JSON object")
+	}
+	if _, err := chunks.ReadFlat(d, layers); err != nil && !errors.Is(err, chunks.ErrBeyondLayers) {
+		return nil, err
+	}
+	return layers, nil
 }
 
 // land is a dimension with its settings.
@@ -119,7 +161,7 @@ func (l *lands) world(dim key.Key) game.World {
 		w = l.known[overworld]
 		l.known[dim] = w
 	}
-	return game.World{Simulation: w.SimulationDistance, AutoSave: w.AutoSaveInterval, Refusal: w.refusal, Reach: func(kind registry.ID) int32 { return w.reach[kind] }}
+	return game.World{Simulation: w.SimulationDistance, AutoSave: w.AutoSaveInterval, PortalSearch: w.PortalSearchRadius, Refusal: w.refusal, Reach: func(kind registry.ID) int32 { return w.reach[kind] }}
 }
 
 // reachOf turns the tracking distances into chunks for every entity type. Types that clients never see stay invisible.

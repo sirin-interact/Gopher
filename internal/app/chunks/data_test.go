@@ -18,22 +18,24 @@ const (
 	dirt
 	grass
 	torch
+	water
 	blockCount
 )
 
 func testData() *registry.Data {
-	full := registry.StateInfo{Flags: registry.Solid | registry.Occludes, Dampening: 15, Heightmaps: 0b111111, Occlusion: 1}
+	full := registry.StateInfo{Flags: registry.Solid | registry.Occludes, Dampening: 15, Heightmaps: 0b111111, Occlusion: 1, Sturdy: 1<<18 - 1}
 	d := &registry.Data{
 		BiomeSize: world.Volume,
-		Fluids:    []registry.FluidState{{}},
+		Fluids:    []registry.FluidState{{}, {Fluid: 1, Amount: 8, Source: true}},
 		Shapes:    [][]geom.AABB{nil, {{Max: geom.Vec3{X: 1, Y: 1, Z: 1}}}},
 		States: []registry.StateInfo{
 			air: {Flags: registry.Air}, bedrock: full, stone: full, cobblestone: full, dirt: full, grass: full,
 			torch: {Light: 14, Heightmaps: 0b000011},
+			water: {Fluid: 1, Dampening: 1, Heightmaps: 0b110011},
 		},
 		Reg: map[key.Key]*registry.Registry{},
 	}
-	names := []key.Key{"minecraft:air", "minecraft:bedrock", "minecraft:stone", "minecraft:cobblestone", "minecraft:dirt", "minecraft:grass_block", "minecraft:torch"}
+	names := []key.Key{"minecraft:air", "minecraft:bedrock", "minecraft:stone", "minecraft:cobblestone", "minecraft:dirt", "minecraft:grass_block", "minecraft:torch", "minecraft:water"}
 	for i, name := range names {
 		d.States[i].Block = registry.ID(i)
 		d.Blocks = append(d.Blocks, registry.Block{Key: name, Class: "Block", First: registry.State(i), Default: registry.State(i)})

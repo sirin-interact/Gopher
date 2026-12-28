@@ -88,6 +88,19 @@ func (b *Blocks) keep(s registry.State, want command.Block) registry.State {
 	return s
 }
 
+// Finish does what the generator of a chunk has left to do at some places: fluids flow, and other blocks fit to their neighbours.
+func (b *Blocks) Finish(l *tick.Level, places []geom.BlockPos) {
+	lvl := b.of(l)
+	for _, p := range places {
+		if s := lvl.get(p); b.table.Fluid(s).Amount > 0 {
+			lvl.spreadFluid(p, s)
+		}
+		if s := lvl.get(p); !lvl.kind(s).is(liquid) {
+			lvl.set(p, lvl.settle(p, s), rigid|unplaced|sealed)
+		}
+	}
+}
+
 // Break destroys a block for a command, with drops.
 func (b *Blocks) Break(l *tick.Level, at geom.BlockPos) bool { return b.of(l).destroy(at, true) }
 
@@ -102,6 +115,9 @@ func (b *Blocks) Notify(l *tick.Level, at geom.BlockPos, old registry.State) {
 
 // Saved returns the data of the block entity at a place, or nil.
 func (b *Blocks) Saved(l *tick.Level, at geom.BlockPos) *nbt.Compound { return b.EntityData(l, at) }
+
+// Reaches reports whether a player is close enough to a block to click it.
+func (b *Blocks) Reaches(p Player, at geom.BlockPos) bool { return b.inReach(p, at) }
 
 // Table answers questions about states.
 func (b *Blocks) Table() *block.Table { return b.table }

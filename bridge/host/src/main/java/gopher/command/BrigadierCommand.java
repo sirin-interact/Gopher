@@ -6,6 +6,7 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.Suggestion;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.tree.CommandNode;
+import gopher.nms.Internals;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.plugin.configuration.PluginMeta;
 import java.util.List;
@@ -65,7 +66,7 @@ final class BrigadierCommand extends Command implements PluginIdentifiableComman
     boolean execute(CommandSender sender, String line) {
         String input = getName() + line.substring(endOfLabel(line));
         try {
-            dispatcher.execute(input, CommandSource.of(sender));
+            dispatcher.execute(Internals.whileParsing(sender, () -> dispatcher.parse(input, CommandSource.of(sender))));
         } catch (CommandSyntaxException e) {
             sender.sendMessage(TextMessage.toComponent(e.getRawMessage()).colorIfAbsent(NamedTextColor.RED));
             if (e.getInput() != null && e.getCursor() >= 0) {
@@ -110,7 +111,8 @@ final class BrigadierCommand extends Command implements PluginIdentifiableComman
      */
     private List<String> suggestions(CommandSender sender, String line) {
         String input = getName() + line.substring(endOfLabel(line));
-        return dispatcher.getCompletionSuggestions(dispatcher.parse(input, CommandSource.of(sender)))
+        return Internals.whileParsing(sender, () ->
+                dispatcher.getCompletionSuggestions(dispatcher.parse(input, CommandSource.of(sender))))
                 .completeOnTimeout(NO_SUGGESTIONS, LONGEST_WAIT_MILLIS, TimeUnit.MILLISECONDS).join()
                 .getList().stream().map(Suggestion::getText).toList();
     }

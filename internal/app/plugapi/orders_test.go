@@ -91,7 +91,7 @@ func TestToldFields(t *testing.T) {
 			}
 			r.wantErr(field, core.EntitySetMeta(c.id, field, "x"), ErrUnsupported)
 		}
-		for _, field := range []string{"healthScale", "healthScaled", "hurtDirection", "cooldown:minecraft:shield"} {
+		for _, field := range []string{"healthScale", "healthScaled", "hurtDirection"} {
 			r.wantErr(field, core.EntitySetMeta(c.id, field, int32(5)), ErrUnsupported)
 			if v, err := core.EntityMeta(c.id, field); err != nil || v.(*nbt.Compound).Len() != 0 {
 				t.Errorf("%s is %v, %v", field, v, err)

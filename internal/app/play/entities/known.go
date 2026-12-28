@@ -11,7 +11,7 @@ import (
 
 // known holds the numbers that this version gives to the things the package talks about.
 type known struct {
-	player, item, orb registry.ID
+	player, item, orb, arrow registry.ID
 
 	flags, air, pose                  entity.Slot
 	customName, nameShown             entity.Slot
@@ -19,21 +19,48 @@ type known struct {
 	health                            entity.Slot
 	mainHand, skin, absorption, score entity.Slot
 	stack, value                      entity.Slot
+	living, mobFlags, frozen          entity.Slot
+	wool, size                        entity.Slot
+	charged, lit, swelling            entity.Slot
+	climbing                          entity.Slot
+	carried, creepy, staredAt         entity.Slot
+	villager, unhappy                 entity.Slot
+	arrowFlags, inGround, arrows      entity.Slot
+	bubbles, ambience, sleepsAt       entity.Slot
+	rocking, leaning, cracks          entity.Slot
+	paddleLeft, paddleRight           entity.Slot
 
 	standing, gliding, sleeping, swimming, crouching, dying uint8
 
 	maxHealth, maxAbsorption, armor, toughness, steadiness registry.ID
 	safeFall, fallDamage, oxygen, speed                    registry.ID
 	blockReach, entityReach                                registry.ID
+	gravity, stepHeight, jumpStrength                      registry.ID
+	followRange, temptRange                                registry.ID
+	attackDamage, attackPush, attackSpeed                  registry.ID
+	sweeping                                               registry.ID // None in versions without it
 
-	death, poof, drowning registry.EntityEvent
+	// Status effects, None for those the version does not have.
+	absorbing, resistance, fireproof registry.ID
+	gills, conduit, lift, softFall   registry.ID
+	hop, regeneration, poison        registry.ID
+	healthBoost, haste, fatigue      registry.ID
+	blindness                        registry.ID
+
+	death, poof, drowning         registry.EntityEvent
+	hearts, happy, eatGrass, jump registry.EntityEvent
+	eaten, revived                registry.EntityEvent
+
+	dirt registry.State // 0 when there is none
 }
 
 const (
-	attributes = "minecraft:attribute"
-	blocks     = "minecraft:block"
-	sounds     = "minecraft:sound_event"
-	components = "minecraft:data_component_type"
+	attributes  = "minecraft:attribute"
+	blocks      = "minecraft:block"
+	sounds      = "minecraft:sound_event"
+	components  = "minecraft:data_component_type"
+	entityTypes = "minecraft:entity_type"
+	itemTypes   = "minecraft:item"
 )
 
 func (s *Entities) findKnown() (known, error) {
@@ -42,7 +69,7 @@ func (s *Entities) findKnown() (known, error) {
 	for _, w := range []struct {
 		to   *registry.ID
 		name key.Key
-	}{{&k.player, "minecraft:player"}, {&k.item, "minecraft:item"}, {&k.orb, "minecraft:experience_orb"}} {
+	}{{&k.player, "minecraft:player"}, {&k.item, "minecraft:item"}, {&k.orb, "minecraft:experience_orb"}, {&k.arrow, "minecraft:arrow"}} {
 		if *w.to = s.Types.ID(w.name); *w.to == registry.None {
 			problems = append(problems, fmt.Errorf("no entity type %s", w.name))
 		}
@@ -65,6 +92,31 @@ func (s *Entities) findKnown() (known, error) {
 		{&k.score, "Player", "DATA_SCORE_ID"},
 		{&k.stack, "ItemEntity", "DATA_ITEM"},
 		{&k.value, "ExperienceOrb", "DATA_VALUE"},
+		{&k.living, "LivingEntity", "DATA_LIVING_ENTITY_FLAGS"},
+		{&k.mobFlags, "Mob", "DATA_MOB_FLAGS_ID"},
+		{&k.frozen, "Entity", "DATA_TICKS_FROZEN"},
+		{&k.wool, "Sheep", "DATA_WOOL_ID"},
+		{&k.size, "AbstractCubeMob", "ID_SIZE"},
+		{&k.charged, "Creeper", "DATA_IS_POWERED"},
+		{&k.lit, "Creeper", "DATA_IS_IGNITED"},
+		{&k.swelling, "Creeper", "DATA_SWELL_DIR"},
+		{&k.climbing, "Spider", "DATA_FLAGS_ID"},
+		{&k.carried, "Enderman", "DATA_CARRY_STATE"},
+		{&k.creepy, "Enderman", "DATA_CREEPY"},
+		{&k.staredAt, "Enderman", "DATA_STARED_AT"},
+		{&k.villager, "Villager", "DATA_VILLAGER_DATA"},
+		{&k.unhappy, "AbstractVillager", "DATA_UNHAPPY_COUNTER"},
+		{&k.arrowFlags, "AbstractArrow", "ID_FLAGS"},
+		{&k.inGround, "AbstractArrow", "IN_GROUND"},
+		{&k.arrows, "LivingEntity", "DATA_ARROW_COUNT_ID"},
+		{&k.bubbles, "LivingEntity", "DATA_EFFECT_PARTICLES"},
+		{&k.ambience, "LivingEntity", "DATA_EFFECT_AMBIENCE_ID"},
+		{&k.sleepsAt, "LivingEntity", "SLEEPING_POS_ID"},
+		{&k.rocking, "VehicleEntity", "DATA_ID_HURT"},
+		{&k.leaning, "VehicleEntity", "DATA_ID_HURTDIR"},
+		{&k.cracks, "VehicleEntity", "DATA_ID_DAMAGE"},
+		{&k.paddleLeft, "AbstractBoat", "DATA_ID_PADDLE_LEFT"},
+		{&k.paddleRight, "AbstractBoat", "DATA_ID_PADDLE_RIGHT"},
 	} {
 		if *w.to = s.Types.Slot(w.class, w.field); *w.to == entity.NoSlot {
 			problems = append(problems, fmt.Errorf("no entity data %s.%s", w.class, w.field))
@@ -88,6 +140,9 @@ func (s *Entities) findKnown() (known, error) {
 		{&k.safeFall, "minecraft:safe_fall_distance"}, {&k.fallDamage, "minecraft:fall_damage_multiplier"},
 		{&k.oxygen, "minecraft:oxygen_bonus"}, {&k.speed, "minecraft:movement_speed"},
 		{&k.blockReach, "minecraft:block_interaction_range"}, {&k.entityReach, "minecraft:entity_interaction_range"},
+		{&k.gravity, "minecraft:gravity"}, {&k.stepHeight, "minecraft:step_height"}, {&k.jumpStrength, "minecraft:jump_strength"},
+		{&k.followRange, "minecraft:follow_range"}, {&k.temptRange, "minecraft:tempt_range"}, {&k.attackDamage, "minecraft:attack_damage"},
+		{&k.attackPush, "minecraft:attack_knockback"}, {&k.attackSpeed, "minecraft:attack_speed"},
 	} {
 		if *w.to = s.data.ID(attributes, w.name); *w.to == registry.None || int(*w.to) >= len(s.data.Attributes) {
 			problems = append(problems, fmt.Errorf("no attribute %s", w.name))
@@ -96,12 +151,17 @@ func (s *Entities) findKnown() (known, error) {
 	for _, w := range []struct {
 		to   *registry.EntityEvent
 		name string
-	}{{&k.death, "DEATH"}, {&k.poof, "POOF"}, {&k.drowning, "DROWN_PARTICLES"}} {
+	}{
+		{&k.death, "DEATH"}, {&k.poof, "POOF"}, {&k.drowning, "DROWN_PARTICLES"}, {&k.hearts, "IN_LOVE_HEARTS"}, {&k.happy, "VILLAGER_HAPPY"},
+		{&k.eatGrass, "EAT_GRASS"}, {&k.jump, "TELEPORT"}, {&k.eaten, "USE_ITEM_COMPLETE"}, {&k.revived, "PROTECTED_FROM_DEATH"},
+	} {
 		var err error
 		if *w.to, err = s.data.EntityEvent(w.name); err != nil {
 			problems = append(problems, err)
 		}
 	}
+	k.sweeping = s.data.ID(attributes, "minecraft:sweeping_damage_ratio")
+	k.dirt = s.plainState("minecraft:dirt")
 	return k, errors.Join(problems...)
 }
 

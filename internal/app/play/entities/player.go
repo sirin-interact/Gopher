@@ -54,9 +54,18 @@ type Player struct {
 	Score     int32
 	LastDeath *Spot // nil when it never died
 	Home      *Home // nil for the spawn of the world
+	Sleepless bool  // the night ends without its sleep
 
 	went        geom.Vec3 // since the last tick
+	swung       int32     // ticks since its last hit
+	wants       uint8     // what its client wants a vehicle to do
+	put         bool      // moved by the server without a teleport
 	orbPause    int32
+	using       using
+	bed         Bed // while it sleeps
+	sleeps      bool
+	slept       int32
+	pauses      []pause
 	keepsLevels bool  // when it respawns
 	level       int32 // tick of the last sound of a new level
 	shown       status
@@ -172,7 +181,12 @@ func (p *Player) equipment(slot uint8) item.Stack {
 	return item.Stack{}
 }
 
-func (p *Player) wear(s *Entities) { s.dress(p.Entity, &p.Living, p.equipment) }
+func (p *Player) wear(s *Entities) {
+	held := p.Gear[MainHand].Item
+	if s.dress(p.Entity, &p.Living, p.equipment); p.Gear[MainHand].Item != held {
+		p.swung = 0
+	}
+}
 
 // Select changes the held hotbar slot. It ignores slots that do not exist.
 func (s *Entities) Select(p *Player, slot int) {
@@ -205,11 +219,16 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		return
 	}
 	p.went = geom.Vec3{}
+	p.swung++
 	edit(e, func(b *entity.Body) { b.Vel = geom.Vec3{} })
 	if p.Dead() {
 		s.rot(e, &p.Living)
 	} else {
 		p.wear(s)
+		s.tickUsing(p)
+		if p.sleeps {
+			p.slept = min(p.slept+1, DeeplyAfter)
+		}
 		// Every step may ask a listener, who may send the player to another level.
 		if !ghost {
 			s.digest(s.roomOf(e), p)
@@ -269,7 +288,7 @@ func (s *Entities) gather(r *room, p *Player) {
 	s.near = s.near[:0]
 	r.ents.InBox(entity.Grow(p.Body.Box(), gatherSide, gatherUp, gatherSide), func(e *entity.Entity) bool {
 		switch e.Logic.(type) {
-		case *Item, *Orb:
+		case *Item, *Orb, *Projectile:
 			s.near = append(s.near, e)
 		}
 		return true
@@ -280,9 +299,12 @@ func (s *Entities) gather(r *room, p *Player) {
 		if !s.in(r, e) || !s.in(r, p.Entity) {
 			continue
 		}
-		if it, ok := e.Logic.(*Item); ok {
-			s.pick(p, e, it)
-		} else {
+		switch x := e.Logic.(type) {
+		case *Item:
+			s.pick(p, e, x)
+		case *Projectile:
+			s.collect(p, e, x)
+		default:
 			list[orbs] = e
 			orbs++
 		}

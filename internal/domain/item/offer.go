@@ -1,6 +1,10 @@
 package item
 
-import "math"
+import (
+	"math"
+
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+)
 
 // Offer is one trade of a villager. Second may be empty.
 type Offer struct {
@@ -9,7 +13,8 @@ type Offer struct {
 	XP                    int32
 	Discount              int32 // added to the price of the first item, negative makes it cheaper
 	Demand                int32
-	PriceFactor           float32 // how strongly demand raises the price
+	PriceFactor           float32       // how strongly demand raises the price
+	Extra                 *nbt.Compound // the saved form it was read from, nil for a new one
 }
 
 func (o *Offer) SoldOut() bool { return o.Uses >= o.MaxUses }

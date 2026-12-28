@@ -1,0 +1,267 @@
+package path_test
+
+import (
+	"math/rand/v2"
+	"slices"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/domain/entity/entitytest"
+	"github.com/sirin-interact/gopher/internal/domain/entity/path"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+)
+
+type scene struct {
+	*entitytest.Blocks
+	finder *path.Finder
+}
+
+func newScene() scene {
+	d := entitytest.New()
+	b := entitytest.NewBlocks(d, 4)
+	b.Fill(-20, 63, -20, 20, 63, 20, "stone")
+	return scene{b, path.NewTerrain(d).Finder(b, -64)}
+}
+
+func at(x, y, z int32) geom.BlockPos { return geom.BlockPos{X: x, Y: y, Z: z} }
+
+func TestWays(t *testing.T) {
+	thin, wide := path.Walks(0.6, 1.95), path.Walks(1.4, 0.9)
+	opener := thin
+	costs := path.Plain
+	costs[path.WoodenDoor] = 0
+	opener.Costs = &costs
+	for _, c := range []struct {
+		name  string
+		build func(scene)
+		who   path.Walker
+		to    geom.BlockPos
+		found bool
+		steps int // 0 for any number
+	}{
+		{"straight on", func(scene) {}, thin, at(5, 64, 0), true, 5},
+		{"diagonal", func(scene) {}, thin, at(5, 64, 5), true, 5},
+		{"around a wall", func(s scene) { s.Fill(2, 64, -3, 2, 66, 3, "stone") }, thin, at(4, 64, 0), true, 0},
+		{"no way out", func(s scene) { s.Fill(2, 64, -20, 2, 66, 20, "stone") }, thin, at(4, 64, 0), false, 0},
+		{"up one block", func(s scene) { s.Fill(2, 64, -20, 9, 64, 20, "stone") }, thin, at(4, 65, 0), true, 4},
+		{"up two blocks", func(s scene) { s.Fill(2, 64, -20, 9, 65, 20, "stone") }, thin, at(4, 66, 0), false, 0},
+		{"over a slab", func(s scene) { s.Fill(2, 64, -20, 2, 64, 20, "oak_slab") }, thin, at(4, 64, 0), true, 4},
+		{"over a fence", func(s scene) { s.Fill(2, 64, -20, 2, 64, 20, "oak_fence") }, thin, at(4, 64, 0), false, 0},
+		{"below a low ceiling", func(s scene) { s.Fill(2, 65, -20, 2, 66, 20, "stone") }, thin, at(4, 64, 0), false, 0},
+		{"a flat one below a low ceiling", func(s scene) { s.Fill(2, 65, -20, 2, 66, 20, "stone") }, path.Walks(0.6, 0.9), at(4, 64, 0), true, 4},
+		{"through a gap", func(s scene) { s.Fill(2, 64, -20, 2, 66, 20, "stone"); s.Fill(2, 64, 0, 2, 66, 0, "air") }, thin, at(4, 64, 0), true, 4},
+		{"too wide for a gap", func(s scene) { s.Fill(2, 64, -20, 2, 66, 20, "stone"); s.Fill(2, 64, 0, 2, 66, 0, "air") }, wide, at(4, 64, 0), false, 0},
+		{"a wide one through a wide gap", func(s scene) { s.Fill(2, 64, -20, 2, 66, 20, "stone"); s.Fill(2, 64, 0, 2, 66, 1, "air") }, wide, at(4, 64, 0), true, 4},
+		{"across a hole", func(s scene) { s.Fill(2, 60, -20, 2, 63, 20, "air") }, thin, at(4, 64, 0), false, 0},
+		{"down and up again", func(s scene) { s.Fill(2, 62, -20, 3, 62, 20, "stone"); s.Fill(2, 63, -20, 3, 63, 20, "air") }, thin, at(5, 64, 0), true, 5},
+		{"through lava", func(s scene) { s.Fill(2, 63, -20, 3, 63, 20, "lava"); s.Fill(2, 62, -20, 3, 62, 20, "stone") }, thin, at(5, 64, 0), false, 0},
+		{"around cacti", func(s scene) { s.Fill(2, 64, -4, 2, 64, 4, "cactus") }, thin, at(4, 64, 0), true, 0},
+		{"through a closed door", func(s scene) {
+			s.Fill(2, 64, -20, 2, 66, 20, "stone")
+			s.Fill(2, 64, 0, 2, 65, 0, "oak_door[open=false]")
+		}, thin, at(4, 64, 0), false, 0},
+		{"opens doors", func(s scene) {
+			s.Fill(2, 64, -20, 2, 66, 20, "stone")
+			s.Fill(2, 64, 0, 2, 65, 0, "oak_door[open=false]")
+		}, opener, at(4, 64, 0), true, 4},
+		{"through an open door", func(s scene) {
+			s.Fill(2, 64, -20, 2, 66, 20, "stone")
+			s.Fill(2, 64, 0, 2, 65, 0, "oak_door[open=true]")
+		}, thin, at(4, 64, 0), true, 4},
+		{"across water", func(s scene) { s.Fill(2, 63, -20, 3, 63, 20, "water"); s.Fill(2, 62, -20, 3, 62, 20, "stone") }, thin, at(5, 64, 0), true, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newScene()
+			c.build(s)
+			way, found := s.finder.Find(nil, &c.who, at(0, 64, 0), c.to, 0, 60, 4000)
+			if found != c.found || c.steps > 0 && len(way) != c.steps {
+				t.Fatalf("found %v in %d steps %v, want %v in %d", found, len(way), way, c.found, c.steps)
+			}
+			s.check(t, &c.who, at(0, 64, 0), way)
+		})
+	}
+}
+
+// check looks whether a way has no step that somebody cannot take.
+func (s scene) check(t *testing.T, who *path.Walker, from geom.BlockPos, way []geom.BlockPos) {
+	t.Helper()
+	for _, p := range way {
+		dx, dy, dz := p.X-from.X, p.Y-from.Y, p.Z-from.Z
+		if dx*dx > 1 || dz*dz > 1 || dy > 1 || dy < -who.Drop || p == from {
+			t.Fatalf("a step from %v to %v in %v", from, p, way)
+		}
+		if state, _ := s.Get(p); who.Costs == &path.Plain && len(s.Data.Shapes[s.Data.States[state].Collision]) > 0 && s.Data.BlockOf(state).Class != "DoorBlock" {
+			t.Fatalf("walks into the block at %v in %v", p, way)
+		}
+		from = p
+	}
+}
+
+func TestDetours(t *testing.T) {
+	s := newScene()
+	s.Fill(2, 63, -3, 2, 63, 20, "water")
+	s.Fill(2, 62, -3, 2, 62, 20, "stone")
+	who := path.Walks(0.6, 1.95)
+	way, found := s.finder.Find(nil, &who, at(0, 64, 0), at(4, 64, 0), 0, 60, 4000)
+	if !found || slices.ContainsFunc(way, func(p geom.BlockPos) bool { return p.Y == 63 }) {
+		t.Errorf("does not walk around the water: %v", way)
+	}
+	s.Fill(-20, 63, -20, 20, 63, 20, "stone")
+	s.Fill(1, 64, -1, 3, 64, 1, "fire")
+	if way, found = s.finder.Find(nil, &who, at(0, 64, 0), at(5, 64, 0), 0, 60, 4000); !found {
+		t.Error("no way around a fire")
+	}
+	for _, p := range way {
+		if state, _ := s.Get(p); s.Data.BlockOf(state).Class == "FireBlock" {
+			t.Errorf("walks through the fire: %v", way)
+		}
+	}
+}
+
+func TestEndsClose(t *testing.T) {
+	s := newScene()
+	s.Fill(6, 64, -20, 6, 66, 20, "stone")
+	who := path.Walks(0.6, 1.95)
+	way, found := s.finder.Find(nil, &who, at(0, 64, 0), at(9, 64, 0), 1, 60, 4000)
+	if found || len(way) == 0 || way[len(way)-1] != at(5, 64, 0) {
+		t.Errorf("the way to a place behind a wall is %v, %v", way, found)
+	}
+	if way, found = s.finder.Find(way[:0], &who, at(0, 64, 0), at(5, 64, 0), 2, 60, 4000); !found || len(way) != 3 {
+		t.Errorf("a way that may end 2 blocks before is %v, %v", way, found)
+	}
+	if way, _ = s.finder.Find(way[:0], &who, at(0, 64, 0), at(-9, 64, 0), 0, 4, 4000); len(way) != 4 {
+		t.Errorf("a way of at most 4 blocks is %v", way)
+	}
+	if way, found = s.finder.Find(way[:0], &who, at(1000, 64, 0), at(1005, 64, 0), 0, 60, 4000); found || len(way) != 0 {
+		t.Errorf("a way in unloaded chunks: %v", way)
+	}
+}
+
+// TestFindsWhatThereIs compares the finder with plain floods over random ground: one that never cuts corners must not find
+// more, and one that always does not less.
+func TestFindsWhatThereIs(t *testing.T) {
+	r := rand.New(rand.NewPCG(5, 6))
+	who := path.Walks(0.6, 1.95)
+	reached := 0
+	for range 150 {
+		s := newScene()
+		for range 520 {
+			x, z := r.Int32N(24)-12, r.Int32N(24)-12
+			s.Fill(x, 64, z, x, 64+r.Int32N(3), z, []string{"stone", "stone", "oak_slab", "oak_fence"}[r.IntN(4)])
+		}
+		s.Fill(-13, 64, -13, 13, 69, -13, "stone")
+		s.Fill(-13, 64, 13, 13, 69, 13, "stone")
+		s.Fill(-13, 64, -13, -13, 69, 13, "stone")
+		s.Fill(13, 64, -13, 13, 69, 13, "stone")
+		s.Fill(0, 64, 0, 0, 69, 0, "air")
+		goal := at(9, 64, 9)
+		s.Fill(9, 64, 9, 9, 69, 9, "air")
+		way, found := s.finder.Find(nil, &who, at(0, 64, 0), goal, 0, 1000, 1<<20)
+		s.check(t, &who, at(0, 64, 0), way)
+		if least, most := s.flood(at(0, 64, 0), goal, ways[:4]), s.flood(at(0, 64, 0), goal, ways[:]); least && !found || found && !most {
+			t.Fatalf("found %v, the floods say %v and %v", found, least, most)
+		}
+		if found {
+			reached++
+		}
+	}
+	if reached < 20 || reached > 145 {
+		t.Errorf("%d of 150 goals were reached, that is no good test", reached)
+	}
+}
+
+var ways = [8][2]int32{{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}}
+
+// flood walks everywhere with the given steps.
+func (s scene) flood(from, to geom.BlockPos, steps [][2]int32) bool {
+	top := func(p geom.BlockPos) float64 {
+		state, _ := s.Get(p)
+		h := 0.0
+		for _, b := range s.Data.Shapes[s.Data.States[state].Collision] {
+			h = max(h, b.Max.Y)
+		}
+		return h
+	}
+	free := func(p geom.BlockPos) bool { return top(p) == 0 && top(at(p.X, p.Y+1, p.Z)) == 0 }
+	stands := func(p geom.BlockPos) bool { return free(p) && top(at(p.X, p.Y-1, p.Z)) > 0 }
+	seen := map[geom.BlockPos]bool{from: true}
+	for list := []geom.BlockPos{from}; len(list) > 0; list = list[1:] {
+		p := list[0]
+		if p == to {
+			return true
+		}
+		floor := float64(p.Y-1) + top(at(p.X, p.Y-1, p.Z))
+		for _, w := range steps {
+			if w[0] != 0 && w[1] != 0 && !(free(at(p.X+w[0], p.Y, p.Z)) && free(at(p.X, p.Y, p.Z+w[1]))) {
+				continue
+			}
+			for dy := int32(1); dy >= -3; dy-- {
+				q := at(p.X+w[0], p.Y+dy, p.Z+w[1])
+				if dy == 1 && !free(at(p.X, p.Y+1, p.Z)) {
+					continue
+				}
+				if fence, _ := s.Get(at(q.X, q.Y-1, q.Z)); dy == 1 && s.Data.BlockOf(fence).Class == "FenceBlock" {
+					break
+				}
+				if stands(q) {
+					if h := float64(q.Y-1) + top(at(q.X, q.Y-1, q.Z)); h-floor <= 1.125 && !seen[q] {
+						seen[q] = true
+						list = append(list, q)
+					}
+					break
+				}
+				if dy <= 0 && !free(q) {
+					break
+				}
+			}
+		}
+	}
+	return false
+}
+
+func TestKinds(t *testing.T) {
+	d := entitytest.New()
+	terrain := path.NewTerrain(d)
+	for name, want := range map[string]path.Kind{
+		"air": path.Open, "stone": path.Blocked, "oak_fence": path.Fence, "water": path.Water, "water[level=3]": path.Water, "lava": path.Lava, "fire": path.Fire,
+		"cactus": path.Thorns, "oak_door[open=true]": path.OpenDoor, "oak_door[open=false]": path.WoodenDoor, "rail": path.Rail, "powder_snow": path.Snow,
+		"honey_block": path.Sticky, "oak_leaves": path.Leaves, "short_grass": path.Open, "ladder": path.Open, "magma_block": path.Fire,
+	} {
+		s, err := d.ParseState(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := terrain.Kind(s); got != want {
+			t.Errorf("%s is %d, want %d", name, got, want)
+		}
+	}
+	if top := terrain.Top(d.Blocks[d.ID("minecraft:block", "minecraft:oak_fence")].Default); top != 1.5 {
+		t.Errorf("the top of a fence is at %v", top)
+	}
+}
+
+func TestFindingDoesNotAllocate(t *testing.T) {
+	s := newScene()
+	s.Fill(2, 64, -6, 2, 66, 6, "stone")
+	who := path.Walks(0.6, 1.95)
+	var way []geom.BlockPos
+	for range 3 {
+		way, _ = s.finder.Find(way[:0], &who, at(0, 64, 0), at(5, 64, 0), 0, 60, 4000)
+	}
+	if n := testing.AllocsPerRun(50, func() { way, _ = s.finder.Find(way[:0], &who, at(0, 64, 0), at(5, 64, 0), 0, 60, 4000) }); n != 0 {
+		t.Errorf("%v allocations", n)
+	}
+}
+
+func benchFind(b *testing.B, to geom.BlockPos, visits int) {
+	s := newScene()
+	s.Fill(6, 64, -20, 6, 66, 12, "stone")
+	who := path.Walks(0.6, 1.95)
+	var way []geom.BlockPos
+	for b.Loop() {
+		way, _ = s.finder.Find(way[:0], &who, at(0, 64, 0), to, 0, 16, visits)
+	}
+	b.ReportMetric(float64(len(way)), "steps")
+}
+
+func BenchmarkStroll(b *testing.B)      { benchFind(b, at(-7, 64, 5), 256) }
+func BenchmarkUnreachable(b *testing.B) { benchFind(b, at(10, 64, 0), 256) }

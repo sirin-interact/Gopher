@@ -7,6 +7,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // Index is the store of one dimension. Any number of goroutines may read it while nobody changes it.
@@ -18,7 +19,9 @@ type Index struct {
 	list  []*cell
 	spare []*cell
 	gone  []*Entity
+	kinds []int   // entities by type
 	reach float64 // half the width of the widest entity so far
+	order uint64  // number of the last call of Arrange
 }
 
 type place struct {
@@ -31,15 +34,45 @@ type cell struct {
 	pos  geom.ChunkPos
 	at   int // in Index.list
 	ents []*Entity
+
+	// The same entities by tile, as Arrange has left them.
+	order uint64                 // 0 since somebody came or left
+	tiles [tiles*tiles + 1]int32 // where each tile begins
+	laid  []*Entity
 }
+
+// A crowded chunk is cut into tiles, so that looking for neighbors does not take longer with everybody in it.
+const (
+	crowd    = 24 // entities in a chunk from which on that pays off
+	tiles    = 8  // on each side
+	tileSize = 16.0 / tiles
+)
 
 var _ Store = (*Index)(nil)
 
 func NewIndex(dim key.Key) *Index {
-	return &Index{dim: dim, ids: map[ID]place{}, uuids: map[UUID]*Entity{}, cells: map[geom.ChunkPos]*cell{}}
+	return &Index{dim: dim, ids: map[ID]place{}, uuids: map[UUID]*Entity{}, cells: map[geom.ChunkPos]*cell{}, order: 1}
 }
 
 func (x *Index) Len() int { return len(x.ids) }
+
+// Count returns how many entities of a type there are.
+func (x *Index) Count(kind registry.ID) int {
+	if kind < 0 || int(kind) >= len(x.kinds) {
+		return 0
+	}
+	return x.kinds[kind]
+}
+
+func (x *Index) count(e *Entity, by int) {
+	if e.Type < 0 {
+		return
+	}
+	for len(x.kinds) <= int(e.Type) {
+		x.kinds = append(x.kinds, 0)
+	}
+	x.kinds[e.Type] += by
+}
 
 func (x *Index) ByID(id ID) *Entity { return x.ids[id].ent }
 
@@ -100,6 +133,87 @@ func (x *Index) InBox(box geom.AABB, visit func(*Entity) bool) {
 	}
 }
 
+// Arrange prepares Around for all entities where they are now.
+func (x *Index) Arrange() {
+	x.order++
+	for _, c := range x.list {
+		if len(c.ents) >= crowd {
+			c.arrange(x.order)
+		} else if len(c.laid) > 0 {
+			c.forget()
+		}
+	}
+}
+
+// Around is InBox, but faster in a crowd as long as nothing has moved since the last call of Arrange. It visits the
+// entities in another order, and misses those that moved without a call of Moved.
+func (x *Index) Around(box geom.AABB, visit func(*Entity) bool) {
+	from := ChunkAt(geom.Vec3{X: box.Min.X - x.reach, Z: box.Min.Z - x.reach})
+	to := ChunkAt(geom.Vec3{X: box.Max.X + x.reach, Z: box.Max.Z + x.reach})
+	if int64(to.X)-int64(from.X) > tiles || int64(to.Z)-int64(from.Z) > tiles {
+		x.InBox(box, visit)
+		return
+	}
+	for dz := range to.Z - from.Z + 1 {
+		for dx := range to.X - from.X + 1 {
+			c := x.cells[geom.ChunkPos{X: from.X + dx, Z: from.Z + dz}]
+			switch {
+			case c == nil:
+			case c.order != x.order:
+				if !c.visit(box, visit) {
+					return
+				}
+			case !c.visitTiles(box, x.reach, visit):
+				return
+			}
+		}
+	}
+}
+
+func (c *cell) tile(v float64, chunk int32) int32 {
+	return int32(min(max((v-float64(chunk)*16)/tileSize, 0), tiles-1))
+}
+
+func (c *cell) tileOf(e *Entity) int32 {
+	return c.tile(e.Body.Pos.Z, c.pos.Z)*tiles + c.tile(e.Body.Pos.X, c.pos.X)
+}
+
+func (c *cell) arrange(order uint64) {
+	c.order, c.tiles = order, [tiles*tiles + 1]int32{}
+	for _, e := range c.ents {
+		c.tiles[c.tileOf(e)]++
+	}
+	at := int32(0)
+	for i, n := range c.tiles {
+		c.tiles[i] = at
+		at += n
+	}
+	c.laid = slices.Grow(c.laid[:0], len(c.ents))[:len(c.ents)]
+	next := c.tiles
+	for _, e := range c.ents {
+		i := c.tileOf(e)
+		c.laid[next[i]] = e
+		next[i]++
+	}
+}
+
+func (c *cell) forget() {
+	clear(c.laid)
+	c.laid = c.laid[:0]
+}
+
+func (c *cell) visitTiles(box geom.AABB, reach float64, visit func(*Entity) bool) bool {
+	left, right := c.tile(box.Min.X-reach, c.pos.X), c.tile(box.Max.X+reach, c.pos.X)
+	for z := c.tile(box.Min.Z-reach, c.pos.Z); z <= c.tile(box.Max.Z+reach, c.pos.Z); z++ {
+		for _, e := range c.laid[c.tiles[z*tiles+left]:c.tiles[z*tiles+right+1]] {
+			if Overlap(e.Body.Box(), box) && !visit(e) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func (c *cell) visit(box geom.AABB, visit func(*Entity) bool) bool {
 	for _, e := range c.ents {
 		if Overlap(e.Body.Box(), box) && !visit(e) {
@@ -117,6 +231,7 @@ func (x *Index) Add(e *Entity) {
 	if x.uuids[e.UUID] == nil {
 		x.uuids[e.UUID] = e
 	}
+	x.count(e, 1)
 	x.put(e)
 }
 
@@ -127,6 +242,7 @@ func (x *Index) Remove(id ID, why Removal) {
 		return
 	}
 	x.take(p)
+	x.count(p.ent, -1)
 	delete(x.ids, id)
 	if x.uuids[p.ent.UUID] == p.ent {
 		delete(x.uuids, p.ent.UUID)
@@ -141,6 +257,7 @@ func (x *Index) Moved(e *Entity) {
 		return
 	}
 	if p.cell.pos == ChunkAt(e.Body.Pos) {
+		p.cell.order = 0
 		x.widen(e)
 		return
 	}
@@ -169,7 +286,7 @@ func (x *Index) put(e *Entity) {
 		c = x.newCell(pos)
 	}
 	i, _ := slices.BinarySearchFunc(c.ents, e.ID, byID)
-	c.ents = slices.Insert(c.ents, i, e)
+	c.ents, c.order = slices.Insert(c.ents, i, e), 0
 	x.ids[e.ID] = place{e, c}
 }
 
@@ -191,10 +308,11 @@ const mostSpareCells = 256
 func (x *Index) take(p place) {
 	c := p.cell
 	i, _ := slices.BinarySearchFunc(c.ents, p.ent.ID, byID)
-	c.ents = slices.Delete(c.ents, i, i+1)
+	c.ents, c.order = slices.Delete(c.ents, i, i+1), 0
 	if len(c.ents) > 0 {
 		return
 	}
+	c.forget()
 	last := x.list[len(x.list)-1]
 	x.list[c.at], last.at = last, c.at
 	x.list[len(x.list)-1] = nil

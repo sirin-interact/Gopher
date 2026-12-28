@@ -19,6 +19,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/helper"
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost"
 	"github.com/sirin-interact/gopher/internal/adapter/provision"
+	"github.com/sirin-interact/gopher/internal/adapter/rawpipe"
 	"github.com/sirin-interact/gopher/internal/app/game"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -26,6 +27,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/clock"
 	"github.com/sirin-interact/gopher/internal/platform/log"
+	"github.com/sirin-interact/gopher/internal/platform/mem"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
 	"github.com/sirin-interact/gopher/internal/platform/spin"
 	"github.com/sirin-interact/gopher/internal/platform/work"
@@ -50,12 +52,14 @@ type site struct {
 	background *work.JobPool
 	helpers    int // workers of background
 	arena      *offheap.Arena[world.Class, world.Ref]
+	shares     *mem.Shares
+	files      *provision.Provisioner
 	pack       provision.Pack
 	data       *registry.Data
-	files      *provision.Provisioner
-	helper     *helper.Helper   // runs Minecraft's own code for worlds of older versions
+	helper     *helper.Helper   // nil until the data is there
 	host       *pluginhost.Host // nil without plugins
 	flags      []string         // for its JVM
+	packets    *rawpipe.Hub     // nil without plugins
 	game       *game.Game       // belongs to the tick goroutine
 	running    atomic.Bool      // ticks have begun
 }
@@ -64,11 +68,12 @@ type site struct {
 func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *terminal) (code int, err error) {
 	s := &site{line: line, settings: settings, agreed: agreed, terminal: t, log: t.logger}
 	warnAbout(settings, s.log)
-	plan, err := divideMemory(line, plugins, s.log)
+	plan, shares, err := divideMemory(line, plugins, s.log)
 	if err != nil {
 		return 0, err
 	}
-	if s.arena, err = offheap.New[world.Class, world.Ref](plan.ArenaLimit(), plan.ArenaResized); err != nil {
+	s.shares = shares
+	if s.arena, err = offheap.New[world.Class, world.Ref](plan.ArenaLimit(), shares.ArenaResized); err != nil {
 		return 0, err
 	}
 	phase, helpers := work.Split(runtime.GOMAXPROCS(0))
@@ -85,6 +90,11 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 	if s.files, err = provisioner(line, agreed, s.log); err != nil {
 		return 0, err
 	}
+	defer func() {
+		if s.helper != nil {
+			_ = s.helper.Close() // when no level did
+		}
+	}()
 	packed := make(chan struct{})
 	o := server.Options{
 		Clock:   tick.Clock{Now: clock.Now, Pause: func() { spin.Pause(shortSpin) }},
@@ -111,7 +121,10 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 	}
 	if plugins {
 		s.flags = plan.Flags
-		s.host = s.newHost()
+		if s.packets, err = rawpipe.New(max(settings.CompressionLevel, fastest)); err != nil {
+			return 0, err
+		}
+		s.host = s.newHost(s.packets)
 		o.Host = s.host
 		o.Prepare = append(o.Prepare, func(ctx context.Context) error { return s.prepareHost(ctx, packed) })
 	}
@@ -121,11 +134,7 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 	go s.obey(quit)
 	s.server.Engine().Post(func() { s.running.Store(true) })
 	go readCommands(t.screen.Lines(), s.execute)
-	code = s.server.Run(context.Background())
-	if s.helper != nil {
-		_ = s.helper.Close() // the world is saved, and the helper has nothing that cannot be made again
-	}
-	return code, nil
+	return s.server.Run(context.Background()), nil
 }
 
 // causeOf: Windows reports a closed console as SIGTERM and ends the process a few seconds later.

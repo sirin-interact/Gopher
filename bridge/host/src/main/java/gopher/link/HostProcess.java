@@ -17,6 +17,8 @@ import gopher.gen.PlayerInfo;
 import gopher.gen.Port;
 import gopher.gen.Why;
 import gopher.gen.WorldInfo;
+import gopher.nms.Internals;
+import gopher.plugin.PluginJars;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Path;
@@ -31,8 +33,6 @@ public final class HostProcess implements Calls {
     private static final String REGION = "GOPHER_REGION";
     private static final String DOOR = "GOPHER_DOOR";
     private static final String TOKEN = "GOPHER_TOKEN";
-    private static final String PLUGIN_FOLDER = "gopher.plugins";
-    private static final String USUAL_PLUGIN_FOLDER = "plugins";
     private static final long SERVER_STACK = 16L << 20;
 
     private static volatile boolean disabled;
@@ -78,6 +78,9 @@ public final class HostProcess implements Calls {
             Region region = Region.map(Path.of(environment(REGION)));
             String door = environment(DOOR);
             byte[] token = HexFormat.of().parseHex(environment(TOKEN));
+            region.doors(channel -> Doorbell.connect(door, token, channel));
+            Path folder = Path.of("").toAbsolutePath();
+            Internals.startIfNeeded(loader, folder, PluginJars.all(folder), region);
             host = new HostProcess(new HostRuntime(loader), region,
                     Doorbell.connect(door, token, Layout.MAIN_CHANNEL),
                     Doorbell.connect(door, token, Layout.ASYNC_CHANNEL));
@@ -144,7 +147,7 @@ public final class HostProcess implements Calls {
     public void boot(byte[] data, String dir, String version) {
         Path folder = Path.of(dir).toAbsolutePath().normalize();
         live.connect(new Core(this::port), region);
-        runtime.boot(data, folder, folder.resolve(System.getProperty(PLUGIN_FOLDER, USUAL_PLUGIN_FOLDER)), version);
+        runtime.boot(data, folder, PluginJars.folder(folder), version);
         runtime.plugins().activity().sendTo((plugin, since, depth) ->
                 region.busyWith(plugin, main.current(), since, depth));
         runtime.plugins().subscriptions().sendTo(region::wanted);

@@ -23,6 +23,7 @@ type chunk struct {
 	active   bool
 	near     uint8 // finished chunks in the 3x3 around it, valid while it is loaded
 	mobs     bool  // its file holds entities
+	raw      bool  // its generator has left something to do
 	reported bool  // a failure is in the log
 	loads    int32 // holders
 	creators int32 // holders that want it generated if need be
