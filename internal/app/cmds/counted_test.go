@@ -93,6 +93,25 @@ func TestCounted(t *testing.T) {
 	}
 }
 
+// A list is made also where nobody reads it, as in a function.
+func TestCountedLists(t *testing.T) {
+	const count = 100
+	s, _ := withFunctions(nil)
+	for i := range count {
+		n := strconv.Itoa(i)
+		for _, line := range []string{"scoreboard objectives add o" + n + " dummy", "scoreboard players set x o" + n + " 1", "team add t" + n, "team join t0 m" + n} {
+			if _, ok := s.run(line); !ok {
+				t.Fatal(line, s.console)
+			}
+		}
+	}
+	for _, line := range []string{"scoreboard objectives list", "scoreboard players list x", "team list", "team list t0"} {
+		if n, err := repeated(t, s.c, 1, line); n != 1 || usualEffort-s.c.effort < listEffort*count {
+			t.Errorf("%s is %d work, %v", line, usualEffort-s.c.effort, err)
+		}
+	}
+}
+
 // The log reads what is said when nobody is there.
 func TestCountedAlone(t *testing.T) {
 	for _, word := range []string{"say", "me"} {

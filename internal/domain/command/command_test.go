@@ -2,11 +2,13 @@ package command
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -232,6 +234,36 @@ func TestLongBlockTag(t *testing.T) {
 			})
 		}
 		equal(t, "memory to read a tag"+end, memory("#mod:all"), memory("#mod:one"))
+	}
+}
+
+// Nobody checks the properties behind a tag, so a line of a function can have very many.
+func TestManyProperties(t *testing.T) {
+	const count = 100_000
+	var line strings.Builder
+	line.WriteString("#mod:lights[")
+	for i := range count {
+		fmt.Fprintf(&line, "p%d=0,", i)
+	}
+	start := time.Now()
+	v, failure := BlockTests(testData()).parse(&Reader{line: line.String() + "p=0]"}, level(0))
+	if took := time.Since(start); failure != nil || len(v.(*BlockTest).Props) != count+1 || took > 2*time.Second {
+		t.Errorf("read in %v: %v", took, failure)
+	}
+	if _, failure = BlockTests(testData()).parse(&Reader{line: line.String() + "p7=0]"}, level(0)); failure == nil || failure.Key != "argument.block.property.duplicate" {
+		t.Errorf("the same property again: %v", failure)
+	}
+}
+
+// A list may name the same tag again and again.
+func TestRepeatedEnchantments(t *testing.T) {
+	d := testData()
+	d.Reg[enchantmentRegistry] = &registry.Registry{Keys: []key.Key{"minecraft:a", "minecraft:b"}, ByKey: map[key.Key]registry.ID{"minecraft:a": 0, "minecraft:b": 1}}
+	d.Tags[enchantmentRegistry] = map[key.Key][]registry.ID{"mod:all": {0, 1}}
+	list := tag(t, `{enchantments:["b",`+strings.Repeat(`"#mod:all",`, 1000)+`"b"]}`).(*nbt.Compound)
+	names, ok := (&testReader{stacks: stacks{data: d}}).enchantmentNames(list)
+	if !ok || !slices.Equal(names, []key.Key{"minecraft:b", "minecraft:a", "minecraft:b"}) {
+		t.Errorf("%d names, %v", len(names), ok)
 	}
 }
 

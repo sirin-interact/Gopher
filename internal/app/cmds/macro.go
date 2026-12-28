@@ -19,6 +19,7 @@ const (
 	macroCost       = 16      // work to read one line again
 	argsPerWork     = 16      // places for arguments in it
 	readPerWork     = 16      // bytes of it, and of files it names, such as predicates
+	linesPerWork    = 16      // of the whole function, which are copied
 	macroMemory     = 64      // bytes a line takes besides its text
 	bytesPerWork    = 64
 )
@@ -110,6 +111,9 @@ func (c *Commands) prepare(f *function, args *nbt.Compound) ([]funcLine, error) 
 		m := f.made[i]
 		f.made = append(slices.Delete(f.made, i, i+1), m)
 		return m.lines, nil
+	}
+	if !c.work(len(f.lines) / linesPerWork) {
+		return nil, errVoid
 	}
 	lines, total := slices.Clone(f.lines), 0
 	for i := range lines {

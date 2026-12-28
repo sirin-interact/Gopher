@@ -125,6 +125,7 @@ type blockReader struct {
 	name     key.Key
 	kinds    []registry.ID
 	settings []Setting
+	names    map[string]bool // of the settings, a tag takes any number of them
 	content  *nbt.Compound
 }
 
@@ -214,16 +215,12 @@ func (p *blockReader) open() []string {
 	for _, id := range p.kinds {
 		for i := range p.data.Blocks[id].Props {
 			name := p.data.Blocks[id].Props[i].Name
-			if !slices.Contains(names, name) && !p.isSet(name) {
+			if !slices.Contains(names, name) && !p.names[name] {
 				names = append(names, name)
 			}
 		}
 	}
 	return names
-}
-
-func (p *blockReader) isSet(name string) bool {
-	return slices.ContainsFunc(p.settings, func(s Setting) bool { return s.Name == name })
 }
 
 // hintAfterName looks through the blocks only when somebody completes the line, like all hints, because tags are long.
@@ -288,7 +285,7 @@ func (p *blockReader) readSetting() (bool, *Error) {
 	switch {
 	case !p.tag && values == nil:
 		return false, p.failAt(start, "argument.block.property.unknown", p.name, name)
-	case p.isSet(name):
+	case p.names[name]:
 		return false, p.failAt(start, "argument.block.property.duplicate", name, p.name)
 	}
 	p.spaces()
@@ -315,7 +312,10 @@ func (p *blockReader) readSetting() (bool, *Error) {
 	case !p.tag && !slices.Contains(values, value):
 		return false, p.failAt(at, "argument.block.property.invalid", p.name, value, name)
 	}
-	p.settings = append(p.settings, Setting{name, value})
+	if p.names == nil {
+		p.names = map[string]bool{}
+	}
+	p.settings, p.names[name] = append(p.settings, Setting{name, value}), true
 	p.hintAfterValue(at, name, value)
 	p.spaces()
 	return !p.next(','), nil

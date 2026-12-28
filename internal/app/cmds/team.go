@@ -164,7 +164,7 @@ func (c *Commands) listTeams(src *Source, _ *command.Context) (int, error) {
 		c.answer(src, "commands.team.list.teams.empty")
 		return 0, nil
 	}
-	c.answer(src, "commands.team.list.teams.success", len(list), listed(list, teamLabel))
+	c.answer(src, "commands.team.list.teams.success", len(list), listed(c, list, teamLabel))
 	return len(list), nil
 }
 
@@ -178,7 +178,7 @@ func (c *Commands) listMembers(src *Source, line *command.Context) (int, error) 
 		c.answer(src, "commands.team.list.members.empty", teamLabel(t))
 		return 0, nil
 	}
-	c.answer(src, "commands.team.list.members.success", teamLabel(t), len(names), listed(names, text.Plain))
+	c.answer(src, "commands.team.list.members.success", teamLabel(t), len(names), listed(c, names, text.Plain))
 	return len(names), nil
 }
 

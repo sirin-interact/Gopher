@@ -140,7 +140,10 @@ func objectiveLabel(o *scoreboard.Objective) text.Text {
 	return text.Text{Value: bracketed(o.Title, o.Name)}
 }
 
-func listed[T any](list []T, show func(T) text.Text) text.Text {
+const listEffort = 2 // for each entry of a list, which is made also when nobody reads it
+
+func listed[T any](c *Commands, list []T, show func(T) text.Text) text.Text {
+	c.work(listEffort * len(list))
 	names := make([]text.Text, len(list))
 	for i, v := range list {
 		names[i] = show(v)
@@ -227,7 +230,7 @@ func (c *Commands) listObjectives(src *Source, _ *command.Context) (int, error) 
 		c.answer(src, "commands.scoreboard.objectives.list.empty")
 		return 0, nil
 	}
-	c.answer(src, "commands.scoreboard.objectives.list.success", len(list), listed(list, objectiveLabel))
+	c.answer(src, "commands.scoreboard.objectives.list.success", len(list), listed(c, list, objectiveLabel))
 	return len(list), nil
 }
 
@@ -353,7 +356,7 @@ func (c *Commands) listOwners(src *Source, _ *command.Context) (int, error) {
 		c.answer(src, "commands.scoreboard.players.list.empty")
 		return 0, nil
 	}
-	c.answer(src, "commands.scoreboard.players.list.success", len(names), listed(names, text.Plain))
+	c.answer(src, "commands.scoreboard.players.list.success", len(names), listed(c, names, text.Plain))
 	return len(names), nil
 }
 
@@ -372,6 +375,7 @@ func (c *Commands) listScores(src *Source, line *command.Context) (int, error) {
 		c.answer(src, "commands.scoreboard.players.list.entity.empty", who[0].shown)
 		return 0, nil
 	}
+	c.work(listEffort * len(having))
 	c.answer(src, "commands.scoreboard.players.list.entity.success", who[0].shown, len(having))
 	for _, o := range having {
 		c.answer(src, "commands.scoreboard.players.list.entity.entry", objectiveLabel(o), o.Score(who[0].name).Value)

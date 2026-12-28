@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/command"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -169,7 +170,7 @@ func TestOrigin(t *testing.T) {
 	equal(t, "the console", c.eye(nil), 0)
 }
 
-// Eyes are lower in some poses, and those of the young are, too. Slimes have them higher the larger they are.
+// Eyes are lower in some poses, and those of the young are, too. Slimes have them higher the larger they are, and stands without a size at their feet.
 func TestEyes(t *testing.T) {
 	const crouching = 5
 	g := newGame()
@@ -178,14 +179,14 @@ func TestEyes(t *testing.T) {
 	g.data.Entities[3].Poses = []registry.Pose{{ID: crouching, Eye: 1.25}}
 	c := New(g.env())
 	seen := spyOn(c)
-	alice, cow, calf, giant := g.join("Alice", 0, 10, 0, 4), g.spawn(0, 0, 0, 20, 0), g.spawn(0, 0, 0, 30, 0), g.spawn(1, 0, 0, 40, 0)
+	alice, cow, calf, giant, flat := g.join("Alice", 0, 10, 0, 4), g.spawn(0, 0, 0, 20, 0), g.spawn(0, 0, 0, 30, 0), g.spawn(1, 0, 0, 40, 0), g.spawn(1, 0, 0, 50, 0)
 	alice.body.Body.Pose = crouching
 	cow.Meta, calf.Meta = []any{int32(0), false}, []any{int32(0), true}
-	giant.Body.Size.Height = 4 * g.data.Entities[1].Height
+	giant.Body.Size.Height, flat.Body.Size = 4*g.data.Entities[1].Height, entity.Size{}
 	for _, x := range []struct {
 		who  string
 		want float64
-	}{{"@s", 11.25}, {"@n[type=cow]", 20 + float64(g.data.Entities[0].Eye)}, {"@e[type=cow,sort=furthest,limit=1]", 30.5}, {"@n[type=pig]", 40 + 4*float64(g.data.Entities[1].Eye)}} {
+	}{{"@s", 11.25}, {"@n[type=cow]", 20 + float64(g.data.Entities[0].Eye)}, {"@e[type=cow,sort=furthest,limit=1]", 30.5}, {"@n[type=pig]", 40 + 4*float64(g.data.Entities[1].Eye)}, {"@e[type=pig,sort=furthest,limit=1]", 50}} {
 		c.Run(PlayerSource(alice, g.levels[0]), "execute as "+x.who+" at @s anchored eyes positioned ^ ^ ^ run spy 1")
 		equal(t, x.who, seen.stands()[0].pos.Y, x.want)
 	}

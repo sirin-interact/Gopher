@@ -111,6 +111,7 @@ func (f *Falling) Save(into *nbt.Compound) {
 
 func (p *Primed) Save(into *nbt.Compound) {
 	into.Put("fuse", int16(min(max(p.Fuse, 0), math.MaxInt16))).Put("explosion_power", p.Power).Put("block_state", stateName(p.table, p.State))
+	into.Delete("yield") // of a plugin, it would win over a power that is written later
 	if p.By != (entity.UUID{}) {
 		owner := make([]int32, 4)
 		for i := range owner {

@@ -118,8 +118,8 @@ func (c *Commands) eye(e *entity.Entity) float64 {
 		return f.Name == "DATA_BABY_ID" && int(f.Index) < len(e.Meta) && e.Meta[f.Index] == true
 	})
 	size, eye := c.types.Size(e.Type, e.Body.Pose, baby)
-	if tall := e.Body.Size.Height; tall > 0 && size.Height > 0 { // slimes are larger than their type
-		eye *= tall / size.Height
+	if size.Height > 0 { // slimes are larger than their type, and stands that only mark a place have no size
+		eye *= e.Body.Size.Height / size.Height
 	}
 	return float64(eye)
 }

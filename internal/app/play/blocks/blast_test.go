@@ -79,6 +79,26 @@ func renew(e being) {
 	e.Logic = nil
 }
 
+// A plugin gives it a yield, and a command another power later.
+func TestLastPowerOfTntCounts(t *testing.T) {
+	s := newScene(t).floor()
+	s.l.prime(p3(0, 1, 0), nil, 50)
+	e := s.l.bodies[0]
+	e.Extra = nbt.NewCompound()
+	for _, x := range []struct {
+		name  string
+		power float32
+	}{{"yield", 6}, {"explosion_power", 1}, {"yield", 2}} {
+		e.Logic.(*Primed).Save(e.Extra)
+		e.Extra.Put(x.name, x.power)
+		e.Logic = nil
+		s.run(1)
+		if got := e.Logic.(*Primed).Power; got != x.power {
+			t.Errorf("power %v with the %s %v", got, x.name, x.power)
+		}
+	}
+}
+
 // Whoever lit it is behind the blast.
 func TestTntWithNewDataKnowsWhoLitIt(t *testing.T) {
 	for _, change := range []bool{false, true} {

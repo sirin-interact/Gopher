@@ -167,20 +167,22 @@ func TestLongMacros(t *testing.T) {
 	s.says(t, s.c, "function test:long with storage test:s", "commands.function.instantiationFailure(test:long, its lines are too long with these arguments)")
 }
 
-// Lines that have to be read again count as work, and so do long arguments and many places for them, also when nothing goes in there.
+// Lines that have to be read again count as work, and so do long arguments, many places for them, also when nothing goes in there, and many other lines.
 func TestMacroWork(t *testing.T) {
-	const places = 1 << 14
+	const places, others = 1 << 14, 1 << 15
 	text := strings.Repeat("x", 60_000)
 	s, said := withFunctions(map[string]string{
 		"echo": "$echo $(n)", "same": "function test:echo with storage test:s\nfunction test:same",
 		"thousand": "return 1" + strings.Repeat("\n$echo $(n)", 1000), "loop": "$function test:thousand {n:'$(n)'}\necho again\n$function test:loop {n:'$(n)1'}",
 		"wide": "$echo " + strings.Repeat("$(a)", places) + "$(b)", "places": "$function test:wide {a:'',b:'$(n)'}\n$function test:places {n:'$(n)1'}",
+		"tall": "return 1\n$echo $(n)" + strings.Repeat("\nseed", others), "short": "$function test:tall {n:'$(n)'}\necho again\n$function test:short {n:'$(n)1'}",
 	})
 	if err := s.c.storageHolder("test:s").edit(put("n", text)); err != nil {
 		t.Fatal(err)
 	}
 	for line, most := range map[string]int{
 		"function test:loop {n:1}": usualEffort / 1000 / macroCost, "function test:same": usualEffort / (len(text) / bytesPerWork), "function test:places {n:1}": usualEffort / (places / argsPerWork),
+		"function test:short {n:1}": usualEffort / (others / linesPerWork),
 	} {
 		*said = nil
 		if _, ok := s.run(line); !ok || len(*said) < most/2 || len(*said) > most {

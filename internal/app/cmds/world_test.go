@@ -179,6 +179,7 @@ func (g *game) spawn(kind registry.ID, l int, x, y, z float64) *entity.Entity {
 	g.last++
 	e := &entity.Entity{ID: g.last, UUID: entity.UUID{14: byte(g.last >> 8), 15: byte(g.last)}, Type: kind, Dim: g.levels[l].Dim.Key}
 	e.Body.Pos = geom.Vec3{X: x, Y: y, Z: z}
+	e.Body.Size = entity.Size{Width: g.data.Entities[kind].Width, Height: g.data.Entities[kind].Height}
 	g.levels[l].Ents.Add(e)
 	return e
 }

@@ -506,9 +506,13 @@ func (p *testReader) enchantmentNames(c *nbt.Compound) ([]key.Key, bool) {
 	if !ok {
 		return nil, false
 	}
-	names := []key.Key{}
+	names, seen := []key.Key{}, map[string]bool{} // a long tag may be there again and again
 	for _, v := range list.Items {
 		word, _ := v.(string)
+		if seen[word] {
+			continue
+		}
+		seen[word] = true
 		tag := len(word) > 0 && word[0] == '#'
 		if tag {
 			word = word[1:]
