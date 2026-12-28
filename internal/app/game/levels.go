@@ -45,6 +45,7 @@ type levels struct {
 	off  bool // no saves between ticks
 
 	structures bool // new chunks get villages and the like
+	first      *world.Dimension
 
 	mu      sync.Mutex // held while files are written
 	written uint64
@@ -77,6 +78,7 @@ func (s *levels) Open(ctx context.Context) (*port.LevelInfo, error) {
 		return nil, errors.New("the level has no overworld")
 	}
 	main := info.Dimensions[0]
+	s.first = main
 	settings, err := s.Saved(main, genSettings)
 	if err != nil {
 		return nil, err
@@ -243,7 +245,7 @@ func (s *levels) writeMaps(list []cartography.Unsaved) error {
 	var errs []error
 	for _, m := range list {
 		if m.Edition > s.maps[m.Name] {
-			if err := s.PutSaved(s.game.main().dim, m.Name, m.Body); err != nil {
+			if err := s.PutSaved(s.first, m.Name, m.Body); err != nil {
 				errs = append(errs, err)
 				continue
 			}

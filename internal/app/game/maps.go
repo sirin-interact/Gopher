@@ -24,7 +24,7 @@ func (g *Game) addAtlas() {
 			}
 			return nil
 		},
-		Read:       func(name key.Key) (*nbt.Compound, error) { return g.levels.Saved(g.main().dim, name) },
+		Read:       func(name key.Key) (*nbt.Compound, error) { return g.levels.Saved(g.levels.first, name) },
 		Background: g.opt.Background, Post: g.opt.Engine.Post,
 	}
 	if g.api != nil {
