@@ -41,6 +41,9 @@ var insiders = []struct {
 	{"interactivechat", "InteractiveChat", []string{"protocollib", "luckperms", "placeholderapi", "vaultunlocked"}, tryChatItems},
 }
 
+// spigotNamed use the names of Spigot on versions before 26.1, which only Paper can translate.
+var spigotNamed = []string{"AxGraves", "InteractiveChat"}
+
 // innerComplaints are errors that these plugins report on every server like this one, or without their own servers.
 var innerComplaints = []string{"[missing] org.bukkit.OfflinePlayer#incrementStatistic", "ailed to check for update",
 	"[GrimAC] Failed to register Brigadier native completions"} // its library looks for a class that 26.4 has no longer
@@ -187,6 +190,11 @@ func TestInsidersAlone(t *testing.T) {
 				t.Run(p.name, func(t *testing.T) {
 					e := &insider{running: k.start(t, k.pluginFolder(t, "", jars(append(slices.Clone(p.needs), p.jar)...)...))}
 					e.hasSaid("Prepared server internals for plugins")
+					if version == provision.Versions()[0] && slices.Contains(spigotNamed, p.name) {
+						e.hasSaid(p.name + " uses server internals under the names of Spigot")
+						e.join(client.Options{Name: "Alice"})
+						return
+					}
 					e.begin()
 					p.try(e)
 					e.end()

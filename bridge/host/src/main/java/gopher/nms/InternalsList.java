@@ -39,7 +39,7 @@ public final class InternalsList {
 
     /**
      * Whether a plugin failed because it names official classes like Spigot does. Paper translates that with data that is not
-     * ours to give away. The names are those of internals that the plugin uses and that do not exist here.
+     * ours to give away. The names are those of internals that some class of the plugin links to and that do not exist here.
      */
     public static boolean lacksTranslation(Set<String> unknown, Throwable failure) {
         return lacksTranslation(Differences.here(), unknown, failure);
@@ -52,7 +52,7 @@ public final class InternalsList {
         }
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
             String about = String.valueOf(cause.getMessage()).replace('/', '.');
-            if (cause instanceof LinkageError && unknown.stream().anyMatch(about::contains)) {
+            if (cause instanceof LinkageError && (about.contains("net.minecraft.") || about.contains(place))) {
                 return true;
             }
         }

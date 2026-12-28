@@ -95,11 +95,11 @@ class JarScanTest {
     @Test
     void saysWhenOnlyTheNamesOfSpigotWouldDo() {
         Differences old = Differences.of("1.21.11");
-        Set<String> spigot = Set.of("org.bukkit.craftbukkit.v1_21_R7.CraftServer", "net.minecraft.world.level.World");
+        Set<String> spigot = Set.of("org.bukkit.craftbukkit.v1_21_R7.CraftServer");
         Throwable missing = new ExceptionInInitializerError(new NoClassDefFoundError("net/minecraft/world/level/World"));
         assertTrue(InternalsList.lacksTranslation(old, spigot, missing));
         assertFalse(InternalsList.lacksTranslation(old, spigot, new NoClassDefFoundError("com/example/Missing")));
-        assertFalse(InternalsList.lacksTranslation(old, Set.of("net.minecraft.world.level.World"), missing));
+        assertFalse(InternalsList.lacksTranslation(old, Set.of("net.minecraft.core.BlockPosition"), missing));
         assertFalse(InternalsList.lacksTranslation(Differences.of("26.1.2"), spigot, missing));
     }
 }
