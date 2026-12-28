@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -41,7 +42,9 @@ func (m *monkey) number() float64 {
 func (m *monkey) word() string {
 	names := []string{"", "CUSTOM", "PLUGIN", "DISCONNECT", "minecraft:pvp", "true", "77", "data", "spawn", "rain", "viewDistance", "forcedChunks", "loadedChunks",
 		"generated:3,4", "generated:x", "ops", "players", "addresses", "whitelist", "Steve", "Alex", "DATA_HEAD", "DATA_VARIANT_ID", "DATA_POSE", "Tags", "Item",
-		"Pos", "Motion", "UUID", "id", "Age", "help", "/time set 3", "gamemode creative", "a b c", "minecraft:stone", "Health", "CustomName", "Rotation"}
+		"Pos", "Motion", "UUID", "id", "Age", "help", "/time set 3", "gamemode creative", "a b c", "minecraft:stone", "Health", "CustomName", "Rotation",
+		"effect", "swing", "explode", "respawn", "dimension", "minecraft:overworld", "pos", "BlockState", "anvilText", "cooldown:x", "healthScale", "motd",
+		"maxPlayers", "idleTimeout", "type", "smelting", "crafting_shaped", "crafting_shapeless", "ingredient", "ingredients", "pattern", "key", "result"}
 	for i := range names {
 		if m.rand.IntN(40) == 0 {
 			return names[i] + strconv.Itoa(i)
@@ -254,6 +257,7 @@ func TestEverythingAtRandom(t *testing.T) {
 	}()
 	for round := range rounds {
 		if round%25 == 0 {
+			r.do(func() { r.sessions.Change(func(s *session.Settings) { s.Max, s.Whitelist = 20, false }) })
 			for _, name := range []string{"Steve", "Alex"} {
 				var there bool
 				r.do(func() { there = r.sessions.ByName(name) != nil })

@@ -116,6 +116,25 @@ func TestVisibility(t *testing.T) {
 	}
 }
 
+// TestHiddenAgain has a player who was hidden leave and come back, which is somebody new to the plugins.
+func TestHiddenAgain(t *testing.T) {
+	r := newRig(t)
+	a, b := r.join("Steve"), r.join("Alex")
+	r.do(func() {
+		if err := r.api.Core().PlayerVisible(a.id, b.id, false); err != nil {
+			t.Error(err)
+		}
+		b.inbox.Closed(nil)
+	})
+	r.heard("the end of the session", func() bool { return len(r.host.gone) == 1 })
+	a.forget()
+	again := r.join("Alex")
+	r.ticks(2)
+	if m := last[*out.AddEntity](a); m.ID != again.id {
+		t.Errorf("the client sees %+v", m)
+	}
+}
+
 func TestRefreshedChunk(t *testing.T) {
 	r := newRig(t)
 	c := r.join("Steve")

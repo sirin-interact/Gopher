@@ -104,6 +104,7 @@ func (a *API) part(p *peer) {
 	last := a.infoOf(p.Body())
 	a.tellHost(func(h Host) error { return h.EntityGone(p.id, WhyQuit, last) })
 	a.peers.remove(p.id)
+	a.reveal(p.Body().UUID)
 	a.bars.dismiss(p.id)
 	a.shelves.dropHolder(p.id)
 	a.forgetWindow(a.game.Screen(bodyOf(p.Player)).Window())
@@ -145,13 +146,32 @@ var reasons = [...]Why{
 	entity.Quit: WhyQuit,
 }
 
-// goodbye leaves out players: they are only gone when their session ends, whatever happens to their body.
+// goodbye leaves out players: they are only gone when their session ends, whatever happens to their body. For who has gone
+// to another world it tells the number there.
 func (a *API) goodbye(e *entity.Entity) {
 	if _, player := e.Logic.(*entities.Player); player || !e.Seen {
 		return
 	}
-	last := a.infoOf(e)
+	now := e
+	if e.Removed == entity.ChangedWorld {
+		if there := a.byUUID(e.UUID); there != nil {
+			now = there
+		}
+	}
+	last := a.infoOf(now)
 	if a.tellHost(func(h Host) error { return h.EntityGone(int32(e.ID), reasons[e.Removed], last) }) {
 		e.Seen = false
+	}
+	if now == e {
+		a.reveal(e.UUID)
+	}
+}
+
+// reveal ends that players do not see somebody. Whoever comes back is somebody new to the plugins, which would not know of it.
+func (a *API) reveal(id entity.UUID) {
+	for _, p := range a.game.Sessions.Players() {
+		if v := p.Viewer(); v.HidesAnybody() && v.Hides(id) {
+			v.Show(id)
+		}
 	}
 }

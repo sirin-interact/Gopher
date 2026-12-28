@@ -7,13 +7,16 @@ import (
 	"slices"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/publish/publishtest"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -90,6 +93,106 @@ func TestSections(t *testing.T) {
 		if err != nil || len(b) != 2*world.Volume || binary.LittleEndian.Uint16(b[2*(2<<8|3<<4|1):]) != stone {
 			t.Errorf("a section with one block: %d bytes, %v", len(b), err)
 		}
+	})
+}
+
+func TestLightAndBiomes(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core := r.api.Core()
+		c := r.levels[0].Blocks.Column(geom.ChunkPos{})
+		if err := c.SetLevels(world.Sky, 2, world.Uniform(true)); err != nil {
+			t.Fatal(err)
+		}
+		for y, want := range map[int32]byte{0: 0xF0, 90: 0xF0, -90: 0} {
+			if b, err := core.BlockLight(0, 0, y, 0); err != nil || len(b) != 1 || b[0] != want {
+				t.Errorf("light of section %d: %v, %v", y, b[:1], err)
+			}
+			if b, err := core.BlockBiomes(0, 0, y, 0); err != nil || len(b) != 2 || b[0] != 0 {
+				t.Errorf("biomes of section %d: %d bytes %v, %v", y, len(b), b[:2], err)
+			}
+		}
+		var glow world.Levels
+		p := geom.BlockPos{X: 5, Y: 6, Z: 7}
+		glow.Set(6<<8|7<<4|5, 9)
+		glow.Set(6<<8|7<<4|4, 3)
+		if err := c.SetLevels(world.Glow, 2, &glow); err != nil {
+			t.Fatal(err)
+		}
+		b, err := core.BlockLight(0, 0, 0, 0)
+		if err != nil || len(b) != world.Volume || b[6<<8|7<<4|5] != 0xF9 || b[6<<8|7<<4|4] != 0xF3 || b[0] != 0xF0 {
+			t.Fatalf("light of a section with a lamp: %d bytes, %v", len(b), err)
+		}
+		if v, _ := core.BlockView(0, p); v.Light != b[6<<8|7<<4|5] {
+			t.Errorf("one block has the light %#x, the section %#x", v.Light, b[6<<8|7<<4|5])
+		}
+		if err := core.BlockSetBiome(0, p, 1); err != nil {
+			t.Fatal(err)
+		}
+		b, err = core.BlockBiomes(0, 0, 0, 0)
+		if err != nil || len(b) != 2*64 && len(b) != 2*world.Volume {
+			t.Fatalf("biomes: %d bytes, %v", len(b), err)
+		}
+		at := 6<<8 | 7<<4 | 5
+		if len(b) == 2*64 {
+			at = 6>>2<<4 | 7>>2<<2 | 5>>2
+		}
+		if n := binary.LittleEndian.Uint16(b[2*at:]); n != 1 {
+			t.Errorf("biome %d", n)
+		}
+	})
+}
+
+func TestTilesAndTracking(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.until("the chunks", func() bool { return count[*publishtest.Chunk](c) > 0 })
+	r.do(func() {
+		core := r.api.Core()
+		col := r.levels[0].Blocks.Column(geom.ChunkPos{})
+		for _, p := range []geom.BlockPos{{X: 3, Y: 9, Z: 1}, {X: 1, Y: 2, Z: 3}, {X: 0, Y: 2, Z: 3}} {
+			col.PutEntity(&world.BlockEntity{Pos: p})
+		}
+		list, err := core.WorldTiles(0, 0, 0)
+		if want := []geom.BlockPos{{Y: 2, Z: 3}, {X: 1, Y: 2, Z: 3}, {X: 3, Y: 9, Z: 1}}; !slices.Equal(list, want) || err != nil {
+			t.Errorf("block entities at %v, %v", list, err)
+		}
+		if list, err := core.WorldTiles(0, 1, 1); len(list) != 0 || err != nil {
+			t.Errorf("block entities elsewhere: %v, %v", list, err)
+		}
+		if list, err := core.WorldTrackedBy(0, 0, 0); !slices.Equal(list, []int32{c.id}) || err != nil {
+			t.Errorf("the chunk is with %v, %v", list, err)
+		}
+		for _, x := range [][3]int32{{0, 40, 0}, {1, 0, 0}} {
+			if list, err := core.WorldTrackedBy(x[0], x[1], x[2]); len(list) != 0 || err != nil {
+				t.Errorf("chunk %v is with %v, %v", x, list, err)
+			}
+		}
+		_, err = core.WorldTrackedBy(7, 0, 0)
+		r.wantErr("no world", err, ErrGone)
+	})
+}
+
+func TestServerSettings(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core := r.api.Core()
+		for field, v := range map[string]any{"maxPlayers": int32(7), "idleTimeout": int32(3), "whitelist": int8(1), "motd": "§aNew"} {
+			if err := core.ServerSet(field, v); err != nil {
+				t.Errorf("%s: %v", field, err)
+			}
+			state, _ := core.ServerState()
+			if got, _ := state.(*nbt.Compound).Get(field); got != v {
+				t.Errorf("%s is %v, want %v", field, got, v)
+			}
+		}
+		if s := r.sessions.Settings(); s.Max != 7 || s.IdleTimeout != 3*time.Minute || !s.Whitelist || s.MOTD != text.Plain("§aNew") {
+			t.Errorf("settings %+v", s)
+		}
+		for field, v := range map[string]any{"maxPlayers": int32(-1), "idleTimeout": int64(math.MaxInt64), "whitelist": "yes", "motd": int8(1)} {
+			r.wantErr(field, core.ServerSet(field, v), ErrArgument)
+		}
+		r.wantErr("the mode of new players", core.ServerSet("gameMode", int32(1)), ErrUnsupported)
 	})
 }
 
@@ -393,6 +496,9 @@ func TestPluginThreads(t *testing.T) {
 		{"a far block", func(c Core) error { s, err := c.BlockGet(0, far); return same(err, s, stone) }, true},
 		{"a far view", func(c Core) error { v, err := c.BlockView(0, far); return same(err, v.S, stone) }, true},
 		{"a far section", func(c Core) error { b, err := c.BlockSection(0, 25, -1, 0); return same(err, len(b), 2) }, true},
+		{"far light", func(c Core) error { b, err := c.BlockLight(0, 25, 0, 0); return same(err, len(b), 1) }, true},
+		{"far biomes", func(c Core) error { b, err := c.BlockBiomes(0, 25, 0, 0); return same(err, len(b), 2) }, true},
+		{"far chests", func(c Core) error { l, err := c.WorldTiles(0, 25, 0); return same(err, len(l), 0) }, true},
 		{"a far height", func(c Core) error { y, err := c.WorldHighest(0, far.X, 0, 0); return same(err, y, -1) }, true},
 		{"a chunk that exists", func(c Core) error { v, err := c.WorldGet(0, "generated:25,0"); return same(err, v, any(int8(1))) }, true},
 		{"a chunk that does not", func(c Core) error { v, err := c.WorldGet(0, "generated:75,0"); return same(err, v, any(int8(0))) }, true},

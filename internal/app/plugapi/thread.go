@@ -38,6 +38,27 @@ func (t pluginThread) BlockSection(w, x, y, z int32) ([]byte, error) {
 	return t.ops.BlockSection(w, x, y, z)
 }
 
+func (t pluginThread) BlockLight(w, x, y, z int32) ([]byte, error) {
+	if !t.ops.api.loaded(w, geom.ChunkPos{X: x, Z: z}) {
+		return nil, t.retry
+	}
+	return t.ops.BlockLight(w, x, y, z)
+}
+
+func (t pluginThread) BlockBiomes(w, x, y, z int32) ([]byte, error) {
+	if !t.ops.api.loaded(w, geom.ChunkPos{X: x, Z: z}) {
+		return nil, t.retry
+	}
+	return t.ops.BlockBiomes(w, x, y, z)
+}
+
+func (t pluginThread) WorldTiles(w, x, z int32) ([]geom.BlockPos, error) {
+	if !t.ops.api.loaded(w, geom.ChunkPos{X: x, Z: z}) {
+		return nil, t.retry
+	}
+	return t.ops.WorldTiles(w, x, z)
+}
+
 func (t pluginThread) WorldHighest(w, x, z int32, kind uint8) (int32, error) {
 	if !t.ops.api.loaded(w, geom.ChunkPos{X: x >> 4, Z: z >> 4}) {
 		return 0, t.retry
@@ -134,10 +155,25 @@ func (d detached) BlockView(w int32, p geom.BlockPos) (v BlockView, err error) {
 	return v, err
 }
 
-func (d detached) BlockSection(w, x, y, z int32) (b []byte, err error) {
+func (d detached) BlockSection(w, x, y, z int32) ([]byte, error) {
+	return d.section(w, x, y, z, (*section).blocks)
+}
+func (d detached) BlockLight(w, x, y, z int32) ([]byte, error) {
+	return d.section(w, x, y, z, (*section).light)
+}
+func (d detached) BlockBiomes(w, x, y, z int32) ([]byte, error) {
+	return d.section(w, x, y, z, (*section).biomes)
+}
+
+func (d detached) section(w, x, y, z int32, part func(*section, *world.Column, int32) []byte) (b []byte, err error) {
 	var s section
-	err = d.read(w, geom.ChunkPos{X: x, Z: z}, true, func(c *world.Column) { b = s.of(c, y) })
+	err = d.read(w, geom.ChunkPos{X: x, Z: z}, true, func(c *world.Column) { b = part(&s, c, y) })
 	return b, err
+}
+
+func (d detached) WorldTiles(w, x, z int32) (list []geom.BlockPos, err error) {
+	err = d.read(w, geom.ChunkPos{X: x, Z: z}, true, func(c *world.Column) { list = tilesOf(c) })
+	return list, err
 }
 
 func (d detached) WorldHighest(w, x, z int32, kind uint8) (y int32, err error) {

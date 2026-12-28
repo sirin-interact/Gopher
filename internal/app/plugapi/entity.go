@@ -128,6 +128,9 @@ func (o ops) EntityTeleport(id int32, to Loc, cause string, flags uint32) (bool,
 	if moved == nil {
 		return false, nil
 	}
+	if moved != e {
+		a.goodbye(e)
+	}
 	a.carry(moved, l)
 	return true, nil
 }

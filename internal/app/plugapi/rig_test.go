@@ -252,6 +252,7 @@ type masonry struct {
 	r      *rig
 	saved  map[geom.BlockPos]*nbt.Compound
 	chests map[geom.BlockPos][]*inventory.Inventory
+	blasts int
 }
 
 func (m *masonry) Set(l *tick.Level, at geom.BlockPos, s registry.State, physics bool) bool {
@@ -293,8 +294,11 @@ func (m *masonry) Drops(l *tick.Level, at geom.BlockPos, _ item.Stack, _ *entity
 }
 
 func (m *masonry) Explode(_ *tick.Level, _ geom.Vec3, power float32, _, _ bool, _ *entity.Entity) bool {
+	m.blasts++
 	return power > 0
 }
+
+func (m *masonry) EnchantingPower(*tick.Level, geom.BlockPos) int32 { return 15 }
 
 func (m *masonry) Inventory(_ *tick.Level, at geom.BlockPos, whole bool) []*inventory.Inventory {
 	parts := m.chests[at]
@@ -559,7 +563,7 @@ func newRig(t testing.TB) *rig {
 		Online: func() int { return 1 }, Log: r.log})
 	r.api = New(Options{Data: r.data, Loop: r.engine, Now: clock.Now, Bus: r.host, Host: func() Host { return r.host }, Log: r.log,
 		Touch: func(w, x, y, z int32) uint32 { k := sectionKey{w, x, y, z}; r.touched[k]++; return r.touched[k] }})
-	r.blocks = &masonry{r, map[geom.BlockPos]*nbt.Compound{}, map[geom.BlockPos][]*inventory.Inventory{}}
+	r.blocks = &masonry{r: r, saved: map[geom.BlockPos]*nbt.Compound{}, chests: map[geom.BlockPos][]*inventory.Inventory{}}
 	r.ether = &ether{rig: r, rules: map[key.Key]int32{"minecraft:show_death_messages": 1}, clocks: map[registry.ID]cmds.Clock{0: {Ticks: 500}},
 		border: cmds.Border{Size: 100, Target: 100}, spawn: geom.BlockPos{X: 8, Y: 0, Z: 8}}
 	disk := &archive{r: r, mobs: map[geom.ChunkPos][]*nbt.Compound{}}
@@ -585,7 +589,7 @@ func newRig(t testing.TB) *rig {
 		Dimensions: []*world.Dimension{dimension(r.data, "minecraft:overworld"), dimension(r.data, "minecraft:the_nether")},
 		WorldIDs:   map[key.Key][16]byte{"minecraft:overworld": {1}}}
 	r.api.Attach(Game{
-		Entities: r.entities, Sessions: r.sessions, Publisher: r.publisher, Encode: encode, Items: r.items,
+		Entities: r.entities, Sessions: r.sessions, Publisher: r.publisher, Encode: encode, Items: r.items, Recipes: r.book,
 		Screen: func(p *entities.Player) *container.Screen { return r.people[p.ID].screen },
 		Level:  func() *port.LevelInfo { return r.info }, Sea: func(*tick.Level) int32 { return 63 }, Players: r.disk, Access: lists, OpLevel: 4,
 		Known: func(who string) (port.Profile, bool) {

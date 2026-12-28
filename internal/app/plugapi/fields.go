@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -295,6 +297,9 @@ func (o ops) ServerState() (any, error) {
 		Put("port", own.Port).Put("spawnProtection", own.SpawnProtection).Put("gameMode", int32(own.Mode)).
 		Put("idleTimeout", int32(set.IdleTimeout.Minutes())).Put("tickTimes", times).
 		Put("ip", own.IP).Put("motd", own.MOTD).Put("level", info.Name)
+	if a.motd != nil {
+		c.Put("motd", *a.motd)
+	}
 	for name, on := range map[string]bool{
 		"onlineMode": set.Online, "proxyOnlineMode": own.ProxyOnline, "hardcore": info.Hardcore, "whitelist": set.Whitelist,
 		"enforceWhitelist": own.EnforceWhitelist, "allowFlight": set.AllowFlight, "allowNether": own.AllowNether, "allowEnd": own.AllowEnd,
@@ -302,6 +307,57 @@ func (o ops) ServerState() (any, error) {
 		c.PutBool(name, on)
 	}
 	return c, nil
+}
+
+const mostIdle = math.MaxInt32 / 60 // minutes
+
+// serverFields are the values of server.set.
+var serverFields = map[string]func(a *API, v any) bool{
+	"whitelist": switchOf(func(s *session.Settings) *bool { return &s.Whitelist }),
+	"maxPlayers": func(a *API, v any) bool {
+		n, ok := nbt.AsInt64(v)
+		if ok = ok && n >= 0 && n <= math.MaxInt32; ok {
+			a.game.Sessions.Change(func(s *session.Settings) { s.Max = int(n) })
+		}
+		return ok
+	},
+	"idleTimeout": func(a *API, v any) bool {
+		n, ok := nbt.AsInt64(v)
+		if ok = ok && n >= 0 && n <= mostIdle; ok {
+			a.game.Sessions.Change(func(s *session.Settings) { s.IdleTimeout = time.Duration(n) * time.Minute })
+		}
+		return ok
+	},
+	"motd": func(a *API, v any) bool {
+		line, ok := v.(string)
+		if ok {
+			a.motd = &line
+			a.game.Sessions.Change(func(s *session.Settings) { s.MOTD = text.Plain(line) })
+		}
+		return ok
+	},
+}
+
+func switchOf(part func(*session.Settings) *bool) func(*API, any) bool {
+	return func(a *API, v any) bool {
+		n, ok := nbt.AsInt64(v)
+		if ok {
+			a.game.Sessions.Change(func(s *session.Settings) { *part(s) = n != 0 })
+		}
+		return ok
+	}
+}
+
+// ServerSet changes a setting until the server stops.
+func (o ops) ServerSet(field string, v any) error {
+	set := serverFields[field]
+	if set == nil {
+		return fmt.Errorf("%w: the server has no field %q that can be set", ErrUnsupported, field)
+	}
+	if !set(o.api, v) {
+		return fmt.Errorf("%w: %v for the field %q of the server", ErrArgument, v, field)
+	}
+	return nil
 }
 
 // savedChunkValues is the key of a chunk under which Paper saves what plugins keep with it.
