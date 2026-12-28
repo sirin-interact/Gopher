@@ -289,7 +289,7 @@ func levels(col *world.Column, kind world.Light, sections uint64, full, empty []
 // maxEncodes is how many chunks a worker may encode in one tick. All others have to wait or be in the cache.
 const maxEncodes = 32
 
-// sectionsPerEncode is how many sections can be disguised in the time that it takes to encode a chunk.
+// sectionsPerEncode is how many disguised sections count as one more encoded chunk.
 const sectionsPerEncode = 8
 
 // chunk returns the frame of a chunk, or nil when it has to wait: it is not ready, another worker is busy with it, or the tick has no time left.
