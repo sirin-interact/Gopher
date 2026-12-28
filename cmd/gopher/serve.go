@@ -16,6 +16,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/cli"
 	"github.com/sirin-interact/gopher/internal/adapter/config"
 	"github.com/sirin-interact/gopher/internal/adapter/console/rcon"
+	"github.com/sirin-interact/gopher/internal/adapter/helper"
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost"
 	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/adapter/rawpipe"
@@ -26,6 +27,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/clock"
 	"github.com/sirin-interact/gopher/internal/platform/log"
+	"github.com/sirin-interact/gopher/internal/platform/mem"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
 	"github.com/sirin-interact/gopher/internal/platform/spin"
 	"github.com/sirin-interact/gopher/internal/platform/work"
@@ -50,8 +52,11 @@ type site struct {
 	background *work.JobPool
 	helpers    int // workers of background
 	arena      *offheap.Arena[world.Class, world.Ref]
+	shares     *mem.Shares
+	files      *provision.Provisioner
 	pack       provision.Pack
 	data       *registry.Data
+	helper     *helper.Helper   // nil until the data is there
 	host       *pluginhost.Host // nil without plugins
 	flags      []string         // for its JVM
 	packets    *rawpipe.Hub     // nil without plugins
@@ -63,11 +68,12 @@ type site struct {
 func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *terminal) (code int, err error) {
 	s := &site{line: line, settings: settings, agreed: agreed, terminal: t, log: t.logger}
 	warnAbout(settings, s.log)
-	plan, err := divideMemory(line, plugins, s.log)
+	plan, shares, err := divideMemory(line, plugins, s.log)
 	if err != nil {
 		return 0, err
 	}
-	if s.arena, err = offheap.New[world.Class, world.Ref](plan.ArenaLimit(), plan.ArenaResized); err != nil {
+	s.shares = shares
+	if s.arena, err = offheap.New[world.Class, world.Ref](plan.ArenaLimit(), shares.ArenaResized); err != nil {
 		return 0, err
 	}
 	phase, helpers := work.Split(runtime.GOMAXPROCS(0))
@@ -81,10 +87,14 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 		s.server.Engine().Post(func() { panic(p) }) // the tick goroutine saves the world and ends the process
 	})
 	defer s.background.Close()
-	files, err := provisioner(line, agreed, s.log)
-	if err != nil {
+	if s.files, err = provisioner(line, agreed, s.log); err != nil {
 		return 0, err
 	}
+	defer func() {
+		if s.helper != nil {
+			_ = s.helper.Close() // when no level did
+		}
+	}()
 	packed := make(chan struct{})
 	o := server.Options{
 		Clock:   tick.Clock{Now: clock.Now, Pause: func() { spin.Pause(shortSpin) }},
@@ -97,7 +107,7 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 		},
 		Watchdog: watchdog(),
 		Prepare: []func(context.Context) error{func(ctx context.Context) (err error) {
-			s.pack, err = files.Pack(ctx, t.version)
+			s.pack, err = s.files.Pack(ctx, t.version)
 			close(packed)
 			if err == nil {
 				s.data, err = loadData(s.pack, s.log)
@@ -113,7 +123,7 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 		}
 		s.host = s.newHost(s.packets)
 		o.Host = s.host
-		o.Prepare = append(o.Prepare, func(ctx context.Context) error { return s.prepareHost(ctx, files, packed) })
+		o.Prepare = append(o.Prepare, func(ctx context.Context) error { return s.prepareHost(ctx, packed) })
 	}
 	s.server = server.New(o)
 	quit := make(chan struct{})

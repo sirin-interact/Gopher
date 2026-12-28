@@ -62,6 +62,7 @@ type body struct {
 
 type goal struct {
 	x, z    float64
+	flight  *flight // nil on foot
 	nearest float64
 	since   int // ticks without getting closer
 	err     error
@@ -157,15 +158,19 @@ func (b *Bot) steer() (input uint8) {
 	}
 	if left < g.nearest-noticeable {
 		g.nearest, g.since = left, 0
-	} else if g.since++; g.since > stuckAfter {
+	} else if g.since++; g.since > g.patience() {
 		g.err = fmt.Errorf("%w than %.1f blocks", ErrStuck, left)
 		a.goal = nil
 		return 0
 	}
 	speed := min(walkSpeed, left)
+	if g.flight != nil {
+		speed = min(g.flight.speed, left)
+		a.vel.Y = min(max(g.flight.y-a.pos.Y, -g.flight.speed), g.flight.speed)
+	}
 	a.vel.X, a.vel.Z = dx/left*speed, dz/left*speed
 	a.rot = geom.Rot{Yaw: float32(math.Atan2(-dx, dz) * 180 / math.Pi)}
-	if a.blocked && (a.onGround || b.swimming()) {
+	if g.flight == nil && a.blocked && (a.onGround || b.swimming()) {
 		return inputForward | inputJump
 	}
 	return inputForward
@@ -382,7 +387,10 @@ func (b *Bot) Sneak(on bool) {
 
 // WalkTo goes straight to a place and jumps over single blocks on the way. A later call replaces the goal of an earlier one.
 func (b *Bot) WalkTo(ctx context.Context, x, z float64) error {
-	g := &goal{x: x, z: z, nearest: math.Inf(1)}
+	return b.goTo(ctx, &goal{x: x, z: z, nearest: math.Inf(1)})
+}
+
+func (b *Bot) goTo(ctx context.Context, g *goal) error {
 	if err := b.act(func() error { b.body.goal = g; return nil }); err != nil {
 		return err
 	}

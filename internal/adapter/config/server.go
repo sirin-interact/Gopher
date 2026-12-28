@@ -62,6 +62,8 @@ type Properties struct {
 
 	LevelName         string
 	LevelType         key.Key
+	GeneratorSettings string // of flat worlds, as JSON
+	Structures        bool
 	Seed              *int64 // nil for a random one
 	MaxWorldSize      int
 	NeighborUpdates   int // longest chain, negative for no limit
@@ -101,6 +103,8 @@ func (s *settings) server(version string) Properties {
 		LevelName:            s.text("level-name", "world"),
 		Seed:                 parseSeed(s.text("level-seed", "")),
 		LevelType:            s.levelType(),
+		GeneratorSettings:    s.text("generator-settings", "{}"),
+		Structures:           s.flag("generate-structures", true),
 		LogIPs:               s.flag("log-ips", true),
 		LoginsPerIP:          s.number("max-logins-per-ip", 64, -1, math.MaxInt32),
 		MaxPlayers:           s.number("max-players", 20, 0, math.MaxInt32),
