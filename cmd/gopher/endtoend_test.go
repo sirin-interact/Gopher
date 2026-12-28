@@ -541,7 +541,7 @@ func testPlay(t *testing.T, k *kit) {
 
 	t.Run("commands", func(t *testing.T) { testCommands(t, r, alice, bob) })
 
-	at := alice.Position()
+	at, belongings := alice.Position(), alice.Slots()
 	alice.Close()
 	r.says("Alice left the game")
 	bob.until("nobody", func() bool {
@@ -553,7 +553,7 @@ func testPlay(t *testing.T, k *kit) {
 		if d := distance(alice.Position(), at); d > 1e-3 {
 			t.Errorf("Alice comes back %.3f blocks away", d)
 		}
-		alice.until("her dirt", func() bool { return alice.Slots()[pouch].Item == dirt })
+		alice.until("what she had", func() bool { return slices.Equal(alice.Slots(), belongings) })
 		alice.seesBlock(first, "minecraft:dirt")
 		alice.seesBlock(second, "minecraft:air")
 	}
@@ -730,6 +730,27 @@ func testCommands(t *testing.T, r *running, alice, bob bot) {
 	bob.must("come back to life", waitForDeath(t, bob, lives))
 	alice.runs("gamemode survival")
 	alice.until("survival mode", func() bool { return !alice.Creative() })
+	for _, item := range oddItems {
+		name, _, _ := strings.Cut(item, "[")
+		r.command("give Alice minecraft:" + item)
+		alice.until(item, func() bool { return alice.carries(key.MC(name)) == 1 })
+	}
+}
+
+// oddItems have components that not all versions write in the same way.
+var oddItems = []string{
+	`bundle[bundle_contents=[{id:"minecraft:stone",count:1},{id:"minecraft:dirt",count:3}]]`,
+	`shulker_box[container=[{slot:0,item:{id:"minecraft:stone",count:1}},{slot:5,item:{id:"minecraft:diamond_sword",count:1,components:{damage:3}}}]]`,
+	`crossbow[charged_projectiles=[{id:"minecraft:arrow",count:1}]]`,
+	`goat_horn[instrument="minecraft:ponder_goat_horn"]`,
+	`diamond_chestplate[trim={material:"minecraft:gold",pattern:"minecraft:coast"},enchantments={protection:4}]`,
+	`cooked_beef[consumable={consume_seconds:2,sound:"minecraft:entity.generic.eat",on_consume_effects:[{type:"minecraft:teleport_randomly"}]}]`,
+	`netherite_helmet[equippable={slot:head,equip_sound:"minecraft:item.armor.equip_iron"},damage_resistant={types:"#minecraft:is_explosion"}]`,
+	`music_disc_13[jukebox_playable="minecraft:cat",tooltip_display={hide_tooltip:true}]`,
+	`potion[potion_contents={potion:"minecraft:swiftness",custom_color:255}]`,
+	`written_book[written_book_content={title:"Tales",author:"Alice",pages:["one","two"]}]`,
+	`player_head[profile={name:"Bob"}]`,
+	`firework_rocket[fireworks={flight_duration:2,explosions:[{shape:star,colors:[I;255],has_trail:true}]}]`,
 }
 
 // waitForDeath waits until the bot, which has come into the world a number of times, stands in it once more.
