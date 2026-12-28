@@ -67,6 +67,7 @@ type Engine struct {
 	detour   func()
 	where    atomic.Pointer[string]
 	progress atomic.Uint64
+	waits    atomic.Int32 // calls of Wait under way
 	lag      lag
 	unruled  [256]bool // intent kinds already reported
 	meter    meter

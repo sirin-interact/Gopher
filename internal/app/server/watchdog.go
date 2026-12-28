@@ -13,7 +13,11 @@ type Watchdog struct {
 	Timeout time.Duration
 }
 
-const watchEvery = 500 * time.Millisecond
+const (
+	watchEvery = 500 * time.Millisecond
+	// patience is how many times longer a plugin may take while the server itself works for it, as when new land is made.
+	patience = 5
+)
 
 func (s *Server) startWatchdog() (stop func()) {
 	if s.opt.Watchdog.Timeout <= 0 {
@@ -77,6 +81,9 @@ func (w *watcher) watchPlugins(passed time.Duration) bool {
 	w.lastFor = h.For
 	if !h.Baton || w.killed {
 		return false
+	}
+	if w.s.engine.Waiting() {
+		passed /= patience
 	}
 	w.handler += passed
 	switch d := min(w.handler, h.For); {
