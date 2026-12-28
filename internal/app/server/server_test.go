@@ -313,13 +313,19 @@ func TestHostLostDuringFire(t *testing.T) {
 	if !current.Cancelled || !next.Cancelled || !player.denied {
 		t.Errorf("events were let through: current %v, next %v, login %v", !current.Cancelled, !next.Cancelled, !player.denied)
 	}
-	r.wantJournal(
+	want := []string{
 		"host killed", "tick goes on",
-		"save players", "save worlds", "save level.dat", "worlds written",
-		"refuse logins", "disconnect: "+restartMessage.Value.(string),
+		"save players", "save worlds", "save level.dat",
+		"refuse logins", "disconnect: " + restartMessage.Value.(string),
 		"load", "enable start-up", "announce worlds", "enable",
 		"accept logins",
-	)
+	}
+	if got := r.foreground(); !slices.Equal(got, want) {
+		t.Errorf("journal\n got %q\nwant %q", got, want)
+	}
+	if got := r.list(); slices.Index(got, "refuse logins") < slices.Index(got, "worlds written") || r.count("worlds written") != 1 {
+		t.Errorf("it did not wait for the worlds: %q", got)
+	}
 	if !later {
 		t.Error("the simulation did not go on afterwards")
 	}
