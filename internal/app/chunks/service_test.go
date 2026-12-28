@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -905,12 +906,25 @@ func TestMemoryOfOneTickDoesNotPauseLoading(t *testing.T) {
 // switchable is a generator that can fail.
 type switchable struct {
 	port.Generator
+	mu  sync.Mutex
 	err error
 }
 
+func (g *switchable) set(err error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.err = err
+}
+
+func (g *switchable) failure() error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.err
+}
+
 func (g *switchable) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
-	if g.err != nil {
-		return nil, nil, g.err
+	if err := g.failure(); err != nil {
+		return nil, nil, err
 	}
 	return g.Generator.Generate(ctx, d, p)
 }

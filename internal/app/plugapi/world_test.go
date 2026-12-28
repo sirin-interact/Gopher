@@ -1,6 +1,7 @@
 package plugapi
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"math"
@@ -226,6 +227,26 @@ func TestSectionCopies(t *testing.T) {
 		before = r.touched[at]
 		if got, _ := core.BlockSet(0, p, 0, true); got == before+1 && got == r.touched[at] {
 			t.Error("a copy is patched although a handler changed the section as well")
+		}
+	})
+}
+
+// TestPluginsGiveUpOnSlowLand: the watchdog would end all plugins when one of them waited for ever.
+func TestPluginsGiveUpOnSlowLand(t *testing.T) {
+	r := newRig(t)
+	slow, at := make(chan struct{}), geom.BlockPos{X: (unmade + 10) << 4}
+	r.do(func() {
+		r.archive.slow = slow
+		r.api.game.Chunks = keeper{r.chunks, 20 * time.Millisecond}
+		if _, err := r.api.Core().BlockGet(0, at); !errors.Is(err, ErrUnloaded) || !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("got %v", err)
+		}
+	})
+	close(slow)
+	r.do(func() {
+		r.api.game.Chunks = ChunksOf(r.chunks)
+		if _, err := r.api.Core().BlockGet(0, at); err != nil {
+			t.Error(err)
 		}
 	})
 }

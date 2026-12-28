@@ -40,6 +40,8 @@ type levels struct {
 	seq  uint64
 	off  bool // no saves between ticks
 
+	structures bool // new chunks get villages and the like
+
 	mu      sync.Mutex // held while files are written
 	written uint64
 	stored  map[storedKey][]byte // what the files hold
@@ -65,6 +67,8 @@ func (s *levels) Open(ctx context.Context) (*port.LevelInfo, error) {
 		return nil, err
 	}
 	generators, _ := settings.Compound("dimensions")
+	wanted, known := settings.Bool("generate_structures")
+	s.structures = wanted || !known
 	for _, d := range info.Dimensions {
 		entry, _ := generators.Compound(string(d.Key))
 		generator, _ := entry.Compound("generator")
@@ -90,24 +94,21 @@ func generatorOf(settings *nbt.Compound) (kind string, own any) {
 	return kind, own
 }
 
-// generator returns what makes new chunks of a dimension.
+// generator returns what makes new chunks of a dimension. Only layers are made here, everything else needs the code of the game.
 func (s *levels) generator(d *world.Dimension) (port.Generator, error) {
 	if err := s.game.opt.World(d.Key).Refusal; err != nil {
 		return nil, err
 	}
 	kind, settings := generatorOf(s.game.landOf(d).generator)
-	flat, ok := settings.(*nbt.Compound)
-	if kind != "minecraft:flat" || !ok {
-		return nil, fmt.Errorf("terrain of the type %q needs Minecraft's own generator, which Gopher cannot run yet", strings.TrimPrefix(kind, "minecraft:"))
+	if layers, ok := settings.(*nbt.Compound); ok && kind == "minecraft:flat" {
+		if f, err := chunks.ReadFlat(s.game.data, layers); err == nil && !(s.structures && f.Structures()) {
+			return f, nil
+		}
 	}
-	f, err := chunks.ReadFlat(s.game.data, flat)
-	if err != nil {
-		return nil, err
+	if s.game.opt.Terrain == nil {
+		return nil, fmt.Errorf("terrain of the type %q needs Minecraft's own generator", strings.TrimPrefix(kind, "minecraft:"))
 	}
-	if f.Structures() {
-		s.game.log.Warnf("%s is made without the structures its settings ask for", d.Key)
-	}
-	return f, nil
+	return s.game.opt.Terrain, nil
 }
 
 // seaLevel is what clients of some versions draw the horizon with.

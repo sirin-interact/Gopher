@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/adapter/helper"
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/platform/log"
@@ -19,5 +21,7 @@ func watchdog() server.Watchdog {
 }
 
 func sessionClient(usual *http.Client) *http.Client { return usual }
+
+func watchLand(h *helper.Helper) port.Generator { return h }
 
 func measure(*tick.Engine, log.Logger) (report func()) { return func() {} }

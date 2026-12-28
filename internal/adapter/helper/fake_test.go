@@ -8,15 +8,19 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -299,15 +303,32 @@ func TestCloseEndsTheCallsUnderWay(t *testing.T) {
 	}
 }
 
+// remarks counts lines of a log.
+type remarks struct {
+	slog.Handler
+	lines atomic.Int32
+}
+
+func (*remarks) Enabled(context.Context, slog.Level) bool { return true }
+
+func (r *remarks) Handle(context.Context, slog.Record) error {
+	r.lines.Add(1)
+	return nil
+}
+
 func TestStartingPausesWhenItIsNoUse(t *testing.T) {
-	h, starts := pretended(t, nil)
-	if _, err := order(t, h, "crash first"); !errors.Is(err, errLost) {
+	log := &remarks{}
+	h, starts := pretended(t, func(o *Options) { o.Log = slog.New(log) })
+	if _, err := order(t, h, "crash first"); !errors.Is(err, errLost) || errors.As(err, new(port.Unavailable)) {
 		t.Fatal(err)
 	}
 	for i := range 20 {
-		if _, err := order(t, h, fmt.Sprint("crash ", i)); err == nil || !strings.Contains(err.Error(), "does not start") {
+		if _, err := order(t, h, fmt.Sprint("crash ", i)); !errors.As(err, new(port.Unavailable)) || !strings.Contains(err.Error(), "java.lang.Error: first") {
 			t.Fatal(err)
 		}
+	}
+	if n := log.lines.Load(); n != 1 {
+		t.Errorf("%d remarks about the same trouble", n)
 	}
 	if starts.Load() != 2 {
 		t.Errorf("%d processes", starts.Load())
@@ -408,8 +429,62 @@ func TestMissingJavaIsReported(t *testing.T) {
 			return Runtime{}, errors.New("Java 25 is missing")
 		}
 	})
-	if _, err := order(t, h, "hello"); err == nil || !strings.Contains(err.Error(), "Java 25 is missing") || starts != 1 {
+	if _, err := order(t, h, "hello"); !errors.As(err, new(port.Unavailable)) || !strings.Contains(err.Error(), "Java 25 is missing") || starts != 1 {
 		t.Errorf("%v after %d tries", err, starts)
+	}
+}
+
+// TestJavaThatDoesNotStart blames no request, because the next Java may do.
+func TestJavaThatDoesNotStart(t *testing.T) {
+	var runs atomic.Int32
+	h, _ := pretended(t, func(o *Options) {
+		o.Running = func(on bool) {
+			if on {
+				runs.Add(1)
+			} else {
+				runs.Add(-1)
+			}
+		}
+		o.Runtime = func(context.Context) (Runtime, error) {
+			java, err := exec.LookPath("go")
+			return Runtime{Java: java}, err
+		}
+	})
+	for range 3 {
+		_, err := order(t, h, "hello")
+		if !errors.As(err, new(port.Unavailable)) || !strings.Contains(err.Error(), "ended at once with exit code") {
+			t.Fatal(err)
+		}
+	}
+	if len(h.refused) != 0 || runs.Load() != 0 {
+		t.Errorf("%d requests are refused, %d runs did not end", len(h.refused), runs.Load())
+	}
+}
+
+func TestOwnerKnowsWhatRuns(t *testing.T) {
+	var log []bool
+	var mu sync.Mutex
+	h, _ := pretended(t, func(o *Options) {
+		o.Idle = 20 * time.Millisecond
+		o.Running = func(on bool) {
+			mu.Lock()
+			defer mu.Unlock()
+			log = append(log, on)
+		}
+	})
+	if _, err := order(t, h, "hello"); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(time.Minute); ; time.Sleep(time.Millisecond) {
+		mu.Lock()
+		got := slices.Clone(log)
+		mu.Unlock()
+		if slices.Equal(got, []bool{true, false}) {
+			return
+		}
+		if len(got) > 2 || time.Now().After(end) {
+			t.Fatalf("got %v", got)
+		}
 	}
 }
 

@@ -45,6 +45,7 @@ const (
 	patience   = 30 * time.Second
 	startLimit = 3 * time.Minute // plugins download their libraries
 	testRules  = "server-ip=127.0.0.1\nserver-port=0\nwhite-list=false\nonline-mode=false\nview-distance=6\nsimulation-distance=5\nspawn-protection=0\n"
+	flatRules  = "level-type=flat\ngenerate-structures=false\n" // unless a test wants other land
 )
 
 // kit is what the end-to-end tests of a version share: the real executable, the data of the version and a client.
@@ -229,6 +230,9 @@ func (k *kit) folder(t *testing.T, properties string) string {
 	dir := t.TempDir()
 	k.copyPack(t, dir)
 	k.share(t, dir, "libraries")
+	if !strings.Contains(properties, "level-type=") {
+		properties += flatRules
+	}
 	if err := os.WriteFile(filepath.Join(dir, "server.properties"), []byte(testRules+properties), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -1034,20 +1038,20 @@ func TestPluginsKeepTheServerClosed(t *testing.T) {
 }
 
 // TestExistingWorld opens a world that Minecraft's own code has written. It needs world/<version> below GOPHER_REFERENCE.
-func TestExistingWorld(t *testing.T) { eachVersion(t, testExistingWorld) }
+func TestExistingWorld(t *testing.T) { oneByOne(t, testExistingWorld) }
 
 func testExistingWorld(t *testing.T, k *kit) {
 	reference := os.Getenv("GOPHER_REFERENCE")
 	if reference == "" {
 		t.Skip("GOPHER_REFERENCE is not set")
 	}
-	dir := k.folder(t, "gamemode=creative\n")
+	dir := k.landFolder(t, "")
 	level := filepath.Join(dir, "world")
 	if err := os.CopyFS(level, os.DirFS(filepath.Join(reference, "world", k.version, "universe", "world"))); err != nil {
 		t.Fatal(err)
 	}
 	saved := repair(t, k, level, geom.BlockPos{X: 8, Y: 120, Z: 8})
-	r := k.start(t, dir)
+	r := k.startLand(t, dir)
 	alice := r.join(client.Options{Name: "Alice"})
 	at := alice.feet()
 	kinds, changed := map[key.Key]bool{}, 0
@@ -1061,7 +1065,7 @@ func testExistingWorld(t *testing.T, k *kit) {
 		t.Errorf("Alice sees other blocks in %d of %d places with %d kinds", changed, len(saved), len(kinds))
 	}
 	r.stop()
-	r = k.start(t, dir)
+	r = k.startLand(t, dir)
 	r.join(client.Options{Name: "Alice"}).seesPlace(at)
 	r.stop()
 }

@@ -65,7 +65,9 @@ type session struct {
 	waiting map[uint32]chan answer
 	patient int       // calls that may take any time
 	heard   time.Time // of the last answer, or since when somebody waits
-	useful  bool      // it has answered at least once
+	useful  bool      // it has done something at least once
+
+	dismissed bool // nobody needs it any more
 
 	learning sync.Mutex
 	learned  *numbers
@@ -104,6 +106,11 @@ func (s *session) call(ctx context.Context, kind byte, request []byte) ([]byte, 
 		case out <- next:
 			out = nil
 		case a := <-result:
+			if kind != listRegistries && !errors.Is(a.err, errLost) {
+				s.mu.Lock()
+				s.useful = true
+				s.mu.Unlock()
+			}
 			return a.data, a.err
 		case <-ctx.Done():
 			return nil, context.Cause(ctx)
@@ -202,7 +209,7 @@ func (s *session) receive(r io.Reader) error {
 func (s *session) deliver(id uint32, a answer) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.heard, s.useful = time.Now(), true
+	s.heard = time.Now()
 	if result := s.waiting[id]; result != nil {
 		result <- a
 		delete(s.waiting, id)
@@ -272,6 +279,9 @@ func (s *session) fail(err error) {
 
 // stop asks the JVM to finish and waits until it is gone.
 func (s *session) stop() {
+	s.mu.Lock()
+	s.dismissed = true
+	s.mu.Unlock()
 	<-s.ready
 	if s.conn != nil {
 		_ = s.conn.CloseWrite()
