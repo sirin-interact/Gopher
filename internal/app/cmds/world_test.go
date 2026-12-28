@@ -183,6 +183,8 @@ func (g *game) Each(l *tick.Level, visit func(*entity.Entity) bool) {
 	}
 }
 
+func (g *game) Alive(e *entity.Entity) bool { return !e.Extra.Has("Dead") }
+
 func (g *game) CustomName(e *entity.Entity) (text.Text, bool) {
 	name, ok := e.Extra.String("CustomName")
 	return text.Plain(name), ok

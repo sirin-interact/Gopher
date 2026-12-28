@@ -132,6 +132,11 @@ func (p population) Each(l *tick.Level, visit func(*entity.Entity) bool) {
 	}
 }
 
+func (population) Alive(e *entity.Entity) bool {
+	l := entities.LivingOf(e)
+	return l == nil || !l.Dead()
+}
+
 func (p population) CustomName(e *entity.Entity) (text.Text, bool) {
 	slot := p.entities.Types.Slot("Entity", "DATA_CUSTOM_NAME")
 	if int(slot) >= len(e.Meta) {

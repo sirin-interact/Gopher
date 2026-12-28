@@ -481,6 +481,7 @@ type herd struct{ *rig }
 func (h herd) Each(l *tick.Level, visit func(*entity.Entity) bool) {
 	l.Ents.InBox(geom.AABB(everywhere), visit)
 }
+func (herd) Alive(*entity.Entity) bool                   { return true }
 func (herd) CustomName(*entity.Entity) (text.Text, bool) { return text.Text{}, false }
 func (herd) Team(*entity.Entity) string                  { return "" }
 func (herd) Score(*entity.Entity, string) (int32, bool)  { return 0, false }
