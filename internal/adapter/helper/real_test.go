@@ -2,6 +2,7 @@ package helper
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
@@ -459,6 +460,39 @@ func TestSavedChunksLeaveOurFiles(t *testing.T) {
 		must(t, h.Close())
 		if kept := keptIn(t, own); kept[geom.ChunkPos{X: 1, Z: 1}] || !kept[geom.ChunkPos{X: 3, Z: 1}] {
 			t.Errorf("%d chunks are left, but not those that are needed", len(kept))
+		}
+	})
+}
+
+// TestDamagedNeighboursStopNobody has a chunk in the world that nobody can read.
+func TestDamagedNeighboursStopNobody(t *testing.T) {
+	eachEdition(t, func(t *testing.T, e edition) {
+		const dim = key.Key("minecraft:overworld")
+		folder := e.reference(t, threads, dim, square(3))
+		name := filepath.Join(e.folder(folder, dim), "region", "r.0.0.mca")
+		content, err := os.ReadFile(name)
+		must(t, err)
+		start := int(binary.BigEndian.Uint32(content[4*(2+32):])>>8) * 4096
+		for i := range 512 {
+			content[start+100+i] ^= 0x5A
+		}
+		must(t, os.WriteFile(name, content, 0o644))
+		starts := 0
+		h := e.helper(t, func(o *Options) {
+			run := o.Runtime
+			o.Runtime = func(ctx context.Context) (Runtime, error) {
+				starts++
+				return run(ctx)
+			}
+		})
+		e.open(t, h, folder)
+		c, _, err := h.Generate(t.Context(), dimension(t, e.data, dim), geom.ChunkPos{X: 3, Z: 1})
+		if err != nil || starts != 1 {
+			t.Fatalf("%v after %d starts", err, starts)
+		}
+		c.Release()
+		if after, err := os.ReadFile(name); err != nil || !bytes.Equal(after, content) {
+			t.Error("the damaged file has changed")
 		}
 	})
 }
