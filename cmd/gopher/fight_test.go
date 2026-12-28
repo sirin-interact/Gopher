@@ -83,6 +83,8 @@ func testFights(t *testing.T, k *kit) {
 	r.command("gamerule minecraft:spawn_mobs false")
 	r.command("time set noon")
 	r.command("gamerule minecraft:mob_drops false")
+	r.command("kill @e[type=!player]")
+	time.Sleep(2 * time.Second)
 	alice.until("an empty field", func() bool {
 		if !slices.ContainsFunc(alice.Entities(), func(e client.Entity) bool { return e.Type != "minecraft:player" }) {
 			return true
@@ -160,9 +162,9 @@ func fight(r *running, alice, bob bot) {
 	r.command(fmt.Sprintf("summon minecraft:pig %.1f %d %.1f {NoAI:1b}", x+4, spot.Y, z))
 	pig := alice.sees("minecraft:pig")
 	alice.until("the death of the pig", func() bool {
-		_, alive := alice.Entity(pig.ID)
+		now, alive := alice.Entity(pig.ID)
 		if alive {
-			alice.must("aim", alice.Aim(geom.Vec3{X: pig.Pos.X, Y: pig.Pos.Y + 0.5, Z: pig.Pos.Z}, 1.5))
+			alice.must("aim", alice.Aim(geom.Vec3{X: now.Pos.X, Y: now.Pos.Y + 0.5, Z: now.Pos.Z}, 1.5))
 			alice.must("draw", alice.Use())
 			time.Sleep(1200 * time.Millisecond)
 			alice.must("shoot", alice.Release())
