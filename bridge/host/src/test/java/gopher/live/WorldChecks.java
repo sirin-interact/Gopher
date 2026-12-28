@@ -6,6 +6,7 @@ import static gopher.live.LiveChecks.ticks;
 import static gopher.live.LiveChecks.world;
 import static gopher.value.Check.fails;
 import static gopher.value.Check.holds;
+import static gopher.value.Check.needsPack;
 import static gopher.value.Check.same;
 
 import gopher.live.core.MemoryCore;
@@ -163,8 +164,6 @@ final class WorldChecks {
         same(Difficulty.HARD, world.getDifficulty());
         world.setGameRule(GameRule.KEEP_INVENTORY, false);
         same(false, world.getGameRuleValue(GameRule.KEEP_INVENTORY));
-        Bukkit.setSpawnRadius(3);
-        same(3, Bukkit.getSpawnRadius());
         world.setStorm(true);
         holds(world.hasStorm(), "rain");
         world.setSpawnLocation(new Location(world, 5, 70, 6));
@@ -173,6 +172,13 @@ final class WorldChecks {
         same(100.0, world.getWorldBorder().getSize());
         holds(!world.getWorldBorder().isInside(new Location(world, 80, 64, 0)), "outside");
         world.getWorldBorder().reset();
+    }
+
+    public static void rulesHaveNumbers() {
+        needsPack();
+        Bukkit.setSpawnRadius(3);
+        same(3, Bukkit.getSpawnRadius());
+        same(3, world().getGameRuleValue(GameRule.SPAWN_RADIUS));
     }
 
     public static void raysHitBlocks() {

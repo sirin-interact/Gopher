@@ -4,8 +4,10 @@ import gopher.boot.HostContext;
 import gopher.boot.LegacyGameRule;
 import gopher.gen.Box;
 import gopher.gen.EntityInfo;
+import gopher.gen.Err;
 import gopher.gen.Hit;
 import gopher.gen.Loc;
+import gopher.gen.OpException;
 import gopher.gen.Vec;
 import gopher.gen.WorldInfo;
 import gopher.live.Live;
@@ -687,9 +689,16 @@ public abstract class HostWorld implements World {
         return Live.core().worldTime(id());
     }
 
+    /** Some worlds, such as the nether, have no clock that could be set. */
     @Override
     public void setFullTime(long time) {
-        Live.core().worldSetTime(id(), ON_SERVER_CLOCK, time);
+        try {
+            Live.core().worldSetTime(id(), ON_SERVER_CLOCK, time);
+        } catch (OpException e) {
+            if (e.code != Err.STATE) {
+                throw e;
+            }
+        }
     }
 
     @Override
