@@ -303,6 +303,13 @@ func TestTheDeadDoNothing(t *testing.T) {
 	equal(t, "health", p.Health, float32(20))
 	b.pass(deathLasts)
 	equal(t, "gone", alive(e), false)
+	one, _ := b.put("cow", 0.5, 64, 0.5)
+	two, _ := b.put("cow", 1.5, 64, 0.5)
+	b.Breed(one)
+	b.Breed(two)
+	b.Kill(two)
+	givesBirth(b.Entities, one, one.Logic.(*Mob), &deed{other: two.ID})
+	equal(t, "cows after one parent has died", len(b.of("cow")), 2)
 }
 
 func TestPlayersOnlyHitWhatCanBeHit(t *testing.T) {

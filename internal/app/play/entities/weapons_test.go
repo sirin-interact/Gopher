@@ -166,6 +166,20 @@ func TestCarriedBlocks(t *testing.T) {
 			equal(t, "carried block", again.Logic.(*Mob).Nature.(*Enderman).Carries, state)
 		}
 	}
+	e, m := b.put("enderman", 0.5, 64, 0.5)
+	x := m.Nature.(*Enderman)
+	for _, saved := range []string{"minecraft:dirt", "test:nothing"} {
+		e.Extra.Put("carriedBlockState", saved)
+		x.Carries = 0
+		x.load(b.Entities, e, e.Extra)
+		if again, _ := b.Save(e).Get("carriedBlockState"); again == nil {
+			t.Errorf("%s is lost", saved)
+		}
+	}
+	e.Extra.Put("carriedBlockState", "minecraft:dirt")
+	if _, ok := b.Save(e).Get("carriedBlockState"); ok {
+		t.Error("an enderman still has the block it put down")
+	}
 	equal(t, "unknown block", b.readState("test:nothing"), registry.State(0))
 	equal(t, "no block", b.readState(int8(3)), registry.State(0))
 }

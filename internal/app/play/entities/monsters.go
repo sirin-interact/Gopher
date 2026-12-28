@@ -314,9 +314,10 @@ func (x *Enderman) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
 }
 
 func (x *Enderman) save(s *Entities, c *nbt.Compound) {
-	c.Delete("carriedBlockState")
 	if x.Carries != 0 {
 		c.Put("carriedBlockState", s.writeState(x.Carries))
+	} else if was, ok := c.Get("carriedBlockState"); ok && s.readState(was) != 0 {
+		c.Delete("carriedBlockState")
 	}
 }
 

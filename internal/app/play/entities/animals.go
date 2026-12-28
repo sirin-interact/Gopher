@@ -90,7 +90,7 @@ func givesBirth(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		return
 	}
 	x, ok := o.Logic.(*Mob)
-	if !ok || !m.ready() || !x.ready() {
+	if !ok || x.Dead() || !m.ready() || !x.ready() {
 		return
 	}
 	child := s.newMob(e.Type, e.Body.Pos)
