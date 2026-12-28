@@ -50,6 +50,13 @@ func (l Lands) WorldLoaded(w *tick.Level) {
 	}
 }
 
+// WorldSaving comes before the data of a world is written.
+func (l Lands) WorldSaving(w *tick.Level) {
+	if l.api.bus.Wants(event.KindWorldSave) {
+		l.api.bus.Fire(&event.WorldSave{W: int32(w.Index)})
+	}
+}
+
 func (l Lands) ChunkLoaded(w *tick.Level, p geom.ChunkPos, fresh bool) {
 	if l.api.bus.Wants(event.KindChunkLoad) {
 		l.api.bus.Fire(&event.ChunkLoad{W: int32(w.Index), X: p.X, Z: p.Z, Fresh: fresh})

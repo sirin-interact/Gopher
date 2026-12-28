@@ -71,6 +71,8 @@ type Game struct {
 	// Known finds a player who has been here, by name or id, without waiting.
 	Known      func(nameOrID string) (port.Profile, bool)
 	Properties func() Properties
+	Enforce    func(whitelist bool)  // also against those who are in already
+	WelcomeAs  func(m entities.Mode) // new players
 
 	Chunks  Chunks
 	Blocks  Blocks

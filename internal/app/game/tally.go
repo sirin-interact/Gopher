@@ -3,6 +3,7 @@ package game
 import (
 	"math"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -95,6 +96,18 @@ func (t *tally) save(now uint64) *nbt.Compound {
 // Statistic is a number that plugins ask for.
 func (g *Game) statistic(p *entities.Player, kind, name key.Key) int32 {
 	return g.byBody[p.ID].tally.get(kind, name, g.now)
+}
+
+// statisticsOf is what the statistics screen of a client shows.
+func (g *Game) statisticsOf(p *person) *out.Statistics {
+	p.tally.settle(g.now)
+	m := &out.Statistics{Values: make([]out.Statistic, 0, len(p.tally.counts))}
+	for s, n := range p.tally.counts {
+		if kind, entry, ok := scoreboard.StatisticOf(g.data, s.kind, s.name); ok {
+			m.Values = append(m.Values, out.Statistic{Kind: kind, Entry: entry, Value: n})
+		}
+	}
+	return m
 }
 
 // setStatistic also changes the scores of objectives about it.

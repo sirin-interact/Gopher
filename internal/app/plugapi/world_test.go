@@ -177,7 +177,7 @@ func TestServerSettings(t *testing.T) {
 	r := newRig(t)
 	r.do(func() {
 		core := r.api.Core()
-		for field, v := range map[string]any{"maxPlayers": int32(7), "idleTimeout": int32(3), "whitelist": int8(1), "motd": "§aNew"} {
+		for field, v := range map[string]any{"maxPlayers": int32(7), "idleTimeout": int32(3), "whitelist": int8(1), "motd": "§aNew", "enforceWhitelist": int8(1), "gameMode": int32(2)} {
 			if err := core.ServerSet(field, v); err != nil {
 				t.Errorf("%s: %v", field, err)
 			}
@@ -189,10 +189,10 @@ func TestServerSettings(t *testing.T) {
 		if s := r.sessions.Settings(); s.Max != 7 || s.IdleTimeout != 3*time.Minute || !s.Whitelist || s.MOTD != text.Plain("§aNew") {
 			t.Errorf("settings %+v", s)
 		}
-		for field, v := range map[string]any{"maxPlayers": int32(-1), "idleTimeout": int64(math.MaxInt64), "whitelist": "yes", "motd": int8(1)} {
+		for field, v := range map[string]any{"maxPlayers": int32(-1), "idleTimeout": int64(math.MaxInt64), "whitelist": "yes", "motd": int8(1), "enforceWhitelist": "no", "gameMode": int32(4)} {
 			r.wantErr(field, core.ServerSet(field, v), ErrArgument)
 		}
-		r.wantErr("the mode of new players", core.ServerSet("gameMode", int32(1)), ErrUnsupported)
+		r.wantErr("the port", core.ServerSet("port", int32(1)), ErrUnsupported)
 	})
 }
 

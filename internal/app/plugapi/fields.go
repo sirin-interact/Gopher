@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -314,6 +315,20 @@ const mostIdle = math.MaxInt32 / 60 // minutes
 // serverFields are the values of server.set.
 var serverFields = map[string]func(a *API, v any) bool{
 	"whitelist": switchOf(func(s *session.Settings) *bool { return &s.Whitelist }),
+	"enforceWhitelist": func(a *API, v any) bool {
+		n, ok := nbt.AsInt64(v)
+		if ok {
+			a.game.Enforce(n != 0)
+		}
+		return ok
+	},
+	"gameMode": func(a *API, v any) bool {
+		n, ok := nbt.AsInt64(v)
+		if ok = ok && n >= 0 && n <= int64(entities.Spectator); ok {
+			a.game.WelcomeAs(entities.Mode(n))
+		}
+		return ok
+	},
 	"maxPlayers": func(a *API, v any) bool {
 		n, ok := nbt.AsInt64(v)
 		if ok = ok && n >= 0 && n <= math.MaxInt32; ok {

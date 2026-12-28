@@ -224,6 +224,7 @@ func (s *levels) autosave(t *tick.Tick) {
 	if s.off || s.game.opt.SaveEvery == 0 || t.Number%s.game.opt.SaveEvery != 0 {
 		return
 	}
+	s.game.announceSave()
 	s.saveLater(s.complain)
 }
 

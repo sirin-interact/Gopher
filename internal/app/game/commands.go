@@ -386,6 +386,7 @@ func (s saver) Save(flush bool, done func(error)) {
 		mu.Unlock()
 		open.Done()
 	}
+	s.announceSave()
 	s.sessions.Save(part)
 	s.levels.saveLater(part)
 	s.chunks.SaveAll(flush, part)

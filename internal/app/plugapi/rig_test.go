@@ -535,14 +535,16 @@ type rig struct {
 	ether     *ether
 	boards    *boards.Boards
 	stats     []string
-	people    map[entity.ID]*person
-	disk      *fake.Players
-	lists     session.Access
-	tape      *publishtest.Tape
-	log       *testLog
-	touched   map[sectionKey]uint32
-	stopped   atomic.Int32
-	links     uint32
+
+	properties Properties
+	people     map[entity.ID]*person
+	disk       *fake.Players
+	lists      session.Access
+	tape       *publishtest.Tape
+	log        *testLog
+	touched    map[sectionKey]uint32
+	stopped    atomic.Int32
+	links      uint32
 }
 
 // seat is a player who looks at a board.
@@ -566,7 +568,7 @@ func ok[T any](v T, err error) T {
 
 func newRig(t testing.TB) *rig {
 	t.Helper()
-	r := &rig{TB: t, data: testData(), host: &host{done: map[int64]bool{}, ops: map[[16]byte]bool{}}, people: map[entity.ID]*person{}, disk: &fake.Players{},
+	r := &rig{TB: t, properties: Properties{AllowNether: true, Port: 25565, MOTD: "Hello", SpawnProtection: 16}, data: testData(), host: &host{done: map[int64]bool{}, ops: map[[16]byte]bool{}}, people: map[entity.ID]*person{}, disk: &fake.Players{},
 		tape: &publishtest.Tape{Protocol: 779}, log: &testLog{}, touched: map[sectionKey]uint32{},
 		lists: session.Access{Ops: &fake.Access{}, Whitelist: &fake.Access{}, Bans: &fake.Access{}, AddressBans: &fake.Access{}}}
 	arena := ok(offheap.New[world.Class, world.Ref](64<<20, nil))
@@ -609,10 +611,10 @@ func newRig(t testing.TB) *rig {
 			known := port.Profile{ID: idFor("Alex"), Name: "Alex"}
 			return known, strings.EqualFold(who, known.Name) || who == dashed(known.ID)
 		},
-		Properties: func() Properties {
-			return Properties{AllowNether: true, Port: 25565, MOTD: "Hello", SpawnProtection: 16}
-		},
-		Chunks: ChunksOf(r.chunks), Blocks: r.blocks, Effects: potions{r.ether}, Commands: r.commands, Crowd: r.ether, Rules: r.ether, Difficulty: r.ether,
+		Properties: func() Properties { return r.properties },
+		Enforce:    func(on bool) { r.properties.EnforceWhitelist = on },
+		WelcomeAs:  func(m entities.Mode) { r.properties.Mode = uint8(m) },
+		Chunks:     ChunksOf(r.chunks), Blocks: r.blocks, Effects: potions{r.ether}, Commands: r.commands, Crowd: r.ether, Rules: r.ether, Difficulty: r.ether,
 		Clocks: r.ether, Sky: r.ether, Private: curtains{r.ether}, Spawns: r.ether, Borders: r.ether, Saver: r.ether, Stop: func() { r.stopped.Add(1) },
 		Boards: r.boards, Seat: func(p *entities.Player) boards.Seat { return seat{r.sessions.Of(p.ID)} },
 		SetStatistic: func(_ *entities.Player, kind, name key.Key, value int32) bool {
