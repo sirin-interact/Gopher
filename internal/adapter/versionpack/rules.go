@@ -14,6 +14,7 @@ func (s *static) readRules() {
 	s.readDispense(items, sounds)
 	s.readTransforms(sounds)
 	s.readGameRules()
+	s.readGameEvents()
 	s.readEffects(sounds)
 }
 
@@ -64,6 +65,19 @@ func (s *static) readGameRules() {
 			s.problems.addf("game_rule: %s has the unknown type %q", keys[i], kind)
 		}
 		s.data.GameRules[i] = registry.GameRule{Switch: kind == "boolean", Hidden: len(features.at(i)) > 0, Default: usual[i], Min: low[i], Max: high[i]}
+	}
+}
+
+func (s *static) readGameEvents() {
+	t := s.table("game_event")
+	s.mirrors(t)
+	radius, frequency := integers[int32](t, "radius"), integers[uint8](t, "vibration_frequency")
+	if len(s.problems) > 0 {
+		return
+	}
+	s.data.GameEvents = make([]registry.GameEvent, t.rows)
+	for i := range s.data.GameEvents {
+		s.data.GameEvents[i] = registry.GameEvent{Radius: radius[i], Frequency: frequency[i]}
 	}
 }
 
