@@ -330,10 +330,14 @@ func TestSavedThings(t *testing.T) {
 // TestMobWithoutLogic: what nobody models stands still and is saved with everything it had.
 func TestMobWithoutLogic(t *testing.T) {
 	b := newLab(t, nil)
-	saved := nbt.NewCompound().Put("id", "minecraft:cow").Put("Pos", doubles(geom.Vec3{X: 1.5, Y: 80, Z: 2.5})).Put("Motion", doubles(geom.Vec3{Y: -0.5})).
+	at := doubles(geom.Vec3{X: 1.5, Y: 80, Z: 2.5})
+	saved := nbt.NewCompound().Put("id", "minecraft:horse").Put("Pos", at).Put("Motion", doubles(geom.Vec3{Y: -0.5})).
 		Put("Rotation", nbt.NewList(nbt.Float, float32(12), float32(3))).Put("UUID", []int32{1, 2, 3, 4}).PutBool("OnGround", false).
-		Put("Health", float32(7)).Put("variant", "minecraft:cold").Put("Tags", nbt.NewList(nbt.String, "a", "b")).PutBool("Silent", true).
-		Put("CustomName", "Berta").Put("Passengers", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("id", "minecraft:cow")))
+		Put("Health", float32(7)).Put("Variant", int32(3)).PutBool("Tame", true).Put("Tags", nbt.NewList(nbt.String, "a", "b")).PutBool("Silent", true).
+		Put("CustomName", "Berta").Put("Brain", nbt.NewCompound().Put("memories", nbt.NewCompound())).
+		Put("equipment", nbt.NewCompound().Put("body", nbt.NewCompound().Put("id", "minecraft:iron_chestplate").Put("count", int32(1))).
+			Put("saddle", nbt.NewCompound().Put("id", "test:saddle").Put("count", int32(1)))).
+		Put("Passengers", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("id", "test:unknown").Put("Pos", at)))
 	e, err := b.Load(saved.Clone())
 	if err != nil {
 		t.Fatal(err)
@@ -343,13 +347,18 @@ func TestMobWithoutLogic(t *testing.T) {
 	}
 	b.pass(50)
 	equal(t, "position", e.Body.Pos, geom.Vec3{X: 1.5, Y: 80, Z: 2.5})
-	equal(t, "size", e.Body.Size, entity.Size{Width: 0.9, Height: 1.4})
+	equal(t, "size", e.Body.Size, entity.Size{Width: 1.4, Height: 1.6})
 	equal(t, "silent", e.Meta[b.known.silent], any(true))
+	equal(t, "color", e.Meta[b.Types.Of(e.Type, "Horse", "DATA_ID_TYPE_VARIANT")], any(int32(3)))
+	equal(t, "tame", e.Meta[b.Types.Of(e.Type, "AbstractHorse", "DATA_ID_FLAGS")], any(int8(2)))
+	equal(t, "health", e.Meta[b.known.health], any(float32(7)))
+	equal(t, "armor", LivingOf(e).Gear[BodyArmor], b.stack("iron_chestplate", 1))
 	equal(t, "name", *e.Meta[b.known.customName].(*text.Text), text.Plain("Berta"))
 	if again := b.Save(e); !nbt.Equal(again, saved) {
 		t.Errorf("saved\n%s\nwant\n%s", nbt.Format(again), nbt.Format(saved))
 	}
 	b.Kill(e)
+	b.pass(deathLasts)
 	equal(t, "killed", e.Removed, entity.Killed)
 }
 

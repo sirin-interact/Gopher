@@ -15,7 +15,9 @@ type Blocks struct {
 }
 
 func NewBlocks(d *registry.Data, radius int32) *Blocks {
-	return &Blocks{Data: d, Radius: radius, states: map[geom.BlockPos]registry.State{}, column: world.Column{Status: world.Full}}
+	return &Blocks{Data: d, Radius: radius, states: map[geom.BlockPos]registry.State{}, column: world.Column{
+		Status: world.Full, Dim: &world.Dimension{MinY: -64, Sections: 24}, Sec: make([]world.Section, 26),
+	}}
 }
 
 func (b *Blocks) loaded(p geom.ChunkPos) bool {
@@ -44,6 +46,16 @@ func (b *Blocks) Column(p geom.ChunkPos) *world.Column {
 		return nil
 	}
 	return &b.column
+}
+
+// Sunlight lets the light of the sky get everywhere, also into blocks.
+func (b *Blocks) Sunlight() {
+	b.column.LightValid = true
+	for i := range b.column.Sec {
+		if err := b.column.SetLevels(world.Sky, i, world.Uniform(true)); err != nil {
+			panic(err)
+		}
+	}
 }
 
 // Put sets a block by its name and panics when there is none.

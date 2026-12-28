@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -37,6 +39,9 @@ func (s *static) readEntities() {
 	track, interval := integers[int32](t, "tracking_range"), integers[int32](t, "update_interval")
 	fireImmune, summon := t.bools("fire_immune"), t.bools("summonable")
 	immune := t.sortedIDLists("immune_blocks", s.entries("block"))
+	loot, placement, surface := t.strings("loot_table"), t.strings("spawn_placement"), t.strings("spawn_heightmap")
+	far, peaceful := t.bools("spawn_far"), t.bools("peaceful")
+	s.readCategories()
 
 	a := s.table("accessor")
 	owners, names := a.strings("owner"), a.strings("name")
@@ -62,8 +67,12 @@ func (s *static) readEntities() {
 		s.data.Entities[i] = registry.EntityType{
 			Key: keys[i], Width: width[i], Height: height[i], Eye: eye[i], Category: uint8(category[i]),
 			TrackRange: track[i], Interval: interval[i], Immune: immune.at(i), FireImmune: fireImmune[i], Summon: summon[i],
+			Classes: classes.at(i), Placement: placement[i], Leaves: surface[i] == "MOTION_BLOCKING", SpawnsFar: far[i], Peaceful: peaceful[i],
 		}
-		if c := classes.at(i); len(c) > 0 {
+		if loot[i] != "" {
+			s.data.Entities[i].Loot = key.MC(loot[i])
+		}
+		if c := s.data.Entities[i].Classes; len(c) > 0 {
 			s.data.Entities[i].Class = c[0]
 		} else {
 			s.problems.addf("entity_type.classes: %s has no class", keys[i])
@@ -95,6 +104,39 @@ func (s *static) readEntities() {
 	for i, id := range poseTypes {
 		e := &s.data.Entities[id]
 		e.Poses = append(e.Poses, registry.Pose{ID: uint8(poses[i]), Baby: baby[i], Width: poseWidth[i], Height: poseHeight[i], Eye: poseEye[i]})
+	}
+	s.readSeats()
+}
+
+func (s *static) readCategories() {
+	t := s.table("mob_category")
+	names, limits, friendly, persistent := t.strings("name"), integers[int32](t, "max_per_chunk"), t.bools("friendly"), t.bools("persistent")
+	vanish, stay := integers[int32](t, "despawn_distance"), integers[int32](t, "no_despawn_distance")
+	if len(s.problems) > 0 {
+		return
+	}
+	s.data.Categories = make([]registry.Category, t.rows)
+	for i := range s.data.Categories {
+		s.data.Categories[i] = registry.Category{Name: names[i], Cap: limits[i], Friendly: friendly[i], Persistent: persistent[i], Vanish: vanish[i], Stay: stay[i]}
+	}
+}
+
+// readSeats reads where riders sit and which point of a rider touches the seat.
+func (s *static) readSeats() {
+	t := s.table("entity_attachment")
+	types, points := t.ids("entity_type", len(s.data.Entities)), t.strings("attachment")
+	x, y, z := t.float64s("x"), t.float64s("y"), t.float64s("z")
+	if len(s.problems) > 0 {
+		return
+	}
+	for i, id := range types {
+		e, at := &s.data.Entities[id], geom.Vec3{X: x[i], Y: y[i], Z: z[i]}
+		switch points[i] {
+		case "passenger":
+			e.Seats = append(e.Seats, at)
+		case "vehicle":
+			e.Grip = at
+		}
 	}
 }
 

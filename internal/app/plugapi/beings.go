@@ -3,9 +3,12 @@ package plugapi
 import (
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // Beings returns what tells the plugins about entities. Hand it to the entities package.
@@ -205,6 +208,64 @@ func (b beings) Respawning(p *entities.Player, to *entities.Place) {
 	if l, pos, rot, err := b.place(x.At); err == nil {
 		to.Level, to.Pos, to.Rot = l, pos, rot
 	}
+}
+
+func (b beings) Spawning(e *entity.Entity, _ *tick.Level, why entities.Reason) bool {
+	return b.spawning(e, string(why))
+}
+
+func (b beings) Changing(e *entity.Entity, at geom.BlockPos, to registry.State) bool {
+	if !b.bus.Wants(event.KindEntityChangeBlock) {
+		return true
+	}
+	x := event.EntityChangeBlock{ID: idOf(e), W: int32(b.game.Entities.Level(e).Index), Block: at, To: to}
+	b.bus.Fire(&x)
+	return !x.Cancelled
+}
+
+func (b beings) Priming(e *entity.Entity, power *float32, fire *bool) bool {
+	if !b.bus.Wants(event.KindExplosionPrime) {
+		return true
+	}
+	x := event.ExplosionPrime{ID: idOf(e), Radius: *power, Fire: *fire}
+	b.bus.Fire(&x)
+	*power, *fire = x.Radius, x.Fire
+	return !x.Cancelled
+}
+
+func (b beings) Launching(e, by *entity.Entity) bool {
+	if !b.bus.Wants(event.KindProjectileLaunch) {
+		return true
+	}
+	return b.introducing(e, func() bool {
+		x := event.ProjectileLaunch{ID: idOf(e), By: idOf(by)}
+		b.bus.Fire(&x)
+		return !x.Cancelled
+	})
+}
+
+func (b beings) Striking(e *entity.Entity, h *entities.Impact) bool {
+	if !b.bus.Wants(event.KindProjectileHit) {
+		return true
+	}
+	x := event.ProjectileHit{ID: idOf(e), Hit: idOf(h.Entity), Block: noBlock, Face: noFace}
+	if h.Entity == nil {
+		x.Block, x.Face = h.Block, uint8(h.Face)
+	}
+	b.bus.Fire(&x)
+	return !x.Cancelled
+}
+
+func (b beings) Boarding(rider, vehicle *entity.Entity) bool { return b.riding(rider, vehicle, false) }
+func (b beings) Leaving(rider, vehicle *entity.Entity) bool  { return b.riding(rider, vehicle, true) }
+
+func (b beings) riding(rider, vehicle *entity.Entity, leaves bool) bool {
+	if !b.bus.Wants(event.KindVehicleEnter) {
+		return true
+	}
+	x := event.VehicleEnter{ID: idOf(vehicle), By: idOf(rider), Exit: leaves}
+	b.bus.Fire(&x)
+	return !x.Cancelled
 }
 
 // homeOf tells what brings a player back to where it wants to live.

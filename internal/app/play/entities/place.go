@@ -69,6 +69,7 @@ func (s *Entities) enter(e *entity.Entity, l *tick.Level) {
 
 func (s *Entities) exit(e *entity.Entity, why entity.Removal) {
 	r := s.roomOf(e)
+	s.letGo(r, e)
 	r.ents.Remove(e.ID, why)
 	if p, ok := e.Logic.(*Player); ok {
 		r.players = slices.DeleteFunc(r.players, func(o *Player) bool { return o == p })
@@ -81,16 +82,23 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 	if l := LivingOf(e); l != nil {
 		l.Fallen = 0
 	}
+	if m, ok := e.Logic.(*Mob); ok {
+		m.ground, m.rest = entity.Contact{}, rest{}
+		m.mind.way, m.mind.at = m.mind.way[:0], 0
+	}
 	if s.Level(e) == to.Level {
+		r := s.roomOf(e)
+		s.unseat(r, e)
 		s.setPlace(e, to.Pos, to.Rot)
-		s.roomOf(e).ents.Moved(e)
+		r.ents.Moved(e)
+		s.sit(r, e)
 		return e
 	}
 	s.exit(e, entity.ChangedWorld)
 	if _, ok := e.Logic.(*Player); !ok {
 		copied := *e
 		e = &copied
-		e.ID, e.Seen, e.Vehicle, e.Riders = s.NewID(), false, 0, nil
+		e.ID, e.Seen = s.NewID(), false
 		e.Meta, e.Tags = slices.Clone(e.Meta), slices.Clone(e.Tags)
 	}
 	s.setPlace(e, to.Pos, to.Rot)

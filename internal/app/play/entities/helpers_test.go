@@ -55,11 +55,15 @@ func (t testItems) Decode(c *nbt.Compound) (item.Stack, error) {
 type testRules struct {
 	off        map[key.Key]bool
 	difficulty uint8
+	cramming   int32
 }
 
 func (r *testRules) Rule(_ *tick.Level, name key.Key) int32 {
-	if name == "minecraft:respawn_radius" {
+	switch name {
+	case "minecraft:respawn_radius":
 		return 2
+	case "minecraft:max_entity_cramming":
+		return r.cramming
 	}
 	if r.off[name] || name == "minecraft:keep_inventory" && !r.off["keep"] {
 		return 0
@@ -179,7 +183,7 @@ func newLabWith(t testing.TB, d *registry.Data, change func(*Env)) *lab {
 }
 
 func (b *lab) addLevel(name key.Key, index int16) *tick.Level {
-	l := &tick.Level{Index: index, Dim: &world.Dimension{Key: name, Type: b.data.ID("minecraft:dimension_type", name), MinY: -64, Sections: 24}, Blocks: b.blocks}
+	l := &tick.Level{Index: index, Dim: &world.Dimension{Key: name, Type: b.data.ID("minecraft:dimension_type", name), MinY: -64, Sections: 24, SkyLight: name == "minecraft:overworld"}, Blocks: b.blocks}
 	b.AddLevel(l)
 	return l
 }
@@ -237,6 +241,7 @@ func (b *lab) pass(n int) {
 			}
 		}
 		b.tickPlayers(tk)
+		b.tickRiders(tk)
 		b.sweep(tk)
 	}
 }

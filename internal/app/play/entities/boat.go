@@ -1,0 +1,223 @@
+package entities
+
+import (
+	"math"
+
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+)
+
+// Boat is the logic of boats and rafts. While a player rows, its client moves the boat.
+type Boat struct {
+	Hull
+	Chest bool
+	Raft  bool
+
+	place  afloat
+	driven int32     // age when a client moved it last
+	start  geom.Vec3 // where it was then before the first move
+}
+
+// afloat says where a boat is.
+type afloat uint8
+
+const (
+	nowhere afloat = iota // it has just appeared
+	inAir
+	onLand
+	onWater
+	underWater
+	underStream
+)
+
+const (
+	boatWeight  = 0.04
+	streamPull  = 7e-4
+	upwards     = 0.75        // share of the speed upwards that is left on water
+	buoyant     = 0.04 / 0.65 // speed for a boat that is completely under the surface
+	splashDepth = 0.101
+	boatPush    = 0.05
+	rowedFor    = 20 // ticks without word from the client until the boat moves by itself
+	surfaceGap  = 0.001
+)
+
+var (
+	boatDrag = float64(float32(0.9))
+	deepDrag = float64(float32(0.45))
+	deepLift = float64(float32(0.01))
+)
+
+func (x *Boat) seats() int {
+	if x.Chest {
+		return 1
+	}
+	return 2
+}
+
+// seat returns where somebody sits, seen from the boat.
+func (x *Boat) seat(e *entity.Entity, place int, _ bool) geom.Vec3 {
+	at := geom.Vec3{Y: float64(e.Body.Size.Height) / 3}
+	if x.Raft {
+		at.Y = float64(e.Body.Size.Height) * float64(float32(0.8888889))
+	}
+	switch {
+	case x.Chest:
+		at.Z = float64(float32(0.15))
+	case len(e.Riders) > 1 && place == 0:
+		at.Z = float64(float32(0.2))
+	case len(e.Riders) > 1:
+		at.Z = float64(float32(-0.6))
+	}
+	return at
+}
+
+func (x *Boat) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
+	b := &e.Next
+	e.Next = e.Body
+	x.calm()
+	dst = append(dst, moved(e))
+	if b.Pos.Y < float64(w.room.Dim.MinY-voidDepth) {
+		return append(dst, removeLater(e.ID))
+	}
+	if x.rowed(w, e) {
+		b.Vel = geom.Vec3{}
+		return dst
+	}
+	im := w.space.Immerse(b, 0)
+	im.Push(&b.Vel, w.room.fastLava, false)
+	x.meet(w, e, b, boatPush, len(e.Riders) < x.seats())
+	x.float(w, b)
+	if _, ok := w.space.Move(b, &entity.Traits{Gravity: boatWeight, Drag: 1}); !ok {
+		e.Next = e.Body
+		return dst
+	}
+	b.Vel = plus(b.Vel, x.pushed)
+	if x.taking != 0 {
+		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.work})
+	}
+	return dst
+}
+
+// rowed reports whether the client of a player moves the boat.
+func (x *Boat) rowed(w *worker, e *entity.Entity) bool {
+	if len(e.Riders) == 0 || e.Age-x.driven > rowedFor {
+		return false
+	}
+	o := w.room.ents.ByID(e.Riders[0])
+	return o != nil && isPlayer(o)
+}
+
+// float works out the speed of a boat from the place it is in.
+func (x *Boat) float(w *worker, b *entity.Body) {
+	was := x.place
+	var level, slip float64
+	x.place, level, slip = w.shipAt(b)
+	if was == inAir && x.place > onLand {
+		// It dips into the water instead of sinking.
+		to := b.Pos
+		to.Y = w.waterAbove(b) - float64(b.Size.Height) + splashDepth
+		if w.space.Free(b.Size.At(to), entity.Stance{}) {
+			b.Pos, b.Vel.Y = to, 0
+		}
+		x.place = onWater
+		return
+	}
+	weight, lift, drag := boatWeight, 0.0, boatDrag
+	switch x.place {
+	case onWater:
+		lift = (level - b.Pos.Y) / float64(b.Size.Height)
+	case underStream:
+		weight = streamPull
+	case underWater:
+		lift, drag = deepLift, deepDrag
+	case onLand:
+		drag = slip
+	}
+	b.Vel = geom.Vec3{X: b.Vel.X * drag, Y: b.Vel.Y - weight, Z: b.Vel.Z * drag}
+	if lift > 0 {
+		b.Vel.Y = (b.Vel.Y + lift*buoyant) * upwards
+	}
+}
+
+// shipAt looks where a boat is. level is the surface of the water, slip the friction of the ground below.
+func (w *worker) shipAt(b *entity.Body) (place afloat, level, slip float64) {
+	box := b.Box()
+	// The upper side.
+	top := box
+	top.Min.Y, top.Max.Y = box.Max.Y, box.Max.Y+surfaceGap
+	under := false
+	for p := range within(top).all() {
+		state, _ := w.room.Blocks.Get(p)
+		water, _ := w.space.Fluids(state, p)
+		if water > 0 && top.Max.Y < float64(p.Y)+float64(water) {
+			if !w.s.data.Fluids[w.s.data.States[state].Fluid].Source {
+				return underStream, 0, 0
+			}
+			under = true
+		}
+	}
+	if under {
+		return underWater, 0, 0
+	}
+	// The lower side.
+	low := box
+	low.Max.Y = box.Min.Y + surfaceGap
+	level = math.Inf(-1)
+	for p := range within(low).all() {
+		state, _ := w.room.Blocks.Get(p)
+		if water, _ := w.space.Fluids(state, p); water > 0 {
+			surface := float64(float32(p.Y) + water)
+			level = max(level, surface)
+			if box.Min.Y < surface {
+				place = onWater
+			}
+		}
+	}
+	if place == onWater {
+		return onWater, level, 0
+	}
+	if slip = float64(w.space.Ground(box)); slip > 0 {
+		return onLand, 0, slip
+	}
+	return inAir, 0, 0
+}
+
+// within returns the blocks that a box reaches into.
+func within(b geom.AABB) cells {
+	last := func(v float64) int32 { return int32(math.Ceil(v)) - 1 }
+	return cells{blockAt(b.Min), geom.BlockPos{X: last(b.Max.X), Y: last(b.Max.Y), Z: last(b.Max.Z)}}
+}
+
+// waterAbove returns the height of the surface at the upper side of a boat that has fallen into water.
+func (w *worker) waterAbove(b *entity.Body) float64 {
+	c, top := within(b.Box()), b.Pos.Y+float64(b.Size.Height)
+	c.from.Y, c.to.Y = int32(math.Floor(top)), int32(math.Ceil(top-b.Vel.Y))
+	for y := c.from.Y; y <= c.to.Y; y++ {
+		most := float32(0)
+		for x := c.from.X; x <= c.to.X; x++ {
+			for z := c.from.Z; z <= c.to.Z; z++ {
+				p := geom.BlockPos{X: x, Y: y, Z: z}
+				state, _ := w.room.Blocks.Get(p)
+				water, _ := w.space.Fluids(state, p)
+				most = max(most, water)
+			}
+		}
+		if most < 1 {
+			return float64(y) + float64(most)
+		}
+	}
+	return float64(c.to.Y) + 1
+}
+
+func (x *Boat) paddle(s *Entities, e *entity.Entity, left, right bool) {
+	e.Set(s.known.paddleLeft, left)
+	e.Set(s.known.paddleRight, right)
+}
+
+func (x *Boat) settle(s *Entities, e *entity.Entity) {
+	x.show(s, e)
+	if len(e.Riders) == 0 {
+		x.paddle(s, e, false, false)
+	}
+}

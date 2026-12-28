@@ -1,0 +1,415 @@
+package entities
+
+import (
+	"math"
+
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+const (
+	arrowHit  key.Key = "minecraft:arrow"
+	thrown    key.Key = "minecraft:thrown"
+	pearlFall key.Key = "minecraft:ender_pearl"
+
+	eventArrowHit = 6 // code of out.Event
+
+	mouthGap   = float64(float32(0.1)) // blocks below the eyes where projectiles start
+	bowForce   = 3
+	throwForce = 1.5
+	pearlHurt  = 5
+	chickOdds  = 8
+	chickMany  = 32 // one of so many eggs with a chick has four
+)
+
+// Shot is a projectile that is about to fly.
+type Shot struct {
+	Kind   registry.ID // entity type
+	By     *entity.Entity
+	Item   item.Stack // empty for what is usual
+	Weapon item.Stack
+	At     geom.Vec3
+	Way    geom.Vec3 // direction, of any length
+	Force  float32   // blocks per tick
+	Spread float32   // how far it may miss
+	Damage float64   // of arrows, 0 for the usual one
+	Push   float32
+	Crit   bool
+	Pickup Pickup
+	Pierce int8
+	Fire   int32 // ticks
+}
+
+// Shoot lets a projectile fly. It returns nil when somebody objects, or the type is none.
+func (s *Entities) Shoot(l *tick.Level, x Shot) *entity.Entity {
+	if x.Kind < 0 || int(x.Kind) >= len(s.flights) || s.flights[x.Kind] == nil {
+		return nil
+	}
+	e := s.Types.New(s.NewID(), s.newUUID(), x.Kind)
+	p := &Projectile{
+		Item: x.Item, Weapon: x.Weapon, Damage: x.Damage, Crit: x.Crit, Pickup: x.Pickup, Pierce: x.Pierce, Fire: x.Fire, Push: x.Push, flight: s.flights[x.Kind], dice: dice(s.rand.Uint64()),
+	}
+	if p.Damage == 0 {
+		p.Damage = arrowDamage
+	}
+	if p.Item.Count <= 0 {
+		p.Item = s.one(p.flight.fallback)
+	}
+	if x.By != nil {
+		p.shooter, p.Owner = x.By.ID, x.By.UUID
+	}
+	e.Logic = p
+	n := math.Sqrt(x.Way.X*x.Way.X + x.Way.Y*x.Way.Y + x.Way.Z*x.Way.Z)
+	if n < tiny {
+		n = 1
+	}
+	miss := func() float64 { return (s.rand.Float64() - s.rand.Float64()) * shotSpread * float64(x.Spread) }
+	force := float64(x.Force)
+	speed, ok := limited(geom.Vec3{X: (x.Way.X/n + miss()) * force, Y: (x.Way.Y/n + miss()) * force, Z: (x.Way.Z/n + miss()) * force})
+	if !ok {
+		return nil
+	}
+	b := &e.Body
+	b.Pos, b.Vel = bounded(x.At), speed
+	b.Rot = geom.Rot{Yaw: float32(math.Atan2(speed.X, speed.Z) * 180 / math.Pi), Pitch: float32(math.Atan2(speed.Y, math.Hypot(speed.X, speed.Z)) * 180 / math.Pi)}
+	b.HeadYaw = b.Rot.Yaw
+	e.Next = *b
+	s.wrap(e, p)
+	if !s.env.Listener.Launching(e, x.By) || x.By != nil && !alive(x.By) {
+		return nil
+	}
+	s.enter(e, l)
+	return e
+}
+
+// wrap shows what a thrown item looks like.
+func (s *Entities) wrap(e *entity.Entity, x *Projectile) {
+	if slot := s.Types.Of(e.Type, "ThrowableItemProjectile", "DATA_ITEM_STACK"); slot != entity.NoSlot && x.Item.Count > 0 {
+		e.Set(slot, x.Item)
+	}
+}
+
+// ShootFrom is Shoot from the eyes of a being, the way it looks. lift raises the shot by some degrees.
+func (s *Entities) ShootFrom(by *entity.Entity, x Shot, lift float32) *entity.Entity {
+	x.By, x.At = by, by.Body.Pos
+	x.At.Y += float64(s.eye(by)) - mouthGap
+	look := by.Body.Rot
+	yaw, pitch := float64(look.Yaw)*math.Pi/180, float64(look.Pitch)*math.Pi/180
+	x.Way = geom.Vec3{X: -math.Sin(yaw) * math.Cos(pitch), Y: -math.Sin(pitch - float64(lift)*math.Pi/180), Z: math.Cos(yaw) * math.Cos(pitch)}
+	e := s.Shoot(s.Level(by), x)
+	if e != nil {
+		known := by.Body.Vel
+		if p, ok := by.Logic.(*Player); ok {
+			known = p.went
+		}
+		if by.Body.OnGround {
+			known.Y = 0
+		}
+		s.SetVelocity(e, plus(e.Body.Vel, known))
+	}
+	return e
+}
+
+func (s *Entities) shooterOf(e *entity.Entity, x *Projectile) *entity.Entity {
+	r := s.roomOf(e)
+	if by := r.ents.ByID(x.shooter); alive(by) {
+		return by
+	}
+	if x.Owner != (entity.UUID{}) {
+		if by := r.ents.ByUUID(x.Owner); alive(by) {
+			x.shooter = by.ID
+			return by
+		}
+	}
+	return nil
+}
+
+// shootsArrow is the shot of a skeleton.
+func shootsArrow(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	o := s.roomOf(e).ents.ByID(d.other)
+	if !alive(o) {
+		return
+	}
+	at := e.Body.Pos
+	at.Y += float64(m.eyes) - mouthGap
+	way := geom.Vec3{X: o.Body.Pos.X - e.Body.Pos.X, Y: o.Body.Pos.Y + float64(o.Body.Size.Height)/3 - at.Y, Z: o.Body.Pos.Z - e.Body.Pos.Z}
+	way.Y += math.Hypot(way.X, way.Z) * 0.2
+	level := float64(s.env.Rules.Difficulty(s.Level(e)))
+	shot := Shot{
+		Kind: s.known.arrow, By: e, Weapon: m.Gear[MainHand], At: at, Way: way, Force: 1.6, Spread: float32(14 - 4*level),
+		Damage: float64(d.n)*2 + level*0.11 + (s.rand.Float64()-s.rand.Float64())*0.57425,
+	}
+	if m.Fire > 0 {
+		shot.Fire = fireOnHit
+	}
+	if s.Shoot(s.Level(e), shot) != nil {
+		s.play(e, "minecraft:entity.skeleton.shoot", 1, 1/(s.rand.Float32()*0.4+0.8), true)
+	}
+}
+
+// --- what players shoot and throw ---------------------------------------------------------------------------------------
+
+// throws are the items that fly when a player uses them.
+var throws = map[key.Key]struct {
+	kind  key.Key
+	lift  float32
+	force float32
+	sound key.Key
+}{
+	"minecraft:snowball":          {"minecraft:snowball", 0, throwForce, "minecraft:entity.snowball.throw"},
+	"minecraft:egg":               {"minecraft:egg", 0, throwForce, "minecraft:entity.egg.throw"},
+	"minecraft:blue_egg":          {"minecraft:egg", 0, throwForce, "minecraft:entity.egg.throw"},
+	"minecraft:brown_egg":         {"minecraft:egg", 0, throwForce, "minecraft:entity.egg.throw"},
+	"minecraft:ender_pearl":       {"minecraft:ender_pearl", 0, throwForce, "minecraft:entity.ender_pearl.throw"},
+	"minecraft:experience_bottle": {"minecraft:experience_bottle", 20, 0.7, "minecraft:entity.experience_bottle.throw"},
+	"minecraft:splash_potion":     {"minecraft:splash_potion", 20, 0.5, "minecraft:entity.splash_potion.throw"},
+	"minecraft:lingering_potion":  {"minecraft:lingering_potion", 20, 0.5, "minecraft:entity.lingering_potion.throw"},
+}
+
+// ThrowItem lets a player throw what it holds, such as a snowball. It returns false when that does not fly.
+func (s *Entities) ThrowItem(p *Player, off bool) bool {
+	slot := p.slot(off)
+	st := p.Inventory.Get(slot)
+	if !alive(p.Entity) || p.Dead() || p.Mode == Spectator || st.Count <= 0 {
+		return false
+	}
+	how, ok := throws[s.data.Items[st.Item].Key]
+	if !ok {
+		return false
+	}
+	flying := st
+	flying.Count = 1
+	e := s.ShootFrom(p.Entity, Shot{Kind: s.Types.ID(how.kind), Item: flying, Force: how.force, Spread: 1}, how.lift)
+	if e == nil {
+		return false
+	}
+	s.play(p.Entity, how.sound, 0.5, 0.4/(s.rand.Float32()*0.4+0.8), true)
+	p.use(slot, st)
+	return true
+}
+
+// use takes one item out of a slot, unless a listener has put something else there.
+func (p *Player) use(slot int, was item.Stack) {
+	if st := p.Inventory.Get(slot); !p.Abilities.Instabuild && st.Count > 0 && st.Item == was.Item {
+		st.Count--
+		p.Inventory.Set(slot, st)
+	}
+}
+
+// blunt wears off the tool in a slot, unless a listener has put something else there.
+func (s *Entities) blunt(p *Player, slot int, was item.Stack) {
+	if st := p.Inventory.Get(slot); s.env.Weapons != nil && !p.Abilities.Instabuild && st.Count > 0 && st.Item == was.Item {
+		p.Inventory.Set(slot, s.env.Weapons.Blunt(st))
+	}
+}
+
+func (p *Player) slot(off bool) int {
+	if off {
+		return inventorySlots[OffHand]
+	}
+	return p.Held
+}
+
+// ammunition finds the arrows that a player would shoot: in its hands first, then anywhere.
+func (s *Entities) ammunition(p *Player) (slot int, ok bool) {
+	fits := func(i int) bool {
+		st := p.Inventory.Get(i)
+		return st.Count > 0 && s.data.Tagged(itemTypes, "minecraft:arrows", st.Item)
+	}
+	for _, i := range [...]int{inventorySlots[OffHand], p.Held} {
+		if fits(i) {
+			return i, true
+		}
+	}
+	for i := range allSlots {
+		if fits(i) {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+// CanDraw reports whether a player has something to shoot with its bow.
+func (s *Entities) CanDraw(p *Player) bool {
+	_, ok := s.ammunition(p)
+	return ok || p.Abilities.Instabuild
+}
+
+// ShootBow lets a player shoot the bow that it has drawn for some ticks. It returns false when nothing flies.
+func (s *Entities) ShootBow(p *Player, off bool, ticks int32) bool {
+	slot := p.slot(off)
+	weapon, force := p.Inventory.Get(slot), drawn(ticks)
+	if !alive(p.Entity) || p.Dead() || !s.isItem(weapon, bow) || float64(force) < 0.1 || !s.CanDraw(p) {
+		return false
+	}
+	at, found := s.ammunition(p)
+	arrow := s.one("minecraft:arrow")
+	if found {
+		arrow = p.Inventory.Get(at)
+		arrow.Count = 1
+	}
+	shot := Shot{Kind: s.known.arrow, Item: arrow, Weapon: weapon, Force: force * bowForce, Spread: 1, Crit: force >= 1, Pickup: Anybody}
+	if s.isItem(arrow, "minecraft:spectral_arrow") {
+		shot.Kind = s.Types.ID("minecraft:spectral_arrow")
+	}
+	free := p.Abilities.Instabuild
+	if s.env.Weapons != nil {
+		extra := s.env.Weapons.Shot(weapon, arrow)
+		shot.Push, shot.Fire = extra.Push, extra.Fire
+		if extra.Damage > 0 {
+			shot.Damage = arrowDamage + extra.Damage
+		}
+		free = free || extra.Endless
+	}
+	if free {
+		shot.Pickup = CreativeOnly
+	}
+	if s.ShootFrom(p.Entity, shot, 0) == nil {
+		return false
+	}
+	s.play(p.Entity, "minecraft:entity.arrow.shoot", 1, 1/(s.rand.Float32()*0.4+1.2)+force*0.5, true)
+	if !free && found {
+		p.use(at, arrow)
+	}
+	s.blunt(p, slot, weapon)
+	return true
+}
+
+// collect lets a player take an arrow that is stuck.
+func (s *Entities) collect(p *Player, e *entity.Entity, x *Projectile) {
+	if !x.flight.arrow || !x.stuck || x.shake > 0 || x.Pickup == Nobody || x.Pickup == CreativeOnly && !p.Abilities.Instabuild ||
+		x.flight.kept && x.Owner != (entity.UUID{}) && x.Owner != p.UUID {
+		return
+	}
+	if x.Pickup == Anybody && !p.Abilities.Instabuild {
+		if p.room(s, x.Item) <= 0 || p.Inventory.Give(x.Item, p.Held).Count > 0 {
+			return
+		}
+	}
+	s.taken(e, p.Entity, 1)
+	s.exit(e, entity.Discarded)
+}
+
+// --- what they do when they land ----------------------------------------------------------------------------------------
+
+func hatches(s *Entities, e *entity.Entity, _ *Projectile, _ *entity.Entity) {
+	if s.rand.IntN(chickOdds) != 0 {
+		return
+	}
+	n := 1
+	if s.rand.IntN(chickMany) == 0 {
+		n = 4
+	}
+	kind := s.Types.ID("minecraft:chicken")
+	if kind == registry.None {
+		return
+	}
+	for range n {
+		chick := s.newMob(kind, e.Body.Pos)
+		s.finish(chick, s.Level(e), Thrown)
+		s.SetGrowth(chick, -childhood)
+		chick.Body.Rot = geom.Rot{Yaw: e.Body.Rot.Yaw}
+		chick.Next = chick.Body
+		s.appear(chick, s.Level(e), Thrown)
+	}
+}
+
+// carries takes who threw a pearl to where it landed.
+func carries(s *Entities, e *entity.Entity, x *Projectile, _ *entity.Entity) {
+	by, l := s.shooterOf(e, x), s.Level(e)
+	if by == nil || LivingOf(by) == nil || LivingOf(by).Dead() {
+		return
+	}
+	at := x.start
+	if s.Dismount(by); !alive(by) {
+		return
+	}
+	if by = s.Teleport(by, Place{Level: l, Pos: at, Rot: by.Body.Rot}, "ENDER_PEARL"); by == nil {
+		return
+	}
+	s.sound(l, at, "minecraft:entity.player.teleport", sourcePlayers, 1, 1)
+	s.Hurt(by, Source{Type: s.Damage(pearlFall).Type, Direct: e}, pearlHurt)
+}
+
+func teaches(s *Entities, e *entity.Entity, _ *Projectile, _ *entity.Entity) {
+	s.Award(s.Level(e), e.Body.Pos, 3+s.rand.Int32N(5)+s.rand.Int32N(5))
+}
+
+// evades lets an enderman jump away from something that flies at it.
+func (s *Entities) evades(e *entity.Entity, _ *Mob) bool {
+	r := s.roomOf(e)
+	for range 64 {
+		at := plus(e.Body.Pos, geom.Vec3{X: (s.rand.Float64() - 0.5) * 2 * jumpSide, Y: float64(s.rand.Int32N(jumpUp) - jumpUp/2), Z: (s.rand.Float64() - 0.5) * 2 * jumpSide})
+		if spot, ok := s.landing(r, r.space, e.Body.Size, at); ok {
+			jumpsAway(s, e, nil, &deed{at: spot})
+			return true
+		}
+	}
+	return false
+}
+
+// --- saved forms --------------------------------------------------------------------------------------------------------
+
+func (x *Projectile) save(s *Entities, _ *entity.Entity, c *nbt.Compound) {
+	if x.Owner != (entity.UUID{}) {
+		c.Put("Owner", uuidInts(x.Owner))
+	}
+	note(c, "Fire", short(x.Fire), x.Fire == 0)
+	if !x.flight.arrow {
+		if x.Item.Count > 0 {
+			c.Put("Item", s.env.Items.Encode(x.Item))
+		}
+		return
+	}
+	c.Put("damage", x.Damage).Put("pickup", int8(x.Pickup)).Put("life", short(x.life)).PutBool("inGround", x.stuck).PutBool("crit", x.Crit)
+	c.Put("shake", int8(x.shake)).Put("PierceLevel", x.Pierce)
+	if x.Item.Count > 0 {
+		c.Put("item", s.env.Items.Encode(x.Item))
+	}
+	if x.Weapon.Count > 0 {
+		c.Put("weapon", s.env.Items.Encode(x.Weapon))
+	}
+}
+
+func (s *Entities) loadProjectile(e *entity.Entity, c *nbt.Compound) {
+	x := &Projectile{flight: s.flights[e.Type], dice: dice(s.rand.Uint64())}
+	id, _ := c.Get("Owner")
+	x.Owner, _ = uuidOf(id)
+	x.Fire = number(c, "Fire", 0)
+	name := "Item"
+	if x.flight.arrow {
+		name = "item"
+		x.Damage, x.Pickup, x.life = decimal(c, "damage", arrowDamage), Pickup(min(max(number(c, "pickup", 0), 0), int32(CreativeOnly))), number(c, "life", 0)
+		x.stuck, _ = c.Bool("inGround")
+		x.Crit, _ = c.Bool("crit")
+		x.shake, x.Pierce = number(c, "shake", 0), int8(min(max(number(c, "PierceLevel", 0), 0), math.MaxInt8))
+		x.in, x.held = blockAt(e.Body.Pos), unknownState
+		x.Weapon = s.savedStack(c, "weapon")
+	}
+	if x.Item = s.savedStack(c, name); x.Item.Count <= 0 {
+		x.Item = s.one(x.flight.fallback)
+	}
+	x.away = true
+	e.Logic = x
+	s.wrap(e, x)
+}
+
+// unknownState is no block state, so that a loaded arrow looks what holds it.
+const unknownState = registry.State(math.MaxUint32)
+
+func (s *Entities) savedStack(c *nbt.Compound, name string) item.Stack {
+	saved, ok := c.Compound(name)
+	if !ok {
+		return item.Stack{}
+	}
+	st, err := s.env.Items.Decode(saved)
+	if err != nil {
+		return item.Stack{}
+	}
+	return st
+}

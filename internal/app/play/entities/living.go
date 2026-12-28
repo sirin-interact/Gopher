@@ -2,9 +2,12 @@ package entities
 
 import (
 	"math"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -30,6 +33,7 @@ type Living struct {
 	fellFrom float64 // deepest fall that hurt since the last pause
 	lastPain int32
 	hissed   int32 // when a flame on it went out last
+	scared   int32 // age until which it runs from what hurt it
 }
 
 type being interface{ living() *Living }
@@ -171,6 +175,9 @@ func (s *Entities) lightFooted(boots item.Stack) bool {
 }
 
 func (s *Entities) eye(e *entity.Entity) float32 {
+	if m, ok := e.Logic.(*Mob); ok {
+		return m.eyes
+	}
 	_, eye := s.Types.Size(e.Type, e.Body.Pose, false)
 	return eye
 }
@@ -198,7 +205,7 @@ func (s *Entities) endure(r *room, e *entity.Entity, l *Living, ghost bool) {
 		e.SetFlag(s.known.flags, flagBurning, false)
 		return
 	}
-	if s.stifled(r, e, eye) {
+	if s.stifled(r.space, &e.Body, eye) {
 		s.Hurt(e, s.Damage(inWall), 1)
 	}
 	if s.in(r, e) {
@@ -213,15 +220,15 @@ func (s *Entities) endure(r *room, e *entity.Entity, l *Living, ghost bool) {
 }
 
 // stifled reports whether the eyes are inside of a solid block.
-func (s *Entities) stifled(r *room, e *entity.Entity, eye float32) bool {
-	width := e.Body.Size.Width * eyeWidth
-	at := e.Body.Pos
+func (s *Entities) stifled(sp *entity.Space, b *entity.Body, eye float32) bool {
+	width := b.Size.Width * eyeWidth
+	at := b.Pos
 	at.Y += float64(eye) - wallMargin/2
 	box := entity.Size{Width: width}.At(at)
 	box.Max.Y += wallMargin
 	for p := range cellsIn(box).all() {
-		state, ok := r.Blocks.Get(p)
-		if ok && s.data.States[state].Flags&registry.Suffocates != 0 && r.space.Touches(box, p) {
+		state, ok := sp.Blocks.Get(p)
+		if ok && s.data.States[state].Flags&registry.Suffocates != 0 && sp.Touches(box, p) {
 			return true
 		}
 	}
@@ -271,6 +278,10 @@ func (s *Entities) die(e *entity.Entity, l *Living, src Source) {
 	if isPlayer {
 		s.lastWill(p, &d)
 	}
+	m, isMob := e.Logic.(*Mob)
+	if isMob {
+		s.leave(e, m, src, &d)
+	}
 	if !s.env.Listener.Dying(e, &d) {
 		if alive(e) && l.Dead() {
 			s.SetHealth(e, float32(l.Value(s.known.maxHealth)))
@@ -290,6 +301,13 @@ func (s *Entities) die(e *entity.Entity, l *Living, src Source) {
 		e.SetFlag(s.known.flags, flagBurning, false)
 		s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.death})
 		s.setPose(e, s.known.dying)
+	}
+	if isMob {
+		if x, ok := m.Nature.(interface {
+			divide(*Entities, *entity.Entity)
+		}); ok {
+			x.divide(s, e)
+		}
 	}
 	for _, st := range d.Drops {
 		s.DropItem(level, mouth, s.scattered(), st, throwDelay)
@@ -316,6 +334,7 @@ func (s *Entities) show(e *entity.Entity, m out.Message) {
 func (s *Entities) voice() float32 { return (s.rand.Float32()-s.rand.Float32())*0.2 + 1 }
 
 func (s *Entities) cry(e *entity.Entity, damage registry.ID) {
+	s.call(e, "hurt")
 	if _, ok := e.Logic.(*Player); ok {
 		name := key.Key("minecraft:entity.player.hurt")
 		if more := s.hurtOf(damage).sound; more != "" {
@@ -326,6 +345,7 @@ func (s *Entities) cry(e *entity.Entity, damage registry.ID) {
 }
 
 func (s *Entities) cryOut(e *entity.Entity) {
+	s.call(e, "death")
 	if _, ok := e.Logic.(*Player); ok {
 		s.play(e, "minecraft:entity.player.death", 1, s.voice(), false)
 	}
@@ -333,6 +353,8 @@ func (s *Entities) cryOut(e *entity.Entity) {
 
 // Sound sources, which players can turn down one by one.
 const (
+	sourceHostile uint8 = 5
+	sourceNeutral uint8 = 6
 	sourcePlayers uint8 = 7
 	sourceAmbient uint8 = 8
 )
@@ -343,15 +365,58 @@ func (s *Entities) play(e *entity.Entity, name key.Key, volume, pitch float32, a
 	if quiet, _ := e.Meta[s.known.silent].(bool); quiet {
 		return
 	}
-	source, except := sourceAmbient, e
-	if _, ok := e.Logic.(*Player); ok {
-		source = sourcePlayers
-	}
+	source, except := s.sourceOf(e), e
 	if all {
 		except = nil
 	}
-	s.env.Audience.Near(s.Level(e), e.Body.Pos, soundReach*float64(max(volume, 1)), except, &out.Sound{
-		ID: s.data.ID(sounds, name), Name: name, Range: -1, Source: source, At: e.Body.Pos, Entity: -1,
-		Volume: volume, Pitch: pitch, Seed: s.rand.Int64(),
+	s.soundExcept(s.Level(e), e.Body.Pos, name, source, volume, pitch, except)
+}
+
+func (s *Entities) sourceOf(e *entity.Entity) uint8 {
+	switch l := e.Logic.(type) {
+	case *Player:
+		return sourcePlayers
+	case *Mob:
+		if s.Types.Info(e.Type).Is("Monster") || l.kind != nil && l.kind.prowls {
+			return sourceHostile
+		}
+	case thing:
+		return sourceAmbient
+	}
+	return sourceNeutral
+}
+
+// sound lets everybody around a place hear something.
+func (s *Entities) sound(l *tick.Level, at geom.Vec3, name key.Key, source uint8, volume, pitch float32) {
+	s.soundExcept(l, at, name, source, volume, pitch, nil)
+}
+
+func (s *Entities) soundExcept(l *tick.Level, at geom.Vec3, name key.Key, source uint8, volume, pitch float32, except *entity.Entity) {
+	s.env.Audience.Near(l, at, soundReach*float64(max(volume, 1)), except, &out.Sound{
+		ID: s.data.ID(sounds, name), Name: name, Range: -1, Source: source, At: at, Entity: -1, Volume: volume, Pitch: pitch, Seed: s.rand.Int64(),
 	})
+}
+
+// call lets a mob make one of its sounds.
+func (s *Entities) call(e *entity.Entity, sound string) {
+	m, ok := e.Logic.(*Mob)
+	if !ok || m.kind == nil || m.kind.voice == "" {
+		return
+	}
+	pitch := s.voice()
+	if m.Baby() {
+		pitch += 0.5
+	}
+	if x, ok := m.Nature.(*Slime); ok {
+		s.play(e, x.voice(sound), 0.4*float32(x.Size), pitch*0.8, true)
+		return
+	}
+	name := key.Key("minecraft:entity." + m.kind.voice + "." + sound)
+	if kind, ok := e.Extra.String("sound_variant"); ok {
+		_, kind, _ = strings.Cut(string(canonical(kind)), ":")
+		if own := key.Key("minecraft:entity." + m.kind.voice + "_" + kind + "." + sound); s.data.ID(sounds, own) != registry.None {
+			name = own
+		}
+	}
+	s.play(e, name, m.kind.loud, pitch, true)
 }

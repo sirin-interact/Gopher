@@ -153,7 +153,7 @@ func New(o Options) (*Game, error) {
 	}
 	g.effects = newEffects(g)
 	g.publisher = publish.New(publish.Options{
-		Data: o.Data, Codec: o.Codec, Framer: o.Framer, Network: o.Network, Looks: looks{}, Workers: o.Pool.Workers(), SendRate: o.SendRate, Log: o.Log,
+		Data: o.Data, Codec: o.Codec, Framer: o.Framer, Network: o.Network, Looks: looks{g.entities}, Workers: o.Pool.Workers(), SendRate: o.SendRate, Log: o.Log,
 		Chunks: g.chunks.Viewers(func(l *tick.Level) int { return o.World(l.Dim.Key).Simulation }),
 		Reach:  func(l *tick.Level, kind registry.ID) int32 { return o.World(l.Dim.Key).Reach(kind) },
 	})
@@ -240,13 +240,13 @@ func (g *Game) Parts() (port.LevelStore, server.Worlds, server.Players) {
 }
 
 // looks tells clients what entities look like. All publish workers use it at once.
-type looks struct{}
+type looks struct{ *entities.Entities }
 
-func (looks) Data(e *entity.Entity) int32 {
+func (o looks) Data(e *entity.Entity) int32 {
 	if f, ok := e.Logic.(*blocks.Falling); ok {
 		return int32(f.State)
 	}
-	return 0
+	return o.Entities.Data(e)
 }
 
 func (looks) Details(e *entity.Entity, dst []out.Message) []out.Message {

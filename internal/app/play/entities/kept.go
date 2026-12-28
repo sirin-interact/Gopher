@@ -84,8 +84,15 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	case *Orb:
 		x.next.drift = x.drift
 	}
+	if left, ok := e.Extra.List(passengers); ok {
+		fresh.Extra.Put(passengers, left)
+	} else {
+		fresh.Extra.Delete(passengers)
+	}
 	e.Logic, e.Extra, e.Tags = fresh.Logic, fresh.Extra, fresh.Tags
+	edit(e, func(b *entity.Body) { b.Size = fresh.Body.Size })
 	if l := s.Level(e); l != nil && l.Ents.ByID(e.ID) == e {
+		l.Ents.Moved(e)
 		if x, ok := e.Logic.(bound); ok {
 			x.bind(s, l, e.ID)
 		}

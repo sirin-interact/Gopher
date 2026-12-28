@@ -1,8 +1,11 @@
 package entities
 
 import (
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -25,6 +28,29 @@ type Listener interface {
 	Appearing(dropped *entity.Entity, st item.Stack) bool
 	Teleporting(e *entity.Entity, to *Place, cause string) bool
 	Respawning(p *Player, to *Place)
+
+	// Spawning is asked before a being that is no player appears.
+	Spawning(e *entity.Entity, l *tick.Level, why Reason) bool
+	// Changing is asked before a being replaces a block.
+	Changing(e *entity.Entity, at geom.BlockPos, to registry.State) bool
+	// Priming is asked before something explodes.
+	Priming(e *entity.Entity, power *float32, fire *bool) bool
+	// Touching is asked before a player uses its hand on an entity.
+	Touching(p *Player, e *entity.Entity, t Touch) bool
+	// Launching is asked before a projectile flies. by is nil when nobody shot it.
+	Launching(e, by *entity.Entity) bool
+	// Striking is asked before a projectile acts on what it hits.
+	Striking(e *entity.Entity, h *Impact) bool
+	Boarding(rider, vehicle *entity.Entity) bool
+	Leaving(rider, vehicle *entity.Entity) bool
+}
+
+// Impact is what a projectile hits, an entity or a block.
+type Impact struct {
+	Entity *entity.Entity // nil for a block
+	Block  geom.BlockPos
+	Face   geom.Face
+	At     geom.Vec3
 }
 
 // Hit is damage before armor and other protection count.
@@ -77,3 +103,12 @@ func (Quiet) Picking(_, _ *entity.Entity, _ int32) bool       { return true }
 func (Quiet) Appearing(*entity.Entity, item.Stack) bool       { return true }
 func (Quiet) Teleporting(*entity.Entity, *Place, string) bool { return true }
 func (Quiet) Respawning(*Player, *Place)                      {}
+
+func (Quiet) Spawning(*entity.Entity, *tick.Level, Reason) bool           { return true }
+func (Quiet) Changing(*entity.Entity, geom.BlockPos, registry.State) bool { return true }
+func (Quiet) Priming(*entity.Entity, *float32, *bool) bool                { return true }
+func (Quiet) Touching(*Player, *entity.Entity, Touch) bool                { return true }
+func (Quiet) Launching(_, _ *entity.Entity) bool                          { return true }
+func (Quiet) Striking(*entity.Entity, *Impact) bool                       { return true }
+func (Quiet) Boarding(_, _ *entity.Entity) bool                           { return true }
+func (Quiet) Leaving(_, _ *entity.Entity) bool                            { return true }

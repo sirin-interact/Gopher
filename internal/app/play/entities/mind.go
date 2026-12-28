@@ -1,0 +1,464 @@
+package entities
+
+import (
+	"math"
+
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/entity/path"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+)
+
+// mind is what a being thinks about. Nobody else looks at it while the world is frozen.
+type mind struct {
+	dice         dice
+	goals, hunts uint32 // that it follows now, one bit each
+	idle         int32  // ticks since a player was close by
+
+	// Where it goes.
+	way     []geom.BlockPos
+	at      int // place in way
+	pace    float64
+	goal    geom.Vec3 // that way was found for
+	failed  int32     // ways in a row that did not get there
+	refused int32     // one more than its age when it last was not allowed to look for a way
+	toll    int32     // places it looked at for its last way, or would
+	want    steering
+	origin  geom.Vec3 // where it was when it was looked after last
+	slow    int32     // ticks since then
+
+	// Where it looks.
+	look    geom.Vec3
+	looking int32 // ticks
+	turn    float32
+
+	// Whom it has to do with.
+	target entity.ID
+	lost   int32 // ticks since it saw its target
+	noted  int32 // age at the last hit it has reacted to
+	mate   entity.ID
+	feeder entity.ID // the player whose food it follows
+	parent entity.ID
+	feared entity.ID
+	watch  entity.ID
+	glance geom.Vec3 // direction
+
+	// Seconds and turns that its goals count.
+	watching, calm, courting, retry, rest, chew int32
+	aiming, sighted, strafe                     int32
+	around, back                                bool
+
+	quiet int32 // ticks since its last call, from below 0 on
+	pout  int32 // ticks that it still shakes its head
+}
+
+// steering is where the legs carry a being right now.
+type steering struct {
+	to       geom.Vec3
+	pace     float64
+	on       bool
+	hopping  bool // until it is on the ground again
+	sideways bool // moves by ahead and side without turning
+	ahead    float64
+	side     float64
+}
+
+// limb is a part of the body that only one goal can use at a time.
+type limb uint8
+
+const (
+	walks limb = 1 << iota
+	looks
+	jumps
+	aims
+	parts = 4
+)
+
+// goal is something a being may want. Those with a lower rank take the parts of the body they need from others.
+type goal struct {
+	rank  int8
+	uses  limb
+	each  bool                // runs in every tick, not only in every second one
+	begin func(*thought) bool // whether to start now
+	stay  func(*thought) bool
+	run   func(*thought) // may be nil
+	end   func(*thought) // may be nil
+}
+
+// choose decides which goals of a list a being follows, and follows them.
+func (t *thought) choose(list []goal, running *uint32) {
+	if t.odd() {
+		for i := range list {
+			if g := &list[i]; *running>>i&1 != 0 && g.each && g.run != nil {
+				g.run(t)
+			}
+		}
+		return
+	}
+	stop := func(i int) {
+		*running &^= 1 << i
+		if g := &list[i]; g.end != nil {
+			g.end(t)
+		}
+	}
+	held := [parts]int{-1, -1, -1, -1}
+	for i := range list {
+		if *running>>i&1 == 0 {
+			continue
+		}
+		if !list[i].stay(t) {
+			stop(i)
+			continue
+		}
+		for part := range parts {
+			if list[i].uses>>part&1 != 0 {
+				held[part] = i
+			}
+		}
+	}
+	for i := range list {
+		g := &list[i]
+		if *running>>i&1 != 0 {
+			continue
+		}
+		free := true
+		for part, by := range held {
+			free = free && (g.uses>>part&1 == 0 || by < 0 || list[by].rank > g.rank)
+		}
+		if t.looked = false; !free || !g.begin(t) {
+			continue
+		}
+		// The way that the new goal has just found must outlive the end of the old ones.
+		way, at := t.m.mind.way, t.m.mind.at
+		for part, by := range held {
+			if g.uses>>part&1 == 0 {
+				continue
+			}
+			if by >= 0 && *running>>by&1 != 0 {
+				stop(by)
+			}
+			held[part] = i
+		}
+		if t.looked {
+			t.m.mind.way, t.m.mind.at = way, at
+		}
+		*running |= 1 << i
+	}
+	for i := range list {
+		if g := &list[i]; *running>>i&1 != 0 && g.run != nil {
+			g.run(t)
+		}
+	}
+}
+
+// odd tells the ticks apart in which goals are not reconsidered.
+func (t *thought) odd() bool { return (t.e.Age+int32(t.e.ID))&1 != 0 }
+
+func (t *thought) think() {
+	m := t.m
+	t.choose(m.kind.hunts, &m.mind.hunts)
+	t.choose(m.kind.goals, &m.mind.goals)
+	t.follow()
+	if m.kind.act != nil {
+		m.kind.act(t)
+	}
+	t.steer()
+	t.turnHead()
+	t.speak()
+}
+
+const (
+	leastWay     = 2.5000003e-7 // squared
+	sharpestTurn = 90
+	restCheck    = 100 // ticks between two looks whether a being gets on
+)
+
+// steer turns the wish to be somewhere into the way the legs go.
+func (t *thought) steer() {
+	m, b, w := t.m, t.b, &t.m.mind.want
+	speed := float32(w.pace * m.power(&t.w.s.known).speed)
+	switch {
+	case w.sideways:
+		w.sideways = false
+		t.gait.ahead, t.gait.side, t.gait.pace = w.ahead*float64(speed), w.side*float64(speed), speed
+		if !t.safe(&t.gait) {
+			t.gait.ahead, t.gait.side = float64(speed), 0
+		}
+	case w.hopping:
+		t.gait.ahead, t.gait.pace = float64(speed), speed
+		w.hopping = !b.OnGround
+	case w.on:
+		w.on = false
+		d := geom.Vec3{X: w.to.X - b.Pos.X, Y: w.to.Y - b.Pos.Y, Z: w.to.Z - b.Pos.Z}
+		if d.X*d.X+d.Y*d.Y+d.Z*d.Z < leastWay {
+			return
+		}
+		b.Rot.Yaw = turned(geom.Rot{Yaw: towards(b.Rot.Yaw, yawTo(d), sharpestTurn)}).Yaw
+		t.gait.ahead, t.gait.pace = float64(speed), speed
+		if t.blocked(d) {
+			t.gait.jump, w.hopping = true, true
+		}
+	}
+}
+
+// blocked reports whether a being has to jump to get on.
+func (t *thought) blocked(d geom.Vec3) bool {
+	b := t.b
+	if d.Y > t.m.power(&t.w.s.known).step && d.X*d.X+d.Z*d.Z < float64(max(1, b.Size.Width)) {
+		return true
+	}
+	p := blockAt(b.Pos)
+	state, _ := t.w.room.Blocks.Get(p)
+	top := t.w.s.terrain.Top(state)
+	if top <= 0 || b.Pos.Y >= float64(p.Y)+float64(top) {
+		return false
+	}
+	kind := t.w.s.terrain.Kind(state)
+	return kind != path.WoodenDoor && kind != path.OpenDoor && kind != path.IronDoor && kind != path.Fence
+}
+
+// safe reports whether there is ground where a being goes without looking.
+func (t *thought) safe(g *gait) bool {
+	b := t.b
+	sin, cos := math.Sincos(float64(b.Rot.Yaw) * math.Pi / 180)
+	at := geom.Vec3{X: b.Pos.X + g.side*cos - g.ahead*sin, Y: b.Pos.Y + 0.5, Z: b.Pos.Z + g.ahead*cos + g.side*sin}
+	return t.w.paths.Stands(blockAt(at))
+}
+
+func yawTo(d geom.Vec3) float32 { return float32(math.Atan2(d.Z, d.X)*180/math.Pi) - 90 }
+
+func pitchTo(d geom.Vec3) float32 {
+	return float32(-math.Atan2(d.Y, math.Hypot(d.X, d.Z)) * 180 / math.Pi)
+}
+
+// between180 brings an angle into the range from -180 to 180.
+func between180(a float32) float32 {
+	a = float32(math.Mod(float64(a), 360))
+	if a >= 180 {
+		a -= 360
+	} else if a < -180 {
+		a += 360
+	}
+	return a
+}
+
+// towards turns an angle to another one, by no more than most.
+func towards(from, to, most float32) float32 {
+	return from + min(max(between180(to-from), -most), most)
+}
+
+const (
+	headTurn     = 10
+	headLift     = 40
+	mostHeadTurn = 75 // away from the body
+	lookFor      = 2  // ticks
+)
+
+func (t *thought) lookAt(at geom.Vec3, turn float32) {
+	t.m.mind.look, t.m.mind.looking, t.m.mind.turn = at, lookFor, turn
+}
+
+func (t *thought) lookAtEntity(o *entity.Entity, turn float32) {
+	at := o.Body.Pos
+	at.Y += float64(t.w.s.eye(o))
+	t.lookAt(at, turn)
+}
+
+func (t *thought) turnHead() {
+	b, m := t.b, t.m
+	if m.mind.looking > 0 {
+		m.mind.looking--
+		d := geom.Vec3{X: m.mind.look.X - b.Pos.X, Y: m.mind.look.Y - b.Pos.Y - float64(m.eyes), Z: m.mind.look.Z - b.Pos.Z}
+		if math.Abs(d.X) > 1e-5 || math.Abs(d.Z) > 1e-5 {
+			b.HeadYaw = towards(b.HeadYaw, yawTo(d), m.mind.turn)
+		}
+		b.Rot.Pitch = towards(b.Rot.Pitch, pitchTo(d), headLift)
+	} else {
+		b.HeadYaw = towards(b.HeadYaw, b.Rot.Yaw, headTurn)
+		b.Rot.Pitch = towards(b.Rot.Pitch, 0, headLift)
+	}
+	if t.walking() {
+		b.HeadYaw = b.Rot.Yaw + min(max(between180(b.HeadYaw-b.Rot.Yaw), -mostHeadTurn), mostHeadTurn)
+	}
+}
+
+// --- ways ---------------------------------------------------------------------------------------------------------------
+
+func (t *thought) walking() bool { return t.m.mind.at < len(t.m.mind.way) }
+
+func (t *thought) halt() {
+	t.m.mind.way, t.m.mind.at = t.m.mind.way[:0], 0
+}
+
+const (
+	visitsPerBlock = 16
+	deepest        = 16 // blocks below a goal in the air at which its ground is looked for
+	mostDrop       = 3
+)
+
+// Looking for a way costs about as much as the places it looks at.
+const (
+	mostPlaces  = 1 << 14 // of all beings in a tick, before they have to take turns
+	chunkPlaces = 1 << 12 // of the beings of one chunk in a tick, before the others have to wait
+	mostTurns   = 1 << 10
+)
+
+// shareOut makes beings look for ways less often the more places they looked at in the last tick.
+func (s *Entities) shareOut() {
+	places := 0
+	for i := range s.workers {
+		if f := s.workers[i].paths; f != nil {
+			places += f.Looked
+			f.Looked = 0
+		}
+	}
+	s.turns = int32(min(1+places*int(s.turns)/mostPlaces, mostTurns))
+}
+
+// queue returns how many turns the beings of a chunk need that were not allowed to look for a way.
+func queue(list []*entity.Entity) int32 {
+	places := 0
+	for _, e := range list {
+		if m, ok := e.Logic.(*Mob); ok && m.mind.refused != 0 && e.Age-m.mind.refused <= 1 {
+			places += int(m.mind.toll)
+		}
+	}
+	return int32(min(1+places/(2*chunkPlaces), mostTurns)) // each one thinks in every second tick
+}
+
+// mayLook reports whether a being may look for a way now. Lots decide when many want to, the same on any worker.
+func (t *thought) mayLook() bool {
+	w, m := t.w, &t.m.mind
+	full := w.paths.Looked-w.looked >= chunkPlaces
+	if !full && (w.turns <= 1 || roll(t.e, 1)*float32(w.turns) < 1) {
+		m.refused = 0
+		return true
+	}
+	if m.refused = t.e.Age + 1; full {
+		m.toll = w.toll
+	}
+	return false
+}
+
+func (t *thought) sight() float64 { return t.m.power(&t.w.s.known).sight }
+
+// walker describes how a being gets on.
+func (t *thought) walker() *path.Walker {
+	w := &t.w.who
+	*w = path.Walks(t.b.Size.Width, t.b.Size.Height)
+	w.Costs, w.Climb = &t.m.kind.costs, max(w.Climb, t.m.power(&t.w.s.known).step)
+	w.Drop = mostDrop
+	return w
+}
+
+// inset is how far the middle of a being is from the corner of the blocks it takes up.
+func (t *thought) inset() float64 { return float64(int32(t.b.Size.Width+1)) / 2 }
+
+// walk looks for a way to a place and starts to follow it. It returns whether the way gets there. Whoever calls it has asked mayLook.
+func (t *thought) walk(to geom.Vec3, pace float64, reach int32) bool {
+	m, b, f := &t.m.mind, t.b, t.w.paths
+	if !b.OnGround && t.m.fluids.Water <= 0 && t.m.fluids.Lava <= 0 {
+		return false // nobody turns around in the air
+	}
+	who, corner := t.walker(), geom.Vec3{X: t.inset() - 0.5, Z: t.inset() - 0.5}
+	from := blockAt(geom.Vec3{X: b.Pos.X - corner.X, Y: b.Pos.Y + 0.5, Z: b.Pos.Z - corner.Z})
+	from = f.Surface(from)
+	limit := t.sight()
+	m.way, m.at, m.pace = m.way[:0], 0, pace
+	var found bool
+	goal := f.Ground(blockAt(geom.Vec3{X: to.X - corner.X, Y: to.Y, Z: to.Z - corner.Z}), deepest)
+	before := f.Looked
+	m.way, found = f.Find(m.way, who, from, goal, reach, float32(limit), int(limit*visitsPerBlock))
+	m.toll = int32(f.Looked - before)
+	t.w.toll = m.toll
+	m.origin, m.slow, m.goal, t.looked = b.Pos, 0, to, true
+	return found
+}
+
+// leave is walk for a goal that begins with it. It returns whether there is a way at least part of the distance.
+func (t *thought) leave(to geom.Vec3, pace float64) bool {
+	t.walk(to, pace, 1)
+	return t.looked && t.walking()
+}
+
+// follow goes on with the way of a being.
+func (t *thought) follow() {
+	m, b := &t.m.mind, t.b
+	if !t.walking() {
+		return
+	}
+	next, inset := m.way[m.at], t.inset()
+	near := 0.75 - float64(b.Size.Width)/2
+	if b.Size.Width > 0.75 {
+		near = float64(b.Size.Width) / 2
+	}
+	center := func(p geom.BlockPos) geom.Vec3 {
+		return geom.Vec3{X: float64(p.X) + inset, Y: float64(p.Y), Z: float64(p.Z) + inset}
+	}
+	at := center(next)
+	if math.Abs(b.Pos.X-at.X) < near && math.Abs(b.Pos.Z-at.Z) < near && math.Abs(b.Pos.Y-at.Y) < 1 {
+		if m.at++; !t.walking() {
+			return
+		}
+		at = center(m.way[m.at])
+	}
+	if m.slow++; m.slow >= restCheck {
+		pace := m.pace * t.m.power(&t.w.s.known).speed
+		if between(b.Pos, m.origin) < pace*pace*restCheck*restCheck/16 {
+			t.halt()
+			return
+		}
+		m.origin, m.slow = b.Pos, 0
+	}
+	at.Y = t.w.paths.Floor(m.way[m.at])
+	m.want = steering{to: at, pace: m.pace, on: true, hopping: m.want.hopping}
+}
+
+const placeTries = 10
+
+// place picks a spot around a being where it would like to be. Without away it is anywhere, otherwise farther from there.
+func (t *thought) place(side, up int32, away *geom.Vec3) (best geom.Vec3, found bool) {
+	m, f, here := &t.m.mind, t.w.paths, blockAt(t.b.Pos)
+	most := math.Inf(-1)
+	for range placeTries {
+		d := geom.BlockPos{X: m.dice.spread(side), Y: m.dice.spread(up), Z: m.dice.spread(side)}
+		if away != nil {
+			// Turn those that lead towards it around.
+			if float64(d.X)*(t.b.Pos.X-away.X)+float64(d.Z)*(t.b.Pos.Z-away.Z) < 0 {
+				d.X, d.Z = -d.X, -d.Z
+			}
+		}
+		p := f.Ground(geom.BlockPos{X: here.X + d.X, Y: here.Y + d.Y, Z: here.Z + d.Z}, 2*up)
+		if !f.Stands(p) || t.m.kind.costs[f.Kind(p)] != 0 {
+			continue
+		}
+		if v := t.likes(p); v > most {
+			best, most, found = middle(p), v, true
+		}
+	}
+	return best, found
+}
+
+// likes returns how much a being wants to be at a place.
+func (t *thought) likes(p geom.BlockPos) float64 {
+	k := t.m.kind
+	if k.grazes {
+		if below, _ := t.w.room.Blocks.Get(geom.BlockPos{X: p.X, Y: p.Y - 1, Z: p.Z}); t.w.s.lawn[t.w.s.data.States[below].Block] {
+			return 10
+		}
+	}
+	v := float64(t.w.room.brightness(p))/15 - 0.5
+	if k.prowls {
+		return -v
+	}
+	return v
+}
+
+// sees reports whether nothing is between the eyes of a being and those of another.
+func (t *thought) sees(o *entity.Entity) bool {
+	from, to := t.b.Pos, o.Body.Pos
+	from.Y += float64(t.m.eyes)
+	to.Y += float64(t.w.s.eye(o))
+	return between(from, to) <= farSight*farSight && t.w.space.Clear(from, to)
+}
+
+const farSight = 128

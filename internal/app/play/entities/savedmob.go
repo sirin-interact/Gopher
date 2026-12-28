@@ -1,0 +1,210 @@
+package entities
+
+import (
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+)
+
+// loadMob gives a loaded being its logic and look.
+func (s *Entities) loadMob(e *entity.Entity, c *nbt.Compound) {
+	m := s.newLogic(e)
+	m.Attributes.load(first(c.List("attributes")))
+	s.loadGear(m, c)
+	m.Growth, m.Love = number(c, "Age", 0), number(c, "InLove", 0)
+	if young, _ := c.Bool("IsBaby"); young {
+		m.Growth = forever
+	}
+	m.Stays, _ = c.Bool("PersistenceRequired")
+	m.Still, _ = c.Bool("NoAI")
+	m.Invulnerable, _ = c.Bool("Invulnerable")
+	m.Air, m.Fire, m.DeadFor = number(c, "Air", fullAir), number(c, "Fire", 0), number(c, "DeathTime", 0)
+	m.Fallen = decimal(c, "fall_distance", 0)
+	if m.Nature != nil {
+		m.Nature.load(s, e, c)
+	}
+	if m.Baby() {
+		s.resize(e, m)
+	}
+	s.SetHealth(e, float32(decimal(c, "Health", m.Value(s.known.maxHealth))))
+	s.SetAbsorption(e, float32(decimal(c, "AbsorptionAmount", 0)))
+	s.present(e, m)
+	e.Next = e.Body
+}
+
+func (s *Entities) loadGear(m *Mob, c *nbt.Compound) {
+	worn, _ := c.Compound("equipment")
+	for slot, name := range gearNames {
+		if saved, ok := worn.Compound(name); ok {
+			if st, err := s.env.Items.Decode(saved); err == nil && st.Count > 0 {
+				m.Gear[slot] = st
+			}
+		}
+	}
+}
+
+// note writes a value that is not the usual one, or that was in the file before.
+func note(c *nbt.Compound, name string, v any, usual bool) {
+	if _, known := c.Get(name); known || !usual {
+		c.Put(name, v)
+	}
+}
+
+func switched(on bool) int8 {
+	if on {
+		return 1
+	}
+	return 0
+}
+
+// save writes a being. What the file did not say, and what is as usual, stays unsaid.
+func (m *Mob) save(s *Entities, e *entity.Entity, c *nbt.Compound) {
+	most := float32(m.Value(s.known.maxHealth))
+	note(c, "Health", m.Health, m.Health == most && m.kind == nil)
+	note(c, "AbsorptionAmount", m.Absorption, m.Absorption == 0)
+	note(c, "DeathTime", short(m.DeadFor), m.DeadFor == 0)
+	note(c, "Air", short(m.Air), m.Air == fullAir)
+	note(c, "Fire", short(m.Fire), m.Fire == 0)
+	note(c, "fall_distance", m.Fallen, m.Fallen == 0)
+	note(c, "Invulnerable", switched(m.Invulnerable), !m.Invulnerable)
+	note(c, "PersistenceRequired", switched(m.Stays), !m.Stays)
+	note(c, "NoAI", switched(m.Still), !m.Still)
+	if list := m.Attributes.save(); list.Len() > 0 {
+		c.Put("attributes", list)
+	} else {
+		note(c, "attributes", list, true)
+	}
+	if info := s.Types.Info(e.Type); info.Is("AgeableMob") {
+		note(c, "Age", max(m.Growth, -1<<30), m.Growth == 0)
+		note(c, "InLove", m.Love, m.Love == 0)
+	} else {
+		note(c, "IsBaby", switched(m.Baby()), !m.Baby())
+	}
+	m.saveGear(s, c)
+	if m.Nature != nil {
+		m.Nature.save(s, c)
+	}
+}
+
+// saveGear keeps what could not be read, unless something else is in its place now.
+func (m *Mob) saveGear(s *Entities, c *nbt.Compound) {
+	before, _ := c.Compound("equipment")
+	worn := nbt.NewCompound()
+	for slot, name := range gearNames {
+		saved, was := before.Compound(name)
+		if st := m.Gear[slot]; st.Count > 0 {
+			saved, was = s.env.Items.Encode(st), true
+		} else if was {
+			_, err := s.env.Items.Decode(saved)
+			was = err != nil
+		}
+		if was {
+			worn.Put(name, saved)
+		}
+	}
+	if worn.Len() > 0 {
+		c.Put("equipment", worn)
+	} else {
+		c.Delete("equipment")
+	}
+}
+
+// --- passengers ---------------------------------------------------------------------------------------------------------
+
+const (
+	passengers   = "Passengers"
+	deepestStack = 16 // riders on riders
+)
+
+// seat puts the saved passengers of an entity into its level.
+func (s *Entities) seat(e *entity.Entity, depth int) {
+	list, ok := e.Extra.List(passengers)
+	if !ok || depth > deepestStack {
+		return
+	}
+	left := nbt.NewList(nbt.CompoundKind)
+	for c := range compounds(list) {
+		rider, err := s.Load(c)
+		if err != nil || s.roomOf(e).ents.ByUUID(rider.UUID) != nil {
+			if err != nil {
+				left.Append(c)
+			}
+			continue
+		}
+		s.enter(rider, s.Level(e))
+		s.seat(rider, depth+1)
+		s.mount(rider, e)
+	}
+	if left.Len() > 0 {
+		e.Extra.Put(passengers, left)
+	} else {
+		e.Extra.Delete(passengers)
+	}
+}
+
+// savePassengers adds those who ride e to its saved form. Players have files of their own.
+func (s *Entities) savePassengers(e *entity.Entity, c *nbt.Compound) {
+	r := s.roomOf(e)
+	if r == nil || len(e.Riders) == 0 {
+		return
+	}
+	list := nbt.NewList(nbt.CompoundKind)
+	for old := range compounds(first(c.List(passengers))) {
+		list.Append(old)
+	}
+	for _, id := range e.Riders {
+		if o := r.ents.ByID(id); o != nil && !isPlayer(o) && !Fleeting(o) {
+			list.Append(s.Save(o))
+		}
+	}
+	if list.Len() > 0 {
+		c.Put(passengers, list)
+	}
+}
+
+func isPlayer(e *entity.Entity) bool {
+	_, ok := e.Logic.(*Player)
+	return ok
+}
+
+// SaveChunk returns the entities of a chunk in the form of the region files, without the fleeting ones. Riders are part of what
+// they ride.
+func (s *Entities) SaveChunk(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
+	var list []*nbt.Compound
+	for _, e := range l.Ents.InChunk(p) {
+		if hasEntry(l, e) && !Fleeting(e) {
+			list = append(list, s.Save(e))
+		}
+	}
+	return list
+}
+
+// UnloadChunk takes everything but the players out of the level.
+func (s *Entities) UnloadChunk(l *tick.Level, p geom.ChunkPos) {
+	for _, e := range slices.Clone(l.Ents.InChunk(p)) {
+		if alive(e) && hasEntry(l, e) {
+			s.unload(e)
+		}
+	}
+}
+
+// hasEntry reports whether an entity is saved on its own. Riders of players are, because players are not saved with chunks.
+func hasEntry(l *tick.Level, e *entity.Entity) bool {
+	if isPlayer(e) {
+		return false
+	}
+	v := l.Ents.ByID(e.Vehicle)
+	return v == nil || isPlayer(v)
+}
+
+func (s *Entities) unload(e *entity.Entity) {
+	for _, id := range e.Riders {
+		if o := s.roomOf(e).ents.ByID(id); o != nil && !isPlayer(o) {
+			s.unload(o)
+		}
+	}
+	s.exit(e, entity.Unloaded)
+}

@@ -553,6 +553,30 @@ func TestUnknownEntitiesStayInTheirFile(t *testing.T) {
 	}
 }
 
+func TestRidersStayWithTheirMount(t *testing.T) {
+	d := newDisk(testData())
+	r := start(t, d, nil)
+	r.do(func() {
+		h, l := &herds{game: r.Game}, r.main().level
+		cow := func(id int32, x float64) *nbt.Compound {
+			return nbt.NewCompound().Put("id", "minecraft:cow").Put("Pos", nbt.NewList(nbt.Double, x, 4.0, 1.5)).Put("UUID", []int32{1, 2, 3, id})
+		}
+		below := cow(1, 1.5).Put("Passengers", nbt.NewList(nbt.CompoundKind, cow(2, 17.5)))
+		h.Load(l, geom.ChunkPos{}, []*nbt.Compound{below})
+		if saved := h.Freeze(l, geom.ChunkPos{X: 1}); len(saved) != 0 {
+			t.Errorf("the rider is saved a second time: %v", saved)
+		}
+		saved := h.Freeze(l, geom.ChunkPos{})
+		if riders, _ := saved[0].List("Passengers"); len(saved) != 1 || riders.Len() != 1 {
+			t.Errorf("saved %v", saved)
+		}
+		h.Unload(l, geom.ChunkPos{})
+		if left := l.Ents.InChunk(geom.ChunkPos{X: 1}); len(left) != 0 {
+			t.Errorf("%d riders are left behind", len(left))
+		}
+	})
+}
+
 func TestSky(t *testing.T) {
 	random := rand.New(rand.NewPCG(1, 2))
 	s := sky{open: true, rain: 2, clear: 3}

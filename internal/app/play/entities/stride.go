@@ -1,0 +1,201 @@
+package entities
+
+import (
+	"math"
+
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+)
+
+// gait is how a being wants to move in one tick, seen from the direction it faces.
+type gait struct {
+	ahead, side float64
+	pace        float32
+	jump        bool
+}
+
+var (
+	airDrag   = float64(float32(0.98))
+	legDrag   = float32(0.91)
+	pushOff   = float32(0.21600002) // of a block with the usual friction
+	airPace   = float64(float32(0.02))
+	swimPace  = float64(float32(0.02))
+	swimDrag  = float64(float32(0.8))
+	paddle    = float64(float32(0.04)) // speed upwards of a jump in a fluid
+	hopOut    = float64(float32(0.3))  // speed upwards at a shore
+	climbRate = float64(float32(0.15))
+)
+
+const (
+	halt       = 0.003 // slower than this is no speed at all
+	wadeDepth  = 0.4   // fluids that are not deeper let beings stand
+	shoreStep  = float64(float32(0.6))
+	climbUp    = 0.2
+	jumpPause  = 10 // ticks
+	leastInput = 1e-7
+)
+
+func (g *gait) push(b *entity.Body, strength float64) {
+	n := g.side*g.side + g.ahead*g.ahead
+	if n < leastInput {
+		return
+	}
+	if n > 1 {
+		strength /= math.Sqrt(n)
+	}
+	sin, cos := math.Sincos(float64(b.Rot.Yaw) * math.Pi / 180)
+	b.Vel.X += (g.side*cos - g.ahead*sin) * strength
+	b.Vel.Z += (g.ahead*cos + g.side*sin) * strength
+}
+
+// halted returns v without the parts that are too small to count.
+func halted(v geom.Vec3) geom.Vec3 {
+	if math.Abs(v.X) < halt {
+		v.X = 0
+	}
+	if math.Abs(v.Y) < halt {
+		v.Y = 0
+	}
+	if math.Abs(v.Z) < halt {
+		v.Z = 0
+	}
+	return v
+}
+
+// stride moves a being by one tick, in the way of the place it is in. It fails while the blocks around are not loaded.
+func (t *thought) stride(g gait, d *drift) bool {
+	m, b, im := t.m, t.b, &t.m.fluids
+	able := m.power(&t.w.s.known)
+	gravity := able.gravity
+	if weightless, _ := t.e.Meta[t.w.s.known.noGravity].(bool); weightless {
+		gravity = 0
+	}
+	height := b.Pos.Y
+	traits := entity.Traits{Stance: t.w.s.feet(t.e, &m.Living), Gravity: gravity, Drag: float32(airDrag), Step: float32(able.step), Living: true}
+	switch {
+	case im.Water > 0:
+		falling := b.Vel.Y <= 0
+		if g.push(b, swimPace); !t.step(d, &traits, false) {
+			return false
+		}
+		b.Vel = overlay(b.Vel, swimDrag, swimDrag, swimDrag)
+		b.Vel.Y = sinking(b.Vel.Y, gravity, falling)
+		t.hopOut(height)
+	case im.Lava > 0:
+		falling := b.Vel.Y <= 0
+		if g.push(b, swimPace); !t.step(d, &traits, false) {
+			return false
+		}
+		if im.Lava <= wadeDepth {
+			b.Vel = overlay(b.Vel, 0.5, swimDrag, 0.5)
+			b.Vel.Y = sinking(b.Vel.Y, gravity, falling)
+		} else {
+			b.Vel = overlay(b.Vel, 0.5, 0.5, 0.5)
+		}
+		b.Vel.Y -= gravity / 4
+		t.hopOut(height)
+	default:
+		slip, strength := float32(1), airPace
+		if b.OnGround {
+			slip = t.w.space.Slip(b, &m.ground)
+			strength = float64(g.pace * (pushOff / (slip * slip * slip)))
+		}
+		g.push(b, strength)
+		if t.climbs(b) {
+			m.Fallen = 0
+			b.Vel.X, b.Vel.Z = min(max(b.Vel.X, -climbRate), climbRate), min(max(b.Vel.Z, -climbRate), climbRate)
+			b.Vel.Y = max(b.Vel.Y, -climbRate)
+		}
+		if !t.step(d, &traits, g.jump) {
+			return false
+		}
+		b.Vel.Y -= gravity
+		drag := float64(slip * legDrag)
+		b.Vel = overlay(b.Vel, drag, airDrag, drag)
+	}
+	return true
+}
+
+// step moves the body by its speed. A being that touches what it climbs on, or jumps there, gets up.
+func (t *thought) step(d *drift, traits *entity.Traits, jumps bool) (ok bool) {
+	t.m.ground, ok = t.w.travel(t.b, d, traits)
+	if ok && (t.m.ground.X || t.m.ground.Z || jumps) && t.climbs(t.b) {
+		t.b.Vel.Y = climbUp
+	}
+	return ok
+}
+
+// sinking is what gravity does in fluids.
+func sinking(speed, gravity float64, falling bool) float64 {
+	const share, slowest = 16, 0.003
+	if gravity == 0 {
+		return speed
+	}
+	if falling && math.Abs(speed-0.005) >= slowest && math.Abs(speed-gravity/share) < slowest {
+		return -slowest
+	}
+	return speed - gravity/share
+}
+
+// hopOut lifts a being out of a fluid when it touches the shore. height is where it was before.
+func (t *thought) hopOut(height float64) {
+	b := t.b
+	if !t.m.ground.X && !t.m.ground.Z {
+		return
+	}
+	box := b.Box()
+	d := geom.Vec3{X: b.Vel.X, Y: b.Vel.Y + shoreStep - b.Pos.Y + height, Z: b.Vel.Z}
+	box.Min, box.Max = plus(box.Min, d), plus(box.Max, d)
+	if t.w.space.Free(box, entity.Stance{}) && !t.w.s.flooded(t.w.space, box) {
+		b.Vel.Y = hopOut
+	}
+}
+
+// flooded reports whether there is any fluid in a box.
+func (s *Entities) flooded(sp *entity.Space, box geom.AABB) bool {
+	for p := range cellsIn(entity.Grow(box, -boxMargin, -boxMargin, -boxMargin)).all() {
+		if state, _ := sp.Blocks.Get(p); s.data.Fluids[s.data.States[state].Fluid].Amount > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// climbs reports whether a body holds on to a ladder or a wall.
+func (t *thought) climbs(b *entity.Body) bool {
+	if t.m.clings {
+		return true
+	}
+	state, _ := t.w.room.Blocks.Get(blockAt(b.Pos))
+	return t.w.s.touches[t.w.s.data.States[state].Block].kind == hold
+}
+
+// leap starts a jump, or swims up. It returns whether the being still wants to jump.
+func (t *thought) leap(want bool) bool {
+	m, b, im := t.m, t.b, &t.m.fluids
+	if m.landed > 0 {
+		m.landed--
+	}
+	if !want {
+		m.landed = 0
+		return false
+	}
+	depth := max(im.Lava, 0)
+	if im.Water > 0 {
+		depth = im.Water
+	}
+	deep := wadeDepth
+	if m.eyes < wadeDepth {
+		deep = 0
+	}
+	switch {
+	case depth > 0 && (!b.OnGround || depth > deep):
+		b.Vel.Y += paddle
+	case (b.OnGround || im.Water > 0 && depth <= deep) && m.landed == 0:
+		if force := float32(m.power(&t.w.s.known).jump) * t.w.space.Spring(b, &m.ground); force > 1e-5 {
+			b.Vel.Y = max(b.Vel.Y, float64(force))
+		}
+		m.landed = jumpPause
+	}
+	return true
+}

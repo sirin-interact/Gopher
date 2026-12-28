@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -52,22 +53,8 @@ func (s *Entities) land(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
 	if p, ok := e.Logic.(*Player); ok && p.Abilities.MayFly {
 		return
 	}
-	_, state := r.space.Below(&e.Body, d, s.feet(e, l))
-	b := s.data.BlockOf(state)
-	depth, share, damage := l.Fallen*(1-float64(b.FallReduction)), float64(b.FallDamage), Fall
-	switch b.Class {
-	case "PowderSnowBlock":
-		return
-	case "PointedDripstoneBlock":
-		// The table has what the tip of a spike does to a fall of ten blocks.
-		depth, share = l.Fallen, 1
-		if s.isSpike(b, state) {
-			depth, share, damage = depth+spikeExtra, spikeDamage, stalagmite
-		}
-	}
-	power := (depth + fallAllowed - l.Value(s.known.safeFall)) * share * l.Value(s.known.fallDamage)
-	points := math.Floor(power)
-	if !(points > 0) || s.data.Tagged("minecraft:entity_type", "minecraft:fall_damage_immune", e.Type) {
+	damage, points := s.impact(r.space, e, &e.Body, l, d)
+	if points <= 0 {
 		return
 	}
 	if _, ok := e.Logic.(*Player); ok {
@@ -77,7 +64,32 @@ func (s *Entities) land(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
 			s.play(e, "minecraft:entity.player.small_fall", 1, 1, false)
 		}
 	}
-	s.Hurt(e, s.Damage(damage), float32(points))
+	s.Hurt(e, s.Damage(damage), points)
+}
+
+// impact returns the damage that a being takes when it comes to the ground on the way d. Workers use it too.
+func (s *Entities) impact(sp *entity.Space, e *entity.Entity, body *entity.Body, l *Living, d geom.Vec3) (damage key.Key, points float32) {
+	if s.data.Tagged(entityTypes, "minecraft:fall_damage_immune", e.Type) {
+		return "", 0
+	}
+	_, state := sp.Below(body, d, s.feet(e, l))
+	b := s.data.BlockOf(state)
+	depth, share, damage := l.Fallen*(1-float64(b.FallReduction)), float64(b.FallDamage), Fall
+	switch b.Class {
+	case "PowderSnowBlock":
+		return "", 0
+	case "PointedDripstoneBlock":
+		// The table has what the tip of a spike does to a fall of ten blocks.
+		depth, share = l.Fallen, 1
+		if s.isSpike(b, state) {
+			depth, share, damage = depth+spikeExtra, spikeDamage, stalagmite
+		}
+	}
+	power := math.Floor((depth + fallAllowed - l.Value(s.known.safeFall)) * share * l.Value(s.known.fallDamage))
+	if !(power > 0) {
+		return "", 0
+	}
+	return damage, float32(power)
 }
 
 // glide keeps a flight from counting as a fall and ends it where nobody can glide.

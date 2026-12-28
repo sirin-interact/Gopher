@@ -59,10 +59,12 @@ func testData() *registry.Data {
 		about.TrackRange, about.Interval = 5, 1
 		if about.Key == "minecraft:cow" {
 			about.Attributes = map[registry.ID]float64{health: 10}
-			for _, f := range []registry.MetaField{
-				{Class: "Mob", Name: "DATA_MOB_FLAGS_ID", Default: []byte{0}}, {Class: "AgeableMob", Name: "DATA_BABY_ID", Default: []byte{0}},
-				{Class: "Cow", Name: "DATA_VARIANT_ID"}, {Class: "Cow", Name: "DATA_HEAD"},
-			} {
+			for i := range about.Fields {
+				if f := &about.Fields[i]; f.Class == "Mob" || f.Class == "AgeableMob" {
+					f.Default = []byte{0}
+				}
+			}
+			for _, f := range []registry.MetaField{{Class: "Cow", Name: "DATA_VARIANT_ID"}, {Class: "Cow", Name: "DATA_HEAD"}} {
 				f.Index = uint8(len(about.Fields))
 				about.Fields = append(about.Fields, f)
 			}
