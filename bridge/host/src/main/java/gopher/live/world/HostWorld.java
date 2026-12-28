@@ -1,0 +1,1119 @@
+package gopher.live.world;
+
+import gopher.boot.HostContext;
+import gopher.boot.LegacyGameRule;
+import gopher.gen.Box;
+import gopher.gen.EntityInfo;
+import gopher.gen.Err;
+import gopher.gen.Hit;
+import gopher.gen.Loc;
+import gopher.gen.OpException;
+import gopher.gen.Vec;
+import gopher.gen.WorldInfo;
+import gopher.live.Live;
+import gopher.live.Registries;
+import gopher.live.entity.Entities;
+import gopher.live.entity.Spawner;
+import gopher.value.Values;
+import gopher.value.block.BlockForms;
+import gopher.value.nbt.Compound;
+import gopher.value.nbt.Nbt;
+import gopher.value.nbt.NbtReader;
+import gopher.value.nbt.NbtWriter;
+import gopher.value.persistent.DataContainer;
+import io.papermc.paper.math.Position;
+import java.io.File;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
+import net.kyori.adventure.audience.Audience;
+import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
+import org.bukkit.Difficulty;
+import org.bukkit.Effect;
+import org.bukkit.FluidCollisionMode;
+import org.bukkit.GameRule;
+import org.bukkit.HeightMap;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Particle;
+import org.bukkit.Sound;
+import org.bukkit.SoundCategory;
+import org.bukkit.World;
+import org.bukkit.WorldBorder;
+import org.bukkit.WorldType;
+import org.bukkit.block.Biome;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockState;
+import org.bukkit.block.data.BlockData;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.FallingBlock;
+import org.bukkit.entity.Item;
+import org.bukkit.entity.LightningStrike;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
+import org.bukkit.generator.BiomeProvider;
+import org.bukkit.generator.BlockPopulator;
+import org.bukkit.generator.ChunkGenerator;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.material.MaterialData;
+import org.bukkit.metadata.MetadataValue;
+import org.bukkit.persistence.PersistentDataContainer;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.util.BoundingBox;
+import org.bukkit.util.RayTraceResult;
+import org.bukkit.util.Vector;
+
+/** A loaded world. Only what never changes is kept here. */
+public abstract class HostWorld implements World {
+    /** Further away than any place in a world. */
+    static final double FAR = 1e8;
+    private static final int DAY = 24000;
+    private static final int ON_SERVER_CLOCK = -1;
+    private static final Environment[] ENVIRONMENTS =
+            {Environment.NORMAL, Environment.NETHER, Environment.THE_END, Environment.CUSTOM};
+
+    private final Map<Plugin, Set<Long>> tickets = new ConcurrentHashMap<>();
+    private Supplier<HostBlock> blocks;
+    private Supplier<HostChunk> chunks;
+    private WorldInfo info;
+    private NamespacedKey key;
+    private HostBorder border;
+    private DataContainer data;
+    private int outside;
+
+    void describe(WorldInfo info) {
+        this.info = info;
+        key = NamespacedKey.fromString(info.key());
+        border = HostBorder.of(this);
+        outside = Values.current().blocks().of(Material.VOID_AIR).defaultState();
+        var synthesizer = HostContext.current().synthesizer();
+        blocks = synthesizer.factory(synthesizer.load(HostBlock.CLASS));
+        chunks = synthesizer.factory(synthesizer.load(HostChunk.CLASS));
+    }
+
+    /** The number of this world in the core. */
+    public int id() {
+        return info.w();
+    }
+
+    @Override
+    public String getName() {
+        return info.name();
+    }
+
+    @Override
+    public UUID getUID() {
+        return info.uuid();
+    }
+
+    @Override
+    public NamespacedKey getKey() {
+        return key;
+    }
+
+    @Override
+    public Environment getEnvironment() {
+        return ENVIRONMENTS[info.env()];
+    }
+
+    @Override
+    public long getSeed() {
+        return info.seed();
+    }
+
+    @Override
+    public int getMinHeight() {
+        return info.minY();
+    }
+
+    @Override
+    public int getMaxHeight() {
+        return info.maxY();
+    }
+
+    @Override
+    public int getLogicalHeight() {
+        return getEnvironment() == Environment.NETHER ? 128 : getMaxHeight() - getMinHeight();
+    }
+
+    @Override
+    public int getSeaLevel() {
+        return info.sea();
+    }
+
+    private Object field(String name) {
+        return NbtReader.network(Live.core().worldGet(id(), name));
+    }
+
+    private long number(String name) {
+        return field(name) instanceof Number number ? number.longValue() : 0;
+    }
+
+    private void field(String name, Object value) {
+        Live.core().worldSet(id(), name, NbtWriter.network(value));
+    }
+
+    // ---- blocks ----
+
+    int stateAt(int x, int y, int z) {
+        int planned = PlannedBlock.at(this, x, y, z);
+        return planned >= 0 ? planned : y < info.minY() || y >= info.maxY() ? outside : SectionCache.current().get(info.w(), x, y, z);
+    }
+
+    void setState(int x, int y, int z, int state, boolean physics) {
+        if (y >= info.minY() && y < info.maxY()) {
+            PlannedBlock.replaced(this, x, y, z);
+            SectionCache.current().set(info.w(), x, y, z, state, physics);
+        }
+    }
+
+    @Override
+    public HostBlock getBlockAt(int x, int y, int z) {
+        return blocks.get().at(this, x, y, z);
+    }
+
+    @Override
+    public Material getType(int x, int y, int z) {
+        return Values.current().blocks().ofState(stateAt(x, y, z)).material();
+    }
+
+    @Override
+    public BlockData getBlockData(int x, int y, int z) {
+        return BlockForms.of(stateAt(x, y, z));
+    }
+
+    @Override
+    public BlockState getBlockState(int x, int y, int z) {
+        return getBlockAt(x, y, z).getState();
+    }
+
+    @Override
+    public void setBlockData(int x, int y, int z, BlockData block) {
+        setState(x, y, z, BlockForms.stateOf(block), true);
+    }
+
+    @Override
+    public Biome getBiome(int x, int y, int z) {
+        int inside = Math.clamp(y, info.minY(), info.maxY() - 1);
+        return Registries.BIOMES.get(Live.core().blockView(id(), x, inside, z).biome());
+    }
+
+    @Override
+    public Biome getComputedBiome(int x, int y, int z) {
+        return getBiome(x, y, z);
+    }
+
+    @Override
+    public void setBiome(int x, int y, int z, Biome biome) {
+        getBlockAt(x, y, z).setBiome(biome);
+    }
+
+    @Override
+    public void setBiome(int x, int z, Biome biome) {
+        for (int y = info.minY(); y < info.maxY(); y++) {
+            setBiome(x, y, z, biome);
+        }
+    }
+
+    @Override
+    public int getHighestBlockYAt(int x, int z) {
+        return getHighestBlockYAt(x, z, HeightMap.MOTION_BLOCKING);
+    }
+
+    @Override
+    public int getHighestBlockYAt(Location location) {
+        return getHighestBlockYAt(location, HeightMap.MOTION_BLOCKING);
+    }
+
+    @Override
+    public int getHighestBlockYAt(Location location, HeightMap map) {
+        return getHighestBlockYAt(location.getBlockX(), location.getBlockZ(), map);
+    }
+
+    @Override
+    public int getHighestBlockYAt(int x, int z, HeightMap map) {
+        return Live.core().worldHighest(id(), x, z, map.ordinal());
+    }
+
+    // ---- chunks ----
+
+    private static long pack(int x, int z) {
+        return (long) z << 32 | x & 0xFFFFFFFFL;
+    }
+
+    private HostChunk chunk(long packed) {
+        return chunk((int) packed, (int) (packed >> 32));
+    }
+
+    private HostChunk chunk(int x, int z) {
+        return chunks.get().at(this, x, z);
+    }
+
+    private long[] packed(String name) {
+        return field(name) instanceof long[] chunks ? chunks : new long[0];
+    }
+
+    /** Like a block, the object only names a place. Nothing is loaded before somebody looks inside. */
+    @Override
+    public HostChunk getChunkAt(int x, int z) {
+        return chunk(x, z);
+    }
+
+    @Override
+    public HostChunk getChunkAt(int x, int z, boolean generate) {
+        if (generate) {
+            loadChunk(x, z, true);
+        }
+        return chunk(x, z);
+    }
+
+    @Override
+    public HostChunk getChunkAt(Block block) {
+        return chunk(block.getX() >> 4, block.getZ() >> 4);
+    }
+
+    @Override
+    public boolean isChunkLoaded(int x, int z) {
+        return Live.core().worldLoaded(id(), x, z);
+    }
+
+    @Override
+    public boolean isChunkLoaded(Chunk chunk) {
+        return isChunkLoaded(chunk.getX(), chunk.getZ());
+    }
+
+    @Override
+    public boolean isChunkInUse(int x, int z) {
+        return isChunkLoaded(x, z);
+    }
+
+    @Override
+    public boolean isChunkGenerated(int x, int z) {
+        return isChunkLoaded(x, z) || field("generated:" + x + ',' + z) instanceof Number found && found.intValue() != 0;
+    }
+
+    @Override
+    public Chunk[] getLoadedChunks() {
+        return Arrays.stream(packed("loadedChunks")).mapToObj(this::chunk).toArray(Chunk[]::new);
+    }
+
+    @Override
+    public int getChunkCount() {
+        return packed("loadedChunks").length;
+    }
+
+    @Override
+    public void loadChunk(Chunk chunk) {
+        loadChunk(chunk.getX(), chunk.getZ(), true);
+    }
+
+    @Override
+    public boolean loadChunk(int x, int z, boolean generate) {
+        return (generate || isChunkGenerated(x, z)) && Live.core().worldChunk(id(), x, z, true);
+    }
+
+    @Override
+    public boolean unloadChunk(int x, int z, boolean save) {
+        return Live.core().worldChunk(id(), x, z, false);
+    }
+
+    @Override
+    public boolean unloadChunkRequest(int x, int z) {
+        return unloadChunk(x, z, true);
+    }
+
+    @Override
+    public void getChunkAtAsync(
+            int x, int z, boolean generate, boolean urgent, Consumer<? super Chunk> then) {
+        if (Live.onServerThread() && isChunkLoaded(x, z)) {
+            then.accept(chunk(x, z));
+            return;
+        }
+        Live.pending().start(token -> Live.core().worldChunkAsync(id(), x, z, generate, token))
+                .thenAccept(loaded -> then.accept(loaded ? chunk(x, z) : null));
+    }
+
+    @Override
+    public void getChunksAtAsync(int minX, int minZ, int maxX, int maxZ, boolean urgent, Runnable then) {
+        List<CompletableFuture<Boolean>> all = new ArrayList<>();
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                int chunkX = x;
+                int chunkZ = z;
+                all.add(Live.pending().start(token ->
+                        Live.core().worldChunkAsync(id(), chunkX, chunkZ, true, token)));
+            }
+        }
+        CompletableFuture.allOf(all.toArray(CompletableFuture[]::new))
+                .thenRun(then);
+    }
+
+    @Override
+    public boolean refreshChunk(int x, int z) {
+        if (!isChunkLoaded(x, z)) {
+            return false;
+        }
+        field("refresh", pack(x, z));
+        return true;
+    }
+
+    @Override
+    public boolean isChunkForceLoaded(int x, int z) {
+        long wanted = pack(x, z);
+        return Arrays.stream(packed("forcedChunks")).anyMatch(chunk -> chunk == wanted);
+    }
+
+    @Override
+    public void setChunkForceLoaded(int x, int z, boolean forced) {
+        long changed = pack(x, z);
+        long[] others = Arrays.stream(packed("forcedChunks")).filter(chunk -> chunk != changed).toArray();
+        if (forced) {
+            others = Arrays.copyOf(others, others.length + 1);
+            others[others.length - 1] = changed;
+        }
+        field("forcedChunks", others);
+    }
+
+    @Override
+    public Collection<Chunk> getForceLoadedChunks() {
+        return Arrays.stream(packed("forcedChunks")).<Chunk>mapToObj(this::chunk).toList();
+    }
+
+    @Override
+    public boolean addPluginChunkTicket(int x, int z, Plugin plugin) {
+        if (!plugin.isEnabled()) {
+            throw new IllegalStateException(plugin.getName() + " is not enabled");
+        }
+        return tickets.computeIfAbsent(plugin, ignored -> ConcurrentHashMap.newKeySet()).add(pack(x, z))
+                && Live.core().worldTickets(id(), x, z, plugin.getName(), true);
+    }
+
+    @Override
+    public boolean removePluginChunkTicket(int x, int z, Plugin plugin) {
+        return tickets.getOrDefault(plugin, Set.of()).remove(pack(x, z))
+                && Live.core().worldTickets(id(), x, z, plugin.getName(), false);
+    }
+
+    @Override
+    public void removePluginChunkTickets(Plugin plugin) {
+        for (long chunk : Set.copyOf(tickets.getOrDefault(plugin, Set.of()))) {
+            removePluginChunkTicket((int) chunk, (int) (chunk >> 32), plugin);
+        }
+    }
+
+    @Override
+    public Collection<Plugin> getPluginChunkTickets(int x, int z) {
+        return tickets.entrySet().stream().filter(entry -> entry.getValue().contains(pack(x, z)))
+                .map(Map.Entry::getKey).toList();
+    }
+
+    @Override
+    public Map<Plugin, Collection<Chunk>> getPluginChunkTickets() {
+        Map<Plugin, Collection<Chunk>> all = new HashMap<>();
+        tickets.forEach((plugin, chunks) -> all.put(plugin, chunks.stream().<Chunk>map(this::chunk).toList()));
+        return all;
+    }
+
+    @Override
+    public Collection<Player> getPlayersSeeingChunk(int x, int z) {
+        return Live.players().of(Live.core().worldTrackedBy(id(), x, z));
+    }
+
+    @Override
+    public Collection<Player> getPlayersSeeingChunk(Chunk chunk) {
+        return getPlayersSeeingChunk(chunk.getX(), chunk.getZ());
+    }
+
+    @Override
+    public Collection<Chunk> getIntersectingChunks(BoundingBox box) {
+        List<Chunk> found = new ArrayList<>();
+        for (int x = (int) Math.floor(box.getMinX()) >> 4; x <= (int) Math.floor(box.getMaxX()) >> 4; x++) {
+            for (int z = (int) Math.floor(box.getMinZ()) >> 4; z <= (int) Math.floor(box.getMaxZ()) >> 4; z++) {
+                if (isChunkLoaded(x, z)) {
+                    found.add(chunk(x, z));
+                }
+            }
+        }
+        return found;
+    }
+
+    // ---- entities ----
+
+    List<Entity> entitiesIn(Box box) {
+        List<Entity> found = new ArrayList<>();
+        for (EntityInfo entity : Live.core().worldEntities(id(), box)) {
+            found.add(Live.entities().of(entity));
+        }
+        return found;
+    }
+
+    private <T> List<T> entitiesOf(Class<T> type) {
+        return entitiesIn(null).stream().filter(type::isInstance).map(type::cast).toList();
+    }
+
+    @Override
+    public List<Entity> getEntities() {
+        return entitiesIn(null);
+    }
+
+    @Override
+    public int getEntityCount() {
+        return Live.core().worldEntities(id(), null).size();
+    }
+
+    @Override
+    public List<LivingEntity> getLivingEntities() {
+        return entitiesOf(LivingEntity.class);
+    }
+
+    @Override
+    public <T extends Entity> Collection<T> getEntitiesByClass(Class<T> type) {
+        return entitiesOf(type);
+    }
+
+    @Override
+    @SafeVarargs
+    @SuppressWarnings("unchecked")
+    public final <T extends Entity> Collection<T> getEntitiesByClass(Class<T>... types) {
+        return (Collection<T>) getEntitiesByClasses(types);
+    }
+
+    @Override
+    public Collection<Entity> getEntitiesByClasses(Class<?>... types) {
+        return entitiesIn(null).stream()
+                .filter(entity -> Arrays.stream(types).anyMatch(type -> type.isInstance(entity))).toList();
+    }
+
+    @Override
+    public List<Player> getPlayers() {
+        return Live.players().of(Live.core().worldPlayers(id()));
+    }
+
+    @Override
+    public int getPlayerCount() {
+        return Live.core().worldPlayers(id()).length;
+    }
+
+    @Override
+    public Entity getEntity(UUID id) {
+        Entity entity = Live.entities().byUuid(id);
+        return entity != null && entity.getWorld() == this ? entity : null;
+    }
+
+    @Override
+    public Collection<Entity> getNearbyEntities(
+            Location center, double x, double y, double z, Predicate<? super Entity> filter) {
+        return getNearbyEntities(BoundingBox.of(center, x, y, z), filter);
+    }
+
+    @Override
+    public Collection<Entity> getNearbyEntities(BoundingBox box, Predicate<? super Entity> filter) {
+        List<Entity> found = entitiesIn(new Box(new Vec(box.getMinX(), box.getMinY(), box.getMinZ()),
+                new Vec(box.getMaxX(), box.getMaxY(), box.getMaxZ())));
+        if (filter != null) {
+            found.removeIf(filter.negate());
+        }
+        return found;
+    }
+
+    @Override
+    public <T extends Entity> T spawn(Location at, Class<T> type, Consumer<? super T> change, SpawnReason reason) {
+        return Spawner.spawn(at, type, change, reason);
+    }
+
+    @Override
+    public <T extends Entity> T spawn(Location at, Class<T> type, boolean randomise, Consumer<? super T> change) {
+        return Spawner.spawn(at, type, change, SpawnReason.CUSTOM);
+    }
+
+    @Override
+    public <T extends LivingEntity> T spawn(
+            Location at, Class<T> type, SpawnReason reason, boolean randomise, Consumer<? super T> change) {
+        return Spawner.spawn(at, type, change, reason);
+    }
+
+    @Override
+    public Entity spawnEntity(Location at, EntityType type, boolean randomise) {
+        return Spawner.spawn(at, type, Compound.EMPTY, null, SpawnReason.CUSTOM);
+    }
+
+    @Override
+    public <T extends Entity> T createEntity(Location at, Class<T> type) {
+        return type.cast(Spawner.make(at, Spawner.typeOf(type), Compound.EMPTY));
+    }
+
+    @Override
+    public <T extends Entity> T addEntity(T entity) {
+        Spawner.add(entity, SpawnReason.CUSTOM);
+        return entity;
+    }
+
+    @Override
+    public Item dropItem(Location at, ItemStack item, Consumer<? super Item> change) {
+        return Spawner.drop(at, item, false, change);
+    }
+
+    @Override
+    public Item dropItemNaturally(Location at, ItemStack item, Consumer<? super Item> change) {
+        return Spawner.drop(at, item, true, change);
+    }
+
+    @Override
+    public LightningStrike strikeLightning(Location at) {
+        return (LightningStrike) Spawner.spawn(at, EntityType.LIGHTNING_BOLT, Compound.EMPTY, null, SpawnReason.CUSTOM);
+    }
+
+    @Override
+    public LightningStrike strikeLightningEffect(Location at) {
+        return (LightningStrike) Spawner.spawn(at, EntityType.LIGHTNING_BOLT,
+                Compound.of("visualOnly", Nbt.flag(true)), null, SpawnReason.CUSTOM);
+    }
+
+    @Override
+    public FallingBlock spawnFallingBlock(Location at, BlockData block) {
+        return (FallingBlock) Spawner.spawn(at, EntityType.FALLING_BLOCK,
+                Compound.of("BlockState", BlockForms.stateOf(block)), null, SpawnReason.DEFAULT);
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public FallingBlock spawnFallingBlock(Location at, MaterialData block) {
+        return spawnFallingBlock(at, Bukkit.getUnsafe().fromLegacy(block).createBlockData());
+    }
+
+    @Override
+    public FallingBlock spawnFallingBlock(Location at, Material material, byte data) {
+        return spawnFallingBlock(at, new MaterialData(material, data));
+    }
+
+    @Override
+    public boolean createExplosion(double x, double y, double z, float power, boolean fire, boolean breaks,
+            Entity source) {
+        return createExplosion(new Location(this, x, y, z), power, fire, breaks, source);
+    }
+
+    @Override
+    public boolean createExplosion(Location at, float power, boolean fire, boolean breaks, Entity source) {
+        return Live.core().worldExplode(Places.toWire(at), power, fire, breaks, Entities.idOf(source));
+    }
+
+    @Override
+    public RayTraceResult rayTraceBlocks(Position start, Vector direction, double distance,
+            FluidCollisionMode fluids, boolean ignorePassable, Predicate<? super Block> filter) {
+        Vector step = direction.clone().normalize();
+        Vector from = new Vector(start.x(), start.y(), start.z());
+        double left = distance;
+        while (left > 0) {
+            Hit hit = Live.core().worldRayTrace(new Loc(id(), from.getX(), from.getY(), from.getZ(), 0, 0),
+                    step.getX(), step.getY(), step.getZ(), left, fluids.ordinal(), ignorePassable, false);
+            if (hit == null) {
+                return null;
+            }
+            Block block = getBlockAt(hit.p().x(), hit.p().y(), hit.p().z());
+            Vector at = new Vector(hit.at().x(), hit.at().y(), hit.at().z());
+            if (filter == null || filter.test(block)) {
+                return new RayTraceResult(at, block, Places.face(hit.face()));
+            }
+            double through = Rays.leaves(at, step, block);
+            left -= from.distance(at) + through;
+            from = at.add(step.clone().multiply(through));
+        }
+        return null;
+    }
+
+    @Override
+    public RayTraceResult rayTraceEntities(Position start, Vector direction, double distance,
+            double size, Predicate<? super Entity> filter) {
+        Vector from = new Vector(start.x(), start.y(), start.z());
+        BoundingBox area = BoundingBox.of(from, from).expandDirectional(
+                direction.clone().normalize().multiply(distance)).expand(size);
+        return Rays.nearest(from, direction, distance, size, getNearbyEntities(area, filter));
+    }
+
+    @Override
+    public RayTraceResult rayTrace(Position start, Vector direction, double distance,
+            FluidCollisionMode fluids, boolean ignorePassable, double size, Predicate<? super Entity> entities,
+            Predicate<? super Block> blocks) {
+        RayTraceResult block = rayTraceBlocks(start, direction, distance, fluids, ignorePassable, blocks);
+        Vector from = new Vector(start.x(), start.y(), start.z());
+        double reach = block == null ? distance : from.distance(block.getHitPosition());
+        RayTraceResult entity = rayTraceEntities(start, direction, reach, size, entities);
+        return entity == null ? block : entity;
+    }
+
+    @Override
+    public boolean lineOfSightExists(Location from, Location to) {
+        Vector way = to.toVector().subtract(from.toVector());
+        return way.lengthSquared() == 0
+                || rayTraceBlocks(from, way, way.length(), FluidCollisionMode.NEVER, true) == null;
+    }
+
+    // ---- time, weather and rules ----
+
+    @Override
+    public Location getSpawnLocation() {
+        return Places.toJava(Live.core().worldSpawnPoint(id()));
+    }
+
+    @Override
+    public boolean setSpawnLocation(Location at) {
+        field("spawn", Compound.builder()
+                .put("pos", new int[] {at.getBlockX(), at.getBlockY(), at.getBlockZ()})
+                .put("yaw", at.getYaw()).put("pitch", at.getPitch()).build());
+        return true;
+    }
+
+    @Override
+    public boolean setSpawnLocation(int x, int y, int z, float yaw) {
+        return setSpawnLocation(new Location(this, x, y, z, yaw, 0));
+    }
+
+    @Override
+    public long getFullTime() {
+        return Live.core().worldTime(id());
+    }
+
+    /** Some worlds, such as the nether, have no clock that could be set. */
+    @Override
+    public void setFullTime(long time) {
+        try {
+            Live.core().worldSetTime(id(), ON_SERVER_CLOCK, time);
+        } catch (OpException e) {
+            if (e.code != Err.STATE) {
+                throw e;
+            }
+        }
+    }
+
+    @Override
+    public long getTime() {
+        return Math.floorMod(getFullTime(), DAY);
+    }
+
+    /** Time only goes forward, so that the number of days stays right. */
+    @Override
+    public void setTime(long time) {
+        long now = getFullTime();
+        setFullTime(now + Math.floorMod(time - now, DAY));
+    }
+
+    @Override
+    public long getGameTime() {
+        return number("gameTime");
+    }
+
+    @Override
+    public boolean isDayTime() {
+        long time = getTime();
+        return getEnvironment() == Environment.NORMAL && (time < 12542 || time > 23459) && !isThundering();
+    }
+
+    @Override
+    public boolean hasStorm() {
+        return number("rain") != 0;
+    }
+
+    @Override
+    public void setStorm(boolean storm) {
+        field("rain", Nbt.flag(storm));
+    }
+
+    @Override
+    public int getWeatherDuration() {
+        return (int) number("rainTicks");
+    }
+
+    @Override
+    public void setWeatherDuration(int ticks) {
+        field("rainTicks", ticks);
+    }
+
+    @Override
+    public boolean isThundering() {
+        return number("thunder") != 0;
+    }
+
+    @Override
+    public void setThundering(boolean thundering) {
+        field("thunder", Nbt.flag(thundering));
+    }
+
+    @Override
+    public int getThunderDuration() {
+        return (int) number("thunderTicks");
+    }
+
+    @Override
+    public void setThunderDuration(int ticks) {
+        field("thunderTicks", ticks);
+    }
+
+    @Override
+    public boolean isClearWeather() {
+        return !hasStorm() && !isThundering();
+    }
+
+    @Override
+    public int getClearWeatherDuration() {
+        return (int) number("clearTicks");
+    }
+
+    @Override
+    public void setClearWeatherDuration(int ticks) {
+        field("clearTicks", ticks);
+    }
+
+    @Override
+    public Difficulty getDifficulty() {
+        return Difficulty.values()[(int) number("difficulty")];
+    }
+
+    @Override
+    public void setDifficulty(Difficulty difficulty) {
+        field("difficulty", difficulty.ordinal());
+    }
+
+    @Override
+    public boolean isHardcore() {
+        return number("hardcore") != 0;
+    }
+
+    @Override
+    public void setHardcore(boolean hardcore) {
+        field("hardcore", Nbt.flag(hardcore));
+    }
+
+    @Override
+    public boolean getPVP() {
+        return number("pvp") != 0;
+    }
+
+    @Override
+    public void setPVP(boolean pvp) {
+        field("pvp", Nbt.flag(pvp));
+    }
+
+    @Override
+    public boolean isAutoSave() {
+        return number("autoSave") != 0;
+    }
+
+    @Override
+    public void setAutoSave(boolean save) {
+        field("autoSave", Nbt.flag(save));
+    }
+
+    @Override
+    public void save(boolean flush) {
+        Live.core().worldSave(id(), flush);
+    }
+
+    @Override
+    public int getViewDistance() {
+        return (int) number("viewDistance");
+    }
+
+    @Override
+    public void setViewDistance(int distance) {
+        field("viewDistance", distance);
+    }
+
+    @Override
+    public int getSimulationDistance() {
+        return (int) number("simulationDistance");
+    }
+
+    @Override
+    public void setSimulationDistance(int distance) {
+        field("simulationDistance", distance);
+    }
+
+    @Override
+    public int getSendViewDistance() {
+        return getViewDistance();
+    }
+
+    @Override
+    public String[] getGameRules() {
+        return Arrays.stream(GameRule.values()).map(GameRule::getName).toArray(String[]::new);
+    }
+
+    @Override
+    public boolean isGameRule(String rule) {
+        return GameRule.getByName(rule) != null;
+    }
+
+    @Override
+    public String getGameRuleValue(String rule) {
+        GameRule<?> known = GameRule.getByName(rule);
+        return known == null ? null : String.valueOf(getGameRuleValue(known));
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T> T getGameRuleValue(GameRule<T> rule) {
+        LegacyGameRule view = LegacyGameRule.of(rule);
+        if (view != null) {
+            return (T) view.toLegacy().apply(getGameRuleValue(view.modern()));
+        }
+        String value = Live.core().worldRule(id(), rule.getKey().toString());
+        return (T) (rule.getType() == Boolean.class ? (Object) Boolean.valueOf(value) : Integer.valueOf(value));
+    }
+
+    @Override
+    public boolean setGameRuleValue(String rule, String value) {
+        GameRule<?> known = GameRule.getByName(rule);
+        return known != null && Live.core().worldSetRule(id(), known.getKey().toString(), value);
+    }
+
+    @Override
+    public <T> boolean setGameRule(GameRule<T> rule, T value) {
+        LegacyGameRule view = LegacyGameRule.of(rule);
+        Object stored = view == null ? value : view.toModern().apply(value);
+        return Live.core().worldSetRule(id(), rule.getKey().toString(), stored.toString());
+    }
+
+    @Override
+    public WorldBorder getWorldBorder() {
+        return border;
+    }
+
+    // ---- sounds and effects ----
+
+    @Override
+    public void playSound(Location at, Sound sound, SoundCategory category, float volume, float pitch) {
+        Effects.sound(at, Effects.nameOf(sound), category, volume, pitch, null, Effects.EVERYBODY);
+    }
+
+    @Override
+    public void playSound(Location at, String sound, SoundCategory category, float volume, float pitch) {
+        Effects.sound(at, sound, category, volume, pitch, null, Effects.EVERYBODY);
+    }
+
+    @Override
+    public void playSound(Location at, Sound sound, SoundCategory category, float volume, float pitch, long seed) {
+        Effects.sound(at, Effects.nameOf(sound), category, volume, pitch, seed, Effects.EVERYBODY);
+    }
+
+    @Override
+    public void playSound(Location at, String sound, SoundCategory category, float volume, float pitch, long seed) {
+        Effects.sound(at, sound, category, volume, pitch, seed, Effects.EVERYBODY);
+    }
+
+    @Override
+    public void playSound(Entity at, Sound sound, SoundCategory category, float volume, float pitch) {
+        playSound(at.getLocation(), sound, category, volume, pitch);
+    }
+
+    @Override
+    public void playSound(Entity at, String sound, SoundCategory category, float volume, float pitch) {
+        playSound(at.getLocation(), sound, category, volume, pitch);
+    }
+
+    @Override
+    public void playSound(Entity at, Sound sound, SoundCategory category, float volume, float pitch, long seed) {
+        playSound(at.getLocation(), sound, category, volume, pitch, seed);
+    }
+
+    @Override
+    public void playSound(Entity at, String sound, SoundCategory category, float volume, float pitch, long seed) {
+        playSound(at.getLocation(), sound, category, volume, pitch, seed);
+    }
+
+    @Override
+    public void playEffect(Location at, Effect effect, int data, int radius) {
+        Effects.play(at, effect, data, Effects.around(at, radius));
+    }
+
+    @Override
+    public <T> void playEffect(Location at, Effect effect, T data, int radius) {
+        Effects.play(at, effect, Effects.dataOf(effect, data), Effects.around(at, radius));
+    }
+
+    @Override
+    public <T> void spawnParticle(Particle particle, List<Player> receivers, Player source, double x, double y,
+            double z, int count, double offsetX, double offsetY, double offsetZ, double speed, T data, boolean force) {
+        Effects.particles(new Location(this, x, y, z), particle, count, new Vector(offsetX, offsetY, offsetZ),
+                speed, data, force, receivers == null ? Effects.EVERYBODY : Entities.idsOf(receivers));
+    }
+
+    // ---- everything else ----
+
+    @Override
+    public Path getWorldPath() {
+        Path folder = HostContext.current().serverFolder();
+        return field("folder") instanceof String path ? folder.resolve(path) : folder.resolve(getName());
+    }
+
+    @Override
+    public File getWorldFolder() {
+        return getWorldPath().toFile();
+    }
+
+    @Override
+    public WorldType getWorldType() {
+        return WorldType.NORMAL;
+    }
+
+    @Override
+    public ChunkGenerator getGenerator() {
+        return null;
+    }
+
+    @Override
+    public BiomeProvider getBiomeProvider() {
+        return null;
+    }
+
+    @Override
+    public List<BlockPopulator> getPopulators() {
+        return new ArrayList<>();
+    }
+
+    @Override
+    public boolean canGenerateStructures() {
+        return true;
+    }
+
+    @Override
+    public boolean getAllowAnimals() {
+        return true;
+    }
+
+    @Override
+    public boolean getAllowMonsters() {
+        return getDifficulty() != Difficulty.PEACEFUL;
+    }
+
+    @Override
+    public boolean isNatural() {
+        return getEnvironment() == Environment.NORMAL;
+    }
+
+    @Override
+    public boolean isBedWorks() {
+        return getEnvironment() == Environment.NORMAL;
+    }
+
+    @Override
+    public boolean hasSkyLight() {
+        return getEnvironment() != Environment.NETHER;
+    }
+
+    @Override
+    public boolean hasCeiling() {
+        return getEnvironment() == Environment.NETHER;
+    }
+
+    @Override
+    public boolean isRespawnAnchorWorks() {
+        return getEnvironment() == Environment.NETHER;
+    }
+
+    @Override
+    public boolean isPiglinSafe() {
+        return getEnvironment() == Environment.NETHER;
+    }
+
+    @Override
+    public boolean isUltraWarm() {
+        return getEnvironment() == Environment.NETHER;
+    }
+
+    @Override
+    public boolean hasRaids() {
+        return getEnvironment() != Environment.NETHER;
+    }
+
+    @Override
+    public double getCoordinateScale() {
+        return getEnvironment() == Environment.NETHER ? 8 : 1;
+    }
+
+    @Override
+    public boolean isFixedTime() {
+        return getEnvironment() != Environment.NORMAL;
+    }
+
+    @Override
+    public Spigot spigot() {
+        return new Spigot() {
+            @Override
+            public LightningStrike strikeLightning(Location at, boolean silent) {
+                return HostWorld.this.strikeLightning(at);
+            }
+
+            @Override
+            public LightningStrike strikeLightningEffect(Location at, boolean silent) {
+                return HostWorld.this.strikeLightningEffect(at);
+            }
+        };
+    }
+
+    @Override
+    public synchronized PersistentDataContainer getPersistentDataContainer() {
+        if (data == null) {
+            data = DataContainer.of(field("data") instanceof Compound stored ? stored : Compound.EMPTY)
+                    .onChange(changed -> field("data", changed));
+        }
+        return data;
+    }
+
+    @Override
+    public Iterable<? extends Audience> audiences() {
+        return getPlayers();
+    }
+
+    @Override
+    public void sendPluginMessage(Plugin plugin, String channel, byte[] message) {
+        getPlayers().forEach(player -> player.sendPluginMessage(plugin, channel, message));
+    }
+
+    @Override
+    public Set<String> getListeningPluginChannels() {
+        Set<String> channels = new HashSet<>();
+        getPlayers().forEach(player -> channels.addAll(player.getListeningPluginChannels()));
+        return channels;
+    }
+
+    @Override
+    public void setMetadata(String name, MetadataValue value) {
+        Live.metadata().set(getUID(), name, value);
+    }
+
+    @Override
+    public List<MetadataValue> getMetadata(String name) {
+        return Live.metadata().get(getUID(), name);
+    }
+
+    @Override
+    public boolean hasMetadata(String name) {
+        return Live.metadata().has(getUID(), name);
+    }
+
+    @Override
+    public void removeMetadata(String name, Plugin plugin) {
+        Live.metadata().remove(getUID(), name, plugin);
+    }
+
+    @Override
+    public String toString() {
+        return "CraftWorld{name=" + getName() + "}";
+    }
+}

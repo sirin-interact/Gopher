@@ -48,7 +48,7 @@ public final class PlainPlugin extends JavaPlugin implements Listener {
         getLogger().info("CHECK package=" + Bukkit.getServer().getClass().getPackage().getName());
         getLogger().info("CHECK provider=" + JavaPlugin.getProvidingPlugin(PlainPlugin.class).getName());
         getLogger().info("CHECK commandMap=" + commandMapField());
-        getLogger().info("CHECK missing=" + Bukkit.getServer().getSpawnRadius());
+        getLogger().info("CHECK missing=" + Bukkit.getServer().getMaxChainedNeighborUpdates());
         getLogger().info("CHECK resolved=" + resolved());
         getLogger().info("CHECK broken serializers=" + brokenSerializers());
     }

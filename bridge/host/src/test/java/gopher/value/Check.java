@@ -14,7 +14,7 @@ public final class Check {
     private Check() {}
 
     /** Thrown where a check needs data that only a real version pack has. */
-    static final class NeedsPack extends RuntimeException {}
+    public static final class NeedsPack extends RuntimeException {}
 
     static boolean hasPack() {
         return Values.current().host().pack().tables().table("item").rows() > 0;

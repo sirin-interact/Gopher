@@ -1,0 +1,226 @@
+package gopher.live.inventory;
+
+import gopher.boot.HostContext;
+import gopher.gen.InvInfo;
+import gopher.gen.Loc;
+import gopher.live.Enums;
+import gopher.live.Live;
+import gopher.live.Registries;
+import gopher.live.entity.Entities;
+import gopher.live.world.Worlds;
+import gopher.synth.ClassSpec;
+import gopher.synth.Synthesizer;
+import gopher.value.text.Texts;
+import java.lang.ref.ReferenceQueue;
+import java.lang.ref.WeakReference;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import net.kyori.adventure.text.Component;
+import org.bukkit.block.Block;
+import org.bukkit.entity.AbstractHorse;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Horse;
+import org.bukkit.entity.HumanEntity;
+import org.bukkit.entity.Llama;
+import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.MenuType;
+import org.bukkit.inventory.PlayerInventory;
+
+/**
+ * One object per inventory of the core for as long as somebody holds it. What a plugin has made is given back to the
+ * core when nobody does any more.
+ */
+public final class Inventories {
+    private static final String PREFIX = "org.bukkit.craftbukkit.inventory.CraftInventory";
+    private static final String API = "org.bukkit.inventory.";
+    private static final int NONE = -1;
+    private static final int ROW = 9;
+    private static final int MOST_ROWS = 6;
+    private static final int DOUBLE_CHEST = 54;
+    private static final Map<String, String> INTERFACES = Map.ofEntries(
+            Map.entry("FURNACE", "FurnaceInventory"), Map.entry("BLAST_FURNACE", "FurnaceInventory"),
+            Map.entry("SMOKER", "FurnaceInventory"), Map.entry("WORKBENCH", "CraftingInventory"),
+            Map.entry("CRAFTING", "CraftingInventory"), Map.entry("ENCHANTING", "EnchantingInventory"),
+            Map.entry("BREWING", "BrewerInventory"), Map.entry("MERCHANT", "MerchantInventory"),
+            Map.entry("ANVIL", "AnvilInventory"), Map.entry("SMITHING", "SmithingInventory"),
+            Map.entry("SMITHING_NEW", "SmithingInventory"), Map.entry("BEACON", "BeaconInventory"),
+            Map.entry("LECTERN", "LecternInventory"), Map.entry("LOOM", "LoomInventory"),
+            Map.entry("CARTOGRAPHY", "CartographyInventory"), Map.entry("GRINDSTONE", "GrindstoneInventory"),
+            Map.entry("STONECUTTER", "StonecutterInventory"), Map.entry("JUKEBOX", "JukeboxInventory"),
+            Map.entry("CHISELED_BOOKSHELF", "ChiseledBookshelfInventory"), Map.entry("SHELF", "ShelfInventory"),
+            Map.entry("DECORATED_POT", "DecoratedPotInventory"), Map.entry("CRAFTER", "CrafterInventory"));
+
+    private static final class Handle extends WeakReference<HostInventory> {
+        private final int id;
+        private final boolean ours;
+
+        Handle(HostInventory inventory, boolean ours, ReferenceQueue<HostInventory> queue) {
+            super(inventory, queue);
+            id = inventory.id();
+            this.ours = ours;
+        }
+    }
+
+    private static final Map<String, Class<?>> CLASSES = new ConcurrentHashMap<>();
+
+    private final Map<Integer, Handle> known = new ConcurrentHashMap<>();
+    private final ReferenceQueue<HostInventory> collected = new ReferenceQueue<>();
+
+    public static void install(Synthesizer synthesizer) {
+        synthesizer.register(ClassSpec.named(HostPlayerInventory.CLASS).extending(HostPlayerInventory.class.getName()));
+        HalfInventory.install(synthesizer);
+        HostView.install(synthesizer);
+    }
+
+    public static Class<?> classFor(InventoryType type) {
+        return classFor(HostInventory.class, type);
+    }
+
+    static Class<?> classFor(Class<?> base, InventoryType type) {
+        return implementation(base, INTERFACES.getOrDefault(type.name(), "Inventory"));
+    }
+
+    private static Class<?> implementation(Class<?> base, String api) {
+        String name = PREFIX + (base == HostInventory.class ? "" : "Local") + api.replace("Inventory", "");
+        return CLASSES.computeIfAbsent(name, ignored -> {
+            Synthesizer synthesizer = HostContext.current().synthesizer();
+            String exists = synthesizer.exists(API + api) ? api : "Inventory";
+            return synthesizer.load(synthesizer.register(ClassSpec.named(name).extending(base.getName())
+                    .implementing(API + exists).traits(traits(api)).genericBody(SlotNames.class.getName())));
+        });
+    }
+
+    private static String[] traits(String api) {
+        return switch (api) {
+            case "CraftingInventory" -> new String[] {SlotNames.Crafting.class.getName()};
+            case "DoubleChestInventory" -> new String[] {SlotNames.DoubleChests.class.getName()};
+            default -> new String[0];
+        };
+    }
+
+    public HostInventory byId(int id) {
+        if (id == NONE) {
+            return null;
+        }
+        Handle handle = known.get(id);
+        HostInventory inventory = handle == null ? null : handle.get();
+        if (inventory != null) {
+            return inventory;
+        }
+        InvInfo info = Live.core().invInfo(id);
+        return enter(id, info, null, null);
+    }
+
+    private HostInventory enter(int id, InvInfo info, InventoryHolder holder, Component title) {
+        InventoryType type = Enums.named(InventoryType.class, info.kind(), InventoryType.CHEST);
+        String api = INTERFACES.getOrDefault(type.name(), "Inventory");
+        if (type == InventoryType.CHEST && info.at() != null && info.size() == DOUBLE_CHEST) {
+            api = "DoubleChestInventory";
+        } else if (info.holder() >= 0 && Live.entities().byId(info.holder()) instanceof AbstractHorse animal) {
+            api = animal instanceof Horse ? "HorseInventory"
+                    : animal instanceof Llama ? "LlamaInventory" : "SaddledHorseInventory";
+        }
+        HostInventory inventory = HostContext.current().synthesizer().instantiate(
+                implementation(HostInventory.class, api), null);
+        inventory.describe(id, info, type, holder, title);
+        Handle fresh = new Handle(inventory, holder != null || title != null, collected);
+        while (true) {
+            Handle earlier = known.putIfAbsent(id, fresh);
+            if (earlier == null) {
+                return inventory;
+            }
+            HostInventory other = earlier.get();
+            if (other != null) {
+                return other;
+            }
+            known.remove(id, earlier);
+        }
+    }
+
+    /** What an entity carries: 0 for its own things, 1 for the ender chest of a player. */
+    public HostInventory of(Entity entity, int which) {
+        return byId(Live.core().entityInventory(Entities.idOf(entity), which));
+    }
+
+    /** The inventory of a block, or null. A double chest is one inventory unless only this half is wanted. */
+    public HostInventory of(Block block, boolean whole) {
+        return byId(Live.core().blockInventory(
+                Worlds.idOf(block.getWorld()), block.getX(), block.getY(), block.getZ(), whole));
+    }
+
+    public Inventory create(InventoryHolder holder, int size, Component title) {
+        if (size <= 0 || size % ROW != 0 || size > ROW * MOST_ROWS) {
+            throw new IllegalArgumentException(
+                    "Size for custom inventory must be a multiple of 9 between 9 and 54 slots (got " + size + ")");
+        }
+        MenuType menu = switch (size / ROW) {
+            case 1 -> MenuType.GENERIC_9X1;
+            case 2 -> MenuType.GENERIC_9X2;
+            case 3 -> MenuType.GENERIC_9X3;
+            case 4 -> MenuType.GENERIC_9X4;
+            case 5 -> MenuType.GENERIC_9X5;
+            default -> MenuType.GENERIC_9X6;
+        };
+        return create(holder, InventoryType.CHEST, size, menu, title);
+    }
+
+    public Inventory create(InventoryHolder holder, InventoryType type, Component title) {
+        MenuType menu = type.getMenuType();
+        if (!type.isCreatable() || menu == null) {
+            throw new IllegalArgumentException("InventoryType." + type + " cannot be used to create an inventory");
+        }
+        return create(holder, type, type.getDefaultSize(), menu, title);
+    }
+
+    private HostInventory create(InventoryHolder holder, InventoryType type, int size, MenuType menu, Component title) {
+        Component shown = title == null ? type.defaultTitle() : title;
+        int number = type == InventoryType.PLAYER ? NONE : Registries.MENUS.of(menu);
+        byte[] text = Texts.toBytes(shown);
+        int id = Live.core().invCreate(size, number, text);
+        return enter(id, new InvInfo(type.name(), size, number, text, null, NONE), holder, shown);
+    }
+
+    /** Finds the inventory of a block again under its new number. Answers whether there still is one. */
+    boolean renumber(HostInventory inventory) {
+        Loc at = inventory.at();
+        int fresh = Live.core().blockInventory(at.w(), (int) at.x(), (int) at.y(), (int) at.z(),
+                inventory.getSize() == DOUBLE_CHEST);
+        if (fresh == NONE || Live.core().invInfo(fresh).size() != inventory.getSize()) {
+            return false;
+        }
+        known.remove(inventory.id());
+        inventory.id(fresh);
+        known.putIfAbsent(fresh, new Handle(inventory, false, collected));
+        return true;
+    }
+
+    /** Opens a window. An inventory that a plugin has written itself is copied, because the core cannot ask it. */
+    public boolean open(HumanEntity player, Inventory inventory) {
+        HostInventory shown = switch (inventory) {
+            case HostInventory own -> own;
+            case PlayerInventory other -> of(other.getHolder(), 0);
+            default -> {
+                HostInventory copy = (HostInventory) create(inventory.getHolder(), inventory.getSize(), null);
+                copy.setContents(inventory.getContents());
+                yield copy;
+            }
+        };
+        return Live.core().viewOpen(player.getEntityId(), shown.id(), shown.titleForWindow()) != NONE;
+    }
+
+    /** Gives inventories back that no plugin holds any more. */
+    public void sweep() {
+        for (Object handle = collected.poll(); handle != null; handle = collected.poll()) {
+            Handle gone = (Handle) handle;
+            if (known.remove(gone.id, gone) && gone.ours) {
+                Live.core().invFree(gone.id);
+            }
+        }
+    }
+
+    public int count() {
+        return known.size();
+    }
+}

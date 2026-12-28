@@ -25,9 +25,15 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 /** The host is compiled once, against the newest API. It has to link against all the others as well. */
 class LinkTest {
-    /** Only reached through a method that this version of the API does not have either. */
+    /** Only reached through a method or an object that this version of the API does not have either. */
     private static final Set<String> UNREACHABLE = Set.of(
+            "Effects$GeyserOptions.class: org/bukkit/Particle$Geyser.getWaterBlocks()I",
+            "Effects$GeyserOptions.class: org/bukkit/Particle$GeyserBase.getBurstImpulse()F",
+            "Effects$GeyserOptions.class: org/bukkit/Particle$GeyserBase.getWaterBlocks()I",
             "LegacyGameRule$Traits.class: org/bukkit/GameRule.getDefaultValue()Ljava/lang/Object;");
+
+    /** Classes with bodies for methods that older versions of the API do not have. */
+    private static final String NEWER = "Newer";
 
     static List<String> versions() {
         return HostRun.versions();
@@ -61,7 +67,8 @@ class LinkTest {
 
     private static List<Path> hostClasses() throws IOException {
         try (Stream<Path> files = Files.walk(HostRun.BUILD.resolve("classes/java/main"))) {
-            return files.filter(file -> file.toString().endsWith(".class")).toList();
+            return files.filter(file -> file.toString().endsWith(".class"))
+                    .filter(file -> !file.getFileName().toString().startsWith(NEWER)).toList();
         }
     }
 

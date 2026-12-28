@@ -1,0 +1,100 @@
+package gopher.live.entity;
+
+import gopher.gen.Flag;
+import gopher.gen.Num;
+import gopher.live.Live;
+import gopher.value.nbt.Nbt;
+import org.bukkit.Location;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Mob;
+import org.bukkit.util.Vector;
+
+/** A creature that decides for itself. */
+public abstract class HostMob extends HostLiving implements Mob {
+    private static final int HEAD_SPEED = 10;
+    private static final int HEAD_PITCH = 40;
+
+    @Override
+    public boolean isPersistenceRequired() {
+        return !getRemoveWhenFarAway();
+    }
+
+    @Override
+    public void setPersistenceRequired(boolean required) {
+        setRemoveWhenFarAway(!required);
+    }
+
+    @Override
+    public LivingEntity getTarget() {
+        return entity(Num.TARGET) instanceof LivingEntity target ? target : null;
+    }
+
+    @Override
+    public void setTarget(LivingEntity target) {
+        change(core -> core.entityTarget(getEntityId(), Entities.idOf(target)));
+    }
+
+    @Override
+    public boolean isAware() {
+        return !(field("Bukkit.Aware") instanceof Number aware) || aware.intValue() != 0;
+    }
+
+    @Override
+    public void setAware(boolean aware) {
+        field("Bukkit.Aware", Nbt.flag(aware));
+    }
+
+    @Override
+    public boolean isAggressive() {
+        return flag(Flag.AGGRESSIVE);
+    }
+
+    @Override
+    public void setAggressive(boolean aggressive) {
+        flag(Flag.AGGRESSIVE, aggressive);
+    }
+
+    @Override
+    public boolean isLeftHanded() {
+        return flag(Flag.LEFTHANDED);
+    }
+
+    @Override
+    public void setLeftHanded(boolean leftHanded) {
+        flag(Flag.LEFTHANDED, leftHanded);
+    }
+
+    @Override
+    public int getHeadRotationSpeed() {
+        return HEAD_SPEED;
+    }
+
+    @Override
+    public int getMaxHeadPitch() {
+        return HEAD_PITCH;
+    }
+
+    @Override
+    public void lookAt(Location at) {
+        lookAt(at.getX(), at.getY(), at.getZ());
+    }
+
+    @Override
+    public void lookAt(Entity at) {
+        lookAt(at instanceof LivingEntity living ? living.getEyeLocation() : at.getLocation());
+    }
+
+    @Override
+    public void lookAt(double x, double y, double z) {
+        Location eyes = getEyeLocation();
+        eyes.setDirection(new Vector(x - eyes.getX(), y - eyes.getY(), z - eyes.getZ()));
+        setRotation(eyes.getYaw(), eyes.getPitch());
+    }
+
+    @Override
+    public boolean isInDaylight() {
+        Location eyes = getEyeLocation();
+        return Live.worlds().byId(place().w()).isDayTime() && eyes.getBlock().getLightFromSky() == 15;
+    }
+}

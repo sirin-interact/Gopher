@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xab0d9ce609204d34
+const Schema uint64 = 0xd6a4a0a9dfdaf954
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -400,7 +400,7 @@ func readListEntry(args *msg.Reader) (v plugapi.ListEntry) {
 	return v
 }
 
-var ops = [345]Op{
+var ops = [348]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -408,9 +408,12 @@ var ops = [345]Op{
 	104: {Name: "server.worlds", Thread: Sync, Oneway: false, run: opServerWorlds},
 	105: {Name: "server.state", Thread: Sync, Oneway: false, run: opServerState},
 	106: {Name: "server.commands", Thread: Sync, Oneway: false, run: opServerCommands},
+	107: {Name: "server.set", Thread: Main, Oneway: false, run: opServerSet},
 	110: {Name: "block.get", Thread: Sync, Oneway: false, run: opBlockGet},
 	111: {Name: "block.view", Thread: Sync, Oneway: false, run: opBlockView},
 	112: {Name: "block.section", Thread: Sync, Oneway: false, run: opBlockSection},
+	113: {Name: "block.light", Thread: Sync, Oneway: false, run: opBlockLight},
+	114: {Name: "block.biomes", Thread: Sync, Oneway: false, run: opBlockBiomes},
 	120: {Name: "entity.info", Thread: Sync, Oneway: false, run: opEntityInfo},
 	121: {Name: "entity.loc", Thread: Sync, Oneway: false, run: opEntityLoc},
 	122: {Name: "player.message", Thread: Free, Oneway: true, run: opPlayerMessage},
@@ -507,6 +510,8 @@ var ops = [345]Op{
 	315: {Name: "world.effect", Thread: Free, Oneway: true, run: opWorldEffect},
 	316: {Name: "world.chunkData", Thread: Sync, Oneway: false, run: opWorldChunkData},
 	317: {Name: "world.setChunkData", Thread: Main, Oneway: false, run: opWorldSetChunkData},
+	318: {Name: "world.tiles", Thread: Sync, Oneway: false, run: opWorldTiles},
+	319: {Name: "world.trackedBy", Thread: Sync, Oneway: false, run: opWorldTrackedBy},
 	320: {Name: "entity.damage", Thread: Main, Oneway: false, run: opEntityDamage},
 	321: {Name: "entity.effectRemove", Thread: Main, Oneway: false, run: opEntityEffectRemove},
 	322: {Name: "entity.ride", Thread: Main, Oneway: false, run: opEntityRide},
@@ -532,6 +537,9 @@ var ops = [345]Op{
 	342: {Name: "server.stop", Thread: Free, Oneway: true, run: opServerStop},
 	343: {Name: "server.list", Thread: Sync, Oneway: false, run: opServerList},
 	344: {Name: "player.respawn", Thread: Main, Oneway: false, run: opPlayerRespawn},
+	345: {Name: "view.openBlock", Thread: Main, Oneway: false, run: opViewOpenBlock},
+	346: {Name: "recipe.add", Thread: Main, Oneway: false, run: opRecipeAdd},
+	347: {Name: "recipe.remove", Thread: Main, Oneway: false, run: opRecipeRemove},
 }
 
 func opServerOnline(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
@@ -628,6 +636,16 @@ func opServerCommands(core plugapi.Core, args *msg.Reader, res *msg.Writer) erro
 	return nil
 }
 
+func opServerSet(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	field, v := args.Str(), args.NBT()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.ServerSet(field, v)
+	res.Reset()
+	return err
+}
+
 func opBlockGet(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	w, p := args.I32(), args.Pos()
 	if err := args.End(); err != nil {
@@ -662,6 +680,34 @@ func opBlockSection(core plugapi.Core, args *msg.Reader, res *msg.Writer) error 
 		return err
 	}
 	ret, err := core.BlockSection(w, x, y, z)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.Bytes(ret)
+	return nil
+}
+
+func opBlockLight(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, x, y, z := args.I32(), args.I32(), args.I32(), args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.BlockLight(w, x, y, z)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.Bytes(ret)
+	return nil
+}
+
+func opBlockBiomes(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, x, y, z := args.I32(), args.I32(), args.I32(), args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.BlockBiomes(w, x, y, z)
 	res.Reset()
 	if err != nil {
 		return err
@@ -1833,6 +1879,34 @@ func opWorldSetChunkData(core plugapi.Core, args *msg.Reader, res *msg.Writer) e
 	return err
 }
 
+func opWorldTiles(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, x, z := args.I32(), args.I32(), args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.WorldTiles(w, x, z)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, (*msg.Writer).Pos)
+	return nil
+}
+
+func opWorldTrackedBy(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, x, z := args.I32(), args.I32(), args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.WorldTrackedBy(w, x, z)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, (*msg.Writer).I32)
+	return nil
+}
+
 func opEntityDamage(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	id, amount, type_, by := args.I32(), args.F64(), args.I32(), args.I32()
 	if err := args.End(); err != nil {
@@ -2106,6 +2180,40 @@ func opPlayerRespawn(core plugapi.Core, args *msg.Reader, res *msg.Writer) error
 		return err
 	}
 	err := core.PlayerRespawn(p)
+	res.Reset()
+	return err
+}
+
+func opViewOpenBlock(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, menu, at := args.I32(), args.I32(), readLoc(args)
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ViewOpenBlock(p, menu, at)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.I32(ret)
+	return nil
+}
+
+func opRecipeAdd(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	key, recipe := args.Str(), args.NBT()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.RecipeAdd(key, recipe)
+	res.Reset()
+	return err
+}
+
+func opRecipeRemove(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	key := args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.RecipeRemove(key)
 	res.Reset()
 	return err
 }

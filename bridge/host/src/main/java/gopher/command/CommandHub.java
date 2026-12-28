@@ -178,7 +178,7 @@ public final class CommandHub {
     }
 
     /**
-     * Runs a line that a player or the console entered, with or without the slash that opens it. Returns false when no
+     * Runs a line that a player or the console entered, usually without the slash that opens it. Returns false when no
      * such command exists.
      */
     public boolean execute(CommandSender sender, String line) {
@@ -192,7 +192,7 @@ public final class CommandHub {
             command = event.getCommand();
         }
         try {
-            return run(sender, withoutSlash(command));
+            return runEither(sender, command);
         } catch (CommandException e) {
             Throwable reason = e.getCause() == null ? e : e.getCause();
             logger.log(Level.SEVERE, sender.getName() + " could not run the command: " + command, reason);
@@ -201,15 +201,17 @@ public final class CommandHub {
         }
     }
 
-    /**
-     * What plugins call. Failures of the command reach the caller. Names like WorldEdit's /wand start with a slash of
-     * their own, so a leading one is only taken off when no such command exists.
-     */
+    /** Names like WorldEdit's /wand start with a slash of their own, so it only goes when there is no such command. */
+    private boolean runEither(CommandSender sender, String line) {
+        return run(sender, line) || line.startsWith("/") && run(sender, withoutSlash(line));
+    }
+
+    /** What plugins call. Failures of the command reach the caller. */
     public boolean dispatch(CommandSender sender, String line) {
         if (!server.isPrimaryThread()) {
             throw new IllegalStateException("Commands can only be dispatched from the server thread: " + line);
         }
-        if (run(sender, line) || line.startsWith("/") && run(sender, withoutSlash(line))) {
+        if (runEither(sender, line)) {
             return true;
         }
         Component message = Component.translatable("command.unknown.command", NamedTextColor.RED);

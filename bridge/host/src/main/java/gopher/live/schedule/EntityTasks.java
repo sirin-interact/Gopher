@@ -1,0 +1,98 @@
+package gopher.live.schedule;
+
+import gopher.live.Live;
+import gopher.live.entity.HostEntity;
+import io.papermc.paper.threadedregions.scheduler.EntityScheduler;
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+import java.util.logging.Level;
+import org.bukkit.plugin.Plugin;
+
+/** Tasks that only make sense while an entity exists. */
+public final class EntityTasks implements EntityScheduler {
+    private static final Runnable NOTHING = () -> { };
+
+    private final HostEntity entity;
+    /** What to do instead of each task when the entity goes first. Null once it has gone. */
+    private Map<Task, Runnable> pending = new LinkedHashMap<>();
+
+    public EntityTasks(HostEntity entity) {
+        this.entity = entity;
+    }
+
+    private Task add(Plugin plugin, Consumer<ScheduledTask> action, Runnable retired, long delay, long period) {
+        if (action == null) {
+            throw new IllegalArgumentException("Task may not be null");
+        }
+        TickQueue queue = Live.schedulers().queue();
+        synchronized (this) {
+            if (pending == null || entity.isGone()) {
+                return null;
+            }
+            Task task = queue.add(plugin, action::accept, true, delay, period);
+            pending.put(task, retired == null ? NOTHING : retired);
+            task.onEnd(() -> ended(queue, task));
+            return task;
+        }
+    }
+
+    private void ended(TickQueue queue, Task task) {
+        queue.forget(task);
+        synchronized (this) {
+            if (pending != null) {
+                pending.remove(task);
+            }
+        }
+    }
+
+    /** Called on the server thread when the entity is gone. */
+    public void retire() {
+        List<Map.Entry<Task, Runnable>> left;
+        synchronized (this) {
+            if (pending == null) {
+                return;
+            }
+            left = List.copyOf(pending.entrySet());
+            pending = null;
+        }
+        for (Map.Entry<Task, Runnable> entry : left) {
+            entry.getKey().cancel();
+            try {
+                entry.getValue().run();
+            } catch (Throwable e) {
+                entry.getKey().getOwningPlugin().getLogger().log(Level.WARNING,
+                        "The retired callback for " + entity + " generated an exception", e);
+            }
+        }
+    }
+
+    @Override
+    public boolean execute(Plugin plugin, Runnable action, Runnable retired, long delay) {
+        return add(plugin, task -> action.run(), retired, delay, 0) != null;
+    }
+
+    @Override
+    public ScheduledTask run(Plugin plugin, Consumer<ScheduledTask> action, Runnable retired) {
+        return add(plugin, action, retired, 1, 0);
+    }
+
+    @Override
+    public ScheduledTask runDelayed(Plugin plugin, Consumer<ScheduledTask> action, Runnable retired, long delay) {
+        if (delay <= 0) {
+            throw new IllegalArgumentException("Delay ticks may not be <= 0");
+        }
+        return add(plugin, action, retired, delay, 0);
+    }
+
+    @Override
+    public ScheduledTask runAtFixedRate(
+            Plugin plugin, Consumer<ScheduledTask> action, Runnable retired, long delay, long period) {
+        if (delay <= 0 || period <= 0) {
+            throw new IllegalArgumentException("Delay and period ticks may not be <= 0");
+        }
+        return add(plugin, action, retired, delay, period);
+    }
+}

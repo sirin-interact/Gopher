@@ -23,7 +23,7 @@ final class Emitter {
     private static final DirectMethodHandleDesc MISSING =
             ConstantDescs.ofCallsiteBootstrap(LINKAGE, "missing", CD_CallSite, CD_String, CD_int);
     private static final DirectMethodHandleDesc GENERIC =
-            ConstantDescs.ofCallsiteBootstrap(LINKAGE, "generic", CD_CallSite, CD_Class, CD_String);
+            ConstantDescs.ofCallsiteBootstrap(LINKAGE, "generic", CD_CallSite, CD_Class, CD_String, CD_int);
 
     private Emitter() {}
 
@@ -63,7 +63,8 @@ final class Emitter {
     }
 
     static void generic(CodeBuilder code, ClassDesc self, MethodInfo method, MethodTypeDesc type, ClassDesc body) {
-        linked(code, self, method, type, GENERIC, body, dotted(method.owner()));
+        linked(code, self, method, type, GENERIC, body, dotted(method.owner()),
+                method.nullable() ? 1 : 0);
     }
 
     private static void linked(CodeBuilder code, ClassDesc self, MethodInfo method, MethodTypeDesc type,

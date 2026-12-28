@@ -1,6 +1,7 @@
 package gopher.command;
 
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,7 +24,8 @@ import org.bukkit.help.IndexHelpTopic;
 public abstract class HostHelpMap implements HelpMap {
     private static final Logger LOG = Logger.getLogger("Gopher");
 
-    private final Map<String, HelpTopic> topics = new TreeMap<>(HelpTopicComparator.topicNameComparatorInstance());
+    private final Map<String, HelpTopic> topics =
+            Collections.synchronizedMap(new TreeMap<>(HelpTopicComparator.topicNameComparatorInstance()));
     private final Map<Class<?>, HelpTopicFactory<Command>> factories = new HashMap<>();
 
     @Override
@@ -31,9 +33,10 @@ public abstract class HostHelpMap implements HelpMap {
         return topics.get(name);
     }
 
+    /** Plugins take topics out of this to replace them. */
     @Override
-    public synchronized Collection<HelpTopic> getHelpTopics() {
-        return List.copyOf(topics.values());
+    public Collection<HelpTopic> getHelpTopics() {
+        return topics.values();
     }
 
     @Override

@@ -1,84 +1,133 @@
 package gopher.scenario;
 
 import gopher.boot.HostRuntime;
+import gopher.boot.HostSender;
 import gopher.command.CommandHub;
+import gopher.live.core.MemoryCore;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.kyori.adventure.text.event.ClickEvent;
 import org.bukkit.Bukkit;
-import org.bukkit.command.CommandSender;
+import org.bukkit.Material;
 import org.bukkit.entity.Player;
-import org.bukkit.permissions.PermissibleBase;
 import org.bukkit.plugin.Plugin;
 
 /** Loads the plugins of the server folder and runs a script of console commands. */
 final class PluginScript {
     private static final int TICKS_AFTER_COMMAND = 10;
-    private static long tick;
 
-    private PluginScript() {}
+    private final HostRuntime runtime;
+    private final MemoryCore core;
+    private long tick;
 
-    /**
-     * Lines: "join NAME", "as NAME COMMAND", "complete NAME LINE", "tree NAME", "wait TICKS", "measure events",
-     * "dispatch NAME LINE" to run a command the way a plugin does, "disable PLUGIN", "sees PLUGIN CLASS", "core COMMAND"
-     * to enter a command of the core, "click NAME" to click on a callback, or a console command.
-     */
-    static void run(HostRuntime runtime, Path script) throws IOException, InterruptedException {
+    private PluginScript(HostRuntime runtime, MemoryCore core) {
+        this.runtime = runtime;
+        this.core = core;
+    }
+
+    static void run(HostRuntime runtime, MemoryCore core, Path script) throws IOException, InterruptedException {
+        new PluginScript(runtime, core).run(script);
+    }
+
+    private void run(Path script) throws IOException, InterruptedException {
         long start = System.nanoTime();
         Scenario.result("loaded", runtime.load());
         runtime.enable(false);
-        FakeModule.instance.openWorlds();
+        core.addWorld("minecraft:overworld", "world", 0);
+        core.addWorld("minecraft:the_nether", "world_nether", 1);
+        core.addWorld("minecraft:the_end", "world_the_end", 2);
         runtime.enable(true);
         Scenario.result("enable.ms", (System.nanoTime() - start) / 1_000_000);
         for (Plugin plugin : Bukkit.getPluginManager().getPlugins()) {
             Scenario.result("plugin", plugin.getName() + " " + (plugin.isEnabled() ? "enabled" : "disabled"));
         }
-        ticks(runtime, TICKS_AFTER_COMMAND);
+        ticks(TICKS_AFTER_COMMAND);
         for (String line : Files.readAllLines(script)) {
             Scenario.LOG.info("> " + line);
-            step(runtime, line);
-            ticks(runtime, TICKS_AFTER_COMMAND);
+            step(line);
+            ticks(TICKS_AFTER_COMMAND);
         }
         runtime.plugins().timings().stream().limit(3).forEach(timing -> Scenario.result("timing", timing));
         runtime.disable();
         Scenario.result("threads", threadsLeft());
     }
 
-    private static void step(HostRuntime runtime, String line) throws InterruptedException {
+    /**
+     * Lines: "join NAME", "quit NAME", "as NAME COMMAND", "complete NAME LINE", "tree NAME", "wait TICKS",
+     * "measure events", "core NAME" to add a command of the core, "dispatch NAME LINE" to run a command the way a
+     * plugin does, "disable PLUGIN", "sees PLUGIN CLASS", "click NAME" to click on a callback, "say NAME TEXT",
+     * "dig NAME X Y Z", "place NAME X Y Z MATERIAL", "move NAME X Y Z", "slot NAME NUMBER" to click into a window,
+     * "close NAME", "reload TYPE" to unload and load all entities of a type, or a console command.
+     */
+    private void step(String line) throws InterruptedException {
         String[] words = line.split(" ", 3);
-        FakeServer server = FakeModule.instance.server;
         switch (words[0]) {
             case "join" -> {
-                Player player = FakePlayer.join(server, words[1]);
-                Scenario.result("join", words[1] + " " + (player == null ? "refused" : permissions(player)));
+                int player = core.join(words[1]);
+                Scenario.result("join", words[1] + " " + (player < 0 ? "refused" : permissions(player(words[1]))));
             }
-            case "as" -> runtime.commands().execute(server.getPlayerExact(words[1]), words[2]);
-            case "dispatch" -> Bukkit.dispatchCommand(server.getPlayerExact(words[1]), words[2]);
+            case "quit" -> {
+                if (player(words[1]) != null) {
+                    core.quit(core.players(words[1]));
+                }
+            }
+            case "as" -> as(words[1], words[2]);
+            case "dispatch" -> Bukkit.dispatchCommand(player(words[1]), words[2]);
             case "disable" ->
                     Bukkit.getPluginManager().disablePlugin(Bukkit.getPluginManager().getPlugin(words[1]));
             case "sees" -> Scenario.result("sees", sees(Bukkit.getPluginManager().getPlugin(words[1]), words[2]));
-            case "complete" -> Scenario.result("complete",
-                    runtime.commands().complete(server.getPlayerExact(words[1]), words[2]));
-            case "tree" -> runtime.commands().tree(server.getPlayerExact(words[1]))
-                    .forEach(node -> Scenario.result("node", node));
-            case "wait" -> ticks(runtime, Integer.parseInt(words[1]));
+            case "complete" -> Scenario.result("complete", runtime.commands().complete(player(words[1]), words[2]));
+            case "tree" -> runtime.commands().tree(player(words[1])).forEach(node -> Scenario.result("node", node));
+            case "wait" -> ticks(Integer.parseInt(words[1]));
             case "core" -> runtime.commands().addCoreCommands(
                     List.of(new CommandHub.CoreCommand(words[1], "A command of the core", "")),
                     (sender, command) -> {
                         Scenario.result("core", sender.getName() + " " + command);
                         return true;
                     });
-            case "click" -> click(runtime, server.getPlayerExact(words[1]));
+            case "click" -> click(player(words[1]));
             case "measure" -> EventCost.run(Bukkit.getPluginManager().getPlugins()[0]);
-            default -> {
-                CommandSender console = server.getConsoleSender();
-                Scenario.result("command", runtime.commands().execute(console, line));
+            case "say" -> Scenario.result("said", !core.chat(core.players(words[1]), words[2]).cancelled());
+            case "dig" -> {
+                int[] at = numbers(words[2]);
+                Scenario.result("dug", core.dig(core.players(words[1]), at[0], at[1], at[2]));
             }
+            case "place" -> {
+                int[] at = numbers(words[2].substring(0, words[2].lastIndexOf(' ')));
+                Material material = Material.valueOf(words[2].substring(words[2].lastIndexOf(' ') + 1));
+                Scenario.result("placed", core.place(core.players(words[1]), at[0], at[1], at[2], material));
+            }
+            case "move" -> {
+                int[] at = numbers(words[2]);
+                Scenario.result("moved", core.move(core.players(words[1]), at[0] + 0.5, at[1], at[2] + 0.5));
+            }
+            case "slot" -> Scenario.result("clicked slot",
+                    core.click(core.players(words[1]), Integer.parseInt(words[2])));
+            case "reload" -> core.reload(words[1]);
+            case "close" -> core.closeWindow(core.players(words[1]), "PLAYER");
+            default -> Scenario.result("command", runtime.commands().execute(Bukkit.getConsoleSender(), line));
         }
+    }
+
+    /** The way of a command that a player enters: other plugins may see and change it first. */
+    private void as(String name, String line) {
+        String entered = core.command(core.players(name), line.startsWith("/") ? line.substring(1) : line);
+        if (entered != null) {
+            Scenario.result("as", runtime.commands().execute(player(name), entered));
+        }
+    }
+
+    private static int[] numbers(String text) {
+        return Arrays.stream(text.split(" ")).mapToInt(Integer::parseInt).toArray();
+    }
+
+    private static Player player(String name) {
+        return Bukkit.getPlayerExact(name);
     }
 
     private static boolean sees(Plugin plugin, String className) {
@@ -90,7 +139,7 @@ final class PluginScript {
     }
 
     /** The callback may be used once. The second click must do nothing. */
-    private static void click(HostRuntime runtime, Player player) {
+    private void click(Player player) {
         ClickEvent<?> event = ClickEvent.callback(clicked -> Scenario.result("clicked", clicked == player));
         Matcher command = Pattern.compile("/(gopher:callback [0-9a-f-]+)").matcher(event.toString());
         Scenario.result("callback", command.find());
@@ -99,13 +148,13 @@ final class PluginScript {
     }
 
     private static String permissions(Player player) {
-        PermissibleBase permissions = ((FakePlayer) player).field$perm();
-        return "accepted with " + permissions.getClass().getName();
+        return "accepted with " + ((HostSender) player).field$perm().getClass().getName();
     }
 
-    private static void ticks(HostRuntime runtime, int count) throws InterruptedException {
+    private void ticks(int count) throws InterruptedException {
         for (int i = 0; i < count; i++) {
             runtime.heartbeat(++tick);
+            core.tick();
             Thread.sleep(5);
         }
     }

@@ -4,6 +4,7 @@ import gopher.gen.Err;
 import gopher.gen.In;
 import gopher.gen.OpException;
 import gopher.gen.Out;
+import java.util.Locale;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -41,6 +42,9 @@ final class Failure {
     }
 
     static OpException read(In in) {
-        return new OpException(Err.read(in), in.str());
+        Err code = Err.read(in);
+        String text = in.str();
+        return new OpException(code, !text.isEmpty() ? text : code == Err.UNSUPPORTED
+                ? "Gopher does not support this yet" : "the core refused: " + code.name().toLowerCase(Locale.ROOT));
     }
 }

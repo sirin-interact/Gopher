@@ -1,0 +1,75 @@
+package gopher.live.event;
+
+import gopher.gen.Event;
+import gopher.live.Live;
+import gopher.plugin.PluginHost;
+import gopher.plugin.Subscriptions;
+import java.util.function.Consumer;
+import org.bukkit.Bukkit;
+import org.bukkit.event.Cancellable;
+import org.bukkit.event.HandlerList;
+
+/** Turns events of the core into those of the API, and what the handlers have changed into the answer. */
+public final class EventBridge {
+    private static final int MOST_EVENTS = 128;
+
+    private final Consumer<Event>[] handlers;
+    private Subscriptions subscriptions;
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public EventBridge() {
+        handlers = new Consumer[MOST_EVENTS];
+    }
+
+    /** Must run after all API constants are initialised, because it loads event classes. */
+    public void start() {
+        subscriptions = PluginHost.current().subscriptions();
+        PlayerEvents.register(this);
+        BlockEvents.register(this);
+        EntityEvents.register(this);
+        InventoryEvents.register(this);
+        ServerEvents.register(this);
+    }
+
+    /** Names the events of the API that a listener may be registered for to get this one of the core. */
+    @SafeVarargs
+    final <E extends Event> void on(int number, Consumer<E> handler, Class<? extends org.bukkit.event.Event>... fed) {
+        handlers[number] = cast(handler);
+        for (Class<? extends org.bukkit.event.Event> type : fed) {
+            subscriptions.feeds(number, type);
+        }
+    }
+
+    /** For events that the host itself needs. */
+    void always(int number) {
+        subscriptions.always(number);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <E extends Event> Consumer<Event> cast(Consumer<E> handler) {
+        return (Consumer<Event>) (Consumer<?>) handler;
+    }
+
+    public void dispatch(Event event) {
+        Consumer<Event> handler = event.number < MOST_EVENTS ? handlers[event.number] : null;
+        if (handler == null) {
+            Live.logger().warning("The core sent event " + event.number + ", which nobody handles");
+            return;
+        }
+        handler.accept(event);
+    }
+
+    /** Runs the handlers. Answers whether the core may go on. */
+    static boolean call(Event event, org.bukkit.event.Event converted) {
+        Bukkit.getPluginManager().callEvent(converted);
+        if (converted instanceof Cancellable cancellable && cancellable.isCancelled()) {
+            event.cancelled(true);
+            return false;
+        }
+        return true;
+    }
+
+    static boolean hasListener(HandlerList list) {
+        return list.getRegisteredListeners().length > 0;
+    }
+}

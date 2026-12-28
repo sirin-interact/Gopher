@@ -1,0 +1,137 @@
+package gopher.live.entity;
+
+import gopher.boot.HostContext;
+import gopher.gen.EntityInfo;
+import gopher.live.Live;
+import gopher.live.Registries;
+import gopher.live.world.state.SpawnerTraits;
+import gopher.synth.ClassSpec;
+import gopher.synth.Synthesizer;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Mob;
+import org.bukkit.inventory.InventoryHolder;
+
+/** The classes behind the kinds of entities. Each is generated when the first entity of its kind shows up. */
+public final class EntityKinds {
+    private static final String PREFIX = "org.bukkit.craftbukkit.entity.Craft";
+    /** What an interface needs beyond the table of properties. The first one that has a method wins. */
+    private static final Map<String, Class<?>> TRAITS = new LinkedHashMap<>();
+
+    static {
+        TRAITS.put("Villager", VillagerTraits.OfVillager.class);
+        TRAITS.put("ZombieVillager", VillagerTraits.OfZombie.class);
+        TRAITS.put("Horse", HorseTraits.OfHorse.class);
+        TRAITS.put("AbstractHorse", HorseTraits.class);
+        TRAITS.put("Wolf", AnimalTraits.OfWolf.class);
+        TRAITS.put("Bee", AnimalTraits.OfBee.class);
+        TRAITS.put("PigZombie", MonsterTraits.OfPigZombie.class);
+        TRAITS.put("minecart.SpawnerMinecart", SpawnerTraits.class);
+        TRAITS.put("Rabbit", AnimalTraits.OfRabbit.class);
+        TRAITS.put("Creeper", MonsterTraits.OfCreeper.class);
+        TRAITS.put("Zombie", MonsterTraits.Young.class);
+        TRAITS.put("PiglinAbstract", MonsterTraits.Young.class);
+        TRAITS.put("Zoglin", MonsterTraits.Young.class);
+        TRAITS.put("TropicalFish", AnimalTraits.OfTropicalFish.class);
+        TRAITS.put("Tameable", AnimalTraits.Taming.class);
+        TRAITS.put("Sittable", AnimalTraits.Sitting.class);
+        TRAITS.put("Colorable", AnimalTraits.Dyeing.class);
+        TRAITS.put("Steerable", AnimalTraits.Saddling.class);
+        TRAITS.put("Animals", AnimalTraits.Love.class);
+        TRAITS.put("Ageable", AnimalTraits.Aging.class);
+        TRAITS.put("Item", ThingTraits.OfItem.class);
+        TRAITS.put("ItemFrame", ThingTraits.OfItemFrame.class);
+        TRAITS.put("Painting", ThingTraits.OfPainting.class);
+        TRAITS.put("Hanging", ThingTraits.Hanging.class);
+        TRAITS.put("ArmorStand", ThingTraits.OfArmorStand.class);
+        TRAITS.put("TNTPrimed", ThingTraits.OfTnt.class);
+        TRAITS.put("EnderCrystal", ThingTraits.OfCrystal.class);
+        TRAITS.put("Boat", ThingTraits.OfBoat.class);
+        TRAITS.put("Minecart", ThingTraits.OfMinecart.class);
+        TRAITS.put("TextDisplay", DisplayTraits.OfText.class);
+        TRAITS.put("Display", DisplayTraits.class);
+        TRAITS.put("Firework", ProjectileTraits.OfFirework.class);
+        TRAITS.put("ThrownPotion", ProjectileTraits.OfPotion.class);
+        TRAITS.put("Arrow", ProjectileTraits.OfArrow.class);
+        TRAITS.put("AreaEffectCloud", ProjectileTraits.OfCloud.class);
+        TRAITS.put("Projectile", ProjectileTraits.class);
+        TRAITS.put("Boss", MonsterTraits.Boss.class);
+    }
+
+    private static final Map<EntityType, Supplier<HostEntity>> FACTORIES = new ConcurrentHashMap<>();
+
+    private EntityKinds() {}
+
+    static HostEntity create(EntityInfo info) {
+        EntityType known = Registries.ENTITIES.get(info.type());
+        EntityType type = known == null ? EntityType.UNKNOWN : known;
+        if (type == EntityType.PLAYER) {
+            return Live.players().late(info);
+        }
+        HostEntity entity = FACTORIES.computeIfAbsent(type, EntityKinds::factory).get();
+        entity.describe(info, type);
+        return entity;
+    }
+
+    private static Supplier<HostEntity> factory(EntityType type) {
+        Synthesizer synthesizer = HostContext.current().synthesizer();
+        return synthesizer.factory(synthesizer.load(register(synthesizer, type)));
+    }
+
+    /** The class for each kind of entity, for a look at what they miss. */
+    public static List<Class<?>> classes(Synthesizer synthesizer) {
+        List<Class<?>> classes = new ArrayList<>();
+        for (EntityType type : EntityType.values()) {
+            if (type != EntityType.PLAYER) {
+                classes.add(synthesizer.load(register(synthesizer, type)));
+            }
+        }
+        return classes;
+    }
+
+    /** Lightning, fireballs and others share an interface, so the class is named after the type. */
+    static String register(Synthesizer synthesizer, EntityType type) {
+        Class<?> api = type.getEntityClass() == null ? Entity.class : type.getEntityClass();
+        StringBuilder name = new StringBuilder(PREFIX);
+        for (String word : type.name().split("_")) {
+            name.append(word.charAt(0)).append(word.substring(1).toLowerCase(Locale.ROOT));
+        }
+        Class<?> base = Mob.class.isAssignableFrom(api) ? HostMob.class
+                : LivingEntity.class.isAssignableFrom(api) ? HostLiving.class : HostEntity.class;
+        return synthesizer.register(ClassSpec.named(name.toString()).extending(base.getName())
+                .implementing(api.getName()).traits(traitsOf(api)).genericBody(Properties.class.getName()));
+    }
+
+    private static String[] traitsOf(Class<?> api) {
+        List<String> traits = new ArrayList<>();
+        TRAITS.forEach((name, trait) -> {
+            if (isA(api, "." + name) && !traits.contains(trait.getName())) {
+                traits.add(trait.getName());
+            }
+        });
+        if (InventoryHolder.class.isAssignableFrom(api)) {
+            traits.add(ThingTraits.Holder.class.getName());
+        }
+        return traits.toArray(String[]::new);
+    }
+
+    private static boolean isA(Class<?> type, String name) {
+        if (type.getName().endsWith(name)) {
+            return true;
+        }
+        for (Class<?> parent : type.getInterfaces()) {
+            if (isA(parent, name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+}

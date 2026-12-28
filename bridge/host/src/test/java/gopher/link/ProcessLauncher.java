@@ -9,7 +9,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Starts the real host process with the fake worlds and players in it. */
+/** Starts the real host process on the class path of the build. */
 public final class ProcessLauncher {
     private ProcessLauncher() {}
 
@@ -22,7 +22,6 @@ public final class ProcessLauncher {
             classpath.add(new File(entry).toURI().toURL());
         }
         ApiLoader loader = new ApiLoader(classpath.toArray(URL[]::new), ClassLoader.getPlatformClassLoader());
-        loader.service("gopher.boot.HostModule", "gopher.value.ValueModule\ngopher.link.LiveFake");
         Thread.currentThread().setContextClassLoader(loader);
         loader.loadClass("gopher.link.HostProcess").getMethod("main", ApiLoader.class).invoke(null, loader);
     }

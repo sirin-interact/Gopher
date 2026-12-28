@@ -1,0 +1,1519 @@
+package gopher.live.player;
+
+import com.destroystokyo.paper.profile.PlayerProfile;
+import gopher.command.Conversations;
+import gopher.gen.BlockSet;
+import gopher.gen.EntityInfo;
+import gopher.gen.Flag;
+import gopher.gen.Num;
+import gopher.gen.PlayerInfo;
+import gopher.gen.Why;
+import gopher.live.Live;
+import gopher.live.boss.Bars;
+import gopher.live.entity.Entities;
+import gopher.live.world.Effects;
+import gopher.live.world.HostBorder;
+import gopher.live.world.Places;
+import gopher.value.block.BlockForms;
+import gopher.value.data.Locations;
+import gopher.value.item.HostStack;
+import gopher.value.item.Stacks;
+import gopher.value.nbt.Compound;
+import gopher.value.UnsafeMethods;
+import gopher.value.nbt.Nbt;
+import gopher.value.profile.Profiles;
+import gopher.value.text.BungeeTexts;
+import gopher.value.text.Texts;
+import io.papermc.paper.math.Position;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Date;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.UnaryOperator;
+import net.kyori.adventure.bossbar.BossBar;
+import net.kyori.adventure.chat.ChatType;
+import net.kyori.adventure.chat.SignedMessage;
+import net.kyori.adventure.inventory.Book;
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.sound.SoundStop;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.HoverEvent;
+import net.kyori.adventure.title.Title;
+import net.kyori.adventure.title.TitlePart;
+import net.kyori.adventure.translation.Translator;
+import net.md_5.bungee.api.ChatMessageType;
+import net.md_5.bungee.api.chat.BaseComponent;
+import org.bukkit.BanEntry;
+import org.bukkit.Bukkit;
+import org.bukkit.ChatColor;
+import org.bukkit.Chunk;
+import org.bukkit.Effect;
+import org.bukkit.GameMode;
+import org.bukkit.Instrument;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.Note;
+import org.bukkit.OfflinePlayer;
+import org.bukkit.Particle;
+import org.bukkit.Sound;
+import org.bukkit.SoundCategory;
+import org.bukkit.Statistic;
+import org.bukkit.WeatherType;
+import org.bukkit.WorldBorder;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockState;
+import org.bukkit.block.data.BlockData;
+import org.bukkit.conversations.Conversation;
+import org.bukkit.conversations.ConversationAbandonedEvent;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Player;
+import org.bukkit.event.player.PlayerKickEvent;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.BookMeta;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.messaging.StandardMessenger;
+import org.bukkit.util.Vector;
+
+/**
+ * Somebody who plays. The class that is generated from this one declares the field perm, whose content permission
+ * plugins replace.
+ */
+public abstract class HostPlayer extends HostHuman implements Player {
+    private static final int UNCHANGED = -1;
+    private static final int MILLIS_PER_TICK = 50;
+    private static final int EVERY_CATEGORY = -1;
+    private static final int DEFAULT_ORDER = 0;
+    private static final Num[] REMEMBERED = {Num.HEALTH, Num.MAXHEALTH, Num.ABSORPTION, Num.FOOD, Num.SATURATION,
+        Num.EXHAUSTION, Num.MODE, Num.LEVEL, Num.LEVELBAR, Num.TOTALEXPERIENCE, Num.FLYSPEED, Num.WALKSPEED,
+        Num.HELDSLOT, Num.AGE, Num.FIRE, Num.FALLEN};
+    private static final double USUAL_HEALTH = 20;
+
+    private final Conversations conversations = new Conversations();
+    /** Entities that this player sees although others do not, or the other way round, and who wants it so. */
+    private final Map<Integer, Set<Plugin>> exceptions = new ConcurrentHashMap<>();
+    private final Set<String> channels = ConcurrentHashMap.newKeySet();
+    private PlayerInfo info;
+    private double[] lastNumbers;
+    private PlayerProfile profile;
+    private Component displayName;
+    private Component listName;
+    private Component listHeader;
+    private Component listFooter;
+    private int listOrder = DEFAULT_ORDER;
+    private Location compassTarget;
+    private WorldBorder border;
+    private WeatherType weather;
+    private long timeOffset;
+    private boolean timeRelative = true;
+
+    void describe(PlayerInfo info) {
+        this.info = info;
+        describe(info.base(), EntityType.PLAYER);
+        profile = Profiles.fromWire(info.profile());
+        displayName = Component.text(info.name());
+    }
+
+    void waitAt(Location place) {
+        EntityInfo base = info.base();
+        notYet(new EntityInfo(base.id(), base.uuid(), base.type(), Places.toWire(place), base.vel(), 0, null));
+    }
+
+    HostPlayer arrive(PlayerInfo info) {
+        this.info = info;
+        describe(info.base(), EntityType.PLAYER);
+        return this;
+    }
+
+    /** Reads what plugins may still ask for after the player has left. */
+    public void remember() {
+        double[] numbers = new double[Num.values().length];
+        for (Num what : REMEMBERED) {
+            numbers[what.ordinal()] = number(what);
+        }
+        lastNumbers = numbers;
+        getInventory().remember();
+    }
+
+    @Override
+    protected double lastNumber(Num what) {
+        double[] numbers = lastNumbers;
+        return numbers == null || numbers[what.ordinal()] == 0 ? super.lastNumber(what) : numbers[what.ordinal()];
+    }
+
+    @Override
+    protected void gone(EntityInfo last, Why why) {
+        super.gone(last, why);
+        conversations.abandonAll();
+    }
+
+    // ---- identity ----
+
+    @Override
+    public String getName() {
+        return info.name();
+    }
+
+    @Override
+    public Component name() {
+        return Component.text(info.name());
+    }
+
+    @Override
+    public String getScoreboardEntryName() {
+        return info.name();
+    }
+
+    @Override
+    public PlayerProfile getPlayerProfile() {
+        return profile.clone();
+    }
+
+    @Override
+    public Player getPlayer() {
+        return isOnline() ? this : null;
+    }
+
+    @Override
+    public boolean isOnline() {
+        return Live.players().isOnline(this);
+    }
+
+    @Override
+    public boolean isConnected() {
+        return !isGone();
+    }
+
+    @Override
+    public boolean isOp() {
+        return Live.operators().contains(getUniqueId());
+    }
+
+    @Override
+    public void setOp(boolean op) {
+        Live.operators().set(getUniqueId(), op);
+    }
+
+    @Override
+    public boolean isWhitelisted() {
+        return Whitelist.contains(getUniqueId());
+    }
+
+    @Override
+    public void setWhitelisted(boolean allowed) {
+        Whitelist.set(this, allowed);
+    }
+
+    @Override
+    public boolean hasPlayedBefore() {
+        return info.first() != 0;
+    }
+
+    @Override
+    public long getFirstPlayed() {
+        return info.first();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public long getLastPlayed() {
+        return isGone() ? info.last() : System.currentTimeMillis();
+    }
+
+    @Override
+    public long getLastLogin() {
+        return info.last();
+    }
+
+    @Override
+    public long getLastSeen() {
+        return getLastPlayed();
+    }
+
+    @Override
+    public Map<String, Object> serialize() {
+        Map<String, Object> form = new LinkedHashMap<>();
+        form.put("UUID", getUniqueId().toString());
+        return form;
+    }
+
+    @Override
+    public HoverEvent<HoverEvent.ShowEntity> asHoverEvent(UnaryOperator<HoverEvent.ShowEntity> change) {
+        return HoverEvent.showEntity(change.apply(
+                HoverEvent.ShowEntity.showEntity(Key.key("minecraft", "player"), getUniqueId(), name())));
+    }
+
+    // ---- connection ----
+
+    @Override
+    public InetSocketAddress getAddress() {
+        return Addresses.parse(info.address());
+    }
+
+    @Override
+    public InetSocketAddress getSocketAddress() {
+        return getAddress();
+    }
+
+    @Override
+    public int getPing() {
+        return (int) number(Num.PING);
+    }
+
+    @Override
+    public String getLocale() {
+        return field("locale") instanceof String locale ? locale : info.locale();
+    }
+
+    @Override
+    public Locale locale() {
+        Locale locale = Translator.parseLocale(getLocale());
+        return locale == null ? Locale.US : locale;
+    }
+
+    @Override
+    public int getClientViewDistance() {
+        return field("clientViewDistance") instanceof Number distance ? distance.intValue() : getViewDistance();
+    }
+
+    @Override
+    public int getProtocolVersion() {
+        return UnsafeMethods.getProtocolVersion(this);
+    }
+
+    @Override
+    public double getHealthScale() {
+        return field("healthScale") instanceof Number scale ? scale.doubleValue() : USUAL_HEALTH;
+    }
+
+    @Override
+    public void setHealthScale(double scale) {
+        if (!(scale > 0 && scale <= Float.MAX_VALUE)) {
+            throw new IllegalArgumentException("Health value (" + scale + ") must be greater than 0");
+        }
+        field("healthScale", scale);
+        setHealthScaled(true);
+    }
+
+    @Override
+    public boolean isHealthScaled() {
+        return field("healthScaled") instanceof Number scaled && scaled.intValue() != 0;
+    }
+
+    @Override
+    public void setHealthScaled(boolean scaled) {
+        field("healthScaled", Nbt.flag(scaled));
+    }
+
+    @Override
+    public boolean isSleepingIgnored() {
+        return field("sleepingIgnored") instanceof Number ignored && ignored.intValue() != 0;
+    }
+
+    @Override
+    public void setSleepingIgnored(boolean ignored) {
+        field("sleepingIgnored", Nbt.flag(ignored));
+    }
+
+    @Override
+    public String getClientBrandName() {
+        return field("brand") instanceof String brand ? brand : null;
+    }
+
+    @Override
+    public int getViewDistance() {
+        return (int) number(Num.VIEWDISTANCE);
+    }
+
+    @Override
+    public void setViewDistance(int distance) {
+        number(Num.VIEWDISTANCE, distance);
+    }
+
+    @Override
+    public int getSendViewDistance() {
+        return getViewDistance();
+    }
+
+    @Override
+    public void setSendViewDistance(int distance) {
+        setViewDistance(distance);
+    }
+
+    @Override
+    public int getSimulationDistance() {
+        return (int) number(Num.SIMULATIONDISTANCE);
+    }
+
+    @Override
+    public void setSimulationDistance(int distance) {
+        number(Num.SIMULATIONDISTANCE, distance);
+    }
+
+    @Override
+    public void kickPlayer(String message) {
+        kick(message == null ? Component.empty() : Texts.fromLegacy(message));
+    }
+
+    @Override
+    public void kick() {
+        kick(Component.translatable("multiplayer.disconnect.kicked"));
+    }
+
+    @Override
+    public void kick(Component message) {
+        kick(message, PlayerKickEvent.Cause.PLUGIN);
+    }
+
+    @Override
+    public void kick(Component message, PlayerKickEvent.Cause cause) {
+        byte[] text = Texts.toBytes(message == null ? Component.empty() : message);
+        change(core -> core.playerKick(getEntityId(), text));
+    }
+
+    private <E> E banned(E entry, String reason, boolean kick) {
+        if (kick) {
+            kickPlayer(reason);
+        }
+        return entry;
+    }
+
+    @Override
+    public boolean isBanned() {
+        return HostBanList.players().isBanned(profile);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <E extends BanEntry<? super PlayerProfile>> E ban(String reason, Date until, String source) {
+        return (E) ban(reason, until, source, true);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <E extends BanEntry<? super PlayerProfile>> E ban(String reason, Instant until, String source) {
+        return (E) ban(reason, until, source, true);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <E extends BanEntry<? super PlayerProfile>> E ban(String reason, Duration length, String source) {
+        return (E) ban(reason, length, source, true);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <E extends BanEntry<? super PlayerProfile>> E ban(String reason, Date until, String source, boolean kick) {
+        return (E) banned(HostBanList.players().addBan(profile, reason, until, source), reason, kick);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <E extends BanEntry<? super PlayerProfile>> E ban(
+            String reason, Instant until, String source, boolean kick) {
+        return (E) banned(HostBanList.players().addBan(profile, reason, until, source), reason, kick);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <E extends BanEntry<? super PlayerProfile>> E ban(
+            String reason, Duration length, String source, boolean kick) {
+        return (E) banned(HostBanList.players().addBan(profile, reason, length, source), reason, kick);
+    }
+
+    @Override
+    public BanEntry<InetAddress> banIp(String reason, Date until, String source, boolean kick) {
+        return banned(HostBanList.addresses().addBan(getAddress().getAddress(), reason, until, source), reason, kick);
+    }
+
+    @Override
+    public BanEntry<InetAddress> banIp(String reason, Instant until, String source, boolean kick) {
+        return banned(HostBanList.addresses().addBan(getAddress().getAddress(), reason, until, source), reason, kick);
+    }
+
+    @Override
+    public BanEntry<InetAddress> banIp(String reason, Duration length, String source, boolean kick) {
+        return banned(HostBanList.addresses().addBan(getAddress().getAddress(), reason, length, source), reason, kick);
+    }
+
+    /** Clients name the channels they listen to in messages of their own. */
+    public void listens(String channel, boolean on) {
+        if (on) {
+            channels.add(channel);
+        } else {
+            channels.remove(channel);
+        }
+    }
+
+    @Override
+    public Set<String> getListeningPluginChannels() {
+        return Set.copyOf(channels);
+    }
+
+    @Override
+    public void sendPluginMessage(Plugin source, String channel, byte[] message) {
+        StandardMessenger.validatePluginMessage(Bukkit.getMessenger(), source, channel, message);
+        if (!isGone()) {
+            Live.core().playerPayload(getEntityId(), channel, message);
+        }
+    }
+
+    // ---- messages ----
+
+    private void send(Component message, boolean aboveHotbar) {
+        if (!isGone()) {
+            Live.core().playerMessage(getEntityId(), Texts.toBytes(message), aboveHotbar);
+        }
+    }
+
+    @Override
+    public void sendMessage(Component message) {
+        send(message, false);
+    }
+
+    @Override
+    public void sendMessage(Component message, ChatType.Bound type) {
+        send(Component.translatable("chat.type.text", type.name(), message), false);
+    }
+
+    @Override
+    public void sendMessage(SignedMessage message, ChatType.Bound type) {
+        Component text = message.unsignedContent();
+        sendMessage(text == null ? Component.text(message.message()) : text, type);
+    }
+
+    /** A conversation of a plugin may ask for silence. */
+    @Override
+    public void sendMessage(String message) {
+        if (!conversations.modal()) {
+            sendRawMessage(message);
+        }
+    }
+
+    @Override
+    public void sendRawMessage(String message) {
+        send(Texts.fromLegacy(message), false);
+    }
+
+    @Override
+    public void sendRawMessage(UUID source, String message) {
+        sendRawMessage(message);
+    }
+
+    @Override
+    public void sendActionBar(Component message) {
+        send(message, true);
+    }
+
+    @Override
+    public void sendActionBar(String message) {
+        if (message != null && !message.isEmpty()) {
+            send(Texts.fromLegacy(message), true);
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void sendActionBar(char alternate, String message) {
+        if (message != null && !message.isEmpty()) {
+            sendActionBar(ChatColor.translateAlternateColorCodes(alternate, message));
+        }
+    }
+
+    @Override
+    public void sendActionBar(BaseComponent... message) {
+        send(BungeeTexts.fromBungee(message), true);
+    }
+
+    @Override
+    public void sendMessage(BaseComponent message) {
+        sendMessage(new BaseComponent[] {message});
+    }
+
+    @Override
+    public void sendMessage(BaseComponent... message) {
+        send(BungeeTexts.fromBungee(message), false);
+    }
+
+    @Override
+    public void sendMessage(ChatMessageType position, BaseComponent... message) {
+        send(BungeeTexts.fromBungee(message), position == ChatMessageType.ACTION_BAR);
+    }
+
+    @Override
+    public Player.Spigot spigot() {
+        return new Player.Spigot() {
+            @Override
+            public InetSocketAddress getRawAddress() {
+                return getAddress();
+            }
+
+            @Override
+            public void respawn() {
+                change(core -> core.playerRespawn(getEntityId()));
+            }
+
+            @Override
+            public Set<Player> getHiddenPlayers() {
+                Set<Player> players = new HashSet<>(Live.players().online());
+                players.removeIf(HostPlayer.this::canSee);
+                return players;
+            }
+
+            @Override
+            public void sendMessage(BaseComponent message) {
+                HostPlayer.this.sendMessage(message);
+            }
+
+            @Override
+            public void sendMessage(BaseComponent... message) {
+                HostPlayer.this.sendMessage(message);
+            }
+
+            @Override
+            public void sendMessage(ChatMessageType position, BaseComponent message) {
+                HostPlayer.this.sendMessage(position, message);
+            }
+
+            @Override
+            public void sendMessage(ChatMessageType position, BaseComponent... message) {
+                HostPlayer.this.sendMessage(position, message);
+            }
+
+            @Override
+            public void sendMessage(ChatMessageType position, UUID sender, BaseComponent message) {
+                HostPlayer.this.sendMessage(position, message);
+            }
+
+            @Override
+            public void sendMessage(ChatMessageType position, UUID sender, BaseComponent... message) {
+                HostPlayer.this.sendMessage(position, message);
+            }
+
+            @Override
+            public int getPing() {
+                return HostPlayer.this.getPing();
+            }
+        };
+    }
+
+    @Override
+    public void chat(String message) {
+        if (message.startsWith("/")) {
+            performCommand(message.substring(1));
+        } else {
+            change(core -> core.playerChat(getEntityId(), message));
+        }
+    }
+
+    @Override
+    public boolean performCommand(String line) {
+        return Bukkit.dispatchCommand(this, line);
+    }
+
+    @Override
+    public void updateCommands() {
+        if (!isGone()) {
+            Live.core().playerSendCommands(getEntityId());
+        }
+    }
+
+    // ---- conversations ----
+
+    @Override
+    public boolean isConversing() {
+        return conversations.active();
+    }
+
+    @Override
+    public void acceptConversationInput(String input) {
+        conversations.accept(input);
+    }
+
+    @Override
+    public boolean beginConversation(Conversation conversation) {
+        return conversations.begin(conversation);
+    }
+
+    @Override
+    public void abandonConversation(Conversation conversation) {
+        conversations.abandon(conversation);
+    }
+
+    @Override
+    public void abandonConversation(Conversation conversation, ConversationAbandonedEvent details) {
+        conversations.abandon(conversation, details);
+    }
+
+    // ---- titles ----
+
+    private void title(Component title, Component subtitle, int in, int stay, int out, boolean reset) {
+        if (!isGone()) {
+            Live.core().playerTitle(getEntityId(), title == null ? null : Texts.toBytes(title),
+                    subtitle == null ? null : Texts.toBytes(subtitle), in, stay, out, reset);
+        }
+    }
+
+    private void times(Title.Times times, Component title, Component subtitle) {
+        title(title, subtitle, times == null ? UNCHANGED : ticks(times.fadeIn()),
+                times == null ? UNCHANGED : ticks(times.stay()), times == null ? UNCHANGED : ticks(times.fadeOut()), false);
+    }
+
+    private static int ticks(Duration duration) {
+        return (int) Math.min(Integer.MAX_VALUE, duration.toMillis() / MILLIS_PER_TICK);
+    }
+
+    @Override
+    public void showTitle(Title title) {
+        times(title.times(), title.title(), title.subtitle());
+    }
+
+    @Override
+    public <T> void sendTitlePart(TitlePart<T> part, T value) {
+        if (part == TitlePart.TITLE) {
+            title((Component) value, null, UNCHANGED, UNCHANGED, UNCHANGED, false);
+        } else if (part == TitlePart.SUBTITLE) {
+            title(null, (Component) value, UNCHANGED, UNCHANGED, UNCHANGED, false);
+        } else {
+            times((Title.Times) value, null, null);
+        }
+    }
+
+    @Override
+    public void clearTitle() {
+        title(Component.empty(), null, UNCHANGED, UNCHANGED, UNCHANGED, false);
+    }
+
+    @Override
+    public void resetTitle() {
+        title(null, null, UNCHANGED, UNCHANGED, UNCHANGED, true);
+    }
+
+    @Override
+    public void hideTitle() {
+        clearTitle();
+    }
+
+    private static Component legacy(String text) {
+        return text == null ? null : Texts.fromLegacy(text);
+    }
+
+    @Override
+    public void sendTitle(String title, String subtitle) {
+        sendTitle(title, subtitle, 10, 70, 20);
+    }
+
+    @Override
+    public void sendTitle(String title, String subtitle, int in, int stay, int out) {
+        title(legacy(title), legacy(subtitle), in, stay, out, false);
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void sendTitle(com.destroystokyo.paper.Title title) {
+        title(bungee(title.getTitle()), bungee(title.getSubtitle()), title.getFadeIn(), title.getStay(),
+                title.getFadeOut(), false);
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void updateTitle(com.destroystokyo.paper.Title title) {
+        sendTitle(title);
+    }
+
+    private static Component bungee(BaseComponent... text) {
+        return text == null || text.length == 0 || text[0] == null ? null : BungeeTexts.fromBungee(text);
+    }
+
+    @Override
+    public void setTitleTimes(int in, int stay, int out) {
+        title(null, null, in, stay, out, false);
+    }
+
+    @Override
+    public void setSubtitle(BaseComponent subtitle) {
+        title(null, bungee(subtitle), UNCHANGED, UNCHANGED, UNCHANGED, false);
+    }
+
+    @Override
+    public void setSubtitle(BaseComponent[] subtitle) {
+        title(null, bungee(subtitle), UNCHANGED, UNCHANGED, UNCHANGED, false);
+    }
+
+    @Override
+    public void showTitle(BaseComponent title) {
+        title(bungee(title), null, UNCHANGED, UNCHANGED, UNCHANGED, false);
+    }
+
+    @Override
+    public void showTitle(BaseComponent[] title) {
+        title(bungee(title), null, UNCHANGED, UNCHANGED, UNCHANGED, false);
+    }
+
+    @Override
+    public void showTitle(BaseComponent title, BaseComponent subtitle, int in, int stay, int out) {
+        title(bungee(title), bungee(subtitle), in, stay, out, false);
+    }
+
+    @Override
+    public void showTitle(BaseComponent[] title, BaseComponent[] subtitle, int in, int stay, int out) {
+        title(bungee(title), bungee(subtitle), in, stay, out, false);
+    }
+
+    // ---- player list ----
+
+    @Override
+    public Component displayName() {
+        return displayName;
+    }
+
+    @Override
+    public void displayName(Component name) {
+        displayName = name == null ? Component.text(getName()) : name;
+    }
+
+    @Override
+    public String getDisplayName() {
+        return Texts.toLegacy(displayName);
+    }
+
+    @Override
+    public void setDisplayName(String name) {
+        displayName(legacy(name));
+    }
+
+    @Override
+    public Component playerListName() {
+        return listName == null ? name() : listName;
+    }
+
+    @Override
+    public void playerListName(Component name) {
+        listName = name;
+        sendListName();
+    }
+
+    private void sendListName() {
+        if (!isGone()) {
+            Live.core().playerListName(getEntityId(), listName == null ? null : Texts.toBytes(listName), listOrder);
+        }
+    }
+
+    @Override
+    public String getPlayerListName() {
+        return Texts.toLegacy(playerListName());
+    }
+
+    @Override
+    public void setPlayerListName(String name) {
+        playerListName(legacy(name));
+    }
+
+    @Override
+    public int getPlayerListOrder() {
+        return listOrder;
+    }
+
+    @Override
+    public void setPlayerListOrder(int order) {
+        if (order < 0) {
+            throw new IllegalArgumentException("the order must not be below 0");
+        }
+        listOrder = order;
+        sendListName();
+    }
+
+    @Override
+    public Component playerListHeader() {
+        return listHeader;
+    }
+
+    @Override
+    public Component playerListFooter() {
+        return listFooter;
+    }
+
+    @Override
+    public void sendPlayerListHeaderAndFooter(Component header, Component footer) {
+        listHeader = header;
+        listFooter = footer;
+        if (!isGone()) {
+            Live.core().playerTabHeader(getEntityId(), Texts.toBytes(header == null ? Component.empty() : header),
+                    Texts.toBytes(footer == null ? Component.empty() : footer));
+        }
+    }
+
+    @Override
+    public void sendPlayerListHeader(Component header) {
+        sendPlayerListHeaderAndFooter(header, listFooter);
+    }
+
+    @Override
+    public void sendPlayerListFooter(Component footer) {
+        sendPlayerListHeaderAndFooter(listHeader, footer);
+    }
+
+    @Override
+    public String getPlayerListHeader() {
+        return listHeader == null ? null : Texts.toLegacy(listHeader);
+    }
+
+    @Override
+    public String getPlayerListFooter() {
+        return listFooter == null ? null : Texts.toLegacy(listFooter);
+    }
+
+    @Override
+    public void setPlayerListHeader(String header) {
+        sendPlayerListHeader(legacy(header));
+    }
+
+    @Override
+    public void setPlayerListFooter(String footer) {
+        sendPlayerListFooter(legacy(footer));
+    }
+
+    @Override
+    public void setPlayerListHeaderFooter(String header, String footer) {
+        sendPlayerListHeaderAndFooter(legacy(header), legacy(footer));
+    }
+
+    @Override
+    public void setPlayerListHeaderFooter(BaseComponent header, BaseComponent footer) {
+        sendPlayerListHeaderAndFooter(bungee(header), bungee(footer));
+    }
+
+    @Override
+    public void setPlayerListHeaderFooter(BaseComponent[] header, BaseComponent[] footer) {
+        sendPlayerListHeaderAndFooter(bungee(header), bungee(footer));
+    }
+
+    // ---- who sees whom ----
+
+    @Override
+    public boolean canSee(Player other) {
+        return canSee((Entity) other);
+    }
+
+    @Override
+    public boolean canSee(Entity entity) {
+        return isHimself(entity) || entity.isVisibleByDefault() != exceptions.containsKey(entity.getEntityId());
+    }
+
+    @Override
+    public void hideEntity(Plugin plugin, Entity entity) {
+        see(plugin, entity, false);
+    }
+
+    @Override
+    public void showEntity(Plugin plugin, Entity entity) {
+        see(plugin, entity, true);
+    }
+
+    /** Several plugins may want an exception for the same entity. It ends when the last of them lets go. */
+    private void see(Plugin plugin, Entity entity, boolean visible) {
+        if (isHimself(entity)) {
+            return;
+        }
+        boolean[] changed = new boolean[1];
+        boolean exceptional = visible != entity.isVisibleByDefault();
+        exceptions.compute(entity.getEntityId(), (id, known) -> {
+            Set<Plugin> plugins = known == null ? ConcurrentHashMap.newKeySet() : known;
+            boolean before = plugins.isEmpty();
+            if (exceptional) {
+                plugins.add(plugin);
+            } else {
+                plugins.remove(plugin);
+            }
+            changed[0] = before != plugins.isEmpty();
+            return plugins.isEmpty() ? null : plugins;
+        });
+        if (changed[0]) {
+            change(core -> core.playerVisible(getEntityId(), entity.getEntityId(), visible));
+        }
+    }
+
+    /** The rule for everybody has changed. Whoever has an exception stays with what he sees. */
+    public void unseenByDefault(int entity, boolean unseen) {
+        if (entity != getEntityId() && exceptions.remove(entity) == null) {
+            change(core -> core.playerVisible(getEntityId(), entity, !unseen));
+        }
+    }
+
+    /** The numbers of entities are never used again, so nobody new can be hidden by mistake. */
+    public void forget(int entity) {
+        exceptions.remove(entity);
+    }
+
+    @Override
+    public void hidePlayer(Plugin plugin, Player player) {
+        hideEntity(plugin, player);
+    }
+
+    @Override
+    public void showPlayer(Plugin plugin, Player player) {
+        showEntity(plugin, player);
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void hidePlayer(Player player) {
+        hideEntity(Anonymous.PLUGIN, player);
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void showPlayer(Player player) {
+        showEntity(Anonymous.PLUGIN, player);
+    }
+
+    @Override
+    public boolean isListed(Player other) {
+        return canSee(other);
+    }
+
+    @Override
+    public Entity getSpectatorTarget() {
+        return Live.entities().byId((int) number(Num.SPECTATED));
+    }
+
+    @Override
+    public void setSpectatorTarget(Entity target) {
+        if (getGameMode() != GameMode.SPECTATOR) {
+            throw new IllegalStateException(getName() + " is not a spectator");
+        }
+        number(Num.SPECTATED, Entities.idOf(target));
+    }
+
+    // ---- sounds and effects ----
+
+    private int[] me() {
+        return new int[] {getEntityId()};
+    }
+
+    private void sound(Location at, String sound, SoundCategory category, float volume, float pitch, Long seed) {
+        if (!isGone()) {
+            Effects.sound(at, sound, category, volume, pitch, seed, me());
+        }
+    }
+
+    @Override
+    public void playSound(Location at, Sound sound, SoundCategory category, float volume, float pitch) {
+        sound(at, Effects.nameOf(sound), category, volume, pitch, null);
+    }
+
+    @Override
+    public void playSound(Location at, String sound, SoundCategory category, float volume, float pitch) {
+        sound(at, sound, category, volume, pitch, null);
+    }
+
+    @Override
+    public void playSound(Location at, Sound sound, SoundCategory category, float volume, float pitch, long seed) {
+        sound(at, Effects.nameOf(sound), category, volume, pitch, seed);
+    }
+
+    @Override
+    public void playSound(Location at, String sound, SoundCategory category, float volume, float pitch, long seed) {
+        sound(at, sound, category, volume, pitch, seed);
+    }
+
+    @Override
+    public void playSound(Entity at, Sound sound, SoundCategory category, float volume, float pitch) {
+        playSound(at.getLocation(), sound, category, volume, pitch);
+    }
+
+    @Override
+    public void playSound(Entity at, String sound, SoundCategory category, float volume, float pitch) {
+        playSound(at.getLocation(), sound, category, volume, pitch);
+    }
+
+    @Override
+    public void playSound(Entity at, Sound sound, SoundCategory category, float volume, float pitch, long seed) {
+        playSound(at.getLocation(), sound, category, volume, pitch, seed);
+    }
+
+    @Override
+    public void playSound(Entity at, String sound, SoundCategory category, float volume, float pitch, long seed) {
+        playSound(at.getLocation(), sound, category, volume, pitch, seed);
+    }
+
+    private static SoundCategory category(net.kyori.adventure.sound.Sound.Source source) {
+        return SoundCategory.values()[source.ordinal()];
+    }
+
+    @Override
+    public void playSound(net.kyori.adventure.sound.Sound sound) {
+        playSound(sound, this);
+    }
+
+    @Override
+    public void playSound(net.kyori.adventure.sound.Sound sound, double x, double y, double z) {
+        sound(new Location(getWorld(), x, y, z), sound.name().asString(), category(sound.source()), sound.volume(),
+                sound.pitch(), sound.seed().isPresent() ? sound.seed().getAsLong() : null);
+    }
+
+    @Override
+    public void playSound(net.kyori.adventure.sound.Sound sound, net.kyori.adventure.sound.Sound.Emitter emitter) {
+        Location at = emitter instanceof Entity entity ? entity.getLocation() : getLocation();
+        playSound(sound, at.getX(), at.getY(), at.getZ());
+    }
+
+    private void stop(String sound, int category) {
+        if (!isGone()) {
+            Live.core().playerStopSound(getEntityId(), sound, (byte) category);
+        }
+    }
+
+    @Override
+    public void stopSound(SoundStop stop) {
+        stop(stop.sound() == null ? "" : stop.sound().asString(),
+                stop.source() == null ? EVERY_CATEGORY : category(stop.source()).ordinal());
+    }
+
+    @Override
+    public void stopSound(Sound sound) {
+        stopSound(sound, null);
+    }
+
+    @Override
+    public void stopSound(String sound) {
+        stopSound(sound, null);
+    }
+
+    @Override
+    public void stopSound(Sound sound, SoundCategory category) {
+        stopSound(Effects.nameOf(sound), category);
+    }
+
+    @Override
+    public void stopSound(String sound, SoundCategory category) {
+        stop(sound, category == null ? EVERY_CATEGORY : category.ordinal());
+    }
+
+    @Override
+    public void stopSound(SoundCategory category) {
+        stop("", category.ordinal());
+    }
+
+    @Override
+    public void stopAllSounds() {
+        stop("", EVERY_CATEGORY);
+    }
+
+    @Override
+    public void playNote(Location at, Instrument instrument, Note note) {
+        playSound(at, instrument.getSound(), SoundCategory.RECORDS, 3, note.getPitch());
+    }
+
+    @Override
+    public void playEffect(Location at, Effect effect, int data) {
+        Effects.play(this, at, effect, data);
+    }
+
+    @Override
+    public <T> void playEffect(Location at, Effect effect, T data) {
+        Effects.play(this, at, effect, Effects.dataOf(effect, data));
+    }
+
+    @Override
+    public <T> void spawnParticle(Particle particle, double x, double y, double z, int count, double offsetX,
+            double offsetY, double offsetZ, double speed, T data, boolean force) {
+        if (!isGone()) {
+            Effects.particles(new Location(getWorld(), x, y, z), particle, count,
+                    new Vector(offsetX, offsetY, offsetZ), speed, data, force, me());
+        }
+    }
+
+    // ---- what only this player sees ----
+
+    private void show(List<BlockSet> blocks) {
+        if (!isGone() && !blocks.isEmpty()) {
+            Live.core().playerFakeBlocks(getEntityId(), blocks);
+        }
+    }
+
+    @Override
+    public void sendBlockChange(Location at, BlockData block) {
+        show(List.of(new BlockSet(at.getBlockX(), at.getBlockY(), at.getBlockZ(), BlockForms.stateOf(block))));
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void sendBlockChange(Location at, Material material, byte data) {
+        sendBlockChange(at, Bukkit.getUnsafe().fromLegacy(material, data));
+    }
+
+    @Override
+    public void sendBlockChanges(Collection<BlockState> blocks) {
+        List<BlockSet> changes = new ArrayList<>();
+        for (BlockState state : blocks) {
+            changes.add(new BlockSet(state.getX(), state.getY(), state.getZ(), BlockForms.stateOf(state.getBlockData())));
+        }
+        show(changes);
+    }
+
+    @Override
+    public void sendMultiBlockChange(Map<? extends Position, BlockData> blocks) {
+        List<BlockSet> changes = new ArrayList<>();
+        blocks.forEach((at, block) -> changes.add(
+                new BlockSet(at.blockX(), at.blockY(), at.blockZ(), BlockForms.stateOf(block))));
+        show(changes);
+    }
+
+    @Override
+    public void setCompassTarget(Location target) {
+        compassTarget = target.clone();
+        if (!isGone()) {
+            Live.core().playerCompass(getEntityId(), Places.toWire(target));
+        }
+    }
+
+    @Override
+    public Location getCompassTarget() {
+        return compassTarget == null ? getWorld().getSpawnLocation() : compassTarget.clone();
+    }
+
+    @Override
+    public WorldBorder getWorldBorder() {
+        return border;
+    }
+
+    @Override
+    public void setWorldBorder(WorldBorder replacement) {
+        if (border instanceof HostBorder earlier) {
+            earlier.onChange(() -> { });
+        }
+        border = replacement;
+        if (replacement instanceof HostBorder own && own.getWorld() == null) {
+            own.onChange(this::sendBorder);
+        }
+        sendBorder();
+    }
+
+    private void sendBorder() {
+        if (!isGone()) {
+            Live.core().playerBorder(getEntityId(), border instanceof HostBorder own ? own.current() : null);
+        }
+    }
+
+    @Override
+    public void setPlayerTime(long time, boolean relative) {
+        timeOffset = time;
+        timeRelative = relative;
+        change(core -> core.playerClientTime(getEntityId(), time, !relative, false));
+    }
+
+    @Override
+    public long getPlayerTime() {
+        return timeRelative ? getWorld().getFullTime() + timeOffset : timeOffset;
+    }
+
+    @Override
+    public long getPlayerTimeOffset() {
+        return timeOffset;
+    }
+
+    @Override
+    public boolean isPlayerTimeRelative() {
+        return timeRelative;
+    }
+
+    @Override
+    public void resetPlayerTime() {
+        timeOffset = 0;
+        timeRelative = true;
+        change(core -> core.playerClientTime(getEntityId(), 0, false, true));
+    }
+
+    @Override
+    public WeatherType getPlayerWeather() {
+        return weather;
+    }
+
+    @Override
+    public void setPlayerWeather(WeatherType weather) {
+        this.weather = weather;
+        change(core -> core.playerClientWeather(getEntityId(), (byte) (weather == WeatherType.DOWNFALL ? 1 : 0)));
+    }
+
+    @Override
+    public void resetPlayerWeather() {
+        weather = null;
+        change(core -> core.playerClientWeather(getEntityId(), (byte) -1));
+    }
+
+    // ---- books, bars and dialogs ----
+
+    @Override
+    public void openBook(ItemStack book) {
+        change(core -> core.playerOpenBook(getEntityId(), Stacks.toWire(book)));
+    }
+
+    @Override
+    public void openBook(Book book) {
+        HostStack stack = Stacks.of(Material.WRITTEN_BOOK, 1);
+        BookMeta meta = (BookMeta) stack.getItemMeta();
+        meta.title(book.title());
+        meta.author(book.author());
+        meta.addPages(book.pages().toArray(Component[]::new));
+        stack.setItemMeta(meta);
+        openBook(stack);
+    }
+
+    @Override
+    public void showBossBar(BossBar bar) {
+        Bars.show(bar, this);
+    }
+
+    @Override
+    public void hideBossBar(BossBar bar) {
+        Bars.hide(bar, this);
+    }
+
+    @Override
+    public Iterable<? extends BossBar> activeBossBars() {
+        return Bars.of(this);
+    }
+
+    // ---- moving ----
+
+    @Override
+    public boolean isSprinting() {
+        return flag(Flag.SPRINTING);
+    }
+
+    @Override
+    public void setSprinting(boolean sprinting) {
+        flag(Flag.SPRINTING, sprinting);
+    }
+
+    private void fly(boolean allow, boolean flying, float flySpeed, float walkSpeed) {
+        change(core -> core.playerFly(getEntityId(), allow, flying, flySpeed, walkSpeed));
+    }
+
+    @Override
+    public boolean getAllowFlight() {
+        return flag(Flag.MAYFLY);
+    }
+
+    @Override
+    public void setAllowFlight(boolean allow) {
+        fly(allow, allow && isFlying(), getFlySpeed(), getWalkSpeed());
+    }
+
+    @Override
+    public boolean isFlying() {
+        return flag(Flag.FLYING);
+    }
+
+    @Override
+    public void setFlying(boolean flying) {
+        if (flying && !getAllowFlight()) {
+            throw new IllegalArgumentException("Player is not allowed to fly (check #getAllowFlight())");
+        }
+        fly(getAllowFlight(), flying, getFlySpeed(), getWalkSpeed());
+    }
+
+    private static float checkedSpeed(float speed) {
+        if (!(speed >= -1 && speed <= 1)) {
+            throw new IllegalArgumentException("Speed value (" + speed + ") need to be between -1f and 1f");
+        }
+        return speed;
+    }
+
+    @Override
+    public float getFlySpeed() {
+        return (float) number(Num.FLYSPEED);
+    }
+
+    @Override
+    public void setFlySpeed(float speed) {
+        fly(getAllowFlight(), isFlying(), checkedSpeed(speed), getWalkSpeed());
+    }
+
+    @Override
+    public float getWalkSpeed() {
+        return (float) number(Num.WALKSPEED);
+    }
+
+    @Override
+    public void setWalkSpeed(float speed) {
+        fly(getAllowFlight(), isFlying(), getFlySpeed(), checkedSpeed(speed));
+    }
+
+    @Override
+    public boolean isOnGround() {
+        return super.isOnGround();
+    }
+
+    @Override
+    public Location getRespawnLocation(boolean load) {
+        return getPotentialRespawnLocation();
+    }
+
+    @Override
+    public void setRespawnLocation(Location at, boolean force) {
+        field("respawn", at == null ? Compound.EMPTY : Locations.stored(at).with("yaw", at.getYaw())
+                .with("pitch", at.getPitch()).with("forced", Nbt.flag(force)));
+    }
+
+    @Override
+    public Location getLastDeathLocation() {
+        return field("LastDeathLocation") instanceof Compound at && !at.isEmpty() ? Locations.toJava(at) : null;
+    }
+
+    @Override
+    public boolean isChunkSent(long key) {
+        return getWorld().getPlayersSeeingChunk((int) key, (int) (key >> 32)).contains(this);
+    }
+
+    @Override
+    public boolean isChunkSent(Chunk chunk) {
+        return chunk.getWorld() == getWorld() && chunk.getPlayersSeeingChunk().contains(this);
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public GameMode getPreviousGameMode() {
+        return GameMode.getByValue((int) number(Num.PREVIOUSMODE));
+    }
+
+    // ---- experience ----
+
+    private void experience(int level, float bar, int total) {
+        change(core -> core.playerLevel(getEntityId(), level, bar, total));
+    }
+
+    @Override
+    public int getLevel() {
+        return (int) number(Num.LEVEL);
+    }
+
+    @Override
+    public void setLevel(int level) {
+        if (level < 0) {
+            throw new IllegalArgumentException("Experience level must not be negative (" + level + ")");
+        }
+        experience(level, getExp(), getTotalExperience());
+    }
+
+    @Override
+    public float getExp() {
+        return (float) number(Num.LEVELBAR);
+    }
+
+    @Override
+    public void setExp(float progress) {
+        if (!(progress >= 0 && progress <= 1)) {
+            throw new IllegalArgumentException("Experience progress must be between 0.0 and 1.0 (" + progress + ")");
+        }
+        experience(getLevel(), progress, getTotalExperience());
+    }
+
+    @Override
+    public int getTotalExperience() {
+        return (int) number(Num.TOTALEXPERIENCE);
+    }
+
+    @Override
+    public void setTotalExperience(int points) {
+        if (points < 0) {
+            throw new IllegalArgumentException("Total experience points must not be negative (" + points + ")");
+        }
+        experience(getLevel(), getExp(), points);
+    }
+
+    @Override
+    public int calculateTotalExperiencePoints() {
+        int level = getLevel();
+        return Levels.upTo(level) + Math.round(getExp() * Levels.toNext(level));
+    }
+
+    @Override
+    public void setExperienceLevelAndProgress(int points) {
+        int level = 0;
+        int left = points;
+        while (left >= Levels.toNext(level)) {
+            left -= Levels.toNext(level++);
+        }
+        experience(level, (float) left / Levels.toNext(level), getTotalExperience());
+    }
+
+    @Override
+    public int getExperiencePointsNeededForNextLevel() {
+        return Levels.toNext(getLevel());
+    }
+
+    @Override
+    public void giveExp(int points, boolean mending) {
+        int total = Math.max(0, calculateTotalExperiencePoints() + points);
+        int level = 0;
+        while (total >= Levels.upTo(level + 1)) {
+            level++;
+        }
+        experience(level, (float) (total - Levels.upTo(level)) / Levels.toNext(level),
+                Math.max(0, getTotalExperience() + points));
+    }
+
+    @Override
+    public void giveExpLevels(int levels) {
+        int level = getLevel() + levels;
+        experience(Math.max(0, level), level < 0 ? 0 : getExp(), level < 0 ? 0 : getTotalExperience());
+    }
+
+    @Override
+    public int getStatistic(Statistic statistic) {
+        return isGone() ? 0 : Statistics.get(getEntityId(), statistic);
+    }
+
+    @Override
+    public int getStatistic(Statistic statistic, Material material) {
+        return isGone() ? 0 : Statistics.get(getEntityId(), statistic, material);
+    }
+
+    @Override
+    public int getStatistic(Statistic statistic, EntityType type) {
+        return isGone() ? 0 : Statistics.get(getEntityId(), statistic, type);
+    }
+
+    // ---- inventory and blocks ----
+
+    @Override
+    public void updateInventory() {
+        if (!isGone()) {
+            Live.core().playerResync(getEntityId());
+        }
+    }
+
+    @Override
+    public boolean breakBlock(Block block) {
+        return block.breakNaturally(getInventory().getItemInMainHand());
+    }
+
+    /** Players are the same as soon as their ids are, even when one of the objects is from an earlier visit. */
+    @Override
+    public boolean equals(Object other) {
+        return other instanceof OfflinePlayer player && player.getUniqueId().equals(getUniqueId());
+    }
+
+    @Override
+    public int hashCode() {
+        return getUniqueId().hashCode();
+    }
+
+    @Override
+    public String toString() {
+        return "CraftPlayer{name=" + getName() + ", uuid=" + getUniqueId() + "}";
+    }
+}

@@ -1,0 +1,213 @@
+package gopher.live.world.state;
+
+import gopher.live.FieldTable;
+import gopher.live.Live;
+import gopher.live.inventory.HostInventory;
+import gopher.live.inventory.LocalInventory;
+import gopher.value.item.Stacks;
+import gopher.value.nbt.Compound;
+import gopher.value.nbt.Nbt;
+import gopher.value.text.Texts;
+import java.util.List;
+import java.util.function.Consumer;
+import org.bukkit.Material;
+import org.bukkit.block.Block;
+import org.bukkit.entity.Projectile;
+import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.projectiles.BlockProjectileSource;
+import org.bukkit.util.Vector;
+
+/** Blocks with items in them. In the world plugins see the real content, elsewhere what the copy has saved. */
+public final class ContainerTraits {
+    private static final String ITEMS = "Items";
+
+    private ContainerTraits() {}
+
+    public static Inventory getInventory(HostBlockState self) {
+        return inventory(self, true);
+    }
+
+    private static Inventory inventory(HostBlockState self, boolean whole) {
+        HostInventory real = self.hasPlace() ? Live.inventories().of(self.getBlock(), whole) : null;
+        return real == null ? getSnapshotInventory(self) : real;
+    }
+
+    public static Inventory getSnapshotInventory(HostBlockState self) {
+        InventoryType type = typeOf(self.getType());
+        List<Object> saved = Nbt.elements(self.field(ITEMS));
+        return LocalInventory.of(type, type.getDefaultSize(), self instanceof InventoryHolder holder ? holder : null,
+                saved == null ? List.of() : saved,
+                items -> self.field(ITEMS, items.isEmpty() ? Compound.EMPTY : items));
+    }
+
+    private static InventoryType typeOf(Material material) {
+        String name = material.name();
+        if (name.endsWith("SHULKER_BOX")) {
+            return InventoryType.SHULKER_BOX;
+        }
+        if (name.endsWith("CHEST")) {
+            return InventoryType.CHEST;
+        }
+        if (name.endsWith("_SHELF")) {
+            return InventoryType.valueOf("SHELF");
+        }
+        return switch (material) {
+            case BREWING_STAND -> InventoryType.BREWING;
+            default -> InventoryType.valueOf(name);
+        };
+    }
+
+    public static final class OfChest {
+        private OfChest() {}
+
+        public static Inventory getBlockInventory(HostBlockState self) {
+            return inventory(self, false);
+        }
+
+        /** Something solid keeps the lid down. */
+        public static boolean isBlocked(HostBlockState self) {
+            return self.hasPlace() && self.getBlock().getRelative(0, 1, 0).getType().isOccluding();
+        }
+    }
+
+    public static final class OfJukebox {
+        private static final String RECORD = "RecordItem";
+
+        private OfJukebox() {}
+
+        public static boolean hasRecord(HostBlockState self) {
+            return !((Compound) self.field(RECORD)).isEmpty();
+        }
+
+        public static Material getPlaying(HostBlockState self) {
+            Compound record = (Compound) self.field(RECORD);
+            return record.isEmpty() ? Material.AIR : Stacks.fromForeign(record).getType();
+        }
+
+        public static void setPlaying(HostBlockState self, Material record) {
+            self.field(RECORD, FieldTable.stored(
+                    record == null || record.isAir() ? Stacks.empty() : Stacks.of(record, 1)));
+        }
+    }
+
+    public static final class OfCampfire {
+        private static final int SPOTS = 4;
+
+        private OfCampfire() {}
+
+        public static int getSize(HostBlockState self) {
+            return SPOTS;
+        }
+
+        private static Inventory spots(HostBlockState self) {
+            List<Object> saved = Nbt.elements(self.field(ITEMS));
+            return LocalInventory.of(InventoryType.HOPPER, SPOTS, null, saved == null ? List.of() : saved,
+                    items -> self.field(ITEMS, items));
+        }
+
+        public static ItemStack getItem(HostBlockState self, int spot) {
+            return spots(self).getItem(spot);
+        }
+
+        public static void setItem(HostBlockState self, int spot, ItemStack item) {
+            spots(self).setItem(spot, item);
+        }
+
+        private static int time(HostBlockState self, String field, int spot) {
+            List<Object> times = Nbt.elements(self.field(field));
+            return times == null || spot >= times.size() ? 0 : ((Number) times.get(spot)).intValue();
+        }
+
+        private static void time(HostBlockState self, String field, int spot, int ticks) {
+            int[] times = new int[SPOTS];
+            for (int i = 0; i < SPOTS; i++) {
+                times[i] = i == spot ? ticks : time(self, field, i);
+            }
+            self.field(field, times);
+        }
+
+        public static int getCookTime(HostBlockState self, int spot) {
+            return time(self, "CookingTimes", spot);
+        }
+
+        public static void setCookTime(HostBlockState self, int spot, int ticks) {
+            time(self, "CookingTimes", spot, ticks);
+        }
+
+        public static int getCookTimeTotal(HostBlockState self, int spot) {
+            return time(self, "CookingTotalTimes", spot);
+        }
+
+        public static void setCookTimeTotal(HostBlockState self, int spot, int ticks) {
+            time(self, "CookingTotalTimes", spot, ticks);
+        }
+    }
+
+    public static final class OfDispenser {
+        private OfDispenser() {}
+
+        /** Who shoots when a dispenser does. It can launch nothing by itself. */
+        public static BlockProjectileSource getBlockProjectileSource(HostBlockState self) {
+            Block block = self.getBlock();
+            return new BlockProjectileSource() {
+                @Override
+                public Block getBlock() {
+                    return block;
+                }
+
+                @Override
+                public <T extends Projectile> T launchProjectile(Class<? extends T> type,
+                        Vector velocity, Consumer<? super T> change) {
+                    return block.getWorld().spawn(block.getLocation().add(0.5, 0.5, 0.5), type, projectile -> {
+                        if (velocity != null) {
+                            projectile.setVelocity(velocity);
+                        }
+                        if (change != null) {
+                            change.accept(projectile);
+                        }
+                    });
+                }
+            };
+        }
+    }
+
+    public static final class Lid {
+        private Lid() {}
+
+        public static boolean isOpen(HostBlockState self) {
+            return self instanceof InventoryHolder holder && !holder.getInventory().getViewers().isEmpty();
+        }
+    }
+
+    /** A lock is a condition on the item in the hand. The old form knew only its name. */
+    public static final class Lock {
+        private static final String LOCK = "lock";
+        private static final String NAME = "minecraft:custom_name";
+
+        private Lock() {}
+
+        public static boolean isLocked(HostBlockState self) {
+            return !((Compound) self.field(LOCK)).isEmpty();
+        }
+
+        public static String getLock(HostBlockState self) {
+            Compound components = ((Compound) self.field(LOCK)).compound("components");
+            Object name = components == null ? null : components.get(NAME);
+            return name == null ? "" : Texts.toLegacy(Texts.fromNbt(name));
+        }
+
+        public static void setLock(HostBlockState self, String name) {
+            self.field(LOCK, name == null || name.isEmpty() ? Compound.EMPTY : Compound.of("components",
+                    Compound.of(NAME, Texts.toNbt(Texts.fromLegacy(name)))));
+        }
+
+        public static void setLockItem(HostBlockState self, ItemStack key) {
+            Compound item = key == null || key.isEmpty() ? null : Stacks.toTemplate(key);
+            self.field(LOCK, item == null ? Compound.EMPTY : Compound.builder()
+                    .put("items", item.string("id")).put("components", item.compound("components")).build());
+        }
+    }
+}
