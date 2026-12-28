@@ -172,7 +172,9 @@ func (p *party) leaves(g *guest) {
 	angle := 2 * math.Pi * float64(g.number) / guests
 	to := g.above(float64(p.hall.X)+farOut*math.Cos(angle), float64(p.hall.Z)+farOut*math.Sin(angle))
 	g.fly(to, landLimit)
-	g.must("see everything", g.Settle(soon(p.T)))
+	ctx, cancel := context.WithTimeout(p.Context(), landLimit)
+	defer cancel()
+	g.must("see everything", g.Settle(ctx))
 	g.room = g.feet()
 	g.room.Y = roomFloor
 	p.builds(g.room)
