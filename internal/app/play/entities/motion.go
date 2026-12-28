@@ -29,8 +29,9 @@ type worker struct {
 	now   thought
 	close []geom.Vec3 // players around the region at hand
 
-	turns  int32    // of beings that look for a way in the chunk at hand
-	wishes int      // of this tick to look for a way
+	turns  int32    // of the beings of the chunk at hand that look for a way
+	toll   int32    // places that the last one of them looked at
+	looked int      // paths.Looked when the chunk began
 	_      [64]byte // keeps the workers out of each other's cache lines
 }
 
@@ -39,11 +40,7 @@ type motion struct{ s *Entities }
 func (motion) Name() string { return "entities" }
 
 func (m motion) Regions(_ *tick.Tick, dst []tick.RegionKey) []tick.RegionKey {
-	m.s.wishes = 0
-	for i := range m.s.workers {
-		m.s.wishes += m.s.workers[i].wishes
-		m.s.workers[i].wishes = 0
-	}
+	m.s.shareOut()
 	for _, r := range m.s.rooms {
 		if r == nil {
 			continue
@@ -68,7 +65,7 @@ func (m motion) Compute(_ *tick.Tick, n int, k tick.RegionKey, chunks []geom.Chu
 		if len(list) == 0 || !m.s.active(r, p) {
 			continue
 		}
-		w.turns = int32(1 + len(list)/mostSeekers + m.s.wishes/mostSearches)
+		w.turns, w.looked = max(m.s.turns, queue(list)), w.paths.Looked
 		for _, e := range list {
 			if a, ok := e.Logic.(actor); ok {
 				dst = a.act(w, e, dst)

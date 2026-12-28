@@ -15,14 +15,16 @@ type mind struct {
 	idle         int32  // ticks since a player was close by
 
 	// Where it goes.
-	way    []geom.BlockPos
-	at     int // place in way
-	pace   float64
-	goal   geom.Vec3 // that way was found for
-	failed int32     // ways in a row that did not get there
-	want   steering
-	origin geom.Vec3 // where it was when it was looked after last
-	slow   int32     // ticks since then
+	way     []geom.BlockPos
+	at      int // place in way
+	pace    float64
+	goal    geom.Vec3 // that way was found for
+	failed  int32     // ways in a row that did not get there
+	refused int32     // one more than its age when it last was not allowed to look for a way
+	toll    int32     // places it looked at for its last way, or would
+	want    steering
+	origin  geom.Vec3 // where it was when it was looked after last
+	slow    int32     // ticks since then
 
 	// Where it looks.
 	look    geom.Vec3
@@ -293,17 +295,48 @@ const (
 	mostDrop       = 3
 )
 
-// mostSearches is how many ways all beings together may look for in a tick before they have to take turns, and
-// mostSeekers how many beings of one chunk can do so in every tick.
+// Looking for a way costs about as much as the places it looks at.
 const (
-	mostSearches = 128
-	mostSeekers  = 32
+	mostPlaces  = 1 << 14 // of all beings in a tick, before they have to take turns
+	chunkPlaces = 1 << 12 // of the beings of one chunk in a tick, before the others have to wait
+	mostTurns   = 1 << 10
 )
 
-// mayLook reports whether it is the turn of a being to look for a way. Turns depend on what is the same on any worker.
+// shareOut makes beings look for ways less often the more places they looked at in the last tick.
+func (s *Entities) shareOut() {
+	places := 0
+	for i := range s.workers {
+		if f := s.workers[i].paths; f != nil {
+			places += f.Looked
+			f.Looked = 0
+		}
+	}
+	s.turns = int32(min(1+places*int(s.turns)/mostPlaces, mostTurns))
+}
+
+// queue returns how many turns the beings of a chunk need that were not allowed to look for a way.
+func queue(list []*entity.Entity) int32 {
+	places := 0
+	for _, e := range list {
+		if m, ok := e.Logic.(*Mob); ok && m.mind.refused != 0 && e.Age-m.mind.refused <= 1 {
+			places += int(m.mind.toll)
+		}
+	}
+	return int32(min(1+places/(2*chunkPlaces), mostTurns)) // each one thinks in every second tick
+}
+
+// mayLook reports whether a being may look for a way now. Lots decide when many want to, the same on any worker.
 func (t *thought) mayLook() bool {
-	t.w.wishes++
-	return (t.e.Age+int32(t.e.ID))>>1%t.w.turns == 0
+	w, m := t.w, &t.m.mind
+	full := w.paths.Looked-w.looked >= chunkPlaces
+	if !full && (w.turns <= 1 || roll(t.e, 1)*float32(w.turns) < 1) {
+		m.refused = 0
+		return true
+	}
+	if m.refused = t.e.Age + 1; full {
+		m.toll = w.toll
+	}
+	return false
 }
 
 func (t *thought) sight() float64 { return t.m.power(&t.w.s.known).sight }
@@ -333,7 +366,10 @@ func (t *thought) walk(to geom.Vec3, pace float64, reach int32) bool {
 	m.way, m.at, m.pace = m.way[:0], 0, pace
 	var found bool
 	goal := f.Ground(blockAt(geom.Vec3{X: to.X - corner.X, Y: to.Y, Z: to.Z - corner.Z}), deepest)
+	before := f.Looked
 	m.way, found = f.Find(m.way, who, from, goal, reach, float32(limit), int(limit*visitsPerBlock))
+	m.toll = int32(f.Looked - before)
+	t.w.toll = m.toll
 	m.origin, m.slow, m.goal, t.looked = b.Pos, 0, to, true
 	return found
 }

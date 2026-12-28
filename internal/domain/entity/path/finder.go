@@ -38,6 +38,7 @@ const (
 type Finder struct {
 	Blocks  world.Blocks
 	Lowest  int32 // block of the world
+	Looked  int   // places it has looked at, until somebody sets it back
 	terrain *Terrain
 
 	who    *Walker
@@ -147,6 +148,7 @@ func (f *Finder) look(p geom.BlockPos) int32 {
 	if len(f.nodes) == mostCells {
 		return noNode
 	}
+	f.Looked++
 	i := int32(len(f.nodes))
 	kind, cost := f.judge(p)
 	f.nodes = append(f.nodes, node{at: p, kind: kind, cost: cost, from: noNode, heaped: noNode})

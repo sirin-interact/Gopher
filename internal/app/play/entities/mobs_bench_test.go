@@ -179,6 +179,7 @@ func TestHerdBudget(t *testing.T) {
 		"spread out": func(l *lab) { l.populate(herdSize, 100) },
 		"at night":   func(l *lab) { l.populate(herdSize, 100); l.nightfall() },
 		"in a crowd": func(l *lab) { l.pack(herdSize / 4) },
+		"in a siege": func(l *lab) { l.pack(herdSize / 4); l.place(40, 48, 40, 40, 57, 40, "stone") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			var least []time.Duration

@@ -116,7 +116,7 @@ type Entities struct {
 	players  []*Player
 	byBody   map[entity.ID]*Player
 	workers  []worker
-	wishes   int // of the last tick to look for a way
+	turns    int32 // of the beings that look for a way
 	rand     *rand.Rand
 	last     entity.ID
 	turn     []*Player        // buffer
@@ -152,7 +152,7 @@ func New(env Env) (*Entities, error) {
 	}
 	s := &Entities{
 		Types: types, env: env, data: env.Data, shapes: entity.NewShapes(env.Data), terrain: path.NewTerrain(env.Data),
-		byName: map[key.Key]*room{}, byBody: map[entity.ID]*Player{}, rand: rand.New(rand.NewPCG(env.Seed, 0)),
+		byName: map[key.Key]*room{}, byBody: map[entity.ID]*Player{}, turns: 1, rand: rand.New(rand.NewPCG(env.Seed, 0)),
 	}
 	if env.Listener == nil {
 		s.env.Listener = Quiet{}
