@@ -42,8 +42,6 @@ const (
 	iconSide   = 64
 	fastest    = 1 // compression level
 	complaints = time.Second
-
-	longestChain = 1_000_000 // of neighbour updates, as in the settings of Minecraft
 )
 
 // assemble builds everything that needs the version data. It runs on the tick goroutine.
@@ -286,7 +284,7 @@ func (s *site) rules(f *archive) (game.Options, error) {
 			Full: c.Kick.ServerFull, NotWhitelisted: c.Kick.Whitelist, Flying: c.Kick.FlyingPlayer, Closed: c.Kick.Shutdown,
 		},
 		World: lands.world, Closed: map[key.Key]bool{nether: !c.Nether, theEnd: !c.End},
-		SendRate: float32(max(c.ChunkRates.Send, 0)), ItemMerge: main.ItemMergeRadius, MostTNT: max(main.MaxTNTPerTick, 0), Chained: longestChain, SaveEvery: autosave,
+		SendRate: float32(max(c.ChunkRates.Send, 0)), ItemMerge: main.ItemMergeRadius, MostTNT: max(main.MaxTNTPerTick, 0), Chained: c.NeighborUpdates, SaveEvery: autosave,
 		Mode: c.Gamemode, ForceMode: c.ForceGamemode, Difficulty: c.Difficulty, OpLevel: c.OpLevel,
 		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Statistics: c.Save.Stats, Enforced: c.EnforceWhitelist, Reload: f.guests.Reload,
 		Known: accounts.known, Joined: accounts.joined,
