@@ -59,6 +59,36 @@ func TestOpenings(t *testing.T) {
 	}
 }
 
+func TestOpeningsAcrossSections(t *testing.T) {
+	for _, c := range []struct{ hole, ore geom.BlockPos }{
+		{at(5, 0, 5), at(5, -1, 5)}, {at(5, -1, 5), at(5, 0, 5)}, {at(5, 1, 9), at(5, -1, 9)}, {at(5, -1, 9), at(5, 1, 9)},
+		{at(5, 0, 16), at(5, -1, 15)}, {at(5, -1, 16), at(5, 0, 15)},
+	} {
+		q := solidQuarry(t, oresOnly, map[geom.BlockPos]string{c.ore: "gold_ore"}, nil)
+		who := q.join(q.level, 0, 0, 2)
+		q.settled()
+		if got := who.chunks[c.ore.Chunk()][c.ore]; got != q.stone {
+			t.Fatalf("%d at %v, not stone", got, c.ore)
+		}
+		q.level.Blocks.Set(c.hole, 0)
+		q.step()
+		if got := who.chunks[c.ore.Chunk()][c.ore]; got != q.ore {
+			t.Errorf("hole %v: %d at %v, not the ore", c.hole, got, c.ore)
+		}
+	}
+}
+
+func TestOnlyLayersInReachAreSearched(t *testing.T) {
+	m := &mask{wrong: []*world.Cells{nil, new(world.Cells), new(world.Cells), nil}}
+	setBit(m.wrong[1], 15<<8|5)
+	setBit(m.wrong[2], 8<<8|250)
+	for i, want := range []uint16{7 << 13, 3 | 31<<6, 0} {
+		if got := m.near(i + 1); got != want {
+			t.Errorf("section %d: %016b, not %016b", i+1, got, want)
+		}
+	}
+}
+
 func TestLateChunk(t *testing.T) {
 	q := solidQuarry(t, oresOnly, map[geom.BlockPos]string{at(47, 5, 5): "gold_ore", at(48, 5, 5): "air", at(47, 9, 5): "gold_ore"}, nil)
 	two, three := geom.ChunkPos{X: 2}, geom.ChunkPos{X: 3}

@@ -157,16 +157,30 @@ func (m *mask) opened(h *hiding, col *world.Column, x, z int32) (found uint64) {
 		if i > m.veil.top+1 {
 			break
 		}
-		if near := m.wrong[i-1 : min(i+2, len(m.wrong))]; !slices.ContainsFunc(near, func(c *world.Cells) bool { return c != nil }) {
+		near := m.near(i)
+		if near == 0 {
 			continue // clients know everything there
 		}
 		col.ChangedCells(i).Each(func(at int) {
-			if m.veil.kinds[col.StateAt(i, at)]&covers == 0 {
+			if near>>(at>>8)&1 != 0 && m.veil.kinds[col.StateAt(i, at)]&covers == 0 {
 				found |= m.reveal(h, int32(at&15)+x, int32(i<<4|at>>8), int32(at>>4&15)+z)
 			}
 		})
 	}
 	return found
+}
+
+// near has a bit for every layer of a section from which an opening can reach a block that clients may have wrong.
+func (m *mask) near(section int) (layers uint16) {
+	for y := range 16 {
+		for up := section<<4 + y - mostReach; up <= section<<4+y+mostReach; up++ {
+			if i := up >> 4; i < len(m.wrong) && m.wrong[i] != nil && [4]uint64(m.wrong[i][up&15<<2:]) != [4]uint64{} {
+				layers |= 1 << y
+				break
+			}
+		}
+	}
+	return layers
 }
 
 // arrived reveals the blocks at the border to a chunk that has just come.
