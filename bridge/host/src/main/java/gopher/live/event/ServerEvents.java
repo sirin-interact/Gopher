@@ -10,6 +10,7 @@ import gopher.gen.Admission;
 import gopher.gen.Events;
 import gopher.gen.Profile;
 import gopher.live.Enums;
+import gopher.live.Live;
 import gopher.live.LiveModule;
 import gopher.live.player.Addresses;
 import gopher.synth.Constructors;
@@ -36,6 +37,7 @@ import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.bukkit.event.player.PlayerChatEvent;
 import org.bukkit.event.server.ServerListPingEvent;
+import org.bukkit.event.world.WorldSaveEvent;
 import org.bukkit.util.CachedServerIcon;
 
 /** Logins, lists and commands. Some of it runs beside the server thread. */
@@ -59,6 +61,8 @@ final class ServerEvents {
         bridge.on(Events.AsyncTabComplete.NUMBER, ServerEvents::complete, AsyncTabCompleteEvent.class);
         bridge.on(Events.UnknownCommand.NUMBER, ServerEvents::unknown, UnknownCommandEvent.class);
         bridge.on(Events.ServerListPing.NUMBER, ServerEvents::ping, ServerListPingEvent.class);
+        bridge.<Events.WorldSave>on(Events.WorldSave.NUMBER,
+                e -> EventBridge.call(e, new WorldSaveEvent(Live.worlds().byId(e.w()))), WorldSaveEvent.class);
     }
 
     private static void preLogin(Events.AsyncPlayerPreLogin e) {

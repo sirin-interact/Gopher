@@ -94,6 +94,9 @@ const (
 	KindPrepareAnvil            Kind = 108
 	KindVehicleEnter            Kind = 109
 	KindLightningStrike         Kind = 110
+	KindPlayerCustomClick       Kind = 111
+	KindWorldSave               Kind = 112
+	KindChunkGenerate           Kind = 113
 )
 
 func (c *Cancel) SetCancelled(v bool) { c.Cancelled = v }
@@ -985,3 +988,29 @@ type LightningStrike struct { // event 110
 }
 
 func (*LightningStrike) Kind() Kind { return KindLightningStrike }
+
+type PlayerCustomClick struct { // event 111
+	P    int32
+	ID   string
+	Data any
+}
+
+func (*PlayerCustomClick) Kind() Kind { return KindPlayerCustomClick }
+
+type WorldSave struct { // event 112
+	W int32
+}
+
+func (*WorldSave) Kind() Kind { return KindWorldSave }
+
+type ChunkGenerate struct { // event 113
+	W        int32
+	X        int32
+	Z        int32
+	Sections [][]byte // mut
+	Biomes   [][]byte // mut
+	Tiles    []any    // mut
+	Entities []any    // mut
+}
+
+func (*ChunkGenerate) Kind() Kind { return KindChunkGenerate }

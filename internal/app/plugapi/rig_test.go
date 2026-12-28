@@ -139,6 +139,8 @@ func (h *host) WorldAdded(w WorldInfo) error {
 }
 func (h *host) WorldRemoved(int32) error { return h.lost }
 
+func (h *host) Generator(string, string, string) (*string, error) { return nil, h.lost }
+
 func (h *host) PlayerAdded(p PlayerInfo) error {
 	h.players = append(h.players, p)
 	h.note("player %s", p.Name)
