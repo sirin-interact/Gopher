@@ -54,6 +54,7 @@ type Player struct {
 	Score     int32
 	LastDeath *Spot // nil when it never died
 	Home      *Home // nil for the spawn of the world
+	Sleepless bool  // the night ends without its sleep
 
 	went        geom.Vec3 // since the last tick
 	swung       int32     // ticks since its last hit
@@ -61,6 +62,9 @@ type Player struct {
 	put         bool      // moved by the server without a teleport
 	orbPause    int32
 	using       using
+	bed         Bed // while it sleeps
+	sleeps      bool
+	slept       int32
 	pauses      []pause
 	keepsLevels bool  // when it respawns
 	level       int32 // tick of the last sound of a new level
@@ -222,6 +226,9 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 	} else {
 		p.wear(s)
 		s.tickUsing(p)
+		if p.sleeps {
+			p.slept = min(p.slept+1, DeeplyAfter)
+		}
 		// Every step may ask a listener, who may send the player to another level.
 		if !ghost {
 			s.digest(s.roomOf(e), p)

@@ -82,6 +82,17 @@ func (s *Entities) Respawn(p *Player, to Place) (Place, bool) {
 	return to, true
 }
 
+// SetHome lets a player come back at a bed or respawn anchor after its death.
+func (s *Entities) SetHome(p *Player, h Home) {
+	if p.Home == nil || p.Home.Spot != h.Spot {
+		p.Tell(translate("block.minecraft.set_spawn"), false)
+	}
+	p.Home = &h
+}
+
+// Tell shows a message to a player, above its hotbar or in the chat.
+func (p *Player) Tell(m text.Text, above bool) { p.send(&out.SystemChat{Text: m, ActionBar: above}) }
+
 func translate(name string, with ...text.Text) text.Text {
 	c := nbt.NewCompound().Put("translate", name)
 	if len(with) == 0 {

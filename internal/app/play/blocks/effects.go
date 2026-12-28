@@ -25,14 +25,14 @@ type messages struct {
 
 // sounds are numbers of the version. soundNames has an entry for every field.
 type sounds struct {
-	SignWaxFail, GlowInk, Ink, Dye                                                                               registry.ID
-	LeverClick, TripwireAttach, TripwireDetach, TripwireClickOn, TripwireClickOff, ComparatorClick, PistonExtend registry.ID
-	PistonContract, FireExtinguish, CandleExtinguish, BottleFill, BottleEmpty, BucketFill, BucketEmpty           registry.ID
-	BucketFillLava, BucketEmptyLava, BucketFillSnow, BucketEmptySnow, FlintUse, ChargeUse, AnchorCharge          registry.ID
-	SpongeAbsorb, SpongeDry, TntPrimed, Explode, ComposterEmpty, ComposterReady, BellUse                         registry.ID
-	DripleafDown, DripleafUp, BerriesPick, CaveVinesPick, HiveShear, ChestOpen, ChestClose                       registry.ID
-	BarrelOpen, BarrelClose, ShulkerOpen, ShulkerClose, BulbOn, BulbOff, PumpkinCarve                            registry.ID
-	CakeCandle, TurtleCrack, TurtleBreak, EggHatch                                                               registry.ID
+	SignWaxFail, GlowInk, Ink, Dye                                                                                     registry.ID
+	LeverClick, TripwireAttach, TripwireDetach, TripwireClickOn, TripwireClickOff, ComparatorClick, PistonExtend       registry.ID
+	PistonContract, FireExtinguish, CandleExtinguish, BottleFill, BottleEmpty, BucketFill, BucketEmpty                 registry.ID
+	BucketFillLava, BucketEmptyLava, BucketFillSnow, BucketEmptySnow, FlintUse, ChargeUse, AnchorCharge, AnchorDeplete registry.ID
+	SpongeAbsorb, SpongeDry, TntPrimed, Explode, ComposterEmpty, ComposterReady, BellUse                               registry.ID
+	DripleafDown, DripleafUp, BerriesPick, CaveVinesPick, HiveShear, ChestOpen, ChestClose                             registry.ID
+	BarrelOpen, BarrelClose, ShulkerOpen, ShulkerClose, BulbOn, BulbOff, PumpkinCarve                                  registry.ID
+	CakeCandle, TurtleCrack, TurtleBreak, EggHatch                                                                     registry.ID
 }
 
 var soundNames = map[string]string{
@@ -42,7 +42,7 @@ var soundNames = map[string]string{
 	"PistonExtend": "block.piston.extend", "PistonContract": "block.piston.contract", "FireExtinguish": "block.fire.extinguish", "CandleExtinguish": "block.candle.extinguish", "BottleFill": "item.bottle.fill",
 	"BottleEmpty": "item.bottle.empty", "BucketFill": "item.bucket.fill", "BucketEmpty": "item.bucket.empty", "BucketFillLava": "item.bucket.fill_lava",
 	"BucketEmptyLava": "item.bucket.empty_lava", "BucketFillSnow": "item.bucket.fill_powder_snow", "BucketEmptySnow": "item.bucket.empty_powder_snow",
-	"FlintUse": "item.flintandsteel.use", "ChargeUse": "item.firecharge.use", "AnchorCharge": "block.respawn_anchor.charge",
+	"FlintUse": "item.flintandsteel.use", "ChargeUse": "item.firecharge.use", "AnchorCharge": "block.respawn_anchor.charge", "AnchorDeplete": "block.respawn_anchor.deplete",
 	"SpongeAbsorb": "block.sponge.absorb", "SpongeDry": "block.wet_sponge.dries",
 	"TntPrimed": "entity.tnt.primed", "Explode": "entity.generic.explode", "ComposterEmpty": "block.composter.empty", "ComposterReady": "block.composter.ready", "BellUse": "block.bell.use",
 	"DripleafDown": "block.big_dripleaf.tilt_down",

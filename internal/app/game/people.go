@@ -41,6 +41,7 @@ type person struct {
 	click   click
 	curtain curtain
 	tally   *tally
+	bed     *berth // nil while it is up
 	busy    uint64 // tick in which the player last did something to a block or with an item
 }
 
@@ -138,6 +139,7 @@ func (g bodies) Leave(e *entity.Entity) {
 	p := g.personOf(e)
 	g.blocks.StopDigging(p.hand)
 	g.entities.Leave(p.body)
+	g.leaveBed(p)
 	delete(g.byBody, e.ID)
 	g.people = slices.DeleteFunc(g.people, func(o *person) bool { return o == p })
 	g.listOnline()
@@ -246,6 +248,8 @@ func (g *Game) handle() {
 			g.entities.SetSprinting(p.body, m.Action == in.StartSprint)
 		case in.StartGliding:
 			g.entities.SetGliding(p.body, true)
+		case in.StopSleeping:
+			g.entities.WakeUp(p.body)
 		}
 	})
 	on(g, func(p *person, m in.Swing) {
@@ -301,13 +305,12 @@ func (g *Game) respawn(p *person) {
 		return
 	}
 	p.screen.Close(container.Died)
-	to := g.start()
-	if home := p.body.Home; home != nil {
-		for _, l := range g.lands {
-			if l.dim.Key == home.Dim {
-				at := geom.Vec3{X: float64(home.Pos.X) + 0.5, Y: float64(home.Pos.Y), Z: float64(home.Pos.Z) + 0.5}
-				to = entities.Place{Level: l.level, Pos: at, Rot: home.Rot}
-			}
+	had := p.body.Home != nil
+	to, ok := g.home(p.body)
+	if !ok {
+		if to = g.start(); had {
+			p.Send(&out.Event{Code: eventNoReturn})
+			p.body.Tell(translated("block.minecraft.spawn.not_valid"), false)
 		}
 	}
 	if at, ok := g.entities.Respawn(p.body, to); ok {

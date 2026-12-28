@@ -26,7 +26,7 @@ type known struct {
 	carried, creepy, staredAt         entity.Slot
 	villager, unhappy                 entity.Slot
 	arrowFlags, inGround, arrows      entity.Slot
-	bubbles, ambience                 entity.Slot
+	bubbles, ambience, sleepsAt       entity.Slot
 	rocking, leaning, cracks          entity.Slot
 	paddleLeft, paddleRight           entity.Slot
 
@@ -111,6 +111,7 @@ func (s *Entities) findKnown() (known, error) {
 		{&k.arrows, "LivingEntity", "DATA_ARROW_COUNT_ID"},
 		{&k.bubbles, "LivingEntity", "DATA_EFFECT_PARTICLES"},
 		{&k.ambience, "LivingEntity", "DATA_EFFECT_AMBIENCE_ID"},
+		{&k.sleepsAt, "LivingEntity", "SLEEPING_POS_ID"},
 		{&k.rocking, "VehicleEntity", "DATA_ID_HURT"},
 		{&k.leaning, "VehicleEntity", "DATA_ID_HURTDIR"},
 		{&k.cracks, "VehicleEntity", "DATA_ID_DAMAGE"},

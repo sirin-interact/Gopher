@@ -170,6 +170,7 @@ func New(o Options) (*Game, error) {
 	g.handle()
 	g.sessions.Attach(o.Engine)
 	o.Engine.AddSerial(system{"clocks, weather and borders", g.turnSky})
+	o.Engine.AddSerial(system{"sleepers", g.turnNight})
 	if g.api != nil {
 		g.api.Install(o.Engine)
 	}

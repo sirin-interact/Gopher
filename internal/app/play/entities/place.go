@@ -85,6 +85,10 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 	if l := LivingOf(e); l != nil {
 		l.Fallen = 0
 	}
+	if p, ok := e.Logic.(*Player); ok && p.sleeps {
+		s.WakeUp(p)
+		p.put = false
+	}
 	if m, ok := e.Logic.(*Mob); ok {
 		m.ground, m.rest = entity.Contact{}, rest{}
 		m.mind.way, m.mind.at = m.mind.way[:0], 0
@@ -156,7 +160,7 @@ func (s *Entities) Look(e *entity.Entity, r geom.Rot) {
 // when the player is dead, gone or in another place afterwards.
 func (s *Entities) Walk(p *Player, to geom.Vec3, ground bool) bool {
 	e, r := p.Entity, s.roomOf(p.Entity)
-	if !alive(e) || p.Dead() {
+	if !alive(e) || p.Dead() || p.sleeps {
 		return false
 	}
 	to = bounded(to)

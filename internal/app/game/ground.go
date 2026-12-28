@@ -36,7 +36,7 @@ func (g *Game) addBlocks(table *block.Table) (err error) {
 	if g.blocks, err = blocks.New(env); err != nil {
 		return err
 	}
-	g.windows = bind.Screens{Blocks: g.blocks, Ents: g.entities, Log: g.log, Rest: closed{}, Of: func(p *entities.Player) *container.Screen {
+	g.windows = bind.Screens{Blocks: g.blocks, Ents: g.entities, Log: g.log, Rest: furniture{g}, Of: func(p *entities.Player) *container.Screen {
 		if who := g.byBody[p.ID]; who != nil {
 			return who.screen
 		}
@@ -63,11 +63,11 @@ func (w windows) Open(p *entities.Player, at blocks.Place, what blocks.Window) {
 
 func (w windows) Sleep(p *entities.Player, at geom.BlockPos) { w.Game.windows.Sleep(p, at) }
 
-// closed stands for the windows and beds that do nothing yet.
-type closed struct{}
+// furniture are the beds, and the windows that do nothing yet.
+type furniture struct{ *Game }
 
-func (closed) Open(*entities.Player, blocks.Place, blocks.Window) {}
-func (closed) Sleep(*entities.Player, geom.BlockPos)              {}
+func (furniture) Open(*entities.Player, blocks.Place, blocks.Window) {}
+func (f furniture) Sleep(p *entities.Player, at geom.BlockPos)       { f.sleep(p, at) }
 
 // others is what blocks do to entities beyond the entity package.
 type others struct{ *Game }

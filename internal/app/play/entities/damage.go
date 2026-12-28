@@ -287,6 +287,9 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 		l.lastHurt = 0
 		return false
 	}
+	if p, ok := e.Logic.(*Player); ok {
+		s.WakeUp(p)
+	}
 	l.blame(e, src.By)
 	if s.data.Tagged(damageTypes, "minecraft:panic_causes", src.Type) {
 		l.scared = e.Age + fright
