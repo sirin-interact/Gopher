@@ -46,7 +46,7 @@ func NewBackground(workers int, failed func(*Panic)) *JobPool {
 	p.work.L = &p.mu
 	p.urgent.Store(idle)
 	for range max(1, workers) {
-		p.exited.Go(p.serve)
+		p.exited.Go(func() { Roomy(p.serve) })
 	}
 	return p
 }
@@ -138,7 +138,7 @@ func (p *JobPool) serve() {
 	finished := false
 	defer func() {
 		if !finished { // a job called runtime.Goexit
-			p.exited.Go(p.serve)
+			p.exited.Go(func() { Roomy(p.serve) })
 		}
 	}()
 	w := p.newWorker()

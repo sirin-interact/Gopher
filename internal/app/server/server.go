@@ -199,6 +199,11 @@ func (s *Server) Stop(c Cause) {
 
 // Run is the whole life of the server and returns the exit code. The end of ctx counts as a signal.
 func (s *Server) Run(ctx context.Context) (code int) {
+	work.Roomy(func() { code = s.run(ctx) })
+	return code
+}
+
+func (s *Server) run(ctx context.Context) (code int) {
 	s.engine.Bind()
 	defer context.AfterFunc(ctx, func() { s.Stop(Signal) })()
 	defer context.AfterFunc(s.patience, s.host.Kill)()

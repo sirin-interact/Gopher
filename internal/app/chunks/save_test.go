@@ -14,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 // darkRoom is a block of stone with a torch in the middle, in the chunks around 0,0.
@@ -366,7 +367,7 @@ func TestCrashInTheMiddleOfTheLight(t *testing.T) {
 	f.tick()
 	must(t, f.save())
 	f.put(lamp, air)
-	func() {
+	work.Roomy(func() {
 		neighbour := f.levels[0].chunks[at(1, 0)].column
 		d := neighbour.Dim
 		neighbour.Dim = nil
@@ -377,7 +378,7 @@ func TestCrashInTheMiddleOfTheLight(t *testing.T) {
 			}
 		}()
 		f.light()
-	}()
+	})
 	must(t, f.save())
 	for _, p := range []geom.ChunkPos{at(0, 0), at(1, 0), at(-1, -1)} {
 		if f.disk.image("minecraft:overworld", p).LightValid {

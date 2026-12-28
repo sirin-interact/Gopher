@@ -8,13 +8,16 @@ import (
 	"unsafe"
 
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 func faults(f func()) (fault bool) {
 	defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
-	defer func() { fault = recover() != nil }()
-	f()
-	return false
+	work.Roomy(func() {
+		defer func() { fault = recover() != nil }()
+		f()
+	})
+	return fault
 }
 
 func TestMissingMemoryFaults(t *testing.T) {
