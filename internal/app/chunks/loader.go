@@ -283,19 +283,11 @@ func (l *loader) order(r *request) {
 // fetch waits for a chunk of a remote generator and gives the rest of the work back to the pool.
 func (l *loader) fetch(r *request) {
 	var fault *work.Panic
-	func() {
-		defer func() {
-			if v := recover(); v != nil {
-				fault = &work.Panic{Value: v, Stack: debug.Stack()}
-			}
-		}()
-		r.column, r.mobs, r.err = l.generate(l.ctx, r.level, r.chunk.pos)
-	}()
+	r.column, r.mobs, fault, r.err = l.ask(l.ctx, r.level, r.chunk.pos)
 	l.jobs.Go(l.ctx, l.fetched(r), func(_ context.Context, slice func()) {
 		k := l.borrow()
 		defer l.finish(r, k)
 		if fault != nil {
-			r.err = errAborted
 			panic(fault)
 		}
 		if r.err == nil {
@@ -303,6 +295,17 @@ func (l *loader) fetch(r *request) {
 			l.complete(r.column, k, slice)
 		}
 	})
+}
+
+// ask returns a panic of a remote generator, so that a job of the pool can report it.
+func (l *loader) ask(ctx context.Context, lv *level, p geom.ChunkPos) (c *world.Column, mobs []*nbt.Compound, fault *work.Panic, err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			c, mobs, fault, err = nil, nil, &work.Panic{Value: v, Stack: debug.Stack()}, errAborted
+		}
+	}()
+	c, mobs, err = l.generate(ctx, lv, p)
+	return c, mobs, nil, err
 }
 
 // fetched counts the generator's part of the work as done and returns how urgent the rest is.

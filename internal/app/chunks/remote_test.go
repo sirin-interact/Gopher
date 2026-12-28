@@ -1,6 +1,7 @@
 package chunks
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -146,5 +147,70 @@ func TestAPanicOfARemoteGeneratorIsReported(t *testing.T) {
 	f.mayPanic.Store(1)
 	if _, err := f.Load(t.Context(), f.level(0), at(0, 0), true); !errors.Is(err, errAborted) || f.panics.Load() != 1 {
 		t.Fatalf("got %v and %d panics", err, f.panics.Load())
+	}
+}
+
+func TestReadersOfRemoteChunksTakeNoWorker(t *testing.T) {
+	gate := make(chan struct{})
+	r, prepare := withRemote(3, func() { <-gate })
+	f := bare(t, prepare)
+	l := f.level(0)
+	must(t, f.disk.Save(t.Context(), []*world.Image{imageOf(t, f, at(20, 0))}))
+	peeked := make(chan error, 1)
+	go func() {
+		c, err := f.Peek(t.Context(), l, at(0, 0), true)
+		if err == nil {
+			if c.Status != world.Full || !c.LightValid || c.Get(0, -64, 0) == 0 {
+				err = errors.New("the chunk is not complete")
+			}
+			c.Release()
+		}
+		peeked <- err
+	}()
+	f.until("the generator is busy", func() bool { f.engine.Serve(); return len(r.made()) == 1 })
+	f.Ticket(l, at(20, 0), 0, -1)
+	free := false
+	for end := time.Now().Add(5 * time.Second); !free && time.Now().Before(end); time.Sleep(time.Millisecond) {
+		f.tick()
+		free = f.in(at(20, 0))
+	}
+	close(gate)
+	if !free {
+		t.Error("no worker is left for a saved chunk")
+	}
+	must(t, <-peeked)
+}
+
+func TestAReaderOfARemoteChunkMayGiveUp(t *testing.T) {
+	r, prepare := withRemote(3, nil)
+	f := bare(t, prepare)
+	ctx, cancel := context.WithCancel(t.Context())
+	r.before = cancel
+	peeked := make(chan error, 1)
+	go func() {
+		c, err := f.Peek(ctx, f.level(0), at(0, 0), true)
+		if err == nil {
+			c.Release()
+		}
+		peeked <- err
+	}()
+	f.until("somebody gives up", func() bool { f.engine.Serve(); return len(peeked) == 1 })
+	if err := <-peeked; !errors.Is(err, context.Canceled) {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestAPanicForAReaderIsReported(t *testing.T) {
+	_, prepare := withRemote(1, func() { panic("broken") })
+	f := bare(t, prepare)
+	f.mayPanic.Store(1)
+	peeked := make(chan error, 1)
+	go func() {
+		_, err := f.Peek(t.Context(), f.level(0), at(0, 0), true)
+		peeked <- err
+	}()
+	f.until("the answer", func() bool { f.engine.Serve(); return len(peeked) == 1 })
+	if err := <-peeked; !errors.Is(err, errAborted) || f.panics.Load() != 1 {
+		t.Errorf("got %v and %d panics", err, f.panics.Load())
 	}
 }
