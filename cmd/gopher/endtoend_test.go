@@ -571,6 +571,14 @@ func testPlay(t *testing.T, k *kit) {
 	r = k.start(t, dir)
 	alice = r.join(client.Options{Name: "Alice"})
 	same()
+	noon := "time query time"
+	if k.version == "1.21.11" {
+		noon = "time query daytime"
+	}
+	r.command(noon) // when testCommands has stopped the clocks
+	r.expect(regexp.MustCompile(`\b60\d\d\b`), patience)
+	r.command("gamerule advance_time")
+	r.expect(regexp.MustCompile(`advance_time.*false`), patience)
 	r.stop()
 
 	if err := closeTape(); err != nil {
