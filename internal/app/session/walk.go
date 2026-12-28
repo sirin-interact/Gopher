@@ -38,6 +38,7 @@ type walk struct {
 	loaded  bool // the client shows the world
 	since   uint64
 	pending int32 // number of the teleport the client has not confirmed, 0 for none
+	held    bool  // stays where it is until it is put somewhere
 	last    int32
 	sentAt  uint64
 
@@ -98,7 +99,7 @@ func (p *Player) move(m in.Move) {
 			return
 		}
 	}
-	if w.loaded && w.pending == 0 {
+	if w.loaded && w.pending == 0 && !w.held {
 		p.step(m)
 	}
 }
@@ -114,7 +115,7 @@ func (p *Player) confirm(m in.TeleportDone) {
 		return
 	}
 	w.pending = 0
-	if p.s.settled {
+	if p.s.settled && !w.held {
 		p.step(in.Move{Pos: m.Pos, Rot: m.Rot, HasPos: true, HasRot: true, OnGround: p.body.Body.OnGround})
 		w.floating = false
 	}
@@ -260,6 +261,12 @@ func (p *Player) Teleport(to Place, cause string) bool {
 	return true
 }
 
+// Hold ignores what the client says about its place until the player is put somewhere, because the place it goes to is not ready yet.
+func (p *Player) Hold() { p.walk.held, p.walk.floating = true, false }
+
+// Held reports whether nobody has put the player anywhere since Hold.
+func (p *Player) Held() bool { return !p.gone && p.walk.held }
+
 // Put makes the client follow to where its player is already, such as beside a vehicle that it left.
 func (p *Player) Put() { p.place(p.body.Body.Pos, p.body.Body.Rot, 0) }
 
@@ -276,7 +283,7 @@ func (p *Player) place(pos geom.Vec3, rot geom.Rot, relative int32) {
 	w, old := &p.walk, p.body.Body
 	pos = geom.Vec3{X: clamp(pos.X, farthest), Y: clamp(pos.Y, highest), Z: clamp(pos.Z, farthest)}
 	p.s.opt.Game.Move(p.body, Place{Level: p.level, Pos: pos, Rot: rot})
-	w.last = max(1, w.last+1)
+	w.last, w.held = max(1, w.last+1), false
 	w.pending, w.sentAt = w.last, p.s.now
 	w.start, w.moves, w.floating, w.airborne = pos, 0, false, 0
 	w.told, w.toldAngle = pos, rot

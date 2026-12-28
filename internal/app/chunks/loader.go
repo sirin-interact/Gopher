@@ -57,6 +57,8 @@ type request struct {
 	mobs   []*nbt.Compound
 	fresh  bool
 	err    error
+
+	asked, answered uint64 // when another process was asked last, in the order of the loader
 }
 
 // queue is a heap of requests that know their place.
@@ -120,8 +122,9 @@ type loader struct {
 	making  lane // chunks for a remote generator
 	renewal lane // chunks of older versions
 	seq     uint64
-	waiting int // jobs that have not started
-	running int // jobs, waiting ones included
+	asks    uint64 // counts questions to other processes and their answers
+	waiting int    // jobs that have not started
+	running int    // jobs, waiting ones included
 	paused  bool
 	stopped chan struct{} // closed when the last job has ended after stop
 	ended   bool
@@ -341,6 +344,8 @@ func (l *loader) send(r *request, e errand) {
 func (l *loader) order(r *request) {
 	heap.Remove(r.home, r.index)
 	r.errand.lane.busy++
+	l.asks++
+	r.asked = l.asks
 	go l.fetch(r)
 }
 
@@ -377,6 +382,8 @@ func (l *loader) fetched(r *request) int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	r.errand.lane.busy--
+	l.asks++
+	r.answered = l.asks
 	l.running++
 	l.launch()
 	if r.done != nil {

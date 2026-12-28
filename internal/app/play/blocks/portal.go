@@ -249,7 +249,10 @@ func (l *level) eachIn(c *world.Column, section int, of state, f func(pos)) {
 	}
 }
 
-const siteReach = 16
+const (
+	siteReach    = 16
+	platformRoom = 4 // blocks that a portal without ground stays below the highest place
+)
 
 // MakePortal builds a nether portal near a place: on free ground, or on a platform of its own when there is none. It
 // returns the lowest block of the portal.
@@ -262,12 +265,16 @@ func (b *Blocks) MakePortal(l *tick.Level, near geom.BlockPos, axis int) (geom.B
 	if axis == block.AxisZ {
 		along = geom.South
 	}
-	low, high := l.Dim.MinY+1, l.Dim.MinY+l.Dim.Height()-6
+	height := l.Dim.Height()
+	if l.Dim.Logical > 0 {
+		height = min(height, l.Dim.Logical)
+	}
+	low, high := l.Dim.MinY+1, l.Dim.MinY+height-6
 	near.Y = min(max(near.Y, low), high)
 	site, found := lvl.portalSite(near, along, low, high)
 	if !found {
 		site = near
-		site.Y = min(max(near.Y, 70), high)
+		site.Y = min(max(near.Y, 70), high-platformRoom)
 		if !lvl.loaded(site) {
 			return near, false
 		}

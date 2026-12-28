@@ -11,24 +11,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
-	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
-
-// lying counts the items of a type that lie around.
-func (r *rig) lying(name key.Key) (n int32) {
-	r.Helper()
-	list := r.of("minecraft:item")
-	r.do(func() {
-		for _, e := range list {
-			if it := e.Logic.(*entities.Item); it.Stack.Item == itemOf(r.disk.data, name) {
-				n += it.Stack.Count
-			}
-		}
-	})
-	return n
-}
 
 func TestTheDeadLeaveWhatTheirWindowsHold(t *testing.T) {
 	d := newDisk(testData())
