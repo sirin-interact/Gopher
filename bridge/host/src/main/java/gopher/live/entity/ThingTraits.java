@@ -23,8 +23,10 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.TreeSpecies;
 import org.bukkit.block.BlockFace;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.FallingBlock;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
@@ -463,6 +465,15 @@ public final class ThingTraits {
 
         public static void setWoodType(HostEntity self, TreeSpecies wood) {
             throw new UnsupportedOperationException("a boat cannot change its wood, spawn another one");
+        }
+    }
+
+    public static final class OfFallingBlock {
+        private OfFallingBlock() {}
+
+        public static Material getMaterial(HostEntity self) {
+            BlockData block = ((FallingBlock) self).getBlockData();
+            return block == null ? Material.AIR : block.getMaterial();
         }
     }
 

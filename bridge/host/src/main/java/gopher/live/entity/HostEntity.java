@@ -167,7 +167,8 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
         return null;
     }
 
-    final EntityInfo info() {
+    /** Everything that the core tells about any entity, in one answer. */
+    public final EntityInfo info() {
         EntityInfo now = ask(Live.core()::entityInfo);
         return now == null ? lastSeen() : now;
     }

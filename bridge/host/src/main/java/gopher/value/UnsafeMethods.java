@@ -9,7 +9,7 @@ import gopher.relink.ApiNames;
 import gopher.relink.LegacyMaterials;
 import gopher.synth.HostObject;
 import gopher.value.attribute.AttributeValues;
-import gopher.value.block.BlockForms;
+import gopher.value.block.BlockNumbers;
 import gopher.value.damage.DamageSources;
 import gopher.value.data.Potions;
 import gopher.value.item.Enchanting;
@@ -82,7 +82,7 @@ public final class UnsafeMethods {
     }
 
     public static BlockData fromLegacy(Object self, Material material, byte data) {
-        return BlockForms.of(LegacyMaterials.modern(material, data));
+        return BlockNumbers.block(material, data);
     }
 
     /** Takes the components that the give command takes, with or without the name of the item. */

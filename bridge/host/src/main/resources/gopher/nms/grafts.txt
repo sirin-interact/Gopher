@@ -162,11 +162,11 @@ void markDirty(net.minecraft.network.syncher.EntityDataAccessor) = Handles.markD
 
 in Entity
 CraftEntity bukkitEntity
+java.lang.Object refreshed
 CraftEntity getBukkitEntity() = Handles.entityOf
 
 in ServerPlayer
 Component listName
-java.lang.Object refreshed
 boolean early
 CraftPlayer getBukkitEntity() = Handles.entityOf
 

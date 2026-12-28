@@ -158,6 +158,33 @@ func TestNothingComesBackAfterAnEvent(t *testing.T) {
 	}
 }
 
+// host notes where the beings are going to be that want to appear.
+type host struct {
+	Quiet
+	b    *lab
+	seen []*tick.Level
+}
+
+func (x *host) Spawning(e *entity.Entity, _ *tick.Level, _ Reason) bool {
+	x.seen = append(x.seen, x.b.Level(e))
+	return true
+}
+
+func TestNewBeingsAreInAWorldWhenPluginsAreAsked(t *testing.T) {
+	x := &host{}
+	b := newMeadow(t, func(e *Env) { e.Listener = x })
+	x.b = b
+	at := geom.Vec3{X: 0.5, Y: 64, Z: 0.5}
+	cow := b.Spawn(b.level, b.Types.ID("minecraft:cow"), at, Naturally)
+	fresh := b.newMob(cow.Type, at)
+	if ok, err := b.Introduce(fresh, b.level, Naturally); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if !slices.Equal(x.seen, []*tick.Level{b.level, b.level}) {
+		t.Errorf("they are in %v", x.seen)
+	}
+}
+
 func TestRewriteMobs(t *testing.T) {
 	b := newMeadow(t, nil)
 	e, _ := b.put("cow", 0.5, 64, 0.5)

@@ -104,6 +104,7 @@ type world struct {
 	dim      layout.Dimension
 	columns  map[geom.ChunkPos]*column
 	entities map[int32]entity
+	written  map[geom.BlockPos]string // data of block entities that came alone
 
 	leftovers map[geom.ChunkPos]bool // columns from before a respawn in the same world
 }

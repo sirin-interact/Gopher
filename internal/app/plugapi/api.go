@@ -142,6 +142,12 @@ type Blocks interface {
 	// Set reports false when nothing changed. Without physics neither the block nor its neighbours react.
 	Set(l *tick.Level, at geom.BlockPos, s registry.State, physics bool) bool
 	SetAll(l *tick.Level, changes []BlockSet, physics bool) int
+	// Edit gives a section new blocks without physics. It reports false when nothing changed.
+	Edit(l *tick.Level, c *world.Column, section int, cells *[world.Volume]uint16) bool
+	// React lets the new blocks settle and their neighbours answer after an edit of these cells, which had the states olds.
+	React(l *tick.Level, c *world.Column, section int, cells *world.Cells, olds *[world.Volume]uint16, settle, neighbours bool)
+	// Fit returns what a block turns into at a place because of its neighbours.
+	Fit(l *tick.Level, at geom.BlockPos, s registry.State) registry.State
 	// Saved returns the data of the block entity at a place, or nil. SetSaved reports false when there is none.
 	Saved(l *tick.Level, at geom.BlockPos) *nbt.Compound
 	SetSaved(l *tick.Level, at geom.BlockPos, data *nbt.Compound) bool
@@ -218,6 +224,7 @@ type API struct {
 
 	revisions revisions
 	section   section
+	wanted    [world.Volume]uint16 // buffer for edits
 	moves     spare[event.PlayerMove]
 	hits      spare[event.EntityDamage]
 	byPlugin  int // ops that run now and cause events which name their cause

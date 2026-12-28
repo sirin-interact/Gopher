@@ -180,7 +180,7 @@ func (p *Publisher) prepare(*tick.Tick) int {
 	for _, v := range p.viewers {
 		if v.level != nil {
 			v.seen = v.seen.grown(len(v.level.bySlot))
-			v.trusted = v.missing > 0 && p.trusts(v)
+			v.trusted = (v.missing > 0 || v.again > 0) && p.trusts(v)
 		}
 	}
 	for i := range p.workers {
@@ -318,7 +318,7 @@ func (p *Publisher) orderOf(radius int32) []geom.ChunkPos {
 func (p *Publisher) Add(link port.Link, body *entity.Entity, view int32) *Viewer {
 	v := &Viewer{p: p, link: link, body: body, rate: firstRate, openLimit: 1, acknowledge: noAck, index: len(p.viewers)}
 	v.SetView(view)
-	v.sent = newChunkSet(minView)
+	v.sent, v.old = newChunkSet(minView), newChunkSet(minView)
 	p.viewers = append(p.viewers, v)
 	p.bodies[body.ID] = v
 	return v
@@ -425,8 +425,8 @@ func (p *Publisher) Push(e *entity.Entity) {
 // Chunk sends m with the next publish to everyone who has the chunk already.
 func (p *Publisher) Chunk(l *tick.Level, at geom.ChunkPos, m out.Message) {
 	if c := p.levelOf(l).cells[at]; c != nil {
-		if c.mask != nil {
-			if b, ok := m.(*out.BlockEntityData); ok && c.mask.has(b.Pos) {
+		if b, ok := m.(*out.BlockEntityData); ok {
+			if col := l.Blocks.Column(at); c.mask != nil && c.mask.has(b.Pos) || col != nil && col.Changed(b.Pos) {
 				return // it comes with the block
 			}
 		}

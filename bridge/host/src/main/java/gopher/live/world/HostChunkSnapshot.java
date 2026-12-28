@@ -106,7 +106,7 @@ public abstract class HostChunkSnapshot implements ChunkSnapshot {
 
     @Override
     public int getData(int blockX, int y, int blockZ) {
-        return OldData.of(getBlockType(blockX, y, blockZ));
+        return OldData.of(getBlockData(blockX, y, blockZ));
     }
 
     private int light(int blockX, int y, int blockZ) {

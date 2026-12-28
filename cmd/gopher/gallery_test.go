@@ -16,8 +16,8 @@ import (
 
 const heldSlot = 0 // of the hotbar
 
-// holds gives a bot something for its hand in creative mode.
-func (b bot) holds(name key.Key, count int32) {
+// handles gives a bot something for its hand in creative mode.
+func (b bot) handles(name key.Key, count int32) {
 	b.t.Helper()
 	b.must("take "+string(name), b.Give(heldSlot, name, count))
 	b.must("hold it", b.Hold(0))
@@ -72,7 +72,7 @@ func testGallery(t *testing.T, k *kit) {
 	}
 	r.puts(bob, c, 1, 4)
 
-	alice.holds("minecraft:item_frame", 1)
+	alice.handles("minecraft:item_frame", 1)
 	alice.must("hang up a frame", alice.Press(soon(t), at(0, 1, -1), geom.South))
 	frame := alice.sees("minecraft:item_frame")
 	bob.sees("minecraft:item_frame")
@@ -83,7 +83,7 @@ func testGallery(t *testing.T, k *kit) {
 	r.command(fmt.Sprintf("fill %d %d %d %d %d %d minecraft:stone", c.X, c.Y, c.Z-3, c.X, c.Y, c.Z-2))
 	r.command(fmt.Sprintf("setblock %d %d %d minecraft:comparator[facing=south]", c.X, c.Y+1, c.Z-2))
 	r.command(fmt.Sprintf("setblock %d %d %d minecraft:redstone_wire", c.X, c.Y+1, c.Z-3))
-	alice.holds("minecraft:diamond", 5)
+	alice.handles("minecraft:diamond", 5)
 	for range 3 {
 		alice.must("use the frame", alice.Meet(frame.ID))
 	}
@@ -93,22 +93,22 @@ func testGallery(t *testing.T, k *kit) {
 		return power == "3"
 	})
 
-	alice.holds("minecraft:painting", 1)
+	alice.handles("minecraft:painting", 1)
 	alice.must("hang up a painting", alice.Press(soon(t), at(3, 1, -1), geom.South))
 	alice.sees("minecraft:painting")
-	alice.holds("minecraft:armor_stand", 1)
+	alice.handles("minecraft:armor_stand", 1)
 	alice.must("put up a stand", alice.Press(soon(t), at(-1, -1, 1), geom.Up))
 	stand := alice.sees("minecraft:armor_stand")
 	for _, piece := range []key.Key{"minecraft:diamond_helmet", "minecraft:iron_boots"} {
-		alice.holds(piece, 1)
+		alice.handles(piece, 1)
 		alice.must("dress the stand", alice.Meet(stand.ID))
 	}
-	alice.holds("minecraft:oak_fence", 1)
+	alice.handles("minecraft:oak_fence", 1)
 	alice.must("place a fence", alice.Press(soon(t), at(2, -1, 2), geom.Up))
 	alice.seesBlock(at(2, 0, 2), "minecraft:oak_fence")
 	r.command(fmt.Sprintf("summon minecraft:cow %.1f %d %.1f {NoAI:1b}", float64(c.X)+2.5, c.Y, float64(c.Z)+4.5))
 	cow := alice.sees("minecraft:cow")
-	alice.holds("minecraft:lead", 1)
+	alice.handles("minecraft:lead", 1)
 	alice.must("take the cow on a lead", alice.Meet(cow.ID))
 	alice.must("tie it to the fence", alice.Press(soon(t), at(2, 0, 2), geom.Up))
 	alice.sees("minecraft:leash_knot")
@@ -172,7 +172,7 @@ func testGalleryOfPlugins(t *testing.T, k *kit) {
 		alice.must(what, alice.Press(soon(t), geom.BlockPos{X: c.X + x, Y: c.Y + y, Z: c.Z + z}, side))
 	}
 
-	alice.holds("minecraft:item_frame", 1)
+	alice.handles("minecraft:item_frame", 1)
 	r.command("gallery forbid HangingPlaceEvent")
 	press("hang up a frame", 0, 1, -1, geom.South)
 	r.says("HangingPlaceEvent ITEM_FRAME STONE SOUTH HAND forbidden")
@@ -181,7 +181,7 @@ func testGalleryOfPlugins(t *testing.T, k *kit) {
 	r.says("HangingPlaceEvent ITEM_FRAME STONE SOUTH HAND")
 	frame := alice.sees("minecraft:item_frame")
 	alice.seesCount("minecraft:item_frame", 1)
-	alice.holds("minecraft:diamond", 5)
+	alice.handles("minecraft:diamond", 5)
 	alice.must("fill it", alice.Meet(frame.ID))
 	r.says("PlayerInteractAtEntityEvent ITEM_FRAME low")
 	r.says("PlayerItemFrameChangeEvent PLACE DIAMOND")
@@ -198,11 +198,11 @@ func testGalleryOfPlugins(t *testing.T, k *kit) {
 	alice.must("break it", alice.Attack(frame.ID))
 	alice.seesCount("minecraft:item_frame", 0)
 
-	alice.holds("minecraft:armor_stand", 1)
+	alice.handles("minecraft:armor_stand", 1)
 	press("put up a stand", -2, -1, 1, geom.Up)
 	r.says("EntityPlaceEvent ARMOR_STAND STONE UP")
 	stand := alice.sees("minecraft:armor_stand")
-	alice.holds("minecraft:diamond_helmet", 1)
+	alice.handles("minecraft:diamond_helmet", 1)
 	r.command("gallery forbid PlayerArmorStandManipulateEvent")
 	alice.must("dress it", alice.Meet(stand.ID))
 	r.says("PlayerArmorStandManipulateEvent DIAMOND_HELMET AIR HEAD forbidden")
@@ -223,7 +223,7 @@ func testGalleryOfPlugins(t *testing.T, k *kit) {
 	cow := alice.sees("minecraft:cow")
 	alice.must("let it go", alice.Meet(cow.ID))
 	r.says("PlayerUnleashEntityEvent COW PLAYER_UNLEASH Alice")
-	alice.holds("minecraft:lead", 1)
+	alice.handles("minecraft:lead", 1)
 	alice.must("take it again", alice.Meet(cow.ID))
 	r.says("PlayerLeashEntityEvent COW PLAYER")
 	press("tie it up", 2, 0, 3, geom.Up)

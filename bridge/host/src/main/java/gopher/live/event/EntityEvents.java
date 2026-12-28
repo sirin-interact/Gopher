@@ -40,21 +40,25 @@ import org.bukkit.event.entity.EntityCombustByEntityEvent;
 import org.bukkit.event.entity.EntityCombustEvent;
 import org.bukkit.event.entity.EntityDamageByBlockEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
-import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDamageEvent.DamageCause;
 import org.bukkit.event.entity.EntityDamageEvent.DamageModifier;
+import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.entity.EntityDismountEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.EntityInteractEvent;
+import org.bukkit.event.entity.EntityMountEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.entity.EntityPortalEvent;
 import org.bukkit.event.entity.EntityRegainHealthEvent;
+import org.bukkit.event.entity.EntityResurrectEvent;
 import org.bukkit.event.entity.EntityShootBowEvent;
 import org.bukkit.event.entity.EntitySpawnEvent;
 import org.bukkit.event.entity.EntityTargetEvent;
 import org.bukkit.event.entity.EntityTargetLivingEntityEvent;
 import org.bukkit.event.entity.ExplosionPrimeEvent;
 import org.bukkit.event.entity.ItemSpawnEvent;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.entity.PotionSplashEvent;
 import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.entity.ProjectileLaunchEvent;
@@ -80,7 +84,9 @@ final class EntityEvents {
     private EntityEvents() {}
 
     static void register(EventBridge bridge) {
-        bridge.on(Events.EntityDamage.NUMBER, EntityEvents::damaged, EntityDamageEvent.class);
+        // Whoever hears of a death may ask for the last damage.
+        bridge.on(Events.EntityDamage.NUMBER, EntityEvents::damaged, EntityDamageEvent.class, EntityDeathEvent.class,
+                PlayerDeathEvent.class);
         bridge.on(Events.EntityExplode.NUMBER, EntityEvents::exploded, EntityExplodeEvent.class);
         bridge.on(Events.EntityChangeBlock.NUMBER, EntityEvents::changedBlock, EntityChangeBlockEvent.class);
         bridge.on(Events.EntityPickupItem.NUMBER, EntityEvents::pickedUp, EntityPickupItemEvent.class,
@@ -101,7 +107,9 @@ final class EntityEvents {
         bridge.on(Events.VehicleMove.NUMBER, EntityEvents::vehicleMoved, VehicleMoveEvent.class);
         bridge.on(Events.EntityPortal.NUMBER, EntityEvents::ported, EntityPortalEvent.class);
         bridge.on(Events.ExplosionPrime.NUMBER, EntityEvents::primed, ExplosionPrimeEvent.class);
-        bridge.on(Events.VehicleEnter.NUMBER, EntityEvents::boarded, VehicleEnterEvent.class, VehicleExitEvent.class);
+        bridge.on(Events.VehicleEnter.NUMBER, EntityEvents::boarded, VehicleEnterEvent.class,
+                VehicleExitEvent.class, EntityMountEvent.class, EntityDismountEvent.class);
+        bridge.on(Events.EntityResurrect.NUMBER, EntityEvents::revived, EntityResurrectEvent.class);
         bridge.on(Events.LightningStrike.NUMBER, EntityEvents::struck, LightningStrikeEvent.class);
     }
 
@@ -338,11 +346,23 @@ final class EntityEvents {
         }
     }
 
+    /** Without a totem the event starts cancelled, and whoever dies lives on when a plugin changes that. */
+    private static void revived(Events.EntityResurrect e) {
+        EquipmentSlot hand = Wire.hand(e.hand());
+        EntityResurrectEvent event = new EntityResurrectEvent(Wire.entity(e.id(), LivingEntity.class), hand);
+        event.setCancelled(hand == null);
+        EventBridge.call(e, event);
+    }
+
+    /** Anything can be ridden, but only boats, carts, horses and the like are vehicles. */
     private static void boarded(Events.VehicleEnter e) {
-        Vehicle vehicle = Wire.entity(e.id(), Vehicle.class);
-        EventBridge.call(e, e.exit()
-                ? new VehicleExitEvent(vehicle, Wire.entity(e.by(), LivingEntity.class))
-                : new VehicleEnterEvent(vehicle, Wire.entity(e.by(), Entity.class)));
+        Entity mount = Wire.entity(e.id(), Entity.class);
+        Entity rider = Wire.entity(e.by(), Entity.class);
+        boolean goesOn = !(mount instanceof Vehicle vehicle) || !(rider instanceof LivingEntity being)
+                || EventBridge.call(e, e.exit() ? new VehicleExitEvent(vehicle, being) : new VehicleEnterEvent(vehicle, being));
+        if (goesOn) {
+            EventBridge.call(e, e.exit() ? new EntityDismountEvent(rider, mount) : new EntityMountEvent(rider, mount));
+        }
     }
 
     /** The core tells only the place. Nobody can find the bolt before it has struck. */

@@ -1,5 +1,6 @@
 package gopher.synth;
 
+import java.lang.reflect.Array;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -45,6 +46,9 @@ public final class Convert {
             }
             if (target == Set.class) {
                 return Set.copyOf(elements);
+            }
+            if (target.isArray() && !target.componentType().isPrimitive()) {
+                return elements.toArray((Object[]) Array.newInstance(target.componentType(), 0));
             }
         }
         Function<Object, Object> converter = CONVERTERS.get(target);
