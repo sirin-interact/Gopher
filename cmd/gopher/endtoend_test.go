@@ -1151,14 +1151,16 @@ func testCrowd(t *testing.T, k *kit, players int, length time.Duration) {
 	k.showToGame(t, recording)
 }
 
-// checkTicks compares the 99th percentile with a limit, and wants no more than so many ticks over 50 ms in a report.
+// checkTicks wants no more than so many ticks over 50 ms in a report. It compares the 99th percentile with a limit unless there are
+// too few ticks for one, as in the report at the end.
 func (r *running) checkTicks(limit time.Duration, most int) {
 	r.Helper()
 	measured := regexp.MustCompile(`Measured (\d+) ticks: p50 (\S+), p99 (\S+), max (\S+), over 50 ms (\d+)\..*`)
 	for _, m := range measured.FindAllStringSubmatch(r.output(), -1) {
 		r.Log(m[0])
 		p99, err := time.ParseDuration(m[3])
-		if late, _ := strconv.Atoi(m[5]); err != nil || p99 > limit || late > most {
+		ticks, _ := strconv.Atoi(m[1])
+		if late, _ := strconv.Atoi(m[5]); err != nil || p99 > limit && ticks >= 1000 || late > most {
 			r.Errorf("too slow: p99 %v, %d ticks over 50 ms, %v", p99, late, err)
 		}
 	}

@@ -36,6 +36,10 @@ import org.bukkit.plugin.RegisteredListener;
 
 /** The way of events from the core to plugins and back. */
 final class EventChecks {
+    /** The host deals with these itself. */
+    private static final Set<Integer> NOT_FOR_LISTENERS = Set.of(Events.PluginMessage.NUMBER,
+            Events.PlayerCustomClick.NUMBER, Events.ChunkGenerate.NUMBER);
+
     private EventChecks() {}
 
     /** Hears everything that any plugin could hear. */
@@ -89,7 +93,7 @@ final class EventChecks {
                     }
                 }
             }, () -> fire(kind));
-            if (seen.isEmpty() && kind.number() != Events.PluginMessage.NUMBER) {
+            if (seen.isEmpty() && !NOT_FOR_LISTENERS.contains(kind.number())) {
                 failed.add(kind.name() + " does not arrive");
             }
         }

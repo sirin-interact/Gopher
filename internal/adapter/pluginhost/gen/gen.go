@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xd6a4a0a9dfdaf954
+const Schema uint64 = 0x710c2430dd56e746
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -34,6 +34,26 @@ func readBarFlag(args *msg.Reader) plugapi.BarFlag    { return plugapi.BarFlag(a
 
 func writeBarPart(res *msg.Writer, v plugapi.BarPart) { res.U8(uint8(v)) }
 func readBarPart(args *msg.Reader) plugapi.BarPart    { return plugapi.BarPart(args.Enum(4)) }
+
+func writeObjectivePart(res *msg.Writer, v plugapi.ObjectivePart) { res.U8(uint8(v)) }
+func readObjectivePart(args *msg.Reader) plugapi.ObjectivePart {
+	return plugapi.ObjectivePart(args.Enum(4))
+}
+
+func writeScorePart(res *msg.Writer, v plugapi.ScorePart) { res.U8(uint8(v)) }
+func readScorePart(args *msg.Reader) plugapi.ScorePart    { return plugapi.ScorePart(args.Enum(4)) }
+
+func writeTeamPart(res *msg.Writer, v plugapi.TeamPart) { res.U8(uint8(v)) }
+func readTeamPart(args *msg.Reader) plugapi.TeamPart    { return plugapi.TeamPart(args.Enum(8)) }
+
+func writeTeamOption(res *msg.Writer, v plugapi.TeamOption) { res.U8(uint8(v)) }
+func readTeamOption(args *msg.Reader) plugapi.TeamOption    { return plugapi.TeamOption(args.Enum(2)) }
+
+func writeShown(res *msg.Writer, v plugapi.Shown) { res.U8(uint8(v)) }
+func readShown(args *msg.Reader) plugapi.Shown    { return plugapi.Shown(args.Enum(4)) }
+
+func writePushes(res *msg.Writer, v plugapi.Pushes) { res.U8(uint8(v)) }
+func readPushes(args *msg.Reader) plugapi.Pushes    { return plugapi.Pushes(args.Enum(4)) }
 
 func writeQuitReason(res *msg.Writer, v plugapi.QuitReason) { res.U8(uint8(v)) }
 func readQuitReason(args *msg.Reader) plugapi.QuitReason    { return plugapi.QuitReason(args.Enum(4)) }
@@ -230,6 +250,90 @@ func readBlockView(args *msg.Reader) (v plugapi.BlockView) {
 	return v
 }
 
+func writeNewWorld(res *msg.Writer, v plugapi.NewWorld) {
+	res.Str(v.Key)
+	res.Str(v.Name)
+	res.U8(v.Env)
+	res.I64(v.Seed)
+	res.Str(v.Gen)
+	res.Bool(v.Structures)
+}
+
+func readNewWorld(args *msg.Reader) (v plugapi.NewWorld) {
+	v.Key = args.Str()
+	v.Name = args.Str()
+	v.Env = args.U8()
+	v.Seed = args.I64()
+	v.Gen = args.Str()
+	v.Structures = args.Bool()
+	return v
+}
+
+func writeObjective(res *msg.Writer, v plugapi.Objective) {
+	res.Str(v.Name)
+	res.Str(v.Criterion)
+	res.Text(v.Title)
+	res.Bool(v.Hearts)
+	res.Bool(v.Updates)
+	writeOptNBT(res, v.Format)
+}
+
+func readObjective(args *msg.Reader) (v plugapi.Objective) {
+	v.Name = args.Str()
+	v.Criterion = args.Str()
+	v.Title = args.Text()
+	v.Hearts = args.Bool()
+	v.Updates = args.Bool()
+	v.Format = readOptNBT(args)
+	return v
+}
+
+func writeScore(res *msg.Writer, v plugapi.Score) {
+	res.Str(v.Owner)
+	res.Str(v.Objective)
+	res.I32(v.Value)
+	res.Bool(v.Open)
+	writeOpt(res, v.Shown, (*msg.Writer).Text)
+	writeOptNBT(res, v.Format)
+}
+
+func readScore(args *msg.Reader) (v plugapi.Score) {
+	v.Owner = args.Str()
+	v.Objective = args.Str()
+	v.Value = args.I32()
+	v.Open = args.Bool()
+	v.Shown = readOpt(args, (*msg.Reader).Text)
+	v.Format = readOptNBT(args)
+	return v
+}
+
+func writeTeam(res *msg.Writer, v plugapi.Team) {
+	res.Str(v.Name)
+	res.Text(v.Title)
+	res.Text(v.Prefix)
+	res.Text(v.Suffix)
+	res.I8(v.Color)
+	res.U8(v.Options)
+	res.U8(v.Tags)
+	res.U8(v.Deaths)
+	res.U8(v.Collision)
+	writeList(res, v.Members, (*msg.Writer).Str)
+}
+
+func readTeam(args *msg.Reader) (v plugapi.Team) {
+	v.Name = args.Str()
+	v.Title = args.Text()
+	v.Prefix = args.Text()
+	v.Suffix = args.Text()
+	v.Color = args.I8()
+	v.Options = args.U8()
+	v.Tags = args.U8()
+	v.Deaths = args.U8()
+	v.Collision = args.U8()
+	v.Members = readList(args, 4, (*msg.Reader).Str)
+	return v
+}
+
 func writeAttrMod(res *msg.Writer, v plugapi.AttrMod) {
 	res.Str(v.Key)
 	res.F64(v.Amount)
@@ -400,7 +504,7 @@ func readListEntry(args *msg.Reader) (v plugapi.ListEntry) {
 	return v
 }
 
-var ops = [348]Op{
+var ops = [422]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -540,6 +644,29 @@ var ops = [348]Op{
 	345: {Name: "view.openBlock", Thread: Main, Oneway: false, run: opViewOpenBlock},
 	346: {Name: "recipe.add", Thread: Main, Oneway: false, run: opRecipeAdd},
 	347: {Name: "recipe.remove", Thread: Main, Oneway: false, run: opRecipeRemove},
+	348: {Name: "player.setStat", Thread: Main, Oneway: false, run: opPlayerSetStat},
+	400: {Name: "board.create", Thread: Sync, Oneway: false, run: opBoardCreate},
+	401: {Name: "board.free", Thread: Sync, Oneway: true, run: opBoardFree},
+	402: {Name: "board.objectives", Thread: Sync, Oneway: false, run: opBoardObjectives},
+	403: {Name: "board.objective", Thread: Sync, Oneway: false, run: opBoardObjective},
+	404: {Name: "board.addObjective", Thread: Sync, Oneway: false, run: opBoardAddObjective},
+	405: {Name: "board.setObjective", Thread: Sync, Oneway: false, run: opBoardSetObjective},
+	406: {Name: "board.removeObjective", Thread: Sync, Oneway: false, run: opBoardRemoveObjective},
+	407: {Name: "board.display", Thread: Sync, Oneway: false, run: opBoardDisplay},
+	408: {Name: "board.displayed", Thread: Sync, Oneway: false, run: opBoardDisplayed},
+	409: {Name: "board.owners", Thread: Sync, Oneway: false, run: opBoardOwners},
+	410: {Name: "board.scores", Thread: Sync, Oneway: false, run: opBoardScores},
+	411: {Name: "board.score", Thread: Sync, Oneway: false, run: opBoardScore},
+	412: {Name: "board.setScore", Thread: Sync, Oneway: false, run: opBoardSetScore},
+	413: {Name: "board.resetScore", Thread: Sync, Oneway: false, run: opBoardResetScore},
+	414: {Name: "board.teams", Thread: Sync, Oneway: false, run: opBoardTeams},
+	415: {Name: "board.team", Thread: Sync, Oneway: false, run: opBoardTeam},
+	416: {Name: "board.teamOf", Thread: Sync, Oneway: false, run: opBoardTeamOf},
+	417: {Name: "board.addTeam", Thread: Sync, Oneway: false, run: opBoardAddTeam},
+	418: {Name: "board.setTeam", Thread: Sync, Oneway: false, run: opBoardSetTeam},
+	419: {Name: "board.removeTeam", Thread: Sync, Oneway: false, run: opBoardRemoveTeam},
+	420: {Name: "board.members", Thread: Sync, Oneway: false, run: opBoardMembers},
+	421: {Name: "player.board", Thread: Main, Oneway: false, run: opPlayerBoard},
 }
 
 func opServerOnline(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
@@ -1770,11 +1897,11 @@ func opWorldSave(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 }
 
 func opWorldCreate(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
-	name, env, seed, gen := args.Str(), args.U8(), args.I64(), args.Str()
+	w := readNewWorld(args)
 	if err := args.End(); err != nil {
 		return err
 	}
-	ret, err := core.WorldCreate(name, env, seed, gen)
+	ret, err := core.WorldCreate(w)
 	res.Reset()
 	if err != nil {
 		return err
@@ -2218,6 +2345,287 @@ func opRecipeRemove(core plugapi.Core, args *msg.Reader, res *msg.Writer) error 
 	return err
 }
 
+func opPlayerSetStat(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, kind, key, v := args.I32(), args.Str(), args.Str(), args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.PlayerSetStat(p, kind, key, v)
+	res.Reset()
+	return err
+}
+
+func opBoardCreate(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.BoardCreate()
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.I32(ret)
+	return nil
+}
+
+func opBoardFree(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	b := args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.BoardFree(b)
+	res.Reset()
+	return err
+}
+
+func opBoardObjectives(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	b := args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.BoardObjectives(b)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, writeObjective)
+	return nil
+}
+
+func opBoardObjective(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	b, name := args.I32(), args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.BoardObjective(b, name)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeOpt(res, ret, writeObjective)
+	return nil
+}
+
+func opBoardAddObjective(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	b, o := args.I32(), readObjective(args)
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.BoardAddObjective(b, o)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.Bool(ret)
+	return nil
+}
+
+func opBoardSetObjective(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	b, o, what := args.I32(), readObjective(args), args.U8()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.BoardSetObjective(b, o, what)
+	res.Reset()
+	return err
+}
+
+func opBoardRemoveObjective(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	b, name := args.I32(), args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.BoardRemoveObjective(b, name)
+	res.Reset()
+	return err
+}
+
+func opBoardDisplay(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	b, slot, name := args.I32(), args.U8(), args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.BoardDisplay(b, slot, name)
+	res.Reset()
+	return err
+}
+
+func opBoardDisplayed(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	b := args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.BoardDisplayed(b)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, (*msg.Writer).Str)
+	return nil
+}
+
+func opBoardOwners(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	b := args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.BoardOwners(b)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, (*msg.Writer).Str)
+	return nil
+}
+
+func opBoardScores(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	b, owner := args.I32(), args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.BoardScores(b, owner)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, writeScore)
+	return nil
+}
+
+func opBoardScore(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	b, objective, owner := args.I32(), args.Str(), args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.BoardScore(b, objective, owner)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeOpt(res, ret, writeScore)
+	return nil
+}
+
+func opBoardSetScore(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	b, s, what := args.I32(), readScore(args), args.U8()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.BoardSetScore(b, s, what)
+	res.Reset()
+	return err
+}
+
+func opBoardResetScore(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	b, objective, owner := args.I32(), args.Str(), args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.BoardResetScore(b, objective, owner)
+	res.Reset()
+	return err
+}
+
+func opBoardTeams(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	b := args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.BoardTeams(b)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, writeTeam)
+	return nil
+}
+
+func opBoardTeam(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	b, name := args.I32(), args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.BoardTeam(b, name)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeOpt(res, ret, writeTeam)
+	return nil
+}
+
+func opBoardTeamOf(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	b, owner := args.I32(), args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.BoardTeamOf(b, owner)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeOpt(res, ret, writeTeam)
+	return nil
+}
+
+func opBoardAddTeam(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	b, name := args.I32(), args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.BoardAddTeam(b, name)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.Bool(ret)
+	return nil
+}
+
+func opBoardSetTeam(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	b, t, what := args.I32(), readTeam(args), args.U8()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.BoardSetTeam(b, t, what)
+	res.Reset()
+	return err
+}
+
+func opBoardRemoveTeam(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	b, name := args.I32(), args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.BoardRemoveTeam(b, name)
+	res.Reset()
+	return err
+}
+
+func opBoardMembers(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	b, team, add, del := args.I32(), args.Str(), readList(args, 4, (*msg.Reader).Str), readList(args, 4, (*msg.Reader).Str)
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.BoardMembers(b, team, add, del)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.I32(ret)
+	return nil
+}
+
+func opPlayerBoard(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, b := args.I32(), args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.PlayerBoard(p, b)
+	res.Reset()
+	return err
+}
+
 const (
 	CallBoot         uint16 = 1
 	CallLoad         uint16 = 2
@@ -2234,6 +2642,7 @@ const (
 	CallDone         uint16 = 13
 	CallDump         uint16 = 14
 	CallOpChanged    uint16 = 15
+	CallGenerator    uint16 = 16
 )
 
 var calls = map[uint16]string{
@@ -2252,6 +2661,7 @@ var calls = map[uint16]string{
 	CallDone:         "done",
 	CallDump:         "dump",
 	CallOpChanged:    "opChanged",
+	CallGenerator:    "generator",
 }
 
 var _ plugapi.Host = Client{}
@@ -2399,7 +2809,21 @@ func (c Client) OpChanged(id [16]byte, on bool) error {
 	return c.T.Note(CallOpChanged)
 }
 
-var events = [111]Event{
+func (c Client) Generator(key string, name string, wanted string) (*string, error) {
+	res := c.T.Begin()
+	res.Str(key)
+	res.Str(name)
+	res.Str(wanted)
+	args, err := c.T.Call(CallGenerator)
+	if err != nil {
+		var none *string
+		return none, err
+	}
+	ret := readOpt(args, (*msg.Reader).Str)
+	return ret, c.T.End(args)
+}
+
+var events = [114]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
 	3:   {Name: "PlayerInteract", Async: false, write: eventPlayerInteract, read: answerPlayerInteract},
@@ -2484,6 +2908,9 @@ var events = [111]Event{
 	108: {Name: "PrepareAnvil", Async: false, write: eventPrepareAnvil, read: answerPrepareAnvil},
 	109: {Name: "VehicleEnter", Async: false, write: eventVehicleEnter, read: answerVehicleEnter},
 	110: {Name: "LightningStrike", Async: false, write: eventLightningStrike, read: answerLightningStrike},
+	111: {Name: "PlayerCustomClick", Async: false, write: eventPlayerCustomClick, read: answerPlayerCustomClick},
+	112: {Name: "WorldSave", Async: false, write: eventWorldSave, read: answerWorldSave},
+	113: {Name: "ChunkGenerate", Async: true, write: eventChunkGenerate, read: answerChunkGenerate},
 }
 
 func eventPlayerJoin(res *msg.Writer, ev event.Event) bool {
@@ -4501,4 +4928,72 @@ func eventLightningStrike(res *msg.Writer, ev event.Event) bool {
 func answerLightningStrike(args *msg.Reader, ev event.Event) error {
 	ev.(*event.LightningStrike).Cancelled = args.Mask(0x80000000) != 0
 	return args.End()
+}
+
+func eventPlayerCustomClick(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.PlayerCustomClick)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.Str(e.ID)
+	writeOptNBT(res, e.Data)
+	return true
+}
+
+func answerPlayerCustomClick(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
+}
+
+func eventWorldSave(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.WorldSave)
+	if !ok {
+		return false
+	}
+	res.I32(e.W)
+	return true
+}
+
+func answerWorldSave(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
+}
+
+func eventChunkGenerate(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.ChunkGenerate)
+	if !ok {
+		return false
+	}
+	res.I32(e.W)
+	res.I32(e.X)
+	res.I32(e.Z)
+	writeList(res, e.Sections, (*msg.Writer).Bytes)
+	writeList(res, e.Biomes, (*msg.Writer).Bytes)
+	writeList(res, e.Tiles, (*msg.Writer).NBT)
+	writeList(res, e.Entities, (*msg.Writer).NBT)
+	return true
+}
+
+func answerChunkGenerate(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0xf)
+	e := ev.(*event.ChunkGenerate)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Sections = readList(args, 4, (*msg.Reader).Bytes)
+	}
+	if changed&0x2 != 0 {
+		next.Biomes = readList(args, 4, (*msg.Reader).Bytes)
+	}
+	if changed&0x4 != 0 {
+		next.Tiles = readList(args, 4, (*msg.Reader).NBT)
+	}
+	if changed&0x8 != 0 {
+		next.Entities = readList(args, 4, (*msg.Reader).NBT)
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	return err
 }

@@ -1,6 +1,7 @@
 package pluginhost
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -147,6 +148,10 @@ func (s *session) report(err error) {
 		if s.kill() {
 			exit = s.child.Exit().String()
 		}
+	}
+	if errors.Is(err, context.Canceled) { // somebody stops the server and does not wait for the plugins
+		s.log.Info("plugin host ended early", "exit", exit)
+		return
 	}
 	s.log.Error("plugin host lost", "error", err, "exit", exit, "during", during)
 }

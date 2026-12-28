@@ -1132,14 +1132,11 @@ public final class Core {
     }
 
     /** Op 309, main. */
-    public WorldInfo worldCreate(String name, int env, long seed, String gen) {
+    public WorldInfo worldCreate(NewWorld w) {
         Stack.check(309);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
-        req.str(name);
-        req.u8(env);
-        req.i64(seed);
-        req.str(gen);
+        NewWorld.write(req, w);
         In ans = port.call(309);
         return ans.opt(WorldInfo::read);
     }
@@ -1569,5 +1566,250 @@ public final class Core {
         Out req = port.out;
         req.str(key);
         port.call(347);
+    }
+
+    /** Op 348, main. */
+    public void playerSetStat(int p, String kind, String key, int v) {
+        Stack.check(348);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(p);
+        req.str(kind);
+        req.str(key);
+        req.i32(v);
+        port.call(348);
+    }
+
+    /** Op 400, sync. */
+    public int boardCreate() {
+        Stack.check(400);
+        Port port = link.port(Link.SYNC);
+        In ans = port.call(400);
+        return ans.i32();
+    }
+
+    /** Op 401, sync, oneway. */
+    public void boardFree(int b) {
+        Stack.check(401);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(b);
+        port.send(401);
+    }
+
+    /** Op 402, sync. */
+    public List<Objective> boardObjectives(int b) {
+        Stack.check(402);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(b);
+        In ans = port.call(402);
+        return ans.list(Objective::read);
+    }
+
+    /** Op 403, sync. */
+    public Objective boardObjective(int b, String name) {
+        Stack.check(403);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(b);
+        req.str(name);
+        In ans = port.call(403);
+        return ans.opt(Objective::read);
+    }
+
+    /** Op 404, sync. */
+    public boolean boardAddObjective(int b, Objective o) {
+        Stack.check(404);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(b);
+        Objective.write(req, o);
+        In ans = port.call(404);
+        return ans.bool();
+    }
+
+    /** Op 405, sync. */
+    public void boardSetObjective(int b, Objective o, int what) {
+        Stack.check(405);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(b);
+        Objective.write(req, o);
+        req.u8(what);
+        port.call(405);
+    }
+
+    /** Op 406, sync. */
+    public void boardRemoveObjective(int b, String name) {
+        Stack.check(406);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(b);
+        req.str(name);
+        port.call(406);
+    }
+
+    /** Op 407, sync. */
+    public void boardDisplay(int b, int slot, String name) {
+        Stack.check(407);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(b);
+        req.u8(slot);
+        req.str(name);
+        port.call(407);
+    }
+
+    /** Op 408, sync. */
+    public List<String> boardDisplayed(int b) {
+        Stack.check(408);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(b);
+        In ans = port.call(408);
+        return ans.list(In::str);
+    }
+
+    /** Op 409, sync. */
+    public List<String> boardOwners(int b) {
+        Stack.check(409);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(b);
+        In ans = port.call(409);
+        return ans.list(In::str);
+    }
+
+    /** Op 410, sync. */
+    public List<Score> boardScores(int b, String owner) {
+        Stack.check(410);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(b);
+        req.str(owner);
+        In ans = port.call(410);
+        return ans.list(Score::read);
+    }
+
+    /** Op 411, sync. */
+    public Score boardScore(int b, String objective, String owner) {
+        Stack.check(411);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(b);
+        req.str(objective);
+        req.str(owner);
+        In ans = port.call(411);
+        return ans.opt(Score::read);
+    }
+
+    /** Op 412, sync. */
+    public void boardSetScore(int b, Score s, int what) {
+        Stack.check(412);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(b);
+        Score.write(req, s);
+        req.u8(what);
+        port.call(412);
+    }
+
+    /** Op 413, sync. */
+    public void boardResetScore(int b, String objective, String owner) {
+        Stack.check(413);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(b);
+        req.str(objective);
+        req.str(owner);
+        port.call(413);
+    }
+
+    /** Op 414, sync. */
+    public List<Team> boardTeams(int b) {
+        Stack.check(414);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(b);
+        In ans = port.call(414);
+        return ans.list(Team::read);
+    }
+
+    /** Op 415, sync. */
+    public Team boardTeam(int b, String name) {
+        Stack.check(415);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(b);
+        req.str(name);
+        In ans = port.call(415);
+        return ans.opt(Team::read);
+    }
+
+    /** Op 416, sync. */
+    public Team boardTeamOf(int b, String owner) {
+        Stack.check(416);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(b);
+        req.str(owner);
+        In ans = port.call(416);
+        return ans.opt(Team::read);
+    }
+
+    /** Op 417, sync. */
+    public boolean boardAddTeam(int b, String name) {
+        Stack.check(417);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(b);
+        req.str(name);
+        In ans = port.call(417);
+        return ans.bool();
+    }
+
+    /** Op 418, sync. */
+    public void boardSetTeam(int b, Team t, int what) {
+        Stack.check(418);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(b);
+        Team.write(req, t);
+        req.u8(what);
+        port.call(418);
+    }
+
+    /** Op 419, sync. */
+    public void boardRemoveTeam(int b, String name) {
+        Stack.check(419);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(b);
+        req.str(name);
+        port.call(419);
+    }
+
+    /** Op 420, sync. */
+    public int boardMembers(int b, String team, List<String> add, List<String> del) {
+        Stack.check(420);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(b);
+        req.str(team);
+        req.list(add, Out::str);
+        req.list(del, Out::str);
+        In ans = port.call(420);
+        return ans.i32();
+    }
+
+    /** Op 421, main. */
+    public void playerBoard(int p, int b) {
+        Stack.check(421);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(p);
+        req.i32(b);
+        port.call(421);
     }
 }

@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -583,16 +584,18 @@ func TestSaving(t *testing.T) {
 	if err := save(); err != nil {
 		t.Errorf("nothing to save: %v", err)
 	}
-	r.join("A")
-	r.join("B")
+	const players = 5
+	for i := range players {
+		r.join(fmt.Sprint("P", i))
+	}
 	if err := save(); err != nil {
 		t.Error(err)
 	}
 	r.store.fail.Store(true)
-	if err := save(); err == nil || strings.Count(err.Error(), "disk is full") != 2 {
+	if err := save(); err == nil || strings.Count(err.Error(), "disk is full") != players {
 		t.Errorf("got %v", err)
 	}
-	if n := r.log.count("disk is full"); n != 1 {
+	if n := r.log.count("disk is full"); n < 1 || n > 2 { // the first players may have been tried before the others were ready
 		t.Errorf("%d lines in the log", n)
 	}
 	r.store.fail.Store(false)
@@ -603,7 +606,7 @@ func TestSaving(t *testing.T) {
 	})
 	before := r.store.saves.Load()
 	r.steps(10)
-	r.until("the autosave", func() bool { return r.store.saves.Load() >= before+2 })
+	r.until("the autosave", func() bool { return r.store.saves.Load() >= before+players })
 }
 
 func TestSavedWhileTheDiskIsSlow(t *testing.T) {

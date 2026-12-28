@@ -117,6 +117,11 @@ class PortTest {
 
         @Override
         public void opChanged(UUID player, boolean op) {}
+
+        @Override
+        public String generator(String key, String name, String wanted) {
+            return null;
+        }
     }
 
     private void start(long spinNanos) throws IOException, InterruptedException {

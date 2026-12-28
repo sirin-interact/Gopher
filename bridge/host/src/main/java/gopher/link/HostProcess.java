@@ -227,4 +227,9 @@ public final class HostProcess implements Calls {
     public void opChanged(UUID player, boolean op) {
         live.opChanged(player, op);
     }
+
+    @Override
+    public String generator(String key, String name, String wanted) {
+        return live.generator(key, name, wanted);
+    }
 }
