@@ -616,7 +616,7 @@ public abstract class LiveServer extends ValueServer {
 
     @Override
     public int getSpawnRadius() {
-        return Live.worlds().all().isEmpty() ? 0 : Live.worlds().all().getFirst().getGameRuleValue(GameRule.SPAWN_RADIUS);
+        return ServerState.number("spawnProtection");
     }
 
     @Override
