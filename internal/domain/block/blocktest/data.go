@@ -705,7 +705,7 @@ func addWorlds(d *registry.Data) {
 var documents = map[string]string{
 	"data/minecraft/dimension_type/overworld.json": `{"infiniburn": "#minecraft:infiniburn_overworld", "attributes": {
 		"minecraft:gameplay/bed_rule": {"can_sleep": "when_dark"}, "minecraft:gameplay/respawn_anchor_works": false}}`,
-	"data/minecraft/dimension_type/the_nether.json": `{"infiniburn": "#minecraft:infiniburn_nether", "logical_height": 64, "attributes": {
+	"data/minecraft/dimension_type/the_nether.json": `{"infiniburn": "#minecraft:infiniburn_nether", "attributes": {
 		"minecraft:gameplay/bed_rule": {"can_sleep": "never", "destroy_on_use": true}, "minecraft:gameplay/fast_lava": true,
 		"minecraft:gameplay/respawn_anchor_works": true, "minecraft:gameplay/water_evaporates": {"modifier": "or", "argument": true}}}`,
 }

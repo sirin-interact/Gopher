@@ -2,11 +2,9 @@ package game
 
 import (
 	"context"
-	"errors"
 	"math"
 	"strconv"
 
-	"github.com/sirin-interact/gopher/internal/app/chunks"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
@@ -199,11 +197,8 @@ func (g *Game) home(p *entities.Player) (to entities.Place, ok bool) {
 		if l.dim.Key != home.Dim || l.level == nil {
 			continue
 		}
-		if _, err := g.chunks.Load(context.Background(), l.level, home.Pos.Chunk(), false); errors.Is(err, chunks.ErrAbsent) {
+		if _, err := g.chunks.Load(context.Background(), l.level, home.Pos.Chunk(), false); err != nil {
 			break
-		} else if err != nil { // it may be there again next time
-			g.log.Warnf("%s cannot return home: %v", p.Name, err)
-			return to, false
 		}
 		if bed, found := g.blocks.BedAt(l.level, home.Pos); found {
 			return entities.Place{Level: l.level, Pos: g.entities.BesideBed(l.level.Index, entities.Bed{Head: bed.Head, Foot: bed.Foot, Way: bed.Way}), Rot: home.Rot}, true

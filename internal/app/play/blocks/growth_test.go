@@ -352,3 +352,29 @@ func TestBlocksAtTheEdgeOfTheWorld(t *testing.T) {
 	s.put(p3(edge, 0, 40), "air")
 	s.expect(p3(edge, 1, 40), "air")
 }
+
+// Commands put blocks where they could not stand, and portals into a frame one block after the other.
+func TestCommandsPlaceWhatCannotStand(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(9, 5, 9), "torch")
+	s.expect(p3(9, 5, 9), "torch")
+	for x := int32(0); x < 4; x++ {
+		for y := int32(1); y < 6; y++ {
+			if x == 0 || x == 3 || y == 1 || y == 5 {
+				s.put(p3(x, y, 0), "obsidian")
+			}
+		}
+	}
+	for x := int32(1); x < 3; x++ {
+		for y := int32(2); y < 5; y++ {
+			s.put(p3(x, y, 0), "nether_portal[axis=x]")
+		}
+	}
+	for x := int32(1); x < 3; x++ {
+		for y := int32(2); y < 5; y++ {
+			s.expect(p3(x, y, 0), "nether_portal[axis=x]")
+		}
+	}
+	s.put(p3(1, 5, 0), "air")
+	s.expect(p3(2, 2, 0), "air")
+}

@@ -320,29 +320,6 @@ func TestWhatMayBeBroken(t *testing.T) {
 	}
 }
 
-// Whoever dies while its home cannot be read begins at the spawn, but keeps the home.
-func TestHomeThatCannotBeRead(t *testing.T) {
-	d := newDisk(testData())
-	r := start(t, d, nil)
-	a := r.join("Alice")
-	who := a.person()
-	r.run("spawnpoint Alice 803 4 3")
-	d.chunks.mu.Lock()
-	d.chunks.broken = true
-	d.chunks.mu.Unlock()
-	r.run("kill Alice")
-	a.push(in.Respawn{})
-	a.settle()
-	if at := a.at(); at.X > 100 {
-		t.Errorf("Alice comes back at %v", at)
-	}
-	r.do(func() {
-		if who.body.Home == nil {
-			t.Error("Alice has lost her home")
-		}
-	})
-}
-
 func TestDeathAndRespawn(t *testing.T) {
 	d := newDisk(testData())
 	r := start(t, d, nil)

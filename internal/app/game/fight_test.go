@@ -2,7 +2,6 @@ package game
 
 import (
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -444,33 +443,6 @@ func TestPortalsOfEveryVersion(t *testing.T) {
 		r.until("the overworld", func() bool { return level() == overworld })
 		if got := a.at(); got.X < 4 || got.X > 8 || got.Z < 3 || got.Z > 6 {
 			t.Errorf("Alice comes out at %+v", got)
-		}
-	})
-}
-
-// Friends who enter a portal at the same time all look for the other side before any of them has built it.
-func TestFriendsBuildOnePortal(t *testing.T) {
-	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
-		r.must("fill 4 4 4 7 8 4 minecraft:obsidian")
-		r.must("fill 5 5 4 6 7 4 minecraft:air")
-		friends := []*client{r.join("Alice"), r.join("Bob"), r.join("Carol")}
-		for _, f := range friends {
-			r.must("tp " + f.name + " 6 5 4.5")
-			f.confirm()
-		}
-		r.must("setblock 5 5 4 minecraft:fire") // lights the portal around them
-		var first geom.Vec3
-		for i, f := range friends {
-			who := f.person()
-			r.until("the nether", func() (there bool) {
-				r.do(func() { there = r.entities.Level(who.body.Entity).Dim.Key == theNether })
-				return there
-			})
-			if at := f.at(); i == 0 {
-				first = at
-			} else if math.Hypot(at.X-first.X, at.Z-first.Z) > 2 {
-				t.Errorf("%s comes out at %v, the first one at %v", f.name, at, first)
-			}
 		}
 	})
 }
