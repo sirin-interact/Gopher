@@ -2,6 +2,7 @@ package game
 
 import (
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/chunks"
@@ -324,10 +325,8 @@ func (g *Game) answer(line string) string {
 }
 
 func knows(c *cmds.Commands, who cmds.Sender, label string) bool {
-	for _, name := range c.Names(who) {
-		if name == label {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(c.Names(who), func(name string) bool {
+		_, bare, _ := strings.Cut(name, ":")
+		return name == label || bare == label
+	})
 }

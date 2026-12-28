@@ -68,7 +68,7 @@ func testData() *registry.Data {
 	block("minecraft:stone").Loot = "minecraft:blocks/stone"
 	d.States[0].Flags |= registry.Replaceable
 	for i := range d.States {
-		d.States[i].Hardness = 0.1
+		d.States[i].Hardness, d.States[i].Outline = 0.1, d.States[i].Collision
 	}
 	d.States[block("minecraft:glass").Default].Hardness = -1
 	d.Sounds = []registry.BlockSound{{Volume: 1, Pitch: 1, Break: registry.None, Step: registry.None, Hit: registry.None, Fall: registry.None}}
@@ -91,7 +91,7 @@ func testData() *registry.Data {
 	register(d, "minecraft:world_clock", "overworld", "the_end")
 	register(d, "minecraft:worldgen/biome", "plains")
 	register(d, "minecraft:menu", "generic_9x3")
-	register(d, "minecraft:mob_effect", "speed")
+	register(d, "minecraft:mob_effect", "speed", "invisibility", "poison", "regeneration", "instant_health", "absorption", "fire_resistance", "resistance", "haste")
 	params := func(name string, parts ...any) *nbt.Compound {
 		return nbt.NewCompound().Put("chat", nbt.NewCompound().Put("translation_key", name).Put("parameters", nbt.NewList(nbt.String, parts...)))
 	}

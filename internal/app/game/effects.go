@@ -340,15 +340,19 @@ func (f *effects) save(e *entity.Entity, c *nbt.Compound) {
 	c.Put(savedEffects, list)
 }
 
-// load leaves the absorption as it was saved.
+// load also reads the health again, which effects may have raised above what is usual.
 func (f *effects) load(e *entity.Entity, c *nbt.Compound) {
-	l := entities.LivingOf(e)
-	if l == nil {
+	list, ok := c.List(savedEffects)
+	if !ok || entities.LivingOf(e) == nil {
 		return
 	}
-	absorption := l.Absorption
-	defer func() { f.entities.SetAbsorption(e, absorption) }()
-	list, _ := c.List(savedEffects)
+	defer func() {
+		if health, ok := c.Float64("Health"); ok {
+			f.entities.SetHealth(e, float32(health))
+		}
+		absorption, _ := c.Float64("AbsorptionAmount")
+		f.entities.SetAbsorption(e, float32(absorption))
+	}()
 	for i := range list.Len() {
 		saved, ok := list.Items[i].(*nbt.Compound)
 		if !ok {

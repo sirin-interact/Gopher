@@ -8,6 +8,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 func literal(name string, children ...int32) Node {
@@ -157,4 +159,50 @@ func TestSuggestions(t *testing.T) {
 			t.Errorf("the console ran %q", ran)
 		}
 	})
+}
+
+func TestUnknownCommand(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.host.command = func(_ int32, line string) bool { return line == "known" }
+	said := func(line string) (list []text.Text) {
+		r.do(c.forget)
+		c.push(in.RunCommand{Line: line})
+		r.ticks(2)
+		r.do(func() {
+			for _, m := range c.read() {
+				if m, ok := m.(*out.SystemChat); ok {
+					list = append(list, m.Text)
+				}
+			}
+		})
+		return list
+	}
+	if list := said("known"); len(list) != 0 {
+		t.Errorf("a known command is answered with %v", list)
+	}
+	if list := said("unknown"); len(list) != 1 || !strings.Contains(nbt.Format(list[0].Value), "command.unknown.command") {
+		t.Errorf("an unknown command is answered with %v", list)
+	}
+	r.host.On(event.KindUnknownCommand, func(e event.Event) {
+		x := e.(*event.UnknownCommand)
+		if x.Message = nil; x.Line == "polite" {
+			x.Message = &text.Text{Value: "Pardon?"}
+		}
+	})
+	if list := said("polite"); len(list) != 1 || list[0] != text.Plain("Pardon?") {
+		t.Errorf("the plugins answer with %v", list)
+	}
+	if list := said("silent"); len(list) != 0 {
+		t.Errorf("the plugins say nothing, but the player hears %v", list)
+	}
+	r.do(func() {
+		r.host.On(event.KindUnknownCommand, func(e event.Event) { e.(*event.UnknownCommand).Message = &text.Text{Value: "What?"} })
+		r.api.ConsoleRun("unknown")
+	})
+	r.log.mu.Lock()
+	defer r.log.mu.Unlock()
+	if !slices.Contains(r.log.lines, "What?") {
+		t.Errorf("the console hears %q", r.log.lines)
+	}
 }
