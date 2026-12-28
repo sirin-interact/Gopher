@@ -57,6 +57,7 @@ import org.bukkit.event.entity.EntityTargetEvent;
 import org.bukkit.event.entity.EntityTargetLivingEntityEvent;
 import org.bukkit.event.entity.ExplosionPrimeEvent;
 import org.bukkit.event.entity.ItemSpawnEvent;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.entity.PotionSplashEvent;
 import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.entity.ProjectileLaunchEvent;
@@ -90,7 +91,9 @@ final class EntityEvents {
     private EntityEvents() {}
 
     static void register(EventBridge bridge) {
-        bridge.on(Events.EntityDamage.NUMBER, EntityEvents::damaged, EntityDamageEvent.class);
+        // Whoever hears of a death may ask for the last damage.
+        bridge.on(Events.EntityDamage.NUMBER, EntityEvents::damaged, EntityDamageEvent.class, EntityDeathEvent.class,
+                PlayerDeathEvent.class);
         bridge.on(Events.EntityExplode.NUMBER, EntityEvents::exploded, EntityExplodeEvent.class);
         bridge.on(Events.EntityChangeBlock.NUMBER, EntityEvents::changedBlock, EntityChangeBlockEvent.class);
         bridge.on(Events.EntityPickupItem.NUMBER, EntityEvents::pickedUp, EntityPickupItemEvent.class,

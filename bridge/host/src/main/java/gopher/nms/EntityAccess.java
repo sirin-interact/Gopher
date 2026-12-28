@@ -3,9 +3,12 @@ package gopher.nms;
 import static gopher.nms.Official.call;
 import static gopher.nms.Official.set;
 
+import gopher.gen.EntityInfo;
+import gopher.gen.Flag;
+import gopher.gen.Loc;
+import gopher.live.Live;
 import gopher.live.entity.HostEntity;
-import net.kyori.adventure.text.Component;
-import org.bukkit.Location;
+import gopher.value.text.Texts;
 import org.bukkit.entity.LivingEntity;
 
 /** What plugins read from the official object behind an entity that is no player. */
@@ -14,20 +17,24 @@ final class EntityAccess {
 
     /** The object follows the core once per tick while somebody asks for it. */
     static void refresh(Object official, HostEntity entity) {
-        Location at = entity.getLocation();
-        call(official, "setId", entity.getEntityId());
-        set(official, "level", Internals.hollow().levels().of(entity.getWorld()));
-        call(official, "absSnapTo", at.getX(), at.getY(), at.getZ(), at.getYaw(), at.getPitch());
-        call(official, "setOnGround", entity.isOnGround());
-        Component name = entity.customName();
-        call(official, "setCustomName", name == null ? null : Bridges.toOfficial(name));
-        call(official, "setCustomNameVisible", entity.isCustomNameVisible());
-        call(official, "setGlowingTag", entity.isGlowing());
-        call(official, "setSilent", entity.isSilent());
-        call(official, "setNoGravity", !entity.hasGravity());
-        call(official, "setInvisible", entity.isInvisible());
+        EntityInfo now = entity.info();
+        Loc at = now.at();
+        call(official, "setId", now.id());
+        set(official, "level", Internals.hollow().levels().of(Live.worlds().byId(at.w())));
+        call(official, "absSnapTo", at.x(), at.y(), at.z(), at.yaw(), at.pitch());
+        call(official, "setCustomName", now.name() == null ? null : Bridges.toOfficial(Texts.fromBytes(now.name())));
+        call(official, "setCustomNameVisible", has(now, Flag.NAMESHOWN));
+        call(official, "setOnGround", has(now, Flag.ONGROUND));
+        call(official, "setGlowingTag", has(now, Flag.GLOWING));
+        call(official, "setSilent", has(now, Flag.SILENT));
+        call(official, "setNoGravity", has(now, Flag.NOGRAVITY));
+        call(official, "setInvisible", has(now, Flag.INVISIBLE));
         if (entity instanceof LivingEntity living) {
             call(official, "setHealth", (float) living.getHealth());
         }
+    }
+
+    private static boolean has(EntityInfo info, Flag flag) {
+        return (info.flags() & 1 << flag.ordinal()) != 0;
     }
 }

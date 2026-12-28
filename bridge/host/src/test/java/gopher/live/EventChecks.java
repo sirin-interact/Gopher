@@ -2,6 +2,7 @@ package gopher.live;
 
 import static gopher.live.LiveChecks.core;
 import static gopher.live.LiveChecks.elsewhere;
+import static gopher.live.LiveChecks.ticks;
 import static gopher.live.LiveChecks.world;
 import static gopher.value.Check.holds;
 import static gopher.value.Check.same;
@@ -27,10 +28,12 @@ import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
+import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.plugin.RegisteredListener;
 
@@ -159,6 +162,20 @@ final class EventChecks {
             }
         }, () -> holds(!core.move(alice, 1, 64, 1), "refused"));
         same(aside, LiveChecks.player("Alice").getLocation());
+    }
+
+    public static void whoeverHearsOfADeathKnowsItsCause() {
+        Listener listener = new Listener() {
+            @EventHandler
+            void on(EntityDeathEvent event) {}
+        };
+        ticks(1);
+        same(false, core.wants(Events.EntityDamage.NUMBER));
+        Bukkit.getPluginManager().registerEvents(listener, Anybody.PLUGIN);
+        ticks(1);
+        same(true, core.wants(Events.EntityDamage.NUMBER));
+        HandlerList.unregisterAll(listener);
+        ticks(1);
     }
 
     /** During the event the new block seems to be there already. The core places it afterwards, or not at all. */
