@@ -62,6 +62,7 @@ type Options struct {
 	Heap         int64  // of the JVM in bytes, default 768 MiB, which is enough for eight threads
 	Output       io.Writer
 	Log          *slog.Logger
+	Running      func(bool) // is told when a JVM starts and when it has ended, may be nil
 
 	Idle    time.Duration // after which the JVM is stopped, default five minutes
 	Silence time.Duration // without any answer, after which it is given up, default ten minutes
@@ -87,6 +88,7 @@ type Helper struct {
 	session *session
 	leaving *session // the last one that was stopped, which may still write
 	useless int      // runs in a row
+	warned  bool     // that a run ended, since the last useful one
 	calls   int
 	idle    *time.Timer
 	closed  bool
@@ -106,6 +108,9 @@ func New(o Options) *Helper {
 	o.Silence = cmp.Or(o.Silence, defaultSilence)
 	if o.Log == nil {
 		o.Log = slog.New(slog.DiscardHandler)
+	}
+	if o.Running == nil {
+		o.Running = func(bool) {}
 	}
 	return &Helper{
 		o: o, farewell: farewell, room: make(chan struct{}, mostCalls), filling: make(chan struct{}, 1), refused: map[[sha256.Size]byte]error{},
@@ -234,7 +239,6 @@ func (h *Helper) ask(ctx context.Context, kind byte, request []byte, use func(co
 	if !errors.Is(err, errLost) || ctx.Err() != nil {
 		return err
 	}
-	h.o.Log.Warn("Minecraft's code ended unexpectedly, trying again", "error", err)
 	if err = h.try(ctx, mostCalls, kind, request, use); errors.Is(err, errLost) && ctx.Err() == nil {
 		h.mu.Lock()
 		defer h.mu.Unlock()
@@ -316,7 +320,7 @@ func (h *Helper) isClosed() bool {
 // enter returns a running JVM and keeps it from being stopped until leave.
 func (h *Helper) enter() (*session, error) {
 	if !h.o.EULAAccepted {
-		return nil, ErrEULA
+		return nil, port.Unavailable{Reason: ErrEULA}
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -349,10 +353,26 @@ func (h *Helper) bury(s *session) error {
 	case h.useless+1 < uselessRuns:
 		h.useless++
 	case time.Since(s.end) < pause:
-		return fmt.Errorf("it does not start: %v", s.err)
+		return port.Unavailable{Reason: fmt.Errorf("%v", s.err)} // which nobody takes for the end of his own run
 	}
 	h.session = nil
 	return nil
+}
+
+// report says once that runs end by themselves, until one of them has been useful again.
+func (h *Helper) report(s *session) {
+	<-s.ended
+	h.o.Running(false)
+	s.mu.Lock()
+	useful, dismissed, err := s.useful, s.dismissed, s.err
+	s.mu.Unlock()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if dismissed || h.closed || h.warned && !useful {
+		return
+	}
+	h.warned = true
+	h.o.Log.Warn("Minecraft's code ended unexpectedly. It is started again when it is needed", "error", err)
 }
 
 func (h *Helper) leave() {
