@@ -233,6 +233,7 @@ type client struct {
 
 	center   *geom.ChunkPos
 	chunks   map[geom.ChunkPos]map[geom.BlockPos]registry.State
+	fresh    map[geom.ChunkPos]uint64 // the tick a chunk came in
 	entities map[int32]*shown
 	own      []out.Message // about its own entity
 	other    []out.Message
@@ -246,6 +247,7 @@ func (c *client) reset() {
 	c.center, c.batch = nil, -1
 	c.chunks = map[geom.ChunkPos]map[geom.BlockPos]registry.State{}
 	c.entities = map[int32]*shown{}
+	c.fresh = map[geom.ChunkPos]uint64{}
 }
 
 func (c *client) read() {
@@ -294,6 +296,7 @@ func (c *client) take(m out.Message) {
 		}
 		c.batch++
 		c.chunks[m.Pos] = map[geom.BlockPos]registry.State{}
+		c.fresh[m.Pos] = c.tick.Number
 		for p, s := range m.Blocks {
 			c.chunks[m.Pos][p] = s
 		}

@@ -1,6 +1,7 @@
 package publish
 
 import (
+	"math"
 	"math/bits"
 	"sort"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/platform/buf"
 )
 
 const (
@@ -40,6 +42,7 @@ type Viewer struct {
 
 	hidden    map[entity.UUID]struct{}
 	spectator bool
+	trusted   bool // gets chunks with everything in them
 
 	rate, quota     float32
 	open, openLimit int // batches
@@ -243,7 +246,7 @@ func (w *worker) serve(v *Viewer) {
 			break
 		}
 		if v.Has(c.pos) {
-			w.cell(v, c)
+			w.cell(v, c, 0)
 		}
 	}
 	for i := range l.nearby {
@@ -264,7 +267,7 @@ func (w *worker) serve(v *Viewer) {
 		for _, t := range c.list {
 			w.show(v, t)
 		}
-		w.cell(v, c)
+		w.cell(v, c, c.upTo(math.MaxInt32)) // the chunk has the changed blocks already, in disguise
 	}
 	clear(w.fresh)
 	if v.acknowledge != noAck {
@@ -315,17 +318,17 @@ func (w *worker) hide(v *Viewer, t *tracked) {
 	w.removed = append(w.removed, int32(t.id))
 }
 
-// cell appends the news of a chunk the client has.
-func (w *worker) cell(v *Viewer, c *cell) {
+// cell appends the news of a chunk the client has, without the first bytes of the frame.
+func (w *worker) cell(v *Viewer, c *cell, from int) {
 	for _, t := range c.arrived {
 		w.show(v, t)
 	}
 	d := distance(v.area.center, c.pos)
 	end := c.upTo(d)
 	if len(v.hidden) == 0 && (c.holes == 0 || v.spectator) && (v.own == nil || v.own.cell != c) {
-		w.out = append(w.out, c.frame[:end]...)
+		w.out = append(w.out, c.frame[from:end]...)
 	} else {
-		w.part(v, c, d, end)
+		w.part(v, c, d, from, end)
 	}
 	for _, t := range c.left {
 		if v.seen.has(t.slot) && !v.wants(t) {
@@ -341,8 +344,7 @@ func (w *worker) cell(v *Viewer, c *cell) {
 }
 
 // part copies the frame of a cell around the entities that are none of the viewer's business.
-func (w *worker) part(v *Viewer, c *cell, d int32, end int) {
-	from := 0
+func (w *worker) part(v *Viewer, c *cell, d int32, from, end int) {
 	for _, t := range c.list {
 		if t.reach < d {
 			break
@@ -374,7 +376,12 @@ func (w *worker) send(v *Viewer) {
 			continue
 		}
 		c := v.level.cells[p]
-		f := w.chunk(v.level, c)
+		var f *buf.Frame
+		if v.trusted {
+			f = w.real(v.level, c)
+		} else {
+			f = w.chunk(v.level, c)
+		}
 		if f == nil {
 			first = false
 			continue
@@ -384,6 +391,9 @@ func (w *worker) send(v *Viewer) {
 			w.flush(v)
 		}
 		v.link.Queue(f)
+		if v.trusted {
+			f.Release()
+		}
 		v.sent.add(p)
 		w.fresh = append(w.fresh, c)
 	}
