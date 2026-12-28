@@ -502,6 +502,10 @@ public final class PluginHost implements DependencyContext {
         } catch (IOException | InvalidDescriptionException e) {
             throw new InvalidPluginException(e);
         }
+        String reason = new InternalsList().lateRefusal(entry.name());
+        if (reason != null) {
+            throw new InvalidPluginException(entry.name() + ' ' + entry.meta.getVersion() + " is not loaded: it " + reason);
+        }
         PluginEntry earlier = find(entry.name());
         if (earlier != null && earlier.state == PluginEntry.State.ENABLED) {
             throw new InvalidPluginException(entry.name() + " is enabled already");

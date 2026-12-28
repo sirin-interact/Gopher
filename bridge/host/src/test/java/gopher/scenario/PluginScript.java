@@ -62,7 +62,7 @@ final class PluginScript {
      * "measure events", "core NAME" to add a command of the core, "dispatch NAME LINE" to run a command the way a
      * plugin does, "disable PLUGIN", "sees PLUGIN CLASS", "click NAME" to click on a callback, "say NAME TEXT",
      * "dig NAME X Y Z", "place NAME X Y Z MATERIAL", "move NAME X Y Z", "slot NAME NUMBER" to click into a window,
-     * "close NAME", "reload TYPE" to unload and load all entities of a type, or a console command.
+     * "close NAME", "load FILE" to add a plugin like plugin managers do, "reload TYPE" to unload and load all entities of a type, or a console command.
      */
     private void step(String line) throws InterruptedException {
         String[] words = line.split(" ", 3);
@@ -109,6 +109,7 @@ final class PluginScript {
             case "slot" -> Scenario.result("clicked slot",
                     core.click(core.players(words[1]), Integer.parseInt(words[2])));
             case "reload" -> core.reload(words[1]);
+            case "load" -> Scenario.result("load", load(Path.of(words[1])));
             case "close" -> core.closeWindow(core.players(words[1]), "PLAYER");
             default -> Scenario.result("command", runtime.commands().execute(Bukkit.getConsoleSender(), line));
         }
@@ -119,6 +120,14 @@ final class PluginScript {
         String entered = core.command(core.players(name), line.startsWith("/") ? line.substring(1) : line);
         if (entered != null) {
             Scenario.result("as", runtime.commands().execute(player(name), entered));
+        }
+    }
+
+    private static String load(Path jar) {
+        try {
+            return Bukkit.getPluginManager().loadPlugin(jar.toFile()).getName();
+        } catch (Exception e) {
+            return e.getMessage();
         }
     }
 
