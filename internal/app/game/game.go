@@ -61,10 +61,12 @@ type Options struct {
 	Framer  port.Framer
 	Network port.Network
 	Encode  func(out.Message) ([]byte, error) // makes a frame, on any goroutine
-	Levels  port.LevelStore
-	Chunks  port.ChunkStore
-	Players port.PlayerStore
-	Lists   session.Access
+	// Component turns an item component from its network form into the saved one.
+	Component func(t registry.ID, wire []byte) (any, error)
+	Levels    port.LevelStore
+	Chunks    port.ChunkStore
+	Players   port.PlayerStore
+	Lists     session.Access
 
 	Sessions   session.Settings
 	World      func(key.Key) World // settings of a dimension
@@ -146,10 +148,7 @@ func New(o Options) (*Game, error) {
 	}); err != nil {
 		return nil, err
 	}
-	if g.entities, err = entities.New(entities.Env{
-		Data: o.Data, Items: g.items, Rules: rules{g}, Audience: audience{g}, Listener: mourning{listeners.entities, g}, Active: g.chunks.Active, Merge: o.ItemMerge,
-		Seed: g.rand.Uint64(),
-	}); err != nil {
+	if err = g.addEntities(listeners.entities); err != nil {
 		return nil, err
 	}
 	g.publisher = publish.New(publish.Options{

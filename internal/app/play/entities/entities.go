@@ -38,6 +38,8 @@ type Env struct {
 	Component func(t registry.ID, wire []byte) (any, error)
 	// Active tells in which loaded chunks entities move. Nil stands for all of them.
 	Active func(*tick.Level, geom.ChunkPos) bool
+	// Travel takes a player to another place together with its client. Nil lets the entities move it alone.
+	Travel func(p *Player, to Place, cause string) bool
 	// Merge is how far apart equal items flow together, sideways between their boxes.
 	Merge float64
 	Seed  uint64
@@ -182,6 +184,9 @@ func New(env Env) (*Entities, error) {
 	}
 	return s, nil
 }
+
+// SetWorldSeed names the seed of the terrain, before anything moves.
+func (s *Entities) SetWorldSeed(seed int64) { s.env.World = seed }
 
 // NewID returns the next network id.
 func (s *Entities) NewID() entity.ID {

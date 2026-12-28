@@ -224,13 +224,6 @@ func (g bodies) Configure(e *entity.Entity, s in.Settings) {
 	g.entities.SetLook(g.personOf(e).body, s.SkinParts, s.LeftHanded)
 }
 
-// turnPeople runs at the end of the simulation, so that clients hear of everything that changed in this tick.
-func (g *Game) turnPeople(*tick.Tick) {
-	for _, p := range g.people {
-		p.screen.Sync()
-	}
-}
-
 // handle registers who carries out what clients ask for.
 func (g *Game) handle() {
 	g.toldSwings = slices.Contains(g.data.Packets["play.serverbound"], "swing")
@@ -243,7 +236,10 @@ func (g *Game) handle() {
 	on(g, func(p *person, m in.Trade) { p.screen.ChooseOffer(m) })
 	on(g, func(p *person, m in.Beacon) { p.screen.ChooseEffects(m) })
 	on(g, func(p *person, m in.Abilities) { g.entities.SetFlying(p.body, m.Flying) })
-	on(g, func(p *person, m in.Input) { g.entities.SetSneaking(p.body, m.Flags&keyboardDown != 0) })
+	on(g, g.steer)
+	on(g, g.drive)
+	on(g, g.attack)
+	on(g, g.meet)
 	on(g, func(p *person, m in.Command) {
 		switch m.Action {
 		case in.StartSprint, in.StopSprint:
@@ -262,7 +258,6 @@ func (g *Game) handle() {
 	on(g, g.use)
 	on(g, func(p *person, m in.SignText) { g.blocks.Write(p.hand, &m) })
 	if g.api != nil {
-		on(g, g.meet)
 		session.Handle(g.sessions, func(s *session.Player, m in.Payload) { g.api.Received(g.personOf(s.Body()).body, m) })
 	}
 	session.Handle(g.sessions, func(s *session.Player, _ in.Respawn) { g.respawn(g.personOf(s.Body())) })

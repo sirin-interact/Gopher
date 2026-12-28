@@ -130,6 +130,10 @@ func (g *Game) dig(p *person, m in.Dig) {
 		p.screen.DropHeld(m.Action == in.DropStack)
 	case in.SwapHands:
 		g.swapHands(p)
+	case in.ReleaseUse:
+		g.entities.Release(p.body)
+	case in.CancelUse:
+		g.entities.StopUsing(p.body)
 	case in.StartDig:
 		if p.busy = g.thisTick(); g.api != nil && !g.api.Striking(p.body, m.Pos, m.Face) {
 			g.blocks.StopDigging(p.hand)
@@ -167,7 +171,7 @@ func (g *Game) useOn(p *person, m in.UseOn) {
 	p.click = click{tick: g.thisTick(), off: m.Off, item: true}
 	p.busy = g.thisTick()
 	held := p.hand.Held(m.Off)
-	if g.blocks.UseOn(p.hand, &m) {
+	if g.blocks.UseOn(p.hand, &m) || p.click.item && p.alive() && m.Face <= geom.East && g.blocks.Reaches(p.hand, m.Pos) && g.entities.UseOn(p.body, m.Off, m.Pos, m.Face) {
 		g.used(p, m.Off)
 	}
 	if !held.Empty() && g.data.Items[held.Item].Block > 0 && item.Equal(held, p.hand.Held(m.Off)) {
@@ -183,7 +187,7 @@ func (g *Game) use(p *person, m in.Use) {
 		p.screen.Resend()
 		return
 	}
-	if g.blocks.Use(p.hand, m.Off) {
+	if g.blocks.Use(p.hand, m.Off) || p.alive() && g.entities.UseItem(p.body, m.Off) {
 		g.used(p, m.Off)
 	}
 }

@@ -8,7 +8,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/chunks"
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/event"
-	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks/bind"
@@ -237,22 +236,6 @@ func (g *Game) drawCurtains(draw func(*person)) {
 	}
 	for _, p := range g.people {
 		draw(p)
-	}
-}
-
-const meetingReach = 6 // blocks between the eyes of a player and the box of what it uses
-
-// meet asks the plugins about a click on an entity.
-func (g *Game) meet(p *person, m in.Interact) {
-	e := p.session.Level().Ents.ByID(entity.ID(m.Entity))
-	if p.busy = g.thisTick(); e == nil || e == p.body.Entity || p.Spectator() {
-		return
-	}
-	eyes, box := p.hand.Eyes(), e.Body.Box()
-	gap := func(v, low, high float64) float64 { return max(low-v, v-high, 0) }
-	x, y, z := gap(eyes.X, box.Min.X, box.Max.X), gap(eyes.Y, box.Min.Y, box.Max.Y), gap(eyes.Z, box.Min.Z, box.Max.Z)
-	if x*x+y*y+z*z <= meetingReach*meetingReach {
-		g.api.Meeting(p.body, e, m)
 	}
 }
 

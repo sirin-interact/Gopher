@@ -61,7 +61,7 @@ func (s *site) assemble(context.Context, *server.Server) (*server.Game, error) {
 	if err != nil {
 		return nil, err
 	}
-	o.Codec, o.Framer, o.Encode, o.Network = links.codec, links.framer, links.encode, links.network
+	o.Codec, o.Framer, o.Encode, o.Network, o.Component = links.codec, links.framer, links.encode, links.network, links.codec.Component
 	g, err := game.New(o)
 	if err != nil {
 		return nil, err

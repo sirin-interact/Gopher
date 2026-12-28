@@ -111,6 +111,12 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 
 // Teleport is Move after asking plugins. It returns nil when they refuse or e is gone.
 func (s *Entities) Teleport(e *entity.Entity, to Place, cause string) *entity.Entity {
+	if p, ok := e.Logic.(*Player); ok && alive(e) && s.env.Travel != nil && s.byBody[e.ID] == p {
+		if !s.env.Travel(p, to, cause) || !alive(e) {
+			return nil
+		}
+		return e
+	}
 	if !alive(e) || !s.env.Listener.Teleporting(e, &to, cause) || !alive(e) || to.Level == nil {
 		return nil
 	}

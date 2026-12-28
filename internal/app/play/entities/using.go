@@ -89,7 +89,7 @@ func (s *Entities) UseItem(p *Player, off bool) bool {
 		s.coolDown(p, st)
 		return true
 	}
-	return s.putOn(p, slot, st)
+	return s.putOn(p, slot, st) || s.launchBoat(p, slot, st)
 }
 
 func (s *Entities) begin(p *Player, u using) bool {
@@ -602,4 +602,87 @@ func shrunk(st item.Stack) item.Stack {
 		return item.Stack{}
 	}
 	return st
+}
+
+// --- entities out of items ----------------------------------------------------------------------------------------------
+
+// UseOn lets a player use what it holds on the side of a block: eggs hatch there, and minecarts stand on rails.
+func (s *Entities) UseOn(p *Player, off bool, at geom.BlockPos, side geom.Face) bool {
+	slot := p.slot(off)
+	st := p.Inventory.Get(slot)
+	if !alive(p.Entity) || p.Dead() || p.Mode == Spectator || st.Count <= 0 {
+		return false
+	}
+	r := s.roomOf(p.Entity)
+	state, ok := r.Blocks.Get(at)
+	if !ok {
+		return false
+	}
+	if kind := s.data.Items[st.Item].Entity; kind != registry.None {
+		if s.data.States[state].Collision != 0 {
+			at = beside(at, side)
+		}
+		if s.Spawn(r.Level, kind, middle(at), Hatched) == nil {
+			return false
+		}
+		p.use(slot, st)
+		return true
+	}
+	kind := s.Types.ID(s.data.Items[st.Item].Key)
+	if kind == registry.None || !s.Types.Info(kind).Is("AbstractMinecart") || s.tracks[state] == nil {
+		return false
+	}
+	spot := middle(at)
+	spot.Y += railHeight
+	if s.tracks[state].rise != 0 {
+		spot.Y += 0.5
+	}
+	if s.Launch(r.Level, kind, spot, 0) == nil {
+		return false
+	}
+	p.use(slot, st)
+	return true
+}
+
+func beside(p geom.BlockPos, side geom.Face) geom.BlockPos {
+	d := [...]geom.BlockPos{geom.Down: {Y: -1}, geom.Up: {Y: 1}, geom.North: {Z: -1}, geom.South: {Z: 1}, geom.West: {X: -1}, geom.East: {X: 1}}[side]
+	return geom.BlockPos{X: p.X + d.X, Y: p.Y + d.Y, Z: p.Z + d.Z}
+}
+
+const (
+	boatReach = 5.0
+	boatStep  = 0.1 // blocks between two looks for water
+)
+
+// launchBoat puts the boat in a hand where its player looks, on the ground or on water.
+func (s *Entities) launchBoat(p *Player, slot int, st item.Stack) bool {
+	kind := s.Types.ID(s.data.Items[st.Item].Key)
+	if kind == registry.None || !s.Types.Info(kind).Is("AbstractBoat") {
+		return false
+	}
+	r, from, way := s.roomOf(p.Entity), p.Body.Pos, direction(p.Body.Rot)
+	from.Y += float64(s.eye(p.Entity))
+	along := func(far float64) geom.Vec3 {
+		return plus(from, geom.Vec3{X: way.X * far, Y: way.Y * far, Z: way.Z * far})
+	}
+	hit, found := r.space.Trace(from, along(boatReach))
+	far := boatReach
+	if found {
+		far = math.Sqrt(between(from, hit.At))
+	}
+	at := hit.At
+	for d := 0.0; d < far; d += boatStep {
+		point := along(d)
+		b := blockAt(point)
+		state, _ := r.Blocks.Get(b)
+		if water, _ := r.space.Fluids(state, b); water > 0 && point.Y <= float64(b.Y)+float64(water) {
+			at, found = point, true
+			break
+		}
+	}
+	if !found || s.Launch(r.Level, kind, at, p.Body.Rot.Yaw) == nil {
+		return false
+	}
+	p.use(slot, st)
+	return true
 }

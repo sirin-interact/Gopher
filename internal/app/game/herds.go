@@ -27,6 +27,7 @@ func (h *herds) AddLevel(l *tick.Level) {
 	h.game.entities.AddLevel(l)
 	place := h.game.landOf(l.Dim)
 	place.level, place.space = l, h.game.shapes.Space(l.Blocks)
+	h.game.entities.SetWorldSeed(h.game.levels.info.Seed)
 	place.clock, place.timed = h.game.defaultClock(l.Dim)
 	h.game.blocks.AddLevel(l, l.Blocks.(*world.World))
 }

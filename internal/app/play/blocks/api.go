@@ -103,6 +103,9 @@ func (b *Blocks) Notify(l *tick.Level, at geom.BlockPos, old registry.State) {
 // Saved returns the data of the block entity at a place, or nil.
 func (b *Blocks) Saved(l *tick.Level, at geom.BlockPos) *nbt.Compound { return b.EntityData(l, at) }
 
+// Reaches reports whether a player is close enough to a block to click it.
+func (b *Blocks) Reaches(p Player, at geom.BlockPos) bool { return b.inReach(p, at) }
+
 // Table answers questions about states.
 func (b *Blocks) Table() *block.Table { return b.table }
 
