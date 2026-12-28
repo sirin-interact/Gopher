@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -246,6 +248,78 @@ func TestLostInsiders(t *testing.T) {
 	e.bob, e.toBob = e.enter("Bob")
 	e.command("stop")
 	e.wantEnd(exitOK)
+}
+
+// snooping is a server with a plugin of this repository that reaches around the API.
+func snooping(t *testing.T, global string) *insider {
+	if hostProgram() == "" {
+		t.Skip("the plugin host is not built")
+	}
+	snoop := filepath.Join(filepath.Dir(hostProgram()), "..", "testPlugins", "snoop.jar")
+	if _, err := os.Stat(snoop); err != nil {
+		t.Skip("the test plugins are not built")
+	}
+	k := *endToEnd(t, insiderVersion)
+	k.args = hostOptions
+	dir := k.pluginFolder(t, "", snoop)
+	if err := os.MkdirAll(filepath.Join(dir, "config"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config", "paper-global.yml"), []byte("_version: 32\n"+global), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return &insider{running: k.start(t, dir)}
+}
+
+// TestSnooping: what plugins do with server internals must not disturb anybody else.
+func TestSnooping(t *testing.T) {
+	e := snooping(t, "")
+	e.begin()
+	e.alice.must("register", e.alice.Message("minecraft:register", []byte("snoop:data")))
+	e.alice.must("send a message", e.alice.Message("snoop:data", []byte("a secret")))
+	e.says("Heard a secret from Alice")
+	e.gets(e.toAlice, "custom_payload", "snoop:data", "a secret")
+	e.command("snoop later Alice")
+	e.says("Others did not wait")
+	e.says("The later task ran after 3")
+	e.command("snoop fail")
+	e.says("The next task runs")
+	e.bob.Close()
+	e.says("Remembers")
+	e.command("snoop crowd 6000")
+	for range 8 {
+		b, _ := e.enter("Bob")
+		b.Close()
+	}
+	e.says("Nobody is stuck")
+	e.command("stop")
+	e.wantEnd(exitOK)
+}
+
+// TestSnoopingBehindProxies: what proxies tell the server about a player passes the plugins unharmed.
+func TestSnoopingBehindProxies(t *testing.T) {
+	t.Run("Velocity", func(t *testing.T) {
+		e := snooping(t, "proxies:\n  velocity:\n    enabled: true\n    online-mode: false\n    secret: hunter2\n")
+		b := e.join(client.Options{Name: "Alice", Answer: func(channel string, question []byte) []byte {
+			if channel != "velocity:player_info" || len(question) != 1 {
+				t.Errorf("the server asks %s %x", channel, question)
+			}
+			body := slices.Concat([]byte{1, 12}, []byte("198.51.100.4"), bytes.Repeat([]byte{0xAB}, 16), []byte("\x05Alice\x00"))
+			mac := hmac.New(sha256.New, []byte("hunter2"))
+			mac.Write(body)
+			return append(mac.Sum(nil), body...)
+		}})
+		b.must("chat", b.Chat("Hello"))
+		b.hears("Hello")
+	})
+	t.Run("BungeeCord", func(t *testing.T) {
+		e := snooping(t, "proxies:\n  bungee-cord:\n    enabled: true\n    online-mode: false\n")
+		skin, signature := strings.Repeat("dGV4", 400), strings.Repeat("c2ln", 170)
+		b := e.join(client.Options{Name: "Alice", Forwarded: "play.example.com\x00198.51.100.4\x0000112233445566778899aabbccddeeff\x00" +
+			`[{"name":"textures","value":"` + skin + `","signature":"` + signature + `"}]`})
+		b.must("chat", b.Chat("Hello"))
+		b.hears("Hello")
+	})
 }
 
 func tryHolograms(e *insider) {

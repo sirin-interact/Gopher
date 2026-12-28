@@ -1,0 +1,197 @@
+package snoop;
+
+import com.destroystokyo.paper.event.player.PlayerUseUnknownEntityEvent;
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelDuplexHandler;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelPromise;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import org.bukkit.Bukkit;
+import org.bukkit.World;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerLoginEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.plugin.java.JavaPlugin;
+
+/** Looks at packets and calls the official server like plugins that reach around the API. */
+public final class SnoopPlugin extends JavaPlugin implements Listener {
+    /** The start of these names is how the server finds out what a plugin needs. */
+    private static final String INTERNALS = "net/minecraft/";
+    private static final String CHANNEL = "snoop:data";
+
+    @Override
+    public void onEnable() {
+        getServer().getPluginManager().registerEvents(this, this);
+        getServer().getMessenger().registerOutgoingPluginChannel(this, CHANNEL);
+        getServer().getMessenger().registerIncomingPluginChannel(this, CHANNEL, (channel, player, message) -> {
+            getLogger().info("Heard " + new String(message, StandardCharsets.UTF_8) + " from " + player.getName());
+            player.sendPluginMessage(this, CHANNEL, message);
+        });
+    }
+
+    /** At this time there is no connection yet that plugins could use. */
+    @EventHandler
+    void loggedIn(PlayerLoginEvent event) throws ReflectiveOperationException {
+        handle(event.getPlayer());
+    }
+
+    @EventHandler
+    void joined(PlayerJoinEvent event) throws ReflectiveOperationException {
+        Object id = field(handle(event.getPlayer()), "id");
+        if (!id.equals(event.getPlayer().getEntityId())) {
+            getLogger().warning("The official player has the number " + id);
+        }
+        channel(event.getPlayer()).pipeline().addBefore("packet_handler", "snoop", new Snoop());
+    }
+
+    /** As long as somebody wants this, the server shows plugins the packets of everybody from the first one on. */
+    @EventHandler
+    void clicked(PlayerUseUnknownEntityEvent event) {
+        getLogger().info(event.getPlayer().getName() + " clicked " + event.getEntityId() + " with " + event.getHand()
+                + (event.isAttack() ? " to attack" : ""));
+    }
+
+    @EventHandler
+    void left(PlayerQuitEvent event) {
+        Player player = event.getPlayer();
+        Bukkit.getScheduler().runTaskLaterAsynchronously(this, () -> {
+            try {
+                getLogger().info("Remembers " + field(handle(player), "gameProfile"));
+            } catch (Throwable e) {
+                getLogger().warning("Forgot " + player.getName() + ": " + e);
+            }
+        }, 5);
+    }
+
+    private static final class Snoop extends ChannelDuplexHandler {
+        @Override
+        public void write(ChannelHandlerContext context, Object packet, ChannelPromise promise) throws Exception {
+            super.write(context, packet, promise);
+        }
+    }
+
+    static Object call(Object target, String name) throws ReflectiveOperationException {
+        Method method = target.getClass().getMethod(name);
+        return method.invoke(target);
+    }
+
+    static Object field(Object target, String name) throws ReflectiveOperationException {
+        for (Class<?> type = target.getClass(); type != null; type = type.getSuperclass()) {
+            for (Field field : type.getDeclaredFields()) {
+                if (field.getName().equals(name)) {
+                    field.setAccessible(true);
+                    return field.get(target);
+                }
+            }
+        }
+        throw new NoSuchFieldException(name);
+    }
+
+    static Object handle(Player player) throws ReflectiveOperationException {
+        return call(player, "getHandle");
+    }
+
+    static Channel channel(Player player) throws ReflectiveOperationException {
+        return (Channel) field(field(field(handle(player), "connection"), "connection"), "channel");
+    }
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] arguments) {
+        try {
+            switch (arguments[0]) {
+                case "later" -> later(channel(Bukkit.getPlayerExact(arguments[1])));
+                case "fail" -> fail();
+                case "flicker" -> flicker(channel(Bukkit.getPlayerExact(arguments[1])), Integer.parseInt(arguments[2]));
+                case "crowd" -> crowd(Integer.parseInt(arguments[1]));
+                default -> getLogger().warning("Knows no " + arguments[0]);
+            }
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+        return true;
+    }
+
+    /** A task for later must not keep the others waiting. */
+    private void later(Channel channel) throws Exception {
+        CountDownLatch over = new CountDownLatch(1);
+        long begin = System.nanoTime();
+        channel.eventLoop().schedule(() -> {
+            getLogger().info("The later task ran after " + (System.nanoTime() - begin) / 1_000_000 + " ms");
+            over.countDown();
+        }, 3, TimeUnit.SECONDS);
+        channel.eventLoop().submit(() -> { }).get(20, TimeUnit.SECONDS);
+        getLogger().info(over.getCount() == 1 ? "Others did not wait" : "Others had to wait");
+    }
+
+    /** Handlers may come and go at any time. */
+    private void flicker(Channel channel, int millis) {
+        long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(millis);
+        new Thread(() -> {
+            channel.pipeline().remove("snoop");
+            while (System.nanoTime() < end) {
+                channel.eventLoop().submit(() -> channel.pipeline().addBefore("packet_handler", "snoop", new Snoop()))
+                        .syncUninterruptibly();
+                channel.eventLoop().submit(() -> channel.pipeline().remove("snoop")).syncUninterruptibly();
+            }
+            getLogger().info("The flicker is over");
+        }).start();
+    }
+
+    private void fail() throws ReflectiveOperationException {
+        Object server = call(Bukkit.getServer(), "getServer");
+        Method execute = server.getClass().getMethod("execute", Runnable.class);
+        Thread thread = new Thread(() -> {
+            try {
+                execute.invoke(server, (Runnable) () -> {
+                    throw new IllegalStateException("on purpose");
+                });
+                execute.invoke(server, (Runnable) () -> getLogger().info("The next task runs"));
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        thread.start();
+    }
+
+    /** Asks for everybody from several threads while the server does the same. */
+    private void crowd(int millis) throws Exception {
+        World world = Bukkit.getWorlds().getFirst();
+        Object level = call(world, "getHandle");
+        long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(millis);
+        List<Thread> threads = List.of(new Thread(() -> ask(level, end)), new Thread(() -> ask(level, end)));
+        threads.forEach(Thread::start);
+        Bukkit.getScheduler().runTaskTimer(this, task -> {
+            for (Player player : Bukkit.getOnlinePlayers()) {
+                try {
+                    handle(player);
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+            if (System.nanoTime() > end) {
+                task.cancel();
+                getLogger().info("Nobody is stuck");
+            }
+        }, 1, 1);
+    }
+
+    private static void ask(Object level, long end) {
+        while (System.nanoTime() < end) {
+            try {
+                call(level, "players");
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+    }
+}

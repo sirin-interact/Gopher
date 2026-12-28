@@ -75,6 +75,7 @@ val testPlugins = mapOf(
     "rules" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "rude" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "witness" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
+    "snoop" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "old" to "com.destroystokyo.paper:paper-api:1.12.2-R0.1-20190714.184133-413",
 )
 
@@ -97,6 +98,7 @@ val testPluginJars = testPlugins.map { (name, api) ->
 
 dependencies {
     "paperPluginCompileOnly"(sourceSets["plainPlugin"].output)
+    "snoopPluginCompileOnly"("io.netty:netty-transport:4.2.19.Final")
 }
 
 /** Lists the class path of one server version, which is too long for a command line. */
