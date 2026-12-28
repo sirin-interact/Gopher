@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
-	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -92,6 +91,13 @@ func (w *worldIDs) dimension(id [16]byte) (key.Key, bool) {
 	defer w.mu.RUnlock()
 	dim, ok := w.byID[id]
 	return dim, ok
+}
+
+func (w *worldIDs) remove(dim key.Key) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.byID, w.ids[dim])
+	delete(w.ids, dim)
 }
 
 func (w *worldIDs) clear() {
@@ -327,24 +333,8 @@ func (l *Level) info(main *nbt.Compound, dims []*world.Dimension, seed int64) (*
 			i.GameTime, _ = own.Int64("game_time")
 		}
 	}
-	if spawn, ok := source.Compound("spawn"); ok {
-		pos, _ := spawn.Get("pos")
-		if p, _ := pos.([]int32); len(p) == 3 {
-			i.Spawn = geom.BlockPos{X: p[0], Y: p[1], Z: p[2]}
-		}
-		yaw, _ := spawn.Float64("yaw")
-		pitch, _ := spawn.Float64("pitch")
-		i.SpawnRot = geom.Rot{Yaw: float32(yaw), Pitch: float32(pitch)}
-	}
-	if l.layout.old {
-		difficulty, _ := main.Int32("Difficulty")
-		i.Difficulty = uint8(difficulty)
-		i.Hardcore, _ = main.Bool("hardcore")
-	} else if settings, ok := source.Compound("difficulty_settings"); ok {
-		name, _ := settings.String("difficulty")
-		i.Difficulty = uint8(max(slices.Index(difficulties, name), 0))
-		i.Hardcore, _ = settings.Bool("hardcore")
-	}
+	i.Spawn, i.SpawnRot = spawnIn(source)
+	i.Difficulty, i.Hardcore = l.difficultyIn(source)
 	return i, nil
 }
 
