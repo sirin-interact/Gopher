@@ -59,6 +59,9 @@ func checkDefaults(t *testing.T, c *Codec) {
 				continue
 			}
 			seen[name] = true
+			if _, err := c.Component(v.Type, v.Wire); err != nil {
+				t.Error(err)
+			}
 			s, d := c.components[v.Type], decoder(c, v.Wire)
 			value := s.Read(d)
 			if err := d.Close(); err != nil {

@@ -44,6 +44,15 @@ func addPlayer(t *Table) {
 		e.VarInt(m.Total)
 	}, "set_experience")
 	Out(t, 774, func(e *Encoder, m *out.HeldSlot) { e.VarInt(m.Slot) }, "set_held_slot")
+	Out(t, 774, func(e *Encoder, m *out.Cooldown) {
+		e.Key(m.Group)
+		e.VarInt(m.Ticks)
+	}, "cooldown")
+	Out(t, 774, func(e *Encoder, m *out.VehicleMove) {
+		e.Vec(m.Pos)
+		e.F32(m.Rot.Yaw)
+		e.F32(m.Rot.Pitch)
+	}, "move_vehicle")
 	Out(t, 774, func(e *Encoder, m *out.KeepAlive) { e.I64(m.ID) }, "keep_alive")
 	Out(t, 774, func(e *Encoder, m *out.Pong) { e.I64(m.Time) }, "pong_response")
 	Out(t, 774, payload, "custom_payload")

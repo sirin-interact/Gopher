@@ -214,6 +214,18 @@ type (
 		ID     int32
 		Effect registry.ID
 	}
+	// Cooldown keeps the items of a group from being used for some ticks, 0 ends that.
+	Cooldown struct {
+		base
+		Group key.Key
+		Ticks int32
+	}
+	// VehicleMove corrects a client that moves the vehicle of its player.
+	VehicleMove struct {
+		base
+		Pos geom.Vec3
+		Rot geom.Rot
+	}
 	Pickup struct {
 		base
 		Item, By, Count int32
