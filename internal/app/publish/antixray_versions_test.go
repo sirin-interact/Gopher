@@ -26,7 +26,7 @@ func TestVersions(t *testing.T) {
 	if dir == "" {
 		t.Skip("GOPHER_PACK_DIR is not set")
 	}
-	for _, v := range []string{"1.21.11", "26.1.2", "26.2", "26.3", "26.4.1"} {
+	for _, v := range versions {
 		d := readPack(t, filepath.Join(dir, v))
 		state := func(name string) registry.State {
 			s, err := d.ParseState(name)

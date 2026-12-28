@@ -111,7 +111,7 @@ func landscape(b testing.TB, d *registry.Data, col *world.Column) {
 }
 
 // hiddenCrowd is a crowd above ground in which every 31st block is an ore.
-func hiddenCrowd(tb testing.TB, mode int) (*quarry, *tick.Level) {
+func hiddenCrowd(tb testing.TB, mode int) *quarry {
 	q := newQuarry(tb, simple(), 4, AntiXray{Enabled: mode > 0, Mode: mode, Hidden: []string{"gold_ore", "obsidian"}, Replacements: []string{"stone", "oak_planks"}, MaxHeight: 32, UpdateRadius: 2}, func(o *Options) {
 		o.Codec, o.Network = &thin{}, wires{}
 	})
@@ -141,13 +141,13 @@ func hiddenCrowd(tb testing.TB, mode int) (*quarry, *tick.Level) {
 			v.Answered(64)
 		}
 	}
-	return q, q.level
+	return q
 }
 
-func edit(q *quarry, l *tick.Level, n int) {
+func edit(q *quarry, n int) {
 	a, _ := q.data.ParseState("redstone_wire")
 	for i := range int32(1000) {
-		l.Blocks.Set(geom.BlockPos{X: i % 90, Y: 5 + i/90%8, Z: i * 7 % 90}, a+registry.State(n%2))
+		q.level.Blocks.Set(geom.BlockPos{X: i % 90, Y: 5 + i/90%8, Z: i * 7 % 90}, a+registry.State(n%2))
 	}
 }
 
@@ -156,9 +156,9 @@ func TestHidingDoesNotAllocate(t *testing.T) {
 		t.Skip("the race detector allocates")
 	}
 	for mode := 1; mode <= 3; mode++ {
-		q, l := hiddenCrowd(t, mode)
+		q := hiddenCrowd(t, mode)
 		n := 0
-		turn := func() { n++; edit(q, l, n); q.publish() }
+		turn := func() { n++; edit(q, n); q.publish() }
 		for range 200 {
 			turn()
 		}
@@ -171,12 +171,12 @@ func TestHidingDoesNotAllocate(t *testing.T) {
 func BenchmarkHidingChanges(b *testing.B) {
 	for mode := range 4 {
 		b.Run(fmt.Sprint("mode ", mode), func(b *testing.B) {
-			q, l := hiddenCrowd(b, mode)
+			q := hiddenCrowd(b, mode)
 			n := 0
 			b.ReportAllocs()
 			for b.Loop() {
 				n++
-				edit(q, l, n)
+				edit(q, n)
 				q.publish()
 			}
 		})

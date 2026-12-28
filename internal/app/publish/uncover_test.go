@@ -28,11 +28,6 @@ func TestOpenings(t *testing.T) {
 	q := solidQuarry(t, oresOnly, ores, nil)
 	c := q.join(q.level, 0, 0, 2)
 	q.settled()
-	for p := range ores {
-		if p.Y < 16 {
-			q.mark(p)
-		}
-	}
 	for _, p := range holes {
 		q.level.Blocks.Set(p, 0)
 		q.step()
@@ -99,7 +94,6 @@ func TestLateChunk(t *testing.T) {
 		t.Fatal("a chunk that is not ready uncovers blocks")
 	}
 	q.level.Blocks.(*world.World).Remove(three)
-	q.mark(at(47, 5, 5), at(47, 9, 5))
 	q.put(three)
 	q.step()
 	if c.chunks[two][at(47, 5, 5)] != q.ore || c.chunks[two][at(47, 9, 5)] != q.stone {
@@ -130,7 +124,6 @@ func TestStartOfDigging(t *testing.T) {
 	q := solidQuarry(t, oresOnly, map[geom.BlockPos]string{at(5, 5, 5): "air", at(7, 5, 5): "gold_ore", at(9, 5, 5): "gold_ore", at(63, 5, 5): "air"}, nil)
 	c := q.join(q.level, 0, 0, 2)
 	q.settled()
-	q.mark(at(7, 5, 5), at(9, 5, 5))
 	home := geom.ChunkPos{}
 	q.Uncover(q.level, at(8, 5, 5))  // buried, nobody can dig there
 	q.Uncover(q.level, at(64, 5, 5)) // not loaded
@@ -250,7 +243,6 @@ func TestDataOfAHiddenBlock(t *testing.T) {
 	q.level.Blocks.Column(home).PutEntity(&world.BlockEntity{Pos: at(5, 5, 5), Type: 1, Data: sign{"loot"}})
 	c := q.join(q.level, 0, 0, 2)
 	q.settled()
-	q.mark(at(5, 5, 5))
 	news := func(want int, why string) {
 		t.Helper()
 		if n := count[*out.BlockEntityData](c.other); n != want {
@@ -280,7 +272,6 @@ func TestChangedBlockIsKnown(t *testing.T) {
 	c := q.join(q.level, 0, 0, 2)
 	q.settled()
 	p, home := at(5, 5, 5), geom.ChunkPos{}
-	q.mark(p)
 	q.level.Blocks.Set(p, q.chest) // still covered on all sides
 	q.level.Blocks.Column(home).PutEntity(&world.BlockEntity{Pos: p, Type: 1, Data: sign{"loot"}})
 	q.step()

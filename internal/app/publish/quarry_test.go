@@ -17,13 +17,15 @@ import (
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
 )
 
+var versions = []string{"1.21.11", "26.1.2", "26.2", "26.3", "26.4.1"}
+
 func eachVersion(t *testing.T, f func(t *testing.T, d *registry.Data)) {
-	t.Run("test", func(t *testing.T) { d := blocktest.New(); d.Entities = testData().Entities; f(t, d) })
+	t.Run("test", func(t *testing.T) { f(t, simple()) })
 	dir := os.Getenv("GOPHER_PACK_DIR")
 	if dir == "" {
 		return
 	}
-	for _, v := range []string{"1.21.11", "26.1.2", "26.2", "26.3", "26.4.1"} {
+	for _, v := range versions {
 		t.Run(v, func(t *testing.T) {
 			d := readPack(t, filepath.Join(dir, v))
 			d.Entities = testData().Entities
@@ -37,7 +39,7 @@ type quarry struct {
 	data                                      *registry.Data
 	level                                     *tick.Level
 	rules                                     AntiXray
-	saved                                     map[geom.ChunkPos]*[2 + 1][world.Volume]uint16
+	saved                                     map[geom.ChunkPos]*[3][world.Volume]uint16
 	told                                      map[geom.BlockPos]bool // what clients may know although it is covered
 	stone, ore, chest, slab, planks, obsidian registry.State
 }
@@ -49,8 +51,6 @@ func (q *quarry) state(name string) registry.State {
 	}
 	return s
 }
-
-const quarrySections = 3
 
 func newQuarry(t testing.TB, d *registry.Data, workers int, rules AntiXray, change func(*Options)) *quarry {
 	q := &quarry{data: d, rules: rules, saved: map[geom.ChunkPos]*[3][world.Volume]uint16{}, told: map[geom.BlockPos]bool{}}
@@ -65,7 +65,7 @@ func newQuarry(t testing.TB, d *registry.Data, workers int, rules AntiXray, chan
 	if err != nil {
 		t.Fatal(err)
 	}
-	dim := &world.Dimension{Key: key.MC("overworld"), Sections: quarrySections, MinY: -16, SkyLight: true}
+	dim := &world.Dimension{Key: key.MC("overworld"), Sections: 3, MinY: -16, SkyLight: true}
 	if r := d.Reg["minecraft:dimension_type"]; r != nil {
 		dim.Type = r.ID("minecraft:overworld")
 	}
@@ -271,32 +271,6 @@ func (q *quarry) used() int64 {
 }
 
 func at(x, y, z int32) geom.BlockPos { return geom.BlockPos{X: x, Y: y, Z: z} }
-
-// mark makes all clients wrong about places, as if they had got their chunks in disguise.
-func (q *quarry) mark(places ...geom.BlockPos) {
-	q.Helper()
-	l := q.levels[0]
-	for _, p := range places {
-		c := l.cells[p.Chunk()]
-		if c.mask == nil {
-			c.mask = &mask{veil: l.veil, wrong: make([]*world.Cells, l.veil.top+1)}
-			for i, d := range sides {
-				c.mask.beside[i] = l.veil.full(geom.ChunkPos{X: c.pos.X + d.X, Z: c.pos.Z + d.Z})
-			}
-		}
-		up := p.Y - l.veil.lowest
-		i := int(up>>4) + 1
-		if c.mask.wrong[i] == nil {
-			c.mask.wrong[i] = new(world.Cells)
-		}
-		setBit(c.mask.wrong[i], int(up&15)<<8|int(p.Z&15)<<4|int(p.X&15))
-		for _, who := range q.clients {
-			if who.chunks[p.Chunk()] != nil {
-				who.chunks[p.Chunk()][p] = q.stone
-			}
-		}
-	}
-}
 
 // usual are the settings that a server has from the start, but switched on.
 var usual = AntiXray{Enabled: true, Mode: 1, MaxHeight: 64, UpdateRadius: 2,
