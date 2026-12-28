@@ -5,7 +5,6 @@ import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.value.Values;
 import gopher.value.block.BlockForms;
-import gopher.value.block.BlockNumbers;
 import net.kyori.adventure.key.Key;
 import org.bukkit.ChunkSnapshot;
 import org.bukkit.Material;
@@ -107,7 +106,7 @@ public abstract class HostChunkSnapshot implements ChunkSnapshot {
 
     @Override
     public int getData(int blockX, int y, int blockZ) {
-        return BlockNumbers.of(getBlockData(blockX, y, blockZ));
+        return OldData.of(getBlockData(blockX, y, blockZ));
     }
 
     private int light(int blockX, int y, int blockZ) {

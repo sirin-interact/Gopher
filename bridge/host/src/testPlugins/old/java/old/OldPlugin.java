@@ -26,6 +26,7 @@ import org.bukkit.block.banner.PatternType;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.FallingBlock;
+import org.bukkit.entity.Player;
 import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.ShapedRecipe;
@@ -190,6 +191,15 @@ public final class OldPlugin extends JavaPlugin {
         check("json-simple", "{\"a\":1}", () -> new JSONParser().parse("{\"a\":1}"));
         getLogger().info("CHECK old=" + passed + "/" + (passed + failed));
         getCommand("old").setExecutor((sender, command, label, arguments) -> {
+            if (arguments.length == 2) {
+                Block above = ((Player) sender).getLocation().getBlock().getRelative(0, 3, 0);
+                above.setTypeIdAndData(Integer.parseInt(arguments[0]), Byte.parseByte(arguments[1]), true);
+                return true;
+            }
+            if (arguments.length == 1) {
+                ((Player) sender).setItemInHand(new ItemStack(Material.INK_SACK, 3, (short) 4));
+                return true;
+            }
             passed = 0;
             failed = 0;
             useBlocks(Bukkit.getWorlds().get(0).getBlockAt(8, 100, 8));

@@ -3,8 +3,8 @@ package gopher.live.world.state;
 import gopher.live.Fields;
 import gopher.live.Live;
 import gopher.live.world.HostWorld;
+import gopher.live.world.OldData;
 import gopher.live.world.PlannedBlock;
-import gopher.relink.LegacyMaterials;
 import gopher.value.block.BlockNumbers;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtWriter;
@@ -182,7 +182,7 @@ public abstract class HostBlockState implements BlockState, Fields {
     @Override
     @SuppressWarnings("deprecation")
     public MaterialData getData() {
-        return LegacyMaterials.legacy(getType()).getNewData(getRawData());
+        return OldData.dataOf(data);
     }
 
     @Override
@@ -194,7 +194,7 @@ public abstract class HostBlockState implements BlockState, Fields {
     @Override
     @SuppressWarnings("deprecation")
     public byte getRawData() {
-        return BlockNumbers.of(data);
+        return OldData.of(data);
     }
 
     @Override
