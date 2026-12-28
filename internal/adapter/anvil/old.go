@@ -70,6 +70,7 @@ func (o *oldChunk) build() (*world.Column, []*nbt.Compound, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	c.BuildHeights() // tools that edit worlds spoil them, and older versions counted other blocks
 	c.Dirty = true
 	if o.entities == nil {
 		return c, entities, nil
