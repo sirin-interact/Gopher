@@ -126,15 +126,67 @@ func TestLargeTicksAreNotHidden(t *testing.T) {
 
 func TestEmptyFramesAreNotSent(t *testing.T) {
 	n := newNetwork(t, options(t, false))
-	l, _ := linked(t, n, false)
+	l, c := linked(t, n, false)
 	var sends atomic.Int64
 	l.raw = countedSends{l.raw, &sends}
 	l.QueueOwn(nil)
 	l.Inject(nil)
 	n.Flush(0, []port.Link{l})
-	if sends.Load() != 0 {
+	l.QueueOwn(payload(n, 1, 10))
+	n.Flush(0, []port.Link{l})
+	c.wantPayload(t, 1, 10)
+	if sends.Load() != 1 {
 		t.Error("the system was called for nothing")
 	}
+}
+
+// halted holds every send up until the gate opens.
+type halted struct {
+	syscall.RawConn
+	gate chan struct{}
+}
+
+func (h halted) Write(f func(uintptr) bool) error {
+	<-h.gate
+	return h.RawConn.Write(f)
+}
+
+func TestFlushDoesNotWaitForTheSystem(t *testing.T) {
+	const ticks, size = 50, 1000
+	n := newNetwork(t, options(t, false))
+	gate := make(chan struct{})
+	var links []port.Link
+	var clients []*client
+	for i := range 40 {
+		l, c := linked(t, n, i%2 == 0)
+		l.raw = halted{l.raw, gate}
+		links, clients = append(links, l), append(clients, c)
+	}
+	for tick := range uint32(ticks) {
+		for _, l := range links {
+			l.QueueOwn(payload(n, tick, size))
+		}
+		n.Flush(0, links)
+	}
+	for _, l := range links {
+		if l.Pending() < ticks*size {
+			t.Fatalf("only %d bytes are waiting", l.Pending())
+		}
+	}
+	if n.mail.writers > n.Writers {
+		t.Errorf("%d writers", n.mail.writers)
+	}
+	close(gate)
+	for _, c := range clients {
+		for tick := range uint32(ticks) {
+			c.wantPayload(t, tick, size)
+		}
+	}
+	eventually(t, "end of the writers", func() bool {
+		n.mail.mu.Lock()
+		defer n.mail.mu.Unlock()
+		return n.mail.writers == 0 && n.mail.first == nil && n.mail.last == nil
+	})
 }
 
 func TestStallEndsConnection(t *testing.T) {
@@ -354,8 +406,13 @@ func TestFlushDoesNotAllocate(t *testing.T) {
 	if raceEnabled {
 		t.Skip("the race detector empties pools at random")
 	}
-	for name, encrypted := range map[string]bool{"plain": false, "encrypted": true} {
-		n := newNetwork(t, options(t, false))
+	for name, how := range map[string]struct {
+		encrypted bool
+		writers   int
+	}{"plain": {false, 2}, "encrypted": {true, 2}, "plain at once": {false, 0}, "encrypted at once": {true, 0}} {
+		encrypted, o := how.encrypted, options(t, false)
+		o.Writers = how.writers
+		n := newNetwork(t, o)
 		var links []port.Link
 		var sends, arrived atomic.Int64
 		for range 20 {
@@ -386,11 +443,9 @@ func TestFlushDoesNotAllocate(t *testing.T) {
 				l.Queue(large)
 				l.QueueOwn(own)
 				l.QueueChat(chat)
+				sent += int64(len(l.(*link).tick.B))
 			}
 			n.Flush(0, links)
-			for _, l := range links {
-				sent += int64(l.(*link).sent)
-			}
 			for arrived.Load() < sent {
 				runtime.Gosched()
 			}

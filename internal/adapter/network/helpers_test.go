@@ -136,7 +136,7 @@ func options(t testing.TB, online bool) Options {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Options{Login: server, Codec: testCodec{version}, Workers: 1}
+	return Options{Login: server, Codec: testCodec{version}, Workers: 1, Writers: 2}
 }
 
 func newNetwork(t testing.TB, o Options) *Network {

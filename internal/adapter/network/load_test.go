@@ -278,6 +278,7 @@ func testCrowd(t *testing.T, c crowd) {
 			time.Sleep(time.Until(next))
 		}
 	}
+	eventually(t, "end of the last tick", func() bool { return behind() == 0 })
 	cpu = cpuTime() - cpu
 	if sent, want := sends.Load(), int64(c.Clients*c.Ticks); sent > want || late == 0 && sent != want {
 		t.Errorf("%d sends for %d ticks of %d players", sent, c.Ticks, c.Clients)
