@@ -96,17 +96,17 @@ func (s *Entities) mixed(list []Effect) int32 {
 }
 
 // drink gives a being the effects of a potion.
-func (s *Entities) drink(e *entity.Entity, list []Effect) {
+func (s *Entities) drink(e *entity.Entity, list []Effect, why Dose) {
 	for _, x := range list {
 		if !alive(e) || LivingOf(e).Dead() {
 			return
 		}
-		s.dose(e, x, 1, Source{Type: registry.None})
+		s.dose(e, x, 1, Source{Type: registry.None}, why)
 	}
 }
 
 // dose gives somebody a share of an effect.
-func (s *Entities) dose(e *entity.Entity, x Effect, share float64, by Source) {
+func (s *Entities) dose(e *entity.Entity, x Effect, share float64, by Source, why Dose) {
 	if !s.isEffect(x.ID) || s.immune(e, x.ID) {
 		return
 	}
@@ -121,7 +121,7 @@ func (s *Entities) dose(e *entity.Entity, x Effect, share float64, by Source) {
 			return
 		}
 	}
-	s.AddEffect(e, x)
+	s.AddEffect(e, x, why, by.By)
 }
 
 // Splash is how much of a potion reaches a being, from 0 to 1.
@@ -163,7 +163,7 @@ func splashes(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entit
 		for _, w := range wet {
 			for _, x := range list {
 				if s.in(r, w.Entity) && w.Share > 0 {
-					s.dose(w.Entity, x, w.Share, src)
+					s.dose(w.Entity, x, w.Share, src, BySplash)
 				}
 			}
 		}
@@ -197,15 +197,15 @@ func (s *Entities) douse(r *room, wet []Splash, src Source) {
 }
 
 // poisons is what a dipped arrow does.
-func poisons(s *Entities, x *Projectile, victim *entity.Entity) {
+func poisons(s *Entities, x *Projectile, victim, by *entity.Entity) {
 	list, _ := s.potionIn(x.Item, dippedShare)
 	for _, e := range list {
-		s.AddEffect(victim, e)
+		s.AddEffect(victim, e, ByArrow, by)
 	}
 }
 
-func marks(s *Entities, _ *Projectile, victim *entity.Entity) {
-	s.AddEffect(victim, Effect{ID: s.data.ID(effectTypes, "minecraft:glowing"), Ticks: markedFor, Flags: Visible | Icon})
+func marks(s *Entities, _ *Projectile, victim, by *entity.Entity) {
+	s.AddEffect(victim, Effect{ID: s.data.ID(effectTypes, "minecraft:glowing"), Ticks: markedFor, Flags: Visible | Icon}, ByArrow, by)
 }
 
 // --- clouds -------------------------------------------------------------------------------------------------------------
@@ -247,7 +247,10 @@ func lingers(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity
 	}
 	cloud.Logic = c
 	c.show(s, cloud)
-	s.enter(cloud, r.Level)
+	cloud.Dim = r.Level.Dim.Key
+	if s.env.Listener.Lingering(e, cloud, victim) && alive(cloud) {
+		s.enter(cloud, r.Level)
+	}
 }
 
 func (c *Cloud) fill(s *Entities, contents any, scale float64) {
@@ -319,15 +322,18 @@ func (s *Entities) haunt(l *tick.Level, id entity.ID) {
 		}
 		return true
 	})
+	if len(near) == 0 {
+		return
+	}
 	by := r.owner(&c.shooter, c.Owner)
-	for _, o := range near {
+	for _, o := range s.env.Listener.Clouding(e, near) {
 		if !s.in(r, o) || !s.in(r, e) || c.Radius < cloudLeast {
 			return
 		}
 		c.touched[o.ID] = e.Age + c.Pauses
 		for _, x := range c.list {
 			if s.in(r, o) {
-				s.dose(o, x, instantShare(s, x), Source{Type: s.Damage(indirectMagic).Type, By: by, Direct: e})
+				s.dose(o, x, instantShare(s, x), Source{Type: s.Damage(indirectMagic).Type, By: by, Direct: e}, ByCloud)
 			}
 		}
 		c.Radius = min(c.Radius+c.OnUse, cloudWidest)

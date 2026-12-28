@@ -281,7 +281,7 @@ func (d *dispensing) ignite() bool {
 		ok = false
 	}
 	if ok {
-		d.stack = l.b.env.Items.Wear(d.stack, 1)
+		d.stack = l.b.env.Items.Worn(d.stack, l.b.env.Items.Wear(d.stack, 1))
 	}
 	d.sound(ok)
 	return true
@@ -362,7 +362,7 @@ func (d *dispensing) transform() bool {
 			l.showEvent(at, t.LevelEvent, 0, 0)
 		}
 		if l.b.env.Items.StackSize(d.stack) == 1 {
-			d.stack = l.b.env.Items.Wear(d.stack, t.Damage)
+			d.stack = l.b.env.Items.Worn(d.stack, l.b.env.Items.Wear(d.stack, t.Damage))
 		} else if t.ConsumesItem {
 			d.spend(item.Stack{})
 		}

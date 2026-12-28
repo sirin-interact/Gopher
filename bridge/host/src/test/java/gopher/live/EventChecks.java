@@ -11,16 +11,33 @@ import gopher.gen.Events;
 import gopher.gen.Out;
 import gopher.live.core.EventSamples;
 import gopher.live.core.MemoryCore;
+import gopher.live.event.EventBridge;
+import gopher.plugin.Silence;
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.MethodModel;
+import java.lang.classfile.instruction.ConstantInstruction;
+import java.lang.classfile.instruction.NewObjectInstruction;
+import java.lang.constant.ClassDesc;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Consumer;
+import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -35,12 +52,17 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.event.server.ServiceRegisterEvent;
+import org.bukkit.event.server.ServiceUnregisterEvent;
 import org.bukkit.plugin.RegisteredListener;
 
 /** The way of events from the core to plugins and back. */
 final class EventChecks {
     /** The host deals with these itself. */
     private static final Set<Integer> NOT_FOR_LISTENERS = Set.of(Events.PluginMessage.NUMBER);
+
+    /** Only for servers that tick each region on a thread of its own. */
+    private static final Set<String> ELSEWHERE = Set.of("io.papermc.paper.threadedregions.RegionizedServerInitEvent");
 
     private EventChecks() {}
 
@@ -81,6 +103,9 @@ final class EventChecks {
         Set<String> failed = new TreeSet<>();
         for (EventSamples.Kind kind : new EventSamples(LiveChecks.schema, core).kinds()) {
             if (kind.number() == Events.ChunkGenerate.NUMBER) { // needs a world with a generator, see TerrainChecks
+                continue;
+            }
+            if (kind.number() == Events.PlayerOpenSign.NUMBER) { // needs the signs of a real pack
                 continue;
             }
             Set<String> seen = new HashSet<>();
@@ -132,7 +157,7 @@ final class EventChecks {
         core.sendEverything(true);
         Set<String> ignored = new TreeSet<>();
         for (EventSamples.Kind kind : new EventSamples(LiveChecks.schema, core).kinds()) {
-            if (!kind.cancellable()) {
+            if (!kind.cancellable() || kind.number() == Events.PlayerOpenSign.NUMBER) {
                 continue;
             }
             List<MemoryCore.Answer> answers = new ArrayList<>();
@@ -164,6 +189,88 @@ final class EventChecks {
             }
         }, () -> holds(!core.move(alice, 1, 64, 1), "refused"));
         same(aside, LiveChecks.player("Alice").getLocation());
+    }
+
+    /** The list has every event of the API that no class of the host makes, and those that the core never sends. */
+    public static void eventsThatNeverComeAreKnown() throws IOException, ReflectiveOperationException {
+        Set<String> made = new HashSet<>(Set.of(ServiceRegisterEvent.class.getName(), ServiceUnregisterEvent.class.getName()));
+        for (Path file : classFiles(EventBridge.class)) {
+            for (MethodModel method : ClassFile.of().parse(Files.readAllBytes(file)).methods()) {
+                boolean constants = method.methodName().equalsString("<clinit>"); // where constructors are looked up
+                method.code().ifPresent(code -> code.forEach(element -> {
+                    if (element instanceof NewObjectInstruction creation) {
+                        made.add(creation.className().asInternalName().replace('/', '.'));
+                    } else if (constants && element instanceof ConstantInstruction constant
+                            && constant.constantValue() instanceof ClassDesc type && type.isClassOrInterface()) {
+                        made.add(type.packageName() + '.' + type.displayName());
+                    }
+                }));
+            }
+        }
+        made.removeAll(fromCore());
+        List<Class<?>> events = eventsOfTheApi();
+        Set<String> wrong = new TreeSet<>();
+        for (Class<?> event : events) {
+            boolean heard = ELSEWHERE.contains(event.getName());
+            for (Class<?> other : events) { // listeners hear of all events in the same list that are of their type
+                heard |= made.contains(other.getName()) && event.isAssignableFrom(other) && list(event) == list(other);
+            }
+            if (heard == Silence.events().contains(event.getName())) {
+                wrong.add(event.getName());
+            }
+        }
+        same(Set.of(), wrong);
+    }
+
+    /** The class that has the handler list of an event. */
+    private static Class<?> list(Class<?> event) {
+        for (Class<?> type = event; type != null; type = type.getSuperclass()) {
+            try {
+                return type.getDeclaredMethod("getHandlerList").getDeclaringClass();
+            } catch (NoSuchMethodException e) {
+                continue;
+            }
+        }
+        return event;
+    }
+
+    private static Set<String> fromCore() throws IOException {
+        try (BufferedReader lines = new BufferedReader(new InputStreamReader(
+                Silence.class.getResourceAsStream("/gopher/plugin/silent-events.txt"), StandardCharsets.UTF_8))) {
+            return lines.lines().filter(line -> line.contains(" ")).map(line -> line.split(" ")[0]).collect(Collectors.toSet());
+        }
+    }
+
+    private static List<Path> classFiles(Class<?> neighbour) throws IOException {
+        Path root;
+        try {
+            root = Path.of(neighbour.getProtectionDomain().getCodeSource().getLocation().toURI());
+        } catch (URISyntaxException e) {
+            throw new IOException(e);
+        }
+        try (Stream<Path> files = Files.walk(root)) {
+            return files.filter(file -> file.toString().endsWith(".class")).toList();
+        }
+    }
+
+    private static List<Class<?>> eventsOfTheApi() throws IOException, ReflectiveOperationException {
+        List<Class<?>> names = new ArrayList<>();
+        try (JarFile jar = new JarFile(Path.of(Event.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toFile())) {
+            for (JarEntry entry : (Iterable<JarEntry>) jar.stream()::iterator) {
+                String name = entry.getName();
+                if (!name.endsWith(".class") || !name.contains("/event/") && !name.contains("threadedregions/")) {
+                    continue;
+                }
+                Class<?> type = Class.forName(name.substring(0, name.length() - ".class".length()).replace('/', '.'),
+                        false, Event.class.getClassLoader());
+                if (Event.class.isAssignableFrom(type) && !Modifier.isAbstract(type.getModifiers())) {
+                    names.add(type);
+                }
+            }
+        } catch (URISyntaxException e) {
+            throw new IOException(e);
+        }
+        return names;
     }
 
     public static void whoeverHearsOfADeathKnowsItsCause() {

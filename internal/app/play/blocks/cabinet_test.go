@@ -1,0 +1,203 @@
+package blocks
+
+import (
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+)
+
+func TestChiseledBookshelf(t *testing.T) {
+	whereKnown(t, "minecraft:chiseled_bookshelf", func(t *testing.T, s *scene) {
+		at := p3(0, 1, 0)
+		s.put(at, "chiseled_bookshelf[facing=north]")
+		p := s.player()
+		p.stand(0.5, 1, -1.5, 0, 0)
+		p.hold("apple", 1)
+		p.clickAt(at, geom.North, 0.9, 0.9, 0)
+		s.expect(at, "chiseled_bookshelf[slot_0_occupied=false]")
+		p.hold("book", 5)
+		p.clickAt(at, geom.North, 0.9, 0.9, 0) // left for somebody who looks to the south
+		p.clickAt(at, geom.North, 0.1, 0.1, 0)
+		p.clickAt(at, geom.East, 0, 0.5, 0.5)
+		s.expect(at, "chiseled_bookshelf[slot_0_occupied=true,slot_1_occupied=false,slot_5_occupied=true]")
+		if p.holds() != "3 book" || s.l.kind(s.l.get(at)).measure(s.l, at, s.l.get(at)) != 6 {
+			t.Errorf("%s in the hand, last slot %d", p.holds(), booksMeasure(s.l, at, 0))
+		}
+		// Hoppers fill the free slots one by one and take no apples.
+		s.put(p3(0, 2, 0), "hopper[facing=down]")
+		from := s.l.storageAt(p3(0, 2, 0)).Inventory
+		from.Set(0, one(s.data.ID("minecraft:item", "minecraft:apple")))
+		from.Set(1, one(s.data.ID("minecraft:item", "minecraft:book")).WithCount(9))
+		s.run(80)
+		s.expect(at, "chiseled_bookshelf[slot_1_occupied=true,slot_2_occupied=true,slot_3_occupied=true,slot_4_occupied=true]")
+		if n := from.Get(1).Count; n != 5 {
+			t.Errorf("%d books are left in the hopper", n)
+		}
+		s.put(p3(0, 2, 0), "air")
+		s.b.SetEntityData(s.l.Level, at, s.b.EntityData(s.l.Level, at))
+		p.hands[0].Count = 0
+		p.clickAt(at, geom.North, 0.9, 0.9, 0)
+		s.expect(at, "chiseled_bookshelf[slot_0_occupied=false,slot_5_occupied=true]")
+		if p.holds() != "1 book" {
+			t.Errorf("%s in the hand", p.holds())
+		}
+		s.crowd.dropped = nil
+		s.b.Break(s.l.Level, at)
+		if s.crowd.dropped["book"] != 5 {
+			t.Errorf("dropped %v", s.crowd.dropped)
+		}
+	})
+}
+
+func TestDecoratedPot(t *testing.T) {
+	whereKnown(t, "minecraft:decorated_pot", func(t *testing.T, s *scene) {
+		at := p3(0, 1, 0)
+		s.put(at, "decorated_pot[facing=north]")
+		p := s.player()
+		p.stand(0.5, 1, -1.5, 0, 0)
+		p.hold("apple", 3)
+		p.click(at, geom.North)
+		p.click(at, geom.North)
+		other := one(s.data.ID("minecraft:item", "minecraft:book"))
+		p.hands[0] = other
+		p.click(at, geom.North)
+		if d := s.l.storageAt(at); d.Inventory.Get(0).Count != 2 || p.holds() != "1 book" {
+			t.Errorf("%d in the pot, %s in the hand", d.Inventory.Get(0).Count, p.holds())
+		}
+		saved := s.b.EntityData(s.l.Level, at)
+		if _, ok := saved.Compound("item"); !ok {
+			t.Error("the content is not saved")
+		}
+		s.b.SetEntityData(s.l.Level, at, saved)
+		if n := s.l.storageAt(at).Inventory.Get(0).Count; n != 2 {
+			t.Errorf("%d in the pot after loading", n)
+		}
+		s.crowd.dropped = nil
+		s.b.Strike(s.l.Level, at, geom.North, geom.Vec3{}, s.crowd.add("arrow", geom.Vec3{}))
+		if s.expect(at, "air"); s.crowd.dropped["apple"] != 2 {
+			t.Errorf("dropped %v", s.crowd.dropped)
+		}
+	})
+}
+
+func TestShelves(t *testing.T) {
+	whereKnown(t, "minecraft:oak_shelf", func(t *testing.T, s *scene) {
+		p := s.player()
+		p.stand(0.5, 1, -1.5, 0, 0)
+		at := p3(0, 1, 0)
+		s.put(at, "oak_shelf[facing=north]")
+		p.hold("apple", 7)
+		p.clickAt(at, geom.North, 0.5, 0.5, 0.7)
+		if p.holds() != "" || shelfMeasure(s.l, at, 0) != 2 {
+			t.Errorf("%q in the hand, %b on the shelf", p.holds(), shelfMeasure(s.l, at, 0))
+		}
+		p.hold("book", 1)
+		p.clickAt(at, geom.North, 0.5, 0.5, 0.7)
+		if p.holds() != "7 apple" {
+			t.Errorf("%q in the hand", p.holds())
+		}
+		// Four powered shelves are a group of three and a single one. The first is on the left of whoever looks at them.
+		for x := int32(-1); x <= 2; x++ {
+			s.put(p3(x, 1, 0), "oak_shelf[facing=north]")
+			s.put(p3(x, 1, 1), "redstone_block")
+		}
+		s.expect(p3(2, 1, 0), "oak_shelf[powered=true,side_chain=left]")
+		s.expect(p3(1, 1, 0), "oak_shelf[powered=true,side_chain=center]")
+		s.expect(p3(0, 1, 0), "oak_shelf[powered=true,side_chain=right]")
+		s.expect(p3(-1, 1, 0), "oak_shelf[powered=true,side_chain=unconnected]")
+		apple := one(s.data.ID("minecraft:item", "minecraft:apple"))
+		p.bar[8], p.hands[0].Count = apple, 0
+		p.click(p3(1, 1, 0), geom.North)
+		if s.l.storageAt(p3(0, 1, 0)).Inventory.Get(2).Item != apple.Item || p.bar[8].Count != 0 || p.bar[7].Count != 1 {
+			t.Errorf("the hotbar holds %v", p.bar)
+		}
+		s.put(p3(1, 1, 1), "air")
+		s.expect(p3(1, 1, 0), "oak_shelf[powered=false,side_chain=unconnected]")
+		s.expect(p3(2, 1, 0), "oak_shelf[side_chain=unconnected]")
+		s.expect(p3(0, 1, 0), "oak_shelf[side_chain=left]")
+		s.expect(p3(-1, 1, 0), "oak_shelf[side_chain=right]")
+	})
+}
+
+func TestCampfiresCook(t *testing.T) {
+	whereKnown(t, "minecraft:campfire", func(t *testing.T, s *scene) {
+		at := p3(0, 1, 0)
+		s.put(at, "campfire[lit=true]")
+		p := s.player()
+		p.stand(0.5, 1, -1.5, 0, 0)
+		p.hold("apple", 6)
+		for range 6 {
+			p.click(at, geom.North)
+		}
+		if p.holds() != "2 apple" {
+			t.Fatalf("%s in the hand", p.holds())
+		}
+		s.run(5)
+		s.b.SetEntityData(s.l.Level, at, s.b.EntityData(s.l.Level, at))
+		s.run(4)
+		if s.crowd.popped != 0 {
+			t.Errorf("done too early: %v", s.crowd.dropped)
+		}
+		s.run(1)
+		if s.crowd.popped != 4 || s.crowd.dropped["apple"] != 0 {
+			t.Errorf("the campfire gives %v", s.crowd.dropped)
+		}
+		p.click(at, geom.North)
+		s.crowd.dropped = nil
+		s.b.Break(s.l.Level, at)
+		if s.crowd.dropped["apple"] != 1 {
+			t.Errorf("dropped %v", s.crowd.dropped)
+		}
+	})
+}
+
+func TestBeacons(t *testing.T) {
+	whereKnown(t, "minecraft:beacon", func(t *testing.T, s *scene) {
+		at := p3(0, 5, 0)
+		s.fill(p3(-1, 4, -1), p3(1, 4, 1), "iron_block")
+		s.fill(p3(-2, 3, -2), p3(2, 3, 2), "iron_block")
+		s.raw(p3(2, 3, 2), "stone")
+		s.put(at, "beacon")
+		s.player()
+		place := Place{Level: s.l.Level, Pos: at, State: s.l.get(at)}
+		s.run(beaconEvery)
+		if n, _, _ := s.b.Beacon(place); n != 1 {
+			t.Errorf("%d layers", n)
+		}
+		s.b.SetEntityData(s.l.Level, at, s.b.EntityData(s.l.Level, at).Put("primary_effect", "minecraft:speed"))
+		s.run(beaconEvery)
+		if len(s.crowd.ailing) != 1 || s.crowd.ailing[0] != "minecraft:speed" {
+			t.Errorf("the beacon gives %v", s.crowd.ailing)
+		}
+		s.put(p3(0, 9, 0), "stone")
+		s.run(beaconEvery)
+		if n, _, _ := s.b.Beacon(place); n != 0 || len(s.crowd.ailing) != 1 {
+			t.Errorf("%d layers below a roof", n)
+		}
+	})
+}
+
+func TestConduits(t *testing.T) {
+	whereKnown(t, "minecraft:conduit", func(t *testing.T, s *scene) {
+		s.fill(p3(-2, 1, -2), p3(2, 5, 2), "water")
+		for y := int32(1); y <= 5; y++ {
+			for z := int32(-2); z <= 2; z++ {
+				if y == 1 || y == 5 || z == -2 || z == 2 {
+					s.raw(p3(0, y, z), "prismarine")
+				}
+			}
+		}
+		s.put(p3(0, 3, 0), "conduit[waterlogged=true]")
+		p := s.player()
+		p.stand(1.5, 3, 1.5, 0, 0)
+		s.run(conduitEvery)
+		if len(s.crowd.ailing) != 1 || s.crowd.ailing[0] != "minecraft:conduit_power" {
+			t.Errorf("the conduit gives %v", s.crowd.ailing)
+		}
+		s.raw(p3(0, 1, 0), "stone")
+		s.run(conduitEvery)
+		if len(s.crowd.ailing) != 1 {
+			t.Error("a frame of 15 blocks is enough")
+		}
+	})
+}

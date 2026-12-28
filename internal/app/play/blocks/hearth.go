@@ -1,0 +1,366 @@
+package blocks
+
+import (
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+// --- food on campfires ----------------------------------------------------------------------------------------------
+
+const (
+	grillSlots = 4
+	coolsBy    = 2 // ticks of cooking that a cold campfire takes back in a tick
+)
+
+// grill is the data of a campfire.
+type grill struct {
+	food         Inventory
+	done, needed [grillSlots]int32
+}
+
+func newGrill(l *level, _ pos, _ state) entityData {
+	if l.b.env.Goods == nil {
+		return &plainData{}
+	}
+	return &grill{food: l.b.env.Goods.Inventory(grillSlots)}
+}
+
+func readGrill(b *Blocks, saved *nbt.Compound) entityData {
+	if b.env.Goods == nil {
+		return &plainData{}
+	}
+	g := &grill{food: b.env.Goods.Inventory(grillSlots)}
+	items, _ := saved.List("Items")
+	g.food.Read(items)
+	for name, into := range map[string]*[grillSlots]int32{"CookingTimes": &g.done, "CookingTotalTimes": &g.needed} {
+		v, _ := saved.Get(name)
+		times, _ := v.([]int32)
+		copy(into[:], times)
+	}
+	return g
+}
+
+func (g *grill) Save(into *nbt.Compound) {
+	into.Put("Items", g.food.Write()).Put("CookingTimes", append([]int32{}, g.done[:]...)).Put("CookingTotalTimes", append([]int32{}, g.needed[:]...))
+}
+
+func (g *grill) ClientData() *nbt.Compound { return nbt.NewCompound().Put("Items", g.food.Write()) }
+
+func useCampfireWith(l *level, p pos, _ state, c *Click) result {
+	e := l.entity(p)
+	if e == nil {
+		return passed
+	}
+	g, ok := e.Data.(*grill)
+	if !ok {
+		return passed
+	}
+	_, ticks, _, ok := l.b.env.Goods.Roast(c.Stack)
+	if !ok {
+		return passed
+	}
+	for i := range grillSlots {
+		if empty(g.food.Get(i)) {
+			g.food.Set(i, c.Stack.WithCount(1))
+			g.done[i], g.needed[i] = 0, ticks
+			l.spend(c)
+			l.refresh(p)
+			return done
+		}
+	}
+	return refused
+}
+
+func runCampfire(l *level, p pos, s state, e *world.BlockEntity) {
+	g, ok := e.Data.(*grill)
+	if !ok {
+		return
+	}
+	lit, changed := l.b.table.Is(s, block.Lit), false
+	for i := range grillSlots {
+		food := g.food.Get(i)
+		if empty(food) {
+			continue
+		}
+		if !lit {
+			if g.done[i] > 0 {
+				g.done[i], changed = max(g.done[i]-coolsBy, 0), true
+			}
+			continue
+		}
+		changed = true
+		if g.done[i]++; g.done[i] < g.needed[i] {
+			continue
+		}
+		meal, _, recipe, ok := l.b.env.Goods.Roast(food)
+		if !ok {
+			meal, recipe = food, ""
+		}
+		if recipe != "" && !l.b.env.Listener.Cooking(l.place(p, s), food, &meal, recipe) {
+			continue
+		}
+		if l.entity(p) != e || e.Data != entityData(g) {
+			return
+		}
+		g.food.Take(i, food.Count)
+		l.toss(p, meal)
+		l.refresh(p)
+	}
+	if c := l.world.Column(p.Chunk()); changed && c != nil {
+		c.Dirty = true
+	}
+}
+
+func spillGrill(l *level, p pos, _ state) {
+	if e := l.entity(p); e != nil {
+		if g, ok := e.Data.(*grill); ok {
+			for _, s := range g.food.Retire() {
+				l.toss(p, s)
+			}
+		}
+	}
+}
+
+// --- beacons --------------------------------------------------------------------------------------------------------
+
+const (
+	beaconEvery   = 80 // ticks
+	beaconLayers  = 4
+	beaconReach   = 10 // blocks for each layer, and once more
+	conduitEvery  = 40
+	conduitFrame  = 16 // blocks that wake a conduit
+	conduitWhole  = 42 // blocks with which it fights
+	conduitLasts  = 260
+	conduitFights = 8 // blocks around it
+)
+
+// beacon is the data of a beacon. The effects are names, empty without one.
+type beacon struct {
+	levels             int32
+	primary, secondary string
+}
+
+func newBeacon(*level, pos, state) entityData { return &beacon{} }
+
+func readBeacon(_ *Blocks, saved *nbt.Compound) entityData {
+	d := &beacon{}
+	d.primary, _ = saved.String("primary_effect")
+	d.secondary, _ = saved.String("secondary_effect")
+	return d
+}
+
+func (d *beacon) Save(into *nbt.Compound) {
+	into.Put("Levels", d.levels)
+	for name, effect := range map[string]string{"primary_effect": d.primary, "secondary_effect": d.secondary} {
+		if into.Delete(name); effect != "" {
+			into.Put(name, effect)
+		}
+	}
+}
+
+func (d *beacon) ClientData() *nbt.Compound {
+	all := nbt.NewCompound()
+	d.Save(all)
+	return all
+}
+
+func (l *level) beaconAt(p pos) *beacon {
+	if e := l.entity(p); e != nil {
+		d, _ := e.Data.(*beacon)
+		return d
+	}
+	return nil
+}
+
+// Beacon returns the layers and the effects of a beacon, None for those it does not have.
+func (b *Blocks) Beacon(at Place) (levels int32, primary, secondary registry.ID) {
+	primary, secondary = registry.None, registry.None
+	if d := b.of(at.Level).beaconAt(at.Pos); d != nil {
+		effects := b.data.Reg["minecraft:mob_effect"]
+		return d.levels, effects.ID(key.Key(d.primary)), effects.ID(key.Key(d.secondary))
+	}
+	return 0, primary, secondary
+}
+
+// TuneBeacon changes the effects of a beacon after a player chose them.
+func (b *Blocks) TuneBeacon(at Place, primary, secondary registry.ID) {
+	l := b.of(at.Level)
+	d := l.beaconAt(at.Pos)
+	if d == nil {
+		return
+	}
+	effects := b.data.Reg["minecraft:mob_effect"]
+	name := func(id registry.ID) string {
+		if id == registry.None {
+			return ""
+		}
+		return string(effects.Key(id))
+	}
+	d.primary, d.secondary = name(primary), name(secondary)
+	l.sound(at.Pos, b.sounds.BeaconChosen, 1, 1, 0)
+	l.refresh(at.Pos)
+	l.shine(at.Pos, d)
+}
+
+func runBeacon(l *level, p pos, _ state, e *world.BlockEntity) {
+	d, ok := e.Data.(*beacon)
+	if !ok || l.world.Time%beaconEvery != 0 {
+		return
+	}
+	was := d.levels
+	if d.levels = 0; l.beamed(p) {
+		d.levels = l.pyramid(p)
+	}
+	switch {
+	case was == 0 && d.levels > 0:
+		l.sound(p, l.b.sounds.BeaconOn, 1, 1, 0)
+	case was > 0 && d.levels == 0:
+		l.sound(p, l.b.sounds.BeaconOff, 1, 1, 0)
+	case d.levels > 0:
+		l.sound(p, l.b.sounds.BeaconHums, 1, 1, 0)
+	}
+	if d.levels > 0 {
+		l.shine(p, d)
+	}
+}
+
+func removedBeacon(l *level, p pos, _ state, _ bool) { l.sound(p, l.b.sounds.BeaconOff, 1, 1, 0) }
+
+// pyramid counts the layers below a beacon.
+func (l *level) pyramid(p pos) (layers int32) {
+	for n := int32(1); n <= beaconLayers; n++ {
+		for x := -n; x <= n; x++ {
+			for z := -n; z <= n; z++ {
+				if !l.b.table.In(l.get(block.Add(p, x, -n, z)), l.b.tags.BeaconBase) {
+					return n - 1
+				}
+			}
+		}
+	}
+	return beaconLayers
+}
+
+const opaque = 15
+
+// beamed reports whether nothing stops the light of a beacon on its way to the sky.
+func (l *level) beamed(p pos) bool {
+	c := l.world.Column(p.Chunk())
+	if c == nil {
+		return false
+	}
+	for y := p.Y + 1; y < c.Height(world.WorldSurface, p.X, p.Z); y++ {
+		s := c.Get(p.X, y, p.Z)
+		if l.b.table.Info(s).Dampening >= opaque && !l.b.is(s, l.b.known.bedrock) {
+			return false
+		}
+	}
+	return true
+}
+
+func (l *level) shine(p pos, d *beacon) {
+	if d.levels == 0 || d.primary == "" {
+		return
+	}
+	r := float64(d.levels*beaconReach + beaconReach)
+	strong, lasts := int32(0), (9+2*d.levels)*ticksPerSecond
+	if d.levels >= beaconLayers && d.primary == d.secondary {
+		strong = 1
+	}
+	for _, e := range l.playersIn(geom.AABB{
+		Min: geom.Vec3{X: float64(p.X) - r, Y: float64(p.Y) - r, Z: float64(p.Z) - r},
+		Max: geom.Vec3{X: float64(p.X) + 1 + r, Y: float64(l.Dim.MinY+l.Dim.Height()) + r, Z: float64(p.Z) + 1 + r},
+	}) {
+		l.b.env.Beings.Afflict(e, key.Key(d.primary), strong, lasts, true, "BEACON")
+		if d.levels >= beaconLayers && d.secondary != "" && d.secondary != d.primary {
+			l.b.env.Beings.Afflict(e, key.Key(d.secondary), 0, lasts, true, "BEACON")
+		}
+	}
+}
+
+// playersIn lists the players in a box. The list is only valid until the next one.
+func (l *level) playersIn(box geom.AABB) []being {
+	l.riders = l.riders[:0]
+	l.Ents.InBox(box, func(e being) bool {
+		if e.Type == l.b.known.player && l.b.env.Beings.Describe(e).Living {
+			l.riders = append(l.riders, e)
+		}
+		return true
+	})
+	return l.riders
+}
+
+// --- conduits -------------------------------------------------------------------------------------------------------
+
+func runConduit(l *level, p pos, _ state, _ *world.BlockEntity) {
+	if (l.world.Time+int64(p.X)+int64(p.Z))%conduitEvery != 0 {
+		return
+	}
+	frame := l.conduitFrame(p)
+	if frame < conduitFrame {
+		return
+	}
+	r := float64(frame / 7 * 16)
+	middle := block.Middle(p)
+	for _, e := range l.playersIn(geom.AABB{
+		Min: geom.Vec3{X: middle.X - r, Y: middle.Y - r, Z: middle.Z - r}, Max: geom.Vec3{X: middle.X + r, Y: middle.Y + r, Z: middle.Z + r},
+	}) {
+		at := block.At(e.Body.Pos)
+		if d := apart(e.Body.Pos, middle); d < r*r && (l.b.table.Liquid(l.get(at)) == block.Water || l.rainsOn(at)) {
+			l.b.env.Beings.Afflict(e, "minecraft:conduit_power", 0, conduitLasts, true, "CONDUIT")
+		}
+	}
+	if frame >= conduitWhole {
+		l.strikeNear(p)
+	}
+}
+
+func apart(a, b geom.Vec3) float64 {
+	x, y, z := a.X-b.X, a.Y-b.Y, a.Z-b.Z
+	return x*x + y*y + z*z
+}
+
+// conduitFrame counts the blocks of the frame of a conduit that is in water on all sides.
+func (l *level) conduitFrame(p pos) (n int32) {
+	for x := int32(-1); x <= 1; x++ {
+		for y := int32(-1); y <= 1; y++ {
+			for z := int32(-1); z <= 1; z++ {
+				if l.b.table.Liquid(l.get(block.Add(p, x, y, z))) != block.Water {
+					return 0
+				}
+			}
+		}
+	}
+	for x := int32(-2); x <= 2; x++ {
+		for y := int32(-2); y <= 2; y++ {
+			for z := int32(-2); z <= 2; z++ {
+				ring := x == 0 && max(y, -y, z, -z) == 2 || y == 0 && max(x, -x, z, -z) == 2 || z == 0 && max(x, -x, y, -y) == 2
+				if ring && l.b.table.In(l.get(block.Add(p, x, y, z)), l.b.tags.ConduitFrame) {
+					n++
+				}
+			}
+		}
+	}
+	return n
+}
+
+// strikeNear hurts one monster in the water around a whole conduit.
+func (l *level) strikeNear(p pos) {
+	var prey being
+	area := geom.AABB{Min: geom.Vec3{X: -conduitFights, Y: -conduitFights, Z: -conduitFights}, Max: geom.Vec3{X: conduitFights + 1, Y: conduitFights + 1, Z: conduitFights + 1}}
+	l.Ents.InBox(block.Placed(area, p), func(e being) bool {
+		if kind := &l.b.data.Entities[e.Type]; !l.b.data.Categories[kind.Category].Friendly && l.b.env.Beings.Describe(e).Living {
+			if at := block.At(e.Body.Pos); l.b.table.Liquid(l.get(at)) == block.Water {
+				prey = e
+			}
+		}
+		return prey == nil
+	})
+	if prey != nil {
+		l.soundAt(prey.Body.Pos, l.b.sounds.ConduitHits, 1, 1, 0)
+		l.b.env.Beings.Hurt(prey, "minecraft:magic", 4, nil, nil)
+	}
+}

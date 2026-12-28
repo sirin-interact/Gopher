@@ -392,12 +392,16 @@ func (s *Entities) showHit(e *entity.Entity, l *Living, src *Source, h *hurt) {
 		return
 	}
 	if at, ok := src.position(); ok {
-		s.Knock(e, l, hitPush, at.X-e.Body.Pos.X, at.Z-e.Body.Pos.Z)
+		why := ShovedByDamage
+		if src.By != nil {
+			why = ShovedByHit
+		}
+		s.Knock(e, l, src.By, why, hitPush, at.X-e.Body.Pos.X, at.Z-e.Body.Pos.Z)
 	}
 }
 
-// Knock pushes a being away from where x and z point to.
-func (s *Entities) Knock(e *entity.Entity, l *Living, strength, x, z float64) {
+// Knock pushes a being away from where x and z point to. by may be nil.
+func (s *Entities) Knock(e *entity.Entity, l *Living, by *entity.Entity, why Shove, strength, x, z float64) {
 	if strength *= 1 - l.Value(s.known.steadiness); strength <= 0 {
 		return
 	}
@@ -411,7 +415,10 @@ func (s *Entities) Knock(e *entity.Entity, l *Living, strength, x, z float64) {
 	if e.Body.OnGround {
 		v.Y = min(0.4, v.Y/2+strength)
 	}
-	s.SetVelocity(e, v)
+	was := e.Body.Vel
+	if push, ok := s.env.Listener.Shoving(e, by, why, strength, geom.Vec3{X: v.X - was.X, Y: v.Y - was.Y, Z: v.Z - was.Z}); ok && alive(e) {
+		s.SetVelocity(e, plus(was, push))
+	}
 }
 
 const tiny = float64(float32(1e-5))

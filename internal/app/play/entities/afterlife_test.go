@@ -223,9 +223,9 @@ func TestMending(t *testing.T) {
 	p.Inventory.Set(0, b.env.Items.WithDamage(b.enchanted("iron_sword"), 10))
 	p.Inventory.Set(inventorySlots[Feet], b.env.Items.WithDamage(b.enchanted("iron_boots"), 4))
 	p.Inventory.Set(1, b.env.Items.WithDamage(b.enchanted("iron_axe"), 10)) // not in a hand
-	equal(t, "points left of a few", b.mend(p, 3), 0)
+	equal(t, "points left of a few", b.mend(p, nil, 3), 0)
 	equal(t, "wear after a few points", worn(0)+worn(inventorySlots[Feet]), 8)
-	equal(t, "points left of many", b.mend(p, 10), 6)
+	equal(t, "points left of many", b.mend(p, nil, 10), 6)
 	equal(t, "wear after many points", worn(0)+worn(inventorySlots[Feet]), 0)
 	equal(t, "wear of what lies in the bag", worn(1), 10)
 	b.Award(b.level, p.Body.Pos, 7)

@@ -5,6 +5,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -55,11 +56,52 @@ type Listener interface {
 	// Triggering is asked before an entity makes a block react, such as a pressure plate.
 	Triggering(e *entity.Entity, at Place) bool
 	Dispensing(at Place, s *item.Stack, speed *geom.Vec3) bool
+	// Cooking is asked before a campfire turns food into a meal, which it may change.
+	Cooking(at Place, food item.Stack, meal *item.Stack, recipe key.Key) bool
 	// Transferring is asked before a hopper or dropper moves one item. pull tells which of the two is at work.
 	Transferring(from, to Place, s item.Stack, pull bool) bool
 	// Collecting is asked before a hopper takes an item from the ground.
 	Collecting(at Place, dropped *entity.Entity) bool
+
+	// Wearing is asked before the tool of a player loses points of its durability, of which there would be usual without
+	// enchantments. It returns those that are lost.
+	Wearing(p Player, off bool, usual, points int32) int32
+	// Signing is asked before a player gets to write on a sign.
+	Signing(p Player, at Place, front, placed bool) bool
+	// Pouring is asked before a cauldron fills up or gets emptier. by is nil when nobody does it.
+	Pouring(at Place, to *registry.State, why Pour, by *entity.Entity) bool
+	// Opening is asked before a nether portal appears.
+	Opening(l *tick.Level, by *entity.Entity, paired bool, changes *[]Change) bool
+	// Working returns who is asked about the furnace or brewing stand at a place, when Wants has Works.
+	Working(at Place) Worker
 }
+
+// Worker is asked by a furnace or brewing stand.
+type Worker interface {
+	// Burning is asked before a fuel is lit, which lasts for some ticks. uses says whether that takes one away.
+	Burning(fuel item.Stack, ticks int32) (lasts int32, uses, ok bool)
+	Starting(in item.Stack, recipe key.Key, ticks int32) int32
+	Cooking(in item.Stack, recipe key.Key, made item.Stack) (item.Stack, bool)
+	// Fueling is Burning for a brewing stand, whose fuel is good for some times.
+	Fueling(fuel item.Stack, times int32) (lasts int32, uses, ok bool)
+	Brewing(made []item.Stack, fuel int32) bool
+}
+
+// Pour says why a cauldron changes, in the order of the plugin API.
+type Pour uint8
+
+const (
+	BucketFill Pour = iota
+	BucketEmpty
+	BottleFill
+	BottleEmpty
+	BannerWash
+	ArmorWash
+	ShulkerWash
+	Extinguish
+	Evaporate
+	NaturalFill
+)
 
 // Frequent is a set of events that are too frequent to report them to nobody.
 type Frequent uint8
@@ -67,6 +109,7 @@ type Frequent uint8
 const (
 	Updates Frequent = 1 << iota
 	Currents
+	Works
 )
 
 // Reason says how a block turns into another one.
@@ -137,4 +180,10 @@ func (Quiet) Touching(*entity.Entity, Place, registry.State) bool             { 
 func (Quiet) Triggering(*entity.Entity, Place) bool                           { return true }
 func (Quiet) Transferring(Place, Place, item.Stack, bool) bool                { return true }
 func (Quiet) Collecting(Place, *entity.Entity) bool                           { return true }
+func (Quiet) Cooking(Place, item.Stack, *item.Stack, key.Key) bool            { return true }
 func (Quiet) Dispensing(Place, *item.Stack, *geom.Vec3) bool                  { return true }
+func (Quiet) Wearing(_ Player, _ bool, _, points int32) int32                 { return points }
+func (Quiet) Signing(Player, Place, bool, bool) bool                          { return true }
+func (Quiet) Pouring(Place, *registry.State, Pour, *entity.Entity) bool       { return true }
+func (Quiet) Opening(*tick.Level, *entity.Entity, bool, *[]Change) bool       { return true }
+func (Quiet) Working(Place) Worker                                            { return nil }

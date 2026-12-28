@@ -161,7 +161,9 @@ func (s *Entities) stand(r *room, p *Player) {
 	if e.Flag(s.known.flags, flagSwimming) {
 		wet = p.fluids.Water > 0
 	}
-	e.SetFlag(s.known.flags, flagSwimming, sprints && wet && !p.Abilities.Flying && e.Vehicle == 0)
+	if swims := sprints && wet && !p.Abilities.Flying && e.Vehicle == 0; swims != e.Flag(s.known.flags, flagSwimming) && s.env.Listener.Swimming(e, swims) {
+		e.SetFlag(s.known.flags, flagSwimming, swims)
+	}
 	k := &s.known
 	if e.Body.Pose == k.sleeping || !s.fits(r, p, k.swimming) {
 		return

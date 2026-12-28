@@ -85,6 +85,9 @@ func (s *Entities) WakeUp(p *Player) {
 		return
 	}
 	bed := p.bed
+	if alive(p.Entity) && !p.Dead() && !s.env.Listener.Rising(p, bed.Head) || !p.sleeps {
+		return
+	}
 	p.sleeps, p.slept = false, 0
 	p.Entity.Set(s.known.sleepsAt, nil)
 	if !alive(p.Entity) {

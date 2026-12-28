@@ -135,7 +135,7 @@ func (s *Entities) stars(st item.Stack) int {
 
 // bang is the end of a rocket. Clients draw its stars.
 func (s *Entities) bang(e *entity.Entity, x *Projectile) {
-	if !s.env.Listener.Bursting(e) || !alive(e) {
+	if !s.env.Listener.Blasting(e) || !alive(e) {
 		if alive(e) {
 			s.exit(e, entity.Discarded)
 		}

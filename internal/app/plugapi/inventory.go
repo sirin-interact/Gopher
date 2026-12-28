@@ -103,6 +103,8 @@ func (s *shelf) set(slot int, it item.Stack) {
 	if s.window != nil {
 		if to := &s.window.Slots[slot]; to.Inv != nil {
 			to.Inv.Set(to.Index, it)
+		} else {
+			s.window.Replace(slot, it)
 		}
 		return
 	}

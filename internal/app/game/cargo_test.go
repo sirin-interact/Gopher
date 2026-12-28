@@ -206,7 +206,7 @@ func TestCargoOfEveryVersion(t *testing.T) {
 		r.must("tp Alice 3.5 4 6.5")
 		a.confirm()
 		moved := hear[event.InventoryMoveItem](h, nil)
-		created, wrecked, placed := hear[event.VehicleCreate](h, nil), hear[event.VehicleDestroy](h, nil), hear[event.EntityPlace](h, nil)
+		created, wrecked, placed := hear[event.CreatureSpawn](h, nil), hear[event.VehicleDestroy](h, nil), hear[event.EntityPlace](h, nil)
 		holds := func(p geom.BlockPos, name key.Key) (n int32) {
 			r.do(func() {
 				for _, v := range r.blocks.Inventories(r.main().level, p, false) {

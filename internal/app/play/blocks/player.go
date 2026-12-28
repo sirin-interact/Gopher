@@ -25,6 +25,9 @@ type Player interface {
 	Spectator() bool
 	Held(off bool) item.Stack
 	SetHeld(off bool, s item.Stack)
+	// Slot returns what is in a slot of the hotbar.
+	Slot(i int) item.Stack
+	SetSlot(i int, s item.Stack)
 	// Give puts a stack into the inventory, or on the ground when it is full.
 	Give(item.Stack)
 	// Has reports whether the inventory holds such an item.

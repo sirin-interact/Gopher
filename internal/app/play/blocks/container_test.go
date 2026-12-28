@@ -477,7 +477,7 @@ func TestClientsSeeOnlyWhatTheyDraw(t *testing.T) {
 		s := sceneOf(t, d, "minecraft:overworld").floor()
 		at := p3(0, 1, 0)
 		for name, shown := range map[string]bool{
-			"command_block": false, "lectern": false, "chest": false, "jukebox": false, "white_banner": true, "campfire": true, "player_head": true, "spawner": true,
+			"command_block": false, "lectern": false, "chest": false, "jukebox": false, "white_banner": true, "decorated_pot": true, "player_head": true,
 		} {
 			s.put(at, "air")
 			s.put(at, name)

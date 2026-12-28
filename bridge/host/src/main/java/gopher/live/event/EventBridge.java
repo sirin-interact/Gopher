@@ -29,6 +29,8 @@ public final class EventBridge {
         EntityEvents.register(this);
         InventoryEvents.register(this);
         ServerEvents.register(this);
+        DetailEvents.register(this);
+        StationEvents.register(this);
     }
 
     /** Names the events of the API that a listener may be registered for to get this one of the core. */

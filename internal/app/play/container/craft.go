@@ -22,11 +22,15 @@ type computed struct {
 	rev   uint64
 	valid bool
 	made  item.Stack
+	told  func(made *item.Stack) // may change what is offered; may be nil
 }
 
 func (c *computed) Offer() item.Stack {
 	if rev := c.in.Rev(); !c.valid || c.rev != rev {
 		c.made, c.rev, c.valid = c.work(), rev, true
+		if c.told != nil {
+			c.told(&c.made)
+		}
 	}
 	return c.made
 }
@@ -60,7 +64,22 @@ func (c *crafting) craft() item.Stack {
 	return made.Item
 }
 
+func blank(v *inventory.Inventory) bool {
+	for i := range v.Len() {
+		if !v.Get(i).Empty() {
+			return false
+		}
+	}
+	return true
+}
+
 func (c *crafting) consume() {
+	if c.entry == nil { // only a listener has made something of it
+		for i := range c.in.Len() {
+			c.in.Take(i, 1)
+		}
+		return
+	}
 	grid := c.grid
 	left := c.screen.book.Leftovers(c.entry, &grid)
 	cells := grid.Width * grid.Height
@@ -75,7 +94,7 @@ func (c *crafting) consume() {
 
 // Recipe returns what the crafting grid of the window makes now.
 func (w *Window) Recipe() (recipe.Crafted, bool) {
-	if w.crafts == nil || w.crafts.Offer().Empty() {
+	if w.crafts == nil || w.crafts.Offer().Empty() || w.crafts.entry == nil {
 		return recipe.Crafted{}, false
 	}
 	return recipe.Crafted{Recipe: w.crafts.entry, Item: w.crafts.made}, true
@@ -85,6 +104,11 @@ func (s *Screen) craftingWindow(kind string, st Station, width int) *Window {
 	w := newWindow(s, kind, st)
 	c := &crafting{screen: s, width: width}
 	c.work, c.use = c.craft, c.consume
+	c.told = func(made *item.Stack) {
+		if s.listener != nil && !blank(c.in) {
+			s.listener.Making(w, made, c.entry != nil && c.entry.Name == "minecraft:repair_item")
+		}
+	}
 	w.crafts = c
 	w.add(inventory.Slot{Output: c})
 	c.in = w.addLoose(make([]inventory.Slot, width*width)...)

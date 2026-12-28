@@ -21,6 +21,7 @@ const (
 	Candles
 	Charges
 	Conditional
+	Cracked
 	Crafting
 	Delay
 	Disarmed
@@ -62,6 +63,7 @@ const (
 	Note
 	Occupied
 	Open
+	Ominous
 	Orientation
 	Part
 	Persistent
@@ -88,10 +90,13 @@ const (
 	Thickness
 	Tilt
 	Tip
+	TrialState
 	Triggered
 	Type
 	Unstable
 	Up
+	VaultState
+	Vent
 	Vertical
 	Waterlogged
 	West
@@ -100,18 +105,18 @@ const (
 
 var propertyNames = [properties]string{
 	Age: "age", Attached: "attached", Attachment: "attachment", Axis: "axis", Berries: "berries", Bites: "bites", Bottom: "bottom",
-	Candles: "candles", Charges: "charges", Conditional: "conditional", Crafting: "crafting", Delay: "delay", Disarmed: "disarmed",
+	Candles: "candles", Charges: "charges", Conditional: "conditional", Cracked: "cracked", Crafting: "crafting", Delay: "delay", Disarmed: "disarmed",
 	Distance: "distance", Down: "down", Drag: "drag", Dusted: "dusted", East: "east", Eggs: "eggs", Enabled: "enabled",
 	Extended: "extended", Eye: "eye", Facing: "facing", Flowers: "flower_amount", Half: "half", Hanging: "hanging", HasBook: "has_book",
 	HasBottle0: "has_bottle_0", HasBottle1: "has_bottle_1", HasBottle2: "has_bottle_2", HasRecord: "has_record", Hatch: "hatch",
 	Hinge: "hinge", Honey: "honey_level", Hydration: "hydration", InWall: "in_wall", Instrument: "instrument", Inverted: "inverted",
 	Layers: "layers", Leaves: "leaves", Level: "level", Lit: "lit", Locked: "locked", Mode: "mode", Moisture: "moisture", Mount: "face",
-	Natural: "natural", North: "north", Note: "note", Occupied: "occupied", Open: "open", Orientation: "orientation", Part: "part",
+	Natural: "natural", North: "north", Note: "note", Occupied: "occupied", Open: "open", Ominous: "ominous", Orientation: "orientation", Part: "part",
 	Persistent: "persistent", Pickles: "pickles", Pose: "copper_golem_pose", Power: "power", Powered: "powered", Rotation: "rotation",
 	Segments: "segment_amount", Shape: "shape", Short: "short", SideChain: "side_chain", SignalFire: "signal_fire", Slot0: "slot_0_occupied",
 	Slot1: "slot_1_occupied", Slot2: "slot_2_occupied", Slot3: "slot_3_occupied", Slot4: "slot_4_occupied", Slot5: "slot_5_occupied",
-	Snowy: "snowy", Source: "source", South: "south", Stage: "stage", Thickness: "thickness", Tilt: "tilt", Tip: "tip", Triggered: "triggered",
-	Type: "type", Unstable: "unstable", Up: "up", Vertical: "vertical_direction", Waterlogged: "waterlogged", West: "west",
+	Snowy: "snowy", Source: "source", South: "south", Stage: "stage", Thickness: "thickness", Tilt: "tilt", Tip: "tip", TrialState: "trial_spawner_state", Triggered: "triggered",
+	Type: "type", Unstable: "unstable", Up: "up", VaultState: "vault_state", Vent: "potent_sulfur_state", Vertical: "vertical_direction", Waterlogged: "waterlogged", West: "west",
 }
 
 // Values of Axis.
@@ -232,6 +237,30 @@ const (
 	TiltFull
 )
 
+// Values of Vent.
+const (
+	VentDry = iota
+	VentWet
+	VentDormant
+	VentErupting
+	VentContinuous
+)
+
+// Values of VaultState and TrialState.
+const (
+	VaultInactive = iota
+	VaultActive
+	VaultUnlocking
+	VaultEjecting
+
+	TrialInactive = 0
+	TrialWaiting  = 1
+	TrialActive   = 2
+	TrialEmptied  = 3
+	TrialRewards  = 4
+	TrialCooling  = 5
+)
+
 // Values of SideChain.
 const (
 	Unconnected = iota
@@ -271,9 +300,15 @@ var vocabulary = map[Property]words{
 		"ascending_north": RailUpNorth, "ascending_south": RailUpSouth, "south_east": RailSouthEast, "south_west": RailSouthWest,
 		"north_west": RailNorthWest, "north_east": RailNorthEast,
 	},
-	Thickness: {"tip_merge": SpikeMerged, "tip": SpikeTip, "frustum": SpikeFrustum, "middle": SpikeMiddle, "base": SpikeBase},
-	Leaves:    {"none": BambooBare, "small": BambooSmall, "large": BambooLarge},
-	Tilt:      {"none": TiltNone, "unstable": TiltUnstable, "partial": TiltPartial, "full": TiltFull},
+	Thickness:  {"tip_merge": SpikeMerged, "tip": SpikeTip, "frustum": SpikeFrustum, "middle": SpikeMiddle, "base": SpikeBase},
+	Leaves:     {"none": BambooBare, "small": BambooSmall, "large": BambooLarge},
+	Tilt:       {"none": TiltNone, "unstable": TiltUnstable, "partial": TiltPartial, "full": TiltFull},
+	Vent:       {"dry": VentDry, "wet": VentWet, "dormant": VentDormant, "erupting": VentErupting, "continuous": VentContinuous},
+	VaultState: {"inactive": VaultInactive, "active": VaultActive, "unlocking": VaultUnlocking, "ejecting": VaultEjecting},
+	TrialState: {
+		"inactive": TrialInactive, "waiting_for_players": TrialWaiting, "active": TrialActive, "waiting_for_reward_ejection": TrialEmptied,
+		"ejecting_reward": TrialRewards, "cooldown": TrialCooling,
+	},
 	SideChain: {"unconnected": Unconnected, "right": ChainRight, "center": ChainCenter, "left": ChainLeft},
 }
 

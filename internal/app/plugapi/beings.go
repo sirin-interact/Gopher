@@ -147,6 +147,9 @@ func (b beings) ModeChanging(p *entities.Player, to entities.Mode) bool {
 }
 
 func (b beings) Toggling(p *entities.Player, what entities.Stance, on bool) bool {
+	if what == entities.Glide {
+		return b.posing(p.Entity, false, on)
+	}
 	toggles := [...]Toggle{entities.Sneak: ToggleSneak, entities.Sprint: ToggleSprint, entities.Fly: ToggleFlight}
 	if int(what) >= len(toggles) || !b.bus.Wants(event.KindPlayerToggle) {
 		return true
@@ -174,7 +177,7 @@ func (b beings) Picking(e, dropped *entity.Entity, left int32) bool {
 	if !b.bus.Wants(event.KindEntityPickupItem) {
 		return true
 	}
-	x := event.EntityPickupItem{ID: idOf(e), It: idOf(dropped), Left: left}
+	x := event.EntityPickupItem{ID: idOf(e), It: idOf(dropped), Left: left, Arrow: nobody}
 	b.bus.Fire(&x)
 	return !x.Cancelled
 }
@@ -183,12 +186,13 @@ func (b beings) Appearing(dropped *entity.Entity, st item.Stack) bool {
 	return b.appearing(dropped, st)
 }
 
-// Teleporting only hears of portals. Players are the business of the sessions, and there is no event for anything else.
+// Teleporting is not about players, who are the business of the sessions.
 func (b beings) Teleporting(e *entity.Entity, to *entities.Place, cause string) bool {
-	if _, ok := e.Logic.(*entities.Player); ok || cause != entities.ThroughNether && cause != entities.ThroughEnd || !b.bus.Wants(event.KindEntityPortal) {
+	if _, ok := e.Logic.(*entities.Player); ok || !b.bus.Wants(event.KindEntityPortal) {
 		return true
 	}
-	x := event.EntityPortal{ID: idOf(e), From: b.locOf(e), To: at(int32(to.Level.Index), to.Pos, to.Rot)}
+	x := event.EntityPortal{ID: idOf(e), From: b.locOf(e), To: at(int32(to.Level.Index), to.Pos, to.Rot),
+		Through: cause == entities.ThroughNether || cause == entities.ThroughEnd}
 	before := x.To
 	b.bus.Fire(&x)
 	if x.Cancelled || x.To == before {
@@ -219,6 +223,17 @@ func (b beings) Respawning(p *entities.Player, to *entities.Place) {
 
 func (b beings) Spawning(e *entity.Entity, _ *tick.Level, why entities.Reason) bool {
 	return b.spawning(e, string(why))
+}
+
+func (b beings) Releasing(e *entity.Entity, l *tick.Level, cage geom.BlockPos) bool {
+	if !b.bus.Wants(event.KindSpawnerSpawn) {
+		return true
+	}
+	return b.introducing(e, func() bool {
+		x := event.SpawnerSpawn{Info: b.infoOf(e), W: int32(l.Index), Block: cage}
+		b.bus.Fire(&x)
+		return !x.Cancelled
+	})
 }
 
 func (b beings) Changing(e *entity.Entity, at geom.BlockPos, to registry.State) bool {
@@ -347,41 +362,7 @@ func (b beings) Cracking(e, by *entity.Entity, points *float32) bool {
 	return !x.Cancelled
 }
 
-func (b beings) Creating(vehicle *entity.Entity) bool { return b.creating(vehicle) }
-
-// creating asks about a vehicle that is about to appear, however that comes.
-func (a *API) creating(vehicle *entity.Entity) bool {
-	if !a.bus.Wants(event.KindVehicleCreate) {
-		return true
-	}
-	return a.introducing(vehicle, func() bool {
-		x := event.VehicleCreate{ID: idOf(vehicle)}
-		a.bus.Fire(&x)
-		return !x.Cancelled
-	})
-}
-
-func (b beings) Wrecking(vehicle, by *entity.Entity) bool {
-	if !b.bus.Wants(event.KindVehicleDestroy) {
-		return true
-	}
-	x := event.VehicleDestroy{ID: idOf(vehicle), By: idOf(by)}
-	b.bus.Fire(&x)
-	return !x.Cancelled
-}
-
-func (b beings) Settling(p *entities.Player, e *entity.Entity, at geom.BlockPos, side geom.Face, off bool) bool {
-	if !b.bus.Wants(event.KindEntityPlace) {
-		return true
-	}
-	return b.introducing(e, func() bool {
-		x := event.EntityPlace{P: idOf(p.Entity), ID: idOf(e), Block: at, Face: uint8(side), Hand: handOf(off)}
-		b.bus.Fire(&x)
-		return !x.Cancelled
-	})
-}
-
-func (b beings) Bursting(rocket *entity.Entity) bool {
+func (b beings) Blasting(rocket *entity.Entity) bool {
 	if !b.bus.Wants(event.KindFireworkExplode) {
 		return true
 	}

@@ -364,7 +364,11 @@ func (s *Entities) collect(p *Player, e *entity.Entity, x *Projectile) {
 		return
 	}
 	if x.Pickup == Anybody && !p.Abilities.Instabuild {
-		if p.room(s, x.Item) <= 0 || p.Inventory.Give(x.Item, p.Held).Count > 0 {
+		if p.room(s, x.Item) <= 0 {
+			return
+		}
+		st, ok := s.env.Listener.Taking(p, e, x.Item, max(x.Item.Count-p.room(s, x.Item), 0))
+		if !ok || !alive(e) || !alive(p.Entity) || p.Dead() || p.Inventory.Give(st, p.Held).Count > 0 {
 			return
 		}
 	}
@@ -374,19 +378,25 @@ func (s *Entities) collect(p *Player, e *entity.Entity, x *Projectile) {
 
 // --- what they do when they land ----------------------------------------------------------------------------------------
 
-func hatches(s *Entities, e *entity.Entity, _ *Projectile, _ *entity.Entity) {
-	if s.rand.IntN(chickOdds) != 0 {
-		return
-	}
-	n := 1
+func hatches(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
+	b := Burst{N: 1, Shown: s.rand.IntN(chickOdds) == 0, Kind: s.Types.ID("minecraft:chicken")}
 	if s.rand.IntN(chickMany) == 0 {
-		n = 4
+		b.N = 4
 	}
-	kind := s.Types.ID("minecraft:chicken")
-	if kind == registry.None {
+	if !b.Shown {
+		b.N = 0
+	}
+	if p, ok := s.playerOf(s.shooterOf(e, x)); ok {
+		s.env.Listener.Bursting(e, p, victim, &b)
+	}
+	kind := b.Kind
+	if !b.Shown || !alive(e) || kind < 0 || int(kind) >= len(s.data.Entities) || !s.Types.Info(kind).Is("Mob") {
 		return
 	}
-	for range n {
+	for range min(b.N, mostChicks) {
+		if !alive(e) {
+			return
+		}
 		chick := s.newMob(kind, e.Body.Pos)
 		s.finish(chick, s.Level(e), Thrown)
 		s.SetGrowth(chick, -childhood)
@@ -413,9 +423,22 @@ func carries(s *Entities, e *entity.Entity, x *Projectile, _ *entity.Entity) {
 	s.Hurt(by, Source{Type: s.Damage(pearlFall).Type, Direct: e}, pearlHurt)
 }
 
-func teaches(s *Entities, e *entity.Entity, _ *Projectile, _ *entity.Entity) {
-	s.Award(s.Level(e), e.Body.Pos, 3+s.rand.Int32N(5)+s.rand.Int32N(5))
+func teaches(s *Entities, e *entity.Entity, _ *Projectile, victim *entity.Entity) {
+	b := Burst{N: 3 + s.rand.Int32N(5) + s.rand.Int32N(5), Shown: true}
+	s.env.Listener.Bursting(e, nil, victim, &b)
+	if !alive(e) {
+		return
+	}
+	if b.Shown {
+		s.happen(s.Level(e), blockAt(e.Body.Pos), "PARTICLES_SPELL_POTION_SPLASH", lessonTint)
+	}
+	s.Award(s.Level(e), e.Body.Pos, b.N)
 }
+
+const (
+	lessonTint = -13083194
+	mostChicks = 127
+)
 
 // evades lets an enderman jump away from something that flies at it.
 func (s *Entities) evades(e *entity.Entity, _ *Mob) bool {

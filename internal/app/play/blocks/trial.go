@@ -1,0 +1,654 @@
+package blocks
+
+import (
+	"encoding/binary"
+	"encoding/json"
+	"slices"
+	"strings"
+
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+// --- what both blocks of trial chambers need ------------------------------------------------------------------------
+
+func savedID(id entity.UUID) []int32 {
+	n := make([]int32, 4)
+	for i := range n {
+		n[i] = int32(binary.BigEndian.Uint32(id[4*i:]))
+	}
+	return n
+}
+
+func savedIDs(ids []entity.UUID) *nbt.List {
+	list := &nbt.List{}
+	for _, id := range ids {
+		list.Append(savedID(id))
+	}
+	return list
+}
+
+func readIDs(list *nbt.List) (ids []entity.UUID) {
+	if list == nil {
+		return nil
+	}
+	for _, x := range list.Items {
+		if n, ok := x.([]int32); ok && len(n) == 4 {
+			var id entity.UUID
+			for i := range n {
+				binary.BigEndian.PutUint32(id[4*i:], uint32(n[i]))
+			}
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// treeOf turns a JSON document into saved data.
+func treeOf(v any) any {
+	switch v := v.(type) {
+	case map[string]any:
+		c := nbt.NewCompound()
+		for name, x := range v {
+			c.Put(name, treeOf(x))
+		}
+		return c
+	case []any:
+		list := &nbt.List{}
+		for _, x := range v {
+			list.Append(treeOf(x))
+		}
+		return list
+	case bool:
+		if v {
+			return int8(1)
+		}
+		return int8(0)
+	}
+	return v
+}
+
+// eject throws a stack out of the top of a block.
+func (l *level) eject(p pos, s item.Stack) {
+	r := l.b.rand
+	at := geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y) + 1.2, Z: float64(p.Z) + 0.5}
+	l.b.env.Beings.Throw(l.Level, at, geom.Vec3{X: (r.Float64() - 0.5) * 0.06, Y: 0.25, Z: (r.Float64() - 0.5) * 0.06}, s)
+}
+
+func (l *level) rollAt(p pos, s state, table key.Key) (list []item.Stack) {
+	if l.b.env.Spoils == nil || table == "" {
+		return nil
+	}
+	for _, x := range l.b.env.Spoils.Roll(l.Level, nil, table, &Broken{Pos: p, State: s}) {
+		if !empty(x) {
+			list = append(list, x)
+		}
+	}
+	return list
+}
+
+// box returns everything up to a distance from the middle of a block.
+func box(p pos, r float64) geom.AABB {
+	m := block.Middle(p)
+	return geom.AABB{Min: geom.Vec3{X: m.X - r, Y: m.Y - r, Z: m.Z - r}, Max: geom.Vec3{X: m.X + r, Y: m.Y + r, Z: m.Z + r}}
+}
+
+// --- vaults ---------------------------------------------------------------------------------------------------------
+
+const (
+	vaultLooks    = 20 // ticks
+	vaultUnlocks  = 14
+	vaultRemember = 128 // players
+	mostSpoils    = 64
+	vaultReward   = "minecraft:chests/trial_chambers/reward"
+)
+
+// vault is the data of a vault.
+type vault struct {
+	config      *nbt.Compound // as it was saved
+	key         registry.ID
+	table, show key.Key
+	near, far   float64
+	served      []entity.UUID // the first ones are forgotten first
+	spoils      Inventory     // what it still gives out, nil without anything
+	given       int           // slots of it that are empty already
+	resume      int64
+	display     *nbt.Compound // the stack behind its bars
+	watched     []entity.UUID // players who see particles
+}
+
+func (b *Blocks) emptyVault() *vault {
+	return &vault{key: b.data.ID("minecraft:item", "minecraft:trial_key"), table: vaultReward, near: 4, far: 4.5}
+}
+
+func newVault(l *level, _ pos, _ state) entityData { return l.b.emptyVault() }
+
+func readVault(b *Blocks, saved *nbt.Compound) entityData {
+	v := b.emptyVault()
+	if c, ok := saved.Compound("config"); ok {
+		v.config = c
+		if own, ok := c.Compound("key_item"); ok {
+			name, _ := own.String("id")
+			v.key = b.data.ID("minecraft:item", key.Key(name))
+		}
+		if table, ok := c.String("loot_table"); ok {
+			v.table = key.Key(table)
+		}
+		show, _ := c.String("override_loot_table_to_display")
+		v.show = key.Key(show)
+		if n, ok := c.Float64("activation_range"); ok {
+			v.near = min(max(n, 0), 64)
+		}
+		if n, ok := c.Float64("deactivation_range"); ok {
+			v.far = min(max(n, 0), 64)
+		}
+	}
+	server, _ := saved.Compound("server_data")
+	served, _ := server.List("rewarded_players")
+	v.served = readIDs(served)
+	v.resume, _ = server.Int64("state_updating_resumes_at")
+	if left, _ := server.List("items_to_eject"); left.Len() > 0 && b.env.Goods != nil {
+		list := &nbt.List{}
+		for i, x := range left.Items {
+			if one, ok := x.(*nbt.Compound); ok && i < mostSpoils {
+				list.Append(one.Clone().Put("Slot", int8(i)))
+			}
+		}
+		v.spoils = b.env.Goods.Inventory(list.Len())
+		v.spoils.Read(list)
+	}
+	return v
+}
+
+func (v *vault) Save(into *nbt.Compound) {
+	if v.config != nil {
+		into.Put("config", v.config)
+	}
+	server := nbt.NewCompound().Put("rewarded_players", savedIDs(v.served)).Put("state_updating_resumes_at", v.resume)
+	if v.spoils != nil {
+		left := &nbt.List{}
+		for _, x := range v.spoils.Write().Items {
+			one := x.(*nbt.Compound).Clone()
+			one.Delete("Slot")
+			left.Append(one)
+		}
+		server.Put("items_to_eject", left).Put("total_ejections_needed", int32(v.spoils.Len()))
+	}
+	into.Put("server_data", server).Put("shared_data", v.shared())
+}
+
+func (v *vault) shared() *nbt.Compound {
+	c := nbt.NewCompound().Put("connected_players", savedIDs(v.watched)).Put("connected_particles_range", v.far)
+	if v.display != nil {
+		c.Put("display_item", v.display)
+	}
+	return c
+}
+
+func (v *vault) ClientData() *nbt.Compound { return nbt.NewCompound().Put("shared_data", v.shared()) }
+
+func (l *level) vaultAt(p pos) *vault {
+	if e := l.entity(p); e != nil {
+		v, _ := e.Data.(*vault)
+		return v
+	}
+	return nil
+}
+
+// newGuest reports whether somebody is near who has not opened the vault yet.
+func (l *level) newGuest(p pos, v *vault, reach float64) bool {
+	middle := block.Middle(p)
+	v.watched = v.watched[:0]
+	for _, e := range l.playersIn(box(p, reach)) {
+		if apart(e.Body.Pos, middle) <= reach*reach && !slices.Contains(v.served, e.UUID) {
+			v.watched = append(v.watched, e.UUID)
+		}
+	}
+	return len(v.watched) > 0
+}
+
+// present puts something else that the vault may give out behind its bars.
+func (l *level) present(p pos, s state, v *vault) {
+	table := v.show
+	if table == "" {
+		table = v.table
+	}
+	v.display = nil
+	if all := l.rollAt(p, s, table); len(all) > 0 && l.b.env.Goods != nil {
+		one := l.b.env.Goods.Inventory(1)
+		one.Set(0, all[l.b.rand.IntN(len(all))])
+		if list := one.Write(); list.Len() > 0 {
+			v.display = list.Items[0].(*nbt.Compound).Clone()
+			v.display.Delete("Slot")
+		}
+	}
+	l.refresh(p)
+}
+
+func (l *level) setVault(p pos, s state, to int, sound registry.ID) state {
+	next := l.b.table.With(s, block.VaultState, to)
+	l.set(p, next, notify)
+	l.sound(p, sound, 1, 0.8+l.b.rand.Float32()*0.4, 0)
+	return next
+}
+
+func runVault(l *level, p pos, s state, e *world.BlockEntity) {
+	v, ok := e.Data.(*vault)
+	if !ok || l.world.Time < v.resume {
+		return
+	}
+	t, x, now := l.b.table, &l.b.sounds, l.world.Time
+	ominous := int32(0)
+	if t.Is(s, block.Ominous) {
+		ominous = 1
+	}
+	switch t.Get(s, block.VaultState) {
+	case block.VaultInactive:
+		if l.newGuest(p, v, v.near) {
+			l.setVault(p, s, block.VaultActive, x.VaultWakes)
+			l.happen(p, "ANIMATION_VAULT_ACTIVATE", ominous, 0)
+			l.present(p, s, v)
+		}
+		v.resume = now + vaultLooks
+	case block.VaultActive:
+		if !l.newGuest(p, v, v.far) {
+			l.setVault(p, s, block.VaultInactive, x.VaultSleeps)
+			l.happen(p, "ANIMATION_VAULT_DEACTIVATE", ominous, 0)
+			v.display = nil
+			l.refresh(p)
+		} else {
+			l.present(p, s, v)
+		}
+		v.resume = now + vaultLooks
+	case block.VaultUnlocking:
+		l.setVault(p, s, block.VaultEjecting, x.VaultOpens)
+		v.resume = now + vaultLooks
+	default:
+		if v.spoils == nil || v.given >= v.spoils.Len() {
+			v.spoils = nil
+			next := block.VaultInactive
+			if l.newGuest(p, v, v.near) {
+				next = block.VaultActive
+			}
+			l.setVault(p, s, next, x.VaultShuts)
+		} else {
+			next := v.spoils.Get(v.given)
+			l.eject(p, v.spoils.Take(v.given, next.Count))
+			v.given++
+			l.sound(p, x.VaultEjects, 1, 0.8+l.b.rand.Float32()*0.4, 0)
+			l.happen(p, "ANIMATION_VAULT_EJECT_ITEM", 0, 0)
+		}
+		v.resume = now + vaultLooks
+		l.kept(p)
+	}
+}
+
+func useVaultWith(l *level, p pos, s state, c *Click) result {
+	v := l.vaultAt(p)
+	if v == nil || l.b.table.Get(s, block.VaultState) != block.VaultActive {
+		return passed
+	}
+	who := c.By.Body().UUID
+	if c.Stack.Item != v.key || v.key == registry.None {
+		l.sound(p, l.b.sounds.VaultRefuses, 1, 1, 0)
+		return done
+	}
+	if slices.Contains(v.served, who) {
+		l.sound(p, l.b.sounds.VaultKnows, 1, 1, 0)
+		return done
+	}
+	spoils := l.rollAt(p, s, v.table)
+	if len(spoils) == 0 || l.b.env.Goods == nil {
+		return passed
+	}
+	l.spend(c)
+	spoils = spoils[:min(len(spoils), mostSpoils)]
+	v.spoils, v.given = l.b.env.Goods.Inventory(len(spoils)), 0
+	for i, x := range spoils {
+		v.spoils.Set(i, x)
+	}
+	if v.served = append(v.served, who); len(v.served) > vaultRemember {
+		v.served = slices.Delete(v.served, 0, len(v.served)-vaultRemember)
+	}
+	v.resume = l.world.Time + vaultUnlocks
+	l.setVault(p, s, block.VaultUnlocking, l.b.sounds.VaultTakesKey)
+	return done
+}
+
+// spillVault keeps what a broken vault had not given out yet.
+func spillVault(l *level, p pos, _ state) {
+	if v := l.vaultAt(p); v != nil && v.spoils != nil {
+		for _, s := range v.spoils.Retire() {
+			l.toss(p, s)
+		}
+		v.spoils = nil
+	}
+}
+
+// --- trial spawners -------------------------------------------------------------------------------------------------
+
+const (
+	trialLooks     = 20 // ticks between two looks for players
+	trialWaits     = 40 // after the last mob
+	trialEjects    = 30
+	trialFar       = 47 // blocks from which on a mob counts as gone
+	mostTrialMobs  = 256
+	mostTrialGuest = 64
+)
+
+// contest is one of the two difficulties of a trial spawner.
+type contest struct {
+	reach                                    int32
+	total, atOnce, morePerPlayer, morePeople float64
+	pause                                    int32
+	mobs, rewards                            []lure
+	mobWeights, rewardWeights                int32
+}
+
+// trial is the data of a trial spawner.
+type trial struct {
+	usual, ominous   *contest
+	reach, rests     int32
+	guests, mobs     []entity.UUID
+	coolsUntil, next int64
+	spawned          int32
+	data             *nbt.Compound // the next being
+	reward           key.Key
+	left             int // players who still get something
+}
+
+// contestOf reads a difficulty, which is a name or written out.
+func (b *Blocks) contestOf(v any) *contest {
+	c := &contest{reach: 4, total: 6, atOnce: 2, morePeople: 2, morePerPlayer: 1, pause: 40}
+	if name, ok := v.(string); ok {
+		space, path, _ := strings.Cut(name, ":")
+		doc, _ := b.data.Files("data/" + space + "/trial_spawner/" + path + ".json")
+		var tree map[string]any
+		if json.Unmarshal(doc, &tree) != nil {
+			return c
+		}
+		v = treeOf(tree)
+	}
+	saved, ok := v.(*nbt.Compound)
+	if !ok {
+		return c
+	}
+	for name, at := range map[string]*float64{
+		"total_mobs": &c.total, "simultaneous_mobs": &c.atOnce, "total_mobs_added_per_player": &c.morePeople, "simultaneous_mobs_added_per_player": &c.morePerPlayer,
+	} {
+		if n, ok := saved.Float64(name); ok {
+			*at = min(max(n, 0), mostTrialMobs)
+		}
+	}
+	for name, at := range map[string]*int32{"spawn_range": &c.reach, "ticks_between_spawn": &c.pause} {
+		if n, ok := saved.Float64(name); ok {
+			*at = min(max(int32(n), 1), 1<<15)
+		}
+	}
+	list := func(name string) (all []lure, sum int32) {
+		items, _ := saved.List(name)
+		if items == nil {
+			return nil, 0
+		}
+		for _, x := range items.Items {
+			one, _ := x.(*nbt.Compound)
+			weight, _ := one.Float64("weight")
+			data, ok := one.Compound("data")
+			if table, named := one.String("data"); named {
+				data, ok = nbt.NewCompound().Put("table", table), true
+			}
+			if ok && weight > 0 && weight < 1<<15 {
+				all, sum = append(all, lure{int32(weight), data}), sum+int32(weight)
+			}
+		}
+		return all, sum
+	}
+	c.mobs, c.mobWeights = list("spawn_potentials")
+	if c.rewards, c.rewardWeights = list("loot_tables_to_eject"); len(c.rewards) == 0 {
+		for _, name := range [...]string{"consumables", "key"} {
+			c.rewards = append(c.rewards, lure{1, nbt.NewCompound().Put("table", "minecraft:spawners/trial_chamber/"+name)})
+		}
+		c.rewardWeights = 2
+	}
+	return c
+}
+
+func (l *level) draw(all []lure, weights int32) *nbt.Compound {
+	if weights <= 0 {
+		return nil
+	}
+	n := l.b.rand.Int32N(weights)
+	for _, x := range all {
+		if n -= x.weight; n < 0 {
+			return x.data
+		}
+	}
+	return nil
+}
+
+func newTrial(l *level, _ pos, _ state) entityData { return readTrial(l.b, nbt.NewCompound()) }
+
+func readTrial(b *Blocks, saved *nbt.Compound) entityData {
+	d := &trial{reach: 14, rests: 36000}
+	normal, _ := saved.Get("normal_config")
+	hard, ok := saved.Get("ominous_config")
+	d.usual = b.contestOf(normal)
+	if d.ominous = d.usual; ok {
+		d.ominous = b.contestOf(hard)
+	}
+	if n, ok := saved.Int32("required_player_range"); ok {
+		d.reach = min(max(n, 1), 128)
+	}
+	if n, ok := saved.Int32("target_cooldown_length"); ok {
+		d.rests = max(n, 0)
+	}
+	guests, _ := saved.List("registered_players")
+	mobs, _ := saved.List("current_mobs")
+	d.guests, d.mobs = readIDs(guests), readIDs(mobs)
+	d.coolsUntil, _ = saved.Int64("cooldown_ends_at")
+	d.next, _ = saved.Int64("next_mob_spawns_at")
+	d.spawned, _ = saved.Int32("total_mobs_spawned")
+	d.data, _ = saved.Compound("spawn_data")
+	reward, _ := saved.String("ejecting_loot_table")
+	d.reward, d.left = key.Key(reward), len(d.guests)
+	return d
+}
+
+func (d *trial) Save(into *nbt.Compound) {
+	into.Put("registered_players", savedIDs(d.guests)).Put("current_mobs", savedIDs(d.mobs)).Put("cooldown_ends_at", d.coolsUntil).
+		Put("next_mob_spawns_at", d.next).Put("total_mobs_spawned", d.spawned)
+	into.Delete("spawn_data")
+	if d.data != nil {
+		into.Put("spawn_data", d.data)
+	}
+	into.Delete("ejecting_loot_table")
+	if d.reward != "" {
+		into.Put("ejecting_loot_table", string(d.reward))
+	}
+}
+
+// ClientData shows the being inside.
+func (d *trial) ClientData() *nbt.Compound {
+	if d.data == nil {
+		return nil
+	}
+	return nbt.NewCompound().Put("spawn_data", d.data)
+}
+
+func (d *trial) forget() {
+	d.guests, d.mobs, d.next, d.spawned, d.reward, d.left = nil, nil, 0, 0, "", 0
+}
+
+// meet notes the players who take part, and reports whether there is a new one.
+func (d *trial) meet(l *level, p pos) (more bool) {
+	reach, middle := float64(d.reach), block.Middle(p)
+	for _, e := range l.playersIn(box(p, reach)) {
+		if len(d.guests) < mostTrialGuest && apart(e.Body.Pos, middle) <= reach*reach && !l.b.env.Beings.Describe(e).Creative && !slices.Contains(d.guests, e.UUID) {
+			d.guests, more = append(d.guests, e.UUID), true
+		}
+	}
+	return more
+}
+
+func (l *level) setTrial(p pos, s state, to int) {
+	l.set(p, l.b.table.With(s, block.TrialState, to), notify)
+}
+
+var anyLightAtAll = nbt.NewCompound().
+	Put("block_light_limit", nbt.NewCompound().Put("min_inclusive", int32(0)).Put("max_inclusive", int32(15))).
+	Put("sky_light_limit", nbt.NewCompound().Put("min_inclusive", int32(0)).Put("max_inclusive", int32(15)))
+
+func runTrial(l *level, p pos, s state, e *world.BlockEntity) {
+	d, ok := e.Data.(*trial)
+	if !ok {
+		return
+	}
+	t, now := l.b.table, l.world.Time
+	c, ominous := d.usual, int32(0)
+	if t.Is(s, block.Ominous) {
+		c, ominous = d.ominous, 1
+	}
+	looks := (now+int64(p.X)+int64(p.Z))%trialLooks == 0
+	switch t.Get(s, block.TrialState) {
+	case block.TrialInactive:
+		if looks && len(c.mobs) > 0 {
+			d.data = l.draw(c.mobs, c.mobWeights)
+			l.setTrial(p, s, block.TrialWaiting)
+			l.refresh(p)
+		}
+	case block.TrialWaiting:
+		if !looks || l.b.env.Rules.Difficulty(l.Level) == 0 || !l.flag("minecraft:spawner_blocks_work") {
+			return
+		}
+		if d.data == nil {
+			if d.data = l.draw(c.mobs, c.mobWeights); d.data == nil {
+				l.setTrial(p, s, block.TrialInactive)
+				return
+			}
+			l.refresh(p)
+		}
+		if d.meet(l, p) {
+			l.happen(p, "PARTICLES_TRIAL_SPAWNER_DETECT_PLAYER", int32(len(d.guests)), 0)
+			l.sound(p, l.b.sounds.TrialSees, 1, 1, 0)
+			d.next = now + int64(c.pause)
+			l.setTrial(p, s, block.TrialActive)
+		}
+	case block.TrialActive:
+		l.fightTrial(p, s, e, d, c, ominous, looks)
+	case block.TrialEmptied:
+		if now >= d.next {
+			l.sound(p, l.b.sounds.TrialOpens, 1, 1, 0)
+			d.reward, d.left, d.next = "", len(d.guests), now+trialEjects
+			if x := l.draw(c.rewards, c.rewardWeights); x != nil {
+				table, _ := x.String("table")
+				d.reward = key.Key(table)
+			}
+			l.setTrial(p, s, block.TrialRewards)
+		}
+	case block.TrialRewards:
+		if now < d.next {
+			return
+		}
+		if d.left <= 0 {
+			l.sound(p, l.b.sounds.TrialShuts, 1, 1, 0)
+			d.forget()
+			l.setTrial(p, s, block.TrialCooling)
+			return
+		}
+		d.left--
+		d.next = now + trialEjects
+		l.kept(p)
+		for _, x := range l.rollAt(p, s, d.reward) {
+			l.eject(p, x)
+		}
+		l.sound(p, l.b.sounds.TrialEjects, 1, 1, 0)
+		l.happen(p, "ANIMATION_TRIAL_SPAWNER_EJECT_ITEM", 0, 0)
+	default:
+		if now >= d.coolsUntil {
+			d.coolsUntil = 0
+			l.setTrial(p, t.Put(s, block.Ominous, false), block.TrialWaiting)
+		}
+	}
+}
+
+// kept marks the chunk of a block as changed.
+func (l *level) kept(p pos) {
+	if c := l.world.Column(p.Chunk()); c != nil {
+		c.Dirty = true
+	}
+}
+
+// fightTrial sends in one being after the other until all have been beaten.
+func (l *level) fightTrial(p pos, s state, e *world.BlockEntity, d *trial, c *contest, ominous int32, looks bool) {
+	now := l.world.Time
+	if looks {
+		d.meet(l, p)
+		middle := block.Middle(p)
+		d.mobs = slices.DeleteFunc(d.mobs, func(id entity.UUID) bool {
+			o := l.Ents.ByUUID(id)
+			return o == nil || o.Removed != entity.Alive || !l.b.env.Beings.Describe(o).Living || apart(o.Body.Pos, middle) > trialFar*trialFar
+		})
+	}
+	more := float64(max(len(d.guests)-1, 0))
+	total, atOnce := int32(c.total+c.morePeople*more), int32(c.atOnce+c.morePerPlayer*more)
+	if d.spawned >= total {
+		if len(d.mobs) == 0 {
+			d.coolsUntil, d.next = now+int64(d.rests), now+trialWaits
+			l.setTrial(p, s, block.TrialEmptied)
+		}
+		return
+	}
+	if now < d.next || int32(len(d.mobs)) >= atOnce || d.data == nil {
+		return
+	}
+	being, ok := d.data.Compound("entity")
+	if !ok {
+		return
+	}
+	brood := Brood{Being: being, Rules: anyLightAtAll, Reach: c.reach, Crowd: mostTrialMobs, Trial: true}
+	if birth := l.b.env.Beings.Release(l.place(p, s), &brood); birth != Born || brood.Born == nil {
+		if birth != NoRoom {
+			d.next = now + int64(c.pause)
+		}
+		return
+	}
+	if l.entity(p) != e || l.get(p) != s {
+		return
+	}
+	d.mobs = append(d.mobs, brood.Born.UUID)
+	d.spawned++
+	d.next = now + int64(c.pause)
+	d.data = l.draw(c.mobs, c.mobWeights)
+	l.sound(p, l.b.sounds.TrialSpawns, 1, 1, 0)
+	l.happen(p, "PARTICLES_TRIAL_SPAWNER_SPAWN", ominous, 0)
+	l.happen(block.At(brood.Born.Body.Pos), "PARTICLES_TRIAL_SPAWNER_SPAWN_MOB_AT", ominous, 0)
+	l.refresh(p)
+}
+
+func useTrialWith(l *level, p pos, s state, c *Click) result {
+	b := l.b
+	kind := b.data.Items[c.Stack.Item].Entity
+	e := l.entity(p)
+	if kind <= 0 || int(kind) >= len(b.data.Entities) || !b.data.Entities[kind].Is("Mob") || e == nil || !c.By.Builds(p, s) {
+		return passed
+	}
+	d, ok := e.Data.(*trial)
+	if !ok {
+		return passed
+	}
+	d.forget()
+	d.data = nbt.NewCompound().Put("entity", nbt.NewCompound().Put("id", string(b.data.Entities[kind].Key)))
+	own := *d.usual
+	own.mobs, own.mobWeights = []lure{{1, d.data}}, 1
+	d.usual, d.ominous = &own, &own
+	l.setTrial(p, s, block.TrialWaiting)
+	l.refresh(p)
+	l.spend(c)
+	return done
+}

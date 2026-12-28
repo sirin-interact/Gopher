@@ -206,7 +206,7 @@ func caneStands(l *level, p pos, s state) bool {
 func lilyStands(l *level, p pos, s state) bool {
 	t := l.b.table
 	below := l.get(block.Next(p, geom.Down))
-	return (t.Fluid(below).Source && t.Liquid(below) == block.Water || t.In(below, l.b.tags.Ice)) && t.Fluid(l.get(p)).Amount == 0
+	return (t.Fluid(below).Source && t.Liquid(below) == block.Water || t.In(below, l.b.tags.HoldsLily)) && t.Fluid(l.get(p)).Amount == 0
 }
 
 func spawnStands(l *level, p pos, _ state) bool {

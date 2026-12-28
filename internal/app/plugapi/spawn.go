@@ -176,9 +176,6 @@ func (a *API) spawning(e *entity.Entity, reason string) bool {
 	if it, ok := e.Logic.(*entities.Item); ok {
 		return a.appearing(e, it.Stack)
 	}
-	if a.data.Entities[e.Type].Is("VehicleEntity") && !a.creating(e) {
-		return false
-	}
 	if !a.bus.Wants(event.KindCreatureSpawn) {
 		return true
 	}

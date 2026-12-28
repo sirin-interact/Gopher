@@ -34,7 +34,7 @@ type bursts struct {
 	keeps        bool
 }
 
-func (l *bursts) Bursting(*entity.Entity) bool { l.bangs++; return !l.refuses }
+func (l *bursts) Blasting(*entity.Entity) bool { l.bangs++; return !l.refuses }
 func (l *bursts) Boosting(_ *Player, _ *entity.Entity, _ item.Stack, _ bool, uses *bool) bool {
 	l.pulls++
 	*uses = !l.keeps
