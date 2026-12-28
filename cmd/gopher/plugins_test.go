@@ -535,5 +535,5 @@ func TestCrowdWithPlugins(t *testing.T) {
 	r.wantEnd(exitOK)
 	r.quiet()
 	t.Logf("largest memory: server %d MiB, plugin host %d MiB", most[0], most[1])
-	r.checkTicks(15*time.Millisecond, 1) // plugins may write files when somebody leaves
+	r.checkTicks(15*time.Millisecond, 3) // plugins read and write files on the thread of the server
 }
