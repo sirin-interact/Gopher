@@ -24,16 +24,21 @@ final class PluginFolder {
     private static final String DESCRIPTOR = "plugin.yml";
 
     private final Path folder;
+    private final List<Path> more;
     private final Logger logger;
 
-    PluginFolder(Path folder, Logger logger) {
+    /** The other places are jars or folders with jars. */
+    PluginFolder(Path folder, List<Path> more, Logger logger) {
         this.folder = folder;
+        this.more = more;
         this.logger = logger;
     }
 
     List<PluginEntry> read() {
         List<PluginEntry> found = new ArrayList<>();
-        for (Path file : jars(folder)) {
+        List<Path> files = new ArrayList<>(jars(folder));
+        more.forEach(place -> files.addAll(Files.isDirectory(place) ? jars(place) : List.of(place)));
+        for (Path file : files) {
             try {
                 found.add(read(file));
             } catch (IOException | InvalidDescriptionException e) {

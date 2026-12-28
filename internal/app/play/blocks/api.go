@@ -5,6 +5,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -104,3 +105,28 @@ func (b *Blocks) Saved(l *tick.Level, at geom.BlockPos) *nbt.Compound { return b
 
 // Table answers questions about states.
 func (b *Blocks) Table() *block.Table { return b.table }
+
+// Harvests tells whether a block drops something when it is broken with a tool.
+func (b *Blocks) Harvests(tool item.Stack, s registry.State) bool {
+	t := b.env.Items.Tool(tool)
+	return b.harvests(&t, s)
+}
+
+// Inventories returns what the container at a place holds, after its loot was laid out. Of a large chest it is only the half
+// at the place, unless whole is set. Then the half with the first slots comes first.
+func (b *Blocks) Inventories(l *tick.Level, at geom.BlockPos, whole bool) (list []Inventory) {
+	lvl := b.of(l)
+	first, second, double := at, at, false
+	if whole {
+		first, second, double = lvl.halves(at, lvl.get(at))
+	}
+	if d := lvl.storageAt(first); d != nil {
+		list = append(list, d.Inventory)
+	}
+	if double {
+		if d := lvl.storageAt(second); d != nil {
+			list = append(list, d.Inventory)
+		}
+	}
+	return list
+}

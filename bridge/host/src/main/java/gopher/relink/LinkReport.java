@@ -13,11 +13,17 @@ public record LinkReport(
 
     static final LinkReport EMPTY = new LinkReport(0, Set.of(), Set.of(), Set.of(), false);
 
-    /** One line for the log, or an empty string when there is nothing to say. */
+    /** Whether everything that the plugin names exists here. */
+    public boolean complete() {
+        return broken.isEmpty() && internals.isEmpty();
+    }
+
+    /** One line for the log. */
     public String summary() {
-        StringBuilder text = new StringBuilder();
+        StringBuilder text = new StringBuilder(complete() ? "compatible" : "may miss something");
         if (!adapted.isEmpty()) {
-            text.append(adapted.size()).append(" of ").append(classes).append(" classes adapted to this API");
+            text.append(", ").append(adapted.size()).append(" of ").append(classes)
+                    .append(" classes adapted to this API");
         }
         append(text, broken, "removed API members");
         append(text, internals, "classes of server internals that Gopher does not have");
@@ -28,7 +34,7 @@ public record LinkReport(
         if (names.isEmpty()) {
             return;
         }
-        text.append(text.isEmpty() ? "" : ", ").append("uses ").append(names.size()).append(' ').append(what).append(" (");
+        text.append(", uses ").append(names.size()).append(' ').append(what).append(" (");
         text.append(String.join(", ", names.stream().limit(SHOWN).toList()));
         text.append(names.size() > SHOWN ? ", ...)" : ")");
     }

@@ -24,6 +24,7 @@ type land struct {
 	level     *tick.Level // nil until the chunk service has opened it
 	space     *entity.Space
 	generator *nbt.Compound
+	clock     registry.ID // that day and night follow here, None without one
 
 	rules    []int32       // by registry id
 	ruleData *nbt.Compound // as it was read, with what this version does not know
@@ -134,6 +135,7 @@ func (r rules) SetRule(l *tick.Level, name key.Key, value int32) {
 	switch name {
 	case "minecraft:advance_time":
 		r.publisher.Everyone(r.allClocks())
+		r.drawCurtains(r.drawTime)
 	case "minecraft:immediate_respawn":
 		r.publisher.Everywhere(l, &out.Event{Code: eventInstantRespawn, Value: float32(value)})
 	case "minecraft:limited_crafting":
@@ -220,6 +222,23 @@ type worldClock struct {
 	raw     *nbt.Compound
 }
 
+func (g *Game) defaultClock(d *world.Dimension) registry.ID {
+	types, clocks := g.data.Reg["minecraft:dimension_type"], g.data.Reg[clockRegistry]
+	if types == nil || clocks == nil || d.Type < 0 || int(d.Type) >= len(types.Values) {
+		return registry.None
+	}
+	name, _ := types.Values[d.Type].String("default_clock")
+	return clocks.ID(key.Key(name))
+}
+
+// clockOf returns nil where time stands still.
+func (g *Game) clockOf(l *tick.Level) *worldClock {
+	if id := g.land(l).clock; id >= 0 && int(id) < len(g.clocks) {
+		return &g.clocks[id]
+	}
+	return nil
+}
+
 func (g *Game) loadClocks(saved *nbt.Compound) {
 	r := g.data.Reg[clockRegistry]
 	if r == nil {
@@ -263,6 +282,7 @@ func (g *Game) turnClocks() {
 	}
 	if now := g.levels.info.GameTime; now%heartbeat == 0 {
 		g.publisher.Everyone(&out.Time{Game: now})
+		g.drawCurtains(g.drawTime)
 	}
 }
 
@@ -296,6 +316,7 @@ func (t timepiece) SetClock(id registry.ID, to cmds.Clock) {
 	}
 	c.Clock = to
 	t.publisher.Everyone(&out.Time{Game: t.levels.info.GameTime, Clocks: []out.Clock{t.clockMessage(int(id))}})
+	t.drawCurtains(t.drawTime)
 }
 
 // turnSky moves on what changes by itself.

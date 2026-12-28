@@ -15,6 +15,7 @@ type sky struct {
 	clear, rain, thunder int32
 	raining, thundering  bool
 	wet, dark            float32 // how far rain and thunder have come, from 0 to 1
+	darkness             uint8   // of night and weather
 }
 
 // Ticks that weather lasts: at least the first number, less than the sum.
@@ -90,6 +91,7 @@ func (g *Game) turnWeather(l *land) {
 	}
 	wet, dark := s.wet, s.dark
 	s.wet, s.dark = towards(wet, s.raining), towards(dark, s.thundering)
+	s.darkness = darknessAt(heavens{g}.DayTime(l.level), s.wet, s.dark)
 	switch {
 	case wet == 0 && s.wet > 0:
 		g.publisher.Everywhere(l.level, &out.Event{Code: eventRain})
@@ -101,6 +103,9 @@ func (g *Game) turnWeather(l *land) {
 	}
 	if dark != s.dark {
 		g.publisher.Everywhere(l.level, &out.Event{Code: eventThunderLevel, Value: s.dark})
+	}
+	if wet != s.wet || dark != s.dark {
+		g.drawCurtains(g.drawWeather)
 	}
 }
 

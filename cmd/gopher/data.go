@@ -47,8 +47,17 @@ func prepare(line cli.Line, problems io.Writer) int {
 		logger.Errorf("%v", err)
 		return exitFailed
 	}
+	files, err := provisioner(line, agreed || line.EULA, logger)
+	if err != nil {
+		logger.Errorf("%v", err)
+		return exitFailed
+	}
 	for _, version := range versions {
-		if _, err := pack(ctx, line, version, agreed || line.EULA, logger); err != nil {
+		_, err := files.Pack(ctx, version)
+		if err == nil && len(hostJar) > 0 {
+			err = fetchLibraries(ctx, files, version)
+		}
+		if err != nil {
 			logger.Errorf("%v", err)
 			return exitFailed
 		}
@@ -57,25 +66,17 @@ func prepare(line cli.Line, problems io.Writer) int {
 	return exitOK
 }
 
-func pack(ctx context.Context, line cli.Line, version string, agreed bool, logger log.Logger) (provision.Pack, error) {
-	p, err := provision.New(provision.Options{
+func provisioner(line cli.Line, agreed bool, logger log.Logger) (*provision.Provisioner, error) {
+	return provision.New(provision.Options{
 		ServerDir:    ".",
 		JavaPath:     line.Java,
 		EULAAccepted: agreed,
 		Offline:      line.Offline,
 		Log:          slog.New(records{logger: logger}),
 	})
-	if err != nil {
-		return provision.Pack{}, err
-	}
-	return p.Pack(ctx, version)
 }
 
-func loadData(ctx context.Context, line cli.Line, agreed bool, logger log.Logger) (*registry.Data, error) {
-	files, err := pack(ctx, line, minecraft, agreed, logger)
-	if err != nil {
-		return nil, err
-	}
+func loadData(files provision.Pack, logger log.Logger) (*registry.Data, error) {
 	return versionpack.Load(versionpack.Options{
 		Pack:    files.Static,
 		Bundle:  files.Datapack,

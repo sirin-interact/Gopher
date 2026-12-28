@@ -16,6 +16,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/cli"
 	"github.com/sirin-interact/gopher/internal/adapter/config"
 	"github.com/sirin-interact/gopher/internal/adapter/console/rcon"
+	"github.com/sirin-interact/gopher/internal/adapter/pluginhost"
+	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/app/game"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -47,16 +49,19 @@ type site struct {
 	background *work.JobPool
 	helpers    int // workers of background
 	arena      *offheap.Arena[world.Class, world.Ref]
+	pack       provision.Pack
 	data       *registry.Data
-	game       *game.Game  // belongs to the tick goroutine
-	running    atomic.Bool // ticks have begun
+	host       *pluginhost.Host // nil without plugins
+	flags      []string         // for its JVM
+	game       *game.Game       // belongs to the tick goroutine
+	running    atomic.Bool      // ticks have begun
 }
 
 // serve runs the server until it is told to stop and returns the exit code.
-func serve(line cli.Line, settings *config.Config, agreed bool, t *terminal) (code int, err error) {
+func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *terminal) (code int, err error) {
 	s := &site{line: line, settings: settings, agreed: agreed, terminal: t, log: t.logger}
 	warnAbout(settings, s.log)
-	plan, err := divideMemory(line, false, s.log)
+	plan, err := divideMemory(line, plugins, s.log)
 	if err != nil {
 		return 0, err
 	}
@@ -74,7 +79,11 @@ func serve(line cli.Line, settings *config.Config, agreed bool, t *terminal) (co
 		s.server.Engine().Post(func() { panic(p) }) // the tick goroutine saves the world and ends the process
 	})
 	defer s.background.Close()
-	s.server = server.New(server.Options{
+	files, err := provisioner(line, agreed, s.log)
+	if err != nil {
+		return 0, err
+	}
+	o := server.Options{
 		Clock:   tick.Clock{Now: clock.Now, Pause: func() { spin.Pause(shortSpin) }},
 		Started: t.began,
 		Pool:    s.pool, Slots: s.arena, Log: s.log,
@@ -83,13 +92,22 @@ func serve(line cli.Line, settings *config.Config, agreed bool, t *terminal) (co
 			t.output.Flush(flushTimeout)
 			os.Exit(code)
 		},
-		Watchdog: server.Watchdog{Warn: 10 * time.Second, Every: 5 * time.Second, Timeout: time.Minute},
+		Watchdog: watchdog(),
 		Prepare: []func(context.Context) error{func(ctx context.Context) (err error) {
-			s.data, err = loadData(ctx, line, agreed, s.log)
+			if s.pack, err = files.Pack(ctx, minecraft); err == nil {
+				s.data, err = loadData(s.pack, s.log)
+			}
 			return err
 		}},
 		Assemble: s.assemble,
-	})
+	}
+	if plugins {
+		s.flags = plan.Flags
+		s.host = s.newHost()
+		o.Host = s.host
+		o.Prepare = append(o.Prepare, func(ctx context.Context) error { return s.prepareHost(ctx, files) })
+	}
+	s.server = server.New(o)
 	quit := make(chan struct{})
 	defer close(quit)
 	go s.obey(quit)

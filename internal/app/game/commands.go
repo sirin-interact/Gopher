@@ -27,7 +27,7 @@ import (
 
 const lookupTimeout = 15 * time.Second
 
-func (g *Game) addCommands() error {
+func (g *Game) addCommands() {
 	o := &g.opt
 	env := cmds.Env{
 		Data: g.data, Lang: g.lang, Version: o.Version, Stop: o.Stop,
@@ -35,7 +35,7 @@ func (g *Game) addCommands() error {
 		Levels:  g.openLevels,
 		Seed:    func(*tick.Level) int64 { return g.levels.info.Seed },
 		Players: crowd{g}, Entities: population{g}, Components: components{g}, Chat: chat{g}, Modes: modes{g}, Mover: mover{g},
-		Inventories: pockets{g}, Blocks: blocks{g}, Spawner: spawner{g}, Vitals: vitals{g}, Experience: experience{g},
+		Inventories: pockets{g}, Blocks: g.blocks, Spawner: spawner{g}, Vitals: vitals{g}, Experience: experience{g},
 		Rules: rules{g}, Difficulty: rules{g}, Weather: weather{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g},
 		Access: &cmds.Access{
 			Ops: o.Lists.Ops, Whitelist: o.Lists.Whitelist, Bans: o.Lists.Bans, AddressBans: o.Lists.AddressBans,
@@ -49,7 +49,6 @@ func (g *Game) addCommands() error {
 	if err := g.commands.AddAliases(o.Aliases); err != nil {
 		g.log.Warnf("%v", err)
 	}
-	return nil
 }
 
 func (g *Game) openLevels() []*tick.Level {
@@ -64,12 +63,12 @@ func (g *Game) openLevels() []*tick.Level {
 
 // Execute runs a line of the console. Any goroutine may call it; the answers go to the log.
 func (g *Game) Execute(line string) {
-	g.opt.Engine.Post(func() { g.commands.Run(g.commands.ConsoleSource(false), line) })
+	g.opt.Engine.Post(func() { g.execute(line) })
 }
 
 // Complete completes a line of the console. Any goroutine but the one of the ticks.
 func (g *Game) Complete(ctx context.Context, line string) (list []string) {
-	if g.opt.Engine.Ask(ctx, func() { list = g.commands.Complete(line) }) != nil {
+	if g.opt.Engine.Ask(ctx, func() { list = g.complete(line) }) != nil {
 		return nil
 	}
 	return list
@@ -89,17 +88,11 @@ func (r *remote) Send(t text.Text) {
 }
 
 // Remote runs a line and returns what was answered at once. Any goroutine but the one of the ticks.
-func (g *Game) Remote(ctx context.Context, line string) string {
-	r := &remote{game: g}
-	err := g.opt.Engine.Ask(ctx, func() {
-		src := g.commands.ConsoleSource(false)
-		src.Sender = r
-		g.commands.Run(src, line)
-	})
-	if err != nil {
+func (g *Game) Remote(ctx context.Context, line string) (answer string) {
+	if g.opt.Engine.Ask(ctx, func() { answer = g.answer(line) }) != nil {
 		return "The server is stopping"
 	}
-	return r.said.String()
+	return answer
 }
 
 // player is a person as commands see it. Two of them are equal when they stand for the same person.
@@ -203,6 +196,14 @@ func (c components) Check(id registry.ID, value any) (any, error) {
 }
 
 func (c components) Get(s item.Stack, id registry.ID) (any, bool) { return c.items.Get(s, id) }
+
+// Component turns the saved form of an item component into the one the game works with. Any goroutine.
+func (g *Game) Component(id registry.ID, saved any) any {
+	if v, err := (components{g}).Check(id, saved); err == nil {
+		return v
+	}
+	return saved
+}
 
 // chat delivers what commands say.
 type chat struct{ *Game }
@@ -351,6 +352,7 @@ func (s spawner) Summon(l *tick.Level, kind registry.ID, at geom.Vec3, rot geom.
 	} else if err != nil {
 		return nil, err
 	}
+	s.blocks.Track(l, e)
 	return e, nil
 }
 

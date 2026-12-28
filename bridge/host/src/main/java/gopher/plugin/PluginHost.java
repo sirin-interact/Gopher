@@ -14,6 +14,7 @@ import io.papermc.paper.plugin.loader.PluginClasspathBuilder;
 import io.papermc.paper.plugin.loader.PluginLoader;
 import io.papermc.paper.plugin.loader.library.ClassPathLibrary;
 import io.papermc.paper.plugin.provider.entrypoint.DependencyContext;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -61,6 +62,8 @@ import org.bukkit.plugin.java.PluginClassLoader;
 public final class PluginHost implements DependencyContext {
     public static final String UPDATE_FOLDER = "update";
     private static final String BLOCKED = "blocked-plugins.txt";
+    /** Names further jars and folders with jars, separated like a class path. */
+    private static final String MORE_PLUGINS = "gopher.plugins.more";
     private static volatile PluginHost current;
 
     private final HostContext context;
@@ -129,7 +132,7 @@ public final class PluginHost implements DependencyContext {
     public void discover() {
         Map<String, String> blocked = blockedPlugins();
         Map<String, PluginEntry> found = new LinkedHashMap<>();
-        for (PluginEntry entry : new PluginFolder(folder, logger).read()) {
+        for (PluginEntry entry : new PluginFolder(folder, morePlugins(), logger).read()) {
             String reason = blocked.get(entry.name());
             if (reason != null) {
                 logger.severe(entry.name() + " " + entry.meta.getVersion() + " is not loaded: it " + reason
@@ -148,6 +151,11 @@ public final class PluginHost implements DependencyContext {
             plugins.get(i).index = i;
         }
         permissionFile = new PermissionFile(context.serverFolder(), Bukkit.getPluginManager(), logger);
+    }
+
+    private List<Path> morePlugins() {
+        return Arrays.stream(System.getProperty(MORE_PLUGINS, "").split(File.pathSeparator))
+                .filter(name -> !name.isEmpty()).map(context.serverFolder()::resolve).toList();
     }
 
     private static Map<String, String> blockedPlugins() {
@@ -185,10 +193,8 @@ public final class PluginHost implements DependencyContext {
 
     private void reportLinks(PluginEntry entry) {
         LinkReport report = entry.relinker.report();
-        if (!report.summary().isEmpty()) {
-            logger.log(report.internals().isEmpty() ? Level.INFO : Level.WARNING,
-                    entry.name() + ": " + report.summary());
-        }
+        String about = entry.name() + " " + entry.meta.getVersion() + ": " + report.summary();
+        logger.log(report.internals().isEmpty() ? Level.INFO : Level.WARNING, about);
     }
 
     /** Runs the loaders and bootstrappers of paper-plugin.yml plugins, before anything else of any plugin. */

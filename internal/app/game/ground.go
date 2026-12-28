@@ -1,0 +1,222 @@
+package game
+
+import (
+	"math"
+
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/blocks"
+	"github.com/sirin-interact/gopher/internal/app/play/blocks/bind"
+	"github.com/sirin-interact/gopher/internal/app/play/blocks/flora"
+	"github.com/sirin-interact/gopher/internal/app/play/container"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+const gamemasters = 2 // operator level from which on command blocks can be placed
+
+func (g *Game) addBlocks(table *block.Table) (err error) {
+	o := &g.opt
+	beings := bind.NewBeings(o.Data, g.entities, others{g}, g.rand.Uint64())
+	env := blocks.Env{
+		Data: o.Data, Items: g.goods, Goods: g.goods, Spoils: g.goods, Flora: flora.New(table), Rules: rules{g}, Sky: heavens{g}, Audience: g.publisher,
+		Beings: beings, Log: g.log, Active: g.chunks.Active, Regions: g.chunks.Regions, MostTNT: o.MostTNT, Chained: o.Chained, Seed: g.rand.Uint64(),
+	}
+	if g.api != nil {
+		env.Listener = clicks{g.blockEvents(), g}
+	}
+	if g.blocks, err = blocks.New(env); err != nil {
+		return err
+	}
+	g.windows = bind.Screens{Blocks: g.blocks, Ents: g.entities, Log: g.log, Rest: closed{}, Of: func(p *entities.Player) *container.Screen {
+		if who := g.byBody[p.ID]; who != nil {
+			return who.screen
+		}
+		return nil
+	}}
+	g.hands = bind.NewHands(g.blocks.Table(), beings, windows{g})
+	g.hands.Master = func(p *entities.Player) bool {
+		s := g.sessions.Of(p.ID)
+		return s != nil && s.May(gamemasters, "")
+	}
+	return nil
+}
+
+// windows shows blocks to players.
+type windows struct{ *Game }
+
+func (w windows) Open(p *entities.Player, at blocks.Place, what blocks.Window) {
+	if w.api != nil && what.Kind == blocks.Container {
+		w.api.HolderOf(at.Level, at.Pos, true)
+	}
+	w.Game.windows.Open(p, at, what)
+}
+
+func (w windows) Sleep(p *entities.Player, at geom.BlockPos) { w.Game.windows.Sleep(p, at) }
+
+// closed stands for the windows and beds that do nothing yet.
+type closed struct{}
+
+func (closed) Open(*entities.Player, blocks.Place, blocks.Window) {}
+func (closed) Sleep(*entities.Player, geom.BlockPos)              {}
+
+// others is what blocks do to entities beyond the entity package.
+type others struct{ *Game }
+
+func (o others) Hatch(l *tick.Level, kind key.Key, at geom.Vec3) {
+	id := o.data.ID("minecraft:entity_type", kind)
+	if id == registry.None {
+		return
+	}
+	if _, err := (spawner{o.Game}).Summon(l, id, at, geom.Rot{}, nil); err != nil {
+		o.log.Warnf("%s does not hatch: %v", kind, err)
+	}
+}
+
+func (others) InPortal(*entity.Entity, blocks.Place) {}
+
+func (others) Dispense(_ blocks.Place, _ geom.Face, _ string, s item.Stack, _ *registry.Dispense) (item.Stack, bool) {
+	return s, false
+}
+
+// heavens tells blocks about weather and time.
+type heavens struct{ *Game }
+
+func (h heavens) Raining(l *tick.Level) bool    { return h.land(l).sky.raining }
+func (h heavens) Thundering(l *tick.Level) bool { return h.land(l).sky.thundering }
+func (h heavens) Darkness(l *tick.Level) uint8  { return h.land(l).sky.darkness }
+
+func (h heavens) DayTime(l *tick.Level) int64 {
+	if c := h.clockOf(l); c != nil {
+		return c.Ticks
+	}
+	return 0
+}
+
+const (
+	dayTicks    = 24000
+	mostDark    = 11
+	weatherDims = 5.0 / 16 // share of the light of the sky that rain takes away, and thunder once more
+)
+
+// darknessAt is what is missing of the light of the sky.
+func darknessAt(dayTime int64, wet, dark float32) uint8 {
+	day := float64((dayTime%dayTicks+dayTicks)%dayTicks)/dayTicks - 0.25 // 0 at noon
+	if day < 0 {
+		day++
+	}
+	// The sun moves faster at dawn and dusk than at noon and midnight.
+	turn := day + (0.5-math.Cos(day*math.Pi)/2-day)/3
+	light := 0.5 + 2*min(max(math.Cos(turn*2*math.Pi), -0.25), 0.25)
+	light *= (1 - float64(wet)*weatherDims) * (1 - float64(dark)*weatherDims)
+	return uint8((1 - light) * mostDark)
+}
+
+// thisTick is for the input phase, which comes before the simulation counts the tick.
+func (g *Game) thisTick() uint64 { return g.now + 1 }
+
+func (g *Game) dig(p *person, m in.Dig) {
+	switch m.Action {
+	case in.DropOne, in.DropStack:
+		p.screen.DropHeld(m.Action == in.DropStack)
+	case in.SwapHands:
+		g.swapHands(p)
+	case in.StartDig:
+		if p.busy = g.thisTick(); g.api != nil && !g.api.Striking(p.body, m.Pos, m.Face) {
+			g.blocks.StopDigging(p.hand)
+			g.showBlock(p, m.Pos)
+			return
+		}
+		g.blocks.Dig(p.hand, &m)
+	default:
+		g.blocks.Dig(p.hand, &m)
+	}
+}
+
+// showBlock corrects a client that has guessed wrong.
+func (g *Game) showBlock(p *person, at geom.BlockPos) {
+	if s, ok := p.session.Level().Blocks.Get(at); ok {
+		p.Send(&out.BlockChange{Pos: at, State: s})
+	}
+}
+
+func (g *Game) swapHands(p *person) {
+	if g.api == nil || p.Spectator() {
+		p.screen.SwapHands()
+		return
+	}
+	inv, held := p.screen.Inv, p.body.Held
+	main, off := inv.Get(inventory.Offhand), inv.Get(held)
+	if g.api.Swapping(p.body, &main, &off) && held == p.body.Held {
+		inv.Set(held, main)
+		inv.Set(inventory.Offhand, off)
+	}
+}
+
+// useOn lets a player click a block. The client has already used up what it wanted to place.
+func (g *Game) useOn(p *person, m in.UseOn) {
+	p.click = click{tick: g.thisTick(), off: m.Off, item: true}
+	p.busy = g.thisTick()
+	held := p.hand.Held(m.Off)
+	g.blocks.UseOn(p.hand, &m)
+	if !held.Empty() && g.data.Items[held.Item].Block > 0 && item.Equal(held, p.hand.Held(m.Off)) {
+		p.screen.Resend()
+	}
+}
+
+// use lets a player use what it holds. Clients send that also after a click on a block that led to nothing.
+func (g *Game) use(p *person, m in.Use) {
+	p.busy = g.thisTick()
+	if same := p.click.tick == g.thisTick() && p.click.off == m.Off; same && !p.click.item ||
+		!same && g.api != nil && !g.api.Waving(p.body, m.Off, false) {
+		p.screen.Resend()
+		return
+	}
+	g.blocks.Use(p.hand, m.Off)
+}
+
+// click is the last block that a player has clicked.
+type click struct {
+	tick uint64
+	off  bool
+	item bool // may be used
+}
+
+// clicks remembers whether plugins let a player use an item on a block.
+type clicks struct {
+	bind.Events
+	game *Game
+}
+
+func (l clicks) Using(p blocks.Player, at blocks.Place, c *blocks.Click) (block, item bool) {
+	block, item = l.Events.Using(p, at, c)
+	if who := l.game.personOf(p.Body()); who != nil {
+		who.click.item = item
+	}
+	return block, item
+}
+
+// touch lets blocks feel a player who has moved. fallen is how far it was falling before.
+func (g *Game) touch(p *person, fallen float64) {
+	e, l := p.body.Entity, g.entities.Level(p.body.Entity)
+	g.blocks.Inside(l, e)
+	if !e.Body.OnGround || !p.alive() || g.entities.Level(e) != l {
+		return
+	}
+	below := block.At(geom.Vec3{X: e.Body.Pos.X, Y: e.Body.Pos.Y - soles, Z: e.Body.Pos.Z})
+	if fallen > 0 {
+		g.blocks.Land(l, below, e, fallen)
+	}
+	if e.Removed == entity.Alive && g.entities.Level(e) == l {
+		g.blocks.Step(l, below, e)
+	}
+}
+
+const soles = 0.2 // how far below the feet the block is that carries somebody

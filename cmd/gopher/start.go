@@ -106,11 +106,11 @@ func boot(line cli.Line, t *terminal) (code int, err error) {
 	if err != nil {
 		return 0, err
 	}
-	if plugins {
-		return 0, errors.New("this build of Gopher cannot run plugins yet, and without them the server might be open to everybody. " +
-			"Start it with --no-plugins if that is fine")
+	if plugins && len(hostJar) == 0 {
+		return 0, errors.New("this build of Gopher has no plugin host, and without the plugins the server might be open to everybody. " +
+			"Use a release, or build Gopher with the tag release after the plugin host. Start it with --no-plugins if you do not need them")
 	}
-	return serve(line, settings, agreed, t)
+	return serve(line, settings, agreed, plugins, t)
 }
 
 func divideMemory(line cli.Line, plugins bool, logger log.Logger) (mem.Plan, error) {

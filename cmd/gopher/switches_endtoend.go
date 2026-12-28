@@ -11,6 +11,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/platform/clock"
 	"github.com/sirin-interact/gopher/internal/platform/log"
@@ -21,6 +22,17 @@ const needsEULA = false
 
 // sessionVariable holds the address of the session service of the tests.
 const sessionVariable = "GOPHER_SESSION_SERVICE"
+
+// watchdogVariable is how long a plugin may take before its host is ended.
+const watchdogVariable = "GOPHER_WATCHDOG"
+
+func watchdog() server.Watchdog {
+	limit, err := time.ParseDuration(os.Getenv(watchdogVariable))
+	if err != nil {
+		limit = time.Minute
+	}
+	return server.Watchdog{Warn: limit / 6, Every: limit / 12, Timeout: limit}
+}
 
 type redirect struct{ to *url.URL }
 
