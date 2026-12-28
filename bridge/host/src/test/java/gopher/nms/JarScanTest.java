@@ -77,8 +77,9 @@ class JarScanTest {
         String version = System.getProperty("gopher.version");
         InternalsList list = new InternalsList();
         try {
-            System.setProperty("gopher.version", "1.21.11");
-            assertEquals("needs server internals, but Gopher only has them for Minecraft 26.4.1", list.refusal("ProtocolLib"));
+            System.setProperty("gopher.version", "27.1");
+            assertEquals("needs server internals, but Gopher only has them for Minecraft 26.4.1, 26.3, 26.2, 26.1.2, 1.21.11",
+                    list.refusal("ProtocolLib"));
             assertEquals(null, list.refusal("WorldEdit"));
             System.setProperty("gopher.version", "26.4.1");
             assertEquals("needs server internals, but the official server is missing", list.refusal("ProtocolLib"));

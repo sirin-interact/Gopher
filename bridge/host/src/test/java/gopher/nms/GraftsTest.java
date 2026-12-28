@@ -1,10 +1,141 @@
 package gopher.nms;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.constantpool.StringEntry;
+import java.net.URISyntaxException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.jar.JarFile;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 class GraftsTest {
+    private static final String NEWEST = Differences.VERSIONS.getFirst();
+    private static final String ROOT = "net.minecraft.";
+
     @Test
     void everyLineNamesAMethodThatExists() {
-        new Grafts().check();
+        Differences.VERSIONS.forEach(version -> new Grafts(Differences.of(version)).check());
+    }
+
+    @Test
+    void olderVersionsKeepTheirOwnNames() {
+        Differences older = Differences.of("26.1.2");
+        assertEquals(ROOT + "ChatFormatting", older.type(ROOT + "world.scores.TeamColor"));
+        assertEquals("int", older.type(ROOT + "world.entity.UpdateInterval"));
+        assertTrue(older.lacks(ROOT + "commands.ParseContext"));
+        assertFalse(older.lacks(ROOT + "network.protocol.game.ServerboundAttackPacket"));
+        Differences newest = Differences.of(NEWEST);
+        assertEquals(ROOT + "world.scores.TeamColor", newest.type(ROOT + "world.scores.TeamColor"));
+        assertFalse(newest.lacks(ROOT + "commands.ParseContext"));
+    }
+
+    /**
+     * Compares each version with the newest one. It needs GOPHER_SERVERS, the folder .gopher/cache/server with all versions, and is
+     * what tells the most about a new version.
+     */
+    @Test
+    void fitsTheOfficialClasses() throws IOException {
+        String servers = System.getenv("GOPHER_SERVERS");
+        assumeTrue(servers != null, "needs GOPHER_SERVERS");
+        Set<String> wanted;
+        Set<String> types;
+        try (OfficialServer newest = new OfficialServer(servers, NEWEST)) {
+            wanted = newest.replaced();
+            types = namedByCode();
+            types.removeIf(type -> !newest.has(type));
+        }
+        List<String> complaints = new ArrayList<>();
+        for (String name : Differences.VERSIONS) {
+            try (OfficialServer official = new OfficialServer(servers, name)) {
+                wanted.removeIf(official.version::lacks);
+                Set<String> missing = new TreeSet<>(wanted);
+                missing.removeAll(official.replaced());
+                missing.forEach(member -> complaints.add(name + " has no " + member + ", which grafts.txt replaces"));
+                official.missingTypes(types).forEach(type -> complaints.add(name + " has no " + type));
+            }
+        }
+        assertEquals(List.of(), complaints);
+    }
+
+    /** What looks like an official type in the texts of this package. */
+    private static Set<String> namedByCode() throws IOException {
+        Set<String> types = new TreeSet<>();
+        try (Stream<Path> classes = Files.list(Path.of(Grafts.class.getResource("Grafts.class").toURI()).getParent())) {
+            for (Path file : classes.filter(file -> file.toString().endsWith(".class")).toList()) {
+                ClassModel code = ClassFile.of().parse(file);
+                code.constantPool().forEach(entry -> {
+                    if (entry instanceof StringEntry text && text.stringValue().matches("([a-z]+\\.)+[A-Z][\\w$]*")
+                            && !text.stringValue().matches("(com|java|org|io)\\..*")) {
+                        types.add(ROOT + text.stringValue());
+                    }
+                });
+            }
+        } catch (URISyntaxException e) {
+            throw new IOException(e);
+        }
+        return types;
+    }
+
+    /** The server of one version as Mojang made it. */
+    private static final class OfficialServer implements AutoCloseable {
+        final Differences version;
+        private final Grafts grafts;
+        private final JarFile jar;
+
+        OfficialServer(String servers, String name) throws IOException {
+            version = Differences.of(name);
+            grafts = new Grafts(version);
+            try (Stream<Path> folders = Files.list(Path.of(servers))) {
+                Path folder = folders.filter(file -> file.getFileName().toString().split("-")[0].equals(name)).findFirst().orElseThrow();
+                jar = new JarFile(folder.resolve("server.jar").toFile());
+            }
+        }
+
+        private boolean has(String type) {
+            return jar.getEntry(type.replace('.', '/') + ".class") != null;
+        }
+
+        /** The members that made room for others, by the newest name of their type. */
+        Set<String> replaced() {
+            Set<String> found = new TreeSet<>();
+            grafts.changedClasses().filter(this::has).forEach(type -> ClassFile.of().parse(grafts.graft(type, read(type))).methods().stream()
+                    .map(method -> method.methodName().stringValue()).filter(method -> method.startsWith(Grafts.REPLACED))
+                    .forEach(method -> found.add(type + '.' + method.substring(Grafts.REPLACED.length()))));
+            return found;
+        }
+
+        private byte[] read(String type) {
+            try {
+                return jar.getInputStream(jar.getEntry(type.replace('.', '/') + ".class")).readAllBytes();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+
+        /** Types that grafts.txt names, and those in the code by what this version calls them. */
+        Set<String> missingTypes(Set<String> inCode) {
+            Set<String> missing = new TreeSet<>();
+            Stream.concat(grafts.namedTypes(), inCode.stream().map(version::type).filter(type -> !version.lacks(type)))
+                    .filter(type -> type.startsWith(ROOT) && !has(type)).forEach(missing::add);
+            return missing;
+        }
+
+        @Override
+        public void close() throws IOException {
+            jar.close();
+        }
     }
 }

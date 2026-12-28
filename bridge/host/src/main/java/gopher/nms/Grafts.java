@@ -30,6 +30,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * Members that plugins find on a real server, but not in the official classes or the API. grafts.txt lists them together
@@ -157,6 +158,16 @@ final class Grafts {
     boolean concerns(String className) {
         Owner owner = owners.get(className);
         return owner != null && owner.kind == Kind.EXISTING || parents.containsKey(className);
+    }
+
+    Stream<String> changedClasses() {
+        return owners.values().stream().filter(owner -> owner.kind == Kind.EXISTING).map(Owner::name);
+    }
+
+    /** Every type that a line names. */
+    Stream<String> namedTypes() {
+        return owners.values().stream().flatMap(owner -> Stream.concat(Stream.of(owner.name),
+                owner.members.stream().flatMap(member -> types(member).stream())));
     }
 
     /** The classes that exist nowhere else. */
