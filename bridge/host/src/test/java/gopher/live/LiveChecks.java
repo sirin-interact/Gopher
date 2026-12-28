@@ -21,7 +21,7 @@ import org.bukkit.entity.Player;
 /** Runs all checks of the live objects and reports those that fail. */
 public final class LiveChecks {
     private static final List<Class<?>> GROUPS = List.of(WorldChecks.class, StateChecks.class, EntityChecks.class,
-            PlayerChecks.class, InventoryChecks.class, ScheduleChecks.class, EventChecks.class, CoverageChecks.class,
+            PlayerChecks.class, BoardChecks.class, InventoryChecks.class, ScheduleChecks.class, EventChecks.class, CoverageChecks.class,
             CostChecks.class);
 
     static HostRuntime runtime;

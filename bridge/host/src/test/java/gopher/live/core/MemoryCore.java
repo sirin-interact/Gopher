@@ -42,6 +42,7 @@ import gopher.value.item.Stacks;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtReader;
 import gopher.value.nbt.NbtWriter;
+import gopher.value.nbt.Snbt;
 import gopher.value.profile.Profiles;
 import gopher.value.text.Texts;
 import java.nio.ByteBuffer;
@@ -104,6 +105,8 @@ public final class MemoryCore implements Link {
     private final Map<String, Object> settings = new LinkedHashMap<>();
     private final Queue<Runnable> later = new ConcurrentLinkedQueue<>();
     private final Map<Integer, Integer> uses = new LinkedHashMap<>();
+    private final Map<String, Integer> statistics = new LinkedHashMap<>();
+    private final CoreBoards boards = new CoreBoards();
     private final List<String> sent = new ArrayList<>();
     private LiveObjects live;
     private int lastEntity = 100;
@@ -154,6 +157,14 @@ public final class MemoryCore implements Link {
     /** How often each op was called. */
     public Map<Integer, Integer> uses() {
         return uses;
+    }
+
+    public int boardCount() {
+        return boards.count();
+    }
+
+    public int boardOf(int player) {
+        return boards.seen.getOrDefault(player, 0);
     }
 
     /** What plugins have added. */
@@ -755,6 +766,7 @@ public final class MemoryCore implements Link {
                 }
             }
             case 3 -> runRare(op, in, out);
+            case 4 -> boards.run(op, in, out);
             default -> throw error(Err.UNSUPPORTED, "op " + op);
         }
     }
@@ -1462,12 +1474,13 @@ public final class MemoryCore implements Link {
             }
             case 335 -> out.opt(entity(in.i32()).home, MemoryCore::writeLoc);
             case 336 -> {
-                tell("count of " + entity(in.i32()).login + " " + in.str() + " " + in.str());
-                out.i32(7);
+                String login = entity(in.i32()).login;
+                String statistic = in.str() + ' ' + in.str();
+                tell("count of " + login + ' ' + statistic);
+                out.i32(statistics.getOrDefault(statistic, 7));
             }
             case 337 -> {
-                tell(entity(in.i32()).login + " dialog");
-                nbt(in.bytes());
+                tell(entity(in.i32()).login + " dialog " + Snbt.print(nbt(in.bytes())));
             }
             case 338 -> {
                 tell(entity(in.i32()).login + " border");
@@ -1496,6 +1509,10 @@ public final class MemoryCore implements Link {
                 o.i64(entry.until());
                 o.str(entry.source());
             });
+            case 348 -> {
+                in.i32();
+                statistics.put(in.str() + ' ' + in.str(), in.i32());
+            }
             case 344 -> entity(in.i32()).at = worlds.get(0).spawn;
             case 346 -> recipes.put(in.str(), (Compound) nbt(in.bytes()));
             case 347 -> recipes.remove(in.str());

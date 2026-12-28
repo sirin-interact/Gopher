@@ -38,7 +38,7 @@ import org.bukkit.plugin.RegisteredListener;
 final class EventChecks {
     /** The host deals with these itself. */
     private static final Set<Integer> NOT_FOR_LISTENERS = Set.of(Events.PluginMessage.NUMBER,
-            Events.PlayerCustomClick.NUMBER, Events.ChunkGenerate.NUMBER);
+            Events.ChunkGenerate.NUMBER);
 
     private EventChecks() {}
 

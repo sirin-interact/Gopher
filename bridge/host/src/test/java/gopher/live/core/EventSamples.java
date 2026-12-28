@@ -187,6 +187,7 @@ public final class EventSamples {
             case "channel" -> "gopher:test";
             case "recipe" -> "minecraft:stick";
             case "line" -> "/help";
+            case "id" -> "gopher:test";
             default -> name;
         };
     }

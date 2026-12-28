@@ -21,14 +21,19 @@ import gopher.live.player.HostPlayer;
 import gopher.live.world.Places;
 import gopher.live.world.Worlds;
 import gopher.value.damage.DamageSources;
+import gopher.value.data.DialogCallbacks;
 import gopher.value.item.Stacks;
+import gopher.value.nbt.Compound;
+import gopher.value.nbt.NbtReader;
 import io.papermc.paper.block.bed.BedEnterAction;
+import io.papermc.paper.event.player.PlayerCustomClickEvent;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.function.Consumer;
+import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
@@ -38,6 +43,7 @@ import org.bukkit.block.Block;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.FishHook;
+import org.bukkit.entity.Player;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerBedEnterEvent;
@@ -121,8 +127,19 @@ final class PlayerEvents {
         bridge.on(Events.PlayerBedEnter.NUMBER, PlayerEvents::bed, PlayerBedEnterEvent.class);
         bridge.on(Events.PlayerItemConsume.NUMBER, PlayerEvents::consume, PlayerItemConsumeEvent.class);
         bridge.on(Events.PlayerPortal.NUMBER, PlayerEvents::portal, PlayerPortalEvent.class);
+        bridge.on(Events.PlayerCustomClick.NUMBER, PlayerEvents::customClick, PlayerCustomClickEvent.class);
+        bridge.always(Events.PlayerCustomClick.NUMBER);
         bridge.on(Events.PlayerToggle.NUMBER, PlayerEvents::toggle, PlayerToggleSneakEvent.class,
                 PlayerToggleSprintEvent.class, PlayerToggleFlightEvent.class);
+    }
+
+    /** Buttons that run plugin code are for the host itself, all others for the listeners of plugins. */
+    private static void customClick(Events.PlayerCustomClick e) {
+        Player player = Wire.player(e.p());
+        Object payload = e.data() == null || e.data().length == 0 ? null : NbtReader.network(e.data());
+        if (!DialogCallbacks.run(e.id(), payload instanceof Compound answers ? answers : Compound.EMPTY, player)) {
+            EventBridge.call(e, new CustomClick(Key.key(e.id()), player.getConnection(), payload));
+        }
     }
 
     private static void login(Events.PlayerLogin e) {

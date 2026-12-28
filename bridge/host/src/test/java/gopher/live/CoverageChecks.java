@@ -31,6 +31,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.World;
@@ -40,6 +41,8 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.scoreboard.Objective;
+import org.bukkit.scoreboard.Scoreboard;
 
 /** Which methods of the live objects are left to the answer for methods that nobody has written. */
 final class CoverageChecks {
@@ -106,7 +109,9 @@ final class CoverageChecks {
         World world = Bukkit.getWorlds().getFirst();
         Player player = LiveChecks.player("Alice");
         OfflinePlayer stranger = Live.players().unknown(player.getUniqueId(), "Somebody");
-        for (Object object : List.of(Bukkit.getServer(), Bukkit.getUnsafe(), world, world.getChunkAt(0, 0), world.getBlockAt(0, 0, 0),
+        Scoreboard board = Bukkit.getScoreboardManager().getMainScoreboard();
+        Objective objective = board.registerNewObjective("covered", "dummy", Component.empty());
+        for (Object object : List.of(board, objective, objective.getScore("Alice"), board.registerNewTeam("covered"), Bukkit.getServer(), Bukkit.getUnsafe(), world, world.getChunkAt(0, 0), world.getBlockAt(0, 0, 0),
                 world.getWorldBorder(), world.getChunkAt(0, 0).getChunkSnapshot(), player, stranger,
                 player.getInventory(), player.getOpenInventory(), Bukkit.getBanList(org.bukkit.BanList.Type.IP),
                 Bukkit.getBanList(org.bukkit.BanList.Type.PROFILE), Bukkit.createBossBar("", BarColor.RED, BarStyle.SOLID),

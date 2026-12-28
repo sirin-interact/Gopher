@@ -5,6 +5,8 @@ import gopher.command.Selection;
 import gopher.gen.NewWorld;
 import gopher.gen.OpException;
 import gopher.gen.WorldInfo;
+import gopher.live.board.Boards;
+import gopher.live.board.HostCriteria;
 import gopher.live.boss.Bars;
 import gopher.live.boss.HostBossBar;
 import gopher.live.entity.Snapshots;
@@ -68,16 +70,17 @@ import org.bukkit.permissions.Permissible;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.messaging.StandardMessenger;
 import org.bukkit.scheduler.BukkitScheduler;
+import org.bukkit.scoreboard.Criteria;
 import org.bukkit.scoreboard.ScoreboardManager;
 
 /** The server with everything that lives in the core. */
 public abstract class LiveServer extends ValueServer {
     private static final String OPERATORS = "ops";
     private static final double NANOS_PER_MILLI = 1e6;
-    static final String SCOREBOARDS = "org.bukkit.craftbukkit.scoreboard.CraftScoreboardManager";
 
     private final TickClock clock = new TickClock();
     private Recipes recipes;
+    private ScoreboardManager scoreboards;
 
     TickClock clock() {
         return clock;
@@ -624,10 +627,17 @@ public abstract class LiveServer extends ValueServer {
         Live.worlds().all().getFirst().setGameRule(GameRule.SPAWN_RADIUS, radius);
     }
 
-    /** The core has no scoreboards yet. Many plugins only keep the manager, so there is one that refuses to work. */
     @Override
-    public ScoreboardManager getScoreboardManager() {
-        return HostContext.current().synthesizer().create(SCOREBOARDS);
+    public synchronized ScoreboardManager getScoreboardManager() {
+        if (scoreboards == null) {
+            scoreboards = Boards.manager();
+        }
+        return scoreboards;
+    }
+
+    @Override
+    public Criteria getScoreboardCriteria(String name) {
+        return HostCriteria.of(name);
     }
 
     // ---- recipes ----
