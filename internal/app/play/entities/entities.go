@@ -282,9 +282,16 @@ func (s system) Run(t *tick.Tick) { s.run(t) }
 
 func (s *Entities) sweep(*tick.Tick) {
 	for _, r := range s.rooms {
-		if r != nil {
-			r.ents.Sweep()
+		if r == nil {
+			continue
 		}
+		for _, e := range r.ents.Gone() {
+			// Blocks and plugins take entities out of the store without a word to their riders.
+			if !alive(e) && (e.Vehicle != 0 || len(e.Riders) > 0) {
+				s.letGo(r, e)
+			}
+		}
+		r.ents.Sweep()
 	}
 }
 

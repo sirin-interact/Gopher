@@ -60,6 +60,7 @@ type Player struct {
 	swung       int32     // ticks since its last hit
 	wants       uint8     // what its client wants a vehicle to do
 	put         bool      // moved by the server without a teleport
+	mounted     bool      // its file has the vehicle that it left the game with
 	orbPause    int32
 	using       using
 	bed         Bed // while it sleeps
@@ -120,6 +121,7 @@ func (p *Player) send(m out.Message) {
 func (s *Entities) Join(p *Player, at Place) {
 	s.setPlace(p.Entity, at.Pos, at.Rot)
 	p.shown = status{}
+	_, p.mounted = p.data.Compound(rootVehicle)
 	s.enter(p.Entity, at.Level)
 	s.players = append(s.players, p)
 	s.byBody[p.ID] = p
@@ -213,6 +215,9 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		p.orbPause--
 	}
 	ghost := p.Mode == Spectator
+	if p.mounted {
+		s.remount(r, p)
+	}
 	s.glide(p)
 	s.endure(r, e, &p.Living, ghost)
 	if !alive(e) {

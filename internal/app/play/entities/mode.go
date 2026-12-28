@@ -64,6 +64,9 @@ func (s *Entities) SetMode(p *Player, m Mode) bool {
 	p.Abilities.follow(m)
 	p.reach(s)
 	p.SetFlag(s.known.flags, flagInvisible, m == Spectator)
+	if m == Spectator {
+		s.Dismount(p.Entity)
+	}
 	p.send(&out.Event{Code: eventNewMode, Value: float32(m)})
 	p.send(p.Abilities.Message())
 	s.env.Audience.Everyone(&out.PlayerInfo{Mask: infoMode, Entries: []out.InfoEntry{{ID: p.UUID, Mode: int32(m)}}})
