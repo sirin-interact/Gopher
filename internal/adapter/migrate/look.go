@@ -5,6 +5,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/adapter/store"
@@ -141,6 +142,25 @@ func (w origin) dimensions() *nbt.Compound {
 	}
 	dimensions, _ := settings.Compound("dimensions")
 	return dimensions
+}
+
+// seed returns "" when it is nowhere.
+func (w origin) seed() string {
+	settings, _ := w.level.Compound("WorldGenSettings")
+	if seed, ok := settings.Int64("seed"); ok {
+		return strconv.FormatInt(seed, 10)
+	}
+	if seed, ok := w.level.Int64("RandomSeed"); ok { // up to 1.15
+		return strconv.FormatInt(seed, 10)
+	}
+	for _, name := range []string{savedFile("world_gen_settings"), overworld + "/" + savedFile("world_gen_settings")} {
+		root, _ := store.ReadNBT(filepath.Join(w.dir, filepath.FromSlash(name)))
+		settings, _ := root.Compound("data")
+		if seed, ok := settings.Int64("seed"); ok {
+			return strconv.FormatInt(seed, 10)
+		}
+	}
+	return ""
 }
 
 // software names the server that the world comes from, as far as it can be told.

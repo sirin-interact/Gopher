@@ -102,7 +102,7 @@ func without(files map[string]string, prefixes ...string) map[string]string {
 func TestTakeover(t *testing.T) {
 	eachVersion(t, func(t *testing.T, k *kit) {
 		dir, _ := k.existing(t, k.version == provision.Versions()[0])
-		before := without(files(t, dir), ".gopher", "server.properties")
+		before := without(files(t, dir), ".gopher", "server.properties", "plugins")
 		r := k.start(t, dir)
 		r.join(client.Options{Name: "Alice"})
 		r.stop()
@@ -124,7 +124,7 @@ func TestOlderWorld(t *testing.T) {
 			t.Parallel()
 			older, newer := endToEnd(t, provision.Versions()[i]), endToEnd(t, version)
 			dir, blocks := older.existing(t, i == 0)
-			before := without(files(t, dir), ".gopher", "server.properties")
+			before := without(files(t, dir), ".gopher", "server.properties", "plugins")
 			newer.copyPack(t, dir)
 			newer.linkServer(t, dir)
 			r := newer.launch(t, dir)
@@ -177,6 +177,9 @@ func TestNewerWorld(t *testing.T) {
 	r := newer.start(t, dir)
 	r.join(client.Options{Name: "Alice"})
 	r.stop()
+	if kept := backups(t, dir); len(kept) != 0 {
+		t.Errorf("a world that Gopher has made got the backups %v", kept)
+	}
 }
 
 // writeOldFiles adds what players, plugins and accidents leave behind in the world of a server over the years. It returns the files that

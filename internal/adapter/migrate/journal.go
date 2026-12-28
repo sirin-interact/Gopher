@@ -37,6 +37,15 @@ type record struct {
 	Merged    []string `json:"merged,omitempty"`  // those of them that became part of the first one
 	Converted bool     `json:"converted,omitempty"`
 	Lost      bool     `json:"lost,omitempty"` // there was no level.dat
+	Seed      string   `json:"seed,omitempty"` // of its land, which tells it from another world that somebody puts in its place
+}
+
+// isOf reports whether Gopher has had this very world before. Only of one that it was about to create it does not know the seed.
+func (r record) isOf(w origin) bool {
+	if seed := w.seed(); seed != "" && r.Seed != "" {
+		return seed == r.Seed
+	}
+	return r.From != "" || r.Seed != "" || w.ours()
 }
 
 // journal exists while converted files are put in their place.

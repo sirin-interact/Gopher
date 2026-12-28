@@ -258,6 +258,7 @@ func TestWorldsOfGopher(t *testing.T) {
 		o := options(t.TempDir(), v2641)
 		must(t, Run(t.Context(), o))
 		newPaper(t, o.Dir, v2641)
+		levelOf(t, o.Dir, v2641, 1, `,ServerBrands:["Gopher"]`)
 		must(t, Run(t.Context(), o))
 		if exists(filepath.Join(o.Own, backups)) {
 			t.Error("the world of this server got a backup")

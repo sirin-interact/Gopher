@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/store"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -307,4 +308,29 @@ func TestDamagedStructuresStopNothing(t *testing.T) {
 	must(t, Run(t.Context(), o))
 	checkResult(t, o, "paper")
 	checkBackup(t, o, before, 1)
+}
+
+// TestAnotherWorldInTheSamePlace: owners try Gopher with a new world first and bring their own later.
+func TestAnotherWorldInTheSamePlace(t *testing.T) {
+	seeded := func(seed string) string { return strings.Replace(oldSettings, "seed:77L", "seed:"+seed, 1) }
+	o := options(t.TempDir(), v1211)
+	must(t, Run(t.Context(), o)) // makes a new one
+	levelOf(t, o.Dir, v1211, 1, seeded("1L")+`,ServerBrands:["Gopher"]`)
+	must(t, Run(t.Context(), o))
+	if last, err := latest(filepath.Join(o.Own, backups), "world"); err != nil || last != "" {
+		t.Errorf("the world of this server got the backup %s, %v", last, err)
+	}
+	for i, seed := range []string{"2L", "3L"} {
+		must(t, os.RemoveAll(o.Dir))
+		oldBukkit(t, o.Dir, v1211)
+		levelOf(t, o.Dir, v1211, 1, seeded(seed))
+		if i == 0 {
+			longAgo(t, o.Dir)
+		}
+		before := contentOf(t, filepath.Dir(o.Dir))
+		must(t, Run(t.Context(), o))
+		must(t, Run(t.Context(), o))
+		checkBackup(t, o, before, i+1)
+		time.Sleep(1100 * time.Millisecond) // the backups are named after the second
+	}
 }

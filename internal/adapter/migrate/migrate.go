@@ -80,7 +80,7 @@ func (t *takeover) run(ctx context.Context) error {
 	if err := t.resume(ctx); err != nil {
 		return err
 	}
-	_, isKnown := t.known()[t.key()]
+	known, isKnown := t.known()[t.key()]
 	w, err := look(t.Dir)
 	lost := errors.Is(err, fs.ErrNotExist)
 	if err != nil && !lost {
@@ -97,8 +97,9 @@ func (t *takeover) run(ctx context.Context) error {
 			}
 		}
 		isKnown = false // whatever happened to it, these files need a backup
-		t.Log.Warnf("The world %q has no level.dat, so the server makes a new one with new settings. Put back that of a backup if you have one", filepath.Base(t.Dir))
+		t.Log.Warnf("The world %q has no level.dat, so the server makes a new one. Put back that of a backup if you have one", filepath.Base(t.Dir))
 	}
+	isKnown = isKnown && known.isOf(w)
 	if w.newest > t.Version.Data {
 		return &store.VersionError{Name: w.newestName, Have: w.newest, Want: t.Version.Data}
 	}
@@ -107,7 +108,7 @@ func (t *takeover) run(ctx context.Context) error {
 	case convert || !isKnown && !w.ours():
 		return t.takeOver(ctx, w, convert, isKnown)
 	case !isKnown:
-		return t.remember(record{To: w.name, Version: w.version})
+		return t.remember(record{To: w.name, Version: w.version, Seed: w.seed()})
 	}
 	return nil
 }
@@ -123,7 +124,7 @@ func (t *takeover) takeOver(ctx context.Context, w origin, convert, isKnown bool
 	if err := t.lock(w.suffixes()); err != nil {
 		return err
 	}
-	r := record{Software: w.software(), From: w.name, To: t.Version.Name, Version: t.Version.Data, Lost: w.level == nil}
+	r := record{Software: w.software(), From: w.name, To: t.Version.Name, Version: t.Version.Data, Seed: w.seed(), Lost: w.level == nil}
 	if isKnown {
 		r.Software = brand
 	}
