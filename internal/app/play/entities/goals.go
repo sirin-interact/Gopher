@@ -175,12 +175,12 @@ func tempted(rank int8, pace float64) goal {
 		}
 		for _, p := range t.w.room.players {
 			if d := between(p.Body.Pos, t.b.Pos); d < best && p.Mode != Spectator && !p.Dead() && holds(t, p) {
-				m.leader, best = p.ID, d
+				m.feeder, best = p.ID, d
 			}
 		}
 		return !math.IsInf(best, 1)
-	}, stay: func(t *thought) bool { return holds(t, t.player(t.m.mind.leader)) }, run: func(t *thought) {
-		p := t.player(t.m.mind.leader)
+	}, stay: func(t *thought) bool { return holds(t, t.player(t.m.mind.feeder)) }, run: func(t *thought) {
+		p := t.player(t.m.mind.feeder)
 		t.lookAtEntity(p.Entity, mostHeadTurn+20)
 		if between(p.Body.Pos, t.b.Pos) < near {
 			t.halt()
@@ -271,10 +271,10 @@ func followsParent(rank int8, pace float64) goal {
 		if o == nil || between(o.Body.Pos, t.b.Pos) < near {
 			return false
 		}
-		t.m.mind.leader, t.m.mind.retry = o.ID, 0
+		t.m.mind.parent, t.m.mind.retry = o.ID, 0
 		return true
 	}, stay: func(t *thought) bool {
-		o, _ := t.mob(t.m.mind.leader)
+		o, _ := t.mob(t.m.mind.parent)
 		if o == nil || !t.m.Baby() {
 			return false
 		}
@@ -283,7 +283,7 @@ func followsParent(rank int8, pace float64) goal {
 	}, run: func(t *thought) {
 		if t.m.mind.retry--; t.m.mind.retry <= 0 {
 			t.m.mind.retry = 5
-			o, _ := t.mob(t.m.mind.leader)
+			o, _ := t.mob(t.m.mind.parent)
 			t.walk(o.Body.Pos, pace, 1)
 		}
 	}}
@@ -347,11 +347,11 @@ func shuns(rank int8, class string, reach, slow, fast float64) goal {
 			return false
 		}
 		t.walk(to, slow, 1)
-		t.m.mind.leader = o.ID
+		t.m.mind.feared = o.ID
 		return t.walking()
 	}, stay: walking, run: func(t *thought) {
 		t.m.mind.pace = slow
-		if o := t.w.room.ents.ByID(t.m.mind.leader); o != nil && between(o.Body.Pos, t.b.Pos) < 49 {
+		if o := t.w.room.ents.ByID(t.m.mind.feared); o != nil && between(o.Body.Pos, t.b.Pos) < 49 {
 			t.m.mind.pace = fast
 		}
 	}, end: halts}

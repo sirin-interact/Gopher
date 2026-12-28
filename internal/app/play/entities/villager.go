@@ -13,7 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// Shops shows players what a trader has to offer. EndTrade has to be called when the window closes.
+// Shops shows players what a trader has to offer. EndTrade has to be called when the window closes, also when Open does it.
 type Shops interface {
 	Open(p *Player, trader *entity.Entity, t *container.Trader) bool
 }
@@ -44,6 +44,7 @@ const (
 	jobEvery      = 40
 	jobSide       = 4
 	dayLength     = 24000
+	sometime      = -1 // day of a villager that was just loaded
 	refusal       = 40 // ticks that it shakes its head
 )
 
@@ -75,7 +76,7 @@ func (x *Villager) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
 	work, _ := about.String("profession")
 	x.Type, x.Job = max(s.data.ID(villagerTypes, canonical(kind)), 0), max(s.data.ID(professions, canonical(work)), 0)
 	x.Trader.Level, x.Trader.XP = min(max(number(about, "level", 1), 1), mostLevels), number(c, "Xp", 0)
-	x.restocks = int(number(c, "RestocksToday", 0))
+	x.restocks, x.day = int(number(c, "RestocksToday", 0)), sometime
 	saved, _ := c.Compound("Offers")
 	list, ok := saved.List("Recipes")
 	if x.stocked = ok; ok {
@@ -146,7 +147,7 @@ func (s *Entities) SetJob(e *entity.Entity, job registry.ID, level int32) {
 		return
 	}
 	if x, ok := m.Nature.(*Villager); ok {
-		x.Job, x.Trader = job, container.Trader{Level: min(max(level, 1), mostLevels)}
+		x.Job, x.Trader = job, container.Trader{Level: min(max(level, 1), mostLevels), Villager: true}
 		x.stocked = false
 		x.show(s, e)
 	}
@@ -159,7 +160,7 @@ func (s *Entities) jobless(x *Villager) bool {
 
 // stock makes the offers of all levels that a villager has not made yet.
 func (s *Entities) stock(e *entity.Entity, x *Villager, from int32) {
-	x.stocked, x.Trader.Villager = true, true
+	x.stocked = true
 	if s.env.Loot == nil || s.jobless(x) {
 		return
 	}
@@ -176,7 +177,7 @@ func (s *Entities) stock(e *entity.Entity, x *Villager, from int32) {
 
 // trade opens the offers of a villager for a player.
 func (s *Entities) trade(p *Player, e *entity.Entity, m *Mob, x *Villager) bool {
-	if m.Baby() || x.customer != 0 {
+	if o := s.byBody[x.customer]; m.Baby() || o != nil && s.Serves(o, e) {
 		return false
 	}
 	if !x.stocked {
@@ -189,19 +190,21 @@ func (s *Entities) trade(p *Player, e *entity.Entity, m *Mob, x *Villager) bool 
 		return true
 	}
 	x.Trader.Traded = func(o *item.Offer) { s.traded(e, x, o) }
-	if s.env.Shops == nil || !s.env.Shops.Open(p, e, &x.Trader) {
+	if s.env.Shops == nil {
 		return false
 	}
-	x.customer = p.ID
+	if x.customer = p.ID; !s.env.Shops.Open(p, e, &x.Trader) {
+		s.EndTrade(p, e)
+		return false
+	}
 	return true
 }
 
 // EndTrade lets a villager go on with its life after a player has closed its window.
-func (s *Entities) EndTrade(e *entity.Entity) {
+func (s *Entities) EndTrade(p *Player, e *entity.Entity) {
 	if m, ok := e.Logic.(*Mob); ok {
-		if x, ok := m.Nature.(*Villager); ok {
-			x.customer = 0
-			x.wait = learnPause
+		if x, ok := m.Nature.(*Villager); ok && x.customer == p.ID {
+			x.customer, x.wait = 0, learnPause
 		}
 	}
 }
@@ -240,6 +243,9 @@ func works(t *thought) {
 			t.plan(deed{do: cheersUp})
 		}
 	}
+	if x.customer != 0 && t.player(x.customer) == nil {
+		x.customer, x.wait = 0, learnPause
+	}
 	if x.customer == 0 && x.wait > 0 {
 		if x.wait--; x.wait == 0 && x.Trader.XP >= levelXP[x.Trader.Level-1] {
 			t.plan(deed{do: rises})
@@ -275,7 +281,10 @@ func fillsUp(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 		now = s.env.Sky.DayTime(s.Level(e))
 	}
 	if day := now / dayLength; day != x.day {
-		x.day, x.restocks, x.restock = day, 0, now-restockPause
+		if x.day != sometime {
+			x.restocks = 0
+		}
+		x.day, x.restock = day, now-restockPause
 	}
 	if x.customer != 0 || x.restocks >= restocksDaily || now < x.restock+restockPause {
 		return

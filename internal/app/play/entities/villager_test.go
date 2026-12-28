@@ -56,7 +56,7 @@ func TestTrading(t *testing.T) {
 		t.Errorf("%d points for two trades, %d for the villager", points, shop.trader.XP)
 	}
 	equal(t, "sold out", shop.trader.Offers[0].SoldOut(), true)
-	b.EndTrade(e)
+	b.EndTrade(p, e)
 	b.pass(learnPause + 1)
 	equal(t, "level and offers", [2]int{int(x.Trader.Level), len(x.Trader.Offers)}, [2]int{2, 2})
 	equal(t, "new table", tables.seen[len(tables.seen)-1], key.Key("minecraft:farmer/level_2"))

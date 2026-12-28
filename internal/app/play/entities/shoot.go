@@ -189,11 +189,23 @@ func (s *Entities) ThrowItem(p *Player, off bool) bool {
 		return false
 	}
 	s.play(p.Entity, how.sound, 0.5, 0.4/(s.rand.Float32()*0.4+0.8), true)
-	if !p.Abilities.Instabuild {
+	p.use(slot, st)
+	return true
+}
+
+// use takes one item out of a slot, unless a listener has put something else there.
+func (p *Player) use(slot int, was item.Stack) {
+	if st := p.Inventory.Get(slot); !p.Abilities.Instabuild && st.Count > 0 && st.Item == was.Item {
 		st.Count--
 		p.Inventory.Set(slot, st)
 	}
-	return true
+}
+
+// blunt wears off the tool in a slot, unless a listener has put something else there.
+func (s *Entities) blunt(p *Player, slot int, was item.Stack) {
+	if st := p.Inventory.Get(slot); s.env.Weapons != nil && !p.Abilities.Instabuild && st.Count > 0 && st.Item == was.Item {
+		p.Inventory.Set(slot, s.env.Weapons.Blunt(st))
+	}
 }
 
 func (p *Player) slot(off bool) int {
@@ -230,8 +242,8 @@ func (s *Entities) CanDraw(p *Player) bool {
 
 // ShootBow lets a player shoot the bow that it has drawn for some ticks. It returns false when nothing flies.
 func (s *Entities) ShootBow(p *Player, off bool, ticks int32) bool {
-	weapon := p.Inventory.Get(p.slot(off))
-	force := drawn(ticks)
+	slot := p.slot(off)
+	weapon, force := p.Inventory.Get(slot), drawn(ticks)
 	if !alive(p.Entity) || p.Dead() || !s.isItem(weapon, bow) || float64(force) < 0.1 || !s.CanDraw(p) {
 		return false
 	}
@@ -262,13 +274,9 @@ func (s *Entities) ShootBow(p *Player, off bool, ticks int32) bool {
 	}
 	s.play(p.Entity, "minecraft:entity.arrow.shoot", 1, 1/(s.rand.Float32()*0.4+1.2)+force*0.5, true)
 	if !free && found {
-		st := p.Inventory.Get(at)
-		st.Count--
-		p.Inventory.Set(at, st)
+		p.use(at, arrow)
 	}
-	if s.env.Weapons != nil && !p.Abilities.Instabuild {
-		p.Inventory.Set(p.slot(off), s.env.Weapons.Blunt(weapon))
-	}
+	s.blunt(p, slot, weapon)
 	return true
 }
 
@@ -316,7 +324,7 @@ func carries(s *Entities, e *entity.Entity, x *Projectile, _ *entity.Entity) {
 	if by == nil || LivingOf(by) == nil || LivingOf(by).Dead() {
 		return
 	}
-	at := plus(e.Body.Pos, overlay(e.Body.Vel, -1, -1, -1))
+	at := x.start
 	if s.Dismount(by); !alive(by) {
 		return
 	}

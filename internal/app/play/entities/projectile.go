@@ -36,7 +36,8 @@ type Projectile struct {
 
 	flight  *flight
 	shooter entity.ID
-	away    bool // it is no longer inside of who shot it
+	away    bool      // it is no longer inside of who shot it
+	start   geom.Vec3 // of its last move
 	wet     bool
 	stuck   bool
 	in      geom.BlockPos  // that it is stuck in
@@ -103,7 +104,7 @@ func (x *Projectile) bind(s *Entities, l *tick.Level, id entity.ID) {
 
 func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
 	b, r := &e.Next, w.room
-	e.Next = e.Body
+	e.Next, x.start = e.Body, e.Body.Pos
 	dst = append(dst, moved(e))
 	if b.Pos.Y < float64(r.Dim.MinY-voidDepth) {
 		return append(dst, removeLater(e.ID))
@@ -362,7 +363,10 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 		}
 	}
 	pace := math.Sqrt(speed.X*speed.X + speed.Y*speed.Y + speed.Z*speed.Z)
-	damage := math.Ceil(min(max(pace*x.Damage, 0), math.MaxInt32))
+	damage := math.Ceil(min(pace*x.Damage, math.MaxInt32))
+	if !(damage > 0) {
+		damage = 0
+	}
 	if x.Crit {
 		damage += float64(s.rand.Int64N(int64(damage)/2 + 2))
 	}

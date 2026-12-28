@@ -121,7 +121,7 @@ func (s *Entities) Attack(p *Player, e *entity.Entity) bool {
 	if !alive(p.Entity) || !alive(e) || e == p.Entity || p.Dead() || p.Mode == Spectator || s.roomOf(e) != s.roomOf(p.Entity) || !s.Reaches(p, e) {
 		return false
 	}
-	weapon, force := p.Gear[MainHand], p.force(s)
+	weapon, slot, force := p.Gear[MainHand], p.Held, p.force(s)
 	p.swung = 0
 	damage := float32(p.Value(s.known.attackDamage)) * (0.2 + force*force*0.8)
 	var extra float32
@@ -170,8 +170,8 @@ func (s *Entities) Attack(p *Player, e *entity.Entity) bool {
 	default:
 		s.play(p.Entity, "minecraft:entity.player.attack.weak", 1, 1, true)
 	}
-	if s.env.Weapons != nil && weapon.Count > 0 && victim != nil && !p.Abilities.Instabuild {
-		p.Inventory.Set(p.Held, s.env.Weapons.Blunt(p.Inventory.Get(p.Held)))
+	if weapon.Count > 0 && victim != nil {
+		s.blunt(p, slot, weapon)
 	}
 	p.Tire(attackCost)
 	return true

@@ -114,11 +114,14 @@ func (m *Mob) saveGear(s *Entities, c *nbt.Compound) {
 
 // --- passengers ---------------------------------------------------------------------------------------------------------
 
-const deepestStack = 16 // riders on riders
+const (
+	passengers   = "Passengers"
+	deepestStack = 16 // riders on riders
+)
 
 // seat puts the saved passengers of an entity into its level.
 func (s *Entities) seat(e *entity.Entity, depth int) {
-	list, ok := e.Extra.List("Passengers")
+	list, ok := e.Extra.List(passengers)
 	if !ok || depth > deepestStack {
 		return
 	}
@@ -136,9 +139,9 @@ func (s *Entities) seat(e *entity.Entity, depth int) {
 		s.mount(rider, e)
 	}
 	if left.Len() > 0 {
-		e.Extra.Put("Passengers", left)
+		e.Extra.Put(passengers, left)
 	} else {
-		e.Extra.Delete("Passengers")
+		e.Extra.Delete(passengers)
 	}
 }
 
@@ -149,7 +152,7 @@ func (s *Entities) savePassengers(e *entity.Entity, c *nbt.Compound) {
 		return
 	}
 	list := nbt.NewList(nbt.CompoundKind)
-	for old := range compounds(first(c.List("Passengers"))) {
+	for old := range compounds(first(c.List(passengers))) {
 		list.Append(old)
 	}
 	for _, id := range e.Riders {
@@ -158,7 +161,7 @@ func (s *Entities) savePassengers(e *entity.Entity, c *nbt.Compound) {
 		}
 	}
 	if list.Len() > 0 {
-		c.Put("Passengers", list)
+		c.Put(passengers, list)
 	}
 }
 

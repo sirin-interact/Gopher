@@ -179,7 +179,9 @@ func (b *lab) nonsense(r *rand.Rand, at Place, some *entity.Entity) {
 	case 6:
 		b.Shear(some, item.Stack{})
 	case 7:
-		b.EndTrade(some)
+		if p != nil {
+			b.EndTrade(p, some)
+		}
 	case 8:
 		if p != nil && alive(p.Entity) {
 			b.hold(p, []string{"wheat", "egg", "shears", "bucket", "red_dye"}[r.IntN(5)], 3)

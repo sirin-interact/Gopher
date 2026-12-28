@@ -391,10 +391,16 @@ func (t *thought) vanishes() bool {
 		return false
 	}
 	m.mind.idle += watchEvery
-	if p == nil || m.Stays || about.Persistent || t.e.Vehicle != 0 {
+	if p == nil || about.Persistent || m.remains(t.e) {
 		return false
 	}
 	return far > sq(about.Vanish) || m.mind.idle > boredAfter && m.mind.dice.below(vanishOdds) == 0
+}
+
+// remains reports whether a being never vanishes, whatever its species does.
+func (m *Mob) remains(e *entity.Entity) bool {
+	x, ok := m.Nature.(*Enderman)
+	return m.Stays || e.Vehicle != 0 || ok && x.Carries != 0
 }
 
 func sq(v int32) float64 { return float64(v) * float64(v) }

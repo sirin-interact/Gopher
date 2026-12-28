@@ -189,7 +189,7 @@ func (x *Cart) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 	}
 	x.turnTo(&e.Body, b)
 	fast := b.Vel.X*b.Vel.X+b.Vel.Z*b.Vel.Z > pickUpSpeed
-	x.meet(w, e, b, cartPush, x.Seat && len(e.Riders) == 0 && fast)
+	x.meet(w, e, b, cartPush, x.Seat && len(e.Riders) == 0 && fast && !x.ejects)
 	b.Vel = plus(b.Vel, x.pushed)
 	if x.taking != 0 || x.ejects && len(e.Riders) > 0 {
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.work})

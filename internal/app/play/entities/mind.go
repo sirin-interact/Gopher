@@ -34,7 +34,9 @@ type mind struct {
 	lost   int32 // ticks since it saw its target
 	noted  int32 // age at the last hit it has reacted to
 	mate   entity.ID
-	leader entity.ID // the player or parent it follows
+	feeder entity.ID // the player whose food it follows
+	parent entity.ID
+	feared entity.ID
 	watch  entity.ID
 	glance geom.Vec3 // direction
 

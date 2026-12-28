@@ -328,7 +328,7 @@ func (s *Entities) wearOff(e *entity.Entity, l *Living, damage registry.ID, amou
 	}
 	points := int32(min(max(1, float64(amount)/wearDivisor), math.MaxInt32))
 	for _, slot := range slots {
-		if st := l.Gear[slot]; st.Count > 0 && !s.resists(st, damage) {
+		if st := p.Inventory.Get(inventorySlots[slot]); st.Count > 0 && !s.resists(st, damage) {
 			p.Inventory.Set(inventorySlots[slot], s.env.Armor.Wear(st, points))
 		}
 	}

@@ -127,7 +127,7 @@ func (s *Entities) count(r *room) {
 		}
 		for _, e := range r.ents.InChunk(p) {
 			m, ok := e.Logic.(*Mob)
-			if !ok || m.kind == nil || m.Stays || e.Vehicle != 0 {
+			if !ok || m.kind == nil || m.remains(e) {
 				continue
 			}
 			group := s.data.Entities[e.Type].Category

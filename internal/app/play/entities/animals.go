@@ -306,17 +306,9 @@ func (s *Entities) Interact(p *Player, e *entity.Entity, t Touch) bool {
 	if m.Dead() {
 		return false
 	}
-	slot := p.Held
-	if t.Off {
-		slot = inventorySlots[OffHand]
-	}
+	slot := p.slot(t.Off)
 	st := p.Inventory.Get(slot)
-	use := func() {
-		if !p.Abilities.Instabuild {
-			st.Count--
-			p.Inventory.Set(slot, st)
-		}
-	}
+	use := func() { p.use(slot, st) }
 	switch {
 	case st.Count <= 0:
 	case s.isItem(st, "minecraft:name_tag"):
@@ -324,9 +316,7 @@ func (s *Entities) Interact(p *Player, e *entity.Entity, t Touch) bool {
 	case m.kind != nil && m.kind.eats(st):
 		return s.feed(e, m, use)
 	case s.isItem(st, "minecraft:shears") && s.Shear(e, st):
-		if s.env.Weapons != nil && !p.Abilities.Instabuild {
-			p.Inventory.Set(slot, s.env.Weapons.Blunt(st))
-		}
+		s.blunt(p, slot, st)
 		return true
 	case s.data.Items[st.Item].Dye != registry.None:
 		if s.Dye(e, uint8(s.data.Items[st.Item].Dye)) {

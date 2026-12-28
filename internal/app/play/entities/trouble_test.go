@@ -1,0 +1,243 @@
+package entities
+
+import (
+	"math"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/play/container"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+)
+
+func TestBabiesAreTempted(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 6.5, 64, 0.5)
+	b.hold(p, "wheat", 9)
+	b.put("cow", -4.5, 64, 0.5)
+	e, _ := b.put("cow", 0.5, 64, 0.5)
+	b.SetGrowth(e, -9000)
+	b.until("a calf comes to the food", 400, func() bool { return flat(e, p.Entity) < 2.6 })
+}
+
+func TestPearlsStayOnThisSide(t *testing.T) {
+	b := newMeadow(t, nil)
+	b.blocks.Fill(-6, 64, 1, 6, 67, 1, "stone")
+	b.blocks.Fill(-6, 64, -1, 6, 67, -1, "stone")
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	for _, yaw := range []float32{0, 180} {
+		b.Look(p.Entity, geom.Rot{Yaw: yaw})
+		b.hold(p, "ender_pearl", 1)
+		equal(t, "throws", b.ThrowItem(p, false), true)
+		b.until("the pearl lands", 40, func() bool { return len(b.of("ender_pearl")) == 0 })
+		if z := p.Body.Pos.Z; z < 0 || z > 1 {
+			t.Fatalf("a pearl took its thrower through the wall to %v", p.Body.Pos)
+		}
+		b.SetHealth(p.Entity, 20)
+	}
+}
+
+// closing is a shop whose window is closed again before Open returns, or stays open.
+type closing struct {
+	s     *Entities
+	stays bool
+}
+
+func (c *closing) Open(p *Player, e *entity.Entity, _ *container.Trader) bool {
+	if !c.stays {
+		c.s.EndTrade(p, e)
+	}
+	return true
+}
+
+func TestVillagersGetFree(t *testing.T) {
+	shop, tables := &closing{}, &testLoot{}
+	b := newMeadow(t, func(e *Env) { e.Shops, e.Loot = shop, tables })
+	tables.b, shop.s = b, b.Entities
+	p, _ := b.join("Anna", 0.5, 64, 1.5)
+	q, _ := b.join("Bela", 1.5, 64, 1.5)
+	e, _ := b.put("villager", 0.5, 64, 0.5)
+	b.SetJob(e, b.data.ID(professions, "minecraft:farmer"), 1)
+	b.Interact(p, e, Touch{})
+	shop.stays = true
+	equal(t, "trades after a window that closed at once", b.Interact(p, e, Touch{}), true)
+	equal(t, "trades with two", b.Interact(q, e, Touch{}), false)
+	b.Leave(p)
+	equal(t, "trades after its customer has left", b.Interact(q, e, Touch{}), true)
+}
+
+func TestSavedVillagers(t *testing.T) {
+	shop, tables, sky := &testShop{}, &testLoot{}, &testSky{day: 50000}
+	b := newMeadow(t, func(e *Env) { e.Shops, e.Loot, e.Sky = shop, tables, sky })
+	tables.b = b
+	p, _ := b.join("Anna", 0.5, 64, 1.5)
+	e, m := b.put("villager", 0.5, 64, 0.5)
+	b.SetJob(e, b.data.ID(professions, "minecraft:farmer"), 1)
+	b.stock(e, m.Nature.(*Villager), 1)
+	use := func(m *Mob) { o := m.Nature.(*Villager).Trader.Offers; o[0].Uses = o[0].MaxUses }
+	for range restocksDaily {
+		use(m)
+		sky.day += restockPause
+		b.pass(stockEvery)
+		equal(t, "uses after a refill", m.Nature.(*Villager).Trader.Offers[0].Uses, 0)
+	}
+	use(m)
+	saved := b.Save(e)
+	b.exit(e, entity.Unloaded)
+	again, err := b.Load(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Enter(again, b.level); err != nil {
+		t.Fatal(err)
+	}
+	sky.day += restockPause
+	b.pass(stockEvery + 1)
+	x := again.Logic.(*Mob).Nature.(*Villager)
+	equal(t, "sold out for the rest of the day", x.Trader.Offers[0].SoldOut(), true)
+	equal(t, "opens", b.Interact(p, again, Touch{}), true)
+	equal(t, "shows its levels", shop.trader.Villager, true)
+}
+
+// thief empties the inventory of a player whenever it is asked something.
+type thief struct {
+	Quiet
+	p *Player
+}
+
+func (x *thief) steal() bool {
+	for i := range allSlots {
+		x.p.Inventory.Set(i, item.Stack{})
+	}
+	return true
+}
+
+func (x *thief) Launching(_, _ *entity.Entity) bool                { return x.steal() }
+func (x *thief) Appearing(*entity.Entity, item.Stack) bool         { return x.steal() }
+func (x *thief) Spawning(*entity.Entity, *tick.Level, Reason) bool { return x.steal() }
+func (x *thief) Hurting(*entity.Entity, *Hit) bool                 { return x.steal() }
+
+// lasting is armor that never breaks.
+type lasting struct{ testArmor }
+
+func (*lasting) Wear(s item.Stack, _ int32) item.Stack { return s }
+
+func TestNothingComesBackAfterAnEvent(t *testing.T) {
+	x := &thief{}
+	b := newMeadow(t, func(e *Env) { e.Listener, e.Weapons, e.Armor = x, &testWeapons{}, &lasting{} })
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	x.p = p
+	b.env.Loot = &testLoot{b: b}
+	sheep, _ := b.put("sheep", 1.5, 64, 0.5)
+	cow, _ := b.put("cow", 0.5, 64, 1.5)
+	for _, c := range []struct {
+		name string
+		do   func()
+	}{
+		{"snowball", func() { b.ThrowItem(p, false) }},
+		{"bow", func() {
+			p.Inventory.Set(9, b.stack("arrow", 1))
+			b.ShootBow(p, false, 30)
+		}},
+		{"shears", func() { b.Interact(p, sheep, Touch{}) }},
+		{"cow_spawn_egg", func() { b.Interact(p, cow, Touch{}) }},
+		{"iron_sword", func() { b.Attack(p, cow) }},
+		{"stone", func() {
+			p.Inventory.Set(inventorySlots[Chest], b.stack("iron_chestplate", 1))
+			p.wear(b.Entities)
+			b.Hurt(p.Entity, b.Damage("minecraft:mob_attack"), 4)
+		}},
+	} {
+		b.hold(p, c.name, 5)
+		c.do()
+		for i := range allSlots {
+			if st := p.Inventory.Get(i); st != (item.Stack{}) {
+				t.Errorf("%s: slot %d has %+v after somebody took everything", c.name, i, st)
+			}
+		}
+	}
+}
+
+func TestRewriteMobs(t *testing.T) {
+	b := newMeadow(t, nil)
+	e, _ := b.put("cow", 0.5, 64, 0.5)
+	rider, _ := b.put("chicken", 0.5, 65, 0.5)
+	equal(t, "mounts", b.Mount(rider, e), true)
+	if err := b.Rewrite(e, b.Save(e).Put("Age", int32(-9000))); err != nil {
+		t.Fatal(err)
+	}
+	m := e.Logic.(*Mob)
+	equal(t, "baby", m.Baby(), true)
+	equal(t, "size", e.Body.Size.Height, float32(0.7))
+	b.pass(2)
+	equal(t, "size later", e.Body.Size.Height, float32(0.7))
+	riders := func() int { list, _ := b.Save(e).List("Passengers"); return list.Len() }
+	equal(t, "saved riders", riders(), 1)
+	b.exit(rider, entity.Killed)
+	equal(t, "saved riders after its death", riders(), 0)
+}
+
+func TestBoatsDoNotGoThroughWalls(t *testing.T) {
+	b := newMeadow(t, nil)
+	b.blocks.Fill(-6, 64, 4, 6, 70, 5, "stone")
+	p, _ := b.join("Anna", 0.5, 64, 1.5)
+	boat := b.launch("oak_boat", 0.5, 64, 0.5)
+	equal(t, "boards", b.Mount(p.Entity, boat), true)
+	equal(t, "moves", b.Drive(p, geom.Vec3{X: 0.5, Y: 64, Z: 2.5}, geom.Rot{}, true), true)
+	equal(t, "gets through a wall", b.Drive(p, geom.Vec3{X: 0.5, Y: 64, Z: 7.5}, geom.Rot{}, true), false)
+	equal(t, "moves on", b.Drive(p, geom.Vec3{X: 1.5, Y: 64, Z: 1.5}, geom.Rot{}, true), true)
+	equal(t, "goes nowhere", b.Drive(p, geom.Vec3{X: math.NaN(), Y: 64, Z: 1.5}, geom.Rot{}, true), false)
+}
+
+func TestActivatorRailsThrowOff(t *testing.T) {
+	b := newMeadow(t, nil)
+	b.blocks.Put(0, 64, 0, "activator_rail[powered=true,shape=east_west]")
+	e := b.launch("minecart", 0.5, 64.0625, 0.5)
+	rider, _ := b.put("pig", 0.5, 64, 0.5)
+	equal(t, "mounts", b.Mount(rider, e), true)
+	b.pass(2)
+	equal(t, "vehicle", rider.Vehicle, 0)
+}
+
+func TestRidesDoNotPileUp(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 1.5)
+	boat := b.launch("oak_boat", 0.5, 64, 0.5)
+	for range 50 {
+		b.Mount(p.Entity, boat)
+		b.Dismount(p.Entity)
+	}
+	b.Mount(p.Entity, boat)
+	b.pass(1)
+	equal(t, "vehicles to look after", len(b.rooms[0].ridden), 1)
+}
+
+func TestCarriersStay(t *testing.T) {
+	b := newMeadow(t, nil)
+	b.join("Anna", -100.5, 64, 0.5)
+	for _, name := range []string{"dirt", "air"} {
+		e, m := b.put("enderman", 100.5, 64, 0.5)
+		m.Nature.(*Enderman).Carries = b.state(name)
+		b.pass(watchEvery)
+		equal(t, "stays with "+name, alive(e), name == "dirt")
+	}
+}
+
+func TestBrokenArrows(t *testing.T) {
+	b := newMeadow(t, nil)
+	for _, damage := range []float64{math.Inf(1), math.Inf(-1), math.NaN(), 1e300} {
+		e, _ := b.put("cow", 0.5, 64, 0.5)
+		c := nbt.NewCompound().Put("id", "minecraft:arrow").Put("Pos", doubles(geom.Vec3{X: 0.5, Y: 64.5, Z: 0.5})).Put("damage", damage).PutBool("crit", true)
+		arrow, err := b.Load(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := b.Enter(arrow, b.level); err != nil {
+			t.Fatal(err)
+		}
+		b.pierce(b.rooms[0], arrow, arrow.Logic.(*Projectile), e, geom.Vec3{})
+		b.pass(3)
+	}
+}

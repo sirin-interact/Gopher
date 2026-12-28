@@ -88,8 +88,15 @@ func (s *Entities) takeAlong(l *tick.Level, id entity.ID) {
 	if e == nil {
 		return
 	}
+	if x, ok := e.Logic.(*Cart); ok && x.ejects {
+		for _, id := range e.Riders {
+			if o := l.Ents.ByID(id); o != nil {
+				s.Dismount(o)
+			}
+		}
+	}
 	if v, ok := e.Logic.(vessel); ok && v.hull().taking != 0 {
-		if o := l.Ents.ByID(v.hull().taking); alive(o) && !isPlayer(o) {
+		if o := l.Ents.ByID(v.hull().taking); alive(o) && !isPlayer(o) && o.Vehicle == 0 {
 			s.Mount(o, e)
 		}
 	}
@@ -367,7 +374,8 @@ func (s *Entities) Steer(p *Player, wants uint8) {
 }
 
 const (
-	fastestDrive = 100.0 // squared blocks per move
+	fastestDrive = 100.0 // squared blocks per tick
+	mostAstray   = 0.0625
 	driveMargin  = 0.0625
 )
 
@@ -386,12 +394,20 @@ func (s *Entities) Drive(p *Player, to geom.Vec3, look geom.Rot, ground bool) bo
 	if !ok {
 		return false
 	}
-	to = bounded(to)
-	if between(to, v.Body.Pos) > fastestDrive || !r.space.Free(entity.Grow(v.Body.Size.At(to), -driveMargin, -driveMargin, -driveMargin), entity.Stance{}) &&
-		r.space.Free(entity.Grow(v.Body.Box(), -driveMargin, -driveMargin, -driveMargin), entity.Stance{}) {
+	if x.driven != v.Age {
+		x.start = v.Body.Pos
+	}
+	if !(between(to, x.start) <= fastestDrive) {
 		return false
 	}
+	to = bounded(to)
 	way := geom.Vec3{X: to.X - v.Body.Pos.X, Y: to.Y - v.Body.Pos.Y, Z: to.Z - v.Body.Pos.Z}
+	if r.space.Free(entity.Grow(v.Body.Box(), -driveMargin, -driveMargin, -driveMargin), entity.Stance{}) {
+		tried := v.Body
+		if _, ok := r.space.MoveBy(&tried, way, &entity.Traits{}); !ok || between(tried.Pos, to) > mostAstray {
+			return false
+		}
+	}
 	look = turned(look)
 	edit(v, func(b *entity.Body) { b.Pos, b.Rot, b.HeadYaw, b.Vel, b.OnGround = to, look, look.Yaw, way, ground })
 	x.driven = v.Age
@@ -482,7 +498,7 @@ func (s *Entities) loadVessel(e *entity.Entity, c *nbt.Compound) {
 		e.Logic = x
 		return
 	}
-	x := &Boat{Hull: h, Chest: info.Is("AbstractChestBoat"), Raft: info.Is("Raft") || info.Is("ChestRaft"), driven: math.MinInt32}
+	x := &Boat{Hull: h, Chest: info.Is("AbstractChestBoat"), Raft: info.Is("Raft") || info.Is("ChestRaft"), driven: math.MinInt32 / 2}
 	e.Logic = x
 }
 

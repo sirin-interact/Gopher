@@ -15,7 +15,8 @@ type Boat struct {
 	Raft  bool
 
 	place  afloat
-	driven int32 // age when a client moved it last
+	driven int32     // age when a client moved it last
+	start  geom.Vec3 // where it was then before the first move
 }
 
 // afloat says where a boat is.
