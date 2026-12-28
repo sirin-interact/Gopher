@@ -32,10 +32,10 @@ public final class EntityTasks implements EntityScheduler {
             if (pending == null || entity.isGone()) {
                 return null;
             }
-            Task task = queue.add(plugin, action::accept, true, delay, period);
-            pending.put(task, retired == null ? NOTHING : retired);
-            task.onEnd(() -> ended(queue, task));
-            return task;
+            return queue.add(plugin, action::accept, true, delay, period, task -> {
+                pending.put(task, retired == null ? NOTHING : retired);
+                task.onEnd(() -> ended(queue, task));
+            });
         }
     }
 

@@ -1,5 +1,6 @@
 package gopher.live;
 
+import static gopher.live.LiveChecks.elsewhere;
 import static gopher.live.LiveChecks.ticks;
 import static gopher.live.LiveChecks.world;
 import static gopher.value.Check.fails;
@@ -10,7 +11,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.entity.Cow;
@@ -86,6 +89,43 @@ final class ScheduleChecks {
         same(List.of("ran", "once", "ran", "retired"), seen);
         same(null, cow.getScheduler().run(Anybody.PLUGIN, task -> { }, null));
         fails(IllegalArgumentException.class, () -> cow.getScheduler().runDelayed(Anybody.PLUGIN, task -> { }, null, 0));
+    }
+
+    /** Another thread gives an entity work while the server runs it. What has run is not called off later. */
+    public static void tasksOfEntitiesEndOnce() throws InterruptedException {
+        Cow cow = world().spawn(new Location(world(), 20, 64, 20), Cow.class);
+        AtomicInteger ran = new AtomicInteger();
+        AtomicInteger retired = new AtomicInteger();
+        elsewhere(() -> {
+            for (int i = 0; i < 20_000; i++) {
+                cow.getScheduler().run(Anybody.PLUGIN, task -> ran.incrementAndGet(), retired::incrementAndGet);
+            }
+        });
+        ticks(2);
+        same(20_000, ran.get());
+        cow.remove();
+        same(0, retired.get());
+    }
+
+    /** Work for the server thread waits for the next tick, unless that thread itself waits for the work. */
+    public static void callsWaitForTheirTick() throws Exception {
+        List<String> seen = new ArrayList<>();
+        Future<Integer> later = Bukkit.getScheduler().callSyncMethod(Anybody.PLUGIN, () -> {
+            seen.add("later");
+            return 1;
+        });
+        seen.add("first");
+        holds(!later.isDone(), "not yet");
+        ticks(1);
+        same(List.of("first", "later"), seen);
+        same(1, later.get());
+        Future<Integer> needed = Bukkit.getScheduler().callSyncMethod(Anybody.PLUGIN, () -> {
+            seen.add("needed");
+            return 2;
+        });
+        same(2, needed.get(1, TimeUnit.SECONDS));
+        ticks(1);
+        same(List.of("first", "later", "needed"), seen);
     }
 
     public static void regionsAreTheWholeServer() {

@@ -5,9 +5,12 @@ import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitRunnable;
@@ -206,15 +209,35 @@ public final class HostScheduler implements BukkitScheduler {
         return add(plugin, action, false, delay, repeating(period)).id();
     }
 
-    /** On the server thread the answer is there at once. Waiting for a later tick there would never end. */
+    /** Runs in the next tick, or as soon as the server thread waits for it, because then no tick would ever come. */
+    private static final class SyncCall<T> extends FutureTask<T> {
+        SyncCall(Callable<T> action) {
+            super(action);
+        }
+
+        private void runIfNobodyElseCan() {
+            if (Live.onServerThread()) {
+                run();
+            }
+        }
+
+        @Override
+        public T get() throws InterruptedException, ExecutionException {
+            runIfNobodyElseCan();
+            return super.get();
+        }
+
+        @Override
+        public T get(long timeout, TimeUnit unit) throws InterruptedException, ExecutionException, TimeoutException {
+            runIfNobodyElseCan();
+            return super.get(timeout, unit);
+        }
+    }
+
     @Override
     public <T> Future<T> callSyncMethod(Plugin plugin, Callable<T> action) {
-        FutureTask<T> call = new FutureTask<>(action);
-        if (Live.onServerThread()) {
-            call.run();
-        } else {
-            add(plugin, call, true, 0, ONCE);
-        }
+        FutureTask<T> call = new SyncCall<>(action);
+        add(plugin, call, true, 0, ONCE);
         return call;
     }
 
