@@ -109,6 +109,7 @@ func testCarts(t *testing.T, version string) {
 	r.command("porter ball Alice")
 	r.says("Saw ball 1.0 true")
 	r.says("Saw ball 0.0 false true")
+	r.says("Saw way true 10")
 	r.says("Saw tnt 2.5 true")
 	r.says("Saw prime TNT true true")
 	r.command("porter bomb Alice")

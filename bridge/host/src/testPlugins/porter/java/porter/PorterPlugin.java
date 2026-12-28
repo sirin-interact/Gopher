@@ -92,6 +92,8 @@ public final class PorterPlugin extends JavaPlugin implements Listener {
                 ball.setYield(0);
                 ball.setIsIncendiary(false);
                 saw("ball", ball.getYield(), ball.isIncendiary(), ball.getShooter() == player);
+                ball.setDirection(new Vector(5, 0, 0));
+                saw("way", ball.getVelocity().getX() > 0.05, Math.round(ball.getDirection().getX() * 100));
                 ball.remove();
                 TNTPrimed tnt = at.getWorld().spawn(at, TNTPrimed.class);
                 tnt.setYield(2.5f);

@@ -86,6 +86,7 @@ const (
 var launchSpeeds = map[key.Key]float64{
 	"minecraft:arrow": 3, "minecraft:spectral_arrow": 3, "minecraft:trident": 2.5, "minecraft:splash_potion": 0.5, "minecraft:lingering_potion": 0.5,
 	"minecraft:experience_bottle": 0.7, "minecraft:firework_rocket": 0.5,
+	"minecraft:fireball": 0.1, "minecraft:small_fireball": 0.1, "minecraft:wither_skull": 0.1, "minecraft:dragon_fireball": 0.1,
 }
 
 // EntityLaunch lets a being shoot or throw something. It returns -1 when another plugin refused.

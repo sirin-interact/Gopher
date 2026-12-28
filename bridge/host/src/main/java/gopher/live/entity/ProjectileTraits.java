@@ -20,6 +20,7 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.potion.PotionType;
 import org.bukkit.projectiles.ProjectileSource;
+import org.bukkit.util.Vector;
 
 /** What flies, and who sent it. */
 public final class ProjectileTraits {
@@ -88,6 +89,48 @@ public final class ProjectileTraits {
 
         public static UUID getSpawningEntity(HostEntity self) {
             return getOwnerUniqueId(self);
+        }
+    }
+
+    /** Fireballs gain speed in the direction in which they fly. */
+    public static final class OfFireball {
+        private static final String GAIN = "acceleration_power";
+
+        private OfFireball() {}
+
+        private static double gain(HostEntity self) {
+            return self.field(GAIN) instanceof Number gain ? gain.doubleValue() : 0;
+        }
+
+        public static Vector getAcceleration(HostEntity self) {
+            Vector way = self.getVelocity();
+            return way.isZero() ? way : way.normalize().multiply(gain(self));
+        }
+
+        public static void setAcceleration(HostEntity self, Vector acceleration) {
+            self.field(GAIN, acceleration.length());
+            self.setVelocity(acceleration);
+        }
+
+        public static Vector getDirection(HostEntity self) {
+            return getAcceleration(self);
+        }
+
+        public static void setDirection(HostEntity self, Vector direction) {
+            if (direction.isZero()) {
+                setAcceleration(self, direction);
+                return;
+            }
+            double speed = self.getVelocity().length();
+            self.setVelocity(direction.clone().normalize().multiply(speed > 0 ? speed : gain(self)));
+        }
+
+        public static void setPower(HostEntity self, Vector power) {
+            setAcceleration(self, power);
+        }
+
+        public static Vector getPower(HostEntity self) {
+            return getAcceleration(self);
         }
     }
 

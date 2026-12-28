@@ -107,6 +107,9 @@ func TestRocketsPullGliders(t *testing.T) {
 	if len(list) != 2 || list[0].Meta[b.Types.Slot(rocketClass, "DATA_ATTACHED_TO_TARGET")] != int32(p.ID) {
 		t.Fatalf("%d rockets fly", len(list))
 	}
+	if err := b.Rewrite(list[0], b.Save(list[0]).Put("Life", int32(3))); err != nil {
+		t.Fatal(err)
+	}
 	b.Walk(p, geom.Vec3{X: 5.5, Y: 100, Z: 2.5}, false)
 	b.pass(2)
 	near(t, "the rocket follows", list[0].Body.Pos.X, 5.5)
