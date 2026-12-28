@@ -161,13 +161,22 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 	_, alongX, _, _ := g.blocks.PortalAt(at.Level, at.Pos)
 	g.seekPortal(way, func(found *geom.BlockPos, err error) {
 		e := at.Level.Ents.ByID(id)
-		if x.away = false; e == nil || err != nil || found == nil && !way.Create {
+		if x.away = false; e == nil || err != nil {
 			if stay(); err != nil {
 				g.log.Warnf("Nothing is behind the portal at %d %d %d: %v", at.Pos.X, at.Pos.Y, at.Pos.Z, err)
 			}
 			return
 		}
+		if found == nil { // somebody else may have built one meanwhile
+			if at, ok := g.blocks.FindPortal(way.To.Level, block.At(way.To.Pos), way.Search); ok {
+				found = &at
+			}
+		}
 		if found == nil {
+			if !way.Create {
+				stay()
+				return
+			}
 			axis := block.AxisZ
 			if alongX {
 				axis = block.AxisX
