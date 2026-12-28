@@ -67,6 +67,7 @@ func (s *Entities) newMob(kind registry.ID, at geom.Vec3) *entity.Entity {
 
 // appear puts a new being into a level unless somebody objects.
 func (s *Entities) appear(e *entity.Entity, l *tick.Level, why Reason) bool {
+	e.Dim = l.Dim.Key
 	if !s.env.Listener.Spawning(e, l, why) || l.Ents.ByID(e.ID) != nil {
 		return false
 	}
@@ -79,6 +80,7 @@ func (s *Entities) Introduce(e *entity.Entity, l *tick.Level, why Reason) (bool,
 	if l.Ents.ByUUID(e.UUID) != nil {
 		return false, ErrDuplicate
 	}
+	e.Dim = l.Dim.Key
 	if LivingOf(e) != nil && !s.env.Listener.Spawning(e, l, why) || l.Ents.ByID(e.ID) != nil {
 		return false, nil
 	}
