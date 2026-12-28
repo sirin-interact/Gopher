@@ -1,0 +1,688 @@
+package entities
+
+import (
+	"math"
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// usage is what a player does with an item for more than a moment.
+type usage uint8
+
+const (
+	idle usage = iota
+	consumes
+	drawsBow
+	loadsCrossbow // a crossbow
+	aimsTrident
+	holdsShield
+	looksThrough
+)
+
+// using is the item that a player uses at the moment.
+type using struct {
+	what  usage
+	off   bool
+	st    item.Stack
+	ticks int32
+	lasts int32
+}
+
+const (
+	otherHand = 2 // bit of the flags of all beings, next to usesItem
+
+	crossbow key.Key = "minecraft:crossbow"
+	trident  key.Key = "minecraft:trident"
+
+	crossbowTime        = 25 // ticks
+	crossbowForce       = 3.15
+	crossbowPitch       = 10 // degrees between the arrows of a volley
+	tridentTime         = 10
+	tridentForce        = 2.5
+	tridentDamage       = 8
+	shieldRaised        = 5    // ticks until a shield protects
+	shieldHolds         = 3    // damage from which on a shield wears off
+	shieldArc           = 90.0 // degrees to both sides
+	usualMeal           = 1.6  // seconds
+	quietShare          = 0.21875
+	chewEvery           = 4
+	forEver       int32 = 72000
+	spyglass      int32 = 1200
+)
+
+// UseItem lets a player begin to use what it holds, or use it up at once. It returns false when nothing happens.
+func (s *Entities) UseItem(p *Player, off bool) bool {
+	slot := p.slot(off)
+	st := p.Inventory.Get(slot)
+	if !alive(p.Entity) || p.Dead() || p.Mode == Spectator || st.Count <= 0 || p.using.what != idle || s.cools(p, st) {
+		return false
+	}
+	name := s.data.Items[st.Item].Key
+	switch {
+	case s.part(st, consumablePart) != nil:
+		return s.consume(p, off, st)
+	case name == bow:
+		return s.CanDraw(p) && s.begin(p, using{what: drawsBow, off: off, st: st, lasts: forEver})
+	case name == crossbow:
+		if s.loaded(st) {
+			return s.shootCrossbow(p, off, st)
+		}
+		return s.CanDraw(p) && s.begin(p, using{what: loadsCrossbow, off: off, st: st, lasts: forEver})
+	case name == trident:
+		return s.begin(p, using{what: aimsTrident, off: off, st: st, lasts: forEver})
+	case s.part(st, shieldPart) != nil:
+		return s.begin(p, using{what: holdsShield, off: off, st: st, lasts: forEver})
+	case name == "minecraft:spyglass":
+		return s.begin(p, using{what: looksThrough, off: off, st: st, lasts: spyglass})
+	case s.part(st, bookPart) != nil:
+		p.send(&out.OpenBook{Off: off})
+		return true
+	case s.ThrowItem(p, off):
+		s.coolDown(p, st)
+		return true
+	}
+	return s.putOn(p, slot, st) || s.launchBoat(p, slot, st)
+}
+
+func (s *Entities) begin(p *Player, u using) bool {
+	p.using = u
+	p.SetFlag(s.known.living, usesItem, true)
+	p.SetFlag(s.known.living, otherHand, u.off)
+	return true
+}
+
+// StopUsing ends the use of an item without any effect.
+func (s *Entities) StopUsing(p *Player) {
+	if p.using.what != idle {
+		p.using = using{}
+		p.SetFlag(s.known.living, usesItem|otherHand, false)
+	}
+}
+
+// Using returns the item that a player uses, for how many ticks, and how many are left. The stack is empty when it uses none.
+func (p *Player) Using() (st item.Stack, ticks, left int32) {
+	return p.using.st, p.using.ticks, p.using.lasts - p.using.ticks
+}
+
+// Blocking reports whether a player holds up a shield that protects it.
+func (p *Player) Blocking() bool { return p.using.what == holdsShield && p.using.ticks >= shieldRaised }
+
+// Release ends the use of an item as its player wants: a bow shoots.
+func (s *Entities) Release(p *Player) {
+	u := p.using
+	if s.StopUsing(p); u.what == idle || p.Inventory.Get(p.slot(u.off)) != u.st {
+		return
+	}
+	switch u.what {
+	case drawsBow:
+		s.ShootBow(p, u.off, u.ticks)
+	case loadsCrossbow:
+		if u.ticks >= s.loadTime(u.st) {
+			s.load(p, u.off, u.st)
+		}
+	case aimsTrident:
+		if u.ticks >= tridentTime {
+			s.throwTrident(p, u.off, u.st)
+		}
+	}
+}
+
+// tickUsing goes on with the use of an item.
+func (s *Entities) tickUsing(p *Player) {
+	u := &p.using
+	if u.what == idle {
+		return
+	}
+	now := p.Inventory.Get(p.slot(u.off))
+	if now.Item != u.st.Item || now.Count <= 0 || p.Dead() {
+		s.StopUsing(p)
+		return
+	}
+	u.st = now
+	if u.ticks++; u.what == consumes && u.ticks > int32(float64(u.lasts)*quietShare) && u.ticks%chewEvery == 0 {
+		s.chew(p, u.st, 0.5)
+	}
+	if u.ticks < u.lasts {
+		return
+	}
+	if u.what == consumes {
+		s.finishMeal(p)
+		return
+	}
+	s.StopUsing(p)
+}
+
+// --- meals and drinks ---------------------------------------------------------------------------------------------------
+
+func (s *Entities) consume(p *Player, off bool, st item.Stack) bool {
+	if food := s.compoundPart(st, foodPart); food != nil {
+		always, _ := food.Bool("can_always_eat")
+		if !always && p.Food.Level >= fullFood && !p.Abilities.Invulnerable {
+			return false
+		}
+	}
+	u := using{what: consumes, off: off, st: st, lasts: int32(decimal(s.compoundPart(st, consumablePart), "consume_seconds", usualMeal) * perSecond)}
+	s.begin(p, u)
+	if u.lasts <= 0 {
+		s.finishMeal(p)
+	}
+	return true
+}
+
+func (s *Entities) chew(p *Player, st item.Stack, volume float32) {
+	about := s.compoundPart(st, consumablePart)
+	name, own := soundOf(first(about.Get("sound")))
+	if way, _ := about.String("animation"); !own {
+		if name = "minecraft:entity.generic.eat"; way == "drink" {
+			name = "minecraft:entity.generic.drink"
+		}
+	}
+	s.play(p.Entity, name, volume, s.voice(), false)
+}
+
+// soundOf reads a sound in its saved form: a name, or a compound with one.
+func soundOf(v any) (key.Key, bool) {
+	name, ok := v.(string)
+	if c, isCompound := v.(*nbt.Compound); isCompound {
+		name, ok = c.String("sound_id")
+	}
+	return canonical(name), ok && name != ""
+}
+
+// finishMeal is the end of eating or drinking.
+func (s *Entities) finishMeal(p *Player) {
+	u := p.using
+	s.StopUsing(p)
+	slot := p.slot(u.off)
+	st := p.Inventory.Get(slot)
+	eaten := st.WithCount(1)
+	var instead *item.Stack
+	if !s.env.Listener.Consuming(p, &eaten, u.off, &instead) || !alive(p.Entity) || p.Dead() || p.Inventory.Get(slot) != st {
+		return
+	}
+	p.send(&out.EntityStatus{ID: int32(p.ID), Code: s.known.eaten})
+	s.chew(p, eaten, 1)
+	left := item.Stack{}
+	if c := s.compoundPart(st, remainderPart); c != nil {
+		if made, err := s.env.Items.Decode(c); err == nil {
+			left = made
+		}
+	}
+	if instead != nil {
+		left = *instead
+	}
+	switch rest := st.WithCount(st.Count - 1); {
+	case p.Abilities.Instabuild:
+	case rest.Count <= 0:
+		p.Inventory.Set(slot, left)
+	default:
+		p.Inventory.Set(slot, rest)
+		if left.Count > 0 {
+			if more := p.Inventory.Give(left, p.Held); more.Count > 0 {
+				s.Throw(p, more)
+			}
+		}
+	}
+	s.coolDown(p, st)
+	s.digestMeal(p, eaten)
+}
+
+// digestMeal lets what somebody has consumed work.
+func (s *Entities) digestMeal(p *Player, st item.Stack) {
+	if food := s.compoundPart(st, foodPart); food != nil {
+		s.Feed(p, number(food, "nutrition", 0), float32(decimal(food, "saturation", 0)))
+		s.play(p.Entity, "minecraft:entity.player.burp", 0.5, s.rand.Float32()*0.1+0.9, true)
+	}
+	list, _ := s.potionIn(st, 1)
+	stew, _ := s.part(st, stewPart).(*nbt.List)
+	for c := range compounds(stew) {
+		x := Effect{ID: s.data.ID(effectTypes, canonical(first(c.String("id")))), Ticks: number(c, "duration", 160), Flags: Visible | Icon}
+		list = append(list, x)
+	}
+	s.drink(p.Entity, list)
+	s.workOf(p.Entity, first(s.compoundPart(st, consumablePart).List("on_consume_effects")))
+}
+
+// workOf carries out what a component says about effects on whoever has consumed it.
+func (s *Entities) workOf(e *entity.Entity, list *nbt.List) {
+	for c := range compounds(list) {
+		if !alive(e) || LivingOf(e).Dead() {
+			return
+		}
+		switch kind, _ := c.String("type"); canonical(kind) {
+		case "minecraft:apply_effects":
+			if s.rand.Float64() < decimal(c, "probability", 1) {
+				for one := range compounds(first(c.List("effects"))) {
+					if x, ok := s.ReadEffect(one); ok {
+						s.AddEffect(e, x)
+					}
+				}
+			}
+		case "minecraft:remove_effects":
+			v, _ := c.Get("effects")
+			for _, id := range s.named(effectTypes, v) {
+				s.RemoveEffect(e, id)
+			}
+		case "minecraft:clear_all_effects":
+			s.ClearEffects(e)
+		case "minecraft:teleport_randomly":
+			s.scatter(e, decimal(c, "diameter", 16))
+		case "minecraft:play_sound":
+			if name, ok := soundOf(first(c.Get("sound"))); ok {
+				s.play(e, name, 1, 1, true)
+			}
+		}
+	}
+}
+
+// named returns the entries of a registry behind a name, a "#tag" or a list of names.
+func (s *Entities) named(reg key.Key, v any) (ids []registry.ID) {
+	switch x := v.(type) {
+	case string:
+		if len(x) > 0 && x[0] == '#' {
+			return s.data.Tags[reg][canonical(x[1:])]
+		}
+		if id := s.data.ID(reg, canonical(x)); id != registry.None {
+			return []registry.ID{id}
+		}
+	case *nbt.List:
+		for _, one := range x.Items {
+			ids = append(ids, s.named(reg, one)...)
+		}
+	}
+	return ids
+}
+
+const scatterTries = 16
+
+// scatter takes a being to the ground somewhere around it.
+func (s *Entities) scatter(e *entity.Entity, diameter float64) {
+	r, from := s.roomOf(e), e.Body.Pos
+	for range scatterTries {
+		at := geom.Vec3{X: from.X + (s.rand.Float64()-0.5)*diameter, Y: from.Y + (s.rand.Float64()-0.5)*diameter, Z: from.Z + (s.rand.Float64()-0.5)*diameter}
+		spot, ok := s.landing(r, r.space, e.Body.Size, at)
+		if !ok {
+			continue
+		}
+		if s.Dismount(e); !s.in(r, e) {
+			return
+		}
+		if e = s.Teleport(e, Place{Level: r.Level, Pos: spot, Rot: e.Body.Rot}, "CONSUMABLE_EFFECT"); e != nil {
+			s.sound(r.Level, from, "minecraft:item.chorus_fruit.teleport", sourcePlayers, 1, 1)
+			s.sound(r.Level, spot, "minecraft:item.chorus_fruit.teleport", sourcePlayers, 1, 1)
+		}
+		return
+	}
+}
+
+// --- pauses between two uses --------------------------------------------------------------------------------------------
+
+type pause struct {
+	group key.Key
+	until int32 // age of the player
+}
+
+func (s *Entities) groupOf(st item.Stack) key.Key {
+	if name, ok := s.compoundPart(st, cooldownPart).String("cooldown_group"); ok {
+		return canonical(name)
+	}
+	return s.data.Items[st.Item].Key
+}
+
+func (s *Entities) cools(p *Player, st item.Stack) bool {
+	if len(p.pauses) == 0 {
+		return false
+	}
+	group := s.groupOf(st)
+	return slices.ContainsFunc(p.pauses, func(x pause) bool { return x.group == group && x.until > p.Age })
+}
+
+// coolDown keeps a player from using an item again too soon.
+func (s *Entities) coolDown(p *Player, st item.Stack) {
+	if c := s.compoundPart(st, cooldownPart); c != nil {
+		s.SetCooldown(p, s.groupOf(st), int32(decimal(c, "seconds", 0)*perSecond))
+	}
+}
+
+// SetCooldown keeps a player from using a group of items for some ticks.
+func (s *Entities) SetCooldown(p *Player, group key.Key, ticks int32) {
+	p.pauses = slices.DeleteFunc(p.pauses, func(x pause) bool { return x.until <= p.Age || x.group == group })
+	if ticks > 0 {
+		p.pauses = append(p.pauses, pause{group, p.Age + ticks})
+	}
+	p.send(&out.Cooldown{Group: group, Ticks: max(ticks, 0)})
+}
+
+// --- armor --------------------------------------------------------------------------------------------------------------
+
+// putOn exchanges a piece of armor in the hand with the one that is worn.
+func (s *Entities) putOn(p *Player, slot int, st item.Stack) bool {
+	about := s.compoundPart(st, wornPart)
+	if about == nil {
+		return false
+	}
+	if swaps, known := about.Bool("swappable"); known && !swaps {
+		return false
+	}
+	place, _ := about.String("slot")
+	gear := slices.Index(gearNames[:], place)
+	if gear < 0 || inventorySlots[gear] < 0 || !s.suitsPlayers(about) {
+		return false
+	}
+	to := inventorySlots[gear]
+	was := p.Inventory.Get(to)
+	if to == slot || item.Same(was, st) || s.env.Spells.Binds(was) && !p.Abilities.Instabuild {
+		return false
+	}
+	if st.Count > 1 {
+		if was.Count > 0 {
+			return false
+		}
+		p.Inventory.Set(slot, st.WithCount(st.Count-1))
+	} else {
+		p.Inventory.Set(slot, was)
+	}
+	p.Inventory.Set(to, st.WithCount(1))
+	if name, ok := soundOf(first(about.Get("equip_sound"))); ok {
+		s.play(p.Entity, name, 1, 1, true)
+	}
+	return true
+}
+
+func (s *Entities) suitsPlayers(about *nbt.Compound) bool {
+	v, limited := about.Get("allowed_entities")
+	return !limited || slices.Contains(s.named(entityTypes, v), s.known.player)
+}
+
+// --- crossbows ----------------------------------------------------------------------------------------------------------
+
+func (s *Entities) loaded(st item.Stack) bool {
+	list, _ := s.part(st, loadedPart).(*nbt.List)
+	return list.Len() > 0
+}
+
+func (s *Entities) loadTime(st item.Stack) int32 {
+	seconds := s.env.Spells.Change(loot.ChargeTime, "", st, crossbowTime/float32(perSecond), &loot.Context{Rand: s.rand, Tool: st})
+	return max(int32(seconds*perSecond), 0)
+}
+
+// load puts an arrow into a crossbow.
+func (s *Entities) load(p *Player, off bool, st item.Stack) {
+	arrow, at, free, ok := s.takeAmmunition(p, st)
+	if !ok {
+		return
+	}
+	if !free && at >= 0 {
+		p.use(at, arrow)
+	}
+	count := int(min(max(s.env.Spells.Change(loot.ProjectileCount, "", st, 1, &loot.Context{Rand: s.rand, Tool: st}), 1), 32))
+	list := nbt.NewList(nbt.CompoundKind)
+	for range count {
+		list.Append(s.env.Items.Encode(arrow))
+	}
+	p.Inventory.Set(p.slot(off), s.withPart(p.Inventory.Get(p.slot(off)), loadedPart, list))
+	s.play(p.Entity, "minecraft:item.crossbow.loading_end", 1, 1/(s.rand.Float32()*0.5+1)+0.2, true)
+}
+
+// withPart returns a stack with another component.
+func (s *Entities) withPart(st item.Stack, p part, v any) item.Stack {
+	return s.env.Items.With(st, s.partTypes[p], v)
+}
+
+func (s *Entities) shootCrossbow(p *Player, off bool, st item.Stack) bool {
+	list, _ := s.part(st, loadedPart).(*nbt.List)
+	var arrows []item.Stack
+	for c := range compounds(list) {
+		if arrow, err := s.env.Items.Decode(c); err == nil && arrow.Count > 0 {
+			arrows = append(arrows, arrow)
+		}
+	}
+	slot := p.slot(off)
+	p.Inventory.Set(slot, s.withPart(st, loadedPart, nbt.NewList(nbt.CompoundKind)))
+	flew := false
+	look := p.Body.Rot
+	for i, arrow := range arrows {
+		shot := Shot{Kind: s.arrowKind(arrow), Item: arrow, Weapon: st, Force: crossbowForce, Spread: 1, Crit: true, Pickup: Anybody}
+		if i > 0 || p.Abilities.Instabuild {
+			shot.Pickup = CreativeOnly
+		}
+		// The arrows of a volley fly to the middle, to one side, to the other and so on.
+		turn := float32((i+1)/2) * crossbowPitch
+		if i%2 == 0 {
+			turn = -turn
+		}
+		shot.Bow = &BowShot{Bow: st, Arrow: arrow, Off: off, Force: 1, Uses: true}
+		shot.Turn = turn
+		flew = s.ShootFrom(p.Entity, shot, 0) != nil || flew
+		if !alive(p.Entity) || p.Body.Rot != look {
+			break
+		}
+	}
+	if flew {
+		s.play(p.Entity, "minecraft:item.crossbow.shoot", 1, 1, true)
+		s.blunt(p, slot, st, int32(max(len(arrows), 1)))
+	}
+	return true
+}
+
+// --- tridents -----------------------------------------------------------------------------------------------------------
+
+func (s *Entities) throwTrident(p *Player, off bool, st item.Stack) {
+	slot := p.slot(off)
+	if s.env.Items.Damageable(st) && s.env.Items.Damage(st) >= s.env.Items.MaxDamage(st)-1 {
+		return // the last use is not for throwing
+	}
+	if spin := s.env.Spells.Change(loot.SpinForce, "", st, 0, &loot.Context{Rand: s.rand, Tool: st}); spin > 0 {
+		s.whirl(p, slot, st, float64(spin))
+		return
+	}
+	left, broke := s.wornDown(st, 1)
+	if broke {
+		return
+	}
+	shot := Shot{Kind: s.Types.ID("minecraft:trident"), Item: left.WithCount(1), Weapon: left.WithCount(1), Force: tridentForce, Spread: 1, Damage: tridentDamage, Pickup: Anybody}
+	if p.Abilities.Instabuild {
+		shot.Pickup = CreativeOnly
+	}
+	if s.ShootFrom(p.Entity, shot, 0) == nil {
+		return
+	}
+	s.play(p.Entity, "minecraft:item.trident.throw", 1, 1, true)
+	p.use(slot, st)
+}
+
+// whirl pulls a player along with its trident, in water and rain.
+func (s *Entities) whirl(p *Player, slot int, st item.Stack, force float64) {
+	r := s.roomOf(p.Entity)
+	if p.fluids.Water <= 0 && !(r.raining && r.open(blockAt(p.Body.Pos))) {
+		return
+	}
+	way := direction(p.Body.Rot)
+	v := plus(p.went, geom.Vec3{X: way.X * force, Y: way.Y * force, Z: way.Z * force})
+	s.SetVelocity(p.Entity, v)
+	s.play(p.Entity, "minecraft:item.trident.riptide_1", 1, 1, true)
+	s.blunt(p, slot, st, 1)
+}
+
+// --- shields ------------------------------------------------------------------------------------------------------------
+
+// shielded reports whether a shield keeps a hit away, and wears it off. It also throws those back who hit with their hands.
+func (s *Entities) shielded(e *entity.Entity, src *Source, h *hurt, amount float32) bool {
+	p, ok := e.Logic.(*Player)
+	if !ok || !p.Blocking() || amount <= 0 || h.ignoresShields {
+		return false
+	}
+	missile, _ := entityLogic[*Projectile](src.Direct)
+	if missile != nil && missile.Pierce > 0 {
+		return false
+	}
+	at, ok := src.position()
+	if !ok {
+		return false
+	}
+	d := geom.Vec3{X: at.X - e.Body.Pos.X, Z: at.Z - e.Body.Pos.Z}
+	n := math.Hypot(d.X, d.Z)
+	look := direction(geom.Rot{Yaw: e.Body.HeadYaw})
+	if n > 0 && (look.X*d.X+look.Z*d.Z)/n < math.Cos(shieldArc*math.Pi/180) || n == 0 {
+		return false
+	}
+	st, slot := p.using.st, p.slot(p.using.off)
+	if amount >= shieldHolds {
+		s.blunt(p, slot, st, 1+int32(min(amount, math.MaxInt32/2)))
+	}
+	s.play(e, "minecraft:item.shield.block", 1, 0.8+s.rand.Float32()*0.4, true)
+	by := src.By
+	if by != nil && missile == nil && alive(by) && (src.Direct == nil || src.Direct == by) {
+		if l := LivingOf(by); l != nil {
+			s.Knock(by, l, 0.5, e.Body.Pos.X-by.Body.Pos.X, e.Body.Pos.Z-by.Body.Pos.Z)
+			if seconds := decimal(s.compoundPart(l.Gear[MainHand], weaponPart), "disable_blocking_for_seconds", 0); seconds > 0 {
+				s.SetCooldown(p, s.groupOf(st), int32(seconds*perSecond))
+				s.StopUsing(p)
+				s.play(e, "minecraft:item.shield.break", 0.8, 0.8+s.rand.Float32()*0.4, true)
+			}
+		}
+	}
+	return true
+}
+
+func entityLogic[T any](e *entity.Entity) (x T, ok bool) {
+	if e != nil {
+		x, ok = e.Logic.(T)
+	}
+	return x, ok
+}
+
+// savedByTotem keeps somebody alive who holds a totem.
+func (s *Entities) savedByTotem(e *entity.Entity, l *Living, h *hurt) bool {
+	if h.ignoresInvulnerable {
+		return false
+	}
+	for _, gear := range [...]uint8{MainHand, OffHand} {
+		st := l.Gear[gear]
+		about := s.compoundPart(st, totemPart)
+		if about == nil {
+			continue
+		}
+		if p, ok := e.Logic.(*Player); ok {
+			slot := p.Held
+			if gear == OffHand {
+				slot = inventorySlots[OffHand]
+			}
+			if p.Inventory.Get(slot) != st {
+				continue
+			}
+			p.Inventory.Set(slot, shrunk(st))
+			p.wear(s)
+		} else {
+			s.dress(e, l, func(slot uint8) item.Stack {
+				if slot == gear {
+					return shrunk(st)
+				}
+				return l.Gear[slot]
+			})
+		}
+		s.SetHealth(e, 1)
+		s.workOf(e, first(about.List("death_effects")))
+		s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.revived})
+		return true
+	}
+	return false
+}
+
+func shrunk(st item.Stack) item.Stack {
+	if st.Count--; st.Count <= 0 {
+		return item.Stack{}
+	}
+	return st
+}
+
+// --- entities out of items ----------------------------------------------------------------------------------------------
+
+// UseOn lets a player use what it holds on the side of a block: eggs hatch there, and minecarts stand on rails.
+func (s *Entities) UseOn(p *Player, off bool, at geom.BlockPos, side geom.Face) bool {
+	slot := p.slot(off)
+	st := p.Inventory.Get(slot)
+	if !alive(p.Entity) || p.Dead() || p.Mode == Spectator || st.Count <= 0 {
+		return false
+	}
+	r := s.roomOf(p.Entity)
+	state, ok := r.Blocks.Get(at)
+	if !ok {
+		return false
+	}
+	if kind := s.data.Items[st.Item].Entity; kind != registry.None {
+		if s.data.States[state].Collision != 0 {
+			at = beside(at, side)
+		}
+		if s.Spawn(r.Level, kind, middle(at), Hatched) == nil {
+			return false
+		}
+		p.use(slot, st)
+		return true
+	}
+	kind := s.Types.ID(s.data.Items[st.Item].Key)
+	if kind == registry.None || !s.Types.Info(kind).Is("AbstractMinecart") || s.tracks[state] == nil {
+		return false
+	}
+	spot := middle(at)
+	spot.Y += railHeight
+	if s.tracks[state].rise != 0 {
+		spot.Y += 0.5
+	}
+	if s.Launch(r.Level, kind, spot, 0) == nil {
+		return false
+	}
+	p.use(slot, st)
+	return true
+}
+
+func beside(p geom.BlockPos, side geom.Face) geom.BlockPos {
+	d := [...]geom.BlockPos{geom.Down: {Y: -1}, geom.Up: {Y: 1}, geom.North: {Z: -1}, geom.South: {Z: 1}, geom.West: {X: -1}, geom.East: {X: 1}}[side]
+	return geom.BlockPos{X: p.X + d.X, Y: p.Y + d.Y, Z: p.Z + d.Z}
+}
+
+const (
+	boatReach = 5.0
+	boatStep  = 0.1 // blocks between two looks for water
+)
+
+// launchBoat puts the boat in a hand where its player looks, on the ground or on water.
+func (s *Entities) launchBoat(p *Player, slot int, st item.Stack) bool {
+	kind := s.Types.ID(s.data.Items[st.Item].Key)
+	if kind == registry.None || !s.Types.Info(kind).Is("AbstractBoat") {
+		return false
+	}
+	r, from, way := s.roomOf(p.Entity), p.Body.Pos, direction(p.Body.Rot)
+	from.Y += float64(s.eye(p.Entity))
+	along := func(far float64) geom.Vec3 {
+		return plus(from, geom.Vec3{X: way.X * far, Y: way.Y * far, Z: way.Z * far})
+	}
+	hit, found := r.space.Trace(from, along(boatReach))
+	far := boatReach
+	if found {
+		far = math.Sqrt(between(from, hit.At))
+	}
+	at := hit.At
+	for d := 0.0; d < far; d += boatStep {
+		point := along(d)
+		b := blockAt(point)
+		state, _ := r.Blocks.Get(b)
+		if water, _ := r.space.Fluids(state, b); water > 0 && point.Y <= float64(b.Y)+float64(water) {
+			at, found = point, true
+			break
+		}
+	}
+	if !found || s.Launch(r.Level, kind, at, p.Body.Rot.Yaw) == nil {
+		return false
+	}
+	p.use(slot, st)
+	return true
+}

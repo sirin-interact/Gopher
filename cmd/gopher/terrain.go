@@ -1,0 +1,92 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/adapter/helper"
+	"github.com/sirin-interact/gopher/internal/adapter/provision"
+	"github.com/sirin-interact/gopher/internal/adapter/store"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+)
+
+const (
+	genSettings = key.Key("minecraft:world_gen_settings")
+
+	// How long the helper waits for work before it ends.
+	usualRest   = 5 * time.Minute
+	crampedRest = time.Minute // where others need its memory
+)
+
+// helperDir also holds chunks that are only begun, so it stays with the world.
+var helperDir = filepath.Join(".gopher", "helper")
+
+// newHelper prepares the JVM that runs Minecraft's own code. It does not start before the first call.
+func (s *site) newHelper() *helper.Helper {
+	rest := usualRest
+	if s.shares.Cramped() {
+		rest = crampedRest
+	}
+	var first sync.Once
+	return helper.New(helper.Options{
+		EULAAccepted: s.agreed || !needsEULA,
+		Runtime:      s.runtime,
+		Data:         s.data,
+		Dir:          helperDir,
+		Heap:         s.shares.HelperHeap(),
+		Idle:         rest,
+		Log:          slog.New(records{logger: s.log}),
+		Running: func(on bool) {
+			first.Do(s.introduceHelper)
+			s.shares.HelperRuns(on)
+		},
+	})
+}
+
+func (s *site) introduceHelper() {
+	size := s.shares.HelperSize() >> 20
+	s.log.Infof("Starting Minecraft's own code, which makes new land and upgrades that of older versions. This may take a minute, and up to %d MiB of memory while there is work", size)
+	if s.shares.Cramped() {
+		s.log.Warnf("That leaves little memory for worlds and players. If chunks have to wait, give the server %d MiB more", size)
+	}
+}
+
+// runtime looks for Java at every start of the helper, so that an operator can install it meanwhile.
+func (s *site) runtime(ctx context.Context) (helper.Runtime, error) {
+	java, err := provision.FindJava(ctx, s.line.Java)
+	if err != nil {
+		return helper.Runtime{}, err
+	}
+	jars, err := s.files.ServerJars(ctx, s.terminal.version)
+	return helper.Runtime{Java: java.Path, Major: java.Major, ClassPath: jars}, err
+}
+
+// helped is a level whose land comes from the helper.
+type helped struct {
+	*store.Level
+	helper *helper.Helper
+}
+
+func (h helped) Open(ctx context.Context) (*port.LevelInfo, error) {
+	info, err := h.Level.Open(ctx)
+	if err != nil {
+		return nil, err
+	}
+	settings, err := h.Saved(nil, genSettings)
+	if err == nil {
+		err = h.helper.Open(helper.World{Dir: info.Root, Folder: h.Folder, Settings: settings, Level: info.Raw})
+	}
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("prepare the terrain: %w", err), h.Level.Close())
+	}
+	return info, nil
+}
+
+// Close gives the level free after the helper has written what belongs to it.
+func (h helped) Close() error { return errors.Join(h.helper.Close(), h.Level.Close()) }

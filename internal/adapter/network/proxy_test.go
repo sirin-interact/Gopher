@@ -121,7 +121,7 @@ func TestGate(t *testing.T) {
 			client.Write(append(bytes.Clone(c.handshake), hello...))
 			client.CloseWrite()
 			asked := 0
-			g := &gate{TCPConn: server, admit: func() error { asked++; return err }}
+			g := &gate{socket: server, admit: func() error { asked++; return err }}
 			var got []byte
 			failed := false
 			for {

@@ -3,9 +3,12 @@ package plugapi
 import (
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // Beings returns what tells the plugins about entities. Hand it to the entities package.
@@ -178,7 +181,7 @@ func (b beings) Appearing(dropped *entity.Entity, st item.Stack) bool {
 
 // Teleporting only hears of portals. Players are the business of the sessions, and there is no event for anything else.
 func (b beings) Teleporting(e *entity.Entity, to *entities.Place, cause string) bool {
-	if _, ok := e.Logic.(*entities.Player); ok || cause != "NETHER_PORTAL" && cause != "END_PORTAL" || !b.bus.Wants(event.KindEntityPortal) {
+	if _, ok := e.Logic.(*entities.Player); ok || cause != entities.ThroughNether && cause != entities.ThroughEnd || !b.bus.Wants(event.KindEntityPortal) {
 		return true
 	}
 	x := event.EntityPortal{ID: idOf(e), From: b.locOf(e), To: at(int32(to.Level.Index), to.Pos, to.Rot)}
@@ -205,6 +208,149 @@ func (b beings) Respawning(p *entities.Player, to *entities.Place) {
 	if l, pos, rot, err := b.place(x.At); err == nil {
 		to.Level, to.Pos, to.Rot = l, pos, rot
 	}
+}
+
+func (b beings) Spawning(e *entity.Entity, _ *tick.Level, why entities.Reason) bool {
+	return b.spawning(e, string(why))
+}
+
+func (b beings) Changing(e *entity.Entity, at geom.BlockPos, to registry.State) bool {
+	if !b.bus.Wants(event.KindEntityChangeBlock) {
+		return true
+	}
+	x := event.EntityChangeBlock{ID: idOf(e), W: int32(b.game.Entities.Level(e).Index), Block: at, To: to}
+	b.bus.Fire(&x)
+	return !x.Cancelled
+}
+
+func (b beings) Priming(e *entity.Entity, power *float32, fire *bool) bool {
+	if !b.bus.Wants(event.KindExplosionPrime) {
+		return true
+	}
+	x := event.ExplosionPrime{ID: idOf(e), Radius: *power, Fire: *fire}
+	b.bus.Fire(&x)
+	*power, *fire = x.Radius, x.Fire
+	return !x.Cancelled
+}
+
+func (b beings) Launching(e, by *entity.Entity) bool {
+	if !b.bus.Wants(event.KindProjectileLaunch) {
+		return true
+	}
+	return b.introducing(e, func() bool {
+		x := event.ProjectileLaunch{ID: idOf(e), By: idOf(by)}
+		b.bus.Fire(&x)
+		return !x.Cancelled
+	})
+}
+
+func (b beings) Striking(e *entity.Entity, h *entities.Impact) bool {
+	if !b.bus.Wants(event.KindProjectileHit) {
+		return true
+	}
+	x := event.ProjectileHit{ID: idOf(e), Hit: idOf(h.Entity), Block: noBlock, Face: noFace}
+	if h.Entity == nil {
+		x.Block, x.Face = h.Block, uint8(h.Face)
+	}
+	b.bus.Fire(&x)
+	return !x.Cancelled
+}
+
+func (b beings) Boarding(rider, vehicle *entity.Entity) bool { return b.riding(rider, vehicle, false) }
+func (b beings) Leaving(rider, vehicle *entity.Entity) bool  { return b.riding(rider, vehicle, true) }
+
+func (b beings) riding(rider, vehicle *entity.Entity, leaves bool) bool {
+	if !b.bus.Wants(event.KindVehicleEnter) {
+		return true
+	}
+	x := event.VehicleEnter{ID: idOf(vehicle), By: idOf(rider), Exit: leaves}
+	b.bus.Fire(&x)
+	return !x.Cancelled
+}
+
+func (b beings) Targeting(e *entity.Entity, to **entity.Entity, why entities.Aim) bool {
+	if !b.bus.Wants(event.KindEntityTarget) {
+		return true
+	}
+	x := event.EntityTarget{ID: idOf(e), Target: idOf(*to), Reason: string(why)}
+	before := x.Target
+	b.bus.Fire(&x)
+	if x.Target != before {
+		*to = nil
+		if l := b.game.Entities.Level(e); l != nil && x.Target != nobody {
+			*to = l.Ents.ByID(entity.ID(x.Target))
+		}
+	}
+	return !x.Cancelled
+}
+
+func (b beings) Bending(by, arrow *entity.Entity, s *entities.BowShot) bool {
+	if !b.bus.Wants(event.KindEntityShootBow) {
+		return true
+	}
+	return b.introducing(arrow, func() bool {
+		x := event.EntityShootBow{ID: idOf(by), Bow: s.Bow, Arrow: s.Arrow, Projectile: idOf(arrow), Hand: handOf(s.Off), Force: s.Force, Consume: s.Uses}
+		b.bus.Fire(&x)
+		s.Uses = x.Consume
+		return !x.Cancelled
+	})
+}
+
+func (b beings) Splashing(e *entity.Entity, wet []entities.Splash) bool {
+	if !b.bus.Wants(event.KindPotionSplash) {
+		return true
+	}
+	x := event.PotionSplash{ID: idOf(e)}
+	for _, w := range wet {
+		x.Hit, x.Intensity = append(x.Hit, idOf(w.Entity)), append(x.Intensity, w.Share)
+	}
+	b.bus.Fire(&x)
+	for i := range min(len(wet), len(x.Intensity)) {
+		wet[i].Share = min(max(x.Intensity[i], 0), 1)
+	}
+	return !x.Cancelled
+}
+
+func (b beings) Consuming(p *entities.Player, st *item.Stack, off bool, left **item.Stack) bool {
+	if !b.bus.Wants(event.KindPlayerItemConsume) {
+		return true
+	}
+	x := event.PlayerItemConsume{P: idOf(p.Entity), It: *st, Hand: handOf(off)}
+	b.bus.Fire(&x)
+	*st, *left = x.It, x.Left
+	return !x.Cancelled
+}
+
+func (b beings) Cracking(e, by *entity.Entity, points *float32) bool {
+	if !b.bus.Wants(event.KindVehicleDamage) {
+		return true
+	}
+	x := event.VehicleDamage{ID: idOf(e), By: idOf(by), Damage: float64(*points)}
+	b.bus.Fire(&x)
+	*points = float32(x.Damage)
+	return !x.Cancelled
+}
+
+func (b beings) Rolls() bool { return b.bus.Wants(event.KindVehicleMove) }
+
+func (b beings) Rolled(e *entity.Entity, from entity.Body) {
+	to := b.locOf(e)
+	b.bus.Fire(&event.VehicleMove{ID: idOf(e), From: at(to.W, from.Pos, from.Rot), To: to})
+}
+
+func (b beings) Resting(p *entities.Player, bed geom.BlockPos, how entities.BedResult) entities.BedResult {
+	if !b.bus.Wants(event.KindPlayerBedEnter) {
+		return how
+	}
+	x := event.PlayerBedEnter{P: idOf(p.Entity), Bed: bed, Result: uint8(how), Use: uint8(ResultDefault)}
+	b.bus.Fire(&x)
+	switch {
+	case x.Cancelled || x.Use == uint8(ResultDeny):
+		return entities.NoReason
+	case x.Use == uint8(ResultAllow) && how != entities.NotHere:
+		return entities.Sleeps
+	}
+	return how
 }
 
 // homeOf tells what brings a player back to where it wants to live.

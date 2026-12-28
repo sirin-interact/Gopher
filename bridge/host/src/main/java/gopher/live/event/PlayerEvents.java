@@ -342,7 +342,15 @@ final class PlayerEvents {
                 Wire.player(e.p()), Wire.entity(e.id(), org.bukkit.entity.Item.class)));
     }
 
+    /** Since 26.1 listeners to clicks also hear of those with a place, so the second event would reach them twice. */
+    private static boolean sharesListeners() {
+        return PlayerInteractAtEntityEvent.getHandlerList() == PlayerInteractEntityEvent.getHandlerList();
+    }
+
     private static void interactEntity(Events.PlayerInteractEntity e) {
+        if (!e.precise() && sharesListeners()) {
+            return;
+        }
         HostPlayer player = Wire.player(e.p());
         Entity clicked = Wire.entity(e.id(), Entity.class);
         EventBridge.call(e, e.precise()

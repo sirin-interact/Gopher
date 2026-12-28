@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -67,6 +68,7 @@ func (network) Serve(ctx context.Context, _ port.Door) error { <-ctx.Done(); ret
 // disk is what survives a restart.
 type disk struct {
 	data    *registry.Data
+	end     bool // it has the End
 	levels  fake.Levels
 	chunks  chunkStore
 	players fake.Players
@@ -177,10 +179,14 @@ func start(t *testing.T, d *disk, change func(*Options)) *rig {
 		t.Fatal(err)
 	}
 	d.levels.Info.Dimensions = []*world.Dimension{d.dimension(overworld), d.dimension("minecraft:the_nether")}
+	if d.end {
+		d.levels.Info.Dimensions = append(d.levels.Info.Dimensions, d.dimension(theEnd))
+	}
+	crashes := filepath.Join(t.TempDir(), "crash")
 	pool, background := work.NewPool(2), work.NewBackground(2, func(p *work.Panic) { t.Errorf("a job failed: %v", p) })
 	r.server = server.New(server.Options{
 		Clock: tick.Clock{Now: clock.Now, Pause: runtime.Gosched}, Pool: pool, Slots: arena, Log: r.log,
-		CrashDir: filepath.Join(t.TempDir(), "crash"), Exit: func(int) { t.Error("the server gave up") },
+		CrashDir: crashes, Exit: func(int) { t.Error("the server gave up") },
 		Assemble: func(_ context.Context, srv *server.Server) (*server.Game, error) {
 			o := Options{
 				Engine: srv.Engine(), Stop: func() { srv.Stop(server.Command) }, Clock: clock.Now, Pool: pool, Background: background, Workers: 2,
@@ -223,6 +229,11 @@ func start(t *testing.T, d *disk, change func(*Options)) *rig {
 		}
 		if t.Failed() {
 			t.Logf("log: %q", r.log.lines)
+			reports, _ := filepath.Glob(filepath.Join(crashes, "*"))
+			for _, name := range reports {
+				report, _ := os.ReadFile(name)
+				t.Logf("%s", report)
+			}
 		}
 	})
 	r.until("the start", func() bool { return r.log.count("Done (") > 0 || len(r.ended) > 0 })

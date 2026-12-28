@@ -64,6 +64,10 @@ func TestNothingWithoutListeners(t *testing.T) {
 			attempt port.LoginAttempt
 			query   port.StatusQuery
 			payload in.Payload
+			victim  = p.Entity
+			shot    entities.BowShot
+			rest    *item.Stack
+			way     Passage
 		)
 		for name, report := range map[string]func(){
 			"ping":       func() { crowd.Ping(ctx, query, &reply) },
@@ -90,6 +94,14 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"item":       func() { beings.Appearing(it, stack) },
 			"portal":     func() { beings.Teleporting(it, &to, "NETHER_PORTAL") },
 			"respawn":    func() { beings.Respawning(p, &to) },
+			"target":     func() { beings.Targeting(it, &victim, entities.AtPlayer) },
+			"bow":        func() { beings.Bending(p.Entity, it, &shot) },
+			"splash":     func() { beings.Splashing(it, nil) },
+			"meal":       func() { beings.Consuming(p, &stack, false, &rest) },
+			"crack":      func() { beings.Cracking(it, p.Entity, &amount) },
+			"rolling":    func() { beings.Rolls() },
+			"bed":        func() { beings.Resting(p, geom.BlockPos{}, entities.Sleeps) },
+			"passage":    func() { r.api.Porting(p, &way, entities.ThroughEnd) },
 			"open":       func() { windows.Opening(w, &message) },
 			"click":      func() { windows.Clicking(w, inventory.Click{}, 0) },
 			"drag":       func() { windows.Dragging(w, &spread) },

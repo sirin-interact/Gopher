@@ -70,6 +70,7 @@ func gateFolder(t *testing.T, version string) (*kit, string) {
 func (k *kit) pluginFolder(t *testing.T, properties string, jars ...string) string {
 	t.Helper()
 	dir := k.folder(t, properties)
+	k.share(t, dir, "server")
 	for _, jar := range jars {
 		content, err := os.ReadFile(jar)
 		if err == nil {
@@ -513,6 +514,14 @@ func TestLostPlugins(t *testing.T) {
 	e.says("The plugin host was lost 3 times")
 	e.wantEnd(server.ExitCrashed)
 	e.says("Everything is saved")
+}
+
+// javaBelow returns the process of the plugin host of a server with a flat world, or 0.
+func javaBelow(pid int) int {
+	if all := javasBelow(pid); len(all) > 0 {
+		return all[0]
+	}
+	return 0
 }
 
 // TestCrowdWithPlugins takes a minute or the seconds in GOPHER_PERF.

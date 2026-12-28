@@ -40,6 +40,16 @@ public final class HostStack extends ItemStack {
     private int count;
     private Compound patch;
     private Consumer<HostStack> onChange;
+    private Twin twin;
+
+    /** Holds the same stack in another form. Whoever has that form may change it at any time. */
+    public interface Twin {
+        /** Brings changes of the other form here. */
+        void pull(HostStack stack);
+
+        /** Brings changes from here to the other form. */
+        void push(HostStack stack);
+    }
 
     HostStack(ItemKind kind, int count, Compound patch) {
         this.kind = kind;
@@ -51,25 +61,55 @@ public final class HostStack extends ItemStack {
         this.onChange = onChange;
     }
 
+    /** The other form of this stack, or null. */
+    public Twin twin() {
+        return twin;
+    }
+
+    public void twin(Twin twin) {
+        this.twin = twin;
+    }
+
+    /** Takes over what the other form has become. */
+    public void replace(ItemKind kind, int count, Compound patch) {
+        this.kind = kind;
+        this.count = count;
+        this.patch = patch;
+        if (onChange != null) {
+            onChange.accept(this);
+        }
+    }
+
+    private void pull() {
+        if (twin != null) {
+            twin.pull(this);
+        }
+    }
+
     private void changed() {
+        if (twin != null) {
+            twin.push(this);
+        }
         if (onChange != null) {
             onChange.accept(this);
         }
     }
 
     public ItemKind kind() {
+        pull();
         return kind;
     }
 
     /** The components that differ from those of the item type. */
     public Compound patch() {
+        pull();
         return patch;
     }
 
     /** The same without components that are never saved. */
     public Compound storedPatch() {
-        Compound stored = patch;
-        for (String name : patch.entries().keySet()) {
+        Compound stored = patch();
+        for (String name : patch().entries().keySet()) {
             if (ComponentShapes.isTransient(name)) {
                 stored = stored.without(name);
             }
@@ -79,41 +119,42 @@ public final class HostStack extends ItemStack {
 
     /** Replaces all components. The values must be normalised. */
     public void patch(Compound replacement) {
-        patch = kind.withoutDefaults(replacement);
+        patch = kind().withoutDefaults(replacement);
         changed();
     }
 
     /** The disk form of a component, or null. */
     public Object component(String name) {
-        Object own = patch.get(name);
+        Object own = patch().get(name);
         if (own != null) {
             return own;
         }
-        boolean removed = !patch.isEmpty() && patch.has(ComponentShapes.REMOVED + name);
-        return removed ? null : kind.defaults().get(name);
+        boolean removed = !patch().isEmpty() && patch().has(ComponentShapes.REMOVED + name);
+        return removed ? null : kind().defaults().get(name);
     }
 
     /** Sets the normalised value of a component. */
     public void component(String name, Object value) {
-        Compound rest = patch.without(ComponentShapes.REMOVED + name);
-        patch = Nbt.equal(value, kind.defaults().get(name)) ? rest.without(name) : rest.with(name, value);
+        Compound rest = patch().without(ComponentShapes.REMOVED + name);
+        patch = Nbt.equal(value, kind().defaults().get(name)) ? rest.without(name) : rest.with(name, value);
         changed();
     }
 
     private void removeComponent(String name) {
-        Compound rest = patch.without(name);
-        patch = kind.defaults().has(name) ? rest.with(ComponentShapes.REMOVED + name, Compound.EMPTY) : rest;
+        Compound rest = patch().without(name);
+        patch = kind().defaults().has(name) ? rest.with(ComponentShapes.REMOVED + name, Compound.EMPTY) : rest;
         changed();
     }
 
     @Override
     public boolean isEmpty() {
-        return count <= 0 || kind.isAir();
+        pull();
+        return count <= 0 || kind().isAir();
     }
 
     @Override
     public Material getType() {
-        return isEmpty() ? Material.AIR : kind.material();
+        return isEmpty() ? Material.AIR : kind().material();
     }
 
     @Override
@@ -126,7 +167,7 @@ public final class HostStack extends ItemStack {
             count = Math.max(count, 1);
         }
         kind = wanted;
-        patch = kind.withoutDefaults(patch);
+        patch = kind().withoutDefaults(patch());
         changed();
     }
 
@@ -144,13 +185,14 @@ public final class HostStack extends ItemStack {
 
     @Override
     public void setAmount(int amount) {
+        pull();
         count = amount;
         changed();
     }
 
     @Override
     public int getMaxStackSize() {
-        return component("minecraft:max_stack_size") instanceof Number size ? size.intValue() : kind.maxStackSize();
+        return component("minecraft:max_stack_size") instanceof Number size ? size.intValue() : kind().maxStackSize();
     }
 
     @Override
@@ -174,7 +216,7 @@ public final class HostStack extends ItemStack {
         if (isEmpty() || other.isEmpty()) {
             return isEmpty() && other.isEmpty();
         }
-        return kind == other.kind && patch.equals(other.patch);
+        return kind() == other.kind() && patch().equals(other.patch());
     }
 
     @Override
@@ -184,30 +226,30 @@ public final class HostStack extends ItemStack {
 
     @Override
     public int hashCode() {
-        return isEmpty() ? 0 : 31 * (31 * kind.id() + count) + patch.hashCode();
+        return isEmpty() ? 0 : 31 * (31 * kind().id() + count) + patch().hashCode();
     }
 
     @Override
     public HostStack clone() {
-        return new HostStack(kind, count, patch);
+        return new HostStack(kind(), count, patch());
     }
 
     @Override
     public boolean hasItemMeta() {
-        return !isEmpty() && !patch.isEmpty();
+        return !isEmpty() && !patch().isEmpty();
     }
 
     @Override
     public ItemMeta getItemMeta() {
-        return isEmpty() ? null : Metas.of(kind, patch);
+        return isEmpty() ? null : Metas.of(kind(), patch());
     }
 
     @Override
     public boolean setItemMeta(ItemMeta meta) {
-        if (isEmpty() || meta != null && !Metas.fits(meta, kind)) {
+        if (isEmpty() || meta != null && !Metas.fits(meta, kind())) {
             return false;
         }
-        patch(meta == null ? Compound.EMPTY : Metas.patchFor(kind, meta));
+        patch(meta == null ? Compound.EMPTY : Metas.patchFor(kind(), meta));
         return true;
     }
 
@@ -223,7 +265,7 @@ public final class HostStack extends ItemStack {
 
     @Override
     public PersistentDataContainerView getPersistentDataContainer() {
-        return DataContainer.of(Metas.pluginData(patch));
+        return DataContainer.of(Metas.pluginData(patch()));
     }
 
     @Override
@@ -231,9 +273,9 @@ public final class HostStack extends ItemStack {
         if (isEmpty()) {
             return false;
         }
-        DataContainer container = DataContainer.of(Metas.pluginData(patch));
+        DataContainer container = DataContainer.of(Metas.pluginData(patch()));
         editor.accept(container);
-        patch(Metas.withPluginData(patch, container.toNbt()));
+        patch(Metas.withPluginData(patch(), container.toNbt()));
         return true;
     }
 
@@ -328,7 +370,7 @@ public final class HostStack extends ItemStack {
 
     @Override
     public Set<DataComponentType> getDataTypes() {
-        return DataComponents.types(kind.defaults(), patch);
+        return DataComponents.types(kind().defaults(), patch());
     }
 
     @Override
@@ -350,15 +392,15 @@ public final class HostStack extends ItemStack {
     @Override
     public void resetData(DataComponentType type) {
         String name = DataComponents.name(type);
-        patch = patch.without(name).without(ComponentShapes.REMOVED + name);
+        patch = patch().without(name).without(ComponentShapes.REMOVED + name);
         changed();
     }
 
     @Override
     public void copyDataFrom(ItemStack source, Predicate<DataComponentType> filter) {
         HostStack other = Stacks.unwrap(source);
-        Set<String> names = new TreeSet<>(other.kind.defaults().entries().keySet());
-        other.patch.forEach((name, value) ->
+        Set<String> names = new TreeSet<>(other.kind().defaults().entries().keySet());
+        other.patch().forEach((name, value) ->
                 names.add(name.startsWith(ComponentShapes.REMOVED) ? name.substring(1) : name));
         for (String name : names) {
             if (filter.test(DataComponents.type(name))) {
@@ -375,20 +417,20 @@ public final class HostStack extends ItemStack {
     @Override
     public boolean isDataOverridden(DataComponentType type) {
         String name = DataComponents.name(type);
-        return patch.has(name) || patch.has(ComponentShapes.REMOVED + name);
+        return patch().has(name) || patch().has(ComponentShapes.REMOVED + name);
     }
 
     @Override
     public boolean matchesWithoutData(ItemStack stack, Set<DataComponentType> excluded, boolean ignoreCount) {
         HostStack other = Stacks.unwrap(stack);
-        if (kind != other.kind || !ignoreCount && getAmount() != other.getAmount()) {
+        if (kind() != other.kind() || !ignoreCount && getAmount() != other.getAmount()) {
             return false;
         }
         return without(excluded).equals(other.without(excluded));
     }
 
     private Compound without(Set<DataComponentType> types) {
-        Compound result = patch;
+        Compound result = patch();
         for (DataComponentType type : types) {
             String name = DataComponents.name(type);
             result = result.without(name).without(ComponentShapes.REMOVED + name);

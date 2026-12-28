@@ -11,6 +11,7 @@ import gopher.command.HostClasses;
 import gopher.command.HostHelpMap;
 import gopher.command.TextMessage;
 import gopher.command.VanillaArguments;
+import gopher.nms.Internals;
 import gopher.plugin.ClassLoaders;
 import gopher.plugin.HostPluginLoader;
 import gopher.plugin.HostPluginManager;
@@ -80,6 +81,7 @@ public final class HostRuntime {
         WarmUp.run(context);
         modules.forEach(module -> module.started(server));
 
+        Internals.serverStarted(server);
         plugins.discover();
         plugins.link();
         plugins.bootstrap();
@@ -122,6 +124,7 @@ public final class HostRuntime {
 
     /** Creates all plugins and runs onLoad. The result lists them in the order of their indexes. */
     public List<String> load() {
+        Internals.await(server);
         return plugins.load();
     }
 
@@ -149,6 +152,7 @@ public final class HostRuntime {
         for (HostModule module : modules) {
             module.heartbeat(tick);
         }
+        Internals.heartbeat();
         commands().heartbeat();
         plugins.subscriptions().refresh();
     }

@@ -13,7 +13,6 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import java.util.stream.Stream;
 import org.bukkit.plugin.InvalidDescriptionException;
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.yaml.snakeyaml.error.YAMLException;
@@ -67,12 +66,8 @@ final class PluginFolder {
     }
 
     private List<Path> jars(Path directory) {
-        if (!Files.isDirectory(directory)) {
-            return List.of();
-        }
-        try (Stream<Path> files = Files.list(directory)) {
-            return files.filter(file -> file.getFileName().toString().endsWith(".jar") && Files.isRegularFile(file))
-                    .sorted().toList();
+        try {
+            return PluginJars.in(directory);
         } catch (IOException e) {
             logger.log(Level.SEVERE, "Could not list " + directory, e);
             return List.of();

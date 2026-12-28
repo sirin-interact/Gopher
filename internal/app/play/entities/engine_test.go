@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/clock"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
@@ -105,6 +106,40 @@ func (b *lab) scatterThings(items, orbs int, side float64) {
 	}
 }
 
+// scatterBeings adds some of everything that behaves, flies or rolls, and lets monsters appear by themselves.
+func (b *lab) scatterBeings(n int) {
+	r := rand.New(rand.NewPCG(5, 5))
+	at := func() geom.Vec3 { return geom.Vec3{X: r.Float64()*100 - 50, Y: 64, Z: r.Float64()*100 - 50} }
+	b.place(-60, 63, 40, 60, 63, 40, "rail[shape=east_west]")
+	for i := range n {
+		name := []string{"cow", "pig", "sheep", "chicken", "villager", "zombie", "skeleton", "creeper", "spider", "slime", "enderman"}[i%11]
+		e := b.Spawn(b.level, b.Types.ID(key.MC(name)), at(), Summoned)
+		if m := e.Logic.(*Mob); m.kind.breeds && i%3 == 0 {
+			b.Breed(e)
+		}
+		if i%10 == 0 {
+			b.Shoot(b.level, Shot{Kind: b.known.arrow, At: plus(at(), geom.Vec3{Y: 3}), Way: geom.Vec3{X: r.Float64() - 0.5, Y: 0.3, Z: r.Float64() - 0.5}, Force: 2})
+			b.Launch(b.level, b.Types.ID("minecraft:minecart"), geom.Vec3{X: r.Float64()*100 - 50, Y: 63.0625, Z: 40.5}, 0)
+			b.Launch(b.level, b.Types.ID("minecraft:oak_boat"), at(), 0)
+		}
+	}
+	h, err := b.readHabitat([]byte(newBiome))
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	b.habitats = []habitat{h, h}
+	b.env.Sky = &testSky{darkness: night}
+	b.light(64)
+}
+
+// horde surrounds a place with zombies.
+func (b *lab) horde(n int, at geom.Vec3) {
+	r := rand.New(rand.NewPCG(8, 8))
+	for range n {
+		b.Spawn(b.level, b.Types.ID("minecraft:zombie"), plus(at, geom.Vec3{X: r.Float64()*16 - 8, Z: r.Float64()*16 - 8}), Summoned).Logic.(*Mob).Stays = true
+	}
+}
+
 func (b *lab) hash() string {
 	var list []*entity.Entity
 	for e := range b.level.Ents.(*entity.Index).All() {
@@ -121,6 +156,12 @@ func (b *lab) hash() string {
 			fmt.Fprint(h, l.Value, l.Count, l.age, l.target)
 		case *Player:
 			fmt.Fprint(h, l.XP, l.Food, l.Health, l.Inventory.Get(0), l.Inventory.Get(1))
+		case *Mob:
+			fmt.Fprint(h, l.Health, l.Growth, l.Love, l.Fire, l.Fallen, l.Air, l.mind, l.Gear, e.Vehicle, e.Riders)
+		case *Projectile:
+			fmt.Fprint(h, l.stuck, l.life, l.shooter, l.dice)
+		case *Cart:
+			fmt.Fprint(h, l.Damage, e.Riders)
 		}
 	}
 	return fmt.Sprintf("%d entities, %x", len(list), h.Sum64())
@@ -169,6 +210,8 @@ func runScene(t *testing.T, workers, ticks int) (hash string) {
 		b.SetMode(p, Survival)
 	}
 	b.scatterThings(400, 200, 24)
+	b.scatterBeings(300)
+	b.horde(200, geom.Vec3{X: -6, Y: 64, Z: 4})
 	done := 0
 	e.AddEnd(system{"count", func(*tick.Tick) {
 		if done++; done == ticks {
@@ -179,7 +222,7 @@ func runScene(t *testing.T, workers, ticks int) (hash string) {
 	if err := e.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if n := b.level.Ents.(*entity.Index).Len(); n < 100 || n >= 604 {
+	if n := b.level.Ents.(*entity.Index).Len(); n < 300 || n >= 1300 {
 		t.Errorf("%d entities are left, that is no good scene", n)
 	}
 	return hash
@@ -234,6 +277,43 @@ func TestThingsDoNotAllocate(t *testing.T) {
 		round()
 	}
 	if n := testing.AllocsPerRun(100, round); n != 0 {
+		t.Errorf("%v allocations per tick", n)
+	}
+}
+
+func TestMobsDoNotAllocate(t *testing.T) {
+	b, _ := newRealLab(t, 4)
+	b.landscape(4)
+	b.join("Anna", 0.5, 64, 0.5)
+	b.scatterBeings(200)
+	b.habitats = nil
+	m := motion{b.Entities}
+	tk := &tick.Tick{Levels: []*tick.Level{b.level}}
+	b.pass(400)
+	var chunks []geom.ChunkPos
+	for x := range int32(8) {
+		for z := range int32(8) {
+			chunks = append(chunks, geom.ChunkPos{X: x - 4, Z: z - 4})
+		}
+	}
+	var intents []tick.Intent
+	round := func() {
+		intents = m.Compute(tk, 0, tick.RegionKey{}, chunks, intents[:0])
+		for i := range intents {
+			if in := &intents[i]; in.Kind == tick.MoveEntity && !b.applyMove(tk, b.level, in) {
+				b.commitMove(tk, b.level, in)
+			}
+		}
+		for e := range b.level.Ents.(*entity.Index).All() {
+			if m, ok := e.Logic.(*Mob); ok {
+				m.deeds = m.deeds[:0]
+			}
+		}
+	}
+	for range 200 {
+		round()
+	}
+	if n := testing.AllocsPerRun(300, round); n != 0 {
 		t.Errorf("%v allocations per tick", n)
 	}
 }

@@ -43,6 +43,7 @@ type person struct {
 	tally    *tally
 	gauges   gauges // as boards show them
 	measured bool   // gauges have been read
+	bed      *berth // nil while it is up
 	busy     uint64 // tick in which the player last did something to a block or with an item
 }
 
@@ -85,7 +86,6 @@ func (g bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, e
 	var at entities.Place
 	if saved != nil {
 		at = g.entities.LoadPlayer(body, saved)
-		g.effects.load(body.Entity, saved)
 	}
 	if at.Level == nil || g.land(at.Level).closed {
 		if g.main().level == nil {
@@ -115,7 +115,6 @@ func (g bodies) Save(e *entity.Entity) *nbt.Compound {
 		p.count(custom, leaves, 1)
 	}
 	c := g.entities.SavePlayer(p.body)
-	g.effects.save(e, c)
 	if g.opt.Statistics {
 		c.Put(savedTally, p.tally.save(g.now))
 	}
@@ -143,6 +142,7 @@ func (g bodies) Leave(e *entity.Entity) {
 	p := g.personOf(e)
 	g.blocks.StopDigging(p.hand)
 	g.entities.Leave(p.body)
+	g.leaveBed(p)
 	delete(g.byBody, e.ID)
 	g.people = slices.DeleteFunc(g.people, func(o *person) bool { return o == p })
 	g.boards.Leave(p)
@@ -224,18 +224,11 @@ func (g bodies) Own(e *entity.Entity, dst []out.Message) []out.Message {
 	p.screen.Close(container.Teleported)
 	p.screen.Resend()
 	g.entities.Refresh(p.body)
-	return g.effects.messages(e, append(dst, p.body.Abilities.Message(), &out.HeldSlot{Slot: int32(p.body.Held)}))
+	return g.entities.EffectMessages(p.body, append(dst, p.body.Abilities.Message(), &out.HeldSlot{Slot: int32(p.body.Held)}))
 }
 
 func (g bodies) Configure(e *entity.Entity, s in.Settings) {
 	g.entities.SetLook(g.personOf(e).body, s.SkinParts, s.LeftHanded)
-}
-
-// turnPeople runs at the end of the simulation, so that clients hear of everything that changed in this tick.
-func (g *Game) turnPeople(*tick.Tick) {
-	for _, p := range g.people {
-		p.screen.Sync()
-	}
 }
 
 // handle registers who carries out what clients ask for.
@@ -250,13 +243,18 @@ func (g *Game) handle() {
 	on(g, func(p *person, m in.Trade) { p.screen.ChooseOffer(m) })
 	on(g, func(p *person, m in.Beacon) { p.screen.ChooseEffects(m) })
 	on(g, func(p *person, m in.Abilities) { g.entities.SetFlying(p.body, m.Flying) })
-	on(g, func(p *person, m in.Input) { g.entities.SetSneaking(p.body, m.Flags&keyboardDown != 0) })
+	on(g, g.steer)
+	on(g, g.drive)
+	on(g, g.attack)
+	on(g, g.meet)
 	on(g, func(p *person, m in.Command) {
 		switch m.Action {
 		case in.StartSprint, in.StopSprint:
 			g.entities.SetSprinting(p.body, m.Action == in.StartSprint)
 		case in.StartGliding:
 			g.entities.SetGliding(p.body, true)
+		case in.StopSleeping:
+			g.entities.WakeUp(p.body)
 		}
 	})
 	on(g, func(p *person, m in.Swing) {
@@ -269,7 +267,6 @@ func (g *Game) handle() {
 	on(g, g.use)
 	on(g, func(p *person, m in.SignText) { g.blocks.Write(p.hand, &m) })
 	if g.api != nil {
-		on(g, g.meet)
 		session.Handle(g.sessions, func(s *session.Player, m in.ClickAction) { g.api.Clicked(g.personOf(s.Body()).body, m) })
 		session.Handle(g.sessions, func(s *session.Player, m in.Payload) { g.api.Received(g.personOf(s.Body()).body, m) })
 	}
@@ -315,16 +312,14 @@ func (g *Game) respawn(p *person) {
 		return
 	}
 	p.screen.Close(container.Died)
-	to := g.start()
-	if home := p.body.Home; home != nil {
-		for l := range g.all() {
-			if l.dim.Key == home.Dim {
-				at := geom.Vec3{X: float64(home.Pos.X) + 0.5, Y: float64(home.Pos.Y), Z: float64(home.Pos.Z) + 0.5}
-				to = entities.Place{Level: l.level, Pos: at, Rot: home.Rot}
-			}
+	had := p.body.Home != nil
+	to, ok := g.home(p.body)
+	if !ok {
+		if to = g.start(); had {
+			p.Send(&out.Event{Code: eventNoReturn})
+			p.body.Tell(translated("block.minecraft.spawn.not_valid"), false)
 		}
 	}
-	g.effects.clear(p.body.Entity)
 	if at, ok := g.entities.Respawn(p.body, to); ok {
 		p.session.Respawn(session.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot}, 0)
 	}

@@ -83,8 +83,15 @@ func TestPlacingIsRefused(t *testing.T) {
 	if p.click(p3(3, 0, 3), geom.Up); s.name(p3(3, 1, 3)) != "air" {
 		t.Error("a player builds into itself")
 	}
+	p.seen = nil
 	if p.click(p3(30, 0, 3), geom.Up); s.name(p3(30, 1, 3)) != "air" {
 		t.Error("a player builds out of reach")
+	}
+	for _, action := range []in.DigAction{in.StartDig, in.FinishDig} {
+		s.b.Dig(p, &in.Dig{Action: action, Pos: p3(30, 0, 3), Face: geom.Up})
+	}
+	if len(p.seen) > 0 {
+		t.Errorf("a client that may not have the chunk hears of its blocks: %+v", p.seen)
 	}
 	if s.b.UseOn(p, &in.UseOn{Pos: p3(4, 0, 3), Face: geom.Up, Cursor: [3]float32{0.5, float32(math.NaN()), 0.5}}) {
 		t.Error("a cursor that is no number works")

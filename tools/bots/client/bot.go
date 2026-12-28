@@ -50,6 +50,7 @@ type Options struct {
 	Host    string   // host:port as a player would type it
 	Account *Account // nil for servers in offline mode
 	View    int8     // view distance in chunks, 0 for vanilla's default
+	Lenient bool     // like a real client, put up with packets about things that nobody announced, which some plugins send
 	// Record sees every packet in both directions, before it is judged. It must not keep the packet, and it must be safe for
 	// concurrent use.
 	Record func(state string, clientbound bool, packet []byte)

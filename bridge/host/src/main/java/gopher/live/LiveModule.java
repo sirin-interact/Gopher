@@ -25,6 +25,8 @@ import gopher.live.schedule.Schedulers;
 import gopher.live.terrain.Terrains;
 import gopher.live.world.Worlds;
 import gopher.live.world.state.LiveBlocks;
+import gopher.nms.Internals;
+import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
 import gopher.value.block.BlockWorld;
 import gopher.value.meta.EntitySnapshots;
@@ -114,6 +116,7 @@ public final class LiveModule implements LiveObjects {
 
     @Override
     public void worldRemoved(int world) {
+        Internals.worldRemoved(Live.worlds().byId(world));
         Live.worlds().remove(world);
     }
 

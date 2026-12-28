@@ -43,6 +43,7 @@ type land struct {
 	border   cmds.Border
 	wallData *nbt.Compound
 	sky      sky
+	sleepers int // players in bed, as everybody was told
 }
 
 func (g *Game) landOf(d *world.Dimension) *land {

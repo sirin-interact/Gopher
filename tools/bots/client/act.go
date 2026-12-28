@@ -268,8 +268,8 @@ func (b *Bot) Place(ctx context.Context, against geom.BlockPos, face geom.Face) 
 	return after, nil
 }
 
-// Use clicks on a block with the main hand and returns once the server has dealt with it.
-func (b *Bot) Use(ctx context.Context, p geom.BlockPos, face geom.Face) error {
+// Press uses a block with the main hand and returns once the server has dealt with it.
+func (b *Bot) Press(ctx context.Context, p geom.BlockPos, face geom.Face) error {
 	return b.use(ctx, p, face)
 }
 

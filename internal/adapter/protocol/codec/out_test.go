@@ -87,6 +87,8 @@ var outVectors = []struct {
 	{"minecraft:set_held_slot", "set_held_slot", &out.HeldSlot{Slot: 3}, "03"},
 	{"minecraft:open_book", "open_book", &out.OpenBook{}, "00"},
 	{"minecraft:set_health", "set_health", &out.Health{Health: 17.5, Food: 18, Saturation: 4.5}, "418c00001240900000"},
+	{"", "cooldown", &out.Cooldown{Group: "a:b", Ticks: 100}, "03613a6264"},
+	{"move_vehicle [hand]", "move_vehicle", &out.VehicleMove{Pos: geom.Vec3{X: 1, Y: 2, Z: 3}, Rot: geom.Rot{Yaw: 90, Pitch: 10}}, "3ff00000000000004000000000000000400800000000000042b4000041200000"},
 	{"minecraft:set_experience", "set_experience", &out.Experience{Bar: 0.5, Level: 7, Total: 100}, "3f0000000764"},
 	{"minecraft:player_abilities [creative]", "player_abilities", &out.Abilities{Flags: 13, Fly: 0.05, Walk: 0.1}, "0d3d4ccccd3dcccccd"},
 	{"", "update_recipes", &out.Recipes{Data: out.RecipeData{Sets: map[key.Key][]registry.ID{"a:b": {1, 67}},

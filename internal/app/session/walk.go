@@ -260,6 +260,9 @@ func (p *Player) Teleport(to Place, cause string) bool {
 	return true
 }
 
+// Put makes the client follow to where its player is already, such as beside a vehicle that it left.
+func (p *Player) Put() { p.place(p.body.Body.Pos, p.body.Body.Rot, 0) }
+
 const (
 	relativeX = 1 << iota
 	relativeY

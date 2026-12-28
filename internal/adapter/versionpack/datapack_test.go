@@ -197,7 +197,7 @@ func TestFormatVersions(t *testing.T) {
 }
 
 func TestNBTFromJSON(t *testing.T) {
-	got, err := nbtFromJSON([]byte(`{"b": true, "a": [1, 2], "long": 3000000000, "d": 1.0, "n": null, "huge": 1e3, "mixed": [1, "x", {"k": 2}, {"": 3}], "none": []}`))
+	got, err := NBT([]byte(`{"b": true, "a": [1, 2], "long": 3000000000, "d": 1.0, "n": null, "huge": 1e3, "mixed": [1, "x", {"k": 2}, {"": 3}], "none": []}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +212,7 @@ func TestNBTFromJSON(t *testing.T) {
 
 	deep := strings.Repeat("[", 600) + strings.Repeat("]", 600)
 	for _, bad := range []string{"", "{", "[1", `{"a":1} 2`, `{"a"}`, "[null]", "1e999", deep, `{"a":[}`, "[,]"} {
-		if _, err := nbtFromJSON([]byte(bad)); err == nil {
+		if _, err := NBT([]byte(bad)); err == nil {
 			t.Errorf("%.20q was accepted", bad)
 		}
 	}
@@ -221,7 +221,7 @@ func TestNBTFromJSON(t *testing.T) {
 func FuzzNBTFromJSON(f *testing.F) {
 	f.Add([]byte(`{"a":[1,{"":2}],"b":null}`))
 	f.Fuzz(func(t *testing.T, doc []byte) {
-		v, err := nbtFromJSON(doc)
+		v, err := NBT(doc)
 		if err != nil || v == nil {
 			return
 		}

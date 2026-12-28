@@ -24,6 +24,7 @@ type obstacle struct {
 // ground is how a block acts on what stands on it.
 type ground struct {
 	friction, speed, bounce float32
+	jump                    float32
 	fence, wall             bool // carries things above its own space
 	deadens                 bool // never lets anything bounce
 	water                   bool // slows down only what is inside
@@ -76,7 +77,7 @@ func NewShapes(d *registry.Data) *Shapes {
 	for i := range d.Blocks {
 		b, id := &d.Blocks[i], registry.ID(i)
 		s.ground[i] = ground{
-			friction: b.Friction, speed: b.Speed, bounce: b.Bounce,
+			friction: b.Friction, speed: b.Speed, bounce: b.Bounce, jump: b.Jump,
 			fence:   d.Tagged(blocks, "minecraft:fences", id),
 			wall:    d.Tagged(blocks, "minecraft:walls", id) || b.Class == "FenceGateBlock",
 			deadens: d.Tagged(blocks, "minecraft:suppresses_bounce", id),

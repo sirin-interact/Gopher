@@ -3,6 +3,7 @@ package gopher.plugin;
 import gopher.boot.HostContext;
 import gopher.boot.HostServer;
 import gopher.boot.HostSettings;
+import gopher.nms.InternalsList;
 import gopher.relink.LinkReport;
 import gopher.relink.Relinker;
 import gopher.synth.ClassSpec;
@@ -15,15 +16,9 @@ import io.papermc.paper.plugin.loader.PluginClasspathBuilder;
 import io.papermc.paper.plugin.loader.PluginLoader;
 import io.papermc.paper.plugin.loader.library.ClassPathLibrary;
 import io.papermc.paper.plugin.provider.entrypoint.DependencyContext;
-import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.Reader;
-import java.io.UncheckedIOException;
 import java.net.URL;
 import java.net.URLClassLoader;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -32,7 +27,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Properties;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -61,9 +55,6 @@ import org.bukkit.plugin.java.PluginClassLoader;
 
 /** Loads, enables and disables plugins. Everything but dependency questions happens on the server thread. */
 public final class PluginHost implements DependencyContext {
-    private static final String BLOCKED = "blocked-plugins.txt";
-    /** Names further jars and folders with jars, separated like a class path. */
-    private static final String MORE_PLUGINS = "gopher.plugins.more";
     private static volatile PluginHost current;
 
     private final HostContext context;
@@ -130,13 +121,13 @@ public final class PluginHost implements DependencyContext {
 
     /** Reads the plugin folder. Plugins that cannot work here are left out and named. */
     public void discover() {
-        Map<String, String> blocked = blockedPlugins();
+        InternalsList internals = new InternalsList();
         Map<String, PluginEntry> found = new LinkedHashMap<>();
-        for (PluginEntry entry : new PluginFolder(folder, morePlugins(), HostSettings.UPDATE_FOLDER, logger).read()) {
-            String reason = blocked.get(entry.name());
+        List<Path> more = PluginJars.more(context.serverFolder());
+        for (PluginEntry entry : new PluginFolder(folder, more, HostSettings.UPDATE_FOLDER, logger).read()) {
+            String reason = internals.refusal(entry.name());
             if (reason != null) {
-                logger.severe(entry.name() + " " + entry.meta.getVersion() + " is not loaded: it " + reason
-                        + ". Gopher has no server internals.");
+                logger.severe(entry.name() + " " + entry.meta.getVersion() + " is not loaded: it " + reason);
                 continue;
             }
             PluginEntry earlier = found.putIfAbsent(entry.name(), entry);
@@ -151,24 +142,6 @@ public final class PluginHost implements DependencyContext {
             plugins.get(i).index = i;
         }
         permissionFile = new PermissionFile(context.serverFolder().resolve(HostSettings.PERMISSION_FILE), Bukkit.getPluginManager(), logger);
-    }
-
-    private List<Path> morePlugins() {
-        return Arrays.stream(System.getProperty(MORE_PLUGINS, "").split(File.pathSeparator))
-                .filter(name -> !name.isEmpty()).map(context.serverFolder()::resolve).toList();
-    }
-
-    private static Map<String, String> blockedPlugins() {
-        Properties lines = new Properties();
-        try (InputStream in = PluginHost.class.getResourceAsStream("/gopher/plugin/" + BLOCKED);
-                Reader reader = new InputStreamReader(in, StandardCharsets.UTF_8)) {
-            lines.load(reader);
-        } catch (IOException e) {
-            throw new UncheckedIOException("reading " + BLOCKED, e);
-        }
-        Map<String, String> reasons = new LinkedHashMap<>();
-        lines.stringPropertyNames().forEach(name -> reasons.put(name, lines.getProperty(name)));
-        return reasons;
     }
 
     /** Compares every plugin with the API. This is most of the loading time, so it runs on several threads. */

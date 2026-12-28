@@ -1,4 +1,4 @@
-// Package entities runs what moves in the worlds: players, dropped items and experience orbs.
+// Package entities runs what moves in the worlds: players, mobs, projectiles, vehicles, dropped items and experience orbs.
 //
 // All methods belong to the tick goroutine unless they say otherwise. A listener may change the world during a call, so
 // callers look entities up again afterwards or check Entity.Removed.
@@ -11,41 +11,76 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// Env is what the package needs from the rest of the server. Workers call Items and Active at the same time.
+// Env is what the package needs from the rest of the server. Workers call Items, Rules, Sky and Active at the same time.
 type Env struct {
 	Data     *registry.Data
 	Items    Items
 	Rules    Rules
 	Audience Audience
-	Listener Listener // nil when nobody listens
-	Armor    Armor    // nil when worn items never wear off and have no enchantments
+	Listener Listener    // nil when nobody listens
+	Spells   Spells      // nil when enchantments do nothing
+	Loot     Loot        // nil when beings leave nothing
+	Shops    Shops       // nil when nobody can trade
+	Sky      Sky         // nil for a sunny day that never ends
+	Blasts   Blasts      // nil when nothing explodes
+	Ground   Ground      // nil when changed blocks concern nobody
+	Warn     func(error) // hears of broken loot tables; may be nil
+	// Component turns a component from its network form into the saved one. It may be nil when all items have the saved form.
+	Component func(t registry.ID, wire []byte) (any, error)
 	// Active tells in which loaded chunks entities move. Nil stands for all of them.
 	Active func(*tick.Level, geom.ChunkPos) bool
+	// Travel takes a player to another place together with its client. Nil lets the entities move it alone.
+	Travel func(p *Player, to Place, cause string) bool
 	// Merge is how far apart equal items flow together, sideways between their boxes.
 	Merge float64
 	Seed  uint64
+	World int64 // seed of the terrain, which decides where slimes live
 }
 
 // Items answers questions about stacks. The item catalog implements it.
 type Items interface {
 	StackSize(item.Stack) int32
+	Damageable(item.Stack) bool
+	Damage(item.Stack) int32
+	MaxDamage(item.Stack) int32
+	WithDamage(st item.Stack, points int32) item.Stack
+	With(st item.Stack, component registry.ID, saved any) item.Stack
 	Encode(item.Stack) *nbt.Compound
 	Decode(*nbt.Compound) (item.Stack, error)
 }
 
-// Armor answers what enchantments and durability of worn items do.
-type Armor interface {
-	// Wear returns what is left of a worn piece after it took a hit.
-	Wear(s item.Stack, points int32) item.Stack
-	// Protection returns the protection points of a worn piece against a damage type.
-	Protection(s item.Stack, damage registry.ID) float32
+// Sky knows weather and time.
+type Sky interface {
+	Raining(*tick.Level) bool
+	Thundering(*tick.Level) bool
+	DayTime(*tick.Level) int64
+	// Darkness is what night and weather take away from the light of the sky, 0 to 11.
+	Darkness(*tick.Level) uint8
+}
+
+// Ground changes blocks and lets everything around react to it. It returns false when nothing changed.
+type Ground interface {
+	Change(l *tick.Level, at geom.BlockPos, to registry.State) bool
+}
+
+// Feeling lets blocks react to the entities that touch them.
+type Feeling interface {
+	// Reacts tells whether a block wants to hear of what is inside of it, stands on it, or falls on it.
+	Reacts(block registry.ID) (inside, under, hit bool)
+	Inside(l *tick.Level, e *entity.Entity)
+	Step(l *tick.Level, at geom.BlockPos, e *entity.Entity)
+	Land(l *tick.Level, at geom.BlockPos, e *entity.Entity, fallen float64)
+	// Strike tells a block that a projectile has hit it.
+	Strike(l *tick.Level, at geom.BlockPos, side geom.Face, where geom.Vec3, by *entity.Entity)
 }
 
 type Rules interface {
@@ -66,22 +101,42 @@ type Audience interface {
 type Entities struct {
 	Types *entity.Types
 
-	env     Env
-	data    *registry.Data
-	shapes  *entity.Shapes
-	known   known
-	hurts   []hurt
-	gear    [][]modifier // attribute modifiers of the plain items
-	touches []touch      // by block
-	rooms   []*room      // by level index
-	byName  map[key.Key]*room
-	players []*Player
-	byBody  map[entity.ID]*Player
-	workers []worker
-	rand    *rand.Rand
-	last    entity.ID
-	turn    []*Player        // buffer
-	near    []*entity.Entity // buffer
+	partTypes [itemParts]registry.ID
+	feeling   Feeling // nil when blocks feel nothing
+	env       Env
+	data      *registry.Data
+	shapes    *entity.Shapes
+	terrain   *path.Terrain
+	known     known
+	hurts     []hurt
+	gear      [][]modifier // attribute modifiers of the plain items
+	touches   []touch      // by block
+	kinds     []*species   // by entity type, nil for those that only stand there
+	flights   []*flight    // by entity type, nil for those that do not fly
+	looks     [][]seen     // by entity type
+	babies    []entity.Slot
+	locks     []entity.Slot // of babies that never grow up
+	breeds    map[registry.ID]*breed
+	classes   map[string][]registry.ID // entity types that extend a class
+	lawn      []bool                   // grass, by block
+	fodder    []bool                   // what sheep eat, by block
+	tracks    map[registry.State]*track
+	jobs      []registry.ID // professions that blocks lead to, by block
+	habitats  []habitat     // by biome
+	rolling   loot.Context
+	parts     [][]any          // components of the plain items, by item and part
+	remedies  []remedy         // by status effect
+	ailing    []*entity.Entity // that have effects, in the order they got the first one
+	rooms     []*room          // by level index
+	byName    map[key.Key]*room
+	players   []*Player
+	byBody    map[entity.ID]*Player
+	workers   []worker
+	turns     int32 // of the beings that look for a way
+	rand      *rand.Rand
+	last      entity.ID
+	turn      []*Player        // buffer
+	near      []*entity.Entity // buffer
 }
 
 // room is one level with what it takes to move things in it.
@@ -91,6 +146,19 @@ type room struct {
 	space    *entity.Space
 	players  []*Player
 	fastLava bool
+
+	// What holds in the present tick, for the workers.
+	difficulty     uint8
+	darkness       uint8
+	raining, sunny bool
+	cramming       int32
+
+	moon float64
+
+	ridden []entity.ID // everything with riders
+	gloom  gloom
+	zone   zone
+	census census
 }
 
 func New(env Env) (*Entities, error) {
@@ -99,8 +167,8 @@ func New(env Env) (*Entities, error) {
 		return nil, err
 	}
 	s := &Entities{
-		Types: types, env: env, data: env.Data, shapes: entity.NewShapes(env.Data),
-		byName: map[key.Key]*room{}, byBody: map[entity.ID]*Player{}, rand: rand.New(rand.NewPCG(env.Seed, 0)),
+		Types: types, env: env, data: env.Data, shapes: entity.NewShapes(env.Data), terrain: path.NewTerrain(env.Data),
+		byName: map[key.Key]*room{}, byBody: map[entity.ID]*Player{}, turns: 1, rand: rand.New(rand.NewPCG(env.Seed, 0)),
 	}
 	if env.Listener == nil {
 		s.env.Listener = Quiet{}
@@ -108,11 +176,38 @@ func New(env Env) (*Entities, error) {
 	if s.known, err = s.findKnown(); err != nil {
 		return nil, fmt.Errorf("entities of version %s: %w", env.Data.Version.Name, err)
 	}
+	if env.Spells == nil {
+		s.env.Spells = noSpells{}
+	}
 	s.readDamageTypes()
 	s.readGear()
+	s.readParts()
 	s.readTouches()
+	s.readKinds()
+	s.readEffects()
+	s.readLooks()
+	s.readTracks()
+	s.readJobs()
+	if err := s.readBreeds(); err != nil {
+		return nil, fmt.Errorf("animals of version %s: %w", env.Data.Version.Name, err)
+	}
+	if err := s.readHabitats(); err != nil {
+		return nil, fmt.Errorf("biomes of version %s: %w", env.Data.Version.Name, err)
+	}
 	return s, nil
 }
+
+// SetFeeling connects the blocks, which are made after the entities.
+func (s *Entities) SetFeeling(f Feeling) {
+	s.feeling = f
+	for i := range s.touches {
+		t := &s.touches[i]
+		t.inside, t.under, t.hit = f.Reacts(registry.ID(i))
+	}
+}
+
+// SetWorldSeed names the seed of the terrain, before anything moves.
+func (s *Entities) SetWorldSeed(seed int64) { s.env.World = seed }
 
 // NewID returns the next network id.
 func (s *Entities) NewID() entity.ID {
@@ -132,7 +227,7 @@ func (s *Entities) newUUID() entity.UUID {
 
 // AddLevel gives l its entity store. The engine must know the level already.
 func (s *Entities) AddLevel(l *tick.Level) {
-	r := &room{Level: l, ents: entity.NewIndex(l.Dim.Key), space: s.shapes.Space(l.Blocks), fastLava: s.fastLava(l.Dim.Type)}
+	r := &room{Level: l, ents: entity.NewIndex(l.Dim.Key), space: s.shapes.Space(l.Blocks), fastLava: s.fastLava(l.Dim.Type), gloom: s.gloomOf(l.Dim.Type)}
 	l.Ents = r.ents
 	for len(s.rooms) <= int(l.Index) {
 		s.rooms = append(s.rooms, nil)
@@ -175,8 +270,13 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.SetRule(tick.MoveEntity, tick.Rule{Apply: s.applyMove, Commit: s.commitMove})
 	e.SetRule(tick.Damage, tick.Rule{Commit: s.commitDamage})
 	e.SetRule(tick.RemoveEntity, tick.Rule{Commit: s.commitRemoval})
+	e.SetRule(tick.SpawnEntity, tick.Rule{Commit: s.commitSpawn})
+	e.AddParallel(tick.RandomTicks, spawning{s})
 	e.AddParallel(tick.Entities, motion{s})
 	e.AddCommit(tick.Entities, system{"players", s.tickPlayers})
+	e.AddCommit(tick.Entities, system{"riders", s.tickRiders})
+	e.AddCommit(tick.Entities, system{"vehicles", s.tickVehicles})
+	e.AddCommit(tick.Entities, system{"status effects", s.tickEffects})
 	e.AddEnd(system{"removed entities", s.sweep})
 }
 

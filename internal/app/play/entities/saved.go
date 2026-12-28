@@ -47,10 +47,18 @@ func (s *Entities) Save(e *entity.Entity) *nbt.Compound {
 		l.save(s, c)
 	case *Orb:
 		l.save(c)
+	case saver:
+		l.save(s, e, c)
 	case interface{ Save(into *nbt.Compound) }: // falling blocks and lit TNT belong to the blocks
 		l.Save(c)
 	}
+	s.savePassengers(e, c)
 	return c
+}
+
+// saver is logic that has a saved form.
+type saver interface {
+	save(s *Entities, e *entity.Entity, c *nbt.Compound)
 }
 
 func (s *Entities) saveBody(e *entity.Entity, c *nbt.Compound) {
@@ -108,6 +116,19 @@ func (s *Entities) Load(c *nbt.Compound) (*entity.Entity, error) {
 		err = s.loadItem(e, c)
 	case s.known.orb:
 		s.loadOrb(e, c)
+	default:
+		switch {
+		case s.isMob(kind):
+			s.loadMob(e, c)
+		case s.flights[kind] != nil:
+			s.loadProjectile(e, c)
+		case s.Types.Info(kind).Is("VehicleEntity"):
+			s.loadVessel(e, c)
+		case s.Types.Info(kind).Class == "AreaEffectCloud":
+			s.loadCloud(e, c)
+		default:
+			s.dressUp(e)
+		}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%s at %.0f %.0f %.0f: %w", name, pos.X, pos.Y, pos.Z, err)
@@ -126,6 +147,7 @@ func (s *Entities) Enter(e *entity.Entity, l *tick.Level) error {
 		return ErrDuplicate
 	}
 	s.enter(e, l)
+	s.seat(e, 0)
 	return nil
 }
 
@@ -244,6 +266,7 @@ func (s *Entities) SavePlayer(p *Player) *nbt.Compound {
 	c.Put("Health", p.Health).Put("AbsorptionAmount", p.Absorption).Put("DeathTime", short(p.DeadFor)).Put("HurtTime", int16(0))
 	c.Put("Air", short(p.Air)).Put("Fire", short(p.Fire)).Put("fall_distance", p.Fallen).PutBool("Invulnerable", p.Invulnerable)
 	c.PutBool("FallFlying", p.Flag(s.known.flags, flagGliding))
+	s.saveEffects(&p.Living, c)
 	c.Put("attributes", p.Attributes.save()).Put("Score", p.Score).Put("SelectedItemSlot", int32(p.Held))
 	p.Food.save(c)
 	p.XP.save(c)
@@ -273,6 +296,7 @@ func (s *Entities) LoadPlayer(p *Player, c *nbt.Compound) (at Place) {
 	p.data = c
 	s.loadBody(p.Entity, c)
 	p.Attributes.load(first(c.List("attributes")))
+	s.loadEffects(p.Entity, &p.Living, c)
 	p.Invulnerable, _ = c.Bool("Invulnerable")
 	gliding, _ := c.Bool("FallFlying")
 	p.SetFlag(s.known.flags, flagGliding, gliding)

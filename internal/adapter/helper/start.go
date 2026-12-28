@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/platform/proc"
 )
 
@@ -62,9 +63,13 @@ func (h *Helper) start() *session {
 		ctx, cancel := context.WithTimeoutCause(ctx, startLimit, fmt.Errorf("no sign of life within %v", startLimit))
 		defer cancel()
 		if err := h.launch(ctx, s); err != nil {
-			s.fail(cmp.Or(context.Cause(ctx), err))
+			if err = cmp.Or(context.Cause(ctx), err); !errors.Is(err, ErrClosed) {
+				err = port.Unavailable{Reason: err}
+			}
+			s.fail(err)
 			return
 		}
+		go h.report(s)
 		go s.read()
 		go s.write(h.opened)
 		go s.watch(h.o.Silence)
@@ -114,6 +119,7 @@ func (h *Helper) launch(ctx context.Context, s *session) error {
 	if err != nil {
 		return err
 	}
+	h.o.Running(true)
 	if err := errors.Join(s.child.Degraded(), yield(s.child.PID())); err != nil {
 		h.o.Log.Warn("The helper runs with less care than usual", "error", err)
 	}
@@ -121,6 +127,10 @@ func (h *Helper) launch(ctx context.Context, s *session) error {
 	if err != nil {
 		_ = s.child.Kill()
 		s.child.Exit()
+		h.o.Running(false)
+		if last := s.tail.last(); last != "" {
+			err = fmt.Errorf("%w: %s", err, last)
+		}
 		return err
 	}
 	s.conn = c.(*net.TCPConn)
@@ -222,7 +232,7 @@ func accept(ctx context.Context, l net.Listener, token [tokenSize]byte, child *p
 	case c := <-ready:
 		return c, nil
 	case <-child.Done():
-		return nil, fmt.Errorf("%w: %s", errLost, child.Exit())
+		return nil, fmt.Errorf("Java ended at once with %s", child.Exit())
 	case <-ctx.Done():
 		return nil, context.Cause(ctx)
 	}

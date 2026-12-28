@@ -25,10 +25,12 @@ const (
 	playerKills = key.Key("minecraft:player_kills")
 	leaves      = key.Key("minecraft:leave_game")
 	sinceDeath  = key.Key("minecraft:time_since_death")
+	sinceRest   = key.Key("minecraft:time_since_rest")
+	sleeps      = key.Key("minecraft:sleep_in_bed")
 )
 
 // durations grow with every tick that a player is here.
-var durations = [...]key.Key{"minecraft:play_time", "minecraft:total_world_time", "minecraft:time_since_rest", sinceDeath}
+var durations = [...]key.Key{"minecraft:play_time", "minecraft:total_world_time", sinceRest, sinceDeath}
 
 type statistic struct{ kind, name key.Key }
 
@@ -74,6 +76,12 @@ func (t *tally) died(now uint64) {
 	t.settle(now)
 	t.add(custom, deaths, 1)
 	t.counts[statistic{custom, sinceDeath}] = 0
+}
+
+func (t *tally) slept(now uint64) {
+	t.settle(now)
+	t.add(custom, sleeps, 1)
+	t.counts[statistic{custom, sinceRest}] = 0
 }
 
 func (t *tally) save(now uint64) *nbt.Compound {

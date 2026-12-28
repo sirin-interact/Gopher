@@ -29,9 +29,11 @@ var orders = map[string]func(a *API, e *entity.Entity, v any) (bool, error){
 		}
 		return ok, nil
 	},
-	// Beds do nothing yet, so nobody waits for those who stay awake.
-	"sleepingIgnored": func(_ *API, _ *entity.Entity, v any) (bool, error) {
-		_, ok := nbt.AsInt64(v)
+	"sleepingIgnored": func(_ *API, e *entity.Entity, v any) (bool, error) {
+		n, ok := nbt.AsInt64(v)
+		if p, isPlayer := e.Logic.(*entities.Player); isPlayer && ok {
+			p.Sleepless = n != 0
+		}
 		return ok, nil
 	},
 }
@@ -52,7 +54,19 @@ func undone(name string) bool {
 	case "hurtDirection":
 		return true
 	}
-	return strings.HasPrefix(name, "cooldown:") || strings.HasPrefix(name, "drop_chances:")
+	return strings.HasPrefix(name, cooldownField) || strings.HasPrefix(name, "drop_chances:")
+}
+
+const cooldownField = "cooldown:"
+
+// coolDown keeps a player from using a group of items for some ticks.
+func (a *API) coolDown(e *entity.Entity, group string, v any) (bool, error) {
+	ticks, ok := nbt.AsInt64(v)
+	p, isPlayer := e.Logic.(*entities.Player)
+	if ok = ok && isPlayer && group != "" && ticks == int64(int32(ticks)); ok {
+		a.game.Entities.SetCooldown(p, key.Key(group), int32(ticks))
+	}
+	return ok, nil
 }
 
 func (a *API) playEffect(e *entity.Entity, v any) (bool, error) {

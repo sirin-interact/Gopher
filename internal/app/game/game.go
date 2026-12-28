@@ -42,6 +42,8 @@ type World struct {
 	Simulation int    // chunks around a player that run
 	AutoSave   int    // ticks between two saves of a chunk, 0 for never
 	Generator  string // the plugin that makes the chunks, empty for none
+	// PortalSearch is how many blocks away a nether portal belongs to another one.
+	PortalSearch int
 	// Reach returns how many chunks away an entity type is visible.
 	Reach func(registry.ID) int32
 }
@@ -63,13 +65,16 @@ type Options struct {
 	Framer  port.Framer
 	Network port.Network
 	Encode  func(out.Message) ([]byte, error) // makes a frame, on any goroutine
-	Levels  port.LevelStore
-	Chunks  port.ChunkStore
-	Players port.PlayerStore
-	Lists   session.Access
+	// Component turns an item component from its network form into the saved one.
+	Component func(t registry.ID, wire []byte) (any, error)
+	Levels    port.LevelStore
+	Chunks    port.ChunkStore
+	Players   port.PlayerStore
+	Lists     session.Access
 
 	Sessions   session.Settings
 	World      func(dim key.Key, name string) World // settings of a dimension
+	Terrain    port.Generator                       // for all worlds that Gopher cannot make itself, nil when nobody can
 	Closed     map[key.Key]bool                     // dimensions that stay out of the game
 	SendRate   float32                              // chunks per second for one player, 0 for no limit
 	ItemMerge  float64                              // blocks between equal items that flow together
@@ -113,7 +118,6 @@ type Game struct {
 	api       *plugapi.API // nil without a plugin host
 	chunks    *chunks.Service
 	entities  *entities.Entities
-	effects   *effects
 	blocks    *blocks.Blocks
 	hands     *bind.Hands
 	windows   bind.Screens
@@ -136,6 +140,8 @@ type Game struct {
 	boardEdition int                    // of the boards that the next two fields are about
 	followed     []int                  // indices of the gauges that objectives ask for
 	timed        []scoreboard.Criterion // statistics that grow every tick and that objectives ask for
+	portals      portals
+	leaving      []func() // what portals do at the end of the simulation
 
 	toldSwings bool // clients report every swing of an arm
 }
@@ -153,18 +159,15 @@ func New(o Options) (*Game, error) {
 		Engine: o.Engine, Pool: o.Pool, Background: o.Background, Workers: o.Workers, Clock: o.Clock, Log: o.Log, Data: o.Data,
 		Slots: o.Slots, Memory: o.Memory, Store: o.Chunks, Levels: g.levels, Generator: g.levels.maker, Entities: &herds{game: g}, Listener: listeners.chunks,
 		AutoSave: func(d *world.Dimension) int { return g.landOf(d).settings.AutoSave },
+		Settle:   func(l *tick.Level, places []geom.BlockPos) { g.blocks.Finish(l, places) },
 	}); err != nil {
 		return nil, err
 	}
-	if g.entities, err = entities.New(entities.Env{
-		Data: o.Data, Items: g.items, Rules: rules{g}, Audience: audience{g}, Listener: factions{shield{listeners.entities, g}, g}, Active: g.chunks.Active, Merge: o.ItemMerge,
-		Seed: g.rand.Uint64(),
-	}); err != nil {
+	if err = g.addEntities(listeners.entities); err != nil {
 		return nil, err
 	}
-	g.effects = newEffects(g)
 	g.publisher = publish.New(publish.Options{
-		Data: o.Data, Codec: o.Codec, Framer: o.Framer, Network: o.Network, Looks: looks{}, Workers: o.Pool.Workers(), SendRate: o.SendRate, Log: o.Log,
+		Data: o.Data, Codec: o.Codec, Framer: o.Framer, Network: o.Network, Looks: looks{g.entities}, Workers: o.Pool.Workers(), SendRate: o.SendRate, Log: o.Log,
 		Chunks: g.chunks.Viewers(func(l *tick.Level) int { return g.land(l).settings.Simulation }),
 		Reach:  func(l *tick.Level, kind registry.ID) int32 { return g.land(l).settings.Reach(kind) },
 	})
@@ -185,12 +188,13 @@ func New(o Options) (*Game, error) {
 	g.handle()
 	g.sessions.Attach(o.Engine)
 	o.Engine.AddSerial(system{"clocks, weather and borders", g.turnSky})
+	o.Engine.AddSerial(system{"sleepers", g.turnNight})
 	if g.api != nil {
 		g.api.Install(o.Engine)
 	}
 	g.blocks.Install(o.Engine, o.Pool.Workers())
 	g.entities.Install(o.Engine, o.Pool.Workers())
-	o.Engine.AddCommit(tick.Entities, g.effects)
+	o.Engine.AddCommit(tick.BlockEntities, system{"portals", g.turnPortals})
 	o.Engine.AddCommit(tick.BlockEntities, system{"windows", g.turnPeople})
 	o.Engine.AddCommit(tick.BlockEntities, system{"scoreboards", g.turnBoards})
 	o.Engine.AddEnd(system{"level data", g.levels.autosave})
@@ -256,13 +260,13 @@ func (g *Game) Parts() (port.LevelStore, server.Worlds, server.Players) {
 }
 
 // looks tells clients what entities look like. All publish workers use it at once.
-type looks struct{}
+type looks struct{ *entities.Entities }
 
-func (looks) Data(e *entity.Entity) int32 {
+func (o looks) Data(e *entity.Entity) int32 {
 	if f, ok := e.Logic.(*blocks.Falling); ok {
 		return int32(f.State)
 	}
-	return 0
+	return o.Entities.Data(e)
 }
 
 func (looks) Details(e *entity.Entity, dst []out.Message) []out.Message {

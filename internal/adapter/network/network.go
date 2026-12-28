@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -56,7 +57,29 @@ type Options struct {
 	// These replace the usual messages when they are set.
 	Throttled, TooManyPackets text.Text
 
+	// Tunnel may put something between a new connection and the server. It returns nil to leave the connection alone.
+	Tunnel func(context.Context, *net.TCPConn, netip.AddrPort) (Tunnel, error)
+
 	Log log.Logger
+}
+
+// Tunnel is a connection whose packets others look at on the way. It encrypts and compresses by itself.
+type Tunnel interface {
+	socket
+	login.Cover
+	// Queue takes whole frames and never waits.
+	Queue(frames []byte) error
+	Pending() int
+	// Eager reports whether frames should be queued at once and not only at the end of a tick.
+	Eager() bool
+	// Playing comes after the login. Frames that somebody else wants to send go to inject.
+	Playing(player [16]byte, inject func(frame []byte))
+}
+
+// socket is what a connection needs of a net.TCPConn.
+type socket interface {
+	net.Conn
+	CloseWrite() error
 }
 
 // Network is the port.Network for TCP.
@@ -166,18 +189,31 @@ func (n *Network) Serve(ctx context.Context, door port.Door) error {
 }
 
 // serve is the goroutine of one connection. Nobody else closes the socket.
-func (n *Network) serve(ctx context.Context, conn *net.TCPConn, door port.Door) {
-	defer conn.Close()
+func (n *Network) serve(ctx context.Context, tcp *net.TCPConn, door port.Door) {
 	var session *login.Session
+	var tunnel Tunnel
+	defer func() {
+		if tunnel != nil {
+			tunnel.Close()
+		} else {
+			tcp.Close()
+		}
+	}()
 	err := n.protected(func() (err error) {
-		session, err = n.logIn(ctx, conn, door)
+		remote, err := n.origin(ctx, tcp)
+		if err == nil && n.Tunnel != nil {
+			tunnel, err = n.Tunnel(ctx, tcp, remote)
+		}
+		if err == nil {
+			session, err = n.logIn(ctx, tcp, tunnel, remote, door)
+		}
 		return err
 	})
 	n.logins.Add(-1)
 	if err != nil || session == nil {
 		return
 	}
-	l, err := n.newLink(ctx, conn, session)
+	l, err := n.newLink(ctx, tcp, tunnel, session)
 	if err != nil {
 		n.Log.Errorf("Cannot serve %s: %v", session.Player.Profile.Name, err)
 		return
@@ -188,11 +224,7 @@ func (n *Network) serve(ctx context.Context, conn *net.TCPConn, door port.Door) 
 	}
 }
 
-func (n *Network) logIn(ctx context.Context, conn *net.TCPConn, door port.Door) (*login.Session, error) {
-	remote, err := n.origin(ctx, conn)
-	if err != nil {
-		return nil, err
-	}
+func (n *Network) logIn(ctx context.Context, conn *net.TCPConn, tunnel Tunnel, remote netip.AddrPort, door port.Door) (*login.Session, error) {
 	if !n.quota.enter(remote.Addr()) {
 		who := remote.Addr().String()
 		if n.HideAddrs {
@@ -202,12 +234,15 @@ func (n *Network) logIn(ctx context.Context, conn *net.TCPConn, door port.Door) 
 		return nil, errCrowded
 	}
 	defer n.quota.leave(remote.Addr())
-	g := &gate{TCPConn: conn, admit: func() error {
+	g := &gate{socket: conn, tunnel: tunnel, admit: func() error {
 		if n.throttle.allow(remote.Addr(), clock.Now()) {
 			return nil
 		}
 		return &ending{n.Throttled, errThrottled}
 	}}
+	if tunnel != nil {
+		g.socket = tunnel
+	}
 	ctx, cancel := context.WithTimeout(ctx, n.loginLimit)
 	defer cancel()
 	session, err := n.Login.Accept(ctx, g, remote, door)

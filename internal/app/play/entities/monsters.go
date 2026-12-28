@@ -1,0 +1,578 @@
+package entities
+
+import (
+	"math"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// Blasts lets things explode.
+type Blasts interface {
+	// Explode hurts what is near and breaks blocks unless it spares them. source is what explodes.
+	Explode(l *tick.Level, at geom.Vec3, power float32, fire, spares bool, source *entity.Entity)
+}
+
+// --- creepers -----------------------------------------------------------------------------------------------------------
+
+// Creeper is what only creepers have.
+type Creeper struct {
+	Fuse   int32 // ticks from the first hiss to the explosion
+	Radius int32
+	Swell  int32 // ticks of the fuse that are over
+	Charge bool  // struck by lightning
+	Lit    bool  // cannot stop any more
+
+	rising bool
+}
+
+const (
+	creeperFuse   = 30
+	creeperRadius = 3
+	swellNear     = 9.0
+	swellFar      = 49.0
+)
+
+func (x *Creeper) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
+	x.Fuse, x.Radius = number(c, "Fuse", creeperFuse), min(max(number(c, "ExplosionRadius", creeperRadius), 0), 100)
+	x.Charge, _ = c.Bool("powered")
+	x.Lit, _ = c.Bool("ignited")
+}
+
+func (x *Creeper) save(_ *Entities, c *nbt.Compound) {
+	c.Put("Fuse", short(x.Fuse)).Put("ExplosionRadius", int8(x.Radius)).PutBool("ignited", x.Lit)
+	if _, known := c.Get("powered"); known || x.Charge {
+		c.PutBool("powered", x.Charge)
+	}
+}
+
+func (x *Creeper) show(s *Entities, e *entity.Entity) {
+	e.Set(s.known.charged, x.Charge)
+	e.Set(s.known.lit, x.Lit)
+	way := int32(-1)
+	if x.rising || x.Lit {
+		way = 1
+	}
+	e.SetInt(s.known.swelling, way)
+}
+
+// swells makes a creeper stand still close to its target while the fuse burns.
+func swells(rank int8) goal {
+	return goal{rank: rank, uses: walks, each: true, begin: func(t *thought) bool {
+		o := t.prey()
+		return t.m.Nature.(*Creeper).Swell > 0 || o != nil && between(o.Body.Pos, t.b.Pos) < swellNear
+	}, stay: func(t *thought) bool {
+		o := t.prey()
+		return t.m.Nature.(*Creeper).Swell > 0 || o != nil && between(o.Body.Pos, t.b.Pos) < swellNear
+	}, run: func(t *thought) {
+		x, o := t.m.Nature.(*Creeper), t.prey()
+		t.halt()
+		x.rising = o != nil && between(o.Body.Pos, t.b.Pos) <= swellFar && t.sees(o)
+	}, end: func(t *thought) { t.m.Nature.(*Creeper).rising = false }}
+}
+
+func fuses(t *thought) {
+	x := t.m.Nature.(*Creeper)
+	if t.m.Fallen > 0 && x.Swell > 0 {
+		x.Swell = min(x.Swell+int32(t.m.Fallen*1.5), max(x.Fuse-5, 0))
+	}
+	switch burns := x.rising || x.Lit; {
+	case burns && x.Swell == 0:
+		t.plan(deed{do: hisses})
+		x.Swell++
+	case burns:
+		if x.Swell++; x.Swell >= x.Fuse {
+			x.Swell = x.Fuse
+			t.plan(deed{do: explodes})
+		}
+	case x.Swell > 0:
+		if x.Swell--; x.Swell == 0 {
+			t.plan(deed{do: calmsDown})
+		}
+	}
+	if t.odd() && x.Swell > 0 {
+		t.plan(deed{do: showsItself})
+	}
+}
+
+func hisses(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	m.Nature.show(s, e)
+	s.play(e, "minecraft:entity.creeper.primed", 1, 0.5, true)
+}
+
+func calmsDown(s *Entities, e *entity.Entity, m *Mob, _ *deed) { m.Nature.show(s, e) }
+
+func showsItself(s *Entities, e *entity.Entity, m *Mob, _ *deed) { m.Nature.show(s, e) }
+
+func explodes(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	x, l := m.Nature.(*Creeper), s.Level(e)
+	power, fire := float32(x.Radius), false
+	if x.Charge {
+		power *= 2
+	}
+	if !s.env.Listener.Priming(e, &power, &fire) || !alive(e) {
+		x.Swell = 0
+		return
+	}
+	at := e.Body.Pos
+	s.exit(e, entity.Killed)
+	if s.env.Blasts != nil {
+		s.env.Blasts.Explode(l, at, power, fire, !s.rule(l, "minecraft:mob_griefing"), e)
+	}
+}
+
+// --- spiders ------------------------------------------------------------------------------------------------------------
+
+const brightEnough = 12 // light in which spiders are peaceful
+
+// dim reports whether it is dark enough for a spider to look for somebody.
+func dim(t *thought) bool { return t.w.room.brightness(blockAt(t.b.Pos)) < brightEnough }
+
+// stubborn lets a spider in the light lose interest some time.
+func stubborn(t *thought) bool {
+	if !dim(t) && t.m.mind.dice.below(100) == 0 {
+		gives(t)
+		return false
+	}
+	return true
+}
+
+func clings(t *thought) {
+	touching := t.m.ground.X || t.m.ground.Z
+	if touching != t.m.clings {
+		t.m.clings = touching
+		t.plan(deed{do: climbs})
+	}
+	// Behind the end of its way it goes straight on, up the walls.
+	if o := t.prey(); o != nil && !t.walking() {
+		t.m.mind.want = steering{to: o.Body.Pos, pace: 1, on: true}
+	}
+}
+
+func climbs(s *Entities, e *entity.Entity, m *Mob, _ *deed) { e.SetFlag(s.known.climbing, 1, m.clings) }
+
+// --- slimes -------------------------------------------------------------------------------------------------------------
+
+// Slime is what only slimes have. Size is 1 for the smallest.
+type Slime struct {
+	Size int32
+
+	heading  float32
+	turning  int32 // ticks until it takes another direction
+	resting  int32 // ticks until the next jump
+	grounded bool
+}
+
+const (
+	mostSlime  = 127
+	smallSlime = 1
+)
+
+func (x *Slime) load(s *Entities, e *entity.Entity, c *nbt.Compound) {
+	x.grounded, _ = c.Bool("wasOnGround")
+	x.become(s, e, number(c, "Size", 0)+1)
+}
+
+func (x *Slime) save(_ *Entities, c *nbt.Compound) {
+	c.Put("Size", x.Size-1).PutBool("wasOnGround", x.grounded)
+}
+
+func (x *Slime) show(s *Entities, e *entity.Entity) { e.SetInt(s.known.size, x.Size) }
+
+// become gives a slime a size and everything that depends on it.
+func (x *Slime) become(s *Entities, e *entity.Entity, size int32) {
+	x.Size = min(max(size, smallSlime), mostSlime)
+	m := e.Logic.(*Mob)
+	m.SetBase(s.known.maxHealth, float64(x.Size)*float64(x.Size))
+	m.SetBase(s.known.speed, float64(float32(0.2)+float32(0.1)*float32(x.Size)))
+	m.SetBase(s.known.attackDamage, float64(x.Size))
+	s.resize(e, m)
+	x.show(s, e)
+}
+
+func level(t *thought) bool {
+	p, _ := t.nearest()
+	return p != nil && math.Abs(p.Body.Pos.Y-t.b.Pos.Y) <= 4
+}
+
+// hops is how slimes get around.
+func hops(t *thought) {
+	x, m, b := t.m.Nature.(*Slime), &t.m.mind, t.b
+	o := t.prey()
+	floating := swimming(t)
+	switch {
+	case o != nil:
+		d := geom.Vec3{X: o.Body.Pos.X - b.Pos.X, Z: o.Body.Pos.Z - b.Pos.Z}
+		x.heading = yawTo(d)
+		t.lookAtEntity(o, headTurn)
+	default:
+		if x.turning--; x.turning <= 0 {
+			x.turning, x.heading = 40+m.dice.below(60), float32(m.dice.below(360))
+		}
+	}
+	b.Rot.Yaw = turned(geom.Rot{Yaw: towards(b.Rot.Yaw, x.heading, sharpestTurn)}).Yaw
+	b.HeadYaw = b.Rot.Yaw
+	if b.OnGround && !x.grounded {
+		t.plan(deed{do: splats})
+	}
+	x.grounded = b.OnGround
+	speed := t.m.power(&t.w.s.known).speed
+	if floating {
+		speed *= 1.2
+		t.gait.jump = m.dice.share() < 0.8
+	}
+	t.gait.pace = float32(speed)
+	switch {
+	case floating || !b.OnGround:
+		t.gait.ahead = speed
+	default:
+		if x.resting--; x.resting <= 0 {
+			x.resting = 10 + m.dice.below(20)
+			if o != nil {
+				x.resting /= 3
+			}
+			t.gait.ahead, t.gait.jump = speed, true
+			t.plan(deed{do: bounces})
+		} else {
+			t.gait.ahead = 0
+		}
+	}
+	if x.Size > smallSlime {
+		t.squash()
+	}
+}
+
+// squash hurts the players that a slime touches.
+func (t *thought) squash() {
+	x := t.m.Nature.(*Slime)
+	reach := sq(x.Size) * 0.36
+	for _, p := range t.w.room.players {
+		if between(p.Body.Pos, t.b.Pos) < max(reach, 1) && entity.Overlap(p.Body.Box(), t.b.Box()) && t.fair(p.Entity) != nil && t.sees(p.Entity) {
+			t.plan(deed{do: strikes, other: p.ID})
+		}
+	}
+}
+
+func (x *Slime) voice(sound string) key.Key {
+	if x.Size == smallSlime {
+		sound += "_small"
+	}
+	return key.Key("minecraft:entity.slime." + sound)
+}
+
+func bounces(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	x := m.Nature.(*Slime)
+	s.play(e, x.voice("jump"), 0.4*float32(x.Size), s.voice()*0.8, true)
+}
+
+func splats(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	x := m.Nature.(*Slime)
+	s.play(e, x.voice("squish"), 0.4*float32(x.Size), s.voice()/0.8, true)
+}
+
+// divide leaves smaller slimes where a big one died.
+func (x *Slime) divide(s *Entities, e *entity.Entity) {
+	if x.Size <= smallSlime {
+		return
+	}
+	l, body := s.Level(e), e.Body
+	for i := range 2 + s.rand.Int32N(3) {
+		off := float64(body.Size.Width) / 4
+		side, front := float64(i%2)*2-1, float64(i/2)*2-1
+		child := s.newMob(e.Type, plus(body.Pos, geom.Vec3{X: side * off, Y: 0.5, Z: front * off}))
+		child.Logic.(*Mob).Nature.(*Slime).become(s, child, x.Size/2)
+		s.SetHealth(child, float32(child.Logic.(*Mob).Value(s.known.maxHealth)))
+		if name := e.Meta[s.known.customName]; name != nil {
+			child.Replace(s.known.customName, name)
+		}
+		child.Logic.(*Mob).Stays = e.Logic.(*Mob).Stays
+		s.appear(child, l, Divided)
+	}
+}
+
+// --- endermen -----------------------------------------------------------------------------------------------------------
+
+// Enderman is what only endermen have.
+type Enderman struct {
+	Carries registry.State // 0 for nothing
+
+	angry   bool
+	staring int32 // ticks until it attacks who stares at it
+	stared  entity.ID
+	hurried int32 // ticks since its target looked at it
+}
+
+func (x *Enderman) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
+	if saved, ok := c.Get("carriedBlockState"); ok {
+		x.Carries = s.readState(saved)
+	}
+}
+
+func (x *Enderman) save(s *Entities, c *nbt.Compound) {
+	if x.Carries != 0 {
+		c.Put("carriedBlockState", s.writeState(x.Carries))
+	} else if was, ok := c.Get("carriedBlockState"); ok && s.readState(was) != 0 {
+		c.Delete("carriedBlockState")
+	}
+}
+
+func (x *Enderman) show(s *Entities, e *entity.Entity) {
+	if x.Carries != 0 {
+		e.Set(s.known.carried, x.Carries)
+	} else {
+		e.Set(s.known.carried, nil)
+	}
+	e.Set(s.known.creepy, x.angry)
+	e.Set(s.known.staredAt, x.angry && x.stared != 0)
+}
+
+const (
+	stareReach  = 64.0
+	gazeWidth   = 0.025
+	startled    = 5 // ticks
+	stareFar    = 256.0
+	jumpSide    = 32
+	jumpUp      = 64
+	waterDamage = 1
+)
+
+// staredAt reports whether a player looks into the eyes of a being.
+func (t *thought) staredAt(p *Player) bool {
+	if p.Gear[Head].Count > 0 && t.w.s.data.Tagged(itemTypes, "minecraft:gaze_disguise_equipment", p.Gear[Head].Item) {
+		return false
+	}
+	eyes := p.Body.Pos
+	eyes.Y += float64(t.w.s.eye(p.Entity))
+	d := geom.Vec3{X: t.b.Pos.X - eyes.X, Y: t.b.Pos.Y + float64(t.m.eyes) - eyes.Y, Z: t.b.Pos.Z - eyes.Z}
+	n := math.Sqrt(d.X*d.X + d.Y*d.Y + d.Z*d.Z)
+	if n < tiny {
+		return false
+	}
+	look := direction(p.Body.Rot)
+	return (look.X*d.X+look.Y*d.Y+look.Z*d.Z)/n > 1-gazeWidth/n && t.sees(p.Entity)
+}
+
+// direction returns where somebody looks.
+func direction(r geom.Rot) geom.Vec3 {
+	yaw, pitch := float64(r.Yaw)*math.Pi/180, float64(r.Pitch)*math.Pi/180
+	return geom.Vec3{X: -math.Sin(yaw) * math.Cos(pitch), Y: -math.Sin(pitch), Z: math.Cos(yaw) * math.Cos(pitch)}
+}
+
+// notices makes an enderman attack players who look into its eyes.
+func notices(rank int8) goal {
+	return goal{rank: rank, uses: aims, begin: func(t *thought) bool {
+		x := t.m.Nature.(*Enderman)
+		if x.stared == 0 {
+			for _, p := range t.w.room.players {
+				if between(p.Body.Pos, t.b.Pos) < stareReach*stareReach && t.fair(p.Entity) != nil && t.staredAt(p) {
+					x.stared, x.staring, x.angry = p.ID, startled, true
+					t.plan(deed{do: screams, name: "minecraft:entity.enderman.stare"})
+					break
+				}
+			}
+			return false
+		}
+		p := t.player(x.stared)
+		if p == nil || t.fair(p.Entity) == nil {
+			x.stared, x.angry = 0, false
+			t.plan(deed{do: showsItself})
+			return false
+		}
+		if x.staring -= 2; x.staring > 0 {
+			return false
+		}
+		t.aim(p.Entity, AtPlayer)
+		return true
+	}, stay: keeps, end: func(t *thought) {
+		x := t.m.Nature.(*Enderman)
+		x.stared, x.angry = 0, false
+		t.plan(deed{do: showsItself})
+		gives(t)
+	}}
+}
+
+func screams(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	m.Nature.show(s, e)
+	s.play(e, d.name, 2.5, 1, true)
+}
+
+// stares makes an enderman stand still while its victim looks at it.
+func stares(rank int8) goal {
+	watched := func(t *thought) bool {
+		o := t.prey()
+		if o == nil || between(o.Body.Pos, t.b.Pos) > stareFar {
+			return false
+		}
+		p, ok := o.Logic.(*Player)
+		return ok && t.staredAt(p)
+	}
+	return goal{rank: rank, uses: walks | jumps, begin: watched, stay: watched, run: func(t *thought) {
+		t.halt()
+		t.lookAtEntity(t.prey(), headTurn)
+	}}
+}
+
+// flickers is what endermen do besides their goals: they flee from water and light, and jump to their target.
+func flickers(t *thought) {
+	x, m, s := t.m.Nature.(*Enderman), &t.m.mind, t.w.s
+	wet := t.m.fluids.Water > 0 || t.w.room.raining && t.w.room.open(blockAt(t.b.Pos))
+	if wet {
+		t.hurt(drowning, waterDamage)
+	}
+	o := t.prey()
+	if t.m.modified(s.known.speed, hurriedKey) != (o != nil) {
+		t.plan(deed{do: hurries, other: m.target})
+	}
+	switch {
+	case wet && m.dice.below(4) == 0:
+		t.jumpAway(nil)
+	case o != nil:
+		if p, ok := o.Logic.(*Player); ok && t.staredAt(p) {
+			if between(o.Body.Pos, t.b.Pos) < 16 {
+				t.jumpAway(nil)
+			}
+			x.hurried = 0
+		} else if between(o.Body.Pos, t.b.Pos) > stareFar {
+			if x.hurried++; x.hurried >= 30 {
+				x.hurried = 0
+				t.jumpAway(&o.Body.Pos)
+			}
+		}
+	case t.w.room.sunny && t.e.Age >= 600 && t.w.room.open(blockAt(t.b.Pos)) && m.dice.below(100) == 0:
+		t.jumpAway(nil)
+	}
+}
+
+const hurriedKey key.Key = "minecraft:attacking"
+
+var hurried = out.Modifier{Key: hurriedKey, Amount: float64(float32(0.15)), Op: addValue}
+
+func hurries(s *Entities, _ *entity.Entity, m *Mob, d *deed) {
+	if d.other != 0 {
+		m.Modify(s.known.speed, hurried, true)
+	} else {
+		m.Unmodify(s.known.speed, hurriedKey)
+	}
+}
+
+// jumpAway plans a jump through space, anywhere or closer to a place.
+func (t *thought) jumpAway(to *geom.Vec3) {
+	m := &t.m.mind
+	at := plus(t.b.Pos, geom.Vec3{X: (m.dice.share() - 0.5) * 2 * jumpSide, Y: float64(m.dice.below(jumpUp) - jumpUp/2), Z: (m.dice.share() - 0.5) * 2 * jumpSide})
+	if to != nil {
+		d := geom.Vec3{X: t.b.Pos.X - to.X, Y: t.b.Pos.Y + 0.5 - to.Y, Z: t.b.Pos.Z - to.Z}
+		if n := math.Sqrt(d.X*d.X + d.Y*d.Y + d.Z*d.Z); n > tiny {
+			const far = 16
+			at = geom.Vec3{
+				X: t.b.Pos.X + (m.dice.share()-0.5)*8 - d.X/n*far, Y: t.b.Pos.Y + float64(m.dice.below(16)-8) - d.Y/n*far, Z: t.b.Pos.Z + (m.dice.share()-0.5)*8 - d.Z/n*far,
+			}
+		}
+	}
+	if spot, ok := t.w.s.landing(t.w.room, t.w.space, t.b.Size, at); ok {
+		t.plan(deed{do: jumpsAway, at: spot})
+	}
+}
+
+// landing finds the dry ground below a place where the being has room.
+func (s *Entities) landing(r *room, sp *entity.Space, size entity.Size, at geom.Vec3) (geom.Vec3, bool) {
+	d := s.data
+	p := blockAt(at)
+	for p.Y = min(p.Y, r.Dim.MinY+r.Dim.Height()); p.Y > r.Dim.MinY; p.Y-- {
+		state, ok := r.Blocks.Get(p)
+		if !ok {
+			return at, false
+		}
+		info := &d.States[state]
+		if info.Flags&registry.Solid == 0 {
+			continue
+		}
+		spot := geom.Vec3{X: at.X, Y: float64(p.Y) + 1, Z: at.Z}
+		box := size.At(spot)
+		return spot, d.Fluids[info.Fluid].Amount == 0 && sp.Free(box, entity.Stance{}) && !s.flooded(sp, box)
+	}
+	return at, false
+}
+
+const byItself = "ENTITY"
+
+func jumpsAway(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
+	from, l := e.Body.Pos, s.Level(e)
+	e = s.Teleport(e, Place{Level: l, Pos: d.at, Rot: e.Body.Rot}, byItself)
+	if e == nil {
+		return
+	}
+	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.jump})
+	for _, at := range [...]geom.Vec3{from, e.Body.Pos} {
+		s.sound(l, at, "minecraft:entity.enderman.teleport", sourceHostile, 1, 1)
+	}
+}
+
+// picksUp lets an enderman take a block.
+func picksUp(rank int8) goal {
+	return goal{rank: rank, begin: func(t *thought) bool {
+		m := &t.m.mind
+		if t.m.Nature.(*Enderman).Carries != 0 || m.dice.below(20) != 0 {
+			return false
+		}
+		p := geom.BlockPos{
+			X: int32(math.Floor(t.b.Pos.X - 2 + m.dice.share()*4)), Y: int32(math.Floor(t.b.Pos.Y + m.dice.share()*3)), Z: int32(math.Floor(t.b.Pos.Z - 2 + m.dice.share()*4)),
+		}
+		state, _ := t.w.room.Blocks.Get(p)
+		if !t.w.s.data.Tagged(blocks, "minecraft:enderman_holdable", t.w.s.data.States[state].Block) {
+			return false
+		}
+		hit, ok := t.w.space.Trace(geom.Vec3{X: math.Floor(t.b.Pos.X) + 0.5, Y: float64(p.Y) + 0.5, Z: math.Floor(t.b.Pos.Z) + 0.5}, plus(middle(p), geom.Vec3{Y: 0.5}))
+		if ok && hit.Block == p {
+			t.plan(deed{do: takesBlock, at: middle(p)})
+		}
+		return false
+	}}
+}
+
+func takesBlock(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	x, r, p := m.Nature.(*Enderman), s.roomOf(e), blockAt(d.at)
+	state, _ := r.Blocks.Get(p)
+	if x.Carries != 0 || !s.data.Tagged(blocks, "minecraft:enderman_holdable", s.data.States[state].Block) || !s.rule(r.Level, "minecraft:mob_griefing") {
+		return
+	}
+	if s.change(e, p, 0) {
+		x.Carries = s.data.BlockOf(state).Default
+		x.show(s, e)
+	}
+}
+
+// putsDown lets an enderman get rid of its block.
+func putsDown(rank int8) goal {
+	return goal{rank: rank, begin: func(t *thought) bool {
+		m := &t.m.mind
+		if t.m.Nature.(*Enderman).Carries == 0 || m.dice.below(1000) != 0 {
+			return false
+		}
+		p := geom.BlockPos{
+			X: int32(math.Floor(t.b.Pos.X - 1 + m.dice.share()*2)), Y: int32(math.Floor(t.b.Pos.Y + m.dice.share()*2)), Z: int32(math.Floor(t.b.Pos.Z - 1 + m.dice.share()*2)),
+		}
+		t.plan(deed{do: putsBlock, at: middle(p)})
+		return false
+	}}
+}
+
+func putsBlock(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	x, r, p := m.Nature.(*Enderman), s.roomOf(e), blockAt(d.at)
+	here, ok := r.Blocks.Get(p)
+	below := geom.BlockPos{X: p.X, Y: p.Y - 1, Z: p.Z}
+	if x.Carries == 0 || !ok || s.data.States[here].Flags&registry.Air == 0 || !r.space.Solid(below) || !s.rule(r.Level, "minecraft:mob_griefing") {
+		return
+	}
+	box := geom.AABB{Min: geom.Vec3{X: float64(p.X), Y: float64(p.Y), Z: float64(p.Z)}, Max: geom.Vec3{X: float64(p.X) + 1, Y: float64(p.Y) + 1, Z: float64(p.Z) + 1}}
+	free := true
+	r.ents.InBox(box, func(*entity.Entity) bool { free = false; return false })
+	if free && s.change(e, p, x.Carries) {
+		x.Carries = 0
+		x.show(s, e)
+	}
+}

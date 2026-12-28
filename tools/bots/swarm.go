@@ -48,7 +48,7 @@ type action struct {
 }
 
 func allActions() []action {
-	return []action{{"walk", walk}, {"watch", watch}, {"chat", chat}, {"dig", dig}, {"place", place}, {"click", click}}
+	return []action{{"walk", walk}, {"watch", watch}, {"chat", chat}, {"dig", dig}, {"place", place}, {"click", click}, {"fight", fight}}
 }
 
 func actionNames() (names []string) {
@@ -194,6 +194,10 @@ func sleep(ctx context.Context, d time.Duration) bool {
 }
 
 func walk(ctx context.Context, p *player) error {
+	// Somebody who was sent far away stays there.
+	if here := p.Position(); math.Hypot(here.X-p.home.X, here.Z-p.home.Z) > 2*p.swarm.radius {
+		p.home = here
+	}
 	angle, far := p.random.Float64()*2*math.Pi, p.random.Float64()*p.swarm.radius
 	return p.WalkTo(ctx, p.home.X+math.Cos(angle)*far, p.home.Z+math.Sin(angle)*far)
 }
@@ -286,6 +290,26 @@ func place(ctx context.Context, p *player) error {
 	}
 	_, err := p.Place(ctx, at, geom.Up)
 	return errors.Join(err, p.CloseWindow())
+}
+
+const armLength = 3 // blocks
+
+// fight hits what lives next to the bot.
+func fight(ctx context.Context, p *player) error {
+	here := p.Position()
+	for _, e := range p.Entities() {
+		id := p.swarm.data.ID("minecraft:entity_type", e.Type)
+		if math.Hypot(math.Hypot(e.Pos.X-here.X, e.Pos.Y-here.Y), e.Pos.Z-here.Z) > armLength || p.swarm.data.Entities[id].Is("Projectile") ||
+			e.Type == "minecraft:item" || e.Type == "minecraft:experience_orb" {
+			continue
+		}
+		if err := p.Attack(e.ID); err != nil && !errors.Is(err, client.ErrReach) {
+			return err
+		}
+		_, err := p.Ping(ctx)
+		return err
+	}
+	return errIdle
 }
 
 // click picks up what is in one slot of the hotbar and puts it into another one.

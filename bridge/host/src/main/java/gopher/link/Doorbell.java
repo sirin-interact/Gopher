@@ -60,8 +60,17 @@ final class Doorbell {
 
     /** Sleeps until the other side rings. Returns whether the thread was interrupted, and clears that flag. */
     boolean await() throws IOException {
+        return await(Long.MAX_VALUE);
+    }
+
+    /** Like await, but wakes up after this time as well, and when somebody calls wake. */
+    boolean await(long nanos) throws IOException {
         boolean interrupted = Thread.interrupted();
-        selector.select();
+        if (nanos == Long.MAX_VALUE) {
+            selector.select();
+        } else {
+            selector.select(Math.max(1, (nanos + 999_999) / 1_000_000));
+        }
         selector.selectedKeys().clear();
         interrupted |= Thread.interrupted();
         received.clear();
@@ -69,6 +78,10 @@ final class Doorbell {
             throw new EOFException("the core closed the connection");
         }
         return interrupted;
+    }
+
+    void wake() {
+        selector.wakeup();
     }
 
     void close() throws IOException {

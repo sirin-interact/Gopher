@@ -1,0 +1,117 @@
+package gopher.nms;
+
+import static gopher.nms.Official.call;
+import static gopher.nms.Official.constant;
+import static gopher.nms.Official.create;
+import static gopher.nms.Official.type;
+
+import java.util.Optional;
+import net.kyori.adventure.key.Key;
+import org.bukkit.Keyed;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.block.data.BlockData;
+import org.bukkit.enchantments.Enchantment;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+import org.bukkit.potion.PotionType;
+
+/** Finds the official counterparts of the constants of the API, and the other way round. Both sides know the same keys. */
+public final class Constants {
+    private Constants() {}
+
+    private static Object holder(String registry, Key key) {
+        return key == null ? null : registry(registry).map(entries ->
+                ((Optional<?>) call(entries, "get", Bridges.toOfficial(key))).orElse(null)).orElse(null);
+    }
+
+    private static Optional<Object> registry(String name) {
+        Object key = constant(type("core.registries.Registries"), name);
+        return Optional.of(call(Internals.hollow().data().access, "lookupOrThrow", key));
+    }
+
+    /** The key of an entry that somebody holds by reference. */
+    private static NamespacedKey keyOf(Object holder) {
+        Object key = ((Optional<?>) call(holder, "unwrapKey")).orElseThrow();
+        return Bridges.fromOfficialNamespacedKey(call(key, "identifier"));
+    }
+
+    public static Object holderOf(Attribute attribute) {
+        return holder("ATTRIBUTE", attribute.key());
+    }
+
+    public static Object holderOf(Enchantment enchantment) {
+        return holder("ENCHANTMENT", enchantment.key());
+    }
+
+    public static Object holderOf(PotionType potion) {
+        return holder("POTION", potion.key());
+    }
+
+    public static Object holderOf(PotionEffectType effect) {
+        return holder("MOB_EFFECT", effect.key());
+    }
+
+    public static Attribute attribute(Object holder) {
+        return Registry.ATTRIBUTE.get(keyOf(holder));
+    }
+
+    public static Enchantment enchantment(Object holder) {
+        return Registry.ENCHANTMENT.get(keyOf(holder));
+    }
+
+    public static PotionType potion(Object holder) {
+        return Registry.POTION.get(keyOf(holder));
+    }
+
+    public static Object effect(PotionEffect effect) {
+        return create(type("world.effect.MobEffectInstance"), holderOf(effect.getType()), effect.getDuration(),
+                effect.getAmplifier(), effect.isAmbient(), effect.hasParticles(), effect.hasIcon());
+    }
+
+    public static PotionEffect effect(Object effect) {
+        PotionEffectType kind = Registry.MOB_EFFECT.get(keyOf(call(effect, "getEffect")));
+        return new PotionEffect(kind, (int) call(effect, "getDuration"), (int) call(effect, "getAmplifier"),
+                (boolean) call(effect, "isAmbient"), (boolean) call(effect, "isVisible"), (boolean) call(effect, "showIcon"));
+    }
+
+    private static Object builtIn(String registry, Keyed constant) {
+        return call(constant(type("core.registries.BuiltInRegistries"), registry), "getValue", Bridges.toOfficial(constant.key()));
+    }
+
+    private static Material material(String registry, Object value) {
+        Object key = call(constant(type("core.registries.BuiltInRegistries"), registry), "getKey", value);
+        return Material.matchMaterial(key.toString());
+    }
+
+    public static Object item(Material material) {
+        return builtIn("ITEM", material);
+    }
+
+    public static Object block(Material material) {
+        return builtIn("BLOCK", material);
+    }
+
+    public static Material ofItem(Object item) {
+        return material("ITEM", item);
+    }
+
+    public static Material ofBlock(Object block) {
+        return material("BLOCK", block);
+    }
+
+    public static Object state(Object data) {
+        return Bridges.toOfficial((BlockData) data);
+    }
+
+    public static Object data(Object state) {
+        return Bridges.fromOfficialState(state);
+    }
+
+    public static boolean setMeta(Object stack, ItemMeta meta) {
+        return Bridges.mirror(stack).setItemMeta(meta);
+    }
+}

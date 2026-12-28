@@ -4,6 +4,7 @@ import (
 	"iter"
 	"math"
 
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -16,6 +17,8 @@ type touch struct {
 	kind   touchKind
 	damage float32
 	only   int // property that decides whether it hurts, or -1
+
+	inside, under, hit bool // it wants to hear of entities, see Feeling
 }
 
 type touchKind uint8
@@ -81,6 +84,7 @@ func (s *Entities) readTouches() {
 
 // felt sums up the touches of all blocks that an entity was in.
 type felt struct {
+	noticed                       bool      // a block wants to hear of it
 	grip                          geom.Vec3 // zero when nothing holds it
 	flame, embers, spines, thorns float32
 	flames, prickles, lavas       int  // blocks that hurt
@@ -182,6 +186,7 @@ func (s *Entities) meet(sp *entity.Space, w *way, l *leg, p geom.BlockPos, falle
 		}
 	}
 	t := &s.touches[info.Block]
+	f.noticed = f.noticed || t.inside
 	switch t.kind {
 	case web:
 		f.grip, f.caught = webGrip, true
@@ -267,7 +272,7 @@ func (s *Entities) touch(r *room, e *entity.Entity, l *Living) {
 		lava = lavaDamage
 	}
 	if e.Body.OnGround && !e.Flag(s.known.flags, flagSneaking) {
-		floor = s.heat(r, e.Body.Pos)
+		floor = s.heat(r.space, e.Body.Pos)
 	}
 	if p, ok := e.Logic.(*Player); ok && max(math.Abs(p.went.X), math.Abs(p.went.Z)) < scratches {
 		f.thorns = 0
@@ -302,9 +307,9 @@ const (
 )
 
 // heat returns the damage of the block below somebody's feet.
-func (s *Entities) heat(r *room, feet geom.Vec3) float32 {
+func (s *Entities) heat(sp *entity.Space, feet geom.Vec3) float32 {
 	feet.Y -= soles
-	state, _ := r.Blocks.Get(blockAt(feet))
+	state, _ := sp.Blocks.Get(blockAt(feet))
 	if t := &s.touches[s.data.States[state].Block]; t.kind == hot {
 		return t.damage
 	}
@@ -351,4 +356,21 @@ func (c cells) all() iter.Seq[geom.BlockPos] {
 
 func blockAt(p geom.Vec3) geom.BlockPos {
 	return geom.BlockPos{X: int32(math.Floor(p.X)), Y: int32(math.Floor(p.Y)), Z: int32(math.Floor(p.Z))}
+}
+
+// isInside tells the blocks around an entity that it is there.
+func (s *Entities) isInside(l *tick.Level, id entity.ID) {
+	if e := l.Ents.ByID(id); alive(e) && s.feeling != nil {
+		s.feeling.Inside(l, e)
+	}
+}
+
+func feelsBlocks(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.isInside(s.Level(e), e.ID) }
+
+func stepsOn(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
+	s.feeling.Step(s.Level(e), blockAt(d.at), e)
+}
+
+func fallsOn(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
+	s.feeling.Land(s.Level(e), blockAt(d.at), e, float64(d.n))
 }

@@ -203,7 +203,7 @@ func tryShop(e *evening) {
 	e.alice.hears("Shop successfully created!")
 	e.command("minecraft:tp Bob 0 -60 1")
 	e.bob.arrives(geom.Vec3{X: 0.5, Y: -60, Z: 1.5})
-	e.bob.must("buy", e.bob.Use(soon(e.T), sign, geom.Up))
+	e.bob.must("buy", e.bob.Press(soon(e.T), sign, geom.Up))
 	e.alice.hears("Bob bought 16 Stone for $10.")
 	e.bob.until("his stone", func() bool { return e.bob.carries("minecraft:stone") == 16 })
 }

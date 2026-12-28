@@ -13,6 +13,7 @@ import (
 const (
 	unloadBudget = time.Millisecond
 	saveBudget   = time.Millisecond
+	settleBudget = time.Millisecond
 )
 
 type system struct {
@@ -33,6 +34,7 @@ func (s *Service) startTick() {
 		lv.world.Time++
 	}
 	s.info.GameTime = s.main.world.Time
+	s.settleSome(s.opt.Clock() + settleBudget)
 }
 
 func (s *Service) endTick() {

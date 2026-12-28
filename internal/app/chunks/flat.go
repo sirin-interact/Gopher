@@ -15,6 +15,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
+// ErrBeyondLayers means that a flat world has more than its layers, which only the game itself can make.
+var ErrBeyondLayers = errors.New("lakes and features such as trees and ores need Minecraft's own generator")
+
 const (
 	maxLayers = 4064 // the greatest height a dimension may have
 
@@ -168,7 +171,7 @@ func newFlat(d *registry.Data, set flatSettings) (*Flat, error) {
 	}
 	void := biome == "minecraft:the_void"
 	if set.Lakes || set.Features && !void && solid > 0 {
-		return nil, fmt.Errorf("lakes and features such as trees and ores in biome %s need Minecraft's own generator", biome)
+		return nil, fmt.Errorf("biome %s: %w", biome, ErrBeyondLayers)
 	}
 	if set.Features && void {
 		stone, cobble := d.ID("minecraft:block", "minecraft:stone"), d.ID("minecraft:block", "minecraft:cobblestone")

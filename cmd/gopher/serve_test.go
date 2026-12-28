@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"syscall"
@@ -15,6 +16,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/mem"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
 )
 
@@ -155,16 +157,22 @@ func TestWarnings(t *testing.T) {
 }
 
 func TestFreedMemoryDoesNotCount(t *testing.T) {
-	arena, err := offheap.New[world.Class, world.Ref](8<<20, nil)
+	arena, err := offheap.New[world.Class, world.Ref](512<<20, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer arena.Close()
-	s := &site{arena: arena}
+	defer debug.SetMemoryLimit(debug.SetMemoryLimit(-1))
+	s := &site{arena: arena, shares: mem.WithoutPlugins(1 << 30).Share(1 << 30)}
 	slot := arena.Alloc(0)
-	if used, limit := s.memory(); used == 0 || limit != 8<<20 {
+	if used, limit := s.memory(); used == 0 || limit != 512<<20 {
 		t.Errorf("%d of %d bytes with a slot", used, limit)
 	}
+	s.shares.HelperRuns(true)
+	if _, limit := s.memory(); limit != 64<<20 {
+		t.Errorf("%d bytes beside a helper", limit)
+	}
+	s.shares.HelperRuns(false)
 	arena.Free(slot)
 	arena.Reclaim()
 	if used, _ := s.memory(); used != 0 || arena.Stats().Committed == 0 {

@@ -43,8 +43,9 @@ import (
 
 const (
 	patience   = 30 * time.Second
-	startLimit = 60 * time.Second
+	startLimit = 3 * time.Minute // plugins download their libraries
 	testRules  = "server-ip=127.0.0.1\nserver-port=0\nwhite-list=false\nonline-mode=false\nview-distance=6\nsimulation-distance=5\nspawn-protection=0\n"
+	flatRules  = "level-type=flat\ngenerate-structures=false\n" // unless a test wants other land
 )
 
 // kit is what the end-to-end tests of a version share: the real executable, the data of the version and a client.
@@ -228,13 +229,22 @@ func (k *kit) folder(t *testing.T, properties string) string {
 	t.Helper()
 	dir := t.TempDir()
 	k.copyPack(t, dir)
-	if err := link(filepath.Join(k.cache, "libraries"), filepath.Join(dir, ".gopher", "cache", "libraries")); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		t.Fatal(err)
+	k.share(t, dir, "libraries")
+	if !strings.Contains(properties, "level-type=") {
+		properties += flatRules
 	}
 	if err := os.WriteFile(filepath.Join(dir, "server.properties"), []byte(testRules+properties), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return dir
+}
+
+// share gives a server folder a part of the cache, if there is one.
+func (k *kit) share(t *testing.T, dir, part string) {
+	t.Helper()
+	if err := link(filepath.Join(k.cache, part), filepath.Join(dir, ".gopher", "cache", part)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
+	}
 }
 
 // link gives a folder the files of another one. They are big, so it copies them only where links are not possible.
@@ -1028,20 +1038,20 @@ func TestPluginsKeepTheServerClosed(t *testing.T) {
 }
 
 // TestExistingWorld opens a world that Minecraft's own code has written. It needs world/<version> below GOPHER_REFERENCE.
-func TestExistingWorld(t *testing.T) { eachVersion(t, testExistingWorld) }
+func TestExistingWorld(t *testing.T) { oneByOne(t, testExistingWorld) }
 
 func testExistingWorld(t *testing.T, k *kit) {
 	reference := os.Getenv("GOPHER_REFERENCE")
 	if reference == "" {
 		t.Skip("GOPHER_REFERENCE is not set")
 	}
-	dir := k.folder(t, "gamemode=creative\n")
+	dir := k.landFolder(t, "")
 	level := filepath.Join(dir, "world")
 	if err := os.CopyFS(level, os.DirFS(filepath.Join(reference, "world", k.version, "universe", "world"))); err != nil {
 		t.Fatal(err)
 	}
 	saved := repair(t, k, level, geom.BlockPos{X: 8, Y: 120, Z: 8})
-	r := k.start(t, dir)
+	r := k.startLand(t, dir)
 	alice := r.join(client.Options{Name: "Alice"})
 	at := alice.feet()
 	kinds, changed := map[key.Key]bool{}, 0
@@ -1055,7 +1065,7 @@ func testExistingWorld(t *testing.T, k *kit) {
 		t.Errorf("Alice sees other blocks in %d of %d places with %d kinds", changed, len(saved), len(kinds))
 	}
 	r.stop()
-	r = k.start(t, dir)
+	r = k.startLand(t, dir)
 	r.join(client.Options{Name: "Alice"}).seesPlace(at)
 	r.stop()
 }

@@ -269,6 +269,40 @@ func TestRiding(t *testing.T) {
 	})
 }
 
+// TestRidersFollow checks that riders whom a plugin put on something go where it goes.
+func TestRidersFollow(t *testing.T) {
+	r := newRig(t)
+	var rides []event.VehicleEnter
+	r.host.On(event.KindVehicleEnter, func(e event.Event) {
+		x := e.(*event.VehicleEnter)
+		rides = append(rides, *x)
+		x.Cancelled = x.ID == x.By+1
+	})
+	r.do(func() {
+		core := r.api.Core()
+		a, b, c := r.spawnCow(r.here(3, 1, 3)), r.spawnCow(r.here(5, 1, 3)), r.spawnCow(r.here(5, 1, 3))
+		if ok, _ := core.EntityRide(b, a, true); ok {
+			t.Error("a ride that a plugin refused")
+		}
+		for _, rider := range []int32{b, c} {
+			if ok, _ := core.EntityRide(a, rider, true); !ok {
+				t.Error("a cow has to carry whom a plugin puts on it")
+			}
+		}
+		if ok, _ := core.EntityTeleport(a, r.here(9, 1, 9), "PLUGIN", 1<<KeepPassengers); !ok {
+			t.Error("no teleport")
+		}
+		for _, rider := range []int32{b, c} {
+			if at, _ := core.EntityLoc(rider); at.X != 9 || at.Z != 9 {
+				t.Errorf("a rider is at %+v", at)
+			}
+		}
+		if ok, _ := core.EntityRide(a, b, false); !ok || len(rides) != 4 || !rides[3].Exit || rides[3].By != b {
+			t.Errorf("events %+v", rides)
+		}
+	})
+}
+
 func TestEntityState(t *testing.T) {
 	r := newRig(t)
 	c := r.join("Steve")
@@ -363,6 +397,7 @@ func TestEntityDamage(t *testing.T) {
 	})
 	r.do(func() {
 		core := r.api.Core()
+		r.ether.difficulty = 2
 		cow := r.spawnCow(r.here(3, 1, 3))
 		attack := r.data.ID("minecraft:damage_type", "minecraft:mob_attack")
 		if err := core.EntityDamage(c.id, 5, int32(attack), cow); err != nil {

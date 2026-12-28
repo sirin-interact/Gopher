@@ -52,6 +52,7 @@ configurations.testImplementation {
 dependencies {
     compileOnly("io.papermc.paper:paper-api:${paperApis[currentApi]}")
     compileOnly("org.apache.logging.log4j:log4j-core:2.26.0")
+    compileOnly("io.netty:netty-transport:4.2.19.Final")
 
     testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
@@ -74,6 +75,7 @@ val testPlugins = mapOf(
     "rules" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "rude" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "stage" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
+    "witness" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "old" to "com.destroystokyo.paper:paper-api:1.12.2-R0.1-20190714.184133-413",
 )
 

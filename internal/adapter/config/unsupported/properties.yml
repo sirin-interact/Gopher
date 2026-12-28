@@ -6,8 +6,6 @@ command-spam-threshold-seconds: 10
 enable-code-of-conduct: false
 enable-legacy-status: true
 enable-query: false
-generate-structures: true
-generator-settings: '{}'
 initial-disabled-packs: ''
 initial-enabled-packs: vanilla
 key-rotation-period-seconds: 60
