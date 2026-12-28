@@ -62,6 +62,9 @@ func (p *packet) parser() out.Parser {
 	if name == "string" {
 		name = [...]string{"word", "quoted_string", "greedy_string"}[p.varint()]
 	}
+	if name == "color" {
+		name = "team_color" // its name since 26.2
+	}
 	r := out.Parser{Type: key.MC(name)}
 	switch {
 	case p.old && name == "time":
@@ -209,7 +212,7 @@ func TestTreeLikeVanilla(t *testing.T) {
 			}
 			checked++
 		}
-		if checked < 42 {
+		if checked < 45 {
 			t.Errorf("only %d commands were compared", checked)
 		}
 	})

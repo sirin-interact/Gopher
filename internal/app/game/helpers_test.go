@@ -83,7 +83,8 @@ type chunkStore struct {
 	mu     sync.Mutex
 	images map[geom.ChunkPos]*world.Image
 	mobs   map[geom.ChunkPos][]*nbt.Compound
-	delay  func(key.Key) // of every chunk
+	delay  func(key.Key, geom.ChunkPos)
+	saves  func() // before chunks are written
 }
 
 func (c *chunkStore) Freeze(col *world.Column, mobs []*nbt.Compound) *world.Image {
@@ -96,6 +97,12 @@ func (c *chunkStore) Freeze(col *world.Column, mobs []*nbt.Compound) *world.Imag
 }
 
 func (c *chunkStore) Save(ctx context.Context, images []*world.Image) error {
+	c.mu.Lock()
+	saves := c.saves
+	c.mu.Unlock()
+	if saves != nil {
+		saves()
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, im := range images {
@@ -112,7 +119,7 @@ func (c *chunkStore) Load(_ context.Context, d *world.Dimension, p geom.ChunkPos
 	delay := c.delay
 	c.mu.Unlock()
 	if delay != nil {
-		delay(d.Key)
+		delay(d.Key, p)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -203,7 +210,7 @@ func start(t *testing.T, d *disk, change func(*Options)) *rig {
 				Codec: r.tape, Framer: publishtest.Plain{}, Network: network{}, Encode: func(m out.Message) ([]byte, error) { return r.tape.Append(nil, m) },
 				Levels: &d.levels, Chunks: &d.chunks, Players: &d.players, Lists: d.lists,
 				Sessions: session.Settings{Max: 20, View: 3, Simulation: 2, Autosave: 20}, SaveEvery: 1000,
-				World:   func(key.Key) World { return World{Simulation: 2, Reach: func(registry.ID) int32 { return 5 }} },
+				World:   func(key.Key, string) World { return World{Simulation: 2, Reach: func(registry.ID) int32 { return 5 }} },
 				OpLevel: 4, ItemMerge: 0.5, Chained: -1, Known: func(string) (port.Profile, bool) { return port.Profile{}, false },
 				Reload: func() error { return nil }, Permissions: &cmds.Permissions{},
 			}

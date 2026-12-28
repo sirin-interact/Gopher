@@ -10,11 +10,12 @@ import (
 )
 
 const (
-	gcPercent     = 400       // the Go heap is small next to the arena, so the default would collect all the time
-	heapStep      = 64 * mib  // plugin heaps are multiples of this
-	smallestHeap  = 256 * mib // for plugins
-	smallestCore  = 768 * mib // room for about 10,000 loaded chunks
-	goSpare       = 128 * mib // memory of the Go process that is neither heap nor arena
+	gcPercent     = 400        // the Go heap is small next to the arena, so the default would collect all the time
+	heapStep      = 64 * mib   // plugin heaps are multiples of this
+	smallestHeap  = 256 * mib  // for plugins
+	smallestCore  = 768 * mib  // room for about 10,000 loaded chunks
+	coreWithLand  = 1088 * mib // room for the smallest helper and what the core has in use beside it
+	goSpare       = 128 * mib  // memory of the Go process that is neither heap nor arena
 	smallestGo    = 256 * mib
 	smallestArena = 64 * mib
 	comfortable   = 2 * gib
@@ -40,15 +41,15 @@ func WithPlugins(limit int64, flags []string, keepHeap bool) Plan {
 	switch {
 	case asked == 0:
 		p.Heap = defaultHeap(limit)
-	case asked <= largest || p.left(limit) >= smallestCore:
+	case asked <= largest || p.left(limit) >= neededCore(limit):
 	case keepHeap:
 		p.warnf("%s leaves %s of the %s of this server for worlds, players and network, which need at least %s.",
-			by, format(max(0, p.left(limit))), format(limit), format(smallestCore))
+			by, format(max(0, p.left(limit))), format(limit), format(neededCore(limit)))
 	default:
 		p.Heap = largest
 		p.warnf("%s asks for a %s plugin heap, but this server may only use %s in total.", by, format(asked), format(limit))
 		p.warnf("Worlds, players and network live outside that heap and need at least %s. Using -Xmx%s for plugins instead.",
-			format(smallestCore), jvmSize(p.Heap))
+			format(neededCore(limit)), jvmSize(p.Heap))
 		if limit >= comfortable {
 			p.warnf("Plugins need far less heap here than on Paper. Put -Xmx%s in the start line to remove this message.",
 				jvmSize(defaultHeap(limit)/(512*mib)*512*mib))
@@ -75,7 +76,15 @@ func reserve(limit int64) int64 { return max(64*mib, limit*3/100) }
 // overhead is what a JVM needs besides its heap: class data, compiled code, stacks and tables of the collector.
 func overhead(heap int64) int64 { return 300*mib + heap*4/100 }
 
-func wantedCore(limit int64) int64 { return min(max(limit*40/100, smallestCore), 4*gib) }
+func wantedCore(limit int64) int64 { return min(max(limit*40/100, neededCore(limit)), 4*gib) }
+
+// neededCore leaves plugins a little more where nothing fits anyway.
+func neededCore(limit int64) int64 {
+	if limit < comfortable {
+		return smallestCore
+	}
+	return coreWithLand
+}
 
 func largestHeap(limit, core int64) int64 {
 	heap := (limit - reserve(limit) - core - 300*mib) * 100 / 104

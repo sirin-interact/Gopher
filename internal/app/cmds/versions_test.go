@@ -65,7 +65,21 @@ op Alice; op Alice; deop Alice; deop Alice; whitelist list; whitelist add Alice;
 whitelist reload; whitelist off; whitelist off; save-off; save-off; save-on; save-on; save-all; stop; version; plugins; kick Alice be nice
 kill @e[type=pig]; kill @e[type=pig]; kill; kill @x; kill @; kill @e[nonsense=1]; kill @e[limit=0]; kill @e[limit=1,limit=2]; kill @e[distance=5..1]; kill @e[level=-1]; kill @e[type=nonsense]
 kill @e[distance=..]; kill @e[sort=nonsense]; kill @e[gamemode=nonsense]; kill @e[distance=-1]; kill @e[name; kill @e[name=a; kill "a; kill "\x"; kill 1234567890abcdefg; gamemode creative @e; tp @e @e; kill a:b c
-fill 1 2 3 4 5 6 #logs; clear Alice #nonsense; enchant Alice nonsense; tp Alice 1 2 3 4; tp Alice 1 2 3 facing entity Bob nose; clear Alice; clear; kill @e`
+fill 1 2 3 4 5 6 #logs; clear Alice #nonsense; enchant Alice nonsense; tp Alice 1 2 3 4; tp Alice 1 2 3 facing entity Bob nose; clear Alice; clear; kill @e
+scoreboard objectives list; scoreboard players list; scoreboard objectives add a dummy A; scoreboard objectives add a dummy; scoreboard objectives add hp health; scoreboard objectives add t trigger
+scoreboard objectives list; scoreboard objectives add b nonsense; scoreboard objectives setdisplay sidebar a; scoreboard objectives setdisplay sidebar a; scoreboard objectives setdisplay sidebar; scoreboard objectives setdisplay sidebar
+scoreboard objectives setdisplay nonsense; scoreboard objectives modify a displayname x; scoreboard objectives modify a rendertype hearts; scoreboard objectives modify a displayautoupdate true; scoreboard objectives modify a displayautoupdate false
+scoreboard objectives modify a numberformat blank; scoreboard objectives modify a numberformat; scoreboard players set Alice a 1; scoreboard players set @a a 1; scoreboard players set Alice hp 1; scoreboard players set Alice c 1
+scoreboard players add Alice a 1; scoreboard players add @a a 1; scoreboard players remove Alice a 1; scoreboard players remove @a a 1; scoreboard players get Alice a; scoreboard players get Nobody a; scoreboard players get * a
+scoreboard players list; scoreboard players list Alice; scoreboard players list Nobody; scoreboard players enable Alice a; scoreboard players enable Alice t; scoreboard players enable Alice t; scoreboard players enable @a t
+scoreboard players display name Alice a x; scoreboard players display name Alice a; scoreboard players display name @a a x; scoreboard players display name @a a; scoreboard players display numberformat Alice a blank
+scoreboard players display numberformat Alice a; scoreboard players display numberformat @a a blank; scoreboard players display numberformat @a a; scoreboard players operation Alice a += Bob a; scoreboard players operation @a a = Bob a
+scoreboard players operation Alice a /= Nobody a; scoreboard players operation Alice a ? Bob a; scoreboard players reset Alice a; scoreboard players reset @a a; scoreboard players reset Alice; scoreboard players reset @a; scoreboard objectives remove a
+trigger a; trigger t; trigger t add 1; trigger t set 1; trigger hp; team list; team add r; team add r; team list; team list r; team join r Alice; team join r @a; team list r; team join none; team leave Alice; team leave @a; team empty r; team join r; team empty r
+team modify r displayName x; team modify r displayName x; team modify r color red; team modify r color red; team modify r color reset; team modify r color pink; team modify r friendlyFire true; team modify r friendlyFire false; team modify r friendlyFire false
+team modify r friendlyFire true; team modify r seeFriendlyInvisibles true; team modify r seeFriendlyInvisibles false; team modify r seeFriendlyInvisibles false; team modify r seeFriendlyInvisibles true; team modify r nametagVisibility never
+team modify r nametagVisibility never; team modify r deathMessageVisibility hideForOwnTeam; team modify r deathMessageVisibility hideForOwnTeam; team modify r collisionRule pushOwnTeam; team modify r collisionRule pushOwnTeam; team modify r prefix x
+team modify r suffix x; team remove r`
 
 // The console has a text for whatever a command says, in every version.
 func TestMessagesOfEveryVersion(t *testing.T) {

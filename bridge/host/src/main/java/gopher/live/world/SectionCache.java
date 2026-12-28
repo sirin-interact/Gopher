@@ -2,8 +2,6 @@ package gopher.live.world;
 
 import gopher.gen.Cells;
 import gopher.live.Live;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -15,7 +13,6 @@ import java.util.function.Supplier;
  * same way: from the second one on they wait in the copy, until the core works again or is asked for anything else.
  */
 final class SectionCache {
-    static final int VOLUME = 4096;
     /** Powers of two. On the server thread 128 blocks to each side and 256 up do not get in each other's way. */
     private static final int COPIES = 512;
     private static final int COPIES_FOR_CHANGES = 1024;
@@ -57,7 +54,7 @@ final class SectionCache {
 
         void set(int index, int state) {
             if (states == null) {
-                states = new char[VOLUME];
+                states = new char[Sections.VOLUME];
                 Arrays.fill(states, single);
             }
             states[index] = (char) state;
@@ -84,10 +81,6 @@ final class SectionCache {
     private int slot(int world, int x, int y, int z) {
         int near = x & 7 | (z & 7) << 3 | (y & 15) << 6;
         return near + (x >> 3) * 37 + (z >> 3) * 101 + world * 0x9E3779B1 & sections.length - 1;
-    }
-
-    static int index(int x, int y, int z) {
-        return (y & 15) << 8 | (z & 15) << 4 | x & 15;
     }
 
     private Section section(int world, int x, int y, int z) {
@@ -118,7 +111,7 @@ final class SectionCache {
     int get(int world, int x, int y, int z) {
         Section section = section(world, x >> 4, y >> 4, z >> 4);
         if (isCurrent(section)) {
-            return section.get(index(x, y, z));
+            return section.get(Sections.index(x, y, z));
         }
         int tick = Live.tick();
         if (section.lastAsked != tick) {
@@ -126,7 +119,7 @@ final class SectionCache {
             return overtaking(() -> Live.core().blockGet(world, x, y, z));
         }
         fetch(section);
-        return section.get(index(x, y, z));
+        return section.get(Sections.index(x, y, z));
     }
 
     private static boolean isCurrent(Section section) {
@@ -136,22 +129,16 @@ final class SectionCache {
     /** The counter is read first: what changes meanwhile makes the copy old, never wrongly new. */
     private static void fetch(Section section) {
         int revision = revision(section);
-        char[] states = chars(overtaking(() -> Live.core().blockSection(section.world, section.x, section.y, section.z)));
+        char[] states = Sections.chars(overtaking(() -> Live.core().blockSection(section.world, section.x, section.y, section.z)));
         section.single = states[0];
         section.states = states.length == 1 ? null : states;
         section.revision = revision;
         section.fetched = true;
     }
 
-    static char[] chars(byte[] content) {
-        char[] values = new char[content.length / Character.BYTES];
-        ByteBuffer.wrap(content).order(ByteOrder.LITTLE_ENDIAN).asCharBuffer().get(values);
-        return values;
-    }
-
     /** The states of a section for a snapshot, or a single one when all blocks have the same. */
     static char[] copy(int world, int x, int y, int z) {
-        return chars(Live.core().blockSection(world, x, y, z));
+        return Sections.chars(Live.core().blockSection(world, x, y, z));
     }
 
     /** Reports false when the change has to go to the core at once, which is where the first one of a tick fails if it has to. */
@@ -168,12 +155,12 @@ final class SectionCache {
         if (!isCurrent(section)) {
             fetch(section);
         }
-        int index = index(x, y, z);
+        int index = Sections.index(x, y, z);
         if (section.get(index) == state) {
             return true;
         }
         if (section.waiting == null) {
-            section.waiting = new long[VOLUME / Long.SIZE];
+            section.waiting = new long[Sections.VOLUME / Long.SIZE];
             changed.add(section);
         }
         section.waiting[index >> 6] |= 1L << index;
@@ -256,7 +243,7 @@ final class SectionCache {
                 : overtaking(() -> Live.core().blockSet(world, x, y, z, state, false));
         section.lastChanged = lastChanged;
         if (section.fetched && revision == section.revision + 1) {
-            section.set(index(x, y, z), state);
+            section.set(Sections.index(x, y, z), state);
             section.revision = revision;
         }
     }

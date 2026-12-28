@@ -7,12 +7,10 @@ import (
 	"fmt"
 	"runtime/debug"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
-	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -27,8 +25,8 @@ func (o ops) ServerOnline() ([]PlayerInfo, error) {
 
 const patience = 30 * time.Second // for the disk
 
-// aside runs f on another goroutine and waits for it, while plugin threads are still served.
-func aside[T any](a *API, f func(context.Context) (T, error)) (v T, err error) {
+// aside runs f on another goroutine and waits for it, while plugin threads are still served. The log says what it is when it takes long.
+func aside[T any](a *API, what string, f func(context.Context) (T, error)) (v T, err error) {
 	type outcome struct {
 		v   T
 		err error
@@ -46,7 +44,7 @@ func aside[T any](a *API, f func(context.Context) (T, error)) (v T, err error) {
 		v, err := f(ctx)
 		result <- outcome{v, err}
 	}()
-	if err := a.opt.Loop.Wait(ctx, done); err != nil {
+	if err := a.opt.Loop.WaitFor(ctx, done, func() string { return what }); err != nil {
 		return v, err
 	}
 	r := <-result
@@ -78,7 +76,7 @@ func (o ops) ServerOffline(id [16]byte) (any, error) {
 	if c, ok := o.api.savedPlayer(id); ok {
 		return c, nil
 	}
-	return aside(o.api, func(ctx context.Context) (any, error) { return o.api.offline(ctx, id) })
+	return aside(o.api, "the data of a player who is away", func(ctx context.Context) (any, error) { return o.api.offline(ctx, id) })
 }
 
 func (o ops) ServerOfflineByName(name string) (*Profile, error) {
@@ -93,7 +91,9 @@ func (o ops) ServerOfflineByName(name string) (*Profile, error) {
 	return nil, nil
 }
 
-func (o ops) ServerKnown() ([]Profile, error) { return aside(o.api, o.api.everybody) }
+func (o ops) ServerKnown() ([]Profile, error) {
+	return aside(o.api, "the list of all players", o.api.everybody)
+}
 
 // everybody lists who has a player file. It may block.
 func (a *API) everybody(ctx context.Context) ([]Profile, error) {
@@ -125,10 +125,10 @@ func (o ops) ServerWorlds() ([]WorldInfo, error) {
 }
 
 func (a *API) worldInfo(l *tick.Level) WorldInfo {
-	info := a.levelInfo()
+	about := a.game.Worlds.About(l)
 	return WorldInfo{
-		W: int32(l.Index), Key: string(l.Dim.Key), Name: worldName(info.Name, l.Dim.Key), UUID: info.WorldIDs[l.Dim.Key],
-		Env: a.environment(l), MinY: l.Dim.MinY, MaxY: l.Dim.MinY + l.Dim.Height(), Seed: info.Seed, Sea: a.game.Sea(l),
+		W: int32(l.Index), Key: string(l.Dim.Key), Name: about.Name, UUID: about.ID,
+		Env: a.environment(l), MinY: l.Dim.MinY, MaxY: l.Dim.MinY + l.Dim.Height(), Seed: about.Seed, Sea: a.game.Sea(l),
 	}
 }
 
@@ -147,19 +147,6 @@ const (
 	envEnd
 	envCustom
 )
-
-// worldName is what the Bukkit API calls a dimension.
-func worldName(level string, dim key.Key) string {
-	switch dim {
-	case "minecraft:overworld":
-		return level
-	case "minecraft:the_nether":
-		return level + "_nether"
-	case "minecraft:the_end":
-		return level + "_the_end"
-	}
-	return level + "_" + strings.NewReplacer(":", "_", "/", "_").Replace(string(dim))
-}
 
 func (a *API) environment(l *tick.Level) uint8 {
 	switch a.data.Reg["minecraft:dimension_type"].Key(l.Dim.Type) {

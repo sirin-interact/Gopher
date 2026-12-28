@@ -16,6 +16,7 @@ import (
 const (
 	MaxFrame  = 1<<21 - 1
 	MaxPacket = 1 << 23
+	MaxEarly  = 128 << 10 // of a packet before the play state; the longest valid one is a host from BungeeCord
 
 	baseBuffer = 4 << 10
 )

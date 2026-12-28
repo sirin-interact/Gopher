@@ -1,0 +1,391 @@
+package game
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"runtime"
+	"slices"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/blocks"
+	"github.com/sirin-interact/gopher/internal/app/plugapi"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/port/fake"
+	"github.com/sirin-interact/gopher/internal/app/session"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+// atlas keeps added worlds in memory.
+type atlas struct {
+	*fake.Levels
+	d      *disk
+	worlds map[key.Key]*port.StoredWorld
+	open   map[key.Key]bool
+	late   []string // what came for a world after it was dropped
+	fail   error
+}
+
+func (a *atlas) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
+	if a.fail != nil || a.open[w.Key] {
+		return nil, errors.Join(a.fail, errors.New("open already"))
+	}
+	s := a.worlds[w.Key]
+	if s == nil {
+		s = &port.StoredWorld{Seed: w.Seed, Generator: w.Generator, ID: [16]byte{byte(len(a.worlds) + 1)}, State: port.WorldState{Difficulty: w.Difficulty}}
+		a.worlds[w.Key] = s
+	}
+	made := *s
+	made.Dimension = a.d.dimension(w.Kind)
+	made.Dimension.Key = w.Key
+	a.open[w.Key] = true
+	return &made, nil
+}
+
+func (a *atlas) PutWorld(d *world.Dimension, s port.WorldState) error {
+	if !a.open[d.Key] {
+		a.late = append(a.late, string(d.Key))
+	}
+	a.worlds[d.Key].State = s
+	return nil
+}
+
+func (a *atlas) PutSaved(d *world.Dimension, name key.Key, c *nbt.Compound) error {
+	if a.worlds[d.Key] != nil && !a.open[d.Key] {
+		a.late = append(a.late, string(d.Key+" "+name))
+	}
+	return a.Levels.PutSaved(d, name, c)
+}
+
+func (a *atlas) DropWorld(d *world.Dimension) error {
+	a.open[d.Key] = false
+	return nil
+}
+
+func (a *atlas) WorldFolder(d *world.Dimension) string { return "worlds/" + string(d.Key) }
+
+func startWithAtlas(t *testing.T) (*rig, *atlas) {
+	d := newDisk(testData())
+	a := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}
+	return start(t, d, func(o *Options) { o.Levels = a }), a
+}
+
+func arena(gen string) plugapi.NewWorld {
+	return plugapi.NewWorld{Key: "minecraft:arena", Name: "Arena", Seed: 5, Gen: gen}
+}
+
+const stoneFloor = `flat;{"layers":[{"block":"stone","height":10}],"biome":"plains"}`
+
+func (r *rig) create(w plugapi.NewWorld) (l *tick.Level) {
+	r.Helper()
+	r.do(func() {
+		var err error
+		if l, err = (realm{r.Game}).Create(w); err != nil {
+			r.Error(err)
+		}
+	})
+	return l
+}
+
+func TestAWorldComesAndGoes(t *testing.T) {
+	r, a := startWithAtlas(t)
+	c := r.join("Steve")
+	l := r.create(arena(stoneFloor))
+	r.do(func() {
+		about := realm{r.Game}.About(l)
+		if about.Name != "Arena" || about.Type != "flat" || about.Seed != 5 || about.ID == [16]byte{} || about.Folder != "worlds/minecraft:arena" || about.Spawn != (geom.BlockPos{Y: 10}) {
+			t.Errorf("the world is %+v", about)
+		}
+		if d := (rules{r.Game}); d.Difficulty(l) != easy || d.Difficulty(r.main().level) == easy {
+			t.Error("the difficulty belongs to all worlds")
+		}
+		if !slices.Contains(r.openLevels(), l) || len(r.levels.info.Dimensions) != 3 {
+			t.Error("the world is not listed")
+		}
+		if id := r.data.ID(ruleRegistry, "minecraft:respawn_radius"); true {
+			rules{r.Game}.SetRule(l, "minecraft:respawn_radius", 3)
+			if r.main().rules[id] == 3 {
+				t.Error("a rule belongs to all worlds")
+			}
+		}
+		spawns{r.Game}.SetWorldSpawn(l, geom.BlockPos{X: 3, Y: 11, Z: 4}, geom.Rot{Yaw: 90})
+		r.sessions.ByName("Steve").Teleport(session.Place{Level: l, Pos: geom.Vec3{X: 3, Y: 10, Z: 4}}, "PLUGIN")
+	})
+	c.settle()
+	if m := last[*out.SpawnPoint](c); m.World != "minecraft:arena" || m.Pos.X != 3 || m.Rot.Yaw != 90 {
+		t.Errorf("the client knows the spawn %+v", m)
+	}
+	r.do(func() {
+		old := r.levels.take()
+		r.sessions.ByName("Steve").Teleport(session.Place{Level: r.main().level, Pos: geom.Vec3{X: 8, Y: 4, Z: 8}}, "PLUGIN")
+		if err := (realm{r.Game}).Unload(l, true); err != nil {
+			t.Fatal(err)
+		}
+		if slices.Contains(r.openLevels(), l) || len(r.levels.info.Dimensions) != 2 || len(r.levels.info.WorldIDs) != 0 {
+			t.Error("the world is still listed")
+		}
+		if err := (realm{r.Game}).Unload(l, true); err == nil {
+			t.Error("unloaded twice")
+		}
+		r.levels.written = 0
+		if err := r.levels.write(old); err != nil {
+			t.Error(err)
+		}
+	})
+	r.until("the end of the world", func() (gone bool) {
+		r.do(func() { gone = r.lands[l.Index] == nil })
+		return gone
+	})
+	c.walk(0, 0, 0.2)
+	if len(a.late) > 0 {
+		t.Errorf("written after the end: %q", a.late)
+	}
+	state := a.worlds["minecraft:arena"].State
+	if !state.Begun || state.Spawn != (geom.BlockPos{X: 3, Y: 11, Z: 4}) || state.Difficulty != easy {
+		t.Errorf("the state is %+v", state)
+	}
+	if saved, _ := a.Saved(l.Dim, rulesData); saved == nil {
+		t.Error("the rules are lost")
+	} else if v, _ := saved.Int32("minecraft:respawn_radius"); v != 3 {
+		t.Errorf("the radius is %d", v)
+	}
+	again := r.create(plugapi.NewWorld{Key: "minecraft:arena", Name: "Arena", Seed: 9, Gen: "normal"})
+	r.do(func() {
+		if about := (realm{r.Game}).About(again); about.Seed != 5 || about.Spawn.X != 3 || again.Index == l.Index {
+			t.Errorf("the world came back as %+v", about)
+		}
+		if _, err := r.chunks.Load(context.Background(), again, geom.ChunkPos{X: 5}, true); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+func TestWorldsThatCannotBeMade(t *testing.T) {
+	r, a := startWithAtlas(t)
+	r.do(func() {
+		for _, w := range []plugapi.NewWorld{{Key: "minecraft:a", Env: 3}, arena("round"), arena("flat;{"), arena("plugin;round")} {
+			if _, err := (realm{r.Game}).Create(w); err == nil {
+				t.Errorf("made %+v", w)
+			}
+		}
+		if a.fail = errors.New("disk is full"); true {
+			if _, err := (realm{r.Game}).Create(arena("void")); !errors.Is(err, a.fail) {
+				t.Errorf("got %v", err)
+			}
+			a.fail = nil
+		}
+		if err := (realm{r.Game}).Unload(r.main().level, true); err == nil {
+			t.Error("the overworld is gone")
+		}
+		if len(r.lands) != 2 || len(r.levels.info.Dimensions) != 2 {
+			t.Error("a world was left behind")
+		}
+		// the nether has no spawn here, but it can go like any other world
+		if err := (realm{r.Game}).Unload(r.lands[1].level, false); err != nil {
+			t.Error(err)
+		}
+	})
+	if n := r.log.count("may not be saved"); n > 0 {
+		t.Errorf("log %q", r.log.lines)
+	}
+}
+
+func TestPortalsOfAddedWorlds(t *testing.T) {
+	r, _ := startWithAtlas(t)
+	l := r.create(plugapi.NewWorld{Key: "minecraft:embers", Name: "embers", Env: 1, Gen: "normal"})
+	r.do(func() {
+		if to := r.otherSide(l, true); to != r.main() {
+			t.Errorf("a portal in a world like the nether leads to %+v", to)
+		}
+		if to := r.otherSide(r.main().level, true); to == nil || to.dim.Key != theNether {
+			t.Errorf("a portal in the overworld leads to %+v", to)
+		}
+	})
+}
+
+func TestTypesOfWorlds(t *testing.T) {
+	for _, c := range []struct {
+		env        uint8
+		kind, want string
+	}{
+		{0, "", "minecraft:overworld"}, {0, "normal", "minecraft:overworld"}, {0, "amplified", "minecraft:amplified"}, {0, "large_biomes", "minecraft:large_biomes"},
+		{1, "flat", "minecraft:nether"}, {2, "amplified", "minecraft:end"},
+	} {
+		if g, err := terrain(c.env, c.kind, ""); err != nil {
+			t.Error(err)
+		} else if _, settings := generatorOf(g); settings != c.want {
+			t.Errorf("%d %s: got %s", c.env, c.kind, nbt.Format(g))
+		} else if kind := typeOf(g); c.env == 0 && kind != cmp.Or(c.kind, "normal") {
+			t.Errorf("%s has become %s", c.kind, kind)
+		}
+	}
+	for dim, want := range map[key.Key]string{overworld: "lobby", theNether: "lobby_nether", theEnd: "lobby_the_end", "mod:deep/caves": "lobby_mod_deep_caves"} {
+		if got := nameOf("lobby", dim); got != want {
+			t.Errorf("%s is called %s", dim, got)
+		}
+	}
+}
+
+func TestGeneratorsThatTheSettingsName(t *testing.T) {
+	d, under := newDisk(testData()), ""
+	stone := stateOf(d.data, "minecraft:stone")
+	h := &host{under: &under}
+	h.On(event.KindChunkGenerate, func(e event.Event) {
+		e.(*event.ChunkGenerate).Sections = [][]byte{{byte(stone), byte(stone >> 8)}}
+	})
+	saved := hear[event.WorldSave](h, nil)
+	r := startWithHost(t, d, h, func(o *Options) {
+		world := o.World
+		o.World = func(k key.Key, name string) World {
+			w := world(k, name)
+			if k == overworld {
+				w.Generator = "Plots:big"
+			}
+			return w
+		}
+	})
+	r.join("Alice")
+	r.do(func() {
+		if want := []string{"Plots:big for " + r.main().name}; !slices.Equal(h.lines, want) {
+			t.Errorf("the plugins were asked for %q", h.lines)
+		}
+		if y := r.levels.info.Spawn.Y; y != 16 {
+			t.Errorf("the spawn is at height %d", y)
+		}
+		if _, err := h.core.WorldCreate(plugapi.NewWorld{Key: "minecraft:a", Name: "a", Gen: "plugin"}); !errors.Is(err, errNoStore) {
+			t.Errorf("a world without a place for it: %v", err)
+		}
+		for _, flush := range []bool{false, true} {
+			if err := h.core.WorldSave(0, flush); err != nil {
+				t.Error(err)
+			}
+		}
+		if len(*saved) != 2 || d.saved(rulesData) == nil || d.chunks.Saves.Load() == 0 {
+			t.Errorf("%d events, %d chunks saved", len(*saved), d.chunks.Saves.Load())
+		}
+		h.lines, h.under = nil, nil
+		_, open, _ := r.Parts()
+		if open.Announce(); len(h.lines) != 1 || r.log.count("no plugin has the generator Plots:big") != 1 {
+			t.Errorf("new plugins were asked for %q", h.lines)
+		}
+	})
+}
+
+// TestWorldsLeaveNothingBehind makes and unloads the same worlds again and again, with chunks, bodies and tickets in them.
+func TestWorldsLeaveNothingBehind(t *testing.T) {
+	r, _ := startWithAtlas(t)
+	round := func() {
+		t.Helper()
+		l := r.create(arena(stoneFloor))
+		r.do(func() {
+			if _, err := r.chunks.Load(context.Background(), l, geom.ChunkPos{}, true); err != nil {
+				t.Fatal(err)
+			}
+			r.chunks.Ticket(l, geom.ChunkPos{X: 2}, 2, 1)
+			r.portals.known = map[int16][]geom.BlockPos{l.Index: {{}}}
+			if err := (realm{r.Game}).Unload(l, true); err != nil {
+				t.Fatal(err)
+			}
+		})
+		r.until("the end of the world", func() (gone bool) {
+			r.do(func() { gone = r.lands[l.Index] == nil })
+			return gone
+		})
+	}
+	heap := func() int64 {
+		var from uint64
+		r.do(func() { from = r.now })
+		r.until("chunks would have been unloaded", func() (late bool) {
+			r.do(func() { late = r.now > from+300 })
+			return late
+		})
+		r.do(func() {
+			if err := r.levels.write(r.levels.take()); err != nil {
+				t.Error(err)
+			}
+		})
+		var m runtime.MemStats
+		runtime.GC()
+		runtime.GC()
+		runtime.ReadMemStats(&m)
+		return int64(m.HeapAlloc)
+	}
+	for range 30 {
+		round()
+	}
+	const rounds = 100
+	before := heap()
+	for range rounds {
+		round()
+	}
+	if grown := (heap() - before) / rounds; grown > 1000 {
+		t.Errorf("every world leaves %d bytes behind", grown)
+	}
+	r.do(func() {
+		if len(r.levels.dropped)+len(r.levels.states)+len(r.portals.known) > 0 {
+			t.Errorf("%d dropped, %d states and %d portals are remembered", len(r.levels.dropped), len(r.levels.states), len(r.portals.known))
+		}
+	})
+}
+
+// TestBlocksOfAWorldThatIsGone asks for a world that somebody still remembers, as open windows do.
+func TestBlocksOfAWorldThatIsGone(t *testing.T) {
+	r, _ := startWithAtlas(t)
+	l := r.create(arena(stoneFloor))
+	r.do(func() {
+		if err := (realm{r.Game}).Unload(l, true); err != nil {
+			t.Fatal(err)
+		}
+	})
+	r.until("the end of the world", func() (gone bool) {
+		r.do(func() { gone = r.lands[l.Index] == nil })
+		return gone
+	})
+	r.do(func() {
+		at := geom.BlockPos{Y: 5}
+		if n := r.blocks.EnchantingPower(l, at); n != 0 {
+			t.Errorf("%d shelves", n)
+		}
+		r.blocks.AnvilUsed(l, at)
+		r.blocks.Closed(l, at)
+		r.blocks.Occupy(blocks.Place{Level: l, Pos: at}, false)
+		if r.blocks.Set(l, at, 1, true) || r.blocks.EntityData(l, at) != nil || len(r.blocks.Inventories(l, at, true)) > 0 {
+			t.Error("there are still blocks")
+		}
+	})
+}
+
+// TestAWorldWithinAWorld has a plugin that answers a new world with another one.
+func TestAWorldWithinAWorld(t *testing.T) {
+	d := newDisk(testData())
+	a := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{"minecraft:the_nether": true}}
+	h := &host{}
+	r := startWithHost(t, d, h, func(o *Options) {
+		o.Levels, o.Closed = a, map[key.Key]bool{"minecraft:the_nether": true}
+	})
+	if a.open["minecraft:the_nether"] {
+		t.Error("a dimension that is switched off is still open")
+	}
+	h.added = func(name string) {
+		if name == "Arena" {
+			if _, err := h.core.WorldCreate(plugapi.NewWorld{Key: "minecraft:the_nether", Name: "world_nether", Env: 1, Gen: "normal"}); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	r.do(func() {
+		made, err := h.core.WorldCreate(plugapi.NewWorld{Key: "minecraft:arena", Name: "Arena", Gen: stoneFloor})
+		if err != nil || made.Name != "Arena" || made.W != 1 {
+			t.Fatalf("got %+v, %v", made, err)
+		}
+		if list, _ := h.core.ServerWorlds(); len(list) != 3 || list[2].Name != "world_nether" || list[2].Env != 1 {
+			t.Errorf("worlds are %+v", list)
+		}
+	})
+}

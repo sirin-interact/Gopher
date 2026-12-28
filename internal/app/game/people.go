@@ -33,16 +33,19 @@ const (
 
 // person is a player with everything that belongs to it. It is what windows know of the player.
 type person struct {
-	game    *Game
-	body    *entities.Player
-	session *session.Player // nil until the player is in the world
-	screen  *container.Screen
-	hand    blocks.Player
-	click   click
-	curtain curtain
-	tally   *tally
-	bed     *berth // nil while it is up
-	busy    uint64 // tick in which the player last did something to a block or with an item
+	game     *Game
+	body     *entities.Player
+	session  *session.Player // nil until the player is in the world
+	screen   *container.Screen
+	hand     blocks.Player
+	click    click
+	curtain  curtain
+	tally    *tally
+	gauges   gauges // as boards show them
+	measured bool   // gauges have been read
+	bed      *berth // nil while it is up
+	busy     uint64 // tick in which the player last did something to a block or with an item
+	counted  uint64 // tick in which its client last got the statistics
 }
 
 func (p *person) Send(m out.Message) {
@@ -85,7 +88,7 @@ func (g bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, e
 	if saved != nil {
 		at = g.entities.LoadPlayer(body, saved)
 	}
-	if at.Level == nil {
+	if at.Level == nil || g.land(at.Level).closed {
 		if g.main().level == nil {
 			return session.Avatar{}, errors.New("no world is open")
 		}
@@ -110,7 +113,7 @@ func (g bodies) Save(e *entity.Entity) *nbt.Compound {
 	p := g.personOf(e)
 	if p.session != nil && p.session.Gone() {
 		p.screen.Close(container.Disconnected)
-		p.tally.add(custom, leaves, 1)
+		p.count(custom, leaves, 1)
 	}
 	c := g.entities.SavePlayer(p.body)
 	if g.opt.Statistics {
@@ -126,6 +129,7 @@ func (g bodies) Join(e *entity.Entity, at session.Place) {
 	g.entities.Refresh(p.body)
 	g.people = append(g.people, p)
 	g.listOnline()
+	g.boards.Show(p, g.boards.Main())
 	if tell := g.opt.Joined; tell != nil {
 		tell(p.session.Profile())
 	}
@@ -142,6 +146,7 @@ func (g bodies) Leave(e *entity.Entity) {
 	delete(g.byBody, e.ID)
 	g.people = slices.DeleteFunc(g.people, func(o *person) bool { return o == p })
 	g.leaveBed(p)
+	g.boards.Leave(p)
 	g.listOnline()
 }
 
@@ -149,10 +154,11 @@ func (g bodies) Look(e *entity.Entity, r geom.Rot) { g.entities.Look(e, r) }
 
 func (g bodies) Walk(e *entity.Entity, to geom.Vec3, ground bool) bool {
 	p, l := g.personOf(e), g.entities.Level(e)
-	fallen := p.body.Fallen + max(e.Body.Pos.Y-to.Y, 0)
+	fallen, before := p.body.Fallen+max(e.Body.Pos.Y-to.Y, 0), e.Body
 	if !g.entities.Walk(p.body, to, ground) {
 		return false
 	}
+	p.travelled(&before)
 	if !p.Spectator() {
 		at := e.Body.Pos
 		if g.touch(p, fallen); !p.alive() || g.entities.Level(e) != l || e.Body.Pos != at {
@@ -262,8 +268,10 @@ func (g *Game) handle() {
 	on(g, g.use)
 	on(g, func(p *person, m in.SignText) { g.blocks.Write(p.hand, &m) })
 	if g.api != nil {
+		session.Handle(g.sessions, func(s *session.Player, m in.ClickAction) { g.api.Clicked(g.personOf(s.Body()).body, m) })
 		session.Handle(g.sessions, func(s *session.Player, m in.Payload) { g.api.Received(g.personOf(s.Body()).body, m) })
 	}
+	session.Handle(g.sessions, func(s *session.Player, _ in.WantStats) { g.showStatistics(g.personOf(s.Body())) })
 	session.Handle(g.sessions, func(s *session.Player, _ in.Respawn) { g.respawn(g.personOf(s.Body())) })
 }
 
@@ -301,11 +309,27 @@ func (g *Game) selectSlot(p *person, m in.HeldSlot) {
 }
 
 func (g *Game) respawn(p *person) {
-	if !p.body.Dead() {
+	id := p.body.ID
+	if _, waits := g.returning[id]; waits || !p.body.Dead() {
 		return
 	}
-	p.screen.Close(container.Died)
+	g.returning[id] = g.thisTick()
 	had := p.body.Home != nil
+	g.reachHome(p.body, func(err error) {
+		if delete(g.returning, id); p.session.Gone() || !p.body.Dead() {
+			return
+		}
+		if err != nil && p.body.Home != nil {
+			g.log.Warnf("%s cannot come back at its bed: %v", p.body.Name, err)
+			p.body.Tell(translated("block.minecraft.spawn.not_valid"), false)
+		}
+		g.revive(p, had)
+	})
+}
+
+// revive brings somebody back at its bed or anchor, or at the spawn when it has none any more.
+func (g *Game) revive(p *person, had bool) {
+	p.screen.Close(container.Died)
 	to, ok := g.home(p.body)
 	if ok {
 		if _, anchored := g.blocks.AnchorAt(to.Level, p.body.Home.Pos); anchored {

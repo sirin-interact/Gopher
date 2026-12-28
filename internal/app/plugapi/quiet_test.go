@@ -116,6 +116,8 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"strike":     func() { r.api.Striking(p, geom.BlockPos{}, geom.Up) },
 			"meeting":    func() { r.api.Meeting(p, it, in.Interact{}) },
 			"payload":    func() { r.api.Received(p, payload) },
+			"button":     func() { r.api.Clicked(p, in.ClickAction{}) },
+			"save":       func() { lands.WorldSaving(r.levels[0]) },
 		} {
 			bus.asked.Store(0)
 			report()

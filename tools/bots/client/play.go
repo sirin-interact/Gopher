@@ -59,6 +59,8 @@ type playState struct {
 	bossBars      map[[16]byte]bool
 	teams         map[string]map[string]bool
 	objectives    map[string]bool
+	scores        map[score]int32
+	sidebar       string              // the objective there
 	messages      []Message           // the latest ones
 	messageCount  int                 // of all messages so far
 	nextMessage   int                 // that Hear looks at
@@ -83,6 +85,8 @@ type playState struct {
 	aborted       int   // actions without a sequence that the server may acknowledge with 0
 	acknowledged  int32
 }
+
+type score struct{ objective, owner string }
 
 type ping struct {
 	sent, took time.Duration
@@ -127,7 +131,7 @@ type handler func(*Bot, *layout.Reader) error
 func (b *Bot) resetPlay() {
 	b.playState = playState{
 		bundle: -1, batch: -1, players: map[[16]byte]string{}, bossBars: map[[16]byte]bool{}, teams: map[string]map[string]bool{},
-		objectives: map[string]bool{}, questions: map[int32]*question{}, pings: map[int64]*ping{},
+		objectives: map[string]bool{}, scores: map[score]int32{}, questions: map[int32]*question{}, pings: map[int64]*ping{},
 	}
 }
 
@@ -225,6 +229,7 @@ var handlers = map[string]handler{
 	"set_objective":             (*Bot).onObjective,
 	"set_display_objective":     (*Bot).onShownObjective,
 	"set_score":                 (*Bot).onScore,
+	"reset_score":               (*Bot).onResetScore,
 	"award_stats":               (*Bot).onUnasked,
 	"game_rule_values":          (*Bot).onUnasked,
 	"open_screen":               (*Bot).onOpenWindow,

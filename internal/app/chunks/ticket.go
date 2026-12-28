@@ -103,7 +103,9 @@ func (t *Ticket) Release() { t.set(area{t.at, -1, -1}) }
 
 func (t *Ticket) set(now area) {
 	was, s, lv := t.area, t.s, t.level
-	t.area = now
+	if t.area = now; lv.closed.Load() {
+		return
+	}
 	around(now.at, now.radius, func(p geom.ChunkPos, rank int) {
 		if !within(p, was.at, was.radius) {
 			s.hold(lv, lv.get(p), true, rank, t)

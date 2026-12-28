@@ -1,13 +1,15 @@
 package pluginhost
 
 import (
+	"net"
+
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost/ring"
 )
 
 // Packets owns the connections whose packets plugins may look at. The methods and their order are those of the ring package.
 type Packets interface {
-	// Attach comes as soon as plugins ask for packets. send never blocks and does nothing once the host is gone.
-	Attach(send func(method uint16, connection uint32, body []byte))
+	// Attach comes as soon as plugins ask for packets. send never blocks and returns false once the host is gone.
+	Attach(send func(method uint16, connection uint32, body []byte) bool)
 	// Receive gets everything the host sends. An error ends the host.
 	Receive(method uint16, connection uint32, body []byte) error
 	// Detach may run at the same time as the last Receive.
@@ -25,17 +27,21 @@ func (s *session) welcome(packets Packets) {
 				g.conn.Close()
 				continue
 			}
-			c := &channel{}
-			c.open(s, ring.PacketChannel, g.conn)
-			s.packets.Store(c)
-			s.tasks.Go(func() { s.pass(c, packets) })
+			s.openPackets(g.conn, packets)
 		}
 	}
 }
 
+func (s *session) openPackets(door net.Conn, packets Packets) {
+	c := &channel{}
+	c.open(s, ring.PacketChannel, door)
+	s.packets.Store(c)
+	s.tasks.Go(func() { s.pass(c, packets) })
+}
+
 func (s *session) pass(c *channel, packets Packets) {
-	packets.Attach(func(method uint16, connection uint32, body []byte) {
-		c.send(ring.Header{Kind: ring.Oneway, Method: method, ID: connection}, body)
+	packets.Attach(func(method uint16, connection uint32, body []byte) bool {
+		return c.send(ring.Header{Kind: ring.Oneway, Method: method, ID: connection}, body)
 	})
 	s.tasks.Go(func() {
 		<-s.ended

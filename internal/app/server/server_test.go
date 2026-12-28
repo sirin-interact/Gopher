@@ -614,6 +614,32 @@ func TestWatchdogEndsAHangingHandler(t *testing.T) {
 	r.wantCode(ExitOK)
 }
 
+// TestWatchdogEndsAHostThatTakesNoPackets: its server thread is fine, but no player hears anything.
+func TestWatchdogEndsAHostThatTakesNoPackets(t *testing.T) {
+	r := newRig(t, fastWatchdog)
+	r.runUntilDone()
+	since, dead, over := time.Now(), r.host.gone(), make(chan struct{})
+	go func() {
+		defer close(over)
+		defer r.host.health.Store(nil)
+		for {
+			select {
+			case <-dead: // the next host may be there already
+				return
+			case <-time.After(time.Millisecond):
+				r.host.health.Store(&port.HostHealth{Running: true, Stalled: time.Since(since)})
+			}
+		}
+	}()
+	r.until("the restart", func() bool { return r.count("accept logins") == 1 })
+	<-over
+	if log := r.log.String(); strings.Count(log, "A plugin that looks at packets has not returned") < 3 || r.count("host dump") < 2 {
+		t.Errorf("journal: %q\nlog: %s", r.list(), log)
+	}
+	r.Stop(Command)
+	r.wantCode(ExitOK)
+}
+
 func TestWatchdogWithOnlyATimeoutIsNotNoisy(t *testing.T) {
 	r := newRig(t, func(o *Options) { o.Watchdog.Timeout = time.Minute })
 	r.runUntilDone()

@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks/bind"
+	"github.com/sirin-interact/gopher/internal/app/play/boards"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
@@ -63,12 +64,31 @@ func (g *Game) attachPlugins() {
 		Screen:  func(p *entities.Player) *container.Screen { return g.byBody[p.ID].screen },
 		Entered: g.blocks.Track,
 		Level:   func() *port.LevelInfo { return g.levels.info },
+		Worlds:  realm{g},
 		Sea:     func(l *tick.Level) int32 { return g.seaLevel(g.land(l)) },
-		Players: o.Players, Access: o.Lists, OpLevel: o.OpLevel, Known: o.Known, Properties: func() plugapi.Properties { return o.Plugins.Properties },
+		Players: o.Players, Access: o.Lists, OpLevel: o.OpLevel, Known: o.Known, Properties: g.properties,
+		Enforce: func(on bool) { o.Enforced = on }, WelcomeAs: func(m entities.Mode) { o.Mode = uint8(m) },
 		Chunks: plugapi.ChunksOf(g.chunks), Blocks: yard{g}, Effects: ailments{g}, Commands: g.commands, Crowd: crowd{g}, Rules: rules{g}, Difficulty: rules{g},
 		Clocks: timepiece{g}, Sky: skies{g}, Private: curtains{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g}, Stop: o.Stop,
-		Statistic: g.statistic,
+		Statistic: g.statistic, SetStatistic: g.setStatistic,
+		Boards: g.boards, Seat: func(p *entities.Player) boards.Seat { return g.byBody[p.ID] },
 	})
+}
+
+func (g *Game) properties() plugapi.Properties {
+	p := g.opt.Plugins.Properties
+	p.EnforceWhitelist, p.Mode = g.opt.Enforced, g.opt.Mode
+	return p
+}
+
+// announceSave tells the plugins about every world that is saved now.
+func (g *Game) announceSave() {
+	if g.api == nil {
+		return
+	}
+	for _, l := range g.openLevels() {
+		g.api.Lands().WorldSaving(l)
+	}
 }
 
 func (g *Game) windowsOf(p *entities.Player) container.Listener {

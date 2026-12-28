@@ -58,11 +58,37 @@ func (a *Attributes) Modifiers(id registry.ID) []out.Modifier {
 func (l *Living) Pause() int32         { return l.pause }
 func (l *Living) SetPause(ticks int32) { l.pause = max(ticks, 0) }
 
+// MostPause returns the ticks after a hit in which others count less.
+func (l *Living) MostPause() int32 {
+	if l.Shock == 0 {
+		return hurtPause
+	}
+	return max(l.Shock, 0)
+}
+
+// MostAir returns the air of a being that has not been under water for a while.
+func (l *Living) MostAir() int32 {
+	if l.Lungs > 0 {
+		return l.Lungs
+	}
+	return fullAir
+}
+
 func (l *Living) LastHurt() float32     { return l.lastHurt }
 func (l *Living) SetLastHurt(v float32) { l.lastHurt = v }
 
 // Attacker returns who hurt a being last, or 0.
 func (l *Living) Attacker() entity.ID { return l.attacker }
+
+// Blame makes by the one who gets the credit when e dies soon. Nil takes the credit away.
+func Blame(e, by *entity.Entity) {
+	l := LivingOf(e)
+	if l == nil {
+		return
+	}
+	l.attacker, l.byPlayer = 0, false
+	l.blame(e, by)
+}
 
 // Fluids returns what the being stood in at its last tick.
 func (l *Living) Fluids() entity.Immersion { return l.fluids }

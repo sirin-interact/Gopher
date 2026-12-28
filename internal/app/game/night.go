@@ -1,12 +1,9 @@
 package game
 
 import (
-	"context"
-	"errors"
 	"math"
 	"strconv"
 
-	"github.com/sirin-interact/gopher/internal/app/chunks"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
@@ -99,7 +96,7 @@ func (g *Game) turnNight(*tick.Tick) {
 		}
 		g.leaveBed(p)
 	}
-	for _, l := range g.lands {
+	for l := range g.all() {
 		if l.level != nil && l.sleepers > 0 && l.sky.open {
 			g.endNight(l)
 		}
@@ -189,22 +186,18 @@ func (g *Game) startDay(l *land) {
 	timepiece{g}.SetClock(l.clock, c)
 }
 
-// home returns where a player comes back after its death. ok is false without a bed or anchor. The player forgets them only
-// when they are gone.
+// home returns where a player comes back after its death, once reachHome is over. ok is false without a bed or anchor. The player
+// forgets them only when they are gone.
 func (g *Game) home(p *entities.Player) (to entities.Place, ok bool) {
 	home := p.Home
 	if home == nil {
 		return to, false
 	}
-	for _, l := range g.lands {
+	for l := range g.all() {
 		if l.dim.Key != home.Dim || l.level == nil {
 			continue
 		}
-		if _, err := g.chunks.Load(context.Background(), l.level, home.Pos.Chunk(), false); errors.Is(err, chunks.ErrAbsent) {
-			p.Home = nil
-			return to, false
-		} else if err != nil {
-			g.log.Warnf("%s cannot come back at its bed: %v", p.Name, err)
+		if l.level.Blocks.Column(home.Pos.Chunk()) == nil {
 			return to, false
 		}
 		if bed, found := g.blocks.BedAt(l.level, home.Pos); found {

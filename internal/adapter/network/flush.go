@@ -85,8 +85,33 @@ func (l *link) claim() *buf.Frame {
 		return nil
 	}
 	f := l.ready
-	l.ready, l.busy, l.unsent = nil, true, len(f.B)
+	l.ready = nil
+	if l.tunnel != nil {
+		l.hand(f)
+		return nil
+	}
+	l.busy, l.unsent = true, len(f.B)
 	return f
+}
+
+// hand gives a frame to the tunnel. That never waits, so the link stays locked and nobody can get in between.
+func (l *link) hand(f *buf.Frame) {
+	err := l.tunnel.Queue(f.B)
+	f.Release()
+	if err != nil {
+		l.drop(fmt.Errorf("network: %w", err))
+	} else if l.phase == closing {
+		l.finishWriting()
+	}
+}
+
+// finishWriting follows the last message.
+func (l *link) finishWriting() {
+	l.flushed = true
+	l.conn.CloseWrite()
+	if l.lingering {
+		l.conn.SetReadDeadline(time.Now().Add(l.lingerTime))
+	}
 }
 
 // settle ends a write and claims what became ready meanwhile.
@@ -98,11 +123,7 @@ func (l *link) settle() *buf.Frame {
 		return f
 	}
 	if l.phase == closing {
-		l.flushed = true
-		l.conn.CloseWrite()
-		if l.lingering {
-			l.conn.SetReadDeadline(time.Now().Add(l.lingerTime))
-		}
+		l.finishWriting()
 	}
 	return nil
 }
@@ -119,15 +140,6 @@ func (l *link) write(f *buf.Frame) {
 
 // send hands an encrypted frame to the system without waiting. What does not fit is left to a goroutine.
 func (l *link) send(f *buf.Frame) *buf.Frame {
-	if l.tunnel != nil {
-		err := l.tunnel.Queue(f.B)
-		f.Release()
-		if err != nil {
-			l.fail(fmt.Errorf("network: %w", err))
-			return nil
-		}
-		return l.settle()
-	}
 	l.output = f.B
 	err := l.raw.Write(l.attempt)
 	if err == nil {

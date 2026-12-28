@@ -8,6 +8,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/boards"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -40,6 +41,7 @@ type Env struct {
 	Difficulty  Difficulty
 	Spawns      Spawns
 	Borders     Borders
+	Scoreboard  *boards.Boards
 	Seed        func(*tick.Level) int64
 	Saver       Saver
 	Stop        func()
@@ -80,6 +82,8 @@ func New(env Env) *Commands {
 	c.addWorld()
 	c.addTime()
 	c.addBorder()
+	c.addScoreboard()
+	c.addTeams()
 	c.addServer()
 	return c
 }

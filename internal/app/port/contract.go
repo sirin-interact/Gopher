@@ -205,6 +205,7 @@ type HostHealth struct {
 	Baton    bool          // the JVM main thread is working for the tick goroutine
 	For      time.Duration // since when
 	Where    string        // plugin and event, from the superblock
+	Stalled  time.Duration // how long packets of players have been waiting for the JVM to take any of them
 	Restarts int
 }
 

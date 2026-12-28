@@ -68,6 +68,11 @@ func (s *Service) unload(at spot) {
 	if !discard && s.changed(lv, c) { // also by a handler
 		s.save(lv, c, s.flushes...)
 	}
+	s.evict(lv, c)
+}
+
+// evict takes a chunk out of the world. A newer image than the one on the disk keeps its place.
+func (s *Service) evict(lv *level, c *chunk) {
 	s.opt.Entities.Unload(lv.Level, c.pos)
 	lv.settle(c, false)
 	last := lv.loaded[len(lv.loaded)-1]

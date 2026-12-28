@@ -21,6 +21,7 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.SkullType;
 import org.bukkit.block.BlockFace;
+import org.bukkit.block.Sign;
 import org.bukkit.block.banner.Pattern;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.Directional;
@@ -137,6 +138,51 @@ public final class TileTraits {
         public static Player getAllowedEditor(HostBlockState self) {
             UUID editor = getAllowedEditorUniqueId(self);
             return editor == null ? null : Bukkit.getPlayer(editor);
+        }
+
+        public static boolean isEditable(HostBlockState self) {
+            return !((Sign) self).isWaxed();
+        }
+
+        public static void setEditable(HostBlockState self, boolean editable) {
+            ((Sign) self).setWaxed(!editable);
+        }
+
+        // Up to 26.2 the front has methods of its own.
+
+        public static List<Component> lines(HostBlockState self) {
+            return getSide(self, Side.FRONT).lines();
+        }
+
+        public static Component line(HostBlockState self, int index) {
+            return getSide(self, Side.FRONT).line(index);
+        }
+
+        public static void line(HostBlockState self, int index, Component line) {
+            getSide(self, Side.FRONT).line(index, line);
+        }
+
+        @SuppressWarnings("deprecation")
+        public static String[] getLines(HostBlockState self) {
+            return getSide(self, Side.FRONT).getLines();
+        }
+
+        @SuppressWarnings("deprecation")
+        public static String getLine(HostBlockState self, int index) {
+            return getSide(self, Side.FRONT).getLine(index);
+        }
+
+        @SuppressWarnings("deprecation")
+        public static void setLine(HostBlockState self, int index, String line) {
+            getSide(self, Side.FRONT).setLine(index, line);
+        }
+
+        public static boolean isGlowingText(HostBlockState self) {
+            return getSide(self, Side.FRONT).isGlowingText();
+        }
+
+        public static void setGlowingText(HostBlockState self, boolean glowing) {
+            getSide(self, Side.FRONT).setGlowingText(glowing);
         }
 
         @SuppressWarnings("deprecation")

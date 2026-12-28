@@ -1,0 +1,129 @@
+package stage;
+
+import java.util.List;
+import java.util.Random;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.WorldCreator;
+import org.bukkit.block.Biome;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
+import org.bukkit.generator.BiomeProvider;
+import org.bukkit.generator.BlockPopulator;
+import org.bukkit.generator.ChunkGenerator;
+import org.bukkit.generator.LimitedRegion;
+import org.bukkit.generator.WorldInfo;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scoreboard.Criteria;
+import org.bukkit.scoreboard.DisplaySlot;
+import org.bukkit.scoreboard.Objective;
+import org.bukkit.scoreboard.Scoreboard;
+import org.bukkit.scoreboard.Team;
+
+/** Has a stage of quartz with a chest every other chunk, on which players get a board of their own. */
+public final class StagePlugin extends JavaPlugin {
+    private static final int FLOOR = 20;
+    /** Chunks from here on are never finished. */
+    private static final int SWAMP = 1000;
+
+    @Override
+    public ChunkGenerator getDefaultWorldGenerator(String world, String id) {
+        return new Stage();
+    }
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] arguments) {
+        switch (arguments[0]) {
+            case "open" -> {
+                World world = new WorldCreator(arguments[1]).seed(7).generator(new Stage()).createWorld();
+                sender.sendMessage("opened " + world.getName() + " with seed " + world.getSeed());
+                if (sender instanceof Player player) {
+                    player.teleport(world.getSpawnLocation().add(0.5, 0, 0.5));
+                }
+            }
+            case "close" -> {
+                World world = Bukkit.getWorld(arguments[1]);
+                Location home = Bukkit.getWorlds().getFirst().getSpawnLocation();
+                world.getPlayers().forEach(player -> player.teleport(home));
+                sender.sendMessage("closed " + Bukkit.unloadWorld(world, true) + ' ' + (Bukkit.getWorld(arguments[1]) == null));
+            }
+            case "swamp" -> ((Player) sender).getWorld().getChunkAtAsync(SWAMP, 0)
+                    .whenComplete((chunk, failure) -> getLogger().info("out of the swamp"));
+            case "board" -> board((Player) sender);
+            case "count" -> {
+                Objective objective = ((Player) sender).getScoreboard().getObjective(DisplaySlot.SIDEBAR);
+                objective.getScore("Songs").setScore(objective.getScore("Songs").getScore() + 1);
+                ((Player) sender).getScoreboard().resetScores("Guests");
+            }
+            default -> throw new IllegalArgumentException(arguments[0]);
+        }
+        return true;
+    }
+
+    private static void board(Player player) {
+        Scoreboard board = Bukkit.getScoreboardManager().getNewScoreboard();
+        Objective objective = board.registerNewObjective("stage", Criteria.DUMMY, Component.text("On stage"));
+        objective.setDisplaySlot(DisplaySlot.SIDEBAR);
+        objective.getScore("Songs").setScore(3);
+        objective.getScore("Guests").setScore(Bukkit.getOnlinePlayers().size());
+        Team band = board.registerNewTeam("band");
+        band.prefix(Component.text("* ", NamedTextColor.GOLD));
+        band.addEntry(player.getName());
+        player.setScoreboard(board);
+    }
+
+    private static final class Stage extends ChunkGenerator {
+        @Override
+        public void generateNoise(WorldInfo world, Random random, int x, int z, ChunkData chunk) {
+            if (x >= SWAMP) {
+                sleepForever();
+            }
+            chunk.setRegion(0, FLOOR, 0, 16, FLOOR + 1, 16, Material.QUARTZ_BLOCK);
+        }
+
+        private static void sleepForever() {
+            while (true) {
+                try {
+                    Thread.sleep(Long.MAX_VALUE);
+                } catch (InterruptedException ignored) {
+                    continue;
+                }
+            }
+        }
+
+        @Override
+        public BiomeProvider getDefaultBiomeProvider(WorldInfo world) {
+            return new BiomeProvider() {
+                @Override
+                public Biome getBiome(WorldInfo info, int x, int y, int z) {
+                    return Biome.CHERRY_GROVE;
+                }
+
+                @Override
+                public List<Biome> getBiomes(WorldInfo info) {
+                    return List.of(Biome.CHERRY_GROVE);
+                }
+            };
+        }
+
+        @Override
+        public List<BlockPopulator> getDefaultPopulators(World world) {
+            return List.of(new BlockPopulator() {
+                @Override
+                public void populate(WorldInfo info, Random random, int x, int z, LimitedRegion region) {
+                    region.setType(x * 16 - 1, FLOOR + 1, z * 16 + 8, Material.CHEST);
+                }
+            });
+        }
+
+        @Override
+        public Location getFixedSpawnLocation(World world, Random random) {
+            return new Location(world, 8, FLOOR + 1, 8);
+        }
+    }
+}

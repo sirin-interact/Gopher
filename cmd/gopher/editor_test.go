@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/tools/bots/client"
+	"github.com/sirin-interact/gopher/tools/bots/layout"
 )
 
 // editorFolder is a server with a world editor and maybe more of GOPHER_PLUGINS, where nobody counts how plugins are used.
@@ -146,7 +148,7 @@ func testEditor(t *testing.T, version string) {
 	place(at(6, 1, 2), "wall_torch[facing=north]")
 	e.alice.seesBlock(at(6, 1, 2), "minecraft:wall_torch")
 	e.alice.seesText(at(4, 0, 3), "Hello")
-	e.command(fmt.Sprintf("minecraft:summon armor_stand %d.5 %d %d.5", at(5, 0, 5).X, home.Y, at(5, 0, 5).Z))
+	e.command(fmt.Sprintf("minecraft:summon armor_stand %d %d %d", at(5, 0, 5).X, home.Y, at(5, 0, 5).Z))
 	e.alice.sees("minecraft:armor_stand")
 	corner := e.alice.feet()
 	e.alice.selects(at(3, 0, 2), at(6, 2, 6))
@@ -190,6 +192,25 @@ func testEditor(t *testing.T, version string) {
 	e.alice.must("look down", e.alice.Aim(geom.Vec3{X: float64(at(3, 0, 3).X) + 0.5, Y: float64(home.Y) + 0.9, Z: float64(at(3, 0, 3).Z) + 0.5}, 0))
 	e.alice.must("use the brush", e.alice.Use())
 	e.alice.seesBlock(at(3, 1, 3), "minecraft:gold_block")
+
+	// What builders do by hand.
+	edit("/wand", "Left click: select pos #1")
+	wand := slices.IndexFunc(e.alice.Slots()[firstHotbar:firstHotbar+9], func(s layout.Stack) bool {
+		return s.Count > 0 && k.data.Reg["minecraft:item"].Keys[s.Item] == "minecraft:wooden_axe"
+	})
+	e.alice.must("hold the wand", e.alice.Hold(wand))
+	_ = e.alice.Dig(soon(t), at(2, -1, 0), geom.Up)
+	e.alice.hears("First position set")
+	e.alice.seesBlock(at(2, -1, 0), "minecraft:grass_block")
+	e.alice.selects(at(3, -4, 8), at(11, 9, 16))
+	edit("/replace #solid stone", "blocks")
+	edit("/naturalize", "look more natural")
+	e.alice.seesBlock(at(3, -1, 8), "minecraft:grass_block")
+	edit("/smooth", "Terrain's height map smoothed")
+	edit("/stack 1 up", "blocks changed")
+	edit("/undo 4", "Undid 4")
+	edit("up 3", "Woosh!")
+	e.alice.until("the air", func() bool { return e.alice.feet().Y == home.Y+3 })
 
 	// Physics of what is not whole any more: a torch falls when its wall goes.
 	place(at(-5, 0, 0), "stone")
@@ -271,14 +292,14 @@ func testGuard(t *testing.T, version string) {
 		e.alice.hears(answer)
 	}
 	teleport := func(name string, p geom.BlockPos) {
-		e.command(fmt.Sprintf("minecraft:tp %s %d.5 %d %d.5", name, p.X, p.Y, p.Z))
+		e.command(fmt.Sprintf("minecraft:tp %s %.1f %d %.1f", name, float64(p.X)+0.5, p.Y, float64(p.Z)+0.5))
 	}
 	arrives := func(b bot, p geom.BlockPos) {
 		b.arrives(geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5})
 	}
 
 	e.alice.selects(at(10, -5, -5), at(20, 20, 5))
-	order("region define home", "A new region has been made named 'home'")
+	order("region define home Alice", "A new region has been made named 'home'")
 	teleport("Bob", at(12, 0, 0))
 	arrives(e.bob, at(12, 0, 0))
 

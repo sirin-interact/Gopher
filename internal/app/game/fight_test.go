@@ -161,8 +161,8 @@ func eachRealVersion(t *testing.T, test func(t *testing.T, r *rig, h *host)) {
 				o.Component, o.Difficulty = c.Component, 2
 				o.Plugins = &Plugins{Bus: h, Host: func() plugapi.Host { return h }, Touch: h.Touch}
 				world := o.World
-				o.World = func(name key.Key) World {
-					w := world(name)
+				o.World = func(dim key.Key, name string) World {
+					w := world(dim, name)
 					w.PortalSearch = 128
 					return w
 				}
@@ -656,7 +656,7 @@ func TestSlowLandBehindPortals(t *testing.T) {
 		open := sync.OnceFunc(func() { close(gate) })
 		t.Cleanup(open)
 		r.disk.chunks.mu.Lock()
-		r.disk.chunks.delay = func(name key.Key) {
+		r.disk.chunks.delay = func(name key.Key, _ geom.ChunkPos) {
 			if name != overworld {
 				<-gate
 			}

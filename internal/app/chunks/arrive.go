@@ -114,6 +114,13 @@ func (s *Service) arrive(r *request) {
 	c.request = nil
 	s.loading--
 	err := r.err
+	if lv.closed.Load() {
+		if err == nil {
+			r.column.Release()
+		}
+		delete(lv.chunks, c.pos)
+		return
+	}
 	if err == nil && c.loads == 0 && !r.column.Dirty { // its place in the light phase is worth more to others
 		r.column.Release()
 		delete(lv.chunks, c.pos)
@@ -159,6 +166,7 @@ func (s *Service) join(lv *level, c *chunk, r *request) error {
 	if s.arrival != nil {
 		s.progress()
 	}
+	*s.late(r) = false
 	if s.worked = max(s.worked, r.answered); s.stalled && r.answered > s.refused {
 		s.stalled = false
 		s.log.Infof("Land can be made again")
@@ -226,14 +234,54 @@ func (s *Service) retryFailed() {
 	}
 }
 
+// late says whether chunks that come from the same place as this one have been too late.
+func (s *Service) late(r *request) *bool {
+	if s.loads.abroad(r) {
+		return &s.overdue[1]
+	}
+	return &s.overdue[0]
+}
+
+// briefly is how long somebody waits for a chunk after others have given up. A loop over many chunks would stop the server for ever.
+const briefly = time.Second
+
+// await waits for a chunk, or for its image to be written, while everything stands still.
+func (s *Service) await(ctx context.Context, lv *level, p geom.ChunkPos, r *request, done <-chan struct{}) error {
+	if s.arrival != nil { // nobody plays yet, and the log tells how far the spawn is
+		return s.engine.Wait(ctx, done)
+	}
+	soon, cancel := context.WithTimeout(ctx, briefly)
+	err := s.engine.Wait(soon, done)
+	cancel()
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() == nil && !*s.late(r) {
+		if err = s.engine.WaitFor(ctx, done, func() string { return fmt.Sprintf("chunk %d %d of %s", p.X, p.Z, lv.Dim.Key) }); err == nil {
+			return nil
+		}
+		*s.late(r) = errors.Is(err, context.DeadlineExceeded)
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return ErrLate
+	}
+	return err
+}
+
 // Load returns a chunk and waits for it when it has to be read or, with create, generated. Plugin threads are served meanwhile.
 // ErrAbsent means that it was never finished. When nothing can finish it, a chunk that was only begun is returned as it is.
 func (s *Service) Load(ctx context.Context, l *tick.Level, p geom.ChunkPos, create bool) (*world.Column, error) {
 	lv := s.of(l)
+	if lv.closed.Load() {
+		return nil, ErrClosed
+	}
 	c := lv.get(p)
 	s.hold(lv, c, create, 0, nil)
 	defer s.release(lv, c, create)
 	for c.state != loaded {
+		if lv.closed.Load() { // perhaps by somebody who has just heard of the chunk
+			return nil, ErrClosed
+		}
 		var done <-chan struct{}
 		switch c.state {
 		case failed:
@@ -249,8 +297,11 @@ func (s *Service) Load(ctx context.Context, l *tick.Level, p geom.ChunkPos, crea
 			done = s.loads.hurry(c.request)
 		}
 		r, w := c.request, c.last
-		if err := s.engine.Wait(ctx, done); err != nil {
+		if err := s.await(ctx, lv, p, r, done); err != nil {
 			return nil, fmt.Errorf("chunk %d %d: %w", p.X, p.Z, err)
+		}
+		if lv.closed.Load() {
+			return nil, ErrClosed
 		}
 		if r == nil {
 			s.written(w)
@@ -264,6 +315,10 @@ func (s *Service) Load(ctx context.Context, l *tick.Level, p geom.ChunkPos, crea
 // Request calls done on the tick goroutine once the chunk is loaded or has failed, at once if it is loaded already.
 func (s *Service) Request(l *tick.Level, p geom.ChunkPos, create bool, done func(error)) {
 	lv := s.of(l)
+	if lv.closed.Load() {
+		done(ErrClosed)
+		return
+	}
 	c := lv.get(p)
 	if c.state == loaded {
 		done(nil)
@@ -276,12 +331,13 @@ func (s *Service) Request(l *tick.Level, p geom.ChunkPos, create bool, done func
 // Peek returns a private copy of a chunk that is not loaded. The caller releases it. Any goroutine may call it, except the tick
 // goroutine, its workers and background jobs. ErrLoaded means that the world has the chunk by now, so ask there.
 func (s *Service) Peek(ctx context.Context, l *tick.Level, p geom.ChunkPos, create bool) (*world.Column, error) {
-	lv := s.of(l)
+	var lv *level
 	var last *write
 	var saved <-chan struct{}
 	inWorld, failing := false, false
 	asked := make(chan struct{})
 	if !s.engine.TryReenter(func() {
+		lv = s.of(l)
 		if c := lv.chunks[p]; c != nil {
 			inWorld = c.state == loaded
 			if c.state == leaving {

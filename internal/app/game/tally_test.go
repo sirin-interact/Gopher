@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -36,6 +37,28 @@ func TestTally(t *testing.T) {
 	}
 	if n := loadTally(nil, 0).get(mined, "a:b", 0); n != 0 {
 		t.Errorf("%d for somebody new", n)
+	}
+}
+
+// TestStatisticsAreAskedForOften has a client ask far more often than a person can.
+func TestStatisticsAreAskedForOften(t *testing.T) {
+	r := start(t, newDisk(testData()), nil)
+	a := r.join("Alice")
+	a.settle()
+	many := make([]in.Message, 500)
+	for i := range many {
+		many[i] = in.WantStats{}
+	}
+	a.push(many...)
+	a.settle()
+	n := 0
+	for _, m := range a.read() {
+		if _, ok := m.(*out.Statistics); ok {
+			n++
+		}
+	}
+	if n == 0 || n > 10 {
+		t.Errorf("%d answers", n)
 	}
 }
 

@@ -17,7 +17,7 @@ final class CellSet {
             count += Long.bitCount(word);
         }
         byte[] chosen = ALL;
-        if (count < SectionCache.VOLUME) {
+        if (count < Sections.VOLUME) {
             chosen = new byte[mask.length * Long.BYTES];
             ByteBuffer.wrap(chosen).order(ByteOrder.LITTLE_ENDIAN).asLongBuffer().put(mask);
         }

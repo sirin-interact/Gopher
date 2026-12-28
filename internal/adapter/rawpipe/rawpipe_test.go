@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -30,6 +31,7 @@ type plugins struct {
 	hub        *Hub
 	interested bool
 	records    chan record
+	wait       time.Duration // for each packet of a client
 	mu         sync.Mutex
 	seen       []record
 }
@@ -45,8 +47,9 @@ func attach(t *testing.T, h *Hub, interested bool) *plugins {
 			}
 		}
 	}()
-	h.Attach(func(method uint16, connection uint32, body []byte) {
+	h.Attach(func(method uint16, connection uint32, body []byte) bool {
 		p.records <- record{method, connection, bytes.Clone(body)}
+		return true
 	})
 	t.Cleanup(func() {
 		h.Detach()
@@ -64,6 +67,9 @@ func (p *plugins) handle(r record) error {
 	case ring.PacketOpen:
 		return p.hub.Receive(ring.PacketAnswer, r.connection, []byte{map[bool]byte{true: 1}[p.interested]})
 	case ring.PacketIn, ring.PacketOut:
+		if r.method == ring.PacketIn {
+			time.Sleep(p.wait)
+		}
 		return p.hub.Receive(r.method, r.connection, append(r.body, '+'))
 	case ring.PacketMark:
 		return p.hub.Receive(ring.PacketMark, r.connection, r.body)
@@ -185,6 +191,8 @@ func pair(t *testing.T, h *Hub) (*server, *player) {
 		&player{T: t, conn: client, reader: frame.NewReader(client, frame.MaxPacket), frames: h.frames, threshold: -1}
 }
 
+func goroutines() int { return runtime.NumGoroutine() }
+
 func until(t *testing.T, what string, ok func() bool) {
 	t.Helper()
 	for end := time.Now().Add(patience); !ok(); time.Sleep(time.Millisecond) {
@@ -261,7 +269,7 @@ func TestLateInterest(t *testing.T) {
 	h := newHub(t)
 	plugins := attach(t, h, false)
 	s, p := pair(t, h)
-	s.Playing([16]byte{1}, func(frame []byte) { s.Queue(frame) })
+	s.Playing([16]byte{1}, func(frame []byte) { s.Queue(frame) }, func(then func()) { then() })
 	const packets = 2000
 	go func() {
 		for i := range packets {
@@ -301,7 +309,7 @@ func TestPluginsSend(t *testing.T) {
 	attach(t, h, false)
 	s, p := pair(t, h)
 	var injected [][]byte
-	s.Playing([16]byte{1}, func(frame []byte) { injected = append(injected, frame) })
+	s.Playing([16]byte{1}, func(frame []byte) { injected = append(injected, frame) }, func(then func()) { then() })
 	if err := h.Receive(ring.PacketInject, s.id, []byte("hologram")); err != nil {
 		t.Fatal(err)
 	}
@@ -312,8 +320,9 @@ func TestPluginsSend(t *testing.T) {
 	s.send("first")
 	p.want("first+")
 	h.Receive(ring.PacketInject, s.id, []byte("early"))
-	if len(injected) != 2 {
-		t.Fatal("a packet from before the detour overtakes those of the server")
+	p.want("early")
+	if len(injected) != 1 {
+		t.Fatal("a packet that has passed the plugins would pass them again")
 	}
 	h.Receive(ring.PacketOut, s.id, []byte("hologram"))
 	p.want("hologram")
@@ -341,7 +350,7 @@ func TestHostLost(t *testing.T) {
 
 func TestLostWhileAccepting(t *testing.T) {
 	h := newHub(t)
-	h.Attach(func(uint16, uint32, []byte) { go h.Detach() })
+	h.Attach(func(uint16, uint32, []byte) bool { go h.Detach(); return true })
 	_, accepted := connected(t)
 	c, err := h.Accept(t.Context(), accepted, netip.AddrPort{})
 	if err != nil || c == nil || c.Eager() {
@@ -467,10 +476,11 @@ func TestStrangeRecords(t *testing.T) {
 
 func TestDetourAllocations(t *testing.T) {
 	h := newHub(t)
-	h.Attach(func(method uint16, connection uint32, _ []byte) {
+	h.Attach(func(method uint16, connection uint32, _ []byte) bool {
 		if method == ring.PacketOpen {
 			h.Receive(ring.PacketAnswer, connection, []byte{1})
 		}
+		return true
 	})
 	defer h.Detach()
 	s, _ := pair(t, h)

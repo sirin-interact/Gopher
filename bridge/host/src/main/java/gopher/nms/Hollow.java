@@ -11,6 +11,7 @@ import static gopher.nms.Official.type;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import com.google.common.collect.ImmutableMultimap;
+import gopher.live.Live;
 import gopher.live.player.HostPlayer;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelHandler;
@@ -27,6 +28,7 @@ import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.logging.Level;
 import org.bukkit.Location;
 
 /**
@@ -103,13 +105,24 @@ final class Hollow {
     void tick() {
         StackTwin.settle();
         TileAccess.settle();
-        try {
-            processPackets.invokeExact();
-        } catch (Throwable e) {
-            throw Official.rethrow(e);
-        }
+        attempt(() -> {
+            try {
+                processPackets.invokeExact();
+            } catch (Throwable e) {
+                throw Official.rethrow(e);
+            }
+        });
         for (int left = tasks.size(); left > 0; left--) {
-            tasks.remove().run();
+            attempt(tasks.remove());
+        }
+    }
+
+    /** Plugins may leave nonsense in official objects, and their tasks may fail. Everything else goes on. */
+    static void attempt(Runnable work) {
+        try {
+            work.run();
+        } catch (Throwable e) {
+            Live.logger().log(Level.SEVERE, "A plugin has given work to the server that failed", e);
         }
     }
 
@@ -195,22 +208,44 @@ final class Hollow {
         }
     }
 
-    /** The ServerPlayer of a player. It is made when a plugin asks for the first time. */
-    synchronized Object playerOf(HostPlayer player) {
-        Object known = player.official();
-        if (known != null) {
-            return known;
+    /**
+     * The ServerPlayer of a player. It is made when a plugin asks for the first time. During the login there is no connection
+     * yet, so it gets one later. The network thread may wait for this lock, so nobody may wait for that thread inside.
+     */
+    Object playerOf(HostPlayer player) {
+        Object connection = connections.connectionOf(player.getUniqueId());
+        synchronized (this) {
+            Object handle = player.official();
+            if (handle == null) {
+                handle = newPlayer(player);
+                join(handle, player, connection);
+                player.official(handle);
+            } else if (connection != null && isEarly(handle)) {
+                join(handle, player, connection);
+            }
+            return handle;
         }
+    }
+
+    /** Whether somebody asked for it before the player was in the game. */
+    static boolean isEarly(Object handle) {
+        return (boolean) Official.get(handle, "early");
+    }
+
+    private Object newPlayer(HostPlayer player) {
         Object handle = create(type("server.level.ServerPlayer"), server, levels.of(player.getWorld()), profileOf(player),
                 callStatic(type("server.level.ClientInformation"), "createDefault"));
-        call(handle, "setId", player.getEntityId());
         Location at = player.getLocation();
         call(handle, "absSnapTo", at.getX(), at.getY(), at.getZ(), at.getYaw(), at.getPitch());
         set(handle, "bukkitEntity", player);
-        Object connection = connections.connectionOf(player.getUniqueId());
-        if (connection == null) {
-            connection = create(type("network.Connection"), constant(type("network.protocol.PacketFlow"), "SERVERBOUND"));
-        }
+        return handle;
+    }
+
+    private void join(Object handle, HostPlayer player, Object known) {
+        call(handle, "setId", player.getEntityId());
+        set(handle, "early", known == null);
+        Object connection = known != null ? known
+                : create(type("network.Connection"), constant(type("network.protocol.PacketFlow"), "SERVERBOUND"));
         Object listener = Official.get(connection, "packetListener");
         if (!type("server.network.ServerGamePacketListenerImpl").isInstance(listener)) {
             listener = allocate(type("server.network.ServerGamePacketListenerImpl"));
@@ -218,8 +253,6 @@ final class Hollow {
         }
         set(listener, "player", handle);
         set(handle, "connection", listener);
-        player.official(handle);
-        return handle;
     }
 
     static Object profileOf(HostPlayer player) {

@@ -15,6 +15,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks/bind"
+	"github.com/sirin-interact/gopher/internal/app/play/boards"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
@@ -30,18 +31,19 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/recipe"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/scoreboard"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 // World holds the settings of one dimension.
 type World struct {
-	Simulation int // chunks around a player that run
-	AutoSave   int // ticks between two saves of a chunk, 0 for never
+	Simulation int    // chunks around a player that run
+	AutoSave   int    // ticks between two saves of a chunk, 0 for never
+	Generator  string // the plugin that makes the chunks, empty for none
 	// PortalSearch is how many blocks away a nether portal belongs to another one.
 	PortalSearch int
-	// Refusal is why the world gets no new chunks, nil when nothing speaks against them.
-	Refusal error
 	// Reach returns how many chunks away an entity type is visible.
 	Reach func(registry.ID) int32
 	// AntiXray says which blocks clients do not learn about.
@@ -73,16 +75,16 @@ type Options struct {
 	Lists     session.Access
 
 	Sessions   session.Settings
-	World      func(key.Key) World // settings of a dimension
-	Terrain    port.Generator      // for all worlds that Gopher cannot make itself, nil when nobody can
-	Closed     map[key.Key]bool    // dimensions that stay out of the game
-	SendRate   float32             // chunks per second for one player, 0 for no limit
-	ItemMerge  float64             // blocks between equal items that flow together
-	MostTNT    int                 // lit TNT of a level that moves or explodes in one tick, 0 for no limit
-	Chained    int                 // longest chain of neighbour updates, negative for no limit
-	SaveEvery  uint64              // ticks between two saves of the level data, 0 for never
-	Mode       uint8               // of new players
-	ForceMode  bool                // also for those who come back
+	World      func(dim key.Key, name string) World // settings of a dimension
+	Terrain    port.Generator                       // for all worlds that Gopher cannot make itself, nil when nobody can
+	Closed     map[key.Key]bool                     // dimensions that stay out of the game
+	SendRate   float32                              // chunks per second for one player, 0 for no limit
+	ItemMerge  float64                              // blocks between equal items that flow together
+	MostTNT    int                                  // lit TNT of a level that moves or explodes in one tick, 0 for no limit
+	Chained    int                                  // longest chain of neighbour updates, negative for no limit
+	SaveEvery  uint64                               // ticks between two saves of the level data, 0 for never
+	Mode       uint8                                // of new players
+	ForceMode  bool                                 // also for those who come back
 	Difficulty uint8
 	OpLevel    int // of new operators
 
@@ -122,6 +124,7 @@ type Game struct {
 	hands     *bind.Hands
 	windows   bind.Screens
 	publisher *publish.Publisher
+	boards    *boards.Boards
 	sessions  *session.Service
 	commands  *cmds.Commands
 
@@ -134,15 +137,24 @@ type Game struct {
 	byBody map[entity.ID]*person
 	online []cmds.Player // the same people for commands
 
-	portals portals
-	leaving []func() // what portals do at the end of the simulation
+	armor        registry.ID // the attribute
+	sharedFlags  entity.Slot
+	boardEdition int                    // of the boards that the next two fields are about
+	followed     []int                  // indices of the gauges that objectives ask for
+	timed        []scoreboard.Criterion // statistics that grow every tick and that objectives ask for
+	portals      portals
+	leaving      []func() // what portals do at the end of the simulation
+
+	limits    limits
+	returning map[entity.ID]uint64 // the dead who wait for the land around their bed, with the tick in which they began
 
 	toldSwings bool // clients report every swing of an arm
 }
 
 // New builds the game and registers its systems with the engine.
 func New(o Options) (*Game, error) {
-	g := &Game{opt: o, log: o.Log, data: o.Data, byBody: map[entity.ID]*person{}, shapes: entity.NewShapes(o.Data), rand: rand.New(rand.NewPCG(rand.Uint64(), 0))}
+	g := &Game{opt: o, log: o.Log, data: o.Data, byBody: map[entity.ID]*person{}, shapes: entity.NewShapes(o.Data), rand: rand.New(rand.NewPCG(rand.Uint64(), 0)),
+		limits: usualLimits, returning: map[entity.ID]uint64{}}
 	g.levels = &levels{LevelStore: o.Levels, game: g}
 	table, err := g.readData()
 	if err != nil {
@@ -151,8 +163,8 @@ func New(o Options) (*Game, error) {
 	listeners := g.addPlugins()
 	if g.chunks, err = chunks.New(chunks.Options{
 		Engine: o.Engine, Pool: o.Pool, Background: o.Background, Workers: o.Workers, Clock: o.Clock, Log: o.Log, Data: o.Data,
-		Slots: o.Slots, Memory: o.Memory, Store: o.Chunks, Levels: g.levels, Generator: g.levels.generator, Entities: &herds{game: g}, Listener: listeners.chunks,
-		AutoSave: func(d *world.Dimension) int { return o.World(d.Key).AutoSave },
+		Slots: o.Slots, Memory: o.Memory, Store: o.Chunks, Levels: g.levels, Generator: g.levels.maker, Entities: &herds{game: g}, Listener: listeners.chunks,
+		AutoSave: func(d *world.Dimension) int { return g.landOf(d).settings.AutoSave },
 		Settle:   func(l *tick.Level, places []geom.BlockPos) { g.blocks.Finish(l, places) },
 	}); err != nil {
 		return nil, err
@@ -162,17 +174,20 @@ func New(o Options) (*Game, error) {
 	}
 	g.publisher = publish.New(publish.Options{
 		Data: o.Data, Codec: o.Codec, Framer: o.Framer, Network: o.Network, Looks: looks{g.entities}, Workers: o.Pool.Workers(), SendRate: o.SendRate, Log: o.Log,
-		Chunks:   g.chunks.Viewers(func(l *tick.Level) int { return o.World(l.Dim.Key).Simulation }),
-		Reach:    func(l *tick.Level, kind registry.ID) int32 { return o.World(l.Dim.Key).Reach(kind) },
-		AntiXray: func(l *tick.Level) publish.AntiXray { return o.World(l.Dim.Key).AntiXray },
+		Chunks:   g.chunks.Viewers(func(l *tick.Level) int { return g.land(l).settings.Simulation }),
+		Reach:    func(l *tick.Level, kind registry.ID) int32 { return g.land(l).settings.Reach(kind) },
+		AntiXray: func(l *tick.Level) publish.AntiXray { return g.land(l).settings.AntiXray },
 		Trusted: func(e *entity.Entity) bool {
 			p := g.sessions.Of(e.ID)
 			return p != nil && p.May(command.Moderator, "paper.antixray.bypass")
 		},
 	})
+	g.sharedFlags = g.entities.Types.Slot("Entity", "DATA_SHARED_FLAGS_ID")
+	g.addBoards()
 	g.sessions = session.New(session.Options{
 		Loop: o.Engine, Now: o.Clock, Data: o.Data, Publisher: g.publisher, Encode: o.Encode, Store: o.Players,
 		Access: g.opt.Lists, Game: bodies{g}, Worlds: scenery{g}, Commands: listeners.commands, Events: listeners.sessions, Plain: g.lang.Plain, Static: g.greetings(),
+		NameOf: func(p *session.Player) text.Text { return g.decorated(g.personOf(p.Body())) },
 		May: func(p *session.Player, level int, permission string) bool {
 			return o.Permissions.May(p.Op(), level, permission)
 		},
@@ -192,7 +207,9 @@ func New(o Options) (*Game, error) {
 	g.entities.Install(o.Engine, o.Pool.Workers())
 	o.Engine.AddCommit(tick.BlockEntities, system{"portals", g.turnPortals})
 	o.Engine.AddCommit(tick.BlockEntities, system{"windows", g.turnPeople})
+	o.Engine.AddCommit(tick.BlockEntities, system{"scoreboards", g.turnBoards})
 	o.Engine.AddEnd(system{"level data", g.levels.autosave})
+	o.Engine.AddEnd(system{"closed worlds", g.clearWorlds})
 	g.publisher.Attach(o.Engine)
 	g.addCommands()
 	if g.api != nil {
@@ -231,7 +248,7 @@ func (g *Game) readData() (table *block.Table, err error) {
 	if g.goods, err = bind.NewGoods(table, types, g.log, g.rand.Uint64()); err != nil {
 		return nil, fmt.Errorf("items: %w", err)
 	}
-	g.items, g.book = g.goods.Items, g.goods.Book
+	g.items, g.book, g.armor = g.goods.Items, g.goods.Book, g.data.ID("minecraft:attribute", "minecraft:armor")
 	return table, nil
 }
 

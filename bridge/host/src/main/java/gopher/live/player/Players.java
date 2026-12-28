@@ -47,6 +47,7 @@ public final class Players {
                 .field(HostSender.PERMISSION_FIELD, PermissibleBase.class.getName()).open());
         synthesizer.register(ClassSpec.named(PLAYER).extending(HUMAN));
         synthesizer.register(ClassSpec.named(OFFLINE).extending(HostOfflinePlayer.class.getName()));
+        synthesizer.register(ClassSpec.named(HostConnection.CLASS).extending(HostConnection.class.getName()));
     }
 
     private static HostPlayer create(PlayerInfo info) {

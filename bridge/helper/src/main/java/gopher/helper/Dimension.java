@@ -26,6 +26,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -74,7 +75,7 @@ final class Dimension implements Source {
     private final Executor files;
     private final Regions world;
     private final Regions own;
-    private final Executor writer = Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().name("writer").factory());
+    private final ExecutorService writer = Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().name("writer").factory());
     /** When chunks were written to our own files, until their tables say so. */
     private final Map<Long, Integer> stored = new ConcurrentHashMap<>();
     private final Executor later;
@@ -264,6 +265,11 @@ final class Dimension implements Source {
     void flush() {
         CompletableFuture.runAsync(() -> { }, writer).join();
         ((CompletableFuture<?>) call(storage, "synchronize", true)).join();
+    }
+
+    /** Runs after the level is closed, which closes the storage. */
+    void close() {
+        writer.shutdown();
     }
 
     @Override

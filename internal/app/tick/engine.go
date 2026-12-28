@@ -67,6 +67,7 @@ type Engine struct {
 	detour   func()
 	where    atomic.Pointer[string]
 	progress atomic.Uint64
+	waits    atomic.Int32 // calls of Wait under way
 	lag      lag
 	unruled  [256]bool // intent kinds already reported
 	meter    meter
@@ -103,6 +104,9 @@ func (e *Engine) AddLevel(l *Level) {
 	l.Index = int16(len(e.tick.Levels))
 	e.tick.Levels = append(e.tick.Levels, l)
 }
+
+// RemoveLevel takes a level away whose chunks and entities are gone. Its index is not used again.
+func (e *Engine) RemoveLevel(l *Level) { e.tick.Levels[l.Index] = nil }
 
 // SetRule replaces how intents of kind k take effect. Without Commit the tick goroutine uses Apply.
 func (e *Engine) SetRule(k IntentKind, r Rule) {

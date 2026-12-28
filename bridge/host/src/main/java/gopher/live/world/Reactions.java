@@ -14,7 +14,7 @@ import java.util.Map;
  */
 public final class Reactions {
     private static final int SECTIONS = 1024;
-    private static final int WORDS = SectionCache.VOLUME / Long.SIZE;
+    private static final int WORDS = Sections.VOLUME / Long.SIZE;
     private static Map<Place, Section> sections = new LinkedHashMap<>();
     private static Section latest;
 
@@ -24,7 +24,7 @@ public final class Reactions {
         private final Place place;
         private final long[] settling = new long[WORDS];
         private final long[] answering = new long[WORDS];
-        private final char[] olds = new char[SectionCache.VOLUME];
+        private final char[] olds = new char[Sections.VOLUME];
 
         Section(Place place) {
             this.place = place;
@@ -48,13 +48,13 @@ public final class Reactions {
     /** The new block does what it does when it is placed. */
     public static void settle(HostWorld world, int x, int y, int z, int old) {
         Section section = section(world.id(), x >> 4, y >> 4, z >> 4);
-        note(section, section.settling, SectionCache.index(x, y, z), old);
+        note(section, section.settling, Sections.index(x, y, z), old);
     }
 
     /** The blocks around it hear of the change. */
     public static void answer(HostWorld world, int x, int y, int z, int old) {
         Section section = section(world.id(), x >> 4, y >> 4, z >> 4);
-        note(section, section.answering, SectionCache.index(x, y, z), old);
+        note(section, section.answering, Sections.index(x, y, z), old);
     }
 
     /** What was there first counts. */

@@ -11,10 +11,11 @@ import (
 )
 
 func TestChooseVersion(t *testing.T) {
-	world := func(version string) string {
-		data := nbt.NewCompound().Put("Version", nbt.NewCompound().Put("Name", version))
+	saved := func(version string, number int32) string {
+		data := nbt.NewCompound().Put("DataVersion", number).Put("Version", nbt.NewCompound().Put("Name", version))
 		return string(nbt.Encode(nil, "", nbt.NewCompound().Put("Data", data)))
 	}
+	world := func(version string) string { return saved(version, dataVersions[version]) }
 	for _, c := range []struct {
 		name  string
 		files map[string]string
@@ -29,7 +30,9 @@ func TestChooseVersion(t *testing.T) {
 		{"folder of an older Paper", map[string]string{"bukkit.yml": "settings:\n  world-container: worlds\n", "worlds/world/level.dat": world("1.21.11")}, cli.Line{}, "1.21.11"},
 		{"save before the last one", map[string]string{"world/level.dat": "torn", "world/level.dat_old": world("26.2")}, cli.Line{}, "26.2"},
 		{"damaged world", map[string]string{"world/level.dat": "torn", "versions/26.2/x": ""}, cli.Line{}, "26.4.1"},
-		{"world of a version that Gopher lacks", map[string]string{"world/level.dat": world("1.20.4"), "versions/26.2/x": ""}, cli.Line{}, "26.4.1"},
+		{"world of an older version", map[string]string{"world/level.dat": saved("1.20.4", 3700), "versions/26.2/x": ""}, cli.Line{}, "1.21.11"},
+		{"world of a version between two others", map[string]string{"world/level.dat": saved("26.1.1", 4788)}, cli.Line{}, "26.1.2"},
+		{"world of a newer version", map[string]string{"world/level.dat": saved("27.1", 9000)}, cli.Line{}, "26.4.1"},
 		{"earlier server", map[string]string{"versions/26.1.2/x": "", "versions/26.3/x": "", "versions/27.1/x": ""}, cli.Line{}, "26.3"},
 		{"broken configuration", map[string]string{"spigot.yml": "a: b: c\n", "versions/26.2/x": ""}, cli.Line{}, "26.2"},
 	} {

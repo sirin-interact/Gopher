@@ -46,6 +46,25 @@ final class StateChecks {
         return block;
     }
 
+    /** Most plugins ask the sign itself, which only newer versions pass on to its front. */
+    @SuppressWarnings("deprecation")
+    public static void signsKnowTheirFront() {
+        needsPack();
+        Block block = fresh(9, Material.OAK_SIGN);
+        Sign sign = (Sign) block.getState();
+        sign.setLine(0, "[Shop]");
+        sign.line(1, Component.text("16"));
+        sign.setGlowingText(true);
+        sign.setEditable(false);
+        holds(sign.update(), "written");
+        Sign again = (Sign) block.getState();
+        same("[Shop]", again.getLine(0));
+        same(List.of("[Shop]", "16", "", ""), List.of(again.getLines()));
+        same(Component.text("16"), again.lines().get(1));
+        same(Component.text("16"), again.getSide(Side.FRONT).line(1));
+        holds(again.isGlowingText() && again.isWaxed() && !again.isEditable(), "the rest");
+    }
+
     public static void aStateIsACopy() {
         Block block = fresh(0, Material.STONE);
         BlockState state = block.getState();

@@ -129,6 +129,9 @@ func (s *session) lose(err error) error {
 	if s.stopping.Load() {
 		err = errStopped
 	}
+	if c := s.packets.Load(); c != nil {
+		c.abort(err) // before anybody knows, or what players are told about it goes to the plugins
+	}
 	if !s.failure.CompareAndSwap(nil, &err) {
 		return s.err()
 	}

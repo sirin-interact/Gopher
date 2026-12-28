@@ -72,8 +72,9 @@ type Tunnel interface {
 	Pending() int
 	// Eager reports whether frames should be queued at once and not only at the end of a tick.
 	Eager() bool
-	// Playing comes after the login. Frames that somebody else wants to send go to inject.
-	Playing(player [16]byte, inject func(frame []byte))
+	// Playing comes after the login. Frames that somebody else wants to send go to inject. pour writes everything that is queued
+	// and calls then before anything else.
+	Playing(player [16]byte, inject func(frame []byte), pour func(then func()))
 }
 
 // socket is what a connection needs of a net.TCPConn.
@@ -94,12 +95,14 @@ type Network struct {
 	chats       chatCache
 
 	lastID  atomic.Uint32
+	open    atomic.Int64
 	logins  atomic.Int32
 	warned  atomic.Int64 // when the next warning about refused connections may come
 	running sync.WaitGroup
 
 	beatInterval, stallLimit, closeLimit, lingerTime, loginLimit time.Duration
 	maxBacklog                                                   int
+	mostOpen                                                     int64
 }
 
 var _ port.Network = (*Network)(nil)
@@ -126,6 +129,7 @@ func New(o Options) (*Network, error) {
 	n := &Network{
 		Options: o, senders: make([]sender, o.Workers), throttle: throttle{wait: o.Throttle}, quota: quota{most: o.LoginsPerAddr}, maxBacklog: maxBacklog,
 		beatInterval: beatInterval, stallLimit: stallLimit, closeLimit: closeLimit, lingerTime: lingerTime, loginLimit: loginLimit,
+		mostOpen: maxConnections(),
 	}
 	var err error
 	if n.frames, err = frame.NewEncoder(o.Level); err != nil {
@@ -178,13 +182,22 @@ func (n *Network) Serve(ctx context.Context, door port.Door) error {
 			continue
 		}
 		pause = 0
+		if n.open.Load() >= n.mostOpen {
+			conn.Close()
+			n.warnSeldom("%d connections are open, so new ones are refused. The system allows this server too few open files for more", n.mostOpen)
+			continue
+		}
 		if n.logins.Add(1) > maxLogins {
 			n.logins.Add(-1)
 			conn.Close()
 			n.warnSeldom("%d connections are logging in, so new ones are refused", maxLogins)
 			continue
 		}
-		n.running.Go(func() { n.serve(ctx, conn, door) })
+		n.open.Add(1)
+		n.running.Go(func() {
+			defer n.open.Add(-1)
+			n.serve(ctx, conn, door)
+		})
 	}
 }
 
@@ -201,12 +214,22 @@ func (n *Network) serve(ctx context.Context, tcp *net.TCPConn, door port.Door) {
 	}()
 	err := n.protected(func() (err error) {
 		remote, err := n.origin(ctx, tcp)
-		if err == nil && n.Tunnel != nil {
-			tunnel, err = n.Tunnel(ctx, tcp, remote)
-		}
 		if err == nil {
-			session, err = n.logIn(ctx, tcp, tunnel, remote, door)
+			err = n.enter(remote.Addr())
 		}
+		if err != nil {
+			return err
+		}
+		defer n.quota.leave(remote.Addr())
+		if n.Tunnel != nil {
+			var broken error
+			if tunnel, broken = n.Tunnel(ctx, tcp, remote); broken != nil && ctx.Err() == nil {
+				n.warnSeldom("Nobody can join at the moment, because the plugins that look at packets do not answer: %v", broken)
+				_, err = n.accept(ctx, tcp, nil, remote, door, func() error { return because("multiplayer.disconnect.slow_login", broken) })
+				return err
+			}
+		}
+		session, err = n.logIn(ctx, tcp, tunnel, remote, door)
 		return err
 	})
 	n.logins.Add(-1)
@@ -224,22 +247,31 @@ func (n *Network) serve(ctx context.Context, tcp *net.TCPConn, door port.Door) {
 	}
 }
 
-func (n *Network) logIn(ctx context.Context, conn *net.TCPConn, tunnel Tunnel, remote netip.AddrPort, door port.Door) (*login.Session, error) {
-	if !n.quota.enter(remote.Addr()) {
-		who := remote.Addr().String()
-		if n.HideAddrs {
-			who = hidden
-		}
-		n.warnSeldom("%d connections from one address are logging in, so new ones are refused: %s", n.LoginsPerAddr, who)
-		return nil, errCrowded
+// enter refuses an address with too many logins.
+func (n *Network) enter(addr netip.Addr) error {
+	if n.quota.enter(addr) {
+		return nil
 	}
-	defer n.quota.leave(remote.Addr())
-	g := &gate{socket: conn, tunnel: tunnel, admit: func() error {
+	who := addr.String()
+	if n.HideAddrs {
+		who = hidden
+	}
+	n.warnSeldom("%d connections from one address are logging in, so new ones are refused: %s", n.LoginsPerAddr, who)
+	return errCrowded
+}
+
+func (n *Network) logIn(ctx context.Context, conn *net.TCPConn, tunnel Tunnel, remote netip.AddrPort, door port.Door) (*login.Session, error) {
+	return n.accept(ctx, conn, tunnel, remote, door, func() error {
 		if n.throttle.allow(remote.Addr(), clock.Now()) {
 			return nil
 		}
 		return &ending{n.Throttled, errThrottled}
-	}}
+	})
+}
+
+// accept answers a status request, or takes a player to the play state unless admit refuses that.
+func (n *Network) accept(ctx context.Context, conn *net.TCPConn, tunnel Tunnel, remote netip.AddrPort, door port.Door, admit func() error) (*login.Session, error) {
+	g := &gate{socket: conn, tunnel: tunnel, admit: admit}
 	if tunnel != nil {
 		g.socket = tunnel
 	}

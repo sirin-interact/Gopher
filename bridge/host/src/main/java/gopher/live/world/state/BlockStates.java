@@ -119,6 +119,16 @@ public final class BlockStates {
         return create(block, data, null, true);
     }
 
+    /** A block that is in no world, with what is inside of it. */
+    public static BlockState loose(BlockData data, Compound tile) {
+        return create(null, data, tile, true);
+    }
+
+    /** What is inside of a copy, or null. */
+    public static Compound tileOf(BlockState state) {
+        return state instanceof HostBlockState host ? host.tile() : null;
+    }
+
     static BlockState create(Block block, BlockData data, Compound tile, boolean snapshot) {
         String entity = Entities.BY_BLOCK.get(Values.current().blocks().ofState(BlockForms.stateOf(data)).name());
         HostBlockState state = FACTORIES.computeIfAbsent(entity == null ? "" : entity, BlockStates::factory).get();

@@ -60,16 +60,48 @@ var classic = flatSettings{
 
 // ParseFlat reads generator-settings of server.properties. Empty settings give bedrock, dirt and grass.
 func ParseFlat(d *registry.Data, settings string) (*Flat, error) {
-	set := flatSettings{}
+	set, err := parseFlat(settings)
+	if err != nil {
+		return nil, err
+	}
+	return newFlat(d, set)
+}
+
+func parseFlat(settings string) (set flatSettings, err error) {
 	if strings.TrimSpace(settings) != "" {
 		if err := json.Unmarshal([]byte(settings), &set); err != nil {
-			return nil, fmt.Errorf("generator-settings: %w", err)
+			return set, fmt.Errorf("generator-settings: %w", err)
 		}
 	}
 	if set.Layers == nil && set.Biome == "" && set.Structures == nil && !set.Lakes && !set.Features {
 		set = classic
 	}
-	return newFlat(d, set)
+	return set, nil
+}
+
+// FlatSettings turns generator-settings into the form of a saved world.
+func FlatSettings(settings string) (*nbt.Compound, error) {
+	set, err := parseFlat(settings)
+	if err != nil {
+		return nil, err
+	}
+	layers, structures := nbt.NewList(nbt.CompoundKind), nbt.NewList(nbt.String)
+	for _, l := range set.Layers {
+		layers.Append(nbt.NewCompound().Put("block", string(fullKey(l.Block))).Put("height", int32(l.Height)))
+	}
+	biome := "minecraft:plains"
+	if set.Biome != "" {
+		biome = string(fullKey(set.Biome))
+	}
+	if list, ok := set.Structures.([]any); ok {
+		for _, v := range list {
+			if name, ok := v.(string); ok {
+				structures.Append(string(fullKey(name)))
+			}
+		}
+	}
+	return nbt.NewCompound().Put("biome", biome).PutBool("features", set.Features).PutBool("lakes", set.Lakes).
+		Put("layers", layers).Put("structure_overrides", structures), nil
 }
 
 // ReadFlat reads the settings of a flat generator from a saved world.

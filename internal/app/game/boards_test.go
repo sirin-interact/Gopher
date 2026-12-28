@@ -1,0 +1,134 @@
+package game
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/server"
+	"github.com/sirin-interact/gopher/internal/domain/scoreboard"
+)
+
+func (r *rig) score(objective, owner string) (value int32) {
+	r.do(func() {
+		if o := r.boards.Main().Objective(objective); o != nil && o.Score(owner) != nil {
+			value = o.Score(owner).Value
+		}
+	})
+	return value
+}
+
+func TestScoreboardSurvivesARestart(t *testing.T) {
+	d := newDisk(testData())
+	r := start(t, d, nil)
+	a := r.join("Alice")
+	r.run("scoreboard objectives add kills playerKillCount Kills")
+	r.run("scoreboard objectives setdisplay sidebar kills")
+	r.run("scoreboard players set Alice kills 7")
+	r.run("team add red")
+	r.run("team modify red prefix \"[R] \"")
+	r.run("team join red Alice")
+	r.until("the score", func() bool {
+		return has(a, func(m *out.Score) bool { return m.Owner == "Alice" && m.Objective == "kills" && m.Value == 7 })
+	})
+	r.stop(server.ExitOK)
+	if saved := d.saved(boardData); saved.Len() == 0 {
+		t.Fatal("the scoreboard is not saved")
+	}
+
+	r = start(t, d, nil)
+	b := r.join("Bob")
+	if m := last[*out.Objective](b); m.Name != "kills" || m.Title.Value != "Kills" {
+		t.Errorf("Bob got %+v", m)
+	}
+	if m := last[*out.Team](b); !slices.Equal(m.Members, []string{"Alice"}) || m.Prefix.Value != "[R] " {
+		t.Errorf("Bob got %+v", m)
+	}
+	if !has(b, func(m *out.Score) bool { return m.Value == 7 }) || !has(b, func(m *out.ShowObjective) bool { return m.Slot == int32(scoreboard.Sidebar) }) {
+		t.Error("Bob does not see the scores")
+	}
+	r.join("Alice")
+	r.until("the greeting", func() bool { return r.log.count("[R] Alice joined the game") > 0 })
+	if got := r.run("list"); !strings.Contains(got, "[R] Alice") {
+		t.Errorf("the list says %s", got)
+	}
+}
+
+func TestObjectivesCount(t *testing.T) {
+	d := newDisk(testData())
+	r := start(t, d, nil)
+	a, b := r.join("Alice"), r.join("Bob")
+	for name, criterion := range map[string]string{
+		"hp": "health", "food": "food", "level": "level", "deaths": "deathCount", "all": "totalKillCount", "players": "playerKillCount",
+		"red": "teamkill.red", "by": "killedByTeam.blue",
+	} {
+		r.run("scoreboard objectives add " + name + " " + criterion)
+	}
+	r.until("the health", func() bool { return r.score("hp", "Alice") == 20 && r.score("food", "Bob") == 20 })
+	alice, bob := a.person(), b.person()
+	r.do(func() {
+		alice.body.XP.Level = 4
+		r.entities.Hurt(alice.body.Entity, r.entities.Damage("minecraft:magic"), 3)
+	})
+	r.until("the wound", func() bool { return r.score("hp", "Alice") == 17 && r.score("level", "Alice") == 4 })
+
+	for _, line := range []string{"team add red", "team add blue", "team modify red color red", "team modify blue color blue", "team join red Alice", "team join blue Bob"} {
+		r.run(line)
+	}
+	hit := func(amount float32) {
+		r.do(func() {
+			by := r.entities.Damage("minecraft:magic")
+			by.By = bob.body.Entity
+			r.entities.Hurt(alice.body.Entity, by, amount)
+		})
+	}
+	hit(100)
+	r.until("the death", func() bool { return r.score("deaths", "Alice") == 1 })
+	for objective, owner := range map[string]string{"all": "Bob", "players": "Bob", "red": "Bob", "by": "Alice"} {
+		if n := r.score(objective, owner); n != 1 {
+			t.Errorf("%s of %s is %d", objective, owner, n)
+		}
+	}
+	a.push(in.Respawn{})
+	r.until("the new life", func() bool { return r.score("hp", "Alice") == 20 })
+
+	r.run("team join red Bob")
+	r.run("team modify red friendlyFire false")
+	hit(5)
+	if n := r.score("hp", "Alice"); n != 20 {
+		t.Errorf("a friend has hurt Alice, who has %d left", n)
+	}
+	r.run("team modify red friendlyFire true")
+	r.run("team modify red deathMessageVisibility hideForOtherTeams")
+	c := r.join("Carl")
+	r.do(func() { alice.body.Living.SetPause(0) })
+	hit(100)
+	r.until("the message for the team", func() bool {
+		return has(b, func(m *out.SystemChat) bool { return strings.Contains(plain(m.Text), "death.") })
+	})
+	c.settle()
+	if has(c, func(m *out.SystemChat) bool { return strings.Contains(plain(m.Text), "death.") }) {
+		t.Error("Carl hears of a death that is not for him")
+	}
+}
+
+func TestWaysCount(t *testing.T) {
+	d := newDisk(testData())
+	r := start(t, d, func(o *Options) { o.Statistics = true })
+	a := r.join("Alice")
+	r.run("scoreboard objectives add way minecraft.custom:minecraft.walk_one_cm")
+	r.run("scoreboard objectives add time minecraft.custom:minecraft.play_time")
+	a.walk(1, 0, 0)
+	a.walk(0, 0, 1)
+	r.until("the way", func() bool { return r.score("way", "Alice") >= 200 })
+	who := a.person()
+	var walked int32
+	r.do(func() { walked = r.statistic(who.body, custom, "minecraft:walk_one_cm") })
+	if walked != r.score("way", "Alice") {
+		t.Errorf("walked %d", walked)
+	}
+	before := r.score("time", "Alice")
+	r.until("the time", func() bool { return r.score("time", "Alice") > before && before > 0 })
+}

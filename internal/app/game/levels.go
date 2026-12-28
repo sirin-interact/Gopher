@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -20,6 +21,7 @@ import (
 
 const (
 	overworld = key.Key("minecraft:overworld")
+	theNether = key.Key("minecraft:the_nether")
 	theEnd    = key.Key("minecraft:the_end")
 
 	genSettings  = key.Key("minecraft:world_gen_settings")
@@ -27,6 +29,7 @@ const (
 	clocksData   = key.Key("minecraft:world_clocks")
 	weatherData  = key.Key("minecraft:weather")
 	borderData   = key.Key("minecraft:world_border")
+	valuesData   = key.Key("paper:persistent_data_container")
 	spawnView    = 1 // chunks around the spawn that stay loaded, so that nobody has to wait for them
 	saveUrgency  = 1 // among background jobs
 	flatSeaLevel = -63
@@ -45,6 +48,8 @@ type levels struct {
 	mu      sync.Mutex // held while files are written
 	written uint64
 	stored  map[storedKey][]byte // what the files hold
+	states  map[*world.Dimension]port.WorldState
+	dropped map[*world.Dimension]uint64 // by the last snapshot that may still know them
 	closed  bool
 }
 
@@ -57,7 +62,15 @@ func (s *levels) Open(ctx context.Context) (*port.LevelInfo, error) {
 		return nil, err
 	}
 	g := s.game
-	info.Dimensions = slices.DeleteFunc(info.Dimensions, func(d *world.Dimension) bool { return g.opt.Closed[d.Key] })
+	info.Dimensions = slices.DeleteFunc(info.Dimensions, func(d *world.Dimension) bool {
+		if store, ok := s.LevelStore.(port.WorldStore); ok && g.opt.Closed[d.Key] { // a plugin may open it as a world of its own
+			err = errors.Join(err, store.DropWorld(d))
+		}
+		return g.opt.Closed[d.Key]
+	})
+	if err != nil {
+		return nil, err
+	}
 	if len(info.Dimensions) == 0 || info.Dimensions[0].Key != overworld {
 		return nil, errors.New("the level has no overworld")
 	}
@@ -72,7 +85,8 @@ func (s *levels) Open(ctx context.Context) (*port.LevelInfo, error) {
 	for _, d := range info.Dimensions {
 		entry, _ := generators.Compound(string(d.Key))
 		generator, _ := entry.Compound("generator")
-		l := &land{dim: d, generator: generator}
+		name := nameOf(info.Name, d.Key)
+		l := &land{dim: d, name: name, kind: d.Key, settings: g.opt.World(d.Key, name), seed: info.Seed, generator: generator}
 		if err := l.load(s, g); err != nil {
 			return nil, err
 		}
@@ -83,6 +97,10 @@ func (s *levels) Open(ctx context.Context) (*port.LevelInfo, error) {
 		return nil, err
 	}
 	g.loadClocks(saved)
+	if saved, err = s.Saved(main, boardData); err != nil {
+		return nil, err
+	}
+	g.loadBoard(saved)
 	info.Difficulty = g.opt.Difficulty
 	s.info = info
 	return info, nil
@@ -96,9 +114,6 @@ func generatorOf(settings *nbt.Compound) (kind string, own any) {
 
 // generator returns what makes new chunks of a dimension. Only layers are made here, everything else needs the code of the game.
 func (s *levels) generator(d *world.Dimension) (port.Generator, error) {
-	if err := s.game.opt.World(d.Key).Refusal; err != nil {
-		return nil, err
-	}
 	kind, settings := generatorOf(s.game.landOf(d).generator)
 	if layers, ok := settings.(*nbt.Compound); ok && kind == "minecraft:flat" {
 		if f, err := chunks.ReadFlat(s.game.data, layers); err == nil && !(s.structures && f.Structures()) {
@@ -131,9 +146,10 @@ func (g *Game) seaLevel(l *land) int32 {
 
 // snapshot is everything that Save writes, taken at one moment.
 type snapshot struct {
-	seq  uint64
-	info port.LevelInfo
-	data []savedData
+	seq    uint64
+	info   port.LevelInfo
+	data   []savedData
+	states map[*world.Dimension]port.WorldState
 }
 
 type savedData struct {
@@ -144,14 +160,21 @@ type savedData struct {
 
 func (s *levels) take() *snapshot {
 	s.seq++
-	t := &snapshot{seq: s.seq, info: *s.info}
+	t := &snapshot{seq: s.seq, info: *s.info, states: map[*world.Dimension]port.WorldState{}}
 	t.info.Raw = s.info.Raw.Clone()
 	clocks := s.game.saveClocks()
+	t.data = append(t.data, savedData{s.game.main().dim, boardData, s.game.boards.Main().Save()})
 	// Vanilla has one file for all dimensions where Paper has several. The overworld comes last, so that it counts there.
-	for _, l := range slices.Backward(s.game.lands) {
+	for _, l := range slices.Backward(slices.Collect(s.game.all())) {
 		t.data = append(t.data, savedData{l.dim, rulesData, l.saveRules(s.game.data)}, savedData{l.dim, clocksData, clocks}, savedData{l.dim, borderData, l.saveBorder()})
 		if l.sky.open {
 			t.data = append(t.data, savedData{l.dim, weatherData, l.sky.save()})
+		}
+		if l.own != nil {
+			t.states[l.dim] = *l.own
+		}
+		if l.values != nil {
+			t.data = append(t.data, savedData{l.dim, valuesData, l.values.Clone()})
 		}
 	}
 	return t
@@ -183,7 +206,9 @@ func (s *levels) write(t *snapshot) error {
 	if s.closed || t.seq <= s.written {
 		return nil
 	}
-	var errs []error
+	t.data = slices.DeleteFunc(t.data, func(d savedData) bool { return s.isDropped(d.dim) })
+	t.info.Dimensions = slices.DeleteFunc(slices.Clone(t.info.Dimensions), func(d *world.Dimension) bool { return s.isDropped(d) })
+	errs := s.writeStates(t.states)
 	for _, d := range s.changed(t.data) {
 		at := storedKey{d.dim.Key, d.name}
 		delete(s.stored, at)
@@ -197,7 +222,34 @@ func (s *levels) write(t *snapshot) error {
 		return err
 	}
 	s.written = t.seq
+	maps.DeleteFunc(s.dropped, func(_ *world.Dimension, last uint64) bool { return last <= t.seq })
 	return nil
+}
+
+func (s *levels) isDropped(d *world.Dimension) bool {
+	_, ok := s.dropped[d]
+	return ok
+}
+
+func (s *levels) writeStates(states map[*world.Dimension]port.WorldState) (errs []error) {
+	store, ok := s.LevelStore.(port.WorldStore)
+	if !ok {
+		return nil
+	}
+	for d, state := range states {
+		if s.isDropped(d) || s.states[d] == state {
+			continue
+		}
+		if err := store.PutWorld(d, state); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if s.states == nil {
+			s.states = map[*world.Dimension]port.WorldState{}
+		}
+		s.states[d] = state
+	}
+	return errs
 }
 
 // Save is called while the tick goroutine waits, or by it.
@@ -220,6 +272,7 @@ func (s *levels) autosave(t *tick.Tick) {
 	if s.off || s.game.opt.SaveEvery == 0 || t.Number%s.game.opt.SaveEvery != 0 {
 		return
 	}
+	s.game.announceSave()
 	s.saveLater(s.complain)
 }
 
@@ -229,10 +282,23 @@ func (s *levels) complain(err error) {
 	}
 }
 
-// worlds is the chunk service that also keeps the spawn loaded.
+// worlds is the chunk service that also keeps the spawn loaded and knows which worlds plugins make.
 type worlds struct {
 	*chunks.Service
 	game *Game
+}
+
+// Announce also asks the new plugins for the generators that the settings name.
+func (w worlds) Announce() {
+	for l := range w.game.all() {
+		if !l.named {
+			continue
+		}
+		if err := w.game.levels.askForMaker(l); err != nil {
+			w.game.log.Warnf("%s gets no new chunks: %v", l.name, err)
+		}
+	}
+	w.Service.Announce()
 }
 
 func (w worlds) Open(ctx context.Context, info *port.LevelInfo) error {

@@ -3,26 +3,31 @@ package game
 import (
 	"math"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
-	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/scoreboard"
 )
 
 // savedTally is where the player store expects the statistics.
 const savedTally = "stats"
 
 const (
-	custom = key.Key("minecraft:custom")
-	mined  = key.Key("minecraft:mined")
+	custom   = key.Key("minecraft:custom")
+	mined    = key.Key("minecraft:mined")
+	killed   = key.Key("minecraft:killed")
+	killedBy = key.Key("minecraft:killed_by")
 
-	deaths     = key.Key("minecraft:deaths")
-	leaves     = key.Key("minecraft:leave_game")
-	sinceDeath = key.Key("minecraft:time_since_death")
-	sinceRest  = key.Key("minecraft:time_since_rest")
-	sleeps     = key.Key("minecraft:sleep_in_bed")
+	deaths      = key.Key("minecraft:deaths")
+	mobKills    = key.Key("minecraft:mob_kills")
+	playerKills = key.Key("minecraft:player_kills")
+	leaves      = key.Key("minecraft:leave_game")
+	sinceDeath  = key.Key("minecraft:time_since_death")
+	sinceRest   = key.Key("minecraft:time_since_rest")
+	sleeps      = key.Key("minecraft:sleep_in_bed")
 )
 
 // durations grow with every tick that a player is here.
@@ -102,19 +107,36 @@ func (g *Game) statistic(p *entities.Player, kind, name key.Key) int32 {
 	return g.byBody[p.ID].tally.get(kind, name, g.now)
 }
 
-// mourning counts deaths that nobody has prevented.
-type mourning struct {
-	entities.Listener
-	game *Game
+// showStatistics answers a client once in a tick, because the answer is much larger than the question.
+func (g *Game) showStatistics(p *person) {
+	if p.counted == g.thisTick() {
+		return
+	}
+	p.counted = g.thisTick()
+	p.session.Viewer().Send(g.statisticsOf(p))
 }
 
-func (m mourning) Dying(e *entity.Entity, d *entities.Death) bool {
-	if !m.Listener.Dying(e, d) {
+// statisticsOf is what the statistics screen of a client shows.
+func (g *Game) statisticsOf(p *person) *out.Statistics {
+	p.tally.settle(g.now)
+	m := &out.Statistics{Values: make([]out.Statistic, 0, len(p.tally.counts))}
+	for s, n := range p.tally.counts {
+		if kind, entry, ok := scoreboard.StatisticOf(g.data, s.kind, s.name); ok {
+			m.Values = append(m.Values, out.Statistic{Kind: kind, Entry: entry, Value: n})
+		}
+	}
+	return m
+}
+
+// setStatistic also changes the scores of objectives about it.
+func (g *Game) setStatistic(p *entities.Player, kind, name key.Key, value int32) bool {
+	if _, _, ok := scoreboard.StatisticOf(g.data, kind, name); !ok {
 		return false
 	}
-	if p := m.game.personOf(e); p != nil {
-		p.tally.died(m.game.now)
-	}
+	t := g.byBody[p.ID].tally
+	t.settle(g.now)
+	t.counts[statistic{kind, name}] = value
+	g.boards.Set(scoreboard.Criterion{Kind: kind, Name: name}, p.Name, value)
 	return true
 }
 
@@ -129,7 +151,7 @@ func (m mining) Breaking(p blocks.Player, b *blocks.Break) bool {
 		return false
 	}
 	if who := m.game.personOf(p.Body()); who != nil && !who.Creative() {
-		who.tally.add(mined, m.game.data.Blocks[m.game.data.States[b.State].Block].Key, 1)
+		who.count(mined, m.game.data.Blocks[m.game.data.States[b.State].Block].Key, 1)
 	}
 	return true
 }
