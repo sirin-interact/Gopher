@@ -2,6 +2,7 @@ package game
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/netip"
 	"os"
@@ -81,6 +82,7 @@ type chunkStore struct {
 	mu     sync.Mutex
 	images map[geom.ChunkPos]*world.Image
 	mobs   map[geom.ChunkPos][]*nbt.Compound
+	broken bool
 }
 
 func (c *chunkStore) Freeze(col *world.Column, mobs []*nbt.Compound) *world.Image {
@@ -107,6 +109,9 @@ func (c *chunkStore) Save(ctx context.Context, images []*world.Image) error {
 func (c *chunkStore) Load(_ context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.broken {
+		return nil, nil, errors.New("the disk is broken")
+	}
 	im := c.images[p]
 	if im == nil || d.Key != overworld {
 		return nil, nil, nil
