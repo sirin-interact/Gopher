@@ -29,6 +29,9 @@ public interface LiveObjects extends HostModule {
 
     void entityGone(int entity, Why why, EntityInfo last);
 
+    /** What is underneath the chunks that a named generator makes for a world, or null when no plugin has it. */
+    String generator(String key, String name, String wanted);
+
     /** The core made a player an operator, or no longer one. */
     void opChanged(UUID player, boolean op);
 
