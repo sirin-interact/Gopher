@@ -2,6 +2,7 @@ package publish
 
 import (
 	"math/bits"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -20,7 +21,7 @@ var sideOf = [9]int{-1, 2, -1, 0, -1, 1, -1, 3, -1}
 // Uncover tells clients what is behind a block that somebody begins to dig. The caller has checked that it is in reach.
 func (p *Publisher) Uncover(l *tick.Level, at geom.BlockPos) {
 	v := p.levelOf(l).veil
-	if v == nil || len(v.touched) == maxTouched || v.full(at.Chunk()) == nil || v.covered(at) {
+	if v == nil || len(v.touched) == maxTouched || slices.Contains(v.touched, at) || v.full(at.Chunk()) == nil || v.covered(at, solid) {
 		return
 	}
 	v.touched = append(v.touched, at)
@@ -143,6 +144,9 @@ func (m *mask) sent(col *world.Column) {
 		for k, word := range col.ChangedCells(i) {
 			m.wrong[i][k] &^= word
 		}
+		if *m.wrong[i] == (world.Cells{}) {
+			m.wrong[i] = nil
+		}
 	}
 }
 
@@ -152,6 +156,9 @@ func (m *mask) opened(h *hiding, col *world.Column, x, z int32) (found uint64) {
 		i := bits.TrailingZeros64(s)
 		if i > m.veil.top+1 {
 			break
+		}
+		if near := m.wrong[i-1 : min(i+2, len(m.wrong))]; !slices.ContainsFunc(near, func(c *world.Cells) bool { return c != nil }) {
+			continue // clients know everything there
 		}
 		col.ChangedCells(i).Each(func(at int) {
 			if m.veil.kinds[col.StateAt(i, at)]&covers == 0 {

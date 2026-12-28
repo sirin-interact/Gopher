@@ -95,12 +95,68 @@ func TestStartOfDigging(t *testing.T) {
 	for range 1000 {
 		q.Uncover(q.level, at(6, 5, 5))
 	}
+	if n := len(q.levels[0].veil.touched); n != 1 {
+		t.Fatalf("the same place is kept %d times", n)
+	}
+	for i := range int32(1000) {
+		q.Uncover(q.level, at(i%40, 31, i/40))
+	}
 	if n := len(q.levels[0].veil.touched); n != maxTouched {
 		t.Fatalf("%d places are kept", n)
 	}
 	q.step()
 	if more := len(q.tape.Record()) - n; more != 0 || len(q.levels[0].veil.touched) != 0 {
 		t.Fatalf("%d messages for the same block", more)
+	}
+}
+
+func TestStartOfDiggingThroughLava(t *testing.T) {
+	rules := oresOnly
+	rules.NearLava = true
+	p, home := at(5, 5, 5), geom.ChunkPos{}
+	q := solidQuarry(t, rules, map[geom.BlockPos]string{p: "gold_ore", at(6, 5, 5): "lava"}, nil)
+	c := q.join(q.level, 0, 0, 2)
+	q.settled()
+	if c.chunks[home][p] != q.stone || !q.Conceals(q.level, p) {
+		t.Fatal("lava does not cover")
+	}
+	q.Uncover(q.level, p)
+	q.step()
+	if got := c.chunks[home][p]; got != q.ore {
+		t.Fatalf("%d, not the ore", got)
+	}
+}
+
+func TestNewcomersGetNoNewsOfHiddenBlocks(t *testing.T) {
+	q := solidQuarry(t, oresOnly, nil, nil)
+	home, p := geom.ChunkPos{}, at(5, 5, 5)
+	q.drop(home)
+	c := q.join(q.level, 0, 0, 2)
+	for range 5 {
+		q.step()
+	}
+	check := func(why string, c *client) {
+		t.Helper()
+		q.step()
+		if c.fresh[home] != q.tick.Number {
+			t.Fatalf("%s: the chunk does not come with the news", why)
+		}
+		if got := c.chunks[home][p]; got != q.stone {
+			t.Errorf("%s: %d, not stone", why, got)
+		}
+	}
+	q.put(home)
+	q.level.Blocks.Set(p, q.ore)
+	q.Chunk(q.level, home, &out.BlockEntityData{Pos: p, Type: 1})
+	if check("late chunk", c); count[*out.BlockEntityData](c.other) != 0 {
+		t.Error("late chunk: the data of a hidden block came")
+	}
+	q.level.Blocks.Set(p, q.obsidian)
+	q.step()
+	q.level.Blocks.Set(p, q.ore)
+	check("late client", q.join(q.level, 0, 0, 2))
+	if got := c.chunks[home][p]; got != q.ore {
+		t.Errorf("who had the chunk got %d, not the ore", got)
 	}
 }
 
@@ -142,6 +198,9 @@ func TestChangedBlockIsKnown(t *testing.T) {
 	q.step()
 	if c.chunks[home][p] != q.chest || q.levels[0].cells[home].mask.has(p) {
 		t.Fatal("a changed block is not sent as it is")
+	}
+	if q.levels[0].cells[home].mask.wrong[2] != nil {
+		t.Error("an empty section stays in the mask")
 	}
 	q.Chunk(q.level, home, &out.BlockEntityData{Pos: p, Type: 1})
 	q.step()

@@ -29,7 +29,7 @@ func (v *veil) read(col *world.Column, i int, p *plane) {
 	if b.Bits == 0 {
 		k := uint64(v.kinds[b.Single])
 		for w := range p.solid {
-			p.solid[w], p.secret[w] = -(k & 1), -(k >> 1)
+			p.solid[w], p.secret[w] = -(k & 1), -(k >> 1 & 1)
 		}
 		return
 	}
@@ -38,7 +38,7 @@ func (v *veil) read(col *world.Column, i int, p *plane) {
 		for j, s := range p.cells[w*64 : w*64+64] {
 			k := uint64(v.kinds[s])
 			solid |= k & 1 << j
-			hidden |= k >> 1 << j
+			hidden |= k >> 1 & 1 << j
 		}
 		p.solid[w], p.secret[w] = solid, hidden
 	}

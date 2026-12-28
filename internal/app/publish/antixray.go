@@ -28,6 +28,7 @@ type AntiXray struct {
 const (
 	covers uint8 = 1 << iota // nothing behind it can be seen
 	secret                   // clients do not get it while it is covered on all sides
+	solid                    // covers, and unlike lava nobody can dig through it
 )
 
 const (
@@ -86,7 +87,7 @@ func (p *Publisher) veilOf(l *tick.Level) *veil {
 	}
 	for s := range v.kinds {
 		if p.data.States[s].Flags&registry.SolidRender != 0 {
-			v.kinds[s] |= covers
+			v.kinds[s] |= covers | solid
 		}
 	}
 	if o.NearLava {
@@ -158,11 +159,11 @@ func (v *veil) full(p geom.ChunkPos) *world.Column {
 	return nil
 }
 
-// covered reports whether no side of a block can be seen. Chunks that are not loaded cover.
-func (v *veil) covered(p geom.BlockPos) bool {
+// covered reports whether blocks of a kind are on all sides of a place. Chunks that are not loaded count as such.
+func (v *veil) covered(p geom.BlockPos, kind uint8) bool {
 	for _, d := range [6]geom.BlockPos{{Y: -1}, {Y: 1}, {Z: -1}, {Z: 1}, {X: -1}, {X: 1}} {
 		at := geom.BlockPos{X: p.X + d.X, Y: p.Y + d.Y, Z: p.Z + d.Z}
-		if c := v.full(at.Chunk()); c != nil && v.kinds[c.Get(at.X, at.Y, at.Z)]&covers == 0 {
+		if c := v.full(at.Chunk()); c != nil && v.kinds[c.Get(at.X, at.Y, at.Z)]&kind == 0 {
 			return false
 		}
 	}
@@ -172,7 +173,7 @@ func (v *veil) covered(p geom.BlockPos) bool {
 // Conceals reports whether a place is covered, whatever the block there: silence about ores alone would give them away.
 func (p *Publisher) Conceals(l *tick.Level, at geom.BlockPos) bool {
 	v := p.levelOf(l).veil
-	return v != nil && at.Y < v.lowest+int32(v.top)<<4 && v.covered(at)
+	return v != nil && at.Y < v.lowest+int32(v.top)<<4 && v.covered(at, covers)
 }
 
 // trusts reports whether a viewer gets chunks with nothing hidden.
