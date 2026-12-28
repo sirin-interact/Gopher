@@ -77,6 +77,7 @@ val testPlugins = mapOf(
     "witness" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "snoop" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "old" to "com.destroystokyo.paper:paper-api:1.12.2-R0.1-20190714.184133-413",
+    "middle" to "com.destroystokyo.paper:paper-api:1.16.5-R0.1-20211218.082619-371",
 )
 
 val testPluginJars = testPlugins.map { (name, api) ->
@@ -87,7 +88,7 @@ val testPluginJars = testPlugins.map { (name, api) ->
     dependencies.add(sources.compileOnlyConfigurationName, api)
     tasks.named<JavaCompile>(sources.compileJavaTaskName) {
         options.compilerArgs = listOf("-Xlint:none")
-        options.release = if (name == "old") 8 else 21
+        options.release = if (name == "old" || name == "middle") 8 else 21
     }
     tasks.register<Jar>("${name}PluginJar") {
         from(sources.output)

@@ -7,6 +7,7 @@ import gopher.live.entity.Entities;
 import gopher.live.world.state.BlockStates;
 import gopher.value.Values;
 import gopher.value.block.BlockForms;
+import gopher.value.block.BlockNumbers;
 import gopher.value.item.Stacks;
 import java.util.Collection;
 import java.util.List;
@@ -110,7 +111,7 @@ public abstract class HostBlock implements Block {
 
     @Override
     public byte getData() {
-        return OldData.of(getType());
+        return BlockNumbers.of(getBlockData());
     }
 
     @Override

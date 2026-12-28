@@ -141,12 +141,16 @@ class HostTest {
 
     @ParameterizedTest
     @MethodSource("versions")
-    void pluginFromMinecraft112FindsWhatItWasCompiledAgainst(String version) throws IOException {
-        install("old");
-        HostRun run = HostRun.start(version, folder, "plugins", script().toString());
+    void pluginsFromMinecraft112AndMinecraft116FindWhatTheyWereCompiledAgainst(String version) throws IOException {
+        install("old", "middle");
+        HostRun run = HostRun.start(version, folder, "plugins", script("join Alice", "old", "as Alice middle").toString());
         assertAll(
                 () -> assertEquals(0, run.exitCode(), run::toString),
-                () -> assertEquals(List.of("38/38"), run.checks("old"), run::toString));
+                () -> assertEquals(List.of("49/49"), run.checks("old"), run::toString),
+                () -> assertEquals(List.of("13/13"), run.checks("middle"), run::toString),
+                () -> assertEquals(List.of("3/3"), run.checks("entities"), run::toString),
+                () -> assertEquals(HostRun.hasRealPacks() ? List.of("12/12") : run.checks("blocks"), run.checks("blocks"),
+                        run::toString));
     }
 
     @ParameterizedTest

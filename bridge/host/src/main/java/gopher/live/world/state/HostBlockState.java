@@ -3,15 +3,15 @@ package gopher.live.world.state;
 import gopher.live.Fields;
 import gopher.live.Live;
 import gopher.live.world.HostWorld;
-import gopher.live.world.OldData;
 import gopher.live.world.PlannedBlock;
+import gopher.relink.LegacyMaterials;
+import gopher.value.block.BlockNumbers;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtWriter;
 import gopher.value.persistent.DataContainer;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
-import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -182,25 +182,25 @@ public abstract class HostBlockState implements BlockState, Fields {
     @Override
     @SuppressWarnings("deprecation")
     public MaterialData getData() {
-        return OldData.dataOf(getType());
+        return LegacyMaterials.legacy(getType()).getNewData(getRawData());
     }
 
     @Override
     @SuppressWarnings("deprecation")
     public void setData(MaterialData old) {
-        setType(Bukkit.getUnsafe().fromLegacy(old));
+        data = BlockNumbers.block(old.getItemType(), old.getData());
     }
 
     @Override
     @SuppressWarnings("deprecation")
     public byte getRawData() {
-        return OldData.of(getType());
+        return BlockNumbers.of(data);
     }
 
     @Override
     @SuppressWarnings("deprecation")
     public void setRawData(byte old) {
-        setData(new MaterialData(Bukkit.getUnsafe().toLegacy(getType()), old));
+        data = BlockNumbers.block(getType(), old);
     }
 
     @Override
