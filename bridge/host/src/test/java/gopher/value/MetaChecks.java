@@ -82,6 +82,7 @@ import org.bukkit.inventory.meta.components.UseCooldownComponent;
 import org.bukkit.inventory.meta.trim.ArmorTrim;
 import org.bukkit.inventory.meta.trim.TrimMaterial;
 import org.bukkit.inventory.meta.trim.TrimPattern;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.potion.PotionData;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
@@ -263,7 +264,35 @@ final class MetaChecks {
         same(JukeboxSong.CAT, meta.getJukeboxPlayable().getSong());
         same(List.of(Color.BLUE), meta.getCustomModelDataComponent().getColors());
         same(new ItemStack(Material.DIRT, 2), meta.getUseRemainder());
-        fails(IllegalArgumentException.class, () -> meta.setFood(new ItemStack(Material.STONE).getItemMeta().getFood()));
+    }
+
+    /** Where an item has no such component, the API hands out an empty one to fill in. */
+    public static void halfFilledComponentsAreAccepted() {
+        ItemStack stack = new ItemStack(Material.STONE);
+        stack.editMeta(meta -> {
+            FoodComponent food = meta.getFood();
+            food.setNutrition(5);
+            meta.setFood(food);
+            ToolComponent tool = meta.getTool();
+            tool.setDefaultMiningSpeed(3);
+            meta.setTool(tool);
+            EquippableComponent equippable = meta.getEquippable();
+            same(EquipmentSlot.HEAD, equippable.getSlot());
+            equippable.setModel(new NamespacedKey("a", "b"));
+            meta.setEquippable(equippable);
+            UseCooldownComponent cooldown = meta.getUseCooldown();
+            cooldown.setCooldownGroup(new NamespacedKey("a", "b"));
+            meta.setUseCooldown(cooldown);
+        });
+        patch("{'minecraft:food':{nutrition:5,saturation:0.0f},'minecraft:tool':{rules:[],default_mining_speed:3.0f},"
+                + "'minecraft:equippable':{slot:head,asset_id:'a:b'},"
+                + "'minecraft:use_cooldown':{seconds:0.05f,cooldown_group:'a:b'}}", stack);
+    }
+
+    /** The meta of shields was that of any block with content until 1.20.5. */
+    public static void shieldsAreStillBlocksWithContent() {
+        ItemMeta meta = new ItemStack(Material.SHIELD).getItemMeta();
+        holds(meta instanceof ShieldMeta && meta instanceof BlockStateMeta, "older plugins cannot cast it");
     }
 
     private static JukeboxPlayableComponent songOf(JukeboxSong song) {
@@ -547,5 +576,28 @@ final class MetaChecks {
     public static void tagsOfMaterialsWork() {
         needsPack();
         holds(Tag.ITEMS_SWORDS.isTagged(Material.DIAMOND_SWORD), "a sword is a sword");
+    }
+
+    /** Stacks only join when nothing is left of what a plugin took back. */
+    public static void undoneChangesLeaveNoTrace() {
+        ItemStack stack = new ItemStack(Material.STONE);
+        ItemMeta meta = stack.getItemMeta();
+        meta.setDisplayName("x");
+        meta.setDisplayName("");
+        meta.setItemName("");
+        meta.addItemFlags(ItemFlag.values());
+        meta.removeItemFlags(ItemFlag.values());
+        meta.setHideTooltip(true);
+        meta.setHideTooltip(false);
+        meta.setUnbreakable(false);
+        meta.addEnchant(Enchantment.MENDING, 1, true);
+        meta.removeEnchant(Enchantment.MENDING);
+        NamespacedKey key = new NamespacedKey("a", "b");
+        meta.getPersistentDataContainer().set(key, PersistentDataType.INTEGER, 1);
+        meta.getPersistentDataContainer().remove(key);
+        holds(!meta.hasDisplayName() && meta.getItemFlags().isEmpty(), "something is left");
+        same(stack.getItemMeta(), meta);
+        stack.setItemMeta(meta);
+        holds(!stack.hasItemMeta() && stack.isSimilar(new ItemStack(Material.STONE)), "the stack is not plain");
     }
 }

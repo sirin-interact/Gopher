@@ -42,6 +42,8 @@ public final class Synthesizer {
     private final ClassFile writer = ClassFile.of(ClassFile.StackMapsOption.DROP_STACK_MAPS);
     private final Map<String, List<MethodInfo>> traitMethods = new ConcurrentHashMap<>();
     private final Map<String, Class<?>> implementations = new ConcurrentHashMap<>();
+    private final Map<String, Class<?>> registered = new ConcurrentHashMap<>();
+    private final Map<Class<?>, Supplier<Object>> factories = new ConcurrentHashMap<>();
     private final AtomicInteger sequence = new AtomicInteger();
 
     public Synthesizer(ApiLoader loader) {
@@ -118,12 +120,20 @@ public final class Synthesizer {
 
     /** An instance of a class that was registered under its own name. */
     public <T> T create(String className) {
-        return instantiate(load(className), null);
+        Class<?> known = registered.get(className);
+        if (known == null) {
+            registered.put(className, known = load(className));
+        }
+        return instantiate(known, null);
     }
 
     @SuppressWarnings("unchecked")
     public <T> T instantiate(Class<?> implementation, Object state) {
-        Object instance = factory(implementation).get();
+        Supplier<Object> factory = factories.get(implementation);
+        if (factory == null) {
+            factories.put(implementation, factory = factory(implementation));
+        }
+        Object instance = factory.get();
         ((HostObject) instance).gopher$state(state);
         return (T) instance;
     }

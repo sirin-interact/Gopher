@@ -232,8 +232,11 @@ func TestMalformedAnswersToCallsEndTheSession(t *testing.T) {
 // TestDoorbellNobodyReads plays a host that always asks for a bell and never listens. The tick goroutine must not wait for ever.
 func TestDoorbellNobodyReads(t *testing.T) {
 	h, p, _ := pair(t, plugapi.Unsupported{})
-	h.current.Load().doors[0].(*net.TCPConn).SetWriteBuffer(1 << 10)
-	p.doors[0].(*net.TCPConn).SetReadBuffer(1 << 10)
+	door := h.current.Load().doors[0]
+	for err := error(nil); err == nil; { // bells alone need minutes to fill the socket on some systems
+		door.SetWriteDeadline(time.Now().Add(100 * time.Millisecond))
+		_, err = door.Write(make([]byte, 1<<12))
+	}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

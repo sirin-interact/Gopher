@@ -67,14 +67,26 @@ import org.bukkit.persistence.PersistentDataContainer;
 public abstract class HostMeta implements ItemMeta, Damageable, Repairable, BlockDataMeta {
     private static final String NAMESPACE = "minecraft:";
     private static final String FIRE = "#minecraft:is_fire";
+    private static final String TOOLTIP = "tooltip_display";
 
     private ItemKind kind;
     private Compound patch;
     private DataContainer pluginData;
+    private boolean forAnyItem;
 
     void fill(ItemKind kind, Compound patch) {
         this.kind = kind;
         this.patch = patch;
+    }
+
+    /** Files only name the kind of meta, so any item may take over what fits. */
+    HostMeta forAnyItem() {
+        forAnyItem = true;
+        return this;
+    }
+
+    boolean fits(ItemKind item) {
+        return forAnyItem || kind.metaType().isAssignableFrom(item.metaType());
     }
 
     ItemKind kind() {
@@ -144,7 +156,12 @@ public abstract class HostMeta implements ItemMeta, Damageable, Repairable, Bloc
     }
 
     static Object legacy(String text) {
-        return text == null ? null : Texts.toNbt(Texts.fromLegacy(text));
+        return Texts.toNbt(Texts.fromLegacy(text));
+    }
+
+    /** Bukkit takes empty text as no name at all. */
+    private void setLegacyName(String component, String name) {
+        set(component, name == null || name.isEmpty() ? null : legacy(name));
     }
 
     private String legacyText(String component) {
@@ -185,7 +202,7 @@ public abstract class HostMeta implements ItemMeta, Damageable, Repairable, Bloc
 
     @Override
     public void setDisplayName(String name) {
-        set("custom_name", legacy(name));
+        setLegacyName("custom_name", name);
     }
 
     @Override
@@ -220,7 +237,7 @@ public abstract class HostMeta implements ItemMeta, Damageable, Repairable, Bloc
 
     @Override
     public void setItemName(String name) {
-        set("item_name", legacy(name));
+        setLegacyName("item_name", name);
     }
 
     /** Items have not had such names since 1.20.5. */
@@ -382,11 +399,20 @@ public abstract class HostMeta implements ItemMeta, Damageable, Repairable, Bloc
     }
 
     private Set<Object> hidden() {
-        return new LinkedHashSet<>(base("tooltip_display").list("hidden_components"));
+        return new LinkedHashSet<>(base(TOOLTIP).list("hidden_components"));
     }
 
     private void hide(Set<Object> components) {
-        setField("tooltip_display", "hidden_components", components.isEmpty() ? null : List.copyOf(components));
+        setField(TOOLTIP, "hidden_components", components.isEmpty() ? null : List.copyOf(components));
+        dropUsualTooltip();
+    }
+
+    /** Showing everything again leaves no trace, so the stack fits onto untouched ones. */
+    private void dropUsualTooltip() {
+        Object usual = kind.defaults().get(NAMESPACE + TOOLTIP);
+        if (Nbt.equal(get(TOOLTIP), usual == null ? Compound.EMPTY : usual)) {
+            set(TOOLTIP, null);
+        }
     }
 
     @Override
@@ -410,8 +436,9 @@ public abstract class HostMeta implements ItemMeta, Damageable, Repairable, Bloc
     @Override
     public Set<ItemFlag> getItemFlags() {
         Set<ItemFlag> flags = EnumSet.noneOf(ItemFlag.class);
+        Set<Object> hidden = hidden();
         for (ItemFlag flag : ItemFlag.values()) {
-            if (hasItemFlag(flag)) {
+            if (hidden.containsAll(TooltipParts.of(flag))) {
                 flags.add(flag);
             }
         }
@@ -425,12 +452,13 @@ public abstract class HostMeta implements ItemMeta, Damageable, Repairable, Bloc
 
     @Override
     public boolean isHideTooltip() {
-        return base("tooltip_display").flag("hide_tooltip", false);
+        return base(TOOLTIP).flag("hide_tooltip", false);
     }
 
     @Override
     public void setHideTooltip(boolean hide) {
-        setField("tooltip_display", "hide_tooltip", hide);
+        setField(TOOLTIP, "hide_tooltip", hide);
+        dropUsualTooltip();
     }
 
     @Override
@@ -891,7 +919,9 @@ public abstract class HostMeta implements ItemMeta, Damageable, Repairable, Bloc
 
     @Override
     public HostMeta clone() {
-        return Metas.of(kind, patch());
+        HostMeta copy = Metas.of(kind, patch());
+        copy.forAnyItem = forAnyItem;
+        return copy;
     }
 
     @Override

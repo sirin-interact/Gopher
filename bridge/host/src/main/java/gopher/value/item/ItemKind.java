@@ -94,6 +94,11 @@ public final class ItemKind {
         return kinds.block(id);
     }
 
+    /** The type of block entity that the block of this item has, or null. */
+    public String blockEntity() {
+        return kinds.blockEntity(id);
+    }
+
     /** The entity a spawn egg, boat or minecart makes, or null. */
     public String entity() {
         return kinds.entity(id);

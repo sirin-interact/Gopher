@@ -3,6 +3,7 @@ package gopher.value;
 import static gopher.value.Check.fails;
 import static gopher.value.Check.holds;
 import static gopher.value.Check.needsPack;
+import static gopher.value.Check.patch;
 import static gopher.value.Check.same;
 
 import com.google.gson.JsonObject;
@@ -25,6 +26,7 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.configuration.serialization.ConfigurationSerialization;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
@@ -312,5 +314,138 @@ final class StorageChecks {
                     internal: %s
                 """.formatted(internal));
         same("{\"minecraft:custom_data\":{own:{x:1}},\"minecraft:custom_name\":\"x\"}", stack.getItemMeta().getAsString());
+    }
+
+    private static final String BLADE = "id:'minecraft:diamond_sword',components:{'minecraft:custom_name':'Blade'}";
+
+    private static String inside(String item) {
+        return Values.current().protocol() <= 774 ? "{count:1," + item + "}" : "{" + item + "}";
+    }
+
+    /** Boxes and bundles in old files keep their content, which is as old as they are. */
+    public static void itemsInsideOldItemsAreUpgraded() {
+        String box = "{'minecraft:container':[{slot:3,item:" + inside(BLADE) + "}]}";
+        patch(box, fromBytes("""
+                {DataVersion:3700,id:"minecraft:shulker_box",Count:1b,tag:{BlockEntityTag:{Items:[{Slot:3b,
+                id:"minecraft:diamond_sword",Count:1b,tag:{display:{Name:'{"text":"Blade"}'}}}]}}}"""));
+        patch(box, fromBytes("""
+                {DataVersion:3955,id:"minecraft:shulker_box",count:1,components:{"minecraft:container":[{slot:3,
+                item:{id:"minecraft:diamond_sword",count:1,components:{"minecraft:custom_name":'{"text":"Blade"}'}}}]}}"""));
+        String chain = inside("id:'minecraft:iron_chain'");
+        patch("{'minecraft:bundle_contents':[" + chain + "]}", fromBytes("""
+                {DataVersion:3955,id:"minecraft:bundle",count:1,components:{"minecraft:bundle_contents":[
+                {id:"minecraft:chain",count:1},{id:"minecraft:nothing",count:1}]}}"""));
+        patch("{'minecraft:charged_projectiles':[" + inside("id:'minecraft:arrow',components:{'minecraft:lore':[a]}")
+                + "]}", fromBytes("""
+                {DataVersion:4189,id:"minecraft:crossbow",count:1,components:{"minecraft:charged_projectiles":[
+                {id:"minecraft:arrow",count:1,components:{"minecraft:lore":['"a"']}}]}}"""));
+    }
+
+    /** One broken item in a box must not empty the box. */
+    public static void brokenContentLosesOnlyItself() {
+        String start = "{DataVersion:" + Values.current().dataVersion() + ",count:1,id:";
+        patch("{'minecraft:container':[{slot:3,item:" + inside(BLADE) + "}]}", fromBytes(start
+                + "'minecraft:shulker_box',components:{'minecraft:container':[{slot:0,item:{id:'a:b'}},{slot:3,item:{"
+                + "id:'minecraft:diamond_sword',components:{'minecraft:custom_name':Blade,'minecraft:damage':x}}}]}}"));
+        patch("{'minecraft:enchantments':{'minecraft:sharpness':3}}", fromBytes(start
+                + "'minecraft:diamond_sword',components:{'minecraft:enchantments':{'a:b':1,'minecraft:sharpness':3}}}"));
+        patch("{'minecraft:custom_data':{a:1},'minecraft:unbreakable':{}}", fromBytes("""
+                {DataVersion:3700,id:"minecraft:diamond_sword",Count:1b,tag:{a:1,Unbreakable:1b,Enchantments:[1],
+                AttributeModifiers:[{Amount:1.0d}],CanDestroy:[1],display:{Name:3}}}"""));
+    }
+
+    public static void rareTagsOfOldItemsAreKept() {
+        patch("{'minecraft:axolotl/variant':gold,'minecraft:bucket_entity_data':{Health:14.0f}}",
+                fromBytes("{DataVersion:3700,id:'minecraft:axolotl_bucket',Count:1b,tag:{Variant:2,Health:14.0f}}"));
+        patch("{'minecraft:tropical_fish/base_color':yellow,'minecraft:tropical_fish/pattern':stripey,"
+                + "'minecraft:tropical_fish/pattern_color':yellow}", fromBytes("{DataVersion:3955,count:1,"
+                + "id:'minecraft:tropical_fish_bucket',components:{'minecraft:bucket_entity_data':{BucketVariantTag:67371265}}}"));
+        patch("{'minecraft:suspicious_stew_effects':[{id:'minecraft:speed',duration:100}]}", fromBytes(
+                "{DataVersion:3700,id:'minecraft:suspicious_stew',Count:1b,tag:{effects:[{id:'minecraft:speed',duration:100}]}}"));
+        patch("{'minecraft:can_break':{blocks:'minecraft:oak_stairs',state:{facing:north}}}", fromBytes(
+                "{DataVersion:3700,id:'minecraft:stone',Count:1b,tag:{CanDestroy:['minecraft:oak_stairs[facing=north]']}}"));
+        patch("{'minecraft:block_state':{level:'7',waterlogged:'true'}}", fromBytes(
+                "{DataVersion:3700,id:'minecraft:light',Count:1b,tag:{BlockStateTag:{level:7,waterlogged:1b}}}"));
+        patch("{'minecraft:enchantment_glint_override':1b}", fromBytes(
+                "{DataVersion:3700,id:'minecraft:stick',Count:1b,tag:{Enchantments:[{}]}}"));
+        patch("{'minecraft:attribute_modifiers':[{type:'minecraft:max_health',id:"
+                + "'minecraft:00000000-0000-0001-0000-000000000002',amount:2.0d,operation:add_value}]}", fromBytes(
+                "{DataVersion:2230,id:'minecraft:stick',Count:1b,tag:{AttributeModifiers:[{AttributeName:"
+                        + "'generic.maxHealth',Amount:2.0d,Operation:0,UUIDMost:1L,UUIDLeast:2L}]}}"));
+        patch("{'minecraft:profile':{id:[I;0,1,0,2],properties:[{name:textures,value:'dg=='}]}}", fromBytes(
+                "{DataVersion:2230,id:'minecraft:player_head',Count:1b,tag:{SkullOwner:{Name:'longer than sixteen',"
+                        + "Id:'00000000-0000-0001-0000-000000000002',Properties:{textures:[{Value:'dg=='}]}}}}"));
+    }
+
+    /** Where the names of types are missing, only the version pack knows them. */
+    public static void dataOfBlocksAndEntitiesKeepsItsType() {
+        needsPack();
+        patch("{'minecraft:entity_data':{Small:1b,id:'minecraft:armor_stand'}}", fromBytes(
+                "{DataVersion:3700,id:'minecraft:armor_stand',Count:1b,tag:{EntityTag:{Small:1b}}}"));
+        patch("{'minecraft:block_entity_data':{Delay:20s,id:'minecraft:mob_spawner'}}", fromBytes(
+                "{DataVersion:3700,id:'minecraft:spawner',Count:1b,tag:{BlockEntityTag:{Delay:20s}}}"));
+        patch("{'minecraft:potion_contents':{custom_effects:[{id:'minecraft:slowness',duration:9,show_icon:1b}]}}",
+                fromBytes("{DataVersion:3465,id:'minecraft:potion',Count:1b,tag:{CustomPotionEffects:[{Id:2,Duration:9}]}}"));
+    }
+
+    /** Keys that mean something on one item belong to a plugin on any other. */
+    public static void tagsOfPluginsStayCustomData() {
+        String tag = "{author:a,title:t,Items:[x],map:3,effects:[1],Potion:p,instrument:i,Variant:4}";
+        patch("{'minecraft:custom_data':" + tag + "}",
+                fromBytes("{DataVersion:3700,id:'minecraft:diamond_sword',Count:1b,tag:" + tag + "}"));
+    }
+
+    private static ItemStack withMeta(String type, String meta) {
+        return read("item:\n  ==: org.bukkit.inventory.ItemStack\n  v: 3700\n  type: " + type
+                + "\n  meta:\n    ==: ItemMeta\n    " + meta.strip().replace("\n", "\n    ") + "\n");
+    }
+
+    public static void oddFilesLoseOnlyWhatIsOdd() {
+        patch("{'minecraft:custom_name':x,'minecraft:enchantments':{'minecraft:sharpness':255,'minecraft:unbreaking':3}}",
+                withMeta("DIAMOND_SWORD", """
+                meta-type: UNSPECIFIC
+                display-name: '"x"'
+                enchants:
+                  DAMAGE_ALL: 1000
+                  DURABILITY: 3
+                  NOTHING: 1
+                ItemFlags:
+                - HIDE_NOTHING
+                rarity: STRANGE
+                """));
+        ItemMeta plain = withMeta("STONE", """
+                meta-type: UNSPECIFIC
+                display-name: '[Sword]'
+                lore:
+                - '["a"] b'
+                - '[1]'
+                """).getItemMeta();
+        same("[Sword]", plain.getDisplayName());
+        same(List.of("[\"a\"] b", "1"), plain.getLore());
+        patch("{'minecraft:entity_data':{Invisible:1b,Small:1b,id:'minecraft:armor_stand'}}", withMeta("ARMOR_STAND", """
+                meta-type: ARMOR_STAND
+                invisible: true
+                small: true
+                marker: false
+                """));
+        String skin = Base64.getEncoder().encodeToString(StackStorage.compress(NbtWriter.file((Compound) Snbt.parse(
+                "{SkullProfile:{Id:[I;0,1,0,2],Name:Steve,Properties:{textures:[{Value:'dg=='}]}}}"))));
+        holds(((SkullMeta) withMeta("PLAYER_HEAD", """
+                meta-type: SKULL
+                skull-owner: Steve
+                internal: %s
+                """.formatted(skin)).getItemMeta()).getPlayerProfile().hasTextures(), "the skin is gone");
+    }
+
+    /** Without the item around it nothing else says how old a meta is. */
+    public static void metaKnowsItsVersion() {
+        ItemStack stack = new ItemStack(Material.APPLE);
+        ItemMeta meta = stack.getItemMeta();
+        meta.setMaxStackSize(5);
+        same(Values.current().dataVersion(), meta.serialize().get("DataVersion"));
+        stack.setItemMeta((ItemMeta) ConfigurationSerialization.deserializeObject(Map.of("==", "ItemMeta",
+                "meta-type", "UNSPECIFIC", "DataVersion", 3955, "components",
+                Map.of("minecraft:item_name", "'\"x\"'", "minecraft:custom_model_data", "3"))));
+        patch("{'minecraft:item_name':x,'minecraft:custom_model_data':{floats:[3.0f]}}", stack);
     }
 }

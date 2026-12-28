@@ -3,7 +3,6 @@ package gopher.value.meta;
 import gopher.value.Values;
 import gopher.value.item.ItemKind;
 import gopher.value.nbt.Compound;
-import gopher.value.nbt.NbtException;
 import gopher.value.nbt.Snbt;
 import gopher.value.persistent.DataContainer;
 import gopher.value.text.Texts;
@@ -36,7 +35,7 @@ public final class MetaStorage {
             Map.entry("CrossbowMeta", "CROSSBOW"), Map.entry("SuspiciousStewMeta", "SUSPICIOUS_STEW"),
             Map.entry("CompassMeta", "COMPASS"), Map.entry("BundleMeta", "BUNDLE"),
             Map.entry("AxolotlBucketMeta", "AXOLOTL_BUCKET"), Map.entry("MusicInstrumentMeta", "MUSIC_INSTRUMENT"),
-            Map.entry("OminousBottleMeta", "OMINOUS_BOTTLE"));
+            Map.entry("OminousBottleMeta", "OMINOUS_BOTTLE"), Map.entry("ArmorStandMeta", "ARMOR_STAND"));
 
     private MetaStorage() {}
 
@@ -75,6 +74,7 @@ public final class MetaStorage {
             Map<String, Object> components = new LinkedHashMap<>();
             rest.forEach((name, value) -> components.put(name, Snbt.print(value)));
             map.put(StoredKeys.COMPONENTS, components);
+            map.put(StoredKeys.VERSION, Values.current().dataVersion());
         }
         return map;
     }
@@ -100,12 +100,12 @@ public final class MetaStorage {
     @SerializableAs(ALIAS)
     public abstract static class Stored implements ConfigurationSerializable {
         public static ConfigurationSerializable deserialize(Map<String, Object> map) {
-            HostMeta meta = Metas.of(kindFor(map.get(TYPE)), Compound.EMPTY);
+            HostMeta meta = Metas.of(kindFor(map.get(TYPE)), Compound.EMPTY).forAnyItem();
             StoredKeys keys = new StoredKeys(meta, map);
             List.copyOf(map.keySet()).stream().sorted(StoredKeys.ORDER).forEach(key -> {
                 try {
                     keys.read(key, map.get(key));
-                } catch (NbtException | ClassCastException e) {
+                } catch (RuntimeException e) {
                     Values.current().host().logger().warning(
                             "A stored item loses its property " + key + ": " + e.getMessage());
                 }

@@ -134,7 +134,7 @@ public final class Texts {
     }
 
     private static String colorName(TextColor color) {
-        return color instanceof NamedTextColor ? color.toString() : String.format("#%06X", color.value());
+        return color instanceof NamedTextColor ? color.toString() : '#' + LegacyText.hex(color);
     }
 
     private static Object event(Style style, String key) {

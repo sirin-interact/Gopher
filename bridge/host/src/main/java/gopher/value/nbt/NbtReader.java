@@ -2,6 +2,7 @@ package gopher.value.nbt;
 
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -138,8 +139,18 @@ public final class NbtReader {
         if (length > data.remaining()) {
             throw new BufferUnderflowException();
         }
-        char[] text = new char[length];
         int end = data.position() + length;
+        int plain = data.position();
+        while (plain < end && data.get(plain) > 0) {
+            plain++;
+        }
+        if (plain == end && data.hasArray()) {
+            String text = new String(data.array(), data.arrayOffset() + data.position(), length,
+                    StandardCharsets.ISO_8859_1);
+            data.position(end);
+            return text;
+        }
+        char[] text = new char[length];
         int size = 0;
         while (data.position() < end) {
             int first = data.get() & 0xFF;

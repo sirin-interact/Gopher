@@ -33,6 +33,7 @@ public final class ItemKinds {
     private final String[] translations;
     private final int[] remainders;
     private final int[] blocks;
+    private final int[] blockEntities;
     private final int[] entities;
     private final String[][] classes;
     private final Map<Integer, Integer> burnTimes = new HashMap<>();
@@ -53,6 +54,8 @@ public final class ItemKinds {
         translations = items.strings("translation", "");
         remainders = items.ints("craft_remainder");
         blocks = items.ints("block");
+        blockEntities = new Columns(pack.tables().table("block"), shapes.vocabulary().names("block").size())
+                .ints("block_entity");
         entities = items.ints("entity");
         classes = items.stringLists("classes");
 
@@ -161,6 +164,11 @@ public final class ItemKinds {
 
     String block(int id) {
         return blocks[id] == 0 ? null : shapes.vocabulary().names("block").get(blocks[id] - 1);
+    }
+
+    String blockEntity(int id) {
+        int type = blocks[id] == 0 ? 0 : blockEntities[blocks[id] - 1];
+        return type == 0 ? null : shapes.vocabulary().names("block_entity_type").get(type - 1);
     }
 
     String entity(int id) {

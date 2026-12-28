@@ -40,7 +40,8 @@ public final class Metas {
         if (!context.loader().generates(leaf)) {
             ClassSpec spec = ClassSpec.named(leaf + "Base").extending(HostMeta.class.getName())
                     .traits(MetaKinds.traitsOf(type));
-            AliasedClasses.delegate(context, type == ItemMeta.class ? spec : spec.implementing(type.getName()),
+            AliasedClasses.delegate(context, type == ItemMeta.class ? spec : spec.implementing(
+                    MetaKinds.interfacesOf(type).stream().map(Class::getName).toArray(String[]::new)),
                     leaf, MetaStorage.Stored.class);
         }
         return context.synthesizer().load(leaf);
@@ -51,9 +52,9 @@ public final class Metas {
         return ((HostMeta) meta).patch();
     }
 
-    /** The kind of meta, whatever item it is for. */
-    public static Class<? extends ItemMeta> typeOf(ItemMeta meta) {
-        return ((HostMeta) meta).kind().metaType();
+    /** Whether items of this type accept the meta. */
+    public static boolean fits(ItemMeta meta, ItemKind kind) {
+        return ((HostMeta) meta).fits(kind);
     }
 
     /** The components of any meta, without those that only make sense for another type of item. */

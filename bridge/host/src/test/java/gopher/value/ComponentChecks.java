@@ -1,5 +1,6 @@
 package gopher.value;
 
+import static gopher.value.Check.fails;
 import static gopher.value.Check.holds;
 import static gopher.value.Check.needsPack;
 import static gopher.value.Check.patch;
@@ -13,6 +14,7 @@ import gopher.value.data.DataComponents;
 import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
 import gopher.value.nbt.NbtJson;
+import gopher.value.nbt.Snbt;
 import io.papermc.paper.datacomponent.DataComponentType;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.Consumable;
@@ -37,6 +39,7 @@ import io.papermc.paper.registry.RegistryKey;
 import io.papermc.paper.registry.TypedKey;
 import io.papermc.paper.registry.keys.BlockTypeKeys;
 import io.papermc.paper.registry.set.RegistrySet;
+import io.papermc.paper.registry.tag.Tag;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
@@ -51,6 +54,7 @@ import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.util.TriState;
+import org.bukkit.Bukkit;
 import org.bukkit.Color;
 import org.bukkit.DyeColor;
 import org.bukkit.Material;
@@ -230,6 +234,37 @@ final class ComponentChecks {
         stick.copyDataFrom(apple, type -> type == DataComponentTypes.FOOD);
         same(4, stick.getData(DataComponentTypes.FOOD).nutrition());
         holds(stick.matchesWithoutData(new ItemStack(Material.STICK), Set.of(DataComponentTypes.FOOD)), "only food differs");
+    }
+
+    /** The game would lose the whole component when it reads the item again. */
+    public static void valuesTheGameRefusesAreRefusedAtOnce() {
+        for (String component : List.of("food={nutrition:-1,saturation:1}", "use_cooldown={seconds:0}",
+                "minimum_attack_charge=1.5", "weapon={item_damage_per_attack:-1}", "attack_range={max_reach:65}",
+                "consumable={consume_seconds:-1}", "tool={rules:[{blocks:stone,speed:0}]}", "damage=-1")) {
+            fails(IllegalArgumentException.class,
+                    () -> Bukkit.getItemFactory().createItemStack("stone[" + component + "]"));
+        }
+        if (Values.current().protocol() > 774) {
+            fails(IllegalArgumentException.class,
+                    () -> Bukkit.getItemFactory().createItemStack("stone[bundle_contents=[{id:stone,count:100}]]"));
+        }
+    }
+
+    public static void containersAreOrderedBySlot() {
+        same("{\"minecraft:container\":[" + slot(0, "dirt") + "," + slot(2, "apple") + "]}",
+                Snbt.print(Stacks.unwrap(Bukkit.getItemFactory().createItemStack("stone[container=[{slot:2,item:{id:stone}},"
+                        + "{slot:0,item:{id:dirt}},{slot:2,item:{id:apple}}]]")).patch()));
+    }
+
+    private static String slot(int index, String item) {
+        return Snbt.print(Snbt.parse("{slot:" + index + ",item:" + MetaChecks.single(item) + "}"));
+    }
+
+    public static void valuesWithTagsAreEqual() {
+        needsPack();
+        ItemStack sword = new ItemStack(Material.DIAMOND_SWORD);
+        same(sword.getData(DataComponentTypes.REPAIRABLE).types(), sword.getData(DataComponentTypes.REPAIRABLE).types());
+        holds(sword.getData(DataComponentTypes.REPAIRABLE).types() instanceof Tag, "no tag");
     }
 
     /** Reads every value that the codecs of the game have written, through the type of the API and back. */

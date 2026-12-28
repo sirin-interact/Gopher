@@ -1,5 +1,6 @@
 package gopher.value.text;
 
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -17,6 +18,8 @@ public final class LegacyText {
     private static final char SECTION = '\u00a7';
     private static final char HEX = 'x';
     private static final int HEX_LENGTH = 14;
+    private static final int HEX_COLOR_DIGITS = 6;
+    private static final HexFormat HEX_DIGITS = HexFormat.of().withUpperCase();
     private static final String COLOR_CODES = "0123456789abcdef";
     private static final List<NamedTextColor> COLORS = List.of(
             NamedTextColor.BLACK, NamedTextColor.DARK_BLUE, NamedTextColor.DARK_GREEN, NamedTextColor.DARK_AQUA,
@@ -105,6 +108,11 @@ public final class LegacyText {
         return printer.out.toString();
     }
 
+    /** The six digits of a colour. */
+    static String hex(TextColor color) {
+        return HEX_DIGITS.toHexDigits(color.value(), HEX_COLOR_DIGITS);
+    }
+
     private static final class Printer {
         private final StringBuilder out = new StringBuilder();
         private Style current = Style.empty();
@@ -152,9 +160,7 @@ public final class LegacyText {
                 out.append(SECTION).append(COLOR_CODES.charAt(COLORS.indexOf(named)));
             } else {
                 out.append(SECTION).append(HEX);
-                for (char digit : String.format("%06X", color.value()).toCharArray()) {
-                    out.append(SECTION).append(digit);
-                }
+                hex(color).chars().forEach(digit -> out.append(SECTION).append((char) digit));
             }
         }
     }

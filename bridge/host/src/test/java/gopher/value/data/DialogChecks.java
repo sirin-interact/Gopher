@@ -106,6 +106,7 @@ public final class DialogChecks {
 
     public static void buttonsRunPluginCode() {
         List<DialogResponseView> answers = new ArrayList<>();
+        int waiting = DialogCallbacks.waiting();
         DialogAction.CustomClickAction action = DialogAction.customClick(
                 (response, player) -> answers.add(response), ClickCallback.Options.builder().uses(1).build());
         same(DialogCallbacks.CLICK, action.id().asString());
@@ -118,6 +119,7 @@ public final class DialogChecks {
         same(null, answers.get(0).getText("other"));
         holds(!DialogCallbacks.run(DialogCallbacks.CLICK, answer, Audience.empty()), "it could be used only once");
         holds(!DialogCallbacks.run("a:b", answer, Audience.empty()), "somebody else's click");
+        same(waiting, DialogCallbacks.waiting());
     }
 
     public static void instrumentsAreMadeInPlace() {

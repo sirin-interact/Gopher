@@ -62,8 +62,14 @@ public final class StackStorage {
         Compound.Builder components = Compound.builder();
         switch (stored) {
             case String text -> components.putAll(Snbt.parseCompound(text));
-            case Map<?, ?> named -> named.forEach((name, value) -> components.put(name.toString(),
-                    value instanceof String text ? Snbt.parse(text) : ConfigForms.fromConfig(value)));
+            case Map<?, ?> named -> named.forEach((name, value) -> {
+                try {
+                    components.put(name.toString(),
+                            value instanceof String text ? Snbt.parse(text) : ConfigForms.fromConfig(value));
+                } catch (NbtException e) {
+                    OldComponents.warn("A stored item loses its component " + name + ": " + e.getMessage());
+                }
+            });
             case null, default -> { }
         }
         return components.build();
@@ -79,8 +85,7 @@ public final class StackStorage {
             return Stacks.empty();
         }
         HostStack stack = Stacks.of(kind, count);
-        stack.patch(version == Values.current().dataVersion()
-                ? OldComponents.lenient(components) : OldComponents.upgrade(components, version));
+        stack.patch(OldComponents.upgrade(components, version));
         return stack;
     }
 
@@ -117,8 +122,8 @@ public final class StackStorage {
     }
 
     /** The components that the tag of an item from before 1.20.5 stands for. */
-    public static Compound fromOldTag(Compound tag) {
-        return OldTags.toComponents(tag, "");
+    public static Compound fromOldTag(Compound tag, String item) {
+        return OldTags.toComponents(tag, item);
     }
 
     public static byte[] compress(byte[] plain) {

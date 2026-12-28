@@ -8,15 +8,19 @@ import static gopher.value.component.Shapes.FLOAT;
 import static gopher.value.component.Shapes.IDENTIFIER;
 import static gopher.value.component.Shapes.INT;
 import static gopher.value.component.Shapes.LONG;
+import static gopher.value.component.Shapes.NOT_NEGATIVE;
 import static gopher.value.component.Shapes.POSITION;
+import static gopher.value.component.Shapes.POSITIVE;
 import static gopher.value.component.Shapes.STRING;
 import static gopher.value.component.Shapes.UNIT;
 import static gopher.value.component.Shapes.UNSIGNED_BYTE;
 import static gopher.value.component.Shapes.VAR_INT;
 import static gopher.value.component.Shapes.always;
+import static gopher.value.component.Shapes.atLeast;
 import static gopher.value.component.Shapes.between;
 import static gopher.value.component.Shapes.coded;
 import static gopher.value.component.Shapes.compact;
+import static gopher.value.component.Shapes.decimal;
 import static gopher.value.component.Shapes.defaulted;
 import static gopher.value.component.Shapes.like;
 import static gopher.value.component.Shapes.list;
@@ -144,8 +148,8 @@ public final class ComponentShapes {
         Shape enchantments = map(registries.entry("enchantment"), between(1, 255));
         add("custom_data", COMPOUND);
         add("max_stack_size", between(1, 99));
-        add("max_damage", between(1, Integer.MAX_VALUE));
-        add("damage", between(0, Integer.MAX_VALUE));
+        add("max_damage", atLeast(1));
+        add("damage", atLeast(0));
         add("unbreakable", UNIT);
         add("custom_name", text);
         add("item_name", text);
@@ -170,14 +174,14 @@ public final class ComponentShapes {
                 defaulted("strings", list(STRING), List.of()),
                 defaulted("colors", list(COLOR), List.of())));
         add("tooltip_display", tooltipDisplay());
-        add("repair_cost", between(0, Integer.MAX_VALUE));
+        add("repair_cost", atLeast(0));
         add("creative_slot_lock", UNIT);
         add("enchantment_glint_override", BOOL);
         add("intangible_projectile", of(value -> Compound.EMPTY, in -> {
             in.nbt();
             return Compound.EMPTY;
         }));
-        add("enchantable", record(required("value", between(1, Integer.MAX_VALUE))));
+        add("enchantable", record(required("value", atLeast(1))));
         add("repairable", record(required("items", registries.set("item"))));
         add("tooltip_style", IDENTIFIER);
         add("damage_resistant", record(required("types", registries.setOrTag("damage_type"))));
@@ -224,11 +228,11 @@ public final class ComponentShapes {
 
     private Shape consumeEffects() {
         Shape teleport = protocol < V26_3
-                ? record(defaulted("diameter", FLOAT, 16f))
-                : record(defaulted("diameter", FLOAT, 16f), defaulted("directional_particles", BOOL, true));
+                ? record(defaulted("diameter", POSITIVE, 16f))
+                : record(defaulted("diameter", POSITIVE, 16f), defaulted("directional_particles", BOOL, true));
         return list(tagged(registries.entry("consume_effect_type"), Map.of(
                 "minecraft:apply_effects", record(
-                        required("effects", list(registries.effect)), defaulted("probability", FLOAT, 1f)),
+                        required("effects", list(registries.effect)), defaulted("probability", decimal(0, 1), 1f)),
                 "minecraft:remove_effects", record(required("effects", registries.set("mob_effect"))),
                 "minecraft:clear_all_effects", record(),
                 "minecraft:teleport_randomly", teleport,
@@ -238,30 +242,31 @@ public final class ComponentShapes {
     private void addUse() {
         Shape effects = consumeEffects();
         Shape swing = record(
-                defaulted("type", names("none", "whack", "stab"), "whack"), defaulted("duration", VAR_INT, 6));
+                defaulted("type", names("none", "whack", "stab"), "whack"),
+                defaulted("duration", atLeast(protocol < V26_3 ? 1 : 0), 6));
         add("use_effects", record(
                 defaulted("can_sprint", BOOL, false),
                 defaulted("interact_vibrations", BOOL, true),
-                defaulted("speed_multiplier", FLOAT, 0.2f)));
+                defaulted("speed_multiplier", decimal(0, 1), 0.2f)));
         add("food", record(
-                required("nutrition", VAR_INT),
+                required("nutrition", atLeast(0)),
                 required("saturation", FLOAT),
                 defaulted("can_always_eat", BOOL, false)));
         add("consumable", record(
-                defaulted("consume_seconds", FLOAT, 1.6f),
+                defaulted("consume_seconds", NOT_NEGATIVE, 1.6f),
                 defaulted("animation", names("none", "eat", "drink", "block", "bow", "trident", "crossbow", "spyglass",
                         "toot_horn", "brush", "bundle", "spear"), "eat"),
                 soundWithDefault("sound", "minecraft:entity.generic.eat"),
                 defaulted("has_consume_particles", BOOL, true),
                 defaulted("on_consume_effects", effects, List.of())));
         add("use_remainder", registries.item);
-        add("use_cooldown", record(required("seconds", FLOAT), optional("cooldown_group", IDENTIFIER)));
+        add("use_cooldown", record(required("seconds", POSITIVE), optional("cooldown_group", IDENTIFIER)));
         add("death_protection", record(defaulted("death_effects", effects, List.of())));
         add("swing_animation", swing);
         add("attack_animation", swing);
         add("interact_animation", swing);
         add("block_transformer", registries.entry("block_transformer"));
-        add("villager_food", record(required("nutrition", VAR_INT)));
+        add("villager_food", record(required("nutrition", atLeast(1))));
         add("dispense_behavior", of(registries.entry("dispense_behavior")::normalise, Wire::nbt));
         add("ominous_bottle_amplifier", between(0, 4));
         add("glider", UNIT);
@@ -277,29 +282,30 @@ public final class ComponentShapes {
     private void addCombat() {
         Shape sound = registries.sound();
         Shape condition = record(
-                required("max_duration_ticks", VAR_INT),
+                required("max_duration_ticks", atLeast(0)),
                 defaulted("min_speed", FLOAT, 0f),
                 defaulted("min_relative_speed", FLOAT, 0f));
-        add("minimum_attack_charge", FLOAT);
+        add("minimum_attack_charge", decimal(0, 1));
         add("damage_type", registries.entryOrName("damage_type"));
         add("tool", record(
                 required("rules", list(record(
                         required("blocks", registries.set("block")),
-                        optional("speed", FLOAT),
+                        optional("speed", POSITIVE),
                         optional("correct_for_drops", BOOL)))),
                 defaulted("default_mining_speed", FLOAT, 1f),
-                defaulted("damage_per_block", VAR_INT, 1),
+                defaulted("damage_per_block", atLeast(0), 1),
                 defaulted("can_destroy_blocks_in_creative", BOOL, true)));
         add("weapon", record(
-                defaulted("item_damage_per_attack", VAR_INT, 1),
-                defaulted("disable_blocking_for_seconds", FLOAT, 0f)));
+                defaulted("item_damage_per_attack", atLeast(0), 1),
+                defaulted("disable_blocking_for_seconds", NOT_NEGATIVE, 0f)));
+        Shape reach = decimal(0, 64);
         add("attack_range", record(
-                defaulted("min_reach", FLOAT, 0f),
-                defaulted("max_reach", FLOAT, 3f),
-                defaulted("min_creative_reach", FLOAT, 0f),
-                defaulted("max_creative_reach", FLOAT, 5f),
-                defaulted("hitbox_margin", FLOAT, 0.3f),
-                defaulted("mob_factor", FLOAT, 1f)));
+                defaulted("min_reach", reach, 0f),
+                defaulted("max_reach", reach, 3f),
+                defaulted("min_creative_reach", reach, 0f),
+                defaulted("max_creative_reach", reach, 5f),
+                defaulted("hitbox_margin", decimal(0, 1), 0.3f),
+                defaulted("mob_factor", decimal(0, 2), 1f)));
         add("equippable", record(
                 required("slot", names("mainhand", "feet", "legs", "chest", "head", "offhand", "body", "saddle")),
                 soundWithDefault("equip_sound", "minecraft:item.armor.equip_generic"),
@@ -313,16 +319,16 @@ public final class ComponentShapes {
                 defaulted("can_be_sheared", BOOL, false),
                 soundWithDefault("shearing_sound", "minecraft:item.shears.snip")));
         add("blocks_attacks", record(
-                defaulted("block_delay_seconds", FLOAT, 0f),
-                defaulted("disable_cooldown_scale", FLOAT, 1f),
+                defaulted("block_delay_seconds", NOT_NEGATIVE, 0f),
+                defaulted("disable_cooldown_scale", NOT_NEGATIVE, 1f),
                 defaulted("damage_reductions", list(record(
-                        defaulted("horizontal_blocking_angle", FLOAT, 90f),
+                        defaulted("horizontal_blocking_angle", POSITIVE, 90f),
                         optional("type", registries.set("damage_type")),
                         required("base", FLOAT),
                         required("factor", FLOAT))),
                         List.of(Compound.builder().put("base", 0f).put("factor", 1f).build())),
                 defaulted("item_damage", record(
-                        required("threshold", FLOAT), required("base", FLOAT), required("factor", FLOAT)),
+                        required("threshold", NOT_NEGATIVE), required("base", FLOAT), required("factor", FLOAT)),
                         Compound.builder().put("threshold", 1f).put("base", 0f).put("factor", 1f).build()),
                 optional("bypassed_by", registries.setOrTag("damage_type")),
                 optional("block_sound", sound),
@@ -333,8 +339,8 @@ public final class ComponentShapes {
                 optional("sound", sound),
                 optional("hit_sound", sound)));
         add("kinetic_weapon", record(
-                defaulted("contact_cooldown_ticks", VAR_INT, 10),
-                defaulted("delay_ticks", VAR_INT, 0),
+                defaulted("contact_cooldown_ticks", atLeast(0), 10),
+                defaulted("delay_ticks", atLeast(0), 0),
                 optional("dismount_conditions", condition),
                 optional("knockback_conditions", condition),
                 optional("damage_conditions", condition),
@@ -343,7 +349,8 @@ public final class ComponentShapes {
                 optional("sound", sound),
                 optional("hit_sound", sound)));
         add("mob_visibility", record(
-                required("targeting_entity_types", registries.set("entity_type")), required("visibility", FLOAT)));
+                required("targeting_entity_types", registries.set("entity_type")),
+                required("visibility", decimal(0, 10))));
     }
 
     private void addContents() {
@@ -356,7 +363,7 @@ public final class ComponentShapes {
                 optional("custom_color", INT),
                 defaulted("custom_effects", list(registries.effect), List.of()),
                 optional("custom_name", STRING))));
-        add("potion_duration_scale", FLOAT);
+        add("potion_duration_scale", NOT_NEGATIVE);
         add("suspicious_stew_effects", list(record(
                 required("id", registries.entry("mob_effect")), defaulted("duration", VAR_INT, 160))));
         add("entity_data", registries.typed("entity_type"));
@@ -433,12 +440,12 @@ public final class ComponentShapes {
 
     private Shape instrument() {
         Shapes.Field sound = required("sound_event", registries.sound());
-        Shapes.Field duration = required("use_duration", FLOAT);
-        Shapes.Field range = required("range", FLOAT);
+        Shapes.Field duration = required("use_duration", protocol < V26_3 ? POSITIVE : NOT_NEGATIVE);
+        Shapes.Field range = required("range", POSITIVE);
         Shapes.Field description = required("description", registries.text);
         return protocol < V26_3
                 ? record(sound, duration, range, description)
-                : record(sound, duration, range, defaulted("durability_damage", VAR_INT, 0), description);
+                : record(sound, duration, range, defaulted("durability_damage", atLeast(0), 0), description);
     }
 
     private void addBlocks() {

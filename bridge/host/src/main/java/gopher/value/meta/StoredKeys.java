@@ -2,6 +2,7 @@ package gopher.value.meta;
 
 import com.destroystokyo.paper.profile.PlayerProfile;
 import gopher.relink.ApiNames;
+import gopher.value.data.Elements;
 import gopher.value.data.EnumForms;
 import gopher.value.data.Forms;
 import gopher.value.nbt.Compound;
@@ -11,16 +12,13 @@ import gopher.value.profile.StoredProfiles;
 import gopher.value.storage.ConfigForms;
 import gopher.value.storage.OldComponents;
 import gopher.value.storage.StackStorage;
-import gopher.value.storage.TooltipParts;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
 import org.bukkit.DyeColor;
@@ -39,12 +37,13 @@ import org.bukkit.potion.PotionEffect;
 /** The keys under which Paper has stored item meta since 1.13, and what they mean today. */
 final class StoredKeys {
     static final String COMPONENTS = "components";
+    static final String VERSION = "DataVersion";
     private static final String OLD_TAG = "internal";
 
     /** Whole tags first, so that the keys next to them win. */
     static final Comparator<String> ORDER = Comparator.comparing(key -> !key.equals(OLD_TAG));
 
-    private static final int COLOR_BITS = 0xFF;
+    private static final int LARGEST_LEVEL = 255;
 
     private final HostMeta meta;
     private final Map<String, Object> all;
@@ -58,13 +57,14 @@ final class StoredKeys {
         switch (key) {
             case "display-name" -> meta.set("custom_name", OldComponents.text(value));
             case "item-name" -> meta.set("item_name", OldComponents.text(value));
+            case "loc-name" -> meta.set("item_name", Compound.of("translate", value));
             case "lore" -> meta.set("lore", list(value).stream().map(OldComponents::text).toList());
             case "custom-model-data" -> meta.set("custom_model_data", value instanceof Number number
                     ? Compound.of("floats", List.of(number.floatValue())) : ConfigForms.fromConfig(value));
             case "enchants" -> meta.set("enchantments", levels(value));
             case "stored-enchants" -> meta.set("stored_enchantments", levels(value));
             case "attribute-modifiers" -> meta.set("attribute_modifiers", modifiers((Map<?, ?>) value));
-            case "ItemFlags" -> list(value).forEach(flag -> hide((String) flag));
+            case "ItemFlags" -> list(value).forEach(flag -> hide(flag.toString()));
             case "Unbreakable" -> meta.setUnbreakable((Boolean) value);
             case "glider" -> meta.setGlider((Boolean) value);
             case "hide-tool-tip" -> meta.setHideTooltip((Boolean) value);
@@ -84,8 +84,10 @@ final class StoredKeys {
             case "canDestroy" -> meta.set("can_break", blocks(value));
             case "canPlaceOn" -> meta.set("can_place_on", blocks(value));
             case OLD_TAG -> readTag(tag((String) value));
-            case "unhandled" -> setAll(OldComponents.lenient(tag((String) value)));
-            case COMPONENTS -> setAll(StackStorage.componentsOf(value));
+            case "unhandled" -> setAll(OldComponents.upgrade(tag((String) value)));
+            case COMPONENTS -> setAll(all.get(VERSION) instanceof Number version
+                    ? OldComponents.upgrade(StackStorage.componentsOf(value), version.intValue())
+                    : OldComponents.upgrade(StackStorage.componentsOf(value)));
             default -> readSpecial(key, value);
         }
     }
@@ -97,12 +99,22 @@ final class StoredKeys {
 
     private void readSpecial(String key, Object value) {
         switch (key) {
-            case "skull-owner" -> meta.set("profile", value instanceof PlayerProfile profile
-                    ? StoredProfiles.stored(profile) : Compound.of("name", value));
+            case "skull-owner" -> {
+                if (value instanceof PlayerProfile profile) {
+                    meta.set("profile", StoredProfiles.stored(profile));
+                } else if (!meta.has("profile")) {
+                    meta.set("profile", Compound.of("name", value));
+                }
+            }
             case "color" -> meta.set("dyed_color", ((Color) value).asRGB());
+            case "display-map-color" -> PlaceMetas.Map.setColor(meta, (Color) value);
             case "trim" -> meta.set("trim", ConfigForms.fromConfig(value));
             case "scaling" -> meta.set("map_post_processing", (Boolean) value ? "scale" : null);
-            case "potion-type" -> meta.setField("potion_contents", "potion", potion((String) value));
+            case "potion-type" -> {
+                if (!((String) value).endsWith("empty")) {
+                    meta.setField("potion_contents", "potion", ((String) value).toLowerCase(Locale.ROOT));
+                }
+            }
             case "custom-color" -> meta.setField("potion_contents", "custom_color", Forms.stored((Color) value));
             case "custom-name" -> meta.setField("potion_contents", "custom_name", value);
             case "custom-effects" -> meta.setField("potion_contents", "custom_effects",
@@ -120,7 +132,12 @@ final class StoredKeys {
             case "Recipes" -> meta.set("recipes", list(value));
             case "axolotl-variant" -> meta.set("axolotl/variant",
                     EnumForms.stored(Axolotl.Variant.values()[((Number) value).intValue()]));
-            case "fish-variant" -> fish(((Number) value).intValue());
+            case "fish-variant" -> setAll(OldComponents.fish(((Number) value).intValue()));
+            case "invisible" -> CreatureMetas.ArmorStand.setInvisible(meta, (Boolean) value);
+            case "no-base-plate" -> CreatureMetas.ArmorStand.setNoBasePlate(meta, (Boolean) value);
+            case "show-arms" -> CreatureMetas.ArmorStand.setShowArms(meta, (Boolean) value);
+            case "small" -> CreatureMetas.ArmorStand.setSmall(meta, (Boolean) value);
+            case "marker" -> CreatureMetas.ArmorStand.setMarker(meta, (Boolean) value);
             case "entity-tag", "entity_snapshot" -> meta.set("entity_data", tag((String) value));
             case "LodestonePosTracked" -> meta.setField("lodestone_tracker", "tracked", ConfigForms.fromConfig(value));
             case "LodestonePosWorld" -> lodestone((String) value);
@@ -140,7 +157,12 @@ final class StoredKeys {
     /** Levels by name, which can be the name of the constant or one from before 1.20.5. */
     private static Object levels(Object value) {
         Compound.Builder levels = Compound.builder();
-        ((Map<?, ?>) value).forEach((name, level) -> levels.put(enchantment(name.toString()), level));
+        ((Map<?, ?>) value).forEach((name, level) -> {
+            String enchantment = enchantment(name.toString());
+            if (((Number) level).intValue() > 0 && Elements.find(Enchantment.class, enchantment) != null) {
+                levels.put(enchantment, Math.min(((Number) level).intValue(), LARGEST_LEVEL));
+            }
+        });
         return levels.build();
     }
 
@@ -166,9 +188,11 @@ final class StoredKeys {
     private void hide(String name) {
         String present = name.equals("HIDE_POTION_EFFECTS") || name.equals("HIDE_ITEM_SPECIFICS")
                 ? "HIDE_ADDITIONAL_TOOLTIP" : name;
-        Set<Object> hidden = new LinkedHashSet<>(meta.base("tooltip_display").list("hidden_components"));
-        hidden.addAll(TooltipParts.of(ItemFlag.valueOf(present)));
-        meta.setField("tooltip_display", "hidden_components", List.copyOf(hidden));
+        for (ItemFlag flag : ItemFlag.values()) {
+            if (flag.name().equals(present)) {
+                meta.addItemFlags(flag);
+            }
+        }
     }
 
     private Compound mergedCustomData(Compound data) {
@@ -196,7 +220,7 @@ final class StoredKeys {
     }
 
     private void readTag(Compound tag) {
-        setAll(OldComponents.upgrade(StackStorage.fromOldTag(tag), OldComponents.FIRST));
+        setAll(OldComponents.upgrade(StackStorage.fromOldTag(tag, meta.kind().name()), OldComponents.FIRST));
     }
 
     private void setAll(Compound components) {
@@ -205,10 +229,6 @@ final class StoredKeys {
                 meta.set(name.substring("minecraft:".length()), value);
             }
         });
-    }
-
-    private static String potion(String name) {
-        return name.toLowerCase(Locale.ROOT);
     }
 
     private static Object stew(Object effect) {
@@ -226,21 +246,6 @@ final class StoredKeys {
             }
         }
         return templates;
-    }
-
-    /** Pattern in the two low bytes, then the colours of body and pattern. */
-    private void fish(int variant) {
-        int pattern = variant & 0xFFFF;
-        List<String> small = List.of("kob", "sunstreak", "snooper", "dasher", "brinely", "spotty");
-        List<String> large = List.of("flopper", "stripey", "glitter", "blockfish", "betty", "clayfish");
-        int index = Math.clamp(pattern >> 8, 0, small.size() - 1);
-        meta.set("tropical_fish/pattern", (pattern & COLOR_BITS) == 0 ? small.get(index) : large.get(index));
-        meta.set("tropical_fish/base_color", dye(variant >> 16));
-        meta.set("tropical_fish/pattern_color", dye(variant >> 24));
-    }
-
-    private static String dye(int id) {
-        return EnumForms.stored(DyeColor.values()[id & 0xF]);
     }
 
     private void lodestone(String world) {
