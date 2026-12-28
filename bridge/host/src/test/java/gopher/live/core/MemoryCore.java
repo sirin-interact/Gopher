@@ -763,7 +763,7 @@ public final class MemoryCore implements Link {
                 String login = entity(in.i32()).login;
                 in.uuid();
                 tell(login + " looks like " + in.str());
-                in.list(In::str);
+                in.list(property -> property.str() + property.str() + property.opt(In::str));
             }
             default -> throw error(Err.UNSUPPORTED, "op " + op);
         }
