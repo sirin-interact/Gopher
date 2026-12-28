@@ -206,7 +206,7 @@ public final class HostProcess implements Calls {
 
     @Override
     public List<Node> tree(int player) {
-        return runtime.commands().tree((Player) live.sender(player)).stream().map(HostProcess::node).toList();
+        return settled(() -> runtime.commands().tree((Player) live.sender(player)).stream().map(HostProcess::node).toList());
     }
 
     private static Node node(TreeNode node) {
@@ -251,6 +251,6 @@ public final class HostProcess implements Calls {
 
     @Override
     public String generator(String key, String name, String wanted) {
-        return live.generator(key, name, wanted);
+        return settled(() -> live.generator(key, name, wanted));
     }
 }
