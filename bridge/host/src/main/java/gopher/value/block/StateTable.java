@@ -82,6 +82,10 @@ public final class StateTable {
         return (flags[state] & masks[flag.ordinal()]) != 0;
     }
 
+    public int count() {
+        return flags.length;
+    }
+
     public float hardness(int state) {
         return (float) hardness[state];
     }
