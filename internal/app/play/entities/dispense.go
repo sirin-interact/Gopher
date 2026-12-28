@@ -19,8 +19,8 @@ type Dispenser struct {
 	How   *registry.Dispense
 }
 
-// Dispense lets a dispenser do something of a kind to entities, or make one. It returns what is left of the items, and false when
-// nothing happens.
+// Dispense lets a dispenser do something of a kind to entities, or make one. It returns what is left of the items, which counts
+// only when something happens.
 func (s *Entities) Dispense(kind string, d Dispenser) (left item.Stack, ok bool) {
 	front := beside(d.At, d.Way)
 	used := shrunk(d.Item)

@@ -55,6 +55,25 @@ func (w *whim) Striking(*entity.Entity, *Impact) bool                       { re
 func (w *whim) Boarding(_, _ *entity.Entity) bool                           { return w.answer() }
 func (w *whim) Leaving(_, _ *entity.Entity) bool                            { return w.answer() }
 
+func (w *whim) Bending(_, _ *entity.Entity, _ *BowShot) bool            { return w.answer() }
+func (w *whim) Splashing(*entity.Entity, []Splash) bool                 { return w.answer() }
+func (w *whim) Consuming(*Player, *item.Stack, bool, **item.Stack) bool { return w.answer() }
+func (w *whim) Cracking(_, _ *entity.Entity, _ *float32) bool           { return w.answer() }
+func (w *whim) Rolls() bool                                             { return true }
+func (w *whim) Rolled(*entity.Entity, entity.Body)                      { w.answer() }
+func (w *whim) Targeting(_ *entity.Entity, to **entity.Entity, _ Aim) bool {
+	if p := w.b.players; w.r.IntN(20) == 0 && len(p) > 0 {
+		*to = p[w.r.IntN(len(p))].Entity
+	}
+	return w.answer()
+}
+func (w *whim) Resting(_ *Player, _ geom.BlockPos, how BedResult) BedResult {
+	if !w.answer() {
+		return NoReason
+	}
+	return how
+}
+
 // mischief does one random thing that some part of the server could do at any time.
 func (b *lab) mischief(r *rand.Rand) {
 	levels := []*room{b.rooms[0], b.rooms[1]}
@@ -87,6 +106,7 @@ func (b *lab) mischief(r *rand.Rand) {
 		}
 	}
 	b.nonsense(r, at(), some)
+	b.magic(r, at(), some)
 	place := at()
 	b.DropItem(place.Level, place.Pos, geom.Vec3{X: 0.1}, b.stack([]string{"stone", "egg", "iron_chestplate"}[r.IntN(3)], 1), r.Int32N(20))
 	if r.IntN(3) == 0 {
@@ -134,6 +154,66 @@ func (b *lab) mischief(r *rand.Rand) {
 		}
 		q.Client = p.Client
 		b.Join(q, place)
+	}
+}
+
+// magic does something with effects, items in use, beds or dispensers.
+func (b *lab) magic(r *rand.Rand, at Place, some *entity.Entity) {
+	oneOf := func(names ...string) string { return names[r.IntN(len(names))] }
+	if some != nil {
+		switch r.IntN(6) {
+		case 0, 1:
+			ticks := r.Int32N(200)
+			if ticks == 0 {
+				ticks = Endless
+			}
+			b.AddEffect(some, Effect{ID: registry.ID(r.IntN(len(b.data.Effects))), Level: r.Int32N(256), Ticks: ticks, Flags: Visible})
+		case 2:
+			b.RemoveEffect(some, registry.ID(r.IntN(len(b.data.Effects))))
+		case 3:
+			b.ClearEffects(some)
+		case 4:
+			if len(b.players) > 0 {
+				b.SetTarget(some, b.players[r.IntN(len(b.players))].Entity, AimByPlugin)
+			}
+		}
+	}
+	block := blockAt(at.Pos)
+	if r.IntN(4) == 0 {
+		kinds := []string{"shoot_projectile", "spawn_mob", "place_boat", "place_minecart", "equip", "shear"}
+		names := []string{"arrow", "cow_spawn_egg", "oak_boat", "minecart", "iron_chestplate", "shears"}
+		n := r.IntN(len(kinds))
+		b.Dispense(kinds[n], Dispenser{Level: at.Level, At: block, Way: geom.Face(r.IntN(6)), Item: b.stack(names[n], 1+r.Int32N(3)), How: &registry.Dispense{Power: 1.1, Uncertainty: 6, Scale: 0.7}})
+	}
+	if len(b.players) == 0 {
+		return
+	}
+	p := b.players[r.IntN(len(b.players))]
+	off := r.IntN(4) == 0
+	switch r.IntN(9) {
+	case 0, 1:
+		p.Inventory.Set(r.IntN(allSlots), b.stack("arrow", 5))
+		b.hold(p, oneOf("bread", "golden_apple", "chorus_fruit", "milk_bucket", "bow", "crossbow", "trident", "shield", "snowball", "leather_boots", "oak_boat", "splash_potion"), 1+r.Int32N(3))
+		b.UseItem(p, off)
+	case 2:
+		p.Inventory.Set(p.Held, b.potion(oneOf("potion", "splash_potion", "lingering_potion", "tipped_arrow"), oneOf("swiftness", "strong_healing", "unknown")))
+		b.UseItem(p, off)
+	case 3, 4:
+		b.Release(p)
+	case 5:
+		b.StopUsing(p)
+	case 6:
+		if alive(p.Entity) {
+			head := blockAt(p.Body.Pos)
+			b.GoToBed(p, Bed{Head: head, Foot: beside(head, geom.South), Way: geom.North}, BedResult(r.IntN(4)))
+		}
+	case 7:
+		b.WakeUp(p)
+	case 8:
+		if alive(p.Entity) {
+			b.hold(p, oneOf("cow_spawn_egg", "minecart", "oak_boat"), 2)
+			b.UseOn(p, off, block, geom.Face(r.IntN(6)))
+		}
 	}
 }
 
@@ -189,6 +269,10 @@ func (b *lab) nonsense(r *rand.Rand, at Place, some *entity.Entity) {
 		}
 	case 9:
 		if p != nil && alive(p.Entity) {
+			if r.IntN(4) > 0 {
+				b.Teleport(p.Entity, Place{Level: b.Level(some), Pos: plus(some.Body.Pos, geom.Vec3{X: 1})}, "PLUGIN")
+			}
+			b.hold(p, []string{"iron_sword", "iron_axe", "trident", "stone"}[r.IntN(4)], 1)
 			b.Attack(p, some)
 		}
 	case 10:
@@ -306,6 +390,10 @@ func TestAnythingAtAnyTime(t *testing.T) {
 		for step := range 150 {
 			for range 3 {
 				b.mischief(r)
+			}
+			if step%10 == 0 {
+				b.Respawn(b.players[r.IntN(len(b.players))], Place{Level: b.level, Pos: geom.Vec3{X: 5, Y: 66}})
+				b.pass(35) // long enough for a meal
 			}
 			b.pass(1)
 			b.check(step)
