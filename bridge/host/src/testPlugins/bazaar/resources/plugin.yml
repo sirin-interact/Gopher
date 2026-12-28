@@ -1,0 +1,7 @@
+name: BazaarPlugin
+version: "1.0"
+main: bazaar.BazaarPlugin
+api-version: "1.21"
+commands:
+  bazaar:
+    description: Trades, grows and builds, and says what came of it

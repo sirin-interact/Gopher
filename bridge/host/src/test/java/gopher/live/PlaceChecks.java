@@ -1,0 +1,208 @@
+package gopher.live;
+
+import static gopher.live.LiveChecks.core;
+import static gopher.live.LiveChecks.world;
+import static gopher.value.Check.fails;
+import static gopher.value.Check.holds;
+import static gopher.value.Check.needsPack;
+import static gopher.value.Check.same;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+import org.bukkit.Bukkit;
+import org.bukkit.ChunkSnapshot;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.TreeType;
+import org.bukkit.block.Beacon;
+import org.bukkit.block.Biome;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.BlockState;
+import org.bukkit.block.Chest;
+import org.bukkit.block.CreatureSpawner;
+import org.bukkit.block.DecoratedPot;
+import org.bukkit.block.Sign;
+import org.bukkit.block.data.Rotatable;
+import org.bukkit.block.sign.Side;
+import org.bukkit.block.spawner.SpawnRule;
+import org.bukkit.block.spawner.SpawnerEntry;
+import org.bukkit.block.structure.Mirror;
+import org.bukkit.block.structure.StructureRotation;
+import org.bukkit.entity.Arrow;
+import org.bukkit.entity.Cow;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.SpawnCategory;
+import org.bukkit.potion.PotionEffectType;
+import org.bukkit.structure.Structure;
+import org.bukkit.structure.StructureManager;
+import org.bukkit.util.BlockVector;
+import org.bukkit.util.BoundingBox;
+import org.bukkit.util.Vector;
+
+/** Power, plants, structures and blocks that remember something. */
+@SuppressWarnings("deprecation")
+final class PlaceChecks {
+    private static final Random DICE = new Random(1);
+
+    private PlaceChecks() {}
+
+    public static void blocksKnowTheirPower() {
+        Block block = world().getBlockAt(0, 70, 0);
+        core.extras().power(9);
+        holds(!block.isBlockPowered() && block.isBlockIndirectlyPowered(), "from beside");
+        same(9, block.getBlockPower());
+        same(9, block.getBlockPower(BlockFace.NORTH));
+        holds(block.isBlockFacePowered(BlockFace.UP) && block.isBlockFaceIndirectlyPowered(BlockFace.UP), "from above");
+        fails(IllegalArgumentException.class, () -> block.getBlockPower(BlockFace.NORTH_EAST));
+        core.extras().power(0);
+        holds(!block.isBlockIndirectlyPowered(), "nothing");
+        holds(block.applyBoneMeal(BlockFace.UP), "it grows");
+    }
+
+    public static void treesGrow() {
+        Location at = new Location(world(), 60, 70, 60);
+        holds(world().generateTree(at, TreeType.TREE), "a tree");
+        same(Material.OAK_LOG, at.getBlock().getType());
+        holds(!world().generateTree(new Location(world(), 60, 250, 60), TreeType.TREE), "no room");
+        holds(!world().generateTree(at, TreeType.CHORUS_PLANT), "the core cannot");
+        List<Material> planned = new ArrayList<>();
+        Location other = at.clone().add(5, 0, 0);
+        holds(world().generateTree(other, DICE, TreeType.BIRCH, (BlockState state) -> {
+            planned.add(state.getType());
+            return state.getY() != 71;
+        }), "with a hole");
+        same(List.of(Material.BIRCH_LOG, Material.BIRCH_LOG, Material.BIRCH_LOG, Material.BIRCH_LOG), planned);
+        same(Material.AIR, other.getBlock().getRelative(0, 1, 0).getType());
+        same(Material.BIRCH_LOG, other.getBlock().getRelative(0, 2, 0).getType());
+    }
+
+    public static void boxesCollide() {
+        Block fence = world().getBlockAt(70, 70, 70);
+        fence.setType(Material.STONE);
+        holds(world().hasCollisionsIn(new BoundingBox(69.5, 70.5, 69.5, 70.5, 72, 70.5)), "a stone");
+        holds(!world().hasCollisionsIn(new BoundingBox(69, 72, 69, 71, 73, 71)), "air");
+        fence.setType(Material.AIR);
+        Arrow arrow = world().spawnArrow(new Location(world(), 0, 80, 0), new Vector(1, 0, 0), 2, 0);
+        same(2.0, arrow.getVelocity().length());
+        arrow.remove();
+    }
+
+    public static void worldsHaveAClimate() {
+        needsPack();
+        Block block = world().getBlockAt(80, 70, 80);
+        block.setBiome(Biome.DESERT);
+        same(2.0, block.getTemperature());
+        same(0.0, block.getHumidity());
+        same(70, world().getSpawnLimit(SpawnCategory.MONSTER));
+        same(70, Bukkit.getMonsterSpawnLimit());
+        ChunkSnapshot empty = world().getEmptyChunkSnapshot(5, 5, true, true);
+        holds(empty.isSectionEmpty(0) && empty.getBlockType(3, 70, 3).isAir(), "air");
+    }
+
+    // ---- structures ----
+
+    private static Structure hut() {
+        Block corner = world().getBlockAt(100, 70, 100);
+        corner.setType(Material.STONE);
+        corner.getRelative(2, 0, 0).setBlockData(Bukkit.createBlockData("minecraft:oak_stairs[facing=east]"));
+        corner.getRelative(0, 1, 0).setBlockData(Bukkit.createBlockData("minecraft:oak_sign[rotation=0]"));
+        Sign sign = (Sign) corner.getRelative(0, 1, 0).getState();
+        sign.getSide(Side.FRONT).setLine(0, "hut");
+        sign.update();
+        Cow cow = world().spawn(corner.getLocation().add(1.5, 0, 0.5), Cow.class);
+        Structure hut = Bukkit.getStructureManager().createStructure();
+        hut.fill(corner.getLocation(), new BlockVector(3, 2, 2), true);
+        cow.remove();
+        return hut;
+    }
+
+    private static void standsAt(Block corner, Structure hut) {
+        hut.place(corner.getLocation(), true, StructureRotation.CLOCKWISE_90, Mirror.NONE, 0, 1, DICE);
+        same(Material.STONE, corner.getType());
+        same("minecraft:oak_stairs[facing=south,half=bottom,shape=straight,waterlogged=false]",
+                corner.getRelative(0, 0, 2).getBlockData().getAsString());
+        same("hut", ((Sign) corner.getRelative(0, 1, 0).getState()).getSide(Side.FRONT).getLine(0));
+        same(BlockFace.WEST, ((Rotatable) corner.getRelative(0, 1, 0).getBlockData()).getRotation());
+        List<Cow> cows = new ArrayList<>(world().getNearbyEntitiesByType(Cow.class, corner.getLocation(), 4));
+        same(1, cows.size());
+        same(corner.getLocation().add(0.5, 0, 1.5).toVector(), cows.getFirst().getLocation().toVector());
+        cows.getFirst().remove();
+    }
+
+    public static void structuresAreCopied() {
+        Structure hut = hut();
+        same(new BlockVector(3, 2, 2), hut.getSize());
+        same(1, hut.getEntityCount());
+        same(12, hut.getPalettes().getFirst().getBlockCount());
+        same(2, hut.getPalettes().getFirst().getBlocks().stream().filter(block -> block.getType() == Material.OAK_STAIRS)
+                .mapToInt(BlockState::getX).sum());
+        standsAt(world().getBlockAt(120, 70, 100), hut);
+    }
+
+    public static void structuresAreSaved() throws IOException {
+        StructureManager structures = Bukkit.getStructureManager();
+        ByteArrayOutputStream file = new ByteArrayOutputStream();
+        structures.saveStructure(file, hut());
+        standsAt(world().getBlockAt(140, 70, 100), structures.loadStructure(new ByteArrayInputStream(file.toByteArray())));
+        NamespacedKey key = new NamespacedKey("rules", "huts/first");
+        same(null, structures.loadStructure(key));
+        structures.saveStructure(key, hut());
+        same(new BlockVector(3, 2, 2), structures.loadStructure(key).getSize());
+        same(structures.getStructure(key), structures.getStructures().get(key));
+        structures.deleteStructure(key);
+        same(null, structures.getStructure(key));
+        fails(IllegalArgumentException.class, () -> structures.getStructureFile(new NamespacedKey("rules", "../../../../x")));
+        try {
+            structures.loadStructure(new ByteArrayInputStream(new byte[] {1, 2, 3}));
+            throw new AssertionError("this is no structure");
+        } catch (IOException expected) {
+            same("this is not a structure", expected.getMessage());
+        }
+    }
+
+    // ---- blocks that remember ----
+
+    private static <T extends BlockState> T changed(Material type, Class<T> state, java.util.function.Consumer<T> change) {
+        Block block = world().getBlockAt(90, 70, 90);
+        block.setType(type);
+        T copy = state.cast(block.getState());
+        change.accept(copy);
+        copy.update();
+        return state.cast(block.getState());
+    }
+
+    public static void specialBlocksRemember() {
+        needsPack();
+        Beacon beacon = changed(Material.BEACON, Beacon.class, copy -> copy.setPrimaryEffect(PotionEffectType.SPEED));
+        same(null, beacon.getPrimaryEffect()); // without a pyramid
+        same(10.0, beacon.getEffectRange());
+        DecoratedPot pot = changed(Material.DECORATED_POT, DecoratedPot.class,
+                copy -> copy.setSherd(DecoratedPot.Side.LEFT, Material.SKULL_POTTERY_SHERD));
+        same(Material.SKULL_POTTERY_SHERD, pot.getSherd(DecoratedPot.Side.LEFT));
+        same(List.of(Material.BRICK, Material.SKULL_POTTERY_SHERD, Material.BRICK, Material.BRICK), pot.getShards());
+        fails(IllegalArgumentException.class, () -> pot.setSherd(DecoratedPot.Side.LEFT, Material.STONE));
+        CreatureSpawner spawner = changed(Material.SPAWNER, CreatureSpawner.class, copy -> {
+            copy.setSpawnedType(EntityType.PIG);
+            copy.addPotentialSpawn(copy.getSpawnedEntity(), 3, new SpawnRule(0, 7, 2, 9));
+        });
+        SpawnerEntry entry = spawner.getPotentialSpawns().getFirst();
+        same(EntityType.PIG, entry.getSnapshot().getEntityType());
+        same(new SpawnRule(0, 7, 2, 9), entry.getSpawnRule());
+        same(3, entry.getSpawnWeight());
+    }
+
+    public static void lidsStayOpen() {
+        Chest chest = changed(Material.CHEST, Chest.class, copy -> { });
+        holds(!chest.isOpen(), "shut");
+        chest.open();
+        holds(chest.isOpen(), "open");
+        chest.close();
+        holds(!chest.isOpen(), "shut again");
+    }
+}

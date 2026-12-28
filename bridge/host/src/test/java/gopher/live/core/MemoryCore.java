@@ -110,6 +110,7 @@ public final class MemoryCore implements Link {
     private final Map<Integer, Integer> uses = new LinkedHashMap<>();
     private final Map<String, Integer> statistics = new LinkedHashMap<>();
     private final CoreBoards boards = new CoreBoards();
+    private final CoreExtras extras = new CoreExtras(this);
     private final List<String> sent = new ArrayList<>();
     private LiveObjects live;
     private int lastEntity = 100;
@@ -171,6 +172,11 @@ public final class MemoryCore implements Link {
         return boards.seen.getOrDefault(player, 0);
     }
 
+    /** Trades, loot, plants and what only clients see. */
+    public CoreExtras extras() {
+        return extras;
+    }
+
     /** What plugins have added. */
     public Map<String, Compound> recipes() {
         return recipes;
@@ -183,7 +189,7 @@ public final class MemoryCore implements Link {
         }
     }
 
-    private void tell(String line) {
+    void tell(String line) {
         synchronized (sent) {
             sent.add(line);
         }
@@ -301,7 +307,18 @@ public final class MemoryCore implements Link {
 
     // ---- what tests do ----
 
-    private static OpException error(Err code, String text) {
+    /** Somebody who has been here before the server started. */
+    public void wasHere(UUID id, String name) {
+        names.put(id, name);
+        offline.put(id, Compound.of("Health", 20F));
+    }
+
+    /** The files of those who are away. */
+    Map<UUID, Compound> files() {
+        return offline;
+    }
+
+    static OpException error(Err code, String text) {
         return new OpException(code, text);
     }
 
@@ -674,7 +691,7 @@ public final class MemoryCore implements Link {
         out.f32(at.pitch());
     }
 
-    private static Loc readLoc(In in) {
+    static Loc readLoc(In in) {
         return new Loc(in.i32(), in.f64(), in.f64(), in.f64(), in.f32(), in.f32());
     }
 
@@ -743,7 +760,7 @@ public final class MemoryCore implements Link {
 
     // ---- ops ----
 
-    private CoreWorld world(int id) {
+    CoreWorld world(int id) {
         CoreWorld world = worlds.get(id);
         if (world == null) {
             throw error(Err.UNLOADED, "no world " + id);
@@ -751,7 +768,7 @@ public final class MemoryCore implements Link {
         return world;
     }
 
-    private CoreEntity entity(int id) {
+    CoreEntity entity(int id) {
         CoreEntity entity = entities.get(id);
         if (entity == null) {
             throw error(Err.GONE, "no entity " + id);
@@ -759,7 +776,7 @@ public final class MemoryCore implements Link {
         return entity;
     }
 
-    private CoreInventory inventory(int id) {
+    CoreInventory inventory(int id) {
         CoreInventory inventory = inventories.get(id);
         if (inventory == null) {
             throw error(Err.GONE, "no inventory " + id);
@@ -767,7 +784,7 @@ public final class MemoryCore implements Link {
         return inventory;
     }
 
-    private CoreInventory add(String kind, int size, int menu, byte[] title, Loc at, int holder) {
+    CoreInventory add(String kind, int size, int menu, byte[] title, Loc at, int holder) {
         CoreInventory inventory = new CoreInventory(++lastInventory, kind, size, menu, title, at, holder);
         inventories.put(inventory.id, inventory);
         return inventory;
@@ -778,11 +795,11 @@ public final class MemoryCore implements Link {
         return TestRegion.touch(region, world.info.w(), x >> 4, y >> 4, z >> 4);
     }
 
-    private static Object nbt(byte[] bytes) {
+    static Object nbt(byte[] bytes) {
         return NbtReader.network(bytes);
     }
 
-    private static byte[] nbt(Object value) {
+    static byte[] nbt(Object value) {
         return NbtWriter.network(value == null ? Compound.EMPTY : value);
     }
 
@@ -793,7 +810,7 @@ public final class MemoryCore implements Link {
         return id == CONSOLE ? "CONSOLE" : entity(id).login;
     }
 
-    private static String nameOf(byte[] text) {
+    static String nameOf(byte[] text) {
         return text == null ? "" : Texts.toLegacy(Texts.fromBytes(text));
     }
 
@@ -822,6 +839,7 @@ public final class MemoryCore implements Link {
                     runEdits(op, in, out);
                 }
             }
+            case 5 -> extras.run(op, in, out);
             default -> throw error(Err.UNSUPPORTED, "op " + op);
         }
     }
@@ -1397,7 +1415,7 @@ public final class MemoryCore implements Link {
         open(entity(player), inventory(inventory), Texts.toBytes(Component.empty()));
     }
 
-    private int open(CoreEntity player, CoreInventory inventory, byte[] title) {
+    int open(CoreEntity player, CoreInventory inventory, byte[] title) {
         closeWindow(player.id, "OPEN_NEW");
         player.view = ++lastView;
         player.top = inventory.id;
