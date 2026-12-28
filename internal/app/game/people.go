@@ -235,6 +235,7 @@ func (g *Game) turnPeople(*tick.Tick) {
 
 // handle registers who carries out what clients ask for.
 func (g *Game) handle() {
+	g.toldSwings = slices.Contains(g.data.Packets["play.serverbound"], "swing")
 	on(g, g.selectSlot)
 	on(g, func(p *person, m in.Click) { p.screen.Click(m) })
 	on(g, func(p *person, m in.CloseContainer) { p.screen.Closed(m) })
@@ -253,7 +254,11 @@ func (g *Game) handle() {
 			g.entities.SetGliding(p.body, true)
 		}
 	})
-	on(g, g.swing)
+	on(g, func(p *person, m in.Swing) {
+		if g.swing(p, m.Off); g.api != nil && !m.Off {
+			g.hitAir(p)
+		}
+	})
 	on(g, g.dig)
 	on(g, g.useOn)
 	on(g, g.use)
@@ -263,6 +268,22 @@ func (g *Game) handle() {
 		session.Handle(g.sessions, func(s *session.Player, m in.Payload) { g.api.Received(g.personOf(s.Body()).body, m) })
 	}
 	session.Handle(g.sessions, func(s *session.Player, _ in.Respawn) { g.respawn(g.personOf(s.Body())) })
+}
+
+// swing shows the movement of an arm to everybody else.
+func (g *Game) swing(p *person, off bool) {
+	code := out.SwingMain
+	if off {
+		code = out.SwingOff
+	}
+	g.publisher.Entity(p.body.Entity, &out.Animation{ID: int32(p.body.ID), Code: code}, false)
+}
+
+// used shows the arm that has used something. Clients of versions with a packet for every swing have told that themselves.
+func (g *Game) used(p *person, off bool) {
+	if !g.toldSwings {
+		g.swing(p, off)
+	}
 }
 
 // on registers what somebody who is alive can do.
@@ -280,17 +301,6 @@ func (g *Game) selectSlot(p *person, m in.HeldSlot) {
 		return
 	}
 	g.entities.Select(p.body, int(m.Slot))
-}
-
-func (g *Game) swing(p *person, m in.Swing) {
-	code := out.SwingMain
-	if m.Off {
-		code = out.SwingOff
-	}
-	g.publisher.Entity(p.body.Entity, &out.Animation{ID: int32(p.body.ID), Code: code}, false)
-	if g.api != nil && !m.Off {
-		g.hitAir(p)
-	}
 }
 
 func (g *Game) respawn(p *person) {

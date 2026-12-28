@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/binary"
+	"encoding/hex"
 	"hash/crc32"
 	"math"
 	"math/rand/v2"
@@ -13,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/domain/world"
@@ -317,11 +319,8 @@ func TestMessages(t *testing.T) {
 	})
 }
 
-// botCheck shows packets to the bots as well, which know only one version.
+// botCheck shows packets to the bots as well.
 func botCheck(t *testing.T, d *registry.Data) func(packet []byte) {
-	if d.Version.Protocol != layout.Protocol {
-		return func([]byte) {}
-	}
 	version, err := layout.Bind(d)
 	if err != nil {
 		t.Fatal(err)
@@ -336,7 +335,7 @@ func botCheck(t *testing.T, d *registry.Data) func(packet []byte) {
 		id, err := reader.Check(layout.Play, packet)
 		if err != nil {
 			t.Errorf("the bots refuse a packet: %v", err)
-		} else if layout.Name(layout.Play, id) == "level_chunk_with_light" {
+		} else if version.Name(layout.Play, id) == "level_chunk_with_light" {
 			reader.Take(8)
 			if _, err := reader.ReadChunk(layout.Dimension{MinY: bottom, Sections: sections}); err != nil {
 				t.Errorf("the bots refuse the chunk: %v", err)
@@ -454,5 +453,35 @@ func play(t *testing.T, c *codec.Codec, w *capture.Writer, m out.Message) {
 	}
 	for p := range wire.Packets(b) {
 		w.Record("play", true, p)
+	}
+}
+
+func TestSameText(t *testing.T) {
+	packet := func(text string, rest ...byte) []byte {
+		v, err := nbt.Parse(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := wire.Writer{B: []byte{5}}
+		w.NBT(v)
+		return append(w.B, rest...)
+	}
+	const ours = `{translate:"a",with:[{text:"x"},{translate:"b",hover_event:{action:"show_item",id:"minecraft:stone",count:1}}]}`
+	for _, c := range []struct {
+		game string
+		rest byte
+		want bool
+	}{
+		{`{with:[{"":"x"},{hover_event:{action:"show_item",id:"minecraft:stone"},translate:"b"}],translate:"a"}`, 0, true},
+		{`{with:[{"":"x"},{hover_event:{action:"show_item",id:"minecraft:stone"},translate:"b"}],translate:"a"}`, 1, false},
+		{`{with:[{"":"y"},{hover_event:{action:"show_item",id:"minecraft:stone"},translate:"b"}],translate:"a"}`, 0, false},
+		{`{with:[{"":"x"},{translate:"b"}],translate:"a"}`, 0, false},
+	} {
+		if got := sameText(packet(ours, 0), hex.EncodeToString(packet(c.game, c.rest))); got != c.want {
+			t.Errorf("%s: got %v", c.game, got)
+		}
+	}
+	if sameText([]byte{5, 1}, "0501") || sameText(nil, "x") {
+		t.Error("packets without a text are the same text")
 	}
 }

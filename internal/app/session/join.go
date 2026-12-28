@@ -36,13 +36,9 @@ func (s *Service) Join(ctx context.Context, link port.Link, who port.Player) (po
 	p := &Player{s: s, link: link, profile: who.Profile, brand: who.Brand, settings: who.Settings, forced: given.forced}
 	p.ctx, p.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	p.unlisted.Store(!who.Settings.Listed)
-	var refused error
-	if err := s.opt.Loop.Ask(ctx, func() { refused = s.enter(p, saved, given.opening) }); err != nil {
-		refused = err
-	}
-	if refused != nil {
+	if err := s.arrive(ctx, func() error { return s.enter(p, saved, given.opening) }); err != nil {
 		p.cancel()
-		return nil, refused
+		return nil, err
 	}
 	return p, nil
 }

@@ -628,6 +628,7 @@ func (c *client) ended() string {
 
 func (r *rig) checkEmpty() {
 	r.Helper()
+	r.until("the last goodbye", func() bool { return len(r.passage.out) == 0 && !r.passage.posted })
 	r.until("saving", func() bool {
 		r.saves.mu.Lock()
 		defer r.saves.mu.Unlock()

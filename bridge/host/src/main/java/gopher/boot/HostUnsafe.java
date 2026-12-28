@@ -24,10 +24,7 @@ public abstract class HostUnsafe implements UnsafeValues {
 
     @Override
     public void checkSupported(PluginDescriptionFile description) throws InvalidPluginException {
-        if (!isSupportedApiVersion(description.getAPIVersion())) {
-            throw new InvalidPluginException("needs API version " + description.getAPIVersion()
-                    + ", this server has " + HostContext.current().version().minecraft());
-        }
+        PluginHost.requireApi(description.getAPIVersion());
     }
 
     @Override

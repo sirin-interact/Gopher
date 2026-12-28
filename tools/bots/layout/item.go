@@ -34,11 +34,21 @@ func (r *Reader) Stack() Stack {
 
 // template is the form of items inside of other things. It cannot be empty.
 func template(r *Reader) {
+	if r.version.protocol < mc26_1 {
+		someItem(r)
+		return
+	}
 	r.entry()
 	if r.VarInt() <= 0 {
 		r.Fail(errItem)
 	}
 	r.patch()
+}
+
+func someItem(r *Reader) {
+	if r.Stack().Count == 0 {
+		r.Fail(errItem)
+	}
 }
 
 func (r *Reader) entry() int32 {
@@ -103,7 +113,7 @@ func consumeEffects() *bySlot {
 		"apply_effects":     seq(list(effectInstance), float),
 		"remove_effects":    set("mob_effect"),
 		"clear_all_effects": none,
-		"teleport_randomly": seq(float, boolean),
+		"teleport_randomly": seq(float, since(mc26_3, boolean, none)),
 		"play_sound":        sound,
 	}}
 }
@@ -131,7 +141,8 @@ var (
 	enchantment = list(id("enchantment"), varint)
 	jukeboxSong = holder("jukebox_song", sound, text, float, varint)
 	trimPattern = holder("trim_pattern", identifier, text, boolean)
-	trimMetal   = holder("trim_material", identifier, text)
+	trimMetal   = holder("trim_material", since(mc26_3, identifier, seq(text8, list(identifier, text8))), text)
+	horn        = holder("instrument", sound, float, float, since(mc26_3, varint, none), text)
 	bannerStyle = holder("banner_pattern", identifier, text8)
 	painting    = holder("painting_variant", varint, varint, identifier, opt(text), opt(text))
 	property    = seq(str(64), text8, opt(str(1024)))
@@ -144,6 +155,15 @@ var (
 var profile = seq(
 	either(seq(uuid, str(16), listUpTo(16, property)), seq(opt(str(16)), opt(uuid), listUpTo(16, property))),
 	opt(identifier), opt(identifier), opt(identifier), opt(boolean))
+
+// orName is a value that 1.21.11 may replace by its name.
+func orName(f field) field { return since(mc26_1, f, either(f, identifier)) }
+
+// orTag is a set that was always a tag in 1.21.11.
+func orTag(registry string) field { return since(mc26_1, set(registry), identifier) }
+
+// optSince is a field that became optional.
+func optSince(protocol int32, f field) field { return since(protocol, opt(f), f) }
 
 func componentValue(r *Reader) { r.version.components[r.id(componentSlot)](r) }
 
@@ -165,7 +185,7 @@ func components() *bySlot {
 		"use_effects":                seq(boolean, boolean, float),
 		"custom_name":                text,
 		"minimum_attack_charge":      float,
-		"damage_type":                id("damage_type"),
+		"damage_type":                orName(id("damage_type")),
 		"item_name":                  text,
 		"item_model":                 identifier,
 		"lore":                       listUpTo(256, text),
@@ -175,30 +195,31 @@ func components() *bySlot {
 		"can_break":                  list(blockPredicate),
 		"attribute_modifiers":        list(id("attribute"), identifier, double, below(3), below(11), choice(none, none, text)),
 		"custom_model_data":          seq(list(float), list(boolean), list(text8), list(int32s)),
-		"tooltip_display":            seq(boolean, boolean, list(id("data_component_type"))),
+		"tooltip_display":            seq(since(mc26_4, boolean, none), boolean, list(id("data_component_type"))),
 		"repair_cost":                varint,
 		"creative_slot_lock":         none,
 		"enchantment_glint_override": boolean,
 		"intangible_projectile":      compound,
 		"food":                       seq(varint, float, boolean),
-		"consumable":                 seq(float, below(12), opt(sound), boolean, list(consumeEffect)),
+		"consumable":                 seq(float, below(12), optSince(mc26_4, sound), boolean, list(consumeEffect)),
 		"use_remainder":              template,
 		"use_cooldown":               seq(float, opt(identifier)),
-		"damage_resistant":           set("damage_type"),
+		"damage_resistant":           orTag("damage_type"),
 		"tool":                       seq(list(set("block"), opt(float), opt(boolean)), float, varint, boolean),
 		"weapon":                     seq(varint, float),
 		"attack_range":               times(6, float),
 		"enchantable":                varint,
-		"equippable": seq(below(8), opt(sound), opt(identifier), opt(identifier), opt(set("entity_type")),
-			times(5, boolean), opt(sound)),
+		"equippable": seq(below(8), optSince(mc26_4, sound), opt(identifier), opt(identifier), opt(set("entity_type")),
+			times(5, boolean), optSince(mc26_4, sound)),
 		"repairable":       set("item"),
 		"glider":           none,
 		"tooltip_style":    identifier,
 		"death_protection": list(consumeEffect),
 		"blocks_attacks": seq(float, float, list(float, opt(set("damage_type")), float, float), times(3, float),
-			opt(set("damage_type")), opt(sound), opt(sound)),
+			opt(orTag("damage_type")), opt(sound), opt(sound)),
 		"piercing_weapon":             seq(boolean, boolean, opt(sound), opt(sound)),
 		"kinetic_weapon":              seq(varint, varint, times(3, condition), float, float, opt(sound), opt(sound)),
+		"swing_animation":             animation,
 		"attack_animation":            animation,
 		"interact_animation":          animation,
 		"additional_trade_cost":       varint,
@@ -208,6 +229,7 @@ func components() *bySlot {
 		"stored_enchantments":         enchantment,
 		"dye":                         dye,
 		"dyed_color":                  int32s,
+		"map_color":                   int32s,
 		"map_id":                      varint,
 		"map_decorations":             compound,
 		"map_post_processing":         below(2),
@@ -223,11 +245,11 @@ func components() *bySlot {
 		"entity_data":                 seq(id("entity_type"), compound),
 		"bucket_entity_data":          compound,
 		"block_entity_data":           seq(id("block_entity_type"), compound),
-		"instrument":                  holder("instrument", sound, float, float, varint, text),
-		"provides_trim_material":      trimMetal,
+		"instrument":                  orName(horn),
+		"provides_trim_material":      orName(trimMetal),
 		"ominous_bottle_amplifier":    below(5),
-		"jukebox_playable":            jukeboxSong,
-		"provides_banner_patterns":    set("banner_pattern"),
+		"jukebox_playable":            orName(jukeboxSong),
+		"provides_banner_patterns":    orTag("banner_pattern"),
 		"recipes":                     anyNBT,
 		"lodestone_tracker":           seq(opt(identifier, pos), boolean),
 		"firework_explosion":          explosion,
@@ -236,8 +258,8 @@ func components() *bySlot {
 		"note_block_sound":            identifier,
 		"banner_patterns":             list(bannerStyle, dye),
 		"base_color":                  dye,
-		"pot_decorations":             times(4, opt(template)),
-		"container":                   listUpTo(256, opt(template)),
+		"pot_decorations":             since(mc26_3, times(4, opt(template)), listUpTo(4, id("item"))),
+		"container":                   listUpTo(256, since(mc26_1, opt(template), item)),
 		"block_state":                 list(text8, text8),
 		"bees":                        list(id("entity_type"), compound, varint, varint),
 		"sulfur_cube_content":         template,
@@ -264,9 +286,9 @@ func components() *bySlot {
 		"pig/sound_variant":           variant("pig_sound_variant"),
 		"cow/variant":                 variant("cow_variant"),
 		"cow/sound_variant":           variant("cow_sound_variant"),
-		"chicken/variant":             variant("chicken_variant"),
+		"chicken/variant":             orName(variant("chicken_variant")),
 		"chicken/sound_variant":       variant("chicken_sound_variant"),
-		"zombie_nautilus/variant":     variant("zombie_nautilus_variant"),
+		"zombie_nautilus/variant":     orName(variant("zombie_nautilus_variant")),
 		"frog/variant":                variant("frog_variant"),
 		"horse/variant":               below(7),
 		"painting/variant":            painting,

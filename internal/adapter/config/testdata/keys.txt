@@ -16,6 +16,7 @@ honoured server.properties level-name changed
 honoured server.properties level-seed 7
 honoured server.properties level-type minecraft\:flat
 honoured server.properties log-ips false
+honoured server.properties max-chained-neighbor-updates 5
 honoured server.properties max-logins-per-ip 5
 honoured server.properties max-players 21
 honoured server.properties max-world-size 5000
@@ -70,6 +71,7 @@ honoured global misc.connection-throttle 3
 honoured global misc.enable-end false
 honoured global misc.enable-nether false
 honoured global misc.load-permissions-yml-before-plugins false
+honoured global misc.max-joins-per-tick 6
 honoured global misc.minimum-api '1.21'
 honoured global misc.permissions-file changed
 honoured global misc.update-folder changed

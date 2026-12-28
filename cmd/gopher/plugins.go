@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost"
@@ -65,8 +66,12 @@ func (s *site) prepareHost(ctx context.Context, files *provision.Provisioner, pa
 	if err != nil {
 		return fmt.Errorf("unpack the plugin host: %w", err)
 	}
-	<-packed
-	if err := fetchLibraries(ctx, files, minecraft); err != nil {
+	select {
+	case <-packed:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if err := fetchLibraries(ctx, files, s.terminal.version); err != nil {
 		return err
 	}
 	s.host.SetProgram(java.Path, jar)
@@ -102,8 +107,12 @@ func (s *site) component(id registry.ID, disk any) any { return s.game.Component
 
 // hostFlags ends with those of the operator, which win.
 func (s *site) hostFlags() []string {
+	c := s.settings
 	flags := []string{
-		pluginhost.JournalFlag, "-Dgopher.version=" + minecraft, "-Dfile.encoding=UTF-8", "-Djava.awt.headless=true",
+		"-Dgopher.plugins.update=" + c.UpdateFolder, "-Dgopher.api.minimum=" + c.MinimumAPI,
+		"-Dgopher.permissions.file=" + c.PermissionsFile, "-Dgopher.permissions.first=" + strconv.FormatBool(c.PermissionsFirst),
+		"-Dgopher.console.all=" + strconv.FormatBool(c.ConsoleMayAll),
+		pluginhost.JournalFlag, "-Dgopher.version=" + s.terminal.version, "-Dfile.encoding=UTF-8", "-Djava.awt.headless=true",
 		// Libraries of plugins use these without asking, and the warnings about it only alarm operators.
 		"--enable-native-access=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow",
 	}

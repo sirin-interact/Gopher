@@ -98,8 +98,8 @@ func (h heavens) Thundering(l *tick.Level) bool { return h.land(l).sky.thunderin
 func (h heavens) Darkness(l *tick.Level) uint8  { return h.land(l).sky.darkness }
 
 func (h heavens) DayTime(l *tick.Level) int64 {
-	if c := h.clockOf(l); c != nil {
-		return c.Ticks
+	if at := h.land(l); at.timed {
+		return h.clock(at.clock).Ticks
 	}
 	return 0
 }
@@ -169,7 +169,9 @@ func (g *Game) useOn(p *person, m in.UseOn) {
 	p.click = click{tick: g.thisTick(), off: m.Off, item: true}
 	p.busy = g.thisTick()
 	held := p.hand.Held(m.Off)
-	g.blocks.UseOn(p.hand, &m)
+	if g.blocks.UseOn(p.hand, &m) {
+		g.used(p, m.Off)
+	}
 	if !held.Empty() && g.data.Items[held.Item].Block > 0 && item.Equal(held, p.hand.Held(m.Off)) {
 		p.screen.Resend()
 	}
@@ -183,7 +185,9 @@ func (g *Game) use(p *person, m in.Use) {
 		p.screen.Resend()
 		return
 	}
-	g.blocks.Use(p.hand, m.Off)
+	if g.blocks.Use(p.hand, m.Off) {
+		g.used(p, m.Off)
+	}
 }
 
 // click is the last block that a player has clicked.

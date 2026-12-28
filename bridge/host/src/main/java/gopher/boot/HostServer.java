@@ -207,7 +207,7 @@ public abstract class HostServer implements Server {
 
     @Override
     public String getUpdateFolder() {
-        return PluginHost.UPDATE_FOLDER;
+        return HostSettings.UPDATE_FOLDER;
     }
 
     @Override

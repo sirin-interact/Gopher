@@ -2,9 +2,10 @@ package main
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -16,8 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
-	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
+	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/tools/bots/client"
@@ -49,20 +49,20 @@ var gate = []struct {
 
 // knownComplaints are errors that these plugins report on every server like this one.
 var knownComplaints = []string{
-	"[Essentials] You are running a server that does not properly support Bukkit plugins that rely on internal Mojang code.",
-	"[Plan] Failed to enable geolocation.",
-	"[HuskHomes] Failed to set the offline position", // it shares one connection between threads that do not wait for each other
+	"[Essentials] You are running a server that does not properly support Bukkit plugins that rely on internal Mojang code.", // it looks for them itself
+	"[Plan] Failed to enable geolocation.",           // until somebody agrees to the terms of the database in its configuration
+	"[HuskHomes] Failed to set the offline position", // several of its tasks use one connection, which also fails without a server
 }
 
 // gateFolder needs GOPHER_PLUGINS, a folder with the plugins of the gate, and the built plugin host. The plugins get
 // libraries of their own from the network.
-func gateFolder(t *testing.T) (*kit, string) {
+func gateFolder(t *testing.T, version string) (*kit, string) {
 	t.Helper()
 	jars := os.Getenv("GOPHER_PLUGINS")
 	if jars == "" || hostProgram() == "" {
 		t.Skip("GOPHER_PLUGINS is not set, or the plugin host is not built")
 	}
-	k := *endToEnd(t)
+	k := *endToEnd(t, version)
 	k.args = hostOptions
 	return &k, jars
 }
@@ -163,8 +163,19 @@ func (r *running) quiet() {
 	}
 }
 
-func TestPluginsAlone(t *testing.T) {
-	k, jars := gateFolder(t)
+// withGate runs a test for one version after the other, because every server needs a JVM of its own.
+func withGate(t *testing.T, test func(t *testing.T, k *kit, jars string)) {
+	for _, version := range provision.Versions() {
+		t.Run(version, func(t *testing.T) {
+			k, jars := gateFolder(t, version)
+			test(t, k, jars)
+		})
+	}
+}
+
+func TestPluginsAlone(t *testing.T) { withGate(t, testPluginsAlone) }
+
+func testPluginsAlone(t *testing.T, k *kit, jars string) {
 	for _, p := range gate {
 		t.Run(p.name, func(t *testing.T) {
 			var files []string
@@ -184,13 +195,14 @@ func TestPluginsAlone(t *testing.T) {
 	}
 }
 
-func TestPluginsTogether(t *testing.T) {
-	k, jars := gateFolder(t)
+func TestPluginsTogether(t *testing.T) { withGate(t, testPluginsTogether) }
+
+func testPluginsTogether(t *testing.T, k *kit, jars string) {
 	var files []string
 	for _, p := range gate {
 		files = append(files, filepath.Join(jars, p.jar+".jar"))
 	}
-	dir := k.pluginFolder(t, "", files...)
+	dir := k.pluginFolder(t, "enable-rcon=true\nrcon.password="+secret+"\nrcon.port=0\n", files...)
 	e := &evening{running: k.start(t, dir), together: true}
 	e.begin()
 	e.command("plugins")
@@ -206,6 +218,14 @@ func TestPluginsTogether(t *testing.T) {
 	}
 	e.command("papi parse Bob %huskhomes_homes_count%-%playerpoints_points%")
 	e.says("1-10")
+	remote := e.remote()
+	for _, x := range [...]struct{ command, answer string }{
+		{"minecraft:list", "There are 2 of"}, {"points look Bob", "Bob has 10 Points"}, {"lp user Bob info", "vip"}, {"nonsense", "Unknown"},
+	} {
+		if said := remote(x.command); !strings.Contains(said, x.answer) {
+			t.Errorf("%s answers %q over RCON", x.command, said)
+		}
+	}
 	e.end()
 	if t.Failed() {
 		return
@@ -222,6 +242,47 @@ func TestPluginsTogether(t *testing.T) {
 	e.alice.runs("essentials:home base")
 	e.alice.hears("Teleporting to base")
 	e.end()
+}
+
+const secret = "sesame"
+
+var remotePlace = regexp.MustCompile(`RCON listens on (\S+)`)
+
+// remote logs in over RCON and returns what sends a command and reads the answer.
+func (r *running) remote() func(command string) string {
+	r.Helper()
+	conn, err := net.Dial("tcp", remotePlace.FindStringSubmatch(r.output())[1])
+	if err != nil {
+		r.Fatal(err)
+	}
+	r.Cleanup(func() { conn.Close() })
+	const logIn, run = 3, 2
+	ask := func(kind int32, text string) string {
+		r.Helper()
+		packet := binary.LittleEndian.AppendUint32(nil, uint32(len(text)+10))
+		packet = binary.LittleEndian.AppendUint32(packet, 1)
+		packet = binary.LittleEndian.AppendUint32(packet, uint32(kind))
+		_, err := conn.Write(append(append(packet, text...), 0, 0))
+		var size [4]byte
+		if err == nil {
+			err = errors.Join(conn.SetReadDeadline(time.Now().Add(patience)), readAll(conn, size[:]))
+		}
+		answer := make([]byte, binary.LittleEndian.Uint32(size[:]))
+		if err == nil {
+			err = readAll(conn, answer)
+		}
+		if err != nil || len(answer) < 10 {
+			r.Fatalf("RCON: %v, %q", err, answer)
+		}
+		return string(answer[8 : len(answer)-2])
+	}
+	ask(logIn, secret)
+	return func(command string) string { return ask(run, command) }
+}
+
+func readAll(from io.Reader, to []byte) error {
+	_, err := io.ReadFull(from, to)
+	return err
 }
 
 func tryLuckPerms(e *evening) {
@@ -386,54 +447,9 @@ func (b bot) arrives(at geom.Vec3) {
 	b.must("arrive", b.Ready(soon(b.t)))
 }
 
-type status struct {
-	Description json.RawMessage
-	Players     struct{ Max, Online int }
-}
-
-// status asks for what players see before they join.
-func (r *running) status() (s status) {
-	r.Helper()
-	conn, err := net.Dial("tcp", r.addr)
-	if err != nil {
-		r.Fatal(err)
-	}
-	defer conn.Close()
-	const wantStatus = 1
-	var hello wire.Writer
-	hello.VarInt(0)
-	hello.VarInt(r.kit.data.Version.Protocol)
-	hello.String("localhost")
-	hello.U16(25565)
-	hello.VarInt(wantStatus)
-	frames, err := frame.NewEncoder(1)
-	if err != nil {
-		r.Fatal(err)
-	}
-	for _, packet := range [][]byte{hello.B, {0}} {
-		b, err := frames.Append(nil, packet, -1)
-		if err == nil {
-			_, err = conn.Write(b)
-		}
-		if err != nil {
-			r.Fatal(err)
-		}
-	}
-	answer, err := frame.NewReader(conn, frame.MaxPacket).Next()
-	if err != nil {
-		r.Fatal(err)
-	}
-	reader := wire.NewReader(answer)
-	reader.VarInt()
-	if err := json.Unmarshal([]byte(reader.String(wire.MaxString)), &s); err != nil {
-		r.Error(err)
-	}
-	return s
-}
-
 // TestLostPlugins ends the process of the plugins during play, lets a plugin hang, and loses it once too often.
 func TestLostPlugins(t *testing.T) {
-	k, jars := gateFolder(t)
+	k, jars := gateFolder(t, newest())
 	rude := filepath.Join(filepath.Dir(hostProgram()), "..", "testPlugins", "rude.jar")
 	if _, err := os.Stat(rude); err != nil {
 		t.Skip("the plugin that misbehaves is not built")
@@ -505,35 +521,48 @@ func TestCrowdWithPlugins(t *testing.T) {
 	if err != nil {
 		t.Skip("GOPHER_PERF is not set")
 	}
-	k, jars := gateFolder(t)
+	k, jars := gateFolder(t, newest())
 	length := max(time.Duration(seconds)*time.Second, time.Minute)
 	var files []string
 	for _, p := range gate {
 		files = append(files, filepath.Join(jars, p.jar+".jar"))
 	}
 	r := k.start(t, k.pluginFolder(t, "max-players=200\nview-distance=10\n", files...))
-	packs, _ := filepath.Glob(filepath.Join(k.cache, "packs", minecraft+"-*.gvp"))
 	ctx, cancel := context.WithTimeout(t.Context(), length+5*time.Minute)
 	defer cancel()
-	most := [2]int{}
+	over, most := make(chan struct{}), make(chan [2]int)
 	go func() {
-		for ctx.Err() == nil {
+		var m [2]int
+		for {
 			for i, pid := range [...]int{r.cmd.Process.Pid, javaBelow(r.cmd.Process.Pid)} {
-				most[i] = max(most[i], memoryOf(pid))
+				m[i] = max(m[i], memoryOf(pid))
 			}
-			time.Sleep(5 * time.Second)
+			select {
+			case <-time.After(5 * time.Second):
+			case <-over:
+				most <- m
+				return
+			}
 		}
 	}()
-	bots := exec.CommandContext(ctx, "go", "run", "../../tools/bots", "-pack", packs[0], "-addr", r.addr, "-count", "100", "-radius", "30", "-time", length.String())
+	const players = 100
+	bots := exec.CommandContext(ctx, "go", "run", "../../tools/bots", "-pack", k.pack(), "-addr", r.addr, "-count", strconv.Itoa(players), "-radius", "30",
+		"-time", length.String())
 	page, err := bots.CombinedOutput()
 	t.Logf("%s", page)
 	if err != nil {
 		t.Error(err)
 	}
-	cancel()
+	left := time.Now() // all of them at once
+	for strings.Count(r.output(), " left the game") < players && time.Since(left) < patience {
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Logf("the last of %d players left after %v", players, time.Since(left).Round(time.Millisecond))
+	close(over)
+	memory := <-most
 	r.command("stop")
 	r.wantEnd(exitOK)
 	r.quiet()
-	t.Logf("largest memory: server %d MiB, plugin host %d MiB", most[0], most[1])
+	t.Logf("largest memory: server %d MiB, plugin host %d MiB", memory[0], memory[1])
 	r.checkTicks(15*time.Millisecond, 3) // plugins read and write files on the thread of the server
 }

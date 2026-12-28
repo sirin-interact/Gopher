@@ -42,8 +42,6 @@ const (
 	iconSide   = 64
 	fastest    = 1 // compression level
 	complaints = time.Second
-
-	longestChain = 1_000_000 // of neighbour updates, as in the settings of Minecraft
 )
 
 // assemble builds everything that needs the version data. It runs on the tick goroutine.
@@ -67,7 +65,7 @@ func (s *site) assemble(context.Context, *server.Server) (*server.Game, error) {
 		return nil, err
 	}
 	s.game = g
-	boot := port.Boot{Data: s.data, Version: minecraft}
+	boot := port.Boot{Data: s.data, Version: s.terminal.version}
 	if s.host != nil {
 		s.host.Attach(pluginhost.Game{Core: g.API().Core(), Async: g.API().Async(), Loop: s.server.Engine()})
 		boot.Flags = s.hostFlags()
@@ -279,14 +277,14 @@ func (s *site) rules(f *archive) (game.Options, error) {
 		Memory: s.memory,
 		Levels: f.level, Chunks: f.chunks, Players: f.level.Players(f.names), Lists: f.lists,
 		Sessions: session.Settings{
-			MOTD: c.MOTD, Icon: s.icon(), VersionName: brand + " " + minecraft, Hidden: !c.Status, Anonymous: c.HideOnlinePlayers,
-			Max: c.MaxPlayers, Online: online, View: int32(main.ViewDistance), Simulation: int32(main.SimulationDistance), Whitelist: c.Whitelist,
+			MOTD: c.MOTD, Icon: s.icon(), VersionName: brand + " " + s.data.Version.Name, Hidden: !c.Status, Anonymous: c.HideOnlinePlayers,
+			Max: c.MaxPlayers, Joins: c.JoinsPerTick, Online: online, View: int32(main.ViewDistance), Simulation: int32(main.SimulationDistance), Whitelist: c.Whitelist,
 			AllowFlight: c.AllowFlight, MovedTooQuickly: c.MovedTooQuickly, MovedWrongly: c.MovedWrongly, IdleTimeout: c.IdleTimeout,
 			Autosave: players, LogCommands: c.LogCommands, HideAddrs: !c.LogIPs,
 			Full: c.Kick.ServerFull, NotWhitelisted: c.Kick.Whitelist, Flying: c.Kick.FlyingPlayer, Closed: c.Kick.Shutdown,
 		},
 		World: lands.world, Closed: map[key.Key]bool{nether: !c.Nether, theEnd: !c.End},
-		SendRate: float32(max(c.ChunkRates.Send, 0)), ItemMerge: main.ItemMergeRadius, MostTNT: max(main.MaxTNTPerTick, 0), Chained: longestChain, SaveEvery: autosave,
+		SendRate: float32(max(c.ChunkRates.Send, 0)), ItemMerge: main.ItemMergeRadius, MostTNT: max(main.MaxTNTPerTick, 0), Chained: c.NeighborUpdates, SaveEvery: autosave,
 		Mode: c.Gamemode, ForceMode: c.ForceGamemode, Difficulty: c.Difficulty, OpLevel: c.OpLevel,
 		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Statistics: c.Save.Stats, Enforced: c.EnforceWhitelist, Reload: f.guests.Reload,
 		Known: accounts.known, Joined: accounts.joined,

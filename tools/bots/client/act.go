@@ -20,9 +20,6 @@ const (
 	creativeReach = 5
 
 	startDig = 0
-	abortDig = 2
-	stopDig  = 3
-
 	mainHand = 0
 
 	handSpeed       = 1.0 // of a hand without a tool
@@ -112,6 +109,15 @@ func (b *Bot) sendDig(action int32, p geom.BlockPos, face geom.Face, sequence in
 	})
 }
 
+// swing moves the main arm.
+func (b *Bot) swing() {
+	if b.game.habits.countsSwings {
+		b.send("swing", func(w *wire.Writer) { w.VarInt(mainHand) })
+	} else {
+		b.send("punch", nil)
+	}
+}
+
 // Dig breaks a block with the bare hand and returns once the server has confirmed that it is gone.
 func (b *Bot) Dig(ctx context.Context, p geom.BlockPos, face geom.Face) error {
 	var before registry.State
@@ -131,7 +137,7 @@ func (b *Bot) Dig(ctx context.Context, p geom.BlockPos, face geom.Face) error {
 		}
 		d.sequence = b.nextSequence()
 		b.sendDig(startDig, p, face, d.sequence)
-		b.send("punch", nil)
+		b.swing()
 		if d.stopped = b.instantBuild || b.digSpeed(before) >= 1; !d.stopped {
 			b.digging = d
 		}
@@ -165,7 +171,7 @@ func (b *Bot) abortDigging(d *digging) {
 		if b.digging == d {
 			b.digging = nil
 			b.aborted++
-			b.sendDig(abortDig, d.pos, d.face, 0)
+			b.sendDig(b.game.habits.abortDig, d.pos, d.face, 0)
 		}
 		return nil
 	})
@@ -198,15 +204,15 @@ func (b *Bot) dig() {
 		b.digging = nil
 		return
 	}
-	b.send("punch", nil)
+	b.swing()
 	if d.progress += b.digSpeed(s); d.progress < 1 {
 		return
 	}
 	d.sequence, d.stopped, b.digging = b.nextSequence(), true, nil
-	b.sendDig(stopDig, d.pos, d.face, d.sequence)
+	b.sendDig(b.game.habits.endDig, d.pos, d.face, d.sequence)
 }
 
-// use clicks on a block with the main hand and returns once the server has dealt with it.
+// use clicks on a block with the main hand, which moves it, and returns once the server has dealt with it.
 func (b *Bot) use(ctx context.Context, p geom.BlockPos, face geom.Face) error {
 	var sequence int32
 	var spawn int64
@@ -231,6 +237,9 @@ func (b *Bot) use(ctx context.Context, p geom.BlockPos, face geom.Face) error {
 			w.Bool(false)
 			w.VarInt(sequence)
 		})
+		if b.game.habits.countsSwings {
+			b.swing()
+		}
 		return nil
 	})
 	if err != nil {

@@ -445,7 +445,7 @@ func TestHide(t *testing.T) {
 	r.step()
 	a.read()
 	d.Closed(nil)
-	r.step()
+	r.steps(2)
 	if list := kinds(a.read()); list != "SystemChat" {
 		t.Errorf("a hidden player leaves with %s", list)
 	}
@@ -779,7 +779,7 @@ func TestChatOfThoseWhoAreNotOnTheList(t *testing.T) {
 	b.push(in.Chat{Text: "last words"})
 	r.step()
 	b.Closed(nil)
-	r.step()
+	r.steps(2)
 	close(release)
 	expect(c, 0, "chat.type.text B last words")
 }

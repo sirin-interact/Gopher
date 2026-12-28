@@ -19,7 +19,7 @@ func apart(*exec.Cmd) {}
 
 // TestStartedWithNohup closes the terminal of a server that was started to outlive it.
 func TestStartedWithNohup(t *testing.T) {
-	k := *endToEnd(t)
+	k := *endToEnd(t, newest())
 	script := filepath.Join(t.TempDir(), "start.sh")
 	if err := os.WriteFile(script, []byte("#!/bin/sh\ntrap '' HUP\nexec '"+k.program+"' \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)

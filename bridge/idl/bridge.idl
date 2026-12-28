@@ -81,6 +81,7 @@ enum Toggle : u8 { sneak, sprint, flight }
 // entity.inventory has 0 for what a player carries and 1 for the ender chest. It and block.inventory give -1 for nothing. An inventory of a
 // block that nobody asked for in ten minutes is gone under its number and gets a new one.
 // Lines of commands have no slash, except in AsyncTabComplete, whose line is what the client wrote. Addresses have a port behind them.
+// The sender -2 is the console. Every command from outside, such as over RCON, has a sender of its own from -3 down, who also gets player.message.
 // PlayerLogin comes before the player has an entity, so its id is -1 there. parts of EntityDamage is empty: armor counts after the event.
 // newXp of PlayerDeath is what the player owns after it respawns, in points.
 // Speeds of players count as in the API, where 0.1 is usual for flying and 0.2 for walking. With passable, world.rayTrace goes through blocks

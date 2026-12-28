@@ -96,8 +96,12 @@ func (r *Reader) ReadChunk(d Dimension) (*Chunk, error) {
 }
 
 func (r *Reader) section(s *Section) error {
-	nonAir, fluids := int(r.U16()), int(r.U16())
-	if err := r.cells(s, 4, 16, r.version.states); err != nil {
+	nonAir, fluids := int(r.U16()), 0
+	countsFluids := r.version.protocol >= mc26_1
+	if countsFluids {
+		fluids = int(r.U16())
+	}
+	if err := r.cells(s, blockCells, r.version.states); err != nil {
 		return fmt.Errorf("blocks: %w", err)
 	}
 	var wantNonAir, wantFluids int
@@ -109,16 +113,19 @@ func (r *Reader) section(s *Section) error {
 			wantFluids += n
 		}
 	})
-	if nonAir != wantNonAir || fluids != wantFluids {
+	if nonAir != wantNonAir || countsFluids && fluids != wantFluids {
 		return fmt.Errorf("announces %d blocks and %d fluids, holds %d and %d", nonAir, fluids, wantNonAir, wantFluids)
 	}
 	return r.biomes()
 }
 
 func (r *Reader) biomes() error {
-	known := r.sizes[biomeSlot]
+	c := biomeCells
+	if r.version.protocol < mc26_4 {
+		c = olderBiomeCells
+	}
 	var ignored Section
-	if err := r.cells(&ignored, 1, uint8(bits.Len32(uint32(max(known, 1)-1))), known); err != nil {
+	if err := r.cells(&ignored, c, r.sizes[biomeSlot]); err != nil {
 		return fmt.Errorf("biomes: %w", err)
 	}
 	return nil
@@ -141,19 +148,29 @@ func (r *Reader) ReadBiomes(d Dimension) error {
 
 var biomeSlot = slot("worldgen/biome")
 
-const widestPalette = 8
+// grid is a kind of palette container.
+type grid struct {
+	cells             int
+	narrowest, widest uint8 // bits of a cell with a palette
+}
 
-// cells reads a palette container for values below limit. Containers without a palette use direct bits for each cell.
-func (r *Reader) cells(s *Section, narrowest, direct uint8, limit int32) error {
+var (
+	blockCells      = grid{cells, 4, 8}
+	biomeCells      = grid{cells, 1, 8}
+	olderBiomeCells = grid{4 * 4 * 4, 1, 3}
+)
+
+// cells reads a palette container for values below limit. Containers without a palette use as many bits as the highest value needs.
+func (r *Reader) cells(s *Section, c grid, limit int32) error {
 	s.bits = r.U8()
 	switch {
 	case s.bits == 0:
 		s.palette = []uint16{r.value(limit)}
 		return r.Err()
-	case s.bits < narrowest:
+	case s.bits < c.narrowest:
 		return fmt.Errorf("a palette of %d bits", s.bits)
-	case s.bits > widestPalette:
-		if s.bits = direct; direct == 0 {
+	case s.bits > c.widest:
+		if s.bits = uint8(bits.Len32(uint32(max(limit, 1) - 1))); s.bits == 0 {
 			return errors.New("direct values, although there is only one")
 		}
 	default:
@@ -167,7 +184,7 @@ func (r *Reader) cells(s *Section, narrowest, direct uint8, limit int32) error {
 		}
 	}
 	perWord := 64 / int(s.bits)
-	raw := r.Take((cells + perWord - 1) / perWord * 8)
+	raw := r.Take((c.cells + perWord - 1) / perWord * 8)
 	if r.Err() != nil {
 		return r.Err()
 	}
@@ -208,7 +225,7 @@ func (r *Reader) count(s *Section, f func(registry.State, int)) {
 			f(s.At(i), 1)
 		}
 	default:
-		var used [1 << widestPalette]int
+		var used [1 << 8]int
 		perWord, mask, left := 64/int(s.bits), uint64(1)<<s.bits-1, cells
 		for _, w := range s.words {
 			for range min(perWord, left) {
@@ -317,7 +334,7 @@ func (r *Reader) light(sections int32) {
 	var filled [4]int
 	var sets [4][]byte
 	for i := range sets {
-		sets[i] = r.Bytes(lightBytes)
+		sets[i] = r.bitSet(lightBytes)
 		if n := len(sets[i]); n > 0 && int32(8*n-bits.LeadingZeros8(sets[i][n-1])) > sections {
 			r.Fail(errRange)
 		}

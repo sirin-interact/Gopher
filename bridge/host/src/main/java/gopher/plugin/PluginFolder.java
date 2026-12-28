@@ -25,12 +25,14 @@ final class PluginFolder {
 
     private final Path folder;
     private final List<Path> more;
+    private final String updates;
     private final Logger logger;
 
-    /** The other places are jars or folders with jars. */
-    PluginFolder(Path folder, List<Path> more, Logger logger) {
+    /** The other places are jars or folders with jars. The folder with updates is inside the first one, or has no name. */
+    PluginFolder(Path folder, List<Path> more, String updates, Logger logger) {
         this.folder = folder;
         this.more = more;
+        this.updates = updates;
         this.logger = logger;
     }
 
@@ -79,21 +81,21 @@ final class PluginFolder {
 
     /** Moves newer jars from the update folder over the installed ones with the same file or plugin name. */
     private List<PluginEntry> update(List<PluginEntry> installed) {
-        Map<String, PluginEntry> updates = new HashMap<>();
-        for (Path file : jars(folder.resolve(PluginHost.UPDATE_FOLDER))) {
+        if (updates.isEmpty()) {
+            return installed;
+        }
+        Map<String, PluginEntry> newer = new HashMap<>();
+        for (Path file : jars(folder.resolve(updates))) {
             try {
                 PluginEntry update = read(file);
-                updates.put(update.name(), update);
+                newer.put(update.name(), update);
             } catch (IOException | InvalidDescriptionException e) {
                 logger.log(Level.WARNING, "Ignoring the update " + file.getFileName(), e);
             }
         }
-        if (updates.isEmpty()) {
-            return installed;
-        }
         List<PluginEntry> result = new ArrayList<>();
         for (PluginEntry plugin : installed) {
-            PluginEntry update = updates.get(plugin.name());
+            PluginEntry update = newer.get(plugin.name());
             result.add(update == null ? plugin : replace(plugin, update));
         }
         return result;

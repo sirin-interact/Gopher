@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/codec"
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
@@ -65,10 +66,11 @@ type Server struct {
 	framer  *frame.Framer
 	players map[int32]*Player
 	lastID  int32
+	changed map[geom.BlockPos]time.Time // when blocks last did
 }
 
 func New(o Options) (*Server, error) {
-	s := &Server{Options: o, players: map[int32]*Player{}}
+	s := &Server{Options: o, players: map[int32]*Player{}, changed: map[geom.BlockPos]time.Time{}}
 	options := LoginOptions(o.Data)
 	options.Auth, options.Online, options.Threshold = o.Auth, o.Online, o.Threshold
 	var err error

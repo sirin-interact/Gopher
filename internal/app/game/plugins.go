@@ -2,11 +2,9 @@ package game
 
 import (
 	"math"
-	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/chunks"
-	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -60,7 +58,7 @@ func (g *Game) API() *plugapi.API { return g.api }
 
 func (g *Game) attachPlugins() {
 	o := &g.opt
-	a := plugapi.Game{
+	g.api.Attach(plugapi.Game{
 		Entities: g.entities, Sessions: g.sessions, Publisher: g.publisher, Encode: o.Encode, Items: g.items, Recipes: g.book,
 		Screen:  func(p *entities.Player) *container.Screen { return g.byBody[p.ID].screen },
 		Entered: g.blocks.Track,
@@ -68,13 +66,9 @@ func (g *Game) attachPlugins() {
 		Sea:     func(l *tick.Level) int32 { return g.seaLevel(g.land(l)) },
 		Players: o.Players, Access: o.Lists, OpLevel: o.OpLevel, Known: o.Known, Properties: func() plugapi.Properties { return o.Plugins.Properties },
 		Chunks: plugapi.ChunksOf(g.chunks), Blocks: yard{g}, Effects: g.effects, Commands: g.commands, Crowd: crowd{g}, Rules: rules{g}, Difficulty: rules{g},
-		Sky: skies{g}, Private: curtains{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g}, Stop: o.Stop,
+		Clocks: timepiece{g}, Sky: skies{g}, Private: curtains{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g}, Stop: o.Stop,
 		Statistic: g.statistic,
-	}
-	if g.data.Reg[clockRegistry] != nil {
-		a.Clocks = timepiece{g}
-	}
-	g.api.Attach(a)
+	})
 }
 
 func (g *Game) windowsOf(p *entities.Player) container.Listener {
@@ -187,14 +181,11 @@ func (c curtains) ResetTime(s *session.Player) {
 
 // drawTime comes after every message about the clocks of the world.
 func (g *Game) drawTime(p *person) {
-	if !p.curtain.timed {
+	l := g.land(p.session.Level())
+	if !p.curtain.timed || !l.timed {
 		return
 	}
-	id := g.land(p.session.Level()).clock
-	if id < 0 || int(id) >= len(g.clocks) {
-		return
-	}
-	m := g.clockMessage(int(id))
+	m := g.clockMessage(l.clock)
 	if p.curtain.fixed {
 		m.Ticks, m.Partial, m.Rate = p.curtain.ticks, 0, 0
 	} else {
@@ -290,10 +281,7 @@ func (g *Game) facesSomething(p *person) (found bool) {
 	return !math.IsInf(nearest, 1)
 }
 
-const (
-	stopCommand  = "stop"
-	pluginAnswer = "The plugins have answered in the log of the server"
-)
+const stopCommand = "stop"
 
 // labelOf is the name of the command in a line.
 func labelOf(line string) string {
@@ -315,24 +303,4 @@ func (g *Game) complete(line string) []string {
 		return g.api.ConsoleComplete(line)
 	}
 	return g.commands.Complete(line)
-}
-
-// answer runs a line for somebody far away and returns what was said to it.
-func (g *Game) answer(line string) string {
-	r := &remote{game: g}
-	src := g.commands.ConsoleSource(false)
-	src.Sender = r
-	if g.api != nil && !knows(g.commands, r, labelOf(line)) {
-		g.api.ConsoleRun(line)
-		return pluginAnswer
-	}
-	g.commands.Run(src, line)
-	return r.said.String()
-}
-
-func knows(c *cmds.Commands, who cmds.Sender, label string) bool {
-	return slices.ContainsFunc(c.Names(who), func(name string) bool {
-		_, bare, _ := strings.Cut(name, ":")
-		return name == label || bare == label
-	})
 }

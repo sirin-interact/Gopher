@@ -249,7 +249,7 @@ func (b *Bot) wake() {
 
 // send queues a packet. The caller holds mu, or is alone with the connection before the play state.
 func (b *Bot) send(name string, body func(*wire.Writer)) {
-	b.write(b.state.String(), layout.ID(b.state, name), body)
+	b.write(b.state.String(), b.game.version.ID(b.state, name), body)
 }
 
 func (b *Bot) write(state string, id int32, body func(*wire.Writer)) {

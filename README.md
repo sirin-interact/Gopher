@@ -20,7 +20,7 @@
 
 > [!IMPORTANT]
 > **Early development.** Do not use it for a world you care about yet.
-> The server runs Minecraft 26.4.1 with flat worlds. Plugins that need Minecraft's own classes do not load.
+> The server runs Minecraft 1.21.11, 26.1.2, 26.2, 26.3 or 26.4.1 with flat worlds. Plugins that need Minecraft's own classes do not load.
 
 Gopher keeps the world, players and network in Go and runs existing Bukkit, Spigot and Paper plugin jars in a separate Java process.
 
@@ -36,6 +36,9 @@ go build ./cmd/gopher
 1. The first start creates `eula.txt`. Read the [Minecraft EULA](https://aka.ms/MinecraftEULA) and set `eula=true` if you agree.
 2. Start it again. Gopher downloads the official server from Mojang once and prepares its game data on your machine.
 3. Join `localhost`. Without `white-list=false` in `server.properties`, only listed players may join.
+
+Gopher runs the version that saved the world. A new world is for 26.4.1 unless you choose another one, for example with `gopher --minecraft 1.21.11`.
+Worlds are not converted between versions yet.
 
 Gopher reads the configuration files of an existing Paper folder. Run `gopher --help` for all options.
 

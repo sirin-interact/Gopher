@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"strings"
 	"sync"
 	"time"
 
@@ -36,14 +35,11 @@ func (g *Game) addCommands() {
 		Seed:    func(*tick.Level) int64 { return g.levels.info.Seed },
 		Players: crowd{g}, Entities: population{g}, Components: components{g}, Chat: chat{g}, Modes: modes{g}, Mover: mover{g},
 		Inventories: pockets{g}, Blocks: g.blocks, Spawner: spawner{g}, Vitals: vitals{g}, Experience: experience{g},
-		Rules: rules{g}, Difficulty: rules{g}, Weather: weather{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g},
+		Clocks: timepiece{g}, Rules: rules{g}, Difficulty: rules{g}, Weather: weather{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g},
 		Access: &cmds.Access{
 			Ops: o.Lists.Ops, Whitelist: o.Lists.Whitelist, Bans: o.Lists.Bans, AddressBans: o.Lists.AddressBans,
 			Door: keeper{g}, Profiles: profiles{g}, OpLevel: o.OpLevel,
 		},
-	}
-	if g.data.Reg[clockRegistry] != nil {
-		env.Clocks = timepiece{g}
 	}
 	g.commands = cmds.New(env)
 	if err := g.commands.AddAliases(o.Aliases); err != nil {
@@ -72,27 +68,6 @@ func (g *Game) Complete(ctx context.Context, line string) (list []string) {
 		return nil
 	}
 	return list
-}
-
-// remote is somebody who sends commands from outside and reads the answers.
-type remote struct {
-	game *Game
-	said strings.Builder
-}
-
-func (*remote) May(int, string) bool { return true }
-func (*remote) Name() text.Text      { return text.Plain("Rcon") }
-func (r *remote) Send(t text.Text) {
-	r.said.WriteString(r.game.lang.Plain(t))
-	r.said.WriteByte('\n')
-}
-
-// Remote runs a line and returns what was answered at once. Any goroutine but the one of the ticks.
-func (g *Game) Remote(ctx context.Context, line string) (answer string) {
-	if g.opt.Engine.Ask(ctx, func() { answer = g.answer(line) }) != nil {
-		return "The server is stopping"
-	}
-	return answer
 }
 
 // player is a person as commands see it. Two of them are equal when they stand for the same person.
@@ -291,7 +266,10 @@ func (m mover) Teleport(e *entity.Entity, to cmds.Place) *entity.Entity {
 
 type pockets struct{ *Game }
 
-func (k pockets) Give(p cmds.Player, s item.Stack) { personIn(p).screen.Give(s) }
+// Give leaves out what the item has anyway, so that it goes together with others of its kind.
+func (k pockets) Give(p cmds.Player, s item.Stack) {
+	personIn(p).screen.Give(k.items.Overlay(item.Stack{Item: s.Item, Count: s.Count}, s.Patch))
+}
 
 func (k pockets) Clear(p cmds.Player, match func(item.Stack) bool, most int) (count int) {
 	inv := personIn(p).screen.Inv
