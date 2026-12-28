@@ -195,7 +195,11 @@ func (o ops) PlayerFly(id int32, allow, flying bool, fly, walk float32) error {
 		return fmt.Errorf("%w: speeds of %v and %v", ErrArgument, fly, walk)
 	}
 	a := &p.Abilities
-	a.MayFly, a.Flying, a.FlySpeed, a.WalkSpeed = allow, allow && flying, fly, walk
+	a.MayFly, a.Flying, a.FlySpeed = allow, allow && flying, fly/speedOfAPI
+	if walk /= speedOfAPI; a.WalkSpeed != walk { // clients take the pace from the attribute
+		a.WalkSpeed = walk
+		p.SetBase(o.api.known.speed, float64(walk))
+	}
 	o.api.tellAbilities(p)
 	return nil
 }

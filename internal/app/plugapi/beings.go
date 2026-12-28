@@ -85,6 +85,7 @@ func (b beings) Dying(e *entity.Entity, d *entities.Death) bool {
 	b.bus.Fire(&x)
 	d.Message, d.Drops, d.Experience, d.KeepItems, d.KeepLevels = x.Message, x.Drops, x.XP, x.KeepInv, x.KeepLevel
 	if !x.Cancelled && !x.KeepLevel && x.NewXP > 0 {
+		p.XP.Total = 0
 		b.game.Entities.SetExperience(p, 0, 0)
 		b.game.Entities.AddExperience(p, x.NewXP)
 		d.KeepLevels = true
@@ -106,9 +107,12 @@ func (b beings) Burning(e *entity.Entity, ticks *int32) bool {
 	if !b.bus.Wants(event.KindEntityCombust) {
 		return true
 	}
-	x := event.EntityCombust{ID: idOf(e), By: nobody, Block: noBlock, Seconds: float32(*ticks) / ticksPerSecond}
+	seconds := float32(*ticks) / ticksPerSecond
+	x := event.EntityCombust{ID: idOf(e), By: nobody, Block: noBlock, Seconds: seconds}
 	b.bus.Fire(&x)
-	*ticks = int32(x.Seconds * ticksPerSecond)
+	if x.Seconds != seconds {
+		*ticks = floored(float64(x.Seconds) * ticksPerSecond)
+	}
 	return !x.Cancelled
 }
 
@@ -145,19 +149,15 @@ func (b beings) Toggling(p *entities.Player, what entities.Stance, on bool) bool
 	return !x.Cancelled
 }
 
-func (b beings) Dropping(p *entities.Player, dropped *entity.Entity) (ok bool) {
+func (b beings) Dropping(p *entities.Player, dropped *entity.Entity) bool {
 	if !b.bus.Wants(event.KindPlayerDropItem) {
 		return true
 	}
-	b.introducing(dropped, func() {
+	return b.introducing(dropped, func() bool {
 		x := event.PlayerDropItem{P: idOf(p.Entity), ID: idOf(dropped), It: dropped.Logic.(*entities.Item).Stack}
 		b.bus.Fire(&x)
-		ok = !x.Cancelled
+		return !x.Cancelled
 	})
-	if !ok {
-		b.abort(dropped)
-	}
-	return ok
 }
 
 func (b beings) Picking(e, dropped *entity.Entity, left int32) bool {
@@ -169,19 +169,8 @@ func (b beings) Picking(e, dropped *entity.Entity, left int32) bool {
 	return !x.Cancelled
 }
 
-func (b beings) Appearing(dropped *entity.Entity, st item.Stack) (ok bool) {
-	if !b.bus.Wants(event.KindItemSpawn) {
-		return true
-	}
-	b.introducing(dropped, func() {
-		x := event.ItemSpawn{ID: idOf(dropped), At: b.locOf(dropped), It: st}
-		b.bus.Fire(&x)
-		ok = !x.Cancelled
-	})
-	if !ok {
-		b.abort(dropped)
-	}
-	return ok
+func (b beings) Appearing(dropped *entity.Entity, st item.Stack) bool {
+	return b.appearing(dropped, st)
 }
 
 // Teleporting only hears of portals. Players are the business of the sessions, and there is no event for anything else.

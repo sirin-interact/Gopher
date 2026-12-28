@@ -34,26 +34,35 @@ func (a *API) level(w int32) (*tick.Level, error) {
 	return levels[w], nil
 }
 
-// entity also finds players who are dead or about to enter the world, and what is about to appear.
 func (a *API) entity(id int32) (*entity.Entity, error) {
-	if s := a.game.Sessions.Of(entity.ID(id)); s != nil {
-		return s.Body(), nil
+	if e := a.find(entity.ID(id)); e != nil {
+		return e, nil
+	}
+	a.sayGoodbyeTo(entity.ID(id))
+	return nil, ErrGone
+}
+
+// find returns nil for who is gone. It also finds players who are dead or about to enter the world, and what is about to appear.
+func (a *API) find(id entity.ID) *entity.Entity {
+	if s := a.game.Sessions.Of(id); s != nil {
+		return s.Body()
 	}
 	for _, l := range *a.levels.Load() {
 		if l == nil || l.Ents == nil {
 			continue
 		}
-		if e := l.Ents.ByID(entity.ID(id)); e != nil {
-			return e, nil
+		if e := l.Ents.ByID(id); e != nil {
+			return e
 		}
 	}
-	for _, e := range a.unborn {
-		if e.ID == entity.ID(id) {
-			return e, nil
+	for _, list := range [...][]*entity.Entity{a.unborn, a.arriving} {
+		for _, e := range list {
+			if e.ID == id {
+				return e
+			}
 		}
 	}
-	a.sayGoodbyeTo(entity.ID(id))
-	return nil, ErrGone
+	return nil
 }
 
 func (a *API) player(id int32) (*entities.Player, *session.Player, error) {
@@ -141,10 +150,16 @@ func position(l Loc) (geom.Vec3, geom.Rot) {
 	return geom.Vec3{X: l.X, Y: l.Y, Z: l.Z}, geom.Rot{Yaw: l.Yaw, Pitch: l.Pitch}
 }
 
-// blockAt keeps to the numbers that blocks can have.
+// floored returns the whole number below v, as far as there is one. What is no number becomes 0.
+func floored(v float64) int32 {
+	if math.IsNaN(v) {
+		return 0
+	}
+	return int32(min(max(math.Floor(v), math.MinInt32), math.MaxInt32))
+}
+
 func blockAt(p geom.Vec3) geom.BlockPos {
-	whole := func(v float64) int32 { return int32(min(max(math.Floor(v), math.MinInt32), math.MaxInt32)) }
-	return geom.BlockPos{X: whole(p.X), Y: whole(p.Y), Z: whole(p.Z)}
+	return geom.BlockPos{X: floored(p.X), Y: floored(p.Y), Z: floored(p.Z)}
 }
 
 func (a *API) infoOf(e *entity.Entity) EntityInfo {

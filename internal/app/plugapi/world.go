@@ -29,7 +29,8 @@ func (o ops) WorldChunk(w, x, z int32, load bool) (bool, error) {
 
 // WorldChunkAsync answers with a note, for which the server thread has to be free to listen.
 func (o ops) WorldChunkAsync(w, x, z int32, create bool, token int64) error {
-	o.api.request(w, geom.ChunkPos{X: x, Z: z}, create, func(err error) { o.api.done(token, err == nil) })
+	done := o.api.promise(token)
+	o.api.request(w, geom.ChunkPos{X: x, Z: z}, create, func(err error) { done(err == nil) })
 	return nil
 }
 
@@ -50,8 +51,14 @@ func (a *API) request(w int32, p geom.ChunkPos, create bool, then func(error)) {
 
 func (a *API) later(f func()) { a.opt.Loop.Post(f) }
 
-func (a *API) done(token int64, ok bool) {
-	a.tellHost(func(h Host) error { return h.Done(token, ok) })
+// promise returns what answers an op with a token. A plugin host that has started since then uses the same tokens for its own.
+func (a *API) promise(token int64) (done func(ok bool)) {
+	era := a.era
+	return func(ok bool) {
+		if era == a.era {
+			a.tellHost(func(h Host) error { return h.Done(token, ok) })
+		}
+	}
 }
 
 func (o ops) WorldLoaded(w, x, z int32) (bool, error) {
@@ -82,10 +89,13 @@ func (o ops) WorldEntities(w int32, box *Box) ([]EntityInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	var list []EntityInfo
 	if box == nil {
 		box = &everywhere
+		if all, ok := l.Ents.(interface{ Len() int }); ok {
+			list = make([]EntityInfo, 0, all.Len())
+		}
 	}
-	var list []EntityInfo
 	l.Ents.InBox(geom.AABB{Min: box.Min, Max: box.Max}, func(e *entity.Entity) bool {
 		list = append(list, o.api.infoOf(e))
 		return true
@@ -100,7 +110,7 @@ const (
 	dropSpeed   = 0.2
 )
 
-// WorldDropItem returns -1 when another plugin refused. A natural drop starts somewhere around the place.
+// WorldDropItem returns -1 when another plugin refused or took the item. A natural drop starts somewhere around the place.
 func (o ops) WorldDropItem(where Loc, it item.Stack, natural bool) (int32, error) {
 	a := o.api
 	l, p, _, err := a.place(where)
@@ -113,6 +123,9 @@ func (o ops) WorldDropItem(where Loc, it item.Stack, natural bool) (int32, error
 	around := func(spread float64) float64 { return (rand.Float64()*2 - 1) * spread }
 	if natural {
 		p.X, p.Y, p.Z = p.X+around(insideBlock), p.Y+around(insideBlock), p.Z+around(insideBlock)
+	}
+	if _, _, err := a.chunk(where.W, blockAt(p).Chunk()); err != nil {
+		return nobody, err
 	}
 	speed := geom.Vec3{X: around(dropSpread), Y: dropSpeed, Z: around(dropSpread)}
 	return idOf(a.game.Entities.DropItem(l, p, speed, it, dropDelay)), nil
@@ -157,7 +170,7 @@ func (o ops) WorldSetBorder(w int32, b Border) error {
 
 func borderOf(b Border) cmds.Border {
 	return cmds.Border{X: b.X, Z: b.Z, Size: b.Size, Target: b.Target, Ticks: b.Millis / tickMillis, Damage: b.Damage, Buffer: b.Buffer,
-		Warn: b.Warn, WarnTicks: b.WarnTime * ticksPerSecond}
+		Warn: b.Warn, WarnTicks: floored(float64(b.WarnTime) * ticksPerSecond)}
 }
 
 const clockRegistry = "minecraft:world_clock"

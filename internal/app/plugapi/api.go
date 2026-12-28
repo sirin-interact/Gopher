@@ -169,7 +169,9 @@ type API struct {
 	bars         bars
 	shelves      shelves
 	tickets      map[ticketKey]func()
-	unborn       []*entity.Entity // plugins know them before they are in a level
+	unborn       []*entity.Entity // made by plugins and in no level yet
+	arriving     []*entity.Entity // plugins are being asked whether they may appear
+	era          int              // counts the plugin hosts
 	rights       map[string]string
 
 	revisions revisions
@@ -216,7 +218,8 @@ func (a *API) Reset() {
 }
 
 func (a *API) forget() {
-	a.tickets, a.unborn, a.byPlugin = map[ticketKey]func(){}, nil, 0
+	a.tickets, a.unborn, a.arriving, a.byPlugin = map[ticketKey]func(){}, nil, nil, 0
+	a.era++
 	a.shelves = shelves{byID: map[int32]*shelf{}, byContent: map[content]*shelf{}, last: a.shelves.last}
 	a.peers.clear()
 	a.bars.clear()
@@ -227,9 +230,9 @@ type endOfTick struct{ *API }
 func (endOfTick) Name() string { return "plugins" }
 
 func (e endOfTick) Run(t *tick.Tick) {
+	e.sendTrees()
 	e.sayGoodbye()
 	e.shelves.sweep(t.Number)
-	e.sendTrees()
 	e.took[t.Number%tickSamples] = int64(e.opt.Now() - t.Start)
 	e.ticks = t.Number
 }

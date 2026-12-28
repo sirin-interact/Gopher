@@ -6,8 +6,10 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/session"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -47,27 +49,41 @@ func (o ops) EntityRemove(id int32) error {
 		o.api.abort(e)
 		return nil
 	}
-	o.api.free(e)
+	o.api.free(e, 0)
 	l.Ents.Remove(e.ID, entity.Discarded)
 	return nil
 }
 
-// free takes an entity off its vehicle and everything off the entity.
-func (a *API) free(e *entity.Entity) {
+// free takes an entity off its vehicle and everything off the entity, except for what the bits of Keep say.
+func (a *API) free(e *entity.Entity, keep uint32) {
 	l := a.game.Entities.Level(e)
 	if l == nil {
 		return
 	}
-	if v := l.Ents.ByID(e.Vehicle); v != nil {
-		v.Riders = without(v.Riders, e.ID)
+	if keep>>KeepVehicle&1 == 0 {
+		if v := l.Ents.ByID(e.Vehicle); v != nil {
+			v.Riders = without(v.Riders, e.ID)
+		}
+		e.Vehicle = 0
 	}
-	e.Vehicle = 0
+	if keep>>KeepPassengers&1 == 0 {
+		for _, id := range e.Riders {
+			if r := l.Ents.ByID(id); r != nil {
+				r.Vehicle = 0
+			}
+		}
+		e.Riders = nil
+	}
+}
+
+// carry moves everything that rides on an entity to where that is now.
+func (a *API) carry(e *entity.Entity, l *tick.Level) {
 	for _, id := range e.Riders {
 		if r := l.Ents.ByID(id); r != nil {
-			r.Vehicle = 0
+			a.game.Entities.Move(r, entities.Place{Level: l, Pos: e.Body.Pos, Rot: r.Body.Rot})
+			a.carry(r, l)
 		}
 	}
-	e.Riders = nil
 }
 
 // without copies, because the publisher may still compare with the old list.
@@ -75,41 +91,85 @@ func without(list []entity.ID, id entity.ID) []entity.ID {
 	return slices.DeleteFunc(slices.Clone(list), func(o entity.ID) bool { return o == id })
 }
 
-// EntityTeleport loads the chunk an entity goes to first. In another world everything but a player becomes a new entity.
+// EntityTeleport loads the chunk an entity goes to first. In another world everything but a player becomes a new entity, so
+// that nobody can go there together with a vehicle or a rider.
 func (o ops) EntityTeleport(id int32, to Loc, cause string, flags uint32) (bool, error) {
-	if _, err := o.api.entity(id); err != nil {
+	a := o.api
+	if _, err := a.entity(id); err != nil {
 		return false, err
 	}
-	l, p, r, err := o.api.place(to)
+	l, p, r, err := a.place(to)
 	if err != nil {
 		return false, err
 	}
-	if _, _, err := o.api.chunk(to.W, blockAt(p).Chunk()); err != nil {
+	if _, _, err := a.chunk(to.W, blockAt(p).Chunk()); err != nil {
 		return false, err
 	}
 	// Waiting for the chunk may have fired events.
-	e, err := o.api.entity(id)
+	e, err := a.entity(id)
 	if err != nil {
 		return false, err
 	}
 	if l := entities.LivingOf(e); l != nil && l.Dead() {
 		return false, nil
 	}
-	if s := o.api.game.Sessions.Of(e.ID); s != nil {
-		return s.Teleport(session.Place{Level: l, Pos: p, Rot: r, Relative: int32(flags & relativeBits)}, cause), nil
+	from, target := a.game.Entities.Level(e), entities.Place{Level: l, Pos: p, Rot: r}
+	if from != l && (len(e.Riders) > 0 && flags>>KeepPassengers&1 != 0 || e.Vehicle != 0 && flags>>KeepVehicle&1 != 0) {
+		return false, nil
 	}
-	o.api.free(e)
-	return o.api.game.Entities.Teleport(e, entities.Place{Level: l, Pos: p, Rot: r}, cause) != nil, nil
+	if s := a.game.Sessions.Of(e.ID); s != nil {
+		return a.teleportPlayer(s, session.Place{Level: l, Pos: p, Rot: r, Relative: int32(flags & relativeBits)}, cause, flags), nil
+	}
+	if from == nil || from.Ents.ByID(e.ID) != e {
+		return a.relocate(e, target), nil
+	}
+	a.free(e, flags)
+	moved := a.game.Entities.Teleport(e, target, cause)
+	if moved == nil {
+		return false, nil
+	}
+	a.carry(moved, l)
+	return true, nil
 }
 
 // relativeBits are the parts of a teleport that clients can take as an offset.
-const relativeBits = 1<<KeepTurnVelocity - 1
+const relativeBits = 1<<(KeepTurnVelocity+1) - 1
+
+// teleportPlayer lets the session do the work, which ends every ride.
+func (a *API) teleportPlayer(s *session.Player, to session.Place, cause string, flags uint32) bool {
+	e, l := s.Body(), s.Level()
+	vehicle, riders := e.Vehicle, e.Riders
+	if !s.Teleport(to, cause) {
+		return false
+	}
+	if s.Gone() {
+		return true
+	}
+	if s.Level() == l {
+		if v := l.Ents.ByID(vehicle); v != nil && flags>>KeepVehicle&1 != 0 {
+			v.Riders, e.Vehicle = append(slices.Clone(v.Riders), e.ID), vehicle
+		}
+		if flags>>KeepPassengers&1 != 0 {
+			for _, id := range riders {
+				if r := l.Ents.ByID(id); r != nil {
+					e.Riders, r.Vehicle = append(e.Riders, id), e.ID
+				}
+			}
+			a.carry(e, l)
+		}
+	}
+	if screen := a.game.Screen(bodyOf(s)); flags>>KeepView&1 == 0 && screen.Window().Kind != "" {
+		screen.Close(container.Teleported)
+	}
+	return true
+}
 
 // EntityTeleportAsync answers with a note once the chunk is there and the entity has moved or not.
 func (o ops) EntityTeleportAsync(id int32, to Loc, cause string, flags uint32, token int64) error {
+	done := o.api.promise(token)
 	_, p, _, err := o.api.place(to)
 	if err != nil {
-		o.api.later(func() { o.api.done(token, false) })
+		o.api.later(func() { done(false) })
 		return err
 	}
 	o.api.request(to.W, blockAt(p).Chunk(), true, func(err error) {
@@ -117,7 +177,7 @@ func (o ops) EntityTeleportAsync(id int32, to Loc, cause string, flags uint32, t
 		if err == nil {
 			moved, err = o.EntityTeleport(id, to, cause, flags)
 		}
-		o.api.done(token, moved && err == nil)
+		done(moved && err == nil)
 	})
 	return nil
 }

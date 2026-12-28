@@ -59,7 +59,7 @@ func TestEntityFacts(t *testing.T) {
 			}
 		}
 		for n, want := range map[Num]float64{NumHealth: 20, NumFood: 20, NumHeldSlot: 0, NumMode: 0, NumPreviousMode: -1, NumViewDistance: 3,
-			NumSimulationDistance: 3, NumFlySpeed: float64(float32(0.05)), NumLevel: 0} {
+			NumSimulationDistance: 3, NumFlySpeed: float64(float32(0.1)), NumLevel: 0} {
 			if v, err := core.EntityGetNumber(c.id, uint16(n)); v != want || err != nil {
 				t.Errorf("%v of the player: %v, %v, want %v", n, v, err, want)
 			}
@@ -446,9 +446,11 @@ func TestMeta(t *testing.T) {
 		if it, _ := core.EntityItem(drop); it != stone {
 			t.Errorf("item %v", it)
 		}
-		dirt := r.items.Encode(stone.WithCount(9))
-		if err := core.EntitySetMeta(drop, "DATA_ITEM", dirt); err != nil {
+		if err := core.EntitySetMeta(drop, "DATA_ITEM", r.items.Encode(stone.WithCount(9))); err != nil {
 			t.Error(err)
+		}
+		if it, _ := core.EntityItem(drop); it != stone.WithCount(9) {
+			t.Errorf("the client shows 9 stones, but the item is %v", it)
 		}
 	})
 }

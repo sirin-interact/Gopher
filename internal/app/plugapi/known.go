@@ -7,10 +7,10 @@ import (
 
 // known are the numbers that this version gives to what the ops talk about. Fields that a version lacks are entity.NoSlot.
 type known struct {
-	flags, name, nameShown, silent, noGravity, frozen, orb entity.Slot
-	sleeping                                               uint8
-	maxHealth                                              registry.ID
-	kinds                                                  []kind // by entity type
+	flags, name, nameShown, silent, noGravity, frozen, orb, mainHand entity.Slot
+	sleeping                                                         uint8
+	maxHealth, speed                                                 registry.ID
+	kinds                                                            []kind // by entity type
 }
 
 // kind holds the metadata that only some types have.
@@ -27,7 +27,8 @@ func (a *API) findKnown() known {
 		nameShown: t.Slot("Entity", "DATA_CUSTOM_NAME_VISIBLE"), silent: t.Slot("Entity", "DATA_SILENT"),
 		noGravity: t.Slot("Entity", "DATA_NO_GRAVITY"), frozen: t.Slot("Entity", "DATA_TICKS_FROZEN"),
 		orb: t.Slot("ExperienceOrb", "DATA_VALUE"), sleeping: t.Pose("sleeping"),
-		maxHealth: a.data.ID("minecraft:attribute", "minecraft:max_health"), kinds: make([]kind, len(a.data.Entities)),
+		maxHealth: a.data.ID("minecraft:attribute", "minecraft:max_health"), speed: a.data.ID("minecraft:attribute", "minecraft:movement_speed"),
+		kinds: make([]kind, len(a.data.Entities)), mainHand: t.Slot("Avatar", "DATA_PLAYER_MAIN_HAND"),
 	}
 	for i := range k.kinds {
 		about := &a.data.Entities[i]
@@ -83,6 +84,8 @@ const (
 	bitSitting    = 1
 	bitTamed      = 4
 )
+
+const leftHand uint8 = 0 // the right one is 1
 
 func meta[T any](e *entity.Entity, s entity.Slot) (v T) {
 	if int(s) < len(e.Meta) {

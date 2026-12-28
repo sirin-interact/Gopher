@@ -28,8 +28,9 @@ type ray struct {
 
 func axes(v geom.Vec3) [3]float64 { return [3]float64{v.X, v.Y, v.Z} }
 
-// WorldRayTrace returns the first thing in the way: a block, a fluid or an entity that is not around the start.
-// Random offsets of plants are left out. The ray ends at chunks that are not loaded.
+// WorldRayTrace returns the first thing in the way: a block, a fluid or an entity that is not around the start. With passable
+// it goes through blocks that one can walk through. Random offsets of plants are left out. The ray ends at chunks that are not
+// loaded.
 func (o ops) WorldRayTrace(from Loc, dir geom.Vec3, dist float64, fluid uint8, passable, ents bool) (*Hit, error) {
 	l, start, _, err := o.api.place(from)
 	if err != nil {
@@ -59,7 +60,7 @@ func (a *API) throughBlocks(r *ray, l *tick.Level, fluid uint8, passable bool) {
 	var cell, step [3]int32
 	var next, each [3]float64 // t of the next side, and between two sides
 	for i := range cell {
-		cell[i] = int32(math.Floor(r.from[i]))
+		cell[i] = floored(r.from[i])
 		switch {
 		case r.dir[i] > 0:
 			step[i], each[i] = 1, 1/r.dir[i]
@@ -93,9 +94,9 @@ func (a *API) throughBlocks(r *ray, l *tick.Level, fluid uint8, passable bool) {
 }
 
 func (a *API) hitsBlock(r *ray, info *registry.StateInfo, p geom.BlockPos, fluid uint8, passable bool) bool {
-	shape := a.data.Shapes[info.Collision]
+	shape := a.data.Shapes[info.Outline]
 	if passable {
-		shape = a.data.Shapes[info.Outline]
+		shape = a.data.Shapes[info.Collision]
 	}
 	hit := false
 	for _, b := range shape {

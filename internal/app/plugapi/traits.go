@@ -71,6 +71,8 @@ func (a *API) flagsOf(e *entity.Entity) uint32 {
 	p, isPlayer := e.Logic.(*entities.Player)
 	switch {
 	case isPlayer:
+		hand, chosen := meta[any](e, a.known.mainHand).(uint8)
+		put(FlagLeftHanded, chosen && hand == leftHand)
 		put(FlagFlying, p.Abilities.Flying)
 		put(FlagMayFly, p.Abilities.MayFly)
 		put(FlagPicksUp, true)
@@ -128,7 +130,9 @@ const settable = 1<<FlagBurning | 1<<FlagSneaking | 1<<FlagSprinting | 1<<FlagSw
 	1<<FlagSilent | 1<<FlagNoGravity | 1<<FlagInvulnerable | 1<<FlagPersistent | 1<<FlagNameShown | 1<<FlagNoAi | 1<<FlagLeftHanded |
 	1<<FlagAggressive | 1<<FlagPicksUp | 1<<FlagMayFly | 1<<FlagFlying | 1<<FlagSitting | 1<<FlagTamed | 1<<FlagBaby
 
-// EntitySetFlags changes the flags in mask. Like in the plugin API no event tells of it, except for sprinting.
+const wings = 1<<FlagFlying | 1<<FlagMayFly
+
+// EntitySetFlags changes the flags in mask. Like in the plugin API no event tells of it.
 func (o ops) EntitySetFlags(id int32, mask, value uint32) error {
 	a := o.api
 	e, err := a.entity(id)
@@ -144,10 +148,13 @@ func (o ops) EntitySetFlags(id int32, mask, value uint32) error {
 		}
 	}
 	p, isPlayer := e.Logic.(*entities.Player)
+	if mask&wings != 0 && !isPlayer {
+		return fmt.Errorf("%w: only players fly", ErrArgument)
+	}
 	for _, s := range shared {
 		each(s.flag, func(on bool) {
 			if s.flag == FlagSprinting && isPlayer {
-				a.game.Entities.SetSprinting(p, on)
+				a.game.Entities.Sprint(p, on)
 			} else {
 				e.SetFlag(a.known.flags, s.bit, on)
 			}
@@ -172,12 +179,8 @@ func (o ops) EntitySetFlags(id int32, mask, value uint32) error {
 	each(FlagSitting, func(on bool) { e.SetFlag(k.tame, bitSitting, on); kept(e).PutBool("Sitting", on) })
 	each(FlagTamed, func(on bool) { e.SetFlag(k.tame, bitTamed, on) })
 	each(FlagBaby, func(on bool) { e.Set(k.baby, on) })
-	const wings = 1<<FlagFlying | 1<<FlagMayFly
 	if mask&wings == 0 {
 		return nil
-	}
-	if !isPlayer {
-		return fmt.Errorf("%w: only players fly", ErrArgument)
 	}
 	each(FlagMayFly, func(on bool) {
 		p.Abilities.MayFly = on
@@ -200,6 +203,7 @@ const (
 	mostFood     = 20
 	hotbar       = 9
 	noAttackWait = 1 // of the strength of an attack
+	speedOfAPI   = 2 // times the speed that the game has
 )
 
 func (o ops) EntityGetNumber(id int32, what uint16) (float64, error) {
@@ -392,9 +396,9 @@ func (a *API) playerNumber(e *entity.Entity, n Num) (float64, bool) {
 	case NumHeldSlot:
 		return float64(p.Held), true
 	case NumFlySpeed:
-		return float64(p.Abilities.FlySpeed), true
+		return float64(p.Abilities.FlySpeed * speedOfAPI), true
 	case NumWalkSpeed:
-		return float64(p.Abilities.WalkSpeed), true
+		return float64(p.Abilities.WalkSpeed * speedOfAPI), true
 	case NumAttackCooldown:
 		return noAttackWait, true
 	case NumSleptFor:
@@ -452,7 +456,11 @@ func (o ops) EntitySetNumber(id int32, what uint16, v float64) error {
 func (a *API) setBody(e *entity.Entity, n Num, v float64) (bool, error) {
 	switch n {
 	case NumFlags:
-		return true, a.main.EntitySetFlags(int32(e.ID), settable, uint32(int64(v))&settable)
+		mask := uint32(settable)
+		if _, isPlayer := e.Logic.(*entities.Player); !isPlayer {
+			mask &^= wings
+		}
+		return true, a.main.EntitySetFlags(int32(e.ID), mask, uint32(int64(v))&mask)
 	case NumFire:
 		ticks, err := whole(v, math.MinInt32, math.MaxInt32)
 		return err == nil && entities.SetFire(e, ticks), err
@@ -460,7 +468,9 @@ func (a *API) setBody(e *entity.Entity, n Num, v float64) (bool, error) {
 		return entities.SetFallen(e, v), nil
 	case NumFrozen:
 		ticks, err := whole(v, 0, math.MaxInt32)
-		e.SetInt(a.known.frozen, ticks)
+		if err == nil {
+			e.SetInt(a.known.frozen, ticks)
+		}
 		return true, err
 	case NumAge:
 		age, err := whole(v, 0, math.MaxInt32)
@@ -601,13 +611,8 @@ func (a *API) setPlayer(e *entity.Entity, n Num, v float64) (bool, error) {
 	if !ok {
 		return false, nil
 	}
-	speed := func(to *float32) (bool, error) {
-		if v < -1 || v > 1 {
-			return true, fmt.Errorf("%w: a speed of %v", ErrArgument, v)
-		}
-		*to = float32(v)
-		a.tellAbilities(p)
-		return true, nil
+	speeds := func(fly, walk float32) (bool, error) {
+		return true, a.main.PlayerFly(int32(e.ID), p.Abilities.MayFly, p.Abilities.Flying, fly, walk)
 	}
 	switch n {
 	case NumFood:
@@ -647,9 +652,9 @@ func (a *API) setPlayer(e *entity.Entity, n Num, v float64) (bool, error) {
 			s.Viewer().Send(&out.HeldSlot{Slot: slot})
 		}
 	case NumFlySpeed:
-		return speed(&p.Abilities.FlySpeed)
+		return speeds(float32(v), p.Abilities.WalkSpeed*speedOfAPI)
 	case NumWalkSpeed:
-		return speed(&p.Abilities.WalkSpeed)
+		return speeds(p.Abilities.FlySpeed*speedOfAPI, float32(v))
 	default:
 		return false, nil
 	}

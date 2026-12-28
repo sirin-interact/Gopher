@@ -38,7 +38,7 @@ func TestHands(t *testing.T) {
 	})
 	r.host.On(event.KindPlayerInteractEntity, func(e event.Event) {
 		x := e.(*event.PlayerInteractEntity)
-		x.Cancelled = x.Precise && x.Hand == 1
+		x.Cancelled = x.Hand == 1
 	})
 	var data string
 	r.host.On(event.KindPluginMessage, func(e event.Event) {

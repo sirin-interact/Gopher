@@ -61,7 +61,7 @@ func TestPlayers(t *testing.T) {
 		if err := core.PlayerFly(c.id, true, true, 0.1, 0.2); err != nil {
 			t.Error(err)
 		}
-		if a := last[*out.Abilities](c); a.Flags&6 != 6 || a.Fly != 0.1 || a.Walk != 0.2 {
+		if a := last[*out.Abilities](c); a.Flags&6 != 6 || a.Fly != 0.05 || a.Walk != 0.1 {
 			t.Errorf("abilities %+v", a)
 		}
 		for _, err := range []error{

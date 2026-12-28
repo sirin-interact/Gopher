@@ -84,7 +84,7 @@ func (m *monkey) stack() item.Stack {
 	if m.rand.IntN(4) == 0 {
 		return item.Stack{}
 	}
-	return item.Stack{Item: registry.ID(m.rand.IntN(len(m.r.data.Items))), Count: pick[int32](m, 1, 2, 64, 99, math.MaxInt32)}
+	return item.Stack{Item: registry.ID(1 + m.rand.IntN(len(m.r.data.Items)-1)), Count: pick[int32](m, 1, 2, 64, 99, math.MaxInt32)}
 }
 
 func (m *monkey) loc() Loc {
@@ -177,8 +177,35 @@ func (m *monkey) play(core Core) {
 		nbt.EncodeNetwork(nil, v.Interface()) // as the bridge does
 	}
 	m.last = outer
-	if id := results[0]; id.Kind() == reflect.Int32 && id.Int() > 0 && len(m.ids) < 60 {
-		m.ids = append(m.ids, int32(id.Int()))
+	if id := results[0]; id.Kind() == reflect.Int32 {
+		m.learn(int32(id.Int()))
+	}
+}
+
+const mostIDs = 60
+
+func (m *monkey) learn(id int32) {
+	switch {
+	case id <= 0:
+	case len(m.ids) < mostIDs:
+		m.ids = append(m.ids, id)
+	default:
+		m.ids[m.rand.IntN(mostIDs)] = id
+	}
+}
+
+// overhear remembers whom an event is about, so that handlers call ops on that.
+func (m *monkey) overhear(e event.Event) {
+	v := reflect.ValueOf(e).Elem()
+	for i := range v.NumField() {
+		switch f := v.Field(i); f.Kind() {
+		case reflect.Int32:
+			m.learn(int32(f.Int()))
+		case reflect.Struct:
+			if info, ok := f.Interface().(EntityInfo); ok {
+				m.learn(info.ID)
+			}
+		}
 	}
 }
 
@@ -200,7 +227,8 @@ func TestEverythingAtRandom(t *testing.T) {
 		case event.KindAsyncChat, event.KindAsyncPlayerPreLogin, event.KindAsyncTabComplete, event.KindServerListPing:
 			continue // these come on goroutines of the connections
 		}
-		r.host.On(k, func(event.Event) {
+		r.host.On(k, func(e event.Event) {
+			m.overhear(e)
 			if m.depth < 5 && m.rand.IntN(3) == 0 {
 				m.depth++
 				m.play(r.api.Core())

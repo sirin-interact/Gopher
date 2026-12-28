@@ -70,14 +70,22 @@ func (a *API) Waving(p *entities.Player, off, hit bool) bool {
 	return !e.Cancelled && e.UseItem != uint8(ResultDeny)
 }
 
-// Meeting asks before a player uses an entity.
+// Meeting asks before a player uses an entity. The plugin API has two events for that, of which listeners to one do not hear the
+// other: the first knows the place of the click.
 func (a *API) Meeting(p *entities.Player, e *entity.Entity, m in.Interact) bool {
 	if !a.bus.Wants(event.KindPlayerInteractEntity) {
 		return true
 	}
-	x := event.PlayerInteractEntity{P: idOf(p.Entity), ID: idOf(e), Hand: handOf(m.Off), At: m.At, Precise: m.At != (geom.Vec3{})}
-	a.bus.Fire(&x)
-	return !x.Cancelled
+	ok := true
+	for _, precise := range [...]bool{true, false} {
+		if e.Removed != entity.Alive || a.game.Sessions.Of(p.ID) == nil {
+			return false
+		}
+		x := event.PlayerInteractEntity{P: idOf(p.Entity), ID: idOf(e), Hand: handOf(m.Off), At: m.At, Precise: precise}
+		a.bus.Fire(&x)
+		ok = ok && !x.Cancelled
+	}
+	return ok
 }
 
 // Received passes on what a client sends on a channel of plugins.

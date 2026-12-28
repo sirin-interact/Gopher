@@ -115,7 +115,8 @@ func (o ops) ServerCommands() ([]CoreCommand, error) {
 	return list, nil
 }
 
-// Commands puts the plugins between the players and the commands of the core. own runs the commands while no plugins can.
+// Commands puts the plugins between the players and the commands of the core. The tree of own goes to players for whom the
+// plugins have none.
 func (a *API) Commands(own session.Commands) session.Commands { return crossing{a, own} }
 
 type crossing struct {
@@ -216,6 +217,10 @@ func (a *API) treeFor(p *peer) *out.Commands {
 	if err != nil || len(nodes) == 0 {
 		return nil
 	}
+	if !connected(nodes) {
+		a.log.Errorf("The plugins have sent commands for %s that lead nowhere", p.Login())
+		return nil
+	}
 	tree := &out.Commands{Nodes: make([]out.CommandNode, len(nodes))}
 	for i, n := range nodes {
 		tree.Nodes[i] = nodeOf(n)
@@ -226,6 +231,16 @@ func (a *API) treeFor(p *peer) *out.Commands {
 	}
 	tree.Nodes[0].Children = a.offered(p, tree, tree.Nodes[0].Children)
 	return tree
+}
+
+// connected reports whether everything in a tree leads to a node that exists.
+func connected(nodes []Node) bool {
+	for _, n := range nodes {
+		if int(n.Redirect) >= len(nodes) || slices.ContainsFunc(n.Children, func(i int32) bool { return i < 0 || int(i) >= len(nodes) }) {
+			return false
+		}
+	}
+	return true
 }
 
 func (a *API) ownTree(p *peer) *out.Commands {

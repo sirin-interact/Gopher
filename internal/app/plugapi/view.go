@@ -2,8 +2,10 @@ package plugapi
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/play/container"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -31,8 +33,11 @@ func (o ops) ViewOpen(id, i int32, title text.Text) (int32, error) {
 	if x.kind == kindPlayer {
 		parts = append(parts[:1:1], inventory.New(a.game.Items, 5*row-x.len()))
 	}
-	screen := a.game.Screen(p)
-	w := screen.Plain(a.data.Reg[menuRegistry].Key(menu), container.Station{}, parts...)
+	screen, station := a.game.Screen(p), container.Station{Valid: a.lasts(x)}
+	w := screen.Plain(a.data.Reg[menuRegistry].Key(menu), station, parts...)
+	if x.kind == kindShulker {
+		w = screen.ShulkerBox(station, parts[0])
+	}
 	for i := x.len(); w.Slots[i].Inv != w.Player; i++ {
 		w.Slots[i].Accept = nothing // a player has 41 slots, but the rows of a chest have nine
 	}
@@ -46,6 +51,23 @@ func (o ops) ViewOpen(id, i int32, title text.Text) (int32, error) {
 }
 
 func nothing(item.Stack) bool { return false }
+
+// lasts tells whether an inventory is still the one in the game. What was saved with a chunk or a player must not be taken
+// out of the old copy as well.
+func (a *API) lasts(x *shelf) func() bool {
+	if x.holder != nobody {
+		return func() bool { return a.find(entity.ID(x.holder)) != nil }
+	}
+	if x.at == nil {
+		return nil
+	}
+	p, _ := position(*x.at)
+	at, w := blockAt(p), x.at.W
+	return func() bool {
+		l, err := a.level(w)
+		return err == nil && l.Blocks.Column(at.Chunk()) != nil && slices.Equal(a.game.Blocks.Inventory(l, at, len(x.parts) > 1), x.parts)
+	}
+}
 
 func (o ops) ViewClose(id int32, reason string) error {
 	p, _, err := o.api.player(id)

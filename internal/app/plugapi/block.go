@@ -66,7 +66,7 @@ func (o ops) BlockGet(w int32, p geom.BlockPos) (registry.State, error) {
 	return c.Get(p.X, p.Y, p.Z), nil
 }
 
-func inside(d *world.Dimension, y int32) bool { return y >= d.MinY && y-d.MinY < d.Height() }
+func inside(d *world.Dimension, y int32) bool { return y >= d.MinY && y < d.MinY+d.Height() }
 
 // viewIn returns everything but the block entity, which only the game can put into words.
 func viewIn(c *world.Column, p geom.BlockPos) BlockView {

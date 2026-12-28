@@ -28,7 +28,7 @@ var menus = map[key.Key]struct {
 	"minecraft:beacon": {"BEACON", 1}, "minecraft:blast_furnace": {"BLAST_FURNACE", 3}, "minecraft:brewing_stand": {"BREWING", 5},
 	"minecraft:crafting": {"WORKBENCH", 10}, "minecraft:enchantment": {"ENCHANTING", 2}, "minecraft:furnace": {"FURNACE", 3},
 	"minecraft:grindstone": {"GRINDSTONE", 3}, "minecraft:hopper": {"HOPPER", 5}, "minecraft:lectern": {"LECTERN", 1},
-	"minecraft:loom": {"LOOM", 4}, "minecraft:merchant": {"MERCHANT", 3}, "minecraft:shulker_box": {"SHULKER_BOX", 27},
+	"minecraft:loom": {"LOOM", 4}, "minecraft:merchant": {"MERCHANT", 3}, "minecraft:shulker_box": {kindShulker, 27},
 	"minecraft:smithing": {"SMITHING", 4}, "minecraft:smoker": {"SMOKER", 3}, "minecraft:cartography_table": {"CARTOGRAPHY", 3},
 	"minecraft:stonecutter": {"STONECUTTER", 2}, "minecraft:jukebox": {"JUKEBOX", 1},
 }
@@ -38,6 +38,7 @@ const (
 	kindEnder    = "ENDER_CHEST"
 	kindCrafting = "CRAFTING" // the four slots next to the picture of a player
 	kindChest    = "CHEST"    // also of everything that plugins make without a menu
+	kindShulker  = "SHULKER_BOX"
 )
 
 // kindsOfBlocks are the types of inventories whose blocks have another name.
@@ -50,7 +51,7 @@ func kindOfBlock(block key.Key) string {
 	case kindsOfBlocks[name] != "":
 		return kindsOfBlocks[name]
 	case strings.HasSuffix(name, "shulker_box"):
-		return "SHULKER_BOX"
+		return kindShulker
 	case strings.HasSuffix(name, "chest") && name != "ender_chest":
 		return kindChest
 	case strings.HasSuffix(name, "shelf"):
@@ -145,8 +146,15 @@ func (s *shelves) drop(x *shelf) {
 func (s *shelves) dropHolder(id int32) {
 	for _, x := range s.byID {
 		if x.holder == id {
-			s.drop(x)
+			s.free(x)
 		}
+	}
+}
+
+// free forgets an inventory once nobody looks at it any more.
+func (s *shelves) free(x *shelf) {
+	if x.freed = true; x.shown == 0 {
+		s.drop(x)
 	}
 }
 
@@ -241,11 +249,14 @@ const (
 
 // InvCreate makes an inventory for a plugin. menu is -1 for one that nobody can open as it is, or for a chest of any size.
 func (o ops) InvCreate(size, menu int32, title text.Text) (int32, error) {
-	if size <= 0 {
+	if size <= 0 || size > mostSlots {
 		return noShelf, fmt.Errorf("%w: an inventory with %d slots", ErrArgument, size)
 	}
 	x := &shelf{kind: kindChest, menu: registry.ID(menu), title: &title, holder: nobody, made: true}
-	if menu == noMenu && size%row == 0 && size <= mostSlots {
+	switch {
+	case size == inventory.PlayerSize:
+		x.kind, x.menu = kindPlayer, registry.None
+	case menu == noMenu && size%row == 0:
 		x.menu = o.api.data.ID(menuRegistry, key.MC(fmt.Sprintf("generic_9x%d", size/row)))
 	}
 	if x.menu != registry.None {
@@ -260,12 +271,9 @@ func (o ops) InvCreate(size, menu int32, title text.Text) (int32, error) {
 	return o.api.shelves.put(x).id, nil
 }
 
-// freeInventory forgets an inventory once nobody looks at it any more.
 func (a *API) freeInventory(id int32) {
 	if x := a.shelves.byID[id]; x != nil {
-		if x.freed = true; x.shown == 0 {
-			a.shelves.drop(x)
-		}
+		a.shelves.free(x)
 	}
 }
 
@@ -356,9 +364,12 @@ func (o ops) InvViewers(id int32) ([]int32, error) {
 	return list, nil
 }
 
-// menuOf returns the menu in which players see an inventory, or None.
+// menuOf returns the menu in which players see an inventory, or None. Slots of a window belong only to who has it open.
 func (a *API) menuOf(x *shelf) registry.ID {
-	if x.menu != registry.None || x.window != nil {
+	switch {
+	case x.window != nil:
+		return registry.None
+	case x.menu != registry.None:
 		return x.menu
 	}
 	size := x.len()

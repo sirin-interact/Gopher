@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -16,12 +17,17 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
-// synced finds a metadata field by its name, and the name of its serializer. ok is false when the type has none.
+// synced finds a metadata field by its name, and the name of its serializer. The name may have that of its class in front of it,
+// as in "Sheep.DATA_WOOL_ID". ok is false when the type has none.
 func (a *API) synced(e *entity.Entity, name string) (s entity.Slot, kind string, ok bool) {
 	names := a.data.Enums["EntityDataSerializer"]
 	about := &a.data.Entities[e.Type]
+	class, field, qualified := strings.Cut(name, ".")
+	if !qualified {
+		field = name
+	}
 	for i := len(about.Fields) - 1; i >= 0; i-- { // those of the type itself come last and hide those of what it is based on
-		if f := &about.Fields[i]; f.Name == name && f.Serializer >= 0 && int(f.Serializer) < len(names) {
+		if f := &about.Fields[i]; f.Name == field && (!qualified || f.Class == class) && f.Serializer >= 0 && int(f.Serializer) < len(names) {
 			return entity.Slot(f.Index), names[f.Serializer], true
 		}
 	}
@@ -166,16 +172,33 @@ func (o ops) EntitySetMeta(id int32, name string, v any) error {
 	c, isCompound := v.(*nbt.Compound)
 	clear := v == nil || isCompound && c.Len() == 0
 	s, kind, ok := o.api.synced(e, name)
-	switch {
-	case !ok:
-		return o.api.setSaved(e, name, v, clear)
-	case clear:
-		e.Replace(s, nil)
-		return nil
-	}
-	x, ok := o.api.syncedValue(kind, v)
 	if !ok {
-		return fmt.Errorf("%w: field %q takes a %s, not %v", ErrArgument, name, kind, v)
+		return o.api.setSaved(e, name, v, clear)
+	}
+	var x any
+	if !clear {
+		if x, ok = o.api.syncedValue(kind, v); !ok {
+			return fmt.Errorf("%w: field %q takes a %s, not %v", ErrArgument, name, kind, v)
+		}
+	}
+	return o.api.replaceSynced(e, s, x)
+}
+
+// replaceSynced also changes what the game goes by where a field only shows it.
+func (a *API) replaceSynced(e *entity.Entity, s entity.Slot, x any) error {
+	switch e.Logic.(type) {
+	case *entities.Item:
+		if s == a.known.kinds[e.Type].item {
+			st, _ := x.(item.Stack)
+			a.game.Entities.SetStack(e, st)
+			return nil
+		}
+	case *entities.Orb:
+		if s == a.known.orb {
+			points, _ := x.(int32)
+			_, err := a.setThing(e, NumExperience, float64(points))
+			return err
+		}
 	}
 	e.Replace(s, x)
 	return nil

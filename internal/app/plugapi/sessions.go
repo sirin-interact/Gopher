@@ -262,6 +262,8 @@ func (c crowd) Completing(ctx context.Context, p *session.Player, line string, r
 	if err := c.bus.FireAsync(ctx, &e); err != nil {
 		return err
 	}
-	r.List, r.Done = e.List, e.Done || e.Cancelled
+	if r.List, r.Done = e.List, e.Done; e.Cancelled {
+		r.List, r.Done = nil, true
+	}
 	return nil
 }

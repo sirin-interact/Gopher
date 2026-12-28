@@ -44,6 +44,9 @@ func testData() *registry.Data {
 	} {
 		itemtest.Registry(d, "minecraft:"+name, entries)
 	}
+	for i := range d.States {
+		d.States[i].Outline = d.States[i].Collision
+	}
 	types := d.Reg["minecraft:dimension_type"]
 	types.Values[0] = nbt.NewCompound().Put("default_clock", "minecraft:overworld")
 

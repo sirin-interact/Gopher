@@ -5,7 +5,9 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -49,14 +51,14 @@ func (a *API) make(where Loc, kind int32, data any) (*entity.Entity, error) {
 
 // WorldAdd puts an entity that was made before into its level. It reports false when another plugin refused.
 func (o ops) WorldAdd(id int32, reason string) (bool, error) {
-	i := slices.IndexFunc(o.api.unborn, func(e *entity.Entity) bool { return e.ID == entity.ID(id) })
-	if i < 0 {
-		if _, err := o.api.entity(id); err != nil {
-			return false, err
-		}
-		return false, fmt.Errorf("%w: the entity is in a world already", ErrState)
+	e, err := o.api.entity(id)
+	if err != nil {
+		return false, err
 	}
-	return o.api.add(o.api.unborn[i], reason)
+	if !slices.Contains(o.api.unborn, e) || slices.Contains(o.api.arriving, e) {
+		return false, fmt.Errorf("%w: the entity is in a world or on its way there", ErrState)
+	}
+	return o.api.add(e, reason)
 }
 
 // WorldSpawn returns -1 when another plugin refused.
@@ -71,51 +73,78 @@ func (o ops) WorldSpawn(where Loc, kind int32, data any, reason string) (int32, 
 	return idOf(e), nil
 }
 
-// add puts an entity into its level unless another plugin refuses.
+// add puts an entity into its level unless another plugin refuses or removes it. The chunk is loaded first, because an
+// entity outside of the loaded chunks would neither move nor be saved.
 func (a *API) add(e *entity.Entity, reason string) (bool, error) {
-	if !a.spawning(e, reason) {
-		a.abort(e)
-		return false, nil
-	}
-	a.unborn = remove(a.unborn, e)
 	l := a.game.Entities.Level(e)
 	if l == nil {
 		return false, ErrGone
 	}
+	if _, _, err := a.chunk(int32(l.Index), blockAt(e.Body.Pos).Chunk()); err != nil {
+		return false, err
+	}
+	if e.Removed != entity.Alive || !a.spawning(e, reason) || e.Removed != entity.Alive {
+		return false, nil
+	}
+	a.unborn = remove(a.unborn, e)
 	if err := a.game.Entities.Enter(e, l); err != nil {
 		return false, fmt.Errorf("%w: %w", ErrState, err)
 	}
 	return true, nil
 }
 
-func (a *API) spawning(e *entity.Entity, reason string) (ok bool) {
+func (a *API) spawning(e *entity.Entity, reason string) bool {
+	if it, ok := e.Logic.(*entities.Item); ok {
+		return a.appearing(e, it.Stack)
+	}
 	if !a.known.kinds[e.Type].living || !a.bus.Wants(event.KindCreatureSpawn) {
 		return true
 	}
-	a.introducing(e, func() {
+	return a.introducing(e, func() bool {
 		x := event.CreatureSpawn{Info: a.infoOf(e), Reason: reason}
 		a.bus.Fire(&x)
-		ok = !x.Cancelled
+		return !x.Cancelled
 	})
-	return ok
 }
 
-// introducing makes an entity known that is about to appear, so that the handlers of an event can look at it.
-func (a *API) introducing(e *entity.Entity, f func()) {
-	if slices.Contains(a.unborn, e) {
-		f()
-		return
+func (a *API) appearing(e *entity.Entity, st item.Stack) bool {
+	if !a.bus.Wants(event.KindItemSpawn) {
+		return true
 	}
-	a.unborn = append(a.unborn, e)
-	f()
-	a.unborn = remove(a.unborn, e)
+	return a.introducing(e, func() bool {
+		x := event.ItemSpawn{ID: idOf(e), At: a.locOf(e), It: st}
+		a.bus.Fire(&x)
+		return !x.Cancelled
+	})
+}
+
+// introducing makes an entity known that is about to appear, so that the handlers of an event can look at it. ask tells
+// whether they accept it.
+func (a *API) introducing(e *entity.Entity, ask func() bool) bool {
+	a.arriving = append(a.arriving, e)
+	ok := ask()
+	a.arriving = remove(a.arriving, e)
+	if !ok {
+		a.abort(e)
+	}
+	return ok
 }
 
 // abort gives up an entity that never got into a level.
 func (a *API) abort(e *entity.Entity) {
-	a.unborn = remove(a.unborn, e)
+	a.unborn, a.arriving = remove(a.unborn, e), remove(a.arriving, e)
 	e.Removed = entity.Discarded
 	a.goodbye(e)
+}
+
+// relocate moves an entity that is in no level yet. One that is about to appear stays in the level that expects it.
+func (a *API) relocate(e *entity.Entity, to entities.Place) bool {
+	if a.game.Entities.Level(e) != to.Level && slices.Contains(a.arriving, e) {
+		return false
+	}
+	e.Dim = to.Level.Dim.Key
+	a.game.Entities.Move(e, to)
+	return true
 }
 
 func remove(list []*entity.Entity, e *entity.Entity) []*entity.Entity {
