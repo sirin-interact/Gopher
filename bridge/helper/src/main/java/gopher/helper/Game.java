@@ -40,7 +40,9 @@ final class Game {
         server = Reflect.accepts(type, 6)
             ? construct(type, Thread.currentThread(), access, packs, stem, Optional.empty(), false)
             : construct(type, Thread.currentThread(), access, packs, stem, Optional.empty(), false, 1);
-        set(server, "playerList", allocate(game("server.dedicated.DedicatedPlayerList")));
+        Object players = allocate(game("server.dedicated.DedicatedPlayerList"));
+        set(players, "players", List.of()); // whom the game tells about the rules of a debug world
+        set(server, "playerList", players);
         registries = call(get(server, "registries"), "compositeAccess");
         call(server, "createLevels");
     }

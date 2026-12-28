@@ -178,11 +178,15 @@ type archive struct {
 	r    *rig
 	mu   sync.Mutex
 	mobs map[geom.ChunkPos][]*nbt.Compound
+	slow chan struct{} // new chunks wait until it is closed, nil when they do not
 }
 
 const unmade = 50
 
 func (c *archive) Generate(_ context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
+	if c.slow != nil && p.X >= unmade {
+		<-c.slow
+	}
 	col := d.NewColumn(p)
 	var stone [world.Volume]uint16
 	for i := range stone {
@@ -534,6 +538,7 @@ type rig struct {
 	ether     *ether
 	people    map[entity.ID]*person
 	disk      *fake.Players
+	archive   *archive
 	lists     session.Access
 	tape      *publishtest.Tape
 	log       *testLog
@@ -570,6 +575,7 @@ func newRig(t testing.TB) *rig {
 	r.ether = &ether{rig: r, rules: map[key.Key]int32{"minecraft:show_death_messages": 1}, clocks: map[registry.ID]cmds.Clock{0: {Ticks: 500}},
 		border: cmds.Border{Size: 100, Target: 100}, spawn: geom.BlockPos{X: 8, Y: 0, Z: 8}}
 	disk := &archive{r: r, mobs: map[geom.ChunkPos][]*nbt.Compound{}}
+	r.archive = disk
 	r.chunks = ok(chunks.New(chunks.Options{Engine: r.engine, Pool: pool, Background: background, Workers: 2, Clock: clock.Now, Log: r.log, Data: r.data,
 		Slots: arena, Store: disk, Levels: &fake.Levels{}, Generator: func(*world.Dimension) (port.Generator, error) { return disk, nil },
 		Entities: herds{r}, Listener: r.api.Lands(), AutoSave: func(*world.Dimension) int { return 0 }}))

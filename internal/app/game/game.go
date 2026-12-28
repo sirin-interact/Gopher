@@ -72,6 +72,7 @@ type Options struct {
 
 	Sessions   session.Settings
 	World      func(key.Key) World // settings of a dimension
+	Terrain    port.Generator      // for all worlds that Gopher cannot make itself, nil when nobody can
 	Closed     map[key.Key]bool    // dimensions that stay out of the game
 	SendRate   float32             // chunks per second for one player, 0 for no limit
 	ItemMerge  float64             // blocks between equal items that flow together
@@ -150,6 +151,7 @@ func New(o Options) (*Game, error) {
 		Engine: o.Engine, Pool: o.Pool, Background: o.Background, Workers: o.Workers, Clock: o.Clock, Log: o.Log, Data: o.Data,
 		Slots: o.Slots, Memory: o.Memory, Store: o.Chunks, Levels: g.levels, Generator: g.levels.generator, Entities: &herds{game: g}, Listener: listeners.chunks,
 		AutoSave: func(d *world.Dimension) int { return o.World(d.Key).AutoSave },
+		Settle:   func(l *tick.Level, places []geom.BlockPos) { g.blocks.Finish(l, places) },
 	}); err != nil {
 		return nil, err
 	}

@@ -18,8 +18,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
-const spawnRadius = 3 // chunks around the spawn that are loaded before the server is ready
-
 // Entities moves the entities of a chunk between the level and their saved form. Tick goroutine only, and it must not fire events.
 type Entities interface {
 	// AddLevel sets the entity store of a level that the engine has just got.
@@ -57,7 +55,10 @@ type Options struct {
 	// Generator returns what makes the new chunks of a dimension, or why it gets none.
 	Generator func(*world.Dimension) (port.Generator, error)
 	Entities  Entities
-	Listener  Listener // nil without plugins
+	// Settle does what a generator has left for the time when a finished chunk and all around it are in the world: fluids at these places
+	// begin to flow, and blocks take the form that their neighbours give them. Tick goroutine only. Nil leaves everything as it was made.
+	Settle   func(l *tick.Level, places []geom.BlockPos)
+	Listener Listener // nil without plugins
 	// AutoSave is the number of ticks between two saves of a chunk, 0 for never.
 	AutoSave func(*world.Dimension) int
 }
@@ -90,6 +91,9 @@ type Service struct {
 	leaving   fifo[deadline]
 	failed    fifo[deadline]
 	unloads   fifo[spot] // asked for by plugins
+	raw       fifo[spot] // chunks to settle
+	stalled   bool       // nobody makes or upgrades chunks at the moment
+	arrival   *arrival   // of the spawn area, nil when it is there
 	pressed   bool       // memory is nearly full
 	warned    uint64
 	stuck     []*write         // images of unloaded chunks that could not be written
@@ -125,7 +129,7 @@ type level struct {
 	islands   light.Islands
 	unsaved   []geom.ChunkPos // what the running round of saving has not looked at
 	roundEnds uint64
-	complaint string // the last thing the generator said
+	said      map[string]bool // why chunks could not be made or upgraded, so that nobody reads it twice
 }
 
 // New registers the systems that advance the time, light the world and save it. Create it before the other systems of the game,
@@ -185,32 +189,6 @@ func (s *Service) Open(ctx context.Context, info *port.LevelInfo) error {
 	return nil
 }
 
-func (s *Service) loadSpawn(ctx context.Context) error {
-	at, l := s.info.Spawn, s.main.Level
-	hold := s.Ticket(l, at.Chunk(), spawnRadius, -1)
-	defer hold.Release()
-	c, err := s.Load(ctx, l, at.Chunk(), true)
-	if err != nil {
-		return err
-	}
-	if c.Status != world.Full {
-		s.log.Errorf("The spawn at %d %d is in a chunk that is not finished or belongs to another version, so nobody can enter there", at.X, at.Z)
-	}
-	if s.info.Raw == nil {
-		s.info.Raw = nbt.NewCompound().PutBool("initialized", false)
-	}
-	if chosen, known := s.info.Raw.Bool("initialized"); known && !chosen && c.Status == world.Full { // a new level
-		s.info.Spawn.Y = c.Height(world.MotionBlocking, at.X, at.Z)
-		s.info.Raw.PutBool("initialized", true)
-	}
-	around(at.Chunk(), spawnRadius, func(p geom.ChunkPos, _ int) {
-		if ctx.Err() == nil {
-			_, _ = s.Load(ctx, l, p, true) // the failure is in the log and the chunk is tried again
-		}
-	})
-	return ctx.Err()
-}
-
 func (s *Service) addLevel(d *world.Dimension) error {
 	if err := d.Bind(s.opt.Slots, s.states); err != nil {
 		return err
@@ -219,6 +197,7 @@ func (s *Service) addLevel(d *world.Dimension) error {
 		world:   world.New(d),
 		chunks:  map[geom.ChunkPos]*chunk{},
 		regions: map[tick.RegionKey]*region{},
+		said:    map[string]bool{},
 	}
 	lv.world.Time = s.info.GameTime
 	lv.Level = &tick.Level{Dim: d, Blocks: lv.world}

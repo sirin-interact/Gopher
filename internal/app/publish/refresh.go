@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/buf"
 )
 
 type stale struct {
@@ -22,26 +23,41 @@ func (p *Publisher) Refresh(l *tick.Level, at geom.ChunkPos) {
 }
 
 func (p *Publisher) refresh() {
-	later := p.stale[:0]
+	w, later := &p.workers[0], p.stale[:0]
 	for _, s := range p.stale {
 		c, col := s.level.cells[s.pos], s.level.Blocks.Column(s.pos)
 		if c == nil || col == nil || col.Status != world.Full {
 			continue
 		}
-		f := p.workers[0].chunk(s.level, c)
+		f := w.chunk(s.level, c)
 		if f == nil {
 			if !c.chunk.failed {
 				later = append(later, s)
 			}
 			continue
 		}
-		for _, v := range p.viewers {
-			if v.level == s.level && v.Has(s.pos) {
-				v.Send(&out.BatchStart{})
-				v.link.Queue(f)
-				v.Send(&out.BatchEnd{Chunks: 1})
-				v.open++
+		var real *buf.Frame // for those who see everything
+		if slices.ContainsFunc(p.viewers, func(v *Viewer) bool { return v.level == s.level && v.Has(s.pos) && p.trusts(v) }) {
+			if real = w.real(s.level, c); real == nil {
+				later = append(later, s)
+				continue
 			}
+		}
+		for _, v := range p.viewers {
+			if v.level != s.level || !v.Has(s.pos) {
+				continue
+			}
+			v.Send(&out.BatchStart{})
+			if real != nil && p.trusts(v) {
+				v.link.Queue(real)
+			} else {
+				v.link.Queue(f)
+			}
+			v.Send(&out.BatchEnd{Chunks: 1})
+			v.open++
+		}
+		if real != nil {
+			real.Release()
 		}
 	}
 	p.stale = later

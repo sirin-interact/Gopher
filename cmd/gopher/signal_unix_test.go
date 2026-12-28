@@ -38,8 +38,8 @@ func TestStartedWithNohup(t *testing.T) {
 	r.stop()
 }
 
-// javaBelow returns the process of the plugin host of a server, or 0.
-func javaBelow(pid int) int {
+// javasBelow returns the processes that run Java for a server.
+func javasBelow(pid int) (found []int) {
 	list, _ := filepath.Glob("/proc/[0-9]*/stat")
 	for _, name := range list {
 		line, err := os.ReadFile(name)
@@ -50,10 +50,10 @@ func javaBelow(pid int) int {
 		var state string
 		head, tail, _ := strings.Cut(string(line), " (java) ")
 		if _, err := fmt.Sscan(head+" "+tail, &child, &state, &parent); err == nil && parent == pid {
-			return child
+			found = append(found, child)
 		}
 	}
-	return 0
+	return found
 }
 
 // memoryOf returns how much memory a process has in use, in MiB.

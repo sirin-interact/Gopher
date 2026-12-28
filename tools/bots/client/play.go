@@ -25,6 +25,7 @@ const (
 	eventChunksFollow = 13
 
 	flagFlying       = 2
+	flagMayFly       = 4
 	flagInstantBuild = 8
 )
 
@@ -49,6 +50,7 @@ type playState struct {
 	chunksFollow  bool
 	self          int32
 	instantBuild  bool
+	mayFly        bool
 	health        float32
 	deadTicks     int
 	bundle        int // packets in the open bundle, -1 outside of one
@@ -342,7 +344,7 @@ func (b *Bot) onGameEvent(r *layout.Reader) error {
 
 func (b *Bot) onAbilities(r *layout.Reader) error {
 	flags := r.U8()
-	b.instantBuild = flags&flagInstantBuild != 0
+	b.instantBuild, b.mayFly = flags&flagInstantBuild != 0, flags&flagMayFly != 0
 	b.body.flying = flags&flagFlying != 0
 	return nil
 }
