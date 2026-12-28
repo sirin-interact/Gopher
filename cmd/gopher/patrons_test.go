@@ -408,7 +408,7 @@ func tryCrates(e *insider) {
 	})
 	e.alice.must("open the crate", e.alice.Click(crate, 1, client.Pickup))
 	e.bob.hears("Alice is opening a Basic Crate")
-	e.alice.hears("You have won")
+	e.alice.hears(" won ") // each prize has words of its own
 	e.alice.runs("keys")
 	e.alice.hears("2 keys")
 }
