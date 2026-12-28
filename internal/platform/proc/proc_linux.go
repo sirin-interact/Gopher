@@ -25,6 +25,8 @@ func attributes() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL}
 }
 
+func watch(int) (func(), error) { return func() {}, nil }
+
 // launch registers the child before Reap can see it.
 func launch(cmd *exec.Cmd) error {
 	children.Lock()
