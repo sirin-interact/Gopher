@@ -210,8 +210,15 @@ org/bukkit/block/BlockType.isAir()Z
 org/bukkit/block/BlockType.isInteractable()Z
 org/bukkit/block/BlockType.isSolid()Z
 org/bukkit/block/Chest.getBlockInventory()Lorg/bukkit/inventory/Inventory;
+org/bukkit/block/Sign.getLine(I)Ljava/lang/String;
+org/bukkit/block/Sign.getLines()[Ljava/lang/String;
 org/bukkit/block/Sign.getSide(Lorg/bukkit/block/sign/Side;)Lorg/bukkit/block/sign/SignSide;
 org/bukkit/block/Sign.isWaxed()Z
+org/bukkit/block/Sign.line(I)Lnet/kyori/adventure/text/Component;
+org/bukkit/block/Sign.line(ILnet/kyori/adventure/text/Component;)V
+org/bukkit/block/Sign.lines()Ljava/util/List;
+org/bukkit/block/Sign.setEditable(Z)V
+org/bukkit/block/Sign.setLine(ILjava/lang/String;)V
 org/bukkit/block/Skull.getRotation()Lorg/bukkit/block/BlockFace;
 org/bukkit/block/Skull.getSkullType()Lorg/bukkit/SkullType;
 org/bukkit/block/Skull.setRotation(Lorg/bukkit/block/BlockFace;)V
