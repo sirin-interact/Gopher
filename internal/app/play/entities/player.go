@@ -178,7 +178,7 @@ func (p *Player) room(s *Entities, st item.Stack) int32 {
 		switch {
 		case have.Count <= 0 && slot < mainSlots:
 			room += size
-		case have.Count > 0 && have.Item == st.Item && have.Count < size && s.same(have, st):
+		case have.Count > 0 && have.Count < size && item.Same(have, st):
 			room += size - have.Count
 		}
 	}

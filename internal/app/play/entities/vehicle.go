@@ -46,6 +46,7 @@ const (
 	shipReach   = float64(float32(0.2))
 	exitUp      = 1
 	pickUpSpeed = 0.01
+	mostShoving = 24 // others that push a vessel in a tick, or crowds of them cost more than a tick has
 )
 
 func (h *Hull) bind(s *Entities, l *tick.Level, id entity.ID) {
@@ -71,6 +72,7 @@ func (h *Hull) show(s *Entities, e *entity.Entity) {
 // meet pushes a vessel away from the beings around it, and finds one that it takes along.
 func (h *Hull) meet(w *worker, e *entity.Entity, b *entity.Body, strength float64, takes bool) {
 	h.taking, h.pushed = 0, geom.Vec3{}
+	others := 0
 	w.room.ents.Around(entity.Grow(b.Box(), shipReach, -0.01, shipReach), func(o *entity.Entity) bool {
 		if o == e || o.Vehicle == e.ID || e.Vehicle == o.ID || !pushes(o) && !isVessel(o) {
 			return true
@@ -80,7 +82,8 @@ func (h *Hull) meet(w *worker, e *entity.Entity, b *entity.Body, strength float6
 			return true
 		}
 		h.pushed = plus(h.pushed, apart(b.Pos, o.Body.Pos, strength))
-		return true
+		others++
+		return others < mostShoving
 	})
 }
 
