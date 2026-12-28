@@ -44,6 +44,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.jar.JarEntry;
@@ -68,6 +69,8 @@ public final class Relinker {
     private static final String CRAFT_STACK = "org/bukkit/craftbukkit/inventory/CraftItemStack";
     private static final String HANDLE = "handle";
     private static final String FIELD = "java/lang/reflect/Field";
+    private static final String MATERIAL_DESCRIPTOR = "L" + MATERIAL + ";";
+    private static final String OLD_DATA = "org/bukkit/material/";
     private static final String OLD_COMMAND_MAP = "(Lorg/bukkit/Server;)V";
     private static final String OFFICIAL_SERVER = "net/minecraft/server/MinecraftServer";
     private static final String CLOUD_ARGUMENTS = "/bukkit/internal/MinecraftArgumentTypes";
@@ -75,6 +78,7 @@ public final class Relinker {
     private static final ClassDesc CD_ENUM = ClassDesc.ofInternalName(ENUM);
     private static final ClassDesc CD_ENUM_MAP = ClassDesc.ofInternalName(ENUM_MAP);
     private static final ClassDesc CD_MATERIAL = ClassDesc.ofInternalName(MATERIAL);
+    private static final MethodTypeDesc MATERIAL_CHANGE = MethodTypeDesc.of(CD_MATERIAL, CD_MATERIAL);
     private static final ClassDesc CD_MAP = ClassDesc.of("java.util.Map");
     private static final ClassDesc CD_HASH_MAP = ClassDesc.of("java.util.HashMap");
     private static final ClassDesc CD_SERVER = ClassDesc.of("org.bukkit.Server");
@@ -93,6 +97,8 @@ public final class Relinker {
     private final ClassIndex index;
     private final Path jar;
     private final ApiNames names;
+    private final Map<String, String> types;
+    /** Whether the plugin is from before 1.13 and means the old materials. */
     private final boolean legacy;
     private final LinkReport report;
     private final Logger logger;
@@ -101,13 +107,14 @@ public final class Relinker {
         return type.describeConstable().orElseThrow();
     }
 
-    /** Scans the jar. Plugins from before 1.13 have no API version and mean the old materials. */
-    public Relinker(ClassIndex index, Path jar, boolean legacy, Logger logger) {
+    /** Scans the jar. Plugins from before 1.13 have no API version, but others may have forgotten it. */
+    public Relinker(ClassIndex index, Path jar, boolean versionless, Logger logger) {
         this.index = index;
         this.jar = jar;
-        this.legacy = legacy;
         this.logger = logger;
         names = new ApiNames(index);
+        types = names.renamedTypes();
+        legacy = versionless && !namesNewMaterial();
         report = scan();
     }
 
@@ -151,7 +158,7 @@ public final class Relinker {
             return classFile;
         }
         try {
-            ClassModel model = ClassFile.of().parse(classFile);
+            ClassModel model = ClassFile.of().parse(withRenamedTypes(classFile));
             if (findsArguments(model.thisClass().asInternalName())) {
                 return withOwnArguments(model);
             }
@@ -167,6 +174,16 @@ public final class Relinker {
             logger.log(Level.WARNING, "Cannot adapt " + path + " to this API, using it as it is", e);
             return classFile;
         }
+    }
+
+    private byte[] withRenamedTypes(byte[] classFile) {
+        byte[] renamed = classFile;
+        for (Map.Entry<String, String> type : types.entrySet()) {
+            if (ConstantPool.mentions(renamed, type.getKey())) {
+                renamed = ConstantPool.renameType(renamed, type.getKey(), type.getValue());
+            }
+        }
+        return renamed;
     }
 
     /** A class that extends EnumMap has to stay as it is: its superclass cannot be replaced. */
@@ -285,6 +302,9 @@ public final class Relinker {
                 return false;
             }
             if (member instanceof FieldRefEntry) {
+                if (legacy && isLegacyMaterial(owner, name)) {
+                    return true;
+                }
                 if (index.hasField(owner, name, type)) {
                     return false;
                 }
@@ -293,8 +313,11 @@ public final class Relinker {
                 return noteUnless(fixable, owner, name, "");
             }
             String parameters = MethodInfo.parameters(type);
+            if (legacy && passesMaterial(owner, name, type)) {
+                return true;
+            }
             if (name.equals(INIT)) {
-                boolean replaced = isOldCommandMap(owner, type) || itemFactory(owner, parameters) != null;
+                boolean replaced = isOldCommandMap(owner, type) || itemFactory(owner, type) != null;
                 return replaced || !info.constructors().contains(type) && noteUnless(false, owner, name, type);
             }
             if (RemovedMembers.find(owner, name, parameters, legacy) != null && isReplaced(owner, name, type)) {
@@ -304,8 +327,7 @@ public final class Relinker {
                 return member instanceof InterfaceMethodRefEntry != info.isInterface()
                         || ApiNames.isLookup(owner, name, parameters);
             }
-            boolean fixable = index.methodIgnoringReturn(owner, name, parameters) != null
-                    || names.isFormerEnum(owner) && isEnumMethod(name);
+            boolean fixable = present(owner, name, type) != null || names.isFormerEnum(owner) && isEnumMethod(name);
             return noteUnless(fixable, owner, name, parameters);
         }
 
@@ -336,8 +358,14 @@ public final class Relinker {
             }
             Scan scan = new Scan(own);
             for (String name : own) {
-                try (InputStream in = file.getInputStream(file.getJarEntry(name + CLASS_SUFFIX))) {
-                    scan.add(name + CLASS_SUFFIX, ClassFile.of().parse(in.readAllBytes()));
+                String path = name + CLASS_SUFFIX;
+                try (InputStream in = file.getInputStream(file.getJarEntry(path))) {
+                    byte[] classFile = in.readAllBytes();
+                    byte[] renamed = withRenamedTypes(classFile);
+                    if (renamed != classFile) {
+                        scan.adapted.add(path);
+                    }
+                    scan.add(path, ClassFile.of().parse(renamed));
                 } catch (RuntimeException | IOException e) {
                     logger.log(Level.FINE, "Cannot read " + name + " of " + jar.getFileName(), e);
                 }
@@ -347,6 +375,69 @@ public final class Relinker {
             logger.log(Level.WARNING, "Cannot scan " + jar.getFileName() + ", its classes are used as they are", e);
             return LinkReport.EMPTY;
         }
+    }
+
+    /** Nobody who uses materials of today means those from before 1.13. */
+    private boolean namesNewMaterial() {
+        try (JarFile file = new JarFile(jar.toFile(), false)) {
+            for (JarEntry entry : Collections.list(file.entries())) {
+                if (!entry.getName().endsWith(CLASS_SUFFIX) || entry.getName().startsWith(VERSIONED)) {
+                    continue;
+                }
+                try (InputStream in = file.getInputStream(entry)) {
+                    byte[] classFile = in.readAllBytes();
+                    if (ConstantPool.mentions(classFile, MATERIAL) && namesNewMaterial(ClassFile.of().parse(classFile))) {
+                        return true;
+                    }
+                } catch (RuntimeException e) {
+                    logger.log(Level.FINE, "Cannot read " + entry.getName() + " of " + jar.getFileName(), e);
+                }
+            }
+        } catch (IOException e) {
+            logger.log(Level.FINE, "Cannot look for materials in " + jar.getFileName(), e);
+        }
+        return false;
+    }
+
+    private boolean namesNewMaterial(ClassModel model) {
+        for (PoolEntry entry : model.constantPool()) {
+            if (entry instanceof FieldRefEntry field && field.owner().asInternalName().equals(MATERIAL)) {
+                String name = field.name().stringValue();
+                if (index.fieldType(MATERIAL, name) != null && !isLegacyMaterial(MATERIAL, name)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Whether a call takes or returns a material that old and new code see in different ways. */
+    private boolean passesMaterial(String owner, String name, String descriptor) {
+        return !owner.startsWith(OLD_DATA) && descriptor.contains(MATERIAL_DESCRIPTOR) && index.find(owner) != null
+                && !isMaterialLookup(owner, name) || isAskedOfMaterial(owner, name);
+    }
+
+    private static boolean isMaterialLookup(String owner, String name) {
+        return owner.equals(MATERIAL) && List.of("valueOf", "getMaterial", "matchMaterial", "values").contains(name);
+    }
+
+    /** Questions to a material that only those of today can answer. */
+    private static boolean isAskedOfMaterial(String owner, String name) {
+        return owner.equals(MATERIAL) && !isEnumMethod(name) && !isMaterialLookup(owner, name)
+                && !List.of("getId", "getData", "getNewData", "isLegacy").contains(name);
+    }
+
+    /** What a method is today when its result has another type or its parameters became more general, or null. */
+    private MethodInfo present(String owner, String name, String descriptor) {
+        String parameters = MethodInfo.parameters(descriptor);
+        MethodInfo method = index.methodIgnoringReturn(owner, name, parameters);
+        method = method == null ? index.methodAccepting(owner, name, parameters) : method;
+        if (method == null) {
+            return null;
+        }
+        ClassDesc now = MethodTypeDesc.ofDescriptor(method.descriptor()).returnType();
+        ClassDesc wanted = MethodTypeDesc.ofDescriptor(descriptor).returnType();
+        return wanted.equals(CD_void) || now.isPrimitive() == wanted.isPrimitive() && !now.equals(CD_void) ? method : null;
     }
 
     private boolean isLegacyMaterial(String owner, String name) {
@@ -370,6 +461,8 @@ public final class Relinker {
                 yield true;
             }
             case FieldInstruction access -> rewriteField(code, access);
+            case InvokeInstruction call when legacy && passesMaterial(call.owner().asInternalName(),
+                    call.name().stringValue(), call.type().stringValue()) -> rewriteOldCall(code, call, formerEnums);
             case InvokeInstruction call -> rewriteCall(code, call, formerEnums);
             case InvokeDynamicInstruction call -> rewriteReferences(code, call);
             default -> false;
@@ -380,6 +473,10 @@ public final class Relinker {
         String owner = access.owner().asInternalName();
         String name = access.name().stringValue();
         String type = access.type().stringValue();
+        if (legacy && access.opcode() == Opcode.GETSTATIC && isLegacyMaterial(owner, name)) {
+            code.getstatic(CD_MATERIAL, "LEGACY_" + name, CD_MATERIAL);
+            return true;
+        }
         if (access.opcode() == Opcode.GETFIELD && owner.equals(CRAFT_STACK) && name.equals(HANDLE)) {
             code.invokestatic(BRIDGES, "handleOf", MethodTypeDesc.of(CD_Object, CD_Object)).checkcast(access.typeSymbol());
             return true;
@@ -407,6 +504,50 @@ public final class Relinker {
         code.getstatic(access.owner().asSymbol(), name, newType);
         convert(code, newType, access.typeSymbol());
         return true;
+    }
+
+    /** Old code only sees old materials, everything else only those of today. */
+    private boolean rewriteOldCall(CodeBuilder code, InvokeInstruction call, boolean formerEnums) {
+        String owner = call.owner().asInternalName();
+        String name = call.name().stringValue();
+        MethodTypeDesc type = call.typeSymbol();
+        if (itemFactory(owner, type.descriptorString()) == null) {
+            List<ClassDesc> arguments = new ArrayList<>(type.parameterList());
+            if (isAskedOfMaterial(owner, name) && call.opcode() != Opcode.INVOKESTATIC) {
+                arguments.addFirst(CD_MATERIAL);
+            }
+            modernMaterials(code, arguments);
+        }
+        if (!rewriteCall(code, call, formerEnums)) {
+            code.with(call);
+        }
+        if (type.returnType().equals(CD_MATERIAL)) {
+            boolean ofItem = owner.startsWith("org/bukkit/inventory/") || name.equals("getMaterial")
+                    || name.equals("getBucket");
+            code.invokestatic(REMOVED, ofItem ? "oldItem" : "oldBlock", MATERIAL_CHANGE);
+        }
+        return true;
+    }
+
+    /** The arguments are on the stack. Those above the first material wait in variables of their own. */
+    private static void modernMaterials(CodeBuilder code, List<ClassDesc> arguments) {
+        int first = arguments.indexOf(CD_MATERIAL);
+        if (first < 0) {
+            return;
+        }
+        int[] slots = new int[arguments.size()];
+        for (int i = slots.length - 1; i > first; i--) {
+            TypeKind kind = TypeKind.from(arguments.get(i));
+            slots[i] = code.allocateLocal(kind);
+            code.storeLocal(kind, slots[i]);
+        }
+        code.invokestatic(REMOVED, "modernMaterial", MATERIAL_CHANGE);
+        for (int i = first + 1; i < slots.length; i++) {
+            code.loadLocal(TypeKind.from(arguments.get(i)), slots[i]);
+            if (arguments.get(i).equals(CD_MATERIAL)) {
+                code.invokestatic(REMOVED, "modernMaterial", MATERIAL_CHANGE);
+            }
+        }
     }
 
     private boolean rewriteCall(CodeBuilder code, InvokeInstruction call, boolean formerEnums) {
@@ -518,7 +659,7 @@ public final class Relinker {
         MethodInfo method = index.method(owner, name, descriptor);
         MethodTypeDesc target = type;
         if (method == null) {
-            method = index.methodIgnoringReturn(owner, name, parameters);
+            method = present(owner, name, descriptor);
             if (method == null) {
                 return names.isFormerEnum(owner) && isEnumMethod(name)
                         && callWithoutEnums(code, FORMER_ENUMS, name, objects(type), CD_Object);
@@ -551,8 +692,11 @@ public final class Relinker {
                 && !index.get(owner).constructors().contains(descriptor);
     }
 
-    private RemovedMembers.Replacement itemFactory(String owner, String parameters) {
-        return legacy && owner.equals(ITEM_STACK) ? RemovedMembers.itemFactory(parameters) : null;
+    /** Plugins of today may use the constructor with a damage. */
+    private RemovedMembers.Replacement itemFactory(String owner, String descriptor) {
+        boolean replaced = owner.equals(ITEM_STACK) && descriptor.endsWith(")V")
+                && (legacy || !index.get(owner).constructors().contains(descriptor));
+        return replaced ? RemovedMembers.itemFactory(MethodInfo.parameters(descriptor)) : null;
     }
 
     private boolean rewriteConstructor(CodeBuilder code, InvokeInstruction call, String owner, String descriptor) {
@@ -562,7 +706,7 @@ public final class Relinker {
                     .invokespecial(type, INIT, MethodTypeDesc.of(CD_void, CD_SERVER, CD_MAP));
             return true;
         }
-        RemovedMembers.Replacement item = itemFactory(owner, MethodInfo.parameters(descriptor));
+        RemovedMembers.Replacement item = itemFactory(owner, descriptor);
         if (item != null) {
             code.invokestatic(REMOVED, item.name(), item.type())
                     .invokespecial(type, INIT, MethodTypeDesc.of(CD_void, type));
@@ -581,11 +725,19 @@ public final class Relinker {
             } else {
                 code.pop();
             }
-        } else if (from.isPrimitive() || to.isPrimitive()) {
-            throw new IllegalArgumentException("cannot convert " + from.displayName() + " to " + to.displayName());
+        } else if (from.isPrimitive()) {
+            code.conversion(TypeKind.from(from), TypeKind.from(to));
+        } else if (isGone(to)) {
+            return; // the plugin casts it to a type that is still there
         } else if (!isAssignable(from, to)) {
             code.loadConstant(to).invokestatic(CONVERT, "to", CONVERSION).checkcast(to);
         }
+    }
+
+    private boolean isGone(ClassDesc type) {
+        String descriptor = type.descriptorString();
+        String name = descriptor.substring(1, descriptor.length() - 1);
+        return type.isClassOrInterface() && ApiNames.isApi(name) && index.find(name) == null;
     }
 
     private boolean isAssignable(ClassDesc from, ClassDesc to) {

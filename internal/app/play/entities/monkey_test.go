@@ -53,6 +53,7 @@ func (w *whim) Priming(*entity.Entity, *float32, *bool) bool                { re
 func (w *whim) Touching(*Player, *entity.Entity, Touch) bool                { return w.answer() }
 func (w *whim) Launching(_, _ *entity.Entity) bool                          { return w.answer() }
 func (w *whim) Striking(*entity.Entity, *Impact) bool                       { return w.answer() }
+func (w *whim) Reviving(*entity.Entity, uint8) bool                         { return w.answer() }
 func (w *whim) Boarding(_, _ *entity.Entity) bool                           { return w.answer() }
 func (w *whim) Leaving(_, _ *entity.Entity) bool                            { return w.answer() }
 

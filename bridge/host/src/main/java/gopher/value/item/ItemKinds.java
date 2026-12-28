@@ -3,6 +3,7 @@ package gopher.value.item;
 import gopher.boot.launch.ApiLoader;
 import gopher.boot.pack.Pack;
 import gopher.boot.pack.PackTables;
+import gopher.relink.LegacyMaterials;
 import gopher.value.ApiSignatures;
 import gopher.value.Columns;
 import gopher.value.component.ComponentShapes;
@@ -111,7 +112,7 @@ public final class ItemKinds {
 
     /** The item of a material, or null for blocks without an item. */
     public ItemKind of(Material material) {
-        return byMaterial[material.ordinal()];
+        return byMaterial[(material.isLegacy() ? LegacyMaterials.modern(material, 0) : material).ordinal()];
     }
 
     /** The first item whose meta has this simple class name, or extends a kind with this name. */

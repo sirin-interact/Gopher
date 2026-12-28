@@ -110,7 +110,7 @@ public abstract class HostBlock implements Block {
 
     @Override
     public byte getData() {
-        return OldData.of(getType());
+        return OldData.of(getBlockData());
     }
 
     @Override

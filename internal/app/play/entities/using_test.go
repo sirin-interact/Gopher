@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -163,6 +164,42 @@ func TestTotems(t *testing.T) {
 	b.pass(1)
 	b.Kill(p.Entity)
 	equal(t, "dies of /kill", p.Dead(), true)
+}
+
+// decider lives and dies as a plugin wants.
+type decider struct {
+	Quiet
+	hands []uint8
+	lives bool
+}
+
+func (d *decider) Reviving(_ *entity.Entity, hand uint8) bool {
+	d.hands = append(d.hands, hand)
+	return d.lives
+}
+
+func TestListenersDecideAboutTotems(t *testing.T) {
+	b := newMeadow(t, nil)
+	d := &decider{}
+	b.env.Listener = d
+	totem := b.stack("totem_of_undying", 1)
+	kill := func(name string, held item.Stack) *Player {
+		p, _ := b.join(name, 0.5, 64, 0.5)
+		p.Inventory.Set(inventorySlots[OffHand], held)
+		b.pass(1)
+		b.Hurt(p.Entity, b.Damage("minecraft:magic"), 100)
+		return p
+	}
+	p := kill("Anna", totem)
+	equal(t, "dies in spite of a totem", p.Dead(), true)
+	d.lives = true
+	p = kill("Bert", totem)
+	equal(t, "lives", p.Dead(), false)
+	equal(t, "used totem", p.Inventory.Get(inventorySlots[OffHand]), item.Stack{})
+	p = kill("Carl", item.Stack{})
+	equal(t, "lives without a totem", p.Health, 1)
+	equal(t, "absorption without a totem", p.Absorption, 8)
+	equal(t, "hands", slices.Equal(d.hands, []uint8{OffHand, OffHand, NoTotem}), true)
 }
 
 func TestArmorIsPutOn(t *testing.T) {

@@ -3,6 +3,7 @@ package gopher.live.world;
 import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.value.block.BlockForms;
+import gopher.value.block.BlockNumbers;
 import gopher.value.item.Stacks;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtWriter;
@@ -23,6 +24,7 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.material.MaterialData;
 import org.bukkit.util.Vector;
 
 /** Sounds, particles and level events, for everybody near a place or for some players. */
@@ -79,8 +81,10 @@ public final class Effects {
         };
     }
 
-    public static void particles(Location at, Particle particle, int count, Vector spread, double speed, Object data,
+    public static void particles(Location at, Particle particle, int count, Vector spread, double speed, Object given,
             boolean force, int[] receivers) {
+        Object data = given instanceof MaterialData old && particle.getDataType() == BlockData.class
+                ? BlockNumbers.block(old.getItemType(), old.getData()) : given;
         if (data == null && particle.getDataType() != Void.class && particle != Particle.DUST) {
             throw new IllegalArgumentException(particle + " needs " + particle.getDataType().getName());
         }
