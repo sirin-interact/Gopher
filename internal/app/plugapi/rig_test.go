@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -530,7 +531,7 @@ type rig struct {
 	tape      *publishtest.Tape
 	log       *testLog
 	touched   map[sectionKey]uint32
-	stopped   int
+	stopped   atomic.Int32
 	links     uint32
 }
 
@@ -595,7 +596,7 @@ func newRig(t testing.TB) *rig {
 			return Properties{AllowNether: true, Port: 25565, MOTD: "Hello", SpawnProtection: 16}
 		},
 		Chunks: ChunksOf(r.chunks), Blocks: r.blocks, Effects: potions{r.ether}, Commands: r.commands, Crowd: r.ether, Rules: r.ether, Difficulty: r.ether,
-		Clocks: r.ether, Sky: r.ether, Private: curtains{r.ether}, Spawns: r.ether, Borders: r.ether, Saver: r.ether, Stop: func() { r.stopped++ },
+		Clocks: r.ether, Sky: r.ether, Private: curtains{r.ether}, Spawns: r.ether, Borders: r.ether, Saver: r.ether, Stop: func() { r.stopped.Add(1) },
 	})
 	r.sessions.Attach(r.engine)
 	r.api.Install(r.engine)

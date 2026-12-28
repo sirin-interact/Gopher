@@ -1,12 +1,17 @@
 package plugapi
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"math/rand/v2"
 	"os"
 	"reflect"
+	"regexp"
+	"slices"
 	"strconv"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
@@ -162,16 +167,22 @@ func (m *monkey) plain(t reflect.Type) reflect.Value {
 	return v
 }
 
+// choose makes up an op with its arguments.
+func (m *monkey) choose() (name string, args []reflect.Value) {
+	op := m.ops[m.rand.IntN(len(m.ops))]
+	args = make([]reflect.Value, op.Type.NumIn())
+	for i := range args {
+		args[i] = m.value(op.Type.In(i))
+	}
+	return op.Name, args
+}
+
 // play runs one op. Every event may start more of them.
 func (m *monkey) play(core Core) {
-	op := m.ops[m.rand.IntN(len(m.ops))]
-	f := reflect.ValueOf(core).MethodByName(op.Name)
-	args := make([]reflect.Value, f.Type().NumIn())
-	for i := range args {
-		args[i] = m.value(f.Type().In(i))
-	}
+	name, args := m.choose()
+	f := reflect.ValueOf(core).MethodByName(name)
 	outer := m.last
-	m.last = fmt.Sprintf("%s%v", op.Name, args)
+	m.last = fmt.Sprintf("%s%v", name, args)
 	results := f.Call(args)
 	if v := results[0]; v.Type() == reflect.TypeFor[any]() && !v.IsNil() {
 		nbt.EncodeNetwork(nil, v.Interface()) // as the bridge does
@@ -274,4 +285,67 @@ func TestEverythingAtRandom(t *testing.T) {
 			}
 		}
 	})
+}
+
+// classOf reads from the schema which threads may use an op.
+func classOf(t *testing.T) map[string]string {
+	idl, err := os.ReadFile("../../../bridge/idl/bridge.idl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	classes := map[string]string{}
+	for _, op := range regexp.MustCompile(`(?m)^op \d+ (\w+)\.(\w+)\(.*\).* (main|sync|free)\b`).FindAllStringSubmatch(string(idl), -1) {
+		classes[strings.ToLower(op[1]+op[2])] = op[3]
+	}
+	return classes
+}
+
+// TestPluginThreadsAtRandom lets plugins use every op that is meant for their own threads, while the server runs.
+func TestPluginThreadsAtRandom(t *testing.T) {
+	r := newRig(t)
+	classes, all := classOf(t), map[string][]reflect.Method{}
+	face := reflect.TypeFor[Core]()
+	for i := range face.NumMethod() {
+		m := face.Method(i)
+		class := classes[strings.ToLower(m.Name)]
+		if class == "" {
+			t.Fatalf("%s is not in the schema", m.Name)
+		}
+		all[class] = append(all[class], m)
+	}
+	a, b := r.join("Steve"), r.join("Alex")
+	core := r.api.Async()
+	var threads sync.WaitGroup
+	for i, class := range []string{"sync", "sync", "free", "free"} {
+		m := &monkey{r: r, rand: rand.New(rand.NewPCG(uint64(i), 7)), ids: []int32{a.id, b.id}, ops: all[class]}
+		threads.Go(func() {
+			for range 400 {
+				name, args := m.choose()
+				call := func(core Core) error {
+					results := reflect.ValueOf(core).MethodByName(name).Call(args)
+					err, _ := results[len(results)-1].Interface().(error)
+					return err
+				}
+				if class == "free" {
+					_ = call(core)
+					continue
+				}
+				answer := make(chan error, 1)
+				r.engine.Reenter(func() { answer <- call(core) })
+				var retry *Retry
+				if err := <-answer; errors.As(err, &retry) {
+					_ = call(retry.With)
+				}
+			}
+		})
+	}
+	m := &monkey{r: r, rand: rand.New(rand.NewPCG(9, 9)), ops: append(slices.Clone(all["main"]), all["sync"]...)}
+	for range 100 {
+		r.do(func() {
+			for range 10 {
+				m.play(r.api.Core())
+			}
+		})
+	}
+	threads.Wait()
 }

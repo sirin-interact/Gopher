@@ -75,7 +75,7 @@ type Game struct {
 	Spawns     cmds.Spawns
 	Borders    cmds.Borders
 	Saver      cmds.Saver
-	Stop       func()
+	Stop       func() // on any goroutine
 }
 
 // Properties are settings of the server that nothing else in the game knows.

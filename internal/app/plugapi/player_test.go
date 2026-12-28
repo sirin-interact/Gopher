@@ -314,8 +314,8 @@ func TestServer(t *testing.T) {
 		if r.sessions.ByName("Steve").Op() != 4 || !r.host.ops[idFor("Steve")] {
 			t.Error("Steve is no operator")
 		}
-		if err := core.ServerStop(); err != nil || r.stopped != 1 {
-			t.Errorf("stopped %d times, %v", r.stopped, err)
+		if err := core.ServerStop(); err != nil || r.stopped.Load() != 1 {
+			t.Errorf("stopped %d times, %v", r.stopped.Load(), err)
 		}
 		if err := core.PlayerKick(c.id, text.Plain("bye")); err != nil {
 			t.Error(err)

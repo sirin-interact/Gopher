@@ -851,6 +851,46 @@ func TestSlowClientsGetNoMoreChunks(t *testing.T) {
 	}
 }
 
+// TestRefreshOfManyChunks asks for more chunks, and more often, than one tick can encode.
+func TestRefreshOfManyChunks(t *testing.T) {
+	r := newRig(t, 2, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 6)
+	near := r.join(l, 8, 8, 4)
+	r.settled()
+	const side = 3
+	mark := geom.BlockPos{Y: 9999} // is gone with the old chunk
+	area := func(f func(at geom.ChunkPos)) {
+		for x := range int32(2*side + 1) {
+			for z := range int32(2*side + 1) {
+				f(geom.ChunkPos{X: x - side, Z: z - side})
+			}
+		}
+	}
+	area(func(at geom.ChunkPos) { near.chunks[at][mark] = 1 })
+	for turn := range registry.State(5) {
+		area(func(at geom.ChunkPos) {
+			l.Blocks.Set(geom.BlockPos{X: at.X << 4, Y: 1, Z: at.Z << 4}, turn&1+1)
+			r.Refresh(l, at)
+		})
+	}
+	if n := len(r.stale); n != (2*side+1)*(2*side+1) {
+		t.Errorf("%d chunks wait", n)
+	}
+	for range 4 {
+		r.step()
+	}
+	area(func(at geom.ChunkPos) {
+		if near.chunks[at][mark] != 0 {
+			t.Errorf("chunk %v did not come again", at)
+		}
+	})
+	if len(r.stale) != 0 {
+		t.Errorf("%d chunks come for ever", len(r.stale))
+	}
+	near.check()
+}
+
 func TestRefresh(t *testing.T) {
 	r := newRig(t, 2, nil)
 	l := r.addLevel(1)

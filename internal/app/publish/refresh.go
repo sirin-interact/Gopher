@@ -1,9 +1,12 @@
 package publish
 
 import (
+	"slices"
+
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 type stale struct {
@@ -11,19 +14,25 @@ type stale struct {
 	pos   geom.ChunkPos
 }
 
-// Refresh sends a chunk again with the next publish to everyone who has it.
+// Refresh sends a chunk again to everyone who has it, with the next publish that has time for it.
 func (p *Publisher) Refresh(l *tick.Level, at geom.ChunkPos) {
-	p.stale = append(p.stale, stale{p.levelOf(l), at})
+	if s := (stale{p.levelOf(l), at}); !slices.Contains(p.stale, s) {
+		p.stale = append(p.stale, s)
+	}
 }
 
 func (p *Publisher) refresh() {
+	later := p.stale[:0]
 	for _, s := range p.stale {
-		c := s.level.cells[s.pos]
-		if c == nil {
+		c, col := s.level.cells[s.pos], s.level.Blocks.Column(s.pos)
+		if c == nil || col == nil || col.Status != world.Full {
 			continue
 		}
 		f := p.workers[0].chunk(s.level, c)
 		if f == nil {
+			if !c.chunk.failed {
+				later = append(later, s)
+			}
 			continue
 		}
 		for _, v := range p.viewers {
@@ -35,5 +44,5 @@ func (p *Publisher) refresh() {
 			}
 		}
 	}
-	p.stale = p.stale[:0]
+	p.stale = later
 }
