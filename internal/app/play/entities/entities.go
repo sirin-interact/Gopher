@@ -42,10 +42,10 @@ type Env struct {
 	Travel func(p *Player, to Place, cause string) bool
 	// Parting gives a player who is about to die what it holds in its windows. It may be nil.
 	Parting func(p *Player)
-	// Merge is how far apart equal items flow together, sideways between their boxes.
-	Merge float64
-	Seed  uint64
-	World int64 // seed of the terrain, which decides where slimes live
+	// Settings returns what the owner has decided about a level. Nil stands for the usual settings everywhere.
+	Settings func(*tick.Level) Settings
+	Seed     uint64
+	World    int64 // seed of the terrain, which decides where slimes live
 }
 
 // Items answers questions about stacks. The item catalog implements it.
@@ -147,6 +147,10 @@ type room struct {
 	ents     *entity.Index
 	space    *entity.Space
 	players  []*Player
+	set      Settings
+	groups   []registry.Category   // with the limits of the settings
+	every    []int32               // ticks between the attempts of each group
+	lives    map[registry.ID]int32 // of items that do not last as long as others
 	fastLava bool
 
 	// What holds in the present tick, for the workers.
@@ -230,6 +234,7 @@ func (s *Entities) newUUID() entity.UUID {
 // AddLevel gives l its entity store. The engine must know the level already.
 func (s *Entities) AddLevel(l *tick.Level) {
 	r := &room{Level: l, ents: entity.NewIndex(l.Dim.Key), space: s.shapes.Space(l.Blocks), fastLava: s.fastLava(l.Dim.Type), gloom: s.gloomOf(l.Dim.Type)}
+	r.settle(s, s.settingsOf(l))
 	l.Ents = r.ents
 	for len(s.rooms) <= int(l.Index) {
 		s.rooms = append(s.rooms, nil)

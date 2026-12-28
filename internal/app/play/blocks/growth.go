@@ -177,11 +177,9 @@ func (l *level) column(p pos, s state, way face, most int32) int32 {
 	return n
 }
 
-const tallestCane = 3
-
 func randomCane(l *level, p pos, s state) {
 	up := block.Next(p, geom.Up)
-	if !l.air(up) || !l.inside(up) || l.column(p, s, geom.Down, tallestCane) >= tallestCane-1 {
+	if !l.air(up) || !l.inside(up) || l.column(p, s, geom.Down, l.settings.Cane) >= l.settings.Cane-1 {
 		return
 	}
 	t := l.b.table
@@ -197,11 +195,11 @@ func randomCactus(l *level, p pos, s state) {
 	if !l.air(up) || !l.inside(up) {
 		return
 	}
-	height := l.column(p, s, geom.Down, tallestCane) + 1
+	height := l.column(p, s, geom.Down, l.settings.Cactus) + 1
 	age := t.Get(s, block.Age)
 	if age == 8 && l.b.known.flower != block.Air && cactusStands(l, up, t.Default(t.Block(s))) {
 		chance := float32(0.1)
-		if height >= tallestCane {
+		if height >= l.settings.Cactus {
 			chance = 0.25
 		}
 		if l.chance(chance) {
@@ -210,7 +208,7 @@ func randomCactus(l *level, p pos, s state) {
 		}
 	}
 	if age == t.Most(s, block.Age) {
-		if height < tallestCane {
+		if height < l.settings.Cactus {
 			young := t.Default(t.Block(s))
 			if l.grow(up, l.get(up), young) {
 				l.set(p, t.With(s, block.Age, 0), rigid)
@@ -223,17 +221,14 @@ func randomCactus(l *level, p pos, s state) {
 	l.set(p, t.With(s, block.Age, age+1), rigid)
 }
 
-const (
-	tallestBamboo = 16
-	doneGrowing   = 1
-)
+const doneGrowing = 1
 
 func randomBamboo(l *level, p pos, s state) {
 	up := block.Next(p, geom.Up)
 	if l.b.table.Get(s, block.Stage) == doneGrowing || !l.oneIn(3) || !l.air(up) || !l.inside(up) || l.rawLight(up) < plantLight {
 		return
 	}
-	if height := l.column(p, s, geom.Down, tallestBamboo) + 1; height < tallestBamboo {
+	if height := l.column(p, s, geom.Down, l.settings.Bamboo) + 1; height < l.settings.Bamboo {
 		l.growBamboo(p, s, height)
 	}
 }
@@ -259,7 +254,7 @@ func (l *level) growBamboo(p pos, s state, height int32) {
 		thick = 1
 	}
 	stage := 0
-	if height >= 11 && l.chance(0.25) || height == tallestBamboo-1 {
+	if height >= l.settings.Tops && l.chance(0.25) || height == l.settings.Bamboo-1 {
 		stage = doneGrowing
 	}
 	up := block.Next(p, geom.Up)
@@ -285,13 +280,13 @@ func placeBamboo(l *level, c *placing, s state) (state, bool) {
 }
 
 func feedBamboo(l *level, p pos, s state, _ Player) bool {
-	above, below := l.column(p, s, geom.Up, tallestBamboo), l.column(p, s, geom.Down, tallestBamboo)
+	above, below := l.column(p, s, geom.Up, l.settings.Bamboo), l.column(p, s, geom.Down, l.settings.Bamboo)
 	height := above + below + 1
 	grown := false
 	for range 1 + l.b.rand.IntN(2) {
 		top := block.Far(p, geom.Up, above)
 		tip := l.get(top)
-		if height >= tallestBamboo || l.b.table.Get(tip, block.Stage) == doneGrowing || !l.air(block.Next(top, geom.Up)) {
+		if height >= l.settings.Bamboo || l.b.table.Get(tip, block.Stage) == doneGrowing || !l.air(block.Next(top, geom.Up)) {
 			break
 		}
 		l.growBamboo(top, tip, height)
@@ -344,7 +339,7 @@ func (l *level) nextVine(s state, older int) state {
 	t := l.b.table
 	s = t.With(s, block.Age, min(t.Get(s, block.Age)+older, maxVineAge))
 	if t.Has(s, block.Berries) {
-		s = t.Put(s, block.Berries, l.chance(0.11))
+		s = t.Put(s, block.Berries, l.chance(0.11*l.fruit))
 	}
 	return s
 }
@@ -610,8 +605,12 @@ func (l *level) watered(p pos) bool {
 
 func randomFarmland(l *level, p pos, s state) {
 	t := l.b.table
-	wet := t.Get(s, block.Moisture)
+	wet, every := t.Get(s, block.Moisture), l.settings.DryFarm
+	if wet > 0 {
+		every = l.settings.WetFarm
+	}
 	switch {
+	case every <= 0 || every > 1 && !l.oneIn(int(every)):
 	case l.watered(p) || l.rainsOn(block.Next(p, geom.Up)):
 		if wet < 7 {
 			l.turn(p, s, t.With(s, block.Moisture, 7), Dries, p)

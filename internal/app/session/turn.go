@@ -2,6 +2,7 @@ package session
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -17,14 +18,15 @@ const (
 	chatHidden        = 2 // in.Settings.ChatMode
 	chatSystemOnly    = 1
 	heatPerLine       = 20 // it cools down by one per tick
-	mostHeat          = 200
+	mostLines         = 10 // at once
 	longestCompletion = 256
 	commandBlockLevel = 2
 )
 
 // talk is the state of what a player types.
 type talk struct {
-	heat       int
+	chatHeat   int
+	orderHeat  int
 	wanted     *in.Suggest // the newest request without an answer
 	completing bool        // plugins are at work on one
 }
@@ -45,7 +47,7 @@ func (p *Player) turn() {
 	if p.walk.end(p); p.gone {
 		return
 	}
-	p.talk.heat = max(0, p.talk.heat-1)
+	p.talk.chatHeat, p.talk.orderHeat = max(0, p.talk.chatHeat-1), max(0, p.talk.orderHeat-1)
 	set, now := p.s.Settings(), p.s.now
 	if limit := uint64(set.IdleTimeout.Seconds() * ticksPerSecond); limit > 0 && now-p.active > limit {
 		p.active = now // a plugin may let the player stay
@@ -180,19 +182,23 @@ func legal(line string) bool {
 }
 
 // typed checks a line and ends the session of those who type too much.
-func (p *Player) typed(line string) bool {
+func (p *Player) typed(line string, heat *int, most int) bool {
 	if !legal(line) {
 		p.fault("multiplayer.disconnect.illegal_characters")
 		return false
 	}
-	if p.talk.heat += heatPerLine; p.talk.heat > mostHeat && p.op == 0 {
+	if *heat += heatPerLine; most > 0 && *heat > most*heatPerLine && p.op == 0 {
 		p.Kick(translate("disconnect.spam"))
 	}
 	return !p.gone
 }
 
 func (p *Player) command(line string) {
-	if p.typed(line) {
+	most := p.s.Settings().CommandLines
+	if slices.ContainsFunc(p.s.Settings().Unlimited, func(start string) bool { return strings.HasPrefix("/"+line, start) }) {
+		most = 0
+	}
+	if p.typed(line, &p.talk.orderHeat, most) {
 		p.Order(line)
 	}
 }
@@ -224,7 +230,7 @@ func (p *Player) complete() {
 		return
 	}
 	p.talk.wanted = nil
-	if units(m.Line) > longestCompletion && p.op < commandBlockLevel {
+	if p.s.Settings().NoTab || units(m.Line) > longestCompletion && p.op < commandBlockLevel {
 		return
 	}
 	if p.s.opt.Events == nil {
@@ -270,7 +276,7 @@ func (p *Player) chat(m in.Chat) {
 		p.viewer.Send(&out.SystemChat{Text: coloured("red", "chat.disabled.options")})
 		return
 	}
-	if p.typed(m.Text) {
+	if p.typed(m.Text, &p.talk.chatHeat, p.s.Settings().ChatLines) {
 		p.speak(m)
 	}
 }

@@ -80,6 +80,9 @@ type Options struct {
 	Watchdog Watchdog
 	// StopWhenHostLost ends the process instead of restarting a lost plugin host.
 	StopWhenHostLost bool
+	// Closed and Restarted are what players read when the server ends or is about to come back. Empty ones stand for the
+	// message of the game.
+	Closed, Restarted text.Text
 	// Prepare runs in parallel, off the tick goroutine: version data, the plugin host process.
 	Prepare []func(context.Context) error
 	// Assemble runs after Prepare on the tick goroutine and registers the systems of the game.
@@ -126,6 +129,7 @@ type Server struct {
 	patience  context.Context // ends when plugins get no more time to shut down
 	abandon   context.CancelFunc
 	stopping  atomic.Bool
+	returns   atomic.Bool // after a restart
 	signals   atomic.Int32
 	watching  atomic.Bool
 	code      atomic.Int32
@@ -173,9 +177,10 @@ const (
 	Signal                     // Ctrl+C or SIGTERM; the second one no longer waits for plugins
 	ConsoleClosed              // the window was closed, so time is short
 	networkFailed
+	Restart // somebody starts it again
 )
 
-var causes = [...]string{"stop command", "signal", "console closed", "network failed"}
+var causes = [...]string{"stop command", "signal", "console closed", "network failed", "restart command"}
 
 func (c Cause) String() string { return causes[c] }
 
@@ -183,6 +188,10 @@ func (c Cause) String() string { return causes[c] }
 func (s *Server) Stop(c Cause) {
 	first := s.stopping.CompareAndSwap(false, true)
 	switch c {
+	case Restart:
+		if first {
+			s.returns.Store(true)
+		}
 	case Signal:
 		if s.signals.Add(1) > 1 {
 			s.abandon()

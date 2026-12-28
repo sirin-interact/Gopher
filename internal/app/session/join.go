@@ -129,6 +129,9 @@ func (p *Player) sendRights() {
 	if rank := p.s.ranks[min(max(p.op, 0), len(p.s.ranks)-1)]; rank != (registry.EntityEvent{}) {
 		p.viewer.Send(&out.EntityStatus{ID: int32(p.body.ID), Code: rank})
 	}
+	if p.s.Settings().NoTab {
+		return
+	}
 	if tree := p.s.opt.Commands.Tree(p); tree != nil {
 		p.viewer.Send(tree)
 	}

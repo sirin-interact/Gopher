@@ -82,12 +82,48 @@ func TestSpam(t *testing.T) {
 	if r.step(); c.Gone() {
 		t.Error("ten lines are too much")
 	}
-	c.push(in.Chat{Text: "more"})
+	c.push(in.RunCommand{Line: "help"})
 	for range 20 {
 		admin.push(in.RunCommand{Line: "help"})
 	}
 	if r.step(); c.ended() != "disconnect.spam" || admin.Gone() {
 		t.Errorf("ended with %q, operator gone: %v", c.ended(), admin.Gone())
+	}
+	talker := r.ready("Talker")
+	for range 11 {
+		talker.push(in.Chat{Text: "more"})
+	}
+	if r.step(); talker.ended() != "disconnect.spam" {
+		t.Errorf("chat ended with %q", talker.ended())
+	}
+}
+
+func TestSettingsOfSpam(t *testing.T) {
+	r := newRig(t, func(o *Options) {
+		o.Settings.ChatLines, o.Settings.CommandLines, o.Settings.Unlimited = -1, 3, []string{"/skill"}
+	})
+	a, b := r.ready("A"), r.ready("B")
+	for range 30 {
+		a.push(in.Chat{Text: "more"}, in.RunCommand{Line: "skill 1"})
+	}
+	for range 4 {
+		b.push(in.RunCommand{Line: "help"})
+	}
+	if r.step(); a.Gone() || b.ended() != "disconnect.spam" {
+		t.Errorf("without a limit: gone %v, with a low one: ended with %q", a.Gone(), b.ended())
+	}
+}
+
+func TestNoTabCompletion(t *testing.T) {
+	r := newRig(t, func(o *Options) { o.Settings.NoTab = true })
+	c := r.ready("Steve")
+	c.push(in.Suggest{ID: 1, Line: "he"})
+	r.step()
+	for _, m := range c.read() {
+		switch m.(type) {
+		case *out.Commands, *out.Suggestions:
+			t.Errorf("the client got %T", m)
+		}
 	}
 }
 

@@ -173,8 +173,8 @@ func (t *thought) live() {
 	if m.Growth == -1 && !w.s.locked(e) {
 		t.plan(deed{do: growsUp})
 	}
-	if b.Pos.Y < float64(w.room.Dim.MinY-voidDepth) {
-		t.hurt(belowWorld, voidDamage)
+	if w.room.void(b.Pos.Y) {
+		t.hurt(belowWorld, w.room.set.VoidDamage)
 	}
 	if !m.Dead() && t.vanishes() {
 		t.dst = append(t.dst, removeLater(e.ID))
@@ -408,7 +408,7 @@ func (t *thought) vanishes() bool {
 		return true
 	}
 	p, far := t.nearest()
-	about := &t.w.s.data.Categories[info.Category]
+	about := &t.w.room.groups[info.Category]
 	if p != nil && far < sq(about.Stay) {
 		m.mind.idle = 0
 		return false
@@ -453,15 +453,15 @@ func (t *thought) crowd() {
 	if t.m.Dead() || t.climbs(t.b) {
 		return
 	}
-	others, most := int32(0), t.w.room.cramming
+	others, most, pushed := int32(0), t.w.room.cramming, t.w.room.set.Pushes
 	t.w.room.ents.Around(t.b.Box(), func(o *entity.Entity) bool {
 		if o == t.e || !pushes(o) || o.Vehicle == t.e.ID || t.e.Vehicle != 0 && o.Vehicle == t.e.Vehicle {
 			return true
 		}
-		if others++; others <= mostPushes {
+		if others++; others <= pushed {
 			t.b.Vel = plus(t.b.Vel, apart(t.b.Pos, o.Body.Pos, shove))
 		}
-		return others < max(most, mostPushes)
+		return others < max(most, pushed)
 	})
 	if most > 0 && others >= most && t.m.mind.dice.below(4) == 0 {
 		t.hurt(cramming, crampedHit)

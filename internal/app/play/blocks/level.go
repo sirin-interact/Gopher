@@ -20,6 +20,10 @@ type level struct {
 	world *world.World
 	space *entity.Space // for the entities blocks move
 
+	settings Settings
+	paces    []float32 // share of the random ticks that a block gets, by block; nil when all get theirs
+	fruit    float32   // the same for the berries of cave vines
+
 	updates   updates
 	events    []blockEvent // waiting for the block event stage
 	announced map[blockEvent]struct{}

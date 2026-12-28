@@ -36,6 +36,7 @@ type Item struct {
 	Thrower entity.UUID
 
 	drift
+	life  int32 // ticks after which it vanishes, by the settings
 	next  itemMotion
 	merge func(*tick.Tick)
 }
@@ -98,18 +99,19 @@ func (s *Entities) release(e *entity.Entity, l *tick.Level, st item.Stack) bool 
 func (it *Item) SetDelay(ticks int32) { it.Delay, it.next.delay = ticks, ticks }
 
 func (it *Item) bind(s *Entities, l *tick.Level, id entity.ID) {
+	it.life = s.rooms[l.Index].itemLife(it.Stack.Item)
 	it.merge = func(*tick.Tick) { s.mergeItem(l, id) }
 }
 
 func (it *Item) mergeable(s *Entities) bool {
-	return it.Delay != NeverPicked && it.age != ageless && it.age < thingLife && it.Stack.Count < s.env.Items.StackSize(it.Stack)
+	return it.Delay != NeverPicked && it.age != ageless && it.age < it.life && it.Stack.Count < s.env.Items.StackSize(it.Stack)
 }
 
 func (it *Item) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
 	s, n, b := w.s, &it.next, &e.Next
 	e.Next, n.drift, n.delay = e.Body, it.drift, it.Delay
 	dst = append(dst, moved(e))
-	if it.Stack.Count <= 0 || b.Pos.Y < float64(w.room.Dim.MinY-voidDepth) {
+	if it.Stack.Count <= 0 || w.room.void(b.Pos.Y) {
 		return append(dst, removeLater(e.ID))
 	}
 	now := e.Age + 1
@@ -137,7 +139,7 @@ func (it *Item) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 		var ok bool
 		if f, ok = w.step(e, n, gravity); !ok {
 			e.Next = e.Body
-			return n.grow(e, dst)
+			return n.growTo(it.life, e, dst)
 		}
 	} else {
 		w.space.Rest(b, entity.Stance{})
@@ -155,7 +157,7 @@ func (it *Item) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	} else {
 		im.Push(&b.Vel, w.room.fastLava, false)
 	}
-	return n.grow(e, w.harm(e, &n.drift, &im, &f, dst))
+	return n.growTo(it.life, e, w.harm(e, &n.drift, &im, &f, dst))
 }
 
 const (
@@ -213,14 +215,14 @@ func (it *Item) wear(_ *entity.Entity, amount float32) int32 {
 	return it.Health
 }
 
-func (s *Entities) mergeBox(b *entity.Body) geom.AABB {
-	return entity.Grow(b.Box(), s.env.Merge, 0, s.env.Merge)
+func (r *room) mergeBox(b *entity.Body) geom.AABB {
+	return entity.Grow(b.Box(), r.set.Merge, 0, r.set.Merge)
 }
 
 // partner reports whether something around e may flow together with it.
 func (w *worker) partner(e *entity.Entity, it *Item) bool {
 	found := false
-	w.room.ents.Around(w.s.mergeBox(&e.Body), func(o *entity.Entity) bool {
+	w.room.ents.Around(w.room.mergeBox(&e.Body), func(o *entity.Entity) bool {
 		other, ok := o.Logic.(*Item)
 		found = ok && o != e && w.s.together(it, other)
 		return !found
@@ -250,7 +252,7 @@ func (s *Entities) mergeItem(l *tick.Level, id entity.ID) {
 	}
 	it := e.Logic.(*Item)
 	var near []*entity.Entity
-	l.Ents.InBox(s.mergeBox(&e.Body), func(o *entity.Entity) bool {
+	l.Ents.InBox(s.rooms[l.Index].mergeBox(&e.Body), func(o *entity.Entity) bool {
 		if _, ok := o.Logic.(*Item); ok && o != e {
 			near = append(near, o)
 		}

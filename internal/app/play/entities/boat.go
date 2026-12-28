@@ -77,7 +77,7 @@ func (x *Boat) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 	e.Next, x.was = e.Body, e.Body
 	x.calm()
 	dst = append(dst, moved(e))
-	if b.Pos.Y < float64(w.room.Dim.MinY-voidDepth) {
+	if w.room.void(b.Pos.Y) {
 		return append(dst, removeLater(e.ID))
 	}
 	if x.rowed(w, e) {

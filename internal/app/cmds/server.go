@@ -50,6 +50,12 @@ func (c *Commands) addServer() {
 			return 1, nil
 		})))
 	}
+	if c.env.Restart != nil {
+		c.own(command.Word("restart").Need(command.Owner, "bukkit.command.restart").Do(c.do(func(*Source, *command.Context) (int, error) {
+			c.env.Restart()
+			return 1, nil
+		})))
+	}
 	c.add(builtin("version", command.Gamemaster).Do(c.do(c.vanillaVersion)))
 	for _, name := range [...]string{"version", "ver", "about"} {
 		node := command.Word(name).Need(command.Everyone, "bukkit.command.version").Do(c.do(c.version))

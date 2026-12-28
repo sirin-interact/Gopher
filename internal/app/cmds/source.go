@@ -47,7 +47,7 @@ func PlayerSource(p Player, l *tick.Level) *Source {
 
 // ConsoleSource makes the source of a line from the console. quiet keeps operators from reading along.
 func (c *Commands) ConsoleSource(quiet bool) *Source {
-	s := &Source{Sender: c.Console(), Quiet: quiet}
+	s := &Source{Sender: c.Console(), Quiet: quiet || c.env.Discreet}
 	if levels := c.env.Levels(); len(levels) > 0 {
 		s.Level = levels[0]
 		if c.env.Spawns != nil {

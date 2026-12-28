@@ -199,7 +199,7 @@ func (b *Blocks) runBodies(*tick.Tick) {
 			case *Falling:
 				l.runFalling(e, g)
 			case *Primed:
-				if lit++; b.env.MostTNT <= 0 || lit <= b.env.MostTNT {
+				if lit++; l.settings.MostTNT <= 0 || lit <= l.settings.MostTNT {
 					l.runPrimed(e, g)
 				}
 			}

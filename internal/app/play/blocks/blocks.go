@@ -45,8 +45,8 @@ type Env struct {
 	Active func(*tick.Level, geom.ChunkPos) bool
 	// Regions appends the regions that have such chunks, so that nobody has to go through all of them. It may be nil.
 	Regions func(*tick.Level, []tick.RegionKey) []tick.RegionKey
-	// MostTNT is how much lit TNT of a level moves or explodes in one tick, the rest waits. 0 means no limit.
-	MostTNT int
+	// Settings returns what the owner has decided about a level. Nil stands for the usual settings everywhere.
+	Settings func(*tick.Level) Settings
 	// Chained is the longest chain of neighbour updates one change may start. Negative means no limit.
 	Chained int
 	// Conceals names places that clients must not learn about. It may be nil.
@@ -245,6 +245,9 @@ func (b *Blocks) AddLevel(l *tick.Level, w *world.World) {
 	lvl := &level{Level: l, b: b, world: w, space: b.shapes.Space(l.Blocks), announced: map[blockEvent]struct{}{}, burnouts: map[pos]*burnout{}}
 	lvl.ticks, lvl.tickBlock, lvl.tickFluid, lvl.findLying = lvl.active, lvl.runBlock, lvl.runFluid, lvl.addLying
 	lvl.learn()
+	if lvl.obey(Usual()); b.env.Settings != nil {
+		lvl.obey(b.env.Settings(l))
+	}
 	for len(b.levels) <= int(l.Index) {
 		b.levels = append(b.levels, nil)
 	}

@@ -358,7 +358,7 @@ func TestDropsOfExplosionsLieInHeaps(t *testing.T) {
 }
 
 func TestLimitOfTnt(t *testing.T) {
-	s := newScene(t, func(e *Env) { e.MostTNT = 10 }).floor()
+	s := newScene(t, func(e *Env) { e.Settings = decided(func(set *Settings) { set.MostTNT = 10 }) }).floor()
 	for x := range int32(5) {
 		for z := range int32(5) {
 			s.l.prime(p3(x, 20, z), nil, 1)

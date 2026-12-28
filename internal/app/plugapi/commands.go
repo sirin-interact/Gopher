@@ -34,7 +34,7 @@ func (o ops) ServerDispatch(sender int32, line string) (bool, error) {
 	if sender <= console {
 		src := g.Commands.ConsoleSource(false)
 		if who := o.api.guests.find(sender); who != nil {
-			src.Sender = who
+			src.Sender, src.Quiet = who, g.QuietRemote
 		}
 		_, ok := g.Commands.Run(src, line)
 		return ok, nil

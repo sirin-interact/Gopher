@@ -75,6 +75,7 @@ type Game struct {
 	Properties func() Properties
 	Enforce    func(whitelist bool)  // also against those who are in already
 	WelcomeAs  func(m entities.Mode) // new players
+	Protect    func(blocks int)      // the spawn
 
 	Chunks  Chunks
 	Blocks  Blocks
@@ -91,6 +92,8 @@ type Game struct {
 	Borders    cmds.Borders
 	Saver      cmds.Saver
 	Stop       func() // on any goroutine
+	// QuietRemote keeps operators from reading what senders from outside do.
+	QuietRemote bool
 }
 
 // Worlds makes worlds and knows what each of them has of its own.

@@ -45,8 +45,10 @@ type Env struct {
 	Seed        func(*tick.Level) int64
 	Saver       Saver
 	Stop        func()
+	Restart     func()
 	Plugins     Plugins
 	Version     string // of Gopher
+	Discreet    bool   // operators do not read what the console does
 }
 
 const (
