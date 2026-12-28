@@ -277,21 +277,20 @@ func (f *effects) clear(e *entity.Entity) bool {
 	return true
 }
 
-// Run lets effects work and end.
+// Run lets effects work and end. Plugins may hear of it and give effects to others meanwhile.
 func (f *effects) Run(*tick.Tick) {
-	kept := f.turn[:0]
-	for _, a := range f.turn {
+	for i := 0; i < len(f.turn); i++ {
+		a := f.turn[i]
 		if a.body.Removed != entity.Alive && f.personOf(a.body) == nil || len(a.list) == 0 {
 			delete(f.by, a.body.ID)
+			f.turn[i] = nil
 			continue
 		}
-		kept = append(kept, a)
 		if l := entities.LivingOf(a.body); !l.Dead() {
 			f.work(a, l)
 		}
 	}
-	clear(f.turn[len(kept):])
-	f.turn = kept
+	f.turn = slices.DeleteFunc(f.turn, func(a *affected) bool { return a == nil })
 }
 
 func (*effects) Name() string { return "status effects" }

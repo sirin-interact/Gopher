@@ -9,8 +9,10 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port/fake"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -437,6 +439,55 @@ func TestEffects(t *testing.T) {
 	r.do(func() {
 		if len(r.effects.All(who.body.Entity)) != 0 {
 			t.Error("effects outlive death")
+		}
+	})
+}
+
+// TestEffectsOnOthers gives an effect to somebody while the effects of somebody else work.
+func TestEffectsOnOthers(t *testing.T) {
+	d := newDisk(testData())
+	r, h := startWithPlugins(t, d)
+	alice, bob := r.join("Alice").person(), r.join("Bob").person()
+	poison, speed := d.data.ID(effectRegistry, "minecraft:poison"), d.data.ID(effectRegistry, "minecraft:speed")
+	hear(h, func(e *event.EntityDamage) {
+		if e.ID == int32(alice.body.ID) {
+			r.effects.add(bob.body.Entity, effect{id: speed, left: 20})
+		}
+	})
+	left := func() (ticks int32) {
+		r.do(func() {
+			if x := r.effects.find(bob.body.Entity, speed); x != nil {
+				ticks = x.left
+			}
+		})
+		return ticks
+	}
+	r.do(func() { r.effects.add(alice.body.Entity, effect{id: poison, left: 26}) })
+	r.until("the effect on Bob", func() bool { return left() > 0 })
+	r.until("its end", func() bool { return left() == 0 })
+}
+
+func TestFleetingEntitiesAreNotSaved(t *testing.T) {
+	r := start(t, newDisk(testData()), nil)
+	r.join("Alice")
+	at := geom.Vec3{X: 4.5, Y: 4, Z: 4.5}
+	r.do(func() {
+		l, kind := r.main().level, r.data.ID("minecraft:entity_type", "minecraft:cow")
+		saved := func() int { return len((&herds{game: r.Game}).Freeze(l, block.At(at).Chunk())) }
+		before := saved()
+		for _, fleeting := range []bool{true, false} {
+			e, err := spawner{r.Game}.Summon(l, kind, at, geom.Rot{}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			entities.SetFleeting(e, fleeting)
+			want := before + 1
+			if fleeting {
+				want = before
+			}
+			if n := saved(); n != want {
+				t.Errorf("fleeting %t: %d entities are saved, want %d", fleeting, n, want)
+			}
 		}
 	})
 }
