@@ -17,6 +17,7 @@ import java.lang.classfile.MethodModel;
 import java.lang.classfile.Opcode;
 import java.lang.classfile.TypeKind;
 import java.lang.classfile.constantpool.ClassEntry;
+import java.lang.classfile.instruction.ConstantInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
@@ -57,8 +58,8 @@ final class Grafts {
     private record Member(boolean isStatic, ClassDesc type, String name, MethodTypeDesc method, ClassDesc helper,
             String target, List<Integer> passed) {}
 
-    /** The others are the superclass of a new class, or interfaces that an existing one gets. */
-    private record Owner(Kind kind, List<String> others, List<Member> members) {}
+    /** The others are the superclass of a new class, or interfaces that an existing one gets. Its code gets other numbers. */
+    private record Owner(Kind kind, List<String> others, List<Member> members, Map<Integer, Integer> numbers) {}
 
     private final Map<String, Owner> owners = new LinkedHashMap<>();
     private final Map<String, String> imports = new HashMap<>();
@@ -68,7 +69,7 @@ final class Grafts {
     Grafts() {
         try (InputStream in = Grafts.class.getResourceAsStream(TABLE);
                 BufferedReader lines = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
-            List<Member> members = null;
+            Owner owner = null;
             for (String line = lines.readLine(); line != null; line = lines.readLine()) {
                 if (line.isEmpty() || line.startsWith("#")) {
                     continue;
@@ -78,12 +79,13 @@ final class Grafts {
                     case "use" -> imports.put(words[1].substring(words[1].lastIndexOf('.') + 1), words[1]);
                     case "parent" -> parents.put(words[1], name(words[2]));
                     case "in", "class", "abstract", "interface" -> {
-                        members = new ArrayList<>();
                         Kind kind = words[0].equals("in") ? Kind.EXISTING : Kind.valueOf(words[0].toUpperCase(Locale.ROOT));
-                        owners.put(name(words[1]),
-                                new Owner(kind, Arrays.stream(words).skip(3).map(this::name).toList(), members));
+                        owner = new Owner(kind, Arrays.stream(words).skip(3).map(this::name).toList(), new ArrayList<>(),
+                                new HashMap<>());
+                        owners.put(name(words[1]), owner);
                     }
-                    default -> members.add(member(line));
+                    case "number" -> owner.numbers.put(Integer.valueOf(words[1]), Integer.valueOf(words[2]));
+                    default -> owner.members.add(member(line));
                 }
             }
         } catch (IOException e) {
@@ -184,9 +186,17 @@ final class Grafts {
                 type.with(element);
             }
         };
+        ClassTransform renumber = ClassTransform.transformingMethodBodies((code, element) -> {
+            if (element instanceof ConstantInstruction constant && owner.numbers.get(constant.constantValue()) instanceof Integer number) {
+                code.loadConstant(number);
+            } else {
+                code.with(element);
+            }
+        });
         ClassFile files = ClassFile.of();
         ClassModel model = files.parse(classFile);
-        return files.transformClass(model, replace.andThen(ClassTransform.endHandler(type -> {
+        ClassTransform change = owner.numbers.isEmpty() ? replace : replace.andThen(renumber);
+        return files.transformClass(model, change.andThen(ClassTransform.endHandler(type -> {
             if (!owner.others.isEmpty()) {
                 List<ClassDesc> interfaces = new ArrayList<>(model.interfaces().stream().map(ClassEntry::asSymbol).toList());
                 owner.others.stream().map(ClassDesc::of).forEach(interfaces::add);
