@@ -31,8 +31,12 @@ func (t trusted) May(level int, permission string) bool {
 // ServerDispatch runs a command of the core after the plugins have checked the permission for it.
 func (o ops) ServerDispatch(sender int32, line string) (bool, error) {
 	g := &o.api.game
-	if sender == console {
-		_, ok := g.Commands.Run(g.Commands.ConsoleSource(false), line)
+	if sender <= console {
+		src := g.Commands.ConsoleSource(false)
+		if who := o.api.guests.find(sender); who != nil {
+			src.Sender = who
+		}
+		_, ok := g.Commands.Run(src, line)
 		return ok, nil
 	}
 	_, s, err := o.api.player(sender)
@@ -175,11 +179,16 @@ func (c crossing) Suggest(p *session.Player, line string) (start int, list []out
 
 // ConsoleRun runs a line that was typed into the console.
 func (a *API) ConsoleRun(line string) {
-	switch known, err := a.opt.Host().Command(console, line); {
+	a.run(console, line, a.game.Commands.ConsoleSource(false).Sender.Send)
+}
+
+func (a *API) run(sender int32, line string, say func(text.Text)) {
+	switch known, err := a.opt.Host().Command(sender, line); {
 	case err != nil:
 		a.log.Warnf("The plugins did not run the command: %v", err)
+		say(text.Plain("The plugins did not run the command"))
 	case !known:
-		a.unknown(console, line, a.game.Commands.ConsoleSource(false).Sender.Send)
+		a.unknown(sender, line, say)
 	}
 }
 

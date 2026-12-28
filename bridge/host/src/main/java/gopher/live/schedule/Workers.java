@@ -1,12 +1,14 @@
 package gopher.live.schedule;
 
 import gopher.boot.HostContext;
+import gopher.live.Live;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitWorker;
@@ -29,6 +31,8 @@ final class Workers {
             return thread;
         }
     }
+
+    private static final long PATIENCE_SECONDS = 5;
 
     private final AtomicInteger lastThread = new AtomicInteger();
     private final Map<Thread, Worker> busy = new ConcurrentHashMap<>();
@@ -72,7 +76,17 @@ final class Workers {
         return busy.values().stream().anyMatch(worker -> worker.getTaskId() == task);
     }
 
+    /** Waits for running tasks, because an interrupt would close the files that they write. */
     void stop() {
+        pool.shutdown();
+        try {
+            if (!pool.awaitTermination(PATIENCE_SECONDS, TimeUnit.SECONDS)) {
+                busy.values().stream().map(worker -> worker.getOwner().getName()).distinct().forEach(name ->
+                        Live.logger().warning(name + " has a task that does not end. The server stops without it"));
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
         pool.shutdownNow();
     }
 }

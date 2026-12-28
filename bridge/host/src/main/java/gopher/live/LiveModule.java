@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.UUID;
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.RemoteConsoleCommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.event.world.WorldInitEvent;
 import org.bukkit.scoreboard.ScoreboardManager;
@@ -55,6 +56,7 @@ public final class LiveModule implements LiveObjects {
         context.serverBase(LiveServer.class.getName());
         context.movedMethods(LiveUnsafe.class.getName());
         synthesizer.register(ClassSpec.named(LiveServer.SCOREBOARDS).implementing(ScoreboardManager.class.getName()));
+        RemoteTraits.install(synthesizer);
         Worlds.install(synthesizer);
         HostEquipment.install(synthesizer);
         Players.install(synthesizer);
@@ -81,10 +83,17 @@ public final class LiveModule implements LiveObjects {
     }
 
     private static int idOf(CommandSender sender) {
-        return sender instanceof HostEntity entity ? entity.getEntityId() : CONSOLE;
+        return switch (sender) {
+            case HostEntity entity -> entity.getEntityId();
+            case RemoteConsoleCommandSender remote -> RemoteTraits.idOf(remote);
+            default -> CONSOLE;
+        };
     }
 
     public static CommandSender senderOf(int id) {
+        if (id <= RemoteTraits.FIRST) {
+            return RemoteTraits.of(id);
+        }
         return id == CONSOLE ? Bukkit.getConsoleSender() : Live.entities().byId(id);
     }
 

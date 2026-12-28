@@ -174,6 +174,7 @@ type API struct {
 	main, others Core
 	peers        peers
 	bars         bars
+	guests       guests
 	shelves      shelves
 	tickets      map[ticketKey]func()
 	unborn       []*entity.Entity // made by plugins and in no level yet
@@ -222,6 +223,10 @@ func (a *API) Reset() {
 	for _, release := range a.tickets {
 		release()
 	}
+	if a.game.Recipes != nil {
+		a.game.Recipes.Restore()
+	}
+	a.motd = nil
 	a.forget()
 }
 

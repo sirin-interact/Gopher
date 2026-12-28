@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -200,7 +202,7 @@ func testPluginsTogether(t *testing.T, k *kit, jars string) {
 	for _, p := range gate {
 		files = append(files, filepath.Join(jars, p.jar+".jar"))
 	}
-	dir := k.pluginFolder(t, "", files...)
+	dir := k.pluginFolder(t, "enable-rcon=true\nrcon.password="+secret+"\nrcon.port=0\n", files...)
 	e := &evening{running: k.start(t, dir), together: true}
 	e.begin()
 	e.command("plugins")
@@ -216,6 +218,14 @@ func testPluginsTogether(t *testing.T, k *kit, jars string) {
 	}
 	e.command("papi parse Bob %huskhomes_homes_count%-%playerpoints_points%")
 	e.says("1-10")
+	remote := e.remote()
+	for _, x := range [...]struct{ command, answer string }{
+		{"minecraft:list", "There are 2 of"}, {"points look Bob", "Bob has 10 Points"}, {"lp user Bob info", "vip"}, {"nonsense", "Unknown"},
+	} {
+		if said := remote(x.command); !strings.Contains(said, x.answer) {
+			t.Errorf("%s answers %q over RCON", x.command, said)
+		}
+	}
 	e.end()
 	if t.Failed() {
 		return
@@ -232,6 +242,47 @@ func testPluginsTogether(t *testing.T, k *kit, jars string) {
 	e.alice.runs("essentials:home base")
 	e.alice.hears("Teleporting to base")
 	e.end()
+}
+
+const secret = "sesame"
+
+var remotePlace = regexp.MustCompile(`RCON listens on (\S+)`)
+
+// remote logs in over RCON and returns what sends a command and reads the answer.
+func (r *running) remote() func(command string) string {
+	r.Helper()
+	conn, err := net.Dial("tcp", remotePlace.FindStringSubmatch(r.output())[1])
+	if err != nil {
+		r.Fatal(err)
+	}
+	r.Cleanup(func() { conn.Close() })
+	const logIn, run = 3, 2
+	ask := func(kind int32, text string) string {
+		r.Helper()
+		packet := binary.LittleEndian.AppendUint32(nil, uint32(len(text)+10))
+		packet = binary.LittleEndian.AppendUint32(packet, 1)
+		packet = binary.LittleEndian.AppendUint32(packet, uint32(kind))
+		_, err := conn.Write(append(append(packet, text...), 0, 0))
+		var size [4]byte
+		if err == nil {
+			err = errors.Join(conn.SetReadDeadline(time.Now().Add(patience)), readAll(conn, size[:]))
+		}
+		answer := make([]byte, binary.LittleEndian.Uint32(size[:]))
+		if err == nil {
+			err = readAll(conn, answer)
+		}
+		if err != nil || len(answer) < 10 {
+			r.Fatalf("RCON: %v, %q", err, answer)
+		}
+		return string(answer[8 : len(answer)-2])
+	}
+	ask(logIn, secret)
+	return func(command string) string { return ask(run, command) }
+}
+
+func readAll(from io.Reader, to []byte) error {
+	_, err := io.ReadFull(from, to)
+	return err
 }
 
 func tryLuckPerms(e *evening) {
@@ -479,25 +530,39 @@ func TestCrowdWithPlugins(t *testing.T) {
 	r := k.start(t, k.pluginFolder(t, "max-players=200\nview-distance=10\n", files...))
 	ctx, cancel := context.WithTimeout(t.Context(), length+5*time.Minute)
 	defer cancel()
-	most := [2]int{}
+	over, most := make(chan struct{}), make(chan [2]int)
 	go func() {
-		for ctx.Err() == nil {
+		var m [2]int
+		for {
 			for i, pid := range [...]int{r.cmd.Process.Pid, javaBelow(r.cmd.Process.Pid)} {
-				most[i] = max(most[i], memoryOf(pid))
+				m[i] = max(m[i], memoryOf(pid))
 			}
-			time.Sleep(5 * time.Second)
+			select {
+			case <-time.After(5 * time.Second):
+			case <-over:
+				most <- m
+				return
+			}
 		}
 	}()
-	bots := exec.CommandContext(ctx, "go", "run", "../../tools/bots", "-pack", k.pack(), "-addr", r.addr, "-count", "100", "-radius", "30", "-time", length.String())
+	const players = 100
+	bots := exec.CommandContext(ctx, "go", "run", "../../tools/bots", "-pack", k.pack(), "-addr", r.addr, "-count", strconv.Itoa(players), "-radius", "30",
+		"-time", length.String())
 	page, err := bots.CombinedOutput()
 	t.Logf("%s", page)
 	if err != nil {
 		t.Error(err)
 	}
-	cancel()
+	left := time.Now() // all of them at once
+	for strings.Count(r.output(), " left the game") < players && time.Since(left) < patience {
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Logf("the last of %d players left after %v", players, time.Since(left).Round(time.Millisecond))
+	close(over)
+	memory := <-most
 	r.command("stop")
 	r.wantEnd(exitOK)
 	r.quiet()
-	t.Logf("largest memory: server %d MiB, plugin host %d MiB", most[0], most[1])
+	t.Logf("largest memory: server %d MiB, plugin host %d MiB", memory[0], memory[1])
 	r.checkTicks(15*time.Millisecond, 3) // plugins read and write files on the thread of the server
 }

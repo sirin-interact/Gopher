@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"strings"
 	"sync"
 	"time"
 
@@ -69,27 +68,6 @@ func (g *Game) Complete(ctx context.Context, line string) (list []string) {
 		return nil
 	}
 	return list
-}
-
-// remote is somebody who sends commands from outside and reads the answers.
-type remote struct {
-	game *Game
-	said strings.Builder
-}
-
-func (*remote) May(int, string) bool { return true }
-func (*remote) Name() text.Text      { return text.Plain("Rcon") }
-func (r *remote) Send(t text.Text) {
-	r.said.WriteString(r.game.lang.Plain(t))
-	r.said.WriteByte('\n')
-}
-
-// Remote runs a line and returns what was answered at once. Any goroutine but the one of the ticks.
-func (g *Game) Remote(ctx context.Context, line string) (answer string) {
-	if g.opt.Engine.Ask(ctx, func() { answer = g.answer(line) }) != nil {
-		return "The server is stopping"
-	}
-	return answer
 }
 
 // player is a person as commands see it. Two of them are equal when they stand for the same person.

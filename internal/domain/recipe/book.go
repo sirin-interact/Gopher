@@ -83,6 +83,7 @@ type Book struct {
 	cooked     map[key.Key]*Cooking
 	cutting    []Cutting
 	smithing   []Smithing
+	first      *lists                 // before the first change, nil until then
 	brews      map[registry.ID][]brew // by reagent
 	bottles    Ingredient
 	brewsFiled bool

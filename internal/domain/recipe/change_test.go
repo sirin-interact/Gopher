@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -122,6 +123,38 @@ func TestAddedCooking(t *testing.T) {
 	for _, r := range []Cooking{{Name: "a:a", Ticks: 5, Result: planks}, {Name: "a:b", Input: Ingredient{planks.Item}, Result: planks}, {Name: "a:c", Input: Ingredient{planks.Item}, Ticks: 5}} {
 		if err := b.AddCooking(Furnace, r); err == nil {
 			t.Errorf("%+v is accepted", r)
+		}
+	}
+}
+
+func TestRestore(t *testing.T) {
+	b := smallBook(t)
+	b.Restore()
+	planks, coal, stick := b.stack("planks", 1), b.stack("coal", 1), b.stack("stick", 1)
+	crafts := func(s item.Stack) key.Key {
+		g := NewGrid(1, []item.Stack{s})
+		c, ok := b.Craft(&g)
+		if !ok {
+			return ""
+		}
+		return c.Recipe.Name
+	}
+	burn, before := *b.Cook(Furnace, planks), crafts(coal)
+	for range 2 {
+		if !b.Remove("minecraft:burn") {
+			t.Fatal("a recipe of the game is missing")
+		}
+		if err := errors.Join(b.AddCooking(Furnace, Cooking{Name: "minecraft:burn", Input: Ingredient{planks.Item}, Result: coal, Ticks: 1}),
+			b.AddCrafting("my:craft", 1, []Choice{b.some("coal")}, stick), b.AddCutting(Cutting{Name: "my:cut", Input: Ingredient{coal.Item}, Result: stick}),
+			b.AddSmithing(Smithing{Name: "my:forge", Base: Ingredient{coal.Item}, Result: Result{Item: stick.Item, Count: 1}})); err != nil {
+			t.Fatal(err)
+		}
+		if got := crafts(coal); got != "my:craft" {
+			t.Errorf("coal makes %q", got)
+		}
+		b.Restore()
+		if got := b.Cook(Furnace, planks); got == nil || got.Ticks != burn.Ticks || crafts(coal) != before || b.Cuttable(coal) || b.FitsSmithing(1, coal) {
+			t.Error("the recipes are not those of the game")
 		}
 	}
 }

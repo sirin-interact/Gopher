@@ -30,6 +30,7 @@ type Global struct {
 	AutoSaveInterval   int // ticks between saves of players and global data, 0 for never
 	CompressionLevel   int // -1 for the default of the library
 	ConnectionThrottle time.Duration
+	JoinsPerTick       int
 	Nether, End        bool
 	UserCacheSize      int
 	StatusSample       int // names in the server list
@@ -97,6 +98,7 @@ func (s *settings) global(version string) Global {
 		AutoSaveInterval:   s.number("misc.auto-save-interval", 6000, 0, math.MaxInt32),
 		CompressionLevel:   -1,
 		ConnectionThrottle: time.Duration(max(0, s.number("misc.connection-throttle", 4000, -1, math.MaxInt32))) * time.Millisecond,
+		JoinsPerTick:       s.number("misc.max-joins-per-tick", 5, 1, math.MaxInt32),
 		Nether:             s.flag("misc.enable-nether", true),
 		End:                s.flag("misc.enable-end", true),
 		UserCacheSize:      s.number("players.user-cache-size", 1000, 0, math.MaxInt32),

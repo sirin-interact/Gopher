@@ -11,6 +11,9 @@ import java.lang.reflect.Modifier;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.LockSupport;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
@@ -46,7 +49,27 @@ public final class LiveChecks {
             }
         }
         Scenario.result("live.passed", passed);
+        stop();
+    }
+
+    /** A task that still writes when the server stops gets its time, and is not interrupted. */
+    private static void stop() {
+        CountDownLatch begun = new CountDownLatch(1);
+        AtomicBoolean finished = new AtomicBoolean();
+        Bukkit.getScheduler().runTaskAsynchronously(Anybody.PLUGIN, () -> {
+            begun.countDown();
+            LockSupport.parkNanos(Duration.ofMillis(300).toNanos());
+            finished.set(!Thread.currentThread().isInterrupted());
+        });
+        try {
+            begun.await();
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
         runtime.disable();
+        if (!finished.get()) {
+            Scenario.result("live.failed", "a task was cut off when the server stopped");
+        }
     }
 
     private static boolean run(String name, Method check) {

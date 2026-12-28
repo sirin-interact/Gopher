@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
@@ -18,6 +19,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 // host has functions of a test in the place of plugins. The tick goroutine calls everything here.
@@ -27,6 +29,8 @@ type host struct {
 	lines           []string
 	touched         int
 	own             string // the only command that the plugins have
+	run             func(sender int32)
+	core            plugapi.Core
 }
 
 func (*host) Boot([]byte, string, string) error                       { return nil }
@@ -47,17 +51,30 @@ func (h *host) PlayerAdded(p plugapi.PlayerInfo) error {
 }
 func (h *host) Complete(_ int32, line string) ([]string, error) { return []string{line + "!"}, nil }
 func (h *host) Touch(int32, int32, int32, int32) uint32         { h.touched++; return uint32(h.touched) }
-func (h *host) Command(_ int32, line string) (bool, error) {
+func (h *host) Command(sender int32, line string) (bool, error) {
 	h.lines = append(h.lines, line)
-	return line == h.own, nil
+	if line == h.own {
+		if h.run != nil {
+			h.run(sender)
+		}
+		return true, nil
+	}
+	list, err := h.core.ServerCommands()
+	if err != nil || !slices.ContainsFunc(list, func(c plugapi.CoreCommand) bool { return c.Name == labelOf(line) }) {
+		return false, err
+	}
+	_, err = h.core.ServerDispatch(sender, line)
+	return true, err
 }
 
 func startWithPlugins(t *testing.T, d *disk) (*rig, *host) {
 	t.Helper()
 	h := &host{own: "greet"}
-	return start(t, d, func(o *Options) {
+	r := start(t, d, func(o *Options) {
 		o.Plugins = &Plugins{Bus: h, Host: func() plugapi.Host { return h }, Touch: h.Touch, Properties: plugapi.Properties{Port: 25565}}
-	}), h
+	})
+	h.core = r.API().Core()
+	return r, h
 }
 
 // hear keeps the events of a kind. change may be nil and runs before the event is kept.
@@ -264,12 +281,6 @@ func TestConsoleOfPlugins(t *testing.T) {
 	if list := r.Complete(t.Context(), "gre"); !slices.Equal(list, []string{"gre!"}) {
 		t.Errorf("completed to %q", list)
 	}
-	if said := r.Remote(t.Context(), "list"); !strings.HasPrefix(said, "There are 0 of") {
-		t.Errorf("list answers %q from far away", said)
-	}
-	if said := r.Remote(t.Context(), "greet"); said != pluginAnswer || h.lines[len(h.lines)-1] != "greet" {
-		t.Errorf("greet answers %q from far away", said)
-	}
 	r.Execute("/stop")
 	r.until("the end", func() bool { return r.log.count("Everything is saved") == 1 })
 	if slices.Contains(h.lines, "/stop") {
@@ -277,19 +288,69 @@ func TestConsoleOfPlugins(t *testing.T) {
 	}
 }
 
+// TestAnswersToSomebodyOutside: plugins answer at once, a moment later from another thread, or when nobody listens any more.
+func TestAnswersToSomebodyOutside(t *testing.T) {
+	r, h := startWithPlugins(t, newDisk(testData()))
+	tell := func(to plugapi.Core, sender int32, words string) {
+		if err := to.PlayerMessage(sender, text.Plain(words), false); err != nil {
+			t.Error(err)
+		}
+	}
+	var guests []int32
+	r.do(func() {
+		h.run = func(sender int32) {
+			guests = append(guests, sender)
+			tell(h.core, sender, "Hello")
+			go func() {
+				time.Sleep(20 * time.Millisecond)
+				tell(r.API().Async(), sender, "Goodbye")
+			}()
+		}
+	})
+	for range 2 {
+		if said := r.Remote(t.Context(), "greet"); said != "Hello\nGoodbye\n" {
+			t.Errorf("greet answers %q", said)
+		}
+	}
+	if said := r.Remote(t.Context(), "nonsense"); !strings.Contains(said, "command.unknown.command") {
+		t.Errorf("nonsense answers %q", said)
+	}
+	if said := r.Remote(t.Context(), "list"); !strings.HasPrefix(said, "There are 0 of") {
+		t.Errorf("list answers %q", said)
+	}
+	if len(guests) != 2 || guests[0] == guests[1] {
+		t.Fatalf("the plugins know the senders as %v", guests)
+	}
+	tell(r.API().Async(), guests[0], "Too late")
+	if r.log.count("Too late") != 1 || r.log.count("Hello") != 0 {
+		t.Errorf("the log says %q", r.log.lines)
+	}
+	if said := r.Remote(t.Context(), "stop"); said == "" || slices.Contains(h.lines, "stop") {
+		t.Errorf("stop answers %q after the plugins got %q", said, h.lines)
+	}
+}
+
 func TestPrivateSky(t *testing.T) {
-	d := newDisk(testData())
-	r, _ := startWithPlugins(t, d)
+	t.Run("clocks", func(t *testing.T) { testPrivateSky(t, testData(), 0) })
+	t.Run("only the time of day", func(t *testing.T) {
+		data := testData()
+		delete(data.Reg, clockRegistry)
+		testPrivateSky(t, data, registry.None)
+	})
+}
+
+func testPrivateSky(t *testing.T, data *registry.Data, clock registry.ID) {
+	r, _ := startWithPlugins(t, newDisk(data))
 	a, b := r.join("Alice"), r.join("Bob")
-	r.run("time set 1000")
 	r.run("gamerule advance_time false")
+	r.run("time set 1000")
 	b.settle()
 	b.read()
 	b.got = nil
 	time := func(c *client) (ticks int64) {
 		c.settle()
 		for _, m := range c.read() {
-			if m, ok := m.(*out.Time); ok && len(m.Clocks) > 0 && m.Clocks[0].ID == 0 {
+			if m, ok := m.(*out.Time); ok && len(m.Clocks) > 0 && m.Clocks[0].ID == clock {
 				ticks = m.Clocks[0].Ticks
 			}
 		}
@@ -297,6 +358,9 @@ func TestPrivateSky(t *testing.T) {
 	}
 	core, id := r.API().Core(), int32(a.person().body.ID)
 	r.do(func() {
+		if now, err := core.WorldTime(0); now != 1000 || err != nil {
+			t.Errorf("the plugins read the time %d, %v", now, err)
+		}
 		if err := core.PlayerClientTime(id, 500, false, false); err != nil {
 			t.Error(err)
 		}

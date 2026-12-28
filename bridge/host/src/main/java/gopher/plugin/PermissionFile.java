@@ -18,15 +18,13 @@ import org.yaml.snakeyaml.error.YAMLException;
 
 /** The permissions an administrator adds in permissions.yml. */
 public final class PermissionFile {
-    private static final String NAME = "permissions.yml";
-
     private final Path file;
     private final PluginManager manager;
     private final Logger logger;
     private final List<Permission> added = new ArrayList<>();
 
-    PermissionFile(Path serverFolder, PluginManager manager, Logger logger) {
-        file = serverFolder.resolve(NAME);
+    PermissionFile(Path file, PluginManager manager, Logger logger) {
+        this.file = file;
         this.manager = manager;
         this.logger = logger;
     }
@@ -47,13 +45,13 @@ public final class PermissionFile {
         if (!(content instanceof Map<?, ?> nodes)) {
             return;
         }
-        String error = "Permission node '%s' in " + NAME + " is invalid";
+        String error = "Permission node '%s' in " + file.getFileName() + " is invalid";
         for (Permission permission : Permission.loadPermissions(nodes, error, PermissionDefault.OP)) {
             try {
                 manager.addPermission(permission);
                 added.add(permission);
             } catch (IllegalArgumentException e) {
-                logger.warning(NAME + ": " + e.getMessage());
+                logger.warning(file.getFileName() + ": " + e.getMessage());
             }
         }
     }
