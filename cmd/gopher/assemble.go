@@ -67,7 +67,7 @@ func (s *site) assemble(context.Context, *server.Server) (*server.Game, error) {
 		return nil, err
 	}
 	s.game = g
-	boot := port.Boot{Data: s.data, Version: minecraft}
+	boot := port.Boot{Data: s.data, Version: s.terminal.version}
 	if s.host != nil {
 		s.host.Attach(pluginhost.Game{Core: g.API().Core(), Async: g.API().Async(), Loop: s.server.Engine()})
 		boot.Flags = s.hostFlags()
@@ -279,7 +279,7 @@ func (s *site) rules(f *archive) (game.Options, error) {
 		Memory: s.memory,
 		Levels: f.level, Chunks: f.chunks, Players: f.level.Players(f.names), Lists: f.lists,
 		Sessions: session.Settings{
-			MOTD: c.MOTD, Icon: s.icon(), VersionName: brand + " " + minecraft, Hidden: !c.Status, Anonymous: c.HideOnlinePlayers,
+			MOTD: c.MOTD, Icon: s.icon(), VersionName: brand + " " + s.data.Version.Name, Hidden: !c.Status, Anonymous: c.HideOnlinePlayers,
 			Max: c.MaxPlayers, Online: online, View: int32(main.ViewDistance), Simulation: int32(main.SimulationDistance), Whitelist: c.Whitelist,
 			AllowFlight: c.AllowFlight, MovedTooQuickly: c.MovedTooQuickly, MovedWrongly: c.MovedWrongly, IdleTimeout: c.IdleTimeout,
 			Autosave: players, LogCommands: c.LogCommands, HideAddrs: !c.LogIPs,

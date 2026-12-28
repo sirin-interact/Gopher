@@ -26,7 +26,8 @@ type herds struct {
 func (h *herds) AddLevel(l *tick.Level) {
 	h.game.entities.AddLevel(l)
 	place := h.game.landOf(l.Dim)
-	place.level, place.space, place.clock = l, h.game.shapes.Space(l.Blocks), h.game.defaultClock(l.Dim)
+	place.level, place.space = l, h.game.shapes.Space(l.Blocks)
+	place.clock, place.timed = h.game.defaultClock(l.Dim)
 	h.game.blocks.AddLevel(l, l.Blocks.(*world.World))
 }
 

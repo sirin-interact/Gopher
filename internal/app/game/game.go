@@ -121,11 +121,13 @@ type Game struct {
 	now    uint64 // number of the last simulated tick
 	levels *levels
 	lands  []*land      // by level index
-	clocks []worldClock // by registry id
+	clocks []worldClock // by registry id, or the time of day alone
 	spawn  *chunks.Ticket
 	people []*person // in the order they joined
 	byBody map[entity.ID]*person
 	online []cmds.Player // the same people for commands
+
+	toldSwings bool // clients report every swing of an arm
 }
 
 // New builds the game and registers its systems with the engine.

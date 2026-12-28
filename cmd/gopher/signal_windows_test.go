@@ -80,7 +80,7 @@ func consoleOf(pid int) (window windows.HWND) {
 
 // TestClosedConsole closes the window of the server. Windows ends the process five seconds later, whatever it does.
 func TestClosedConsole(t *testing.T) {
-	k := *endToEnd(t)
+	k := *endToEnd(t, newest())
 	k.apart = func(cmd *exec.Cmd) {
 		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_CONSOLE, HideWindow: true}
 	}

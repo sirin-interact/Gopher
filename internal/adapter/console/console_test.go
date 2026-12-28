@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -110,6 +111,15 @@ func TestPipe(t *testing.T) {
 	}
 	if err := c.Close(); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestByteOrderMark(t *testing.T) {
+	c, in, _ := openPipe(t, Options{})
+	in.WriteString("\uFEFFlist\n\uFEFFstop")
+	in.Close()
+	if got := readAll(t, c); !slices.Equal(got, []string{"list", "stop"}) {
+		t.Errorf("read %q", got)
 	}
 }
 

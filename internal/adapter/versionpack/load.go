@@ -23,11 +23,12 @@ const (
 )
 
 type Options struct {
-	Pack      string            // path of the .gvp file
-	Bundle    string            // path of the .gvpd file
-	Layouts   map[string]string // "component/damage" to the layout hash the codec was written for; nil skips the check
-	Datapacks []Datapack        // enabled datapacks besides the vanilla one, lowest priority first
-	Warn      func(error)       // receives problems of datapacks that vanilla would only log; may be nil
+	Pack   string // path of the .gvp file
+	Bundle string // path of the .gvpd file
+	// Layouts maps "component/damage" to the layout hash that the codec was written for in a protocol. nil skips the check.
+	Layouts   func(protocol int32) map[string]string
+	Datapacks []Datapack  // enabled datapacks besides the vanilla one, lowest priority first
+	Warn      func(error) // receives problems of datapacks that vanilla would only log; may be nil
 }
 
 // Load builds the data of one version, or names everything that is wrong with the pack.
@@ -95,15 +96,17 @@ type static struct {
 	packFormat formatVersion
 }
 
-func parseStatic(b []byte, layouts map[string]string) (*static, error) {
+func parseStatic(b []byte, layouts func(int32) map[string]string) (*static, error) {
 	p, err := parsePack(b)
 	if err != nil {
 		return nil, err
 	}
 	s := &static{pack: p, data: &registry.Data{}, dynamic: map[*registry.Registry]bool{}}
 	s.readWarnings()
-	s.checkLayouts(layouts)
 	s.readVersion()
+	if layouts != nil {
+		s.checkLayouts(layouts(s.data.Version.Protocol))
+	}
 	s.readRegistries()
 	s.readNames()
 	s.readShapes()
@@ -132,9 +135,6 @@ func (s *static) readWarnings() {
 
 // checkLayouts compares what the codec was written for with what the extractor saw in this version.
 func (s *static) checkLayouts(want map[string]string) {
-	if want == nil {
-		return
-	}
 	t := s.table("layout")
 	kinds, hashes, seen := t.strings("kind"), t.strings("hash"), make(map[string]bool, t.rows)
 	for i, name := range t.strings("name") {

@@ -1,5 +1,5 @@
-// Package layout knows the exact form of every packet that a 26.4.1 server sends. It shares nothing with the codec of the server
-// except the primitive types, so that a mistake there cannot hide itself.
+// Package layout knows the exact form of every packet that servers of 1.21.11 to 26.4.1 send. It shares nothing with the codec of
+// the server except the primitive types, so that a mistake there cannot hide itself.
 package layout
 
 import (
@@ -12,8 +12,17 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// Protocol is the only version these layouts are for.
-const Protocol = 779
+// The protocols of the versions. A form of a packet stays until a later version replaces it.
+const (
+	mc1_21_11 = 774
+	mc26_1    = 775
+	mc26_2    = 776
+	mc26_3    = 777
+	mc26_4    = 779
+)
+
+// Protocols lists what Bind knows, oldest first.
+func Protocols() []int32 { return []int32{mc1_21_11, mc26_1, mc26_2, mc26_3, mc26_4} }
 
 type State uint8
 
@@ -28,17 +37,6 @@ func (s State) String() string { return [...]string{"login", "configuration", "p
 
 var clientbound = [states][]packet{Login: login(), Configuration: configuration(), Play: play()}
 
-// serverboundIDs finds the packets that clients send.
-var serverboundIDs = func() (ids [states]map[string]int32) {
-	for s := range states {
-		ids[s] = map[string]int32{}
-		for i, name := range serverbound[s] {
-			ids[s][name] = int32(i)
-		}
-	}
-	return ids
-}()
-
 // tables are built once, because every registry they refer to gets a slot.
 var tables = struct{ components, consumeEffects, particles, slotDisplays, recipes, arguments, suggestions, stats *bySlot }{
 	components(), consumeEffects(), particles(), slotDisplays(), recipes(), arguments(), suggestions(), stats(),
@@ -46,10 +44,13 @@ var tables = struct{ components, consumeEffects, particles, slotDisplays, recipe
 
 // Version combines the layouts with the registries of one version pack. It is safe for concurrent use.
 type Version struct {
-	data   *registry.Data
-	states int32
-	traits []uint8
-	sizes  []int32
+	data     *registry.Data
+	protocol int32
+	received [states][]packet         // by id
+	sent     [states]map[string]int32 // ids of the packets that clients send
+	states   int32
+	traits   []uint8
+	sizes    []int32
 
 	levelEvents  map[int32]bool
 	entityEvents map[int8]bool
@@ -59,14 +60,25 @@ type Version struct {
 
 // Bind fails when the pack has something that no layout covers.
 func Bind(d *registry.Data) (*Version, error) {
-	if d.Version.Protocol != Protocol {
-		return nil, fmt.Errorf("layout: version %s has protocol %d, only %d is known", d.Version.Name, d.Version.Protocol, Protocol)
+	protocol := d.Version.Protocol
+	if !slices.Contains(Protocols(), protocol) {
+		return nil, fmt.Errorf("layout: version %s has protocol %d, known are %v", d.Version.Name, protocol, Protocols())
 	}
-	v := &Version{data: d, states: int32(len(d.States)), sizes: make([]int32, len(slots)), levelEvents: map[int32]bool{}, entityEvents: map[int8]bool{}}
+	v := &Version{data: d, protocol: protocol, states: int32(len(d.States)), sizes: make([]int32, len(slots)),
+		levelEvents: map[int32]bool{}, entityEvents: map[int8]bool{}}
+	for s := range states {
+		v.sent[s] = map[string]int32{}
+		for i, name := range serverboundOf(s, protocol) {
+			v.sent[s][name] = int32(i)
+		}
+		v.received[s] = clientboundOf(s, protocol)
+	}
 	problems := []error{v.checkNames()}
 	for i, name := range slots {
 		if r := d.Reg[name]; r == nil {
-			problems = append(problems, fmt.Errorf("no registry %s", name))
+			if HasRegistry(protocol, name) {
+				problems = append(problems, fmt.Errorf("no registry %s", name))
+			}
 		} else if !r.Synced {
 			v.sizes[i] = int32(len(r.Keys))
 		}
@@ -113,7 +125,7 @@ func Bind(d *registry.Data) (*Version, error) {
 }
 
 func (v *Version) checkNames() error {
-	for protocol, names := range PacketNames() {
+	for protocol, names := range PacketNames(v.protocol) {
 		if !slices.Equal(v.data.Packets[protocol], names) {
 			return fmt.Errorf("the packets of %s differ from the version pack", protocol)
 		}
@@ -121,32 +133,34 @@ func (v *Version) checkNames() error {
 	return nil
 }
 
-// PacketNames lists all packets by id, under names such as "play.clientbound" as a version pack does.
-func PacketNames() map[string][]string {
+// PacketNames lists all packets of a protocol by id, under names such as "play.clientbound" as a version pack does.
+func PacketNames(protocol int32) map[string][]string {
 	names := map[string][]string{}
 	for s := range states {
-		names[s.String()+".clientbound"], names[s.String()+".serverbound"] = Names(s), slices.Clone(serverbound[s])
+		names[s.String()+".clientbound"], names[s.String()+".serverbound"] = namesOf(clientboundOf(s, protocol)), serverboundOf(s, protocol)
 	}
 	return names
 }
 
-// Names lists the packets of a server by id.
-func Names(s State) []string {
-	names := make([]string, len(clientbound[s]))
-	for i, p := range clientbound[s] {
+func namesOf(packets []packet) []string {
+	names := make([]string, len(packets))
+	for i, p := range packets {
 		names[i] = p.name
 	}
 	return names
 }
 
-// Name returns the name of a packet that Check has accepted.
-func Name(s State, id int32) string { return clientbound[s][id].name }
+// Names lists the packets of a server by id.
+func (v *Version) Names(s State) []string { return namesOf(v.received[s]) }
 
-// ID finds a packet that clients send. It panics on a name that does not exist.
-func ID(s State, name string) int32 {
-	id, ok := serverboundIDs[s][name]
+// Name returns the name of a packet that Check has accepted.
+func (v *Version) Name(s State, id int32) string { return v.received[s][id].name }
+
+// ID finds a packet that clients send. It panics on a name that the version does not have.
+func (v *Version) ID(s State, name string) int32 {
+	id, ok := v.sent[s][name]
 	if !ok {
-		panic("layout: no packet " + name)
+		panic(fmt.Sprintf("layout: no packet %s in protocol %d", name, v.protocol))
 	}
 	return id
 }
@@ -167,10 +181,11 @@ func (r *Reader) Learn(name key.Key, size int) {
 // Check reads a packet to its last byte and leaves the reader behind the packet id.
 func (r *Reader) Check(s State, packet []byte) (id int32, err error) {
 	r.Reset(packet)
-	if id = r.VarInt(); r.Err() != nil || id < 0 || int(id) >= len(clientbound[s]) {
+	packets := r.version.received[s]
+	if id = r.VarInt(); r.Err() != nil || id < 0 || int(id) >= len(packets) {
 		return id, fmt.Errorf("layout: no packet %d in the %s state: %s", id, s, excerpt(packet))
 	}
-	p := &clientbound[s][id]
+	p := &packets[id]
 	body := packet[len(packet)-r.Remaining():]
 	p.fields(r)
 	if err := r.Close(); err != nil {

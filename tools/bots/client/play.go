@@ -126,7 +126,7 @@ func (b *Bot) resetPlay() {
 }
 
 func (b *Bot) play(id int32) error {
-	name := layout.Name(b.state, id)
+	name := b.game.version.Name(b.state, id)
 	if b.state == layout.Configuration {
 		return b.configuring(name)
 	}
@@ -391,10 +391,18 @@ func (b *Bot) onTeleport(r *layout.Reader) error {
 	}
 	at.rot = geom.Rot{Yaw: rot.Yaw, Pitch: min(max(rot.Pitch, -90), 90)}
 	at.sentPos, at.sentRot = at.pos, at.rot
+	later := b.game.habits.movesAfterwards
 	b.send("accept_teleportation", func(w *wire.Writer) {
-		w.VarInt(id)
-		at.write(w)
+		if w.VarInt(id); !later {
+			at.write(w)
+		}
 	})
+	if later {
+		b.send("move_player_pos_rot", func(w *wire.Writer) {
+			at.write(w)
+			w.U8(0)
+		})
+	}
 	return nil
 }
 

@@ -20,19 +20,23 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/anvil"
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
+	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/adapter/store"
 	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
-	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
+	"github.com/sirin-interact/gopher/tools/bots/capture"
 	"github.com/sirin-interact/gopher/tools/bots/client"
 	"github.com/sirin-interact/gopher/tools/bots/session"
 )
@@ -43,8 +47,9 @@ const (
 	testRules  = "server-ip=127.0.0.1\nserver-port=0\nwhite-list=false\nonline-mode=false\nview-distance=6\nsimulation-distance=5\nspawn-protection=0\n"
 )
 
-// kit is what all end-to-end tests share: the real executable, the data of the version and a client.
+// kit is what the end-to-end tests of a version share: the real executable, the data of the version and a client.
 type kit struct {
+	version string
 	program string
 	cache   string // .gopher/cache with the prepared version
 	data    *registry.Data
@@ -54,61 +59,103 @@ type kit struct {
 }
 
 var prepared struct {
-	once sync.Once
-	kit  *kit
-	dir  string
-	err  error
+	program func() (string, error)
+	dir     string // of the program and the versions, removed at the end
+	kits    map[string]func() (*kit, error)
+}
+
+func init() {
+	prepared.program = sync.OnceValues(buildProgram)
+	prepared.kits = map[string]func() (*kit, error){}
+	for _, version := range provision.Versions() {
+		prepared.kits[version] = sync.OnceValues(func() (*kit, error) { return prepareKit(version) })
+	}
 }
 
 // endToEnd needs GOPHER_CACHE, a .gopher/cache folder with the prepared version. Without it, the version is prepared
 // from <version>/server.jar below GOPHER_MOJANG, which takes Java 25.
-func endToEnd(t *testing.T) *kit {
+func endToEnd(t *testing.T, version string) *kit {
 	t.Helper()
-	jars, cache := os.Getenv("GOPHER_MOJANG"), os.Getenv("GOPHER_CACHE")
-	if jars == "" && cache == "" {
+	if os.Getenv("GOPHER_MOJANG") == "" && os.Getenv("GOPHER_CACHE") == "" {
 		t.Skip("neither GOPHER_MOJANG nor GOPHER_CACHE is set")
 	}
-	prepared.once.Do(func() {
-		if prepared.dir, prepared.err = os.MkdirTemp("", "gopher-endtoend"); prepared.err != nil {
-			return
-		}
-		k := &kit{program: filepath.Join(prepared.dir, "gopher"), cache: cache, apart: apart}
-		if prepared.err = k.build(); prepared.err == nil && cache == "" {
-			prepared.err = k.provision(prepared.dir, filepath.Join(jars, minecraft, "server.jar"))
-		}
-		if prepared.err == nil {
-			prepared.err = k.load()
-		}
-		prepared.kit = k
-	})
-	if prepared.err != nil {
-		t.Fatal(prepared.err)
+	k, err := prepared.kits[version]()
+	if err != nil {
+		t.Fatal(err)
 	}
-	return prepared.kit
+	return k
 }
 
-// build makes the server, and with the program of the plugin host one that runs plugins.
-func (k *kit) build() error {
+// eachVersion runs a test for every version at the same time.
+func eachVersion(t *testing.T, test func(*testing.T, *kit)) {
+	for _, version := range provision.Versions() {
+		t.Run(version, func(t *testing.T) {
+			t.Parallel()
+			test(t, endToEnd(t, version))
+		})
+	}
+}
+
+func prepareKit(version string) (*kit, error) {
+	k := &kit{version: version, cache: os.Getenv("GOPHER_CACHE"), apart: apart}
+	var err error
+	if k.program, err = prepared.program(); err != nil {
+		return nil, err
+	}
+	if k.cache == "" {
+		if err := k.provision(filepath.Join(prepared.dir, version), filepath.Join(os.Getenv("GOPHER_MOJANG"), version)); err != nil {
+			return nil, err
+		}
+	}
+	return k, k.load()
+}
+
+// buildProgram makes the server, and with the program of the plugin host one that runs plugins.
+func buildProgram() (program string, err error) {
+	if prepared.dir, err = os.MkdirTemp("", "gopher-endtoend"); err != nil {
+		return "", err
+	}
+	program = filepath.Join(prepared.dir, "gopher")
 	if runtime.GOOS == "windows" {
-		k.program += ".exe"
+		program += ".exe"
 	}
 	args := []string{"build", "-tags", "endtoend"}
 	if jar := hostProgram(); jar != "" {
 		here, err := os.Getwd()
 		if err != nil {
-			return err
+			return "", err
 		}
 		overlay, err := json.Marshal(map[string]any{"Replace": map[string]string{filepath.Join(here, "gopher-host.jar"): jar}})
 		if err == nil {
-			err = os.WriteFile(k.program+".json", overlay, 0o644)
+			err = os.WriteFile(program+".json", overlay, 0o644)
+		}
+		if err != nil {
+			return "", err
+		}
+		args = []string{"build", "-tags", "endtoend,release", "-overlay", program + ".json"}
+	}
+	if out, err := exec.Command("go", append(args, "-o", program, ".")...).CombinedOutput(); err != nil {
+		return "", fmt.Errorf("build: %w\n%s", err, out)
+	}
+	return program, nil
+}
+
+// copyDownloads puts the files that Mojang published for a version where a server looks for them.
+func copyDownloads(dir, from, version string) error {
+	if err := os.MkdirAll(filepath.Join(dir, "cache"), 0o755); err != nil {
+		return err
+	}
+	for name, suffix := range map[string]string{"server.jar": ".jar", "server_mappings.txt": "_mappings.txt"} {
+		content, err := os.ReadFile(filepath.Join(from, name))
+		if os.IsNotExist(err) && suffix != ".jar" {
+			continue
+		}
+		if err == nil {
+			err = os.WriteFile(filepath.Join(dir, "cache", "mojang_"+version+suffix), content, 0o644)
 		}
 		if err != nil {
 			return err
 		}
-		args = append(args[:2], "endtoend,release", "-overlay", k.program+".json")
-	}
-	if out, err := exec.Command("go", append(args, "-o", k.program, ".")...).CombinedOutput(); err != nil {
-		return fmt.Errorf("build: %w\n%s", err, out)
 	}
 	return nil
 }
@@ -126,48 +173,63 @@ func hostProgram() string {
 	return path
 }
 
-func (k *kit) provision(dir, jar string) error {
-	content, err := os.ReadFile(jar)
-	if err != nil {
-		return err
-	}
+func (k *kit) provision(dir, downloads string) error {
 	k.cache = filepath.Join(dir, ".gopher", "cache")
-	if err := os.Mkdir(filepath.Join(dir, "cache"), 0o755); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(dir, "cache", "mojang_"+minecraft+".jar"), content, 0o644); err != nil {
+	if err := copyDownloads(dir, downloads, k.version); err != nil {
 		return err
 	}
 	for range 2 {
-		prepare := exec.Command(k.program, "provision", "--offline")
+		prepare := exec.Command(k.program, "provision", "--offline", k.version)
 		prepare.Dir = dir
-		if out, err := prepare.CombinedOutput(); err != nil || !strings.HasSuffix(string(out), " INFO]: The data of Minecraft "+minecraft+" is ready\n") {
+		if out, err := prepare.CombinedOutput(); err != nil || !strings.HasSuffix(string(out), " INFO]: The data of Minecraft "+k.version+" is ready\n") {
 			return fmt.Errorf("provision: %w\n%s", err, out)
 		}
 	}
 	return nil
 }
 
-func (k *kit) load() error {
-	packs, err := filepath.Glob(filepath.Join(k.cache, "packs", minecraft+"-*.gvp"))
-	if err != nil || len(packs) == 0 {
-		return fmt.Errorf("no pack in %s, %w", k.cache, err)
+func (k *kit) pack() string {
+	packs, _ := filepath.Glob(filepath.Join(k.cache, "packs", k.version+"-*.gvp"))
+	if len(packs) == 0 {
+		return ""
 	}
-	if k.data, err = versionpack.Load(versionpack.Options{Pack: packs[0], Bundle: packs[0] + "d"}); err != nil {
-		return err
+	return packs[0]
+}
+
+func (k *kit) load() (err error) {
+	pack := k.pack()
+	if k.data, err = versionpack.Load(versionpack.Options{Pack: pack, Bundle: pack + "d"}); err != nil {
+		return fmt.Errorf("data of %s in %s: %w", k.version, k.cache, err)
 	}
 	k.game, err = client.NewGame(k.data)
 	return err
+}
+
+// copyPack prepares the version in a server folder.
+func (k *kit) copyPack(t *testing.T, dir string) {
+	t.Helper()
+	packs := filepath.Join(dir, ".gopher", "cache", "packs")
+	if err := os.MkdirAll(packs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{"", "d", "d.sha256"} {
+		content, err := os.ReadFile(k.pack() + suffix)
+		if err == nil {
+			err = os.WriteFile(filepath.Join(packs, filepath.Base(k.pack())+suffix), content, 0o644)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // folder makes a server folder that needs nothing from outside.
 func (k *kit) folder(t *testing.T, properties string) string {
 	t.Helper()
 	dir := t.TempDir()
-	for _, part := range []string{"packs", "libraries"} {
-		if err := link(filepath.Join(k.cache, part), filepath.Join(dir, ".gopher", "cache", part)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			t.Fatal(err)
-		}
+	k.copyPack(t, dir)
+	if err := link(filepath.Join(k.cache, "libraries"), filepath.Join(dir, ".gopher", "cache", "libraries")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "server.properties"), []byte(testRules+properties), 0o644); err != nil {
 		t.Fatal(err)
@@ -247,10 +309,13 @@ func (k *kit) start(t *testing.T, dir string, environment ...string) *running {
 	return r
 }
 
-// launch does not wait until the server is ready.
+// launch does not wait until the server is ready. The version is only given for a new world, later the world decides.
 func (k *kit) launch(t *testing.T, dir string, environment ...string) *running {
 	t.Helper()
 	r := &running{T: t, kit: k, cmd: exec.Command(k.program, append([]string{"nogui"}, k.args...)...), ended: make(chan struct{}), transcript: &transcript{more: make(chan struct{})}}
+	if _, err := os.Stat(filepath.Join(dir, "world", "level.dat")); err != nil {
+		r.cmd.Args = append(r.cmd.Args, "--minecraft", k.version)
+	}
 	r.cmd.Dir, r.cmd.Env = dir, append(os.Environ(), environment...)
 	r.cmd.Stdout, r.cmd.Stderr = r, r
 	k.apart(r.cmd)
@@ -448,6 +513,23 @@ func (b bot) carries(name key.Key) (count int32) {
 	return count
 }
 
+// collects walks to what lies around until the bot has enough.
+func (b bot) collects(name key.Key, count int32) {
+	b.t.Helper()
+	// Bots stop a little early, so the goal is behind the middle of the block. Only there they fall into a hole.
+	behind := func(item, bot float64) float64 {
+		middle := math.Floor(item) + 0.5
+		return middle + min(max(middle-bot, -0.25), 0.25)
+	}
+	b.until(fmt.Sprintf("%d of %s", count, name), func() bool {
+		all, at := b.Entities(), b.Position()
+		if i := slices.IndexFunc(all, func(e client.Entity) bool { return e.Type == "minecraft:item" }); i >= 0 {
+			b.walk(behind(all[i].Pos.X, at.X), behind(all[i].Pos.Z, at.Z))
+		}
+		return b.carries(name) == count
+	})
+}
+
 const (
 	firstMain   = 9 // slots of the window every player has
 	firstHotbar = 36
@@ -456,23 +538,42 @@ const (
 func beneath(p geom.BlockPos) geom.BlockPos { return geom.BlockPos{X: p.X, Y: p.Y - 1, Z: p.Z} }
 
 // TestPlay is an evening on a new server.
-func TestPlay(t *testing.T) {
-	k := endToEnd(t)
+func TestPlay(t *testing.T) { eachVersion(t, testPlay) }
+
+func testPlay(t *testing.T, k *kit) {
 	dir := k.folder(t, "")
 	r := k.start(t, dir)
 
-	alice, bob := r.join(client.Options{Name: "Alice"}), r.join(client.Options{Name: "Bob"})
+	if s := r.status(); s.Version.Protocol != k.data.Version.Protocol || !strings.HasSuffix(s.Version.Name, " "+k.version) {
+		t.Errorf("the list of servers shows %+v", s)
+	}
+
+	recording := filepath.Join(t.TempDir(), "alice.capture")
+	tape, err := capture.Create(recording, k.data.Version.Protocol)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeTape := sync.OnceValue(tape.Close)
+	t.Cleanup(func() { closeTape() })
+	arms := newArms(k)
+	alice, bob := r.join(client.Options{Name: "Alice", Record: tape.Record}), r.join(client.Options{Name: "Bob", Record: arms.record})
 	r.says("Alice joined the game")
 	alice.seesPlayer(bob.Position())
 	home := alice.feet()
-	alice.walk(float64(home.X)+3.5, float64(home.Z)+0.5)
+	away := int32(1) // from Bob, who would pick up what Alice digs
+	if bob.feet().X > home.X {
+		away = -1
+	}
+	site := func() { alice.walk(float64(home.X+3*away)+0.5, float64(home.Z)+0.5) }
+	site()
 	bob.seesPlayer(alice.Position())
 
 	alice.must("chat", alice.Chat("Good evening"))
 	bob.hears("Good evening")
 	r.says("<Alice> Good evening")
 
-	first, second := geom.BlockPos{X: home.X + 5, Y: home.Y - 1, Z: home.Z}, geom.BlockPos{X: home.X + 5, Y: home.Y - 1, Z: home.Z + 1}
+	first := geom.BlockPos{X: home.X + 5*away, Y: home.Y - 1, Z: home.Z}
+	second := geom.BlockPos{X: first.X, Y: first.Y, Z: first.Z + 1}
 	if got := alice.block(first); got != "minecraft:grass_block" {
 		t.Fatalf("Alice stands on %q", got)
 	}
@@ -480,13 +581,20 @@ func TestPlay(t *testing.T) {
 		alice.must("dig", alice.Dig(soon(t), p, geom.Up))
 		bob.seesBlock(p, "minecraft:air")
 	}
-	alice.walk(float64(first.X)+0.5, float64(first.Z)+0.5)
-	alice.walk(float64(second.X)+0.5, float64(second.Z)+0.5)
-	alice.until("two pieces of dirt", func() bool { return alice.carries("minecraft:dirt") == 2 })
-	alice.walk(float64(home.X)+3.5, float64(home.Z)+0.5)
-	_, err := alice.Place(soon(t), beneath(first), geom.Up)
+	alice.collects("minecraft:dirt", 2)
+	site()
+	swings := arms.seen.Load()
+	_, err = alice.Place(soon(t), beneath(first), geom.Up)
 	alice.must("place", err)
 	bob.seesBlock(first, "minecraft:dirt")
+	bob.until("the arm of Alice", func() bool { return arms.seen.Load() > swings })
+	for _, b := range []bot{alice, bob} {
+		_, err = b.Ping(soon(t))
+		b.must("ping", err)
+	}
+	if n := arms.seen.Load() - swings; n != 1 {
+		t.Errorf("Bob sees the arm of Alice swing %d times while she places a block", n)
+	}
 
 	const pouch = firstMain + 4
 	alice.must("take", alice.Click(firstHotbar, 0, client.Pickup))
@@ -500,7 +608,7 @@ func TestPlay(t *testing.T) {
 
 	t.Run("commands", func(t *testing.T) { testCommands(t, r, alice, bob) })
 
-	at := alice.Position()
+	at, belongings := alice.Position(), alice.Slots()
 	alice.Close()
 	r.says("Alice left the game")
 	bob.until("nobody", func() bool {
@@ -512,13 +620,14 @@ func TestPlay(t *testing.T) {
 		if d := distance(alice.Position(), at); d > 1e-3 {
 			t.Errorf("Alice comes back %.3f blocks away", d)
 		}
-		alice.until("her dirt", func() bool { return alice.Slots()[pouch].Item == dirt })
+		alice.until("what she had", func() bool { return slices.Equal(alice.Slots(), belongings) })
 		alice.seesBlock(first, "minecraft:dirt")
 		alice.seesBlock(second, "minecraft:air")
 	}
 	same()
 	r.stop()
 	r.says("Everything is saved")
+	k.checkFolders(t, dir)
 	if err := bob.Err(); !errors.As(err, new(*client.Kicked)) {
 		t.Errorf("Bob lost the connection with %v", err)
 	}
@@ -526,7 +635,127 @@ func TestPlay(t *testing.T) {
 	r = k.start(t, dir)
 	alice = r.join(client.Options{Name: "Alice"})
 	same()
+	noon := "time query time"
+	if k.version == "1.21.11" {
+		noon = "time query daytime"
+	}
+	r.command(noon) // when testCommands has stopped the clocks
+	r.expect(regexp.MustCompile(`\b60\d\d\b`), patience)
+	r.command("gamerule advance_time")
+	r.expect(regexp.MustCompile(`advance_time.*false`), patience)
 	r.stop()
+
+	if err := closeTape(); err != nil {
+		t.Fatal(err)
+	}
+	k.showToGame(t, recording)
+}
+
+type status struct {
+	Description json.RawMessage
+	Players     struct{ Max, Online int }
+	Version     struct {
+		Name     string
+		Protocol int32
+	}
+}
+
+// status asks for what players see before they join.
+func (r *running) status() (s status) {
+	r.Helper()
+	conn, err := net.Dial("tcp", r.addr)
+	if err != nil {
+		r.Fatal(err)
+	}
+	defer conn.Close()
+	const wantStatus = 1
+	var hello wire.Writer
+	hello.VarInt(0)
+	hello.VarInt(r.kit.data.Version.Protocol)
+	hello.String("localhost")
+	hello.U16(25565)
+	hello.VarInt(wantStatus)
+	frames, err := frame.NewEncoder(1)
+	if err != nil {
+		r.Fatal(err)
+	}
+	for _, packet := range [][]byte{hello.B, {0}} {
+		b, err := frames.Append(nil, packet, -1)
+		if err == nil {
+			_, err = conn.Write(b)
+		}
+		if err != nil {
+			r.Fatal(err)
+		}
+	}
+	answer, err := frame.NewReader(conn, frame.MaxPacket).Next()
+	if err != nil {
+		r.Fatal(err)
+	}
+	reader := wire.NewReader(answer)
+	reader.VarInt()
+	if err := json.Unmarshal([]byte(reader.String(wire.MaxString)), &s); err != nil {
+		r.Error(err)
+	}
+	return s
+}
+
+// checkFolders wants the files where Paper has them in this version.
+func (k *kit) checkFolders(t *testing.T, dir string) {
+	t.Helper()
+	nether, end := "world/dimensions/minecraft/the_nether", "world/dimensions/minecraft/the_end"
+	want := []string{"world/dimensions/minecraft/overworld/region/*.mca", "world/dimensions/minecraft/overworld/data/minecraft/game_rules.dat", "world/players/data/*.dat",
+		nether + "/data/paper/metadata.dat", end + "/data/paper/metadata.dat"}
+	if k.version == "1.21.11" {
+		want = []string{"world/region/*.mca", "world/playerdata/*.dat", "world/uid.dat", "world_nether/level.dat", "world_nether/uid.dat", "world_the_end/level.dat"}
+	}
+	for _, name := range append(want, "world/level.dat") {
+		if found, err := filepath.Glob(filepath.Join(dir, filepath.FromSlash(name))); err != nil || len(found) == 0 {
+			t.Errorf("no file %s, %v", name, err)
+		}
+	}
+	if saved, err := store.SavedBy(filepath.Join(dir, "world")); err != nil || saved != k.version {
+		t.Errorf("the world says that Minecraft %s saved it, %v", saved, err)
+	}
+}
+
+// arms counts how often a bot sees somebody swing an arm.
+type arms struct {
+	packets []string
+	swing   string
+	seen    atomic.Int32
+}
+
+func newArms(k *kit) *arms {
+	a := &arms{packets: k.data.Packets["play.clientbound"], swing: "swing_animation"}
+	if !slices.Contains(a.packets, a.swing) {
+		a.swing = "animate"
+	}
+	return a
+}
+
+func (a *arms) record(state string, clientbound bool, packet []byte) {
+	if clientbound && state == "play" && a.packets[wire.NewReader(packet).VarInt()] == a.swing {
+		a.seen.Add(1)
+	}
+}
+
+// showToGame lets Mojang's own classes read a recorded session, when the jars are there that the tests of conformance need.
+func (k *kit) showToGame(t *testing.T, recording string) {
+	t.Helper()
+	jars, clients := os.Getenv("GOPHER_MOJANG"), os.Getenv("GOPHER_CLIENTS")
+	if jars == "" || clients == "" {
+		return
+	}
+	arguments := []string{"run", "../../conformance", "-version", k.version, "-server", filepath.Join(jars, k.version, "server.jar"),
+		"-client", filepath.Join(clients, "client-"+k.version+".jar"), "-cache", os.Getenv("GOPHER_CONFORMANCE_CACHE")}
+	if mappings := filepath.Join(jars, k.version, "server_mappings.txt"); k.version == "1.21.11" {
+		arguments = append(arguments, "-mappings", mappings)
+	}
+	page, err := exec.CommandContext(t.Context(), "go", append(arguments, recording)...).CombinedOutput()
+	if t.Logf("%s", page); err != nil {
+		t.Errorf("the game does not read what Alice and the server said: %v", err)
+	}
 }
 
 func testCommands(t *testing.T, r *running, alice, bob bot) {
@@ -572,16 +801,37 @@ func testCommands(t *testing.T, r *running, alice, bob bot) {
 	bob.until("a cow", func() bool {
 		return slices.ContainsFunc(bob.Entities(), func(e client.Entity) bool { return e.Type == "minecraft:cow" })
 	})
+	lives := bob.Stats().Spawns
 	r.command("kill Bob")
-	r.says("Bob")
-	bob.must("come back to life", waitForDeath(t, bob))
+	r.says("Killed Bob")
+	bob.must("come back to life", waitForDeath(t, bob, lives))
 	alice.runs("gamemode survival")
 	alice.until("survival mode", func() bool { return !alice.Creative() })
+	for _, item := range oddItems {
+		name, _, _ := strings.Cut(item, "[")
+		r.command("give Alice minecraft:" + item)
+		alice.until(item, func() bool { return alice.carries(key.MC(name)) == 1 })
+	}
 }
 
-// waitForDeath waits until the bot died and stands in the world again.
-func waitForDeath(t *testing.T, b bot) error {
-	lives := b.Stats().Spawns
+// oddItems have components that not all versions write in the same way.
+var oddItems = []string{
+	`bundle[bundle_contents=[{id:"minecraft:stone",count:1},{id:"minecraft:dirt",count:3}]]`,
+	`shulker_box[container=[{slot:0,item:{id:"minecraft:stone",count:1}},{slot:5,item:{id:"minecraft:diamond_sword",count:1,components:{damage:3}}}]]`,
+	`crossbow[charged_projectiles=[{id:"minecraft:arrow",count:1}]]`,
+	`goat_horn[instrument="minecraft:ponder_goat_horn"]`,
+	`diamond_chestplate[trim={material:"minecraft:gold",pattern:"minecraft:coast"},enchantments={protection:4}]`,
+	`cooked_beef[consumable={consume_seconds:2,sound:"minecraft:entity.generic.eat",on_consume_effects:[{type:"minecraft:teleport_randomly"}]}]`,
+	`netherite_helmet[equippable={slot:head,equip_sound:"minecraft:item.armor.equip_iron"},damage_resistant={types:"#minecraft:is_explosion"}]`,
+	`music_disc_13[jukebox_playable="minecraft:cat",tooltip_display={hide_tooltip:true}]`,
+	`potion[potion_contents={potion:"minecraft:swiftness",custom_color:255}]`,
+	`written_book[written_book_content={title:"Tales",author:"Alice",pages:["one","two"]}]`,
+	`player_head[profile={name:"Bob"}]`,
+	`firework_rocket[fireworks={flight_duration:2,explosions:[{shape:star,colors:[I;255],has_trail:true}]}]`,
+}
+
+// waitForDeath waits until the bot, which has come into the world a number of times, stands in it once more.
+func waitForDeath(t *testing.T, b bot, lives int64) error {
 	for end := time.Now().Add(patience); b.Stats().Spawns == lives; time.Sleep(20 * time.Millisecond) {
 		if b.Err() != nil || time.Now().After(end) {
 			return errors.Join(errors.New("it did not die"), b.Err())
@@ -591,8 +841,9 @@ func waitForDeath(t *testing.T, b bot) error {
 }
 
 // TestKilledServer ends the process without a warning and wants everything back that was saved.
-func TestKilledServer(t *testing.T) {
-	k := endToEnd(t)
+func TestKilledServer(t *testing.T) { eachVersion(t, testKilledServer) }
+
+func testKilledServer(t *testing.T, k *kit) {
 	dir := k.folder(t, "gamemode=creative\n")
 	var built []geom.BlockPos
 	for round := range 3 {
@@ -628,7 +879,7 @@ func TestKilledServer(t *testing.T) {
 
 // TestCrash wants everything back after a panic on the tick goroutine and on one of its workers.
 func TestCrash(t *testing.T) {
-	k := endToEnd(t)
+	k := endToEnd(t, newest())
 	for _, where := range []string{"tick", "worker"} {
 		t.Run(where, func(t *testing.T) {
 			dir := k.folder(t, "gamemode=creative\n")
@@ -666,8 +917,33 @@ func TestCrash(t *testing.T) {
 	}
 }
 
+// TestWorldOfAnOlderVersion: nobody converts worlds yet, so another version must leave them alone.
+func TestWorldOfAnOlderVersion(t *testing.T) {
+	older, newer := endToEnd(t, provision.Versions()[0]), endToEnd(t, newest())
+	dir := older.folder(t, "")
+	older.start(t, dir).stop()
+	level := filepath.Join(dir, "world", "level.dat")
+	before, err := os.ReadFile(level)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newer.copyPack(t, dir)
+	cmd := exec.Command(newer.program, "--minecraft", newer.version)
+	cmd.Dir = dir
+	out, _ := cmd.Output()
+	if cmd.ProcessState.ExitCode() != exitFailed || !strings.Contains(string(out), "the world was saved by Minecraft "+older.version) {
+		t.Errorf("got exit code %d and %s", cmd.ProcessState.ExitCode(), out)
+	}
+	if after, err := os.ReadFile(level); err != nil || !bytes.Equal(after, before) {
+		t.Errorf("the world has changed, %v", err)
+	}
+	r := older.start(t, dir)
+	r.join(client.Options{Name: "Alice"})
+	r.stop()
+}
+
 func TestSignals(t *testing.T) {
-	k := endToEnd(t)
+	k := endToEnd(t, newest())
 	for _, name := range signalNames {
 		t.Run(name, func(t *testing.T) {
 			dir := k.folder(t, "gamemode=creative\n")
@@ -689,8 +965,9 @@ func TestSignals(t *testing.T) {
 	}
 }
 
-func TestOnlineMode(t *testing.T) {
-	k := endToEnd(t)
+func TestOnlineMode(t *testing.T) { eachVersion(t, testOnlineMode) }
+
+func testOnlineMode(t *testing.T, k *kit) {
 	service, err := session.Start("127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -710,20 +987,13 @@ func TestOnlineMode(t *testing.T) {
 
 // TestStopWhilePreparing types stop while Java still reads the version. It needs GOPHER_MOJANG.
 func TestStopWhilePreparing(t *testing.T) {
-	k := endToEnd(t)
+	k := endToEnd(t, newest())
 	jars := os.Getenv("GOPHER_MOJANG")
 	if jars == "" {
 		t.Skip("GOPHER_MOJANG is not set")
 	}
 	dir := t.TempDir()
-	jar, err := os.ReadFile(filepath.Join(jars, minecraft, "server.jar"))
-	if err == nil {
-		err = os.Mkdir(filepath.Join(dir, "cache"), 0o755)
-	}
-	if err == nil {
-		err = os.WriteFile(filepath.Join(dir, "cache", "mojang_"+minecraft+".jar"), jar, 0o644)
-	}
-	if err != nil {
+	if err := copyDownloads(dir, filepath.Join(jars, k.version), k.version); err != nil {
 		t.Fatal(err)
 	}
 	r := k.launch(t, dir)
@@ -737,7 +1007,7 @@ func TestStopWhilePreparing(t *testing.T) {
 
 // TestPluginsKeepTheServerClosed: a build that cannot run plugins must not open without those that protect it.
 func TestPluginsKeepTheServerClosed(t *testing.T) {
-	k := endToEnd(t)
+	k := endToEnd(t, newest())
 	dir := k.folder(t, "")
 	if err := os.Mkdir(filepath.Join(dir, "plugins"), 0o755); err != nil {
 		t.Fatal(err)
@@ -758,30 +1028,31 @@ func TestPluginsKeepTheServerClosed(t *testing.T) {
 }
 
 // TestExistingWorld opens a world that Minecraft's own code has written. It needs world/<version> below GOPHER_REFERENCE.
-func TestExistingWorld(t *testing.T) {
-	k := endToEnd(t)
+func TestExistingWorld(t *testing.T) { eachVersion(t, testExistingWorld) }
+
+func testExistingWorld(t *testing.T, k *kit) {
 	reference := os.Getenv("GOPHER_REFERENCE")
 	if reference == "" {
 		t.Skip("GOPHER_REFERENCE is not set")
 	}
 	dir := k.folder(t, "gamemode=creative\n")
 	level := filepath.Join(dir, "world")
-	if err := os.CopyFS(level, os.DirFS(filepath.Join(reference, "world", minecraft, "universe", "world"))); err != nil {
+	if err := os.CopyFS(level, os.DirFS(filepath.Join(reference, "world", k.version, "universe", "world"))); err != nil {
 		t.Fatal(err)
 	}
-	repair(t, k, level, geom.BlockPos{X: 8, Y: 120, Z: 8})
+	saved := repair(t, k, level, geom.BlockPos{X: 8, Y: 120, Z: 8})
 	r := k.start(t, dir)
 	alice := r.join(client.Options{Name: "Alice"})
-	kinds := map[key.Key]bool{}
 	at := alice.feet()
-	for y := at.Y - 40; y < at.Y; y++ {
-		for d := int32(-7); d <= 7; d++ {
-			kinds[alice.block(geom.BlockPos{X: at.X + d, Y: y, Z: at.Z + d})] = true
-			kinds[alice.block(geom.BlockPos{X: at.X + d, Y: y, Z: at.Z - d})] = true
+	kinds, changed := map[key.Key]bool{}, 0
+	for p, state := range saved {
+		if got, ok := alice.Block(p); !ok || got != state {
+			changed++
 		}
+		kinds[k.data.BlockOf(state).Key] = true
 	}
-	if len(kinds) < 5 || kinds[""] {
-		t.Errorf("Alice sees %v below her", kinds)
+	if len(kinds) < 10 || changed > len(saved)/100 {
+		t.Errorf("Alice sees other blocks in %d of %d places with %d kinds", changed, len(saved), len(kinds))
 	}
 	r.stop()
 	r = k.start(t, dir)
@@ -796,8 +1067,9 @@ func (b bot) seesPlace(p geom.BlockPos) {
 	}
 }
 
-// repair puts the spawn exactly where the few chunks of the reference world are, and writes the height maps anew that its maker spoiled.
-func repair(t *testing.T, k *kit, dir string, spawn geom.BlockPos) {
+// repair puts the spawn where the few chunks of the reference world are, and writes the height maps anew that its maker spoiled.
+// It returns the blocks in the chunk of the spawn.
+func repair(t *testing.T, k *kit, dir string, spawn geom.BlockPos) map[geom.BlockPos]registry.State {
 	t.Helper()
 	must := func(err error) {
 		t.Helper()
@@ -818,13 +1090,8 @@ func repair(t *testing.T, k *kit, dir string, spawn geom.BlockPos) {
 	must(err)
 	d := info.Dimensions[0]
 	must(d.Bind(arena, states))
-	rules, err := l.Saved(d, "minecraft:game_rules")
-	must(err)
-	if rules == nil {
-		rules = nbt.NewCompound()
-	}
-	must(l.PutSaved(d, "minecraft:game_rules", rules.Put("minecraft:respawn_radius", int32(0))))
 	var images []*world.Image
+	saved := map[geom.BlockPos]registry.State{}
 	for x := int32(-2); x <= 3; x++ {
 		for z := int32(-2); z <= 3; z++ {
 			c, mobs, err := chunks.Load(t.Context(), d, geom.ChunkPos{X: x, Z: z})
@@ -833,26 +1100,43 @@ func repair(t *testing.T, k *kit, dir string, spawn geom.BlockPos) {
 				c.BuildHeights()
 				images = append(images, chunks.Freeze(c, mobs))
 			}
+			for y := d.MinY; c.Pos == spawn.Chunk() && y < d.MinY+d.Height(); y++ {
+				for cell := range int32(256) {
+					at := geom.BlockPos{X: c.Pos.X<<4 | cell&15, Y: y, Z: c.Pos.Z<<4 | cell>>4}
+					saved[at] = c.Get(at.X, at.Y, at.Z)
+				}
+			}
 			c.Release()
 		}
 	}
 	must(errors.Join(chunks.Save(t.Context(), images), chunks.Close(), l.Save(info), l.Close()))
+	return saved
 }
 
-// TestCrowd takes a minute or the seconds in GOPHER_PERF.
+// TestCrowd takes a minute or the seconds in GOPHER_PERF for each version.
 func TestCrowd(t *testing.T) {
-	k := endToEnd(t)
 	seconds, err := strconv.Atoi(os.Getenv("GOPHER_PERF"))
 	if err != nil {
 		t.Skip("GOPHER_PERF is not set")
 	}
 	length := max(time.Duration(seconds)*time.Second, time.Minute)
+	for _, version := range provision.Versions() {
+		players := 50
+		if version == newest() {
+			players = 100
+		}
+		t.Run(version, func(t *testing.T) { testCrowd(t, endToEnd(t, version), players, length) })
+	}
+}
+
+func testCrowd(t *testing.T, k *kit, players int, length time.Duration) {
 	dir := k.folder(t, "max-players=200\nview-distance=10\n")
 	r := k.start(t, dir)
-	packs, _ := filepath.Glob(filepath.Join(k.cache, "packs", minecraft+"-*.gvp"))
+	recording := filepath.Join(t.TempDir(), "first.capture")
 	ctx, cancel := context.WithTimeout(t.Context(), length+5*time.Minute)
 	defer cancel()
-	bots := exec.CommandContext(ctx, "go", "run", "../../tools/bots", "-pack", packs[0], "-addr", r.addr, "-count", "100", "-radius", "30", "-time", length.String())
+	bots := exec.CommandContext(ctx, "go", "run", "../../tools/bots", "-pack", k.pack(), "-addr", r.addr,
+		"-count", strconv.Itoa(players), "-radius", "30", "-time", length.String(), "-record", recording)
 	page, err := bots.CombinedOutput()
 	t.Logf("%s", page)
 	if err != nil {
@@ -860,10 +1144,10 @@ func TestCrowd(t *testing.T) {
 	}
 	r.stop()
 	r.checkTicks(15*time.Millisecond, 0)
+	k.showToGame(t, recording)
 }
 
-// checkTicks compares the length of the ticks with a limit for the 99th percentile.
-// checkTicks wants no more than so many ticks over 50 ms.
+// checkTicks compares the 99th percentile with a limit, and wants no more than so many ticks over 50 ms in a report.
 func (r *running) checkTicks(limit time.Duration, most int) {
 	r.Helper()
 	measured := regexp.MustCompile(`Measured (\d+) ticks: p50 (\S+), p99 (\S+), max (\S+), over 50 ms (\d+)\..*`)

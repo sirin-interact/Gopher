@@ -386,19 +386,26 @@ func TestLayouts(t *testing.T) {
 		p["layout"] = map[string]any{"kind": []string{"packet", "component"}, "name": []string{"play/clientbound/add_entity", "damage"}, "hash": []string{"a1", "b2"}}
 	}
 	check := func(want map[string]string) error {
-		_, err := loadSmall(t, withLayouts, func(o *Options) { o.Layouts = want })
+		_, err := loadSmall(t, withLayouts, func(o *Options) {
+			o.Layouts = func(protocol int32) map[string]string {
+				if protocol != 779 {
+					t.Errorf("asked for protocol %d", protocol)
+				}
+				return want
+			}
+		})
 		return err
 	}
 	if err := check(map[string]string{"packet/play/clientbound/add_entity": "a1", "component/damage": "b2"}); err != nil {
 		t.Error(err)
 	}
-	if err := check(nil); err != nil {
+	if _, err := loadSmall(t, withLayouts, nil); err != nil {
 		t.Error(err)
 	}
 	wantError(t, check(map[string]string{"component/damage": "b2"}), "unknown layout: packet/play/clientbound/add_entity (a1)")
 	wantError(t, check(map[string]string{"component/damage": "b3", "particle/dust": "c3"}), "layout of component/damage is b2, the codec was written for b3", "missing layout: particle/dust")
 
-	_, err := loadSmall(t, nil, func(o *Options) { o.Layouts = map[string]string{} })
+	_, err := loadSmall(t, nil, func(o *Options) { o.Layouts = func(int32) map[string]string { return nil } })
 	wantError(t, err, "missing table layout")
 }
 

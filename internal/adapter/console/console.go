@@ -24,6 +24,9 @@ const (
 	usualColumns   = 80
 	afterEndOfFile = 100 * time.Millisecond
 	closeTimeout   = 2 * time.Second
+
+	// Programs written in .NET may put it in front of what they send.
+	byteOrderMark = "\uFEFF"
 )
 
 // Options are the files of the process and what its start line asks for.
@@ -172,6 +175,10 @@ func (c *Console) readLines(in io.Reader, terminal bool) {
 	defer close(c.lines)
 	reader := bufio.NewReader(in)
 	var line []byte
+	send := func() {
+		c.send(strings.TrimRight(strings.TrimPrefix(string(line), byteOrderMark), "\r\n"))
+		line = line[:0]
+	}
 	for {
 		part, err := reader.ReadSlice('\n')
 		if len(line)+len(part) <= longestLine {
@@ -179,13 +186,12 @@ func (c *Console) readLines(in io.Reader, terminal bool) {
 		}
 		switch {
 		case err == nil:
-			c.send(strings.TrimRight(string(line), "\r\n"))
-			line = line[:0]
+			send()
 		case errors.Is(err, bufio.ErrBufferFull):
 		case errors.Is(err, io.EOF) && terminal && !c.wait(afterEndOfFile):
 		default:
 			if len(line) > 0 {
-				c.send(string(line))
+				send()
 			}
 			return
 		}

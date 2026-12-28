@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"os"
 	"slices"
-	"strings"
 
 	"github.com/sirin-interact/gopher/internal/adapter/cli"
 	"github.com/sirin-interact/gopher/internal/adapter/config"
@@ -23,11 +22,12 @@ import (
 func prepare(line cli.Line, problems io.Writer) int {
 	versions := line.Versions
 	if len(versions) == 0 {
-		versions = []string{minecraft}
+		version, _ := chooseVersion(line)
+		versions = []string{version}
 	}
 	for _, version := range versions {
-		if known := provision.Versions(); !slices.Contains(known, version) {
-			fmt.Fprintf(problems, "gopher: Minecraft %s is not supported, only %s\n", version, strings.Join(known, ", "))
+		if err := checkVersion(version); err != nil {
+			fmt.Fprintf(problems, "gopher: %v\n", err)
 			return exitFailed
 		}
 	}
@@ -80,7 +80,7 @@ func loadData(files provision.Pack, logger log.Logger) (*registry.Data, error) {
 	return versionpack.Load(versionpack.Options{
 		Pack:    files.Static,
 		Bundle:  files.Datapack,
-		Layouts: codec.Layouts(protocol),
+		Layouts: codec.Layouts,
 		Warn:    func(err error) { logger.Warnf("%v", err) },
 	})
 }

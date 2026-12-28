@@ -6,14 +6,18 @@ import (
 	"crypto/hkdf"
 	"crypto/hmac"
 	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha1"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/base32"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math/big"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/crypt"
-	"github.com/sirin-interact/gopher/tools/bots/layout"
 )
 
 const (
@@ -29,6 +33,7 @@ var (
 
 // keyOffer is the server's half of the key exchange.
 type keyOffer struct {
+	protocol     int32
 	salt         int64
 	serverID     string
 	key          []byte
@@ -76,7 +81,7 @@ func (o *keyOffer) acceptWith(name string, own *ecdh.PrivateKey) (*keys, keyAnsw
 		}
 		return b
 	}
-	version := fmt.Sprintf(";protocol=%d", layout.Protocol)
+	version := fmt.Sprintf(";protocol=%d", o.protocol)
 	fromServer, toServer := expand("a_to_b"+parties+version, ivSize), expand("b_to_a"+parties+version, ivSize)
 	prove, verify := expand("authenticate"+parties, sha256.Size), expand("verify"+parties, sha256.Size)
 	if err != nil {
@@ -87,7 +92,7 @@ func (o *keyOffer) acceptWith(name string, own *ecdh.PrivateKey) (*keys, keyAnsw
 		mode = 1
 	}
 	answer := keyAnswer{key: append(bytes.Clone(keyHeader), own.PublicKey().Bytes()...)}
-	answer.digest = sign(verify, binary.BigEndian.AppendUint32(nil, layout.Protocol), salt, []byte{mode}, []byte(o.serverID), o.key,
+	answer.digest = sign(verify, binary.BigEndian.AppendUint32(nil, uint32(o.protocol)), salt, []byte{mode}, []byte(o.serverID), o.key,
 		[]byte(name), answer.key)
 	k := &keys{serverID: base32.HexEncoding.EncodeToString(sign(prove, o.key, answer.key)[:sessionSize])}
 	ivs := startVectors(answer.digest)
@@ -98,6 +103,45 @@ func (o *keyOffer) acceptWith(name string, own *ecdh.PrivateKey) (*keys, keyAnsw
 		return nil, keyAnswer{}, fmt.Errorf("key exchange: %w", err)
 	}
 	return k, answer, nil
+}
+
+// newSecret makes a key for both directions and encrypts it for the server. The proof is the challenge in the same form.
+func newSecret(serverID string, public, challenge []byte) (k *keys, secret, proof []byte, err error) {
+	parsed, err := x509.ParsePKIXPublicKey(public)
+	server, ok := parsed.(*rsa.PublicKey)
+	if err != nil || !ok {
+		return nil, nil, nil, errors.New("key exchange: the server's key is not an RSA key")
+	}
+	key := make([]byte, ivSize)
+	rand.Read(key)
+	if secret, err = rsa.EncryptPKCS1v15(rand.Reader, server, key); err == nil {
+		proof, err = rsa.EncryptPKCS1v15(rand.Reader, server, challenge)
+	}
+	if err == nil {
+		k, err = sharedKeys(serverID, public, key)
+	}
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("key exchange: %w", err)
+	}
+	return k, secret, proof, nil
+}
+
+func sharedKeys(serverID string, public, secret []byte) (k *keys, err error) {
+	k = &keys{serverID: hashLikeJava(slices.Concat([]byte(serverID), secret, public))}
+	if k.encrypt, err = crypt.NewEncrypter(secret, secret); err == nil {
+		k.decrypt, err = crypt.NewDecrypter(secret, secret)
+	}
+	return k, err
+}
+
+// hashLikeJava prints a hash as a number, which is negative when the first bit is set.
+func hashLikeJava(b []byte) string {
+	digest := sha1.Sum(b)
+	number := new(big.Int).SetBytes(digest[:])
+	if digest[0] >= 1<<7 {
+		number.Sub(number, new(big.Int).Lsh(big.NewInt(1), 8*sha1.Size))
+	}
+	return number.Text(16)
 }
 
 func sign(key []byte, parts ...[]byte) []byte {

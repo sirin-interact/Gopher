@@ -95,7 +95,7 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 		},
 		Watchdog: watchdog(),
 		Prepare: []func(context.Context) error{func(ctx context.Context) (err error) {
-			s.pack, err = files.Pack(ctx, minecraft)
+			s.pack, err = files.Pack(ctx, t.version)
 			close(packed)
 			if err == nil {
 				s.data, err = loadData(s.pack, s.log)

@@ -2,6 +2,7 @@ package game
 
 import (
 	"errors"
+	"math"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -150,6 +151,32 @@ func TestRestart(t *testing.T) {
 	}
 }
 
+// TestTimeOfDay runs a version without clocks, whose clients need the time in every message.
+func TestTimeOfDay(t *testing.T) {
+	data := testData()
+	delete(data.Reg, clockRegistry)
+	d := newDisk(data)
+	r := start(t, d, nil)
+	r.run("time set 12000")
+	r.stop(server.ExitOK)
+	r = start(t, d, nil)
+	a := r.join("Alice")
+	at := func(least, below int64, runs bool) func(*out.Time) bool {
+		return func(m *out.Time) bool {
+			c := m.Clocks
+			return len(c) == 1 && c[0].ID == registry.None && c[0].Ticks >= least && c[0].Ticks < below && (c[0].Rate != 0) == runs
+		}
+	}
+	r.until("the saved time", func() bool { return has(a, at(12000, 13000, true)) })
+	r.run("time set 500")
+	r.until("the time of day again and again", func() bool { return has(a, at(500+heartbeat, 1500, true)) })
+	r.run("gamerule advance_time false")
+	r.until("a time that stands still", func() bool { return has(a, at(500, 1500, false)) })
+	if has(a, func(m *out.Time) bool { return len(m.Clocks) != 1 }) {
+		t.Error("a message has no time of day")
+	}
+}
+
 func TestBlocksWithContent(t *testing.T) {
 	d := newDisk(testData())
 	r := start(t, d, nil)
@@ -213,6 +240,32 @@ func TestWhatMayBePlaced(t *testing.T) {
 		}
 		if resent := has(a, func(*out.Contents) bool { return true }); resent == c.want && c.hold != "minecraft:leather_boots" {
 			t.Errorf("a block %s: the inventory was sent again: %v", c.name, resent)
+		}
+	}
+}
+
+// TestSwingOfUsedItems: clients up to 26.2 tell every swing, later ones leave those of used items to the server.
+func TestSwingOfUsedItems(t *testing.T) {
+	for packet, want := range map[string]int{"punch": 1, "swing": 0} {
+		data := testData()
+		data.Packets = map[string][]string{"play.serverbound": {packet}}
+		r := start(t, newDisk(data), nil)
+		a, b := r.join("Alice"), r.join("Bob")
+		who, p := a.person(), a.at()
+		r.do(func() { who.screen.Inv.Set(0, item.Stack{Item: itemOf(data, "minecraft:stone"), Count: 5}) })
+		on := geom.BlockPos{X: int32(math.Floor(p.X)) + 2, Y: 3, Z: int32(math.Floor(p.Z))}
+		a.push(in.UseOn{Pos: on, Face: geom.Up, Seq: 1})
+		a.settle()
+		b.settle()
+		b.read()
+		swings := 0
+		for _, m := range b.got {
+			if s, ok := m.(*out.Animation); ok && s.ID == int32(who.body.ID) && s.Code == out.SwingMain {
+				swings++
+			}
+		}
+		if placed := r.block(geom.BlockPos{X: on.X, Y: 4, Z: on.Z}) == stateOf(data, "minecraft:stone"); !placed || swings != want {
+			t.Errorf("clients with the packet %s: placed %v, Bob sees %d swings, want %d", packet, placed, swings, want)
 		}
 	}
 }
