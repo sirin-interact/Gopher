@@ -293,6 +293,7 @@ func (l *level) finish(p *Publisher) {
 		clear(c.left)
 		c.arrived, c.left, c.column = c.arrived[:0], c.left[:0], nil
 		c.events, c.frame, c.tail, c.light = trimmed(c.events), trimmed(c.frame), trimmed(c.tail), trimmed(c.light)
+		c.tiers = c.tiers[:0]
 	}
 	clear(l.work)
 	clear(l.active)
