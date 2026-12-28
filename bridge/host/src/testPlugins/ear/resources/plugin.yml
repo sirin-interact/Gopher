@@ -1,0 +1,7 @@
+name: EarPlugin
+version: "1.0"
+main: ear.EarPlugin
+api-version: "1.21"
+commands:
+  ear:
+    description: Refuses and changes events

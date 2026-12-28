@@ -30,6 +30,17 @@ const (
 	Outside = -999
 )
 
+// Choose pushes a button of the open window, such as an offer of an enchanting table.
+func (b *Bot) Choose(button int32) error {
+	return b.act(func() error {
+		b.send("container_button_click", func(w *wire.Writer) {
+			w.VarInt(b.windows.id)
+			w.VarInt(button)
+		})
+		return nil
+	})
+}
+
 // Click clicks on a slot of the open window or the inventory. The bot foresees the result of ordinary clicks as a client does;
 // everything else is left to the server, which has to send every slot that it changes.
 func (b *Bot) Click(slot int, button int8, mode Mode) error {
