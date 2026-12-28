@@ -361,7 +361,8 @@ func TestOffersKeepWhatNobodyKnows(t *testing.T) {
 			Put("sell", nbt.NewCompound().Put("id", sells).Put("count", int32(1))).Put("uses", int32(3)).Put("maxUses", int32(16)).PutBool("rewardExp", false).
 			Put("xp", int32(2)).Put("priceMultiplier", float32(0.05)).Put("specialPrice", int32(0)).Put("demand", int32(1)).PutBool("Paper.IgnoreDiscounts", true)
 	}
-	offers := nbt.NewCompound().Put("Recipes", nbt.NewList(nbt.CompoundKind, offer("minecraft:emerald"), offer("other:thing")))
+	offers := nbt.NewCompound().Put("Recipes", nbt.NewList(nbt.CompoundKind, offer("minecraft:emerald"), offer("other:thing"),
+		offer("minecraft:emerald").Put("buyB", nbt.NewCompound().Put("id", "other:price").Put("count", int32(1)))))
 	saved := nbt.NewCompound().Put("id", "minecraft:villager").Put("Pos", doubles(geom.Vec3{X: 0.5, Y: 64, Z: 0.5})).Put("Offers", offers)
 	e, err := b.Load(saved.Clone())
 	if err != nil {
@@ -374,6 +375,7 @@ func TestOffersKeepWhatNobodyKnows(t *testing.T) {
 		t.Errorf("saved %s, want %s", nbt.Format(again), nbt.Format(offers))
 	}
 	equal(t, "opens", b.Interact(p, e, Touch{}), true)
+	equal(t, "offers without an unknown item", len(shop.trader.Offers), 1)
 	shop.trader.Traded(&shop.trader.Offers[0])
 	if _, points := b.things(); points != 0 {
 		t.Errorf("%d points for a trade without a reward", points)

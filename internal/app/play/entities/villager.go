@@ -97,6 +97,11 @@ func (s *Entities) readOffer(c *nbt.Compound) (o item.Offer, ok bool) {
 	o.Uses, o.MaxUses, o.XP = number(c, "uses", 0), number(c, "maxUses", 4), number(c, "xp", 1)
 	o.Demand, o.Discount, o.PriceFactor = number(c, "demand", 0), number(c, "specialPrice", 0), float32(decimal(c, "priceMultiplier", 0))
 	o.Extra = c
+	if second, ok := c.Compound("buyB"); ok {
+		if _, err := s.env.Items.Decode(second); err != nil {
+			return o, false
+		}
+	}
 	return o, o.First.Count > 0 && o.Result.Count > 0
 }
 
