@@ -131,6 +131,8 @@ func TestTooManyInventories(t *testing.T) {
 	r := newRig(t)
 	r.do(func() {
 		warnings := func() (n int) {
+			r.log.mu.Lock()
+			defer r.log.mu.Unlock()
 			for _, line := range r.log.lines {
 				if strings.Contains(line, "inventories") {
 					n++
