@@ -265,6 +265,7 @@ func tryKeptChunks(e *evening) {
 	travel(at)
 	time.Sleep(25 * time.Second) // two pieces of beef take 20 seconds
 	travel(far)
+	e.alice.seesBlock(furnace, "minecraft:furnace")
 	e.alice.must("open", e.alice.Open(soon(e.T), furnace, geom.Up))
 	e.alice.shows(2, "minecraft:cooked_beef")
 	if done := e.alice.Slots()[2].Count; done != 2 {
