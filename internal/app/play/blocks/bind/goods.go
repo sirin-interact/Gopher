@@ -483,6 +483,15 @@ func (g *Goods) Roll(l *tick.Level, dst []item.Stack, table key.Key, b *blocks.B
 	return list
 }
 
+// Sample returns what a table gives at a place on the occasion x. A seed of 0 is a random one.
+func (g *Goods) Sample(l *tick.Level, at geom.BlockPos, table key.Key, seed int64, x loot.Context) ([]item.Stack, error) {
+	x.At, x.World, x.Rand = at, site{l}, g.rand
+	if seed != 0 {
+		x.Rand = enchant.NewSeeded(seed)
+	}
+	return g.Loot.Roll(nil, table, &x)
+}
+
 // self is what loot tables may ask about whoever broke a block.
 type self struct {
 	*entity.Entity

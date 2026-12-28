@@ -79,17 +79,25 @@ func (x *Villager) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
 	x.Trader.Level, x.Trader.XP = min(max(number(about, "level", 1), 1), mostLevels), number(c, "Xp", 0)
 	x.restocks, x.day = int(number(c, "RestocksToday", 0)), sometime
 	saved, _ := c.Compound("Offers")
-	list, ok := saved.List("Recipes")
-	if x.stocked = ok; ok {
-		x.Trader.Offers, x.unread = nil, nil
-		for o := range compounds(list) {
-			if offer, ok := s.readOffer(o); ok {
-				x.Trader.Offers = append(x.Trader.Offers, offer)
-			} else {
-				x.unread = append(x.unread, o)
-			}
+	if _, ok := saved.List("Recipes"); ok {
+		x.stocked = true
+		x.Trader.Offers, x.unread = s.ReadOffers(saved)
+	} else {
+		x.stocked = false
+	}
+}
+
+// ReadOffers reads the saved form of a trader's offers. unread are those that this version cannot make sense of.
+func (s *Entities) ReadOffers(saved *nbt.Compound) (offers []item.Offer, unread []*nbt.Compound) {
+	list, _ := saved.List("Recipes")
+	for o := range compounds(list) {
+		if offer, ok := s.readOffer(o); ok {
+			offers = append(offers, offer)
+		} else {
+			unread = append(unread, o)
 		}
 	}
+	return offers, unread
 }
 
 func (s *Entities) readOffer(c *nbt.Compound) (o item.Offer, ok bool) {
@@ -113,9 +121,14 @@ func (x *Villager) save(s *Entities, c *nbt.Compound) {
 		c.Delete("Offers")
 		return
 	}
+	c.Put("Offers", s.WriteOffers(x.Trader.Offers, x.unread...))
+}
+
+// WriteOffers is the opposite of ReadOffers.
+func (s *Entities) WriteOffers(offers []item.Offer, unread ...*nbt.Compound) *nbt.Compound {
 	list := nbt.NewList(nbt.CompoundKind)
-	for i := range x.Trader.Offers {
-		o := &x.Trader.Offers[i]
+	for i := range offers {
+		o := &offers[i]
 		saved := nbt.NewCompound()
 		if o.Extra != nil {
 			saved = o.Extra.Clone()
@@ -129,10 +142,46 @@ func (x *Villager) save(s *Entities, c *nbt.Compound) {
 		}
 		list.Append(saved)
 	}
-	for _, c := range x.unread {
+	for _, c := range unread {
 		list.Append(c)
 	}
-	c.Put("Offers", nbt.NewCompound().Put("Recipes", list))
+	return nbt.NewCompound().Put("Recipes", list)
+}
+
+func villagerIn(e *entity.Entity) *Villager {
+	if m, ok := e.Logic.(*Mob); ok {
+		x, _ := m.Nature.(*Villager)
+		return x
+	}
+	return nil
+}
+
+// Trader returns what an entity offers, or nil when it does not trade.
+func (s *Entities) Trader(e *entity.Entity) *container.Trader {
+	x := villagerIn(e)
+	if x == nil {
+		return nil
+	}
+	if !x.stocked {
+		s.stock(e, x, 1)
+	}
+	return &x.Trader
+}
+
+// SetOffers replaces what an entity offers. It is false when it does not trade.
+func (s *Entities) SetOffers(e *entity.Entity, offers []item.Offer) bool {
+	x := villagerIn(e)
+	if x == nil {
+		return false
+	}
+	x.Trader.Offers, x.stocked, x.unread = offers, true, nil
+	return true
+}
+
+// Trade opens the offers of an entity for a player. It is false when it has none, or somebody else trades with it.
+func (s *Entities) Trade(p *Player, e *entity.Entity) bool {
+	x := villagerIn(e)
+	return x != nil && len(s.Trader(e).Offers) > 0 && s.trade(p, e, e.Logic.(*Mob), x)
 }
 
 // rewards reports whether a player gets experience for a trade.
@@ -214,6 +263,7 @@ func (s *Entities) trade(p *Player, e *entity.Entity, m *Mob, x *Villager) bool 
 		s.call(e, "no")
 		return true
 	}
+	x.Trader.ID = int32(e.ID)
 	x.Trader.Traded = func(o *item.Offer) { s.traded(e, x, o) }
 	if s.env.Shops == nil {
 		return false

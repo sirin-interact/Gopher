@@ -927,11 +927,16 @@ type UnknownCommand struct { // event 103
 func (*UnknownCommand) Kind() Kind { return KindUnknownCommand }
 
 type ServerListPing struct { // event 104
-	Address string
-	Host    string
-	Motd    text.Text // mut
-	Max     int32     // mut
-	Online  int32     // mut
+	Address  string
+	Host     string
+	Motd     text.Text // mut
+	Max      int32     // mut
+	Online   int32     // mut
+	Icon     []byte    // mut
+	Version  string    // mut
+	Protocol int32     // mut
+	Sample   []Profile // mut
+	Hidden   bool      // mut
 }
 
 func (*ServerListPing) Kind() Kind { return KindServerListPing }

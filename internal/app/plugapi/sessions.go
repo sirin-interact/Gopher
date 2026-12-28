@@ -40,9 +40,18 @@ func (c crowd) Ping(ctx context.Context, q port.StatusQuery, r *port.StatusReply
 	if !c.bus.Wants(event.KindServerListPing) {
 		return
 	}
-	e := event.ServerListPing{Address: q.Remote.String(), Host: q.Host, Motd: r.MOTD, Max: int32(r.Max), Online: int32(r.Online)}
-	if c.bus.FireAsync(ctx, &e) == nil {
-		r.MOTD, r.Max, r.Online = e.Motd, int(e.Max), int(e.Online)
+	e := event.ServerListPing{Address: q.Remote.String(), Host: q.Host, Motd: r.MOTD, Max: int32(r.Max), Online: int32(r.Online), Icon: r.Icon,
+		Version: r.VersionName, Protocol: c.data.Version.Protocol, Hidden: r.Hidden}
+	for _, p := range r.Sample {
+		e.Sample = append(e.Sample, profileOf(p))
+	}
+	if c.bus.FireAsync(ctx, &e) != nil {
+		return
+	}
+	r.MOTD, r.Max, r.Online, r.Icon, r.VersionName, r.Protocol, r.Hidden = e.Motd, int(e.Max), int(e.Online), e.Icon, e.Version, e.Protocol, e.Hidden
+	r.Sample = r.Sample[:0]
+	for _, p := range e.Sample {
+		r.Sample = append(r.Sample, profileFrom(p))
 	}
 }
 

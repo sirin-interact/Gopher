@@ -276,6 +276,9 @@ func (s *Service) Saved(ctx context.Context, id [16]byte) (*nbt.Compound, error)
 	return s.saves.load(ctx, id)
 }
 
+// PutSaved replaces the data of a player who is away. Any goroutine may call it.
+func (s *Service) PutSaved(id [16]byte, data *nbt.Compound) { s.saves.put(id, data) }
+
 // Save writes the data of all players in the background and then calls done from any goroutine.
 // It also runs after a crash, so one broken player must not stop the others from being saved.
 func (s *Service) Save(done func(error)) {

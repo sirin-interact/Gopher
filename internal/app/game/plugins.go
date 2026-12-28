@@ -1,7 +1,9 @@
 package game
 
 import (
+	"fmt"
 	"math"
+	"math/rand/v2"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/chunks"
@@ -21,6 +23,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
@@ -68,7 +72,7 @@ func (g *Game) attachPlugins() {
 		Sea:     func(l *tick.Level) int32 { return g.seaLevel(g.land(l)) },
 		Players: o.Players, Access: o.Lists, OpLevel: o.OpLevel, Known: o.Known, Properties: g.properties,
 		Enforce: func(on bool) { o.Enforced = on }, WelcomeAs: func(m entities.Mode) { o.Mode = uint8(m) },
-		Chunks: plugapi.ChunksOf(g.chunks), Blocks: yard{g}, Effects: ailments{g}, Commands: g.commands, Crowd: crowd{g}, Rules: rules{g}, Difficulty: rules{g},
+		Chunks: plugapi.ChunksOf(g.chunks), Blocks: yard{g}, Works: works{g}, Effects: ailments{g}, Commands: g.commands, Crowd: crowd{g}, Rules: rules{g}, Difficulty: rules{g},
 		Clocks: timepiece{g}, Sky: skies{g}, Private: curtains{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g}, Stop: o.Stop,
 		Statistic: g.statistic, SetStatistic: g.setStatistic,
 		Boards: g.boards, Seat: func(p *entities.Player) boards.Seat { return g.byBody[p.ID] },
@@ -171,6 +175,51 @@ func (y yard) Inventory(l *tick.Level, at geom.BlockPos, whole bool) (parts []*i
 		parts = append(parts, part)
 	}
 	return parts
+}
+
+// works are what plugins do with blocks and loot besides changing the world.
+type works struct{ *Game }
+
+func (w works) Power(l *tick.Level, at geom.BlockPos, side uint8, strong bool) int32 {
+	return int32(w.blocks.Power(l, at, geom.Face(side), strong))
+}
+
+func (w works) Lid(l *tick.Level, at geom.BlockPos, open bool) bool {
+	return w.blocks.HoldLid(l, at, open)
+}
+func (w works) Fertilize(l *tick.Level, at geom.BlockPos) bool { return w.blocks.Fertilize(l, at) }
+
+func (w works) Tree(l *tick.Level, at geom.BlockPos, species uint8, seed int64) ([]plugapi.BlockSet, error) {
+	changes, known := w.blocks.Tree(l, at, int(species), rand.New(rand.NewPCG(uint64(seed), 0)))
+	if !known {
+		return nil, fmt.Errorf("%w: %v is no tree that can grow in this version", plugapi.ErrUnsupported, plugapi.Tree(species))
+	}
+	list := make([]plugapi.BlockSet, len(changes))
+	for i, c := range changes {
+		list[i] = plugapi.BlockSet{X: c.Pos.X, Y: c.Pos.Y, Z: c.Pos.Z, S: c.State}
+	}
+	return list, nil
+}
+
+func (w works) EditSign(p *entities.Player, at geom.BlockPos, front bool) bool {
+	return w.blocks.EditSign(w.byBody[p.ID].hand, at, front)
+}
+
+func (w works) HasLoot(table key.Key) bool {
+	_, err := w.goods.Loot.Table(table)
+	return err == nil
+}
+
+func (w works) Loot(l *tick.Level, at geom.BlockPos, table key.Key, o plugapi.LootOf) ([]item.Stack, error) {
+	x := loot.Context{Luck: o.Luck}
+	if o.Looted != nil {
+		x.This = w.entities.About(o.Looted)
+	}
+	if o.Killer != nil {
+		x.Attacker = w.entities.About(o.Killer)
+		_, x.ByPlayer = o.Killer.Logic.(*entities.Player)
+	}
+	return w.goods.Sample(l, at, table, o.Seed, x)
 }
 
 // skies is the weather as plugins see it.

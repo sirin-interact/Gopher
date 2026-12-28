@@ -4,6 +4,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
@@ -135,6 +136,25 @@ func TestPlantsOfEveryVersion(t *testing.T) {
 				}
 				s, _ := table.Find(soil)
 				check(t, f, feature, s)
+			}
+			var none []key.Key
+			soil, _ := table.Find("minecraft:grass_block")
+			for _, names := range blocks.Species {
+				i := slices.IndexFunc(names, func(name key.Key) bool { return f.Knows(key.MC(string(name))) })
+				if i < 0 {
+					none = append(none, names[0])
+				} else if p := f.plant(key.MC(string(names[i]))); p.needs == registry.None {
+					if _, ok := f.Grow(level(soil, 0), key.MC(string(names[i])), geom.BlockPos{Y: 64}, rand.New(rand.NewPCG(1, 2))); !ok {
+						t.Errorf("%s does not grow", names[i])
+					}
+				}
+			}
+			want := []key.Key{"chorus_plant"}
+			if v < "26.3" {
+				want = append(want, "red_poplar", "orange_poplar", "yellow_poplar")
+			}
+			if !slices.Equal(none, want) {
+				t.Errorf("%v cannot grow, not only %v", none, want)
 			}
 		})
 	}

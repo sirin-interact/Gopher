@@ -69,11 +69,7 @@ func New(table *block.Table) *Flora {
 
 // Grow plans a feature with its foot at a place.
 func (f *Flora) Grow(l *tick.Level, feature key.Key, at geom.BlockPos, r *rand.Rand) ([]blocks.Change, bool) {
-	p, known := f.plants[feature]
-	if !known {
-		p = f.read(feature)
-		f.plants[feature] = p
-	}
+	p := f.plant(feature)
 	if p == nil {
 		return nil, false
 	}
@@ -88,6 +84,18 @@ func (f *Flora) Grow(l *tick.Level, feature key.Key, at geom.BlockPos, r *rand.R
 		ok = g.fungus()
 	}
 	return g.changes, ok
+}
+
+// Knows reports whether a feature is there and can grow.
+func (f *Flora) Knows(feature key.Key) bool { return f.plant(feature) != nil }
+
+func (f *Flora) plant(feature key.Key) *plant {
+	p, known := f.plants[feature]
+	if !known {
+		p = f.read(feature)
+		f.plants[feature] = p
+	}
+	return p
 }
 
 func plain(name string) string { return strings.TrimPrefix(name, "minecraft:") }

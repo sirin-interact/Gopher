@@ -1859,4 +1859,294 @@ public final class Core {
         In ans = port.call(492);
         return ans.i32();
     }
+
+    /** Op 560, free, oneway. */
+    public void playerPack(int p, UUID id, String url, String sha1, boolean forced, byte[] prompt) {
+        Stack.check(560);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(p);
+        req.uuid(id);
+        req.str(url);
+        req.str(sha1);
+        req.bool(forced);
+        req.opt(prompt, Out::bytes);
+        port.send(560);
+    }
+
+    /** Op 561, free, oneway. */
+    public void playerFakeTile(int p, int posX, int posY, int posZ, String type, byte[] data) {
+        Stack.check(561);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(p);
+        req.i32(posX);
+        req.i32(posY);
+        req.i32(posZ);
+        req.str(type);
+        req.bytes(data);
+        port.send(561);
+    }
+
+    /** Op 562, free, oneway. */
+    public void playerCrack(int p, int by, int posX, int posY, int posZ, byte stage) {
+        Stack.check(562);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(p);
+        req.i32(by);
+        req.i32(posX);
+        req.i32(posY);
+        req.i32(posZ);
+        req.i8(stage);
+        port.send(562);
+    }
+
+    /** Op 563, free, oneway. */
+    public void playerFakeGear(int p, int id, List<Integer> slots, List<Item> items) {
+        Stack.check(563);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(p);
+        req.i32(id);
+        req.list(slots, Out::u8);
+        req.list(items, Out::item);
+        port.send(563);
+    }
+
+    /** Op 564, free, oneway. */
+    public void playerFakeHealth(int p, float health, int food, float saturation) {
+        Stack.check(564);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(p);
+        req.f32(health);
+        req.i32(food);
+        req.f32(saturation);
+        port.send(564);
+    }
+
+    /** Op 565, free, oneway. */
+    public void playerFakeLevel(int p, float bar, int level) {
+        Stack.check(565);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(p);
+        req.f32(bar);
+        req.i32(level);
+        port.send(565);
+    }
+
+    /** Op 566, free, oneway. */
+    public void playerFakeEffect(int p, int id, int type, int ticks, int amp, int flags) {
+        Stack.check(566);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(p);
+        req.i32(id);
+        req.i32(type);
+        req.i32(ticks);
+        req.i32(amp);
+        req.u8(flags);
+        port.send(566);
+    }
+
+    /** Op 567, free, oneway. */
+    public void playerStatus(int p, int id, int code) {
+        Stack.check(567);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(p);
+        req.i32(id);
+        req.u8(code);
+        port.send(567);
+    }
+
+    /** Op 568, free, oneway. */
+    public void playerGameEvent(int p, int code, float value) {
+        Stack.check(568);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(p);
+        req.u8(code);
+        req.f32(value);
+        port.send(568);
+    }
+
+    /** Op 569, main. */
+    public boolean playerEditSign(int p, int posX, int posY, int posZ, boolean front) {
+        Stack.check(569);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(p);
+        req.i32(posX);
+        req.i32(posY);
+        req.i32(posZ);
+        req.bool(front);
+        In ans = port.call(569);
+        return ans.bool();
+    }
+
+    /** Op 570, main. */
+    public void viewSetTitle(int p, byte[] title) {
+        Stack.check(570);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(p);
+        req.bytes(title);
+        port.call(570);
+    }
+
+    /** Op 571, main. */
+    public void viewSetNumber(int p, short what, short v) {
+        Stack.check(571);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(p);
+        req.i16(what);
+        req.i16(v);
+        port.call(571);
+    }
+
+    /** Op 572, sync. */
+    public byte[] tradeOffers(int id) {
+        Stack.check(572);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(id);
+        In ans = port.call(572);
+        return ans.bytes();
+    }
+
+    /** Op 573, sync. */
+    public void tradeSetOffers(int id, byte[] offers) {
+        Stack.check(573);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(id);
+        req.bytes(offers);
+        port.call(573);
+    }
+
+    /** Op 574, main. */
+    public int tradeOpen(int p, int id, byte[] title) {
+        Stack.check(574);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(p);
+        req.i32(id);
+        req.bytes(title);
+        In ans = port.call(574);
+        return ans.i32();
+    }
+
+    /** Op 575, free, oneway. */
+    public void tradeFree(int id) {
+        Stack.check(575);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(id);
+        port.send(575);
+    }
+
+    /** Op 576, sync. */
+    public Trading tradeSeen(int p) {
+        Stack.check(576);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(p);
+        In ans = port.call(576);
+        return ans.opt(Trading::read);
+    }
+
+    /** Op 577, sync. */
+    public boolean lootKnown(String table) {
+        Stack.check(577);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.str(table);
+        In ans = port.call(577);
+        return ans.bool();
+    }
+
+    /** Op 578, main. */
+    public List<Item> lootRoll(String table, Loc at, long seed, int looted, int killer, float luck) {
+        Stack.check(578);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.str(table);
+        Loc.write(req, at);
+        req.i64(seed);
+        req.i32(looted);
+        req.i32(killer);
+        req.f32(luck);
+        In ans = port.call(578);
+        return ans.list(In::item);
+    }
+
+    /** Op 579, main. */
+    public void serverSetStat(UUID id, String kind, String key, int v) {
+        Stack.check(579);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.uuid(id);
+        req.str(kind);
+        req.str(key);
+        req.i32(v);
+        port.call(579);
+    }
+
+    /** Op 580, sync, loads. */
+    public int blockPower(int w, int pX, int pY, int pZ, int face, boolean strong) {
+        Stack.check(580);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(w);
+        req.i32(pX);
+        req.i32(pY);
+        req.i32(pZ);
+        req.u8(face);
+        req.bool(strong);
+        In ans = port.call(580);
+        return ans.i32();
+    }
+
+    /** Op 581, main, loads. */
+    public boolean blockLid(int w, int pX, int pY, int pZ, boolean open) {
+        Stack.check(581);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(w);
+        req.i32(pX);
+        req.i32(pY);
+        req.i32(pZ);
+        req.bool(open);
+        In ans = port.call(581);
+        return ans.bool();
+    }
+
+    /** Op 582, main, loads. */
+    public boolean blockFertilize(int w, int pX, int pY, int pZ) {
+        Stack.check(582);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(w);
+        req.i32(pX);
+        req.i32(pY);
+        req.i32(pZ);
+        In ans = port.call(582);
+        return ans.bool();
+    }
+
+    /** Op 583, main, loads. */
+    public List<BlockSet> worldTree(Loc at, int species, long seed) {
+        Stack.check(583);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        Loc.write(req, at);
+        req.u8(species);
+        req.i64(seed);
+        In ans = port.call(583);
+        return ans.list(BlockSet::read);
+    }
 }

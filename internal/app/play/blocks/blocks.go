@@ -167,6 +167,7 @@ type Broken struct {
 type Flora interface {
 	// Grow plans a feature and returns the changed blocks. It fails when there is no room.
 	Grow(l *tick.Level, feature key.Key, at geom.BlockPos, r *rand.Rand) ([]Change, bool)
+	Knows(feature key.Key) bool
 }
 
 // Change is one block of a bigger change.

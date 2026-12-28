@@ -72,6 +72,7 @@ type Storage struct {
 	table    key.Key // loot that waits for the first look
 	seed     int64
 	viewers  int
+	held     bool  // open for a plugin
 	cooldown int32 // of a hopper
 	ticked   int64
 }

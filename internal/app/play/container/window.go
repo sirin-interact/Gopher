@@ -76,6 +76,7 @@ type Window struct {
 	effects func(primary, secondary registry.ID)
 	opened  func()
 	crafts  *crafting
+	trading *trading
 
 	seen struct { // by the client
 		slots   []item.Stack

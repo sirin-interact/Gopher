@@ -80,12 +80,25 @@ func (s *Screen) Open(w *Window, title text.Text) bool {
 	}
 	s.lastID = s.lastID%maxWindowID + 1
 	w.id, s.open = s.lastID, w
+	s.show(w, title)
+	return true
+}
+
+func (s *Screen) show(w *Window, title text.Text) {
 	s.player.Send(&out.OpenScreen{Container: w.id, Menu: s.book.Items.ID("minecraft:menu", w.Kind), Title: title})
 	s.full = false
 	w.resend(s.player.Send)
 	if w.opened != nil {
 		w.opened()
 	}
+}
+
+// Retitle gives the open window another title. It is false when there is none.
+func (s *Screen) Retitle(title text.Text) bool {
+	if s.open == nil {
+		return false
+	}
+	s.show(s.open, title)
 	return true
 }
 

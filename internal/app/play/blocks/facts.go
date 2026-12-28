@@ -96,6 +96,14 @@ var saplings = map[key.Key]trees{
 	"poplar_sapling":     {alone: []key.Key{"minecraft:red_poplar", "minecraft:orange_poplar", "minecraft:yellow_poplar"}},
 }
 
+// Species are the features of the trees that plugins can grow, in the order of the plugin API. Where versions differ, there are several.
+var Species = [...][]key.Key{
+	{"oak"}, {"fancy_oak"}, {"spruce"}, {"pine"}, {"birch"}, {"mega_jungle_tree"}, {"jungle_tree_no_vine"}, {"jungle_tree"}, {"jungle_bush"},
+	{"huge_red_mushroom"}, {"huge_brown_mushroom"}, {"swamp_oak"}, {"acacia"}, {"dark_oak"}, {"mega_spruce"}, {"mega_pine"},
+	{"super_birch_bees_0002", "super_birch_bees_002"}, {"chorus_plant"}, {"crimson_fungus_planted"}, {"warped_fungus_planted"}, {"azalea_tree"},
+	{"mangrove"}, {"tall_mangrove"}, {"cherry"}, {"pale_oak_bonemeal"}, {"pale_oak_creaking"}, {"red_poplar"}, {"orange_poplar"}, {"yellow_poplar"},
+}
+
 // Plants returns the features that saplings, mushrooms and fungi of a version become.
 func Plants(d *registry.Data) (list []key.Key) {
 	for i := range d.Blocks {

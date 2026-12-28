@@ -166,6 +166,11 @@ type Cells struct {
 	States []byte
 }
 
+type Trading struct {
+	ID     int32
+	Chosen int32
+}
+
 type Err uint8
 
 const (
@@ -1079,6 +1084,30 @@ type Core interface {
 	BlockEdit(w int32, list []Cells) ([]int32, error)                                                                          // op 490, main, loads
 	BlockReact(w int32, list []Cells, placed bool, neighbours bool) error                                                      // op 491, main
 	BlockFit(w int32, p geom.BlockPos, s registry.State) (registry.State, error)                                               // op 492, main, loads
+	PlayerPack(p int32, id [16]byte, url string, sha1 string, forced bool, prompt *text.Text) error                            // op 560, free, oneway
+	PlayerFakeTile(p int32, pos geom.BlockPos, type_ string, data any) error                                                   // op 561, free, oneway
+	PlayerCrack(p int32, by int32, pos geom.BlockPos, stage int8) error                                                        // op 562, free, oneway
+	PlayerFakeGear(p int32, id int32, slots []uint8, items []item.Stack) error                                                 // op 563, free, oneway
+	PlayerFakeHealth(p int32, health float32, food int32, saturation float32) error                                            // op 564, free, oneway
+	PlayerFakeLevel(p int32, bar float32, level int32) error                                                                   // op 565, free, oneway
+	PlayerFakeEffect(p int32, id int32, type_ int32, ticks int32, amp int32, flags uint8) error                                // op 566, free, oneway
+	PlayerStatus(p int32, id int32, code uint8) error                                                                          // op 567, free, oneway
+	PlayerGameEvent(p int32, code uint8, value float32) error                                                                  // op 568, free, oneway
+	PlayerEditSign(p int32, pos geom.BlockPos, front bool) (bool, error)                                                       // op 569, main
+	ViewSetTitle(p int32, title text.Text) error                                                                               // op 570, main
+	ViewSetNumber(p int32, what int16, v int16) error                                                                          // op 571, main
+	TradeOffers(id int32) (any, error)                                                                                         // op 572, sync
+	TradeSetOffers(id int32, offers any) error                                                                                 // op 573, sync
+	TradeOpen(p int32, id int32, title text.Text) (int32, error)                                                               // op 574, main
+	TradeFree(id int32) error                                                                                                  // op 575, free, oneway
+	TradeSeen(p int32) (*Trading, error)                                                                                       // op 576, sync
+	LootKnown(table string) (bool, error)                                                                                      // op 577, sync
+	LootRoll(table string, at Loc, seed int64, looted int32, killer int32, luck float32) ([]item.Stack, error)                 // op 578, main
+	ServerSetStat(id [16]byte, kind string, key string, v int32) error                                                         // op 579, main
+	BlockPower(w int32, p geom.BlockPos, face uint8, strong bool) (int32, error)                                               // op 580, sync, loads
+	BlockLid(w int32, p geom.BlockPos, open bool) (bool, error)                                                                // op 581, main, loads
+	BlockFertilize(w int32, p geom.BlockPos) (bool, error)                                                                     // op 582, main, loads
+	WorldTree(at Loc, species uint8, seed int64) ([]BlockSet, error)                                                           // op 583, main, loads
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.
@@ -1362,5 +1391,47 @@ func (Unsupported) PlayerSetProfile(int32, Profile) error             { return E
 func (Unsupported) BlockEdit(int32, []Cells) (ret []int32, err error) { return ret, ErrUnsupported }
 func (Unsupported) BlockReact(int32, []Cells, bool, bool) error       { return ErrUnsupported }
 func (Unsupported) BlockFit(int32, geom.BlockPos, registry.State) (ret registry.State, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) PlayerPack(int32, [16]byte, string, string, bool, *text.Text) error {
+	return ErrUnsupported
+}
+func (Unsupported) PlayerFakeTile(int32, geom.BlockPos, string, any) error   { return ErrUnsupported }
+func (Unsupported) PlayerCrack(int32, int32, geom.BlockPos, int8) error      { return ErrUnsupported }
+func (Unsupported) PlayerFakeGear(int32, int32, []uint8, []item.Stack) error { return ErrUnsupported }
+func (Unsupported) PlayerFakeHealth(int32, float32, int32, float32) error    { return ErrUnsupported }
+func (Unsupported) PlayerFakeLevel(int32, float32, int32) error              { return ErrUnsupported }
+func (Unsupported) PlayerFakeEffect(int32, int32, int32, int32, int32, uint8) error {
+	return ErrUnsupported
+}
+func (Unsupported) PlayerStatus(int32, int32, uint8) error      { return ErrUnsupported }
+func (Unsupported) PlayerGameEvent(int32, uint8, float32) error { return ErrUnsupported }
+func (Unsupported) PlayerEditSign(int32, geom.BlockPos, bool) (ret bool, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) ViewSetTitle(int32, text.Text) error     { return ErrUnsupported }
+func (Unsupported) ViewSetNumber(int32, int16, int16) error { return ErrUnsupported }
+func (Unsupported) TradeOffers(int32) (ret any, err error)  { return ret, ErrUnsupported }
+func (Unsupported) TradeSetOffers(int32, any) error         { return ErrUnsupported }
+func (Unsupported) TradeOpen(int32, int32, text.Text) (ret int32, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) TradeFree(int32) error                     { return ErrUnsupported }
+func (Unsupported) TradeSeen(int32) (ret *Trading, err error) { return ret, ErrUnsupported }
+func (Unsupported) LootKnown(string) (ret bool, err error)    { return ret, ErrUnsupported }
+func (Unsupported) LootRoll(string, Loc, int64, int32, int32, float32) (ret []item.Stack, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) ServerSetStat([16]byte, string, string, int32) error { return ErrUnsupported }
+func (Unsupported) BlockPower(int32, geom.BlockPos, uint8, bool) (ret int32, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) BlockLid(int32, geom.BlockPos, bool) (ret bool, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) BlockFertilize(int32, geom.BlockPos) (ret bool, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) WorldTree(Loc, uint8, int64) (ret []BlockSet, err error) {
 	return ret, ErrUnsupported
 }

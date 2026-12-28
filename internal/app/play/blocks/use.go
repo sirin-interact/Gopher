@@ -547,15 +547,19 @@ func (l *level) kindle(at pos, c *Click) result {
 }
 
 func (l *level) useBoneMeal(at pos, c *Click) result {
-	s := l.get(at)
-	k := l.kind(s)
-	if k.fertilize == nil {
-		return passed
-	}
-	if !k.fertilize(l, at, s, c.By) {
+	if !l.fertilize(at, c.By) {
 		return passed
 	}
 	l.spend(c)
-	l.happen(at, "PARTICLES_AND_SOUND_PLANT_GROWTH", 15, 0)
 	return done
+}
+
+func (l *level) fertilize(at pos, by Player) bool {
+	s := l.get(at)
+	k := l.kind(s)
+	if k.fertilize == nil || !k.fertilize(l, at, s, by) {
+		return false
+	}
+	l.happen(at, "PARTICLES_AND_SOUND_PLANT_GROWTH", 15, 0)
+	return true
 }

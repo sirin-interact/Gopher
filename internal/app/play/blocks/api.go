@@ -1,11 +1,14 @@
 package blocks
 
 import (
+	"math/rand/v2"
+
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -147,4 +150,67 @@ func (b *Blocks) Inventories(l *tick.Level, at geom.BlockPos, whole bool) (list 
 		}
 	}
 	return list
+}
+
+// Power returns what the neighbour at a side gives to a block, or the most of all neighbours without a side. strong counts
+// only what also gets through solid blocks.
+func (b *Blocks) Power(l *tick.Level, at geom.BlockPos, side geom.Face, strong bool) int {
+	lvl := b.of(l)
+	switch {
+	case side > geom.East && strong:
+		return lvl.charge(at)
+	case side > geom.East:
+		return lvl.supply(at)
+	case strong:
+		return lvl.strong(block.Next(at, side), block.Opposite(side))
+	}
+	return lvl.weak(block.Next(at, side), block.Opposite(side))
+}
+
+// HoldLid keeps a container open without anybody looking into it, until it is let go. It is false for a block without a lid.
+func (b *Blocks) HoldLid(l *tick.Level, at geom.BlockPos, open bool) bool {
+	lvl := b.of(l)
+	s := lvl.get(at)
+	k, d := lvl.kind(s), lvl.peek(at)
+	if d == nil || !k.is(chest) && !k.is(shulkerBox) && !b.table.Has(s, block.Open) {
+		return false
+	}
+	if d.held != open {
+		d.held = open
+		by := -1
+		if open {
+			by = 1
+		}
+		lvl.look(at, by)
+	}
+	return true
+}
+
+// Fertilize uses bone meal on a block. It reports false when that does nothing there.
+func (b *Blocks) Fertilize(l *tick.Level, at geom.BlockPos) bool { return b.of(l).fertilize(at, nil) }
+
+// Tree plans a tree of a species, or nothing where it has no room. It changes nothing, and is false for a species that cannot grow in this version.
+func (b *Blocks) Tree(l *tick.Level, at geom.BlockPos, species int, r *rand.Rand) (changes []Change, known bool) {
+	if b.env.Flora == nil || species >= len(Species) {
+		return nil, false
+	}
+	for _, feature := range Species[species] {
+		if b.env.Flora.Knows(key.MC(string(feature))) {
+			changes, _ = b.env.Flora.Grow(l, key.MC(string(feature)), at, r)
+			return changes, true
+		}
+	}
+	return nil, false
+}
+
+// EditSign lets a player write on a sign. It is false when there is none.
+func (b *Blocks) EditSign(p Player, at geom.BlockPos, front bool) bool {
+	l := b.of(p.Level())
+	d := l.signAt(at)
+	if d == nil {
+		return false
+	}
+	d.writer = p.Body().ID
+	p.Open(l.place(at, l.get(at)), Window{Kind: SignText, Front: front})
+	return true
 }

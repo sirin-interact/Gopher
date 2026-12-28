@@ -3541,6 +3541,11 @@ public final class Events {
         private byte[] motd;
         private int max;
         private int online;
+        private byte[] icon;
+        private String version;
+        private int protocol;
+        private List<Profile> sample;
+        private boolean hidden;
 
         ServerListPing(In in) {
             super(NUMBER, false);
@@ -3549,6 +3554,11 @@ public final class Events {
             this.motd = in.bytes();
             this.max = in.i32();
             this.online = in.i32();
+            this.icon = in.bytes();
+            this.version = in.str();
+            this.protocol = in.i32();
+            this.sample = in.list(Profile::read);
+            this.hidden = in.bool();
         }
 
         public String address() {
@@ -3586,6 +3596,51 @@ public final class Events {
             changed |= 0x4;
         }
 
+        public byte[] icon() {
+            return this.icon;
+        }
+
+        public void icon(byte[] v) {
+            this.icon = v;
+            changed |= 0x8;
+        }
+
+        public String version() {
+            return this.version;
+        }
+
+        public void version(String v) {
+            this.version = v;
+            changed |= 0x10;
+        }
+
+        public int protocol() {
+            return this.protocol;
+        }
+
+        public void protocol(int v) {
+            this.protocol = v;
+            changed |= 0x20;
+        }
+
+        public List<Profile> sample() {
+            return this.sample;
+        }
+
+        public void sample(List<Profile> v) {
+            this.sample = v;
+            changed |= 0x40;
+        }
+
+        public boolean hidden() {
+            return this.hidden;
+        }
+
+        public void hidden(boolean v) {
+            this.hidden = v;
+            changed |= 0x80;
+        }
+
         @Override
         void body(Out out) {
             if ((changed & 0x1) != 0) {
@@ -3596,6 +3651,21 @@ public final class Events {
             }
             if ((changed & 0x4) != 0) {
                 out.i32(this.online);
+            }
+            if ((changed & 0x8) != 0) {
+                out.bytes(this.icon);
+            }
+            if ((changed & 0x10) != 0) {
+                out.str(this.version);
+            }
+            if ((changed & 0x20) != 0) {
+                out.i32(this.protocol);
+            }
+            if ((changed & 0x40) != 0) {
+                out.list(this.sample, Profile::write);
+            }
+            if ((changed & 0x80) != 0) {
+                out.bool(this.hidden);
             }
         }
     }

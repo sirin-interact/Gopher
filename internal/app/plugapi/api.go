@@ -78,6 +78,7 @@ type Game struct {
 
 	Chunks  Chunks
 	Blocks  Blocks
+	Works   Works // may be nil like Blocks
 	Effects Effects
 
 	Commands   *cmds.Commands
@@ -215,6 +216,7 @@ type API struct {
 	guests       guests
 	shelves      shelves
 	panels       panels
+	merchants    map[int32]*container.Trader // of plugins
 	tickets      map[ticketKey]func()
 	unborn       []*entity.Entity // made by plugins and in no level yet
 	arriving     []*entity.Entity // plugins are being asked whether they may appear
@@ -272,6 +274,7 @@ func (a *API) Reset() {
 
 func (a *API) forget() {
 	a.tickets, a.unborn, a.arriving, a.byPlugin = map[ticketKey]func(){}, nil, nil, 0
+	a.merchants = map[int32]*container.Trader{}
 	a.era++
 	a.shelves = shelves{byID: map[int32]*shelf{}, byContent: map[content]*shelf{}, last: a.shelves.last}
 	a.panels = panels{byID: map[int32]*boards.Board{}, last: a.panels.last}
