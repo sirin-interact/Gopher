@@ -1,8 +1,10 @@
 package gopher.relink;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.mojang.brigadier.arguments.ArgumentType;
@@ -89,6 +91,13 @@ class RelinkerTest {
                 assertNotNull(assertDoesNotThrow(() -> relinker.process(name, damaged)));
             });
         }
+    }
+
+    @Test
+    void parametersMayHaveBecomeMoreGeneral() {
+        assertEquals("(I)Lorg/bukkit/map/MapView;",
+                INDEX.methodAccepting("org/bukkit/Server", "getMap", "(S)").descriptor());
+        assertNull(INDEX.methodAccepting("org/bukkit/Server", "getMap", "(Ljava/lang/String;)"));
     }
 
     /** Cloud looks for argument types in classes that are not there, wherever a plugin has put it. */

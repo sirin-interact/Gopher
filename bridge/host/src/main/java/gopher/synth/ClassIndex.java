@@ -1,5 +1,7 @@
 package gopher.synth;
 
+import java.lang.constant.ClassDesc;
+import java.lang.constant.MethodTypeDesc;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -70,6 +72,37 @@ public final class ClassIndex {
             }
             return best;
         });
+    }
+
+    /** A method with the same name whose parameters accept everything that these ones did, or null. */
+    public MethodInfo methodAccepting(String owner, String name, String parameters) {
+        List<ClassDesc> given = MethodTypeDesc.ofDescriptor(parameters + "V").parameterList();
+        return search(owner, info -> {
+            for (MethodInfo candidate : info.methods().values()) {
+                if (candidate.name().equals(name) && !candidate.isBridge()
+                        && accepts(MethodTypeDesc.ofDescriptor(candidate.descriptor()).parameterList(), given)) {
+                    return candidate;
+                }
+            }
+            return null;
+        });
+    }
+
+    private boolean accepts(List<ClassDesc> parameters, List<ClassDesc> given) {
+        if (parameters.size() != given.size()) {
+            return false;
+        }
+        for (int i = 0; i < given.size(); i++) {
+            String from = given.get(i).descriptorString();
+            String to = parameters.get(i).descriptorString();
+            boolean widened = to.equals("I") && (from.equals("S") || from.equals("B"));
+            boolean general = from.startsWith("L") && to.startsWith("L") && !to.equals("Ljava/lang/Object;")
+                    && isSubtype(from.substring(1, from.length() - 1), to.substring(1, to.length() - 1));
+            if (!from.equals(to) && !widened && !general) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public boolean hasField(String owner, String name, String descriptor) {

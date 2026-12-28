@@ -3,6 +3,7 @@ package gopher.value.block;
 import gopher.boot.launch.ApiLoader;
 import gopher.boot.pack.Pack;
 import gopher.boot.pack.PackTables;
+import gopher.relink.LegacyMaterials;
 import gopher.value.ApiSignatures;
 import gopher.value.Columns;
 import gopher.value.component.Vocabulary;
@@ -117,7 +118,7 @@ public final class BlockKinds {
 
     /** The block of a material, or null for items that place none. */
     public BlockKind of(Material material) {
-        return byMaterial[material.ordinal()];
+        return byMaterial[(material.isLegacy() ? LegacyMaterials.modern(material, 0) : material).ordinal()];
     }
 
     BlockTraits traits(int id) {

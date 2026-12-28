@@ -49,6 +49,7 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.bukkit.plugin.PluginLoadOrder;
 import org.bukkit.plugin.RegisteredListener;
+import org.bukkit.plugin.SimplePluginManager;
 import org.bukkit.plugin.UnknownDependencyException;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.plugin.java.LibraryLoader;
@@ -64,6 +65,7 @@ public final class PluginHost implements DependencyContext {
     private final Activity activity = new Activity(this);
     private final Subscriptions subscriptions = new Subscriptions();
     private volatile List<PluginEntry> plugins = List.of();
+    private ShownPlugins shown;
     private PermissionFile permissionFile;
     private LibraryLoader libraryLoader;
     private boolean commandsCollected;
@@ -99,6 +101,10 @@ public final class PluginHost implements DependencyContext {
 
     public PermissionFile permissionFile() {
         return permissionFile;
+    }
+
+    void showIn(SimplePluginManager manager) {
+        shown = ShownPlugins.of(manager);
     }
 
     void subscriptionsChanged() {
@@ -294,6 +300,7 @@ public final class PluginHost implements DependencyContext {
                 }
             }
             entry.plugin = entry.paper() == null ? createPlugin(entry) : createPaperPlugin(entry);
+            shown.add(entry.plugin);
             entry.state = PluginEntry.State.LOADED;
         } catch (UnknownDependencyException e) {
             giveUp(entry);
@@ -362,7 +369,8 @@ public final class PluginHost implements DependencyContext {
 
     /** Adapts one class. Called by the class loader of the API. */
     public byte[] relink(PluginDescriptionFile description, String path, byte[] classFile) {
-        PluginEntry entry = find(description.getName());
+        int index = indexOf(description);
+        PluginEntry entry = index == Activity.NOBODY ? null : plugins.get(index);
         return entry == null || entry.relinker == null ? classFile : entry.relinker.process(path, classFile);
     }
 
@@ -499,21 +507,27 @@ public final class PluginHost implements DependencyContext {
         }
     }
 
-    /** Loads a jar while the server runs, for plugin managers. The caller enables it. */
-    Plugin loadLate(Path file) throws InvalidPluginException {
-        PluginEntry entry;
+    private static PluginEntry read(Path file) throws InvalidPluginException {
         try {
-            entry = PluginFolder.read(file);
+            return PluginFolder.read(file);
         } catch (IOException | InvalidDescriptionException e) {
             throw new InvalidPluginException(e);
         }
+    }
+
+    /** Loads a jar while the server runs, for plugin managers. The caller enables it. */
+    Plugin loadLate(Path file) throws InvalidPluginException {
+        PluginEntry entry = read(file);
         String reason = new InternalsList().lateRefusal(entry.name());
         if (reason != null) {
             throw new InvalidPluginException(entry.name() + ' ' + entry.meta.getVersion() + " is not loaded: it " + reason);
         }
-        PluginEntry earlier = find(entry.name());
+        PluginEntry earlier = plugins.stream().filter(known -> known.name().equals(entry.name())).findAny().orElse(null);
         if (earlier != null && earlier.state == PluginEntry.State.ENABLED) {
             throw new InvalidPluginException(entry.name() + " is enabled already");
+        }
+        if (earlier != null && earlier.plugin != null) {
+            shown.remove(earlier.plugin);
         }
         entry.index = earlier == null ? plugins.size() : earlier.index;
         List<PluginEntry> changed = new ArrayList<>(plugins);
@@ -543,15 +557,17 @@ public final class PluginHost implements DependencyContext {
         return entry.plugin;
     }
 
+    /** Plugins that a plugin manager has removed are not found. */
     private PluginEntry find(String name) {
         PluginEntry provider = null;
         for (PluginEntry entry : plugins) {
+            if (!entry.answersTo(name) || entry.plugin != null && !shown.contains(entry.plugin)) {
+                continue;
+            }
             if (entry.name().equals(name)) {
                 return entry;
             }
-            if (provider == null && entry.answersTo(name)) {
-                provider = entry;
-            }
+            provider = provider == null ? entry : provider;
         }
         return provider;
     }
@@ -585,7 +601,8 @@ public final class PluginHost implements DependencyContext {
     }
 
     Plugin[] plugins() {
-        return plugins.stream().filter(entry -> entry.plugin != null).map(entry -> entry.plugin).toArray(Plugin[]::new);
+        return plugins.stream().filter(entry -> entry.plugin != null && shown.lists(entry.plugin))
+                .map(entry -> entry.plugin).toArray(Plugin[]::new);
     }
 
     @Override

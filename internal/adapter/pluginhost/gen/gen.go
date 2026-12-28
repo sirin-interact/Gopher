@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xe89267b4d78c7cc0
+const Schema uint64 = 0x131e5e754db51e84
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -2980,6 +2980,7 @@ var events = [210]Event{
 	111: {Name: "PlayerCustomClick", Async: false, write: eventPlayerCustomClick, read: answerPlayerCustomClick},
 	112: {Name: "WorldSave", Async: false, write: eventWorldSave, read: answerWorldSave},
 	113: {Name: "ChunkGenerate", Async: true, write: eventChunkGenerate, read: answerChunkGenerate},
+	140: {Name: "EntityResurrect", Async: false, write: eventEntityResurrect, read: answerEntityResurrect},
 	205: {Name: "VehicleCreate", Async: false, write: eventVehicleCreate, read: answerVehicleCreate},
 	206: {Name: "VehicleDestroy", Async: false, write: eventVehicleDestroy, read: answerVehicleDestroy},
 	207: {Name: "FireworkExplode", Async: false, write: eventFireworkExplode, read: answerFireworkExplode},
@@ -5070,6 +5071,21 @@ func answerChunkGenerate(args *msg.Reader, ev event.Event) error {
 		*e = next
 	}
 	return err
+}
+
+func eventEntityResurrect(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.EntityResurrect)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.U8(e.Hand)
+	return true
+}
+
+func answerEntityResurrect(args *msg.Reader, ev event.Event) error {
+	ev.(*event.EntityResurrect).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
 }
 
 func eventVehicleCreate(res *msg.Writer, ev event.Event) bool {

@@ -32,8 +32,8 @@ var everyEvent = []event.Event{
 	&event.EntityTarget{}, &event.PotionSplash{}, &event.HangingPlace{}, &event.HangingBreak{}, &event.InventoryPickupItem{}, &event.EntityCombust{},
 	&event.EntityShootBow{}, &event.ItemSpawn{}, &event.CraftItem{}, &event.PlayerBedEnter{}, &event.PlayerItemConsume{}, &event.PlayerPortal{},
 	&event.PlayerToggle{}, &event.VehicleMove{}, &event.UnknownCommand{}, &event.ServerListPing{}, &event.BlockRedstone{}, &event.EntityPortal{},
-	&event.ExplosionPrime{}, &event.PrepareAnvil{}, &event.VehicleEnter{}, &event.LightningStrike{}, &event.PlayerCustomClick{}, &event.WorldSave{}, &event.ChunkGenerate{},
 	&event.VehicleCreate{}, &event.VehicleDestroy{}, &event.FireworkExplode{}, &event.PlayerElytraBoost{}, &event.EntityPlace{},
+	&event.ExplosionPrime{}, &event.PrepareAnvil{}, &event.VehicleEnter{}, &event.LightningStrike{}, &event.PlayerCustomClick{}, &event.WorldSave{}, &event.ChunkGenerate{}, &event.EntityResurrect{},
 }
 
 func testData() *registry.Data {

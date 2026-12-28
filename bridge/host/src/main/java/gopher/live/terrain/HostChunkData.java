@@ -3,9 +3,9 @@ package gopher.live.terrain;
 import gopher.boot.HostContext;
 import gopher.live.Registries;
 import gopher.live.world.OldData;
-import gopher.relink.LegacyMaterials;
 import gopher.value.Values;
 import gopher.value.block.BlockForms;
+import gopher.value.block.BlockNumbers;
 import org.bukkit.HeightMap;
 import org.bukkit.Material;
 import org.bukkit.block.Biome;
@@ -92,7 +92,7 @@ public abstract class HostChunkData implements ChunkGenerator.ChunkData {
     }
 
     private static int stateOf(MaterialData material) {
-        return stateOf(LegacyMaterials.modern(material.getItemType(), material.getData()));
+        return BlockForms.stateOf(BlockNumbers.block(material.getItemType(), material.getData()));
     }
 
     @Override
@@ -102,7 +102,7 @@ public abstract class HostChunkData implements ChunkGenerator.ChunkData {
 
     @Override
     public MaterialData getTypeAndData(int x, int y, int z) {
-        return OldData.dataOf(getType(x, y, z));
+        return OldData.dataOf(getBlockData(x, y, z));
     }
 
     @Override
@@ -112,7 +112,7 @@ public abstract class HostChunkData implements ChunkGenerator.ChunkData {
 
     @Override
     public byte getData(int x, int y, int z) {
-        return OldData.of(getType(x, y, z));
+        return OldData.of(getBlockData(x, y, z));
     }
 
     @Override

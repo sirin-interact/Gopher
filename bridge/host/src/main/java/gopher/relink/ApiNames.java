@@ -35,6 +35,17 @@ public final class ApiNames {
         this.index = index;
     }
 
+    /** Classes that moved, as far as this version of the API has only the new one. */
+    Map<String, String> renamedTypes() {
+        Map<String, String> types = new HashMap<>();
+        for (String[] line : Tables.read("renamed-types.txt")) {
+            if (index.find(line[0]) == null && index.find(line[1]) != null) {
+                types.put(line[0], line[1]);
+            }
+        }
+        return types;
+    }
+
     static boolean isApi(String type) {
         for (String prefix : API) {
             if (type.startsWith(prefix)) {

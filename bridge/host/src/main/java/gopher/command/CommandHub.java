@@ -5,6 +5,7 @@ import gopher.boot.HostServer;
 import gopher.plugin.Activity;
 import gopher.plugin.LifecycleTypes;
 import gopher.plugin.PluginHost;
+import gopher.synth.Synthesizer;
 import io.papermc.paper.plugin.bootstrap.BootstrapContext;
 import io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent;
 import java.io.IOException;
@@ -19,6 +20,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Server;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandException;
 import org.bukkit.command.CommandSender;
@@ -70,12 +72,22 @@ public final class CommandHub {
         this.server = server;
         logger = context.logger();
         aliasFile = context.serverFolder().resolve(ALIAS_FILE);
-        commandMap = new SimpleCommandMap(server, known);
+        commandMap = commandMap(context.synthesizer());
         known.clear();
         known.put(ClickCallbacks.LABEL, new ClickCallbacks.CallbackCommand());
         commandMap.register(API_NAMESPACE, new ReloadRefusal());
         commandMap.register(API_NAMESPACE, new PluginsCommand("plugins"));
         commandMap.register(API_NAMESPACE, new VersionCommand("version"));
+    }
+
+    /** Plugins look for the map of commands in the superclass, because servers have had a class of their own since 1.13. */
+    private SimpleCommandMap commandMap(Synthesizer synthesizer) {
+        try {
+            return (SimpleCommandMap) synthesizer.load(HostClasses.COMMAND_MAP)
+                    .getConstructor(Server.class, Map.class).newInstance(server, known);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("cannot create the command map", e);
+        }
     }
 
     public SimpleCommandMap commandMap() {

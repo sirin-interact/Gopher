@@ -16,12 +16,18 @@ import java.util.Locale;
 import java.util.Map;
 import net.kyori.adventure.text.event.ClickEvent;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.Server;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockState;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.material.MaterialData;
@@ -31,8 +37,12 @@ import org.bukkit.material.MaterialData;
  * receiver first.
  */
 public final class RemovedMembers {
+    private static final String MATERIAL = "org/bukkit/Material";
+    private static final String OLD_NAME = "LEGACY_";
     private static final String ACTION = "net/kyori/adventure/text/event/ClickEvent$Action";
     private static final String ITEM_META = "org/bukkit/inventory/meta/ItemMeta";
+    private static final String ITEM_STACK = "org/bukkit/inventory/ItemStack";
+    private static final String BLOCK = "org/bukkit/block/Block";
     static final String ITEM_META_SPIGOT = "org.bukkit.inventory.meta.ItemMeta$Spigot";
 
     /** Removed member, by owner, name and parameters, to the method here. */
@@ -45,23 +55,42 @@ public final class RemovedMembers {
             Map.entry("org/bukkit/Server$Spigot.getSpigotConfig()", "spigotConfig"),
             Map.entry("org/bukkit/Server$Spigot.getPaperConfig()", "paperConfig"),
             Map.entry(ITEM_META + ".spigot()", "itemMetaSpigot"),
+            Map.entry(BLOCK + ".getTypeId()", "typeId"),
+            Map.entry(BLOCK + ".setTypeId(I)", "setTypeId"),
+            Map.entry(BLOCK + ".setTypeId(IZ)", "setTypeId"),
+            Map.entry(BLOCK + ".setTypeIdAndData(IBZ)", "setTypeIdAndData"),
+            Map.entry(BLOCK + ".setData(B)", "setData"),
+            Map.entry(BLOCK + ".setData(BZ)", "setData"),
+            Map.entry("org/bukkit/block/BlockState.getTypeId()", "typeId"),
+            Map.entry("org/bukkit/block/BlockState.setTypeId(I)", "setTypeId"),
+            Map.entry("org/bukkit/World.getBlockTypeIdAt(III)", "blockTypeIdAt"),
+            Map.entry("org/bukkit/World.getBlockTypeIdAt(Lorg/bukkit/Location;)", "blockTypeIdAt"),
+            Map.entry("org/bukkit/entity/Player.sendBlockChange(Lorg/bukkit/Location;IB)", "sendBlockChange"),
+            Map.entry(ITEM_STACK + ".getTypeId()", "typeId"),
+            Map.entry(ITEM_STACK + ".setTypeId(I)", "setTypeId"),
             Map.entry(ACTION + ".values()", "clickActions"),
             Map.entry(ACTION + ".valueOf(Ljava/lang/String;)", "clickAction"),
             Map.entry(ACTION + ".ordinal()", "clickActionOrdinal"));
 
     /** The same for plugins from before 1.13, where these members exist but mean something else. */
-    private static final Map<String, String> LEGACY_REPLACEMENTS = Map.of(
-            "org/bukkit/Material.getId()", "legacyMaterialId",
-            "org/bukkit/Material.getMaterial(Ljava/lang/String;)", "legacyMaterial",
-            "org/bukkit/Material.valueOf(Ljava/lang/String;)", "legacyMaterialValue",
-            "org/bukkit/Material.matchMaterial(Ljava/lang/String;)", "legacyMaterialMatch",
-            "org/bukkit/material/MaterialData.toItemStack(I)", "materialDataItem",
-            "org/bukkit/material/MaterialData.toItemStack()", "materialDataItem");
+    private static final Map<String, String> LEGACY_REPLACEMENTS = Map.ofEntries(
+            Map.entry(MATERIAL + ".getId()", "idOf"),
+            Map.entry(MATERIAL + ".name()", "oldName"),
+            Map.entry(MATERIAL + ".toString()", "oldName"),
+            Map.entry(MATERIAL + ".getMaterial(I)", "oldMaterial"),
+            Map.entry(MATERIAL + ".getMaterial(Ljava/lang/String;)", "oldMaterial"),
+            Map.entry(MATERIAL + ".valueOf(Ljava/lang/String;)", "oldMaterialValue"),
+            Map.entry(MATERIAL + ".matchMaterial(Ljava/lang/String;)", "oldMaterialMatch"),
+            Map.entry(ITEM_STACK + ".getDurability()", "durability"),
+            Map.entry(ITEM_STACK + ".setDurability(S)", "setDurability"),
+            Map.entry(ITEM_STACK + ".getData()", "itemData"),
+            Map.entry("org/bukkit/material/MaterialData.toItemStack(I)", "materialDataItem"),
+            Map.entry("org/bukkit/material/MaterialData.toItemStack()", "materialDataItem"));
 
     /**
      * Old constructors of ItemStack, by parameters, to a method that makes such an item. The new object then copies it.
      */
-    private static final Map<String, String> LEGACY_ITEM_CONSTRUCTORS = Map.of(
+    private static final Map<String, String> ITEM_CONSTRUCTORS = Map.of(
             "(Lorg/bukkit/Material;IS)", "legacyItem",
             "(Lorg/bukkit/Material;ISLjava/lang/Byte;)", "legacyItem",
             "(I)", "legacyItem",
@@ -115,13 +144,13 @@ public final class RemovedMembers {
     }
 
     static Replacement itemFactory(String parameters) {
-        String method = LEGACY_ITEM_CONSTRUCTORS.get(parameters);
+        String method = ITEM_CONSTRUCTORS.get(parameters);
         return method == null ? null : new Replacement(method, TYPES.get(method + parameters));
     }
 
     public static ItemStack legacyItem(Material material, int amount, short data) {
         Material variant = LegacyMaterials.variant(material, data);
-        return variant == null ? new ItemStack(material, amount, data) : new ItemStack(variant, amount);
+        return variant == null ? new ItemStack(modernMaterial(material), amount, data) : new ItemStack(variant, amount);
     }
 
     public static ItemStack legacyItem(Material material, int amount, short damage, Byte data) {
@@ -157,26 +186,145 @@ public final class RemovedMembers {
         return null;
     }
 
-    public static int legacyMaterialId(Material material) {
-        return LegacyMaterials.legacy(material).getId();
-    }
-
+    /** For plugins that know the materials of today and still use one that is gone. */
     public static Material legacyMaterial(String name) {
         return LegacyMaterials.modern(name, 0);
     }
 
-    public static Material legacyMaterialValue(String name) {
-        Material material = legacyMaterial(name);
+    // Plugins from before 1.13 keep the old constants. These turn into present ones on their way into the API and back.
+
+    public static Material modernMaterial(Material material) {
+        return LegacyMaterials.modern(material, 0);
+    }
+
+    public static Material oldBlock(Material material) {
+        return LegacyMaterials.blockOf(material);
+    }
+
+    public static Material oldItem(Material material) {
+        return LegacyMaterials.itemOf(material);
+    }
+
+    public static String oldName(Material material) {
+        return material.isLegacy() ? material.name().substring(OLD_NAME.length()) : material.name();
+    }
+
+    public static Material oldMaterial(String name) {
+        Material old = Material.getMaterial(OLD_NAME + name);
+        return old == null ? Material.getMaterial(name) : old;
+    }
+
+    public static Material oldMaterial(int id) {
+        for (Material material : Material.values()) {
+            if (material.isLegacy() && material.getId() == id) {
+                return material;
+            }
+        }
+        return null;
+    }
+
+    public static Material oldMaterialValue(String name) {
+        Material material = oldMaterial(name);
         if (material == null) {
             throw new IllegalArgumentException("No enum constant org.bukkit.Material." + name);
         }
         return material;
     }
 
-    public static Material legacyMaterialMatch(String name) {
-        Material material = Material.matchMaterial(name);
-        return material != null ? material
-                : legacyMaterial(name.toUpperCase(Locale.ROOT).replaceAll("\\s+", "_").replaceAll("\\W", ""));
+    public static Material oldMaterialMatch(String name) {
+        Material old = null;
+        try {
+            old = oldMaterial(Integer.parseInt(name));
+        } catch (NumberFormatException e) {
+            old = oldMaterial(name.toUpperCase(Locale.ROOT).replaceAll("\\s+", "_").replaceAll("\\W", ""));
+        }
+        return old == null ? Material.matchMaterial(name) : old;
+    }
+
+    /** Materials that are newer than numbers count as air. */
+    public static int idOf(Material material) {
+        return material.isLegacy() ? material.getId() : 0;
+    }
+
+    public static int typeId(Block block) {
+        return idOf(LegacyMaterials.blockOf(block.getType()));
+    }
+
+    public static boolean setTypeId(Block block, int id) {
+        return setTypeId(block, id, true);
+    }
+
+    public static boolean setTypeId(Block block, int id, boolean physics) {
+        return setTypeIdAndData(block, id, (byte) 0, physics);
+    }
+
+    public static boolean setTypeIdAndData(Block block, int id, byte data, boolean physics) {
+        block.setBlockData(blockById(id, data), physics);
+        return true;
+    }
+
+    public static void setData(Block block, byte data) {
+        setData(block, data, true);
+    }
+
+    public static void setData(Block block, byte data, boolean physics) {
+        block.setBlockData(Bukkit.getUnsafe().fromLegacy(block.getType(), data), physics);
+    }
+
+    private static BlockData blockById(int id, byte data) {
+        Material material = oldMaterial(id);
+        return Bukkit.getUnsafe().fromLegacy(material == null ? Material.LEGACY_AIR : material, data);
+    }
+
+    public static int typeId(BlockState block) {
+        return idOf(LegacyMaterials.blockOf(block.getType()));
+    }
+
+    public static boolean setTypeId(BlockState block, int id) {
+        block.setBlockData(blockById(id, (byte) 0));
+        return true;
+    }
+
+    public static int blockTypeIdAt(World world, int x, int y, int z) {
+        return typeId(world.getBlockAt(x, y, z));
+    }
+
+    public static int blockTypeIdAt(World world, Location at) {
+        return typeId(world.getBlockAt(at));
+    }
+
+    public static void sendBlockChange(Player player, Location at, int id, byte data) {
+        player.sendBlockChange(at, blockById(id, data));
+    }
+
+    public static int typeId(ItemStack item) {
+        return idOf(LegacyMaterials.itemOf(item.getType()));
+    }
+
+    public static void setTypeId(ItemStack item, int id) {
+        Material material = materialById(id);
+        item.setType(material == null ? Material.AIR : material);
+    }
+
+    /** The color of wool was the damage of the item. */
+    public static short durability(ItemStack item) {
+        short damage = item.getDurability();
+        return damage == 0 ? LegacyMaterials.itemNumber(item.getType()) : damage;
+    }
+
+    public static void setDurability(ItemStack item, short durability) {
+        Material variant = item.getType().getMaxDurability() > 0 ? null
+                : LegacyMaterials.variant(item.getType(), durability);
+        if (variant == null) {
+            item.setDurability(durability);
+        } else if (variant != item.getType()) {
+            item.setType(variant);
+        }
+    }
+
+    public static MaterialData itemData(ItemStack item) {
+        Material old = LegacyMaterials.itemOf(item.getType());
+        return old.isLegacy() ? old.getNewData((byte) durability(item)) : item.getData();
     }
 
     public static Enchantment enchantmentById(int id) {
