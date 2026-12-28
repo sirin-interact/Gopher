@@ -245,6 +245,36 @@ func TestWindowOverAChestThatIsUnloaded(t *testing.T) {
 	})
 }
 
+func TestOwnInventoryInAWindow(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		own, _ := core.EntityInventory(c.id, carried)
+		if v, err := core.ViewOpen(c.id, own, text.Plain("")); v != noView || err != nil {
+			t.Errorf("open: %d, %v", v, err)
+		}
+		if v, err := core.ViewInfo(c.id); err != nil || v.View != 0 || v.Top == noShelf {
+			t.Errorf("view %+v, %v", v, err)
+		}
+	})
+}
+
+func TestNothingIsLeftOfAPlayer(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		_, _ = core.ViewInfo(c.id)
+		_, _ = core.EntityInventory(c.id, carried)
+		_, _ = core.EntityInventory(c.id, enderChest)
+		_ = core.PlayerKick(c.id, text.Plain("bye"))
+		if n, k := len(r.api.shelves.byID), len(r.api.shelves.byContent); n != 0 || k != 0 {
+			t.Errorf("%d inventories and %d windows are left", n, k)
+		}
+	})
+}
+
 func TestGridOfSomebodyElse(t *testing.T) {
 	r := newRig(t)
 	a, b := r.join("Steve"), r.join("Alex")

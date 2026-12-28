@@ -14,7 +14,8 @@ import (
 
 const noView int32 = -1
 
-// ViewOpen returns the number of the window, or -1 when another plugin refused.
+// ViewOpen returns the number of the window, or -1 when another plugin refused. Nobody gets the own inventory in a window that
+// shows it below anyway.
 func (o ops) ViewOpen(id, i int32, title text.Text) (int32, error) {
 	a := o.api
 	p, _, err := a.player(id)
@@ -28,6 +29,9 @@ func (o ops) ViewOpen(id, i int32, title text.Text) (int32, error) {
 	menu := a.menuOf(x)
 	if menu == registry.None || p.Dead() {
 		return noView, fmt.Errorf("%w: the inventory cannot be opened", ErrState)
+	}
+	if x.holder == id && x.kind == kindPlayer {
+		return noView, nil
 	}
 	parts := x.parts
 	if x.kind == kindPlayer {

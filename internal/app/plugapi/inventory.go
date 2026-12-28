@@ -125,6 +125,8 @@ type shelves struct {
 const (
 	shelfLife  = 10 * 60 * 20 // ticks that the number of an inventory of the game stays valid without use
 	sweepEvery = 60 * 20
+
+	manyShelves = 100_000 // more than that looks like a leak in a plugin
 )
 
 func (s *shelves) put(x *shelf) *shelf {

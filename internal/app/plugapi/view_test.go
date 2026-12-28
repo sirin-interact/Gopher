@@ -2,12 +2,14 @@ package plugapi
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -121,6 +123,34 @@ func TestForgottenInventories(t *testing.T) {
 		}
 		if again, _ := core.BlockInventory(0, at, false); again == noShelf || again == chest {
 			t.Errorf("the new number is %d after %d", again, chest)
+		}
+	})
+}
+
+func TestTooManyInventories(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		warnings := func() (n int) {
+			for _, line := range r.log.lines {
+				if strings.Contains(line, "inventories") {
+					n++
+				}
+			}
+			return n
+		}
+		id, _ := r.api.Core().InvCreate(9, noMenu, text.Plain(""))
+		x := r.api.shelves.byID[id]
+		endOfTick{r.api}.Run(&tick.Tick{Number: sweepEvery})
+		for i := range int32(manyShelves) {
+			r.api.shelves.byID[-i-10] = x
+		}
+		endOfTick{r.api}.Run(&tick.Tick{Number: sweepEvery + 1})
+		if n := warnings(); n != 0 {
+			t.Errorf("%d warnings too early", n)
+		}
+		endOfTick{r.api}.Run(&tick.Tick{Number: 2 * sweepEvery})
+		if n := warnings(); n != 1 {
+			t.Errorf("%d warnings", n)
 		}
 	})
 }

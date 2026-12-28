@@ -106,6 +106,7 @@ func (a *API) part(p *peer) {
 	a.peers.remove(p.id)
 	a.bars.dismiss(p.id)
 	a.shelves.dropHolder(p.id)
+	a.forgetWindow(a.game.Screen(bodyOf(p.Player)).Window())
 }
 
 // tellHost reports whether the message is on its way. It is not while the host is lost, which the server deals with, or

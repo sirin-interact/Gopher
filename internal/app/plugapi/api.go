@@ -235,7 +235,9 @@ func (e endOfTick) Run(t *tick.Tick) {
 	}
 	e.sendTrees()
 	e.sayGoodbye()
-	e.shelves.sweep(t.Number)
+	if e.shelves.sweep(t.Number); t.Number%sweepEvery == 0 && len(e.shelves.byID) > manyShelves {
+		e.log.Warnf("The plugins keep %d inventories. One of them may create them again and again without letting go", len(e.shelves.byID))
+	}
 	e.took[t.Number%tickSamples] = int64(e.opt.Now() - t.Start)
 	e.ticks = t.Number
 }
