@@ -406,10 +406,10 @@ func TestWorldsComeAndGo(t *testing.T) {
 	first := add("a:one", 2)
 	count("2")
 	must(t, os.MkdirAll(filepath.Join(folder("a:one"), "region"), 0o755))
-	add("a:two", 3)
+	second := add("a:two", 3)
 	count("3")
 	h.Drop("a:one")
-	if second := add("a:one", 2); second.begun != first.begun || !bytes.Equal(second.request, first.request) {
+	if again := add("a:one", 2); again.begun != first.begun || !bytes.Equal(again.request, first.request) {
 		t.Error("a world that is opened again loses its begun chunks")
 	}
 	count("3")
@@ -421,6 +421,8 @@ func TestWorldsComeAndGo(t *testing.T) {
 		h.Drop(name)
 	}
 	count("1")
+	h.ended(first.begun)
+	h.ended(second.begun)
 	must(t, os.RemoveAll(folder("a:one")))
 	last := add("a:three", 4)
 	left, err := filepath.Glob(filepath.Join(h.o.Dir, addedFolder, "*"))
