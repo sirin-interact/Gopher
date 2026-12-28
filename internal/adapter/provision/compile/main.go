@@ -1,4 +1,4 @@
-// Command compile builds the Java extractor into class files that the provision package embeds.
+// Command compile builds Java sources into class files that a package embeds: compile <sources> <target>.
 package main
 
 import (
@@ -14,22 +14,24 @@ import (
 )
 
 const (
-	sources  = "../../../bridge/extractor/src/main/java"
-	target   = "gen"
 	stamp    = "sources.sha256"
 	javaLine = "25"
 )
 
 func main() {
-	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, "compile extractor:", err)
+	if len(os.Args) != 3 {
+		fmt.Fprintln(os.Stderr, "usage: compile <sources> <target>")
+		os.Exit(2)
+	}
+	if err := run(os.Args[1], os.Args[2]); err != nil {
+		fmt.Fprintf(os.Stderr, "compile %s: %v\n", os.Args[1], err)
 		os.Exit(1)
 	}
 }
 
 // run compiles only when a source changed, because other releases of javac may write slightly different class files.
-func run() error {
-	files, sum, err := readSources()
+func run(sources, target string) error {
+	files, sum, err := readSources(sources)
 	if err != nil {
 		return err
 	}
@@ -50,7 +52,7 @@ func run() error {
 	return os.WriteFile(filepath.Join(target, stamp), []byte(sum+"\n"), 0o644)
 }
 
-func readSources() (files []string, sum string, err error) {
+func readSources(sources string) (files []string, sum string, err error) {
 	hash := sha256.New()
 	err = filepath.WalkDir(sources, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() || filepath.Ext(path) != ".java" {
