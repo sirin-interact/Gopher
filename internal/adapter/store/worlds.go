@@ -70,14 +70,6 @@ func (l layout) placeOf(w *port.NewWorld) (place, error) {
 	return place{root, root}, nil
 }
 
-// stem is the name that the terrain of a world has in its settings.
-func (l layout) stem(w *port.NewWorld) string {
-	if l.old {
-		return string(w.Kind)
-	}
-	return string(w.Key)
-}
-
 func (l *Level) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -127,7 +119,7 @@ func (l *Level) openWorld(w *port.NewWorld, at place) (*port.StoredWorld, error)
 		}
 	}
 	dims, _ := settings.Compound("dimensions")
-	entry, ok := dims.Compound(l.layout.stem(w))
+	entry, ok := dims.Compound(string(w.Kind))
 	seed, seeded := settings.Int64("seed")
 	if !ok || !seeded {
 		return nil, errors.New("the seed or the terrain of the world is missing")
@@ -164,14 +156,15 @@ func (l *Level) openRoot(w *port.NewWorld, root string) error {
 	return l.writeLevel(root, data.Put("LevelName", w.Name))
 }
 
-// settingsOf also lists the dimensions of the level, because the game does not read settings without an overworld.
+// settingsOf puts the terrain in the place of the dimension that the world is like, which is where Paper looks for it. The other
+// dimensions of the level are there too, because the game does not read settings without an overworld.
 func (l *Level) settingsOf(w *port.NewWorld) (*nbt.Compound, error) {
 	level, err := l.saved(overworld, genSettings)
 	if err != nil {
 		return nil, err
 	}
 	dims, _ := level.Compound("dimensions")
-	dims = dims.Clone().Put(l.layout.stem(w), nbt.NewCompound().Put("type", string(w.Kind)).Put("generator", w.Generator))
+	dims = dims.Clone().Put(string(w.Kind), nbt.NewCompound().Put("type", string(w.Kind)).Put("generator", w.Generator))
 	return nbt.NewCompound().Put("seed", w.Seed).PutBool("generate_structures", w.Structures).PutBool("bonus_chest", false).Put("dimensions", dims), nil
 }
 

@@ -533,6 +533,10 @@ func (l *Level) worldID(dim key.Key) ([16]byte, error) {
 		return id, nil
 	}
 	id, stored, err := l.findID(dim)
+	if other, taken := l.ids.dimension(id); taken && err == nil { // its folder is a copy
+		l.o.Log.Infof("%s gets an id of its own, because it has that of %s", dim, other)
+		id, stored = newID(), false
+	}
 	switch {
 	case err != nil || stored:
 	case l.layout.old:
@@ -565,9 +569,13 @@ func (l *Level) findID(dim key.Key) (id [16]byte, stored bool, err error) {
 	if len(b) == len(id) {
 		return [16]byte(b), l.layout.old, nil
 	}
+	return newID(), false, nil
+}
+
+func newID() (id [16]byte) {
 	_, _ = rand.Read(id[:]) // never fails
 	id[6], id[8] = id[6]&0x0F|0x40, id[8]&0x3F|0x80
-	return id, false, nil
+	return id
 }
 
 // Close gives the world free for other processes. Players cannot be loaded or saved from then on.

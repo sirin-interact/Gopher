@@ -70,6 +70,14 @@ func TestWorldsAreAdded(t *testing.T) {
 		if again.Seed != 42 || again.ID != s.ID || again.State != state {
 			t.Errorf("version %d: got %+v instead of %+v", version, again, s)
 		}
+		if version == 5141 { // a copy of the folder is a world like it
+			copied := arena(t, 1)
+			copied.Key, copied.Name = "minecraft:copy", "copy"
+			must(t, os.CopyFS(l.Folder("minecraft:copy"), os.DirFS(l.Folder("minecraft:arena"))))
+			if s, err := l.AddWorld(copied); err != nil || s.Seed != 42 || s.ID == again.ID {
+				t.Errorf("a copied world: %+v, %v", s, err)
+			}
+		}
 		folder := l.Folder("minecraft:arena")
 		must(t, l.DropWorld(again.Dimension))
 		if err := l.PutWorld(again.Dimension, state); !errors.Is(err, ErrClosed) {
