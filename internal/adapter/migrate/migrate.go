@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -63,7 +64,7 @@ type takeover struct {
 func Run(ctx context.Context, o Options) error {
 	o.Dir = filepath.Clean(o.Dir)
 	t := &takeover{Options: o, locks: map[string]io.Closer{}}
-	defer t.unlock()
+	defer func() { t.unlock(slices.Collect(maps.Keys(t.locks))) }()
 	if err := t.run(ctx); err != nil {
 		return fmt.Errorf("take over the world %s: %w", o.Dir, err)
 	}
@@ -198,9 +199,9 @@ func (t *takeover) lock(suffixes []string) error {
 	return nil
 }
 
-func (t *takeover) unlock(suffixes ...string) {
-	for suffix, l := range t.locks {
-		if len(suffixes) == 0 || slices.Contains(suffixes, suffix) {
+func (t *takeover) unlock(suffixes []string) {
+	for _, suffix := range suffixes {
+		if l := t.locks[suffix]; l != nil {
 			_ = l.Close()
 			delete(t.locks, suffix)
 		}
@@ -265,7 +266,7 @@ func (t *takeover) exchange(ctx context.Context, j journal) error {
 	if err := t.stopped(stageClean); err != nil {
 		return err
 	}
-	t.unlock(j.Gone...)
+	t.unlock(j.Gone)
 	for _, suffix := range j.Gone {
 		if err := removeMerged(t.Dir + suffix); err != nil { // the server does not read it any more
 			t.Log.Warnf("Delete the folder %s yourself, its files are in the world now: %v", t.Dir+suffix, err)

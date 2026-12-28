@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/adapter/store"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -236,6 +237,63 @@ func TestRestoredFoldersAreNotDeleted(t *testing.T) {
 	for name := range before {
 		if strings.HasPrefix(name, "world_nether/") {
 			t.Errorf("%s was deleted", name)
+		}
+	}
+}
+
+// TestFilesInUse: Windows renames no folder with a file that another program has open.
+func TestFilesInUse(t *testing.T) {
+	o := options(t.TempDir(), v2641)
+	oldBukkit(t, o.Dir, v1211)
+	before := contentOf(t, filepath.Dir(o.Dir))
+	reader, err := os.Open(filepath.Join(o.Dir, "region", "r.0.0.mca"))
+	must(t, err)
+	defer reader.Close()
+	if err := Run(t.Context(), o); err != nil {
+		if after := contentOf(t, filepath.Dir(o.Dir)); !maps.Equal(before, after) {
+			t.Errorf("after %v the world has changed: %v", err, namesOf(after))
+		}
+		must(t, reader.Close())
+		must(t, Run(t.Context(), o))
+	} else if runtime.GOOS == "windows" {
+		t.Error("the test does not test anything")
+	}
+	checkResult(t, o, "paper")
+	checkBackup(t, o, before, 1)
+}
+
+func TestFilesThatAreOnlyForReading(t *testing.T) {
+	o := options(filepath.Join(t.TempDir(), strings.Repeat("ein sehr langer Name für 폴더, ", 5)+"."+"x", strings.Repeat("x", 100)), v2641)
+	oldBukkit(t, o.Dir, v1211)
+	for _, suffix := range []string{"", nether.suffix, theEnd.suffix} {
+		files, err := list(o.Dir + suffix)
+		must(t, err)
+		for _, f := range files {
+			must(t, os.Chmod(f.path, 0o444))
+		}
+	}
+	before := contentOf(t, filepath.Dir(o.Dir))
+	must(t, Run(t.Context(), o))
+	checkResult(t, o, "paper")
+	checkBackup(t, o, before, 1)
+}
+
+func TestWorldStaysLockedUntilTheEnd(t *testing.T) {
+	for _, version := range []registry.Version{v1211, v2641} { // without and with folders that are merged
+		o := options(t.TempDir(), version)
+		oldBukkit(t, o.Dir, registry.Version{Name: "1.20.4", Data: 3700})
+		stages := 0
+		o.before = func(string) error {
+			stages++
+			if l, err := store.Lock(o.Dir); !errors.Is(err, store.ErrLocked) {
+				t.Errorf("stage %d: another server can have the world, %v", stages, err)
+				_ = l.Close()
+			}
+			return nil
+		}
+		must(t, Run(t.Context(), o))
+		if stages < 10 {
+			t.Errorf("only %d stages", stages)
 		}
 	}
 }
