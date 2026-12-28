@@ -285,3 +285,28 @@ func BenchmarkInBox(b *testing.B) {
 		x.InBox(Grow(geom.AABB{Min: p, Max: p}, 1.3, 2, 1.3), visit)
 	}
 }
+
+// TestWideEntitiesAreForgotten is about the search around a place, which takes longer the wider the widest entity is.
+func TestWideEntitiesAreForgotten(t *testing.T) {
+	x := NewIndex("minecraft:overworld")
+	x.Add(at(1, 0, 64, 0, 1))
+	x.Add(at(2, 40, 64, 0, 64))
+	for range measureEvery {
+		x.Arrange()
+	}
+	if got := inBox(x, blockBox(10, 64, 0)); !slices.Equal(got, []ID{2}) {
+		t.Errorf("found %v next to a wide entity", got)
+	}
+	x.Remove(2, Discarded)
+	for range measureEvery {
+		x.Arrange()
+	}
+	if x.reach != 0.5 {
+		t.Errorf("the search still goes %v blocks too far", x.reach)
+	}
+}
+
+// blockBox is the box of one block.
+func blockBox(px, py, pz float64) geom.AABB {
+	return geom.AABB{Min: geom.Vec3{X: px, Y: py, Z: pz}, Max: geom.Vec3{X: px + 1, Y: py + 1, Z: pz + 1}}
+}
