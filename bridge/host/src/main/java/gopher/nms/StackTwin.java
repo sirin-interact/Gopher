@@ -42,7 +42,7 @@ final class StackTwin implements HostStack.Twin {
         for (int left = FRESH.size(); left > 0; left--) {
             HostStack stack = FRESH.remove().get();
             if (stack != null) {
-                stack.patch();
+                Hollow.attempt(stack::patch);
             }
         }
     }

@@ -30,6 +30,9 @@ func unexpected(packet, why string) error { return fmt.Errorf("%w: %s %s", errOr
 // login goes from the handshake to the configuration state.
 func (b *Bot) login(ctx context.Context) error {
 	host, portText, err := net.SplitHostPort(b.options.Host)
+	if b.options.Forwarded != "" {
+		host = b.options.Forwarded
+	}
 	if err != nil {
 		return fmt.Errorf("server address: %w", err)
 	}
@@ -82,10 +85,15 @@ func (l *loginState) handle(ctx context.Context, packet string) error {
 	case "login_disconnect":
 		return &Kicked{plainJSON(r.String(1 << 18))}
 	case "custom_query":
-		transaction := r.VarInt()
+		transaction, channel := r.VarInt(), r.Identifier()
+		var answer []byte
+		if l.options.Answer != nil {
+			answer = l.options.Answer(channel, r.Rest())
+		}
 		l.send("custom_query_answer", func(w *wire.Writer) {
 			w.VarInt(transaction)
-			w.Bool(false)
+			w.Bool(answer != nil)
+			w.Raw(answer)
 		})
 	case "cookie_request":
 		l.answerCookie(r.Identifier())

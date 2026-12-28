@@ -76,6 +76,10 @@ public final class Internals {
         return jars == null || new File(jars).length() == 0 ? "the official server is missing" : null;
     }
 
+    static boolean exist() {
+        return current != null;
+    }
+
     private static JarScan scan(Path plugin, InternalsList known, Logger logger) {
         try {
             return JarScan.of(plugin, known);
@@ -139,9 +143,10 @@ public final class Internals {
             OfficialData data = new OfficialData();
             Protocols protocols = new Protocols(data.access);
             Hollow objects = new Hollow(data, serverThread);
-            Connections connections = new Connections(region.openPackets(), protocols, objects, logger);
-            objects.connect(connections, connections.listen(address.join()));
+            Connections connections = new Connections(protocols, objects, logger);
             Hollow.warmUp();
+            InetSocketAddress place = address.join();
+            objects.connect(connections, connections.listen(region.openPackets(), place));
             logger.info(String.format("Prepared server internals for plugins in %.1f s", (System.nanoTime() - begin) / 1e9));
             hollow.complete(objects);
         } catch (Throwable e) {
@@ -168,7 +173,7 @@ public final class Internals {
     }
 
     public static void worldRemoved(World world) {
-        if (current != null) {
+        if (areReady()) {
             hollow().levels().forget(world);
         }
     }
@@ -183,15 +188,20 @@ public final class Internals {
 
     /** The sources that we give to commands are official ones as well, with fields that plugins and the game read. */
     public static void complete(CommandSourceStack source) {
-        if (current != null) {
-            hollow();
+        if (areReady()) {
             Handles.describe(source, source.getSender());
         }
     }
 
     /** Argument types of the game only work while its own code would parse a command. */
     public static <T> T whileParsing(CommandSender sender, Supplier<T> action) {
-        return current == null ? action.get() : ParseScope.run(sender, action);
+        return areReady() ? ParseScope.run(sender, action) : action.get();
+    }
+
+    /** Waits until they are there. Without them, or when they could not be prepared, everything else works as usual. */
+    private static boolean areReady() {
+        Internals internals = current;
+        return internals != null && internals.hollow.handle((done, failure) -> failure == null).join();
     }
 
     static Hollow hollow() {

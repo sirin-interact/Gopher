@@ -124,6 +124,17 @@ func (b *Bot) Chat(text string) error {
 	})
 }
 
+// Message sends data of a plugin or a modified client.
+func (b *Bot) Message(channel string, data []byte) error {
+	return b.act(func() error {
+		b.send("custom_payload", func(w *wire.Writer) {
+			w.String(channel)
+			w.Raw(data)
+		})
+		return nil
+	})
+}
+
 // Command runs a command, written without the slash.
 func (b *Bot) Command(line string) error {
 	if err := checkLine(line); err != nil {

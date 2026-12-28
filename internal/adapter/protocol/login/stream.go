@@ -13,9 +13,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 )
 
-// maxPacket holds until the play state. The longest valid packet is a host from BungeeCord.
-const maxPacket = 128 << 10
-
 // malformed marks input that breaks the protocol.
 type malformed struct{ err error }
 
@@ -65,7 +62,7 @@ type stream struct {
 
 func newStream(raw net.Conn, frames *frame.Encoder) *stream {
 	c := &stream{writer: writer{frames: frames, threshold: -1}, raw: raw}
-	c.in = frame.NewReader(c, maxPacket)
+	c.in = frame.NewReader(c, frame.MaxEarly)
 	if covered, ok := raw.(interface{ Cover() Cover }); ok {
 		c.cover = covered.Cover()
 	}
