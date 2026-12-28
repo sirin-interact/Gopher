@@ -133,8 +133,8 @@ func olderAnimation(r *Reader) {
 var debris = list(particle, float, float, varint)
 
 var (
-	step        = seq(vector, varint)
-	startsLater = since(mc26_4, boolean, none)
+	step         = seq(vector, varint)
+	startsAtOnce = since(mc26_4, boolean, none)
 )
 
 // path is where an entity is or, in steps, how it gets there.
@@ -150,7 +150,7 @@ func path(r *Reader) {
 		for range n {
 			step(r)
 		}
-		startsLater(r)
+		startsAtOnce(r)
 	default:
 		r.Fail(errRange)
 	}
@@ -165,7 +165,7 @@ func delta(r *Reader) {
 		r.Take(6)
 		return
 	}
-	startsLater(r)
+	startsAtOnce(r)
 	for i := int32(0); i < steps && r.Err() == nil; i++ {
 		varint(r)
 		r.Take(6)
@@ -177,7 +177,7 @@ func (r *Reader) Delta() (x, y, z int64) {
 	steps := int32(0)
 	if r.version.protocol >= mc26_3 {
 		if steps = r.VarInt() >> 1; steps > 0 {
-			startsLater(r)
+			startsAtOnce(r)
 		}
 	}
 	for i := int32(0); i == 0 || i < steps; i++ {
