@@ -64,14 +64,16 @@ func (p *Players) Load(ctx context.Context, id [16]byte) (*nbt.Compound, error) 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	data, stats, err := p.read(id)
+	data, saved, err := p.read(id)
 	if err != nil || data == nil {
 		return nil, err
 	}
 	if data, err = UpgradePlayer(ctx, p.upgrader, data, p.version); err != nil {
 		return nil, fmt.Errorf("player %s: %w", FormatUUID(id), err)
 	}
-	if stats != nil {
+	if stats, err := p.parseStats(ctx, id, saved); err != nil {
+		return nil, fmt.Errorf("statistics of player %s: %w", FormatUUID(id), err)
+	} else if stats != nil {
 		data.Put(savedStats, stats)
 	}
 	most, _ := data.Int64("WorldUUIDMost")
@@ -87,7 +89,7 @@ func (p *Players) Load(ctx context.Context, id [16]byte) (*nbt.Compound, error) 
 	return data, nil
 }
 
-func (p *Players) read(id [16]byte) (data, stats *nbt.Compound, err error) {
+func (p *Players) read(id [16]byte) (data *nbt.Compound, stats []byte, err error) {
 	unlock, err := p.lock(id)
 	if err != nil {
 		return nil, nil, err
