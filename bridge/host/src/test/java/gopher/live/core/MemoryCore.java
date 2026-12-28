@@ -1398,6 +1398,15 @@ public final class MemoryCore implements Link {
                 CoreEntity vehicle = entity(in.i32());
                 CoreEntity rider = entity(in.i32());
                 boolean on = in.bool();
+                boolean refused = fire(Events.VehicleEnter.NUMBER, o -> {
+                    o.i32(vehicle.id);
+                    o.i32(rider.id);
+                    o.bool(!on);
+                }).cancelled();
+                if (refused) {
+                    out.bool(false);
+                    return;
+                }
                 rider.set(Num.VEHICLE, on ? vehicle.id : NONE);
                 out.bool(on ? vehicle.riders.add(rider.id) : vehicle.riders.remove((Integer) rider.id));
             }
