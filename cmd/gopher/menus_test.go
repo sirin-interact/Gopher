@@ -149,6 +149,7 @@ func tryBedWars(e *evening) {
 	for i, b := range []bot{e.alice, e.bob} {
 		b.runs("bw join a1")
 		b.hears(b.Name() + " joined the game")
+		b.until("the compass", func() bool { return b.carries("minecraft:compass") == 1 })
 		b.must("hold the compass", b.Hold(0))
 		b.must("use it", b.Use())
 		b.shows(i, []key.Key{"minecraft:red_wool", "minecraft:blue_wool"}[i])
