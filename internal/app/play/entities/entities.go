@@ -72,6 +72,17 @@ type Ground interface {
 	Change(l *tick.Level, at geom.BlockPos, to registry.State) bool
 }
 
+// Feeling lets blocks react to the entities that touch them.
+type Feeling interface {
+	// Reacts tells whether a block wants to hear of what is inside of it, stands on it, or falls on it.
+	Reacts(block registry.ID) (inside, under, hit bool)
+	Inside(l *tick.Level, e *entity.Entity)
+	Step(l *tick.Level, at geom.BlockPos, e *entity.Entity)
+	Land(l *tick.Level, at geom.BlockPos, e *entity.Entity, fallen float64)
+	// Strike tells a block that a projectile has hit it.
+	Strike(l *tick.Level, at geom.BlockPos, side geom.Face, where geom.Vec3, by *entity.Entity)
+}
+
 type Rules interface {
 	Rule(l *tick.Level, name key.Key) int32
 	Difficulty(*tick.Level) uint8 // 0 is peaceful, 3 is hard
@@ -91,6 +102,7 @@ type Entities struct {
 	Types *entity.Types
 
 	partTypes [itemParts]registry.ID
+	feeling   Feeling // nil when blocks feel nothing
 	env       Env
 	data      *registry.Data
 	shapes    *entity.Shapes
@@ -183,6 +195,15 @@ func New(env Env) (*Entities, error) {
 		return nil, fmt.Errorf("biomes of version %s: %w", env.Data.Version.Name, err)
 	}
 	return s, nil
+}
+
+// SetFeeling connects the blocks, which are made after the entities.
+func (s *Entities) SetFeeling(f Feeling) {
+	s.feeling = f
+	for i := range s.touches {
+		t := &s.touches[i]
+		t.inside, t.under, t.hit = f.Reacts(registry.ID(i))
+	}
 }
 
 // SetWorldSeed names the seed of the terrain, before anything moves.

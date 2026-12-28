@@ -374,6 +374,9 @@ func (s *Entities) strikesAt(e *entity.Entity, x *Projectile, d impact) {
 		if x.flight.lands != nil {
 			x.flight.lands(s, e, x, h.Entity)
 		}
+		if h.Entity == nil && s.in(r, e) && s.feeling != nil {
+			s.feeling.Strike(r.Level, h.Block, h.Face, h.At, e)
+		}
 		if s.in(r, e) {
 			s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.death})
 			s.exit(e, entity.Discarded)
@@ -382,6 +385,9 @@ func (s *Entities) strikesAt(e *entity.Entity, x *Projectile, d impact) {
 	}
 	if h.Entity == nil {
 		s.sound(r.Level, e.Body.Pos, "minecraft:entity.arrow.hit", sourceNeutral, 1, 1.2/(s.rand.Float32()*0.2+0.9))
+		if s.feeling != nil {
+			s.feeling.Strike(r.Level, h.Block, h.Face, h.At, e)
+		}
 		return
 	}
 	s.pierce(r, e, x, h.Entity, d.speed)

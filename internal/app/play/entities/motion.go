@@ -196,6 +196,10 @@ func slide(v geom.Vec3) geom.Vec3 {
 func (w *worker) harm(e *entity.Entity, d *drift, im *entity.Immersion, f *felt, dst []tick.Intent) []tick.Intent {
 	s := w.s
 	d.grip = f.grip
+	if f.noticed {
+		l, id := w.room.Level, e.ID
+		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { s.isInside(l, id) }})
+	}
 	if f.caught {
 		d.fallen = 0
 	}

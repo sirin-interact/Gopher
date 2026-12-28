@@ -211,6 +211,9 @@ func (t *thought) live() {
 	w.space.Stick(b, &m.ground, w.s.feet(e, &m.Living))
 	f := w.feel(e, &d, speed)
 	m.grip = f.grip
+	if f.noticed {
+		t.plan(deed{do: feelsBlocks})
+	}
 	if m.kind.flutters && !b.OnGround && b.Vel.Y < 0 {
 		b.Vel.Y *= flutter
 	}
@@ -237,6 +240,17 @@ func (t *thought) land(f *felt) {
 	}
 	if !b.OnGround {
 		return
+	}
+	below := b.Pos
+	below.Y -= sole
+	state, _ := t.w.room.Blocks.Get(blockAt(below))
+	if about := &t.w.s.touches[t.w.s.data.States[state].Block]; about.under || about.hit && m.Fallen > 0 {
+		if about.hit && m.Fallen > 0 {
+			t.plan(deed{do: fallsOn, at: below, n: float32(m.Fallen)})
+		}
+		if about.under {
+			t.plan(deed{do: stepsOn, at: below})
+		}
 	}
 	if m.Fallen > 0 && !m.Dead() {
 		if damage, points := t.w.s.impact(t.w.space, t.e, b, &m.Living, d); points > 0 {
@@ -314,6 +328,8 @@ func (t *thought) bear(f *felt) {
 		m.Fire = 0
 	}
 }
+
+const sole = 0.2 // how far below the feet the block is that carries somebody
 
 const (
 	sunOdds = 25 // one of so many ticks in the sun sets on fire
