@@ -257,6 +257,12 @@ func TestRecipes(t *testing.T) {
 			}
 			r.wantErr("a recipe that is gone", core.RecipeRemove(name), ErrArgument)
 		}
+		for range 2 { // every plugin host begins with the recipes of the game
+			if err := core.RecipeAdd("my:cut", form("stonecutting", "ingredient", stone)); err != nil {
+				t.Error(err)
+			}
+			r.api.Reset()
+		}
 		for _, bad := range []any{
 			nil, "x", form("crafting_shaped"), form("crafting_shaped", "pattern", nbt.NewList(nbt.String, "AB"), "key", nbt.NewCompound().Put("A", stone)),
 			form("crafting_shaped", "pattern", nbt.NewList(nbt.String, "A", "AA"), "key", nbt.NewCompound().Put("A", stone)),

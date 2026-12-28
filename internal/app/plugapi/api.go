@@ -223,6 +223,10 @@ func (a *API) Reset() {
 	for _, release := range a.tickets {
 		release()
 	}
+	if a.game.Recipes != nil {
+		a.game.Recipes.Restore()
+	}
+	a.motd = nil
 	a.forget()
 }
 
