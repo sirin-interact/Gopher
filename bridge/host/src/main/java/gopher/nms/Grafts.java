@@ -1,9 +1,7 @@
 package gopher.nms;
 
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassElement;
@@ -23,7 +21,6 @@ import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.reflect.AccessFlag;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -33,6 +30,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * Members that plugins find on a real server, but not in the official classes or the API. grafts.txt lists them together
@@ -59,38 +57,71 @@ final class Grafts {
             String target, List<Integer> passed) {}
 
     /** The others are the superclass of a new class, or interfaces that an existing one gets. Its code gets other numbers. */
-    private record Owner(Kind kind, List<String> others, List<Member> members, Map<Integer, Integer> numbers) {}
+    private record Owner(String name, Kind kind, List<String> others, List<Member> members, Map<Integer, Integer> numbers) {}
 
     private final Map<String, Owner> owners = new LinkedHashMap<>();
     private final Map<String, String> imports = new HashMap<>();
     /** Classes that get another superclass, which extends the present one. */
     private final Map<String, String> parents = new HashMap<>();
+    private final Differences version;
 
     Grafts() {
-        try (InputStream in = Grafts.class.getResourceAsStream(TABLE);
-                BufferedReader lines = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
-            Owner owner = null;
-            for (String line = lines.readLine(); line != null; line = lines.readLine()) {
-                if (line.isEmpty() || line.startsWith("#")) {
-                    continue;
+        this(Differences.here());
+    }
+
+    Grafts(Differences version) {
+        this.version = version;
+        read(Differences.lines(TABLE));
+        read(version.grafts);
+    }
+
+    private void read(List<String> lines) {
+        Owner owner = null;
+        for (String line : lines) {
+            String[] words = line.split(" ");
+            switch (words[0]) {
+                case "use" -> imports.put(words[1].substring(words[1].lastIndexOf('.') + 1), words[1]);
+                case "parent" -> parents.put(words[1], name(words[2]));
+                case "in", "class", "abstract", "interface" -> {
+                    Kind kind = words[0].equals("in") ? Kind.EXISTING : Kind.valueOf(words[0].toUpperCase(Locale.ROOT));
+                    List<String> others = Arrays.stream(words).skip(3).map(this::name).filter(other -> !version.lacks(other)).toList();
+                    owner = owners.computeIfAbsent(name(words[1]), name -> new Owner(name, kind, others, new ArrayList<>(), new HashMap<>()));
                 }
-                String[] words = line.split(" ");
-                switch (words[0]) {
-                    case "use" -> imports.put(words[1].substring(words[1].lastIndexOf('.') + 1), words[1]);
-                    case "parent" -> parents.put(words[1], name(words[2]));
-                    case "in", "class", "abstract", "interface" -> {
-                        Kind kind = words[0].equals("in") ? Kind.EXISTING : Kind.valueOf(words[0].toUpperCase(Locale.ROOT));
-                        owner = new Owner(kind, Arrays.stream(words).skip(3).map(this::name).toList(), new ArrayList<>(),
-                                new HashMap<>());
-                        owners.put(name(words[1]), owner);
+                case "number" -> owner.numbers.put(Integer.valueOf(words[1]), Integer.valueOf(words[2]));
+                default -> {
+                    Member member = member(line);
+                    if (exists(owner, member)) {
+                        owner.members.add(member);
                     }
-                    case "number" -> owner.numbers.put(Integer.valueOf(words[1]), Integer.valueOf(words[2]));
-                    default -> owner.members.add(member(line));
                 }
             }
-        } catch (IOException e) {
-            throw new UncheckedIOException("reading " + TABLE, e);
         }
+        owners.keySet().removeIf(version::lacks);
+    }
+
+    private boolean exists(Owner owner, Member member) {
+        return !version.lacks(owner.name, member.name) && types(member).stream().noneMatch(version::lacks);
+    }
+
+    /** All types that a member names. */
+    private static List<String> types(Member member) {
+        List<ClassDesc> types = new ArrayList<>(List.of(member.type));
+        if (member.method != null) {
+            types.addAll(member.method.parameterList());
+        }
+        return types.stream().map(Grafts::element).filter(type -> !type.isPrimitive()).map(Grafts::nameOf).toList();
+    }
+
+    private static ClassDesc element(ClassDesc type) {
+        ClassDesc element = type;
+        while (element.isArray()) {
+            element = element.componentType();
+        }
+        return element;
+    }
+
+    private static String nameOf(ClassDesc type) {
+        return type.packageName() + '.' + type.displayName();
     }
 
     private Member member(String line) {
@@ -110,21 +141,32 @@ final class Grafts {
     }
 
     private String name(String type) {
-        return imports.getOrDefault(type, type);
+        return version.type(imports.getOrDefault(type, type));
     }
 
     private ClassDesc type(String name) {
         if (name.endsWith("[]")) {
             return type(name.substring(0, name.length() - 2)).arrayType();
         }
-        ClassDesc primitive = PRIMITIVES.get(name);
-        return primitive == null ? ClassDesc.of(name(name)) : primitive;
+        String here = name(name);
+        ClassDesc primitive = PRIMITIVES.get(here);
+        return primitive == null ? ClassDesc.of(here) : primitive;
     }
 
     /** Whether the class exists already and has to be changed. */
     boolean concerns(String className) {
         Owner owner = owners.get(className);
         return owner != null && owner.kind == Kind.EXISTING || parents.containsKey(className);
+    }
+
+    Stream<String> changedClasses() {
+        return owners.values().stream().filter(owner -> owner.kind == Kind.EXISTING).map(Owner::name);
+    }
+
+    /** Every type that a line names. */
+    Stream<String> namedTypes() {
+        return owners.values().stream().flatMap(owner -> Stream.concat(Stream.of(owner.name),
+                owner.members.stream().flatMap(member -> types(member).stream())));
     }
 
     /** The classes that exist nowhere else. */
@@ -324,10 +366,7 @@ final class Grafts {
     }
 
     private static ClassDesc erased(ClassDesc type) {
-        ClassDesc element = type;
-        while (element.isArray()) {
-            element = element.componentType();
-        }
+        ClassDesc element = element(type);
         if (element.isPrimitive()) {
             return type;
         }

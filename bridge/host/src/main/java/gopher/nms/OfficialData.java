@@ -40,9 +40,7 @@ final class OfficialData {
         Object wanted = constant(loader, singleWorldLayer ? "WORLD_REGISTRIES" : "WORLDGEN_REGISTRIES");
         Object lookups = callStatic(tagLoader, "buildUpdatedLookups",
                 call(initial, "getAccessForLoading", worldLayer), tags);
-        Executor here = Runnable::run;
-        Object loaded = callStatic(loader, "load", resources, lookups, wanted, here);
-        layers = call(initial, "replaceFrom", worldLayer, List.of(settled(loaded)));
+        layers = call(initial, "replaceFrom", worldLayer, List.of(load(loader, resources, lookups, wanted)));
         access = call(layers, "compositeAccess");
         tags.forEach(tag -> call(tag, "apply"));
         Class<?> builtIn = type("core.registries.BuiltInRegistries");
@@ -52,8 +50,12 @@ final class OfficialData {
         }
     }
 
-    private static Object settled(Object result) {
-        return result instanceof CompletableFuture<?> future ? future.join() : result;
+    private static Object load(Class<?> loader, Object resources, Object lookups, Object wanted) {
+        if (Official.hasMethod(loader, "load", 3)) {
+            return callStatic(loader, "load", resources, lookups, wanted); // before 26.1
+        }
+        Executor here = Runnable::run;
+        return ((CompletableFuture<?>) callStatic(loader, "load", resources, lookups, wanted, here)).join();
     }
 
     private static Object vanillaPack() {

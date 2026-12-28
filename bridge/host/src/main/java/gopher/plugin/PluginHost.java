@@ -376,6 +376,10 @@ public final class PluginHost implements DependencyContext {
         giveUp(entry);
         Throwable reason = e instanceof InvalidPluginException && e.getCause() != null ? e.getCause() : e;
         logger.log(Level.SEVERE, what + " " + entry.meta.getDisplayName(), reason);
+        if (entry.relinker != null && InternalsList.lacksTranslation(entry.relinker.report().internals(), e)) {
+            logger.severe(entry.name() + " uses server internals under the names of Spigot, and only those of Mojang are here. "
+                    + "It needs a version of the plugin that uses these on Paper, or Minecraft 26.1 or newer, where everybody does");
+        }
     }
 
     /** Adapts one class. Called by the class loader of the API. */

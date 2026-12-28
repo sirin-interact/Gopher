@@ -25,6 +25,7 @@ import java.util.Locale;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextColor;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.inventory.EquipmentSlot;
@@ -166,6 +167,10 @@ public final class Bridges {
     public static Object toOfficialTeamColor(NamedTextColor color) {
         return color == null ? null
                 : constant(type("world.scores.TeamColor"), color.toString().toUpperCase(Locale.ROOT));
+    }
+
+    public static Object toOfficialTeamColor(TextColor color) {
+        return color == null ? null : toOfficialTeamColor(NamedTextColor.nearestTo(color));
     }
 
     public static Object toOfficial(EquipmentSlot slot) {

@@ -2,6 +2,7 @@ package gopher.live.schedule;
 
 import gopher.live.Live;
 import gopher.live.entity.HostEntity;
+import gopher.plugin.PluginLog;
 import io.papermc.paper.threadedregions.scheduler.EntityScheduler;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import java.util.LinkedHashMap;
@@ -63,7 +64,7 @@ public final class EntityTasks implements EntityScheduler {
             try {
                 entry.getValue().run();
             } catch (Throwable e) {
-                entry.getKey().getOwningPlugin().getLogger().log(Level.WARNING,
+                PluginLog.failure(entry.getKey().getOwningPlugin(), Level.WARNING,
                         "The retired callback for " + entity + " generated an exception", e);
             }
         }

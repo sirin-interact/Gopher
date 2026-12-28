@@ -1,0 +1,14 @@
+# What 26.4 changed in the official classes that Gopher touches, so 26.3 and older do not have it.
+#   was TYPE TYPE        the first one was called like the second one, or the second one stood in its place
+#   without TYPE         there was nothing like it. Lines of grafts.txt that name it are left out
+#   without TYPE.NAME    the type had no such member
+# Everything else is a line like those in grafts.txt, for these versions only.
+
+was net.minecraft.core.HolderGetter$Provider net.minecraft.core.HolderLookup$Provider
+without net.minecraft.commands.CommandBox
+without net.minecraft.commands.ParseContext
+without net.minecraft.commands.arguments.ValidationWrapper
+without net.minecraft.commands.suggestions.SuggestionContext
+
+in net.minecraft.network.protocol.handshake.ClientIntentionPacket
+number 255 32767
