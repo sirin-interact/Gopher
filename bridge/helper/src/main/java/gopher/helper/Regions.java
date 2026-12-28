@@ -18,6 +18,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -65,28 +66,32 @@ final class Regions {
     record Place(int x, int z, int saved) {
     }
 
-    /** Lists every chunk in the folder. */
-    List<Place> all() throws IOException {
-        List<Place> found = new ArrayList<>();
+    /** Lists the chunks of every file in the folder. */
+    Map<Path, List<Place>> all() throws IOException {
+        Map<Path, List<Place>> found = new HashMap<>();
         if (!Files.isDirectory(folder)) {
             return found;
         }
         try (DirectoryStream<Path> files = Files.newDirectoryStream(folder, "r.*.mca")) {
             for (Path file : files) {
                 Matcher name = NAME.matcher(file.getFileName().toString());
-                if (!name.matches()) {
-                    continue;
-                }
-                Region region = new Region(Integer.parseInt(name.group(1)), Integer.parseInt(name.group(2)));
-                Table table = open(region);
-                for (int i = 0; i < ENTRIES; i++) {
-                    if (table.places[i] != 0) {
-                        found.add(new Place(region.x << 5 | i & 31, region.z << 5 | i >> 5, Math.max(table.times[i], 1)));
-                    }
+                if (name.matches()) {
+                    found.put(file, places(new Region(Integer.parseInt(name.group(1)), Integer.parseInt(name.group(2)))));
                 }
             }
         }
         return found;
+    }
+
+    private List<Place> places(Region region) throws IOException {
+        List<Place> places = new ArrayList<>();
+        Table table = open(region);
+        for (int i = 0; i < ENTRIES; i++) {
+            if (table.places[i] != 0) {
+                places.add(new Place(region.x << 5 | i & 31, region.z << 5 | i >> 5, Math.max(table.times[i], 1)));
+            }
+        }
+        return places;
     }
 
     private static int entry(int x, int z) {

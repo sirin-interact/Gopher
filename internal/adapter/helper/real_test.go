@@ -2,6 +2,7 @@ package helper
 
 import (
 	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -315,6 +316,52 @@ func TestTerrainGoesOnAfterACrash(t *testing.T) {
 		})
 		if done != 64 {
 			t.Errorf("%d chunks", done)
+		}
+	})
+}
+
+// keptIn lists the chunks of all region files below a folder.
+func keptIn(tb testing.TB, root string) map[geom.ChunkPos]bool {
+	tb.Helper()
+	kept := map[geom.ChunkPos]bool{}
+	must(tb, filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		var x, z int32
+		if n, _ := fmt.Sscanf(filepath.Base(path), "r.%d.%d.mca", &x, &z); err != nil || entry.IsDir() || n < 2 || filepath.Base(filepath.Dir(path)) != "region" {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		for i := range int32(min(1024, len(b)/4)) {
+			if binary.BigEndian.Uint32(b[4*i:]) != 0 {
+				kept[geom.ChunkPos{X: x<<5 + i&31, Z: z<<5 + i>>5}] = true
+			}
+		}
+		return err
+	}))
+	return kept
+}
+
+// TestSavedChunksLeaveOurFiles looks at what is left when the core has saved every finished chunk.
+func TestSavedChunksLeaveOurFiles(t *testing.T) {
+	eachEdition(t, func(t *testing.T, e edition) {
+		dir, own := t.TempDir(), t.TempDir()
+		saved := e.chunks(t, dir, nil)
+		d := dimension(t, e.data, "minecraft:overworld")
+		h := e.helper(t, func(o *Options) { o.Dir = own })
+		e.open(t, h, dir)
+		var images []*world.Image
+		e.generate(t, h, d, square(3), 4, func(c *world.Column, _ []*nbt.Compound) { images = append(images, saved.Freeze(c, nil)) })
+		must(t, h.Close())
+		if kept := keptIn(t, own); !kept[geom.ChunkPos{X: 1, Z: 1}] || !kept[geom.ChunkPos{X: 3, Z: 1}] || kept[geom.ChunkPos{X: 8, Z: 1}] {
+			t.Errorf("%d chunks are kept, but not those that are needed", len(kept))
+		}
+		must(t, saved.Save(t.Context(), images))
+		h = e.helper(t, func(o *Options) { o.Dir = own })
+		e.open(t, h, dir)
+		_, err := h.Origin(t.Context())
+		must(t, err)
+		must(t, h.Close())
+		if kept := keptIn(t, own); kept[geom.ChunkPos{X: 1, Z: 1}] || !kept[geom.ChunkPos{X: 3, Z: 1}] {
+			t.Errorf("%d chunks are left, but not those that are needed", len(kept))
 		}
 	})
 }

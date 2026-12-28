@@ -13,8 +13,10 @@ import static gopher.helper.Reflect.set;
 import gopher.helper.ChunkForm.Finished;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
@@ -233,11 +235,19 @@ final class Dimension implements Source {
         writer.execute(() -> Storage.own(storage, "store", position, (Supplier<?>) () -> null));
     }
 
-    /** Removes chunks from our files that the core has saved since. */
+    /** Removes chunks from our files that the core has saved since. It must run before the game opens them. */
     void sweep() throws IOException {
-        for (Regions.Place place : own.all()) {
-            if (world.saved(place.x(), place.z()) >= place.saved()) {
-                remove(position(place.x(), place.z()));
+        for (Map.Entry<Path, List<Regions.Place>> file : own.all().entrySet()) {
+            List<Regions.Place> saved = new ArrayList<>();
+            for (Regions.Place place : file.getValue()) {
+                if (world.saved(place.x(), place.z()) >= place.saved()) {
+                    saved.add(place);
+                }
+            }
+            if (saved.size() == file.getValue().size()) {
+                Files.delete(file.getKey());
+            } else {
+                saved.forEach(place -> remove(position(place.x(), place.z())));
             }
         }
     }
