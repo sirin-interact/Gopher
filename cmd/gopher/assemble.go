@@ -47,7 +47,7 @@ const (
 // assemble builds everything that needs the version data. It runs on the tick goroutine.
 func (s *site) assemble(context.Context, *server.Server) (*server.Game, error) {
 	s.log.Infof("Loaded the data of Minecraft %s with %d blocks and %d items", s.data.Version.Name, len(s.data.Blocks), len(s.data.Items))
-	s.helper = s.newHelper(s.files)
+	s.helper = s.newHelper()
 	files, err := s.openFiles()
 	if err != nil {
 		return nil, err

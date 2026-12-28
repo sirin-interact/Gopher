@@ -28,7 +28,7 @@ const (
 var helperDir = filepath.Join(".gopher", "helper")
 
 // newHelper prepares the JVM that runs Minecraft's own code. It does not start before the first call.
-func (s *site) newHelper(files *provision.Provisioner) *helper.Helper {
+func (s *site) newHelper() *helper.Helper {
 	rest := usualRest
 	if s.shares.Cramped() {
 		rest = crampedRest
@@ -36,7 +36,7 @@ func (s *site) newHelper(files *provision.Provisioner) *helper.Helper {
 	var first sync.Once
 	return helper.New(helper.Options{
 		EULAAccepted: s.agreed || !needsEULA,
-		Runtime:      func(ctx context.Context) (helper.Runtime, error) { return s.runtime(ctx, files) },
+		Runtime:      s.runtime,
 		Data:         s.data,
 		Dir:          helperDir,
 		Heap:         s.shares.HelperHeap(),
@@ -58,12 +58,12 @@ func (s *site) introduceHelper() {
 }
 
 // runtime looks for Java at every start of the helper, so that an operator can install it meanwhile.
-func (s *site) runtime(ctx context.Context, files *provision.Provisioner) (helper.Runtime, error) {
+func (s *site) runtime(ctx context.Context) (helper.Runtime, error) {
 	java, err := provision.FindJava(ctx, s.line.Java)
 	if err != nil {
 		return helper.Runtime{}, err
 	}
-	jars, err := files.ServerJars(ctx, s.terminal.version)
+	jars, err := s.files.ServerJars(ctx, s.terminal.version)
 	return helper.Runtime{Java: java.Path, Major: java.Major, ClassPath: jars}, err
 }
 

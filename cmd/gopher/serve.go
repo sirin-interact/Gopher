@@ -118,7 +118,7 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 		s.flags = plan.Flags
 		s.host = s.newHost()
 		o.Host = s.host
-		o.Prepare = append(o.Prepare, func(ctx context.Context) error { return s.prepareHost(ctx, s.files, packed) })
+		o.Prepare = append(o.Prepare, func(ctx context.Context) error { return s.prepareHost(ctx, packed) })
 	}
 	s.server = server.New(o)
 	quit := make(chan struct{})
