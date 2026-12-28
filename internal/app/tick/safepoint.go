@@ -101,6 +101,8 @@ func (e *Engine) Wait(ctx context.Context, done <-chan struct{}) error {
 	if e.InParallel() {
 		panic("tick: Wait called while workers are running")
 	}
+	e.waits.Add(1)
+	defer e.waits.Add(-1)
 	for {
 		e.Serve()
 		select {
@@ -117,6 +119,9 @@ func (e *Engine) Wait(ctx context.Context, done <-chan struct{}) error {
 		}
 	}
 }
+
+// Waiting reports whether the tick goroutine waits for work in the background. Any goroutine may ask.
+func (e *Engine) Waiting() bool { return e.waits.Load() > 0 }
 
 // Serve runs the waiting Reenter calls. A plugin host that waits for the JVM calls it after every Signal.
 func (e *Engine) Serve() {
