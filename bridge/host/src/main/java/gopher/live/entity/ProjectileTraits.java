@@ -1,6 +1,5 @@
 package gopher.live.entity;
 
-import gopher.gen.OpException;
 import gopher.live.FieldTable;
 import gopher.live.Live;
 import gopher.value.item.HostStack;
@@ -26,16 +25,8 @@ public final class ProjectileTraits {
     private ProjectileTraits() {}
 
     public static ProjectileSource getShooter(HostEntity self) {
-        if (self.isGone()) {
-            return null;
-        }
-        try {
-            return Live.entities().byId(Live.core().entityShooter(self.getEntityId())) instanceof ProjectileSource source
-                    ? source : null;
-        } catch (OpException e) {
-            Live.requireGone(e);
-            return null;
-        }
+        Integer shooter = self.ask(Live.core()::entityShooter);
+        return shooter != null && Live.entities().byId(shooter) instanceof ProjectileSource source ? source : null;
     }
 
     public static void setShooter(HostEntity self, ProjectileSource shooter) {

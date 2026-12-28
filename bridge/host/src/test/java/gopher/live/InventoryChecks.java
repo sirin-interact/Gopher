@@ -10,14 +10,20 @@ import static gopher.value.Check.same;
 
 import gopher.live.inventory.HostInventory;
 import gopher.value.nbt.Snbt;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.HandlerList;
+import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
@@ -55,6 +61,31 @@ final class InventoryChecks {
         holds(chest.isEmpty(), "empty");
         fails(IllegalArgumentException.class, () -> Bukkit.createInventory(null, 10));
         fails(IndexOutOfBoundsException.class, () -> chest.getItem(9));
+    }
+
+    /** The numbers of windows come again. */
+    public static void windowsAreNotTakenForOlderOnes() {
+        Player alice = player("Alice");
+        core.numberWindowsFrom(7);
+        Inventory first = Bukkit.createInventory(null, 9);
+        Inventory second = Bukkit.createInventory(null, 18);
+        alice.openInventory(first);
+        core.closeWindow(alice.getEntityId(), "PLAYER");
+        core.numberWindowsFrom(7);
+        List<Inventory> clicked = new ArrayList<>();
+        Listener listener = new Listener() {
+            @EventHandler
+            void on(InventoryClickEvent event) {
+                clicked.add(event.getInventory());
+            }
+        };
+        core.open(alice.getEntityId(), ((gopher.live.inventory.HostInventory) second).id());
+        Bukkit.getPluginManager().registerEvents(listener, Anybody.PLUGIN);
+        LiveChecks.runtime.plugins().subscriptions().refresh();
+        core.click(alice.getEntityId(), 0);
+        HandlerList.unregisterAll(listener);
+        same(List.of(second), clicked);
+        alice.closeInventory();
     }
 
     /** A stack from a slot changes the slot, but only while the slot still holds it. */

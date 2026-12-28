@@ -1,6 +1,7 @@
 package gopher.live;
 
 import static gopher.live.LiveChecks.core;
+import static gopher.live.LiveChecks.elsewhere;
 import static gopher.live.LiveChecks.player;
 import static gopher.live.LiveChecks.ticks;
 import static gopher.live.LiveChecks.world;
@@ -20,6 +21,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.DyeColor;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.World;
 import org.bukkit.NamespacedKey;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
@@ -133,6 +135,50 @@ final class EntityChecks {
         same(cow, rider.getVehicle());
         fails(IllegalArgumentException.class, () -> cow.addPassenger(cow));
         holds(rider.leaveVehicle() && cow.isEmpty(), "dismounted");
+    }
+
+    /** In another world the core gives an entity another number. Plugins that hold it need not know. */
+    public static void entitiesLiveOnInOtherWorlds() {
+        Player alice = player("Alice");
+        Cow cow = world().spawn(place(), Cow.class);
+        int before = cow.getEntityId();
+        int[] ran = {0};
+        List<String> retired = new ArrayList<>();
+        cow.getScheduler().runAtFixedRate(Anybody.PLUGIN, task -> ran[0]++, () -> retired.add("retired"), 1, 1);
+        alice.hideEntity(Anybody.PLUGIN, cow);
+        cow.setVisibleByDefault(false);
+        alice.showEntity(Anybody.PLUGIN, cow);
+        World nether = Bukkit.getWorld("world_nether");
+        holds(cow.teleport(new Location(nether, 1, 70, 1)), "gone");
+        holds(cow.isValid() && cow.getEntityId() != before, "alive under another number");
+        same(nether, cow.getWorld());
+        same(70.0, cow.getLocation().getY());
+        same(true, Bukkit.getEntity(cow.getUniqueId()) == cow);
+        holds(!cow.isVisibleByDefault() && alice.canSee(cow), "seen as before");
+        cow.setGlowing(true);
+        holds(cow.isGlowing(), "changed as before");
+        ticks(3);
+        same(3, ran[0]);
+        same(List.of(), retired);
+        core.kill(cow.getEntityId());
+        holds(cow.isDead() && alice.canSee(cow), "dead, and nobody has an opinion on it");
+        same(List.of("retired"), retired);
+        same(70.0, cow.getLocation().getY());
+    }
+
+    /** Another thread may ask for an entity before the server thread hears of its end. */
+    public static void otherThreadsMeetTheDead() throws InterruptedException {
+        Cow cow = world().spawn(place(), Cow.class);
+        Runnable news = core.killSilently(cow.getEntityId());
+        elsewhere(() -> {
+            same(place(), cow.getLocation());
+            holds(cow.isDead() && !cow.isValid(), "dead");
+            same(0.0, cow.getHealth());
+            same(null, Bukkit.getEntity(cow.getUniqueId()));
+        });
+        news.run();
+        holds(cow.isDead(), "still dead");
+        same(place(), cow.getLocation());
     }
 
     /** What has died shows its last state, and nothing can be done to it. */

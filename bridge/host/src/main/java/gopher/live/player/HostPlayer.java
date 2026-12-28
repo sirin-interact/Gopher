@@ -80,9 +80,12 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerKickEvent;
+import org.bukkit.event.player.PlayerRegisterChannelEvent;
+import org.bukkit.event.player.PlayerUnregisterChannelEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.BookMeta;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.messaging.Messenger;
 import org.bukkit.plugin.messaging.StandardMessenger;
 import org.bukkit.util.Vector;
 
@@ -95,6 +98,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
     private static final int MILLIS_PER_TICK = 50;
     private static final int EVERY_CATEGORY = -1;
     private static final int DEFAULT_ORDER = 0;
+    private static final int MOST_CHANNELS = 128;
     private static final Num[] REMEMBERED = {Num.HEALTH, Num.MAXHEALTH, Num.ABSORPTION, Num.FOOD, Num.SATURATION,
         Num.EXHAUSTION, Num.MODE, Num.LEVEL, Num.LEVELBAR, Num.TOTALEXPERIENCE, Num.FLYSPEED, Num.WALKSPEED,
         Num.HELDSLOT, Num.AGE, Num.FIRE, Num.FALLEN};
@@ -147,9 +151,9 @@ public abstract class HostPlayer extends HostHuman implements Player {
     }
 
     @Override
-    protected double lastNumber(Num what) {
+    protected double lastNumber(Num what, EntityInfo last) {
         double[] numbers = lastNumbers;
-        return numbers == null || numbers[what.ordinal()] == 0 ? super.lastNumber(what) : numbers[what.ordinal()];
+        return numbers == null || numbers[what.ordinal()] == 0 ? super.lastNumber(what, last) : numbers[what.ordinal()];
     }
 
     @Override
@@ -447,12 +451,15 @@ public abstract class HostPlayer extends HostHuman implements Player {
         return banned(HostBanList.addresses().addBan(getAddress().getAddress(), reason, length, source), reason, kick);
     }
 
-    /** Clients name the channels they listen to in messages of their own. */
+    /** Clients name the channels they listen to in messages of their own, and may name as many as they like. */
     public void listens(String channel, boolean on) {
-        if (on) {
-            channels.add(channel);
-        } else {
-            channels.remove(channel);
+        if (channel.isEmpty() || channel.length() > Messenger.MAX_CHANNEL_SIZE
+                || on && channels.size() >= MOST_CHANNELS) {
+            return;
+        }
+        if (on ? channels.add(channel) : channels.remove(channel)) {
+            Bukkit.getPluginManager().callEvent(on ? new PlayerRegisterChannelEvent(this, channel)
+                    : new PlayerUnregisterChannelEvent(this, channel));
         }
     }
 
@@ -954,6 +961,13 @@ public abstract class HostPlayer extends HostHuman implements Player {
     /** The numbers of entities are never used again, so nobody new can be hidden by mistake. */
     public void forget(int entity) {
         exceptions.remove(entity);
+    }
+
+    public void renumber(int entity, int now) {
+        Set<Plugin> plugins = exceptions.remove(entity);
+        if (plugins != null) {
+            exceptions.put(now, plugins);
+        }
     }
 
     @Override

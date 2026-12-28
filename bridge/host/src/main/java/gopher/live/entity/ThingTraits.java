@@ -1,6 +1,6 @@
 package gopher.live.entity;
 
-import gopher.gen.OpException;
+import gopher.gen.Item;
 import gopher.live.FieldTable;
 import gopher.live.Live;
 import gopher.live.world.Places;
@@ -40,13 +40,8 @@ public final class ThingTraits {
 
         /** Changes of the stack reach the entity, as plugins expect. */
         public static ItemStack getItemStack(HostEntity self) {
-            try {
-                return self.isGone() ? Stacks.empty() : Stacks.mirror(Live.core().entityItem(self.getEntityId()),
-                        stack -> setItemStack(self, stack));
-            } catch (OpException e) {
-                Live.requireGone(e);
-                return Stacks.empty();
-            }
+            Item stored = self.ask(Live.core()::entityItem);
+            return stored == null ? Stacks.empty() : Stacks.mirror(stored, stack -> setItemStack(self, stack));
         }
 
         public static void setItemStack(HostEntity self, ItemStack stack) {

@@ -19,6 +19,7 @@ import gopher.live.boss.Bars;
 import gopher.live.entity.Teleports;
 import gopher.live.player.HostPlayer;
 import gopher.live.world.Places;
+import gopher.live.world.Worlds;
 import gopher.value.damage.DamageSources;
 import gopher.value.item.Stacks;
 import io.papermc.paper.block.bed.BedEnterAction;
@@ -67,6 +68,7 @@ import org.bukkit.event.player.PlayerToggleFlightEvent;
 import org.bukkit.event.player.PlayerToggleSneakEvent;
 import org.bukkit.event.player.PlayerToggleSprintEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.plugin.messaging.Messenger;
 
 /** What players do and what happens to them. */
 final class PlayerEvents {
@@ -202,7 +204,8 @@ final class PlayerEvents {
 
     private static void moved(Location before, Location now, Loc original, Consumer<Loc> set) {
         if (now != before || now.getX() != original.x() || now.getY() != original.y() || now.getZ() != original.z()
-                || now.getYaw() != original.yaw() || now.getPitch() != original.pitch()) {
+                || now.getYaw() != original.yaw() || now.getPitch() != original.pitch()
+                || Worlds.idOf(now.getWorld()) != original.w()) {
             set.accept(Places.toWire(now));
         }
     }
@@ -219,9 +222,14 @@ final class PlayerEvents {
         Location to = Wire.location(e.to());
         PlayerTeleportEvent event = new PlayerTeleportEvent(Wire.player(e.p()), Wire.location(e.from()), to,
                 cause(e.cause()), Teleports.relative(e.flags()));
-        if (EventBridge.call(e, event)) {
-            moved(to, event.getTo(), e.to(), e::to);
+        if (!EventBridge.call(e, event)) {
+            return;
         }
+        if (event.getTo() == null) {
+            e.cancelled(true);
+            return;
+        }
+        moved(to, event.getTo(), e.to(), e::to);
     }
 
     private static PlayerTeleportEvent.TeleportCause cause(String name) {
@@ -398,7 +406,9 @@ final class PlayerEvents {
             }
             return;
         }
-        Bukkit.getMessenger().dispatchIncomingMessage(player, e.channel(), e.data());
+        if (e.channel().length() <= Messenger.MAX_CHANNEL_SIZE) {
+            Bukkit.getMessenger().dispatchIncomingMessage(player, e.channel(), e.data());
+        }
     }
 
     private static void bed(Events.PlayerBedEnter e) {

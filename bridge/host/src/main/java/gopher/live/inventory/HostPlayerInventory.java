@@ -3,7 +3,6 @@ package gopher.live.inventory;
 import gopher.boot.HostContext;
 import gopher.gen.Item;
 import gopher.gen.Num;
-import gopher.gen.OpException;
 import gopher.live.Live;
 import gopher.live.entity.HostEntity;
 import gopher.value.item.HostStack;
@@ -65,55 +64,32 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
 
     @Override
     protected HostStack read(int slot) {
-        if (!entity.isGone()) {
-            try {
-                return Stacks.fromWire(Live.core().playerInvItem(owner.getEntityId(), (short) slot));
-            } catch (OpException e) {
-                Live.requireGone(e);
-            }
-        }
-        return atTheEnd().get(slot);
+        Item item = entity.ask(id -> Live.core().playerInvItem(id, (short) slot));
+        return item == null ? atTheEnd().get(slot) : Stacks.fromWire(item);
     }
 
     @Override
     protected List<HostStack> readAll() {
-        if (entity.isGone()) {
+        List<Item> items = entity.ask(Live.core()::playerInvAll);
+        if (items == null) {
             return atTheEnd();
         }
-        try {
-            List<HostStack> all = new ArrayList<>(SIZE);
-            for (Item item : Live.core().playerInvAll(owner.getEntityId())) {
-                all.add(Stacks.fromWire(item));
-            }
-            return all;
-        } catch (OpException e) {
-            Live.requireGone(e);
-            return atTheEnd();
+        List<HostStack> all = new ArrayList<>(SIZE);
+        for (Item item : items) {
+            all.add(Stacks.fromWire(item));
         }
+        return all;
     }
 
     @Override
     protected void write(int slot, ItemStack item) {
-        if (entity.isGone()) {
-            return;
-        }
-        try {
-            Live.core().playerSetInvItem(owner.getEntityId(), (short) slot, Stacks.toWire(item));
-        } catch (OpException e) {
-            Live.requireGone(e);
-        }
+        entity.change(core -> core.playerSetInvItem(owner.getEntityId(), (short) slot, Stacks.toWire(item)));
     }
 
     @Override
     protected void writeAll(List<ItemStack> items) {
-        if (entity.isGone()) {
-            return;
-        }
-        try {
-            Live.core().playerSetInvAll(owner.getEntityId(), items.stream().map(Stacks::toWire).toList());
-        } catch (OpException e) {
-            Live.requireGone(e);
-        }
+        List<Item> stored = items.stream().map(Stacks::toWire).toList();
+        entity.change(core -> core.playerSetInvAll(owner.getEntityId(), stored));
     }
 
     @Override

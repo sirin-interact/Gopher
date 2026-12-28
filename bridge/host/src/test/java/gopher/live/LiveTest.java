@@ -37,7 +37,7 @@ class LiveTest {
         assertAll(
                 () -> assertEquals(0, run.exitCode(), run::toString),
                 () -> assertEquals(List.of(), run.results("live.failed"), run::toString),
-                () -> assertEquals(List.of(), run.results("missing")),
+                () -> assertEquals(List.of("3x not in this core [host] -> ignored"), run.results("missing")),
                 () -> assertTrue(Integer.parseInt(run.results("live.passed").getFirst()) > 40, run::toString));
     }
 

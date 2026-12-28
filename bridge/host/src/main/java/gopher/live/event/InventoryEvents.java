@@ -44,6 +44,7 @@ final class InventoryEvents {
         bridge.on(Events.InventoryClick.NUMBER, InventoryEvents::clicked, InventoryClickEvent.class,
                 InventoryCreativeEvent.class);
         bridge.on(Events.InventoryClose.NUMBER, InventoryEvents::closed, InventoryCloseEvent.class);
+        bridge.always(Events.InventoryClose.NUMBER);
         bridge.on(Events.InventoryOpen.NUMBER, InventoryEvents::opened, InventoryOpenEvent.class);
         bridge.on(Events.InventoryDrag.NUMBER, InventoryEvents::dragged, InventoryDragEvent.class);
         bridge.on(Events.InventoryMoveItem.NUMBER, InventoryEvents::moved, InventoryMoveItemEvent.class);
@@ -80,8 +81,12 @@ final class InventoryEvents {
     }
 
     private static void closed(Events.InventoryClose e) {
-        EventBridge.call(e, new InventoryCloseEvent(Wire.player(e.p()).view(e.view()),
-                Enums.named(InventoryCloseEvent.Reason.class, e.reason(), InventoryCloseEvent.Reason.UNKNOWN)));
+        HostPlayer player = Wire.player(e.p());
+        if (EventBridge.hasListener(InventoryCloseEvent.getHandlerList())) {
+            EventBridge.call(e, new InventoryCloseEvent(player.view(e.view()),
+                    Enums.named(InventoryCloseEvent.Reason.class, e.reason(), InventoryCloseEvent.Reason.UNKNOWN)));
+        }
+        player.closed(e.view());
     }
 
     private static void dragged(Events.InventoryDrag e) {

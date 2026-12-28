@@ -1,8 +1,10 @@
 package gopher.live.inventory;
 
 import gopher.boot.HostContext;
+import gopher.gen.Err;
 import gopher.gen.InvInfo;
 import gopher.gen.Loc;
+import gopher.gen.OpException;
 import gopher.live.Enums;
 import gopher.live.Live;
 import gopher.live.Registries;
@@ -196,7 +198,7 @@ public final class Inventories {
         return true;
     }
 
-    /** Opens a window. An inventory that a plugin has written itself is copied, because the core cannot ask it. */
+    /** Opens a window unless somebody refuses, or the player is dead. An inventory that a plugin has written itself is copied, because the core cannot ask it. */
     public boolean open(HumanEntity player, Inventory inventory) {
         HostInventory shown = switch (inventory) {
             case HostInventory own -> own;
@@ -207,7 +209,14 @@ public final class Inventories {
                 yield copy;
             }
         };
-        return Live.core().viewOpen(player.getEntityId(), shown.id(), shown.titleForWindow()) != NONE;
+        try {
+            return Live.core().viewOpen(player.getEntityId(), shown.id(), shown.titleForWindow()) != NONE;
+        } catch (OpException e) {
+            if (e.code == Err.STATE || e.code == Err.GONE) {
+                return false;
+            }
+            throw e;
+        }
     }
 
     /** Gives inventories back that no plugin holds any more. */

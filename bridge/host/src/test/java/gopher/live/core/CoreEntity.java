@@ -26,7 +26,7 @@ final class CoreEntity {
     static final int CARRIED = 41;
     private static final int GEAR = 8;
 
-    final int id;
+    int id;
     final UUID uuid;
     final int type;
     final double[] numbers = new double[Num.values().length];

@@ -70,6 +70,7 @@ public final class EntityKinds {
 
     private EntityKinds() {}
 
+    /** Null for a player who has just left. */
     static HostEntity create(EntityInfo info) {
         EntityType known = Registries.ENTITIES.get(info.type());
         EntityType type = known == null ? EntityType.UNKNOWN : known;
