@@ -1,0 +1,43 @@
+{
+  "meta": {
+    "version": "PTDL_v2",
+    "update_url": null
+  },
+  "exported_at": "2026-12-28T00:00:00+00:00",
+  "name": "Gopher",
+  "author": "sirin-interact@users.noreply.github.com",
+  "description": "Minecraft: Java Edition server core in Go that runs Bukkit, Spigot and Paper plugins.",
+  "features": [
+    "eula"
+  ],
+  "docker_images": {
+    "Java 25": "ghcr.io/pterodactyl/yolks:java_25"
+  },
+  "file_denylist": [],
+  "startup": "./gopher -Dterminal.jline=false -Dterminal.ansi=true",
+  "config": {
+    "files": "{\"server.properties\": {\"parser\": \"properties\", \"find\": {\"server-ip\": \"0.0.0.0\", \"server-port\": \"{{server.build.default.port}}\", \"query.port\": \"{{server.build.default.port}}\"}}}",
+    "startup": "{\"done\": \")! For help, type \"}",
+    "logs": "{}",
+    "stop": "stop"
+  },
+  "scripts": {
+    "installation": {
+      "script": "#!/bin/ash\n# Downloads Gopher into /mnt/server and checks it.\nset -eu\ncd /mnt/server\nreleases=https://github.com/sirin-interact/Gopher/releases/download\n\ncase \"$(uname -m)\" in\n    x86_64) file=gopher-linux-amd64 ;;\n    aarch64) file=gopher-linux-arm64 ;;\n    *) echo \"There is no Gopher for $(uname -m).\"; exit 1 ;;\nesac\n\nversion=$GOPHER_VERSION\nif [ \"$version\" = latest ]; then\n    version=$(curl -fsSL 'https://api.github.com/repos/sirin-interact/Gopher/releases?per_page=1' | jq -r '.[0].tag_name // empty')\n    if [ -z \"$version\" ]; then\n        echo \"Could not find a release of Gopher.\"\n        exit 1\n    fi\nfi\n\necho \"Downloading Gopher $version\"\ncurl -fsSL -o gopher.new \"$releases/$version/$file\"\nsum=$(curl -fsSL \"$releases/$version/SHA256SUMS\" | awk -v file=\"$file\" '$2 == file { print $1 }')\nif [ \"$(sha256sum gopher.new | cut -d ' ' -f 1)\" != \"$sum\" ]; then\n    echo \"The download is damaged.\"\n    rm gopher.new\n    exit 1\nfi\nchmod +x gopher.new\nmv gopher.new gopher\necho \"Gopher $version is ready.\"\n",
+      "container": "ghcr.io/pterodactyl/installers:alpine",
+      "entrypoint": "ash"
+    }
+  },
+  "variables": [
+    {
+      "name": "Gopher version",
+      "description": "A version from the releases page, for example v0.1.0. The newest one if this is latest. Reinstall the server after a change.",
+      "env_variable": "GOPHER_VERSION",
+      "default_value": "latest",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|max:40|regex:/^[\\w.+-]+$/",
+      "field_type": "text"
+    }
+  ]
+}

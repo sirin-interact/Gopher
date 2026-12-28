@@ -1,0 +1,39 @@
+[Unit]
+Description=Gopher, a Minecraft server
+Documentation=https://github.com/sirin-interact/Gopher
+Wants=network-online.target
+After=network-online.target gopher.socket
+Requires=gopher.socket
+StartLimitIntervalSec=10min
+StartLimitBurst=4
+
+[Service]
+Type=exec
+User=minecraft
+WorkingDirectory=/srv/minecraft
+RuntimeDirectory=gopher
+ExecStart=/usr/local/bin/gopher
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+
+Restart=on-failure
+RestartSec=15s
+TimeoutStopSec=2min
+KillMode=mixed
+# Losing the plugin process to a lack of memory must not stop the worlds.
+OOMPolicy=continue
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/srv/minecraft
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectControlGroups=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target
