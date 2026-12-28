@@ -530,25 +530,39 @@ func TestCrowdWithPlugins(t *testing.T) {
 	r := k.start(t, k.pluginFolder(t, "max-players=200\nview-distance=10\n", files...))
 	ctx, cancel := context.WithTimeout(t.Context(), length+5*time.Minute)
 	defer cancel()
-	most := [2]int{}
+	over, most := make(chan struct{}), make(chan [2]int)
 	go func() {
-		for ctx.Err() == nil {
+		var m [2]int
+		for {
 			for i, pid := range [...]int{r.cmd.Process.Pid, javaBelow(r.cmd.Process.Pid)} {
-				most[i] = max(most[i], memoryOf(pid))
+				m[i] = max(m[i], memoryOf(pid))
 			}
-			time.Sleep(5 * time.Second)
+			select {
+			case <-time.After(5 * time.Second):
+			case <-over:
+				most <- m
+				return
+			}
 		}
 	}()
-	bots := exec.CommandContext(ctx, "go", "run", "../../tools/bots", "-pack", k.pack(), "-addr", r.addr, "-count", "100", "-radius", "30", "-time", length.String())
+	const players = 100
+	bots := exec.CommandContext(ctx, "go", "run", "../../tools/bots", "-pack", k.pack(), "-addr", r.addr, "-count", strconv.Itoa(players), "-radius", "30",
+		"-time", length.String())
 	page, err := bots.CombinedOutput()
 	t.Logf("%s", page)
 	if err != nil {
 		t.Error(err)
 	}
-	cancel()
+	left := time.Now() // all of them at once
+	for strings.Count(r.output(), " left the game") < players && time.Since(left) < patience {
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Logf("the last of %d players left after %v", players, time.Since(left).Round(time.Millisecond))
+	close(over)
+	memory := <-most
 	r.command("stop")
 	r.wantEnd(exitOK)
 	r.quiet()
-	t.Logf("largest memory: server %d MiB, plugin host %d MiB", most[0], most[1])
+	t.Logf("largest memory: server %d MiB, plugin host %d MiB", memory[0], memory[1])
 	r.checkTicks(15*time.Millisecond, 3) // plugins read and write files on the thread of the server
 }
