@@ -1,5 +1,8 @@
-# Plugins that use server internals. "with" loads the internals for them, "without" says that they do well without,
-# anything else is the reason why they are not loaded.
+# Plugins that use server internals, by name. A line says one of these things:
+#   with          the plugin needs them
+#   without       it does well without them, although it names some
+#   anything else why the plugin cannot work, so it is not loaded
+# Plugins that are not listed get server internals when they link to them. Listed ones are not searched at the start.
 AxGraves=with
 BedWars1058=with
 BentoBox=with
@@ -7,13 +10,9 @@ DecentHolograms=with
 EzChestShop=with
 FancyHolograms=with
 FancyNpcs=with
-FastAsyncWorldEdit=with
 GrimAC=with
-GSit=with
 InteractiveChat=with
-InvSeePlusPlus=with
 NBTAPI=with
-Orebfuscator=with
 packetevents=with
 ProtocolLib=with
 SimpleScore=with
@@ -22,3 +21,24 @@ Themis=with
 Veinminer=with
 ViaVersion=with
 ZNPCsPlus=with
+FastAsyncWorldEdit=edits chunk sections of server internals, which Gopher keeps elsewhere. WorldEdit works
+GSit=lets players sit on entities of its own that only exist in server internals
+InvSeePlusPlus=opens inventories of its own through server internals
+Orebfuscator=reads chunk sections of server internals, which Gopher keeps elsewhere
+Chunky=without
+CrazyCrates=without
+Essentials=without
+Geyser-Spigot=without
+HuskHomes=without
+LibertyBans=without
+LPC=without
+LuckPerms=without
+MiniMOTD=without
+Novaconomy=without
+PlaceholderAPI=without
+Plan=without
+PlayerPoints=without
+SkinsRestorer=without
+Vault=without
+WorldEdit=without
+zMenu=without

@@ -18,6 +18,7 @@ import java.util.concurrent.Future;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import org.bukkit.Server;
 import org.bukkit.World;
 import org.bukkit.command.CommandSender;
 
@@ -48,20 +49,14 @@ public final class Internals {
     public static void startIfNeeded(ApiLoader loader, Path serverFolder, List<Path> plugins, Region region) {
         Logger logger = Logger.getLogger("Gopher");
         InternalsList known = new InternalsList();
-        Set<String> calls = new HashSet<>();
-        boolean needed = false;
-        for (Path plugin : plugins) {
-            try {
-                JarScan scan = JarScan.of(plugin, known);
-                needed |= scan.isLinked() || known.needsInternals(scan.plugin);
-                calls.addAll(scan.calls);
-            } catch (IOException e) {
-                logger.log(Level.FINE, "Cannot scan " + plugin, e);
-            }
-        }
-        if (!needed) {
+        List<JarScan> needed = plugins.parallelStream().map(plugin -> scan(plugin, known, logger))
+                .filter(scan -> scan != null && (scan.isLinked() || known.needsInternals(scan.plugin))).toList();
+        if (needed.isEmpty()) {
             return;
         }
+        Set<String> calls = new HashSet<>();
+        needed.forEach(scan -> calls.addAll(scan.calls));
+        logger.info("Preparing server internals for " + String.join(", ", needed.stream().map(scan -> scan.plugin).toList()));
         if (System.getProperty(JARS) == null) {
             logger.severe("Plugins need server internals, but the official server is not there");
             return;
@@ -70,6 +65,15 @@ public final class Internals {
             start(loader, serverFolder, calls, region, logger);
         } catch (IOException e) {
             logger.log(Level.SEVERE, "Plugins that need server internals will not work", e);
+        }
+    }
+
+    private static JarScan scan(Path plugin, InternalsList known, Logger logger) {
+        try {
+            return JarScan.of(plugin, known);
+        } catch (IOException e) {
+            logger.log(Level.FINE, "Cannot look into " + plugin, e);
+            return null;
         }
     }
 
@@ -139,9 +143,9 @@ public final class Internals {
     }
 
     /** The server object exists. */
-    public static void serverStarted(InetSocketAddress address) {
+    public static void serverStarted(Server server) {
         if (current != null) {
-            current.address.complete(address);
+            current.address.complete(new InetSocketAddress(server.getIp(), server.getPort()));
         }
     }
 

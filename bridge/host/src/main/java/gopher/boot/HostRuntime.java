@@ -23,7 +23,6 @@ import gopher.synth.Missing;
 import gopher.synth.Synthesizer;
 import io.papermc.paper.ServerBuildInfo;
 import io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent;
-import java.net.InetSocketAddress;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -82,7 +81,7 @@ public final class HostRuntime {
         WarmUp.run(context);
         modules.forEach(module -> module.started(server));
 
-        Internals.serverStarted(new InetSocketAddress(server.getIp(), server.getPort()));
+        Internals.serverStarted(server);
         plugins.discover();
         plugins.link();
         plugins.bootstrap();

@@ -1,0 +1,75 @@
+package gopher.nms;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.lang.classfile.ClassFile;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.constant.MethodTypeDesc;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Set;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class JarScanTest {
+    private static final ClassDesc PLAYER = ClassDesc.of("net.minecraft.server.level.ServerPlayer");
+
+    @TempDir
+    private Path folder;
+
+    private JarScan scan(String descriptor, byte[] classFile) throws IOException {
+        Path file = folder.resolve("plugin.jar");
+        try (OutputStream out = Files.newOutputStream(file); JarOutputStream jar = new JarOutputStream(out)) {
+            jar.putNextEntry(new JarEntry("plugin.yml"));
+            jar.write(descriptor.getBytes(StandardCharsets.UTF_8));
+            jar.putNextEntry(new JarEntry("Broken.class"));
+            jar.write(new byte[] {1, 2, 3});
+            jar.putNextEntry(new JarEntry("Main.class"));
+            jar.write(classFile);
+        }
+        return JarScan.of(file, new InternalsList());
+    }
+
+    private static byte[] caller(ClassDesc owner) {
+        return ClassFile.of().build(ClassDesc.of("Main"), type -> type.withMethodBody("run",
+                MethodTypeDesc.of(ConstantDescs.CD_void, owner), ClassFile.ACC_STATIC, code ->
+                        code.aload(0).invokevirtual(owner, "tick", MethodTypeDesc.of(ConstantDescs.CD_int)).pop().return_()));
+    }
+
+    @Test
+    void findsWhoLinksToTheOfficialServer() throws IOException {
+        JarScan scan = scan("name: 'New One' # for now\nmain: Main\n", caller(PLAYER));
+        assertEquals("New_One", scan.plugin);
+        assertTrue(scan.isLinked());
+        assertEquals(Set.of("tick()I"), scan.calls);
+    }
+
+    @Test
+    void leavesTheOthersAlone() throws IOException {
+        assertFalse(scan("name: New", caller(ClassDesc.of("org.bukkit.entity.Player"))).isLinked());
+    }
+
+    @Test
+    void doesNotSearchKnownPlugins() throws IOException {
+        assertFalse(scan("main: Main\nname: WorldEdit\n", caller(PLAYER)).isLinked());
+    }
+
+    @Test
+    void knowsWhatPluginsNeed() {
+        InternalsList list = new InternalsList();
+        assertTrue(list.needsInternals("ProtocolLib"));
+        assertFalse(list.needsInternals("WorldEdit"));
+        assertFalse(list.needsInternals("New"));
+        assertEquals(null, list.refusal("ProtocolLib"));
+        assertEquals(null, list.refusal("New"));
+        assertTrue(list.refusal("Orebfuscator").startsWith("reads chunk sections"));
+    }
+}
