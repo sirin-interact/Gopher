@@ -24,8 +24,6 @@ import (
 )
 
 const (
-	theNether key.Key = "minecraft:the_nether"
-
 	coolThings   = 300 // ticks until something can use a portal again
 	coolPlayers  = 10
 	retryPortal  = 100 // ticks after nothing was found behind a portal
@@ -140,14 +138,14 @@ func (g *Game) turnPortals(*tick.Tick) {
 
 // otherSide returns the dimension behind a portal, or nil.
 func (g *Game) otherSide(l *tick.Level, nether bool) *land {
-	to := overworld
+	to, from := overworld, g.land(l).kind
 	switch {
-	case nether && l.Dim.Key != theNether:
+	case nether && from != theNether:
 		to = theNether
-	case !nether && l.Dim.Key != theEnd:
+	case !nether && from != theEnd:
 		to = theEnd
 	}
-	for _, other := range g.lands {
+	for other := range g.all() {
 		if other.dim.Key == to && other.level != nil {
 			return other
 		}
@@ -183,7 +181,7 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 	near := geom.Vec3{
 		X: min(max(e.Body.Pos.X*scale, to.border.X-half), to.border.X+half), Y: e.Body.Pos.Y, Z: min(max(e.Body.Pos.Z*scale, to.border.Z-half), to.border.Z+half),
 	}
-	way := plugapi.Passage{To: entities.Place{Level: to.level, Pos: near, Rot: e.Body.Rot}, Create: true, Search: int32(g.opt.World(to.dim.Key).PortalSearch)}
+	way := plugapi.Passage{To: entities.Place{Level: to.level, Pos: near, Rot: e.Body.Rot}, Create: true, Search: int32(to.settings.PortalSearch)}
 	if to.dim.Key == theNether {
 		way.Search = min(way.Search, netherReach)
 	}

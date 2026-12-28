@@ -68,6 +68,31 @@ final class Statistics {
         return number == null ? 0 : number;
     }
 
+    static void set(HostPlayer player, Statistic statistic, String key, int value) {
+        if (value < 0) {
+            throw new IllegalArgumentException("a statistic cannot be " + value);
+        }
+        player.ask(id -> {
+            Live.core().playerSetStat(id, kind(statistic), key, value);
+            return null;
+        });
+    }
+
+    static void add(HostPlayer player, Statistic statistic, String key, int amount) {
+        set(player, statistic, key, Math.addExact(get(player, statistic, key), positive(amount)));
+    }
+
+    static void take(HostPlayer player, Statistic statistic, String key, int amount) {
+        set(player, statistic, key, get(player, statistic, key) - positive(amount));
+    }
+
+    private static int positive(int amount) {
+        if (amount <= 0) {
+            throw new IllegalArgumentException("a statistic cannot change by " + amount);
+        }
+        return amount;
+    }
+
     /** Of somebody who is not here. His numbers are a part of what the game has saved. */
     static int get(Compound saved, Statistic statistic, String key) {
         Compound kinds = saved.compound(STORED);

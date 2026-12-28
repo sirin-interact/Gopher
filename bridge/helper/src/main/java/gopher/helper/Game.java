@@ -98,8 +98,21 @@ final class Game {
         return List.copyOf((Collection<?>) call(get(server, "levels"), "values"));
     }
 
-    int[] origin() {
-        Object chunks = call(call(server, "overworld"), "getChunkSource");
+    static String nameOf(Object level) {
+        return call(call(level, "dimension"), "identifier").toString();
+    }
+
+    /** Gives the files of a world free that is not needed any more. */
+    void close() {
+        for (Object level : levels()) {
+            call(level, "close");
+        }
+        call(access, "close");
+    }
+
+    int[] origin(String dimension) {
+        Object level = levels().stream().filter(l -> nameOf(l).equals(dimension)).findAny().orElseThrow();
+        Object chunks = call(level, "getChunkSource");
         Object generator = call(chunks, "getGenerator");
         Object random = call(chunks, "randomState");
         if (Reflect.has(generator.getClass(), "getOrigin", 1)) {

@@ -2,8 +2,6 @@ package gopher.live.world;
 
 import gopher.gen.Core;
 import gopher.live.Live;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.util.Arrays;
 
 /**
@@ -11,7 +9,6 @@ import java.util.Arrays;
  * read of a section within a tick asks for the one block, the second fetches all of them.
  */
 final class SectionCache {
-    static final int VOLUME = 4096;
     private static final int COPIES = 512;
     private static final int NEVER = -1;
     private static final ThreadLocal<SectionCache> OF_THREAD = ThreadLocal.withInitial(SectionCache::new);
@@ -42,7 +39,7 @@ final class SectionCache {
 
         void set(int index, int state) {
             if (states == null) {
-                states = new char[VOLUME];
+                states = new char[Sections.VOLUME];
                 Arrays.fill(states, single);
             }
             states[index] = (char) state;
@@ -57,10 +54,6 @@ final class SectionCache {
 
     private static int slot(int world, int x, int y, int z) {
         return (x & 15 | (z & 15) << 4) * 31 + y + world * 0x9E3779B1 & COPIES - 1;
-    }
-
-    static int index(int x, int y, int z) {
-        return (y & 15) << 8 | (z & 15) << 4 | x & 15;
     }
 
     private Section section(int world, int x, int y, int z) {
@@ -80,7 +73,7 @@ final class SectionCache {
     int get(int world, int x, int y, int z) {
         Section section = section(world, x >> 4, y >> 4, z >> 4);
         if (section.fetched && section.revision == revision(section)) {
-            return section.get(index(x, y, z));
+            return section.get(Sections.index(x, y, z));
         }
         int tick = Live.tick();
         if (section.lastAsked != tick) {
@@ -88,28 +81,22 @@ final class SectionCache {
             return Live.core().blockGet(world, x, y, z);
         }
         fetch(section);
-        return section.get(index(x, y, z));
+        return section.get(Sections.index(x, y, z));
     }
 
     /** The counter is read first: what changes meanwhile makes the copy old, never wrongly new. */
     private static void fetch(Section section) {
         int revision = revision(section);
-        char[] states = chars(Live.core().blockSection(section.world, section.x, section.y, section.z));
+        char[] states = Sections.chars(Live.core().blockSection(section.world, section.x, section.y, section.z));
         section.single = states[0];
         section.states = states.length == 1 ? null : states;
         section.revision = revision;
         section.fetched = true;
     }
 
-    static char[] chars(byte[] content) {
-        char[] values = new char[content.length / Character.BYTES];
-        ByteBuffer.wrap(content).order(ByteOrder.LITTLE_ENDIAN).asCharBuffer().get(values);
-        return values;
-    }
-
     /** The states of a section for a snapshot, or a single one when all blocks have the same. */
     static char[] copy(int world, int x, int y, int z) {
-        return chars(Live.core().blockSection(world, x, y, z));
+        return Sections.chars(Live.core().blockSection(world, x, y, z));
     }
 
     /** Only when nothing else has changed since the last look, the old copy with the new block is right. */
@@ -118,7 +105,7 @@ final class SectionCache {
         int revision = core.blockSet(world, x, y, z, state, physics);
         Section section = section(world, x >> 4, y >> 4, z >> 4);
         if (section.fetched && revision == section.revision + 1) {
-            section.set(index(x, y, z), state);
+            section.set(Sections.index(x, y, z), state);
             section.revision = revision;
         }
     }

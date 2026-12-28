@@ -163,6 +163,7 @@ func TestNobodyToAsk(t *testing.T) {
 	if n := f.log.count("has to wait"); n != 1 || f.log.count(down.Error()) != 1 {
 		t.Errorf("it is said %d times: %q", n, f.log.lines)
 	}
+	f.until("nobody is asked", func() bool { return f.loading == 0 })
 	bad.set(nil)
 	f.until("the retry", func() bool { return f.allIn(at(0, 0), 4) })
 	if !upgraded(l, at(2, 2)) || f.log.count("Land can be made again") != 1 {

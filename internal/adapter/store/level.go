@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
-	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -92,6 +91,13 @@ func (w *worldIDs) dimension(id [16]byte) (key.Key, bool) {
 	defer w.mu.RUnlock()
 	dim, ok := w.byID[id]
 	return dim, ok
+}
+
+func (w *worldIDs) remove(dim key.Key) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.byID, w.ids[dim])
+	delete(w.ids, dim)
 }
 
 func (w *worldIDs) clear() {
@@ -304,24 +310,8 @@ func (l *Level) info(main *nbt.Compound, dims []*world.Dimension, seed int64) (*
 			i.GameTime, _ = own.Int64("game_time")
 		}
 	}
-	if spawn, ok := source.Compound("spawn"); ok {
-		pos, _ := spawn.Get("pos")
-		if p, _ := pos.([]int32); len(p) == 3 {
-			i.Spawn = geom.BlockPos{X: p[0], Y: p[1], Z: p[2]}
-		}
-		yaw, _ := spawn.Float64("yaw")
-		pitch, _ := spawn.Float64("pitch")
-		i.SpawnRot = geom.Rot{Yaw: float32(yaw), Pitch: float32(pitch)}
-	}
-	if l.layout.old {
-		difficulty, _ := main.Int32("Difficulty")
-		i.Difficulty = uint8(difficulty)
-		i.Hardcore, _ = main.Bool("hardcore")
-	} else if settings, ok := source.Compound("difficulty_settings"); ok {
-		name, _ := settings.String("difficulty")
-		i.Difficulty = uint8(max(slices.Index(difficulties, name), 0))
-		i.Hardcore, _ = settings.Bool("hardcore")
-	}
+	i.Spawn, i.SpawnRot = spawnIn(source)
+	i.Difficulty, i.Hardcore = l.difficultyIn(source)
 	return i, nil
 }
 
@@ -520,6 +510,10 @@ func (l *Level) worldID(dim key.Key) ([16]byte, error) {
 		return id, nil
 	}
 	id, stored, err := l.findID(dim)
+	if other, taken := l.ids.dimension(id); taken && err == nil { // its folder is a copy
+		l.o.Log.Infof("%s gets an id of its own, because it has that of %s", dim, other)
+		id, stored = newID(), false
+	}
 	switch {
 	case err != nil || stored:
 	case l.layout.old:
@@ -552,9 +546,13 @@ func (l *Level) findID(dim key.Key) (id [16]byte, stored bool, err error) {
 	if len(b) == len(id) {
 		return [16]byte(b), l.layout.old, nil
 	}
+	return newID(), false, nil
+}
+
+func newID() (id [16]byte) {
 	_, _ = rand.Read(id[:]) // never fails
 	id[6], id[8] = id[6]&0x0F|0x40, id[8]&0x3F|0x80
-	return id, false, nil
+	return id
 }
 
 // Close gives the world free for other processes. Players cannot be loaded or saved from then on.

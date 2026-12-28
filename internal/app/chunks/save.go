@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
@@ -22,10 +23,10 @@ func (s *Service) Save(done func(error)) {
 		done(err)
 	})
 	s.collect()
-	s.settleLight()
+	s.settleLight(s.open...)
 	s.writes.join(f)
 	s.requeue(f)
-	for _, lv := range s.levels {
+	for _, lv := range s.open {
 		for _, c := range lv.loaded {
 			if s.writes.full() {
 				_ = s.engine.Wait(context.Background(), s.writes.below(s.writes.most/2))
@@ -146,7 +147,7 @@ func (s *Service) probe() {
 		tried[fileOf(w.level, w.chunk.pos)] = true
 	}
 	s.requeue()
-	for _, lv := range s.levels {
+	for _, lv := range s.open {
 		for _, c := range lv.loaded {
 			if f := fileOf(lv, c.pos); s.failing[f] && !tried[f] && s.changed(lv, c) {
 				tried[f] = true
@@ -179,6 +180,7 @@ func (s *Service) requeue(flushes ...*flush) {
 // SaveAll copies all chunks for the disk within the next ticks and calls done on the tick goroutine when they are written.
 // sync also makes the operating system write its caches.
 func (s *Service) SaveAll(sync bool, done func(error)) {
+	open := slices.Clone(s.open)
 	f := newFlush(func(err error) {
 		if !sync || err != nil {
 			s.post(func() { done(err) })
@@ -186,7 +188,7 @@ func (s *Service) SaveAll(sync bool, done func(error)) {
 		}
 		s.opt.Background.Go(context.Background(), usual, func(ctx context.Context, _ func()) {
 			var err error
-			for _, lv := range s.levels {
+			for _, lv := range open {
 				if e := s.opt.Store.Sync(ctx, lv.Dim); e != nil && err == nil {
 					err = e
 				}
@@ -197,9 +199,21 @@ func (s *Service) SaveAll(sync bool, done func(error)) {
 	s.writes.join(f)
 	s.requeue(f)
 	s.flushes = append(s.flushes, f)
-	for _, lv := range s.levels {
+	for _, lv := range s.open {
 		s.newRound(lv)
 	}
+}
+
+// SaveLevel returns when the device has everything in a level. Plugin threads are served meanwhile.
+func (s *Service) SaveLevel(ctx context.Context, l *tick.Level) error {
+	lv := s.of(l)
+	if lv.closed.Load() {
+		return ErrClosed
+	}
+	if err := s.settleLevel(ctx, lv, true); err != nil {
+		return fmt.Errorf("save %s: %w", lv.Dim.Key, err)
+	}
+	return s.offTick(ctx, func() error { return s.opt.Store.Sync(ctx, lv.Dim) })
 }
 
 func (s *Service) AutoSave() bool { return !s.manual }
@@ -218,7 +232,7 @@ func (s *Service) newRound(lv *level) {
 // saveSome spreads each round of automatic saving over its interval. After SaveAll it goes as fast as the tick allows.
 func (s *Service) saveSome(until time.Duration) {
 	open := false
-	for _, lv := range s.levels {
+	for _, lv := range s.open {
 		if len(s.flushes) == 0 && (s.manual || s.opt.AutoSave(lv.Dim) <= 0) {
 			continue
 		}

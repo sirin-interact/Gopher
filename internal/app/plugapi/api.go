@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/boards"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port"
@@ -57,8 +58,14 @@ type Game struct {
 	Screen    func(*entities.Player) *container.Screen
 	Entered   func(*tick.Level, *entity.Entity) // hears of entities that plugins have put into a level; may be nil
 	Statistic func(p *entities.Player, kind, name key.Key) int32
+	// SetStatistic reports false for a statistic that the version does not have.
+	SetStatistic func(p *entities.Player, kind, name key.Key, value int32) bool
+
+	Boards *boards.Boards
+	Seat   func(*entities.Player) boards.Seat // who sees a board
 
 	Level   func() *port.LevelInfo // while a level is open
+	Worlds  Worlds
 	Sea     func(*tick.Level) int32
 	Players port.PlayerStore
 	Access  session.Access
@@ -66,6 +73,8 @@ type Game struct {
 	// Known finds a player who has been here, by name or id, without waiting.
 	Known      func(nameOrID string) (port.Profile, bool)
 	Properties func() Properties
+	Enforce    func(whitelist bool)  // also against those who are in already
+	WelcomeAs  func(m entities.Mode) // new players
 
 	Chunks  Chunks
 	Blocks  Blocks
@@ -82,6 +91,28 @@ type Game struct {
 	Borders    cmds.Borders
 	Saver      cmds.Saver
 	Stop       func() // on any goroutine
+}
+
+// Worlds makes worlds and knows what each of them has of its own.
+type Worlds interface {
+	Create(NewWorld) (*tick.Level, error)
+	Unload(l *tick.Level, save bool) error
+	// Save writes everything in a world. Without flush it does not wait for the chunks.
+	Save(l *tick.Level, flush bool) error
+	About(*tick.Level) About
+	// Values returns what plugins keep with a world. It is false for one that has no place for it.
+	Values(*tick.Level) (*nbt.Compound, bool)
+	SetValues(*tick.Level, *nbt.Compound)
+}
+
+type About struct {
+	Name   string
+	ID     [16]byte
+	Seed   int64
+	Folder string
+	Type   string // of the land: normal, flat, large_biomes or amplified
+	Spawn  geom.BlockPos
+	Look   geom.Rot
 }
 
 // Properties are settings of the server that nothing else in the game knows.
@@ -177,6 +208,7 @@ type API struct {
 	bars         bars
 	guests       guests
 	shelves      shelves
+	panels       panels
 	tickets      map[ticketKey]func()
 	unborn       []*entity.Entity // made by plugins and in no level yet
 	arriving     []*entity.Entity // plugins are being asked whether they may appear
@@ -227,6 +259,7 @@ func (a *API) Reset() {
 	if a.game.Recipes != nil {
 		a.game.Recipes.Restore()
 	}
+	a.game.Boards.Reset()
 	a.forget()
 }
 
@@ -234,6 +267,7 @@ func (a *API) forget() {
 	a.tickets, a.unborn, a.arriving, a.byPlugin = map[ticketKey]func(){}, nil, nil, 0
 	a.era++
 	a.shelves = shelves{byID: map[int32]*shelf{}, byContent: map[content]*shelf{}, last: a.shelves.last}
+	a.panels = panels{byID: map[int32]*boards.Board{}, last: a.panels.last}
 	a.peers.clear()
 	a.bars.clear()
 }

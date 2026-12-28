@@ -40,8 +40,7 @@ import org.bukkit.plugin.RegisteredListener;
 /** The way of events from the core to plugins and back. */
 final class EventChecks {
     /** The host deals with these itself. */
-    private static final Set<Integer> NOT_FOR_LISTENERS = Set.of(Events.PluginMessage.NUMBER,
-            Events.PlayerCustomClick.NUMBER, Events.ChunkGenerate.NUMBER);
+    private static final Set<Integer> NOT_FOR_LISTENERS = Set.of(Events.PluginMessage.NUMBER);
 
     private EventChecks() {}
 
@@ -81,6 +80,9 @@ final class EventChecks {
         core.sendEverything(true);
         Set<String> failed = new TreeSet<>();
         for (EventSamples.Kind kind : new EventSamples(LiveChecks.schema, core).kinds()) {
+            if (kind.number() == Events.ChunkGenerate.NUMBER) { // needs a world with a generator, see TerrainChecks
+                continue;
+            }
             Set<String> seen = new HashSet<>();
             listening(event -> {
                 seen.add(event.getEventName());

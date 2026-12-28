@@ -144,14 +144,32 @@ func (p *Player) pass(m in.Message) {
 	}
 }
 
-func (p *Player) view() int32 {
-	return min(int32(p.settings.ViewDistance), p.s.Settings().View)
+// View returns how many chunks away the player sees the world.
+func (p *Player) View() int32 {
+	most := p.s.Settings().View
+	if p.ownView > 0 {
+		most = p.ownView
+	}
+	return min(int32(p.settings.ViewDistance), most)
+}
+
+// SetView lets a player see more or less of the world than the others, 0 for the same as them.
+func (p *Player) SetView(chunks int32) {
+	if p.gone || p.ownView == chunks {
+		return
+	}
+	p.ownView = chunks
+	if chunks == 0 {
+		chunks = p.s.Settings().View
+	}
+	p.viewer.Send(&out.ViewDistance{Chunks: chunks})
+	p.viewer.SetView(p.View())
 }
 
 func (p *Player) configure(m in.Settings) {
 	p.settings = m
 	p.unlisted.Store(!m.Listed)
-	p.viewer.SetView(p.view())
+	p.viewer.SetView(p.View())
 	p.s.opt.Game.Configure(p.body, m)
 	p.pass(m)
 }

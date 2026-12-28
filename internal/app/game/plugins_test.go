@@ -30,26 +30,36 @@ type host struct {
 	touched         int
 	own             string // the only command that the plugins have
 	run             func(sender int32)
+	added           func(world string)
+	under           *string // the generator below that of the plugins, nil when they have none
 	core            plugapi.Core
 }
 
-func (*host) Boot([]byte, string, string) error                       { return nil }
-func (*host) Load() ([]string, error)                                 { return nil, nil }
-func (*host) Enable(bool) error                                       { return nil }
-func (*host) Heartbeat(int64) error                                   { return nil }
-func (*host) Disable() error                                          { return nil }
-func (*host) Tree(int32) ([]plugapi.Node, error)                      { return nil, nil }
-func (*host) WorldRemoved(int32) error                                { return nil }
+func (*host) Boot([]byte, string, string) error  { return nil }
+func (*host) Load() ([]string, error)            { return nil, nil }
+func (*host) Enable(bool) error                  { return nil }
+func (*host) Heartbeat(int64) error              { return nil }
+func (*host) Disable() error                     { return nil }
+func (*host) Tree(int32) ([]plugapi.Node, error) { return nil, nil }
+func (*host) WorldRemoved(int32) error           { return nil }
+func (h *host) Generator(_, name, wanted string) (*string, error) {
+	h.lines = append(h.lines, wanted+" for "+name)
+	return h.under, nil
+}
 func (*host) EntityGone(int32, plugapi.Why, plugapi.EntityInfo) error { return nil }
 func (*host) Done(int64, bool) error                                  { return nil }
 func (*host) Dump() error                                             { return nil }
 func (*host) OpChanged([16]byte, bool) error                          { return nil }
-func (h *host) WorldAdded(w plugapi.WorldInfo) error                  { h.worlds = append(h.worlds, w.Name); return nil }
+func (h *host) WorldAdded(w plugapi.WorldInfo) error {
+	if h.worlds = append(h.worlds, w.Name); h.added != nil {
+		h.added(w.Name)
+	}
+	return nil
+}
 func (h *host) PlayerAdded(p plugapi.PlayerInfo) error {
 	h.players = append(h.players, p.Name)
 	return nil
 }
-func (*host) Generator(string, string, string) (*string, error) { return nil, nil }
 func (h *host) Complete(_ int32, line string) ([]string, error) { return []string{line + "!"}, nil }
 func (h *host) Touch(int32, int32, int32, int32) uint32         { h.touched++; return uint32(h.touched) }
 func (h *host) Command(sender int32, line string) (bool, error) {
@@ -71,11 +81,19 @@ func (h *host) Command(sender int32, line string) (bool, error) {
 func startWithPlugins(t *testing.T, d *disk) (*rig, *host) {
 	t.Helper()
 	h := &host{own: "greet"}
+	return startWithHost(t, d, h, nil), h
+}
+
+func startWithHost(t *testing.T, d *disk, h *host, change func(*Options)) *rig {
+	t.Helper()
 	r := start(t, d, func(o *Options) {
 		o.Plugins = &Plugins{Bus: h, Host: func() plugapi.Host { return h }, Touch: h.Touch, Properties: plugapi.Properties{Port: 25565}}
+		if change != nil {
+			change(o)
+		}
 	})
 	h.core = r.API().Core()
-	return r, h
+	return r
 }
 
 // hear keeps the events of a kind. change may be nil and runs before the event is kept.

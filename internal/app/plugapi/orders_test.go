@@ -91,7 +91,15 @@ func TestToldFields(t *testing.T) {
 			}
 			r.wantErr(field, core.EntitySetMeta(c.id, field, "x"), ErrUnsupported)
 		}
-		for _, field := range []string{"healthScale", "healthScaled", "hurtDirection"} {
+		for _, ticks := range []int32{40, math.MaxInt32, 0} {
+			if err := core.EntitySetMeta(c.id, "cooldown:minecraft:shield", ticks); err != nil {
+				t.Error(err)
+			}
+			if v, err := core.EntityMeta(c.id, "cooldown:minecraft:shield"); err != nil || ticks == 40 && v != ticks || (v.(int32) > 0) != (ticks > 0) {
+				t.Errorf("a shield that waits for %d ticks waits for %v, %v", ticks, v, err)
+			}
+		}
+		for _, field := range []string{"hurtDirection", "drop_chances:mainhand"} {
 			r.wantErr(field, core.EntitySetMeta(c.id, field, int32(5)), ErrUnsupported)
 			if v, err := core.EntityMeta(c.id, field); err != nil || v.(*nbt.Compound).Len() != 0 {
 				t.Errorf("%s is %v, %v", field, v, err)

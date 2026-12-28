@@ -15,6 +15,7 @@ import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.entity.Entities;
 import gopher.live.entity.Spawner;
+import gopher.live.terrain.Terrain;
 import gopher.value.Values;
 import gopher.value.block.BlockForms;
 import gopher.value.nbt.Compound;
@@ -31,11 +32,13 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -91,6 +94,8 @@ public abstract class HostWorld implements World {
     private static final Environment[] ENVIRONMENTS =
             {Environment.NORMAL, Environment.NETHER, Environment.THE_END, Environment.CUSTOM};
 
+    private static final Map<GameRule<?>, Boolean> RULES = new ConcurrentHashMap<>();
+
     private final Map<Plugin, Set<Long>> tickets = new ConcurrentHashMap<>();
     private ChunkData chunkData;
     private Supplier<HostBlock> blocks;
@@ -100,6 +105,9 @@ public abstract class HostWorld implements World {
     private HostBorder border;
     private DataContainer data;
     private int outside;
+    private final List<BlockPopulator> populators = new CopyOnWriteArrayList<>();
+    /** Null when no plugin makes the chunks. */
+    private volatile Terrain terrain;
 
     void describe(WorldInfo info) {
         this.info = info;
@@ -871,7 +879,22 @@ public abstract class HostWorld implements World {
 
     @Override
     public String[] getGameRules() {
-        return Arrays.stream(GameRule.values()).map(GameRule::getName).toArray(String[]::new);
+        return Arrays.stream(GameRule.values()).filter(this::has).map(GameRule::getName).toArray(String[]::new);
+    }
+
+    /** Rules of experiments are part of the API, but no world without the experiment has them. */
+    private boolean has(GameRule<?> rule) {
+        return RULES.computeIfAbsent(rule, asked -> {
+            try {
+                Live.core().worldRule(id(), asked.getKey().toString());
+                return true;
+            } catch (OpException e) {
+                if (e.code != Err.ARGUMENT) {
+                    throw e;
+                }
+                return false;
+            }
+        });
     }
 
     @Override
@@ -892,6 +915,9 @@ public abstract class HostWorld implements World {
         if (view != null) {
             return (T) view.toLegacy().apply(getGameRuleValue(view.modern()));
         }
+        if (!has(rule)) {
+            throw new IllegalArgumentException("No world has the game rule " + rule.getKey());
+        }
         String value = Live.core().worldRule(id(), rule.getKey().toString());
         return (T) (rule.getType() == Boolean.class ? (Object) Boolean.valueOf(value) : Integer.valueOf(value));
     }
@@ -899,14 +925,14 @@ public abstract class HostWorld implements World {
     @Override
     public boolean setGameRuleValue(String rule, String value) {
         GameRule<?> known = GameRule.getByName(rule);
-        return known != null && Live.core().worldSetRule(id(), known.getKey().toString(), value);
+        return known != null && has(known) && Live.core().worldSetRule(id(), known.getKey().toString(), value);
     }
 
     @Override
     public <T> boolean setGameRule(GameRule<T> rule, T value) {
         LegacyGameRule view = LegacyGameRule.of(rule);
         Object stored = view == null ? value : view.toModern().apply(value);
-        return Live.core().worldSetRule(id(), rule.getKey().toString(), stored.toString());
+        return has(rule) && Live.core().worldSetRule(id(), rule.getKey().toString(), stored.toString());
     }
 
     @Override
@@ -988,22 +1014,30 @@ public abstract class HostWorld implements World {
 
     @Override
     public WorldType getWorldType() {
-        return WorldType.NORMAL;
+        return field("type") instanceof String type ? WorldType.valueOf(type.toUpperCase(Locale.ROOT)) : WorldType.NORMAL;
     }
 
     @Override
     public ChunkGenerator getGenerator() {
-        return null;
+        return terrain == null ? null : terrain.generator();
     }
 
     @Override
     public BiomeProvider getBiomeProvider() {
-        return null;
+        return terrain == null ? null : terrain.biomes();
     }
 
     @Override
     public List<BlockPopulator> getPopulators() {
-        return new ArrayList<>();
+        return populators;
+    }
+
+    public Terrain terrain() {
+        return terrain;
+    }
+
+    public void terrain(Terrain maker) {
+        terrain = maker;
     }
 
     @Override

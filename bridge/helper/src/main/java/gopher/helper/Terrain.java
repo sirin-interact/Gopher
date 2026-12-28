@@ -13,9 +13,12 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /** Makes the chunks of a world. The game wants its levels on one thread, which only hands out work and collects it. */
@@ -28,8 +31,17 @@ final class Terrain {
     private static final int STUCK_ROUNDS = 5000;
     private static final long GAME = 200L << 20;
     private static final long THREAD = 24L << 20; // that each thread keeps for the noise
-    /** How many chunks fit into the memory besides the game itself and the work under way. */
-    private static final long MOST = Math.max((Runtime.getRuntime().maxMemory() - GAME - Integer.getInteger("max.bg.threads", 1) * THREAD) / (90 << 10), 1024);
+    private static final long WORLD = 48L << 20; // that every further world needs before it has chunks
+    private static final long CHUNK = 90L << 10;
+    private static final long FEWEST = 1024;
+    /** What is left for worlds besides the game itself and the work under way. */
+    private static final long ROOM = Runtime.getRuntime().maxMemory() - GAME - Integer.getInteger("max.bg.threads", 1) * THREAD;
+    private static final int WORLDS = Math.clamp(ROOM / (WORLD + FEWEST * CHUNK), 1, 8);
+    /** So long a world stays without work while there are others, or while others wait for its place. */
+    private static final long REST = TimeUnit.SECONDS.toNanos(60);
+    private static final long SHORT_REST = TimeUnit.SECONDS.toNanos(2);
+    private static final Semaphore ROOMS = new Semaphore(WORLDS, true);
+    private static final AtomicInteger RUNNING = new AtomicInteger();
     private static final long CLOSING = TimeUnit.SECONDS.toNanos(20);
 
     /** A finished chunk and the dimension that can write it. */
@@ -42,12 +54,17 @@ final class Terrain {
     private final CompletableFuture<Void> opened = new CompletableFuture<>();
     private final CompletableFuture<Void> closed = new CompletableFuture<>();
     private final Map<String, Dimension> dimensions = new HashMap<>();
+    private final CompletableFuture<Void> before;
+    private final Predicate<Terrain> rests;
     private Game game;
     private volatile boolean closing;
     private boolean full; // so that new requests have to wait until chunks have gone
 
-    Terrain(World world) {
+    /** Starts when before is done. It asks rests whether it may end, once it has nothing to do. */
+    Terrain(World world, CompletableFuture<Void> before, Predicate<Terrain> rests) {
         this.world = world;
+        this.before = before;
+        this.rests = rests;
         thread = new Thread(this::run, "terrain");
         thread.setDaemon(true);
         thread.start();
@@ -64,52 +81,82 @@ final class Terrain {
     }
 
     /** Returns the position of the chunk around which the game looks for the spawn of a new world. */
-    CompletableFuture<int[]> origin() {
-        return ask(() -> CompletableFuture.completedFuture(game.origin()));
+    CompletableFuture<int[]> origin(String dimension) {
+        return ask(() -> dimensions.containsKey(dimension)
+            ? CompletableFuture.completedFuture(game.origin(dimension))
+            : CompletableFuture.failedFuture(new IOException("the world has no dimension " + dimension)));
     }
 
     private <T> CompletableFuture<T> ask(Supplier<CompletableFuture<T>> question) {
-        return opened.thenCompose(nothing -> {
-            CompletableFuture<CompletableFuture<T>> asked = new CompletableFuture<>();
-            tasks.add(() -> asked.complete(question.get()));
-            LockSupport.unpark(thread);
-            return asked.thenCompose(answer -> answer);
-        });
+        CompletableFuture<CompletableFuture<T>> asked = new CompletableFuture<>();
+        tasks.add(() -> asked.complete(question.get()));
+        LockSupport.unpark(thread);
+        return opened.thenCompose(nothing -> asked).thenCompose(answer -> answer);
     }
 
     CompletableFuture<Object> registries() {
-        return opened.thenApply(nothing -> game.registries);
+        return ask(() -> CompletableFuture.completedFuture(game.registries));
     }
 
-    /** Writes the chunks that are only begun, so that the next run can go on with them. */
-    void close() {
+    boolean isLeaving() {
+        return closing;
+    }
+
+    /** Must not run at the same time as a question. */
+    boolean leaveIfFree() {
+        closing |= tasks.isEmpty();
+        return closing;
+    }
+
+    /** Has the chunks written that are only begun, so that the next run can go on with them. */
+    void leave() {
         closing = true;
         LockSupport.unpark(thread);
-        closed.join();
+    }
+
+    CompletableFuture<Void> closed() {
+        return closed;
     }
 
     private void run() {
+        before.join();
+        ROOMS.acquireUninterruptibly();
+        RUNNING.incrementAndGet();
+        try {
+            live();
+        } finally {
+            RUNNING.decrementAndGet();
+            ROOMS.release();
+            closed.complete(null);
+        }
+    }
+
+    private void live() {
+        if (closing) {
+            opened.completeExceptionally(new IOException("the world is not open any more"));
+            return;
+        }
         try {
             open();
         } catch (Throwable e) {
             opened.completeExceptionally(e);
-            closed.complete(null);
             return;
         }
         opened.complete(null);
         try {
             work();
             save();
+            game.close();
+            dimensions.values().forEach(Dimension::close);
         } catch (Throwable e) {
             Main.crash(e);
         }
-        closed.complete(null);
     }
 
     private void open() throws IOException {
         game = new Game(world);
         for (Object level : game.levels()) {
-            String name = call(call(level, "dimension"), "identifier").toString();
+            String name = Game.nameOf(level);
             Path folder = world.folders().get(name);
             if (folder != null) {
                 dimensions.put(name, new Dimension(level, game.registries, game.access, folder));
@@ -150,6 +197,8 @@ final class Terrain {
             } else if (!kept && now - worked > QUIET) {
                 dimensions.values().forEach(Dimension::keep);
                 kept = true;
+            } else if (now - worked > (ROOMS.hasQueuedThreads() ? SHORT_REST : REST) && RUNNING.get() > 1 && rests.test(this)) {
+                return;
             }
             if (!moves) {
                 LockSupport.parkNanos(this, now - worked < TICK ? PAUSE : TICK);
@@ -193,12 +242,19 @@ final class Terrain {
         return dimensions.values().stream().mapToInt(Dimension::size).sum();
     }
 
+    /** How many chunks this world may keep. */
+    private static long most() {
+        long worlds = Math.max(RUNNING.get(), 1);
+        return Math.max((ROOM - (worlds - 1) * WORLD) / CHUNK / worlds, FEWEST);
+    }
+
     private void tick(boolean leaving) throws IOException {
         int size = size();
+        long most = most();
         full = false;
         for (Dimension dimension : dimensions.values()) {
-            dimension.tick(leaving, size > MOST);
-            full |= size > MOST + MOST / 8 && dimension.willLetGo();
+            dimension.tick(leaving, size > most);
+            full |= size > most + most / 8 && dimension.willLetGo();
         }
         ((Queue<?>) get(game.server, "pendingRunnables")).clear(); // points of interest for villagers, which the core finds by itself
     }

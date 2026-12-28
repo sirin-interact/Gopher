@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/boards"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/command"
@@ -18,6 +20,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/buf"
 )
 
 // game is a world small enough to look into. It implements every part the commands act on.
@@ -39,6 +42,7 @@ type game struct {
 	plugins []Plugin
 	known   map[string][16]byte
 	later   []func()
+	boards  *boards.Boards
 
 	whitelist, enforced bool
 }
@@ -339,7 +343,7 @@ func (g *game) Clock(id registry.ID) Clock               { return g.clocks[id] }
 func (g *game) SetClock(id registry.ID, c Clock)         { g.clocks[id] = c }
 func (g *game) SetWeather(_ *tick.Level, s Sky, t int32) { g.note("weather %d for %d", s, t) }
 func (g *game) Difficulty(*tick.Level) uint8             { return g.level }
-func (g *game) SetDifficulty(d uint8)                    { g.level = d }
+func (g *game) SetDifficulty(_ *tick.Level, d uint8)     { g.level = d }
 func (g *game) WorldSpawn(*tick.Level) geom.BlockPos     { return geom.BlockPos{X: 8, Y: 64, Z: 8} }
 func (g *game) SetWorldSpawn(_ *tick.Level, at geom.BlockPos, look geom.Rot) {
 	g.note("world spawn %v %v", at, look)
@@ -404,10 +408,11 @@ func (g *game) Find(name string, done func(port.Profile, bool)) {
 }
 
 func (g *game) env() Env {
+	g.boards = boards.New(boards.Options{Frame: func(out.Message) *buf.Frame { return nil }, NameOf: func(string) (text.Text, bool) { return text.Text{}, false }})
 	return Env{
 		Data: g.data, Lang: lang, Print: func(s string) { g.console = append(g.console, s) }, Players: g, Entities: g, Components: testComponents{g.data},
 		Levels: func() []*tick.Level { return g.levels }, Chat: g, Modes: g, Mover: g, Inventories: g, Blocks: editor{g}, Spawner: g, Vitals: g,
-		Experience: experience{}, Rules: g, Clocks: g, Weather: g, Difficulty: g, Spawns: g, Borders: g, Saver: saver{g}, Plugins: g, Version: "1.2.3",
+		Experience: experience{}, Rules: g, Clocks: g, Weather: g, Difficulty: g, Spawns: g, Borders: g, Saver: saver{g}, Scoreboard: g.boards, Plugins: g, Version: "1.2.3",
 		Access: &Access{Ops: &list{}, Whitelist: &list{}, Bans: &list{}, AddressBans: &list{}, Door: g, Profiles: g, OpLevel: 4},
 		Seed:   func(*tick.Level) int64 { return -42 }, Stop: func() { g.note("stop") },
 	}

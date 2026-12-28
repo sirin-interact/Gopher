@@ -30,6 +30,7 @@ public final class StateTable {
     private final int[] sturdy;
     private final char[] sound;
     private final char[] collision;
+    private final byte[] heightmaps;
     private final char[] clockwise;
     private final char[] mirroredLeftRight;
     private final char[] mirroredFrontBack;
@@ -51,6 +52,7 @@ public final class StateTable {
         sturdy = states.ints("sturdy");
         sound = chars(states.ints("sound"));
         collision = chars(states.ints("collision"));
+        heightmaps = bytes(states.ints("heightmaps"));
         clockwise = chars(states.ints("rotate_cw90"));
         mirroredLeftRight = chars(states.ints("mirror_lr"));
         mirroredFrontBack = chars(states.ints("mirror_fb"));
@@ -80,6 +82,11 @@ public final class StateTable {
 
     public boolean has(int state, Flag flag) {
         return (flags[state] & masks[flag.ordinal()]) != 0;
+    }
+
+    /** Whether the map of heights with this number of the game ends at such a block. */
+    public boolean counts(int state, int heightmap) {
+        return (heightmaps[state] >> heightmap & 1) != 0;
     }
 
     public float hardness(int state) {

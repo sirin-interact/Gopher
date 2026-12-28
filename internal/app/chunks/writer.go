@@ -206,10 +206,16 @@ func (w *writer) first(f *file) {
 }
 
 // join makes f wait for everything that is not on the disk yet.
-func (w *writer) join(f *flush) {
+func (w *writer) join(f *flush) { w.joinLevel(f, nil) }
+
+// joinLevel does that for one level only, unless it is nil.
+func (w *writer) joinLevel(f *flush, lv *level) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	for _, file := range w.files {
+	for key, file := range w.files {
+		if lv != nil && key.level != lv {
+			continue
+		}
 		for _, list := range [...][]*write{file.queued, file.writing} {
 			f.open.Add(int64(len(list)))
 			for _, n := range list {

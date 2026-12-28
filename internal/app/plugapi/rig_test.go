@@ -18,6 +18,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/boards"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port"
@@ -38,6 +39,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/buf"
 	"github.com/sirin-interact/gopher/internal/platform/clock"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
 	"github.com/sirin-interact/gopher/internal/platform/work"
@@ -68,6 +70,7 @@ type gone struct {
 
 // host is a plugin host whose plugins are functions of the test. What the core tells it is kept in order.
 type host struct {
+	generators map[string]string
 	fake.Plugins
 	lost     error
 	log      []string // everything it was told, and the names of events
@@ -137,9 +140,19 @@ func (h *host) WorldAdded(w WorldInfo) error {
 	h.note("world %s", w.Name)
 	return h.lost
 }
-func (h *host) WorldRemoved(int32) error { return h.lost }
+func (h *host) WorldRemoved(w int32) error {
+	h.note("no world %d", w)
+	return h.lost
+}
 
-func (h *host) Generator(string, string, string) (*string, error) { return nil, h.lost }
+func (h *host) Generator(key, name, wanted string) (*string, error) {
+	under, ok := h.generators[wanted]
+	if h.lost != nil || !ok {
+		return nil, h.lost
+	}
+	h.note("generator %s for %s %s", wanted, key, name)
+	return &under, nil
+}
 
 func (h *host) PlayerAdded(p PlayerInfo) error {
 	h.players = append(h.players, p)
@@ -445,7 +458,7 @@ func (x *ether) Rules() []cmds.Rule {
 func (x *ether) Rule(_ *tick.Level, name key.Key) int32       { return x.rules[name] }
 func (x *ether) SetRule(_ *tick.Level, name key.Key, v int32) { x.rules[name] = v }
 func (x *ether) Difficulty(*tick.Level) uint8                 { return x.difficulty }
-func (x *ether) SetDifficulty(v uint8)                        { x.difficulty = v }
+func (x *ether) SetDifficulty(_ *tick.Level, v uint8)         { x.difficulty = v }
 func (x *ether) GameTime(*tick.Level) int64                   { return 77 }
 func (x *ether) Clock(id registry.ID) cmds.Clock              { return x.clocks[id] }
 func (x *ether) SetClock(id registry.ID, c cmds.Clock)        { x.clocks[id] = c }
@@ -536,22 +549,78 @@ type rig struct {
 	chunks    *chunks.Service
 	blocks    *masonry
 	ether     *ether
-	people    map[entity.ID]*person
-	disk      *fake.Players
-	archive   *archive
-	lists     session.Access
-	tape      *publishtest.Tape
-	log       *testLog
-	touched   map[sectionKey]uint32
-	stopped   atomic.Int32
-	links     uint32
+	boards    *boards.Boards
+	stats     []string
+
+	properties Properties
+	people     map[entity.ID]*person
+	disk       *fake.Players
+	archive    *archive
+	lists      session.Access
+	tape       *publishtest.Tape
+	log        *testLog
+	touched    map[sectionKey]uint32
+	stopped    atomic.Int32
+	links      uint32
 }
+
+// seat is a player who looks at a board.
+type seat struct{ *session.Player }
+
+func (s seat) Send(m out.Message) { s.Viewer().Send(m) }
+func (s seat) Queue(f *buf.Frame) { s.Link().Queue(f) }
 
 // held reports whether something keeps a chunk of the first world loaded.
 func (r *rig) held(p geom.ChunkPos) bool {
 	_, err := r.chunks.Load(context.Background(), r.levels[0], p, true)
 	return err != nil || !r.chunks.Unload(r.levels[0], p)
 }
+
+// atlas makes worlds of nothing but their name.
+type atlas struct {
+	*rig
+	values map[*tick.Level]*nbt.Compound
+	fail   error
+}
+
+func (x *atlas) Create(w NewWorld) (*tick.Level, error) {
+	if x.fail != nil {
+		return nil, x.fail
+	}
+	d := dimension(x.data, "minecraft:overworld")
+	d.Key = key.Key(w.Key)
+	l, err := x.chunks.Add(context.Background(), d)
+	if err == nil {
+		x.values[l] = nil
+	}
+	return l, err
+}
+
+func (x *atlas) Unload(l *tick.Level, save bool) error {
+	if x.fail != nil {
+		return x.fail
+	}
+	return x.chunks.CloseLevel(context.Background(), l, save)
+}
+
+func (x *atlas) Save(*tick.Level, bool) error {
+	x.ether.saves++
+	return x.fail
+}
+
+func (x *atlas) About(l *tick.Level) About {
+	name := string(l.Dim.Key)
+	if l.Index < 2 {
+		name = [...]string{"world", "world_nether"}[l.Index]
+	}
+	return About{Name: name, ID: x.info.WorldIDs[l.Dim.Key], Seed: 42, Folder: "world", Type: "flat", Spawn: x.ether.spawn, Look: x.info.SpawnRot}
+}
+
+func (x *atlas) Values(l *tick.Level) (*nbt.Compound, bool) {
+	v, own := x.values[l]
+	return v, own
+}
+func (x *atlas) SetValues(l *tick.Level, to *nbt.Compound) { x.values[l] = to }
 
 func ok[T any](v T, err error) T {
 	if err != nil {
@@ -562,7 +631,7 @@ func ok[T any](v T, err error) T {
 
 func newRig(t testing.TB) *rig {
 	t.Helper()
-	r := &rig{TB: t, data: testData(), host: &host{done: map[int64]bool{}, ops: map[[16]byte]bool{}}, people: map[entity.ID]*person{}, disk: &fake.Players{},
+	r := &rig{TB: t, properties: Properties{AllowNether: true, Port: 25565, MOTD: "Hello", SpawnProtection: 16}, data: testData(), host: &host{done: map[int64]bool{}, ops: map[[16]byte]bool{}}, people: map[entity.ID]*person{}, disk: &fake.Players{},
 		tape: &publishtest.Tape{Protocol: 779}, log: &testLog{}, touched: map[sectionKey]uint32{},
 		lists: session.Access{Ops: &fake.Access{}, Whitelist: &fake.Access{}, Bans: &fake.Access{}, AddressBans: &fake.Access{}}}
 	arena := ok(offheap.New[world.Class, world.Ref](64<<20, nil))
@@ -597,19 +666,25 @@ func newRig(t testing.TB) *rig {
 	r.info = &port.LevelInfo{Name: "world", Root: "world", Seed: 42, Raw: nbt.NewCompound(), Spawn: geom.BlockPos{X: 8, Z: 8},
 		Dimensions: []*world.Dimension{dimension(r.data, "minecraft:overworld"), dimension(r.data, "minecraft:the_nether")},
 		WorldIDs:   map[key.Key][16]byte{"minecraft:overworld": {1}}}
+	r.boards = boards.New(boards.Options{Frame: r.publisher.Frame, NameOf: func(owner string) (text.Text, bool) { return text.Plain("~" + owner), true }})
 	r.api.Attach(Game{
 		Entities: r.entities, Sessions: r.sessions, Publisher: r.publisher, Encode: encode, Items: r.items, Recipes: r.book,
 		Screen: func(p *entities.Player) *container.Screen { return r.people[p.ID].screen },
-		Level:  func() *port.LevelInfo { return r.info }, Sea: func(*tick.Level) int32 { return 63 }, Players: r.disk, Access: lists, OpLevel: 4,
+		Level:  func() *port.LevelInfo { return r.info }, Worlds: &atlas{rig: r, values: map[*tick.Level]*nbt.Compound{}}, Sea: func(*tick.Level) int32 { return 63 }, Players: r.disk, Access: lists, OpLevel: 4,
 		Known: func(who string) (port.Profile, bool) {
 			known := port.Profile{ID: idFor("Alex"), Name: "Alex"}
 			return known, strings.EqualFold(who, known.Name) || who == dashed(known.ID)
 		},
-		Properties: func() Properties {
-			return Properties{AllowNether: true, Port: 25565, MOTD: "Hello", SpawnProtection: 16}
-		},
-		Chunks: ChunksOf(r.chunks), Blocks: r.blocks, Effects: potions{r.ether}, Commands: r.commands, Crowd: r.ether, Rules: r.ether, Difficulty: r.ether,
+		Properties: func() Properties { return r.properties },
+		Enforce:    func(on bool) { r.properties.EnforceWhitelist = on },
+		WelcomeAs:  func(m entities.Mode) { r.properties.Mode = uint8(m) },
+		Chunks:     ChunksOf(r.chunks), Blocks: r.blocks, Effects: potions{r.ether}, Commands: r.commands, Crowd: r.ether, Rules: r.ether, Difficulty: r.ether,
 		Clocks: r.ether, Sky: r.ether, Private: curtains{r.ether}, Spawns: r.ether, Borders: r.ether, Saver: r.ether, Stop: func() { r.stopped.Add(1) },
+		Boards: r.boards, Seat: func(p *entities.Player) boards.Seat { return seat{r.sessions.Of(p.ID)} },
+		SetStatistic: func(_ *entities.Player, kind, name key.Key, value int32) bool {
+			r.stats = append(r.stats, fmt.Sprint(kind, name, value))
+			return kind != "a:b"
+		},
 		Statistic: func(_ *entities.Player, kind, name key.Key) int32 {
 			if kind == "minecraft:mined" && name == "minecraft:stone" {
 				return 7
