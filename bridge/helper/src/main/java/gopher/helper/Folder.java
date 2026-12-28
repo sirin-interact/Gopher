@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -33,6 +34,7 @@ final class Folder {
 
     private final Fixers fixers;
     private final Path root;
+    private final List<String> broken = new ArrayList<>();
 
     private Folder(Fixers fixers, Path root) {
         this.fixers = fixers;
@@ -43,13 +45,15 @@ final class Folder {
         return Map.entry(Pattern.compile("(?:[a-z0-9_.-]+/)?(" + name + ")\\.dat"), type);
     }
 
-    static void upgrade(Fixers fixers, Path root) throws IOException {
+    /** Returns the files that are broken and stay as they are, each with the reason. */
+    static List<String> upgrade(Fixers fixers, Path root) throws IOException {
         Bootstrap.run();
-        Folder folder = new Folder(fixers, root);
+        Folder folder = new Folder(fixers, root.toRealPath());
         folder.level();
         for (Path data : folder.dataFolders()) {
             folder.savedData(data);
         }
+        return folder.broken;
     }
 
     private void level() throws IOException {
@@ -91,10 +95,16 @@ final class Folder {
             if (type == null || !Reflect.hasField(game("util.datafix.DataFixTypes"), type)) {
                 continue;
             }
-            Object tag = callStatic(game("nbt.NbtIo"), "readCompressed", file, callStatic(game("nbt.NbtAccounter"), "unlimitedHeap"));
-            int version = (Integer) call(tag, "getIntOr", "DataVersion", 1343);
-            if (version < fixers.current()) {
-                write(fixers.upgrade(type, tag, version), file);
+            Object upgraded = null;
+            try {
+                Object tag = callStatic(game("nbt.NbtIo"), "readCompressed", file, callStatic(game("nbt.NbtAccounter"), "unlimitedHeap"));
+                int version = (Integer) call(tag, "getIntOr", "DataVersion", 1343);
+                upgraded = version < fixers.current() ? fixers.upgrade(type, tag, version) : null;
+            } catch (Exception e) {
+                broken.add(file + ": " + e);
+            }
+            if (upgraded != null) {
+                write(upgraded, file);
             }
         }
     }

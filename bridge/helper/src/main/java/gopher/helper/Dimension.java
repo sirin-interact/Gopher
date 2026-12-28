@@ -75,7 +75,9 @@ final class Dimension implements Source {
     private final Regions world;
     private final Regions own;
     private final Executor writer = Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().name("writer").factory());
+    /** When chunks were written to our own files, until their tables say so. */
     private final Map<Long, Integer> stored = new ConcurrentHashMap<>();
+    private final Executor later;
     private final Map<Long, CompletableFuture<Object>> leaving = new ConcurrentHashMap<>();
     private final Map<Long, Wanted> wanted = new HashMap<>();
     private final Deque<Wanted> done = new ArrayDeque<>();
@@ -86,6 +88,7 @@ final class Dimension implements Source {
         map = get(chunks, "chunkMap");
         background = (Executor) callStatic(game("util.Util"), "backgroundExecutor");
         files = (Executor) callStatic(game("util.Util"), "ioPool");
+        later = CompletableFuture.delayedExecutor(2, TimeUnit.SECONDS, background);
         lastStep = getStatic(game("world.level.chunk.status.ChunkStatus"), "SPAWN");
         Class<?> kind = game("server.level.TicketType");
         ticket = construct(game("server.level.Ticket"), construct(kind, getStatic(kind, "NO_TIMEOUT"), getStatic(kind, "FLAG_LOADING")),
@@ -198,6 +201,11 @@ final class Dimension implements Source {
         return false;
     }
 
+    /** Reports whether chunks are going to leave the memory without another request. */
+    boolean willLetGo() {
+        return !wanted.isEmpty();
+    }
+
     /** Saves what is begun, in case that this process or the core ends without a farewell. */
     void keep() {
         Class<?> begun = game("world.level.chunk.ProtoChunk");
@@ -288,7 +296,8 @@ final class Dimension implements Source {
         int z = z(position);
         long key = key(x, z);
         boolean fresh = !stored.containsKey(key) && isNew(x, z);
-        stored.put(key, (int) (System.currentTimeMillis() / 1000));
+        Integer now = (int) (System.currentTimeMillis() / 1000);
+        stored.put(key, now);
         CompletableFuture<Object> content = new CompletableFuture<>();
         leaving.put(key, content);
         return CompletableFuture.supplyAsync(() -> {
@@ -303,7 +312,7 @@ final class Dimension implements Source {
             } finally {
                 leaving.remove(key, content);
             }
-        }, writer).thenCompose(written -> written);
+        }, writer).thenCompose(written -> written).whenComplete((nothing, problem) -> later.execute(() -> stored.remove(key, now)));
     }
 
     private boolean isNew(int x, int z) {

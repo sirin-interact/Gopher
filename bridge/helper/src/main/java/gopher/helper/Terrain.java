@@ -26,8 +26,10 @@ final class Terrain {
     /** So long nothing may happen to a chunk under way. The rounds make sure that it is not only the machine that is busy with others. */
     private static final long STUCK = TimeUnit.MINUTES.toNanos(2);
     private static final int STUCK_ROUNDS = 5000;
+    private static final long GAME = 200L << 20;
+    private static final long THREAD = 24L << 20; // that each thread keeps for the noise
     /** How many chunks fit into the memory besides the game itself and the work under way. */
-    private static final long MOST = Math.max((Runtime.getRuntime().maxMemory() - (300L << 20)) / (90 << 10), 1024);
+    private static final long MOST = Math.max((Runtime.getRuntime().maxMemory() - GAME - Integer.getInteger("max.bg.threads", 1) * THREAD) / (90 << 10), 1024);
     private static final long CLOSING = TimeUnit.SECONDS.toNanos(20);
 
     /** A finished chunk and the dimension that can write it. */
@@ -42,6 +44,7 @@ final class Terrain {
     private final Map<String, Dimension> dimensions = new HashMap<>();
     private Game game;
     private volatile boolean closing;
+    private boolean full; // so that new requests have to wait until chunks have gone
 
     Terrain(World world) {
         this.world = world;
@@ -161,7 +164,7 @@ final class Terrain {
 
     private boolean step() {
         boolean busy = false;
-        for (Runnable task = tasks.poll(); task != null; task = tasks.poll()) {
+        for (Runnable task = full ? null : tasks.poll(); task != null; task = tasks.poll()) {
             task.run();
             busy = true;
         }
@@ -177,9 +180,11 @@ final class Terrain {
     }
 
     private void tick(boolean leaving) throws IOException {
-        boolean crowded = size() > MOST;
+        int size = size();
+        full = false;
         for (Dimension dimension : dimensions.values()) {
-            dimension.tick(leaving, crowded);
+            dimension.tick(leaving, size > MOST);
+            full |= size > MOST + MOST / 8 && dimension.willLetGo();
         }
         ((Queue<?>) get(game.server, "pendingRunnables")).clear(); // points of interest for villagers, which the core finds by itself
     }

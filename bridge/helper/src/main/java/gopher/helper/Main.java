@@ -78,10 +78,7 @@ public final class Main {
                 case UPGRADE_ENTITIES -> upgrade(id, "ENTITY_CHUNK", in.readInt(), in.readAllBytes());
                 case UPGRADE_FOLDER -> {
                     Path folder = Path.of(new String(in.readAllBytes(), StandardCharsets.UTF_8));
-                    answer(id, fixers.thenApplyAsync(f -> run(() -> {
-                        Folder.upgrade(f, folder);
-                        return new byte[0];
-                    }), workers));
+                    answer(id, fixers.thenApplyAsync(f -> run(() -> String.join("\n", Folder.upgrade(f, folder)).getBytes(StandardCharsets.UTF_8)), workers));
                 }
                 case REGISTRIES -> answer(id, terrain().registries().thenApplyAsync(r -> run(() -> registries(r)), workers));
                 case ORIGIN -> answer(id, terrain().origin().thenApply(at -> ByteBuffer.allocate(8).putInt(at[0]).putInt(at[1]).array()));
@@ -163,8 +160,12 @@ public final class Main {
     /** Upgrades a chunk, and has the generator add what finished chunks did not have in its version. */
     private CompletableFuture<byte[]> upgrade(Fixers f, String dimension, int from, byte[] data) {
         Object chunk = f.chunk(Nbt.read(data), from, dimension, world == null ? "" : world.generator(dimension));
-        if (world == null || !Fixers.lacksSteps(chunk)) {
+        if (!Fixers.lacksSteps(chunk)) {
+            Fixers.finish(chunk);
             return CompletableFuture.completedFuture(Nbt.write(chunk));
+        }
+        if (world == null) {
+            return CompletableFuture.failedFuture(new IOException("no world is open whose generator can complete the chunk"));
         }
         int x = (Integer) call(chunk, "getIntOr", "xPos", 0);
         int z = (Integer) call(chunk, "getIntOr", "zPos", 0);

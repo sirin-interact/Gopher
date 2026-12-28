@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -57,8 +58,8 @@ type Options struct {
 	Runtime      func(context.Context) (Runtime, error)
 	Data         *registry.Data
 	Dir          string // for our own files, .gopher/helper in the server folder
-	Threads      int    // that make terrain; default: a quarter of the processors, at least two
-	Heap         int64  // of the JVM in bytes, default 768 MiB
+	Threads      int    // that make terrain; default: a quarter of the processors, from two to eight
+	Heap         int64  // of the JVM in bytes, default 768 MiB, which is enough for eight threads
 	Output       io.Writer
 	Log          *slog.Logger
 
@@ -99,7 +100,7 @@ var (
 
 // New starts nothing yet.
 func New(o Options) *Helper {
-	o.Threads = cmp.Or(o.Threads, max(runtime.GOMAXPROCS(0)/4, 2))
+	o.Threads = cmp.Or(o.Threads, min(max(runtime.GOMAXPROCS(0)/4, 2), 8))
 	o.Heap = cmp.Or(o.Heap, defaultHeap)
 	o.Idle = cmp.Or(o.Idle, defaultIdle)
 	o.Silence = cmp.Or(o.Silence, defaultSilence)
@@ -179,7 +180,8 @@ func (h *Helper) Origin(ctx context.Context) (p geom.ChunkPos, err error) {
 	return p, nil
 }
 
-// Chunk upgrades a chunk of an older version. A chunk that was finished comes back finished, which may need the terrain generator.
+// Chunk upgrades a chunk of an older version. A chunk that was finished comes back finished. When its version lacks steps of the generator,
+// this needs an open world and takes the chunk from its files.
 func (h *Helper) Chunk(ctx context.Context, dim key.Key, from int32, data []byte) ([]byte, error) {
 	request := binary.BigEndian.AppendUint32(appendText(nil, string(dim)), uint32(from))
 	return h.upgrade(ctx, upgradeChunk, append(request, data...))
@@ -196,12 +198,16 @@ func (h *Helper) Entities(ctx context.Context, from int32, data []byte) ([]byte,
 }
 
 // Folder upgrades a level folder that nobody has open: where its files are, level.dat and the saved data, but no chunks and no players.
+// Saved data that cannot be read stays as it is, with a warning in the log.
 func (h *Helper) Folder(ctx context.Context, dir string) error {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return err
 	}
-	_, err = h.upgrade(ctx, upgradeFolder, []byte(dir))
+	broken, err := h.upgrade(ctx, upgradeFolder, []byte(dir))
+	for line := range strings.Lines(string(broken)) {
+		h.o.Log.Warn("Cannot upgrade saved data", "file", strings.TrimSpace(line))
+	}
 	return err
 }
 

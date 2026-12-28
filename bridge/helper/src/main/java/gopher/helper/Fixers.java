@@ -74,6 +74,15 @@ final class Fixers {
         return FINISHED.contains(status(old != null ? old : chunk));
     }
 
+    /** Calls a chunk finished that has seen the last step of the generator, which is how those of 1.12 come out. */
+    static void finish(Object chunk) {
+        for (String key : new String[]{"status", "Status"}) {
+            if (Nbt.string(chunk, key).equals("minecraft:spawn")) {
+                call(chunk, "putString", key, "minecraft:full");
+            }
+        }
+    }
+
     /** Reports whether an upgraded chunk was finished before and lacks steps that are new since then. */
     static boolean lacksSteps(Object chunk) {
         for (String key : new String[]{"retrogen", "below_zero_retrogen"}) {
