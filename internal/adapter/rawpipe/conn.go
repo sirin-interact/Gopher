@@ -20,11 +20,13 @@ type way uint8
 
 const (
 	direct   way = iota
-	wanted       // plugins see everything after what the server writes next
 	diverted     // plugins see everything
 )
 
-const legacyPing = 0xFE // the first byte of clients from before 1.7, which know no frames
+const legacyWait = 200 * time.Millisecond
+
+// legacyPing is how clients from before 1.7 begin, which know no frames. The oldest send only the first byte or two.
+var legacyPing = [...]byte{0xFE, 1, 0xFA}
 
 var past = time.Unix(1, 0)
 
@@ -42,6 +44,10 @@ type Conn struct {
 	closing  sync.Once
 	gone     chan struct{} // the socket is closed
 
+	// guarded by the mutex of the flow
+	flying int  // bytes that are still with the plugins
+	deaf   bool // nothing from the client matters any more
+
 	reading sync.Mutex // guards frames, except while it waits for the client
 	socket  socket
 	frames  *frame.Reader
@@ -53,7 +59,13 @@ type Conn struct {
 	source    bytes.Reader
 	split     *frame.Reader // cuts what the server writes
 	marks     []mark        // on their way through the plugins
-	inject    func(frame []byte)
+	unmarked  int           // bytes for the plugins since the last mark
+	note      [markSize]byte
+	ended     error // why nothing comes from the client any more
+
+	// of the link, nil before the game
+	inject func(frame []byte)
+	pour   func(then func())
 }
 
 func newConn(h *Hub, id uint32, tcp *net.TCPConn) *Conn {
@@ -61,7 +73,7 @@ func newConn(h *Hub, id uint32, tcp *net.TCPConn) *Conn {
 	c.in.init()
 	c.out.init(c)
 	c.socket.c = c
-	c.frames = frame.NewReader(&c.socket, frame.MaxPacket)
+	c.frames = frame.NewReader(&c.socket, frame.MaxEarly)
 	c.split = frame.NewReader(&c.source, frame.MaxPacket)
 	return c
 }
@@ -81,11 +93,24 @@ func (c *Conn) answer(interested bool) {
 	})
 }
 
+// divert lets the plugins join in. What the server has queued before goes past them, because they may send something themselves
+// from now on, and that comes later.
 func (c *Conn) divert() {
 	c.mu.Lock()
+	pour := c.pour
+	c.mu.Unlock()
+	if pour == nil {
+		c.turn()
+	} else {
+		pour(c.turn)
+	}
+}
+
+func (c *Conn) turn() {
+	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.way == direct && !c.legacy {
-		c.way = wanted
+	if !c.legacy && c.hub.send.Load() != nil {
+		c.way = diverted
 	}
 }
 
@@ -93,6 +118,10 @@ func (c *Conn) divert() {
 func (c *Conn) straighten() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.straight()
+}
+
+func (c *Conn) straight() {
 	c.way = direct
 	for _, m := range c.marks {
 		c.apply(m)
@@ -118,12 +147,12 @@ func (s *socket) Read(p []byte) (int, error) {
 }
 
 func (c *Conn) read() {
-	first := make([]byte, 1)
-	if _, err := io.ReadFull(c.tcp, first); err != nil {
+	first, legacy, err := c.begin()
+	if err != nil {
 		c.in.fail(err)
 		return
 	}
-	if first[0] == legacyPing {
+	if legacy {
 		c.in.fail(c.readLegacy(first))
 		return
 	}
@@ -133,7 +162,7 @@ func (c *Conn) read() {
 	for {
 		packet, err := c.frames.Next()
 		if err != nil {
-			c.in.fail(err)
+			c.end(err)
 			return
 		}
 		c.reading.Unlock()
@@ -145,6 +174,30 @@ func (c *Conn) read() {
 			return
 		}
 	}
+}
+
+// begin reads until it is clear whether the client is an old one. The length of a frame may start with the same bytes.
+func (c *Conn) begin() (first []byte, legacy bool, err error) {
+	first = make([]byte, len(legacyPing))
+	if _, err := io.ReadFull(c.tcp, first[:1]); err != nil {
+		return nil, false, err
+	}
+	n := 1
+	for ; n < len(legacyPing) && first[n-1] == legacyPing[n-1]; n++ {
+		c.tcp.SetReadDeadline(time.Now().Add(legacyWait))
+		if _, err := io.ReadFull(c.tcp, first[n:n+1]); err != nil {
+			break
+		}
+	}
+	return first[:n], first[n-1] == legacyPing[n-1], c.tcp.SetReadDeadline(time.Time{})
+}
+
+// end tells the server that nothing more comes, but only after what the plugins still have.
+func (c *Conn) end(err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ended = err
+	c.mark(mark{kind: inputEnd})
 }
 
 func (c *Conn) readLegacy(first []byte) error {
@@ -165,20 +218,45 @@ func (c *Conn) readLegacy(first []byte) error {
 }
 
 func (c *Conn) arrive(packet []byte) error {
-	c.mu.Lock()
-	way, threshold, playing := c.way, c.threshold, c.inject != nil
-	c.mu.Unlock()
-	if way == direct {
-		return c.deliver(true, packet, threshold)
+	reserved := 0
+	if c.Eager() {
+		if n := len(packet) + packetCost; n >= markEvery {
+			reserved = n
+		}
+		if !c.hub.flow.wait(c, reserved) {
+			return net.ErrClosed
+		}
 	}
-	if playing {
-		c.hub.tell(ring.PacketIn, c.id, packet)
+	c.mu.Lock()
+	if c.show(ring.PacketIn, packet, reserved) {
+		if c.inject == nil {
+			c.in.expect(1)
+			c.mark(mark{kind: packetPassed})
+		}
+		c.mu.Unlock()
 		return nil
 	}
-	c.in.expect(1)
-	c.hub.tell(ring.PacketIn, c.id, packet)
-	c.mark(mark{kind: packetPassed})
-	return nil
+	threshold := c.threshold
+	c.mu.Unlock()
+	c.hub.flow.add(c, -reserved)
+	return c.deliver(true, packet, threshold)
+}
+
+// show gives a packet to the plugins if they want it. Some of its bytes may be counted already. mu is held.
+func (c *Conn) show(method uint16, packet []byte, counted int) bool {
+	if c.way == direct {
+		return false
+	}
+	if !c.hub.tell(method, c.id, packet) {
+		c.straight()
+		return false
+	}
+	if c.unmarked += len(packet) + packetCost; c.unmarked >= markEvery {
+		c.hub.flow.add(c, c.unmarked-counted)
+		c.mark(mark{bytesPassed, int32(c.unmarked)})
+		c.unmarked = 0
+	}
+	return true
 }
 
 // deliver frames a packet for the server, which accepts one without compression whatever its size.
@@ -202,12 +280,13 @@ func (c *Conn) toServer(packet []byte) {
 	}
 }
 
-// insert sends a packet of a plugin behind those that the server has queued already.
+// insert sends a packet of a plugin behind those that the server has queued already. When plugins look on, those were passed
+// on to them, and this one has been past them.
 func (c *Conn) insert(packet []byte) {
 	c.mu.Lock()
-	inject, threshold := c.inject, c.threshold
+	inject, threshold, way := c.inject, c.threshold, c.way
 	c.mu.Unlock()
-	if inject == nil {
+	if inject == nil || way == diverted {
 		c.out.add(plainPacket, packet)
 		return
 	}
@@ -223,9 +302,6 @@ func (c *Conn) Queue(frames []byte) error {
 	if err := c.out.err(); err != nil {
 		return err
 	}
-	if c.way == wanted {
-		c.way = diverted
-	}
 	if c.way == direct {
 		c.out.add(wholeFrames, frames)
 		return nil
@@ -239,7 +315,9 @@ func (c *Conn) Queue(frames []byte) error {
 		if err != nil {
 			return err
 		}
-		c.hub.tell(ring.PacketOut, c.id, packet)
+		if !c.show(ring.PacketOut, packet, 0) {
+			c.out.add(plainPacket, packet)
+		}
 	}
 }
 
@@ -250,10 +328,13 @@ func (c *Conn) Eager() bool {
 	return c.way != direct
 }
 
-// Playing says who has joined and where frames of plugins go.
-func (c *Conn) Playing(player [16]byte, inject func(frame []byte)) {
+// Playing says who has joined and where frames of plugins go. pour writes all that is queued and then calls its argument.
+func (c *Conn) Playing(player [16]byte, inject func(frame []byte), pour func(then func())) {
+	c.reading.Lock()
+	c.frames.SetLimit(frame.MaxFrame - 1)
+	c.reading.Unlock()
 	c.mu.Lock()
-	c.inject = inject
+	c.inject, c.pour = inject, pour
 	c.mu.Unlock()
 	c.in.hurry()
 	c.hub.tell(ring.PacketPlaying, c.id, player[:])
@@ -265,7 +346,7 @@ func (c *Conn) Secure(keys *crypt.Session) {
 	c.frames.SetDecrypter(keys.Decrypt)
 	c.reading.Unlock()
 	c.out.setCipher(keys.Encrypt)
-	c.mark(mark{kind: startCipher})
+	c.follow(mark{kind: startCipher})
 }
 
 // Compress changes the format from here on, for the client as well as for the server.
@@ -277,7 +358,7 @@ func (c *Conn) Compress(threshold int) {
 	c.threshold = threshold
 	c.split.SetCompression(threshold)
 	c.mu.Unlock()
-	c.mark(mark{setThreshold, int32(threshold)})
+	c.follow(mark{setThreshold, int32(threshold)})
 }
 
 const markSize = 5
@@ -289,22 +370,36 @@ type mark struct {
 }
 
 func (c *Conn) apply(m mark) {
-	if m.kind == packetPassed {
+	switch m.kind {
+	case packetPassed:
 		c.in.expect(-1)
-		return
+	case bytesPassed:
+		c.hub.flow.add(c, -int(m.value))
+	case inputEnd:
+		c.in.fail(c.ended)
+	default:
+		c.out.add(m.kind, binary.LittleEndian.AppendUint32(nil, uint32(m.value)))
 	}
-	c.out.add(m.kind, binary.LittleEndian.AppendUint32(nil, uint32(m.value)))
 }
 
-func (c *Conn) mark(m mark) {
+func (c *Conn) follow(m mark) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.way != diverted {
+	c.mark(m)
+}
+
+// mark lets m happen after everything that the plugins have got so far. mu is held.
+func (c *Conn) mark(m mark) {
+	if c.way == direct {
 		c.apply(m)
 		return
 	}
 	c.marks = append(c.marks, m)
-	c.hub.tell(ring.PacketMark, c.id, binary.LittleEndian.AppendUint32([]byte{byte(m.kind)}, uint32(m.value)))
+	c.note[0] = byte(m.kind)
+	binary.LittleEndian.PutUint32(c.note[1:], uint32(m.value))
+	if !c.hub.tell(ring.PacketMark, c.id, c.note[:]) {
+		c.straight()
+	}
 }
 
 func (c *Conn) passed(body []byte) {
@@ -319,26 +414,32 @@ func (c *Conn) passed(body []byte) {
 
 // hangUp is how plugins end a connection.
 func (c *Conn) hangUp() {
+	c.stopInput(io.EOF)
 	c.straighten()
-	c.in.fail(io.EOF)
+}
+
+func (c *Conn) stopInput(err error) {
+	c.in.fail(err)
+	c.hub.flow.deafen(c)
 }
 
 // Close waits until everything that is queued has been sent, but not for long.
 func (c *Conn) Close() error {
 	c.closing.Do(func() {
-		c.in.fail(net.ErrClosed)
+		c.stopInput(net.ErrClosed)
 		c.tcp.SetReadDeadline(past)
 		c.out.hurry()
-		time.AfterFunc(closeLimit, func() { c.fail(net.ErrClosed) })
-		c.mark(mark{kind: closeSocket})
+		limit := time.AfterFunc(closeLimit, func() { c.fail(net.ErrClosed) })
+		c.follow(mark{kind: closeSocket})
 		c.hub.tell(ring.PacketClose, c.id, nil)
+		<-c.gone
+		limit.Stop()
 	})
-	<-c.gone
 	return nil
 }
 
 func (c *Conn) fail(err error) {
-	c.in.fail(err)
+	c.stopInput(err)
 	c.out.fail(err)
 	c.tcp.Close()
 }
@@ -348,19 +449,26 @@ func (c *Conn) finished(err error) {
 	c.fail(err)
 	c.in.stop()
 	c.hub.forget(c)
+	c.straighten()
 	close(c.gone)
 }
 
 func (c *Conn) CloseWrite() error {
-	c.mark(mark{kind: closeWrite})
+	c.follow(mark{kind: closeWrite})
 	return nil
 }
 
 func (c *Conn) Read(p []byte) (int, error)  { return c.in.Read(p) }
 func (c *Conn) Write(p []byte) (int, error) { return len(p), c.Queue(p) }
 
-// Pending is what the client has not taken yet, in bytes.
-func (c *Conn) Pending() int { return c.out.pending() }
+// Pending is what the plugins and the client have not taken yet, in bytes.
+func (c *Conn) Pending() int {
+	n := c.out.pending()
+	if c.Eager() {
+		n += c.hub.flow.behind(c)
+	}
+	return n
+}
 
 func (c *Conn) LocalAddr() net.Addr  { return c.tcp.LocalAddr() }
 func (c *Conn) RemoteAddr() net.Addr { return c.tcp.RemoteAddr() }

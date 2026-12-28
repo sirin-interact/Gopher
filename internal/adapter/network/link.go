@@ -104,7 +104,7 @@ func (n *Network) newLink(ctx context.Context, conn *net.TCPConn, tunnel Tunnel,
 		l.cancel()
 	})
 	if tunnel != nil {
-		tunnel.Playing(session.Player.Profile.ID, l.QueueOwn)
+		tunnel.Playing(session.Player.Profile.ID, l.QueueOwn, l.pour)
 	}
 	return l, nil
 }
@@ -164,22 +164,29 @@ func (l *link) unlock() {
 	l.write(f)
 }
 
+func (l *link) pour(then func()) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.phase == open {
+		l.gather()
+	}
+	then()
+}
+
 func (l *link) Pending() int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.tunnel != nil {
+		return l.backlog() + l.tunnel.Pending()
+	}
 	return l.backlog()
 }
 
 // Close sends what is queued and then the reason. It does not wait for that.
 func (l *link) Close(reason text.Text) { l.shut(&ending{reason, errKicked}, true) }
 
-func (l *link) backlog() int {
-	n := l.unsent + size(l.ready)
-	if l.tunnel != nil {
-		n += l.tunnel.Pending()
-	}
-	return n
-}
+// backlog leaves out what a tunnel has, because only the tunnel knows whether the client is to blame.
+func (l *link) backlog() int { return l.unsent + size(l.ready) }
 
 func (l *link) takes(n int) bool {
 	if n == 0 || l.phase != open || l.switching {

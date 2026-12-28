@@ -88,12 +88,12 @@ func (c *channel) receive(rec ring.Record, handle func(ring.Record, func()) erro
 	return handle(ring.Record{Header: c.parts.head, Payload: c.parts.body}, nil)
 }
 
-// send never blocks. What does not fit into the ring waits in the backlog.
-func (c *channel) send(h ring.Header, body []byte) {
+// send never blocks. What does not fit into the ring waits in the backlog. It returns false when the host is gone.
+func (c *channel) send(h ring.Header, body []byte) bool {
 	c.mu.Lock()
 	if c.dead != nil {
 		c.mu.Unlock()
-		return
+		return false
 	}
 	var err error
 	for err == nil {
@@ -109,6 +109,7 @@ func (c *channel) send(h ring.Header, body []byte) {
 		}
 	}
 	c.push(err)
+	return true
 }
 
 // put adds one record to the ring or, to keep the order, to the backlog. Called with mu held.

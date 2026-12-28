@@ -72,8 +72,9 @@ type Tunnel interface {
 	Pending() int
 	// Eager reports whether frames should be queued at once and not only at the end of a tick.
 	Eager() bool
-	// Playing comes after the login. Frames that somebody else wants to send go to inject.
-	Playing(player [16]byte, inject func(frame []byte))
+	// Playing comes after the login. Frames that somebody else wants to send go to inject. pour writes everything that is queued
+	// and calls then before anything else.
+	Playing(player [16]byte, inject func(frame []byte), pour func(then func()))
 }
 
 // socket is what a connection needs of a net.TCPConn.
