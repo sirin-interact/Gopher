@@ -2,9 +2,11 @@ package game
 
 import (
 	"context"
+	"errors"
 	"math"
 	"strconv"
 
+	"github.com/sirin-interact/gopher/internal/app/chunks"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
@@ -187,8 +189,9 @@ func (g *Game) startDay(l *land) {
 	timepiece{g}.SetClock(l.clock, c)
 }
 
-// home returns where a player comes back after its death. ok is false without a bed or anchor.
-func (g *Game) home(p *entities.Player) (to entities.Place, ok bool) {
+// home returns where a player comes back after its death, which spends a charge of an anchor. ok is false without a bed or
+// anchor. The player forgets them only when they are gone.
+func (g *Game) home(p *entities.Player, died bool) (to entities.Place, ok bool) {
 	home := p.Home
 	if home == nil {
 		return to, false
@@ -197,21 +200,28 @@ func (g *Game) home(p *entities.Player) (to entities.Place, ok bool) {
 		if l.dim.Key != home.Dim || l.level == nil {
 			continue
 		}
-		if _, err := g.chunks.Load(context.Background(), l.level, home.Pos.Chunk(), false); err != nil {
-			break
+		if _, err := g.chunks.Load(context.Background(), l.level, home.Pos.Chunk(), false); errors.Is(err, chunks.ErrAbsent) {
+			p.Home = nil
+			return to, false
+		} else if err != nil {
+			g.log.Warnf("%s cannot come back at its bed: %v", p.Name, err)
+			return to, false
 		}
 		if bed, found := g.blocks.BedAt(l.level, home.Pos); found {
 			return entities.Place{Level: l.level, Pos: g.entities.BesideBed(l.level.Index, entities.Bed{Head: bed.Head, Foot: bed.Foot, Way: bed.Way}), Rot: home.Rot}, true
 		}
 		if charges, found := g.blocks.AnchorAt(l.level, home.Pos); found && charges > 0 {
-			g.blocks.SpendAnchor(l.level, home.Pos)
+			if died {
+				g.blocks.SpendAnchor(l.level, home.Pos)
+			}
 			return entities.Place{Level: l.level, Pos: g.entities.BesideBed(l.level.Index, entities.Bed{Head: home.Pos, Foot: home.Pos}), Rot: home.Rot}, true
 		}
 		if home.Forced {
 			at := geom.Vec3{X: float64(home.Pos.X) + 0.5, Y: float64(home.Pos.Y), Z: float64(home.Pos.Z) + 0.5}
 			return entities.Place{Level: l.level, Pos: at, Rot: home.Rot}, true
 		}
+		p.Home = nil
+		break
 	}
-	p.Home = nil
 	return to, false
 }

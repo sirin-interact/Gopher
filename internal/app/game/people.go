@@ -139,9 +139,9 @@ func (g bodies) Leave(e *entity.Entity) {
 	p := g.personOf(e)
 	g.blocks.StopDigging(p.hand)
 	g.entities.Leave(p.body)
-	g.leaveBed(p)
 	delete(g.byBody, e.ID)
 	g.people = slices.DeleteFunc(g.people, func(o *person) bool { return o == p })
+	g.leaveBed(p)
 	g.listOnline()
 }
 
@@ -306,9 +306,9 @@ func (g *Game) respawn(p *person) {
 	}
 	p.screen.Close(container.Died)
 	had := p.body.Home != nil
-	to, ok := g.home(p.body)
+	to, ok := g.home(p.body, true)
 	if !ok {
-		if to = g.start(); had {
+		if to = g.start(); had && p.body.Home == nil {
 			p.Send(&out.Event{Code: eventNoReturn})
 			p.body.Tell(translated("block.minecraft.spawn.not_valid"), false)
 		}

@@ -30,20 +30,32 @@ const (
 	netherReach  = 16
 	searchLimit  = 10 * time.Second
 	arrivalYaw   = 90
+	mostSunk     = 0.5
+	strayed      = 8 // blocks from a portal from which on it does not take somebody away any more
 )
 
 // passage is what the game knows of an entity that is in a portal or has just left one.
 type passage struct {
-	last  uint64 // tick in which it was in the portal
-	ticks int32  // in a row
-	rests uint64 // tick until which no portal works for it
-	away  bool   // somebody looks for the other side
+	last  uint64     // tick in which it was in the portal
+	ticks int32      // in a row
+	rests uint64     // tick until which no portal works for it
+	away  bool       // somebody looks for the other side
+	hold  *geom.Vec3 // where a player waits for the End meanwhile, because there may be lava below the portal
 }
 
 type portals struct {
 	by map[entity.ID]*passage
 	// known are the portals that somebody has come through, which may be in chunks that are not loaded now.
 	known map[int16][]geom.BlockPos
+	// searches are those in the files that are on the way, and who waits for each of them.
+	searches map[search][]func(at geom.BlockPos, found bool)
+}
+
+// search is what somebody looks for in the files. A crowd in a portal needs only one.
+type search struct {
+	level    *tick.Level
+	middle   geom.ChunkPos
+	distance int32
 }
 
 // InPortal is told in every tick in which an entity touches a portal.
@@ -94,6 +106,7 @@ func (o others) InPortal(e *entity.Entity, at blocks.Place) {
 func (g *Game) turnPortals(*tick.Tick) {
 	for _, p := range g.people {
 		if p.alive() && !p.Spectator() && p.session != nil && !p.session.Gone() {
+			g.holdUp(p)
 			g.blocks.Inside(g.entities.Level(p.body.Entity), p.body.Entity)
 		}
 	}
@@ -109,6 +122,16 @@ func (g *Game) turnPortals(*tick.Tick) {
 			}
 		}
 	}
+}
+
+// holdUp keeps somebody from falling through a portal while the End is loaded.
+func (g *Game) holdUp(p *person) {
+	x := g.portals.by[p.body.ID]
+	if x == nil || !x.away || x.hold == nil || astray(p.body.Entity, block.At(*x.hold)) || p.body.Body.Pos.Y > x.hold.Y-mostSunk {
+		return
+	}
+	g.entities.Move(p.body.Entity, entities.Place{Level: g.entities.Level(p.body.Entity), Pos: *x.hold, Rot: p.body.Body.Rot})
+	p.session.Put()
 }
 
 // otherSide returns the dimension behind a portal, or nil.
@@ -142,7 +165,7 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 		return
 	}
 	if !nether {
-		g.throughEnd(e, to, stay)
+		g.throughEnd(e, at.Pos, to, stay)
 		return
 	}
 	scale := cmp.Or(at.Level.Dim.Coord, 1) / cmp.Or(to.dim.Coord, 1)
@@ -161,7 +184,12 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 	_, alongX, _, _ := g.blocks.PortalAt(at.Level, at.Pos)
 	g.seekPortal(way, func(found *geom.BlockPos, err error) {
 		e := at.Level.Ents.ByID(id)
-		if x.away = false; e == nil || err != nil || found == nil && !way.Create {
+		if found == nil && err == nil { // somebody else may have built one meanwhile
+			if near, ok := g.blocks.FindPortal(way.To.Level, block.At(way.To.Pos), way.Search); ok {
+				found = &near
+			}
+		}
+		if x.away = false; e == nil || astray(e, at.Pos) || err != nil || found == nil && !way.Create {
 			if stay(); err != nil {
 				g.log.Warnf("Nothing is behind the portal at %d %d %d: %v", at.Pos.X, at.Pos.Y, at.Pos.Z, err)
 			}
@@ -183,21 +211,27 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 	})
 }
 
+// astray reports whether somebody has been taken away from a portal while the other side was looked for.
+func astray(e *entity.Entity, portal geom.BlockPos) bool {
+	return math.Hypot(e.Body.Pos.X-float64(portal.X)-0.5, e.Body.Pos.Z-float64(portal.Z)-0.5) > strayed
+}
+
 // seekPortal looks for the closest portal around a place and calls done when its chunk is loaded, or those where one can be built.
 func (g *Game) seekPortal(way plugapi.Passage, done func(*geom.BlockPos, error)) {
 	l, near := way.To.Level, block.At(way.To.Pos)
-	arrive := func(at geom.BlockPos, found *geom.BlockPos) {
+	arrive := func(at geom.BlockPos) {
 		g.withChunks(l, at.Chunk(), 1, func(err error) {
-			if found != nil && err == nil {
-				if _, _, _, ok := g.blocks.PortalAt(l, *found); !ok {
-					found = nil // it was in the file of the chunk, but no longer in the world
-				}
+			if _, _, _, ok := g.blocks.PortalAt(l, at); err == nil && !ok {
+				// It is known or in a file, but no longer in the world. The next search does not find it again.
+				g.forget(l, at)
+				g.seekPortal(way, done)
+				return
 			}
-			done(found, err)
+			done(&at, err)
 		})
 	}
 	if at, ok := g.blocks.FindPortal(l, near, way.Search); ok {
-		arrive(at, &at)
+		arrive(at)
 		return
 	}
 	var best *geom.BlockPos
@@ -207,16 +241,31 @@ func (g *Game) seekPortal(way plugapi.Passage, done func(*geom.BlockPos, error))
 		}
 	}
 	if best != nil {
-		arrive(*best, best)
+		arrive(*best)
+		return
+	}
+	what := search{l, near.Chunk(), way.Search}
+	waiting, begun := g.portals.searches[what]
+	if g.portals.searches == nil {
+		g.portals.searches = map[search][]func(geom.BlockPos, bool){}
+	}
+	g.portals.searches[what] = append(waiting, func(at geom.BlockPos, found bool) {
+		if found {
+			arrive(at)
+		} else {
+			g.withChunks(l, near.Chunk(), 1, func(err error) { done(nil, err) })
+		}
+	})
+	if begun {
 		return
 	}
 	go func() {
 		at, ok := g.searchFiles(l, near, way.Search)
 		g.opt.Engine.Post(func() {
-			if ok {
-				arrive(at, &at)
-			} else {
-				arrive(near, nil)
+			waiting := g.portals.searches[what]
+			delete(g.portals.searches, what)
+			for _, tell := range waiting {
+				tell(at, ok)
 			}
 		})
 	}()
@@ -279,7 +328,7 @@ func (g *Game) comeOut(e *entity.Entity, in geom.BlockPos, l *tick.Level, found 
 	if !ok {
 		return
 	}
-	was, wasAlongX, wasWidth, _ := g.blocks.PortalAt(from, in)
+	was, wasAlongX, wasWidth, whole := g.blocks.PortalAt(from, in)
 	across := e.Body.Pos.Z - float64(was.Z)
 	if wasAlongX {
 		across = e.Body.Pos.X - float64(was.X)
@@ -299,7 +348,9 @@ func (g *Game) comeOut(e *entity.Entity, in geom.BlockPos, l *tick.Level, found 
 	if g.portals.known == nil {
 		g.portals.known = map[int16][]geom.BlockPos{}
 	}
-	g.remember(from, was)
+	if whole {
+		g.remember(from, was)
+	}
 	g.remember(l, corner)
 	g.arrive(e, entities.Place{Level: l, Pos: at, Rot: rot}, entities.ThroughNether, x)
 }
@@ -315,6 +366,12 @@ func (g *Game) remember(l *tick.Level, at geom.BlockPos) {
 		list = slices.Delete(list, 0, 1)
 	}
 	g.portals.known[l.Index] = append(list, at)
+}
+
+func (g *Game) forget(l *tick.Level, at geom.BlockPos) {
+	if list := g.portals.known[l.Index]; slices.Contains(list, at) {
+		g.portals.known[l.Index] = slices.DeleteFunc(list, func(p geom.BlockPos) bool { return p == at })
+	}
 }
 
 // arrive lets an entity appear on the other side. Everything but a player is a new entity there.
@@ -340,17 +397,20 @@ func (g *Game) arrive(e *entity.Entity, to entities.Place, cause string, x *pass
 }
 
 // throughEnd leads to the platform in the End, and from there back home.
-func (g *Game) throughEnd(e *entity.Entity, to *land, stay func()) {
+func (g *Game) throughEnd(e *entity.Entity, in geom.BlockPos, to *land, stay func()) {
 	id, from, x := e.ID, g.entities.Level(e), g.portals.by[e.ID]
 	place := entities.Place{Level: to.level, Rot: geom.Rot{Yaw: arrivalYaw}}
 	middle := block.At(geom.Vec3{X: 100, Y: 49})
 	p, isPlayer := e.Logic.(*entities.Player)
 	if to.dim.Key != theEnd {
 		middle = g.levels.info.Spawn
+	} else if isPlayer {
+		hold := e.Body.Pos
+		x.hold = &hold
 	}
 	g.withChunks(to.level, middle.Chunk(), 1, func(err error) {
 		e := from.Ents.ByID(id)
-		if x.away = false; e == nil || err != nil {
+		if x.away, x.hold = false, nil; e == nil || astray(e, in) || err != nil {
 			if stay(); err != nil {
 				g.log.Warnf("Nothing is behind the end portal: %v", err)
 			}
@@ -360,7 +420,7 @@ func (g *Game) throughEnd(e *entity.Entity, to *land, stay func()) {
 			at := g.blocks.EndPlatform(to.level)
 			place.Pos = geom.Vec3{X: float64(at.X) + 0.5, Y: float64(at.Y), Z: float64(at.Z) + 0.5}
 		} else if place = g.start(); isPlayer {
-			if home, ok := g.home(p); ok {
+			if home, ok := g.home(p, false); ok {
 				place = home
 			}
 		}
