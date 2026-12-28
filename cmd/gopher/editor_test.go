@@ -346,15 +346,17 @@ func testGuard(t *testing.T, version string) {
 	e.takes(e.bob, at(6, 0, 0))
 	order("region flag home entry -g nonmembers deny", "to 'DENY'")
 	_ = e.bob.WalkTo(soon(t), float64(at(12, 0, 0).X), float64(at(12, 0, 0).Z)+0.5)
-	if x := e.bob.feet().X; x >= at(10, 0, 0).X {
-		t.Errorf("Bob stands at %d, behind the border at %d", x, at(10, 0, 0).X)
-	}
-	e.bob.runs("minecraft:me is outside")
-	order("region info home", "home")
+	e.bob.hears("not permitted to enter this area")
+	border := float64(at(10, 0, 0).X)
+	e.bob.until("that he is outside", func() bool { return e.bob.Position().X < border })
+	e.alice.until("Bob outside", func() bool {
+		return slices.ContainsFunc(e.alice.Entities(), func(o client.Entity) bool { return o.Type == "minecraft:player" && o.Pos.X < border })
+	})
 	e.end()
 
 	e.running = k.start(t, dir)
 	e.bob = e.join(client.Options{Name: "Bob"})
-	e.command("region flags -w world home")
+	e.command("region info -w world home")
+	e.says("mob-spawning")
 	e.end()
 }
