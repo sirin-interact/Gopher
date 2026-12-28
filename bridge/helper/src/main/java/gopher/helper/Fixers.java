@@ -15,7 +15,7 @@ final class Fixers {
     private static final Set<String> FINISHED_BEFORE = Set.of("minecraft:full", "minecraft:spawn");
     private static final String CONTEXT = "__context";
     /** What the game itself drops when it saves an upgraded chunk. */
-    private static final String[] LEFT_OVER = {CONTEXT, "ToBeTicked", "LiquidsToBeTicked"};
+    private static final String[] LEFT_OVER = {CONTEXT, "ToBeTicked", "LiquidsToBeTicked", "CarvingMasks"};
 
     private final Object fixer;
     private final int current;

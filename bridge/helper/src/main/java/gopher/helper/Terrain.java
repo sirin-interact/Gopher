@@ -23,6 +23,9 @@ final class Terrain {
     private static final long TICK = TimeUnit.MILLISECONDS.toNanos(50);
     private static final long PAUSE = TimeUnit.MILLISECONDS.toNanos(1);
     private static final long QUIET = TimeUnit.SECONDS.toNanos(5);
+    /** So long nothing may happen to a chunk under way. The rounds make sure that it is not only the machine that is busy with others. */
+    private static final long STUCK = TimeUnit.MINUTES.toNanos(2);
+    private static final int STUCK_ROUNDS = 5000;
     /** How many chunks fit into the memory besides the game itself and the work under way. */
     private static final long MOST = Math.max((Runtime.getRuntime().maxMemory() - (300L << 20)) / (90 << 10), 1024);
     private static final long CLOSING = TimeUnit.SECONDS.toNanos(20);
@@ -117,22 +120,31 @@ final class Terrain {
     private void work() throws IOException {
         long ticked = System.nanoTime();
         long worked = ticked;
+        long moved = ticked;
+        int rounds = 0;
         boolean kept = true;
         while (!closing) {
-            boolean moved = step();
+            boolean moves = step();
             long now = System.nanoTime();
             if (now - ticked >= TICK) {
                 ticked = now;
                 tick(false);
             }
-            if (moved || isBusy()) {
+            if (moves) {
+                moved = now;
+                rounds = 0;
+            }
+            if (moves || isBusy()) {
                 worked = now;
                 kept = false;
+                if (++rounds > STUCK_ROUNDS && now - moved > STUCK) {
+                    Main.crash(new IllegalStateException("the generator is stuck"));
+                }
             } else if (!kept && now - worked > QUIET) {
                 dimensions.values().forEach(Dimension::keep);
                 kept = true;
             }
-            if (!moved) {
+            if (!moves) {
                 LockSupport.parkNanos(this, now - worked < TICK ? PAUSE : TICK);
             }
         }

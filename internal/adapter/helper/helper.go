@@ -35,7 +35,7 @@ var (
 const (
 	defaultHeap    = 768 << 20
 	defaultIdle    = 5 * time.Minute
-	defaultSilence = 3 * time.Minute
+	defaultSilence = 10 * time.Minute
 
 	uselessRuns = 2 // in a row, without a single answer, after which starting has to pause
 	pause       = 30 * time.Second
@@ -61,7 +61,7 @@ type Options struct {
 	Log          *slog.Logger
 
 	Idle    time.Duration // after which the JVM is stopped, default five minutes
-	Silence time.Duration // without any answer, after which it is given up, default three minutes
+	Silence time.Duration // without any answer, after which it is given up, default ten minutes
 }
 
 // World tells where a world is and how its terrain is made.
