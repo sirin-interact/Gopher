@@ -66,9 +66,16 @@ func (e edition) referenceIn(tb testing.TB, threads int, dim key.Key, prepare fu
 
 func (e edition) chunks(tb testing.TB, level string, upgrader port.Upgrader) *anvil.Store {
 	tb.Helper()
+	s := e.store(tb, level, upgrader)
+	tb.Cleanup(func() { must(tb, s.Close()) })
+	return s
+}
+
+// store has to be closed by the caller.
+func (e edition) store(tb testing.TB, level string, upgrader port.Upgrader) *anvil.Store {
+	tb.Helper()
 	s, err := anvil.New(anvil.Options{Data: e.data, Folder: func(dim key.Key) string { return e.folder(level, dim) }, Upgrader: upgrader})
 	must(tb, err)
-	tb.Cleanup(func() { must(tb, s.Close()) })
 	return s
 }
 

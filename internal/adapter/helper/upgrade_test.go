@@ -384,3 +384,73 @@ func begunIn(tb testing.TB, name string) (geom.ChunkPos, bool) {
 	}
 	return inOrder(all)[0], true
 }
+
+// words turns the content of a chunk into names, which other versions share.
+func (e edition) words(c *world.Column) (blocks, biomes []string) {
+	names := e.data.Reg["minecraft:worldgen/biome"].Keys
+	for y := c.Dim.MinY; y < c.Dim.MinY+c.Dim.Height(); y++ {
+		for i := range int32(256) {
+			x, z := c.Pos.X*16+i&15, c.Pos.Z*16+i>>4
+			blocks = append(blocks, string(e.data.AppendState(nil, c.Get(x, y, z))))
+			biomes = append(biomes, string(names[c.Biome(x, y, z)]))
+		}
+	}
+	return blocks, biomes
+}
+
+// TestNothingIsLostFromVersionToVersion has each version upgrade what the one before it has made and saved. The chunks that are only begun are
+// found again, otherwise the trees and ores of new ones would grow into those that are finished.
+func TestNothingIsLostFromVersionToVersion(t *testing.T) {
+	var before *edition
+	eachEdition(t, func(t *testing.T, e edition) {
+		old := before
+		before = &e
+		if old == nil {
+			t.Skip("nothing is older")
+		}
+		dir, own := filepath.Join(t.TempDir(), "world"), t.TempDir()
+		for _, dim := range []key.Key{"minecraft:overworld", "minecraft:the_nether", "minecraft:the_end"} {
+			must(t, os.RemoveAll(dir))
+			d := dimension(t, old.data, dim)
+			h := old.helper(t, func(o *Options) { o.Dir = own })
+			old.open(t, h, dir)
+			saved := old.store(t, dir, nil)
+			made := map[geom.ChunkPos][2][]string{}
+			furniture, animals := map[geom.ChunkPos]int{}, map[geom.ChunkPos][]string{}
+			var images []*world.Image
+			for _, p := range square(5) {
+				p.X, p.Z = p.X-300, p.Z+100
+				c, entities, err := h.Generate(t.Context(), d, p)
+				must(t, err)
+				blocks, biomes := old.words(c)
+				made[p], furniture[p], animals[p] = [2][]string{blocks, biomes}, len(c.Entities), places(entities)
+				images = append(images, saved.Freeze(c, entities))
+				c.Release()
+			}
+			must(t, saved.Save(t.Context(), images))
+			must(t, saved.Close())
+			must(t, h.Close())
+
+			was := filepath.Join(t.TempDir(), "was")
+			must(t, os.Rename(dir, was))
+			must(t, os.CopyFS(e.folder(dir, dim), os.DirFS(old.folder(was, dim))))
+			h = e.helper(t, func(o *Options) { o.Dir = own })
+			e.open(t, h, dir)
+			upgraded, d := e.store(t, dir, h), dimension(t, e.data, dim)
+			for p, want := range made {
+				c, entities, err := upgraded.Load(t.Context(), d, p)
+				must(t, err)
+				blocks, biomes := e.words(c)
+				if old.data.BiomeSize != e.data.BiomeSize {
+					want[1] = biomes // finer ones follow the seed at the borders
+				}
+				if c.Status != world.Full || !slices.Equal(blocks, want[0]) || !slices.Equal(biomes, want[1]) || len(c.Entities) != furniture[p] || !slices.Equal(places(entities), animals[p]) {
+					t.Errorf("%s: chunk %v is not the same after %s", dim, p, old.version)
+				}
+				c.Release()
+			}
+			must(t, upgraded.Close())
+			must(t, h.Close())
+		}
+	})
+}

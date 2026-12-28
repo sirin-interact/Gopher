@@ -145,9 +145,10 @@ func TestAPanicOfARemoteGeneratorIsReported(t *testing.T) {
 	_, prepare := withRemote(1, func() { panic("broken") })
 	f := bare(t, prepare)
 	f.mayPanic.Store(1)
-	if _, err := f.Load(t.Context(), f.level(0), at(0, 0), true); !errors.Is(err, errAborted) || f.panics.Load() != 1 {
-		t.Fatalf("got %v and %d panics", err, f.panics.Load())
+	if _, err := f.Load(t.Context(), f.level(0), at(0, 0), true); !errors.Is(err, errAborted) {
+		t.Errorf("got %v", err)
 	}
+	f.until("the report", func() bool { return f.panics.Load() == 1 })
 }
 
 func TestReadersOfRemoteChunksTakeNoWorker(t *testing.T) {
@@ -210,7 +211,8 @@ func TestAPanicForAReaderIsReported(t *testing.T) {
 		peeked <- err
 	}()
 	f.until("the answer", func() bool { f.engine.Serve(); return len(peeked) == 1 })
-	if err := <-peeked; !errors.Is(err, errAborted) || f.panics.Load() != 1 {
-		t.Errorf("got %v and %d panics", err, f.panics.Load())
+	if err := <-peeked; !errors.Is(err, errAborted) {
+		t.Errorf("got %v", err)
 	}
+	f.until("the report", func() bool { return f.panics.Load() == 1 })
 }
