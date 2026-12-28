@@ -52,6 +52,9 @@ func testGuests(t *testing.T, k *kit, jars string) {
 				}
 			}
 			e := &evening{running: k.start(t, dir)}
+			if strings.Contains(e.output(), "InvalidPluginException: needs API version") {
+				t.Skip("the plugin is for newer versions")
+			}
 			e.begin()
 			p.try(e)
 			e.command("stop")
