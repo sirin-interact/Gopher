@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/scoreboard"
 )
 
 // Works are what plugins do with blocks and loot besides changing the world.
@@ -158,6 +159,9 @@ func (o ops) ServerSetStat(id [16]byte, kind, name string, value int32) error {
 	}
 	if s := a.game.Sessions.ByID(id); s != nil { // has come meanwhile
 		return o.PlayerSetStat(int32(s.Body().ID), kind, name, value)
+	}
+	if _, _, ok := scoreboard.StatisticOf(a.data, key.Key(kind), key.Key(name)); !ok || value < 0 {
+		return fmt.Errorf("%w: %d for the statistic %s %s", ErrArgument, value, kind, name)
 	}
 	if c == nil {
 		return fmt.Errorf("%w: nobody with the id %s has been here", ErrState, dashed(id))

@@ -91,6 +91,10 @@ func TestStatusIcon(t *testing.T) {
 	if err != nil || string(b) != `{"players":{"max":0,"online":0},"version":{"name":"Gopher 26.4.1","protocol":779},"favicon":"data:image/png;base64,cG5n"}` {
 		t.Errorf("%s, %v", b, err)
 	}
+	b, err = s.statusResponse(port.StatusReply{Online: -1, Max: 5, VersionName: "Later", Protocol: 5})
+	if err != nil || string(b) != `{"version":{"name":"Later","protocol":5}}` {
+		t.Errorf("without numbers: %s, %v", b, err)
+	}
 	for _, reply := range []port.StatusReply{
 		{Icon: make([]byte, 30000)},
 		{Icon: make([]byte, 15000), MOTD: text.Plain(strings.Repeat("\U0001F600", 7000))},

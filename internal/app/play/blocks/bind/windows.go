@@ -64,6 +64,7 @@ func (s *Screens) station(p *entities.Player, at blocks.Place) container.Station
 func (s *Screens) Open(p *entities.Player, at blocks.Place, w blocks.Window) {
 	if w.Kind == blocks.SignText {
 		if p.Client != nil {
+			p.Client.Send(&out.BlockChange{Pos: at.Pos, State: at.State}) // which it may not have heard of yet
 			p.Client.Send(&out.OpenSign{Pos: at.Pos, Front: w.Front})
 		}
 		return

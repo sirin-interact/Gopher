@@ -406,9 +406,10 @@ func TestLogin(t *testing.T) {
 	}
 	r.host.On(event.KindServerListPing, func(e event.Event) {
 		x := e.(*event.ServerListPing)
-		x.Motd, x.Online, x.Max = text.Plain("Welcome"), 7, 99
+		x.Motd, x.Online, x.Max, x.Icon, x.Version, x.Protocol, x.Sample = text.Plain("Welcome"), 7, 99, []byte("png"), "Later", 5, []Profile{{Name: "line"}}
 	})
-	if s := r.sessions.Status(r.Context(), port.StatusQuery{Host: "a"}); s.MOTD != text.Plain("Welcome") || s.Online != 7 || s.Max != 99 {
+	if s := r.sessions.Status(r.Context(), port.StatusQuery{Host: "a"}); s.MOTD != text.Plain("Welcome") || s.Online != 7 || s.Max != 99 ||
+		string(s.Icon) != "png" || s.VersionName != "Later" || s.Protocol != 5 || len(s.Sample) != 1 || s.Sample[0].Name != "line" {
 		t.Errorf("status %+v", s)
 	}
 }
