@@ -64,7 +64,7 @@ func (a *attempt) run(ctx context.Context) (*Session, error) {
 	}
 	a.name = name
 
-	limited, cancel := context.WithTimeout(ctx, a.loginTimeout)
+	limited, cancel := context.WithTimeout(ctx, a.loginTimeout*5/6) // the client hangs up at the end of it and would not see why
 	defer cancel()
 	profile, err := a.identify(limited)
 	if err != nil {

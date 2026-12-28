@@ -202,7 +202,12 @@ func (n *Network) serve(ctx context.Context, tcp *net.TCPConn, door port.Door) {
 	err := n.protected(func() (err error) {
 		remote, err := n.origin(ctx, tcp)
 		if err == nil && n.Tunnel != nil {
-			tunnel, err = n.Tunnel(ctx, tcp, remote)
+			var broken error
+			if tunnel, broken = n.Tunnel(ctx, tcp, remote); broken != nil && ctx.Err() == nil {
+				n.warnSeldom("Nobody can join at the moment, because the plugins that look at packets do not answer: %v", broken)
+				_, err = n.accept(ctx, tcp, nil, remote, door, func() error { return because("multiplayer.disconnect.slow_login", broken) })
+				return err
+			}
 		}
 		if err == nil {
 			session, err = n.logIn(ctx, tcp, tunnel, remote, door)
@@ -234,12 +239,17 @@ func (n *Network) logIn(ctx context.Context, conn *net.TCPConn, tunnel Tunnel, r
 		return nil, errCrowded
 	}
 	defer n.quota.leave(remote.Addr())
-	g := &gate{socket: conn, tunnel: tunnel, admit: func() error {
+	return n.accept(ctx, conn, tunnel, remote, door, func() error {
 		if n.throttle.allow(remote.Addr(), clock.Now()) {
 			return nil
 		}
 		return &ending{n.Throttled, errThrottled}
-	}}
+	})
+}
+
+// accept answers a status request, or takes a player to the play state unless admit refuses that.
+func (n *Network) accept(ctx context.Context, conn *net.TCPConn, tunnel Tunnel, remote netip.AddrPort, door port.Door, admit func() error) (*login.Session, error) {
+	g := &gate{socket: conn, tunnel: tunnel, admit: admit}
 	if tunnel != nil {
 		g.socket = tunnel
 	}
