@@ -481,6 +481,12 @@ func TestEffects(t *testing.T) {
 		if who.body.Health != 11 {
 			t.Errorf("hurt to %v", who.body.Health)
 		}
+		r.effects.add(e, effect{id: id("minecraft:resistance"), level: 5, left: 100})
+		who.body.SetPause(0)
+		if !r.entities.Hurt(e, r.entities.Damage("minecraft:cactus"), 5) || who.body.Health != 11 {
+			t.Errorf("a hit without damage is none, or it hurts to %v", who.body.Health)
+		}
+		r.effects.remove(e, id("minecraft:resistance"))
 		r.effects.add(e, effect{id: id("minecraft:fire_resistance"), left: 3})
 		if r.entities.Hurt(e, r.entities.Damage("minecraft:lava"), 5) {
 			t.Error("lava hurts")

@@ -430,5 +430,5 @@ func (s shield) Hurting(e *entity.Entity, h *entities.Hit) bool {
 	if level := f.level(e, f.resistance); level > 0 && !s.game.data.Tagged("minecraft:damage_type", "minecraft:bypasses_resistance", h.Type) {
 		h.Amount *= max(1-resisted*float32(level), 0)
 	}
-	return h.Amount > 0
+	return true
 }
