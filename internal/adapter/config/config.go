@@ -83,8 +83,25 @@ func load(o Options, read func(path string) ([]byte, error)) (*Config, error) {
 	if err := c.loadCommands(); err != nil {
 		return nil, err
 	}
+	c.lookForHelp()
 	c.reportUnsupported()
 	return c, nil
+}
+
+const helpFile = "help.yml"
+
+// lookForHelp names what an owner has written into the file for the help, which nothing reads. Its usual content are comments.
+func (c *Config) lookForHelp() {
+	root, err := c.yaml(helpFile)
+	if err != nil {
+		c.warnf("%v", err)
+		return
+	}
+	var names []string
+	entries(root, func(name string, _ *yaml.Node) { names = append(names, name) })
+	if len(names) > 0 {
+		c.ignored = append(c.ignored, ignored{helpFile, names})
+	}
 }
 
 // warnf says everything once.
