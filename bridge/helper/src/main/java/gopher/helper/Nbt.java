@@ -10,6 +10,7 @@ import java.io.DataInput;
 import java.io.DataInputStream;
 import java.io.DataOutput;
 import java.io.DataOutputStream;
+import java.util.Optional;
 
 /** Compounds of the game as the bytes of a file, not compressed. */
 final class Nbt {
@@ -32,6 +33,6 @@ final class Nbt {
 
     /** Returns null when there is no compound under that key. */
     static Object compound(Object compound, String key) {
-        return ((java.util.Optional<?>) call(compound, "getCompound", key)).orElse(null);
+        return ((Optional<?>) call(compound, "getCompound", key)).orElse(null);
     }
 }

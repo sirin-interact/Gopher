@@ -64,11 +64,11 @@ func (w *walker) run(ticks int) {
 
 func newWalker(t *testing.T, prepare ...func(*fixture)) *walker {
 	w := &walker{}
-	w.fixture = newFixture(t, append(prepare, func(f *fixture) {
+	w.fixture = newFixture(t, append([]func(*fixture){func(f *fixture) {
 		f.generator = hills{}
 		f.interval = 200
 		f.info.Spawn = geom.BlockPos{X: 0, Y: 64, Z: 0}
-	})...)
+	}}, prepare...)...)
 	must(t, w.Open(t.Context(), &w.info))
 	w.engine.AddInput(system{"walk", func() {
 		if w.each != nil {

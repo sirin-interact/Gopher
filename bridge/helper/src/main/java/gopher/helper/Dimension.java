@@ -12,6 +12,7 @@ import static gopher.helper.Reflect.set;
 
 import gopher.helper.ChunkForm.Finished;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -150,7 +151,9 @@ final class Dimension implements Source {
     void tick(boolean closing) throws IOException {
         long now = System.nanoTime();
         for (Wanted chunk : List.copyOf(wanted.values())) {
-            if (chunk.since == 0 && chunk.finished.isDone()) {
+            if (chunk.finished.isCompletedExceptionally()) {
+                release(chunk);
+            } else if (chunk.since == 0 && chunk.finished.isDone()) {
                 chunk.since = now;
                 done.add(chunk);
             }
@@ -279,7 +282,7 @@ final class Dimension implements Source {
                 Object tag = world.read(x, z);
                 return tag != null && (newer || Fixers.wasFinished(tag)) ? tag : null;
             } catch (IOException e) {
-                throw new java.io.UncheckedIOException(e);
+                throw new UncheckedIOException(e);
             }
         }, files);
     }

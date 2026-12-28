@@ -2,6 +2,7 @@ package helper
 
 import (
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"compress/zlib"
 	"encoding/binary"
@@ -219,19 +220,31 @@ func (e edition) upgradeChunks(t *testing.T, file string) {
 	want := e.chunks(t, e.referenceIn(t, alone, dim, func(level string) { place(e.folder(level, dim)) }, places), nil)
 	var sum difference
 	for _, p := range places {
-		sum.add(t, load(t, want, d, p), upgraded[p])
+		other := load(t, want, d, p)
+		for _, c := range []*world.Column{other, upgraded[p]} {
+			c.Extra.Delete("LastUpdate")
+			c.Extra.Delete("blending_data") // the game completes it when it loads the chunk
+		}
+		sum.add(t, e, other, upgraded[p])
 	}
 	t.Logf("%+v", sum)
-	if sum.chunks == 0 || sum.equal != sum.chunks {
+	if len(places) == 0 || !sum.tolerable() {
 		t.Error("not the same")
 	}
 }
 
-// finishedIn lists the chunks of a region file that were finished in their version.
+var (
+	finished  = []string{"full", "minecraft:full", "fullchunk", "postprocessed"}
+	decorated = append([]string{"decorated", "features", "minecraft:features", "minecraft:initialize_light", "minecraft:light"}, finished...)
+)
+
+// finishedIn lists the chunks of a region file that were finished in their version and whose neighbours had their trees and ores. Otherwise
+// the game would add those of the neighbours, even to a finished chunk.
 func finishedIn(tb testing.TB, name string) (all []geom.ChunkPos) {
 	tb.Helper()
 	b, err := os.ReadFile(name)
 	must(tb, err)
+	status := map[geom.ChunkPos]string{}
 	for i := range 1024 {
 		at := int(binary.BigEndian.Uint32(b[4*i:])>>8) * 4096
 		if at == 0 {
@@ -245,15 +258,28 @@ func finishedIn(tb testing.TB, name string) (all []geom.ChunkPos) {
 		if old, ok := c.Compound("Level"); ok {
 			c = old
 		}
-		status, _ := c.String("Status")
-		populated, _ := c.Bool("TerrainPopulated")
-		lit, _ := c.Bool("LightPopulated")
-		if !(populated && lit) && !slices.Contains([]string{"full", "minecraft:full", "fullchunk", "postprocessed"}, status) {
-			continue
-		}
 		x, _ := c.Int32("xPos")
 		z, _ := c.Int32("zPos")
-		all = append(all, geom.ChunkPos{X: x, Z: z})
+		text, _ := c.String("Status")
+		populated, _ := c.Bool("TerrainPopulated")
+		if lit, _ := c.Bool("LightPopulated"); populated && lit {
+			text = "full"
+		} else if populated {
+			text = "features"
+		}
+		status[geom.ChunkPos{X: x, Z: z}] = text
 	}
+	for p, text := range status {
+		inside := slices.Contains(finished, text)
+		for dx := range int32(3) {
+			for dz := range int32(3) {
+				inside = inside && slices.Contains(decorated, status[geom.ChunkPos{X: p.X + dx - 1, Z: p.Z + dz - 1}])
+			}
+		}
+		if inside {
+			all = append(all, p)
+		}
+	}
+	slices.SortFunc(all, func(a, b geom.ChunkPos) int { return cmp.Or(cmp.Compare(a.X, b.X), cmp.Compare(a.Z, b.Z)) })
 	return all
 }

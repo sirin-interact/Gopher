@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -97,7 +98,7 @@ final class Folder {
         for (Map.Entry<Pattern, String> saved : SAVED.entrySet()) {
             Matcher matcher = saved.getKey().matcher(name);
             if (matcher.matches()) {
-                return "SAVED_DATA_" + (saved.getValue().isEmpty() ? matcher.group(1).toUpperCase(java.util.Locale.ROOT) : saved.getValue());
+                return "SAVED_DATA_" + (saved.getValue().isEmpty() ? matcher.group(1).toUpperCase(Locale.ROOT) : saved.getValue());
             }
         }
         return null;

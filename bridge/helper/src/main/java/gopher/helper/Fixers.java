@@ -14,6 +14,8 @@ final class Fixers {
     /** What a chunk is upgraded to when it was finished in a version that made chunks in another way. */
     private static final Set<String> FINISHED_BEFORE = Set.of("minecraft:full", "minecraft:spawn");
     private static final String CONTEXT = "__context";
+    /** What the game itself drops when it saves an upgraded chunk. */
+    private static final String[] LEFT_OVER = {CONTEXT, "ToBeTicked", "LiquidsToBeTicked"};
 
     private final Object fixer;
     private final int current;
@@ -55,7 +57,9 @@ final class Fixers {
         }
         call(tag, "put", CONTEXT, context);
         Object upgraded = upgrade("CHUNK", tag, from);
-        call(upgraded, "remove", CONTEXT);
+        for (String key : LEFT_OVER) {
+            call(upgraded, "remove", key);
+        }
         return upgraded;
     }
 
