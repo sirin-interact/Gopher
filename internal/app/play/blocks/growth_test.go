@@ -74,6 +74,7 @@ func TestCropsNeedLightAndSoil(t *testing.T) {
 	cave := sceneOf(t, s.data, "minecraft:the_nether")
 	cave.fill(p3(-2, 0, -2), p3(2, 0, 2), "farmland")
 	cave.put(at, "wheat")
+	cave.put(p3(1, 1, 0), "stone")
 	cave.expect(at, "air")
 }
 
