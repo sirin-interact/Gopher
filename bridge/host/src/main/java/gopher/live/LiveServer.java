@@ -2,9 +2,7 @@ package gopher.live;
 
 import gopher.boot.HostContext;
 import gopher.command.Selection;
-import gopher.gen.NewWorld;
 import gopher.gen.OpException;
-import gopher.gen.WorldInfo;
 import gopher.live.board.Boards;
 import gopher.live.board.HostCriteria;
 import gopher.live.boss.Bars;
@@ -13,7 +11,10 @@ import gopher.live.entity.Snapshots;
 import gopher.live.player.HostBanList;
 import gopher.live.player.Whitelist;
 import gopher.live.recipe.Recipes;
+import gopher.live.terrain.Terrain;
+import gopher.live.terrain.Terrains;
 import gopher.live.world.HostBorder;
+import gopher.live.world.HostWorld;
 import gopher.live.world.Worlds;
 import gopher.value.ValueServer;
 import gopher.value.nbt.Nbt;
@@ -62,6 +63,7 @@ import org.bukkit.entity.EntityFactory;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.server.BroadcastMessageEvent;
+import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
@@ -386,23 +388,27 @@ public abstract class LiveServer extends ValueServer {
         return Live.worlds().byKey(new NamespacedKey(key.namespace(), key.value()));
     }
 
-    /** The core announces the new world before it answers. */
     @Override
     public World createWorld(WorldCreator creator) {
+        if (getWorlds().isEmpty()) {
+            throw new IllegalStateException("No world can be created before the main one is there");
+        }
         World known = getWorld(creator.name());
-        if (known != null) {
-            return known;
+        World same = getWorld(creator.key());
+        if (known != same) {
+            throw new IllegalArgumentException("The name " + creator.name() + " or the key " + creator.key()
+                    + " belongs to another world");
         }
-        if (creator.generator() != null) {
-            throw new UnsupportedOperationException("Gopher cannot run the chunk generators of plugins yet, so "
-                    + creator.name() + " cannot be created");
+        if (known == null) {
+            return Terrains.create(creator);
         }
-        String kind = creator.type() == null ? "normal" : creator.type().name().toLowerCase(Locale.ROOT);
-        String settings = creator.generatorSettings();
-        WorldInfo info = Live.core().worldCreate(new NewWorld(creator.key().toString(), creator.name(),
-                creator.environment().ordinal(), creator.seed(),
-                settings == null || settings.isEmpty() ? kind : kind + ';' + settings, creator.generateStructures()));
-        return info == null ? null : Live.worlds().byId(info.w());
+        Terrains.resume((HostWorld) known, creator);
+        return known;
+    }
+
+    @Override
+    public ChunkGenerator.ChunkData createChunkData(World world) {
+        return Terrain.blank(world);
     }
 
     @Override

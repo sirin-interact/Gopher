@@ -14,6 +14,7 @@ import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.entity.Entities;
 import gopher.live.entity.Spawner;
+import gopher.live.terrain.Terrain;
 import gopher.value.Values;
 import gopher.value.block.BlockForms;
 import gopher.value.nbt.Compound;
@@ -35,6 +36,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -98,6 +100,9 @@ public abstract class HostWorld implements World {
     private HostBorder border;
     private DataContainer data;
     private int outside;
+    private final List<BlockPopulator> populators = new CopyOnWriteArrayList<>();
+    /** Null when no plugin makes the chunks. */
+    private volatile Terrain terrain;
 
     void describe(WorldInfo info) {
         this.info = info;
@@ -986,17 +991,25 @@ public abstract class HostWorld implements World {
 
     @Override
     public ChunkGenerator getGenerator() {
-        return null;
+        return terrain == null ? null : terrain.generator();
     }
 
     @Override
     public BiomeProvider getBiomeProvider() {
-        return null;
+        return terrain == null ? null : terrain.biomes();
     }
 
     @Override
     public List<BlockPopulator> getPopulators() {
-        return new ArrayList<>();
+        return populators;
+    }
+
+    public Terrain terrain() {
+        return terrain;
+    }
+
+    public void terrain(Terrain maker) {
+        terrain = maker;
     }
 
     @Override

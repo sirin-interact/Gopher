@@ -429,6 +429,31 @@ public final class MemoryCore implements Link {
         }
     }
 
+    /** Asks the plugin of a world for a chunk, on a thread that is not the one of the server. */
+    public Events.ChunkGenerate generate(int world, int x, int z, List<byte[]> sections) {
+        Out out = new Out();
+        out.i32(world);
+        out.i32(x);
+        out.i32(z);
+        out.list(sections, Out::bytes);
+        out.list(List.<byte[]>of(), Out::bytes);
+        out.list(List.<byte[]>of(), Out::bytes);
+        out.list(List.<byte[]>of(), Out::bytes);
+        Events.ChunkGenerate event = (Events.ChunkGenerate) Events.read(Events.ChunkGenerate.NUMBER, TestRegion.carry(out));
+        live.event(event);
+        return event;
+    }
+
+    /** A chunk that nobody has seen before comes into the world. */
+    public void begin(int world, int x, int z) {
+        fire(Events.ChunkLoad.NUMBER, out -> {
+            out.i32(world);
+            out.i32(x);
+            out.i32(z);
+            out.bool(true);
+        });
+    }
+
     private void unload(CoreWorld world, int x, int z) {
         fire(Events.ChunkUnload.NUMBER, out -> {
             out.i32(world.info.w());

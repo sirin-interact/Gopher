@@ -22,6 +22,7 @@ import gopher.live.inventory.Inventories;
 import gopher.live.player.HostBanList;
 import gopher.live.player.Players;
 import gopher.live.schedule.Schedulers;
+import gopher.live.terrain.Terrains;
 import gopher.live.world.Worlds;
 import gopher.live.world.state.LiveBlocks;
 import gopher.synth.Synthesizer;
@@ -34,7 +35,6 @@ import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.RemoteConsoleCommandSender;
 import org.bukkit.entity.Player;
-import org.bukkit.event.world.WorldInitEvent;
 
 /** Everything that exists in the core and not here: worlds, entities, players and inventories. */
 public final class LiveModule implements LiveObjects {
@@ -62,6 +62,7 @@ public final class LiveModule implements LiveObjects {
         Inventories.install(synthesizer);
         Bars.install(context);
         Boards.install(synthesizer);
+        Terrains.install(synthesizer);
         BlockWorld.install(new LiveBlocks());
         EntitySnapshots.install(new Snapshots());
         live.schedulers(new Schedulers());
@@ -108,7 +109,7 @@ public final class LiveModule implements LiveObjects {
 
     @Override
     public void worldAdded(WorldInfo info) {
-        Bukkit.getPluginManager().callEvent(new WorldInitEvent(Live.worlds().add(info)));
+        Terrains.added(Live.worlds().add(info));
     }
 
     @Override
@@ -138,7 +139,7 @@ public final class LiveModule implements LiveObjects {
 
     @Override
     public String generator(String key, String name, String wanted) {
-        return null;
+        return Terrains.wanted(key, name, wanted);
     }
 
     @Override
