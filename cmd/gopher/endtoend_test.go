@@ -675,8 +675,11 @@ func testPlay(t *testing.T, k *kit) {
 
 type status struct {
 	Description json.RawMessage
-	Players     struct{ Max, Online int }
-	Version     struct {
+	Players     struct {
+		Max, Online int
+		Sample      []struct{ Name string }
+	}
+	Version struct {
 		Name     string
 		Protocol int32
 	}

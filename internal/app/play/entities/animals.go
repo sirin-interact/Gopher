@@ -337,6 +337,19 @@ func (s *Entities) Interact(p *Player, e *entity.Entity, t Touch) bool {
 	if !s.env.Listener.Touching(p, e, t) || !s.in(r, e) || !s.in(r, p.Entity) {
 		return false
 	}
+	switch x := e.Logic.(type) {
+	case *Hanging:
+		return s.useFrame(p, e, x, t.Off)
+	case *Knot:
+		return s.useKnot(p, e, t)
+	case *Stand:
+		if !x.Dead() && s.useStand(p, e, x, t) {
+			return true
+		}
+	}
+	if l := LivingOf(e); (l == nil || !l.Dead()) && s.useLead(p, e, t) {
+		return true
+	}
 	m, ok := e.Logic.(*Mob)
 	if !ok {
 		return s.board(p, e, t)

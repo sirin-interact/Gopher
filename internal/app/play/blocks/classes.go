@@ -125,7 +125,7 @@ var classes = map[string]behavior{
 
 	// Shapes that depend on the neighbours.
 	"DoorBlock": doorLike, "TrapDoorBlock": hatch, "StairBlock": stair, "SlabBlock": halfBlock, "IronBarsBlock": bars, "StainedGlassPaneBlock": bars,
-	"FenceBlock":     {place: placeSettled, shape: shapeFence, traits: fence},
+	"FenceBlock":     {place: placeSettled, shape: shapeFence, use: useFence, traits: fence},
 	"FenceGateBlock": {place: placeGate, shape: shapeGate, update: updateHatch, use: useDoor, traits: gate},
 	"WallBlock":      {place: placeSettled, shape: shapeWall, traits: wall},
 	"LadderBlock":    {place: placeLadder, stands: onWall},
@@ -276,7 +276,7 @@ var classes = map[string]behavior{
 	"TntBlock":              {placed: placedTnt, update: updateTnt, useWith: useTntWith, struck: struckTnt, dug: dugTnt, blown: blownTnt, traits: explosive},
 	"RailBlock":             {place: placeRail, placed: placedRail, removed: removedRail, update: updateRail, stands: railStands, needs: below, traits: rail},
 	"PoweredRailBlock":      {place: placeRail, placed: placedRail, removed: removedRail, update: updateRail, runs: runPoweredRail, stands: railStands, needs: below, traits: rail | straightRail},
-	"DetectorRailBlock":     {place: placeRail, placed: placedRail, removed: removedRail, update: updateRail, tick: tickDetector, inside: insideDetector, power: whenPowered, strong: railStrong, stands: railStands, needs: below, traits: rail | straightRail},
+	"DetectorRailBlock":     {place: placeRail, placed: placedRail, removed: removedRail, update: updateRail, tick: tickDetector, measure: cartMeasure, inside: insideDetector, power: whenPowered, strong: railStrong, stands: railStands, needs: below, traits: rail | straightRail},
 	"PistonBaseBlock":       pistonLike,
 	"PistonHeadBlock":       {stands: pistonHeadStands, shape: shapeHead, removed: removedHead, update: updateHead, traits: pistonHead},
 	"MovingPistonBlock":     {entity: newMoving, read: readMoving, run: runMovingPiston, traits: movingPiston},

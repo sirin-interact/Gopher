@@ -575,3 +575,11 @@ func (l *level) fertilize(at pos, by Player) bool {
 	l.happen(at, "PARTICLES_AND_SOUND_PLANT_GROWTH", 15, 0)
 	return true
 }
+
+// useFence ties what a player leads to a fence.
+func useFence(l *level, p pos, _ state, c *Click) result {
+	if l.b.env.Beings.Tie(c.By.Body(), p, c.Off) {
+		return done
+	}
+	return passed
+}

@@ -11,7 +11,7 @@ func (c *Config) loadCommands() error {
 	if err != nil {
 		return err
 	}
-	c.reportUnsupported(c.opt.CommandsFile, "", root, unsupported.commands)
+	c.lookForUnsupported(c.opt.CommandsFile, "", root, unsupported.commands)
 	c.Aliases = map[string][]string{}
 	entries(child(root, "aliases"), func(name string, n *yaml.Node) {
 		if commands := words(n); len(commands) > 0 {

@@ -1,11 +1,11 @@
 package gopher.live.event;
 
+import com.destroystokyo.paper.event.player.PlayerElytraBoostEvent;
 import com.google.common.base.Function;
 import gopher.gen.Blast;
 import gopher.gen.Bolt;
 import gopher.gen.Events;
 import gopher.gen.Pos;
-import gopher.gen.Unhanging;
 import gopher.live.Enums;
 import gopher.live.Live;
 import gopher.live.Registries;
@@ -29,7 +29,7 @@ import org.bukkit.block.TrialSpawner;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.damage.DamageType;
 import org.bukkit.entity.Entity;
-import org.bukkit.entity.Hanging;
+import org.bukkit.entity.Firework;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.LightningStrike;
 import org.bukkit.entity.LivingEntity;
@@ -64,6 +64,7 @@ import org.bukkit.event.entity.EntitySpawnEvent;
 import org.bukkit.event.entity.EntityTargetEvent;
 import org.bukkit.event.entity.EntityTargetLivingEntityEvent;
 import org.bukkit.event.entity.ExplosionPrimeEvent;
+import org.bukkit.event.entity.FireworkExplodeEvent;
 import org.bukkit.event.entity.ItemSpawnEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.entity.PotionSplashEvent;
@@ -71,9 +72,6 @@ import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.entity.ProjectileLaunchEvent;
 import org.bukkit.event.entity.SpawnerSpawnEvent;
 import org.bukkit.event.entity.TrialSpawnerSpawnEvent;
-import org.bukkit.event.hanging.HangingBreakByEntityEvent;
-import org.bukkit.event.hanging.HangingBreakEvent;
-import org.bukkit.event.hanging.HangingPlaceEvent;
 import org.bukkit.event.player.PlayerAttemptPickupItemEvent;
 import org.bukkit.event.player.PlayerPickupItemEvent;
 import org.bukkit.event.vehicle.VehicleDamageEvent;
@@ -89,14 +87,10 @@ final class EntityEvents {
     private static final DamageModifier[] MODIFIERS = DamageModifier.values();
     private static final ExplosionResult[] BLASTS =
             Enums.table(ExplosionResult.class, Blast.values(), ExplosionResult.DESTROY);
-    private static final HangingBreakEvent.RemoveCause[] UNHANGINGS = Enums.table(
-            HangingBreakEvent.RemoveCause.class, Unhanging.values(), HangingBreakEvent.RemoveCause.DEFAULT);
     private static final LightningStrikeEvent.Cause[] BOLTS =
             Enums.table(LightningStrikeEvent.Cause.class, Bolt.values(), LightningStrikeEvent.Cause.UNKNOWN);
     private static final MethodHandle VEHICLE_DAMAGE = Constructors.of(MethodType.methodType(
             VehicleDamageEvent.class, Vehicle.class, DamageSource.class, Entity.class, double.class));
-    private static final MethodHandle HANGING_BREAK = Constructors.of(MethodType.methodType(HangingBreakByEntityEvent.class,
-            Hanging.class, Entity.class, DamageSource.class, HangingBreakEvent.RemoveCause.class));
 
     private EntityEvents() {}
 
@@ -121,14 +115,14 @@ final class EntityEvents {
         bridge.on(Events.EntityInteract.NUMBER, EntityEvents::interacted, EntityInteractEvent.class);
         bridge.on(Events.EntityTarget.NUMBER, EntityEvents::targeted, EntityTargetEvent.class);
         bridge.on(Events.PotionSplash.NUMBER, EntityEvents::splashed, PotionSplashEvent.class);
-        bridge.on(Events.HangingPlace.NUMBER, EntityEvents::hung, HangingPlaceEvent.class);
-        bridge.on(Events.HangingBreak.NUMBER, EntityEvents::unhung, HangingBreakEvent.class);
         bridge.on(Events.EntityCombust.NUMBER, EntityEvents::ignited, EntityCombustEvent.class);
         bridge.on(Events.EntityShootBow.NUMBER, EntityEvents::shot, EntityShootBowEvent.class);
         bridge.on(Events.ItemSpawn.NUMBER, EntityEvents::itemSpawned, ItemSpawnEvent.class, EntitySpawnEvent.class);
         bridge.on(Events.VehicleMove.NUMBER, EntityEvents::vehicleMoved, VehicleMoveEvent.class);
         bridge.on(Events.EntityPortal.NUMBER, EntityEvents::ported, EntityPortalEvent.class, EntityTeleportEvent.class);
         bridge.on(Events.ExplosionPrime.NUMBER, EntityEvents::primed, ExplosionPrimeEvent.class);
+        bridge.on(Events.FireworkExplode.NUMBER, EntityEvents::burst, FireworkExplodeEvent.class);
+        bridge.on(Events.PlayerElytraBoost.NUMBER, EntityEvents::boosted, PlayerElytraBoostEvent.class);
         bridge.on(Events.VehicleEnter.NUMBER, EntityEvents::boarded, VehicleEnterEvent.class, VehicleExitEvent.class,
                 EntityMountEvent.class, EntityDismountEvent.class);
         bridge.on(Events.EntityResurrect.NUMBER, EntityEvents::revived, EntityResurrectEvent.class);
@@ -162,6 +156,7 @@ final class EntityEvents {
                 ? new EntityDamageByEntityEvent(direct, entity, cause, source, parts, shares, false)
                 : block != null ? new EntityDamageByBlockEvent(block, block.getState(), entity, cause, source, parts, shares)
                 : new EntityDamageEvent(entity, cause, source, parts, shares);
+        event.setCancelled(e.refused());
         if (!EventBridge.call(e, event)) {
             return;
         }
@@ -322,29 +317,6 @@ final class EntityEvents {
         }
     }
 
-    private static void hung(Events.HangingPlace e) {
-        Hanging hanging = Wire.entity(e.id(), Hanging.class);
-        Player player = Wire.entity(e.p()) instanceof Player someone ? someone : null;
-        EventBridge.call(e, new HangingPlaceEvent(hanging, player, Wire.block(hanging, e.block()),
-                Places.face(e.face()), EquipmentSlot.HAND, Wire.item(e.it())));
-    }
-
-    private static void unhung(Events.HangingBreak e) {
-        Hanging hanging = Wire.entity(e.id(), Hanging.class);
-        Entity by = Wire.entity(e.by());
-        if (by == null) {
-            EventBridge.call(e, new HangingBreakEvent(hanging, UNHANGINGS[e.cause()]));
-            return;
-        }
-        DamageSource source = DamageSources.of(DamageType.GENERIC, by, by, null);
-        try {
-            EventBridge.call(e, (HangingBreakByEntityEvent) HANGING_BREAK.invokeExact(
-                    hanging, by, source, UNHANGINGS[e.cause()]));
-        } catch (Throwable failure) {
-            throw Failures.unchecked(failure);
-        }
-    }
-
     private static void ignited(Events.EntityCombust e) {
         Entity entity = Wire.entity(e.id(), Entity.class);
         Entity by = Wire.entity(e.by());
@@ -433,6 +405,20 @@ final class EntityEvents {
         }
         if (EventBridge.hasListener(e.exit() ? EntityDismountEvent.getHandlerList() : EntityMountEvent.getHandlerList())) {
             EventBridge.call(e, e.exit() ? new EntityDismountEvent(rider, mount) : new EntityMountEvent(rider, mount));
+        }
+    }
+
+    private static void burst(Events.FireworkExplode e) {
+        EventBridge.call(e, new FireworkExplodeEvent(Wire.entity(e.id(), Firework.class)));
+    }
+
+    private static void boosted(Events.PlayerElytraBoost e) {
+        PlayerElytraBoostEvent event = new PlayerElytraBoostEvent(Wire.entity(e.p(), Player.class), Wire.item(e.it()),
+                Wire.entity(e.id(), Firework.class), Wire.hand(e.hand()));
+        event.setShouldConsume(e.consume());
+        EventBridge.call(e, event);
+        if (event.shouldConsume() != e.consume()) {
+            e.consume(event.shouldConsume());
         }
     }
 

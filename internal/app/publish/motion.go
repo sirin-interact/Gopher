@@ -31,6 +31,10 @@ func angle(degrees float32) int8 { return int8(int64(math.Floor(float64(degrees)
 func degrees(a int8) float32 { return (float32(a) + 0.5) * 360 / 256 }
 
 func poseOf(b *entity.Body) pose {
+	if b.Hold != nil {
+		at := b.Hold.Block
+		return pose{int64(at.X) * unitsPerBlock, int64(at.Y) * unitsPerBlock, int64(at.Z) * unitsPerBlock, angle(b.Rot.Yaw), angle(b.Rot.Pitch), 0, false}
+	}
 	return pose{units(b.Pos.X), units(b.Pos.Y), units(b.Pos.Z), angle(b.Rot.Yaw), angle(b.Rot.Pitch), angle(b.HeadYaw), b.OnGround}
 }
 

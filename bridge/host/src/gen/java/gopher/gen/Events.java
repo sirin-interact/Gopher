@@ -131,6 +131,12 @@ public final class Events {
             case 189 -> new PlayerVelocity(in);
             case 190 -> new SpawnerSpawn(in);
             case 191 -> new BlockCook(in);
+            case 196 -> new PlayerFrameChange(in);
+            case 197 -> new PlayerArmorStand(in);
+            case 198 -> new EntityLeash(in);
+            case 199 -> new EntityUnleash(in);
+            case 207 -> new FireworkExplode(in);
+            case 208 -> new PlayerElytraBoost(in);
             default -> throw new IllegalArgumentException("unknown event " + number);
         };
         in.end();
@@ -803,6 +809,7 @@ public final class Events {
         private final int by;
         private final int direct;
         private final Pos block;
+        private final boolean refused;
         private double damage;
         private double[] parts;
 
@@ -814,6 +821,7 @@ public final class Events {
             this.by = in.i32();
             this.direct = in.i32();
             this.block = in.pos();
+            this.refused = in.bool();
             this.damage = in.f64();
             this.parts = in.doubles();
         }
@@ -840,6 +848,10 @@ public final class Events {
 
         public Pos block() {
             return this.block;
+        }
+
+        public boolean refused() {
+            return this.refused;
         }
 
         public double damage() {
@@ -3039,6 +3051,7 @@ public final class Events {
         private final int id;
         private final Pos block;
         private final int face;
+        private final int hand;
         private final Item it;
 
         HangingPlace(In in) {
@@ -3047,6 +3060,7 @@ public final class Events {
             this.id = in.i32();
             this.block = in.pos();
             this.face = in.u8();
+            this.hand = in.u8();
             this.it = in.item();
         }
 
@@ -3064,6 +3078,10 @@ public final class Events {
 
         public int face() {
             return this.face;
+        }
+
+        public int hand() {
+            return this.hand;
         }
 
         public Item it() {
@@ -5575,6 +5593,252 @@ public final class Events {
         void body(Out out) {
             if ((changed & 0x1) != 0) {
                 out.item(this.result);
+            }
+        }
+    }
+
+    public static final class PlayerFrameChange extends Event {
+        public static final int NUMBER = 196;
+        private final int p;
+        private final int id;
+        private Item it;
+        private final int what;
+
+        PlayerFrameChange(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.id = in.i32();
+            this.it = in.item();
+            this.what = in.u8();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public Item it() {
+            return this.it;
+        }
+
+        public void it(Item v) {
+            this.it = v;
+            changed |= 0x1;
+        }
+
+        public int what() {
+            return this.what;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.item(this.it);
+            }
+        }
+    }
+
+    public static final class PlayerArmorStand extends Event {
+        public static final int NUMBER = 197;
+        private final int p;
+        private final int id;
+        private final Item held;
+        private final Item worn;
+        private final int slot;
+        private final int hand;
+
+        PlayerArmorStand(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.id = in.i32();
+            this.held = in.item();
+            this.worn = in.item();
+            this.slot = in.u8();
+            this.hand = in.u8();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public Item held() {
+            return this.held;
+        }
+
+        public Item worn() {
+            return this.worn;
+        }
+
+        public int slot() {
+            return this.slot;
+        }
+
+        public int hand() {
+            return this.hand;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class EntityLeash extends Event {
+        public static final int NUMBER = 198;
+        private final int id;
+        private final int holder;
+        private final int p;
+        private final int hand;
+
+        EntityLeash(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.holder = in.i32();
+            this.p = in.i32();
+            this.hand = in.u8();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int holder() {
+            return this.holder;
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int hand() {
+            return this.hand;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class EntityUnleash extends Event {
+        public static final int NUMBER = 199;
+        private final int id;
+        private final int p;
+        private final String reason;
+        private final int hand;
+        private boolean drop;
+
+        EntityUnleash(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.p = in.i32();
+            this.reason = in.str();
+            this.hand = in.u8();
+            this.drop = in.bool();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public String reason() {
+            return this.reason;
+        }
+
+        public int hand() {
+            return this.hand;
+        }
+
+        public boolean drop() {
+            return this.drop;
+        }
+
+        public void drop(boolean v) {
+            this.drop = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.bool(this.drop);
+            }
+        }
+    }
+
+    public static final class FireworkExplode extends Event {
+        public static final int NUMBER = 207;
+        private final int id;
+
+        FireworkExplode(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class PlayerElytraBoost extends Event {
+        public static final int NUMBER = 208;
+        private final int p;
+        private final int id;
+        private final Item it;
+        private final int hand;
+        private boolean consume;
+
+        PlayerElytraBoost(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.id = in.i32();
+            this.it = in.item();
+            this.hand = in.u8();
+            this.consume = in.bool();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public Item it() {
+            return this.it;
+        }
+
+        public int hand() {
+            return this.hand;
+        }
+
+        public boolean consume() {
+            return this.consume;
+        }
+
+        public void consume(boolean v) {
+            this.consume = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.bool(this.consume);
             }
         }
     }

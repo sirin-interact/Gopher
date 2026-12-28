@@ -301,7 +301,7 @@ func TestSearchesTakeTurns(t *testing.T) {
 func TestFrightInterruptsAStroll(t *testing.T) {
 	b := newMeadow(t, nil)
 	p, _ := b.join("Anna", 2.5, 64, 0.5)
-	const panicking, strolling = 1 << 1, 1 << 5
+	const panicking, strolling = 1 << 1, 1 << 6
 	for range 10 {
 		e, m := b.put("cow", 0.5, 64, 4.5)
 		b.until("the cow strolls", 4000, func() bool { return m.mind.goals&strolling != 0 })
@@ -516,7 +516,7 @@ func (b *lab) loseNothing() {
 		}
 		again := b.Save(e)
 		for k, want := range c.All() {
-			if moves && slices.Contains([]string{"Pos", "Motion", "Rotation", "fall_distance"}, k) || k == "attributes" && info.Class == "Slime" || k == "Age" && b.locks[i] == entity.NoSlot {
+			if (moves || info.Is("BlockAttachedEntity")) && slices.Contains([]string{"Pos", "Motion", "Rotation", "fall_distance"}, k) || k == "attributes" && info.Class == "Slime" || k == "Age" && b.locks[i] == entity.NoSlot {
 				continue
 			}
 			if got, ok := again.Get(k); !ok || !nbt.Equal(got, want) {

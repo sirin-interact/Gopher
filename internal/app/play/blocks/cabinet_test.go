@@ -159,7 +159,7 @@ func TestBeacons(t *testing.T) {
 		s.raw(p3(2, 3, 2), "stone")
 		s.put(at, "beacon")
 		s.player()
-		place := Place{s.l.Level, at, s.l.get(at)}
+		place := Place{Level: s.l.Level, Pos: at, State: s.l.get(at)}
 		s.run(beaconEvery)
 		if n, _, _ := s.b.Beacon(place); n != 1 {
 			t.Errorf("%d layers", n)

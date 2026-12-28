@@ -71,8 +71,8 @@ func (g *Game) attachPlugins() {
 		Worlds:  realm{g},
 		Sea:     func(l *tick.Level) int32 { return g.seaLevel(g.land(l)) },
 		Players: o.Players, Access: o.Lists, OpLevel: o.OpLevel, Known: o.Known, Properties: g.properties,
-		Enforce: func(on bool) { o.Enforced = on }, WelcomeAs: func(m entities.Mode) { o.Mode = uint8(m) },
-		Chunks: plugapi.ChunksOf(g.chunks), Blocks: yard{g}, Works: works{g}, Effects: ailments{g}, Commands: g.commands, Crowd: crowd{g}, Rules: rules{g}, Difficulty: rules{g},
+		Enforce: func(on bool) { o.Enforced = on }, WelcomeAs: func(m entities.Mode) { o.Mode = uint8(m) }, Protect: func(blocks int) { o.SpawnProtection = blocks },
+		QuietRemote: o.QuietRemote, Unknown: o.Unknown, Chunks: plugapi.ChunksOf(g.chunks), Blocks: yard{g}, Works: works{g}, Effects: ailments{g}, Commands: g.commands, Crowd: crowd{g}, Rules: rules{g}, Difficulty: rules{g},
 		Clocks: timepiece{g}, Sky: skies{g}, Private: curtains{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g}, Stop: o.Stop,
 		Statistic: g.statistic, SetStatistic: g.setStatistic,
 		Boards: g.boards, Seat: func(p *entities.Player) boards.Seat { return g.byBody[p.ID] },
@@ -81,7 +81,7 @@ func (g *Game) attachPlugins() {
 
 func (g *Game) properties() plugapi.Properties {
 	p := g.opt.Plugins.Properties
-	p.EnforceWhitelist, p.Mode = g.opt.Enforced, g.opt.Mode
+	p.EnforceWhitelist, p.Mode, p.SpawnProtection = g.opt.Enforced, g.opt.Mode, int32(g.opt.SpawnProtection)
 	return p
 }
 
@@ -103,7 +103,12 @@ func (g *Game) windowsOf(p *entities.Player) container.Listener {
 }
 
 func (g *Game) blockEvents() bind.Events {
-	return bind.Events{Bus: g.opt.Plugins.Bus, Holder: func(at blocks.Place) int32 { return g.api.HolderOf(at.Level, at.Pos, false) }}
+	return bind.Events{Bus: g.opt.Plugins.Bus, Holder: func(at blocks.Place) int32 {
+		if at.Cart != nil {
+			return g.api.CargoOf(at.Cart)
+		}
+		return g.api.HolderOf(at.Level, at.Pos, false)
+	}}
 }
 
 // yard is what plugins do to blocks.

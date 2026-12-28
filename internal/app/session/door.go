@@ -111,9 +111,9 @@ func (s *Service) Status(ctx context.Context, q port.StatusQuery) port.StatusRep
 	if set.Hidden {
 		return r
 	}
-	if !set.Anonymous && len(players) > 0 {
+	if !set.Anonymous && set.Sample > 0 && len(players) > 0 {
 		first := rand.IntN(len(players))
-		for i := range min(sampleSize, len(players)) {
+		for i := range min(set.Sample, len(players)) {
 			p := players[(first+i)%len(players)]
 			if p.unlisted.Load() {
 				r.Sample = append(r.Sample, port.Profile{Name: "Anonymous Player"})

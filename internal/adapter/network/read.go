@@ -59,6 +59,9 @@ func (l *link) read(r *frame.Reader, inbox port.Inbox) error {
 			return fmt.Errorf("network: %w", err)
 		}
 		if !limit.allow(clock.Now(), len(packet)) {
+			if l.DropPackets {
+				continue
+			}
 			return &ending{l.TooManyPackets, errRate}
 		}
 		message, err := l.Codec.Decode(packet)

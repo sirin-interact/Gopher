@@ -3,6 +3,7 @@ package entities
 import (
 	"math"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -18,10 +19,26 @@ type Cart struct {
 	Push geom.Vec3 // direction in which it does
 
 	burner bool
-	drag   float64 // share of its speed that it keeps without a rider
-	turned bool    // looks backwards
-	ejects bool    // over a powered activator rail
+	drag   float64     // share of its speed that it keeps without a rider and without cargo
+	lamp   entity.Slot // shows that its furnace burns
+	bomb   *bomb       // nil for one without TNT
+	sucks  bool        // has a hopper
+	halted bool        // an activator rail has stopped the hopper
+	turned bool        // looks backwards
+	pulse  pulse
+	bumped float64 // squared speed at which it ran into something, 0 while it did not
+	fallen float64
+	landed float64 // blocks that it fell until this tick
 }
+
+// pulse is what the activator rail below a minecart says.
+type pulse uint8
+
+const (
+	noRail pulse = iota
+	railOff
+	railOn
+)
 
 // track is a piece of rail: its two ends, seen from the middle of the block, and how much higher the second one is.
 type track struct {
@@ -159,7 +176,7 @@ func (x *Cart) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 	e.Next, x.was = e.Body, e.Body
 	x.calm()
 	dst = append(dst, moved(e))
-	if b.Pos.Y < float64(w.room.Dim.MinY-voidDepth) {
+	if w.room.void(b.Pos.Y) {
 		return append(dst, removeLater(e.ID))
 	}
 	im := w.space.Immerse(b, 0)
@@ -177,11 +194,23 @@ func (x *Cart) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 	}
 	at, rail := w.trackAt(b.Pos)
 	ok := true
-	if x.ejects = false; rail != nil {
+	x.pulse, x.bumped, x.landed = noRail, 0, 0
+	if rail != nil {
 		ok = x.roll(w, e, b, at, rail, pace, wet)
-		x.ejects = rail.kind == activator && rail.on
+		if x.fallen = 0; rail.kind == activator {
+			x.pulse = railOff
+			if rail.on {
+				x.pulse = railOn
+			}
+		}
 	} else {
 		ok = x.tumble(w, b, pace)
+		if x.fallen += max(e.Body.Pos.Y-b.Pos.Y, 0); wet {
+			x.fallen = 0
+		}
+		if b.OnGround {
+			x.landed, x.fallen = x.fallen, 0
+		}
 	}
 	if !ok {
 		e.Next = e.Body
@@ -189,12 +218,24 @@ func (x *Cart) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 	}
 	x.turnTo(&e.Body, b)
 	fast := b.Vel.X*b.Vel.X+b.Vel.Z*b.Vel.Z > pickUpSpeed
-	x.meet(w, e, b, cartPush, x.Seat && len(e.Riders) == 0 && fast && !x.ejects)
+	x.meet(w, e, b, cartPush, x.Seat && len(e.Riders) == 0 && fast && x.pulse != railOn)
 	b.Vel = plus(b.Vel, x.pushed)
-	if x.taking != 0 || x.ejects && len(e.Riders) > 0 {
+	x.noticed = w.notice(b)
+	if x.taking != 0 || x.noticed || x.busy(e) {
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.work})
 	}
 	return dst
+}
+
+// busy reports whether a minecart does something to others or to itself in this tick.
+func (x *Cart) busy(e *entity.Entity) bool {
+	switch {
+	case x.bomb != nil:
+		return x.bomb.fuse >= 0 || x.pulse == railOn || x.bumped >= pickUpSpeed || x.landed >= bombFalls
+	case x.sucks:
+		return !x.halted || x.pulse == railOff
+	}
+	return x.Seat && x.pulse == railOn
 }
 
 func limitedTo(v, most float64) float64 { return min(max(v, -most), most) }
@@ -205,8 +246,13 @@ func (x *Cart) tumble(w *worker, b *entity.Body, pace float64) bool {
 	if b.OnGround {
 		b.Vel = overlay(b.Vel, groundDrag, groundDrag, groundDrag)
 	}
-	if _, ok := w.space.Move(b, &entity.Traits{Gravity: cartWeight, Drag: float32(flyDrag)}); !ok {
+	speed := flatSquare(b.Vel)
+	hit, ok := w.space.Move(b, &entity.Traits{Gravity: cartWeight, Drag: float32(flyDrag)})
+	if !ok {
 		return false
+	}
+	if hit.X || hit.Z {
+		x.bumped = speed
 	}
 	if !b.OnGround {
 		b.Vel = overlay(b.Vel, flyDrag, flyDrag, flyDrag)
@@ -244,8 +290,12 @@ func (x *Cart) roll(w *worker, e *entity.Entity, b *entity.Body, at geom.BlockPo
 	}
 	way := geom.Vec3{X: limitedTo(b.Vel.X*share, pace), Z: limitedTo(b.Vel.Z*share, pace)}
 	speed := b.Vel
-	if _, ok := w.space.MoveBy(b, way, &entity.Traits{Gravity: cartWeight, Drag: 1}); !ok {
+	hit, ok := w.space.MoveBy(b, way, &entity.Traits{Gravity: cartWeight, Drag: 1})
+	if !ok {
 		return false
+	}
+	if hit.X || hit.Z {
+		x.bumped = flatSquare(speed)
 	}
 	if b.Vel.X != 0 {
 		b.Vel.X = speed.X
@@ -254,7 +304,7 @@ func (x *Cart) roll(w *worker, e *entity.Entity, b *entity.Body, at geom.BlockPo
 		b.Vel.Z = speed.Z
 	}
 	x.leaveSlope(b, at, rail)
-	x.slow(e, b, wet)
+	x.slow(w, e, b, wet)
 	if p, now := w.trackAt(b.Pos); now != nil {
 		// Height turns into speed and back.
 		after := now.at(p, b.Pos)
@@ -317,8 +367,13 @@ func (x *Cart) leaveSlope(b *entity.Body, at geom.BlockPos, rail *track) {
 }
 
 // slow is the friction of the wheels, and the push of a furnace.
-func (x *Cart) slow(e *entity.Entity, b *entity.Body, wet bool) {
+func (x *Cart) slow(w *worker, e *entity.Entity, b *entity.Body, wet bool) {
 	drag := x.drag
+	if c := x.cargo; c != nil {
+		if drag = float64(fullDrag); c.table == "" {
+			drag = float64(fullDrag + emptyBonus*float32(fullest-c.count(w.s)))
+		}
+	}
 	if len(e.Riders) > 0 {
 		drag = loadDrag
 	}
@@ -392,11 +447,124 @@ func (x *Cart) turnTo(was, b *entity.Body) {
 	b.HeadYaw = b.Rot.Yaw
 }
 
-func (x *Cart) settle(s *Entities, e *entity.Entity) { x.show(s, e) }
+func (x *Cart) settle(s *Entities, e *entity.Entity) {
+	if x.show(s, e); x.burner {
+		e.Set(x.lamp, x.Fuel > 0)
+	}
+}
 
 func (x *Cart) save(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
 	note(c, "FlippedRotation", switched(x.turned), !x.turned)
+	x.cargo.save(c)
 	if x.burner {
 		c.Put("Fuel", short(x.Fuel)).Put("PushX", x.Push.X).Put("PushZ", x.Push.Z)
 	}
+	if x.sucks {
+		c.PutBool("Enabled", !x.halted)
+	}
+	if b := x.bomb; b != nil {
+		c.Put("fuse", b.fuse)
+		note(c, "explosion_power", float32(b.power), b.power == bombPower)
+		note(c, "explosion_speed_factor", float32(b.factor), b.factor == 1)
+	}
+}
+
+// bomb is the TNT on a minecart.
+type bomb struct {
+	fuse          int32 // ticks until it explodes, below 0 while it does not burn
+	power, factor float64
+}
+
+const (
+	unlit     = -1
+	bombPower = 4
+	bombFuse  = 80
+	shortFuse = 20
+	bombFalls = 3 // blocks from which on a fall sets it off
+	mostBump  = 5
+	bombSwing = 1.5
+	fuelTicks = 3600 // for each piece of coal
+	mostFuel  = 32000
+	shakes    = 50 // cracks of an empty minecart over an activator rail
+)
+
+// runCart does what a minecart has to do on the tick goroutine. It reports whether the minecart is still there.
+func (s *Entities) runCart(l *tick.Level, e *entity.Entity, x *Cart) bool {
+	switch {
+	case x.bomb != nil:
+		switch b := x.bomb; {
+		case x.bumped >= pickUpSpeed:
+			s.burst(e, x, x.bumped)
+		case x.landed >= bombFalls:
+			s.burst(e, x, x.landed/10*x.landed/10)
+		case b.fuse > 0:
+			b.fuse--
+		case b.fuse == 0:
+			s.burst(e, x, flatSquare(e.Body.Vel))
+		case x.pulse == railOn:
+			s.light(e, x, bombFuse)
+		}
+	case x.sucks:
+		if x.pulse != noRail {
+			x.halted = x.pulse == railOn
+		}
+		if !x.halted && s.feeling != nil {
+			s.feeling.Siphon(l, e)
+		}
+	case x.pulse == railOn:
+		if x.rocking == 0 {
+			x.side, x.rocking, x.Damage = -x.side, rocksFor, shakes
+		}
+		for _, id := range e.Riders {
+			if o := l.Ents.ByID(id); o != nil {
+				s.Dismount(o)
+			}
+		}
+	}
+	return alive(e)
+}
+
+// light makes the TNT on a minecart burn.
+func (s *Entities) light(e *entity.Entity, x *Cart, ticks int32) {
+	if !s.rule(s.Level(e), "minecraft:tnt_explodes") {
+		return
+	}
+	x.bomb.fuse = ticks
+	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.eatGrass}) // the number is the same
+	s.play(e, "minecraft:entity.tnt.primed", 1, 1, true)
+}
+
+// burst lets the TNT on a minecart explode, stronger the faster it is.
+func (s *Entities) burst(e *entity.Entity, x *Cart, speed float64) {
+	l := s.Level(e)
+	if !s.rule(l, "minecraft:tnt_explodes") {
+		if x.bomb.fuse >= 0 {
+			s.exit(e, entity.Discarded)
+		}
+		return
+	}
+	power, fire := float32(x.bomb.power+x.bomb.factor*s.rand.Float64()*bombSwing*min(math.Sqrt(speed), mostBump)), false
+	if !s.env.Listener.Priming(e, &power, &fire) || !alive(e) {
+		x.bomb.fuse = unlit
+		return
+	}
+	if s.env.Blasts != nil {
+		s.env.Blasts.Explode(l, e.Body.Pos, power, fire, false, e)
+	}
+	if alive(e) {
+		s.exit(e, entity.Discarded)
+	}
+}
+
+// stoke puts fuel into the furnace of a minecart, which then pushes away from the player.
+func (s *Entities) stoke(p *Player, e *entity.Entity, x *Cart, off bool) bool {
+	slot := p.slot(off)
+	if st := p.Inventory.Get(slot); st.Count > 0 && x.Fuel+fuelTicks <= mostFuel && s.data.Tagged(itemTypes, "minecraft:furnace_minecart_fuel", st.Item) {
+		p.use(slot, st)
+		x.Fuel += fuelTicks
+	}
+	if x.Fuel > 0 {
+		x.Push = geom.Vec3{X: e.Body.Pos.X - p.Body.Pos.X, Z: e.Body.Pos.Z - p.Body.Pos.Z}
+	}
+	return true
 }

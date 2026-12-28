@@ -118,6 +118,9 @@ func (g bodies) Save(e *entity.Entity) *nbt.Compound {
 		p.count(custom, leaves, 1)
 	}
 	c := g.entities.SavePlayer(p.body)
+	if p.session != nil && p.session.Gone() {
+		g.entities.TakeVehicle(p.body, c)
+	}
 	if g.opt.Statistics {
 		c.Put(savedTally, p.tally.save(g.now))
 	}
@@ -131,6 +134,7 @@ func (g bodies) Join(e *entity.Entity, at session.Place) {
 	g.entities.Refresh(p.body)
 	g.people = append(g.people, p)
 	g.listOnline()
+	g.loosen(p)
 	g.boards.Show(p, g.boards.Main())
 	if tell := g.opt.Joined; tell != nil {
 		tell(p.session.Profile())
@@ -286,6 +290,8 @@ func (g *Game) handle() {
 			g.entities.SetGliding(p.body, true)
 		case in.StopSleeping:
 			g.entities.WakeUp(p.body)
+		case in.OpenVehicleInventory:
+			g.entities.OpenOwn(p.body)
 		}
 	})
 	on(g, func(p *person, m in.Swing) {

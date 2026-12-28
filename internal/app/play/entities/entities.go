@@ -30,6 +30,7 @@ type Env struct {
 	Spells   Spells      // nil when enchantments do nothing
 	Loot     Loot        // nil when beings leave nothing
 	Shops    Shops       // nil when nobody can trade
+	Stores   Stores      // nil when vehicles carry nothing
 	Sky      Sky         // nil for a sunny day that never ends
 	Blasts   Blasts      // nil when nothing explodes
 	Ground   Ground      // nil when changed blocks concern nobody
@@ -42,10 +43,10 @@ type Env struct {
 	Travel func(p *Player, to Place, cause string) bool
 	// Parting gives a player who is about to die what it holds in its windows. It may be nil.
 	Parting func(p *Player)
-	// Merge is how far apart equal items flow together, sideways between their boxes.
-	Merge float64
-	Seed  uint64
-	World int64 // seed of the terrain, which decides where slimes live
+	// Settings returns what the owner has decided about a level. Nil stands for the usual settings everywhere.
+	Settings func(*tick.Level) Settings
+	Seed     uint64
+	World    int64 // seed of the terrain, which decides where slimes live
 }
 
 // Items answers questions about stacks. The item catalog implements it.
@@ -72,6 +73,8 @@ type Sky interface {
 // Ground changes blocks and lets everything around react to it. It returns false when nothing changed.
 type Ground interface {
 	Change(l *tick.Level, at geom.BlockPos, to registry.State) bool
+	// Measured lets the comparators around a place look again.
+	Measured(l *tick.Level, at geom.BlockPos)
 }
 
 // Feeling lets blocks react to the entities that touch them.
@@ -83,6 +86,10 @@ type Feeling interface {
 	Land(l *tick.Level, at geom.BlockPos, e *entity.Entity, fallen float64)
 	// Strike tells a block that a projectile has hit it.
 	Strike(l *tick.Level, at geom.BlockPos, side geom.Face, where geom.Vec3, by *entity.Entity)
+	// Siphon lets a minecart with a hopper take one item from the container above, or from the ground.
+	Siphon(l *tick.Level, cart *entity.Entity) bool
+	// Kindle lights a fire at a place that is empty.
+	Kindle(l *tick.Level, at geom.BlockPos, by *entity.Entity)
 }
 
 type Rules interface {
@@ -123,6 +130,7 @@ type Entities struct {
 	lawn      []bool                   // grass, by block
 	fodder    []bool                   // what sheep eat, by block
 	tracks    map[registry.State]*track
+	carriers  []registry.ID // entity types that carry something
 	jobs      []registry.ID // professions that blocks lead to, by block
 	habitats  []habitat     // by biome
 	rolling   loot.Context
@@ -133,8 +141,11 @@ type Entities struct {
 	byName    map[key.Key]*room
 	players   []*Player
 	byBody    map[entity.ID]*Player
+	hangings  hangings
+	stands    stands
 	workers   []worker
-	turns     int32 // of the beings that look for a way
+	turns     int32  // of the beings that look for a way
+	clock     uint64 // ticks since the start
 	rand      *rand.Rand
 	last      entity.ID
 	turn      []*Player        // buffer
@@ -147,6 +158,10 @@ type room struct {
 	ents     *entity.Index
 	space    *entity.Space
 	players  []*Player
+	set      Settings
+	groups   []registry.Category   // with the limits of the settings
+	every    []int32               // ticks between the attempts of each group
+	lives    map[registry.ID]int32 // of items that do not last as long as others
 	fastLava bool
 
 	// What holds in the present tick, for the workers.
@@ -158,6 +173,8 @@ type room struct {
 	moon float64
 
 	ridden []entity.ID // everything with riders
+	leads  map[entity.ID]*lead
+	tied   []*lead // the same in the order they came
 	gloom  gloom
 	zone   zone
 	census census
@@ -188,6 +205,8 @@ func New(env Env) (*Entities, error) {
 	s.readKinds()
 	s.readEffects()
 	s.readLooks()
+	s.readHangings()
+	s.readStands()
 	s.readTracks()
 	s.readJobs()
 	if err := s.readBreeds(); err != nil {
@@ -230,6 +249,7 @@ func (s *Entities) newUUID() entity.UUID {
 // AddLevel gives l its entity store. The engine must know the level already.
 func (s *Entities) AddLevel(l *tick.Level) {
 	r := &room{Level: l, ents: entity.NewIndex(l.Dim.Key), space: s.shapes.Space(l.Blocks), fastLava: s.fastLava(l.Dim.Type), gloom: s.gloomOf(l.Dim.Type)}
+	r.settle(s, s.settingsOf(l))
 	l.Ents = r.ents
 	for len(s.rooms) <= int(l.Index) {
 		s.rooms = append(s.rooms, nil)
@@ -278,6 +298,7 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.AddCommit(tick.Entities, system{"players", s.tickPlayers})
 	e.AddCommit(tick.Entities, system{"riders", s.tickRiders})
 	e.AddCommit(tick.Entities, system{"vehicles", s.tickVehicles})
+	e.AddCommit(tick.Entities, system{"leads", s.tickLeads})
 	e.AddCommit(tick.Entities, system{"status effects", s.tickEffects})
 	e.AddEnd(system{"removed entities", s.sweep})
 }
@@ -291,6 +312,7 @@ func (s system) Name() string     { return s.name }
 func (s system) Run(t *tick.Tick) { s.run(t) }
 
 func (s *Entities) sweep(*tick.Tick) {
+	s.clock++
 	for _, r := range s.rooms {
 		if r == nil {
 			continue

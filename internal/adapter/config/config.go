@@ -42,7 +42,7 @@ type Logger interface {
 	Warnf(format string, args ...any)
 }
 
-// Config holds what the server honours. Changed settings that it does not honour were reported when it was loaded.
+// Config holds what the server honours. Loading it names the changed settings that it does not honour.
 type Config struct {
 	Properties
 	Global
@@ -57,6 +57,7 @@ type Config struct {
 	perWorld   *yaml.Node // world-settings of a spigot.yml that is still in use
 	hasGlobal  bool
 	hasOld     bool
+	ignored    []ignored
 	warned     sync.Map // what was said about settings that several worlds share
 }
 
@@ -79,7 +80,28 @@ func load(o Options, read func(path string) ([]byte, error)) (*Config, error) {
 	if err := c.loadPaper(); err != nil {
 		return nil, err
 	}
-	return c, c.loadCommands()
+	if err := c.loadCommands(); err != nil {
+		return nil, err
+	}
+	c.lookForHelp()
+	c.reportUnsupported()
+	return c, nil
+}
+
+const helpFile = "help.yml"
+
+// lookForHelp names what an owner has written into the file for the help, which nothing reads. Its usual content are comments.
+func (c *Config) lookForHelp() {
+	root, err := c.yaml(helpFile)
+	if err != nil {
+		c.warnf("%v", err)
+		return
+	}
+	var names []string
+	entries(root, func(name string, _ *yaml.Node) { names = append(names, name) })
+	if len(names) > 0 {
+		c.ignored = append(c.ignored, ignored{helpFile, names})
+	}
 }
 
 // warnf says everything once.
@@ -128,7 +150,7 @@ func (c *Config) loadProperties() error {
 	file := layer{file: c.opt.PropertiesFile, root: parseProperties(data), flat: true}
 	c.properties = settings{layers: []layer{file, {file: "command line", root: mapping(c.opt.Properties), flat: true}}, warnf: c.warnf}
 	c.Properties = c.properties.server(c.opt.Version)
-	c.reportUnsupported(file.file, "", file.root, unsupported.properties)
+	c.lookForUnsupported(file.file, "", file.root, unsupported.properties)
 	c.reportRemoved(file.root)
 	if child(file.root, "white-list") == nil && c.Whitelist {
 		c.warnf("%s does not say whether the whitelist is on. Minecraft %s then turns it on, so only listed players can join. "+
@@ -220,12 +242,12 @@ func (c *Config) loadPaper() error {
 		spigotWorld(c.opt.SpigotFile, c.perWorld, "default"),
 		paperWorld(worldFile, worlds),
 	}
-	c.reportUnsupported(globalFile, "", global, unsupported.global)
-	c.reportUnsupported(worldFile, "", worlds, unsupported.world)
-	c.reportUnsupported(c.opt.BukkitFile, "", bukkit, unsupported.bukkit)
-	c.reportUnsupported(c.opt.SpigotFile, "", spigot, unsupported.spigot)
+	c.lookForUnsupported(globalFile, "", global, unsupported.global)
+	c.lookForUnsupported(worldFile, "", worlds, unsupported.world)
+	c.lookForUnsupported(c.opt.BukkitFile, "", bukkit, unsupported.bukkit)
+	c.lookForUnsupported(c.opt.SpigotFile, "", spigot, unsupported.spigot)
 	entries(c.perWorld, func(name string, world *yaml.Node) {
-		c.reportUnsupported(c.opt.SpigotFile, "world-settings."+name+".", world, unsupported.spigotWorld)
+		c.lookForUnsupported(c.opt.SpigotFile, "world-settings."+name+".", world, unsupported.spigotWorld)
 	})
 	return nil
 }
@@ -256,7 +278,8 @@ func (c *Config) World(name string, files ...string) (World, error) {
 		}
 		if root != nil {
 			layers = append(layers, paperWorld(file, root))
-			c.reportUnsupported(file, "", root, unsupported.world)
+			c.lookForUnsupported(file, "", root, unsupported.world)
+			c.reportUnsupported()
 			break
 		}
 	}

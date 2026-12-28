@@ -24,6 +24,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/recipe"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -75,6 +76,7 @@ type Game struct {
 	Properties func() Properties
 	Enforce    func(whitelist bool)  // also against those who are in already
 	WelcomeAs  func(m entities.Mode) // new players
+	Protect    func(blocks int)      // the spawn
 
 	Chunks  Chunks
 	Blocks  Blocks
@@ -92,6 +94,10 @@ type Game struct {
 	Borders    cmds.Borders
 	Saver      cmds.Saver
 	Stop       func() // on any goroutine
+	// QuietRemote keeps operators from reading what senders from outside do.
+	QuietRemote bool
+	// Unknown answers a command that nobody knows, nil for the message of the game. An empty one is not sent.
+	Unknown *text.Text
 }
 
 // Worlds makes worlds and knows what each of them has of its own.

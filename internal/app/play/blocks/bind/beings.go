@@ -42,7 +42,10 @@ type Beings struct {
 
 var _ blocks.Beings = (*Beings)(nil)
 
-const sneakingFlag = 2
+const (
+	sneakingFlag  = 2
+	invisibleFlag = 32
+)
 
 func NewBeings(d *registry.Data, ents *entities.Entities, others Others, seed uint64) *Beings {
 	b := &Beings{
@@ -70,6 +73,12 @@ func (b *Beings) Describe(e *entity.Entity) blocks.Being {
 		if b.firm != registry.None {
 			d.Firm = l.Value(b.firm)
 		}
+	}
+	if e.Body.Hold != nil {
+		d.Firm = 1
+	}
+	if _, ok := e.Logic.(*entities.Stand); ok {
+		d.BlastOff = e.Body.Size == (entity.Size{}) || e.Flag(b.flags, invisibleFlag)
 	}
 	if p, ok := e.Logic.(*entities.Player); ok {
 		if p.Mode == entities.Spectator {
@@ -175,6 +184,29 @@ func (b *Beings) PlayerNear(l *tick.Level, at geom.Vec3, distance float64) bool 
 
 func between(a, b geom.Vec3) float64 {
 	return (a.X-b.X)*(a.X-b.X) + (a.Y-b.Y)*(a.Y-b.Y) + (a.Z-b.Z)*(a.Z-b.Z)
+}
+
+func (b *Beings) Signal(l *tick.Level, at geom.BlockPos, side geom.Face) int {
+	return b.Ents.Signal(l, at, side)
+}
+
+func (b *Beings) Dislodge(e *entity.Entity) bool { return b.Ents.Dislodge(e) }
+
+func (b *Beings) Tie(by *entity.Entity, at geom.BlockPos, off bool) bool {
+	p, ok := by.Logic.(*entities.Player)
+	return ok && b.Ents.Tie(p, at, off)
+}
+
+func (b *Beings) CargoIn(l *tick.Level, in geom.AABB) (*entity.Entity, blocks.Inventory) {
+	e := b.Ents.CargoIn(l, in)
+	return e, b.Cargo(e)
+}
+
+func (b *Beings) Cargo(e *entity.Entity) blocks.Inventory {
+	if v := b.Ents.Cargo(e); v != nil {
+		return v
+	}
+	return nil
 }
 
 const blastHeard = 64

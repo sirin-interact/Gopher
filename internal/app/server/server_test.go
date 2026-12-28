@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 var fullStart = []string{"assemble", "open level", "load", "enable start-up", "open worlds", "enable", "listen", "accept logins"}
@@ -76,6 +77,18 @@ func TestServerWithoutPlugins(t *testing.T) {
 	})
 	r.Stop(Command)
 	r.wantCode(ExitOK)
+}
+
+func TestMessagesAtTheEnd(t *testing.T) {
+	for cause, want := range map[Cause]string{Command: "disconnect: Good night", Restart: "disconnect: Back soon"} {
+		r := newRig(t, func(o *Options) { o.Closed, o.Restarted = text.Plain("Good night"), text.Plain("Back soon") })
+		r.runUntilDone()
+		r.Stop(cause)
+		r.wantCode(ExitOK)
+		if got := r.foreground(); !slices.Contains(got, want) {
+			t.Errorf("%s: journal %q", cause, got)
+		}
+	}
 }
 
 func TestFailedStart(t *testing.T) {

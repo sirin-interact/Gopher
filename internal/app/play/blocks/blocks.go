@@ -45,8 +45,8 @@ type Env struct {
 	Active func(*tick.Level, geom.ChunkPos) bool
 	// Regions appends the regions that have such chunks, so that nobody has to go through all of them. It may be nil.
 	Regions func(*tick.Level, []tick.RegionKey) []tick.RegionKey
-	// MostTNT is how much lit TNT of a level moves or explodes in one tick, the rest waits. 0 means no limit.
-	MostTNT int
+	// Settings returns what the owner has decided about a level. Nil stands for the usual settings everywhere.
+	Settings func(*tick.Level) Settings
 	// Chained is the longest chain of neighbour updates one change may start. Negative means no limit.
 	Chained int
 	// Conceals names places that clients must not learn about. It may be nil.
@@ -115,6 +115,15 @@ type Beings interface {
 	// the stack, and false when this kind has nothing to do here.
 	Dispense(at Place, way geom.Face, kind string, s item.Stack, how *registry.Dispense) (item.Stack, bool)
 	PlayerNear(l *tick.Level, at geom.Vec3, distance float64) bool
+	// Signal returns what a comparator reads from the item frame in a block that looks to a side, or -1 without one.
+	Signal(l *tick.Level, at geom.BlockPos, side geom.Face) int
+	// Dislodge takes something off its wall. It returns false for everything that does not hang.
+	Dislodge(*entity.Entity) bool
+	// Tie lets a player tie what it leads to a fence. It returns false when there is nothing.
+	Tie(by *entity.Entity, at geom.BlockPos, off bool) bool
+	// CargoIn returns a vehicle inside of a box that carries something, and what that is, or nil. Cargo asks one vehicle.
+	CargoIn(l *tick.Level, in geom.AABB) (*entity.Entity, Inventory)
+	Cargo(*entity.Entity) Inventory
 	// Blasted shows an explosion to the players near. pushed holds what it did to the speed of everybody.
 	Blasted(l *tick.Level, m *out.Explosion, pushed map[entity.ID]geom.Vec3)
 }
@@ -212,6 +221,7 @@ type Blocks struct {
 	vegetation           block.Set
 	snow                 block.Set
 	small, large         registry.ID // particles of explosions
+	breath, storm        registry.ID // and of gusts
 	arrows, carts, boats []bool      // by entity type
 
 	diggers  map[entity.ID]*digger
@@ -255,6 +265,9 @@ func (b *Blocks) AddLevel(l *tick.Level, w *world.World) {
 	lvl := &level{Level: l, b: b, world: w, space: b.shapes.Space(l.Blocks), announced: map[blockEvent]struct{}{}, burnouts: map[pos]*burnout{}}
 	lvl.ticks, lvl.tickBlock, lvl.tickFluid, lvl.findLying = lvl.active, lvl.runBlock, lvl.runFluid, lvl.addLying
 	lvl.learn()
+	if lvl.obey(Usual()); b.env.Settings != nil {
+		lvl.obey(b.env.Settings(l))
+	}
 	for len(b.levels) <= int(l.Index) {
 		b.levels = append(b.levels, nil)
 	}

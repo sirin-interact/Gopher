@@ -2,6 +2,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"reflect"
@@ -98,6 +99,7 @@ type Settings struct {
 	VersionName string
 	Hidden      bool // does not answer to the server list
 	Anonymous   bool // the server list shows no names
+	Sample      int  // names that the server list shows, 0 for the usual number and less for none
 
 	Max              int
 	Joins            int  // in one tick, 0 for no limit
@@ -111,7 +113,14 @@ type Settings struct {
 	IdleTimeout     time.Duration
 	Autosave        uint64 // ticks between two saves of a player, 0 for never
 	LogCommands     bool
-	HideAddrs       bool // in the log
+
+	// Who writes faster than one line a second has written too much after so many. 0 stands for the usual number, and less
+	// for no limit. Commands that begin with one of Unlimited do not count.
+	ChatLines, CommandLines int
+	Unlimited               []string
+	NoTab                   bool // clients neither learn the commands nor get suggestions
+
+	HideAddrs bool // in the log
 
 	// These replace the usual messages when they are set.
 	Full, NotWhitelisted, Flying text.Text
@@ -125,6 +134,7 @@ func (s Settings) completed() *Settings {
 	if s.MovedWrongly == 0 {
 		s.MovedWrongly = usualTolerance
 	}
+	s.Sample, s.ChatLines, s.CommandLines = cmp.Or(s.Sample, sampleSize), cmp.Or(s.ChatLines, mostLines), cmp.Or(s.CommandLines, mostLines)
 	return &s
 }
 

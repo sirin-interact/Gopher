@@ -419,7 +419,7 @@ func TestPortalsOfEveryVersion(t *testing.T) {
 		}
 		r.until("the nether", func() bool { return level() == theNether })
 		a.confirm()
-		if len(*passages) != 1 || (*passages)[0].Cause != "NETHER_PORTAL" || !(*passages)[0].Create || (*passages)[0].Search != netherReach {
+		if len(*passages) != 1 || (*passages)[0].Cause != "NETHER_PORTAL" || !(*passages)[0].Create || (*passages)[0].Search != 128/netherScale {
 			t.Errorf("the plugins heard of %+v", *passages)
 		}
 		r.until("the pig", func() (found bool) {
@@ -708,4 +708,24 @@ func TestSlowLandBehindPortals(t *testing.T) {
 		b.push(in.Move{Pos: geom.Vec3{X: 15, Y: 4, Z: 4.5}, HasPos: true, OnGround: true}, in.TickEnd{})
 		r.until("the nether", func() bool { return level(bob) == theNether })
 	})
+}
+
+func TestNobodyTouchesWhatIsHidden(t *testing.T) {
+	r, h := startWithPlugins(t, newDisk(testData()))
+	a := r.join("Alice")
+	alice := a.person()
+	cow := r.put("minecraft:cow", plusX(alice.body.Body.Pos, 1))
+	hits, clicks := hear[event.EntityDamage](h, nil), hear[event.PlayerInteractEntity](h, nil)
+	r.do(func() { alice.session.Viewer().Hide(cow.UUID) })
+	a.push(in.Attack{Entity: int32(cow.ID)}, in.Interact{Entity: int32(cow.ID)})
+	a.settle()
+	if len(*hits)+len(*clicks) != 0 {
+		t.Errorf("the plugins heard of %+v and %+v", *hits, *clicks)
+	}
+	r.do(func() { alice.session.Viewer().Show(cow.UUID) })
+	a.push(in.Interact{Entity: int32(cow.ID)})
+	a.settle()
+	if len(*clicks) == 0 {
+		t.Error("it cannot be touched either when it is back")
+	}
 }

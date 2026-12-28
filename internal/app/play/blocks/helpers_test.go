@@ -288,6 +288,8 @@ func (*news) Chunk(*tick.Level, geom.ChunkPos, out.Message) {}
 
 // crowd holds the entities.
 type crowd struct {
+	frames  map[pos]int                  // that look east
+	cargo   map[*entity.Entity]Inventory // of vehicles
 	scene   *scene
 	store   *entity.Index
 	types   *entity.Types
@@ -376,6 +378,14 @@ func (*crowd) Ignite(*entity.Entity, int32)     {}
 func (c *crowd) InPortal(*entity.Entity, Place) { c.portals++ }
 func (*crowd) Douse(*entity.Entity) bool        { return false }
 
+func (*crowd) Dislodge(*entity.Entity) bool                 { return false }
+func (*crowd) Tie(*entity.Entity, geom.BlockPos, bool) bool { return false }
+func (c *crowd) Signal(_ *tick.Level, at geom.BlockPos, side geom.Face) int {
+	if n, ok := c.frames[at]; ok && side == geom.East {
+		return n
+	}
+	return -1
+}
 func (*crowd) PlayerNear(*tick.Level, geom.Vec3, float64) bool                { return true }
 func (c *crowd) Blasted(*tick.Level, *out.Explosion, map[entity.ID]geom.Vec3) { c.blasts++ }
 
@@ -691,3 +701,14 @@ func entityOf(s *scene, p pos, saved *nbt.Compound) *world.BlockEntity {
 }
 
 var _ cmds.Blocks = (*Blocks)(nil)
+
+func (c *crowd) CargoIn(_ *tick.Level, in geom.AABB) (*entity.Entity, Inventory) {
+	for e, v := range c.cargo {
+		if p := e.Body.Pos; e.Removed == entity.Alive && p.X >= in.Min.X && p.X < in.Max.X && p.Y >= in.Min.Y && p.Y < in.Max.Y && p.Z >= in.Min.Z && p.Z < in.Max.Z {
+			return e, v
+		}
+	}
+	return nil, nil
+}
+
+func (c *crowd) Cargo(e *entity.Entity) Inventory { return c.cargo[e] }

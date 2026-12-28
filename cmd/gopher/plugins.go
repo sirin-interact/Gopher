@@ -129,13 +129,16 @@ func (s *site) hostFlags() []string {
 	flags := []string{
 		"-Dgopher.plugins.update=" + c.UpdateFolder, "-Dgopher.api.minimum=" + c.MinimumAPI,
 		"-Dgopher.permissions.file=" + c.PermissionsFile, "-Dgopher.permissions.first=" + strconv.FormatBool(c.PermissionsFirst),
-		"-Dgopher.console.all=" + strconv.FormatBool(c.ConsoleMayAll), "-Dgopher.server.jars=" + filepath.Join(hostDir, serverList),
+		"-Dgopher.permissions.message=" + c.NoPermission, "-Dgopher.console.all=" + strconv.FormatBool(c.ConsoleMayAll), "-Dgopher.server.jars=" + filepath.Join(hostDir, serverList),
 		pluginhost.JournalFlag, "-Dgopher.version=" + s.terminal.version, "-Dfile.encoding=UTF-8", "-Djava.awt.headless=true",
 		// Libraries of plugins use these without asking, and the warnings about it only alarm operators.
 		"--enable-native-access=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow",
 	}
 	if !slices.ContainsFunc(s.flags, picksCollector) {
 		flags = append(flags, "-XX:+UseG1GC")
+	}
+	if c.Unknown != nil {
+		flags = append(flags, "-Dgopher.commands.unknown="+c.Unknown.Codes)
 	}
 	if s.line.Plugins != "" {
 		flags = append(flags, "-Dgopher.plugins="+s.line.Plugins)
@@ -171,7 +174,7 @@ func (s *site) pluginAccess(online bool) *game.Plugins {
 		Bus: s.server.Plugins(), Host: s.host.API, Touch: s.host.Touch,
 		Properties: plugapi.Properties{
 			ProxyOnline: online, EnforceWhitelist: c.EnforceWhitelist, AllowNether: c.Nether, AllowEnd: c.End, Port: int32(c.Port),
-			SpawnProtection: int32(c.SpawnProtection), Mode: c.Gamemode, IP: c.Host, MOTD: motd,
+			Mode: c.Gamemode, IP: c.Host, MOTD: motd,
 		},
 	}
 }

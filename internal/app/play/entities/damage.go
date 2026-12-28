@@ -76,7 +76,7 @@ type hurt struct {
 	ignoresResistance, ignoresShields        bool
 	ignoresEnchantments, ignoresInvulnerable bool
 	ignoresCooldown, noKnockback             bool
-	onHelmet                                 bool
+	onHelmet, blast                          bool
 }
 
 var painSounds = map[string]key.Key{
@@ -112,7 +112,7 @@ func (s *Entities) readDamageTypes() {
 			"bypasses_armor": &h.ignoresArmor, "bypasses_effects": &h.ignoresEffects, "bypasses_resistance": &h.ignoresResistance, "bypasses_shield": &h.ignoresShields,
 			"bypasses_enchantments": &h.ignoresEnchantments, "bypasses_invulnerability": &h.ignoresInvulnerable,
 			"bypasses_cooldown": &h.ignoresCooldown, "no_knockback": &h.noKnockback,
-			"damages_helmet": &h.onHelmet,
+			"damages_helmet": &h.onHelmet, "is_explosion": &h.blast,
 		} {
 			*to = s.data.Tagged(damageTypes, "minecraft:"+tag, id)
 		}
@@ -143,6 +143,12 @@ func (s *Entities) Hurt(e *entity.Entity, src Source, amount float32) bool {
 		return false
 	}
 	switch l := e.Logic.(type) {
+	case *Stand:
+		return s.hurtStand(e, l, src, amount)
+	case *Hanging:
+		return s.hurtHanging(e, l, src, amount)
+	case *Knot:
+		return s.hurtKnot(e, src)
 	case being:
 		return s.hurtLiving(e, l.living(), src, amount)
 	case thing:
@@ -169,7 +175,7 @@ func (s *Entities) hurtThing(e *entity.Entity, l thing, src Source, amount float
 			return false
 		}
 	}
-	h := Hit{src, amount}
+	h := Hit{Source: src, Amount: amount}
 	if !s.env.Listener.Hurting(e, &h) || !alive(e) {
 		return false
 	}
@@ -269,7 +275,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	}
 	amount = countable(amount)
 	fresh := l.pause <= l.MostPause()/2 || h.ignoresCooldown // later only the difference to a harder hit counts
-	hit := Hit{src, amount}
+	hit := Hit{Source: src, Amount: amount}
 	if !fresh {
 		if amount <= l.lastHurt {
 			return false

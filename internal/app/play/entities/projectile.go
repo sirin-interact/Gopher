@@ -32,7 +32,11 @@ type Projectile struct {
 	Pierce int8       // beings that an arrow goes through
 	Weapon item.Stack // it was shot with
 	Fire   int32      // ticks it still burns
+	Power  float32    // of the explosion of a fireball
+	Kindle bool       // that explosion leaves fire
+	Push   float64    // speed that a fireball gains in every tick
 
+	rocket    *rocket // nil for everything but fireworks
 	flight    *flight
 	shooter   entity.ID
 	away      bool      // it is no longer inside of who shot it
@@ -59,11 +63,27 @@ type impact struct {
 	speed geom.Vec3
 }
 
+// lasts is how long the settings let a stuck arrow lie around.
+func (x *Projectile) lasts(set *Settings) int32 {
+	switch {
+	case x.Pickup == CreativeOnly:
+		return set.FreeArrowLife
+	case x.Pickup == Nobody:
+		return set.MobArrows
+	case x.flight.kept:
+		return set.TridentLife
+	}
+	return set.ArrowLife
+}
+
 // flight is how a kind of projectile flies and what it does when it hits something.
 type flight struct {
 	gravity, drag, wetDrag float64
 	arrow                  bool                                                        // gets stuck, and falls after it moved
 	kept                   bool                                                        // only who threw it can take it back
+	burns, large           bool                                                        // is a fireball, and one that others can hit
+	push                   float64                                                     // blocks per tick that it gains in every tick
+	harm                   key.Key                                                     // damage type when that is not the one of thrown things
 	fallback               key.Key                                                     // item when the saved form names none
 	taints                 func(s *Entities, x *Projectile, victim, by *entity.Entity) // what an arrow does besides its damage; may be nil
 	lands                  func(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity)
@@ -99,6 +119,12 @@ func newFlights() map[string]*flight {
 		"Snowball": thrown(0.03, "minecraft:snowball", nil), "ThrownEgg": thrown(0.03, "minecraft:egg", hatches), "ThrownEnderpearl": thrown(0.03, "minecraft:ender_pearl", carries),
 		"ThrownExperienceBottle": thrown(0.07, "minecraft:experience_bottle", teaches), "ThrownSplashPotion": thrown(0.05, "minecraft:splash_potion", splashes),
 		"ThrownLingeringPotion": thrown(0.05, "minecraft:lingering_potion", lingers),
+		"SmallFireball":         {drag: ballDrag, wetDrag: wetBallDrag, push: ballPush, burns: true, harm: "minecraft:fireball", fallback: "minecraft:fire_charge", lands: scorches},
+		"LargeFireball":         {drag: ballDrag, wetDrag: wetBallDrag, push: ballPush, burns: true, large: true, harm: "minecraft:fireball", fallback: "minecraft:fire_charge", lands: blazes},
+		"WitherSkull":           {drag: ballDrag, wetDrag: wetBallDrag, push: ballPush, harm: "minecraft:wither_skull", lands: withers},
+		"WindCharge":            {drag: 1, wetDrag: 1, harm: "minecraft:wind_charge", lands: blows},
+		"BreezeWindCharge":      {drag: 1, wetDrag: 1, harm: "minecraft:wind_charge", lands: blows},
+		"FireworkRocketEntity":  {drag: 1, wetDrag: 1, fallback: rocketItem},
 	}
 }
 
@@ -112,11 +138,14 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 	b, r := &e.Next, w.room
 	e.Next, x.start = e.Body, e.Body.Pos
 	dst = append(dst, moved(e))
-	if b.Pos.Y < float64(r.Dim.MinY-voidDepth) {
+	if r.void(b.Pos.Y) {
 		return append(dst, removeLater(e.ID))
 	}
 	if x.shake > 0 {
 		x.shake--
+	}
+	if x.rocket != nil {
+		return x.soar(w, e, dst)
 	}
 	if x.loyalty > 0 && (x.dealt || x.stuck && x.life > returnAfter) {
 		if by := x.shooterIn(r); by != nil && hittable(by) {
@@ -126,7 +155,7 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 	}
 	if x.flight.arrow {
 		if x.stuck && !x.loose(w, b) {
-			if x.life++; x.life >= arrowLife {
+			if x.life++; x.life >= x.lasts(&r.set) {
 				dst = append(dst, removeLater(e.ID))
 			}
 			return dst
@@ -151,6 +180,9 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 	}
 	speed := b.Vel
 	if !x.flight.arrow {
+		if n := math.Sqrt(squared(b.Vel)); x.Push != 0 && n > tiny {
+			b.Vel = overlay(b.Vel, 1+x.Push/n, 1+x.Push/n, 1+x.Push/n)
+		}
 		b.Vel.Y -= weight
 		b.Vel = overlay(b.Vel, drag, drag, drag)
 		speed = b.Vel
@@ -321,14 +353,18 @@ func hittable(e *entity.Entity) bool {
 		return l.Mode != Spectator && !l.Dead()
 	case *Mob:
 		return !l.Dead()
-	case *Cart, *Boat:
+	case *Stand:
+		return !l.Dead() && l.eyes > 0 // no marker
+	case *Cart, *Boat, *Hanging, *Knot:
 		return true
+	case *Projectile:
+		return l.flight.large
 	}
 	return false
 }
 
 func (x *Projectile) settle(s *Entities, e *entity.Entity) {
-	e.SetFlag(s.known.flags, flagBurning, x.Fire > 0)
+	e.SetFlag(s.known.flags, flagBurning, x.Fire > 0 || x.flight.burns)
 	if x.flight.arrow {
 		e.SetFlag(s.known.arrowFlags, arrowCrit, x.Crit)
 		e.Set(s.known.inGround, x.stuck)
@@ -345,6 +381,10 @@ func (s *Entities) impacts(l *tick.Level, id entity.ID) {
 	}
 	x, ok := e.Logic.(*Projectile)
 	if !ok {
+		return
+	}
+	if x.rocket != nil {
+		s.ignites(e, x)
 		return
 	}
 	for i := 0; i < len(x.deeds) && alive(e); i++ {
@@ -365,8 +405,12 @@ func (s *Entities) strikesAt(e *entity.Entity, x *Projectile, d impact) {
 		return
 	}
 	if !x.flight.arrow {
-		if h.Entity != nil {
-			s.Hurt(h.Entity, Source{Type: s.Damage(thrown).Type, By: s.shooterOf(e, x), Direct: e}, 0)
+		if h.Entity != nil && x.flight.harm == "" {
+			points := float32(0)
+			if s.Types.Info(e.Type).Class == "Snowball" && s.Types.Info(h.Entity.Type).Class == "Blaze" {
+				points = snowOnBlaze
+			}
+			s.Hurt(h.Entity, Source{Type: s.Damage(thrown).Type, By: s.shooterOf(e, x), Direct: e}, points)
 		}
 		if !s.in(r, e) {
 			return
@@ -378,7 +422,9 @@ func (s *Entities) strikesAt(e *entity.Entity, x *Projectile, d impact) {
 			s.feeling.Strike(r.Level, h.Block, h.Face, h.At, e)
 		}
 		if s.in(r, e) {
-			s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.death})
+			if x.flight.harm == "" {
+				s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.death})
+			}
 			s.exit(e, entity.Discarded)
 		}
 		return

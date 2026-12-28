@@ -61,6 +61,16 @@ func (b *Blocks) Strike(l *tick.Level, at geom.BlockPos, side geom.Face, where g
 	}
 }
 
+// Kindle lets a fireball light a fire at a place that is empty.
+func (b *Blocks) Kindle(l *tick.Level, at geom.BlockPos, by *entity.Entity) {
+	lvl := b.of(l)
+	s := lvl.get(at)
+	fire := lvl.fireAt(at)
+	if b.table.Any(s, registry.Air) && lvl.kind(fire).stands(lvl, at, fire) && b.env.Listener.Igniting(lvl.place(at, s), ByFireball, by, at) && lvl.get(at) == s {
+		lvl.set(at, fire, notify)
+	}
+}
+
 var plateArea = geom.AABB{Min: geom.Vec3{X: 0.0625, Z: 0.0625}, Max: geom.Vec3{X: 0.9375, Y: 0.25, Z: 0.9375}}
 
 // loadOn counts what presses a plate or a string. Not everything is heavy enough for every plate.
@@ -94,10 +104,12 @@ func (l *level) arrowIn(p pos, s state) bool {
 
 func (l *level) isArrow(e being) bool { return e != nil && l.b.arrows[e.Type] }
 
+// onRail is where a minecart presses a rail at the origin.
+var onRail = geom.AABB{Min: geom.Vec3{X: 0.2, Z: 0.2}, Max: geom.Vec3{X: 0.8, Y: 0.8, Z: 0.8}}
+
 func (l *level) cartsOn(p pos) bool {
-	area := geom.AABB{Min: geom.Vec3{X: 0.2, Z: 0.2}, Max: geom.Vec3{X: 0.8, Y: 0.8, Z: 0.8}}
 	found := false
-	l.Ents.InBox(block.Placed(area, p), func(e being) bool {
+	l.Ents.InBox(block.Placed(onRail, p), func(e being) bool {
 		found = l.b.carts[e.Type]
 		return !found
 	})

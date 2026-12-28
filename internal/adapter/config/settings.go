@@ -196,6 +196,24 @@ func (s *settings) list(key string, fallback ...string) []string {
 	})
 }
 
+// numbers reads numbers with names of the owner's choice.
+func (s *settings) numbers(key string, fallback map[string]int) map[string]int {
+	return read(s, key, fallback, fallback, func(v value) (map[string]int, error) {
+		if v.Kind != yaml.MappingNode {
+			return nil, fmt.Errorf("%s is not a group of settings", v)
+		}
+		out := map[string]int{}
+		var broken error
+		entries(v.Node, func(name string, n *yaml.Node) {
+			number, err := value{n, v.in, name}.number()
+			if out[name] = number; err != nil {
+				broken = fmt.Errorf("%s: %w", name, err)
+			}
+		})
+		return out, broken
+	})
+}
+
 // message reads a styled text, which may be empty. A version replaces the mark that the file has for it.
 func (s *settings) message(key, fallback, version string) text.Text {
 	parse := func(source string, m markup) text.Text {

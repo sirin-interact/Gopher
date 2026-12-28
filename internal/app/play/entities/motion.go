@@ -246,12 +246,16 @@ func (w *worker) smoulder(e *entity.Entity, d *drift, im *entity.Immersion, dst 
 	return dst
 }
 
-// grow makes a thing one tick older and ends it when its time has come.
 func (d *drift) grow(e *entity.Entity, dst []tick.Intent) []tick.Intent {
+	return d.growTo(thingLife, e, dst)
+}
+
+// growTo makes a thing one tick older and ends it when its time has come.
+func (d *drift) growTo(life int32, e *entity.Entity, dst []tick.Intent) []tick.Intent {
 	if d.age != ageless {
 		d.age++
 	}
-	if d.age >= thingLife {
+	if d.age >= life {
 		dst = append(dst, removeLater(e.ID))
 	}
 	return dst

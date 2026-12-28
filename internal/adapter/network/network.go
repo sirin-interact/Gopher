@@ -51,6 +51,7 @@ type Options struct {
 	LoginsPerAddr  int           // connections that are not in the game yet, 0 for 64, negative for no limit; Login.Proxy turns it off as well
 	PacketRate     float64       // per second, averaged over PacketInterval; 0 for no limit
 	PacketInterval time.Duration
+	DropPackets    bool // over the limit, instead of ending the connection
 	ProxyProtocol  bool // every connection starts with a PROXY header
 	HideAddrs      bool // in the log
 

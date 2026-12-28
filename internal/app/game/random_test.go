@@ -105,7 +105,8 @@ func (c *chaos) message() in.Message {
 func (c *chaos) command(who string) string {
 	x, z := c.IntN(16), c.IntN(16)
 	anItem := c.data.Items[c.IntN(len(c.data.Items))].Key
-	kinds := []string{"cow", "zombie", "skeleton", "creeper", "slime", "villager", "enderman", "wolf", "horse", "oak_boat", "minecart", "tnt", "area_effect_cloud"}
+	kinds := []string{"cow", "zombie", "skeleton", "creeper", "slime", "villager", "enderman", "wolf", "horse", "oak_boat", "minecart", "tnt", "area_effect_cloud",
+		"chest_minecart", "hopper_minecart", "furnace_minecart", "tnt_minecart", "oak_chest_boat", "firework_rocket", "fireball", "small_fireball", "wind_charge"}
 	afflictions := []string{"poison", "wither", "levitation", "instant_health", "instant_damage", "invisibility", "speed"}
 	if c.IntN(3) == 0 {
 		fights := [...]string{
@@ -113,7 +114,8 @@ func (c *chaos) command(who string) string {
 			fmt.Sprintf("summon %s %d 5 %d", kinds[c.IntN(len(kinds))], x, z), fmt.Sprintf("summon %s %d 5 %d", kinds[c.IntN(len(kinds))], x, z),
 			fmt.Sprintf("effect give @e %s %d %d", afflictions[c.IntN(len(afflictions))], c.IntN(9), c.IntN(256)),
 			fmt.Sprintf("setblock %d 4 %d red_bed[part=head,facing=north]", x, z), fmt.Sprintf("setblock %d 4 %d red_bed[facing=north]", x, z+1),
-			fmt.Sprintf("setblock %d 4 %d nether_portal", x, z), fmt.Sprintf("setblock %d 4 %d end_portal", x, z), fmt.Sprintf("setblock %d 3 %d lava", x, z),
+			fmt.Sprintf("setblock %d 4 %d nether_portal", x, z), fmt.Sprintf("setblock %d 4 %d activator_rail[powered=true]", x, z), fmt.Sprintf("setblock %d 4 %d detector_rail", x, z),
+			fmt.Sprintf("setblock %d 5 %d hopper{Items:[{Slot:0b,id:\"minecraft:stone\",count:9}]}", x, z), fmt.Sprintf("setblock %d 4 %d end_portal", x, z), fmt.Sprintf("setblock %d 3 %d lava", x, z),
 			fmt.Sprintf("setblock %d 4 %d dispenser[facing=up]{Items:[{Slot:0b,id:\"%s\",count:9}]}", x, z, anItem), fmt.Sprintf("setblock %d 3 %d redstone_block", x, z),
 			fmt.Sprintf("time set %d", c.IntN(24000)), "time set 14000", "difficulty " + []string{"peaceful", "hard"}[c.IntN(2)],
 		}
@@ -136,7 +138,8 @@ func (c *chaos) command(who string) string {
 // follow looks where a player is, and gives it something to fight with, as far as the version has it.
 func (c *chaos) follow(r *rig, name string) {
 	arms := []key.Key{"bow", "crossbow", "trident", "shield", "iron_sword", "mace", "iron_axe", "arrow", "oak_boat", "minecart", "zombie_spawn_egg", "splash_potion", "lingering_potion",
-		"ender_pearl", "egg", "bread", "golden_apple", "chorus_fruit", "milk_bucket", "totem_of_undying", "dispenser", "red_bed", "flint_and_steel", "wheat", "shears", "bone"}
+		"ender_pearl", "egg", "bread", "golden_apple", "chorus_fruit", "milk_bucket", "totem_of_undying", "dispenser", "red_bed", "flint_and_steel", "wheat", "shears", "bone",
+		"firework_rocket", "wind_charge", "elytra", "iron_spear", "chest_minecart", "tnt_minecart", "oak_chest_boat", "coal", "rail"}
 	r.do(func() {
 		p := r.sessions.ByName(name)
 		if p == nil {

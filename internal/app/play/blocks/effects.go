@@ -32,7 +32,7 @@ type sounds struct {
 	SpongeAbsorb, SpongeDry, TntPrimed, Explode, ComposterEmpty, ComposterReady, BellUse                                                                                                        registry.ID
 	DripleafDown, DripleafUp, BerriesPick, CaveVinesPick, HiveShear, ChestOpen, ChestClose                                                                                                      registry.ID
 	BarrelOpen, BarrelClose, ShulkerOpen, ShulkerClose, BulbOn, BulbOff, PumpkinCarve                                                                                                           registry.ID
-	CakeCandle, TurtleCrack, TurtleBreak, EggHatch, IceCrack, GeyserErupts                                                                                                                      registry.ID
+	CakeCandle, TurtleCrack, TurtleBreak, EggHatch, IceCrack, GeyserErupts, WindBurst                                                                                                           registry.ID
 	BookIn, BookInMagic, BookOut, BookOutMagic, PotFill, PotFull, ShelfPlace, ShelfTake, ShelfSwap, ShelfSwapAll, ShelfOn, ShelfOff, BeaconOn, BeaconOff, BeaconHums, BeaconChosen, ConduitHits registry.ID
 	BloomOpens, BloomOpensAll, BloomCloses, BloomClosesAll, SnifferCracks, SnifferHatches, SpawnHatches, GhastChanges                                                                           registry.ID
 	VaultWakes, VaultSleeps, VaultOpens, VaultShuts, VaultEjects, VaultTakesKey, VaultRefuses, VaultKnows                                                                                       registry.ID
@@ -72,6 +72,7 @@ var soundNames = map[string]string{
 	"ShelfPlace": "block.shelf.place_item", "ShelfTake": "block.shelf.take_item", "ShelfSwap": "block.shelf.single_swap",
 	"ShelfSwapAll": "block.shelf.multi_swap", "ShelfOn": "block.shelf.activate", "ShelfOff": "block.shelf.deactivate",
 	"CakeCandle": "block.cake.add_candle", "TurtleCrack": "entity.turtle.egg_crack",
+	"WindBurst":   "entity.wind_charge.wind_burst",
 	"TurtleBreak": "entity.turtle.egg_break", "EggHatch": "entity.turtle.egg_hatch"}
 
 func (b *Blocks) findSounds() {

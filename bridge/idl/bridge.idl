@@ -100,7 +100,7 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // block that nobody asked for in ten minutes is gone under its number and gets a new one.
 // Lines of commands have no slash, except in AsyncTabComplete, whose line is what the client wrote. Addresses have a port behind them.
 // The sender -2 is the console. Every command from outside, such as over RCON, has a sender of its own from -3 down, who also gets player.message.
-// PlayerLogin comes before the player has an entity, so its id is -1 there. parts of EntityDamage is empty: armor counts after the event.
+// An EntityDamage that is refused begins as cancelled: it does nothing unless a plugin takes that back. PlayerLogin comes before the player has an entity, so its id is -1 there. parts of EntityDamage is empty: armor counts after the event.
 // newXp of PlayerDeath is what the player owns after it respawns, in points.
 // Speeds of players count as in the API, where 0.1 is usual for flying and 0.2 for walking. With passable, world.rayTrace goes through blocks
 // without a collision shape. The names of synced values in entity.meta may have their class in front (Sheep.DATA_WOOL_ID).
@@ -349,6 +349,12 @@ op 491 block.react(w world, list list<Cells>, placed bool, neighbours bool) main
 // What a block turns into next to the neighbours it would have.
 op 492 block.fit(w world, p pos, s state) -> state main loads T3;
 
+// ---- frames, paintings, armor stands and leads ----------------------------------------------------------------------
+// Turns a frame or painting to a side and gives a painting a variant, or none to keep it. Answers false when it could not hang there, unless force.
+op 540 entity.hang(id entity, face u8, variant str, force bool) -> bool main T2;
+// Without a holder the lead comes off. Answers false when that cannot be.
+op 541 entity.lead(id entity, holder entity) -> bool main T2;
+
 // ---- what clients are shown, trades, loot and plants ----------------------------------------------------------------
 // Offers a resource pack. Without a url the pack with this id goes away, and all of them when the id is zero.
 op 560 player.pack(p player, id uuid, url str, sha1 str, forced bool, prompt opt<text>) free oneway T3;
@@ -405,7 +411,7 @@ event 10 InventoryClose main E0 { p player; view i32; reason str; }
 // ---- E1, 8 to 19 plugins -------------------------------------------------------------------------------------------
 event 20 PlayerDeath main cancel E1 { p player; type i32; by entity; mut message opt<text>; mut drops list<item>; mut xp i32; mut keepInv bool; mut keepLevel bool; mut newXp i32; }
 event 21 PlayerCommandPreprocess main cancel E1 { p player; mut line str; }
-event 22 EntityDamage main cancel E1 { id entity; cause str; type i32; by entity; direct entity; block pos; mut damage f64; mut parts list<f64>; }
+event 22 EntityDamage main cancel E1 { id entity; cause str; type i32; by entity; direct entity; block pos; refused bool; mut damage f64; mut parts list<f64>; }
 event 23 InventoryOpen main cancel E1 { p player; view i32; mut title opt<text>; }
 event 24 PlayerRespawn main E1 { p player; mut at Loc; bed bool; anchor bool; reason str; }
 event 25 PistonMove main cancel E1 { w world; block pos; s state; face u8; extend bool; blocks list<pos>; }
@@ -460,7 +466,7 @@ event 87 BlockSpread main cancel E2 { w world; block pos; from pos; to state; }
 event 88 EntityInteract main cancel E2 { id entity; w world; block pos; }
 event 89 EntityTarget main cancel E2 { id entity; mut target entity; reason str; }
 event 90 PotionSplash main cancel E2 { id entity; hit list<entity>; mut intensity list<f64>; }
-event 91 HangingPlace main cancel E2 { p player; id entity; block pos; face u8; it item; }
+event 91 HangingPlace main cancel E2 { p player; id entity; block pos; face u8; hand u8; it item; }
 event 92 HangingBreak main cancel E2 { id entity; by entity; cause u8; }
 event 93 InventoryPickupItem main cancel E2 { i inv; it entity; }
 event 94 EntityCombust main cancel E2 { id entity; by entity; block pos; mut seconds f32; }
@@ -486,7 +492,6 @@ event 112 WorldSave main E2 { w world; }
 // Makes a chunk of a world with a generator of a plugin. Sections and biomes begin at the bottom of the world and have the forms of block.section and
 // block.biomes. A list that is too short stands for air and for the biome 0. What comes from the core is what is underneath.
 event 113 ChunkGenerate async E2 { w world; x i32; z i32; mut sections list<bytes>; mut biomes list<bytes>; mut tiles list<nbt>; mut entities list<nbt>; }
-
 // Somebody would die now. The hand holds a totem, or is 255 without one. Then nothing saves the being unless a handler wants it to live.
 event 140 EntityResurrect main cancel E2 { id entity; hand u8; }
 
@@ -538,3 +543,11 @@ event 189 PlayerVelocity main cancel E2 { p player; mut v vec; }
 event 190 SpawnerSpawn main cancel E2 { info EntityInfo; w world; block pos; }
 // For blocks that cook without a window, such as campfires. The recipe is the name of the one in use.
 event 191 BlockCook main cancel E2 { w world; block pos; source item; mut result item; recipe str; }
+event 196 PlayerFrameChange main cancel E2 { p player; id entity; mut it item; what u8; }
+event 197 PlayerArmorStand main cancel E2 { p player; id entity; held item; worn item; slot u8; hand u8; }
+event 198 EntityLeash main cancel E2 { id entity; holder entity; p player; hand u8; }
+// The player is -1 when nobody takes the lead off by hand.
+event 199 EntityUnleash main cancel E2 { id entity; p entity; reason str; hand u8; mut drop bool; }
+// Comes before the rocket explodes. A rocket that must not explode is gone all the same.
+event 207 FireworkExplode main cancel E2 { id entity; }
+event 208 PlayerElytraBoost main cancel E2 { p player; id entity; it item; hand u8; mut consume bool; }

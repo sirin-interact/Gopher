@@ -470,19 +470,24 @@ func insert(to []Port, s item.Stack) bool {
 	return false
 }
 
-// moveOne moves one item from the first port at a that gives something the ports at b take. pull tells which of the two is
-// at work.
-func (l *level) moveOne(from []Port, a pos, to []Port, b pos, pull bool) bool {
+// moveOne moves one item, or as many as the settings want, from the first port at a that gives something the ports at b take.
+// pull tells which of the two is at work.
+func (l *level) moveOne(from []Port, a Place, to []Port, b Place, pull bool) bool {
 	for _, port := range from {
 		s := port.Inventory.Get(port.Index)
 		if empty(s) || port.Gives != nil && !port.Gives(s) {
 			continue
 		}
-		if !l.b.env.Listener.Transferring(l.place(a, l.get(a)), l.place(b, l.get(b)), s.WithCount(1), pull) || !item.Equal(port.Inventory.Get(port.Index), s) {
+		n := min(max(l.settings.HopperAmount, 1), s.Count)
+		if !l.settings.HopperQuiet && !l.b.env.Listener.Transferring(a, b, s.WithCount(n), pull) || !item.Equal(port.Inventory.Get(port.Index), s) {
 			continue
 		}
-		if insert(to, s) {
+		moved := int32(0)
+		for moved < n && insert(to, s) {
 			port.Inventory.Take(port.Index, 1)
+			moved++
+		}
+		if moved > 0 {
 			return true
 		}
 	}

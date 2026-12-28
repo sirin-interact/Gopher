@@ -45,6 +45,13 @@ type orbMotion struct {
 
 // Award drops experience points as orbs.
 func (s *Entities) Award(l *tick.Level, at geom.Vec3, points int32) {
+	r := s.rooms[l.Index]
+	if points > 0 && r.set.MergeOrbs > 0 {
+		for points += s.absorb(r, at); points > 0; points -= mostInOrb {
+			s.enter(s.newOrb(at, min(points, mostInOrb)), l)
+		}
+		return
+	}
 	for points > 0 {
 		size := orbSize(points)
 		points -= size
@@ -94,7 +101,7 @@ func (o *Orb) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent 
 	s, n, b := w.s, &o.next, &e.Next
 	e.Next, n.drift, n.target = e.Body, o.drift, o.target
 	dst = append(dst, moved(e))
-	if b.Pos.Y < float64(w.room.Dim.MinY-voidDepth) {
+	if w.room.void(b.Pos.Y) {
 		return append(dst, removeLater(e.ID))
 	}
 	im := w.fluidsAround(b, s.Types.Info(e.Type).Eye)

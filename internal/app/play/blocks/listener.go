@@ -15,6 +15,7 @@ type Place struct {
 	Level *tick.Level
 	Pos   geom.BlockPos
 	State registry.State
+	Cart  *entity.Entity // the vehicle there that is meant instead of the block, or nil
 }
 
 // Listener is told what is about to happen and forbids it by returning false. It may change what it is given by pointer,

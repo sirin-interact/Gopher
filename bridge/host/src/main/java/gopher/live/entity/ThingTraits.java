@@ -10,6 +10,7 @@ import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
+import io.papermc.paper.math.Rotations;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +24,7 @@ import org.bukkit.Registry;
 import org.bukkit.TreeSpecies;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.FallingBlock;
 import org.bukkit.inventory.EquipmentSlot;
@@ -90,8 +92,12 @@ public final class ThingTraits {
         }
 
         public static boolean setFacingDirection(HostEntity self, BlockFace face, boolean force) {
-            self.field(DIRECTION, Places.number(face));
-            return true;
+            return hang(self, face, "", force);
+        }
+
+        /** Whether it hangs that way now. Without force it has to find a wall there. */
+        static boolean hang(HostEntity self, BlockFace face, String variant, boolean force) {
+            return Boolean.TRUE.equals(self.ask(id -> Live.core().entityHang(id, Places.number(face), variant, force)));
         }
 
         public static void setFacingDirection(HostEntity self, BlockFace face) {
@@ -144,8 +150,7 @@ public final class ThingTraits {
         }
 
         public static boolean setArt(HostEntity self, Art art, boolean force) {
-            self.field(ART, Registry.ART.getKey(art).toString());
-            return true;
+            return Hanging.hang(self, Hanging.getFacing(self), Registry.ART.getKey(art).toString(), force);
         }
     }
 
@@ -249,12 +254,43 @@ public final class ThingTraits {
             return (locks(self) & LOCKED.getOrDefault(slot, 0)) != 0;
         }
 
+        private static int lock(EquipmentSlot slot, ArmorStand.LockType type) {
+            return LOCKED.getOrDefault(slot, 0) << type.ordinal() * Byte.SIZE;
+        }
+
+        public static void addEquipmentLock(HostEntity self, EquipmentSlot slot, ArmorStand.LockType type) {
+            self.field(LOCKS, locks(self) | lock(slot, type));
+        }
+
+        public static void removeEquipmentLock(HostEntity self, EquipmentSlot slot, ArmorStand.LockType type) {
+            self.field(LOCKS, locks(self) & ~lock(slot, type));
+        }
+
+        public static boolean hasEquipmentLock(HostEntity self, EquipmentSlot slot, ArmorStand.LockType type) {
+            return (locks(self) & lock(slot, type)) != 0;
+        }
+
+        private static final String MOVES = "Paper.CanMove";
+        private static final String TICKS = "Paper.CanTickOverride";
+
+        private static boolean may(HostEntity self, String what) {
+            return !(self.field(what) instanceof Number may) || may.intValue() != 0;
+        }
+
         public static boolean canMove(HostEntity self) {
-            return !(self.field("Paper.CanMove") instanceof Number may) || may.intValue() != 0;
+            return may(self, MOVES);
         }
 
         public static void setCanMove(HostEntity self, boolean may) {
-            self.field("Paper.CanMove", Nbt.flag(may));
+            self.field(MOVES, Nbt.flag(may));
+        }
+
+        public static boolean canTick(HostEntity self) {
+            return may(self, TICKS);
+        }
+
+        public static void setCanTick(HostEntity self, boolean may) {
+            self.field(TICKS, Nbt.flag(may));
         }
 
         public static EulerAngle getHeadPose(HostEntity self) {
@@ -303,6 +339,64 @@ public final class ThingTraits {
 
         public static void setRightLegPose(HostEntity self, EulerAngle pose) {
             pose(self, "RIGHT_LEG", pose);
+        }
+
+        public static Rotations getHeadRotations(HostEntity self) {
+            return turned(self, "HEAD");
+        }
+
+        public static void setHeadRotations(HostEntity self, Rotations turned) {
+            turned(self, "HEAD", turned);
+        }
+
+        public static Rotations getBodyRotations(HostEntity self) {
+            return turned(self, "BODY");
+        }
+
+        public static void setBodyRotations(HostEntity self, Rotations turned) {
+            turned(self, "BODY", turned);
+        }
+
+        public static Rotations getLeftArmRotations(HostEntity self) {
+            return turned(self, "LEFT_ARM");
+        }
+
+        public static void setLeftArmRotations(HostEntity self, Rotations turned) {
+            turned(self, "LEFT_ARM", turned);
+        }
+
+        public static Rotations getRightArmRotations(HostEntity self) {
+            return turned(self, "RIGHT_ARM");
+        }
+
+        public static void setRightArmRotations(HostEntity self, Rotations turned) {
+            turned(self, "RIGHT_ARM", turned);
+        }
+
+        public static Rotations getLeftLegRotations(HostEntity self) {
+            return turned(self, "LEFT_LEG");
+        }
+
+        public static void setLeftLegRotations(HostEntity self, Rotations turned) {
+            turned(self, "LEFT_LEG", turned);
+        }
+
+        public static Rotations getRightLegRotations(HostEntity self) {
+            return turned(self, "RIGHT_LEG");
+        }
+
+        public static void setRightLegRotations(HostEntity self, Rotations turned) {
+            turned(self, "RIGHT_LEG", turned);
+        }
+
+        /** The same in degrees. */
+        private static Rotations turned(HostEntity self, String part) {
+            EulerAngle pose = pose(self, part);
+            return Rotations.ofDegrees(Math.toDegrees(pose.getX()), Math.toDegrees(pose.getY()), Math.toDegrees(pose.getZ()));
+        }
+
+        private static void turned(HostEntity self, String part, Rotations turned) {
+            self.field("DATA_" + part + "_POSE", List.of((float) turned.x(), (float) turned.y(), (float) turned.z()));
         }
 
         /** The core counts in degrees, the API in radians. */

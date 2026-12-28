@@ -21,7 +21,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Keyed;
 import org.bukkit.Location;
@@ -332,7 +332,7 @@ public abstract class HostServer implements Server {
 
     @Override
     public Component permissionMessage() {
-        return Component.text("You do not have permission to perform this command.", NamedTextColor.RED);
+        return MiniMessage.miniMessage().deserialize(HostSettings.REFUSAL);
     }
 
     @Override

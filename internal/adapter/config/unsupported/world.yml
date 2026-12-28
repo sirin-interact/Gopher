@@ -8,7 +8,6 @@ chunks:
     small_fireball: -1
     snowball: -1
   fixed-chunk-inhabited-time: -1
-  prevent-moving-into-unloaded-chunks: false
   unload-frozen-chunks: false
 collisions:
   allow-player-cramming-damage: false
@@ -20,7 +19,7 @@ command-blocks:
   permissions-level: 2
   time-format-pattern: default
 entities:
-  activation-range:
+  activation-range: !together
     animals: 32
     flying-monsters: 32
     ignore-spectators: false
@@ -64,8 +63,6 @@ entities:
     ender-dragons-death-always-places-dragon-egg: false
     experience-merge-max-value: -1
     inactive-mob-goal-selector-throttle-rate: disabled
-    merge-radius:
-      experience: -1.0
     mobs-can-always-pick-up-loot:
       skeletons: false
       zombies: false
@@ -76,7 +73,7 @@ entities:
     phantoms-spawn-attempt-max-seconds: 119
     phantoms-spawn-attempt-min-seconds: 60
     piglins-guard-chests: true
-    pillager-patrols:
+    pillager-patrols: !together
       disable: false
       spawn-chance: 0.2
       spawn-delay:
@@ -93,7 +90,7 @@ entities:
     zombies-target-turtle-eggs: true
   markers:
     tick: true
-  mob-effects:
+  mob-effects: !together
     immune-to-wither-effect:
       wither: true
       wither-skeleton: true
@@ -103,12 +100,7 @@ entities:
     hatch-time: default
   spawning:
     all-chunks-are-slime-chunks: false
-    alt-item-despawn-rate:
-      enabled: false
-      items: !whole
-        cobblestone: 300
     count-all-mobs-for-spawning: false
-    creative-arrow-despawn-rate: default
     despawn-range-shape: ELLIPSOID
     despawn-time:
       llama_spit: disabled
@@ -121,7 +113,6 @@ entities:
     filtered-entity-tag-nbt-paths: [Pos, Motion, sleeping_pos]
     iron-golems-can-spawn-in-air: false
     max-arrow-despawn-invulnerability: 200
-    non-player-arrow-despawn-rate: default
     portal-zombified-piglins:
       enabled: true
       nerf: false
@@ -137,8 +128,7 @@ entities:
     spawner-mobs:
       nerf: false
       nerfed-should-jump: false
-    trident-despawn-rate: default
-    wandering-trader:
+    wandering-trader: !together
       spawn-chance-failure-increment: 25
       spawn-chance-max: 75
       spawn-chance-min: 25
@@ -147,7 +137,7 @@ entities:
     wateranimal-spawn-height:
       maximum: default
       minimum: default
-  tracking-range-y:
+  tracking-range-y: !together
     animal: default
     display: default
     enabled: false
@@ -157,7 +147,6 @@ entities:
     player: default
 environment:
   disable-explosion-knockback: false
-  fire-tick-delay: 30
   fix-missing-tree-snow: false
   frosted-ice:
     delay:
@@ -166,10 +155,8 @@ environment:
     enabled: true
   generate-flat-bedrock: false
   locate-structures-outside-world-border: false
-  max-block-ticks: 65536
-  max-fluid-ticks: 65536
   thunder-chance: 100000
-  treasure-maps:
+  treasure-maps: !together
     enabled: true
     find-already-discovered:
       loot-tables: default
@@ -188,36 +175,10 @@ fixes:
   prevent-tnt-from-moving-in-water: false
   split-overstacked-loot: true
   tnt-entity-height-nerf: disabled
-growth-modifiers:
-  bamboo: 100
-  beetroot: 100
-  cactus: 100
-  cane: 100
-  carrot: 100
-  cave-vines: 100
-  cocoa: 100
-  glow-berry: 100
-  kelp: 100
-  melon: 100
-  mushroom: 100
-  nether-wart: 100
-  pitcher-plant: 100
-  potato: 100
-  pumpkin: 100
-  sapling: 100
-  sweet-berry: 100
-  torch-flower: 100
-  twisting-vines: 100
-  vine: 100
-  weeping-vines: 100
-  wheat: 100
 hopper:
-  amount: 1
   can-load-chunks: false
-  cooldown-when-full: true
-  disable-move-event: false
   ignore-occluding-blocks: false
-lootables:
+lootables: !together
   auto-replenish: false
   max-refills: -1
   refresh-max: 2d
@@ -226,16 +187,10 @@ lootables:
   restrict-player-reloot: true
   restrict-player-reloot-time: disabled
   retain-unlooted-shulker-box-loot-table-on-non-player-break: true
-maps:
+maps: !together
   item-frame-cursor-limit: 128
   item-frame-map-cursor-update-interval: 50
   item-frame-map-update-interval: 10
-max-growth-height:
-  bamboo:
-    max: 16
-    min: 11
-  cactus: 3
-  reeds: 3
 misc:
   allow-remote-ender-dragon-respawning: false
   disable-end-credits: false
@@ -259,16 +214,11 @@ tick-rates:
     villager:
       validatenearbypoi: -1
   container-update: 1
-  dry-farmland: 1
-  grass-spread: 1
   hanging-entity-check: 100
-  hopper-check: 1
-  hopper-transfer: 8
   mob-spawner: 1
   sensor:
     villager:
       secondarypoisensor: 40
-  wet-farmland: 1
 unsupported-settings:
   disable-world-ticking-when-empty: false
   fix-invulnerable-end-crystal-exploit: true

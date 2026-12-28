@@ -519,3 +519,17 @@ func TestFullBoxSurvivesCreativeMode(t *testing.T) {
 		}
 	}
 }
+
+func TestComparatorReadsFrames(t *testing.T) {
+	s := newScene(t).floor()
+	s.crowd.frames = map[pos]int{p3(3, 1, 0): 5}
+	s.put(p3(2, 1, 0), "stone")
+	s.put(p3(1, 1, 0), "comparator[facing=east]")
+	s.put(p3(0, 1, 0), "redstone_wire")
+	s.run(3)
+	s.expect(p3(0, 1, 0), "redstone_wire[power=5]")
+	s.crowd.frames[p3(3, 1, 0)] = 8
+	s.b.Measured(s.l.Level, p3(3, 1, 0))
+	s.run(3)
+	s.expect(p3(0, 1, 0), "redstone_wire[power=8]")
+}

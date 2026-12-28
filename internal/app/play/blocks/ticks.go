@@ -13,12 +13,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
-// mostTicks is how many scheduled ticks of each kind a level runs at once. The rest waits.
-const mostTicks = 65536
-
 func (b *Blocks) runBlockTicks(*tick.Tick) {
 	b.each(func(l *level) {
-		l.world.BlockTicks.Run(mostTicks, l.ticks, l.tickBlock)
+		l.world.BlockTicks.Run(l.settings.BlockTicks, l.ticks, l.tickBlock)
 	})
 }
 
@@ -41,7 +38,7 @@ func (l *level) runBlock(t world.ScheduledTick) {
 }
 
 func (b *Blocks) runFluidTicks(*tick.Tick) {
-	b.each(func(l *level) { l.world.FluidTicks.Run(mostTicks, l.ticks, l.tickFluid) })
+	b.each(func(l *level) { l.world.FluidTicks.Run(l.settings.FluidTicks, l.ticks, l.tickFluid) })
 }
 
 // --- random ticks ---------------------------------------------------------------------------------------------------
@@ -163,7 +160,7 @@ func (b *Blocks) runRandomTicks(*tick.Tick) {
 		if p.kind == pickFluid {
 			randomLava(l, p.at, s)
 		} else {
-			l.kind(s).random(l, p.at, s)
+			l.ripen(p.at, s)
 		}
 	}
 }
@@ -176,7 +173,7 @@ func (l *level) weather(top pos) {
 	if l.b.env.Sky.Raining(l.Level) && (snows || l.rainsOn(top)) {
 		l.fillFromSky(under, snows)
 	}
-	if !snows {
+	if !snows || l.settings.NoFrost {
 		return
 	}
 	if s := l.get(under); l.b.is(s, k.water) && t.Fluid(s).Source && l.lamp(under) < 10 && l.besideShore(under) {

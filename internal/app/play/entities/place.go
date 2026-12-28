@@ -55,6 +55,15 @@ func turned(r geom.Rot) geom.Rot {
 
 func (s *Entities) setPlace(e *entity.Entity, p geom.Vec3, r geom.Rot) {
 	p, r = bounded(p), turned(r)
+	switch x := e.Logic.(type) {
+	case *Hanging:
+		x.At = blockAt(p)
+		s.hang(e, x)
+		return
+	case *Knot:
+		s.fasten(e, blockAt(p))
+		return
+	}
 	edit(e, func(b *entity.Body) { b.Pos, b.Rot, b.HeadYaw = p, r, r.Yaw })
 }
 
@@ -75,15 +84,26 @@ func (s *Entities) enter(e *entity.Entity, l *tick.Level) {
 	case bound:
 		x.bind(s, l, e.ID)
 	}
+	if e.Extra != nil {
+		s.remindLead(r, e)
+	}
 }
 
 func (s *Entities) exit(e *entity.Entity, why entity.Removal) {
 	r := s.roomOf(e)
 	s.letGo(r, e)
 	r.ents.Remove(e.ID, why)
+	if len(r.tied) > 0 && r.leadOf(e) != nil {
+		if why == entity.Unloaded {
+			r.cutLead(e)
+		} else {
+			s.untie(r, e, s.rule(r.Level, "minecraft:entity_drops"))
+		}
+	}
 	if p, ok := e.Logic.(*Player); ok {
 		r.players = slices.DeleteFunc(r.players, func(o *Player) bool { return o == p })
 	}
+	s.empty(e, r.Level, why)
 }
 
 // Move puts an entity somewhere else without asking a plugin or telling a client. In another level it is a new entity,
@@ -193,10 +213,11 @@ func (s *Entities) Walk(p *Player, to geom.Vec3, ground bool) bool {
 }
 
 func (p *Player) jump(s *Entities) {
+	h := s.hunger(p)
 	if p.Flag(s.known.flags, flagSprinting) {
-		p.Tire(sprintJumpCost)
+		p.Tire(h.SprintJump)
 	} else {
-		p.Tire(jumpCost)
+		p.Tire(h.Jump)
 	}
 }
 
@@ -206,14 +227,17 @@ func (p *Player) tread(s *Entities, d geom.Vec3) {
 		return
 	}
 	flat := math.Hypot(d.X, d.Z)
+	h := s.hunger(p)
 	cost, way := float32(0), flat
 	switch {
 	case p.Flag(s.known.flags, flagSwimming), p.fluids.EyesWet:
-		cost, way = swimCost, math.Sqrt(flat*flat+d.Y*d.Y)
+		cost, way = h.Swim, math.Sqrt(flat*flat+d.Y*d.Y)
 	case p.fluids.Water > 0:
-		cost = swimCost
+		cost = h.Swim
 	case p.Body.OnGround && p.Flag(s.known.flags, flagSprinting):
-		cost = sprintCost
+		cost = h.Sprint
+	case p.Body.OnGround:
+		cost = h.Walk
 	}
 	if cost > 0 {
 		p.Tire(cost * float32(math.Round(way*100)) * 0.01)

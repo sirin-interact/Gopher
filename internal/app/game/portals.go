@@ -29,7 +29,7 @@ const (
 	retryPortal  = 100 // ticks after nothing was found behind a portal
 	forgetPortal = 40
 	leftPortal   = 2 // ticks without a touch after which a player has gone out again
-	netherReach  = 16
+	netherScale  = 8
 	searchLimit  = time.Minute
 	searchers    = 16 // chunks that are looked at together
 	arrivalYaw   = 90
@@ -67,7 +67,7 @@ type search struct {
 
 // InPortal is told in every tick in which an entity touches a portal.
 func (o others) InPortal(e *entity.Entity, at blocks.Place) {
-	if e.Vehicle != 0 || len(e.Riders) > 0 || e.Removed != entity.Alive {
+	if e.Vehicle != 0 || e.Removed != entity.Alive {
 		return
 	}
 	g := o.Game
@@ -177,13 +177,14 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 	}
 	_, isPlayer := e.Logic.(*entities.Player)
 	scale := cmp.Or(at.Level.Dim.Coord, 1) / cmp.Or(to.dim.Coord, 1)
-	half := to.border.Size/2 - 16
+	const inside = 16 // blocks between a portal and the border
+	west, north, east, south := to.edges()
 	near := geom.Vec3{
-		X: min(max(e.Body.Pos.X*scale, to.border.X-half), to.border.X+half), Y: e.Body.Pos.Y, Z: min(max(e.Body.Pos.Z*scale, to.border.Z-half), to.border.Z+half),
+		X: min(max(e.Body.Pos.X*scale, west+inside), east-inside), Y: e.Body.Pos.Y, Z: min(max(e.Body.Pos.Z*scale, north+inside), south-inside),
 	}
 	way := plugapi.Passage{To: entities.Place{Level: to.level, Pos: near, Rot: e.Body.Rot}, Create: true, Search: int32(to.settings.PortalSearch)}
-	if to.dim.Key == theNether {
-		way.Search = min(way.Search, netherReach)
+	if to.dim.Key == theNether && !to.settings.PortalFar {
+		way.Search /= netherScale
 	}
 	if p, ok := e.Logic.(*entities.Player); ok && g.api != nil && !g.api.Porting(p, &way, entities.ThroughNether) {
 		stay()
@@ -432,9 +433,9 @@ func (g *Game) forget(l *tick.Level, at geom.BlockPos) {
 	}
 }
 
-// arrive lets an entity appear on the other side. Everything but a player is a new entity there.
+// arrive lets an entity appear on the other side, with everybody who rides it. Everything but a player is a new entity there.
 func (g *Game) arrive(e *entity.Entity, to entities.Place, cause string, x *passage) {
-	id := e.ID
+	id, party := e.ID, g.entities.Party(e)
 	delete(g.portals.by, id)
 	now := g.entities.Teleport(e, to, cause)
 	if now == nil {
@@ -442,6 +443,26 @@ func (g *Game) arrive(e *entity.Entity, to entities.Place, cause string, x *pass
 		g.portals.by[id] = x
 		return
 	}
+	g.arrived(now, to.Level, x)
+	there := map[entity.ID]*entity.Entity{id: now}
+	for _, r := range party {
+		on := there[r.On]
+		if on == nil || on.Removed != entity.Alive || r.Entity.Removed != entity.Alive || r.Entity.Vehicle == on.ID {
+			continue
+		}
+		delete(g.portals.by, r.Entity.ID)
+		came := g.entities.Teleport(r.Entity, entities.Place{Level: to.Level, Pos: on.Body.Pos, Rot: r.Entity.Body.Rot}, cause)
+		if came == nil {
+			continue
+		}
+		there[r.Entity.ID] = came
+		g.arrived(came, to.Level, &passage{})
+		g.entities.Seat(came, on)
+	}
+}
+
+// arrived keeps something that has just come out of a portal from going back at once.
+func (g *Game) arrived(now *entity.Entity, l *tick.Level, x *passage) {
 	*x = passage{rests: g.thisTick() + coolThings}
 	if p := g.personOf(now); p != nil {
 		x.rests = g.thisTick() + coolPlayers
@@ -449,7 +470,7 @@ func (g *Game) arrive(e *entity.Entity, to entities.Place, cause string, x *pass
 			p.Send(&out.WorldEvent{Code: event})
 		}
 	} else {
-		g.blocks.Track(to.Level, now)
+		g.blocks.Track(l, now)
 	}
 	g.portals.by[now.ID] = x
 }

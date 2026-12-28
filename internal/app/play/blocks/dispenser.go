@@ -66,8 +66,8 @@ func tickDropper(l *level, p pos, s state) {
 	}
 	way := l.b.table.Facing(s)
 	at := block.Next(p, way)
-	if to := l.ports(nil, at, block.Opposite(way)); len(to) > 0 {
-		l.moveOne([]Port{{Inventory: d.Inventory, Index: slot}}, p, to, at, false)
+	if to, whose := l.reach(nil, at, block.Opposite(way)); len(to) > 0 {
+		l.moveOne([]Port{{Inventory: d.Inventory, Index: slot}}, l.place(p, s), to, whose, false)
 		return
 	}
 	l.dispense(p, s, d, slot, func(item.Stack) *registry.Dispense { return &onlyDrops })

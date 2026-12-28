@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 func equal[T comparable](t *testing.T, what string, got, want T) {
@@ -616,6 +617,15 @@ func TestServerCommands(t *testing.T) {
 	g.says(t, c, "plugins", "Server Plugins (3):", "Paper Plugins (1):", " - Modern", "Bukkit Plugins (2):", " - alpha, Zeta", "alpha: uses server internals")
 	g.says(t, c, "gopher plugins", "Time in plugin handlers since the start, slowest first:", " - Modern 2.0: 9ms, longest 120µs in PlayerMoveEvent", " - Zeta : 5ms", " - alpha : 0s")
 	g.says(t, c, "reload", "Gopher does not reload plugins or data while it runs. Restart the server instead.")
+}
+
+func TestAnswerToUnknownCommands(t *testing.T) {
+	g := newGame()
+	env, own := g.env(), text.Plain("What?")
+	env.Unknown = &own
+	g.says(t, New(env), "nonsense", "What?")
+	own = text.Plain("")
+	g.says(t, New(env), "nonsense")
 }
 
 func TestMissingParts(t *testing.T) {

@@ -356,8 +356,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     }
 
     public boolean setLeashHolder(Entity holder) {
-        number(Num.LEASHHOLDER, Entities.idOf(holder));
-        return integer(Num.LEASHHOLDER) == Entities.idOf(holder);
+        return Boolean.TRUE.equals(ask(id -> Live.core().entityLead(id, Entities.idOf(holder))));
     }
 
     @Override

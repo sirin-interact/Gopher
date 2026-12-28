@@ -1220,6 +1220,8 @@ type Core interface {
 	BlockEdit(w int32, list []Cells) ([]int32, error)                                                                          // op 490, main, loads
 	BlockReact(w int32, list []Cells, placed bool, neighbours bool) error                                                      // op 491, main
 	BlockFit(w int32, p geom.BlockPos, s registry.State) (registry.State, error)                                               // op 492, main, loads
+	EntityHang(id int32, face uint8, variant string, force bool) (bool, error)                                                 // op 540, main
+	EntityLead(id int32, holder int32) (bool, error)                                                                           // op 541, main
 	PlayerPack(p int32, id [16]byte, url string, sha1 string, forced bool, prompt *text.Text) error                            // op 560, free, oneway
 	PlayerFakeTile(p int32, pos geom.BlockPos, type_ string, data any) error                                                   // op 561, free, oneway
 	PlayerCrack(p int32, by int32, pos geom.BlockPos, stage int8) error                                                        // op 562, free, oneway
@@ -1529,6 +1531,10 @@ func (Unsupported) BlockReact(int32, []Cells, bool, bool) error       { return E
 func (Unsupported) BlockFit(int32, geom.BlockPos, registry.State) (ret registry.State, err error) {
 	return ret, ErrUnsupported
 }
+func (Unsupported) EntityHang(int32, uint8, string, bool) (ret bool, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) EntityLead(int32, int32) (ret bool, err error) { return ret, ErrUnsupported }
 func (Unsupported) PlayerPack(int32, [16]byte, string, string, bool, *text.Text) error {
 	return ErrUnsupported
 }

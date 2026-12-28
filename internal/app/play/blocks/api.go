@@ -118,8 +118,18 @@ func (b *Blocks) Notify(l *tick.Level, at geom.BlockPos, old registry.State) {
 	}
 }
 
+// Measured lets the comparators around a place look again at what is there, such as an item frame.
+func (b *Blocks) Measured(l *tick.Level, at geom.BlockPos) {
+	if lvl := b.of(l); lvl.loaded(at) {
+		lvl.measured(at, b.table.Block(lvl.get(at)))
+	}
+}
+
 // Saved returns the data of the block entity at a place, or nil.
 func (b *Blocks) Saved(l *tick.Level, at geom.BlockPos) *nbt.Compound { return b.EntityData(l, at) }
+
+// IsSign reports whether there is a sign at a place.
+func (b *Blocks) IsSign(l *tick.Level, at geom.BlockPos) bool { return b.of(l).signAt(at) != nil }
 
 // Reaches reports whether a player is close enough to a block to click it.
 func (b *Blocks) Reaches(p Player, at geom.BlockPos) bool { return b.inReach(p, at) }

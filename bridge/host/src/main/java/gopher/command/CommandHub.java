@@ -2,6 +2,7 @@ package gopher.command;
 
 import gopher.boot.HostContext;
 import gopher.boot.HostServer;
+import gopher.boot.HostSettings;
 import gopher.plugin.Activity;
 import gopher.plugin.LifecycleTypes;
 import gopher.plugin.PluginHost;
@@ -20,6 +21,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Server;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandException;
@@ -259,13 +261,21 @@ public final class CommandHub {
         if (runEither(sender, line)) {
             return true;
         }
-        Component message = Component.translatable("command.unknown.command", NamedTextColor.RED);
+        Component message = unknownCommand();
         UnknownCommandEvent event = new UnknownCommandEvent(CommandSource.of(sender), line, message);
         server.getPluginManager().callEvent(event);
         if (event.message() != null) {
             sender.sendMessage(event.message());
         }
         return false;
+    }
+
+    private static Component unknownCommand() {
+        String own = HostSettings.UNKNOWN_COMMAND;
+        if (own == null) {
+            return Component.translatable("command.unknown.command", NamedTextColor.RED);
+        }
+        return own.isEmpty() ? null : LegacyComponentSerializer.legacySection().deserialize(own);
     }
 
     private static String withoutSlash(String line) {

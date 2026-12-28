@@ -192,7 +192,7 @@ func TestCensusCountsForEverybodyAround(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 1))
 	chunk := func() geom.ChunkPos { return geom.ChunkPos{X: r.Int32N(80) - 40, Z: r.Int32N(80) - 40} }
 	for range 50 {
-		var c census
+		c := census{reach: spawnReach}
 		for range r.IntN(40) {
 			c.homes = append(c.homes, chunk())
 			c.at = append(c.at, make([]int32, 2))

@@ -27,6 +27,7 @@ public final class EventBridge {
         PlayerEvents.register(this);
         BlockEvents.register(this);
         EntityEvents.register(this);
+        OrnamentEvents.register(this);
         InventoryEvents.register(this);
         ServerEvents.register(this);
         DetailEvents.register(this);

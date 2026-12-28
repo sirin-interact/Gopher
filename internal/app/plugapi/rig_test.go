@@ -663,7 +663,7 @@ func newRig(t testing.TB) *rig {
 		Entities: herds{r}, Listener: r.api.Lands(), AutoSave: func(*world.Dimension) int { return 0 }}))
 	r.items = ok(item.NewCatalog(r.data))
 	r.book, _ = recipe.Load(r.items, ok(enchant.Load(r.items)))
-	r.entities = ok(entities.New(entities.Env{Data: r.data, Items: r.items, Rules: r.ether, Audience: audience{r}, Listener: r.api.Beings(), Merge: 0.5, Seed: 1}))
+	r.entities = ok(entities.New(entities.Env{Data: r.data, Items: r.items, Rules: r.ether, Audience: audience{r}, Listener: r.api.Beings(), Seed: 1}))
 	r.publisher = publish.New(publish.Options{Data: r.data, Codec: r.tape, Framer: publishtest.Plain{}, Network: silence{}, Looks: bodies{r},
 		Chunks:  r.chunks.Viewers(func(*tick.Level) int { return 3 }),
 		Workers: pool.Workers(), Log: r.log})

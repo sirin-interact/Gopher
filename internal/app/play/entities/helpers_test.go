@@ -222,7 +222,7 @@ func newLab(t testing.TB, change func(*Env)) *lab { return newLabWith(t, entityt
 func newLabWith(t testing.TB, d *registry.Data, change func(*Env)) *lab {
 	t.Helper()
 	b := &lab{t: t, data: d, blocks: entitytest.NewBlocks(d, 8), rules: &testRules{off: map[key.Key]bool{}, difficulty: normal}, audience: &testAudience{}}
-	env := Env{Data: d, Items: testItems{data: d, used: new(int32)}, Rules: b.rules, Audience: b.audience, Merge: 0.5, Seed: 1}
+	env := Env{Data: d, Items: testItems{data: d, used: new(int32)}, Rules: b.rules, Audience: b.audience, Seed: 1}
 	if change != nil {
 		change(&env)
 	}
@@ -296,6 +296,7 @@ func (b *lab) pass(n int) {
 		}
 		b.tickPlayers(tk)
 		b.tickRiders(tk)
+		b.tickLeads(tk)
 		b.tickEffects(tk)
 		b.sweep(tk)
 	}

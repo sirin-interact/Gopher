@@ -41,7 +41,6 @@ com.destroystokyo.paper.event.player.PlayerAdvancementCriterionGrantEvent
 com.destroystokyo.paper.event.player.PlayerAttackEntityCooldownResetEvent
 com.destroystokyo.paper.event.player.PlayerClientOptionsChangeEvent
 com.destroystokyo.paper.event.player.PlayerConnectionCloseEvent
-com.destroystokyo.paper.event.player.PlayerElytraBoostEvent
 com.destroystokyo.paper.event.player.PlayerHandshakeEvent
 com.destroystokyo.paper.event.player.PlayerLaunchProjectileEvent
 com.destroystokyo.paper.event.player.PlayerReadyArrowEvent
@@ -129,7 +128,6 @@ io.papermc.paper.event.player.PlayerFlowerPotManipulateEvent
 io.papermc.paper.event.player.PlayerInsertLecternBookEvent
 io.papermc.paper.event.player.PlayerInventorySlotChangeEvent
 io.papermc.paper.event.player.PlayerItemCooldownEvent
-io.papermc.paper.event.player.PlayerItemFrameChangeEvent
 io.papermc.paper.event.player.PlayerItemGroupCooldownEvent
 io.papermc.paper.event.player.PlayerLecternPageChangeEvent
 io.papermc.paper.event.player.PlayerLoomPatternSelectEvent
@@ -192,20 +190,14 @@ org.bukkit.event.entity.EntityPoseChangeEvent
 org.bukkit.event.entity.EntityRemoveEvent
 org.bukkit.event.entity.EntitySpellCastEvent
 org.bukkit.event.entity.EntityTameEvent
-org.bukkit.event.entity.EntityUnleashEvent
-org.bukkit.event.entity.FireworkExplodeEvent
 org.bukkit.event.entity.HorseJumpEvent
 org.bukkit.event.entity.PigZapEvent
 org.bukkit.event.entity.PigZombieAngerEvent
 org.bukkit.event.entity.PiglinBarterEvent
-org.bukkit.event.entity.PlayerLeashEntityEvent
 org.bukkit.event.entity.StriderTemperatureChangeEvent
 org.bukkit.event.entity.VillagerAcquireTradeEvent
 org.bukkit.event.entity.VillagerCareerChangeEvent
 org.bukkit.event.entity.VillagerReplenishTradeEvent
-org.bukkit.event.hanging.HangingBreakByEntityEvent HangingBreak
-org.bukkit.event.hanging.HangingBreakEvent HangingBreak
-org.bukkit.event.hanging.HangingPlaceEvent HangingPlace
 org.bukkit.event.inventory.FurnaceExtractEvent
 org.bukkit.event.inventory.HopperInventorySearchEvent
 org.bukkit.event.inventory.InventoryEvent
@@ -213,7 +205,6 @@ org.bukkit.event.inventory.SmithItemEvent
 org.bukkit.event.inventory.TradeSelectEvent
 org.bukkit.event.player.AsyncPlayerChatPreviewEvent
 org.bukkit.event.player.PlayerAdvancementDoneEvent
-org.bukkit.event.player.PlayerArmorStandManipulateEvent
 org.bukkit.event.player.PlayerBucketEntityEvent
 org.bukkit.event.player.PlayerBucketFishEvent
 org.bukkit.event.player.PlayerChatTabCompleteEvent
@@ -233,7 +224,6 @@ org.bukkit.event.player.PlayerShowEntityEvent
 org.bukkit.event.player.PlayerSpawnChangeEvent
 org.bukkit.event.player.PlayerStatisticIncrementEvent
 org.bukkit.event.player.PlayerTakeLecternBookEvent
-org.bukkit.event.player.PlayerUnleashEntityEvent
 org.bukkit.event.raid.RaidFinishEvent
 org.bukkit.event.raid.RaidSpawnWaveEvent
 org.bukkit.event.raid.RaidStopEvent

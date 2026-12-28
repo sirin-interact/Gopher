@@ -26,6 +26,12 @@ var unsupported = struct{ properties, global, world, bukkit, spigot, spigotWorld
 // whole marks a mapping whose names are free, so that it is compared as one value.
 const whole = "!whole"
 
+// together marks a mapping in which nothing has an effect, so that many changes in it are named once.
+const (
+	together = "!together"
+	mostOwn  = 2
+)
+
 func table(name string) *yaml.Node {
 	data, err := unsupportedFiles.ReadFile("unsupported/" + name + ".yml")
 	if err != nil {
@@ -38,10 +44,32 @@ func table(name string) *yaml.Node {
 	return root
 }
 
-func (c *Config) reportUnsupported(file, prefix string, root, table *yaml.Node) {
-	if changed := appendChanged(nil, prefix, root, table); len(changed) > 0 {
-		c.warnf("%s: these changed settings have no effect yet: %s", file, strings.Join(changed, ", "))
+// ignored are the settings of one file that differ from their defaults and do nothing.
+type ignored struct {
+	file  string
+	names []string
+}
+
+func (c *Config) lookForUnsupported(file, prefix string, root, table *yaml.Node) {
+	changed := appendChanged(nil, prefix, root, table)
+	if n := len(c.ignored); n > 0 && c.ignored[n-1].file == file {
+		c.ignored[n-1].names = append(c.ignored[n-1].names, changed...)
+	} else if len(changed) > 0 {
+		c.ignored = append(c.ignored, ignored{file, changed})
 	}
+}
+
+// reportUnsupported says in one line what was found since the last call.
+func (c *Config) reportUnsupported() {
+	if len(c.ignored) == 0 {
+		return
+	}
+	parts := make([]string, len(c.ignored))
+	for i, x := range c.ignored {
+		parts[i] = strings.Join(x.names, ", ") + " in " + x.file
+	}
+	c.ignored = nil
+	c.warnf("These changed settings have no effect in Gopher: %s", strings.Join(parts, "; "))
 }
 
 func appendChanged(changed []string, prefix string, root, table *yaml.Node) []string {
@@ -50,13 +78,13 @@ func appendChanged(changed []string, prefix string, root, table *yaml.Node) []st
 		switch {
 		case actual == nil:
 		case usual.Kind == yaml.MappingNode && len(usual.Content) > 0 && usual.Tag != whole:
-			changed = appendChanged(changed, prefix+name+".", actual, usual)
-		case !same(actual, usual):
-			name = prefix + name
-			if actual.Kind == yaml.ScalarNode && len(actual.Value) <= 60 && !strings.Contains(name, "password") {
-				name += "=" + actual.Value
+			inside := appendChanged(nil, prefix+name+".", actual, usual)
+			if usual.Tag == together && len(inside) > mostOwn {
+				inside = []string{prefix + name + ".*"}
 			}
-			changed = append(changed, name)
+			changed = append(changed, inside...)
+		case !same(actual, usual):
+			changed = append(changed, prefix+name)
 		}
 	})
 	return changed

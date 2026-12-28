@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -14,7 +15,7 @@ func (s *Entities) loadMob(e *entity.Entity, c *nbt.Compound) {
 	m := s.newLogic(e)
 	m.Attributes.load(first(c.List("attributes")))
 	s.loadEffects(e, &m.Living, c)
-	s.loadGear(m, c)
+	m.Gear = s.savedGear(c)
 	m.Growth, m.Love = number(c, "Age", 0), number(c, "InLove", 0)
 	if young, _ := c.Bool("IsBaby"); young {
 		m.Growth = forever
@@ -36,15 +37,16 @@ func (s *Entities) loadMob(e *entity.Entity, c *nbt.Compound) {
 	e.Next = e.Body
 }
 
-func (s *Entities) loadGear(m *Mob, c *nbt.Compound) {
+func (s *Entities) savedGear(c *nbt.Compound) (gear [gearSlots]item.Stack) {
 	worn, _ := c.Compound("equipment")
 	for slot, name := range gearNames {
 		if saved, ok := worn.Compound(name); ok {
 			if st, err := s.env.Items.Decode(saved); err == nil && st.Count > 0 {
-				m.Gear[slot] = st
+				gear[slot] = st
 			}
 		}
 	}
+	return gear
 }
 
 // note writes a value that is not the usual one, or that was in the file before.
@@ -92,12 +94,12 @@ func (m *Mob) save(s *Entities, e *entity.Entity, c *nbt.Compound) {
 }
 
 // saveGear keeps what could not be read, unless something else is in its place now.
-func (m *Mob) saveGear(s *Entities, c *nbt.Compound) {
+func (l *Living) saveGear(s *Entities, c *nbt.Compound) {
 	before, _ := c.Compound("equipment")
 	worn := nbt.NewCompound()
 	for slot, name := range gearNames {
 		saved, was := before.Compound(name)
-		if st := m.Gear[slot]; st.Count > 0 {
+		if st := l.Gear[slot]; st.Count > 0 {
 			saved, was = s.env.Items.Encode(st), true
 		} else if was {
 			_, err := s.env.Items.Decode(saved)

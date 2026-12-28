@@ -1,0 +1,318 @@
+package main
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/adapter/config"
+	"github.com/sirin-interact/gopher/internal/adapter/provision"
+	"github.com/sirin-interact/gopher/internal/app/play/blocks"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/tools/bots/client"
+)
+
+// TestEverySettingIsUsed: what the configuration offers to other packages must reach one of them.
+func TestEverySettingIsUsed(t *testing.T) {
+	var source strings.Builder
+	names, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		content, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		source.Write(content)
+	}
+	// Whole parts go on to other packages, or a method of the configuration uses the field.
+	whole := []string{"AntiXray", "Tracking", "Properties", "Global", "Port", "Host"}
+	var visit func(path string, x reflect.Type)
+	visit = func(path string, x reflect.Type) {
+		for i := range x.NumField() {
+			f := x.Field(i)
+			if !f.IsExported() || slices.Contains(whole, f.Name) && !f.Anonymous {
+				continue
+			}
+			if own := f.Type.Kind() == reflect.Struct && strings.HasSuffix(f.Type.PkgPath(), "adapter/config"); f.Anonymous || own && f.Type != reflect.TypeFor[config.Int]() {
+				visit(path+f.Name+".", f.Type)
+				continue
+			}
+			if !regexp.MustCompile(`\.` + f.Name + `\b`).MatchString(source.String()) {
+				t.Errorf("%s%s is read from the files, but nothing uses it", path, f.Name)
+			}
+		}
+	}
+	visit("", reflect.TypeFor[config.Config]())
+	visit("World.", reflect.TypeFor[config.World]())
+}
+
+// oldestAndNewest runs a test for the first and the last version.
+func oldestAndNewest(t *testing.T, test func(*testing.T, *kit)) {
+	all := provision.Versions()
+	for _, version := range []string{all[0], all[len(all)-1]} {
+		t.Run(version, func(t *testing.T) {
+			t.Parallel()
+			test(t, endToEnd(t, version))
+		})
+	}
+}
+
+// expelled wants that a bot loses its connection for a reason.
+func (r *running) expelled(b bot, limit time.Duration, why string) {
+	r.Helper()
+	select {
+	case <-b.Done():
+	case <-time.After(limit):
+		r.Fatalf("%s is still there", b.Name())
+	}
+	var kicked *client.Kicked
+	if err := b.Err(); !errors.As(err, &kicked) || !strings.Contains(kicked.Reason, why) {
+		r.Errorf("%s lost the connection with %v, want %s", b.Name(), err, why)
+	}
+}
+
+// TestSettingsOfPlayers follows the settings that owners change most from their file into the game.
+func TestSettingsOfPlayers(t *testing.T) { oldestAndNewest(t, testSettingsOfPlayers) }
+
+func testSettingsOfPlayers(t *testing.T, k *kit) {
+	dir := k.folder(t, "spawn-protection=5\nplayer-idle-timeout=1\nhide-online-players=true\nmax-world-size=40\ngamemode=creative\nenable-query=true\n")
+	script, mark := "again.sh", filepath.Join(dir, "again")
+	content := "#!/bin/sh\necho again > again\n"
+	if runtime.GOOS == "windows" {
+		script, content = "again.bat", "@echo again> \""+mark+"\"\r\n@exit\r\n"
+	}
+	for name, text := range map[string]string{
+		script: content,
+		"spigot.yml": "settings:\n  restart-script: ./" + script + "\nmessages:\n  restart: Back in a minute\n  unknown-command: '&cWhat is that?'\ncommands:\n  spam-exclusions: [/me]\n  enable-spam-exclusions: true\n" +
+			"world-settings:\n  default:\n    item-despawn-rate: 100\n    nerf-spawner-mobs: true\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := k.start(t, dir)
+	if want := "These changed settings have no effect in Gopher: enable-query in server.properties; world-settings.default.nerf-spawner-mobs in spigot.yml\n"; !strings.Contains(r.output(), want) {
+		t.Errorf("the server does not name the settings without effect")
+	}
+	r.command("gamerule minecraft:spawn_mobs false")
+	r.command("setworldspawn 0 -60 0")
+	sleeper := r.join(client.Options{Name: "Sleeper"})
+	idle := time.Now()
+
+	alice, bob := r.join(client.Options{Name: "Alice"}), r.join(client.Options{Name: "Bob"})
+	if s := r.status(); len(s.Players.Sample) != 0 || s.Players.Online != 3 {
+		t.Errorf("the server list shows %+v", s.Players)
+	}
+	near, far := geom.BlockPos{X: 5, Y: -61, Z: 2}, geom.BlockPos{X: 6, Y: -61, Z: 2}
+	for _, b := range []bot{alice, bob} {
+		r.command("minecraft:tp " + b.Name() + " 7.5 -60 3.5")
+		b.arrives(geom.Vec3{X: 7.5, Y: -60, Z: 3.5})
+		b.must("take a stone", b.Give(0, "minecraft:stone", 10))
+		b.must("hold it", b.Hold(0))
+	}
+	if err := alice.Dig(soon(t), near, geom.Up); err != nil {
+		t.Errorf("without operators the spawn is closed: %v", err)
+	}
+	alice.runs("nonsense")
+	alice.hears("What is that?")
+	r.command("op Bob")
+	r.says("Made Bob a server operator")
+	r.command("setblock 5 -61 2 minecraft:dirt")
+	alice.seesBlock(near, "minecraft:dirt")
+	if err := alice.Dig(soon(t), near, geom.Up); err == nil {
+		t.Error("Alice digs near the spawn")
+	}
+	if _, err := alice.Place(soon(t), near, geom.Up); err == nil {
+		t.Error("Alice builds near the spawn")
+	}
+	if _, err := bob.Place(soon(t), near, geom.Up); err != nil {
+		t.Errorf("an operator cannot build near the spawn: %v", err)
+	}
+	if _, err := alice.Place(soon(t), far, geom.Up); err != nil {
+		t.Errorf("Alice cannot build outside of the protection: %v", err)
+	}
+
+	r.command("minecraft:tp Alice 38.5 -60 0.5")
+	alice.arrives(geom.Vec3{X: 38.5, Y: -60, Z: 0.5})
+	if err := alice.Dig(soon(t), geom.BlockPos{X: 39, Y: -61, Z: 0}, geom.Up); err != nil {
+		t.Errorf("Alice cannot dig at the end of the world: %v", err)
+	}
+	if err := alice.Dig(soon(t), geom.BlockPos{X: 40, Y: -61, Z: 0}, geom.Up); err == nil {
+		t.Error("Alice digs behind the end of the world")
+	}
+
+	r.command("summon minecraft:item 30 -60 5 {Item:{id:\"minecraft:stone\",count:1},PickupDelay:32767}")
+	alice.until("the item", func() bool { return len(alice.near("minecraft:item")) > 0 })
+	alice.until("that it vanishes after five seconds", func() bool { return len(alice.near("minecraft:item")) == 0 })
+
+	r.command("gamemode survival Alice")
+	alice.until("the end of creative mode", func() bool { return !alice.Creative() })
+	hover := alice.Hover(soon(t), geom.Vec3{X: 32.5, Y: -55, Z: 0.5})
+	r.expelled(alice, patience, "multiplayer.disconnect.flying")
+	if hover != nil && alice.Err() == nil {
+		t.Error(hover)
+	}
+	alice = r.join(client.Options{Name: "Alice"})
+	for range 20 {
+		_ = alice.Command("me waves")
+	}
+	alice.hears("waves")
+	alice.must("stay", alice.Err())
+	for range 14 {
+		_ = alice.Chat("spam")
+	}
+	r.expelled(alice, patience, "disconnect.spam")
+
+	r.expelled(sleeper, time.Until(idle.Add(time.Minute+patience)), "multiplayer.disconnect.idling")
+	if stayed := time.Since(idle); stayed < 55*time.Second {
+		t.Errorf("kicked after %v", stayed)
+	}
+	r.command("restart")
+	r.expelled(bob, patience, "Back in a minute")
+	r.wantEnd(0)
+	for end := time.Now().Add(patience); ; time.Sleep(50 * time.Millisecond) {
+		if _, err := os.Stat(mark); err == nil {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("the script for a restart does not run")
+		}
+	}
+}
+
+// TestMessagesWithPlugins: plugins refuse and miss commands before the server does, and have to use the same words.
+func TestMessagesWithPlugins(t *testing.T) {
+	jar := testPlugin(t, "plain")
+	oldestAndNewest(t, func(t *testing.T, k *kit) {
+		dir := k.pluginFolder(t, "spawn-protection=5\n", jar)
+		for name, text := range map[string]string{
+			"spigot.yml":              "messages:\n  unknown-command: '&cWhat is that?'\n",
+			"config/paper-global.yml": "messages:\n  no-permission: <red>Not for you\n",
+		} {
+			path := filepath.Join(dir, name)
+			if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(text), 0o644)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r := k.start(t, dir)
+		r.command("setworldspawn 0 -60 0")
+		alice, bob := r.join(client.Options{Name: "Alice"}), r.join(client.Options{Name: "Bob"})
+		alice.runs("nonsense")
+		alice.hears("What is that?")
+		alice.runs("secret")
+		alice.hears("Not for you")
+		r.command("op Bob")
+		r.says("Made Bob a server operator")
+		for _, b := range []bot{alice, bob} {
+			r.command("gamemode creative " + b.Name())
+			r.command("minecraft:tp " + b.Name() + " 3.5 -60 3.5")
+			b.arrives(geom.Vec3{X: 3.5, Y: -60, Z: 3.5})
+			b.until("creative mode", b.Creative)
+		}
+		if err := alice.Dig(soon(t), geom.BlockPos{X: 2, Y: -61, Z: 2}, geom.Up); err == nil {
+			t.Error("Alice digs near the spawn")
+		}
+		if err := bob.Dig(soon(t), geom.BlockPos{X: 2, Y: -61, Z: 2}, geom.Up); err != nil {
+			t.Errorf("an operator cannot dig near the spawn: %v", err)
+		}
+		r.command("stop") // the log is not clean, a handler of this plugin fails on purpose
+		r.wantEnd(0)
+	})
+}
+
+func load(t *testing.T, files map[string]string) *config.Config {
+	t.Helper()
+	dir := t.TempDir()
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	logger, _ := collect(t)
+	c, err := config.Load(config.Options{Dir: dir, Version: "26.4.1", Log: logger})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestUsualSettingsAreThoseOfTheGame(t *testing.T) {
+	c := load(t, nil)
+	w, err := c.World("world")
+	if err != nil {
+		t.Fatal(err)
+	}
+	beings, usual := beingsOf(&w, nether), entities.Usual()
+	if beings.MergeOrbs > 0 || len(beings.ItemLives) > 0 || beings.Ceiling != nil {
+		t.Errorf("got %+v", beings)
+	}
+	for name, g := range beings.Groups {
+		if g.Stay >= 0 || g.Gone >= 0 || name == "creature" && g.Every != 400 {
+			t.Errorf("%s: got %+v", name, g)
+		}
+	}
+	beings.MergeOrbs, beings.Groups = 0, nil
+	if !reflect.DeepEqual(beings, usual) {
+		t.Errorf("beings: got %+v, want %+v", beings, usual)
+	}
+	standing, always := blocksOf(&w), blocks.Usual()
+	if always.MostTNT = 100; !reflect.DeepEqual(standing, always) {
+		t.Errorf("blocks: got %+v, want %+v", standing, always)
+	}
+	if rate, interval := packetLimit(c); rate != 500 || interval != 7*time.Second {
+		t.Errorf("got %v packets in %v", rate, interval)
+	}
+}
+
+func TestSettingsOfWorlds(t *testing.T) {
+	c := load(t, map[string]string{
+		"server.properties": "rate-limit=100\n",
+		"bukkit.yml":        "spawn-limits: {monsters: 20}\nticks-per: {monster-spawns: 5}\n",
+		"spigot.yml": "settings: {attribute: {maxHealth: {max: 5000}}}\n" +
+			"world-settings: {default: {mob-spawn-range: 4, growth: {sapling-modifier: 50, glowberry-modifier: 300, wheat-modifier: 100}, trident-despawn-rate: 7, arrow-despawn-rate: 9}}\n",
+	})
+	w, err := c.World("world")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.NetherCeilingDamage, w.OwnDespawnTicks = config.Int{Value: 128, Set: true}, config.OwnTimes{Enabled: true, Ticks: map[string]int{"dirt": 5}}
+	b := beingsOf(&w, nether)
+	if g := b.Groups["monster"]; g.Limit != 20 || g.Every != 5 || b.SpawnReach != 4 || b.TridentLife != 7 || b.MobArrows != 9 || *b.Ceiling != 128 || b.ItemLives["minecraft:dirt"] != 5 {
+		t.Errorf("got %+v", b)
+	}
+	if beingsOf(&w, overworld).Ceiling != nil {
+		t.Error("the overworld has a ceiling")
+	}
+	if got, want := blocksOf(&w).Growth, map[key.Key]int{blocks.AnySapling: 50, blocks.CaveFruit: 300}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v", got)
+	}
+	for name := range w.Growth {
+		if len(plants[name]) == 0 {
+			t.Errorf("no block grows by %s", name)
+		}
+	}
+	if rate, interval := packetLimit(c); rate != 100 || interval != time.Second {
+		t.Errorf("got %v packets in %v", rate, interval)
+	}
+	d := &registry.Data{Attributes: []registry.Attribute{{Max: 1024}}, Reg: map[key.Key]*registry.Registry{
+		"minecraft:attribute": {Keys: []key.Key{"minecraft:max_health"}, ByKey: map[key.Key]registry.ID{"minecraft:max_health": 0}},
+	}}
+	if unknown := raiseLimits(d, c.Highest); len(unknown) != 0 || d.Attributes[0].Max != 5000 {
+		t.Errorf("got %+v, unknown %v", d.Attributes, unknown)
+	}
+}

@@ -128,7 +128,7 @@ func TestPaperFolderStaysAsItIs(t *testing.T) {
 	if r.code != 0 || strings.Contains(r.out, "\x1b") {
 		t.Errorf("exit code %d, output %q", r.code, r.out)
 	}
-	for _, want := range []string{"pvp=false has no effect any more", "spigot.yml: these changed settings have no effect yet: settings.restart-on-crash=false"} {
+	for _, want := range []string{"pvp=false has no effect any more", "These changed settings have no effect in Gopher: settings.restart-on-crash in spigot.yml"} {
 		if strings.Count(r.out, want) != 1 {
 			t.Errorf("want %q once in %q", want, r.out)
 		}
