@@ -20,6 +20,11 @@ var orders = map[string]func(a *API, e *entity.Entity, v any) (bool, error){
 	"swing":   (*API).swing,
 	"explode": (*API).blowUp,
 	"respawn": (*API).setHome,
+	// Beds do nothing yet, so nobody waits for those who stay awake.
+	"sleepingIgnored": func(_ *API, _ *entity.Entity, v any) (bool, error) {
+		_, ok := nbt.AsInt64(v)
+		return ok, nil
+	},
 }
 
 // told are fields of entity.meta that players or their clients say about themselves.
@@ -35,7 +40,7 @@ var told = map[string]func(p *entities.Player, s *session.Player, a *API) any{
 // undone tells whether a field means something that the game does not do yet, so that it must not end up in a file.
 func undone(name string) bool {
 	switch name {
-	case "healthScaled", "healthScale", "sleepingIgnored", "hurtDirection":
+	case "healthScaled", "healthScale", "hurtDirection":
 		return true
 	}
 	return strings.HasPrefix(name, "cooldown:") || strings.HasPrefix(name, "drop_chances:")

@@ -288,7 +288,7 @@ func (s *site) rules(f *archive) (game.Options, error) {
 		World: lands.world, Closed: map[key.Key]bool{nether: !c.Nether, theEnd: !c.End},
 		SendRate: float32(max(c.ChunkRates.Send, 0)), ItemMerge: main.ItemMergeRadius, MostTNT: max(main.MaxTNTPerTick, 0), Chained: longestChain, SaveEvery: autosave,
 		Mode: c.Gamemode, ForceMode: c.ForceGamemode, Difficulty: c.Difficulty, OpLevel: c.OpLevel,
-		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Enforced: c.EnforceWhitelist, Reload: f.guests.Reload,
+		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Statistics: c.Save.Stats, Enforced: c.EnforceWhitelist, Reload: f.guests.Reload,
 		Known: accounts.known, Joined: accounts.joined,
 	}
 	if s.host != nil {

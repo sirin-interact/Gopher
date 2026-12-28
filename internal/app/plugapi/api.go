@@ -19,6 +19,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/recipe"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -44,7 +45,7 @@ type Options struct {
 	Log   tick.Logger
 }
 
-// Game is what the plugins act on. Blocks, Effects, Private and Recipes may be nil, then their ops answer ErrUnsupported.
+// Game is what the plugins act on. Blocks, Effects, Private, Recipes and Statistic may be nil, then their ops answer ErrUnsupported.
 type Game struct {
 	Entities  *entities.Entities
 	Sessions  *session.Service
@@ -54,6 +55,7 @@ type Game struct {
 	Recipes   *recipe.Book
 	Screen    func(*entities.Player) *container.Screen
 	Entered   func(*tick.Level, *entity.Entity) // hears of entities that plugins have put into a level; may be nil
+	Statistic func(p *entities.Player, kind, name key.Key) int32
 
 	Level   func() *port.LevelInfo // while a level is open
 	Sea     func(*tick.Level) int32

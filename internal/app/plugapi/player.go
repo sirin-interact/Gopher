@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -249,6 +250,18 @@ func (o ops) PlayerRespawnAt(id int32) (*Loc, error) {
 		}
 	}
 	return nil, nil
+}
+
+// PlayerStat returns 0 for what was never counted.
+func (o ops) PlayerStat(id int32, kind, name string) (int32, error) {
+	p, _, err := o.api.player(id)
+	if err != nil {
+		return 0, err
+	}
+	if o.api.game.Statistic == nil {
+		return 0, ErrUnsupported
+	}
+	return o.api.game.Statistic(p, key.Key(kind), key.Key(name)), nil
 }
 
 // PlayerRespawn does nothing for somebody who is alive.

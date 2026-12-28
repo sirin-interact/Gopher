@@ -82,6 +82,7 @@ type Options struct {
 	Permissions *cmds.Permissions
 	Aliases     cmds.Aliases
 	Namespaces  bool // clients also learn commands with their namespace
+	Statistics  bool // what players do is counted and saved
 	Enforced    bool // the whitelist also counts for those who are in already
 	Reload      func() error
 
@@ -145,7 +146,7 @@ func New(o Options) (*Game, error) {
 		return nil, err
 	}
 	if g.entities, err = entities.New(entities.Env{
-		Data: o.Data, Items: g.items, Rules: rules{g}, Audience: audience{g}, Listener: shield{listeners.entities, g}, Active: g.chunks.Active, Merge: o.ItemMerge,
+		Data: o.Data, Items: g.items, Rules: rules{g}, Audience: audience{g}, Listener: shield{mourning{listeners.entities, g}, g}, Active: g.chunks.Active, Merge: o.ItemMerge,
 		Seed: g.rand.Uint64(),
 	}); err != nil {
 		return nil, err

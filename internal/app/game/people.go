@@ -40,6 +40,7 @@ type person struct {
 	hand    blocks.Player
 	click   click
 	curtain curtain
+	tally   *tally
 	busy    uint64 // tick in which the player last did something to a block or with an item
 }
 
@@ -74,7 +75,9 @@ func (g bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, e
 	carried := inventory.New(g.items, inventory.PlayerSize)
 	body := g.entities.NewPlayer(who.ID, who.Name, carried, entities.Mode(g.opt.Mode))
 	body.Ender = inventory.New(g.items, enderSlots)
-	p := &person{game: g.Game, body: body}
+	counted, _ := saved.Compound(savedTally)
+	saved.Delete(savedTally)
+	p := &person{game: g.Game, body: body, tally: loadTally(counted, g.now)}
 	body.Client, p.hand = p, g.hands.Of(body)
 	p.screen = container.NewScreen(g.book, p, carried, g.windowsOf(body))
 	var at entities.Place
@@ -107,9 +110,13 @@ func (g bodies) Save(e *entity.Entity) *nbt.Compound {
 	p := g.personOf(e)
 	if p.session != nil && p.session.Gone() {
 		p.screen.Close(container.Disconnected)
+		p.tally.add(custom, leaves, 1)
 	}
 	c := g.entities.SavePlayer(p.body)
 	g.effects.save(e, c)
+	if g.opt.Statistics {
+		c.Put(savedTally, p.tally.save(g.now))
+	}
 	return c
 }
 

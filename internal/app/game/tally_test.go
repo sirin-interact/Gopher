@@ -1,0 +1,84 @@
+package game
+
+import (
+	"math"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/server"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+)
+
+func TestTally(t *testing.T) {
+	play, death := durations[0], sinceDeath
+	saved := nbt.NewCompound().Put("minecraft:custom", nbt.NewCompound().Put(string(play), int32(100)).Put(string(deaths), int32(math.MaxInt32))).
+		Put("minecraft:crafted", nbt.NewCompound().Put("minecraft:torch", int32(4)))
+	c := loadTally(saved, 50)
+	if n := c.get(custom, play, 70); n != 120 {
+		t.Errorf("played %d ticks", n)
+	}
+	if n := c.get(custom, play, 60); n != 120 {
+		t.Errorf("played %d ticks after a look back", n)
+	}
+	c.died(80)
+	if alive, all := c.get(custom, death, 85), c.get(custom, deaths, 85); alive != 5 || all != math.MaxInt32 {
+		t.Errorf("%d ticks after death number %d", alive, all)
+	}
+	again := loadTally(c.save(90), 0)
+	if n := again.get("minecraft:crafted", "minecraft:torch", 0); n != 4 {
+		t.Errorf("%d of what the game does not count", n)
+	}
+	if n := again.get(custom, play, 1<<40); n != math.MaxInt32 {
+		t.Errorf("played %d ticks in all eternity", n)
+	}
+	if n := loadTally(nil, 0).get(mined, "a:b", 0); n != 0 {
+		t.Errorf("%d for somebody new", n)
+	}
+}
+
+func TestStatisticsOfPlayers(t *testing.T) {
+	d := newDisk(testData())
+	counting := func(o *Options) { o.Statistics = true }
+	r := start(t, d, counting)
+	a := r.join("Alice")
+	who, p := a.person(), a.at()
+	r.do(func() { who.screen.Inv.Set(0, item.Stack{Item: itemOf(d.data, "minecraft:iron_pickaxe"), Count: 1}) })
+	dig := func(z int32) {
+		at := geom.BlockPos{X: int32(p.X) + 1, Y: 3, Z: int32(p.Z) + z}
+		a.push(in.Dig{Action: in.StartDig, Pos: at, Seq: 1})
+		a.settle()
+		a.push(in.Dig{Action: in.FinishDig, Pos: at, Seq: 2})
+		r.until("the hole", func() bool { return r.block(at) == 0 })
+	}
+	dig(0)
+	r.run("gamemode creative Alice")
+	dig(1)
+	r.run("kill Alice")
+	r.do(func() {
+		for name, want := range map[key.Key]int32{deaths: 1, leaves: 0, "minecraft:nonsense": 0} {
+			if n := r.statistic(who.body, custom, name); n != want {
+				t.Errorf("%s: %d", name, n)
+			}
+		}
+		if n := r.statistic(who.body, mined, "minecraft:stone"); n != 1 {
+			t.Errorf("%d blocks are mined", n)
+		}
+	})
+	r.run("kick Alice")
+	r.until("the goodbye", func() bool { return r.log.count("left the game") > 0 })
+	r.stop(server.ExitOK)
+
+	r = start(t, d, counting)
+	b := r.join("Alice").person()
+	r.do(func() {
+		if left, dead, played := r.statistic(b.body, custom, leaves), r.statistic(b.body, custom, deaths), r.statistic(b.body, custom, durations[0]); left != 1 || dead != 1 || played == 0 {
+			t.Errorf("Alice left %d times, died %d times and played %d ticks", left, dead, played)
+		}
+		if b.body.Kept().Has(savedTally) {
+			t.Error("the statistics are saved twice")
+		}
+	})
+}

@@ -29,8 +29,9 @@ func (g *Game) addBlocks(table *block.Table) (err error) {
 		Data: o.Data, Items: g.goods, Goods: g.goods, Spoils: g.goods, Flora: flora.New(table), Rules: rules{g}, Sky: heavens{g}, Audience: g.publisher,
 		Beings: beings, Log: g.log, Active: g.chunks.Active, Regions: g.chunks.Regions, MostTNT: o.MostTNT, Chained: o.Chained, Seed: g.rand.Uint64(),
 	}
+	env.Listener = mining{blocks.Quiet{}, g}
 	if g.api != nil {
-		env.Listener = clicks{g.blockEvents(), g}
+		env.Listener = mining{clicks{g.blockEvents(), g}, g}
 	}
 	if g.blocks, err = blocks.New(env); err != nil {
 		return err
