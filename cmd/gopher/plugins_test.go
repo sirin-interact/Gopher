@@ -49,9 +49,9 @@ var gate = []struct {
 
 // knownComplaints are errors that these plugins report on every server like this one.
 var knownComplaints = []string{
-	"[Essentials] You are running a server that does not properly support Bukkit plugins that rely on internal Mojang code.",
-	"[Plan] Failed to enable geolocation.",
-	"[HuskHomes] Failed to set the offline position", // it shares one connection between threads that do not wait for each other
+	"[Essentials] You are running a server that does not properly support Bukkit plugins that rely on internal Mojang code.", // it looks for them itself
+	"[Plan] Failed to enable geolocation.",           // until somebody agrees to the terms of the database in its configuration
+	"[HuskHomes] Failed to set the offline position", // several of its tasks use one connection, which also fails without a server
 }
 
 // gateFolder needs GOPHER_PLUGINS, a folder with the plugins of the gate, and the built plugin host. The plugins get

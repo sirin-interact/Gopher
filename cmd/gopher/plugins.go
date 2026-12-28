@@ -66,7 +66,11 @@ func (s *site) prepareHost(ctx context.Context, files *provision.Provisioner, pa
 	if err != nil {
 		return fmt.Errorf("unpack the plugin host: %w", err)
 	}
-	<-packed
+	select {
+	case <-packed:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 	if err := fetchLibraries(ctx, files, s.terminal.version); err != nil {
 		return err
 	}
