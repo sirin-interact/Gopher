@@ -43,11 +43,12 @@ type person struct {
 	click    click
 	curtain  curtain
 	tally    *tally
-	gauges   gauges // as boards show them
-	measured bool   // gauges have been read
-	bed      *berth // nil while it is up
-	busy     uint64 // tick in which the player last did something to a block or with an item
-	counted  uint64 // tick in which its client last got the statistics
+	gauges   gauges    // as boards show them
+	measured bool      // gauges have been read
+	bed      *berth    // nil while it is up
+	busy     uint64    // tick in which the player last did something to a block or with an item
+	counted  uint64    // tick in which its client last got the statistics
+	swings   [2]uint64 // until when the main and the other arm swing
 }
 
 func (p *person) Send(m out.Message) {
@@ -318,12 +319,18 @@ func (g *Game) handle() {
 	session.Handle(g.sessions, func(s *session.Player, _ in.Respawn) { g.respawn(g.personOf(s.Body())) })
 }
 
+const swingTicks = 3 // half of a swing, after which clients can show the next one
+
 // swing shows the movement of an arm to everybody else.
 func (g *Game) swing(p *person, off bool) {
-	code := out.SwingMain
+	code, arm := out.SwingMain, &p.swings[0]
 	if off {
-		code = out.SwingOff
+		code, arm = out.SwingOff, &p.swings[1]
 	}
+	if *arm > g.thisTick() {
+		return
+	}
+	*arm = g.thisTick() + swingTicks
 	g.publisher.Entity(p.body.Entity, &out.Animation{ID: int32(p.body.ID), Code: code}, false)
 }
 
