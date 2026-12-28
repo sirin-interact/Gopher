@@ -26,6 +26,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
@@ -705,13 +706,14 @@ func TestExistingWorld(t *testing.T) {
 	alice := r.join(client.Options{Name: "Alice"})
 	kinds := map[key.Key]bool{}
 	at := alice.feet()
-	for y := at.Y - 10; y < at.Y; y++ {
-		for d := int32(-3); d <= 3; d++ {
+	for y := at.Y - 40; y < at.Y; y++ {
+		for d := int32(-7); d <= 7; d++ {
 			kinds[alice.block(geom.BlockPos{X: at.X + d, Y: y, Z: at.Z + d})] = true
+			kinds[alice.block(geom.BlockPos{X: at.X + d, Y: y, Z: at.Z - d})] = true
 		}
 	}
-	if len(kinds) < 3 || kinds[""] {
-		t.Errorf("Alice stands above %v", kinds)
+	if len(kinds) < 5 || kinds[""] {
+		t.Errorf("Alice sees %v below her", kinds)
 	}
 	r.stop()
 	r = k.start(t, dir)
@@ -726,7 +728,7 @@ func (b bot) seesPlace(p geom.BlockPos) {
 	}
 }
 
-// repair puts the spawn where the few chunks of the reference world are, and writes the height maps anew that its maker spoiled.
+// repair puts the spawn exactly where the few chunks of the reference world are, and writes the height maps anew that its maker spoiled.
 func repair(t *testing.T, k *kit, dir string, spawn geom.BlockPos) {
 	t.Helper()
 	must := func(err error) {
@@ -748,6 +750,12 @@ func repair(t *testing.T, k *kit, dir string, spawn geom.BlockPos) {
 	must(err)
 	d := info.Dimensions[0]
 	must(d.Bind(arena, states))
+	rules, err := l.Saved(d, "minecraft:game_rules")
+	must(err)
+	if rules == nil {
+		rules = nbt.NewCompound()
+	}
+	must(l.PutSaved(d, "minecraft:game_rules", rules.Put("minecraft:respawn_radius", int32(0))))
 	var images []*world.Image
 	for x := int32(-2); x <= 3; x++ {
 		for z := int32(-2); z <= 3; z++ {
