@@ -138,12 +138,12 @@ func (b *Beings) Hurt(e *entity.Entity, damage key.Key, amount float32, by, dire
 	b.Ents.Hurt(e, src, amount)
 }
 
-func (b *Beings) Afflict(e *entity.Entity, effect key.Key, level, ticks int32, ambient bool) {
+func (b *Beings) Afflict(e *entity.Entity, effect key.Key, level, ticks int32, ambient bool, cause string) {
 	x := entities.Effect{ID: b.data.ID("minecraft:mob_effect", effect), Level: level, Ticks: ticks, Flags: entities.Visible | entities.Icon}
 	if ambient {
 		x.Flags |= entities.Ambient
 	}
-	b.Ents.AddEffect(e, x)
+	b.Ents.AddEffect(e, x, entities.Dose(cause), nil)
 }
 
 func (b *Beings) Push(e *entity.Entity, speed geom.Vec3) {

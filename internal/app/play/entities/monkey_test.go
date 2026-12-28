@@ -169,11 +169,11 @@ func (b *lab) magic(r *rand.Rand, at Place, some *entity.Entity) {
 			if ticks == 0 {
 				ticks = Endless
 			}
-			b.AddEffect(some, Effect{ID: registry.ID(r.IntN(len(b.data.Effects))), Level: r.Int32N(256), Ticks: ticks, Flags: Visible})
+			b.AddEffect(some, Effect{ID: registry.ID(r.IntN(len(b.data.Effects))), Level: r.Int32N(256), Ticks: ticks, Flags: Visible}, ByUnknown, nil)
 		case 2:
-			b.RemoveEffect(some, registry.ID(r.IntN(len(b.data.Effects))))
+			b.RemoveEffect(some, registry.ID(r.IntN(len(b.data.Effects))), ByUnknown)
 		case 3:
-			b.ClearEffects(some)
+			b.ClearEffects(some, ByUnknown)
 		case 4:
 			if len(b.players) > 0 {
 				b.SetTarget(some, b.players[r.IntN(len(b.players))].Entity, AimByPlugin)
@@ -259,7 +259,7 @@ func (b *lab) nonsense(r *rand.Rand, at Place, some *entity.Entity) {
 	case 5:
 		b.SetGrowth(some, r.Int32N(100)-50)
 	case 6:
-		b.Shear(some, item.Stack{})
+		b.Shear(some, &Shears{})
 	case 7:
 		if p != nil {
 			b.EndTrade(p, some)

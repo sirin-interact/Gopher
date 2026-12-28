@@ -90,6 +90,9 @@ func (l *level) facingFront(p pos, s state, who geom.Vec3) bool {
 
 func followSign(l *level, p pos, s state, c *placing) {
 	if d := l.signAt(p); d != nil && c.by != nil {
+		if !l.b.env.Listener.Signing(c.by, l.place(p, s), true, true) || l.signAt(p) != d {
+			return
+		}
 		d.writer = c.by.Body().ID
 		c.by.Open(l.place(p, s), Window{Kind: SignText, Front: true})
 	}
@@ -107,8 +110,12 @@ func useSign(l *level, p pos, s state, c *Click) result {
 	if other := l.Ents.ByID(d.writer); d.writer != 0 && d.writer != c.By.Body().ID && other != nil && l.near(other, p) {
 		return refused
 	}
+	front := l.facingFront(p, s, c.By.Body().Body.Pos)
+	if !l.b.env.Listener.Signing(c.By, l.place(p, s), front, false) || l.signAt(p) != d {
+		return refused
+	}
 	d.writer = c.By.Body().ID
-	c.By.Open(l.place(p, s), Window{Kind: SignText, Front: l.facingFront(p, s, c.By.Body().Body.Pos)})
+	c.By.Open(l.place(p, s), Window{Kind: SignText, Front: front})
 	return done
 }
 

@@ -274,9 +274,9 @@ func (l *level) shine(p pos, d *beacon) {
 		Min: geom.Vec3{X: float64(p.X) - r, Y: float64(p.Y) - r, Z: float64(p.Z) - r},
 		Max: geom.Vec3{X: float64(p.X) + 1 + r, Y: float64(l.Dim.MinY+l.Dim.Height()) + r, Z: float64(p.Z) + 1 + r},
 	}) {
-		l.b.env.Beings.Afflict(e, key.Key(d.primary), strong, lasts, true)
+		l.b.env.Beings.Afflict(e, key.Key(d.primary), strong, lasts, true, "BEACON")
 		if d.levels >= beaconLayers && d.secondary != "" && d.secondary != d.primary {
-			l.b.env.Beings.Afflict(e, key.Key(d.secondary), 0, lasts, true)
+			l.b.env.Beings.Afflict(e, key.Key(d.secondary), 0, lasts, true, "BEACON")
 		}
 	}
 }
@@ -310,7 +310,7 @@ func runConduit(l *level, p pos, _ state, _ *world.BlockEntity) {
 	}) {
 		at := block.At(e.Body.Pos)
 		if d := apart(e.Body.Pos, middle); d < r*r && (l.b.table.Liquid(l.get(at)) == block.Water || l.rainsOn(at)) {
-			l.b.env.Beings.Afflict(e, "minecraft:conduit_power", 0, conduitLasts, true)
+			l.b.env.Beings.Afflict(e, "minecraft:conduit_power", 0, conduitLasts, true, "CONDUIT")
 		}
 	}
 	if frame >= conduitWhole {

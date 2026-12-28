@@ -19,6 +19,7 @@ import gopher.live.world.PlannedBlock;
 import gopher.value.block.BlockForms;
 import gopher.value.item.Stacks;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
@@ -55,6 +56,8 @@ import org.bukkit.event.block.SignChangeEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.event.world.ChunkPopulateEvent;
 import org.bukkit.event.world.ChunkUnloadEvent;
+import org.bukkit.event.world.EntitiesLoadEvent;
+import org.bukkit.event.world.EntitiesUnloadEvent;
 import org.bukkit.event.world.StructureGrowEvent;
 import org.bukkit.event.world.WorldLoadEvent;
 import org.bukkit.event.world.WorldUnloadEvent;
@@ -85,10 +88,11 @@ final class BlockEvents {
         bridge.on(Events.BlockCook.NUMBER, BlockEvents::cooked, BlockCookEvent.class);
         bridge.on(Events.BlockIgnite.NUMBER, BlockEvents::ignited, BlockIgniteEvent.class);
         bridge.on(Events.ChunkLoad.NUMBER, BlockEvents::chunkLoaded, ChunkLoadEvent.class,
-                ChunkPopulateEvent.class);
+                ChunkPopulateEvent.class, EntitiesLoadEvent.class);
         bridge.on(Events.ChunkGenerate.NUMBER, BlockEvents::generated);
         bridge.always(Events.ChunkGenerate.NUMBER);
-        bridge.on(Events.ChunkUnload.NUMBER, BlockEvents::chunkUnloaded, ChunkUnloadEvent.class);
+        bridge.on(Events.ChunkUnload.NUMBER, BlockEvents::chunkUnloaded, ChunkUnloadEvent.class,
+                EntitiesUnloadEvent.class);
         bridge.on(Events.StructureGrow.NUMBER, BlockEvents::treeGrown, StructureGrowEvent.class);
         bridge.on(Events.BlockDamage.NUMBER, BlockEvents::damaged, BlockDamageEvent.class);
         bridge.on(Events.BlockFromTo.NUMBER, BlockEvents::flowed, BlockFromToEvent.class);
@@ -220,6 +224,9 @@ final class BlockEvents {
             Populating.populate(world, chunk);
             EventBridge.call(e, new ChunkPopulateEvent(chunk));
         }
+        if (EventBridge.hasListener(EntitiesLoadEvent.getHandlerList())) {
+            EventBridge.call(e, new EntitiesLoadEvent(chunk, Arrays.asList(chunk.getEntities())));
+        }
     }
 
     /** Runs on a thread of its own. */
@@ -232,7 +239,11 @@ final class BlockEvents {
     }
 
     private static void chunkUnloaded(Events.ChunkUnload e) {
-        ChunkUnloadEvent event = new ChunkUnloadEvent(Wire.world(e.w()).getChunkAt(e.x(), e.z()), e.save());
+        Chunk chunk = Wire.world(e.w()).getChunkAt(e.x(), e.z());
+        if (EventBridge.hasListener(EntitiesUnloadEvent.getHandlerList())) {
+            EventBridge.call(e, new EntitiesUnloadEvent(chunk, Arrays.asList(chunk.getEntities())));
+        }
+        ChunkUnloadEvent event = new ChunkUnloadEvent(chunk, e.save());
         EventBridge.call(e, event);
         if (event.isSaveChunk() != e.save()) {
             e.save(event.isSaveChunk());

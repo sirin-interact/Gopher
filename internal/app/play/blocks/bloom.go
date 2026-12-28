@@ -85,7 +85,7 @@ const roseLasts = 40
 
 func insideRose(l *level, _ pos, _ state, e being) {
 	if l.b.env.Rules.Difficulty(l.Level) != 0 && l.b.env.Beings.Describe(e).Living {
-		l.b.env.Beings.Afflict(e, "minecraft:wither", 0, roseLasts, false)
+		l.b.env.Beings.Afflict(e, "minecraft:wither", 0, roseLasts, false, "WITHER_ROSE")
 	}
 }
 

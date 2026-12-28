@@ -103,8 +103,8 @@ type Beings interface {
 	// by is who is to blame, direct what has hit. Both may be nil.
 	Hurt(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity)
 	Ignite(e *entity.Entity, ticks int32)
-	// Afflict gives a being a status effect. Level counts from 0.
-	Afflict(e *entity.Entity, effect key.Key, level, ticks int32, ambient bool)
+	// Afflict gives a being a status effect. Level counts from 0. The cause is one in the words of the plugin API.
+	Afflict(e *entity.Entity, effect key.Key, level, ticks int32, ambient bool, cause string)
 	// Push changes the speed of an entity. The client of a player is told.
 	Push(e *entity.Entity, speed geom.Vec3)
 	// Douse puts out the flames of an entity, and reports false when there were none.
@@ -138,7 +138,9 @@ type Items interface {
 	// Tool returns how a stack digs.
 	Tool(item.Stack) Tool
 	// Wear returns what is left of a tool that was used, after its enchantments had their say.
-	Wear(s item.Stack, points int32) item.Stack
+	// Wear returns how many of some points an item loses, as far as its enchantments do not prevent it, Worn what is left then.
+	Wear(s item.Stack, points int32) int32
+	Worn(s item.Stack, points int32) item.Stack
 	// Bottled returns a bottle of water, and IsWater recognises one.
 	Bottled() item.Stack
 	IsWater(item.Stack) bool

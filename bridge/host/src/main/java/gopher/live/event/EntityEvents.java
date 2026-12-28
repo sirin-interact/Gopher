@@ -53,6 +53,9 @@ import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.EntityInteractEvent;
 import org.bukkit.event.entity.EntityMountEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
+import org.bukkit.event.entity.EntityTeleportEvent;
+import org.bukkit.event.player.PlayerPickupArrowEvent;
+import org.bukkit.event.vehicle.VehicleCreateEvent;
 import org.bukkit.event.entity.EntityPortalEvent;
 import org.bukkit.event.entity.EntityRegainHealthEvent;
 import org.bukkit.event.entity.EntityResurrectEvent;
@@ -104,11 +107,12 @@ final class EntityEvents {
         bridge.on(Events.EntityExplode.NUMBER, EntityEvents::exploded, EntityExplodeEvent.class);
         bridge.on(Events.EntityChangeBlock.NUMBER, EntityEvents::changedBlock, EntityChangeBlockEvent.class);
         bridge.on(Events.EntityPickupItem.NUMBER, EntityEvents::pickedUp, EntityPickupItemEvent.class,
-                PlayerPickupItemEvent.class, PlayerAttemptPickupItemEvent.class);
+                PlayerPickupItemEvent.class, PlayerAttemptPickupItemEvent.class, PlayerPickupArrowEvent.class);
         bridge.on(Events.EntityDeath.NUMBER, EntityEvents::died, EntityDeathEvent.class);
         bridge.on(Events.ProjectileLaunch.NUMBER, EntityEvents::launched, ProjectileLaunchEvent.class,
                 EntitySpawnEvent.class);
-        bridge.on(Events.CreatureSpawn.NUMBER, EntityEvents::spawned, CreatureSpawnEvent.class, EntitySpawnEvent.class);
+        bridge.on(Events.CreatureSpawn.NUMBER, EntityEvents::spawned, CreatureSpawnEvent.class, EntitySpawnEvent.class,
+                VehicleCreateEvent.class);
         bridge.on(Events.SpawnerSpawn.NUMBER, EntityEvents::released, SpawnerSpawnEvent.class,
                 TrialSpawnerSpawnEvent.class, EntitySpawnEvent.class);
         bridge.on(Events.EntityRegainHealth.NUMBER, EntityEvents::healed, EntityRegainHealthEvent.class);
@@ -123,10 +127,10 @@ final class EntityEvents {
         bridge.on(Events.EntityShootBow.NUMBER, EntityEvents::shot, EntityShootBowEvent.class);
         bridge.on(Events.ItemSpawn.NUMBER, EntityEvents::itemSpawned, ItemSpawnEvent.class, EntitySpawnEvent.class);
         bridge.on(Events.VehicleMove.NUMBER, EntityEvents::vehicleMoved, VehicleMoveEvent.class);
-        bridge.on(Events.EntityPortal.NUMBER, EntityEvents::ported, EntityPortalEvent.class);
+        bridge.on(Events.EntityPortal.NUMBER, EntityEvents::ported, EntityPortalEvent.class, EntityTeleportEvent.class);
         bridge.on(Events.ExplosionPrime.NUMBER, EntityEvents::primed, ExplosionPrimeEvent.class);
-        bridge.on(Events.VehicleEnter.NUMBER, EntityEvents::boarded, VehicleEnterEvent.class,
-                VehicleExitEvent.class, EntityMountEvent.class, EntityDismountEvent.class);
+        bridge.on(Events.VehicleEnter.NUMBER, EntityEvents::boarded, VehicleEnterEvent.class, VehicleExitEvent.class,
+                EntityMountEvent.class, EntityDismountEvent.class);
         bridge.on(Events.EntityResurrect.NUMBER, EntityEvents::revived, EntityResurrectEvent.class);
         bridge.on(Events.LightningStrike.NUMBER, EntityEvents::struck, LightningStrikeEvent.class);
     }
@@ -195,6 +199,10 @@ final class EntityEvents {
     /** Old plugins listen to events that only know players. */
     @SuppressWarnings("deprecation")
     private static void pickedUp(Events.EntityPickupItem e) {
+        if (e.arrow() != Entities.NOBODY) {
+            DetailEvents.arrowTaken(e);
+            return;
+        }
         LivingEntity entity = Wire.entity(e.id(), LivingEntity.class);
         Item item = Wire.entity(e.it(), Item.class);
         if (entity instanceof Player player) {
@@ -224,6 +232,11 @@ final class EntityEvents {
 
     private static void spawned(Events.CreatureSpawn e) {
         Entity entity = Live.entities().of(e.info());
+        if (entity instanceof Vehicle vehicle && !(entity instanceof LivingEntity)
+                && EventBridge.hasListener(VehicleCreateEvent.getHandlerList())
+                && !EventBridge.call(e, new VehicleCreateEvent(vehicle))) {
+            return;
+        }
         EventBridge.call(e, entity instanceof LivingEntity living
                 ? new CreatureSpawnEvent(living, Enums.named(CreatureSpawnEvent.SpawnReason.class, e.reason(),
                         CreatureSpawnEvent.SpawnReason.DEFAULT))
@@ -367,8 +380,13 @@ final class EntityEvents {
 
     private static void ported(Events.EntityPortal e) {
         Location to = Wire.location(e.to());
-        EntityPortalEvent event = new EntityPortalEvent(
-                Wire.entity(e.id(), Entity.class), Wire.location(e.from()), to.clone(), e.search());
+        Entity entity = Wire.entity(e.id(), Entity.class);
+        if (!EventBridge.hasListener(e.through() ? EntityPortalEvent.getHandlerList() : EntityTeleportEvent.getHandlerList())) {
+            return;
+        }
+        EntityTeleportEvent event = e.through()
+                ? new EntityPortalEvent(entity, Wire.location(e.from()), to.clone(), e.search())
+                : new EntityTeleportEvent(entity, Wire.location(e.from()), to.clone());
         if (!EventBridge.call(e, event)) {
             return;
         }
@@ -379,8 +397,8 @@ final class EntityEvents {
         if (!event.getTo().equals(to)) {
             e.to(Places.toWire(event.getTo()));
         }
-        if (event.getSearchRadius() != e.search()) {
-            e.search(event.getSearchRadius());
+        if (event instanceof EntityPortalEvent portal && portal.getSearchRadius() != e.search()) {
+            e.search(portal.getSearchRadius());
         }
     }
 
@@ -407,9 +425,13 @@ final class EntityEvents {
     private static void boarded(Events.VehicleEnter e) {
         Entity mount = Wire.entity(e.id(), Entity.class);
         Entity rider = Wire.entity(e.by(), Entity.class);
-        boolean goesOn = !(mount instanceof Vehicle vehicle) || !(rider instanceof LivingEntity being)
-                || EventBridge.call(e, e.exit() ? new VehicleExitEvent(vehicle, being) : new VehicleEnterEvent(vehicle, being));
-        if (goesOn) {
+        if (mount instanceof Vehicle vehicle && !(e.exit() && !(rider instanceof LivingEntity))
+                && EventBridge.hasListener(e.exit() ? VehicleExitEvent.getHandlerList() : VehicleEnterEvent.getHandlerList())
+                && !EventBridge.call(e, e.exit() ? new VehicleExitEvent(vehicle, (LivingEntity) rider)
+                        : new VehicleEnterEvent(vehicle, rider))) {
+            return;
+        }
+        if (EventBridge.hasListener(e.exit() ? EntityDismountEvent.getHandlerList() : EntityMountEvent.getHandlerList())) {
             EventBridge.call(e, e.exit() ? new EntityDismountEvent(rider, mount) : new EntityMountEvent(rider, mount));
         }
     }

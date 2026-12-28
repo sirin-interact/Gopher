@@ -360,7 +360,7 @@ func (l *level) poison(surface pos) {
 		return true
 	})
 	for _, e := range l.riders {
-		l.b.env.Beings.Afflict(e, "minecraft:nausea", 0, gasLasts, true)
+		l.b.env.Beings.Afflict(e, "minecraft:nausea", 0, gasLasts, true, "UNKNOWN")
 	}
 	clear(l.riders)
 }

@@ -1085,10 +1085,14 @@ func (l *level) drip(tip, source pos, roll float32) {
 		there := l.get(at)
 		switch {
 		case l.b.is(there, k.cauldron):
-			l.set(at, empty, notify)
+			if !l.stir(at, there, empty, NaturalFill, nil) {
+				return
+			}
 		case fluid == block.Water && l.b.is(there, k.waterCauldron):
 			if n := t.Get(there, block.Level); n < 3 {
-				l.set(at, t.With(there, block.Level, n+1), notify)
+				if !l.stir(at, there, t.With(there, block.Level, n+1), NaturalFill, nil) {
+					return
+				}
 			}
 		case t.Any(there, registry.Air):
 			continue

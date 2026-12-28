@@ -95,10 +95,20 @@ func (a *API) meet(s *session.Player) *peer {
 	if p := a.peers.find(id); p != nil {
 		return p
 	}
-	p := &peer{Player: s, id: id, link: s.Link()}
+	p := a.expect(s)
+	a.expected = nil
 	a.peers.add(p)
-	a.tellHost(func(h Host) error { return h.PlayerAdded(a.playerInfo(s)) })
 	return p
+}
+
+// expect is meet for somebody whose client cannot understand anything yet. Nobody can send it anything before the next meet.
+func (a *API) expect(s *session.Player) *peer {
+	if p := a.expected; p != nil && p.Player == s {
+		return p
+	}
+	a.expected = &peer{Player: s, id: int32(s.Body().ID), link: s.Link()}
+	a.tellHost(func(h Host) error { return h.PlayerAdded(a.playerInfo(s)) })
+	return a.expected
 }
 
 // part tells the plugins how a player was in the end. It never comes back; the next session is somebody new to them.

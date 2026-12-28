@@ -21,7 +21,7 @@ func (b *lab) effect(name string) registry.ID {
 }
 
 func (b *lab) afflict(e *entity.Entity, name string, level, ticks int32) bool {
-	return b.AddEffect(e, Effect{ID: b.effect(name), Level: level, Ticks: ticks, Flags: Visible | Icon})
+	return b.AddEffect(e, Effect{ID: b.effect(name), Level: level, Ticks: ticks, Flags: Visible | Icon}, ByUnknown, nil)
 }
 
 func TestEffectsChangeAttributes(t *testing.T) {
@@ -80,7 +80,7 @@ func TestEffectsAreSaved(t *testing.T) {
 	cow, _ := b.put("cow", 0, 64, 0)
 	b.afflict(cow, "health_boost", 1, 500)
 	b.SetHealth(cow, 17)
-	b.AddEffect(cow, Effect{ID: b.effect("invisibility"), Ticks: Endless, Flags: Ambient})
+	b.AddEffect(cow, Effect{ID: b.effect("invisibility"), Ticks: Endless, Flags: Ambient}, ByUnknown, nil)
 	saved := b.Save(cow)
 	list, _ := saved.List(savedList)
 	list.Append(nbt.NewCompound().Put("id", "other:thing").Put("duration", int32(9)))
@@ -205,7 +205,7 @@ func TestEffectsLetFloat(t *testing.T) {
 	if up := cow.Body.Pos.Y; up < 65 || up > 66.1 {
 		t.Errorf("a cow that levitates is at %v", up)
 	}
-	b.RemoveEffect(cow, b.effect("levitation"))
+	b.RemoveEffect(cow, b.effect("levitation"), ByUnknown)
 	b.Move(cow, Place{Level: b.level, Pos: geom.Vec3{Y: 84}})
 	b.afflict(cow, "slow_falling", 0, 2000)
 	b.pass(60)
@@ -226,7 +226,7 @@ func TestEffectsThatCannotBe(t *testing.T) {
 		e *entity.Entity
 		x Effect
 	}{{p.Entity, Effect{ID: 99, Ticks: 5}}, {p.Entity, Effect{ID: -1, Ticks: 5}}, {p.Entity, Effect{Ticks: 0}}, {p.Entity, Effect{Ticks: -7}}, {stick, Effect{Ticks: 5}}} {
-		if b.AddEffect(x.e, x.x) {
+		if b.AddEffect(x.e, x.x, ByUnknown, nil) {
 			t.Errorf("%+v works", x.x)
 		}
 	}
@@ -234,8 +234,8 @@ func TestEffectsThatCannotBe(t *testing.T) {
 	if b.afflict(spider, "poison", 0, 50) {
 		t.Error("a spider can be poisoned")
 	}
-	b.RemoveEffect(p.Entity, 99)
-	b.ClearEffects(stick)
+	b.RemoveEffect(p.Entity, 99, ByUnknown)
+	b.ClearEffects(stick, ByUnknown)
 }
 
 func TestQuietEffectsDoNotAllocate(t *testing.T) {

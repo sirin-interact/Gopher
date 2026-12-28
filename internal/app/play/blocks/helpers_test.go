@@ -307,7 +307,7 @@ type crowd struct {
 	pushed  geom.Vec3
 }
 
-func (c *crowd) Afflict(_ *entity.Entity, effect key.Key, _, _ int32, _ bool) {
+func (c *crowd) Afflict(_ *entity.Entity, effect key.Key, _, _ int32, _ bool, _ string) {
 	c.ailing = append(c.ailing, effect)
 }
 
@@ -508,6 +508,7 @@ func (k *kiln) Experience() int32    { return int32(k.ticks / 10) }
 func (k *kiln) Read(*nbt.Compound)   {}
 func (k *kiln) Write(*nbt.Compound)  {}
 
+func (k *kiln) Listen(Worker) {}
 func (k *kiln) Tick() Work {
 	if k.slots[0].Count == 0 {
 		return Work{}
@@ -566,7 +567,8 @@ func (t tools) Tool(s item.Stack) Tool {
 	}
 	return Tool{Rules: []ToolRule{{Blocks: stone, Speed: 8, Drops: 1}}, Speed: 1, Wear: 1}
 }
-func (tools) Wear(s item.Stack, _ int32) item.Stack { return s }
+func (tools) Wear(item.Stack, int32) int32          { return 0 }
+func (tools) Worn(s item.Stack, _ int32) item.Stack { return s }
 func (t tools) Bottled() item.Stack {
 	return item.Stack{Item: t.d.ID("minecraft:item", "minecraft:potion"), Count: 1}
 }

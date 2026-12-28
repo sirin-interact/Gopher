@@ -257,11 +257,15 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
             int amplifier = in.getInt();
             int flags = in.get();
             if (type != null) {
-                effects.add(new PotionEffect(type, ticks, amplifier, has(flags, EffectFlag.AMBIENT),
-                        has(flags, EffectFlag.PARTICLES), has(flags, EffectFlag.ICON)));
+                effects.add(effect(type, ticks, amplifier, flags));
             }
         }
         return effects;
+    }
+
+    public static PotionEffect effect(PotionEffectType type, int ticks, int amplifier, int flags) {
+        return new PotionEffect(type, ticks, amplifier, has(flags, EffectFlag.AMBIENT),
+                has(flags, EffectFlag.PARTICLES), has(flags, EffectFlag.ICON));
     }
 
     private static boolean has(int flags, EffectFlag flag) {
