@@ -13,24 +13,25 @@
 </p>
 
 <p align="center">
-  <a href="#try-the-cli">Quick start</a> ·
+  <a href="#try-the-server">Quick start</a> ·
   <a href="#build-and-test">Build &amp; test</a> ·
   <a href="https://github.com/sirin-interact/Gopher/commits/main/">Recent changes</a>
 </p>
 
 > [!IMPORTANT]
-> **Early development.** The CLI currently supports only `gopher version`.
-> It can't start a server or load plugins yet.
+> **Early development.** Gopher starts a server for Minecraft 26.4.1 on which players can walk, chat, build with simple blocks and use commands.
+> New worlds are flat, most of the game is still missing, and it doesn't load plugins yet.
 
-## Try the CLI
+## Try the server
 
-Install [Go 1.26.1 or later](https://go.dev/dl/) and run the following command from the repository root.
+Install [Go 1.26.1 or later](https://go.dev/dl/) and Java 25 or later, and build the executable in the repository root.
 
 ```sh
-go run ./cmd/gopher version
+go build ./cmd/gopher
 ```
 
-The CLI prints `gopher dev` and appends a short commit hash when available.
+Run it in an empty folder. It stops and asks you to agree to the [Minecraft EULA](https://aka.ms/MinecraftEULA) in `eula.txt`.
+The next start downloads the original server from Mojang, reads its data with Java, and opens the server. Type `stop` to save the world and end it.
 
 ## Build and test
 
