@@ -38,9 +38,15 @@ go build ./cmd/gopher
 3. Join `localhost`. Without `white-list=false` in `server.properties`, only listed players may join.
 
 Gopher runs the version that saved the world. A new world is for 26.4.1 unless you choose another one, for example with `gopher --minecraft 1.21.11`.
-Worlds are not converted between versions yet.
+Run `gopher --help` for all options.
 
-Gopher reads the configuration files of an existing Paper folder. Run `gopher --help` for all options.
+### Existing servers
+
+Put `gopher` into the folder of a Paper, Spigot, CraftBukkit or vanilla server and start it there instead of the jar. Options such as `-Xmx4G -jar paper.jar nogui` may stay in the start line.
+
+- The first start copies the world to `.gopher/backups` before anything changes. This needs as much free space as the world has. Skip it with `--no-backup` if you have a backup of your own.
+- Worlds of versions that Gopher does not run are converted to the next one that it does, as is any world when you choose a newer version with `--minecraft`.
+- `.gopher/report.txt` tells what changed, how to go back, and which plugins and settings will not work.
 
 ### Worlds
 

@@ -47,7 +47,7 @@ public final class Handles {
     public static Object player(Object player) {
         HostPlayer host = (HostPlayer) player;
         Object handle = host.official();
-        if (handle == null) {
+        if (handle == null || !host.isGone() && Hollow.isEarly(handle)) {
             handle = Internals.hollow().playerOf(host);
         }
         if (Bukkit.isPrimaryThread() && !host.isGone() && !Integer.valueOf(Live.tick()).equals(Official.get(handle, "refreshed"))) {

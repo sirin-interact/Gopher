@@ -47,6 +47,7 @@ var options = []option{
 		apply: text(func(l *Line) *string { return &l.CommandsFile })},
 	{names: "--paper-dir --paper-settings-directory", value: "folder", help: "folder of paper-global.yml, normally config",
 		apply: text(func(l *Line) *string { return &l.PaperDir })},
+	{names: "--no-backup", help: "do not copy an existing world before the first change to it", apply: on(func(l *Line) *bool { return &l.NoBackup })},
 	{names: "--initSettings", help: "write missing configuration files and exit", apply: on(func(l *Line) *bool { return &l.InitSettings })},
 	{names: "--java", value: "path", help: "Java executable or home", apply: text(func(l *Line) *string { return &l.Java })},
 	{names: "--keep-heap", help: "never lower the plugin heap set by -Xmx", apply: on(func(l *Line) *bool { return &l.KeepHeap })},

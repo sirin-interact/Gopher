@@ -3,12 +3,14 @@
 #   in TYPE                          the lines below add to an existing class, or replace members of the same name and type,
 #                                    behind "implements" come interfaces that it gets
 #   class TYPE, abstract TYPE, interface TYPE       the lines below make a new one, behind "extends" comes its superclass
+#   number OLD NEW                   the code of the class above uses the new number instead of the old one
 #   parent TYPE TYPE                 the first class gets the second one between itself and its superclass
 
 use net.minecraft.commands.CommandSourceStack
 use net.minecraft.core.RegistryAccess
 use net.minecraft.network.Connection
 use net.minecraft.network.DisconnectionDetails
+use net.minecraft.network.FriendlyByteBuf
 use net.minecraft.network.chat.Component
 use net.minecraft.network.protocol.Packet
 use net.minecraft.resources.Identifier
@@ -31,6 +33,28 @@ void channelRead0(io.netty.channel.ChannelHandlerContext, Packet) = Connections.
 in ServerCommonPacketListenerImpl
 Connection getConnection() = Handles.connectionOf
 void disconnect(DisconnectionDetails) = Handles.disconnect
+
+# BungeeCord sends what it knows of a player in place of the host.
+in net.minecraft.network.protocol.handshake.ClientIntentionPacket
+number 1024 32767
+
+in net.minecraft.network.protocol.common.custom.DiscardedPayload
+byte[] data
+static net.minecraft.network.codec.StreamCodec codec(Identifier, int) = Payloads.codec
+
+in net.minecraft.network.protocol.login.custom.DiscardedQueryPayload
+byte[] data
+void write(FriendlyByteBuf) = Payloads.write
+
+in net.minecraft.network.protocol.login.ClientboundCustomQueryPacket
+static net.minecraft.network.protocol.login.custom.DiscardedQueryPayload readUnknownPayload(Identifier, FriendlyByteBuf) = Payloads.question
+
+in net.minecraft.network.protocol.login.custom.DiscardedQueryAnswerPayload
+byte[] data
+void write(FriendlyByteBuf) = Payloads.write
+
+in net.minecraft.network.protocol.login.ServerboundCustomQueryAnswerPacket
+static net.minecraft.network.protocol.login.custom.CustomQueryAnswerPayload readUnknownPayload(FriendlyByteBuf) = Payloads.answer
 
 in net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket
 void <init>(java.util.EnumSet, java.util.List) = Packets.playerInfo
@@ -143,6 +167,7 @@ CraftEntity getBukkitEntity() = Handles.entityOf
 in ServerPlayer
 Component listName
 java.lang.Object refreshed
+boolean early
 CraftPlayer getBukkitEntity() = Handles.entityOf
 
 in CraftServer

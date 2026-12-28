@@ -36,6 +36,13 @@ public final class InternalsList {
         };
     }
 
+    /** The same for a plugin that comes while the server runs. By then it is too late to prepare anything. */
+    public String lateRefusal(String plugin) {
+        String reason = refusal(plugin);
+        return reason != null || !needsInternals(plugin) || Internals.exist() ? reason
+                : "needs server internals, which are only prepared when the server starts";
+    }
+
     /** Whether the plugin is known not to work without them, even when it does not link to them. */
     boolean needsInternals(String plugin) {
         return WITH.equals(lines.getProperty(plugin));

@@ -117,6 +117,12 @@ func (p *Producer) Room(n int) bool {
 	return err != nil || free >= min(p.size, 2*space(n))
 }
 
+// Taken returns how much the consumer has taken since the start, and whether more waits for it.
+func (p *Producer) Taken() (n uint64, waits bool) {
+	n = p.head.Load()
+	return n, n != p.pos
+}
+
 // Arm asks the consumer for a doorbell when it frees space. Check Room again before sleeping.
 func (p *Producer) Arm()    { p.producer.Swap(1) }
 func (p *Producer) Disarm() { p.producer.Store(0) }

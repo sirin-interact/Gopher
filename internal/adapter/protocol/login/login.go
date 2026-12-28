@@ -188,7 +188,7 @@ func (s *Server) accept(ctx context.Context, raw net.Conn, remote netip.AddrPort
 // Reconfigure repeats the configuration once the client has left the play state. Nobody else may use the connection meanwhile.
 func (s *Session) Reconfigure(ctx context.Context) error {
 	defer context.AfterFunc(ctx, func() { s.stream.raw.Close() })()
-	s.Reader.SetLimit(maxPacket)
+	s.Reader.SetLimit(frame.MaxEarly)
 	a := &attempt{Server: s.server, stream: s.stream, name: s.Player.Profile.Name, stage: configuring}
 	err := a.configure(&s.Player)
 	if err != nil && ctx.Err() != nil {
