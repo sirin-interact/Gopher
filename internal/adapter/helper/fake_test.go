@@ -15,6 +15,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
 // TestMain lets this program stand in for the JVM.
@@ -57,6 +60,7 @@ func pretend(port string) error {
 		b = append(binary.BigEndian.AppendUint32(b, id), kind)
 		_, _ = c.Write(append(b, text...))
 	}
+	worlds := 0
 	for {
 		var size [4]byte
 		if _, err := io.ReadFull(c, size[:]); errors.Is(err, io.EOF) {
@@ -67,6 +71,10 @@ func pretend(port string) error {
 		request := make([]byte, binary.BigEndian.Uint32(size[:]))
 		if _, err := io.ReadFull(c, request); err != nil {
 			return err
+		}
+		if request[4] == openWorld {
+			worlds++
+			continue
 		}
 		id, order := binary.BigEndian.Uint32(request), string(request[answerHead+4:])
 		word, rest, _ := strings.Cut(order, " ")
@@ -82,6 +90,8 @@ func pretend(port string) error {
 			answer(id, answered, "at last")
 		case "refuse":
 			answer(id, refused, rest)
+		case "worlds":
+			answer(id, answered, fmt.Sprint(worlds))
 		case "hang":
 		case "garbage":
 			_, _ = c.Write(bytes.Repeat([]byte{0xFF}, 64))
@@ -277,6 +287,52 @@ func TestStartingPausesWhenItIsNoUse(t *testing.T) {
 	h.session.mu.Unlock()
 	if _, err := order(t, h, "hello"); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestEveryProcessKnowsTheWorld(t *testing.T) {
+	h, _ := pretended(t, nil)
+	if n, err := order(t, h, "worlds"); err != nil || n != "0" {
+		t.Fatalf("%s worlds, %v", n, err)
+	}
+	dir := t.TempDir()
+	settings := nbt.NewCompound().Put("seed", int64(1)).Put("dimensions", nbt.NewCompound().Put("minecraft:overworld", nbt.NewCompound()))
+	w := World{Dir: dir, Folder: func(key.Key) string { return dir }, Settings: settings, Level: nbt.NewCompound()}
+	must(t, h.Open(w))
+	if n, err := order(t, h, "worlds"); err != nil || n != "1" {
+		t.Errorf("%s worlds in the running process, %v", n, err)
+	}
+	if _, err := order(t, h, "once "+t.TempDir()+"/mark"); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := order(t, h, "worlds"); err != nil || n != "1" {
+		t.Errorf("%s worlds in the next process, %v", n, err)
+	}
+	if err := h.Open(w); err == nil {
+		t.Error("a second world is accepted")
+	}
+	if err := New(Options{}).Open(World{Dir: dir, Folder: w.Folder, Level: w.Level}); err == nil {
+		t.Error("a world without settings is accepted")
+	}
+}
+
+func TestBegunChunksOfAnotherWorldAreRemoved(t *testing.T) {
+	dir := t.TempDir()
+	h := New(Options{Dir: dir})
+	first, err := h.begunChunks("world", nbt.NewCompound().Put("seed", int64(1)))
+	must(t, err)
+	must(t, os.MkdirAll(first, 0o755))
+	if again, err := h.begunChunks("world", nbt.NewCompound().Put("seed", int64(1))); err != nil || again != first {
+		t.Errorf("%s and %s, %v", first, again, err)
+	}
+	if _, err := os.Stat(first); err != nil {
+		t.Error(err)
+	}
+	if other, err := h.begunChunks("world", nbt.NewCompound().Put("seed", int64(2))); err != nil || other == first {
+		t.Errorf("%s twice, %v", other, err)
+	}
+	if _, err := os.Stat(first); err == nil {
+		t.Error("the chunks of the other world are still there")
 	}
 }
 

@@ -25,6 +25,7 @@ const (
 	upgradeEntities
 	upgradeFolder
 	listRegistries
+	findOrigin
 )
 
 const (
@@ -143,6 +144,14 @@ func (s *session) send(id uint32, kind byte, request []byte) error {
 	frame := net.Buffers{head, request}
 	_, err := frame.WriteTo(s.conn)
 	return err
+}
+
+// tell sends a request that gets no answer.
+func (s *session) tell(kind byte, request []byte) {
+	<-s.ready
+	if s.conn != nil && s.send(0, kind, request) != nil {
+		go s.close(nil)
+	}
 }
 
 func (s *session) read() {

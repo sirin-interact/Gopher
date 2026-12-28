@@ -265,3 +265,27 @@ func TestBegunChunksAreFinishedLikeByTheGame(t *testing.T) {
 		}
 	})
 }
+
+// TestOriginIsNearTheSpawnOfTheGame uses worlds that the game has made with the same seed, below GOPHER_REFERENCE.
+func TestOriginIsNearTheSpawnOfTheGame(t *testing.T) {
+	root := os.Getenv("GOPHER_REFERENCE")
+	if root == "" {
+		t.Skip("GOPHER_REFERENCE is not set")
+	}
+	eachEdition(t, func(t *testing.T, e edition) {
+		h := e.helper(t, nil)
+		e.open(t, h, t.TempDir())
+		origin, err := h.Origin(t.Context())
+		must(t, err)
+		data, _ := readSaved(t, filepath.Join(root, "world", e.version, "universe", "world", "level.dat")).Compound("Data")
+		spawn, _ := at(t, data, "spawn", "pos").([]int32)
+		if len(spawn) != 3 {
+			t.Fatalf("no spawn in %s", nbt.Format(data))
+		}
+		chosen := geom.BlockPos{X: spawn[0], Z: spawn[2]}.Chunk()
+		t.Logf("the game looks around %v and has chosen %v", origin, chosen)
+		if max(origin.X-chosen.X, chosen.X-origin.X, origin.Z-chosen.Z, chosen.Z-origin.Z) > 5 {
+			t.Error("too far away")
+		}
+	})
+}

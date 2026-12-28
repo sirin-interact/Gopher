@@ -93,4 +93,16 @@ final class Game {
     List<?> levels() {
         return List.copyOf((Collection<?>) call(get(server, "levels"), "values"));
     }
+
+    int[] origin() {
+        Object chunks = call(call(server, "overworld"), "getChunkSource");
+        Object generator = call(chunks, "getGenerator");
+        Object random = call(chunks, "randomState");
+        if (Reflect.has(generator.getClass(), "getOrigin", 1)) {
+            Object chunk = call(generator, "getOrigin", random);
+            return new int[]{(Integer) get(chunk, "x"), (Integer) get(chunk, "z")};
+        }
+        Object block = call(call(random, "sampler"), "findSpawnPosition");
+        return new int[]{(Integer) call(block, "getX") >> 4, (Integer) call(block, "getZ") >> 4};
+    }
 }

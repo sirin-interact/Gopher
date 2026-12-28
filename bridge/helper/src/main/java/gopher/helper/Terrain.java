@@ -22,6 +22,7 @@ import java.util.function.Supplier;
 final class Terrain {
     private static final long TICK = TimeUnit.MILLISECONDS.toNanos(50);
     private static final long PAUSE = TimeUnit.MILLISECONDS.toNanos(1);
+    private static final long QUIET = TimeUnit.SECONDS.toNanos(5);
     private static final long CLOSING = TimeUnit.SECONDS.toNanos(20);
 
     /** A finished chunk and the dimension that can write it. */
@@ -44,17 +45,27 @@ final class Terrain {
         thread.start();
     }
 
-    CompletableFuture<Made> chunk(String dimension, int x, int z) {
+    /** Finishes a chunk. An old one was finished in an earlier version. */
+    CompletableFuture<Made> chunk(String dimension, int x, int z, boolean old) {
+        return ask(() -> {
+            Dimension found = dimensions.get(dimension);
+            return found == null
+                ? CompletableFuture.failedFuture(new IOException("the world has no dimension " + dimension))
+                : found.request(x, z, old).thenApply(chunk -> new Made(found, chunk));
+        });
+    }
+
+    /** Returns the position of the chunk around which the game looks for the spawn of a new world. */
+    CompletableFuture<int[]> origin() {
+        return ask(() -> CompletableFuture.completedFuture(game.origin()));
+    }
+
+    private <T> CompletableFuture<T> ask(Supplier<CompletableFuture<T>> question) {
         return opened.thenCompose(nothing -> {
-            CompletableFuture<CompletableFuture<Made>> asked = new CompletableFuture<>();
-            tasks.add(() -> {
-                Dimension found = dimensions.get(dimension);
-                asked.complete(found == null
-                    ? CompletableFuture.failedFuture(new IOException("the world has no dimension " + dimension))
-                    : found.request(x, z).thenApply(chunk -> new Made(found, chunk)));
-            });
+            CompletableFuture<CompletableFuture<T>> asked = new CompletableFuture<>();
+            tasks.add(() -> asked.complete(question.get()));
             LockSupport.unpark(thread);
-            return asked.thenCompose(made -> made);
+            return asked.thenCompose(answer -> answer);
         });
     }
 
@@ -102,18 +113,36 @@ final class Terrain {
     }
 
     private void work() throws IOException {
-        long last = System.nanoTime();
+        long ticked = System.nanoTime();
+        long worked = ticked;
+        boolean kept = true;
         while (!closing) {
-            boolean busy = step();
+            boolean moved = step();
             long now = System.nanoTime();
-            if (now - last >= TICK) {
-                last = now;
+            if (now - ticked >= TICK) {
+                ticked = now;
                 tick(false);
             }
-            if (!busy) {
-                LockSupport.parkNanos(this, PAUSE);
+            if (moved || isBusy()) {
+                worked = now;
+                kept = false;
+            } else if (!kept && now - worked > QUIET) {
+                dimensions.values().forEach(Dimension::keep);
+                kept = true;
+            }
+            if (!moved) {
+                LockSupport.parkNanos(this, now - worked < TICK ? PAUSE : TICK);
             }
         }
+    }
+
+    private boolean isBusy() {
+        for (Dimension dimension : dimensions.values()) {
+            if (dimension.isBusy()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean step() {

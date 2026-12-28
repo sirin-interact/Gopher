@@ -9,6 +9,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -26,6 +27,7 @@ public final class Main {
     private static final byte UPGRADE_ENTITIES = 4;
     private static final byte UPGRADE_FOLDER = 5;
     private static final byte REGISTRIES = 6;
+    private static final byte ORIGIN = 7;
 
     private interface Job {
         byte[] run() throws Exception;
@@ -34,7 +36,7 @@ public final class Main {
     private final Link link;
     private final Executor workers = (Executor) callStatic(game("util.Util"), "backgroundExecutor");
     private final CompletableFuture<Fixers> fixers = CompletableFuture.supplyAsync(Fixers::new, workers);
-    private World world;
+    private volatile World world;
     private Terrain terrain;
 
     private Main(Link link) {
@@ -64,7 +66,7 @@ public final class Main {
                 case WORLD -> open(in);
                 case CHUNK -> {
                     String dimension = text(in);
-                    answer(id, terrain().chunk(dimension, in.readInt(), in.readInt()).thenApplyAsync(Main::compact, workers));
+                    answer(id, terrain().chunk(dimension, in.readInt(), in.readInt(), false).thenApplyAsync(Main::compact, workers));
                 }
                 case UPGRADE_CHUNK -> {
                     String dimension = text(in);
@@ -82,6 +84,7 @@ public final class Main {
                     }), workers));
                 }
                 case REGISTRIES -> answer(id, terrain().registries().thenApplyAsync(r -> run(() -> registries(r)), workers));
+                case ORIGIN -> answer(id, terrain().origin().thenApply(at -> ByteBuffer.allocate(8).putInt(at[0]).putInt(at[1]).array()));
                 default -> link.fail(id, "unknown request " + request.kind());
             }
         }
@@ -106,7 +109,7 @@ public final class Main {
         return new String(in.readNBytes(in.readInt()), StandardCharsets.UTF_8);
     }
 
-    private Terrain terrain() {
+    private synchronized Terrain terrain() {
         if (terrain == null) {
             terrain = new Terrain(world);
         }
@@ -165,7 +168,7 @@ public final class Main {
         }
         int x = (Integer) call(chunk, "getIntOr", "xPos", 0);
         int z = (Integer) call(chunk, "getIntOr", "zPos", 0);
-        return CompletableFuture.supplyAsync(this::terrain, workers).thenCompose(t -> t.chunk(dimension, x, z)).thenApplyAsync(made -> made.dimension().form.file(made.chunk()), workers);
+        return CompletableFuture.supplyAsync(this::terrain, workers).thenCompose(t -> t.chunk(dimension, x, z, true)).thenApplyAsync(made -> made.dimension().form.file(made.chunk()), workers);
     }
 
     /** Names what chunks refer to by number: how many block states there are, and the biomes. */

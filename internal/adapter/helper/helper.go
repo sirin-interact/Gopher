@@ -4,12 +4,12 @@ package helper
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
-	"math"
 	"path/filepath"
 	"runtime"
 	"sync"
@@ -39,6 +39,7 @@ const (
 
 	uselessRuns = 2 // in a row, without a single answer, after which starting has to pause
 	pause       = 30 * time.Second
+	mostRefused = 1 << 16
 )
 
 // Runtime is what the helper runs on.
@@ -83,7 +84,7 @@ type Helper struct {
 	calls   int
 	idle    *time.Timer
 	closed  bool
-	refused map[string]error // requests that crashed the JVM twice
+	refused map[[sha256.Size]byte]error // requests that crashed the JVM twice
 }
 
 var (
@@ -100,7 +101,7 @@ func New(o Options) *Helper {
 	if o.Log == nil {
 		o.Log = slog.New(slog.DiscardHandler)
 	}
-	return &Helper{o: o, refused: map[string]error{}}
+	return &Helper{o: o, refused: map[[sha256.Size]byte]error{}}
 }
 
 // Open sets the world that Generate and Chunk work for.
@@ -110,15 +111,20 @@ func (h *Helper) Open(w World) error {
 		return fmt.Errorf("open world %s for the helper: %w", w.Dir, err)
 	}
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.closed {
-		return ErrClosed
+	s := h.session
+	switch {
+	case h.closed:
+		err = ErrClosed
+	case h.world != nil:
+		err = errors.New("the helper has a world already")
+	default:
+		h.world = request
 	}
-	if h.world != nil {
-		return errors.New("the helper has a world already")
+	h.mu.Unlock()
+	if err == nil && s != nil {
+		s.tell(openWorld, request)
 	}
-	h.world = request
-	return nil
+	return err
 }
 
 // Parallel is how many chunks Generate makes at once without a loss of speed.
@@ -126,10 +132,7 @@ func (h *Helper) Parallel() int { return 4 * h.o.Threads }
 
 // Generate finishes a chunk that is new or only begun. It reads the chunks around it from the disk but never changes them.
 func (h *Helper) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
-	h.mu.Lock()
-	open := h.world != nil
-	h.mu.Unlock()
-	if !open {
+	if !h.hasWorld() {
 		return nil, nil, ErrNoWorld
 	}
 	request := appendText(nil, string(d.Key))
@@ -149,6 +152,28 @@ func (h *Helper) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkP
 		return nil, nil, fmt.Errorf("terrain of Minecraft: %w", err)
 	}
 	return c, entities, nil
+}
+
+func (h *Helper) hasWorld() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.world != nil
+}
+
+// Origin returns the chunk around which the game looks for the spawn of a new world.
+func (h *Helper) Origin(ctx context.Context) (p geom.ChunkPos, err error) {
+	if !h.hasWorld() {
+		return p, ErrNoWorld
+	}
+	err = h.ask(ctx, findOrigin, nil, func(_ context.Context, _ *session, answer []byte) error {
+		r := reader{b: answer}
+		p = geom.ChunkPos{X: int32(r.u32()), Z: int32(r.u32())}
+		return nil
+	})
+	if err != nil {
+		return p, fmt.Errorf("spawn of Minecraft: %w", err)
+	}
+	return p, nil
 }
 
 // Chunk upgrades a chunk of an older version. A chunk that was finished comes back finished, which may need the terrain generator.
@@ -190,12 +215,8 @@ func (h *Helper) upgrade(ctx context.Context, kind byte, request []byte) (data [
 
 // ask sends a request once more when the JVM ended meanwhile. The second time it runs alone, so that nobody else is blamed.
 func (h *Helper) ask(ctx context.Context, kind byte, request []byte, use func(context.Context, *session, []byte) error) error {
-	name := string(kind) + string(request)
-	h.mu.Lock()
-	refusal := h.refused[name]
-	h.mu.Unlock()
-	if refusal != nil {
-		return refusal
+	if err := h.refusal(kind, request); err != nil {
+		return err
 	}
 	h.turn.RLock()
 	err := h.try(ctx, kind, request, use)
@@ -209,11 +230,25 @@ func (h *Helper) ask(ctx context.Context, kind byte, request []byte, use func(co
 	if err = h.try(ctx, kind, request, use); errors.Is(err, errLost) && ctx.Err() == nil {
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		if !h.closed && len(h.refused) < math.MaxUint16 {
-			h.refused[name] = err
+		if len(h.refused) < mostRefused {
+			h.refused[nameOf(kind, request)] = err
 		}
 	}
 	return err
+}
+
+func nameOf(kind byte, request []byte) [sha256.Size]byte {
+	return sha256.Sum256(append([]byte{kind}, request...))
+}
+
+// refusal returns what happened to a request that crashed the JVM twice.
+func (h *Helper) refusal(kind byte, request []byte) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.refused) == 0 {
+		return nil
+	}
+	return h.refused[nameOf(kind, request)]
 }
 
 func (h *Helper) try(ctx context.Context, kind byte, request []byte, use func(context.Context, *session, []byte) error) error {

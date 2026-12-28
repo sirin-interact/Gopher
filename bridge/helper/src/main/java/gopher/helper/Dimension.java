@@ -44,6 +44,7 @@ final class Dimension implements Source {
         final Object position;
         final CompletableFuture<Finished> finished = new CompletableFuture<>();
         final long askedAt = System.currentTimeMillis() / 1000;
+        boolean old;
         long since;
 
         Wanted(int x, int z, Object position) {
@@ -59,6 +60,7 @@ final class Dimension implements Source {
     private final Object storage;
     private final Object ticket;
     private final Object lastStep;
+    private final Object firstShared; // step from which on a chunk may hold something of its neighbours
     private final Executor files;
     private final Regions world;
     private final Regions own;
@@ -71,7 +73,9 @@ final class Dimension implements Source {
         chunks = call(level, "getChunkSource");
         map = get(chunks, "chunkMap");
         files = (Executor) callStatic(game("util.Util"), "ioPool");
-        lastStep = getStatic(game("world.level.chunk.status.ChunkStatus"), "SPAWN");
+        Class<?> status = game("world.level.chunk.status.ChunkStatus");
+        lastStep = getStatic(status, "SPAWN");
+        firstShared = getStatic(status, Reflect.hasField(status, "CARVERS") ? "CARVERS" : "TERRAIN");
         Class<?> kind = game("server.level.TicketType");
         ticket = construct(game("server.level.Ticket"), construct(kind, getStatic(kind, "NO_TIMEOUT"), getStatic(kind, "FLAG_LOADING")),
             callStatic(game("server.level.ChunkLevel"), "byStatus", lastStep));
@@ -110,12 +114,14 @@ final class Dimension implements Source {
         return construct(game("world.level.ChunkPos"), x, z);
     }
 
-    CompletableFuture<Finished> request(int x, int z) {
+    /** An old chunk was finished in an earlier version, so the files of the world have it already. */
+    CompletableFuture<Finished> request(int x, int z, boolean old) {
         Wanted known = wanted.get(key(x, z));
         if (known != null) {
             return known.finished;
         }
         Wanted chunk = new Wanted(x, z, position(x, z));
+        chunk.old = old;
         wanted.put(key(x, z), chunk);
         call(chunks, "addTicket", ticket, chunk.position);
         ((CompletableFuture<?>) call(chunks, "getChunkFutureMainThread", x, z, lastStep, true)).whenComplete((result, problem) -> finish(chunk, result, problem));
@@ -166,6 +172,28 @@ final class Dimension implements Source {
         }
     }
 
+    /** Reports whether the game works on a chunk. */
+    boolean isBusy() {
+        for (Wanted chunk : wanted.values()) {
+            if (chunk.since == 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Saves what is begun, in case that this process or the core ends without a farewell. */
+    void keep() {
+        Class<?> begun = game("world.level.chunk.ProtoChunk");
+        Class<?> finished = game("world.level.chunk.ImposterProtoChunk");
+        for (Object holder : List.copyOf(((Map<?, ?>) get(map, "visibleChunkMap")).values())) {
+            Object chunk = call(holder, "getLatestChunk");
+            if (begun.isInstance(chunk) && !finished.isInstance(chunk) && !(Boolean) call(call(chunk, "getPersistedStatus"), "isBefore", firstShared)) {
+                call(map, "save", chunk);
+            }
+        }
+    }
+
     boolean isEmpty() {
         return (Integer) call(map, "size") == 0;
     }
@@ -175,7 +203,7 @@ final class Dimension implements Source {
         if (!chunk.finished.isCompletedExceptionally()) {
             Object holder = call(map, "getUpdatingChunkIfPresent", call(chunk.position, Reflect.has(chunk.position.getClass(), "pack", 0) ? "pack" : "toLong"));
             call(call(holder, "getLatestChunk"), "tryMarkSaved"); // in our files it would come back without its entities
-            if (world.saved(chunk.x, chunk.z) < chunk.askedAt) {
+            if (!chunk.old && world.saved(chunk.x, chunk.z) < chunk.askedAt) {
                 Finished finished = chunk.finished.join();
                 store(storage, chunk.position, () -> form.unfinished(finished));
             } else if (own.saved(chunk.x, chunk.z) != 0) {
