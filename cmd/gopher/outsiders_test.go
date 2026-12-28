@@ -396,6 +396,7 @@ func tryChannels(e *outsider) {
 	e.bob.runs("reply me too")
 	e.alice.hears("me too")
 	e.alice.runs("channel staff")
+	e.alice.hears("You are now messaging staff")
 	e.toBob.forget()
 	e.alice.must("chat", e.alice.Chat("only for us"))
 	e.alice.hears("[staff] Alice: only for us")
