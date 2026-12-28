@@ -136,6 +136,9 @@ const (
 	KindEntityUnleash           Kind = 199
 	KindFireworkExplode         Kind = 207
 	KindPlayerElytraBoost       Kind = 208
+	KindMapBegin                Kind = 220
+	KindMapRender               Kind = 221
+	KindMapFill                 Kind = 222
 )
 
 func (c *Cancel) SetCancelled(v bool) { c.Cancelled = v }
@@ -189,6 +192,17 @@ type BlockSet struct {
 	S registry.State
 }
 
+type MapInfo struct {
+	ID        int32
+	W         int32
+	X         int32
+	Z         int32
+	Scale     uint8
+	Tracking  bool
+	Unlimited bool
+	Locked    bool
+}
+
 type EffectState struct {
 	Type  int32
 	Ticks int32
@@ -200,6 +214,12 @@ type EnchantOffer struct {
 	Enchant int32
 	Level   int32
 	Cost    int32
+}
+
+type MapLook struct {
+	ID    int32
+	All   []int32
+	Fresh []int32
 }
 
 type PlayerJoin struct { // event 1
@@ -1472,3 +1492,23 @@ type PlayerElytraBoost struct { // event 208
 }
 
 func (*PlayerElytraBoost) Kind() Kind { return KindPlayerElytraBoost }
+
+type MapBegin struct { // event 220
+	Info MapInfo
+}
+
+func (*MapBegin) Kind() Kind { return KindMapBegin }
+
+type MapRender struct { // event 221
+	Looks []MapLook
+}
+
+func (*MapRender) Kind() Kind { return KindMapRender }
+
+type MapFill struct { // event 222
+	P    int32
+	It   item.Stack
+	Made item.Stack // mut
+}
+
+func (*MapFill) Kind() Kind { return KindMapFill }

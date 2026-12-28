@@ -215,7 +215,7 @@ func (g *Game) useOn(p *person, m in.UseOn) {
 		return
 	}
 	held := p.hand.Held(m.Off)
-	if g.blocks.UseOn(p.hand, &m) || p.click.item && p.alive() && m.Face <= geom.East && g.blocks.Reaches(p.hand, m.Pos) && g.entities.UseOn(p.body, m.Off, m.Pos, m.Face, m.Cursor) {
+	if g.blocks.UseOn(p.hand, &m) || p.click.item && p.alive() && g.markBanner(p, &m) || p.click.item && p.alive() && m.Face <= geom.East && g.blocks.Reaches(p.hand, m.Pos) && g.entities.UseOn(p.body, m.Off, m.Pos, m.Face, m.Cursor) {
 		g.used(p, m.Off)
 	}
 	if !held.Empty() && g.data.Items[held.Item].Block > 0 && item.Equal(held, p.hand.Held(m.Off)) {
@@ -232,7 +232,7 @@ func (g *Game) use(p *person, m in.Use) {
 		return
 	}
 	held := p.hand.Held(m.Off)
-	if g.blocks.Use(p.hand, m.Off) || p.alive() && g.entities.UseItem(p.body, m.Off) {
+	if g.blocks.Use(p.hand, m.Off) || p.alive() && (g.beginMap(p, m.Off) || g.entities.UseItem(p.body, m.Off)) {
 		g.used(p, m.Off)
 	} else if !held.Empty() {
 		p.screen.Resend() // the client may have used it up

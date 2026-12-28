@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/boards"
+	"github.com/sirin-interact/gopher/internal/app/play/cartography"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port"
@@ -62,6 +63,7 @@ type Game struct {
 	// SetStatistic reports false for a statistic that the version does not have.
 	SetStatistic func(p *entities.Player, kind, name key.Key, value int32) bool
 
+	Atlas  *cartography.Atlas // nil when there are no maps
 	Boards *boards.Boards
 	Seat   func(*entities.Player) boards.Seat // who sees a board
 
@@ -276,6 +278,9 @@ func (a *API) Reset() {
 		a.game.Recipes.Restore()
 	}
 	a.game.Boards.Reset()
+	if a.game.Atlas != nil {
+		a.game.Atlas.Reset()
+	}
 	a.forget()
 }
 

@@ -277,9 +277,6 @@ class org.bukkit.craftbukkit.map.RenderData
 byte[] buffer
 java.util.ArrayList cursors
 
-class org.bukkit.craftbukkit.map.CraftMapView
-boolean isContextual() = Handles.never
-
 class org.bukkit.craftbukkit.CraftEquipmentSlot
 static net.minecraft.world.entity.EquipmentSlot getNMS(org.bukkit.inventory.EquipmentSlot) = Bridges.toOfficial
 

@@ -16,6 +16,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks/bind"
 	"github.com/sirin-interact/gopher/internal/app/play/boards"
+	"github.com/sirin-interact/gopher/internal/app/play/cartography"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
@@ -141,6 +142,7 @@ type Game struct {
 	windows   bind.Screens
 	publisher *publish.Publisher
 	boards    *boards.Boards
+	atlas     *cartography.Atlas
 	sessions  *session.Service
 	commands  *cmds.Commands
 
@@ -200,6 +202,7 @@ func New(o Options) (*Game, error) {
 	})
 	g.sharedFlags = g.entities.Types.Slot("Entity", "DATA_SHARED_FLAGS_ID")
 	g.addBoards()
+	g.addAtlas()
 	g.sessions = session.New(session.Options{
 		Loop: o.Engine, Now: o.Clock, Data: o.Data, Publisher: g.publisher, Encode: o.Encode, Store: o.Players,
 		Access: g.opt.Lists, Game: bodies{g}, Worlds: scenery{g}, Commands: listeners.commands, Events: listeners.sessions, Plain: g.lang.Plain, Static: g.greetings(),
@@ -224,8 +227,12 @@ func New(o Options) (*Game, error) {
 	o.Engine.AddCommit(tick.BlockEntities, system{"portals", g.turnPortals})
 	o.Engine.AddCommit(tick.BlockEntities, system{"windows", g.turnPeople})
 	o.Engine.AddCommit(tick.BlockEntities, system{"scoreboards", g.turnBoards})
+	o.Engine.AddCommit(tick.BlockEntities, system{"maps", g.atlas.Turn})
 	o.Engine.AddEnd(system{"level data", g.levels.autosave})
 	o.Engine.AddEnd(system{"closed worlds", g.clearWorlds})
+	for _, step := range g.atlas.Steps() {
+		o.Engine.AddPublish(step)
+	}
 	g.publisher.Attach(o.Engine)
 	g.addCommands()
 	if g.api != nil {
