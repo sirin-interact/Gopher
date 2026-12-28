@@ -12,7 +12,7 @@ import org.bukkit.util.Vector;
 /** Tells plugins when somebody clicks an entity that exists only in packets. */
 final class Clicks {
     private static final Class<?> INTERACT = type("network.protocol.game.ServerboundInteractPacket");
-    /** Before 26.1 an attack was a kind of interaction. */
+    /** Before 26.1 one packet was for everything, and its action says more. */
     private static final Class<?> ATTACK = Official.exists("network.protocol.game.ServerboundAttackPacket")
             ? type("network.protocol.game.ServerboundAttackPacket") : null;
 
@@ -23,17 +23,19 @@ final class Clicks {
     }
 
     static void look(PlayerConnection connection, Object packet) {
-        boolean attack = ATTACK != null && ATTACK.isInstance(packet);
-        if (!attack && !INTERACT.isInstance(packet) || connection.player() == null || !areWanted()) {
+        boolean separate = ATTACK != null && ATTACK.isInstance(packet);
+        if (!separate && !INTERACT.isInstance(packet) || connection.player() == null || !areWanted()) {
             return;
         }
         int id = (int) Official.get(packet, "entityId");
         if (id < HollowLevels.FIRST_ENTITY) {
             return;
         }
-        EquipmentSlot hand = attack || !call(packet, "hand").toString().equals("OFF_HAND")
+        Object action = ATTACK == null ? Official.get(packet, "action") : packet;
+        boolean attack = !Official.hasField(action.getClass(), "hand");
+        EquipmentSlot hand = attack || !Official.get(action, "hand").toString().equals("OFF_HAND")
                 ? EquipmentSlot.HAND : EquipmentSlot.OFF_HAND;
-        Vector at = attack ? null : vector(call(packet, "location"));
+        Vector at = Official.hasField(action.getClass(), "location") ? vector(Official.get(action, "location")) : null;
         Live.nextTick(() -> {
             Player player = Live.players().byUuid(connection.player());
             if (player != null) {

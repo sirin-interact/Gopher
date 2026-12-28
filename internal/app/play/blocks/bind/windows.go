@@ -19,7 +19,7 @@ type Screens struct {
 	Log    blocks.Logger
 	// Of returns the screen of a player, or nil when it has none.
 	Of func(*entities.Player) *container.Screen
-	// Rest opens what is no container: beacons, command blocks and beds.
+	// Rest opens what is no container: command blocks and beds.
 	Rest Windows
 }
 
@@ -31,7 +31,7 @@ var titles = map[string]string{
 	"ShulkerBoxBlock": "shulkerBox", "EnderChestBlock": "enderchest", "FurnaceBlock": "furnace", "BlastFurnaceBlock": "blast_furnace", "SmokerBlock": "smoker",
 	"BrewingStandBlock": "brewing", "DispenserBlock": "dispenser", "DropperBlock": "dropper", "HopperBlock": "hopper", "CraftingTableBlock": "crafting",
 	"AnvilBlock": "repair", "EnchantingTableBlock": "enchant", "GrindstoneBlock": "grindstone_title", "LoomBlock": "loom", "SmithingTableBlock": "upgrade",
-	"StonecutterBlock": "stonecutter",
+	"StonecutterBlock": "stonecutter", "BeaconBlock": "beacon",
 }
 
 func (s *Screens) title(at blocks.Place, w *blocks.Window) text.Text {
@@ -90,6 +90,8 @@ func (s *Screens) Open(p *entities.Player, at blocks.Place, w blocks.Window) {
 		window = screen.SmithingTable(st)
 	case blocks.Stonecutting:
 		window = screen.Stonecutter(st)
+	case blocks.Beacon:
+		window = s.beacon(screen, st, at)
 	case blocks.EnderChest:
 		if own, ok := p.Ender.(*inventory.Inventory); ok {
 			window, _ = screen.Chest(st, own)
@@ -103,6 +105,19 @@ func (s *Screens) Open(p *entities.Player, at blocks.Place, w blocks.Window) {
 	if window != nil && screen.Open(window, s.title(at, &w)) && window.Station.Closed != nil {
 		s.Blocks.Opened(at.Level, at.Pos)
 	}
+}
+
+// beacon shows a beacon. How large its pyramid is may change meanwhile.
+func (s *Screens) beacon(screen *container.Screen, st container.Station, at blocks.Place) *container.Window {
+	b := &container.Beacon{}
+	b.Levels, b.Primary, b.Secondary = s.Blocks.Beacon(at)
+	there := st.Valid
+	st.Valid = func() bool {
+		b.Levels, _, _ = s.Blocks.Beacon(at)
+		return there()
+	}
+	st.Used = func() { s.Blocks.TuneBeacon(at, b.Primary, b.Secondary) }
+	return screen.Beacon(st, b)
 }
 
 func (s *Screens) storage(p *entities.Player, screen *container.Screen, st container.Station, at blocks.Place, w *blocks.Window) *container.Window {

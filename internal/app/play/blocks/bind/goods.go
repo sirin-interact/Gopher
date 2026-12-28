@@ -482,10 +482,38 @@ func (g *Goods) Roll(l *tick.Level, dst []item.Stack, table key.Key, b *blocks.B
 		x.This = self{b.By, g.flags}
 	}
 	x.BlockEntity = func(t registry.ID) (any, bool) { return g.kept(b.Entity, t) }
+	x.Dynamic = func(name key.Key) []item.Stack { return g.sherds(name, b.Entity) }
 	list, err := g.Loot.Roll(dst, table, x)
 	if err != nil {
 		g.complain(table, err)
 		return dst
+	}
+	return list
+}
+
+// sherds returns the four sides of a pot. Older versions save their names in the order back, left, right and front, newer ones
+// have a stack for each side.
+func (g *Goods) sherds(name key.Key, e *world.BlockEntity) (list []item.Stack) {
+	if name != "minecraft:sherds" || e == nil {
+		return nil
+	}
+	names, _ := e.Extra.List("sherds")
+	stacks, _ := e.Extra.Compound("sherds")
+	for i, side := range [...]string{"back", "left", "right", "front"} {
+		id := key.Key("minecraft:brick")
+		if i < names.Len() {
+			if text, ok := names.Items[i].(string); ok {
+				id = key.Key(text)
+			}
+		} else if text, ok := stacks.String(side); ok {
+			id = key.Key(text)
+		} else if one, ok := stacks.Compound(side); ok {
+			text, _ := one.String("id")
+			id = key.Key(text)
+		}
+		if s := (item.Stack{Item: g.Items.Item(id), Count: 1}); s.Item > 0 {
+			list = append(list, s)
+		}
 	}
 	return list
 }
@@ -563,6 +591,14 @@ func (g *Goods) Experience(tool item.Stack, points int32) int32 {
 		return 0
 	}
 	return points
+}
+
+func (g *Goods) Roast(s item.Stack) (item.Stack, int32, key.Key, bool) {
+	r := g.Book.Cook(recipe.Campfire, s)
+	if r == nil {
+		return item.Stack{}, 0, "", false
+	}
+	return r.Result, r.Ticks, r.Name, true
 }
 
 // Fill scatters the loot over the free slots.

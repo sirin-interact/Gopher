@@ -72,6 +72,7 @@ var outVectors = []struct {
 	{"minecraft:damage_event [entity + pos]", "damage_event", &out.Hurt{ID: 300, Cause: 5, Direct: 6, At: &origin}, "ac02000607013ff000000000000040000000000000004008000000000000"},
 	{"minecraft:entity_event", "entity_event", &out.EntityStatus{ID: 300, Code: registry.EntityEvent{Number: 35}}, "0000012c23"},
 	{"minecraft:set_passengers [empty]", "set_passengers", &out.Passengers{ID: 300}, "ac0200"},
+	{"minecraft:set_entity_link", "set_entity_link", &out.Leash{ID: 300, Holder: 7}, "0000012c00000007"},
 	{"minecraft:take_item_entity", "take_item_entity", &out.Pickup{Item: 7, By: 300, Count: 64}, "07ac0240"},
 	{"minecraft:open_screen", "open_screen", &out.OpenScreen{Container: 1, Menu: 2, Title: text.Text{Value: nbt.NewCompound().Put("translate", "container.chest")}}, "01020a0800097472616e736c617465000f636f6e7461696e65722e636865737400"},
 	{"minecraft:container_close", "container_close", &out.CloseScreen{Container: 1}, "01"},

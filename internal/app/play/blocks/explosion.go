@@ -22,12 +22,13 @@ type Explosion struct {
 	Source *entity.Entity
 	By     *entity.Entity // who is to blame
 	Block  registry.State // the block that exploded, air without one
+	Gust   float32        // it only pushes, with this force, 0 for a real explosion
 }
 
 // Explode lets something explode. It reports false when a listener forbade it.
 func (b *Blocks) Explode(l *tick.Level, x Explosion) bool {
 	return b.of(l).explode(&explosion{
-		at: x.At, power: x.Power, fire: x.Fire, spares: x.Spares, decay: x.Decay, source: x.Source, by: x.By, block: x.Block,
+		at: x.At, power: x.Power, fire: x.Fire, spares: x.Spares, decay: x.Decay, source: x.Source, by: x.By, block: x.Block, gust: x.Gust,
 	})
 }
 
@@ -39,6 +40,7 @@ type explosion struct {
 	decay      bool
 	source, by being
 	block      state
+	gust       float32
 	broken     []pos
 	seen       []uint64 // places the rays reached, one bit each
 	corner     pos
@@ -70,6 +72,10 @@ func (l *level) explode(x *explosion) bool {
 	}
 	// A listener protects blocks, not beings. Those are hurt before it is asked.
 	pushed := l.hurtNear(x)
+	if x.gust > 0 {
+		l.showBlast(x, pushed)
+		return true
+	}
 	blast := &Blast{Level: l.Level, At: x.at, Source: x.source, Block: x.block, Blocks: x.broken, Yield: x.yield}
 	if !l.b.env.Listener.Exploding(blast) {
 		return false
@@ -190,8 +196,9 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 		} else if x.block != block.Air {
 			source = "minecraft:bad_respawn_point"
 		}
-		l.b.env.Beings.Hurt(e, source, damage, x.by, x.source)
-		if e.Removed != entity.Alive {
+		if x.gust > 0 {
+			force *= float64(x.gust)
+		} else if l.b.env.Beings.Hurt(e, source, damage, x.by, x.source); e.Removed != entity.Alive {
 			continue
 		}
 		push := geom.Vec3{X: dx / n * force, Y: dy / n * force, Z: dz / n * force}
@@ -305,5 +312,11 @@ func (l *level) showBlast(x *explosion, pushed map[entity.ID]geom.Vec3) {
 		name = l.b.large
 	}
 	m.Particle, m.Sound = name, l.b.sounds.Explode
+	if x.gust > 0 {
+		m.Particle, m.Sound = l.b.breath, l.b.sounds.WindBurst
+		if x.power >= 2 {
+			m.Particle = l.b.storm
+		}
+	}
 	l.b.env.Beings.Blasted(l.Level, m, pushed)
 }

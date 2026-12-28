@@ -17,8 +17,12 @@ func (s *Entities) Die(e *entity.Entity) {
 	if !alive(e) || l == nil || l.Dead() {
 		return
 	}
-	if p, ok := e.Logic.(*Player); ok {
-		s.WakeUp(p)
+	switch x := e.Logic.(type) {
+	case *Player:
+		s.WakeUp(x)
+	case *Stand:
+		s.fell(e, x, s.Damage(anything), nil)
+		return
 	}
 	s.SetHealth(e, 0)
 	s.die(e, l, s.Damage(anything))

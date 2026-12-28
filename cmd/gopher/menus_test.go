@@ -21,7 +21,7 @@ var menus = []struct {
 	version string // the only one it runs on, here and elsewhere
 	try     func(*evening)
 }{
-	{"zmenu", nil, "26.4.1", tryMenu},
+	{"zmenu", nil, "", tryMenu},
 	{"screamingbedwars", nil, "", tryBedWars},
 	{"cratereloaded", []string{"vaultunlocked", "essentialsx"}, "1.21.11", tryFoodCrate},
 	{"plugmanx", []string{"playerpoints"}, "", tryReloading},

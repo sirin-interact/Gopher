@@ -118,16 +118,15 @@ func (b *Bot) onEntityData(r *layout.Reader) error {
 	return r.Metadata(e.kind)
 }
 
+// onPassengers may be about a vehicle that appears only afterwards. A client takes no notice of it then.
 func (b *Bot) onPassengers(r *layout.Reader) error {
 	vehicle := r.VarInt()
-	if _, err := b.entity(vehicle); err != nil {
-		return err
-	}
+	_, unknown := b.entity(vehicle)
 	riding := false
 	for range r.VarInt() {
 		riding = riding || r.VarInt() == b.self
 	}
-	if riding {
+	if riding && unknown == nil {
 		b.body.vehicle = vehicle
 	} else if b.body.vehicle == vehicle {
 		b.body.vehicle = 0

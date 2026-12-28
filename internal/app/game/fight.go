@@ -10,6 +10,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -21,7 +23,7 @@ func (g *Game) addEntities(listener entities.Listener) (err error) {
 	}
 	complained := map[string]bool{}
 	g.entities, err = entities.New(entities.Env{
-		Data: g.data, Items: g.items, Rules: rules{g}, Audience: audience{g}, Listener: factions{listener, g}, Spells: spells, Loot: g.goods.Loot, Shops: shops{g},
+		Data: g.data, Items: g.items, Rules: rules{g}, Audience: audience{g}, Listener: factions{listener, g}, Spells: spells, Loot: g.goods.Loot, Shops: shops{g}, Stores: stores{g},
 		Sky: heavens{g}, Blasts: ground{g}, Ground: ground{g}, Active: g.chunks.Active, Settings: func(l *tick.Level) entities.Settings { return g.landOf(l.Dim).settings.Beings }, Component: g.opt.Component, Travel: g.travel, Parting: g.part,
 		Seed: g.rand.Uint64(), Warn: func(err error) {
 			if said := err.Error(); !complained[said] {
@@ -40,9 +42,43 @@ func (w ground) Change(l *tick.Level, at geom.BlockPos, to registry.State) bool 
 	return w.blocks.Set(l, at, to, true)
 }
 
+func (w ground) Measured(l *tick.Level, at geom.BlockPos) { w.blocks.Measured(l, at) }
+
 func (w ground) Explode(l *tick.Level, at geom.Vec3, power float32, fire, spares bool, source *entity.Entity) {
 	w.blocks.Explode(l, blocks.Explosion{At: at, Power: power, Fire: fire, Spares: spares, Source: source})
 }
+
+func (w ground) Gust(l *tick.Level, at geom.Vec3, power, push float32, source *entity.Entity) {
+	w.blocks.Explode(l, blocks.Explosion{At: at, Power: power, Spares: true, Source: source, Gust: push})
+}
+
+// stores are the chests and hoppers on vehicles.
+type stores struct{ *Game }
+
+func (w stores) Hold(slots int) entities.Hold { return inventory.New(w.items, slots) }
+
+func (w stores) Fill(l *tick.Level, at geom.BlockPos, table key.Key, seed int64, into entities.Hold) {
+	w.goods.Fill(blocks.Place{Level: l, Pos: at}, table, seed, into)
+}
+
+func (w stores) Show(p *entities.Player, vehicle *entity.Entity, v entities.Hold) bool {
+	who, content := w.personOf(p.Entity), v.(*inventory.Inventory)
+	if who == nil {
+		return false
+	}
+	if w.api != nil {
+		w.api.CargoOf(vehicle)
+	}
+	st := container.Station{Valid: func() bool { return w.entities.Handles(p, vehicle) }}
+	title := w.entities.NameOf(vehicle)
+	if content.Len() == hopperSlots {
+		return who.screen.Open(who.screen.Hopper(st, content), title)
+	}
+	window, err := who.screen.Chest(st, content)
+	return err == nil && who.screen.Open(window, title)
+}
+
+const hopperSlots = 5
 
 // shops shows players what villagers offer.
 type shops struct{ *Game }
@@ -77,7 +113,7 @@ func (g *Game) part(p *entities.Player) {
 
 func (g *Game) attack(p *person, m in.Attack) {
 	p.busy = g.thisTick()
-	if e := p.session.Level().Ents.ByID(entity.ID(m.Entity)); e != nil && !g.spares(p, e) {
+	if e := p.session.Level().Ents.ByID(entity.ID(m.Entity)); e != nil && !p.session.Viewer().Hides(e.UUID) && !g.spares(p, e) {
 		g.entities.Attack(p.body, e)
 	}
 }
@@ -85,7 +121,7 @@ func (g *Game) attack(p *person, m in.Attack) {
 // meet lets a player use an entity, once the plugins have had their say.
 func (g *Game) meet(p *person, m in.Interact) {
 	e := p.session.Level().Ents.ByID(entity.ID(m.Entity))
-	if p.busy = g.thisTick(); e == nil || e == p.body.Entity || p.Spectator() || !g.entities.Reaches(p.body, e) {
+	if p.busy = g.thisTick(); e == nil || e == p.body.Entity || p.Spectator() || !g.entities.Reaches(p.body, e) || p.session.Viewer().Hides(e.UUID) {
 		return
 	}
 	if g.api != nil && !g.api.Meeting(p.body, e, m) {

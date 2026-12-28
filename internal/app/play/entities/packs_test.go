@@ -31,7 +31,12 @@ func newPackLab(t *testing.T, version string, sky *testSky) *lab {
 	if err != nil {
 		t.Fatal(err)
 	}
+	c, err := codec.New(codec.Config{Table: codec.NewTable(), Data: d, Packets: d.Packets})
+	if err != nil {
+		t.Fatal(err)
+	}
 	b := newLabWith(t, d, func(e *Env) {
+		e.Component = c.Component
 		e.Items, e.Loot, e.Sky, e.Shops = items, loot.New(book), sky, &testShop{}
 		e.Warn = func(err error) { t.Error(err) }
 	})
@@ -151,7 +156,7 @@ func TestAnimalsOfEveryVersion(t *testing.T) {
 
 func TestNothingIsLostInAnyVersion(t *testing.T) {
 	for _, version := range versions {
-		t.Run(version, func(t *testing.T) { newPackLab(t, version, &testSky{}).loseNothing() })
+		t.Run(version, func(t *testing.T) { newPackLab(t, version, &testSky{darkness: night}).loseNothing() })
 	}
 }
 
@@ -245,5 +250,53 @@ func TestLooksOnTheWire(t *testing.T) {
 		if !shown[l.class+"."+l.field] {
 			t.Errorf("%s.%s was never set", l.class, l.field)
 		}
+	}
+}
+
+// TestOrnamentsOfEveryVersion hangs up frames and every painting, and looks for all sounds they make.
+func TestOrnamentsOfEveryVersion(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			b := newPackLab(t, version, &testSky{})
+			b.blocks.Fill(-20, 64, -1, 20, 84, -1, "stone")
+			p, _ := b.join("Anna", 0.5, 64, 1.5)
+			b.SetMode(p, Creative)
+			for i, name := range []string{"item_frame", "glow_item_frame", "painting", "armor_stand"} {
+				b.audience.near = nil
+				b.holdsNow(p, name, 1)
+				on, side := geom.BlockPos{X: int32(4*i) - 2, Y: 65, Z: -1}, geom.South
+				if name == "armor_stand" {
+					on, side = geom.BlockPos{X: 2, Y: 63, Z: 3}, geom.Up
+				}
+				b.setPlace(p.Entity, geom.Vec3{X: float64(on.X), Y: 64, Z: 2.5}, geom.Rot{})
+				if !b.UseOn(p, false, on, side, [3]float32{}) {
+					t.Fatalf("no %s", name)
+				}
+				if x, ok := last[*out.Sound](b.audience.near); !ok || x.ID == registry.None {
+					t.Errorf("no sound for %s: %v", name, x)
+				}
+			}
+			for _, class := range []string{"GlowItemFrame", "Painting", "ArmorStand"} {
+				b.again(b.must(class))
+			}
+			for _, sound := range []key.Key{"entity.item_frame.add_item", "entity.glow_item_frame.rotate_item", "entity.item_frame.remove_item", "entity.item_frame.break", "entity.painting.break",
+				"entity.armor_stand.break", "item.lead.tied", "item.lead.untied", "item.lead.break", "item.shears.snip"} {
+				if b.data.ID(sounds, "minecraft:"+sound) == registry.None {
+					t.Errorf("no sound %s", sound)
+				}
+			}
+			for i, size := range b.hangings.sizes {
+				e := b.must("Painting")
+				if !b.Rehang(e, geom.South, registry.ID(i), true) {
+					t.Fatal("it does not change")
+				}
+				box := e.Body.Box()
+				near(t, "width", box.Max.X-box.Min.X, size[0])
+				near(t, "height", box.Max.Y-box.Min.Y, size[1])
+				if blockAt(geom.Vec3{X: box.Min.X + 1e-6, Y: box.Min.Y + 1e-6}) != blockAt(geom.Vec3{X: box.Min.X + 0.5, Y: box.Min.Y + 0.5}) {
+					t.Errorf("%v is between the blocks: %v", size, box)
+				}
+			}
+		})
 	}
 }

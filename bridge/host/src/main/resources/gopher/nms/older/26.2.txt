@@ -1,0 +1,3 @@
+# What 26.3 changed. The first lines of 26.3.txt say how to read this.
+
+was net.minecraft.world.entity.UpdateInterval int

@@ -1,0 +1,4 @@
+name: GrottoPlugin
+version: '1'
+main: grotto.GrottoPlugin
+api-version: '1.21'

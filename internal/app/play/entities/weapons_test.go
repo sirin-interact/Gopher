@@ -274,9 +274,12 @@ func TestColorsOfLambs(t *testing.T) {
 
 // testGround refuses to change the first blocks that mobs want to change.
 type testGround struct {
-	b       *lab
-	refused int
+	b        *lab
+	refused  int
+	measured []geom.BlockPos
 }
+
+func (g *testGround) Measured(_ *tick.Level, at geom.BlockPos) { g.measured = append(g.measured, at) }
 
 func (g *testGround) Change(l *tick.Level, at geom.BlockPos, to registry.State) bool {
 	if g.refused > 0 {

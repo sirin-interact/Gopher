@@ -54,13 +54,15 @@ type behavior struct {
 	blown  func(l *level, p pos, s state) // by an explosion that destroyed it
 
 	entity  func(l *level, p pos, s state) entityData
-	emptied func(l *level, p pos, s state) // before the block entity goes
+	emptied func(l *level, p pos, s state)           // before the block entity goes
+	stored  func(l *level, p pos, s state, slot int) // after a change of its inventory
 	read    func(b *Blocks, saved *nbt.Compound) entityData
 	run     func(l *level, p pos, s state, e *world.BlockEntity)
 	runs    func(l *level, p pos, s state) // power of a rail
 
-	traits traits
-	grows  face // of vines and the like
+	traits  traits
+	cabinet cabinet
+	grows   face // of vines and the like
 }
 
 // traits tell what a block is to other blocks.
@@ -160,6 +162,9 @@ type kind struct {
 	// partner is the other block it is made with: head or body of a plant, the fruit of a stem, the wall form of a torch.
 	partner, second  state
 	other            registry.ID // the head of a body or the body of a head
+	bloom            bloomKind
+	root             state // the rock that a spike grows from
+	thud             string
 	number           float32
 	delay            int32
 	feature          key.Key
@@ -187,6 +192,7 @@ func (b *Blocks) learnKinds() {
 	b.learnSupport()
 	b.learnAging()
 	b.learnForms()
+	b.learnBlooms()
 }
 
 func (b *Blocks) stateOf(name any, fallback state) state {
@@ -220,6 +226,12 @@ func (b *Blocks) learnExtra(info *registry.Block, k *kind) {
 	k.number = number(x["growPerTickProbability"], number(x["maxWeight"], number(x["fireDamage"], 0)))
 	k.delay = int32(number(x["ticksToStayPressed"], 0))
 	k.lidOpen, k.lidShut = b.soundNamed(x["openSound"]), b.soundNamed(x["closeSound"])
+	if k.is(spike) {
+		k.root, k.thud = b.stateNumber(x["blockToGrowOn"]), spikeThuds[info.Class]
+		if k.root == block.Air {
+			k.root = b.known.dripstone
+		}
+	}
 	if x["isSticky"] == true {
 		k.traits |= sticky
 	}

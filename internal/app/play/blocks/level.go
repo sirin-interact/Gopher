@@ -111,7 +111,7 @@ func (l *level) inside(p pos) bool {
 	return p.Y >= l.Dim.MinY && p.Y < l.Dim.MinY+l.Dim.Height()
 }
 
-func (l *level) place(p pos, s state) Place { return Place{l.Level, p, s} }
+func (l *level) place(p pos, s state) Place { return Place{Level: l.Level, Pos: p, State: s} }
 
 func (l *level) rule(name key.Key) int32 { return l.b.env.Rules.Rule(l.Level, name) }
 

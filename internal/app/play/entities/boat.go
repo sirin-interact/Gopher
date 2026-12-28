@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
 // Boat is the logic of boats and rafts. While a player rows, its client moves the boat.
@@ -80,8 +81,11 @@ func (x *Boat) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 	if w.room.void(b.Pos.Y) {
 		return append(dst, removeLater(e.ID))
 	}
-	if x.rowed(w, e) {
+	if x.noticed = w.notice(b); x.rowed(w, e) {
 		b.Vel = geom.Vec3{}
+		if x.noticed {
+			dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.work})
+		}
 		return dst
 	}
 	im := w.space.Immerse(b, 0)
@@ -93,7 +97,7 @@ func (x *Boat) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 		return dst
 	}
 	b.Vel = plus(b.Vel, x.pushed)
-	if x.taking != 0 {
+	if x.taking != 0 || x.noticed {
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.work})
 	}
 	return dst
@@ -214,6 +218,8 @@ func (x *Boat) paddle(s *Entities, e *entity.Entity, left, right bool) {
 	e.Set(s.known.paddleLeft, left)
 	e.Set(s.known.paddleRight, right)
 }
+
+func (x *Boat) save(_ *Entities, _ *entity.Entity, c *nbt.Compound) { x.cargo.save(c) }
 
 func (x *Boat) settle(s *Entities, e *entity.Entity) {
 	x.show(s, e)

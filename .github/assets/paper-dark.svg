@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 268" width="760" height="268" role="img" aria-label="Median tick time. 100 players: Paper 22.3 ms, Gopher 3.1 ms. 200 players: Paper 36.5 ms, Gopher 5.0 ms. A tick must stay below 50 ms." font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif">
+<text x="16" y="26" font-size="15" fill="#f0f6fc" font-weight="700" text-anchor="start">Median tick time</text>
+<text x="140" y="26" font-size="12.5" fill="#9198a1" font-weight="400" text-anchor="start">lower is better</text>
+<rect x="574" y="16" width="12" height="12" rx="2" fill="#2ba3cc"/>
+<text x="592" y="27" font-size="13" fill="#f0f6fc" font-weight="400" text-anchor="start">Gopher</text>
+<rect x="662" y="16" width="12" height="12" rx="2" fill="#e76624"/>
+<text x="680" y="27" font-size="13" fill="#f0f6fc" font-weight="400" text-anchor="start">Paper</text>
+<path d="M108 58V216" fill="none" stroke="#9198a1" stroke-width="1" />
+<text x="108" y="236" font-size="12" fill="#9198a1" font-weight="400" text-anchor="middle">0 ms</text>
+<path d="M219.273 58V216" fill="none" stroke="#3d444d" stroke-width="1" />
+<text x="219.273" y="236" font-size="12" fill="#9198a1" font-weight="400" text-anchor="middle">10</text>
+<path d="M330.545 58V216" fill="none" stroke="#3d444d" stroke-width="1" />
+<text x="330.545" y="236" font-size="12" fill="#9198a1" font-weight="400" text-anchor="middle">20</text>
+<path d="M441.818 58V216" fill="none" stroke="#3d444d" stroke-width="1" />
+<text x="441.818" y="236" font-size="12" fill="#9198a1" font-weight="400" text-anchor="middle">30</text>
+<path d="M553.091 58V216" fill="none" stroke="#3d444d" stroke-width="1" />
+<text x="553.091" y="236" font-size="12" fill="#9198a1" font-weight="400" text-anchor="middle">40</text>
+<text x="664.364" y="236" font-size="12" fill="#9198a1" font-weight="400" text-anchor="middle">50</text>
+<path d="M664.364 58V216" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="664.364" y="254" font-size="12" fill="#9198a1" font-weight="400" text-anchor="middle">limit of a tick</text>
+<text x="94" y="103" font-size="13" fill="#f0f6fc" font-weight="400" text-anchor="end">100 players</text>
+<path d="M108 74H138.495q4 0 4 4v16q0 4 -4 4H108z" fill="#2ba3cc"/>
+<text x="150.495" y="91" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">3.1</text>
+<path d="M108 100H352.138q4 0 4 4v16q0 4 -4 4H108z" fill="#e76624"/>
+<text x="364.138" y="117" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">22.3</text>
+<text x="94" y="177" font-size="13" fill="#f0f6fc" font-weight="400" text-anchor="end">200 players</text>
+<path d="M108 148H159.636q4 0 4 4v16q0 4 -4 4H108z" fill="#2ba3cc"/>
+<text x="171.636" y="165" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">5.0</text>
+<path d="M108 174H510.145q4 0 4 4v16q0 4 -4 4H108z" fill="#e76624"/>
+<text x="522.145" y="191" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">36.5</text>
+</svg>

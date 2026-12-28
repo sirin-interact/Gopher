@@ -1215,6 +1215,8 @@ type Core interface {
 	BlockEdit(w int32, list []Cells) ([]int32, error)                                                                          // op 490, main, loads
 	BlockReact(w int32, list []Cells, placed bool, neighbours bool) error                                                      // op 491, main
 	BlockFit(w int32, p geom.BlockPos, s registry.State) (registry.State, error)                                               // op 492, main, loads
+	EntityHang(id int32, face uint8, variant string, force bool) (bool, error)                                                 // op 540, main
+	EntityLead(id int32, holder int32) (bool, error)                                                                           // op 541, main
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.
@@ -1500,3 +1502,7 @@ func (Unsupported) BlockReact(int32, []Cells, bool, bool) error       { return E
 func (Unsupported) BlockFit(int32, geom.BlockPos, registry.State) (ret registry.State, err error) {
 	return ret, ErrUnsupported
 }
+func (Unsupported) EntityHang(int32, uint8, string, bool) (ret bool, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) EntityLead(int32, int32) (ret bool, err error) { return ret, ErrUnsupported }

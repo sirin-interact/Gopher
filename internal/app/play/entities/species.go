@@ -37,7 +37,7 @@ type species struct {
 func animal(voice string, fear, hunger, family float64, diet key.Key) *species {
 	return &species{
 		goals: []goal{
-			staysAfloat(0), panics(1, fear), breeds(2, 1), tempted(3, hunger), followsParent(4, family), stroll(5, 1), watches(6, 6), glances(7),
+			staysAfloat(0), panics(1, fear), breeds(2, 1), tempted(3, hunger), heels(4, 1), followsParent(4, family), stroll(5, 1), watches(6, 6), glances(7),
 		},
 		costs: path.Plain, voice: voice, loud: 0.4, calls: 120, worth: 1, diet: diet, grazes: true, breeds: true,
 	}
@@ -115,7 +115,7 @@ func newKinds() map[string]*species {
 func (s *Entities) readKinds() {
 	known := newKinds()
 	s.kinds = make([]*species, len(s.data.Entities))
-	s.classes = map[string][]registry.ID{}
+	s.classes, s.carriers = map[string][]registry.ID{}, nil
 	flights := newFlights()
 	s.flights = make([]*flight, len(s.data.Entities))
 	for i := range s.data.Entities {
@@ -124,6 +124,9 @@ func (s *Entities) readKinds() {
 		if k := known[info.Class]; k != nil {
 			k.food = s.data.Tags[itemTypes][k.diet]
 			s.kinds[i] = k
+		}
+		if slotsOn(info) > 0 {
+			s.carriers = append(s.carriers, registry.ID(i))
 		}
 		for _, class := range info.Classes {
 			s.classes[class] = append(s.classes[class], registry.ID(i))

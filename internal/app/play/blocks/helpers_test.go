@@ -288,6 +288,8 @@ func (*news) Chunk(*tick.Level, geom.ChunkPos, out.Message) {}
 
 // crowd holds the entities.
 type crowd struct {
+	frames  map[pos]int                  // that look east
+	cargo   map[*entity.Entity]Inventory // of vehicles
 	scene   *scene
 	store   *entity.Index
 	types   *entity.Types
@@ -301,11 +303,21 @@ type crowd struct {
 	hatched []key.Key
 	shots   int
 	portals int
+	ailing  []key.Key
+	refuses bool // everything that spawners let out
+	refused int
+	pushed  geom.Vec3
 }
+
+func (c *crowd) Afflict(_ *entity.Entity, effect key.Key, _, _ int32, _ bool, _ string) {
+	c.ailing = append(c.ailing, effect)
+}
+
+func (c *crowd) Push(e *entity.Entity, v geom.Vec3) { c.pushed, e.Body.Vel = v, v }
 
 func (c *crowd) Describe(e *entity.Entity) Being {
 	name := c.scene.data.Entities[e.Type].Key
-	living := name == "minecraft:cow" || name == "minecraft:player"
+	living := name == "minecraft:cow" || name == "minecraft:stray" || name == "minecraft:player"
 	return Being{Eyes: 0.5, Living: living, InTheWay: living, Weighs: true, Burning: c.burning}
 }
 
@@ -322,8 +334,28 @@ func (c *crowd) add(kind string, at geom.Vec3) *entity.Entity {
 	return c.Spawn(nil, c.scene.data.ID("minecraft:entity_type", key.MC(kind)), at, geom.Vec3{}, nil)
 }
 
-func (c *crowd) Hatch(_ *tick.Level, kind key.Key, _ geom.Vec3) { c.hatched = append(c.hatched, kind) }
-func (c *crowd) Remove(_ *tick.Level, e *entity.Entity)         { c.store.Remove(e.ID, entity.Discarded) }
+func (c *crowd) Hatch(_ *tick.Level, kind key.Key, _ geom.Vec3, _ string) bool {
+	c.hatched = append(c.hatched, kind)
+	return !c.refuses
+}
+
+func (c *crowd) Release(_ Place, b *Brood) Birth {
+	if c.refuses {
+		c.refused++
+		return Refused
+	}
+	kind, _ := b.Being.String("id")
+	if int32(len(c.hatched)) >= b.Crowd {
+		return Crowded
+	}
+	c.hatched = append(c.hatched, key.Key(kind))
+	if b.Trial {
+		b.Born = c.add("cow", geom.Vec3{X: 0.5, Y: 1, Z: 3.5})
+	}
+	return Born
+}
+
+func (c *crowd) Remove(_ *tick.Level, e *entity.Entity) { c.store.Remove(e.ID, entity.Discarded) }
 
 func (c *crowd) Pop(_ *tick.Level, _ geom.BlockPos, s item.Stack) {
 	if c.dropped == nil {
@@ -346,6 +378,14 @@ func (*crowd) Ignite(*entity.Entity, int32)     {}
 func (c *crowd) InPortal(*entity.Entity, Place) { c.portals++ }
 func (*crowd) Douse(*entity.Entity) bool        { return false }
 
+func (*crowd) Dislodge(*entity.Entity) bool                 { return false }
+func (*crowd) Tie(*entity.Entity, geom.BlockPos, bool) bool { return false }
+func (c *crowd) Signal(_ *tick.Level, at geom.BlockPos, side geom.Face) int {
+	if n, ok := c.frames[at]; ok && side == geom.East {
+		return n
+	}
+	return -1
+}
 func (*crowd) PlayerNear(*tick.Level, geom.Vec3, float64) bool                { return true }
 func (c *crowd) Blasted(*tick.Level, *out.Explosion, map[entity.ID]geom.Vec3) { c.blasts++ }
 
@@ -386,6 +426,12 @@ type shelf struct {
 }
 
 func (g goods) Inventory(n int) Inventory { return &shelf{slots: make([]item.Stack, n)} }
+
+// Roast makes the item with the next number in ten ticks of everything but bone meal.
+func (goods) Roast(s item.Stack) (item.Stack, int32, key.Key, bool) {
+	return item.Stack{Item: s.Item + 1, Count: 1}, 10, "test:meal", s.Item > 0
+}
+
 func (goods) Fill(_ Place, _ key.Key, _ int64, into Inventory) {
 	into.Set(0, item.Stack{Item: 1, Count: 1})
 }
@@ -549,6 +595,7 @@ type builder struct {
 	scene     *scene
 	body      *entity.Entity
 	hands     [2]item.Stack
+	bar       [9]item.Stack
 	creative  bool
 	spectator bool
 	sneaking  bool
@@ -601,6 +648,20 @@ func (b *builder) SetHeld(off bool, s item.Stack) {
 	}
 }
 
+func (b *builder) Slot(i int) item.Stack {
+	if i == 0 {
+		return b.hands[0]
+	}
+	return b.bar[i]
+}
+
+func (b *builder) SetSlot(i int, s item.Stack) {
+	if i == 0 {
+		b.hands[0] = s
+	}
+	b.bar[i] = s
+}
+
 func (b *builder) hold(name string, count int32) {
 	id := b.scene.data.ID("minecraft:item", key.MC(name))
 	if id == registry.None {
@@ -640,3 +701,14 @@ func entityOf(s *scene, p pos, saved *nbt.Compound) *world.BlockEntity {
 }
 
 var _ cmds.Blocks = (*Blocks)(nil)
+
+func (c *crowd) CargoIn(_ *tick.Level, in geom.AABB) (*entity.Entity, Inventory) {
+	for e, v := range c.cargo {
+		if p := e.Body.Pos; e.Removed == entity.Alive && p.X >= in.Min.X && p.X < in.Max.X && p.Y >= in.Min.Y && p.Y < in.Max.Y && p.Z >= in.Min.Z && p.Z < in.Max.Z {
+			return e, v
+		}
+	}
+	return nil, nil
+}
+
+func (c *crowd) Cargo(e *entity.Entity) Inventory { return c.cargo[e] }

@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -31,6 +32,8 @@ func (s *Entities) Dispense(kind string, d Dispenser) (left item.Stack, ok bool)
 		return used, s.Spawn(d.Level, s.data.Items[d.Item.Item].Entity, middle(front), Dispensed) != nil
 	case "place_boat":
 		return used, s.dispenseBoat(d, front)
+	case "place_armor_stand":
+		return used, s.dispenseStand(d, front)
 	case "place_minecart":
 		return used, s.dispenseCart(d, front)
 	case "equip":
@@ -52,12 +55,17 @@ func facing(side geom.Face) geom.Vec3 {
 	return geom.Vec3{X: float64(p.X), Y: float64(p.Y), Z: float64(p.Z)}
 }
 
+// dispensed are the items that fly out of a dispenser although nobody can throw them.
+var dispensed = map[key.Key]key.Key{"minecraft:fire_charge": "minecraft:small_fireball", rocketItem: rocketItem}
+
 func (s *Entities) dispenseShot(d Dispenser) bool {
 	x := Shot{Item: d.Item.WithCount(1), Way: facing(d.Way), Force: d.How.Power, Spread: d.How.Uncertainty, Pickup: Anybody}
 	if s.data.Tagged(itemTypes, "minecraft:arrows", d.Item.Item) {
 		x.Kind = s.arrowKind(d.Item)
 	} else if how, ok := throws[s.data.Items[d.Item.Item].Key]; ok {
 		x.Kind = s.Types.ID(how.kind)
+	} else if kind, ok := dispensed[s.data.Items[d.Item.Item].Key]; ok {
+		x.Kind = s.Types.ID(kind)
 	} else {
 		return false
 	}
@@ -86,7 +94,7 @@ func (s *Entities) dispenseBoat(d Dispenser, front geom.BlockPos) bool {
 	case !wet(beside(front, geom.Down)):
 		return false
 	}
-	return s.Launch(d.Level, kind, at, yawTo(facing(d.Way))) != nil
+	return s.launch(d.Level, kind, at, yawTo(facing(d.Way)), d.Item, nil) != nil
 }
 
 func (s *Entities) dispenseCart(d Dispenser, front geom.BlockPos) bool {
@@ -98,7 +106,7 @@ func (s *Entities) dispenseCart(d Dispenser, front geom.BlockPos) bool {
 		if state, _ := d.Level.Blocks.Get(p); s.tracks[state] != nil {
 			at := middle(p)
 			at.Y += railHeight
-			return s.Launch(d.Level, kind, at, 0) != nil
+			return s.launch(d.Level, kind, at, 0, d.Item, nil) != nil
 		}
 	}
 	return false
@@ -135,6 +143,14 @@ func (s *Entities) dispenseArmor(d Dispenser, front geom.BlockPos) bool {
 				continue
 			}
 			p.Inventory.Set(slot, one)
+			return true
+		}
+		if x, ok := e.Logic.(*Stand); ok {
+			disabled, _ := e.Extra.Int32("DisabledSlots")
+			if x.Gear[gear].Count > 0 || disabled>>disabledBits[gear]&1 != 0 {
+				continue
+			}
+			s.wear(e, l, uint8(gear), one)
 			return true
 		}
 		if m, ok := e.Logic.(*Mob); !ok || l.Gear[gear].Count > 0 || !limited && (m.kind == nil || !s.Types.Info(e.Type).Is("Monster")) {

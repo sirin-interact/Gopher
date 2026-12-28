@@ -255,11 +255,13 @@ final class Hollow {
         return handle;
     }
 
-    private void join(Object handle, HostPlayer player, Object known) {
+    /** Like on a real server, there is no connection before the player joins. */
+    private void join(Object handle, HostPlayer player, Object connection) {
         call(handle, "setId", player.getEntityId());
-        set(handle, "early", known == null);
-        Object connection = known != null ? known
-                : create(type("network.Connection"), constant(type("network.protocol.PacketFlow"), "SERVERBOUND"));
+        set(handle, "early", connection == null);
+        if (connection == null) {
+            return;
+        }
         Object listener = Official.get(connection, "packetListener");
         if (!type("server.network.ServerGamePacketListenerImpl").isInstance(listener)) {
             listener = allocate(type("server.network.ServerGamePacketListenerImpl"));

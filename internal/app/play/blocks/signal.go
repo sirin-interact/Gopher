@@ -594,8 +594,12 @@ func (l *level) measuredInput(p pos, s state) int {
 	if n < fullPower && t.Any(there, registry.Conducts) {
 		at = block.Next(at, side)
 		there = l.get(at)
+		framed := l.b.env.Beings.Signal(l.Level, at, side)
 		if k := l.kind(there); k.measure != nil {
-			n = k.measure(l, at, there)
+			framed = max(framed, k.measure(l, at, there))
+		}
+		if framed >= 0 {
+			n = framed
 		}
 	}
 	return n

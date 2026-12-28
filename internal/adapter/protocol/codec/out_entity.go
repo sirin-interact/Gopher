@@ -64,6 +64,10 @@ func addEntities(t *Table) {
 		e.VarInt(m.ID)
 		e.VarInts(m.Riders)
 	}, "set_passengers")
+	Out(t, 774, func(e *Encoder, m *out.Leash) {
+		e.I32(m.ID)
+		e.I32(m.Holder)
+	}, "set_entity_link")
 	Out(t, 774, func(e *Encoder, m *out.Animation) {
 		e.VarInt(m.ID)
 		e.U8(e.Ordinal(animations, m.Code))

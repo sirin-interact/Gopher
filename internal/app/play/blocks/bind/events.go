@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -323,6 +324,16 @@ func (l Events) Dispensing(at blocks.Place, s *item.Stack, speed *geom.Vec3) boo
 	e := event.BlockDispense{W: int32(at.Level.Index), Block: at.Pos, It: *s, Vel: *speed}
 	l.Bus.Fire(&e)
 	*s, *speed = e.It, e.Vel
+	return !e.Cancelled
+}
+
+func (l Events) Cooking(at blocks.Place, food item.Stack, meal *item.Stack, recipe key.Key) bool {
+	if !l.Bus.Wants(event.KindBlockCook) {
+		return true
+	}
+	e := event.BlockCook{W: int32(at.Level.Index), Block: at.Pos, Source: food, Result: *meal, Recipe: string(recipe)}
+	l.Bus.Fire(&e)
+	*meal = e.Result
 	return !e.Cancelled
 }
 

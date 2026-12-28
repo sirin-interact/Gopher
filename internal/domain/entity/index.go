@@ -284,7 +284,7 @@ func (x *Index) Sweep() {
 	x.gone = x.gone[:0]
 }
 
-func (x *Index) widen(e *Entity) { x.reach = max(x.reach, float64(e.Body.Size.Width)/2) }
+func (x *Index) widen(e *Entity) { x.reach = max(x.reach, e.Body.half()) }
 
 func byID(e *Entity, id ID) int { return cmp.Compare(e.ID, id) }
 

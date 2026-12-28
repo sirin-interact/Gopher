@@ -126,6 +126,12 @@ func (s *Entities) Load(c *nbt.Compound) (*entity.Entity, error) {
 			s.loadVessel(e, c)
 		case s.Types.Info(kind).Class == "AreaEffectCloud":
 			s.loadCloud(e, c)
+		case s.Types.Info(kind).Is("HangingEntity"):
+			s.loadHanging(e, c)
+		case s.isStand(kind):
+			s.loadStand(e, c)
+		case s.Types.Info(kind).Class == "LeashFenceKnotEntity":
+			s.fasten(e, blockAt(e.Body.Pos))
 		default:
 			s.dressUp(e)
 		}

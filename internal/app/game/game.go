@@ -296,7 +296,10 @@ func (o looks) Data(e *entity.Entity) int32 {
 	return o.Entities.Data(e)
 }
 
-func (looks) Details(e *entity.Entity, dst []out.Message) []out.Message {
+func (o looks) Details(e *entity.Entity, dst []out.Message) []out.Message {
+	if lead := o.LeadOf(e); lead != nil {
+		dst = append(dst, lead)
+	}
 	l := entities.LivingOf(e)
 	if l == nil {
 		return dst

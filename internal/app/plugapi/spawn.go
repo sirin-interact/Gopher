@@ -45,6 +45,7 @@ func (a *API) make(where Loc, kind int32, data any) (*entity.Entity, error) {
 	}
 	saved.Put("id", string(a.data.Entities[kind].Key)).Put("Pos", nbt.NewList(nbt.Double, p.X, p.Y, p.Z))
 	saved.Put("Rotation", nbt.NewList(nbt.Float, r.Yaw, r.Pitch))
+	a.ornament(kind, entities.Place{Level: l, Pos: p}, saved)
 	e, err := a.game.Entities.Load(a.named(saved))
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrArgument, err)
@@ -85,7 +86,8 @@ const (
 // launchSpeeds are those of projectiles that do not fly at the usual speed.
 var launchSpeeds = map[key.Key]float64{
 	"minecraft:arrow": 3, "minecraft:spectral_arrow": 3, "minecraft:trident": 2.5, "minecraft:splash_potion": 0.5, "minecraft:lingering_potion": 0.5,
-	"minecraft:experience_bottle": 0.7,
+	"minecraft:experience_bottle": 0.7, "minecraft:firework_rocket": 0.5,
+	"minecraft:fireball": 0.1, "minecraft:small_fireball": 0.1, "minecraft:wither_skull": 0.1, "minecraft:dragon_fireball": 0.1,
 }
 
 // EntityLaunch lets a being shoot or throw something. It returns -1 when another plugin refused.

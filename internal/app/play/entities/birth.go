@@ -27,6 +27,8 @@ const (
 	Summoned  Reason = "COMMAND"
 	Dispensed Reason = "DISPENSE_EGG"
 	ByPlugin  Reason = "CUSTOM"
+	FromCage  Reason = "SPAWNER"
+	FromTrial Reason = "TRIAL_SPAWNER"
 	ByDefault Reason = "DEFAULT"
 )
 
@@ -86,7 +88,7 @@ func (s *Entities) Introduce(e *entity.Entity, l *tick.Level, why Reason) (bool,
 	if l.Ents.ByUUID(e.UUID) != nil {
 		return false, ErrDuplicate
 	}
-	if LivingOf(e) != nil && !s.welcome(e, l, why) || l.Ents.ByID(e.ID) != nil {
+	if (LivingOf(e) != nil || isVessel(e)) && !s.welcome(e, l, why) || !alive(e) || l.Ents.ByID(e.ID) != nil {
 		return false, nil
 	}
 	return true, s.Enter(e, l)

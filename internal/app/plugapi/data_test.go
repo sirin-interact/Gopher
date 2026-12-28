@@ -20,6 +20,7 @@ var serializerOf = map[string]string{
 	"DATA_STINGER_COUNT_ID": "int", "SLEEPING_POS_ID": "optional_block_pos", "DATA_PLAYER_MAIN_HAND": "humanoid_arm",
 	"DATA_PLAYER_MODE_CUSTOMISATION": "byte", "DATA_PLAYER_ABSORPTION_ID": "float", "DATA_SCORE_ID": "int", "DATA_VALUE": "int", "DATA_ITEM": "item_stack",
 	"DATA_MOB_FLAGS_ID": "byte", "DATA_BABY_ID": "boolean", "DATA_VARIANT_ID": "cow_variant", "DATA_HEAD": "rotations",
+	"DATA_DIRECTION": "direction", "DATA_ROTATION": "int", "DATA_PAINTING_VARIANT_ID": "painting_variant", "DATA_CLIENT_FLAGS": "byte", "DATA_HEAD_POSE": "rotations",
 }
 
 const testRules = `{"commands.gamemode.success.self":"Set own game mode to %s","commands.time.set.absolute":"Set %s to %s"}`

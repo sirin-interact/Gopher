@@ -128,6 +128,14 @@ const (
 	KindGearChange              Kind = 187
 	KindPlayerSpawnPlace        Kind = 188
 	KindPlayerVelocity          Kind = 189
+	KindSpawnerSpawn            Kind = 190
+	KindBlockCook               Kind = 191
+	KindPlayerFrameChange       Kind = 196
+	KindPlayerArmorStand        Kind = 197
+	KindEntityLeash             Kind = 198
+	KindEntityUnleash           Kind = 199
+	KindFireworkExplode         Kind = 207
+	KindPlayerElytraBoost       Kind = 208
 )
 
 func (c *Cancel) SetCancelled(v bool) { c.Cancelled = v }
@@ -327,14 +335,15 @@ func (*PlayerCommandPreprocess) Kind() Kind { return KindPlayerCommandPreprocess
 
 type EntityDamage struct { // event 22
 	Cancel
-	ID     int32
-	Cause  string
-	Type   int32
-	By     int32
-	Direct int32
-	Block  geom.BlockPos
-	Damage float64   // mut
-	Parts  []float64 // mut
+	ID      int32
+	Cause   string
+	Type    int32
+	By      int32
+	Direct  int32
+	Block   geom.BlockPos
+	Refused bool
+	Damage  float64   // mut
+	Parts   []float64 // mut
 }
 
 func (*EntityDamage) Kind() Kind { return KindEntityDamage }
@@ -848,6 +857,7 @@ type HangingPlace struct { // event 91
 	ID    int32
 	Block geom.BlockPos
 	Face  uint8
+	Hand  uint8
 	It    item.Stack
 }
 
@@ -1376,3 +1386,84 @@ type PlayerVelocity struct { // event 189
 }
 
 func (*PlayerVelocity) Kind() Kind { return KindPlayerVelocity }
+
+type SpawnerSpawn struct { // event 190
+	Cancel
+	Info  EntityInfo
+	W     int32
+	Block geom.BlockPos
+}
+
+func (*SpawnerSpawn) Kind() Kind { return KindSpawnerSpawn }
+
+type BlockCook struct { // event 191
+	Cancel
+	W      int32
+	Block  geom.BlockPos
+	Source item.Stack
+	Result item.Stack // mut
+	Recipe string
+}
+
+func (*BlockCook) Kind() Kind { return KindBlockCook }
+
+type PlayerFrameChange struct { // event 196
+	Cancel
+	P    int32
+	ID   int32
+	It   item.Stack // mut
+	What uint8
+}
+
+func (*PlayerFrameChange) Kind() Kind { return KindPlayerFrameChange }
+
+type PlayerArmorStand struct { // event 197
+	Cancel
+	P    int32
+	ID   int32
+	Held item.Stack
+	Worn item.Stack
+	Slot uint8
+	Hand uint8
+}
+
+func (*PlayerArmorStand) Kind() Kind { return KindPlayerArmorStand }
+
+type EntityLeash struct { // event 198
+	Cancel
+	ID     int32
+	Holder int32
+	P      int32
+	Hand   uint8
+}
+
+func (*EntityLeash) Kind() Kind { return KindEntityLeash }
+
+type EntityUnleash struct { // event 199
+	Cancel
+	ID     int32
+	P      int32
+	Reason string
+	Hand   uint8
+	Drop   bool // mut
+}
+
+func (*EntityUnleash) Kind() Kind { return KindEntityUnleash }
+
+type FireworkExplode struct { // event 207
+	Cancel
+	ID int32
+}
+
+func (*FireworkExplode) Kind() Kind { return KindFireworkExplode }
+
+type PlayerElytraBoost struct { // event 208
+	Cancel
+	P       int32
+	ID      int32
+	It      item.Stack
+	Hand    uint8
+	Consume bool // mut
+}
+
+func (*PlayerElytraBoost) Kind() Kind { return KindPlayerElytraBoost }

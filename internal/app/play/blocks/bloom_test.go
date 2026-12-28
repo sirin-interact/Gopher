@@ -1,0 +1,150 @@
+package blocks
+
+import (
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+)
+
+func TestEyeblossomsFollowTheNight(t *testing.T) {
+	whereKnown(t, "minecraft:open_eyeblossom", func(t *testing.T, s *scene) {
+		s.fill(p3(-5, 0, -5), p3(5, 0, 5), "dirt")
+		s.put(p3(0, 1, 0), "closed_eyeblossom")
+		s.put(p3(2, 1, 0), "closed_eyeblossom")
+		randomBlossom(s.l, p3(0, 1, 0), s.l.get(p3(0, 1, 0)))
+		s.expect(p3(0, 1, 0), "closed_eyeblossom")
+		s.sky.time = 14000
+		randomBlossom(s.l, p3(0, 1, 0), s.l.get(p3(0, 1, 0)))
+		s.expect(p3(0, 1, 0), "open_eyeblossom")
+		s.expect(p3(2, 1, 0), "closed_eyeblossom")
+		s.run(20)
+		s.expect(p3(2, 1, 0), "open_eyeblossom")
+		s.sky.time = 24000
+		randomBlossom(s.l, p3(2, 1, 0), s.l.get(p3(2, 1, 0)))
+		s.run(20)
+		s.expect(p3(0, 1, 0), "closed_eyeblossom")
+	})
+}
+
+func TestWitherRosesHurt(t *testing.T) {
+	whereKnown(t, "minecraft:wither_rose", func(t *testing.T, s *scene) {
+		s.fill(p3(0, 0, 0), p3(0, 0, 0), "dirt")
+		s.put(p3(0, 1, 0), "wither_rose")
+		s.b.Inside(s.l.Level, s.crowd.add("cow", geom.Vec3{X: 0.5, Y: 1, Z: 0.5}))
+		if len(s.crowd.ailing) != 1 || s.crowd.ailing[0] != "minecraft:wither" {
+			t.Errorf("the rose causes %v", s.crowd.ailing)
+		}
+	})
+}
+
+func TestEggsHatch(t *testing.T) {
+	whereKnown(t, "minecraft:sniffer_egg", func(t *testing.T, s *scene) {
+		s.put(p3(0, 1, 0), "sniffer_egg")
+		s.until(3*(snifferStage+snifferLate), "a sniffer", func() bool { return len(s.crowd.hatched) > 0 })
+		if s.expect(p3(0, 1, 0), "air"); s.crowd.hatched[0] != "minecraft:sniffer" {
+			t.Errorf("%v hatches", s.crowd.hatched)
+		}
+	})
+	whereKnown(t, "minecraft:frogspawn", func(t *testing.T, s *scene) {
+		s.raw(p3(0, 0, 0), "water")
+		s.put(p3(0, 1, 0), "frogspawn")
+		s.until(spawnMost, "tadpoles", func() bool { return len(s.crowd.hatched) > 0 })
+		if n := len(s.crowd.hatched); n < 2 || n > mostTadpoles || s.crowd.hatched[0] != "minecraft:tadpole" {
+			t.Errorf("%v hatch", s.crowd.hatched)
+		}
+	})
+	whereKnown(t, "minecraft:dried_ghast", func(t *testing.T, s *scene) {
+		s.put(p3(0, 1, 0), "dried_ghast[waterlogged=false]")
+		s.run(ghastStage + 1)
+		s.expect(p3(0, 1, 0), "dried_ghast[hydration=0]")
+		s.put(p3(0, 1, 0), "dried_ghast[waterlogged=true]")
+		s.run(ghastStage)
+		s.expect(p3(0, 1, 0), "dried_ghast[hydration=1]")
+		s.run(3 * ghastStage)
+		if len(s.crowd.hatched) != 1 || s.crowd.hatched[0] != "minecraft:happy_ghast" {
+			t.Errorf("%v hatches", s.crowd.hatched)
+		}
+	})
+}
+
+func TestBoneMealOnSmallPlants(t *testing.T) {
+	whereKnown(t, "minecraft:firefly_bush", func(t *testing.T, s *scene) {
+		p := s.player()
+		p.stand(0.5, 1, -1.5, 0, 0)
+		s.fill(p3(-3, 0, -3), p3(3, 0, 3), "dirt")
+		count := func(name string) (n int) {
+			for _, at := range []pos{p3(0, 1, 0), p3(1, 1, 0), p3(-1, 1, 0), p3(0, 1, 1), p3(0, 1, -1)} {
+				if s.name(at) == name {
+					n++
+				}
+			}
+			return n
+		}
+		s.put(p3(0, 1, 0), "firefly_bush")
+		p.hold("bone_meal", 9)
+		p.click(p3(0, 1, 0), geom.Up)
+		if n := count("firefly_bush"); n != 2 {
+			t.Errorf("%d bushes", n)
+		}
+		s.fill(p3(-1, 1, -1), p3(1, 1, 1), "air")
+		s.put(p3(0, 1, 0), "short_dry_grass")
+		p.click(p3(0, 1, 0), geom.Up)
+		s.expect(p3(0, 1, 0), "tall_dry_grass")
+		p.click(p3(0, 1, 0), geom.Up)
+		if n := count("short_dry_grass"); n != 1 {
+			t.Errorf("%d short grasses", n)
+		}
+	})
+	whereKnown(t, "minecraft:small_dripleaf", func(t *testing.T, s *scene) {
+		p := s.player()
+		p.stand(0.5, 1, -1.5, 0, 0)
+		ground := "clay"
+		if s.data.Version.Name == "test" {
+			ground = "dirt"
+		}
+		s.fill(p3(0, 0, 0), p3(0, 0, 0), ground)
+		s.raw(p3(0, 1, 0), "small_dripleaf[facing=west,half=lower]")
+		s.raw(p3(0, 2, 0), "small_dripleaf[facing=west,half=upper]")
+		p.hold("bone_meal", 1)
+		p.click(p3(0, 2, 0), geom.North)
+		s.expect(p3(0, 1, 0), "big_dripleaf_stem[facing=west]")
+		if name := s.name(p3(0, 2, 0)); name != "big_dripleaf" && name != "big_dripleaf_stem" {
+			t.Errorf("%s is above", name)
+		}
+	})
+	whereKnown(t, "minecraft:glow_lichen", func(t *testing.T, s *scene) {
+		p := s.player()
+		p.stand(0.5, 1, -1.5, 0, 0)
+		s.put(p3(0, 1, 0), "glow_lichen[down=true]")
+		p.hold("bone_meal", 2)
+		p.click(p3(0, 1, 0), geom.North)
+		n := 0
+		for _, at := range []pos{p3(1, 1, 0), p3(-1, 1, 0), p3(0, 1, 1), p3(0, 1, -1)} {
+			if s.name(at) == "glow_lichen" {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("the lichen spreads to %d places", n)
+		}
+	})
+}
+
+func TestRainFillsCauldrons(t *testing.T) {
+	whereKnown(t, "minecraft:cauldron", func(t *testing.T, s *scene) {
+		s.put(p3(0, 1, 0), "cauldron")
+		s.sky.rain = true
+		for range 2000 {
+			s.l.fillFromSky(p3(0, 1, 0), false)
+		}
+		s.expect(p3(0, 1, 0), "water_cauldron[level=3]")
+		if s.data.Version.Name == "test" {
+			return
+		}
+		s.put(p3(0, 1, 0), "cauldron")
+		for range 2000 {
+			s.l.fillFromSky(p3(0, 1, 0), true)
+		}
+		s.expect(p3(0, 1, 0), "powder_snow_cauldron[level=3]")
+	})
+}

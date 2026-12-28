@@ -45,6 +45,10 @@ func (s *Entities) fall(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
 	} else if l.fluids.Lava > 0 {
 		l.Fallen *= lavaCushion
 	}
+	if p, ok := e.Logic.(*Player); ok && p.cushion != nil && e.Body.OnGround {
+		l.Fallen = min(l.Fallen, max(*p.cushion-e.Body.Pos.Y, 0))
+		p.cushion = nil
+	}
 	if e.Body.OnGround && l.Fallen > 0 {
 		s.land(r, e, l, d)
 	}
@@ -82,7 +86,7 @@ func (s *Entities) impact(sp *entity.Space, e *entity.Entity, body *entity.Body,
 	switch b.Class {
 	case "PowderSnowBlock":
 		return "", 0
-	case "PointedDripstoneBlock":
+	case "PointedDripstoneBlock", "IcicleBlock":
 		// The table has what the tip of a spike does to a fall of ten blocks.
 		depth, share = l.Fallen, 1
 		if s.isSpike(b, state) {

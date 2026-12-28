@@ -104,6 +104,37 @@ large_amethyst_bud AmethystClusterBlock small hard=1.5 push=2 facing:n6 waterlog
 amethyst_cluster AmethystClusterBlock small hard=1.5 push=2 facing:n6 waterlogged default=facing:up
 dripstone_block Block cube hard=1.5
 pointed_dripstone PointedDripstoneBlock pole hard=1.5 push=2 random thickness:tip_merge/tip/frustum/middle/base vertical_direction:up/down waterlogged default=thickness:tip/vertical_direction:up
+open_eyeblossom EyeblossomBlock none push=2 random
+closed_eyeblossom EyeblossomBlock none push=2 random
+wither_rose WitherRoseBlock none push=2
+frogspawn FrogspawnBlock none push=2
+sniffer_egg SnifferEggBlock small hard=0.5 hatch:0-2
+dried_ghast DriedGhastBlock small facing:n4 hydration:0-3 waterlogged
+firefly_bush FireflyBushBlock none push=2
+short_dry_grass ShortDryGrassBlock none push=2 replaceable
+tall_dry_grass TallDryGrassBlock none push=2 replaceable
+small_dripleaf SmallDripleafBlock none push=2 facing:n4 half:upper/lower waterlogged default=half:lower
+big_dripleaf BigDripleafBlock none push=2 facing:n4 tilt:none/unstable/partial/full waterlogged
+big_dripleaf_stem BigDripleafStemBlock none push=2 item=big_dripleaf facing:n4 waterlogged
+carved_pumpkin CarvedPumpkinBlock cube hard=1 push=2 facing:n4
+iron_block Block cube hard=5 tool
+beacon BeaconBlock clear hard=3 light=15 entity=beacon
+prismarine Block cube hard=1.5 tool
+conduit ConduitBlock small hard=3 light=15 entity=conduit waterlogged default=waterlogged:true
+chiseled_bookshelf ChiseledBookShelfBlock cube hard=1.5 entity=chiseled_bookshelf measured facing:n4 slot_0_occupied slot_1_occupied slot_2_occupied slot_3_occupied slot_4_occupied slot_5_occupied
+decorated_pot DecoratedPotBlock pole push=2 entity=decorated_pot measured cracked facing:n4 waterlogged
+oak_shelf ShelfBlock cube hard=2 entity=shelf measured facing:n4 powered side_chain:unconnected/right/center/left waterlogged
+trial_spawner TrialSpawnerBlock clear hard=50 blast=50 entity=trial_spawner ominous trial_spawner_state:inactive/waiting_for_players/active/waiting_for_reward_ejection/ejecting_reward/cooldown
+vault VaultBlock clear hard=50 blast=50 entity=vault facing:n4 ominous vault_state:inactive/active/unlocking/ejecting
+spawner SpawnerBlock clear hard=5 blast=5 tool entity=mob_spawner
+packed_ice Block cube hard=0.5
+icicle IcicleBlock pole hard=0.5 push=2 random attached thickness:tip_merge/tip/frustum/middle/base vertical_direction:up/down waterlogged default=thickness:tip/vertical_direction:up
+ice_crystal IceCrystalBlock small hard=1.5 push=2 light=4 facing:n6 waterlogged default=facing:up
+brittle_ice BrittleIceBlock clear hard=0.5 push=2 damp=1 age:0-3
+sulfur Block cube hard=1.5
+sulfur_spike SulfurSpikeBlock pole hard=1.5 push=2 random thickness:tip_merge/tip/frustum/middle/base vertical_direction:up/down waterlogged default=thickness:tip/vertical_direction:up
+potent_sulfur PotentSulfurBlock cube hard=1.5 entity=potent_sulfur potent_sulfur_state:dry/wet/dormant/erupting/continuous
+shelf_mushroom ShelfMushroomBlock small push=2 age:0-1 facing:n4
 copper_block WeatheringCopperFullBlock cube hard=3 random
 exposed_copper WeatheringCopperFullBlock cube hard=3 random
 weathered_copper WeatheringCopperFullBlock cube hard=3 random
@@ -561,7 +592,7 @@ func addBlocks(d *registry.Data) {
 		}
 	}
 	items = append(items, "bucket", "water_bucket", "lava_bucket", "powder_snow_bucket", "flint_and_steel", "fire_charge", "bone_meal", "shears", "glass_bottle",
-		"honey_bottle", "potion", "ender_eye", "ink_sac", "glow_ink_sac", "red_dye", "honeycomb", "diamond_pickaxe", "iron_axe", "apple")
+		"honey_bottle", "potion", "ender_eye", "ink_sac", "glow_ink_sac", "red_dye", "honeycomb", "diamond_pickaxe", "iron_axe", "apple", "book", "trial_key")
 	Register(d, "block", names...)
 	r := Register(d, "item", items...)
 	Register(d, "block_entity_type", entities...)
@@ -586,6 +617,9 @@ func addBlocks(d *registry.Data) {
 	extra(d, "attached_melon_stem", "fruit", "melon")
 	extra(d, "chorus_flower", "plant", "chorus_plant")
 	extra(d, "tube_coral", "deadBlock", "dead_tube_coral")
+	for spike, rock := range map[string]key.Key{"pointed_dripstone": "minecraft:dripstone_block", "icicle": "minecraft:packed_ice", "sulfur_spike": "minecraft:sulfur"} {
+		d.Blocks[d.ID("minecraft:block", key.MC(spike))].Extra["blockToGrowOn"] = float64(d.Blocks[d.ID("minecraft:block", rock)].Default)
+	}
 	for _, name := range []string{"grass_block", "mycelium", "dirt_path", "farmland"} {
 		extra(d, name, "baseBlock", "dirt")
 	}
@@ -643,6 +677,9 @@ supports_dry_vegetation: #sand #dirt
 supports_chorus_flower: end_stone
 supports_chorus_plant: end_stone
 supports_cocoa: oak_log
+supports_big_dripleaf: #dirt
+supports_small_dripleaf: soul_soil
+supports_wither_rose: #dirt
 support_override_cactus_flower: cactus farmland
 grows_crops: farmland
 maintains_farmland: wheat beetroots melon_stem attached_melon_stem moving_piston oak_fence_gate
@@ -665,6 +702,7 @@ support_override_snow_layer: honey_block soul_sand
 overrides_mushroom_light_requirement: mycelium crimson_nylium
 snow: snow snow_block powder_snow
 ice: ice frosted_ice blue_ice
+beacon_base_blocks: iron_block
 rails: rail powered_rail detector_rail
 beds: white_bed
 `
@@ -689,6 +727,9 @@ func addTags(d *registry.Data) {
 		tags[key.MC(name)] = slices.Compact(ids)
 	}
 	d.Tags["minecraft:block"] = tags
+	d.Tags["minecraft:item"] = map[key.Key][]registry.ID{
+		"minecraft:bookshelf_books": {d.ID("minecraft:item", "minecraft:book")}, "minecraft:breaks_decorated_pots": {d.ID("minecraft:item", "minecraft:iron_axe")},
+	}
 	d.Tags["minecraft:fluid"] = map[key.Key][]registry.ID{"minecraft:water": {1}, "minecraft:lava": {2}}
 }
 
@@ -711,12 +752,12 @@ var documents = map[string]string{
 }
 
 func addRest(d *registry.Data) {
-	kinds := Register(d, "entity_type", "falling_block", "tnt", "item", "player", "cow", "arrow", "minecart", "oak_boat")
-	classes := []string{"FallingBlockEntity", "PrimedTnt", "ItemEntity", "Player", "Cow", "Arrow", "Minecart", "Boat"}
+	kinds := Register(d, "entity_type", "falling_block", "tnt", "item", "player", "cow", "arrow", "minecart", "oak_boat", "trident", "stray", "snow_golem", "iron_golem")
+	classes := []string{"FallingBlockEntity", "PrimedTnt", "ItemEntity", "Player", "Cow", "Arrow", "Minecart", "Boat", "ThrownTrident", "Stray", "SnowGolem", "IronGolem"}
 	for i, k := range kinds.Keys {
 		d.Entities = append(d.Entities, registry.EntityType{Key: k, Class: classes[i], Width: 0.98, Height: 0.98, Eye: 0.5})
 	}
-	d.Tags["minecraft:entity_type"] = map[key.Key][]registry.ID{"minecraft:arrows": {kinds.ID("minecraft:arrow")}, "minecraft:boat": {kinds.ID("minecraft:oak_boat")}}
+	d.Tags["minecraft:entity_type"] = map[key.Key][]registry.ID{"minecraft:arrows": {kinds.ID("minecraft:arrow")}, "minecraft:boat": {kinds.ID("minecraft:oak_boat")}, "minecraft:does_not_break_brittle_ice": {kinds.ID("minecraft:stray")}}
 	Register(d, "sound_event", "block.lever.click", "block.piston.extend", "block.piston.contract", "entity.generic.explode")
 	Register(d, "particle_type", "explosion", "explosion_emitter")
 	for i, name := range []string{"PARTICLES_AND_SOUND_DESTROY_BLOCK", "LAVA_FIZZ", "REDSTONE_TORCH_BURNOUT", "PARTICLES_AND_SOUND_PLANT_GROWTH", "COMPOSTER_FILL"} {

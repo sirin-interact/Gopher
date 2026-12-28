@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -37,7 +38,7 @@ func runHopper(l *level, p pos, s state, e blockEntity) {
 	own := l.own
 	moved := !isEmpty(d.Inventory) && l.push(p, s, own)
 	if !isFull(l, d.Inventory) {
-		moved = l.pull(p, own) || moved
+		moved = l.pull(block.Next(p, geom.Up), block.Placed(suction, p), own, l.place(p, s)) || moved
 	}
 	if moved {
 		d.cooldown = l.settings.HopperPause
@@ -68,16 +69,15 @@ func isFull(l *level, v Inventory) bool {
 func (l *level) push(p pos, s state, own []Port) bool {
 	way := l.b.table.Facing(s)
 	at := block.Next(p, way)
-	l.beside = l.ports(l.beside[:0], at, block.Opposite(way))
-	to := l.beside
-	if len(to) == 0 {
+	to, whose := l.reach(l.beside[:0], at, block.Opposite(way))
+	if l.beside = to; len(to) == 0 {
 		return false
 	}
 	var next *Storage
 	if d := l.peek(at); d != nil && l.kind(l.get(at)).is(hopper) && isEmpty(d.Inventory) {
 		next = d
 	}
-	if !l.moveOne(own, p, to, at, false) {
+	if !l.moveOne(own, l.place(p, s), to, whose, false) {
 		return false
 	}
 	if next != nil && next.cooldown <= l.settings.HopperPause {
@@ -90,26 +90,70 @@ func (l *level) push(p pos, s state, own []Port) bool {
 	return true
 }
 
-// pull takes one item from the container above, or one of the items that lie there.
-func (l *level) pull(p pos, own []Port) bool {
-	up := block.Next(p, geom.Up)
-	if l.entity(up) != nil && l.storageAt(up) != nil || l.kind(l.get(up)).is(composter) {
-		l.beside = l.ports(l.beside[:0], up, geom.Down)
-		return l.moveOne(l.beside, up, own, p, true)
+// suction is where a hopper at the origin finds items.
+var suction = geom.AABB{Min: geom.Vec3{Y: 0.6875}, Max: geom.Vec3{X: 1, Y: 2, Z: 1}}
+
+// reach returns the slots that a hopper can use at a side of a place, those of a block or else of a vehicle, and whose they are.
+func (l *level) reach(list []Port, at pos, side face) ([]Port, Place) {
+	whose := l.place(at, l.get(at))
+	if list = l.ports(list, at, side); len(list) > 0 {
+		return list, whose
+	}
+	if cart, v := l.b.env.Beings.CargoIn(l.Level, block.Placed(fullBlock, at)); cart != nil {
+		whose.Cart = cart
+		return allPorts(list, v, nil), whose
+	}
+	return list, whose
+}
+
+var fullBlock = geom.AABB{Max: geom.Vec3{X: 1, Y: 1, Z: 1}}
+
+// pull takes one item from the container above, or one of the items in an area. me is the hopper, own are its slots.
+func (l *level) pull(up pos, area geom.AABB, own []Port, me Place) bool {
+	from, whose := l.reach(l.beside[:0], up, geom.Down)
+	if l.beside = from; len(from) > 0 || l.kind(l.get(up)).is(composter) {
+		return l.moveOne(from, whose, own, me, true)
 	}
 	above := l.get(up)
-	if l.b.table.Any(above, registry.FullCollision) && !l.b.table.In(above, l.b.tags.NoHopperBlock) {
+	if me.Cart == nil && l.b.table.Any(above, registry.FullCollision) && !l.b.table.In(above, l.b.tags.NoHopperBlock) {
 		return false
 	}
-	area := block.Placed(geom.AABB{Min: geom.Vec3{Y: 0.6875}, Max: geom.Vec3{X: 1, Y: 2, Z: 1}}, p)
+	return l.gather(area, own, me)
+}
+
+// gather takes one of the items that lie in an area.
+func (l *level) gather(area geom.AABB, own []Port, me Place) bool {
 	l.lying = l.lying[:0]
 	l.Ents.InBox(area, l.findLying)
 	for _, e := range l.lying {
-		if l.collect(p, own, e) {
+		if l.collect(me, own, e) {
 			return true
 		}
 	}
 	return false
+}
+
+const (
+	cartHopper = 0.5 // height of the hopper of a minecart
+	cartGrip   = 0.25
+)
+
+// Siphon lets a minecart with a hopper take one item from the container above, or from the ground.
+func (b *Blocks) Siphon(l *tick.Level, cart *entity.Entity) bool {
+	v := b.env.Beings.Cargo(cart)
+	if v == nil {
+		return false
+	}
+	lvl, at := b.of(l), cart.Body.Pos
+	if isFull(lvl, v) {
+		return false
+	}
+	at.Y += cartHopper
+	me := lvl.place(block.At(at), lvl.get(block.At(at)))
+	me.Cart = cart
+	area := geom.AABB{Min: geom.Vec3{X: at.X - 0.5, Y: at.Y - 0.5 + suction.Min.Y, Z: at.Z - 0.5}, Max: geom.Vec3{X: at.X + 0.5, Y: at.Y - 0.5 + suction.Max.Y, Z: at.Z + 0.5}}
+	own := allPorts(nil, v, nil)
+	return lvl.pull(block.At(geom.Vec3{X: at.X, Y: at.Y + 1, Z: at.Z}), area, own, me) || lvl.gather(entity.Grow(cart.Body.Box(), cartGrip, 0, cartGrip), own, me)
 }
 
 func (l *level) addLying(e being) bool {
@@ -120,8 +164,8 @@ func (l *level) addLying(e being) bool {
 }
 
 // collect takes as much of an item on the ground as fits.
-func (l *level) collect(p pos, own []Port, e being) bool {
-	if !l.b.env.Listener.Collecting(l.place(p, l.get(p)), e) || e.Removed != entity.Alive {
+func (l *level) collect(me Place, own []Port, e being) bool {
+	if e.Removed != entity.Alive || !l.b.env.Listener.Collecting(me, e) || e.Removed != entity.Alive {
 		return false
 	}
 	s := l.b.env.Beings.Stack(e)
@@ -147,7 +191,7 @@ func insideHopper(l *level, p pos, s state, e being) {
 	if d == nil || d.cooldown > 0 || e.Body.Pos.Y > float64(p.Y)+1 {
 		return
 	}
-	if l.collect(p, allPorts(nil, d.Inventory, nil), e) {
+	if l.collect(l.place(p, s), allPorts(nil, d.Inventory, nil), e) {
 		d.cooldown = l.settings.HopperPause
 	}
 }

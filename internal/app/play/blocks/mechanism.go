@@ -412,6 +412,27 @@ func insideDetector(l *level, p pos, s state, _ being) {
 	}
 }
 
+// cartMeasure tells a comparator how full the minecart on a rail is.
+func cartMeasure(l *level, p pos, s state) int {
+	if !l.b.table.Is(s, block.Powered) {
+		return 0
+	}
+	_, v := l.b.env.Beings.CargoIn(l.Level, block.Placed(onRail, p))
+	if v == nil {
+		return 0
+	}
+	filled := float32(0)
+	for i := range v.Len() {
+		if st := v.Get(i); !empty(st) {
+			filled += float32(st.Count) / float32(max(l.b.env.Items.StackSize(st), 1))
+		}
+	}
+	if filled == 0 {
+		return 0
+	}
+	return 1 + int(filled/float32(v.Len())*14)
+}
+
 func (l *level) detect(p pos, s state) {
 	t := l.b.table
 	was, on := t.Is(s, block.Powered), l.cartsOn(p)

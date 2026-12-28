@@ -319,6 +319,10 @@ func (k pockets) SetHeld(e *entity.Entity, s item.Stack) {
 type spawner struct{ *Game }
 
 func (s spawner) Summon(l *tick.Level, kind registry.ID, at geom.Vec3, rot geom.Rot, data *nbt.Compound) (*entity.Entity, error) {
+	return s.bring(l, kind, at, rot, data, entities.Summoned)
+}
+
+func (s spawner) bring(l *tick.Level, kind registry.ID, at geom.Vec3, rot geom.Rot, data *nbt.Compound, why entities.Reason) (*entity.Entity, error) {
 	c := data.Clone()
 	if c == nil {
 		c = nbt.NewCompound()
@@ -334,7 +338,7 @@ func (s spawner) Summon(l *tick.Level, kind registry.ID, at geom.Vec3, rot geom.
 	if err := s.open(l, at); err != nil {
 		return nil, fmt.Errorf("%w: %w", cmds.ErrSummon, err)
 	}
-	if ok, err := s.entities.Introduce(e, l, entities.Summoned); errors.Is(err, entities.ErrDuplicate) {
+	if ok, err := s.entities.Introduce(e, l, why); errors.Is(err, entities.ErrDuplicate) {
 		return nil, cmds.ErrDuplicate
 	} else if err != nil {
 		return nil, err

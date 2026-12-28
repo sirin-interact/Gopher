@@ -169,7 +169,11 @@ func (b *Blocks) runRandomTicks(*tick.Tick) {
 func (l *level) weather(top pos) {
 	t, k := l.b.table, &l.b.known
 	under := block.Next(top, geom.Down)
-	if l.settings.NoFrost || !l.freezes(top) {
+	snows := l.freezes(top)
+	if l.b.env.Sky.Raining(l.Level) && (snows || l.rainsOn(top)) {
+		l.fillFromSky(under, snows)
+	}
+	if !snows || l.settings.NoFrost {
 		return
 	}
 	if s := l.get(under); l.b.is(s, k.water) && t.Fluid(s).Source && l.lamp(under) < 10 && l.besideShore(under) {
