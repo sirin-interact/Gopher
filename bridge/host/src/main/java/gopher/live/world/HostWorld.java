@@ -89,6 +89,7 @@ public abstract class HostWorld implements World {
             {Environment.NORMAL, Environment.NETHER, Environment.THE_END, Environment.CUSTOM};
 
     private final Map<Plugin, Set<Long>> tickets = new ConcurrentHashMap<>();
+    private ChunkData chunkData;
     private Supplier<HostBlock> blocks;
     private Supplier<HostChunk> chunks;
     private WorldInfo info;
@@ -101,6 +102,7 @@ public abstract class HostWorld implements World {
         this.info = info;
         key = NamespacedKey.fromString(info.key());
         border = HostBorder.of(this);
+        chunkData = new ChunkData(this);
         outside = Values.current().blocks().of(Material.VOID_AIR).defaultState();
         var synthesizer = HostContext.current().synthesizer();
         blocks = synthesizer.factory(synthesizer.load(HostBlock.CLASS));
@@ -167,6 +169,10 @@ public abstract class HostWorld implements World {
 
     private void field(String name, Object value) {
         Live.core().worldSet(id(), name, NbtWriter.network(value));
+    }
+
+    ChunkData chunkData() {
+        return chunkData;
     }
 
     // ---- blocks ----
@@ -253,7 +259,7 @@ public abstract class HostWorld implements World {
 
     // ---- chunks ----
 
-    private static long pack(int x, int z) {
+    static long pack(int x, int z) {
         return (long) z << 32 | x & 0xFFFFFFFFL;
     }
 
@@ -346,7 +352,7 @@ public abstract class HostWorld implements World {
             return;
         }
         Live.pending().start(token -> Live.core().worldChunkAsync(id(), x, z, generate, token))
-                .thenAccept(loaded -> then.accept(loaded ? chunk(x, z) : null));
+                .whenComplete((loaded, failure) -> then.accept(Boolean.TRUE.equals(loaded) ? chunk(x, z) : null));
     }
 
     @Override
@@ -400,8 +406,9 @@ public abstract class HostWorld implements World {
         if (!plugin.isEnabled()) {
             throw new IllegalStateException(plugin.getName() + " is not enabled");
         }
-        return tickets.computeIfAbsent(plugin, ignored -> ConcurrentHashMap.newKeySet()).add(pack(x, z))
-                && Live.core().worldTickets(id(), x, z, plugin.getName(), true);
+        boolean added = Live.core().worldTickets(id(), x, z, plugin.getName(), true);
+        tickets.computeIfAbsent(plugin, ignored -> ConcurrentHashMap.newKeySet()).add(pack(x, z));
+        return added;
     }
 
     @Override
@@ -415,6 +422,7 @@ public abstract class HostWorld implements World {
         for (long chunk : Set.copyOf(tickets.getOrDefault(plugin, Set.of()))) {
             removePluginChunkTicket((int) chunk, (int) (chunk >> 32), plugin);
         }
+        tickets.remove(plugin);
     }
 
     @Override
@@ -457,8 +465,11 @@ public abstract class HostWorld implements World {
 
     List<Entity> entitiesIn(Box box) {
         List<Entity> found = new ArrayList<>();
-        for (EntityInfo entity : Live.core().worldEntities(id(), box)) {
-            found.add(Live.entities().of(entity));
+        for (EntityInfo info : Live.core().worldEntities(id(), box)) {
+            Entity entity = Live.entities().of(info);
+            if (entity != null) {
+                found.add(entity);
+            }
         }
         return found;
     }

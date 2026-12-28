@@ -4,10 +4,6 @@ import gopher.gen.Box;
 import gopher.gen.Vec;
 import gopher.live.Live;
 import gopher.live.world.state.BlockStates;
-import gopher.value.nbt.Compound;
-import gopher.value.nbt.NbtReader;
-import gopher.value.nbt.NbtWriter;
-import gopher.value.persistent.DataContainer;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -178,9 +174,7 @@ public abstract class HostChunk implements Chunk {
 
     @Override
     public PersistentDataContainer getPersistentDataContainer() {
-        Compound stored = (Compound) NbtReader.network(Live.core().worldChunkData(world.id(), x, z));
-        return DataContainer.of(stored).onChange(changed ->
-                Live.core().worldSetChunkData(world.id(), x, z, NbtWriter.network(changed)));
+        return world.chunkData().of(x, z);
     }
 
     @Override

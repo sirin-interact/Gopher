@@ -48,10 +48,10 @@ public abstract class DataContainer implements PersistentDataContainer, Persiste
     }
 
     private void replace(Compound changed) {
-        content = changed;
         if (onChange != null) {
             onChange.accept(changed);
         }
+        content = changed;
     }
 
     public Compound toNbt() {
