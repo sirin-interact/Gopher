@@ -38,6 +38,46 @@ type BlockView struct {
 	Data  any
 }
 
+type NewWorld struct {
+	Key        string
+	Name       string
+	Env        uint8
+	Seed       int64
+	Gen        string
+	Structures bool
+}
+
+type Objective struct {
+	Name      string
+	Criterion string
+	Title     text.Text
+	Hearts    bool
+	Updates   bool
+	Format    any
+}
+
+type Score struct {
+	Owner     string
+	Objective string
+	Value     int32
+	Open      bool
+	Shown     *text.Text
+	Format    any
+}
+
+type Team struct {
+	Name      string
+	Title     text.Text
+	Prefix    text.Text
+	Suffix    text.Text
+	Color     int8
+	Options   uint8
+	Tags      uint8
+	Deaths    uint8
+	Collision uint8
+	Members   []string
+}
+
 type AttrMod struct {
 	Key    string
 	Amount float64
@@ -346,6 +386,116 @@ var namesBarPart = [...]string{"title", "value", "style", "flags"}
 func (v BarPart) String() string {
 	if int(v) < len(namesBarPart) {
 		return namesBarPart[v]
+	}
+	return "unknown"
+}
+
+type ObjectivePart uint8
+
+const (
+	ObjectivePartTitle ObjectivePart = iota
+	ObjectivePartHearts
+	ObjectivePartUpdates
+	ObjectivePartFormat
+)
+
+var namesObjectivePart = [...]string{"title", "hearts", "updates", "format"}
+
+func (v ObjectivePart) String() string {
+	if int(v) < len(namesObjectivePart) {
+		return namesObjectivePart[v]
+	}
+	return "unknown"
+}
+
+type ScorePart uint8
+
+const (
+	ScorePartValue ScorePart = iota
+	ScorePartOpen
+	ScorePartShown
+	ScorePartFormat
+)
+
+var namesScorePart = [...]string{"value", "open", "shown", "format"}
+
+func (v ScorePart) String() string {
+	if int(v) < len(namesScorePart) {
+		return namesScorePart[v]
+	}
+	return "unknown"
+}
+
+type TeamPart uint8
+
+const (
+	TeamPartTitle TeamPart = iota
+	TeamPartPrefix
+	TeamPartSuffix
+	TeamPartColor
+	TeamPartOptions
+	TeamPartTags
+	TeamPartDeaths
+	TeamPartCollision
+)
+
+var namesTeamPart = [...]string{"title", "prefix", "suffix", "color", "options", "tags", "deaths", "collision"}
+
+func (v TeamPart) String() string {
+	if int(v) < len(namesTeamPart) {
+		return namesTeamPart[v]
+	}
+	return "unknown"
+}
+
+type TeamOption uint8
+
+const (
+	TeamOptionFriendlyFire TeamOption = iota
+	TeamOptionSeeInvisible
+)
+
+var namesTeamOption = [...]string{"friendlyFire", "seeInvisible"}
+
+func (v TeamOption) String() string {
+	if int(v) < len(namesTeamOption) {
+		return namesTeamOption[v]
+	}
+	return "unknown"
+}
+
+type Shown uint8
+
+const (
+	ShownAlways Shown = iota
+	ShownNever
+	ShownHideForOthers
+	ShownHideForOwn
+)
+
+var namesShown = [...]string{"always", "never", "hideForOthers", "hideForOwn"}
+
+func (v Shown) String() string {
+	if int(v) < len(namesShown) {
+		return namesShown[v]
+	}
+	return "unknown"
+}
+
+type Pushes uint8
+
+const (
+	PushesAlways Pushes = iota
+	PushesNever
+	PushesOthers
+	PushesOwn
+)
+
+var namesPushes = [...]string{"always", "never", "others", "own"}
+
+func (v Pushes) String() string {
+	if int(v) < len(namesPushes) {
+		return namesPushes[v]
 	}
 	return "unknown"
 }
@@ -855,7 +1005,7 @@ type Core interface {
 	WorldHighest(w int32, x int32, z int32, map_ uint8) (int32, error)                                                         // op 306, sync, loads
 	WorldRayTrace(from Loc, dir geom.Vec3, dist float64, fluid uint8, passable bool, ents bool) (*Hit, error)                  // op 307, sync
 	WorldSave(w int32, flush bool) error                                                                                       // op 308, main
-	WorldCreate(name string, env uint8, seed int64, gen string) (*WorldInfo, error)                                            // op 309, main
+	WorldCreate(w NewWorld) (*WorldInfo, error)                                                                                // op 309, main
 	WorldUnload(w int32, save bool) (bool, error)                                                                              // op 310, main
 	WorldSetBorder(w int32, b Border) error                                                                                    // op 311, main
 	WorldTickets(w int32, x int32, z int32, plugin string, add bool) (bool, error)                                             // op 312, main
@@ -894,25 +1044,49 @@ type Core interface {
 	ViewOpenBlock(p int32, menu int32, at Loc) (int32, error)                                                                  // op 345, main
 	RecipeAdd(key string, recipe any) error                                                                                    // op 346, main
 	RecipeRemove(key string) error                                                                                             // op 347, main
+	PlayerSetStat(p int32, kind string, key string, v int32) error                                                             // op 348, main
+	BoardCreate() (int32, error)                                                                                               // op 400, sync
+	BoardFree(b int32) error                                                                                                   // op 401, sync, oneway
+	BoardObjectives(b int32) ([]Objective, error)                                                                              // op 402, sync
+	BoardObjective(b int32, name string) (*Objective, error)                                                                   // op 403, sync
+	BoardAddObjective(b int32, o Objective) (bool, error)                                                                      // op 404, sync
+	BoardSetObjective(b int32, o Objective, what uint8) error                                                                  // op 405, sync
+	BoardRemoveObjective(b int32, name string) error                                                                           // op 406, sync
+	BoardDisplay(b int32, slot uint8, name string) error                                                                       // op 407, sync
+	BoardDisplayed(b int32) ([]string, error)                                                                                  // op 408, sync
+	BoardOwners(b int32) ([]string, error)                                                                                     // op 409, sync
+	BoardScores(b int32, owner string) ([]Score, error)                                                                        // op 410, sync
+	BoardScore(b int32, objective string, owner string) (*Score, error)                                                        // op 411, sync
+	BoardSetScore(b int32, s Score, what uint8) error                                                                          // op 412, sync
+	BoardResetScore(b int32, objective string, owner string) error                                                             // op 413, sync
+	BoardTeams(b int32) ([]Team, error)                                                                                        // op 414, sync
+	BoardTeam(b int32, name string) (*Team, error)                                                                             // op 415, sync
+	BoardTeamOf(b int32, owner string) (*Team, error)                                                                          // op 416, sync
+	BoardAddTeam(b int32, name string) (bool, error)                                                                           // op 417, sync
+	BoardSetTeam(b int32, t Team, what uint8) error                                                                            // op 418, sync
+	BoardRemoveTeam(b int32, name string) error                                                                                // op 419, sync
+	BoardMembers(b int32, team string, add []string, del []string) (int32, error)                                              // op 420, sync
+	PlayerBoard(p int32, b int32) error                                                                                        // op 421, main
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.
 type Host interface {
-	Boot(data []byte, dir string, version string) error   // call 1
-	Load() ([]string, error)                              // call 2
-	Enable(postworld bool) error                          // call 3
-	Heartbeat(tick int64) error                           // call 4
-	Disable() error                                       // call 5
-	Command(sender int32, line string) (bool, error)      // call 6
-	Complete(sender int32, line string) ([]string, error) // call 7
-	Tree(p int32) ([]Node, error)                         // call 8
-	WorldAdded(info WorldInfo) error                      // call 9
-	WorldRemoved(w int32) error                           // call 10
-	PlayerAdded(info PlayerInfo) error                    // note 11
-	EntityGone(id int32, why Why, last EntityInfo) error  // note 12
-	Done(token int64, ok bool) error                      // note 13
-	Dump() error                                          // note 14
-	OpChanged(id [16]byte, on bool) error                 // note 15
+	Boot(data []byte, dir string, version string) error                // call 1
+	Load() ([]string, error)                                           // call 2
+	Enable(postworld bool) error                                       // call 3
+	Heartbeat(tick int64) error                                        // call 4
+	Disable() error                                                    // call 5
+	Command(sender int32, line string) (bool, error)                   // call 6
+	Complete(sender int32, line string) ([]string, error)              // call 7
+	Tree(p int32) ([]Node, error)                                      // call 8
+	WorldAdded(info WorldInfo) error                                   // call 9
+	WorldRemoved(w int32) error                                        // call 10
+	PlayerAdded(info PlayerInfo) error                                 // note 11
+	EntityGone(id int32, why Why, last EntityInfo) error               // note 12
+	Done(token int64, ok bool) error                                   // note 13
+	Dump() error                                                       // note 14
+	OpChanged(id [16]byte, on bool) error                              // note 15
+	Generator(key string, name string, wanted string) (*string, error) // call 16
 }
 
 // Retry is returned by an op of a plugin thread that would have to wait on the tick goroutine.
@@ -1083,12 +1257,10 @@ func (Unsupported) WorldHighest(int32, int32, int32, uint8) (ret int32, err erro
 func (Unsupported) WorldRayTrace(Loc, geom.Vec3, float64, uint8, bool, bool) (ret *Hit, err error) {
 	return ret, ErrUnsupported
 }
-func (Unsupported) WorldSave(int32, bool) error { return ErrUnsupported }
-func (Unsupported) WorldCreate(string, uint8, int64, string) (ret *WorldInfo, err error) {
-	return ret, ErrUnsupported
-}
-func (Unsupported) WorldUnload(int32, bool) (ret bool, err error) { return ret, ErrUnsupported }
-func (Unsupported) WorldSetBorder(int32, Border) error            { return ErrUnsupported }
+func (Unsupported) WorldSave(int32, bool) error                      { return ErrUnsupported }
+func (Unsupported) WorldCreate(NewWorld) (ret *WorldInfo, err error) { return ret, ErrUnsupported }
+func (Unsupported) WorldUnload(int32, bool) (ret bool, err error)    { return ret, ErrUnsupported }
+func (Unsupported) WorldSetBorder(int32, Border) error               { return ErrUnsupported }
 func (Unsupported) WorldTickets(int32, int32, int32, string, bool) (ret bool, err error) {
 	return ret, ErrUnsupported
 }
@@ -1141,5 +1313,36 @@ func (Unsupported) PlayerRespawn(int32) error                             { retu
 func (Unsupported) ViewOpenBlock(int32, int32, Loc) (ret int32, err error) {
 	return ret, ErrUnsupported
 }
-func (Unsupported) RecipeAdd(string, any) error { return ErrUnsupported }
-func (Unsupported) RecipeRemove(string) error   { return ErrUnsupported }
+func (Unsupported) RecipeAdd(string, any) error                        { return ErrUnsupported }
+func (Unsupported) RecipeRemove(string) error                          { return ErrUnsupported }
+func (Unsupported) PlayerSetStat(int32, string, string, int32) error   { return ErrUnsupported }
+func (Unsupported) BoardCreate() (ret int32, err error)                { return ret, ErrUnsupported }
+func (Unsupported) BoardFree(int32) error                              { return ErrUnsupported }
+func (Unsupported) BoardObjectives(int32) (ret []Objective, err error) { return ret, ErrUnsupported }
+func (Unsupported) BoardObjective(int32, string) (ret *Objective, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) BoardAddObjective(int32, Objective) (ret bool, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) BoardSetObjective(int32, Objective, uint8) error    { return ErrUnsupported }
+func (Unsupported) BoardRemoveObjective(int32, string) error           { return ErrUnsupported }
+func (Unsupported) BoardDisplay(int32, uint8, string) error            { return ErrUnsupported }
+func (Unsupported) BoardDisplayed(int32) (ret []string, err error)     { return ret, ErrUnsupported }
+func (Unsupported) BoardOwners(int32) (ret []string, err error)        { return ret, ErrUnsupported }
+func (Unsupported) BoardScores(int32, string) (ret []Score, err error) { return ret, ErrUnsupported }
+func (Unsupported) BoardScore(int32, string, string) (ret *Score, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) BoardSetScore(int32, Score, uint8) error          { return ErrUnsupported }
+func (Unsupported) BoardResetScore(int32, string, string) error      { return ErrUnsupported }
+func (Unsupported) BoardTeams(int32) (ret []Team, err error)         { return ret, ErrUnsupported }
+func (Unsupported) BoardTeam(int32, string) (ret *Team, err error)   { return ret, ErrUnsupported }
+func (Unsupported) BoardTeamOf(int32, string) (ret *Team, err error) { return ret, ErrUnsupported }
+func (Unsupported) BoardAddTeam(int32, string) (ret bool, err error) { return ret, ErrUnsupported }
+func (Unsupported) BoardSetTeam(int32, Team, uint8) error            { return ErrUnsupported }
+func (Unsupported) BoardRemoveTeam(int32, string) error              { return ErrUnsupported }
+func (Unsupported) BoardMembers(int32, string, []string, []string) (ret int32, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) PlayerBoard(int32, int32) error { return ErrUnsupported }

@@ -19,6 +19,7 @@ import gopher.gen.Item;
 import gopher.gen.Link;
 import gopher.gen.ListEntry;
 import gopher.gen.Loc;
+import gopher.gen.NewWorld;
 import gopher.gen.Num;
 import gopher.gen.OpException;
 import gopher.gen.Out;
@@ -1327,11 +1328,9 @@ public final class MemoryCore implements Link {
                 in.bool();
             }
             case 309 -> {
-                String name = in.str();
-                int env = in.u8();
-                in.i64();
-                tell("world " + name + " is " + in.str());
-                out.opt(addWorld("minecraft:" + name.toLowerCase(Locale.ROOT), name, env), MemoryCore::writeWorld);
+                NewWorld world = new NewWorld(in.str(), in.str(), in.u8(), in.i64(), in.str(), in.bool());
+                tell("world " + world.name() + " is " + world.gen());
+                out.opt(addWorld(world.key(), world.name(), world.env()), MemoryCore::writeWorld);
             }
             case 310 -> {
                 int world = in.i32();

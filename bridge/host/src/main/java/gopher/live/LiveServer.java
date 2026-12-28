@@ -2,6 +2,7 @@ package gopher.live;
 
 import gopher.boot.HostContext;
 import gopher.command.Selection;
+import gopher.gen.NewWorld;
 import gopher.gen.OpException;
 import gopher.gen.WorldInfo;
 import gopher.live.boss.Bars;
@@ -395,8 +396,9 @@ public abstract class LiveServer extends ValueServer {
         }
         String kind = creator.type() == null ? "normal" : creator.type().name().toLowerCase(Locale.ROOT);
         String settings = creator.generatorSettings();
-        WorldInfo info = Live.core().worldCreate(creator.name(), creator.environment().ordinal(), creator.seed(),
-                settings == null || settings.isEmpty() ? kind : kind + ';' + settings);
+        WorldInfo info = Live.core().worldCreate(new NewWorld(creator.key().toString(), creator.name(),
+                creator.environment().ordinal(), creator.seed(),
+                settings == null || settings.isEmpty() ? kind : kind + ';' + settings, creator.generateStructures()));
         return info == null ? null : Live.worlds().byId(info.w());
     }
 

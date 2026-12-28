@@ -32,7 +32,7 @@ var everyEvent = []event.Event{
 	&event.EntityTarget{}, &event.PotionSplash{}, &event.HangingPlace{}, &event.HangingBreak{}, &event.InventoryPickupItem{}, &event.EntityCombust{},
 	&event.EntityShootBow{}, &event.ItemSpawn{}, &event.CraftItem{}, &event.PlayerBedEnter{}, &event.PlayerItemConsume{}, &event.PlayerPortal{},
 	&event.PlayerToggle{}, &event.VehicleMove{}, &event.UnknownCommand{}, &event.ServerListPing{}, &event.BlockRedstone{}, &event.EntityPortal{},
-	&event.ExplosionPrime{}, &event.PrepareAnvil{}, &event.VehicleEnter{}, &event.LightningStrike{},
+	&event.ExplosionPrime{}, &event.PrepareAnvil{}, &event.VehicleEnter{}, &event.LightningStrike{}, &event.PlayerCustomClick{}, &event.WorldSave{}, &event.ChunkGenerate{},
 }
 
 func testData() *registry.Data {
@@ -255,6 +255,12 @@ func TestCallsAndNotes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+	}
+	if under, err := api.Generator("minecraft:void", "void", "Plots:big"); err != nil || under == nil || *under != "minecraft:void void Plots:big" {
+		t.Fatal(under, err)
+	}
+	if under, err := api.Generator("minecraft:void", "void", ""); err != nil || under != nil {
+		t.Fatal(under, err)
 	}
 	want := "WorldInfo[w=1, key=minecraft:overworld, name=world, uuid=00000000-0000-0000-0000-000000000009, env=0, minY=-64, maxY=320, seed=-5, sea=63];" +
 		"world gone 3;player Gopher ab000000-0000-0000-0000-000000000000 xyz;done 1099511627776 true;gone 9 QUIT 1.5;"

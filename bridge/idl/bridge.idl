@@ -19,6 +19,14 @@ enum EffectFlag : u8 { ambient, particles, icon }
 // Bits of the flags and of what in bar.update.
 enum BarFlag : u8 { darkSky, music, fog, visible }
 enum BarPart : u8 { title, value, style, flags }
+// Bits of what in board.setObjective, board.setScore and board.setTeam, and of the options of a team.
+enum ObjectivePart : u8 { title, hearts, updates, format }
+enum ScorePart : u8 { value, open, shown, format }
+enum TeamPart : u8 { title, prefix, suffix, color, options, tags, deaths, collision }
+enum TeamOption : u8 { friendlyFire, seeInvisible }
+// Who sees the name tags or the deaths of a team, and whom its members push.
+enum Shown : u8 { always, never, hideForOthers, hideForOwn }
+enum Pushes : u8 { always, never, others, own }
 
 // Values of u8 fields of events, in the order of the constants of the plugin API.
 enum QuitReason : u8 { disconnected, kicked, timedOut, erroneousState }
@@ -63,17 +71,19 @@ enum Toggle : u8 { sneak, sprint, flight }
 // Fields of entity.meta: a synced value under its name in the version pack (DATA_WOOL_ID), a key of the saved form (ExplosionRadius), or all of
 // the saved form under the empty name. What the entity does not have is an empty compound. Values are plain NBT: block states and enums are
 // numbers, entries of registries are names, items are {id, count, components}, vectors and rotations are lists.
-// The generator of world.create is a type of world (normal, flat, void, large_biomes, amplified), then a semicolon and settings if there are any.
+// The generator of a new world is a type of world (normal, flat, void, large_biomes, amplified), then a semicolon and settings if there are any.
+// The type plugin makes chunks with ChunkGenerate. Its settings are such a generator for what is underneath, or nothing.
 // Some fields of entity.setMeta are orders: effect (the number of an entity event of the game), swing (a slot of equipment), explode, and respawn ({dimension,
-// pos: [I;x,y,z], yaw, pitch, forced}, or nothing). Players can be asked for locale, brand, clientViewDistance and anvilText. What the core does not carry out
-// yet are sleepingIgnored, healthScaled, healthScale, hurtDirection and cooldown:GROUP (ticks). BlockState is the number of a block state.
+// pos: [I;x,y,z], yaw, pitch, forced}, or nothing). Players can be asked for locale, brand, clientViewDistance and anvilText, and take healthScale
+// (0 for none) and cooldown:GROUP (ticks). What the core does not carry out yet are sleepingIgnored and hurtDirection. BlockState is the number of a
+// block state.
 // Data for world.spawn and world.make are such fields.
 // Fields of world.get and world.set: difficulty and gameTime (numbers), hardcore, pvp, autoSave, rain, thunder (0 or 1), rainTicks, thunderTicks,
 // clearTicks, viewDistance, simulationDistance, spawn ({pos: [I;x,y,z], yaw, pitch}), data (the PublicBukkitValues), folder (a path), and
 // loadedChunks and forcedChunks (long arrays with z in the upper half).
 // Fields of server.state: onlineMode, proxyOnlineMode, hardcore, whitelist, enforceWhitelist, allowFlight, allowNether, allowEnd (0 or 1),
 // maxPlayers, port, viewDistance, simulationDistance, spawnProtection, idleTimeout, gameMode, tickTimes (nanoseconds, a long array), ip, motd, level (strings).
-// server.set takes whitelist, maxPlayers, idleTimeout and motd, until the server stops.
+// server.set takes whitelist, enforceWhitelist, maxPlayers, idleTimeout, gameMode and motd, until the server stops.
 // world.get also has generated:x,z (1 for a chunk that is loaded or on the disk), world.set also has refresh (a chunk to send again, as above).
 // tickTimes begin with the newest tick.
 // Windows: 0 is the one a player always has, with menu -1, no title and the crafting grid with its result on top. view.open gives -1 when
@@ -87,6 +97,11 @@ enum Toggle : u8 { sneak, sprint, flight }
 // without a collision shape. The names of synced values in entity.meta may have their class in front (Sheep.DATA_WOOL_ID).
 // PlayerInteractEntity comes twice for a click, first with precise for the place that was hit, then without. A window over the inventory of
 // a player who leaves or of a chunk that is unloaded closes.
+// Board 0 belongs to the server: it is saved, commands change it, and everybody sees it whom no plugin has given another one. Criteria have the names of
+// commands, such as minecraft.mined:minecraft.stone. Slots count as in the game: player list, sidebar, below the name, then the sidebars of the colours. Colours
+// are 0 to 15, -1 for none. Formats of numbers are compounds as in files ({type: "blank"}), or nothing for the usual one. A score is open while /trigger may
+// change it. An objective or a team that is not there is gone.
+// A dialog is a compound as in a datapack or the name of one in the registry. An empty compound closes what is open.
 // Lists of server.list, server.ban and server.pardon: ops, whitelist, players, addresses. Times are in milliseconds, 0 for never.
 
 struct Loc { w world; x f64; y f64; z f64; yaw f32; pitch f32; }
@@ -97,6 +112,10 @@ struct Prop { name str; value str; sig opt<str>; }
 struct WorldInfo { w world; key str; name str; uuid uuid; env u8; minY i32; maxY i32; seed i64; sea i32; }
 struct BlockSet { x i32; y i32; z i32; s state; }
 struct BlockView { s state; biome i32; light u8; data opt<nbt>; }
+struct NewWorld { key str; name str; env u8; seed i64; gen str; structures bool; }
+struct Objective { name str; criterion str; title text; hearts bool; updates bool; format opt<nbt>; }
+struct Score { owner str; objective str; value i32; open bool; shown opt<text>; format opt<nbt>; }
+struct Team { name str; title text; prefix text; suffix text; color i8; options u8; tags u8; deaths u8; collision u8; members list<str>; }
 struct AttrMod { key str; amount f64; op u8; }
 struct CoreCommand { name str; about str; permission str; }
 struct Node { kind u8; name str; flags u8; children list<i32>; redirect i32; parser str; min opt<f64>; max opt<f64>; extra str; literals list<str>; }
@@ -117,6 +136,9 @@ note 12 entityGone(id entity, why Why, last EntityInfo);
 note 13 done(token i64, ok bool);
 note 14 dump();
 note 15 opChanged(id uuid, on bool);
+// Asks for the generator that the settings of the server name for a world, as Plugin or Plugin:id. The answer is the generator underneath, or nothing when the
+// plugin has none.
+call 16 generator(key str, name str, wanted str) -> opt<str>;
 
 // ---- T0: 30 or more plugins ---------------------------------------------------------------------------------------
 op 100 server.online() -> list<PlayerInfo> sync T0;
@@ -230,7 +252,8 @@ op 306 world.highest(w world, x i32, z i32, map u8) -> i32 sync loads T2;
 op 307 world.rayTrace(from Loc, dir vec, dist f64, fluid u8, passable bool, ents bool) -> opt<Hit> sync T2;
 struct Hit { p pos; face u8; at vec; id entity; }
 op 308 world.save(w world, flush bool) main T2;
-op 309 world.create(name str, env u8, seed i64, gen str) -> opt<WorldInfo> main T2;
+// Opens a world that exists, or makes one. Both come with worldAdded, during which a plugin may still choose the spawn.
+op 309 world.create(w NewWorld) -> opt<WorldInfo> main T2;
 op 310 world.unload(w world, save bool) -> bool main T2;
 op 311 world.setBorder(w world, b Border) main T2;
 op 312 world.tickets(w world, x i32, z i32, plugin str, add bool) -> bool main T2;
@@ -272,6 +295,36 @@ op 345 view.openBlock(p player, menu i32, at Loc) -> i32 main T2;
 // A recipe has the form of a datapack. An ingredient may also be {items: [stacks]}, for items with exactly these components.
 op 346 recipe.add(key str, recipe nbt) main T2;
 op 347 recipe.remove(key str) main T2;
+op 348 player.setStat(p player, kind str, key str, v i32) main T2;
+
+// ---- T3: scoreboards -----------------------------------------------------------------------------------------------
+op 400 board.create() -> i32 sync T3;
+// Players who see the board keep it.
+op 401 board.free(b i32) sync oneway T3;
+op 402 board.objectives(b i32) -> list<Objective> sync T3;
+op 403 board.objective(b i32, name str) -> opt<Objective> sync T3;
+// Answers false when there is one of this name.
+op 404 board.addObjective(b i32, o Objective) -> bool sync T3;
+op 405 board.setObjective(b i32, o Objective, what u8) sync T3;
+op 406 board.removeObjective(b i32, name str) sync T3;
+op 407 board.display(b i32, slot u8, name str) sync T3;
+// The objective in each slot, with an empty name for none.
+op 408 board.displayed(b i32) -> list<str> sync T3;
+op 409 board.owners(b i32) -> list<str> sync T3;
+op 410 board.scores(b i32, owner str) -> list<Score> sync T3;
+op 411 board.score(b i32, objective str, owner str) -> opt<Score> sync T3;
+op 412 board.setScore(b i32, s Score, what u8) sync T3;
+// Without an objective all scores of the owner go.
+op 413 board.resetScore(b i32, objective str, owner str) sync T3;
+op 414 board.teams(b i32) -> list<Team> sync T3;
+op 415 board.team(b i32, name str) -> opt<Team> sync T3;
+op 416 board.teamOf(b i32, owner str) -> opt<Team> sync T3;
+op 417 board.addTeam(b i32, name str) -> bool sync T3;
+op 418 board.setTeam(b i32, t Team, what u8) sync T3;
+op 419 board.removeTeam(b i32, name str) sync T3;
+// Answers how many came or left.
+op 420 board.members(b i32, team str, add list<str>, del list<str>) -> i32 sync T3;
+op 421 player.board(p player, b i32) main T3;
 
 // ---- events: E0, 20 or more plugins --------------------------------------------------------------------------------
 event 1 PlayerJoin main E0 { p player; mut message opt<text>; }
@@ -362,3 +415,8 @@ event 107 ExplosionPrime main cancel E2 { id entity; mut radius f32; mut fire bo
 event 108 PrepareAnvil main E2 { p player; view i32; mut result item; mut cost i32; }
 event 109 VehicleEnter main cancel E2 { id entity; by entity; exit bool; }
 event 110 LightningStrike main cancel E2 { at Loc; cause u8; }
+event 111 PlayerCustomClick main E2 { p player; id str; data opt<nbt>; }
+event 112 WorldSave main E2 { w world; }
+// Makes a chunk of a world with a generator of a plugin. Sections and biomes begin at the bottom of the world and have the forms of block.section and
+// block.biomes. A list that is too short stands for air and for the biome 0. What comes from the core is what is underneath.
+event 113 ChunkGenerate async E2 { w world; x i32; z i32; mut sections list<bytes>; mut biomes list<bytes>; mut tiles list<nbt>; mut entities list<nbt>; }

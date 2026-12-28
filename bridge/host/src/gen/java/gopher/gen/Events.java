@@ -94,6 +94,9 @@ public final class Events {
             case 108 -> new PrepareAnvil(in);
             case 109 -> new VehicleEnter(in);
             case 110 -> new LightningStrike(in);
+            case 111 -> new PlayerCustomClick(in);
+            case 112 -> new WorldSave(in);
+            case 113 -> new ChunkGenerate(in);
             default -> throw new IllegalArgumentException("unknown event " + number);
         };
         in.end();
@@ -3841,6 +3844,140 @@ public final class Events {
 
         @Override
         void body(Out out) {
+        }
+    }
+
+    public static final class PlayerCustomClick extends Event {
+        public static final int NUMBER = 111;
+        private final int p;
+        private final String id;
+        private final byte[] data;
+
+        PlayerCustomClick(In in) {
+            super(NUMBER, false);
+            this.p = in.i32();
+            this.id = in.str();
+            this.data = in.opt(In::bytes);
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public String id() {
+            return this.id;
+        }
+
+        public byte[] data() {
+            return this.data;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class WorldSave extends Event {
+        public static final int NUMBER = 112;
+        private final int w;
+
+        WorldSave(In in) {
+            super(NUMBER, false);
+            this.w = in.i32();
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class ChunkGenerate extends Event {
+        public static final int NUMBER = 113;
+        private final int w;
+        private final int x;
+        private final int z;
+        private List<byte[]> sections;
+        private List<byte[]> biomes;
+        private List<byte[]> tiles;
+        private List<byte[]> entities;
+
+        ChunkGenerate(In in) {
+            super(NUMBER, false);
+            this.w = in.i32();
+            this.x = in.i32();
+            this.z = in.i32();
+            this.sections = in.list(In::bytes);
+            this.biomes = in.list(In::bytes);
+            this.tiles = in.list(In::bytes);
+            this.entities = in.list(In::bytes);
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public int x() {
+            return this.x;
+        }
+
+        public int z() {
+            return this.z;
+        }
+
+        public List<byte[]> sections() {
+            return this.sections;
+        }
+
+        public void sections(List<byte[]> v) {
+            this.sections = v;
+            changed |= 0x1;
+        }
+
+        public List<byte[]> biomes() {
+            return this.biomes;
+        }
+
+        public void biomes(List<byte[]> v) {
+            this.biomes = v;
+            changed |= 0x2;
+        }
+
+        public List<byte[]> tiles() {
+            return this.tiles;
+        }
+
+        public void tiles(List<byte[]> v) {
+            this.tiles = v;
+            changed |= 0x4;
+        }
+
+        public List<byte[]> entities() {
+            return this.entities;
+        }
+
+        public void entities(List<byte[]> v) {
+            this.entities = v;
+            changed |= 0x8;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.list(this.sections, Out::bytes);
+            }
+            if ((changed & 0x2) != 0) {
+                out.list(this.biomes, Out::bytes);
+            }
+            if ((changed & 0x4) != 0) {
+                out.list(this.tiles, Out::bytes);
+            }
+            if ((changed & 0x8) != 0) {
+                out.list(this.entities, Out::bytes);
+            }
         }
     }
 }
