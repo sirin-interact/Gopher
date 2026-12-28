@@ -532,6 +532,38 @@ func TestKilledHelper(t *testing.T) {
 	}
 }
 
+// TestStopInFlight stops the server while land is made. What was begun has to be there again, or trees would be cut at the edge.
+func TestStopInFlight(t *testing.T) {
+	k := endToEnd(t, newest())
+	dir := k.landFolder(t, "")
+	r := k.startLand(t, dir)
+	alice := r.join(client.Options{Name: "Alice", View: 6})
+	home := alice.Position()
+	r.command("gamerule random_tick_speed 0")
+	gone := make(chan error, 1)
+	go func() { gone <- alice.FlyTo(t.Context(), alice.above(home.X+500, home.Z), flySpeed) }()
+	time.Sleep(10 * time.Second)
+	begun := time.Now()
+	r.stop()
+	t.Logf("the server stops in %v", time.Since(begun).Round(time.Millisecond))
+	if err := <-gone; !errors.As(err, new(*client.Kicked)) {
+		t.Errorf("Alice ends with %v", err)
+	}
+
+	r = k.startLand(t, dir)
+	alice = r.join(client.Options{Name: "Alice", View: 6})
+	alice.fly(alice.above(home.X+500, home.Z), landLimit)
+	alice.must("see everything", alice.Settle(soon(t)))
+	r.stop()
+	s := k.survey(t, dir)
+	defer s.close()
+	like := s.compare(s.info.Dimensions[0], 400)
+	t.Log(like)
+	if !like.isTheSameLand() {
+		t.Error("this is other land than that of Minecraft")
+	}
+}
+
 // oldWorlds returns the region files <version>/r.X.Z.mca below GOPHER_OLD_WORLDS.
 func oldWorlds(t *testing.T) []string {
 	t.Helper()
