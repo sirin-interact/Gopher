@@ -90,15 +90,36 @@ type stopwatch struct {
 	engine *tick.Engine
 	logger log.Logger
 	took   []time.Duration
+	before tick.Stats // of the tick before the last one, as long as nothing was late
+	late   time.Duration
 }
 
 func (*stopwatch) Name() string { return "stopwatch" }
 
 func (w *stopwatch) Run(t *tick.Tick) {
-	w.took = append(w.took, clock.Now()-t.Start)
+	took, now := clock.Now()-t.Start, w.engine.Stats()
+	if w.late > 0 {
+		w.blame(now)
+	}
+	w.before, w.late = now, 0
+	if took > tick.Period {
+		w.late = took
+	}
+	w.took = append(w.took, took)
 	if len(w.took) == windowTicks {
 		w.report()
 	}
+}
+
+// blame names the phase that has made the last tick late, by what it did to the averages.
+func (w *stopwatch) blame(now tick.Stats) {
+	worst := 0
+	for i := range now.Phase {
+		if now.Phase[i]-w.before.Phase[i] > now.Phase[worst]-w.before.Phase[worst] {
+			worst = i
+		}
+	}
+	w.logger.Infof("A tick took %v, most of it for %s", w.late.Round(time.Millisecond), tick.Phase(worst))
 }
 
 func (w *stopwatch) report() {

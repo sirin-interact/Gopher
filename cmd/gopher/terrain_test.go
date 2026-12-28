@@ -405,6 +405,39 @@ func testNewLand(t *testing.T, k *kit) {
 	}
 }
 
+// TestTypesOfLand starts a world of every type that the game offers, in the oldest and the newest version.
+func TestTypesOfLand(t *testing.T) {
+	for _, version := range []string{provision.Versions()[0], newest()} {
+		for kind, below := range map[string]string{
+			"flat": "minecraft:grass_block", "large_biomes": "", "amplified": "", "single_biome_surface": "", "debug_all_block_states": "minecraft:barrier",
+		} {
+			t.Run(version+"/"+kind, func(t *testing.T) { testTypeOfLand(t, endToEnd(t, version), kind, below) })
+		}
+	}
+}
+
+func testTypeOfLand(t *testing.T, k *kit, kind, below string) {
+	dir := k.landFolder(t, "")
+	properties := filepath.Join(dir, "server.properties")
+	text, err := os.ReadFile(properties)
+	if err == nil {
+		err = os.WriteFile(properties, []byte(strings.Replace(string(text), "level-type=normal", "level-type="+kind, 1)), 0o644)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := k.startLand(t, dir)
+	alice := r.join(client.Options{Name: "Alice", View: 6})
+	alice.must("see everything", alice.Settle(soon(t)))
+	if s, ok := alice.Block(beneath(alice.feet())); !ok || below != "" && string(k.data.BlockOf(s).Key) != below {
+		t.Errorf("Alice stands at %v on %s", alice.feet(), k.data.BlockOf(s).Key)
+	}
+	r.stop()
+	if !strings.Contains(r.output(), helperWord) {
+		t.Error("somebody else has made this land")
+	}
+}
+
 // forced is a chunk of the nether and the end that stays loaded.
 var forced = geom.ChunkPos{X: 3, Z: -2}
 
@@ -637,7 +670,7 @@ func testOldLand(t *testing.T, k *kit, file string) {
 		c.Release()
 	}
 	t.Logf("%d of %d old chunks are saved in their new form after a flight at %.1f blocks/s", upgraded, len(old), speed)
-	if upgraded < min(len(old), 100) || lost > 0 {
+	if upgraded < len(old)/2 || lost > 0 { // some are far away from the way of Alice
 		t.Errorf("%d chunks were upgraded, %d of them have lost their blocks", upgraded, lost)
 	}
 }
