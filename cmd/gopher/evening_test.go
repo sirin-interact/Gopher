@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/tools/bots/client"
@@ -45,14 +44,12 @@ type party struct {
 // TestLongEvening has many friends begin on a new server with the plugins that most servers have. They cross new land, pay, trade, fight,
 // die and visit the nether. The server starts again in between, and everybody keeps what is theirs.
 func TestLongEvening(t *testing.T) {
-	for _, version := range []string{provision.Versions()[0], newest()} {
+	for _, version := range endVersions() {
 		t.Run(version, func(t *testing.T) {
-			k, jars := gateFolder(t, version)
+			_, jars := gateFolder(t, version)
 			plugins := []string{filepath.Join(jars, "luckperms.jar"), filepath.Join(jars, "essentialsx.jar")}
-			if version == insiderVersion {
-				k, jars = insiderFolder(t)
-				plugins = append(plugins, filepath.Join(jars, "tab.jar"))
-			}
+			k, insiders := insiderFolder(t, version)
+			plugins = append(plugins, insiders("tab")...)
 			testLongEvening(t, k, plugins)
 		})
 	}
@@ -97,7 +94,7 @@ func (p *party) open(k *kit, t *testing.T) {
 		}
 	}
 	p.all(func(g *guest) {
-		g.bot = p.join(client.Options{Name: fmt.Sprintf("Guest%d", g.number+1), View: 6, Lenient: k.version == insiderVersion}) // TAB sends scores early
+		g.bot = p.join(client.Options{Name: fmt.Sprintf("Guest%d", g.number+1), View: 6, Lenient: true}) // TAB sends scores early
 	})
 }
 

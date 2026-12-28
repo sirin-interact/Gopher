@@ -29,7 +29,7 @@ final class Official {
 
     /** A class of the game, without the common start of its name. */
     static Class<?> type(String name) {
-        return named(ROOT + name);
+        return named(Differences.here().type(ROOT + name));
     }
 
     static Class<?> named(String name) {
@@ -166,6 +166,10 @@ final class Official {
             }
         }
         return false;
+    }
+
+    static boolean hasMethod(Class<?> type, String name, int parameters) {
+        return methods(type, name).stream().anyMatch(method -> method.getParameterCount() == parameters);
     }
 
     static Object get(Object target, String field) {

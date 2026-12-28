@@ -30,8 +30,6 @@ import org.bukkit.command.CommandSender;
 public final class Internals {
     /** Names a file that lists the official server and its libraries, one jar per line. */
     private static final String JARS = "gopher.server.jars";
-    /** The only version whose classes this package knows. */
-    private static final String VERSION = "26.4.1";
     private static final String SERVER = "server.jar";
     private static final String NETTY = "netty-common-";
     private static volatile Internals current;
@@ -72,8 +70,8 @@ public final class Internals {
 
     /** Why there are none for any plugin, or null. */
     static String shortage() {
-        if (!VERSION.equals(System.getProperty("gopher.version"))) {
-            return "Gopher only has them for Minecraft " + VERSION;
+        if (!Differences.VERSIONS.contains(System.getProperty("gopher.version"))) {
+            return "Gopher only has them for Minecraft " + String.join(", ", Differences.VERSIONS);
         }
         String jars = System.getProperty(JARS);
         return jars == null || new File(jars).length() == 0 ? "the official server is missing" : null;

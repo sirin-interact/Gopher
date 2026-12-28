@@ -1,0 +1,3 @@
+# What 26.1 changed. The first lines of 26.3.txt say how to read this.
+
+without net.minecraft.network.protocol.game.ServerboundAttackPacket

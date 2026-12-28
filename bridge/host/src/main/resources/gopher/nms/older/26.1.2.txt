@@ -1,0 +1,5 @@
+# What 26.2 changed. The first lines of 26.3.txt say how to read this.
+
+was net.minecraft.world.scores.TeamColor net.minecraft.ChatFormatting
+without net.minecraft.server.network.ServerGamePacketListenerImpl.detectChatRateSpam
+without net.minecraft.server.network.ServerGamePacketListenerImpl.detectCommandRateSpam
