@@ -99,7 +99,9 @@ func (r realm) Create(w plugapi.NewWorld) (*tick.Level, error) {
 	r.lands = append(r.lands, place)
 	l, err := r.chunks.Add(ctx, made.Dimension)
 	if err != nil {
-		place.closed = true
+		if place.closed = true; place.level == nil {
+			r.lands = r.lands[:len(r.lands)-1]
+		}
 		r.levels.unlist(made.Dimension)
 		return nil, errors.Join(err, store.DropWorld(made.Dimension))
 	}

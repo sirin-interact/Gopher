@@ -29,6 +29,7 @@ type host struct {
 	touched         int
 	own             string // the only command that the plugins have
 	run             func(sender int32)
+	added           func(world string)
 	under           *string // the generator below that of the plugins, nil when they have none
 	core            plugapi.Core
 }
@@ -48,7 +49,12 @@ func (*host) EntityGone(int32, plugapi.Why, plugapi.EntityInfo) error { return n
 func (*host) Done(int64, bool) error                                  { return nil }
 func (*host) Dump() error                                             { return nil }
 func (*host) OpChanged([16]byte, bool) error                          { return nil }
-func (h *host) WorldAdded(w plugapi.WorldInfo) error                  { h.worlds = append(h.worlds, w.Name); return nil }
+func (h *host) WorldAdded(w plugapi.WorldInfo) error {
+	if h.worlds = append(h.worlds, w.Name); h.added != nil {
+		h.added(w.Name)
+	}
+	return nil
+}
 func (h *host) PlayerAdded(p plugapi.PlayerInfo) error {
 	h.players = append(h.players, p.Name)
 	return nil

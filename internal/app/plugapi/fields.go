@@ -211,7 +211,10 @@ func (a *API) setSpawnField(l *tick.Level, v any) bool {
 // worldValues returns what plugins keep with a world. The dimensions of a level share a file for it.
 func (a *API) worldValues(l *tick.Level) any {
 	if own, ok := a.game.Worlds.Values(l); ok {
-		return own.Clone()
+		if own == nil {
+			own = nbt.NewCompound()
+		}
+		return own
 	}
 	raw := a.levelInfo().Raw
 	if l.Index != 0 {

@@ -18,10 +18,10 @@ func (s *Service) Add(ctx context.Context, d *world.Dimension) (*tick.Level, err
 	if s.info == nil {
 		return nil, errors.New("the level is not open yet")
 	}
-	if err := s.addLevel(d); err != nil {
+	lv, err := s.addLevel(d)
+	if err != nil {
 		return nil, err
 	}
-	lv := s.levels[len(s.levels)-1]
 	if err := s.restoreForced(ctx, lv); err != nil {
 		s.log.Warnf("The forced chunks of %s stay unloaded: %v", d.Key, err)
 	}

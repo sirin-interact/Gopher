@@ -175,7 +175,7 @@ func (s *Service) Open(ctx context.Context, info *port.LevelInfo) error {
 		return errors.New("the level has no dimensions")
 	}
 	for _, d := range info.Dimensions {
-		if err := s.addLevel(d); err != nil {
+		if _, err := s.addLevel(d); err != nil {
 			return err
 		}
 	}
@@ -219,9 +219,9 @@ func (s *Service) loadSpawn(ctx context.Context) error {
 	return ctx.Err()
 }
 
-func (s *Service) addLevel(d *world.Dimension) error {
+func (s *Service) addLevel(d *world.Dimension) (*level, error) {
 	if err := d.Bind(s.opt.Slots, s.states); err != nil {
-		return err
+		return nil, err
 	}
 	lv := &level{
 		world:   world.New(d),
@@ -238,7 +238,7 @@ func (s *Service) addLevel(d *world.Dimension) error {
 	}
 	s.engine.AddLevel(lv.Level)
 	if int(lv.Index) != len(s.levels) {
-		return fmt.Errorf("the engine has levels that the chunk service does not know, so %s has the wrong number", d.Key)
+		return nil, fmt.Errorf("the engine has levels that the chunk service does not know, so %s has the wrong number", d.Key)
 	}
 	s.opt.Entities.AddLevel(lv.Level)
 	s.levels, s.open = append(s.levels, lv), append(s.open, lv)
@@ -246,7 +246,7 @@ func (s *Service) addLevel(d *world.Dimension) error {
 		s.main = lv
 	}
 	s.opt.Listener.WorldAdded(lv.Level)
-	return nil
+	return lv, nil
 }
 
 // restoreForced holds the chunks that a player or plugin asked vanilla to keep loaded.

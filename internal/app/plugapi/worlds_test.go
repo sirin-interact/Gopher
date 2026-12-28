@@ -39,6 +39,9 @@ func TestWorldsOfPlugins(t *testing.T) {
 		if last := r.host.worlds[len(r.host.worlds)-1]; last.W != 2 {
 			t.Errorf("the plugins know %+v", last)
 		}
+		if v, err := core.WorldGet(2, "data"); err != nil || nbt.Format(v) != "{}" {
+			t.Errorf("a new world has the data %v, %v", v, err)
+		}
 		if err := core.WorldSet(2, "data", nbt.NewCompound().Put("a", "b")); err != nil {
 			t.Error(err)
 		}
@@ -58,6 +61,11 @@ func TestWorldsOfPlugins(t *testing.T) {
 			t.Errorf("another plugin keeps the world: %v, %v", ok, err)
 		}
 		stay = false
+		r.api.game.Worlds.(*atlas).fail = errors.New("disk is full")
+		if ok, err := core.WorldUnload(2, true); ok || err != nil || !slices.Contains(r.log.lines, "ERROR The world minecraft:arena stays: disk is full") {
+			t.Errorf("a world that cannot be saved: %v, %v", ok, err)
+		}
+		r.api.game.Worlds.(*atlas).fail = nil
 		if ok, err := core.WorldUnload(2, true); !ok || err != nil {
 			t.Errorf("unload: %v, %v", ok, err)
 		}

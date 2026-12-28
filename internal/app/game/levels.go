@@ -59,7 +59,15 @@ func (s *levels) Open(ctx context.Context) (*port.LevelInfo, error) {
 		return nil, err
 	}
 	g := s.game
-	info.Dimensions = slices.DeleteFunc(info.Dimensions, func(d *world.Dimension) bool { return g.opt.Closed[d.Key] })
+	info.Dimensions = slices.DeleteFunc(info.Dimensions, func(d *world.Dimension) bool {
+		if store, ok := s.LevelStore.(port.WorldStore); ok && g.opt.Closed[d.Key] { // a plugin may open it as a world of its own
+			err = errors.Join(err, store.DropWorld(d))
+		}
+		return g.opt.Closed[d.Key]
+	})
+	if err != nil {
+		return nil, err
+	}
 	if len(info.Dimensions) == 0 || info.Dimensions[0].Key != overworld {
 		return nil, errors.New("the level has no overworld")
 	}

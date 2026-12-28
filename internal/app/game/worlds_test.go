@@ -261,3 +261,32 @@ func TestGeneratorsThatTheSettingsName(t *testing.T) {
 		}
 	})
 }
+
+// TestAWorldWithinAWorld has a plugin that answers a new world with another one.
+func TestAWorldWithinAWorld(t *testing.T) {
+	d := newDisk(testData())
+	a := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{"minecraft:the_nether": true}}
+	h := &host{}
+	r := startWithHost(t, d, h, func(o *Options) {
+		o.Levels, o.Closed = a, map[key.Key]bool{"minecraft:the_nether": true}
+	})
+	if a.open["minecraft:the_nether"] {
+		t.Error("a dimension that is switched off is still open")
+	}
+	h.added = func(name string) {
+		if name == "Arena" {
+			if _, err := h.core.WorldCreate(plugapi.NewWorld{Key: "minecraft:the_nether", Name: "world_nether", Env: 1, Gen: "normal"}); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	r.do(func() {
+		made, err := h.core.WorldCreate(plugapi.NewWorld{Key: "minecraft:arena", Name: "Arena", Gen: stoneFloor})
+		if err != nil || made.Name != "Arena" || made.W != 1 {
+			t.Fatalf("got %+v, %v", made, err)
+		}
+		if list, _ := h.core.ServerWorlds(); len(list) != 3 || list[2].Name != "world_nether" || list[2].Env != 1 {
+			t.Errorf("worlds are %+v", list)
+		}
+	})
+}

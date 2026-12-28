@@ -20,7 +20,8 @@ func bare(t *testing.T, prepare func(*fixture)) *fixture {
 	t.Helper()
 	f := newFixture(t, prepare)
 	f.Service.info = &f.info
-	must(t, f.addLevel(f.info.Dimensions[0]))
+	_, err := f.addLevel(f.info.Dimensions[0])
+	must(t, err)
 	return f
 }
 

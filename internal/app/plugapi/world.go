@@ -102,7 +102,8 @@ func (o ops) WorldUnload(w int32, save bool) (bool, error) {
 		}
 	}
 	if err := a.game.Worlds.Unload(l, save); err != nil {
-		return false, fmt.Errorf("%w: %w", ErrState, err)
+		a.log.Errorf("The world %s stays: %v", l.Dim.Key, err)
+		return false, nil
 	}
 	a.sayGoodbye()
 	a.forgetWorld(w)
