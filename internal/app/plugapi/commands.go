@@ -186,7 +186,9 @@ func (a *API) run(sender int32, line string, say func(text.Text)) {
 	switch known, err := a.opt.Host().Command(sender, line); {
 	case err != nil:
 		a.log.Warnf("The plugins did not run the command: %v", err)
-		say(text.Plain("The plugins did not run the command"))
+		if sender != console {
+			say(text.Plain("The plugins did not run the command"))
+		}
 	case !known:
 		a.unknown(sender, line, say)
 	}

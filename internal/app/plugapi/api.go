@@ -226,7 +226,6 @@ func (a *API) Reset() {
 	if a.game.Recipes != nil {
 		a.game.Recipes.Restore()
 	}
-	a.motd = nil
 	a.forget()
 }
 
