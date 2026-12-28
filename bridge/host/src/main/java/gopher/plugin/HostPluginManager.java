@@ -148,7 +148,10 @@ public abstract class HostPluginManager implements PluginManager {
     public void registerEvents(Listener listener, Plugin plugin) {
         requireEnabled(plugin, listener);
         ListenerScanner.scan(listener, plugin, plugins.indexOf(plugin))
-                .forEach((event, listeners) -> handlersOf(event).registerAll(listeners));
+                .forEach((event, listeners) -> {
+                    plugins.silence().listens(plugin, event);
+                    handlersOf(event).registerAll(listeners);
+                });
         plugins.subscriptionsChanged();
     }
 
@@ -162,6 +165,7 @@ public abstract class HostPluginManager implements PluginManager {
     public void registerEvent(Class<? extends Event> event, Listener listener, EventPriority priority,
             EventExecutor executor, Plugin plugin, boolean ignoreCancelled) {
         requireEnabled(plugin, event);
+        plugins.silence().listens(plugin, event);
         handlersOf(event).register(new HostListener(
                 listener, executor, priority, plugin, ignoreCancelled, plugins.indexOf(plugin), event));
         plugins.subscriptionsChanged();

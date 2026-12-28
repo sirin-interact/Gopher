@@ -62,6 +62,7 @@ public final class PluginHost implements DependencyContext {
     private final Path folder;
     private final Activity activity = new Activity(this);
     private final Subscriptions subscriptions = new Subscriptions();
+    private final Silence silence = new Silence();
     private volatile List<PluginEntry> plugins = List.of();
     private PermissionFile permissionFile;
     private LibraryLoader libraryLoader;
@@ -98,6 +99,16 @@ public final class PluginHost implements DependencyContext {
 
     public PermissionFile permissionFile() {
         return permissionFile;
+    }
+
+    /** Once per tick. */
+    public void heartbeat() {
+        subscriptions.refresh();
+        silence.tell(logger);
+    }
+
+    Silence silence() {
+        return silence;
     }
 
     void subscriptionsChanged() {

@@ -156,7 +156,7 @@ public final class HostRuntime {
         }
         Internals.heartbeat();
         commands().heartbeat();
-        plugins.subscriptions().refresh();
+        plugins.heartbeat();
     }
 
     /** Disables all plugins and stops our own threads. Names the plugins whose threads go on. */
