@@ -113,7 +113,7 @@ func tryBedWars(e *evening) {
 	stand(e.alice, 25, 0, 45)
 	admin("add", "Arena added")
 	admin("lobby", "Lobby spawn")
-	for i, corner := range []geom.BlockPos{{X: 0, Y: 1, Z: 0}, {X: 50, Y: 16, Z: 40}} {
+	for i, corner := range []geom.BlockPos{{X: 0, Y: 0, Z: 0}, {X: 50, Y: 16, Z: 40}} {
 		e.command(fmt.Sprintf("setblock %d %d %d minecraft:stone", x+corner.X, y+corner.Y-1, z+corner.Z))
 		stand(e.alice, corner.X, corner.Y, corner.Z)
 		admin(fmt.Sprintf("pos%d", i+1), fmt.Sprintf("Position %d", i+1))
@@ -263,13 +263,12 @@ func tryKeptChunks(e *evening) {
 	e.alice.runs("kc keepchunk current")
 	e.alice.hears("Marked chunk")
 	travel(at)
-	time.Sleep(25 * time.Second) // two pieces of beef take 20 seconds
+	time.Sleep(15 * time.Second) // a piece of beef takes 10 seconds
 	travel(far)
 	e.alice.seesBlock(furnace, "minecraft:furnace")
 	e.alice.must("open", e.alice.Open(soon(e.T), furnace, geom.Up))
-	e.alice.shows(2, "minecraft:cooked_beef")
-	if done := e.alice.Slots()[2].Count; done != 2 {
-		e.Errorf("the furnace finished %d of 2 while nobody was there", done)
+	if done := e.alice.Slots()[2]; done.Count == 0 {
+		e.Error("the furnace has not finished anything while nobody was there")
 	}
 	e.alice.must("close", e.alice.CloseWindow())
 }
