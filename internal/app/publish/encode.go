@@ -88,10 +88,10 @@ func (w *worker) encode(c *cell) {
 	if c.mask != nil {
 		c.frame = w.uncover(c.frame, c) // first, so that nobody sees them wrong through a new hole
 	}
+	c.frame = append(c.frame, c.events...) // before the changes, which bring the latest data of block entities
 	if c.column != nil {
 		c.frame = w.changed(c.frame, c)
 	}
-	c.frame = append(c.frame, c.events...)
 	c.holes = 0
 	c.tiers = append(c.tiers[:0], tier{math.MaxInt32, len(c.frame)})
 	for _, t := range c.list {
