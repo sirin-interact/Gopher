@@ -7,6 +7,9 @@ import (
 	"compress/zlib"
 	"encoding/binary"
 	"io"
+	"io/fs"
+	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -175,6 +178,77 @@ func TestRealFolderIsUpgraded(t *testing.T) {
 	})
 }
 
+// TestBrokenSavedDataIsLeftAlone has files that a full disk or a crash leaves behind.
+func TestBrokenSavedDataIsLeftAlone(t *testing.T) {
+	eachEdition(t, func(t *testing.T, e edition) {
+		dir := filepath.Join(t.TempDir(), "world")
+		writeSaved(t, filepath.Join(dir, "level.dat"), snbt(t, strings.NewReplacer("\n", "", "\t", "").Replace(oldLevel)))
+		writeSaved(t, filepath.Join(dir, "data", "map_3.dat"), snbt(t, `{DataVersion:3955,data:{scale:0b,dimension:"minecraft:overworld",locked:1b,xCenter:0,zCenter:0}}`))
+		broken := map[string]string{"map_1.dat": "", "map_2.dat": "\x1f\x8b broken", "raids.dat": strings.Repeat("\x00", 4096)}
+		for name, content := range broken {
+			must(t, os.WriteFile(filepath.Join(dir, "data", name), []byte(content), 0o644))
+		}
+		var log bytes.Buffer
+		h := e.helper(t, func(o *Options) { o.Log = slog.New(slog.NewTextHandler(&log, nil)) })
+		must(t, h.Folder(t.Context(), dir))
+		left, whole := 0, 0
+		must(t, filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || filepath.Ext(path) != ".dat" {
+				return err
+			}
+			content, err := os.ReadFile(path)
+			if slices.Contains(slices.Collect(maps.Values(broken)), string(content)) {
+				left++
+			} else if v, _ := readSaved(t, path).Int32("DataVersion"); v == e.data.Version.Data && strings.HasPrefix(filepath.ToSlash(path), filepath.ToSlash(filepath.Join(dir, "data"))) {
+				whole++
+			}
+			return err
+		}))
+		if left != len(broken) || whole == 0 {
+			t.Errorf("%d broken files are left and %d are upgraded", left, whole)
+		}
+		if n := strings.Count(log.String(), "level=WARN"); n != len(broken) {
+			t.Errorf("%d warnings: %s", n, log.String())
+		}
+	})
+}
+
+// TestFinishedChunksNeverComeBackUnfinished has no world open, so that nothing can add what is new since their version. Whoever gets an
+// unfinished chunk may replace it.
+func TestFinishedChunksNeverComeBackUnfinished(t *testing.T) {
+	root := os.Getenv("GOPHER_OLD_WORLDS")
+	if root == "" {
+		t.Skip("GOPHER_OLD_WORLDS is not set")
+	}
+	files, err := filepath.Glob(filepath.Join(root, "*", "r.*.mca"))
+	must(t, err)
+	eachEdition(t, func(t *testing.T, e edition) {
+		h := e.helper(t, nil)
+		d := dimension(t, e.data, "minecraft:overworld")
+		for _, file := range files {
+			dir := t.TempDir()
+			e.place(t, dir, d.Key, file)
+			c, _, err := e.chunks(t, dir, h).Load(t.Context(), d, finishedIn(t, file)[0])
+			if err == nil && c.Status != world.Full {
+				t.Errorf("%s: the chunk is only begun", filepath.Base(filepath.Dir(file)))
+			}
+			if err == nil {
+				c.Release()
+			}
+		}
+	})
+}
+
+// place puts a region file into a level.
+func (e edition) place(tb testing.TB, level string, dim key.Key, file string) {
+	tb.Helper()
+	content, err := os.ReadFile(file)
+	must(tb, err)
+	region := filepath.Join(e.folder(level, dim), "region")
+	must(tb, os.MkdirAll(region, 0o755))
+	must(tb, os.WriteFile(filepath.Join(region, filepath.Base(file)), content, 0o644))
+}
+
 // TestOldChunksAreUpgradedLikeByTheGame reads <version>/r.X.Z.mca below GOPHER_OLD_WORLDS. The game alone and the helper get the same files.
 func TestOldChunksAreUpgradedLikeByTheGame(t *testing.T) {
 	root := os.Getenv("GOPHER_OLD_WORLDS")
@@ -192,15 +266,8 @@ func TestOldChunksAreUpgradedLikeByTheGame(t *testing.T) {
 
 func (e edition) upgradeChunks(t *testing.T, file string) {
 	const dim = key.Key("minecraft:overworld")
-	content, err := os.ReadFile(file)
-	must(t, err)
-	place := func(folder string) {
-		region := filepath.Join(folder, "region")
-		must(t, os.MkdirAll(region, 0o755))
-		must(t, os.WriteFile(filepath.Join(region, filepath.Base(file)), content, 0o644))
-	}
 	dir := t.TempDir()
-	place(e.folder(dir, dim))
+	e.place(t, dir, dim, file)
 	h := e.helper(t, func(o *Options) { o.Threads = alone })
 	e.open(t, h, dir)
 	saved := e.chunks(t, dir, h)
@@ -225,7 +292,7 @@ func (e edition) upgradeChunks(t *testing.T, file string) {
 		must(t, err)
 		places, upgraded[p] = append(places, p), c
 	}
-	want := e.chunks(t, e.referenceIn(t, alone, dim, func(level string) { place(e.folder(level, dim)) }, places), nil)
+	want := e.chunks(t, e.referenceIn(t, alone, dim, func(level string) { e.place(t, level, dim, file) }, places), nil)
 	var sum difference
 	for _, p := range places {
 		other := load(t, want, d, p)
@@ -254,7 +321,7 @@ func statesIn(tb testing.TB, name string) map[geom.ChunkPos]string {
 	states := map[geom.ChunkPos]string{}
 	for i := range 1024 {
 		at := int(binary.BigEndian.Uint32(b[4*i:])>>8) * 4096
-		if at == 0 {
+		if at == 0 || b[at+4] != 2 { // the largest ones are in files of their own
 			continue
 		}
 		size := int(binary.BigEndian.Uint32(b[at:]))

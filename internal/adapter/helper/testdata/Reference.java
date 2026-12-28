@@ -24,6 +24,7 @@ final class Reference {
         for (Object candidate : game.levels()) {
             if (call(call(candidate, "dimension"), "identifier").toString().equals(arguments[1])) {
                 make(call(candidate, "getChunkSource"), most, arguments[3].split(";"));
+                call(get(candidate, "entityManager"), "saveAll");
             }
         }
         System.exit(0);

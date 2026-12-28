@@ -77,7 +77,7 @@ func (l logTo) Write(p []byte) (int, error) {
 
 const (
 	threads = 6
-	alone   = 1 // with one thread the game makes the same chunks every time
+	alone   = 1 // with one thread the game makes nearly the same chunks every time
 )
 
 // helper starts nothing yet. The operator's consent is only claimed for the files that the tests run with.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
@@ -77,6 +78,46 @@ func TestSpeedOfTerrain(t *testing.T) {
 						n/cold.Seconds(), n/warm.Seconds(), time.Since(start).Round(time.Second), memoryOf(t, h.session.child.PID()))
 				})
 			}
+		}
+	})
+}
+
+// TestSpeedOfUpgrades logs how fast finished chunks of the worlds below GOPHER_OLD_WORLDS come. It needs GOPHER_PERF.
+func TestSpeedOfUpgrades(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join(os.Getenv("GOPHER_OLD_WORLDS"), "*", "r.*.mca"))
+	must(t, err)
+	if os.Getenv("GOPHER_PERF") == "" || len(files) == 0 {
+		t.Skip("GOPHER_PERF or GOPHER_OLD_WORLDS is not set")
+	}
+	eachEdition(t, func(t *testing.T, e edition) {
+		for _, file := range files {
+			places := finishedIn(t, file)
+			if len(places) < 50 {
+				continue
+			}
+			dir, dim := t.TempDir(), key.Key("minecraft:overworld")
+			e.place(t, dir, dim, file)
+			h := e.helper(t, func(o *Options) { o.Threads = 2 })
+			e.open(t, h, dir)
+			saved := e.chunks(t, dir, h)
+			d := dimension(t, e.data, dim)
+			load(t, saved, d, places[0]).Release()
+			start := time.Now()
+			var group sync.WaitGroup
+			room := make(chan struct{}, 2) // as many as the background of a server with 8 processors
+			for _, p := range places[1:] {
+				room <- struct{}{}
+				group.Go(func() {
+					defer func() { <-room }()
+					if c, _, err := saved.Load(t.Context(), d, p); err != nil {
+						t.Error(err)
+					} else {
+						c.Release()
+					}
+				})
+			}
+			group.Wait()
+			t.Logf("%s: %.0f chunks/s", filepath.Base(filepath.Dir(file)), float64(len(places)-1)/time.Since(start).Seconds())
 		}
 	})
 }
