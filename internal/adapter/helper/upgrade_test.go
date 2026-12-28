@@ -137,7 +137,11 @@ const oldLevel = `{Data:{DataVersion:3955,version:19133,Version:{Id:3955,Name:"1
 
 func TestRealFolderIsUpgraded(t *testing.T) {
 	eachEdition(t, func(t *testing.T, e edition) {
+		disk := t.TempDir()
 		dir := filepath.Join(t.TempDir(), "world")
+		if os.Symlink(disk, dir) != nil { // not everybody may do that on Windows
+			dir = filepath.Join(disk, "world")
+		}
 		writeSaved(t, filepath.Join(dir, "level.dat"), snbt(t, strings.NewReplacer("\n", "", "\t", "").Replace(oldLevel)))
 		writeSaved(t, filepath.Join(dir, "playerdata", "11111111-2222-3333-4444-555555555555.dat"), snbt(t, oldPlayer))
 		writeSaved(t, filepath.Join(dir, "data", "scoreboard.dat"), snbt(t, `{DataVersion:3955,data:{Objectives:[{Name:"kills",CriteriaName:"dummy",DisplayName:'{"text":"Kills"}',
