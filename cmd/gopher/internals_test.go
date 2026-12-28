@@ -284,6 +284,8 @@ func TestSnooping(t *testing.T) {
 	e.says("The later task ran after 3")
 	e.command("snoop fail")
 	e.says("The next task runs")
+	e.command("snoop beasts")
+	e.says("Looked behind all beasts")
 	e.bob.Close()
 	e.says("Remembers")
 	e.command("snoop trip Alice")

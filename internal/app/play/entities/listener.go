@@ -43,6 +43,8 @@ type Listener interface {
 	Launching(e, by *entity.Entity) bool
 	// Striking is asked before a projectile acts on what it hits.
 	Striking(e *entity.Entity, h *Impact) bool
+	// Reviving is asked when somebody would die, with the hand that holds a totem or NoTotem. It returns whether the being lives on.
+	Reviving(e *entity.Entity, hand uint8) bool
 	Boarding(rider, vehicle *entity.Entity) bool
 	Leaving(rider, vehicle *entity.Entity) bool
 
@@ -158,6 +160,7 @@ func (Quiet) Priming(*entity.Entity, *float32, *bool) bool                { retu
 func (Quiet) Touching(*Player, *entity.Entity, Touch) bool                { return true }
 func (Quiet) Launching(_, _ *entity.Entity) bool                          { return true }
 func (Quiet) Striking(*entity.Entity, *Impact) bool                       { return true }
+func (Quiet) Reviving(_ *entity.Entity, hand uint8) bool                  { return hand != NoTotem }
 func (Quiet) Boarding(_, _ *entity.Entity) bool                           { return true }
 func (Quiet) Leaving(_, _ *entity.Entity) bool                            { return true }
 

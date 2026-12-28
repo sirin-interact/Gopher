@@ -5,6 +5,7 @@ import gopher.boot.HostServer;
 import gopher.plugin.Activity;
 import gopher.plugin.LifecycleTypes;
 import gopher.plugin.PluginHost;
+import gopher.synth.Synthesizer;
 import io.papermc.paper.plugin.bootstrap.BootstrapContext;
 import io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent;
 import java.io.IOException;
@@ -19,9 +20,11 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Server;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandException;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.PluginIdentifiableCommand;
 import org.bukkit.command.RemoteConsoleCommandSender;
 import org.bukkit.command.SimpleCommandMap;
 import org.bukkit.command.defaults.PluginsCommand;
@@ -56,6 +59,8 @@ public final class CommandHub {
     private final Path aliasFile;
     private final ObservedCommands known = new ObservedCommands();
     private final Map<String, Command> shortForms = new LinkedHashMap<>();
+    /** Commands that lost their label to a Brigadier command. They get it back when that is gone. */
+    private final Map<String, Command> replaced = new LinkedHashMap<>();
     private final SimpleCommandMap commandMap;
     private Map<String, String[]> aliases;
     private PluginCommands registrar;
@@ -67,12 +72,22 @@ public final class CommandHub {
         this.server = server;
         logger = context.logger();
         aliasFile = context.serverFolder().resolve(ALIAS_FILE);
-        commandMap = new SimpleCommandMap(server, known);
+        commandMap = commandMap(context.synthesizer());
         known.clear();
         known.put(ClickCallbacks.LABEL, new ClickCallbacks.CallbackCommand());
         commandMap.register(API_NAMESPACE, new ReloadRefusal());
         commandMap.register(API_NAMESPACE, new PluginsCommand("plugins"));
         commandMap.register(API_NAMESPACE, new VersionCommand("version"));
+    }
+
+    /** Plugins look for the map of commands in the superclass, because servers have had a class of their own since 1.13. */
+    private SimpleCommandMap commandMap(Synthesizer synthesizer) {
+        try {
+            return (SimpleCommandMap) synthesizer.load(HostClasses.COMMAND_MAP)
+                    .getConstructor(Server.class, Map.class).newInstance(server, known);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("cannot create the command map", e);
+        }
     }
 
     public SimpleCommandMap commandMap() {
@@ -107,10 +122,9 @@ public final class CommandHub {
             Command command = new DelegatedCommand(description, dispatcher);
             command.register(commandMap);
             known.put(CORE_NAMESPACE + description.label(), command);
+            shortForms.put(description.label(), command);
             if (finished) {
                 known.putIfAbsent(description.label(), command);
-            } else {
-                shortForms.put(description.label(), command);
             }
         }
         if (finished) {
@@ -124,19 +138,39 @@ public final class CommandHub {
 
     /** Collects Brigadier commands from bootstrappers first, then from plugins. */
     public void collectPluginCommands(ReloadableRegistrarEvent.Cause cause) {
-        known.values().removeIf(BrigadierCommand.class::isInstance);
+        withdraw();
         registrar = HostContext.current().synthesizer().create(PluginCommands.CLASS_NAME);
-        registrar.open(known::containsKey);
+        registrar.open(label -> known.containsKey(label) && known.get(label) != shortForms.get(label));
         LifecycleTypes.fireCommands(BootstrapContext.class, registrar, registrar::handleAs, cause);
         LifecycleTypes.fireCommands(Plugin.class, registrar, registrar::handleAs, cause);
         enter(registrar);
     }
 
-    private void enter(PluginCommands registrar) {
+    /** Takes all Brigadier commands out, and gives others their labels back. */
+    private void withdraw() {
         known.values().removeIf(BrigadierCommand.class::isInstance);
-        Map<String, BrigadierCommand> collected = registrar.build();
-        collected.values().forEach(command -> command.register(commandMap));
-        known.putAll(collected);
+        replaced.forEach((label, command) -> {
+            Plugin owner = command instanceof PluginIdentifiableCommand owned ? owned.getPlugin() : null;
+            if (owner == null || owner.isEnabled()) {
+                known.putIfAbsent(label, command);
+            }
+        });
+        replaced.clear();
+    }
+
+    private void enter(PluginCommands registrar) {
+        withdraw();
+        registrar.build().forEach((label, command) -> {
+            command.register(commandMap);
+            Command before = known.put(label, command);
+            if (before != null) {
+                replaced.put(label, before);
+            }
+        });
+        if (finished) {
+            shortForms.forEach(known::putIfAbsent);
+            indexHelp();
+        }
         treeChanged();
     }
 
@@ -144,7 +178,6 @@ public final class CommandHub {
     public void finish() {
         finished = true;
         shortForms.forEach(known::putIfAbsent);
-        shortForms.clear();
         commandMap.setFallbackCommands();
         commandMap.registerServerAliases();
         indexHelp();

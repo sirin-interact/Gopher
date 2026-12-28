@@ -267,6 +267,15 @@ func (b beings) Striking(e *entity.Entity, h *entities.Impact) bool {
 	return !x.Cancelled
 }
 
+func (b beings) Reviving(e *entity.Entity, hand uint8) bool {
+	if !b.bus.Wants(event.KindEntityResurrect) {
+		return hand != entities.NoTotem
+	}
+	x := event.EntityResurrect{ID: idOf(e), Hand: hand}
+	b.bus.Fire(&x)
+	return !x.Cancelled
+}
+
 func (b beings) Boarding(rider, vehicle *entity.Entity) bool { return b.riding(rider, vehicle, false) }
 func (b beings) Leaving(rider, vehicle *entity.Entity) bool  { return b.riding(rider, vehicle, true) }
 

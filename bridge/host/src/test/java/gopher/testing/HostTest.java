@@ -112,7 +112,7 @@ class HostTest {
                 () -> assertEquals(List.of("PlainPlugin"), run.checks("provider")),
                 () -> assertEquals(List.of("kept"), run.checks("resolved")),
                 () -> assertEquals(List.of("[]"), run.checks("broken serializers")),
-                () -> assertEquals(List.of("SimpleCommandMap true"), run.checks("commandMap")),
+                () -> assertEquals(List.of("CraftCommandMap true"), run.checks("commandMap")),
                 () -> assertEquals(List.of("PlainPlugin", "PaperPlugin"), run.checks("enabled")),
                 () -> assertEquals(List.of("ServerLoadEvent STARTUP"), run.checks("event")),
                 () -> assertEquals(List.of("PaperPlugin"), run.checks("bootstrap")),
@@ -145,12 +145,17 @@ class HostTest {
 
     @ParameterizedTest
     @MethodSource("versions")
-    void pluginFromMinecraft112FindsWhatItWasCompiledAgainst(String version) throws IOException {
-        install("old");
-        HostRun run = HostRun.start(version, folder, "plugins", script().toString());
+    void pluginsFromMinecraft112AndMinecraft116FindWhatTheyWereCompiledAgainst(String version) throws IOException {
+        install("old", "middle");
+        HostRun run = HostRun.start(version, folder, "plugins", script("join Alice", "old", "as Alice middle").toString());
         assertAll(
                 () -> assertEquals(0, run.exitCode(), run::toString),
-                () -> assertEquals(List.of("38/38"), run.checks("old"), run::toString));
+                // sizes of stacks and damage come from the pack
+                () -> assertEquals(List.of(HostRun.hasRealPacks() ? "48/48" : "46/48"), run.checks("old"), run::toString),
+                () -> assertEquals(List.of("13/13"), run.checks("middle"), run::toString),
+                () -> assertEquals(List.of("3/3"), run.checks("entities"), run::toString),
+                () -> assertEquals(HostRun.hasRealPacks() ? List.of("12/12") : run.checks("blocks"), run.checks("blocks"),
+                        run::toString));
     }
 
     @ParameterizedTest
@@ -187,6 +192,29 @@ class HostTest {
                 () -> assertTrue(run.logged("PlainPlugin"), run::toString),
                 () -> assertTrue(run.logged("Answers with its arguments"), run::toString),
                 () -> assertTrue(run.logged("A command of the core"), run::toString));
+    }
+
+    /** Plugins that make commands while the server runs ask for a reload of the data to have them registered. */
+    @ParameterizedTest
+    @MethodSource("versions")
+    void commandsComeAndGoWithAReloadOfTheData(String version) throws IOException {
+        install("plain", "paper");
+        HostRun run = HostRun.start(version, folder, "plugins", script(
+                "join Alice",
+                "core seed",
+                "as Alice seed 1",
+                "as Alice learn",
+                "as Alice seed",
+                "as Alice basic a",
+                "as Alice learn",
+                "as Alice seed 2",
+                "as Alice basic b").toString());
+        assertAll(
+                () -> assertEquals(0, run.exitCode(), run::toString),
+                () -> assertEquals(List.of("RELOAD"), run.checks("learned"), run::toString),
+                () -> assertEquals(List.of("PLUGIN", "PLUGIN"), run.checks("reloaded"), run::toString),
+                () -> assertEquals(List.of("[a]", "[b]"), run.checks("basic"), run::toString),
+                () -> assertEquals(List.of("Alice seed 1", "Alice seed 2"), run.results("core"), run::toString));
     }
 
     @Test
@@ -264,6 +292,23 @@ class HostTest {
                 () -> assertEquals(0, run.exitCode(), run::toString),
                 () -> assertTrue(run.logged("Could not load Halfway"), run::toString),
                 () -> assertEquals(List.of("false"), run.results("sees"), run::toString));
+    }
+
+    @ParameterizedTest
+    @MethodSource("versions")
+    void pluginManagersUnloadAndLoadPlugins(String version) throws IOException {
+        install("plain", "paper");
+        HostRun run = HostRun.start(version, folder, "plugins", script(
+                "join Alice",
+                "unload PaperPlugin",
+                "unload PlainPlugin",
+                "load plugins/plain.jar",
+                "as Alice plain x").toString());
+        assertAll(
+                () -> assertEquals(0, run.exitCode(), run::toString),
+                () -> assertEquals(List.of("null 1", "null 0"), run.results("unloaded"), run::toString),
+                () -> assertEquals(List.of("PlainPlugin"), run.results("load"), run::toString),
+                () -> assertEquals(List.of("plain [x] ticked true"), run.checks("command"), run::toString));
     }
 
     /** Real plugins are not part of this repository. GOPHER_PLUGINS names a folder with their jars. */

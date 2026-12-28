@@ -78,7 +78,7 @@ func TestStalledPackets(t *testing.T) {
 	for range 2 {
 		send(ring.PacketOut, 1, []byte{1})
 		h.Health()
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(30 * time.Millisecond) // clocks and sleeps of Windows do not agree exactly
 		if d := h.Health().Stalled; d < 20*time.Millisecond {
 			t.Errorf("stalled for only %v", d)
 		}

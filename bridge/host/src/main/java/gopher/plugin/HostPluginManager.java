@@ -34,6 +34,7 @@ public abstract class HostPluginManager implements PluginManager {
 
     public void attach(SimplePluginManager shell, PluginHost plugins) {
         this.plugins = plugins;
+        plugins.showIn(shell);
         activity = plugins.activity();
         permissions = new PermissionRegistry(shell);
     }

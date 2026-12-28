@@ -97,6 +97,7 @@ const (
 	KindPlayerCustomClick       Kind = 111
 	KindWorldSave               Kind = 112
 	KindChunkGenerate           Kind = 113
+	KindEntityResurrect         Kind = 140
 	KindPlayerSettings          Kind = 160
 	KindPlayerChunk             Kind = 161
 	KindShatter                 Kind = 162
@@ -1059,6 +1060,14 @@ type ChunkGenerate struct { // event 113
 }
 
 func (*ChunkGenerate) Kind() Kind { return KindChunkGenerate }
+
+type EntityResurrect struct { // event 140
+	Cancel
+	ID   int32
+	Hand uint8
+}
+
+func (*EntityResurrect) Kind() Kind { return KindEntityResurrect }
 
 type PlayerSettings struct { // event 160
 	P      int32

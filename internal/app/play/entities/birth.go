@@ -66,9 +66,15 @@ func (s *Entities) newMob(kind registry.ID, at geom.Vec3) *entity.Entity {
 	return e
 }
 
+// welcome asks whether a new being may appear in a level. Whoever is asked can see already where it is going to be.
+func (s *Entities) welcome(e *entity.Entity, l *tick.Level, why Reason) bool {
+	e.Dim = l.Dim.Key
+	return s.env.Listener.Spawning(e, l, why)
+}
+
 // appear puts a new being into a level unless somebody objects.
 func (s *Entities) appear(e *entity.Entity, l *tick.Level, why Reason) bool {
-	if !s.env.Listener.Spawning(e, l, why) || l.Ents.ByID(e.ID) != nil {
+	if !s.welcome(e, l, why) || l.Ents.ByID(e.ID) != nil {
 		return false
 	}
 	s.enter(e, l)
@@ -80,7 +86,7 @@ func (s *Entities) Introduce(e *entity.Entity, l *tick.Level, why Reason) (bool,
 	if l.Ents.ByUUID(e.UUID) != nil {
 		return false, ErrDuplicate
 	}
-	if LivingOf(e) != nil && !s.env.Listener.Spawning(e, l, why) || l.Ents.ByID(e.ID) != nil {
+	if LivingOf(e) != nil && !s.welcome(e, l, why) || l.Ents.ByID(e.ID) != nil {
 		return false, nil
 	}
 	return true, s.Enter(e, l)

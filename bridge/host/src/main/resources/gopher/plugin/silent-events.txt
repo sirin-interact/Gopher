@@ -150,7 +150,6 @@ io.papermc.paper.event.player.PlayerTradeEvent
 io.papermc.paper.event.player.PlayerUntrackEntityEvent
 io.papermc.paper.event.player.PrePlayerAttackEntityEvent
 io.papermc.paper.event.server.AsyncServerDataFixerRemoveBlockEntityEvent
-io.papermc.paper.event.server.ServerResourcesReloadedEvent
 io.papermc.paper.event.server.WhitelistStateUpdateEvent
 io.papermc.paper.event.world.StructuresLocateEvent
 io.papermc.paper.event.world.WorldDifficultyChangeEvent
@@ -191,7 +190,6 @@ org.bukkit.event.entity.EntityPortalEnterEvent
 org.bukkit.event.entity.EntityPortalExitEvent
 org.bukkit.event.entity.EntityPoseChangeEvent
 org.bukkit.event.entity.EntityRemoveEvent
-org.bukkit.event.entity.EntityResurrectEvent
 org.bukkit.event.entity.EntitySpellCastEvent
 org.bukkit.event.entity.EntityTameEvent
 org.bukkit.event.entity.EntityUnleashEvent

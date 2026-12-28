@@ -1,6 +1,9 @@
 package gopher.value.block;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.BiFunction;
 import org.bukkit.Material;
 import org.bukkit.block.data.BlockData;
 
@@ -63,6 +66,15 @@ public final class BlockKind {
 
     Property[] properties() {
         return properties;
+    }
+
+    /** Something for every property, made from its name and its values. */
+    public <T> Map<String, T> propertiesBy(BiFunction<String, List<String>, T> maker) {
+        Map<String, T> made = new LinkedHashMap<>();
+        for (Property property : properties) {
+            made.put(property.name, maker.apply(property.name, property.values));
+        }
+        return made;
     }
 
     /** The property with this name, or null. */

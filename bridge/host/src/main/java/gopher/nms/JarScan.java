@@ -20,6 +20,8 @@ import java.util.regex.Pattern;
 final class JarScan {
     private static final Pattern NAME = Pattern.compile("(?m)^name:\\s*['\"]?([^'\"#\\r\\n]*?)['\"]?\\s*(?:#.*)?$");
     private static final String INTERNALS = "net/minecraft/";
+    /** Comes with the official server, too. */
+    private static final String ACCOUNTS = "com/mojang/authlib/";
 
     final String plugin;
     /** Name and descriptor of each method that is called on an official class. */
@@ -81,7 +83,10 @@ final class JarScan {
                 continue;
             }
             switch (in.get(at)) {
-                case 1 -> linked |= ConstantOffsets.text(in, at).contains(INTERNALS);
+                case 1 -> {
+                    String text = ConstantOffsets.text(in, at);
+                    linked |= text.contains(INTERNALS) || text.contains(ACCOUNTS);
+                }
                 case 10, 11 -> {
                     int owner = offsets[Short.toUnsignedInt(in.getShort(at + 1))];
                     if (text(in, offsets, owner + 1).startsWith(INTERNALS)) {
