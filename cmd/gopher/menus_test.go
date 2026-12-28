@@ -88,6 +88,7 @@ func tryMenu(e *evening) {
 		e.Errorf("Alice took %d of what the menu shows", n)
 	}
 	e.alice.must("close the menu", e.alice.CloseWindow())
+	time.Sleep(time.Second) // it fills its windows in the background and does not like to be stopped then
 }
 
 func tryCrates(e *evening) {
@@ -112,7 +113,7 @@ func tryReloading(e *evening) {
 	e.alice.runs("points look Bob")
 	e.alice.hears("command.unknown.command")
 	e.command("plugman load playerpoints")
-	e.says("PlayerPoints has been loaded")
+	e.says("playerpoints has been loaded")
 	e.alice.runs("points look Bob")
 	e.alice.hears("Bob has 10 Points")
 	e.command("plugman reload PlayerPoints")
@@ -159,6 +160,7 @@ func tryKeptChunks(e *evening) {
 	travel(far)
 	below := beneath(e.alice.feet())
 	below.X += 2
+	e.alice.seesBlock(below, "minecraft:grass_block")
 	for i, item := range []key.Key{"minecraft:furnace", "minecraft:beef", "minecraft:coal"} {
 		e.alice.must("take "+string(item), e.alice.Give(i, item, 2))
 	}
