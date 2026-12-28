@@ -198,7 +198,7 @@ func (s *Entities) hang(e *entity.Entity, h *Hanging) {
 	}
 	hold := &entity.Hold{Block: h.At, Space: space}
 	edit(e, func(b *entity.Body) { b.Pos, b.Rot, b.HeadYaw, b.Hold = at, look, look.Yaw, hold })
-	e.Set(s.hangings.side, h.Side)
+	e.Replace(s.hangings.side, h.Side) // even the same one, so that clients hear of a new place
 	if r := s.roomOf(e); r != nil && r.ents.ByID(e.ID) == e {
 		r.ents.Moved(e)
 	}
