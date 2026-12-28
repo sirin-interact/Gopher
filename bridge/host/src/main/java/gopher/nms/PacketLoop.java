@@ -74,7 +74,7 @@ final class PacketLoop extends SingleThreadEventLoop {
     }
 
     private boolean runTasks() {
-        long now = System.nanoTime();
+        long now = getCurrentTimeNanos();
         for (Runnable due = pollScheduledTask(now); due != null; due = pollScheduledTask(now)) {
             safeExecute(due);
         }
