@@ -31,8 +31,10 @@ const (
 
 const looseReach = 1 // how much farther than its reach a client may click, because it moved meanwhile
 
-func (b *Blocks) inReach(p Player, at pos) bool {
-	eyes, reach := p.Eyes(), p.Reach()+looseReach
+func (b *Blocks) inReach(p Player, at pos) bool { return within(p, at, looseReach) }
+
+func within(p Player, at pos, more float64) bool {
+	eyes, reach := p.Eyes(), p.Reach()+more
 	near := func(v float64, low int32) float64 { return v - min(max(v, float64(low)), float64(low)+1) }
 	x, y, z := near(eyes.X, at.X), near(eyes.Y, at.Y), near(eyes.Z, at.Z)
 	return x*x+y*y+z*z <= reach*reach
@@ -59,8 +61,12 @@ func (b *Blocks) UseOn(p Player, m *in.UseOn) bool {
 	return r != passed
 }
 
-// correct tells a client what is really there, because it guessed what its click does.
+// correct tells a client what is really there, because it guessed what its click does. A client that was sent elsewhere may
+// not have the chunk any more.
 func (b *Blocks) correct(p Player, at pos) {
+	if !within(p, at, looseReach+1) { // the block next to the clicked one counts too
+		return
+	}
 	if s, ok := b.of(p.Level()).world.Get(at); ok {
 		p.Send(&out.BlockChange{Pos: at, State: s})
 	}

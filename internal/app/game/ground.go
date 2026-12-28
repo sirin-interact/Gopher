@@ -147,7 +147,7 @@ func (g *Game) dig(p *person, m in.Dig) {
 
 // showBlock corrects a client that has guessed wrong.
 func (g *Game) showBlock(p *person, at geom.BlockPos) {
-	if s, ok := p.session.Level().Blocks.Get(at); ok {
+	if s, ok := p.session.Level().Blocks.Get(at); ok && p.session.Viewer().Has(at.Chunk()) {
 		p.Send(&out.BlockChange{Pos: at, State: s})
 	}
 }
