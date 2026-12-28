@@ -95,6 +95,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
     private static final int MILLIS_PER_TICK = 50;
     private static final int EVERY_CATEGORY = -1;
     private static final int DEFAULT_ORDER = 0;
+    private static final int MOST_CHANNELS = 128;
     private static final Num[] REMEMBERED = {Num.HEALTH, Num.MAXHEALTH, Num.ABSORPTION, Num.FOOD, Num.SATURATION,
         Num.EXHAUSTION, Num.MODE, Num.LEVEL, Num.LEVELBAR, Num.TOTALEXPERIENCE, Num.FLYSPEED, Num.WALKSPEED,
         Num.HELDSLOT, Num.AGE, Num.FIRE, Num.FALLEN};
@@ -450,7 +451,9 @@ public abstract class HostPlayer extends HostHuman implements Player {
     /** Clients name the channels they listen to in messages of their own. */
     public void listens(String channel, boolean on) {
         if (on) {
-            channels.add(channel);
+            if (channels.size() < MOST_CHANNELS) {
+                channels.add(channel);
+            }
         } else {
             channels.remove(channel);
         }
@@ -461,11 +464,13 @@ public abstract class HostPlayer extends HostHuman implements Player {
         return Set.copyOf(channels);
     }
 
+    /** Nobody else than a client that listens gets a message. Proxies listen on behalf of their clients. */
     @Override
     public void sendPluginMessage(Plugin source, String channel, byte[] message) {
         StandardMessenger.validatePluginMessage(Bukkit.getMessenger(), source, channel, message);
-        if (!isGone()) {
-            Live.core().playerPayload(getEntityId(), channel, message);
+        String name = StandardMessenger.validateAndCorrectChannel(channel);
+        if (!isGone() && channels.contains(name)) {
+            Live.core().playerPayload(getEntityId(), name, message);
         }
     }
 

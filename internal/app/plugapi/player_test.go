@@ -86,8 +86,9 @@ func TestPlayers(t *testing.T) {
 		if m := last[*out.Slot](c); m.Item != book || count[*out.OpenBook](c) != 1 {
 			t.Errorf("the client holds %+v", m)
 		}
-		_, err = core.PlayerStat(c.id, "a", "b")
-		r.wantErr("statistics", err, ErrUnsupported)
+		if n, err := core.PlayerStat(c.id, "minecraft:custom", "minecraft:jump"); n != 0 || err != nil {
+			t.Errorf("statistics: %d, %v", n, err)
+		}
 	})
 }
 

@@ -67,7 +67,8 @@ type playState struct {
 	view          int32
 	center        geom.ChunkPos
 	centered      bool
-	batch         int // chunks in the open batch, -1 outside of one
+	revived       bool // in the same world, whose far chunks nobody takes back
+	batch         int  // chunks in the open batch, -1 outside of one
 	batchStarted  time.Time
 	chunkTime     time.Duration // mean time to take in a chunk
 	world, former world         // former is the one before the last respawn
@@ -276,6 +277,7 @@ func (b *Bot) spawnIn(r *layout.Reader) error {
 		e.stale = true
 		b.world.entities[id] = e
 	}
+	b.revived = true
 	return nil
 }
 

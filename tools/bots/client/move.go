@@ -34,6 +34,7 @@ const (
 
 	inputForward = 1
 	inputJump    = 16
+	inputSneak   = 32
 )
 
 // ErrStuck means that something is in the way that the bot cannot walk or jump over.
@@ -55,6 +56,7 @@ type body struct {
 	sentGround  bool
 	sentBlocked bool
 	sentInput   uint8
+	sneaking    bool
 	sinceSent   int // ticks since the last position
 }
 
@@ -103,6 +105,9 @@ func (b *Bot) move() {
 	}
 	input := b.steer()
 	b.fall(input&inputJump != 0)
+	if a.sneaking {
+		input |= inputSneak
+	}
 	if input != a.sentInput {
 		a.sentInput = input
 		b.send("player_input", func(w *wire.Writer) { w.U8(input) })
@@ -366,6 +371,13 @@ func (b *Bot) Block(p geom.BlockPos) (registry.State, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.block(p)
+}
+
+// Sneak holds the key for sneaking down, or lets it go. The server hears of it with the next tick of the bot.
+func (b *Bot) Sneak(on bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.body.sneaking = on
 }
 
 // WalkTo goes straight to a place and jumps over single blocks on the way. A later call replaces the goal of an earlier one.

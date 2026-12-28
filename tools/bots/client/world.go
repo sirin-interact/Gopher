@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
@@ -17,6 +18,10 @@ const chunkMargin = 3
 
 func (b *Bot) onCenter(r *layout.Reader) error {
 	b.center, b.centered = geom.ChunkPos{X: r.VarInt(), Z: r.VarInt()}, true
+	if b.revived {
+		b.revived = false
+		maps.DeleteFunc(b.world.columns, func(p geom.ChunkPos, _ *column) bool { return b.inView(p) != nil })
+	}
 	return nil
 }
 

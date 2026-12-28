@@ -46,6 +46,9 @@ func (g *Game) addBlocks(table *block.Table) (err error) {
 		s := g.sessions.Of(p.ID)
 		return s != nil && s.May(gamemasters, "")
 	}
+	g.hands.Pace = func(p *entities.Player) (haste, fatigue int) {
+		return int(g.effects.level(p.Entity, g.effects.haste)), int(g.effects.level(p.Entity, g.effects.fatigue))
+	}
 	return nil
 }
 

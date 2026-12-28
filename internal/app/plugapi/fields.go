@@ -286,6 +286,10 @@ func (o ops) ServerState() (any, error) {
 	a, g := o.api, &o.api.game
 	set, own := g.Sessions.Settings(), g.Properties()
 	info := a.levelInfo()
+	motd := own.MOTD
+	if words, ok := set.MOTD.Value.(string); ok && words != "" {
+		motd = words
+	}
 	times := make([]int64, 0, tickSamples)
 	for i := range min(a.ticks, tickSamples) {
 		times = append(times, a.took[(a.ticks-i)%tickSamples])
@@ -294,7 +298,7 @@ func (o ops) ServerState() (any, error) {
 		Put("maxPlayers", int32(set.Max)).Put("viewDistance", set.View).Put("simulationDistance", set.Simulation).
 		Put("port", own.Port).Put("spawnProtection", own.SpawnProtection).Put("gameMode", int32(own.Mode)).
 		Put("idleTimeout", int32(set.IdleTimeout.Minutes())).Put("tickTimes", times).
-		Put("ip", own.IP).Put("motd", own.MOTD).Put("level", info.Name)
+		Put("ip", own.IP).Put("motd", motd).Put("level", info.Name)
 	for name, on := range map[string]bool{
 		"onlineMode": set.Online, "proxyOnlineMode": own.ProxyOnline, "hardcore": info.Hardcore, "whitelist": set.Whitelist,
 		"enforceWhitelist": own.EnforceWhitelist, "allowFlight": set.AllowFlight, "allowNether": own.AllowNether, "allowEnd": own.AllowEnd,

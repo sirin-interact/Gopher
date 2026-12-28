@@ -46,6 +46,7 @@ type kit struct {
 	cache   string // .gopher/cache with the prepared version
 	data    *registry.Data
 	game    *client.Game
+	args    []string        // of every server
 	apart   func(*exec.Cmd) // sets up the process of a server
 }
 
@@ -186,7 +187,7 @@ func (k *kit) start(t *testing.T, dir string, environment ...string) *running {
 // launch does not wait until the server is ready.
 func (k *kit) launch(t *testing.T, dir string, environment ...string) *running {
 	t.Helper()
-	r := &running{T: t, kit: k, cmd: exec.Command(k.program, "nogui"), ended: make(chan struct{}), more: make(chan struct{})}
+	r := &running{T: t, kit: k, cmd: exec.Command(k.program, append([]string{"nogui"}, k.args...)...), ended: make(chan struct{}), more: make(chan struct{})}
 	r.cmd.Dir, r.cmd.Env = dir, append(os.Environ(), environment...)
 	r.cmd.Stdout, r.cmd.Stderr = r, r
 	k.apart(r.cmd)

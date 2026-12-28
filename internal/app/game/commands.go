@@ -356,15 +356,6 @@ func (s spawner) Summon(l *tick.Level, kind registry.ID, at geom.Vec3, rot geom.
 	return e, nil
 }
 
-// vitals knows no status effects yet, so that nothing ever changes them.
-type vitals struct{ *Game }
-
-func (v vitals) Kill(e *entity.Entity)                       { v.entities.Kill(e) }
-func (vitals) AddEffect(*entity.Entity, cmds.Effect) bool    { return false }
-func (vitals) RemoveEffect(*entity.Entity, registry.ID) bool { return false }
-func (vitals) ClearEffects(*entity.Entity) bool              { return false }
-func (vitals) Instant(registry.ID) bool                      { return false }
-
 type experience struct{ *Game }
 
 func (experience) Get(p cmds.Player) (level, points, needed int32) {

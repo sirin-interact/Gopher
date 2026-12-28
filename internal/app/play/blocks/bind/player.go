@@ -28,6 +28,8 @@ type Hands struct {
 	Builds func(p *entities.Player, at geom.BlockPos, s registry.State) bool
 	// Master tells whether somebody may place and break command blocks and the like in creative mode. Nil forbids it always.
 	Master func(p *entities.Player) bool
+	// Pace returns the levels of haste and mining fatigue, 0 without. It may be nil.
+	Pace func(p *entities.Player) (haste, fatigue int)
 
 	masters                             block.Set
 	reach, efficiency, speed, submerged registry.ID // attributes
@@ -125,7 +127,12 @@ func (x player) Digging() blocks.Digging {
 		x.h.spaces[l] = space
 	}
 	wet := space.Immerse(&e.Body, eyes)
+	haste, fatigue := 0, 0
+	if x.h.Pace != nil {
+		haste, fatigue = x.h.Pace(x.p)
+	}
 	return blocks.Digging{
+		Haste: haste, Fatigue: fatigue,
 		Efficiency: float32(x.value(x.h.efficiency, 0)), Speed: float32(x.value(x.h.speed, 1)), Submerged: float32(x.value(x.h.submerged, 0.2)),
 		UnderWater: wet.EyesWet, OnGround: e.Body.OnGround,
 	}

@@ -48,6 +48,7 @@ func (h *herds) Load(l *tick.Level, p geom.ChunkPos, saved []*nbt.Compound) {
 			continue
 		}
 		h.game.blocks.Track(l, e)
+		h.game.effects.load(e, c)
 	}
 }
 
@@ -61,7 +62,9 @@ func (h *herds) Freeze(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
 	list := slices.Clone(h.refused[spot{l.Index, p}])
 	for _, e := range l.Ents.InChunk(p) {
 		if !isPlayer(e) {
-			list = append(list, h.game.entities.Save(e))
+			c := h.game.entities.Save(e)
+			h.game.effects.save(e, c)
+			list = append(list, c)
 		}
 	}
 	return list
