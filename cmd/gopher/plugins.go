@@ -1,0 +1,145 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/sirin-interact/gopher/internal/adapter/pluginhost"
+	"github.com/sirin-interact/gopher/internal/adapter/provision"
+	"github.com/sirin-interact/gopher/internal/app/game"
+	"github.com/sirin-interact/gopher/internal/app/plugapi"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/platform/log"
+)
+
+// hostDir holds the plugin host. The path is relative, because Java cannot read every absolute one.
+var hostDir = filepath.Join(".gopher", "cache", "host")
+
+func (s *site) newHost() *pluginhost.Host {
+	return pluginhost.New(pluginhost.Options{
+		Main:      pluginhost.Main,
+		Data:      s.hostData,
+		Component: s.component,
+		Output:    pluginhost.NewJournal(passOn(s.log)),
+		Log:       slog.New(records{logger: s.log}),
+	})
+}
+
+// passOn writes the messages of the host into the log of the server.
+func passOn(logger log.Logger) func(pluginhost.Entry) {
+	return func(e pluginhost.Entry) {
+		level := log.Info
+		switch e.Severity {
+		case pluginhost.Debug:
+			return
+		case pluginhost.Warning:
+			level = log.Warn
+		case pluginhost.Failure:
+			level = log.Error
+		}
+		to := logger
+		if e.Thread != "" {
+			to = to.Thread(e.Thread)
+		}
+		if e.Tag != "" {
+			to = to.Named(e.Tag)
+		}
+		to.Log(level, e.Text)
+	}
+}
+
+// prepareHost gets everything that takes long before the first start. Only one goroutine at a time can use the cache, so it
+// waits until the data of the version is there.
+func (s *site) prepareHost(ctx context.Context, packed <-chan struct{}) error {
+	java, err := provision.FindJava(ctx, s.line.Java)
+	if err != nil {
+		return err
+	}
+	jar, err := pluginhost.Jar(hostJar).Unpack(hostDir)
+	if err != nil {
+		return fmt.Errorf("unpack the plugin host: %w", err)
+	}
+	select {
+	case <-packed:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if err := fetchLibraries(ctx, s.files, s.terminal.version); err != nil {
+		return err
+	}
+	s.host.SetProgram(java.Path, jar)
+	return nil
+}
+
+func fetchLibraries(ctx context.Context, files *provision.Provisioner, version string) error {
+	list, err := pluginhost.Jar(hostJar).Libraries(version)
+	if err != nil {
+		return err
+	}
+	wanted := make([]provision.Artifact, len(list))
+	for i, l := range list {
+		wanted[i] = provision.Artifact(l)
+	}
+	_, err = files.Libraries(ctx, wanted)
+	return err
+}
+
+// hostData comes at every start of the host, so that nothing stays of the one before.
+func (s *site) hostData(port.Boot) ([]byte, error) {
+	s.game.API().Reset()
+	static, err := os.ReadFile(s.pack.Static)
+	if err != nil {
+		return nil, err
+	}
+	files, err := os.ReadFile(s.pack.Datapack)
+	return append(static, files...), err
+}
+
+// component runs on every goroutine that talks to the plugins, once the game is there.
+func (s *site) component(id registry.ID, disk any) any { return s.game.Component(id, disk) }
+
+// hostFlags ends with those of the operator, which win.
+func (s *site) hostFlags() []string {
+	c := s.settings
+	flags := []string{
+		"-Dgopher.plugins.update=" + c.UpdateFolder, "-Dgopher.api.minimum=" + c.MinimumAPI,
+		"-Dgopher.permissions.file=" + c.PermissionsFile, "-Dgopher.permissions.first=" + strconv.FormatBool(c.PermissionsFirst),
+		"-Dgopher.console.all=" + strconv.FormatBool(c.ConsoleMayAll),
+		pluginhost.JournalFlag, "-Dgopher.version=" + s.terminal.version, "-Dfile.encoding=UTF-8", "-Djava.awt.headless=true",
+		// Libraries of plugins use these without asking, and the warnings about it only alarm operators.
+		"--enable-native-access=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow",
+	}
+	if !slices.ContainsFunc(s.flags, picksCollector) {
+		flags = append(flags, "-XX:+UseG1GC")
+	}
+	if s.line.Plugins != "" {
+		flags = append(flags, "-Dgopher.plugins="+s.line.Plugins)
+	}
+	if more := slices.Concat(s.line.ExtraPluginDirs, s.line.ExtraPlugins); len(more) > 0 {
+		flags = append(flags, "-Dgopher.plugins.more="+strings.Join(more, string(os.PathListSeparator)))
+	}
+	return append(flags, s.flags...)
+}
+
+func picksCollector(flag string) bool {
+	return strings.HasPrefix(flag, "-XX:+Use") && strings.HasSuffix(flag, "GC")
+}
+
+func (s *site) pluginAccess(online bool) *game.Plugins {
+	c := s.settings
+	motd, _ := c.MOTD.Value.(string)
+	return &game.Plugins{
+		Bus: s.server.Plugins(), Host: s.host.API, Touch: s.host.Touch,
+		Properties: plugapi.Properties{
+			ProxyOnline: online, EnforceWhitelist: c.EnforceWhitelist, AllowNether: c.Nether, AllowEnd: c.End, Port: int32(c.Port),
+			SpawnProtection: int32(c.SpawnProtection), Mode: c.Gamemode, IP: c.Host, MOTD: motd,
+		},
+	}
+}

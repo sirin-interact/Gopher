@@ -2,6 +2,7 @@ package layout
 
 import (
 	"fmt"
+	"strconv"
 
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -36,6 +37,17 @@ func appendText(b []byte, v any) ([]byte, error) {
 		return appendCompound(b, v)
 	}
 	return b, fmt.Errorf("%w: %T is not a component", errText, v)
+}
+
+// appendArgument adds what a translation puts into its text, which may be a bare number.
+func appendArgument(b []byte, v any) ([]byte, error) {
+	if c, ok := v.(*nbt.Compound); ok && c.Len() == 1 && c.Has("") {
+		v, _ = c.Get("")
+	}
+	if n, ok := nbt.AsFloat64(v); ok {
+		return strconv.AppendFloat(b, n, 'g', -1, 64), nil
+	}
+	return appendText(b, v)
 }
 
 func appendTexts(b []byte, l *nbt.List) ([]byte, error) {
@@ -86,6 +98,14 @@ func appendCompound(b []byte, c *nbt.Compound) ([]byte, error) {
 			event, _ := v.(*nbt.Compound)
 			if _, ok := event.String("action"); !ok {
 				return b, fmt.Errorf("%w: %s without an action", errText, name)
+			}
+		}
+	}
+	if with, ok := c.List("with"); ok && content == "translate" {
+		for _, v := range with.Items {
+			var err error
+			if b, err = appendArgument(append(b, ' '), v); err != nil {
+				return b, err
 			}
 		}
 	}

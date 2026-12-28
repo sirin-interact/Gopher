@@ -20,6 +20,7 @@ import (
 type Players struct {
 	level    *Level
 	dir      string
+	stats    string // folder of the statistics
 	version  int32
 	worlds   *worldIDs
 	names    *NameCache
@@ -34,10 +35,14 @@ var _ port.PlayerStore = (*Players)(nil)
 func (l *Level) Players(names *NameCache) *Players {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return &Players{level: l, dir: l.layout.players(), version: l.version, worlds: &l.ids, names: names, upgrader: l.o.Upgrader, log: l.o.Log}
+	return &Players{level: l, dir: l.layout.players("data"), stats: l.layout.players("stats"), version: l.version, worlds: &l.ids, names: names, upgrader: l.o.Upgrader, log: l.o.Log}
 }
 
 func (p *Players) file(id [16]byte) string { return filepath.Join(p.dir, FormatUUID(id)+".dat") }
+
+func (p *Players) statsFile(id [16]byte) string {
+	return filepath.Join(p.stats, FormatUUID(id)+".json")
+}
 
 // lock returns a function to call when the file of the player is no longer in use.
 func (p *Players) lock(id [16]byte) (unlock func(), err error) {
@@ -59,12 +64,15 @@ func (p *Players) Load(ctx context.Context, id [16]byte) (*nbt.Compound, error) 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	data, err := p.read(id)
+	data, stats, err := p.read(id)
 	if err != nil || data == nil {
 		return nil, err
 	}
 	if data, err = UpgradePlayer(ctx, p.upgrader, data, p.version); err != nil {
 		return nil, fmt.Errorf("player %s: %w", FormatUUID(id), err)
+	}
+	if stats != nil {
+		data.Put(savedStats, stats)
 	}
 	most, _ := data.Int64("WorldUUIDMost")
 	least, _ := data.Int64("WorldUUIDLeast")
@@ -79,20 +87,20 @@ func (p *Players) Load(ctx context.Context, id [16]byte) (*nbt.Compound, error) 
 	return data, nil
 }
 
-func (p *Players) read(id [16]byte) (*nbt.Compound, error) {
+func (p *Players) read(id [16]byte) (data, stats *nbt.Compound, err error) {
 	unlock, err := p.lock(id)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer unlock()
-	data, err := readOrRestore(p.file(id), "", p.log)
+	data, err = readOrRestore(p.file(id), "", p.log)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("player %s: %w", FormatUUID(id), err)
+		return nil, nil, fmt.Errorf("player %s: %w", FormatUUID(id), err)
 	}
-	return data, nil
+	return data, p.readStats(id), nil
 }
 
 // UpgradePlayer returns the data of a player in the form of a data version. That of the same version stays as it is.
@@ -146,6 +154,8 @@ func (p *Players) Save(ctx context.Context, id [16]byte, data *nbt.Compound) err
 	for name, v := range data.All() {
 		out.Put(name, v)
 	}
+	stats, counted := out.Compound(savedStats)
+	out.Delete(savedStats)
 	out.Put("DataVersion", p.version)
 	dim, _ := data.String("Dimension")
 	if id, ok := p.worlds.id(key.Key(dim)); ok {
@@ -162,6 +172,9 @@ func (p *Players) Save(ctx context.Context, id [16]byte, data *nbt.Compound) err
 	defer unlock()
 	if err := writeNBT(p.file(id), p.file(id)+"_old", out); err != nil {
 		return fmt.Errorf("save player %s: %w", FormatUUID(id), err)
+	}
+	if counted {
+		return p.writeStats(id, stats)
 	}
 	return nil
 }

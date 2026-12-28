@@ -13,6 +13,8 @@ import (
 	"time"
 )
 
+const siblings = 16 // children that the "parent" starts at once
+
 func TestMain(m *testing.M) {
 	switch os.Getenv("PROC_TEST_ROLE") {
 	case "":
@@ -35,11 +37,15 @@ func TestMain(m *testing.M) {
 		fmt.Println(c.Process.Pid)
 		os.Exit(9)
 	case "parent":
-		p, err := Start(self("sleeper"))
-		if err != nil {
-			panic(err)
+		for range siblings {
+			go func() {
+				p, err := Start(self("sleeper"))
+				if err != nil {
+					panic(err)
+				}
+				fmt.Println(p.PID())
+			}()
 		}
-		fmt.Println(p.PID())
 		time.Sleep(time.Hour)
 	}
 }
@@ -171,27 +177,33 @@ func TestChildDiesWithItsParent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	line, err := bufio.NewReader(r).ReadString('\n')
-	if err != nil {
-		t.Fatal(err)
-	}
-	child, err := strconv.Atoi(strings.TrimSpace(line))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !alive(child) {
-		t.Fatal("grandchild is not running")
+	lines := bufio.NewReader(r)
+	var children [siblings]int
+	for i := range children {
+		line, err := lines.ReadString('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+		if children[i], err = strconv.Atoi(strings.TrimSpace(line)); err != nil {
+			t.Fatal(err)
+		}
+		if !alive(children[i]) {
+			t.Fatal("grandchild is not running")
+		}
 	}
 	go io.Copy(io.Discard, r)
 	parent.Kill()
 	start := time.Now()
-	for alive(child) {
-		if time.Since(start) > 10*time.Second {
-			t.Fatal("grandchild outlived its parent")
+	for _, child := range children {
+		for alive(child) {
+			if time.Since(start) > 10*time.Second {
+				t.Fatal("grandchild outlived its parent")
+			}
+			time.Sleep(time.Millisecond)
 		}
-		time.Sleep(time.Millisecond)
 	}
 	t.Log("ended after", time.Since(start))
+	<-parent.Done()
 }
 
 func TestOutOfMemory(t *testing.T) {

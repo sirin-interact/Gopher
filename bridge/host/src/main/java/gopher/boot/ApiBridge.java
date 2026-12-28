@@ -1,5 +1,6 @@
 package gopher.boot;
 
+import com.destroystokyo.paper.util.VersionFetcher;
 import gopher.command.CommandSource;
 import gopher.synth.HostObject;
 import gopher.synth.Synthesizer;
@@ -60,6 +61,11 @@ public abstract class ApiBridge implements InternalAPIBridge {
     @Override
     public PoiType.Occupancy createOccupancy(String name) {
         return synthesizer().create(PoiType.Occupancy.class.getName(), name, NameTraits.class.getName());
+    }
+
+    @Override
+    public VersionFetcher getVersionFetcher() {
+        return new Releases();
     }
 
     public static final class KeyTraits {

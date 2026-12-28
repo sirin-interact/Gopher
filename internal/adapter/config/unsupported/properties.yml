@@ -18,7 +18,6 @@ management-server-port: 0
 management-server-tls-enabled: true
 management-server-tls-keystore: ''
 management-server-tls-keystore-password: ''
-max-chained-neighbor-updates: 1000000
 max-tick-time: 60000
 pause-when-empty-seconds: -1
 prevent-proxy-connections: false

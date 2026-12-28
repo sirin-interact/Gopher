@@ -3,3 +3,8 @@ version: "1.0"
 main: rude.RudePlugin
 api-version: "1.21"
 load: STARTUP
+commands:
+  hang:
+    description: Never returns
+  collapse:
+    description: Ends the process of the plugins

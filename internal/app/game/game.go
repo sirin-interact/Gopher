@@ -13,19 +13,21 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/chunks"
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/blocks"
+	"github.com/sirin-interact/gopher/internal/app/play/blocks/bind"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/publish"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
-	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/key"
-	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/recipe"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
@@ -66,10 +68,11 @@ type Options struct {
 
 	Sessions   session.Settings
 	World      func(key.Key) World // settings of a dimension
-	Terrain    port.Generator      // for all worlds that are not flat, nil when nobody can make it
 	Closed     map[key.Key]bool    // dimensions that stay out of the game
 	SendRate   float32             // chunks per second for one player, 0 for no limit
 	ItemMerge  float64             // blocks between equal items that flow together
+	MostTNT    int                 // lit TNT of a level that moves or explodes in one tick, 0 for no limit
+	Chained    int                 // longest chain of neighbour updates, negative for no limit
 	SaveEvery  uint64              // ticks between two saves of the level data, 0 for never
 	Mode       uint8               // of new players
 	ForceMode  bool                // also for those who come back
@@ -79,6 +82,7 @@ type Options struct {
 	Permissions *cmds.Permissions
 	Aliases     cmds.Aliases
 	Namespaces  bool // clients also learn commands with their namespace
+	Statistics  bool // what players do is counted and saved
 	Enforced    bool // the whitelist also counts for those who are in already
 	Reload      func() error
 
@@ -87,6 +91,8 @@ type Options struct {
 	Known  func(nameOrID string) (port.Profile, bool)
 	Lookup func(ctx context.Context, name string) (port.Profile, error)
 	Joined func(port.Profile)
+
+	Plugins *Plugins // nil without a plugin host
 }
 
 // Game is the whole server behind its ports.
@@ -96,14 +102,19 @@ type Game struct {
 	data *registry.Data
 
 	lang   *command.Lang
-	items  *item.Catalog
+	goods  *bind.Goods
+	items  *item.Catalog // of goods, like the book
 	book   *recipe.Book
-	loot   *loot.Tables
 	shapes *entity.Shapes
 	rand   *rand.Rand
 
+	api       *plugapi.API // nil without a plugin host
 	chunks    *chunks.Service
 	entities  *entities.Entities
+	effects   *effects
+	blocks    *blocks.Blocks
+	hands     *bind.Hands
+	windows   bind.Screens
 	publisher *publish.Publisher
 	sessions  *session.Service
 	commands  *cmds.Commands
@@ -118,29 +129,31 @@ type Game struct {
 	online []cmds.Player // the same people for commands
 
 	toldSwings bool // clients report every swing of an arm
-	builder
 }
 
 // New builds the game and registers its systems with the engine.
 func New(o Options) (*Game, error) {
 	g := &Game{opt: o, log: o.Log, data: o.Data, byBody: map[entity.ID]*person{}, shapes: entity.NewShapes(o.Data), rand: rand.New(rand.NewPCG(rand.Uint64(), 0))}
 	g.levels = &levels{LevelStore: o.Levels, game: g}
-	if err := g.readData(); err != nil {
+	table, err := g.readData()
+	if err != nil {
 		return nil, err
 	}
-	var err error
+	listeners := g.addPlugins()
 	if g.chunks, err = chunks.New(chunks.Options{
 		Engine: o.Engine, Pool: o.Pool, Background: o.Background, Workers: o.Workers, Clock: o.Clock, Log: o.Log, Data: o.Data,
-		Slots: o.Slots, Memory: o.Memory, Store: o.Chunks, Levels: g.levels, Generator: g.levels.generator, Entities: &herds{game: g},
+		Slots: o.Slots, Memory: o.Memory, Store: o.Chunks, Levels: g.levels, Generator: g.levels.generator, Entities: &herds{game: g}, Listener: listeners.chunks,
 		AutoSave: func(d *world.Dimension) int { return o.World(d.Key).AutoSave },
 	}); err != nil {
 		return nil, err
 	}
 	if g.entities, err = entities.New(entities.Env{
-		Data: o.Data, Items: g.items, Rules: rules{g}, Audience: audience{g}, Active: g.chunks.Active, Merge: o.ItemMerge, Seed: g.rand.Uint64(),
+		Data: o.Data, Items: g.items, Rules: rules{g}, Audience: audience{g}, Listener: shield{mourning{listeners.entities, g}, g}, Active: g.chunks.Active, Merge: o.ItemMerge,
+		Seed: g.rand.Uint64(),
 	}); err != nil {
 		return nil, err
 	}
+	g.effects = newEffects(g)
 	g.publisher = publish.New(publish.Options{
 		Data: o.Data, Codec: o.Codec, Framer: o.Framer, Network: o.Network, Looks: looks{}, Workers: o.Pool.Workers(), SendRate: o.SendRate, Log: o.Log,
 		Chunks: g.chunks.Viewers(func(l *tick.Level) int { return o.World(l.Dim.Key).Simulation }),
@@ -148,23 +161,32 @@ func New(o Options) (*Game, error) {
 	})
 	g.sessions = session.New(session.Options{
 		Loop: o.Engine, Now: o.Clock, Data: o.Data, Publisher: g.publisher, Encode: o.Encode, Store: o.Players,
-		Access: o.Lists, Game: bodies{g}, Worlds: scenery{g}, Commands: typed{g}, Plain: g.lang.Plain, Static: g.greetings(),
+		Access: g.opt.Lists, Game: bodies{g}, Worlds: scenery{g}, Commands: listeners.commands, Events: listeners.sessions, Plain: g.lang.Plain, Static: g.greetings(),
 		May: func(p *session.Player, level int, permission string) bool {
 			return o.Permissions.May(p.Op(), level, permission)
 		},
 		Settings: o.Sessions, Log: o.Log,
 	})
-	if err := g.builder.prepare(g); err != nil {
+	if err := g.addBlocks(table); err != nil {
 		return nil, err
 	}
 	g.handle()
 	g.sessions.Attach(o.Engine)
 	o.Engine.AddSerial(system{"clocks, weather and borders", g.turnSky})
+	if g.api != nil {
+		g.api.Install(o.Engine)
+	}
+	g.blocks.Install(o.Engine, o.Pool.Workers())
 	g.entities.Install(o.Engine, o.Pool.Workers())
+	o.Engine.AddCommit(tick.Entities, g.effects)
 	o.Engine.AddCommit(tick.BlockEntities, system{"windows", g.turnPeople})
 	o.Engine.AddEnd(system{"level data", g.levels.autosave})
 	g.publisher.Attach(o.Engine)
-	return g, g.addCommands()
+	g.addCommands()
+	if g.api != nil {
+		g.attachPlugins()
+	}
+	return g, nil
 }
 
 type system struct {
@@ -175,32 +197,30 @@ type system struct {
 func (s system) Name() string     { return s.name }
 func (s system) Run(t *tick.Tick) { s.run(t) }
 
-func (g *Game) readData() (err error) {
+func (g *Game) readData() (table *block.Table, err error) {
 	english, ok := g.data.Files("assets/minecraft/lang/en_us.json")
 	if !ok {
-		return errors.New("the version data has no language file")
+		return nil, errors.New("the version data has no language file")
 	}
 	renamed, ok := g.data.Files("assets/minecraft/lang/deprecated.json")
 	if !ok {
 		renamed = nil
 	}
 	if g.lang, err = command.ParseLang(english, renamed); err != nil {
-		return err
+		return nil, err
 	}
-	if g.items, err = item.NewCatalog(g.data); err != nil {
-		return fmt.Errorf("items: %w", err)
+	if table, err = block.New(g.data); err != nil {
+		return nil, fmt.Errorf("blocks: %w", err)
 	}
-	enchantments, err := enchant.Load(g.items)
+	types, err := entity.NewTypes(g.data)
 	if err != nil {
-		return fmt.Errorf("enchantments: %w", err)
+		return nil, fmt.Errorf("entities: %w", err)
 	}
-	if g.book, err = recipe.Load(g.items, enchantments); g.book == nil {
-		return fmt.Errorf("recipes: %w", err)
-	} else if err != nil {
-		g.log.Warnf("Some recipes are left out: %v", err)
+	if g.goods, err = bind.NewGoods(table, types, g.log, g.rand.Uint64()); err != nil {
+		return nil, fmt.Errorf("items: %w", err)
 	}
-	g.loot = loot.New(g.book)
-	return nil
+	g.items, g.book = g.goods.Items, g.goods.Book
+	return table, nil
 }
 
 // greetings are the messages that every client gets once after the login.
@@ -224,7 +244,12 @@ func (g *Game) Parts() (port.LevelStore, server.Worlds, server.Players) {
 // looks tells clients what entities look like. All publish workers use it at once.
 type looks struct{}
 
-func (looks) Data(*entity.Entity) int32 { return 0 }
+func (looks) Data(e *entity.Entity) int32 {
+	if f, ok := e.Logic.(*blocks.Falling); ok {
+		return int32(f.State)
+	}
+	return 0
+}
 
 func (looks) Details(e *entity.Entity, dst []out.Message) []out.Message {
 	l := entities.LivingOf(e)

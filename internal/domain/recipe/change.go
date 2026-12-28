@@ -3,6 +3,7 @@ package recipe
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -86,6 +87,37 @@ var (
 	errVague = errors.New("the recipe lacks an input or a result")
 )
 
+// lists are what a book is made of.
+type lists struct {
+	crafting []*Entry
+	ovens    []oven
+	cooked   map[key.Key]*Cooking
+	cutting  []Cutting
+	smithing []Smithing
+}
+
+// keep remembers the recipes of the game before the first change.
+func (b *Book) keep() {
+	if b.first == nil {
+		b.first = &lists{slices.Clone(b.crafting), slices.Clone(b.ovens), maps.Clone(b.cooked), slices.Clone(b.cutting), slices.Clone(b.smithing)}
+	}
+}
+
+// Restore undoes all changes.
+func (b *Book) Restore() {
+	if b.first == nil {
+		return
+	}
+	b.crafting, b.ovens, b.cooked, b.cutting, b.smithing = b.first.crafting, b.first.ovens, b.first.cooked, b.first.cutting, b.first.smithing
+	b.first = nil
+	b.reindex()
+}
+
+func (b *Book) reindex() {
+	b.byItem, b.anyItem = map[registry.ID][]*Entry{}, nil
+	b.index()
+}
+
 func (b *Book) mayAdd(name key.Key, result item.Stack) error {
 	if b.has(name) {
 		return fmt.Errorf("%w: %s", ErrTaken, name)
@@ -120,6 +152,7 @@ func (b *Book) AddCrafting(name key.Key, width int, cells []Choice, result item.
 	if len(cells) == 0 || r.filled == 0 || len(cells) > maxCells || width > side || width > 0 && (len(cells)%width != 0 || len(cells)/width > side) {
 		return errShape
 	}
+	b.keep()
 	e := &Entry{Name: name, crafter: r}
 	b.crafting = slices.Insert(b.crafting, 0, e)
 	parts, _ := r.ingredients()
@@ -137,6 +170,7 @@ func (b *Book) AddCooking(at Station, r Cooking) error {
 	if at >= stations || r.Ticks < 1 || len(r.Input) == 0 && len(r.Exact) == 0 {
 		return errVague
 	}
+	b.keep()
 	b.cooked[r.Name] = &r
 	b.ovens = slices.Insert(b.ovens, 0, oven{at, &r})
 	b.indexCooking()
@@ -150,6 +184,7 @@ func (b *Book) AddCutting(r Cutting) error {
 	if len(r.Input) == 0 {
 		return errVague
 	}
+	b.keep()
 	b.cutting = append(slices.Clone(b.cutting), r)
 	return nil
 }
@@ -161,6 +196,7 @@ func (b *Book) AddSmithing(r Smithing) error {
 	if len(r.Base) == 0 || r.Result.Count < 1 {
 		return errVague
 	}
+	b.keep()
 	b.smithing = slices.Insert(b.smithing, 0, r)
 	return nil
 }
@@ -170,12 +206,12 @@ func (b *Book) Remove(name key.Key) bool {
 	if !b.has(name) {
 		return false
 	}
+	b.keep()
 	b.crafting = slices.DeleteFunc(b.crafting, func(e *Entry) bool { return e.Name == name })
 	b.cutting = slices.DeleteFunc(slices.Clone(b.cutting), func(r Cutting) bool { return r.Name == name })
 	b.smithing = slices.DeleteFunc(b.smithing, func(r Smithing) bool { return r.Name == name })
 	b.ovens = slices.DeleteFunc(b.ovens, func(o oven) bool { return o.Name == name })
 	delete(b.cooked, name)
-	b.byItem, b.anyItem = map[registry.ID][]*Entry{}, nil
-	b.index()
+	b.reindex()
 	return true
 }

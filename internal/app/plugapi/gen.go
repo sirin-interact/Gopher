@@ -1044,7 +1044,7 @@ type Core interface {
 	ViewOpenBlock(p int32, menu int32, at Loc) (int32, error)                                                                  // op 345, main
 	RecipeAdd(key string, recipe any) error                                                                                    // op 346, main
 	RecipeRemove(key string) error                                                                                             // op 347, main
-	PlayerSetStat(p int32, kind string, key string, v int32) error                                                             // op 348, main
+	PlayerSetStat(p int32, kind string, key string, v int32) error                                                             // op 348, sync
 	BoardCreate() (int32, error)                                                                                               // op 400, sync
 	BoardFree(b int32) error                                                                                                   // op 401, sync, oneway
 	BoardObjectives(b int32) ([]Objective, error)                                                                              // op 402, sync
@@ -1066,7 +1066,7 @@ type Core interface {
 	BoardSetTeam(b int32, t Team, what uint8) error                                                                            // op 418, sync
 	BoardRemoveTeam(b int32, name string) error                                                                                // op 419, sync
 	BoardMembers(b int32, team string, add []string, del []string) (int32, error)                                              // op 420, sync
-	PlayerBoard(p int32, b int32) error                                                                                        // op 421, main
+	PlayerBoard(p int32, b int32) error                                                                                        // op 421, sync
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.

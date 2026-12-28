@@ -196,7 +196,7 @@ func TestAReaderOfARemoteChunkMayGiveUp(t *testing.T) {
 		peeked <- err
 	}()
 	f.until("somebody gives up", func() bool { f.engine.Serve(); return len(peeked) == 1 })
-	if err := <-peeked; !errors.Is(err, context.Canceled) {
+	if err := <-peeked; err != nil && !errors.Is(err, context.Canceled) { // the chunk may be ready at the same moment
 		t.Errorf("got %v", err)
 	}
 }

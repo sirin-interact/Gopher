@@ -91,6 +91,7 @@ enum Toggle : u8 { sneak, sprint, flight }
 // entity.inventory has 0 for what a player carries and 1 for the ender chest. It and block.inventory give -1 for nothing. An inventory of a
 // block that nobody asked for in ten minutes is gone under its number and gets a new one.
 // Lines of commands have no slash, except in AsyncTabComplete, whose line is what the client wrote. Addresses have a port behind them.
+// The sender -2 is the console. Every command from outside, such as over RCON, has a sender of its own from -3 down, who also gets player.message.
 // PlayerLogin comes before the player has an entity, so its id is -1 there. parts of EntityDamage is empty: armor counts after the event.
 // newXp of PlayerDeath is what the player owns after it respawns, in points.
 // Speeds of players count as in the API, where 0.1 is usual for flying and 0.2 for walking. With passable, world.rayTrace goes through blocks
@@ -295,7 +296,7 @@ op 345 view.openBlock(p player, menu i32, at Loc) -> i32 main T2;
 // A recipe has the form of a datapack. An ingredient may also be {items: [stacks]}, for items with exactly these components.
 op 346 recipe.add(key str, recipe nbt) main T2;
 op 347 recipe.remove(key str) main T2;
-op 348 player.setStat(p player, kind str, key str, v i32) main T2;
+op 348 player.setStat(p player, kind str, key str, v i32) sync T2;
 
 // ---- T3: scoreboards -----------------------------------------------------------------------------------------------
 op 400 board.create() -> i32 sync T3;
@@ -324,7 +325,7 @@ op 418 board.setTeam(b i32, t Team, what u8) sync T3;
 op 419 board.removeTeam(b i32, name str) sync T3;
 // Answers how many came or left.
 op 420 board.members(b i32, team str, add list<str>, del list<str>) -> i32 sync T3;
-op 421 player.board(p player, b i32) main T3;
+op 421 player.board(p player, b i32) sync T3;
 
 // ---- events: E0, 20 or more plugins --------------------------------------------------------------------------------
 event 1 PlayerJoin main E0 { p player; mut message opt<text>; }

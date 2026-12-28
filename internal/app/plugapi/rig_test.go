@@ -603,6 +603,12 @@ func newRig(t testing.TB) *rig {
 		},
 		Chunks: ChunksOf(r.chunks), Blocks: r.blocks, Effects: potions{r.ether}, Commands: r.commands, Crowd: r.ether, Rules: r.ether, Difficulty: r.ether,
 		Clocks: r.ether, Sky: r.ether, Private: curtains{r.ether}, Spawns: r.ether, Borders: r.ether, Saver: r.ether, Stop: func() { r.stopped.Add(1) },
+		Statistic: func(_ *entities.Player, kind, name key.Key) int32 {
+			if kind == "minecraft:mined" && name == "minecraft:stone" {
+				return 7
+			}
+			return 0
+		},
 	})
 	r.sessions.Attach(r.engine)
 	r.api.Install(r.engine)

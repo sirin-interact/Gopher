@@ -2,6 +2,7 @@ package gopher.plugin;
 
 import gopher.boot.HostContext;
 import gopher.boot.HostServer;
+import gopher.boot.HostSettings;
 import gopher.relink.LinkReport;
 import gopher.relink.Relinker;
 import gopher.synth.ClassSpec;
@@ -14,6 +15,7 @@ import io.papermc.paper.plugin.loader.PluginClasspathBuilder;
 import io.papermc.paper.plugin.loader.PluginLoader;
 import io.papermc.paper.plugin.loader.library.ClassPathLibrary;
 import io.papermc.paper.plugin.provider.entrypoint.DependencyContext;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -59,8 +61,9 @@ import org.bukkit.plugin.java.PluginClassLoader;
 
 /** Loads, enables and disables plugins. Everything but dependency questions happens on the server thread. */
 public final class PluginHost implements DependencyContext {
-    public static final String UPDATE_FOLDER = "update";
     private static final String BLOCKED = "blocked-plugins.txt";
+    /** Names further jars and folders with jars, separated like a class path. */
+    private static final String MORE_PLUGINS = "gopher.plugins.more";
     private static volatile PluginHost current;
 
     private final HostContext context;
@@ -129,7 +132,7 @@ public final class PluginHost implements DependencyContext {
     public void discover() {
         Map<String, String> blocked = blockedPlugins();
         Map<String, PluginEntry> found = new LinkedHashMap<>();
-        for (PluginEntry entry : new PluginFolder(folder, logger).read()) {
+        for (PluginEntry entry : new PluginFolder(folder, morePlugins(), HostSettings.UPDATE_FOLDER, logger).read()) {
             String reason = blocked.get(entry.name());
             if (reason != null) {
                 logger.severe(entry.name() + " " + entry.meta.getVersion() + " is not loaded: it " + reason
@@ -147,7 +150,12 @@ public final class PluginHost implements DependencyContext {
         for (int i = 0; i < plugins.size(); i++) {
             plugins.get(i).index = i;
         }
-        permissionFile = new PermissionFile(context.serverFolder(), Bukkit.getPluginManager(), logger);
+        permissionFile = new PermissionFile(context.serverFolder().resolve(HostSettings.PERMISSION_FILE), Bukkit.getPluginManager(), logger);
+    }
+
+    private List<Path> morePlugins() {
+        return Arrays.stream(System.getProperty(MORE_PLUGINS, "").split(File.pathSeparator))
+                .filter(name -> !name.isEmpty()).map(context.serverFolder()::resolve).toList();
     }
 
     private static Map<String, String> blockedPlugins() {
@@ -185,10 +193,8 @@ public final class PluginHost implements DependencyContext {
 
     private void reportLinks(PluginEntry entry) {
         LinkReport report = entry.relinker.report();
-        if (!report.summary().isEmpty()) {
-            logger.log(report.internals().isEmpty() ? Level.INFO : Level.WARNING,
-                    entry.name() + ": " + report.summary());
-        }
+        String about = entry.name() + " " + entry.meta.getVersion() + ": " + report.summary();
+        logger.log(report.internals().isEmpty() ? Level.INFO : Level.WARNING, about);
     }
 
     /** Runs the loaders and bootstrappers of paper-plugin.yml plugins, before anything else of any plugin. */
@@ -211,10 +217,7 @@ public final class PluginHost implements DependencyContext {
     }
 
     private void bootstrap(PluginEntry entry, PaperPluginMeta meta) throws Exception {
-        if (!Bukkit.getUnsafe().isSupportedApiVersion(meta.getAPIVersion())) {
-            throw new InvalidPluginException("needs API version " + meta.getAPIVersion() + ", this server has "
-                    + context.version().minecraft());
-        }
+        requireApi(meta.getAPIVersion());
         List<Path> libraries = libraries(entry, meta.loader());
         entry.paperLoader = new PaperPluginLoader(meta, entry.file, dataFolder(entry).toFile(), libraries,
                 entry.relinker, context.loader());
@@ -223,6 +226,22 @@ public final class PluginHost implements DependencyContext {
             entry.bootstrap.bootstrap(state(entry));
             state(entry).close();
         }
+    }
+
+    /** Plugins from before 1.13 do not name a version. */
+    public static void requireApi(String wanted) throws InvalidPluginException {
+        String here = HostContext.current().version().minecraft();
+        if (wanted != null && isOlder(here, wanted)) {
+            throw new InvalidPluginException("needs API version " + wanted + ", this server has " + here);
+        }
+        if (!HostSettings.MINIMUM_API.isEmpty() && (wanted == null || isOlder(wanted, HostSettings.MINIMUM_API))) {
+            throw new InvalidPluginException((wanted == null ? "names no API version" : "is for API version " + wanted)
+                    + ", but misc.minimum-api only allows " + HostSettings.MINIMUM_API + " and newer");
+        }
+    }
+
+    private static boolean isOlder(String version, String other) {
+        return Arrays.compare(versionNumbers(version), versionNumbers(other)) < 0;
     }
 
     private Path dataFolder(PluginEntry entry) {

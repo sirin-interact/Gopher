@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,6 +36,33 @@ func TestStartedWithNohup(t *testing.T) {
 		t.Error("the server stops with its terminal")
 	}
 	r.stop()
+}
+
+// javaBelow returns the process of the plugin host of a server, or 0.
+func javaBelow(pid int) int {
+	list, _ := filepath.Glob("/proc/[0-9]*/stat")
+	for _, name := range list {
+		line, err := os.ReadFile(name)
+		if err != nil {
+			continue
+		}
+		var child, parent int
+		var state string
+		head, tail, _ := strings.Cut(string(line), " (java) ")
+		if _, err := fmt.Sscan(head+" "+tail, &child, &state, &parent); err == nil && parent == pid {
+			return child
+		}
+	}
+	return 0
+}
+
+// memoryOf returns how much memory a process has in use, in MiB.
+func memoryOf(pid int) int {
+	about, _ := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
+	_, line, _ := strings.Cut(string(about), "VmRSS:")
+	var kib int
+	_, _ = fmt.Sscan(line, &kib)
+	return kib >> 10
 }
 
 func send(p *os.Process, name string) error {

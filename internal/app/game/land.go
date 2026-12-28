@@ -24,6 +24,8 @@ type land struct {
 	level     *tick.Level // nil until the chunk service has opened it
 	space     *entity.Space
 	generator *nbt.Compound
+	clock     registry.ID // that day and night follow here
+	timed     bool        // false where time stands still
 
 	rules    []int32       // by registry id
 	ruleData *nbt.Compound // as it was read, with what this version does not know
@@ -134,6 +136,7 @@ func (r rules) SetRule(l *tick.Level, name key.Key, value int32) {
 	switch name {
 	case "minecraft:advance_time":
 		r.publisher.Everyone(r.allClocks())
+		r.drawCurtains(r.drawTime)
 	case "minecraft:immediate_respawn":
 		r.publisher.Everywhere(l, &out.Event{Code: eventInstantRespawn, Value: float32(value)})
 	case "minecraft:limited_crafting":
@@ -220,6 +223,21 @@ type worldClock struct {
 	raw     *nbt.Compound
 }
 
+// defaultClock returns the clock that day and night follow in a dimension. Without one it reports false: time stands still there.
+func (g *Game) defaultClock(d *world.Dimension) (id registry.ID, ok bool) {
+	types := g.data.Reg["minecraft:dimension_type"]
+	if types == nil || d.Type < 0 || int(d.Type) >= len(types.Values) {
+		return registry.None, false
+	}
+	if g.dayOnly() {
+		still, _ := types.Values[d.Type].Bool("has_fixed_time")
+		return registry.None, !still
+	}
+	name, _ := types.Values[d.Type].String("default_clock")
+	id = g.data.Reg[clockRegistry].ID(key.Key(name))
+	return id, id != registry.None
+}
+
 // dayOnly tells that the version has no registry of clocks. The time of day is then its only one, registry.None.
 func (g *Game) dayOnly() bool { return g.data.Reg[clockRegistry] == nil }
 
@@ -282,6 +300,7 @@ func (g *Game) turnClocks() {
 			m = g.allClocks()
 		}
 		g.publisher.Everyone(m)
+		g.drawCurtains(g.drawTime)
 	}
 }
 
@@ -319,6 +338,7 @@ func (t timepiece) SetClock(id registry.ID, to cmds.Clock) {
 	}
 	c.Clock = to
 	t.publisher.Everyone(&out.Time{Game: t.levels.info.GameTime, Clocks: []out.Clock{t.clockMessage(id)}})
+	t.drawCurtains(t.drawTime)
 }
 
 // turnSky moves on what changes by itself.

@@ -189,7 +189,7 @@ func start(t *testing.T, d *disk, change func(*Options)) *rig {
 				Levels: &d.levels, Chunks: &d.chunks, Players: &d.players, Lists: d.lists,
 				Sessions: session.Settings{Max: 20, View: 3, Simulation: 2, Autosave: 20}, SaveEvery: 1000,
 				World:   func(key.Key) World { return World{Simulation: 2, Reach: func(registry.ID) int32 { return 5 }} },
-				OpLevel: 4, ItemMerge: 0.5, Known: func(string) (port.Profile, bool) { return port.Profile{}, false },
+				OpLevel: 4, ItemMerge: 0.5, Chained: -1, Known: func(string) (port.Profile, bool) { return port.Profile{}, false },
 				Reload: func() error { return nil }, Permissions: &cmds.Permissions{},
 			}
 			if change != nil {

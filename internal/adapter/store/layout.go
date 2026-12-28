@@ -166,9 +166,13 @@ func (l layout) uid(dim key.Key) string {
 	return filepath.Join(l.folder(dim), "uid.dat")
 }
 
-func (l layout) players() string {
-	if l.old {
-		return filepath.Join(l.dir, "playerdata")
+// players returns where files about players are: their "data" or their "stats".
+func (l layout) players(what string) string {
+	if !l.old {
+		return filepath.Join(l.dir, "players", what)
 	}
-	return filepath.Join(l.dir, "players", "data")
+	if what == "data" {
+		what = "playerdata"
+	}
+	return filepath.Join(l.dir, what)
 }

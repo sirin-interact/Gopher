@@ -731,6 +731,13 @@ public final class MemoryCore implements Link {
         return NbtWriter.network(value == null ? Compound.EMPTY : value);
     }
 
+    private String senderName(int id) {
+        if (id < CONSOLE) {
+            return "guest " + id;
+        }
+        return id == CONSOLE ? "CONSOLE" : entity(id).login;
+    }
+
     private static String nameOf(byte[] text) {
         return text == null ? "" : Texts.toLegacy(Texts.fromBytes(text));
     }
@@ -765,7 +772,7 @@ public final class MemoryCore implements Link {
             }
             case 103 -> {
                 int sender = in.i32();
-                tell("core command of " + (sender == CONSOLE ? "CONSOLE" : entity(sender).login) + ": " + in.str());
+                tell("core command of " + senderName(sender) + ": " + in.str());
                 out.bool(true);
             }
             case 104 -> out.list(worlds.values().stream().map(world -> world.info).toList(), MemoryCore::writeWorld);
@@ -809,9 +816,9 @@ public final class MemoryCore implements Link {
             case 120 -> writeEntity(out, entity(in.i32()).info());
             case 121 -> writeLoc(out, entity(in.i32()).at);
             case 122 -> {
-                CoreEntity player = entity(in.i32());
+                String player = senderName(in.i32());
                 String text = Texts.toLegacy(Texts.fromBytes(in.bytes()));
-                tell(player.login + (in.bool() ? " <= " : " <- ") + text);
+                tell(player + (in.bool() ? " <= " : " <- ") + text);
             }
             case 123 -> {
                 CoreEntity player = entity(in.i32());
@@ -1455,9 +1462,7 @@ public final class MemoryCore implements Link {
             }
             case 335 -> out.opt(entity(in.i32()).home, MemoryCore::writeLoc);
             case 336 -> {
-                entity(in.i32());
-                in.str();
-                in.str();
+                tell("count of " + entity(in.i32()).login + " " + in.str() + " " + in.str());
                 out.i32(7);
             }
             case 337 -> {

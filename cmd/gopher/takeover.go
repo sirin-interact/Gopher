@@ -58,15 +58,11 @@ func (s *site) takeOver(ctx context.Context) error {
 
 // runtime is only asked for when Minecraft's own code is needed.
 func (s *site) runtime(ctx context.Context) (helper.Runtime, error) {
-	files, err := provisioner(s.line, s.agreed, s.log)
-	if err != nil {
-		return helper.Runtime{}, err
-	}
 	java, err := provision.FindJava(ctx, s.line.Java)
 	if err != nil {
 		return helper.Runtime{}, err
 	}
-	jars, err := files.ServerJars(ctx, s.data.Version.Name)
+	jars, err := s.files.ServerJars(ctx, s.data.Version.Name)
 	return helper.Runtime{Java: java.Path, Major: java.Major, ClassPath: jars}, err
 }
 

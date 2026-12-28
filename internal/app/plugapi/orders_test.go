@@ -91,11 +91,14 @@ func TestToldFields(t *testing.T) {
 			}
 			r.wantErr(field, core.EntitySetMeta(c.id, field, "x"), ErrUnsupported)
 		}
-		for _, field := range []string{"healthScale", "healthScaled", "sleepingIgnored", "hurtDirection", "cooldown:minecraft:shield"} {
+		for _, field := range []string{"healthScale", "healthScaled", "hurtDirection", "cooldown:minecraft:shield"} {
 			r.wantErr(field, core.EntitySetMeta(c.id, field, int32(5)), ErrUnsupported)
 			if v, err := core.EntityMeta(c.id, field); err != nil || v.(*nbt.Compound).Len() != 0 {
 				t.Errorf("%s is %v, %v", field, v, err)
 			}
+		}
+		if err := core.EntitySetMeta(c.id, "sleepingIgnored", int8(1)); err != nil {
+			t.Error(err)
 		}
 		saved, _ := core.EntityMeta(c.id, "")
 		for name := range saved.(*nbt.Compound).All() {
@@ -253,6 +256,12 @@ func TestRecipes(t *testing.T) {
 				t.Error(err)
 			}
 			r.wantErr("a recipe that is gone", core.RecipeRemove(name), ErrArgument)
+		}
+		for range 2 { // every plugin host begins with the recipes of the game
+			if err := core.RecipeAdd("my:cut", form("stonecutting", "ingredient", stone)); err != nil {
+				t.Error(err)
+			}
+			r.api.Reset()
 		}
 		for _, bad := range []any{
 			nil, "x", form("crafting_shaped"), form("crafting_shaped", "pattern", nbt.NewList(nbt.String, "AB"), "key", nbt.NewCompound().Put("A", stone)),

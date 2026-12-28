@@ -15,6 +15,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/anvil"
 	"github.com/sirin-interact/gopher/internal/adapter/auth"
 	"github.com/sirin-interact/gopher/internal/adapter/network"
+	"github.com/sirin-interact/gopher/internal/adapter/pluginhost"
 	"github.com/sirin-interact/gopher/internal/adapter/profiles"
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/codec"
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
@@ -63,6 +64,14 @@ func (s *site) assemble(context.Context, *server.Server) (*server.Game, error) {
 		return nil, err
 	}
 	s.game = g
+	boot := port.Boot{Data: s.data, Version: s.terminal.version}
+	if s.host != nil {
+		s.host.Attach(pluginhost.Game{Core: g.API().Core(), Async: g.API().Async(), Loop: s.server.Engine()})
+		boot.Flags = s.hostFlags()
+		if boot.Dir, err = os.Getwd(); err != nil {
+			return nil, err
+		}
+	}
 	report := measure(s.server.Engine(), s.log)
 	s.terminal.screen.Complete(func(line string) []string {
 		ctx, cancel := context.WithTimeout(context.Background(), completeLimit)
@@ -72,7 +81,7 @@ func (s *site) assemble(context.Context, *server.Server) (*server.Game, error) {
 	levels, worlds, players := g.Parts()
 	var far *remote
 	return &server.Game{
-		Boot: port.Boot{Data: s.data, Version: buildinfo.String()}, Levels: levels, Worlds: worlds, Players: players,
+		Boot: boot, Levels: levels, Worlds: worlds, Players: players,
 		Listen: func(context.Context) error {
 			if err := links.network.Listen(s.settings.Address()); err != nil {
 				return err
@@ -268,16 +277,19 @@ func (s *site) rules(f *archive) (game.Options, error) {
 		Levels: helped{f.level, s.helper, s.log}, Chunks: f.chunks, Players: f.level.Players(f.names), Lists: f.lists,
 		Sessions: session.Settings{
 			MOTD: c.MOTD, Icon: s.icon(), VersionName: brand + " " + s.data.Version.Name, Hidden: !c.Status, Anonymous: c.HideOnlinePlayers,
-			Max: c.MaxPlayers, Online: online, View: int32(main.ViewDistance), Simulation: int32(main.SimulationDistance), Whitelist: c.Whitelist,
+			Max: c.MaxPlayers, Joins: c.JoinsPerTick, Online: online, View: int32(main.ViewDistance), Simulation: int32(main.SimulationDistance), Whitelist: c.Whitelist,
 			AllowFlight: c.AllowFlight, MovedTooQuickly: c.MovedTooQuickly, MovedWrongly: c.MovedWrongly, IdleTimeout: c.IdleTimeout,
 			Autosave: players, LogCommands: c.LogCommands, HideAddrs: !c.LogIPs,
 			Full: c.Kick.ServerFull, NotWhitelisted: c.Kick.Whitelist, Flying: c.Kick.FlyingPlayer, Closed: c.Kick.Shutdown,
 		},
-		World: lands.world, Terrain: s.helper, Closed: map[key.Key]bool{nether: !c.Nether, theEnd: !c.End},
-		SendRate: float32(max(c.ChunkRates.Send, 0)), ItemMerge: main.ItemMergeRadius, SaveEvery: autosave,
+		World: lands.world, Closed: map[key.Key]bool{nether: !c.Nether, theEnd: !c.End},
+		SendRate: float32(max(c.ChunkRates.Send, 0)), ItemMerge: main.ItemMergeRadius, MostTNT: max(main.MaxTNTPerTick, 0), Chained: c.NeighborUpdates, SaveEvery: autosave,
 		Mode: c.Gamemode, ForceMode: c.ForceGamemode, Difficulty: c.Difficulty, OpLevel: c.OpLevel,
-		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Enforced: c.EnforceWhitelist, Reload: f.guests.Reload,
+		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Statistics: c.Save.Stats, Enforced: c.EnforceWhitelist, Reload: f.guests.Reload,
 		Known: accounts.known, Joined: accounts.joined,
+	}
+	if s.host != nil {
+		o.Plugins = s.pluginAccess(online)
 	}
 	if online {
 		o.Lookup = profiles.Service{Client: sessionClient(auth.NewMojang().Client)}.Lookup

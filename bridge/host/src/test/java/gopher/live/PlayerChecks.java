@@ -19,9 +19,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.locks.LockSupport;
 import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.md_5.bungee.api.chat.TextComponent;
 import org.bukkit.BanEntry;
 import org.bukkit.BanList;
 import org.bukkit.Bukkit;
@@ -34,13 +36,17 @@ import org.bukkit.Statistic;
 import org.bukkit.boss.BarColor;
 import org.bukkit.boss.BarFlag;
 import org.bukkit.boss.BarStyle;
+import org.bukkit.command.CommandSender;
+import org.bukkit.command.RemoteConsoleCommandSender;
 import org.bukkit.entity.Cow;
 import org.bukkit.entity.Player;
+import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerLoginEvent;
 import org.bukkit.event.player.PlayerRegisterChannelEvent;
+import org.bukkit.event.server.RemoteServerCommandEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.ShapelessRecipe;
 import org.bukkit.persistence.PersistentDataType;
@@ -79,6 +85,48 @@ final class PlayerChecks {
                 && heard(since, "Alice <- everybody"), "all of it");
     }
 
+    public static void commandsOfTheCoreNeedTheirPermission() {
+        Player alice = player("Alice");
+        String command = "minecraft:gamemode creative";
+        int since = core.sent().size();
+        holds(alice.performCommand(command), "a command");
+        holds(!heard(since, "core command of Alice") && heard(since, "do not have permission"), "refused");
+        alice.setOp(true);
+        holds(alice.performCommand(command), "a command");
+        holds(heard(since, "core command of Alice: gamemode creative"), "allowed");
+        alice.setOp(false);
+    }
+
+    /** The core knows whoever sends a command from outside by a number below that of the console. */
+    public static void answersReachThoseOutside() {
+        CommandSender sender = LiveModule.senderOf(-7);
+        List<Event> events = new ArrayList<>();
+        Listener listener = new Listener() {
+            @EventHandler
+            void onCommand(RemoteServerCommandEvent event) {
+                events.add(event);
+                same(sender, event.getSender());
+                same(sender, LiveModule.senderOf(-7));
+            }
+        };
+        Bukkit.getPluginManager().registerEvents(listener, Anybody.PLUGIN);
+        int since = core.sent().size();
+        try {
+            holds(LiveChecks.runtime.commands().execute(sender, "minecraft:gamemode creative"), "a command");
+            holds(LiveChecks.runtime.commands().execute(sender, "bukkit:reload"), "another one");
+        } finally {
+            HandlerList.unregisterAll(listener);
+        }
+        sender.sendMessage("\u00a7aold colours");
+        sender.spigot().sendMessage(new TextComponent("chat"));
+        CompletableFuture.runAsync(() -> sender.sendMessage(Component.text("later"))).join();
+        holds(sender instanceof RemoteConsoleCommandSender && sender.isOp() && !sender.equals(LiveModule.senderOf(-8)), "a sender");
+        same(2, events.size());
+        holds(heard(since, "core command of guest -7: gamemode creative") && heard(since, "guest -7 <- \u00a7cReloading all plugins")
+                && heard(since, "guest -7 <- \u00a7aold colours") && heard(since, "guest -7 <- \u00a7fchat")
+                && heard(since, "guest -7 <- later"), core.sent().subList(since, core.sent().size()).toString());
+    }
+
     public static void playersAreChanged() {
         Player alice = player("Alice");
         alice.setGameMode(GameMode.CREATIVE);
@@ -107,7 +155,24 @@ final class PlayerChecks {
         alice.playerListName(Component.text("top"));
         same(7, alice.getStatistic(Statistic.JUMP));
         fails(IllegalArgumentException.class, () -> alice.getStatistic(Statistic.MINE_BLOCK));
+        int since = core.sent().size();
         same(7, alice.getStatistic(Statistic.MINE_BLOCK, Material.STONE));
+        same(7, alice.getStatistic(Statistic.PLAY_ONE_MINUTE));
+        holds(heard(since, "count of Alice minecraft:mined minecraft:stone")
+                && heard(since, "count of Alice minecraft:custom minecraft:play_time"), "names of the game");
+    }
+
+    public static void theVersionIsKnown() {
+        int since = core.sent().size();
+        Player alice = player("Alice");
+        alice.setOp(true);
+        holds(alice.performCommand("bukkit:version"), "a command");
+        for (int i = 0; i < 100 && !heard(since, "github.com"); i++) {
+            ticks(1);
+            LockSupport.parkNanos(10_000_000);
+        }
+        holds(heard(since, "Gopher") && heard(since, "github.com"), "the version");
+        alice.setOp(false);
     }
 
     public static void playersWaitBetweenUses() {

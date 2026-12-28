@@ -42,6 +42,7 @@ type Player struct {
 	forced   bool // a plugin let the player in against the lists
 	gone     bool
 	leaving  bool
+	lost     bool // the connection, so that the player will leave soon
 	returns  bool // when its client has been configured again
 
 	tab  tab
@@ -213,7 +214,7 @@ func (p *Player) Closed(err error) {
 	if errors.As(err, &known) {
 		why = p.s.opt.Plain(known.Reason())
 	}
-	p.s.opt.Loop.Post(func() { p.s.leave(p, why) })
+	p.s.opt.Loop.Post(func() { p.s.depart(p, why) })
 }
 
 // errands runs slow work of one player in order, on a goroutine that ends when there is nothing left.

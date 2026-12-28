@@ -6,6 +6,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 
@@ -22,6 +23,42 @@ func apart(cmd *exec.Cmd) {
 
 func send(p *os.Process, _ string) error {
 	return windows.GenerateConsoleCtrlEvent(windows.CTRL_BREAK_EVENT, uint32(p.Pid))
+}
+
+// javaBelow returns the process of the plugin host of a server, or 0.
+func javaBelow(pid int) int {
+	all, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return 0
+	}
+	defer windows.CloseHandle(all)
+	e := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
+	for err = windows.Process32First(all, &e); err == nil; err = windows.Process32Next(all, &e) {
+		if int(e.ParentProcessID) == pid && windows.UTF16ToString(e.ExeFile[:]) == "java.exe" {
+			return int(e.ProcessID)
+		}
+	}
+	return 0
+}
+
+var memoryInfo = windows.NewLazySystemDLL("psapi.dll").NewProc("GetProcessMemoryInfo")
+
+// memoryOf returns how much memory a process has in use, in MiB.
+func memoryOf(pid int) int {
+	p, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return 0
+	}
+	defer windows.CloseHandle(p)
+	counters := struct {
+		size, faults uint32
+		sizes        [8]uintptr // the second one is what the process has in use
+	}{}
+	counters.size = uint32(unsafe.Sizeof(counters))
+	if ok, _, _ := memoryInfo.Call(uintptr(p), uintptr(unsafe.Pointer(&counters)), uintptr(counters.size)); ok == 0 {
+		return 0
+	}
+	return int(counters.sizes[1] >> 20)
 }
 
 // consoleOf finds the window of a process that has a console for itself.

@@ -1,0 +1,45 @@
+package store
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+)
+
+func TestStatistics(t *testing.T) {
+	for _, version := range []int32{4671, 5141} {
+		l, _ := openLevel(t, Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, version), New: &NewWorld{}})
+		p, id := l.Players(nil), [16]byte{1}
+		must(t, p.Save(background, id, snbt(t, `{Pos:[1.0d,2.0d,3.0d]}`)))
+		if data, err := p.Load(background, id); err != nil || data.Has(savedStats) {
+			t.Errorf("version %d: nothing was counted, but there is %s, %v", version, nbt.Format(data), err)
+		}
+		data := snbt(t, `{Pos:[1.0d,2.0d,3.0d],stats:{"minecraft:custom":{"minecraft:play_time":70000,"minecraft:deaths":2},"minecraft:mined":{"minecraft:stone":5}}}`)
+		must(t, p.Save(background, id, data))
+		file := filepath.Join(l.o.Dir, map[int32]string{4671: "stats", 5141: "players/stats"}[version], FormatUUID(id)+".json")
+		content, err := os.ReadFile(file)
+		must(t, err)
+		want := `{"stats":{"minecraft:custom":{"minecraft:deaths":2,"minecraft:play_time":70000},"minecraft:mined":{"minecraft:stone":5}},"DataVersion":` + map[int32]string{4671: "4671", 5141: "5141"}[version] + `}`
+		if string(content) != want {
+			t.Errorf("version %d: the file has %s", version, content)
+		}
+		if own, err := readNBT(p.file(id), ""); err != nil || own.Has(savedStats) {
+			t.Errorf("version %d: the player file has %s, %v", version, nbt.Format(own), err)
+		}
+		got, err := p.Load(background, id)
+		must(t, err)
+		stats, _ := got.Compound(savedStats)
+		if before, _ := data.Compound(savedStats); !nbt.Equal(stats, before) {
+			t.Errorf("version %d: read %s", version, nbt.Format(stats))
+		}
+		must(t, os.WriteFile(file, []byte(`{"stats":{"minecraft:custom":[`), 0o644))
+		if got, err = p.Load(background, id); err != nil || got.Has(savedStats) {
+			t.Errorf("version %d: damaged statistics give %v, %v", version, got, err)
+		}
+		if copies, _ := filepath.Glob(filepath.Join(filepath.Dir(file), "*_corrupted_*")); len(copies) != 1 {
+			t.Errorf("version %d: %d copies of the damaged file", version, len(copies))
+		}
+	}
+}

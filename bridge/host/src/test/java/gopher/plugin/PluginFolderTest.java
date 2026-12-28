@@ -37,7 +37,7 @@ class PluginFolderTest {
     }
 
     private List<String> read() {
-        return new PluginFolder(folder, SILENT).read().stream()
+        return new PluginFolder(folder, List.of(), "update", SILENT).read().stream()
                 .map(plugin -> plugin.file.getFileName() + " " + plugin.meta.getDisplayName()).toList();
     }
 
@@ -86,7 +86,25 @@ class PluginFolderTest {
     }
 
     @Test
+    void withoutAFolderForThemThereAreNoUpdates() throws IOException {
+        jar("shop.jar", "name: Shop\nversion: 1\nmain: a.B");
+        assertEquals(1, new PluginFolder(folder, List.of(), "", SILENT).read().size());
+        assertEquals(List.of("shop.jar Shop v1"), read());
+    }
+
+    @Test
+    void otherPlacesAreJarsOrFolders() throws IOException {
+        jar("one.jar", "name: One\nversion: 1\nmain: a.B");
+        jar("more/two.jar", "name: Two\nversion: 1\nmain: a.B");
+        jar("elsewhere/three.jar", "name: Three\nversion: 1\nmain: a.B");
+        jar("elsewhere/four.jar", "name: Four\nversion: 1\nmain: a.B");
+        List<Path> more = List.of(folder.resolve("more"), folder.resolve("elsewhere/three.jar"), folder.resolve("absent"));
+        assertEquals(List.of("One", "Two", "Three"),
+                new PluginFolder(folder, more, "", SILENT).read().stream().map(PluginEntry::name).toList());
+    }
+
+    @Test
     void aMissingFolderIsAnEmptyOne() {
-        assertEquals(0, new PluginFolder(folder.resolve("absent"), SILENT).read().size());
+        assertEquals(0, new PluginFolder(folder.resolve("absent"), List.of(), "update", SILENT).read().size());
     }
 }

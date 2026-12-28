@@ -39,7 +39,7 @@ type Game struct {
 	Loop  Loop
 }
 
-// Options configures a Host. Java, ClassPath and Main are required.
+// Options configures a Host. Java, ClassPath and Main are required, the first two by the time of the first Load.
 type Options struct {
 	Java      string // the executable below the home directory of a JDK 25 or newer
 	ClassPath string
@@ -87,6 +87,9 @@ func (h *Host) Attach(g Game) {
 	}
 	h.game = g
 }
+
+// SetProgram names the executable and the class path when they were not known to New. It must come before the first Load.
+func (h *Host) SetProgram(java, classPath string) { h.o.Java, h.o.ClassPath = java, classPath }
 
 // Wants may be called from any goroutine. After a loss it keeps its answers, so that Fire can refuse what plugins guarded.
 func (h *Host) Wants(k event.Kind) bool {

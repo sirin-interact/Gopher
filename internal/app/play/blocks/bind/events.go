@@ -37,10 +37,12 @@ func hand(off bool) uint8 {
 	return 0
 }
 
+// idOf also notes that the plugins know the entity now, so that they are told when it goes.
 func idOf(e *entity.Entity) int32 {
 	if e == nil {
 		return nobody
 	}
+	e.Seen = true
 	return int32(e.ID)
 }
 

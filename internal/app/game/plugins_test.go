@@ -1,0 +1,537 @@
+package game
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/container"
+	"github.com/sirin-interact/gopher/internal/app/plugapi"
+	"github.com/sirin-interact/gopher/internal/app/port/fake"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+// host has functions of a test in the place of plugins. The tick goroutine calls everything here.
+type host struct {
+	fake.Plugins
+	worlds, players []string
+	lines           []string
+	touched         int
+	own             string // the only command that the plugins have
+	run             func(sender int32)
+	core            plugapi.Core
+}
+
+func (*host) Boot([]byte, string, string) error                       { return nil }
+func (*host) Load() ([]string, error)                                 { return nil, nil }
+func (*host) Enable(bool) error                                       { return nil }
+func (*host) Heartbeat(int64) error                                   { return nil }
+func (*host) Disable() error                                          { return nil }
+func (*host) Tree(int32) ([]plugapi.Node, error)                      { return nil, nil }
+func (*host) WorldRemoved(int32) error                                { return nil }
+func (*host) EntityGone(int32, plugapi.Why, plugapi.EntityInfo) error { return nil }
+func (*host) Done(int64, bool) error                                  { return nil }
+func (*host) Dump() error                                             { return nil }
+func (*host) OpChanged([16]byte, bool) error                          { return nil }
+func (h *host) WorldAdded(w plugapi.WorldInfo) error                  { h.worlds = append(h.worlds, w.Name); return nil }
+func (h *host) PlayerAdded(p plugapi.PlayerInfo) error {
+	h.players = append(h.players, p.Name)
+	return nil
+}
+func (*host) Generator(string, string, string) (*string, error) { return nil, nil }
+func (h *host) Complete(_ int32, line string) ([]string, error) { return []string{line + "!"}, nil }
+func (h *host) Touch(int32, int32, int32, int32) uint32         { h.touched++; return uint32(h.touched) }
+func (h *host) Command(sender int32, line string) (bool, error) {
+	h.lines = append(h.lines, line)
+	if line == h.own {
+		if h.run != nil {
+			h.run(sender)
+		}
+		return true, nil
+	}
+	list, err := h.core.ServerCommands()
+	if err != nil || !slices.ContainsFunc(list, func(c plugapi.CoreCommand) bool { return c.Name == labelOf(line) }) {
+		return false, err
+	}
+	_, err = h.core.ServerDispatch(sender, line)
+	return true, err
+}
+
+func startWithPlugins(t *testing.T, d *disk) (*rig, *host) {
+	t.Helper()
+	h := &host{own: "greet"}
+	r := start(t, d, func(o *Options) {
+		o.Plugins = &Plugins{Bus: h, Host: func() plugapi.Host { return h }, Touch: h.Touch, Properties: plugapi.Properties{Port: 25565}}
+	})
+	h.core = r.API().Core()
+	return r, h
+}
+
+// hear keeps the events of a kind. change may be nil and runs before the event is kept.
+func hear[E any, P interface {
+	*E
+	event.Event
+}](h *host, change func(P)) *[]E {
+	var heard []E
+	h.On(P(new(E)).Kind(), func(e event.Event) {
+		if change != nil {
+			change(e.(P))
+		}
+		heard = append(heard, *e.(P))
+	})
+	return &heard
+}
+
+func (r *rig) hold(who *person, slot int, name key.Key, n int32) {
+	r.Helper()
+	r.do(func() { who.screen.Inv.Set(slot, item.Stack{Item: itemOf(r.disk.data, name), Count: n}) })
+}
+
+func TestPluginsGuardBlocks(t *testing.T) {
+	d := newDisk(testData())
+	r, h := startWithPlugins(t, d)
+	a := r.join("Alice")
+	who, p := a.person(), a.at()
+	stone := stateOf(d.data, "minecraft:stone")
+	at := geom.BlockPos{X: int32(p.X) + 1, Y: 3, Z: int32(p.Z)}
+	refuse := true
+
+	clicks := hear(h, func(e *event.PlayerInteract) { e.Cancelled = refuse })
+	broken := hear(h, func(e *event.BlockBreak) { e.Cancelled = refuse })
+	placed := hear(h, func(e *event.BlockPlace) { e.Cancelled = refuse })
+	r.run("gamemode creative Alice")
+	dig := func() { a.push(in.Dig{Action: in.StartDig, Pos: at, Face: geom.Up, Seq: 1}, in.Swing{}); a.settle() }
+	a.read()
+	a.got = nil
+	dig()
+	if len(*clicks) != 1 || (*clicks)[0].Action != uint8(plugapi.ActionLeftClickBlock) || (*clicks)[0].Block != at || len(*broken) != 0 {
+		t.Fatalf("the plugins heard of the clicks %+v and the blocks %+v", *clicks, *broken)
+	}
+	if r.block(at) != stone || !has(a, func(m *out.BlockChange) bool { return m.Pos == at && m.State == stone }) {
+		t.Error("the refused block is gone, or the client believes so")
+	}
+	refuse = false
+	h.On(event.KindBlockBreak, func(e event.Event) { e.(*event.BlockBreak).Cancelled = true })
+	if dig(); len(*broken) != 1 || r.block(at) != stone {
+		t.Errorf("the block is %d after %+v", r.block(at), *broken)
+	}
+
+	r.hold(who, 0, "minecraft:stone", 5)
+	*clicks, refuse = nil, true
+	use := in.UseOn{Pos: at, Face: geom.Up, Seq: 2}
+	a.push(use, in.Use{Seq: 3})
+	a.settle()
+	if len(*clicks) != 1 || (*clicks)[0].Action != uint8(plugapi.ActionRightClickBlock) || len(*placed) != 0 {
+		t.Errorf("one click on a block is heard as %+v and %+v", *clicks, *placed)
+	}
+	refuse = false
+	h.On(event.KindBlockPlace, func(e event.Event) { e.(*event.BlockPlace).Cancelled = true })
+	a.got = nil
+	a.push(use)
+	a.settle()
+	above := geom.BlockPos{X: at.X, Y: 4, Z: at.Z}
+	if len(*placed) != 1 || (*placed)[0].Block != above || r.block(above) != 0 || !has(a, func(*out.Contents) bool { return true }) {
+		t.Errorf("a refused block stands there or was taken from the client: %+v", *placed)
+	}
+}
+
+func TestPluginsHearOfHands(t *testing.T) {
+	d := newDisk(testData())
+	r, h := startWithPlugins(t, d)
+	a, b := r.join("Alice"), r.join("Bob")
+	who := a.person()
+	if len(h.players) != 2 || len(h.worlds) != 2 {
+		t.Errorf("the plugins know the players %q and the worlds %q", h.players, h.worlds)
+	}
+	clicks := hear[event.PlayerInteract](h, nil)
+	met := hear[event.PlayerInteractEntity](h, nil)
+	sent := hear[event.PluginMessage](h, nil)
+	hear(h, func(e *event.PlayerItemHeld) { e.Cancelled = e.To == 4 })
+	swapped := hear(h, func(e *event.PlayerSwapHands) { e.Off = item.Stack{} })
+
+	a.push(in.HeldSlot{Slot: 3}, in.HeldSlot{Slot: 4})
+	a.settle()
+	if who.body.Held != 3 || last[*out.HeldSlot](a).Slot != 3 {
+		t.Errorf("Alice holds slot %d and believes in %d", who.body.Held, last[*out.HeldSlot](a).Slot)
+	}
+	r.hold(who, 3, "minecraft:stone", 5)
+	r.hold(who, inventory.Offhand, "minecraft:glass", 2)
+	a.push(in.Dig{Action: in.SwapHands})
+	a.settle()
+	r.do(func() {
+		main, off := who.screen.Inv.Get(3), who.screen.Inv.Get(inventory.Offhand)
+		if len(*swapped) != 1 || main.Item != itemOf(d.data, "minecraft:glass") || !off.Empty() {
+			t.Errorf("Alice holds %+v and %+v", main, off)
+		}
+	})
+
+	a.push(in.Move{Rot: geom.Rot{Pitch: -90}, HasRot: true, OnGround: true}, in.TickEnd{})
+	a.settle()
+	*clicks = nil
+	a.push(in.Swing{})
+	a.settle()
+	a.push(in.Use{})
+	a.settle()
+	a.push(in.Swing{Off: true})
+	a.settle()
+	if len(*clicks) != 2 || (*clicks)[0].Action != uint8(plugapi.ActionLeftClickAir) || (*clicks)[1].Action != uint8(plugapi.ActionRightClickAir) {
+		t.Errorf("a look into the sky: %+v", *clicks)
+	}
+	a.push(in.Move{Rot: geom.Rot{Pitch: 90}, HasRot: true, OnGround: true}, in.TickEnd{})
+	a.settle()
+	*clicks = nil
+	a.push(in.Swing{})
+	a.settle()
+	if len(*clicks) != 0 {
+		t.Errorf("a look at the ground: %+v", *clicks)
+	}
+
+	other := b.person()
+	a.push(in.Interact{Entity: int32(other.body.ID)}, in.Interact{Entity: int32(who.body.ID)}, in.Interact{Entity: 4711})
+	a.settle()
+	if len(*met) != 2 || (*met)[0].ID != int32(other.body.ID) {
+		t.Errorf("Alice has met %+v", *met)
+	}
+	r.run("tp Bob 30 4 30")
+	a.push(in.Interact{Entity: int32(other.body.ID)}, in.Payload{Channel: "minecraft:register", Data: []byte("a:b")})
+	a.settle()
+	if len(*met) != 2 || len(*sent) != 1 || (*sent)[0].Channel != "minecraft:register" {
+		t.Errorf("Alice reaches too far, or her message was lost: %+v, %+v", *met, *sent)
+	}
+}
+
+func TestPluginsChangeBlocks(t *testing.T) {
+	d := newDisk(testData())
+	r, h := startWithPlugins(t, d)
+	a := r.join("Alice")
+	stone, chest := stateOf(d.data, "minecraft:stone"), stateOf(d.data, "minecraft:chest")
+	at := geom.BlockPos{X: int32(a.at().X) + 2, Y: 4, Z: int32(a.at().Z)}
+	opened := hear[event.InventoryOpen](h, nil)
+	r.do(func() {
+		core := r.API().Core()
+		before := h.touched
+		if _, err := core.BlockSet(0, at, chest, true); err != nil || h.touched == before {
+			t.Errorf("the chest: %v, %d changes", err, h.touched-before)
+		}
+		id, err := core.BlockInventory(0, at, true)
+		if err != nil || id < 0 {
+			t.Fatalf("the inventory of the chest is %d, %v", id, err)
+		}
+		if err := core.InvSet(id, 3, item.Stack{Item: itemOf(d.data, "minecraft:glass"), Count: 7}); err != nil {
+			t.Error(err)
+		}
+		saved := r.blocks.Saved(r.main().level, at)
+		if list, _ := saved.List("Items"); list.Len() != 1 {
+			t.Errorf("the chest is saved as %v", nbt.Format(saved))
+		}
+		if v, err := core.BlockView(0, at); err != nil || v.Data == nil {
+			t.Errorf("the plugins see %+v, %v", v, err)
+		}
+		if n, err := core.BlockSetMany(0, []plugapi.BlockSet{{X: at.X, Y: 6, Z: at.Z, S: stone}, {X: at.X, Y: 7, Z: at.Z, S: stone}}, true); n != 2 || err != nil {
+			t.Errorf("%d blocks changed, %v", n, err)
+		}
+		if drops, err := core.BlockDrops(0, geom.BlockPos{X: at.X, Y: 6, Z: at.Z}, item.Stack{}, -1); len(drops) != 1 || err != nil {
+			t.Errorf("a stone leaves %v, %v", drops, err)
+		}
+		if ok, err := core.BlockBreakNaturally(0, geom.BlockPos{X: at.X, Y: 6, Z: at.Z}, item.Stack{}); !ok || err != nil {
+			t.Errorf("a stone breaks: %v, %v", ok, err)
+		}
+		if ok, err := core.WorldExplode(plugapi.Loc{X: float64(at.X), Y: 30, Z: float64(at.Z)}, 1, false, false, -1); !ok || err != nil {
+			t.Errorf("an explosion: %v, %v", ok, err)
+		}
+	})
+	a.push(in.UseOn{Pos: at, Face: geom.Up, Seq: 1})
+	a.settle()
+	if len(*opened) != 1 || last[*out.OpenScreen](a).Menu != d.data.ID("minecraft:menu", "minecraft:generic_9x3") {
+		t.Fatalf("the chest opens as %+v", *opened)
+	}
+	r.do(func() {
+		core := r.API().Core()
+		view, err := core.ViewInfo(int32(a.r.people[0].body.ID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := core.InvInfo(view.Top)
+		if err != nil || info.Kind != "CHEST" || info.At == nil || info.At.X != float64(at.X) {
+			t.Errorf("the plugins see the window over %+v, %v", info, err)
+		}
+		r.people[0].screen.Close(container.ByPlugin)
+	})
+}
+
+func TestConsoleOfPlugins(t *testing.T) {
+	d := newDisk(testData())
+	r, h := startWithPlugins(t, d)
+	r.Execute("greet")
+	r.Execute("nonsense")
+	r.until("the answer", func() bool { return r.log.count("command.unknown.command") == 1 })
+	if !slices.Equal(h.lines, []string{"greet", "nonsense"}) {
+		t.Errorf("the plugins got %q", h.lines)
+	}
+	if list := r.Complete(t.Context(), "gre"); !slices.Equal(list, []string{"gre!"}) {
+		t.Errorf("completed to %q", list)
+	}
+	r.Execute("/stop")
+	r.until("the end", func() bool { return r.log.count("Everything is saved") == 1 })
+	if slices.Contains(h.lines, "/stop") {
+		t.Error("the end of the server depends on the plugins")
+	}
+}
+
+// TestAnswersToSomebodyOutside: plugins answer at once, a moment later from another thread, or when nobody listens any more.
+func TestAnswersToSomebodyOutside(t *testing.T) {
+	r, h := startWithPlugins(t, newDisk(testData()))
+	tell := func(to plugapi.Core, sender int32, words string) {
+		if err := to.PlayerMessage(sender, text.Plain(words), false); err != nil {
+			t.Error(err)
+		}
+	}
+	var guests []int32
+	r.do(func() {
+		h.run = func(sender int32) {
+			guests = append(guests, sender)
+			tell(h.core, sender, "Hello")
+			go func() {
+				time.Sleep(20 * time.Millisecond)
+				tell(r.API().Async(), sender, "Goodbye")
+			}()
+		}
+	})
+	for range 2 {
+		if said := r.Remote(t.Context(), "greet"); said != "Hello\nGoodbye\n" {
+			t.Errorf("greet answers %q", said)
+		}
+	}
+	if said := r.Remote(t.Context(), "nonsense"); !strings.Contains(said, "command.unknown.command") {
+		t.Errorf("nonsense answers %q", said)
+	}
+	if said := r.Remote(t.Context(), "list"); !strings.HasPrefix(said, "There are 0 of") {
+		t.Errorf("list answers %q", said)
+	}
+	if len(guests) != 2 || guests[0] == guests[1] {
+		t.Fatalf("the plugins know the senders as %v", guests)
+	}
+	tell(r.API().Async(), guests[0], "Too late")
+	if r.log.count("Too late") != 1 || r.log.count("Hello") != 0 {
+		t.Errorf("the log says %q", r.log.lines)
+	}
+	if said := r.Remote(t.Context(), "stop"); said == "" || slices.Contains(h.lines, "stop") {
+		t.Errorf("stop answers %q after the plugins got %q", said, h.lines)
+	}
+}
+
+func TestPrivateSky(t *testing.T) {
+	t.Run("clocks", func(t *testing.T) { testPrivateSky(t, testData(), 0) })
+	t.Run("only the time of day", func(t *testing.T) {
+		data := testData()
+		delete(data.Reg, clockRegistry)
+		testPrivateSky(t, data, registry.None)
+	})
+}
+
+func testPrivateSky(t *testing.T, data *registry.Data, clock registry.ID) {
+	r, _ := startWithPlugins(t, newDisk(data))
+	a, b := r.join("Alice"), r.join("Bob")
+	r.run("gamerule advance_time false")
+	r.run("time set 1000")
+	b.settle()
+	b.read()
+	b.got = nil
+	time := func(c *client) (ticks int64) {
+		c.settle()
+		for _, m := range c.read() {
+			if m, ok := m.(*out.Time); ok && len(m.Clocks) > 0 && m.Clocks[0].ID == clock {
+				ticks = m.Clocks[0].Ticks
+			}
+		}
+		return ticks
+	}
+	core, id := r.API().Core(), int32(a.person().body.ID)
+	r.do(func() {
+		if now, err := core.WorldTime(0); now != 1000 || err != nil {
+			t.Errorf("the plugins read the time %d, %v", now, err)
+		}
+		if err := core.PlayerClientTime(id, 500, false, false); err != nil {
+			t.Error(err)
+		}
+	})
+	if got := time(a); got != 1500 {
+		t.Errorf("Alice sees the time %d", got)
+	}
+	r.do(func() {
+		if err := core.PlayerClientTime(id, 18000, true, false); err != nil {
+			t.Error(err)
+		}
+	})
+	r.run("time set 2000")
+	if got := time(a); got != 18000 {
+		t.Errorf("Alice sees the time %d after the one of the world has changed", got)
+	}
+	if got := time(b); got != 2000 {
+		t.Errorf("Bob sees the time %d", got)
+	}
+	r.do(func() {
+		if err := core.PlayerClientTime(id, 0, false, true); err != nil {
+			t.Error(err)
+		}
+		if err := core.PlayerClientWeather(id, 1); err != nil {
+			t.Error(err)
+		}
+	})
+	if got := time(a); got != 2000 {
+		t.Errorf("Alice sees the time %d without her own", got)
+	}
+	rains := func(m *out.Event) bool { return m.Code == eventRainLevel && m.Value == 1 }
+	if !has(a, rains) || has(b, rains) {
+		t.Error("it does not rain for Alice alone")
+	}
+	r.do(func() {
+		if err := core.PlayerClientWeather(id, -1); err != nil {
+			t.Error(err)
+		}
+	})
+	if a.settle(); last[*out.Event](a).Value != 0 || !has(a, func(m *out.Event) bool { return m.Code == eventNoRain }) {
+		t.Error("the rain of Alice does not end")
+	}
+}
+
+// People can sleep from a darkness of 4 on.
+func TestDarkness(t *testing.T) {
+	for _, c := range []struct {
+		time      int64
+		wet, dark float32
+		want      uint8
+	}{{6000, 0, 0, 0}, {18000, 0, 0, 11}, {24000 + 6000, 0, 0, 0}, {-6000, 0, 0, 11}, {6000, 1, 0, 3}, {6000, 1, 1, 5}, {1000, 0, 0, 0},
+		{12540, 0, 0, 3}, {12541, 0, 0, 4}, {12008, 1, 0, 3}, {12009, 1, 0, 4},
+	} {
+		if got := darknessAt(c.time, c.wet, c.dark); got != c.want {
+			t.Errorf("at %d with %v rain and %v thunder: %d, want %d", c.time, c.wet, c.dark, got, c.want)
+		}
+	}
+}
+
+func TestEffects(t *testing.T) {
+	d := newDisk(testData())
+	r := start(t, d, nil)
+	a := r.join("Alice")
+	who := a.person()
+	id := func(name key.Key) registry.ID { return d.data.ID(effectRegistry, name) }
+	speed := d.data.ID("minecraft:attribute", "minecraft:movement_speed")
+	usual := who.body.Value(speed)
+	if said := r.run("effect give Alice minecraft:speed 100 1"); strings.Contains(said, "failed") {
+		t.Fatal(said)
+	}
+	r.do(func() {
+		if got := who.body.Value(speed); got < usual*1.39 || got > usual*1.41 {
+			t.Errorf("the pace is %v instead of %v", got, usual*1.4)
+		}
+		if r.effects.add(who.body.Entity, effect{id: id("minecraft:speed"), left: 5000}) {
+			t.Error("a weaker effect takes the place of a stronger one")
+		}
+		if !r.effects.add(who.body.Entity, effect{id: id("minecraft:invisibility"), left: endless}) || !who.body.Flag(r.effects.flags, 1<<invisible) {
+			t.Error("Alice can be seen")
+		}
+		if !r.effects.add(who.body.Entity, effect{id: id("minecraft:absorption"), left: 100}) || who.body.Absorption != 4 {
+			t.Errorf("absorption %v", who.body.Absorption)
+		}
+		who.body.Absorption = 1
+	})
+	a.settle()
+	if m := last[*out.Effect](a); m.Effect != id("minecraft:absorption") {
+		t.Errorf("the client heard of %+v", m)
+	}
+
+	a.inbox.Closed(nil)
+	r.until("the end of Alice", func() bool { return r.log.count("Alice left the game") > 0 })
+	a = r.join("Alice")
+	who = a.person()
+	r.do(func() {
+		list := r.effects.All(who.body.Entity)
+		if len(list) != 3 || list[0].Amplifier != 1 || list[0].Ticks > 2000 || list[0].Ticks < 1000 || list[1].Ticks != endless || who.body.Absorption != 1 {
+			t.Errorf("Alice comes back with %+v and %v of absorption", list, who.body.Absorption)
+		}
+	})
+	if !has(a, func(m *out.Effect) bool { return m.Effect == id("minecraft:speed") }) {
+		t.Error("the client does not know what works after a new login")
+	}
+
+	r.run("effect clear Alice")
+	r.do(func() {
+		if len(r.effects.All(who.body.Entity)) != 0 || who.body.Value(speed) != usual || who.body.Flag(r.effects.flags, 1<<invisible) || who.body.Absorption != 0 {
+			t.Error("something is left of the effects")
+		}
+		e := who.body.Entity
+		r.entities.SetHealth(e, 10)
+		r.effects.add(e, effect{id: id("minecraft:instant_health"), level: 0, left: 1})
+		if who.body.Health != 14 {
+			t.Errorf("healed to %v", who.body.Health)
+		}
+		r.effects.add(e, effect{id: id("minecraft:resistance"), level: 1, left: 100})
+		who.body.SetPause(0)
+		r.entities.Hurt(e, r.entities.Damage("minecraft:cactus"), 5)
+		if who.body.Health != 11 {
+			t.Errorf("hurt to %v", who.body.Health)
+		}
+		r.effects.add(e, effect{id: id("minecraft:resistance"), level: 5, left: 100})
+		who.body.SetPause(0)
+		if !r.entities.Hurt(e, r.entities.Damage("minecraft:cactus"), 5) || who.body.Health != 11 {
+			t.Errorf("a hit without damage is none, or it hurts to %v", who.body.Health)
+		}
+		r.effects.remove(e, id("minecraft:resistance"))
+		r.effects.add(e, effect{id: id("minecraft:fire_resistance"), left: 3})
+		if r.entities.Hurt(e, r.entities.Damage("minecraft:lava"), 5) {
+			t.Error("lava hurts")
+		}
+	})
+	r.until("the end of the effect", func() (gone bool) {
+		r.do(func() { gone = r.effects.level(who.body.Entity, id("minecraft:fire_resistance")) == 0 })
+		return gone
+	})
+	r.do(func() {
+		if r.effects.add(who.body.Entity, effect{id: 99, left: 5}) || r.effects.add(who.body.Entity, effect{id: 0, left: -7}) || r.effects.add(who.body.Entity, effect{id: 0}) {
+			t.Error("an effect that cannot be works")
+		}
+	})
+	r.run("kill Alice")
+	a.push(in.Respawn{})
+	a.settle()
+	r.do(func() {
+		if len(r.effects.All(who.body.Entity)) != 0 {
+			t.Error("effects outlive death")
+		}
+	})
+}
+
+// TestEffectsOnOthers gives an effect to somebody while the effects of somebody else work.
+func TestEffectsOnOthers(t *testing.T) {
+	d := newDisk(testData())
+	r, h := startWithPlugins(t, d)
+	alice, bob := r.join("Alice").person(), r.join("Bob").person()
+	poison, speed := d.data.ID(effectRegistry, "minecraft:poison"), d.data.ID(effectRegistry, "minecraft:speed")
+	hear(h, func(e *event.EntityDamage) {
+		if e.ID == int32(alice.body.ID) {
+			r.effects.add(bob.body.Entity, effect{id: speed, left: 20})
+		}
+	})
+	left := func() (ticks int32) {
+		r.do(func() {
+			if x := r.effects.find(bob.body.Entity, speed); x != nil {
+				ticks = x.left
+			}
+		})
+		return ticks
+	}
+	r.do(func() { r.effects.add(alice.body.Entity, effect{id: poison, left: 26}) })
+	r.until("the effect on Bob", func() bool { return left() > 0 })
+	r.until("its end", func() bool { return left() == 0 })
+}

@@ -22,6 +22,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandException;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.RemoteConsoleCommandSender;
 import org.bukkit.command.SimpleCommandMap;
 import org.bukkit.command.defaults.PluginsCommand;
 import org.bukkit.command.defaults.VersionCommand;
@@ -30,6 +31,7 @@ import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.command.UnknownCommandEvent;
+import org.bukkit.event.server.RemoteServerCommandEvent;
 import org.bukkit.event.server.ServerCommandEvent;
 import org.bukkit.event.server.TabCompleteEvent;
 import org.bukkit.plugin.Plugin;
@@ -184,7 +186,8 @@ public final class CommandHub {
     public boolean execute(CommandSender sender, String line) {
         String command = line;
         if (!(sender instanceof Player)) {
-            ServerCommandEvent event = new ServerCommandEvent(sender, line);
+            ServerCommandEvent event = sender instanceof RemoteConsoleCommandSender
+                    ? new RemoteServerCommandEvent(sender, line) : new ServerCommandEvent(sender, line);
             server.getPluginManager().callEvent(event);
             if (event.isCancelled()) {
                 return true;
@@ -284,7 +287,8 @@ public final class CommandHub {
 
         @Override
         public boolean execute(CommandSender sender, String label, String[] arguments) {
-            return dispatcher.dispatch(sender,
+            // The core believes that this was checked, so that plugins decide about its commands too.
+            return !testPermission(sender) || dispatcher.dispatch(sender,
                     arguments.length == 0 ? getName() : getName() + ' ' + String.join(" ", arguments));
         }
     }

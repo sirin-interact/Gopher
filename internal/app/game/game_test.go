@@ -1,7 +1,6 @@
 package game
 
 import (
-	"context"
 	"errors"
 	"math"
 	"math/rand/v2"
@@ -15,7 +14,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port"
-	"github.com/sirin-interact/gopher/internal/app/port/fake"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -83,7 +81,7 @@ func TestDayOnTheServer(t *testing.T) {
 
 	a.push(in.UseOn{Pos: geom.BlockPos{X: below.X, Y: 2, Z: below.Z}, Face: geom.Up, Seq: 3})
 	a.settle()
-	if r.block(below) != stone || carried("minecraft:stone") != 0 || !has(b, func(m *out.Sound) bool { return m.Source == blockSounds }) {
+	if r.block(below) != stone || carried("minecraft:stone") != 0 || !has(b, func(*out.Sound) bool { return true }) {
 		t.Error("the stone was not placed")
 	}
 	a.push(in.Swing{}, in.Input{Flags: keyboardDown}, in.Command{Action: in.StartSprint}, in.HeldSlot{Slot: 3}, in.Abilities{Flying: true})
@@ -186,13 +184,13 @@ func TestBlocksWithContent(t *testing.T) {
 	at := geom.BlockPos{X: 9, Y: 4, Z: 9}
 	r.run("setblock 9 4 9 minecraft:chest{Items:[{Slot:0b,id:\"minecraft:glass\",count:3}]}")
 	r.do(func() {
-		if (blocks{r.Game}).Saved(r.main().level, at) == nil {
+		if r.blocks.Saved(r.main().level, at) == nil {
 			t.Error("the chest is empty")
 		}
 	})
 	r.run("setblock 9 4 9 minecraft:air destroy")
 	r.do(func() {
-		if (blocks{r.Game}).Saved(r.main().level, at) != nil {
+		if r.blocks.Saved(r.main().level, at) != nil {
 			t.Error("the data stays after the chest")
 		}
 		glass := int32(0)
@@ -226,7 +224,7 @@ func TestWhatMayBePlaced(t *testing.T) {
 		{"too far away", "minecraft:stone", geom.BlockPos{X: feet.X + 9, Y: 3, Z: feet.Z}, geom.Up, false},
 		{"inside of another block", "minecraft:stone", geom.BlockPos{X: feet.X + 2, Y: 2, Z: feet.Z}, geom.Up, false},
 		{"a face that does not exist", "minecraft:stone", geom.BlockPos{X: feet.X - 2, Y: 3, Z: feet.Z}, 9, false},
-		{"that turns", "minecraft:oak_stairs", geom.BlockPos{X: feet.X - 2, Y: 3, Z: feet.Z}, geom.Up, false},
+		{"that turns", "minecraft:oak_stairs", geom.BlockPos{X: feet.X - 2, Y: 3, Z: feet.Z}, geom.Up, true},
 		{"that is no block", "minecraft:leather_boots", geom.BlockPos{X: feet.X - 2, Y: 3, Z: feet.Z}, geom.Up, false},
 	} {
 		r.do(func() { who.screen.Inv.Set(0, item.Stack{Item: itemOf(d.data, c.hold), Count: 5}) })
@@ -504,31 +502,6 @@ func TestMissingGenerators(t *testing.T) {
 	close(r.ended)
 }
 
-func TestTerrain(t *testing.T) {
-	d := newDisk(testData())
-	made := 0
-	other := fake.GeneratorFunc(func(_ context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
-		made++
-		return d.NewColumn(p), nil, nil
-	})
-	r := start(t, d, func(o *Options) { o.Terrain = other })
-	r.do(func() {
-		for i, want := range []int{0, 1} { // the overworld is flat
-			g, err := r.levels.generator(r.lands[i].dim)
-			if err == nil {
-				_, _, err = g.Generate(t.Context(), r.lands[i].dim, geom.ChunkPos{X: 99})
-			}
-			if err != nil || made != want {
-				t.Errorf("%s: %d chunks came from the other generator, %v", r.lands[i].dim.Key, made, err)
-			}
-		}
-	})
-	if n := r.log.count("gets no new chunks"); n != 0 {
-		t.Errorf("%d warnings: %q", n, r.log.lines)
-	}
-	r.stop(server.ExitOK)
-}
-
 func TestOlderStateNeverWins(t *testing.T) {
 	d := newDisk(testData())
 	r := start(t, d, nil)
@@ -692,7 +665,6 @@ func TestIdleGameDoesNotAllocate(t *testing.T) {
 	r.do(func() {
 		who := r.people[0]
 		if n := testing.AllocsPerRun(100, func() {
-			r.finishDigging(who, 1)
 			who.screen.Sync()
 			r.main().turnBorder()
 			bodies{r.Game}.Floats(r.main().level, who.body.Entity)

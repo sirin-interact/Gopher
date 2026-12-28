@@ -12,6 +12,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 const vanillaSpace = "minecraft:"
@@ -29,8 +31,12 @@ func (t trusted) May(level int, permission string) bool {
 // ServerDispatch runs a command of the core after the plugins have checked the permission for it.
 func (o ops) ServerDispatch(sender int32, line string) (bool, error) {
 	g := &o.api.game
-	if sender == console {
-		_, ok := g.Commands.Run(g.Commands.ConsoleSource(false), line)
+	if sender <= console {
+		src := g.Commands.ConsoleSource(false)
+		if who := o.api.guests.find(sender); who != nil {
+			src.Sender = who
+		}
+		_, ok := g.Commands.Run(src, line)
 		return ok, nil
 	}
 	_, s, err := o.api.player(sender)
@@ -126,8 +132,23 @@ type crossing struct {
 
 func (c crossing) Run(p *session.Player, line string) {
 	id := c.meet(p).id
-	if _, err := c.opt.Host().Command(id, line); err != nil {
+	switch known, err := c.opt.Host().Command(id, line); {
+	case err != nil:
 		c.log.Warnf("The plugins did not run /%s for %s: %v", line, p.Login(), err)
+	case !known && c.peers.find(id) != nil:
+		c.unknown(id, line, p.Send)
+	}
+}
+
+// unknown answers a line that is nobody's command.
+func (a *API) unknown(sender int32, line string, say func(text.Text)) {
+	message := text.Text{Value: nbt.NewCompound().Put("translate", "command.unknown.command").Put("color", "red")}
+	e := event.UnknownCommand{Sender: sender, Line: line, Message: &message}
+	if a.bus.Wants(event.KindUnknownCommand) {
+		a.bus.Fire(&e)
+	}
+	if e.Message != nil {
+		say(*e.Message)
 	}
 }
 
@@ -158,8 +179,18 @@ func (c crossing) Suggest(p *session.Player, line string) (start int, list []out
 
 // ConsoleRun runs a line that was typed into the console.
 func (a *API) ConsoleRun(line string) {
-	if _, err := a.opt.Host().Command(console, line); err != nil {
+	a.run(console, line, a.game.Commands.Console().Send)
+}
+
+func (a *API) run(sender int32, line string, say func(text.Text)) {
+	switch known, err := a.opt.Host().Command(sender, line); {
+	case err != nil:
 		a.log.Warnf("The plugins did not run the command: %v", err)
+		if sender != console {
+			say(text.Plain("The plugins did not run the command"))
+		}
+	case !known:
+		a.unknown(sender, line, say)
 	}
 }
 

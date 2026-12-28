@@ -54,7 +54,6 @@ misc:
   catchup-ticks: default
   client-interaction-leniency-distance: default
   deprecated-verbose: default
-  max-joins-per-tick: 5
   max-tracking-combat-entries: 10240
   prevent-negative-villager-demand: false
   query-plugins: true

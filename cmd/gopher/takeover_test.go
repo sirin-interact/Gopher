@@ -27,7 +27,7 @@ func TestDataVersions(t *testing.T) {
 	})
 }
 
-// linkServer gives a server folder Minecraft's own code, which conversions and terrain need.
+// linkServer gives a server folder Minecraft's own code, which conversions need.
 func (k *kit) linkServer(t *testing.T, dir string) {
 	t.Helper()
 	servers, err := filepath.Glob(filepath.Join(k.cache, "server", k.version+"*"))
@@ -63,7 +63,6 @@ func (k *kit) existing(t *testing.T, bukkit bool) (dir string, blocks map[geom.B
 		t.Skip("GOPHER_REFERENCE is not set")
 	}
 	dir = k.folder(t, "gamemode=creative\n")
-	k.linkServer(t, dir)
 	level := filepath.Join(dir, "world")
 	if err := os.CopyFS(level, os.DirFS(filepath.Join(reference, "world", k.version, "universe", "world"))); err != nil {
 		t.Fatal(err)
@@ -155,10 +154,6 @@ func TestOlderWorld(t *testing.T) {
 			if changed > len(blocks)/100 { // water flows and leaves decay
 				t.Errorf("Alice sees other blocks in %d of %d places", changed, len(blocks))
 			}
-			alice.within(startLimit, "terrain that is new", func() bool {
-				state, ok := alice.Block(geom.BlockPos{X: 6*16 + 8, Y: 0, Z: 8})
-				return ok && newer.data.BlockOf(state).Key != "minecraft:air"
-			})
 			r.clean()
 			r.stop()
 			if kept := backups(t, dir); len(kept) != 1 || !maps.Equal(without(files(t, kept[0])), before) {

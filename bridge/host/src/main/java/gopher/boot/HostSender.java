@@ -15,6 +15,7 @@ import org.bukkit.plugin.Plugin;
  * every check goes through it.
  */
 public abstract class HostSender implements CommandSender {
+    public static final String CLASS_NAME = "org.bukkit.craftbukkit.command.ServerCommandSender";
     public static final String PERMISSION_FIELD = "perm";
 
     public abstract PermissibleBase field$perm();

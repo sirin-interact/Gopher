@@ -475,11 +475,13 @@ public abstract class HostPlayer extends HostHuman implements Player {
         return Set.copyOf(channels);
     }
 
+    /** Nobody else than a client that listens gets a message. Proxies listen on behalf of their clients. */
     @Override
     public void sendPluginMessage(Plugin source, String channel, byte[] message) {
         StandardMessenger.validatePluginMessage(Bukkit.getMessenger(), source, channel, message);
-        if (!isGone()) {
-            Live.core().playerPayload(getEntityId(), channel, message);
+        String name = StandardMessenger.validateAndCorrectChannel(channel);
+        if (!isGone() && channels.contains(name)) {
+            Live.core().playerPayload(getEntityId(), name, message);
         }
     }
 
