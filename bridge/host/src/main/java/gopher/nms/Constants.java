@@ -14,6 +14,7 @@ import org.bukkit.Registry;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.EntityType;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
@@ -85,6 +86,10 @@ public final class Constants {
     private static Material material(String registry, Object value) {
         Object key = call(constant(type("core.registries.BuiltInRegistries"), registry), "getKey", value);
         return Material.matchMaterial(key.toString());
+    }
+
+    static Object entityType(EntityType kind) {
+        return builtIn("ENTITY_TYPE", kind);
     }
 
     public static Object item(Material material) {

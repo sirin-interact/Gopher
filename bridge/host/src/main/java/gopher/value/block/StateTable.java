@@ -84,6 +84,10 @@ public final class StateTable {
         return (flags[state] & masks[flag.ordinal()]) != 0;
     }
 
+    public int count() {
+        return flags.length;
+    }
+
     /** Whether the map of heights with this number of the game ends at such a block. */
     public boolean counts(int state, int heightmap) {
         return (heightmaps[state] >> heightmap & 1) != 0;

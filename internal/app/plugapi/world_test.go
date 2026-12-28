@@ -552,3 +552,49 @@ func same[T comparable](err error, got, want T) error {
 	}
 	return err
 }
+
+func TestBlockEdit(t *testing.T) {
+	r := newRig(t)
+	stone := r.state("minecraft:stone")
+	r.do(func() {
+		core := r.api.Core()
+		mask := make([]byte, world.Volume/8)
+		mask[0], mask[511] = 5, 0x80
+		states := []byte{byte(stone), byte(stone >> 8)}
+		first, err := core.BlockEdit(0, []Cells{{X: 0, Y: 0, Z: 0, Mask: mask, States: states}, {X: 0, Y: 1, Z: 0, States: states}, {X: 0, Y: 500, Z: 0, States: states}})
+		if err != nil || len(first) != 3 {
+			t.Fatalf("%v, %v", first, err)
+		}
+		for _, p := range []geom.BlockPos{{}, {X: 2}, {X: 15, Y: 15, Z: 15}, {X: 7, Y: 20, Z: 7}} {
+			if s, _ := core.BlockGet(0, p); s != stone {
+				t.Errorf("%v is %d", p, s)
+			}
+		}
+		if s, _ := core.BlockGet(0, geom.BlockPos{X: 1}); s != 0 {
+			t.Errorf("a block that was left out is %d", s)
+		}
+		next, err := core.BlockEdit(0, []Cells{{X: 0, Y: 0, Z: 0, States: []byte{0, 0}}})
+		if err != nil || next[0] != first[0]+1 {
+			t.Errorf("the counter went from %d to %v, %v", first[0], next, err)
+		}
+		if same, err := core.BlockEdit(0, []Cells{{X: 0, Y: 0, Z: 0, States: []byte{0, 0}}}); err != nil || same[0] == next[0]+1 {
+			t.Errorf("a copy may count as up to date after an edit that changed nothing: %v, %v", same, err)
+		}
+		for name, e := range map[string]Cells{
+			"a short mask": {Mask: mask[:9], States: states}, "too few states": {Mask: mask, States: []byte{1, 0, 1, 0}}, "no states": {Mask: mask},
+			"an unknown state": {Mask: mask, States: []byte{255, 255}}, "a chunk far away": {X: math.MaxInt32, States: states},
+		} {
+			_, err := core.BlockEdit(0, []Cells{{States: states}, e})
+			r.wantErr(name, err, ErrArgument)
+		}
+		if s, _ := core.BlockGet(0, geom.BlockPos{}); s != 0 {
+			t.Error("a refused edit has changed something")
+		}
+		if err := core.BlockReact(0, []Cells{{Mask: mask, States: states}, {X: 1000, States: states}}, true, true); err != nil || len(r.blocks.reactions) != 3 {
+			t.Errorf("%d reactions, %v", len(r.blocks.reactions), err)
+		}
+		if s, err := core.BlockFit(0, geom.BlockPos{}, stone); s != stone || err != nil {
+			t.Errorf("fit: %d, %v", s, err)
+		}
+	})
+}

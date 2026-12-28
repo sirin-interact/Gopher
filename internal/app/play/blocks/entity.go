@@ -115,9 +115,11 @@ func (l *level) refresh(p pos) {
 	if e == nil {
 		return
 	}
-	if c := l.world.Column(p.Chunk()); c != nil {
-		c.Dirty = true
-		c.Rev++ // or the chunk would be sent with the old data
+	c := l.world.Column(p.Chunk())
+	c.Dirty = true
+	c.Rev++ // or the chunk would be sent with the old data
+	if c.Changed(p) {
+		return // clients get the data right behind the block, and could do nothing with it before
 	}
 	d, ok := e.Data.(interface{ ClientData() *nbt.Compound })
 	if !ok {

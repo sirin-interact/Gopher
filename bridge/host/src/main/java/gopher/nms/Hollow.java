@@ -12,6 +12,7 @@ import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import com.google.common.collect.ImmutableMultimap;
 import gopher.live.Live;
+import gopher.live.entity.HostEntity;
 import gopher.live.player.HostPlayer;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelHandler;
@@ -225,6 +226,19 @@ final class Hollow {
             }
             return handle;
         }
+    }
+
+    /** The official entity behind one that is no player. It is made when a plugin asks for the first time. */
+    synchronized Object entityOf(HostEntity entity) {
+        Object handle = entity.official();
+        if (handle == null) {
+            Object kind = Constants.entityType(entity.getType());
+            handle = call(Official.get(kind, "factory"), "create", kind, levels.of(entity.getWorld()));
+            call(handle, "setUUID", entity.getUniqueId());
+            set(handle, "bukkitEntity", entity);
+            entity.official(handle);
+        }
+        return handle;
     }
 
     /** Whether somebody asked for it before the player was in the game. */

@@ -21,6 +21,9 @@ public interface LiveObjects extends HostModule {
     /** Runs the handlers of an event, on the server thread or, for async events, on a thread of its own. */
     void event(Event event);
 
+    /** Carries out what has been put off. Called on the server thread before every op and at the end of every call. */
+    void settle();
+
     void worldAdded(WorldInfo info);
 
     void worldRemoved(int world);

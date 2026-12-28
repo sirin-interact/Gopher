@@ -8,10 +8,12 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -491,6 +493,42 @@ func TestMeta(t *testing.T) {
 			t.Errorf("the client shows 9 stones, but the item is %v", it)
 		}
 	})
+}
+
+// TestNewcomersHaveAWorld covers what appears by itself: handlers ask where it is before it is there.
+func TestNewcomersHaveAWorld(t *testing.T) {
+	r := newRig(t)
+	look := func(id int32) {
+		t.Helper()
+		if at, err := r.api.Core().EntityLoc(id); err != nil || at.W != 0 {
+			t.Errorf("it is in world %d, %v", at.W, err)
+		}
+	}
+	births, shots := 0, 0
+	r.host.On(event.KindCreatureSpawn, func(e event.Event) {
+		x := e.(*event.CreatureSpawn)
+		births++
+		if x.Info.At.W != 0 {
+			t.Errorf("a newborn is in world %d", x.Info.At.W)
+		}
+		look(x.Info.ID)
+	})
+	r.host.On(event.KindProjectileLaunch, func(e event.Event) {
+		shots++
+		look(e.(*event.ProjectileLaunch).ID)
+	})
+	r.do(func() {
+		at := geom.Vec3{X: 3.5, Y: 1, Z: 3.5}
+		if r.entities.Spawn(r.levels[0], registry.ID(r.typeOf("cow")), at, entities.Naturally) == nil {
+			t.Error("no cow")
+		}
+		if r.entities.Shoot(r.levels[0], entities.Shot{Kind: registry.ID(r.typeOf("arrow")), At: at, Way: geom.Vec3{X: 1}, Force: 1}) == nil {
+			t.Error("no arrow")
+		}
+	})
+	if births != 1 || shots != 1 {
+		t.Errorf("%d births and %d shots", births, shots)
+	}
 }
 
 func TestSpawning(t *testing.T) {
