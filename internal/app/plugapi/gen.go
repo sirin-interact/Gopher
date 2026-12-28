@@ -950,38 +950,38 @@ type Core interface {
 	EntityRemove(id int32) error                                                                                               // op 230, main
 	EntityTeleport(id int32, to Loc, cause string, flags uint32) (bool, error)                                                 // op 231, main, loads
 	EntityTeleportAsync(id int32, to Loc, cause string, flags uint32, token int64) error                                       // op 232, sync, oneway
-	EntityVelocity(id int32, v geom.Vec3) error                                                                                // op 233, main
-	EntitySetFlags(id int32, mask uint32, value uint32) error                                                                  // op 234, main
-	EntitySetNumber(id int32, what uint16, v float64) error                                                                    // op 235, main
+	EntityVelocity(id int32, v geom.Vec3) error                                                                                // op 233, sync
+	EntitySetFlags(id int32, mask uint32, value uint32) error                                                                  // op 234, sync
+	EntitySetNumber(id int32, what uint16, v float64) error                                                                    // op 235, sync
 	EntityGetNumber(id int32, what uint16) (float64, error)                                                                    // op 236, sync
-	EntitySetName(id int32, name *text.Text, shown bool) error                                                                 // op 237, main
+	EntitySetName(id int32, name *text.Text, shown bool) error                                                                 // op 237, sync
 	EntityRiders(id int32) ([]int32, error)                                                                                    // op 238, sync
 	EntityEject(id int32) (bool, error)                                                                                        // op 239, main
 	EntityItem(id int32) (item.Stack, error)                                                                                   // op 240, sync
 	EntityEffectAdd(id int32, type_ int32, ticks int32, amp int32, flags uint8) (bool, error)                                  // op 241, main
 	EntityEffects(id int32) ([]byte, error)                                                                                    // op 242, sync
 	EntityAttribute(id int32, attr int32) (*AttrState, error)                                                                  // op 243, sync
-	EntitySetAttribute(id int32, attr int32, base float64) error                                                               // op 244, main
+	EntitySetAttribute(id int32, attr int32, base float64) error                                                               // op 244, sync
 	EntityPDC(id int32) (any, error)                                                                                           // op 245, sync
-	EntitySetPDC(id int32, data any) error                                                                                     // op 246, main
+	EntitySetPDC(id int32, data any) error                                                                                     // op 246, sync
 	EntityShooter(id int32) (int32, error)                                                                                     // op 247, sync
 	EntityByUUID(id [16]byte) (int32, error)                                                                                   // op 248, sync
 	EntityInventory(id int32, which uint8) (int32, error)                                                                      // op 249, sync
 	PlayerKick(p int32, why text.Text) error                                                                                   // op 250, main
-	PlayerSetInvItem(p int32, slot int16, it item.Stack) error                                                                 // op 251, main
-	PlayerSetInvAll(p int32, items []item.Stack) error                                                                         // op 252, main
+	PlayerSetInvItem(p int32, slot int16, it item.Stack) error                                                                 // op 251, sync
+	PlayerSetInvAll(p int32, items []item.Stack) error                                                                         // op 252, sync
 	PlayerResync(p int32) error                                                                                                // op 253, sync, oneway
 	PlayerSetMode(p int32, mode uint8) error                                                                                   // op 254, main
 	PlayerTitle(p int32, title *text.Text, sub *text.Text, in int32, stay int32, out int32, reset bool) error                  // op 255, free, oneway
 	PlayerTabHeader(p int32, header text.Text, footer text.Text) error                                                         // op 256, free, oneway
 	PlayerStopSound(p int32, id string, src int8) error                                                                        // op 257, free, oneway
 	PlayerFakeBlocks(p int32, list []BlockSet) error                                                                           // op 258, free, oneway
-	PlayerVisible(p int32, target int32, show bool) error                                                                      // op 259, main
+	PlayerVisible(p int32, target int32, show bool) error                                                                      // op 259, sync
 	PlayerOpenBook(p int32, book item.Stack) error                                                                             // op 260, main
 	PlayerChat(p int32, msg string) error                                                                                      // op 261, main
 	PlayerSendCommands(p int32) error                                                                                          // op 262, sync, oneway
 	PlayerPayload(p int32, channel string, data []byte) error                                                                  // op 263, free, oneway
-	PlayerLevel(p int32, level int32, bar float32, total int32) error                                                          // op 264, main
+	PlayerLevel(p int32, level int32, bar float32, total int32) error                                                          // op 264, sync
 	InvCreate(size int32, menu int32, title text.Text) (int32, error)                                                          // op 270, sync
 	InvFree(i int32) error                                                                                                     // op 271, free, oneway
 	InvSet(i int32, slot int32, it item.Stack) error                                                                           // op 272, sync
@@ -1020,16 +1020,16 @@ type Core interface {
 	EntityEffectRemove(id int32, type_ int32) error                                                                            // op 321, main
 	EntityRide(id int32, rider int32, on bool) (bool, error)                                                                   // op 322, main
 	EntityEquip(id int32) ([]item.Stack, error)                                                                                // op 323, sync
-	EntitySetEquip(id int32, slot uint8, it item.Stack, chance float32) error                                                  // op 324, main
+	EntitySetEquip(id int32, slot uint8, it item.Stack, chance float32) error                                                  // op 324, sync
 	EntityMeta(id int32, field string) (any, error)                                                                            // op 325, sync
-	EntitySetMeta(id int32, field string, v any) error                                                                         // op 326, main
+	EntitySetMeta(id int32, field string, v any) error                                                                         // op 326, sync
 	EntityLaunch(id int32, type_ int32, vel geom.Vec3) (int32, error)                                                          // op 327, main
 	EntityTarget(id int32, target int32) error                                                                                 // op 328, main
-	EntitySetModifiers(id int32, attr int32, mods []AttrMod) error                                                             // op 329, main
-	PlayerFly(p int32, allow bool, flying bool, fly float32, walk float32) error                                               // op 330, main
+	EntitySetModifiers(id int32, attr int32, mods []AttrMod) error                                                             // op 329, sync
+	PlayerFly(p int32, allow bool, flying bool, fly float32, walk float32) error                                               // op 330, sync
 	PlayerListName(p int32, name *text.Text, order int32) error                                                                // op 331, free, oneway
-	PlayerClientTime(p int32, ticks int64, fixed bool, reset bool) error                                                       // op 332, main
-	PlayerClientWeather(p int32, rain int8) error                                                                              // op 333, main
+	PlayerClientTime(p int32, ticks int64, fixed bool, reset bool) error                                                       // op 332, sync
+	PlayerClientWeather(p int32, rain int8) error                                                                              // op 333, sync
 	PlayerCompass(p int32, to Loc) error                                                                                       // op 334, free, oneway
 	PlayerRespawnAt(p int32) (*Loc, error)                                                                                     // op 335, sync
 	PlayerStat(p int32, kind string, key string) (int32, error)                                                                // op 336, sync
