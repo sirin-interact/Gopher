@@ -2,13 +2,16 @@ package gopher.live;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import gopher.testing.HostRun;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
@@ -36,6 +39,35 @@ class LiveTest {
                 () -> assertEquals(List.of(), run.results("live.failed"), run::toString),
                 () -> assertEquals(List.of(), run.results("missing")),
                 () -> assertTrue(Integer.parseInt(run.results("live.passed").getFirst()) > 40, run::toString));
+    }
+
+    /** Real plugins are not part of this repository. GOPHER_PLUGINS names a folder with their jars. */
+    @ParameterizedTest
+    @MethodSource("versions")
+    void realPluginsFindEverythingTheyCall(String version) throws IOException {
+        String jars = System.getenv("GOPHER_PLUGINS");
+        assumeTrue(jars != null && HostRun.hasRealPacks(), "needs GOPHER_PLUGINS and GOPHER_PACKS");
+        Files.createDirectories(folder.resolve("plugins"));
+        try (Stream<Path> files = Files.list(Path.of(jars))) {
+            for (Path jar : files.filter(file -> file.toString().endsWith(".jar")).toList()) {
+                Files.copy(jar, folder.resolve("plugins").resolve(jar.getFileName()));
+            }
+        }
+        Path script = Files.write(folder.resolve("script.txt"), List.of(
+                "join Alice", "join Bob", "lp user Alice permission set * true", "wait 100",
+                "as Alice /sethome base", "as Alice /home base", "eco give Alice 100", "as Alice /pay Bob 10",
+                "as Alice /msg Bob hi", "points give Alice 5", "say Alice hello",
+                "dig Alice 0 63 0", "place Alice 0 64 0 OAK_LOG", "place Alice 0 65 0 OAK_LOG", "dig Alice 0 64 0",
+                "give Alice diamond_sword 1", "as Alice /enchant sharpness 5", "as Alice /workbench",
+                "as Alice /recipe stick", "as Alice /spawnmob cow 2", "as Alice /world world_nether", "as Alice /top",
+                "as Alice /tempban Bob 1h test", "as Alice /unban Bob", "as Alice /huskhomes:sethome x",
+                "chunky radius 3", "chunky start", "chunky cancel", "move Alice 20 64 20", "quit Alice"));
+        HostRun run = HostRun.start(version, folder, "plugins", script.toString());
+        assertAll(
+                () -> assertEquals(0, run.exitCode(), run::toString),
+                () -> assertTrue(run.results("plugin").stream().allMatch(line -> line.endsWith(" enabled")), run::toString),
+                () -> assertEquals(List.of(), run.results("missing")),
+                () -> assertFalse(run.logged("Could not pass event"), run::toString));
     }
 
     /** One line of the script for each thing that plugins may rely on, and one for each that used to surprise them. */

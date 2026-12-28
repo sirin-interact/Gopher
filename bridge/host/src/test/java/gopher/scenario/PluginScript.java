@@ -153,8 +153,8 @@ final class PluginScript {
 
     private void ticks(int count) throws InterruptedException {
         for (int i = 0; i < count; i++) {
-            core.tick();
             runtime.heartbeat(++tick);
+            core.tick();
             Thread.sleep(5);
         }
     }

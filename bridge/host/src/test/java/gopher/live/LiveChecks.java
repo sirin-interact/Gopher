@@ -86,8 +86,8 @@ public final class LiveChecks {
 
     static void ticks(int count) {
         for (int i = 0; i < count; i++) {
-            core.tick();
             runtime.heartbeat(++tick);
+            core.tick();
         }
     }
 

@@ -597,6 +597,12 @@ public abstract class LiveServer extends ValueServer {
         motd(Texts.fromLegacy(motd));
     }
 
+    /** An empty server goes on ticking. */
+    @Override
+    public int getPauseWhenEmptyTime() {
+        return -1;
+    }
+
     @Override
     public int getSpawnRadius() {
         return Live.worlds().all().isEmpty() ? 0 : Live.worlds().all().getFirst().getGameRuleValue(GameRule.SPAWN_RADIUS);
