@@ -143,13 +143,14 @@ func eachRealVersion(t *testing.T, test func(t *testing.T, r *rig, h *host)) {
 				t.Fatal(err)
 			}
 			d := newDisk(data)
+			d.end = true
 			if _, err := d.levels.Open(t.Context()); err != nil {
 				t.Fatal(err)
 			}
 			made := d.saved(genSettings)
 			list, _ := made.Compound("dimensions")
 			flat, _ := list.Compound(string(overworld))
-			d.put(genSettings, nbt.NewCompound().Put("dimensions", nbt.NewCompound().Put(string(overworld), flat).Put(string(theNether), flat)))
+			d.put(genSettings, nbt.NewCompound().Put("dimensions", nbt.NewCompound().Put(string(overworld), flat).Put(string(theNether), flat).Put(string(theEnd), flat)))
 			if err := d.levels.Close(); err != nil {
 				t.Fatal(err)
 			}
@@ -164,6 +165,7 @@ func eachRealVersion(t *testing.T, test func(t *testing.T, r *rig, h *host)) {
 					return w
 				}
 			})
+			h.core = r.API().Core()
 			r.run("gamerule minecraft:spawn_mobs false")
 			test(t, r, h)
 		})
@@ -441,6 +443,59 @@ func TestPortalsOfEveryVersion(t *testing.T) {
 		r.until("the overworld", func() bool { return level() == overworld })
 		if got := a.at(); got.X < 4 || got.X > 8 || got.Z < 3 || got.Z > 6 {
 			t.Errorf("Alice comes out at %+v", got)
+		}
+	})
+}
+
+func TestTheEndOfEveryVersion(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		a := r.join("Alice")
+		who := a.person()
+		refuse := true
+		passages := hear(h, func(e *event.PlayerPortal) { e.Cancelled = refuse })
+		r.must("spawnpoint Alice 9 4 9")
+		level := func() (name key.Key) {
+			r.do(func() { name = r.entities.Level(who.body.Entity).Dim.Key })
+			return name
+		}
+		r.must("setblock 4 4 4 minecraft:end_portal")
+		r.must("tp Alice 4.5 4 4.5")
+		a.confirm()
+		r.until("the question to the plugins", func() (asked bool) {
+			r.do(func() { asked = len(*passages) > 0 })
+			return asked
+		})
+		a.wait(5)
+		if level() != overworld {
+			t.Fatal("Alice left although a plugin forbids it")
+		}
+		r.do(func() { refuse = false })
+		a.push(in.Move{Pos: geom.Vec3{X: 4.5, Y: 4, Z: 6.5}, HasPos: true, OnGround: true}, in.TickEnd{})
+		a.wait(110)
+		a.push(in.Move{Pos: geom.Vec3{X: 4.5, Y: 4, Z: 4.5}, HasPos: true, OnGround: true}, in.TickEnd{})
+		r.until("the End", func() bool { return level() == theEnd })
+		a.confirm()
+		if at := a.at(); at != (geom.Vec3{X: 100.5, Y: 49, Z: 0.5}) {
+			t.Errorf("Alice arrives at %+v", at)
+		}
+		end := who.session.Level()
+		r.do(func() {
+			if x := (*passages)[len(*passages)-1]; x.Cause != "END_PORTAL" {
+				t.Errorf("the plugins heard of %+v", x)
+			}
+			for x := int32(98); x <= 102; x++ {
+				if s, _ := end.Blocks.Get(geom.BlockPos{X: x, Y: 48, Z: 2}); r.data.BlockOf(s).Key != "minecraft:obsidian" {
+					t.Errorf("%s in the platform", r.data.BlockOf(s).Key)
+				}
+			}
+		})
+		a.wait(15)
+		r.do(func() {
+			r.blocks.Set(end, geom.BlockPos{X: 100, Y: 49, Z: 0}, stateOf(r.data, "minecraft:end_portal"), true)
+		})
+		r.until("the way home", func() bool { return level() == overworld })
+		if at := a.at(); at.X < 8 || at.X > 11 || at.Z < 8 || at.Z > 11 {
+			t.Errorf("Alice comes home to %+v", at)
 		}
 	})
 }
