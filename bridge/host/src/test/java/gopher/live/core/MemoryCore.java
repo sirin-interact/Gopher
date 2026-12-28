@@ -284,6 +284,9 @@ public final class MemoryCore implements Link {
         for (CoreWorld world : worlds.values()) {
             world.time++;
         }
+        for (CoreEntity entity : entities.values()) {
+            entity.fields.replaceAll((name, value) -> name.startsWith("cooldown:") ? Math.max(0, (Integer) value - 1) : value);
+        }
     }
 
     // ---- what tests do ----

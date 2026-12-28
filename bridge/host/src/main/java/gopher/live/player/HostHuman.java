@@ -18,8 +18,6 @@ import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
 import java.lang.ref.Reference;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import net.kyori.adventure.key.Key;
 import org.bukkit.GameMode;
@@ -44,7 +42,6 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
     private static final int LONG_SLEEP = 100;
 
     /** The ticks in which items may be used again, by their group. */
-    private final Map<String, Integer> pauses = new ConcurrentHashMap<>();
     private HostPlayerInventory inventory;
     private HostView view;
 
@@ -253,23 +250,13 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
 
     @Override
     public int getCooldown(Key group) {
-        Integer end = pauses.get(group.asString());
-        int known = end == null ? 0 : Math.max(0, end - Live.tick());
-        // The game lets items wait as well, such as ender pearls and shields.
-        return field("cooldown:" + group.asString()) instanceof Number ticks ? Math.max(known, ticks.intValue()) : known;
+        return field("cooldown:" + group.asString()) instanceof Number ticks ? ticks.intValue() : 0;
     }
 
     @Override
     public void setCooldown(Key group, int ticks) {
         if (ticks < 0) {
             throw new IllegalArgumentException("an item cannot wait for " + ticks + " ticks");
-        }
-        int now = Live.tick();
-        pauses.values().removeIf(end -> end <= now);
-        if (ticks > 0) {
-            pauses.put(group.asString(), (int) Math.min(Integer.MAX_VALUE, (long) now + ticks));
-        } else {
-            pauses.remove(group.asString());
         }
         field("cooldown:" + group.asString(), ticks);
     }
