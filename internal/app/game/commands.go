@@ -287,7 +287,10 @@ func (m mover) Teleport(e *entity.Entity, to cmds.Place) *entity.Entity {
 
 type pockets struct{ *Game }
 
-func (k pockets) Give(p cmds.Player, s item.Stack) { personIn(p).screen.Give(s) }
+// Give leaves out what the item has anyway, so that it goes together with others of its kind.
+func (k pockets) Give(p cmds.Player, s item.Stack) {
+	personIn(p).screen.Give(k.items.Overlay(item.Stack{Item: s.Item, Count: s.Count}, s.Patch))
+}
 
 func (k pockets) Clear(p cmds.Player, match func(item.Stack) bool, most int) (count int) {
 	inv := personIn(p).screen.Inv
