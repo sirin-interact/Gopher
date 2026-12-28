@@ -14,13 +14,13 @@ import (
 
 // known holds what the rules refer to by name. What a version lacks is air or None.
 type known struct {
-	water, lava, fire, soulFire, portal, endPortal, bubbles                             state
-	stone, cobblestone, basalt, obsidian, netherrack                                    state
-	soulSoil, blueIce, dripstone, honey, slime                                          state
-	ice, brittleIce, snow, wetSponge, sponge, flower, cake, carved, melon, tnt, bedrock state
-	mover, pistonHead                                                                   state
-	cauldron, waterCauldron, lavaCauldron, snowyPot                                     state
-	pistonEntity                                                                        registry.ID
+	water, lava, fire, soulFire, portal, endPortal, bubbles                                                   state
+	stone, cobblestone, basalt, obsidian, netherrack                                                          state
+	soulSoil, blueIce, dripstone, honey, slime                                                                state
+	ice, brittleIce, snow, wetSponge, sponge, flower, cake, carved, melon, tnt, bedrock, snowBlock, ironBlock state
+	mover, pistonHead                                                                                         state
+	cauldron, waterCauldron, lavaCauldron, snowyPot                                                           state
+	pistonEntity                                                                                              registry.ID
 
 	flint, fireCharge, boneMeal, eye, shears, glowstone, ink, glowInk registry.ID
 	bucket, waterBucket, lavaBucket, snowBucket, bottle, honeyBottle  registry.ID
@@ -80,7 +80,7 @@ func (b *Blocks) findKnown() error {
 	k := &b.known
 	for name, at := range map[key.Key]*state{
 		"water": &k.water, "lava": &k.lava, "fire": &k.fire, "soul_fire": &k.soulFire, "nether_portal": &k.portal,
-		"stone": &k.stone, "cobblestone": &k.cobblestone, "basalt": &k.basalt, "obsidian": &k.obsidian, "bedrock": &k.bedrock,
+		"stone": &k.stone, "cobblestone": &k.cobblestone, "basalt": &k.basalt, "obsidian": &k.obsidian, "bedrock": &k.bedrock, "snow_block": &k.snowBlock, "iron_block": &k.ironBlock,
 		"ice": &k.ice, "brittle_ice": &k.brittleIce, "snow": &k.snow, "wet_sponge": &k.wetSponge, "sponge": &k.sponge,
 		"moving_piston": &k.mover, "piston_head": &k.pistonHead,
 		"bubble_column": &k.bubbles, "netherrack": &k.netherrack, "cake": &k.cake, "tnt": &k.tnt, "melon": &k.melon, "carved_pumpkin": &k.carved, "end_portal": &k.endPortal, "dripstone_block": &k.dripstone, "cactus_flower": &k.flower,

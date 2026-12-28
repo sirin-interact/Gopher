@@ -84,8 +84,8 @@ type Beings interface {
 	Describe(*entity.Entity) Being
 	// Spawn makes a new entity of a kind with its own logic. It returns nil when that failed.
 	Spawn(l *tick.Level, kind registry.ID, at, speed geom.Vec3, logic any) *entity.Entity
-	// Hatch lets an animal or monster appear.
-	Hatch(l *tick.Level, kind key.Key, at geom.Vec3)
+	// Hatch lets an animal or monster appear. why is a reason in the words of the plugin API. It fails when a plugin objects.
+	Hatch(l *tick.Level, kind key.Key, at geom.Vec3, why string) bool
 	// Release lets one being out of a spawner when there is room for it.
 	Release(at Place, b *Brood) Birth
 	// Pop drops an item somewhere inside of a block.

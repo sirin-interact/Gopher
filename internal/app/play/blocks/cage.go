@@ -23,6 +23,7 @@ type Birth uint8
 const (
 	NoRoom Birth = iota
 	Crowded
+	Refused // by a plugin
 	Born
 )
 
@@ -140,9 +141,10 @@ func runCage(l *level, p pos, s state, e *world.BlockEntity) {
 		}
 		switch l.b.env.Beings.Release(l.place(p, s), &brood) {
 		case Crowded:
-			born = true
 			l.rest(p, s, c)
 			return
+		case Refused:
+			born = true
 		case Born:
 			born = true
 			l.happen(p, "PARTICLES_MOBBLOCK_SPAWN", 0, 0)

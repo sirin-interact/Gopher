@@ -50,6 +50,14 @@ func TestSpawners(t *testing.T) {
 			t.Errorf("%d zombies, want no more than 6", len(s.crowd.hatched))
 		}
 
+		// A plugin that wants none does not have to say so in every tick.
+		s.crowd.hatched, s.crowd.refuses = nil, true
+		s.b.SetEntityData(s.l.Level, at, nbt.NewCompound().Put("SpawnData", caged("minecraft:zombie")).Put("Delay", int16(0)))
+		s.run(100)
+		if s.crowd.refuses = false; s.crowd.refused != 4 {
+			t.Errorf("the spawner tries %d times", s.crowd.refused)
+		}
+
 		// One of several, by weight.
 		list := &nbt.List{}
 		list.Append(nbt.NewCompound().Put("weight", int32(1)).Put("data", caged("minecraft:cow")))

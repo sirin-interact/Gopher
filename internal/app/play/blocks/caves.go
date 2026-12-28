@@ -288,6 +288,9 @@ func runVent(l *level, p pos, s state, e *world.BlockEntity) {
 		v.left = 0
 		return
 	}
+	if kind == block.VentWet && now%gasEvery != 0 {
+		return
+	}
 	depth, open := l.waterAbove(p)
 	if depth == 0 || !open {
 		return

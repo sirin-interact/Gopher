@@ -123,8 +123,8 @@ type nothing struct{ portals int }
 
 func (*nothing) Release(blocks.Place, *blocks.Brood) blocks.Birth { return blocks.NoRoom }
 
-func (*nothing) Hatch(*tick.Level, key.Key, geom.Vec3)   {}
-func (n *nothing) InPortal(*entity.Entity, blocks.Place) { n.portals++ }
+func (*nothing) Hatch(*tick.Level, key.Key, geom.Vec3, string) bool { return true }
+func (n *nothing) InPortal(*entity.Entity, blocks.Place)            { n.portals++ }
 func (*nothing) Dispense(_ blocks.Place, _ geom.Face, _ string, s item.Stack, _ *registry.Dispense) (item.Stack, bool) {
 	return s, false
 }

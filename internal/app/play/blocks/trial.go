@@ -285,9 +285,7 @@ func runVault(l *level, p pos, s state, e *world.BlockEntity) {
 			l.happen(p, "ANIMATION_VAULT_EJECT_ITEM", 0, 0)
 		}
 		v.resume = now + vaultLooks
-	}
-	if c := l.world.Column(p.Chunk()); c != nil {
-		c.Dirty = true
+		l.kept(p)
 	}
 }
 
@@ -565,6 +563,7 @@ func runTrial(l *level, p pos, s state, e *world.BlockEntity) {
 		}
 		d.left--
 		d.next = now + trialEjects
+		l.kept(p)
 		for _, x := range l.rollAt(p, s, d.reward) {
 			l.eject(p, x)
 		}
@@ -576,8 +575,12 @@ func runTrial(l *level, p pos, s state, e *world.BlockEntity) {
 			l.setTrial(p, t.Put(s, block.Ominous, false), block.TrialWaiting)
 		}
 	}
-	if world := l.world.Column(p.Chunk()); world != nil {
-		world.Dirty = true
+}
+
+// kept marks the chunk of a block as changed.
+func (l *level) kept(p pos) {
+	if c := l.world.Column(p.Chunk()); c != nil {
+		c.Dirty = true
 	}
 }
 
@@ -609,7 +612,10 @@ func (l *level) fightTrial(p pos, s state, e *world.BlockEntity, d *trial, c *co
 		return
 	}
 	brood := Brood{Being: being, Rules: anyLightAtAll, Reach: c.reach, Crowd: mostTrialMobs, Trial: true}
-	if l.b.env.Beings.Release(l.place(p, s), &brood) != Born || brood.Born == nil {
+	if birth := l.b.env.Beings.Release(l.place(p, s), &brood); birth != Born || brood.Born == nil {
+		if birth != NoRoom {
+			d.next = now + int64(c.pause)
+		}
 		return
 	}
 	if l.entity(p) != e || l.get(p) != s {

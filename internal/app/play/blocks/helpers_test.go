@@ -302,6 +302,8 @@ type crowd struct {
 	shots   int
 	portals int
 	ailing  []key.Key
+	refuses bool // everything that spawners let out
+	refused int
 	pushed  geom.Vec3
 }
 
@@ -330,8 +332,16 @@ func (c *crowd) add(kind string, at geom.Vec3) *entity.Entity {
 	return c.Spawn(nil, c.scene.data.ID("minecraft:entity_type", key.MC(kind)), at, geom.Vec3{}, nil)
 }
 
-func (c *crowd) Hatch(_ *tick.Level, kind key.Key, _ geom.Vec3) { c.hatched = append(c.hatched, kind) }
+func (c *crowd) Hatch(_ *tick.Level, kind key.Key, _ geom.Vec3, _ string) bool {
+	c.hatched = append(c.hatched, kind)
+	return !c.refuses
+}
+
 func (c *crowd) Release(_ Place, b *Brood) Birth {
+	if c.refuses {
+		c.refused++
+		return Refused
+	}
 	kind, _ := b.Being.String("id")
 	if int32(len(c.hatched)) >= b.Crowd {
 		return Crowded

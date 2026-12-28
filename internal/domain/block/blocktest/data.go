@@ -116,6 +116,7 @@ tall_dry_grass TallDryGrassBlock none push=2 replaceable
 small_dripleaf SmallDripleafBlock none push=2 facing:n4 half:upper/lower waterlogged default=half:lower
 big_dripleaf BigDripleafBlock none push=2 facing:n4 tilt:none/unstable/partial/full waterlogged
 big_dripleaf_stem BigDripleafStemBlock none push=2 item=big_dripleaf facing:n4 waterlogged
+carved_pumpkin CarvedPumpkinBlock cube hard=1 push=2 facing:n4
 iron_block Block cube hard=5 tool
 beacon BeaconBlock clear hard=3 light=15 entity=beacon
 prismarine Block cube hard=1.5 tool
@@ -751,8 +752,8 @@ var documents = map[string]string{
 }
 
 func addRest(d *registry.Data) {
-	kinds := Register(d, "entity_type", "falling_block", "tnt", "item", "player", "cow", "arrow", "minecart", "oak_boat", "trident", "stray")
-	classes := []string{"FallingBlockEntity", "PrimedTnt", "ItemEntity", "Player", "Cow", "Arrow", "Minecart", "Boat", "ThrownTrident", "Stray"}
+	kinds := Register(d, "entity_type", "falling_block", "tnt", "item", "player", "cow", "arrow", "minecart", "oak_boat", "trident", "stray", "snow_golem", "iron_golem")
+	classes := []string{"FallingBlockEntity", "PrimedTnt", "ItemEntity", "Player", "Cow", "Arrow", "Minecart", "Boat", "ThrownTrident", "Stray", "SnowGolem", "IronGolem"}
 	for i, k := range kinds.Keys {
 		d.Entities = append(d.Entities, registry.EntityType{Key: k, Class: classes[i], Width: 0.98, Height: 0.98, Eye: 0.5})
 	}

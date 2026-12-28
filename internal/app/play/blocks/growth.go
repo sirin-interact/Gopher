@@ -960,7 +960,7 @@ func randomEggs(l *level, p pos, s state) {
 	l.sound(p, l.b.sounds.EggHatch, 0.7, 0.9+l.b.rand.Float32()*0.2, 0)
 	l.remove(p, notify)
 	for i := range t.Get(s, block.Eggs) {
-		l.b.env.Beings.Hatch(l.Level, "minecraft:turtle", geom.Vec3{X: float64(p.X) + 0.3 + float64(i)*0.2, Y: float64(p.Y), Z: float64(p.Z) + 0.3})
+		l.b.env.Beings.Hatch(l.Level, "minecraft:turtle", geom.Vec3{X: float64(p.X) + 0.3 + float64(i)*0.2, Y: float64(p.Y), Z: float64(p.Z) + 0.3}, "EGG")
 	}
 }
 

@@ -16,6 +16,7 @@ type Caged struct {
 	Being, Rules *nbt.Compound
 	Reach, Crowd int32
 	Why          Reason
+	Refused      bool // set when a plugin did not want it
 }
 
 // Uncage lets one being out of a spawner. It returns nil when the place it tried is no good, or when there are enough.
@@ -60,6 +61,7 @@ func (s *Entities) Uncage(l *tick.Level, at geom.BlockPos, c *Caged) (e *entity.
 			return nil, true
 		}
 	}
+	c.Refused = true
 	if !s.env.Listener.Releasing(e, l, at) || l.Ents.ByID(e.ID) != nil {
 		return nil, false
 	}
@@ -70,6 +72,7 @@ func (s *Entities) Uncage(l *tick.Level, at geom.BlockPos, c *Caged) (e *entity.
 	} else if !s.appear(e, l, c.Why) {
 		return nil, false
 	}
+	c.Refused = false
 	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.poof})
 	return e, false
 }

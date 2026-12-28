@@ -510,7 +510,7 @@ func (l *level) releaseSilverfish(p pos, broken *Broken) {
 	if l.b.env.Spoils != nil && l.b.env.Spoils.Experience(broken.Tool, 1) == 0 {
 		return
 	}
-	l.b.env.Beings.Hatch(l.Level, "minecraft:silverfish", geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5})
+	l.b.env.Beings.Hatch(l.Level, "minecraft:silverfish", geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5}, "SILVERFISH_BLOCK")
 }
 
 func blownInfested(l *level, p pos, _ state) { l.releaseSilverfish(p, &Broken{}) }

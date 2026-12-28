@@ -124,7 +124,7 @@ func tickSniffer(l *level, p pos, s state) {
 	}
 	l.sound(p, l.b.sounds.SnifferHatches, 0.7, pitch, 0)
 	l.destroy(p, false)
-	l.b.env.Beings.Hatch(l.Level, "minecraft:sniffer", block.Middle(p))
+	l.b.env.Beings.Hatch(l.Level, "minecraft:sniffer", block.Middle(p), "EGG")
 }
 
 func placedSpawn(l *level, p pos, s, _ state, _ bool) {
@@ -140,7 +140,7 @@ func tickSpawn(l *level, p pos, s state) {
 	l.sound(p, l.b.sounds.SpawnHatches, 1, 1, 0)
 	r := l.b.rand
 	for range 2 + r.IntN(mostTadpoles-1) {
-		l.b.env.Beings.Hatch(l.Level, "minecraft:tadpole", geom.Vec3{X: float64(p.X) + 0.2 + r.Float64()*0.6, Y: float64(p.Y) - 0.5, Z: float64(p.Z) + 0.2 + r.Float64()*0.6})
+		l.b.env.Beings.Hatch(l.Level, "minecraft:tadpole", geom.Vec3{X: float64(p.X) + 0.2 + r.Float64()*0.6, Y: float64(p.Y) - 0.5, Z: float64(p.Z) + 0.2 + r.Float64()*0.6}, "EGG")
 	}
 }
 
@@ -159,7 +159,7 @@ func tickGhast(l *level, p pos, s state) {
 	switch wet := t.Is(s, block.Waterlogged); {
 	case wet && n == ghastWet:
 		l.remove(p, notify)
-		l.b.env.Beings.Hatch(l.Level, "minecraft:happy_ghast", geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5})
+		l.b.env.Beings.Hatch(l.Level, "minecraft:happy_ghast", geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5}, "REHYDRATION")
 		return
 	case wet:
 		n++

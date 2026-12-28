@@ -102,7 +102,7 @@ var classes = map[string]behavior{
 	"WebBlock": inert, "SculkBlock": inert, "PowderSnowBlock": at(inert, powderSnow), "LightBlock": inert,
 	"MagmaBlock":                 {shape: shapeBubbler, placed: placedBubbler, tick: tickBubbler},
 	"PumpkinBlock":               {useWith: usePumpkinWith, traits: aloof},
-	"CarvedPumpkinBlock":         {place: placeToward, traits: aloof},
+	"CarvedPumpkinBlock":         {place: placeToward, placed: placedHead, traits: aloof},
 	"RotatedPillarBlock":         pillar,
 	"HayBlock":                   pillar,
 	"ChainBlock":                 pillar,
