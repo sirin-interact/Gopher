@@ -268,6 +268,30 @@ func (b *Bot) Place(ctx context.Context, against geom.BlockPos, face geom.Face) 
 	return after, nil
 }
 
+// Use clicks on a block with the main hand and returns once the server has dealt with it.
+func (b *Bot) Use(ctx context.Context, p geom.BlockPos, face geom.Face) error {
+	return b.use(ctx, p, face)
+}
+
+// Write puts text on the front of a sign, which the server only allows right after the bot has placed it.
+func (b *Bot) Write(p geom.BlockPos, lines [4]string) error {
+	return b.act(func() error {
+		b.send("sign_update", func(w *wire.Writer) {
+			w.BlockPos(p.X, p.Y, p.Z)
+			if b.game.habits.sideFirst {
+				w.Bool(true)
+			}
+			for _, line := range lines {
+				w.String(line)
+			}
+			if !b.game.habits.sideFirst {
+				w.VarInt(1)
+			}
+		})
+		return nil
+	})
+}
+
 // Open uses a block and waits for the window that it opens and its content.
 func (b *Bot) Open(ctx context.Context, p geom.BlockPos, face geom.Face) error {
 	if err := b.use(ctx, p, face); err != nil {
