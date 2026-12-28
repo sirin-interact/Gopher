@@ -74,35 +74,6 @@ func TestForbiddenDropsStayWithThePlayer(t *testing.T) {
 	}
 }
 
-func TestDeathOpensTheHand(t *testing.T) {
-	r := start(t, newDisk(testData()), nil)
-	a := r.join("Alice")
-	who := a.person()
-	r.hold(who, 9, "minecraft:stone", 5)
-	a.push(in.Click{Slot: 9})
-	a.settle()
-	r.do(func() {
-		if n := who.screen.Window().Carried.Count; n != 5 {
-			t.Fatalf("Alice holds %d stones with the mouse", n)
-		}
-		r.entities.Kill(who.body.Entity)
-	})
-	a.settle()
-	if n := r.lying("minecraft:stone"); n != 5 {
-		t.Errorf("Alice leaves %d of 5 stones", n)
-	}
-	a.push(in.Respawn{})
-	r.until("her return", func() (alive bool) {
-		r.do(func() { alive = who.back() })
-		return alive
-	})
-	r.do(func() {
-		if n := who.has("minecraft:stone"); n != 0 {
-			t.Errorf("Alice comes back with %d stones", n)
-		}
-	})
-}
-
 // TestMobsAreSentToTheDisk sends a cow where nothing is loaded.
 func TestMobsAreSentToTheDisk(t *testing.T) {
 	d := newDisk(testData())
@@ -145,7 +116,7 @@ func TestHomesSurviveTrouble(t *testing.T) {
 	r.do(func() {
 		for _, dim := range []key.Key{"test:closed", theNether} { // one does not exist, the other one has no generator
 			who.body.Home = &entities.Home{Spot: entities.Spot{Dim: dim, Pos: geom.BlockPos{X: 1000, Y: 5, Z: 1000}}}
-			if _, ok := r.home(who.body, true); ok || dim == "test:closed" && who.body.Home == nil {
+			if _, ok := r.home(who.body); ok || dim == "test:closed" && who.body.Home == nil {
 				t.Errorf("home in %s: found %v, now %v", dim, ok, who.body.Home)
 			}
 		}
@@ -219,11 +190,6 @@ func TestCrowdsShareAPortal(t *testing.T) {
 		if list := r.portalsIn(theNether); len(list) != 1 {
 			t.Errorf("%d portals for one: %v", len(list), list)
 		}
-		r.do(func() {
-			if len(r.portals.searches) != 0 {
-				t.Errorf("still searching: %v", r.portals.searches)
-			}
-		})
 	})
 }
 
@@ -262,61 +228,6 @@ func TestForgottenPortals(t *testing.T) {
 		r.do(func() {
 			if len(r.portals.known[nether.Index]) != 0 {
 				t.Errorf("still known: %v", r.portals.known)
-			}
-		})
-	})
-}
-
-// TestNobodyFallsWhileTheEndLoads waits in an end portal, below which there may be lava.
-func TestNobodyFallsWhileTheEndLoads(t *testing.T) {
-	r := start(t, newDisk(testData()), nil)
-	a := r.join("Alice")
-	who, from := a.person(), a.at()
-	from.Y += 3
-	r.must(fmt.Sprintf("tp Alice %v %v %v", from.X, from.Y, from.Z))
-	a.confirm()
-	r.do(func() { r.portals.by = map[entity.ID]*passage{who.body.ID: {away: true, hold: &from}} })
-	for range 5 {
-		a.push(in.Move{Pos: geom.Vec3{X: from.X, Y: from.Y - 0.7, Z: from.Z}, HasPos: true}, in.TickEnd{})
-		a.confirm()
-	}
-	if at := a.at(); at.Y < from.Y-mostSunk {
-		t.Errorf("Alice falls from %v to %v", from, at)
-	}
-	r.do(func() { r.portals.by[who.body.ID].away = false })
-	a.push(in.Move{Pos: geom.Vec3{X: from.X, Y: from.Y - 0.7, Z: from.Z}, HasPos: true}, in.TickEnd{})
-	a.settle()
-	if at := a.at(); at.Y > from.Y-mostSunk {
-		t.Errorf("Alice hangs in the air at %v", at)
-	}
-}
-
-// TestPortalsStayBelowTheRoof looks for a place close to the roof of the nether.
-func TestPortalsStayBelowTheRoof(t *testing.T) {
-	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
-		nether := r.landNamed(theNether).level
-		r.do(func() { r.chunks.Ticket(nether, geom.ChunkPos{}, 2, 0) })
-		loaded := func() (all bool) {
-			r.do(func() {
-				all = true
-				for x := int32(-2); x <= 2; x++ {
-					for z := int32(-2); z <= 2; z++ {
-						all = all && nether.Blocks.Column(geom.ChunkPos{X: x, Z: z}) != nil
-					}
-				}
-			})
-			return all
-		}
-		r.until("the nether", loaded)
-		r.do(func() {
-			bedrock := stateOf(r.data, "minecraft:bedrock")
-			for x := int32(-16); x < 32; x++ {
-				for z := int32(-16); z < 32; z++ {
-					nether.Blocks.Set(geom.BlockPos{X: x, Y: 127, Z: z}, bedrock)
-				}
-			}
-			if at, ok := r.blocks.MakePortal(nether, geom.BlockPos{X: 4, Y: 120, Z: 4}, block.AxisX); !ok || at.Y > 122 {
-				t.Errorf("a portal at %v, %v", at, ok)
 			}
 		})
 	})

@@ -189,12 +189,6 @@ func (w *Window) valid() bool {
 	return (w.Station.Valid == nil || w.Station.Valid()) && !slices.ContainsFunc(w.sources, (*inventory.Inventory).Retired)
 }
 
-func (w *Window) drop(x item.Stack) {
-	if !x.Empty() {
-		w.Drop(x)
-	}
-}
-
 func (w *Window) used() {
 	if w.Station.Used != nil {
 		w.Station.Used()

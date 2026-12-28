@@ -251,17 +251,6 @@ func (l *level) eachIn(c *world.Column, section int, of state, f func(pos)) {
 
 const siteReach = 16
 
-// usedHeight leaves out what is above the roof of the Nether, where no portal leads.
-func (l *level) usedHeight() int32 {
-	most := l.Dim.Height()
-	if kinds := l.b.data.Reg["minecraft:dimension_type"]; kinds != nil && l.Dim.Type >= 0 && int(l.Dim.Type) < len(kinds.Values) {
-		if used, ok := kinds.Values[l.Dim.Type].Int32("logical_height"); ok {
-			return min(max(used, 16), most)
-		}
-	}
-	return most
-}
-
 // MakePortal builds a nether portal near a place: on free ground, or on a platform of its own when there is none. It
 // returns the lowest block of the portal.
 func (b *Blocks) MakePortal(l *tick.Level, near geom.BlockPos, axis int) (geom.BlockPos, bool) {
@@ -273,7 +262,7 @@ func (b *Blocks) MakePortal(l *tick.Level, near geom.BlockPos, axis int) (geom.B
 	if axis == block.AxisZ {
 		along = geom.South
 	}
-	low, high := l.Dim.MinY+1, l.Dim.MinY+lvl.usedHeight()-6
+	low, high := l.Dim.MinY+1, l.Dim.MinY+l.Dim.Height()-6
 	near.Y = min(max(near.Y, low), high)
 	site, found := lvl.portalSite(near, along, low, high)
 	if !found {

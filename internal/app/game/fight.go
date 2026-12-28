@@ -117,9 +117,6 @@ func (g *Game) drive(p *person, m in.VehicleMove) {
 // turnPeople runs at the end of the simulation, so that clients hear of everything that changed in this tick.
 func (g *Game) turnPeople(*tick.Tick) {
 	for _, p := range g.people {
-		if p.body.Dead() && p.body.Removed == entity.Alive {
-			p.screen.Close(container.Died)
-		}
 		if p.body.Placed() && p.alive() && p.session != nil && !p.session.Gone() {
 			p.session.Put()
 		}

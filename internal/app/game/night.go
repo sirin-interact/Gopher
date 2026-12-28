@@ -189,9 +189,9 @@ func (g *Game) startDay(l *land) {
 	timepiece{g}.SetClock(l.clock, c)
 }
 
-// home returns where a player comes back after its death, which spends a charge of an anchor. ok is false without a bed or
-// anchor. The player forgets them only when they are gone.
-func (g *Game) home(p *entities.Player, died bool) (to entities.Place, ok bool) {
+// home returns where a player comes back after its death. ok is false without a bed or anchor. The player forgets them only
+// when they are gone.
+func (g *Game) home(p *entities.Player) (to entities.Place, ok bool) {
 	home := p.Home
 	if home == nil {
 		return to, false
@@ -211,9 +211,6 @@ func (g *Game) home(p *entities.Player, died bool) (to entities.Place, ok bool) 
 			return entities.Place{Level: l.level, Pos: g.entities.BesideBed(l.level.Index, entities.Bed{Head: bed.Head, Foot: bed.Foot, Way: bed.Way}), Rot: home.Rot}, true
 		}
 		if charges, found := g.blocks.AnchorAt(l.level, home.Pos); found && charges > 0 {
-			if died {
-				g.blocks.SpendAnchor(l.level, home.Pos)
-			}
 			return entities.Place{Level: l.level, Pos: g.entities.BesideBed(l.level.Index, entities.Bed{Head: home.Pos, Foot: home.Pos}), Rot: home.Rot}, true
 		}
 		if home.Forced {
