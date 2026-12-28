@@ -23,6 +23,7 @@ import gopher.live.player.HostBanList;
 import gopher.live.player.Players;
 import gopher.live.schedule.Schedulers;
 import gopher.live.terrain.Terrains;
+import gopher.live.world.HostWorld;
 import gopher.live.world.Worlds;
 import gopher.live.world.state.LiveBlocks;
 import gopher.nms.Internals;
@@ -116,7 +117,11 @@ public final class LiveModule implements LiveObjects {
 
     @Override
     public void worldRemoved(int world) {
-        Internals.worldRemoved(Live.worlds().byId(world));
+        HostWorld gone = Live.worlds().byId(world);
+        Internals.worldRemoved(gone);
+        if (gone != null && gone.terrain() != null) {
+            gone.terrain().forget();
+        }
         Live.worlds().remove(world);
     }
 

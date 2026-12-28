@@ -67,6 +67,15 @@ public final class Terrain {
         }
     }
 
+    /** Drops the chunks that were kept for their neighbours. Plugins may hold a world long after it is gone. */
+    public void forget() {
+        for (Map<Long, ?> kept : List.of(bare, decorated)) {
+            synchronized (kept) {
+                kept.clear();
+            }
+        }
+    }
+
     public ChunkGenerator generator() {
         return generator;
     }
