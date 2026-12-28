@@ -143,9 +143,10 @@ public final class Internals {
             OfficialData data = new OfficialData();
             Protocols protocols = new Protocols(data.access);
             Hollow objects = new Hollow(data, serverThread);
-            Connections connections = new Connections(region.openPackets(), protocols, objects, logger);
-            objects.connect(connections, connections.listen(address.join()));
+            Connections connections = new Connections(protocols, objects, logger);
             Hollow.warmUp();
+            InetSocketAddress place = address.join();
+            objects.connect(connections, connections.listen(region.openPackets(), place));
             logger.info(String.format("Prepared server internals for plugins in %.1f s", (System.nanoTime() - begin) / 1e9));
             hollow.complete(objects);
         } catch (Throwable e) {

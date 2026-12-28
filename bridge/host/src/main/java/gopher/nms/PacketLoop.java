@@ -18,12 +18,18 @@ final class PacketLoop extends SingleThreadEventLoop {
     private final PacketPort port;
     private final Connections connections;
     private final Logger logger;
+    private boolean open;
 
     PacketLoop(PacketPort port, Connections connections, Logger logger) {
         super(null, new DefaultThreadFactory("Netty Server IO", true), false);
         this.port = port;
         this.connections = connections;
         this.logger = logger;
+    }
+
+    /** Players may wait already. They are read once everything is there that they need. */
+    void open() {
+        super.execute(() -> open = true);
     }
 
     @Override
@@ -46,6 +52,9 @@ final class PacketLoop extends SingleThreadEventLoop {
     }
 
     private boolean read() {
+        if (!open) {
+            return false;
+        }
         try {
             int count = port.receive(connections, RECORDS_AT_ONCE);
             connections.flush();

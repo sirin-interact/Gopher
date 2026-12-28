@@ -19,8 +19,10 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -28,6 +30,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -35,8 +38,6 @@ import java.util.logging.Logger;
 public final class Connections implements PacketPort.Receiver {
     private static final int PATIENCE_SECONDS = 5;
 
-    private final PacketPort port;
-    private final PacketLoop loop;
     private final Protocols protocols;
     private final Hollow hollow;
     private final Logger logger;
@@ -48,23 +49,26 @@ public final class Connections implements PacketPort.Receiver {
     private final int leavePlay;
     /** The number of the packet around packets that belong together. */
     private final int delimiter;
+    private PacketPort port;
+    private PacketLoop loop;
     private ChannelFuture gate;
     private ByteBuf pieces;
 
-    Connections(PacketPort port, Protocols protocols, Hollow hollow, Logger logger) {
-        this.port = port;
+    Connections(Protocols protocols, Hollow hollow, Logger logger) {
         this.protocols = protocols;
         this.hollow = hollow;
         this.logger = logger;
-        loop = new PacketLoop(port, this, logger);
         leavePlay = numberOf(constant(type("network.protocol.game.ClientboundStartConfigurationPacket"), "INSTANCE"));
-        delimiter = numberOf(create(type("network.protocol.game.ClientboundBundleDelimiterPacket")));
+        delimiter = numberOf(delimiter(protocols));
     }
 
-    /** Opens what looks like the port of the server. */
-    ChannelFuture listen(InetSocketAddress address) {
+    /** Opens what looks like the port of the server. From now on nobody can join without an answer from here. */
+    ChannelFuture listen(PacketPort port, InetSocketAddress address) {
+        this.port = port;
+        loop = new PacketLoop(port, this, logger);
         gate = new ServerBootstrap().group(loop).channelFactory(GateChannel::new)
                 .childHandler(new Initializer()).bind(address).syncUninterruptibly();
+        loop.open();
         return gate;
     }
 
@@ -90,6 +94,15 @@ public final class Connections implements PacketPort.Receiver {
 
     void prepareListener(Object listener, Object connection, UUID player) {
         hollow.prepareListener(listener, connection, player);
+    }
+
+    /** There is only one packet of this kind, and the official code shows it around every bundle. */
+    private static Object delimiter(Protocols protocols) {
+        List<Object> packets = new ArrayList<>();
+        Consumer<Object> all = packets::add;
+        Object empty = create(type("network.protocol.game.ClientboundBundlePacket"), List.of());
+        Official.call(Official.call(protocols.play.clientbound(), "bundlerInfo"), "unbundlePacket", empty, all);
+        return packets.getFirst();
     }
 
     private int numberOf(Object packet) {
