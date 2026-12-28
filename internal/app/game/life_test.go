@@ -92,7 +92,10 @@ func TestDeathOpensTheHand(t *testing.T) {
 		t.Errorf("Alice leaves %d of 5 stones", n)
 	}
 	a.push(in.Respawn{})
-	r.until("her return", who.back)
+	r.until("her return", func() (alive bool) {
+		r.do(func() { alive = who.back() })
+		return alive
+	})
 	r.do(func() {
 		if n := who.has("minecraft:stone"); n != 0 {
 			t.Errorf("Alice comes back with %d stones", n)
@@ -116,6 +119,23 @@ func TestMobsAreSentToTheDisk(t *testing.T) {
 	if n != 2 {
 		t.Errorf("%d of 2 cows are saved", n)
 	}
+}
+
+// TestPluginsSendTravellersFar has a plugin that changes where a portal leads.
+func TestPluginsSendTravellersFar(t *testing.T) {
+	r, h := startWithPlugins(t, newDisk(testData()))
+	r.join("Alice")
+	hear(h, func(e *event.EntityPortal) { e.To.X, e.To.Z = 3000, 3000 })
+	cow := r.put("minecraft:cow", geom.Vec3{X: 5.5, Y: 4, Z: 5.5})
+	r.do(func() {
+		l := r.main().level
+		now := r.entities.Teleport(cow, entities.Place{Level: l, Pos: geom.Vec3{X: 8.5, Y: 4, Z: 8.5}}, entities.ThroughNether)
+		if now == nil || now.Body.Pos.X != 3000 {
+			t.Errorf("the cow comes out as %+v", now)
+		} else if l.Blocks.Column(entity.ChunkAt(now.Body.Pos)) == nil {
+			t.Error("the cow is outside of the loaded chunks")
+		}
+	})
 }
 
 func TestHomesSurviveTrouble(t *testing.T) {
@@ -269,6 +289,37 @@ func TestNobodyFallsWhileTheEndLoads(t *testing.T) {
 	if at := a.at(); at.Y > from.Y-mostSunk {
 		t.Errorf("Alice hangs in the air at %v", at)
 	}
+}
+
+// TestPortalsStayBelowTheRoof looks for a place close to the roof of the nether.
+func TestPortalsStayBelowTheRoof(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
+		nether := r.landNamed(theNether).level
+		r.do(func() { r.chunks.Ticket(nether, geom.ChunkPos{}, 2, 0) })
+		loaded := func() (all bool) {
+			r.do(func() {
+				all = true
+				for x := int32(-2); x <= 2; x++ {
+					for z := int32(-2); z <= 2; z++ {
+						all = all && nether.Blocks.Column(geom.ChunkPos{X: x, Z: z}) != nil
+					}
+				}
+			})
+			return all
+		}
+		r.until("the nether", loaded)
+		r.do(func() {
+			bedrock := stateOf(r.data, "minecraft:bedrock")
+			for x := int32(-16); x < 32; x++ {
+				for z := int32(-16); z < 32; z++ {
+					nether.Blocks.Set(geom.BlockPos{X: x, Y: 127, Z: z}, bedrock)
+				}
+			}
+			if at, ok := r.blocks.MakePortal(nether, geom.BlockPos{X: 4, Y: 120, Z: 4}, block.AxisX); !ok || at.Y > 122 {
+				t.Errorf("a portal at %v, %v", at, ok)
+			}
+		})
+	})
 }
 
 func TestSleepersWhoLeave(t *testing.T) {
