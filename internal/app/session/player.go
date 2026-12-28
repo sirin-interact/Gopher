@@ -39,6 +39,7 @@ type Player struct {
 	ownView  int32 // chunks instead of those of the server, 0 for the same
 	mode     int8
 	previous int8
+	death    *out.Death // nil when it never died
 	op       int
 	forced   bool // a plugin let the player in against the lists
 	gone     bool

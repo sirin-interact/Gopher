@@ -45,7 +45,18 @@ func (w ground) Change(l *tick.Level, at geom.BlockPos, to registry.State) bool 
 func (w ground) Measured(l *tick.Level, at geom.BlockPos) { w.blocks.Measured(l, at) }
 
 func (w ground) Explode(l *tick.Level, at geom.Vec3, power float32, fire, spares bool, source *entity.Entity) {
-	w.blocks.Explode(l, blocks.Explosion{At: at, Power: power, Fire: fire, Spares: spares, Source: source})
+	w.blocks.Explode(l, blocks.Explosion{At: at, Power: power, Fire: fire, Spares: spares, Source: source, Decay: rules(w).on(l, w.decayOf(source))})
+}
+
+// decayOf names the rule about how much is left of what an entity blows up.
+func (w ground) decayOf(source *entity.Entity) key.Key {
+	switch w.data.Entities[source.Type].Key {
+	case "minecraft:tnt", "minecraft:tnt_minecart":
+		return "minecraft:tnt_explosion_drop_decay"
+	case "minecraft:end_crystal":
+		return "minecraft:block_explosion_drop_decay"
+	}
+	return "minecraft:mob_explosion_drop_decay"
 }
 
 func (w ground) Gust(l *tick.Level, at geom.Vec3, power, push float32, source *entity.Entity) {
@@ -101,7 +112,11 @@ func (g *Game) travel(p *entities.Player, to entities.Place, cause string) bool 
 	if who == nil || who.session == nil {
 		return false
 	}
-	return who.session.Teleport(session.Place{Level: to.Level, Pos: to.Pos, Rot: to.Rot}, cause)
+	at := session.Place{Level: to.Level, Pos: to.Pos, Rot: to.Rot}
+	if to.Nudge {
+		at.Relative = session.AllRelative
+	}
+	return who.session.Teleport(at, cause)
 }
 
 // part takes a dying player away from its window, before anybody counts what it leaves.

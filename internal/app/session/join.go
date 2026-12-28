@@ -77,9 +77,11 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 	login := s.opt.Worlds.Login(p.level)
 	login.Entity, login.Online = int32(p.body.ID), set.Online
 	login.MaxPlayers, login.View, login.Simulation = int32(set.Max), set.View, set.Simulation
+	p.death = a.Death
 	p.personal(&login.Spawn)
-	login.Spawn.Death, login.Spawn.PortalCooldown = a.Death, a.PortalCooldown
+	login.Spawn.PortalCooldown = a.PortalCooldown
 	p.viewer.Send(&login)
+	p.viewer.Send(&out.ServerInfo{MOTD: set.MOTD, Icon: set.Icon})
 	for _, f := range s.greetings() {
 		p.link.Queue(f)
 	}
@@ -125,7 +127,12 @@ func (s *Service) greetings() []*buf.Frame {
 	return s.static
 }
 
-func (p *Player) personal(spawn *out.Spawn) { spawn.Mode, spawn.Previous = p.mode, p.previous }
+func (p *Player) personal(spawn *out.Spawn) {
+	spawn.Mode, spawn.Previous, spawn.Death = p.mode, p.previous, p.death
+}
+
+// Died tells where the player has died last, which its compass shows.
+func (p *Player) Died(at out.Death) { p.death = &at }
 
 func (p *Player) sendRights() {
 	if rank := p.s.ranks[min(max(p.op, 0), len(p.s.ranks)-1)]; rank != (registry.EntityEvent{}) {

@@ -289,6 +289,9 @@ const (
 	relativeZ
 	relativeYaw
 	relativePitch
+
+	// AllRelative is a teleport that a client adds to where it is, how it looks and how fast it goes.
+	AllRelative = 1<<9 - 1
 )
 
 // place puts the player somewhere in its level and makes the client follow. Until it has, its own moves do not count.

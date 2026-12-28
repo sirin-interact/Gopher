@@ -385,6 +385,9 @@ func (g *Game) revive(p *person, had bool) {
 		}
 	}
 	if at, ok := g.entities.Respawn(p.body, to); ok {
+		if d := p.body.LastDeath; d != nil {
+			p.session.Died(out.Death{World: d.Dim, Pos: d.Pos})
+		}
 		p.session.Respawn(session.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot}, 0)
 	}
 }
