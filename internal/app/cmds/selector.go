@@ -51,11 +51,21 @@ type search struct {
 	box    geom.AABB // has to touch the entity, only used when dx, dy or dz were given
 	touch  bool
 	single *tick.Level // the only level to look at, nil for all
+	asks   int         // about each entity
 	found  []*entity.Entity
 }
 
+const (
+	asksPerWork = 1 << 4 // conditions of a selector that are asked with the effort of one step
+	tagsPerWork = 1 << 6 // tags that are compared with it
+)
+
 func (c *Commands) search(src *Source, s *command.Selector) *search {
 	q := &search{Selector: s, c: c, at: src.Pos}
+	q.asks = len(s.Types) + len(s.Tags) + len(s.Names) + len(s.Teams) + len(s.Modes) + len(s.Scores) + len(s.Predicates) + len(s.Data)
+	for _, a := range s.Advancements {
+		q.asks += 1 + len(a.Criteria)
+	}
 	bounded := false
 	for _, axis := range [...]struct {
 		from *float64
@@ -194,6 +204,9 @@ func (q *search) kind(e *entity.Entity) bool {
 }
 
 func (q *search) tagged(e *entity.Entity) bool {
+	if !q.c.work(len(q.Tags) * len(e.Tags) / tagsPerWork) {
+		return false
+	}
 	for _, t := range q.Tags {
 		has := slices.Contains(e.Tags, t.Value)
 		if t.Value == "" {
@@ -240,6 +253,9 @@ func (q *search) named(e *entity.Entity, p Player) bool {
 	if p != nil {
 		name = p.Login()
 	} else if custom, ok := q.c.env.Entities.CustomName(e); ok {
+		if !q.c.work(command.Size(custom.Value) / copiedPerWork) {
+			return false
+		}
 		name = q.c.env.Lang.Plain(custom)
 	}
 	for _, n := range q.Names {
@@ -273,9 +289,12 @@ func (q *search) rare(e *entity.Entity) bool {
 	if len(q.Data) == 0 {
 		return true
 	}
-	saved := q.c.env.Entities.Save(e)
+	saved := q.c.savedEntity(e)
+	if q.c.weigh(saved) != nil {
+		return false
+	}
 	for _, d := range q.Data {
-		if command.Covers(saved, d.Value) == d.Not {
+		if !q.c.work(command.Effort(saved, d.Value)/reachedPerWork) || command.Covers(saved, d.Value) == d.Not {
 			return false
 		}
 	}
@@ -288,11 +307,12 @@ func (q *search) enough() bool {
 }
 
 func (q *search) consider(e *entity.Entity, p Player) {
-	if !q.enough() && q.matches(e, p) {
+	if !q.enough() && q.c.work(q.asks/asksPerWork) && q.matches(e, p) {
 		q.found = append(q.found, e)
 	}
 }
 
+// run finds nobody when it was too much work to look at all of them.
 func (q *search) run(src *Source) []*entity.Entity {
 	players := q.c.env.Players
 	switch {
@@ -336,6 +356,9 @@ func (q *search) run(src *Source) []*entity.Entity {
 				q.c.env.Entities.Each(l, visit)
 			}
 		}
+	}
+	if q.c.effort < 0 {
+		return nil
 	}
 	return q.order()
 }

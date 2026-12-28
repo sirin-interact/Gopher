@@ -12,9 +12,9 @@ type number interface {
 	real(*Context) float32
 }
 
-type constant float32
+type constant float64
 
-func (n constant) whole(*Context) int32  { return round(float32(n)) }
+func (n constant) whole(*Context) int32  { return round(n) }
 func (n constant) real(*Context) float32 { return float32(n) }
 
 type uniform struct{ least, most number }
@@ -41,7 +41,12 @@ type binomial struct{ trials, chance number }
 
 func (n binomial) whole(x *Context) int32 {
 	hits, chance := int32(0), n.chance.real(x)
-	for range min(max(n.trials.whole(x), 0), maxTrials) {
+	trials := min(max(n.trials.whole(x), 0), maxTrials)
+	if x.effort > maxEffort {
+		return 0
+	}
+	x.effort += int(trials)
+	for range trials {
 		if x.Rand.Float32() < chance {
 			hits++
 		}
@@ -63,7 +68,25 @@ func (n sum) real(x *Context) float32 {
 	return total
 }
 
-func round(v float32) int32 { return int32(math.Floor(float64(v) + 0.5)) }
+// added is a sum whose steps are whole, too, when the result has to be. It has to fit then. That is how it is since 26.3.
+type added struct{ sum }
+
+func (n added) whole(x *Context) int32 {
+	total := int64(0)
+	for _, part := range n.sum {
+		total += int64(part.whole(x))
+	}
+	x.invalid = x.invalid || total != int64(int32(total))
+	return round(float64(total))
+}
+
+func round[T ~float32 | ~float64](v T) int32 {
+	f := math.Floor(float64(v) + 0.5)
+	if math.IsNaN(f) {
+		return 0
+	}
+	return int32(min(max(f, math.MinInt32), math.MaxInt32))
+}
 
 func readNumber(n datafile.Node) number {
 	if n.IsNumber() {
@@ -82,6 +105,12 @@ func readNumber(n datafile.Node) number {
 		var parts sum
 		for _, part := range n.Field("inputs", "summands").List() {
 			parts = append(parts, readNumber(part))
+		}
+		if kind == "minecraft:add" {
+			if len(parts) == 0 {
+				n.Field("inputs").Failf("want at least one number")
+			}
+			return added{parts}
 		}
 		return parts
 	default:

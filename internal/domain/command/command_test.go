@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -193,6 +194,8 @@ func TestSuggest(t *testing.T) {
 		{"find ", 0, 5, "Ann Bob"}, {"find b", 0, 5, "Bob"}, {"find @e[type=!mar", Gamemaster, 13, "!minecraft:marker"}, {"find @e[sort=ne", Gamemaster, 13, "nearest"},
 		{"test ", 0, 5, "#mod:lights minecraft:air minecraft:furnace mod:lamp"}, {"test furn", 0, 5, "minecraft:furnace"}, {"test furnace", 0, 12, "[ {"},
 		{"test furnace[", 0, 13, "] facing= lit="}, {"test furnace[lit=true,", 0, 22, "facing="}, {"test furnace[facing=e", 0, 20, "east"}, {"test furnace[facing=east", 0, 24, ", ]"},
+		{"test #mod:lights", 0, 16, "[ {"}, {"test #mod:lights[", 0, 17, "] facing= lit="}, {"test #mod:lights[lit=", 0, 21, "false true"}, {"test #mod:lights[lit=tr", 0, 21, "true"},
+		{"test #mod:lights[lit=true", 0, 25, ", ]"}, {"test #mod:lights[lit=true,", 0, 26, "facing="}, {"test #mod:lights[lit=true]", 0, 26, "{"}, {"test #mod:lights[lit=x", 0, 22, ""},
 		{"new ", 0, 4, "minecraft:cow minecraft:marker"},
 	} {
 		start, found := Suggest(root, c.line, c.src, []string{"Ann", "Bob"})
@@ -208,6 +211,42 @@ func TestSuggest(t *testing.T) {
 	_, found := Suggest(root, "new c", level(0), nil)
 	if len(found) != 1 || found[0].Tip == nil || new(Lang).Plain(*found[0].Tip) != "entity.minecraft.cow" {
 		t.Errorf("tips: %v", found)
+	}
+}
+
+// What is only for completion takes no time while a line is read, however many blocks a tag has.
+func TestLongBlockTag(t *testing.T) {
+	d := testData()
+	for i := range 1000 {
+		n := strconv.Itoa(i)
+		d.Blocks = append(d.Blocks, registry.Block{Entity: registry.None, Props: []registry.Property{{Name: "p" + n, Values: []string{"0"}}, {Name: "p", Values: []string{n}}}})
+		d.Tags[blockRegistry]["mod:all"] = append(d.Tags[blockRegistry]["mod:all"], registry.ID(len(d.Blocks)-1))
+	}
+	d.Tags[blockRegistry]["mod:one"] = d.Tags[blockRegistry]["mod:all"][:1]
+	for _, end := range []string{"", "[p=0]", "[p=0,p0=0]{a:1}"} {
+		memory := func(name string) float64 {
+			return testing.AllocsPerRun(10, func() {
+				if _, failure := BlockTests(d).parse(&Reader{line: name + end}, level(0)); failure != nil {
+					t.Fatal(failure)
+				}
+			})
+		}
+		equal(t, "memory to read a tag"+end, memory("#mod:all"), memory("#mod:one"))
+	}
+}
+
+// A name that is no UUID is not taken apart, because every source of a line may do it again.
+func TestParseUUID(t *testing.T) {
+	for s, ok := range map[string]bool{
+		"0-0-0-0-1": true, "00000000-0000-0000-0000-000000000001": true, "0-0-0-0": false, "0-0-0-0-1-1": false, "0-0-0-0-g": false, "": false, "00000000-0000-0000-0000-0000000000001": false,
+	} {
+		if id, got := ParseUUID(s); got != ok || ok && id != [16]byte{15: 1} {
+			t.Errorf("%s: %v %v", s, id, got)
+		}
+	}
+	dashes := strings.Repeat("-", 30_000)
+	if n := testing.AllocsPerRun(10, func() { ParseUUID(dashes) }); n != 0 {
+		t.Error("takes memory for", len(dashes), "dashes")
 	}
 }
 
@@ -321,6 +360,7 @@ func TestCovers(t *testing.T) {
 		{`{a:1,b:2}`, `{a:1}`, true}, {`{a:1}`, `{a:1,b:2}`, false}, {`{a:1}`, `{a:1b}`, false}, {`{a:1}`, `{}`, true}, {`{a:{b:{c:"x",d:1}}}`, `{a:{b:{c:"x"}}}`, true},
 		{`[1,2,3]`, `[3,1]`, true}, {`[1,2,3]`, `[4]`, false}, {`[1,2]`, `[1,1]`, true}, {`[]`, `[]`, true}, {`[1]`, `[]`, false}, {`[]`, `[1]`, false},
 		{`[{a:1,b:1},{a:2,b:2}]`, `[{a:2}]`, true}, {`[{a:1,b:1},{a:2,b:2}]`, `[{a:1,b:2}]`, false}, {`{a:1}`, `[1]`, false}, {`"x"`, `"x"`, true}, {`"x"`, `{}`, false},
+		{`[1,"two"]`, `[1]`, true}, {`[1,"two"]`, `["two",1]`, true}, {`[1,"two"]`, `[2,"two"]`, false},
 	} {
 		equal(t, c.value+" covers "+c.pattern, Covers(tag(t, c.value), tag(t, c.pattern)), c.want)
 	}

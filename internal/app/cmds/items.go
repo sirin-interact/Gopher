@@ -20,7 +20,10 @@ type Inventories interface {
 	SetHeld(e *entity.Entity, s item.Stack)
 }
 
-const mostStacks = 100 // that one command can give to a player
+const (
+	mostStacks = 100 // that one command can give to a player
+	giveEffort = 16  // for a stack, little enough that thousands of players can get the most at once
+)
 
 func (c *Commands) addItems() {
 	if c.env.Inventories == nil {
@@ -38,6 +41,20 @@ func (c *Commands) addItems() {
 		builtin("enchant", command.Gamemaster).Then(command.Arg("targets", command.Entities(d)).Then(
 			command.Arg("enchantment", command.Entry(d, enchantments)).Do(enchant).Then(
 				command.Arg("level", command.Int(0)).Do(enchant)))))
+}
+
+// effortOf is the work for stacks that take so many steps each, and more with long components, which are compared and sent.
+func effortOf(stacks []item.Stack, each int) (n int) {
+	for _, s := range stacks {
+		size := 0
+		if s.Patch != nil {
+			for _, v := range s.Patch.Set {
+				size += command.Size(v.Data)
+			}
+		}
+		n += each + size/copiedPerWork
+	}
+	return n
 }
 
 func (c *Commands) stackSize(s item.Stack) int32 {
@@ -71,6 +88,9 @@ func (c *Commands) give(src *Source, line *command.Context) (int, error) {
 	if c.isNothing(stack) {
 		left = 0
 	}
+	if !c.work(effortOf([]item.Stack{stack}, giveEffort) * len(targets) * int((left+size-1)/size)) {
+		return 0, errVoid
+	}
 	for p := range playing(targets) {
 		for left := left; left > 0; left -= stack.Count {
 			stack.Count = min(left, size)
@@ -89,7 +109,8 @@ func (c *Commands) clear(src *Source, line *command.Context) (int, error) {
 	}
 	match := func(s item.Stack) bool { return s.Count > 0 }
 	if test, ok := command.Optional[*command.ItemTest](line, "item"); ok {
-		match = test.Matches
+		each := 1 + line.Length("item")/askedPerWork
+		match = func(s item.Stack) bool { return c.work(each+test.Effort(s)/reachedPerWork) && test.Matches(s) }
 	}
 	most, limited := command.Optional[int32](line, "maxCount")
 	if !limited {
@@ -102,6 +123,9 @@ func (c *Commands) clear(src *Source, line *command.Context) (int, error) {
 			total += n
 			cleared = append(cleared, p.Body())
 		}
+	}
+	if c.effort < 0 && most == 0 {
+		return 0, errVoid // the number would be too low
 	}
 	if total == 0 {
 		if len(targets) == 1 {

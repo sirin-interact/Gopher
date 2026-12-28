@@ -221,7 +221,7 @@ func (c *Commands) emptyTeam(src *Source, line *command.Context) (int, error) {
 // members are the owners in the argument, or the source itself.
 func (c *Commands) members(src *Source, line *command.Context) ([]owner, error) {
 	if _, ok := command.Optional[command.Owners](line, "members"); ok {
-		return c.owners(src, line, "members", c.board().Owners)
+		return c.owners(src, line, "members", c.everybody)
 	}
 	if src.Body == nil {
 		return nil, command.Fail("permissions.requires.entity")

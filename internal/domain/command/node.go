@@ -30,6 +30,9 @@ const SelectorPermission = "minecraft.command.selector"
 // Run executes a command. The result is a number other commands can use, such as how many players were affected.
 type Run func(*Context) (int, error)
 
+// Step stands between the parts of a line. It calls next once for every source that runs the rest.
+type Step func(line *Context, next func(Source)) error
+
 // Type is the type of an argument.
 type Type interface {
 	Spec() Spec
@@ -52,8 +55,10 @@ type Node struct {
 	Level    int
 	Permit   string
 	Exec     Run
+	Step     Step
 	Redirect *Node
 	Children []*Node // in the order they are tried
+	Spaced   *Node   // has the children with a namespace in their name, nil for all but the root
 
 	hint      func(*Completion)
 	words     map[string]*Node
@@ -98,17 +103,34 @@ func (n *Node) Need(level int, permission string) *Node {
 // To makes n continue with the children of target.
 func (n *Node) To(target *Node) *Node { n.Redirect = target; return n }
 
+// Via is To for the sources that step chooses.
+func (n *Node) Via(target *Node, step Step) *Node { n.Redirect, n.Step = target, step; return n }
+
 // Hint replaces the suggestions of the argument type. Clients then ask the server.
 func (n *Node) Hint(f func(*Completion)) *Node { n.hint = f; return n }
 
 // Hinted reports whether clients have to be told that the server completes the argument.
 func (n *Node) Hinted() bool {
-	_, always := n.Arg.(owners)
-	return always || n.hint != nil
+	switch n.Arg.(type) {
+	case asking, owners:
+		return true
+	}
+	return n.hint != nil
 }
 
+// asking is a type that clients know no suggestions for.
+type asking struct{ Type }
+
 // Child returns the word name below n, or nil.
-func (n *Node) Child(name string) *Node { return n.words[name] }
+func (n *Node) Child(name string) *Node { return n.under(name).words[name] }
+
+// under returns the node that has the children for a word.
+func (n *Node) under(word string) *Node {
+	if n.Spaced != nil && strings.Contains(word, ":") {
+		return n.Spaced
+	}
+	return n
+}
 
 // Visible reports whether s may use the node.
 func (n *Node) Visible(s Source) bool {
@@ -127,7 +149,7 @@ func (n *Node) target() *Node {
 func (n *Node) candidates(r *Reader) []*Node {
 	if len(n.words) > 0 {
 		word, _, _ := strings.Cut(r.rest(), " ")
-		if c := n.words[word]; c != nil {
+		if c := n.Child(word); c != nil {
 			return []*Node{c}
 		}
 	}

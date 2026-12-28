@@ -48,6 +48,16 @@ func (c *Context) Has(word string) bool {
 	return slices.ContainsFunc(c.path, func(s step) bool { return s.node.Arg == nil && s.node.Name == word })
 }
 
+// Length is how many characters of the line an argument takes.
+func (c *Context) Length(name string) int {
+	for _, s := range c.path {
+		if s.node.Arg != nil && s.node.Name == name {
+			return s.end - s.start
+		}
+	}
+	return 0
+}
+
 func (c *Context) last() *Node {
 	if len(c.path) == 0 {
 		return nil
@@ -71,14 +81,21 @@ func (a *result) better(b *result, size int) bool {
 	return len(a.failures) == 0 && len(b.failures) > 0
 }
 
-// walk reads the line from r.pos on, below n. path and args are shared by all branches and copied when they grow.
+// mostSteps is how many words and arguments a line may have. Each of them takes a call inside the others.
+const mostSteps = 1 << 14
+
+// walk reads the line from r.pos on, below n.
 func walk(n *Node, r Reader, src Source, path []step, args []argument) result {
 	var (
 		best     result
 		found    bool
 		failures []*Error
 	)
-	for _, child := range n.target().candidates(&r) {
+	children := n.target().candidates(&r)
+	if len(children) > 1 { // each of them needs lists of its own
+		path, args = slices.Clip(path), slices.Clip(args)
+	}
+	for _, child := range children {
 		if !child.Visible(src) {
 			continue
 		}
@@ -88,12 +105,12 @@ func walk(n *Node, r Reader, src Source, path []step, args []argument) result {
 			failures = append(failures, failure)
 			continue
 		}
-		p, a := append(path[:len(path):len(path)], step{child, r.pos, at.pos}), args
+		p, a := append(path, step{child, r.pos, at.pos}), args
 		if child.Arg != nil {
-			a = append(args[:len(args):len(args)], argument{child.Name, value})
+			a = append(args, argument{child.Name, value})
 		}
 		got := result{path: p, args: a, end: at.pos}
-		if ahead := len(at.rest()); ahead > 1 || ahead > 0 && child.Redirect != nil {
+		if ahead := len(at.rest()); len(p) < mostSteps && (ahead > 1 || ahead > 0 && child.Redirect != nil) {
 			at.pos++
 			got = walk(child, at, src, p, a)
 		}
@@ -144,6 +161,29 @@ func Parse(root *Node, line string, src Source) (*Context, error) {
 	}
 	return c, nil
 }
+
+// Stages cuts the line behind every step. Each part has only the words and arguments of its own.
+func (c *Context) Stages() []Context {
+	var list []Context
+	rest := *c
+	from, args := 0, 0
+	for i, s := range c.path {
+		if s.node.Arg != nil {
+			args++
+		}
+		if s.node.Step != nil && i < len(c.path)-1 {
+			part := rest
+			part.path, part.args = c.path[from:i+1], rest.args[:args]
+			list = append(list, part)
+			rest.args, from, args = rest.args[args:], i+1, 0
+		}
+	}
+	rest.path = c.path[from:]
+	return append(list, rest)
+}
+
+// Step runs the step the part of a line ends with.
+func (c *Context) Step(next func(Source)) error { return c.last().Step(c, next) }
 
 // Execute runs the command the line stands for.
 func (c *Context) Execute() (int, error) { return c.last().Exec(c) }

@@ -33,6 +33,19 @@ func TestSeeded(t *testing.T) {
 	if got := r.IntN(1<<30 | 5); got != 969067502 {
 		t.Errorf("large bound gives %d", got)
 	}
+	for _, bound := range []int{1 << 31, 1<<31 + 7, 1 << 32} { // more than Java has
+		high := false
+		for range 100 {
+			got := r.IntN(bound)
+			if got < 0 || got >= bound {
+				t.Fatalf("%d is out of %d", got, bound)
+			}
+			high = high || got >= bound/2
+		}
+		if !high {
+			t.Errorf("nothing in the upper half of %d", bound)
+		}
+	}
 }
 
 func smallTable(t *testing.T) (*item.Catalog, *enchant.Table) {

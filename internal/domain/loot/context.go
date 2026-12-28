@@ -38,7 +38,9 @@ type Context struct {
 	modifiers []modifier // around the present entry
 	options   []option
 	active    []*Table // those being rolled, the outermost first
+	effort    int      // so far, in random numbers that take as long to draw
 	rolls     int
+	invalid   bool // a sum did not fit
 	surcharge int32
 	level     int32 // of the enchantment that asks
 	err       error // of a table inside another one
