@@ -859,17 +859,18 @@ func TestCrowd(t *testing.T) {
 		t.Error(err)
 	}
 	r.stop()
-	r.checkTicks(15 * time.Millisecond)
+	r.checkTicks(15*time.Millisecond, 0)
 }
 
 // checkTicks compares the length of the ticks with a limit for the 99th percentile.
-func (r *running) checkTicks(limit time.Duration) {
+// checkTicks wants no more than so many ticks over 50 ms.
+func (r *running) checkTicks(limit time.Duration, most int) {
 	r.Helper()
 	measured := regexp.MustCompile(`Measured (\d+) ticks: p50 (\S+), p99 (\S+), max (\S+), over 50 ms (\d+)\..*`)
 	for _, m := range measured.FindAllStringSubmatch(r.output(), -1) {
 		r.Log(m[0])
 		p99, err := time.ParseDuration(m[3])
-		if late, _ := strconv.Atoi(m[5]); err != nil || p99 > limit || late > 0 {
+		if late, _ := strconv.Atoi(m[5]); err != nil || p99 > limit || late > most {
 			r.Errorf("too slow: p99 %v, %d ticks over 50 ms, %v", p99, late, err)
 		}
 	}

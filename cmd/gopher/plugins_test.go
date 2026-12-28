@@ -477,6 +477,7 @@ func TestLostPlugins(t *testing.T) {
 	e.alice.must("take stone", e.alice.Give(0, "minecraft:stone", 64))
 	_, err := e.alice.Ping(soon(t))
 	e.alice.must("ping", err)
+	time.Sleep(2 * time.Second) // the database of LuckPerms writes once in a second
 	lose(func() {
 		pid := javaBelow(e.cmd.Process.Pid)
 		if pid == 0 {
@@ -534,5 +535,5 @@ func TestCrowdWithPlugins(t *testing.T) {
 	r.wantEnd(exitOK)
 	r.quiet()
 	t.Logf("largest memory: server %d MiB, plugin host %d MiB", most[0], most[1])
-	r.checkTicks(15 * time.Millisecond)
+	r.checkTicks(15*time.Millisecond, 1) // plugins may write files when somebody leaves
 }
