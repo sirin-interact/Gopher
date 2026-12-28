@@ -237,7 +237,7 @@ func (g generatorFunc) Generate(ctx context.Context, d *world.Dimension, p geom.
 func TestSettlingKeepsToItsTime(t *testing.T) {
 	f := bare(t)
 	settled := 0
-	f.opt.Settle = func(*tick.Level, []geom.BlockPos) { settled++; time.Sleep(settleBudget) }
+	f.opt.Settle = func(*tick.Level, []geom.BlockPos) { settled++; time.Sleep(5 * settleBudget) }
 	for i := range int32(5) {
 		c := &chunk{pos: at(i, 0), state: loaded, near: 9, column: f.levels[0].Dim.NewColumn(at(i, 0))}
 		f.levels[0].chunks[c.pos] = c
