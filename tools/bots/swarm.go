@@ -89,7 +89,7 @@ func (s *swarm) run(ctx context.Context) *report {
 	defer end()
 	start := time.Now()
 	for i := range s.count {
-		due := start.Add(time.Duration(float64(i) / s.rate * float64(time.Second)))
+		due := start.Add(s.pace(i))
 		joining.Add(1)
 		playing.Go(func() {
 			joined := sync.OnceFunc(joining.Done)
@@ -141,9 +141,15 @@ func (s *swarm) play(ctx, over context.Context, i int, r *report, joined func())
 	p.act(ctx, action{"settle", func(ctx context.Context, p *player) error { return p.Settle(ctx) }}, r)
 	pings.Wait()
 	r.add(bot.Stats(), time.Since(start))
+	sleep(ctx, s.pace(i))
 	if err := bot.Err(); err != nil {
 		r.lost(err)
 	}
+}
+
+// pace is how long after the first bot another one comes, and leaves.
+func (s *swarm) pace(i int) time.Duration {
+	return time.Duration(float64(i) / s.rate * float64(time.Second))
 }
 
 // act does something and reports how it went, unless the bot is lost or the user has stopped the program.

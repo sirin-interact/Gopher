@@ -51,6 +51,7 @@ var gate = []struct {
 var knownComplaints = []string{
 	"[Essentials] You are running a server that does not properly support Bukkit plugins that rely on internal Mojang code.",
 	"[Plan] Failed to enable geolocation.",
+	"[HuskHomes] Failed to set the offline position", // it shares one connection between threads that do not wait for each other
 }
 
 // gateFolder needs GOPHER_PLUGINS, a folder with the plugins of the gate, and the built plugin host. The plugins get
@@ -149,10 +150,14 @@ func (e *evening) end() {
 // quiet wants nothing in the log that plugins or operators would have to worry about.
 func (r *running) quiet() {
 	r.Helper()
+	known := false
 	for line := range strings.Lines(r.output()) {
+		if strings.HasPrefix(line, "[") { // what follows belongs to the same message
+			known = slices.ContainsFunc(knownComplaints, func(known string) bool { return strings.Contains(line, known) })
+		}
 		bad := strings.Contains(line, "[missing]") || strings.HasPrefix(line, "\tat ") || strings.Contains(line, " ERROR]: ") || strings.Contains(line, "plugin call failed") ||
 			strings.Contains(line, "moved wrongly")
-		if bad && !slices.ContainsFunc(knownComplaints, func(known string) bool { return strings.Contains(line, known) }) {
+		if bad && !known {
 			r.Errorf("the server said %s", line)
 		}
 	}
