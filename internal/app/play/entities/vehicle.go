@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"fmt"
 	"math"
 	"slices"
 
@@ -179,6 +180,9 @@ func (s *Entities) mount(rider, vehicle *entity.Entity) {
 	if l := LivingOf(rider); l != nil {
 		l.Fallen = 0
 	}
+	if p, ok := rider.Logic.(*Player); ok {
+		p.put = false // its client follows the vehicle now
+	}
 }
 
 // carriedBy reports whether e rides on by, directly or not.
@@ -279,6 +283,37 @@ func (r *room) floorBelow(s *Entities, at geom.Vec3) float64 {
 		}
 	}
 	return math.Inf(-1)
+}
+
+const (
+	rootVehicle = "RootVehicle"
+	besideMount = 100.0 // squared blocks
+)
+
+// remount brings back the vehicle in the file of a player, where the game itself keeps it while its rider is away. It waits for
+// the chunk, because nobody would save the vehicle without one.
+func (s *Entities) remount(r *room, p *Player) {
+	saved, _ := p.data.Compound(rootVehicle)
+	c, _ := saved.Compound("Entity")
+	at, ok := vector(c, "Pos")
+	if ok && r.Blocks.Column(entity.ChunkAt(bounded(at))) == nil {
+		return
+	}
+	p.mounted = false
+	e, err := s.Load(c.Clone())
+	if err != nil {
+		s.warn(fmt.Errorf("the vehicle of %s stays in its file: %w", p.Name, err))
+		return
+	}
+	p.data.Delete(rootVehicle)
+	if s.Enter(e, r.Level) != nil {
+		return // it was saved with its chunk, too
+	}
+	seat, _ := saved.Get("Attach")
+	id, _ := uuidOf(seat)
+	if v := r.ents.ByUUID(id); v != nil && p.Vehicle == 0 && !p.Dead() && !p.sleeps && between(v.Body.Pos, p.Body.Pos) < besideMount {
+		s.Seat(p.Entity, v)
+	}
 }
 
 // tickRiders keeps everybody who rides at their seat.
@@ -408,6 +443,8 @@ func (s *Entities) Drive(p *Player, to geom.Vec3, look geom.Rot, ground bool) bo
 		if _, ok := r.space.MoveBy(&tried, way, &entity.Traits{}); !ok || between(tried.Pos, to) > mostAstray {
 			return false
 		}
+	} else if there := v.Body.Size.At(to); !r.space.Free(there, entity.Stance{}) && !r.space.Stuck(there, entity.Stance{}) {
+		return false // the chunk is missing
 	}
 	look, was := turned(look), v.Body
 	edit(v, func(b *entity.Body) { b.Pos, b.Rot, b.HeadYaw, b.Vel, b.OnGround = to, look, look.Yaw, way, ground })
