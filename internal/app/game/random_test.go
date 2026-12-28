@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -36,7 +37,7 @@ func (c chaos) block() geom.BlockPos {
 
 func (c chaos) message() in.Message {
 	n := c.number
-	switch c.IntN(18) {
+	switch c.IntN(22) {
 	case 0, 1:
 		return in.Dig{Action: in.DigAction(c.IntN(12)), Pos: c.block(), Face: geom.Face(c.IntN(9)), Seq: 1}
 	case 2, 3, 4:
@@ -60,6 +61,14 @@ func (c chaos) message() in.Message {
 		return in.Beacon{Primary: registry.ID(n()), Secondary: registry.ID(n())}
 	case 16:
 		return in.Respawn{}
+	case 17:
+		return in.Swing{Off: c.IntN(4) == 0}
+	case 18:
+		return in.Interact{Entity: n(), Off: c.IntN(4) == 0}
+	case 19:
+		return in.SignText{Pos: c.block(), Front: c.IntN(2) == 0, Lines: [4]string{"a", "b"}}
+	case 20:
+		return in.Payload{Channel: "a:b", Data: []byte("c")}
 	}
 	return in.Use{Seq: 1}
 }
@@ -71,7 +80,7 @@ func (c chaos) command(who string) string {
 		fmt.Sprintf("tp %s %d 4 %d", who, x, z), fmt.Sprintf("tp %s %d ~ %d", who, c.IntN(6e7)-3e7, z), "gamemode creative " + who, "gamemode survival " + who,
 		fmt.Sprintf("execute in minecraft:the_nether run tp %s %d 4 %d", who, x, z), fmt.Sprintf("setblock %d 4 %d minecraft:chest{Items:[{Slot:0b,id:\"minecraft:glass\",count:3}]}", x, z),
 		fmt.Sprintf("setblock %d %d %d minecraft:air destroy", x, c.IntN(5), z), fmt.Sprintf("summon minecraft:cow %d 5 %d", x, z),
-		fmt.Sprintf("xp add %s %d", who, c.Int32()), fmt.Sprintf("setworldspawn %d 4 %d", x, z), fmt.Sprintf("spawnpoint %s %d 4 %d", who, x, z),
+		fmt.Sprintf("xp add %s %d", who, c.Int32()), fmt.Sprintf("setworldspawn %d 4 %d", x, z), "effect give " + who + " minecraft:poison 5 2", "effect give " + who + " minecraft:absorption", "effect clear " + who, fmt.Sprintf("spawnpoint %s %d 4 %d", who, x, z),
 	}
 	return lines[c.IntN(len(lines))]
 }
@@ -79,7 +88,34 @@ func (c chaos) command(who string) string {
 // TestAnythingAtRandom lets players do whatever they like. The server has to go on, and to save everything at the end.
 func TestAnythingAtRandom(t *testing.T) {
 	d := newDisk(testData())
-	r := start(t, d, nil)
+	playAtRandom(t, d, start(t, d, nil))
+}
+
+// TestAnythingWithPlugins does the same with plugins that listen to everything and refuse some of it.
+func TestAnythingWithPlugins(t *testing.T) {
+	d := newDisk(testData())
+	r, h := startWithPlugins(t, d)
+	random := rand.New(rand.NewPCG(7, 8))
+	for kind := range event.Kind(256) {
+		switch kind {
+		case event.KindPlayerLogin, event.KindAsyncPlayerPreLogin, event.KindAsyncChat, event.KindAsyncTabComplete, event.KindServerListPing:
+			continue
+		}
+		h.On(kind, func(e event.Event) {
+			if c, ok := e.(interface{ SetCancelled(bool) }); ok && random.IntN(5) == 0 {
+				c.SetCancelled(true)
+			}
+		})
+	}
+	h.lines = nil
+	playAtRandom(t, d, r)
+	if len(h.lines) == 0 {
+		t.Error("the plugins got no commands")
+	}
+}
+
+func playAtRandom(t *testing.T, d *disk, r *rig) {
+	t.Helper()
 	c := chaos{rand.New(rand.NewPCG(5, 6)), int32(len(d.data.Items))}
 	var players []*client
 	for i := range 4 {
