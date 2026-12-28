@@ -42,7 +42,7 @@ import (
 
 const (
 	patience   = 30 * time.Second
-	startLimit = 60 * time.Second
+	startLimit = 3 * time.Minute // some have to convert a world or to make terrain
 	testRules  = "server-ip=127.0.0.1\nserver-port=0\nwhite-list=false\nonline-mode=false\nview-distance=6\nsimulation-distance=5\nspawn-protection=0\n"
 )
 
@@ -389,7 +389,12 @@ func (b bot) must(what string, err error) {
 
 func (b bot) until(what string, ok func() bool) {
 	b.t.Helper()
-	for end := time.Now().Add(patience); !ok(); time.Sleep(20 * time.Millisecond) {
+	b.within(patience, what, ok)
+}
+
+func (b bot) within(limit time.Duration, what string, ok func() bool) {
+	b.t.Helper()
+	for end := time.Now().Add(limit); !ok(); time.Sleep(20 * time.Millisecond) {
 		if err := b.Err(); err != nil || time.Now().After(end) {
 			b.t.Fatalf("%s does not see %s: %v", b.Name(), what, err)
 		}

@@ -10,15 +10,12 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/tools/bots/client"
 )
-
-const convertLimit = 3 * time.Minute
 
 var reported = regexp.MustCompile(`(?m)^.*Everything about the change to Gopher, and how to go back, is in .*$`)
 
@@ -138,14 +135,14 @@ func TestOlderWorld(t *testing.T) {
 			newer.copyPack(t, dir)
 			newer.linkServer(t, dir)
 			r := newer.launch(t, dir)
-			r.expect(regexp.MustCompile(`(?m)^.*Converting the world to Minecraft .*$`), convertLimit)
+			r.expect(regexp.MustCompile(`(?m)^.*Converting the world to Minecraft .*$`), startLimit)
 			if err := r.cmd.Process.Kill(); err != nil {
 				t.Fatal(err)
 			}
 			<-r.ended
 			r = newer.launch(t, dir)
-			r.expect(reported, convertLimit)
-			r.expect(ready, convertLimit)
+			r.expect(reported, startLimit)
+			r.expect(ready, startLimit)
 			r.addr = place.FindStringSubmatch(r.output())[1]
 			alice := r.join(client.Options{Name: "Alice"})
 			at, changed := alice.feet(), 0
@@ -158,7 +155,7 @@ func TestOlderWorld(t *testing.T) {
 			if changed > len(blocks)/100 { // water flows and leaves decay
 				t.Errorf("Alice sees other blocks in %d of %d places", changed, len(blocks))
 			}
-			alice.until("terrain that is new", func() bool {
+			alice.within(startLimit, "terrain that is new", func() bool {
 				state, ok := alice.Block(geom.BlockPos{X: 6*16 + 8, Y: 0, Z: 8})
 				return ok && newer.data.BlockOf(state).Key != "minecraft:air"
 			})
