@@ -52,7 +52,7 @@ func readConstants(class []byte) (constants, error) {
 		if at += size; at > len(class) {
 			return c, errClassFile
 		}
-		if size == 8 {
+		if entrySizes[kind] == 8 {
 			i++ // long and double take two places
 		}
 	}

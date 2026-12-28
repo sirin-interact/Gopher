@@ -43,6 +43,7 @@ func TestInspectClass(t *testing.T) {
 		{[]string{"[Lorg/bukkit/craftbukkit/entity/CraftPlayer;"}, nil, use{links: true}},
 		{[]string{"me/net/minecraft/Own"}, []string{"org.bukkit.craftbukkit.entity.CraftPlayer"}, use{names: true}},
 		{nil, []string{"net.minecraft.network.Connection", "see net.minecraft."}, use{names: true}},
+		{[]string{"<init>", "net/minecraft/A"}, nil, use{links: true}}, // six letters take eight bytes, like a long
 	} {
 		if got, err := inspectClass(classFile(c.classes, c.texts)); err != nil || got != c.want {
 			t.Errorf("%v %v: got %+v, %v", c.classes, c.texts, got, err)
