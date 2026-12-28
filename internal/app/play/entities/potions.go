@@ -130,6 +130,12 @@ type Splash struct {
 	Share  float64
 }
 
+// feelsPotions reports whether potions do anything to a living being. Armor stands are made of wood.
+func feelsPotions(e *entity.Entity) bool {
+	_, wood := e.Logic.(*Stand)
+	return !wood
+}
+
 // splashes breaks a thrown potion over everybody around.
 func splashes(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
 	r, by := s.roomOf(e), s.shooterOf(e, x)
@@ -138,7 +144,7 @@ func splashes(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entit
 	var wet []Splash
 	r.ents.InBox(entity.Grow(e.Body.Box(), splashSide, splashUp, splashSide), func(o *entity.Entity) bool {
 		far := between(o.Body.Pos, e.Body.Pos)
-		if l := LivingOf(o); l == nil || l.Dead() || far >= splashReach || !hittable(o) {
+		if l := LivingOf(o); l == nil || l.Dead() || far >= splashReach || !hittable(o) || !feelsPotions(o) {
 			return true
 		}
 		share := 1 - math.Sqrt(far)/math.Sqrt(splashReach)
@@ -311,7 +317,7 @@ func (s *Entities) haunt(l *tick.Level, id entity.ID) {
 	r := s.roomOf(e)
 	var near []*entity.Entity
 	r.ents.InBox(e.Body.Box(), func(o *entity.Entity) bool {
-		if _, was := c.touched[o.ID]; was || LivingOf(o) == nil || !hittable(o) {
+		if _, was := c.touched[o.ID]; was || LivingOf(o) == nil || !hittable(o) || !feelsPotions(o) {
 			return true
 		}
 		if x, z := o.Body.Pos.X-e.Body.Pos.X, o.Body.Pos.Z-e.Body.Pos.Z; x*x+z*z <= c.Radius*c.Radius {

@@ -2,6 +2,7 @@ package entities
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"testing"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -544,12 +546,30 @@ func TestStandsBurn(t *testing.T) {
 	equal(t, "nothing left", len(b.dropped()), 0)
 }
 
+func TestPistonsPushFramesOff(t *testing.T) {
+	b, c, _ := newGallery(t)
+	e := b.frame(t, "item_frame", geom.BlockPos{X: 0, Y: 65}, geom.South)
+	stand, _ := b.stand(t, geom.Vec3{X: 0.5, Y: 64, Z: 1.5})
+	equal(t, "frames", b.Dislodge(e), true)
+	equal(t, "stands", b.Dislodge(stand), false)
+	c.heard(t, "unhang 3")
+	equal(t, "left", b.dropped()["minecraft:item_frame"], 1)
+}
+
 func TestDispensersPutUpStands(t *testing.T) {
 	b, _, _ := newGallery(t)
 	if _, ok := b.Dispense("place_armor_stand", Dispenser{Level: b.level, At: geom.BlockPos{X: 0, Y: 64, Z: 5}, Way: geom.South, Item: b.stack("armor_stand", 3)}); !ok {
 		t.Fatal("nothing happens")
 	}
-	near(t, "z", b.must("ArmorStand").Body.Pos.Z, 6.5)
+	e := b.must("ArmorStand")
+	near(t, "z", e.Body.Pos.Z, 6.5)
+	boots := Dispenser{Level: b.level, At: geom.BlockPos{X: 0, Y: 64, Z: 5}, Way: geom.South, Item: b.stack("iron_boots", 1)}
+	if _, ok := b.Dispense("equip", boots); !ok || e.Logic.(*Stand).Gear[Feet].Count != 1 {
+		t.Error("it gets no boots")
+	}
+	if _, ok := b.Dispense("equip", boots); ok {
+		t.Error("it gets boots twice")
+	}
 }
 
 func TestLeads(t *testing.T) {
@@ -628,6 +648,29 @@ func TestLeadsBreak(t *testing.T) {
 	equal(t, "ties", len(b.rooms[0].tied), 0)
 	zombie := b.Spawn(b.level, b.Types.ID("minecraft:zombie"), geom.Vec3{X: 2.5, Y: 64, Z: 3.5}, ByPlugin)
 	equal(t, "zombies", b.Lead(zombie, p.Entity), false)
+}
+
+func TestAnimalsWalkOnALead(t *testing.T) {
+	b, _, _ := newGallery(t)
+	p, _ := b.join("Anna", 0.5, 64, 3.5)
+	for _, kind := range []key.Key{"minecraft:cow", "minecraft:horse"} {
+		e := b.Spawn(b.level, b.Types.ID(kind), geom.Vec3{X: 2.5, Y: 64, Z: 3.5}, ByPlugin)
+		b.setPlace(p.Entity, geom.Vec3{X: 0.5, Y: 64, Z: 3.5}, geom.Rot{})
+		b.Lead(e, p.Entity)
+		for i := range 100 {
+			b.setPlace(p.Entity, geom.Vec3{X: 0.5, Y: 64, Z: 3.5 + 0.1*float64(i)}, geom.Rot{})
+			b.rooms[0].ents.Moved(p.Entity)
+			b.pass(1)
+		}
+		b.pass(40)
+		far := math.Sqrt(between(e.Body.Pos, p.Body.Pos))
+		if most := map[key.Key]float64{"minecraft:cow": 3.5, "minecraft:horse": 7}[kind]; far > most || b.HolderOf(e) != p.Entity {
+			t.Errorf("%s is %.1f blocks away", kind, far)
+		}
+		near(t, "height", e.Body.Pos.Y, 64)
+		b.Kill(e)
+		b.pass(25)
+	}
 }
 
 func TestLeadsComeBackWithTheWorld(t *testing.T) {

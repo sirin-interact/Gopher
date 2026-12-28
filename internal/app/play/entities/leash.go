@@ -223,6 +223,10 @@ func (s *Entities) pull(r *room, t *lead) {
 	if far <= leadPulls || e.Vehicle != 0 {
 		return
 	}
+	if m, ok := e.Logic.(*Mob); ok && m.kind == nil {
+		s.drag(r, e, d, far)
+		return
+	}
 	force := func(v float64) float64 { v /= far; return math.Copysign(v*v*leadForce, v) }
 	v := plus(e.Body.Vel, geom.Vec3{X: force(d.X), Y: force(d.Y), Z: force(d.Z)})
 	if d.Y < leadLiftsAt {
@@ -234,6 +238,32 @@ func (s *Entities) pull(r *room, t *lead) {
 	if l := LivingOf(e); l != nil && d.Y >= leadLiftsAt {
 		l.Fallen = 0
 	}
+}
+
+// drag moves a being along that has no will of its own, and does not fall or walk either.
+func (s *Entities) drag(r *room, e *entity.Entity, d geom.Vec3, far float64) {
+	share := min((far-leadPulls)/far, leadForce/far)
+	b := e.Body
+	if _, ok := r.space.MoveBy(&b, geom.Vec3{X: d.X * share, Y: max(d.Y*share, 0) - standWeight, Z: d.Z * share}, &entity.Traits{Step: 1, Living: true}); !ok {
+		return
+	}
+	b.Vel, b.Rot.Yaw = geom.Vec3{}, yawTo(d)
+	b.HeadYaw = b.Rot.Yaw
+	edit(e, func(now *entity.Body) { *now = b })
+	r.ents.Moved(e)
+}
+
+// heels makes an animal on a lead walk with whoever holds it.
+func heels(rank int8, pace float64) goal {
+	const near = 4
+	holder := func(t *thought) *entity.Entity {
+		if l := t.w.room.leads[t.e.ID]; l != nil && l.holder != nil && between(l.holder.Body.Pos, t.b.Pos) > near {
+			return l.holder
+		}
+		return nil
+	}
+	return goal{rank: rank, uses: walks, begin: func(t *thought) bool { return len(t.w.room.leads) > 0 && holder(t) != nil }, stay: func(t *thought) bool { return holder(t) != nil },
+		run: func(t *thought) { t.chase(holder(t), pace, 1) }, end: halts}
 }
 
 // findHolder looks for the one that the saved form names.

@@ -116,6 +116,9 @@ func (l *level) move(e being) (grounded, ok bool) {
 
 // shove moves an entity against its will, as far as blocks let it. It keeps its own speed.
 func (l *level) shove(e being, way geom.Vec3) {
+	if e.Body.Size == (entity.Size{}) || e.Body.Hold != nil && l.b.env.Beings.Dislodge(e) {
+		return
+	}
 	was := e.Body
 	if _, ok := l.space.MoveBy(&e.Body, way, &stiff); !ok {
 		return

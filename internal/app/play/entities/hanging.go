@@ -434,6 +434,21 @@ func (s *Entities) unhang(e *entity.Entity, h *Hanging, why Unhanging, by *entit
 	return true
 }
 
+// Dislodge takes something off its wall that a piston pushes. It returns false for everything that does not hang.
+func (s *Entities) Dislodge(e *entity.Entity) bool {
+	switch x := e.Logic.(type) {
+	case *Hanging:
+		if !x.Fixed {
+			s.unhang(e, x, ByLoss, nil)
+		}
+	case *Knot:
+		s.exit(e, entity.Killed)
+	default:
+		return false
+	}
+	return true
+}
+
 func (s *Entities) leaveFramed(l *tick.Level, e *entity.Entity, h *Hanging, st item.Stack) {
 	if st.Count > 0 && s.rand.Float32() < h.Odds {
 		s.leaveBefore(l, e, h, st)

@@ -37,7 +37,7 @@ type species struct {
 func animal(voice string, fear, hunger, family float64, diet key.Key) *species {
 	return &species{
 		goals: []goal{
-			staysAfloat(0), panics(1, fear), breeds(2, 1), tempted(3, hunger), followsParent(4, family), stroll(5, 1), watches(6, 6), glances(7),
+			staysAfloat(0), panics(1, fear), breeds(2, 1), tempted(3, hunger), heels(4, 1), followsParent(4, family), stroll(5, 1), watches(6, 6), glances(7),
 		},
 		costs: path.Plain, voice: voice, loud: 0.4, calls: 120, worth: 1, diet: diet, grazes: true, breeds: true,
 	}

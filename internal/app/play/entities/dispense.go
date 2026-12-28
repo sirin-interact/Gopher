@@ -139,6 +139,14 @@ func (s *Entities) dispenseArmor(d Dispenser, front geom.BlockPos) bool {
 			p.Inventory.Set(slot, one)
 			return true
 		}
+		if x, ok := e.Logic.(*Stand); ok {
+			disabled, _ := e.Extra.Int32("DisabledSlots")
+			if x.Gear[gear].Count > 0 || disabled>>disabledBits[gear]&1 != 0 {
+				continue
+			}
+			s.wear(e, l, uint8(gear), one)
+			return true
+		}
 		if m, ok := e.Logic.(*Mob); !ok || l.Gear[gear].Count > 0 || !limited && (m.kind == nil || !s.Types.Info(e.Type).Is("Monster")) {
 			continue
 		}

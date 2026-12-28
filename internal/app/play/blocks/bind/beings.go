@@ -41,7 +41,10 @@ type Beings struct {
 
 var _ blocks.Beings = (*Beings)(nil)
 
-const sneakingFlag = 2
+const (
+	sneakingFlag  = 2
+	invisibleFlag = 32
+)
 
 func NewBeings(d *registry.Data, ents *entities.Entities, others Others, seed uint64) *Beings {
 	b := &Beings{
@@ -72,6 +75,9 @@ func (b *Beings) Describe(e *entity.Entity) blocks.Being {
 	}
 	if e.Body.Hold != nil {
 		d.Firm = 1
+	}
+	if _, ok := e.Logic.(*entities.Stand); ok {
+		d.BlastOff = e.Body.Size == (entity.Size{}) || e.Flag(b.flags, invisibleFlag)
 	}
 	if p, ok := e.Logic.(*entities.Player); ok && p.Mode == entities.Spectator {
 		return blocks.Being{Eyes: eyes, BlastOff: true}
@@ -164,6 +170,8 @@ func between(a, b geom.Vec3) float64 {
 func (b *Beings) Signal(l *tick.Level, at geom.BlockPos, side geom.Face) int {
 	return b.Ents.Signal(l, at, side)
 }
+
+func (b *Beings) Dislodge(e *entity.Entity) bool { return b.Ents.Dislodge(e) }
 
 func (b *Beings) Tie(by *entity.Entity, at geom.BlockPos, off bool) bool {
 	p, ok := by.Logic.(*entities.Player)

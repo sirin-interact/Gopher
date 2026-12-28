@@ -274,7 +274,7 @@ func TestSearchesTakeTurns(t *testing.T) {
 func TestFrightInterruptsAStroll(t *testing.T) {
 	b := newMeadow(t, nil)
 	p, _ := b.join("Anna", 2.5, 64, 0.5)
-	const panicking, strolling = 1 << 1, 1 << 5
+	const panicking, strolling = 1 << 1, 1 << 6
 	for range 10 {
 		e, m := b.put("cow", 0.5, 64, 4.5)
 		b.until("the cow strolls", 4000, func() bool { return m.mind.goals&strolling != 0 })
