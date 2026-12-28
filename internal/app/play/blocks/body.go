@@ -21,6 +21,7 @@ type Falling struct {
 	Hurts  float32 // damage for every block of the fall
 	Most   int32
 	NoItem bool // it vanishes instead of dropping
+	Never  bool // it does not turn into a block again
 
 	fallen float64 // blocks since it started
 	table  *block.Table
@@ -86,6 +87,7 @@ func (b *Blocks) readBody(e *entity.Entity, saved *nbt.Compound) {
 		table: b.table,
 	}
 	f.Data, _ = saved.Compound("TileEntityData")
+	f.Never, _ = saved.Bool("CancelDrop")
 	if drops, ok := saved.Bool("DropItem"); ok {
 		f.NoItem = !drops
 	}
@@ -95,7 +97,7 @@ func (b *Blocks) readBody(e *entity.Entity, saved *nbt.Compound) {
 // Save writes the logic of a falling block into the saved form of its entity.
 func (f *Falling) Save(into *nbt.Compound) {
 	into.Put("BlockState", stateName(f.table, f.State)).Put("Time", f.Ticks).PutBool("DropItem", !f.NoItem).PutBool("HurtEntities", f.Hurts > 0).
-		Put("FallHurtAmount", f.Hurts).Put("FallHurtMax", f.Most)
+		PutBool("CancelDrop", f.Never).Put("FallHurtAmount", f.Hurts).Put("FallHurtMax", f.Most)
 	if f.Data != nil {
 		into.Put("TileEntityData", f.Data)
 	}
@@ -103,6 +105,16 @@ func (f *Falling) Save(into *nbt.Compound) {
 
 func (p *Primed) Save(into *nbt.Compound) {
 	into.Put("fuse", int16(min(max(p.Fuse, 0), math.MaxInt16))).Put("explosion_power", p.Power).Put("block_state", stateName(p.table, p.State))
+}
+
+// drag pulls a body down by the gravity of one tick.
+func (l *level) drag(e being) {
+	if slot := int(l.b.known.hovers); slot < len(e.Meta) {
+		if hovers, _ := e.Meta[slot].(bool); hovers {
+			return
+		}
+	}
+	e.Body.Vel.Y -= gravity
 }
 
 var stiff = entity.Traits{Drag: airDrag}
@@ -217,7 +229,7 @@ func (b *Blocks) runBodies(*tick.Tick) {
 func (l *level) runFalling(e being, f *Falling) {
 	t := l.b.table
 	f.Ticks++
-	e.Body.Vel.Y -= gravity
+	l.drag(e)
 	was := e.Body.Pos.Y
 	grounded, ok := l.move(e)
 	if !ok {
@@ -240,6 +252,10 @@ func (l *level) runFalling(e being, f *Falling) {
 	}
 	e.Body.Vel = geom.Vec3{X: e.Body.Vel.X * slowdown, Y: e.Body.Vel.Y * bounce, Z: e.Body.Vel.Z * slowdown}
 	if l.kind(here).is(movingPiston) {
+		return
+	}
+	if f.Never {
+		l.Ents.Remove(e.ID, entity.Discarded)
 		return
 	}
 	l.land(e, f, p, here)
@@ -349,7 +365,7 @@ func (l *level) prime(p pos, by being, fuse int32) bool {
 }
 
 func (l *level) runPrimed(e being, p *Primed) {
-	e.Body.Vel.Y -= gravity
+	l.drag(e)
 	grounded, ok := l.move(e)
 	if !ok {
 		return
