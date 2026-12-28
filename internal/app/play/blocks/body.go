@@ -32,6 +32,7 @@ type Primed struct {
 	Power float32
 	By    entity.ID
 	State registry.State
+	Fire  bool // the explosion leaves fire
 
 	table *block.Table
 }
@@ -60,8 +61,9 @@ func (b *Blocks) Track(l *tick.Level, e *entity.Entity) {
 	default:
 		b.readBody(e, e.Extra)
 	}
-	lvl := b.of(l)
-	lvl.bodies = append(lvl.bodies, e)
+	if lvl := b.of(l); !slices.Contains(lvl.bodies, e) {
+		lvl.bodies = append(lvl.bodies, e)
+	}
 }
 
 func (b *Blocks) readBody(e *entity.Entity, saved *nbt.Compound) {
@@ -73,9 +75,10 @@ func (b *Blocks) readBody(e *entity.Entity, saved *nbt.Compound) {
 	}
 	if e.Type == b.known.primed {
 		e.Logic = &Primed{
-			Fuse: int32(number("fuse", primeFuse)), Power: float32(min(max(number("explosion_power", blastPower), 0), 128)), State: b.readState(saved, "block_state"),
+			Fuse: int32(number("fuse", primeFuse)), Power: float32(min(max(number("yield", number("explosion_power", blastPower)), 0), 128)), State: b.readState(saved, "block_state"),
 			table: b.table,
 		}
+		e.Logic.(*Primed).Fire, _ = saved.Bool("incendiary")
 		return
 	}
 	f := &Falling{
@@ -356,7 +359,7 @@ func (l *level) runPrimed(e being, p *Primed) {
 		e.Next = e.Body
 		return
 	}
-	radius, burning := p.Power, false
+	radius, burning := p.Power, p.Fire
 	allowed := l.b.env.Listener.Priming(e, &radius, &burning)
 	l.Ents.Remove(e.ID, entity.Discarded)
 	if allowed {

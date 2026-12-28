@@ -85,7 +85,7 @@ const (
 // launchSpeeds are those of projectiles that do not fly at the usual speed.
 var launchSpeeds = map[key.Key]float64{
 	"minecraft:arrow": 3, "minecraft:spectral_arrow": 3, "minecraft:trident": 2.5, "minecraft:splash_potion": 0.5, "minecraft:lingering_potion": 0.5,
-	"minecraft:experience_bottle": 0.7,
+	"minecraft:experience_bottle": 0.7, "minecraft:firework_rocket": 0.5,
 }
 
 // EntityLaunch lets a being shoot or throw something. It returns -1 when another plugin refused.
@@ -174,6 +174,9 @@ func (a *API) add(e *entity.Entity, ask func() bool) (bool, error) {
 func (a *API) spawning(e *entity.Entity, reason string) bool {
 	if it, ok := e.Logic.(*entities.Item); ok {
 		return a.appearing(e, it.Stack)
+	}
+	if a.data.Entities[e.Type].Is("VehicleEntity") && !a.creating(e) {
+		return false
 	}
 	if !a.bus.Wants(event.KindCreatureSpawn) {
 		return true

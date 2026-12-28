@@ -121,6 +121,9 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	if was, now := LivingOf(e), LivingOf(fresh); was != nil && now != nil && was.listed == e {
 		now.listed = e
 	}
+	if was, now := cargoOf(e), cargoOf(fresh); was != nil && now != nil {
+		now.takeOver(s, was)
+	}
 	e.Logic, e.Extra, e.Tags = fresh.Logic, fresh.Extra, fresh.Tags
 	edit(e, func(b *entity.Body) { b.Size = fresh.Body.Size })
 	if l := s.Level(e); l != nil && l.Ents.ByID(e.ID) == e {

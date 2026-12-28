@@ -1,0 +1,231 @@
+package entities
+
+import (
+	"math"
+
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// Hold is what a chest or hopper on a vehicle stores. The inventory package implements it.
+type Hold interface {
+	Len() int
+	// Rev grows with every change.
+	Rev() uint64
+	Get(i int) item.Stack
+	Set(i int, st item.Stack)
+	// Put adds a stack to a slot and returns what did not fit. Take removes up to n items.
+	Put(i int, st item.Stack) item.Stack
+	Take(i int, n int32) item.Stack
+	// Retire empties it for good and returns what was in it. Whoever still holds it can neither take nor put.
+	Retire() []item.Stack
+	Watch(f func(slot int))
+	Read(*nbt.List)
+	Write() *nbt.List
+}
+
+// Stores makes what vehicles carry, and shows it to players.
+type Stores interface {
+	Hold(slots int) Hold
+	// Fill puts the content of a loot table into a hold that nobody has opened yet.
+	Fill(l *tick.Level, at geom.BlockPos, table key.Key, seed int64, into Hold)
+	Show(p *Player, vehicle *entity.Entity, v Hold) bool
+}
+
+// cargo is what a vehicle with a chest or hopper carries.
+type cargo struct {
+	hold  Hold
+	table key.Key // loot that waits for the first look
+	seed  int64
+
+	rev  uint64 // of the hold when full was counted
+	full int
+}
+
+const (
+	chestSlots  = 27
+	hopperSlots = 5
+
+	savedItems = "Items"
+	savedLoot  = "LootTable"
+	savedSeed  = "LootTableSeed"
+
+	fullest = 15 // what a comparator sees at most
+)
+
+// slotsOn returns how many slots a kind of vehicle carries.
+func slotsOn(info *registry.EntityType) int {
+	switch {
+	case info.Class == "MinecartHopper":
+		return hopperSlots
+	case info.Is("AbstractMinecartContainer"), info.Is("AbstractChestBoat"):
+		return chestSlots
+	}
+	return 0
+}
+
+// stow reads what a vehicle carries.
+func (s *Entities) stow(e *entity.Entity, c *nbt.Compound) *cargo {
+	n := slotsOn(s.Types.Info(e.Type))
+	if n == 0 || s.env.Stores == nil {
+		return nil
+	}
+	x := &cargo{hold: s.env.Stores.Hold(n)}
+	x.hold.Read(first(c.List(savedItems)))
+	if table, ok := c.String(savedLoot); ok {
+		x.table = key.Key(table)
+		x.seed, _ = c.Int64(savedSeed)
+	}
+	x.count(s)
+	if e.Extra != nil {
+		e.Extra.Delete(savedItems)
+		e.Extra.Delete(savedLoot)
+		e.Extra.Delete(savedSeed)
+	}
+	return x
+}
+
+func (x *cargo) save(c *nbt.Compound) {
+	if x == nil {
+		return
+	}
+	if x.table == "" {
+		c.Put(savedItems, x.hold.Write())
+		return
+	}
+	if c.Put(savedLoot, string(x.table)); x.seed != 0 {
+		c.Put(savedSeed, x.seed)
+	}
+}
+
+// count works out how full the hold is, from 0 to 15, as a comparator sees it.
+func (x *cargo) count(s *Entities) int {
+	if rev := x.hold.Rev(); rev != x.rev || x.full == 0 {
+		var filled float64
+		for i := range x.hold.Len() {
+			if st := x.hold.Get(i); st.Count > 0 {
+				filled += float64(st.Count) / float64(max(s.env.Items.StackSize(st), 1))
+			}
+		}
+		if x.rev, x.full = rev, 0; filled > 0 {
+			x.full = int(math.Floor(1 + filled/float64(x.hold.Len())*(fullest-1)))
+		}
+	}
+	return x.full
+}
+
+// takeOver keeps the hold of a vehicle whose state is replaced, because windows show it and others work in it.
+func (x *cargo) takeOver(s *Entities, was *cargo) {
+	for i := range min(was.hold.Len(), x.hold.Len()) {
+		if a, b := was.hold.Get(i), x.hold.Get(i); a.Count != b.Count || a.Item != b.Item || !s.same(a, b) {
+			was.hold.Set(i, b)
+		}
+	}
+	x.hold = was.hold
+}
+
+func cargoOf(e *entity.Entity) *cargo {
+	if e != nil {
+		if v, ok := e.Logic.(vessel); ok {
+			return v.hull().cargo
+		}
+	}
+	return nil
+}
+
+// Carries reports whether an entity is a vehicle that can carry something.
+func Carries(e *entity.Entity) bool { return cargoOf(e) != nil }
+
+// Cargo returns what a vehicle carries, after its loot was laid out, or nil.
+func (s *Entities) Cargo(e *entity.Entity) Hold {
+	x := cargoOf(e)
+	if x == nil {
+		return nil
+	}
+	if l := s.Level(e); x.table != "" && l != nil {
+		table := x.table
+		x.table = ""
+		s.env.Stores.Fill(l, blockAt(e.Body.Pos), table, x.seed, x.hold)
+	}
+	return x.hold
+}
+
+// Fullness returns how full what a vehicle carries is, from 0 to 15. ok is false for one that carries nothing.
+func (s *Entities) Fullness(e *entity.Entity) (n int, ok bool) {
+	if s.Cargo(e) == nil {
+		return 0, false
+	}
+	return cargoOf(e).count(s), true
+}
+
+// CargoIn returns one of the vehicles inside of a box that carry something, or nil.
+func (s *Entities) CargoIn(l *tick.Level, in geom.AABB) (found *entity.Entity) {
+	r := s.rooms[l.Index]
+	if !r.has(s.carriers) {
+		return nil
+	}
+	n := 0
+	r.ents.InBox(in, func(e *entity.Entity) bool {
+		if alive(e) && cargoOf(e) != nil {
+			if n++; s.rand.IntN(n) == 0 {
+				found = e
+			}
+		}
+		return true
+	})
+	return found
+}
+
+// showCargo shows a player what a vehicle carries.
+func (s *Entities) showCargo(p *Player, e *entity.Entity) bool {
+	v := s.Cargo(e)
+	return v != nil && s.env.Stores.Show(p, e, v)
+}
+
+// OpenOwn shows a player what the vehicle carries that it rides.
+func (s *Entities) OpenOwn(p *Player) bool {
+	r := s.roomOf(p.Entity)
+	if !alive(p.Entity) || p.Dead() || p.Vehicle == 0 || r == nil {
+		return false
+	}
+	return s.showCargo(p, r.ents.ByID(p.Vehicle))
+}
+
+const cargoReach = 4 // blocks beyond the usual reach at which a window stays open
+
+// Handles reports whether a player can go on looking into what a vehicle carries.
+func (s *Entities) Handles(p *Player, e *entity.Entity) bool {
+	return alive(e) && alive(p.Entity) && s.roomOf(e) == s.roomOf(p.Entity) && s.gapTo(p, e) <= p.Value(s.known.entityReach)+cargoReach
+}
+
+// empty empties a vehicle that goes. Whoever looks into it can take nothing any more. What it carried drops when it was destroyed.
+func (s *Entities) empty(e *entity.Entity, l *tick.Level, why entity.Removal) {
+	x := cargoOf(e)
+	if x == nil || why == entity.ChangedWorld {
+		return
+	}
+	broken := why == entity.Killed || why == entity.Discarded
+	if broken {
+		s.Cargo(e)
+	}
+	x.hold.Watch(nil)
+	list := x.hold.Retire()
+	if !broken {
+		return
+	}
+	for _, st := range list {
+		for st.Count > 0 { // more than fits into one stack
+			part := st.WithCount(min(st.Count, max(s.env.Items.StackSize(st), 1)))
+			st.Count -= part.Count
+			s.DropItem(l, e.Body.Pos, s.scattered(), part, pickedAfter)
+		}
+	}
+}
+
+// Vanish takes an entity that is no player out of the world, and what it carries falls to the ground.
+func (s *Entities) Vanish(e *entity.Entity) { s.exit(e, entity.Discarded) }

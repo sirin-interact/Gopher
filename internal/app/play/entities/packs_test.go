@@ -151,7 +151,7 @@ func TestAnimalsOfEveryVersion(t *testing.T) {
 
 func TestNothingIsLostInAnyVersion(t *testing.T) {
 	for _, version := range versions {
-		t.Run(version, func(t *testing.T) { newPackLab(t, version, &testSky{}).loseNothing() })
+		t.Run(version, func(t *testing.T) { newPackLab(t, version, &testSky{darkness: night}).loseNothing() })
 	}
 }
 

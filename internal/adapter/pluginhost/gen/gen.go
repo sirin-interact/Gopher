@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x172d1ccc7fa12861
+const Schema uint64 = 0x68a2bf929ea0f362
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -2834,7 +2834,7 @@ func (c Client) Generator(key string, name string, wanted string) (*string, erro
 	return ret, c.T.End(args)
 }
 
-var events = [114]Event{
+var events = [210]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
 	3:   {Name: "PlayerInteract", Async: false, write: eventPlayerInteract, read: answerPlayerInteract},
@@ -2922,6 +2922,11 @@ var events = [114]Event{
 	111: {Name: "PlayerCustomClick", Async: false, write: eventPlayerCustomClick, read: answerPlayerCustomClick},
 	112: {Name: "WorldSave", Async: false, write: eventWorldSave, read: answerWorldSave},
 	113: {Name: "ChunkGenerate", Async: true, write: eventChunkGenerate, read: answerChunkGenerate},
+	205: {Name: "VehicleCreate", Async: false, write: eventVehicleCreate, read: answerVehicleCreate},
+	206: {Name: "VehicleDestroy", Async: false, write: eventVehicleDestroy, read: answerVehicleDestroy},
+	207: {Name: "FireworkExplode", Async: false, write: eventFireworkExplode, read: answerFireworkExplode},
+	208: {Name: "PlayerElytraBoost", Async: false, write: eventPlayerElytraBoost, read: answerPlayerElytraBoost},
+	209: {Name: "EntityPlace", Async: false, write: eventEntityPlace, read: answerEntityPlace},
 }
 
 func eventPlayerJoin(res *msg.Writer, ev event.Event) bool {
@@ -5007,4 +5012,93 @@ func answerChunkGenerate(args *msg.Reader, ev event.Event) error {
 		*e = next
 	}
 	return err
+}
+
+func eventVehicleCreate(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.VehicleCreate)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	return true
+}
+
+func answerVehicleCreate(args *msg.Reader, ev event.Event) error {
+	ev.(*event.VehicleCreate).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventVehicleDestroy(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.VehicleDestroy)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.By)
+	return true
+}
+
+func answerVehicleDestroy(args *msg.Reader, ev event.Event) error {
+	ev.(*event.VehicleDestroy).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventFireworkExplode(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.FireworkExplode)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	return true
+}
+
+func answerFireworkExplode(args *msg.Reader, ev event.Event) error {
+	ev.(*event.FireworkExplode).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventPlayerElytraBoost(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.PlayerElytraBoost)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.ID)
+	res.Item(e.It)
+	res.U8(e.Hand)
+	res.Bool(e.Consume)
+	return true
+}
+
+func answerPlayerElytraBoost(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.PlayerElytraBoost)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Consume = args.Bool()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventEntityPlace(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.EntityPlace)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.ID)
+	res.Pos(e.Block)
+	res.U8(e.Face)
+	res.U8(e.Hand)
+	return true
+}
+
+func answerEntityPlace(args *msg.Reader, ev event.Event) error {
+	ev.(*event.EntityPlace).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
 }

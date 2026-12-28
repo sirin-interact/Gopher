@@ -1,0 +1,238 @@
+package entities
+
+import (
+	"math"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// rocket is what only firework rockets have.
+type rocket struct {
+	life, lasts int32 // ticks it has flown, and after how many it explodes
+	aimed       bool  // it flies straight on instead of up
+	pulls       entity.ID
+}
+
+const (
+	rocketItem  key.Key = "minecraft:firework_rocket"
+	rocketClass         = "FireworkRocketEntity"
+	savedRocket         = "FireworksItem"
+
+	rocketSide  = 1.15 // it gets faster to the sides, unless something is in the way
+	rocketRise  = 0.04
+	rocketStart = 0.05
+	rocketShake = 0.002297
+	stageTicks  = 10 // for each gunpowder, and one more
+
+	bangReach  = 5.0
+	bangDamage = 5 // and two points for each star
+	starDamage = 2
+
+	rocketForce  = 1.6 // of a crossbow that shoots rockets
+	rocketWear   = 3
+	rocketOffset = 0.15
+)
+
+func (s *Entities) isRocket(kind registry.ID) bool { return s.Types.Info(kind).Class == rocketClass }
+
+// rocketLife returns how long a rocket flies.
+func (s *Entities) rocketLife(st item.Stack) int32 {
+	return stageTicks*(1+max(number(s.compoundPart(st, rocketPart), "flight_duration", 0), 0)) + s.rand.Int32N(6) + s.rand.Int32N(7)
+}
+
+func (s *Entities) newRocket(st item.Stack) *rocket {
+	return &rocket{lasts: s.rocketLife(st), aimed: true}
+}
+
+func (x *Projectile) loadRocket(s *Entities, c *nbt.Compound) {
+	r := s.newRocket(x.Item)
+	r.life, r.lasts = number(c, "Life", 0), number(c, "LifeTime", r.lasts)
+	r.aimed, _ = c.Bool("ShotAtAngle")
+	x.rocket = r
+}
+
+func (r *rocket) save(s *Entities, x *Projectile, c *nbt.Compound) {
+	c.Put("Life", r.life).Put("LifeTime", r.lasts).PutBool("ShotAtAngle", r.aimed)
+	if x.Item.Count > 0 {
+		c.Put(savedRocket, s.env.Items.Encode(x.Item))
+	}
+}
+
+// soar moves a rocket. One that pulls somebody along stays with it.
+func (x *Projectile) soar(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
+	b, r := &e.Next, x.rocket
+	before := len(x.deeds)
+	if o := w.room.ents.ByID(r.pulls); r.pulls != 0 {
+		if o == nil {
+			return append(dst, removeLater(e.ID))
+		}
+		b.Pos, b.Vel = o.Body.Pos, geom.Vec3{}
+		if p, ok := o.Logic.(*Player); ok {
+			b.Vel = p.went
+		}
+	} else {
+		if _, ok := w.room.Blocks.Get(blockAt(plus(b.Pos, b.Vel))); !ok {
+			return dst // it waits for the chunk
+		}
+		if !r.aimed {
+			b.Vel.X, b.Vel.Y, b.Vel.Z = b.Vel.X*rocketSide, b.Vel.Y+rocketRise, b.Vel.Z*rocketSide
+		}
+		x.turn(b, b.Vel)
+		from := b.Pos
+		if x.fly(w, e, b, b.Vel) || len(x.deeds) > before {
+			b.Vel = geom.Vec3{X: b.Pos.X - from.X, Y: b.Pos.Y - from.Y, Z: b.Pos.Z - from.Z}
+		}
+		x.struck = x.struck[:0]
+	}
+	if r.life++; r.life > r.lasts || r.life == 1 || len(x.deeds) > before {
+		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.work})
+	}
+	return dst
+}
+
+// ignites lets a rocket do in this tick what others notice.
+func (s *Entities) ignites(e *entity.Entity, x *Projectile) {
+	r := s.roomOf(e)
+	if x.rocket.life == 1 {
+		s.sound(r.Level, e.Body.Pos, "minecraft:entity.firework_rocket.launch", sourceNeutral, 3, 1)
+	}
+	for i := 0; i < len(x.deeds) && alive(e); i++ {
+		d := x.deeds[i]
+		h := Impact{Block: d.hit.Block, Face: d.hit.Face, At: d.hit.At}
+		if d.other != 0 {
+			if h.Entity = r.ents.ByID(d.other); h.Entity == nil {
+				continue
+			}
+		}
+		if !s.env.Listener.Striking(e, &h) || !s.in(r, e) {
+			continue
+		}
+		if h.Entity == nil && s.feeling != nil {
+			if s.feeling.Strike(r.Level, h.Block, h.Face, h.At, e); !s.in(r, e) {
+				break
+			}
+		}
+		if h.Entity != nil || s.stars(x.Item) > 0 {
+			s.bang(e, x)
+		}
+	}
+	if x.deeds = x.deeds[:0]; alive(e) && x.rocket.life > x.rocket.lasts {
+		s.bang(e, x)
+	}
+}
+
+// stars returns how many explosions a rocket has.
+func (s *Entities) stars(st item.Stack) int {
+	return first(s.compoundPart(st, rocketPart).List("explosions")).Len()
+}
+
+// bang is the end of a rocket. Clients draw its stars.
+func (s *Entities) bang(e *entity.Entity, x *Projectile) {
+	if !s.env.Listener.Bursting(e) || !alive(e) {
+		if alive(e) {
+			s.exit(e, entity.Discarded)
+		}
+		return
+	}
+	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.fireworks})
+	if n := s.stars(x.Item); n > 0 {
+		s.singe(e, x, float32(bangDamage+starDamage*n))
+	}
+	if alive(e) {
+		s.exit(e, entity.Discarded)
+	}
+}
+
+func (s *Entities) singe(e *entity.Entity, x *Projectile, most float32) {
+	r, at := s.roomOf(e), e.Body.Pos
+	src := Source{Type: s.Damage("minecraft:fireworks").Type, By: s.shooterOf(e, x), Direct: e}
+	pulled := r.ents.ByID(x.rocket.pulls)
+	if alive(pulled) {
+		s.Hurt(pulled, src, most)
+	}
+	var near []*entity.Entity
+	r.ents.InBox(entity.Grow(e.Body.Box(), bangReach, bangReach, bangReach), func(o *entity.Entity) bool {
+		if LivingOf(o) != nil && o != pulled && between(o.Body.Pos, at) <= bangReach*bangReach {
+			near = append(near, o)
+		}
+		return true
+	})
+	for _, o := range near {
+		if !s.in(r, o) || !s.in(r, e) {
+			continue
+		}
+		for _, share := range [...]float64{0, 0.5} {
+			to := o.Body.Pos
+			to.Y += float64(o.Body.Size.Height) * share
+			if _, blocked := r.space.Trace(at, to); !blocked {
+				far := math.Sqrt(between(o.Body.Pos, at))
+				s.Hurt(o, src, most*float32(math.Sqrt((bangReach-far)/bangReach)))
+				break
+			}
+		}
+	}
+}
+
+// pull lets a rocket carry a player along who glides. It returns false when nobody glides, or somebody objects.
+func (s *Entities) pull(p *Player, off bool, st item.Stack) bool {
+	if !p.Flag(s.known.flags, flagGliding) {
+		return false
+	}
+	e := s.rocketAt(st, p.Body.Pos)
+	if e == nil {
+		return false
+	}
+	x, uses := e.Logic.(*Projectile), true
+	x.shooter, x.Owner, x.rocket.pulls = p.ID, p.UUID, p.ID
+	e.SetInt(s.Types.Slot(rocketClass, "DATA_ATTACHED_TO_TARGET"), int32(p.ID))
+	if !s.env.Listener.Boosting(p, e, st, off, &uses) || !alive(p.Entity) || !s.env.Listener.Launching(e, p.Entity) || !alive(p.Entity) {
+		return false
+	}
+	s.enter(e, s.Level(p.Entity))
+	if uses {
+		p.use(p.slot(off), st)
+	}
+	return true
+}
+
+// rocketAt makes a rocket that is about to rise.
+func (s *Entities) rocketAt(st item.Stack, at geom.Vec3) *entity.Entity {
+	kind := s.Types.ID(rocketItem)
+	if kind == registry.None {
+		return nil
+	}
+	e := s.Types.New(s.NewID(), s.newUUID(), kind)
+	x := &Projectile{Item: st.WithCount(1), flight: s.flights[kind], dice: dice(s.rand.Uint64()), rocket: s.newRocket(st)}
+	x.rocket.aimed, e.Logic = false, x
+	shake := func() float64 { return (s.rand.Float64() - s.rand.Float64()) * rocketShake }
+	e.Body.Pos, e.Body.Vel = bounded(at), geom.Vec3{X: shake(), Y: rocketStart, Z: shake()}
+	e.Next = e.Body
+	s.wrap(e, x)
+	return e
+}
+
+// setOff lets a player start a rocket from the side of a block.
+func (s *Entities) setOff(p *Player, st item.Stack, at geom.Vec3, side geom.Face) bool {
+	if p.Flag(s.known.flags, flagGliding) {
+		return false
+	}
+	way := facing(side)
+	e := s.rocketAt(st, plus(at, overlay(way, rocketOffset, rocketOffset, rocketOffset)))
+	if e == nil {
+		return false
+	}
+	x := e.Logic.(*Projectile)
+	x.shooter, x.Owner = p.ID, p.UUID
+	if !s.env.Listener.Launching(e, p.Entity) || !alive(p.Entity) {
+		return false
+	}
+	s.enter(e, s.Level(p.Entity))
+	return true
+}

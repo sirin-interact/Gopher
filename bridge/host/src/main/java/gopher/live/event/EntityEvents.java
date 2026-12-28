@@ -1,5 +1,6 @@
 package gopher.live.event;
 
+import com.destroystokyo.paper.event.player.PlayerElytraBoostEvent;
 import com.google.common.base.Function;
 import gopher.gen.Blast;
 import gopher.gen.Bolt;
@@ -27,6 +28,7 @@ import org.bukkit.block.Block;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.damage.DamageType;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.Firework;
 import org.bukkit.entity.Hanging;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.LightningStrike;
@@ -49,6 +51,7 @@ import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.EntityInteractEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
+import org.bukkit.event.entity.EntityPlaceEvent;
 import org.bukkit.event.entity.EntityPortalEvent;
 import org.bukkit.event.entity.EntityRegainHealthEvent;
 import org.bukkit.event.entity.EntityShootBowEvent;
@@ -56,6 +59,7 @@ import org.bukkit.event.entity.EntitySpawnEvent;
 import org.bukkit.event.entity.EntityTargetEvent;
 import org.bukkit.event.entity.EntityTargetLivingEntityEvent;
 import org.bukkit.event.entity.ExplosionPrimeEvent;
+import org.bukkit.event.entity.FireworkExplodeEvent;
 import org.bukkit.event.entity.ItemSpawnEvent;
 import org.bukkit.event.entity.PotionSplashEvent;
 import org.bukkit.event.entity.ProjectileHitEvent;
@@ -65,7 +69,9 @@ import org.bukkit.event.hanging.HangingBreakEvent;
 import org.bukkit.event.hanging.HangingPlaceEvent;
 import org.bukkit.event.player.PlayerAttemptPickupItemEvent;
 import org.bukkit.event.player.PlayerPickupItemEvent;
+import org.bukkit.event.vehicle.VehicleCreateEvent;
 import org.bukkit.event.vehicle.VehicleDamageEvent;
+import org.bukkit.event.vehicle.VehicleDestroyEvent;
 import org.bukkit.event.vehicle.VehicleEnterEvent;
 import org.bukkit.event.vehicle.VehicleExitEvent;
 import org.bukkit.event.vehicle.VehicleMoveEvent;
@@ -84,6 +90,8 @@ final class EntityEvents {
             Enums.table(LightningStrikeEvent.Cause.class, Bolt.values(), LightningStrikeEvent.Cause.UNKNOWN);
     private static final MethodHandle VEHICLE_DAMAGE = Constructors.of(MethodType.methodType(
             VehicleDamageEvent.class, Vehicle.class, DamageSource.class, Entity.class, double.class));
+    private static final MethodHandle VEHICLE_DESTROY = Constructors.of(MethodType.methodType(
+            VehicleDestroyEvent.class, Vehicle.class, DamageSource.class, Entity.class));
     private static final MethodHandle HANGING_BREAK = Constructors.of(MethodType.methodType(HangingBreakByEntityEvent.class,
             Hanging.class, Entity.class, DamageSource.class, HangingBreakEvent.RemoveCause.class));
 
@@ -114,6 +122,11 @@ final class EntityEvents {
         bridge.on(Events.EntityPortal.NUMBER, EntityEvents::ported, EntityPortalEvent.class);
         bridge.on(Events.ExplosionPrime.NUMBER, EntityEvents::primed, ExplosionPrimeEvent.class);
         bridge.on(Events.VehicleEnter.NUMBER, EntityEvents::boarded, VehicleEnterEvent.class, VehicleExitEvent.class);
+        bridge.on(Events.VehicleCreate.NUMBER, EntityEvents::created, VehicleCreateEvent.class);
+        bridge.on(Events.VehicleDestroy.NUMBER, EntityEvents::wrecked, VehicleDestroyEvent.class);
+        bridge.on(Events.FireworkExplode.NUMBER, EntityEvents::burst, FireworkExplodeEvent.class);
+        bridge.on(Events.PlayerElytraBoost.NUMBER, EntityEvents::boosted, PlayerElytraBoostEvent.class);
+        bridge.on(Events.EntityPlace.NUMBER, EntityEvents::placed, EntityPlaceEvent.class);
         bridge.on(Events.LightningStrike.NUMBER, EntityEvents::struck, LightningStrikeEvent.class);
     }
 
@@ -377,6 +390,40 @@ final class EntityEvents {
         EventBridge.call(e, e.exit()
                 ? new VehicleExitEvent(vehicle, Wire.entity(e.by(), LivingEntity.class))
                 : new VehicleEnterEvent(vehicle, Wire.entity(e.by(), Entity.class)));
+    }
+
+    private static void created(Events.VehicleCreate e) {
+        EventBridge.call(e, new VehicleCreateEvent(Wire.entity(e.id(), Vehicle.class)));
+    }
+
+    private static void wrecked(Events.VehicleDestroy e) {
+        Entity by = Wire.entity(e.by());
+        DamageSource source = DamageSources.of(DamageType.GENERIC, by, by, null);
+        try {
+            EventBridge.call(e, (VehicleDestroyEvent) VEHICLE_DESTROY.invokeExact(Wire.entity(e.id(), Vehicle.class), source, by));
+        } catch (Throwable failure) {
+            throw Failures.unchecked(failure);
+        }
+    }
+
+    private static void burst(Events.FireworkExplode e) {
+        EventBridge.call(e, new FireworkExplodeEvent(Wire.entity(e.id(), Firework.class)));
+    }
+
+    private static void boosted(Events.PlayerElytraBoost e) {
+        PlayerElytraBoostEvent event = new PlayerElytraBoostEvent(Wire.entity(e.p(), Player.class), Wire.item(e.it()),
+                Wire.entity(e.id(), Firework.class), Wire.hand(e.hand()));
+        event.setShouldConsume(e.consume());
+        EventBridge.call(e, event);
+        if (event.shouldConsume() != e.consume()) {
+            e.consume(event.shouldConsume());
+        }
+    }
+
+    private static void placed(Events.EntityPlace e) {
+        Entity entity = Wire.entity(e.id(), Entity.class);
+        EventBridge.call(e, new EntityPlaceEvent(entity, Wire.entity(e.p(), Player.class), Wire.block(entity, e.block()),
+                Places.face(e.face()), Wire.hand(e.hand())));
     }
 
     /** The core tells only the place. Nobody can find the bolt before it has struck. */

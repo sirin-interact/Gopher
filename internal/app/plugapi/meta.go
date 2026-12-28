@@ -114,6 +114,9 @@ func (o ops) EntityMeta(id int32, name string) (any, error) {
 	if name == "" {
 		return all, nil
 	}
+	if v, ok := blastOf(all, name); ok {
+		return v, nil
+	}
 	if v, ok := all.Get(name); ok {
 		if s, known := o.api.stateOf(v); name == savedState && known {
 			return int32(s), nil
@@ -121,6 +124,30 @@ func (o ops) EntityMeta(id int32, name string) (any, error) {
 		return v, nil
 	}
 	return nbt.NewCompound(), nil
+}
+
+// What plugins call the strength of an explosion, and whether it leaves fire.
+const (
+	blastYield = "yield"
+	blastFire  = "incendiary"
+)
+
+// blastOf answers for an entity that explodes and whose saved form has other names for that.
+func blastOf(saved *nbt.Compound, name string) (any, bool) {
+	if _, own := saved.Get(name); own || name != blastYield && name != blastFire {
+		return nil, false
+	}
+	for _, power := range [...]string{"explosion_power", "ExplosionPower"} {
+		v, ok := saved.Float64(power)
+		switch {
+		case !ok:
+		case name == blastYield:
+			return float32(v), true
+		default:
+			return truth(power == "ExplosionPower"), true // only fireballs do unless they are told not to
+		}
+	}
+	return nil, false
 }
 
 func floats(v ...float32) *nbt.List {
@@ -231,6 +258,13 @@ func (o ops) EntitySetMeta(id int32, name string, v any) error {
 // replaceSynced also changes what the game goes by where a field only shows it.
 func (a *API) replaceSynced(e *entity.Entity, s entity.Slot, x any) error {
 	switch e.Logic.(type) {
+	case *entities.Projectile:
+		if s == a.known.kinds[e.Type].item {
+			st, _ := x.(item.Stack)
+			if a.game.Entities.Wrap(e, st) {
+				return nil
+			}
+		}
 	case *entities.Item:
 		if s == a.known.kinds[e.Type].item {
 			st, _ := x.(item.Stack)
@@ -289,6 +323,10 @@ func (a *API) setSaved(e *entity.Entity, name string, v any, clear bool) error {
 	}
 	if err := a.game.Entities.Rewrite(e, a.named(c)); err != nil {
 		return fmt.Errorf("%w: %w", ErrArgument, err)
+	}
+	// Falling blocks and lit TNT belong to the blocks, which read them again.
+	if l := a.game.Entities.Level(e); e.Logic == nil && a.game.Entered != nil && l != nil && l.Ents.ByID(e.ID) == e {
+		a.game.Entered(l, e)
 	}
 	return nil
 }

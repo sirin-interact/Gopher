@@ -424,3 +424,12 @@ event 112 WorldSave main E2 { w world; }
 // Makes a chunk of a world with a generator of a plugin. Sections and biomes begin at the bottom of the world and have the forms of block.section and
 // block.biomes. A list that is too short stands for air and for the biome 0. What comes from the core is what is underneath.
 event 113 ChunkGenerate async E2 { w world; x i32; z i32; mut sections list<bytes>; mut biomes list<bytes>; mut tiles list<nbt>; mut entities list<nbt>; }
+
+// ---- vehicles and what players put down or shoot ------------------------------------------------------------------
+// VehicleCreate and FireworkExplode come before the vehicle is in the world and before the rocket explodes. A rocket that must not explode is gone all the same.
+event 205 VehicleCreate main cancel E2 { id entity; }
+event 206 VehicleDestroy main cancel E2 { id entity; by entity; }
+event 207 FireworkExplode main cancel E2 { id entity; }
+event 208 PlayerElytraBoost main cancel E2 { p player; id entity; it item; hand u8; mut consume bool; }
+// The block is the one that was clicked, or the one where a boat gets on the water.
+event 209 EntityPlace main cancel E2 { p player; id entity; block pos; face u8; hand u8; }

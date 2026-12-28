@@ -59,6 +59,7 @@ type Player struct {
 	HealthScale float32
 
 	went        geom.Vec3 // since the last tick
+	cushion     *float64  // height from which on a fall counts, after a push by its own wind charge
 	swung       int32     // ticks since its last hit
 	wants       uint8     // what its client wants a vehicle to do
 	put         bool      // moved by the server without a teleport

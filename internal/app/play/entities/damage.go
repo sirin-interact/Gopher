@@ -76,7 +76,7 @@ type hurt struct {
 	ignoresResistance, ignoresShields        bool
 	ignoresEnchantments, ignoresInvulnerable bool
 	ignoresCooldown, noKnockback             bool
-	onHelmet                                 bool
+	onHelmet, blast                          bool
 }
 
 var painSounds = map[string]key.Key{
@@ -112,7 +112,7 @@ func (s *Entities) readDamageTypes() {
 			"bypasses_armor": &h.ignoresArmor, "bypasses_effects": &h.ignoresEffects, "bypasses_resistance": &h.ignoresResistance, "bypasses_shield": &h.ignoresShields,
 			"bypasses_enchantments": &h.ignoresEnchantments, "bypasses_invulnerability": &h.ignoresInvulnerable,
 			"bypasses_cooldown": &h.ignoresCooldown, "no_knockback": &h.noKnockback,
-			"damages_helmet": &h.onHelmet,
+			"damages_helmet": &h.onHelmet, "is_explosion": &h.blast,
 		} {
 			*to = s.data.Tagged(damageTypes, "minecraft:"+tag, id)
 		}

@@ -116,6 +116,9 @@ func (g bodies) Save(e *entity.Entity) *nbt.Compound {
 		p.count(custom, leaves, 1)
 	}
 	c := g.entities.SavePlayer(p.body)
+	if p.session != nil && p.session.Gone() {
+		g.entities.TakeVehicle(p.body, c)
+	}
 	if g.opt.Statistics {
 		c.Put(savedTally, p.tally.save(g.now))
 	}
@@ -256,6 +259,8 @@ func (g *Game) handle() {
 			g.entities.SetGliding(p.body, true)
 		case in.StopSleeping:
 			g.entities.WakeUp(p.body)
+		case in.OpenVehicleInventory:
+			g.entities.OpenOwn(p.body)
 		}
 	})
 	on(g, func(p *person, m in.Swing) {

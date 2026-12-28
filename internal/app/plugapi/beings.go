@@ -338,6 +338,61 @@ func (b beings) Cracking(e, by *entity.Entity, points *float32) bool {
 	return !x.Cancelled
 }
 
+func (b beings) Creating(vehicle *entity.Entity) bool { return b.creating(vehicle) }
+
+// creating asks about a vehicle that is about to appear, however that comes.
+func (a *API) creating(vehicle *entity.Entity) bool {
+	if !a.bus.Wants(event.KindVehicleCreate) {
+		return true
+	}
+	return a.introducing(vehicle, func() bool {
+		x := event.VehicleCreate{ID: idOf(vehicle)}
+		a.bus.Fire(&x)
+		return !x.Cancelled
+	})
+}
+
+func (b beings) Wrecking(vehicle, by *entity.Entity) bool {
+	if !b.bus.Wants(event.KindVehicleDestroy) {
+		return true
+	}
+	x := event.VehicleDestroy{ID: idOf(vehicle), By: idOf(by)}
+	b.bus.Fire(&x)
+	return !x.Cancelled
+}
+
+func (b beings) Settling(p *entities.Player, e *entity.Entity, at geom.BlockPos, side geom.Face, off bool) bool {
+	if !b.bus.Wants(event.KindEntityPlace) {
+		return true
+	}
+	return b.introducing(e, func() bool {
+		x := event.EntityPlace{P: idOf(p.Entity), ID: idOf(e), Block: at, Face: uint8(side), Hand: handOf(off)}
+		b.bus.Fire(&x)
+		return !x.Cancelled
+	})
+}
+
+func (b beings) Bursting(rocket *entity.Entity) bool {
+	if !b.bus.Wants(event.KindFireworkExplode) {
+		return true
+	}
+	x := event.FireworkExplode{ID: idOf(rocket)}
+	b.bus.Fire(&x)
+	return !x.Cancelled
+}
+
+func (b beings) Boosting(p *entities.Player, rocket *entity.Entity, st item.Stack, off bool, uses *bool) bool {
+	if !b.bus.Wants(event.KindPlayerElytraBoost) {
+		return true
+	}
+	return b.introducing(rocket, func() bool {
+		x := event.PlayerElytraBoost{P: idOf(p.Entity), ID: idOf(rocket), It: st, Hand: handOf(off), Consume: *uses}
+		b.bus.Fire(&x)
+		*uses = x.Consume
+		return !x.Cancelled
+	})
+}
+
 func (b beings) Rolls() bool { return b.bus.Wants(event.KindVehicleMove) }
 
 func (b beings) Rolled(e *entity.Entity, from entity.Body) {

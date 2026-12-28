@@ -97,6 +97,11 @@ const (
 	KindPlayerCustomClick       Kind = 111
 	KindWorldSave               Kind = 112
 	KindChunkGenerate           Kind = 113
+	KindVehicleCreate           Kind = 205
+	KindVehicleDestroy          Kind = 206
+	KindFireworkExplode         Kind = 207
+	KindPlayerElytraBoost       Kind = 208
+	KindEntityPlace             Kind = 209
 )
 
 func (c *Cancel) SetCancelled(v bool) { c.Cancelled = v }
@@ -1014,3 +1019,47 @@ type ChunkGenerate struct { // event 113
 }
 
 func (*ChunkGenerate) Kind() Kind { return KindChunkGenerate }
+
+type VehicleCreate struct { // event 205
+	Cancel
+	ID int32
+}
+
+func (*VehicleCreate) Kind() Kind { return KindVehicleCreate }
+
+type VehicleDestroy struct { // event 206
+	Cancel
+	ID int32
+	By int32
+}
+
+func (*VehicleDestroy) Kind() Kind { return KindVehicleDestroy }
+
+type FireworkExplode struct { // event 207
+	Cancel
+	ID int32
+}
+
+func (*FireworkExplode) Kind() Kind { return KindFireworkExplode }
+
+type PlayerElytraBoost struct { // event 208
+	Cancel
+	P       int32
+	ID      int32
+	It      item.Stack
+	Hand    uint8
+	Consume bool // mut
+}
+
+func (*PlayerElytraBoost) Kind() Kind { return KindPlayerElytraBoost }
+
+type EntityPlace struct { // event 209
+	Cancel
+	P     int32
+	ID    int32
+	Block geom.BlockPos
+	Face  uint8
+	Hand  uint8
+}
+
+func (*EntityPlace) Kind() Kind { return KindEntityPlace }

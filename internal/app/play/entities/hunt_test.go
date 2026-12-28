@@ -429,3 +429,5 @@ func TestTargetsAreAskedFor(t *testing.T) {
 	equal(t, "target", TargetOf(z), 0)
 	equal(t, "a cow that hunts", b.SetTarget(cow, q.Entity, AimByPlugin), false)
 }
+
+func (*testBlasts) Gust(*tick.Level, geom.Vec3, float32, float32, *entity.Entity) {}

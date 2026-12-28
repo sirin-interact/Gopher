@@ -32,7 +32,7 @@ type sounds struct {
 	SpongeAbsorb, SpongeDry, TntPrimed, Explode, ComposterEmpty, ComposterReady, BellUse                               registry.ID
 	DripleafDown, DripleafUp, BerriesPick, CaveVinesPick, HiveShear, ChestOpen, ChestClose                             registry.ID
 	BarrelOpen, BarrelClose, ShulkerOpen, ShulkerClose, BulbOn, BulbOff, PumpkinCarve                                  registry.ID
-	CakeCandle, TurtleCrack, TurtleBreak, EggHatch                                                                     registry.ID
+	CakeCandle, TurtleCrack, TurtleBreak, EggHatch, WindBurst                                                          registry.ID
 }
 
 var soundNames = map[string]string{
@@ -51,6 +51,7 @@ var soundNames = map[string]string{
 	"BarrelOpen": "block.barrel.open", "BarrelClose": "block.barrel.close", "ShulkerOpen": "block.shulker_box.open", "ShulkerClose": "block.shulker_box.close",
 	"BulbOn": "block.copper_bulb.turn_on", "BulbOff": "block.copper_bulb.turn_off", "PumpkinCarve": "block.pumpkin.carve",
 	"CakeCandle": "block.cake.add_candle", "TurtleCrack": "entity.turtle.egg_crack",
+	"WindBurst":   "entity.wind_charge.wind_burst",
 	"TurtleBreak": "entity.turtle.egg_break", "EggHatch": "entity.turtle.egg_hatch"}
 
 func (b *Blocks) findSounds() {

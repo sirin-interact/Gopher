@@ -97,6 +97,11 @@ public final class Events {
             case 111 -> new PlayerCustomClick(in);
             case 112 -> new WorldSave(in);
             case 113 -> new ChunkGenerate(in);
+            case 205 -> new VehicleCreate(in);
+            case 206 -> new VehicleDestroy(in);
+            case 207 -> new FireworkExplode(in);
+            case 208 -> new PlayerElytraBoost(in);
+            case 209 -> new EntityPlace(in);
             default -> throw new IllegalArgumentException("unknown event " + number);
         };
         in.end();
@@ -3978,6 +3983,158 @@ public final class Events {
             if ((changed & 0x8) != 0) {
                 out.list(this.entities, Out::bytes);
             }
+        }
+    }
+
+    public static final class VehicleCreate extends Event {
+        public static final int NUMBER = 205;
+        private final int id;
+
+        VehicleCreate(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class VehicleDestroy extends Event {
+        public static final int NUMBER = 206;
+        private final int id;
+        private final int by;
+
+        VehicleDestroy(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.by = in.i32();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int by() {
+            return this.by;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class FireworkExplode extends Event {
+        public static final int NUMBER = 207;
+        private final int id;
+
+        FireworkExplode(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class PlayerElytraBoost extends Event {
+        public static final int NUMBER = 208;
+        private final int p;
+        private final int id;
+        private final Item it;
+        private final int hand;
+        private boolean consume;
+
+        PlayerElytraBoost(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.id = in.i32();
+            this.it = in.item();
+            this.hand = in.u8();
+            this.consume = in.bool();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public Item it() {
+            return this.it;
+        }
+
+        public int hand() {
+            return this.hand;
+        }
+
+        public boolean consume() {
+            return this.consume;
+        }
+
+        public void consume(boolean v) {
+            this.consume = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.bool(this.consume);
+            }
+        }
+    }
+
+    public static final class EntityPlace extends Event {
+        public static final int NUMBER = 209;
+        private final int p;
+        private final int id;
+        private final Pos block;
+        private final int face;
+        private final int hand;
+
+        EntityPlace(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.id = in.i32();
+            this.block = in.pos();
+            this.face = in.u8();
+            this.hand = in.u8();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public int face() {
+            return this.face;
+        }
+
+        public int hand() {
+            return this.hand;
+        }
+
+        @Override
+        void body(Out out) {
         }
     }
 }

@@ -212,7 +212,7 @@ func (b *lab) magic(r *rand.Rand, at Place, some *entity.Entity) {
 	case 8:
 		if alive(p.Entity) {
 			b.hold(p, oneOf("cow_spawn_egg", "minecart", "oak_boat"), 2)
-			b.UseOn(p, off, block, geom.Face(r.IntN(6)))
+			b.UseOn(p, off, block, geom.Face(r.IntN(6)), [3]float32{0.5, 1, 0.5})
 		}
 	}
 }

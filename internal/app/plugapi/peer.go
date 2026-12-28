@@ -154,6 +154,9 @@ func (a *API) goodbye(e *entity.Entity) {
 	if _, player := e.Logic.(*entities.Player); player || !e.Seen {
 		return
 	}
+	if entities.Carries(e) {
+		a.shelves.dropHolder(int32(e.ID))
+	}
 	now := e
 	if e.Removed == entity.ChangedWorld {
 		if there := a.byUUID(e.UUID); there != nil {

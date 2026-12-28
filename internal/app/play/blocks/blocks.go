@@ -109,6 +109,9 @@ type Beings interface {
 	// the stack, and false when this kind has nothing to do here.
 	Dispense(at Place, way geom.Face, kind string, s item.Stack, how *registry.Dispense) (item.Stack, bool)
 	PlayerNear(l *tick.Level, at geom.Vec3, distance float64) bool
+	// CargoIn returns a vehicle inside of a box that carries something, and what that is, or nil. Cargo asks one vehicle.
+	CargoIn(l *tick.Level, in geom.AABB) (*entity.Entity, Inventory)
+	Cargo(*entity.Entity) Inventory
 	// Blasted shows an explosion to the players near. pushed holds what it did to the speed of everybody.
 	Blasted(l *tick.Level, m *out.Explosion, pushed map[entity.ID]geom.Vec3)
 }
@@ -202,6 +205,7 @@ type Blocks struct {
 	vegetation           block.Set
 	snow                 block.Set
 	small, large         registry.ID // particles of explosions
+	breath, storm        registry.ID // and of gusts
 	arrows, carts, boats []bool      // by entity type
 
 	diggers  map[entity.ID]*digger

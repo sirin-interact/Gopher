@@ -77,14 +77,18 @@ func (s *Entities) shove(o, by *entity.Entity, points float32) {
 
 // Reaches reports whether a player is close enough to an entity to touch it.
 func (s *Entities) Reaches(p *Player, e *entity.Entity) bool {
+	return s.gapTo(p, e) < p.Value(s.known.entityReach)+lagReach
+}
+
+// gapTo returns the distance between the eyes of a player and the box of an entity.
+func (s *Entities) gapTo(p *Player, e *entity.Entity) float64 {
 	eyes := p.Body.Pos
 	eyes.Y += float64(s.eye(p.Entity))
 	b := e.Body.Box()
 	d := geom.Vec3{
 		X: max(b.Min.X-eyes.X, 0, eyes.X-b.Max.X), Y: max(b.Min.Y-eyes.Y, 0, eyes.Y-b.Max.Y), Z: max(b.Min.Z-eyes.Z, 0, eyes.Z-b.Max.Z),
 	}
-	reach := p.Value(s.known.entityReach) + lagReach
-	return d.X*d.X+d.Y*d.Y+d.Z*d.Z < reach*reach
+	return math.Sqrt(d.X*d.X + d.Y*d.Y + d.Z*d.Z)
 }
 
 // force returns how much of the pause since the last hit is over, from 0 to 1.
@@ -147,9 +151,11 @@ func (s *Entities) Attack(p *Player, e *entity.Entity) bool {
 	if !alive(p.Entity) || !alive(e) || e == p.Entity || p.Dead() || p.Mode == Spectator || s.roomOf(e) != s.roomOf(p.Entity) || !s.Reaches(p, e) {
 		return false
 	}
-	switch e.Logic.(type) {
-	case thing, *Projectile:
+	switch x := e.Logic.(type) {
+	case thing:
 		return false
+	case *Projectile:
+		return s.deflect(p, e, x)
 	}
 	x := s.blowOf(p, e)
 	p.swung = 0

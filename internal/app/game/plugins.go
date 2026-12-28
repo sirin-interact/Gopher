@@ -98,7 +98,12 @@ func (g *Game) windowsOf(p *entities.Player) container.Listener {
 }
 
 func (g *Game) blockEvents() bind.Events {
-	return bind.Events{Bus: g.opt.Plugins.Bus, Holder: func(at blocks.Place) int32 { return g.api.HolderOf(at.Level, at.Pos, false) }}
+	return bind.Events{Bus: g.opt.Plugins.Bus, Holder: func(at blocks.Place) int32 {
+		if at.Cart != nil {
+			return g.api.CargoOf(at.Cart)
+		}
+		return g.api.HolderOf(at.Level, at.Pos, false)
+	}}
 }
 
 // yard is what plugins do to blocks.

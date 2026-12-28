@@ -16,6 +16,8 @@ import (
 type Blasts interface {
 	// Explode hurts what is near and breaks blocks unless it spares them. source is what explodes.
 	Explode(l *tick.Level, at geom.Vec3, power float32, fire, spares bool, source *entity.Entity)
+	// Gust pushes everybody near away and does no harm.
+	Gust(l *tick.Level, at geom.Vec3, power, push float32, source *entity.Entity)
 }
 
 // --- creepers -----------------------------------------------------------------------------------------------------------

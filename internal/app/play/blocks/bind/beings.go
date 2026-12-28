@@ -158,6 +158,18 @@ func between(a, b geom.Vec3) float64 {
 	return (a.X-b.X)*(a.X-b.X) + (a.Y-b.Y)*(a.Y-b.Y) + (a.Z-b.Z)*(a.Z-b.Z)
 }
 
+func (b *Beings) CargoIn(l *tick.Level, in geom.AABB) (*entity.Entity, blocks.Inventory) {
+	e := b.Ents.CargoIn(l, in)
+	return e, b.Cargo(e)
+}
+
+func (b *Beings) Cargo(e *entity.Entity) blocks.Inventory {
+	if v := b.Ents.Cargo(e); v != nil {
+		return v
+	}
+	return nil
+}
+
 const blastHeard = 64
 
 func (b *Beings) Blasted(l *tick.Level, m *out.Explosion, pushed map[entity.ID]geom.Vec3) {

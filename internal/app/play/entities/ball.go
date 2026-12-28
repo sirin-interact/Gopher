@@ -1,0 +1,122 @@
+package entities
+
+import (
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// Things that fly straight on: fireballs, skulls and wind charges.
+
+const (
+	ballPush    = 0.1
+	ballDrag    = float64(float32(0.95))
+	wetBallDrag = float64(float32(0.8))
+
+	snowOnBlaze = 3
+	scorchHurts = 5
+	scorchTicks = 100
+	blazeHurts  = 6
+	mostYield   = 128
+	skullHurts  = 8
+	skullPower  = 1
+	skullHeals  = 5
+	gustHurts   = 1
+	gustPower   = 1.2
+	breezePower = 3
+	gustPush    = float32(1.22)
+)
+
+func (s *Entities) ballHurts(e *entity.Entity, x *Projectile, victim *entity.Entity, points float32) bool {
+	return s.Hurt(victim, Source{Type: s.Damage(x.flight.harm).Type, By: s.shooterOf(e, x), Direct: e}, points)
+}
+
+// griefs reports whether a projectile may change blocks. Mobs may only do so under a rule.
+func (s *Entities) griefs(e *entity.Entity, x *Projectile) bool {
+	if by := s.shooterOf(e, x); by != nil {
+		if _, ok := by.Logic.(*Mob); !ok {
+			return true
+		}
+	}
+	return s.rule(s.Level(e), "minecraft:mob_griefing")
+}
+
+// scorches is what the fireball of a blaze or a dispenser does.
+func scorches(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
+	if victim != nil {
+		if s.ballHurts(e, x, victim, scorchHurts) && alive(victim) {
+			s.Ignite(victim, scorchTicks)
+		}
+		return
+	}
+	hit := x.deeds[0].hit
+	if s.feeling != nil && x.Kindle && s.griefs(e, x) {
+		s.feeling.Kindle(s.Level(e), beside(hit.Block, hit.Face), e)
+	}
+}
+
+// blazes is what the fireball of a ghast does.
+func blazes(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
+	if victim != nil {
+		s.ballHurts(e, x, victim, blazeHurts)
+	}
+	s.blast(e, x.Power, x.Kindle && s.rule(s.Level(e), "minecraft:mob_griefing"))
+}
+
+// blast lets a projectile explode unless somebody objects.
+func (s *Entities) blast(e *entity.Entity, power float32, fire bool) {
+	if !alive(e) || !s.env.Listener.Priming(e, &power, &fire) || !alive(e) || s.env.Blasts == nil {
+		return
+	}
+	l := s.Level(e)
+	s.env.Blasts.Explode(l, e.Body.Pos, power, fire, !s.rule(l, "minecraft:mob_griefing"), e)
+}
+
+func withers(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
+	if victim != nil && s.ballHurts(e, x, victim, skullHurts) {
+		by := s.shooterOf(e, x)
+		if l := LivingOf(victim); l != nil && l.Dead() && by != nil {
+			s.Heal(by, skullHeals, ByMagic)
+		} else if id := s.data.ID(effectTypes, "minecraft:wither"); alive(victim) && id != registry.None {
+			if seconds := [...]int32{0, 0, 10, 40}[min(s.env.Rules.Difficulty(s.Level(victim)), hard)]; seconds > 0 {
+				s.AddEffect(victim, Effect{ID: id, Level: 1, Ticks: seconds * perSecond, Flags: Visible | Icon})
+			}
+		}
+	}
+	s.blast(e, skullPower, false)
+}
+
+// blows is what a wind charge does: it hurts little, and pushes everybody away.
+func blows(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
+	if victim != nil {
+		s.ballHurts(e, x, victim, gustHurts)
+	}
+	if !alive(e) || s.env.Blasts == nil {
+		return
+	}
+	power := float32(gustPower)
+	if s.Types.Info(e.Type).Class == "BreezeWindCharge" {
+		power = breezePower
+	}
+	by, at := s.shooterOf(e, x), e.Body.Pos
+	s.env.Blasts.Gust(s.Level(e), at, power, gustPush, e)
+	if p, ok := s.playerOf(by); ok && alive(by) && between(by.Body.Pos, at) < float64(4*power*power) {
+		// What it falls from here on counts only below this place.
+		height := by.Body.Pos.Y
+		p.cushion = &height
+	}
+}
+
+// deflect sends a fireball or a wind charge back the way its attacker looks.
+func (s *Entities) deflect(p *Player, e *entity.Entity, x *Projectile) bool {
+	if !s.data.Tagged(entityTypes, "minecraft:redirectable_projectile", e.Type) {
+		return false
+	}
+	h := Hit{Source{Type: s.Damage(playerAttack).Type, By: p.Entity}, float32(p.Value(s.known.attackDamage))}
+	if !s.env.Listener.Hurting(e, &h) || !alive(e) || !alive(p.Entity) {
+		return false
+	}
+	x.shooter, x.Owner, x.away, x.Push = p.ID, p.UUID, false, x.flight.push
+	s.SetVelocity(e, direction(p.Body.Rot))
+	s.play(p.Entity, "minecraft:entity.player.attack.nodamage", 1, 1, true)
+	return true
+}

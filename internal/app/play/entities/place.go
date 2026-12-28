@@ -84,6 +84,7 @@ func (s *Entities) exit(e *entity.Entity, why entity.Removal) {
 	if p, ok := e.Logic.(*Player); ok {
 		r.players = slices.DeleteFunc(r.players, func(o *Player) bool { return o == p })
 	}
+	s.empty(e, r.Level, why)
 }
 
 // Move puts an entity somewhere else without asking a plugin or telling a client. In another level it is a new entity,
