@@ -84,16 +84,15 @@ type Options struct {
 	Players   port.PlayerStore
 	Lists     session.Access
 
-	Sessions   session.Settings
-	World      func(dim key.Key, name string) World // settings of a dimension
-	Terrain    port.Generator                       // for all worlds that Gopher cannot make itself, nil when nobody can
-	Closed     map[key.Key]bool                     // dimensions that stay out of the game
-	SendRate   float32                              // chunks per second for one player, 0 for no limit
-	Chained    int                                  // longest chain of neighbour updates, negative for no limit
-	SaveEvery  uint64                               // ticks between two saves of the level data, 0 for never
-	Mode       uint8                                // of new players
-	ForceMode  bool                                 // also for those who come back
-	Difficulty uint8
+	Sessions  session.Settings
+	World     func(dim key.Key, name string) World // settings of a dimension
+	Terrain   port.Generator                       // for all worlds that Gopher cannot make itself, nil when nobody can
+	Closed    map[key.Key]bool                     // dimensions that stay out of the game
+	SendRate  float32                              // chunks per second for one player, 0 for no limit
+	Chained   int                                  // longest chain of neighbour updates, negative for no limit
+	SaveEvery uint64                               // ticks between two saves of the level data, 0 for never
+	Mode      uint8                                // of new players
+	ForceMode bool                                 // also for those who come back
 	// SpawnProtection is how many blocks around the spawn only operators change, 0 for none.
 	SpawnProtection int
 	OpLevel         int // of new operators

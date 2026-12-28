@@ -101,7 +101,6 @@ func (s *levels) Open(ctx context.Context) (*port.LevelInfo, error) {
 		return nil, err
 	}
 	g.loadBoard(saved)
-	info.Difficulty = g.opt.Difficulty
 	s.info = info
 	return info, nil
 }

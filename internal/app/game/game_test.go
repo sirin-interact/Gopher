@@ -113,6 +113,21 @@ func TestDayOnTheServer(t *testing.T) {
 	}
 }
 
+func TestAWorldKeepsItsDifficulty(t *testing.T) {
+	d := newDisk(testData())
+	d.levels.Info.Difficulty = 3
+	r := start(t, d, nil)
+	r.do(func() {
+		if got := (rules{r.Game}).Difficulty(r.main().level); got != 3 {
+			t.Errorf("the difficulty is %d", got)
+		}
+	})
+	r.stop(server.ExitOK)
+	if d.levels.Info.Difficulty != 3 {
+		t.Errorf("the difficulty is saved as %d", d.levels.Info.Difficulty)
+	}
+}
+
 func TestRestart(t *testing.T) {
 	d := newDisk(testData())
 	r := start(t, d, nil)
