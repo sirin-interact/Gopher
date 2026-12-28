@@ -6,7 +6,10 @@ import gopher.live.Live;
 import gopher.live.player.HostPlayer;
 import gopher.value.item.HostStack;
 import gopher.value.persistent.DataContainer;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +28,8 @@ import org.bukkit.entity.Player;
 
 /** What the getHandle methods of the CraftBukkit classes and their counterparts in the official classes return. */
 public final class Handles {
+    private static final StackWalker CALLERS = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
+
     private Handles() {}
 
     public static Object server(Object server) {
@@ -250,7 +255,26 @@ public final class Handles {
 
     /** Stands in for Field.get in plugins, because no field can hold what an item stack is at the moment. */
     public static Object read(Field field, Object target) throws IllegalAccessException {
-        return target instanceof HostStack && field.getName().equals("handle") ? Bridges.handleOf(target) : field.get(target);
+        if (target instanceof HostStack && field.getName().equals("handle")) {
+            return Bridges.handleOf(target);
+        }
+        try {
+            return field.get(target);
+        } catch (IllegalAccessException refusedToUs) {
+            return readAs(CALLERS.getCallerClass(), field, target);
+        }
+    }
+
+    /** The plugin may read more than we may, such as its own private fields. */
+    private static Object readAs(Class<?> reader, Field field, Object target) throws IllegalAccessException {
+        MethodHandle getter = MethodHandles.privateLookupIn(reader, MethodHandles.lookup()).unreflectGetter(field);
+        try {
+            return Modifier.isStatic(field.getModifiers()) ? getter.invoke() : getter.invoke(target);
+        } catch (RuntimeException | Error e) {
+            throw e;
+        } catch (Throwable e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     public static Object profile(Object player) {
