@@ -164,6 +164,46 @@ func TestTeamsOfPlugins(t *testing.T) {
 	})
 }
 
+// TestNothingNewIsNotSent has a plugin set the same as before, which many do in every tick.
+func TestNothingNewIsNotSent(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		team := Team{Name: "red", Prefix: text.Text{Value: nbt.NewCompound().Put("text", "[R]")}, Suffix: text.Plain("!"), Color: 12, Tags: uint8(ShownNever)}
+		side := Objective{Name: "side", Criterion: "dummy", Title: text.Plain("Side"), Format: nbt.NewCompound().Put("type", "blank")}
+		set := func() {
+			for _, err := range []error{
+				core.PlayerBoard(c.id, 0), core.BoardDisplay(0, uint8(scoreboard.Sidebar), "side"), core.BoardSetTeam(0, team, 0xFF),
+				core.BoardSetObjective(0, side, 0xF), core.BoardSetScore(0, Score{Objective: "side", Owner: "x", Value: 4}, partValue),
+			} {
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, _ = core.BoardMembers(0, "red", []string{"Steve"}, []string{"Alex"})
+		}
+		_, _ = core.BoardAddTeam(0, "red")
+		_, _ = core.BoardAddObjective(0, side)
+		set()
+		team.Prefix, side.Format = text.Text{Value: nbt.NewCompound().Put("text", "[R]")}, nbt.NewCompound().Put("type", "blank")
+		heard := func() int {
+			return count[*out.Team](c) + count[*out.Objective](c) + count[*out.Score](c) + count[*out.ShowObjective](c)
+		}
+		before := heard()
+		for range 3 {
+			set()
+		}
+		if n := heard() - before; n > 0 {
+			t.Errorf("%d messages say nothing new", n)
+		}
+		team.Suffix, side.Hearts = text.Plain("?"), true
+		if set(); heard() != before+2 {
+			t.Errorf("%d messages about two changes", heard()-before)
+		}
+	})
+}
+
 func TestBoardsGoWithTheirPlugins(t *testing.T) {
 	r := newRig(t)
 	c := r.join("Steve")

@@ -68,6 +68,11 @@ func (s *Score) equal(o *Score) bool {
 	return s.Value == o.Value && s.Open == o.Open && sameText(s.Shown, o.Shown) && nbt.Equal(s.Format, o.Format)
 }
 
+// Alike reports whether clients see no difference between the fields of two objectives.
+func (o *Objective) Alike(x *Objective) bool {
+	return o.Hearts == x.Hearts && sameText(&o.Title, &x.Title) && nbt.Equal(o.Format, x.Format)
+}
+
 func sameText(a, b *text.Text) bool {
 	if a == nil || b == nil {
 		return a == b
@@ -85,6 +90,12 @@ type Team struct {
 
 	members []string // in the order they came
 	rest    *nbt.Compound
+}
+
+// Alike reports whether clients see no difference between the fields of two teams.
+func (t *Team) Alike(x *Team) bool {
+	return t.Color == x.Color && t.FriendlyFire == x.FriendlyFire && t.SeeInvisible == x.SeeInvisible && t.Tags == x.Tags && t.Collision == x.Collision &&
+		sameText(&t.Title, &x.Title) && sameText(&t.Prefix, &x.Prefix) && sameText(&t.Suffix, &x.Suffix)
 }
 
 // Members must not be changed.

@@ -163,6 +163,7 @@ func (o ops) BoardSetObjective(id int32, x Objective, what uint8) error {
 	if err != nil {
 		return err
 	}
+	was := *now
 	for part, set := range [...]func(){
 		ObjectivePartTitle:   func() { now.Title = written(x.Title) },
 		ObjectivePartHearts:  func() { now.Hearts = x.Hearts },
@@ -173,7 +174,7 @@ func (o ops) BoardSetObjective(id int32, x Objective, what uint8) error {
 			set()
 		}
 	}
-	if what&^(1<<ObjectivePartUpdates) != 0 {
+	if !now.Alike(&was) { // many plugins set the same again and again
 		b.Changed(now)
 	}
 	return nil
@@ -372,6 +373,7 @@ func (o ops) BoardSetTeam(id int32, x Team, what uint8) error {
 	if x.Color < scoreboard.Colorless || int(x.Color) >= len(scoreboard.Colors) || max(x.Tags, x.Deaths, x.Collision) > uint8(scoreboard.Own) {
 		return fmt.Errorf("%w: a team with the colour %d, tags %d, deaths %d and collision %d", ErrArgument, x.Color, x.Tags, x.Deaths, x.Collision)
 	}
+	was := *t
 	for part, set := range [...]func(){
 		TeamPartTitle:  func() { t.Title = written(x.Title) },
 		TeamPartPrefix: func() { t.Prefix = written(x.Prefix) },
@@ -388,7 +390,7 @@ func (o ops) BoardSetTeam(id int32, x Team, what uint8) error {
 			set()
 		}
 	}
-	if what != 0 {
+	if !t.Alike(&was) {
 		b.ChangedTeam(t)
 	}
 	return nil
