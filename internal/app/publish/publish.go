@@ -385,6 +385,18 @@ func (p *Publisher) Entity(e *entity.Entity, m out.Message, self bool) {
 	}
 }
 
+// Renew makes all clients that show e take it away. With the next publish they get it again.
+func (p *Publisher) Renew(l *tick.Level, e *entity.Entity) {
+	at, gone := p.levelOf(l), out.RemoveEntities{IDs: []int32{int32(e.ID)}}
+	for _, v := range p.viewers {
+		if v.level == at && v.Sees(e) {
+			v.seen.remove(at.entities[e.ID].slot)
+			v.turned = true
+			v.Send(&gone)
+		}
+	}
+}
+
 // Push sends the position and speed of e with the next publish, instead of at the usual interval of its type.
 func (p *Publisher) Push(e *entity.Entity) {
 	if l := p.byDim[e.Dim]; l != nil {

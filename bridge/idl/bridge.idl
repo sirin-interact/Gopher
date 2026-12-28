@@ -327,6 +327,9 @@ op 419 board.removeTeam(b i32, name str) sync T3;
 op 420 board.members(b i32, team str, add list<str>, del list<str>) -> i32 sync T3;
 op 421 player.board(p player, b i32) sync T3;
 
+// Changes the name and the skin that clients show. The account stays the same.
+op 450 player.setProfile(p player, profile Profile) main T2;
+
 // ---- events: E0, 20 or more plugins --------------------------------------------------------------------------------
 event 1 PlayerJoin main E0 { p player; mut message opt<text>; }
 event 2 PlayerQuit main E0 { p player; mut message opt<text>; reason u8; }

@@ -252,6 +252,7 @@ func (e *errands) run() {
 
 // tab is the line of a player in the list of players.
 type tab struct {
+	name  string // that a plugin has chosen, or nothing
 	shown *text.Text
 	order int32
 	hat   bool       // what the other clients know

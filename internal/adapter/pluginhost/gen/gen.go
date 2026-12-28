@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x92a8d266934e28d1
+const Schema uint64 = 0x172d1ccc7fa12861
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -504,7 +504,7 @@ func readListEntry(args *msg.Reader) (v plugapi.ListEntry) {
 	return v
 }
 
-var ops = [422]Op{
+var ops = [451]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -667,6 +667,7 @@ var ops = [422]Op{
 	419: {Name: "board.removeTeam", Thread: Sync, Oneway: false, run: opBoardRemoveTeam},
 	420: {Name: "board.members", Thread: Sync, Oneway: false, run: opBoardMembers},
 	421: {Name: "player.board", Thread: Sync, Oneway: false, run: opPlayerBoard},
+	450: {Name: "player.setProfile", Thread: Main, Oneway: false, run: opPlayerSetProfile},
 }
 
 func opServerOnline(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
@@ -2622,6 +2623,16 @@ func opPlayerBoard(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 		return err
 	}
 	err := core.PlayerBoard(p, b)
+	res.Reset()
+	return err
+}
+
+func opPlayerSetProfile(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, profile := args.I32(), readProfile(args)
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.PlayerSetProfile(p, profile)
 	res.Reset()
 	return err
 }

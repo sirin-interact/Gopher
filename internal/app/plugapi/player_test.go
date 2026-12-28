@@ -54,6 +54,16 @@ func TestPlayers(t *testing.T) {
 			t.Errorf("mode %v", v)
 		}
 		r.wantErr("mode 4", core.PlayerSetMode(c.id, 4), ErrArgument)
+		signature := "signed"
+		skin := Profile{Name: "Stefan", Props: []Prop{{Name: "textures", Value: "red", Sig: &signature}}}
+		if err := core.PlayerSetProfile(c.id, skin); err != nil {
+			t.Error(err)
+		}
+		if online, _ := core.ServerOnline(); online[0].Name != "Steve" || online[0].Profile.ID != idFor("Steve") || len(online[0].Profile.Props) != 1 || *online[0].Profile.Props[0].Sig != "signed" {
+			t.Errorf("with another skin: %+v", online[0])
+		}
+		r.wantErr("no name", core.PlayerSetProfile(c.id, Profile{}), ErrArgument)
+		r.wantErr("a long name", core.PlayerSetProfile(c.id, Profile{Name: strings.Repeat("x", 17)}), ErrArgument)
 		if err := core.PlayerLevel(c.id, 5, 0.5, 60); err != nil {
 			t.Error(err)
 		}

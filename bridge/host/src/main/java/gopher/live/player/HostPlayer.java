@@ -7,6 +7,7 @@ import gopher.gen.EntityInfo;
 import gopher.gen.Flag;
 import gopher.gen.Num;
 import gopher.gen.PlayerInfo;
+import gopher.gen.Profile;
 import gopher.gen.Why;
 import gopher.live.Live;
 import gopher.live.boss.Bars;
@@ -186,6 +187,26 @@ public abstract class HostPlayer extends HostHuman implements Player {
     @Override
     public PlayerProfile getPlayerProfile() {
         return profile.clone();
+    }
+
+    /** Others see the new name and skin. For this server the player stays who he is. */
+    @Override
+    public void setPlayerProfile(PlayerProfile replacement) {
+        show(Profiles.of(getUniqueId(),
+                replacement.getName() == null ? getName() : replacement.getName(), replacement.getProperties()));
+    }
+
+    private void show(PlayerProfile now) {
+        Profile wire = Profiles.toWire(now);
+        change(core -> {
+            core.playerSetProfile(getEntityId(), wire);
+            profile = now;
+        });
+    }
+
+    @Override
+    public void sendHealthUpdate() {
+        updateInventory();
     }
 
     @Override
@@ -467,6 +488,37 @@ public abstract class HostPlayer extends HostHuman implements Player {
         if (on ? channels.add(channel) : channels.remove(channel)) {
             Bukkit.getPluginManager().callEvent(on ? new PlayerRegisterChannelEvent(this, channel)
                     : new PlayerUnregisterChannelEvent(this, channel));
+        }
+    }
+
+    /** For plugins that know better than the client which channels it understands. */
+    public void addChannel(String channel) {
+        listens(channel, true);
+    }
+
+    public void removeChannel(String channel) {
+        listens(channel, false);
+    }
+
+    public void refreshPlayer() {
+        show(profile);
+    }
+
+    /** Methods that plugins look up on the very class of a player. */
+    public static final class Traits {
+        private Traits() {}
+
+        public static void addChannel(HostPlayer self, String channel) {
+            self.listens(channel, true);
+        }
+
+        public static void removeChannel(HostPlayer self, String channel) {
+            self.listens(channel, false);
+        }
+
+        /** All clients that show the player begin again. */
+        public static void refreshPlayer(HostPlayer self) {
+            self.show(self.profile);
         }
     }
 
