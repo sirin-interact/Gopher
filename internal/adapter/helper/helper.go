@@ -36,10 +36,12 @@ const (
 	defaultHeap    = 768 << 20
 	defaultIdle    = 5 * time.Minute
 	defaultSilence = 10 * time.Minute
+	farewell       = 25 * time.Second // for writing the chunks that are only begun
 
 	uselessRuns = 2 // in a row, without a single answer, after which starting has to pause
 	pause       = 30 * time.Second
 	mostRefused = 1 << 16
+	mostCalls   = 256 // at once
 )
 
 // Runtime is what the helper runs on.
@@ -74,8 +76,10 @@ type World struct {
 
 // Helper implements port.Generator, port.Upgrader and anvil.EntityUpgrader. All methods may be called from any goroutine except the tick goroutine.
 type Helper struct {
-	o    Options
-	turn sync.RWMutex // held alone by a request that may have crashed the JVM before
+	o        Options
+	farewell time.Duration
+	room     chan struct{} // holds a value for each call, and as many as fit for one that may have crashed the JVM before
+	filling  chan struct{} // holds a value while somebody fills room
 
 	mu      sync.Mutex
 	world   []byte // the request that opens it
@@ -102,7 +106,9 @@ func New(o Options) *Helper {
 	if o.Log == nil {
 		o.Log = slog.New(slog.DiscardHandler)
 	}
-	return &Helper{o: o, refused: map[[sha256.Size]byte]error{}}
+	return &Helper{
+		o: o, farewell: farewell, room: make(chan struct{}, mostCalls), filling: make(chan struct{}, 1), refused: map[[sha256.Size]byte]error{},
+	}
 }
 
 // Open sets the world that Generate and Chunk work for.
@@ -112,20 +118,15 @@ func (h *Helper) Open(w World) error {
 		return fmt.Errorf("open world %s for the helper: %w", w.Dir, err)
 	}
 	h.mu.Lock()
-	s := h.session
+	defer h.mu.Unlock()
 	switch {
 	case h.closed:
-		err = ErrClosed
+		return ErrClosed
 	case h.world != nil:
-		err = errors.New("the helper has a world already")
-	default:
-		h.world = request
+		return errors.New("the helper has a world already")
 	}
-	h.mu.Unlock()
-	if err == nil && s != nil {
-		s.tell(openWorld, request)
-	}
-	return err
+	h.world = request
+	return nil
 }
 
 // Parallel is how many chunks Generate makes at once without a loss of speed.
@@ -133,7 +134,7 @@ func (h *Helper) Parallel() int { return 4 * h.o.Threads }
 
 // Generate finishes a chunk that is new or only begun. It reads the chunks around it from the disk but never changes them.
 func (h *Helper) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
-	if !h.hasWorld() {
+	if h.opened() == nil {
 		return nil, nil, ErrNoWorld
 	}
 	request := appendText(nil, string(d.Key))
@@ -155,15 +156,16 @@ func (h *Helper) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkP
 	return c, entities, nil
 }
 
-func (h *Helper) hasWorld() bool {
+// opened returns the request that opens the world, or nil before Open.
+func (h *Helper) opened() []byte {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.world != nil
+	return h.world
 }
 
 // Origin returns the chunk around which the game looks for the spawn of a new world.
 func (h *Helper) Origin(ctx context.Context) (p geom.ChunkPos, err error) {
-	if !h.hasWorld() {
+	if h.opened() == nil {
 		return p, ErrNoWorld
 	}
 	err = h.ask(ctx, findOrigin, nil, func(_ context.Context, _ *session, answer []byte) error {
@@ -219,16 +221,12 @@ func (h *Helper) ask(ctx context.Context, kind byte, request []byte, use func(co
 	if err := h.refusal(kind, request); err != nil {
 		return err
 	}
-	h.turn.RLock()
-	err := h.try(ctx, kind, request, use)
-	h.turn.RUnlock()
+	err := h.try(ctx, 1, kind, request, use)
 	if !errors.Is(err, errLost) || ctx.Err() != nil {
 		return err
 	}
 	h.o.Log.Warn("Minecraft's code ended unexpectedly, trying again", "error", err)
-	h.turn.Lock()
-	defer h.turn.Unlock()
-	if err = h.try(ctx, kind, request, use); errors.Is(err, errLost) && ctx.Err() == nil {
+	if err = h.try(ctx, mostCalls, kind, request, use); errors.Is(err, errLost) && ctx.Err() == nil {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		if len(h.refused) < mostRefused {
@@ -252,8 +250,40 @@ func (h *Helper) refusal(kind byte, request []byte) error {
 	return h.refused[nameOf(kind, request)]
 }
 
-func (h *Helper) try(ctx context.Context, kind byte, request []byte, use func(context.Context, *session, []byte) error) error {
-	s, err := h.enter(ctx)
+// occupy takes the places of so many calls and returns what gives them back.
+func (h *Helper) occupy(ctx context.Context, places int) (leave func(), err error) {
+	taken := 0
+	leave = func() {
+		for range taken {
+			<-h.room
+		}
+	}
+	if places > 1 {
+		select {
+		case h.filling <- struct{}{}:
+			defer func() { <-h.filling }()
+		case <-ctx.Done():
+			return nil, context.Cause(ctx)
+		}
+	}
+	for ; taken < places; taken++ {
+		select {
+		case h.room <- struct{}{}:
+		case <-ctx.Done():
+			leave()
+			return nil, context.Cause(ctx)
+		}
+	}
+	return leave, nil
+}
+
+func (h *Helper) try(ctx context.Context, places int, kind byte, request []byte, use func(context.Context, *session, []byte) error) error {
+	leave, err := h.occupy(ctx, places)
+	if err != nil {
+		return err
+	}
+	defer leave()
+	s, err := h.enter()
 	if err != nil {
 		return err
 	}
@@ -275,7 +305,7 @@ func (h *Helper) isClosed() bool {
 }
 
 // enter returns a running JVM and keeps it from being stopped until leave.
-func (h *Helper) enter(ctx context.Context) (*session, error) {
+func (h *Helper) enter() (*session, error) {
 	if !h.o.EULAAccepted {
 		return nil, ErrEULA
 	}
@@ -340,14 +370,18 @@ func (h *Helper) rest() {
 // Close ends the JVM after it has written the chunks that are only begun. Calls under way fail.
 func (h *Helper) Close() error {
 	h.mu.Lock()
-	s := h.session
+	s, leaving := h.session, h.leaving
 	h.closed, h.session = true, nil
 	if h.idle != nil {
 		h.idle.Stop()
 	}
 	h.mu.Unlock()
 	if s != nil {
+		s.abort(ErrClosed)
 		s.stop()
+	}
+	if leaving != nil {
+		<-leaving.ended
 	}
 	return nil
 }

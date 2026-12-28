@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -69,7 +70,8 @@ func pretend(port string) error {
 	for {
 		var size [4]byte
 		if _, err := io.ReadFull(c, size[:]); errors.Is(err, io.EOF) {
-			time.Sleep(50 * time.Millisecond)
+			writes, _ := time.ParseDuration(os.Getenv("GOPHER_TEST_FAREWELL"))
+			time.Sleep(max(writes, 50*time.Millisecond))
 			return os.Remove(lock)
 		} else if err != nil {
 			return err
@@ -99,6 +101,14 @@ func pretend(port string) error {
 		case "worlds":
 			answer(id, answered, fmt.Sprint(worlds))
 		case "hang":
+		case "deaf":
+			_ = os.WriteFile(rest, nil, 0o600)
+			time.Sleep(time.Hour)
+		case "later":
+			if f, err := os.OpenFile(rest, os.O_CREATE|os.O_EXCL, 0o600); err == nil {
+				_ = f.Close()
+				os.Exit(3)
+			}
 		case "garbage":
 			_, _ = c.Write(bytes.Repeat([]byte{0xFF}, 64))
 		default:
@@ -356,6 +366,28 @@ func TestBegunChunksOfAnotherWorldAreRemoved(t *testing.T) {
 	}
 }
 
+func TestBegunChunksStayWithTheirWorld(t *testing.T) {
+	generator := func(first, second string) *nbt.Compound {
+		return nbt.NewCompound().Put(first, "x").Put(second, "x")
+	}
+	list := func(first, second string) *nbt.List { return nbt.NewList(nbt.CompoundKind, generator(first, second)) }
+	settings := nbt.NewCompound().Put("seed", int64(1)).Put("generator", generator("type", "settings")).Put("layers", list("block", "height"))
+	reordered := nbt.NewCompound().Put("layers", list("height", "block")).Put("generator", generator("settings", "type")).Put("seed", int64(1))
+	here, there := t.TempDir(), t.TempDir()
+	name := func(server string, settings *nbt.Compound) string {
+		folder, err := New(Options{Dir: filepath.Join(server, "helper")}).begunChunks(filepath.Join(server, "world"), settings)
+		must(t, err)
+		return filepath.Base(folder)
+	}
+	first := name(here, settings)
+	if other := name(here, reordered); other != first {
+		t.Error("another order of the settings makes another world")
+	}
+	if other := name(there, settings); other != first {
+		t.Error("a server that has moved has lost its begun chunks")
+	}
+}
+
 func TestNobodyWaitsLongerThanHeWants(t *testing.T) {
 	h, _ := pretended(t, nil)
 	ctx, cancel := context.WithTimeoutCause(t.Context(), 100*time.Millisecond, errors.New("lost patience"))
@@ -385,5 +417,165 @@ func TestTerrainNeedsAWorld(t *testing.T) {
 	h, starts := pretended(t, nil)
 	if _, _, err := h.Generate(t.Context(), nil, someChunk); !errors.Is(err, ErrNoWorld) || starts.Load() != 0 {
 		t.Errorf("%v after %d starts", err, starts.Load())
+	}
+}
+
+// soon fails the test when f takes longer than anything here should.
+func soon(t *testing.T, what string, f func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f()
+	}()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal(what, "takes forever")
+	}
+}
+
+func TestProcessThatDoesNotEndIsKilled(t *testing.T) {
+	t.Setenv("GOPHER_TEST_FAREWELL", "1h")
+	h, _ := pretended(t, nil)
+	h.farewell = 100 * time.Millisecond
+	if _, err := order(t, h, "hello"); err != nil {
+		t.Fatal(err)
+	}
+	child := h.session.child
+	soon(t, "closing", func() { must(t, h.Close()) })
+	select {
+	case <-child.Done():
+	default:
+		t.Error("the process is still there")
+	}
+}
+
+func TestCloseWaitsForAProcessThatIsLeaving(t *testing.T) {
+	t.Setenv("GOPHER_TEST_FAREWELL", "500ms")
+	h, _ := pretended(t, func(o *Options) { o.Idle = time.Millisecond })
+	if _, err := order(t, h, "hello"); err != nil {
+		t.Fatal(err)
+	}
+	for resting := false; !resting; time.Sleep(time.Millisecond) {
+		h.mu.Lock()
+		resting = h.session == nil
+		h.mu.Unlock()
+	}
+	must(t, h.Close())
+	if _, err := os.Stat(h.o.Dir + "/running"); err == nil {
+		t.Error("the process is still writing")
+	}
+}
+
+func TestCloseInterruptsAStart(t *testing.T) {
+	starting := make(chan struct{})
+	h, _ := pretended(t, func(o *Options) {
+		o.Runtime = func(ctx context.Context) (Runtime, error) {
+			close(starting)
+			<-ctx.Done()
+			return Runtime{}, ctx.Err()
+		}
+	})
+	failed := make(chan error)
+	go func() {
+		_, err := order(t, h, "hello")
+		failed <- err
+	}()
+	<-starting
+	soon(t, "closing", func() { must(t, h.Close()) })
+	if err := <-failed; !errors.Is(err, ErrClosed) {
+		t.Error(err)
+	}
+}
+
+func TestNobodyWaitsForAProcessThatDoesNotRead(t *testing.T) {
+	h, _ := pretended(t, nil)
+	h.farewell = 100 * time.Millisecond
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	mark := t.TempDir() + "/mark"
+	go func() { _, _ = h.Player(ctx, 1, []byte("deaf "+mark)) }()
+	for _, err := os.Stat(mark); err != nil; _, err = os.Stat(mark) {
+		time.Sleep(time.Millisecond)
+	}
+	time.AfterFunc(300*time.Millisecond, cancel)
+	soon(t, "calling", func() {
+		var group sync.WaitGroup
+		for _, text := range []string{strings.Repeat("large", 4<<20), "small"} {
+			group.Go(func() {
+				if _, err := h.Player(ctx, 1, []byte(text)); err == nil {
+					t.Error("answered")
+				}
+			})
+		}
+		group.Wait()
+	})
+}
+
+func TestNobodyWaitsForTheTurnOfAnother(t *testing.T) {
+	h, starts := pretended(t, nil)
+	h.farewell = 100 * time.Millisecond
+	alone, end := context.WithCancel(t.Context())
+	done := make(chan error)
+	mark := t.TempDir() + "/mark"
+	go func() {
+		_, err := h.Player(alone, 1, []byte("later "+mark))
+		done <- err
+	}()
+	for starts.Load() < 2 {
+		time.Sleep(time.Millisecond)
+	}
+	ctx, cancel := context.WithTimeoutCause(t.Context(), 100*time.Millisecond, errors.New("lost patience"))
+	defer cancel()
+	soon(t, "calling", func() {
+		if _, err := h.Player(ctx, 1, []byte("hello")); err == nil || !strings.Contains(err.Error(), "lost patience") {
+			t.Error(err)
+		}
+	})
+	end()
+	<-done
+	if _, err := order(t, h, "hello"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestWorldIsKnownBeforeItIsUsed(t *testing.T) {
+	dir := t.TempDir()
+	settings := nbt.NewCompound().Put("seed", int64(1)).Put("dimensions", nbt.NewCompound())
+	for range 5 {
+		begin := make(chan struct{})
+		h, _ := pretended(t, func(o *Options) {
+			run := o.Runtime
+			o.Runtime = func(ctx context.Context) (Runtime, error) {
+				<-begin
+				return run(ctx)
+			}
+		})
+		var group sync.WaitGroup
+		group.Go(func() { _, _ = order(t, h, "hello") })
+		for started := false; !started; {
+			h.mu.Lock()
+			started = h.session != nil
+			h.mu.Unlock()
+		}
+		group.Go(func() {
+			must(t, h.Open(World{Dir: dir, Folder: func(key.Key) string { return dir }, Settings: settings, Level: nbt.NewCompound()}))
+		})
+		for known := false; !known; {
+			h.mu.Lock()
+			known = h.world != nil
+			h.mu.Unlock()
+		}
+		for range 8 {
+			group.Go(func() {
+				if n, err := order(t, h, "worlds"); err != nil || n != "1" {
+					t.Errorf("%s worlds, %v", n, err)
+				}
+			})
+		}
+		close(begin)
+		group.Wait()
+		must(t, h.Close())
 	}
 }

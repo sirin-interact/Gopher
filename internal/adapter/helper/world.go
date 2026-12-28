@@ -5,8 +5,10 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -57,7 +59,10 @@ func (h *Helper) begunChunks(dir string, settings *nbt.Compound) (string, error)
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256(nbt.Encode([]byte(dir), "", settings))
+	if short, err := filepath.Rel(root, dir); err == nil {
+		dir = short // the server may move as a whole
+	}
+	sum := sha256.Sum256(nbt.Encode([]byte(filepath.ToSlash(dir)), "", sorted(settings).(*nbt.Compound)))
 	folder := filepath.Join(root, fmt.Sprintf("terrain-%x", sum[:6]))
 	others, err := filepath.Glob(filepath.Join(root, "terrain-*"))
 	if err != nil {
@@ -71,6 +76,25 @@ func (h *Helper) begunChunks(dir string, settings *nbt.Compound) (string, error)
 		}
 	}
 	return folder, nil
+}
+
+// sorted returns a copy with all keys in order, because every server saves them in another one.
+func sorted(v any) any {
+	switch v := v.(type) {
+	case *nbt.Compound:
+		c, values := nbt.NewCompound(), maps.Collect(v.All())
+		for _, name := range slices.Sorted(maps.Keys(values)) {
+			c.Put(name, sorted(values[name]))
+		}
+		return c
+	case *nbt.List:
+		l := nbt.NewList(v.Kind)
+		for _, item := range v.Items {
+			l.Items = append(l.Items, sorted(item))
+		}
+		return l
+	}
+	return v
 }
 
 func appendText(b []byte, text string) []byte {

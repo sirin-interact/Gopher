@@ -3,6 +3,7 @@ package helper
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -46,26 +47,27 @@ const (
 
 // start returns at once. The session gets ready, or ends, later.
 func (h *Helper) start() *session {
-	s := newSession()
+	s := newSession(h.farewell)
 	s.tail.to = h.o.Output
-	world, before := h.world, h.leaving
+	var ctx context.Context
+	ctx, s.abort = context.WithCancelCause(context.Background())
+	before := h.leaving
 	h.leaving = nil
 	go func() {
 		defer close(s.ready)
+		defer s.abort(nil)
 		if before != nil {
 			<-before.ended // both use the same files
 		}
-		ctx, cancel := context.WithTimeoutCause(context.Background(), startLimit, fmt.Errorf("no sign of life within %v", startLimit))
+		ctx, cancel := context.WithTimeoutCause(ctx, startLimit, fmt.Errorf("no sign of life within %v", startLimit))
 		defer cancel()
 		if err := h.launch(ctx, s); err != nil {
-			s.fail(err)
+			s.fail(cmp.Or(context.Cause(ctx), err))
 			return
 		}
 		go s.read()
+		go s.write(h.opened)
 		go s.watch(h.o.Silence)
-		if world != nil && s.send(0, openWorld, world) != nil {
-			go s.close(nil)
-		}
 	}()
 	return s
 }
@@ -83,7 +85,7 @@ func (h *Helper) launch(ctx context.Context, s *session) error {
 		return err
 	}
 	if err := os.RemoveAll(filepath.Join(dir, "logs")); err != nil { // the game starts a new file each time
-		return err
+		h.o.Log.Warn("Cannot remove the last logs of the helper", "error", err)
 	}
 	jar, err := writeJar(dir)
 	if err != nil {
@@ -115,9 +117,13 @@ func (h *Helper) launch(ctx context.Context, s *session) error {
 	if err := errors.Join(s.child.Degraded(), yield(s.child.PID())); err != nil {
 		h.o.Log.Warn("The helper runs with less care than usual", "error", err)
 	}
-	if s.conn, err = accept(ctx, l, token, s.child); err != nil {
-		return errors.Join(err, s.child.Kill())
+	c, err := accept(ctx, l, token, s.child)
+	if err != nil {
+		_ = s.child.Kill()
+		s.child.Exit()
+		return err
 	}
+	s.conn = c.(*net.TCPConn)
 	return nil
 }
 

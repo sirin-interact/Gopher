@@ -36,7 +36,7 @@ const (
 	answerHead = 5
 	mostAnswer = 1 << 28
 
-	farewell = 25 * time.Second // for writing the chunks that are only begun
+	mostRequest = mostAnswer - answerHead
 )
 
 // errLost means that the JVM ended before it had answered.
@@ -49,13 +49,14 @@ type answer struct {
 
 // session is one run of the JVM.
 type session struct {
-	ready chan struct{} // closed when conn and child are set or the start has failed
-	ended chan struct{} // closed when nothing will be answered any more
+	ready chan struct{}           // closed when conn and child are set or the start has failed
+	ended chan struct{}           // closed when nothing will be answered any more
+	abort context.CancelCauseFunc // of the start
 	child *proc.Process
-	conn  net.Conn
+	conn  *net.TCPConn
+	out   chan net.Buffers
 	tail  *tail
-
-	writing sync.Mutex
+	last  time.Duration // for ending by itself
 
 	mu      sync.Mutex
 	err     error // why it ended
@@ -70,8 +71,8 @@ type session struct {
 	learned  *numbers
 }
 
-func newSession() *session {
-	return &session{ready: make(chan struct{}), ended: make(chan struct{}), waiting: map[uint32]chan answer{}, tail: &tail{}}
+func newSession(last time.Duration) *session {
+	return &session{ready: make(chan struct{}), ended: make(chan struct{}), out: make(chan net.Buffers), waiting: map[uint32]chan answer{}, tail: &tail{}, last: last}
 }
 
 func (s *session) over() bool {
@@ -84,6 +85,9 @@ func (s *session) over() bool {
 }
 
 func (s *session) call(ctx context.Context, kind byte, request []byte) ([]byte, error) {
+	if len(request) > mostRequest {
+		return nil, fmt.Errorf("a request of %d bytes", len(request))
+	}
 	select {
 	case <-s.ready:
 	case <-ctx.Done():
@@ -94,14 +98,16 @@ func (s *session) call(ctx context.Context, kind byte, request []byte) ([]byte, 
 		return nil, err
 	}
 	defer s.forget(id, kind)
-	if s.send(id, kind, request) != nil {
-		s.close(nil)
-	}
-	select {
-	case a := <-result:
-		return a.data, a.err
-	case <-ctx.Done():
-		return nil, context.Cause(ctx)
+	next, out := frame(id, kind, request), s.out
+	for {
+		select {
+		case out <- next:
+			out = nil
+		case a := <-result:
+			return a.data, a.err
+		case <-ctx.Done():
+			return nil, context.Cause(ctx)
+		}
 	}
 }
 
@@ -135,22 +141,30 @@ func (s *session) forget(id uint32, kind byte) {
 	}
 }
 
-func (s *session) send(id uint32, kind byte, request []byte) error {
+func frame(id uint32, kind byte, request []byte) net.Buffers {
 	head := make([]byte, 0, frameHead+answerHead)
 	head = binary.BigEndian.AppendUint32(head, uint32(answerHead+len(request)))
-	head = append(binary.BigEndian.AppendUint32(head, id), kind)
-	s.writing.Lock()
-	defer s.writing.Unlock()
-	frame := net.Buffers{head, request}
-	_, err := frame.WriteTo(s.conn)
-	return err
+	return net.Buffers{append(binary.BigEndian.AppendUint32(head, id), kind), request}
 }
 
-// tell sends a request that gets no answer.
-func (s *session) tell(kind byte, request []byte) {
-	<-s.ready
-	if s.conn != nil && s.send(0, kind, request) != nil {
-		go s.close(nil)
+// write sends the requests, and before the first one that may need it the world.
+func (s *session) write(world func() []byte) {
+	told := false
+	for {
+		var next net.Buffers
+		select {
+		case next = <-s.out:
+		case <-s.ended:
+			return
+		}
+		if w := world(); w != nil && !told {
+			told = true
+			next = append(frame(0, openWorld, w), next...)
+		}
+		if _, err := next.WriteTo(s.conn); err != nil {
+			s.close(nil)
+			return
+		}
 	}
 }
 
@@ -232,7 +246,7 @@ func (s *session) close(cause error) {
 	}
 	select {
 	case <-s.child.Done(): // it says why before it ends
-	case <-time.After(farewell):
+	case <-time.After(s.last):
 		_ = s.child.Kill()
 	}
 	reason := s.child.Exit().String()
@@ -256,13 +270,17 @@ func (s *session) fail(err error) {
 	close(s.ended)
 }
 
-// stop asks the JVM to finish and waits for it.
+// stop asks the JVM to finish and waits until it is gone.
 func (s *session) stop() {
 	<-s.ready
-	if s.conn == nil {
-		return
+	if s.conn != nil {
+		_ = s.conn.CloseWrite()
+		select {
+		case <-s.ended:
+		case <-time.After(s.last):
+			s.close(errors.New("it does not end"))
+		}
 	}
-	_ = s.conn.(*net.TCPConn).CloseWrite()
 	<-s.ended
 }
 
