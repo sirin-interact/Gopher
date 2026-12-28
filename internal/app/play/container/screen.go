@@ -72,7 +72,7 @@ func (s *Screen) Window() *Window {
 func (s *Screen) Open(w *Window, title text.Text) bool {
 	s.Close(Replaced)
 	if s.closing || s.listener != nil && !s.listener.Opening(w, &title) {
-		s.release(w)
+		s.release(w, Replaced)
 		return false
 	}
 	for s.open != nil { // the listener may have opened another one
@@ -96,7 +96,7 @@ func (s *Screen) Close(why Reason) {
 	}
 	w := s.open
 	if w == nil {
-		s.release(s.own)
+		s.release(s.own, why)
 		return
 	}
 	s.close(w, why, true)
@@ -116,7 +116,7 @@ func (s *Screen) close(w *Window, why Reason, tell bool) {
 		s.closing = false
 	}
 	if w == s.own {
-		s.release(w)
+		s.release(w, why)
 		return
 	}
 	s.open = nil
@@ -124,26 +124,30 @@ func (s *Screen) close(w *Window, why Reason, tell bool) {
 		s.player.Send(&out.CloseScreen{Container: w.id})
 	}
 	s.own.learn(w)
-	s.release(w)
+	s.release(w, why)
 	if w.Station.Closed != nil {
 		w.Station.Closed()
 	}
 }
 
-// release gives the player everything that would be gone with the window.
-func (s *Screen) release(w *Window) {
+// release gives the player everything that would be gone with the window. The dead drop it.
+func (s *Screen) release(w *Window, why Reason) {
+	give := s.Give
+	if why == Died {
+		give = w.drop
+	}
 	s.hashes.Forget()
 	w.Reset()
 	carried := w.Carried
 	w.Carried = item.Stack{}
-	s.Give(carried)
+	give(carried)
 	for _, v := range w.loose {
 		content := v.Clear()
 		if w != s.own {
 			v.Retire()
 		}
 		for _, x := range content {
-			s.Give(x)
+			give(x)
 		}
 	}
 }
@@ -213,7 +217,7 @@ func (s *Screen) Click(m in.Click) {
 		}
 	}
 	if s.Window() != w {
-		s.release(w) // what the click still put on the cursor after the window was closed
+		s.release(w, ByPlayer) // what the click still put on the cursor after the window was closed
 	}
 	if !s.shows(w, m.Container) {
 		s.undo(&m)
