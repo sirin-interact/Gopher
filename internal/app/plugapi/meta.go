@@ -57,6 +57,12 @@ func (a *API) fallback(e *entity.Entity, s entity.Slot, kind string) any {
 			return int8(b[0])
 		case kind == "float" && len(b) == 4:
 			return math.Float32frombits(binary.BigEndian.Uint32(b))
+		case kind == "rotations" && len(b) == 12:
+			var a [3]float32
+			for i := range a {
+				a[i] = math.Float32frombits(binary.BigEndian.Uint32(b[4*i:]))
+			}
+			return a
 		case kind == "int" || kind == "long" || kind == "block_state" || slices.Contains(enums, kind):
 			if v, n := binary.Uvarint(b); n == len(b) {
 				return int32(uint32(v))
@@ -230,6 +236,9 @@ func (o ops) EntitySetMeta(id int32, name string, v any) error {
 
 // replaceSynced also changes what the game goes by where a field only shows it.
 func (a *API) replaceSynced(e *entity.Entity, s entity.Slot, x any) error {
+	if a.game.Entities.Show(e, s, x) {
+		return nil
+	}
 	switch e.Logic.(type) {
 	case *entities.Item:
 		if s == a.known.kinds[e.Type].item {

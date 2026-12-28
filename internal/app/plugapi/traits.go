@@ -280,6 +280,9 @@ func (a *API) bodyNumber(e *entity.Entity, n Num) (float64, bool) {
 
 // companion returns the entity that a number names, or nobody.
 func (a *API) companion(e *entity.Entity, n Num) int32 {
+	if n == NumLeashHolder {
+		return idOf(a.game.Entities.HolderOf(e))
+	}
 	l, level := entities.LivingOf(e), a.game.Entities.Level(e)
 	if l == nil || level == nil || level.Ents == nil {
 		return nobody

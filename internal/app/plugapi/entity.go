@@ -481,7 +481,7 @@ func playerSlot(p *entities.Player, gear int) int {
 
 // EntitySetEquip keeps no drop chance, because no mob drops its equipment yet.
 func (o ops) EntitySetEquip(id int32, slot uint8, it item.Stack, _ float32) error {
-	e, l, err := o.api.living(id)
+	e, _, err := o.api.living(id)
 	if err != nil {
 		return err
 	}
@@ -496,8 +496,7 @@ func (o ops) EntitySetEquip(id int32, slot uint8, it item.Stack, _ float32) erro
 		p.Inventory.Set(at, it)
 		return nil
 	}
-	l.Gear[slot] = it
-	o.api.game.Publisher.Entity(e, &out.Equipment{ID: id, Slots: []out.EquipmentSlot{{Slot: slot, Item: it}}}, false)
+	o.api.game.Entities.Wear(e, slot, it)
 	return nil
 }
 

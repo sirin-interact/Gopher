@@ -45,6 +45,7 @@ func (a *API) make(where Loc, kind int32, data any) (*entity.Entity, error) {
 	}
 	saved.Put("id", string(a.data.Entities[kind].Key)).Put("Pos", nbt.NewList(nbt.Double, p.X, p.Y, p.Z))
 	saved.Put("Rotation", nbt.NewList(nbt.Float, r.Yaw, r.Pitch))
+	a.ornament(kind, entities.Place{Level: l, Pos: p}, saved)
 	e, err := a.game.Entities.Load(a.named(saved))
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrArgument, err)

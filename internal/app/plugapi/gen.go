@@ -1068,6 +1068,8 @@ type Core interface {
 	BoardMembers(b int32, team string, add []string, del []string) (int32, error)                                              // op 420, sync
 	PlayerBoard(p int32, b int32) error                                                                                        // op 421, sync
 	PlayerSetProfile(p int32, profile Profile) error                                                                           // op 450, main
+	EntityHang(id int32, face uint8, variant string, force bool) (bool, error)                                                 // op 540, main
+	EntityLead(id int32, holder int32) (bool, error)                                                                           // op 541, main
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.
@@ -1348,3 +1350,7 @@ func (Unsupported) BoardMembers(int32, string, []string, []string) (ret int32, e
 }
 func (Unsupported) PlayerBoard(int32, int32) error        { return ErrUnsupported }
 func (Unsupported) PlayerSetProfile(int32, Profile) error { return ErrUnsupported }
+func (Unsupported) EntityHang(int32, uint8, string, bool) (ret bool, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) EntityLead(int32, int32) (ret bool, err error) { return ret, ErrUnsupported }

@@ -97,6 +97,11 @@ const (
 	KindPlayerCustomClick       Kind = 111
 	KindWorldSave               Kind = 112
 	KindChunkGenerate           Kind = 113
+	KindEntityPlace             Kind = 195
+	KindPlayerFrameChange       Kind = 196
+	KindPlayerArmorStand        Kind = 197
+	KindEntityLeash             Kind = 198
+	KindEntityUnleash           Kind = 199
 )
 
 func (c *Cancel) SetCancelled(v bool) { c.Cancelled = v }
@@ -283,14 +288,15 @@ func (*PlayerCommandPreprocess) Kind() Kind { return KindPlayerCommandPreprocess
 
 type EntityDamage struct { // event 22
 	Cancel
-	ID     int32
-	Cause  string
-	Type   int32
-	By     int32
-	Direct int32
-	Block  geom.BlockPos
-	Damage float64   // mut
-	Parts  []float64 // mut
+	ID      int32
+	Cause   string
+	Type    int32
+	By      int32
+	Direct  int32
+	Block   geom.BlockPos
+	Refused bool
+	Damage  float64   // mut
+	Parts   []float64 // mut
 }
 
 func (*EntityDamage) Kind() Kind { return KindEntityDamage }
@@ -803,6 +809,7 @@ type HangingPlace struct { // event 91
 	ID    int32
 	Block geom.BlockPos
 	Face  uint8
+	Hand  uint8
 	It    item.Stack
 }
 
@@ -1014,3 +1021,57 @@ type ChunkGenerate struct { // event 113
 }
 
 func (*ChunkGenerate) Kind() Kind { return KindChunkGenerate }
+
+type EntityPlace struct { // event 195
+	Cancel
+	P     int32
+	ID    int32
+	Block geom.BlockPos
+	Face  uint8
+	Hand  uint8
+}
+
+func (*EntityPlace) Kind() Kind { return KindEntityPlace }
+
+type PlayerFrameChange struct { // event 196
+	Cancel
+	P    int32
+	ID   int32
+	It   item.Stack // mut
+	What uint8
+}
+
+func (*PlayerFrameChange) Kind() Kind { return KindPlayerFrameChange }
+
+type PlayerArmorStand struct { // event 197
+	Cancel
+	P    int32
+	ID   int32
+	Held item.Stack
+	Worn item.Stack
+	Slot uint8
+	Hand uint8
+}
+
+func (*PlayerArmorStand) Kind() Kind { return KindPlayerArmorStand }
+
+type EntityLeash struct { // event 198
+	Cancel
+	ID     int32
+	Holder int32
+	P      int32
+	Hand   uint8
+}
+
+func (*EntityLeash) Kind() Kind { return KindEntityLeash }
+
+type EntityUnleash struct { // event 199
+	Cancel
+	ID     int32
+	P      int32
+	Reason string
+	Hand   uint8
+	Drop   bool // mut
+}
+
+func (*EntityUnleash) Kind() Kind { return KindEntityUnleash }

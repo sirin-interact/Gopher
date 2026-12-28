@@ -1,0 +1,7 @@
+name: GalleryPlugin
+version: 1.0
+main: gallery.GalleryPlugin
+api-version: '1.21'
+commands:
+  gallery:
+    description: Puts up frames, stands and leads, and tells what happens to them

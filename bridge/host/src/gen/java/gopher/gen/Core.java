@@ -1822,4 +1822,28 @@ public final class Core {
         Profile.write(req, profile);
         port.call(450);
     }
+
+    /** Op 540, main. */
+    public boolean entityHang(int id, int face, String variant, boolean force) {
+        Stack.check(540);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(id);
+        req.u8(face);
+        req.str(variant);
+        req.bool(force);
+        In ans = port.call(540);
+        return ans.bool();
+    }
+
+    /** Op 541, main. */
+    public boolean entityLead(int id, int holder) {
+        Stack.check(541);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(id);
+        req.i32(holder);
+        In ans = port.call(541);
+        return ans.bool();
+    }
 }
