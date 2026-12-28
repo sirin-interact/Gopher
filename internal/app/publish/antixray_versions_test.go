@@ -99,7 +99,7 @@ func TestVersions(t *testing.T) {
 							t.Fatalf("%d at %v, not %d", s, p, want)
 						}
 					}
-					if mode == 2 && (len(seen) != 21 || seen[state("stone")] != 0) {
+					if mode > 1 && seen[state("stone")] != 0 || mode == 2 && len(seen) != 21 {
 						t.Errorf("%d kinds of blocks: %v", len(seen), seen)
 					}
 					hole := geom.BlockPos{X: 0, Y: 20, Z: 0}

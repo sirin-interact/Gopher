@@ -4,7 +4,10 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/publish/publishtest"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -68,10 +71,21 @@ func TestLateChunk(t *testing.T) {
 	if c.chunks[two][at(47, 5, 5)] != q.ore || c.chunks[two][at(47, 9, 5)] != q.stone {
 		t.Fatal("the chunk that came does not uncover the right blocks")
 	}
-	late := q.join(q.level, 0, 0, 2)
-	q.settled()
-	if late.chunks[two][at(47, 5, 5)] != q.ore {
-		t.Fatal("somebody got the old frame")
+	before, frames := len(q.tape.Record()), 0
+	for range 2 {
+		late := q.join(q.level, 0, 0, 2)
+		q.settled()
+		if late.chunks[two][at(47, 5, 5)] != q.ore {
+			t.Fatal("somebody got the old frame")
+		}
+	}
+	for _, m := range q.tape.Record()[before:] {
+		if m, ok := m.(*publishtest.Chunk); ok && m.Pos == two {
+			frames++
+		}
+	}
+	if frames != 1 {
+		t.Errorf("the chunk was encoded %d times for two players", frames)
 	}
 }
 
@@ -108,6 +122,39 @@ func TestStartOfDigging(t *testing.T) {
 	if more := len(q.tape.Record()) - n; more != 0 || len(q.levels[0].veil.touched) != 0 {
 		t.Fatalf("%d messages for the same block", more)
 	}
+}
+
+func TestEveryLevelHasItsOwnSettings(t *testing.T) {
+	q := solidQuarry(t, oresOnly, map[geom.BlockPos]string{at(5, 5, 5): "air", at(7, 5, 5): "gold_ore", at(12, 5, 5): "obsidian"}, func(o *Options) {
+		o.AntiXray = func(l *tick.Level) AntiXray {
+			a := oresOnly
+			if l.Index == 0 {
+				a.Hidden = []string{"obsidian"}
+			}
+			return a
+		}
+	})
+	first := q.level
+	dim := *first.Dim
+	dim.Key = "minecraft:the_nether"
+	q.level = &tick.Level{Index: 1, Dim: &dim, Blocks: world.New(&dim), Ents: publishtest.NewStore()}
+	q.tick.Levels = append(q.tick.Levels, q.level)
+	for p := range q.saved {
+		q.put(p)
+	}
+	a, b := q.join(first, 0, 0, 2), q.join(q.level, 0, 0, 2)
+	q.settled()
+	check := func(who string, c *client, ore, obsidian registry.State) {
+		t.Helper()
+		if x, y := c.chunks[geom.ChunkPos{}][at(7, 5, 5)], c.chunks[geom.ChunkPos{}][at(12, 5, 5)]; x != ore || y != obsidian {
+			t.Errorf("%s has %d and %d, not %d and %d", who, x, y, ore, obsidian)
+		}
+	}
+	check("the first level", a, q.ore, q.stone)
+	check("the second level", b, q.stone, q.obsidian)
+	q.Uncover(q.level, at(6, 5, 5))
+	q.step()
+	check("the uncovered level", b, q.ore, q.obsidian)
 }
 
 func TestStartOfDiggingThroughLava(t *testing.T) {

@@ -3,6 +3,7 @@ package publish
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -46,6 +47,7 @@ func TestWhatIsHidden(t *testing.T) {
 		{"lava", beside("lava"), nil, at(5, 5, 5), "gold_ore"},
 		{"covering lava", beside("lava"), func(a *AntiXray) { a.NearLava = true }, at(5, 5, 5), "stone"},
 		{"flowing lava", beside("lava[level=3]"), func(a *AntiXray) { a.NearLava = true }, at(5, 5, 5), "stone"},
+		{"air", map[geom.BlockPos]string{at(5, 5, 5): "air"}, nil, at(5, 5, 5), "air"},
 		{"not listed", map[geom.BlockPos]string{at(5, 5, 5): "obsidian", at(9, 5, 5): "gold_ore"}, nil, at(5, 5, 5), "obsidian"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -122,6 +124,68 @@ func TestMixedBlocks(t *testing.T) {
 	}
 }
 
+func TestPattern(t *testing.T) {
+	rules := AntiXray{Enabled: true, Mode: 2, Hidden: []string{"gold_ore", "redstone_ore"}, Replacements: []string{"stone"}, MaxHeight: 16, UpdateRadius: 2}
+	q, home := solidQuarry(t, rules, nil, nil), geom.ChunkPos{}
+	c := q.join(q.level, 0, 0, 2)
+	q.settled()
+	first := c.chunks[home]
+	for _, far := range []geom.BlockPos{at(16, 0, 0), at(0, 0, 16), at(0, -16, 0)} {
+		same := 0
+		for i := range int32(256) {
+			if p := at(far.X+i&15, far.Y+5, far.Z+i>>4); c.chunks[p.Chunk()][p] == first[at(i&15, 5, i>>4)] {
+				same++
+			}
+		}
+		if same == 256 {
+			t.Errorf("the blocks repeat %v further on", far)
+		}
+	}
+	q.level.Blocks.Column(home).Rev++
+	q.Refresh(q.level, home)
+	q.step()
+	if c.fresh[home] != q.tick.Number || !maps.Equal(c.chunks[home], first) {
+		t.Error("a chunk that is sent again looks different")
+	}
+	other := solidQuarry(t, rules, nil, nil)
+	o := other.join(other.level, 0, 0, 2)
+	other.settled()
+	if maps.Equal(o.chunks[home], first) {
+		t.Error("the pattern is the same on every server")
+	}
+}
+
+func TestDisguiseKeepsTheRest(t *testing.T) {
+	q := solidQuarry(t, AntiXray{Enabled: true, Mode: 2, Hidden: []string{"air", "gold_ore"}, Replacements: []string{"stone", "oak_slab"}, MaxHeight: 16, UpdateRadius: 2},
+		map[geom.BlockPos]string{at(5, 5, 5): "oak_slab[type=double,waterlogged=true]"}, nil)
+	col := q.level.Blocks.Column(geom.ChunkPos{})
+	if err := col.SetLevels(world.Glow, 2, &world.Levels{7}); err != nil {
+		t.Fatal(err)
+	}
+	shown, spare, err := q.workers[0].disguise(q.levelOf(q.level).veil, &cell{}, col)
+	if err != nil || spare == nil {
+		t.Fatal("nothing was hidden:", err)
+	}
+	defer spare.Release()
+	for i := range col.Sec {
+		want, got := col.Sec[i], shown.Sec[i]
+		want.Blocks, want.Kind, want.Single = got.Blocks, got.Kind, got.Single
+		want.NonAir, want.WithFluid = 0, 0
+		for at := range world.Volume {
+			s := q.data.States[shown.StateAt(i, at)]
+			if s.Flags&registry.Air == 0 {
+				want.NonAir++
+			}
+			if s.Fluid != 0 {
+				want.WithFluid++
+			}
+		}
+		if got != want {
+			t.Errorf("section %d is %+v, not %+v", i, got, want)
+		}
+	}
+}
+
 type counting struct {
 	*publishtest.Tape
 	lists *[]int
@@ -135,12 +199,13 @@ func (c *counting) AppendChunk(dst []byte, col *world.Column) ([]byte, error) {
 func TestHiddenChestHasNoEntity(t *testing.T) {
 	var lists []int
 	q := solidQuarry(t, AntiXray{Enabled: true, Mode: 1, Hidden: []string{"chest"}, MaxHeight: 16, UpdateRadius: 2},
-		map[geom.BlockPos]string{at(5, 5, 5): "chest", at(5, 20, 5): "chest"}, func(o *Options) {
+		map[geom.BlockPos]string{at(5, 5, 5): "chest", at(5, 20, 5): "chest", at(25, 5, 5): "chest", at(25, 20, 5): "chest"}, func(o *Options) {
 			o.Codec = &counting{Tape: o.Codec.(*publishtest.Tape), lists: &lists}
 		})
 	col := q.level.Blocks.Column(geom.ChunkPos{})
 	for _, y := range []int32{5, 20} {
 		col.PutEntity(&world.BlockEntity{Pos: at(5, y, 5), Type: 1, Data: sign{"loot"}})
+		q.level.Blocks.Column(geom.ChunkPos{X: 1}).PutEntity(&world.BlockEntity{Pos: at(25, y, 5), Type: 1, Data: sign{"loot"}})
 	}
 	q.join(q.level, 0, 0, 2)
 	q.settled()
@@ -148,8 +213,8 @@ func TestHiddenChestHasNoEntity(t *testing.T) {
 	for _, n := range lists {
 		listed += n
 	}
-	if listed != 1 || len(col.Entities) != 2 {
-		t.Fatalf("%d of %d block entities were sent", listed, len(col.Entities))
+	if listed != 2 || len(col.Entities) != 2 {
+		t.Fatalf("%d block entities were sent for two chunks, the first has %d", listed, len(col.Entities))
 	}
 }
 
@@ -252,21 +317,36 @@ func TestTrustedPlayersGetWhatCanBeSent(t *testing.T) {
 }
 
 func TestDisguisesCountTowardsTheLimit(t *testing.T) {
-	q := solidQuarry(t, AntiXray{Enabled: true, Mode: 2, Hidden: []string{"gold_ore"}, Replacements: []string{"stone"}, MaxHeight: 32, UpdateRadius: 2}, nil, nil)
-	used := q.used()
-	c := q.join(q.level, 0, 0, 3)
-	c.Answered(64)
-	most := 0
-	for range 10 {
-		before := len(c.chunks)
-		q.step()
-		most = max(most, len(c.chunks)-before)
-	}
-	if most != maxEncodes/2 || c.missing != 0 {
-		t.Errorf("%d chunks in one tick, %d are missing", most, c.missing)
-	}
-	if now := q.used(); now != used {
-		t.Errorf("%d bytes were not given back", now-used)
+	for _, trusted := range []bool{false, true} {
+		t.Run(fmt.Sprint(trusted), func(t *testing.T) {
+			q := solidQuarry(t, AntiXray{Enabled: true, Mode: 2, Hidden: []string{"gold_ore"}, Replacements: []string{"stone"}, MaxHeight: 32, UpdateRadius: 2, Permission: true}, nil, func(o *Options) {
+				o.Trusted = func(*entity.Entity) bool { return trusted }
+			})
+			used := q.used()
+			c := q.join(q.level, 0, 0, 3)
+			c.Answered(64)
+			most, want := 0, maxEncodes/2
+			if trusted {
+				want = maxEncodes
+			}
+			for range 10 {
+				before := len(c.chunks)
+				q.step()
+				most = max(most, len(c.chunks)-before)
+			}
+			if most != want || c.missing != 0 {
+				t.Errorf("%d chunks in one tick, %d are missing", most, c.missing)
+			}
+			if now := q.used(); now != used {
+				t.Errorf("%d bytes were not given back", now-used)
+			}
+			w, l := &q.workers[0], q.levels[0]
+			home := l.cells[geom.ChunkPos{}]
+			home.chunk.old, w.encoded = true, maxEncodes+1 // a disguise can go beyond the limit
+			if w.chunk(l, home) != nil || w.real(l, home) != nil {
+				t.Error("a chunk was encoded beyond the limit")
+			}
+		})
 	}
 }
 
