@@ -21,9 +21,6 @@ import (
 	"github.com/sirin-interact/gopher/tools/bots/client"
 )
 
-// insiderVersion is the one that the plugins below were made for.
-const insiderVersion = "26.4.1"
-
 // insiders are plugins that use server internals or look at packets. try uses what a plugin is there for.
 var insiders = []struct {
 	jar, name string
@@ -43,6 +40,9 @@ var insiders = []struct {
 	{"veinminer", "Veinminer", nil, tryVeins},
 	{"interactivechat", "InteractiveChat", []string{"protocollib", "luckperms", "placeholderapi", "vaultunlocked"}, tryChatItems},
 }
+
+// spigotNamed use the names of Spigot on versions before 26.1, which only Paper can translate.
+var spigotNamed = []string{"AxGraves", "InteractiveChat"}
 
 // innerComplaints are errors that these plugins report on every server like this one, or without their own servers.
 var innerComplaints = []string{"[missing] org.bukkit.OfflinePlayer#incrementStatistic", "ailed to check for update",
@@ -157,57 +157,64 @@ func (e *insider) end() {
 	}
 }
 
-// insiderFolder needs GOPHER_INSIDERS, a folder with the plugins above and those they need.
-func insiderFolder(t *testing.T) (*kit, string) {
+// insiderFolder needs GOPHER_INSIDERS, a folder with the plugins above and those they need. A folder in it that is called like a
+// version holds those that differ there.
+func insiderFolder(t *testing.T, version string) (*kit, func(names ...string) []string) {
 	t.Helper()
 	jars := os.Getenv("GOPHER_INSIDERS")
 	if jars == "" || hostProgram() == "" {
 		t.Skip("GOPHER_INSIDERS is not set, or the plugin host is not built")
 	}
-	k := *endToEnd(t, insiderVersion)
+	k := *endToEnd(t, version)
 	k.args = hostOptions
-	return &k, jars
+	return &k, func(names ...string) []string {
+		files := make([]string, len(names))
+		for i, name := range names {
+			files[i] = filepath.Join(jars, version, name+".jar")
+			if _, err := os.Stat(files[i]); err != nil {
+				files[i] = filepath.Join(jars, name+".jar")
+			}
+		}
+		return files
+	}
 }
 
+// endVersions are the ones that differ the most.
+func endVersions() []string { return []string{provision.Versions()[0], newest()} }
+
 func TestInsidersAlone(t *testing.T) {
-	k, jars := insiderFolder(t)
-	for _, p := range insiders {
-		t.Run(p.name, func(t *testing.T) {
-			var files []string
-			for _, name := range append(slices.Clone(p.needs), p.jar) {
-				files = append(files, filepath.Join(jars, name+".jar"))
+	for _, version := range provision.Versions() {
+		t.Run(version, func(t *testing.T) {
+			k, jars := insiderFolder(t, version)
+			for _, p := range insiders {
+				t.Run(p.name, func(t *testing.T) {
+					e := &insider{running: k.start(t, k.pluginFolder(t, "", jars(append(slices.Clone(p.needs), p.jar)...)...))}
+					e.hasSaid("Prepared server internals for plugins")
+					if version == provision.Versions()[0] && slices.Contains(spigotNamed, p.name) {
+						e.hasSaid(p.name + " uses server internals under the names of Spigot")
+						e.join(client.Options{Name: "Alice"})
+						return
+					}
+					e.begin()
+					p.try(e)
+					e.end()
+				})
 			}
-			e := &insider{running: k.start(t, k.pluginFolder(t, "", files...))}
-			e.hasSaid("Prepared server internals for plugins")
-			e.begin()
-			p.try(e)
-			e.end()
 		})
 	}
 }
 
-// TestInsidersElsewhere: a version without server internals refuses such a plugin and runs.
-func TestInsidersElsewhere(t *testing.T) {
-	_, jars := insiderFolder(t)
-	k := *endToEnd(t, provision.Versions()[0])
-	k.args = hostOptions
-	r := k.start(t, k.pluginFolder(t, "", filepath.Join(jars, "tab.jar")))
-	if !regexp.MustCompile(`TAB \S+ is not loaded: it needs server internals, but`).MatchString(r.output()) {
-		t.Error("the server does not say why the plugin is not there")
-	}
-	r.join(client.Options{Name: "Alice"})
-	r.command("stop")
-	r.wantEnd(exitOK)
-}
-
 // TestInsidersTogether runs several of them with the plugins of the gate, which must not notice.
 func TestInsidersTogether(t *testing.T) {
-	k, jars := insiderFolder(t)
-	_, others := gateFolder(t, insiderVersion)
-	files := []string{}
-	for _, name := range []string{"fancyholograms", "tab", "packetevents", "protocollib", "viaversion", "nbtapi", "fancynpcs"} {
-		files = append(files, filepath.Join(jars, name+".jar"))
+	for _, version := range endVersions() {
+		t.Run(version, func(t *testing.T) { testInsidersTogether(t, version) })
 	}
+}
+
+func testInsidersTogether(t *testing.T, version string) {
+	k, jars := insiderFolder(t, version)
+	_, others := gateFolder(t, version)
+	files := jars("fancyholograms", "tab", "packetevents", "protocollib", "viaversion", "nbtapi", "fancynpcs")
 	for _, p := range gate {
 		files = append(files, filepath.Join(others, p.jar+".jar"))
 	}
@@ -222,8 +229,8 @@ func TestInsidersTogether(t *testing.T) {
 
 // TestLostInsiders: players whose packets pass the plugins are told why they have to leave when the plugins are gone.
 func TestLostInsiders(t *testing.T) {
-	k, jars := insiderFolder(t)
-	e := &insider{running: k.start(t, k.pluginFolder(t, "", filepath.Join(jars, "packetevents.jar")))}
+	k, jars := insiderFolder(t, newest())
+	e := &insider{running: k.start(t, k.pluginFolder(t, "", jars("packetevents")...))}
 	e.begin()
 	host, err := os.FindProcess(javaBelow(e.cmd.Process.Pid))
 	if err == nil {
@@ -251,7 +258,7 @@ func TestLostInsiders(t *testing.T) {
 }
 
 // snooping is a server with a plugin of this repository that reaches around the API.
-func snooping(t *testing.T, global string) *insider {
+func snooping(t *testing.T, version, global string) *insider {
 	if hostProgram() == "" {
 		t.Skip("the plugin host is not built")
 	}
@@ -259,7 +266,7 @@ func snooping(t *testing.T, global string) *insider {
 	if _, err := os.Stat(snoop); err != nil {
 		t.Skip("the test plugins are not built")
 	}
-	k := *endToEnd(t, insiderVersion)
+	k := *endToEnd(t, version)
 	k.args = hostOptions
 	dir := k.pluginFolder(t, "difficulty=peaceful\n", snoop)
 	if err := os.MkdirAll(filepath.Join(dir, "config"), 0o755); err != nil {
@@ -273,7 +280,13 @@ func snooping(t *testing.T, global string) *insider {
 
 // TestSnooping: what plugins do with server internals must not disturb anybody else.
 func TestSnooping(t *testing.T) {
-	e := snooping(t, "")
+	for _, version := range provision.Versions() {
+		t.Run(version, func(t *testing.T) { testSnooping(t, version) })
+	}
+}
+
+func testSnooping(t *testing.T, version string) {
+	e := snooping(t, version, "")
 	e.begin()
 	e.alice.must("register", e.alice.Message("minecraft:register", []byte("snoop:data")))
 	e.alice.must("send a message", e.alice.Message("snoop:data", []byte("a secret")))
@@ -286,6 +299,8 @@ func TestSnooping(t *testing.T) {
 	e.says("The next task runs")
 	e.command("snoop beasts")
 	e.says("Looked behind all beasts")
+	e.command("snoop rummage Alice")
+	e.says("Rummaged through everything")
 	e.bob.Close()
 	e.says("Remembers")
 	e.command("snoop trip Alice")
@@ -305,17 +320,26 @@ func TestSnooping(t *testing.T) {
 		b.Close()
 	}
 	e.says("Nobody is stuck")
-	e.command("stop")
-	e.wantEnd(exitOK)
 	if complaint := regexp.MustCompile(`(?:WARN|ERROR)\]: \[SnoopPlugin\].*`).FindString(e.output()); complaint != "" {
 		t.Error(complaint)
 	}
+	e.command("snoop grumble")
+	e.bob, e.toBob = e.enter("Bob")
+	e.says("Could not pass event PlayerLoginEvent to SnoopPlugin")
+	e.command("stop")
+	e.wantEnd(exitOK)
 }
 
 // TestSnoopingBehindProxies: what proxies tell the server about a player passes the plugins unharmed.
 func TestSnoopingBehindProxies(t *testing.T) {
+	for _, version := range endVersions() {
+		t.Run(version, func(t *testing.T) { testSnoopingBehindProxies(t, version) })
+	}
+}
+
+func testSnoopingBehindProxies(t *testing.T, version string) {
 	t.Run("Velocity", func(t *testing.T) {
-		e := snooping(t, "proxies:\n  velocity:\n    enabled: true\n    online-mode: false\n    secret: hunter2\n")
+		e := snooping(t, version, "proxies:\n  velocity:\n    enabled: true\n    online-mode: false\n    secret: hunter2\n")
 		b := e.join(client.Options{Name: "Alice", Answer: func(channel string, question []byte) []byte {
 			if channel != "velocity:player_info" || len(question) != 1 {
 				t.Errorf("the server asks %s %x", channel, question)
@@ -329,7 +353,7 @@ func TestSnoopingBehindProxies(t *testing.T) {
 		b.hears("Hello")
 	})
 	t.Run("BungeeCord", func(t *testing.T) {
-		e := snooping(t, "proxies:\n  bungee-cord:\n    enabled: true\n    online-mode: false\n")
+		e := snooping(t, version, "proxies:\n  bungee-cord:\n    enabled: true\n    online-mode: false\n")
 		skin, signature := strings.Repeat("dGV4", 400), strings.Repeat("c2ln", 170)
 		b := e.join(client.Options{Name: "Alice", Forwarded: "play.example.com\x00198.51.100.4\x0000112233445566778899aabbccddeeff\x00" +
 			`[{"name":"textures","value":"` + skin + `","signature":"` + signature + `"}]`})

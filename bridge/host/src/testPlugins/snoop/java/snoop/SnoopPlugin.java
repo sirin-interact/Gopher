@@ -12,8 +12,13 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
 import org.bukkit.Bukkit;
+import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.Container;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
@@ -24,6 +29,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerLoginEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /** Looks at packets and calls the official server like plugins that reach around the API. */
@@ -31,6 +37,7 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
     /** The start of these names is how the server finds out what a plugin needs. */
     private static final String INTERNALS = "net/minecraft/";
     private static final String CHANNEL = "snoop:data";
+    private boolean grumbles;
 
     @Override
     public void onEnable() {
@@ -45,7 +52,29 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
     /** At this time there is no connection yet that plugins could use. */
     @EventHandler
     void loggedIn(PlayerLoginEvent event) throws ReflectiveOperationException {
-        handle(event.getPlayer());
+        if (field(handle(event.getPlayer()), "connection") != null) {
+            getLogger().warning(event.getPlayer().getName() + " has a connection that leads nowhere");
+        }
+        if (grumbles) {
+            throw new IllegalStateException("grumbles");
+        }
+    }
+
+    /** Some plugins show errors to players, and that may fail as well. */
+    private void grumble() {
+        grumbles = true;
+        getLogger().addHandler(new Handler() {
+            @Override
+            public void publish(LogRecord line) {
+                throw new ExceptionInInitializerError("cannot even say so");
+            }
+
+            @Override
+            public void flush() { }
+
+            @Override
+            public void close() { }
+        });
     }
 
     @EventHandler
@@ -116,6 +145,8 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
                 case "fail" -> fail();
                 case "trip" -> trip(channel(Bukkit.getPlayerExact(arguments[1])));
                 case "beasts" -> beasts();
+                case "rummage" -> rummage(Bukkit.getPlayerExact(arguments[1]));
+                case "grumble" -> grumble();
                 case "crowd" -> crowd(Integer.parseInt(arguments[1]));
                 default -> getLogger().warning("Knows no " + arguments[0]);
             }
@@ -179,6 +210,16 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
             seen++;
         }
         getLogger().info("Looked behind " + (seen > 100 ? "all" : seen) + " beasts");
+    }
+
+    /** What a plugin puts into the official form of a chest has to be in the real one later. */
+    private void rummage(Player player) throws ReflectiveOperationException {
+        Block chest = player.getLocation().getBlock().getRelative(3, 0, 0);
+        new Rummage(player, getLogger()::warning).run(chest);
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            boolean kept = ((Container) chest.getState()).getInventory().containsAtLeast(new ItemStack(Material.GOLD_INGOT), 3);
+            getLogger().info(kept ? "Rummaged through everything" : "The chest has lost the gold");
+        }, 3);
     }
 
     private void fail() throws ReflectiveOperationException {

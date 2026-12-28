@@ -25,6 +25,7 @@ ViaVersion=with
 zMenu=with
 ZNPCsPlus=with
 FastAsyncWorldEdit=edits chunk sections of server internals, which Gopher keeps elsewhere. WorldEdit works
+floodgate=lets players in through the login of server internals, but here the core does that
 GSit=lets players sit on entities of its own that only exist in server internals
 InvSeePlusPlus=opens inventories of its own through server internals
 Orebfuscator=reads chunk sections of server internals, which Gopher keeps elsewhere
