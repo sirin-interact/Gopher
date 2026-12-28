@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -919,5 +920,19 @@ func TestSetProfileInTheJoinEvent(t *testing.T) {
 	b.read()
 	if n := len(pick[*out.Respawn](b.got)); n != 0 {
 		t.Error("the player respawns before it has seen anything")
+	}
+}
+
+func TestLongCommandsInTheLog(t *testing.T) {
+	r := newRig(t, func(o *Options) { o.Settings.LogCommands = true })
+	c := r.ready("Steve")
+	line := strings.Repeat("é", 16_000)
+	c.push(in.RunCommand{Line: line})
+	r.step()
+	if len(r.commands.lines) != 1 || r.commands.lines[0] != "Steve: "+line {
+		t.Error("the command did not run as it was typed")
+	}
+	if said := r.log.find("issued server command"); len(said) > longestLogged+100 || !utf8.ValidString(said) || !strings.HasSuffix(said, "... (32000 bytes)") {
+		t.Errorf("%d bytes in the log, the end is %q", len(said), said[max(0, len(said)-30):])
 	}
 }

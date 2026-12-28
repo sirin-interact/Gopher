@@ -28,7 +28,7 @@ func (l *link) play(session *login.Session, door port.Door) {
 				return err
 			}
 			if err := l.release(); err != nil {
-				return because("disconnect.packetError", err)
+				return broken(err)
 			}
 			if err := session.Reconfigure(l.ctx); err != nil {
 				return err
@@ -36,9 +36,17 @@ func (l *link) play(session *login.Session, door port.Door) {
 			l.resume()
 		}
 	}))
-	if inbox != nil {
-		inbox.Closed(l.reason())
+	why := l.reason()
+	if errors.Is(why, errBroken) {
+		l.Log.Warnf("%s: %v", session.Player.Profile.Name, why)
 	}
+	if inbox != nil {
+		inbox.Closed(why)
+	}
+}
+
+func broken(err error) error {
+	return because("disconnect.packetError", fmt.Errorf("%w: %w", errBroken, err))
 }
 
 func (l *link) reason() error {
@@ -53,7 +61,7 @@ func (l *link) read(r *frame.Reader, inbox port.Inbox) error {
 	for {
 		packet, err := r.Next()
 		if errors.Is(err, frame.ErrLength) || errors.Is(err, frame.ErrCompression) {
-			return because("disconnect.packetError", err)
+			return broken(err)
 		}
 		if err != nil {
 			return fmt.Errorf("network: %w", err)
@@ -66,7 +74,7 @@ func (l *link) read(r *frame.Reader, inbox port.Inbox) error {
 		}
 		message, err := l.Codec.Decode(packet)
 		if err != nil {
-			return because("disconnect.packetError", err)
+			return broken(err)
 		}
 		switch m := message.(type) {
 		case in.Ignored:
@@ -78,7 +86,7 @@ func (l *link) read(r *frame.Reader, inbox port.Inbox) error {
 			}
 		case in.Reconfigured:
 			if !l.leaving() {
-				return because("disconnect.packetError", errUnasked)
+				return broken(errUnasked)
 			}
 		}
 		if err := inbox.Push(message); err != nil {

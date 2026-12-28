@@ -47,13 +47,14 @@ type walk struct {
 	steps     int       // positions since the client's tick ended
 	floating  bool      // did not sink with the last position
 	airborne  int
+	scolded   uint64    // tick of the last warning in the log
 	told      geom.Vec3 // what plugins heard last
 	toldAngle geom.Rot
 	asked     Place
 }
 
 func (w *walk) reset(p *Player) {
-	*w = walk{last: w.last, since: p.s.now, told: p.body.Body.Pos, toldAngle: p.body.Body.Rot}
+	*w = walk{last: w.last, scolded: w.scolded, since: p.s.now, told: p.body.Body.Pos, toldAngle: p.body.Body.Rot}
 }
 
 func finite(v ...float64) bool {
@@ -192,7 +193,7 @@ func (p *Player) allowed(from *entity.Body, to geom.Vec3) bool {
 	}
 	scale := set.MovedTooQuickly / usualSpeed
 	if whole := minus(to, w.start); squared(whole)-squared(from.Vel) > limit*scale*scale*float64(count) {
-		p.s.log.Warnf("%s moved too quickly! %v,%v,%v", p.profile.Name, whole.X, whole.Y, whole.Z)
+		p.scold("%s moved too quickly! %v,%v,%v", p.profile.Name, whole.X, whole.Y, whole.Z)
 		return false
 	}
 	if p.level.Blocks.Column(chunkOf(to)) == nil {
@@ -211,10 +212,20 @@ func (p *Player) allowed(from *entity.Body, to geom.Vec3) bool {
 		rest.Y = 0
 	}
 	if wrong := p.mode != creative && squared(rest) > set.MovedWrongly; wrong && !s.Stuck {
-		p.s.log.Warnf("%s moved wrongly!", p.profile.Name)
+		p.scold("%s moved wrongly!", p.profile.Name)
 		return false
 	}
 	return !s.Blocked
+}
+
+const scoldEvery = 20 // ticks
+
+// scold writes a warning into the log, but not as often as a client can cause it.
+func (p *Player) scold(format string, args ...any) {
+	if w := &p.walk; w.scolded == 0 || p.s.now-w.scolded >= scoldEvery {
+		w.scolded = p.s.now
+		p.s.log.Warnf(format, args...)
+	}
 }
 
 func (p *Player) jump(to *entity.Body) bool {
