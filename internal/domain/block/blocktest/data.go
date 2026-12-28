@@ -104,6 +104,13 @@ large_amethyst_bud AmethystClusterBlock small hard=1.5 push=2 facing:n6 waterlog
 amethyst_cluster AmethystClusterBlock small hard=1.5 push=2 facing:n6 waterlogged default=facing:up
 dripstone_block Block cube hard=1.5
 pointed_dripstone PointedDripstoneBlock pole hard=1.5 push=2 random thickness:tip_merge/tip/frustum/middle/base vertical_direction:up/down waterlogged default=thickness:tip/vertical_direction:up
+iron_block Block cube hard=5 tool
+beacon BeaconBlock clear hard=3 light=15 entity=beacon
+prismarine Block cube hard=1.5 tool
+conduit ConduitBlock small hard=3 light=15 entity=conduit waterlogged default=waterlogged:true
+chiseled_bookshelf ChiseledBookShelfBlock cube hard=1.5 entity=chiseled_bookshelf measured facing:n4 slot_0_occupied slot_1_occupied slot_2_occupied slot_3_occupied slot_4_occupied slot_5_occupied
+decorated_pot DecoratedPotBlock pole push=2 entity=decorated_pot measured cracked facing:n4 waterlogged
+oak_shelf ShelfBlock cube hard=2 entity=shelf measured facing:n4 powered side_chain:unconnected/right/center/left waterlogged
 spawner SpawnerBlock clear hard=5 blast=5 tool entity=mob_spawner
 packed_ice Block cube hard=0.5
 icicle IcicleBlock pole hard=0.5 push=2 random attached thickness:tip_merge/tip/frustum/middle/base vertical_direction:up/down waterlogged default=thickness:tip/vertical_direction:up
@@ -570,7 +577,7 @@ func addBlocks(d *registry.Data) {
 		}
 	}
 	items = append(items, "bucket", "water_bucket", "lava_bucket", "powder_snow_bucket", "flint_and_steel", "fire_charge", "bone_meal", "shears", "glass_bottle",
-		"honey_bottle", "potion", "ender_eye", "ink_sac", "glow_ink_sac", "red_dye", "honeycomb", "diamond_pickaxe", "iron_axe", "apple")
+		"honey_bottle", "potion", "ender_eye", "ink_sac", "glow_ink_sac", "red_dye", "honeycomb", "diamond_pickaxe", "iron_axe", "apple", "book")
 	Register(d, "block", names...)
 	r := Register(d, "item", items...)
 	Register(d, "block_entity_type", entities...)
@@ -677,6 +684,7 @@ support_override_snow_layer: honey_block soul_sand
 overrides_mushroom_light_requirement: mycelium crimson_nylium
 snow: snow snow_block powder_snow
 ice: ice frosted_ice blue_ice
+beacon_base_blocks: iron_block
 rails: rail powered_rail detector_rail
 beds: white_bed
 `
@@ -701,6 +709,9 @@ func addTags(d *registry.Data) {
 		tags[key.MC(name)] = slices.Compact(ids)
 	}
 	d.Tags["minecraft:block"] = tags
+	d.Tags["minecraft:item"] = map[key.Key][]registry.ID{
+		"minecraft:bookshelf_books": {d.ID("minecraft:item", "minecraft:book")}, "minecraft:breaks_decorated_pots": {d.ID("minecraft:item", "minecraft:iron_axe")},
+	}
 	d.Tags["minecraft:fluid"] = map[key.Key][]registry.ID{"minecraft:water": {1}, "minecraft:lava": {2}}
 }
 

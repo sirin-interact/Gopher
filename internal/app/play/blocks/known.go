@@ -14,16 +14,17 @@ import (
 
 // known holds what the rules refer to by name. What a version lacks is air or None.
 type known struct {
-	water, lava, fire, soulFire, portal, endPortal, bubbles                    state
-	stone, cobblestone, basalt, obsidian, netherrack                           state
-	soulSoil, blueIce, dripstone, honey, slime                                 state
-	ice, brittleIce, snow, wetSponge, sponge, flower, cake, carved, melon, tnt state
-	mover, pistonHead                                                          state
-	cauldron, waterCauldron, lavaCauldron, snowyPot                            state
-	pistonEntity                                                               registry.ID
+	water, lava, fire, soulFire, portal, endPortal, bubbles                             state
+	stone, cobblestone, basalt, obsidian, netherrack                                    state
+	soulSoil, blueIce, dripstone, honey, slime                                          state
+	ice, brittleIce, snow, wetSponge, sponge, flower, cake, carved, melon, tnt, bedrock state
+	mover, pistonHead                                                                   state
+	cauldron, waterCauldron, lavaCauldron, snowyPot                                     state
+	pistonEntity                                                                        registry.ID
 
 	flint, fireCharge, boneMeal, eye, shears, glowstone, ink, glowInk registry.ID
 	bucket, waterBucket, lavaBucket, snowBucket, bottle, honeyBottle  registry.ID
+	magicBook                                                         registry.ID
 
 	falling, primed, player, trident registry.ID
 
@@ -79,7 +80,7 @@ func (b *Blocks) findKnown() error {
 	k := &b.known
 	for name, at := range map[key.Key]*state{
 		"water": &k.water, "lava": &k.lava, "fire": &k.fire, "soul_fire": &k.soulFire, "nether_portal": &k.portal,
-		"stone": &k.stone, "cobblestone": &k.cobblestone, "basalt": &k.basalt, "obsidian": &k.obsidian,
+		"stone": &k.stone, "cobblestone": &k.cobblestone, "basalt": &k.basalt, "obsidian": &k.obsidian, "bedrock": &k.bedrock,
 		"ice": &k.ice, "brittle_ice": &k.brittleIce, "snow": &k.snow, "wet_sponge": &k.wetSponge, "sponge": &k.sponge,
 		"moving_piston": &k.mover, "piston_head": &k.pistonHead,
 		"bubble_column": &k.bubbles, "netherrack": &k.netherrack, "cake": &k.cake, "tnt": &k.tnt, "melon": &k.melon, "carved_pumpkin": &k.carved, "end_portal": &k.endPortal, "dripstone_block": &k.dripstone, "cactus_flower": &k.flower,
@@ -94,7 +95,7 @@ func (b *Blocks) findKnown() error {
 	for name, at := range map[string]*registry.ID{
 		"flint_and_steel": &k.flint, "ink_sac": &k.ink, "glow_ink_sac": &k.glowInk, "fire_charge": &k.fireCharge, "bone_meal": &k.boneMeal, "ender_eye": &k.eye, "bucket": &k.bucket,
 		"water_bucket": &k.waterBucket, "lava_bucket": &k.lavaBucket, "powder_snow_bucket": &k.snowBucket, "glass_bottle": &k.bottle,
-		"honey_bottle": &k.honeyBottle, "glowstone": &k.glowstone, "shears": &k.shears,
+		"honey_bottle": &k.honeyBottle, "enchanted_book": &k.magicBook, "glowstone": &k.glowstone, "shears": &k.shears,
 	} {
 		*at = b.data.ID("minecraft:item", key.MC(name))
 	}
@@ -124,7 +125,7 @@ func (b *Blocks) findKnown() error {
 // tags are the groups of blocks that rules ask for.
 type tags struct {
 	Leaves, WoodenFences, CampfireSmoke, KeepsFarmland, GrowsCrops, StopsLeafDecay, SoulBase, WallPost, FluidDams                                block.Set
-	MeltsIcicles, FeedsGeyser, StirsGeyser                                                                                                       block.Set
+	BeaconBase, ConduitFrame, MeltsIcicles, FeedsGeyser, StirsGeyser                                                                             block.Set
 	ShadyMushrooms, NoSnow, SnowAnyway, BubblesDown, BubblesUp, NoHopperBlock, StopsLavaFire, Sand, HoldsLily, PowerProviders, PowerTransmitters block.Set
 }
 
@@ -150,7 +151,8 @@ var tagSources = map[string][]string{
 	"StopsLavaFire":  {"blocks_lava_fire_spread", "!solid"},
 	"Sand":           {"sand"},
 	"PowerProviders": {"enchantment_power_provider"}, "PowerTransmitters": {"enchantment_power_transmitter"},
-	"HoldsLily":    {"supports_lily_pad", "@IceBlock/FrostedIceBlock"},
+	"HoldsLily":  {"supports_lily_pad", "@IceBlock/FrostedIceBlock"},
+	"BeaconBase": {"beacon_base_blocks"}, "ConduitFrame": {"conduit_effect_block", "prismarine", "prismarine_bricks", "dark_prismarine", "sea_lantern"},
 	"MeltsIcicles": {"melts_icicle_above", "@MagmaBlock"}, "FeedsGeyser": {"causes_continuous_geyser_eruptions", "lava"}, "StirsGeyser": {"causes_periodic_geyser_eruptions", "@MagmaBlock"},
 }
 

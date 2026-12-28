@@ -25,14 +25,15 @@ type messages struct {
 
 // sounds are numbers of the version. soundNames has an entry for every field.
 type sounds struct {
-	SignWaxFail, GlowInk, Ink, Dye                                                                                     registry.ID
-	LeverClick, TripwireAttach, TripwireDetach, TripwireClickOn, TripwireClickOff, ComparatorClick, PistonExtend       registry.ID
-	PistonContract, FireExtinguish, CandleExtinguish, BottleFill, BottleEmpty, BucketFill, BucketEmpty                 registry.ID
-	BucketFillLava, BucketEmptyLava, BucketFillSnow, BucketEmptySnow, FlintUse, ChargeUse, AnchorCharge, AnchorDeplete registry.ID
-	SpongeAbsorb, SpongeDry, TntPrimed, Explode, ComposterEmpty, ComposterReady, BellUse                               registry.ID
-	DripleafDown, DripleafUp, BerriesPick, CaveVinesPick, HiveShear, ChestOpen, ChestClose                             registry.ID
-	BarrelOpen, BarrelClose, ShulkerOpen, ShulkerClose, BulbOn, BulbOff, PumpkinCarve                                  registry.ID
-	CakeCandle, TurtleCrack, TurtleBreak, EggHatch, IceCrack, GeyserErupts                                             registry.ID
+	SignWaxFail, GlowInk, Ink, Dye                                                                                                                                                              registry.ID
+	LeverClick, TripwireAttach, TripwireDetach, TripwireClickOn, TripwireClickOff, ComparatorClick, PistonExtend                                                                                registry.ID
+	PistonContract, FireExtinguish, CandleExtinguish, BottleFill, BottleEmpty, BucketFill, BucketEmpty                                                                                          registry.ID
+	BucketFillLava, BucketEmptyLava, BucketFillSnow, BucketEmptySnow, FlintUse, ChargeUse, AnchorCharge, AnchorDeplete                                                                          registry.ID
+	SpongeAbsorb, SpongeDry, TntPrimed, Explode, ComposterEmpty, ComposterReady, BellUse                                                                                                        registry.ID
+	DripleafDown, DripleafUp, BerriesPick, CaveVinesPick, HiveShear, ChestOpen, ChestClose                                                                                                      registry.ID
+	BarrelOpen, BarrelClose, ShulkerOpen, ShulkerClose, BulbOn, BulbOff, PumpkinCarve                                                                                                           registry.ID
+	CakeCandle, TurtleCrack, TurtleBreak, EggHatch, IceCrack, GeyserErupts                                                                                                                      registry.ID
+	BookIn, BookInMagic, BookOut, BookOutMagic, PotFill, PotFull, ShelfPlace, ShelfTake, ShelfSwap, ShelfSwapAll, ShelfOn, ShelfOff, BeaconOn, BeaconOff, BeaconHums, BeaconChosen, ConduitHits registry.ID
 }
 
 var soundNames = map[string]string{
@@ -51,6 +52,13 @@ var soundNames = map[string]string{
 	"BarrelOpen": "block.barrel.open", "BarrelClose": "block.barrel.close", "ShulkerOpen": "block.shulker_box.open", "ShulkerClose": "block.shulker_box.close",
 	"BulbOn": "block.copper_bulb.turn_on", "BulbOff": "block.copper_bulb.turn_off", "PumpkinCarve": "block.pumpkin.carve",
 	"IceCrack": "block.brittle_ice.crack", "GeyserErupts": "block.potent_sulfur.geyser_eruption",
+	"BeaconOn": "block.beacon.activate", "BeaconOff": "block.beacon.deactivate", "BeaconHums": "block.beacon.ambient", "BeaconChosen": "block.beacon.power_select",
+	"ConduitHits": "block.conduit.attack.target",
+	"BookIn":      "block.chiseled_bookshelf.insert", "BookInMagic": "block.chiseled_bookshelf.insert.enchanted",
+	"BookOut": "block.chiseled_bookshelf.pickup", "BookOutMagic": "block.chiseled_bookshelf.pickup.enchanted",
+	"PotFill": "block.decorated_pot.insert", "PotFull": "block.decorated_pot.insert_fail",
+	"ShelfPlace": "block.shelf.place_item", "ShelfTake": "block.shelf.take_item", "ShelfSwap": "block.shelf.single_swap",
+	"ShelfSwapAll": "block.shelf.multi_swap", "ShelfOn": "block.shelf.activate", "ShelfOff": "block.shelf.deactivate",
 	"CakeCandle": "block.cake.add_candle", "TurtleCrack": "entity.turtle.egg_crack",
 	"TurtleBreak": "entity.turtle.egg_break", "EggHatch": "entity.turtle.egg_hatch"}
 

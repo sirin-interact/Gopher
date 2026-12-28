@@ -54,13 +54,15 @@ type behavior struct {
 	blown  func(l *level, p pos, s state) // by an explosion that destroyed it
 
 	entity  func(l *level, p pos, s state) entityData
-	emptied func(l *level, p pos, s state) // before the block entity goes
+	emptied func(l *level, p pos, s state)           // before the block entity goes
+	stored  func(l *level, p pos, s state, slot int) // after a change of its inventory
 	read    func(b *Blocks, saved *nbt.Compound) entityData
 	run     func(l *level, p pos, s state, e *world.BlockEntity)
 	runs    func(l *level, p pos, s state) // power of a rail
 
-	traits traits
-	grows  face // of vines and the like
+	traits  traits
+	cabinet cabinet
+	grows   face // of vines and the like
 }
 
 // traits tell what a block is to other blocks.

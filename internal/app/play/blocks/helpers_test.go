@@ -403,6 +403,12 @@ type shelf struct {
 }
 
 func (g goods) Inventory(n int) Inventory { return &shelf{slots: make([]item.Stack, n)} }
+
+// Roast makes the item with the next number in ten ticks of everything but bone meal.
+func (goods) Roast(s item.Stack) (item.Stack, int32, key.Key, bool) {
+	return item.Stack{Item: s.Item + 1, Count: 1}, 10, "test:meal", s.Item > 0
+}
+
 func (goods) Fill(_ Place, _ key.Key, _ int64, into Inventory) {
 	into.Set(0, item.Stack{Item: 1, Count: 1})
 }
@@ -564,6 +570,7 @@ type builder struct {
 	scene     *scene
 	body      *entity.Entity
 	hands     [2]item.Stack
+	bar       [9]item.Stack
 	creative  bool
 	spectator bool
 	sneaking  bool
@@ -614,6 +621,20 @@ func (b *builder) SetHeld(off bool, s item.Stack) {
 	} else {
 		b.hands[0] = s
 	}
+}
+
+func (b *builder) Slot(i int) item.Stack {
+	if i == 0 {
+		return b.hands[0]
+	}
+	return b.bar[i]
+}
+
+func (b *builder) SetSlot(i int, s item.Stack) {
+	if i == 0 {
+		b.hands[0] = s
+	}
+	b.bar[i] = s
 }
 
 func (b *builder) hold(name string, count int32) {

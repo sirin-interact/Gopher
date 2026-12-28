@@ -102,6 +102,9 @@ func (x player) Builds(at geom.BlockPos, s registry.State) bool {
 func (x player) Held(off bool) item.Stack       { return x.p.Inventory.Get(x.slot(off)) }
 func (x player) SetHeld(off bool, s item.Stack) { x.p.Inventory.Set(x.slot(off), s) }
 
+func (x player) Slot(i int) item.Stack       { return x.p.Inventory.Get(i) }
+func (x player) SetSlot(i int, s item.Stack) { x.p.Inventory.Set(i, s) }
+
 func (x player) Give(s item.Stack) {
 	if left := x.p.Inventory.Give(s, x.p.Held); left.Count > 0 {
 		x.h.Beings.Throw(x.Level(), x.Eyes(), geom.Vec3{}, left)

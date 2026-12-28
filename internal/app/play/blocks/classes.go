@@ -198,7 +198,7 @@ var classes = map[string]behavior{
 	},
 	"BigDripleafStemBlock": {stands: dripleafStemStands, slow: true, fertilize: feedDripleaf, traits: dripleafStem},
 	"ChorusPlantBlock":     {place: placeSettled, stands: chorusPlantStands, slow: true, shape: shapeChorus, traits: chorus},
-	"ChorusFlowerBlock":    {stands: chorusFlowerStands, slow: true, random: randomChorus},
+	"ChorusFlowerBlock":    {struck: struckFlower, stands: chorusFlowerStands, slow: true, random: randomChorus},
 	"FlowerPotBlock":       {use: usePot, useWith: usePotWith},
 	"MossyCarpetBlock":     {stands: mossCarpetLies},
 	"CarpetBlock":          {stands: onAnything, needs: below}, "WoolCarpetBlock": {stands: onAnything, needs: below},
@@ -295,11 +295,14 @@ var classes = map[string]behavior{
 	"CakeBlock":             {stands: onSolid, needs: below, use: useCake, useWith: useCakeWith, measure: cakeMeasure},
 	"CandleBlock":           {place: placeCandle, merges: mergeCandle, stands: onCenter, needs: below, use: useCandle, struck: struckCandle, traits: burnable},
 	"CandleCakeBlock":       {stands: onSolid, needs: below, use: useCandleCake, struck: struckCandle, measure: cakeMeasure, traits: burnable},
-	"CampfireBlock":         {place: placeCampfire, shape: shapeCampfire, struck: struckCandle, traits: burnable | campfire},
-	"ComposterBlock":        {use: useComposter, useWith: useComposterWith, tick: tickComposter, placed: placedComposter, measure: composterMeasure, traits: composter},
-	"CauldronBlock":         {useWith: useCauldronWith},
-	"LayeredCauldronBlock":  {useWith: useCauldronWith, inside: insideCauldron, measure: cauldronMeasure},
-	"LavaCauldronBlock":     {useWith: useCauldronWith, inside: insideCauldron, measure: cauldronMeasure},
+	"CampfireBlock": {
+		place: placeCampfire, shape: shapeCampfire, struck: struckCandle, useWith: useCampfireWith, entity: newGrill, read: readGrill, run: runCampfire,
+		emptied: spillGrill, traits: burnable | campfire,
+	},
+	"ComposterBlock":       {use: useComposter, useWith: useComposterWith, tick: tickComposter, placed: placedComposter, measure: composterMeasure, traits: composter},
+	"CauldronBlock":        {useWith: useCauldronWith},
+	"LayeredCauldronBlock": {useWith: useCauldronWith, inside: insideCauldron, measure: cauldronMeasure},
+	"LavaCauldronBlock":    {useWith: useCauldronWith, inside: insideCauldron, measure: cauldronMeasure},
 	// Containers.
 	"ChestBlock":                 storing("ChestBlock", chestLike),
 	"CopperChestBlock":           storing("CopperChestBlock", at(chestLike, copperChest)),
@@ -314,9 +317,17 @@ var classes = map[string]behavior{
 	"DropperBlock":      storing("DropperBlock", behavior{place: placeTowardAny, update: updateDispenser, tick: tickDropper}),
 	"HopperBlock":       storing("HopperBlock", behavior{place: placeHopper, placed: placedHopper, update: updateHopper, run: runHopper, inside: insideHopper, traits: hopper}),
 
+	"ChiseledBookShelfBlock": storing("ChiseledBookShelfBlock", behavior{
+		place: placeToward, use: useBooks, useWith: useBooks, stored: storedBook, measure: booksMeasure, cabinet: bookcase,
+	}),
+	"DecoratedPotBlock": storing("DecoratedPotBlock", behavior{place: placeAhead, use: usePotted, useWith: usePotted, struck: struckPot, event: silentEvent, cabinet: pottery}),
+	"ShelfBlock": storing("ShelfBlock", behavior{
+		place: placeToward, use: useShelf, useWith: useShelf, update: updateShelf, removed: removedShelf, stored: storedShown, measure: shelfMeasure, cabinet: ledge,
+	}),
+
 	// Blocks that hold something but do not yet work with it. They are placed and kept like in the game.
-	"BeaconBlock": opened(Beacon), "LecternBlock": facing(placeToward), "JukeboxBlock": inert, "ChiseledBookShelfBlock": facing(placeToward),
-	"DecoratedPotBlock": facing(placeAhead), "ShelfBlock": facing(placeToward), "CrafterBlock": facing(placeOrientation), "ConduitBlock": facing(placeSoaked),
+	"BeaconBlock": {use: opening(Beacon), entity: newBeacon, read: readBeacon, run: runBeacon, removed: removedBeacon}, "LecternBlock": facing(placeToward), "JukeboxBlock": inert,
+	"CrafterBlock": facing(placeOrientation), "ConduitBlock": {place: placeSoaked, run: runConduit},
 	"SpawnerBlock": {entity: newCage, read: readCage, run: runCage, useWith: useCageWith, event: silentEvent}, "TrialSpawnerBlock": inert, "VaultBlock": facing(placeToward), "CommandBlock": facing(placeTowardAny), "StructureBlock": inert,
 	"TestBlock": inert, "TestInstanceBlock": inert,
 	"JigsawBlock": facing(placeJigsaw), "CreakingHeartBlock": pillar, "SculkCatalystBlock": inert, "SculkSensorBlock": facing(placeSoaked),

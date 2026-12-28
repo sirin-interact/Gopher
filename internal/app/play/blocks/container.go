@@ -62,6 +62,9 @@ type Goods interface {
 	Machine(class string) Machine
 	// Fill puts the content of a loot table into a container that nobody has opened yet.
 	Fill(at Place, table key.Key, seed int64, into Inventory)
+	// Roast returns what a campfire makes of a stack, the ticks it needs, and the name of the recipe. It fails for what no
+	// campfire cooks.
+	Roast(s item.Stack) (meal item.Stack, ticks int32, recipe key.Key, ok bool)
 }
 
 // Storage is the block entity data of everything that holds stacks.
@@ -74,11 +77,16 @@ type Storage struct {
 	viewers  int
 	cooldown int32 // of a hopper
 	ticked   int64
+	last     int32 // slot of a bookshelf that somebody used last, counted from 1
+	single   bool  // saved as one item
+	of       blockEntity
+	shown    bool
 }
 
 var slotsOf = map[string]int{
 	"ChestBlock": 27, "TrappedChestBlock": 27, "CopperChestBlock": 27, "WeatheringCopperChestBlock": 27, "BarrelBlock": 27, "ShulkerBoxBlock": 27,
 	"DispenserBlock": 9, "DropperBlock": 9, "HopperBlock": 5,
+	"ChiseledBookShelfBlock": bookSlots, "DecoratedPotBlock": 1, "ShelfBlock": shelfSlots,
 }
 
 func (b *Blocks) newStorage(class string) *Storage {
@@ -86,7 +94,7 @@ func (b *Blocks) newStorage(class string) *Storage {
 		return nil
 	}
 	if n := slotsOf[class]; n > 0 {
-		return &Storage{Inventory: b.env.Goods.Inventory(n)}
+		return &Storage{Inventory: b.env.Goods.Inventory(n), single: n == 1}
 	}
 	m := b.env.Goods.Machine(class)
 	if m == nil {
@@ -112,7 +120,13 @@ func storageOf(class string) (func(*level, pos, state) entityData, func(*Blocks,
 			return d
 		}
 		items, _ := saved.List("Items")
+		if own, ok := saved.Compound("item"); ok && d.single {
+			items = nbt.NewList(nbt.CompoundKind, own.Clone().Put("Slot", int8(0)))
+		}
 		d.Inventory.Read(items)
+		if last, ok := saved.Int32("last_interacted_slot"); ok {
+			d.last = min(max(last, -1), bookSlots-1) + 1
+		}
 		if table, ok := saved.String("LootTable"); ok {
 			d.table = key.Key(table)
 			d.seed, _ = saved.Int64("LootTableSeed")
@@ -135,16 +149,43 @@ func (d *Storage) Save(into *nbt.Compound) {
 		}
 		return
 	}
+	if d.single {
+		into.Delete("item")
+		if list := d.Inventory.Write(); list.Len() > 0 {
+			own := list.Items[0].(*nbt.Compound).Clone()
+			own.Delete("Slot")
+			into.Put("item", own)
+		}
+		return
+	}
 	into.Put("Items", d.Inventory.Write())
+	if d.Inventory.Len() == bookSlots {
+		into.Put("last_interacted_slot", d.last-1)
+	}
 	if d.Inventory.Len() == slotsOf["HopperBlock"] {
 		into.Put("TransferCooldown", d.cooldown)
 	}
 }
 
+// ClientData is what clients draw of a shelf or a pot.
+func (d *Storage) ClientData() *nbt.Compound {
+	if !d.shown || d.of == nil {
+		return nil
+	}
+	all := d.of.Extra.Clone()
+	if all == nil {
+		all = nbt.NewCompound()
+	}
+	d.Save(all)
+	return visible(all)
+}
+
 // storing gives a behaviour what all containers have.
 func storing(class string, b behavior) behavior {
 	b.entity, b.read = storageOf(class)
-	b.measure = fullness
+	if b.measure == nil {
+		b.measure = fullness
+	}
 	if b.emptied == nil {
 		b.emptied = spill
 	}
@@ -385,6 +426,9 @@ func (l *level) ports(list []Port, p pos, side face) []Port {
 		return append(list, d.Machine.Reach(side)...)
 	}
 	var takes func(item.Stack) bool
+	if l.kind(s).cabinet == bookcase {
+		return l.bookPorts(list, d.Inventory)
+	}
 	if l.kind(s).is(shulkerBox) {
 		takes = l.b.fitsInBox
 	}

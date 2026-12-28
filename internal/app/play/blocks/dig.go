@@ -215,6 +215,9 @@ func (b *Blocks) breakBy(p Player, at pos) bool {
 		return true
 	}
 	broken := Broken{Pos: at, State: s, Entity: l.entity(at), Tool: p.Held(false), By: p.Body()}
+	if k.cabinet == pottery && b.shatters(broken.Tool) {
+		broken.State = b.table.Put(s, block.Cracked, true)
+	}
 	if p.Creative() {
 		l.removeHalf(at, s)
 	}

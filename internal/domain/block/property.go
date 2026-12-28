@@ -21,6 +21,7 @@ const (
 	Candles
 	Charges
 	Conditional
+	Cracked
 	Crafting
 	Delay
 	Disarmed
@@ -101,7 +102,7 @@ const (
 
 var propertyNames = [properties]string{
 	Age: "age", Attached: "attached", Attachment: "attachment", Axis: "axis", Berries: "berries", Bites: "bites", Bottom: "bottom",
-	Candles: "candles", Charges: "charges", Conditional: "conditional", Crafting: "crafting", Delay: "delay", Disarmed: "disarmed",
+	Candles: "candles", Charges: "charges", Conditional: "conditional", Cracked: "cracked", Crafting: "crafting", Delay: "delay", Disarmed: "disarmed",
 	Distance: "distance", Down: "down", Drag: "drag", Dusted: "dusted", East: "east", Eggs: "eggs", Enabled: "enabled",
 	Extended: "extended", Eye: "eye", Facing: "facing", Flowers: "flower_amount", Half: "half", Hanging: "hanging", HasBook: "has_book",
 	HasBottle0: "has_bottle_0", HasBottle1: "has_bottle_1", HasBottle2: "has_bottle_2", HasRecord: "has_record", Hatch: "hatch",

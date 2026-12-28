@@ -54,7 +54,13 @@ func (l *level) follow(e blockEntity) {
 
 func (l *level) watch(e blockEntity) {
 	if d, ok := e.Data.(*Storage); ok {
-		d.Inventory.Watch(func(int) { l.touched(e.Pos) })
+		d.of, d.shown = e, l.kind(l.get(e.Pos)).shown
+		d.Inventory.Watch(func(slot int) {
+			l.touched(e.Pos)
+			if s := l.get(e.Pos); l.kind(s).stored != nil {
+				l.kind(s).stored(l, e.Pos, s, slot)
+			}
+		})
 	}
 }
 
