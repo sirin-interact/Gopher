@@ -162,6 +162,7 @@ func TestWorldsStayInTheirFolder(t *testing.T) {
 		w.Key, w.Name = "minecraft:link", "link"
 		at, err := l.layout.placeOf(&w)
 		must(t, err)
+		must(t, os.MkdirAll(l.Folder("minecraft:arena"), 0o755))
 		if err := os.Symlink(l.Folder("minecraft:arena"), at.folder); err != nil && filepath.Dir(at.folder) != filepath.Dir(at.root) {
 			must(t, os.MkdirAll(filepath.Dir(at.folder), 0o755))
 			err = os.Symlink(l.Folder("minecraft:arena"), at.folder)
