@@ -22,6 +22,7 @@ var menus = []struct {
 	try     func(*evening)
 }{
 	{"zmenu", nil, "26.4.1", tryMenu},
+	{"screamingbedwars", nil, "", tryBedWars},
 	{"cratereloaded", []string{"vaultunlocked", "essentialsx"}, "1.21.11", tryCrates},
 	{"plugmanx", []string{"playerpoints"}, "", tryReloading},
 	{"one-life-one-totem", nil, "", tryTotem},
@@ -89,6 +90,91 @@ func tryMenu(e *evening) {
 	}
 	e.alice.must("close the menu", e.alice.CloseWindow())
 	time.Sleep(time.Second) // it fills its windows in the background and does not like to be stopped then
+}
+
+// tryBedWars builds an arena for two teams and plays a round: choose a team, shop, break the bed, win.
+func tryBedWars(e *evening) {
+	const x, z = 100, 100
+	y := e.alice.feet().Y
+	stand := func(b bot, dx, dy, dz int32) {
+		e.Helper()
+		to := geom.Vec3{X: float64(x+dx) + 0.5, Y: float64(y + dy), Z: float64(z+dz) + 0.5}
+		e.command(fmt.Sprintf("tp %s %f %f %f", b.Name(), to.X, to.Y, to.Z))
+		b.arrives(to)
+	}
+	admin := func(line, answer string) {
+		e.Helper()
+		e.alice.runs("bw admin a1 " + line)
+		e.alice.hears(answer)
+	}
+	e.command("gamerule spawn_mobs false")
+	e.command("gamemode creative Alice")
+	e.alice.until("creative mode", e.alice.Creative)
+	stand(e.alice, 25, 0, 45)
+	admin("add", "Arena added")
+	admin("lobby", "Lobby spawn")
+	for i, corner := range []geom.BlockPos{{X: 0, Y: 1, Z: 0}, {X: 50, Y: 16, Z: 40}} {
+		e.command(fmt.Sprintf("setblock %d %d %d minecraft:stone", x+corner.X, y+corner.Y-1, z+corner.Z))
+		stand(e.alice, corner.X, corner.Y, corner.Z)
+		admin(fmt.Sprintf("pos%d", i+1), fmt.Sprintf("Position %d", i+1))
+	}
+	admin("spec", "Spectator spawn")
+	for _, option := range []string{"minplayers 2", "pausecountdown 11", "time 600", "config holoAboveBed false", "config spawnerholograms false"} {
+		admin(option, "")
+	}
+	for _, team := range []struct {
+		name, color string
+		x           int32
+	}{{"Red", "red", 10}, {"Blue", "blue", 40}} {
+		for part, dz := range map[string]int32{"foot": 10, "head": 9} {
+			e.command(fmt.Sprintf("setblock %d %d %d minecraft:%s_bed[facing=north,part=%s]", x+team.x, y, z+dz, team.color, part))
+		}
+		admin("team add "+team.name+" "+team.name+" 2", "successfully created")
+		stand(e.alice, team.x+2, 0, 10)
+		e.alice.seesBlock(geom.BlockPos{X: x + team.x, Y: y, Z: z + 10}, key.MC(team.color+"_bed"))
+		at := e.alice.Position()
+		e.alice.must("look at the bed", e.alice.Aim(geom.Vec3{X: at.X - 2, Y: at.Y + 0.4, Z: at.Z}, 0))
+		_, err := e.alice.Ping(soon(e.T))
+		e.alice.must("ping", err)
+		admin("team bed "+team.name, "Bed of team "+team.name)
+		stand(e.alice, team.x, 0, 13)
+		admin("team spawn "+team.name, "Spawn of team "+team.name)
+		admin("spawner add bronze false 1 "+team.color+" "+team.name, "Spawner Bronze")
+		stand(e.alice, team.x+2, 0, 14)
+		admin("store add", "villager")
+	}
+	e.alice.runs("bw admin a1 save")
+	e.alice.hears("successfully saved")
+
+	for i, b := range []bot{e.alice, e.bob} {
+		b.runs("bw join a1")
+		b.hears(b.Name() + " joined the game")
+		b.must("hold the compass", b.Hold(0))
+		b.must("use it", b.Use())
+		b.shows(i, []key.Key{"minecraft:red_wool", "minecraft:blue_wool"}[i])
+		b.must("choose a team", b.Click(i, 0, client.Pickup))
+		b.hears("Selected team: " + []string{"Red", "Blue"}[i])
+	}
+	e.bob.within(startLimit, "the start of the round", func() bool { return e.bob.Position().X < x+41 && e.bob.Position().Z < z+15 })
+	e.bob.until("bronze", func() bool { return e.bob.carries("minecraft:brick") >= 8 })
+	dealers := e.bob.near("minecraft:villager")
+	if len(dealers) == 0 {
+		e.Fatal("Bob sees no dealer")
+	}
+	e.bob.must("meet the dealer", e.bob.Meet(dealers[0].ID))
+	e.bob.shows(13, "minecraft:diamond_sword")
+	e.bob.must("look at swords", e.bob.Click(13, 0, client.Pickup))
+	e.bob.shows(9, "minecraft:stick")
+	e.bob.must("buy a stick", e.bob.Click(9, 0, client.Pickup))
+	e.bob.hears("Successfully purchased 1x Stick")
+	e.bob.must("close the shop", e.bob.CloseWindow())
+
+	stand(e.bob, 12, 0, 9)
+	e.bob.must("break the bed", e.bob.Dig(soon(e.T), geom.BlockPos{X: x + 10, Y: y, Z: z + 9}, geom.East))
+	e.alice.hears("Bed of Red is destroyed")
+	e.command("kill Alice")
+	e.bob.hears("Team Blue won")
+	e.bob.within(startLimit, "the lobby", func() bool { return e.bob.carries("minecraft:brick") == 0 })
 }
 
 func tryCrates(e *evening) {
