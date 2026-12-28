@@ -33,7 +33,6 @@ const (
 	netherReach  = 16
 	searchLimit  = time.Minute
 	searchers    = 16 // chunks that are looked at together
-	blocksAChunk = 16
 	arrivalYaw   = 90
 )
 
@@ -275,7 +274,7 @@ func (g *Game) searchFiles(l *tick.Level, near geom.BlockPos, distance int32) (b
 		})
 	}
 	middle, room := near.Chunk(), make(chan struct{}, searchers)
-	for ring := int32(0); ring<<4 < distance+blocksAChunk; ring++ {
+	for ring := int32(0); (ring-1)<<4 < distance; ring++ {
 		if gap := int64(ring-1)<<4 + 1; found && ring > 0 && gap*gap > apart(best, near) {
 			break
 		}

@@ -15,6 +15,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -492,8 +493,20 @@ func TestTheEndOfEveryVersion(t *testing.T) {
 			}
 		})
 		a.wait(15)
+		gate := geom.BlockPos{X: 100, Y: 49, Z: 0}
 		r.do(func() {
-			r.blocks.Set(end, geom.BlockPos{X: 100, Y: 49, Z: 0}, stateOf(r.data, "minecraft:end_portal"), true)
+			r.blocks.Set(end, gate, stateOf(r.data, "minecraft:end_gateway"), true)
+			r.blocks.SetEntityData(end, gate, nbt.NewCompound().Put("exit_portal", []int32{40, 30, -40}))
+		})
+		r.until("the exit of the gateway", func() bool { return a.at().X < 50 })
+		if at := a.at(); who.session.Level() != end || at.X < 35 || at.X > 46 || at.Z < -45 || at.Z > -34 || at.Y != 4 {
+			t.Errorf("Alice comes out of the gateway at %+v", at)
+		}
+		a.confirm()
+		a.wait(15)
+		r.do(func() {
+			here := block.At(who.body.Body.Pos)
+			r.blocks.Set(end, here, stateOf(r.data, "minecraft:end_portal"), true)
 		})
 		r.until("the way home", func() bool { return level() == overworld })
 		if at := a.at(); at.X < 8 || at.X > 11 || at.Z < 8 || at.Z > 11 {

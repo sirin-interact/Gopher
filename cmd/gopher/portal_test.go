@@ -110,7 +110,9 @@ func testTravel(t *testing.T, k *kit) {
 	}
 
 	// Gateways lead to the place that they know.
-	r.command(fmt.Sprintf("setblock %d %d %d end_gateway{exit_portal:[I;0,70,0]}", platform.X, platform.Y+1, platform.Z))
+	r.command("op Alice")
+	r.says("Made Alice a server operator")
+	alice.runs(fmt.Sprintf("setblock %d %d %d end_gateway{exit_portal:[I;0,70,0]}", platform.X, platform.Y+1, platform.Z))
 	middle := alice.goes("the middle of the end", func(at geom.BlockPos) bool { return max(at.X, -at.X, at.Z, -at.Z) <= 5 })
 	alice.looksAround()
 	if alice.Health() < 20 || alice.block(beneath(middle)) != "minecraft:end_stone" {
