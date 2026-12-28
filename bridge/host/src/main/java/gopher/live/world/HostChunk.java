@@ -73,6 +73,9 @@ public abstract class HostChunk implements Chunk {
 
     @Override
     public Entity[] getEntities() {
+        if (Live.onServerThread() && !isLoaded()) {
+            load();
+        }
         Box box = new Box(new Vec(x << 4, -HostWorld.FAR, z << 4), new Vec((x << 4) + WIDTH, HostWorld.FAR, (z << 4) + WIDTH));
         List<Entity> inside = new ArrayList<>();
         for (Entity entity : world.entitiesIn(box)) {
