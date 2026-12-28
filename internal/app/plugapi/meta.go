@@ -82,6 +82,22 @@ func (o ops) EntityMeta(id int32, name string) (any, error) {
 		}
 		return v, nil
 	}
+	// Plugins look at these all the time, and the whole saved form of a player takes long to make.
+	switch {
+	case name == savedTags && len(e.Tags) > 0:
+		list := nbt.NewList(nbt.String)
+		for _, tag := range e.Tags {
+			list.Append(tag)
+		}
+		return list, nil
+	case name == savedTags:
+		return nbt.NewCompound(), nil
+	case strings.Contains(name, "."): // as in "Paper.SpawnReason", which means nothing to the game
+		if v, ok := saved(e).Get(name); ok {
+			return v, nil
+		}
+		return nbt.NewCompound(), nil
+	}
 	all := o.api.savedForm(e)
 	if name == "" {
 		return all, nil
