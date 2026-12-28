@@ -27,7 +27,7 @@ func (g *Game) addBlocks(table *block.Table) (err error) {
 	beings := bind.NewBeings(o.Data, g.entities, others{g}, g.rand.Uint64())
 	env := blocks.Env{
 		Data: o.Data, Items: g.goods, Goods: g.goods, Spoils: g.goods, Flora: flora.New(table), Rules: rules{g}, Sky: heavens{g}, Audience: g.publisher,
-		Beings: beings, Log: g.log, Active: g.chunks.Active, Regions: g.chunks.Regions, MostTNT: o.MostTNT, Chained: o.Chained, Seed: g.rand.Uint64(), Conceals: g.publisher.Conceals,
+		Beings: beings, Log: g.log, Active: g.chunks.Active, Regions: g.chunks.Regions, Settings: func(l *tick.Level) blocks.Settings { return g.landOf(l.Dim).settings.Blocks }, Chained: o.Chained, Seed: g.rand.Uint64(), Conceals: g.publisher.Conceals,
 	}
 	env.Listener = mining{blocks.Quiet{}, g}
 	if g.api != nil {
@@ -48,7 +48,7 @@ func (g *Game) addBlocks(table *block.Table) (err error) {
 		s := g.sessions.Of(p.ID)
 		return s != nil && s.May(gamemasters, "")
 	}
-	g.hands.Pace = g.entities.Pace
+	g.hands.Pace, g.hands.Allows = g.entities.Pace, g.mayTouch
 	return nil
 }
 
@@ -170,7 +170,9 @@ func (g *Game) swapHands(p *person) {
 // useOn lets a player click a block. The client has already used up what it wanted to place.
 func (g *Game) useOn(p *person, m in.UseOn) {
 	p.click = click{tick: g.thisTick(), off: m.Off, item: true}
-	p.busy = g.thisTick()
+	if p.busy = g.thisTick(); g.untouchable(p, &m) {
+		return
+	}
 	held := p.hand.Held(m.Off)
 	if g.blocks.UseOn(p.hand, &m) || p.click.item && p.alive() && m.Face <= geom.East && g.blocks.Reaches(p.hand, m.Pos) && g.entities.UseOn(p.body, m.Off, m.Pos, m.Face) {
 		g.used(p, m.Off)

@@ -36,6 +36,26 @@ func (g *Game) loadBoard(saved *nbt.Compound) {
 		}
 		return b
 	})
+	if t := g.boards.Main().Team(looseTeam); t != nil { // it was saved with the others
+		g.boards.Main().RemoveTeam(t)
+	}
+}
+
+// looseTeam has the players who are in no other team while players do not collide. Only a team tells that to clients.
+const looseTeam = "collideRule_gopher"
+
+func (g *Game) loosen(p *person) {
+	b, name := g.boards.Main(), p.body.Name
+	if !g.opt.NoCollisions || b.TeamOf(name) != nil {
+		return
+	}
+	t := b.Team(looseTeam)
+	if t == nil {
+		t = b.AddTeam(looseTeam)
+		t.Collision, t.SeeInvisible = scoreboard.Never, false
+		b.ChangedTeam(t)
+	}
+	b.Join(t, []string{name})
 }
 
 // Queue makes a person somebody who looks at a board.

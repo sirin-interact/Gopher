@@ -129,6 +129,7 @@ func (g bodies) Join(e *entity.Entity, at session.Place) {
 	g.entities.Refresh(p.body)
 	g.people = append(g.people, p)
 	g.listOnline()
+	g.loosen(p)
 	g.boards.Show(p, g.boards.Main())
 	if tell := g.opt.Joined; tell != nil {
 		tell(p.session.Profile())

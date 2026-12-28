@@ -152,7 +152,7 @@ func newGame(t *testing.T, d *registry.Data, change ...func(*blocks.Env)) *game 
 	r := rules{"minecraft:block_drops": 1, "minecraft:entity_drops": 1, "minecraft:tnt_explodes": 1, "minecraft:fall_damage": 1}
 	g.rules = r
 	var err error
-	if g.ents, err = entities.New(entities.Env{Data: d, Items: stacks{}, Rules: r, Audience: g.hall, Merge: 0.5}); err != nil {
+	if g.ents, err = entities.New(entities.Env{Data: d, Items: stacks{}, Rules: r, Audience: g.hall}); err != nil {
 		t.Fatal(err)
 	}
 	beings := NewBeings(d, g.ents, &nothing{}, 1)

@@ -22,7 +22,7 @@ func (g *Game) addEntities(listener entities.Listener) (err error) {
 	complained := map[string]bool{}
 	g.entities, err = entities.New(entities.Env{
 		Data: g.data, Items: g.items, Rules: rules{g}, Audience: audience{g}, Listener: factions{listener, g}, Spells: spells, Loot: g.goods.Loot, Shops: shops{g},
-		Sky: heavens{g}, Blasts: ground{g}, Ground: ground{g}, Active: g.chunks.Active, Merge: g.opt.ItemMerge, Component: g.opt.Component, Travel: g.travel, Parting: g.part,
+		Sky: heavens{g}, Blasts: ground{g}, Ground: ground{g}, Active: g.chunks.Active, Settings: func(l *tick.Level) entities.Settings { return g.landOf(l.Dim).settings.Beings }, Component: g.opt.Component, Travel: g.travel, Parting: g.part,
 		Seed: g.rand.Uint64(), Warn: func(err error) {
 			if said := err.Error(); !complained[said] {
 				complained[said] = true
@@ -77,7 +77,7 @@ func (g *Game) part(p *entities.Player) {
 
 func (g *Game) attack(p *person, m in.Attack) {
 	p.busy = g.thisTick()
-	if e := p.session.Level().Ents.ByID(entity.ID(m.Entity)); e != nil {
+	if e := p.session.Level().Ents.ByID(entity.ID(m.Entity)); e != nil && !g.spares(p, e) {
 		g.entities.Attack(p.body, e)
 	}
 }
@@ -124,6 +124,9 @@ func (g *Game) drive(p *person, m in.VehicleMove) {
 // turnPeople runs at the end of the simulation, so that clients hear of everything that changed in this tick.
 func (g *Game) turnPeople(*tick.Tick) {
 	for _, p := range g.people {
+		if p.alive() {
+			g.burnBeyond(p)
+		}
 		if p.body.Placed() && p.alive() && p.session != nil && !p.session.Gone() {
 			p.session.Put()
 		}

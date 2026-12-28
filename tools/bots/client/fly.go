@@ -40,3 +40,17 @@ func (b *Bot) FlyTo(ctx context.Context, to geom.Vec3, speed float64) error {
 	}
 	return b.goTo(ctx, &goal{x: to.X, z: to.Z, nearest: math.Inf(1), flight: &flight{y: to.Y, speed: speed / ticksPerSecond}})
 }
+
+// Hover rises and stays in the air like the client of a cheat, which nobody has allowed to fly.
+func (b *Bot) Hover(ctx context.Context, height float64) error {
+	at := b.Position()
+	if err := b.act(func() error {
+		b.body.flying = true
+		return nil
+	}); err != nil {
+		return err
+	}
+	return b.goTo(ctx, &goal{x: at.X, z: at.Z, nearest: math.Inf(1), flight: &flight{y: at.Y + height, speed: hoverSpeed / ticksPerSecond}})
+}
+
+const hoverSpeed = 3 // blocks per second

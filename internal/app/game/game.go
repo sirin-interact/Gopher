@@ -46,6 +46,15 @@ type World struct {
 	PortalSearch int
 	// Reach returns how many chunks away an entity type is visible.
 	Reach func(registry.ID) int32
+	// Radius is where the world ends at the latest, in blocks from its middle. 0 stands for what the game allows.
+	Radius int
+	// OpenSigns lets everybody use the signs near the spawn.
+	OpenSigns bool
+	// Beings and Blocks are what the owner has decided about them.
+	Beings entities.Settings
+	Blocks blocks.Settings
+	// PortalFar lets the search for a portal reach as far in the nether as elsewhere, although a block there is worth eight.
+	PortalFar bool
 	// AntiXray says which blocks clients do not learn about.
 	AntiXray publish.AntiXray
 }
@@ -53,6 +62,7 @@ type World struct {
 type Options struct {
 	Engine     *tick.Engine
 	Stop       func() // ends the server
+	Restart    func() // ends the server and starts it again; nil when nobody can
 	Clock      func() time.Duration
 	Pool       work.Pool
 	Background work.Background
@@ -79,14 +89,19 @@ type Options struct {
 	Terrain    port.Generator                       // for all worlds that Gopher cannot make itself, nil when nobody can
 	Closed     map[key.Key]bool                     // dimensions that stay out of the game
 	SendRate   float32                              // chunks per second for one player, 0 for no limit
-	ItemMerge  float64                              // blocks between equal items that flow together
-	MostTNT    int                                  // lit TNT of a level that moves or explodes in one tick, 0 for no limit
 	Chained    int                                  // longest chain of neighbour updates, negative for no limit
 	SaveEvery  uint64                               // ticks between two saves of the level data, 0 for never
 	Mode       uint8                                // of new players
 	ForceMode  bool                                 // also for those who come back
 	Difficulty uint8
-	OpLevel    int // of new operators
+	// SpawnProtection is how many blocks around the spawn only operators change, 0 for none.
+	SpawnProtection int
+	OpLevel         int // of new operators
+
+	NoCollisions bool // between players
+
+	// Operators do not read what these do.
+	QuietConsole, QuietRemote bool
 
 	Permissions *cmds.Permissions
 	Aliases     cmds.Aliases

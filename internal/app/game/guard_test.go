@@ -1,0 +1,161 @@
+package game
+
+import (
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/scoreboard"
+)
+
+func (c *client) digs(at geom.BlockPos) bool {
+	c.r.Helper()
+	before := c.r.block(at)
+	c.push(in.Dig{Action: in.StartDig, Pos: at, Face: geom.Up, Seq: 1})
+	c.settle()
+	return c.r.block(at) != before
+}
+
+func (c *client) builds(on geom.BlockPos) bool {
+	c.r.Helper()
+	who, above := c.person(), geom.BlockPos{X: on.X, Y: on.Y + 1, Z: on.Z}
+	c.r.do(func() {
+		who.screen.Inv.Set(who.body.Held, item.Stack{Item: itemOf(c.r.disk.data, "minecraft:stone"), Count: 5})
+	})
+	before := c.r.block(above)
+	c.push(in.UseOn{Pos: on, Face: geom.Up, Cursor: [3]float32{0.5, 1, 0.5}, Seq: 1})
+	c.settle()
+	return c.r.block(above) != before
+}
+
+func TestSpawnProtection(t *testing.T) {
+	r := start(t, newDisk(testData()), func(o *Options) { o.SpawnProtection = 3 })
+	alice, bob := r.join("Alice"), r.join("Bob")
+	r.run("setworldspawn 8 4 8")
+	for _, name := range []string{"Alice", "Bob"} {
+		r.run("gamemode creative " + name)
+		r.run("tp " + name + " 10.5 4 8.5")
+	}
+	alice.confirm()
+	bob.confirm()
+	near, edge, far := geom.BlockPos{X: 9, Y: 3, Z: 7}, geom.BlockPos{X: 11, Y: 3, Z: 9}, geom.BlockPos{X: 12, Y: 3, Z: 8}
+	if !alice.digs(geom.BlockPos{X: 9, Y: 3, Z: 9}) {
+		t.Error("the spawn is closed although there is no operator who could open it")
+	}
+	r.run("op Bob")
+	alice.read()
+	alice.got = nil
+	for _, p := range []geom.BlockPos{near, edge} {
+		if alice.digs(p) || alice.builds(p) {
+			t.Errorf("a player changes %v near the spawn", p)
+		}
+		if !has(alice, func(m *out.BlockChange) bool { return m.Pos == p }) {
+			t.Errorf("the client is not told what is at %v", p)
+		}
+	}
+	if !alice.digs(far) || !alice.builds(geom.BlockPos{X: 12, Y: 3, Z: 9}) {
+		t.Error("the protection is larger than its radius")
+	}
+	r.run("setblock 9 4 8 minecraft:chest")
+	alice.push(in.UseOn{Pos: geom.BlockPos{X: 9, Y: 4, Z: 8}, Face: geom.Up, Cursor: [3]float32{0.5, 1, 0.5}, Seq: 5})
+	alice.settle()
+	if has(alice, func(*out.OpenScreen) bool { return true }) {
+		t.Error("a player opens a chest near the spawn")
+	}
+	if !bob.builds(near) || !bob.digs(edge) {
+		t.Error("an operator cannot change the spawn")
+	}
+	r.run("deop Bob")
+	if !alice.builds(edge) && !alice.builds(geom.BlockPos{X: 9, Y: 3, Z: 9}) && !alice.digs(geom.BlockPos{X: 10, Y: 3, Z: 9}) {
+		t.Error("the spawn stays closed without operators")
+	}
+}
+
+func TestSpawnProtectionOfOtherWorlds(t *testing.T) {
+	r, _ := startWithAtlas(t)
+	r.do(func() { r.opt.SpawnProtection = 16 })
+	a := r.join("Alice")
+	r.join("Bob")
+	r.run("op Bob")
+	who := a.person()
+	r.do(func() {
+		if r.mayTouch(who.body, r.levels.info.Spawn) {
+			t.Error("the first world is open")
+		}
+		if l := r.landNamed("minecraft:the_nether"); r.protects(l.level, who.body, r.levels.info.Spawn) {
+			t.Error("the nether is closed")
+		}
+	})
+}
+
+// TestTheWorldEnds is about the border of the world and the size that the settings allow.
+func TestTheWorldEnds(t *testing.T) {
+	r := start(t, newDisk(testData()), func(o *Options) {
+		o.World = func(key.Key, string) World {
+			w := usualWorld()
+			w.Radius = 20
+			return w
+		}
+	})
+	a := r.join("Alice")
+	if wall := last[*out.Border](a); wall.MaxSize != 20 {
+		t.Errorf("clients believe that the world is %d blocks large", wall.MaxSize)
+	}
+	r.run("gamemode creative Alice")
+	r.run("tp Alice 18.5 4 8.5")
+	a.confirm()
+	if !a.digs(geom.BlockPos{X: 19, Y: 3, Z: 8}) || a.digs(geom.BlockPos{X: 20, Y: 3, Z: 8}) || a.builds(geom.BlockPos{X: 20, Y: 3, Z: 9}) {
+		t.Error("the world does not end where the settings say")
+	}
+	r.run("worldborder center 8 8")
+	r.run("worldborder set 10")
+	if a.digs(geom.BlockPos{X: 14, Y: 3, Z: 8}) {
+		t.Error("a player digs beyond the border")
+	}
+	r.run("gamemode survival Alice")
+	r.run("worldborder damage buffer 2")
+	who := a.person()
+	health := func() (h float32) { r.do(func() { h = who.body.Health }); return h }
+	a.settle()
+	if h := health(); h >= 20 {
+		t.Errorf("nothing hurts beyond the border: %v", h)
+	}
+	r.run("tp Alice 14 4 8.5")
+	a.confirm()
+	r.do(func() { who.body.Health = 20 })
+	a.wait(20)
+	if h := health(); h < 20 {
+		t.Errorf("the border does not forgive the first blocks: %v", h)
+	}
+}
+
+func TestPlayersWithoutCollisions(t *testing.T) {
+	d := newDisk(testData())
+	r := start(t, d, func(o *Options) { o.NoCollisions = true })
+	r.run("team add red")
+	r.run("team join red Bob")
+	a := r.join("Alice")
+	r.join("Bob")
+	r.do(func() {
+		if t := r.boards.Main().TeamOf("Alice"); t == nil || t.Collision != scoreboard.Never {
+			r.Errorf("Alice is in the team %+v", t)
+		}
+		if t := r.boards.Main().TeamOf("Bob"); t == nil || t.Name != "red" {
+			r.Errorf("Bob is in the team %+v", t)
+		}
+	})
+	if !has(a, func(m *out.Team) bool { return m.Name == looseTeam }) {
+		t.Error("the client hears nothing of the team")
+	}
+	r.stop(0)
+	r = start(t, d, nil)
+	r.join("Alice")
+	r.do(func() {
+		if t := r.boards.Main().TeamOf("Alice"); t != nil {
+			r.Errorf("the team %s stays although players collide again", t.Name)
+		}
+	})
+}

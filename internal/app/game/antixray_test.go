@@ -6,6 +6,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/blocks"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/publish"
@@ -25,7 +27,7 @@ func TestOresStayHidden(t *testing.T) {
 		o.Known = func(name string) (port.Profile, bool) { return port.Profile{ID: idOf(name), Name: name}, true }
 		o.Plugins = &Plugins{Bus: h, Host: func() plugapi.Host { return h }, Touch: h.Touch, Properties: plugapi.Properties{Port: 25565}}
 		o.World = func(key.Key, string) World {
-			return World{Simulation: 2, Reach: func(registry.ID) int32 { return 5 },
+			return World{Simulation: 2, Reach: func(registry.ID) int32 { return 5 }, Beings: entities.Usual(), Blocks: blocks.Usual(),
 				AntiXray: publish.AntiXray{Enabled: true, Mode: 1, Hidden: []string{"hay_block"}, MaxHeight: 16, UpdateRadius: 2, Permission: true}}
 		}
 	})

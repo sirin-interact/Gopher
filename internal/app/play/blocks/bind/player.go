@@ -24,6 +24,8 @@ type Windows interface {
 type Hands struct {
 	Beings  *Beings
 	Windows Windows
+	// Allows tells whether a player may touch a block at all. Nil allows it always.
+	Allows func(p *entities.Player, at geom.BlockPos) bool
 	// Builds tells whether an adventurer may change a block with what it holds. Nil forbids it always.
 	Builds func(p *entities.Player, at geom.BlockPos, s registry.State) bool
 	// Master tells whether somebody may place and break command blocks and the like in creative mode. Nil forbids it always.
@@ -86,6 +88,9 @@ func (x player) Creative() bool  { return x.p.Mode == entities.Creative }
 func (x player) Spectator() bool { return x.p.Mode == entities.Spectator }
 
 func (x player) Builds(at geom.BlockPos, s registry.State) bool {
+	if x.h.Allows != nil && !x.h.Allows(x.p, at) {
+		return false
+	}
 	switch x.p.Mode {
 	case entities.Spectator:
 		return false

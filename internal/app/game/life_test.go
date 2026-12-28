@@ -13,7 +13,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/key"
-	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // lying counts the items of a kind on the ground.
@@ -203,7 +202,9 @@ func TestForgottenPortals(t *testing.T) {
 		r.do(func() {
 			r.portals.known = map[int16][]geom.BlockPos{nether.Index: {{X: 60, Y: 5, Z: 60}}}
 			r.opt.World = func(dim key.Key, name string) World {
-				return World{Simulation: 2, PortalSearch: 128, Reach: func(registry.ID) int32 { return 5 }}
+				w := usualWorld()
+				w.PortalSearch = 128
+				return w
 			}
 		})
 		var found *geom.BlockPos
