@@ -242,6 +242,9 @@ func (b *Blocks) AddLevel(l *tick.Level, w *world.World) {
 	b.levels[l.Index] = lvl
 }
 
+// RemoveLevel forgets a level whose chunks are gone.
+func (b *Blocks) RemoveLevel(l *tick.Level) { b.levels[l.Index] = nil }
+
 func (b *Blocks) of(l *tick.Level) *level { return b.levels[l.Index] }
 
 // Engine runs the systems of the package.

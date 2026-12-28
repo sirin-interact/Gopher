@@ -104,6 +104,9 @@ func (e *Engine) AddLevel(l *Level) {
 	e.tick.Levels = append(e.tick.Levels, l)
 }
 
+// RemoveLevel takes a level away whose chunks and entities are gone. Its index is not used again.
+func (e *Engine) RemoveLevel(l *Level) { e.tick.Levels[l.Index] = nil }
+
 // SetRule replaces how intents of kind k take effect. Without Commit the tick goroutine uses Apply.
 func (e *Engine) SetRule(k IntentKind, r Rule) {
 	if r.Commit == nil && r.Apply != nil {

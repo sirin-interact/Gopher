@@ -3,6 +3,7 @@ package publish
 
 import (
 	"math"
+	"slices"
 	"sync/atomic"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -63,6 +64,7 @@ type Publisher struct {
 	now      uint64
 	workers  []worker
 	levels   []*level // by tick.Level.Index
+	open     []*level // those that are left
 	byDim    map[key.Key]*level
 	viewers  []*Viewer
 	bodies   map[entity.ID]*Viewer
@@ -131,13 +133,15 @@ func (s step) Run(_ *tick.Tick, worker, item int) { s.run(worker, item) }
 func (p *Publisher) scan(t *tick.Tick) int {
 	p.now = t.Number
 	for _, l := range t.Levels {
-		p.levelOf(l)
+		if l != nil {
+			p.levelOf(l)
+		}
 	}
 	for _, v := range p.viewers {
 		v.follow()
 	}
 	p.groups = p.groups[:0]
-	for _, l := range p.levels {
+	for _, l := range p.open {
 		n := l.items()
 		if n > cap(l.hits) {
 			l.hits = make([]uint64, n, 2*n)
@@ -152,7 +156,7 @@ func (p *Publisher) scan(t *tick.Tick) int {
 
 func (p *Publisher) collect(*tick.Tick) int {
 	p.jobs = p.jobs[:0]
-	for _, l := range p.levels {
+	for _, l := range p.open {
 		l.collect(p)
 		p.jobs = append(p.jobs, l.work...)
 	}
@@ -162,7 +166,7 @@ func (p *Publisher) collect(*tick.Tick) int {
 const viewersPerItem = 8
 
 func (p *Publisher) prepare(*tick.Tick) int {
-	for _, l := range p.levels {
+	for _, l := range p.open {
 		l.sortActive()
 	}
 	for _, v := range p.viewers {
@@ -206,7 +210,7 @@ func (p *Publisher) finish(*tick.Tick) int {
 		p.cachedBytes += w.bytes
 		w.bytes = 0
 	}
-	for _, l := range p.levels {
+	for _, l := range p.open {
 		l.finish(p)
 	}
 	p.sweep()
@@ -264,10 +268,22 @@ func (p *Publisher) levelOf(l *tick.Level) *level {
 		p.levels = append(p.levels, nil)
 	}
 	if p.levels[l.Index] == nil {
-		p.levels[l.Index] = newLevel(l)
-		p.byDim[l.Dim.Key] = p.levels[l.Index]
+		lv := newLevel(l)
+		p.levels[l.Index], p.open, p.byDim[l.Dim.Key] = lv, append(p.open, lv), lv
 	}
 	return p.levels[l.Index]
+}
+
+// RemoveLevel forgets a level that no viewer is in and whose chunks are gone.
+func (p *Publisher) RemoveLevel(l *tick.Level) {
+	if int(l.Index) >= len(p.levels) || p.levels[l.Index] == nil {
+		return
+	}
+	lv := p.levels[l.Index]
+	p.levels[l.Index], p.open = nil, slices.DeleteFunc(p.open, func(o *level) bool { return o == lv })
+	if p.byDim[l.Dim.Key] == lv {
+		delete(p.byDim, l.Dim.Key)
+	}
 }
 
 func (p *Publisher) reach(l *tick.Level, id registry.ID) int32 {
