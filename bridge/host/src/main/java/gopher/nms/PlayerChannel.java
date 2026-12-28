@@ -11,7 +11,6 @@ import io.netty.channel.ChannelPromise;
 import io.netty.channel.DefaultChannelConfig;
 import io.netty.channel.EventLoop;
 import java.net.SocketAddress;
-import java.util.function.Consumer;
 
 /** The channel of one player. The core holds the socket, and what is written here goes to the core. */
 final class PlayerChannel extends AbstractChannel {

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
+	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/tools/bots/client"
 )
@@ -179,6 +180,20 @@ func TestInsidersAlone(t *testing.T) {
 			e.end()
 		})
 	}
+}
+
+// TestInsidersElsewhere: a version without server internals refuses such a plugin and runs.
+func TestInsidersElsewhere(t *testing.T) {
+	_, jars := insiderFolder(t)
+	k := *endToEnd(t, provision.Versions()[0])
+	k.args = hostOptions
+	r := k.start(t, k.pluginFolder(t, "", filepath.Join(jars, "tab.jar")))
+	if !regexp.MustCompile(`TAB \S+ is not loaded: it needs server internals, but`).MatchString(r.output()) {
+		t.Error("the server does not say why the plugin is not there")
+	}
+	r.join(client.Options{Name: "Alice"})
+	r.command("stop")
+	r.wantEnd(exitOK)
 }
 
 // TestInsidersTogether runs several of them with the plugins of the gate, which must not notice.

@@ -83,10 +83,13 @@ func (s *site) prepareHost(ctx context.Context, files *provision.Provisioner, pa
 		return err
 	}
 	jars, err := files.ServerJars(ctx, s.terminal.version)
-	if err != nil {
-		return err
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
-	if err := os.WriteFile(filepath.Join(hostDir, serverList), []byte(strings.Join(jars, "\n")+"\n"), 0o644); err != nil {
+	if err != nil {
+		s.log.Warnf("Plugins that need server internals will not load: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(hostDir, serverList), []byte(strings.Join(jars, "\n")), 0o644); err != nil {
 		return fmt.Errorf("unpack the plugin host: %w", err)
 	}
 	s.host.SetProgram(java.Path, jar)

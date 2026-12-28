@@ -68,8 +68,26 @@ class JarScanTest {
         assertTrue(list.needsInternals("ProtocolLib"));
         assertFalse(list.needsInternals("WorldEdit"));
         assertFalse(list.needsInternals("New"));
-        assertEquals(null, list.refusal("ProtocolLib"));
         assertEquals(null, list.refusal("New"));
         assertTrue(list.refusal("Orebfuscator").startsWith("reads chunk sections"));
+    }
+
+    @Test
+    void refusesPluginsWhereNothingIsThereForThem() {
+        String version = System.getProperty("gopher.version");
+        InternalsList list = new InternalsList();
+        try {
+            System.setProperty("gopher.version", "1.21.11");
+            assertEquals("needs server internals, but Gopher only has them for Minecraft 26.4.1", list.refusal("ProtocolLib"));
+            assertEquals(null, list.refusal("WorldEdit"));
+            System.setProperty("gopher.version", "26.4.1");
+            assertEquals("needs server internals, but the official server is missing", list.refusal("ProtocolLib"));
+        } finally {
+            if (version == null) {
+                System.clearProperty("gopher.version");
+            } else {
+                System.setProperty("gopher.version", version);
+            }
+        }
     }
 }

@@ -3,6 +3,7 @@ package gopher.nms;
 import gopher.boot.launch.ApiLoader;
 import gopher.link.Region;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
+import java.io.File;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URL;
@@ -29,6 +30,8 @@ import org.bukkit.command.CommandSender;
 public final class Internals {
     /** Names a file that lists the official server and its libraries, one jar per line. */
     private static final String JARS = "gopher.server.jars";
+    /** The only version whose classes this package knows. */
+    private static final String VERSION = "26.4.1";
     private static volatile Internals current;
 
     private final Region region;
@@ -51,21 +54,26 @@ public final class Internals {
         InternalsList known = new InternalsList();
         List<JarScan> needed = plugins.parallelStream().map(plugin -> scan(plugin, known, logger))
                 .filter(scan -> scan != null && (scan.isLinked() || known.needsInternals(scan.plugin))).toList();
-        if (needed.isEmpty()) {
+        if (needed.isEmpty() || shortage() != null) {
             return;
         }
         Set<String> calls = new HashSet<>();
         needed.forEach(scan -> calls.addAll(scan.calls));
         logger.info("Preparing server internals for " + String.join(", ", needed.stream().map(scan -> scan.plugin).toList()));
-        if (System.getProperty(JARS) == null) {
-            logger.severe("Plugins need server internals, but the official server is not there");
-            return;
-        }
         try {
             start(loader, serverFolder, calls, region, logger);
         } catch (IOException e) {
             logger.log(Level.SEVERE, "Plugins that need server internals will not work", e);
         }
+    }
+
+    /** Why there are none for any plugin, or null. */
+    static String shortage() {
+        if (!VERSION.equals(System.getProperty("gopher.version"))) {
+            return "Gopher only has them for Minecraft " + VERSION;
+        }
+        String jars = System.getProperty(JARS);
+        return jars == null || new File(jars).length() == 0 ? "the official server is missing" : null;
     }
 
     private static JarScan scan(Path plugin, InternalsList known, Logger logger) {
