@@ -25,6 +25,7 @@ import java.nio.file.Path;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.bukkit.entity.Player;
 
 /** The process of the plugin host: connects to the core and runs its calls until the core lets go. */
@@ -133,6 +134,7 @@ public final class HostProcess implements Calls {
 
     private Port port(int thread) {
         if (Thread.currentThread() == serverThread) {
+            live.settle();
             main.out.reset();
             return main;
         }
@@ -141,6 +143,22 @@ public final class HostProcess implements Calls {
                     + Thread.currentThread().getName());
         }
         return async.open();
+    }
+
+    /** Plugins may have changed blocks in there, and nothing of that waits longer than their code runs. */
+    private <T> T settled(Supplier<T> work) {
+        try {
+            return work.get();
+        } finally {
+            live.settle();
+        }
+    }
+
+    private void settled(Runnable work) {
+        settled(() -> {
+            work.run();
+            return null;
+        });
     }
 
     @Override
@@ -155,35 +173,35 @@ public final class HostProcess implements Calls {
 
     @Override
     public List<String> load() {
-        return runtime.load();
+        return settled(runtime::load);
     }
 
     @Override
     public void enable(boolean postWorld) {
-        runtime.enable(postWorld);
+        settled(() -> runtime.enable(postWorld));
     }
 
     @Override
     public void heartbeat(long tick) {
         region.heartbeat(tick);
-        runtime.heartbeat(tick);
+        settled(() -> runtime.heartbeat(tick));
     }
 
     @Override
     public void disable() {
         disabled = true;
-        runtime.disable();
+        settled(runtime::disable);
         async.stop();
     }
 
     @Override
     public boolean command(int sender, String line) {
-        return runtime.commands().execute(live.sender(sender), line);
+        return settled(() -> runtime.commands().execute(live.sender(sender), line));
     }
 
     @Override
     public List<String> complete(int sender, String line) {
-        return runtime.commands().complete(live.sender(sender), line);
+        return settled(() -> runtime.commands().complete(live.sender(sender), line));
     }
 
     @Override
@@ -198,27 +216,27 @@ public final class HostProcess implements Calls {
 
     @Override
     public void worldAdded(WorldInfo info) {
-        live.worldAdded(info);
+        settled(() -> live.worldAdded(info));
     }
 
     @Override
     public void worldRemoved(int world) {
-        live.worldRemoved(world);
+        settled(() -> live.worldRemoved(world));
     }
 
     @Override
     public void playerAdded(PlayerInfo info) {
-        live.playerAdded(info);
+        settled(() -> live.playerAdded(info));
     }
 
     @Override
     public void entityGone(int entity, Why why, EntityInfo last) {
-        live.entityGone(entity, why, last);
+        settled(() -> live.entityGone(entity, why, last));
     }
 
     @Override
     public void done(long token, boolean ok) {
-        live.done(token, ok);
+        settled(() -> live.done(token, ok));
     }
 
     @Override

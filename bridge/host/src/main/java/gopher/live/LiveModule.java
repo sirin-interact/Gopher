@@ -21,6 +21,7 @@ import gopher.live.inventory.Inventories;
 import gopher.live.player.HostBanList;
 import gopher.live.player.Players;
 import gopher.live.schedule.Schedulers;
+import gopher.live.world.Edits;
 import gopher.live.world.Worlds;
 import gopher.live.world.state.LiveBlocks;
 import gopher.nms.Internals;
@@ -105,7 +106,18 @@ public final class LiveModule implements LiveObjects {
 
     @Override
     public void event(Event event) {
-        events.dispatch(event);
+        try {
+            events.dispatch(event);
+        } finally {
+            if (Live.onServerThread()) {
+                Edits.flush();
+            }
+        }
+    }
+
+    @Override
+    public void settle() {
+        Edits.flush();
     }
 
     @Override

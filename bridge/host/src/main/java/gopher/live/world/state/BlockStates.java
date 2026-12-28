@@ -93,7 +93,7 @@ public final class BlockStates {
     }
 
     /** The name of the block entity that belongs to the block, or null. */
-    static String entityOf(BlockData block) {
+    public static String entityOf(BlockData block) {
         String type = Entities.BY_BLOCK.get(Values.current().blocks().ofState(BlockForms.stateOf(block)).name());
         return type == null ? null : "minecraft:" + type;
     }
@@ -104,6 +104,10 @@ public final class BlockStates {
         if (planned >= 0) {
             return create(block, BlockForms.of(planned),
                     PlannedBlock.tileAt(world, block.getX(), block.getY(), block.getZ()), snapshot);
+        }
+        BlockData seen = BlockForms.of(world.stateAt(block.getX(), block.getY(), block.getZ()));
+        if (entityOf(seen) == null) {
+            return create(block, seen, null, snapshot);
         }
         BlockView view = Live.core().blockView(world.id(), block.getX(), block.getY(), block.getZ());
         return create(block, BlockForms.of(view.s()),

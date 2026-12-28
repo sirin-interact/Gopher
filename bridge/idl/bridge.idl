@@ -327,6 +327,17 @@ op 419 board.removeTeam(b i32, name str) sync T3;
 op 420 board.members(b i32, team str, add list<str>, del list<str>) -> i32 sync T3;
 op 421 player.board(p player, b i32) sync T3;
 
+// ---- many blocks at once --------------------------------------------------------------------------------------------
+// Blocks of one section, counted like in block.section. mask has a bit for each of its 4096 blocks, least significant first, and nothing stands for all of
+// them. states has a u16 for each bit that is set, or a single one when they are all the same.
+struct Cells { x i32; y i32; z i32; mask bytes; states bytes; }
+// Changes blocks like block.set without physics. Answers the counters of the sections after it, by which copies are brought up to date.
+op 490 block.edit(w world, list list<Cells>) -> list<i32> main loads T3;
+// Does later what an edit has left out. states are the ones from before it. The new blocks do what they do when they are placed, and the neighbours react.
+op 491 block.react(w world, list list<Cells>, placed bool, neighbours bool) main T3;
+// What a block turns into next to the neighbours it would have.
+op 492 block.fit(w world, p pos, s state) -> state main loads T3;
+
 // ---- events: E0, 20 or more plugins --------------------------------------------------------------------------------
 event 1 PlayerJoin main E0 { p player; mut message opt<text>; }
 event 2 PlayerQuit main E0 { p player; mut message opt<text>; reason u8; }

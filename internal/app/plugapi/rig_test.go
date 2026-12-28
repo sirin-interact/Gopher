@@ -259,6 +259,8 @@ type masonry struct {
 	saved  map[geom.BlockPos]*nbt.Compound
 	chests map[geom.BlockPos][]*inventory.Inventory
 	blasts int
+
+	reactions []registry.State
 }
 
 func (m *masonry) Set(l *tick.Level, at geom.BlockPos, s registry.State, physics bool) bool {
@@ -277,6 +279,17 @@ func (m *masonry) SetAll(l *tick.Level, changes []BlockSet, physics bool) (n int
 	}
 	return n
 }
+
+func (m *masonry) Edit(_ *tick.Level, c *world.Column, section int, cells *[world.Volume]uint16) bool {
+	n, ok := c.Replace(section, cells)
+	return n > 0 && ok
+}
+
+func (m *masonry) React(_ *tick.Level, _ *world.Column, _ int, cells *world.Cells, olds *[world.Volume]uint16, _, _ bool) {
+	cells.Each(func(i int) { m.reactions = append(m.reactions, registry.State(olds[i])) })
+}
+
+func (m *masonry) Fit(_ *tick.Level, _ geom.BlockPos, s registry.State) registry.State { return s }
 
 func (m *masonry) Saved(_ *tick.Level, at geom.BlockPos) *nbt.Compound { return m.saved[at] }
 
