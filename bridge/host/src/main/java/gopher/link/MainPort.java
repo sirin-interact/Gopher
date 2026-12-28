@@ -8,6 +8,8 @@ import gopher.gen.In;
 import gopher.gen.Layout;
 import gopher.gen.Port;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 
 /**
@@ -27,7 +29,6 @@ final class MainPort extends Port {
     private final Calls calls;
     private final Consumer<Event> events;
     private final Loss loss;
-    private final In in = new In();
     private final int fragment;
     private final long spinNanos;
 
@@ -38,9 +39,13 @@ final class MainPort extends Port {
     private boolean interrupted;
     private int current;
 
+    private In in = new In();
     private int kind;
     private int method;
     private int id;
+
+    /** A message that wants no answer. */
+    private record Note(int number, In in) {}
 
     MainPort(Region region, Doorbell doorbell, Calls calls, Consumer<Event> events, Loss loss) {
         this.region = region;
@@ -60,8 +65,8 @@ final class MainPort extends Port {
         out.i64(Layout.SCHEMA);
         write(Layout.HELLO, 0, 0);
         while (true) {
-            receive();
-            dispatch();
+            next();
+            dispatch(kind, method, id, in);
         }
     }
 
@@ -76,9 +81,9 @@ final class MainPort extends Port {
             int expected = ++lastId;
             write(Layout.CALL, op, expected);
             while (true) {
-                receive();
+                next();
                 if (kind != Layout.RETURN && kind != Layout.ERROR) {
-                    dispatch();
+                    dispatch(kind, method, id, in);
                     continue;
                 }
                 if (id != expected) {
@@ -106,15 +111,43 @@ final class MainPort extends Port {
         }
     }
 
-    /** Every call gets exactly one answer, whatever a handler throws. */
-    private void dispatch() throws IOException {
-        int receivedKind = kind;
-        int number = method;
-        int answerTo = id;
-        if (receivedKind == Layout.PREWAKE) {
-            workIsNear = true;
+    /**
+     * Reads the next message that wants an answer or is one. Notes run just before it: what they set off may start ops,
+     * and the core serves those only while it waits for this side. Before that it could have sent its next message, whose
+     * handlers start ops of their own, and the answers would come in another order than expected here.
+     */
+    private void next() throws IOException {
+        List<Note> notes = null;
+        receive();
+        while (kind == Layout.ONEWAY || kind == Layout.PREWAKE) {
+            if (kind == Layout.PREWAKE) {
+                workIsNear = true;
+            } else {
+                notes = notes == null ? new ArrayList<>() : notes;
+                notes.add(new Note(method, in));
+                in = new In();
+            }
+            receive();
+        }
+        if (notes == null) {
             return;
         }
+        In message = in;
+        int messageKind = kind;
+        int messageMethod = method;
+        int messageId = id;
+        in = new In();
+        for (Note note : notes) {
+            dispatch(Layout.ONEWAY, note.number, 0, note.in);
+        }
+        in = message;
+        kind = messageKind;
+        method = messageMethod;
+        id = messageId;
+    }
+
+    /** Every call gets exactly one answer, whatever a handler throws. */
+    private void dispatch(int receivedKind, int number, int answerTo, In in) throws IOException {
         int outer = current;
         int answer = Layout.RETURN;
         try {
