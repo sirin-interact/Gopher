@@ -28,7 +28,6 @@ import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Sound;
-import org.bukkit.Tag;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.block.Block;
@@ -192,7 +191,8 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
 
     @Override
     public boolean isClimbing() {
-        return Tag.CLIMBABLE.isTagged(getLocation().getBlock().getType());
+        String block = getLocation().getBlock().getType().getKey().toString();
+        return HostContext.current().pack().tags("block").getOrDefault("minecraft:climbable", Set.of()).contains(block);
     }
 
     /** What the being would do with its hand. */

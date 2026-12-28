@@ -83,6 +83,7 @@ final class PlaceChecks {
     }
 
     public static void boxesCollide() {
+        needsPack();
         Block fence = world().getBlockAt(70, 70, 70);
         fence.setType(Material.STONE);
         holds(world().hasCollisionsIn(new BoundingBox(69.5, 70.5, 69.5, 70.5, 72, 70.5)), "a stone");
@@ -136,6 +137,7 @@ final class PlaceChecks {
     }
 
     public static void structuresAreCopied() {
+        needsPack();
         Structure hut = hut();
         same(new BlockVector(3, 2, 2), hut.getSize());
         same(1, hut.getEntityCount());
@@ -146,6 +148,7 @@ final class PlaceChecks {
     }
 
     public static void structuresAreSaved() throws IOException {
+        needsPack();
         StructureManager structures = Bukkit.getStructureManager();
         ByteArrayOutputStream file = new ByteArrayOutputStream();
         structures.saveStructure(file, hut());
@@ -198,6 +201,7 @@ final class PlaceChecks {
     }
 
     public static void lidsStayOpen() {
+        needsPack();
         Chest chest = changed(Material.CHEST, Chest.class, copy -> { });
         holds(!chest.isOpen(), "shut");
         chest.open();

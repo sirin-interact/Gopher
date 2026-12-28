@@ -5,6 +5,7 @@ import static gopher.live.LiveChecks.player;
 import static gopher.live.LiveChecks.world;
 import static gopher.value.Check.fails;
 import static gopher.value.Check.holds;
+import static gopher.value.Check.needsPack;
 import static gopher.value.Check.same;
 
 import java.awt.image.BufferedImage;
@@ -63,7 +64,7 @@ final class ShownChecks {
         fails(IllegalArgumentException.class, () -> alice.setResourcePack(URL, new byte[3]));
     }
 
-    public static void signsAreShownAndWritten() {
+    public static void signsAreShown() {
         Player alice = player("Alice");
         Location at = new Location(world(), 50, 70, 50);
         String line = sent(() -> alice.sendSignChange(at, new String[] {"one", "two", null, ""}, DyeColor.RED)).getFirst();
@@ -71,6 +72,12 @@ final class ShownChecks {
         holds(sent(() -> alice.sendSignChange(at, List.of(Component.text("a"), Component.empty(), Component.empty(),
                 Component.empty()), DyeColor.BLACK, true)).getFirst().contains("has_glowing_text:1b"), "it glows");
         fails(IllegalArgumentException.class, () -> alice.sendSignChange(at, new String[] {"one"}));
+    }
+
+    public static void playersWriteOnSigns() {
+        needsPack();
+        Player alice = player("Alice");
+        Location at = new Location(world(), 50, 70, 50);
         at.getBlock().setType(Material.OAK_SIGN);
         Sign sign = (Sign) at.getBlock().getState();
         fails(IllegalArgumentException.class, () -> alice.openSign(sign, Side.BACK));

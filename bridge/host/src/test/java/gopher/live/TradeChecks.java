@@ -5,6 +5,7 @@ import static gopher.live.LiveChecks.player;
 import static gopher.live.LiveChecks.world;
 import static gopher.value.Check.fails;
 import static gopher.value.Check.holds;
+import static gopher.value.Check.needsPack;
 import static gopher.value.Check.same;
 
 import java.util.Collection;
@@ -108,7 +109,16 @@ final class TradeChecks {
         holds(chest.contains(new ItemStack(Material.STONE, 3)) && chest.contains(Material.DIRT), "filled");
     }
 
-    public static void lootHidesInChestsAndCreatures() {
+    public static void lootHidesInCreatures() {
+        Cow cow = world().spawn(world().getSpawnLocation(), Cow.class);
+        same("entities/cow", cow.getLootTable().getKey().getKey());
+        cow.setLootTable(LootTables.PIG.getLootTable());
+        same(LootTables.PIG.getKey(), cow.getLootTable().getKey());
+        cow.remove();
+    }
+
+    public static void lootHidesInChests() {
+        needsPack();
         Block block = world().getBlockAt(40, 70, 40);
         block.setType(Material.CHEST);
         Chest chest = (Chest) block.getState();
@@ -122,11 +132,6 @@ final class TradeChecks {
         again.clearLootTable();
         same(null, again.getLootTable());
         block.setType(Material.AIR);
-        Cow cow = world().spawn(world().getSpawnLocation(), Cow.class);
-        same("entities/cow", cow.getLootTable().getKey().getKey());
-        cow.setLootTable(LootTables.PIG.getLootTable());
-        same(LootTables.PIG.getKey(), cow.getLootTable().getKey());
-        cow.remove();
     }
 
     public static void recipesWorkWithoutAWindow() {
