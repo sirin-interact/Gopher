@@ -14,6 +14,8 @@ type WorldStore interface {
 	PutWorld(*world.Dimension, WorldState) error
 	// DropWorld gives the folder free, so that it can be moved or deleted.
 	DropWorld(*world.Dimension) error
+	// WorldFolder never waits. Any goroutine may ask.
+	WorldFolder(*world.Dimension) string
 }
 
 // NewWorld says how to make a world that is not there yet.

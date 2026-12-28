@@ -54,8 +54,8 @@ func (l layout) placeOf(w *port.NewWorld) (place, error) {
 	if !filepath.IsLocal(namespace) || !filepath.IsLocal(filepath.FromSlash(path)) || filepath.Clean(path) == "." {
 		return place{}, fmt.Errorf("%s cannot have a folder", w.Key)
 	}
-	if !l.old {
-		return place{root: l.dir, folder: l.folder(w.Key)}, nil
+	if !l.old || w.Key == nether || w.Key == end {
+		return place{l.root(w.Key), l.folder(w.Key)}, nil
 	}
 	if !filepath.IsLocal(w.Name) || filepath.Clean(w.Name) == "." {
 		return place{}, fmt.Errorf("a world cannot be in the folder %q", w.Name)
@@ -112,6 +112,11 @@ func (l *Level) openWorld(w *port.NewWorld, at place) (*port.StoredWorld, error)
 	settings, err := l.saved(w.Key, genSettings)
 	if err != nil {
 		return nil, err
+	}
+	if settings == nil && (w.Key == nether || w.Key == end) {
+		if settings, err = l.saved(overworld, genSettings); err != nil {
+			return nil, err
+		}
 	}
 	if settings == nil {
 		if settings, err = l.settingsOf(w); err != nil {
@@ -264,18 +269,25 @@ func (l *Level) putState(dim key.Key, s port.WorldState) error {
 func (l *Level) DropWorld(d *world.Dimension) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	at, ok := l.layout.added.of(d.Key)
-	if !ok {
+	if _, ok := l.ids.id(d.Key); !ok || d.Key == overworld {
 		return ErrClosed
 	}
-	l.closeWorld(d.Key, at)
+	l.closeWorld(d.Key, place{l.layout.root(d.Key), l.layout.folder(d.Key)})
 	return nil
+}
+
+// WorldFolder returns what plugins may delete to get rid of a world.
+func (l *Level) WorldFolder(d *world.Dimension) string {
+	if root := l.layout.root(d.Key); l.layout.old && (root != l.o.Dir || d.Key == overworld) {
+		return root
+	}
+	return l.layout.folder(d.Key)
 }
 
 func (l *Level) closeWorld(dim key.Key, at place) {
 	l.layout.added.remove(dim)
 	l.ids.remove(dim)
-	if !l.layout.old {
+	if at.root == l.o.Dir {
 		return
 	}
 	delete(l.levels, at.root)
