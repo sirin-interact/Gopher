@@ -111,6 +111,23 @@ func TestPortalsAreFoundAndBuilt(t *testing.T) {
 	}
 }
 
+// The nether has empty space above its ceiling, where nobody comes back from.
+func TestPortalsStayBelowTheCeiling(t *testing.T) {
+	s := sceneOf(t, usualVersion(t), "minecraft:the_nether")
+	const ceiling = 47
+	for x := int32(-20); x <= 20; x++ {
+		for z := int32(-20); z <= 20; z++ {
+			s.raw(p3(x, ceiling, z), "stone")
+		}
+	}
+	at, ok := s.b.MakePortal(s.l.Level, p3(0, ceiling-1, 0), 0)
+	if !ok || at.Y+3 >= ceiling {
+		t.Fatalf("portal at %v", at)
+	}
+	s.expect(at, "nether_portal[axis=x]")
+	s.expect(p3(at.X, ceiling, at.Z), "stone")
+}
+
 // Whoever comes later gets the whole chunk, which is made anew only after its revision changed.
 func TestNewTextOfSignsReachesNewPlayers(t *testing.T) {
 	s := newScene(t).floor()

@@ -262,7 +262,7 @@ func (b *Blocks) MakePortal(l *tick.Level, near geom.BlockPos, axis int) (geom.B
 	if axis == block.AxisZ {
 		along = geom.South
 	}
-	low, high := l.Dim.MinY+1, l.Dim.MinY+l.Dim.Height()-6
+	low, high := l.Dim.MinY+1, lvl.ceiling-6
 	near.Y = min(max(near.Y, low), high)
 	site, found := lvl.portalSite(near, along, low, high)
 	if !found {

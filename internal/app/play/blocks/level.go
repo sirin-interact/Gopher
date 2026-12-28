@@ -49,6 +49,7 @@ type level struct {
 	anchorsWork   bool
 	explosiveBeds bool
 	infiniburn    block.Set // fire on these never ends
+	ceiling       int32     // portals lead to places below it
 }
 
 // change says what happens besides the change itself.
@@ -68,7 +69,7 @@ const deepest = 512
 
 // learn reads the rules of the dimension.
 func (l *level) learn() {
-	l.infiniburn = l.b.group("infiniburn_overworld")
+	l.infiniburn, l.ceiling = l.b.group("infiniburn_overworld"), l.Dim.MinY+l.Dim.Height()
 	kinds := l.b.data.Reg["minecraft:dimension_type"]
 	if kinds == nil || l.Dim.Type < 0 || int(l.Dim.Type) >= len(kinds.Keys) {
 		return
@@ -82,6 +83,9 @@ func (l *level) learn() {
 		if set, ok := l.b.table.Tag(key.Key(name)); ok {
 			l.infiniburn = set
 		}
+	}
+	if doc.Logical > 0 {
+		l.ceiling = min(l.ceiling, l.Dim.MinY+doc.Logical)
 	}
 	l.hot, l.fastLava, l.anchorsWork = doc.is("water_evaporates"), doc.is("fast_lava"), doc.is("respawn_anchor_works")
 	rule, _ := doc.Attributes["minecraft:gameplay/bed_rule"].(map[string]any)

@@ -33,6 +33,7 @@ type known struct {
 // settings are parts of the file of a dimension type or biome. The registries hold only what clients know of them.
 type settings struct {
 	Infiniburn string         `json:"infiniburn"`
+	Logical    int32          `json:"logical_height"`
 	Attributes map[string]any `json:"attributes"`
 }
 
