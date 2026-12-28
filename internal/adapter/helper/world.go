@@ -150,7 +150,7 @@ func (h *Helper) addedChunks(root, world string) (string, error) {
 	}
 	for _, file := range others {
 		of, err := os.ReadFile(file)
-		if err != nil || h.uses(filepath.Dir(file)) {
+		if err != nil || filepath.Dir(file) != own && h.uses(filepath.Dir(file)) {
 			continue
 		}
 		at := filepath.FromSlash(string(of))
@@ -159,6 +159,9 @@ func (h *Helper) addedChunks(root, world string) (string, error) {
 		}
 		if _, err := os.Stat(filepath.Join(at, "region")); !errors.Is(err, fs.ErrNotExist) {
 			continue
+		}
+		if filepath.Dir(file) == own {
+			h.ended(own)
 		}
 		if err := os.RemoveAll(filepath.Dir(file)); err != nil {
 			h.o.Log.Warn("Cannot remove the begun chunks of a world that is gone", "error", err)
@@ -178,7 +181,7 @@ func (h *Helper) uses(begun string) bool {
 			return true
 		}
 	}
-	return false
+	return h.ending[begun] != nil
 }
 
 // relative lets the server move as a whole.
@@ -199,6 +202,7 @@ func (h *Helper) begunChunks(root, world string, settings *nbt.Compound) (string
 	}
 	for _, other := range others {
 		if other != folder {
+			h.ended(root)
 			if err := os.RemoveAll(other); err != nil {
 				h.o.Log.Warn("Cannot remove the begun chunks of another world", "error", err)
 			}

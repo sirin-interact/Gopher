@@ -408,7 +408,7 @@ func TestWorldsComeAndGo(t *testing.T) {
 	must(t, os.MkdirAll(filepath.Join(folder("a:one"), "region"), 0o755))
 	add("a:two", 3)
 	count("3")
-	must(t, h.Drop(t.Context(), "a:one"))
+	h.Drop("a:one")
 	if second := add("a:one", 2); second.begun != first.begun || !bytes.Equal(second.request, first.request) {
 		t.Error("a world that is opened again loses its begun chunks")
 	}
@@ -418,7 +418,7 @@ func TestWorldsComeAndGo(t *testing.T) {
 	}
 	count("3")
 	for _, name := range []key.Key{"a:one", "a:two", "a:two"} {
-		must(t, h.Drop(t.Context(), name))
+		h.Drop(name)
 	}
 	count("1")
 	must(t, os.RemoveAll(folder("a:one")))
@@ -700,7 +700,7 @@ func TestNobodyWaitsForTheTurnOfAnother(t *testing.T) {
 
 func TestWorldIsKnownBeforeItIsUsed(t *testing.T) {
 	dir := t.TempDir()
-	settings := nbt.NewCompound().Put("seed", int64(1)).Put("dimensions", nbt.NewCompound())
+	settings := nbt.NewCompound().Put("seed", int64(1)).Put("dimensions", nbt.NewCompound().Put("minecraft:overworld", nbt.NewCompound()))
 	for range 5 {
 		begin := make(chan struct{})
 		h, _ := pretended(t, func(o *Options) {

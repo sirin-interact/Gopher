@@ -25,8 +25,6 @@ const (
 	// How long the helper waits for work before it ends.
 	usualRest   = 5 * time.Minute
 	crampedRest = time.Minute // where others need its memory
-
-	dropLimit = 20 * time.Second // for writing the begun chunks of a world that is unloaded
 )
 
 // helperDir also holds chunks that are only begun, so it stays with the world.
@@ -118,13 +116,8 @@ func (h helped) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
 	return made, nil
 }
 
-// DropWorld waits for the helper, which may still write what belongs to the world.
 func (h helped) DropWorld(d *world.Dimension) error {
-	ctx, cancel := context.WithTimeout(context.Background(), dropLimit)
-	defer cancel()
-	if err := h.helper.Drop(ctx, d.Key); err != nil {
-		h.log.Warnf("%v", err)
-	}
+	h.helper.Drop(d.Key)
 	return h.Level.DropWorld(d)
 }
 

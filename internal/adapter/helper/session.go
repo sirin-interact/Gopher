@@ -293,6 +293,23 @@ func (s *session) stop() {
 	<-s.ended
 }
 
+// forgetWorld returns when nothing of a world is written any more.
+func (s *session) forgetWorld(name key.Key) {
+	select {
+	case <-s.ended:
+		return
+	case <-s.ready:
+	}
+	s.mu.Lock()
+	dismissed := s.dismissed
+	s.mu.Unlock()
+	if !dismissed {
+		_, _ = s.call(context.Background(), closeWorld, appendText(nil, string(name))) // it only fails with the JVM
+		return
+	}
+	<-s.ended
+}
+
 // numbers asks once what the numbers in chunks stand for.
 func (s *session) numbers(ctx context.Context, d *registry.Data, dim key.Key) (*numbers, error) {
 	s.learning.Lock()

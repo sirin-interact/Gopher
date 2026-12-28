@@ -87,8 +87,9 @@ type Helper struct {
 	filling  chan struct{} // holds a value while somebody fills room
 
 	mu      sync.Mutex
-	places  map[key.Key]*opened // the worlds by the names of their dimensions
-	edition int                 // grows with every change of places
+	places  map[key.Key]*opened      // the worlds by the names of their dimensions
+	edition int                      // grows with every change of places
+	ending  map[string]chan struct{} // folders with begun chunks of dropped worlds that a JVM may still write to
 	session *session
 	leaving *session // the last one that was stopped, which may still write
 	useless int      // runs in a row
@@ -117,7 +118,7 @@ func New(o Options) *Helper {
 		o.Running = func(bool) {}
 	}
 	return &Helper{
-		o: o, places: map[key.Key]*opened{}, farewell: farewell, room: make(chan struct{}, mostCalls), filling: make(chan struct{}, 1), refused: map[[sha256.Size]byte]error{},
+		o: o, places: map[key.Key]*opened{}, ending: map[string]chan struct{}{}, farewell: farewell, room: make(chan struct{}, mostCalls), filling: make(chan struct{}, 1), refused: map[[sha256.Size]byte]error{},
 	}
 }
 
@@ -144,38 +145,53 @@ func (h *Helper) Open(w World) error {
 	return nil
 }
 
-// Drop ends the work for a dimension and waits until everything that belongs to it is written.
-func (h *Helper) Drop(ctx context.Context, name key.Key) error {
+// Drop ends the work for a dimension. What is only begun is written in the background.
+func (h *Helper) Drop(name key.Key) {
 	h.mu.Lock()
-	s, leaving := h.session, h.leaving
-	if h.places[name] == nil {
-		h.mu.Unlock()
-		return nil
+	defer h.mu.Unlock()
+	w := h.places[name]
+	if w == nil {
+		return
 	}
 	delete(h.places, name)
 	h.edition++
 	clear(h.refused) // the next world of this name may be another one
-	h.mu.Unlock()
+	s := h.session
 	if s == nil {
-		if s = leaving; s == nil {
-			return nil
+		s = h.leaving
+	}
+	if s == nil {
+		return
+	}
+	before, done := h.ending[w.begun], make(chan struct{})
+	h.ending[w.begun] = done
+	go func() {
+		if before != nil {
+			<-before
 		}
-		select {
-		case <-s.ended:
-			return nil
-		case <-ctx.Done():
-			return context.Cause(ctx)
+		s.forgetWorld(name)
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.ending[w.begun] == done {
+			delete(h.ending, w.begun)
 		}
+		close(done)
+	}()
+}
+
+// ended waits until no JVM writes to a folder with begun chunks any more.
+func (h *Helper) ended(begun string) {
+	h.mu.Lock()
+	done := h.ending[begun]
+	h.mu.Unlock()
+	if done == nil {
+		return
 	}
 	select {
-	case <-s.ready:
-	default:
-		return nil // it will never hear of this world
+	case <-done:
+	case <-time.After(h.farewell):
+		h.o.Log.Warn("The helper still writes to the begun chunks of a world that is closed", "folder", begun)
 	}
-	if _, err := s.call(ctx, closeWorld, appendText(nil, string(name))); err != nil && !errors.Is(err, errLost) {
-		return fmt.Errorf("close the world %s in the helper: %w", name, err)
-	}
-	return nil
 }
 
 // Parallel is how many chunks Generate makes at once without a loss of speed.

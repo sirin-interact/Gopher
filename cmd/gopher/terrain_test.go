@@ -882,6 +882,7 @@ func testLandOfGuests(t *testing.T, k *kit, jar string) {
 		t.Helper()
 		alice.runs("mv tp world")
 		alice.until("the level", func() bool { return alice.World() == string(overworld) })
+		alice.must("arrive", alice.Ready(soon(t)))
 	}
 	create := func(world, kind string) {
 		t.Helper()

@@ -587,11 +587,8 @@ func TestLandOfAddedWorlds(t *testing.T) {
 				}
 			}
 			for name := range names {
-				start := time.Now()
-				must(t, h.Drop(t.Context(), name))
-				t.Logf("%s closed in %v", name, time.Since(start))
+				h.Drop(name)
 				must(t, os.RemoveAll(folder(name)))
-				must(t, os.RemoveAll(filepath.Join(h.o.Dir, addedFolder)))
 			}
 		}
 		if got := land(h, dimension(t, e.data, overworld)); !slices.Equal(got, main) {
