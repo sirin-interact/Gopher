@@ -40,6 +40,7 @@ func (s *site) newHelper() *helper.Helper {
 		Data:         s.data,
 		Dir:          helperDir,
 		Heap:         s.shares.HelperHeap(),
+		Small:        s.shares.Cramped(),
 		Idle:         rest,
 		Log:          slog.New(records{logger: s.log}),
 		Running: func(on bool) {

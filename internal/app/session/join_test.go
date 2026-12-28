@@ -592,3 +592,24 @@ func TestJoinsInOneTick(t *testing.T) {
 		t.Errorf("%d players are in and %d wait", r.Online(), len(r.passage.in))
 	}
 }
+
+// TestSilentPlugins: a plugin that hangs costs neither the entry in the server list nor the reason why nobody can join.
+func TestSilentPlugins(t *testing.T) {
+	r := newRig(t, func(o *Options) {
+		o.Events = &events{
+			ping: func(ctx context.Context) { <-ctx.Done() },
+			preLogin: func(port.LoginAttempt, *port.Admission) error {
+				return fmt.Errorf("event: %w", context.DeadlineExceeded)
+			},
+		}
+	})
+	begin := time.Now()
+	if reply := r.Status(t.Context(), port.StatusQuery{}); reply.Max != 20 || time.Since(begin) > 15*time.Second {
+		t.Errorf("the status is %+v after %v", reply, time.Since(begin))
+	}
+	r.during(func() {
+		if _, err := r.Admit(t.Context(), r.attempt("Steve")); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("the login ends with %v, which has no reason for the player", err)
+		}
+	})
+}

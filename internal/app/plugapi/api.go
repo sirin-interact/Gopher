@@ -30,7 +30,8 @@ import (
 type Loop interface {
 	Post(f func())
 	TryReenter(f func()) bool
-	Wait(ctx context.Context, done <-chan struct{}) error
+	// WaitFor says in the log what everybody waits for when it takes long.
+	WaitFor(ctx context.Context, done <-chan struct{}, what func() string) error
 }
 
 // Options holds what exists before the game does.

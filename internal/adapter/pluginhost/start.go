@@ -82,10 +82,14 @@ func (h *Host) start(ctx context.Context, b port.Boot) (s *session, err error) {
 		}
 	}()
 
+	environment, flags, err := surroundings(os.Environ(), dir)
+	if err != nil {
+		return nil, err
+	}
 	child, err := proc.Start(proc.Command{
 		Path:     h.o.Java,
-		Args:     h.arguments(b),
-		Env:      append(os.Environ(), envRegion+"="+mem.Name(), envDoor+"="+address, envToken+"="+hex.EncodeToString(token[:])),
+		Args:     append(flags, h.arguments(b)...),
+		Env:      append(environment, envRegion+"="+mem.Name(), envDoor+"="+address, envToken+"="+hex.EncodeToString(token[:])),
 		Dir:      b.Dir,
 		Stdout:   h.o.Output,
 		Stderr:   h.o.Output,
@@ -95,12 +99,12 @@ func (h *Host) start(ctx context.Context, b port.Boot) (s *session, err error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := child.Degraded(); err != nil {
-		h.o.Log.Warn("the plugin host is less protected than usual", "error", err)
-	}
 	doors, err := lobby.connect(ctx, child)
 	if err != nil {
 		return nil, errors.Join(err, child.Kill())
+	}
+	if err := child.Degraded(); err != nil {
+		h.o.Log.Warn("the plugin host is less protected than usual", "error", err)
 	}
 	data := b.Data
 	if data == nil {

@@ -27,11 +27,11 @@ func TestPlanTable(t *testing.T) {
 		heap, core, goHeap, largest, forced int64
 	}{
 		{1, 256, 393, 265, 0, 256},
-		{2, 512, 1151, 1023, 832, 768},
-		{4, 1024, 2608, 2480, 2752, 1920},
-		{6, 1536, 4062, 3934, 4672, 3072},
-		{8, 2048, 5516, 5388, 6592, 4160},
-		{16, 4096, 11332, 11204, 14208, 11008},
+		{2, 512, 1151, 1023, 512, 512},
+		{4, 1024, 2608, 2480, 2432, 1920},
+		{6, 1536, 4062, 3934, 4352, 3072},
+		{8, 2048, 5516, 5388, 6272, 4160},
+		{16, 4096, 11332, 11204, 13888, 11008},
 	} {
 		t.Run(fmt.Sprintf("%.0fG", c.limit), func(t *testing.T) {
 			limit := int64(c.limit * gib)
@@ -53,7 +53,7 @@ func TestPercentageIsCutWithAnExplanation(t *testing.T) {
 		t.Errorf("flags %q, want %q", p.Flags, want)
 	}
 	want := `-XX:MaxRAMPercentage=95.0 asks for a 4.2G plugin heap, but this server may only use 4.4G in total.
-Worlds, players and network live outside that heap and need at least 768M. Using -Xmx2176M for plugins instead.
+Worlds, players and network live outside that heap and need at least 1.1G. Using -Xmx2176M for plugins instead.
 Plugins need far less heap here than on Paper. Put -Xmx1024M in the start line to remove this message.`
 	if got := strings.Join(p.Warnings, "\n"); got != want {
 		t.Errorf("warnings:\n%s", got)

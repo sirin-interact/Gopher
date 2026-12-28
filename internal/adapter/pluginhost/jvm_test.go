@@ -420,6 +420,7 @@ func TestStartFailures(t *testing.T) {
 }
 
 func TestRunDirectories(t *testing.T) {
+	t.Setenv("LC_ALL", "C") // as in services and containers
 	for _, dir := range []string{"한글 폴더 🐹", "عربي", strings.Repeat("deeply nested/", 8)} {
 		j, o := peerOptions(t, &core{})
 		o.RunDir = filepath.Join(j.boot.Dir, dir)
