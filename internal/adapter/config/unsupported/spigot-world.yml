@@ -2,7 +2,7 @@ below-zero-generation-in-existing-chunks: true
 dragon-death-sound-radius: 0
 enable-zombie-pigmen-portal-spawns: true
 end-portal-sound-radius: 0
-entity-activation-range:
+entity-activation-range: !together
   animals: 32
   flying-monsters: 32
   ignore-spectators: false

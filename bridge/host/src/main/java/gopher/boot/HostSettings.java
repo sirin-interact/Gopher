@@ -16,5 +16,8 @@ public final class HostSettings {
     public static final String REFUSAL =
             System.getProperty("gopher.permissions.message", "<red>You do not have permission to perform this command.");
 
+    /** The answer to a command that nobody knows, with section signs. Null for the message of the game. */
+    public static final String UNKNOWN_COMMAND = System.getProperty("gopher.commands.unknown");
+
     private HostSettings() {}
 }

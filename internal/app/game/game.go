@@ -98,7 +98,8 @@ type Options struct {
 	SpawnProtection int
 	OpLevel         int // of new operators
 
-	NoCollisions bool // between players
+	NoCollisions bool       // between players
+	Unknown      *text.Text // answers a command that nobody knows; nil for the message of the game
 
 	// Operators do not read what these do.
 	QuietConsole, QuietRemote bool

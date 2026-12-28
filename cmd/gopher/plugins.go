@@ -137,6 +137,9 @@ func (s *site) hostFlags() []string {
 	if !slices.ContainsFunc(s.flags, picksCollector) {
 		flags = append(flags, "-XX:+UseG1GC")
 	}
+	if c.Unknown != nil {
+		flags = append(flags, "-Dgopher.commands.unknown="+c.Unknown.Codes)
+	}
 	if s.line.Plugins != "" {
 		flags = append(flags, "-Dgopher.plugins="+s.line.Plugins)
 	}

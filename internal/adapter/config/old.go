@@ -54,6 +54,7 @@ var (
 		"messages.kick.outdated-server":                     "messages.outdated-server",
 		"messages.kick.restart":                             "messages.restart",
 		"messages.kick.server-full":                         "messages.server-full",
+		unknownCommand:                                      "messages.unknown-command",
 		"messages.kick.whitelist":                           "messages.whitelist",
 		"players.disable-saving":                            "players.disable-saving",
 		"players.sample-count":                              "settings.sample-count",
@@ -112,11 +113,15 @@ var (
 	}
 )
 
+// unknownCommand is only in spigot.yml. The files of Paper 26.4 have no place for it.
+const unknownCommand = "messages.unknown-command"
+
 // oldMessages are former defaults. Nobody chose them, so the game's own translated messages take their place.
 var oldMessages = map[string]string{
 	"messages.outdated-client":  "Outdated client! Please use {0}",
 	"messages.outdated-server":  "Outdated server! I'm still on {0}",
 	"messages.server-full":      "The server is full!",
+	unknownCommand:              `Unknown command. Type "/help" for help.`,
 	"messages.whitelist":        "You are not whitelisted on this server!",
 	"settings.shutdown-message": "Server closed",
 }

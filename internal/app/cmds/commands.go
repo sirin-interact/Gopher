@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 // Env is what the commands act on. The first block is always needed.
@@ -47,8 +48,9 @@ type Env struct {
 	Stop        func()
 	Restart     func()
 	Plugins     Plugins
-	Version     string // of Gopher
-	Discreet    bool   // operators do not read what the console does
+	Version     string     // of Gopher
+	Discreet    bool       // operators do not read what the console does
+	Unknown     *text.Text // replaces the answer to a command that nobody knows; an empty one is not sent
 }
 
 const (
@@ -163,6 +165,12 @@ func (c *Commands) fail(src *Source, line string, err error) {
 	if !errors.As(err, &failure) {
 		c.env.Print("Command /" + line + " failed: " + err.Error())
 		failure = command.Fail("command.failed")
+	}
+	if own := c.env.Unknown; own != nil && failure.Key == "command.unknown.command" {
+		if own.Value != "" {
+			src.Send(*own)
+		}
+		return
 	}
 	src.Send(styled(failure.Text(), "red", false))
 	if where, ok := failure.Context(); ok {

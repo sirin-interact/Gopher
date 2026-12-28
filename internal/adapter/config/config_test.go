@@ -145,7 +145,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 		{"global", "", unsupported.global, 58},
 		{"world", "", unsupported.world, 176},
 		{"bukkit", "", unsupported.bukkit, 3},
-		{"spigot", "", unsupported.spigot, 10},
+		{"spigot", "", unsupported.spigot, 9},
 		{"spigot", "world-settings.default.", unsupported.spigotWorld, 56},
 	} {
 		n := 0
@@ -188,7 +188,7 @@ func TestUnsupportedDefaultsAreSilent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		folder[file] = strings.ReplaceAll(string(data), whole, "")
+		folder[file] = strings.NewReplacer(whole, "", together, "").Replace(string(data))
 	}
 	if _, log := folder.load(t); len(log.warn) > 0 {
 		t.Errorf("got %q", log.warn)
@@ -208,6 +208,7 @@ func TestOldFilesMeanTheSameAsConvertedOnes(t *testing.T) {
 	converted, _ := files{globalPath: read("paper-global.yml"), worldPath: read("paper-world-defaults.yml")}.load(t)
 	got, want := seen(t, old), seen(t, converted)
 	got.FreeCommands = want.FreeCommands // the converter forgets that the list is empty
+	got.Unknown = want.Unknown           // and has no place for this
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("old files:\n%+v\nconverted files:\n%+v", got.Global, want.Global)
 		t.Errorf("old files:\n%+v\nconverted files:\n%+v", got.World, want.World)
@@ -558,5 +559,29 @@ func TestSearchesStaySmall(t *testing.T) {
 	}.load(t)
 	if w := world(t, c, "world"); w.PortalCreateRadius != 128 || w.ItemMergeRadius != 128 || w.OrbMergeRadius != 128 || len(log.warn) != 1 {
 		t.Errorf("got %d, %v and %v, %q", w.PortalCreateRadius, w.ItemMergeRadius, w.OrbMergeRadius, log.warn)
+	}
+}
+
+func TestReplyToUnknownCommands(t *testing.T) {
+	for line, want := range map[string]*Reply{
+		`Unknown command. Type "/help" for help.`: nil, `&cWhat?`: {Codes: "§cWhat?"}, "": {},
+	} {
+		c, log := files{"server.properties": "white-list=false\n", "spigot.yml": "messages:\n  unknown-command: '" + line + "'\n"}.load(t)
+		if (c.Unknown == nil) != (want == nil) || want != nil && c.Unknown.Codes != want.Codes || len(log.warn) != 0 {
+			t.Errorf("%q: got %+v, %q", line, c.Unknown, log.warn)
+		}
+	}
+}
+
+func TestManyChangesAreNamedOnce(t *testing.T) {
+	_, log := files{
+		"server.properties": "white-list=false\nenable-query=true\n",
+		"spigot.yml": "world-settings:\n  default:\n    entity-activation-range: {animals: 16, monsters: 24, raiders: 48, misc: 8}\n    nerf-spawner-mobs: true\n" +
+			"  world_nether:\n    entity-activation-range: {water: 8}\n",
+	}.load(t)
+	want := "These changed settings have no effect in Gopher: enable-query in server.properties; world-settings.default.entity-activation-range.*, " +
+		"world-settings.default.nerf-spawner-mobs, world-settings.world_nether.entity-activation-range.water in spigot.yml"
+	if len(log.warn) != 1 || log.warn[0] != want {
+		t.Errorf("got %q", log.warn)
 	}
 }

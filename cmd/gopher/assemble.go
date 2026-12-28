@@ -291,6 +291,9 @@ func (s *site) rules(f *archive) (game.Options, error) {
 		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Statistics: c.Save.Stats, Enforced: c.EnforceWhitelist, Reload: f.guests.Reload,
 		Known: accounts.known, Joined: accounts.joined,
 	}
+	if c.Unknown != nil {
+		o.Unknown = &c.Unknown.Text
+	}
 	if s.host != nil {
 		o.Plugins = s.pluginAccess(online)
 	}

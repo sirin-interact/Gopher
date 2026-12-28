@@ -2,6 +2,7 @@ package config
 
 import (
 	"math"
+	"strings"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -25,6 +26,7 @@ type Global struct {
 
 	Kick         Kick
 	NoPermission string // in MiniMessage
+	Unknown      *Reply // to a command that nobody knows, nil for the message of the game
 
 	Highest       map[string]float64 // of attributes, where it is not that of the game
 	Timeout       time.Duration      // after which a server that hangs is ended, 0 for never
@@ -55,6 +57,12 @@ type Global struct {
 type Kick struct {
 	AuthenticationDown, ConnectionThrottle, FlyingPlayer                     text.Text
 	OutdatedClient, OutdatedServer, Restart, ServerFull, Shutdown, Whitelist text.Text
+}
+
+// Reply is a message in both of its forms. An empty one is not sent.
+type Reply struct {
+	Text  text.Text
+	Codes string // with section signs
 }
 
 // PacketLimit ends connections that send more than Rate packets per second, measured over Interval.
@@ -133,6 +141,11 @@ func (s *settings) global(version string) Global {
 	}
 	if level := s.optional("misc.compression-level", byGame, 0); level.Set {
 		g.CompressionLevel = min(level.Value, 9)
+	}
+	if v, ok := s.find(unknownCommand); ok && v.Kind == yaml.ScalarNode {
+		codes := strings.ReplaceAll(ampersandCodes.ReplaceAllString(v.Value, "§$1"), `\n`, "\n")
+		shown, _ := section.parse(codes)
+		g.Unknown = &Reply{shown, codes}
 	}
 	if g.MinimumAPI == "none" {
 		g.MinimumAPI = ""

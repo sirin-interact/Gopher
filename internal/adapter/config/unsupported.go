@@ -26,6 +26,12 @@ var unsupported = struct{ properties, global, world, bukkit, spigot, spigotWorld
 // whole marks a mapping whose names are free, so that it is compared as one value.
 const whole = "!whole"
 
+// together marks a mapping in which nothing has an effect, so that many changes in it are named once.
+const (
+	together = "!together"
+	mostOwn  = 2
+)
+
 func table(name string) *yaml.Node {
 	data, err := unsupportedFiles.ReadFile("unsupported/" + name + ".yml")
 	if err != nil {
@@ -72,7 +78,11 @@ func appendChanged(changed []string, prefix string, root, table *yaml.Node) []st
 		switch {
 		case actual == nil:
 		case usual.Kind == yaml.MappingNode && len(usual.Content) > 0 && usual.Tag != whole:
-			changed = appendChanged(changed, prefix+name+".", actual, usual)
+			inside := appendChanged(nil, prefix+name+".", actual, usual)
+			if usual.Tag == together && len(inside) > mostOwn {
+				inside = []string{prefix + name + ".*"}
+			}
+			changed = append(changed, inside...)
 		case !same(actual, usual):
 			changed = append(changed, prefix+name)
 		}

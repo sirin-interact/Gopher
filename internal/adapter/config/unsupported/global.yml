@@ -3,7 +3,7 @@ advancements:
   disabled: [minecraft:story/disabled]
   strict-dimension-check: false
 anticheat:
-  obfuscation:
+  obfuscation: !together
     items:
       all-models:
         also-obfuscate: []
@@ -15,7 +15,7 @@ anticheat:
           also-obfuscate: []
           dont-obfuscate: [minecraft:damage]
           sanitize-count: true
-block-updates:
+block-updates: !together
   disable-chorus-plant-updates: false
   disable-mushroom-block-updates: false
   disable-noteblock-updates: false
@@ -30,7 +30,7 @@ commands:
 console:
   enable-brigadier-completions: true
   enable-brigadier-highlighting: true
-item-validation:
+item-validation: !together
   book-size:
     page-max: 2560
     total-multiplier: 0.98

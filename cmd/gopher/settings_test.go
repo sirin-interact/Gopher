@@ -98,7 +98,7 @@ func testSettingsOfPlayers(t *testing.T, k *kit) {
 	}
 	for name, text := range map[string]string{
 		script: content,
-		"spigot.yml": "settings:\n  restart-script: ./" + script + "\nmessages:\n  restart: Back in a minute\ncommands:\n  spam-exclusions: [/me]\n  enable-spam-exclusions: true\n" +
+		"spigot.yml": "settings:\n  restart-script: ./" + script + "\nmessages:\n  restart: Back in a minute\n  unknown-command: '&cWhat is that?'\ncommands:\n  spam-exclusions: [/me]\n  enable-spam-exclusions: true\n" +
 			"world-settings:\n  default:\n    item-despawn-rate: 100\n    nerf-spawner-mobs: true\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil {
@@ -128,6 +128,8 @@ func testSettingsOfPlayers(t *testing.T, k *kit) {
 	if err := alice.Dig(soon(t), near, geom.Up); err != nil {
 		t.Errorf("without operators the spawn is closed: %v", err)
 	}
+	alice.runs("nonsense")
+	alice.hears("What is that?")
 	r.command("op Bob")
 	r.says("Made Bob a server operator")
 	r.command("setblock 5 -61 2 minecraft:dirt")
@@ -191,6 +193,45 @@ func testSettingsOfPlayers(t *testing.T, k *kit) {
 			t.Fatal("the script for a restart does not run")
 		}
 	}
+}
+
+// TestMessagesWithPlugins: plugins refuse and miss commands before the server does, and have to use the same words.
+func TestMessagesWithPlugins(t *testing.T) {
+	jar := testPlugin(t, "plain")
+	oldestAndNewest(t, func(t *testing.T, k *kit) {
+		dir := k.pluginFolder(t, "spawn-protection=5\n", jar)
+		for name, text := range map[string]string{
+			"spigot.yml":              "messages:\n  unknown-command: '&cWhat is that?'\n",
+			"config/paper-global.yml": "messages:\n  no-permission: <red>Not for you\n",
+		} {
+			path := filepath.Join(dir, name)
+			if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(text), 0o644)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r := k.start(t, dir)
+		r.command("setworldspawn 0 -60 0")
+		alice, bob := r.join(client.Options{Name: "Alice"}), r.join(client.Options{Name: "Bob"})
+		alice.runs("nonsense")
+		alice.hears("What is that?")
+		alice.runs("secret")
+		alice.hears("Not for you")
+		r.command("op Bob")
+		r.says("Made Bob a server operator")
+		for _, b := range []bot{alice, bob} {
+			r.command("gamemode creative " + b.Name())
+			r.command("minecraft:tp " + b.Name() + " 3.5 -60 3.5")
+			b.arrives(geom.Vec3{X: 3.5, Y: -60, Z: 3.5})
+			b.until("creative mode", b.Creative)
+		}
+		if err := alice.Dig(soon(t), geom.BlockPos{X: 2, Y: -61, Z: 2}, geom.Up); err == nil {
+			t.Error("Alice digs near the spawn")
+		}
+		if err := bob.Dig(soon(t), geom.BlockPos{X: 2, Y: -61, Z: 2}, geom.Up); err != nil {
+			t.Errorf("an operator cannot dig near the spawn: %v", err)
+		}
+		r.stop()
+	})
 }
 
 func load(t *testing.T, files map[string]string) *config.Config {

@@ -3,8 +3,6 @@ commands:
 advancements:
   disable-saving: false
   disabled: [minecraft:story/disabled]
-messages:
-  unknown-command: Unknown command. Type "/help" for help.
 settings:
   debug: false
   log-named-deaths: true
