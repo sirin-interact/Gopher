@@ -28,15 +28,16 @@ const (
 	BannedIPs
 )
 
-// List implements port.AccessList. Every change is on disk when the method returns.
+// List implements port.AccessList. Every change is on disk when the method returns, unless WriteLater was called.
 type List struct {
 	name string
 	kind ListKind
 	now  func() time.Time
+	later
 
-	file    sync.Mutex   // held while the file is read or written, which can take long
-	mu      sync.RWMutex // guards entries, which only a holder of file replaces
+	mu      sync.RWMutex // guards what follows
 	entries []listEntry
+	changes uint64 // that were not written at once
 }
 
 // listEntry keeps the fields that port.Access has no place for, such as bypassesPlayerLimit.
@@ -53,40 +54,77 @@ func OpenList(name string, kind ListKind) (*List, error) {
 	return l, l.Reload()
 }
 
+// WriteLater makes changes count at once and leaves the file to run, which has to call its argument on another goroutine.
+// What cannot be written goes to failed and is tried again with the next change. Call it before the list is shared.
+func (l *List) WriteLater(run func(func()), failed func(error)) {
+	l.run, l.failed = run, failed
+	l.save = func() error {
+		l.mu.RLock()
+		entries := slices.Clone(l.entries)
+		l.mu.RUnlock()
+		return l.write(entries)
+	}
+}
+
 // Reload reads the file again and keeps the list as it is when that fails.
 func (l *List) Reload() error {
 	l.file.Lock()
 	defer l.file.Unlock()
+	for {
+		before := l.count()
+		if _, err := l.flush(); err != nil {
+			return err
+		}
+		entries, err := l.read()
+		if err != nil {
+			return err
+		}
+		if l.setIf(before, entries) {
+			return nil
+		}
+	}
+}
+
+func (l *List) read() ([]listEntry, error) {
 	content, err := readFile(l.name)
 	if errors.Is(err, fs.ErrNotExist) {
-		l.set(nil)
-		return nil
+		return nil, nil
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var rows []map[string]json.RawMessage
 	if len(bytes.TrimSpace(content)) > 0 {
 		if err := json.Unmarshal(content, &rows); err != nil {
-			return fmt.Errorf("%s: %w", l.name, err)
+			return nil, fmt.Errorf("%s: %w", l.name, err)
 		}
 	}
 	entries := make([]listEntry, 0, len(rows))
 	for i, row := range rows {
 		e, err := l.kind.parse(row, l.now())
 		if err != nil {
-			return fmt.Errorf("%s, entry %d: %w", l.name, i+1, err)
+			return nil, fmt.Errorf("%s, entry %d: %w", l.name, i+1, err)
 		}
 		entries = append(entries, e)
 	}
-	l.set(entries)
-	return nil
+	return entries, nil
 }
 
-func (l *List) set(entries []listEntry) {
+func (l *List) count() uint64 {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return l.changes
+}
+
+// setIf leaves the list alone when somebody has changed it since the given count.
+func (l *List) setIf(before uint64, entries []listEntry) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.changes != before {
+		return false
+	}
 	l.entries = entries
+	return true
 }
 
 func (k ListKind) id() string {
@@ -161,26 +199,47 @@ func (l *List) Put(a port.Access) error {
 	if a.ID == "" {
 		return fmt.Errorf("%s: an entry without %s", l.name, l.kind.id())
 	}
-	l.file.Lock()
-	defer l.file.Unlock()
-	next := slices.Clone(l.entries)
-	i := slices.IndexFunc(next, func(e listEntry) bool { return e.ID == a.ID })
-	if i < 0 {
-		i = len(next)
-		next = append(next, listEntry{})
-	}
-	next[i].Access = a
-	return l.write(next)
+	return l.change(func(entries []listEntry) []listEntry {
+		i := slices.IndexFunc(entries, func(e listEntry) bool { return e.ID == a.ID })
+		if i < 0 {
+			i = len(entries)
+			entries = append(entries, listEntry{})
+		}
+		entries[i].Access = a
+		return entries
+	})
 }
 
 func (l *List) Remove(id string) error {
-	l.file.Lock()
-	defer l.file.Unlock()
-	next := slices.DeleteFunc(slices.Clone(l.entries), func(e listEntry) bool { return e.ID == id })
-	if len(next) == len(l.entries) {
+	l.mu.RLock()
+	known := slices.ContainsFunc(l.entries, func(e listEntry) bool { return e.ID == id })
+	l.mu.RUnlock()
+	if !known {
 		return nil
 	}
-	return l.write(next)
+	return l.change(func(entries []listEntry) []listEntry {
+		return slices.DeleteFunc(entries, func(e listEntry) bool { return e.ID == id })
+	})
+}
+
+// change lets edit work on a copy of the entries.
+func (l *List) change(edit func([]listEntry) []listEntry) error {
+	if l.run != nil {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.entries = edit(slices.Clone(l.entries))
+		l.changes++
+		l.touch()
+		return nil
+	}
+	l.file.Lock()
+	defer l.file.Unlock()
+	next := edit(slices.Clone(l.entries))
+	if err := l.write(next); err != nil {
+		return err
+	}
+	l.setIf(0, next)
+	return nil
 }
 
 func (l *List) write(entries []listEntry) error {
@@ -196,7 +255,6 @@ func (l *List) write(entries []listEntry) error {
 	if err := replaceFile(l.name, "", content); err != nil {
 		return fmt.Errorf("%s: %w", l.name, err)
 	}
-	l.set(entries)
 	return nil
 }
 

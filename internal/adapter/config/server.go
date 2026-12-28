@@ -36,6 +36,7 @@ type Properties struct {
 	EnforceWhitelist     bool
 	AcceptsTransfers     bool
 	MaxPlayers           int
+	LoginsPerIP          int           // connections of one address that are not in the game yet, 0 or less for no limit
 	IdleTimeout          time.Duration // 0 for never
 	CompressionThreshold int           // negative for never
 	LogIPs               bool
@@ -100,6 +101,7 @@ func (s *settings) server(version string) Properties {
 		Seed:                 parseSeed(s.text("level-seed", "")),
 		LevelType:            s.levelType(),
 		LogIPs:               s.flag("log-ips", true),
+		LoginsPerIP:          s.number("max-logins-per-ip", 64, -1, math.MaxInt32),
 		MaxPlayers:           s.number("max-players", 20, 0, math.MaxInt32),
 		MaxWorldSize:         s.number("max-world-size", maxWorldSize, 1, maxWorldSize),
 		MOTD:                 text.Plain(s.free("motd", "A Minecraft Server")),

@@ -1,0 +1,183 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/adapter/cli"
+	"github.com/sirin-interact/gopher/internal/adapter/config"
+	"github.com/sirin-interact/gopher/internal/adapter/console/rcon"
+	"github.com/sirin-interact/gopher/internal/app/game"
+	"github.com/sirin-interact/gopher/internal/app/server"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/clock"
+	"github.com/sirin-interact/gopher/internal/platform/log"
+	"github.com/sirin-interact/gopher/internal/platform/offheap"
+	"github.com/sirin-interact/gopher/internal/platform/spin"
+	"github.com/sirin-interact/gopher/internal/platform/work"
+)
+
+const (
+	shortSpin     = 8 // pause instructions between two looks at the clock
+	flushTimeout  = 2 * time.Second
+	completeLimit = 2 * time.Second
+)
+
+// site is a server that is being put together.
+type site struct {
+	line     cli.Line
+	settings *config.Config
+	agreed   bool // to the EULA
+	terminal *terminal
+	log      log.Logger
+
+	server     *server.Server
+	pool       *work.PhasePool
+	background *work.JobPool
+	helpers    int // workers of background
+	arena      *offheap.Arena[world.Class, world.Ref]
+	data       *registry.Data
+	game       *game.Game  // belongs to the tick goroutine
+	running    atomic.Bool // ticks have begun
+}
+
+// serve runs the server until it is told to stop and returns the exit code.
+func serve(line cli.Line, settings *config.Config, agreed bool, t *terminal) (code int, err error) {
+	s := &site{line: line, settings: settings, agreed: agreed, terminal: t, log: t.logger}
+	warnAbout(settings, s.log)
+	plan, err := divideMemory(line, false, s.log)
+	if err != nil {
+		return 0, err
+	}
+	if s.arena, err = offheap.New[world.Class, world.Ref](plan.ArenaLimit(), plan.ArenaResized); err != nil {
+		return 0, err
+	}
+	phase, helpers := work.Split(runtime.GOMAXPROCS(0))
+	s.helpers, s.pool = helpers, work.NewPool(phase)
+	defer s.pool.Close()
+	s.background = work.NewBackground(helpers, func(p *work.Panic) {
+		if s.server.Stopping() {
+			s.log.Errorf("A job failed while the server was stopping: %v", p)
+			return
+		}
+		s.server.Engine().Post(func() { panic(p) }) // the tick goroutine saves the world and ends the process
+	})
+	defer s.background.Close()
+	s.server = server.New(server.Options{
+		Clock:   tick.Clock{Now: clock.Now, Pause: func() { spin.Pause(shortSpin) }},
+		Started: t.began,
+		Pool:    s.pool, Slots: s.arena, Log: s.log,
+		CrashDir: filepath.Join(".gopher", "crash"),
+		Exit: func(code int) {
+			t.output.Flush(flushTimeout)
+			os.Exit(code)
+		},
+		Watchdog: server.Watchdog{Warn: 10 * time.Second, Every: 5 * time.Second, Timeout: time.Minute},
+		Prepare: []func(context.Context) error{func(ctx context.Context) (err error) {
+			s.data, err = loadData(ctx, line, agreed, s.log)
+			return err
+		}},
+		Assemble: s.assemble,
+	})
+	quit := make(chan struct{})
+	defer close(quit)
+	go s.obey(quit)
+	s.server.Engine().Post(func() { s.running.Store(true) })
+	go readCommands(t.screen.Lines(), s.execute)
+	return s.server.Run(context.Background()), nil
+}
+
+// causeOf: Windows reports a closed console as SIGTERM and ends the process a few seconds later.
+func causeOf(sig os.Signal, system string) server.Cause {
+	if system == "windows" && sig == syscall.SIGTERM {
+		return server.ConsoleClosed
+	}
+	return server.Signal
+}
+
+func (s *site) obey(quit <-chan struct{}) {
+	for {
+		select {
+		case sig := <-s.terminal.signals:
+			s.server.Stop(causeOf(sig, runtime.GOOS))
+		case <-quit:
+			return
+		}
+	}
+}
+
+func readCommands(lines <-chan string, execute func(line string)) {
+	for line := range lines {
+		if line = strings.TrimSpace(line); line != "" {
+			execute(line)
+		}
+	}
+}
+
+// execute runs a typed line as soon as the server is ready. Only stop works before that.
+func (s *site) execute(line string) {
+	if strings.TrimPrefix(line, "/") == "stop" && !s.running.Load() {
+		s.server.Stop(server.Command)
+		return
+	}
+	s.server.Engine().Post(func() {
+		if s.game != nil { // it is when the start failed
+			s.game.Execute(line)
+		}
+	})
+}
+
+// remote is the console for programs on the network.
+type remote struct {
+	rcon.Server
+	listener net.Listener
+}
+
+func (s *site) listenRemote(execute func(context.Context, string) string) *remote {
+	o := s.settings.RCON
+	if !o.Enabled {
+		return nil
+	}
+	if o.Password == "" {
+		s.log.Warnf("enable-rcon is true but rcon.password is empty, so RCON stays off")
+		return nil
+	}
+	l, err := net.Listen("tcp", net.JoinHostPort(s.settings.Host, strconv.Itoa(int(o.Port))))
+	if err != nil {
+		s.log.Warnf("RCON stays off: %v", err)
+		return nil
+	}
+	s.log.Infof("RCON listens on %s", l.Addr())
+	return &remote{Server: rcon.Server{Password: o.Password, Execute: execute, Warnf: s.log.Warnf}, listener: l}
+}
+
+// serve runs until ctx ends. Trouble with RCON does not end the server.
+func (r *remote) serve(ctx context.Context, logger log.Logger) {
+	if err := r.Serve(ctx, r.listener); err != nil && !errors.Is(err, context.Canceled) {
+		logger.Errorf("RCON ended: %v", err)
+	}
+}
+
+func warnAbout(c *config.Config, logger log.Logger) {
+	if c.ProxyProtocol {
+		logger.Warnf("proxy-protocol is true, so everybody who reaches %s without the proxy can pretend to have any address and get around IP bans. "+
+			"Only the proxy may be able to connect to it", c.Address())
+	}
+	if !c.OnlineMode && !c.Velocity.Enabled && !c.BungeeCord.Enabled {
+		logger.Warnf("online-mode is false, so nobody checks who the players are. Anybody can join under any name, also that of an operator")
+	}
+	if c.BungeeCord.Enabled && !c.Velocity.Enabled {
+		logger.Warnf("BungeeCord forwarding can be forged by everybody who reaches %s. Only the proxy may be able to connect to it", c.Address())
+	}
+}

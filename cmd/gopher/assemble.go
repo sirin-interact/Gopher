@@ -1,0 +1,323 @@
+package main
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"fmt"
+	"image/png"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync/atomic"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/adapter/anvil"
+	"github.com/sirin-interact/gopher/internal/adapter/auth"
+	"github.com/sirin-interact/gopher/internal/adapter/network"
+	"github.com/sirin-interact/gopher/internal/adapter/profiles"
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/codec"
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/login"
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
+	"github.com/sirin-interact/gopher/internal/adapter/store"
+	"github.com/sirin-interact/gopher/internal/app/cmds"
+	"github.com/sirin-interact/gopher/internal/app/game"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/server"
+	"github.com/sirin-interact/gopher/internal/app/session"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/buf"
+	"github.com/sirin-interact/gopher/internal/platform/buildinfo"
+	"github.com/sirin-interact/gopher/internal/platform/clock"
+)
+
+const (
+	brand      = "Gopher"
+	iconFile   = "server-icon.png"
+	iconSide   = 64
+	fastest    = 1 // compression level
+	complaints = time.Second
+)
+
+// assemble builds everything that needs the version data. It runs on the tick goroutine.
+func (s *site) assemble(context.Context, *server.Server) (*server.Game, error) {
+	s.log.Infof("Loaded the data of Minecraft %s with %d blocks and %d items", s.data.Version.Name, len(s.data.Blocks), len(s.data.Items))
+	files, err := s.openFiles()
+	if err != nil {
+		return nil, err
+	}
+	links, err := s.openLinks()
+	if err != nil {
+		return nil, err
+	}
+	o, err := s.rules(files)
+	if err != nil {
+		return nil, err
+	}
+	o.Codec, o.Framer, o.Encode, o.Network = links.codec, links.framer, links.encode, links.network
+	g, err := game.New(o)
+	if err != nil {
+		return nil, err
+	}
+	s.game = g
+	report := measure(s.server.Engine(), s.log)
+	s.terminal.screen.Complete(func(line string) []string {
+		ctx, cancel := context.WithTimeout(context.Background(), completeLimit)
+		defer cancel()
+		return g.Complete(ctx, line)
+	})
+	levels, worlds, players := g.Parts()
+	var far *remote
+	return &server.Game{
+		Boot: port.Boot{Data: s.data, Version: buildinfo.String()}, Levels: levels, Worlds: worlds, Players: players,
+		Listen: func(context.Context) error {
+			if err := links.network.Listen(s.settings.Address()); err != nil {
+				return err
+			}
+			s.log.Infof("Players can connect to %s", links.network.Addr())
+			far = s.listenRemote(g.Remote)
+			return nil
+		},
+		Serve: func(ctx context.Context) error {
+			defer report()
+			if far != nil {
+				go far.serve(ctx, s.log)
+			}
+			return links.network.Serve(ctx, g.Door())
+		},
+	}, nil
+}
+
+// archive is what the server keeps on the disk.
+type archive struct {
+	level  *store.Level
+	chunks *anvil.Store
+	names  *store.NameCache
+	lists  session.Access
+	guests *store.List
+}
+
+func (s *site) openFiles() (*archive, error) {
+	c := s.settings
+	dir := filepath.Join(c.WorldContainer, c.LevelName)
+	f := &archive{level: store.NewLevel(store.Options{Dir: dir, Data: s.data, New: s.newWorld(dir), Log: s.log})}
+	compression, err := anvil.ParseCompression(c.RegionCompression)
+	if err != nil {
+		return nil, err
+	}
+	if f.chunks, err = anvil.New(anvil.Options{Data: s.data, Folder: f.level.Folder, Compression: compression, Durable: c.SyncChunkWrites, Log: s.log}); err != nil {
+		return nil, err
+	}
+	if f.names, err = store.OpenNames(c.UserCacheFile, c.UserCacheSize); err != nil {
+		s.log.Warnf("The names of earlier players are lost: %v", err)
+	}
+	// Changes come from the tick goroutine, which must not wait for the disk.
+	later := func(f func()) { s.background.Go(context.Background(), 0, func(context.Context, func()) { f() }) }
+	f.names.WriteLater(later, func(err error) { s.log.Warnf("Names of players could not be noted: %v", err) })
+	for _, l := range []struct {
+		name string
+		kind store.ListKind
+		to   *port.AccessList
+	}{
+		{"ops.json", store.Ops, &f.lists.Ops}, {"whitelist.json", store.Whitelist, &f.lists.Whitelist},
+		{"banned-players.json", store.BannedPlayers, &f.lists.Bans}, {"banned-ips.json", store.BannedIPs, &f.lists.AddressBans},
+	} {
+		list, err := store.OpenList(l.name, l.kind)
+		if err != nil {
+			return nil, err // a broken list of bans must not open the server
+		}
+		list.WriteLater(later, func(err error) { s.log.Errorf("The last changes will be lost when the server stops: %v", err) })
+		if *l.to = list; l.kind == store.Whitelist {
+			f.guests = list
+		}
+	}
+	return f, nil
+}
+
+// links is everything between the game and the sockets.
+type links struct {
+	codec   *codec.Codec
+	framer  *frame.Framer
+	encoder *frame.Encoder
+	network *network.Network
+	limit   int // smallest packet that is compressed
+}
+
+func (s *site) openLinks() (l *links, err error) {
+	c := s.settings
+	l = &links{limit: c.CompressionThreshold}
+	if l.codec, err = codec.New(codec.Config{Table: codec.NewTable(), Data: s.data, Packets: s.data.Packets, Warn: seldom(s.log.Warnf), Views: codec.Views{
+		Blocks: func(c *world.Column, i int) codec.Cells { return codec.Cells(c.Blocks(i)) },
+		Biomes: func(c *world.Column, i int) codec.Cells { return codec.Cells(c.Biomes(i)) },
+		Sky:    func(c *world.Column, i int) *[2048]byte { return (*[2048]byte)(c.Levels(world.Sky, i)) },
+		Glow:   func(c *world.Column, i int) *[2048]byte { return (*[2048]byte)(c.Levels(world.Glow, i)) },
+	}}); err != nil {
+		return nil, err
+	}
+	level := max(c.CompressionLevel, fastest)
+	if l.framer, err = frame.NewFramer(s.pool.Workers(), level, l.limit, buf.Get); err != nil {
+		return nil, err
+	}
+	if l.encoder, err = frame.NewEncoder(level); err != nil {
+		return nil, err
+	}
+	door, err := login.New(s.loginOptions())
+	if err != nil {
+		return nil, err
+	}
+	l.network, err = network.New(network.Options{
+		Login: door, Codec: l.codec, Workers: s.pool.Workers(), Level: level, Throttle: c.ConnectionThrottle, LoginsPerAddr: cmp.Or(c.LoginsPerIP, -1),
+		PacketRate: c.PacketLimit.Rate, PacketInterval: c.PacketLimit.Interval, ProxyProtocol: c.ProxyProtocol, HideAddrs: !c.LogIPs,
+		Throttled: c.Kick.ConnectionThrottle, TooManyPackets: c.PacketLimit.Message, Log: s.log,
+	})
+	return l, err
+}
+
+// encode makes a frame on any goroutine.
+func (l *links) encode(m out.Message) ([]byte, error) {
+	packet, err := l.codec.Append(nil, m)
+	if err != nil {
+		return nil, err
+	}
+	var framed []byte
+	for p := range wire.Packets(packet) {
+		if framed, err = l.encoder.Append(framed, p, l.limit); err != nil {
+			return nil, fmt.Errorf("frame %T: %w", m, err)
+		}
+	}
+	return framed, nil
+}
+
+func (s *site) packetID(state, direction, name string) (int32, bool) {
+	id := slices.Index(s.data.Packets[state+"."+direction], name)
+	return int32(id), id >= 0
+}
+
+func (s *site) loginOptions() login.Options {
+	c, d := s.settings, s.data
+	o := login.Options{
+		Data: d, Packets: s.packetID, Transfers: c.AcceptsTransfers, AnyName: !c.CheckNames, Threshold: c.CompressionThreshold, Brand: brand,
+		Pack: c.ResourcePack, OutdatedClient: c.Kick.OutdatedClient, OutdatedServer: c.Kick.OutdatedServer,
+		Custom: func(name, entry key.Key) bool {
+			r := d.Reg[name]
+			id := int(r.ID(entry))
+			return id >= 0 && id < len(r.Custom) && r.Custom[id]
+		},
+		Value: func(name, entry key.Key) any {
+			r := d.Reg[name]
+			id := int(r.ID(entry))
+			if id < 0 || id >= len(r.Wire) {
+				return nil
+			}
+			reader := wire.NewReader(r.Wire[id])
+			v := reader.NBT()
+			if reader.Err() != nil {
+				return nil
+			}
+			return v
+		},
+	}
+	switch {
+	case c.Velocity.Enabled:
+		o.Proxy, o.Online = auth.Velocity{Secret: []byte(c.Velocity.Secret)}, c.Velocity.Online
+	case c.BungeeCord.Enabled:
+		o.Proxy, o.Online = auth.Bungee{}, c.BungeeCord.Online
+	case c.OnlineMode:
+		mojang := auth.NewMojang()
+		mojang.Client, mojang.Down = sessionClient(mojang.Client), c.Kick.AuthenticationDown
+		o.Auth, o.Online = mojang, true
+	default:
+		o.Auth = auth.Offline{}
+	}
+	return o
+}
+
+// rules translates the configuration into what the game wants to know.
+func (s *site) rules(f *archive) (game.Options, error) {
+	c := s.settings
+	lands := &lands{site: s, level: f.level, known: map[key.Key]*land{}}
+	main, err := lands.of(overworld)
+	if err != nil {
+		return game.Options{}, err
+	}
+	permissions, err := permissionsOf(c)
+	if err != nil {
+		s.log.Warnf("%v", err)
+	}
+	aliases, err := cmds.ParseAliases(map[string]any{"aliases": plainLists(c.Aliases)})
+	if err != nil {
+		s.log.Warnf("%v", err)
+	}
+	online := c.OnlineMode
+	if c.Velocity.Enabled || c.BungeeCord.Enabled {
+		online = c.Velocity.Enabled && c.Velocity.Online || !c.Velocity.Enabled && c.BungeeCord.Online
+	}
+	autosave := uint64(c.AutoSaveInterval)
+	players := autosave
+	if !c.Save.Players {
+		players = 0
+	}
+	accounts := &accounts{names: f.names, online: online}
+	o := game.Options{
+		Engine: s.server.Engine(), Stop: func() { s.server.Stop(server.Command) }, Clock: clock.Now, Pool: s.pool, Background: s.background,
+		Workers: s.helpers, Slots: s.arena, Log: s.log, Version: buildinfo.String(), Data: s.data,
+		Memory: s.memory,
+		Levels: f.level, Chunks: f.chunks, Players: f.level.Players(f.names), Lists: f.lists,
+		Sessions: session.Settings{
+			MOTD: c.MOTD, Icon: s.icon(), VersionName: brand + " " + minecraft, Hidden: !c.Status, Anonymous: c.HideOnlinePlayers,
+			Max: c.MaxPlayers, Online: online, View: int32(main.ViewDistance), Simulation: int32(main.SimulationDistance), Whitelist: c.Whitelist,
+			AllowFlight: c.AllowFlight, MovedTooQuickly: c.MovedTooQuickly, MovedWrongly: c.MovedWrongly, IdleTimeout: c.IdleTimeout,
+			Autosave: players, LogCommands: c.LogCommands, HideAddrs: !c.LogIPs,
+			Full: c.Kick.ServerFull, NotWhitelisted: c.Kick.Whitelist, Flying: c.Kick.FlyingPlayer, Closed: c.Kick.Shutdown,
+		},
+		World: lands.world, Closed: map[key.Key]bool{nether: !c.Nether, theEnd: !c.End},
+		SendRate: float32(max(c.ChunkRates.Send, 0)), ItemMerge: main.ItemMergeRadius, SaveEvery: autosave,
+		Mode: c.Gamemode, ForceMode: c.ForceGamemode, Difficulty: c.Difficulty, OpLevel: c.OpLevel,
+		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Enforced: c.EnforceWhitelist, Reload: f.guests.Reload,
+		Known: accounts.known, Joined: accounts.joined,
+	}
+	if online {
+		o.Lookup = profiles.Service{Client: sessionClient(auth.NewMojang().Client)}.Lookup
+	}
+	return o, nil
+}
+
+// memory leaves out what the arena has from the system but does not need at the moment.
+func (s *site) memory() (used, limit int64) {
+	m := s.arena.Stats()
+	return m.Used, m.Limit
+}
+
+func (s *site) icon() []byte {
+	content, err := os.ReadFile(iconFile)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err == nil {
+		shape, problem := png.DecodeConfig(bytes.NewReader(content))
+		if err = problem; err == nil && (shape.Width != iconSide || shape.Height != iconSide) {
+			err = fmt.Errorf("it is %dx%d instead of %dx%d", shape.Width, shape.Height, iconSide, iconSide)
+		}
+	}
+	if err != nil {
+		s.log.Warnf("%s is not shown: %v", iconFile, err)
+		return nil
+	}
+	return content
+}
+
+// seldom passes on one error in a while, because some come with every packet.
+func seldom(warnf func(string, ...any)) func(error) {
+	var last atomic.Int64
+	last.Store(math.MinInt64)
+	return func(err error) {
+		now, before := int64(clock.Now()), last.Load()
+		if (before == math.MinInt64 || now-before >= int64(complaints)) && last.CompareAndSwap(before, now) {
+			warnf("%v", err)
+		}
+	}
+}

@@ -208,8 +208,6 @@ func TestCrowd(t *testing.T) {
 	}
 	pool := work.NewPool(workers)
 	defer pool.Close()
-	background := work.NewBackground(2, func(p *work.Panic) { t.Error(p) })
-	defer background.Close()
 	arena, err := offheap.New[world.Class, world.Ref](512<<20, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -222,7 +220,7 @@ func TestCrowd(t *testing.T) {
 	pub := publish.New(publish.Options{Data: data, Codec: c, Framer: framer, Network: wires{}, Looks: looks{}, Chunks: &tickets{map[uint32]bool{}}, Workers: workers, Log: log})
 	g := &game{level: crowdLevel(t, data, arena), spot: crowdSpot}
 	engine.AddLevel(g.level)
-	service = New(Options{Loop: engine, Now: clock.Now, Data: data, Publisher: pub, Background: background, Store: &fake.Players{}, Game: g, Worlds: worlds{}, Commands: &commands{},
+	service = New(Options{Loop: engine, Now: clock.Now, Data: data, Publisher: pub, Store: &fake.Players{}, Game: g, Worlds: worlds{}, Commands: &commands{},
 		Encode: func(m out.Message) ([]byte, error) {
 			packet, err := c.Append(nil, m)
 			if err != nil {
