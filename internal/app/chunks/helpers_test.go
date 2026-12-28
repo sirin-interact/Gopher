@@ -496,7 +496,7 @@ func (f *fixture) light() {
 
 // publish does what publishing does after it has sent everything.
 func (f *fixture) publish() {
-	for _, lv := range f.levels {
+	for _, lv := range f.Service.open {
 		lv.world.ClearChanges()
 	}
 }

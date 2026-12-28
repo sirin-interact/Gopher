@@ -1,14 +1,18 @@
 package gopher.live.event;
 
 import gopher.gen.BlockSet;
+import gopher.gen.Err;
 import gopher.gen.Events;
 import gopher.gen.Ignition;
 import gopher.gen.Item;
+import gopher.gen.OpException;
 import gopher.gen.Pos;
 import gopher.gen.Tree;
 import gopher.gen.Vec;
 import gopher.live.Enums;
 import gopher.live.player.HostPlayer;
+import gopher.live.terrain.Populating;
+import gopher.live.terrain.Terrain;
 import gopher.live.world.HostWorld;
 import gopher.live.world.Places;
 import gopher.live.world.PlannedBlock;
@@ -17,6 +21,7 @@ import gopher.value.item.Stacks;
 import java.util.ArrayList;
 import java.util.List;
 import net.kyori.adventure.text.Component;
+import org.bukkit.Chunk;
 import org.bukkit.ExplosionResult;
 import org.bukkit.TreeType;
 import org.bukkit.block.Block;
@@ -45,6 +50,7 @@ import org.bukkit.event.block.EntityBlockFormEvent;
 import org.bukkit.event.block.LeavesDecayEvent;
 import org.bukkit.event.block.SignChangeEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
+import org.bukkit.event.world.ChunkPopulateEvent;
 import org.bukkit.event.world.ChunkUnloadEvent;
 import org.bukkit.event.world.StructureGrowEvent;
 import org.bukkit.event.world.WorldLoadEvent;
@@ -72,7 +78,10 @@ final class BlockEvents {
         bridge.on(Events.BlockDispense.NUMBER, BlockEvents::dispensed, BlockDispenseEvent.class);
         bridge.on(Events.BlockFade.NUMBER, BlockEvents::faded, BlockFadeEvent.class);
         bridge.on(Events.BlockIgnite.NUMBER, BlockEvents::ignited, BlockIgniteEvent.class);
-        bridge.on(Events.ChunkLoad.NUMBER, BlockEvents::chunkLoaded, ChunkLoadEvent.class);
+        bridge.on(Events.ChunkLoad.NUMBER, BlockEvents::chunkLoaded, ChunkLoadEvent.class,
+                ChunkPopulateEvent.class);
+        bridge.on(Events.ChunkGenerate.NUMBER, BlockEvents::generated);
+        bridge.always(Events.ChunkGenerate.NUMBER);
         bridge.on(Events.ChunkUnload.NUMBER, BlockEvents::chunkUnloaded, ChunkUnloadEvent.class);
         bridge.on(Events.StructureGrow.NUMBER, BlockEvents::treeGrown, StructureGrowEvent.class);
         bridge.on(Events.BlockDamage.NUMBER, BlockEvents::damaged, BlockDamageEvent.class);
@@ -186,7 +195,22 @@ final class BlockEvents {
     }
 
     private static void chunkLoaded(Events.ChunkLoad e) {
-        EventBridge.call(e, new ChunkLoadEvent(Wire.world(e.w()).getChunkAt(e.x(), e.z()), e.fresh()));
+        HostWorld world = Wire.world(e.w());
+        Chunk chunk = world.getChunkAt(e.x(), e.z());
+        EventBridge.call(e, new ChunkLoadEvent(chunk, e.fresh()));
+        if (e.fresh()) {
+            Populating.populate(world, chunk);
+            EventBridge.call(e, new ChunkPopulateEvent(chunk));
+        }
+    }
+
+    /** Runs on a thread of its own. */
+    private static void generated(Events.ChunkGenerate e) {
+        Terrain terrain = Wire.world(e.w()).terrain();
+        if (terrain == null) {
+            throw new OpException(Err.STATE, "no plugin makes the chunks of this world");
+        }
+        terrain.make(e);
     }
 
     private static void chunkUnloaded(Events.ChunkUnload e) {

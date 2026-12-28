@@ -39,7 +39,9 @@ type islands struct {
 	shape  func(c *world.Column)
 }
 
-func (i *islands) Origin(context.Context) (geom.ChunkPos, error) { return i.origin, i.err }
+func (i *islands) Origin(context.Context, *world.Dimension) (geom.ChunkPos, error) {
+	return i.origin, i.err
+}
 
 func (i *islands) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
 	c, mobs, err := i.Generator.Generate(ctx, d, p)

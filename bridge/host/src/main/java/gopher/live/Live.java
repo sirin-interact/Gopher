@@ -5,6 +5,7 @@ import gopher.gen.Core;
 import gopher.gen.Err;
 import gopher.gen.OpException;
 import gopher.link.Region;
+import gopher.live.board.Boards;
 import gopher.live.entity.Entities;
 import gopher.live.inventory.Inventories;
 import gopher.live.player.Operators;
@@ -28,6 +29,7 @@ public final class Live {
     private final Entities entities = new Entities();
     private final Players players = new Players();
     private final Inventories inventories = new Inventories();
+    private final Boards boards = new Boards();
     private final Operators operators = new Operators();
     private final Metadata metadata = new Metadata();
     private final Pending pending = new Pending();
@@ -70,6 +72,10 @@ public final class Live {
 
     public static Inventories inventories() {
         return current.inventories;
+    }
+
+    public static Boards boards() {
+        return current.boards;
     }
 
     public static Operators operators() {

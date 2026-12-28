@@ -60,7 +60,8 @@ func lineSource(line string) (string, command.Source) {
 
 // Reading NBT fails for the same lines as in vanilla, but words the reason in its own way.
 func aboutNBT(key string) bool {
-	return strings.HasPrefix(key, "snbt.") || strings.HasPrefix(key, "argument.nbt.") || key == "argument.literal.incorrect" || key == "argument.id.invalid"
+	return strings.HasPrefix(key, "snbt.") || strings.HasPrefix(key, "argument.nbt.") || key == "argument.literal.incorrect" || key == "argument.id.invalid" ||
+		key == "argument.component.invalid" || key == "argument.style.invalid"
 }
 
 // TestParseLikeVanilla compares with testdata/parse.txt, recorded from the parser of 26.4.1:
@@ -124,7 +125,10 @@ func float(f float64, bits int) string {
 // TestSuggestLikeVanilla compares with testdata/suggest.txt: the line, where suggestions start, -1 for none, and the
 // suggestions. Entries this test's tiny registries do not have were left out.
 func TestSuggestLikeVanilla(t *testing.T) {
-	c := New(newGame().env())
+	g := newGame()
+	c := New(g.env())
+	g.boards.Main().AddTeam("red")
+	g.boards.Main().AddTeam("blue")
 	for _, l := range lines("testdata/suggest.txt") {
 		fields := strings.Split(l, "\t")
 		line, src := lineSource(fields[0])

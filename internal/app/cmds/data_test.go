@@ -47,6 +47,8 @@ func testData() *registry.Data {
 		reg("mob_effect", "speed", "slowness", "instant_health"),
 		reg("enchantment", "sharpness", "smite", "binding_curse"),
 		reg("world_clock", "overworld", "the_end"),
+		reg("stat_type", "mined", "custom"),
+		reg("custom_stat", "jump"),
 		reg("timeline", "day", "moon"),
 		reg("dimension_type", "overworld", "the_nether"),
 	} {

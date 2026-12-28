@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -34,6 +36,78 @@ func TestStoreUntilKilled(t *testing.T) {
 		info.Raw.Put("number", number)
 		must(t, l.Save(info))
 		fmt.Println("saved", number)
+	}
+}
+
+const worldsEnv = "GOPHER_TEST_WORLDS_UNTIL_KILLED"
+
+// TestWorldsUntilKilled is the other process of TestKilledProcessKeepsItsWorlds. It makes, changes and closes worlds.
+func TestWorldsUntilKilled(t *testing.T) {
+	dir := os.Getenv(worldsEnv)
+	if dir == "" {
+		t.Skip("only runs as a child process")
+	}
+	var version int32
+	if _, err := fmt.Sscan(filepath.Base(dir), &version); err != nil {
+		t.Fatal(err)
+	}
+	l, _ := openLevel(t, Options{Dir: filepath.Join(dir, "world"), Data: testData(t, version), New: &NewWorld{}})
+	for seed := rand.Int32(); ; seed++ {
+		w := arena(t, int64(seed))
+		w.Name = fmt.Sprint("w", seed%200)
+		w.Key = key.Key("minecraft:" + w.Name)
+		s, err := l.AddWorld(w)
+		must(t, err)
+		must(t, l.PutWorld(s.Dimension, port.WorldState{Spawn: geom.BlockPos{X: int32(s.Seed), Y: 70}, Begun: true}))
+		must(t, l.DropWorld(s.Dimension))
+		fmt.Println("saved", w.Name)
+	}
+}
+
+// TestKilledProcessKeepsItsWorlds ends the server somewhere between making a world and closing it.
+func TestKilledProcessKeepsItsWorlds(t *testing.T) {
+	if testing.Short() {
+		t.Skip("starts processes")
+	}
+	for _, version := range []int32{4671, 5141} {
+		dir := filepath.Join(t.TempDir(), fmt.Sprint(version))
+		for round := range 6 {
+			cmd := exec.Command(os.Args[0], "-test.run=^TestWorldsUntilKilled$")
+			cmd.Env = append(os.Environ(), worldsEnv+"="+dir)
+			out, err := cmd.StdoutPipe()
+			must(t, err)
+			must(t, cmd.Start())
+			done, lines := map[string]bool{}, bufio.NewScanner(out)
+			for lines.Scan() {
+				name, ok := strings.CutPrefix(lines.Text(), "saved ")
+				if !ok {
+					t.Fatalf("the child says %q", lines.Text())
+				}
+				if len(done) == 0 {
+					time.AfterFunc(time.Duration(5+rand.IntN(80))*time.Millisecond, func() { _ = cmd.Process.Kill() })
+				}
+				done[name] = true
+			}
+			if err := cmd.Wait(); err == nil || len(done) == 0 {
+				t.Fatalf("the child ended by itself: %v", err)
+			}
+			l, _ := openLevel(t, Options{Dir: filepath.Join(dir, "world"), Data: testData(t, version)})
+			for i := range 200 {
+				w := arena(t, -1)
+				w.Name = fmt.Sprint("w", i)
+				w.Key = key.Key("minecraft:" + w.Name)
+				s, err := l.AddWorld(w)
+				if err != nil {
+					t.Fatalf("round %d: %v", round, err)
+				}
+				if done[w.Name] && !s.State.Begun || s.State.Begun && s.State.Spawn.X != int32(s.Seed) {
+					t.Errorf("round %d: %s came back as %+v", round, w.Name, s)
+				}
+				must(t, l.PutWorld(s.Dimension, port.WorldState{Spawn: geom.BlockPos{X: int32(s.Seed)}, Begun: true}))
+				must(t, l.DropWorld(s.Dimension))
+			}
+			must(t, l.Close())
+		}
 	}
 }
 

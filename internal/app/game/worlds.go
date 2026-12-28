@@ -1,0 +1,341 @@
+package game
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/sirin-interact/gopher/internal/app/chunks"
+	"github.com/sirin-interact/gopher/internal/app/plugapi"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+const (
+	easy         = 1 // the difficulty of the worlds that plugins make
+	restBefore   = 2 // ticks that a closed world stays known, because others may still work with it
+	byPlugin     = "plugin"
+	flatTerrain  = "minecraft:flat"
+	noiseTerrain = "minecraft:noise"
+
+	emptyLand = `{"layers":[{"block":"air","height":1}],"biome":"the_void","features":true,"structure_overrides":[]}`
+)
+
+var (
+	errNoStore = errors.New("this server keeps no other worlds")
+	errBroken  = errors.New("it was given up, see the log")
+)
+
+// kinds are the dimensions of the game by their place in the Environment enum of the Bukkit API.
+var kinds = [...]key.Key{overworld, theNether, theEnd}
+
+// all leaves out the worlds that are closed.
+func (g *Game) all() func(yield func(*land) bool) {
+	return func(yield func(*land) bool) {
+		for _, l := range g.lands {
+			if l != nil && !l.closed && !yield(l) {
+				return
+			}
+		}
+	}
+}
+
+// realm is what plugins do with whole worlds.
+type realm struct{ *Game }
+
+func (r realm) About(l *tick.Level) plugapi.About {
+	place := r.land(l)
+	at, look := r.spawnIn(place)
+	a := plugapi.About{Name: place.name, ID: r.levels.info.WorldIDs[l.Dim.Key], Seed: place.seed, Folder: r.levels.info.Root, Type: typeOf(place.generator), Spawn: at, Look: look}
+	if s, ok := r.opt.Levels.(port.WorldStore); ok {
+		a.Folder = s.WorldFolder(l.Dim)
+	}
+	return a
+}
+
+// Create opens the folder of a world, or makes it, and chooses the spawn of a new one unless a plugin has done so.
+func (r realm) Create(w plugapi.NewWorld) (*tick.Level, error) {
+	store, ok := r.opt.Levels.(port.WorldStore)
+	if !ok {
+		return nil, errNoStore
+	}
+	if int(w.Env) >= len(kinds) {
+		return nil, fmt.Errorf("there is no environment %d", w.Env)
+	}
+	kind, settings, _ := strings.Cut(w.Gen, ";")
+	place := &land{name: w.Name, kind: kinds[w.Env]}
+	if place.byPlugin = kind == byPlugin; place.byPlugin {
+		place.layered = settings != ""
+		kind, settings, _ = strings.Cut(settings, ";")
+	}
+	generator, err := terrain(w.Env, kind, settings)
+	if err != nil {
+		return nil, err
+	}
+	order := port.NewWorld{Key: key.Key(w.Key), Name: w.Name, Kind: kinds[w.Env], Seed: w.Seed, Generator: generator, Structures: w.Structures, Difficulty: easy}
+	ctx := context.Background()
+	var made *port.StoredWorld
+	if err := r.aside(func() (err error) {
+		if made, err = store.AddWorld(order); err != nil {
+			return err
+		}
+		place.dim, place.generator, place.seed, place.own = made.Dimension, made.Generator, made.Seed, &made.State
+		if err = place.load(r.levels, r.Game); err != nil {
+			err = errors.Join(err, store.DropWorld(made.Dimension))
+		}
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	place.settings = r.opt.World(made.Dimension.Key, w.Name)
+	r.levels.list(made.Dimension, made.ID)
+	r.lands = append(r.lands, place)
+	l, err := r.chunks.Add(ctx, made.Dimension)
+	if err != nil {
+		if place.closed = true; place.level == nil {
+			r.lands = r.lands[:len(r.lands)-1]
+		}
+		r.levels.unlist(made.Dimension)
+		return nil, errors.Join(err, store.DropWorld(made.Dimension))
+	}
+	r.settle(ctx, place)
+	return l, nil
+}
+
+// settle chooses the spawn of a new world.
+func (r realm) settle(ctx context.Context, place *land) {
+	if place.own.Begun {
+		return
+	}
+	at, err := r.chunks.ChooseSpawn(ctx, place.level, place.own.Spawn)
+	if err != nil {
+		place.own.Spawn.Y = place.dim.MinY + place.dim.Height()/2
+		r.log.Warnf("The spawn of %s is in the air until its chunks can be made: %v", place.name, err)
+		return
+	}
+	place.own.Spawn = at
+	place.own.Begun = true
+	r.levels.saveLater(r.levels.complain)
+}
+
+// Unload takes a world without players out of the game. The first one stays, and so does one that cannot be saved.
+func (r realm) Unload(l *tick.Level, save bool) error {
+	place := r.land(l)
+	store, ok := r.opt.Levels.(port.WorldStore)
+	switch {
+	case !ok:
+		return errNoStore
+	case place == r.main() || place.closed:
+		return errors.New("the world has to stay")
+	}
+	if err := r.chunks.CloseLevel(context.Background(), l, save); err != nil {
+		return err
+	}
+	var last *snapshot
+	if save {
+		last = r.levels.take()
+	}
+	place.closed, place.gone = true, r.now+restBefore
+	r.levels.unlist(l.Dim)
+	newest := r.levels.seq
+	if err := r.aside(func() (err error) {
+		if last != nil {
+			err = r.levels.write(last)
+		}
+		return errors.Join(err, r.levels.drop(store, l.Dim, newest))
+	}); err != nil {
+		r.log.Errorf("%s is closed, but its settings may not be saved: %v", place.name, err)
+	}
+	return nil
+}
+
+func (r realm) Save(l *tick.Level, flush bool) error {
+	r.api.Lands().WorldSaving(l)
+	last := r.levels.take()
+	err := r.aside(func() error { return r.levels.write(last) })
+	if flush {
+		return errors.Join(err, r.chunks.SaveLevel(context.Background(), l))
+	}
+	r.chunks.SaveAll(false, func(err error) {
+		if err != nil {
+			r.log.Errorf("The chunks that a plugin wanted to save are not on the disk: %v", err)
+		}
+	})
+	return err
+}
+
+// aside runs f in the background while plugin threads are still served.
+func (g *Game) aside(f func() error) error {
+	done, result := make(chan struct{}), errBroken
+	g.opt.Background.Go(context.Background(), saveUrgency, func(context.Context, func()) {
+		defer close(done)
+		result = f()
+	})
+	if err := g.opt.Engine.Wait(context.Background(), done); err != nil {
+		return err
+	}
+	return result
+}
+
+func (r realm) Values(l *tick.Level) (*nbt.Compound, bool) {
+	place := r.land(l)
+	return place.values, place.own != nil
+}
+
+func (r realm) SetValues(l *tick.Level, to *nbt.Compound) { r.land(l).values = to }
+
+// clearWorlds forgets worlds that were closed before.
+func (g *Game) clearWorlds(t *tick.Tick) {
+	for i, place := range g.lands {
+		if place == nil || !place.closed || t.Number < place.gone {
+			continue
+		}
+		if g.lands[i] = nil; place.level == nil {
+			continue
+		}
+		delete(g.portals.known, place.level.Index)
+		g.opt.Engine.RemoveLevel(place.level)
+		g.publisher.RemoveLevel(place.level)
+		g.blocks.RemoveLevel(place.level)
+		g.entities.RemoveLevel(place.level)
+		g.chunks.Forget(place.level)
+	}
+}
+
+// list changes a copy, because a snapshot of the old one may be on its way to the disk.
+func (s *levels) list(d *world.Dimension, id [16]byte) {
+	s.info.Dimensions = append(slices.Clone(s.info.Dimensions), d)
+	ids := map[key.Key][16]byte{d.Key: id}
+	maps.Copy(ids, s.info.WorldIDs)
+	s.info.WorldIDs = ids
+}
+
+func (s *levels) unlist(d *world.Dimension) {
+	s.info.Dimensions = slices.DeleteFunc(slices.Clone(s.info.Dimensions), func(o *world.Dimension) bool { return o == d })
+	s.info.WorldIDs = maps.Clone(s.info.WorldIDs)
+	delete(s.info.WorldIDs, d.Key)
+}
+
+// drop gives the files of a world free. No snapshot writes to them from then on, of which last is the newest.
+func (s *levels) drop(store port.WorldStore, d *world.Dimension, last uint64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.dropped == nil {
+		s.dropped = map[*world.Dimension]uint64{}
+	}
+	s.dropped[d] = last
+	delete(s.states, d)
+	maps.DeleteFunc(s.stored, func(k storedKey, _ []byte) bool { return k.dim == d.Key })
+	return store.DropWorld(d)
+}
+
+// askForMaker finds out whether a plugin makes the chunks of a world because the settings of the server say so.
+func (s *levels) askForMaker(l *land) error {
+	wanted := l.settings.Generator
+	if wanted == "" || l.byPlugin && !l.named {
+		return nil
+	}
+	if s.game.api == nil {
+		return fmt.Errorf("its generator %s is a plugin", wanted)
+	}
+	under, err := s.game.api.Generator(string(l.dim.Key), l.name, wanted)
+	if err != nil {
+		return err
+	}
+	l.byPlugin, l.named, l.layered = true, true, under != ""
+	return nil
+}
+
+// maker returns what makes new chunks of a dimension, plugins included.
+func (s *levels) maker(d *world.Dimension) (port.Generator, error) {
+	l := s.game.landOf(d)
+	if err := s.askForMaker(l); err != nil {
+		return nil, err
+	}
+	if !l.byPlugin {
+		return s.generator(d)
+	}
+	var under port.Generator
+	if l.layered {
+		var err error
+		if under, err = s.generator(d); err != nil {
+			return nil, fmt.Errorf("a plugin wants to change land that is missing: %w", err)
+		}
+	}
+	return s.game.api.Maker(int32(slices.Index(s.game.lands, l)), under), nil
+}
+
+func noise(settings, source, preset string) *nbt.Compound {
+	biomes := nbt.NewCompound().Put("type", source)
+	if preset != "" {
+		biomes.Put("preset", preset)
+	}
+	return nbt.NewCompound().Put("type", noiseTerrain).Put("settings", settings).Put("biome_source", biomes)
+}
+
+// terrain returns the generator that a type of world has, as in world_gen_settings. Only overworlds have different ones.
+func terrain(env uint8, kind, settings string) (*nbt.Compound, error) {
+	switch kinds[env] {
+	case theNether:
+		return noise("minecraft:nether", "minecraft:multi_noise", "minecraft:nether"), nil
+	case theEnd:
+		return noise("minecraft:end", "minecraft:the_end", ""), nil
+	}
+	if kind == "void" {
+		kind, settings = "flat", emptyLand
+	}
+	switch kind {
+	case "", "normal":
+		return noise("minecraft:overworld", "minecraft:multi_noise", "minecraft:overworld"), nil
+	case "large_biomes", "amplified":
+		return noise("minecraft:"+kind, "minecraft:multi_noise", "minecraft:overworld"), nil
+	case "flat":
+		layers, err := chunks.FlatSettings(settings)
+		if err != nil {
+			return nil, err
+		}
+		return nbt.NewCompound().Put("type", flatTerrain).Put("settings", layers), nil
+	}
+	return nil, fmt.Errorf("there is no type of world %q", kind)
+}
+
+// typeOf is the opposite of terrain.
+func typeOf(generator *nbt.Compound) string {
+	kind, settings := generatorOf(generator)
+	if kind == flatTerrain {
+		return "flat"
+	}
+	for _, name := range []string{"large_biomes", "amplified"} {
+		if settings == "minecraft:"+name {
+			return name
+		}
+	}
+	return "normal"
+}
+
+func (g *Game) spawnIn(l *land) (geom.BlockPos, geom.Rot) {
+	if l.own != nil {
+		return l.own.Spawn, l.own.SpawnRot
+	}
+	return g.levels.info.Spawn, g.levels.info.SpawnRot
+}
+
+// nameOf is what the Bukkit API calls the world of a dimension that belongs to the level.
+func nameOf(level string, dim key.Key) string {
+	switch dim {
+	case overworld:
+		return level
+	case theNether:
+		return level + "_nether"
+	case theEnd:
+		return level + "_the_end"
+	}
+	return level + "_" + strings.NewReplacer(":", "_", "/", "_").Replace(string(dim))
+}

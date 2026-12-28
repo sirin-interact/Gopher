@@ -365,6 +365,16 @@ func (s *Entities) SetCooldown(p *Player, group key.Key, ticks int32) {
 	p.send(&out.Cooldown{Group: group, Ticks: max(ticks, 0)})
 }
 
+// Cooldown returns the ticks until a player may use a group of items again.
+func (p *Player) Cooldown(group key.Key) int32 {
+	for _, x := range p.pauses {
+		if x.group == group {
+			return max(x.until-p.Age, 0)
+		}
+	}
+	return 0
+}
+
 // --- armor --------------------------------------------------------------------------------------------------------------
 
 // putOn exchanges a piece of armor in the hand with the one that is worn.

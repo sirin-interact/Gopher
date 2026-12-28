@@ -238,6 +238,14 @@ func (s *Entities) AddLevel(l *tick.Level) {
 	s.byName[l.Dim.Key] = r
 }
 
+// RemoveLevel forgets a level that nobody is in any more.
+func (s *Entities) RemoveLevel(l *tick.Level) {
+	r := s.rooms[l.Index]
+	if s.rooms[l.Index] = nil; s.byName[l.Dim.Key] == r {
+		delete(s.byName, l.Dim.Key)
+	}
+}
+
 func (s *Entities) fastLava(dimension registry.ID) bool {
 	r := s.data.Reg["minecraft:dimension_type"]
 	if r == nil || dimension < 0 || int(dimension) >= len(r.Values) {

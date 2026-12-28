@@ -14,6 +14,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/store"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/log"
 )
 
 const (
@@ -72,6 +75,14 @@ func (s *site) runtime(ctx context.Context) (helper.Runtime, error) {
 type helped struct {
 	*store.Level
 	helper *helper.Helper
+	log    log.Logger
+	root   *root
+}
+
+// root is what the helper has to know about the level for every other world.
+type root struct {
+	dir  string
+	data *nbt.Compound // level.dat
 }
 
 func (h helped) Open(ctx context.Context) (*port.LevelInfo, error) {
@@ -79,6 +90,7 @@ func (h helped) Open(ctx context.Context) (*port.LevelInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	h.root.dir, h.root.data = info.Root, info.Raw.Clone()
 	settings, err := h.Saved(nil, genSettings)
 	if err == nil {
 		err = h.helper.Open(helper.World{Dir: info.Root, Folder: h.Folder, Settings: settings, Level: info.Raw})
@@ -87,6 +99,27 @@ func (h helped) Open(ctx context.Context) (*port.LevelInfo, error) {
 		return nil, errors.Join(fmt.Errorf("prepare the terrain: %w", err), h.Level.Close())
 	}
 	return info, nil
+}
+
+// AddWorld also tells the helper about the world. Without that it still has what plugins and the server can make.
+func (h helped) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
+	made, err := h.Level.AddWorld(w)
+	if err != nil {
+		return nil, err
+	}
+	settings, err := h.Saved(made.Dimension, genSettings)
+	if err == nil {
+		err = h.helper.Open(helper.World{Dir: h.root.dir, Folder: h.Folder, Settings: settings, Level: h.root.data, Name: w.Key, Kind: w.Kind})
+	}
+	if err != nil {
+		h.log.Warnf("Minecraft's own code cannot make land for %s: %v", w.Name, err)
+	}
+	return made, nil
+}
+
+func (h helped) DropWorld(d *world.Dimension) error {
+	h.helper.Drop(d.Key)
+	return h.Level.DropWorld(d)
 }
 
 // Close gives the level free after the helper has written what belongs to it.

@@ -21,10 +21,11 @@ type layout struct {
 	dir   string // of the level
 	old   bool
 	paper bool
+	added *places
 }
 
 func findLayout(dir string, version int32) layout {
-	l := layout{dir: dir, old: version < newFolders, paper: true}
+	l := layout{dir: dir, old: version < newFolders, paper: true, added: &places{}}
 	switch {
 	case l.old:
 		// Paper gives each dimension a world folder of its own, next to that of the overworld.
@@ -45,6 +46,9 @@ func split(k key.Key) (namespace, path string) {
 }
 
 func (l layout) root(dim key.Key) string {
+	if at, ok := l.added.of(dim); ok {
+		return at.root
+	}
 	if !l.old || !l.paper {
 		return l.dir
 	}
@@ -61,6 +65,9 @@ func (l layout) root(dim key.Key) string {
 }
 
 func (l layout) folder(dim key.Key) string {
+	if at, ok := l.added.of(dim); ok {
+		return at.folder
+	}
 	root := l.root(dim)
 	if l.old {
 		switch dim {
@@ -122,10 +129,11 @@ func (l layout) file(dim, name key.Key) (path, other string) {
 		return filepath.Join(folder, "data", oldName(dim, name)+".dat"), ""
 	}
 	server := dataPath(l.dir, name)
+	_, added := l.added.of(dim)
 	switch {
 	case shared(name):
 		return server, ""
-	case !oncePerServer(name):
+	case added || !oncePerServer(name):
 		return l.own(dim, name), ""
 	case l.paper:
 		return l.own(dim, name), server
@@ -160,7 +168,7 @@ func oldName(dim, name key.Key) string {
 
 // uid returns the file with the id of a world that Paper had up to 1.21.11.
 func (l layout) uid(dim key.Key) string {
-	if l.old && l.paper || dim == overworld {
+	if _, added := l.added.of(dim); l.old && (l.paper || added) || dim == overworld {
 		return filepath.Join(l.root(dim), "uid.dat")
 	}
 	return filepath.Join(l.folder(dim), "uid.dat")

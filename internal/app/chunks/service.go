@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
@@ -73,7 +74,9 @@ type Service struct {
 	rules  *light.Rules
 	lights []*light.Worker // by worker of the pool
 	jobs   []lightJob
-	levels []*level
+	levels []*level // by index, gone in place of those that are closed
+	open   []*level
+	gone   *level
 	main   *level // the overworld
 	info   *port.LevelInfo
 
@@ -133,6 +136,10 @@ type level struct {
 	unsaved   []geom.ChunkPos // what the running round of saving has not looked at
 	roundEnds uint64
 	said      map[string]bool // why chunks could not be made or upgraded, so that nobody reads it twice
+
+	closed atomic.Bool // nothing is read or made for it any more
+	ctx    context.Context
+	cancel context.CancelFunc
 }
 
 // New registers the systems that advance the time, light the world and save it. Create it before the other systems of the game,
@@ -156,8 +163,9 @@ func New(o Options) (*Service, error) {
 	s := &Service{
 		opt: o, engine: o.Engine, post: o.Engine.Post, log: o.Log, states: states, rules: rules,
 		lights: make([]*light.Worker, o.Pool.Workers()), quota: mostJoins, joinCost: joinLight / mostJoins,
-		failing: map[fileKey]bool{}, cancelAll: cancel,
+		failing: map[fileKey]bool{}, cancelAll: cancel, gone: &level{},
 	}
+	s.gone.closed.Store(true)
 	s.inbox.post = func() { s.post(s.receive) }
 	s.loads = newLoader(ctx, o, rules, s.inbox.addLoad)
 	s.writes = newWriter(o, s.inbox.addWrite)
@@ -174,11 +182,11 @@ func (s *Service) Open(ctx context.Context, info *port.LevelInfo) error {
 		return errors.New("the level has no dimensions")
 	}
 	for _, d := range info.Dimensions {
-		if err := s.addLevel(d); err != nil {
+		if _, err := s.addLevel(d); err != nil {
 			return err
 		}
 	}
-	for _, lv := range s.levels {
+	for _, lv := range s.open {
 		if err := s.restoreForced(ctx, lv); err != nil {
 			return fmt.Errorf("read the forced chunks of %s: %w", lv.Dim.Key, err)
 		}
@@ -186,15 +194,15 @@ func (s *Service) Open(ctx context.Context, info *port.LevelInfo) error {
 	if err := s.loadSpawn(ctx); err != nil {
 		return fmt.Errorf("load the spawn: %w", err)
 	}
-	for _, lv := range s.levels {
+	for _, lv := range s.open {
 		s.opt.Listener.WorldLoaded(lv.Level)
 	}
 	return nil
 }
 
-func (s *Service) addLevel(d *world.Dimension) error {
+func (s *Service) addLevel(d *world.Dimension) (*level, error) {
 	if err := d.Bind(s.opt.Slots, s.states); err != nil {
-		return err
+		return nil, err
 	}
 	lv := &level{
 		world:   world.New(d),
@@ -202,6 +210,7 @@ func (s *Service) addLevel(d *world.Dimension) error {
 		regions: map[tick.RegionKey]*region{},
 		said:    map[string]bool{},
 	}
+	lv.ctx, lv.cancel = context.WithCancel(context.Background())
 	lv.world.Time = s.info.GameTime
 	lv.Level = &tick.Level{Dim: d, Blocks: lv.world}
 	if lv.generator, lv.refusal = s.opt.Generator(d); lv.refusal != nil {
@@ -211,15 +220,15 @@ func (s *Service) addLevel(d *world.Dimension) error {
 	}
 	s.engine.AddLevel(lv.Level)
 	if int(lv.Index) != len(s.levels) {
-		return fmt.Errorf("the engine has levels that the chunk service does not know, so %s has the wrong number", d.Key)
+		return nil, fmt.Errorf("the engine has levels that the chunk service does not know, so %s has the wrong number", d.Key)
 	}
 	s.opt.Entities.AddLevel(lv.Level)
-	s.levels = append(s.levels, lv)
+	s.levels, s.open = append(s.levels, lv), append(s.open, lv)
 	if s.main == nil || d.Key == key.MC("overworld") {
 		s.main = lv
 	}
 	s.opt.Listener.WorldAdded(lv.Level)
-	return nil
+	return lv, nil
 }
 
 // restoreForced holds the chunks that a player or plugin asked vanilla to keep loaded.
@@ -251,10 +260,10 @@ func (s *Service) restoreForced(ctx context.Context, lv *level) error {
 
 // Announce tells a new plugin host about the open worlds.
 func (s *Service) Announce() {
-	for _, lv := range s.levels {
+	for _, lv := range s.open {
 		s.opt.Listener.WorldAdded(lv.Level)
 	}
-	for _, lv := range s.levels {
+	for _, lv := range s.open {
 		s.opt.Listener.WorldLoaded(lv.Level)
 	}
 }
@@ -267,7 +276,7 @@ func (s *Service) Close() error {
 	_ = s.engine.Wait(ctx, s.writes.below(0))
 	return s.offTick(ctx, func() error {
 		var errs []error
-		for _, lv := range s.levels {
+		for _, lv := range s.open {
 			errs = append(errs, s.opt.Store.Sync(ctx, lv.Dim))
 		}
 		return errors.Join(append(errs, s.opt.Store.Close())...)

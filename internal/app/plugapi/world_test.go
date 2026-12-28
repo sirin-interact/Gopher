@@ -178,7 +178,7 @@ func TestServerSettings(t *testing.T) {
 	r := newRig(t)
 	r.do(func() {
 		core := r.api.Core()
-		for field, v := range map[string]any{"maxPlayers": int32(7), "idleTimeout": int32(3), "whitelist": int8(1), "motd": "§aNew"} {
+		for field, v := range map[string]any{"maxPlayers": int32(7), "idleTimeout": int32(3), "whitelist": int8(1), "motd": "§aNew", "enforceWhitelist": int8(1), "gameMode": int32(2)} {
 			if err := core.ServerSet(field, v); err != nil {
 				t.Errorf("%s: %v", field, err)
 			}
@@ -190,10 +190,10 @@ func TestServerSettings(t *testing.T) {
 		if s := r.sessions.Settings(); s.Max != 7 || s.IdleTimeout != 3*time.Minute || !s.Whitelist || s.MOTD != text.Plain("§aNew") {
 			t.Errorf("settings %+v", s)
 		}
-		for field, v := range map[string]any{"maxPlayers": int32(-1), "idleTimeout": int64(math.MaxInt64), "whitelist": "yes", "motd": int8(1)} {
+		for field, v := range map[string]any{"maxPlayers": int32(-1), "idleTimeout": int64(math.MaxInt64), "whitelist": "yes", "motd": int8(1), "enforceWhitelist": "no", "gameMode": int32(4)} {
 			r.wantErr(field, core.ServerSet(field, v), ErrArgument)
 		}
-		r.wantErr("the mode of new players", core.ServerSet("gameMode", int32(1)), ErrUnsupported)
+		r.wantErr("the port", core.ServerSet("port", int32(1)), ErrUnsupported)
 	})
 }
 
@@ -373,7 +373,7 @@ func TestWorldFields(t *testing.T) {
 				t.Errorf("%s: %v, %v, want %v", field, got, err, v)
 			}
 		}
-		for field, v := range map[string]any{"gameTime": int64(77), "folder": "world"} {
+		for field, v := range map[string]any{"gameTime": int64(77), "folder": "world", "type": "flat"} {
 			if got, err := core.WorldGet(0, field); err != nil || got != v {
 				t.Errorf("%s: %v, %v", field, got, err)
 			}
@@ -457,8 +457,6 @@ func TestWorldRest(t *testing.T) {
 		if ok, err := core.WorldExplode(r.here(3, 3, 3), 4, true, true, c.id); !ok || err != nil {
 			t.Errorf("explosion: %v, %v", ok, err)
 		}
-		_, err = core.WorldCreate(NewWorld{Key: "minecraft:new", Name: "new", Seed: 1, Gen: "flat"})
-		r.wantErr("a new world", err, ErrUnsupported)
 	})
 	if !slices.Equal(r.ether.Rules()[:1], []cmds.Rule{{Name: "minecraft:pvp", Switch: true, Max: 1}}) {
 		t.Error("rules")

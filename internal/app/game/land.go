@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -23,9 +24,20 @@ type land struct {
 	dim       *world.Dimension
 	level     *tick.Level // nil until the chunk service has opened it
 	space     *entity.Space
+	name      string  // for plugins
+	kind      key.Key // the dimension of the game that it is like
+	settings  World
+	seed      int64
 	generator *nbt.Compound
 	clock     registry.ID // that day and night follow here
 	timed     bool        // false where time stands still
+
+	byPlugin, named, layered bool // a plugin makes the chunks, because the settings say so, and changes those of generator
+
+	own    *port.WorldState // nil for one that shares the spawn and the difficulty of the level
+	values *nbt.Compound    // of plugins, only used with own
+	closed bool
+	gone   uint64 // the tick at which it is forgotten
 
 	rules    []int32       // by registry id
 	ruleData *nbt.Compound // as it was read, with what this version does not know
@@ -37,7 +49,7 @@ type land struct {
 
 func (g *Game) landOf(d *world.Dimension) *land {
 	for _, l := range g.lands {
-		if l.dim == d {
+		if l != nil && l.dim == d {
 			return l
 		}
 	}
@@ -64,6 +76,11 @@ func (l *land) load(s *levels, g *Game) (err error) {
 		return err
 	}
 	l.loadBorder()
+	if l.own != nil {
+		if l.values, err = s.Saved(l.dim, valuesData); err != nil {
+			return err
+		}
+	}
 	if l.sky.open = l.dim.SkyLight && l.dim.Key != theEnd; !l.sky.open {
 		return nil
 	}
@@ -103,9 +120,20 @@ func (r rules) Rule(l *tick.Level, name key.Key) int32 {
 	return r.land(l).rules[id]
 }
 
-func (r rules) Difficulty(*tick.Level) uint8 { return r.levels.info.Difficulty }
+func (r rules) Difficulty(l *tick.Level) uint8 {
+	if own := r.land(l).own; own != nil {
+		return own.Difficulty
+	}
+	return r.levels.info.Difficulty
+}
 
-func (r rules) SetDifficulty(d uint8) { r.levels.info.Difficulty = d }
+func (r rules) SetDifficulty(l *tick.Level, d uint8) {
+	if own := r.land(l).own; own != nil {
+		own.Difficulty = d
+		return
+	}
+	r.levels.info.Difficulty = d
+}
 
 func (r rules) Rules() []cmds.Rule {
 	var list []cmds.Rule
@@ -349,7 +377,7 @@ func (g *Game) turnSky(t *tick.Tick) {
 		return
 	}
 	g.turnClocks()
-	for _, l := range g.lands {
+	for l := range g.all() {
 		l.turnBorder()
 		if l.sky.open {
 			g.turnWeather(l)
@@ -368,7 +396,7 @@ func (s scenery) Login(l *tick.Level) out.Login {
 		DeathScreen: !r.on(l, "minecraft:immediate_respawn"), Crafting: r.on(l, "minecraft:limited_crafting"),
 		Spawn: out.Spawn{Dimension: l.Dim.Type, World: l.Dim.Key, Flat: kind == "minecraft:flat", SeaLevel: s.seaLevel(place)},
 	}
-	for _, other := range s.lands {
+	for other := range s.all() {
 		m.Worlds = append(m.Worlds, other.dim.Key)
 	}
 	return m
@@ -376,10 +404,14 @@ func (s scenery) Login(l *tick.Level) out.Login {
 
 func (s scenery) Scene(l *tick.Level, dst []out.Message) []out.Message {
 	place := s.land(l)
-	dst = append(dst, place.wall(), s.allClocks(), s.spawnMessage())
+	dst = append(dst, place.wall(), s.allClocks(), s.spawnMessage(place))
 	return place.sky.messages(dst)
 }
 
-func (g *Game) spawnMessage() *out.SpawnPoint {
-	return &out.SpawnPoint{World: g.main().dim.Key, Pos: g.levels.info.Spawn, Rot: g.levels.info.SpawnRot}
+func (g *Game) spawnMessage(l *land) *out.SpawnPoint {
+	if l.own == nil {
+		l = g.main()
+	}
+	at, look := g.spawnIn(l)
+	return &out.SpawnPoint{World: l.dim.Key, Pos: at, Rot: look}
 }

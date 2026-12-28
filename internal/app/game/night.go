@@ -96,7 +96,7 @@ func (g *Game) turnNight(*tick.Tick) {
 		}
 		g.leaveBed(p)
 	}
-	for _, l := range g.lands {
+	for l := range g.all() {
 		if l.level != nil && l.sleepers > 0 && l.sky.open {
 			g.endNight(l)
 		}
@@ -193,7 +193,7 @@ func (g *Game) home(p *entities.Player) (to entities.Place, ok bool) {
 	if home == nil {
 		return to, false
 	}
-	for _, l := range g.lands {
+	for l := range g.all() {
 		if l.dim.Key != home.Dim || l.level == nil {
 			continue
 		}

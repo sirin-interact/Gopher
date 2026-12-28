@@ -12,6 +12,7 @@ import gopher.gen.Why;
 import gopher.gen.WorldInfo;
 import gopher.link.LiveObjects;
 import gopher.link.Region;
+import gopher.live.board.Boards;
 import gopher.live.boss.Bars;
 import gopher.live.entity.HostEntity;
 import gopher.live.entity.HostEquipment;
@@ -21,6 +22,8 @@ import gopher.live.inventory.Inventories;
 import gopher.live.player.HostBanList;
 import gopher.live.player.Players;
 import gopher.live.schedule.Schedulers;
+import gopher.live.terrain.Terrains;
+import gopher.live.world.HostWorld;
 import gopher.live.world.Worlds;
 import gopher.live.world.state.LiveBlocks;
 import gopher.nms.Internals;
@@ -35,8 +38,6 @@ import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.RemoteConsoleCommandSender;
 import org.bukkit.entity.Player;
-import org.bukkit.event.world.WorldInitEvent;
-import org.bukkit.scoreboard.ScoreboardManager;
 
 /** Everything that exists in the core and not here: worlds, entities, players and inventories. */
 public final class LiveModule implements LiveObjects {
@@ -56,7 +57,6 @@ public final class LiveModule implements LiveObjects {
         Synthesizer synthesizer = context.synthesizer();
         context.serverBase(LiveServer.class.getName());
         context.movedMethods(LiveUnsafe.class.getName());
-        synthesizer.register(ClassSpec.named(LiveServer.SCOREBOARDS).implementing(ScoreboardManager.class.getName()));
         RemoteTraits.install(synthesizer);
         Worlds.install(synthesizer);
         HostEquipment.install(synthesizer);
@@ -64,6 +64,8 @@ public final class LiveModule implements LiveObjects {
         HostBanList.install(synthesizer);
         Inventories.install(synthesizer);
         Bars.install(context);
+        Boards.install(synthesizer);
+        Terrains.install(synthesizer);
         BlockWorld.install(new LiveBlocks());
         EntitySnapshots.install(new Snapshots());
         live.schedulers(new Schedulers());
@@ -110,12 +112,16 @@ public final class LiveModule implements LiveObjects {
 
     @Override
     public void worldAdded(WorldInfo info) {
-        Bukkit.getPluginManager().callEvent(new WorldInitEvent(Live.worlds().add(info)));
+        Terrains.added(Live.worlds().add(info));
     }
 
     @Override
     public void worldRemoved(int world) {
-        Internals.worldRemoved(Live.worlds().byId(world));
+        HostWorld gone = Live.worlds().byId(world);
+        Internals.worldRemoved(gone);
+        if (gone != null && gone.terrain() != null) {
+            gone.terrain().forget();
+        }
         Live.worlds().remove(world);
     }
 
@@ -141,7 +147,7 @@ public final class LiveModule implements LiveObjects {
 
     @Override
     public String generator(String key, String name, String wanted) {
-        return null;
+        return Terrains.wanted(key, name, wanted);
     }
 
     @Override
@@ -157,6 +163,7 @@ public final class LiveModule implements LiveObjects {
         Live.schedulers().tick();
         Live.entities().sweep();
         Live.inventories().sweep();
+        Live.boards().sweep();
     }
 
     @Override

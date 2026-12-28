@@ -14,9 +14,19 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.tree.CommandNode;
 import com.mojang.brigadier.tree.RootCommandNode;
 import gopher.gen.Events;
+import gopher.gen.Out;
 import gopher.live.player.Addresses;
 import gopher.synth.Missing;
+import gopher.value.nbt.Compound;
+import gopher.value.nbt.NbtWriter;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
+import io.papermc.paper.connection.PlayerGameConnection;
+import io.papermc.paper.dialog.Dialog;
+import io.papermc.paper.event.player.PlayerCustomClickEvent;
+import io.papermc.paper.registry.data.dialog.ActionButton;
+import io.papermc.paper.registry.data.dialog.DialogBase;
+import io.papermc.paper.registry.data.dialog.action.DialogAction;
+import io.papermc.paper.registry.data.dialog.type.DialogType;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -26,11 +36,14 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.locks.LockSupport;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.chat.ChatType;
 import net.kyori.adventure.chat.SignedMessage;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickCallback;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.md_5.bungee.api.chat.TextComponent;
 import org.bukkit.BanEntry;
@@ -397,6 +410,47 @@ final class PlayerChecks {
         same("fe80:0:0:0:0:0:0:1", Addresses.parse("[fe80::1%Ethernet 2]:4000").getAddress().getHostAddress());
         same(4000, Addresses.parse("[fe80::1%eth0]:4000").getPort());
         same(0, Addresses.parse("fe80::1%eth0").getPort());
+    }
+
+    /** A button of a dialog runs plugin code, and whatever else clients click is for the listeners. */
+    public static void dialogsAnswer() {
+        Player alice = player("Alice");
+        List<String> answers = new ArrayList<>();
+        Dialog dialog = Dialog.create(factory -> factory.empty().base(DialogBase.builder(Component.text("Title")).build())
+                .type(DialogType.notice(ActionButton.builder(Component.text("OK")).action(DialogAction.customClick(
+                        (view, audience) -> answers.add(view.getText("name") + ' ' + ((Player) audience).getName()),
+                        ClickCallback.Options.builder().uses(1).build())).build())));
+        alice.showDialog(dialog);
+        String shown = core.sent().getLast();
+        holds(shown.startsWith("Alice dialog {") && shown.contains("Title"), shown);
+        Matcher button = Pattern.compile("gopher_callback:\"?([0-9a-f-]+)").matcher(shown);
+        holds(button.find(), shown);
+        Compound payload = Compound.builder().put("gopher_callback", button.group(1)).put("name", "Bob").build();
+        click(alice, "gopher:dialog_callback", payload);
+        click(alice, "gopher:dialog_callback", payload);
+        same(List.of("Bob Alice"), answers);
+        alice.closeDialog();
+        same("Alice dialog {}", core.sent().getLast());
+
+        Listener listener = new Listener() {
+            @EventHandler
+            public void on(PlayerCustomClickEvent event) {
+                answers.add(event.getIdentifier() + " " + event.getDialogResponseView().getText("name") + ' '
+                        + ((PlayerGameConnection) event.getCommonConnection()).getPlayer().getName());
+            }
+        };
+        Bukkit.getPluginManager().registerEvents(listener, Anybody.PLUGIN);
+        click(alice, "a:b", payload);
+        HandlerList.unregisterAll(listener);
+        same(List.of("Bob Alice", "a:b Bob Alice"), answers);
+    }
+
+    private static void click(Player player, String id, Compound payload) {
+        core.fire(Events.PlayerCustomClick.NUMBER, out -> {
+            out.i32(player.getEntityId());
+            out.str(id);
+            out.opt(NbtWriter.network(payload), Out::bytes);
+        });
     }
 
     /** What the core cannot do yet does not disturb a plugin, which only wants to be on the safe side. */

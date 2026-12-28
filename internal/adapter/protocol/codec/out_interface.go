@@ -2,6 +2,9 @@ package codec
 
 import (
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 func addInterface(t *Table) {
@@ -37,6 +40,8 @@ func addInterface(t *Table) {
 		}
 	}, "command_suggestions")
 	Out(t, 774, objective, "set_objective")
+	OutOf(t, 774, dialog, "clear_dialog", "show_dialog")
+	Out(t, 774, statistics, "award_stats")
 	OutOf(t, 774, score, "set_score", "reset_score")
 	Out(t, 774, func(e *Encoder, m *out.ShowObjective) {
 		e.VarInt(m.Slot)
@@ -203,7 +208,29 @@ func objective(e *Encoder, m *out.Objective) {
 	}
 	e.Component(m.Title)
 	e.Enum(renderTypes, uint8(flag(m.Hearts)))
-	e.Bool(false)
+	e.numberFormat(m.Format)
+}
+
+// numberFormat takes the form of files, where the type is a name and a style has its parts next to it.
+func (e *Encoder) numberFormat(c *nbt.Compound) {
+	if e.Bool(c != nil); c == nil {
+		return
+	}
+	kind, _ := c.String("type")
+	e.Named("minecraft:number_format_type", kind)
+	switch canonical(kind) {
+	case "minecraft:styled":
+		e.U8(uint8(nbt.CompoundKind))
+		for name, v := range c.All() {
+			if k, _ := nbt.KindOf(v); name != "type" {
+				e.B = nbt.AppendValue(nbt.AppendHeader(e.B, k, name), v)
+			}
+		}
+		e.U8(uint8(nbt.End))
+	case "minecraft:fixed":
+		value, _ := c.Get("value")
+		e.Component(text.Text{Value: value})
+	}
 }
 
 func score(e *Encoder, m *out.Score) {
@@ -220,7 +247,31 @@ func score(e *Encoder, m *out.Score) {
 	e.String(m.Objective)
 	e.VarInt(m.Value)
 	e.OptComponent(m.Shown)
-	e.Bool(false)
+	e.numberFormat(m.Format)
+}
+
+func dialog(e *Encoder, m *out.Dialog) {
+	const inline = 0
+	switch {
+	case m.ID != registry.None:
+		e.Packet(1)
+		e.Holder("minecraft:dialog", m.ID)
+	case m.Body != nil:
+		e.Packet(1)
+		e.VarInt(inline)
+		e.NBT(m.Body)
+	default:
+		e.Packet(0)
+	}
+}
+
+func statistics(e *Encoder, m *out.Statistics) {
+	e.VarInt(int32(len(m.Values)))
+	for _, s := range m.Values {
+		e.ID("minecraft:stat_type", s.Kind)
+		e.VarInt(int32(s.Entry))
+		e.VarInt(s.Value)
+	}
 }
 
 // resetColor follows the 16 colours and the 5 styles in the enum that older teams use.

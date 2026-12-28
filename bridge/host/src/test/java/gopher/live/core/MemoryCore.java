@@ -42,6 +42,7 @@ import gopher.value.item.Stacks;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtReader;
 import gopher.value.nbt.NbtWriter;
+import gopher.value.nbt.Snbt;
 import gopher.value.profile.Profiles;
 import gopher.value.text.Texts;
 import java.nio.ByteBuffer;
@@ -71,6 +72,8 @@ import org.bukkit.event.inventory.InventoryType;
  */
 public final class MemoryCore implements Link {
     private static final Logger CHAT = Logger.getLogger("chat");
+    /** A rule that the API knows and no world has. */
+    public static final String EXPERIMENT = "minecraft:max_minecart_speed";
     private static final int NONE = -1;
     private static final int CONSOLE = -2;
     private static final int OWN_VIEW = 0;
@@ -105,6 +108,8 @@ public final class MemoryCore implements Link {
     private final Map<String, Object> settings = new LinkedHashMap<>();
     private final Queue<Runnable> later = new ConcurrentLinkedQueue<>();
     private final Map<Integer, Integer> uses = new LinkedHashMap<>();
+    private final Map<String, Integer> statistics = new LinkedHashMap<>();
+    private final CoreBoards boards = new CoreBoards();
     private final List<String> sent = new ArrayList<>();
     private LiveObjects live;
     private int lastEntity = 100;
@@ -157,18 +162,30 @@ public final class MemoryCore implements Link {
         return uses;
     }
 
+    public int boardCount() {
+        return boards.count();
+    }
+
+    public int boardOf(int player) {
+        return boards.seen.getOrDefault(player, 0);
+    }
+
     /** What plugins have added. */
     public Map<String, Compound> recipes() {
         return recipes;
     }
 
-    /** What players were sent, one line per message. */
+    /** What players were sent so far, one line per message. */
     public List<String> sent() {
-        return sent;
+        synchronized (sent) {
+            return List.copyOf(sent);
+        }
     }
 
     private void tell(String line) {
-        sent.add(line);
+        synchronized (sent) {
+            sent.add(line);
+        }
         CHAT.info(line);
     }
 
@@ -267,6 +284,9 @@ public final class MemoryCore implements Link {
         }
         for (CoreWorld world : worlds.values()) {
             world.time++;
+        }
+        for (CoreEntity entity : entities.values()) {
+            entity.fields.replaceAll((name, value) -> name.startsWith("cooldown:") ? Math.max(0, (Integer) value - 1) : value);
         }
     }
 
@@ -417,6 +437,31 @@ public final class MemoryCore implements Link {
                 out.bool(false);
             });
         }
+    }
+
+    /** Asks the plugin of a world for a chunk, on a thread that is not the one of the server. */
+    public Events.ChunkGenerate generate(int world, int x, int z, List<byte[]> sections) {
+        Out out = new Out();
+        out.i32(world);
+        out.i32(x);
+        out.i32(z);
+        out.list(sections, Out::bytes);
+        out.list(List.<byte[]>of(), Out::bytes);
+        out.list(List.<byte[]>of(), Out::bytes);
+        out.list(List.<byte[]>of(), Out::bytes);
+        Events.ChunkGenerate event = (Events.ChunkGenerate) Events.read(Events.ChunkGenerate.NUMBER, TestRegion.carry(out));
+        live.event(event);
+        return event;
+    }
+
+    /** A chunk that nobody has seen before comes into the world. */
+    public void begin(int world, int x, int z) {
+        fire(Events.ChunkLoad.NUMBER, out -> {
+            out.i32(world);
+            out.i32(x);
+            out.i32(z);
+            out.bool(true);
+        });
     }
 
     private void unload(CoreWorld world, int x, int z) {
@@ -757,13 +802,14 @@ public final class MemoryCore implements Link {
             }
             case 3 -> runRare(op, in, out);
             case 4 -> {
-                if (op != SET_PROFILE) {
-                    throw error(Err.UNSUPPORTED, "op " + op);
+                if (op == SET_PROFILE) {
+                    String login = entity(in.i32()).login;
+                    in.uuid();
+                    tell(login + " looks like " + in.str());
+                    in.list(property -> property.str() + property.str() + property.opt(In::str));
+                } else {
+                    boards.run(op, in, out);
                 }
-                String login = entity(in.i32()).login;
-                in.uuid();
-                tell(login + " looks like " + in.str());
-                in.list(property -> property.str() + property.str() + property.opt(In::str));
             }
             default -> throw error(Err.UNSUPPORTED, "op " + op);
         }
@@ -1316,7 +1362,14 @@ public final class MemoryCore implements Link {
                 world.time = in.i64();
             }
             case 301 -> out.i64(world(in.i32()).time);
-            case 303 -> out.str(world(in.i32()).rules.getOrDefault(in.str(), "true"));
+            case 303 -> {
+                CoreWorld world = world(in.i32());
+                String rule = in.str();
+                if (rule.equals(EXPERIMENT)) {
+                    throw error(Err.ARGUMENT, "no game rule " + rule);
+                }
+                out.str(world.rules.getOrDefault(rule, "true"));
+            }
             case 304 -> {
                 world(in.i32()).rules.put(in.str(), in.str());
                 out.bool(true);
@@ -1472,12 +1525,13 @@ public final class MemoryCore implements Link {
             }
             case 335 -> out.opt(entity(in.i32()).home, MemoryCore::writeLoc);
             case 336 -> {
-                tell("count of " + entity(in.i32()).login + " " + in.str() + " " + in.str());
-                out.i32(7);
+                String login = entity(in.i32()).login;
+                String statistic = in.str() + ' ' + in.str();
+                tell("count of " + login + ' ' + statistic);
+                out.i32(statistics.getOrDefault(statistic, 7));
             }
             case 337 -> {
-                tell(entity(in.i32()).login + " dialog");
-                nbt(in.bytes());
+                tell(entity(in.i32()).login + " dialog " + Snbt.print(nbt(in.bytes())));
             }
             case 338 -> {
                 tell(entity(in.i32()).login + " border");
@@ -1506,6 +1560,10 @@ public final class MemoryCore implements Link {
                 o.i64(entry.until());
                 o.str(entry.source());
             });
+            case 348 -> {
+                in.i32();
+                statistics.put(in.str() + ' ' + in.str(), in.i32());
+            }
             case 344 -> entity(in.i32()).at = worlds.get(0).spawn;
             case 346 -> recipes.put(in.str(), (Compound) nbt(in.bytes()));
             case 347 -> recipes.remove(in.str());

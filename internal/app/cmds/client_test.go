@@ -91,7 +91,7 @@ func TestTree(t *testing.T) {
 		slices.Sort(list)
 		return list
 	}
-	same(t, "everyone", names(everyone, 0), "about", "hello", "help", "list", "me", "msg", "pl", "plugins", "tell", "ver", "version", "w")
+	same(t, "everyone", names(everyone, 0), "about", "hello", "help", "list", "me", "msg", "pl", "plugins", "tell", "trigger", "ver", "version", "w")
 	same(t, "alias", names(owner, child(owner, "msg")), "args")
 	same(t, "word that led to the replaced command", names(owner, child(owner, "tell")), "targets")
 	equal(t, "tp leads to teleport", owner.Nodes[child(owner, "tp")].Redirect, child(owner, "teleport"))

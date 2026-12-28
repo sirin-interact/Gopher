@@ -280,6 +280,19 @@ func (o ops) PlayerStat(id int32, kind, name string) (int32, error) {
 	return o.api.game.Statistic(p, key.Key(kind), key.Key(name)), nil
 }
 
+func (o ops) PlayerSetStat(id int32, kind, name string, value int32) error {
+	p, _, err := o.api.player(id)
+	switch set := o.api.game.SetStatistic; {
+	case err != nil:
+		return err
+	case set == nil:
+		return ErrUnsupported
+	case value < 0 || !set(p, key.Key(kind), key.Key(name), value):
+		return fmt.Errorf("%w: %d for the statistic %s %s", ErrArgument, value, kind, name)
+	}
+	return nil
+}
+
 // PlayerRespawn does nothing for somebody who is alive.
 func (o ops) PlayerRespawn(id int32) error {
 	p, s, err := o.api.player(id)

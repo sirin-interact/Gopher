@@ -76,6 +76,9 @@ type World struct {
 	Folder   func(key.Key) string // of a dimension, in which its region folder is
 	Settings *nbt.Compound        // saved data minecraft:world_gen_settings
 	Level    *nbt.Compound        // level.dat
+
+	// Name is empty for the level itself. Any other world has one dimension, which the server calls so, and Kind is its name in Settings.
+	Name, Kind key.Key
 }
 
 // Helper implements port.Generator, port.Upgrader and anvil.EntityUpgrader. All methods may be called from any goroutine except the tick goroutine.
@@ -87,7 +90,9 @@ type Helper struct {
 	filling  chan struct{} // holds a value while somebody fills room
 
 	mu      sync.Mutex
-	world   []byte // the request that opens it
+	places  map[key.Key]*opened      // the worlds by the names of their dimensions
+	edition int                      // grows with every change of places
+	ending  map[string]chan struct{} // folders with begun chunks of dropped worlds that a JVM may still write to
 	session *session
 	leaving *session // the last one that was stopped, which may still write
 	useless int      // runs in a row
@@ -121,26 +126,81 @@ func New(o Options) *Helper {
 		o.Running = func(bool) {}
 	}
 	return &Helper{
-		o: o, farewell: farewell, room: make(chan struct{}, mostCalls), filling: make(chan struct{}, 1), refused: map[[sha256.Size]byte]refusal{}, grudge: grudge,
+		o: o, places: map[key.Key]*opened{}, ending: map[string]chan struct{}{}, farewell: farewell, room: make(chan struct{}, mostCalls),
+		filling: make(chan struct{}, 1), refused: map[[sha256.Size]byte]refusal{}, grudge: grudge,
 	}
 }
 
-// Open sets the world that Generate and Chunk work for.
+// Open lets Generate and Chunk work for a world.
 func (h *Helper) Open(w World) error {
-	request, err := h.describe(w)
+	made, err := h.describe(w)
 	if err != nil {
 		return fmt.Errorf("open world %s for the helper: %w", w.Dir, err)
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	switch {
-	case h.closed:
+	if h.closed {
 		return ErrClosed
-	case h.world != nil:
-		return errors.New("the helper has a world already")
 	}
-	h.world = request
+	for name := range made.names {
+		if h.places[name] != nil {
+			return fmt.Errorf("the helper has the world %s already", name)
+		}
+	}
+	for name := range made.names {
+		h.places[name] = made
+	}
+	h.edition++
 	return nil
+}
+
+// Drop ends the work for a dimension. What is only begun is written in the background.
+func (h *Helper) Drop(name key.Key) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	w := h.places[name]
+	if w == nil {
+		return
+	}
+	delete(h.places, name)
+	h.edition++
+	clear(h.refused) // the next world of this name may be another one
+	s := h.session
+	if s == nil {
+		s = h.leaving
+	}
+	if s == nil {
+		return
+	}
+	before, done := h.ending[w.begun], make(chan struct{})
+	h.ending[w.begun] = done
+	go func() {
+		if before != nil {
+			<-before
+		}
+		s.awaitClosed(name)
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.ending[w.begun] == done {
+			delete(h.ending, w.begun)
+		}
+		close(done)
+	}()
+}
+
+// ended waits until no JVM writes to a folder with begun chunks any more.
+func (h *Helper) ended(begun string) {
+	h.mu.Lock()
+	done := h.ending[begun]
+	h.mu.Unlock()
+	if done == nil {
+		return
+	}
+	select {
+	case <-done:
+	case <-time.After(h.farewell):
+		h.o.Log.Warn("The helper still writes to the begun chunks of a world that is closed", "folder", begun)
+	}
 }
 
 // Parallel is how many chunks Generate makes at once without a loss of speed.
@@ -148,7 +208,7 @@ func (h *Helper) Parallel() int { return 4 * h.o.Threads }
 
 // Generate finishes a chunk that is new or only begun. It reads the chunks around it from the disk but never changes them.
 func (h *Helper) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
-	if h.opened() == nil {
+	if !h.has(d.Key) {
 		return nil, nil, ErrNoWorld
 	}
 	request := appendText(nil, string(d.Key))
@@ -157,7 +217,7 @@ func (h *Helper) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkP
 	var c *world.Column
 	var entities []*nbt.Compound
 	err := h.ask(ctx, makeChunk, request, func(ctx context.Context, s *session, answer []byte) error {
-		names, err := s.numbers(ctx, h.o.Data)
+		names, err := s.numbers(ctx, h.o.Data, d.Key)
 		if err != nil {
 			return err
 		}
@@ -170,19 +230,18 @@ func (h *Helper) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkP
 	return c, entities, nil
 }
 
-// opened returns the request that opens the world, or nil before Open.
-func (h *Helper) opened() []byte {
+func (h *Helper) has(name key.Key) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.world
+	return h.places[name] != nil
 }
 
 // Origin returns the chunk around which the game looks for the spawn of a new world.
-func (h *Helper) Origin(ctx context.Context) (p geom.ChunkPos, err error) {
-	if h.opened() == nil {
+func (h *Helper) Origin(ctx context.Context, d *world.Dimension) (p geom.ChunkPos, err error) {
+	if !h.has(d.Key) {
 		return p, ErrNoWorld
 	}
-	err = h.ask(ctx, findOrigin, nil, func(_ context.Context, _ *session, answer []byte) error {
+	err = h.ask(ctx, findOrigin, appendText(nil, string(d.Key)), func(_ context.Context, _ *session, answer []byte) error {
 		r := reader{b: answer}
 		p = geom.ChunkPos{X: int32(r.u32()), Z: int32(r.u32())}
 		if r.failed {

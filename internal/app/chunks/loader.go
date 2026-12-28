@@ -360,7 +360,11 @@ func (l *loader) order(r *request) {
 
 // fetch waits for the other process and gives the rest of the work back to the pool.
 func (l *loader) fetch(r *request) {
-	fault, err := safely(l.ctx, r.errand.ask)
+	ctx, stop := context.WithCancel(l.ctx)
+	forget := context.AfterFunc(r.level.ctx, stop) // nobody waits for the chunks of a closed level
+	fault, err := safely(ctx, r.errand.ask)
+	forget()
+	stop()
 	l.jobs.Go(l.ctx, l.fetched(r), func(_ context.Context, slice func()) {
 		k, done := l.borrow(), r
 		defer func() { l.finish(done, k) }()
@@ -495,6 +499,9 @@ func (l *loader) read(ctx context.Context, lv *level, p geom.ChunkPos) (c *world
 	if err := ctx.Err(); err != nil {
 		return nil, nil, nil, err
 	}
+	if lv.closed.Load() {
+		return nil, nil, nil, ErrClosed
+	}
 	if l.staged != nil {
 		c, mobs, later, err = l.staged.Begin(ctx, lv.Dim, p)
 	} else {
@@ -532,6 +539,9 @@ func (l *loader) generate(ctx context.Context, lv *level, p geom.ChunkPos) (*wor
 	case l.frozen.Load():
 		return nil, nil, ErrStorage
 	}
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	defer context.AfterFunc(lv.ctx, stop)()
 	c, mobs, err := lv.generator.Generate(ctx, lv.Dim, p)
 	if err == nil && c == nil {
 		err = errors.New("the generator returned nothing")

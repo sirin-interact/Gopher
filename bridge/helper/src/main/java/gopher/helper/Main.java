@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 
 /** Runs parts of the official server for the core until it hangs up. */
@@ -28,7 +29,12 @@ public final class Main {
     private static final byte UPGRADE_FOLDER = 5;
     private static final byte REGISTRIES = 6;
     private static final byte ORIGIN = 7;
-    private static final byte UPGRADE_STATISTICS = 8;
+    private static final byte CLOSE = 8;
+    private static final byte UPGRADE_STATISTICS = 9;
+    private static final byte AWAIT_CLOSED = 10;
+
+    private static final CompletableFuture<Void> ENDED = CompletableFuture.completedFuture(null);
+    private static final Place NOWHERE = new Place(new Land(null, ENDED), "");
 
     private interface Job {
         byte[] run() throws Exception;
@@ -37,8 +43,14 @@ public final class Main {
     private final Link link;
     private final Executor workers = (Executor) callStatic(game("util.Util"), "backgroundExecutor");
     private final CompletableFuture<Fixers> fixers = CompletableFuture.supplyAsync(Fixers::new, workers);
-    private volatile World world;
-    private Terrain terrain;
+    /** By the names that the core has for dimensions. */
+    private final Map<String, Place> places = new ConcurrentHashMap<>();
+    /** Worlds that are closed but may still write, by the names of their dimensions. */
+    private final Map<String, CompletableFuture<Void>> endings = new ConcurrentHashMap<>();
+
+    /** A dimension and its name in the settings of the world it belongs to. */
+    private record Place(Land land, String dimension) {
+    }
 
     private Main(Link link) {
         this.link = link;
@@ -66,8 +78,10 @@ public final class Main {
             switch (request.kind()) {
                 case WORLD -> open(in);
                 case CHUNK -> {
-                    String dimension = text(in);
-                    answer(id, terrain().chunk(dimension, in.readInt(), in.readInt(), false).thenApplyAsync(Main::compact, workers));
+                    Place place = place(text(in));
+                    int x = in.readInt();
+                    int z = in.readInt();
+                    answer(id, place.land.ask(terrain -> terrain.chunk(place.dimension, x, z, false)).thenApplyAsync(Main::compact, workers));
                 }
                 case UPGRADE_CHUNK -> {
                     String dimension = text(in);
@@ -86,14 +100,23 @@ public final class Main {
                     Path folder = Path.of(new String(in.readAllBytes(), StandardCharsets.UTF_8));
                     answer(id, fixers.thenApplyAsync(f -> run(() -> String.join("\n", Folder.upgrade(f, folder)).getBytes(StandardCharsets.UTF_8)), workers));
                 }
-                case REGISTRIES -> answer(id, terrain().registries().thenApplyAsync(r -> run(() -> registries(r)), workers));
-                case ORIGIN -> answer(id, terrain().origin().thenApply(at -> ByteBuffer.allocate(8).putInt(at[0]).putInt(at[1]).array()));
+                case REGISTRIES -> answer(id, place(text(in)).land.ask(Terrain::registries).thenApplyAsync(r -> run(() -> registries(r)), workers));
+                case ORIGIN -> {
+                    Place place = place(text(in));
+                    answer(id, place.land.ask(terrain -> terrain.origin(place.dimension)).thenApply(at -> ByteBuffer.allocate(8).putInt(at[0]).putInt(at[1]).array()));
+                }
+                case CLOSE -> close(text(in));
+                case AWAIT_CLOSED -> answer(id, endings.getOrDefault(text(in), ENDED).thenApply(nothing -> new byte[0]));
                 default -> link.fail(id, "unknown request " + request.kind());
             }
         }
-        if (terrain != null) {
-            terrain.close();
+        for (Place place : places.values()) {
+            place.land.leave();
         }
+        for (Place place : places.values()) {
+            place.land.close().join();
+        }
+        endings.values().forEach(CompletableFuture::join);
     }
 
     private void open(DataInputStream in) throws IOException {
@@ -105,18 +128,31 @@ public final class Main {
         for (int n = in.readInt(); n > 0; n--) {
             folders.put(text(in), Path.of(text(in)));
         }
-        world = new World(settings, level, datapacks, scratch, folders);
+        Map<String, String> names = new HashMap<>();
+        for (int n = in.readInt(); n > 0; n--) {
+            names.put(text(in), text(in));
+        }
+        CompletableFuture<?>[] before = names.keySet().stream().map(name -> endings.getOrDefault(name, ENDED)).toArray(CompletableFuture<?>[]::new);
+        Land land = new Land(new World(settings, level, datapacks, scratch, folders), CompletableFuture.allOf(before));
+        names.forEach((name, dimension) -> places.put(name, new Place(land, dimension)));
+    }
+
+    /** Ends a world with its last dimension. Its ending is listed until nothing is written any more. */
+    private void close(String name) {
+        Place place = places.remove(name);
+        if (place != null && places.values().stream().noneMatch(other -> other.land == place.land)) {
+            CompletableFuture<Void> ending = place.land.close();
+            endings.put(name, ending);
+            ending.whenComplete((nothing, problem) -> endings.remove(name, ending));
+        }
+    }
+
+    private Place place(String name) {
+        return places.getOrDefault(name, NOWHERE);
     }
 
     private static String text(DataInputStream in) throws IOException {
         return new String(in.readNBytes(in.readInt()), StandardCharsets.UTF_8);
-    }
-
-    private synchronized Terrain terrain() {
-        if (terrain == null) {
-            terrain = new Terrain(world);
-        }
-        return terrain;
     }
 
     private void answer(int id, CompletableFuture<byte[]> content) {
@@ -165,17 +201,18 @@ public final class Main {
 
     /** Upgrades a chunk, and has the generator add what finished chunks did not have in its version. */
     private CompletableFuture<byte[]> upgrade(Fixers f, String dimension, int from, byte[] data) {
-        Object chunk = f.chunk(Nbt.read(data), from, dimension, world == null ? "" : world.generator(dimension));
+        Place place = places.get(dimension);
+        Object chunk = f.chunk(Nbt.read(data), from, place == null ? dimension : place.dimension, place == null ? "" : place.land.world.generator(place.dimension));
         if (!Fixers.lacksSteps(chunk)) {
             Fixers.finish(chunk);
             return CompletableFuture.completedFuture(Nbt.write(chunk));
         }
-        if (world == null) {
+        if (place == null) {
             return CompletableFuture.failedFuture(new IOException("no world is open whose generator can complete the chunk"));
         }
         int x = (Integer) call(chunk, "getIntOr", "xPos", 0);
         int z = (Integer) call(chunk, "getIntOr", "zPos", 0);
-        return terrain().chunk(dimension, x, z, true).thenApplyAsync(made -> made.dimension().form.file(made.chunk()), workers);
+        return place.land.ask(terrain -> terrain.chunk(place.dimension, x, z, true)).thenApplyAsync(made -> made.dimension().form.file(made.chunk()), workers);
     }
 
     /** Names what chunks refer to by number: how many block states there are, and the biomes. */

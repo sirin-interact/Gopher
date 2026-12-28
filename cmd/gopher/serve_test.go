@@ -14,7 +14,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/store"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/server"
-	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/mem"
@@ -60,16 +59,6 @@ func TestReach(t *testing.T) {
 	}
 	if got := reachOf(d, &tracking, 50); !slices.Equal(got, []int32{3, 1, 1, 4, 4, 0}) {
 		t.Errorf("half as far: got %v", got)
-	}
-}
-
-func TestWorldNames(t *testing.T) {
-	for dim, want := range map[string]string{
-		"minecraft:overworld": "lobby", "minecraft:the_nether": "lobby_nether", "minecraft:the_end": "lobby_the_end", "mod:deep/caves": "lobby_mod_deep_caves",
-	} {
-		if got := nameOf("lobby", key.Key(dim)); got != want {
-			t.Errorf("%s: got %s", dim, got)
-		}
 	}
 }
 

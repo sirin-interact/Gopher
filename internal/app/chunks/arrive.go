@@ -114,6 +114,13 @@ func (s *Service) arrive(r *request) {
 	c.request = nil
 	s.loading--
 	err := r.err
+	if lv.closed.Load() {
+		if err == nil {
+			r.column.Release()
+		}
+		delete(lv.chunks, c.pos)
+		return
+	}
 	if err == nil && c.loads == 0 && !r.column.Dirty { // its place in the light phase is worth more to others
 		r.column.Release()
 		delete(lv.chunks, c.pos)
@@ -265,10 +272,16 @@ func (s *Service) await(ctx context.Context, lv *level, p geom.ChunkPos, r *requ
 // ErrAbsent means that it was never finished. When nothing can finish it, a chunk that was only begun is returned as it is.
 func (s *Service) Load(ctx context.Context, l *tick.Level, p geom.ChunkPos, create bool) (*world.Column, error) {
 	lv := s.of(l)
+	if lv.closed.Load() {
+		return nil, ErrClosed
+	}
 	c := lv.get(p)
 	s.hold(lv, c, create, 0, nil)
 	defer s.release(lv, c, create)
 	for c.state != loaded {
+		if lv.closed.Load() { // perhaps by somebody who has just heard of the chunk
+			return nil, ErrClosed
+		}
 		var done <-chan struct{}
 		switch c.state {
 		case failed:
@@ -287,6 +300,9 @@ func (s *Service) Load(ctx context.Context, l *tick.Level, p geom.ChunkPos, crea
 		if err := s.await(ctx, lv, p, r, done); err != nil {
 			return nil, fmt.Errorf("chunk %d %d: %w", p.X, p.Z, err)
 		}
+		if lv.closed.Load() {
+			return nil, ErrClosed
+		}
 		if r == nil {
 			s.written(w)
 		} else if s.arrive(r); r.err != nil && (c.state != loading || !create) {
@@ -299,6 +315,10 @@ func (s *Service) Load(ctx context.Context, l *tick.Level, p geom.ChunkPos, crea
 // Request calls done on the tick goroutine once the chunk is loaded or has failed, at once if it is loaded already.
 func (s *Service) Request(l *tick.Level, p geom.ChunkPos, create bool, done func(error)) {
 	lv := s.of(l)
+	if lv.closed.Load() {
+		done(ErrClosed)
+		return
+	}
 	c := lv.get(p)
 	if c.state == loaded {
 		done(nil)
@@ -311,12 +331,13 @@ func (s *Service) Request(l *tick.Level, p geom.ChunkPos, create bool, done func
 // Peek returns a private copy of a chunk that is not loaded. The caller releases it. Any goroutine may call it, except the tick
 // goroutine, its workers and background jobs. ErrLoaded means that the world has the chunk by now, so ask there.
 func (s *Service) Peek(ctx context.Context, l *tick.Level, p geom.ChunkPos, create bool) (*world.Column, error) {
-	lv := s.of(l)
+	var lv *level
 	var last *write
 	var saved <-chan struct{}
 	inWorld, failing := false, false
 	asked := make(chan struct{})
 	if !s.engine.TryReenter(func() {
+		lv = s.of(l)
 		if c := lv.chunks[p]; c != nil {
 			inWorld = c.state == loaded
 			if c.state == leaving {

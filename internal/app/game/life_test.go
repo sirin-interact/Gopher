@@ -202,7 +202,7 @@ func TestForgottenPortals(t *testing.T) {
 		// Somebody has once come through a portal far from where a new one belongs.
 		r.do(func() {
 			r.portals.known = map[int16][]geom.BlockPos{nether.Index: {{X: 60, Y: 5, Z: 60}}}
-			r.opt.World = func(name key.Key) World {
+			r.opt.World = func(dim key.Key, name string) World {
 				return World{Simulation: 2, PortalSearch: 128, Reach: func(registry.ID) int32 { return 5 }}
 			}
 		})

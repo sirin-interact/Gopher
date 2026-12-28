@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"strings"
 	"time"
@@ -282,24 +283,69 @@ func (b *Bot) onObjective(r *layout.Reader) error {
 	b.objectives[name] = true
 	if method == listRemove {
 		delete(b.objectives, name)
+		maps.DeleteFunc(b.scores, func(s score, _ int32) bool { return s.objective == name })
 	}
 	return nil
 }
 
+const sidebar = 1 // the slot
+
 func (b *Bot) onShownObjective(r *layout.Reader) error {
-	r.VarInt()
-	if name := r.String(wire.MaxString); name != "" && !b.objectives[name] {
+	slot, name := r.VarInt(), r.String(wire.MaxString)
+	if name != "" && !b.objectives[name] {
 		return fmt.Errorf("%w: no objective %q", errOrder, name)
+	}
+	if slot == sidebar {
+		b.sidebar = name
 	}
 	return nil
 }
 
 func (b *Bot) onScore(r *layout.Reader) error {
-	r.String(wire.MaxString)
-	if name := r.String(wire.MaxString); !b.objectives[name] {
+	owner, name := r.String(wire.MaxString), r.String(wire.MaxString)
+	if !b.objectives[name] {
 		return fmt.Errorf("%w: no objective %q", errOrder, name)
 	}
+	b.scores[score{name, owner}] = r.VarInt()
 	return nil
+}
+
+func (b *Bot) onResetScore(r *layout.Reader) error {
+	owner := r.String(wire.MaxString)
+	if r.Bool() {
+		delete(b.scores, score{r.String(wire.MaxString), owner})
+		return nil
+	}
+	maps.DeleteFunc(b.scores, func(s score, _ int32) bool { return s.owner == owner })
+	return nil
+}
+
+// Sidebar returns the scores that the client shows at the side of the screen, nil when there are none.
+func (b *Bot) Sidebar() map[string]int32 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var shown map[string]int32
+	for s, value := range b.scores {
+		if s.objective == b.sidebar {
+			if shown == nil {
+				shown = map[string]int32{}
+			}
+			shown[s.owner] = value
+		}
+	}
+	return shown
+}
+
+// Team returns the team of somebody, empty for none.
+func (b *Bot) Team(member string) string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for name, members := range b.teams {
+		if members[member] {
+			return name
+		}
+	}
+	return ""
 }
 
 func (b *Bot) onTeam(r *layout.Reader) error {
