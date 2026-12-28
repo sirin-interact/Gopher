@@ -1,0 +1,599 @@
+package helper
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+)
+
+// TestMain lets this program stand in for the JVM.
+func TestMain(m *testing.M) {
+	if port := os.Getenv(envDoor); port != "" {
+		if err := pretend(port); err != nil {
+			fmt.Fprintln(os.Stderr, "the stand-in failed:", err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+// pretend answers like the JVM until the connection ends. What it does depends on the text in the request.
+func pretend(port string) error {
+	stranger, err := net.Dial("tcp4", "127.0.0.1:"+port)
+	if err != nil {
+		return err
+	}
+	if _, err := stranger.Write(make([]byte, tokenSize)); err != nil {
+		return err
+	}
+	c, err := net.Dial("tcp4", "127.0.0.1:"+port)
+	if err != nil {
+		return err
+	}
+	token, err := hex.DecodeString(os.Getenv(envToken))
+	if err != nil {
+		return err
+	}
+	if _, err := c.Write(token); err != nil {
+		return err
+	}
+	var writing sync.Mutex
+	answer := func(id uint32, kind byte, text string) {
+		writing.Lock()
+		defer writing.Unlock()
+		b := binary.BigEndian.AppendUint32(nil, uint32(answerHead+len(text)))
+		b = append(binary.BigEndian.AppendUint32(b, id), kind)
+		_, _ = c.Write(append(b, text...))
+	}
+	// The real one also locks its files.
+	lock := "running"
+	if err := os.Mkdir(lock, 0o755); err != nil && os.Getenv("GOPHER_TEST_LOCK") != "" {
+		return err
+	}
+	worlds := 0
+	for {
+		var size [4]byte
+		if _, err := io.ReadFull(c, size[:]); errors.Is(err, io.EOF) {
+			writes, _ := time.ParseDuration(os.Getenv("GOPHER_TEST_FAREWELL"))
+			time.Sleep(max(writes, 50*time.Millisecond))
+			return os.Remove(lock)
+		} else if err != nil {
+			return err
+		}
+		request := make([]byte, binary.BigEndian.Uint32(size[:]))
+		if _, err := io.ReadFull(c, request); err != nil {
+			return err
+		}
+		if request[4] == openWorld {
+			worlds++
+			continue
+		}
+		id, order := binary.BigEndian.Uint32(request), string(request[answerHead+4:])
+		word, rest, _ := strings.Cut(order, " ")
+		switch word {
+		case "crash":
+			fmt.Println("everything is fine\njava.lang.Error: " + rest)
+			os.Exit(3)
+		case "once":
+			if f, err := os.OpenFile(rest, os.O_CREATE|os.O_EXCL, 0o600); err == nil {
+				_ = f.Close()
+				os.Exit(3)
+			}
+			answer(id, answered, "at last")
+		case "refuse":
+			answer(id, refused, rest)
+		case "worlds":
+			answer(id, answered, fmt.Sprint(worlds))
+		case "hang":
+		case "deaf":
+			_ = os.WriteFile(rest, nil, 0o600)
+			time.Sleep(time.Hour)
+		case "later":
+			if f, err := os.OpenFile(rest, os.O_CREATE|os.O_EXCL, 0o600); err == nil {
+				_ = f.Close()
+				os.Exit(3)
+			}
+		case "garbage":
+			_, _ = c.Write(bytes.Repeat([]byte{0xFF}, 64))
+		default:
+			go func() {
+				time.Sleep(time.Millisecond * time.Duration(len(order)%7))
+				answer(id, answered, fmt.Sprintf("%s from %d", order, os.Getpid()))
+			}()
+		}
+	}
+}
+
+// pretended returns a helper that runs this program, and a count of its starts.
+func pretended(t *testing.T, change func(*Options)) (*Helper, *atomic.Int32) {
+	t.Helper()
+	starts := new(atomic.Int32)
+	o := Options{
+		EULAAccepted: true,
+		Dir:          t.TempDir(),
+		Output:       logTo{t},
+		Runtime: func(context.Context) (Runtime, error) {
+			starts.Add(1)
+			program, err := os.Executable()
+			return Runtime{Java: program}, err
+		},
+	}
+	if change != nil {
+		change(&o)
+	}
+	h := New(o)
+	t.Cleanup(func() { must(t, h.Close()) })
+	return h, starts
+}
+
+func order(t *testing.T, h *Helper, text string) (string, error) {
+	t.Helper()
+	data, err := h.Player(t.Context(), 1, []byte(text))
+	return string(data), err
+}
+
+func TestNothingRunsWithoutConsent(t *testing.T) {
+	h, starts := pretended(t, func(o *Options) { o.EULAAccepted = false })
+	if _, err := order(t, h, "hello"); !errors.Is(err, ErrEULA) || starts.Load() != 0 {
+		t.Errorf("%v after %d starts", err, starts.Load())
+	}
+}
+
+func TestEverybodyGetsHisOwnAnswer(t *testing.T) {
+	h, starts := pretended(t, nil)
+	var group sync.WaitGroup
+	for i := range 200 {
+		group.Go(func() {
+			text := fmt.Sprintf("question %d", i)
+			if answer, err := order(t, h, text); err != nil || !strings.HasPrefix(answer, text+" from ") {
+				t.Errorf("%q: %q, %v", text, answer, err)
+			}
+		})
+	}
+	group.Wait()
+	if starts.Load() != 1 {
+		t.Errorf("%d processes", starts.Load())
+	}
+}
+
+func TestRefusalIsNotACrash(t *testing.T) {
+	h, starts := pretended(t, nil)
+	for range 2 {
+		if _, err := order(t, h, "refuse no such block"); err == nil || !strings.Contains(err.Error(), "no such block") {
+			t.Error(err)
+		}
+	}
+	if starts.Load() != 1 {
+		t.Errorf("%d processes", starts.Load())
+	}
+}
+
+func TestCrashIsTriedAgainOnce(t *testing.T) {
+	h, starts := pretended(t, nil)
+	var group sync.WaitGroup
+	for i := range 20 {
+		group.Go(func() {
+			if answer, err := order(t, h, fmt.Sprintf("bystander %d", i)); err != nil {
+				t.Errorf("%q, %v", answer, err)
+			}
+		})
+	}
+	if answer, err := order(t, h, "once "+t.TempDir()+"/mark"); err != nil || answer != "at last" {
+		t.Errorf("%q, %v", answer, err)
+	}
+	group.Wait()
+	if starts.Load() < 2 {
+		t.Error("nothing crashed")
+	}
+}
+
+func TestSecondCrashIsReported(t *testing.T) {
+	h, starts := pretended(t, nil)
+	if _, err := order(t, h, "hello"); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		_, err := order(t, h, "crash a bad chunk")
+		if err == nil || !strings.Contains(err.Error(), "java.lang.Error: a bad chunk") {
+			t.Fatal(err)
+		}
+	}
+	if starts.Load() != 2 {
+		t.Errorf("%d processes for the same request", starts.Load())
+	}
+	if _, err := order(t, h, "hello"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestBrokenAnswerIsACrash(t *testing.T) {
+	h, starts := pretended(t, nil)
+	if _, err := order(t, h, "garbage"); !errors.Is(err, errLost) || starts.Load() != 2 {
+		t.Errorf("%v after %d starts", err, starts.Load())
+	}
+}
+
+func TestSilentProcessIsGivenUp(t *testing.T) {
+	h, starts := pretended(t, func(o *Options) { o.Silence = 300 * time.Millisecond })
+	if _, err := order(t, h, "hang"); err == nil || !strings.Contains(err.Error(), "no answer") || starts.Load() != 2 {
+		t.Errorf("%v after %d starts", err, starts.Load())
+	}
+}
+
+func TestNextProcessWaitsForTheLast(t *testing.T) {
+	t.Setenv("GOPHER_TEST_LOCK", "1")
+	h, starts := pretended(t, func(o *Options) { o.Idle = time.Millisecond })
+	for range 10 {
+		if _, err := order(t, h, "hello"); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if starts.Load() < 2 {
+		t.Error("the process was never stopped")
+	}
+}
+
+func TestIdleProcessIsStopped(t *testing.T) {
+	h, starts := pretended(t, func(o *Options) { o.Idle = 20 * time.Millisecond })
+	for i := range 3 {
+		if _, err := order(t, h, "hello"); err != nil {
+			t.Fatal(err)
+		}
+		h.mu.Lock()
+		s := h.session
+		h.mu.Unlock()
+		if s != nil {
+			select {
+			case <-s.ended:
+			case <-time.After(time.Minute):
+				t.Fatal("the process is still there")
+			}
+		}
+		if int(starts.Load()) != i+1 {
+			t.Errorf("%d processes after %d calls", starts.Load(), i+1)
+		}
+	}
+}
+
+func TestCloseEndsTheCallsUnderWay(t *testing.T) {
+	h, starts := pretended(t, nil)
+	if _, err := order(t, h, "hello"); err != nil {
+		t.Fatal(err)
+	}
+	h.mu.Lock()
+	s := h.session
+	h.mu.Unlock()
+	done := make(chan error)
+	go func() {
+		_, err := order(t, h, "hang")
+		done <- err
+	}()
+	for waiting := false; !waiting; time.Sleep(time.Millisecond) {
+		s.mu.Lock()
+		waiting = len(s.waiting) > 0
+		s.mu.Unlock()
+	}
+	must(t, h.Close())
+	if err := <-done; !errors.Is(err, ErrClosed) {
+		t.Error(err)
+	}
+	if _, err := order(t, h, "hello"); !errors.Is(err, ErrClosed) || starts.Load() != 1 {
+		t.Errorf("%v after %d starts", err, starts.Load())
+	}
+}
+
+func TestStartingPausesWhenItIsNoUse(t *testing.T) {
+	h, starts := pretended(t, nil)
+	if _, err := order(t, h, "crash first"); !errors.Is(err, errLost) {
+		t.Fatal(err)
+	}
+	for i := range 20 {
+		if _, err := order(t, h, fmt.Sprint("crash ", i)); err == nil || !strings.Contains(err.Error(), "does not start") {
+			t.Fatal(err)
+		}
+	}
+	if starts.Load() != 2 {
+		t.Errorf("%d processes", starts.Load())
+	}
+	h.session.mu.Lock()
+	h.session.end = h.session.end.Add(-pause)
+	h.session.mu.Unlock()
+	if _, err := order(t, h, "hello"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestEveryProcessKnowsTheWorld(t *testing.T) {
+	h, _ := pretended(t, nil)
+	if n, err := order(t, h, "worlds"); err != nil || n != "0" {
+		t.Fatalf("%s worlds, %v", n, err)
+	}
+	dir := t.TempDir()
+	settings := nbt.NewCompound().Put("seed", int64(1)).Put("dimensions", nbt.NewCompound().Put("minecraft:overworld", nbt.NewCompound()))
+	w := World{Dir: dir, Folder: func(key.Key) string { return dir }, Settings: settings, Level: nbt.NewCompound()}
+	must(t, h.Open(w))
+	if n, err := order(t, h, "worlds"); err != nil || n != "1" {
+		t.Errorf("%s worlds in the running process, %v", n, err)
+	}
+	if _, err := order(t, h, "once "+t.TempDir()+"/mark"); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := order(t, h, "worlds"); err != nil || n != "1" {
+		t.Errorf("%s worlds in the next process, %v", n, err)
+	}
+	if err := h.Open(w); err == nil {
+		t.Error("a second world is accepted")
+	}
+	if err := New(Options{}).Open(World{Dir: dir, Folder: w.Folder, Level: w.Level}); err == nil {
+		t.Error("a world without settings is accepted")
+	}
+}
+
+func TestBegunChunksOfAnotherWorldAreRemoved(t *testing.T) {
+	dir := t.TempDir()
+	h := New(Options{Dir: dir})
+	first, err := h.begunChunks("world", nbt.NewCompound().Put("seed", int64(1)))
+	must(t, err)
+	must(t, os.MkdirAll(first, 0o755))
+	if again, err := h.begunChunks("world", nbt.NewCompound().Put("seed", int64(1))); err != nil || again != first {
+		t.Errorf("%s and %s, %v", first, again, err)
+	}
+	if _, err := os.Stat(first); err != nil {
+		t.Error(err)
+	}
+	if other, err := h.begunChunks("world", nbt.NewCompound().Put("seed", int64(2))); err != nil || other == first {
+		t.Errorf("%s twice, %v", other, err)
+	}
+	if _, err := os.Stat(first); err == nil {
+		t.Error("the chunks of the other world are still there")
+	}
+}
+
+func TestBegunChunksStayWithTheirWorld(t *testing.T) {
+	generator := func(first, second string) *nbt.Compound {
+		return nbt.NewCompound().Put(first, "x").Put(second, "x")
+	}
+	list := func(first, second string) *nbt.List { return nbt.NewList(nbt.CompoundKind, generator(first, second)) }
+	settings := nbt.NewCompound().Put("seed", int64(1)).Put("generator", generator("type", "settings")).Put("layers", list("block", "height"))
+	reordered := nbt.NewCompound().Put("layers", list("height", "block")).Put("generator", generator("settings", "type")).Put("seed", int64(1))
+	here, there := t.TempDir(), t.TempDir()
+	name := func(server string, settings *nbt.Compound) string {
+		folder, err := New(Options{Dir: filepath.Join(server, "helper")}).begunChunks(filepath.Join(server, "world"), settings)
+		must(t, err)
+		return filepath.Base(folder)
+	}
+	first := name(here, settings)
+	if other := name(here, reordered); other != first {
+		t.Error("another order of the settings makes another world")
+	}
+	if other := name(there, settings); other != first {
+		t.Error("a server that has moved has lost its begun chunks")
+	}
+}
+
+func TestNobodyWaitsLongerThanHeWants(t *testing.T) {
+	h, _ := pretended(t, nil)
+	ctx, cancel := context.WithTimeoutCause(t.Context(), 100*time.Millisecond, errors.New("lost patience"))
+	defer cancel()
+	if _, err := h.Player(ctx, 1, []byte("hang")); err == nil || !strings.Contains(err.Error(), "lost patience") {
+		t.Error(err)
+	}
+	if _, err := order(t, h, "hello"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestMissingJavaIsReported(t *testing.T) {
+	starts := 0
+	h, _ := pretended(t, func(o *Options) {
+		o.Runtime = func(context.Context) (Runtime, error) {
+			starts++
+			return Runtime{}, errors.New("Java 25 is missing")
+		}
+	})
+	if _, err := order(t, h, "hello"); err == nil || !strings.Contains(err.Error(), "Java 25 is missing") || starts != 1 {
+		t.Errorf("%v after %d tries", err, starts)
+	}
+}
+
+func TestTerrainNeedsAWorld(t *testing.T) {
+	h, starts := pretended(t, nil)
+	if _, _, err := h.Generate(t.Context(), nil, someChunk); !errors.Is(err, ErrNoWorld) || starts.Load() != 0 {
+		t.Errorf("%v after %d starts", err, starts.Load())
+	}
+}
+
+// soon fails the test when f takes longer than anything here should.
+func soon(t *testing.T, what string, f func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f()
+	}()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal(what, "takes forever")
+	}
+}
+
+func TestProcessThatDoesNotEndIsKilled(t *testing.T) {
+	t.Setenv("GOPHER_TEST_FAREWELL", "1h")
+	h, _ := pretended(t, nil)
+	h.farewell = 100 * time.Millisecond
+	if _, err := order(t, h, "hello"); err != nil {
+		t.Fatal(err)
+	}
+	child := h.session.child
+	soon(t, "closing", func() { must(t, h.Close()) })
+	select {
+	case <-child.Done():
+	default:
+		t.Error("the process is still there")
+	}
+}
+
+func TestCloseWaitsForAProcessThatIsLeaving(t *testing.T) {
+	t.Setenv("GOPHER_TEST_FAREWELL", "500ms")
+	h, _ := pretended(t, func(o *Options) { o.Idle = time.Millisecond })
+	if _, err := order(t, h, "hello"); err != nil {
+		t.Fatal(err)
+	}
+	for resting := false; !resting; time.Sleep(time.Millisecond) {
+		h.mu.Lock()
+		resting = h.session == nil
+		h.mu.Unlock()
+	}
+	must(t, h.Close())
+	if _, err := os.Stat(h.o.Dir + "/running"); err == nil {
+		t.Error("the process is still writing")
+	}
+}
+
+func TestEverybodyWhoClosesWaits(t *testing.T) {
+	t.Setenv("GOPHER_TEST_FAREWELL", "300ms")
+	h, _ := pretended(t, nil)
+	if _, err := order(t, h, "hello"); err != nil {
+		t.Fatal(err)
+	}
+	var group sync.WaitGroup
+	for range 3 {
+		group.Go(func() {
+			must(t, h.Close())
+			if _, err := os.Stat(h.o.Dir + "/running"); err == nil {
+				t.Error("the process is still writing")
+			}
+		})
+	}
+	group.Wait()
+}
+
+func TestCloseInterruptsAStart(t *testing.T) {
+	starting := make(chan struct{})
+	h, _ := pretended(t, func(o *Options) {
+		o.Runtime = func(ctx context.Context) (Runtime, error) {
+			close(starting)
+			<-ctx.Done()
+			return Runtime{}, ctx.Err()
+		}
+	})
+	failed := make(chan error)
+	go func() {
+		_, err := order(t, h, "hello")
+		failed <- err
+	}()
+	<-starting
+	soon(t, "closing", func() { must(t, h.Close()) })
+	if err := <-failed; !errors.Is(err, ErrClosed) {
+		t.Error(err)
+	}
+}
+
+func TestNobodyWaitsForAProcessThatDoesNotRead(t *testing.T) {
+	h, _ := pretended(t, nil)
+	h.farewell = 100 * time.Millisecond
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	mark := t.TempDir() + "/mark"
+	go func() { _, _ = h.Player(ctx, 1, []byte("deaf "+mark)) }()
+	for _, err := os.Stat(mark); err != nil; _, err = os.Stat(mark) {
+		time.Sleep(time.Millisecond)
+	}
+	time.AfterFunc(300*time.Millisecond, cancel)
+	soon(t, "calling", func() {
+		var group sync.WaitGroup
+		for _, text := range []string{strings.Repeat("large", 4<<20), "small"} {
+			group.Go(func() {
+				if _, err := h.Player(ctx, 1, []byte(text)); err == nil {
+					t.Error("answered")
+				}
+			})
+		}
+		group.Wait()
+	})
+}
+
+func TestNobodyWaitsForTheTurnOfAnother(t *testing.T) {
+	h, starts := pretended(t, nil)
+	h.farewell = 100 * time.Millisecond
+	alone, end := context.WithCancel(t.Context())
+	done := make(chan error)
+	mark := t.TempDir() + "/mark"
+	go func() {
+		_, err := h.Player(alone, 1, []byte("later "+mark))
+		done <- err
+	}()
+	for starts.Load() < 2 {
+		time.Sleep(time.Millisecond)
+	}
+	ctx, cancel := context.WithTimeoutCause(t.Context(), 100*time.Millisecond, errors.New("lost patience"))
+	defer cancel()
+	soon(t, "calling", func() {
+		if _, err := h.Player(ctx, 1, []byte("hello")); err == nil || !strings.Contains(err.Error(), "lost patience") {
+			t.Error(err)
+		}
+	})
+	end()
+	<-done
+	if _, err := order(t, h, "hello"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestWorldIsKnownBeforeItIsUsed(t *testing.T) {
+	dir := t.TempDir()
+	settings := nbt.NewCompound().Put("seed", int64(1)).Put("dimensions", nbt.NewCompound())
+	for range 5 {
+		begin := make(chan struct{})
+		h, _ := pretended(t, func(o *Options) {
+			run := o.Runtime
+			o.Runtime = func(ctx context.Context) (Runtime, error) {
+				<-begin
+				return run(ctx)
+			}
+		})
+		var group sync.WaitGroup
+		group.Go(func() { _, _ = order(t, h, "hello") })
+		for started := false; !started; {
+			h.mu.Lock()
+			started = h.session != nil
+			h.mu.Unlock()
+		}
+		group.Go(func() {
+			must(t, h.Open(World{Dir: dir, Folder: func(key.Key) string { return dir }, Settings: settings, Level: nbt.NewCompound()}))
+		})
+		for known := false; !known; {
+			h.mu.Lock()
+			known = h.world != nil
+			h.mu.Unlock()
+		}
+		for range 8 {
+			group.Go(func() {
+				if n, err := order(t, h, "worlds"); err != nil || n != "1" {
+					t.Errorf("%s worlds, %v", n, err)
+				}
+			})
+		}
+		close(begin)
+		group.Wait()
+		must(t, h.Close())
+	}
+}

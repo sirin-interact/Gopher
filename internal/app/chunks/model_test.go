@@ -138,7 +138,15 @@ func (m *model) invariants(tickets []*Ticket) {
 func TestNothingIsLostInAnyOrder(t *testing.T) {
 	for seed := range uint64(4) {
 		m := &model{r: seeded(7, seed), blocks: map[geom.ChunkPos]map[geom.BlockPos]registry.State{}, mobs: map[geom.ChunkPos]int{}, edits: map[geom.ChunkPos]int{}}
-		m.fixture = open(t, func(f *fixture) { f.interval = 100 })
+		m.fixture = open(t, func(f *fixture) {
+			f.interval = 100
+			if seed%2 == 1 {
+				f.generator = &remote{Generator: f.generator, parallel: 4, before: func() { time.Sleep(time.Millisecond) }}
+			}
+		})
+		for range 60 {
+			m.disk.begun[m.place()] = true
+		}
 		l := m.level(0)
 		m.heard.onLoad = m.check
 		m.heard.onUnload = func(l *tick.Level, p geom.ChunkPos, save bool) bool {

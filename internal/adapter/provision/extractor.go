@@ -17,7 +17,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/provision/remap"
 )
 
-//go:generate go run ./compile
+//go:generate go run ./compile ../../../bridge/extractor/src/main/java gen
 
 const (
 	extractorClass   = "gopher.extractor.Main"

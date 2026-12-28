@@ -10,6 +10,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/light"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -208,7 +209,7 @@ func (s *Service) retryFailed() {
 }
 
 // Load returns a chunk and waits for it when it has to be read or, with create, generated. Plugin threads are served meanwhile.
-// ErrAbsent means that it was never generated. An unfinished chunk is returned as it is.
+// ErrAbsent means that it was never finished. When nothing can finish it, a chunk that was only begun is returned as it is.
 func (s *Service) Load(ctx context.Context, l *tick.Level, p geom.ChunkPos, create bool) (*world.Column, error) {
 	lv := s.of(l)
 	c := lv.get(p)
@@ -310,18 +311,50 @@ var (
 
 // peek produces a chunk for one reader instead of the world.
 func (l *loader) peek(ctx context.Context, lv *level, p geom.ChunkPos, create bool) (*world.Column, error) {
+	may := func() bool { return create }
+	if err := l.enter(ctx); err != nil {
+		return nil, err
+	}
+	c, err := l.serve(ctx, func(ctx context.Context, k *light.Worker, slice func()) (c *world.Column, err error) {
+		if lv.parallel == 0 {
+			c, _, _, err = l.produce(ctx, lv, p, k, may, slice)
+		} else if c, _, err = l.read(ctx, lv, p, may); c != nil {
+			slice()
+			l.complete(c, k, slice)
+		}
+		return c, err
+	})
+	if c != nil || err != nil {
+		return c, err
+	}
+	if err := l.enter(ctx); err != nil {
+		return nil, err
+	}
+	c, _, fault, err := l.ask(ctx, lv, p)
+	if err != nil && fault == nil {
+		l.leave()
+		return nil, err
+	}
+	return l.serve(ctx, func(_ context.Context, k *light.Worker, slice func()) (*world.Column, error) {
+		if fault != nil {
+			panic(fault)
+		}
+		l.complete(c, k, slice)
+		return c, nil
+	})
+}
+
+// serve runs a job for a reader, who has entered. When he gives up, the job releases the chunk.
+func (l *loader) serve(ctx context.Context, job func(context.Context, *light.Worker, func()) (*world.Column, error)) (*world.Column, error) {
 	var column *world.Column
 	var settled atomic.Bool // set by whoever is first: the job that delivers or the reader that gives up
 	err := errAborted
 	done := make(chan struct{})
-	if err := l.enter(ctx); err != nil {
-		return nil, err
-	}
 	l.jobs.Go(ctx, usual, func(ctx context.Context, slice func()) {
 		defer l.leave()
 		defer close(done)
 		k := l.borrow()
-		c, _, _, failure := l.produce(ctx, lv, p, k, func() bool { return create }, slice)
+		c, failure := job(ctx, k, slice)
 		column, err = c, failure
 		l.keep(k)
 		if !settled.CompareAndSwap(false, true) && c != nil {
