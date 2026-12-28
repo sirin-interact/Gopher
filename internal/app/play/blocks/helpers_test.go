@@ -337,6 +337,9 @@ func (c *crowd) Release(_ Place, b *Brood) Birth {
 		return Crowded
 	}
 	c.hatched = append(c.hatched, key.Key(kind))
+	if b.Trial {
+		b.Born = c.add("cow", geom.Vec3{X: 0.5, Y: 1, Z: 3.5})
+	}
 	return Born
 }
 

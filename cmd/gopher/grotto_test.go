@@ -51,6 +51,14 @@ func testGrotto(t *testing.T, version string) {
 	r.command("setblock " + place(at(3, 0, 3)) + ` campfire{Items:[{Slot:1b,id:"minecraft:beef",count:1}],CookingTimes:[I;0,580,0,0],CookingTotalTimes:[I;0,600,0,0]}`)
 	r.says("Saw BEEF become COOKED_BEEF by minecraft:cooked_beef_from_campfire_cooking")
 
+	trial := at(-3, 0, 0)
+	r.command("setblock " + place(trial) + ` trial_spawner{required_player_range:32,normal_config:{total_mobs:1.0f,simultaneous_mobs:1.0f,` +
+		`spawn_potentials:[{weight:1,data:{entity:{id:"minecraft:pig",NoAI:1b}}}]}}`)
+	r.says("Saw the trial at " + place(trial) + " send PIG")
+	alice.sees("minecraft:pig")
+	r.command("kill @e[type=pig]")
+	alice.seesState(trial, "trial_spawner[ominous=false,trial_spawner_state=cooldown]")
+
 	if version == newest() {
 		ice := at(0, -1, 0)
 		r.command("fill " + place(at(-1, -1, -1)) + " " + place(at(1, -1, 1)) + " brittle_ice")

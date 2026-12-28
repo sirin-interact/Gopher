@@ -35,6 +35,8 @@ type sounds struct {
 	CakeCandle, TurtleCrack, TurtleBreak, EggHatch, IceCrack, GeyserErupts                                                                                                                      registry.ID
 	BookIn, BookInMagic, BookOut, BookOutMagic, PotFill, PotFull, ShelfPlace, ShelfTake, ShelfSwap, ShelfSwapAll, ShelfOn, ShelfOff, BeaconOn, BeaconOff, BeaconHums, BeaconChosen, ConduitHits registry.ID
 	BloomOpens, BloomOpensAll, BloomCloses, BloomClosesAll, SnifferCracks, SnifferHatches, SpawnHatches, GhastChanges                                                                           registry.ID
+	VaultWakes, VaultSleeps, VaultOpens, VaultShuts, VaultEjects, VaultTakesKey, VaultRefuses, VaultKnows                                                                                       registry.ID
+	TrialSees, TrialSpawns, TrialOpens, TrialShuts, TrialEjects                                                                                                                                 registry.ID
 }
 
 var soundNames = map[string]string{
@@ -59,7 +61,12 @@ var soundNames = map[string]string{
 	"BloomCloses": "block.eyeblossom.close", "BloomClosesAll": "block.eyeblossom.close_long",
 	"SnifferCracks": "block.sniffer_egg.crack", "SnifferHatches": "block.sniffer_egg.hatch", "SpawnHatches": "block.frogspawn.hatch",
 	"GhastChanges": "block.dried_ghast.transition",
-	"BookIn":       "block.chiseled_bookshelf.insert", "BookInMagic": "block.chiseled_bookshelf.insert.enchanted",
+	"VaultWakes":   "block.vault.activate", "VaultSleeps": "block.vault.deactivate", "VaultOpens": "block.vault.open_shutter", "VaultShuts": "block.vault.close_shutter",
+	"VaultEjects": "block.vault.eject_item", "VaultTakesKey": "block.vault.insert_item", "VaultRefuses": "block.vault.insert_item_fail",
+	"VaultKnows": "block.vault.reject_rewarded_player",
+	"TrialSees":  "block.trial_spawner.detect_player", "TrialSpawns": "block.trial_spawner.spawn_mob", "TrialOpens": "block.trial_spawner.open_shutter",
+	"TrialShuts": "block.trial_spawner.close_shutter", "TrialEjects": "block.trial_spawner.eject_item",
+	"BookIn": "block.chiseled_bookshelf.insert", "BookInMagic": "block.chiseled_bookshelf.insert.enchanted",
 	"BookOut": "block.chiseled_bookshelf.pickup", "BookOutMagic": "block.chiseled_bookshelf.pickup.enchanted",
 	"PotFill": "block.decorated_pot.insert", "PotFull": "block.decorated_pot.insert_fail",
 	"ShelfPlace": "block.shelf.place_item", "ShelfTake": "block.shelf.take_item", "ShelfSwap": "block.shelf.single_swap",

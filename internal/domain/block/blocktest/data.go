@@ -123,6 +123,8 @@ conduit ConduitBlock small hard=3 light=15 entity=conduit waterlogged default=wa
 chiseled_bookshelf ChiseledBookShelfBlock cube hard=1.5 entity=chiseled_bookshelf measured facing:n4 slot_0_occupied slot_1_occupied slot_2_occupied slot_3_occupied slot_4_occupied slot_5_occupied
 decorated_pot DecoratedPotBlock pole push=2 entity=decorated_pot measured cracked facing:n4 waterlogged
 oak_shelf ShelfBlock cube hard=2 entity=shelf measured facing:n4 powered side_chain:unconnected/right/center/left waterlogged
+trial_spawner TrialSpawnerBlock clear hard=50 blast=50 entity=trial_spawner ominous trial_spawner_state:inactive/waiting_for_players/active/waiting_for_reward_ejection/ejecting_reward/cooldown
+vault VaultBlock clear hard=50 blast=50 entity=vault facing:n4 ominous vault_state:inactive/active/unlocking/ejecting
 spawner SpawnerBlock clear hard=5 blast=5 tool entity=mob_spawner
 packed_ice Block cube hard=0.5
 icicle IcicleBlock pole hard=0.5 push=2 random attached thickness:tip_merge/tip/frustum/middle/base vertical_direction:up/down waterlogged default=thickness:tip/vertical_direction:up
@@ -589,7 +591,7 @@ func addBlocks(d *registry.Data) {
 		}
 	}
 	items = append(items, "bucket", "water_bucket", "lava_bucket", "powder_snow_bucket", "flint_and_steel", "fire_charge", "bone_meal", "shears", "glass_bottle",
-		"honey_bottle", "potion", "ender_eye", "ink_sac", "glow_ink_sac", "red_dye", "honeycomb", "diamond_pickaxe", "iron_axe", "apple", "book")
+		"honey_bottle", "potion", "ender_eye", "ink_sac", "glow_ink_sac", "red_dye", "honeycomb", "diamond_pickaxe", "iron_axe", "apple", "book", "trial_key")
 	Register(d, "block", names...)
 	r := Register(d, "item", items...)
 	Register(d, "block_entity_type", entities...)

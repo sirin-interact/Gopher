@@ -330,7 +330,8 @@ var classes = map[string]behavior{
 	// Blocks that hold something but do not yet work with it. They are placed and kept like in the game.
 	"BeaconBlock": {use: opening(Beacon), entity: newBeacon, read: readBeacon, run: runBeacon, removed: removedBeacon}, "LecternBlock": facing(placeToward), "JukeboxBlock": inert,
 	"CrafterBlock": facing(placeOrientation), "ConduitBlock": {place: placeSoaked, run: runConduit},
-	"SpawnerBlock": {entity: newCage, read: readCage, run: runCage, useWith: useCageWith, event: silentEvent}, "TrialSpawnerBlock": inert, "VaultBlock": facing(placeToward), "CommandBlock": facing(placeTowardAny), "StructureBlock": inert,
+	"SpawnerBlock": {entity: newCage, read: readCage, run: runCage, useWith: useCageWith, event: silentEvent}, "TrialSpawnerBlock": {entity: newTrial, read: readTrial, run: runTrial, useWith: useTrialWith},
+	"VaultBlock": {place: placeToward, entity: newVault, read: readVault, run: runVault, useWith: useVaultWith, emptied: spillVault}, "CommandBlock": facing(placeTowardAny), "StructureBlock": inert,
 	"TestBlock": inert, "TestInstanceBlock": inert,
 	"JigsawBlock": facing(placeJigsaw), "CreakingHeartBlock": pillar, "SculkCatalystBlock": inert, "SculkSensorBlock": facing(placeSoaked),
 	"CalibratedSculkSensorBlock": facing(placeAhead), "SculkShriekerBlock": facing(placeSoaked), "DriedGhastBlock": {place: placeToward, placed: placedGhast, shape: shapeGhast, tick: tickGhast},

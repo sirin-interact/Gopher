@@ -15,6 +15,7 @@ import (
 type Caged struct {
 	Being, Rules *nbt.Compound
 	Reach, Crowd int32
+	Why          Reason
 }
 
 // Uncage lets one being out of a spawner. It returns nil when the place it tried is no good, or when there are enough.
@@ -49,7 +50,7 @@ func (s *Entities) Uncage(l *tick.Level, at geom.BlockPos, c *Caged) (e *entity.
 	}
 	if s.isMob(kind) && c.Being.Len() == 1 {
 		e = s.newMob(kind, spot)
-		s.finish(e, l, FromCage)
+		s.finish(e, l, c.Why)
 	} else {
 		data := c.Being.Clone()
 		data.Put("Pos", nbt.NewList(nbt.Double, spot.X, spot.Y, spot.Z)).Put("Rotation", nbt.NewList(nbt.Float, s.rand.Float32()*360, float32(0)))
@@ -66,7 +67,7 @@ func (s *Entities) Uncage(l *tick.Level, at geom.BlockPos, c *Caged) (e *entity.
 		if s.Enter(e, l) != nil {
 			return nil, false
 		}
-	} else if !s.appear(e, l, FromCage) {
+	} else if !s.appear(e, l, c.Why) {
 		return nil, false
 	}
 	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.poof})

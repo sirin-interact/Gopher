@@ -10,6 +10,7 @@ import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.SpawnerSpawnEvent;
+import org.bukkit.event.entity.TrialSpawnerSpawnEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -40,6 +41,11 @@ public final class GrottoPlugin extends JavaPlugin implements Listener {
             saw("the spawner at " + place(spawner.getBlock()) + " of " + spawner.getSpawnedType() + " let out number " + released + ", "
                     + event.getEntityType());
         }
+    }
+
+    @EventHandler
+    void tried(TrialSpawnerSpawnEvent event) {
+        saw("the trial at " + place(event.getTrialSpawner().getBlock()) + " send " + event.getEntityType());
     }
 
     @EventHandler

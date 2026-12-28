@@ -71,8 +71,11 @@ func (b *Beings) Describe(e *entity.Entity) blocks.Being {
 			d.Firm = l.Value(b.firm)
 		}
 	}
-	if p, ok := e.Logic.(*entities.Player); ok && p.Mode == entities.Spectator {
-		return blocks.Being{Eyes: eyes, BlastOff: true}
+	if p, ok := e.Logic.(*entities.Player); ok {
+		if p.Mode == entities.Spectator {
+			return blocks.Being{Eyes: eyes, BlastOff: true}
+		}
+		d.Creative = p.Mode == entities.Creative
 	}
 	return d
 }

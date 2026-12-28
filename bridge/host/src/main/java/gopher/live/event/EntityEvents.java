@@ -25,6 +25,7 @@ import org.bukkit.ExplosionResult;
 import org.bukkit.Location;
 import org.bukkit.block.Block;
 import org.bukkit.block.CreatureSpawner;
+import org.bukkit.block.TrialSpawner;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.damage.DamageType;
 import org.bukkit.entity.Entity;
@@ -63,6 +64,7 @@ import org.bukkit.event.entity.PotionSplashEvent;
 import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.entity.ProjectileLaunchEvent;
 import org.bukkit.event.entity.SpawnerSpawnEvent;
+import org.bukkit.event.entity.TrialSpawnerSpawnEvent;
 import org.bukkit.event.hanging.HangingBreakByEntityEvent;
 import org.bukkit.event.hanging.HangingBreakEvent;
 import org.bukkit.event.hanging.HangingPlaceEvent;
@@ -104,7 +106,8 @@ final class EntityEvents {
         bridge.on(Events.ProjectileLaunch.NUMBER, EntityEvents::launched, ProjectileLaunchEvent.class,
                 EntitySpawnEvent.class);
         bridge.on(Events.CreatureSpawn.NUMBER, EntityEvents::spawned, CreatureSpawnEvent.class, EntitySpawnEvent.class);
-        bridge.on(Events.SpawnerSpawn.NUMBER, EntityEvents::released, SpawnerSpawnEvent.class, EntitySpawnEvent.class);
+        bridge.on(Events.SpawnerSpawn.NUMBER, EntityEvents::released, SpawnerSpawnEvent.class,
+                TrialSpawnerSpawnEvent.class, EntitySpawnEvent.class);
         bridge.on(Events.EntityRegainHealth.NUMBER, EntityEvents::healed, EntityRegainHealthEvent.class);
         bridge.on(Events.ProjectileHit.NUMBER, EntityEvents::hit, ProjectileHitEvent.class);
         bridge.on(Events.VehicleDamage.NUMBER, EntityEvents::vehicleDamaged, VehicleDamageEvent.class);
@@ -223,8 +226,11 @@ final class EntityEvents {
     }
 
     private static void released(Events.SpawnerSpawn e) {
-        if (Wire.block(e.w(), e.block()).getState(false) instanceof CreatureSpawner spawner) {
-            EventBridge.call(e, new SpawnerSpawnEvent(Live.entities().of(e.info()), spawner));
+        Entity entity = Live.entities().of(e.info());
+        switch (Wire.block(e.w(), e.block()).getState(false)) {
+            case CreatureSpawner spawner -> EventBridge.call(e, new SpawnerSpawnEvent(entity, spawner));
+            case TrialSpawner spawner -> EventBridge.call(e, new TrialSpawnerSpawnEvent(entity, spawner));
+            default -> { }
         }
     }
 

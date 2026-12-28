@@ -28,6 +28,7 @@ const (
 	Dispensed Reason = "DISPENSE_EGG"
 	ByPlugin  Reason = "CUSTOM"
 	FromCage  Reason = "SPAWNER"
+	FromTrial Reason = "TRIAL_SPAWNER"
 )
 
 // isMob reports whether a type is a being that is no player. Armor stands are none.

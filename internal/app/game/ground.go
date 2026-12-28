@@ -92,7 +92,11 @@ func (o others) Hatch(l *tick.Level, kind key.Key, at geom.Vec3) {
 }
 
 func (o others) Release(at blocks.Place, b *blocks.Brood) blocks.Birth {
-	e, crowded := o.entities.Uncage(at.Level, at.Pos, &entities.Caged{Being: b.Being, Rules: b.Rules, Reach: b.Reach, Crowd: b.Crowd})
+	why := entities.FromCage
+	if b.Trial {
+		why = entities.FromTrial
+	}
+	e, crowded := o.entities.Uncage(at.Level, at.Pos, &entities.Caged{Being: b.Being, Rules: b.Rules, Reach: b.Reach, Crowd: b.Crowd, Why: why})
 	switch {
 	case crowded:
 		return blocks.Crowded
@@ -100,6 +104,7 @@ func (o others) Release(at blocks.Place, b *blocks.Brood) blocks.Birth {
 		return blocks.NoRoom
 	}
 	o.blocks.Track(at.Level, e)
+	b.Born = e
 	return blocks.Born
 }
 

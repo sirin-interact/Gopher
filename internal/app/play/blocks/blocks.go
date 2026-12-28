@@ -128,6 +128,7 @@ type Being struct {
 	InTheWay bool    // no block may be put where it is
 	Weighs   bool    // presses plates and strings
 	BlastOff bool    // explosions do nothing to it
+	Creative bool    // plays in creative mode
 	Firm     float64 // share of the push of an explosion it resists
 }
 

@@ -11,7 +11,7 @@ func TestUncage(t *testing.T) {
 	count := func(b *lab, kind string, rules *nbt.Compound) (n int) {
 		cage := geom.BlockPos{Y: 70}
 		for range 400 {
-			e, crowded := b.Uncage(b.level, cage, &Caged{Being: nbt.NewCompound().Put("id", kind), Rules: rules, Reach: 4, Crowd: 6})
+			e, crowded := b.Uncage(b.level, cage, &Caged{Being: nbt.NewCompound().Put("id", kind), Rules: rules, Reach: 4, Crowd: 6, Why: FromCage})
 			if e != nil {
 				n++
 				if d := e.Body.Pos.X - 0.5; d < -4 || d > 4 {

@@ -2,16 +2,19 @@ package blocks
 
 import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // Brood is what a spawner tries to let out.
 type Brood struct {
-	Being *nbt.Compound // saved form of an entity
-	Rules *nbt.Compound // where it may appear, nil for the rules of its kind
-	Reach int32         // blocks around the spawner
-	Crowd int32         // so many of its kind there are enough
+	Being *nbt.Compound  // saved form of an entity
+	Rules *nbt.Compound  // where it may appear, nil for the rules of its kind
+	Reach int32          // blocks around the spawner
+	Crowd int32          // so many of its kind there are enough
+	Trial bool           // it is for a trial spawner
+	Born  *entity.Entity // what came out
 }
 
 // Birth says what became of an attempt of a spawner.
