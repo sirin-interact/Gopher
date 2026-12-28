@@ -936,3 +936,23 @@ func TestLongCommandsInTheLog(t *testing.T) {
 		t.Errorf("%d bytes in the log, the end is %q", len(said), said[max(0, len(said)-30):])
 	}
 }
+
+func TestManyMessagesAreSharedOutOverTicks(t *testing.T) {
+	r := newRig(t, nil)
+	var got []int32
+	Handle(r.Service, func(_ *Player, m in.Pong) { got = append(got, m.ID) })
+	c := r.ready("Steve")
+	const all = 5*mostAtOnce + 7
+	for i := range int32(all) {
+		c.push(in.Pong{ID: i})
+	}
+	for tick := 1; len(got) < all; tick++ {
+		before := len(got)
+		if r.step(); len(got)-before > mostAtOnce || len(got) == before {
+			t.Fatalf("tick %d deals with %d messages", tick, len(got)-before)
+		}
+	}
+	if !slices.IsSorted(got) {
+		t.Error("the messages came in another order")
+	}
+}
