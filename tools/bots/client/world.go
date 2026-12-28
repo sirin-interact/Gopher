@@ -244,7 +244,18 @@ func (b *Bot) onBlockEntity(r *layout.Reader) error {
 	if block := b.game.data.BlockOf(s); block.Entity != kind {
 		return fmt.Errorf("%s at %v has no block entity of type %d", block.Key, p, kind)
 	}
+	if b.world.written == nil {
+		b.world.written = map[geom.BlockPos]string{}
+	}
+	b.world.written[p] = string(r.Rest())
 	return nil
+}
+
+// Written returns the last data of the block entity at p that came in a packet of its own, as it was on the wire.
+func (b *Bot) Written(p geom.BlockPos) string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.world.written[p]
 }
 
 func (b *Bot) onBlockEvent(r *layout.Reader) error {

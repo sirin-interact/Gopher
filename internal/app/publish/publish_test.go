@@ -959,3 +959,47 @@ func TestOldNewsIsNotSentAgain(t *testing.T) {
 	r.join(l, 40, 0, 2)
 	r.settled()
 }
+
+// Edits of whole areas come as chunks, at the speed at which clients take chunks, or they would lose the connection.
+func TestLargeEditsComeAsChunks(t *testing.T) {
+	r := newRig(t, 2, nil)
+	l := r.addLevel(16)
+	r.loadAround(l, 6)
+	near := r.join(l, 8, 8, 4)
+	r.settled()
+	cow := r.spawn(l, cowType, 20, 8)
+	r.step()
+	var cells [world.Volume]uint16
+	for turn := range 3 {
+		for i := range cells {
+			cells[i] = uint16(1 + (i+turn)%60)
+		}
+		before := near.bytes
+		for z := int32(-4); z <= 4; z++ {
+			for x := int32(-4); x <= 4; x++ {
+				c := l.Blocks.Column(geom.ChunkPos{X: x, Z: z})
+				for section := 1; section < 15; section++ {
+					if n, ok := c.Replace(section, &cells); n == 0 || !ok {
+						t.Fatal("nothing changed")
+					}
+				}
+			}
+		}
+		r.step()
+		if sent := near.bytes - before; sent > 1<<20 {
+			t.Errorf("%d bytes in one tick", sent)
+		}
+		l.Blocks.Set(geom.BlockPos{X: 17, Y: 3, Z: 1}, registry.State(7+turn)) // while chunks still wait
+		r.moveTo(l, cow, 20+float64(turn), 9)
+	}
+	for range 100 {
+		r.step()
+	}
+	if near.again != 0 {
+		t.Errorf("%d chunks come for ever", near.again)
+	}
+	near.check()
+	r.moveTo(l, near.body, 40, 8)
+	r.settled()
+	near.check()
+}

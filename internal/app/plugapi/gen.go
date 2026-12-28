@@ -158,6 +158,14 @@ type ListEntry struct {
 	Source string
 }
 
+type Cells struct {
+	X      int32
+	Y      int32
+	Z      int32
+	Mask   []byte
+	States []byte
+}
+
 type Err uint8
 
 const (
@@ -1068,6 +1076,9 @@ type Core interface {
 	BoardMembers(b int32, team string, add []string, del []string) (int32, error)                                              // op 420, sync
 	PlayerBoard(p int32, b int32) error                                                                                        // op 421, sync
 	PlayerSetProfile(p int32, profile Profile) error                                                                           // op 450, main
+	BlockEdit(w int32, list []Cells) ([]int32, error)                                                                          // op 490, main, loads
+	BlockReact(w int32, list []Cells, placed bool, neighbours bool) error                                                      // op 491, main
+	BlockFit(w int32, p geom.BlockPos, s registry.State) (registry.State, error)                                               // op 492, main, loads
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.
@@ -1346,5 +1357,10 @@ func (Unsupported) BoardRemoveTeam(int32, string) error              { return Er
 func (Unsupported) BoardMembers(int32, string, []string, []string) (ret int32, err error) {
 	return ret, ErrUnsupported
 }
-func (Unsupported) PlayerBoard(int32, int32) error        { return ErrUnsupported }
-func (Unsupported) PlayerSetProfile(int32, Profile) error { return ErrUnsupported }
+func (Unsupported) PlayerBoard(int32, int32) error                    { return ErrUnsupported }
+func (Unsupported) PlayerSetProfile(int32, Profile) error             { return ErrUnsupported }
+func (Unsupported) BlockEdit(int32, []Cells) (ret []int32, err error) { return ret, ErrUnsupported }
+func (Unsupported) BlockReact(int32, []Cells, bool, bool) error       { return ErrUnsupported }
+func (Unsupported) BlockFit(int32, geom.BlockPos, registry.State) (ret registry.State, err error) {
+	return ret, ErrUnsupported
+}

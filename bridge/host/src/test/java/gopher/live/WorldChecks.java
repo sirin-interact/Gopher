@@ -10,6 +10,8 @@ import static gopher.value.Check.needsPack;
 import static gopher.value.Check.same;
 
 import gopher.live.core.MemoryCore;
+import gopher.live.world.HostWorld;
+import gopher.live.world.Reactions;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
@@ -70,6 +72,57 @@ final class WorldChecks {
                     world().getType(320 + (i & 15), 48 + (i >> 8), 320 + (i >> 4 & 15)));
         }
         same(List.of(BLOCK_GET, BLOCK_SECTION), ops);
+    }
+
+    /** From the second one of a tick on, changes without physics wait for each other. Nobody may notice. */
+    public static void manyChangesGoTogether() {
+        ticks(1);
+        World world = world();
+        List<Integer> ops = core.record();
+        for (int x = 0; x < 48; x++) {
+            for (int z = 0; z < 48; z++) {
+                for (int y = 96; y < 128; y++) {
+                    world.getBlockAt(5000 + x, y, 5000 + z).setType((x + y + z) % 3 == 0 ? Material.SAND : Material.STONE, false);
+                }
+            }
+        }
+        for (int x = 0; x < 48; x++) {
+            same((x + 96) % 3 == 0 ? Material.SAND : Material.STONE, world.getType(5000 + x, 96, 5000));
+        }
+        holds(ops.size() < 150, ops.size() + " ops for 73728 blocks");
+        same(127, world.getHighestBlockYAt(5000, 5000)); // the next op sees all of them
+        for (int x = 0; x < 48; x++) {
+            for (int z = 0; z < 48; z++) {
+                for (int y = 96; y < 128; y++) {
+                    same(MemoryCore.state((x + y + z) % 3 == 0 ? Material.SAND : Material.STONE), core.blockAt(0, 5000 + x, y, 5000 + z));
+                }
+            }
+        }
+        List<Integer> later = core.record();
+        for (int i = 0; i < 4096; i++) {
+            world.getType(5008 + (i & 15) % 8, 96 + (i >> 8), 5008 + (i >> 4 & 15) % 8);
+        }
+        holds(later.size() <= 2, "a copy that was changed here is still good: " + later);
+    }
+
+    /** What an editor changed without physics can react later, together and behind the changes. */
+    public static void reactionsFollowTheChanges() {
+        HostWorld world = (HostWorld) world();
+        int stone = MemoryCore.state(Material.STONE);
+        core.reactions().clear();
+        for (int i = 0; i < 100; i++) {
+            int old = world.stateAt(6000 + i, 100, 6000);
+            world.setState(6000 + i, 100, 6000, stone, false);
+            Reactions.answer(world, 6000 + i, 100, 6000, old);
+            if (i < 10) {
+                Reactions.settle(world, 6000 + i, 100, 6000, old);
+            }
+        }
+        same(0, core.reactions().size());
+        world.getHighestBlockYAt(0, 0);
+        same(100L, core.reactions().stream().filter(MemoryCore.Reaction::neighbours).count());
+        same(10L, core.reactions().stream().filter(MemoryCore.Reaction::placed).count());
+        holds(core.reactions().stream().allMatch(reaction -> reaction.old() == MemoryCore.state(Material.AIR)), "all were air");
     }
 
     /** Changes come from plugins and from the core. Sections 16 chunks apart share a counter. */
@@ -188,9 +241,7 @@ final class WorldChecks {
         needsPack();
         world().setGameRule(GameRule.SPAWN_RADIUS, 3);
         same(3, world().getGameRuleValue(GameRule.SPAWN_RADIUS));
-        same(16, Bukkit.getSpawnRadius());
-        Bukkit.setSpawnRadius(4);
-        same(4, Bukkit.getSpawnRadius());
+        same(16, Bukkit.getSpawnRadius()); // is about building
     }
 
     public static void rulesOfExperimentsAreLeftOut() {

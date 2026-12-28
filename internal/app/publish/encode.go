@@ -89,7 +89,11 @@ func (w *worker) encode(c *cell) {
 		c.frame = w.uncover(c.frame, c) // first, so that nobody sees them wrong through a new hole
 	}
 	c.frame = append(c.frame, c.events...) // before the changes, which bring the latest data of block entities
-	if c.column != nil {
+	switch {
+	case c.column == nil:
+	case manyChanged(c.column):
+		c.again = true
+	default:
 		c.frame = w.changed(c.frame, c)
 	}
 	c.holes = 0
@@ -208,6 +212,17 @@ func (w *worker) introduce(l *level, t *tracked) *buf.Frame {
 		return f
 	}
 	return buf.Get(0)
+}
+
+// manyChanges is how many blocks of a chunk may change in a tick before clients get all of the chunk again, which is shorter.
+const manyChanges = world.Volume
+
+func manyChanged(col *world.Column) bool {
+	n := 0
+	for sections := col.ChangedSections(); sections != 0; sections &= sections - 1 {
+		n += col.ChangedCells(bits.TrailingZeros64(sections)).Len()
+	}
+	return n >= manyChanges
 }
 
 // changed appends the blocks of a column that changed, and prepares its light for viewers who cannot compute it.

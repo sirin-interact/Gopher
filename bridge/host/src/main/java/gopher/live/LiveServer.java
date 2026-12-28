@@ -83,7 +83,6 @@ public abstract class LiveServer extends ValueServer {
 
     private final TickClock clock = new TickClock();
     private Recipes recipes;
-    private Integer spawnRadius;
     private ScoreboardManager scoreboards;
 
     TickClock clock() {
@@ -625,14 +624,15 @@ public abstract class LiveServer extends ValueServer {
         return -1;
     }
 
+    /** How far the protection of the spawn reaches, not the game rule about where players appear. */
     @Override
     public int getSpawnRadius() {
-        return spawnRadius == null ? ServerState.number("spawnProtection") : spawnRadius;
+        return ServerState.number("spawnProtection");
     }
 
     @Override
     public void setSpawnRadius(int radius) {
-        spawnRadius = radius;
+        ServerState.set("spawnProtection", radius);
     }
 
     @Override

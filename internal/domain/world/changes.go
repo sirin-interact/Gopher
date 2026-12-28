@@ -6,14 +6,27 @@ import (
 	"slices"
 	"sync"
 	"unsafe"
+
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
 
 // Cells is a set of cells of one section.
 type Cells [Volume / 64]uint64
 
+// Add puts a cell into the set.
+func (s *Cells) Add(i int) { s.add(i) }
+
 func (s *Cells) add(i int) { s[i>>6&63] |= 1 << (i & 63) }
 
 func (s *Cells) Has(i int) bool { return s[i>>6&63]>>(i&63)&1 != 0 }
+
+// Len returns how many cells there are.
+func (s *Cells) Len() (n int) {
+	for _, word := range s {
+		n += bits.OnesCount64(word)
+	}
+	return n
+}
 
 // Each calls f for every cell in ascending order.
 func (s *Cells) Each(f func(i int)) {
@@ -128,6 +141,33 @@ func (c *Column) changed(section, i int, relight bool) {
 	}
 }
 
+// changedMany is changed for a set of cells.
+func (c *Column) changedMany(section int, cells, relight *Cells) {
+	c.touch()
+	ch := &c.changes
+	w := ch.world
+	if w == nil {
+		c.LightValid = c.LightValid && *relight == Cells{}
+		return
+	}
+	m := ch.marks[section]
+	if m == nil {
+		m = w.touched.take()
+		ch.marks[section] = m
+	}
+	for i := range cells {
+		m.blocks[i] |= cells[i]
+		m.relight[i] |= relight[i]
+	}
+	ch.blocks |= 1 << uint(section)
+	if *relight != (Cells{}) {
+		ch.relight |= 1 << uint(section)
+	}
+	if w.watch != nil {
+		w.watch(c.Pos.X, int32(section-1)+w.minY>>4, c.Pos.Z)
+	}
+}
+
 // Changed returns the columns changed since ClearChanges, ordered by z, then x. The slice is valid until the next change.
 func (w *World) Changed() []*Column {
 	slices.SortFunc(w.touched.cols, func(a, b *Column) int {
@@ -164,6 +204,13 @@ func (c *Column) ChangedSections() uint64 { return c.changes.blocks }
 
 // ChangedCells returns the changed blocks of a section named by ChangedSections.
 func (c *Column) ChangedCells(section int) *Cells { return &c.changes.marks[section].blocks }
+
+// Changed reports whether the block at p has changed since ClearChanges.
+func (c *Column) Changed(p geom.BlockPos) bool {
+	rel := p.Y - c.Dim.MinY
+	i := int(rel>>4) + 1
+	return c.changes.blocks>>uint(i)&1 != 0 && c.ChangedCells(i).Has(cell(p.X, rel, p.Z))
+}
 
 // ChangedLight has a bit for every index of Sec whose light changed.
 func (c *Column) ChangedLight(l Light) uint64 { return c.changes.light[l] }

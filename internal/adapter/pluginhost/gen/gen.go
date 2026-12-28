@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x868c94a3bebb61c7
+const Schema uint64 = 0x2e466c85bd35931
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -504,7 +504,24 @@ func readListEntry(args *msg.Reader) (v plugapi.ListEntry) {
 	return v
 }
 
-var ops = [451]Op{
+func writeCells(res *msg.Writer, v plugapi.Cells) {
+	res.I32(v.X)
+	res.I32(v.Y)
+	res.I32(v.Z)
+	res.Bytes(v.Mask)
+	res.Bytes(v.States)
+}
+
+func readCells(args *msg.Reader) (v plugapi.Cells) {
+	v.X = args.I32()
+	v.Y = args.I32()
+	v.Z = args.I32()
+	v.Mask = args.Bytes()
+	v.States = args.Bytes()
+	return v
+}
+
+var ops = [493]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -668,6 +685,9 @@ var ops = [451]Op{
 	420: {Name: "board.members", Thread: Sync, Oneway: false, run: opBoardMembers},
 	421: {Name: "player.board", Thread: Sync, Oneway: false, run: opPlayerBoard},
 	450: {Name: "player.setProfile", Thread: Main, Oneway: false, run: opPlayerSetProfile},
+	490: {Name: "block.edit", Thread: Main, Oneway: false, run: opBlockEdit},
+	491: {Name: "block.react", Thread: Main, Oneway: false, run: opBlockReact},
+	492: {Name: "block.fit", Thread: Main, Oneway: false, run: opBlockFit},
 }
 
 func opServerOnline(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
@@ -2635,6 +2655,44 @@ func opPlayerSetProfile(core plugapi.Core, args *msg.Reader, res *msg.Writer) er
 	err := core.PlayerSetProfile(p, profile)
 	res.Reset()
 	return err
+}
+
+func opBlockEdit(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, list := args.I32(), readList(args, 20, readCells)
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.BlockEdit(w, list)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, (*msg.Writer).I32)
+	return nil
+}
+
+func opBlockReact(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, list, placed, neighbours := args.I32(), readList(args, 20, readCells), args.Bool(), args.Bool()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.BlockReact(w, list, placed, neighbours)
+	res.Reset()
+	return err
+}
+
+func opBlockFit(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, p, s := args.I32(), args.Pos(), args.State()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.BlockFit(w, p, s)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.State(ret)
+	return nil
 }
 
 const (
