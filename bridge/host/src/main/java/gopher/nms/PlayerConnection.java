@@ -39,6 +39,8 @@ final class PlayerConnection implements PlayerChannel.Wire {
     private Protocols.Phase inbound;
     private Protocols.Phase outbound;
     private boolean diverted;
+    /** Packets of the core come through here. Until then it has some that those of plugins must not overtake. */
+    private boolean passing;
     private boolean answered;
     private boolean wantsObjects;
     private boolean closedByCore;
@@ -78,6 +80,7 @@ final class PlayerConnection implements PlayerChannel.Wire {
     void answer(boolean everybody) {
         answered = true;
         diverted = everybody || isTouched();
+        passing = diverted;
         connections.send(Layout.PACKET_ANSWER, id, new byte[] {(byte) (diverted ? 1 : 0)});
     }
 
@@ -125,6 +128,10 @@ final class PlayerConnection implements PlayerChannel.Wire {
 
     /** Only plugins at the end of the pipeline get the packet as an object, because reading it takes time. */
     void serverPacket(ByteBuf packet) {
+        if (!passing) {
+            channel.flush();
+            passing = true;
+        }
         if (outbound == null) {
             packet.release();
             return;
@@ -248,7 +255,7 @@ final class PlayerConnection implements PlayerChannel.Wire {
 
     @Override
     public void packet(ByteBuf packet) {
-        connections.send(Layout.PACKET_OUT, id, packet);
+        connections.send(passing ? Layout.PACKET_OUT : Layout.PACKET_INJECT, id, packet);
     }
 
     void closeFromCore() {

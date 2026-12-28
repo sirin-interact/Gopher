@@ -79,7 +79,8 @@ const (
 	PacketOpen    = 1 + iota // down: somebody connects, payload: his address
 	PacketAnswer             // up: u8, whether plugins want to see this connection
 	PacketIn                 // from the client: down before the plugins, up after them
-	PacketOut                // to the client: down before the plugins, up after them or from them
+	PacketOut                // to the client: down before the plugins, up after them
+	PacketInject             // up: from a plugin that has not seen what the server sent before, so it goes behind that
 	PacketMark               // comes back when everything before it has passed
 	PacketDivert             // up: from now on plugins want to see this connection
 	PacketPlaying            // down: the login is over, payload: uuid of the player

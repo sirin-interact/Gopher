@@ -302,7 +302,7 @@ func TestPluginsSend(t *testing.T) {
 	s, p := pair(t, h)
 	var injected [][]byte
 	s.Playing([16]byte{1}, func(frame []byte) { injected = append(injected, frame) })
-	if err := h.Receive(ring.PacketOut, s.id, []byte("hologram")); err != nil {
+	if err := h.Receive(ring.PacketInject, s.id, []byte("hologram")); err != nil {
 		t.Fatal(err)
 	}
 	if len(injected) != 1 || string(injected[0]) != "\x08hologram" {
@@ -311,6 +311,10 @@ func TestPluginsSend(t *testing.T) {
 	h.Receive(ring.PacketDivert, s.id, nil)
 	s.send("first")
 	p.want("first+")
+	h.Receive(ring.PacketInject, s.id, []byte("early"))
+	if len(injected) != 2 {
+		t.Fatal("a packet from before the detour overtakes those of the server")
+	}
 	h.Receive(ring.PacketOut, s.id, []byte("hologram"))
 	p.want("hologram")
 	h.Receive(ring.PacketIn, s.id, []byte("forged"))
@@ -447,7 +451,7 @@ func TestStrangeRecords(t *testing.T) {
 	attach(t, h, true)
 	s, _ := pair(t, h)
 	for _, r := range []record{
-		{ring.PacketAnswer, s.id, nil}, {ring.PacketMark, s.id, []byte{1}}, {ring.PacketIn, s.id, nil}, {ring.PacketOut, s.id, nil}, {99, s.id, nil},
+		{ring.PacketAnswer, s.id, nil}, {ring.PacketMark, s.id, []byte{1}}, {ring.PacketIn, s.id, nil}, {ring.PacketOut, s.id, nil}, {ring.PacketInject, s.id, nil}, {99, s.id, nil},
 	} {
 		if h.Receive(r.method, r.connection, r.body) == nil {
 			t.Errorf("record %d with %d bytes was taken", r.method, len(r.body))

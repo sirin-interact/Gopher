@@ -132,11 +132,15 @@ func (h *Hub) Receive(method uint16, connection uint32, body []byte) error {
 			return errors.New("empty packet for the server")
 		}
 		c.toServer(body)
-	case ring.PacketOut:
+	case ring.PacketOut, ring.PacketInject:
 		if len(body) == 0 {
 			return errors.New("empty packet for a client")
 		}
-		c.toClient(body)
+		if method == ring.PacketOut {
+			c.out.add(plainPacket, body)
+		} else {
+			c.insert(body)
+		}
 	case ring.PacketMark:
 		if len(body) != markSize {
 			return fmt.Errorf("mark of %d bytes", len(body))

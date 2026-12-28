@@ -43,10 +43,11 @@ public final class Layout {
     public static final int PACKET_ANSWER = 0x2;
     public static final int PACKET_IN = 0x3;
     public static final int PACKET_OUT = 0x4;
-    public static final int PACKET_MARK = 0x5;
-    public static final int PACKET_DIVERT = 0x6;
-    public static final int PACKET_PLAYING = 0x7;
-    public static final int PACKET_CLOSE = 0x8;
+    public static final int PACKET_INJECT = 0x5;
+    public static final int PACKET_MARK = 0x6;
+    public static final int PACKET_DIVERT = 0x7;
+    public static final int PACKET_PLAYING = 0x8;
+    public static final int PACKET_CLOSE = 0x9;
     public static final int CALL = 0x1;
     public static final int RETURN = 0x2;
     public static final int ONEWAY = 0x3;

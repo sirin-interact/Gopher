@@ -202,18 +202,15 @@ func (c *Conn) toServer(packet []byte) {
 	}
 }
 
-// toClient sends what comes from the plugins. While they do not see the packets of the server, theirs go behind those that
-// the server has queued already.
-func (c *Conn) toClient(packet []byte) {
+// insert sends a packet of a plugin behind those that the server has queued already.
+func (c *Conn) insert(packet []byte) {
 	c.mu.Lock()
-	inject := c.inject
-	if c.way == diverted || inject == nil {
+	inject, threshold := c.inject, c.threshold
+	c.mu.Unlock()
+	if inject == nil {
 		c.out.add(plainPacket, packet)
-		c.mu.Unlock()
 		return
 	}
-	threshold := c.threshold
-	c.mu.Unlock()
 	if framed, err := c.hub.frames.Append(nil, packet, threshold); err == nil {
 		inject(framed)
 	}
