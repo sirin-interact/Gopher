@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/scoreboard"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 func (c *client) digs(at geom.BlockPos) bool {
@@ -176,6 +177,29 @@ func TestWhatOperatorsRead(t *testing.T) {
 		a.settle()
 		if fromRemote := has(a, func(*out.SystemChat) bool { return true }); fromConsole == quiet || fromRemote == quiet {
 			t.Errorf("quiet %v: an operator reads the console %v and RCON %v", quiet, fromConsole, fromRemote)
+		}
+	}
+}
+
+func TestAnswersToUnknownCommands(t *testing.T) {
+	for own, want := range map[string]int{"What?": 1, "": 0} {
+		reply := text.Plain(own)
+		r := startWithHost(t, newDisk(testData()), &host{own: "greet"}, func(o *Options) { o.Unknown = &reply })
+		a := r.join("Alice")
+		a.read()
+		a.got = nil
+		a.push(in.RunCommand{Line: "nonsense"})
+		a.settle()
+		said := 0
+		for _, m := range a.read() {
+			if m, ok := m.(*out.SystemChat); ok {
+				if said++; plain(m.Text) != plain(reply) {
+					t.Errorf("got %s", plain(m.Text))
+				}
+			}
+		}
+		if said != want {
+			t.Errorf("%q: %d messages, want %d", own, said, want)
 		}
 	}
 }

@@ -143,7 +143,13 @@ func (c crossing) Run(p *session.Player, line string) {
 // unknown answers a line that is nobody's command.
 func (a *API) unknown(sender int32, line string, say func(text.Text)) {
 	message := text.Text{Value: nbt.NewCompound().Put("translate", "command.unknown.command").Put("color", "red")}
-	e := event.UnknownCommand{Sender: sender, Line: line, Message: &message}
+	if own := a.game.Unknown; own != nil {
+		message = *own
+	}
+	e := event.UnknownCommand{Sender: sender, Line: line}
+	if message.Value != "" {
+		e.Message = &message
+	}
 	if a.bus.Wants(event.KindUnknownCommand) {
 		a.bus.Fire(&e)
 	}

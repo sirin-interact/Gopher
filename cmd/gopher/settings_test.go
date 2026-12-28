@@ -230,7 +230,8 @@ func TestMessagesWithPlugins(t *testing.T) {
 		if err := bob.Dig(soon(t), geom.BlockPos{X: 2, Y: -61, Z: 2}, geom.Up); err != nil {
 			t.Errorf("an operator cannot dig near the spawn: %v", err)
 		}
-		r.stop()
+		r.command("stop") // the log is not clean, a handler of this plugin fails on purpose
+		r.wantEnd(0)
 	})
 }
 
