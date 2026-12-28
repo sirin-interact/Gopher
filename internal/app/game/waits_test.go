@@ -161,6 +161,30 @@ func TestCommandsGiveUpOnSlowLand(t *testing.T) {
 	r.must("summon minecraft:cow 1600 5 1600")
 }
 
+// TestASlowDiskHoldsUpNobody saves while the disk does not answer, first during play and then at the end.
+func TestASlowDiskHoldsUpNobody(t *testing.T) {
+	tap := newTap(t)
+	d := newDisk(testData())
+	r := start(t, d, nil)
+	a := r.join("Alice")
+	d.chunks.mu.Lock()
+	d.chunks.saves = func() { <-tap.gate }
+	d.chunks.mu.Unlock()
+	r.must("setblock 5 4 5 minecraft:stone")
+	r.run("save-all flush")
+	a.wait(40)
+	a.inbox.Closed(nil)
+	r.until("the end of Alice", func() bool { return len(r.sessions.Players()) == 0 })
+	r.join("Alice").wait(5)
+	r.server.Stop(server.Command)
+	r.until("a word", func() bool { return r.log.count("Still saving") > 0 })
+	tap.open()
+	r.stop(server.ExitOK)
+	if im := d.chunks.images[geom.ChunkPos{}]; im == nil {
+		t.Error("the spawn is not saved")
+	}
+}
+
 // newestVersion runs a test for what is the same in every version.
 func newestVersion(t *testing.T, test func(*testing.T, *rig)) {
 	packs, _ := filepath.Glob(filepath.Join(os.Getenv("GOPHER_PACK_DIR"), "*.gvp"))

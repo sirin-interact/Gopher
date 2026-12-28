@@ -17,7 +17,7 @@ public final class PatientPlugin extends JavaPlugin {
         int x = Integer.parseInt(arguments[0]);
         int count = Integer.parseInt(arguments[1]);
         for (int z = 0; z < count; z++) {
-            Chunk chunk = world.getChunkAt(x, z);
+            Chunk chunk = world.getChunkAt(x, z, true);
             if (!chunk.isLoaded() || chunk.getX() != x || chunk.getZ() != z) {
                 throw new IllegalStateException("chunk " + x + " " + z + " is not there");
             }
