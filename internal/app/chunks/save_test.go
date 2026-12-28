@@ -328,6 +328,26 @@ func TestOneBadFileDoesNotStopSaving(t *testing.T) {
 	}
 }
 
+// TestBusyDiskHealsToo has always something to write, as on a slow disk with many players.
+func TestBusyDiskHealsToo(t *testing.T) {
+	f := open(t, func(f *fixture) { f.interval = 20 })
+	l := f.level(0)
+	f.Ticket(l, at(0, 0), 1, 0)
+	f.Ticket(l, at(40, 0), 1, 0)
+	f.until("loaded", func() bool { return f.allIn(at(0, 0), 1) && f.allIn(at(40, 0), 1) })
+	must(t, f.save())
+	f.disk.set(func() { f.disk.bad = map[[2]int32]bool{{0, 0}: true} })
+	f.put(geom.BlockPos{X: 1, Z: 1}, stone)
+	f.until("the failure", func() bool { return len(f.failing) > 0 })
+	f.disk.set(func() { f.disk.bad = nil })
+	f.disk.pace(func() time.Duration { return 5 * time.Millisecond })
+	f.until("another attempt", func() bool {
+		f.put(geom.BlockPos{X: 40 << 4, Z: int32(f.now & 15)}, []registry.State{stone, dirt}[f.now>>4&1])
+		f.Service.save(f.levels[0], f.levels[0].chunks[at(40, 0)])
+		return len(f.failing) == 0
+	})
+}
+
 func TestSavingGoesBeforeLoading(t *testing.T) {
 	f := open(t, func(f *fixture) { f.workers = 1 })
 	l := f.level(0)

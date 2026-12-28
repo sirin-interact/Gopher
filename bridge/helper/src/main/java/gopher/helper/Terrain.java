@@ -23,7 +23,7 @@ final class Terrain {
     private static final long TICK = TimeUnit.MILLISECONDS.toNanos(50);
     private static final long PAUSE = TimeUnit.MILLISECONDS.toNanos(1);
     private static final long QUIET = TimeUnit.SECONDS.toNanos(5);
-    /** So long nothing may happen to a chunk under way. The rounds make sure that it is not only the machine that is busy with others. */
+    /** So long nothing may happen to a chunk under way while no worker does anything. The rounds make sure that this thread had its turns. */
     private static final long STUCK = TimeUnit.MINUTES.toNanos(2);
     private static final int STUCK_ROUNDS = 5000;
     private static final long GAME = 200L << 20;
@@ -141,7 +141,11 @@ final class Terrain {
                 worked = now;
                 kept = false;
                 if (++rounds > STUCK_ROUNDS && now - moved > STUCK) {
-                    Main.crash(new IllegalStateException("the generator is stuck"));
+                    if (!isComputing()) {
+                        Main.crash(new IllegalStateException("the generator is stuck"));
+                    }
+                    moved = now;
+                    rounds = 0;
                 }
             } else if (!kept && now - worked > QUIET) {
                 dimensions.values().forEach(Dimension::keep);
@@ -151,6 +155,16 @@ final class Terrain {
                 LockSupport.parkNanos(this, now - worked < TICK ? PAUSE : TICK);
             }
         }
+    }
+
+    /** Reports whether a worker of the game is at work. On a busy machine one step can take minutes, because everybody else goes first. */
+    private static boolean isComputing() {
+        for (Thread thread : Thread.getAllStackTraces().keySet()) {
+            if (thread.getName().contains("Worker") && thread.getState() == Thread.State.RUNNABLE) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean isBusy() {

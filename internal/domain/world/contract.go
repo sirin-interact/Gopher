@@ -62,6 +62,7 @@ type Dimension struct {
 	Sections int32 // without the two light-only sections
 	SkyLight bool
 	Coord    float64
+	Logical  int32 // height that portals keep to, such as below the roof of the nether; 0 for all of it
 
 	mem memory
 }

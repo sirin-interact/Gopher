@@ -136,7 +136,7 @@ func (s *Service) arrive(r *request) {
 	case c.loads == 0:
 		delete(lv.chunks, c.pos)
 	default:
-		s.report(lv, c, err)
+		s.report(lv, r, err)
 		s.failed.push(deadline{spot{lv, c.pos}, s.now + retryAfter})
 	}
 	r.err = err
@@ -159,7 +159,7 @@ func (s *Service) join(lv *level, c *chunk, r *request) error {
 	if s.arrival != nil {
 		s.progress()
 	}
-	if s.stalled && r.errand.lane != nil {
+	if s.worked = max(s.worked, r.answered); s.stalled && r.answered > s.refused {
 		s.stalled = false
 		s.log.Infof("Land can be made again")
 	}
@@ -188,13 +188,14 @@ func (s *Service) answer(lv *level, c *chunk, err error) {
 }
 
 // report logs a failure the first time. Whoever makes or upgrades chunks usually fails everywhere, so every reason is quoted once.
-func (s *Service) report(lv *level, c *chunk, err error) {
+func (s *Service) report(lv *level, r *request, err error) {
+	c := r.chunk
 	var no refused
 	var down port.Unavailable
 	switch {
 	case errors.Is(err, ErrStorage), errors.Is(err, context.Canceled):
 	case errors.As(err, &down):
-		if !s.stalled {
+		if s.refused = max(s.refused, r.answered); !s.stalled && r.asked >= s.worked { // others may have had an answer since
 			s.stalled = true
 			s.log.Errorf("New land and land from older versions has to wait, everything else can be played: %v", down)
 		}
