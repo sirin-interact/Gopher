@@ -135,9 +135,10 @@ func (s *Service) fails(lv *level, p geom.ChunkPos) bool {
 
 // probe tries a write to every broken file every ten seconds.
 func (s *Service) probe() {
-	if len(s.failing) == 0 || s.now < s.probeAt || s.writes.bytes.Load() > 0 {
+	if len(s.failing) == 0 || s.now < s.probeAt {
 		return
 	}
+	idle := s.writes.bytes.Load() == 0
 	s.collect()
 	s.probeAt = s.now + retryAfter
 	tried := map[fileKey]bool{}
@@ -154,7 +155,7 @@ func (s *Service) probe() {
 		}
 	}
 	for f := range s.failing {
-		if !tried[f] { // nothing is left to write there
+		if !tried[f] && idle { // nothing is left to write there
 			delete(s.failing, f)
 		}
 	}
