@@ -37,7 +37,6 @@ public final class EventSamples {
             Map.entry("ProjectileHit.id", "arrow"), Map.entry("PotionSplash.id", "splash_potion"),
             Map.entry("HangingPlace.id", "item_frame"), Map.entry("HangingBreak.id", "item_frame"),
             Map.entry("VehicleDamage.id", "minecart"), Map.entry("VehicleMove.id", "minecart"),
-            Map.entry("VehicleCreate.id", "minecart"), Map.entry("VehicleDestroy.id", "minecart"),
             Map.entry("EntityPlace.id", "minecart"), Map.entry("FireworkExplode.id", "firework_rocket"),
             Map.entry("PlayerElytraBoost.id", "firework_rocket"),
             Map.entry("VehicleEnter.id", "minecart"), Map.entry("ItemSpawn.id", "item"),
