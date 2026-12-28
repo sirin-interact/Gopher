@@ -12,7 +12,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -77,7 +76,8 @@ final class ChunkForm {
                 blockEntities.add(complete);
             }
         }
-        return copy(data, Map.of("blockEntities", blockEntities));
+        // Another thread may be about to fill a height map. Whoever reads the chunk makes those that are missing.
+        return copy(data, Map.of("blockEntities", blockEntities, "heightmaps", Map.of()));
     }
 
     /** Creates a block entity that the generator only announced. */
@@ -94,9 +94,7 @@ final class ChunkForm {
 
     /** Leaves the light out, because the neighbours may still change it. */
     private Object finished(Finished finished, Object data) {
-        Map<?, ?> heights = new HashMap<>((Map<?, ?>) get(data, "heightmaps"));
-        heights.keySet().retainAll((Collection<?>) call(full, "heightmapsAfter")); // the others only serve the generator
-        Map<String, Object> changes = new HashMap<>(Map.of("chunkStatus", full, "lightCorrect", false, "heightmaps", heights));
+        Map<String, Object> changes = new HashMap<>(Map.of("chunkStatus", full, "lightCorrect", false));
         for (String tool : TOOLS) {
             changes.put(tool, null);
         }

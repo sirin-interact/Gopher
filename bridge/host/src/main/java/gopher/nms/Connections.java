@@ -1,6 +1,6 @@
 package gopher.nms;
 
-import static gopher.nms.Official.allocate;
+import static gopher.nms.Official.constant;
 import static gopher.nms.Official.create;
 import static gopher.nms.Official.type;
 
@@ -19,8 +19,10 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -28,6 +30,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -35,8 +38,6 @@ import java.util.logging.Logger;
 public final class Connections implements PacketPort.Receiver {
     private static final int PATIENCE_SECONDS = 5;
 
-    private final PacketPort port;
-    private final PacketLoop loop;
     private final Protocols protocols;
     private final Hollow hollow;
     private final Logger logger;
@@ -44,23 +45,30 @@ public final class Connections implements PacketPort.Receiver {
     private final Map<UUID, PlayerConnection> players = new ConcurrentHashMap<>();
     private final Map<Channel, PlayerConnection> waiting = new HashMap<>();
     private final Set<PlayerConnection> unflushed = new LinkedHashSet<>();
+    /** The number of the packet after which the client leaves the play phase. */
     private final int leavePlay;
+    /** The number of the packet around packets that belong together. */
+    private final int delimiter;
+    private PacketPort port;
+    private PacketLoop loop;
     private ChannelFuture gate;
     private ByteBuf pieces;
 
-    Connections(PacketPort port, Protocols protocols, Hollow hollow, Logger logger) {
-        this.port = port;
+    Connections(Protocols protocols, Hollow hollow, Logger logger) {
         this.protocols = protocols;
         this.hollow = hollow;
         this.logger = logger;
-        loop = new PacketLoop(port, this, logger);
-        leavePlay = leavePlayId();
+        leavePlay = numberOf(constant(type("network.protocol.game.ClientboundStartConfigurationPacket"), "INSTANCE"));
+        delimiter = numberOf(delimiter(protocols));
     }
 
-    /** Opens what looks like the port of the server. */
-    ChannelFuture listen(InetSocketAddress address) {
+    /** Opens what looks like the port of the server. From now on nobody can join without an answer from here. */
+    ChannelFuture listen(PacketPort port, InetSocketAddress address) {
+        this.port = port;
+        loop = new PacketLoop(port, this, logger);
         gate = new ServerBootstrap().group(loop).channelFactory(GateChannel::new)
                 .childHandler(new Initializer()).bind(address).syncUninterruptibly();
+        loop.open();
         return gate;
     }
 
@@ -88,12 +96,18 @@ public final class Connections implements PacketPort.Receiver {
         hollow.prepareListener(listener, connection, player);
     }
 
-    /** The number of the packet after which the client leaves the play phase. It has no content. */
-    private int leavePlayId() {
+    /** There is only one packet of this kind, and the official code shows it around every bundle. */
+    private static Object delimiter(Protocols protocols) {
+        List<Object> packets = new ArrayList<>();
+        Consumer<Object> all = packets::add;
+        Object empty = create(type("network.protocol.game.ClientboundBundlePacket"), List.of());
+        Official.call(Official.call(protocols.play.clientbound(), "bundlerInfo"), "unbundlePacket", empty, all);
+        return packets.getFirst();
+    }
+
+    private int numberOf(Object packet) {
         ByteBuf bytes = Unpooled.buffer();
         try {
-            Object packet = Official.constant(
-                    type("network.protocol.game.ClientboundStartConfigurationPacket"), "INSTANCE");
             Official.call(Official.call(protocols.play.clientbound(), "codec"), "encode", bytes, packet);
             return firstVarInt(bytes);
         } finally {
@@ -103,6 +117,10 @@ public final class Connections implements PacketPort.Receiver {
 
     boolean leavesPlay(Protocols.Phase phase, ByteBuf packet) {
         return phase == protocols.play && firstVarInt(packet) == leavePlay;
+    }
+
+    boolean isDelimiter(Protocols.Phase phase, ByteBuf packet) {
+        return phase == protocols.play && firstVarInt(packet) == delimiter;
     }
 
     private static int firstVarInt(ByteBuf bytes) {

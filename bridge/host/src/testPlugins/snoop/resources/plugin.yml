@@ -1,0 +1,7 @@
+name: SnoopPlugin
+version: "1.0"
+main: snoop.SnoopPlugin
+api-version: "1.21"
+commands:
+  snoop:
+    description: Reaches around the API

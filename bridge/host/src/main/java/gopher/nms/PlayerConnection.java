@@ -43,6 +43,9 @@ final class PlayerConnection implements PlayerChannel.Wire {
     private boolean passing;
     private boolean answered;
     private boolean wantsObjects;
+    /** How the packets of the present bundle go on. Plugins may come and go in the middle of one. */
+    private boolean asObjects;
+    private boolean inBundle;
     private boolean closedByCore;
     private boolean complained;
     private List<Object> bundle;
@@ -136,7 +139,11 @@ final class PlayerConnection implements PlayerChannel.Wire {
             packet.release();
             return;
         }
-        if (!wantsObjects && !isProxied()) {
+        if (!inBundle) {
+            asObjects = wantsObjects || isProxied();
+        }
+        inBundle ^= connections.isDelimiter(outbound, packet);
+        if (!asObjects) {
             boolean leaves = connections.leavesPlay(outbound, packet);
             channel.write(packet, channel.voidPromise());
             if (leaves) {

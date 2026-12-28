@@ -41,6 +41,9 @@ func (n *Network) origin(ctx context.Context, conn *net.TCPConn) (netip.AddrPort
 		if source.IsValid() {
 			remote = source
 		}
+		if err := conn.SetReadDeadline(time.Time{}); err != nil {
+			return remote, fmt.Errorf("network: %w", err)
+		}
 	}
 	return netip.AddrPortFrom(remote.Addr().Unmap(), remote.Port()), nil
 }

@@ -33,6 +33,7 @@ type terminal struct {
 	logger  log.Logger
 	signals chan os.Signal
 	version string // of Minecraft
+	remarks remarks
 }
 
 func start(line cli.Line) int {
@@ -78,8 +79,12 @@ func boot(line cli.Line, t *terminal) (code int, err error) {
 			return 0, err
 		}
 	}
-	settings, err := config.Load(configFiles(line, t.version, t.logger))
+	t.remarks.Logger = t.logger
+	settings, err := config.Load(configFiles(line, t.version, &t.remarks))
 	if err != nil {
+		return 0, err
+	}
+	if err := keepSettings(line); err != nil {
 		return 0, err
 	}
 	if err := settings.WriteMissing(); err != nil {

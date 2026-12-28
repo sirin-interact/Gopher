@@ -26,13 +26,15 @@ var (
 	errFlood    = errors.New("rawpipe: plugins pass on more than the server can take")
 )
 
-type sender func(method uint16, connection uint32, body []byte)
+// sender returns false once the plugin host is gone.
+type sender func(method uint16, connection uint32, body []byte) bool
 
 // Hub knows the connections that plugins may look at. Without a plugin host that asks for them it does nothing.
 type Hub struct {
 	frames *frame.Encoder
 	lastID atomic.Uint32
 	send   atomic.Pointer[sender] // nil while no plugin is interested
+	flow   flow
 
 	mu    sync.Mutex
 	conns map[uint32]*Conn
@@ -44,7 +46,9 @@ func New(level int) (*Hub, error) {
 	if err != nil {
 		return nil, fmt.Errorf("rawpipe: %w", err)
 	}
-	return &Hub{frames: frames, conns: map[uint32]*Conn{}}, nil
+	h := &Hub{frames: frames, conns: map[uint32]*Conn{}}
+	h.flow.changed.L = &h.flow.mu
+	return h, nil
 }
 
 // Accept returns the connection that the server has to use instead of tcp, or nil when it can use tcp itself.
@@ -74,10 +78,9 @@ func (h *Hub) Accept(ctx context.Context, tcp *net.TCPConn, remote netip.AddrPor
 	return c, nil
 }
 
-func (h *Hub) tell(method uint16, connection uint32, body []byte) {
-	if send := h.send.Load(); send != nil {
-		(*send)(method, connection, body)
-	}
+func (h *Hub) tell(method uint16, connection uint32, body []byte) bool {
+	send := h.send.Load()
+	return send != nil && (*send)(method, connection, body)
 }
 
 func (h *Hub) find(id uint32) *Conn {
@@ -93,7 +96,7 @@ func (h *Hub) forget(c *Conn) {
 }
 
 // Attach comes when plugins ask for packets.
-func (h *Hub) Attach(send func(method uint16, connection uint32, body []byte)) {
+func (h *Hub) Attach(send func(method uint16, connection uint32, body []byte) bool) {
 	to := sender(send)
 	h.send.Store(&to)
 }

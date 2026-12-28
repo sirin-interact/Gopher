@@ -140,7 +140,8 @@ func (l *lands) of(dim key.Key) (*land, error) {
 	name := nameOf(c.LevelName, dim)
 	w := &land{}
 	var err error
-	if w.World, err = c.World(name, filepath.Join(l.level.Folder(dim), worldFile)); err != nil {
+	// Up to 1.21.11 the file is in the world folder, not in that of the dimension.
+	if w.World, err = c.World(name, filepath.Join(l.level.Folder(dim), worldFile), filepath.Join(c.WorldContainer, name, worldFile)); err != nil {
 		return nil, err
 	}
 	if g := c.Generators[name]; g.Generator != "" {
