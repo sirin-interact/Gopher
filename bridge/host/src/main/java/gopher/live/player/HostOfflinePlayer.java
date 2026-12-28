@@ -210,7 +210,7 @@ public abstract class HostOfflinePlayer implements OfflinePlayer {
 
     @Override
     public PersistentDataContainerView getPersistentDataContainer() {
-        return DataContainer.of(section(saved(), DataContainer.STORED));
+        return DataContainer.of(section(saved(), "BukkitValues"));
     }
 
     @Override

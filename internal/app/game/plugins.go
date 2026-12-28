@@ -61,7 +61,7 @@ func (g *Game) API() *plugapi.API { return g.api }
 func (g *Game) attachPlugins() {
 	o := &g.opt
 	a := plugapi.Game{
-		Entities: g.entities, Sessions: g.sessions, Publisher: g.publisher, Encode: o.Encode, Items: g.items,
+		Entities: g.entities, Sessions: g.sessions, Publisher: g.publisher, Encode: o.Encode, Items: g.items, Recipes: g.book,
 		Screen:  func(p *entities.Player) *container.Screen { return g.byBody[p.ID].screen },
 		Entered: g.blocks.Track,
 		Level:   func() *port.LevelInfo { return g.levels.info },
@@ -129,6 +129,10 @@ func (y yard) Break(l *tick.Level, at geom.BlockPos, tool item.Stack) bool {
 
 func (y yard) Explode(l *tick.Level, at geom.Vec3, power float32, fire, breaks bool, source *entity.Entity) bool {
 	return y.blocks.Explode(l, blocks.Explosion{At: at, Power: power, Fire: fire, Spares: !breaks, Source: source})
+}
+
+func (y yard) EnchantingPower(l *tick.Level, at geom.BlockPos) int32 {
+	return y.blocks.EnchantingPower(l, at)
 }
 
 func (y yard) Inventory(l *tick.Level, at geom.BlockPos, whole bool) (parts []*inventory.Inventory) {

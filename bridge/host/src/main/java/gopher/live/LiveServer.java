@@ -2,6 +2,7 @@ package gopher.live;
 
 import gopher.boot.HostContext;
 import gopher.command.Selection;
+import gopher.gen.OpException;
 import gopher.gen.WorldInfo;
 import gopher.live.boss.Bars;
 import gopher.live.boss.HostBossBar;
@@ -406,7 +407,15 @@ public abstract class LiveServer extends ValueServer {
 
     @Override
     public boolean unloadWorld(World world, boolean save) {
-        return world != null && Live.core().worldUnload(Worlds.idOf(world), save);
+        if (world == null) {
+            return false;
+        }
+        try {
+            return Live.core().worldUnload(Worlds.idOf(world), save);
+        } catch (OpException e) {
+            Live.requireRefusal(e);
+            return false;
+        }
     }
 
     @Override
@@ -645,8 +654,7 @@ public abstract class LiveServer extends ValueServer {
 
     @Override
     public boolean addRecipe(Recipe recipe) {
-        recipes().add(recipe);
-        return true;
+        return recipes().add(recipe);
     }
 
     @Override

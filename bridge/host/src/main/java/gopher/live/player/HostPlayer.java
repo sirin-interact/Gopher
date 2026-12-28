@@ -80,9 +80,12 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerKickEvent;
+import org.bukkit.event.player.PlayerRegisterChannelEvent;
+import org.bukkit.event.player.PlayerUnregisterChannelEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.BookMeta;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.messaging.Messenger;
 import org.bukkit.plugin.messaging.StandardMessenger;
 import org.bukkit.util.Vector;
 
@@ -113,6 +116,9 @@ public abstract class HostPlayer extends HostHuman implements Player {
     private Component listHeader;
     private Component listFooter;
     private int listOrder = DEFAULT_ORDER;
+    private double healthScale = USUAL_HEALTH;
+    private boolean healthScaled;
+    private boolean sleepingIgnored;
     private Location compassTarget;
     private WorldBorder border;
     private WeatherType weather;
@@ -148,9 +154,9 @@ public abstract class HostPlayer extends HostHuman implements Player {
     }
 
     @Override
-    protected double lastNumber(Num what) {
+    protected double lastNumber(Num what, EntityInfo last) {
         double[] numbers = lastNumbers;
-        return numbers == null || numbers[what.ordinal()] == 0 ? super.lastNumber(what) : numbers[what.ordinal()];
+        return numbers == null || numbers[what.ordinal()] == 0 ? super.lastNumber(what, last) : numbers[what.ordinal()];
     }
 
     @Override
@@ -295,7 +301,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public double getHealthScale() {
-        return field("healthScale") instanceof Number scale ? scale.doubleValue() : USUAL_HEALTH;
+        return healthScale;
     }
 
     @Override
@@ -303,27 +309,30 @@ public abstract class HostPlayer extends HostHuman implements Player {
         if (!(scale > 0 && scale <= Float.MAX_VALUE)) {
             throw new IllegalArgumentException("Health value (" + scale + ") must be greater than 0");
         }
+        healthScale = scale;
         field("healthScale", scale);
         setHealthScaled(true);
     }
 
     @Override
     public boolean isHealthScaled() {
-        return field("healthScaled") instanceof Number scaled && scaled.intValue() != 0;
+        return healthScaled;
     }
 
     @Override
     public void setHealthScaled(boolean scaled) {
+        healthScaled = scaled;
         field("healthScaled", Nbt.flag(scaled));
     }
 
     @Override
     public boolean isSleepingIgnored() {
-        return field("sleepingIgnored") instanceof Number ignored && ignored.intValue() != 0;
+        return sleepingIgnored;
     }
 
     @Override
     public void setSleepingIgnored(boolean ignored) {
+        sleepingIgnored = ignored;
         field("sleepingIgnored", Nbt.flag(ignored));
     }
 
@@ -448,14 +457,15 @@ public abstract class HostPlayer extends HostHuman implements Player {
         return banned(HostBanList.addresses().addBan(getAddress().getAddress(), reason, length, source), reason, kick);
     }
 
-    /** Clients name the channels they listen to in messages of their own. */
+    /** Clients name the channels they listen to in messages of their own, and may name as many as they like. */
     public void listens(String channel, boolean on) {
-        if (on) {
-            if (channels.size() < MOST_CHANNELS) {
-                channels.add(channel);
-            }
-        } else {
-            channels.remove(channel);
+        if (channel.isEmpty() || channel.length() > Messenger.MAX_CHANNEL_SIZE
+                || on && channels.size() >= MOST_CHANNELS) {
+            return;
+        }
+        if (on ? channels.add(channel) : channels.remove(channel)) {
+            Bukkit.getPluginManager().callEvent(on ? new PlayerRegisterChannelEvent(this, channel)
+                    : new PlayerUnregisterChannelEvent(this, channel));
         }
     }
 
@@ -959,6 +969,13 @@ public abstract class HostPlayer extends HostHuman implements Player {
     /** The numbers of entities are never used again, so nobody new can be hidden by mistake. */
     public void forget(int entity) {
         exceptions.remove(entity);
+    }
+
+    public void renumber(int entity, int now) {
+        Set<Plugin> plugins = exceptions.remove(entity);
+        if (plugins != null) {
+            exceptions.put(now, plugins);
+        }
     }
 
     @Override
@@ -1479,17 +1496,17 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public int getStatistic(Statistic statistic) {
-        return isGone() ? 0 : Statistics.get(getEntityId(), statistic);
+        return Statistics.get(this, statistic, Statistics.untyped(statistic));
     }
 
     @Override
     public int getStatistic(Statistic statistic, Material material) {
-        return isGone() ? 0 : Statistics.get(getEntityId(), statistic, material);
+        return Statistics.get(this, statistic, material.getKey().toString());
     }
 
     @Override
     public int getStatistic(Statistic statistic, EntityType type) {
-        return isGone() ? 0 : Statistics.get(getEntityId(), statistic, type);
+        return Statistics.get(this, statistic, type.getKey().toString());
     }
 
     // ---- inventory and blocks ----

@@ -37,6 +37,7 @@ const (
 type Cooking struct {
 	Name       key.Key
 	Input      Ingredient
+	Exact      []item.Stack // inputs that also need the right components
 	Result     item.Stack
 	Experience float32
 	Ticks      int32
@@ -64,7 +65,12 @@ type brew struct {
 	keep   bool // the potion stays the same
 }
 
-// Book holds the recipes of a server. It never changes after Load.
+type oven struct {
+	at Station
+	*Cooking
+}
+
+// Book holds the recipes of a server. Only the tick goroutine may change it, while nobody else looks at it.
 type Book struct {
 	Items        *item.Catalog
 	Enchantments *enchant.Table
@@ -72,7 +78,8 @@ type Book struct {
 	crafting   []*Entry
 	byItem     map[registry.ID][]*Entry
 	anyItem    []*Entry
-	cooking    [stations]map[registry.ID]*Cooking
+	ovens      []oven // the first one that fits wins
+	cooking    [stations]map[registry.ID][]*Cooking
 	cooked     map[key.Key]*Cooking
 	cutting    []Cutting
 	smithing   []Smithing
@@ -87,9 +94,6 @@ func Load(c *item.Catalog, enchantments *enchant.Table) (*Book, error) {
 	b := &Book{
 		Items: c, Enchantments: enchantments,
 		byItem: map[registry.ID][]*Entry{}, brews: map[registry.ID][]brew{}, cooked: map[key.Key]*Cooking{},
-	}
-	for i := range b.cooking {
-		b.cooking[i] = map[registry.ID]*Cooking{}
 	}
 	var problems []error
 	for _, path := range c.Data.Dir("data/") {
@@ -125,6 +129,19 @@ func (b *Book) index() {
 		}
 		for _, id := range union(parts) {
 			b.byItem[id] = append(b.byItem[id], e)
+		}
+	}
+	b.indexCooking()
+}
+
+func (b *Book) indexCooking() {
+	for i := range b.cooking {
+		b.cooking[i] = map[registry.ID][]*Cooking{}
+	}
+	for _, o := range b.ovens {
+		all := Choice{o.Input, o.Exact}
+		for _, id := range union([]Ingredient{all.all()}) {
+			b.cooking[o.at][id] = append(b.cooking[o.at][id], o.Cooking)
 		}
 	}
 }
@@ -175,7 +192,12 @@ func (b *Book) Cook(at Station, s item.Stack) *Cooking {
 	if s.Empty() {
 		return nil
 	}
-	return b.cooking[at][s.Item]
+	for _, r := range b.cooking[at][s.Item] {
+		if r.Input.Has(s) || isOneOf(r.Exact, s) {
+			return r
+		}
+	}
+	return nil
 }
 
 // Cooking returns a recipe by name, or nil.

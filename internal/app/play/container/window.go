@@ -71,6 +71,7 @@ type Window struct {
 	refresh func() // works out what depends on more than the inputs, and may ask the listener
 	button  func(int32)
 	rename  func(string)
+	named   func() string
 	trade   func(int32)
 	effects func(primary, secondary registry.ID)
 	opened  func()
@@ -109,6 +110,14 @@ func newWindow(s *Screen, kind string, st Station) *Window {
 
 // ID is the number of the window on the network, 0 for the one every player has.
 func (w *Window) ID() int32 { return w.id }
+
+// Name returns the text that the player has entered, as far as the window has a place for one.
+func (w *Window) Name() string {
+	if w.named == nil {
+		return ""
+	}
+	return w.named()
+}
 
 // Shows reports whether a slot of the window belongs to v.
 func (w *Window) Shows(v *inventory.Inventory) bool { return slices.Contains(w.sources, v) }

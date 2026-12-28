@@ -1,8 +1,10 @@
 package gopher.live.inventory;
 
 import gopher.boot.HostContext;
+import gopher.gen.Err;
 import gopher.gen.InvInfo;
 import gopher.gen.Loc;
+import gopher.gen.OpException;
 import gopher.live.Enums;
 import gopher.live.Live;
 import gopher.live.Registries;
@@ -17,11 +19,9 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import net.kyori.adventure.text.Component;
 import org.bukkit.block.Block;
-import org.bukkit.entity.AbstractHorse;
 import org.bukkit.entity.Entity;
-import org.bukkit.entity.Horse;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.HumanEntity;
-import org.bukkit.entity.Llama;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
@@ -118,9 +118,8 @@ public final class Inventories {
         String api = INTERFACES.getOrDefault(type.name(), "Inventory");
         if (type == InventoryType.CHEST && info.at() != null && info.size() == DOUBLE_CHEST) {
             api = "DoubleChestInventory";
-        } else if (info.holder() >= 0 && Live.entities().byId(info.holder()) instanceof AbstractHorse animal) {
-            api = animal instanceof Horse ? "HorseInventory"
-                    : animal instanceof Llama ? "LlamaInventory" : "SaddledHorseInventory";
+        } else if (info.holder() >= 0 && Live.entities().byId(info.holder()) instanceof Entity carrier) {
+            api = promisedBy(carrier.getType(), api);
         }
         HostInventory inventory = HostContext.current().synthesizer().instantiate(
                 implementation(HostInventory.class, api), null);
@@ -136,6 +135,20 @@ public final class Inventories {
                 return other;
             }
             known.remove(id, earlier);
+        }
+    }
+
+    /** Some animals say in the API which kind of inventory they have. */
+    private static String promisedBy(EntityType type, String usual) {
+        if (type.getEntityClass() == null || !InventoryHolder.class.isAssignableFrom(type.getEntityClass())
+                || type == EntityType.PLAYER) {
+            return usual;
+        }
+        try {
+            Class<?> promised = type.getEntityClass().getMethod("getInventory").getReturnType();
+            return promised == Inventory.class ? usual : promised.getSimpleName();
+        } catch (NoSuchMethodException e) {
+            throw new IllegalStateException(e);
         }
     }
 
@@ -196,7 +209,7 @@ public final class Inventories {
         return true;
     }
 
-    /** Opens a window. An inventory that a plugin has written itself is copied, because the core cannot ask it. */
+    /** Opens a window unless somebody refuses, or the player is dead. An inventory that a plugin has written itself is copied, because the core cannot ask it. */
     public boolean open(HumanEntity player, Inventory inventory) {
         HostInventory shown = switch (inventory) {
             case HostInventory own -> own;
@@ -207,7 +220,14 @@ public final class Inventories {
                 yield copy;
             }
         };
-        return Live.core().viewOpen(player.getEntityId(), shown.id(), shown.titleForWindow()) != NONE;
+        try {
+            return Live.core().viewOpen(player.getEntityId(), shown.id(), shown.titleForWindow()) != NONE;
+        } catch (OpException e) {
+            if (e.code == Err.STATE || e.code == Err.GONE) {
+                return false;
+            }
+            throw e;
+        }
     }
 
     /** Gives inventories back that no plugin holds any more. */

@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import gopher.boot.HostContext;
 import gopher.boot.pack.Pack;
+import gopher.gen.OpException;
 import gopher.live.Live;
 import gopher.value.Values;
 import gopher.value.item.Stacks;
@@ -64,7 +65,8 @@ public final class Recipes {
         }
     }
 
-    public void add(Recipe recipe) {
+    /** Answers whether the core knows recipes of this type. */
+    public boolean add(Recipe recipe) {
         if (!(recipe instanceof Keyed keyed)) {
             throw new IllegalArgumentException("a recipe needs a key");
         }
@@ -72,15 +74,26 @@ public final class Recipes {
         if (recipes.containsKey(key)) {
             throw new IllegalStateException("Duplicate recipe ignored with ID " + key);
         }
-        Live.core().recipeAdd(key.toString(), NbtWriter.network(RecipeForms.of(recipe)));
+        try {
+            Live.core().recipeAdd(key.toString(), NbtWriter.network(RecipeForms.of(recipe)));
+        } catch (OpException e) {
+            Live.requireRefusal(e);
+            return false;
+        }
         recipes.put(key, recipe);
+        return true;
     }
 
     public boolean remove(NamespacedKey key) {
         if (!recipes.containsKey(key)) {
             return false;
         }
-        Live.core().recipeRemove(key.toString());
+        try {
+            Live.core().recipeRemove(key.toString());
+        } catch (OpException e) {
+            Live.requireRefusal(e);
+            return false;
+        }
         return recipes.remove(key) != null;
     }
 

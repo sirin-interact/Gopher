@@ -27,10 +27,16 @@ public final class Players {
     static final String PLAYER = "org.bukkit.craftbukkit.entity.CraftPlayer";
     static final String OFFLINE = "org.bukkit.craftbukkit.CraftOfflinePlayer";
 
+    private static final int MANY_GUESTS = 512;
+    private static final int LONG_WAIT = 20 * 60 * 5;
+
+    private record Guest(HostPlayer player, int since) {}
+
     /** In the order in which they joined. */
     private final Map<Integer, HostPlayer> online = new ConcurrentSkipListMap<>();
     private final Map<UUID, HostPlayer> byUuid = new ConcurrentHashMap<>();
-    private final Map<UUID, HostPlayer> waiting = new ConcurrentHashMap<>();
+    /** The core does not say when somebody gives up between the login and the world. */
+    private final Map<UUID, Guest> waiting = new ConcurrentHashMap<>();
     private final Map<String, HostPlayer> byName = new ConcurrentHashMap<>();
     private final Collection<Player> view = Collections.unmodifiableCollection(online.values());
 
@@ -54,18 +60,28 @@ public final class Players {
     public HostPlayer login(PlayerInfo info) {
         HostPlayer player = create(info);
         player.waitAt(Live.worlds().all().getFirst().getSpawnLocation());
-        waiting.put(player.getUniqueId(), player);
+        int now = Live.tick();
+        if (waiting.size() >= MANY_GUESTS) {
+            waiting.values().removeIf(guest -> now - guest.since > LONG_WAIT);
+        }
+        waiting.put(player.getUniqueId(), new Guest(player, now));
         return player;
     }
 
+    /** Those who were let in and are not in the world. */
+    public int guests() {
+        return waiting.size();
+    }
+
     public void refused(HostPlayer player) {
-        waiting.remove(player.getUniqueId(), player);
+        waiting.computeIfPresent(player.getUniqueId(), (id, guest) -> guest.player == player ? null : guest);
     }
 
     /** The object is the one of the login, because permission plugins have changed it. */
     public HostPlayer joined(PlayerInfo info) {
-        HostPlayer earlier = waiting.remove(info.base().uuid());
-        HostPlayer player = (HostPlayer) Live.entities().enter(earlier == null ? create(info) : earlier.arrive(info));
+        Guest guest = waiting.remove(info.base().uuid());
+        HostPlayer player = guest == null ? create(info) : guest.player.arrive(info);
+        Live.entities().replace(player);
         online.put(player.getEntityId(), player);
         byUuid.put(player.getUniqueId(), player);
         byName.put(player.getName().toLowerCase(Locale.ROOT), player);
@@ -73,14 +89,14 @@ public final class Players {
         return player;
     }
 
-    /** An entity turned out to be a player whom nobody has announced. */
+    /** An entity turned out to be a player whom nobody has announced yet. Null when he has left since. */
     public HostPlayer late(EntityInfo info) {
         for (PlayerInfo player : Live.core().serverOnline()) {
             if (player.base().id() == info.id()) {
                 return create(player);
             }
         }
-        throw new IllegalStateException("the core knows no player with the entity id " + info.id());
+        return null;
     }
 
     public void gone(int id) {

@@ -1,13 +1,17 @@
 package plugapi
 
 import (
+	"cmp"
 	"fmt"
+	"math"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -41,7 +45,7 @@ func (a *API) make(where Loc, kind int32, data any) (*entity.Entity, error) {
 	}
 	saved.Put("id", string(a.data.Entities[kind].Key)).Put("Pos", nbt.NewList(nbt.Double, p.X, p.Y, p.Z))
 	saved.Put("Rotation", nbt.NewList(nbt.Float, r.Yaw, r.Pitch))
-	e, err := a.game.Entities.Load(saved)
+	e, err := a.game.Entities.Load(a.named(saved))
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrArgument, err)
 	}
@@ -58,7 +62,7 @@ func (o ops) WorldAdd(id int32, reason string) (bool, error) {
 	if !slices.Contains(o.api.unborn, e) || slices.Contains(o.api.arriving, e) {
 		return false, fmt.Errorf("%w: the entity is in a world or on its way there", ErrState)
 	}
-	return o.api.add(e, reason)
+	return o.api.add(e, func() bool { return o.api.spawning(e, reason) })
 }
 
 // WorldSpawn returns -1 when another plugin refused.
@@ -67,15 +71,68 @@ func (o ops) WorldSpawn(where Loc, kind int32, data any, reason string) (int32, 
 	if err != nil {
 		return nobody, err
 	}
-	if ok, err := o.api.add(e, reason); !ok || err != nil {
+	if ok, err := o.api.add(e, func() bool { return o.api.spawning(e, reason) }); !ok || err != nil {
 		return nobody, err
 	}
 	return idOf(e), nil
 }
 
+const (
+	belowEyes  = 0.1 // blocks, where things leave the hand
+	usualSpeed = 1.5 // blocks per tick
+)
+
+// launchSpeeds are those of projectiles that do not fly at the usual speed.
+var launchSpeeds = map[key.Key]float64{
+	"minecraft:arrow": 3, "minecraft:spectral_arrow": 3, "minecraft:trident": 2.5, "minecraft:splash_potion": 0.5, "minecraft:lingering_potion": 0.5,
+	"minecraft:experience_bottle": 0.7,
+}
+
+// EntityLaunch lets a being shoot or throw something. It returns -1 when another plugin refused.
+func (o ops) EntityLaunch(id, kind int32, v geom.Vec3) (int32, error) {
+	a := o.api
+	e, err := a.being(id)
+	if err != nil {
+		return nobody, err
+	}
+	where := a.locOf(e)
+	_, eye := a.game.Entities.Types.Size(e.Type, e.Body.Pose, meta[bool](e, a.known.kinds[e.Type].baby))
+	where.Y += float64(eye) - belowEyes
+	shot, err := a.make(where, kind, nbt.NewCompound().Put("Owner", uuidInts(e.UUID)))
+	if err != nil {
+		return nobody, err
+	}
+	if math.IsNaN(v.X) || math.IsNaN(v.Y) || math.IsNaN(v.Z) {
+		speed := cmp.Or(launchSpeeds[a.data.Entities[kind].Key], usualSpeed)
+		look := direction(e.Body.Rot)
+		v = geom.Vec3{X: look.X * speed, Y: look.Y * speed, Z: look.Z * speed}
+	}
+	if !finite(v.X, v.Y, v.Z) {
+		return nobody, ErrArgument
+	}
+	a.game.Entities.SetVelocity(shot, v)
+	ok, err := a.add(shot, func() bool {
+		return !a.bus.Wants(event.KindProjectileLaunch) || a.introducing(shot, func() bool {
+			x := event.ProjectileLaunch{ID: idOf(shot), By: idOf(e)}
+			a.bus.Fire(&x)
+			return !x.Cancelled
+		})
+	})
+	if !ok || err != nil {
+		return nobody, err
+	}
+	return idOf(shot), nil
+}
+
+// direction returns where somebody looks.
+func direction(r geom.Rot) geom.Vec3 {
+	yaw, pitch := float64(r.Yaw)*math.Pi/180, float64(r.Pitch)*math.Pi/180
+	return geom.Vec3{X: -math.Sin(yaw) * math.Cos(pitch), Y: -math.Sin(pitch), Z: math.Cos(yaw) * math.Cos(pitch)}
+}
+
 // add puts an entity into its level unless another plugin refuses or removes it. The chunk is loaded first, because an
 // entity outside of the loaded chunks would neither move nor be saved.
-func (a *API) add(e *entity.Entity, reason string) (bool, error) {
+func (a *API) add(e *entity.Entity, ask func() bool) (bool, error) {
 	l := a.game.Entities.Level(e)
 	if l == nil {
 		return false, ErrGone
@@ -83,7 +140,7 @@ func (a *API) add(e *entity.Entity, reason string) (bool, error) {
 	if _, _, err := a.chunk(int32(l.Index), blockAt(e.Body.Pos).Chunk()); err != nil {
 		return false, err
 	}
-	if e.Removed != entity.Alive || !a.spawning(e, reason) || e.Removed != entity.Alive {
+	if e.Removed != entity.Alive || !ask() || e.Removed != entity.Alive {
 		return false, nil
 	}
 	a.unborn = remove(a.unborn, e)
@@ -101,7 +158,7 @@ func (a *API) spawning(e *entity.Entity, reason string) bool {
 	if it, ok := e.Logic.(*entities.Item); ok {
 		return a.appearing(e, it.Stack)
 	}
-	if !a.known.kinds[e.Type].living || !a.bus.Wants(event.KindCreatureSpawn) {
+	if !a.bus.Wants(event.KindCreatureSpawn) {
 		return true
 	}
 	return a.introducing(e, func() bool {

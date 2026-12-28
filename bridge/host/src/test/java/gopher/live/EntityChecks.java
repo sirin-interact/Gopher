@@ -1,6 +1,7 @@
 package gopher.live;
 
 import static gopher.live.LiveChecks.core;
+import static gopher.live.LiveChecks.elsewhere;
 import static gopher.live.LiveChecks.player;
 import static gopher.live.LiveChecks.ticks;
 import static gopher.live.LiveChecks.world;
@@ -13,6 +14,7 @@ import gopher.gen.Loc;
 import gopher.live.entity.EntityKinds;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import net.kyori.adventure.text.Component;
@@ -21,26 +23,38 @@ import org.bukkit.DyeColor;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.attribute.AttributeModifier;
+import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Arrow;
+import org.bukkit.entity.BlockDisplay;
 import org.bukkit.entity.Cow;
+import org.bukkit.entity.Display;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Horse;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Rabbit;
 import org.bukkit.entity.Sheep;
+import org.bukkit.entity.Tameable;
+import org.bukkit.entity.Wolf;
 import org.bukkit.entity.Zombie;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.EquipmentSlotGroup;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.metadata.FixedMetadataValue;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
+import org.bukkit.util.Transformation;
 import org.bukkit.util.Vector;
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 
 /** Entities and what becomes of them. */
 @SuppressWarnings("deprecation")
@@ -135,6 +149,50 @@ final class EntityChecks {
         holds(rider.leaveVehicle() && cow.isEmpty(), "dismounted");
     }
 
+    /** In another world the core gives an entity another number. Plugins that hold it need not know. */
+    public static void entitiesLiveOnInOtherWorlds() {
+        Player alice = player("Alice");
+        Cow cow = world().spawn(place(), Cow.class);
+        int before = cow.getEntityId();
+        int[] ran = {0};
+        List<String> retired = new ArrayList<>();
+        cow.getScheduler().runAtFixedRate(Anybody.PLUGIN, task -> ran[0]++, () -> retired.add("retired"), 1, 1);
+        alice.hideEntity(Anybody.PLUGIN, cow);
+        cow.setVisibleByDefault(false);
+        alice.showEntity(Anybody.PLUGIN, cow);
+        World nether = Bukkit.getWorld("world_nether");
+        holds(cow.teleport(new Location(nether, 1, 70, 1)), "gone");
+        holds(cow.isValid() && cow.getEntityId() != before, "alive under another number");
+        same(nether, cow.getWorld());
+        same(70.0, cow.getLocation().getY());
+        same(true, Bukkit.getEntity(cow.getUniqueId()) == cow);
+        holds(!cow.isVisibleByDefault() && alice.canSee(cow), "seen as before");
+        cow.setGlowing(true);
+        holds(cow.isGlowing(), "changed as before");
+        ticks(3);
+        same(3, ran[0]);
+        same(List.of(), retired);
+        core.kill(cow.getEntityId());
+        holds(cow.isDead() && alice.canSee(cow), "dead, and nobody has an opinion on it");
+        same(List.of("retired"), retired);
+        same(70.0, cow.getLocation().getY());
+    }
+
+    /** Another thread may ask for an entity before the server thread hears of its end. */
+    public static void otherThreadsMeetTheDead() throws InterruptedException {
+        Cow cow = world().spawn(place(), Cow.class);
+        Runnable news = core.killSilently(cow.getEntityId());
+        elsewhere(() -> {
+            same(place(), cow.getLocation());
+            holds(cow.isDead() && !cow.isValid(), "dead");
+            same(0.0, cow.getHealth());
+            same(null, Bukkit.getEntity(cow.getUniqueId()));
+        });
+        news.run();
+        holds(cow.isDead(), "still dead");
+        same(place(), cow.getLocation());
+    }
+
     /** What has died shows its last state, and nothing can be done to it. */
     public static void theDeadStayAsTheyWere() {
         Cow cow = world().spawn(place(), Cow.class);
@@ -152,6 +210,59 @@ final class EntityChecks {
         cow.setVelocity(new Vector(1, 1, 1));
         holds(!cow.teleport(place()) && !cow.addPassenger(world().spawn(place(), Cow.class)), "nothing happens");
         same("Berta", cow.getCustomName());
+    }
+
+    /** Any matrix comes out of its parts again, also one that mirrors, shears or makes something flat. */
+    public static void displaysTakeMatrices() {
+        BlockDisplay display = world().spawn(place(), BlockDisplay.class);
+        Random random = new Random(4);
+        for (int i = 0; i < 500; i++) {
+            Matrix4f wanted = new Matrix4f();
+            for (int column = 0; column < 4; column++) {
+                for (int row = 0; row < 3; row++) {
+                    wanted.set(column, row, i % 5 == 0 && column == 1 ? 0 : random.nextFloat() * 4 - 2);
+                }
+            }
+            sameMatrix(wanted, display);
+        }
+        Quaternionf turn = new Quaternionf().rotateXYZ(1, 2, 3);
+        sameMatrix(new Matrix4f().translation(1, 2, 3).rotate(turn).scale(2, 3, 4), display);
+        holds(display.getTransformation().getRightRotation().equals(new Quaternionf(), 1e-4f), "one rotation is enough");
+        holds(display.getTransformation().getScale().equals(new Vector3f(2, 3, 4), 1e-4f), "the scale stays in order");
+        sameMatrix(new Matrix4f(), display);
+        sameMatrix(new Matrix4f().zero().setTranslation(1, 1, 1), display);
+    }
+
+    private static void sameMatrix(Matrix4f wanted, Display display) {
+        display.setTransformationMatrix(wanted);
+        Transformation parts = display.getTransformation();
+        Matrix4f got = new Matrix4f().translation(parts.getTranslation()).rotate(parts.getLeftRotation())
+                .scale(parts.getScale()).rotate(parts.getRightRotation());
+        holds(got.equals(new Matrix4f(wanted).m33(1), 1e-3f), wanted + " became " + got);
+    }
+
+    public static void animalsHaveOwners() {
+        for (Class<? extends Tameable> kind : List.of(Wolf.class, Horse.class)) {
+            Tameable animal = world().spawn(place(), kind);
+            holds(!animal.isTamed() && animal.getOwner() == null, "wild");
+            animal.setOwner(player("Alice"));
+            holds(animal.isTamed(), kind + " is tame");
+            same(player("Alice"), animal.getOwner());
+            animal.setTamed(false);
+            holds(!animal.isTamed() && animal.getOwner() == null, "wild again");
+        }
+    }
+
+    public static void armorStandsLockTheirSlots() {
+        ArmorStand stand = world().spawn(place(), ArmorStand.class);
+        same(Set.of(), stand.getDisabledSlots());
+        stand.setDisabledSlots(EquipmentSlot.HEAD, EquipmentSlot.HAND);
+        stand.addDisabledSlots(EquipmentSlot.FEET);
+        stand.removeDisabledSlots(EquipmentSlot.HAND);
+        same(Set.of(EquipmentSlot.HEAD, EquipmentSlot.FEET), stand.getDisabledSlots());
+        stand.setHelmet(new ItemStack(Material.STONE));
+        same(Material.STONE, stand.getItem(EquipmentSlot.HEAD).getType());
+        holds(stand.isSlotDisabled(EquipmentSlot.HEAD) && !stand.isSlotDisabled(EquipmentSlot.HAND), "the head only");
     }
 
     public static void itemsAndArrowsKnowTheirOrigin() {
@@ -183,7 +294,7 @@ final class EntityChecks {
         }
     }
 
-    private static UUID uuidOf(EntityType type) {
+    static UUID uuidOf(EntityType type) {
         int id = core.spawn(type.getKey().getKey(), new Loc(0, 0, 64, 0, 0, 0));
         return Live.entities().byId(id).getUniqueId();
     }

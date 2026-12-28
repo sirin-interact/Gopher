@@ -1,5 +1,6 @@
 package gopher.live.player;
 
+import gopher.gen.Err;
 import gopher.gen.Flag;
 import gopher.gen.Loc;
 import gopher.gen.Num;
@@ -13,7 +14,10 @@ import gopher.live.inventory.HostPlayerInventory;
 import gopher.live.inventory.HostView;
 import gopher.live.world.Places;
 import gopher.value.item.Stacks;
+import java.lang.ref.Reference;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import net.kyori.adventure.key.Key;
 import org.bukkit.GameMode;
@@ -37,6 +41,8 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
     private static final int ENDER_CHEST = 1;
     private static final int LONG_SLEEP = 100;
 
+    /** The ticks in which items may be used again, by their group. */
+    private final Map<String, Integer> pauses = new ConcurrentHashMap<>();
     private HostPlayerInventory inventory;
     private HostView view;
 
@@ -63,15 +69,8 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
     /** The open window. The object stays the same while the window does, and keeps its inventory alive. */
     @Override
     public HostView getOpenInventory() {
-        if (isGone()) {
-            return HostView.closed(this);
-        }
-        try {
-            return view(HostView.CURRENT);
-        } catch (OpException e) {
-            Live.requireGone(e);
-            return HostView.closed(this);
-        }
+        HostView open = ask(id -> view(HostView.CURRENT));
+        return open == null ? HostView.closed(this) : open;
     }
 
     /** The window with this number, which an event of the core has named. */
@@ -87,12 +86,22 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
         return known;
     }
 
+    /** The number will belong to another window some day. */
+    public void closed(int id) {
+        HostView known = view;
+        if (known != null && known.id() == id) {
+            view = null;
+        }
+    }
+
+    /** The inventory is held until the window holds it, because the core frees what nobody holds. */
     @Override
     public InventoryView openInventory(Inventory inventory) {
-        if (isGone() || !Live.inventories().open(this, inventory)) {
-            return null;
+        try {
+            return isGone() || !Live.inventories().open(this, inventory) ? null : getOpenInventory();
+        } finally {
+            Reference.reachabilityFence(inventory);
         }
-        return getOpenInventory();
     }
 
     @Override
@@ -106,8 +115,15 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
         if (isGone() || !force && !List.of(blocks).contains(place.getBlock().getType())) {
             return null;
         }
-        int view = Live.core().viewOpenBlock(getEntityId(), Registries.MENUS.of(menu), Places.toWire(place));
-        return view < 0 ? null : getOpenInventory();
+        try {
+            int view = Live.core().viewOpenBlock(getEntityId(), Registries.MENUS.of(menu), Places.toWire(place));
+            return view < 0 ? null : getOpenInventory();
+        } catch (OpException e) {
+            if (e.code != Err.STATE) {
+                Live.requireRefusal(e);
+            }
+            return null;
+        }
     }
 
     @Override
@@ -157,15 +173,8 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
 
     @Override
     public ItemStack getItemOnCursor() {
-        if (isGone()) {
-            return Stacks.empty();
-        }
-        try {
-            return Stacks.mirror(Live.core().viewCursor(getEntityId()), this::setItemOnCursor);
-        } catch (OpException e) {
-            Live.requireGone(e);
-            return Stacks.empty();
-        }
+        gopher.gen.Item stored = ask(Live.core()::viewCursor);
+        return stored == null ? Stacks.empty() : Stacks.mirror(stored, this::setItemOnCursor);
     }
 
     @Override
@@ -238,13 +247,21 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
 
     @Override
     public int getCooldown(Key group) {
-        return field("cooldown:" + group.asString()) instanceof Number left ? left.intValue() : 0;
+        Integer end = pauses.get(group.asString());
+        return end == null ? 0 : Math.max(0, end - Live.tick());
     }
 
     @Override
     public void setCooldown(Key group, int ticks) {
         if (ticks < 0) {
             throw new IllegalArgumentException("Cannot have negative cooldown");
+        }
+        int now = Live.tick();
+        pauses.values().removeIf(end -> end <= now);
+        if (ticks > 0) {
+            pauses.put(group.asString(), (int) Math.min(Integer.MAX_VALUE, (long) now + ticks));
+        } else {
+            pauses.remove(group.asString());
         }
         field("cooldown:" + group.asString(), ticks);
     }
@@ -343,16 +360,8 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
 
     @Override
     public Location getPotentialRespawnLocation() {
-        if (isGone()) {
-            return null;
-        }
-        try {
-            Loc place = Live.core().playerRespawnAt(getEntityId());
-            return place == null ? null : Places.toJava(place);
-        } catch (OpException e) {
-            Live.requireGone(e);
-            return null;
-        }
+        Loc place = ask(Live.core()::playerRespawnAt);
+        return place == null ? null : Places.toJava(place);
     }
 
     @Override

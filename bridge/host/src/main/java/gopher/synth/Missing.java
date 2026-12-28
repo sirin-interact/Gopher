@@ -79,7 +79,7 @@ public final class Missing {
             boolean fails = this.fails || strict;
             int call = calls++;
             if ((call & ~FIRST_CALLS) == 0 || (call & SAMPLE_MASK) == 0) {
-                report(fails ? "throws" : outcome);
+                report(description + " [" + caller() + "] -> " + (fails ? "throws" : outcome));
             }
             if (fails) {
                 throw new UnsupportedOperationException("Gopher does not implement " + description + " yet");
@@ -87,14 +87,22 @@ public final class Missing {
             return value;
         }
 
-        private void report(String result) {
-            String line = description + " [" + caller() + "] -> " + result;
-            LongAdder counter = new LongAdder();
-            LongAdder earlier = HITS.putIfAbsent(line, counter);
-            (earlier == null ? counter : earlier).increment();
-            if (earlier == null) {
-                reporter.accept("[missing] " + line);
-            }
+    }
+
+    /** A setter reached the core, which cannot do such a thing yet. It is named once per caller and does nothing. */
+    public static void refused(RuntimeException refusal) {
+        if (strict) {
+            throw refusal;
+        }
+        report(calledMethod() + refusal.getMessage() + " [" + caller() + "] -> ignored");
+    }
+
+    private static void report(String line) {
+        LongAdder counter = new LongAdder();
+        LongAdder earlier = HITS.putIfAbsent(line, counter);
+        (earlier == null ? counter : earlier).increment();
+        if (earlier == null) {
+            reporter.accept("[missing] " + line);
         }
     }
 
@@ -105,10 +113,29 @@ public final class Missing {
         return NEVER_NEUTRAL.contains(ref.name()) || QUESTIONS.stream().noneMatch(ref.name()::startsWith);
     }
 
+    private static boolean isPlugin(Class<?> type) {
+        return type.getClassLoader() instanceof ConfiguredPluginClassLoader;
+    }
+
+    /** The method that the plugin has called, or nothing when none has. */
+    private static String calledMethod() {
+        return STACK.walk(frames -> {
+            String called = "";
+            for (Iterator<StackWalker.StackFrame> all = frames.iterator(); all.hasNext();) {
+                StackWalker.StackFrame frame = all.next();
+                if (isPlugin(frame.getDeclaringClass())) {
+                    return called;
+                }
+                called = frame.getDeclaringClass().getSimpleName() + '.' + frame.getMethodName() + ": ";
+            }
+            return "";
+        });
+    }
+
     private static String caller() {
         return STACK.walk(frames -> frames
                 .map(StackWalker.StackFrame::getDeclaringClass)
-                .filter(type -> type.getClassLoader() instanceof ConfiguredPluginClassLoader)
+                .filter(Missing::isPlugin)
                 .findFirst()
                 .map(type -> ((ConfiguredPluginClassLoader) type.getClassLoader()).getConfiguration().getName()
                         + " at " + type.getName())

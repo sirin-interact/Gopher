@@ -3,6 +3,7 @@ package gopher.live.entity;
 import gopher.boot.HostSender;
 import gopher.gen.Core;
 import gopher.gen.EntityInfo;
+import gopher.gen.Err;
 import gopher.gen.Flag;
 import gopher.gen.Loc;
 import gopher.gen.Num;
@@ -14,6 +15,7 @@ import gopher.live.Fields;
 import gopher.live.Live;
 import gopher.live.schedule.EntityTasks;
 import gopher.live.world.Places;
+import gopher.synth.Missing;
 import gopher.value.UnsafeMethods;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
@@ -32,6 +34,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
+import java.util.function.IntFunction;
 import java.util.function.UnaryOperator;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
@@ -67,9 +70,11 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     private static final int TICKS_TO_FREEZE = 140;
     private static final double TINY = 1e-7;
 
-    private int id;
+    private volatile int id;
     private UUID uuid;
     private EntityType type;
+    /** What the core said when the object was made, in case nobody ever tells how the entity ended. */
+    private volatile EntityInfo first;
     private volatile EntityInfo last;
     private boolean outside;
     private PermissibleBase permissions;
@@ -81,7 +86,14 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
         id = info.id();
         uuid = info.uuid();
         this.type = type;
+        first = info;
         last = null;
+    }
+
+    /** In another world the entity goes on under another number. */
+    final void moved(EntityInfo now) {
+        first = now;
+        id = now.id();
     }
 
     /** The core does not have the entity yet. It is described the first time and again when it is there. */
@@ -122,56 +134,78 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     // ---- access to the core ----
 
+    /**
+     * Runs an op about the entity. The answer is null when there is no such entity any more, or when the core does not
+     * know such a thing yet. The number is asked for again when it has changed under way.
+     */
+    public final <T> T ask(IntFunction<T> op) {
+        while (last == null) {
+            int now = id;
+            try {
+                return op.apply(now);
+            } catch (OpException e) {
+                if (e.code == Err.UNSUPPORTED) {
+                    Missing.refused(e);
+                    return null;
+                }
+                Live.requireGone(e);
+                if (id == now) {
+                    return null;
+                }
+            }
+        }
+        return null;
+    }
+
     final EntityInfo info() {
+        EntityInfo now = ask(Live.core()::entityInfo);
+        return now == null ? lastSeen() : now;
+    }
+
+    /**
+     * The last state. The core tells it on the server thread, so other threads can be ahead of it. Objects that are
+     * younger than the end of their entity never hear of it.
+     */
+    private EntityInfo lastSeen() {
         EntityInfo known = last;
         if (known != null) {
             return known;
         }
-        try {
-            return Live.core().entityInfo(id);
-        } catch (OpException e) {
-            Live.requireGone(e);
-            return lastSeen();
-        }
-    }
-
-    /** The core forgot the entity without telling us, because our object is younger than its end. */
-    private EntityInfo lastSeen() {
-        EntityInfo known = last;
-        if (known == null) {
-            known = new EntityInfo(id, uuid, 0, new Loc(0, 0, 0, 0, 0, 0), new Vec(0, 0, 0), 0, null);
+        EntityInfo then = first;
+        known = new EntityInfo(then.id(), uuid, then.type(), then.at(), then.vel(),
+                then.flags() | 1 << Flag.DEAD.ordinal(), then.name());
+        if (Live.onServerThread()) {
             gone(known, Why.DISCARDED);
         }
         return known;
     }
 
     final Loc place() {
-        EntityInfo known = last;
-        if (known != null) {
-            return known.at();
-        }
-        try {
-            return Live.core().entityLoc(id);
-        } catch (OpException e) {
-            Live.requireGone(e);
-            return lastSeen().at();
-        }
+        Loc now = ask(Live.core()::entityLoc);
+        return now == null ? lastSeen().at() : now;
     }
 
+    /** The number, or 0 when entities of this kind have none. */
     public final double number(Num what) {
-        if (last == null) {
+        while (last == null) {
+            int now = id;
             try {
-                return Live.core().entityGetNumber(id, what.ordinal());
+                return Live.core().entityGetNumber(now, what.ordinal());
             } catch (OpException e) {
+                if (e.code == Err.ARGUMENT) {
+                    return 0;
+                }
                 Live.requireGone(e);
-                lastSeen();
+                if (id == now) {
+                    break;
+                }
             }
         }
-        return lastNumber(what);
+        return lastNumber(what, lastSeen());
     }
 
     /** What a number was in the end. */
-    protected double lastNumber(Num what) {
+    protected double lastNumber(Num what, EntityInfo last) {
         return switch (what) {
             case FLAGS -> last.flags();
             case VEHICLE, KILLER, TARGET, LEASHHOLDER, SPECTATED -> Entities.NOBODY;
@@ -179,15 +213,26 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
         };
     }
 
-    /** Runs an op that changes the entity. It does nothing when the entity is gone. */
-    protected final void change(Consumer<Core> op) {
-        if (last != null) {
-            return;
-        }
-        try {
-            op.accept(Live.core());
-        } catch (OpException e) {
-            Live.requireGone(e);
+    /**
+     * Runs an op that changes the entity. It does nothing when the entity is gone, or when the core cannot do such a
+     * thing yet.
+     */
+    public final void change(Consumer<Core> op) {
+        while (last == null) {
+            int now = id;
+            try {
+                op.accept(Live.core());
+                return;
+            } catch (OpException e) {
+                if (e.code == Err.UNSUPPORTED) {
+                    Missing.refused(e);
+                    return;
+                }
+                Live.requireGone(e);
+                if (id == now) {
+                    return;
+                }
+            }
         }
     }
 
@@ -215,15 +260,8 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     @Override
     public final Object field(String name) {
-        if (last != null) {
-            return Compound.EMPTY;
-        }
-        try {
-            return NbtReader.network(Live.core().entityMeta(id, name));
-        } catch (OpException e) {
-            Live.requireGone(e);
-            return Compound.EMPTY;
-        }
+        byte[] stored = ask(now -> Live.core().entityMeta(now, name));
+        return stored == null ? Compound.EMPTY : NbtReader.network(stored);
     }
 
     @Override
@@ -403,15 +441,9 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     @Override
     public boolean teleport(Location to, TeleportCause cause, TeleportFlag... flags) {
         to.checkFinite();
-        if (last != null) {
-            return false;
-        }
-        try {
-            return Live.core().entityTeleport(id, Places.toWire(to), cause.name(), Teleports.bits(flags));
-        } catch (OpException e) {
-            Live.requireGone(e);
-            return false;
-        }
+        Loc place = Places.toWire(to);
+        int bits = Teleports.bits(flags);
+        return Boolean.TRUE.equals(ask(now -> Live.core().entityTeleport(now, place, cause.name(), bits)));
     }
 
     @Override
@@ -527,15 +559,8 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     @Override
     public List<Entity> getPassengers() {
-        if (last != null) {
-            return List.of();
-        }
-        try {
-            return Live.entities().all(Live.core().entityRiders(id));
-        } catch (OpException e) {
-            Live.requireGone(e);
-            return List.of();
-        }
+        int[] riders = ask(Live.core()::entityRiders);
+        return riders == null ? List.of() : Live.entities().all(riders);
     }
 
     @Override
@@ -556,12 +581,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     }
 
     private boolean ride(Entity passenger, boolean on) {
-        try {
-            return last == null && Live.core().entityRide(id, passenger.getEntityId(), on);
-        } catch (OpException e) {
-            Live.requireGone(e);
-            return false;
-        }
+        return Boolean.TRUE.equals(ask(now -> Live.core().entityRide(now, passenger.getEntityId(), on)));
     }
 
     @Override
@@ -579,12 +599,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     @Override
     public boolean eject() {
-        try {
-            return last == null && Live.core().entityEject(id);
-        } catch (OpException e) {
-            Live.requireGone(e);
-            return false;
-        }
+        return Boolean.TRUE.equals(ask(Live.core()::entityEject));
     }
 
     @Override
@@ -774,8 +789,9 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     }
 
     @Override
+    @SuppressWarnings("deprecation")
     public void playEffect(EntityEffect effect) {
-        field("effect", effect.name());
+        field("effect", (int) effect.getData());
     }
 
     @Override
@@ -979,14 +995,8 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     }
 
     private Compound storedData() {
-        if (last == null) {
-            try {
-                return (Compound) NbtReader.network(Live.core().entityPdc(id));
-            } catch (OpException e) {
-                Live.requireGone(e);
-            }
-        }
-        return Compound.EMPTY;
+        byte[] stored = ask(Live.core()::entityPdc);
+        return stored == null ? Compound.EMPTY : (Compound) NbtReader.network(stored);
     }
 
     @Override

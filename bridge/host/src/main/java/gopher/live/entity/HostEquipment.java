@@ -1,7 +1,6 @@
 package gopher.live.entity;
 
 import gopher.gen.Item;
-import gopher.gen.OpException;
 import gopher.live.Live;
 import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
@@ -41,16 +40,9 @@ public abstract class HostEquipment implements EntityEquipment {
     /** Changes of the stack reach the holder, as plugins expect. */
     @Override
     public ItemStack getItem(EquipmentSlot slot) {
-        if (!holder.isGone()) {
-            try {
-                List<Item> worn = Live.core().entityEquip(holder.getEntityId());
-                return slot.ordinal() < worn.size()
-                        ? Stacks.mirror(worn.get(slot.ordinal()), stack -> setItem(slot, stack)) : Stacks.empty();
-            } catch (OpException e) {
-                Live.requireGone(e);
-            }
-        }
-        return Stacks.empty();
+        List<Item> worn = holder.ask(Live.core()::entityEquip);
+        return worn != null && slot.ordinal() < worn.size()
+                ? Stacks.mirror(worn.get(slot.ordinal()), stack -> setItem(slot, stack)) : Stacks.empty();
     }
 
     @Override

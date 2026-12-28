@@ -148,6 +148,8 @@ func TestOpsAllocateOnlyTheirAnswer(t *testing.T) {
 		}{
 			"block.get":        {0, func() { _, _ = core.BlockGet(0, geom.BlockPos{Y: -1}) }},
 			"block.section":    {0, func() { _, _ = core.BlockSection(0, 0, 0, 0) }},
+			"block.light":      {0, func() { _, _ = core.BlockLight(0, 0, 0, 0) }},
+			"block.biomes":     {0, func() { _, _ = core.BlockBiomes(0, 0, 0, 0) }},
 			"block.set":        {0, func() { turn++; _, _ = core.BlockSet(0, geom.BlockPos{Y: 3}, blocks[turn%2], false) }},
 			"world.loaded":     {0, func() { _, _ = core.WorldLoaded(0, 1, 1) }},
 			"entity.info":      {0, func() { _, _ = core.EntityInfo(cow) }},

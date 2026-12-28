@@ -19,7 +19,6 @@ import gopher.live.entity.Snapshots;
 import gopher.live.event.EventBridge;
 import gopher.live.inventory.Inventories;
 import gopher.live.player.HostBanList;
-import gopher.live.player.HostPlayer;
 import gopher.live.player.Players;
 import gopher.live.schedule.Schedulers;
 import gopher.live.world.Worlds;
@@ -114,17 +113,14 @@ public final class LiveModule implements LiveObjects {
         Live.players().joined(info);
     }
 
-    /** A player who only changes the world stays the same entity. */
     @Override
     public void entityGone(int entity, Why why, EntityInfo last) {
-        if (why == Why.WORLD) {
+        if (why == Why.WORLD && last.id() != entity) {
+            Live.entities().moved(entity, last);
             return;
         }
         Live.players().gone(entity);
         Live.entities().gone(entity, why, last);
-        for (Player player : Live.players().online()) {
-            ((HostPlayer) player).forget(entity);
-        }
     }
 
     @Override

@@ -70,12 +70,12 @@ public final class MonsterTraits {
         }
 
         public static void ignite(HostEntity self, Entity igniter) {
-            self.field("igniter", igniter.getEntityId());
             ignite(self);
         }
 
+        /** The core does not remember who it was. */
         public static Entity getIgniter(HostEntity self) {
-            return self.field("igniter") instanceof Number id ? Live.entities().byId(id.intValue()) : null;
+            return null;
         }
     }
 

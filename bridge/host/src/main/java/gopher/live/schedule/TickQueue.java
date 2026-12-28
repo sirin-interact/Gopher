@@ -28,18 +28,27 @@ final class TickQueue {
         return lastId.incrementAndGet();
     }
 
-    /** A task runs in the next tick at the earliest, also when another task has made it. */
     Task add(Plugin plugin, Consumer<Task> action, boolean sync, long delay, long period) {
+        return add(plugin, action, sync, delay, period, task -> { });
+    }
+
+    /**
+     * A task runs in the next tick at the earliest, also when another task has made it. It is prepared before the
+     * server thread can see it.
+     */
+    Task add(Plugin plugin, Consumer<Task> action, boolean sync, long delay, long period, Consumer<Task> prepare) {
         Task task = new Task(nextId(), plugin, action, sync, now + Math.max(1, delay), period <= 0 ? 0 : period);
-        enter(task);
+        task.onEnd(() -> forget(task));
+        prepare.accept(task);
+        alive.put(task.id(), task);
         added.add(task);
         return task;
     }
 
     /** Makes the task known without giving it a tick. */
     void enter(Task task) {
-        alive.put(task.id(), task);
         task.onEnd(() -> forget(task));
+        alive.put(task.id(), task);
     }
 
     void forget(Task task) {

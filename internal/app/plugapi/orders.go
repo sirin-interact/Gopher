@@ -1,0 +1,151 @@
+package plugapi
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/session"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// orders are fields of entity.setMeta that nobody keeps: they make something happen. They report false for a value that does not fit.
+var orders = map[string]func(a *API, e *entity.Entity, v any) (bool, error){
+	"effect":  (*API).playEffect,
+	"swing":   (*API).swing,
+	"explode": (*API).blowUp,
+	"respawn": (*API).setHome,
+}
+
+// told are fields of entity.meta that players or their clients say about themselves.
+var told = map[string]func(p *entities.Player, s *session.Player, a *API) any{
+	"locale":             func(_ *entities.Player, s *session.Player, _ *API) any { return s.Settings().Locale },
+	"brand":              func(_ *entities.Player, s *session.Player, _ *API) any { return s.Brand() },
+	"clientViewDistance": func(_ *entities.Player, s *session.Player, _ *API) any { return int32(s.Settings().ViewDistance) },
+	"anvilText": func(p *entities.Player, _ *session.Player, a *API) any {
+		return a.game.Screen(p).Window().Name()
+	},
+}
+
+// undone tells whether a field means something that the game does not do yet, so that it must not end up in a file.
+func undone(name string) bool {
+	switch name {
+	case "healthScaled", "healthScale", "sleepingIgnored", "hurtDirection":
+		return true
+	}
+	return strings.HasPrefix(name, "cooldown:") || strings.HasPrefix(name, "drop_chances:")
+}
+
+func (a *API) playEffect(e *entity.Entity, v any) (bool, error) {
+	n, ok := nbt.AsInt64(v)
+	if ok = ok && n == int64(int8(n)); ok {
+		a.game.Publisher.Entity(e, &out.EntityStatus{ID: int32(e.ID), Code: registry.EntityEvent{Number: int8(n)}}, true)
+	}
+	return ok, nil
+}
+
+// swing moves the arm of a slot of equipment.
+func (a *API) swing(e *entity.Entity, v any) (bool, error) {
+	slot, ok := nbt.AsInt64(v)
+	arms := [...]uint8{entities.MainHand: out.SwingMain, entities.OffHand: out.SwingOff}
+	if ok = ok && slot >= 0 && slot < int64(len(arms)); ok {
+		a.game.Publisher.Entity(e, &out.Animation{ID: int32(e.ID), Code: arms[slot]}, true)
+	}
+	return ok, nil
+}
+
+const (
+	savedRadius  = "ExplosionRadius"
+	savedPowered = "powered"
+	usualRadius  = 3
+	supercharged = 2 // times as strong
+)
+
+// blowUp lets a creeper explode.
+func (a *API) blowUp(e *entity.Entity, _ any) (bool, error) {
+	l := a.game.Entities.Level(e)
+	if a.game.Blocks == nil {
+		return false, ErrUnsupported
+	}
+	if l == nil || l.Ents.ByID(e.ID) != e {
+		return false, fmt.Errorf("%w: it is in no world", ErrState)
+	}
+	radius, ok := saved(e).Float64(savedRadius)
+	if !ok {
+		radius = usualRadius
+	}
+	if a.extra(e, savedPowered) {
+		radius *= supercharged
+	}
+	a.game.Blocks.Explode(l, e.Body.Pos, float32(radius), false, true, e)
+	return true, a.main.EntityRemove(int32(e.ID))
+}
+
+// setHome changes where a player wakes up after its death. An empty compound takes the place away.
+func (a *API) setHome(e *entity.Entity, v any) (bool, error) {
+	p, isPlayer := e.Logic.(*entities.Player)
+	c, ok := v.(*nbt.Compound)
+	if !isPlayer || !ok {
+		return false, nil
+	}
+	if c.Len() == 0 {
+		p.Home = nil
+		return true, nil
+	}
+	dimension, _ := c.String("dimension")
+	at, _ := c.Get("pos")
+	pos, _ := at.([]int32)
+	yaw, _ := c.Float64("yaw")
+	pitch, _ := c.Float64("pitch")
+	forced, _ := c.Bool("forced")
+	if len(pos) != 3 || !finite(yaw, pitch) || !a.hasWorld(key.Key(dimension)) {
+		return false, nil
+	}
+	p.Home = &entities.Home{Spot: entities.Spot{Dim: key.Key(dimension), Pos: geom.BlockPos{X: pos[0], Y: pos[1], Z: pos[2]}},
+		Rot: geom.Rot{Yaw: float32(yaw), Pitch: float32(pitch)}, Forced: forced}
+	return true, nil
+}
+
+func (a *API) hasWorld(dim key.Key) bool {
+	for _, l := range *a.levels.Load() {
+		if l != nil && l.Dim.Key == dim {
+			return true
+		}
+	}
+	return false
+}
+
+// savedState is the block of a falling block, which has a number for plugins and a name in files.
+const savedState = "BlockState"
+
+// stateOf reads a block state in one of the forms that files have.
+func (a *API) stateOf(v any) (registry.State, bool) {
+	c, _ := v.(*nbt.Compound)
+	name, plain := v.(string)
+	if !plain {
+		if name, _ = c.String("Name"); name == "" {
+			name, _ = c.String("id")
+		}
+	}
+	id := a.data.ID("minecraft:block", key.Key(name))
+	if id == registry.None {
+		return 0, false
+	}
+	block := &a.data.Blocks[id]
+	s := block.Default
+	properties, ok := c.Compound("Properties")
+	if !ok {
+		properties, _ = c.Compound("properties")
+	}
+	for property, v := range properties.All() {
+		if word, ok := v.(string); ok {
+			s, _ = block.With(s, property, word)
+		}
+	}
+	return s, true
+}

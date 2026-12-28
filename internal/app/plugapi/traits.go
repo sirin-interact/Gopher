@@ -16,11 +16,10 @@ import (
 
 // Saved keys of what the game does not model.
 const (
-	savedPersistent = "PersistenceRequired"
-	savedPicksUp    = "CanPickUpLoot"
-	savedAge        = "Age"
-	savedLove       = "InLove"
-	savedCooldown   = "PortalCooldown"
+	savedPicksUp  = "CanPickUpLoot"
+	savedAge      = "Age"
+	savedLove     = "InLove"
+	savedCooldown = "PortalCooldown"
 )
 
 // shared are the flags of the schema that are bits of the flags every entity has.
@@ -75,17 +74,15 @@ func (a *API) flagsOf(e *entity.Entity) uint32 {
 		put(FlagLeftHanded, chosen && hand == leftHand)
 		put(FlagFlying, p.Abilities.Flying)
 		put(FlagMayFly, p.Abilities.MayFly)
-		put(FlagPicksUp, true)
-		put(FlagPersistent, true)
+		x := a.peers.find(int32(e.ID))
+		put(FlagPicksUp, x == nil || !x.leavesItems)
 	case k.mob != entity.NoSlot:
 		put(FlagNoAi, e.Flag(k.mob, bitNoAI))
 		put(FlagLeftHanded, e.Flag(k.mob, bitLeftHanded))
 		put(FlagAggressive, e.Flag(k.mob, bitAggressive))
 		put(FlagPicksUp, a.extra(e, savedPicksUp))
-		put(FlagPersistent, a.extra(e, savedPersistent))
-	default:
-		put(FlagPersistent, true)
 	}
+	put(FlagPersistent, !entities.Fleeting(e))
 	a.putSurroundings(e, l, put)
 	return v
 }
@@ -151,6 +148,9 @@ func (o ops) EntitySetFlags(id int32, mask, value uint32) error {
 	if mask&wings != 0 && !isPlayer {
 		return fmt.Errorf("%w: only players fly", ErrArgument)
 	}
+	if mask&^value&(1<<FlagPersistent) != 0 && isPlayer {
+		return fmt.Errorf("%w: players are always saved", ErrUnsupported)
+	}
 	for _, s := range shared {
 		each(s.flag, func(on bool) {
 			if s.flag == FlagSprinting && isPlayer {
@@ -171,8 +171,14 @@ func (o ops) EntitySetFlags(id int32, mask, value uint32) error {
 		}
 	})
 	k := &a.known.kinds[e.Type]
-	each(FlagPersistent, func(on bool) { kept(e).PutBool(savedPersistent, on) })
-	each(FlagPicksUp, func(on bool) { kept(e).PutBool(savedPicksUp, on) })
+	each(FlagPersistent, func(on bool) { entities.SetFleeting(e, !on) })
+	each(FlagPicksUp, func(on bool) {
+		if x := a.peers.find(id); isPlayer && x != nil {
+			x.leavesItems = !on
+		} else if !isPlayer {
+			kept(e).PutBool(savedPicksUp, on)
+		}
+	})
 	each(FlagNoAi, func(on bool) { e.SetFlag(k.mob, bitNoAI, on); kept(e).PutBool("NoAI", on) })
 	each(FlagLeftHanded, func(on bool) { e.SetFlag(k.mob, bitLeftHanded, on); kept(e).PutBool("LeftHanded", on) })
 	each(FlagAggressive, func(on bool) { e.SetFlag(k.mob, bitAggressive, on) })
@@ -459,6 +465,8 @@ func (a *API) setBody(e *entity.Entity, n Num, v float64) (bool, error) {
 		mask := uint32(settable)
 		if _, isPlayer := e.Logic.(*entities.Player); !isPlayer {
 			mask &^= wings
+		} else {
+			mask &^= 1 << FlagPersistent
 		}
 		return true, a.main.EntitySetFlags(int32(e.ID), mask, uint32(int64(v))&mask)
 	case NumFire:

@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.Player;
 
 /**
  * One object per entity of the core for as long as a plugin holds it. The core says when an entity whose number we have
@@ -68,9 +69,14 @@ public final class Entities {
         }
     }
 
+    /** Null for a player who has just left. */
     public Entity of(EntityInfo info) {
         HostEntity entity = known(info.id());
-        return entity == null ? enter(EntityKinds.create(info)) : entity;
+        if (entity != null) {
+            return entity;
+        }
+        HostEntity fresh = EntityKinds.create(info);
+        return fresh == null ? null : enter(fresh);
     }
 
     public Entity byUuid(UUID uuid) {
@@ -105,6 +111,28 @@ public final class Entities {
         }
     }
 
+    /** The object of a login takes over from one that somebody else has asked for in the meantime. */
+    public void replace(HostEntity entity) {
+        Handle fresh = new Handle(entity, collected);
+        known.put(fresh.id, fresh);
+    }
+
+    /** Whoever holds the entity does not notice that it goes on under another number in another world. */
+    public void moved(int id, EntityInfo now) {
+        Handle handle = known.remove(id);
+        HostEntity entity = handle == null ? null : handle.get();
+        if (entity != null) {
+            entity.moved(now);
+            enter(entity);
+        }
+        if (unseen.remove(id)) {
+            unseen.add(now.id());
+        }
+        for (Player player : Live.players().online()) {
+            ((HostPlayer) player).renumber(id, now.id());
+        }
+    }
+
     /** Whoever still holds the entity sees its last state from now on. */
     public void gone(int id, Why why, EntityInfo last) {
         unseen.remove(id);
@@ -115,6 +143,9 @@ public final class Entities {
         }
         if (why == Why.KILLED || why == Why.DISCARDED) {
             Live.metadata().forget(last.uuid());
+        }
+        for (Player player : Live.players().online()) {
+            ((HostPlayer) player).forget(id);
         }
     }
 

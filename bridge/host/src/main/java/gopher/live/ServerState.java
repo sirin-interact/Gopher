@@ -1,5 +1,6 @@
 package gopher.live;
 
+import gopher.gen.OpException;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtReader;
 import gopher.value.nbt.NbtWriter;
@@ -26,7 +27,11 @@ final class ServerState {
     }
 
     static void set(String name, Object value) {
-        Live.core().serverSet(name, NbtWriter.network(value));
+        try {
+            Live.core().serverSet(name, NbtWriter.network(value));
+        } catch (OpException e) {
+            Live.requireRefusal(e);
+        }
     }
 
     /** How long the last ticks took, in nanoseconds. */

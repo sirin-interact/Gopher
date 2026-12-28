@@ -10,6 +10,26 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
+const savedFleeting = "Gopher.Fleeting"
+
+// Fleeting reports whether an entity goes for good together with its chunk, because a plugin wants it so. Whoever freezes the
+// entities of a chunk leaves it out.
+func Fleeting(e *entity.Entity) bool {
+	v, _ := e.Extra.Bool(savedFleeting)
+	return v
+}
+
+func SetFleeting(e *entity.Entity, on bool) {
+	if !on {
+		e.Extra.Delete(savedFleeting)
+		return
+	}
+	if e.Extra == nil {
+		e.Extra = nbt.NewCompound()
+	}
+	e.Extra.PutBool(savedFleeting, true)
+}
+
 // Kept returns the saved keys of the player that nobody here models. Whoever changes one of them has it saved.
 func (p *Player) Kept() *nbt.Compound {
 	if p.data == nil {

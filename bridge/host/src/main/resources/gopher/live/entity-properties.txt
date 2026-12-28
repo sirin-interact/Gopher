@@ -29,7 +29,6 @@ AreaEffectCloud ReapplicationDelay ReapplicationDelay number
 AreaEffectCloud WaitTime WaitTime number
 ArmorStand Arms DATA_CLIENT_FLAGS bit 4
 ArmorStand BasePlate DATA_CLIENT_FLAGS unset 8
-ArmorStand DisabledSlots DisabledSlots number
 ArmorStand Marker DATA_CLIENT_FLAGS bit 16
 ArmorStand Small DATA_CLIENT_FLAGS bit 1
 Axolotl PlayingDead DATA_PLAYING_DEAD flag

@@ -5,7 +5,6 @@ import gopher.gen.AttrState;
 import gopher.gen.EffectFlag;
 import gopher.gen.Flag;
 import gopher.gen.Num;
-import gopher.gen.OpException;
 import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.world.Rays;
@@ -218,17 +217,8 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
 
     @Override
     public AttributeInstance getAttribute(Attribute attribute) {
-        if (isGone()) {
-            return null;
-        }
         int number = Registries.ATTRIBUTES.of(attribute);
-        AttrState state;
-        try {
-            state = Live.core().entityAttribute(getEntityId(), number);
-        } catch (OpException e) {
-            Live.requireGone(e);
-            return null;
-        }
+        AttrState state = ask(id -> Live.core().entityAttribute(id, number));
         if (state == null) {
             return null;
         }
@@ -249,14 +239,8 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
     @Override
     public Collection<PotionEffect> getActivePotionEffects() {
         List<PotionEffect> effects = new ArrayList<>();
-        if (isGone()) {
-            return effects;
-        }
-        byte[] packed;
-        try {
-            packed = Live.core().entityEffects(getEntityId());
-        } catch (OpException e) {
-            Live.requireGone(e);
+        byte[] packed = ask(Live.core()::entityEffects);
+        if (packed == null) {
             return effects;
         }
         ByteBuffer in = ByteBuffer.wrap(packed).order(ByteOrder.LITTLE_ENDIAN);
@@ -294,19 +278,12 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
 
     @Override
     public boolean addPotionEffect(PotionEffect effect) {
-        if (isGone()) {
-            return false;
-        }
         int flags = (effect.isAmbient() ? 1 << EffectFlag.AMBIENT.ordinal() : 0)
                 | (effect.hasParticles() ? 1 << EffectFlag.PARTICLES.ordinal() : 0)
                 | (effect.hasIcon() ? 1 << EffectFlag.ICON.ordinal() : 0);
-        try {
-            return Live.core().entityEffectAdd(getEntityId(), Registries.EFFECTS.of(effect.getType()),
-                    effect.getDuration(), effect.getAmplifier(), flags);
-        } catch (OpException e) {
-            Live.requireGone(e);
-            return false;
-        }
+        int type = Registries.EFFECTS.of(effect.getType());
+        return Boolean.TRUE.equals(ask(id -> Live.core().entityEffectAdd(
+                id, type, effect.getDuration(), effect.getAmplifier(), flags)));
     }
 
     @Override

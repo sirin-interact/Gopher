@@ -209,11 +209,14 @@ func TestTeleport(t *testing.T) {
 		if moved, err := core.EntityTeleport(cow, Loc{W: 1, X: 1, Y: 5, Z: 1}, "PLUGIN", 0); !moved || err != nil {
 			t.Fatalf("teleport of a cow: %v, %v", moved, err)
 		}
+		if n := len(r.host.gone); n != 1 || r.host.gone[0].id != cow || r.host.gone[0].why != WhyWorld {
+			t.Fatalf("the plugins heard %+v", r.host.gone)
+		}
+		if there, err := core.EntityInfo(r.host.gone[0].last.ID); err != nil || there.ID == cow || there.At.W != 1 {
+			t.Errorf("the cow goes on as %+v, %v", there, err)
+		}
 		_, err = core.EntityInfo(cow)
 		r.wantErr("the cow in its old form", err, ErrGone)
-		if n := len(r.host.gone); n != 1 || r.host.gone[0].id != cow || r.host.gone[0].why != WhyWorld {
-			t.Errorf("the plugins heard %+v", r.host.gone)
-		}
 		if list, _ := core.WorldEntities(1, nil); len(list) != 2 {
 			t.Errorf("%d entities in the other world", len(list))
 		}

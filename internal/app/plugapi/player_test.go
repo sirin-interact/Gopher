@@ -86,9 +86,8 @@ func TestPlayers(t *testing.T) {
 		if m := last[*out.Slot](c); m.Item != book || count[*out.OpenBook](c) != 1 {
 			t.Errorf("the client holds %+v", m)
 		}
-		if n, err := core.PlayerStat(c.id, "minecraft:custom", "minecraft:jump"); n != 0 || err != nil {
-			t.Errorf("statistics: %d, %v", n, err)
-		}
+		_, err = core.PlayerStat(c.id, "a", "b")
+		r.wantErr("statistics", err, ErrUnsupported)
 	})
 }
 
@@ -113,6 +112,25 @@ func TestVisibility(t *testing.T) {
 	})
 	r.ticks(2)
 	if m := last[*out.AddEntity](a); m.ID != b.id {
+		t.Errorf("the client sees %+v", m)
+	}
+}
+
+// TestHiddenAgain has a player who was hidden leave and come back, which is somebody new to the plugins.
+func TestHiddenAgain(t *testing.T) {
+	r := newRig(t)
+	a, b := r.join("Steve"), r.join("Alex")
+	r.do(func() {
+		if err := r.api.Core().PlayerVisible(a.id, b.id, false); err != nil {
+			t.Error(err)
+		}
+		b.inbox.Closed(nil)
+	})
+	r.heard("the end of the session", func() bool { return len(r.host.gone) == 1 })
+	a.forget()
+	again := r.join("Alex")
+	r.ticks(2)
+	if m := last[*out.AddEntity](a); m.ID != again.id {
 		t.Errorf("the client sees %+v", m)
 	}
 }

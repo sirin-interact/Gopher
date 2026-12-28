@@ -8,7 +8,11 @@ import static gopher.value.Check.fails;
 import static gopher.value.Check.holds;
 import static gopher.value.Check.same;
 
+import gopher.gen.Events;
+import gopher.synth.Missing;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.UUID;
@@ -30,12 +34,26 @@ import org.bukkit.boss.BarFlag;
 import org.bukkit.boss.BarStyle;
 import org.bukkit.entity.Cow;
 import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.HandlerList;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerLoginEvent;
+import org.bukkit.event.player.PlayerRegisterChannelEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.ShapelessRecipe;
 import org.bukkit.persistence.PersistentDataType;
 
 /** Players, here or not, and the lists they are on. */
 @SuppressWarnings("deprecation")
 final class PlayerChecks {
+    private static final int ENTITY_SET_FLAGS = 234;
+    private static final int ENTITY_SET_NUMBER = 235;
+    private static final int SERVER_SET = 107;
+    private static final int WORLD_UNLOAD = 310;
+    private static final int PLAYER_STAT = 336;
+    private static final int OPEN_BLOCK = 345;
+    private static final int RECIPE_ADD = 346;
+
     private PlayerChecks() {}
 
     private static boolean heard(int since, String text) {
@@ -108,6 +126,17 @@ final class PlayerChecks {
         same(40, alice.getCooldown(Material.ENDER_PEARL));
         same(40, alice.getCooldown(new ItemStack(Material.ENDER_PEARL)));
         holds(alice.hasCooldown(Material.ENDER_PEARL) && !alice.hasCooldown(Material.SHIELD), "only pearls");
+        ticks(39);
+        same(1, alice.getCooldown(Material.ENDER_PEARL));
+        ticks(1);
+        holds(!alice.hasCooldown(Material.ENDER_PEARL), "over");
+        alice.setCooldown(Material.SHIELD, Integer.MAX_VALUE);
+        holds(alice.hasCooldown(Material.SHIELD), "for ever");
+        alice.setCooldown(Material.SHIELD, 0);
+        holds(!alice.hasCooldown(Material.SHIELD), "taken back");
+        alice.setHealthScale(40);
+        holds(alice.isHealthScaled() && alice.getHealthScale() == 40, "scaled");
+        alice.setHealthScaled(false);
         alice.setSleepingIgnored(true);
         holds(alice.isSleepingIgnored(), "need not sleep");
     }
@@ -132,6 +161,105 @@ final class PlayerChecks {
         alice.showPlayer(Anybody.PLUGIN, bob);
         holds(alice.canSee(bob), "shown");
         core.quit(bob.getEntityId());
+    }
+
+    /** Permission plugins put their own object into the player at the login. A thread that is too early must not undo that. */
+    public static void thePlayerOfTheLoginStays() {
+        Player[] seen = new Player[2];
+        Listener listener = new Listener() {
+            @EventHandler
+            void on(PlayerLoginEvent event) {
+                seen[0] = event.getPlayer();
+            }
+        };
+        Bukkit.getPluginManager().registerEvents(listener, Anybody.PLUGIN);
+        LiveChecks.runtime.plugins().subscriptions().refresh();
+        core.beforeArrivals(() -> seen[1] = Live.players().of(new int[] {core.players("Frank")}).getFirst());
+        Player frank = player("Frank");
+        core.beforeArrivals(() -> { });
+        HandlerList.unregisterAll(listener);
+        same("Frank", seen[1].getName());
+        holds(frank == seen[0] && frank.isOnline() && Live.entities().byId(frank.getEntityId()) == frank, "the first one");
+        core.quit(frank.getEntityId());
+    }
+
+    /** Most of those who log in and hang up are forgotten after a while. */
+    public static void guestsAreForgotten() {
+        Listener listener = new Listener() {
+            @EventHandler
+            void on(PlayerLoginEvent event) {
+                event.allow();
+            }
+        };
+        Bukkit.getPluginManager().registerEvents(listener, Anybody.PLUGIN);
+        LiveChecks.runtime.plugins().subscriptions().refresh();
+        for (int i = 0; i < 1000; i++) {
+            core.visit("Guest" + i);
+        }
+        same(1000, Live.players().guests());
+        ticks(6001);
+        core.visit("Latecomer");
+        same(1, Live.players().guests());
+        HandlerList.unregisterAll(listener);
+    }
+
+    /** A client may name channels without end. */
+    public static void channelsAreLimited() {
+        Player alice = player("Alice");
+        List<String> heard = new ArrayList<>();
+        Listener listener = new Listener() {
+            @EventHandler
+            void on(PlayerRegisterChannelEvent event) {
+                heard.add(event.getChannel());
+            }
+        };
+        Bukkit.getPluginManager().registerEvents(listener, Anybody.PLUGIN);
+        for (int i = 0; i < 100; i++) {
+            StringBuilder names = new StringBuilder();
+            for (int k = 0; k < 100; k++) {
+                names.append("many:").append(i * 100 + k).append('\0');
+            }
+            payload(alice, "minecraft:register", names.append("x:").append("y".repeat(70)).toString());
+        }
+        same(128, alice.getListeningPluginChannels().size());
+        same(128, heard.size());
+        payload(alice, "minecraft:unregister", "many:0\0many:1");
+        same(126, alice.getListeningPluginChannels().size());
+        payload(alice, "x:" + "y".repeat(100), "nobody can listen to this");
+        payload(alice, "minecraft:unregister", String.join("\0", alice.getListeningPluginChannels()));
+        same(0, alice.getListeningPluginChannels().size());
+        HandlerList.unregisterAll(listener);
+    }
+
+    private static void payload(Player player, String channel, String data) {
+        core.fire(Events.PluginMessage.NUMBER, out -> {
+            out.i32(player.getEntityId());
+            out.str(channel);
+            out.bytes(data.getBytes(StandardCharsets.UTF_8));
+        });
+    }
+
+    /** What the core cannot do yet does not disturb a plugin, which only wants to be on the safe side. */
+    public static void refusedSettingsAreIgnored() {
+        Player alice = player("Alice");
+        core.refuse(ENTITY_SET_NUMBER, true);
+        core.refuse(ENTITY_SET_FLAGS, true);
+        alice.setMaximumAir(100);
+        alice.setCollidable(false);
+        alice.setCollidable(false);
+        List<Integer> others = List.of(SERVER_SET, WORLD_UNLOAD, PLAYER_STAT, OPEN_BLOCK, RECIPE_ADD);
+        others.forEach(op -> core.refuse(op, true));
+        Bukkit.setMaxPlayers(5);
+        holds(!Bukkit.unloadWorld("world_nether", true), "still there");
+        same(0, alice.getStatistic(Statistic.JUMP));
+        same(null, alice.openWorkbench(null, true));
+        ShapelessRecipe recipe = new ShapelessRecipe(new NamespacedKey("rules", "refused"), new ItemStack(Material.STONE));
+        holds(!Bukkit.addRecipe(recipe.addIngredient(Material.DIRT)) && Bukkit.getRecipe(recipe.getKey()) == null, "no recipe");
+        others.forEach(op -> core.refuse(op, false));
+        core.refuse(ENTITY_SET_NUMBER, false);
+        core.refuse(ENTITY_SET_FLAGS, false);
+        same(300, alice.getMaximumAir());
+        same(8L, Missing.hits().get("not in this core [host] -> ignored").sum());
     }
 
     /** An entity that nobody sees by default is seen by those to whom a plugin shows it. */
@@ -207,6 +335,22 @@ final class PlayerChecks {
         eve.ban("short", Duration.ofHours(1), null);
         holds(((BanEntry<?>) bans.getBanEntry(eve.getPlayerProfile())).getExpiration().after(new Date()), "ends");
         bans.pardon(eve.getPlayerProfile());
+    }
+
+    /** Whoever comes back sees nothing of an old bar until a plugin shows it again. */
+    public static void barsAreShownAgain() {
+        org.bukkit.boss.BossBar bar = Bukkit.createBossBar("for all", BarColor.BLUE, BarStyle.SOLID);
+        BossBar other = BossBar.bossBar(Component.text("x"), 1, BossBar.Color.RED, BossBar.Overlay.PROGRESS);
+        for (int i = 0; i < 2; i++) {
+            Player grace = player("Grace");
+            int since = core.sent().size();
+            bar.addPlayer(grace);
+            grace.showBossBar(other);
+            same(2L, core.sent().stream().skip(since)
+                    .filter(line -> line.startsWith("bar shown to [" + grace.getEntityId() + "]")).count());
+            core.quit(grace.getEntityId());
+            same(List.of(), bar.getPlayers());
+        }
     }
 
     /** Bars of both kinds become the same ops. */

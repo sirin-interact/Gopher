@@ -53,6 +53,14 @@ func (m *memory) packed16(r Ref) Packed {
 	return Packed{Bits: 16, Words: (*[1024]uint64)(m.at(r))[:]}
 }
 
+// Cells returns how many cells the words hold, 0 when Bits is 0.
+func (p Packed) Cells() int {
+	if p.Bits == 0 {
+		return 0
+	}
+	return len(p.Words) * 64 / int(p.Bits)
+}
+
 // Unpack writes the value of every cell to dst, which must have one entry per cell.
 func (p Packed) Unpack(dst []uint16) {
 	if p.Bits == 0 {

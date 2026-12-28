@@ -20,6 +20,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/recipe"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
@@ -43,13 +44,14 @@ type Options struct {
 	Log   tick.Logger
 }
 
-// Game is what the plugins act on. Blocks, Effects and Private may be nil, then their ops answer ErrUnsupported.
+// Game is what the plugins act on. Blocks, Effects, Private and Recipes may be nil, then their ops answer ErrUnsupported.
 type Game struct {
 	Entities  *entities.Entities
 	Sessions  *session.Service
 	Publisher *publish.Publisher
 	Encode    func(out.Message) ([]byte, error) // makes a frame, on any goroutine
 	Items     *item.Catalog
+	Recipes   *recipe.Book
 	Screen    func(*entities.Player) *container.Screen
 	Entered   func(*tick.Level, *entity.Entity) // hears of entities that plugins have put into a level; may be nil
 
@@ -114,6 +116,8 @@ type Blocks interface {
 	Drops(l *tick.Level, at geom.BlockPos, tool item.Stack, by *entity.Entity) []item.Stack
 	// Explode reports false when nothing happened.
 	Explode(l *tick.Level, at geom.Vec3, power float32, fire, breaks bool, source *entity.Entity) bool
+	// EnchantingPower counts the bookshelves around a place.
+	EnchantingPower(l *tick.Level, at geom.BlockPos) int32
 	// Inventory returns what the container at a place holds, or nil. A large chest has two parts, of which only one
 	// belongs to the place unless whole is set.
 	Inventory(l *tick.Level, at geom.BlockPos, whole bool) []*inventory.Inventory
@@ -174,6 +178,7 @@ type API struct {
 	arriving     []*entity.Entity // plugins are being asked whether they may appear
 	era          int              // counts the plugin hosts
 	rights       map[string]string
+	motd         *string // that a plugin has set
 
 	revisions revisions
 	section   section

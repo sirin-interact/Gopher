@@ -1,9 +1,11 @@
 package plugapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/binary"
 	"fmt"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -94,38 +96,100 @@ func (o ops) BlockView(w int32, p geom.BlockPos) (BlockView, error) {
 
 const stateBytes = 2
 
-// section is a buffer for one section on its way to a plugin.
+// section is a buffer for one section on its way to a plugin. Its methods return bytes that are valid until the next call.
 type section struct {
 	cells [world.Volume]uint16
 	bytes [world.Volume * stateBytes]byte
 }
 
-// of returns one state for a section that is the same everywhere, or all of them.
-func (s *section) of(c *world.Column, y int32) []byte {
-	i := int(y - c.Dim.MinY>>4 + 1)
-	if i <= 0 || i >= len(c.Sec)-1 {
-		clear(s.bytes[:stateBytes])
-		return s.bytes[:stateBytes]
-	}
-	blocks := c.Blocks(i)
-	if blocks.Bits == 0 {
-		binary.LittleEndian.PutUint16(s.bytes[:], blocks.Single)
-		return s.bytes[:stateBytes]
-	}
-	blocks.Unpack(s.cells[:])
-	for i, v := range s.cells {
-		binary.LittleEndian.PutUint16(s.bytes[stateBytes*i:], v)
-	}
-	return s.bytes[:]
+// sectionAt returns the place of a section in its column. It is false outside of the world.
+func sectionAt(c *world.Column, y int32) (int, bool) {
+	i := int64(y) - int64(c.Dim.MinY>>4) + 1
+	return int(i), i > 0 && i < int64(len(c.Sec)-1)
 }
 
-// BlockSection returns bytes that are valid until the next call.
+// put writes one value for a section that is the same everywhere, or n of them.
+func (s *section) put(p world.Packed, n int) []byte {
+	if p.Bits == 0 {
+		binary.LittleEndian.PutUint16(s.bytes[:], p.Single)
+		return s.bytes[:stateBytes]
+	}
+	p.Unpack(s.cells[:n])
+	for i, v := range s.cells[:n] {
+		binary.LittleEndian.PutUint16(s.bytes[stateBytes*i:], v)
+	}
+	return s.bytes[:stateBytes*n]
+}
+
+func (s *section) blocks(c *world.Column, y int32) []byte {
+	i, ok := sectionAt(c, y)
+	if !ok {
+		return s.put(world.Packed{}, 0)
+	}
+	return s.put(c.Blocks(i), world.Volume)
+}
+
+// biomes returns those of the nearest section for a place outside of the world.
+func (s *section) biomes(c *world.Column, y int32) []byte {
+	i, _ := sectionAt(c, y)
+	p := c.Biomes(min(max(i, 1), len(c.Sec)-2))
+	return s.put(p, p.Cells())
+}
+
+// light puts both kinds of light into one byte for each block, that of the sky above that of the blocks.
+func (s *section) light(c *world.Column, y int32) []byte {
+	i, ok := sectionAt(c, y)
+	if !ok {
+		s.bytes[0] = c.LightAt(world.Glow, 0, y<<4, 0) | c.LightAt(world.Sky, 0, y<<4, 0)<<4
+		return s.bytes[:1]
+	}
+	glow, sky := c.Levels(world.Glow, i), c.Levels(world.Sky, i)
+	if c.Sec[i].LightKind(world.Glow) != world.LightArray && c.Sec[i].LightKind(world.Sky) != world.LightArray {
+		s.bytes[0] = glow.At(0) | sky.At(0)<<4
+		return s.bytes[:1]
+	}
+	for i, g := range glow { // two blocks each
+		s.bytes[2*i], s.bytes[2*i+1] = g&15|sky[i]<<4, g>>4|sky[i]&0xF0
+	}
+	return s.bytes[:world.Volume]
+}
+
 func (o ops) BlockSection(w, x, y, z int32) ([]byte, error) {
+	return o.section(w, x, y, z, (*section).blocks)
+}
+func (o ops) BlockLight(w, x, y, z int32) ([]byte, error) {
+	return o.section(w, x, y, z, (*section).light)
+}
+func (o ops) BlockBiomes(w, x, y, z int32) ([]byte, error) {
+	return o.section(w, x, y, z, (*section).biomes)
+}
+
+func (o ops) section(w, x, y, z int32, part func(*section, *world.Column, int32) []byte) ([]byte, error) {
 	_, c, err := o.api.chunk(w, geom.ChunkPos{X: x, Z: z})
 	if err != nil {
 		return nil, err
 	}
-	return o.api.section.of(c, y), nil
+	return part(&o.api.section, c, y), nil
+}
+
+// WorldTiles returns where the block entities of a chunk are, from below to above.
+func (o ops) WorldTiles(w, x, z int32) ([]geom.BlockPos, error) {
+	_, c, err := o.api.chunk(w, geom.ChunkPos{X: x, Z: z})
+	if err != nil {
+		return nil, err
+	}
+	return tilesOf(c), nil
+}
+
+func tilesOf(c *world.Column) []geom.BlockPos {
+	list := make([]geom.BlockPos, 0, len(c.Entities))
+	for _, e := range c.Entities {
+		list = append(list, e.Pos)
+	}
+	slices.SortFunc(list, func(a, b geom.BlockPos) int {
+		return cmp.Or(cmp.Compare(a.Y, b.Y), cmp.Compare(a.Z, b.Z), cmp.Compare(a.X, b.X))
+	})
+	return list
 }
 
 // changing is the start of every op that changes a block. It is false for a place outside of the world, where nothing happens.

@@ -48,13 +48,14 @@ enum KickCause : u8 { plugin, whitelist, banned, ipBanned, kicked, flyingPlayer,
 enum Toggle : u8 { sneak, sprint, flight }
 
 // Other numbers. A block at the y -2147483648 means none. The block of an inventory with two chests is the one with the first slots. A velocity of NaN in
-// entity.launch means the usual one. Speeds of players count as in the API, where 0.1 is usual for flying and 0.2 for walking. Titles keep times of -1. Targets
-// of bans are ids of players, names or addresses. Heightmaps: motion blocking, the same without leaves, ocean floor, the same while generating, world surface,
-// the same while generating. Categories of sounds count as in the game. playerAdded comes after PlayerLogin was allowed and before PlayerJoin. entityGone with
-// the reason world is not needed for a player who keeps his id. Faces: down, up, north, south, west, east, 255 for none. Hands: 0 main, 1 off, 255 none.
-// Dimensions (env): normal, nether, end, custom. Modes: survival, creative, adventure, spectator. Causes and reasons given as str are the names of the
-// constants of the API, such as ENDER_PEARL. Slots of players count as in the API: 0-8 hotbar, 9-35 storage, 36 boots to 39 helmet, 40 off hand, -1 the
-// selected one. Slots of equipment: main hand, off hand, feet, legs, chest, head, body, saddle. An empty list of receivers means everybody near enough.
+// entity.launch means the usual one. Titles keep times of -1. Targets of bans are ids of players, names or addresses. Heightmaps: motion blocking, the same
+// without leaves, ocean floor, the same while generating, world surface, the same while generating. Categories of sounds count as in the game. Faces: down, up,
+// north, south, west, east, 255 for none. Hands: 0 main, 1 off, 255 none. Dimensions (env): normal, nether, end, custom. Modes: survival, creative, adventure,
+// spectator. Causes and reasons given as str are the names of the constants of the API, such as ENDER_PEARL. Slots of players count as in the API: 0-8 hotbar,
+// 9-35 storage, 36 boots to 39 helmet, 40 off hand, -1 the selected one. Slots of equipment: main hand, off hand, feet, legs, chest, head, body, saddle. An
+// empty list of receivers means everybody near enough.
+// playerAdded comes after PlayerLogin was allowed and before PlayerJoin. Everything but a player becomes a new entity in another world: entityGone with the
+// reason world then has the entity as it is there, under its new number, in last.
 // A section is 4096 states as u16, x fastest, then z, then y, or a single u16 when all of it is the same. Its light is 4096 or one u8 with the
 // light of the sky in the upper half, its biomes are 4096, 64 or one u16. All three count sections, not blocks.
 // The effects of an entity are a u32 count, then type i32, ticks i32 (-1 for ever), amplifier i32, flags u8 each.
@@ -63,14 +64,16 @@ enum Toggle : u8 { sneak, sprint, flight }
 // the saved form under the empty name. What the entity does not have is an empty compound. Values are plain NBT: block states and enums are
 // numbers, entries of registries are names, items are {id, count, components}, vectors and rotations are lists.
 // The generator of world.create is a type of world (normal, flat, void, large_biomes, amplified), then a semicolon and settings if there are any.
-// Some fields of entity.setMeta are orders: effect (the name of an EntityEffect), swing (a slot of equipment), explode, transformation (a matrix by rows).
-// Others describe what is not saved: item, locale, brand, clientViewDistance, anvilText, sleepingIgnored, healthScaled, healthScale and cooldown:GROUP (ticks).
+// Some fields of entity.setMeta are orders: effect (the number of an entity event of the game), swing (a slot of equipment), explode, and respawn ({dimension,
+// pos: [I;x,y,z], yaw, pitch, forced}, or nothing). Players can be asked for locale, brand, clientViewDistance and anvilText. What the core does not carry out
+// yet are sleepingIgnored, healthScaled, healthScale, hurtDirection and cooldown:GROUP (ticks). BlockState is the number of a block state.
 // Data for world.spawn and world.make are such fields.
 // Fields of world.get and world.set: difficulty and gameTime (numbers), hardcore, pvp, autoSave, rain, thunder (0 or 1), rainTicks, thunderTicks,
 // clearTicks, viewDistance, simulationDistance, spawn ({pos: [I;x,y,z], yaw, pitch}), data (the PublicBukkitValues), folder (a path), and
 // loadedChunks and forcedChunks (long arrays with z in the upper half).
-// Fields of server.state and server.set: onlineMode, proxyOnlineMode, hardcore, whitelist, enforceWhitelist, allowFlight, allowNether, allowEnd (0 or 1),
+// Fields of server.state: onlineMode, proxyOnlineMode, hardcore, whitelist, enforceWhitelist, allowFlight, allowNether, allowEnd (0 or 1),
 // maxPlayers, port, viewDistance, simulationDistance, spawnProtection, idleTimeout, gameMode, tickTimes (nanoseconds, a long array), ip, motd, level (strings).
+// server.set takes whitelist, maxPlayers, idleTimeout and motd, until the server stops.
 // world.get also has generated:x,z (1 for a chunk that is loaded or on the disk), world.set also has refresh (a chunk to send again, as above).
 // tickTimes begin with the newest tick.
 // Windows: 0 is the one a player always has, with menu -1, no title and the crafting grid with its result on top. view.open gives -1 when

@@ -261,11 +261,7 @@ func (b *Book) cook(name key.Key, at Station, n datafile.Node) func() {
 	}
 	return func() {
 		b.cooked[name] = r
-		for _, id := range r.Input {
-			if _, taken := b.cooking[at][id]; !taken {
-				b.cooking[at][id] = r
-			}
-		}
+		b.ovens = append(b.ovens, oven{at, r})
 	}
 }
 

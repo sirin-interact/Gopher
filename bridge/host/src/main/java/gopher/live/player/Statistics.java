@@ -2,10 +2,8 @@ package gopher.live.player;
 
 import gopher.live.Live;
 import gopher.value.nbt.Compound;
-import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Statistic;
-import org.bukkit.entity.EntityType;
 
 /** Names of statistics in the core. */
 final class Statistics {
@@ -34,8 +32,9 @@ final class Statistics {
         return statistic.getKey().toString();
     }
 
-    static int get(int player, Statistic statistic) {
-        return Live.core().playerStat(player, kind(statistic), untyped(statistic));
+    static int get(HostPlayer player, Statistic statistic, String key) {
+        Integer number = player.ask(id -> Live.core().playerStat(id, kind(statistic), key));
+        return number == null ? 0 : number;
     }
 
     /** Of somebody who is not here. His numbers are a part of what the game has saved. */
@@ -43,13 +42,5 @@ final class Statistics {
         Compound kinds = saved.compound(STORED);
         Compound numbers = kinds == null ? null : kinds.compound(kind(statistic));
         return numbers == null ? 0 : numbers.integer(key, 0);
-    }
-
-    static int get(int player, Statistic statistic, Material material) {
-        return Live.core().playerStat(player, kind(statistic), material.getKey().toString());
-    }
-
-    static int get(int player, Statistic statistic, EntityType type) {
-        return Live.core().playerStat(player, kind(statistic), type.getKey().toString());
     }
 }

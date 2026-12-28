@@ -44,11 +44,13 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Queue;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.locks.ReentrantLock;
@@ -106,6 +108,9 @@ public final class MemoryCore implements Link {
     private int depth;
     private List<Integer> journal = List.of();
     private boolean everything;
+    private Runnable beforeArrival = () -> { };
+    /** Ops that this core does not carry out. */
+    private final Set<Integer> refused = new HashSet<>();
 
     public MemoryCore(Region region) {
         this.region = region;
@@ -121,6 +126,24 @@ public final class MemoryCore implements Link {
     /** Whether events are sent also when nobody has asked for them. */
     public void sendEverything(boolean all) {
         everything = all;
+    }
+
+    /** Runs whenever somebody is in the world already, but the plugins have not been told yet. */
+    public void beforeArrivals(Runnable action) {
+        beforeArrival = action;
+    }
+
+    public void refuse(int op, boolean on) {
+        if (on) {
+            refused.add(op);
+        } else {
+            refused.remove(op);
+        }
+    }
+
+    /** The next window gets this number plus one. */
+    public void numberWindowsFrom(int number) {
+        lastView = number;
     }
 
     /** How often each op was called. */
@@ -160,6 +183,9 @@ public final class MemoryCore implements Link {
                     uses.merge(op, 1, Integer::sum);
                     if (journal instanceof ArrayList<Integer> open) {
                         open.add(op);
+                    }
+                    if (refused.contains(op)) {
+                        throw error(Err.UNSUPPORTED, "not in this core");
                     }
                     In in = TestRegion.carry(out);
                     run(op, in, result);
@@ -265,6 +291,26 @@ public final class MemoryCore implements Link {
         return world.info;
     }
 
+    private boolean admit(PlayerInfo guest) {
+        return !fire(Events.PlayerLogin.NUMBER, out -> {
+            writePlayer(out, guest);
+            out.str("localhost");
+            out.u8(0);
+            out.bytes(Texts.toBytes(Component.empty()));
+        }).has(0);
+    }
+
+    private static PlayerInfo guest(String name) {
+        UUID uuid = Profiles.offlineId(name);
+        return new PlayerInfo(new EntityInfo(NONE, uuid, entityType("player"), new Loc(NONE, 0, 0, 0, 0, 0),
+                new Vec(0, 0, 0), 0, null), name, new Profile(uuid, name, List.of()), "", 0, "127.0.0.1:50000", 0, 0);
+    }
+
+    /** Somebody is let in, but hangs up before he is in the world. */
+    public void visit(String name) {
+        admit(guest(name));
+    }
+
     /** Lets a player in the way the core does. Answers the entity id, or -1 when a plugin refused. */
     public int join(String name) throws InterruptedException {
         UUID uuid = Profiles.offlineId(name);
@@ -284,15 +330,8 @@ public final class MemoryCore implements Link {
         if (early[0].has(1)) {
             return NONE;
         }
-        PlayerInfo guest = new PlayerInfo(new EntityInfo(NONE, uuid, entityType("player"), new Loc(NONE, 0, 0, 0, 0, 0),
-                new Vec(0, 0, 0), 0, null), name, new Profile(uuid, name, List.of()), "", 0, "127.0.0.1:50000", 0, 0);
-        Answer login = fire(Events.PlayerLogin.NUMBER, out -> {
-            writePlayer(out, guest);
-            out.str("localhost");
-            out.u8(0);
-            out.bytes(Texts.toBytes(Component.empty()));
-        });
-        if (login.has(0)) {
+        PlayerInfo guest = guest(name);
+        if (!admit(guest)) {
             return NONE;
         }
         CoreEntity player = new CoreEntity(++lastEntity, uuid, entityType("player"), worlds.get(0).spawn);
@@ -302,6 +341,7 @@ public final class MemoryCore implements Link {
         player.top = add("CRAFTING", 5, NONE, null, null, player.id).id;
         entities.put(player.id, player);
         names.put(uuid, name);
+        beforeArrival.run();
         live.playerAdded(player.player());
         fire(Events.PlayerJoin.NUMBER, out -> {
             out.i32(player.id);
@@ -333,6 +373,21 @@ public final class MemoryCore implements Link {
 
     public void kill(int id) {
         remove(id, Why.KILLED);
+    }
+
+    /** An entity dies, which the plugins hear only when the returned action runs. */
+    public Runnable killSilently(int id) {
+        CoreEntity gone = entities.remove(id);
+        return () -> live.entityGone(id, Why.KILLED, gone.info());
+    }
+
+    /** Everything but a player gets another number in another world. */
+    private void renumber(CoreEntity entity) {
+        int old = entity.id;
+        entities.remove(old);
+        entity.id = ++lastEntity;
+        entities.put(entity.id, entity);
+        live.entityGone(old, Why.WORLD, entity.info());
     }
 
     /** Every entity of this type leaves with its chunk and comes back as another one with the same UUID. */
@@ -985,6 +1040,8 @@ public final class MemoryCore implements Link {
                 out.i32(entity.id);
                 out.i32(from);
             });
+        } else if (from != entity.at.w()) {
+            renumber(entity);
         }
         return true;
     }
@@ -1185,6 +1242,11 @@ public final class MemoryCore implements Link {
             player.set(Num.MODE, mode);
             player.flag(Flag.MAYFLY, mode == 1 || mode == 3);
         }
+    }
+
+    /** A player opens something himself. */
+    public void open(int player, int inventory) {
+        open(entity(player), inventory(inventory), Texts.toBytes(Component.empty()));
     }
 
     private int open(CoreEntity player, CoreInventory inventory, byte[] title) {
