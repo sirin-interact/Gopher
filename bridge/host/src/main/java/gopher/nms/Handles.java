@@ -150,14 +150,6 @@ public final class Handles {
         return Internals.hollow().data().access;
     }
 
-    public static void addChannel(Object player, String channel) {
-        ((HostPlayer) player).listens(channel, true);
-    }
-
-    public static void removeChannel(Object player, String channel) {
-        ((HostPlayer) player).listens(channel, false);
-    }
-
     public static void runCommand(Object listener, String line) {
         ((Player) entityOf(Official.get(listener, "player"))).performCommand(line.startsWith("/") ? line.substring(1) : line);
     }

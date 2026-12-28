@@ -7,6 +7,7 @@ import gopher.gen.EntityInfo;
 import gopher.gen.Flag;
 import gopher.gen.Num;
 import gopher.gen.PlayerInfo;
+import gopher.gen.Profile;
 import gopher.gen.Why;
 import gopher.live.Live;
 import gopher.live.board.HostScoreboard;
@@ -55,6 +56,8 @@ import net.kyori.adventure.key.Key;
 import net.kyori.adventure.sound.SoundStop;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.HoverEvent;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.title.Title;
 import net.kyori.adventure.title.TitlePart;
 import net.kyori.adventure.translation.Translator;
@@ -195,6 +198,26 @@ public abstract class HostPlayer extends HostHuman implements Player {
     @Override
     public PlayerProfile getPlayerProfile() {
         return profile.clone();
+    }
+
+    /** Others see the new name and skin. For this server the player stays who he is. */
+    @Override
+    public void setPlayerProfile(PlayerProfile replacement) {
+        show(Profiles.of(getUniqueId(),
+                replacement.getName() == null ? getName() : replacement.getName(), replacement.getProperties()));
+    }
+
+    private void show(PlayerProfile now) {
+        Profile wire = Profiles.toWire(now);
+        change(core -> {
+            core.playerSetProfile(getEntityId(), wire);
+            profile = now;
+        });
+    }
+
+    @Override
+    public void sendHealthUpdate() {
+        updateInventory();
     }
 
     @Override
@@ -483,6 +506,37 @@ public abstract class HostPlayer extends HostHuman implements Player {
         }
     }
 
+    /** For plugins that know better than the client which channels it understands. */
+    public void addChannel(String channel) {
+        listens(channel, true);
+    }
+
+    public void removeChannel(String channel) {
+        listens(channel, false);
+    }
+
+    public void refreshPlayer() {
+        show(profile);
+    }
+
+    /** Methods that plugins look up on the very class of a player. */
+    public static final class Traits {
+        private Traits() {}
+
+        public static void addChannel(HostPlayer self, String channel) {
+            self.listens(channel, true);
+        }
+
+        public static void removeChannel(HostPlayer self, String channel) {
+            self.listens(channel, false);
+        }
+
+        /** All clients that show the player begin again. */
+        public static void refreshPlayer(HostPlayer self) {
+            self.show(self.profile);
+        }
+    }
+
     @Override
     public Set<String> getListeningPluginChannels() {
         return Set.copyOf(channels);
@@ -548,7 +602,28 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public void sendMessage(Component message, ChatType.Bound type) {
-        send(Component.translatable("chat.type.text", type.name(), message), false);
+        send(inWords(message, type), false);
+    }
+
+    /** What the client would make of a message of this type. */
+    private static Component inWords(Component message, ChatType.Bound type) {
+        Component target = type.target() == null ? Component.empty() : type.target();
+        return switch (type.type().key().asString()) {
+            case "paper:raw" -> message;
+            case "minecraft:say_command" -> Component.translatable("chat.type.announcement", type.name(), message);
+            case "minecraft:emote_command" -> Component.translatable("chat.type.emote", type.name(), message);
+            case "minecraft:msg_command_incoming" -> whispered("commands.message.display.incoming", type.name(), message);
+            case "minecraft:msg_command_outgoing" -> whispered("commands.message.display.outgoing", target, message);
+            case "minecraft:team_msg_command_incoming" ->
+                    Component.translatable("chat.type.team.text", target, type.name(), message);
+            case "minecraft:team_msg_command_outgoing" ->
+                    Component.translatable("chat.type.team.sent", target, type.name(), message);
+            default -> Component.translatable("chat.type.text", type.name(), message);
+        };
+    }
+
+    private static Component whispered(String form, Component who, Component message) {
+        return Component.translatable(form, who, message).color(NamedTextColor.GRAY).decorate(TextDecoration.ITALIC);
     }
 
     @Override

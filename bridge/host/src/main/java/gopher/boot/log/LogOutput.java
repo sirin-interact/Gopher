@@ -9,6 +9,8 @@ import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /**
@@ -25,6 +27,8 @@ public final class LogOutput {
     private static final Pattern CONTROL = Pattern.compile("[\\x02\\x03\\x1F]");
     private static final Pattern COLOR = Pattern.compile("\u00a7[0-9a-fk-orxA-FK-ORX]");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss");
+
+    private static final int MOST_CAUSES = 20;
 
     private final OutputStream out;
     private final boolean framed;
@@ -61,9 +65,40 @@ public final class LogOutput {
         try {
             failure.printStackTrace(new PrintWriter(trace, true));
         } catch (Throwable e) {
-            return failure.getClass().getName() + " (cannot be printed)";
+            return plainTrace(failure);
         }
         return trace.toString().stripTrailing().replace(System.lineSeparator(), "\n");
+    }
+
+    /** The same by hand, without the words that cannot be had. */
+    private static String plainTrace(Throwable failure) {
+        StringBuilder trace = new StringBuilder();
+        List<StackTraceElement> known = List.of();
+        Throwable cause = failure;
+        for (int depth = 0; cause != null && depth < MOST_CAUSES; depth++) {
+            Throwable present = cause;
+            trace.append(depth == 0 ? "" : "\nCaused by: ").append(attempt(present::toString,
+                    present.getClass().getName() + " (cannot be printed)"));
+            List<StackTraceElement> frames = List.of(attempt(present::getStackTrace, new StackTraceElement[0]));
+            int common = 0;
+            while (common < Math.min(frames.size(), known.size())
+                    && frames.get(frames.size() - 1 - common).equals(known.get(known.size() - 1 - common))) {
+                common++;
+            }
+            frames.subList(0, frames.size() - common).forEach(frame -> trace.append("\n\tat ").append(frame));
+            trace.append(common == 0 ? "" : "\n\t... " + common + " more");
+            known = frames;
+            cause = attempt(present::getCause, null);
+        }
+        return trace.toString();
+    }
+
+    private static <T> T attempt(Supplier<T> question, T otherwise) {
+        try {
+            return question.get();
+        } catch (Throwable e) {
+            return otherwise;
+        }
     }
 
     private static String frame(Level level, String tag, CharSequence text) {

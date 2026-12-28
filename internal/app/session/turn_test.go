@@ -820,3 +820,68 @@ func TestSpeakAndOrder(t *testing.T) {
 		t.Error("somebody who left gives orders")
 	}
 }
+
+func TestSetProfile(t *testing.T) {
+	r := newRig(t, nil)
+	a, b := r.ready("Ann"), r.ready("Bob")
+	r.step()
+	a.read()
+	b.read()
+	skin := []out.Property{{Name: "textures", Value: "red", Signature: "signed"}}
+	b.SetProfile("Robert", skin)
+	r.step()
+	for _, c := range []*client{a, b} {
+		list := c.read()
+		if gone := pick[*out.PlayerInfoRemove](list); len(gone) != 1 || gone[0].IDs[0] != b.Profile().ID {
+			t.Errorf("%s: %d players left the list", c.Login(), len(gone))
+		}
+		info := pick[*out.PlayerInfo](list)
+		if len(info) != 1 || info[0].Mask != tabAll || info[0].Entries[0].Name != "Robert" || !slices.Equal(info[0].Entries[0].Properties, skin) {
+			t.Errorf("%s gets %v", c.Login(), info)
+		}
+	}
+	if got := kinds(a.got); !strings.HasSuffix(got, "PlayerInfoRemove PlayerInfo RemoveEntities Bundle") {
+		t.Errorf("the others get %s", got)
+	}
+	if !a.Viewer().Sees(b.Body()) {
+		t.Error("the player with the new skin is gone")
+	}
+	respawn := pick[*out.Respawn](b.got)
+	if len(respawn) != 1 || respawn[0].Keep != KeepAttributes|KeepMetadata || len(pick[*out.Position](b.got)) == 0 {
+		t.Errorf("the player itself gets %s", kinds(b.got))
+	}
+	if b.Login() != "Bob" {
+		t.Errorf("the account is called %s now", b.Login())
+	}
+	horse := &entity.Entity{ID: 77, Type: cowType, Riders: []entity.ID{b.Body().ID}}
+	b.Level().Ents.Add(horse)
+	b.Body().Vehicle = horse.ID
+	b.SetProfile("Bob", nil)
+	if list := pick[*out.Passengers](b.read()); len(list) == 0 || list[0].ID != 77 || !slices.Equal(list[0].Riders, []int32{int32(b.Body().ID)}) {
+		t.Errorf("the client is not told what its player rides: %v", list)
+	}
+	b.Body().Vehicle, horse.Riders = 0, nil
+	b.confirm()
+	b.push(in.Loaded{})
+	r.step()
+	b.moveTo(b.pos().X+0.2, 64, 8)
+	r.step()
+	if b.pos().X == 8 {
+		t.Error("the player cannot walk any more")
+	}
+}
+
+func TestSetProfileInTheJoinEvent(t *testing.T) {
+	r := newRig(t, nil)
+	a := r.ready("Ann")
+	r.plugin.joined = func(p *Player, _ *text.Text) { p.SetProfile("Robert", nil) }
+	b := r.join("Bob")
+	r.step()
+	if info := pick[*out.PlayerInfo](a.read()); len(info) != 1 || info[0].Entries[0].Name != "Robert" {
+		t.Errorf("the others get %v", info)
+	}
+	b.read()
+	if n := len(pick[*out.Respawn](b.got)); n != 0 {
+		t.Error("the player respawns before it has seen anything")
+	}
+}

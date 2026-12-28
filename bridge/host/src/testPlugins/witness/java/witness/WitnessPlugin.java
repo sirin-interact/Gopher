@@ -8,7 +8,9 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Zombie;
+import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
@@ -109,6 +111,17 @@ public final class WitnessPlugin extends JavaPlugin implements Listener {
         }
     }
 
+    /** Listens to an event that another plugin has made. */
+    private void watch(String plugin, String event) {
+        ClassLoader loader = getServer().getPluginManager().getPlugin(plugin).getClass().getClassLoader();
+        try {
+            getServer().getPluginManager().registerEvent(Class.forName(event, true, loader).asSubclass(Event.class), this,
+                    EventPriority.NORMAL, (listener, seen) -> saw("the event " + seen.getEventName()), this);
+        } catch (ClassNotFoundException e) {
+            throw new IllegalArgumentException(e);
+        }
+    }
+
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] arguments) {
         Player player = getServer().getPlayerExact(arguments[1]);
@@ -125,6 +138,7 @@ public final class WitnessPlugin extends JavaPlugin implements Listener {
                 Arrow arrow = player.launchProjectile(Arrow.class);
                 saw(name(arrow) + " belong to " + name((LivingEntity) arrow.getShooter()));
             }
+            case "watch" -> watch(arguments[1], arguments[2]);
             default -> {
                 return false;
             }

@@ -1812,4 +1812,14 @@ public final class Core {
         req.i32(b);
         port.call(421);
     }
+
+    /** Op 450, main. */
+    public void playerSetProfile(int p, Profile profile) {
+        Stack.check(450);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(p);
+        Profile.write(req, profile);
+        port.call(450);
+    }
 }

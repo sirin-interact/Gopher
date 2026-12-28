@@ -1,9 +1,11 @@
 package paper;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.tree.CommandNode;
 import io.papermc.paper.command.brigadier.Commands;
 import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
+import java.lang.reflect.Field;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import org.bukkit.Bukkit;
@@ -19,6 +21,24 @@ public final class PaperPlugin extends JavaPlugin implements Listener {
 
     public PaperPlugin(String origin) {
         this.origin = origin;
+    }
+
+    /** Command libraries do this for commands that come while the server runs, and for those that go. */
+    private void registerNow(Commands commands) {
+        try {
+            Field closed = commands.getClass().getDeclaredField("invalid");
+            closed.setAccessible(true);
+            boolean before = closed.getBoolean(commands);
+            closed.setBoolean(commands, false);
+            commands.register(getPluginMeta(), Commands.literal("fresh").executes(context -> {
+                getLogger().info("CHECK fresh=run");
+                return 1;
+            }).build(), null, List.of());
+            CommandNode.class.getMethod("removeCommand", String.class).invoke(commands.getDispatcher().getRoot(), "basic");
+            closed.setBoolean(commands, before);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @Override
@@ -46,6 +66,13 @@ public final class PaperPlugin extends JavaPlugin implements Listener {
                     return 1;
                 }).build());
             }
+        });
+        getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event -> {
+            Commands commands = event.registrar();
+            commands.register(Commands.literal("later").executes(context -> {
+                registerNow(commands);
+                return 1;
+            }).build());
         });
         try {
             getCommand("anything");

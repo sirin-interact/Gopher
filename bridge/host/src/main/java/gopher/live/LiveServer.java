@@ -16,6 +16,7 @@ import gopher.live.terrain.Terrains;
 import gopher.live.world.HostBorder;
 import gopher.live.world.HostWorld;
 import gopher.live.world.Worlds;
+import gopher.relink.RemovedMembers;
 import gopher.value.ValueServer;
 import gopher.value.nbt.Nbt;
 import gopher.value.profile.HostProfile;
@@ -58,6 +59,7 @@ import org.bukkit.boss.BarStyle;
 import org.bukkit.boss.BossBar;
 import org.bukkit.boss.KeyedBossBar;
 import org.bukkit.command.CommandSender;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityFactory;
 import org.bukkit.entity.Player;
@@ -688,6 +690,23 @@ public abstract class LiveServer extends ValueServer {
     @Override
     public Server.Spigot spigot() {
         return new Server.Spigot() {
+            /** The API up to 26.1 declares this and the next three. */
+            public YamlConfiguration getConfig() {
+                return RemovedMembers.spigotConfig(this);
+            }
+
+            public YamlConfiguration getBukkitConfig() {
+                return RemovedMembers.bukkitConfig(this);
+            }
+
+            public YamlConfiguration getSpigotConfig() {
+                return RemovedMembers.spigotConfig(this);
+            }
+
+            public YamlConfiguration getPaperConfig() {
+                return RemovedMembers.paperConfig(this);
+            }
+
             @Override
             public void broadcast(BaseComponent component) {
                 getOnlinePlayers().forEach(player -> player.spigot().sendMessage(component));

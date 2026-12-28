@@ -61,6 +61,7 @@ public final class CommandHub {
     private final Map<String, Command> replaced = new LinkedHashMap<>();
     private final SimpleCommandMap commandMap;
     private Map<String, String[]> aliases;
+    private PluginCommands registrar;
     private Runnable listener = () -> {};
     private boolean finished;
     private boolean treeChanged;
@@ -91,6 +92,9 @@ public final class CommandHub {
     }
 
     public void heartbeat() {
+        if (registrar != null && registrar.changed()) {
+            enter(registrar);
+        }
         if (known.changed() | treeChanged) {
             treeChanged = false;
             listener.run();
@@ -122,6 +126,16 @@ public final class CommandHub {
 
     /** Collects Brigadier commands from bootstrappers first, then from plugins. */
     public void collectPluginCommands(ReloadableRegistrarEvent.Cause cause) {
+        withdraw();
+        registrar = HostContext.current().synthesizer().create(PluginCommands.CLASS_NAME);
+        registrar.open(label -> known.containsKey(label) && known.get(label) != shortForms.get(label));
+        LifecycleTypes.fireCommands(BootstrapContext.class, registrar, registrar::handleAs, cause);
+        LifecycleTypes.fireCommands(Plugin.class, registrar, registrar::handleAs, cause);
+        enter(registrar);
+    }
+
+    /** Takes all Brigadier commands out, and gives others their labels back. */
+    private void withdraw() {
         known.values().removeIf(BrigadierCommand.class::isInstance);
         replaced.forEach((label, command) -> {
             Plugin owner = command instanceof PluginIdentifiableCommand owned ? owned.getPlugin() : null;
@@ -130,12 +144,11 @@ public final class CommandHub {
             }
         });
         replaced.clear();
-        PluginCommands registrar = HostContext.current().synthesizer().create(PluginCommands.CLASS_NAME);
-        registrar.open(label -> known.containsKey(label) && known.get(label) != shortForms.get(label));
-        LifecycleTypes.fireCommands(BootstrapContext.class, registrar, registrar::handleAs, cause);
-        LifecycleTypes.fireCommands(Plugin.class, registrar, registrar::handleAs, cause);
-        Map<String, BrigadierCommand> collected = registrar.build();
-        collected.forEach((label, command) -> {
+    }
+
+    private void enter(PluginCommands registrar) {
+        withdraw();
+        registrar.build().forEach((label, command) -> {
             command.register(commandMap);
             Command before = known.put(label, command);
             if (before != null) {

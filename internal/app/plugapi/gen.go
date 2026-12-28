@@ -1067,6 +1067,7 @@ type Core interface {
 	BoardRemoveTeam(b int32, name string) error                                                                                // op 419, sync
 	BoardMembers(b int32, team string, add []string, del []string) (int32, error)                                              // op 420, sync
 	PlayerBoard(p int32, b int32) error                                                                                        // op 421, sync
+	PlayerSetProfile(p int32, profile Profile) error                                                                           // op 450, main
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.
@@ -1345,4 +1346,5 @@ func (Unsupported) BoardRemoveTeam(int32, string) error              { return Er
 func (Unsupported) BoardMembers(int32, string, []string, []string) (ret int32, err error) {
 	return ret, ErrUnsupported
 }
-func (Unsupported) PlayerBoard(int32, int32) error { return ErrUnsupported }
+func (Unsupported) PlayerBoard(int32, int32) error        { return ErrUnsupported }
+func (Unsupported) PlayerSetProfile(int32, Profile) error { return ErrUnsupported }
