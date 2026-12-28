@@ -25,20 +25,20 @@ func send(p *os.Process, _ string) error {
 	return windows.GenerateConsoleCtrlEvent(windows.CTRL_BREAK_EVENT, uint32(p.Pid))
 }
 
-// javaBelow returns the process of the plugin host of a server, or 0.
-func javaBelow(pid int) int {
+// javasBelow returns the processes that run Java for a server.
+func javasBelow(pid int) (found []int) {
 	all, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
-		return 0
+		return nil
 	}
 	defer windows.CloseHandle(all)
 	e := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
 	for err = windows.Process32First(all, &e); err == nil; err = windows.Process32Next(all, &e) {
 		if int(e.ParentProcessID) == pid && windows.UTF16ToString(e.ExeFile[:]) == "java.exe" {
-			return int(e.ProcessID)
+			found = append(found, int(e.ProcessID))
 		}
 	}
-	return 0
+	return found
 }
 
 var memoryInfo = windows.NewLazySystemDLL("psapi.dll").NewProc("GetProcessMemoryInfo")

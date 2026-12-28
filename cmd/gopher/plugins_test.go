@@ -515,6 +515,14 @@ func TestLostPlugins(t *testing.T) {
 	e.says("Everything is saved")
 }
 
+// javaBelow returns the process of the plugin host of a server with a flat world, or 0.
+func javaBelow(pid int) int {
+	if all := javasBelow(pid); len(all) > 0 {
+		return all[0]
+	}
+	return 0
+}
+
 // TestCrowdWithPlugins takes a minute or the seconds in GOPHER_PERF.
 func TestCrowdWithPlugins(t *testing.T) {
 	seconds, err := strconv.Atoi(os.Getenv("GOPHER_PERF"))

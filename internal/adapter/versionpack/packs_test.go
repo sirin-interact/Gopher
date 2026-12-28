@@ -710,7 +710,7 @@ func TestVanillaFilesConvertToNBT(t *testing.T) {
 				continue
 			}
 			doc, _ := d.Files(path)
-			if _, err := nbtFromJSON(doc); err != nil {
+			if _, err := NBT(doc); err != nil {
 				t.Errorf("%s: %v", path, err)
 			}
 			n++
@@ -760,7 +760,7 @@ func TestConvertedEntriesMatchNetworkData(t *testing.T) {
 					t.Errorf("no file %s", path)
 					continue
 				}
-				got, err := nbtFromJSON(doc)
+				got, err := NBT(doc)
 				want, _, _ := nbt.DecodeNetwork(r.Wire[id])
 				if err != nil || !sameMeaning(want, got) {
 					t.Errorf("%s: %v\n%s\n%s", path, err, nbt.Format(got), nbt.Format(want))

@@ -3,16 +3,24 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"runtime"
 	"slices"
+	"sync"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/adapter/helper"
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/clock"
 	"github.com/sirin-interact/gopher/internal/platform/log"
 )
@@ -48,6 +56,31 @@ func sessionClient(usual *http.Client) *http.Client {
 		return usual
 	}
 	return &http.Client{Transport: redirect{to}, Timeout: 10 * time.Second}
+}
+
+// landVariable is a file that gets the places of new chunks in the order in which they are asked for.
+const landVariable = "GOPHER_LAND"
+
+// diary writes down what the helper makes. Trees and ores depend on the order.
+type diary struct {
+	*helper.Helper
+	mu    sync.Mutex
+	pages io.Writer
+}
+
+func (d *diary) Generate(ctx context.Context, dim *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
+	d.mu.Lock()
+	_, _ = fmt.Fprintln(d.pages, dim.Key, p.X, p.Z)
+	d.mu.Unlock()
+	return d.Helper.Generate(ctx, dim, p)
+}
+
+func watchLand(h *helper.Helper) port.Generator {
+	f, err := os.OpenFile(os.Getenv(landVariable), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return h
+	}
+	return &diary{Helper: h, pages: f}
 }
 
 const windowTicks = 6000
