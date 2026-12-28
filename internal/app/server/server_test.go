@@ -618,14 +618,18 @@ func TestWatchdogEndsAHangingHandler(t *testing.T) {
 func TestWatchdogEndsAHostThatTakesNoPackets(t *testing.T) {
 	r := newRig(t, fastWatchdog)
 	r.runUntilDone()
-	since, over := time.Now(), make(chan struct{})
+	since, dead, over := time.Now(), r.host.gone(), make(chan struct{})
 	go func() {
 		defer close(over)
-		for r.host.Alive() {
-			r.host.health.Store(&port.HostHealth{Running: true, Stalled: time.Since(since)})
-			time.Sleep(time.Millisecond)
+		defer r.host.health.Store(nil)
+		for {
+			select {
+			case <-dead: // the next host may be there already
+				return
+			case <-time.After(time.Millisecond):
+				r.host.health.Store(&port.HostHealth{Running: true, Stalled: time.Since(since)})
+			}
 		}
-		r.host.health.Store(nil)
 	}()
 	r.until("the restart", func() bool { return r.count("accept logins") == 1 })
 	<-over
