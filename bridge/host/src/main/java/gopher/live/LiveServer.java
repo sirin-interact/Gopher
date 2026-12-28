@@ -44,7 +44,6 @@ import net.kyori.adventure.text.Component;
 import net.md_5.bungee.api.chat.BaseComponent;
 import org.bukkit.BanList;
 import org.bukkit.GameMode;
-import org.bukkit.GameRule;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.OfflinePlayer;
@@ -623,14 +622,15 @@ public abstract class LiveServer extends ValueServer {
         return -1;
     }
 
+    /** How far the protection of the spawn reaches, not the game rule about where players appear. */
     @Override
     public int getSpawnRadius() {
-        return Live.worlds().all().isEmpty() ? 0 : Live.worlds().all().getFirst().getGameRuleValue(GameRule.SPAWN_RADIUS);
+        return ServerState.number("spawnProtection");
     }
 
     @Override
     public void setSpawnRadius(int radius) {
-        Live.worlds().all().getFirst().setGameRule(GameRule.SPAWN_RADIUS, radius);
+        ServerState.set("spawnProtection", radius);
     }
 
     @Override

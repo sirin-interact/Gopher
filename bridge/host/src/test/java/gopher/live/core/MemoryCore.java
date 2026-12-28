@@ -124,6 +124,7 @@ public final class MemoryCore implements Link {
 
     public MemoryCore(Region region) {
         this.region = region;
+        settings.put("spawnProtection", 16);
         settings.putAll(Map.of("onlineMode", (byte) 0, "maxPlayers", 20, "port", 25565, "viewDistance", 10,
                 "simulationDistance", 10, "motd", "A Minecraft Server", "ip", "", "level", "world", "gameMode", 0,
                 "tickTimes", new long[] {5_000_000, 7_000_000}));

@@ -55,6 +55,14 @@ func (b bot) state(p geom.BlockPos) string {
 	return strings.TrimPrefix(string(b.k.data.AppendState(nil, s)), "minecraft:")
 }
 
+// takes brings a player to a place.
+func (r *running) takes(b bot, to geom.BlockPos) {
+	r.Helper()
+	at := geom.Vec3{X: float64(to.X) + 0.5, Y: float64(to.Y), Z: float64(to.Z) + 0.5}
+	r.command(fmt.Sprintf("minecraft:tp %s %.1f %d %.1f", b.Name(), at.X, to.Y, at.Z))
+	b.arrives(at)
+}
+
 func (b bot) seesState(p geom.BlockPos, want string) {
 	b.t.Helper()
 	b.until(fmt.Sprintf("%s at %v instead of %s", want, p, b.state(p)), func() bool { return b.state(p) == want })
@@ -220,17 +228,20 @@ func testEditor(t *testing.T, version string) {
 	edit("/set air", "1 blocks")
 	e.alice.seesBlock(at(-5, 0, 1), "minecraft:air")
 
-	e.alice.selects(at(3, 200, 3), at(8, 200, 8))
+	e.takes(e.alice, corner)
+	e.alice.seesBlock(sign, "minecraft:air")
 	edit("/schem load house.schem", "loaded")
 	edit("/paste", "pasted")
-	e.alice.seesText(sign, "Hello")
+	e.alice.seesState(sign, "oak_sign[rotation=4,waterlogged=false]")
 	e.end()
 
 	e.running = k.start(t, dir)
 	e.alice = e.join(client.Options{Name: "Alice"})
 	e.alice.seesState(sign, "oak_sign[rotation=4,waterlogged=false]")
+	e.alice.must("put the wand away", e.alice.Hold(5))
 	e.alice.wantChest(chest, "5 minecraft:diamond, 64 minecraft:stone")
 	place(chest, "air")
+	e.takes(e.alice, corner)
 	edit("/schem load house.schem", "loaded")
 	edit("/paste", "pasted")
 	e.alice.seesText(sign, "Hello")
@@ -291,17 +302,10 @@ func testGuard(t *testing.T, version string) {
 		e.alice.runs(command)
 		e.alice.hears(answer)
 	}
-	teleport := func(name string, p geom.BlockPos) {
-		e.command(fmt.Sprintf("minecraft:tp %s %.1f %d %.1f", name, float64(p.X)+0.5, p.Y, float64(p.Z)+0.5))
-	}
-	arrives := func(b bot, p geom.BlockPos) {
-		b.arrives(geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5})
-	}
 
 	e.alice.selects(at(10, -5, -5), at(20, 20, 5))
 	order("region define home Alice", "A new region has been made named 'home'")
-	teleport("Bob", at(12, 0, 0))
-	arrives(e.bob, at(12, 0, 0))
+	e.takes(e.bob, at(12, 0, 0))
 
 	// Building.
 	if err := e.bob.Dig(soon(t), at(13, -1, 0), geom.Up); err == nil {
@@ -314,8 +318,7 @@ func testGuard(t *testing.T, version string) {
 		t.Error("Bob builds in the land of somebody else")
 	}
 	e.alice.seesBlock(at(13, 0, 0), "minecraft:air")
-	teleport("Alice", at(14, 0, 0))
-	arrives(e.alice, at(14, 0, 0))
+	e.takes(e.alice, at(14, 0, 0))
 	e.alice.must("dig at home", e.alice.Dig(soon(t), at(15, -1, 0), geom.Up))
 	e.bob.seesBlock(at(15, -1, 0), "minecraft:air")
 
@@ -323,7 +326,7 @@ func testGuard(t *testing.T, version string) {
 	order("region flag home pvp deny", "Region flag pvp set on 'home' to 'DENY'")
 	e.command("minecraft:gamemode survival Alice")
 	_ = e.alice.Attack(e.alice.sees("minecraft:player").ID)
-	e.bob.hears("You are in a no-PvP area.")
+	e.alice.hears("you can't PvP here")
 	order("region flag home pvp allow", "to 'ALLOW'")
 	time.Sleep(time.Second)
 	_ = e.alice.Attack(e.alice.sees("minecraft:player").ID)
@@ -340,8 +343,7 @@ func testGuard(t *testing.T, version string) {
 	}
 
 	// Coming in.
-	teleport("Bob", at(6, 0, 0))
-	arrives(e.bob, at(6, 0, 0))
+	e.takes(e.bob, at(6, 0, 0))
 	order("region flag home entry -g nonmembers deny", "to 'DENY'")
 	_ = e.bob.WalkTo(soon(t), float64(at(12, 0, 0).X), float64(at(12, 0, 0).Z)+0.5)
 	if x := e.bob.feet().X; x >= at(10, 0, 0).X {
