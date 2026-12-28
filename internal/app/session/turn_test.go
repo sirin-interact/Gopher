@@ -603,6 +603,25 @@ func TestSaving(t *testing.T) {
 	r.until("the autosave", func() bool { return r.store.saves.Load() >= before+2 })
 }
 
+func TestSavedWhileTheDiskIsSlow(t *testing.T) {
+	r := newRig(t, nil)
+	r.store.block = make(chan struct{})
+	p := r.join("A")
+	id := p.profile.ID
+	p.end(text.Plain("bye"))
+	if c, err := r.Saved(t.Context(), id); err != nil || c == nil {
+		t.Errorf("the data of somebody who has just left: %v, %v", c, err)
+	}
+	close(r.store.block)
+	r.until("the write", func() bool { return r.store.saves.Load() > 0 })
+	if c, err := r.Saved(t.Context(), id); err != nil || c == nil {
+		t.Errorf("the data on the disk: %v, %v", c, err)
+	}
+	if c, err := r.Saved(t.Context(), [16]byte{9}); err != nil || c != nil {
+		t.Errorf("the data of nobody: %v, %v", c, err)
+	}
+}
+
 // After a crash the players are saved with whatever caused it still there.
 func TestOneBrokenPlayerDoesNotStopTheOthersFromBeingSaved(t *testing.T) {
 	r := newRig(t, nil)

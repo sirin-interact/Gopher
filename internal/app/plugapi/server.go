@@ -5,12 +5,12 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
-	"github.com/sirin-interact/gopher/internal/app/port"
 	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -62,9 +62,9 @@ func (a *API) savedPlayer(id [16]byte) (*nbt.Compound, bool) {
 	return a.game.Entities.SavePlayer(bodyOf(p)), true
 }
 
-// offline reads the data of a player from the disk. It may block.
+// offline reads the data of a player who is away. It may block.
 func (a *API) offline(ctx context.Context, id [16]byte) (any, error) {
-	c, err := a.game.Players.Load(ctx, id)
+	c, err := a.game.Sessions.Saved(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("read the data of player %s: %w", dashed(id), err)
 	}
