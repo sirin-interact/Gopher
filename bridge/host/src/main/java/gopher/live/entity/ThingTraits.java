@@ -3,6 +3,7 @@ package gopher.live.entity;
 import gopher.gen.Item;
 import gopher.live.FieldTable;
 import gopher.live.Live;
+import gopher.live.inventory.Mirrors;
 import gopher.live.world.Places;
 import gopher.value.data.Locations;
 import gopher.value.item.HostStack;
@@ -44,8 +45,12 @@ public final class ThingTraits {
 
         /** Changes of the stack reach the entity, as plugins expect. */
         public static ItemStack getItemStack(HostEntity self) {
+            return Mirrors.of(stack(self), () -> stack(self), stack -> setItemStack(self, stack));
+        }
+
+        private static HostStack stack(HostEntity self) {
             Item stored = self.ask(Live.core()::entityItem);
-            return stored == null ? Stacks.empty() : Stacks.mirror(stored, stack -> setItemStack(self, stack));
+            return stored == null ? Stacks.empty() : Stacks.fromWire(stored);
         }
 
         public static void setItemStack(HostEntity self, ItemStack stack) {

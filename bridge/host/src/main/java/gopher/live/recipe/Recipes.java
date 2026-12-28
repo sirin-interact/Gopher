@@ -7,6 +7,7 @@ import gopher.boot.HostContext;
 import gopher.boot.pack.Pack;
 import gopher.gen.OpException;
 import gopher.live.Live;
+import gopher.synth.Missing;
 import gopher.value.Values;
 import gopher.value.item.Stacks;
 import gopher.value.nbt.Compound;
@@ -72,12 +73,15 @@ public final class Recipes {
         }
         NamespacedKey key = keyed.getKey();
         if (recipes.containsKey(key)) {
-            throw new IllegalStateException("Duplicate recipe ignored with ID " + key);
+            throw new IllegalStateException("there is a recipe with the key " + key + " already");
         }
         try {
             Live.core().recipeAdd(key.toString(), NbtWriter.network(RecipeForms.of(recipe)));
         } catch (OpException e) {
             Live.requireRefusal(e);
+            return false;
+        } catch (UnsupportedOperationException e) {
+            Missing.refused(e);
             return false;
         }
         recipes.put(key, recipe);

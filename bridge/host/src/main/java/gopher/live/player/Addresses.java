@@ -2,16 +2,20 @@ package gopher.live.player;
 
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.util.regex.Pattern;
 
 /** Addresses as the core writes them: 127.0.0.1:25565, [::1]:25565 or without a port. */
 public final class Addresses {
+    /** The network card of a local address, which Java only takes when it knows the card under the same name. */
+    private static final Pattern ZONE = Pattern.compile("%[^\\]]*");
+
     private Addresses() {}
 
     public static InetSocketAddress parse(String text) {
         int colon = text.lastIndexOf(':');
         boolean withPort = colon > 0 && (text.indexOf(':') == colon || text.charAt(colon - 1) == ']');
         String host = withPort ? text.substring(0, colon) : text;
-        InetAddress address = InetAddress.ofLiteral(host.replace("[", "").replace("]", ""));
+        InetAddress address = InetAddress.ofLiteral(ZONE.matcher(host).replaceFirst("").replace("[", "").replace("]", ""));
         return new InetSocketAddress(address, withPort ? Integer.parseInt(text.substring(colon + 1)) : 0);
     }
 }

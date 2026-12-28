@@ -5,6 +5,7 @@ import gopher.gen.AttrState;
 import gopher.gen.EffectFlag;
 import gopher.gen.Flag;
 import gopher.gen.Num;
+import gopher.live.FieldTable;
 import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.world.Rays;
@@ -29,6 +30,7 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.damage.DamageType;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
@@ -47,7 +49,7 @@ import org.bukkit.util.Vector;
 public abstract class HostLiving extends HostEntity implements LivingEntity {
     private static final int BYTES_PER_EFFECT = 13;
 
-    private HostEquipment equipment;
+    private volatile HostEquipment equipment;
 
     // ---- health ----
 
@@ -60,7 +62,7 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
     public void setHealth(double health) {
         double most = getMaxHealth();
         if (!(health >= 0 && health <= most) && !isGone()) {
-            throw new IllegalArgumentException("Health value (" + health + ") must be between 0 and " + most);
+            throw new IllegalArgumentException("a health of " + health + " is not between 0 and " + most);
         }
         number(Num.HEALTH, health);
     }
@@ -538,14 +540,15 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
         if (isGone()) {
             throw new IllegalStateException(getName() + " is not in a world");
         }
-        double speed = velocity == null ? Double.NaN : 0;
-        Vector wanted = velocity == null ? new Vector() : velocity;
+        EntityType kind = Spawner.typeOf(type);
         if (change == null) {
-            return type.cast(Live.entities().byId(Live.core().entityLaunch(getEntityId(),
-                    Registries.ENTITIES.of(Spawner.typeOf(type)), wanted.getX() + speed, wanted.getY() + speed,
-                    wanted.getZ() + speed)));
+            double speed = velocity == null ? Double.NaN : 0;
+            Vector wanted = velocity == null ? new Vector() : velocity;
+            return type.cast(Spawner.present(Live.core().entityLaunch(getEntityId(), Registries.ENTITIES.of(kind),
+                    wanted.getX() + speed, wanted.getY() + speed, wanted.getZ() + speed), getEyeLocation(), kind,
+                    Compound.of("Owner", FieldTable.stored(getUniqueId()))));
         }
-        T projectile = type.cast(Spawner.make(getEyeLocation(), Spawner.typeOf(type), Compound.EMPTY));
+        T projectile = type.cast(Spawner.make(getEyeLocation(), kind, Compound.EMPTY));
         projectile.setShooter(this);
         projectile.setVelocity(velocity == null ? getLocation().getDirection() : velocity);
         change.accept(projectile);

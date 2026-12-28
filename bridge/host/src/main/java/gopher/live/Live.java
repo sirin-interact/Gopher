@@ -14,6 +14,7 @@ import gopher.live.world.Worlds;
 import gopher.synth.Missing;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /** The core and what is known here of its worlds, entities and players. There is one per process. */
@@ -98,7 +99,11 @@ public final class Live {
 
     void runLater() {
         for (int left = later.size(); left > 0; left--) {
-            later.remove().run();
+            try {
+                later.remove().run();
+            } catch (RuntimeException e) {
+                logger().log(Level.WARNING, "Something that had to wait for this tick failed", e);
+            }
         }
     }
 

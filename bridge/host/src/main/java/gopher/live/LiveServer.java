@@ -393,7 +393,7 @@ public abstract class LiveServer extends ValueServer {
             throw new UnsupportedOperationException("Gopher cannot run the chunk generators of plugins yet, so "
                     + creator.name() + " cannot be created");
         }
-        String kind = creator.type() == null ? "normal" : creator.type().getName();
+        String kind = creator.type() == null ? "normal" : creator.type().name().toLowerCase(Locale.ROOT);
         String settings = creator.generatorSettings();
         WorldInfo info = Live.core().worldCreate(creator.name(), creator.environment().ordinal(), creator.seed(),
                 settings == null || settings.isEmpty() ? kind : kind + ';' + settings);

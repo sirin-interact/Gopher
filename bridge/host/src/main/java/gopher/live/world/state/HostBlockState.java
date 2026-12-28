@@ -4,7 +4,7 @@ import gopher.live.Fields;
 import gopher.live.Live;
 import gopher.live.world.HostWorld;
 import gopher.live.world.OldData;
-import gopher.live.world.Worlds;
+import gopher.live.world.PlannedBlock;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtWriter;
 import gopher.value.persistent.DataContainer;
@@ -35,6 +35,8 @@ public abstract class HostBlockState implements BlockState, Fields {
     private BlockData data;
     /** What the block entity saves, or null for a block without one. */
     private Compound tile;
+    /** The type of that block entity. */
+    private String kind;
     private boolean snapshot = true;
     private DataContainer container;
 
@@ -42,6 +44,7 @@ public abstract class HostBlockState implements BlockState, Fields {
         this.block = block;
         this.data = data;
         this.tile = tile;
+        kind = BlockStates.entityOf(data);
         this.snapshot = snapshot;
     }
 
@@ -69,9 +72,14 @@ public abstract class HostBlockState implements BlockState, Fields {
         }
     }
 
+    /** A plugin may have made another block of this copy, which cannot take what the old one had inside. */
     private void saveTile() {
-        Live.core().blockSetEntity(Worlds.idOf(block.getWorld()), block.getX(), block.getY(), block.getZ(),
-                NbtWriter.network(tile));
+        if (tile == null || kind == null || !kind.equals(BlockStates.entityOf(data))) {
+            return;
+        }
+        if (!PlannedBlock.keep(getWorld(), block.getX(), block.getY(), block.getZ(), tile)) {
+            Live.core().blockSetEntity(getWorld().id(), block.getX(), block.getY(), block.getZ(), NbtWriter.network(tile));
+        }
     }
 
     public boolean isSnapshot() {
@@ -88,7 +96,7 @@ public abstract class HostBlockState implements BlockState, Fields {
 
     private Block place() {
         if (block == null) {
-            throw new IllegalStateException("The blockState must be placed to call this method");
+            throw new IllegalStateException("this state belongs to no block in a world");
         }
         return block;
     }
@@ -227,9 +235,7 @@ public abstract class HostBlockState implements BlockState, Fields {
         if (!now.equals(data)) {
             block.setBlockData(data, physics);
         }
-        if (tile != null) {
-            saveTile();
-        }
+        saveTile();
         return true;
     }
 

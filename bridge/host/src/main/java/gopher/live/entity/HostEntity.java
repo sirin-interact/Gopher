@@ -80,7 +80,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     private PermissibleBase permissions;
     private DataContainer data;
     private EntityDamageEvent lastDamage;
-    private EntityTasks tasks;
+    private volatile EntityTasks tasks;
 
     protected final void describe(EntityInfo info, EntityType type) {
         id = info.id();
@@ -339,7 +339,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     public Entity getLeashHolder() {
         Entity holder = entity(Num.LEASHHOLDER);
         if (holder == null) {
-            throw new IllegalStateException("Entity not leashed");
+            throw new IllegalStateException(getName() + " is not on a leash");
         }
         return holder;
     }

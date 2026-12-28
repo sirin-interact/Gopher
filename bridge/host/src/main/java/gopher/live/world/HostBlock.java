@@ -10,6 +10,7 @@ import gopher.value.block.BlockForms;
 import gopher.value.item.Stacks;
 import java.util.Collection;
 import java.util.List;
+import java.util.stream.Collectors;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -326,7 +327,7 @@ public abstract class HostBlock implements Block {
     @Override
     public Collection<ItemStack> getDrops(ItemStack tool, Entity entity) {
         return Live.core().blockDrops(world.id(), x, y, z, Stacks.toWire(tool), Entities.idOf(entity)).stream()
-                .<ItemStack>map(Stacks::fromWire).toList();
+                .map(Stacks::fromWire).collect(Collectors.toList());
     }
 
     @Override

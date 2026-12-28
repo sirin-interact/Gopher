@@ -29,6 +29,7 @@ import org.bukkit.World;
 import org.bukkit.WorldCreator;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
+import org.bukkit.entity.Cow;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.util.BoundingBox;
@@ -211,6 +212,7 @@ final class WorldChecks {
 
     public static void worldsAreMadeAndGiven() {
         World made = new WorldCreator("extra").type(org.bukkit.WorldType.FLAT).createWorld();
+        same("world extra is flat", core.sent().getLast());
         same(made, Bukkit.getWorld("extra"));
         same(made, Bukkit.createWorld(new WorldCreator("extra")));
         Block held = made.getBlockAt(0, GROUND, 0);
@@ -218,6 +220,20 @@ final class WorldChecks {
         holds(Bukkit.unloadWorld(made, false), "unloaded");
         same(null, Bukkit.getWorld("extra"));
         fails(IllegalStateException.class, held::getType);
+    }
+
+    /** Plugins take things out of the lists they get. */
+    public static void listsBelongToWhoAsks() {
+        Location place = new Location(world(), 300, 64, 300);
+        world().spawn(place, Cow.class);
+        world().getLivingEntities().clear();
+        world().getEntitiesByClass(Cow.class).clear();
+        world().getEntitiesByClasses(Cow.class).clear();
+        world().getEntities().clear();
+        world().getPlayers().clear();
+        world().getNearbyEntities(place, 1, 1, 1).clear();
+        world().getBlockAt(300, GROUND, 300).getDrops().clear();
+        same(1, world().getNearbyEntities(place, 1, 1, 1).size());
     }
 
     public static void boxesFindEntities() {

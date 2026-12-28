@@ -2,8 +2,10 @@ package gopher.live.entity;
 
 import gopher.gen.Item;
 import gopher.live.Live;
+import gopher.live.inventory.Mirrors;
 import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
+import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
 import java.util.List;
 import org.bukkit.entity.Entity;
@@ -40,9 +42,13 @@ public abstract class HostEquipment implements EntityEquipment {
     /** Changes of the stack reach the holder, as plugins expect. */
     @Override
     public ItemStack getItem(EquipmentSlot slot) {
+        return Mirrors.of(worn(slot), () -> worn(slot), stack -> setItem(slot, stack));
+    }
+
+    private HostStack worn(EquipmentSlot slot) {
         List<Item> worn = holder.ask(Live.core()::entityEquip);
         return worn != null && slot.ordinal() < worn.size()
-                ? Stacks.mirror(worn.get(slot.ordinal()), stack -> setItem(slot, stack)) : Stacks.empty();
+                ? Stacks.fromWire(worn.get(slot.ordinal())) : Stacks.empty();
     }
 
     @Override

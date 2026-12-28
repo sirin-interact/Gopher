@@ -94,8 +94,7 @@ public abstract class SlotInventory implements Inventory {
     @Override
     public void setContents(ItemStack[] items) {
         if (items.length > getSize()) {
-            throw new IllegalArgumentException("Invalid inventory size (" + items.length + "); expected " + getSize()
-                    + " or less");
+            throw new IllegalArgumentException(items.length + " items do not fit into " + getSize() + " slots");
         }
         List<ItemStack> all = new ArrayList<>(getSize());
         for (int i = 0; i < getSize(); i++) {
@@ -107,8 +106,7 @@ public abstract class SlotInventory implements Inventory {
     @Override
     public void setStorageContents(ItemStack[] items) {
         if (items.length > storageSize()) {
-            throw new IllegalArgumentException("Invalid storage size (" + items.length + "); expected "
-                    + storageSize() + " or less");
+            throw new IllegalArgumentException(items.length + " items do not fit into " + storageSize() + " slots");
         }
         List<ItemStack> all = new ArrayList<>(readAll());
         for (int i = 0; i < storageSize(); i++) {
@@ -120,7 +118,7 @@ public abstract class SlotInventory implements Inventory {
     private static void requireAll(Object[] items) {
         for (Object item : items) {
             if (item == null) {
-                throw new IllegalArgumentException("ItemStack cannot be null");
+                throw new IllegalArgumentException("null is no item");
             }
         }
     }
@@ -241,7 +239,7 @@ public abstract class SlotInventory implements Inventory {
 
     private static Predicate<HostStack> of(Material type) {
         if (type == null) {
-            throw new IllegalArgumentException("Material cannot be null");
+            throw new IllegalArgumentException("null is no material");
         }
         return stack -> stack.getType() == type;
     }
@@ -400,19 +398,19 @@ public abstract class SlotInventory implements Inventory {
         @Override
         public void set(ItemStack item) {
             if (last == NOTHING) {
-                throw new IllegalStateException("No current item!");
+                throw new IllegalStateException("next or previous has to come first");
             }
             setItem(last, item);
         }
 
         @Override
         public void remove() {
-            throw new UnsupportedOperationException("Can't change the size of an inventory!");
+            throw new UnsupportedOperationException("an inventory keeps its size");
         }
 
         @Override
         public void add(ItemStack item) {
-            throw new UnsupportedOperationException("Can't change the size of an inventory!");
+            throw new UnsupportedOperationException("an inventory keeps its size");
         }
     }
 }

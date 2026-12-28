@@ -33,8 +33,11 @@ import gopher.gen.WorldInfo;
 import gopher.link.LiveObjects;
 import gopher.link.Region;
 import gopher.link.TestRegion;
+import gopher.live.world.state.BlockStates;
 import gopher.value.Values;
+import gopher.value.block.BlockForms;
 import gopher.value.data.Forms;
+import gopher.value.item.Stacks;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtReader;
 import gopher.value.nbt.NbtWriter;
@@ -58,6 +61,7 @@ import java.util.function.Consumer;
 import java.util.logging.Logger;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
+import org.bukkit.block.TileState;
 import org.bukkit.event.inventory.InventoryType;
 
 /**
@@ -845,7 +849,14 @@ public final class MemoryCore implements Link {
                 blocks.forEach(block -> set(world, block.x(), block.y(), block.z(), block.s()));
                 out.i32(blocks.size());
             }
-            case 202 -> world(in.i32()).tiles.put(in.pos(), (Compound) nbt(in.bytes()));
+            case 202 -> {
+                CoreWorld world = world(in.i32());
+                Pos at = in.pos();
+                if (!(BlockStates.planned(null, BlockForms.of(world.get(at.x(), at.y(), at.z()))) instanceof TileState)) {
+                    throw error(Err.STATE, "no block entity at " + at);
+                }
+                world.tiles.put(at, (Compound) nbt(in.bytes()));
+            }
             case 203 -> {
                 CoreWorld world = world(in.i32());
                 Pos at = in.pos();
@@ -899,12 +910,11 @@ public final class MemoryCore implements Link {
                 entity.fields.put("item", in.item());
                 in.bool();
                 entities.put(entity.id, entity);
-                fire(Events.ItemSpawn.NUMBER, o -> {
+                out.i32(admitted(entity, fire(Events.ItemSpawn.NUMBER, o -> {
                     o.i32(entity.id);
                     writeLoc(o, at);
                     o.item((Item) entity.fields.get("item"));
-                });
-                out.i32(entity.id);
+                })));
             }
             case 217 -> {
                 Loc at = readLoc(in);
@@ -1001,19 +1011,33 @@ public final class MemoryCore implements Link {
         Loc at = readLoc(in);
         CoreEntity entity = new CoreEntity(++lastEntity, UUID.randomUUID(), in.i32(), at);
         entity.fields.putAll(((Compound) nbt(in.bytes())).entries());
+        if (entity.fields.get("Motion") instanceof List<?> speed) {
+            entity.velocity = new Vec((double) speed.get(0), (double) speed.get(1), (double) speed.get(2));
+        }
         return entity;
+    }
+
+    private static Item lying(CoreEntity thing) {
+        Object stored = thing.fields.getOrDefault("DATA_ITEM", thing.fields.get("Item"));
+        return stored instanceof Compound item ? Stacks.toWire(Stacks.fromForeign(item))
+                : (Item) thing.fields.getOrDefault("item", Item.EMPTY);
+    }
+
+    /** The number of an entity, or none when a plugin has refused it. */
+    private int admitted(CoreEntity entity, Answer answer) {
+        if (answer.cancelled()) {
+            remove(entity.id, Why.DISCARDED);
+            return NONE;
+        }
+        return entity.id;
     }
 
     private boolean spawn(CoreEntity entity, String reason) {
         entities.put(entity.id, entity);
-        if (fire(Events.CreatureSpawn.NUMBER, out -> {
+        return admitted(entity, fire(Events.CreatureSpawn.NUMBER, out -> {
             writeEntity(out, entity.info());
             out.str(reason);
-        }).cancelled()) {
-            remove(entity.id, Why.DISCARDED);
-            return false;
-        }
-        return true;
+        })) != NONE;
     }
 
     private boolean teleport(CoreEntity entity, Loc to, String cause, int flags) {
@@ -1075,7 +1099,7 @@ public final class MemoryCore implements Link {
                 entity.riders.forEach(rider -> entity(rider).set(Num.VEHICLE, NONE));
                 entity.riders.clear();
             }
-            case 240 -> out.item((Item) entity.fields.getOrDefault("item", Item.EMPTY));
+            case 240 -> out.item(lying(entity));
             case 241 -> {
                 entity.effects.put(in.i32(), new int[] {in.i32(), in.i32(), in.u8()});
                 out.bool(true);
@@ -1306,7 +1330,7 @@ public final class MemoryCore implements Link {
                 String name = in.str();
                 int env = in.u8();
                 in.i64();
-                in.str();
+                tell("world " + name + " is " + in.str());
                 out.opt(addWorld("minecraft:" + name.toLowerCase(Locale.ROOT), name, env), MemoryCore::writeWorld);
             }
             case 310 -> {
@@ -1390,11 +1414,10 @@ public final class MemoryCore implements Link {
                 projectile.velocity = in.vec();
                 projectile.fields.put("Owner", Forms.stored(shooter.uuid));
                 entities.put(projectile.id, projectile);
-                fire(Events.ProjectileLaunch.NUMBER, o -> {
+                out.i32(admitted(projectile, fire(Events.ProjectileLaunch.NUMBER, o -> {
                     o.i32(projectile.id);
                     o.i32(shooter.id);
-                });
-                out.i32(projectile.id);
+                })));
             }
             case 328 -> {
                 CoreEntity entity = entity(in.i32());

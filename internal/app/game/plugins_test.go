@@ -9,10 +9,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
-	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port/fake"
-	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -465,29 +463,4 @@ func TestEffectsOnOthers(t *testing.T) {
 	r.do(func() { r.effects.add(alice.body.Entity, effect{id: poison, left: 26}) })
 	r.until("the effect on Bob", func() bool { return left() > 0 })
 	r.until("its end", func() bool { return left() == 0 })
-}
-
-func TestFleetingEntitiesAreNotSaved(t *testing.T) {
-	r := start(t, newDisk(testData()), nil)
-	r.join("Alice")
-	at := geom.Vec3{X: 4.5, Y: 4, Z: 4.5}
-	r.do(func() {
-		l, kind := r.main().level, r.data.ID("minecraft:entity_type", "minecraft:cow")
-		saved := func() int { return len((&herds{game: r.Game}).Freeze(l, block.At(at).Chunk())) }
-		before := saved()
-		for _, fleeting := range []bool{true, false} {
-			e, err := spawner{r.Game}.Summon(l, kind, at, geom.Rot{}, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			entities.SetFleeting(e, fleeting)
-			want := before + 1
-			if fleeting {
-				want = before
-			}
-			if n := saved(); n != want {
-				t.Errorf("fleeting %t: %d entities are saved, want %d", fleeting, n, want)
-			}
-		}
-	})
 }

@@ -106,7 +106,7 @@ final class CoreEntity {
 
     PlayerInfo player() {
         return new PlayerInfo(info(), login, new Profile(uuid, login, List.of()), "en_us", (int) get(Num.MODE),
-                "127.0.0.1:50000", 1_700_000_000_000L, 1_700_000_000_000L);
+                "127.0.0.1:50000", 0, 0);
     }
 
     byte[] effects() {

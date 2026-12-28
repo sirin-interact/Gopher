@@ -3,21 +3,20 @@ package gopher.live.inventory;
 import gopher.live.Live;
 import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.bukkit.inventory.ItemStack;
 
-/** Stacks that write their changes back into the slot they came from. */
-final class Mirrors {
+/** Stacks that write their changes back to where they came from. */
+public final class Mirrors {
     private Mirrors() {}
 
     /**
-     * Plugins keep such stacks for a while. When the slot has got another content in the meantime, writing would make
+     * Plugins keep such stacks for a while. When something else has taken the place in the meantime, writing would make
      * items out of nothing, so the stack then lives on by itself. Other threads always get such a stack.
      */
-    static ItemStack of(SlotInventory inventory, int slot, HostStack content) {
-        if (content.isEmpty()) {
-            return null;
-        }
-        if (!Live.onServerThread()) {
+    public static HostStack of(HostStack content, Supplier<HostStack> now, Consumer<ItemStack> write) {
+        if (content.isEmpty() || !Live.onServerThread()) {
             return content;
         }
         HostStack[] seen = {content.clone()};
@@ -25,12 +24,17 @@ final class Mirrors {
             if (seen[0] == null) {
                 return;
             }
-            if (!inventory.read(slot).equals(seen[0])) {
+            if (!now.get().equals(seen[0])) {
                 seen[0] = null;
                 return;
             }
-            inventory.write(slot, changed);
+            write.accept(changed);
             seen[0] = changed.clone();
         });
+    }
+
+    static ItemStack of(SlotInventory inventory, int slot, HostStack content) {
+        return content.isEmpty() ? null
+                : of(content, () -> inventory.read(slot), item -> inventory.write(slot, item));
     }
 }
