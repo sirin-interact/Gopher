@@ -41,7 +41,6 @@ public final class HostRuntime {
     static final String PLUGIN_MANAGER_CLASS = "gopher.impl.HostPluginManager";
     static final String HELP_MAP_CLASS = "gopher.impl.HostHelpMap";
     static final String CONSOLE_CLASS = "org.bukkit.craftbukkit.command.CraftConsoleCommandSender";
-    private static final String SENDER_CLASS = "org.bukkit.craftbukkit.command.ServerCommandSender";
     private static final String STRICT = "compat.missing";
 
     private final ApiLoader loader;
@@ -114,9 +113,9 @@ public final class HostRuntime {
                 .fallbacks(context.movedMethods()));
         synthesizer.register(ClassSpec.named(PLUGIN_MANAGER_CLASS).extending(HostPluginManager.class.getName()));
         synthesizer.register(ClassSpec.named(HELP_MAP_CLASS).extending(HostHelpMap.class.getName()));
-        synthesizer.register(ClassSpec.named(SENDER_CLASS).extending(HostSender.class.getName())
+        synthesizer.register(ClassSpec.named(HostSender.CLASS_NAME).extending(HostSender.class.getName())
                 .field(HostSender.PERMISSION_FIELD, PermissibleBase.class.getName()).open());
-        synthesizer.register(ClassSpec.named(CONSOLE_CLASS).extending(SENDER_CLASS)
+        synthesizer.register(ClassSpec.named(CONSOLE_CLASS).extending(HostSender.CLASS_NAME)
                 .implementing(ConsoleCommandSender.class.getName()).traits(ConsoleTraits.class.getName()));
     }
 

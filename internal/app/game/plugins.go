@@ -2,11 +2,9 @@ package game
 
 import (
 	"math"
-	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/chunks"
-	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -283,10 +281,7 @@ func (g *Game) facesSomething(p *person) (found bool) {
 	return !math.IsInf(nearest, 1)
 }
 
-const (
-	stopCommand  = "stop"
-	pluginAnswer = "The plugins have answered in the log of the server"
-)
+const stopCommand = "stop"
 
 // labelOf is the name of the command in a line.
 func labelOf(line string) string {
@@ -308,24 +303,4 @@ func (g *Game) complete(line string) []string {
 		return g.api.ConsoleComplete(line)
 	}
 	return g.commands.Complete(line)
-}
-
-// answer runs a line for somebody far away and returns what was said to it.
-func (g *Game) answer(line string) string {
-	r := &remote{game: g}
-	src := g.commands.ConsoleSource(false)
-	src.Sender = r
-	if g.api != nil && !knows(g.commands, r, labelOf(line)) {
-		g.api.ConsoleRun(line)
-		return pluginAnswer
-	}
-	g.commands.Run(src, line)
-	return r.said.String()
-}
-
-func knows(c *cmds.Commands, who cmds.Sender, label string) bool {
-	return slices.ContainsFunc(c.Names(who), func(name string) bool {
-		_, bare, _ := strings.Cut(name, ":")
-		return name == label || bare == label
-	})
 }

@@ -174,6 +174,7 @@ type API struct {
 	main, others Core
 	peers        peers
 	bars         bars
+	guests       guests
 	shelves      shelves
 	tickets      map[ticketKey]func()
 	unborn       []*entity.Entity // made by plugins and in no level yet
