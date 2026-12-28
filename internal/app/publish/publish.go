@@ -46,7 +46,11 @@ type Options struct {
 	Reach func(*tick.Level, registry.ID) int32
 	// SendRate is the most chunks per second for one player, 0 for no limit.
 	SendRate float32
-	Log      tick.Logger
+	// AntiXray returns which blocks of a level clients do not learn about, nil for none anywhere. It is asked once per level.
+	AntiXray func(*tick.Level) AntiXray
+	// Trusted reports whether a player sees hidden blocks in levels with AntiXray.Permission.
+	Trusted func(*entity.Entity) bool
+	Log     tick.Logger
 }
 
 // Publisher owns everything between the state of the game and the frames of the connections.
@@ -59,6 +63,9 @@ type Publisher struct {
 	chunks  Chunks
 	reachOf func(*tick.Level, registry.ID) int32
 	log     tick.Logger
+
+	antiXray func(*tick.Level) AntiXray
+	trusted  func(*entity.Entity) bool
 
 	sendRate float32 // chunks per tick
 	now      uint64
@@ -92,6 +99,7 @@ const ticksPerSecond = 20
 func New(o Options) *Publisher {
 	p := &Publisher{
 		data: o.Data, codec: o.Codec, framer: o.Framer, network: o.Network, looks: o.Looks, chunks: o.Chunks, reachOf: o.Reach, log: o.Log,
+		antiXray: o.AntiXray, trusted: o.Trusted,
 		sendRate: math.MaxFloat32, workers: make([]worker, max(1, o.Workers)), bodies: map[entity.ID]*Viewer{}, byDim: map[key.Key]*level{},
 	}
 	if o.SendRate > 0 {
@@ -172,6 +180,7 @@ func (p *Publisher) prepare(*tick.Tick) int {
 	for _, v := range p.viewers {
 		if v.level != nil {
 			v.seen = v.seen.grown(len(v.level.bySlot))
+			v.trusted = v.missing > 0 && p.trusts(v)
 		}
 	}
 	for i := range p.workers {
@@ -269,6 +278,7 @@ func (p *Publisher) levelOf(l *tick.Level) *level {
 	}
 	if p.levels[l.Index] == nil {
 		lv := newLevel(l)
+		lv.veil = p.veilOf(l)
 		p.levels[l.Index], p.open, p.byDim[l.Dim.Key] = lv, append(p.open, lv), lv
 	}
 	return p.levels[l.Index]
@@ -400,9 +410,14 @@ func (p *Publisher) Push(e *entity.Entity) {
 	}
 }
 
-// Chunk sends m with the next publish to everyone who has the chunk.
+// Chunk sends m with the next publish to everyone who has the chunk already.
 func (p *Publisher) Chunk(l *tick.Level, at geom.ChunkPos, m out.Message) {
 	if c := p.levelOf(l).cells[at]; c != nil {
+		if c.mask != nil {
+			if b, ok := m.(*out.BlockEntityData); ok && c.mask.has(b.Pos) {
+				return // it comes with the block
+			}
+		}
 		c.events = p.workers[0].append(c.events, m)
 	}
 }

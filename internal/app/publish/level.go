@@ -24,6 +24,7 @@ type changes interface {
 type level struct {
 	*tick.Level
 	changes changes
+	veil    *veil // nil when nothing is hidden
 
 	cells     map[geom.ChunkPos]*cell
 	list      []*cell
@@ -74,6 +75,7 @@ type cell struct {
 	holes  int    // entities that not everybody may see
 
 	chunk cachedChunk
+	mask  *mask // nil when clients know all blocks
 }
 
 type member struct {
@@ -90,7 +92,9 @@ type tier struct {
 type cachedChunk struct {
 	mu     sync.Mutex
 	frame  *buf.Frame
-	failed bool // the chunk cannot be encoded as it is
+	failed bool          // the chunk cannot be encoded as it is
+	old    bool          // it hides blocks that came to light since
+	broken atomic.Uint64 // Rev plus one of the chunk that cannot be encoded with nothing hidden
 	rev    uint32
 	used   uint64
 	kept   bool // listed in Publisher.cached
@@ -203,15 +207,24 @@ func (c *cell) differs(now []*entity.Entity) bool {
 	return !slices.EqualFunc(c.known, now, func(m member, e *entity.Entity) bool { return m.entity == e && m.id == e.ID })
 }
 
+// hit makes the next step look at a cell.
+func (l *level) hit(c *cell) { l.hits[c.index/cellsPerItem] |= 1 << (c.index % cellsPerItem) }
+
 // collect lists the cells that need work and moves entities to the cells they are in now.
 func (l *level) collect(p *Publisher) {
 	if l.changes != nil {
 		for _, col := range l.changes.Changed() {
 			if c := l.cells[col.Pos]; c != nil {
 				c.column = col
-				l.hits[c.index/cellsPerItem] |= 1 << (c.index % cellsPerItem)
+				l.hit(c)
+			}
+			if l.veil != nil {
+				l.spread(col)
 			}
 		}
+	}
+	if l.veil != nil {
+		l.wakeTouched()
 	}
 	for item, hits := range l.hits {
 		for ; hits != 0; hits &= hits - 1 {
@@ -294,6 +307,9 @@ func (l *level) finish(p *Publisher) {
 		c.arrived, c.left, c.column = c.arrived[:0], c.left[:0], nil
 		c.events, c.frame, c.tail, c.light = trimmed(c.events), trimmed(c.frame), trimmed(c.tail), trimmed(c.light)
 		c.tiers = c.tiers[:0]
+	}
+	if l.veil != nil {
+		l.veil.touched = l.veil.touched[:0]
 	}
 	clear(l.work)
 	clear(l.active)
