@@ -22,6 +22,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandException;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.PluginIdentifiableCommand;
 import org.bukkit.command.RemoteConsoleCommandSender;
 import org.bukkit.command.SimpleCommandMap;
 import org.bukkit.command.defaults.PluginsCommand;
@@ -56,6 +57,8 @@ public final class CommandHub {
     private final Path aliasFile;
     private final ObservedCommands known = new ObservedCommands();
     private final Map<String, Command> shortForms = new LinkedHashMap<>();
+    /** Commands that lost their label to a Brigadier command. They get it back when that is gone. */
+    private final Map<String, Command> replaced = new LinkedHashMap<>();
     private final SimpleCommandMap commandMap;
     private Map<String, String[]> aliases;
     private Runnable listener = () -> {};
@@ -103,10 +106,9 @@ public final class CommandHub {
             Command command = new DelegatedCommand(description, dispatcher);
             command.register(commandMap);
             known.put(CORE_NAMESPACE + description.label(), command);
+            shortForms.put(description.label(), command);
             if (finished) {
                 known.putIfAbsent(description.label(), command);
-            } else {
-                shortForms.put(description.label(), command);
             }
         }
         if (finished) {
@@ -121,13 +123,28 @@ public final class CommandHub {
     /** Collects Brigadier commands from bootstrappers first, then from plugins. */
     public void collectPluginCommands(ReloadableRegistrarEvent.Cause cause) {
         known.values().removeIf(BrigadierCommand.class::isInstance);
+        replaced.forEach((label, command) -> {
+            if (!(command instanceof PluginIdentifiableCommand owned) || owned.getPlugin().isEnabled()) {
+                known.putIfAbsent(label, command);
+            }
+        });
+        replaced.clear();
         PluginCommands registrar = HostContext.current().synthesizer().create(PluginCommands.CLASS_NAME);
-        registrar.open(known::containsKey);
+        registrar.open(label -> known.containsKey(label) && known.get(label) != shortForms.get(label));
         LifecycleTypes.fireCommands(BootstrapContext.class, registrar, registrar::handleAs, cause);
         LifecycleTypes.fireCommands(Plugin.class, registrar, registrar::handleAs, cause);
         Map<String, BrigadierCommand> collected = registrar.build();
-        collected.values().forEach(command -> command.register(commandMap));
-        known.putAll(collected);
+        collected.forEach((label, command) -> {
+            command.register(commandMap);
+            Command before = known.put(label, command);
+            if (before != null) {
+                replaced.put(label, before);
+            }
+        });
+        if (finished) {
+            shortForms.forEach(known::putIfAbsent);
+            indexHelp();
+        }
         treeChanged();
     }
 
@@ -135,7 +152,6 @@ public final class CommandHub {
     public void finish() {
         finished = true;
         shortForms.forEach(known::putIfAbsent);
-        shortForms.clear();
         commandMap.setFallbackCommands();
         commandMap.registerServerAliases();
         indexHelp();

@@ -185,6 +185,29 @@ class HostTest {
                 () -> assertTrue(run.logged("A command of the core"), run::toString));
     }
 
+    /** Plugins that make commands while the server runs ask for a reload of the data to have them registered. */
+    @ParameterizedTest
+    @MethodSource("versions")
+    void commandsComeAndGoWithAReloadOfTheData(String version) throws IOException {
+        install("plain", "paper");
+        HostRun run = HostRun.start(version, folder, "plugins", script(
+                "join Alice",
+                "core seed",
+                "as Alice seed 1",
+                "as Alice learn",
+                "as Alice seed",
+                "as Alice basic a",
+                "as Alice learn",
+                "as Alice seed 2",
+                "as Alice basic b").toString());
+        assertAll(
+                () -> assertEquals(0, run.exitCode(), run::toString),
+                () -> assertEquals(List.of("RELOAD"), run.checks("learned"), run::toString),
+                () -> assertEquals(List.of("PLUGIN", "PLUGIN"), run.checks("reloaded"), run::toString),
+                () -> assertEquals(List.of("[a]", "[b]"), run.checks("basic"), run::toString),
+                () -> assertEquals(List.of("Alice seed 1", "Alice seed 2"), run.results("core"), run::toString));
+    }
+
     @Test
     void eventsReachTheirHandlersWithoutAllocating() throws IOException {
         install("plain");

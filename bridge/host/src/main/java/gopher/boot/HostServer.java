@@ -7,6 +7,8 @@ import gopher.plugin.HostPluginManager;
 import gopher.plugin.PluginHost;
 import gopher.synth.Synthesizer;
 import io.papermc.paper.ServerBuildInfo;
+import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
+import io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent;
 import io.papermc.paper.registry.RegistryAccess;
 import java.io.File;
 import java.util.ArrayList;
@@ -273,6 +275,16 @@ public abstract class HostServer implements Server {
     @Override
     public void reloadPermissions() {
         PluginHost.current().permissionFile().reload();
+    }
+
+    /** Data packs stay as they are, but plugins count on being asked for their commands again. */
+    @Override
+    public void reloadData() {
+        if (!isPrimaryThread()) {
+            throw new IllegalStateException("The data can only be reloaded on the server thread");
+        }
+        PluginHost.current().collectCommands(ReloadableRegistrarEvent.Cause.RELOAD);
+        getPluginManager().callEvent(new ServerResourcesReloadedEvent(ServerResourcesReloadedEvent.Cause.PLUGIN));
     }
 
     @Override
