@@ -53,7 +53,7 @@ public final class Internals {
         Logger logger = Logger.getLogger("Gopher");
         InternalsList known = new InternalsList();
         List<JarScan> needed = plugins.parallelStream().map(plugin -> scan(plugin, known, logger))
-                .filter(scan -> scan != null && (scan.isLinked() || known.needsInternals(scan.plugin))).toList();
+                .filter(scan -> scan != null && (scan.isLinked() || known.wantsInternals(scan.plugin))).toList();
         if (needed.isEmpty() || shortage() != null) {
             return;
         }

@@ -12,6 +12,7 @@ import java.util.Properties;
 public final class InternalsList {
     private static final String FILE = "/gopher/nms/plugins.txt";
     private static final String WITH = "with";
+    private static final String BETTER_WITH = "better with";
     private static final String WITHOUT = "without";
 
     private final Properties lines = new Properties();
@@ -29,7 +30,7 @@ public final class InternalsList {
     public String refusal(String plugin) {
         String line = lines.getProperty(plugin, WITHOUT);
         return switch (line) {
-            case WITHOUT -> null;
+            case WITHOUT, BETTER_WITH -> null;
             case WITH -> Internals.shortage() == null ? null : "needs server internals, but " + Internals.shortage();
             default -> line;
         };
@@ -38,6 +39,11 @@ public final class InternalsList {
     /** Whether the plugin is known not to work without them, even when it does not link to them. */
     boolean needsInternals(String plugin) {
         return WITH.equals(lines.getProperty(plugin));
+    }
+
+    /** Whether the plugin is known to look for them. */
+    boolean wantsInternals(String plugin) {
+        return needsInternals(plugin) || BETTER_WITH.equals(lines.getProperty(plugin));
     }
 
     /** Plugins that nobody has tried need them when they name any. */
