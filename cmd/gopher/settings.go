@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/config"
@@ -37,7 +38,7 @@ func beingsOf(w *config.World, dim key.Key) entities.Settings {
 	if w.OwnDespawnTicks.Enabled {
 		s.ItemLives = map[key.Key]int32{}
 		for name, ticks := range w.OwnDespawnTicks.Ticks {
-			s.ItemLives[key.MC(name)] = int32(ticks)
+			s.ItemLives[canonical(name)] = int32(ticks)
 		}
 	}
 	for name, far := range w.Spawning.Despawn {
@@ -55,6 +56,14 @@ func orElse(n config.Int, other int) int {
 		return n.Value
 	}
 	return other
+}
+
+// canonical lets the settings leave out the namespace of the game.
+func canonical(name string) key.Key {
+	if strings.Contains(name, ":") {
+		return key.Key(name)
+	}
+	return key.MC(name)
 }
 
 // plants leads from the names of the settings to the blocks.
@@ -96,7 +105,7 @@ func blocksOf(w *config.World) blocks.Settings {
 // raiseLimits changes how high the values of attributes can get.
 func raiseLimits(d *registry.Data, highest map[string]float64) (unknown []string) {
 	for name, most := range highest {
-		id := d.ID("minecraft:attribute", key.MC(name))
+		id := d.ID("minecraft:attribute", canonical(name))
 		if id == registry.None || int(id) >= len(d.Attributes) {
 			unknown = append(unknown, name)
 			continue

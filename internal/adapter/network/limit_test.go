@@ -62,6 +62,23 @@ func TestLimiterStopsClient(t *testing.T) {
 	wantReason(t, receive(t, player.closed, "end"), errRate)
 }
 
+func TestLimiterDropsPackets(t *testing.T) {
+	o := options(t, false)
+	o.PacketRate, o.PacketInterval, o.DropPackets = 10, time.Second, true
+	n, d := newNetwork(t, o), newDoor()
+	start(t, n, d)
+	c, player := connect(t, n, d, false)
+	for range 30 {
+		c.add(sentIgnored, nil)
+	}
+	c.flush()
+	select {
+	case <-player.closed:
+		t.Error("the connection ended")
+	case <-time.After(300 * time.Millisecond):
+	}
+}
+
 func TestQuota(t *testing.T) {
 	q := quota{most: 2}
 	for _, step := range []struct {

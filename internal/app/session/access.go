@@ -50,6 +50,9 @@ func (p *Player) refresh() {
 	}
 }
 
+// Operator reports whether the player is on the list of operators, at whatever level.
+func (p *Player) Operator() bool { return listed(p.s.opt.Access.Ops, dashed(p.profile.ID)) }
+
 // Promoted tells the client that its operator level, and with it the commands it may use, have changed.
 func (p *Player) Promoted() {
 	p.refresh()

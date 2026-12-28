@@ -160,7 +160,7 @@ func testSettingsOfPlayers(t *testing.T, k *kit) {
 
 	r.command("gamemode survival Alice")
 	alice.until("the end of creative mode", func() bool { return !alice.Creative() })
-	hover := alice.Hover(soon(t), 4)
+	hover := alice.Hover(soon(t), geom.Vec3{X: 32.5, Y: -55, Z: 0.5})
 	r.expelled(alice, patience, "multiplayer.disconnect.flying")
 	if hover != nil && alice.Err() == nil {
 		t.Error(hover)

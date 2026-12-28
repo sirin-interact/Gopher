@@ -550,3 +550,13 @@ func TestSyntaxErrorsDoNotShowSecrets(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+func TestSearchesStaySmall(t *testing.T) {
+	c, log := files{
+		"server.properties": "white-list=false\n",
+		worldPath:           "environment: {portal-create-radius: 2000000000}\nentities: {behavior: {merge-radius: {item: 1.0e+9, experience: 1.0e+9}}}\n",
+	}.load(t)
+	if w := world(t, c, "world"); w.PortalCreateRadius != 128 || w.ItemMergeRadius != 128 || w.OrbMergeRadius != 128 || len(log.warn) != 1 {
+		t.Errorf("got %d, %v and %v, %q", w.PortalCreateRadius, w.ItemMergeRadius, w.OrbMergeRadius, log.warn)
+	}
+}

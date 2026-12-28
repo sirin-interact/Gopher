@@ -32,7 +32,7 @@ func (g *Game) protects(l *tick.Level, p *entities.Player, at geom.BlockPos) boo
 		return false
 	}
 	s := g.sessions.Of(p.ID)
-	return s == nil || s.Op() == 0
+	return s == nil || !s.Operator()
 }
 
 func distance(a, b int32) int64 {

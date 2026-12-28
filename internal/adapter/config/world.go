@@ -114,8 +114,8 @@ func (s *settings) world(server Properties) World {
 		AutoSaveInterval:   s.number("chunks.auto-save-interval", 6000, 0, math.MaxInt32),
 
 		MaxEntityCollisions: s.number("collisions.max-entity-collisions", 8, 0, math.MaxInt32),
-		ItemMergeRadius:     s.decimal("entities.behavior.merge-radius.item", 0.5),
-		OrbMergeRadius:      s.decimal("entities.behavior.merge-radius.experience", -1),
+		ItemMergeRadius:     min(s.decimal("entities.behavior.merge-radius.item", 0.5), widestSearch),
+		OrbMergeRadius:      min(s.decimal("entities.behavior.merge-radius.experience", -1), widestSearch),
 		Arrows: Arrows{
 			Creative: s.optional("entities.spawning.creative-arrow-despawn-rate", byGame, 0),
 			OfMobs:   s.optional("entities.spawning.non-player-arrow-despawn-rate", byGame, 0),
@@ -169,7 +169,7 @@ func (s *settings) world(server Properties) World {
 
 		IceAndSnow:             !s.flag("environment.disable-ice-and-snow", false),
 		NetherCeilingDamage:    s.optional("environment.nether-ceiling-void-damage-height", disabled, math.MinInt32),
-		PortalCreateRadius:     s.number("environment.portal-create-radius", 16, 0, math.MaxInt32),
+		PortalCreateRadius:     s.number("environment.portal-create-radius", 16, 0, widestSearch),
 		PortalSearchRadius:     s.number("environment.portal-search-radius", 128, 0, math.MaxInt32),
 		PortalSearchScaled:     s.flag("environment.portal-search-vanilla-dimension-scaling", true),
 		VoidDamage:             s.decimal("environment.void-damage-amount", 4),
@@ -182,7 +182,10 @@ func (s *settings) world(server Properties) World {
 	return w
 }
 
-const tallest = 4064 // that a world can be
+const (
+	tallest      = 4064 // that a world can be
+	widestSearch = 128  // blocks to each side, more would hold up the server
+)
 
 var plants = []string{
 	"bamboo", "beetroot", "cactus", "cane", "carrot", "cave-vines", "cocoa", "glow-berry", "kelp", "melon", "mushroom", "nether-wart",

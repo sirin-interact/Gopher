@@ -159,3 +159,23 @@ func TestPlayersWithoutCollisions(t *testing.T) {
 		}
 	})
 }
+
+func TestWhatOperatorsRead(t *testing.T) {
+	for _, quiet := range []bool{false, true} {
+		r := start(t, newDisk(testData()), func(o *Options) { o.QuietConsole, o.QuietRemote = quiet, quiet })
+		a := r.join("Alice")
+		r.run("op Alice")
+		a.settle()
+		a.read()
+		a.got = nil
+		r.Execute("setworldspawn 8 4 8")
+		a.settle()
+		fromConsole := has(a, func(*out.SystemChat) bool { return true })
+		a.got = nil
+		r.run("setworldspawn 9 4 8")
+		a.settle()
+		if fromRemote := has(a, func(*out.SystemChat) bool { return true }); fromConsole == quiet || fromRemote == quiet {
+			t.Errorf("quiet %v: an operator reads the console %v and RCON %v", quiet, fromConsole, fromRemote)
+		}
+	}
+}

@@ -415,8 +415,8 @@ func insert(to []Port, s item.Stack) bool {
 	return false
 }
 
-// moveOne moves one item, or as many as the settings want, from the first port at a that gives something the ports at b take. pull tells which of the two is
-// at work.
+// moveOne moves one item, or as many as the settings want, from the first port at a that gives something the ports at b take.
+// pull tells which of the two is at work.
 func (l *level) moveOne(from []Port, a pos, to []Port, b pos, pull bool) bool {
 	for _, port := range from {
 		s := port.Inventory.Get(port.Index)
