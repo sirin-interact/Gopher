@@ -86,6 +86,9 @@ func (l *lands) of(dim key.Key, name string) (*land, error) {
 	if w.World, err = c.World(name, filepath.Join(l.level.Folder(dim), worldFile)); err != nil {
 		return nil, err
 	}
+	if p := c.Generators[name].BiomeProvider; p != "" {
+		l.site.log.Warnf("The settings name the biome provider %s for %s, but only a generator can bring one yet", p, name)
+	}
 	if w.AntiXray.Enabled {
 		l.site.log.Warnf("Anti-xray is on for %s, but Gopher does not hide ores yet", name)
 	}
