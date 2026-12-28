@@ -68,10 +68,7 @@ func against(t *testing.T, o mini.Options) *swarm {
 func TestSwarm(t *testing.T) {
 	for _, protocol := range layout.Protocols() {
 		d := mini.Data(protocol)
-		t.Run(d.Version.Name, func(t *testing.T) {
-			t.Parallel()
-			testSwarm(t, against(t, mini.Options{Data: d}))
-		})
+		t.Run(d.Version.Name, func(t *testing.T) { testSwarm(t, against(t, mini.Options{Data: d})) })
 	}
 }
 

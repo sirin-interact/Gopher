@@ -7,6 +7,7 @@ import (
 	"math"
 	"net"
 	"slices"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/login"
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
@@ -31,6 +32,7 @@ const (
 	fastest        = 1.0 // blocks per move, horizontally
 	chunksFollow   = 13
 	everythingInfo = 0xFF &^ 2
+	hearsay        = 5 * time.Second // in which clients walk through a new block, because they do not know of it yet
 
 	answersWithPosition = 777 // first protocol in which the answer to a teleport is a single packet
 )
@@ -253,8 +255,10 @@ func (p *Player) move(m in.Move) error {
 			return p.failed
 		}
 		far := math.Hypot(m.Pos.X-p.Pos.X, m.Pos.Z-p.Pos.Z)
-		under, _ := p.server.world.Get(geom.BlockPos{X: int32(math.Floor(m.Pos.X)), Y: int32(math.Floor(m.Pos.Y)), Z: int32(math.Floor(m.Pos.Z))})
-		if far > fastest || len(p.server.Data.Shapes[p.server.Data.States[under].Collision]) > 0 {
+		at := geom.BlockPos{X: int32(math.Floor(m.Pos.X)), Y: int32(math.Floor(m.Pos.Y)), Z: int32(math.Floor(m.Pos.Z))}
+		inside, _ := p.server.world.Get(at)
+		solid := len(p.server.Data.Shapes[p.server.Data.States[inside].Collision]) > 0
+		if far > fastest || solid && time.Since(p.server.changed[at]) > hearsay {
 			return fmt.Errorf("moves from %v to %v: %w", p.Pos, m.Pos, errCheat)
 		}
 		p.Pos = m.Pos
@@ -287,6 +291,7 @@ func (p *Player) dig(m in.Dig) error {
 
 func (s *Server) setBlock(at geom.BlockPos, state registry.State) {
 	s.world.Set(at, state)
+	s.changed[at] = time.Now()
 	s.broadcast(nil, &out.BlockChange{Pos: at, State: state})
 }
 
