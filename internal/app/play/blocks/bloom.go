@@ -1,0 +1,303 @@
+package blocks
+
+import (
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// --- flowers that do something --------------------------------------------------------------------------------------
+
+const (
+	dayLength   = 24000
+	blooms      = 12600 // time of the day
+	withers     = 23401
+	bloomSpread = 3 // blocks
+)
+
+// flowering tells whether eyeblossoms are open now. In dimensions without a sky they stay as they are.
+func (l *level) flowering() (open, known bool) {
+	time := l.b.env.Sky.DayTime(l.Level) % dayLength
+	return time >= blooms && time < withers, l.Dim.SkyLight
+}
+
+func idleBlossom(l *level, _ pos, s state) bool { return l.kind(s).bloom == noBloom }
+
+// bloomKind is set for eyeblossoms, also for those in pots.
+type bloomKind uint8
+
+const (
+	noBloom bloomKind = iota
+	openBloom
+	closedBloom
+)
+
+// changeBlossom opens or closes a flower, and those around follow.
+func (l *level) changeBlossom(p pos, s state) bool {
+	k := l.kind(s)
+	open, known := l.flowering()
+	if !known || k.bloom == noBloom || k.second == block.Air || open == (k.bloom == openBloom) || !l.turn(p, s, k.second, Forms, p) {
+		return false
+	}
+	for x := int32(-bloomSpread); x <= bloomSpread; x++ {
+		for y := int32(-bloomSpread + 1); y < bloomSpread; y++ {
+			for z := int32(-bloomSpread); z <= bloomSpread; z++ {
+				at := block.Add(p, x, y, z)
+				if other := l.get(at); l.kind(other) == k && !l.waits(at, other) {
+					far := max(x, -x) + max(y, -y) + max(z, -z)
+					l.schedule(at, other, far*5+l.b.rand.Int32N(5)+1)
+				}
+			}
+		}
+	}
+	return true
+}
+
+func randomBlossom(l *level, p pos, s state) {
+	closed := l.kind(s).bloom == closedBloom
+	if l.changeBlossom(p, s) {
+		l.sound(p, oneOf(closed, l.b.sounds.BloomOpensAll, l.b.sounds.BloomClosesAll), 1, 1, 0)
+	}
+}
+
+func tickBlossom(l *level, p pos, s state) {
+	closed := l.kind(s).bloom == closedBloom
+	if l.changeBlossom(p, s) {
+		l.sound(p, oneOf(closed, l.b.sounds.BloomOpens, l.b.sounds.BloomCloses), 1, 1, 0)
+	}
+}
+
+func (b *Blocks) learnBlooms() {
+	for _, prefix := range [...]string{"", "potted_"} {
+		open, ok := b.table.Find(key.MC(prefix + "open_eyeblossom"))
+		closed, both := b.table.Find(key.MC(prefix + "closed_eyeblossom"))
+		if !ok || !both {
+			continue
+		}
+		one, other := &b.kinds[b.table.Block(open)], &b.kinds[b.table.Block(closed)]
+		one.bloom, one.second = openBloom, closed
+		other.bloom, other.second = closedBloom, open
+	}
+}
+
+const roseLasts = 40
+
+func insideRose(l *level, _ pos, _ state, e being) {
+	if l.b.env.Rules.Difficulty(l.Level) != 0 && l.b.env.Beings.Describe(e).Living {
+		l.b.env.Beings.Afflict(e, "minecraft:wither", 0, roseLasts, false)
+	}
+}
+
+// --- eggs -----------------------------------------------------------------------------------------------------------
+
+const (
+	snifferStage = 8000 // ticks, half as many on moss
+	snifferLate  = 300
+	spawnLeast   = 3600
+	spawnMost    = 12000
+	mostTadpoles = 5
+	ghastStage   = 5000
+	ghastWet     = 3 // the last stage before it lives
+)
+
+func (l *level) scheduleSniffer(p pos, s state) {
+	wait := int32(snifferStage)
+	if l.b.table.In(l.get(block.Next(p, geom.Down)), l.b.tags.WarmsEggs) {
+		wait /= 2
+	}
+	l.schedule(p, s, wait+l.b.rand.Int32N(snifferLate))
+}
+
+func placedSniffer(l *level, p pos, s, _ state, _ bool) { l.scheduleSniffer(p, s) }
+
+func tickSniffer(l *level, p pos, s state) {
+	pitch := 0.9 + l.b.rand.Float32()*0.2
+	if n := l.b.table.Get(s, block.Hatch); n < 2 {
+		l.sound(p, l.b.sounds.SnifferCracks, 0.7, pitch, 0)
+		next := l.b.table.With(s, block.Hatch, n+1)
+		l.set(p, next, notify)
+		if !l.waits(p, next) {
+			l.scheduleSniffer(p, next)
+		}
+		return
+	}
+	l.sound(p, l.b.sounds.SnifferHatches, 0.7, pitch, 0)
+	l.destroy(p, false)
+	l.b.env.Beings.Hatch(l.Level, "minecraft:sniffer", block.Middle(p))
+}
+
+func placedSpawn(l *level, p pos, s, _ state, _ bool) {
+	l.schedule(p, s, spawnLeast+l.b.rand.Int32N(spawnMost-spawnLeast))
+}
+
+func tickSpawn(l *level, p pos, s state) {
+	if !spawnStands(l, p, s) {
+		l.destroy(p, false)
+		return
+	}
+	l.destroy(p, false)
+	l.sound(p, l.b.sounds.SpawnHatches, 1, 1, 0)
+	r := l.b.rand
+	for range 2 + r.IntN(mostTadpoles-1) {
+		l.b.env.Beings.Hatch(l.Level, "minecraft:tadpole", geom.Vec3{X: float64(p.X) + 0.2 + r.Float64()*0.6, Y: float64(p.Y) - 0.5, Z: float64(p.Z) + 0.2 + r.Float64()*0.6})
+	}
+}
+
+func placedGhast(l *level, p pos, s, _ state, _ bool) { shapeGhast(l, p, s, geom.Up, s) }
+
+func shapeGhast(l *level, p pos, s state, _ face, _ state) state {
+	if t := l.b.table; (t.Is(s, block.Waterlogged) || t.Get(s, block.Hydration) > 0) && !l.waits(p, s) {
+		l.schedule(p, s, ghastStage)
+	}
+	return s
+}
+
+func tickGhast(l *level, p pos, s state) {
+	t := l.b.table
+	n := t.Get(s, block.Hydration)
+	switch wet := t.Is(s, block.Waterlogged); {
+	case wet && n == ghastWet:
+		l.remove(p, notify)
+		l.b.env.Beings.Hatch(l.Level, "minecraft:happy_ghast", geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5})
+		return
+	case wet:
+		n++
+	case n == 0:
+		return
+	default:
+		n--
+	}
+	l.sound(p, l.b.sounds.GhastChanges, 1, 1, 0)
+	next := t.With(s, block.Hydration, n)
+	l.set(p, next, notify)
+	shapeGhast(l, p, next, geom.Up, next)
+}
+
+// --- statues --------------------------------------------------------------------------------------------------------
+
+const poses = 4
+
+func useStatue(l *level, p pos, s state, c *Click) result {
+	if c.By.Spectator() || !empty(c.Stack) && l.b.data.Items[c.Stack.Item].Transformer != "" {
+		return passed
+	}
+	l.set(p, l.b.table.With(s, block.Pose, (l.b.table.Get(s, block.Pose)+1)%poses), notify)
+	return done
+}
+
+func statueMeasure(l *level, _ pos, s state) int { return l.b.table.Get(s, block.Pose) + 1 }
+
+// --- bone meal ------------------------------------------------------------------------------------------------------
+
+// feedSpread lets a plant put another one beside it.
+func feedSpread(l *level, p pos, s state, by Player) bool { return l.sproutBeside(p, s, s, by) }
+
+func feedDryGrass(l *level, p pos, s state, by Player) bool {
+	tall, ok := l.b.table.Find("minecraft:tall_dry_grass")
+	return ok && l.fertilized(p, s, by, Change{p, tall})
+}
+
+func feedTallDryGrass(l *level, p pos, s state, by Player) bool {
+	short, ok := l.b.table.Find("minecraft:short_dry_grass")
+	return ok && l.sproutBeside(p, s, short, by)
+}
+
+func (l *level) sproutBeside(p pos, s, sprout state, by Player) bool {
+	first := l.b.rand.IntN(4)
+	for i := range 4 {
+		at := block.Next(p, block.Sides[(first+i)%4])
+		if l.air(at) && l.inside(at) && onGround(l, at, sprout) {
+			return l.fertilized(p, s, by, Change{at, sprout})
+		}
+	}
+	return false
+}
+
+// feedSmallDripleaf makes a big dripleaf of a small one.
+func feedSmallDripleaf(l *level, p pos, s state, by Player) bool {
+	t := l.b.table
+	if t.Get(s, block.Half) == block.Upper {
+		p = block.Next(p, geom.Down)
+		if s = l.get(p); !l.kind(s).is(tall) {
+			return false
+		}
+	}
+	leaf, ok := t.Find("minecraft:big_dripleaf")
+	stem, both := t.Find("minecraft:big_dripleaf_stem")
+	if !ok || !both {
+		return false
+	}
+	height, room := int32(2+l.b.rand.IntN(4)), int32(1)
+	for room < height {
+		if at := block.Far(p, geom.Up, room); !l.inside(at) || l.kind(l.get(at)) != l.kind(s) && !l.air(at) && l.b.table.Liquid(l.get(at)) != block.Water {
+			break
+		}
+		room++
+	}
+	var changes []Change
+	for i := range room {
+		part := stem
+		if i == room-1 {
+			part = leaf
+		}
+		at := block.Far(p, geom.Up, i)
+		changes = append(changes, Change{at, t.Put(t.Turn(part, t.Facing(s)), block.Waterlogged, t.Liquid(l.get(at)) == block.Water)})
+	}
+	return l.fertilized(p, s, by, changes...)
+}
+
+// feedMangrove lets a propagule hang below the leaves.
+func feedMangrove(l *level, p pos, s state, by Player) bool {
+	at := block.Next(p, geom.Down)
+	young, ok := l.b.table.Find("minecraft:mangrove_propagule")
+	return ok && l.air(at) && l.inside(at) && l.fertilized(p, s, by, Change{at, l.b.table.With(l.b.table.Put(young, block.Hanging, true), block.Age, 0)})
+}
+
+// feedLichen lets lichen cover one more side of its place, or a wall beside it.
+func feedLichen(l *level, p pos, s state, by Player) bool {
+	t := l.b.table
+	first := l.b.rand.IntN(6)
+	for i := range 6 {
+		side := face((first + i) % 6)
+		if !t.Is(s, block.SideProperty(side)) && l.holds(p, side, block.Full) {
+			return l.fertilized(p, s, by, Change{p, t.Put(s, block.SideProperty(side), true)})
+		}
+	}
+	for i := range 36 {
+		way, side := face((first+i)%6), face(i/6)
+		at := block.Next(p, way)
+		there := l.get(at)
+		wet := l.b.is(there, l.b.known.water) && t.Fluid(there).Source
+		if t.Is(s, block.SideProperty(side)) && way != side && way != block.Opposite(side) && (t.Any(there, registry.Air) || wet) && l.holds(at, side, block.Full) {
+			next := t.Put(t.Put(t.Default(t.Block(s)), block.SideProperty(side), true), block.Waterlogged, wet)
+			return l.fertilized(p, s, by, Change{at, next})
+		}
+	}
+	return false
+}
+
+// --- rain in cauldrons ----------------------------------------------------------------------------------------------
+
+const (
+	rainFills = 0.05
+	snowFills = 0.1
+)
+
+// fillFromSky lets rain or snow into a cauldron.
+func (l *level) fillFromSky(p pos, snows bool) {
+	k, t := &l.b.known, l.b.table
+	pot, chance := k.waterCauldron, float32(rainFills)
+	if snows {
+		pot, chance = k.snowyPot, snowFills
+	}
+	s := l.get(p)
+	if pot == block.Air || !l.b.is(s, k.cauldron) && !l.b.is(s, pot) || !l.chance(chance) {
+		return
+	}
+	if l.b.is(s, k.cauldron) {
+		l.set(p, t.With(pot, block.Level, 1), notify)
+	} else if n := t.Get(s, block.Level); n < t.Most(s, block.Level) {
+		l.set(p, t.With(s, block.Level, n+1), notify)
+	}
+}

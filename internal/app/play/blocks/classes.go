@@ -50,6 +50,7 @@ var (
 	oven      = behavior{place: placeToward, run: runMachine}
 
 	standingSign = signing(behavior{place: placeRotated, stands: onSolid, needs: below, traits: sign})
+	statue       = behavior{place: placeToward, use: useStatue, useWith: useStatue, measure: statueMeasure}
 	wallHead     = behavior{place: placeHead, traits: skull | onWallForm}
 	standingHead = behavior{place: placeRotated, traits: skull}
 )
@@ -120,7 +121,7 @@ var classes = map[string]behavior{
 	"WeatheringCopperBarsBlock": aging(bars), "WeatheringCopperChainBlock": aging(pillar), "WeatheringCopperDoorBlock": aging(doorLike),
 	"WeatheringCopperSlabBlock": aging(halfBlock), "WeatheringCopperStairBlock": aging(stair), "WeatheringCopperTrapDoorBlock": aging(hatch),
 	"WeatheringLanternBlock": aging(lamp), "WeatheringLightningRodBlock": aging(rod),
-	"CopperGolemStatueBlock": facing(placeToward), "WeatheringCopperGolemStatueBlock": at(aging(facing(placeToward)), keepsEntity),
+	"CopperGolemStatueBlock": statue, "WeatheringCopperGolemStatueBlock": at(aging(statue), keepsEntity),
 
 	// Shapes that depend on the neighbours.
 	"DoorBlock": doorLike, "TrapDoorBlock": hatch, "StairBlock": stair, "SlabBlock": halfBlock, "IronBarsBlock": bars, "StainedGlassPaneBlock": bars,
@@ -144,12 +145,13 @@ var classes = map[string]behavior{
 
 	// Plants.
 	"AzaleaBlock":        with(plant, func(b *behavior) { b.fertilize = feedAzalea }),
-	"BushBlock":          plant,
-	"FireflyBushBlock":   plant,
+	"BushBlock":          with(plant, func(b *behavior) { b.fertilize = feedSpread }),
+	"FireflyBushBlock":   with(plant, func(b *behavior) { b.fertilize = feedSpread }),
 	"FlowerBlock":        plant,
-	"EyeblossomBlock":    plant,
-	"WitherRoseBlock":    plant,
-	"DryVegetationBlock": plant, "ShortDryGrassBlock": plant, "TallDryGrassBlock": plant, "NetherRootsBlock": plant, "NetherSproutsBlock": plant,
+	"EyeblossomBlock":    with(plant, func(b *behavior) { b.random, b.tick, b.idle = randomBlossom, tickBlossom, idleBlossom }),
+	"WitherRoseBlock":    with(plant, func(b *behavior) { b.inside = insideRose }),
+	"DryVegetationBlock": plant, "ShortDryGrassBlock": with(plant, func(b *behavior) { b.fertilize = feedDryGrass }),
+	"TallDryGrassBlock": with(plant, func(b *behavior) { b.fertilize = feedTallDryGrass }), "NetherRootsBlock": plant, "NetherSproutsBlock": plant,
 	"TallGrassBlock":         with(plant, func(b *behavior) { b.fertilize = feedTallGrass }),
 	"NetherFungusBlock":      with(plant, func(b *behavior) { b.fertilize = feedMushroom }),
 	"FlowerBedBlock":         {place: placePetals, merges: mergePetals, stands: onGround, fertilize: feedPetals},
@@ -160,7 +162,7 @@ var classes = map[string]behavior{
 	"MangrovePropaguleBlock": {place: placePropagule, stands: propaguleStands, random: randomSapling, fertilize: feedSapling},
 	"DoublePlantBlock":       tallPlant,
 	"TallFlowerBlock":        with(tallPlant, func(b *behavior) { b.fertilize = feedTallFlower }),
-	"SmallDripleafBlock":     with(tallPlant, func(b *behavior) { b.stands = smallDripleafStands }),
+	"SmallDripleafBlock":     with(tallPlant, func(b *behavior) { b.stands, b.fertilize = smallDripleafStands, feedSmallDripleaf }),
 	"CropBlock":              crop,
 	"CarrotBlock":            crop,
 	"PotatoBlock":            crop,
@@ -178,9 +180,9 @@ var classes = map[string]behavior{
 	"BambooStalkBlock":       {place: placeBamboo, stands: onGround, slow: true, shape: shapeBamboo, random: randomBamboo, fertilize: feedBamboo, traits: bamboo},
 	"BambooSaplingBlock":     {stands: onGround, shape: shapeBambooSapling, random: randomBambooSapling, fertilize: feedBambooSapling, traits: bambooSapling},
 	"LilyPadBlock":           {stands: lilyStands, inside: insideLily, traits: floating},
-	"FrogspawnBlock":         {stands: spawnStands, traits: floating},
+	"FrogspawnBlock":         {stands: spawnStands, placed: placedSpawn, tick: tickSpawn, traits: floating},
 	"VineBlock":              {place: placeVine, merges: mergeVine, stands: vineHangs, shape: shapeVine, random: randomClimber},
-	"GlowLichenBlock":        lichen, "MultifaceBlock": lichen, "SculkVeinBlock": lichen,
+	"GlowLichenBlock":        with(lichen, func(b *behavior) { b.fertilize = feedLichen }), "MultifaceBlock": lichen, "SculkVeinBlock": lichen,
 	"HangingMossBlock":  {stands: mossHangs, slow: true, shape: shapeHangingMoss, fertilize: feedMoss},
 	"HangingRootsBlock": {place: placeSoaked, stands: underHold},
 	"SporeBlossomBlock": {stands: underHold},
@@ -199,10 +201,10 @@ var classes = map[string]behavior{
 	"BigDripleafStemBlock": {stands: dripleafStemStands, slow: true, fertilize: feedDripleaf, traits: dripleafStem},
 	"ChorusPlantBlock":     {place: placeSettled, stands: chorusPlantStands, slow: true, shape: shapeChorus, traits: chorus},
 	"ChorusFlowerBlock":    {struck: struckFlower, stands: chorusFlowerStands, slow: true, random: randomChorus},
-	"FlowerPotBlock":       {use: usePot, useWith: usePotWith},
+	"FlowerPotBlock":       {use: usePot, useWith: usePotWith, random: randomBlossom, tick: tickBlossom, idle: idleBlossom},
 	"MossyCarpetBlock":     {stands: mossCarpetLies},
 	"CarpetBlock":          {stands: onAnything, needs: below}, "WoolCarpetBlock": {stands: onAnything, needs: below},
-	"LeavesBlock": leafy, "TintedParticleLeavesBlock": leafy, "UntintedParticleLeavesBlock": leafy, "MangroveLeavesBlock": leafy,
+	"LeavesBlock": leafy, "TintedParticleLeavesBlock": leafy, "UntintedParticleLeavesBlock": leafy, "MangroveLeavesBlock": with(leafy, func(b *behavior) { b.fertilize = feedMangrove }),
 
 	// Coral.
 	"BaseCoralPlantBlock": coral, "BaseCoralFanBlock": coral, "CoralPlantBlock": living, "CoralFanBlock": living,
@@ -331,7 +333,8 @@ var classes = map[string]behavior{
 	"SpawnerBlock": {entity: newCage, read: readCage, run: runCage, useWith: useCageWith, event: silentEvent}, "TrialSpawnerBlock": inert, "VaultBlock": facing(placeToward), "CommandBlock": facing(placeTowardAny), "StructureBlock": inert,
 	"TestBlock": inert, "TestInstanceBlock": inert,
 	"JigsawBlock": facing(placeJigsaw), "CreakingHeartBlock": pillar, "SculkCatalystBlock": inert, "SculkSensorBlock": facing(placeSoaked),
-	"CalibratedSculkSensorBlock": facing(placeAhead), "SculkShriekerBlock": facing(placeSoaked), "DriedGhastBlock": facing(placeToward), "SnifferEggBlock": inert,
+	"CalibratedSculkSensorBlock": facing(placeAhead), "SculkShriekerBlock": facing(placeSoaked), "DriedGhastBlock": {place: placeToward, placed: placedGhast, shape: shapeGhast, tick: tickGhast},
+	"SnifferEggBlock": {placed: placedSniffer, tick: tickSniffer},
 
 	"BeehiveBlock":   {place: placeToward, useWith: useHiveWith, measure: hiveMeasure, traits: hive},
 	"TurtleEggBlock": {place: placeEggs, merges: mergeEggs, random: randomEggs, stepOn: steppedEggs, landed: landedEggs, dug: dugEggs},

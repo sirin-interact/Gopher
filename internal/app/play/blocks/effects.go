@@ -34,6 +34,7 @@ type sounds struct {
 	BarrelOpen, BarrelClose, ShulkerOpen, ShulkerClose, BulbOn, BulbOff, PumpkinCarve                                                                                                           registry.ID
 	CakeCandle, TurtleCrack, TurtleBreak, EggHatch, IceCrack, GeyserErupts                                                                                                                      registry.ID
 	BookIn, BookInMagic, BookOut, BookOutMagic, PotFill, PotFull, ShelfPlace, ShelfTake, ShelfSwap, ShelfSwapAll, ShelfOn, ShelfOff, BeaconOn, BeaconOff, BeaconHums, BeaconChosen, ConduitHits registry.ID
+	BloomOpens, BloomOpensAll, BloomCloses, BloomClosesAll, SnifferCracks, SnifferHatches, SpawnHatches, GhastChanges                                                                           registry.ID
 }
 
 var soundNames = map[string]string{
@@ -54,7 +55,11 @@ var soundNames = map[string]string{
 	"IceCrack": "block.brittle_ice.crack", "GeyserErupts": "block.potent_sulfur.geyser_eruption",
 	"BeaconOn": "block.beacon.activate", "BeaconOff": "block.beacon.deactivate", "BeaconHums": "block.beacon.ambient", "BeaconChosen": "block.beacon.power_select",
 	"ConduitHits": "block.conduit.attack.target",
-	"BookIn":      "block.chiseled_bookshelf.insert", "BookInMagic": "block.chiseled_bookshelf.insert.enchanted",
+	"BloomOpens":  "block.eyeblossom.open", "BloomOpensAll": "block.eyeblossom.open_long",
+	"BloomCloses": "block.eyeblossom.close", "BloomClosesAll": "block.eyeblossom.close_long",
+	"SnifferCracks": "block.sniffer_egg.crack", "SnifferHatches": "block.sniffer_egg.hatch", "SpawnHatches": "block.frogspawn.hatch",
+	"GhastChanges": "block.dried_ghast.transition",
+	"BookIn":       "block.chiseled_bookshelf.insert", "BookInMagic": "block.chiseled_bookshelf.insert.enchanted",
 	"BookOut": "block.chiseled_bookshelf.pickup", "BookOutMagic": "block.chiseled_bookshelf.pickup.enchanted",
 	"PotFill": "block.decorated_pot.insert", "PotFull": "block.decorated_pot.insert_fail",
 	"ShelfPlace": "block.shelf.place_item", "ShelfTake": "block.shelf.take_item", "ShelfSwap": "block.shelf.single_swap",

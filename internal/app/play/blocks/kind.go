@@ -162,7 +162,8 @@ type kind struct {
 	// partner is the other block it is made with: head or body of a plant, the fruit of a stem, the wall form of a torch.
 	partner, second  state
 	other            registry.ID // the head of a body or the body of a head
-	root             state       // the rock that a spike grows from
+	bloom            bloomKind
+	root             state // the rock that a spike grows from
 	thud             string
 	number           float32
 	delay            int32
@@ -191,6 +192,7 @@ func (b *Blocks) learnKinds() {
 	b.learnSupport()
 	b.learnAging()
 	b.learnForms()
+	b.learnBlooms()
 }
 
 func (b *Blocks) stateOf(name any, fallback state) state {

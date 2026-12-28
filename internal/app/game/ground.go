@@ -17,6 +17,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -73,12 +74,19 @@ func (f furniture) Sleep(p *entities.Player, at geom.BlockPos)       { f.sleep(p
 // others is what blocks do to entities beyond the entity package.
 type others struct{ *Game }
 
+// youth is the age of what comes out of eggs, for kinds that grow up.
+var youth = map[key.Key]int32{"minecraft:turtle": -24000, "minecraft:sniffer": -48000, "minecraft:happy_ghast": -24000}
+
 func (o others) Hatch(l *tick.Level, kind key.Key, at geom.Vec3) {
 	id := o.data.ID("minecraft:entity_type", kind)
 	if id == registry.None {
 		return
 	}
-	if _, err := (spawner{o.Game}).Summon(l, id, at, geom.Rot{}, nil); err != nil {
+	var data *nbt.Compound
+	if age, ok := youth[kind]; ok {
+		data = nbt.NewCompound().Put("Age", age)
+	}
+	if _, err := (spawner{o.Game}).Summon(l, id, at, geom.Rot{}, data); err != nil {
 		o.log.Warnf("%s does not hatch: %v", kind, err)
 	}
 }

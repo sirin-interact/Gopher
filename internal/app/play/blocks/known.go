@@ -125,7 +125,7 @@ func (b *Blocks) findKnown() error {
 // tags are the groups of blocks that rules ask for.
 type tags struct {
 	Leaves, WoodenFences, CampfireSmoke, KeepsFarmland, GrowsCrops, StopsLeafDecay, SoulBase, WallPost, FluidDams                                block.Set
-	BeaconBase, ConduitFrame, MeltsIcicles, FeedsGeyser, StirsGeyser                                                                             block.Set
+	WarmsEggs, BeaconBase, ConduitFrame, MeltsIcicles, FeedsGeyser, StirsGeyser                                                                  block.Set
 	ShadyMushrooms, NoSnow, SnowAnyway, BubblesDown, BubblesUp, NoHopperBlock, StopsLavaFire, Sand, HoldsLily, PowerProviders, PowerTransmitters block.Set
 }
 
@@ -151,8 +151,8 @@ var tagSources = map[string][]string{
 	"StopsLavaFire":  {"blocks_lava_fire_spread", "!solid"},
 	"Sand":           {"sand"},
 	"PowerProviders": {"enchantment_power_provider"}, "PowerTransmitters": {"enchantment_power_transmitter"},
-	"HoldsLily":  {"supports_lily_pad", "@IceBlock/FrostedIceBlock"},
-	"BeaconBase": {"beacon_base_blocks"}, "ConduitFrame": {"conduit_effect_block", "prismarine", "prismarine_bricks", "dark_prismarine", "sea_lantern"},
+	"HoldsLily": {"supports_lily_pad", "@IceBlock/FrostedIceBlock"},
+	"WarmsEggs": {"sniffer_egg_hatch_boost"}, "BeaconBase": {"beacon_base_blocks"}, "ConduitFrame": {"conduit_effect_block", "prismarine", "prismarine_bricks", "dark_prismarine", "sea_lantern"},
 	"MeltsIcicles": {"melts_icicle_above", "@MagmaBlock"}, "FeedsGeyser": {"causes_continuous_geyser_eruptions", "lava"}, "StirsGeyser": {"causes_periodic_geyser_eruptions", "@MagmaBlock"},
 }
 

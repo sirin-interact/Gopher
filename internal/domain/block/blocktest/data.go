@@ -104,6 +104,18 @@ large_amethyst_bud AmethystClusterBlock small hard=1.5 push=2 facing:n6 waterlog
 amethyst_cluster AmethystClusterBlock small hard=1.5 push=2 facing:n6 waterlogged default=facing:up
 dripstone_block Block cube hard=1.5
 pointed_dripstone PointedDripstoneBlock pole hard=1.5 push=2 random thickness:tip_merge/tip/frustum/middle/base vertical_direction:up/down waterlogged default=thickness:tip/vertical_direction:up
+open_eyeblossom EyeblossomBlock none push=2 random
+closed_eyeblossom EyeblossomBlock none push=2 random
+wither_rose WitherRoseBlock none push=2
+frogspawn FrogspawnBlock none push=2
+sniffer_egg SnifferEggBlock small hard=0.5 hatch:0-2
+dried_ghast DriedGhastBlock small facing:n4 hydration:0-3 waterlogged
+firefly_bush FireflyBushBlock none push=2
+short_dry_grass ShortDryGrassBlock none push=2 replaceable
+tall_dry_grass TallDryGrassBlock none push=2 replaceable
+small_dripleaf SmallDripleafBlock none push=2 facing:n4 half:upper/lower waterlogged default=half:lower
+big_dripleaf BigDripleafBlock none push=2 facing:n4 tilt:none/unstable/partial/full waterlogged
+big_dripleaf_stem BigDripleafStemBlock none push=2 item=big_dripleaf facing:n4 waterlogged
 iron_block Block cube hard=5 tool
 beacon BeaconBlock clear hard=3 light=15 entity=beacon
 prismarine Block cube hard=1.5 tool
@@ -662,6 +674,9 @@ supports_dry_vegetation: #sand #dirt
 supports_chorus_flower: end_stone
 supports_chorus_plant: end_stone
 supports_cocoa: oak_log
+supports_big_dripleaf: #dirt
+supports_small_dripleaf: soul_soil
+supports_wither_rose: #dirt
 support_override_cactus_flower: cactus farmland
 grows_crops: farmland
 maintains_farmland: wheat beetroots melon_stem attached_melon_stem moving_piston oak_fence_gate
