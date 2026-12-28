@@ -167,6 +167,7 @@ CraftEntity getBukkitEntity() = Handles.entityOf
 in ServerPlayer
 Component listName
 java.lang.Object refreshed
+boolean early
 CraftPlayer getBukkitEntity() = Handles.entityOf
 
 in CraftServer
