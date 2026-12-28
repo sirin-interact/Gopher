@@ -1,0 +1,243 @@
+package publish
+
+import (
+	"errors"
+	"fmt"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/publish/publishtest"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+func TestWhatIsHidden(t *testing.T) {
+	rules := AntiXray{Enabled: true, Mode: 1, Hidden: []string{"gold_ore", "minecraft:chest", "air"}, MaxHeight: 16, UpdateRadius: 2}
+	ore := func(p geom.BlockPos) map[geom.BlockPos]string { return map[geom.BlockPos]string{p: "gold_ore"} }
+	beside := func(name string) map[geom.BlockPos]string {
+		return map[geom.BlockPos]string{at(5, 5, 5): "gold_ore", at(6, 5, 5): name}
+	}
+	for _, c := range []struct {
+		name   string
+		blocks map[geom.BlockPos]string
+		change func(*AntiXray)
+		at     geom.BlockPos
+		want   string
+	}{
+		{"buried", ore(at(5, 5, 5)), nil, at(5, 5, 5), "stone"},
+		{"below the limit", ore(at(5, 15, 5)), nil, at(5, 15, 5), "stone"},
+		{"at the limit", ore(at(5, 16, 5)), nil, at(5, 16, 5), "gold_ore"},
+		{"limit 31", ore(at(5, 16, 5)), func(a *AntiXray) { a.MaxHeight = 31 }, at(5, 16, 5), "gold_ore"},
+		{"limit 32", ore(at(5, 16, 5)), func(a *AntiXray) { a.MaxHeight = 32 }, at(5, 16, 5), "stone"},
+		{"limit -1", ore(at(5, -1, 5)), func(a *AntiXray) { a.MaxHeight = -1 }, at(5, -1, 5), "gold_ore"},
+		{"limit 0", ore(at(5, -1, 5)), func(a *AntiXray) { a.MaxHeight = 0 }, at(5, -1, 5), "stone"},
+		{"far above the world", ore(at(5, 30, 5)), func(a *AntiXray) { a.MaxHeight = 5000 }, at(5, 30, 5), "stone"},
+		{"top layer", ore(at(5, 31, 5)), func(a *AntiXray) { a.MaxHeight = 5000 }, at(5, 31, 5), "gold_ore"},
+		{"bottom layer", ore(at(5, -16, 5)), nil, at(5, -16, 5), "gold_ore"},
+		{"chunk border", ore(at(15, 5, 0)), nil, at(15, 5, 0), "stone"},
+		{"air next door in another chunk", map[geom.BlockPos]string{at(15, 5, 0): "gold_ore", at(16, 5, 0): "air"}, nil, at(15, 5, 0), "gold_ore"},
+		{"slab", beside("oak_slab"), nil, at(5, 5, 5), "gold_ore"},
+		{"chest", beside("chest"), nil, at(5, 5, 5), "gold_ore"},
+		{"the chest itself", beside("chest"), nil, at(6, 5, 5), "stone"},
+		{"lava", beside("lava"), nil, at(5, 5, 5), "gold_ore"},
+		{"covering lava", beside("lava"), func(a *AntiXray) { a.NearLava = true }, at(5, 5, 5), "stone"},
+		{"not listed", map[geom.BlockPos]string{at(5, 5, 5): "obsidian"}, nil, at(5, 5, 5), "obsidian"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := rules
+			if c.change != nil {
+				c.change(&a)
+			}
+			q := solidQuarry(t, a, c.blocks, nil)
+			who := q.join(q.level, 0, 0, 2)
+			q.settled()
+			if got := who.chunks[c.at.Chunk()][c.at]; got != q.state(c.want) {
+				t.Errorf("%d, not %s", got, c.want)
+			}
+		})
+	}
+}
+
+func TestMixedBlocks(t *testing.T) {
+	for _, c := range []struct {
+		hidden []string
+		mode   int
+	}{{[]string{"gold_ore", "gold_ore", "gold_ore", "redstone_ore"}, 2}, {[]string{"air"}, 2}, {[]string{"gold_ore", "redstone_ore", "obsidian"}, 3}} {
+		t.Run(fmt.Sprint(c), func(t *testing.T) {
+			q := solidQuarry(t, AntiXray{Enabled: true, Mode: c.mode, Hidden: c.hidden, Replacements: []string{"stone", "air"}, MaxHeight: 16, UpdateRadius: 2}, nil, nil)
+			who := q.join(q.level, 0, 0, 2)
+			q.settled()
+			seen := map[registry.State]int{}
+			for y := int32(-15); y < 16; y++ {
+				layer := map[registry.State]bool{}
+				for x := range int32(16) {
+					for z := range int32(16) {
+						s := who.chunks[geom.ChunkPos{}][at(x, y, z)]
+						layer[s] = true
+						seen[s]++
+					}
+				}
+				if c.mode == 3 && len(layer) != 1 {
+					t.Fatalf("%d kinds at height %d", len(layer), y)
+				}
+			}
+			if seen[q.stone] != 0 {
+				t.Errorf("%d are still stone", seen[q.stone])
+			}
+			if len(c.hidden) == 4 {
+				if share := float64(seen[q.ore]) / (31 * 256); share < 0.70 || share > 0.80 {
+					t.Errorf("gold is %v of all", share)
+				}
+			}
+		})
+	}
+}
+
+type counting struct {
+	*publishtest.Tape
+	lists *[]int
+}
+
+func (c *counting) AppendChunk(dst []byte, col *world.Column) ([]byte, error) {
+	*c.lists = append(*c.lists, len(col.Entities))
+	return c.Tape.AppendChunk(dst, col)
+}
+
+func TestHiddenChestHasNoEntity(t *testing.T) {
+	var lists []int
+	q := solidQuarry(t, AntiXray{Enabled: true, Mode: 1, Hidden: []string{"chest"}, MaxHeight: 16, UpdateRadius: 2},
+		map[geom.BlockPos]string{at(5, 5, 5): "chest", at(5, 20, 5): "chest"}, func(o *Options) {
+			o.Codec = &counting{Tape: o.Codec.(*publishtest.Tape), lists: &lists}
+		})
+	col := q.level.Blocks.Column(geom.ChunkPos{})
+	for _, y := range []int32{5, 20} {
+		col.PutEntity(&world.BlockEntity{Pos: at(5, y, 5), Type: 1, Data: sign{"loot"}})
+	}
+	q.join(q.level, 0, 0, 2)
+	q.settled()
+	listed := 0
+	for _, n := range lists {
+		listed += n
+	}
+	if listed != 1 || len(col.Entities) != 2 {
+		t.Fatalf("%d of %d block entities were sent", listed, len(col.Entities))
+	}
+}
+
+func TestTrustedPlayers(t *testing.T) {
+	var boss entity.ID
+	q := solidQuarry(t, AntiXray{Enabled: true, Mode: 2, Hidden: []string{"gold_ore"}, Replacements: []string{"stone"}, MaxHeight: 32, UpdateRadius: 2, Permission: true}, nil, func(o *Options) {
+		o.Trusted = func(e *entity.Entity) bool { return e.ID == boss }
+	})
+	a, b := q.join(q.level, 0, 0, 2), q.join(q.level, 0, 0, 2)
+	boss = b.body.ID
+	q.settled()
+	check := func(fakes bool) {
+		t.Helper()
+		if (q.compare(a) > 0) != fakes || q.compare(b) != 0 {
+			t.Error("wrong blocks")
+		}
+	}
+	check(true)
+	batches := b.batches
+	q.Refresh(q.level, geom.ChunkPos{})
+	q.step()
+	if b.batches != batches+1 {
+		t.Error("nothing came again")
+	}
+	check(true)
+	boss = 0
+	q.step()
+	if q.compare(b) != 0 {
+		t.Error("known chunks changed")
+	}
+	q.checkBooks()
+}
+
+func TestTrustedPlayersGetWhatCanBeSent(t *testing.T) {
+	q := solidQuarry(t, AntiXray{Enabled: true, Mode: 1, Hidden: []string{"gold_ore"}, MaxHeight: 16, UpdateRadius: 2, Permission: true}, map[geom.BlockPos]string{at(5, 5, 5): "gold_ore"}, func(o *Options) {
+		o.Trusted = func(*entity.Entity) bool { return true }
+	})
+	tries, home := 0, geom.ChunkPos{}
+	q.tape.Refuse = func(m out.Message) error {
+		if c, ok := m.(*publishtest.Chunk); ok && c.Blocks[at(5, 5, 5)] == q.ore {
+			tries++
+			return errors.New("too large")
+		}
+		return nil
+	}
+	c := q.join(q.level, 0, 0, 2)
+	q.settled()
+	if c.chunks[home][at(5, 5, 5)] != q.stone {
+		t.Fatal("no disguise instead of the chunk")
+	}
+	q.Refresh(q.level, home)
+	batches := c.batches
+	for range 5 {
+		q.step()
+	}
+	if c.batches != batches+1 || tries != 1 {
+		t.Errorf("%d batches, %d tries", c.batches-batches, tries)
+	}
+	q.checkBooks()
+}
+
+func TestDisguisesCountTowardsTheLimit(t *testing.T) {
+	q := solidQuarry(t, AntiXray{Enabled: true, Mode: 2, Hidden: []string{"gold_ore"}, Replacements: []string{"stone"}, MaxHeight: 32, UpdateRadius: 2}, nil, nil)
+	c := q.join(q.level, 0, 0, 3)
+	c.Answered(64)
+	most := 0
+	for range 10 {
+		before := len(c.chunks)
+		q.step()
+		most = max(most, len(c.chunks)-before)
+	}
+	if most != maxEncodes/2 || c.missing != 0 {
+		t.Errorf("%d chunks in one tick, %d are missing", most, c.missing)
+	}
+}
+
+type narrow struct {
+	world.Slots
+	full bool
+}
+
+func (n *narrow) Alloc(c world.Class) world.Ref {
+	if n.full {
+		return 0
+	}
+	return n.Slots.Alloc(c)
+}
+
+func TestNoMemoryForADisguise(t *testing.T) {
+	d := simple()
+	q := newQuarry(t, d, 1, AntiXray{Enabled: true, Mode: 2, Hidden: []string{"gold_ore", "obsidian"}, Replacements: []string{"stone"}, MaxHeight: 16, UpdateRadius: 2}, nil)
+	n := &narrow{Slots: q.slots}
+	states, _ := world.NewStates(d)
+	dim := &world.Dimension{Key: "minecraft:overworld", Sections: 3, MinY: -16, SkyLight: true}
+	dim.Bind(n, states)
+	q.level = &tick.Level{Dim: dim, Blocks: world.New(dim), Ents: publishtest.NewStore()}
+	q.tick.Levels[0] = q.level
+	q.put(geom.ChunkPos{})
+	col := q.level.Blocks.Column(geom.ChunkPos{})
+	before := col.Rev
+	n.full = true
+	c := q.join(q.level, 0, 0, 2)
+	for range 5 {
+		q.step()
+	}
+	if len(c.chunks) != 0 || q.log.errors != 1 {
+		t.Fatal(len(c.chunks), "chunks,", q.log.errors, "errors")
+	}
+	n.full = false
+	q.step()
+	if len(c.chunks) != 1 || q.compare(c) == 0 {
+		t.Fatal("the chunk did not come")
+	}
+	if col.Rev != before || q.levels[0].cells[geom.ChunkPos{}].chunk.failed {
+		t.Fatal("the world changed")
+	}
+}

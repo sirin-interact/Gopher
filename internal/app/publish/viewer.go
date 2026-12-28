@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/platform/buf"
 )
 
 const (
@@ -40,6 +41,7 @@ type Viewer struct {
 
 	hidden    map[entity.UUID]struct{}
 	spectator bool
+	trusted   bool // gets chunks with everything in them
 
 	rate, quota     float32
 	open, openLimit int // batches
@@ -374,7 +376,12 @@ func (w *worker) send(v *Viewer) {
 			continue
 		}
 		c := v.level.cells[p]
-		f := w.chunk(v.level, c)
+		var f *buf.Frame
+		if v.trusted {
+			f = w.real(v.level, c)
+		} else {
+			f = w.chunk(v.level, c)
+		}
 		if f == nil {
 			first = false
 			continue
@@ -384,6 +391,9 @@ func (w *worker) send(v *Viewer) {
 			w.flush(v)
 		}
 		v.link.Queue(f)
+		if v.trusted {
+			f.Release()
+		}
 		v.sent.add(p)
 		w.fresh = append(w.fresh, c)
 	}

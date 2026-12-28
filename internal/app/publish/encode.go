@@ -1,6 +1,7 @@
 package publish
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"math/bits"
@@ -17,6 +18,8 @@ import (
 type worker struct {
 	p     *Publisher
 	index int
+
+	hiding *hiding
 
 	packet  []byte
 	out     []byte // for the viewer at hand
@@ -82,6 +85,9 @@ func (w *worker) share(m out.Message) *buf.Frame {
 
 // encode builds the frame of a cell: first what concerns the chunk, then its entities, the farthest visible ones first.
 func (w *worker) encode(c *cell) {
+	if c.mask != nil {
+		c.frame = w.uncover(c.frame, c) // first, so that nobody sees them wrong through a new hole
+	}
 	if c.column != nil {
 		c.frame = w.changed(c.frame, c)
 	}
@@ -212,33 +218,12 @@ func (w *worker) changed(dst []byte, c *cell) []byte {
 		i := bits.TrailingZeros64(sections)
 		w.cells = w.cells[:0]
 		col.ChangedCells(i).Each(func(at int) {
-			w.cells = append(w.cells, out.Cell{Index: uint16(at&15<<8 | at>>4&15<<4 | at>>8), State: col.StateAt(i, at)})
+			w.cells = append(w.cells, out.Cell{Index: wireIndex(at), State: col.StateAt(i, at)})
 		})
 		if len(w.cells) == 0 {
 			continue
 		}
-		y := lowest + int32(i) - 1
-		if len(w.cells) == 1 {
-			w.block = out.BlockChange{Pos: blockAt(c.pos, y, w.cells[0].Index), State: w.cells[0].State}
-			dst = w.append(dst, &w.block)
-		} else {
-			w.section = out.SectionChange{X: c.pos.X, Y: y, Z: c.pos.Z, Cells: w.cells}
-			dst = w.append(dst, &w.section)
-		}
-		if len(col.Entities) == 0 {
-			continue
-		}
-		for _, changed := range w.cells {
-			b := col.Entity(blockAt(c.pos, y, changed.Index))
-			if b == nil {
-				continue
-			}
-			w.special = out.BlockEntityData{Pos: b.Pos, Type: b.Type}
-			if d := clientData(b); d != nil {
-				w.special.Data = d
-				dst = w.append(dst, &w.special)
-			}
-		}
+		dst = w.blocks(dst, col, lowest+int32(i)-1)
 	}
 	sky, glow := col.ChangedLight(world.Sky), col.ChangedLight(world.Glow)
 	if sky|glow != 0 {
@@ -249,6 +234,35 @@ func (w *worker) changed(dst []byte, c *cell) []byte {
 	}
 	return dst
 }
+
+// blocks appends w.cells, which belong to the section y of col, with the data of their block entities.
+func (w *worker) blocks(dst []byte, col *world.Column, y int32) []byte {
+	if len(w.cells) == 1 {
+		w.block = out.BlockChange{Pos: blockAt(col.Pos, y, w.cells[0].Index), State: w.cells[0].State}
+		dst = w.append(dst, &w.block)
+	} else {
+		w.section = out.SectionChange{X: col.Pos.X, Y: y, Z: col.Pos.Z, Cells: w.cells}
+		dst = w.append(dst, &w.section)
+	}
+	if len(col.Entities) == 0 {
+		return dst
+	}
+	for _, changed := range w.cells {
+		b := col.Entity(blockAt(col.Pos, y, changed.Index))
+		if b == nil {
+			continue
+		}
+		w.special = out.BlockEntityData{Pos: b.Pos, Type: b.Type}
+		if d := clientData(b); d != nil {
+			w.special.Data = d
+			dst = w.append(dst, &w.special)
+		}
+	}
+	return dst
+}
+
+// wireIndex turns the index of a cell in a section into that of out.Cell.
+func wireIndex(at int) uint16 { return uint16(at&15<<8 | at>>4&15<<4 | at>>8) }
 
 func blockAt(p geom.ChunkPos, section int32, index uint16) geom.BlockPos {
 	return geom.BlockPos{X: p.X<<4 | int32(index>>8), Y: section<<4 | int32(index&15), Z: p.Z<<4 | int32(index>>4&15)}
@@ -275,6 +289,9 @@ func levels(col *world.Column, kind world.Light, sections uint64, full, empty []
 // maxEncodes is how many chunks a worker may encode in one tick. All others have to wait or be in the cache.
 const maxEncodes = 32
 
+// sectionsPerEncode is how many sections can be disguised in the time that it takes to encode a chunk.
+const sectionsPerEncode = 8
+
 // chunk returns the frame of a chunk, or nil when it has to wait: it is not ready, another worker is busy with it, or the tick has no time left.
 func (w *worker) chunk(l *level, c *cell) *buf.Frame {
 	col := l.Blocks.Column(c.pos)
@@ -283,11 +300,11 @@ func (w *worker) chunk(l *level, c *cell) *buf.Frame {
 	}
 	defer c.chunk.mu.Unlock()
 	k := &c.chunk
-	if k.rev == col.Rev && (k.frame != nil || k.failed) {
+	if k.rev == col.Rev && !k.old && (k.frame != nil || k.failed) {
 		k.used = w.p.now
 		return k.frame
 	}
-	if w.encoded == maxEncodes {
+	if w.encoded >= maxEncodes {
 		return nil
 	}
 	w.encoded++
@@ -295,12 +312,13 @@ func (w *worker) chunk(l *level, c *cell) *buf.Frame {
 		w.bytes -= int64(cap(k.frame.B))
 		k.frame.Release()
 	}
+	k.old = false
 	var f *buf.Frame
 	var err error
-	if w.packet, err = w.p.codec.AppendChunk(w.packet[:0], col); err == nil {
+	if w.packet, err = w.appendChunk(w.packet[:0], l, c, col); err == nil {
 		f, err = w.p.framer.Shared(w.index, w.packet)
 	}
-	k.frame, k.failed, k.rev, k.used = f, err != nil, col.Rev, w.p.now
+	k.frame, k.failed, k.rev, k.used = f, err != nil && !errors.Is(err, world.ErrFull), col.Rev, w.p.now
 	if err != nil {
 		w.p.report(fmt.Errorf("chunk %d,%d: %w", c.pos.X, c.pos.Z, err))
 		return nil
@@ -309,6 +327,51 @@ func (w *worker) chunk(l *level, c *cell) *buf.Frame {
 	if !k.kept {
 		k.kept = true
 		w.cached = append(w.cached, c)
+	}
+	return f
+}
+
+// appendChunk writes a chunk as clients may see it.
+func (w *worker) appendChunk(dst []byte, l *level, c *cell, col *world.Column) ([]byte, error) {
+	if l.veil == nil {
+		return w.p.codec.AppendChunk(dst, col)
+	}
+	shown, spare, err := w.disguise(l.veil, c, col)
+	if err != nil {
+		return dst, err
+	}
+	dst, err = w.p.codec.AppendChunk(dst, shown)
+	if spare != nil {
+		spare.Release()
+	}
+	return dst, err
+}
+
+// real is chunk with nothing hidden, unless that cannot be encoded. The caller releases the frame.
+func (w *worker) real(l *level, c *cell) *buf.Frame {
+	col := l.Blocks.Column(c.pos)
+	if col == nil || col.Status != world.Full || col.NeedsLight() {
+		return nil
+	}
+	if c.chunk.broken.Load() == uint64(col.Rev)+1 {
+		f := w.chunk(l, c)
+		if f != nil {
+			f.Retain(1)
+		}
+		return f
+	}
+	if w.encoded >= maxEncodes {
+		return nil
+	}
+	w.encoded++
+	var f *buf.Frame
+	var err error
+	if w.packet, err = w.p.codec.AppendChunk(w.packet[:0], col); err == nil {
+		f, err = w.p.framer.Shared(w.index, w.packet)
+	}
+	if err != nil {
+		c.chunk.broken.Store(uint64(col.Rev) + 1)
+		w.p.report(fmt.Errorf("chunk %d,%d: %w", c.pos.X, c.pos.Z, err))
 	}
 	return f
 }

@@ -1,0 +1,151 @@
+package publish
+
+import (
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+var oresOnly = AntiXray{Enabled: true, Mode: 1, Hidden: []string{"gold_ore"}, MaxHeight: 16, UpdateRadius: 2}
+
+func TestOpenings(t *testing.T) {
+	ores := map[geom.BlockPos]string{}
+	holes := []geom.BlockPos{at(0, 5, 0), at(16, 12, 15), at(5, 16, 5), at(8, 17, 24)}
+	for _, p := range holes {
+		for y := int32(-3); y <= 3; y++ {
+			for z := int32(-3); z <= 3; z++ {
+				for x := int32(-3); x <= 3; x++ {
+					ores[at(p.X+x, p.Y+y, p.Z+z)] = "gold_ore"
+				}
+			}
+		}
+	}
+	q := solidQuarry(t, oresOnly, ores, nil)
+	c := q.join(q.level, 0, 0, 2)
+	q.settled()
+	for p := range ores {
+		if p.Y < 16 {
+			q.mark(p)
+		}
+	}
+	for _, p := range holes {
+		q.level.Blocks.Set(p, 0)
+		q.step()
+		for o := range ores {
+			if far := max(abs(o.X-p.X), abs(o.Y-p.Y), abs(o.Z-p.Z)); far > 3 || o.Y >= 16 {
+				continue
+			}
+			want := q.stone
+			if d := abs(o.X-p.X) + abs(o.Y-p.Y) + abs(o.Z-p.Z); d == 0 {
+				want = 0
+			} else if d <= 2 {
+				want = q.ore
+			}
+			if got := c.chunks[o.Chunk()][o]; got != want {
+				t.Errorf("hole %v: %v is %d, not %d", p, o, got, want)
+			}
+		}
+		n := len(q.tape.Record())
+		q.level.Blocks.Set(p, q.slab)
+		q.step()
+		if more := len(q.tape.Record()) - n; more != 1 {
+			t.Errorf("%d messages for a slab in the hole", more)
+		}
+	}
+}
+
+func TestLateChunk(t *testing.T) {
+	q := solidQuarry(t, oresOnly, map[geom.BlockPos]string{at(47, 5, 5): "gold_ore", at(48, 5, 5): "air", at(47, 9, 5): "gold_ore"}, nil)
+	q.level.Blocks.(*world.World).Remove(geom.ChunkPos{X: 3})
+	c := q.join(q.level, 0, 0, 2)
+	q.settled()
+	two := geom.ChunkPos{X: 2}
+	q.mark(at(47, 5, 5), at(47, 9, 5))
+	q.put(geom.ChunkPos{X: 3})
+	q.step()
+	if c.chunks[two][at(47, 5, 5)] != q.ore || c.chunks[two][at(47, 9, 5)] != q.stone {
+		t.Fatal("the chunk that came does not uncover the right blocks")
+	}
+	late := q.join(q.level, 0, 0, 2)
+	q.settled()
+	if late.chunks[two][at(47, 5, 5)] != q.ore {
+		t.Fatal("somebody got the old frame")
+	}
+}
+
+func TestStartOfDigging(t *testing.T) {
+	q := solidQuarry(t, oresOnly, map[geom.BlockPos]string{at(5, 5, 5): "air", at(7, 5, 5): "gold_ore", at(9, 5, 5): "gold_ore", at(63, 5, 5): "air"}, nil)
+	c := q.join(q.level, 0, 0, 2)
+	q.settled()
+	q.mark(at(7, 5, 5), at(9, 5, 5))
+	home := geom.ChunkPos{}
+	q.Uncover(q.level, at(8, 5, 5))  // buried, nobody can dig there
+	q.Uncover(q.level, at(64, 5, 5)) // not loaded
+	if n := len(q.levels[0].veil.touched); n != 0 {
+		t.Fatalf("%d places were accepted", n)
+	}
+	q.Uncover(q.level, at(6, 5, 5))
+	q.step()
+	if c.chunks[home][at(7, 5, 5)] != q.ore || c.chunks[home][at(9, 5, 5)] != q.stone {
+		t.Fatal("wrong blocks came to light")
+	}
+	n := len(q.tape.Record())
+	for range 1000 {
+		q.Uncover(q.level, at(6, 5, 5))
+	}
+	if n := len(q.levels[0].veil.touched); n != maxTouched {
+		t.Fatalf("%d places are kept", n)
+	}
+	q.step()
+	if more := len(q.tape.Record()) - n; more != 0 || len(q.levels[0].veil.touched) != 0 {
+		t.Fatalf("%d messages for the same block", more)
+	}
+}
+
+func TestDataOfAHiddenBlock(t *testing.T) {
+	q := solidQuarry(t, AntiXray{Enabled: true, Mode: 1, Hidden: []string{"chest"}, MaxHeight: 16, UpdateRadius: 2}, map[geom.BlockPos]string{at(5, 5, 5): "chest"}, nil)
+	home := geom.ChunkPos{}
+	q.level.Blocks.Column(home).PutEntity(&world.BlockEntity{Pos: at(5, 5, 5), Type: 1, Data: sign{"loot"}})
+	c := q.join(q.level, 0, 0, 2)
+	q.settled()
+	q.mark(at(5, 5, 5))
+	news := func(want int, why string) {
+		t.Helper()
+		if n := count[*out.BlockEntityData](c.other); n != want {
+			t.Fatalf("%s: %d messages, not %d", why, n, want)
+		}
+	}
+	q.Chunk(q.level, home, &out.BlockEntityData{Pos: at(5, 5, 5), Type: 1})
+	q.step()
+	news(0, "hidden")
+	q.level.Blocks.Set(at(5, 7, 5), 0)
+	q.step()
+	news(1, "uncovered")
+	if c.chunks[home][at(5, 5, 5)] != q.chest {
+		t.Fatal("no chest")
+	}
+	q.Chunk(q.level, home, &out.BlockEntityData{Pos: at(5, 5, 5), Type: 1})
+	q.step()
+	news(2, "covered but known")
+}
+
+func TestChangedBlockIsKnown(t *testing.T) {
+	q := solidQuarry(t, AntiXray{Enabled: true, Mode: 1, Hidden: []string{"gold_ore", "chest"}, MaxHeight: 16, UpdateRadius: 2}, map[geom.BlockPos]string{at(5, 5, 5): "gold_ore"}, nil)
+	c := q.join(q.level, 0, 0, 2)
+	q.settled()
+	p, home := at(5, 5, 5), geom.ChunkPos{}
+	q.mark(p)
+	q.level.Blocks.Set(p, q.chest) // still covered on all sides
+	q.level.Blocks.Column(home).PutEntity(&world.BlockEntity{Pos: p, Type: 1, Data: sign{"loot"}})
+	q.step()
+	if c.chunks[home][p] != q.chest || q.levels[0].cells[home].mask.has(p) {
+		t.Fatal("a changed block is not sent as it is")
+	}
+	q.Chunk(q.level, home, &out.BlockEntityData{Pos: p, Type: 1})
+	q.step()
+	if n := count[*out.BlockEntityData](c.other); n != 2 {
+		t.Fatalf("%d messages", n)
+	}
+}
