@@ -251,7 +251,7 @@ func TestLostInsiders(t *testing.T) {
 }
 
 // snooping is a server with a plugin of this repository that reaches around the API.
-func snooping(t *testing.T, global string) *insider {
+func snooping(t *testing.T, global string, options ...string) *insider {
 	if hostProgram() == "" {
 		t.Skip("the plugin host is not built")
 	}
@@ -260,7 +260,7 @@ func snooping(t *testing.T, global string) *insider {
 		t.Skip("the test plugins are not built")
 	}
 	k := *endToEnd(t, insiderVersion)
-	k.args = hostOptions
+	k.args = slices.Concat(hostOptions, options)
 	dir := k.pluginFolder(t, "", snoop)
 	if err := os.MkdirAll(filepath.Join(dir, "config"), 0o755); err != nil {
 		t.Fatal(err)
@@ -268,7 +268,21 @@ func snooping(t *testing.T, global string) *insider {
 	if err := os.WriteFile(filepath.Join(dir, "config", "paper-global.yml"), []byte("_version: 32\n"+global), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "alone.txt"), []byte(".gopher/cache/server/"+k.version+"/server.jar"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	return &insider{running: k.start(t, dir)}
+}
+
+// TestBrokenInternals: when server internals cannot be prepared, only the plugins that need them suffer.
+func TestBrokenInternals(t *testing.T) {
+	e := snooping(t, "", "-Dgopher.server.jars=alone.txt")
+	e.hasSaid("Plugins that need server internals will not work")
+	alice := e.join(client.Options{Name: "Alice"})
+	alice.runs("peek")
+	alice.hears("Nothing to see here")
+	e.command("stop")
+	e.wantEnd(exitOK)
 }
 
 // TestSnooping: what plugins do with server internals must not disturb anybody else.
@@ -286,6 +300,12 @@ func TestSnooping(t *testing.T) {
 	e.says("The next task runs")
 	e.bob.Close()
 	e.says("Remembers")
+	e.command("snoop trip Alice")
+	e.says("Alice will trip")
+	e.bob, e.toBob = e.enter("Bob")
+	e.command("say Still here")
+	e.gets(e.toAlice, "system_chat", "Still here")
+	e.bob.Close()
 	e.command("snoop crowd 6000")
 	for range 8 {
 		b, _ := e.enter("Bob")

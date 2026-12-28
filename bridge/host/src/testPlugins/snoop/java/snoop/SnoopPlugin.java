@@ -1,10 +1,13 @@
 package snoop;
 
 import com.destroystokyo.paper.event.player.PlayerUseUnknownEntityEvent;
+import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelDuplexHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelPromise;
+import io.papermc.paper.command.brigadier.Commands;
+import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
@@ -37,6 +40,11 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
             getLogger().info("Heard " + new String(message, StandardCharsets.UTF_8) + " from " + player.getName());
             player.sendPluginMessage(this, CHANNEL, message);
         });
+        getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event ->
+                event.registrar().register(Commands.literal("peek").executes(context -> {
+                    context.getSource().getSender().sendMessage("Nothing to see here");
+                    return 1;
+                }).build()));
     }
 
     /** At this time there is no connection yet that plugins could use. */
@@ -111,7 +119,7 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
             switch (arguments[0]) {
                 case "later" -> later(channel(Bukkit.getPlayerExact(arguments[1])));
                 case "fail" -> fail();
-                case "flicker" -> flicker(channel(Bukkit.getPlayerExact(arguments[1])), Integer.parseInt(arguments[2]));
+                case "trip" -> trip(channel(Bukkit.getPlayerExact(arguments[1])));
                 case "crowd" -> crowd(Integer.parseInt(arguments[1]));
                 default -> getLogger().warning("Knows no " + arguments[0]);
             }
@@ -133,18 +141,20 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
         getLogger().info(over.getCount() == 1 ? "Others did not wait" : "Others had to wait");
     }
 
-    /** Handlers may come and go at any time. */
-    private void flicker(Channel channel, int millis) {
-        long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(millis);
-        new Thread(() -> {
-            channel.pipeline().remove("snoop");
-            while (System.nanoTime() < end) {
-                channel.eventLoop().submit(() -> channel.pipeline().addBefore("packet_handler", "snoop", new Snoop()))
-                        .syncUninterruptibly();
-                channel.eventLoop().submit(() -> channel.pipeline().remove("snoop")).syncUninterruptibly();
+    /** Adds the handler in the middle of a bundle, which begins with a packet that is nothing but the number 0. */
+    private void trip(Channel channel) {
+        channel.pipeline().remove("snoop");
+        channel.pipeline().addBefore("encoder", "trip", new ChannelDuplexHandler() {
+            @Override
+            public void write(ChannelHandlerContext context, Object packet, ChannelPromise promise) throws Exception {
+                if (packet instanceof ByteBuf bytes && bytes.readableBytes() == 1 && bytes.getByte(bytes.readerIndex()) == 0) {
+                    context.channel().pipeline().remove(this);
+                    context.channel().pipeline().addBefore("packet_handler", "snoop", new Snoop());
+                }
+                super.write(context, packet, promise);
             }
-            getLogger().info("The flicker is over");
-        }).start();
+        });
+        getLogger().info("Alice will trip");
     }
 
     private void fail() throws ReflectiveOperationException {
