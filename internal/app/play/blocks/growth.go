@@ -619,12 +619,32 @@ func randomFarmland(l *level, p pos, s state) {
 		l.turn(p, s, t.With(s, block.Moisture, wet-1), Dries, p)
 	case !t.In(l.get(block.Next(p, geom.Up)), l.b.tags.KeepsFarmland):
 		l.turn(p, s, l.kind(s).into, Fades, p)
+		l.raise(p, s)
+	}
+}
+
+// raise puts those onto a block who stood on the lower one that was there.
+func (l *level) raise(p pos, was state) {
+	if l.get(p) == was {
+		return
+	}
+	top := float64(p.Y) + 1
+	l.riders = l.riders[:0]
+	l.Ents.InBox(block.Placed(block.Cube, p), func(e being) bool {
+		if e.Body.Pos.Y < top && e.Body.Pos.Y > top-0.5 {
+			l.riders = append(l.riders, e)
+		}
+		return true
+	})
+	for _, e := range l.riders {
+		l.b.env.Beings.Lift(e, top-e.Body.Pos.Y)
 	}
 }
 
 func tickSoil(l *level, p pos, s state) {
 	if !farmlandStands(l, p, s) {
 		l.turn(p, s, l.kind(s).into, Fades, p)
+		l.raise(p, s)
 	}
 }
 
@@ -644,6 +664,7 @@ func landedFarmland(l *level, p pos, s state, e being, fallen float64) {
 	to := l.kind(s).into
 	if l.b.env.Listener.Touching(e, l.place(p, s), to) && l.get(p) == s {
 		l.set(p, to, notify)
+		l.raise(p, s)
 	}
 }
 

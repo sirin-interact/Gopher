@@ -758,9 +758,9 @@ func addRest(d *registry.Data) {
 		d.Entities = append(d.Entities, registry.EntityType{Key: k, Class: classes[i], Width: 0.98, Height: 0.98, Eye: 0.5})
 	}
 	d.Tags["minecraft:entity_type"] = map[key.Key][]registry.ID{"minecraft:arrows": {kinds.ID("minecraft:arrow")}, "minecraft:boat": {kinds.ID("minecraft:oak_boat")}, "minecraft:does_not_break_brittle_ice": {kinds.ID("minecraft:stray")}}
-	Register(d, "sound_event", "block.lever.click", "block.piston.extend", "block.piston.contract", "entity.generic.explode")
+	Register(d, "sound_event", "block.lever.click", "block.piston.extend", "block.piston.contract", "entity.generic.explode", "block.note_block.harp")
 	Register(d, "particle_type", "explosion", "explosion_emitter")
-	for i, name := range []string{"PARTICLES_AND_SOUND_DESTROY_BLOCK", "LAVA_FIZZ", "REDSTONE_TORCH_BURNOUT", "PARTICLES_AND_SOUND_PLANT_GROWTH", "COMPOSTER_FILL"} {
+	for i, name := range []string{"PARTICLES_AND_SOUND_DESTROY_BLOCK", "LAVA_FIZZ", "REDSTONE_TORCH_BURNOUT", "PARTICLES_AND_SOUND_PLANT_GROWTH", "COMPOSTER_FILL", "SOUND_EXTINGUISH_FIRE"} {
 		d.LevelEvents[name] = registry.LevelEvent{Number: int32(1500 + i)}
 	}
 	d.Files = func(path string) ([]byte, bool) {

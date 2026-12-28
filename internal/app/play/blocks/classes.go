@@ -272,7 +272,7 @@ var classes = map[string]behavior{
 	"LightningRodBlock":     rod,
 	"TripWireBlock":         {place: placeTripwire, shape: shapeString, placed: placedString, removed: removedString, tick: tickString, inside: insideString, traits: tripwire},
 	"TripWireHookBlock":     {place: placeHook, followed: followHook, stands: onWall, tick: tickHook, removed: removedHook, power: whenPowered, strong: hookStrong, traits: tripwireHook},
-	"NoteBlock":             {place: placeNoteBlock, shape: shapeNoteBlock, update: updateNote, use: useNote, attacked: attackNote, event: silentEvent},
+	"NoteBlock":             {place: placeNoteBlock, shape: shapeNoteBlock, update: updateNote, use: useNote, attacked: attackNote, event: eventNote},
 	"TntBlock":              {placed: placedTnt, update: updateTnt, useWith: useTntWith, struck: struckTnt, dug: dugTnt, blown: blownTnt, traits: explosive},
 	"RailBlock":             {place: placeRail, placed: placedRail, removed: removedRail, update: updateRail, stands: railStands, needs: below, traits: rail},
 	"PoweredRailBlock":      {place: placeRail, placed: placedRail, removed: removedRail, update: updateRail, runs: runPoweredRail, stands: railStands, needs: below, traits: rail | straightRail},

@@ -46,12 +46,16 @@ func TestSign(t *testing.T) {
 	}
 	p.stand(0.5, 1, 4.5, north, 30)
 	p.hold("glow_ink_sac", 1)
+	if p.click(at, geom.South); len(p.windows) != 3 || p.holds() != "1 glow_ink_sac" {
+		t.Errorf("ink on an empty side: %d windows, the hand holds %s", len(p.windows), p.holds())
+	}
+	s.b.Write(p, &in.SignText{Pos: at, Lines: [4]string{"behind"}})
 	p.click(at, geom.South)
 	if _, _, glows := s.sign(at, "back_text"); !glows {
 		t.Error("the back does not glow")
 	}
 	p.click(at, geom.South)
-	if n := len(p.windows); n != 3 || p.windows[2].Front {
+	if n := len(p.windows); n != 4 || p.windows[3].Front {
 		t.Errorf("%d windows", n)
 	}
 	s.b.Write(p, &in.SignText{Pos: at, Lines: [4]string{"back"}})
@@ -61,7 +65,7 @@ func TestSign(t *testing.T) {
 	p.hold("honeycomb", 1)
 	p.click(at, geom.South)
 	p.click(at, geom.South)
-	if len(p.windows) != 3 {
+	if len(p.windows) != 4 {
 		t.Error("a waxed sign opens")
 	}
 	saved := s.b.Saved(s.l.Level, at)

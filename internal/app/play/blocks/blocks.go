@@ -107,6 +107,8 @@ type Beings interface {
 	Afflict(e *entity.Entity, effect key.Key, level, ticks int32, ambient bool, cause string)
 	// Push changes the speed of an entity. The client of a player is told.
 	Push(e *entity.Entity, speed geom.Vec3)
+	// Lift moves an entity up a little, so that it does not get stuck in a block that grew.
+	Lift(e *entity.Entity, up float64)
 	// Douse puts out the flames of an entity, and reports false when there were none.
 	Douse(*entity.Entity) bool
 	// InPortal tells that an entity is inside of a portal block.

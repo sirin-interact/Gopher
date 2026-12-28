@@ -119,6 +119,11 @@ func (l *level) apply(at pos, c *Click) result {
 		if r := l.transform(at, c, tool); r != passed {
 			return r
 		}
+		if tool == "shovel" {
+			if s := l.get(at); l.kind(s).is(campfire) && b.table.Is(s, block.Lit) {
+				return l.smother(at, s, c)
+			}
+		}
 	}
 	switch id {
 	case k.boneMeal:
@@ -136,6 +141,18 @@ func (l *level) apply(at pos, c *Click) result {
 		return l.build(at, c)
 	}
 	return passed
+}
+
+// smother puts out a campfire with a shovel.
+func (l *level) smother(at pos, s state, c *Click) result {
+	next := l.b.table.Put(s, block.Lit, false)
+	if !c.By.Builds(at, next) || !l.b.env.Listener.Touching(c.By.Body(), l.place(at, s), next) || l.get(at) != s {
+		return refused
+	}
+	l.happen(at, "SOUND_EXTINGUISH_FIRE", 0, 0)
+	l.set(at, next, notify)
+	l.wearOut(c, 1)
+	return done
 }
 
 // spend takes one of the used items away, except from players in creative mode.
@@ -315,7 +332,7 @@ func (l *level) transform(at pos, c *Click, tool string) result {
 			l.transformHalf(at, s, next, how)
 		}
 		l.set(at, next, how)
-		l.sound(at, t.Sound, 1, 1, 0)
+		l.sound(at, t.Sound, 1, 1, c.By.Body().ID)
 		if t.LevelEvent.Number != 0 {
 			l.showEvent(at, t.LevelEvent, 0, 0)
 		}
@@ -548,7 +565,7 @@ func (l *level) kindle(at pos, c *Click) result {
 	if spark == ByFireball {
 		sound, pitch = b.sounds.ChargeUse, (b.rand.Float32()-b.rand.Float32())*0.2+1
 	}
-	l.sound(target, sound, 1, pitch, 0)
+	l.sound(target, sound, 1, pitch, c.By.Body().ID)
 	l.set(target, now, notify)
 	if spark == ByFireball {
 		l.spend(c)

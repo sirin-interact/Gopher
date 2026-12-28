@@ -313,6 +313,7 @@ func (c *crowd) Afflict(_ *entity.Entity, effect key.Key, _, _ int32, _ bool, _ 
 	c.ailing = append(c.ailing, effect)
 }
 
+func (c *crowd) Lift(e *entity.Entity, up float64)  { e.Body.Pos.Y += up }
 func (c *crowd) Push(e *entity.Entity, v geom.Vec3) { c.pushed, e.Body.Vel = v, v }
 
 func (c *crowd) Describe(e *entity.Entity) Being {

@@ -95,11 +95,15 @@ func (l *level) sound(p pos, id registry.ID, volume, pitch float32, except entit
 }
 
 func (l *level) soundAt(at geom.Vec3, id registry.ID, volume, pitch float32, except entity.ID) {
+	l.soundFrom(blockSounds, at, id, volume, pitch, except)
+}
+
+func (l *level) soundFrom(source uint8, at geom.Vec3, id registry.ID, volume, pitch float32, except entity.ID) {
 	if id == registry.None {
 		return
 	}
 	m := &l.b.messages.sound
-	*m = out.Sound{ID: id, Range: -1, Source: blockSounds, At: at, Entity: -1, Volume: volume, Pitch: pitch, Seed: l.b.rand.Int64()}
+	*m = out.Sound{ID: id, Range: -1, Source: source, At: at, Entity: -1, Volume: volume, Pitch: pitch, Seed: l.b.rand.Int64()}
 	l.b.env.Audience.Nearby(l.Level, at, near*float64(max(volume, 1)), except, m)
 }
 

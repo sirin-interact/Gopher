@@ -144,6 +144,8 @@ func useSignWith(l *level, p pos, s state, c *Click) result {
 	case info.Transformer == "honeycomb":
 		d.waxed = true
 		l.happen(p, "PARTICLES_WAX_ON", 0, 0)
+	case c.Stack.Item != k.glowInk && c.Stack.Item != k.ink && info.Dye == registry.None, blank(side):
+		return passed
 	case c.Stack.Item == k.glowInk && !glowing:
 		side.PutBool("has_glowing_text", true)
 		l.sound(p, l.b.sounds.GlowInk, 1, 1, 0)
@@ -162,6 +164,23 @@ func useSignWith(l *level, p pos, s state, c *Click) result {
 	l.spend(c)
 	l.refresh(p)
 	return done
+}
+
+// blank reports whether a side has nothing that ink or dye could change.
+func blank(side *nbt.Compound) bool {
+	lines, _ := side.List("messages")
+	if lines == nil {
+		return true
+	}
+	for _, line := range lines.Items {
+		if c, ok := line.(*nbt.Compound); ok && c.Len() == 1 {
+			line, _ = c.Get("text")
+		}
+		if line != "" {
+			return false
+		}
+	}
+	return true
 }
 
 const longestLine = 384

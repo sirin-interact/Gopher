@@ -162,6 +162,12 @@ func (b *Beings) Push(e *entity.Entity, speed geom.Vec3) {
 	b.Ents.SetVelocity(e, speed)
 }
 
+func (b *Beings) Lift(e *entity.Entity, up float64) {
+	at := e.Body.Pos
+	at.Y += up
+	b.Ents.Teleport(e, entities.Place{Level: b.Ents.Level(e), Pos: at, Rot: e.Body.Rot, Nudge: true}, "UNKNOWN")
+}
+
 func (b *Beings) Ignite(e *entity.Entity, ticks int32) { b.Ents.Ignite(e, ticks) }
 
 func (b *Beings) Douse(e *entity.Entity) bool {
