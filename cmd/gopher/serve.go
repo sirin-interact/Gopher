@@ -83,6 +83,7 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 	if err != nil {
 		return 0, err
 	}
+	packed := make(chan struct{})
 	o := server.Options{
 		Clock:   tick.Clock{Now: clock.Now, Pause: func() { spin.Pause(shortSpin) }},
 		Started: t.began,
@@ -94,7 +95,9 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 		},
 		Watchdog: watchdog(),
 		Prepare: []func(context.Context) error{func(ctx context.Context) (err error) {
-			if s.pack, err = files.Pack(ctx, minecraft); err == nil {
+			s.pack, err = files.Pack(ctx, minecraft)
+			close(packed)
+			if err == nil {
 				s.data, err = loadData(s.pack, s.log)
 			}
 			return err
@@ -105,7 +108,7 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 		s.flags = plan.Flags
 		s.host = s.newHost()
 		o.Host = s.host
-		o.Prepare = append(o.Prepare, func(ctx context.Context) error { return s.prepareHost(ctx, files) })
+		o.Prepare = append(o.Prepare, func(ctx context.Context) error { return s.prepareHost(ctx, files, packed) })
 	}
 	s.server = server.New(o)
 	quit := make(chan struct{})

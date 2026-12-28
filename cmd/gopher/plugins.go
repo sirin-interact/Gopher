@@ -54,8 +54,9 @@ func passOn(logger log.Logger) func(pluginhost.Entry) {
 	}
 }
 
-// prepareHost gets everything that takes long before the first start.
-func (s *site) prepareHost(ctx context.Context, files *provision.Provisioner) error {
+// prepareHost gets everything that takes long before the first start. Only one goroutine at a time can use the cache, so it
+// waits until the data of the version is there.
+func (s *site) prepareHost(ctx context.Context, files *provision.Provisioner, packed <-chan struct{}) error {
 	java, err := provision.FindJava(ctx, s.line.Java)
 	if err != nil {
 		return err
@@ -64,6 +65,7 @@ func (s *site) prepareHost(ctx context.Context, files *provision.Provisioner) er
 	if err != nil {
 		return fmt.Errorf("unpack the plugin host: %w", err)
 	}
+	<-packed
 	if err := fetchLibraries(ctx, files, minecraft); err != nil {
 		return err
 	}
