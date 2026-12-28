@@ -12,7 +12,9 @@ var bolts = [...]Bolt{BoltCommand, BoltCustom, BoltTrident, BoltTrap, BoltWeathe
 
 var boltCauses = [...]entities.Thunder{entities.BoltByCommand, entities.BoltByPlugin, entities.ByTrident, entities.ByTrap, entities.ByWeather}
 
-func (b beings) Flashing(bolt *entity.Entity, why entities.Thunder) bool { return b.flashing(bolt, why) }
+func (b beings) Flashing(bolt *entity.Entity, why entities.Thunder) bool {
+	return b.flashing(bolt, why)
+}
 
 func (a *API) flashing(bolt *entity.Entity, why entities.Thunder) bool {
 	if !a.bus.Wants(event.KindLightningStrike) {
