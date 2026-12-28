@@ -194,8 +194,8 @@ func TestInsidersTogether(t *testing.T) {
 	}
 	e := &insider{running: k.start(t, k.pluginFolder(t, "", files...))}
 	e.begin()
-	tryHolograms(e)
 	tryTabList(e)
+	tryHolograms(e)
 	tryPacketListener(e)
 	tryNPCs(e)
 	e.end()
