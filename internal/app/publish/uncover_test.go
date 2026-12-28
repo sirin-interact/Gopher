@@ -213,7 +213,7 @@ func TestStartOfDiggingThroughLava(t *testing.T) {
 
 func TestNewcomersGetNoNewsOfHiddenBlocks(t *testing.T) {
 	q := solidQuarry(t, oresOnly, nil, nil)
-	home, p := geom.ChunkPos{}, at(5, 5, 5)
+	home, p := geom.ChunkPos{X: 1}, at(21, 5, 5)
 	q.drop(home)
 	c := q.join(q.level, 0, 0, 2)
 	for range 5 {
@@ -238,7 +238,7 @@ func TestNewcomersGetNoNewsOfHiddenBlocks(t *testing.T) {
 	q.level.Blocks.Set(p, q.obsidian)
 	q.step()
 	q.level.Blocks.Set(p, q.ore)
-	check("late client", q.join(q.level, 0, 0, 2))
+	check("late client", q.join(q.level, 20, 0, 2)) // in the chunk with the news
 	if got := c.chunks[home][p]; got != q.ore {
 		t.Errorf("who had the chunk got %d, not the ore", got)
 	}

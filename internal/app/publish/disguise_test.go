@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/buf"
 )
 
 func TestWhatIsHidden(t *testing.T) {
@@ -218,10 +219,24 @@ func TestHiddenChestHasNoEntity(t *testing.T) {
 	}
 }
 
+// keeping holds on to every frame that several players share.
+type keeping struct {
+	publishtest.Plain
+	frames []*buf.Frame
+}
+
+func (k *keeping) Shared(worker int, packet []byte) (*buf.Frame, error) {
+	f, err := k.Plain.Shared(worker, packet)
+	f.Retain(1)
+	k.frames = append(k.frames, f)
+	return f, err
+}
+
 func TestTrustedPlayers(t *testing.T) {
 	var boss entity.ID
+	k := &keeping{}
 	q := solidQuarry(t, AntiXray{Enabled: true, Mode: 2, Hidden: []string{"gold_ore"}, Replacements: []string{"stone"}, MaxHeight: 32, UpdateRadius: 2, Permission: true}, nil, func(o *Options) {
-		o.Trusted = func(e *entity.Entity) bool { return e.ID == boss }
+		o.Framer, o.Trusted = k, func(e *entity.Entity) bool { return e.ID == boss }
 	})
 	a, b := q.join(q.level, 0, 0, 2), q.join(q.level, 0, 0, 2)
 	boss = b.body.ID
@@ -246,6 +261,13 @@ func TestTrustedPlayers(t *testing.T) {
 		t.Error("known chunks changed")
 	}
 	q.checkBooks()
+	held := 0
+	for _, f := range k.frames {
+		held += int(f.Refs.Load()) - 1
+	}
+	if held != len(q.cached) {
+		t.Errorf("%d frames are held, %d are in the cache", held, len(q.cached))
+	}
 }
 
 func TestOnlyTrustedPlayersSeeOres(t *testing.T) {
@@ -376,6 +398,9 @@ func TestDisguisesCountTowardsTheLimit(t *testing.T) {
 			}
 			if n := c.batches - batches; n != len(q.saved) {
 				t.Errorf("%d of %d chunks came again", n, len(q.saved))
+			}
+			if fakes := q.compare(c); trusted != (fakes == 0) {
+				t.Errorf("%d blocks are hidden", fakes)
 			}
 			w, l := &q.workers[0], q.levels[0]
 			home := l.cells[geom.ChunkPos{}]
