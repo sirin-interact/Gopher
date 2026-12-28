@@ -20,7 +20,8 @@ const (
 	joinLight              = 3 * time.Millisecond // that the light phase may spend on the borders of new chunks
 	fewestJoins, mostJoins = 2, 96                // in one tick
 
-	retryAfter = 200 // ticks until a failed load or save is tried again
+	retryAfter  = 200 // ticks until a failed load or save is tried again
+	mostReasons = 20  // why chunks of a level are missing that the log quotes
 )
 
 // inbox collects what the background has finished.
@@ -186,7 +187,7 @@ func (s *Service) answer(lv *level, c *chunk, err error) {
 	}
 }
 
-// report logs a failure the first time. A generator that fails usually fails everywhere, so it is quoted once per message.
+// report logs a failure the first time. Whoever makes or upgrades chunks usually fails everywhere, so every reason is quoted once.
 func (s *Service) report(lv *level, c *chunk, err error) {
 	var no refused
 	var down port.Unavailable
@@ -200,9 +201,9 @@ func (s *Service) report(lv *level, c *chunk, err error) {
 	case errors.Is(err, world.ErrFull):
 		s.warnMemory()
 	case errors.As(err, &no):
-		if text := no.Error(); lv.refusal == nil && text != lv.complaint {
-			lv.complaint = text
-			s.log.Errorf("%s gets no new chunks for now, first %d %d: %s", lv.Dim.Key, c.pos.X, c.pos.Z, text)
+		if text := no.Error(); (lv.refusal == nil || !errors.Is(no, lv.refusal)) && !lv.said[text] && len(lv.said) < mostReasons {
+			lv.said[text] = true
+			s.log.Errorf("%s misses chunks for now, first %d %d: %s", lv.Dim.Key, c.pos.X, c.pos.Z, text)
 		}
 	case !c.reported:
 		c.reported = true
@@ -361,7 +362,7 @@ func (l *loader) peek(ctx context.Context, lv *level, p geom.ChunkPos, create bo
 		return settle(c, err, k, slice)
 	})
 	if err == nil && later != nil {
-		c, err = visit(later.Wait, func(_ context.Context, k *light.Worker, slice func()) (*world.Column, error) {
+		c, err = visit(upgrade(later), func(_ context.Context, k *light.Worker, slice func()) (*world.Column, error) {
 			c, _, err := later.Finish()
 			return settle(c, err, k, slice)
 		})

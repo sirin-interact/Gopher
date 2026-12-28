@@ -278,11 +278,20 @@ func (l *loader) begin(ctx context.Context, r *request, k *light.Worker, slice f
 	if later == nil {
 		return l.proceed(ctx, r, k, slice, c, mobs, err)
 	}
-	l.send(r, errand{&l.renewal, max(l.staged.Parallel(), 1), later.Wait, func(k *light.Worker, slice func()) bool {
+	l.send(r, errand{&l.renewal, max(l.staged.Parallel(), 1), upgrade(later), func(k *light.Worker, slice func()) bool {
 		c, mobs, err := later.Finish()
 		return l.proceed(ctx, r, k, slice, c, mobs, err)
 	}})
 	return false
+}
+
+func upgrade(later *port.Later) func(context.Context) error {
+	return func(ctx context.Context) error {
+		if err := later.Wait(ctx); err != nil {
+			return refused{fmt.Errorf("upgrade the chunk: %w", err)}
+		}
+		return nil
+	}
 }
 
 // proceed takes what the store has of a chunk, and has the chunk made when that is nothing.
@@ -518,7 +527,7 @@ func (l *loader) generate(ctx context.Context, lv *level, p geom.ChunkPos) (*wor
 	return c, mobs, nil
 }
 
-// refused is a chunk that the generator did not make.
+// refused is a chunk that nobody has made or upgraded.
 type refused struct{ error }
 
 func (r refused) Unwrap() error { return r.error }

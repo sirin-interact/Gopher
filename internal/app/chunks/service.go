@@ -129,7 +129,7 @@ type level struct {
 	islands   light.Islands
 	unsaved   []geom.ChunkPos // what the running round of saving has not looked at
 	roundEnds uint64
-	complaint string // the last thing the generator said
+	said      map[string]bool // why chunks could not be made or upgraded, so that nobody reads it twice
 }
 
 // New registers the systems that advance the time, light the world and save it. Create it before the other systems of the game,
@@ -197,6 +197,7 @@ func (s *Service) addLevel(d *world.Dimension) error {
 		world:   world.New(d),
 		chunks:  map[geom.ChunkPos]*chunk{},
 		regions: map[tick.RegionKey]*region{},
+		said:    map[string]bool{},
 	}
 	lv.world.Time = s.info.GameTime
 	lv.Level = &tick.Level{Dim: d, Blocks: lv.world}

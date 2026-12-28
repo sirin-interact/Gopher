@@ -123,7 +123,7 @@ func (s *Store) Load(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (
 		return c, entities, err
 	}
 	if err := later.Wait(ctx); err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("load chunk %d,%d of %s: %w", p.X, p.Z, d.Key, err)
 	}
 	return later.Finish()
 }

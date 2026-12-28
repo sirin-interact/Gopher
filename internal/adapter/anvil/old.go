@@ -3,7 +3,6 @@ package anvil
 import (
 	"bytes"
 	"context"
-	"fmt"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -38,7 +37,7 @@ func (o *oldChunk) upgrade(ctx context.Context) error {
 		entities, renewed, err = s.renew(entities, func(from int32, raw []byte) ([]byte, error) { return u.Entities(ctx, from, raw) })
 	}
 	if err != nil {
-		return fmt.Errorf("load chunk %d,%d of %s: %w", o.pos.X, o.pos.Z, o.dim.Key, err)
+		return err
 	}
 	o.blocks, o.entities, o.renewed = blocks, entities, renewed
 	return nil

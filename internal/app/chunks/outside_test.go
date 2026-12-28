@@ -3,6 +3,7 @@ package chunks
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -165,6 +166,20 @@ func TestNobodyToAsk(t *testing.T) {
 	bad.set(nil)
 	f.until("the retry", func() bool { return f.allIn(at(0, 0), 4) })
 	if !upgraded(l, at(2, 2)) || f.log.count("Land can be made again") != 1 {
+		t.Errorf("the log is %q", f.log.lines)
+	}
+}
+
+func TestReasonsAreQuotedOnce(t *testing.T) {
+	a, attic := withAttic(2, nil)
+	f := bare(t, attic)
+	f.fillAttic(a)
+	turn := 0
+	a.parallel = 1
+	a.upgrade = func(context.Context) error { turn++; return fmt.Errorf("there is no fixer %d", turn%2) }
+	f.Ticket(f.level(0), at(0, 0), 2, -1)
+	f.until("failures", func() bool { return f.failed.len() == 25 })
+	if n := f.log.count("minecraft:overworld misses chunks for now"); n != 2 {
 		t.Errorf("the log is %q", f.log.lines)
 	}
 }
