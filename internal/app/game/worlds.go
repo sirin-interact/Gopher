@@ -153,6 +153,21 @@ func (r realm) Unload(l *tick.Level, save bool) error {
 	return nil
 }
 
+func (r realm) Save(l *tick.Level, flush bool) error {
+	r.api.Lands().WorldSaving(l)
+	last := r.levels.take()
+	err := r.aside(func() error { return r.levels.write(last) })
+	if flush {
+		return errors.Join(err, r.chunks.SaveLevel(context.Background(), l))
+	}
+	r.chunks.SaveAll(false, func(err error) {
+		if err != nil {
+			r.log.Errorf("The chunks that a plugin wanted to save are not on the disk: %v", err)
+		}
+	})
+	return err
+}
+
 // aside runs f in the background while plugin threads are still served.
 func (g *Game) aside(f func() error) error {
 	done, result := make(chan struct{}), errBroken

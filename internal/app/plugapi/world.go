@@ -403,15 +403,15 @@ func (o ops) WorldHighest(w, x, z int32, kind uint8) (int32, error) {
 	return c.Height(at, x, z) - 1, nil
 }
 
+// WorldSave returns when the files besides those of the chunks are written, and with flush also those.
 func (o ops) WorldSave(w int32, flush bool) error {
-	if _, err := o.api.level(w); err != nil {
+	l, err := o.api.level(w)
+	if err != nil {
 		return err
 	}
-	o.api.game.Saver.Save(flush, func(err error) {
-		if err != nil {
-			o.api.log.Errorf("A save that a plugin asked for has failed: %v", err)
-		}
-	})
+	if err := o.api.game.Worlds.Save(l, flush); err != nil {
+		return fmt.Errorf("%w: %w", ErrState, err)
+	}
 	return nil
 }
 

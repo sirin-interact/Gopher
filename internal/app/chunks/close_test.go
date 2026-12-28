@@ -139,3 +139,19 @@ func TestABrokenDiskKeepsTheWorldOpen(t *testing.T) {
 		t.Error("the chunk is not saved")
 	}
 }
+
+func TestALevelIsSavedAtOnce(t *testing.T) {
+	f := open(t)
+	l := f.add(t)
+	_, err := f.Load(t.Context(), l, at(0, 0), true)
+	must(t, err)
+	l.Blocks.Set(geom.BlockPos{X: 5, Y: -50, Z: 5}, stone)
+	must(t, f.SaveLevel(t.Context(), l))
+	if im := f.disk.image(lobby, at(0, 0)); im == nil || stateIn(im, 5, -50, 5) != stone {
+		t.Error("the change is not on the disk")
+	}
+	must(t, f.CloseLevel(t.Context(), l, false))
+	if err := f.SaveLevel(t.Context(), l); !errors.Is(err, ErrClosed) {
+		t.Errorf("a closed level: %v", err)
+	}
+}

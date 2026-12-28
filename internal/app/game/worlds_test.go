@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
@@ -211,4 +212,49 @@ func TestTypesOfWorlds(t *testing.T) {
 			t.Errorf("%s is called %s", dim, got)
 		}
 	}
+}
+
+func TestGeneratorsThatTheSettingsName(t *testing.T) {
+	d, under := newDisk(testData()), ""
+	stone := stateOf(d.data, "minecraft:stone")
+	h := &host{under: &under}
+	h.On(event.KindChunkGenerate, func(e event.Event) {
+		e.(*event.ChunkGenerate).Sections = [][]byte{{byte(stone), byte(stone >> 8)}}
+	})
+	saved := hear[event.WorldSave](h, nil)
+	r := startWithHost(t, d, h, func(o *Options) {
+		world := o.World
+		o.World = func(k key.Key, name string) World {
+			w := world(k, name)
+			if k == overworld {
+				w.Generator = "Plots:big"
+			}
+			return w
+		}
+	})
+	r.join("Alice")
+	r.do(func() {
+		if want := []string{"Plots:big for " + r.main().name}; !slices.Equal(h.lines, want) {
+			t.Errorf("the plugins were asked for %q", h.lines)
+		}
+		if y := r.levels.info.Spawn.Y; y != 16 {
+			t.Errorf("the spawn is at height %d", y)
+		}
+		if _, err := h.core.WorldCreate(plugapi.NewWorld{Key: "minecraft:a", Name: "a", Gen: "plugin"}); !errors.Is(err, errNoStore) {
+			t.Errorf("a world without a place for it: %v", err)
+		}
+		for _, flush := range []bool{false, true} {
+			if err := h.core.WorldSave(0, flush); err != nil {
+				t.Error(err)
+			}
+		}
+		if len(*saved) != 2 || d.saved(rulesData) == nil || d.chunks.Saves.Load() == 0 {
+			t.Errorf("%d events, %d chunks saved", len(*saved), d.chunks.Saves.Load())
+		}
+		h.lines, h.under = nil, nil
+		_, open, _ := r.Parts()
+		if open.Announce(); len(h.lines) != 1 || r.log.count("no plugin has the generator Plots:big") != 1 {
+			t.Errorf("new plugins were asked for %q", h.lines)
+		}
+	})
 }

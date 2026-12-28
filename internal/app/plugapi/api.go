@@ -96,6 +96,8 @@ type Game struct {
 type Worlds interface {
 	Create(NewWorld) (*tick.Level, error)
 	Unload(l *tick.Level, save bool) error
+	// Save writes everything in a world. Without flush it does not wait for the chunks.
+	Save(l *tick.Level, flush bool) error
 	About(*tick.Level) About
 	// Values returns what plugins keep with a world. It is false for one that has no place for it.
 	Values(*tick.Level) (*nbt.Compound, bool)

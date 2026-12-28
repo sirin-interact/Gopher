@@ -597,6 +597,11 @@ func (x *atlas) Unload(l *tick.Level, save bool) error {
 	return x.chunks.CloseLevel(context.Background(), l, save)
 }
 
+func (x *atlas) Save(*tick.Level, bool) error {
+	x.ether.saves++
+	return x.fail
+}
+
 func (x *atlas) About(l *tick.Level) About {
 	name := string(l.Dim.Key)
 	if l.Index < 2 {
