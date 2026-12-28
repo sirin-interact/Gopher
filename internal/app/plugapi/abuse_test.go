@@ -149,6 +149,23 @@ func TestMadeEntityGoesToAnotherWorld(t *testing.T) {
 	})
 }
 
+func TestTwoWithTheSameIdentity(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core := r.api.Core()
+		form := nbt.NewCompound().Put("UUID", []int32{1, 2, 3, 4})
+		if _, err := core.WorldSpawn(r.here(3, 1, 3), r.typeOf("cow"), form, "CUSTOM"); err != nil {
+			t.Fatal(err)
+		}
+		id, _ := core.WorldMake(r.here(3, 1, 3), r.typeOf("cow"), form)
+		_, err := core.WorldAdd(id, "CUSTOM")
+		r.wantErr("a second cow with the same UUID", err, ErrState)
+		if _, err = core.EntityInfo(id); err != ErrGone || len(r.host.gone) != 1 || r.host.gone[0].id != id {
+			t.Errorf("%v, the plugins heard %+v", err, r.host.gone)
+		}
+	})
+}
+
 func TestSpawnWhereNothingIsLoaded(t *testing.T) {
 	r := newRig(t)
 	r.do(func() {

@@ -308,13 +308,20 @@ func (a *API) HolderOf(l *tick.Level, p geom.BlockPos, whole bool) int32 {
 	s, _ := l.Blocks.Get(p)
 	kind := kindOfBlock(a.data.BlockOf(s).Key)
 	where := Loc{W: int32(l.Index), X: float64(p.X), Y: float64(p.Y), Z: float64(p.Z)}
-	menu := registry.None
+	return a.shelve(shelf{parts: a.game.Blocks.Inventory(l, p, whole), kind: kind, menu: a.menuFor(kind), at: &where, holder: nobody})
+}
+
+// menuFor returns the menu that belongs to a type of inventory. That of a chest depends on its size.
+func (a *API) menuFor(kind string) registry.ID {
+	if kind == "DROPPER" {
+		kind = "DISPENSER"
+	}
 	for name, about := range menus {
 		if about.kind == kind && kind != kindChest {
-			menu = a.data.ID(menuRegistry, name)
+			return a.data.ID(menuRegistry, name)
 		}
 	}
-	return a.shelve(shelf{parts: a.game.Blocks.Inventory(l, p, whole), kind: kind, menu: menu, at: &where, holder: nobody})
+	return registry.None
 }
 
 // Values of the parameter which of entity.inventory.

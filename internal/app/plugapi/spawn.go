@@ -88,6 +88,7 @@ func (a *API) add(e *entity.Entity, reason string) (bool, error) {
 	}
 	a.unborn = remove(a.unborn, e)
 	if err := a.game.Entities.Enter(e, l); err != nil {
+		a.abort(e)
 		return false, fmt.Errorf("%w: %w", ErrState, err)
 	}
 	return true, nil

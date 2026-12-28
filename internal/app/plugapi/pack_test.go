@@ -31,13 +31,22 @@ func TestNamesInEveryVersion(t *testing.T) {
 		a.Attach(Game{Entities: beings, Items: items})
 		k := a.known
 		for name, slot := range map[string]entity.Slot{"flags": k.flags, "name": k.name, "nameShown": k.nameShown, "silent": k.silent, "noGravity": k.noGravity,
-			"frozen": k.frozen, "orb": k.orb} {
+			"frozen": k.frozen, "orb": k.orb, "mainHand": k.mainHand} {
 			if slot == entity.NoSlot {
 				t.Errorf("no field for %s", name)
 			}
 		}
-		if k.maxHealth == registry.None || k.sleeping == 0 {
-			t.Error("no health or no sleep")
+		if k.maxHealth == registry.None || k.speed == registry.None || k.sleeping == 0 {
+			t.Error("no health, no speed or no sleep")
+		}
+		for block, menu := range map[key.Key]key.Key{"minecraft:dropper": "minecraft:generic_3x3", "minecraft:red_shulker_box": "minecraft:shulker_box",
+			"minecraft:smoker": "minecraft:smoker", "minecraft:brewing_stand": "minecraft:brewing_stand", "minecraft:trapped_chest": ""} {
+			if d.ID("minecraft:block", block) == registry.None {
+				t.Errorf("no block %s", block)
+			}
+			if got := a.menuFor(kindOfBlock(block)); got != d.ID(menuRegistry, menu) {
+				t.Errorf("a %s has the menu %d, not %s", block, got, menu)
+			}
 		}
 		about := func(name string) kind { return k.kinds[beings.Types.ID(key.MC(name))] }
 		if x := about("wolf"); !x.living || x.hand == entity.NoSlot || x.arrows == entity.NoSlot || x.stingers == entity.NoSlot || x.mob == entity.NoSlot ||
