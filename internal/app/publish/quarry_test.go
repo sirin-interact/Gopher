@@ -14,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/offheap"
 )
 
 func eachVersion(t *testing.T, f func(t *testing.T, d *registry.Data)) {
@@ -260,6 +261,13 @@ func solidQuarry(t testing.TB, rules AntiXray, blocks map[geom.BlockPos]string, 
 		q.put(p)
 	}
 	return q
+}
+
+// used returns how much memory outside of the heap is taken.
+func (q *quarry) used() int64 {
+	a := q.slots.(*offheap.Arena[world.Class, world.Ref])
+	a.Reclaim()
+	return a.Stats().Used
 }
 
 func at(x, y, z int32) geom.BlockPos { return geom.BlockPos{X: x, Y: y, Z: z} }

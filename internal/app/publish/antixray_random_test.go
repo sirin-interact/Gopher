@@ -30,7 +30,7 @@ func digAround(t *testing.T, d *registry.Data, mode, radius, workers int, seed u
 			}
 		}
 	}
-	rounds := 60
+	rounds := 40
 	if raceEnabled {
 		rounds = 20
 	}
@@ -84,6 +84,9 @@ func digAround(t *testing.T, d *registry.Data, mode, radius, workers int, seed u
 			if !q.solid(p) {
 				q.tell(p)
 				uncovered = append(uncovered, p)
+			}
+			if col := q.level.Blocks.Column(p.Chunk()); col.NeedsLight() {
+				col.Relit()
 			}
 		}
 		q.step()

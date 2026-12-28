@@ -42,9 +42,11 @@ func TestWhatIsHidden(t *testing.T) {
 		{"slab", beside("oak_slab"), nil, at(5, 5, 5), "gold_ore"},
 		{"chest", beside("chest"), nil, at(5, 5, 5), "gold_ore"},
 		{"the chest itself", beside("chest"), nil, at(6, 5, 5), "stone"},
+		{"another state of the chest", beside("chest[facing=east]"), nil, at(6, 5, 5), "stone"},
 		{"lava", beside("lava"), nil, at(5, 5, 5), "gold_ore"},
 		{"covering lava", beside("lava"), func(a *AntiXray) { a.NearLava = true }, at(5, 5, 5), "stone"},
-		{"not listed", map[geom.BlockPos]string{at(5, 5, 5): "obsidian"}, nil, at(5, 5, 5), "obsidian"},
+		{"flowing lava", beside("lava[level=3]"), func(a *AntiXray) { a.NearLava = true }, at(5, 5, 5), "stone"},
+		{"not listed", map[geom.BlockPos]string{at(5, 5, 5): "obsidian", at(9, 5, 5): "gold_ore"}, nil, at(5, 5, 5), "obsidian"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			a := rules
@@ -61,13 +63,37 @@ func TestWhatIsHidden(t *testing.T) {
 	}
 }
 
+func TestSectionWithoutPalette(t *testing.T) {
+	q := solidQuarry(t, oresOnly, nil, nil)
+	home := geom.ChunkPos{}
+	q.drop(home)
+	cells := &q.saved[home][1]
+	for i := range 300 {
+		cells[i] = uint16(i)
+	}
+	cells[8<<8|5<<4|5] = uint16(q.ore)
+	q.put(home)
+	if b := q.level.Blocks.Column(home).Blocks(2); b.Bits == 0 || b.Palette != nil {
+		t.Fatal("the section has a palette")
+	}
+	c := q.join(q.level, 0, 0, 2)
+	q.settled()
+	if got := c.chunks[home][at(5, 8, 5)]; got != q.stone {
+		t.Errorf("%d, not stone", got)
+	}
+}
+
 func TestMixedBlocks(t *testing.T) {
+	ores := map[geom.BlockPos]string{}
+	for i := int32(0); i < world.Volume; i += 5 { // the section below is all stone
+		ores[at(i&15, i>>8, i>>4&15)] = "redstone_ore"
+	}
 	for _, c := range []struct {
 		hidden []string
 		mode   int
 	}{{[]string{"gold_ore", "gold_ore", "gold_ore", "redstone_ore"}, 2}, {[]string{"air"}, 2}, {[]string{"gold_ore", "redstone_ore", "obsidian"}, 3}} {
 		t.Run(fmt.Sprint(c), func(t *testing.T) {
-			q := solidQuarry(t, AntiXray{Enabled: true, Mode: c.mode, Hidden: c.hidden, Replacements: []string{"stone", "air"}, MaxHeight: 16, UpdateRadius: 2}, nil, nil)
+			q := solidQuarry(t, AntiXray{Enabled: true, Mode: c.mode, Hidden: c.hidden, Replacements: []string{"stone", "air"}, MaxHeight: 16, UpdateRadius: 2}, ores, nil)
 			who := q.join(q.level, 0, 0, 2)
 			q.settled()
 			seen := map[registry.State]int{}
@@ -157,6 +183,46 @@ func TestTrustedPlayers(t *testing.T) {
 	q.checkBooks()
 }
 
+func TestOnlyTrustedPlayersSeeOres(t *testing.T) {
+	for _, permission := range []bool{false, true} {
+		t.Run(fmt.Sprint(permission), func(t *testing.T) {
+			near, far := at(5, 5, 5), at(-37, 5, 5)
+			var boss entity.ID
+			rules := oresOnly
+			rules.Permission = permission
+			q := solidQuarry(t, rules, map[geom.BlockPos]string{near: "gold_ore", far: "gold_ore"}, func(o *Options) {
+				o.Trusted = func(e *entity.Entity) bool { return e.ID == boss }
+			})
+			a, b := q.join(q.level, 0, 0, 2), q.join(q.level, 0, 0, 2)
+			boss = b.body.ID
+			want := q.stone
+			if permission {
+				want = q.ore
+			}
+			check := func(when string) {
+				t.Helper()
+				if x, y := a.chunks[near.Chunk()][near], b.chunks[near.Chunk()][near]; x != q.stone || y != want {
+					t.Errorf("%s: %d and %d, not %d and %d", when, x, y, q.stone, want)
+				}
+			}
+			q.settled()
+			check("at first")
+			batches := a.batches
+			q.Refresh(q.level, near.Chunk())
+			q.step()
+			if check("sent again"); a.batches == batches {
+				t.Error("nothing came again")
+			}
+			boss = 0
+			q.moveTo(q.level, b.body, -5, 0)
+			q.settled()
+			if got := b.chunks[far.Chunk()][far]; got != q.stone {
+				t.Errorf("%d after the trust is gone, not stone", got)
+			}
+		})
+	}
+}
+
 func TestTrustedPlayersGetWhatCanBeSent(t *testing.T) {
 	q := solidQuarry(t, AntiXray{Enabled: true, Mode: 1, Hidden: []string{"gold_ore"}, MaxHeight: 16, UpdateRadius: 2, Permission: true}, map[geom.BlockPos]string{at(5, 5, 5): "gold_ore"}, func(o *Options) {
 		o.Trusted = func(*entity.Entity) bool { return true }
@@ -187,6 +253,7 @@ func TestTrustedPlayersGetWhatCanBeSent(t *testing.T) {
 
 func TestDisguisesCountTowardsTheLimit(t *testing.T) {
 	q := solidQuarry(t, AntiXray{Enabled: true, Mode: 2, Hidden: []string{"gold_ore"}, Replacements: []string{"stone"}, MaxHeight: 32, UpdateRadius: 2}, nil, nil)
+	used := q.used()
 	c := q.join(q.level, 0, 0, 3)
 	c.Answered(64)
 	most := 0
@@ -198,24 +265,46 @@ func TestDisguisesCountTowardsTheLimit(t *testing.T) {
 	if most != maxEncodes/2 || c.missing != 0 {
 		t.Errorf("%d chunks in one tick, %d are missing", most, c.missing)
 	}
+	if now := q.used(); now != used {
+		t.Errorf("%d bytes were not given back", now-used)
+	}
+}
+
+func TestManyWorkersDisguise(t *testing.T) {
+	q := newQuarry(t, simple(), 4, AntiXray{Enabled: true, Mode: 2, Hidden: []string{"gold_ore", "obsidian"}, Replacements: []string{"stone"}, MaxHeight: 32, UpdateRadius: 2}, nil)
+	for z := int32(-4); z <= 4; z++ {
+		for x := int32(-4); x <= 4; x++ {
+			q.put(geom.ChunkPos{X: x, Z: z})
+		}
+	}
+	for i := range 4 * viewersPerItem {
+		q.join(q.level, float64(i%4)*20-30, 0, 2)
+	}
+	q.settled()
+	for _, c := range q.clients[:4] {
+		if q.compare(c) == 0 {
+			t.Error("nothing was hidden")
+		}
+	}
 }
 
 type narrow struct {
 	world.Slots
-	full bool
+	left int // slots until the memory is full, negative for no limit
 }
 
 func (n *narrow) Alloc(c world.Class) world.Ref {
-	if n.full {
+	if n.left == 0 {
 		return 0
 	}
+	n.left--
 	return n.Slots.Alloc(c)
 }
 
 func TestNoMemoryForADisguise(t *testing.T) {
 	d := simple()
-	q := newQuarry(t, d, 1, AntiXray{Enabled: true, Mode: 2, Hidden: []string{"gold_ore", "obsidian"}, Replacements: []string{"stone"}, MaxHeight: 16, UpdateRadius: 2}, nil)
-	n := &narrow{Slots: q.slots}
+	q := newQuarry(t, d, 1, AntiXray{Enabled: true, Mode: 2, Hidden: []string{"gold_ore", "obsidian"}, Replacements: []string{"stone"}, MaxHeight: 32, UpdateRadius: 2}, nil)
+	n := &narrow{Slots: q.slots, left: -1}
 	states, _ := world.NewStates(d)
 	dim := &world.Dimension{Key: "minecraft:overworld", Sections: 3, MinY: -16, SkyLight: true}
 	dim.Bind(n, states)
@@ -224,15 +313,19 @@ func TestNoMemoryForADisguise(t *testing.T) {
 	q.put(geom.ChunkPos{})
 	col := q.level.Blocks.Column(geom.ChunkPos{})
 	before := col.Rev
-	n.full = true
+	used := q.used()
 	c := q.join(q.level, 0, 0, 2)
 	for range 5 {
+		n.left = 1 // enough for the first section
 		q.step()
 	}
 	if len(c.chunks) != 0 || q.log.errors != 1 {
 		t.Fatal(len(c.chunks), "chunks,", q.log.errors, "errors")
 	}
-	n.full = false
+	if now := q.used(); now != used {
+		t.Errorf("%d bytes were not given back", now-used)
+	}
+	n.left = -1
 	q.step()
 	if len(c.chunks) != 1 || q.compare(c) == 0 {
 		t.Fatal("the chunk did not come")
