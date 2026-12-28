@@ -149,6 +149,9 @@ func TestSmallTables(t *testing.T) {
 			t.Errorf("%s: %v", bad, err)
 		}
 	}
+	if got, err := l.Roll(nil, "minecraft:empty", &Context{Rand: newRand()}); err != nil || len(got) != 0 {
+		t.Errorf("the table without a file gave %+v (%v)", got, err)
+	}
 	if _, kept := l.loaded["minecraft:missing"]; kept {
 		t.Error("the name of a missing table is kept")
 	}

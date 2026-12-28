@@ -279,6 +279,9 @@ func (s *Entities) SavePlayer(p *Player) *nbt.Compound {
 	if p.Ender != nil {
 		c.Put("EnderItems", p.Ender.Write())
 	}
+	if c.Delete(savedKeepsLevels); p.keepsLevels && p.Dead() {
+		c.PutBool(savedKeepsLevels, true)
+	}
 	c.Delete("LastDeathLocation")
 	if d := p.LastDeath; d != nil {
 		c.Put("LastDeathLocation", d.save())
@@ -325,6 +328,7 @@ func (s *Entities) LoadPlayer(p *Player, c *nbt.Compound) (at Place) {
 	}
 	absorption, _ := c.Float64("AbsorptionAmount")
 	s.SetAbsorption(p.Entity, float32(absorption))
+	p.keepsLevels, _ = c.Bool(savedKeepsLevels)
 	if spot, ok := readSpot(first(c.Compound("LastDeathLocation"))); ok {
 		p.LastDeath = &spot
 	}
