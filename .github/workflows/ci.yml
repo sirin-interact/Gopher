@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -11,6 +16,10 @@ permissions:
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  # Maven Central sometimes refuses requests of GitHub's machines. This makes Gradle wait for up to two minutes.
+  GRADLE_OPTS: -Dorg.gradle.internal.repository.max.tentatives=8
 
 jobs:
   test:
@@ -20,11 +29,11 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 25
@@ -44,19 +53,21 @@ jobs:
   bridge:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 25
+          cache: gradle
       - name: gradle
-        run: if [ -f bridge/gradlew ]; then cd bridge && chmod +x gradlew && ./gradlew --no-daemon build; fi
+        working-directory: bridge
+        run: ./gradlew --no-daemon build
 
   cross:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       - run: |
@@ -64,3 +75,104 @@ jobs:
             GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 go build -o /dev/null ./cmd/...
             GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 go vet ./internal/...
           done
+
+  release:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # Nothing from a cache may get into a release.
+          cache: ${{ !inputs.version }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: ${{ !inputs.version && 'gradle' || '' }}
+          # The job bridge needs more files and saves them under the same key.
+          cache-read-only: ${{ runner.os == 'Linux' }}
+      - name: build
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: packaging/build.sh "${VERSION:-dev-${GITHUB_SHA::7}}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ runner.os }}
+          path: dist
+          if-no-files-found: error
+          retention-days: 7
+
+  start:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, file: gopher-linux-amd64 }
+          - { os: ubuntu-24.04-arm, file: gopher-linux-arm64 }
+          - { os: windows-latest, file: gopher-windows-amd64.exe }
+          - { os: macos-latest, file: gopher-darwin-arm64 }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+      - name: compare both builds
+        run: diff release-Linux/SHA256SUMS release-Windows/SHA256SUMS
+      - name: first start
+        working-directory: release-Linux
+        env:
+          FILE: ${{ matrix.file }}
+        run: |
+          sha256sum -c SHA256SUMS
+          chmod +x "$FILE"
+          "./$FILE" --version
+          "./$FILE" | tee first.log
+          grep 'You need to agree to the EULA' first.log
+          grep '^eula=false' eula.txt
+
+  packaging:
+    needs: release
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-Linux
+          path: dist
+      - name: scripts
+        run: |
+          egg=packaging/pterodactyl/egg-gopher.json
+          jq -e '.config | .files, .startup, .logs | fromjson' "$egg"
+          jq -r .scripts.installation.script "$egg" | shellcheck --shell=busybox -
+          shellcheck packaging/build.sh
+      - name: container
+        run: |
+          docker build --tag gopher --file packaging/docker/Dockerfile dist
+          mkdir server
+          docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD/server:/server" gopher
+          grep '^eula=false' server/eula.txt
+      - name: service
+        run: |
+          sudo useradd --system --user-group --home-dir /srv/minecraft minecraft
+          sudo install -d -o minecraft -g minecraft /srv/minecraft
+          sudo install -m 755 dist/gopher-linux-amd64 /usr/local/bin/gopher
+          sudo install -m 644 packaging/systemd/gopher.service packaging/systemd/gopher.socket /etc/systemd/system/
+          sudo systemctl daemon-reload
+          sudo systemctl enable --now gopher.service
+          timeout 60 sh -c 'while systemctl is-active --quiet gopher.service; do sleep 1; done'
+          sudo journalctl --unit gopher.service --no-pager
+          test "$(systemctl show --property Result --value gopher.service)" = success
+          sudo grep '^eula=false' /srv/minecraft/eula.txt

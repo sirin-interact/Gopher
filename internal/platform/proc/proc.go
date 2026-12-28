@@ -87,10 +87,12 @@ func (p *Process) run(c Command, started chan<- error) {
 		started <- err
 		return
 	}
-	p.degraded = errors.Join(contained, adjust(p.cmd.Process.Pid, c.OOMScore))
+	unwatch, watched := watch(p.cmd.Process.Pid)
+	p.degraded = errors.Join(contained, watched, adjust(p.cmd.Process.Pid, c.OOMScore))
 	started <- nil
 	err = p.cmd.Wait()
 	forget(p.cmd.Process.Pid)
+	unwatch()
 	p.exit = Exit{Code: -1}
 	if state := p.cmd.ProcessState; state != nil {
 		p.exit = exitOf(state)

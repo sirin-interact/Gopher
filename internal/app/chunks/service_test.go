@@ -489,12 +489,12 @@ func TestReturnBehindALongQueue(t *testing.T) {
 	for i := range int32(files * perFile) {
 		places = append(places, at(i%files*32, i/files))
 	}
-	leave := func() {
+	leave := func(y int32) {
 		f.until("room", func() bool { return f.writes.bytes.Load() == 0 })
 		for _, p := range places {
 			_, err := f.Load(t.Context(), l, p, true)
 			must(t, err)
-			f.put(geom.BlockPos{X: p.X * 16, Y: int32(f.now), Z: p.Z * 16}, stone)
+			f.put(geom.BlockPos{X: p.X * 16, Y: y, Z: p.Z * 16}, stone)
 			f.Unload(l, p)
 		}
 		f.disk.pace(func() time.Duration { return 5 * time.Millisecond })
@@ -502,7 +502,7 @@ func TestReturnBehindALongQueue(t *testing.T) {
 	}
 	last := places[len(places)-1]
 
-	leave()
+	leave(0)
 	before := f.disk.written()
 	_, err := f.Load(t.Context(), l, last, false)
 	must(t, err)
@@ -511,7 +511,7 @@ func TestReturnBehindALongQueue(t *testing.T) {
 	}
 	f.disk.pace(nil)
 
-	leave()
+	leave(1)
 	before = f.disk.written()
 	f.Ticket(l, last, 0, -1)
 	f.until("back", func() bool { return f.in(last) })
