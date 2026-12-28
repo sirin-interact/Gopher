@@ -68,6 +68,8 @@ func (c *core) EntityLoc(id int32) (plugapi.Loc, error) {
 func (c *core) EntityRemove(int32) error { return plugapi.ErrGone }
 
 func (c *core) PlayerListName(p int32, _ *text.Text, order int32) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if order != c.next[p] {
 		c.disordered.Add(1)
 	}

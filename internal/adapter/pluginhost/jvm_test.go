@@ -311,9 +311,9 @@ func TestKillAtRandomMoments(t *testing.T) {
 		}
 		<-async
 		t.Logf("round %d: killed after %v and %d events: %v", round, after, events, j.Err())
-		for i := range c.next {
-			c.next[i] = 0
-		}
+		c.mu.Lock()
+		clear(c.next[:])
+		c.mu.Unlock()
 		if err := j.Load(t.Context(), j.boot); err != nil {
 			t.Fatal(err)
 		}
