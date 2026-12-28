@@ -19,6 +19,7 @@ final class FakeCore implements AutoCloseable {
     private static final int LOG2 = 16;
     private static final int FRAGMENT = 4096;
     private static final int DATA = 0x6000;
+    private static final int CHANNELS = 3;
 
     /** Answers an op of the host by filling in the result. */
     @FunctionalInterface
@@ -92,7 +93,7 @@ final class FakeCore implements AutoCloseable {
         }
     }
 
-    static final long SIZE = DATA + (4L << LOG2);
+    static final long SIZE = DATA + (2L * CHANNELS << LOG2);
 
     final Region region;
     final Side main;
@@ -112,7 +113,7 @@ final class FakeCore implements AutoCloseable {
         memory.set(Region.INT, Layout.OFF_VERSION, Layout.VERSION);
         memory.set(Region.LONG, Layout.OFF_SCHEMA, Layout.SCHEMA);
         memory.set(Region.INT, Layout.OFF_SPIN, (int) spinNanos);
-        for (int channel = 0; channel < 2; channel++) {
+        for (int channel = 0; channel < CHANNELS; channel++) {
             long entry = Layout.OFF_TABLE + (long) channel * Layout.TABLE_STRIDE;
             memory.set(Region.INT, entry + Layout.TABLE_CONTROL, 0x1000 + 2 * channel * Layout.CONTROL_STRIDE);
             memory.set(ValueLayout.JAVA_BYTE, entry + Layout.TABLE_DOWN_LOG2, (byte) LOG2);

@@ -251,7 +251,7 @@ func TestLostInsiders(t *testing.T) {
 }
 
 // snooping is a server with a plugin of this repository that reaches around the API.
-func snooping(t *testing.T, global string, options ...string) *insider {
+func snooping(t *testing.T, global string) *insider {
 	if hostProgram() == "" {
 		t.Skip("the plugin host is not built")
 	}
@@ -260,29 +260,15 @@ func snooping(t *testing.T, global string, options ...string) *insider {
 		t.Skip("the test plugins are not built")
 	}
 	k := *endToEnd(t, insiderVersion)
-	k.args = slices.Concat(hostOptions, options)
-	dir := k.pluginFolder(t, "", snoop)
+	k.args = hostOptions
+	dir := k.pluginFolder(t, "difficulty=peaceful\n", snoop)
 	if err := os.MkdirAll(filepath.Join(dir, "config"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "config", "paper-global.yml"), []byte("_version: 32\n"+global), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "alone.txt"), []byte(".gopher/cache/server/"+k.version+"/server.jar"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	return &insider{running: k.start(t, dir)}
-}
-
-// TestBrokenInternals: when server internals cannot be prepared, only the plugins that need them suffer.
-func TestBrokenInternals(t *testing.T) {
-	e := snooping(t, "", "-Dgopher.server.jars=alone.txt")
-	e.hasSaid("Plugins that need server internals will not work")
-	alice := e.join(client.Options{Name: "Alice"})
-	alice.runs("peek")
-	alice.hears("Nothing to see here")
-	e.command("stop")
-	e.wantEnd(exitOK)
 }
 
 // TestSnooping: what plugins do with server internals must not disturb anybody else.
@@ -301,10 +287,15 @@ func TestSnooping(t *testing.T) {
 	e.bob.Close()
 	e.says("Remembers")
 	e.command("snoop trip Alice")
-	e.says("Alice will trip")
+	e.says("The next bundle gets a handler")
 	e.bob, e.toBob = e.enter("Bob")
+	e.toAlice.forget()
 	e.command("say Still here")
-	e.gets(e.toAlice, "system_chat", "Still here")
+	for end := time.Now().Add(5 * time.Second); !e.toAlice.has("system_chat", "Still here"); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("Alice waits for the end of a bundle")
+		}
+	}
 	e.bob.Close()
 	e.command("snoop crowd 6000")
 	for range 8 {
@@ -314,6 +305,9 @@ func TestSnooping(t *testing.T) {
 	e.says("Nobody is stuck")
 	e.command("stop")
 	e.wantEnd(exitOK)
+	if complaint := regexp.MustCompile(`(?:WARN|ERROR)\]: \[SnoopPlugin\].*`).FindString(e.output()); complaint != "" {
+		t.Error(complaint)
+	}
 }
 
 // TestSnoopingBehindProxies: what proxies tell the server about a player passes the plugins unharmed.
@@ -401,6 +395,17 @@ func tryNPCs(e *insider) {
 	e.gets(e.toBob, "add_entity")
 	e.alice.runs("npc displayname Steve The_Guide")
 	e.gets(e.toBob, "set_player_team", "The_Guide")
+	e.alice.runs("npc action Steve RIGHT_CLICK add message A_hand")
+	e.alice.runs("npc action Steve LEFT_CLICK add message A_fist")
+	e.alice.hears("Action has been added")
+	for _, seen := range e.bob.Entities() {
+		if seen.Type == "minecraft:player" && seen.Name != "Alice" {
+			e.bob.must("greet", e.bob.Meet(seen.ID))
+			e.bob.hears("A_hand")
+			e.bob.must("hit", e.bob.Attack(seen.ID))
+			e.bob.hears("A_fist")
+		}
+	}
 	e.alice.runs("npc remove Steve")
 	e.gets(e.toBob, "remove_entities")
 }

@@ -6,8 +6,6 @@ import io.netty.channel.Channel;
 import io.netty.channel.ChannelDuplexHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelPromise;
-import io.papermc.paper.command.brigadier.Commands;
-import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
@@ -40,11 +38,6 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
             getLogger().info("Heard " + new String(message, StandardCharsets.UTF_8) + " from " + player.getName());
             player.sendPluginMessage(this, CHANNEL, message);
         });
-        getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event ->
-                event.registrar().register(Commands.literal("peek").executes(context -> {
-                    context.getSource().getSender().sendMessage("Nothing to see here");
-                    return 1;
-                }).build()));
     }
 
     /** At this time there is no connection yet that plugins could use. */
@@ -154,7 +147,7 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
                 super.write(context, packet, promise);
             }
         });
-        getLogger().info("Alice will trip");
+        getLogger().info("The next bundle gets a handler in between");
     }
 
     private void fail() throws ReflectiveOperationException {
