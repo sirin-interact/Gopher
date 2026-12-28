@@ -80,8 +80,7 @@ func TestUnknownClassesAreNamedOnce(t *testing.T) {
 			classes[class] = true
 		}
 		without := slices.DeleteFunc(classNames(d), func(name string) bool { return !classes[name] })
-		// These are new in 26.2 to 26.4, and nobody has described them for us yet.
-		allowed := []string{"BrittleIceBlock", "IceCrystalBlock", "IcicleBlock", "PotentSulfurBlock", "ShelfMushroomBlock", "StrangeBlock", "TestBlock", "TestInstanceBlock"}
+		allowed := []string{"StrangeBlock"}
 		for _, name := range without {
 			if !slices.Contains(allowed, name) {
 				t.Errorf("%s has no behaviour", name)
@@ -233,7 +232,11 @@ func TestNamesExist(t *testing.T) {
 		if d.Version.Name == "test" {
 			return
 		}
+		newer := map[string]key.Key{"IceCrack": "minecraft:brittle_ice", "GeyserErupts": "minecraft:potent_sulfur"}
 		for field, name := range soundNames {
+			if with, ok := newer[field]; ok && d.ID("minecraft:block", with) == registry.None {
+				continue
+			}
 			if d.ID("minecraft:sound_event", key.MC(name)) == registry.None {
 				t.Errorf("no sound %s for %s", name, field)
 			}

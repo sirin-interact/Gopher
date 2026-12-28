@@ -6,6 +6,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -125,6 +127,66 @@ func (w windows) Preparing(v *container.Window, result *item.Stack, cost *int32)
 	e := event.PrepareAnvil{P: x.id, View: v.ID(), Result: *result, Cost: *cost}
 	w.bus.Fire(&e)
 	*result, *cost = e.Result, e.Cost
+}
+
+func (w windows) Making(v *container.Window, result *item.Stack, repairs bool) {
+	x := w.peer()
+	if x == nil || !w.bus.Wants(event.KindPrepareResult) {
+		return
+	}
+	before := *result
+	e := event.PrepareResult{P: x.id, View: v.ID(), Result: before, Repair: repairs}
+	w.bus.Fire(&e)
+	// A handler may have put something into the inventory instead, and then it is there already.
+	if !item.Equal(e.Result, before) {
+		*result = e.Result
+	}
+}
+
+func (w windows) enchant(v *container.Window, x item.Stack) event.Enchant {
+	e := event.Enchant{View: v.ID(), Block: noBlock, It: x}
+	if v.Station.At != nil {
+		e.Block = *v.Station.At
+	}
+	return e
+}
+
+func (w windows) Offering(v *container.Window, x item.Stack, shelves int32, offers []container.Offer) bool {
+	p := w.peer()
+	if p == nil || !w.bus.Wants(event.KindEnchant) {
+		return true
+	}
+	e := w.enchant(v, x)
+	e.P, e.Button, e.Bonus = p.id, -1, shelves
+	for _, o := range offers {
+		e.Offers = append(e.Offers, EnchantOffer{Enchant: int32(o.ID), Level: o.Level.Level, Cost: o.Cost})
+	}
+	w.bus.Fire(&e)
+	for i := range offers {
+		offers[i] = container.Offer{Level: enchant.Level{ID: registry.None, Level: -1}}
+		if i < len(e.Offers) && e.Offers[i].Cost > 0 {
+			offers[i] = container.Offer{Level: enchant.Level{ID: registry.ID(e.Offers[i].Enchant), Level: e.Offers[i].Level}, Cost: e.Offers[i].Cost}
+		}
+	}
+	return !e.Cancelled
+}
+
+func (w windows) Enchanting(v *container.Window, x item.Stack, button int32, cost *int32, gives *[]enchant.Level) bool {
+	p := w.peer()
+	if p == nil || !w.bus.Wants(event.KindEnchant) {
+		return true
+	}
+	e := w.enchant(v, x)
+	e.P, e.Button, e.Cost = p.id, int8(button), *cost
+	for _, o := range *gives {
+		e.Offers = append(e.Offers, EnchantOffer{Enchant: int32(o.ID), Level: o.Level})
+	}
+	w.bus.Fire(&e)
+	*cost, *gives = e.Cost, nil
+	for _, o := range e.Offers {
+		*gives = append(*gives, enchant.Level{ID: registry.ID(o.Enchant), Level: o.Level})
+	}
+	return !e.Cancelled
 }
 
 func (w windows) Closed(v *container.Window, why container.Reason) {

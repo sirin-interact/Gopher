@@ -197,7 +197,7 @@ func New() *registry.Data {
 		StateBits: 15, BiomeSize: 4096, BiomeBits: 1,
 		EntityEvents: map[string]registry.EntityEvent{
 			"DEATH": {Number: 3}, "POOF": {Number: 60}, "DROWN_PARTICLES": {Number: 67}, "IN_LOVE_HEARTS": {Number: 18}, "VILLAGER_HAPPY": {Number: 14},
-			"VILLAGER_ANGRY": {Number: 13}, "EAT_GRASS": {Number: 10}, "TELEPORT": {Number: 46}, "USE_ITEM_COMPLETE": {Number: 9}, "PROTECTED_FROM_DEATH": {Number: 35}, "ARMORSTAND_WOBBLE": {Number: 32}, "MAINHAND_BREAK": {Number: 47},
+			"VILLAGER_ANGRY": {Number: 13}, "EAT_GRASS": {Number: 10}, "TELEPORT": {Number: 46}, "USE_ITEM_COMPLETE": {Number: 9}, "PROTECTED_FROM_DEATH": {Number: 35}, "ARMORSTAND_WOBBLE": {Number: 32}, "FIREWORKS_EXPLODE": {Number: 17}, "MAINHAND_BREAK": {Number: 47},
 		},
 	}
 	register(d, "fluid", "empty", "water", "lava")
@@ -442,12 +442,18 @@ type object struct {
 }
 
 var (
-	arrowFields = []registry.MetaField{field("AbstractArrow", "ID_FLAGS"), field("AbstractArrow", "PIERCE_LEVEL"), field("AbstractArrow", "IN_GROUND")}
-	throwFields = []registry.MetaField{field("ThrowableItemProjectile", "DATA_ITEM_STACK")}
-	hullFields  = []registry.MetaField{field("VehicleEntity", "DATA_ID_HURT"), field("VehicleEntity", "DATA_ID_HURTDIR"), field("VehicleEntity", "DATA_ID_DAMAGE")}
-	boatFields  = append(slices.Clone(hullFields), field("AbstractBoat", "DATA_ID_PADDLE_LEFT"), field("AbstractBoat", "DATA_ID_PADDLE_RIGHT"))
-	vehicles    = []object{
-		{"minecart", "Minecart AbstractMinecart VehicleEntity", 0.98, 0.595, hullFields}, {"furnace_minecart", "MinecartFurnace AbstractMinecart VehicleEntity", 0.98, 0.595, hullFields},
+	arrowFields  = []registry.MetaField{field("AbstractArrow", "ID_FLAGS"), field("AbstractArrow", "PIERCE_LEVEL"), field("AbstractArrow", "IN_GROUND")}
+	throwFields  = []registry.MetaField{field("ThrowableItemProjectile", "DATA_ITEM_STACK")}
+	hullFields   = []registry.MetaField{field("VehicleEntity", "DATA_ID_HURT"), field("VehicleEntity", "DATA_ID_HURTDIR"), field("VehicleEntity", "DATA_ID_DAMAGE")}
+	burnerFields = append(slices.Clone(hullFields), field("MinecartFurnace", "DATA_ID_FUEL"))
+	ballFields   = []registry.MetaField{field("Fireball", "DATA_ITEM_STACK")}
+	rocketFields = []registry.MetaField{field("FireworkRocketEntity", "DATA_ID_FIREWORKS_ITEM"), field("FireworkRocketEntity", "DATA_ATTACHED_TO_TARGET"), field("FireworkRocketEntity", "DATA_SHOT_AT_ANGLE")}
+	boatFields   = append(slices.Clone(hullFields), field("AbstractBoat", "DATA_ID_PADDLE_LEFT"), field("AbstractBoat", "DATA_ID_PADDLE_RIGHT"))
+	vehicles     = []object{
+		{"minecart", "Minecart AbstractMinecart VehicleEntity", 0.98, 0.595, hullFields}, {"furnace_minecart", "MinecartFurnace AbstractMinecart VehicleEntity", 0.98, 0.595, burnerFields},
+		{"hopper_minecart", "MinecartHopper AbstractMinecartContainer AbstractMinecart VehicleEntity", 0.98, 0.595, hullFields},
+		{"tnt_minecart", "MinecartTNT AbstractMinecart VehicleEntity", 0.98, 0.595, hullFields},
+		{"oak_chest_boat", "ChestBoat AbstractChestBoat AbstractBoat VehicleEntity", 1.375, 0.5625, boatFields},
 		{"chest_minecart", "MinecartChest AbstractMinecartContainer AbstractMinecart VehicleEntity", 0.98, 0.595, hullFields},
 		{"oak_boat", "Boat AbstractBoat VehicleEntity", 1.375, 0.5625, boatFields}, {"bamboo_raft", "Raft AbstractBoat VehicleEntity", 1.375, 0.5625, boatFields},
 	}
@@ -462,6 +468,8 @@ var (
 		{"egg", "ThrownEgg ThrowableItemProjectile", 0.25, 0.2125, throwFields}, {"ender_pearl", "ThrownEnderpearl ThrowableItemProjectile", 0.25, 0.2125, throwFields},
 		{"snowball", "Snowball ThrowableItemProjectile", 0.25, 0.2125, throwFields}, {"splash_potion", "ThrownSplashPotion ThrowableItemProjectile", 0.25, 0.2125, throwFields},
 		{"trident", "ThrownTrident AbstractArrow", 0.5, 0.13, arrowFields}, {"lingering_potion", "ThrownLingeringPotion ThrowableItemProjectile", 0.25, 0.2125, throwFields},
+		{"firework_rocket", "FireworkRocketEntity", 0.25, 0.2125, rocketFields}, {"fireball", "LargeFireball Fireball AbstractHurtingProjectile", 1, 0.85, ballFields},
+		{"small_fireball", "SmallFireball Fireball AbstractHurtingProjectile", 0.3125, 0.265, ballFields}, {"wind_charge", "WindCharge AbstractWindCharge AbstractHurtingProjectile", 0.3125, 0, nil},
 	}
 )
 
@@ -578,6 +586,7 @@ func addBeings(d *registry.Data) {
 		}
 		*at(b.name) = t
 	}
+	tag(d, "entity_type", "redirectable_projectile", "fireball", "wind_charge")
 	tag(d, "entity_type", "burn_in_daylight", "zombie", "skeleton")
 	tag(d, "entity_type", "fall_damage_immune", "chicken")
 	// Everything appears on full blocks and nothing on others.
@@ -591,13 +600,14 @@ var dyes = []string{"WHITE", "ORANGE", "MAGENTA", "LIGHT_BLUE", "YELLOW", "LIME"
 
 func addItems(d *registry.Data) {
 	register(d, "data_component_type", "attribute_modifiers", "custom_name", "damage_resistant", "glider", "food", "consumable", "use_remainder", "use_cooldown", "blocks_attacks",
-		"weapon", "equippable", "death_protection", "potion_contents", "charged_projectiles", "damage",
+		"weapon", "equippable", "death_protection", "potion_contents", "charged_projectiles", "damage", "fireworks",
 		"entity_data", "painting/variant", "map_id")
 	names := []string{
 		"air", "stone", "egg", "iron_chestplate", "netherite_ingot", "leather_boots", "elytra", "wheat", "wheat_seeds", "carrot", "shears", "red_dye", "bucket", "milk_bucket",
 		"name_tag", "bow", "arrow", "iron_sword", "iron_shovel", "flint_and_steel", "cow_spawn_egg", "white_wool", "snowball", "ender_pearl", "minecart", "oak_boat", "emerald", "bread",
 		"crossbow", "trident", "shield", "totem_of_undying", "potion", "splash_potion", "lingering_potion", "tipped_arrow", "glass_bottle", "iron_axe", "golden_apple", "chorus_fruit", "iron_boots",
 		"item_frame", "glow_item_frame", "painting", "armor_stand", "lead", "filled_map",
+		"firework_rocket", "fire_charge", "wind_charge", "coal", "chest_minecart", "hopper_minecart", "furnace_minecart", "tnt_minecart", "oak_chest_boat",
 	}
 	register(d, "item", names...)
 	for _, name := range names {
@@ -616,6 +626,7 @@ func addItems(d *registry.Data) {
 	tag(d, "item", "sheep_food", "wheat")
 	tag(d, "item", "pig_food", "carrot")
 	tag(d, "item", "chicken_food", "wheat_seeds")
+	tag(d, "item", "furnace_minecart_fuel", "coal")
 	tag(d, "item", "swords", "iron_sword")
 	tag(d, "item", "arrows", "arrow", "tipped_arrow")
 	tag(d, "item", "creeper_igniters", "flint_and_steel")

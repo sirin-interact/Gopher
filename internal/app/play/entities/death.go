@@ -90,7 +90,7 @@ func (s *Entities) Respawn(p *Player, to Place) (Place, bool) {
 		p.Score, p.XP = 0, Experience{Seed: p.XP.Seed}
 		p.SetInt(s.known.score, 0)
 	}
-	s.ClearEffects(p.Entity)
+	s.ClearEffects(p.Entity, ByDeath)
 	p.unmodifyAll()
 	p.reach(s)
 	p.Living = Living{Attributes: p.Attributes, listed: p.listed, Air: fullAir, Fire: -playerFirePause, Invulnerable: p.Invulnerable}

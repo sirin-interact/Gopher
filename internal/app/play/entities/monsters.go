@@ -16,6 +16,8 @@ import (
 type Blasts interface {
 	// Explode hurts what is near and breaks blocks unless it spares them. source is what explodes.
 	Explode(l *tick.Level, at geom.Vec3, power float32, fire, spares bool, source *entity.Entity)
+	// Gust pushes everybody near away and does no harm.
+	Gust(l *tick.Level, at geom.Vec3, power, push float32, source *entity.Entity)
 }
 
 // --- creepers -----------------------------------------------------------------------------------------------------------
@@ -281,8 +283,13 @@ func (x *Slime) divide(s *Entities, e *entity.Entity) {
 	if x.Size <= smallSlime {
 		return
 	}
+	count := 2 + s.rand.Int32N(3)
+	if !s.env.Listener.Dividing(e, &count) || count <= 0 {
+		return
+	}
 	l, body := s.Level(e), e.Body
-	for i := range 2 + s.rand.Int32N(3) {
+	children := make([]*entity.Entity, 0, min(count, mostParts))
+	for i := range min(count, mostParts) {
 		off := float64(body.Size.Width) / 4
 		side, front := float64(i%2)*2-1, float64(i/2)*2-1
 		child := s.newMob(e.Type, plus(body.Pos, geom.Vec3{X: side * off, Y: 0.5, Z: front * off}))
@@ -292,9 +299,20 @@ func (x *Slime) divide(s *Entities, e *entity.Entity) {
 			child.Replace(s.known.customName, name)
 		}
 		child.Logic.(*Mob).Stays = e.Logic.(*Mob).Stays
-		s.appear(child, l, Divided)
+		child.Dim = l.Dim.Key
+		children = append(children, child)
+	}
+	if !s.env.Listener.Transforming(e, children, "SPLIT") {
+		return
+	}
+	for _, child := range children {
+		if alive(child) {
+			s.appear(child, l, Divided)
+		}
 	}
 }
+
+const mostParts = 1024 // of a slime, however many a plugin wants
 
 // --- endermen -----------------------------------------------------------------------------------------------------------
 

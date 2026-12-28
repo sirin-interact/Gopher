@@ -8,9 +8,11 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 // Hull is what boats and minecarts have in common.
@@ -24,6 +26,8 @@ type Hull struct {
 	taking  entity.ID   // a being it runs into and takes along
 	pushed  geom.Vec3   // by others in this tick
 	work    func(*tick.Tick)
+	cargo   *cargo // nil for one that carries nothing
+	noticed bool   // a block wants to hear of it
 }
 
 // vessel is something to sit in.
@@ -45,7 +49,7 @@ const (
 )
 
 func (h *Hull) bind(s *Entities, l *tick.Level, id entity.ID) {
-	h.work = func(*tick.Tick) { s.takeAlong(l, id) }
+	h.work = func(*tick.Tick) { s.labour(l, id) }
 }
 
 // calm lets the traces of a hit fade.
@@ -80,22 +84,35 @@ func (h *Hull) meet(w *worker, e *entity.Entity, b *entity.Body, strength float6
 	})
 }
 
+// notice finds out whether a block around a body wants to hear of it, such as a portal or a detector rail.
+func (w *worker) notice(b *entity.Body) bool {
+	for p := range cellsIn(entity.Grow(b.Box(), -touchMargin, -touchMargin, -touchMargin)).all() {
+		state, _ := w.room.Blocks.Get(p)
+		if w.s.touches[w.s.data.States[state].Block].inside {
+			return true
+		}
+	}
+	return false
+}
+
 func isVessel(e *entity.Entity) bool {
 	_, ok := e.Logic.(vessel)
 	return ok
 }
 
-func (s *Entities) takeAlong(l *tick.Level, id entity.ID) {
+// labour does what a vehicle wants to do to others.
+func (s *Entities) labour(l *tick.Level, id entity.ID) {
 	e := l.Ents.ByID(id)
 	if e == nil {
 		return
 	}
-	if x, ok := e.Logic.(*Cart); ok && x.ejects {
-		for _, id := range e.Riders {
-			if o := l.Ents.ByID(id); o != nil {
-				s.Dismount(o)
-			}
+	if v, ok := e.Logic.(vessel); ok && v.hull().noticed {
+		if s.isInside(l, id); !alive(e) {
+			return
 		}
+	}
+	if x, ok := e.Logic.(*Cart); ok && !s.runCart(l, e, x) {
+		return
 	}
 	if v, ok := e.Logic.(vessel); ok && v.hull().taking != 0 {
 		if o := l.Ents.ByID(v.hull().taking); alive(o) && !isPlayer(o) && o.Vehicle == 0 {
@@ -489,12 +506,17 @@ func (s *Entities) tickVehicles(*tick.Tick) {
 // --- hits ---------------------------------------------------------------------------------------------------------------
 
 func (s *Entities) hurtVessel(e *entity.Entity, v vessel, src Source, amount float32) bool {
-	h := v.hull()
-	if lasts, _ := e.Extra.Bool("Invulnerable"); lasts && !s.hurtOf(src.Type).ignoresInvulnerable {
+	h, about := v.hull(), s.hurtOf(src.Type)
+	if lasts, _ := e.Extra.Bool("Invulnerable"); lasts && !about.ignoresInvulnerable {
 		return false
 	}
 	if !s.env.Listener.Cracking(e, src.By, &amount) || !alive(e) {
 		return false
+	}
+	x, _ := v.(*Cart)
+	if missile, ok := entityLogic[*Projectile](src.Direct); ok && x != nil && x.bomb != nil && missile.flight.arrow && missile.Fire > 0 {
+		s.burst(e, x, squared(src.Direct.Body.Vel))
+		return true
 	}
 	h.side, h.rocking = -h.side, rocksFor
 	if h.side == 0 {
@@ -504,37 +526,68 @@ func (s *Entities) hurtVessel(e *entity.Entity, v vessel, src Source, amount flo
 	h.show(s, e)
 	p, _ := s.playerOf(src.By)
 	creative := p != nil && p.Abilities.Instabuild
-	if !creative && h.Damage <= hullHolds {
+	lights := x != nil && x.bomb != nil && (about.fire || about.blast || burningMissile(src.Direct))
+	if !creative && h.Damage <= hullHolds && !lights {
+		return true
+	}
+	if !s.env.Listener.Wrecking(e, src.By) || !alive(e) {
+		h.Damage = hullHolds
+		h.show(s, e)
+		return true
+	}
+	if x != nil && x.bomb != nil && !creative && (lights || flatSquare(e.Body.Vel) >= pickUpSpeed) {
+		if x.bomb.fuse < 0 {
+			s.light(e, x, s.rand.Int32N(shortFuse)+s.rand.Int32N(shortFuse))
+		}
 		return true
 	}
 	l, at := s.Level(e), e.Body.Pos
+	left := s.one(h.Item)
+	if name, _ := e.Meta[s.known.customName].(*text.Text); name != nil && left.Count > 0 {
+		left = s.withPart(left, namePart, name.Value)
+	}
 	s.exit(e, entity.Killed)
 	if !creative && s.rule(l, "minecraft:entity_drops") {
-		s.DropItem(l, at, s.scattered(), s.one(h.Item), pickedAfter)
-	}
-	for c := range compounds(first(e.Extra.List("Items"))) {
-		if st, err := s.env.Items.Decode(c); err == nil && st.Count > 0 {
-			s.DropItem(l, at, s.scattered(), st, pickedAfter)
-		}
+		s.DropItem(l, at, s.hopping(), left, pickedAfter)
 	}
 	return true
 }
 
+func burningMissile(e *entity.Entity) bool {
+	x, ok := entityLogic[*Projectile](e)
+	return ok && (x.Fire > 0 || x.flight.burns)
+}
+
+func squared(v geom.Vec3) float64    { return v.X*v.X + v.Y*v.Y + v.Z*v.Z }
+func flatSquare(v geom.Vec3) float64 { return v.X*v.X + v.Z*v.Z }
+
 // --- what players do ----------------------------------------------------------------------------------------------------
 
-// board lets a player get into something without a life of its own.
+// board lets a player get into a vehicle, or use it.
 func (s *Entities) board(p *Player, e *entity.Entity, t Touch) bool {
-	if _, ok := e.Logic.(vessel); !ok || t.Sneaks || p.Vehicle == e.ID {
+	v, ok := e.Logic.(vessel)
+	if !ok || p.Vehicle == e.ID {
 		return false
 	}
-	if c, ok := e.Logic.(*Cart); ok && !c.Seat {
-		return false
+	x, isCart := v.(*Cart)
+	switch {
+	case isCart && x.burner:
+		return s.stoke(p, e, x, t.Off)
+	case isCart && !x.Seat:
+		return s.showCargo(p, e)
+	case t.Sneaks, len(e.Riders) >= v.seats():
+		return s.showCargo(p, e)
 	}
 	return s.Mount(p.Entity, e)
 }
 
 // Launch puts a new boat or minecart into the world. It returns nil when there is no room for it.
 func (s *Entities) Launch(l *tick.Level, kind registry.ID, at geom.Vec3, yaw float32) *entity.Entity {
+	return s.launch(l, kind, at, yaw, item.Stack{}, nil)
+}
+
+// launch makes a vehicle out of a stack, whose name it gets. ask may refuse it.
+func (s *Entities) launch(l *tick.Level, kind registry.ID, at geom.Vec3, yaw float32, from item.Stack, ask func(*entity.Entity) bool) *entity.Entity {
 	if kind < 0 || int(kind) >= len(s.data.Entities) || !s.data.Entities[kind].Is("VehicleEntity") {
 		return nil
 	}
@@ -548,6 +601,13 @@ func (s *Entities) Launch(l *tick.Level, kind registry.ID, at geom.Vec3, yaw flo
 		return nil
 	}
 	s.loadVessel(e, e.Extra)
+	if name := s.part(from, namePart); name != nil {
+		e.Set(s.known.customName, &text.Text{Value: name})
+	}
+	e.Dim = l.Dim.Key
+	if ask != nil && !ask(e) || !s.env.Listener.Spawning(e, l, ByDefault) || !alive(e) || l.Ents.ByID(e.ID) != nil {
+		return nil
+	}
 	s.enter(e, l)
 	return e
 }
@@ -555,36 +615,103 @@ func (s *Entities) Launch(l *tick.Level, kind registry.ID, at geom.Vec3, yaw flo
 // loadVessel gives a boat or minecart its logic.
 func (s *Entities) loadVessel(e *entity.Entity, c *nbt.Compound) {
 	info := s.Types.Info(e.Type)
-	h := Hull{side: 1, Item: info.Key}
+	h := Hull{side: 1, Item: info.Key, cargo: s.stow(e, c)}
+	if s.data.ID(itemTypes, h.Item) == registry.None || info.Class == "MinecartCommandBlock" {
+		h.Item = "minecraft:minecart"
+	}
 	if info.Is("AbstractMinecart") {
 		x := &Cart{Hull: h, Seat: info.Class == "Minecart"}
 		x.turned, _ = c.Bool("FlippedRotation")
 		x.Fuel, x.Push = number(c, "Fuel", 0), geom.Vec3{X: decimal(c, "PushX", 0), Z: decimal(c, "PushZ", 0)}
-		x.burner, x.drag = info.Class == "MinecartFurnace", freeDrag
-		if info.Is("AbstractMinecartContainer") {
-			x.drag = float64(fullDrag + emptyBonus*float32(15-s.fullness(c, info.Class == "MinecartHopper")))
+		if x.drag = freeDrag; info.Is("AbstractMinecartContainer") {
+			x.drag = float64(fullDrag + emptyBonus*fullest)
+		}
+		x.burner, x.lamp = info.Class == "MinecartFurnace", s.Types.Of(e.Type, "MinecartFurnace", "DATA_ID_FUEL")
+		switch info.Class {
+		case "MinecartHopper":
+			enabled, known := c.Bool("Enabled")
+			x.sucks, x.halted = x.cargo != nil, known && !enabled
+		case "MinecartTNT":
+			x.bomb = &bomb{fuse: number(c, "fuse", unlit), power: decimal(c, "explosion_power", bombPower), factor: decimal(c, "explosion_speed_factor", 1)}
 		}
 		e.Logic = x
+		s.dressUp(e)
 		return
 	}
 	x := &Boat{Hull: h, Chest: info.Is("AbstractChestBoat"), Raft: info.Is("Raft") || info.Is("ChestRaft"), driven: math.MinInt32 / 2}
 	e.Logic = x
 }
 
-// fullness returns how full the chest or hopper of a minecart is, from 0 to 15, as a comparator sees it.
-func (s *Entities) fullness(c *nbt.Compound, hopper bool) int {
-	slots, filled := 27.0, 0.0
-	if hopper {
-		slots = 5
+// TakeVehicle moves what a player rides into its file, together with the other riders, when it leaves the game. A vehicle that
+// carries another player stays.
+func (s *Entities) TakeVehicle(p *Player, file *nbt.Compound) {
+	r := s.roomOf(p.Entity)
+	if r == nil || !s.in(r, p.Entity) || p.Vehicle == 0 {
+		return
 	}
-	list, _ := c.List("Items")
-	for saved := range compounds(list) {
-		if st, err := s.env.Items.Decode(saved); err == nil && st.Count > 0 {
-			filled += float64(st.Count) / float64(max(s.env.Items.StackSize(st), 1))
+	seat := r.ents.ByID(p.Vehicle)
+	root := seat
+	for range deepestStack {
+		if above := r.ents.ByID(entityOf(root).Vehicle); above != nil {
+			root = above
 		}
 	}
-	if filled <= 0 {
-		return 0
+	if !alive(seat) || !alive(root) || isPlayer(root) || s.crew(r, root, 0) != 1 {
+		return
 	}
-	return int(math.Floor(1 + filled/slots*14))
+	if !Fleeting(root) {
+		file.Put(rootVehicle, nbt.NewCompound().Put("Attach", uuidInts(seat.UUID)).Put("Entity", s.Save(root)))
+	}
+	s.unload(root)
 }
+
+func entityOf(e *entity.Entity) *entity.Entity {
+	if e == nil {
+		return &entity.Entity{}
+	}
+	return e
+}
+
+// crew counts the players who ride e, directly or not.
+func (s *Entities) crew(r *room, e *entity.Entity, depth int) (n int) {
+	for _, id := range e.Riders {
+		o := r.ents.ByID(id)
+		switch {
+		case o == nil || depth > deepestStack:
+		case isPlayer(o):
+			n += 1 + s.crew(r, o, depth+1)
+		default:
+			n += s.crew(r, o, depth+1)
+		}
+	}
+	return n
+}
+
+// Rider is somebody who rides on something.
+type Rider struct {
+	Entity *entity.Entity
+	On     entity.ID
+}
+
+// Party returns everybody who rides e, directly or not, those below first.
+func (s *Entities) Party(e *entity.Entity) (list []Rider) {
+	r := s.roomOf(e)
+	if r == nil {
+		return nil
+	}
+	for _, id := range e.Riders {
+		if o := r.ents.ByID(id); o != nil {
+			list = append(list, Rider{o, e.ID})
+		}
+	}
+	for i := 0; i < len(list) && len(list) < manyRiders; i++ {
+		for _, id := range list[i].Entity.Riders {
+			if o := r.ents.ByID(id); o != nil {
+				list = append(list, Rider{o, list[i].Entity.ID})
+			}
+		}
+	}
+	return list
+}
+
+const manyRiders = 1000

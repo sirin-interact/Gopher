@@ -66,8 +66,8 @@ func tickDropper(l *level, p pos, s state) {
 	}
 	way := l.b.table.Facing(s)
 	at := block.Next(p, way)
-	if to := l.ports(nil, at, block.Opposite(way)); len(to) > 0 {
-		l.moveOne([]Port{{Inventory: d.Inventory, Index: slot}}, p, to, at, false)
+	if to, whose := l.reach(nil, at, block.Opposite(way)); len(to) > 0 {
+		l.moveOne([]Port{{Inventory: d.Inventory, Index: slot}}, l.place(p, s), to, whose, false)
 		return
 	}
 	l.dispense(p, s, d, slot, func(item.Stack) *registry.Dispense { return &onlyDrops })
@@ -281,7 +281,7 @@ func (d *dispensing) ignite() bool {
 		ok = false
 	}
 	if ok {
-		d.stack = l.b.env.Items.Wear(d.stack, 1)
+		d.stack = l.b.env.Items.Worn(d.stack, l.b.env.Items.Wear(d.stack, 1))
 	}
 	d.sound(ok)
 	return true
@@ -362,7 +362,7 @@ func (d *dispensing) transform() bool {
 			l.showEvent(at, t.LevelEvent, 0, 0)
 		}
 		if l.b.env.Items.StackSize(d.stack) == 1 {
-			d.stack = l.b.env.Items.Wear(d.stack, t.Damage)
+			d.stack = l.b.env.Items.Worn(d.stack, l.b.env.Items.Wear(d.stack, t.Damage))
 		} else if t.ConsumesItem {
 			d.spend(item.Stack{})
 		}

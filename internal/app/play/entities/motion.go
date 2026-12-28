@@ -121,7 +121,14 @@ func (s *Entities) settle(e *entity.Entity) {
 
 // commitRemoval takes an entity out of the world for the reason in the field for block states.
 func (s *Entities) commitRemoval(_ *tick.Tick, l *tick.Level, in *tick.Intent) {
-	s.exit(l.Ents.ByID(in.Entity), entity.Removal(in.State))
+	e := l.Ents.ByID(in.Entity)
+	if it, ok := e.Logic.(*Item); ok && it.age != ageless && it.age >= thingLife && it.Stack.Count > 0 && !s.env.Listener.Vanishing(e) {
+		it.age, it.next.age = 0, 0
+		return
+	}
+	if alive(e) {
+		s.exit(e, entity.Removal(in.State))
+	}
 }
 
 func removeLater(id entity.ID) tick.Intent {

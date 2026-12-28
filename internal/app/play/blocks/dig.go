@@ -215,6 +215,9 @@ func (b *Blocks) breakBy(p Player, at pos) bool {
 		return true
 	}
 	broken := Broken{Pos: at, State: s, Entity: l.entity(at), Tool: p.Held(false), By: p.Body()}
+	if k.cabinet == pottery && b.shatters(broken.Tool) {
+		broken.State = b.table.Put(s, block.Cracked, true)
+	}
 	if p.Creative() {
 		l.removeHalf(at, s)
 	}
@@ -234,7 +237,7 @@ func (b *Blocks) breakBy(p Player, at pos) bool {
 		return true
 	}
 	if held := p.Held(false); b.table.Info(s).Hardness != 0 && tool.Wear > 0 && item.Equal(held, broken.Tool) {
-		p.SetHeld(false, b.env.Items.Wear(held, tool.Wear))
+		b.wear(p, false, held, tool.Wear)
 	}
 	if !harvests {
 		return true

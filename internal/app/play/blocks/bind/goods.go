@@ -230,9 +230,9 @@ func (r *wire) flag() bool     { return r.take(1)[0] != 0 }
 func (r *wire) float() float32 { return math.Float32frombits(binary.BigEndian.Uint32(r.take(4))) }
 func (r *wire) text() string   { return string(r.take(r.count())) }
 
-func (g *Goods) Wear(s item.Stack, points int32) item.Stack {
+func (g *Goods) Wear(s item.Stack, points int32) int32 {
 	if !g.Items.Damageable(s) {
-		return s
+		return 0
 	}
 	if level := g.Enchants.Active(s, g.unbreak); level > 0 {
 		for range points {
@@ -241,10 +241,14 @@ func (g *Goods) Wear(s item.Stack, points int32) item.Stack {
 			}
 		}
 	}
+	return max(points, 0)
+}
+
+func (g *Goods) Worn(s item.Stack, points int32) item.Stack {
 	if points <= 0 {
 		return s
 	}
-	if left := g.Items.Damage(s) + points; left < g.Items.MaxDamage(s) {
+	if left := g.Items.Damage(s) + min(points, math.MaxInt32/2); left < g.Items.MaxDamage(s) {
 		return g.Items.WithDamage(s, left)
 	}
 	return item.Stack{}
@@ -398,6 +402,7 @@ type oven struct {
 func (o *oven) Inventory() blocks.Inventory        { return o.Slots }
 func (o *oven) Reach(side geom.Face) []blocks.Port { return o.reach[side] }
 func (o *oven) Experience() int32                  { return o.Furnace.Experience(o.rand) }
+func (o *oven) Listen(w blocks.Worker)             { o.Furnace.Listener = w }
 func (o *oven) Tick() (w blocks.Work) {
 	w.Changed = o.Furnace.Tick()
 	w.Spill, o.spilled = o.spilled, item.Stack{}
@@ -419,6 +424,8 @@ type stand struct {
 func (b *stand) Inventory() blocks.Inventory        { return b.Slots }
 func (b *stand) Reach(side geom.Face) []blocks.Port { return b.reach[side] }
 func (*stand) Experience() int32                    { return 0 }
+
+func (b *stand) Listen(w blocks.Worker) { b.Brewing.Listener = w }
 
 func (b *stand) Tick() blocks.Work {
 	done := b.Brewing.Tick()
@@ -475,10 +482,38 @@ func (g *Goods) Roll(l *tick.Level, dst []item.Stack, table key.Key, b *blocks.B
 		x.This = self{b.By, g.flags}
 	}
 	x.BlockEntity = func(t registry.ID) (any, bool) { return g.kept(b.Entity, t) }
+	x.Dynamic = func(name key.Key) []item.Stack { return g.sherds(name, b.Entity) }
 	list, err := g.Loot.Roll(dst, table, x)
 	if err != nil {
 		g.complain(table, err)
 		return dst
+	}
+	return list
+}
+
+// sherds returns the four sides of a pot. Older versions save their names in the order back, left, right and front, newer ones
+// have a stack for each side.
+func (g *Goods) sherds(name key.Key, e *world.BlockEntity) (list []item.Stack) {
+	if name != "minecraft:sherds" || e == nil {
+		return nil
+	}
+	names, _ := e.Extra.List("sherds")
+	stacks, _ := e.Extra.Compound("sherds")
+	for i, side := range [...]string{"back", "left", "right", "front"} {
+		id := key.Key("minecraft:brick")
+		if i < names.Len() {
+			if text, ok := names.Items[i].(string); ok {
+				id = key.Key(text)
+			}
+		} else if text, ok := stacks.String(side); ok {
+			id = key.Key(text)
+		} else if one, ok := stacks.Compound(side); ok {
+			text, _ := one.String("id")
+			id = key.Key(text)
+		}
+		if s := (item.Stack{Item: g.Items.Item(id), Count: 1}); s.Item > 0 {
+			list = append(list, s)
+		}
 	}
 	return list
 }
@@ -556,6 +591,14 @@ func (g *Goods) Experience(tool item.Stack, points int32) int32 {
 		return 0
 	}
 	return points
+}
+
+func (g *Goods) Roast(s item.Stack) (item.Stack, int32, key.Key, bool) {
+	r := g.Book.Cook(recipe.Campfire, s)
+	if r == nil {
+		return item.Stack{}, 0, "", false
+	}
+	return r.Result, r.Ticks, r.Name, true
 }
 
 // Fill scatters the loot over the free slots.

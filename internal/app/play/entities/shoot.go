@@ -67,8 +67,12 @@ func (s *Entities) Shoot(l *tick.Level, x Shot) *entity.Entity {
 	if p.Damage == 0 {
 		p.Damage = arrowDamage
 	}
-	if p.Item.Count <= 0 {
+	if p.Item.Count <= 0 && p.flight.fallback != "" {
 		p.Item = s.one(p.flight.fallback)
+	}
+	p.Push, p.Power, p.Kindle = p.flight.push, 1, true
+	if p.Item.Count > 0 && s.isRocket(x.Kind) {
+		p.rocket = s.newRocket(p.Item)
 	}
 	if x.Weapon.Patch != nil {
 		c := &loot.Context{Rand: s.rand, Tool: p.Item}
@@ -98,7 +102,7 @@ func (s *Entities) Shoot(l *tick.Level, x Shot) *entity.Entity {
 	b.Pos, b.Vel = bounded(x.At), speed
 	b.Rot = geom.Rot{Yaw: float32(math.Atan2(speed.X, speed.Z) * 180 / math.Pi), Pitch: float32(math.Atan2(speed.Y, math.Hypot(speed.X, speed.Z)) * 180 / math.Pi)}
 	b.HeadYaw = b.Rot.Yaw
-	e.Next = *b
+	e.Next, e.Dim = *b, l.Dim.Key
 	s.wrap(e, p)
 	e.Dim = l.Dim.Key
 	if x.Bow != nil && x.By != nil && !s.env.Listener.Bending(x.By, e, x.Bow) || !s.env.Listener.Launching(e, x.By) || x.By != nil && !alive(x.By) {
@@ -120,9 +124,37 @@ func (s *Entities) wrap(e *entity.Entity, x *Projectile) {
 		}
 		e.SetInt(slot, color)
 	}
-	if slot := s.Types.Of(e.Type, "ThrowableItemProjectile", "DATA_ITEM_STACK"); slot != entity.NoSlot && x.Item.Count > 0 {
+	if slot := s.wrapOf(e.Type); slot != entity.NoSlot && x.Item.Count > 0 {
 		e.Set(slot, x.Item)
 	}
+	if x.rocket != nil {
+		e.Set(s.Types.Slot(rocketClass, "DATA_SHOT_AT_ANGLE"), x.rocket.aimed)
+	}
+}
+
+// wrapOf returns the field that shows the item of a thing that flies.
+func (s *Entities) wrapOf(kind registry.ID) entity.Slot {
+	for _, class := range [...]string{"ThrowableItemProjectile", "Fireball"} {
+		if slot := s.Types.Of(kind, class, "DATA_ITEM_STACK"); slot != entity.NoSlot {
+			return slot
+		}
+	}
+	return s.Types.Of(kind, rocketClass, "DATA_ID_FIREWORKS_ITEM")
+}
+
+// Wrap changes the item that a projectile is made of, and that clients see. It returns false for everything else.
+func (s *Entities) Wrap(e *entity.Entity, st item.Stack) bool {
+	x, ok := e.Logic.(*Projectile)
+	if !ok || x.flight.arrow {
+		return false
+	}
+	if x.Item = st; x.rocket != nil {
+		x.rocket.lasts = s.rocketLife(st)
+	}
+	if slot := s.wrapOf(e.Type); slot != entity.NoSlot {
+		e.Replace(slot, st)
+	}
+	return true
 }
 
 // ShootFrom is Shoot from the eyes of a being, the way it looks. lift raises the shot by some degrees.
@@ -212,6 +244,7 @@ var throws = map[key.Key]struct {
 	"minecraft:experience_bottle": {"minecraft:experience_bottle", 20, 0.7, "minecraft:entity.experience_bottle.throw"},
 	"minecraft:splash_potion":     {"minecraft:splash_potion", 20, 0.5, "minecraft:entity.splash_potion.throw"},
 	"minecraft:lingering_potion":  {"minecraft:lingering_potion", 20, 0.5, "minecraft:entity.lingering_potion.throw"},
+	"minecraft:wind_charge":       {"minecraft:wind_charge", 0, throwForce, "minecraft:entity.wind_charge.throw"},
 }
 
 // ThrowItem lets a player throw what it holds, such as a snowball. It returns false when that does not fly.
@@ -250,14 +283,14 @@ func (p *Player) slot(off bool) int {
 	return p.Held
 }
 
-// ammunition finds the arrows that a player would shoot: in its hands first, then anywhere.
-func (s *Entities) ammunition(p *Player) (slot int, ok bool) {
+// ammunition finds the arrows that a player would shoot: in its hands first, then anywhere. Rockets only count in a hand.
+func (s *Entities) ammunition(p *Player, rockets bool) (slot int, ok bool) {
 	fits := func(i int) bool {
 		st := p.Inventory.Get(i)
 		return st.Count > 0 && s.data.Tagged(itemTypes, "minecraft:arrows", st.Item)
 	}
 	for _, i := range [...]int{inventorySlots[OffHand], p.Held} {
-		if fits(i) {
+		if fits(i) || rockets && s.isItem(p.Inventory.Get(i), rocketItem) {
 			return i, true
 		}
 	}
@@ -271,13 +304,13 @@ func (s *Entities) ammunition(p *Player) (slot int, ok bool) {
 
 // CanDraw reports whether a player has something to shoot with its bow.
 func (s *Entities) CanDraw(p *Player) bool {
-	_, ok := s.ammunition(p)
+	_, ok := s.ammunition(p, false)
 	return ok || p.Abilities.Instabuild
 }
 
 // takeAmmunition finds what a player shoots with a weapon. free is set when it is not used up, slot is -1 when it comes from nowhere.
 func (s *Entities) takeAmmunition(p *Player, weapon item.Stack) (arrow item.Stack, slot int, free, ok bool) {
-	at, found := s.ammunition(p)
+	at, found := s.ammunition(p, s.isItem(weapon, crossbow))
 	if !found {
 		return s.one("minecraft:arrow"), -1, true, p.Abilities.Instabuild
 	}
@@ -331,7 +364,11 @@ func (s *Entities) collect(p *Player, e *entity.Entity, x *Projectile) {
 		return
 	}
 	if x.Pickup == Anybody && !p.Abilities.Instabuild {
-		if p.room(s, x.Item) <= 0 || p.Inventory.Give(x.Item, p.Held).Count > 0 {
+		if p.room(s, x.Item) <= 0 {
+			return
+		}
+		st, ok := s.env.Listener.Taking(p, e, x.Item, max(x.Item.Count-p.room(s, x.Item), 0))
+		if !ok || !alive(e) || !alive(p.Entity) || p.Dead() || p.Inventory.Give(st, p.Held).Count > 0 {
 			return
 		}
 	}
@@ -341,19 +378,25 @@ func (s *Entities) collect(p *Player, e *entity.Entity, x *Projectile) {
 
 // --- what they do when they land ----------------------------------------------------------------------------------------
 
-func hatches(s *Entities, e *entity.Entity, _ *Projectile, _ *entity.Entity) {
-	if s.rand.IntN(chickOdds) != 0 {
-		return
-	}
-	n := 1
+func hatches(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
+	b := Burst{N: 1, Shown: s.rand.IntN(chickOdds) == 0, Kind: s.Types.ID("minecraft:chicken")}
 	if s.rand.IntN(chickMany) == 0 {
-		n = 4
+		b.N = 4
 	}
-	kind := s.Types.ID("minecraft:chicken")
-	if kind == registry.None {
+	if !b.Shown {
+		b.N = 0
+	}
+	if p, ok := s.playerOf(s.shooterOf(e, x)); ok {
+		s.env.Listener.Bursting(e, p, victim, &b)
+	}
+	kind := b.Kind
+	if !b.Shown || !alive(e) || kind < 0 || int(kind) >= len(s.data.Entities) || !s.Types.Info(kind).Is("Mob") {
 		return
 	}
-	for range n {
+	for range min(b.N, mostChicks) {
+		if !alive(e) {
+			return
+		}
 		chick := s.newMob(kind, e.Body.Pos)
 		s.finish(chick, s.Level(e), Thrown)
 		s.SetGrowth(chick, -childhood)
@@ -380,9 +423,22 @@ func carries(s *Entities, e *entity.Entity, x *Projectile, _ *entity.Entity) {
 	s.Hurt(by, Source{Type: s.Damage(pearlFall).Type, Direct: e}, pearlHurt)
 }
 
-func teaches(s *Entities, e *entity.Entity, _ *Projectile, _ *entity.Entity) {
-	s.Award(s.Level(e), e.Body.Pos, 3+s.rand.Int32N(5)+s.rand.Int32N(5))
+func teaches(s *Entities, e *entity.Entity, _ *Projectile, victim *entity.Entity) {
+	b := Burst{N: 3 + s.rand.Int32N(5) + s.rand.Int32N(5), Shown: true}
+	s.env.Listener.Bursting(e, nil, victim, &b)
+	if !alive(e) {
+		return
+	}
+	if b.Shown {
+		s.happen(s.Level(e), blockAt(e.Body.Pos), "PARTICLES_SPELL_POTION_SPLASH", lessonTint)
+	}
+	s.Award(s.Level(e), e.Body.Pos, b.N)
 }
+
+const (
+	lessonTint = -13083194
+	mostChicks = 127
+)
 
 // evades lets an enderman jump away from something that flies at it.
 func (s *Entities) evades(e *entity.Entity, _ *Mob) bool {
@@ -399,15 +455,26 @@ func (s *Entities) evades(e *entity.Entity, _ *Mob) bool {
 
 // --- saved forms --------------------------------------------------------------------------------------------------------
 
-func (x *Projectile) save(s *Entities, _ *entity.Entity, c *nbt.Compound) {
+func (x *Projectile) save(s *Entities, e *entity.Entity, c *nbt.Compound) {
 	if x.Owner != (entity.UUID{}) {
 		c.Put("Owner", uuidInts(x.Owner))
 	}
 	note(c, "Fire", short(x.Fire), x.Fire == 0)
 	note(c, "LeftOwner", switched(x.away), !x.away)
 	if !x.flight.arrow {
-		if x.Item.Count > 0 {
+		switch {
+		case x.rocket != nil:
+			x.rocket.save(s, x, c)
+		case x.Item.Count > 0:
 			c.Put("Item", s.env.Items.Encode(x.Item))
+		}
+		if x.flight.push != 0 {
+			c.Put("acceleration_power", x.Push)
+		}
+		if x.flight.burns {
+			note(c, "ExplosionPower", int8(x.Power), s.Types.Info(e.Type).Class != "LargeFireball")
+			note(c, "yield", x.Power, true)
+			note(c, "incendiary", switched(x.Kindle), true)
 		}
 		return
 	}
@@ -443,8 +510,18 @@ func (s *Entities) loadProjectile(e *entity.Entity, c *nbt.Compound) {
 			x.loyalty = int32(min(max(s.env.Spells.Change(loot.ReturnSpeed, "", x.Weapon, 0, &loot.Context{Rand: s.rand}), 0), math.MaxInt8))
 		}
 	}
-	if x.Item = s.savedStack(c, name); x.Item.Count <= 0 {
+	x.Push = decimal(c, "acceleration_power", x.flight.push)
+	x.Power = float32(min(max(decimal(c, "yield", decimal(c, "ExplosionPower", 1)), 0), mostYield))
+	kindle, known := c.Bool("incendiary")
+	x.Kindle = kindle || !known
+	if s.isRocket(e.Type) {
+		name = savedRocket
+	}
+	if x.Item = s.savedStack(c, name); x.Item.Count <= 0 && x.flight.fallback != "" {
 		x.Item = s.one(x.flight.fallback)
+	}
+	if s.isRocket(e.Type) {
+		x.loadRocket(s, c)
 	}
 	x.away, _ = c.Bool("LeftOwner")
 	e.Logic = x

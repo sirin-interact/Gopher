@@ -49,7 +49,7 @@ func (o ops) EntityRemove(id int32) error {
 		return nil
 	}
 	o.api.free(e, 0)
-	l.Ents.Remove(e.ID, entity.Discarded)
+	o.api.game.Entities.Vanish(e)
 	o.api.goodbye(e)
 	return nil
 }

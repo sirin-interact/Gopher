@@ -170,7 +170,9 @@ func (g *Game) endNight(l *land) {
 		}
 	}
 	if (rules{g}).on(l.level, "minecraft:advance_weather") && l.sky.raining {
+		was := l.sky
 		l.sky.rain, l.sky.thunder, l.sky.raining, l.sky.thundering = 0, 0, false, false
+		g.askWeather(l, &was, "SLEEP")
 	}
 }
 

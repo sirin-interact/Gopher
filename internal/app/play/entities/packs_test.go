@@ -31,7 +31,12 @@ func newPackLab(t *testing.T, version string, sky *testSky) *lab {
 	if err != nil {
 		t.Fatal(err)
 	}
+	c, err := codec.New(codec.Config{Table: codec.NewTable(), Data: d, Packets: d.Packets})
+	if err != nil {
+		t.Fatal(err)
+	}
 	b := newLabWith(t, d, func(e *Env) {
+		e.Component = c.Component
 		e.Items, e.Loot, e.Sky, e.Shops = items, loot.New(book), sky, &testShop{}
 		e.Warn = func(err error) { t.Error(err) }
 	})
@@ -151,7 +156,7 @@ func TestAnimalsOfEveryVersion(t *testing.T) {
 
 func TestNothingIsLostInAnyVersion(t *testing.T) {
 	for _, version := range versions {
-		t.Run(version, func(t *testing.T) { newPackLab(t, version, &testSky{}).loseNothing() })
+		t.Run(version, func(t *testing.T) { newPackLab(t, version, &testSky{darkness: night}).loseNothing() })
 	}
 }
 
@@ -264,7 +269,7 @@ func TestOrnamentsOfEveryVersion(t *testing.T) {
 					on, side = geom.BlockPos{X: 2, Y: 63, Z: 3}, geom.Up
 				}
 				b.setPlace(p.Entity, geom.Vec3{X: float64(on.X), Y: 64, Z: 2.5}, geom.Rot{})
-				if !b.UseOn(p, false, on, side) {
+				if !b.UseOn(p, false, on, side, [3]float32{}) {
 					t.Fatalf("no %s", name)
 				}
 				if x, ok := last[*out.Sound](b.audience.near); !ok || x.ID == registry.None {

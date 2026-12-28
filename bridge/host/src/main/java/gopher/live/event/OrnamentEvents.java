@@ -19,7 +19,6 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.Hanging;
 import org.bukkit.entity.ItemFrame;
 import org.bukkit.entity.Player;
-import org.bukkit.event.entity.EntityPlaceEvent;
 import org.bukkit.event.entity.EntityUnleashEvent;
 import org.bukkit.event.entity.EntityUnleashEvent.UnleashReason;
 import org.bukkit.event.entity.PlayerLeashEntityEvent;
@@ -44,7 +43,6 @@ final class OrnamentEvents {
     static void register(EventBridge bridge) {
         bridge.on(Events.HangingPlace.NUMBER, OrnamentEvents::hung, HangingPlaceEvent.class);
         bridge.on(Events.HangingBreak.NUMBER, OrnamentEvents::unhung, HangingBreakEvent.class);
-        bridge.on(Events.EntityPlace.NUMBER, OrnamentEvents::placed, EntityPlaceEvent.class);
         bridge.on(Events.PlayerFrameChange.NUMBER, OrnamentEvents::framed, PlayerItemFrameChangeEvent.class);
         bridge.on(Events.PlayerArmorStand.NUMBER, OrnamentEvents::dressed, PlayerArmorStandManipulateEvent.class);
         bridge.on(Events.EntityLeash.NUMBER, OrnamentEvents::leashed, PlayerLeashEntityEvent.class);
@@ -76,12 +74,6 @@ final class OrnamentEvents {
         } catch (Throwable failure) {
             throw Failures.unchecked(failure);
         }
-    }
-
-    private static void placed(Events.EntityPlace e) {
-        Entity entity = Wire.entity(e.id(), Entity.class);
-        EventBridge.call(e, new EntityPlaceEvent(entity, Wire.player(e.p()), Wire.block(entity, e.block()),
-                face(e.face()), Wire.hand(e.hand())));
     }
 
     private static void framed(Events.PlayerFrameChange e) {

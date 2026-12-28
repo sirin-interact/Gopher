@@ -49,7 +49,7 @@ type known struct {
 
 	death, poof, drowning         registry.EntityEvent
 	hearts, happy, eatGrass, jump registry.EntityEvent
-	eaten, revived                registry.EntityEvent
+	eaten, revived, fireworks     registry.EntityEvent
 
 	dirt registry.State // 0 when there is none
 }
@@ -154,6 +154,7 @@ func (s *Entities) findKnown() (known, error) {
 	}{
 		{&k.death, "DEATH"}, {&k.poof, "POOF"}, {&k.drowning, "DROWN_PARTICLES"}, {&k.hearts, "IN_LOVE_HEARTS"}, {&k.happy, "VILLAGER_HAPPY"},
 		{&k.eatGrass, "EAT_GRASS"}, {&k.jump, "TELEPORT"}, {&k.eaten, "USE_ITEM_COMPLETE"}, {&k.revived, "PROTECTED_FROM_DEATH"},
+		{&k.fireworks, "FIREWORKS_EXPLODE"},
 	} {
 		var err error
 		if *w.to, err = s.data.EntityEvent(w.name); err != nil {

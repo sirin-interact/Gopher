@@ -177,13 +177,13 @@ func (s *Entities) tickLeads(*tick.Tick) {
 		}
 		for _, t := range slices.Clone(r.tied) {
 			if r.leads[t.e.ID] == t {
-				s.pull(r, t)
+				s.tug(r, t)
 			}
 		}
 	}
 }
 
-func (s *Entities) pull(r *room, t *lead) {
+func (s *Entities) tug(r *room, t *lead) {
 	e := t.e
 	drops := s.rule(r.Level, "minecraft:entity_drops")
 	if !alive(e) {

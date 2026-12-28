@@ -73,12 +73,22 @@ func (s *Entities) ages(e *entity.Entity, m *Mob, seconds int32) {
 }
 
 // Breed makes an animal look for a partner.
-func (s *Entities) Breed(e *entity.Entity) bool {
+func (s *Entities) Breed(e *entity.Entity) bool { return s.court(e, nil, item.Stack{}) }
+
+// court is Breed by a player with a meal.
+func (s *Entities) court(e *entity.Entity, p *Player, meal item.Stack) bool {
 	m, ok := e.Logic.(*Mob)
 	if !ok || !alive(e) || m.Dead() || m.kind == nil || !m.kind.breeds || m.Growth != 0 || m.Love > 0 {
 		return false
 	}
-	m.Love = inLove
+	ticks := int32(inLove)
+	if !s.env.Listener.Courting(e, p, &ticks) || !alive(e) {
+		return false
+	}
+	m.Love, m.fed, m.meal = ticks, 0, meal
+	if p != nil {
+		m.fed = p.ID
+	}
 	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.hearts})
 	return true
 }
@@ -97,13 +107,22 @@ func givesBirth(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	s.SetGrowth(child, -childhood)
 	s.inherit(child, e, o)
 	s.present(child, child.Logic.(*Mob))
+	child.Dim = e.Dim
+	feeder, points := s.roomOf(e).ents.ByID(m.fed), 1+s.rand.Int32N(birthWorth)
+	if feeder == nil {
+		feeder = s.roomOf(e).ents.ByID(x.fed)
+	}
+	if !s.env.Listener.Breeding(child, e, o, feeder, m.meal, &points) || !alive(e) || !alive(o) {
+		m.Love, x.Love = 0, 0
+		return
+	}
 	m.Growth, x.Growth, m.Love, x.Love = recovery, recovery, 0, 0
-	if !s.appear(child, s.Level(e), Bred) {
+	if !alive(child) || !s.appear(child, s.Level(e), Bred) || !alive(e) {
 		return
 	}
 	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.hearts})
 	if level := s.Level(e); level != nil && s.rule(level, "minecraft:mob_drops") {
-		s.Award(level, e.Body.Pos, 1+s.rand.Int32N(birthWorth))
+		s.Award(level, e.Body.Pos, points)
 	}
 }
 
@@ -186,7 +205,7 @@ func bites(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 			return
 		}
 	}
-	if x, ok := m.Nature.(*Sheep); ok {
+	if x, ok := m.Nature.(*Sheep); ok && (!x.Sheared || s.env.Listener.Regrowing(e)) && s.in(r, e) {
 		x.Sheared = false
 		x.show(s, e)
 	}
@@ -213,7 +232,7 @@ func (s *Entities) change(e *entity.Entity, at geom.BlockPos, to registry.State)
 }
 
 // Shear takes the wool of a sheep. It returns false when there is none.
-func (s *Entities) Shear(e *entity.Entity, tool item.Stack) bool {
+func (s *Entities) Shear(e *entity.Entity, by *Shears) bool {
 	m, ok := e.Logic.(*Mob)
 	if !ok || !alive(e) {
 		return false
@@ -222,11 +241,17 @@ func (s *Entities) Shear(e *entity.Entity, tool item.Stack) bool {
 	if !ok || x.Sheared || m.Baby() || m.Dead() {
 		return false
 	}
+	by.Drops = s.roll(e, "minecraft:shearing/sheep", Occasion{Tool: by.Tool})
+	if !s.env.Listener.Shearing(e, by) || !alive(e) || x.Sheared {
+		return false
+	}
 	s.play(e, "minecraft:entity.sheep.shear", 1, 1, true)
-	drops := s.roll(e, "minecraft:shearing/sheep", Occasion{Tool: tool})
 	x.Sheared = true
 	x.show(s, e)
-	for _, st := range drops {
+	for _, st := range by.Drops {
+		if !alive(e) {
+			break
+		}
 		up := e.Body.Pos
 		up.Y++
 		spread := func() float64 { return (s.rand.Float64() - s.rand.Float64()) * 0.1 }
@@ -236,13 +261,13 @@ func (s *Entities) Shear(e *entity.Entity, tool item.Stack) bool {
 }
 
 // Dye gives a sheep another color.
-func (s *Entities) Dye(e *entity.Entity, color uint8) bool {
+func (s *Entities) Dye(e *entity.Entity, p *Player, color uint8) bool {
 	m, ok := e.Logic.(*Mob)
 	if !ok || !alive(e) || m.Dead() {
 		return false
 	}
 	x, ok := m.Nature.(*Sheep)
-	if !ok || x.Sheared || x.Color == color&woolBits {
+	if !ok || x.Sheared || x.Color == color&woolBits || !s.env.Listener.Dyeing(e, p, &color) || !alive(e) {
 		return false
 	}
 	x.Color = color & woolBits
@@ -340,12 +365,12 @@ func (s *Entities) Interact(p *Player, e *entity.Entity, t Touch) bool {
 	case s.isItem(st, "minecraft:name_tag"):
 		return s.christen(e, m, st, use)
 	case m.kind != nil && m.kind.eats(st):
-		return s.feed(e, m, use)
-	case s.isItem(st, "minecraft:shears") && s.Shear(e, st):
+		return s.feed(p, e, m, st, use)
+	case s.isItem(st, "minecraft:shears") && s.Shear(e, &Shears{By: p, Off: t.Off, Tool: st}):
 		s.blunt(p, slot, st, 1)
 		return true
 	case s.data.Items[st.Item].Dye != registry.None:
-		if s.Dye(e, uint8(s.data.Items[st.Item].Dye)) {
+		if s.Dye(e, p, uint8(s.data.Items[st.Item].Dye)) {
 			use()
 			return true
 		}
@@ -369,9 +394,9 @@ func (s *Entities) Interact(p *Player, e *entity.Entity, t Touch) bool {
 	return s.interactWith(p, e, m, t)
 }
 
-func (s *Entities) feed(e *entity.Entity, m *Mob, use func()) bool {
+func (s *Entities) feed(p *Player, e *entity.Entity, m *Mob, st item.Stack, use func()) bool {
 	switch {
-	case m.Growth == 0 && m.kind.breeds && s.Breed(e):
+	case m.Growth == 0 && m.kind.breeds && s.court(e, p, st):
 	case m.Baby() && !s.locked(e):
 		s.ages(e, m, max(-m.Growth/perSecond/mealShare, 1))
 		s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.happy})

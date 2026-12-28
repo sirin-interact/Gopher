@@ -130,7 +130,7 @@ func TestFrames(t *testing.T) {
 	p, _ := b.join("Anna", 0.5, 64, 1.5)
 	wall := geom.BlockPos{X: 0, Y: 65, Z: -1}
 	b.holdsNow(p, "item_frame", 3)
-	if !b.UseOn(p, false, wall, geom.South) {
+	if !b.UseOn(p, false, wall, geom.South, [3]float32{}) {
 		t.Fatal("no frame on the wall")
 	}
 	c.heard(t, "place")
@@ -141,7 +141,7 @@ func TestFrames(t *testing.T) {
 	near(t, "z", e.Body.Pos.Z, 0.03125)
 	equal(t, "the block clients hear of", e.Body.Hold.Block, geom.BlockPos{X: 0, Y: 65, Z: 0})
 	equal(t, "data", b.Data(e), int32(geom.South))
-	if b.UseOn(p, false, wall, geom.South) {
+	if b.UseOn(p, false, wall, geom.South, [3]float32{}) {
 		t.Error("two frames in one place")
 	}
 	c.said = nil
@@ -277,7 +277,7 @@ func TestFramesOnTheFloor(t *testing.T) {
 	b, _, _ := newGallery(t)
 	p, _ := b.join("Anna", 2.5, 64, 3.5)
 	b.holdsNow(p, "item_frame", 9)
-	if !b.UseOn(p, false, geom.BlockPos{X: 2, Y: 63, Z: 2}, geom.Up) {
+	if !b.UseOn(p, false, geom.BlockPos{X: 2, Y: 63, Z: 2}, geom.Up, [3]float32{}) {
 		t.Fatal("no frame on the floor")
 	}
 	e := b.must("ItemFrame")
@@ -289,16 +289,16 @@ func TestFramesOnTheFloor(t *testing.T) {
 	near(t, "width with a map", box.Max.X-box.Min.X, 1)
 	near(t, "height with a map", box.Max.Y-box.Min.Y, 0.0625)
 	// Maps of neighbours touch and do not get into each other's way.
-	if !b.UseOn(p, false, geom.BlockPos{X: 1, Y: 63, Z: 2}, geom.Up) {
+	if !b.UseOn(p, false, geom.BlockPos{X: 1, Y: 63, Z: 2}, geom.Up, [3]float32{}) {
 		t.Error("no frame next to a map")
 	}
 	b.holdsNow(p, "painting", 1)
-	if b.UseOn(p, false, geom.BlockPos{X: 0, Y: 63, Z: 2}, geom.Up) {
+	if b.UseOn(p, false, geom.BlockPos{X: 0, Y: 63, Z: 2}, geom.Up, [3]float32{}) {
 		t.Error("a painting on the floor")
 	}
 	b.SetMode(p, Adventure)
 	b.holdsNow(p, "item_frame", 9)
-	if b.UseOn(p, false, geom.BlockPos{X: 0, Y: 63, Z: 2}, geom.Up) {
+	if b.UseOn(p, false, geom.BlockPos{X: 0, Y: 63, Z: 2}, geom.Up, [3]float32{}) {
 		t.Error("an adventurer hangs up a frame")
 	}
 }
@@ -307,7 +307,7 @@ func TestPaintingsAreAsLargeAsTheyCan(t *testing.T) {
 	b, _, _ := newGallery(t)
 	p, _ := b.join("Anna", 0.5, 64, 2.5)
 	b.holdsNow(p, "painting", 9)
-	if !b.UseOn(p, false, geom.BlockPos{X: 0, Y: 65, Z: -1}, geom.South) {
+	if !b.UseOn(p, false, geom.BlockPos{X: 0, Y: 65, Z: -1}, geom.South, [3]float32{}) {
 		t.Fatal("no painting")
 	}
 	e := b.must("Painting")
@@ -322,17 +322,17 @@ func TestPaintingsAreAsLargeAsTheyCan(t *testing.T) {
 	if v, _ := saved.String("variant"); v != "minecraft:pointer" {
 		t.Errorf("variant %q", v)
 	}
-	if b.UseOn(p, false, geom.BlockPos{X: 2, Y: 66, Z: -1}, geom.South) {
+	if b.UseOn(p, false, geom.BlockPos{X: 2, Y: 66, Z: -1}, geom.South, [3]float32{}) {
 		t.Error("a painting over another one")
 	}
-	if !b.UseOn(p, false, geom.BlockPos{X: -2, Y: 65, Z: -1}, geom.South) {
+	if !b.UseOn(p, false, geom.BlockPos{X: -2, Y: 65, Z: -1}, geom.South, [3]float32{}) {
 		t.Error("no room for a small one")
 	}
 	b.Attack(p, e)
 	equal(t, "paintings", b.dropped()["minecraft:painting"], 1)
 
 	p.Inventory.Set(p.Held, b.env.Items.With(b.stack("painting", 1), b.data.ID(components, "minecraft:painting/variant"), "minecraft:earth"))
-	if !b.UseOn(p, false, geom.BlockPos{X: 1, Y: 65, Z: -1}, geom.South) {
+	if !b.UseOn(p, false, geom.BlockPos{X: 1, Y: 65, Z: -1}, geom.South, [3]float32{}) {
 		t.Fatal("no painting of the item's variant")
 	}
 	found := false
@@ -388,10 +388,10 @@ func TestPuttingUpAStand(t *testing.T) {
 	b.env.Items.With(named, b.data.ID(components, "minecraft:entity_data"), nil)
 	p.Inventory.Set(p.Held, named)
 	floor := geom.BlockPos{X: 0, Y: 63, Z: 2}
-	if b.UseOn(p, false, floor, geom.Down) {
+	if b.UseOn(p, false, floor, geom.Down, [3]float32{}) {
 		t.Error("a stand below a block")
 	}
-	if !b.UseOn(p, false, floor, geom.Up) {
+	if !b.UseOn(p, false, floor, geom.Up, [3]float32{}) {
 		t.Fatal("no stand")
 	}
 	c.heard(t, "place")
@@ -401,7 +401,7 @@ func TestPuttingUpAStand(t *testing.T) {
 	if name, _ := e.Meta[b.known.customName].(*text.Text); name == nil || name.Value != "Bob" {
 		t.Errorf("its name is %v", name)
 	}
-	if b.UseOn(p, false, floor, geom.Up) {
+	if b.UseOn(p, false, floor, geom.Up, [3]float32{}) {
 		t.Error("a stand inside of another one")
 	}
 	c.said = nil

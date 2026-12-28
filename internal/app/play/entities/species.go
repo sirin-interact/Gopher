@@ -115,7 +115,7 @@ func newKinds() map[string]*species {
 func (s *Entities) readKinds() {
 	known := newKinds()
 	s.kinds = make([]*species, len(s.data.Entities))
-	s.classes = map[string][]registry.ID{}
+	s.classes, s.carriers = map[string][]registry.ID{}, nil
 	flights := newFlights()
 	s.flights = make([]*flight, len(s.data.Entities))
 	for i := range s.data.Entities {
@@ -124,6 +124,9 @@ func (s *Entities) readKinds() {
 		if k := known[info.Class]; k != nil {
 			k.food = s.data.Tags[itemTypes][k.diet]
 			s.kinds[i] = k
+		}
+		if slotsOn(info) > 0 {
+			s.carriers = append(s.carriers, registry.ID(i))
 		}
 		for _, class := range info.Classes {
 			s.classes[class] = append(s.classes[class], registry.ID(i))

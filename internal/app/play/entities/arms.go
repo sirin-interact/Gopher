@@ -53,13 +53,20 @@ const (
 	loadedPart
 	scalePart
 	bookPart
+	namePart
+	rocketPart
+	rangePart
+	piercingPart
+	kineticPart
+	readyPart
 	itemParts
 )
 
 var partNames = [itemParts]key.Key{
 	"minecraft:food", "minecraft:consumable", "minecraft:use_remainder", "minecraft:use_cooldown", "minecraft:blocks_attacks", "minecraft:weapon", "minecraft:equippable",
 	"minecraft:death_protection", "minecraft:potion_contents", "minecraft:suspicious_stew_effects", "minecraft:charged_projectiles", "minecraft:potion_duration_scale",
-	"minecraft:written_book_content",
+	"minecraft:written_book_content", "minecraft:custom_name", "minecraft:fireworks",
+	"minecraft:attack_range", "minecraft:piercing_weapon", "minecraft:kinetic_weapon", "minecraft:minimum_attack_charge",
 }
 
 // readParts finds the components of the plain items.
@@ -133,13 +140,21 @@ func (s *Entities) compoundPart(st item.Stack, p part) *nbt.Compound {
 // breakings are the events that show how a worn or held item breaks.
 var breakings = [gearSlots]string{"MAINHAND_BREAK", "OFFHAND_BREAK", "FEET_BREAK", "LEGS_BREAK", "CHEST_BREAK", "HEAD_BREAK", "BODY_BREAK", "SADDLE_BREAK"}
 
-// wornDown returns what is left of an item after some use, and whether it broke.
-func (s *Entities) wornDown(st item.Stack, points int32) (left item.Stack, broke bool) {
+// wearOf returns how many points an item loses by some use, as far as its enchantments do not prevent it.
+func (s *Entities) wearOf(st item.Stack, points int32) int32 {
 	if points <= 0 || st.Count <= 0 || !s.env.Items.Damageable(st) {
-		return st, false
+		return 0
 	}
 	x := &loot.Context{Rand: s.rand, Tool: st}
-	points = int32(min(s.env.Spells.Change(loot.ItemWear, "", st, float32(points), x), math.MaxInt32/2))
+	return int32(min(s.env.Spells.Change(loot.ItemWear, "", st, float32(points), x), math.MaxInt32/2))
+}
+
+// wornDown returns what is left of an item after some use, and whether it broke.
+func (s *Entities) wornDown(st item.Stack, points int32) (left item.Stack, broke bool) {
+	return s.lessened(st, s.wearOf(st, points))
+}
+
+func (s *Entities) lessened(st item.Stack, points int32) (left item.Stack, broke bool) {
 	if points <= 0 {
 		return st, false
 	}
@@ -160,7 +175,18 @@ func (s *Entities) wearSlot(p *Player, slot int, gear uint8, was item.Stack, poi
 	if p.Abilities.Instabuild || st.Count <= 0 || st.Item != was.Item {
 		return
 	}
-	left, broke := s.wornDown(st, points)
+	lost := s.wearOf(st, points)
+	if lost <= 0 {
+		return
+	}
+	if lost = s.env.Listener.Wearing(p, st, gear, points, lost); p.Inventory.Get(slot) != st {
+		// The listener may have changed the item, but only the same kind of tool wears off.
+		if now := p.Inventory.Get(slot); now.Item != st.Item || now.Count <= 0 {
+			return
+		}
+		st = p.Inventory.Get(slot)
+	}
+	left, broke := s.lessened(st, min(lost, math.MaxInt32/2))
 	if left != st {
 		p.Inventory.Set(slot, left)
 	}
@@ -254,7 +280,7 @@ func (s *Entities) aftermath(victim *entity.Entity, src Source, weapon item.Stac
 		case loot.Hurts:
 			s.Hurt(to, Source{Type: d.Damage, By: d.owner}, d.Amount)
 		case loot.Afflicts:
-			s.AddEffect(to, Effect{ID: d.Effect, Level: d.Level, Ticks: int32(d.Amount * perSecond), Flags: Visible | Icon})
+			s.AddEffect(to, Effect{ID: d.Effect, Level: d.Level, Ticks: int32(d.Amount * perSecond), Flags: Visible | Icon}, ByHit, d.owner)
 		case loot.WearsOff:
 			if p, ok := d.owner.Logic.(*Player); ok {
 				slot := inventorySlots[d.gear]

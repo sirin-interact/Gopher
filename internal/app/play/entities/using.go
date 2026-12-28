@@ -25,6 +25,7 @@ const (
 	aimsTrident
 	holdsShield
 	looksThrough
+	holdsSpear
 )
 
 // using is the item that a player uses at the moment.
@@ -75,13 +76,19 @@ func (s *Entities) UseItem(p *Player, off bool) bool {
 		if s.loaded(st) {
 			return s.shootCrossbow(p, off, st)
 		}
-		return s.CanDraw(p) && s.begin(p, using{what: loadsCrossbow, off: off, st: st, lasts: forEver})
+		_, rocket := s.ammunition(p, true)
+		return (rocket || s.CanDraw(p)) && s.begin(p, using{what: loadsCrossbow, off: off, st: st, lasts: forEver})
 	case name == trident:
 		return s.begin(p, using{what: aimsTrident, off: off, st: st, lasts: forEver})
 	case s.part(st, shieldPart) != nil:
 		return s.begin(p, using{what: holdsShield, off: off, st: st, lasts: forEver})
 	case name == "minecraft:spyglass":
 		return s.begin(p, using{what: looksThrough, off: off, st: st, lasts: spyglass})
+	case s.part(st, kineticPart) != nil:
+		p.touched = p.touched[:0]
+		return s.begin(p, using{what: holdsSpear, off: off, st: st, lasts: forEver})
+	case name == rocketItem:
+		return s.pull(p, off, st)
 	case s.part(st, bookPart) != nil:
 		p.send(&out.OpenBook{Off: off})
 		return true
@@ -89,7 +96,7 @@ func (s *Entities) UseItem(p *Player, off bool) bool {
 		s.coolDown(p, st)
 		return true
 	}
-	return s.putOn(p, slot, st) || s.launchBoat(p, slot, st)
+	return s.putOn(p, slot, st) || s.launchBoat(p, off, st)
 }
 
 func (s *Entities) begin(p *Player, u using) bool {
@@ -153,6 +160,9 @@ func (s *Entities) tickUsing(p *Player) {
 	u.st = now
 	if u.ticks++; u.what == consumes && u.ticks > int32(float64(u.lasts)*quietShare) && u.ticks%chewEvery == 0 {
 		s.chew(p, u.st, 0.5)
+	}
+	if u.what == holdsSpear {
+		s.charge(p, u.st, u.ticks)
 	}
 	if u.ticks < u.lasts {
 		return
@@ -251,12 +261,19 @@ func (s *Entities) digestMeal(p *Player, st item.Stack) {
 		x := Effect{ID: s.data.ID(effectTypes, canonical(first(c.String("id")))), Ticks: number(c, "duration", 160), Flags: Visible | Icon}
 		list = append(list, x)
 	}
-	s.drink(p.Entity, list)
-	s.workOf(p.Entity, first(s.compoundPart(st, consumablePart).List("on_consume_effects")))
+	why := ByFood
+	switch s.data.Items[st.Item].Key {
+	case "minecraft:potion":
+		why = ByDrink
+	case "minecraft:milk_bucket":
+		why = ByMilk
+	}
+	s.drink(p.Entity, list, why)
+	s.workOf(p.Entity, first(s.compoundPart(st, consumablePart).List("on_consume_effects")), why)
 }
 
 // workOf carries out what a component says about effects on whoever has consumed it.
-func (s *Entities) workOf(e *entity.Entity, list *nbt.List) {
+func (s *Entities) workOf(e *entity.Entity, list *nbt.List, why Dose) {
 	for c := range compounds(list) {
 		if !alive(e) || LivingOf(e).Dead() {
 			return
@@ -266,17 +283,17 @@ func (s *Entities) workOf(e *entity.Entity, list *nbt.List) {
 			if s.rand.Float64() < decimal(c, "probability", 1) {
 				for one := range compounds(first(c.List("effects"))) {
 					if x, ok := s.ReadEffect(one); ok {
-						s.AddEffect(e, x)
+						s.AddEffect(e, x, why, nil)
 					}
 				}
 			}
 		case "minecraft:remove_effects":
 			v, _ := c.Get("effects")
 			for _, id := range s.named(effectTypes, v) {
-				s.RemoveEffect(e, id)
+				s.RemoveEffect(e, id, why)
 			}
 		case "minecraft:clear_all_effects":
-			s.ClearEffects(e)
+			s.ClearEffects(e, why)
 		case "minecraft:teleport_randomly":
 			s.scatter(e, decimal(c, "diameter", 16))
 		case "minecraft:play_sound":
@@ -461,12 +478,15 @@ func (s *Entities) shootCrossbow(p *Player, off bool, st item.Stack) bool {
 	}
 	slot := p.slot(off)
 	p.Inventory.Set(slot, s.withPart(st, loadedPart, nbt.NewList(nbt.CompoundKind)))
-	flew := false
+	flew, wear := false, int32(1)
 	look := p.Body.Rot
 	for i, arrow := range arrows {
 		shot := Shot{Kind: s.arrowKind(arrow), Item: arrow, Weapon: st, Force: crossbowForce, Spread: 1, Crit: true, Pickup: Anybody}
 		if i > 0 || p.Abilities.Instabuild {
 			shot.Pickup = CreativeOnly
+		}
+		if s.isItem(arrow, rocketItem) {
+			shot.Kind, shot.Force, wear = s.Types.ID(rocketItem), rocketForce, rocketWear
 		}
 		// The arrows of a volley fly to the middle, to one side, to the other and so on.
 		turn := float32((i+1)/2) * crossbowPitch
@@ -482,7 +502,7 @@ func (s *Entities) shootCrossbow(p *Player, off bool, st item.Stack) bool {
 	}
 	if flew {
 		s.play(p.Entity, "minecraft:item.crossbow.shoot", 1, 1, true)
-		s.blunt(p, slot, st, int32(max(len(arrows), 1)))
+		s.blunt(p, slot, st, wear*int32(max(len(arrows), 1)))
 	}
 	return true
 }
@@ -557,7 +577,7 @@ func (s *Entities) shielded(e *entity.Entity, src *Source, h *hurt, amount float
 	by := src.By
 	if by != nil && missile == nil && alive(by) && (src.Direct == nil || src.Direct == by) {
 		if l := LivingOf(by); l != nil {
-			s.Knock(by, l, 0.5, e.Body.Pos.X-by.Body.Pos.X, e.Body.Pos.Z-by.Body.Pos.Z)
+			s.Knock(by, l, e, ShovedByShield, 0.5, e.Body.Pos.X-by.Body.Pos.X, e.Body.Pos.Z-by.Body.Pos.Z)
 			if seconds := decimal(s.compoundPart(held(by), weaponPart), "disable_blocking_for_seconds", 0); seconds > 0 {
 				s.SetCooldown(p, s.groupOf(st), int32(seconds*perSecond))
 				s.StopUsing(p)
@@ -602,7 +622,7 @@ func (s *Entities) savedByTotem(e *entity.Entity, l *Living, h *hurt) bool {
 		})
 	}
 	s.SetHealth(e, 1)
-	s.workOf(e, first(s.compoundPart(st, totemPart).List("death_effects")))
+	s.workOf(e, first(s.compoundPart(st, totemPart).List("death_effects")), ByTotem)
 	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.revived})
 	return true
 }
@@ -629,8 +649,8 @@ func shrunk(st item.Stack) item.Stack {
 
 // --- entities out of items ----------------------------------------------------------------------------------------------
 
-// UseOn lets a player use what it holds on the side of a block: eggs hatch there, frames hang, and minecarts stand on rails.
-func (s *Entities) UseOn(p *Player, off bool, at geom.BlockPos, side geom.Face) bool {
+// UseOn lets a player use what it holds on the side of a block: eggs hatch there, frames hang, minecarts stand on rails, and rockets start.
+func (s *Entities) UseOn(p *Player, off bool, at geom.BlockPos, side geom.Face, cursor [3]float32) bool {
 	slot := p.slot(off)
 	st := p.Inventory.Get(slot)
 	if !alive(p.Entity) || p.Dead() || p.Mode == Spectator || st.Count <= 0 {
@@ -654,6 +674,19 @@ func (s *Entities) UseOn(p *Player, off bool, at geom.BlockPos, side geom.Face) 
 	if s.isItem(st, "minecraft:lead") {
 		return s.Tie(p, at, off)
 	}
+	if s.isItem(st, rocketItem) {
+		spot := geom.Vec3{X: float64(at.X), Y: float64(at.Y), Z: float64(at.Z)}
+		for i, to := range [...]*float64{&spot.X, &spot.Y, &spot.Z} {
+			if v := cursor[i]; v >= 0 && v <= 1 {
+				*to += float64(v)
+			}
+		}
+		if !s.setOff(p, st, spot, side) {
+			return false
+		}
+		p.use(slot, st)
+		return true
+	}
 	kind := s.Types.ID(s.data.Items[st.Item].Key)
 	if kind == registry.None {
 		return false
@@ -671,7 +704,7 @@ func (s *Entities) UseOn(p *Player, off bool, at geom.BlockPos, side geom.Face) 
 	if s.tracks[state].rise != 0 {
 		spot.Y += 0.5
 	}
-	if s.Launch(r.Level, kind, spot, 0) == nil {
+	if s.launch(r.Level, kind, spot, 0, st, func(e *entity.Entity) bool { return s.env.Listener.Setting(p, e, at, side, off) }) == nil {
 		return false
 	}
 	p.use(slot, st)
@@ -689,7 +722,7 @@ const (
 )
 
 // launchBoat puts the boat in a hand where its player looks, on the ground or on water.
-func (s *Entities) launchBoat(p *Player, slot int, st item.Stack) bool {
+func (s *Entities) launchBoat(p *Player, off bool, st item.Stack) bool {
 	kind := s.Types.ID(s.data.Items[st.Item].Key)
 	if kind == registry.None || !s.Types.Info(kind).Is("AbstractBoat") {
 		return false
@@ -714,9 +747,15 @@ func (s *Entities) launchBoat(p *Player, slot int, st item.Stack) bool {
 			break
 		}
 	}
-	if !found || s.Launch(r.Level, kind, at, p.Body.Rot.Yaw) == nil {
+	side, clicked := geom.Up, blockAt(at)
+	if hit.At == at {
+		side, clicked = hit.Face, hit.Block
+	}
+	if !found || s.launch(r.Level, kind, at, p.Body.Rot.Yaw, st, func(e *entity.Entity) bool {
+		return s.env.Listener.Setting(p, e, clicked, side, off)
+	}) == nil || p.Inventory.Get(p.slot(off)) != st {
 		return false
 	}
-	p.use(slot, st)
+	p.use(p.slot(off), st)
 	return true
 }

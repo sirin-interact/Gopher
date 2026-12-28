@@ -30,6 +30,7 @@ type Env struct {
 	Spells   Spells      // nil when enchantments do nothing
 	Loot     Loot        // nil when beings leave nothing
 	Shops    Shops       // nil when nobody can trade
+	Stores   Stores      // nil when vehicles carry nothing
 	Sky      Sky         // nil for a sunny day that never ends
 	Blasts   Blasts      // nil when nothing explodes
 	Ground   Ground      // nil when changed blocks concern nobody
@@ -85,6 +86,10 @@ type Feeling interface {
 	Land(l *tick.Level, at geom.BlockPos, e *entity.Entity, fallen float64)
 	// Strike tells a block that a projectile has hit it.
 	Strike(l *tick.Level, at geom.BlockPos, side geom.Face, where geom.Vec3, by *entity.Entity)
+	// Siphon lets a minecart with a hopper take one item from the container above, or from the ground.
+	Siphon(l *tick.Level, cart *entity.Entity) bool
+	// Kindle lights a fire at a place that is empty.
+	Kindle(l *tick.Level, at geom.BlockPos, by *entity.Entity)
 }
 
 type Rules interface {
@@ -125,6 +130,7 @@ type Entities struct {
 	lawn      []bool                   // grass, by block
 	fodder    []bool                   // what sheep eat, by block
 	tracks    map[registry.State]*track
+	carriers  []registry.ID // entity types that carry something
 	jobs      []registry.ID // professions that blocks lead to, by block
 	habitats  []habitat     // by biome
 	rolling   loot.Context

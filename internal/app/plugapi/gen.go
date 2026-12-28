@@ -11,12 +11,14 @@ import (
 )
 
 type (
-	Loc        = event.Loc
-	EntityInfo = event.EntityInfo
-	PlayerInfo = event.PlayerInfo
-	Profile    = event.Profile
-	Prop       = event.Prop
-	BlockSet   = event.BlockSet
+	Loc          = event.Loc
+	EntityInfo   = event.EntityInfo
+	PlayerInfo   = event.PlayerInfo
+	Profile      = event.Profile
+	Prop         = event.Prop
+	BlockSet     = event.BlockSet
+	EffectState  = event.EffectState
+	EnchantOffer = event.EnchantOffer
 )
 
 type WorldInfo struct {
@@ -907,6 +909,140 @@ var namesToggle = [...]string{"sneak", "sprint", "flight"}
 func (v Toggle) String() string {
 	if int(v) < len(namesToggle) {
 		return namesToggle[v]
+	}
+	return "unknown"
+}
+
+type Learning uint8
+
+const (
+	LearningOrb Learning = iota
+	LearningPoints
+	LearningLevel
+)
+
+var namesLearning = [...]string{"orb", "points", "level"}
+
+func (v Learning) String() string {
+	if int(v) < len(namesLearning) {
+		return namesLearning[v]
+	}
+	return "unknown"
+}
+
+type Husbandry uint8
+
+const (
+	HusbandryDye Husbandry = iota
+	HusbandryRegrow
+	HusbandryLove
+	HusbandryBreed
+)
+
+var namesHusbandry = [...]string{"dye", "regrow", "love", "breed"}
+
+func (v Husbandry) String() string {
+	if int(v) < len(namesHusbandry) {
+		return namesHusbandry[v]
+	}
+	return "unknown"
+}
+
+type Cooking uint8
+
+const (
+	CookingBurn Cooking = iota
+	CookingStart
+	CookingFinish
+)
+
+var namesCooking = [...]string{"burn", "start", "finish"}
+
+func (v Cooking) String() string {
+	if int(v) < len(namesCooking) {
+		return namesCooking[v]
+	}
+	return "unknown"
+}
+
+type Effected uint8
+
+const (
+	EffectedAdded Effected = iota
+	EffectedChanged
+	EffectedCleared
+	EffectedRemoved
+)
+
+var namesEffected = [...]string{"added", "changed", "cleared", "removed"}
+
+func (v Effected) String() string {
+	if int(v) < len(namesEffected) {
+		return namesEffected[v]
+	}
+	return "unknown"
+}
+
+type PackStatus uint8
+
+const (
+	PackStatusSuccessfullyLoaded PackStatus = iota
+	PackStatusDeclined
+	PackStatusFailedDownload
+	PackStatusAccepted
+	PackStatusDownloaded
+	PackStatusInvalidUrl
+	PackStatusFailedReload
+	PackStatusDiscarded
+)
+
+var namesPackStatus = [...]string{"successfullyLoaded", "declined", "failedDownload", "accepted", "downloaded", "invalidUrl", "failedReload", "discarded"}
+
+func (v PackStatus) String() string {
+	if int(v) < len(namesPackStatus) {
+		return namesPackStatus[v]
+	}
+	return "unknown"
+}
+
+type PortalReason uint8
+
+const (
+	PortalReasonFire PortalReason = iota
+	PortalReasonNetherPair
+	PortalReasonEndPlatform
+)
+
+var namesPortalReason = [...]string{"fire", "netherPair", "endPlatform"}
+
+func (v PortalReason) String() string {
+	if int(v) < len(namesPortalReason) {
+		return namesPortalReason[v]
+	}
+	return "unknown"
+}
+
+type Cauldron uint8
+
+const (
+	CauldronBucketFill Cauldron = iota
+	CauldronBucketEmpty
+	CauldronBottleFill
+	CauldronBottleEmpty
+	CauldronBannerWash
+	CauldronArmorWash
+	CauldronShulkerWash
+	CauldronExtinguish
+	CauldronEvaporate
+	CauldronNaturalFill
+	CauldronUnknown
+)
+
+var namesCauldron = [...]string{"bucketFill", "bucketEmpty", "bottleFill", "bottleEmpty", "bannerWash", "armorWash", "shulkerWash", "extinguish", "evaporate", "naturalFill", "unknown"}
+
+func (v Cauldron) String() string {
+	if int(v) < len(namesCauldron) {
+		return namesCauldron[v]
 	}
 	return "unknown"
 }

@@ -168,7 +168,19 @@ func (l *level) swapFor(c *Click, to item.Stack) {
 
 func (l *level) wearOut(c *Click, points int32) {
 	if !c.By.Creative() {
-		c.By.SetHeld(c.Off, l.b.env.Items.Wear(c.By.Held(c.Off), points))
+		l.b.wear(c.By, c.Off, c.By.Held(c.Off), points)
+	}
+}
+
+func (b *Blocks) wear(p Player, off bool, held item.Stack, points int32) {
+	lost := b.env.Items.Wear(held, points)
+	if lost <= 0 {
+		return
+	}
+	lost = b.env.Listener.Wearing(p, off, points, lost)
+	// The listener may have changed the item, but only the same kind of tool wears off.
+	if now := p.Held(off); lost > 0 && now.Item == held.Item && now.Count > 0 {
+		p.SetHeld(off, b.env.Items.Worn(now, lost))
 	}
 }
 

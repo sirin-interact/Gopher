@@ -103,6 +103,7 @@ func (s *Entities) exit(e *entity.Entity, why entity.Removal) {
 	if p, ok := e.Logic.(*Player); ok {
 		r.players = slices.DeleteFunc(r.players, func(o *Player) bool { return o == p })
 	}
+	s.empty(e, r.Level, why)
 }
 
 // Move puts an entity somewhere else without asking a plugin or telling a client. In another level it is a new entity,
@@ -170,8 +171,17 @@ func (s *Entities) SetVelocity(e *entity.Entity, v geom.Vec3) {
 	if !ok {
 		return
 	}
+	p, ok := e.Logic.(*Player)
+	if ok {
+		if v, ok = s.env.Listener.Hurling(p, v); !ok || !alive(e) {
+			return
+		}
+		if v, ok = limited(v); !ok {
+			return
+		}
+	}
 	edit(e, func(b *entity.Body) { b.Vel = v })
-	if p, ok := e.Logic.(*Player); ok {
+	if p != nil {
 		p.send(&out.EntityVelocity{ID: int32(e.ID), Vel: v})
 	}
 }

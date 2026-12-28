@@ -1,6 +1,8 @@
 package blocks
 
 import (
+	"strings"
+
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -50,8 +52,10 @@ func useCauldronWith(l *level, p pos, s state, c *Click) result {
 	id := c.Stack.Item
 	empty, water, lava, snow := l.b.is(s, k.cauldron), l.b.is(s, k.waterCauldron), l.b.is(s, k.lavaCauldron), l.b.is(s, k.snowyPot)
 	full := t.Get(s, block.Level) == 3
-	swap := func(to item.Stack, next state, sound registry.ID) result {
-		l.set(p, next, notify)
+	swap := func(to item.Stack, next state, sound registry.ID, why Pour) result {
+		if !l.stir(p, s, next, why, c.By.Body()) {
+			return refused
+		}
 		l.sound(p, sound, 1, 1, 0)
 		l.swapFor(c, to)
 		return done
@@ -59,19 +63,19 @@ func useCauldronWith(l *level, p pos, s state, c *Click) result {
 	x := &l.b.sounds
 	switch {
 	case id == k.waterBucket:
-		return swap(one(k.bucket), t.With(k.waterCauldron, block.Level, 3), x.BucketEmpty)
+		return swap(one(k.bucket), t.With(k.waterCauldron, block.Level, 3), x.BucketEmpty, BucketEmpty)
 	case id == k.lavaBucket:
-		return swap(one(k.bucket), k.lavaCauldron, x.BucketEmptyLava)
+		return swap(one(k.bucket), k.lavaCauldron, x.BucketEmptyLava, BucketEmpty)
 	case id == k.snowBucket:
-		return swap(one(k.bucket), t.With(k.snowyPot, block.Level, 3), x.BucketEmptySnow)
+		return swap(one(k.bucket), t.With(k.snowyPot, block.Level, 3), x.BucketEmptySnow, BucketEmpty)
 	case id == k.bucket && lava:
-		return swap(one(k.lavaBucket), k.cauldron, x.BucketFillLava)
+		return swap(one(k.lavaBucket), k.cauldron, x.BucketFillLava, BucketFill)
 	case id == k.bucket && water && full:
-		return swap(one(k.waterBucket), k.cauldron, x.BucketFill)
+		return swap(one(k.waterBucket), k.cauldron, x.BucketFill, BucketFill)
 	case id == k.bucket && snow && full:
-		return swap(one(k.snowBucket), k.cauldron, x.BucketFillSnow)
+		return swap(one(k.snowBucket), k.cauldron, x.BucketFillSnow, BucketFill)
 	case id == k.bottle && water:
-		return swap(l.b.env.Items.Bottled(), l.lowered(s), x.BottleFill)
+		return swap(l.b.env.Items.Bottled(), l.lowered(s), x.BottleFill, BottleFill)
 	case l.b.env.Items.IsWater(c.Stack) && (empty || water && !full):
 		next := k.waterCauldron
 		if water {
@@ -79,10 +83,19 @@ func useCauldronWith(l *level, p pos, s state, c *Click) result {
 		} else {
 			next = t.With(next, block.Level, 1)
 		}
-		return swap(one(k.bottle), next, x.BottleEmpty)
+		return swap(one(k.bottle), next, x.BottleEmpty, BottleEmpty)
 	case water:
 		if washed, ok := l.b.env.Items.Washed(c.Stack); ok {
-			l.set(p, l.lowered(s), notify)
+			why, name := ArmorWash, l.b.data.Items[id].Key
+			switch {
+			case strings.HasSuffix(string(name), "_banner"):
+				why = BannerWash
+			case strings.HasSuffix(string(name), "shulker_box"):
+				why = ShulkerWash
+			}
+			if !l.stir(p, s, l.lowered(s), why, c.By.Body()) {
+				return refused
+			}
 			l.swapFor(c, washed)
 			return done
 		}
@@ -113,8 +126,17 @@ func insideCauldron(l *level, p pos, s state, e being) {
 		return
 	}
 	if l.b.env.Beings.Douse(e) {
-		l.set(p, l.lowered(s), notify)
+		l.stir(p, s, l.lowered(s), Extinguish, e)
 	}
+}
+
+// stir changes a cauldron unless somebody objects.
+func (l *level) stir(p pos, s, next state, why Pour, by being) bool {
+	if !l.b.env.Listener.Pouring(l.place(p, s), &next, why, by) || l.get(p) != s {
+		return false
+	}
+	l.set(p, next, notify)
+	return true
 }
 
 // --- candles, campfires and cake ------------------------------------------------------------------------------------
@@ -510,7 +532,7 @@ func (l *level) releaseSilverfish(p pos, broken *Broken) {
 	if l.b.env.Spoils != nil && l.b.env.Spoils.Experience(broken.Tool, 1) == 0 {
 		return
 	}
-	l.b.env.Beings.Hatch(l.Level, "minecraft:silverfish", geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5})
+	l.b.env.Beings.Hatch(l.Level, "minecraft:silverfish", geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5}, "SILVERFISH_BLOCK")
 }
 
 func blownInfested(l *level, p pos, _ state) { l.releaseSilverfish(p, &Broken{}) }

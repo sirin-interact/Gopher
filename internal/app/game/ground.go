@@ -1,8 +1,10 @@
 package game
 
 import (
+	"errors"
 	"math"
 
+	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
@@ -17,6 +19,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -73,14 +76,48 @@ func (f furniture) Sleep(p *entities.Player, at geom.BlockPos)       { f.sleep(p
 // others is what blocks do to entities beyond the entity package.
 type others struct{ *Game }
 
-func (o others) Hatch(l *tick.Level, kind key.Key, at geom.Vec3) {
+// newborns says what is special about beings that blocks bring out.
+var newborns = map[key.Key]func() *nbt.Compound{
+	"minecraft:turtle":      func() *nbt.Compound { return nbt.NewCompound().Put("Age", int32(-24000)) },
+	"minecraft:sniffer":     func() *nbt.Compound { return nbt.NewCompound().Put("Age", int32(-48000)) },
+	"minecraft:happy_ghast": func() *nbt.Compound { return nbt.NewCompound().Put("Age", int32(-24000)) },
+	"minecraft:iron_golem":  func() *nbt.Compound { return nbt.NewCompound().PutBool("PlayerCreated", true) },
+}
+
+func (o others) Hatch(l *tick.Level, kind key.Key, at geom.Vec3, why string) bool {
 	id := o.data.ID("minecraft:entity_type", kind)
 	if id == registry.None {
-		return
+		return false
 	}
-	if _, err := (spawner{o.Game}).Summon(l, id, at, geom.Rot{}, nil); err != nil {
-		o.log.Warnf("%s does not hatch: %v", kind, err)
+	var data *nbt.Compound
+	if special := newborns[kind]; special != nil {
+		data = special()
 	}
+	_, err := spawner{o.Game}.bring(l, id, at, geom.Rot{}, data, entities.Reason(why))
+	if err != nil && !errors.Is(err, cmds.ErrSummon) {
+		o.log.Warnf("%s does not appear: %v", kind, err)
+	}
+	return err == nil
+}
+
+func (o others) Release(at blocks.Place, b *blocks.Brood) blocks.Birth {
+	why := entities.FromCage
+	if b.Trial {
+		why = entities.FromTrial
+	}
+	c := entities.Caged{Being: b.Being, Rules: b.Rules, Reach: b.Reach, Crowd: b.Crowd, Why: why}
+	e, crowded := o.entities.Uncage(at.Level, at.Pos, &c)
+	switch {
+	case c.Refused:
+		return blocks.Refused
+	case crowded:
+		return blocks.Crowded
+	case e == nil:
+		return blocks.NoRoom
+	}
+	o.blocks.Track(at.Level, e)
+	b.Born = e
+	return blocks.Born
 }
 
 func (o others) Dispense(at blocks.Place, way geom.Face, kind string, s item.Stack, how *registry.Dispense) (item.Stack, bool) {
@@ -133,6 +170,10 @@ func (g *Game) dig(p *person, m in.Dig) {
 		if !g.entities.Release(p.body) {
 			p.screen.Resend()
 		}
+	case in.Stab:
+		if g.entities.Stab(p.body) {
+			g.used(p, false)
+		}
 	case in.CancelUse:
 		g.entities.StopUsing(p.body)
 	case in.StartDig:
@@ -172,7 +213,7 @@ func (g *Game) useOn(p *person, m in.UseOn) {
 	p.click = click{tick: g.thisTick(), off: m.Off, item: true}
 	p.busy = g.thisTick()
 	held := p.hand.Held(m.Off)
-	if g.blocks.UseOn(p.hand, &m) || p.click.item && p.alive() && m.Face <= geom.East && g.blocks.Reaches(p.hand, m.Pos) && g.entities.UseOn(p.body, m.Off, m.Pos, m.Face) {
+	if g.blocks.UseOn(p.hand, &m) || p.click.item && p.alive() && m.Face <= geom.East && g.blocks.Reaches(p.hand, m.Pos) && g.entities.UseOn(p.body, m.Off, m.Pos, m.Face, m.Cursor) {
 		g.used(p, m.Off)
 	}
 	if !held.Empty() && g.data.Items[held.Item].Block > 0 && item.Equal(held, p.hand.Held(m.Off)) {

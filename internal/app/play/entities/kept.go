@@ -121,6 +121,17 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	if was, now := LivingOf(e), LivingOf(fresh); was != nil && now != nil && was.listed == e {
 		now.listed = e
 	}
+	if was, now := cargoOf(e), cargoOf(fresh); was != nil && now != nil {
+		now.takeOver(s, was)
+	}
+	if was, now := missileOf(e), missileOf(fresh); was != nil && now != nil {
+		if was.Owner == now.Owner {
+			now.shooter = was.shooter
+		}
+		if was.rocket != nil && now.rocket != nil {
+			now.rocket.pulls = was.rocket.pulls
+		}
+	}
 	e.Logic, e.Extra, e.Tags = fresh.Logic, fresh.Extra, fresh.Tags
 	edit(e, func(b *entity.Body) {
 		if b.Size = fresh.Body.Size; fresh.Body.Hold != nil {
@@ -137,6 +148,11 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		}
 	}
 	return nil
+}
+
+func missileOf(e *entity.Entity) *Projectile {
+	x, _ := e.Logic.(*Projectile)
+	return x
 }
 
 // SetStack replaces what a dropped item is. With an empty stack the item is gone after its next tick. It reports false for

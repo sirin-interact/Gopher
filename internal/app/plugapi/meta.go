@@ -78,6 +78,9 @@ func (o ops) EntityMeta(id int32, name string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if o.api.burnsDown(e, name) {
+		name = savedFuse
+	}
 	if s, kind, ok := o.api.synced(e, name); ok {
 		now := meta[any](e, s)
 		if now == nil {
@@ -120,6 +123,9 @@ func (o ops) EntityMeta(id int32, name string) (any, error) {
 	if name == "" {
 		return all, nil
 	}
+	if v, ok := blastOf(all, name); ok {
+		return v, nil
+	}
 	if v, ok := all.Get(name); ok {
 		if s, known := o.api.stateOf(v); name == savedState && known {
 			return int32(s), nil
@@ -127,6 +133,30 @@ func (o ops) EntityMeta(id int32, name string) (any, error) {
 		return v, nil
 	}
 	return nbt.NewCompound(), nil
+}
+
+// What plugins call the strength of an explosion, and whether it leaves fire.
+const (
+	blastYield = "yield"
+	blastFire  = "incendiary"
+)
+
+// blastOf answers for an entity that explodes and whose saved form has other names for that.
+func blastOf(saved *nbt.Compound, name string) (any, bool) {
+	if _, own := saved.Get(name); own || name != blastYield && name != blastFire {
+		return nil, false
+	}
+	for _, power := range [...]string{"explosion_power", "ExplosionPower"} {
+		v, ok := saved.Float64(power)
+		switch {
+		case !ok:
+		case name == blastYield:
+			return float32(v), true
+		default:
+			return truth(power == "ExplosionPower"), true // only fireballs do unless they are told not to
+		}
+	}
+	return nil, false
 }
 
 func floats(v ...float32) *nbt.List {
@@ -221,6 +251,11 @@ func (o ops) EntitySetMeta(id int32, name string, v any) error {
 	}
 	c, isCompound := v.(*nbt.Compound)
 	clear := v == nil || isCompound && c.Len() == 0
+	if n, isInt := nbt.AsInt64(v); isInt && o.api.burnsDown(e, name) {
+		slot, _, _ := o.api.synced(e, name)
+		e.Replace(slot, int32(n))
+		return o.api.setSaved(e, savedFuse, int16(min(max(n, 0), math.MaxInt16)), false)
+	}
 	s, kind, ok := o.api.synced(e, name)
 	if !ok {
 		return o.api.setSaved(e, name, v, clear)
@@ -234,12 +269,27 @@ func (o ops) EntitySetMeta(id int32, name string, v any) error {
 	return o.api.replaceSynced(e, s, x)
 }
 
+const savedFuse = "fuse"
+
+// burnsDown reports whether a field is the fuse of lit TNT. Clients count that down themselves, so it says nothing about now.
+func (a *API) burnsDown(e *entity.Entity, name string) bool {
+	return name == "DATA_FUSE_ID" && a.data.Entities[e.Type].Class == "PrimedTnt"
+}
+
 // replaceSynced also changes what the game goes by where a field only shows it.
 func (a *API) replaceSynced(e *entity.Entity, s entity.Slot, x any) error {
 	if a.game.Entities.Show(e, s, x) {
 		return nil
 	}
 	switch e.Logic.(type) {
+	case *entities.Projectile:
+		if s == a.known.kinds[e.Type].item {
+			st, _ := x.(item.Stack)
+			if a.game.Entities.Wrap(e, st) {
+				return nil
+			}
+		}
+		a.game.Entities.Fasten(e, s, x)
 	case *entities.Item:
 		if s == a.known.kinds[e.Type].item {
 			st, _ := x.(item.Stack)
@@ -298,6 +348,10 @@ func (a *API) setSaved(e *entity.Entity, name string, v any, clear bool) error {
 	}
 	if err := a.game.Entities.Rewrite(e, a.named(c)); err != nil {
 		return fmt.Errorf("%w: %w", ErrArgument, err)
+	}
+	// Falling blocks and lit TNT belong to the blocks, which read them again.
+	if l := a.game.Entities.Level(e); e.Logic == nil && a.game.Entered != nil && l != nil && l.Ents.ByID(e.ID) == e {
+		a.game.Entered(l, e)
 	}
 	return nil
 }

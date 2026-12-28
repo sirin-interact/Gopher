@@ -3,6 +3,7 @@ package client
 import (
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -153,4 +154,25 @@ func (b *Bot) Riding() int32 {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.body.vehicle
+}
+
+// OpenVehicle opens what the vehicle carries that the bot rides on.
+func (b *Bot) OpenVehicle() error { return b.order("OPEN_INVENTORY") }
+
+// Glide spreads the wings of a bot that falls.
+func (b *Bot) Glide() error { return b.order("START_FALL_FLYING") }
+
+func (b *Bot) order(name string) error {
+	return b.act(func() error {
+		n := slices.Index(b.game.data.Enums["ServerboundPlayerCommandPacket$Action"], name)
+		if n < 0 {
+			return fmt.Errorf("%w: no order %s", errOrder, name)
+		}
+		b.send("player_command", func(w *wire.Writer) {
+			w.VarInt(0) // the server knows who asks
+			w.VarInt(int32(n))
+			w.VarInt(0)
+		})
+		return nil
+	})
 }

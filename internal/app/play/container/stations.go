@@ -22,11 +22,18 @@ const (
 	patternRegistry = "minecraft:banner_pattern"
 )
 
-// station adds inputs and the output that is made from them.
-func (w *Window) station(work func(in *inventory.Inventory) item.Stack, use func(in *inventory.Inventory), inputs ...inventory.Slot) *computed {
+// station adds inputs and the output that is made from them. tells is set where a listener may change that.
+func (w *Window) station(s *Screen, tells bool, work func(in *inventory.Inventory) item.Stack, use func(in *inventory.Inventory), inputs ...inventory.Slot) *computed {
 	c := &computed{}
 	c.in = w.addLoose(inputs...)
 	c.work = func() item.Stack { return work(c.in) }
+	if tells {
+		c.told = func(made *item.Stack) {
+			if s.listener != nil && !blank(c.in) {
+				s.listener.Making(w, made, false)
+			}
+		}
+	}
 	c.use = func() {
 		use(c.in)
 		w.used()
@@ -46,7 +53,7 @@ func (s *Screen) Grindstone(st Station) *Window {
 	w := newWindow(s, "grindstone", st)
 	c, table := s.book.Items, s.book.Enchantments
 	grindable := inventory.Slot{Accept: func(x item.Stack) bool { return c.Damageable(x) || len(table.On(x)) > 0 }}
-	w.station(func(in *inventory.Inventory) item.Stack {
+	w.station(s, true, func(in *inventory.Inventory) item.Stack {
 		return s.grind(in.Get(0), in.Get(1))
 	}, func(in *inventory.Inventory) {
 		worth := table.Worth(in.Get(0)) + table.Worth(in.Get(1))
@@ -107,7 +114,7 @@ func (s *Screen) SmithingTable(st Station) *Window {
 	for i := range inputs {
 		inputs[i].Accept = func(x item.Stack) bool { return s.book.FitsSmithing(i, x) }
 	}
-	made := w.station(func(in *inventory.Inventory) item.Stack {
+	made := w.station(s, true, func(in *inventory.Inventory) item.Stack {
 		out, _ := s.book.Forge(in.Get(0), in.Get(1), in.Get(2))
 		return out
 	}, func(in *inventory.Inventory) {
@@ -143,7 +150,7 @@ func (s *Screen) Stonecutter(st Station) *Window {
 	w := newWindow(s, "stonecutter", st)
 	var choices []*recipe.Cutting
 	kind, picked := registry.None, nonePicked
-	made := w.station(func(in *inventory.Inventory) item.Stack {
+	made := w.station(s, false, func(in *inventory.Inventory) item.Stack {
 		x := in.Get(0)
 		now := x.Item
 		if x.Empty() {
@@ -196,7 +203,7 @@ func (s *Screen) Loom(st Station) *Window {
 		dye:     {Accept: func(x item.Stack) bool { return c.Color(x) != "" && l.listed("minecraft:loom_dyes", x) }},
 		pattern: {Accept: func(x item.Stack) bool { return l.provides(x) != nil && l.listed("minecraft:loom_patterns", x) }},
 	}
-	made := w.station(func(in *inventory.Inventory) item.Stack {
+	made := w.station(s, false, func(in *inventory.Inventory) item.Stack {
 		return l.weave(in.Get(banner), in.Get(dye), in.Get(pattern))
 	}, func(in *inventory.Inventory) {
 		in.Take(banner, 1)

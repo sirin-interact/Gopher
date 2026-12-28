@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -102,6 +103,8 @@ func (s *shelf) set(slot int, it item.Stack) {
 	if s.window != nil {
 		if to := &s.window.Slots[slot]; to.Inv != nil {
 			to.Inv.Set(to.Index, it)
+		} else {
+			s.window.Replace(slot, it)
 		}
 		return
 	}
@@ -339,7 +342,9 @@ func (o ops) EntityInventory(id int32, which uint8) (int32, error) {
 		return noShelf, err
 	}
 	p, ok := e.Logic.(*entities.Player)
-	if !ok {
+	if !ok && which == carried {
+		return o.api.CargoOf(e), nil
+	} else if !ok {
 		return noShelf, nil
 	}
 	x := shelf{kind: kindPlayer, menu: registry.None, holder: idOf(e)}
@@ -356,6 +361,27 @@ func (o ops) EntityInventory(id int32, which uint8) (int32, error) {
 	x.parts = []*inventory.Inventory{v}
 	return o.api.shelve(x), nil
 }
+
+// CargoOf returns the number by which plugins know what a vehicle carries, or -1.
+func (a *API) CargoOf(e *entity.Entity) int32 {
+	v, ok := a.game.Entities.Cargo(e).(*inventory.Inventory)
+	if !ok {
+		return noShelf
+	}
+	x := shelf{parts: []*inventory.Inventory{v}, kind: kindChest, holder: idOf(e)}
+	if v.Len() == hopperSize {
+		x.kind = "HOPPER"
+	}
+	if x.menu = a.menuFor(x.kind); v.Len() == chestSize {
+		x.menu = a.data.ID(menuRegistry, "minecraft:generic_9x3")
+	}
+	return a.shelve(x)
+}
+
+const (
+	hopperSize = 5
+	chestSize  = 27
+)
 
 // InvViewers returns the players who look at an inventory now.
 func (o ops) InvViewers(id int32) ([]int32, error) {

@@ -32,6 +32,7 @@ type Primed struct {
 	Power float32
 	By    entity.ID
 	State registry.State
+	Fire  bool // the explosion leaves fire
 
 	table *block.Table
 }
@@ -60,8 +61,9 @@ func (b *Blocks) Track(l *tick.Level, e *entity.Entity) {
 	default:
 		b.readBody(e, e.Extra)
 	}
-	lvl := b.of(l)
-	lvl.bodies = append(lvl.bodies, e)
+	if lvl := b.of(l); !slices.Contains(lvl.bodies, e) {
+		lvl.bodies = append(lvl.bodies, e)
+	}
 }
 
 func (b *Blocks) readBody(e *entity.Entity, saved *nbt.Compound) {
@@ -73,9 +75,10 @@ func (b *Blocks) readBody(e *entity.Entity, saved *nbt.Compound) {
 	}
 	if e.Type == b.known.primed {
 		e.Logic = &Primed{
-			Fuse: int32(number("fuse", primeFuse)), Power: float32(min(max(number("explosion_power", blastPower), 0), 128)), State: b.readState(saved, "block_state"),
+			Fuse: int32(number("fuse", primeFuse)), Power: float32(min(max(number("yield", number("explosion_power", blastPower)), 0), 128)), State: b.readState(saved, "block_state"),
 			table: b.table,
 		}
+		e.Logic.(*Primed).Fire, _ = saved.Bool("incendiary")
 		return
 	}
 	f := &Falling{
@@ -250,9 +253,12 @@ func (l *level) land(e being, f *Falling, p pos, here state) {
 	fits := t.Any(here, registry.Replaceable|registry.Air) || l.givesWay(p, c)
 	under := l.get(block.Next(p, geom.Down))
 	hangs := l.fallsThrough(under) && !(k.is(concretePowder) && l.touchesWater(p))
-	stays := (k.stands == nil || k.stands(l, p, s)) && !hangs
+	stays := (k.stands == nil || k.stands(l, p, s)) && !hangs && !(k.is(spike) && !spikeStands(l, p, s))
 	if !fits || !stays {
 		l.loseBody(e, f)
+		if k.thud != "" {
+			l.happen(p, k.thud, 0, 0)
+		}
 		return
 	}
 	s = l.soaked(p, s)
@@ -359,7 +365,7 @@ func (l *level) runPrimed(e being, p *Primed) {
 		e.Next = e.Body
 		return
 	}
-	radius, burning := p.Power, false
+	radius, burning := p.Power, p.Fire
 	allowed := l.b.env.Listener.Priming(e, &radius, &burning)
 	l.Ents.Remove(e.ID, entity.Discarded)
 	if allowed {

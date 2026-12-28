@@ -1,0 +1,7 @@
+name: PorterPlugin
+version: "1.0"
+main: porter.PorterPlugin
+api-version: "1.21"
+commands:
+  porter:
+    description: Loads vehicles and shoots rockets

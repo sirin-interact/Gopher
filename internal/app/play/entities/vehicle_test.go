@@ -56,7 +56,7 @@ func TestRiding(t *testing.T) {
 }
 
 func TestVehiclesBreak(t *testing.T) {
-	b := newMeadow(t, nil)
+	b, _ := newCargoLab(t)
 	p, _ := b.join("Anna", 0.5, 64, 2.5)
 	boat := b.launch("oak_boat", 0.5, 64, 0.5)
 	b.Interact(p, boat, Touch{})
@@ -76,7 +76,7 @@ func TestVehiclesBreak(t *testing.T) {
 		t.Errorf("a broken boat leaves %v", items)
 	}
 	cart := b.launch("chest_minecart", 0.5, 64, 0.5)
-	cart.Extra.Put("Items", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("id", "minecraft:stone").Put("count", int32(7)).Put("Slot", int8(3))))
+	b.Cargo(cart).Set(3, b.stack("stone", 7))
 	b.SetMode(q, Creative)
 	q.swung = 100
 	b.Attack(q, cart)
