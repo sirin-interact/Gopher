@@ -313,7 +313,34 @@ func TestTrustedPlayersGetWhatCanBeSent(t *testing.T) {
 	if c.batches != batches+1 || tries != 1 {
 		t.Errorf("%d batches, %d tries", c.batches-batches, tries)
 	}
+	q.tape.Refuse = nil
+	q.level.Blocks.Set(at(9, 5, 5), q.obsidian)
+	q.Refresh(q.level, home)
+	q.step()
+	if got := c.chunks[home][at(5, 5, 5)]; got != q.ore {
+		t.Errorf("%d after a change, not the ore", got)
+	}
 	q.checkBooks()
+}
+
+func TestTrustedPlayersWaitForLight(t *testing.T) {
+	rules := oresOnly
+	rules.Permission = true
+	q := solidQuarry(t, rules, nil, func(o *Options) { o.Trusted = func(*entity.Entity) bool { return true } })
+	home := q.level.Blocks.Column(geom.ChunkPos{})
+	home.Unlit()
+	c := q.join(q.level, 0, 0, 2)
+	for range 5 {
+		q.step()
+	}
+	if c.chunks[home.Pos] != nil || c.missing != 1 {
+		t.Errorf("%d chunks are missing, not the dark one", c.missing)
+	}
+	home.Relit()
+	q.step()
+	if c.chunks[home.Pos] == nil {
+		t.Error("the chunk does not come with its light")
+	}
 }
 
 func TestDisguisesCountTowardsTheLimit(t *testing.T) {
@@ -339,6 +366,16 @@ func TestDisguisesCountTowardsTheLimit(t *testing.T) {
 			}
 			if now := q.used(); now != used {
 				t.Errorf("%d bytes were not given back", now-used)
+			}
+			batches := c.batches
+			for p := range q.saved {
+				q.Refresh(q.level, p)
+			}
+			for range 10 {
+				q.step()
+			}
+			if n := c.batches - batches; n != len(q.saved) {
+				t.Errorf("%d of %d chunks came again", n, len(q.saved))
 			}
 			w, l := &q.workers[0], q.levels[0]
 			home := l.cells[geom.ChunkPos{}]

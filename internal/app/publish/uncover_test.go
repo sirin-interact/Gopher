@@ -61,15 +61,22 @@ func TestOpenings(t *testing.T) {
 
 func TestLateChunk(t *testing.T) {
 	q := solidQuarry(t, oresOnly, map[geom.BlockPos]string{at(47, 5, 5): "gold_ore", at(48, 5, 5): "air", at(47, 9, 5): "gold_ore"}, nil)
-	q.level.Blocks.(*world.World).Remove(geom.ChunkPos{X: 3})
+	two, three := geom.ChunkPos{X: 2}, geom.ChunkPos{X: 3}
+	q.level.Blocks.Column(three).Status = world.Partial
 	c := q.join(q.level, 0, 0, 2)
 	q.settled()
-	two := geom.ChunkPos{X: 2}
+	if c.chunks[two][at(47, 5, 5)] != q.stone {
+		t.Fatal("a chunk that is not ready uncovers blocks")
+	}
+	q.level.Blocks.(*world.World).Remove(three)
 	q.mark(at(47, 5, 5), at(47, 9, 5))
-	q.put(geom.ChunkPos{X: 3})
+	q.put(three)
 	q.step()
 	if c.chunks[two][at(47, 5, 5)] != q.ore || c.chunks[two][at(47, 9, 5)] != q.stone {
 		t.Fatal("the chunk that came does not uncover the right blocks")
+	}
+	if c.mask(at(47, 5, 5)) || !c.mask(at(47, 9, 5)) {
+		t.Error("the mask does not know what came to light")
 	}
 	before, frames := len(q.tape.Record()), 0
 	for range 2 {
@@ -226,6 +233,10 @@ func TestDataOfAHiddenBlock(t *testing.T) {
 	q.level.Blocks.Set(at(5, 7, 5), 0)
 	q.step()
 	news(1, "uncovered")
+	record := q.tape.Record()
+	if last, ok := record[len(record)-1].(*out.BlockChange); !ok || last.Pos != at(5, 7, 5) {
+		t.Error("the hole comes before what is behind it")
+	}
 	if c.chunks[home][at(5, 5, 5)] != q.chest {
 		t.Fatal("no chest")
 	}
