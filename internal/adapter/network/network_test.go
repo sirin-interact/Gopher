@@ -451,6 +451,42 @@ func TestLoginsPerAddress(t *testing.T) {
 	}
 }
 
+// TestMostConnections: the server needs open files for more than connections.
+func TestMostConnections(t *testing.T) {
+	n, d := newNetwork(t, options(t, false)), newDoor()
+	if n.mostOpen < 100 {
+		t.Errorf("only %d connections", n.mostOpen)
+	}
+	n.mostOpen = 2
+	start(t, n, d)
+	var idle []*client
+	for range 2 {
+		c, err := dial(n.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.conn.Close()
+		idle = append(idle, c)
+	}
+	eventually(t, "idle connections", func() bool { return n.open.Load() == 2 })
+	refused, err := dial(n.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer refused.conn.Close()
+	refused.wantEnd(t)
+	idle[0].conn.Close()
+	eventually(t, "end of a connection", func() bool { return n.open.Load() == 1 })
+	next, err := dial(n.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.conn.Close()
+	if err := next.join("Steve", false); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestProxyHeaderNeedsOption(t *testing.T) {
 	n, d := newNetwork(t, options(t, false)), newDoor()
 	start(t, n, d)

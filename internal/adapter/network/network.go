@@ -95,12 +95,14 @@ type Network struct {
 	chats       chatCache
 
 	lastID  atomic.Uint32
+	open    atomic.Int64
 	logins  atomic.Int32
 	warned  atomic.Int64 // when the next warning about refused connections may come
 	running sync.WaitGroup
 
 	beatInterval, stallLimit, closeLimit, lingerTime, loginLimit time.Duration
 	maxBacklog                                                   int
+	mostOpen                                                     int64
 }
 
 var _ port.Network = (*Network)(nil)
@@ -127,6 +129,7 @@ func New(o Options) (*Network, error) {
 	n := &Network{
 		Options: o, senders: make([]sender, o.Workers), throttle: throttle{wait: o.Throttle}, quota: quota{most: o.LoginsPerAddr}, maxBacklog: maxBacklog,
 		beatInterval: beatInterval, stallLimit: stallLimit, closeLimit: closeLimit, lingerTime: lingerTime, loginLimit: loginLimit,
+		mostOpen: maxConnections(),
 	}
 	var err error
 	if n.frames, err = frame.NewEncoder(o.Level); err != nil {
@@ -179,13 +182,22 @@ func (n *Network) Serve(ctx context.Context, door port.Door) error {
 			continue
 		}
 		pause = 0
+		if n.open.Load() >= n.mostOpen {
+			conn.Close()
+			n.warnSeldom("%d connections are open, so new ones are refused. The system allows this server too few open files for more", n.mostOpen)
+			continue
+		}
 		if n.logins.Add(1) > maxLogins {
 			n.logins.Add(-1)
 			conn.Close()
 			n.warnSeldom("%d connections are logging in, so new ones are refused", maxLogins)
 			continue
 		}
-		n.running.Go(func() { n.serve(ctx, conn, door) })
+		n.open.Add(1)
+		n.running.Go(func() {
+			defer n.open.Add(-1)
+			n.serve(ctx, conn, door)
+		})
 	}
 }
 

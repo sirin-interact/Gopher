@@ -1,6 +1,7 @@
 package network
 
 import (
+	"math"
 	"syscall"
 	"unsafe"
 
@@ -11,6 +12,8 @@ const (
 	fionbio    = 0x8004667E
 	mostAtOnce = 128 << 10
 )
+
+func maxConnections() int64 { return math.MaxInt64 }
 
 // prepareSocket makes sends without an overlapped structure return at once. Go's own calls are not affected.
 func prepareSocket(raw syscall.RawConn) error {
