@@ -268,12 +268,18 @@ func testSwings(t *testing.T, o mini.Options) {
 	if o.Data.Version.Protocol >= 777 {
 		want = 0
 	}
-	if _, err := b.Place(soon(t), floor, geom.Up); err != nil || swings.Load() != want {
-		t.Errorf("%d swings after placing a block, want %d, %v", swings.Load(), want, err)
+	counted := func(what string, err error, want int32) {
+		t.Helper()
+		if _, late := b.Ping(soon(t)); err != nil || late != nil { // the answer comes after everything that was sent before
+			t.Fatal(err, late)
+		}
+		if n := swings.Load(); n != want {
+			t.Errorf("%d swings after %s, want %d", n, what, want)
+		}
 	}
-	if err := b.Dig(soon(t), geom.BlockPos{X: 1, Y: mini.Ground, Z: 1}, geom.Up); err != nil || swings.Load() != want+1 {
-		t.Errorf("%d swings after digging, want %d, %v", swings.Load(), want+1, err)
-	}
+	_, err := b.Place(soon(t), floor, geom.Up)
+	counted("placing a block", err, want)
+	counted("digging", b.Dig(soon(t), geom.BlockPos{X: 1, Y: mini.Ground, Z: 1}, geom.Up), want+1)
 }
 
 func TestKicked(t *testing.T) {

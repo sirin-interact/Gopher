@@ -523,8 +523,11 @@ func testPlay(t *testing.T, k *kit) {
 	_, err = alice.Place(soon(t), beneath(first), geom.Up)
 	alice.must("place", err)
 	bob.seesBlock(first, "minecraft:dirt")
-	_, err = bob.Ping(soon(t))
-	bob.must("ping", err)
+	bob.until("the arm of Alice", func() bool { return arms.seen.Load() > swings })
+	for _, b := range []bot{alice, bob} {
+		_, err = b.Ping(soon(t))
+		b.must("ping", err)
+	}
 	if n := arms.seen.Load() - swings; n != 1 {
 		t.Errorf("Bob sees the arm of Alice swing %d times while she places a block", n)
 	}
