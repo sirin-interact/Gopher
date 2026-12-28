@@ -49,6 +49,19 @@ func (p *places) remove(dim key.Key) {
 	delete(p.by, dim)
 }
 
+// sameFolder also knows links and the names that some systems do not tell apart, such as those that end with a dot.
+func sameFolder(a, b string) bool {
+	if filepath.Clean(a) == filepath.Clean(b) {
+		return true
+	}
+	x, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	y, err := os.Stat(b)
+	return err == nil && os.SameFile(x, y)
+}
+
 func (l layout) placeOf(w *port.NewWorld) (place, error) {
 	namespace, path := split(w.Key)
 	if !filepath.IsLocal(namespace) || !filepath.IsLocal(filepath.FromSlash(path)) || filepath.Clean(path) == "." {
@@ -85,6 +98,11 @@ func (l *Level) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
 	}
 	if l.layout.old && l.levels[at.root] != nil {
 		return nil, fmt.Errorf("another world is in %s", at.root)
+	}
+	for dim := range l.ids.ids {
+		if other := l.layout.folder(dim); sameFolder(at.folder, other) {
+			return nil, fmt.Errorf("the world %s is in %s already", dim, other)
+		}
 	}
 	l.layout.added.put(w.Key, at)
 	s, err := l.openWorld(&w, at)

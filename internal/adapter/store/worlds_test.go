@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -132,6 +133,51 @@ func TestWorldsStayInTheirFolder(t *testing.T) {
 			t.Errorf("version %d: the moon is still there", version)
 		}
 	}
+	for _, version := range []int32{4671, 5141} {
+		l, _ := openLevel(t, Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, version), New: &NewWorld{}})
+		_, err := l.AddWorld(arena(t, 1))
+		must(t, err)
+		for _, path := range []string{"arena.", "arena/", "x/../arena", "./arena", "arena/.", "arena..", "Arena", "overworld", "x/../overworld", "the_nether.", "con", "nul.txt", "arena/data", "overworld/region/x"} {
+			w := arena(t, 1)
+			w.Key, w.Name = key.Key("minecraft:"+path), path
+			made, err := l.AddWorld(w)
+			if err != nil {
+				continue
+			}
+			// Where the system tells such names apart, they are other folders.
+			for _, other := range []key.Key{"minecraft:arena", overworld, nether} {
+				if sameFolder(l.Folder(w.Key), l.Folder(other)) {
+					t.Errorf("version %d: %s is in the folder of %s", version, w.Key, other)
+				}
+			}
+			must(t, l.DropWorld(made.Dimension))
+		}
+	}
+	linked := t.TempDir()
+	for _, version := range []int32{4671, 5141} {
+		l, _ := openLevel(t, Options{Dir: filepath.Join(linked, fmt.Sprint(version), "world"), Data: testData(t, version), New: &NewWorld{}})
+		_, err := l.AddWorld(arena(t, 1))
+		must(t, err)
+		w := arena(t, 1)
+		w.Key, w.Name = "minecraft:link", "link"
+		at, err := l.layout.placeOf(&w)
+		must(t, err)
+		if err := os.Symlink(l.Folder("minecraft:arena"), at.folder); err != nil && filepath.Dir(at.folder) != filepath.Dir(at.root) {
+			must(t, os.MkdirAll(filepath.Dir(at.folder), 0o755))
+			err = os.Symlink(l.Folder("minecraft:arena"), at.folder)
+			if err != nil {
+				t.Skipf("no links here: %v", err)
+			}
+		} else if err != nil {
+			t.Skipf("no links here: %v", err)
+		}
+		if _, err := l.AddWorld(w); err == nil {
+			t.Errorf("version %d: a link gives a world a second name", version)
+		}
+	}
+}
+
+func TestWorldsAsideOfTheOthers(t *testing.T) {
 	l, _ := openLevel(t, Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, 4671), New: &NewWorld{}})
 	w := port.NewWorld{Key: key.Key("minecraft:arena"), Name: "world_nether", Kind: overworld, Generator: nbt.NewCompound()}
 	if _, err := l.AddWorld(w); err == nil {
