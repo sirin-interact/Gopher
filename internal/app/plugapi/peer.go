@@ -4,6 +4,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
@@ -20,8 +21,9 @@ type peer struct {
 	link   port.Link
 	seated atomic.Bool // its login is on the way, so that nothing can overtake it any more
 
-	leave  *text.Text      // replaces the message about the end of the session
-	kicked bool            // the session ends because of one
+	leave  *text.Text // replaces the message about the end of the session
+	kicked bool       // the session ends because of one
+	login  time.Time
 	core   map[string]bool // commands in its tree that are not from plugins
 
 	leavesItems bool // where they are, because a plugin wants it so
@@ -106,7 +108,7 @@ func (a *API) expect(s *session.Player) *peer {
 	if p := a.expected; p != nil && p.Player == s {
 		return p
 	}
-	a.expected = &peer{Player: s, id: int32(s.Body().ID), link: s.Link()}
+	a.expected = &peer{Player: s, id: int32(s.Body().ID), link: s.Link(), login: time.Now()}
 	a.tellHost(func(h Host) error { return h.PlayerAdded(a.playerInfo(s)) })
 	return a.expected
 }
