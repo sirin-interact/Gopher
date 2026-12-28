@@ -101,7 +101,11 @@ func (n *Node) To(target *Node) *Node { n.Redirect = target; return n }
 // Hint replaces the suggestions of the argument type. Clients then ask the server.
 func (n *Node) Hint(f func(*Completion)) *Node { n.hint = f; return n }
 
-func (n *Node) Hinted() bool { return n.hint != nil }
+// Hinted reports whether clients have to be told that the server completes the argument.
+func (n *Node) Hinted() bool {
+	_, always := n.Arg.(owners)
+	return always || n.hint != nil
+}
 
 // Child returns the word name below n, or nil.
 func (n *Node) Child(name string) *Node { return n.words[name] }

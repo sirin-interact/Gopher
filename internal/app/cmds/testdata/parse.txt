@@ -900,3 +900,123 @@ time add  5	parsing.double.expected	9
 clear @e[advancements={story/root=true}]	ok
 clear @e[scores={a=1}]	argument.player.entities	0
 kill @한	argument.entity.selector.unknown	6	["@한"]
+scoreboard	command.unknown.command	10
+scoreboard objectives	command.unknown.command	21
+scoreboard objectives list	ok
+scoreboard objectives add	command.unknown.command	25
+scoreboard objectives add kills	command.unknown.command	31
+scoreboard objectives add kills dummy	ok
+scoreboard objectives add kills nothing	argument.criteria.invalid	32	["nothing"]
+scoreboard objectives add kills dummy "Kills"	ok
+scoreboard objectives add kills dummy {text:"Kills",color:"red"}	ok
+scoreboard objectives add kills dummy Kills	ok
+scoreboard objectives add kills dummy [a	argument.literal.incorrect	40
+scoreboard objectives add kills dummy {text:5,color:"nocolor"}	argument.component.invalid	38
+scoreboard objectives add a/b minecraft.mined:minecraft.stone	command.expected.separator	27
+scoreboard objectives add a minecraft.mined:minecraft.nothing	argument.criteria.invalid	28	["minecraft.mined:minecraft.nothing"]
+scoreboard objectives add a minecraft.custom:minecraft.jump	ok
+scoreboard objectives add a mined:stone	ok
+scoreboard objectives add a teamkill.red	ok
+scoreboard objectives add a killedByTeam.pink	argument.criteria.invalid	28	["killedByTeam.pink"]
+scoreboard objectives add "a b" dummy	command.expected.separator	26
+scoreboard objectives modify kills displayname "x"	ok
+scoreboard objectives modify kills rendertype hearts	ok
+scoreboard objectives modify kills rendertype square	command.unknown.argument	46
+scoreboard objectives modify kills displayautoupdate true	ok
+scoreboard objectives modify kills displayautoupdate 1	parsing.bool.invalid	53	["1"]
+scoreboard objectives modify kills numberformat	ok
+scoreboard objectives modify kills numberformat blank	ok
+scoreboard objectives modify kills numberformat fixed "x"	ok
+scoreboard objectives modify kills numberformat fixed	command.unknown.command	53
+scoreboard objectives modify kills numberformat styled {color:"red"}	ok
+scoreboard objectives modify kills numberformat styled {color:"nothing"}	argument.style.invalid	55
+scoreboard objectives modify kills numberformat styled red	argument.style.invalid	55
+scoreboard objectives remove kills	ok
+scoreboard objectives remove	command.unknown.command	28
+scoreboard objectives setdisplay	command.unknown.command	32
+scoreboard objectives setdisplay sidebar	ok
+scoreboard objectives setdisplay sidebar kills	ok
+scoreboard objectives setdisplay below_name kills	ok
+scoreboard objectives setdisplay belowName kills	argument.scoreboardDisplaySlot.invalid	42	["belowName"]
+scoreboard objectives setdisplay sidebar.team.red kills	ok
+scoreboard objectives setdisplay sidebar.team.pink kills	argument.scoreboardDisplaySlot.invalid	50	["sidebar.team.pink"]
+scoreboard players	command.unknown.command	18
+scoreboard players list	ok
+scoreboard players list Alice	ok
+scoreboard players list *	ok
+scoreboard players list @a	argument.entity.toomany	26
+scoreboard players list @p	ok
+scoreboard players list #fake	ok
+scoreboard players list "a b"	command.unknown.argument	27
+scoreboard players set Alice kills 5	ok
+scoreboard players set @a kills -5	ok
+scoreboard players set * kills 5	ok
+scoreboard players set Alice kills	command.unknown.command	34
+scoreboard players set Alice kills x	parsing.int.expected	35
+scoreboard players set @e[type=cow] kills 2147483648	parsing.int.invalid	42	["2147483648"]
+scoreboard players set $x kills 1	ok
+scoreboard players get Alice kills	ok
+scoreboard players get * kills	ok
+scoreboard players get @a kills	argument.entity.toomany	25
+scoreboard players add Alice kills 5	ok
+scoreboard players add Alice kills -5	argument.integer.low	35	[0, -5]
+scoreboard players remove Alice kills 0	ok
+scoreboard players remove Alice kills -1	argument.integer.low	38	[0, -1]
+scoreboard players reset Alice	ok
+scoreboard players reset Alice kills	ok
+scoreboard players reset *	ok
+scoreboard players enable Alice kills	ok
+scoreboard players enable *	command.unknown.command	27
+scoreboard players display name Alice kills	ok
+scoreboard players display name Alice kills "x"	ok
+scoreboard players display numberformat Alice kills	ok
+scoreboard players display numberformat Alice kills blank	ok
+scoreboard players display numberformat Alice kills fixed "y"	ok
+scoreboard players display numberformat Alice kills styled {bold:true}	ok
+scoreboard players operation Alice kills += Bob kills	ok
+scoreboard players operation Alice kills = Bob kills	ok
+scoreboard players operation * kills >< * kills	ok
+scoreboard players operation Alice kills ++ Bob kills	arguments.operation.invalid	-1
+scoreboard players operation Alice kills < Bob kills	ok
+scoreboard players operation Alice kills %= Bob	command.unknown.command	47
+!scoreboard players list	command.unknown.command	0
+team	command.unknown.command	4
+team list	ok
+team list red	ok
+team add red	ok
+team add red "Red Team"	ok
+team add red Red Team	command.unknown.argument	17
+team add	command.unknown.command	8
+team remove red	ok
+team empty red	ok
+team join red	ok
+team join red Alice	ok
+team join red @a	ok
+team join red *	ok
+team leave Alice	ok
+team leave *	ok
+team leave	command.unknown.command	10
+team modify red displayName "x"	ok
+team modify red color red	ok
+team modify red color reset	ok
+team modify red color pink	argument.color.invalid	26	["pink"]
+team modify red friendlyFire false	ok
+team modify red friendlyFire no	parsing.bool.invalid	29	["no"]
+team modify red seeFriendlyInvisibles true	ok
+team modify red nametagVisibility never	ok
+team modify red nametagVisibility hideForOwnTeam	ok
+team modify red nametagVisibility sometimes	command.unknown.argument	34
+team modify red deathMessageVisibility hideForOtherTeams	ok
+team modify red collisionRule pushOtherTeams	ok
+team modify red collisionRule hideForOwnTeam	command.unknown.argument	30
+team modify red prefix {text:"[R]"}	ok
+team modify red suffix "s"	ok
+team modify red prefix	command.unknown.command	22
+!team list	command.unknown.command	0
+trigger	command.unknown.command	7
+trigger kills	ok
+trigger kills add 5	ok
+trigger kills set -5	ok
+trigger kills set	command.unknown.command	17
+trigger kills add x	parsing.int.expected	18
+!trigger kills	ok
