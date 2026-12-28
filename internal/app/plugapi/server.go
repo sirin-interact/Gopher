@@ -7,12 +7,10 @@ import (
 	"fmt"
 	"runtime/debug"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
-	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -127,10 +125,10 @@ func (o ops) ServerWorlds() ([]WorldInfo, error) {
 }
 
 func (a *API) worldInfo(l *tick.Level) WorldInfo {
-	info := a.levelInfo()
+	about := a.game.Worlds.About(l)
 	return WorldInfo{
-		W: int32(l.Index), Key: string(l.Dim.Key), Name: worldName(info.Name, l.Dim.Key), UUID: info.WorldIDs[l.Dim.Key],
-		Env: a.environment(l), MinY: l.Dim.MinY, MaxY: l.Dim.MinY + l.Dim.Height(), Seed: info.Seed, Sea: a.game.Sea(l),
+		W: int32(l.Index), Key: string(l.Dim.Key), Name: about.Name, UUID: about.ID,
+		Env: a.environment(l), MinY: l.Dim.MinY, MaxY: l.Dim.MinY + l.Dim.Height(), Seed: about.Seed, Sea: a.game.Sea(l),
 	}
 }
 
@@ -149,19 +147,6 @@ const (
 	envEnd
 	envCustom
 )
-
-// worldName is what the Bukkit API calls a dimension.
-func worldName(level string, dim key.Key) string {
-	switch dim {
-	case "minecraft:overworld":
-		return level
-	case "minecraft:the_nether":
-		return level + "_nether"
-	case "minecraft:the_end":
-		return level + "_the_end"
-	}
-	return level + "_" + strings.NewReplacer(":", "_", "/", "_").Replace(string(dim))
-}
 
 func (a *API) environment(l *tick.Level) uint8 {
 	switch a.data.Reg["minecraft:dimension_type"].Key(l.Dim.Type) {

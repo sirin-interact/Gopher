@@ -5,7 +5,9 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,13 +16,88 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
-// describe makes the request that opens a world.
-func (h *Helper) describe(w World) ([]byte, error) {
+const (
+	addedFolder = "worlds" // for the begun chunks of worlds besides the level
+	placeFile   = "place"  // names the folder of the world that begun chunks belong to
+)
+
+// opened is a world with the request that opens it, apart from the names.
+type opened struct {
+	request []byte
+	names   map[key.Key]string // of the dimensions, with those in the settings
+	begun   string             // the folder of its begun chunks
+}
+
+// told is what a JVM knows of the worlds.
+type told struct {
+	edition int
+	places  map[key.Key]*opened
+}
+
+// news returns the requests that bring a JVM up to date.
+func (h *Helper) news(t *told) (all net.Buffers) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if t.edition == h.edition {
+		return nil
+	}
+	t.edition = h.edition
+	for name, w := range t.places {
+		if h.places[name] != w {
+			all = append(all, frame(0, closeWorld, appendText(nil, string(name)))...)
+			delete(t.places, name)
+		}
+	}
+	fresh := map[*opened][]key.Key{}
+	for name, w := range h.places {
+		if t.places[name] == nil {
+			t.places[name] = w
+			fresh[w] = append(fresh[w], name)
+		}
+	}
+	for w, names := range fresh {
+		request := binary.BigEndian.AppendUint32(slices.Clone(w.request), uint32(len(names)))
+		for _, name := range names {
+			request = appendText(appendText(request, string(name)), w.names[name])
+		}
+		all = append(all, frame(0, openWorld, request)...)
+	}
+	return all
+}
+
+func (h *Helper) describe(w World) (*opened, error) {
 	dimensions, ok := w.Settings.Compound("dimensions")
 	if !ok || !w.Settings.Has("seed") {
 		return nil, errors.New("the seed or the dimensions of the world are missing")
 	}
-	settings := w.Settings.Clone()
+	made, folders := &opened{names: map[key.Key]string{}}, map[string]string{}
+	place := func(name key.Key, dimension string) (err error) {
+		made.names[name] = dimension
+		folders[dimension], err = filepath.Abs(w.Folder(name))
+		return err
+	}
+	if w.Name != "" {
+		needed := nbt.NewCompound()
+		for _, name := range [...]string{"minecraft:overworld", string(w.Kind)} { // no settings are read without an overworld
+			if v, ok := dimensions.Get(name); ok {
+				needed.Put(name, v)
+			}
+		}
+		if !needed.Has(string(w.Kind)) {
+			return nil, fmt.Errorf("the settings say nothing about %s", w.Kind)
+		}
+		dimensions = needed
+		if err := place(w.Name, string(w.Kind)); err != nil {
+			return nil, err
+		}
+	} else {
+		for name := range dimensions.All() {
+			if err := place(key.Key(name), name); err != nil {
+				return nil, err
+			}
+		}
+	}
+	settings := w.Settings.Clone().Put("dimensions", dimensions)
 	if structures, ok := settings.Get("generate_structures"); ok {
 		settings.Put("generate_features", structures) // its name up to 1.21.11
 	}
@@ -34,7 +111,18 @@ func (h *Helper) describe(w World) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	begun, err := h.begunChunks(dir, settings)
+	root, err := filepath.Abs(h.o.Dir)
+	if err != nil {
+		return nil, err
+	}
+	from := dir
+	if w.Name != "" {
+		from = folders[string(w.Kind)]
+		if root, err = h.addedChunks(root, from); err != nil {
+			return nil, err
+		}
+	}
+	begun, err := h.begunChunks(root, from, settings)
 	if err != nil {
 		return nil, err
 	}
@@ -42,27 +130,71 @@ func (h *Helper) describe(w World) ([]byte, error) {
 	request = appendCompound(request, level)
 	request = appendText(request, filepath.Join(dir, "datapacks"))
 	request = appendText(request, begun)
-	request = binary.BigEndian.AppendUint32(request, uint32(dimensions.Len()))
-	for name := range dimensions.All() {
-		folder, err := filepath.Abs(w.Folder(key.Key(name)))
-		if err != nil {
-			return nil, err
-		}
-		request = appendText(appendText(request, name), folder)
+	request = binary.BigEndian.AppendUint32(request, uint32(len(folders)))
+	for dimension, folder := range folders {
+		request = appendText(appendText(request, dimension), folder)
 	}
-	return request, nil
+	made.request, made.begun = request, root
+	return made, nil
 }
 
-// begunChunks returns the folder for chunks that are only begun. They fit no other world, so those of another one are removed.
-func (h *Helper) begunChunks(dir string, settings *nbt.Compound) (string, error) {
-	root, err := filepath.Abs(h.o.Dir)
+// addedChunks returns the folder for the begun chunks of a world besides the level. Those of worlds that somebody has deleted go.
+func (h *Helper) addedChunks(root, world string) (string, error) {
+	root = filepath.Join(root, addedFolder)
+	name := relative(root, world)
+	sum := sha256.Sum256([]byte(name))
+	own := filepath.Join(root, fmt.Sprintf("%x", sum[:8]))
+	others, err := filepath.Glob(filepath.Join(root, "*", placeFile))
 	if err != nil {
 		return "", err
 	}
-	if short, err := filepath.Rel(root, dir); err == nil {
-		dir = short // the server may move as a whole
+	for _, file := range others {
+		of, err := os.ReadFile(file)
+		if err != nil || filepath.Dir(file) != own && h.uses(filepath.Dir(file)) {
+			continue
+		}
+		at := filepath.FromSlash(string(of))
+		if !filepath.IsAbs(at) {
+			at = filepath.Join(root, at)
+		}
+		if _, err := os.Stat(filepath.Join(at, "region")); !errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if filepath.Dir(file) == own {
+			h.ended(own)
+		}
+		if err := os.RemoveAll(filepath.Dir(file)); err != nil {
+			h.o.Log.Warn("Cannot remove the begun chunks of a world that is gone", "error", err)
+		}
 	}
-	sum := sha256.Sum256(nbt.Encode([]byte(filepath.ToSlash(dir)), "", sorted(settings).(*nbt.Compound)))
+	if err := os.MkdirAll(own, 0o755); err != nil {
+		return "", err
+	}
+	return own, os.WriteFile(filepath.Join(own, placeFile), []byte(name), 0o644)
+}
+
+func (h *Helper) uses(begun string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, w := range h.places {
+		if w.begun == begun {
+			return true
+		}
+	}
+	return h.ending[begun] != nil
+}
+
+// relative lets the server move as a whole.
+func relative(root, dir string) string {
+	if short, err := filepath.Rel(root, dir); err == nil {
+		dir = short
+	}
+	return filepath.ToSlash(dir)
+}
+
+// begunChunks returns the folder for chunks that are only begun. They fit no other world, so those of another one are removed.
+func (h *Helper) begunChunks(root, world string, settings *nbt.Compound) (string, error) {
+	sum := sha256.Sum256(nbt.Encode([]byte(relative(root, world)), "", sorted(settings).(*nbt.Compound)))
 	folder := filepath.Join(root, fmt.Sprintf("terrain-%x", sum[:6]))
 	others, err := filepath.Glob(filepath.Join(root, "terrain-*"))
 	if err != nil {
@@ -70,6 +202,7 @@ func (h *Helper) begunChunks(dir string, settings *nbt.Compound) (string, error)
 	}
 	for _, other := range others {
 		if other != folder {
+			h.ended(root)
 			if err := os.RemoveAll(other); err != nil {
 				h.o.Log.Warn("Cannot remove the begun chunks of another world", "error", err)
 			}

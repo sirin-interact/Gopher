@@ -1,0 +1,242 @@
+package gopher.live;
+
+import static gopher.live.LiveChecks.core;
+import static gopher.live.LiveChecks.world;
+import static gopher.value.Check.fails;
+import static gopher.value.Check.holds;
+import static gopher.value.Check.needsPack;
+import static gopher.value.Check.same;
+
+import gopher.gen.Events;
+import gopher.gen.OpException;
+import gopher.live.core.MemoryCore;
+import gopher.live.world.Sections;
+import gopher.live.world.Worlds;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
+import org.bukkit.HeightMap;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.WorldCreator;
+import org.bukkit.block.Biome;
+import org.bukkit.generator.BiomeProvider;
+import org.bukkit.generator.BlockPopulator;
+import org.bukkit.generator.ChunkGenerator;
+import org.bukkit.generator.LimitedRegion;
+import org.bukkit.generator.WorldInfo;
+
+/** Worlds whose chunks come from plugins. */
+@SuppressWarnings("deprecation")
+final class TerrainChecks {
+    private static final int BOTTOM = -64;
+
+    private TerrainChecks() {}
+
+    private static int id(World world) {
+        return Worlds.idOf(world);
+    }
+
+    private static int at(Events.ChunkGenerate made, int x, int y, int z) {
+        char[] section = Sections.chars(made.sections().get(y - BOTTOM >> 4));
+        return section[section.length == 1 ? 0 : Sections.index(x, y, z)];
+    }
+
+    private static Events.ChunkGenerate make(World world, int x, int z) {
+        return core.generate(id(world), x, z, List.of());
+    }
+
+    private static World create(String name, ChunkGenerator generator) {
+        return new WorldCreator(name).generator(generator).createWorld();
+    }
+
+    /** Stone up to y 9 with one block of gold on top. */
+    private static class Floor extends ChunkGenerator {
+        private final List<BlockPopulator> populators;
+
+        Floor(BlockPopulator... populators) {
+            this.populators = List.of(populators);
+        }
+
+        @Override
+        public void generateNoise(WorldInfo info, Random random, int x, int z, ChunkData chunk) {
+            chunk.setRegion(0, chunk.getMinHeight(), 0, 16, 10, 16, Material.STONE);
+        }
+
+        @Override
+        public void generateSurface(WorldInfo info, Random random, int x, int z, ChunkData chunk) {
+            chunk.setBlock(3, 10, 4, Material.GOLD_BLOCK.createBlockData());
+            chunk.setBlock(16, 10, 4, Material.GOLD_BLOCK);
+            chunk.setBlock(0, 400, 0, Material.GOLD_BLOCK);
+            same(Material.STONE, chunk.getType(3, 9, 4));
+            same(Material.AIR, chunk.getType(3, 400, 4));
+        }
+
+        @Override
+        public BiomeProvider getDefaultBiomeProvider(WorldInfo info) {
+            return new BiomeProvider() {
+                @Override
+                public Biome getBiome(WorldInfo world, int x, int y, int z) {
+                    return x < 40 ? Biome.DESERT : Biome.PLAINS;
+                }
+
+                @Override
+                public List<Biome> getBiomes(WorldInfo world) {
+                    return List.of(Biome.DESERT, Biome.PLAINS);
+                }
+            };
+        }
+
+        @Override
+        public List<BlockPopulator> getDefaultPopulators(World world) {
+            return populators;
+        }
+
+        @Override
+        public Location getFixedSpawnLocation(World world, Random random) {
+            return new Location(world, 7, 11, 9);
+        }
+    }
+
+    public static void generatorsMakeChunks() {
+        Floor floor = new Floor();
+        World made = create("floor", floor);
+        same("world floor is plugin", core.sent().getLast());
+        same(floor, made.getGenerator());
+        holds(made.getBiomeProvider() != null, "the provider of the generator counts");
+        same(7, made.getSpawnLocation().getBlockX());
+        Events.ChunkGenerate chunk = make(made, 2, -1);
+        same(MemoryCore.state(Material.STONE), at(chunk, 0, BOTTOM, 0));
+        same(MemoryCore.state(Material.STONE), at(chunk, 15, 9, 15));
+        same(MemoryCore.state(Material.GOLD_BLOCK), at(chunk, 3, 10, 4));
+        same(MemoryCore.state(Material.AIR), at(chunk, 0, 10, 4));
+        same(1, Sections.chars(chunk.sections().getFirst()).length);
+        char[] biomes = Sections.chars(chunk.biomes().getFirst());
+        holds(biomes.length == 64 && biomes[0] == biomes[1] && biomes[1] != biomes[2], "two biomes side by side");
+        Bukkit.unloadWorld(made, false);
+        fails(RuntimeException.class, () -> make(made, 0, 0));
+    }
+
+    /** Generators from before 1.17. */
+    public static void oldGeneratorsMakeChunks() {
+        World made = create("old", new ChunkGenerator() {
+            @Override
+            public ChunkData generateChunkData(World world, Random random, int x, int z, BiomeGrid biomes) {
+                ChunkData chunk = createChunkData(world);
+                chunk.setBlock(1, 5, 2, Material.OAK_LOG);
+                biomes.setBiome(8, 8, Biome.DESERT);
+                return chunk;
+            }
+        });
+        Events.ChunkGenerate chunk = make(made, 0, 0);
+        same(MemoryCore.state(Material.OAK_LOG), at(chunk, 1, 5, 2));
+        char[] biomes = Sections.chars(chunk.biomes().getLast());
+        holds(biomes.length == 64 && biomes[0] != biomes[42], "a biome in the middle");
+        Bukkit.unloadWorld(made, false);
+    }
+
+    /** Each populator puts a block into the chunk to the east of its own, and says who was there first. */
+    private static final class Eastwards extends BlockPopulator {
+        @Override
+        public void populate(WorldInfo info, Random random, int x, int z, LimitedRegion region) {
+            int blockX = x + 1 << 4;
+            int blockZ = z << 4;
+            same(x, region.getCenterChunkX());
+            holds(region.isInRegion(blockX, 0, blockZ) && !region.isInRegion(blockX + 16, 0, blockZ), "one chunk around");
+            fails(IllegalArgumentException.class, () -> region.setType(blockX + 16, 0, blockZ, Material.STONE));
+            same(Material.STONE, region.getType(blockX, 9, blockZ));
+            same(Material.AIR, region.getType(blockX, 10, blockZ));
+            region.setType(blockX, 10 + (x & 1), blockZ, Material.DIRT);
+            region.setType(x << 4, 20, blockZ, random.nextBoolean() ? Material.SAND : Material.GRAVEL);
+            same(Material.DIRT, region.getType(blockX, 10 + (x & 1), blockZ));
+        }
+    }
+
+    public static void populatorsReachTheChunksAround() {
+        World first = create("first", new Floor(new Eastwards()));
+        World second = create("second", new Floor(new Eastwards()));
+        List<String> one = new ArrayList<>();
+        List<String> other = new ArrayList<>();
+        for (int x = 0; x < 6; x++) {
+            one.add(summary(make(first, x, 3)));
+        }
+        for (int x = 5; x >= 0; x--) {
+            other.addFirst(summary(make(second, x, 3)));
+        }
+        same(one, other);
+        Events.ChunkGenerate chunk = make(first, 1, 3);
+        same(MemoryCore.state(Material.DIRT), at(chunk, 0, 10, 0));
+        same(MemoryCore.state(Material.AIR), at(chunk, 0, 11, 0));
+        Bukkit.unloadWorld(first, false);
+        Bukkit.unloadWorld(second, false);
+    }
+
+    private static String summary(Events.ChunkGenerate chunk) {
+        StringBuilder all = new StringBuilder();
+        for (int y = 0; y < 32; y++) {
+            all.append(at(chunk, 0, y, 0)).append(' ');
+        }
+        return all.toString();
+    }
+
+    public static void oldPopulatorsWorkInTheWorld() {
+        List<String> seen = new ArrayList<>();
+        World made = create("populated", new Floor(new BlockPopulator() {
+            @Override
+            public void populate(World world, Random random, Chunk chunk) {
+                seen.add(world.getName() + ' ' + chunk.getX() + ' ' + chunk.getZ());
+                chunk.getBlock(1, 30, 1).setType(Material.SAND);
+            }
+        }));
+        core.begin(id(made), 4, 5);
+        same(List.of("populated 4 5"), seen);
+        same(Material.SAND, made.getType(65, 30, 81));
+        Bukkit.unloadWorld(made, false);
+    }
+
+    /** What the game makes stays where the plugin does not touch it. */
+    public static void generatorsChangeWhatIsUnderneath() {
+        World made = create("layered", new ChunkGenerator() {
+            @Override
+            public void generateSurface(WorldInfo info, Random random, int x, int z, ChunkData chunk) {
+                same(BOTTOM + 16, chunk.getHeight(HeightMap.WORLD_SURFACE, 0, 0));
+                chunk.setBlock(0, 0, 0, chunk.getType(0, BOTTOM, 0));
+            }
+
+            @Override
+            public boolean shouldGenerateNoise() {
+                return true;
+            }
+        });
+        same("world layered is plugin;normal", core.sent().getLast());
+        needsPack();
+        Events.ChunkGenerate chunk = core.generate(id(made), 0, 0,
+                List.of(Sections.bytes(new char[] {(char) MemoryCore.state(Material.STONE)})));
+        same(MemoryCore.state(Material.STONE), at(chunk, 5, BOTTOM + 3, 5));
+        same(MemoryCore.state(Material.STONE), at(chunk, 0, 0, 0));
+        same(MemoryCore.state(Material.AIR), at(chunk, 1, 0, 0));
+        Bukkit.unloadWorld(made, false);
+    }
+
+    /** The core keeps its worlds when the plugins start anew. */
+    public static void worldsGetTheirGeneratorBack() {
+        core.addWorld("minecraft:kept", "kept", 0);
+        World kept = Bukkit.getWorld("kept");
+        same(null, kept.getGenerator());
+        fails(OpException.class, () -> make(kept, 0, 0));
+        Floor floor = new Floor();
+        same(kept, create("kept", floor));
+        same(floor, kept.getGenerator());
+        same(MemoryCore.state(Material.STONE), at(make(kept, 0, 0), 0, 0, 0));
+        Bukkit.unloadWorld(kept, false);
+    }
+
+    public static void namesAndKeysBelongTogether() {
+        fails(IllegalArgumentException.class, () -> new WorldCreator("another", world().getKey()).createWorld());
+        fails(IllegalArgumentException.class,
+                () -> new WorldCreator(world().getName(), new org.bukkit.NamespacedKey("a", "b")).createWorld());
+    }
+}

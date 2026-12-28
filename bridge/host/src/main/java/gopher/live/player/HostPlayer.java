@@ -9,21 +9,26 @@ import gopher.gen.Num;
 import gopher.gen.PlayerInfo;
 import gopher.gen.Why;
 import gopher.live.Live;
+import gopher.live.board.HostScoreboard;
 import gopher.live.boss.Bars;
 import gopher.live.entity.Entities;
 import gopher.live.world.Effects;
 import gopher.live.world.HostBorder;
 import gopher.live.world.Places;
 import gopher.value.block.BlockForms;
+import gopher.value.data.DialogValues;
 import gopher.value.data.Locations;
 import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
 import gopher.value.nbt.Compound;
 import gopher.value.UnsafeMethods;
 import gopher.value.nbt.Nbt;
+import gopher.value.nbt.NbtWriter;
 import gopher.value.profile.Profiles;
 import gopher.value.text.BungeeTexts;
 import gopher.value.text.Texts;
+import io.papermc.paper.connection.PlayerGameConnection;
+import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.math.Position;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -44,6 +49,7 @@ import java.util.function.UnaryOperator;
 import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.chat.ChatType;
 import net.kyori.adventure.chat.SignedMessage;
+import net.kyori.adventure.dialog.DialogLike;
 import net.kyori.adventure.inventory.Book;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.sound.SoundStop;
@@ -87,6 +93,7 @@ import org.bukkit.inventory.meta.BookMeta;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.messaging.Messenger;
 import org.bukkit.plugin.messaging.StandardMessenger;
+import org.bukkit.scoreboard.Scoreboard;
 import org.bukkit.util.Vector;
 
 /**
@@ -125,6 +132,8 @@ public abstract class HostPlayer extends HostHuman implements Player {
     private WeatherType weather;
     private long timeOffset;
     private boolean timeRelative = true;
+    /** Null for the one of the server. */
+    private HostScoreboard board;
 
     void describe(PlayerInfo info) {
         this.info = info;
@@ -265,6 +274,11 @@ public abstract class HostPlayer extends HostHuman implements Player {
     // ---- connection ----
 
     @Override
+    public PlayerGameConnection getConnection() {
+        return HostConnection.of(this);
+    }
+
+    @Override
     public InetSocketAddress getAddress() {
         return Addresses.parse(info.address());
     }
@@ -311,7 +325,6 @@ public abstract class HostPlayer extends HostHuman implements Player {
             throw new IllegalArgumentException("health cannot be shown on a scale of " + scale);
         }
         healthScale = scale;
-        field("healthScale", scale);
         setHealthScaled(true);
     }
 
@@ -323,7 +336,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
     @Override
     public void setHealthScaled(boolean scaled) {
         healthScaled = scaled;
-        field("healthScaled", Nbt.flag(scaled));
+        field("healthScale", scaled ? healthScale : 0);
     }
 
     @Override
@@ -483,6 +496,41 @@ public abstract class HostPlayer extends HostHuman implements Player {
         if (!isGone() && channels.contains(name)) {
             Live.core().playerPayload(getEntityId(), name, message);
         }
+    }
+
+    @Override
+    public void showDialog(DialogLike dialog) {
+        dialog(DialogValues.stored((Dialog) dialog));
+    }
+
+    @Override
+    public void closeDialog() {
+        dialog(Compound.EMPTY);
+    }
+
+    private void dialog(Object stored) {
+        if (!isGone()) {
+            Live.core().playerDialog(getEntityId(), NbtWriter.network(stored));
+        }
+    }
+
+    // ---- scoreboard ----
+
+    @Override
+    public Scoreboard getScoreboard() {
+        return board == null ? Live.boards().main() : board;
+    }
+
+    @Override
+    public void setScoreboard(Scoreboard scoreboard) {
+        if (!(scoreboard instanceof HostScoreboard shown)) {
+            throw new IllegalArgumentException("Cannot set player scoreboard to an unregistered Scoreboard");
+        }
+        if (isGone()) {
+            throw new IllegalStateException("Cannot set scoreboard for invalid CraftPlayer");
+        }
+        Live.core().playerBoard(getEntityId(), shown.id());
+        board = shown;
     }
 
     // ---- messages ----
@@ -1505,6 +1553,81 @@ public abstract class HostPlayer extends HostHuman implements Player {
     @Override
     public int getStatistic(Statistic statistic, EntityType type) {
         return Statistics.get(this, statistic, type.getKey().toString());
+    }
+
+    @Override
+    public void setStatistic(Statistic statistic, int value) {
+        Statistics.set(this, statistic, Statistics.untyped(statistic), value);
+    }
+
+    @Override
+    public void setStatistic(Statistic statistic, Material material, int value) {
+        Statistics.set(this, statistic, material.getKey().toString(), value);
+    }
+
+    @Override
+    public void setStatistic(Statistic statistic, EntityType type, int value) {
+        Statistics.set(this, statistic, type.getKey().toString(), value);
+    }
+
+    @Override
+    public void incrementStatistic(Statistic statistic) {
+        incrementStatistic(statistic, 1);
+    }
+
+    @Override
+    public void incrementStatistic(Statistic statistic, int amount) {
+        Statistics.add(this, statistic, Statistics.untyped(statistic), amount);
+    }
+
+    @Override
+    public void incrementStatistic(Statistic statistic, Material material) {
+        incrementStatistic(statistic, material, 1);
+    }
+
+    @Override
+    public void incrementStatistic(Statistic statistic, Material material, int amount) {
+        Statistics.add(this, statistic, material.getKey().toString(), amount);
+    }
+
+    @Override
+    public void incrementStatistic(Statistic statistic, EntityType type) {
+        incrementStatistic(statistic, type, 1);
+    }
+
+    @Override
+    public void incrementStatistic(Statistic statistic, EntityType type, int amount) {
+        Statistics.add(this, statistic, type.getKey().toString(), amount);
+    }
+
+    @Override
+    public void decrementStatistic(Statistic statistic) {
+        decrementStatistic(statistic, 1);
+    }
+
+    @Override
+    public void decrementStatistic(Statistic statistic, int amount) {
+        Statistics.take(this, statistic, Statistics.untyped(statistic), amount);
+    }
+
+    @Override
+    public void decrementStatistic(Statistic statistic, Material material) {
+        decrementStatistic(statistic, material, 1);
+    }
+
+    @Override
+    public void decrementStatistic(Statistic statistic, Material material, int amount) {
+        Statistics.take(this, statistic, material.getKey().toString(), amount);
+    }
+
+    @Override
+    public void decrementStatistic(Statistic statistic, EntityType type) {
+        decrementStatistic(statistic, type, 1);
+    }
+
+    @Override
+    public void decrementStatistic(Statistic statistic, EntityType type, int amount) {
+        Statistics.take(this, statistic, type.getKey().toString(), amount);
     }
 
     // ---- inventory and blocks ----

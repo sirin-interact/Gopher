@@ -30,7 +30,7 @@ func (s *Service) startTick() {
 	}
 	s.now++
 	s.watchMemory() // now, because slots that are freed in a tick count until its end
-	for _, lv := range s.levels {
+	for _, lv := range s.open {
 		lv.world.Time++
 	}
 	s.info.GameTime = s.main.world.Time
@@ -86,7 +86,7 @@ func (s *Service) warnMemory() {
 	}
 	s.warned = max(s.now, 1)
 	n := 0
-	for _, lv := range s.levels {
+	for _, lv := range s.open {
 		n += len(lv.loaded)
 	}
 	used, limit := s.opt.Memory()
@@ -105,14 +105,16 @@ type lightJob struct {
 
 func (lighting) Name() string { return "light" }
 
-func (l lighting) Items(*tick.Tick) int {
+func (l lighting) Items(*tick.Tick) int { return l.group(l.s.open) }
+
+func (l lighting) group(levels []*level) int {
 	s := l.s
 	if s.interrupted() {
 		panic("the light cannot be trusted any more")
 	}
 	s.jobs = s.jobs[:0]
 	s.litFrom = s.opt.Clock()
-	for _, lv := range s.levels {
+	for _, lv := range levels {
 		for _, island := range lv.islands.Group(lv.world.Changed()) {
 			s.jobs = append(s.jobs, lightJob{world: lv.world, island: island})
 		}
@@ -137,7 +139,7 @@ func (s *Service) interrupted() bool {
 
 // settleLight lights what has changed since the last tick, because none may follow before the process ends.
 // Chunks whose light cannot be computed are marked, so that it is done when they are loaded again.
-func (s *Service) settleLight() {
+func (s *Service) settleLight(levels ...*level) {
 	defer func() {
 		if v := recover(); v != nil {
 			s.log.Errorf("Some light could not be computed and is left to the next start: %v", v)
@@ -145,7 +147,7 @@ func (s *Service) settleLight() {
 		}
 	}()
 	l := lighting{s}
-	if n := l.Items(nil); n > 0 {
+	if n := l.group(levels); n > 0 {
 		s.opt.Pool.Do(n, func(worker, item int) { l.Run(nil, worker, item) })
 	}
 }
@@ -164,7 +166,7 @@ func (s *Service) distrustLight() {
 			})
 		}
 	}
-	for _, lv := range s.levels {
+	for _, lv := range s.open {
 		for _, c := range lv.loaded {
 			if c.column.NeedsLight() {
 				c.column.Unlit()

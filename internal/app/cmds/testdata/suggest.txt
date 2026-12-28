@@ -263,3 +263,32 @@ enchant Alice 	14	minecraft:binding_curse	minecraft:sharpness	minecraft:smite
 xp set Alice 5 l	15	levels
 give Alice stone[ max_s	18	!	minecraft:max_stack_size=
 gamerule keep_inventory TR	24	true
+scoreboard 	11	objectives	players
+scoreboard objectives 	22	add	list	modify	remove	setdisplay
+scoreboard objectives a	22	add
+scoreboard objectives add kills 	32	air	armor	deathCount	dummy	food	health	killedByTeam.aqua	killedByTeam.black	killedByTeam.blue	killedByTeam.dark_aqua	killedByTeam.dark_blue	killedByTeam.dark_gray	killedByTeam.dark_green	killedByTeam.dark_purple	killedByTeam.dark_red	killedByTeam.gold	killedByTeam.gray	killedByTeam.green	killedByTeam.light_purple	killedByTeam.red	killedByTeam.white	killedByTeam.yellow	level	minecraft.custom:minecraft.jump	minecraft.mined:minecraft.air	minecraft.mined:minecraft.chest	minecraft.mined:minecraft.dirt	minecraft.mined:minecraft.oak_log	minecraft.mined:minecraft.stone	playerKillCount	teamkill.aqua	teamkill.black	teamkill.blue	teamkill.dark_aqua	teamkill.dark_blue	teamkill.dark_gray	teamkill.dark_green	teamkill.dark_purple	teamkill.dark_red	teamkill.gold	teamkill.gray	teamkill.green	teamkill.light_purple	teamkill.red	teamkill.white	teamkill.yellow	totalKillCount	trigger	xp
+scoreboard objectives add kills d	32	deathCount	dummy	killedByTeam.dark_aqua	killedByTeam.dark_blue	killedByTeam.dark_gray	killedByTeam.dark_green	killedByTeam.dark_purple	killedByTeam.dark_red	minecraft.mined:minecraft.dirt	teamkill.dark_aqua	teamkill.dark_blue	teamkill.dark_gray	teamkill.dark_green	teamkill.dark_purple	teamkill.dark_red
+scoreboard objectives add kills killedByTeam.w	32	killedByTeam.white
+scoreboard objectives add kills minecraft.custom:minecraft.jum	32	minecraft.custom:minecraft.jump
+scoreboard objectives modify kills 	35	displayautoupdate	displayname	numberformat	rendertype
+scoreboard objectives modify kills rendertype 	46	hearts	integer
+scoreboard objectives modify kills numberformat 	48	blank	fixed	styled
+scoreboard objectives setdisplay 	33	below_name	list	sidebar	sidebar.team.aqua	sidebar.team.black	sidebar.team.blue	sidebar.team.dark_aqua	sidebar.team.dark_blue	sidebar.team.dark_gray	sidebar.team.dark_green	sidebar.team.dark_purple	sidebar.team.dark_red	sidebar.team.gold	sidebar.team.gray	sidebar.team.green	sidebar.team.light_purple	sidebar.team.red	sidebar.team.white	sidebar.team.yellow
+scoreboard objectives setdisplay sidebar.team.d	33	sidebar.team.dark_aqua	sidebar.team.dark_blue	sidebar.team.dark_gray	sidebar.team.dark_green	sidebar.team.dark_purple	sidebar.team.dark_red
+scoreboard objectives setdisplay S	33	sidebar	sidebar.team.aqua	sidebar.team.black	sidebar.team.blue	sidebar.team.dark_aqua	sidebar.team.dark_blue	sidebar.team.dark_gray	sidebar.team.dark_green	sidebar.team.dark_purple	sidebar.team.dark_red	sidebar.team.gold	sidebar.team.gray	sidebar.team.green	sidebar.team.light_purple	sidebar.team.red	sidebar.team.white	sidebar.team.yellow
+scoreboard players 	19	add	display	enable	get	list	operation	remove	reset	set
+scoreboard players display 	27	name	numberformat
+scoreboard players display numberformat Alice kills 	52	blank	fixed	styled
+scoreboard players operation Alice kills 	41	%=	*=	+=	-=	/=	<	=	>	><
+scoreboard players operation Alice kills <	-1
+team 	5	add	empty	join	leave	list	modify	remove
+team list 	10	blue	red
+team list r	10	red
+team modify red 	16	collisionRule	color	deathMessageVisibility	displayName	friendlyFire	nametagVisibility	prefix	seeFriendlyInvisibles	suffix
+team modify red color 	22	aqua	black	blue	dark_aqua	dark_blue	dark_gray	dark_green	dark_purple	dark_red	gold	gray	green	light_purple	red	reset	white	yellow
+team modify red color r	22	dark_red	red	reset
+team modify red nametagVisibility 	34	always	hideForOtherTeams	hideForOwnTeam	never
+team modify red collisionRule p	30	pushOtherTeams	pushOwnTeam
+team modify red friendlyFire 	29	false	true
+team remove 	12	blue	red
+trigger kills 	14	add	set

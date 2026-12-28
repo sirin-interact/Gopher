@@ -42,7 +42,7 @@ type Weather interface {
 // Difficulty is a number from 0, peaceful, to 3, hard.
 type Difficulty interface {
 	Difficulty(*tick.Level) uint8
-	SetDifficulty(uint8)
+	SetDifficulty(*tick.Level, uint8)
 }
 
 type Spawns interface {
@@ -167,7 +167,7 @@ func (c *Commands) difficulty(src *Source, value uint8) (int, error) {
 	if c.env.Difficulty.Difficulty(src.Level) == value {
 		return 0, command.Fail("commands.difficulty.failure", difficultyName(value))
 	}
-	c.env.Difficulty.SetDifficulty(value)
+	c.env.Difficulty.SetDifficulty(src.Level, value)
 	c.report(src, "commands.difficulty.success", difficultyName(value))
 	return 0, nil
 }

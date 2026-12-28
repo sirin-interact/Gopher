@@ -24,6 +24,9 @@ type Living struct {
 	Fallen             float64 // distance since it last stood
 	DeadFor            int32
 	Gear               [gearSlots]item.Stack // as others see it
+	Lungs              int32                 // the most air it has, 0 for the usual
+	Shock              int32                 // ticks after a hit in which others count less, 0 for the usual, -1 for none
+	Aloof              bool                  // it pushes nobody and nobody pushes it
 
 	ailments []ailment       // by id
 	listed   *entity.Entity  // its place in the list of those with effects
@@ -247,7 +250,7 @@ func (s *Entities) breathe(r *room, e *entity.Entity, l *Living, eye float32) {
 	state, _ := r.Blocks.Get(blockAt(head))
 	switch {
 	case !l.fluids.EyesWet || s.data.BlockOf(state).Class == "BubbleColumnBlock":
-		l.Air = min(l.Air+breath, fullAir)
+		l.Air = min(l.Air+breath, l.MostAir())
 	case isPlayer && p.Abilities.Invulnerable, l.breathesWater(&s.known):
 	default:
 		if spare := l.Value(s.known.oxygen); spare <= 0 || s.rand.Float64() < 1/(spare+1) {

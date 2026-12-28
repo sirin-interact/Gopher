@@ -32,10 +32,10 @@ func (g *Game) addCommands() {
 		Data: g.data, Lang: g.lang, Version: o.Version, Stop: o.Stop,
 		Print:   func(line string) { g.log.Infof("%s", line) },
 		Levels:  g.openLevels,
-		Seed:    func(*tick.Level) int64 { return g.levels.info.Seed },
+		Seed:    func(l *tick.Level) int64 { return g.land(l).seed },
 		Players: crowd{g}, Entities: population{g}, Components: components{g}, Chat: chat{g}, Modes: modes{g}, Mover: mover{g},
 		Inventories: pockets{g}, Blocks: g.blocks, Spawner: spawner{g}, Vitals: vitals{g}, Experience: experience{g},
-		Clocks: timepiece{g}, Rules: rules{g}, Difficulty: rules{g}, Weather: weather{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g},
+		Clocks: timepiece{g}, Rules: rules{g}, Difficulty: rules{g}, Weather: weather{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g}, Scoreboard: g.boards,
 		Access: &cmds.Access{
 			Ops: o.Lists.Ops, Whitelist: o.Lists.Whitelist, Bans: o.Lists.Bans, AddressBans: o.Lists.AddressBans,
 			Door: keeper{g}, Profiles: profiles{g}, OpLevel: o.OpLevel,
@@ -49,7 +49,7 @@ func (g *Game) addCommands() {
 
 func (g *Game) openLevels() []*tick.Level {
 	var list []*tick.Level
-	for _, l := range g.lands {
+	for l := range g.all() {
 		if l.level != nil {
 			list = append(list, l.level)
 		}
@@ -74,7 +74,7 @@ func (g *Game) Complete(ctx context.Context, line string) (list []string) {
 type player struct{ *person }
 
 func (p player) May(level int, permission string) bool { return p.session.May(level, permission) }
-func (p player) Name() text.Text                       { return p.session.Name() }
+func (p player) Name() text.Text                       { return p.game.decorated(p.person) }
 func (p player) Send(t text.Text)                      { p.session.Send(t) }
 func (p player) Login() string                         { return p.session.Login() }
 func (p player) Body() *entity.Entity                  { return p.body.Entity }
@@ -149,8 +149,6 @@ func (p population) CustomName(e *entity.Entity) (text.Text, bool) {
 	return *name, true
 }
 
-func (population) Team(*entity.Entity) string                          { return "" }
-func (population) Score(*entity.Entity, string) (int32, bool)          { return 0, false }
 func (population) Advanced(cmds.Player, key.Key, string) bool          { return false }
 func (population) Passes(*entity.Entity, key.Key) (passes, known bool) { return false, false }
 
@@ -370,16 +368,24 @@ func (x experience) Set(p cmds.Player, level, points int32) {
 
 type spawns struct{ *Game }
 
-func (s spawns) WorldSpawn(*tick.Level) geom.BlockPos { return s.levels.info.Spawn }
+func (s spawns) WorldSpawn(l *tick.Level) geom.BlockPos {
+	at, _ := s.spawnIn(s.land(l))
+	return at
+}
 
-// SetWorldSpawn knows one spawn, in the first dimension.
+// SetWorldSpawn knows one spawn for all dimensions of the level, in the first of them.
 func (s spawns) SetWorldSpawn(l *tick.Level, at geom.BlockPos, look geom.Rot) {
-	if l != s.main().level {
-		return
+	switch place := s.land(l); {
+	case place.own != nil:
+		place.own.Spawn, place.own.SpawnRot, place.own.Begun = at, look, true
+		s.publisher.Everywhere(l, s.spawnMessage(place))
+	case place == s.main():
+		s.levels.info.Spawn, s.levels.info.SpawnRot = at, look
+		if s.spawn != nil { // plugins hear of a world before its spawn is held
+			s.spawn.Move(at.Chunk())
+		}
+		s.publisher.Everyone(s.spawnMessage(place))
 	}
-	s.levels.info.Spawn, s.levels.info.SpawnRot = at, look
-	s.spawn.Move(at.Chunk())
-	s.publisher.Everyone(s.spawnMessage())
 }
 
 func (s spawns) SetSpawn(p cmds.Player, l *tick.Level, at geom.BlockPos, look geom.Rot) {
@@ -401,6 +407,7 @@ func (s saver) Save(flush bool, done func(error)) {
 		mu.Unlock()
 		open.Done()
 	}
+	s.announceSave()
 	s.sessions.Save(part)
 	s.levels.saveLater(part)
 	s.chunks.SaveAll(flush, part)

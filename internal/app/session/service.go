@@ -142,6 +142,7 @@ type Options struct {
 	Events    Events                                             // nil without plugins
 	May       func(p *Player, level int, permission string) bool // nil: operators of that level
 	Plain     func(text.Text) string                             // renders a text for the log
+	NameOf    func(*Player) text.Text                            // how messages call a player, nil for Name
 	Static    []out.Message                                      // sent to everybody after the login, such as recipes
 	Settings  Settings
 	Log       tick.Logger
@@ -195,6 +196,9 @@ func New(o Options) *Service {
 	if s.events == nil {
 		s.events = NoEvents{}
 	}
+	if s.opt.NameOf == nil {
+		s.opt.NameOf = (*Player).Name
+	}
 	for level, name := range rankEvents {
 		var err error
 		if s.ranks[level], err = o.Data.EntityEvent(name); err != nil {
@@ -228,9 +232,11 @@ func (s *Service) Change(f func(*Settings)) {
 	f(&next)
 	s.settings.Store(next.completed())
 	if next.View != old.View {
-		s.opt.Publisher.Everyone(&out.ViewDistance{Chunks: next.View})
 		for _, p := range s.players {
-			p.viewer.SetView(p.view())
+			if p.ownView == 0 {
+				p.viewer.Send(&out.ViewDistance{Chunks: next.View})
+				p.viewer.SetView(p.View())
+			}
 		}
 	}
 	if next.Simulation != old.Simulation {

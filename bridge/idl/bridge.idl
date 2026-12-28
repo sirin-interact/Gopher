@@ -79,8 +79,8 @@ enum Toggle : u8 { sneak, sprint, flight }
 // block state.
 // Data for world.spawn and world.make are such fields.
 // Fields of world.get and world.set: difficulty and gameTime (numbers), hardcore, pvp, autoSave, rain, thunder (0 or 1), rainTicks, thunderTicks,
-// clearTicks, viewDistance, simulationDistance, spawn ({pos: [I;x,y,z], yaw, pitch}), data (the PublicBukkitValues), folder (a path), and
-// loadedChunks and forcedChunks (long arrays with z in the upper half).
+// clearTicks, viewDistance, simulationDistance, spawn ({pos: [I;x,y,z], yaw, pitch}), data (the PublicBukkitValues), folder (a path),
+// type (normal, flat, large_biomes or amplified), and loadedChunks and forcedChunks (long arrays with z in the upper half).
 // Fields of server.state: onlineMode, proxyOnlineMode, hardcore, whitelist, enforceWhitelist, allowFlight, allowNether, allowEnd (0 or 1),
 // maxPlayers, port, viewDistance, simulationDistance, spawnProtection, idleTimeout, gameMode, tickTimes (nanoseconds, a long array), ip, motd, level (strings).
 // server.set takes whitelist, enforceWhitelist, maxPlayers, idleTimeout, gameMode and motd, until the server stops.

@@ -88,6 +88,13 @@ func (a *API) Meeting(p *entities.Player, e *entity.Entity, m in.Interact) bool 
 	return ok
 }
 
+// Clicked passes on that a player has used something a plugin has made clickable, such as a button of a dialog.
+func (a *API) Clicked(p *entities.Player, m in.ClickAction) {
+	if a.bus.Wants(event.KindPlayerCustomClick) {
+		a.bus.Fire(&event.PlayerCustomClick{P: idOf(p.Entity), ID: string(m.ID), Data: m.Data})
+	}
+}
+
 // Passage is what a player finds behind a portal.
 type Passage struct {
 	To     entities.Place

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -111,7 +112,7 @@ func setting(part func(*session.Settings) *int32) worldField {
 // worldFields are the values of world.get and world.set.
 var worldFields = map[string]worldField{
 	"difficulty": numberField(0, 3, func(a *API, l *tick.Level) int32 { return int32(a.game.Difficulty.Difficulty(l)) },
-		func(a *API, _ *tick.Level, v int32) { a.game.Difficulty.SetDifficulty(uint8(v)) }),
+		func(a *API, l *tick.Level, v int32) { a.game.Difficulty.SetDifficulty(l, uint8(v)) }),
 	"gameTime": {get: func(a *API, l *tick.Level) any { return a.game.Clocks.GameTime(l) }},
 	"hardcore": flagField(func(a *API, _ *tick.Level) bool { return a.levelInfo().Hardcore },
 		func(a *API, _ *tick.Level, on bool) { a.levelInfo().Hardcore = on }),
@@ -128,7 +129,8 @@ var worldFields = map[string]worldField{
 	"simulationDistance": setting(func(s *session.Settings) *int32 { return &s.Simulation }),
 	"spawn":              {(*API).spawnField, (*API).setSpawnField},
 	"data":               {(*API).worldValues, (*API).setWorldValues},
-	"folder":             {get: func(a *API, _ *tick.Level) any { return a.levelInfo().Root }},
+	"folder":             {get: func(a *API, l *tick.Level) any { return a.game.Worlds.About(l).Folder }},
+	"type":               {get: func(a *API, l *tick.Level) any { return a.game.Worlds.About(l).Type }},
 	"loadedChunks":       {get: loadedChunks},
 	"forcedChunks":       {(*API).forcedChunks, (*API).forceChunks},
 	"refresh":            {set: refreshChunk},
@@ -189,7 +191,8 @@ func (a *API) spawnField(l *tick.Level) any {
 }
 
 func (a *API) spawnOf(l *tick.Level) (geom.BlockPos, geom.Rot) {
-	return a.game.Spawns.WorldSpawn(l), a.levelInfo().SpawnRot
+	about := a.game.Worlds.About(l)
+	return about.Spawn, about.Look
 }
 
 func (a *API) setSpawnField(l *tick.Level, v any) bool {
@@ -205,9 +208,14 @@ func (a *API) setSpawnField(l *tick.Level, v any) bool {
 	return true
 }
 
-// worldValues returns what plugins keep with a world. Paper has a place for it in the level data of every world folder,
-// but the dimensions of one level share a file here.
+// worldValues returns what plugins keep with a world. The dimensions of a level share a file for it.
 func (a *API) worldValues(l *tick.Level) any {
+	if own, ok := a.game.Worlds.Values(l); ok {
+		if own == nil {
+			own = nbt.NewCompound()
+		}
+		return own
+	}
 	raw := a.levelInfo().Raw
 	if l.Index != 0 {
 		raw, _ = raw.Compound(savedWorlds)
@@ -221,6 +229,10 @@ func (a *API) worldValues(l *tick.Level) any {
 
 func (a *API) setWorldValues(l *tick.Level, v any) bool {
 	c, ok := v.(*nbt.Compound)
+	if _, own := a.game.Worlds.Values(l); own && ok {
+		a.game.Worlds.SetValues(l, c)
+		return true
+	}
 	info := a.levelInfo()
 	if !ok || info.Raw == nil {
 		return false
@@ -314,6 +326,20 @@ const mostIdle = math.MaxInt32 / 60 // minutes
 // serverFields are the values of server.set.
 var serverFields = map[string]func(a *API, v any) bool{
 	"whitelist": switchOf(func(s *session.Settings) *bool { return &s.Whitelist }),
+	"enforceWhitelist": func(a *API, v any) bool {
+		n, ok := nbt.AsInt64(v)
+		if ok {
+			a.game.Enforce(n != 0)
+		}
+		return ok
+	},
+	"gameMode": func(a *API, v any) bool {
+		n, ok := nbt.AsInt64(v)
+		if ok = ok && n >= 0 && n <= int64(entities.Spectator); ok {
+			a.game.WelcomeAs(entities.Mode(n))
+		}
+		return ok
+	},
 	"maxPlayers": func(a *API, v any) bool {
 		n, ok := nbt.AsInt64(v)
 		if ok = ok && n >= 0 && n <= math.MaxInt32; ok {

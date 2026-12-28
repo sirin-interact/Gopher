@@ -53,7 +53,7 @@ public abstract class HostChunkSnapshot implements ChunkSnapshot {
             int y = (minY >> 4) + i;
             sections[i] = SectionCache.copy(world.id(), x, y, z);
             if (withBiomes) {
-                biomes[i] = SectionCache.chars(Live.core().blockBiomes(world.id(), x, y, z));
+                biomes[i] = Sections.chars(Live.core().blockBiomes(world.id(), x, y, z));
             }
             if (withLight) {
                 light[i] = Live.core().blockLight(world.id(), x, y, z);
@@ -66,7 +66,7 @@ public abstract class HostChunkSnapshot implements ChunkSnapshot {
             throw new IllegalArgumentException("no block of a chunk is at " + blockX + ", " + y + ", " + blockZ);
         }
         char[] section = sections[y - minY >> 4];
-        return section[section.length == 1 ? 0 : SectionCache.index(blockX, y, blockZ)];
+        return section[section.length == 1 ? 0 : Sections.index(blockX, y, blockZ)];
     }
 
     @Override
@@ -114,7 +114,7 @@ public abstract class HostChunkSnapshot implements ChunkSnapshot {
             throw new IllegalStateException("this snapshot was made without light");
         }
         byte[] section = light[y - minY >> 4];
-        return section[section.length == 1 ? 0 : SectionCache.index(blockX, y, blockZ)] & 0xFF;
+        return section[section.length == 1 ? 0 : Sections.index(blockX, y, blockZ)] & 0xFF;
     }
 
     @Override
@@ -151,7 +151,7 @@ public abstract class HostChunkSnapshot implements ChunkSnapshot {
         int cell = switch (section.length) {
             case 1 -> 0;
             case BIOME_CELLS -> (y & 15) >> 2 << 4 | blockZ >> 2 << 2 | blockX >> 2;
-            default -> SectionCache.index(blockX, y, blockZ);
+            default -> Sections.index(blockX, y, blockZ);
         };
         return Registries.BIOMES.get(section[cell]);
     }

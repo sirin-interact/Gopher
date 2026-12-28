@@ -50,7 +50,7 @@ type Intent struct {
 type Tick struct {
 	Number uint64
 	Start  time.Duration // platform/clock.Now
-	Levels []*Level
+	Levels []*Level      // by index, nil for those that were removed
 }
 
 // Level ties the parts of one dimension together.

@@ -5,6 +5,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -398,6 +399,7 @@ type (
 		Op     uint8
 		Title  text.Text
 		Hearts bool
+		Format *nbt.Compound // of numbers as in files, nil for the usual one
 	}
 	Score struct {
 		base
@@ -405,6 +407,7 @@ type (
 		Value            int32
 		Remove           bool
 		Shown            *text.Text
+		Format           *nbt.Compound // as in Objective
 	}
 	ShowObjective struct {
 		base
@@ -463,6 +466,15 @@ type (
 	Raw struct {
 		base
 		Data []byte
+	}
+	Dialog struct { // without a body it closes what is open
+		base
+		ID   registry.ID // None: use Body
+		Body *nbt.Compound
+	}
+	Statistics struct {
+		base
+		Values []Statistic
 	}
 	Bundle struct {
 		base
@@ -527,6 +539,11 @@ type InfoEntry struct {
 
 type Property struct {
 	Name, Value, Signature string
+}
+
+type Statistic struct {
+	Kind, Entry registry.ID // the entry is one of the registry that belongs to the kind
+	Value       int32
 }
 
 type Clock struct {

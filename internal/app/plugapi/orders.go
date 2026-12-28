@@ -2,6 +2,7 @@ package plugapi
 
 import (
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -20,6 +21,14 @@ var orders = map[string]func(a *API, e *entity.Entity, v any) (bool, error){
 	"swing":   (*API).swing,
 	"explode": (*API).blowUp,
 	"respawn": (*API).setHome,
+	"healthScale": func(_ *API, e *entity.Entity, v any) (bool, error) {
+		scale, ok := nbt.AsFloat64(v)
+		p, isPlayer := e.Logic.(*entities.Player)
+		if ok = ok && isPlayer && scale >= 0 && scale <= math.MaxFloat32; ok {
+			p.HealthScale = float32(scale)
+		}
+		return ok, nil
+	},
 	"sleepingIgnored": func(_ *API, e *entity.Entity, v any) (bool, error) {
 		n, ok := nbt.AsInt64(v)
 		if p, isPlayer := e.Logic.(*entities.Player); isPlayer && ok {
@@ -42,7 +51,7 @@ var told = map[string]func(p *entities.Player, s *session.Player, a *API) any{
 // undone tells whether a field means something that the game does not do yet, so that it must not end up in a file.
 func undone(name string) bool {
 	switch name {
-	case "healthScaled", "healthScale", "hurtDirection":
+	case "hurtDirection":
 		return true
 	}
 	return strings.HasPrefix(name, cooldownField) || strings.HasPrefix(name, "drop_chances:")

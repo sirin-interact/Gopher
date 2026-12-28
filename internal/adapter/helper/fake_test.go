@@ -23,6 +23,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // TestMain lets this program stand in for the JVM.
@@ -70,7 +71,7 @@ func pretend(port string) error {
 	if err := os.Mkdir(lock, 0o755); err != nil && os.Getenv("GOPHER_TEST_LOCK") != "" {
 		return err
 	}
-	worlds := 0
+	worlds := map[string]bool{}
 	for {
 		var size [4]byte
 		if _, err := io.ReadFull(c, size[:]); errors.Is(err, io.EOF) {
@@ -84,8 +85,21 @@ func pretend(port string) error {
 		if _, err := io.ReadFull(c, request); err != nil {
 			return err
 		}
-		if request[4] == openWorld {
-			worlds++
+		if id := binary.BigEndian.Uint32(request); request[4] == openWorld || request[4] == closeWorld || request[4] == awaitClosed {
+			if text := string(request[answerHead:]); request[4] == closeWorld {
+				delete(worlds, text[4:])
+			} else if request[4] == awaitClosed {
+				answer(id, answered, "")
+			} else {
+				kinds := map[string]string{"\x00\x00\x00\x05a:one": "a:one", "\x00\x00\x00\x05a:two": "a:two", "\x00\x00\x00\x07a:three": "a:three"}
+				name := "level"
+				for sign, known := range kinds {
+					if strings.Contains(text, sign) {
+						name = known
+					}
+				}
+				worlds[name] = true
+			}
 			continue
 		}
 		id, order := binary.BigEndian.Uint32(request), string(request[answerHead+4:])
@@ -103,7 +117,7 @@ func pretend(port string) error {
 		case "refuse":
 			answer(id, refused, rest)
 		case "worlds":
-			answer(id, answered, fmt.Sprint(worlds))
+			answer(id, answered, fmt.Sprint(len(worlds)))
 		case "hang":
 		case "deaf":
 			_ = os.WriteFile(rest, nil, 0o600)
@@ -377,19 +391,77 @@ func TestEveryProcessKnowsTheWorld(t *testing.T) {
 	}
 }
 
+// TestWorldsComeAndGo has a running process, and the next one, know exactly the worlds that are open.
+func TestWorldsComeAndGo(t *testing.T) {
+	h, _ := pretended(t, nil)
+	server, dimensions := t.TempDir(), nbt.NewCompound()
+	for _, name := range []string{"minecraft:overworld", "minecraft:the_nether"} {
+		dimensions.Put(name, nbt.NewCompound())
+	}
+	settings := func(seed int64) *nbt.Compound {
+		return nbt.NewCompound().Put("seed", seed).Put("dimensions", dimensions)
+	}
+	folder := func(name key.Key) string { return filepath.Join(server, strings.ReplaceAll(string(name), ":", "_")) }
+	add := func(name key.Key, seed int64) *opened {
+		t.Helper()
+		must(t, h.Open(World{Dir: server, Folder: folder, Settings: settings(seed), Level: nbt.NewCompound(), Name: name, Kind: "minecraft:the_nether"}))
+		return h.places[name]
+	}
+	count := func(want string) {
+		t.Helper()
+		if n, err := order(t, h, "worlds"); err != nil || n != want {
+			t.Errorf("%s worlds instead of %s, %v", n, want, err)
+		}
+	}
+	must(t, h.Open(World{Dir: server, Folder: folder, Settings: settings(1), Level: nbt.NewCompound()}))
+	first := add("a:one", 2)
+	count("2")
+	must(t, os.MkdirAll(filepath.Join(folder("a:one"), "region"), 0o755))
+	second := add("a:two", 3)
+	count("3")
+	late := make(chan struct{})
+	h.ending[first.begun] = late // the wait for the end of the world begins after another one of its name is there
+	h.Drop("a:one")
+	if again := add("a:one", 2); again.begun != first.begun || !bytes.Equal(again.request, first.request) {
+		t.Error("a world that is opened again loses its begun chunks")
+	}
+	close(late)
+	h.ended(first.begun)
+	count("3")
+	if _, err := order(t, h, "once "+t.TempDir()+"/mark"); err != nil {
+		t.Fatal(err)
+	}
+	count("3")
+	for _, name := range []key.Key{"a:one", "a:two", "a:two"} {
+		h.Drop(name)
+	}
+	count("1")
+	h.ended(first.begun)
+	h.ended(second.begun)
+	must(t, os.RemoveAll(folder("a:one")))
+	last := add("a:three", 4)
+	left, err := filepath.Glob(filepath.Join(h.o.Dir, addedFolder, "*"))
+	if must(t, err); len(left) != 1 || left[0] != last.begun {
+		t.Errorf("begun chunks of worlds that are gone: %v", left)
+	}
+	if err := h.Open(World{Dir: server, Folder: folder, Settings: settings(5), Level: nbt.NewCompound(), Name: "a:three", Kind: "minecraft:the_nether"}); err == nil {
+		t.Error("two worlds have the same name")
+	}
+}
+
 func TestBegunChunksOfAnotherWorldAreRemoved(t *testing.T) {
 	dir := t.TempDir()
 	h := New(Options{Dir: dir})
-	first, err := h.begunChunks("world", nbt.NewCompound().Put("seed", int64(1)))
+	first, err := h.begunChunks(dir, "world", nbt.NewCompound().Put("seed", int64(1)))
 	must(t, err)
 	must(t, os.MkdirAll(first, 0o755))
-	if again, err := h.begunChunks("world", nbt.NewCompound().Put("seed", int64(1))); err != nil || again != first {
+	if again, err := h.begunChunks(dir, "world", nbt.NewCompound().Put("seed", int64(1))); err != nil || again != first {
 		t.Errorf("%s and %s, %v", first, again, err)
 	}
 	if _, err := os.Stat(first); err != nil {
 		t.Error(err)
 	}
-	if other, err := h.begunChunks("world", nbt.NewCompound().Put("seed", int64(2))); err != nil || other == first {
+	if other, err := h.begunChunks(dir, "world", nbt.NewCompound().Put("seed", int64(2))); err != nil || other == first {
 		t.Errorf("%s twice, %v", other, err)
 	}
 	if _, err := os.Stat(first); err == nil {
@@ -406,7 +478,7 @@ func TestBegunChunksStayWithTheirWorld(t *testing.T) {
 	reordered := nbt.NewCompound().Put("layers", list("height", "block")).Put("generator", generator("settings", "type")).Put("seed", int64(1))
 	here, there := t.TempDir(), t.TempDir()
 	name := func(server string, settings *nbt.Compound) string {
-		folder, err := New(Options{Dir: filepath.Join(server, "helper")}).begunChunks(filepath.Join(server, "world"), settings)
+		folder, err := New(Options{Dir: filepath.Join(server, "helper")}).begunChunks(filepath.Join(server, "helper"), filepath.Join(server, "world"), settings)
 		must(t, err)
 		return filepath.Base(folder)
 	}
@@ -505,7 +577,7 @@ func TestOwnerKnowsWhatRuns(t *testing.T) {
 
 func TestTerrainNeedsAWorld(t *testing.T) {
 	h, starts := pretended(t, nil)
-	if _, _, err := h.Generate(t.Context(), nil, someChunk); !errors.Is(err, ErrNoWorld) || starts.Load() != 0 {
+	if _, _, err := h.Generate(t.Context(), &world.Dimension{Key: "minecraft:overworld"}, someChunk); !errors.Is(err, ErrNoWorld) || starts.Load() != 0 {
 		t.Errorf("%v after %d starts", err, starts.Load())
 	}
 }
@@ -650,7 +722,7 @@ func TestNobodyWaitsForTheTurnOfAnother(t *testing.T) {
 
 func TestWorldIsKnownBeforeItIsUsed(t *testing.T) {
 	dir := t.TempDir()
-	settings := nbt.NewCompound().Put("seed", int64(1)).Put("dimensions", nbt.NewCompound())
+	settings := nbt.NewCompound().Put("seed", int64(1)).Put("dimensions", nbt.NewCompound().Put("minecraft:overworld", nbt.NewCompound()))
 	for range 5 {
 		begin := make(chan struct{})
 		h, _ := pretended(t, func(o *Options) {
@@ -672,7 +744,7 @@ func TestWorldIsKnownBeforeItIsUsed(t *testing.T) {
 		})
 		for known := false; !known; {
 			h.mu.Lock()
-			known = h.world != nil
+			known = len(h.places) > 0
 			h.mu.Unlock()
 		}
 		for range 8 {
