@@ -362,7 +362,7 @@ const (
 // gather lets a player take the items and one of the orbs it touches.
 func (s *Entities) gather(r *room, p *Player) {
 	s.near = s.near[:0]
-	r.ents.InBox(entity.Grow(p.Body.Box(), gatherSide, gatherUp, gatherSide), func(e *entity.Entity) bool {
+	r.ents.Others(entity.Grow(p.Body.Box(), gatherSide, gatherUp, gatherSide), func(e *entity.Entity) bool {
 		switch e.Logic.(type) {
 		case *Item, *Orb, *Projectile:
 			s.near = append(s.near, e)

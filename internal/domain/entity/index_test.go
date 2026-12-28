@@ -38,6 +38,7 @@ func inBox(x Store, box geom.AABB) []ID {
 func TestIndexModel(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
 	x := NewIndex("minecraft:overworld")
+	x.Common = 2
 	model := map[ID]*Entity{}
 	random := func() geom.Vec3 {
 		return geom.Vec3{X: r.Float64()*200 - 100, Y: r.Float64()*20 + 60, Z: r.Float64()*200 - 100}
@@ -95,6 +96,12 @@ func TestIndexModel(t *testing.T) {
 		slices.Sort(want)
 		if got := inBox(x, box); !slices.Equal(got, want) {
 			t.Fatalf("step %d: box %v has %v, want %v", step, box, got, want)
+		}
+		want = slices.DeleteFunc(want, func(id ID) bool { return model[id].Type == x.Common })
+		var got []ID
+		x.Others(box, func(e *Entity) bool { got = append(got, e.ID); return true })
+		if slices.Sort(got); !slices.Equal(got, want) {
+			t.Fatalf("step %d: box %v has the others %v, want %v", step, box, got, want)
 		}
 	}
 	if x.Len() != len(model) || len(x.Gone()) != gone {

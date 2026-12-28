@@ -306,3 +306,41 @@ func TestSpawnedMobs(t *testing.T) {
 		t.Error("things are spawned as mobs")
 	}
 }
+
+func TestNearestPlayerOfZone(t *testing.T) {
+	r := rand.New(rand.NewPCG(5, 5))
+	for round := range 200 {
+		var z zone
+		var players []*Player
+		for range r.IntN(60) {
+			at := geom.Vec3{X: r.Float64()*300 - 150, Y: r.Float64()*100 - 50, Z: r.Float64()*300 - 150}
+			if r.IntN(2) == 0 {
+				at.X, at.Z = r.Float64()*40, r.Float64()*40
+			}
+			p := &Player{Entity: &entity.Entity{Body: entity.Body{Pos: at}}}
+			if r.IntN(10) == 0 {
+				p.Mode = Spectator
+			}
+			players = append(players, p)
+		}
+		z.gather(players)
+		for range 50 {
+			at, want, near := geom.Vec3{X: r.Float64()*600 - 300, Y: r.Float64()*100 - 50, Z: r.Float64()*600 - 300}, math.Inf(1), false
+			for _, p := range players {
+				if b := p.Body.Pos; p.Mode != Spectator {
+					want = min(want, between(b, at))
+					near = near || max(math.Abs(b.X-at.X), math.Abs(b.Z-at.Z)) < 50
+				}
+			}
+			if got := z.distance(at, 0); got != want {
+				t.Fatalf("round %d: %v from %v, want %v", round, got, at, want)
+			}
+			if got := z.distance(at, 1000); (got > 1000) != (want > 1000) || got > 1000 && got != want {
+				t.Fatalf("round %d: %v from %v, want %v or less than 1000", round, got, at, want)
+			}
+			if near && !z.near(at, 50) {
+				t.Fatalf("round %d: nobody is near %v", round, at)
+			}
+		}
+	}
+}

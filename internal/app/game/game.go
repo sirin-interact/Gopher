@@ -154,6 +154,7 @@ type Game struct {
 	online []cmds.Player // the same people for commands
 
 	armor        registry.ID // the attribute
+	softBoots    registry.ID // of leather, which carry over powder snow
 	sharedFlags  entity.Slot
 	boardEdition int                    // of the boards that the next two fields are about
 	followed     []int                  // indices of the gauges that objectives ask for
@@ -265,6 +266,7 @@ func (g *Game) readData() (table *block.Table, err error) {
 		return nil, fmt.Errorf("items: %w", err)
 	}
 	g.items, g.book, g.armor = g.goods.Items, g.goods.Book, g.data.ID("minecraft:attribute", "minecraft:armor")
+	g.softBoots = g.items.Item("minecraft:leather_boots")
 	return table, nil
 }
 
