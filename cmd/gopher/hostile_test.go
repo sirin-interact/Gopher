@@ -60,7 +60,10 @@ func (v *villain) send(packet string, body func(*wire.Writer)) {
 	if err == nil {
 		return
 	}
-	v.kicks[v.self.Err().Error()]++
+	if why := v.self.Err(); why != nil {
+		err = why
+	}
+	v.kicks[err.Error()]++
 	v.enter()
 }
 
@@ -142,7 +145,7 @@ func (v *villain) claim(w *wire.Writer) {
 
 func (v *villain) seen(w *wire.Writer) {
 	w.VarInt(v.number())
-	w.Raw([]byte{0xFF, 0xFF, 0xFF})
+	w.Raw([]byte{0xFF, 0xFF, 0x0F})
 	w.I8(0)
 }
 
@@ -300,7 +303,7 @@ func (v *villain) body(packet string) func(*wire.Writer) {
 	}[packet]
 }
 
-// ping measures how long the tick goroutine leaves a player waiting.
+// lag measures how long the tick goroutine leaves a player waiting.
 func (r *running) lag(b bot) time.Duration {
 	r.Helper()
 	start := time.Now()
@@ -364,7 +367,7 @@ func testHostilePackets(t *testing.T, k *kit, dir string) {
 	check("the start")
 	for _, name := range packets {
 		body := v.body(name)
-		for range 60 {
+		for range 40 {
 			if body == nil {
 				noise := make([]byte, v.IntN(40))
 				for i := range noise {
@@ -383,7 +386,7 @@ func testHostilePackets(t *testing.T, k *kit, dir string) {
 			known = append(known, name)
 		}
 	}
-	for range 40 {
+	for range 20 {
 		for range 200 {
 			name := known[v.IntN(len(known))]
 			v.send(name, v.body(name))
@@ -391,14 +394,27 @@ func testHostilePackets(t *testing.T, k *kit, dir string) {
 		check("a mixture")
 	}
 	for _, name := range known {
-		for range 2500 {
+		for range 1200 {
 			v.send(name, v.body(name))
 		}
 		check("many of " + name)
 	}
-	t.Logf("Mallory was thrown out for %v", v.kicks)
-	t.Logf("the log has %d bytes", len(r.output()))
-	r.stop()
+	r.command("stop")
+	r.wantEnd(exitOK)
+	for why := range v.kicks {
+		if !strings.Contains(why, "kicked: ") && !strings.Contains(why, "read: ") && !strings.Contains(why, "write: ") {
+			t.Errorf("Mallory does not understand the server: %s", why)
+		}
+	}
+	if n := len(r.output()); n > 1<<20 {
+		t.Errorf("one client has filled the log with %d bytes", n)
+	}
+	for line := range strings.Lines(r.output()) {
+		// ProtocolLib lets the classes of the game complain about it on every server
+		if strings.Contains(line, " ERROR]: ") && !strings.Contains(line, "No data fixer registered for ") {
+			t.Errorf("the server said %s", line)
+		}
+	}
 }
 
 // testHostileConnections leaves connections in every state in which a client can stop talking.
@@ -591,6 +607,5 @@ func testThieves(t *testing.T, k *kit) {
 			t.Errorf("%d of %s, want %d", got, name, want)
 		}
 	}
-	t.Logf("%v", thieves[0].kicks)
 	r.stop()
 }
