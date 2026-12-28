@@ -387,6 +387,32 @@ func TestDisguisesCountTowardsTheLimit(t *testing.T) {
 	}
 }
 
+func TestDeepDisguisesCountMore(t *testing.T) {
+	q := newQuarry(t, simple(), 1, AntiXray{Enabled: true, Mode: 2, Hidden: []string{"gold_ore"}, Replacements: []string{"stone"}, MaxHeight: 64}, nil)
+	states, _ := world.NewStates(q.data)
+	dim := &world.Dimension{Key: "minecraft:overworld", Sections: 24, MinY: -64}
+	dim.Bind(q.slots, states)
+	v, w, col := q.veilOf(&tick.Level{Dim: dim, Blocks: world.New(dim)}), &q.workers[0], dim.NewColumn(geom.ChunkPos{})
+	var cells [world.Volume]uint16
+	for i := range cells {
+		cells[i] = uint16(q.stone)
+	}
+	for i, want := range []int{1, 1, 1, 1, 2, 2, 2, 2, 2, 2} { // two sections are above the limit
+		if err := col.Fill(i+1, &cells); err != nil {
+			t.Fatal(err)
+		}
+		w.encoded = 0
+		_, spare, err := w.disguise(v, &cell{}, col)
+		if err != nil {
+			t.Fatal(err)
+		}
+		spare.Release()
+		if w.encoded != want {
+			t.Errorf("%d sections count as %d chunks, not %d", i+1, w.encoded, want)
+		}
+	}
+}
+
 func TestManyWorkersDisguise(t *testing.T) {
 	q := newQuarry(t, simple(), 4, AntiXray{Enabled: true, Mode: 2, Hidden: []string{"gold_ore", "obsidian"}, Replacements: []string{"stone"}, MaxHeight: 32, UpdateRadius: 2}, nil)
 	for z := int32(-4); z <= 4; z++ {

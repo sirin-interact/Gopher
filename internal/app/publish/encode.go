@@ -290,7 +290,7 @@ func levels(col *world.Column, kind world.Light, sections uint64, full, empty []
 const maxEncodes = 32
 
 // sectionsPerEncode is how many disguised sections count as one more encoded chunk.
-const sectionsPerEncode = 8
+const sectionsPerEncode = 4
 
 // chunk returns the frame of a chunk, or nil when it has to wait: it is not ready, another worker is busy with it, or the tick has no time left.
 func (w *worker) chunk(l *level, c *cell) *buf.Frame {
