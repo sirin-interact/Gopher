@@ -12,7 +12,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
-// BlockEntityData is implemented by world.BlockEntity.Data that has to be saved. What Save puts wins over Extra.
+// BlockEntityData is implemented by world.BlockEntity.Data that has to be saved. Save gets what is in Extra and changes it, but not the
+// values in it.
 type BlockEntityData interface{ Save(into *nbt.Compound) }
 
 const (
@@ -134,18 +135,16 @@ func (c *dialect) appendBlockEntities(b []byte, col *world.Column) []byte {
 		b = appendInt(b, "x", e.Pos.X)
 		b = appendInt(b, "y", e.Pos.Y)
 		b = appendInt(b, "z", e.Pos.Z)
-		var own *nbt.Compound
+		all := e.Extra
 		if d, ok := e.Data.(BlockEntityData); ok {
-			own = nbt.NewCompound()
-			d.Save(own)
-		}
-		for name, v := range own.All() {
-			b = appendEntry(b, name, v)
-		}
-		for name, v := range e.Extra.All() {
-			if !own.Has(name) {
-				b = appendEntry(b, name, v)
+			all = nbt.NewCompound()
+			for name, v := range e.Extra.All() {
+				all.Put(name, v)
 			}
+			d.Save(all)
+		}
+		for name, v := range all.All() {
+			b = appendEntry(b, name, v)
 		}
 		b = append(b, byte(nbt.End))
 	}
