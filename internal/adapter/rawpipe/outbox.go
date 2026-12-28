@@ -27,7 +27,11 @@ const (
 	startCipher
 	closeWrite
 	closeSocket
-	packetPassed // never written, tells that the plugins are done with a packet of the client
+
+	// never written, they tell the reading side how far the plugins are
+	packetPassed
+	bytesPassed
+	inputEnd
 )
 
 // outbox is what the client still has to get. One goroutine frames, encrypts and writes it.

@@ -112,6 +112,9 @@ func (i *inbox) put(patient bool, add func(b []byte) ([]byte, error)) error {
 	if len(i.b)-i.read > inboxLimit {
 		return errFlood
 	}
+	if i.read >= keepBuffer && i.read >= len(i.b)/2 {
+		i.b, i.read = i.b[:copy(i.b, i.b[i.read:])], 0
+	}
 	b, err := add(i.b)
 	if err != nil {
 		return err

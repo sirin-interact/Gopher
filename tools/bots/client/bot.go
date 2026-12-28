@@ -51,6 +51,10 @@ type Options struct {
 	Account *Account // nil for servers in offline mode
 	View    int8     // view distance in chunks, 0 for vanilla's default
 	Lenient bool     // like a real client, put up with packets about things that nobody announced, which some plugins send
+	// Forwarded is what a proxy sends in place of the host.
+	Forwarded string
+	// Answer replies to questions that only proxies and modified clients understand. Without it the bot understands none.
+	Answer func(channel string, question []byte) []byte
 	// Record sees every packet in both directions, before it is judged. It must not keep the packet, and it must be safe for
 	// concurrent use.
 	Record func(state string, clientbound bool, packet []byte)

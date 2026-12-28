@@ -137,6 +137,9 @@ func TestPaperFolderStaysAsItIs(t *testing.T) {
 	if !strings.HasPrefix(after["server.properties"], before["server.properties"]) {
 		t.Errorf("server.properties was rewritten: %q", after["server.properties"])
 	}
+	for _, name := range []string{"bukkit.yml", "spigot.yml", "config/paper-global.yml", "ops.json", "server.properties"} {
+		before[".gopher/backups/settings/"+name] = before[name]
+	}
 	delete(after, "server.properties")
 	delete(before, "server.properties")
 	delete(after, "logs/latest.log")

@@ -26,6 +26,7 @@ const (
 	upgradeFolder
 	listRegistries
 	findOrigin
+	upgradeStatistics
 )
 
 const (

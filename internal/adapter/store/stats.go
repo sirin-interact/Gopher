@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,22 +19,47 @@ type statsFile struct {
 	Version int32                       `json:"DataVersion"`
 }
 
-// readStats returns nil when there are none. Damaged ones do not keep the player out.
-func (p *Players) readStats(id [16]byte) *nbt.Compound {
-	name := p.statsFile(id)
-	content, err := readFile(name)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+// oldestStats is the version of files that do not name one. Up to Minecraft 1.12 they also had another form.
+const oldestStats = 1343
+
+// statsUpgrader is what an upgrader can do besides, because statistics are no NBT.
+type statsUpgrader interface {
+	Statistics(ctx context.Context, from int32, data []byte) ([]byte, error)
+}
+
+// readStats returns nil when there are none.
+func (p *Players) readStats(id [16]byte) []byte {
+	content, err := readFile(p.statsFile(id))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		p.log.Warnf("The statistics of player %s start again: %v", FormatUUID(id), err)
 	}
-	var f statsFile
-	if err == nil {
-		if err = json.Unmarshal(content, &f); err != nil {
-			err = errors.Join(err, keepCorrupted(name, content))
+	return content
+}
+
+// parseStats keeps no player out. It copies a file that it cannot use as a whole, because the next save replaces that.
+func (p *Players) parseStats(ctx context.Context, id [16]byte, content []byte) (*nbt.Compound, error) {
+	if len(content) == 0 {
+		return nil, nil
+	}
+	f := statsFile{Version: oldestStats}
+	err := json.Unmarshal(content, &f)
+	if err == nil && f.Version < p.version {
+		var current statsFile
+		if current, err = p.upgradeStats(ctx, f.Version, content); err == nil {
+			f = current
 		}
 	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if err != nil {
-		p.log.Warnf("The statistics of player %s start again: %v", FormatUUID(id), err)
-		return nil
+		if err := keepCorrupted(p.statsFile(id), content); err != nil {
+			return nil, err
+		}
+		p.log.Warnf("Some statistics of player %s start again, a copy of them is next to their file: %v", FormatUUID(id), err)
+	}
+	if f.Stats == nil {
+		return nil, nil
 	}
 	stats := nbt.NewCompound()
 	for kind, counts := range f.Stats {
@@ -43,7 +69,18 @@ func (p *Players) readStats(id [16]byte) *nbt.Compound {
 		}
 		stats.Put(kind, c)
 	}
-	return stats
+	return stats, nil
+}
+
+func (p *Players) upgradeStats(ctx context.Context, from int32, content []byte) (f statsFile, err error) {
+	upgrader, ok := p.upgrader.(statsUpgrader)
+	if !ok {
+		return f, &VersionError{Have: from, Want: p.version}
+	}
+	if content, err = upgrader.Statistics(ctx, from, content); err == nil {
+		err = json.Unmarshal(content, &f)
+	}
+	return f, err
 }
 
 func (p *Players) writeStats(id [16]byte, stats *nbt.Compound) error {

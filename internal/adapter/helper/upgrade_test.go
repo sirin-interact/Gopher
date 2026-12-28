@@ -182,6 +182,27 @@ func TestRealFolderIsUpgraded(t *testing.T) {
 	})
 }
 
+func TestRealStatisticsAreUpgraded(t *testing.T) {
+	eachEdition(t, func(t *testing.T, e edition) {
+		h := e.helper(t, nil)
+		for from, c := range map[int32][2]string{
+			1343: {`{"stat.jump":7,"stat.mineBlock.minecraft.stone":5,"achievement.openInventory":1}`, `"minecraft:jump":7 "minecraft:stone":5`},
+			3700: {`{"stats":{"minecraft:used":{"minecraft:scute":3},"myplugin:kind":{"a:b":4}},"DataVersion":3700}`, `"minecraft:turtle_scute":3 "a:b":4`},
+		} {
+			got, err := h.Statistics(t.Context(), from, []byte(c[0]))
+			must(t, err)
+			for _, want := range strings.Fields(c[1]) {
+				if !strings.Contains(string(got), want) {
+					t.Errorf("%d: %s is missing in %s", from, want, got)
+				}
+			}
+		}
+		if _, err := h.Statistics(t.Context(), 3700, []byte("{")); err == nil {
+			t.Error("a damaged file was upgraded")
+		}
+	})
+}
+
 // TestBrokenSavedDataIsLeftAlone has files that a full disk or a crash leaves behind.
 func TestBrokenSavedDataIsLeftAlone(t *testing.T) {
 	eachEdition(t, func(t *testing.T, e edition) {

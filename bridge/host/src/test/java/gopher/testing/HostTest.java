@@ -210,10 +210,7 @@ class HostTest {
     @Test
     void pluginsThatCannotWorkAreNamedAndLeftOut() throws IOException {
         install("paper");
-        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(folder.resolve("plugins/orebfuscator.jar")))) {
-            jar.putNextEntry(new ZipEntry("plugin.yml"));
-            jar.write("name: Orebfuscator\nversion: 5\nmain: none.Here\n".getBytes(StandardCharsets.UTF_8));
-        }
+        pluginNamed("Orebfuscator", folder.resolve("plugins/orebfuscator.jar"));
         Files.writeString(folder.resolve("plugins/broken.jar"), "this is no archive");
         HostRun run = HostRun.start(versions().getFirst(), folder, "plugins", script().toString());
         assertAll(
@@ -224,6 +221,24 @@ class HostTest {
                 () -> assertTrue(run.logged("Could not load plugin file broken.jar")),
                 () -> assertTrue(run.logged("Could not load PaperPlugin v2.10: it needs the plugin PlainPlugin, "
                         + "which is not installed"), run::toString));
+    }
+
+    private static void pluginNamed(String name, Path file) throws IOException {
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(file))) {
+            jar.putNextEntry(new ZipEntry("plugin.yml"));
+            jar.write(("name: " + name + "\nversion: 5\nmain: none.Here\n").getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    @Test
+    void pluginsThatCannotWorkAreRefusedLaterAsWell() throws IOException {
+        Path late = folder.resolve("late.jar");
+        pluginNamed("Orebfuscator", late);
+        HostRun run = HostRun.start(versions().getFirst(), folder, "plugins", script("load " + late).toString());
+        assertAll(
+                () -> assertEquals(0, run.exitCode(), run::toString),
+                () -> assertTrue(run.results("load").getFirst().startsWith("Orebfuscator 5 is not loaded: it reads chunk sections"),
+                        run::toString));
     }
 
     /** Its class loader exists already when it turns out that the main class does not. */

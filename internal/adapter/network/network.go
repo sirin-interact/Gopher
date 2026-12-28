@@ -72,8 +72,9 @@ type Tunnel interface {
 	Pending() int
 	// Eager reports whether frames should be queued at once and not only at the end of a tick.
 	Eager() bool
-	// Playing comes after the login. Frames that somebody else wants to send go to inject.
-	Playing(player [16]byte, inject func(frame []byte))
+	// Playing comes after the login. Frames that somebody else wants to send go to inject. pour writes everything that is queued
+	// and calls then before anything else.
+	Playing(player [16]byte, inject func(frame []byte), pour func(then func()))
 }
 
 // socket is what a connection needs of a net.TCPConn.
@@ -201,7 +202,14 @@ func (n *Network) serve(ctx context.Context, tcp *net.TCPConn, door port.Door) {
 	}()
 	err := n.protected(func() (err error) {
 		remote, err := n.origin(ctx, tcp)
-		if err == nil && n.Tunnel != nil {
+		if err == nil {
+			err = n.enter(remote.Addr())
+		}
+		if err != nil {
+			return err
+		}
+		defer n.quota.leave(remote.Addr())
+		if n.Tunnel != nil {
 			var broken error
 			if tunnel, broken = n.Tunnel(ctx, tcp, remote); broken != nil && ctx.Err() == nil {
 				n.warnSeldom("Nobody can join at the moment, because the plugins that look at packets do not answer: %v", broken)
@@ -209,9 +217,7 @@ func (n *Network) serve(ctx context.Context, tcp *net.TCPConn, door port.Door) {
 				return err
 			}
 		}
-		if err == nil {
-			session, err = n.logIn(ctx, tcp, tunnel, remote, door)
-		}
+		session, err = n.logIn(ctx, tcp, tunnel, remote, door)
 		return err
 	})
 	n.logins.Add(-1)
@@ -229,16 +235,20 @@ func (n *Network) serve(ctx context.Context, tcp *net.TCPConn, door port.Door) {
 	}
 }
 
-func (n *Network) logIn(ctx context.Context, conn *net.TCPConn, tunnel Tunnel, remote netip.AddrPort, door port.Door) (*login.Session, error) {
-	if !n.quota.enter(remote.Addr()) {
-		who := remote.Addr().String()
-		if n.HideAddrs {
-			who = hidden
-		}
-		n.warnSeldom("%d connections from one address are logging in, so new ones are refused: %s", n.LoginsPerAddr, who)
-		return nil, errCrowded
+// enter refuses an address with too many logins.
+func (n *Network) enter(addr netip.Addr) error {
+	if n.quota.enter(addr) {
+		return nil
 	}
-	defer n.quota.leave(remote.Addr())
+	who := addr.String()
+	if n.HideAddrs {
+		who = hidden
+	}
+	n.warnSeldom("%d connections from one address are logging in, so new ones are refused: %s", n.LoginsPerAddr, who)
+	return errCrowded
+}
+
+func (n *Network) logIn(ctx context.Context, conn *net.TCPConn, tunnel Tunnel, remote netip.AddrPort, door port.Door) (*login.Session, error) {
 	return n.accept(ctx, conn, tunnel, remote, door, func() error {
 		if n.throttle.allow(remote.Addr(), clock.Now()) {
 			return nil

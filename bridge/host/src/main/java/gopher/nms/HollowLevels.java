@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.kyori.adventure.key.Key;
 import org.bukkit.World;
@@ -29,7 +30,7 @@ final class HollowLevels {
     private final OfficialData data;
     private final Object server;
     private final Map<World, Object> levels = new HashMap<>();
-    private final Map<World, Crowd> crowds = new HashMap<>();
+    private final Map<World, Crowd> crowds = new ConcurrentHashMap<>();
 
     private record Crowd(int tick, List<Object> players) {}
 
@@ -47,8 +48,8 @@ final class HollowLevels {
         return levels.computeIfAbsent(world, this::build);
     }
 
-    /** Plugins ask often, also from their own threads, so one answer has to do for a tick. */
-    synchronized List<Object> players(World world) {
+    /** Plugins ask often, also from their own threads, so one answer has to do for a tick. No lock is held meanwhile. */
+    List<Object> players(World world) {
         int now = Live.tick();
         Crowd known = crowds.get(world);
         if (known == null || known.tick != now) {

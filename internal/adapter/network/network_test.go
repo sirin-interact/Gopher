@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -553,5 +554,28 @@ func TestBrokenTunnel(t *testing.T) {
 	c.send(0, nil)
 	if !strings.Contains(c.want(t, 0).String(1000), "26.3") {
 		t.Error("no status")
+	}
+}
+
+// TestRefusedWithoutPlugins: an address with too many logins does not keep the plugins busy.
+func TestRefusedWithoutPlugins(t *testing.T) {
+	o := options(t, false)
+	o.LoginsPerAddr, o.ProxyProtocol = 2, true
+	var tunnels atomic.Int32
+	o.Tunnel = func(context.Context, *net.TCPConn, netip.AddrPort) (Tunnel, error) {
+		tunnels.Add(1)
+		return nil, nil
+	}
+	n, d := newNetwork(t, o), newDoor()
+	start(t, n, d)
+	for range 2 {
+		dialFrom(t, n, "198.51.100.7")
+	}
+	eventually(t, "logins", func() bool { return tunnels.Load() == 2 })
+	for range 5 {
+		dialFrom(t, n, "198.51.100.7").wantEnd(t)
+	}
+	if got := tunnels.Load(); got != 2 {
+		t.Errorf("%d connections went to the plugins", got)
 	}
 }
