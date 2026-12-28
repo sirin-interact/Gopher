@@ -153,6 +153,8 @@ func TestChangeOfVehicles(t *testing.T) {
 	b.pass(1)
 	equal(t, "rides", [2]entity.ID{p.Vehicle, two.Riders[0]}, [2]entity.ID{two.ID, p.ID})
 	equal(t, "has to be put beside its boat", p.Placed(), false)
+	b.SetMode(p, Spectator)
+	equal(t, "a spectator rides", [2]int{int(p.Vehicle), len(two.Riders)}, [2]int{})
 }
 
 // TestLostVehicles removes vehicles the way blocks do when a falling one lands.
