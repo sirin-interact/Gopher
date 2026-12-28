@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -70,6 +71,16 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		}
 	}
 	return nil
+}
+
+// SetStack replaces what a dropped item is. With an empty stack the item is gone after its next tick. It reports false for
+// anything else.
+func (s *Entities) SetStack(e *entity.Entity, st item.Stack) bool {
+	it, ok := e.Logic.(*Item)
+	if ok {
+		s.setStack(e, it, st)
+	}
+	return ok
 }
 
 // loose returns the state that a thing without a life has in common with beings, or nil.
