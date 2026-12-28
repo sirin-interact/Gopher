@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -30,7 +31,9 @@ const (
 	forgetPortal = 40
 	leftPortal   = 2 // ticks without a touch after which a player has gone out again
 	netherReach  = 16
-	searchLimit  = 10 * time.Second
+	searchLimit  = time.Minute
+	searchers    = 16 // chunks that are looked at together
+	blocksAChunk = 16
 	arrivalYaw   = 90
 )
 
@@ -224,9 +227,11 @@ func (g *Game) seekPortal(way plugapi.Passage, done func(*geom.BlockPos, error))
 		return
 	}
 	go func() {
-		at, ok := g.searchFiles(l, near, way.Search)
+		at, ok, err := g.searchFiles(l, near, way.Search)
 		g.opt.Engine.Post(func() {
-			if ok {
+			if err != nil {
+				done(nil, err)
+			} else if ok {
 				arrive(at, &at)
 			} else {
 				arrive(near, nil)
@@ -242,31 +247,56 @@ func apart(a, b geom.BlockPos) int64 {
 	return x*x + y*y + z*z
 }
 
-// searchFiles looks for portals in chunks that are not loaded. It runs on a goroutine of its own.
-func (g *Game) searchFiles(l *tick.Level, near geom.BlockPos, distance int32) (best geom.BlockPos, found bool) {
+// searchFiles looks for portals in chunks that are not loaded, the closest first. It runs on a goroutine of its own.
+func (g *Game) searchFiles(l *tick.Level, near geom.BlockPos, distance int32) (best geom.BlockPos, found bool, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), searchLimit)
 	defer cancel()
-	from, to := geom.BlockPos{X: near.X - distance, Z: near.Z - distance}.Chunk(), geom.BlockPos{X: near.X + distance, Z: near.Z + distance}.Chunk()
-	for z := from.Z; z <= to.Z; z++ {
-		for x := from.X; x <= to.X; x++ {
-			c, err := g.chunks.Peek(ctx, l, geom.ChunkPos{X: x, Z: z}, false)
-			if err != nil {
-				if ctx.Err() != nil {
-					return best, found
-				}
-				continue
+	var mu sync.Mutex
+	look := func(p geom.ChunkPos) {
+		c, err := g.chunks.Peek(ctx, l, p, false)
+		if err != nil {
+			return
+		}
+		defer c.Release()
+		if c.Status != world.Full {
+			return
+		}
+		g.blocks.PortalsIn(l, c, func(at geom.BlockPos) {
+			mu.Lock()
+			defer mu.Unlock()
+			if max(abs(at.X-near.X), abs(at.Z-near.Z)) <= distance && (!found || closer(at, best, near)) {
+				best, found = at, true
 			}
-			if c.Status == world.Full {
-				g.blocks.PortalsIn(l, c, func(at geom.BlockPos) {
-					if max(abs(at.X-near.X), abs(at.Z-near.Z)) <= distance && (!found || apart(at, near) < apart(best, near)) {
-						best, found = at, true
-					}
+		})
+	}
+	middle, room := near.Chunk(), make(chan struct{}, searchers)
+	for ring := int32(0); ring<<4 < distance+blocksAChunk; ring++ {
+		if gap := int64(ring-1)<<4 + 1; found && ring > 0 && gap*gap > apart(best, near) {
+			break
+		}
+		var jobs sync.WaitGroup
+		for x := -ring; x <= ring; x++ {
+			step := max(2*ring, 1)
+			if abs(x) == ring {
+				step = 1
+			}
+			for z := -ring; z <= ring; z += step {
+				room <- struct{}{}
+				jobs.Go(func() {
+					defer func() { <-room }()
+					look(geom.ChunkPos{X: middle.X + x, Z: middle.Z + z})
 				})
 			}
-			c.Release()
+		}
+		if jobs.Wait(); ctx.Err() != nil {
+			return best, false, errors.New("the search for a portal took too long")
 		}
 	}
-	return best, found
+	return best, found, nil
+}
+
+func closer(a, b, near geom.BlockPos) bool {
+	return cmp.Or(cmp.Compare(apart(a, near), apart(b, near)), cmp.Compare(a.Y, b.Y), cmp.Compare(a.X, b.X), cmp.Compare(a.Z, b.Z)) < 0
 }
 
 // withChunks calls done on the tick goroutine once the chunks around a place are loaded, or one of them cannot be.
@@ -290,6 +320,7 @@ func (g *Game) comeOut(e *entity.Entity, in geom.BlockPos, l *tick.Level, found 
 	from := g.entities.Level(e)
 	corner, alongX, width, ok := g.blocks.PortalAt(l, found)
 	if !ok {
+		x.rests = g.thisTick() + retryPortal
 		return
 	}
 	was, wasAlongX, wasWidth, _ := g.blocks.PortalAt(from, in)
