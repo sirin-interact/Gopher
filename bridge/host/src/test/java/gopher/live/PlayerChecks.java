@@ -40,6 +40,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerLoginEvent;
 import org.bukkit.event.player.PlayerRegisterChannelEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.ShapelessRecipe;
 import org.bukkit.persistence.PersistentDataType;
 
 /** Players, here or not, and the lists they are on. */
@@ -47,6 +48,11 @@ import org.bukkit.persistence.PersistentDataType;
 final class PlayerChecks {
     private static final int ENTITY_SET_FLAGS = 234;
     private static final int ENTITY_SET_NUMBER = 235;
+    private static final int SERVER_SET = 107;
+    private static final int WORLD_UNLOAD = 310;
+    private static final int PLAYER_STAT = 336;
+    private static final int OPEN_BLOCK = 345;
+    private static final int RECIPE_ADD = 346;
 
     private PlayerChecks() {}
 
@@ -108,6 +114,17 @@ final class PlayerChecks {
         same(40, alice.getCooldown(Material.ENDER_PEARL));
         same(40, alice.getCooldown(new ItemStack(Material.ENDER_PEARL)));
         holds(alice.hasCooldown(Material.ENDER_PEARL) && !alice.hasCooldown(Material.SHIELD), "only pearls");
+        ticks(39);
+        same(1, alice.getCooldown(Material.ENDER_PEARL));
+        ticks(1);
+        holds(!alice.hasCooldown(Material.ENDER_PEARL), "over");
+        alice.setCooldown(Material.SHIELD, Integer.MAX_VALUE);
+        holds(alice.hasCooldown(Material.SHIELD), "for ever");
+        alice.setCooldown(Material.SHIELD, 0);
+        holds(!alice.hasCooldown(Material.SHIELD), "taken back");
+        alice.setHealthScale(40);
+        holds(alice.isHealthScaled() && alice.getHealthScale() == 40, "scaled");
+        alice.setHealthScaled(false);
         alice.setSleepingIgnored(true);
         holds(alice.isSleepingIgnored(), "need not sleep");
     }
@@ -218,10 +235,19 @@ final class PlayerChecks {
         alice.setMaximumAir(100);
         alice.setCollidable(false);
         alice.setCollidable(false);
+        List<Integer> others = List.of(SERVER_SET, WORLD_UNLOAD, PLAYER_STAT, OPEN_BLOCK, RECIPE_ADD);
+        others.forEach(op -> core.refuse(op, true));
+        Bukkit.setMaxPlayers(5);
+        holds(!Bukkit.unloadWorld("world_nether", true), "still there");
+        same(0, alice.getStatistic(Statistic.JUMP));
+        same(null, alice.openWorkbench(null, true));
+        ShapelessRecipe recipe = new ShapelessRecipe(new NamespacedKey("rules", "refused"), new ItemStack(Material.STONE));
+        holds(!Bukkit.addRecipe(recipe.addIngredient(Material.DIRT)) && Bukkit.getRecipe(recipe.getKey()) == null, "no recipe");
+        others.forEach(op -> core.refuse(op, false));
         core.refuse(ENTITY_SET_NUMBER, false);
         core.refuse(ENTITY_SET_FLAGS, false);
         same(300, alice.getMaximumAir());
-        same(3L, Missing.hits().get("not in this core [host] -> ignored").sum());
+        same(8L, Missing.hits().get("not in this core [host] -> ignored").sum());
     }
 
     /** An entity that nobody sees by default is seen by those to whom a plugin shows it. */

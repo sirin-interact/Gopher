@@ -14,6 +14,7 @@ import gopher.gen.Loc;
 import gopher.live.entity.EntityKinds;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import net.kyori.adventure.text.Component;
@@ -21,13 +22,15 @@ import org.bukkit.Bukkit;
 import org.bukkit.DyeColor;
 import org.bukkit.Location;
 import org.bukkit.Material;
-import org.bukkit.World;
 import org.bukkit.NamespacedKey;
+import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.entity.Arrow;
+import org.bukkit.entity.BlockDisplay;
 import org.bukkit.entity.Cow;
+import org.bukkit.entity.Display;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Item;
@@ -42,7 +45,11 @@ import org.bukkit.metadata.FixedMetadataValue;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
+import org.bukkit.util.Transformation;
 import org.bukkit.util.Vector;
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 
 /** Entities and what becomes of them. */
 @SuppressWarnings("deprecation")
@@ -198,6 +205,35 @@ final class EntityChecks {
         cow.setVelocity(new Vector(1, 1, 1));
         holds(!cow.teleport(place()) && !cow.addPassenger(world().spawn(place(), Cow.class)), "nothing happens");
         same("Berta", cow.getCustomName());
+    }
+
+    /** Any matrix comes out of its parts again, also one that mirrors, shears or makes something flat. */
+    public static void displaysTakeMatrices() {
+        BlockDisplay display = world().spawn(place(), BlockDisplay.class);
+        Random random = new Random(4);
+        for (int i = 0; i < 500; i++) {
+            Matrix4f wanted = new Matrix4f();
+            for (int column = 0; column < 4; column++) {
+                for (int row = 0; row < 3; row++) {
+                    wanted.set(column, row, i % 5 == 0 && column == 1 ? 0 : random.nextFloat() * 4 - 2);
+                }
+            }
+            sameMatrix(wanted, display);
+        }
+        Quaternionf turn = new Quaternionf().rotateXYZ(1, 2, 3);
+        sameMatrix(new Matrix4f().translation(1, 2, 3).rotate(turn).scale(2, 3, 4), display);
+        holds(display.getTransformation().getRightRotation().equals(new Quaternionf(), 1e-4f), "one rotation is enough");
+        holds(display.getTransformation().getScale().equals(new Vector3f(2, 3, 4), 1e-4f), "the scale stays in order");
+        sameMatrix(new Matrix4f(), display);
+        sameMatrix(new Matrix4f().zero().setTranslation(1, 1, 1), display);
+    }
+
+    private static void sameMatrix(Matrix4f wanted, Display display) {
+        display.setTransformationMatrix(wanted);
+        Transformation parts = display.getTransformation();
+        Matrix4f got = new Matrix4f().translation(parts.getTranslation()).rotate(parts.getLeftRotation())
+                .scale(parts.getScale()).rotate(parts.getRightRotation());
+        holds(got.equals(new Matrix4f(wanted).m33(1), 1e-3f), wanted + " became " + got);
     }
 
     public static void itemsAndArrowsKnowTheirOrigin() {

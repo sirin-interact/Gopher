@@ -1,8 +1,10 @@
 package gopher.live.player;
 
+import gopher.gen.Err;
 import gopher.gen.Flag;
 import gopher.gen.Loc;
 import gopher.gen.Num;
+import gopher.gen.OpException;
 import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.entity.Entities;
@@ -14,6 +16,8 @@ import gopher.live.world.Places;
 import gopher.value.item.Stacks;
 import java.lang.ref.Reference;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import net.kyori.adventure.key.Key;
 import org.bukkit.GameMode;
@@ -37,6 +41,8 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
     private static final int ENDER_CHEST = 1;
     private static final int LONG_SLEEP = 100;
 
+    /** The ticks in which items may be used again, by their group. */
+    private final Map<String, Integer> pauses = new ConcurrentHashMap<>();
     private HostPlayerInventory inventory;
     private HostView view;
 
@@ -109,8 +115,15 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
         if (isGone() || !force && !List.of(blocks).contains(place.getBlock().getType())) {
             return null;
         }
-        int view = Live.core().viewOpenBlock(getEntityId(), Registries.MENUS.of(menu), Places.toWire(place));
-        return view < 0 ? null : getOpenInventory();
+        try {
+            int view = Live.core().viewOpenBlock(getEntityId(), Registries.MENUS.of(menu), Places.toWire(place));
+            return view < 0 ? null : getOpenInventory();
+        } catch (OpException e) {
+            if (e.code != Err.STATE) {
+                Live.requireRefusal(e);
+            }
+            return null;
+        }
     }
 
     @Override
@@ -234,13 +247,21 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
 
     @Override
     public int getCooldown(Key group) {
-        return field("cooldown:" + group.asString()) instanceof Number left ? left.intValue() : 0;
+        Integer end = pauses.get(group.asString());
+        return end == null ? 0 : Math.max(0, end - Live.tick());
     }
 
     @Override
     public void setCooldown(Key group, int ticks) {
         if (ticks < 0) {
             throw new IllegalArgumentException("Cannot have negative cooldown");
+        }
+        int now = Live.tick();
+        pauses.values().removeIf(end -> end <= now);
+        if (ticks > 0) {
+            pauses.put(group.asString(), (int) Math.min(Integer.MAX_VALUE, (long) now + ticks));
+        } else {
+            pauses.remove(group.asString());
         }
         field("cooldown:" + group.asString(), ticks);
     }

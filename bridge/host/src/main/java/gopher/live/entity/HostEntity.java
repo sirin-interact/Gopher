@@ -781,8 +781,9 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     }
 
     @Override
+    @SuppressWarnings("deprecation")
     public void playEffect(EntityEffect effect) {
-        field("effect", effect.name());
+        field("effect", (int) effect.getData());
     }
 
     @Override

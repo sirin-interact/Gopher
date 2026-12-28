@@ -11,6 +11,7 @@ import gopher.live.player.Operators;
 import gopher.live.player.Players;
 import gopher.live.schedule.Schedulers;
 import gopher.live.world.Worlds;
+import gopher.synth.Missing;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.logging.Logger;
@@ -115,6 +116,14 @@ public final class Live {
 
     public static Logger logger() {
         return HostContext.current().logger();
+    }
+
+    /** What the core cannot do yet is named once and has no effect. All other failures of an op go to the plugin. */
+    public static void requireRefusal(OpException failure) {
+        if (failure.code != Err.UNSUPPORTED) {
+            throw failure;
+        }
+        Missing.refused(failure);
     }
 
     /** An entity that is gone has an answer of its own. All other failures of an op go to the plugin. */

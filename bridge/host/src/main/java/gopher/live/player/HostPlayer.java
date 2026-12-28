@@ -116,6 +116,9 @@ public abstract class HostPlayer extends HostHuman implements Player {
     private Component listHeader;
     private Component listFooter;
     private int listOrder = DEFAULT_ORDER;
+    private double healthScale = USUAL_HEALTH;
+    private boolean healthScaled;
+    private boolean sleepingIgnored;
     private Location compassTarget;
     private WorldBorder border;
     private WeatherType weather;
@@ -298,7 +301,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public double getHealthScale() {
-        return field("healthScale") instanceof Number scale ? scale.doubleValue() : USUAL_HEALTH;
+        return healthScale;
     }
 
     @Override
@@ -306,27 +309,30 @@ public abstract class HostPlayer extends HostHuman implements Player {
         if (!(scale > 0 && scale <= Float.MAX_VALUE)) {
             throw new IllegalArgumentException("Health value (" + scale + ") must be greater than 0");
         }
+        healthScale = scale;
         field("healthScale", scale);
         setHealthScaled(true);
     }
 
     @Override
     public boolean isHealthScaled() {
-        return field("healthScaled") instanceof Number scaled && scaled.intValue() != 0;
+        return healthScaled;
     }
 
     @Override
     public void setHealthScaled(boolean scaled) {
+        healthScaled = scaled;
         field("healthScaled", Nbt.flag(scaled));
     }
 
     @Override
     public boolean isSleepingIgnored() {
-        return field("sleepingIgnored") instanceof Number ignored && ignored.intValue() != 0;
+        return sleepingIgnored;
     }
 
     @Override
     public void setSleepingIgnored(boolean ignored) {
+        sleepingIgnored = ignored;
         field("sleepingIgnored", Nbt.flag(ignored));
     }
 
@@ -1488,17 +1494,17 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public int getStatistic(Statistic statistic) {
-        return isGone() ? 0 : Statistics.get(getEntityId(), statistic);
+        return Statistics.get(this, statistic, Statistics.untyped(statistic));
     }
 
     @Override
     public int getStatistic(Statistic statistic, Material material) {
-        return isGone() ? 0 : Statistics.get(getEntityId(), statistic, material);
+        return Statistics.get(this, statistic, material.getKey().toString());
     }
 
     @Override
     public int getStatistic(Statistic statistic, EntityType type) {
-        return isGone() ? 0 : Statistics.get(getEntityId(), statistic, type);
+        return Statistics.get(this, statistic, type.getKey().toString());
     }
 
     // ---- inventory and blocks ----

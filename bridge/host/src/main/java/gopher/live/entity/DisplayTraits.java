@@ -2,7 +2,6 @@ package gopher.live.entity;
 
 import gopher.value.nbt.Nbt;
 import gopher.value.text.Texts;
-import java.util.ArrayList;
 import java.util.List;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Color;
@@ -63,15 +62,8 @@ public final class DisplayTraits {
         self.field(RIGHT, List.of(right.x, right.y, right.z, right.w));
     }
 
-    /** The core takes the matrix apart, because clients want the parts. */
     public static void setTransformationMatrix(HostEntity self, Matrix4f matrix) {
-        float[] rows = new float[16];
-        new Matrix4f(matrix).transpose().get(rows);
-        List<Float> values = new ArrayList<>();
-        for (float value : rows) {
-            values.add(value);
-        }
-        self.field("transformation", values);
+        setTransformation(self, MatrixParts.of(matrix));
     }
 
     public static Display.Brightness getBrightness(HostEntity self) {
