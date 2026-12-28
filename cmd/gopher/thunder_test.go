@@ -58,8 +58,8 @@ func testThunder(t *testing.T, version string) {
 
 func (x *eavesdropper) lightning() {
 	x.command("ear strike effect")
-	x.hears("Heard LightningStrikeEvent CUSTOM for show", "Struck true true true")
 	x.alice.sees("minecraft:lightning_bolt")
+	x.hears("Heard LightningStrikeEvent CUSTOM for show", "Struck true true true")
 	x.command("ear refuse LightningStrikeEvent")
 	x.hears("Now to refuse LightningStrikeEvent")
 	x.command("ear strike really")

@@ -134,15 +134,23 @@ func (l *level) spread(what registry.ID, at geom.Vec3, by being, on state) {
 				}
 			}
 			if gone {
-				if list = slices.DeleteFunc(list, func(e *ear) bool { return e.entity == nil }); len(list) == 0 {
-					delete(l.ears, chunk)
-				} else {
-					l.ears[chunk] = list
-				}
+				l.forgetEars(chunk)
 			}
 		}
 	}
 }
+
+// forgetEars takes those off the list that are gone.
+func (l *level) forgetEars(chunk geom.ChunkPos) {
+	left := slices.DeleteFunc(l.ears[chunk], func(e *ear) bool { return e.entity == nil || l.entity(e.at) != e.entity })
+	if len(left) == 0 {
+		delete(l.ears, chunk)
+	} else {
+		l.ears[chunk] = left
+	}
+}
+
+const earsEvery = 1200 // ticks between two looks for those whose chunks are gone
 
 // listen lets one block judge what it hears.
 func (l *level) listen(e *ear, what registry.ID, frequency uint8, at geom.Vec3, by being, on state) {
@@ -216,6 +224,11 @@ func (l *level) muffled(from geom.Vec3, to pos) bool {
 func (b *Blocks) runVibrations(*tick.Tick) {
 	b.each(func(l *level) {
 		l.runCatalysts()
+		if len(l.ears) > 0 && l.world.Time%earsEvery == 0 {
+			for chunk := range l.ears {
+				l.forgetEars(chunk)
+			}
+		}
 		if len(l.stirred) == 0 {
 			return
 		}

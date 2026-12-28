@@ -85,6 +85,7 @@ func (s *Entities) enter(e *entity.Entity, l *tick.Level) {
 		x.bind(s, l, e.ID)
 	}
 	if e.Extra != nil {
+		s.setTrap(e, l)
 		s.remindLead(r, e)
 	}
 }

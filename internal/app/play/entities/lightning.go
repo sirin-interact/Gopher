@@ -51,9 +51,11 @@ const (
 	boltBurns    = 8 * perSecond
 	strikesBelow = 1e-6
 
-	lightning   key.Key = "minecraft:lightning_bolt"
-	trapOdds            = 0.01 // of a skeleton horse, for each point of difficulty
-	usualSkulls key.Key = "minecraft:charged_creeper/root"
+	lightning     key.Key = "minecraft:lightning_bolt"
+	trapOdds              = 0.01 // of a skeleton horse, for each point of difficulty
+	savedTrap             = "SkeletonTrap"
+	savedTrapTime         = "SkeletonTrapTime"
+	usualSkulls   key.Key = "minecraft:charged_creeper/root"
 )
 
 func (s *Entities) isBolt(kind registry.ID) bool { return s.Types.Info(kind).Class == boltClass }
@@ -102,7 +104,7 @@ func (s *Entities) Thunder(l *tick.Level, at geom.BlockPos, rod bool) {
 	if !rod && s.rule(l, "minecraft:spawn_mobs") && s.rand.Float32() < s.adversity(l, at)*trapOdds {
 		if kind := s.Types.ID("minecraft:skeleton_horse"); kind != registry.None {
 			horse := s.newMob(kind, place)
-			horse.Extra.PutBool("SkeletonTrap", true).PutBool("Tame", true)
+			horse.Extra.PutBool(savedTrap, true).PutBool("Tame", true)
 			s.present(horse, horse.Logic.(*Mob))
 			s.appear(horse, l, StruckByLightning)
 			trap = true
@@ -113,6 +115,101 @@ func (s *Entities) Thunder(l *tick.Level, at geom.BlockPos, rod bool) {
 		why = ByTrap
 	}
 	s.Flash(l, place, why, trap, nil)
+}
+
+// trap is a skeleton horse that waits for a player.
+type trap struct {
+	level *tick.Level
+	horse entity.ID
+	ends  uint64 // the tick in which it gives up
+}
+
+const (
+	trapClass  = "SkeletonHorse"
+	trapWaits  = 18000 // ticks
+	trapEvery  = 5     // ticks between two looks
+	trapReach  = 10.0
+	trapOthers = 3 // riders besides the first
+)
+
+// setTrap remembers a horse that just came into a level.
+func (s *Entities) setTrap(e *entity.Entity, l *tick.Level) {
+	if on, _ := e.Extra.Bool(savedTrap); on && s.Types.Info(e.Type).Class == trapClass {
+		waited := uint64(max(number(e.Extra, savedTrapTime, 0), 0))
+		s.traps = append(s.traps, trap{l, e.ID, s.clock + trapWaits - min(waited, trapWaits)})
+	}
+}
+
+// tickTraps lets the horses spring their traps that somebody comes close to.
+func (s *Entities) tickTraps(*tick.Tick) {
+	if len(s.traps) == 0 || s.clock%trapEvery != 0 {
+		return
+	}
+	list := s.traps
+	s.traps = nil
+	for _, t := range list {
+		r := s.rooms[t.level.Index]
+		if r == nil || r.Level != t.level {
+			continue
+		}
+		e := r.ents.ByID(t.horse)
+		if on, _ := entityOf(e).Extra.Bool(savedTrap); !alive(e) || !on {
+			continue
+		}
+		if s.clock >= t.ends {
+			s.exit(e, entity.Discarded)
+			continue
+		}
+		if !slices.ContainsFunc(r.players, func(p *Player) bool {
+			return p.Mode != Spectator && !p.Dead() && between(p.Body.Pos, e.Body.Pos) <= trapReach*trapReach
+		}) {
+			e.Extra.Put(savedTrapTime, int32(trapWaits-(t.ends-s.clock)))
+			s.traps = append(s.traps, t)
+			continue
+		}
+		s.spring(r, e)
+	}
+}
+
+func (s *Entities) spring(r *room, e *entity.Entity) {
+	e.Extra.Delete(savedTrap)
+	e.Extra.Delete(savedTrapTime)
+	s.Flash(r.Level, e.Body.Pos, ByTrap, true, nil)
+	if !s.in(r, e) {
+		return
+	}
+	s.saddleUp(r, e)
+	for range trapOthers {
+		at := plus(e.Body.Pos, geom.Vec3{X: s.rand.Float64()*2 - 1, Z: s.rand.Float64()*2 - 1})
+		horse := s.newMob(e.Type, at)
+		horse.Extra.PutBool("Tame", true)
+		horse.Logic.(*Mob).pause = trapSpared
+		s.present(horse, horse.Logic.(*Mob))
+		if s.appear(horse, r.Level, "TRAP") {
+			s.saddleUp(r, horse)
+		}
+	}
+}
+
+const trapSpared = 60 // ticks in which nobody hurts what comes out of a trap
+
+// saddleUp puts a skeleton with a bow and a helmet on a horse.
+func (s *Entities) saddleUp(r *room, horse *entity.Entity) {
+	kind := s.Types.ID("minecraft:skeleton")
+	if kind == registry.None {
+		return
+	}
+	rider := s.newMob(kind, horse.Body.Pos)
+	s.finish(rider, r.Level, "JOCKEY")
+	m := rider.Logic.(*Mob)
+	m.Stays, m.pause = true, trapSpared
+	if m.Gear[Head].Count <= 0 {
+		m.Gear[Head] = s.one("minecraft:iron_helmet")
+	}
+	s.present(rider, m)
+	if s.appear(rider, r.Level, "JOCKEY") && s.in(r, horse) {
+		s.Seat(rider, horse)
+	}
 }
 
 func (x *Bolt) bind(s *Entities, l *tick.Level, id entity.ID) {

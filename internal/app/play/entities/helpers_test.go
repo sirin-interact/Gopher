@@ -299,6 +299,7 @@ func (b *lab) pass(n int) {
 		b.tickLeads(tk)
 		b.tickEffects(tk)
 		b.tickNoises(tk)
+		b.tickTraps(tk)
 		b.sweep(tk)
 	}
 }

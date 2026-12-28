@@ -170,3 +170,42 @@ func TestChargedCreepersLeaveHeads(t *testing.T) {
 
 func (*struckGround) Listens(*tick.Level) bool                { return false }
 func (*struckGround) Dies(*tick.Level, geom.Vec3, int32) bool { return false }
+
+func TestSkeletonHorsesAreTraps(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			b := newPackLab(t, version, &testSky{darkness: night})
+			b.SetFeeling(&struckGround{})
+			for range 3000 {
+				if b.Thunder(b.level, geom.BlockPos{X: 0, Y: 64, Z: 0}, false); len(b.byClass("SkeletonHorse")) > 0 {
+					break
+				}
+			}
+			horses := b.byClass("SkeletonHorse")
+			if len(horses) != 1 {
+				t.Fatalf("%d horses", len(horses))
+			}
+			if saved := b.Save(horses[0]); !saved.Has(savedTrap) {
+				t.Errorf("it saves %s", nbt.Format(saved))
+			}
+			b.join("Anna", 20.5, 64, 0.5)
+			if b.pass(20); len(b.byClass("Skeleton")) != 0 {
+				t.Fatal("it springs although nobody is near")
+			}
+			b.join("Bert", 8.5, 64, 0.5)
+			b.pass(2 * trapEvery)
+			riders := 0
+			for _, e := range b.byClass("Skeleton") {
+				if e.Vehicle != 0 {
+					riders++
+				}
+			}
+			if len(b.byClass("SkeletonHorse")) != 1+trapOthers || riders != 1+trapOthers {
+				t.Errorf("%d horses and %d riders", len(b.byClass("SkeletonHorse")), riders)
+			}
+			if b.pass(2 * trapEvery); len(b.byClass("SkeletonHorse")) != 1+trapOthers {
+				t.Error("it springs twice")
+			}
+		})
+	}
+}

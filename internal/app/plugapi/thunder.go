@@ -12,17 +12,19 @@ var bolts = [...]Bolt{BoltCommand, BoltCustom, BoltTrident, BoltTrap, BoltWeathe
 
 var boltCauses = [...]entities.Thunder{entities.BoltByCommand, entities.BoltByPlugin, entities.ByTrident, entities.ByTrap, entities.ByWeather}
 
-func (b beings) Flashing(bolt *entity.Entity, why entities.Thunder) bool {
-	if !b.bus.Wants(event.KindLightningStrike) {
+func (b beings) Flashing(bolt *entity.Entity, why entities.Thunder) bool { return b.flashing(bolt, why) }
+
+func (a *API) flashing(bolt *entity.Entity, why entities.Thunder) bool {
+	if !a.bus.Wants(event.KindLightningStrike) {
 		return true
 	}
 	cause := BoltUnknown
 	if i := slices.Index(boltCauses[:], why); i >= 0 {
 		cause = bolts[i]
 	}
-	return b.introducing(bolt, func() bool {
-		x := event.LightningStrike{ID: idOf(bolt), At: b.locOf(bolt), Cause: uint8(cause)}
-		b.bus.Fire(&x)
+	return a.introducing(bolt, func() bool {
+		x := event.LightningStrike{ID: idOf(bolt), At: a.locOf(bolt), Cause: uint8(cause)}
+		a.bus.Fire(&x)
 		return !x.Cancelled
 	})
 }

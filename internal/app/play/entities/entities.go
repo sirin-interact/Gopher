@@ -148,6 +148,7 @@ type Entities struct {
 	byName    map[key.Key]*room
 	players   []*Player
 	byBody    map[entity.ID]*Player
+	traps     []trap
 	hangings  hangings
 	stands    stands
 	workers   []worker
@@ -308,6 +309,7 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.AddCommit(tick.Entities, system{"leads", s.tickLeads})
 	e.AddCommit(tick.Entities, system{"status effects", s.tickEffects})
 	e.AddCommit(tick.Entities, system{"noises", s.tickNoises})
+	e.AddCommit(tick.Entities, system{"traps", s.tickTraps})
 	e.AddEnd(system{"removed entities", s.sweep})
 }
 
