@@ -6,7 +6,6 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/tick"
-	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -46,27 +45,11 @@ func (h *herds) Load(l *tick.Level, p geom.ChunkPos, saved []*nbt.Compound) {
 	}
 }
 
-// isPlayer: players have files of their own.
-func isPlayer(e *entity.Entity) bool {
-	_, ok := e.Logic.(*entities.Player)
-	return ok
-}
-
 func (h *herds) Freeze(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
-	list := slices.Clone(h.refused[spot{l.Index, p}])
-	for _, e := range l.Ents.InChunk(p) {
-		if !isPlayer(e) {
-			list = append(list, h.game.entities.Save(e))
-		}
-	}
-	return list
+	return append(slices.Clone(h.refused[spot{l.Index, p}]), h.game.entities.SaveChunk(l, p)...)
 }
 
 func (h *herds) Unload(l *tick.Level, p geom.ChunkPos) {
 	delete(h.refused, spot{l.Index, p})
-	for _, e := range slices.Clone(l.Ents.InChunk(p)) {
-		if !isPlayer(e) {
-			l.Ents.Remove(e.ID, entity.Unloaded)
-		}
-	}
+	h.game.entities.UnloadChunk(l, p)
 }
