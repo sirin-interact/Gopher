@@ -1,5 +1,5 @@
-// Package client is a protocol bot: it joins a server like a vanilla 26.4.1 client, plays, and ends with an error as soon as the
-// server sends something that a client could not read, did not expect or knows to be wrong.
+// Package client is a protocol bot: it joins a server like a vanilla client of its version, plays, and ends with an error as soon as
+// the server sends something that a client could not read, did not expect or knows to be wrong.
 package client
 
 import (
@@ -19,6 +19,7 @@ const compressionLevel = 1
 type Game struct {
 	version  *layout.Version
 	data     *registry.Data
+	habits   habits
 	frames   *frame.Encoder
 	handlers []handler
 	chunks   chunkCache
@@ -35,9 +36,9 @@ func NewGame(d *registry.Data) (*Game, error) {
 	if err != nil {
 		return nil, err
 	}
-	g := &Game{version: v, data: d, frames: frames, handlers: make([]handler, len(layout.Names(layout.Play)))}
-	for i, name := range layout.Names(layout.Play) {
-		g.handlers[i] = handlers[name]
+	g := &Game{version: v, data: d, habits: habitsOf(d.Version.Protocol), frames: frames}
+	for _, name := range v.Names(layout.Play) {
+		g.handlers = append(g.handlers, handlers[name])
 	}
 	g.limits = stackLimits(d)
 	return g, nil

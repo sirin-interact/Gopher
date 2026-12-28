@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -16,8 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
-	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
+	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/tools/bots/client"
@@ -56,13 +54,13 @@ var knownComplaints = []string{
 
 // gateFolder needs GOPHER_PLUGINS, a folder with the plugins of the gate, and the built plugin host. The plugins get
 // libraries of their own from the network.
-func gateFolder(t *testing.T) (*kit, string) {
+func gateFolder(t *testing.T, version string) (*kit, string) {
 	t.Helper()
 	jars := os.Getenv("GOPHER_PLUGINS")
 	if jars == "" || hostProgram() == "" {
 		t.Skip("GOPHER_PLUGINS is not set, or the plugin host is not built")
 	}
-	k := *endToEnd(t)
+	k := *endToEnd(t, version)
 	k.args = hostOptions
 	return &k, jars
 }
@@ -163,8 +161,19 @@ func (r *running) quiet() {
 	}
 }
 
-func TestPluginsAlone(t *testing.T) {
-	k, jars := gateFolder(t)
+// withGate runs a test for one version after the other, because every server needs a JVM of its own.
+func withGate(t *testing.T, test func(t *testing.T, k *kit, jars string)) {
+	for _, version := range provision.Versions() {
+		t.Run(version, func(t *testing.T) {
+			k, jars := gateFolder(t, version)
+			test(t, k, jars)
+		})
+	}
+}
+
+func TestPluginsAlone(t *testing.T) { withGate(t, testPluginsAlone) }
+
+func testPluginsAlone(t *testing.T, k *kit, jars string) {
 	for _, p := range gate {
 		t.Run(p.name, func(t *testing.T) {
 			var files []string
@@ -184,8 +193,9 @@ func TestPluginsAlone(t *testing.T) {
 	}
 }
 
-func TestPluginsTogether(t *testing.T) {
-	k, jars := gateFolder(t)
+func TestPluginsTogether(t *testing.T) { withGate(t, testPluginsTogether) }
+
+func testPluginsTogether(t *testing.T, k *kit, jars string) {
 	var files []string
 	for _, p := range gate {
 		files = append(files, filepath.Join(jars, p.jar+".jar"))
@@ -386,54 +396,9 @@ func (b bot) arrives(at geom.Vec3) {
 	b.must("arrive", b.Ready(soon(b.t)))
 }
 
-type status struct {
-	Description json.RawMessage
-	Players     struct{ Max, Online int }
-}
-
-// status asks for what players see before they join.
-func (r *running) status() (s status) {
-	r.Helper()
-	conn, err := net.Dial("tcp", r.addr)
-	if err != nil {
-		r.Fatal(err)
-	}
-	defer conn.Close()
-	const wantStatus = 1
-	var hello wire.Writer
-	hello.VarInt(0)
-	hello.VarInt(r.kit.data.Version.Protocol)
-	hello.String("localhost")
-	hello.U16(25565)
-	hello.VarInt(wantStatus)
-	frames, err := frame.NewEncoder(1)
-	if err != nil {
-		r.Fatal(err)
-	}
-	for _, packet := range [][]byte{hello.B, {0}} {
-		b, err := frames.Append(nil, packet, -1)
-		if err == nil {
-			_, err = conn.Write(b)
-		}
-		if err != nil {
-			r.Fatal(err)
-		}
-	}
-	answer, err := frame.NewReader(conn, frame.MaxPacket).Next()
-	if err != nil {
-		r.Fatal(err)
-	}
-	reader := wire.NewReader(answer)
-	reader.VarInt()
-	if err := json.Unmarshal([]byte(reader.String(wire.MaxString)), &s); err != nil {
-		r.Error(err)
-	}
-	return s
-}
-
 // TestLostPlugins ends the process of the plugins during play, lets a plugin hang, and loses it once too often.
 func TestLostPlugins(t *testing.T) {
-	k, jars := gateFolder(t)
+	k, jars := gateFolder(t, newest())
 	rude := filepath.Join(filepath.Dir(hostProgram()), "..", "testPlugins", "rude.jar")
 	if _, err := os.Stat(rude); err != nil {
 		t.Skip("the plugin that misbehaves is not built")
@@ -505,14 +470,13 @@ func TestCrowdWithPlugins(t *testing.T) {
 	if err != nil {
 		t.Skip("GOPHER_PERF is not set")
 	}
-	k, jars := gateFolder(t)
+	k, jars := gateFolder(t, newest())
 	length := max(time.Duration(seconds)*time.Second, time.Minute)
 	var files []string
 	for _, p := range gate {
 		files = append(files, filepath.Join(jars, p.jar+".jar"))
 	}
 	r := k.start(t, k.pluginFolder(t, "max-players=200\nview-distance=10\n", files...))
-	packs, _ := filepath.Glob(filepath.Join(k.cache, "packs", minecraft+"-*.gvp"))
 	ctx, cancel := context.WithTimeout(t.Context(), length+5*time.Minute)
 	defer cancel()
 	most := [2]int{}
@@ -524,7 +488,7 @@ func TestCrowdWithPlugins(t *testing.T) {
 			time.Sleep(5 * time.Second)
 		}
 	}()
-	bots := exec.CommandContext(ctx, "go", "run", "../../tools/bots", "-pack", packs[0], "-addr", r.addr, "-count", "100", "-radius", "30", "-time", length.String())
+	bots := exec.CommandContext(ctx, "go", "run", "../../tools/bots", "-pack", k.pack(), "-addr", r.addr, "-count", "100", "-radius", "30", "-time", length.String())
 	page, err := bots.CombinedOutput()
 	t.Logf("%s", page)
 	if err != nil {

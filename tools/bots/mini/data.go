@@ -2,6 +2,8 @@
 package mini
 
 import (
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -36,6 +38,15 @@ const (
 	Ground = 1
 )
 
+// Newest is the protocol of the latest version that Data knows.
+const Newest = 779
+
+// versions are what Data can return, by protocol.
+var versions = map[int32]registry.Version{
+	774: {Name: "1.21.11", Protocol: 774, Data: 4671}, 775: {Name: "26.1.2", Protocol: 775, Data: 4790}, 776: {Name: "26.2", Protocol: 776, Data: 4903},
+	777: {Name: "26.3", Protocol: 777, Data: 5023}, Newest: {Name: "26.4.1", Protocol: Newest, Data: 5141},
+}
+
 // builtIn and synced list the registries that packets refer to, with a few entries each.
 const builtIn = `
 block air stone dirt chest bedrock water
@@ -49,7 +60,7 @@ mob_effect speed
 sound_event block.stone.break
 stat_type mined
 custom_stat jump
-particle_type dust poof
+particle_type dust poof block
 slot_display empty item_stack
 recipe_display stonecutter
 recipe_book_category stonecutter
@@ -96,6 +107,24 @@ decorated_pot_pattern angler
 dialog server_links
 `
 
+// olderArguments take the place of the argument types before 26.4.
+const olderArguments = "command_argument_type brigadier:string brigadier:integer entity"
+
+// olderConstants are the enums that had another order before a protocol, the oldest first.
+var olderConstants = []struct {
+	before     int32
+	name, list string
+}{
+	{777, "ServerboundPlayerActionPacket$Action", "START_DESTROY_BLOCK ABORT_DESTROY_BLOCK STOP_DESTROY_BLOCK DROP_ALL_ITEMS DROP_ITEM RELEASE_USE_ITEM" +
+		" SWAP_ITEM_WITH_OFFHAND STAB"},
+	{779, "ServerboundPlayerActionPacket$Action", "START_DESTROY_BLOCK CHANGE_DESTROY_DIRECTION ABORT_DESTROY_BLOCK STOP_DESTROY_BLOCK DROP_ALL_ITEMS" +
+		" DROP_ITEM RELEASE_USE_ITEM SWAP_ITEM_WITH_OFFHAND STAB"},
+	{775, "ServerboundClientCommandPacket$Action", "PERFORM_RESPAWN REQUEST_STATS"},
+}
+
+// olderAnimations are the numbers before 26.3, which have a gap.
+var olderAnimations = []string{"SWING_MAIN_HAND", "", "WAKE_UP", "SWING_OFF_HAND", "CRITICAL_HIT", "MAGIC_CRITICAL_HIT"}
+
 // constants are the enums that packets send by number, in the order of 26.4.1.
 var constants = map[string]string{
 	"ServerboundPlayerActionPacket$Action": "START_DESTROY_BLOCK CHANGE_DESTROY_DIRECTION ABORT_DESTROY_BLOCK STOP_DESTROY_BLOCK DROP_ALL_ITEMS" +
@@ -115,12 +144,12 @@ var constants = map[string]string{
 	"EntityDataSerializer":                     "byte int optional_component boolean pig_variant item_stack",
 }
 
-// Data returns a version with the protocol of 26.4.1 but only a handful of blocks, items and entities.
-func Data() *registry.Data {
+// Data returns the version with a protocol, but only a handful of its blocks, items and entities.
+func Data(protocol int32) *registry.Data {
 	d := &registry.Data{
-		Version: registry.Version{Name: "26.4.1", Protocol: layout.Protocol, Data: 5141},
-		Reg:     map[key.Key]*registry.Registry{}, Enums: map[string][]string{}, Packets: layout.PacketNames(),
-		StateBits: 16, BiomeBits: 1, BiomeSize: 4096,
+		Version: versions[protocol],
+		Reg:     map[key.Key]*registry.Registry{}, Enums: map[string][]string{}, Packets: layout.PacketNames(protocol),
+		StateBits: 3, BiomeBits: 1, BiomeSize: 4096,
 		LevelEvents:  map[string]registry.LevelEvent{"PARTICLES_AND_SOUND_DESTROY_BLOCK": {Number: 2001}},
 		EntityEvents: map[string]registry.EntityEvent{"DEATH": {Number: 3}},
 	}
@@ -128,6 +157,19 @@ func Data() *registry.Data {
 	addRegistries(d, synced, true)
 	for name, list := range constants {
 		d.Enums[name] = strings.Fields(list)
+	}
+	if protocol < Newest {
+		d.BiomeSize = 64
+		addRegistries(d, olderArguments, false)
+	}
+	maps.DeleteFunc(d.Reg, func(name key.Key, _ *registry.Registry) bool { return !layout.HasRegistry(protocol, name) })
+	for _, c := range slices.Backward(olderConstants) {
+		if protocol < c.before {
+			d.Enums[c.name] = strings.Fields(c.list)
+		}
+	}
+	if protocol < 777 {
+		d.Enums["ClientboundAnimatePacket"] = olderAnimations
 	}
 	for i, height := range []int32{sections * 16, 256} {
 		d.Reg["minecraft:dimension_type"].Values[i] = nbt.NewCompound().Put("min_y", int32(i-1)*-bottom).Put("height", height)
@@ -159,8 +201,12 @@ func addRegistries(d *registry.Data, lines string, synced bool) {
 		names := strings.Fields(line)
 		r := &registry.Registry{Name: key.MC(names[0]), ByKey: map[key.Key]registry.ID{}, Synced: synced}
 		for i, name := range names[1:] {
-			r.Keys = append(r.Keys, key.MC(name))
-			r.ByKey[key.MC(name)] = registry.ID(i)
+			k := key.Key(name)
+			if !strings.Contains(name, ":") {
+				k = key.MC(name)
+			}
+			r.Keys = append(r.Keys, k)
+			r.ByKey[k] = registry.ID(i)
 			if synced {
 				r.Values = append(r.Values, nbt.NewCompound())
 			}

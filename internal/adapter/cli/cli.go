@@ -19,9 +19,10 @@ const (
 
 // Line is a parsed command line. Zero values mean that the operator said nothing.
 type Line struct {
-	Action   Action
-	Versions []string // to provision; none means the default
-	Offline  bool     // never download anything
+	Action    Action
+	Minecraft string   // version to run; empty means that of the folder
+	Versions  []string // to provision; none means the one to run
+	Offline   bool     // never download anything
 
 	Java      string   // executable or home
 	JVM       []string // options for the JVM that runs the plugins

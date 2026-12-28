@@ -157,7 +157,7 @@ func TestInitSettings(t *testing.T) {
 
 func TestMistakesStopBeforeAnythingIsWritten(t *testing.T) {
 	dir := t.TempDir()
-	for _, line := range []string{"--wrld lobby", "lobby", "--port none", "provision 26.4.1 1.0"} {
+	for _, line := range []string{"--wrld lobby", "lobby", "--port none", "provision 26.4.1 1.0", "--minecraft 1.0"} {
 		if r := gopher(t, dir, line); r.code != 1 || r.out != "" || !strings.HasPrefix(r.problems, "gopher: ") {
 			t.Errorf("%s: got %+v", line, r)
 		}
@@ -180,7 +180,7 @@ func TestBrokenConfiguration(t *testing.T) {
 
 func TestVersionAndHelp(t *testing.T) {
 	dir := t.TempDir()
-	if r := gopher(t, dir, "version"); r.code != 0 || !strings.HasPrefix(r.out, "gopher ") || !strings.Contains(r.out, "Minecraft "+minecraft) {
+	if r := gopher(t, dir, "version"); r.code != 0 || !strings.HasPrefix(r.out, "gopher ") || !strings.Contains(r.out, "(Minecraft 1.21.11, 26.1.2, 26.2, 26.3, 26.4.1)") {
 		t.Errorf("got %+v", r)
 	}
 	if r := gopher(t, dir, "--help"); r.code != 0 || r.out != cli.Usage() {

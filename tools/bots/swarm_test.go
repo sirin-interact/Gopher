@@ -25,7 +25,10 @@ import (
 // against starts a small server and returns a swarm that is about to join it.
 func against(t *testing.T, o mini.Options) *swarm {
 	t.Helper()
-	data := mini.Data()
+	data := o.Data
+	if data == nil {
+		data = mini.Data(mini.Newest)
+	}
 	game, err := client.NewGame(data)
 	if err != nil {
 		t.Fatal(err)
@@ -63,9 +66,15 @@ func against(t *testing.T, o mini.Options) *swarm {
 }
 
 func TestSwarm(t *testing.T) {
-	s := against(t, mini.Options{})
+	for _, protocol := range layout.Protocols() {
+		d := mini.Data(protocol)
+		t.Run(d.Version.Name, func(t *testing.T) { testSwarm(t, against(t, mini.Options{Data: d})) })
+	}
+}
+
+func testSwarm(t *testing.T, s *swarm) {
 	file := filepath.Join(t.TempDir(), "first.capture")
-	w, err := capture.Create(file, layout.Protocol)
+	w, err := capture.Create(file, s.data.Version.Protocol)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +98,7 @@ func TestSwarm(t *testing.T) {
 		}
 	}
 	protocol, packets, err := capture.Read(file)
-	if err != nil || protocol != layout.Protocol {
+	if err != nil || protocol != s.data.Version.Protocol {
 		t.Fatal(protocol, err)
 	}
 	seen := map[string]int{}

@@ -44,7 +44,7 @@ func (b *Bot) configure() error {
 		if err != nil {
 			return err
 		}
-		if err := b.configuring(layout.Name(layout.Configuration, id)); err != nil {
+		if err := b.configuring(b.game.version.Name(layout.Configuration, id)); err != nil {
 			return err
 		}
 	}

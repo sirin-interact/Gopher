@@ -66,7 +66,7 @@ func (s *site) prepareHost(ctx context.Context, files *provision.Provisioner, pa
 		return fmt.Errorf("unpack the plugin host: %w", err)
 	}
 	<-packed
-	if err := fetchLibraries(ctx, files, minecraft); err != nil {
+	if err := fetchLibraries(ctx, files, s.terminal.version); err != nil {
 		return err
 	}
 	s.host.SetProgram(java.Path, jar)
@@ -103,7 +103,7 @@ func (s *site) component(id registry.ID, disk any) any { return s.game.Component
 // hostFlags ends with those of the operator, which win.
 func (s *site) hostFlags() []string {
 	flags := []string{
-		pluginhost.JournalFlag, "-Dgopher.version=" + minecraft, "-Dfile.encoding=UTF-8", "-Djava.awt.headless=true",
+		pluginhost.JournalFlag, "-Dgopher.version=" + s.terminal.version, "-Dfile.encoding=UTF-8", "-Djava.awt.headless=true",
 		// Libraries of plugins use these without asking, and the warnings about it only alarm operators.
 		"--enable-native-access=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow",
 	}

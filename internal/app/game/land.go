@@ -24,7 +24,8 @@ type land struct {
 	level     *tick.Level // nil until the chunk service has opened it
 	space     *entity.Space
 	generator *nbt.Compound
-	clock     registry.ID // that day and night follow here, None without one
+	clock     registry.ID // that day and night follow here
+	timed     bool        // false where time stands still
 
 	rules    []int32       // by registry id
 	ruleData *nbt.Compound // as it was read, with what this version does not know
@@ -222,32 +223,45 @@ type worldClock struct {
 	raw     *nbt.Compound
 }
 
-func (g *Game) defaultClock(d *world.Dimension) registry.ID {
-	types, clocks := g.data.Reg["minecraft:dimension_type"], g.data.Reg[clockRegistry]
-	if types == nil || clocks == nil || d.Type < 0 || int(d.Type) >= len(types.Values) {
-		return registry.None
+// defaultClock returns the clock that day and night follow in a dimension. Without one it reports false: time stands still there.
+func (g *Game) defaultClock(d *world.Dimension) (id registry.ID, ok bool) {
+	types := g.data.Reg["minecraft:dimension_type"]
+	if types == nil || d.Type < 0 || int(d.Type) >= len(types.Values) {
+		return registry.None, false
+	}
+	if g.dayOnly() {
+		still, _ := types.Values[d.Type].Bool("has_fixed_time")
+		return registry.None, !still
 	}
 	name, _ := types.Values[d.Type].String("default_clock")
-	return clocks.ID(key.Key(name))
+	id = g.data.Reg[clockRegistry].ID(key.Key(name))
+	return id, id != registry.None
 }
 
-// clockOf returns nil where time stands still.
-func (g *Game) clockOf(l *tick.Level) *worldClock {
-	if id := g.land(l).clock; id >= 0 && int(id) < len(g.clocks) {
-		return &g.clocks[id]
+// dayOnly tells that the version has no registry of clocks. The time of day is then its only one, registry.None.
+func (g *Game) dayOnly() bool { return g.data.Reg[clockRegistry] == nil }
+
+// clockNames are the names in the saved data.
+func (g *Game) clockNames() []key.Key {
+	if g.dayOnly() {
+		return []key.Key{overworld}
 	}
-	return nil
+	return g.data.Reg[clockRegistry].Keys
+}
+
+func (g *Game) clock(id registry.ID) *worldClock {
+	if id == registry.None {
+		id = 0
+	}
+	return &g.clocks[id]
 }
 
 func (g *Game) loadClocks(saved *nbt.Compound) {
-	r := g.data.Reg[clockRegistry]
-	if r == nil {
-		return
-	}
-	g.clocks = make([]worldClock, len(r.Keys))
-	for id := range g.clocks {
-		c := &g.clocks[id]
-		c.raw, _ = saved.Compound(string(r.Keys[id]))
+	names := g.clockNames()
+	g.clocks = make([]worldClock, len(names))
+	for i := range g.clocks {
+		c := &g.clocks[i]
+		c.raw, _ = saved.Compound(string(names[i]))
 		c.Ticks, _ = c.raw.Int64("total_ticks")
 		c.Rate, c.partial = float32(number(c.raw, "rate", 1)), float32(number(c.raw, "partial_tick", 0))
 		c.Paused, _ = c.raw.Bool("paused")
@@ -255,14 +269,14 @@ func (g *Game) loadClocks(saved *nbt.Compound) {
 }
 
 func (g *Game) saveClocks() *nbt.Compound {
-	all := nbt.NewCompound()
-	for id, c := range g.clocks {
+	all, names := nbt.NewCompound(), g.clockNames()
+	for i, c := range g.clocks {
 		one := c.raw.Clone()
 		if one == nil {
 			one = nbt.NewCompound()
 		}
 		one.Put("total_ticks", c.Ticks).Put("rate", c.Rate).Put("partial_tick", c.partial).PutBool("paused", c.Paused)
-		all.Put(string(g.data.Reg[clockRegistry].Keys[id]), one)
+		all.Put(string(names[i]), one)
 	}
 	return all
 }
@@ -281,14 +295,18 @@ func (g *Game) turnClocks() {
 		}
 	}
 	if now := g.levels.info.GameTime; now%heartbeat == 0 {
-		g.publisher.Everyone(&out.Time{Game: now})
+		m := &out.Time{Game: now}
+		if g.dayOnly() { // no message goes out without it
+			m = g.allClocks()
+		}
+		g.publisher.Everyone(m)
 		g.drawCurtains(g.drawTime)
 	}
 }
 
-func (g *Game) clockMessage(id int) out.Clock {
-	c := &g.clocks[id]
-	m := out.Clock{ID: registry.ID(id), Ticks: c.Ticks, Partial: c.partial, Rate: c.Rate}
+func (g *Game) clockMessage(id registry.ID) out.Clock {
+	c := g.clock(id)
+	m := out.Clock{ID: id, Ticks: c.Ticks, Partial: c.partial, Rate: c.Rate}
 	if c.Paused || !(rules{g}).on(g.main().level, "minecraft:advance_time") {
 		m.Rate = 0
 	}
@@ -297,7 +315,11 @@ func (g *Game) clockMessage(id int) out.Clock {
 
 func (g *Game) allClocks() *out.Time {
 	m := &out.Time{Game: g.levels.info.GameTime}
-	for id := range g.clocks {
+	for i := range g.clocks {
+		id := registry.ID(i)
+		if g.dayOnly() {
+			id = registry.None
+		}
 		m.Clocks = append(m.Clocks, g.clockMessage(id))
 	}
 	return m
@@ -307,15 +329,15 @@ type timepiece struct{ *Game }
 
 func (t timepiece) GameTime(*tick.Level) int64 { return t.levels.info.GameTime }
 
-func (t timepiece) Clock(id registry.ID) cmds.Clock { return t.clocks[id].Clock }
+func (t timepiece) Clock(id registry.ID) cmds.Clock { return t.clock(id).Clock }
 
 func (t timepiece) SetClock(id registry.ID, to cmds.Clock) {
-	c := &t.clocks[id]
+	c := t.clock(id)
 	if to.Ticks != c.Ticks {
 		c.partial = 0
 	}
 	c.Clock = to
-	t.publisher.Everyone(&out.Time{Game: t.levels.info.GameTime, Clocks: []out.Clock{t.clockMessage(int(id))}})
+	t.publisher.Everyone(&out.Time{Game: t.levels.info.GameTime, Clocks: []out.Clock{t.clockMessage(id)}})
 	t.drawCurtains(t.drawTime)
 }
 

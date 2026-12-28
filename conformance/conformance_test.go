@@ -26,7 +26,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/tools/bots/capture"
 	"github.com/sirin-interact/gopher/tools/bots/client"
-	"github.com/sirin-interact/gopher/tools/bots/layout"
 	"github.com/sirin-interact/gopher/tools/bots/mini"
 	"github.com/sirin-interact/gopher/tools/bots/session"
 )
@@ -239,8 +238,9 @@ func TestJoin(t *testing.T) {
 }
 
 // TestSession lets a bot play and shows both sides of the connection to the game.
-func TestSession(t *testing.T) {
-	g, d := files(t, "26.4.1")
+func TestSession(t *testing.T) { eachVersion(t, testSession) }
+
+func testSession(t *testing.T, g game, d *registry.Data) {
 	accounts, err := session.Start("127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -267,7 +267,7 @@ func TestSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	results := record(t, g, layout.Protocol, func(w *capture.Writer) {
+	results := record(t, g, d.Version.Protocol, func(w *capture.Writer) {
 		conn, err := net.Dial("tcp", l.Addr().String())
 		if err != nil {
 			t.Fatal(err)
@@ -445,7 +445,7 @@ func TestMissingFiles(t *testing.T) {
 	}
 	packets := func(name string, count int) string {
 		path := filepath.Join(dir, name)
-		w, err := capture.Create(path, layout.Protocol)
+		w, err := capture.Create(path, mini.Newest)
 		if err != nil {
 			t.Fatal(err)
 		}

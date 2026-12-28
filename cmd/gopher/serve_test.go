@@ -82,7 +82,7 @@ func TestPermissionsAndAliases(t *testing.T) {
 		}
 	}
 	logger, _ := collect(t)
-	c, err := config.Load(config.Options{Dir: dir, Version: minecraft, Log: logger})
+	c, err := config.Load(config.Options{Dir: dir, Version: newest(), Log: logger})
 	if err != nil {
 		t.Fatal(err)
 	}
