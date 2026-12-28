@@ -368,7 +368,9 @@ func (s spawns) SetWorldSpawn(l *tick.Level, at geom.BlockPos, look geom.Rot) {
 		s.publisher.Everywhere(l, s.spawnMessage(place))
 	case place == s.main():
 		s.levels.info.Spawn, s.levels.info.SpawnRot = at, look
-		s.spawn.Move(at.Chunk())
+		if s.spawn != nil { // plugins hear of a world before its spawn is held
+			s.spawn.Move(at.Chunk())
+		}
 		s.publisher.Everyone(s.spawnMessage(place))
 	}
 }

@@ -1,0 +1,8 @@
+name: StagePlugin
+version: "1.0"
+main: stage.StagePlugin
+api-version: "1.21"
+load: STARTUP
+commands:
+  stage:
+    description: Opens and closes worlds and shows boards
