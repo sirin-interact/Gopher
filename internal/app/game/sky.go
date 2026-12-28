@@ -118,10 +118,10 @@ func (g *Game) askWeather(l *land, was *sky, cause string) {
 		return
 	}
 	if on := s.raining; on != was.raining && !g.api.Raining(l.level, false, on, cause) && s.raining == on {
-		s.raining, s.rain, s.clear = was.raining, was.rain, 0
+		s.raining, s.clear = was.raining, was.clear
 	}
 	if on := s.thundering; on != was.thundering && !g.api.Raining(l.level, true, on, cause) && s.thundering == on {
-		s.thundering, s.thunder, s.clear = was.thundering, was.thunder, 0
+		s.thundering, s.clear = was.thundering, was.clear
 	}
 }
 

@@ -243,7 +243,7 @@ func (s *Entities) takeOrb(p *Player, e *entity.Entity, o *Orb) {
 		s.exit(e, entity.Killed)
 	}
 	if left := s.mend(p, e, o.Value); left > 0 {
-		if s.env.Listener.Learning(p, e, &left); left != 0 {
+		if left = s.env.Listener.Learning(p, e, left); left != 0 {
 			s.AddExperience(p, left)
 		}
 	}

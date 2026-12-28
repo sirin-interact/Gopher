@@ -178,13 +178,13 @@ func (b beings) Gathering(p *entities.Player, orb *entity.Entity) bool {
 	return !x.Cancelled
 }
 
-func (b beings) Learning(p *entities.Player, orb *entity.Entity, points *int32) {
+func (b beings) Learning(p *entities.Player, orb *entity.Entity, points int32) int32 {
 	if !b.bus.Wants(event.KindPlayerExperience) {
-		return
+		return points
 	}
-	x := event.PlayerExperience{P: idOf(p.Entity), What: uint8(LearningPoints), Orb: idOf(orb), N: *points}
+	x := event.PlayerExperience{P: idOf(p.Entity), What: uint8(LearningPoints), Orb: idOf(orb), N: points}
 	b.bus.Fire(&x)
-	*points = x.N
+	return x.N
 }
 
 func (b beings) Levelled(p *entities.Player, was int32) {
@@ -393,7 +393,7 @@ func (c crowd) Settling(p *session.Player, to *session.Place) {
 	if !c.bus.Wants(event.KindPlayerSpawnPlace) {
 		return
 	}
-	x := event.PlayerSpawnPlace{P: c.meet(p).id, At: at(int32(to.Level.Index), to.Pos, to.Rot)}
+	x := event.PlayerSpawnPlace{P: c.expect(p).id, At: at(int32(to.Level.Index), to.Pos, to.Rot)}
 	before := x.At
 	c.bus.Fire(&x)
 	if x.At == before {

@@ -138,7 +138,7 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"wear":     func() { beings.Wearing(p, stack, 0, 1, 1) },
 			"mending":  func() { beings.Mending(p, it, stack, 0, 1, &number) },
 			"orb":      func() { beings.Gathering(p, it) },
-			"points":   func() { beings.Learning(p, it, &number) },
+			"points":   func() { beings.Learning(p, it, 1) },
 			"level":    func() { beings.Levelled(p, 1) },
 			"effect": func() {
 				beings.Afflicting(it, entities.Effect{}, entities.Effect{Ticks: 1}, entities.Affliction{}, true)

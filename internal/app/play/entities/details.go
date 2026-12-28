@@ -32,7 +32,8 @@ type Details interface {
 	Wearing(p *Player, st item.Stack, gear uint8, usual, points int32) int32
 	Mending(p *Player, orb *entity.Entity, st item.Stack, gear uint8, uses int32, points *int32) bool
 	Gathering(p *Player, orb *entity.Entity) bool
-	Learning(p *Player, orb *entity.Entity, points *int32)
+	// Learning returns how many points an orb gives to a player.
+	Learning(p *Player, orb *entity.Entity, points int32) int32
 	Levelled(p *Player, was int32)
 
 	// Afflicting is asked before an effect begins, changes or ends. was or now have no ticks without one. replace says whether
@@ -124,9 +125,9 @@ func (Quiet) Wearing(_ *Player, _ item.Stack, _ uint8, _, points int32) int32   
 func (Quiet) Mending(*Player, *entity.Entity, item.Stack, uint8, int32, *int32) bool {
 	return true
 }
-func (Quiet) Gathering(*Player, *entity.Entity) bool   { return true }
-func (Quiet) Learning(*Player, *entity.Entity, *int32) {}
-func (Quiet) Levelled(*Player, int32)                  {}
+func (Quiet) Gathering(*Player, *entity.Entity) bool                   { return true }
+func (Quiet) Learning(_ *Player, _ *entity.Entity, points int32) int32 { return points }
+func (Quiet) Levelled(*Player, int32)                                  {}
 func (Quiet) Afflicting(_ *entity.Entity, _, _ Effect, _ Affliction, replace bool) (bool, bool) {
 	return replace, true
 }
