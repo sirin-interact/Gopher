@@ -63,7 +63,7 @@ func (p *Players) Load(ctx context.Context, id [16]byte) (*nbt.Compound, error) 
 	if err != nil || data == nil {
 		return nil, err
 	}
-	if data, err = p.current(ctx, data); err != nil {
+	if data, err = UpgradePlayer(ctx, p.upgrader, data, p.version); err != nil {
 		return nil, fmt.Errorf("player %s: %w", FormatUUID(id), err)
 	}
 	most, _ := data.Int64("WorldUUIDMost")
@@ -95,19 +95,19 @@ func (p *Players) read(id [16]byte) (*nbt.Compound, error) {
 	return data, nil
 }
 
-// current upgrades the data of older versions.
-func (p *Players) current(ctx context.Context, data *nbt.Compound) (*nbt.Compound, error) {
+// UpgradePlayer returns the data of a player in the form of a data version. That of the same version stays as it is.
+func UpgradePlayer(ctx context.Context, upgrader port.Upgrader, data *nbt.Compound, version int32) (*nbt.Compound, error) {
 	from, ok := data.Int32("DataVersion")
 	if !ok {
 		from = -1
 	}
-	if from == p.version {
+	if from == version {
 		return data, nil
 	}
-	if from > p.version || p.upgrader == nil {
-		return nil, &VersionError{Have: from, Want: p.version}
+	if from > version || upgrader == nil {
+		return nil, &VersionError{Have: from, Want: version}
 	}
-	raw, err := p.upgrader.Player(ctx, from, nbt.Encode(nil, "", data))
+	raw, err := upgrader.Player(ctx, from, nbt.Encode(nil, "", data))
 	if err != nil {
 		return nil, fmt.Errorf("upgrade from data version %d: %w", from, err)
 	}
@@ -121,7 +121,7 @@ func (p *Players) current(ctx context.Context, data *nbt.Compound) (*nbt.Compoun
 			dropLegacy(entity)
 		}
 	}
-	return data.Put("DataVersion", p.version), nil
+	return data.Put("DataVersion", version), nil
 }
 
 // dropLegacy removes what Mojang's upgrade leaves behind next to the new form.
