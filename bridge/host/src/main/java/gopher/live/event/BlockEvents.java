@@ -196,7 +196,7 @@ final class BlockEvents {
     }
 
     private static void cooked(Events.BlockCook e) {
-        NamespacedKey name = NamespacedKey.fromString(e.recipe());
+        NamespacedKey name = e.recipe().isEmpty() ? null : NamespacedKey.fromString(e.recipe());
         Recipe recipe = name == null ? null : Bukkit.getRecipe(name);
         BlockCookEvent event = new BlockCookEvent(Wire.block(e.w(), e.block()), Wire.item(e.source()),
                 Wire.item(e.result()), recipe instanceof CookingRecipe<?> cooking ? cooking : null);
