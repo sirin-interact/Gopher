@@ -1568,10 +1568,10 @@ public final class Core {
         port.call(347);
     }
 
-    /** Op 348, main. */
+    /** Op 348, sync. */
     public void playerSetStat(int p, String kind, String key, int v) {
         Stack.check(348);
-        Port port = link.port(Link.MAIN);
+        Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(p);
         req.str(kind);
@@ -1803,10 +1803,10 @@ public final class Core {
         return ans.i32();
     }
 
-    /** Op 421, main. */
+    /** Op 421, sync. */
     public void playerBoard(int p, int b) {
         Stack.check(421);
-        Port port = link.port(Link.MAIN);
+        Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(p);
         req.i32(b);

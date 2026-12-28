@@ -295,7 +295,7 @@ op 345 view.openBlock(p player, menu i32, at Loc) -> i32 main T2;
 // A recipe has the form of a datapack. An ingredient may also be {items: [stacks]}, for items with exactly these components.
 op 346 recipe.add(key str, recipe nbt) main T2;
 op 347 recipe.remove(key str) main T2;
-op 348 player.setStat(p player, kind str, key str, v i32) main T2;
+op 348 player.setStat(p player, kind str, key str, v i32) sync T2;
 
 // ---- T3: scoreboards -----------------------------------------------------------------------------------------------
 op 400 board.create() -> i32 sync T3;
@@ -324,7 +324,7 @@ op 418 board.setTeam(b i32, t Team, what u8) sync T3;
 op 419 board.removeTeam(b i32, name str) sync T3;
 // Answers how many came or left.
 op 420 board.members(b i32, team str, add list<str>, del list<str>) -> i32 sync T3;
-op 421 player.board(p player, b i32) main T3;
+op 421 player.board(p player, b i32) sync T3;
 
 // ---- events: E0, 20 or more plugins --------------------------------------------------------------------------------
 event 1 PlayerJoin main E0 { p player; mut message opt<text>; }
