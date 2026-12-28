@@ -1,20 +1,35 @@
 package plugapi
 
 import (
+	"context"
 	"slices"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/chunks"
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 var _ chunks.Listener = Lands{}
 
-// ChunksOf adapts the chunk service for the API.
-func ChunksOf(s *chunks.Service) Chunks { return keeper{s} }
+// landLimit is how long a plugin waits for a chunk, which another process may have to make. The watchdog ends plugins that take a minute.
+const landLimit = 40 * time.Second
 
-type keeper struct{ *chunks.Service }
+// ChunksOf adapts the chunk service for the API.
+func ChunksOf(s *chunks.Service) Chunks { return keeper{s, landLimit} }
+
+type keeper struct {
+	*chunks.Service
+	limit time.Duration
+}
+
+func (k keeper) Load(ctx context.Context, l *tick.Level, p geom.ChunkPos, create bool) (*world.Column, error) {
+	ctx, cancel := context.WithTimeout(ctx, k.limit)
+	defer cancel()
+	return k.Service.Load(ctx, l, p, create)
+}
 
 // Hold also loads the chunks around, without which nothing moves in a chunk.
 func (k keeper) Hold(l *tick.Level, p geom.ChunkPos) (release func()) {
