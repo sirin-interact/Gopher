@@ -414,12 +414,12 @@ func (s *Entities) Drive(p *Player, to geom.Vec3, look geom.Rot, ground bool) bo
 	x.driven = v.Age
 	r.ents.Moved(v)
 	s.sit(r, v)
-	s.roll(v, was)
+	s.tellWay(v, was)
 	return true
 }
 
-// roll tells of the way of a vehicle.
-func (s *Entities) roll(e *entity.Entity, from entity.Body) {
+// tellWay tells of the way of a vehicle.
+func (s *Entities) tellWay(e *entity.Entity, from entity.Body) {
 	if (from.Pos != e.Body.Pos || from.Rot != e.Body.Rot) && s.env.Listener.Rolls() {
 		s.env.Listener.Rolled(e, from)
 	}
@@ -443,7 +443,7 @@ func (s *Entities) tickVehicles(*tick.Tick) {
 		}
 		for _, e := range list {
 			if v, ok := e.Logic.(vessel); ok && alive(e) {
-				s.roll(e, v.hull().was)
+				s.tellWay(e, v.hull().was)
 			}
 		}
 	}
