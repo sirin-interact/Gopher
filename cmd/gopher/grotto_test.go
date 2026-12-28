@@ -41,7 +41,7 @@ func testGrotto(t *testing.T, version string) {
 	r.command("fill " + place(at(-4, 0, -4)) + " " + place(at(8, 5, 4)) + " air")
 	r.command("fill " + place(at(-4, -1, -4)) + " " + place(at(8, -1, 4)) + " stone")
 	cage := at(6, 0, 0)
-	r.command("setblock " + place(cage) + ` spawner{Delay:20s,RequiredPlayerRange:64s,SpawnData:{entity:{id:"minecraft:cow",NoAI:1b},` +
+	r.command("setblock " + place(cage) + ` spawner{Delay:20s,MinSpawnDelay:10s,MaxSpawnDelay:20s,RequiredPlayerRange:64s,SpawnData:{entity:{id:"minecraft:cow",NoAI:1b},` +
 		`custom_spawn_rules:{block_light_limit:{min_inclusive:0,max_inclusive:15},sky_light_limit:{min_inclusive:0,max_inclusive:15}}}}`)
 	r.says("Saw the spawner at " + place(cage) + " of COW let out number 1, COW")
 	r.says("Saw the spawner at " + place(cage) + " of COW let out number 2, COW")
