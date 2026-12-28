@@ -95,6 +95,9 @@ func (x subject) Equipment(slot string) item.Stack {
 	}
 	for i, name := range gearNames {
 		if name == slot {
+			if p, ok := x.e.Logic.(*Player); ok {
+				return p.equipment(uint8(i))
+			}
 			return l.Gear[i]
 		}
 	}

@@ -371,6 +371,13 @@ func (b *Bot) Position() geom.Vec3 {
 	return b.body.pos
 }
 
+// World is the name of the dimension where the bot is.
+func (b *Bot) World() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.world.name
+}
+
 // Block returns what the bot knows about a block, false when its chunk is not loaded.
 func (b *Bot) Block(p geom.BlockPos) (registry.State, bool) {
 	b.mu.Lock()

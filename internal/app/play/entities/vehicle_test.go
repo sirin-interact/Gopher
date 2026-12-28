@@ -142,3 +142,83 @@ func TestPlayersStartCarts(t *testing.T) {
 	b.pass(2)
 	equal(t, "rides after a teleport", [2]any{p.Vehicle, p.Body.Pos.Z}, [2]any{entity.ID(0), 9.5})
 }
+
+func TestChangeOfVehicles(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 2.5)
+	one, two := b.launch("oak_boat", 0.5, 64, 0.5), b.launch("oak_boat", 3.5, 64, 0.5)
+	b.Interact(p, one, Touch{})
+	b.pass(1)
+	equal(t, "gets into the other one", b.Interact(p, two, Touch{}), true)
+	b.pass(1)
+	equal(t, "rides", [2]entity.ID{p.Vehicle, two.Riders[0]}, [2]entity.ID{two.ID, p.ID})
+	equal(t, "has to be put beside its boat", p.Placed(), false)
+	b.SetMode(p, Spectator)
+	equal(t, "a spectator rides", [2]int{int(p.Vehicle), len(two.Riders)}, [2]int{})
+}
+
+// TestLostVehicles removes vehicles the way blocks do when a falling one lands.
+func TestLostVehicles(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 2.5)
+	pig, m := b.put("pig", 0.5, 64, -2.5)
+	m.Still = true
+	boat, other := b.launch("oak_boat", 0.5, 64, 0.5), b.launch("oak_boat", 4.5, 64, 0.5)
+	b.Interact(p, boat, Touch{})
+	b.Mount(pig, boat)
+	b.pass(1)
+	b.level.Ents.Remove(boat.ID, entity.Discarded)
+	b.pass(1)
+	equal(t, "vehicles of the riders", [2]entity.ID{p.Vehicle, pig.Vehicle}, [2]entity.ID{})
+	equal(t, "the client hears where its player is", p.Placed(), true)
+	b.Mount(pig, other)
+	b.level.Ents.Remove(pig.ID, entity.Discarded)
+	b.pass(1)
+	equal(t, "riders of the other one", len(other.Riders), 0)
+}
+
+func TestDrivesStayInTheWorld(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 125.5, 64, 2.5)
+	boat := b.launch("oak_boat", 125.5, 64, 0.5)
+	b.Interact(p, boat, Touch{})
+	b.blocks.Fill(124, 64, -1, 126, 64, 1, "stone")
+	equal(t, "out of a block", b.Drive(p, geom.Vec3{X: 122.5, Y: 64, Z: 0.5}, geom.Rot{}, false), true)
+	b.pass(1)
+	b.blocks.Fill(121, 64, -1, 124, 64, 1, "stone")
+	equal(t, "out of a block and the world", b.Drive(p, geom.Vec3{X: 129.5, Y: 64, Z: 0.5}, geom.Rot{}, false), false)
+}
+
+// TestVehiclesOfTheAbsent reads the file of somebody who has left another server on a pig.
+func TestVehiclesOfTheAbsent(t *testing.T) {
+	b := newMeadow(t, nil)
+	pig := nbt.NewCompound().Put("id", "minecraft:pig").Put("Pos", doubles(geom.Vec3{X: 1.5, Y: 64, Z: 0.5})).Put("UUID", []int32{1, 2, 3, 4}).
+		Put("CustomName", "Oink")
+	come := func(name string) *Player {
+		p := b.NewPlayer(b.newUUID(), name, &testInventory{s: b.Entities}, Survival)
+		b.Join(p, b.LoadPlayer(p, nbt.NewCompound().Put("Dimension", "minecraft:overworld").Put("Pos", doubles(geom.Vec3{X: 1.5, Y: 65, Z: 0.5})).
+			Put("RootVehicle", nbt.NewCompound().Put("Attach", []int32{1, 2, 3, 4}).Put("Entity", pig))))
+		return p
+	}
+	b.blocks.Radius = 0
+	p := come("Anna")
+	b.pass(3)
+	if _, ok := b.SavePlayer(p).Compound("RootVehicle"); !ok || len(b.of("pig")) != 0 {
+		t.Error("the pig leaves the file before its chunk is there")
+	}
+	b.blocks.Radius = 8
+	b.pass(1)
+	pigs := b.of("pig")
+	if len(pigs) != 1 || p.Vehicle != pigs[0].ID || pigs[0].Meta[b.known.customName] == nil {
+		t.Fatalf("Anna rides on %d, the pigs are %v", p.Vehicle, pigs)
+	}
+	if _, ok := b.SavePlayer(p).Compound("RootVehicle"); ok {
+		t.Error("the pig is in the world and in the file")
+	}
+	if list := b.SaveChunk(b.level, geom.ChunkPos{}); len(list) != 1 {
+		t.Errorf("%d entities are saved with the chunk", len(list))
+	}
+	come("Bela")
+	b.pass(1)
+	equal(t, "pigs in two files", len(b.of("pig")), 1)
+}

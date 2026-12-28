@@ -336,7 +336,7 @@ func (c *crowd) Pop(_ *tick.Level, _ geom.BlockPos, s item.Stack) {
 func (c *crowd) Throw(l *tick.Level, _, _ geom.Vec3, s item.Stack) { c.Pop(l, pos{}, s) }
 func (c *crowd) Award(_ *tick.Level, _ geom.Vec3, points int32)    { c.points += points }
 
-func (c *crowd) Hurt(_ *entity.Entity, damage key.Key, amount float32, _ *entity.Entity) {
+func (c *crowd) Hurt(_ *entity.Entity, damage key.Key, amount float32, _, _ *entity.Entity) {
 	if c.hurt == nil {
 		c.hurt = map[key.Key]float32{}
 	}

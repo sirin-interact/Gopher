@@ -41,7 +41,11 @@ const vanillaPrefix = len("minecraft:")
 func (a *API) causeOf(s *entities.Source) string {
 	name := a.data.Reg["minecraft:damage_type"].Key(s.Type)
 	if len(name) > vanillaPrefix {
-		if cause := damageCauses[name[vanillaPrefix:]]; cause != "" {
+		cause := damageCauses[name[vanillaPrefix:]]
+		if cause == "BLOCK_EXPLOSION" && s.Direct != nil {
+			return "ENTITY_EXPLOSION"
+		}
+		if cause != "" {
 			return cause
 		}
 	}
@@ -192,6 +196,9 @@ func (b beings) Teleporting(e *entity.Entity, to *entities.Place, cause string) 
 	}
 	l, pos, rot, err := b.place(x.To)
 	if err != nil {
+		return false
+	}
+	if _, _, err := b.chunk(x.To.W, blockAt(pos).Chunk()); err != nil {
 		return false
 	}
 	to.Level, to.Pos, to.Rot = l, pos, rot

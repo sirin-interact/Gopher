@@ -16,6 +16,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/port/fake"
 	"github.com/sirin-interact/gopher/internal/app/publish/publishtest"
@@ -378,3 +380,7 @@ func has[M out.Message](c *client, ok func(M) bool) bool {
 }
 
 func plain(t text.Text) string { return fmt.Sprint(nbt.Format(t.Value)) }
+
+func wayTo(l *tick.Level, at geom.Vec3, search int32) plugapi.Passage {
+	return plugapi.Passage{To: entities.Place{Level: l, Pos: at}, Create: true, Search: search}
+}
