@@ -6,6 +6,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
@@ -81,8 +82,11 @@ public final class PlainPlugin extends JavaPlugin implements Listener {
             Class<?> server = Bukkit.getServer().getClass();
             Field field = server.getDeclaredField("commandMap");
             field.setAccessible(true);
-            boolean same = field.get(Bukkit.getServer()) == server.getDeclaredMethod("getCommandMap").invoke(Bukkit.getServer());
-            return field.get(Bukkit.getServer()).getClass().getSimpleName() + " " + same;
+            Object map = field.get(Bukkit.getServer());
+            boolean same = map == server.getDeclaredMethod("getCommandMap").invoke(Bukkit.getServer());
+            Field known = map.getClass().getSuperclass().getDeclaredField("knownCommands");
+            known.setAccessible(true);
+            return map.getClass().getSimpleName() + " " + (same && ((Map<?, ?>) known.get(map)).containsKey("plugins"));
         } catch (ReflectiveOperationException e) {
             return e.toString();
         }

@@ -109,7 +109,7 @@ class HostTest {
                 () -> assertEquals(List.of("PlainPlugin"), run.checks("provider")),
                 () -> assertEquals(List.of("kept"), run.checks("resolved")),
                 () -> assertEquals(List.of("[]"), run.checks("broken serializers")),
-                () -> assertEquals(List.of("SimpleCommandMap true"), run.checks("commandMap")),
+                () -> assertEquals(List.of("CraftCommandMap true"), run.checks("commandMap")),
                 () -> assertEquals(List.of("PlainPlugin", "PaperPlugin"), run.checks("enabled")),
                 () -> assertEquals(List.of("ServerLoadEvent STARTUP"), run.checks("event")),
                 () -> assertEquals(List.of("PaperPlugin"), run.checks("bootstrap")),
