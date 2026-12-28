@@ -26,6 +26,7 @@ func TestChooseVersion(t *testing.T) {
 		{"world", map[string]string{"world/level.dat": world("1.21.11"), "versions/26.3/x": ""}, cli.Line{}, "1.21.11"},
 		{"world with another name", map[string]string{"server.properties": "level-name=lobby\n", "lobby/level.dat": world("26.1.2")}, cli.Line{}, "26.1.2"},
 		{"world in another folder", map[string]string{"worlds/world/level.dat": world("26.3")}, cli.Line{WorldContainer: "worlds"}, "26.3"},
+		{"folder of an older Paper", map[string]string{"bukkit.yml": "settings:\n  world-container: worlds\n", "worlds/world/level.dat": world("1.21.11")}, cli.Line{}, "1.21.11"},
 		{"save before the last one", map[string]string{"world/level.dat": "torn", "world/level.dat_old": world("26.2")}, cli.Line{}, "26.2"},
 		{"damaged world", map[string]string{"world/level.dat": "torn", "versions/26.2/x": ""}, cli.Line{}, "26.4.1"},
 		{"world of a version that Gopher lacks", map[string]string{"world/level.dat": world("1.20.4"), "versions/26.2/x": ""}, cli.Line{}, "26.4.1"},
