@@ -81,8 +81,20 @@ func (k *kit) pluginFolder(t *testing.T, properties string, jars ...string) stri
 			t.Fatal(err)
 		}
 	}
+	// Plan opens a port of its own, which another server on this machine may have.
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := free.Addr().(*net.TCPAddr).Port
+	if err := errors.Join(free.Close(), os.MkdirAll(filepath.Join(dir, "plugins", "Plan"), 0o755),
+		os.WriteFile(filepath.Join(dir, "plugins", "Plan", "config.yml"), fmt.Appendf(nil, "Webserver:\n    Port: %d\n    Internal_IP: 127.0.0.1\n", port), 0o644)); err != nil {
+		t.Fatal(err)
+	}
 	return dir
 }
+
+const refusal = "You do not have permission to perform this command"
 
 // evening is a server with plugins and two players, of whom Alice is an operator.
 type evening struct {
@@ -111,6 +123,8 @@ func (e *evening) play() {
 	e.Helper()
 	e.alice.must("chat", e.alice.Chat("Good evening"))
 	e.bob.hears("Good evening")
+	e.bob.runs("minecraft:op Bob")
+	e.bob.hears(refusal)
 	home := e.bob.feet()
 	below := geom.BlockPos{X: home.X + 2, Y: home.Y - 1, Z: home.Z}
 	e.bob.must("dig", e.bob.Dig(soon(e.T), below, geom.Up))
@@ -207,7 +221,7 @@ func TestPluginsTogether(t *testing.T) {
 
 func tryLuckPerms(e *evening) {
 	e.bob.runs("minecraft:time set 1000")
-	e.bob.hears("I'm sorry, but you do not have permission")
+	e.bob.hears(refusal)
 	e.command("lp creategroup vip")
 	e.says("vip was successfully created")
 	e.command("lp group vip permission set minecraft.command.time true")
@@ -216,7 +230,7 @@ func tryLuckPerms(e *evening) {
 	e.says("bob now inherits permissions from vip")
 	e.bob.until("the new command", func() bool {
 		words, err := e.bob.Complete(soon(e.T), "/minecraft:tim")
-		return err == nil && slices.Contains(words, "minecraft:time")
+		return err == nil && slices.Contains(words, "/minecraft:time")
 	})
 	e.bob.runs("minecraft:time set 1000")
 	e.bob.hears("commands.time.set")
@@ -268,8 +282,8 @@ func tryEssentials(e *evening) {
 	}
 	e.alice.runs("vanish")
 	e.alice.hears("Vanish for Alice: disabled")
-	e.alice.runs("tpahere Bob")
-	e.bob.hears("has requested that you teleport to them")
+	e.alice.runs(named("msg Bob a secret"))
+	e.bob.hears("a secret")
 }
 
 func tryChunky(e *evening) {
@@ -338,7 +352,9 @@ func tryTreeFella(e *evening) {
 	top.Y--
 	e.command("minecraft:give Bob minecraft:iron_axe")
 	e.bob.until("his axe", func() bool { return e.bob.carries("minecraft:iron_axe") == 1 })
-	slot := slices.IndexFunc(e.bob.Slots()[firstHotbar:], func(s layout.Stack) bool { return s.Item == int32(e.kit.data.ID("minecraft:item", "minecraft:iron_axe")) })
+	slot := slices.IndexFunc(e.bob.Slots()[firstHotbar:], func(s layout.Stack) bool {
+		return s.Item == int32(e.kit.data.ID("minecraft:item", "minecraft:iron_axe"))
+	})
 	e.bob.must("hold the axe", e.bob.Hold(slot))
 	e.bob.seesBlock(top, "minecraft:oak_log")
 	e.bob.Sneak(true)
@@ -508,5 +524,5 @@ func TestCrowdWithPlugins(t *testing.T) {
 	r.wantEnd(exitOK)
 	r.quiet()
 	t.Logf("largest memory: server %d MiB, plugin host %d MiB", most[0], most[1])
-	r.checkTicks(15*time.Millisecond)
+	r.checkTicks(15 * time.Millisecond)
 }
