@@ -88,6 +88,33 @@ func (a *API) Meeting(p *entities.Player, e *entity.Entity, m in.Interact) bool 
 	return ok
 }
 
+// Passage is what a player finds behind a portal.
+type Passage struct {
+	To     entities.Place
+	Create bool  // a portal is built when there is none
+	Search int32 // blocks around the place in which one is looked for
+}
+
+// Porting asks before a portal takes a player away.
+func (a *API) Porting(p *entities.Player, w *Passage, cause string) bool {
+	if !a.bus.Wants(event.KindPlayerPortal) {
+		return true
+	}
+	x := event.PlayerPortal{P: idOf(p.Entity), From: a.locOf(p.Entity), To: at(int32(w.To.Level.Index), w.To.Pos, w.To.Rot), Cause: cause, Create: w.Create, Search: w.Search}
+	before := x.To
+	a.bus.Fire(&x)
+	w.Create, w.Search = x.Create, x.Search
+	if x.Cancelled || x.To == before {
+		return !x.Cancelled
+	}
+	l, pos, rot, err := a.place(x.To)
+	if err != nil {
+		return false
+	}
+	w.To = entities.Place{Level: l, Pos: pos, Rot: rot}
+	return true
+}
+
 // Received passes on what a client sends on a channel of plugins.
 func (a *API) Received(p *entities.Player, m in.Payload) {
 	if a.bus.Wants(event.KindPluginMessage) {

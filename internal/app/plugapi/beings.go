@@ -181,7 +181,7 @@ func (b beings) Appearing(dropped *entity.Entity, st item.Stack) bool {
 
 // Teleporting only hears of portals. Players are the business of the sessions, and there is no event for anything else.
 func (b beings) Teleporting(e *entity.Entity, to *entities.Place, cause string) bool {
-	if _, ok := e.Logic.(*entities.Player); ok || cause != "NETHER_PORTAL" && cause != "END_PORTAL" || !b.bus.Wants(event.KindEntityPortal) {
+	if _, ok := e.Logic.(*entities.Player); ok || cause != entities.ThroughNether && cause != entities.ThroughEnd || !b.bus.Wants(event.KindEntityPortal) {
 		return true
 	}
 	x := event.EntityPortal{ID: idOf(e), From: b.locOf(e), To: at(int32(to.Level.Index), to.Pos, to.Rot)}

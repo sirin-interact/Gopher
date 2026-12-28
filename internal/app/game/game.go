@@ -38,6 +38,8 @@ import (
 type World struct {
 	Simulation int // chunks around a player that run
 	AutoSave   int // ticks between two saves of a chunk, 0 for never
+	// PortalSearch is how many blocks away a nether portal belongs to another one.
+	PortalSearch int
 	// Refusal is why the world gets no new chunks, nil when nothing speaks against them.
 	Refusal error
 	// Reach returns how many chunks away an entity type is visible.
@@ -129,6 +131,9 @@ type Game struct {
 	byBody map[entity.ID]*person
 	online []cmds.Player // the same people for commands
 
+	portals portals
+	leaving []func() // what portals do at the end of the simulation
+
 	toldSwings bool // clients report every swing of an arm
 }
 
@@ -176,6 +181,7 @@ func New(o Options) (*Game, error) {
 	}
 	g.blocks.Install(o.Engine, o.Pool.Workers())
 	g.entities.Install(o.Engine, o.Pool.Workers())
+	o.Engine.AddCommit(tick.BlockEntities, system{"portals", g.turnPortals})
 	o.Engine.AddCommit(tick.BlockEntities, system{"windows", g.turnPeople})
 	o.Engine.AddEnd(system{"level data", g.levels.autosave})
 	g.publisher.Attach(o.Engine)

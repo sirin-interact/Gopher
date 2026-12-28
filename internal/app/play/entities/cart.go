@@ -156,7 +156,7 @@ func (w *worker) trackAt(p geom.Vec3) (geom.BlockPos, *track) {
 
 func (x *Cart) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
 	b := &e.Next
-	e.Next = e.Body
+	e.Next, x.was = e.Body, e.Body
 	x.calm()
 	dst = append(dst, moved(e))
 	if b.Pos.Y < float64(w.room.Dim.MinY-voidDepth) {

@@ -83,10 +83,8 @@ func (o others) Hatch(l *tick.Level, kind key.Key, at geom.Vec3) {
 	}
 }
 
-func (others) InPortal(*entity.Entity, blocks.Place) {}
-
-func (others) Dispense(_ blocks.Place, _ geom.Face, _ string, s item.Stack, _ *registry.Dispense) (item.Stack, bool) {
-	return s, false
+func (o others) Dispense(at blocks.Place, way geom.Face, kind string, s item.Stack, how *registry.Dispense) (item.Stack, bool) {
+	return o.entities.Dispense(kind, entities.Dispenser{Level: at.Level, At: at.Pos, Way: way, Item: s, How: how})
 }
 
 // heavens tells blocks about weather and time.

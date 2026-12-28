@@ -267,6 +267,7 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.AddParallel(tick.Entities, motion{s})
 	e.AddCommit(tick.Entities, system{"players", s.tickPlayers})
 	e.AddCommit(tick.Entities, system{"riders", s.tickRiders})
+	e.AddCommit(tick.Entities, system{"vehicles", s.tickVehicles})
 	e.AddCommit(tick.Entities, system{"status effects", s.tickEffects})
 	e.AddEnd(system{"removed entities", s.sweep})
 }

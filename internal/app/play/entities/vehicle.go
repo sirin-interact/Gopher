@@ -17,10 +17,11 @@ type Hull struct {
 	Damage float32 // it breaks above 40
 	Item   key.Key // it leaves when it breaks
 
-	rocking int32     // ticks since the last hit
-	side    int32     // it leans to
-	taking  entity.ID // a being it runs into and takes along
-	pushed  geom.Vec3 // by others in this tick
+	rocking int32       // ticks since the last hit
+	side    int32       // it leans to
+	was     entity.Body // before its last move
+	taking  entity.ID   // a being it runs into and takes along
+	pushed  geom.Vec3   // by others in this tick
 	work    func(*tick.Tick)
 }
 
@@ -408,12 +409,44 @@ func (s *Entities) Drive(p *Player, to geom.Vec3, look geom.Rot, ground bool) bo
 			return false
 		}
 	}
-	look = turned(look)
+	look, was := turned(look), v.Body
 	edit(v, func(b *entity.Body) { b.Pos, b.Rot, b.HeadYaw, b.Vel, b.OnGround = to, look, look.Yaw, way, ground })
 	x.driven = v.Age
 	r.ents.Moved(v)
 	s.sit(r, v)
+	s.roll(v, was)
 	return true
+}
+
+// roll tells of the way of a vehicle.
+func (s *Entities) roll(e *entity.Entity, from entity.Body) {
+	if (from.Pos != e.Body.Pos || from.Rot != e.Body.Rot) && s.env.Listener.Rolls() {
+		s.env.Listener.Rolled(e, from)
+	}
+}
+
+// tickVehicles tells of the ways of all vehicles when somebody wants to know.
+func (s *Entities) tickVehicles(*tick.Tick) {
+	if !s.env.Listener.Rolls() {
+		return
+	}
+	var list []*entity.Entity
+	for _, r := range s.rooms {
+		if r == nil || !r.has(s.classes["VehicleEntity"]) {
+			continue
+		}
+		list = list[:0]
+		for e := range r.ents.All() {
+			if isVessel(e) {
+				list = append(list, e)
+			}
+		}
+		for _, e := range list {
+			if v, ok := e.Logic.(vessel); ok && alive(e) {
+				s.roll(e, v.hull().was)
+			}
+		}
+	}
 }
 
 // --- hits ---------------------------------------------------------------------------------------------------------------

@@ -118,7 +118,7 @@ func (l *lands) world(dim key.Key) game.World {
 		w = l.known[overworld]
 		l.known[dim] = w
 	}
-	return game.World{Simulation: w.SimulationDistance, AutoSave: w.AutoSaveInterval, Refusal: w.refusal, Reach: func(kind registry.ID) int32 { return w.reach[kind] }}
+	return game.World{Simulation: w.SimulationDistance, AutoSave: w.AutoSaveInterval, PortalSearch: w.PortalSearchRadius, Refusal: w.refusal, Reach: func(kind registry.ID) int32 { return w.reach[kind] }}
 }
 
 // reachOf turns the tracking distances into chunks for every entity type. Types that clients never see stay invisible.

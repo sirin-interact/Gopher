@@ -10,6 +10,12 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
 
+// Causes of teleports through portals, in the words of the plugin API.
+const (
+	ThroughNether = "NETHER_PORTAL"
+	ThroughEnd    = "END_PORTAL"
+)
+
 // Place is a spot in a level.
 type Place struct {
 	Level *tick.Level
