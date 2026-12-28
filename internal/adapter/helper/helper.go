@@ -61,6 +61,7 @@ type Options struct {
 	Dir          string // for our own files, .gopher/helper in the server folder
 	Threads      int    // that make terrain; default: half of the processors, from two to eight
 	Heap         int64  // of the JVM in bytes, default 768 MiB, which is enough for eight threads
+	Small        bool   // save memory at the cost of speed
 	Output       io.Writer
 	Log          *slog.Logger
 	Running      func(bool) // is told when a JVM starts and when it has ended, may be nil

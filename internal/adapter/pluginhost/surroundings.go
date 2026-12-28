@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+
+	"github.com/sirin-interact/gopher/internal/platform/mem"
 )
 
 const (
@@ -25,8 +27,9 @@ func surroundings(environment []string, dir string) (env, flags []string, err er
 		environment = slices.DeleteFunc(slices.Clone(environment), func(entry string) bool { return strings.HasPrefix(entry, "LC_ALL=") })
 		environment = append(environment, "LC_ALL=C.UTF-8")
 	}
+	environment, native := mem.Native(environment)
 	flags, err = temporaryFolder(javaTemporary, dir)
-	return environment, flags, err
+	return environment, append(flags, native...), err
 }
 
 // temporaryFolder names one below dir when nobody can write to the usual one. Plugins unpack their libraries there.

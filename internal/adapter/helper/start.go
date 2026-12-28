@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/platform/mem"
 	"github.com/sirin-interact/gopher/internal/platform/proc"
 )
 
@@ -107,10 +108,11 @@ func (h *Helper) launch(ctx context.Context, s *session) error {
 	defer l.Close()
 	var token [tokenSize]byte
 	rand.Read(token[:])
+	env, native := mem.Native(environment(os.Environ()))
 	s.child, err = proc.Start(proc.Command{
 		Path:     r.Java,
-		Args:     args,
-		Env:      append(environment(os.Environ()), envDoor+"="+strconv.Itoa(l.Addr().(*net.TCPAddr).Port), envToken+"="+hex.EncodeToString(token[:])),
+		Args:     append(native, args...),
+		Env:      append(env, envDoor+"="+strconv.Itoa(l.Addr().(*net.TCPAddr).Port), envToken+"="+hex.EncodeToString(token[:])),
 		Dir:      dir,
 		Stdout:   s.tail,
 		Stderr:   s.tail,
@@ -155,7 +157,11 @@ func (h *Helper) arguments(r Runtime, dir, jar string) ([]string, error) {
 		"-Dmax.bg.threads=" + strconv.Itoa(h.o.Threads),
 		"-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8", "-Djava.awt.headless=true",
 		"-XX:+ExitOnOutOfMemoryError",
-		"-XX:+UseG1GC", "-XX:ConcGCThreads=1", "-XX:ParallelGCThreads=" + strconv.Itoa(h.o.Threads),
+	}
+	if h.o.Small {
+		args = append(args, "-XX:+UseSerialGC", "-XX:CICompilerCount=2") // the least there is, each compiler takes up to 100 MiB
+	} else {
+		args = append(args, "-XX:+UseG1GC", "-XX:ConcGCThreads=1", "-XX:ParallelGCThreads="+strconv.Itoa(h.o.Threads))
 	}
 	if r.Major >= noFinalFields {
 		args = append(args, "--enable-final-field-mutation=ALL-UNNAMED")

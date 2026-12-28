@@ -22,7 +22,11 @@ type Shares struct {
 
 // Share returns the shares of a server that may use limit bytes in total.
 func (p Plan) Share(limit int64) *Shares {
-	return &Shares{plan: p, helper: min(max(limit/4/heapStep*heapStep, smallestHelper), largestHelper)}
+	s := &Shares{plan: p, helper: min(max(limit/4/heapStep*heapStep, smallestHelper), largestHelper)}
+	if s.Cramped() {
+		s.helper = smallestHelper
+	}
+	return s
 }
 
 // HelperHeap is the -Xmx of the helper.
