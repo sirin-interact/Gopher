@@ -22,6 +22,12 @@ type Details interface {
 	Dividing(e *entity.Entity, count *int32) bool
 	Transforming(e *entity.Entity, into []*entity.Entity, why string) bool
 
+	// Flashing is asked before lightning strikes, Zapping before it turns a being into another one, and Charging before it
+	// supercharges a creeper.
+	Flashing(bolt *entity.Entity, why Thunder) bool
+	Zapping(e, bolt, into *entity.Entity) bool
+	Charging(e, bolt *entity.Entity) bool
+
 	Wrecking(e, by *entity.Entity) bool
 	// Setting is asked before the boat or minecart of a player gets into the world.
 	Setting(p *Player, e *entity.Entity, at geom.BlockPos, side geom.Face, off bool) bool
@@ -119,6 +125,9 @@ func (Quiet) Breeding(_, _, _, _ *entity.Entity, _ item.Stack, _ *int32) bool {
 }
 func (Quiet) Dividing(*entity.Entity, *int32) bool                                 { return true }
 func (Quiet) Transforming(*entity.Entity, []*entity.Entity, string) bool           { return true }
+func (Quiet) Flashing(*entity.Entity, Thunder) bool                                { return true }
+func (Quiet) Zapping(_, _, _ *entity.Entity) bool                                  { return true }
+func (Quiet) Charging(_, _ *entity.Entity) bool                                    { return true }
 func (Quiet) Wrecking(_, _ *entity.Entity) bool                                    { return true }
 func (Quiet) Setting(*Player, *entity.Entity, geom.BlockPos, geom.Face, bool) bool { return true }
 func (Quiet) Wearing(_ *Player, _ item.Stack, _ uint8, _, points int32) int32      { return points }

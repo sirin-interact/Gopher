@@ -16,7 +16,6 @@ com.destroystokyo.paper.event.entity.EntityJumpEvent
 com.destroystokyo.paper.event.entity.EntityPathfindEvent
 com.destroystokyo.paper.event.entity.EntityRemoveFromWorldEvent
 com.destroystokyo.paper.event.entity.EntityTeleportEndGatewayEvent
-com.destroystokyo.paper.event.entity.EntityZapEvent
 com.destroystokyo.paper.event.entity.ExperienceOrbMergeEvent
 com.destroystokyo.paper.event.entity.PhantomPreSpawnEvent
 com.destroystokyo.paper.event.entity.PlayerNaturallySpawnCreaturesEvent
@@ -163,20 +162,17 @@ org.bukkit.event.block.BlockDispenseArmorEvent
 org.bukkit.event.block.BlockDispenseLootEvent
 org.bukkit.event.block.BlockDropItemEvent
 org.bukkit.event.block.BlockMultiPlaceEvent
-org.bukkit.event.block.BlockReceiveGameEvent
 org.bukkit.event.block.BrewingStartEvent
 org.bukkit.event.block.CampfireStartEvent
 org.bukkit.event.block.CrafterCraftEvent
 org.bukkit.event.block.FluidLevelChangeEvent
 org.bukkit.event.block.MoistureChangeEvent
 org.bukkit.event.block.NotePlayEvent
-org.bukkit.event.block.SculkBloomEvent
 org.bukkit.event.block.SpongeAbsorbEvent
 org.bukkit.event.block.TNTPrimeEvent
 org.bukkit.event.block.VaultDisplayItemEvent
 org.bukkit.event.entity.ArrowBodyCountChangeEvent
 org.bukkit.event.entity.BatToggleSleepEvent
-org.bukkit.event.entity.CreeperPowerEvent
 org.bukkit.event.entity.EnderDragonChangePhaseEvent
 org.bukkit.event.entity.EntityAirChangeEvent
 org.bukkit.event.entity.EntityBreakDoorEvent
@@ -191,7 +187,6 @@ org.bukkit.event.entity.EntityRemoveEvent
 org.bukkit.event.entity.EntitySpellCastEvent
 org.bukkit.event.entity.EntityTameEvent
 org.bukkit.event.entity.HorseJumpEvent
-org.bukkit.event.entity.PigZapEvent
 org.bukkit.event.entity.PigZombieAngerEvent
 org.bukkit.event.entity.PiglinBarterEvent
 org.bukkit.event.entity.StriderTemperatureChangeEvent
@@ -232,11 +227,9 @@ org.bukkit.event.server.MapInitializeEvent
 org.bukkit.event.vehicle.VehicleBlockCollisionEvent
 org.bukkit.event.vehicle.VehicleEntityCollisionEvent
 org.bukkit.event.vehicle.VehicleUpdateEvent
-org.bukkit.event.weather.LightningStrikeEvent LightningStrike
 org.bukkit.event.world.AsyncStructureGenerateEvent
 org.bukkit.event.world.AsyncStructureSpawnEvent
 org.bukkit.event.world.ClockTimeSkipEvent
-org.bukkit.event.world.GenericGameEvent
 org.bukkit.event.world.LootGenerateEvent
 org.bukkit.event.world.SpawnChangeEvent
 org.bukkit.event.world.TimeSkipEvent

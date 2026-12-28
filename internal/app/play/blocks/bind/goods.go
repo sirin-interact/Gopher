@@ -459,6 +459,11 @@ func (s site) Biome(p geom.BlockPos) registry.ID {
 	return registry.None
 }
 
+func (s site) Open(p geom.BlockPos) bool {
+	c := s.Blocks.Column(p.Chunk())
+	return c != nil && s.Dim.SkyLight && c.LightAt(world.Sky, p.X, p.Y, p.Z) == 15
+}
+
 func (g *Goods) Drops(l *tick.Level, dst []item.Stack, b *blocks.Broken) []item.Stack {
 	return g.Roll(l, dst, g.table.Data.BlockOf(b.State).Loot, b)
 }

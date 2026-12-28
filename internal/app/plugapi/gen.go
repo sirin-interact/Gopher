@@ -173,6 +173,12 @@ type Trading struct {
 	Chosen int32
 }
 
+type SenderBlock struct {
+	W     int32
+	Block geom.BlockPos
+	Name  text.Text
+}
+
 type Err uint8
 
 const (
@@ -1246,6 +1252,7 @@ type Core interface {
 	BlockLid(w int32, p geom.BlockPos, open bool) (bool, error)                                                                // op 581, main, loads
 	BlockFertilize(w int32, p geom.BlockPos) (bool, error)                                                                     // op 582, main, loads
 	WorldTree(at Loc, species uint8, seed int64) ([]BlockSet, error)                                                           // op 583, main, loads
+	SenderBlock(sender int32) (*SenderBlock, error)                                                                            // op 610, sync
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.
@@ -1577,3 +1584,4 @@ func (Unsupported) BlockFertilize(int32, geom.BlockPos) (ret bool, err error) {
 func (Unsupported) WorldTree(Loc, uint8, int64) (ret []BlockSet, err error) {
 	return ret, ErrUnsupported
 }
+func (Unsupported) SenderBlock(int32) (ret *SenderBlock, err error) { return ret, ErrUnsupported }

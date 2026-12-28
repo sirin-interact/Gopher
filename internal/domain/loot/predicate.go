@@ -145,6 +145,13 @@ func (p *parser) entityTest(n datafile.Node) entityTest {
 			for k, kind := range kinds {
 				tests = append(tests, p.variantTest(key.Key(item.Canonical(kind)), wanted[k]))
 			}
+		case "location":
+			names, _ := v.Fields()
+			if len(names) != 1 || names[0] != "can_see_sky" {
+				v.Failf("unknown entity condition")
+				continue
+			}
+			tests = append(tests, p.details("location", v)...)
 		case "type_specific":
 			tests = append(tests, p.details(bare(v.Field("type").Name()), v)...)
 		default:
@@ -270,6 +277,9 @@ func (p *parser) placeTest(n datafile.Node) placeTest {
 				s, ok := w.Block(at)
 				return ok && test(s)
 			})
+		case "can_see_sky":
+			want := v.BoolOr(true)
+			tests = append(tests, func(w World, at geom.BlockPos) bool { return w.Open(at) == want })
 		default:
 			v.Failf("unknown place condition")
 		}

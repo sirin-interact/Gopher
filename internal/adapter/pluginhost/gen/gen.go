@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xb4078f6a3a1c808b
+const Schema uint64 = 0xc733b2b36f5b9b9a
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -555,6 +555,19 @@ func readTrading(args *msg.Reader) (v plugapi.Trading) {
 	return v
 }
 
+func writeSenderBlock(res *msg.Writer, v plugapi.SenderBlock) {
+	res.I32(v.W)
+	res.Pos(v.Block)
+	res.Text(v.Name)
+}
+
+func readSenderBlock(args *msg.Reader) (v plugapi.SenderBlock) {
+	v.W = args.I32()
+	v.Block = args.Pos()
+	v.Name = args.Text()
+	return v
+}
+
 func writeEffectState(res *msg.Writer, v plugapi.EffectState) {
 	res.I32(v.Type)
 	res.I32(v.Ticks)
@@ -583,7 +596,7 @@ func readEnchantOffer(args *msg.Reader) (v plugapi.EnchantOffer) {
 	return v
 }
 
-var ops = [584]Op{
+var ops = [611]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -776,6 +789,7 @@ var ops = [584]Op{
 	581: {Name: "block.lid", Thread: Main, Oneway: false, run: opBlockLid},
 	582: {Name: "block.fertilize", Thread: Main, Oneway: false, run: opBlockFertilize},
 	583: {Name: "world.tree", Thread: Main, Oneway: false, run: opWorldTree},
+	610: {Name: "sender.block", Thread: Sync, Oneway: false, run: opSenderBlock},
 }
 
 func opServerOnline(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
@@ -3091,6 +3105,20 @@ func opWorldTree(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	return nil
 }
 
+func opSenderBlock(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	sender := args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.SenderBlock(sender)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeOpt(res, ret, writeSenderBlock)
+	return nil
+}
+
 const (
 	CallBoot         uint16 = 1
 	CallLoad         uint16 = 2
@@ -3288,7 +3316,7 @@ func (c Client) Generator(key string, name string, wanted string) (*string, erro
 	return ret, c.T.End(args)
 }
 
-var events = [209]Event{
+var events = [228]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
 	3:   {Name: "PlayerInteract", Async: false, write: eventPlayerInteract, read: answerPlayerInteract},
@@ -3415,6 +3443,10 @@ var events = [209]Event{
 	199: {Name: "EntityUnleash", Async: false, write: eventEntityUnleash, read: answerEntityUnleash},
 	207: {Name: "FireworkExplode", Async: false, write: eventFireworkExplode, read: answerFireworkExplode},
 	208: {Name: "PlayerElytraBoost", Async: false, write: eventPlayerElytraBoost, read: answerPlayerElytraBoost},
+	224: {Name: "EntityZap", Async: false, write: eventEntityZap, read: answerEntityZap},
+	225: {Name: "GameNoise", Async: false, write: eventGameNoise, read: answerGameNoise},
+	226: {Name: "BlockHears", Async: false, write: eventBlockHears, read: answerBlockHears},
+	227: {Name: "SculkBloom", Async: false, write: eventSculkBloom, read: answerSculkBloom},
 }
 
 func eventPlayerJoin(res *msg.Writer, ev event.Event) bool {
@@ -5448,6 +5480,7 @@ func eventLightningStrike(res *msg.Writer, ev event.Event) bool {
 	if !ok {
 		return false
 	}
+	res.I32(e.ID)
 	writeLoc(res, e.At)
 	res.U8(e.Cause)
 	return true
@@ -6435,6 +6468,92 @@ func answerPlayerElytraBoost(args *msg.Reader, ev event.Event) error {
 	next := *e
 	if changed&0x1 != 0 {
 		next.Consume = args.Bool()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventEntityZap(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.EntityZap)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.Bolt)
+	res.I32(e.Into)
+	return true
+}
+
+func answerEntityZap(args *msg.Reader, ev event.Event) error {
+	ev.(*event.EntityZap).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventGameNoise(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.GameNoise)
+	if !ok {
+		return false
+	}
+	writeLoc(res, e.At)
+	res.I32(e.What)
+	res.I32(e.By)
+	res.I32(e.Radius)
+	return true
+}
+
+func answerGameNoise(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.GameNoise)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Radius = args.I32()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventBlockHears(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.BlockHears)
+	if !ok {
+		return false
+	}
+	res.I32(e.W)
+	res.Pos(e.Block)
+	res.I32(e.What)
+	res.I32(e.By)
+	return true
+}
+
+func answerBlockHears(args *msg.Reader, ev event.Event) error {
+	ev.(*event.BlockHears).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventSculkBloom(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.SculkBloom)
+	if !ok {
+		return false
+	}
+	res.I32(e.W)
+	res.Pos(e.Block)
+	res.I32(e.Charge)
+	return true
+}
+
+func answerSculkBloom(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.SculkBloom)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Charge = args.I32()
 	}
 	err := args.End()
 	if err == nil {

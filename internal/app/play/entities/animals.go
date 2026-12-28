@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -246,6 +247,7 @@ func (s *Entities) Shear(e *entity.Entity, by *Shears) bool {
 		return false
 	}
 	s.play(e, "minecraft:entity.sheep.shear", 1, 1, true)
+	s.noise(e, noise.Shear)
 	x.Sheared = true
 	x.show(s, e)
 	for _, st := range by.Drops {

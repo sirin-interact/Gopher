@@ -111,6 +111,9 @@ type Options struct {
 	Enforced    bool // the whitelist also counts for those who are in already
 	Reload      func() error
 
+	VanillaOrders []string // commands of which blocks run the one of the game although a plugin has one of the same name, * for all
+	SilentOrders  bool     // the log does not tell what commands in blocks do
+
 	// Known finds a player who has been here, by name or id, without waiting. Lookup may wait and runs on any goroutine; nil
 	// when nobody can be asked. Joined hears of everybody who comes in.
 	Known  func(nameOrID string) (port.Profile, bool)

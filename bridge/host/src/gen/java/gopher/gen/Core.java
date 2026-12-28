@@ -2173,4 +2173,14 @@ public final class Core {
         In ans = port.call(583);
         return ans.list(BlockSet::read);
     }
+
+    /** Op 610, sync. */
+    public SenderBlock senderBlock(int sender) {
+        Stack.check(610);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(sender);
+        In ans = port.call(610);
+        return ans.opt(SenderBlock::read);
+    }
 }

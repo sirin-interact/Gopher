@@ -49,6 +49,11 @@ func (s *Entities) context(e *entity.Entity, x Occasion) *loot.Context {
 	*c = loot.Context{
 		Rand: s.rand, Tool: x.Tool, ByPlayer: x.ByPlayer, This: subject{s, e}, Damage: x.Damage, DamageType: x.Source.Type, At: blockAt(e.Body.Pos), World: s.roomOf(e),
 	}
+	if s.env.Sky != nil {
+		if l := s.Level(e); l != nil {
+			c.Rain, c.Thunder = s.env.Sky.Raining(l), s.env.Sky.Raining(l) && s.env.Sky.Thundering(l)
+		}
+	}
 	if by := x.Source.By; by != nil {
 		c.Attacker, c.Direct = subject{s, by}, subject{s, by}
 	}
@@ -58,7 +63,7 @@ func (s *Entities) context(e *entity.Entity, x Occasion) *loot.Context {
 	return c
 }
 
-// Block and Biome make a room the world of a loot table.
+// Block, Biome and Open make a room the world of a loot table.
 func (r *room) Block(p geom.BlockPos) (registry.State, bool) { return r.Blocks.Get(p) }
 
 func (r *room) Biome(p geom.BlockPos) registry.ID {
@@ -67,6 +72,8 @@ func (r *room) Biome(p geom.BlockPos) registry.ID {
 	}
 	return registry.None
 }
+
+func (r *room) Open(p geom.BlockPos) bool { return r.open(p) }
 
 // subject answers what loot tables ask about an entity.
 type subject struct {
@@ -160,6 +167,10 @@ func (s *Entities) dye(color uint8) string {
 }
 
 func (x subject) Detail(kind, name string) any {
+	if kind == "location" {
+		r := x.s.roomOf(x.e)
+		return r != nil && r.open(blockAt(x.e.Body.Pos))
+	}
 	m, ok := x.e.Logic.(*Mob)
 	if !ok {
 		return nil

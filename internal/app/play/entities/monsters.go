@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -30,7 +31,7 @@ type Creeper struct {
 	Charge bool  // struck by lightning
 	Lit    bool  // cannot stop any more
 
-	rising bool
+	rising, skulled bool
 }
 
 const (
@@ -105,6 +106,7 @@ func fuses(t *thought) {
 func hisses(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	m.Nature.show(s, e)
 	s.play(e, "minecraft:entity.creeper.primed", 1, 0.5, true)
+	s.noise(e, noise.PrimeFuse)
 }
 
 func calmsDown(s *Entities, e *entity.Entity, m *Mob, _ *deed) { m.Nature.show(s, e) }
@@ -526,6 +528,7 @@ func jumpsAway(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 		return
 	}
 	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.jump})
+	s.noise(e, noise.Teleport)
 	for _, at := range [...]geom.Vec3{from, e.Body.Pos} {
 		s.sound(l, at, "minecraft:entity.enderman.teleport", sourceHostile, 1, 1)
 	}

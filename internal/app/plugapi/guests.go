@@ -59,3 +59,13 @@ func (a *API) RemoteRun(who cmds.Sender, line string) (leave func()) {
 	a.run(id, line, who.Send)
 	return func() { a.guests.leave(id) }
 }
+
+// enterAs is enter for somebody who has a number already.
+func (g *guests) enterAs(id int32, who cmds.Sender) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.by == nil {
+		g.by = map[int32]cmds.Sender{}
+	}
+	g.by[id] = who
+}

@@ -25,6 +25,11 @@ type Listener interface {
 	Wants() Frequent
 	// Updating is asked before a block reacts to a change at from.
 	Updating(at Place, from geom.BlockPos) bool
+	// Noising is asked about everything that sculk may hear, when Wants has Noises. It may change how many blocks away it is heard.
+	Noising(l *tick.Level, what registry.ID, at geom.Vec3, by *entity.Entity, radius *int32) bool
+	// Hearing is asked before a sculk block takes up a noise, Blooming before a catalyst spreads sculk.
+	Hearing(at Place, what registry.ID, by *entity.Entity) bool
+	Blooming(at Place, charge *int32) bool
 	// Powering may change the new current of a block.
 	Powering(at Place, old int, now *int)
 
@@ -110,6 +115,8 @@ const (
 	Updates Frequent = 1 << iota
 	Currents
 	Works
+	Noises
+	Hearings // of single blocks
 )
 
 // Reason says how a block turns into another one.
@@ -157,33 +164,36 @@ type Blast struct {
 // Quiet is a listener that lets everything happen.
 type Quiet struct{}
 
-func (Quiet) Wants() Frequent                                                 { return 0 }
-func (Quiet) Updating(Place, geom.BlockPos) bool                              { return true }
-func (Quiet) Powering(Place, int, *int)                                       {}
-func (Quiet) Damaging(Player, Place, geom.Face, *bool) bool                   { return true }
-func (Quiet) Breaking(Player, *Break) bool                                    { return true }
-func (Quiet) Placing(Player, Place, registry.State, geom.BlockPos, bool) bool { return true }
-func (Quiet) Using(Player, Place, *Click) (bool, bool)                        { return true, true }
-func (Quiet) Filling(Player, Place, geom.Face, bool, bool) bool               { return true }
-func (Quiet) Writing(Player, Place, bool, *[4]text.Text) bool                 { return true }
-func (Quiet) Becoming(Place, registry.State, Reason, geom.BlockPos) bool      { return true }
-func (Quiet) Flowing(Place, geom.BlockPos, geom.Face) bool                    { return true }
-func (Quiet) Decaying(Place) bool                                             { return true }
-func (Quiet) Burning(Place, geom.BlockPos) bool                               { return true }
-func (Quiet) Igniting(Place, Spark, *entity.Entity, geom.BlockPos) bool       { return true }
-func (Quiet) Growing(Place, *[]Change, Player) bool                           { return true }
-func (Quiet) Fertilizing(Player, Place, *[]Change) bool                       { return true }
-func (Quiet) Moving(Place, geom.Face, bool, []geom.BlockPos) bool             { return true }
-func (Quiet) Exploding(*Blast) bool                                           { return true }
-func (Quiet) Priming(*entity.Entity, *float32, *bool) bool                    { return true }
-func (Quiet) Touching(*entity.Entity, Place, registry.State) bool             { return true }
-func (Quiet) Triggering(*entity.Entity, Place) bool                           { return true }
-func (Quiet) Transferring(Place, Place, item.Stack, bool) bool                { return true }
-func (Quiet) Collecting(Place, *entity.Entity) bool                           { return true }
-func (Quiet) Cooking(Place, item.Stack, *item.Stack, key.Key) bool            { return true }
-func (Quiet) Dispensing(Place, *item.Stack, *geom.Vec3) bool                  { return true }
-func (Quiet) Wearing(_ Player, _ bool, _, points int32) int32                 { return points }
-func (Quiet) Signing(Player, Place, bool, string) bool                        { return true }
-func (Quiet) Pouring(Place, *registry.State, Pour, *entity.Entity) bool       { return true }
-func (Quiet) Opening(*tick.Level, *entity.Entity, bool, *[]Change) bool       { return true }
-func (Quiet) Working(Place) Worker                                            { return nil }
+func (Quiet) Wants() Frequent                                                          { return 0 }
+func (Quiet) Updating(Place, geom.BlockPos) bool                                       { return true }
+func (Quiet) Noising(*tick.Level, registry.ID, geom.Vec3, *entity.Entity, *int32) bool { return true }
+func (Quiet) Hearing(Place, registry.ID, *entity.Entity) bool                          { return true }
+func (Quiet) Blooming(Place, *int32) bool                                              { return true }
+func (Quiet) Powering(Place, int, *int)                                                {}
+func (Quiet) Damaging(Player, Place, geom.Face, *bool) bool                            { return true }
+func (Quiet) Breaking(Player, *Break) bool                                             { return true }
+func (Quiet) Placing(Player, Place, registry.State, geom.BlockPos, bool) bool          { return true }
+func (Quiet) Using(Player, Place, *Click) (bool, bool)                                 { return true, true }
+func (Quiet) Filling(Player, Place, geom.Face, bool, bool) bool                        { return true }
+func (Quiet) Writing(Player, Place, bool, *[4]text.Text) bool                          { return true }
+func (Quiet) Becoming(Place, registry.State, Reason, geom.BlockPos) bool               { return true }
+func (Quiet) Flowing(Place, geom.BlockPos, geom.Face) bool                             { return true }
+func (Quiet) Decaying(Place) bool                                                      { return true }
+func (Quiet) Burning(Place, geom.BlockPos) bool                                        { return true }
+func (Quiet) Igniting(Place, Spark, *entity.Entity, geom.BlockPos) bool                { return true }
+func (Quiet) Growing(Place, *[]Change, Player) bool                                    { return true }
+func (Quiet) Fertilizing(Player, Place, *[]Change) bool                                { return true }
+func (Quiet) Moving(Place, geom.Face, bool, []geom.BlockPos) bool                      { return true }
+func (Quiet) Exploding(*Blast) bool                                                    { return true }
+func (Quiet) Priming(*entity.Entity, *float32, *bool) bool                             { return true }
+func (Quiet) Touching(*entity.Entity, Place, registry.State) bool                      { return true }
+func (Quiet) Triggering(*entity.Entity, Place) bool                                    { return true }
+func (Quiet) Transferring(Place, Place, item.Stack, bool) bool                         { return true }
+func (Quiet) Collecting(Place, *entity.Entity) bool                                    { return true }
+func (Quiet) Cooking(Place, item.Stack, *item.Stack, key.Key) bool                     { return true }
+func (Quiet) Dispensing(Place, *item.Stack, *geom.Vec3) bool                           { return true }
+func (Quiet) Wearing(_ Player, _ bool, _, points int32) int32                          { return points }
+func (Quiet) Signing(Player, Place, bool, string) bool                                 { return true }
+func (Quiet) Pouring(Place, *registry.State, Pour, *entity.Entity) bool                { return true }
+func (Quiet) Opening(*tick.Level, *entity.Entity, bool, *[]Change) bool                { return true }
+func (Quiet) Working(Place) Worker                                                     { return nil }

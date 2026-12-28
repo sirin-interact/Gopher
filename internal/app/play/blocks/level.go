@@ -3,6 +3,7 @@ package blocks
 import (
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -30,6 +31,11 @@ type level struct {
 	bodies    []*entity.Entity
 	tickers   []*ticker
 	burnouts  map[pos]*burnout
+	ears      map[geom.ChunkPos][]*ear // blocks that listen, by chunk
+	audience  map[geom.ChunkPos]bool   // buffer
+	stirred   []*ear                   // that something is on its way to
+	calm      []*ear                   // buffer
+	seething  []*catalyst
 	cooled    int64 // when burnouts was cleaned
 	flow      flow
 	riders    []being // buffer
@@ -154,6 +160,9 @@ func (l *level) put(p pos, s state, how change, depth int) bool {
 	if l.get(p) != s {
 		return true
 	}
+	if l.noises() {
+		l.tellChange(p, old, s, before, after)
+	}
 	if how&notify != 0 {
 		l.around(p, before.id, noFace)
 		if t.Any(s, registry.AnalogOutput) {
@@ -211,6 +220,7 @@ func (l *level) wreck(p pos, drops bool, by *entity.Entity, depth int) bool {
 	if !l.kind(broken.State).is(fire) {
 		l.b.showBreak(l, p, broken.State, 0)
 	}
+	l.noiseAt(noise.BlockDestroy, p, by, broken.State)
 	l.scatter(p, loot)
 	return true
 }

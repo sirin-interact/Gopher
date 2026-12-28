@@ -145,6 +145,11 @@ func (c *Commands) rootOf(line string) *command.Node {
 	return c.root
 }
 
+// Has reports whether there is a command of this name, with or without a namespace.
+func (c *Commands) Has(name string) bool {
+	return slices.ContainsFunc(c.rootOf(name).Children, func(n *command.Node) bool { return n.Name == name })
+}
+
 // Run executes one line, with or without its slash. ok is false when it failed; the source was told why.
 func (c *Commands) Run(src *Source, line string) (result int, ok bool) {
 	line = strings.TrimPrefix(line, "/")

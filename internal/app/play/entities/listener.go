@@ -133,6 +133,8 @@ type Death struct {
 	Experience int32
 	KeepItems  bool
 	KeepLevels bool
+
+	worth int32 // what a catalyst gets out of it, also when no player had a part in it
 }
 
 // Heal says why health comes back, in the words of the plugin API.

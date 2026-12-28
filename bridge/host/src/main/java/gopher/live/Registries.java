@@ -2,6 +2,7 @@ package gopher.live;
 
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
+import org.bukkit.GameEvent;
 import org.bukkit.Particle;
 import org.bukkit.Registry;
 import org.bukkit.attribute.Attribute;
@@ -22,6 +23,7 @@ public final class Registries {
     public static final Ids<Biome> BIOMES = new Ids<>("worldgen/biome", registry(RegistryKey.BIOME));
     public static final Ids<DamageType> DAMAGE = new Ids<>("damage_type", registry(RegistryKey.DAMAGE_TYPE));
     public static final Ids<MenuType> MENUS = new Ids<>("menu", registry(RegistryKey.MENU));
+    public static final Ids<GameEvent> GAME_EVENTS = new Ids<>("game_event", registry(RegistryKey.GAME_EVENT));
 
     private Registries() {}
 

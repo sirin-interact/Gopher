@@ -69,6 +69,13 @@ func (s *Screens) Open(p *entities.Player, at blocks.Place, w blocks.Window) {
 		}
 		return
 	}
+	if w.Kind == blocks.CommandEditor {
+		// The editor asks for the data that clients do not get otherwise.
+		if kind, data := s.Blocks.CommandData(at.Level, at.Pos); data != nil && p.Client != nil {
+			p.Client.Send(&out.BlockEntityData{Pos: at.Pos, Type: kind, Data: data})
+		}
+		return
+	}
 	screen := s.Of(p)
 	if screen == nil {
 		return

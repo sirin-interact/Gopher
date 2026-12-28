@@ -1,0 +1,49 @@
+package plugapi
+
+import (
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+)
+
+var bolts = [...]Bolt{BoltCommand, BoltCustom, BoltTrident, BoltTrap, BoltWeather}
+
+var boltCauses = [...]entities.Thunder{entities.BoltByCommand, entities.BoltByPlugin, entities.ByTrident, entities.ByTrap, entities.ByWeather}
+
+func (b beings) Flashing(bolt *entity.Entity, why entities.Thunder) bool {
+	if !b.bus.Wants(event.KindLightningStrike) {
+		return true
+	}
+	cause := BoltUnknown
+	if i := slices.Index(boltCauses[:], why); i >= 0 {
+		cause = bolts[i]
+	}
+	return b.introducing(bolt, func() bool {
+		x := event.LightningStrike{ID: idOf(bolt), At: b.locOf(bolt), Cause: uint8(cause)}
+		b.bus.Fire(&x)
+		return !x.Cancelled
+	})
+}
+
+func (b beings) Zapping(e, bolt, into *entity.Entity) bool {
+	ok := true
+	if b.bus.Wants(event.KindEntityZap) {
+		ok = b.introducing(into, func() bool {
+			x := event.EntityZap{ID: idOf(e), Bolt: idOf(bolt), Into: idOf(into)}
+			b.bus.Fire(&x)
+			return !x.Cancelled
+		})
+	}
+	return ok && b.Transforming(e, []*entity.Entity{into}, string(entities.StruckByLightning))
+}
+
+func (b beings) Charging(e, bolt *entity.Entity) bool {
+	if !b.bus.Wants(event.KindEntityZap) {
+		return true
+	}
+	x := event.EntityZap{ID: idOf(e), Bolt: idOf(bolt), Into: nobody}
+	b.bus.Fire(&x)
+	return !x.Cancelled
+}

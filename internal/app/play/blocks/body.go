@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -345,6 +346,7 @@ func (l *level) prime(p pos, by being, fuse int32) bool {
 	}
 	l.bodies = append(l.bodies, e)
 	l.soundAt(at, b.sounds.TntPrimed, 1, 1, 0)
+	l.noise(noise.PrimeFuse, at, by, 0)
 	return true
 }
 

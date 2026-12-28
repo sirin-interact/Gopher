@@ -37,6 +37,9 @@ type Source struct {
 	Pos    geom.Vec3
 	Rot    geom.Rot
 	Quiet  bool // operators are not told what the source did
+
+	Machine  bool // it is a command block or its minecart
+	Unlogged bool // nor is the log
 }
 
 // PlayerSource makes the source of a line that p typed.
@@ -83,7 +86,7 @@ const (
 
 // answer replies to the source only.
 func (c *Commands) answer(src *Source, key string, args ...any) {
-	if src.Player == nil || c.rule(src, feedbackRule) {
+	if src.Player == nil && !src.Machine || c.rule(src, feedbackRule) {
 		src.Send(command.Translate(key, args...))
 	}
 }
@@ -102,7 +105,7 @@ func (c *Commands) report(src *Source, key string, args ...any) {
 			}
 		}
 	}
-	if !src.isConsole() && c.rule(src, logRule) {
+	if !src.isConsole() && !src.Unlogged && c.rule(src, logRule) {
 		c.env.Print(c.env.Lang.Plain(note))
 	}
 }

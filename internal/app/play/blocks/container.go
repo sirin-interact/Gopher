@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -353,10 +354,11 @@ func (l *level) moveLid(p pos, s state, d *Storage, by int, loud bool) {
 		open, shut = k.lidOpen, k.lidShut
 	}
 	if (was == 0) != (d.viewers == 0) {
-		sound := shut
+		sound, what := shut, noise.ContainerClose
 		if d.viewers > 0 {
-			sound = open
+			sound, what = open, noise.ContainerOpen
 		}
+		l.noiseAt(what, p, l.b.deed.by, s)
 		if loud {
 			l.sound(p, sound, 0.5, l.b.rand.Float32()*0.1+0.9, 0)
 		}

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -27,6 +28,7 @@ type Living struct {
 	Lungs              int32                 // the most air it has, 0 for the usual
 	Shock              int32                 // ticks after a hit in which others count less, 0 for the usual, -1 for none
 	Aloof              bool                  // it pushes nobody and nobody pushes it
+	tread              tread
 
 	ailments []ailment       // by id
 	listed   *entity.Entity  // its place in the list of those with effects
@@ -345,6 +347,12 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 	}
 	for _, st := range d.Drops {
 		s.DropItem(level, mouth, s.scattered(), st, throwDelay)
+	}
+	if worth := max(d.Experience, d.worth); s.feeling != nil && s.feeling.Dies(level, at, worth) {
+		d.Experience = 0
+	}
+	if s.in(s.rooms[level.Index], e) {
+		s.noise(e, noise.Die)
 	}
 	s.Award(level, at, d.Experience)
 }

@@ -120,6 +120,19 @@ type (
 		Front bool
 		Lines [4]string
 	}
+	CommandBlock struct {
+		base
+		Pos                        geom.BlockPos
+		Command                    string
+		Mode                       uint8 // chain, repeat or impulse
+		Track, Conditional, Always bool
+	}
+	CommandCart struct {
+		base
+		Entity  int32
+		Command string
+		Track   bool
+	}
 	Chat struct {
 		base
 		Text   string

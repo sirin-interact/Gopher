@@ -18,6 +18,9 @@ const (
 // Fleeting reports whether an entity goes for good together with its chunk, because a plugin wants it so. Whoever freezes the
 // entities of a chunk leaves it out.
 func Fleeting(e *entity.Entity) bool {
+	if _, ok := e.Logic.(*Bolt); ok {
+		return true
+	}
 	v, _ := e.Extra.Bool(savedFleeting)
 	return v
 }

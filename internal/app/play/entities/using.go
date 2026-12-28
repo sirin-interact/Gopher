@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -177,6 +178,11 @@ func (s *Entities) tickUsing(p *Player) {
 // --- meals and drinks ---------------------------------------------------------------------------------------------------
 
 func (s *Entities) consume(p *Player, off bool, st item.Stack) bool {
+	if s.compoundPart(st, foodPart) != nil {
+		s.noise(p.Entity, noise.Eat)
+	} else {
+		s.noise(p.Entity, noise.Drink)
+	}
 	if food := s.compoundPart(st, foodPart); food != nil {
 		always, _ := food.Bool("can_always_eat")
 		if !always && p.Food.Level >= fullFood && !p.Abilities.Invulnerable {

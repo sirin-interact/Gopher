@@ -46,6 +46,7 @@ type Player struct {
 	Inventory Inventory
 	Ender     Inventory // may be nil
 	Held      int       // hotbar slot
+	dread     dread
 	Mode      Mode
 	Previous  Mode // NoMode when it never changed
 	Abilities Abilities
@@ -265,6 +266,7 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 	if !alive(e) {
 		return
 	}
+	p.dread.turn()
 	p.pace, p.went = p.went, geom.Vec3{}
 	p.swung++
 	edit(e, func(b *entity.Body) { b.Vel = geom.Vec3{} })

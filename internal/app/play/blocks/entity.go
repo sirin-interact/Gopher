@@ -47,7 +47,9 @@ func (l *level) adoptData(p pos, kind registry.ID, d entityData) {
 // follow lets a block entity tick when its block has something to do for it.
 func (l *level) follow(e blockEntity) {
 	l.watch(e)
-	if k := l.kind(l.get(e.Pos)); k.run != nil {
+	k := l.kind(l.get(e.Pos))
+	l.hearsAt(e, k)
+	if k.run != nil {
 		l.tickers = append(l.tickers, &ticker{at: e.Pos, entity: e})
 	}
 }
@@ -281,6 +283,9 @@ func (b *Blocks) SetEntityData(l *tick.Level, at geom.BlockPos, data *nbt.Compou
 		if now, ok := e.Data.(*Storage); ok {
 			now.viewers = was.viewers
 		}
+	}
+	if d, ok := e.Data.(*commandData); ok && d.always && !d.powered {
+		lvl.startCommand(at, lvl.get(at), d)
 	}
 	lvl.watch(e)
 	lvl.refresh(at)

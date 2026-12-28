@@ -48,6 +48,7 @@ type Context struct {
 type World interface {
 	Block(geom.BlockPos) (registry.State, bool)
 	Biome(geom.BlockPos) registry.ID
+	Open(geom.BlockPos) bool // to the sky
 }
 
 // Entity answers questions about an entity.
@@ -60,6 +61,7 @@ type Entity interface {
 	// Component reads a variant such as minecraft:sheep/color, or returns nil.
 	Component(name key.Key) any
 	// Detail reads a fact of one kind of entity: sheep sheared, cube_mob size, fishing_hook in_open_water, raider is_captain.
+	// Everything has a location can_see_sky.
 	// The result is a bool, a number or nil.
 	Detail(kind, name string) any
 }

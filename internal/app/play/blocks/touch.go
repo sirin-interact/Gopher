@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -21,7 +22,9 @@ func (b *Blocks) Inside(l *tick.Level, e *entity.Entity) {
 				p := pos{X: x, Y: y, Z: z}
 				s := lvl.get(p)
 				if k := lvl.kind(s); k.inside != nil && e.Removed == entity.Alive {
+					done := b.acting(e, p)
 					k.inside(lvl, p, s, e)
+					done()
 				}
 			}
 		}
@@ -56,19 +59,16 @@ func (b *Blocks) Land(l *tick.Level, at geom.BlockPos, e *entity.Entity, fallen 
 func (b *Blocks) Strike(l *tick.Level, at geom.BlockPos, side geom.Face, where geom.Vec3, by *entity.Entity) {
 	lvl := b.of(l)
 	s := lvl.get(at)
+	lvl.noise(noise.Land, where, by, s)
 	if k := lvl.kind(s); k.struck != nil {
+		defer b.acting(by, at)()
 		k.struck(lvl, at, s, by, side, where)
 	}
 }
 
 // Kindle lets a fireball light a fire at a place that is empty.
 func (b *Blocks) Kindle(l *tick.Level, at geom.BlockPos, by *entity.Entity) {
-	lvl := b.of(l)
-	s := lvl.get(at)
-	fire := lvl.fireAt(at)
-	if b.table.Any(s, registry.Air) && lvl.kind(fire).stands(lvl, at, fire) && b.env.Listener.Igniting(lvl.place(at, s), ByFireball, by, at) && lvl.get(at) == s {
-		lvl.set(at, fire, notify)
-	}
+	b.of(l).ignite(at, ByFireball, by)
 }
 
 var plateArea = geom.AABB{Min: geom.Vec3{X: 0.0625, Z: 0.0625}, Max: geom.Vec3{X: 0.9375, Y: 0.25, Z: 0.9375}}
