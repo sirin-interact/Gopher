@@ -476,17 +476,16 @@ type bomb struct {
 }
 
 const (
-	unlit      = -1
-	bombPower  = 4
-	bombFuse   = 80
-	shortFuse  = 20
-	bombFalls  = 3 // blocks from which on a fall sets it off
-	mostBump   = 5
-	bombSwing  = 1.5
-	fuelTicks  = 3600 // for each piece of coal
-	mostFuel   = 32000
-	shakes     = 50 // cracks of an empty minecart over an activator rail
-	hopperGrip = 0.25
+	unlit     = -1
+	bombPower = 4
+	bombFuse  = 80
+	shortFuse = 20
+	bombFalls = 3 // blocks from which on a fall sets it off
+	mostBump  = 5
+	bombSwing = 1.5
+	fuelTicks = 3600 // for each piece of coal
+	mostFuel  = 32000
+	shakes    = 50 // cracks of an empty minecart over an activator rail
 )
 
 // runCart does what a minecart has to do on the tick goroutine. It reports whether the minecart is still there.
