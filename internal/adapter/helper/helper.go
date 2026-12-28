@@ -58,7 +58,7 @@ type Options struct {
 	Runtime      func(context.Context) (Runtime, error)
 	Data         *registry.Data
 	Dir          string // for our own files, .gopher/helper in the server folder
-	Threads      int    // that make terrain; default: a quarter of the processors, from two to eight
+	Threads      int    // that make terrain; default: half of the processors, from two to eight
 	Heap         int64  // of the JVM in bytes, default 768 MiB, which is enough for eight threads
 	Output       io.Writer
 	Log          *slog.Logger
@@ -102,7 +102,7 @@ var (
 
 // New starts nothing yet.
 func New(o Options) *Helper {
-	o.Threads = cmp.Or(o.Threads, min(max(runtime.GOMAXPROCS(0)/4, 2), 8))
+	o.Threads = cmp.Or(o.Threads, min(max(runtime.GOMAXPROCS(0)/2, 2), 8))
 	o.Heap = cmp.Or(o.Heap, defaultHeap)
 	o.Idle = cmp.Or(o.Idle, defaultIdle)
 	o.Silence = cmp.Or(o.Silence, defaultSilence)
