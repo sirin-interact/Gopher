@@ -243,6 +243,9 @@ func (s *Service) Load(ctx context.Context, l *tick.Level, p geom.ChunkPos, crea
 	s.hold(lv, c, create, 0, nil)
 	defer s.release(lv, c, create)
 	for c.state != loaded {
+		if lv.closed.Load() { // perhaps by somebody who has just heard of the chunk
+			return nil, ErrClosed
+		}
 		var done <-chan struct{}
 		switch c.state {
 		case failed:

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -69,6 +70,20 @@ func TestWorldsComeAndGo(t *testing.T) {
 	if c.Get(block.X, block.Y, block.Z) != stone {
 		t.Error("the world has forgotten the change")
 	}
+	must(t, f.save())
+}
+
+// TestWorldsThatCloseWhileSomebodyWaits has a plugin close a world as soon as it hears of the chunk that somebody waits for.
+func TestWorldsThatCloseWhileSomebodyWaits(t *testing.T) {
+	f := open(t)
+	l := f.add(t)
+	f.heard.onLoad = func(l *tick.Level, _ geom.ChunkPos) { must(t, f.CloseLevel(t.Context(), l, true)) }
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	if _, err := f.Load(ctx, l, at(0, 0), true); !errors.Is(err, ErrClosed) {
+		t.Errorf("loading says %v", err)
+	}
+	f.ticks(unloadDelay + 5)
 	must(t, f.save())
 }
 
