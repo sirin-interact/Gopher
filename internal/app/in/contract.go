@@ -105,6 +105,11 @@ type (
 		base
 		Container, Button int32
 	}
+	ToggleSlot struct { // of a crafter
+		base
+		Slot, Container int32
+		On              bool
+	}
 	CreativeSlot struct {
 		base
 		Slot int16

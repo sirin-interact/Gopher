@@ -151,6 +151,18 @@ func (l *level) spend(c *Click) {
 	c.By.SetHeld(c.Off, s)
 }
 
+// stow moves one item from the hand into the first port that takes it. The hand is empty before anybody hears of it.
+func (l *level) stow(c *Click, to []Port) bool {
+	x := c.Stack.WithCount(1)
+	if !l.roomFor(to, x) {
+		return false
+	}
+	if l.spend(c); !insert(to, x) && !c.By.Creative() {
+		c.By.Give(x)
+	}
+	return true
+}
+
 // swapFor replaces one of the used items by another, such as a full bucket by an empty one.
 func (l *level) swapFor(c *Click, to item.Stack) {
 	switch s := c.By.Held(c.Off); {

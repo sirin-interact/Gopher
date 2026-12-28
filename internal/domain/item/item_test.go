@@ -3,6 +3,7 @@ package item_test
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -113,6 +114,27 @@ func TestSavedForm(t *testing.T) {
 	}
 	if c.EncodeNested(stack(c, "stone", 1)).Has("count") || !c.EncodeNested(stack(c, "stone", 2)).Has("count") {
 		t.Error("nested counts are wrong")
+	}
+}
+
+func TestSongsOfRecords(t *testing.T) {
+	for _, v := range []struct {
+		protocol int32
+		wire     string
+		want     any
+	}{
+		{774, "\x01\x02", "minecraft:cat"}, {774, "\x00\x0dminecraft:cat", "minecraft:cat"}, {775, "\x02", "minecraft:cat"},
+		{775, "\x04", item.Opaque("\x04")}, {775, "\x00\x01", item.Opaque("\x00\x01")},
+	} {
+		d := itemtest.Data(itemtest.Spec{Name: "disc", Components: map[string]any{"jukebox_playable": nil}})
+		d.Version.Protocol = v.protocol
+		itemtest.Registry(d, "jukebox_song", []string{"13", "cat"})
+		disc := d.Items[1].Components
+		disc[len(disc)-1].Wire = []byte(v.wire)
+		c := catalog(t, d)
+		if got, _ := c.Get(stack(c, "disc", 1), c.Types.JukeboxPlayable); !reflect.DeepEqual(got, v.want) {
+			t.Errorf("%q of protocol %d is the song %v", v.wire, v.protocol, got)
+		}
 	}
 }
 

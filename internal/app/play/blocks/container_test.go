@@ -198,6 +198,12 @@ func TestDispenser(t *testing.T) {
 	if got := s.l.storageAt(at).Inventory.Get(0); got != s.item("water_bucket", 1) {
 		t.Errorf("left is %v", got)
 	}
+	s.put(front, "water")
+	fire("bucket", 3)
+	if v := s.l.storageAt(at).Inventory; v.Get(0) != s.item("bucket", 2) || v.Get(1) != s.item("water_bucket", 1) || s.crowd.dropped["water_bucket"] != 0 {
+		t.Errorf("three buckets became %v and %v, dropped %v", v.Get(0), v.Get(1), s.crowd.dropped)
+	}
+	s.stock(at, 1, "stone", 0)
 	fire("flint_and_steel", 1)
 	s.expect(front, "fire")
 	s.put(front, "air")
@@ -208,6 +214,41 @@ func TestDispenser(t *testing.T) {
 	fire("fire_charge", 4)
 	if s.crowd.shots != 1 || s.count(at) != 3 {
 		t.Errorf("%d shots, %d left", s.crowd.shots, s.count(at))
+	}
+}
+
+// The item that is thrown must not be among those that fall out of the broken block.
+func TestDispenserBreaksWhileItThrows(t *testing.T) {
+	s := newScene(t).floor()
+	at := p3(0, 1, 0)
+	s.crowd.hear = func() { s.b.BreakAt(s.l.Level, at, false, nil) }
+	for _, kind := range []string{"dispenser", "dropper"} {
+		for _, n := range []int32{1, 3} {
+			s.put(at, kind)
+			s.stock(at, 0, "stone", n)
+			s.put(p3(-1, 1, 0), "redstone_block")
+			s.run(4)
+			s.expect(at, "air")
+			if got := s.crowd.dropped["stone"]; got != n {
+				t.Errorf("a %s turns %d stones into %d", kind, n, got)
+			}
+			s.put(p3(-1, 1, 0), "air")
+			s.crowd.dropped = nil
+		}
+	}
+}
+
+func TestFullDispenserThrowsWhatIsLeft(t *testing.T) {
+	s := newScene(t).floor()
+	at := p3(0, 1, 0)
+	s.put(at, "dispenser[facing=east]")
+	for i := range 9 {
+		s.stock(at, i, "bucket", 2)
+	}
+	s.put(p3(1, 1, 0), "water")
+	tickDispenser(s.l, at, s.l.get(at))
+	if n := s.count(at); n != 17 || s.crowd.dropped["water_bucket"] != 1 {
+		t.Errorf("%d buckets are left, dropped %v", n, s.crowd.dropped)
 	}
 }
 
@@ -455,6 +496,8 @@ func TestListenerChangesWhatIsDispensed(t *testing.T) {
 		{"takes everything", func(at Place, _ *item.Stack) { content(at).Set(0, item.Stack{}) }, 0, 0},
 		{"fills up", func(at Place, _ *item.Stack) { content(at).Set(0, s.item("stone", 10)) }, 10, 0},
 		{"breaks it", func(at Place, _ *item.Stack) { s.b.BreakAt(s.l.Level, at.Pos, false, nil) }, 3, 0},
+		{"gives something without use", func(_ Place, st *item.Stack) { *st = s.item("bone_meal", 1) }, 3, 0},
+		{"gives something that leaves a bucket", func(_ Place, st *item.Stack) { *st = s.item("water_bucket", 1) }, 2, 0},
 	} {
 		w.act = func(Place, *item.Stack) {}
 		s.put(at, "dispenser[facing=east]")
@@ -462,10 +505,10 @@ func TestListenerChangesWhatIsDispensed(t *testing.T) {
 		s.crowd.dropped = nil
 		w.act = c.act
 		tickDispenser(s.l, at, s.l.get(at))
-		if n := s.count(at) + s.crowd.dropped["stone"]; n != c.stone || s.crowd.dropped["dirt"] != c.others {
+		s.b.BreakAt(s.l.Level, at, false, nil)
+		if n := s.crowd.dropped["stone"]; n != c.stone || s.crowd.dropped["dirt"] != c.others {
 			t.Errorf("a plugin %s: %d stones and %d dirt, want %d and %d", c.what, n, s.crowd.dropped["dirt"], c.stone, c.others)
 		}
-		s.b.Set(s.l.Level, at, 0, true)
 	}
 }
 

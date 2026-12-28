@@ -71,6 +71,9 @@ func (l *level) dropEntity(p pos) {
 	}
 	if e := c.RemoveEntity(p); e != nil {
 		if d, ok := e.Data.(*Storage); ok {
+			if d.song() != registry.None {
+				l.happen(p, "SOUND_STOP_JUKEBOX_SONG", 0, 0)
+			}
 			d.retire()
 		}
 	}
@@ -269,6 +272,7 @@ func (b *Blocks) SetEntityData(l *tick.Level, at geom.BlockPos, data *nbt.Compou
 		return false
 	}
 	was, _ := e.Data.(*Storage)
+	song := was.song()
 	e.Extra = data.Clone()
 	k := lvl.kind(lvl.get(at))
 	if k.read != nil {
@@ -285,5 +289,6 @@ func (b *Blocks) SetEntityData(l *tick.Level, at geom.BlockPos, data *nbt.Compou
 	lvl.watch(e)
 	lvl.refresh(at)
 	lvl.touched(at)
+	lvl.songChanged(at, song)
 	return true
 }

@@ -27,7 +27,7 @@ type Types struct {
 	PotionContents, SuspiciousStewEffects, OminousBottleAmplifier, Instrument              registry.ID
 	BannerPatterns, BaseColor, ProvidesBannerPatterns, Dye, DyedColor, PotDecorations      registry.ID
 	ProvidesTrimMaterial, Trim, FireworkExplosion, Fireworks, WrittenBookContent, ItemName registry.ID
-	MapID, BlockState                                                                      registry.ID
+	MapID, MapPostProcessing, BlockState, WritableBookContent, JukeboxPlayable             registry.ID
 }
 
 // Catalog answers questions about the items of one version. It never changes after NewCatalog.
