@@ -27,7 +27,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
-	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 var _ server.Players = (*Service)(nil)
@@ -333,6 +332,12 @@ func (l *testLog) find(part string) string {
 
 func (l *testLog) has(part string) bool { return l.find(part) != "" }
 
+func (l *testLog) count(part string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return strings.Count(strings.Join(l.lines, "\n"), part)
+}
+
 // players is a store that a test can break or block.
 type players struct {
 	fake.Players
@@ -417,13 +422,11 @@ func newRig(tb testing.TB, change func(*Options)) *rig {
 	}
 	tb.Cleanup(func() { arena.Close() })
 	r.slots = arena
-	background := work.NewBackground(2, func(p *work.Panic) { tb.Errorf("a job failed: %v\n%s", p.Value, p.Stack) })
-	tb.Cleanup(background.Close)
 	data := testData()
 	pub := publish.New(publish.Options{Data: data, Codec: r.tape, Framer: publishtest.Plain{}, Network: network{}, Looks: looks{}, Chunks: r.tickets, Workers: 4, Log: r.log})
 	pub.Attach(r)
 	o := Options{Loop: r.loop, Now: func() time.Duration { return time.Duration(r.time.Load()) }, Data: data, Publisher: pub,
-		Encode: func(m out.Message) ([]byte, error) { return r.tape.Append(nil, m) }, Background: background, Store: r.store, Access: r.access,
+		Encode: func(m out.Message) ([]byte, error) { return r.tape.Append(nil, m) }, Store: r.store, Access: r.access,
 		Game: r.game, Worlds: worlds{}, Commands: r.commands, Events: r.plugin, Plain: plainText, Log: r.log,
 		Settings: Settings{MOTD: text.Plain("hello"), Max: 20, View: 4, Simulation: 4}}
 	if change != nil {
@@ -628,7 +631,7 @@ func (r *rig) checkEmpty() {
 	r.until("saving", func() bool {
 		r.saves.mu.Lock()
 		defer r.saves.mu.Unlock()
-		return len(r.saves.pending) == 0 && !r.saves.busy
+		return len(r.saves.pending)+len(r.saves.writing) == 0
 	})
 	r.passes.mu.Lock()
 	defer r.passes.mu.Unlock()

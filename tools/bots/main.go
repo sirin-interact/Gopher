@@ -57,6 +57,7 @@ func run(ctx context.Context, arguments []string, output io.Writer) (err error) 
 		return errors.New("-pack is required, -count and -rate must be positive, and -view goes from 2 to 32")
 	}
 	s.view, s.length = int8(*view), *length
+	s.limit += time.Duration(s.radius / 2 * float64(time.Second)) // enough to walk from one side to the other
 	if s.actions, err = findActions(*do); err != nil {
 		return err
 	}

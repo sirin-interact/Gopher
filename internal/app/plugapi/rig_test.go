@@ -579,7 +579,7 @@ func newRig(t testing.TB) *rig {
 	encode := func(m out.Message) ([]byte, error) { return r.tape.Append(nil, m) }
 	lists := r.lists
 	lists.Ops = r.api.Operators(r.lists.Ops)
-	r.sessions = session.New(session.Options{Loop: r.engine, Now: clock.Now, Data: r.data, Publisher: r.publisher, Encode: encode, Background: background,
+	r.sessions = session.New(session.Options{Loop: r.engine, Now: clock.Now, Data: r.data, Publisher: r.publisher, Encode: encode,
 		Store: r.disk, Access: lists, Game: bodies{r}, Worlds: bodies{r}, Commands: r.api.Commands(mouth{r}), Events: r.api.Sessions(),
 		Plain: func(t text.Text) string { return fmt.Sprint(t.Value) }, Settings: session.Settings{Max: 20, View: 3, Simulation: 3}, Log: r.log})
 	lang := ok(command.ParseLang([]byte(testRules), nil))

@@ -153,13 +153,10 @@ func (b *Bot) onPassengers(r *layout.Reader) error {
 	return nil
 }
 
+// onPickup is about an item and whoever takes it, who may stand in a chunk that the client does not have yet.
 func (b *Bot) onPickup(r *layout.Reader) error {
-	for range 2 {
-		if _, err := b.entity(r.VarInt()); err != nil {
-			return err
-		}
-	}
-	return nil
+	_, err := b.entity(r.VarInt())
+	return err
 }
 
 // Entity is something the bot sees.
