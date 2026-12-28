@@ -70,6 +70,25 @@ func TestPacketChannel(t *testing.T) {
 	}
 }
 
+func TestStalledPackets(t *testing.T) {
+	h, host, _, send := packetPair(t)
+	if d := h.Health().Stalled; d != 0 {
+		t.Errorf("stalled for %v with nothing to do", d)
+	}
+	for range 2 {
+		send(ring.PacketOut, 1, []byte{1})
+		h.Health()
+		time.Sleep(20 * time.Millisecond)
+		if d := h.Health().Stalled; d < 20*time.Millisecond {
+			t.Errorf("stalled for only %v", d)
+		}
+		host.receive(ring.PacketChannel)
+		if d := h.Health().Stalled; d != 0 {
+			t.Errorf("stalled for %v although everything was taken", d)
+		}
+	}
+}
+
 // TestPacketChannelEnds: records that break the rules, and a host that never reads. Nobody waits for it.
 func TestPacketChannelEnds(t *testing.T) {
 	for name, c := range map[string]struct {

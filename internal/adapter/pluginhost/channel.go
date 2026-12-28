@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"sync"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost/ring"
 )
@@ -28,6 +29,8 @@ type channel struct {
 	backlog []ring.Record // fragments that did not fit
 	bytes   int
 	dead    error
+	taken   uint64        // by the host, when somebody looked last
+	since   time.Duration // when that changed
 }
 
 func (c *channel) open(s *session, number int, door net.Conn) {
@@ -173,6 +176,20 @@ func (c *channel) retryBacklog() {
 		return
 	}
 	c.push(nil)
+}
+
+// stalled returns how long the host has taken nothing although something waits for it, as far as calls of this method saw it.
+func (c *channel) stalled(now time.Duration) time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.dead != nil {
+		return 0
+	}
+	taken, waits := c.out.Taken()
+	if !waits || taken != c.taken || c.since == 0 {
+		c.taken, c.since = taken, now
+	}
+	return now - c.since
 }
 
 // abort makes sure that the ring is not touched any more.

@@ -37,14 +37,19 @@ type watcher struct {
 	Watchdog
 	s *Server
 
-	handler time.Duration // watched time of the current handler
-	lastFor time.Duration // what the host said about it last
-	warnAt  time.Duration
-	killed  bool
+	handler, packets hang
 
 	progress uint64
 	stuck    time.Duration // time without progress of the server itself
 	dumped   bool
+}
+
+// hang is a thread of the plugin host that does not get on.
+type hang struct {
+	watched time.Duration
+	lastFor time.Duration // what the host said about it last
+	warnAt  time.Duration
+	killed  bool
 }
 
 func (w *watcher) run(quit <-chan struct{}, poll time.Duration) {
@@ -71,22 +76,27 @@ func (w *watcher) run(quit <-chan struct{}, poll time.Duration) {
 // watchPlugins reports whether a plugin explains why the tick does not get on.
 func (w *watcher) watchPlugins(passed time.Duration) bool {
 	h := w.s.host.Health()
-	if !h.Baton || h.For < w.lastFor || w.handler == 0 {
-		w.handler, w.warnAt, w.killed = 0, w.Warn, false
+	w.check(&w.packets, h.Stalled > 0, h.Stalled, "A plugin that looks at packets", passed)
+	return w.check(&w.handler, h.Baton, h.For, h.Where, passed)
+}
+
+func (w *watcher) check(t *hang, busy bool, since time.Duration, who string, passed time.Duration) bool {
+	if !busy || since < t.lastFor || t.watched == 0 {
+		t.watched, t.warnAt, t.killed = 0, w.Warn, false
 	}
-	w.lastFor = h.For
-	if !h.Baton || w.killed {
+	t.lastFor = since
+	if !busy || t.killed {
 		return false
 	}
-	w.handler += passed
-	switch d := min(w.handler, h.For); {
+	t.watched += passed
+	switch d := min(t.watched, since); {
 	case d >= w.Timeout:
-		w.killed = true
-		w.s.log.Errorf("%s has not returned for %.0f seconds. Ending the plugin host", h.Where, d.Seconds())
+		t.killed = true
+		w.s.log.Errorf("%s has not returned for %.0f seconds. Ending the plugin host", who, d.Seconds())
 		w.s.host.Kill()
-	case d >= w.warnAt:
-		w.warnAt += w.Every
-		w.s.log.Warnf("%s has not returned for %.0f seconds", h.Where, d.Seconds())
+	case d >= t.warnAt:
+		t.warnAt += w.Every
+		w.s.log.Warnf("%s has not returned for %.0f seconds", who, d.Seconds())
 		w.s.host.Dump()
 	}
 	return true
