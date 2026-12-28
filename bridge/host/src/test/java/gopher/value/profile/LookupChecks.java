@@ -12,9 +12,11 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Profiles are looked up over HTTP, here at a small server that answers like the public services. */
 public final class LookupChecks {
@@ -49,7 +51,7 @@ public final class LookupChecks {
         try {
             URI root = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/");
             ProfileSource source = new MojangProfiles(
-                    Values.current().host().logger(), root.resolve("name/"), root.resolve("id/"));
+                    Values.current().host().logger(), root.resolve("name/"), root.resolve("id/"), Duration.ofSeconds(10));
             PlayerProfile alice = source.find(null, "Alice");
             same(new UUID(1, 2), alice.getId());
             same("Alice", alice.getName());
@@ -62,6 +64,25 @@ public final class LookupChecks {
             for (String name : List.of("odd", "noise", "not a name", "")) {
                 same(null, source.find(null, name));
             }
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    /** A plugin that looks up fifty names must not wait fifty times for a service that is down. */
+    public static void silentServicesAreLeftAlone() throws IOException {
+        AtomicInteger asked = new AtomicInteger();
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/", exchange -> asked.incrementAndGet());
+        server.start();
+        try {
+            URI root = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/");
+            ProfileSource source = new MojangProfiles(
+                    Values.current().host().logger(), root, root, Duration.ofMillis(300));
+            for (int i = 0; i < 50; i++) {
+                same(null, source.find(null, "player" + i));
+            }
+            same(1, asked.get());
         } finally {
             server.stop(0);
         }

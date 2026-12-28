@@ -1,0 +1,7 @@
+name: PatientPlugin
+version: "1.0"
+main: patient.PatientPlugin
+api-version: "1.21"
+commands:
+  fetch:
+    description: Loads chunks on the server thread, as many plugins do

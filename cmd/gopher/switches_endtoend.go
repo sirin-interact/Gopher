@@ -61,6 +61,9 @@ func sessionClient(usual *http.Client) *http.Client {
 // landVariable is a file that gets the places of new chunks in the order in which they are asked for.
 const landVariable = "GOPHER_LAND"
 
+// slowLand is how long new land takes while the server folder has a file named slow.
+const slowLand = 10 * time.Second
+
 // diary writes down what the helper makes. Trees and ores depend on the order.
 type diary struct {
 	*helper.Helper
@@ -72,6 +75,9 @@ func (d *diary) Generate(ctx context.Context, dim *world.Dimension, p geom.Chunk
 	d.mu.Lock()
 	_, _ = fmt.Fprintln(d.pages, dim.Key, p.X, p.Z)
 	d.mu.Unlock()
+	if _, err := os.Stat("slow"); err == nil {
+		time.Sleep(slowLand)
+	}
 	return d.Helper.Generate(ctx, dim, p)
 }
 
