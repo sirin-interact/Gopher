@@ -1,6 +1,7 @@
 package game
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -41,8 +42,11 @@ type levels struct {
 
 	mu      sync.Mutex // held while files are written
 	written uint64
+	stored  map[storedKey][]byte // what the files hold
 	closed  bool
 }
+
+type storedKey struct{ dim, name key.Key }
 
 // Open returns the level without the dimensions that stay closed.
 func (s *levels) Open(ctx context.Context) (*port.LevelInfo, error) {
@@ -152,6 +156,25 @@ func (s *levels) take() *snapshot {
 	return t
 }
 
+// changed leaves out what the files hold already. Dimensions may share a file, so all of them are written when one has changed.
+func (s *levels) changed(data []savedData) (list []savedData) {
+	if s.stored == nil {
+		s.stored = map[storedKey][]byte{}
+	}
+	fresh := map[key.Key]bool{}
+	for _, d := range data {
+		if !bytes.Equal(s.stored[storedKey{d.dim.Key, d.name}], nbt.Encode(nil, "", d.body)) {
+			fresh[d.name] = true
+		}
+	}
+	for _, d := range data {
+		if fresh[d.name] {
+			list = append(list, d)
+		}
+	}
+	return list
+}
+
 // write may run on any goroutine. A snapshot never replaces a newer one.
 func (s *levels) write(t *snapshot) error {
 	s.mu.Lock()
@@ -160,8 +183,14 @@ func (s *levels) write(t *snapshot) error {
 		return nil
 	}
 	var errs []error
-	for _, d := range t.data {
-		errs = append(errs, s.PutSaved(d.dim, d.name, d.body))
+	for _, d := range s.changed(t.data) {
+		at := storedKey{d.dim.Key, d.name}
+		delete(s.stored, at)
+		if err := s.PutSaved(d.dim, d.name, d.body); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		s.stored[at] = nbt.Encode(nil, "", d.body)
 	}
 	if err := errors.Join(append(errs, s.LevelStore.Save(&t.info))...); err != nil {
 		return err

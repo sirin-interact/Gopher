@@ -18,7 +18,7 @@ import (
 var fullStart = []string{"assemble", "open level", "load", "enable start-up", "open worlds", "enable", "listen", "accept logins"}
 
 var fullStop = []string{
-	"refuse logins", "save players", "save level.dat", "save worlds",
+	"refuse logins", "save players", "save worlds", "save level.dat",
 	"disable", "host closed", "disconnect: closed", "listener closed",
 	"save players", "save worlds",
 	"close worlds", "save level.dat", "release lock",
@@ -116,12 +116,12 @@ func TestFailedStart(t *testing.T) {
 		},
 		"worlds": {
 			func(r *rig) { r.worlds.openErr = broken },
-			append(slices.Clone(fullStart[:5]), "save players", "save level.dat", "save worlds", "disable", "host closed", "disconnect: closed",
+			append(slices.Clone(fullStart[:5]), "save players", "save worlds", "save level.dat", "disable", "host closed", "disconnect: closed",
 				"save players", "save worlds", "close worlds", "save level.dat", "release lock"),
 		},
 		"port in use": {
 			func(r *rig) { r.listenErr = broken },
-			append(slices.Clone(fullStart[:7]), "save players", "save level.dat", "save worlds", "disable", "host closed", "disconnect: closed",
+			append(slices.Clone(fullStart[:7]), "save players", "save worlds", "save level.dat", "disable", "host closed", "disconnect: closed",
 				"save players", "save worlds", "close worlds", "save level.dat", "release lock"),
 		},
 	} {
@@ -315,7 +315,7 @@ func TestHostLostDuringFire(t *testing.T) {
 	}
 	r.wantJournal(
 		"host killed", "tick goes on",
-		"save players", "save level.dat", "save worlds", "worlds written",
+		"save players", "save worlds", "save level.dat", "worlds written",
 		"refuse logins", "disconnect: "+restartMessage.Value.(string),
 		"load", "enable start-up", "announce worlds", "enable",
 		"accept logins",
