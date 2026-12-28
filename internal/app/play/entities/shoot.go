@@ -102,7 +102,7 @@ func (s *Entities) Shoot(l *tick.Level, x Shot) *entity.Entity {
 	b.Pos, b.Vel = bounded(x.At), speed
 	b.Rot = geom.Rot{Yaw: float32(math.Atan2(speed.X, speed.Z) * 180 / math.Pi), Pitch: float32(math.Atan2(speed.Y, math.Hypot(speed.X, speed.Z)) * 180 / math.Pi)}
 	b.HeadYaw = b.Rot.Yaw
-	e.Next = *b
+	e.Next, e.Dim = *b, l.Dim.Key
 	s.wrap(e, p)
 	e.Dim = l.Dim.Key
 	if x.Bow != nil && x.By != nil && !s.env.Listener.Bending(x.By, e, x.Bow) || !s.env.Listener.Launching(e, x.By) || x.By != nil && !alive(x.By) {

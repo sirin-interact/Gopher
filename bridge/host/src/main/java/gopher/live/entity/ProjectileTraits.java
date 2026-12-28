@@ -12,6 +12,7 @@ import java.util.function.Function;
 import org.bukkit.Color;
 import org.bukkit.Material;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.FireworkMeta;
 import org.bukkit.inventory.meta.PotionMeta;
@@ -63,6 +64,22 @@ public final class ProjectileTraits {
             HostStack item = item(self, ITEM, Material.FIREWORK_ROCKET);
             item.setItemMeta(meta);
             setItem(self, item);
+        }
+
+        private static final String ATTACHED = "DATA_ATTACHED_TO_TARGET";
+
+        public static LivingEntity getAttachedTo(HostEntity self) {
+            return self.field(ATTACHED) instanceof Number id && Live.entities().byId(id.intValue()) instanceof LivingEntity entity
+                    ? entity : null;
+        }
+
+        public static boolean setAttachedTo(HostEntity self, LivingEntity entity) {
+            self.field(ATTACHED, entity == null ? Compound.EMPTY : Entities.idOf(entity));
+            return true;
+        }
+
+        public static LivingEntity getBoostedEntity(HostEntity self) {
+            return getAttachedTo(self);
         }
 
         public static void detonate(HostEntity self) {

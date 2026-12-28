@@ -72,6 +72,9 @@ func (o ops) EntityMeta(id int32, name string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if o.api.burnsDown(e, name) {
+		name = savedFuse
+	}
 	if s, kind, ok := o.api.synced(e, name); ok {
 		now := meta[any](e, s)
 		if now == nil {
@@ -242,6 +245,11 @@ func (o ops) EntitySetMeta(id int32, name string, v any) error {
 	}
 	c, isCompound := v.(*nbt.Compound)
 	clear := v == nil || isCompound && c.Len() == 0
+	if n, isInt := nbt.AsInt64(v); isInt && o.api.burnsDown(e, name) {
+		slot, _, _ := o.api.synced(e, name)
+		e.Replace(slot, int32(n))
+		return o.api.setSaved(e, savedFuse, int16(min(max(n, 0), math.MaxInt16)), false)
+	}
 	s, kind, ok := o.api.synced(e, name)
 	if !ok {
 		return o.api.setSaved(e, name, v, clear)
@@ -255,6 +263,13 @@ func (o ops) EntitySetMeta(id int32, name string, v any) error {
 	return o.api.replaceSynced(e, s, x)
 }
 
+const savedFuse = "fuse"
+
+// burnsDown reports whether a field is the fuse of lit TNT. Clients count that down themselves, so it says nothing about now.
+func (a *API) burnsDown(e *entity.Entity, name string) bool {
+	return name == "DATA_FUSE_ID" && a.data.Entities[e.Type].Class == "PrimedTnt"
+}
+
 // replaceSynced also changes what the game goes by where a field only shows it.
 func (a *API) replaceSynced(e *entity.Entity, s entity.Slot, x any) error {
 	switch e.Logic.(type) {
@@ -265,6 +280,7 @@ func (a *API) replaceSynced(e *entity.Entity, s entity.Slot, x any) error {
 				return nil
 			}
 		}
+		a.game.Entities.Fasten(e, s, x)
 	case *entities.Item:
 		if s == a.known.kinds[e.Type].item {
 			st, _ := x.(item.Stack)

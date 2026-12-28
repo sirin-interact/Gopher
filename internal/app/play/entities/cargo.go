@@ -222,7 +222,7 @@ func (s *Entities) empty(e *entity.Entity, l *tick.Level, why entity.Removal) {
 		for st.Count > 0 { // more than fits into one stack
 			part := st.WithCount(min(st.Count, max(s.env.Items.StackSize(st), 1)))
 			st.Count -= part.Count
-			s.DropItem(l, e.Body.Pos, s.scattered(), part, pickedAfter)
+			s.DropItem(l, e.Body.Pos, s.hopping(), part, pickedAfter)
 		}
 	}
 }

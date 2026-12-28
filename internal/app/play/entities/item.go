@@ -54,7 +54,7 @@ func (s *Entities) Pop(l *tick.Level, p geom.BlockPos, st item.Stack) *entity.En
 	around := func(v int32) float64 { return float64(v) + 0.25 + s.rand.Float64()*0.5 }
 	size, _ := s.Types.Size(s.known.item, 0, false)
 	at := geom.Vec3{X: around(p.X), Y: around(p.Y) - float64(size.Height)/2, Z: around(p.Z)}
-	return s.DropItem(l, at, geom.Vec3{X: s.rand.Float64()*0.2 - 0.1, Y: 0.2, Z: s.rand.Float64()*0.2 - 0.1}, st, pickedAfter)
+	return s.DropItem(l, at, s.hopping(), st, pickedAfter)
 }
 
 // DropItem puts a stack into the world. It returns nil when there is nothing to drop or a plugin refuses.
@@ -299,6 +299,11 @@ func (s *Entities) throwItem(e *entity.Entity, st item.Stack) *entity.Entity {
 		Y: -math.Sin(pitch)*speed + 0.1 + (s.rand.Float64()-s.rand.Float64())*0.1,
 		Z: math.Cos(yaw)*math.Cos(pitch)*speed + math.Sin(angle)*off,
 	}, st, throwDelay)
+}
+
+// hopping is how fast something flies that has just fallen out of what broke.
+func (s *Entities) hopping() geom.Vec3 {
+	return geom.Vec3{X: s.rand.Float64()*0.2 - 0.1, Y: 0.2, Z: s.rand.Float64()*0.2 - 0.1}
 }
 
 // scattered is the speed of what falls anywhere next to a body.

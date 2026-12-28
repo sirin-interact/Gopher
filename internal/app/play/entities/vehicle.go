@@ -548,7 +548,7 @@ func (s *Entities) hurtVessel(e *entity.Entity, v vessel, src Source, amount flo
 	}
 	s.exit(e, entity.Killed)
 	if !creative && s.rule(l, "minecraft:entity_drops") {
-		s.DropItem(l, at, s.scattered(), left, pickedAfter)
+		s.DropItem(l, at, s.hopping(), left, pickedAfter)
 	}
 	return true
 }
@@ -604,6 +604,7 @@ func (s *Entities) launch(l *tick.Level, kind registry.ID, at geom.Vec3, yaw flo
 	if name := s.part(from, namePart); name != nil {
 		e.Set(s.known.customName, &text.Text{Value: name})
 	}
+	e.Dim = l.Dim.Key
 	if !s.env.Listener.Creating(e) || !alive(e) || ask != nil && (!ask(e) || !alive(e)) {
 		return nil
 	}

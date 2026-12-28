@@ -711,12 +711,12 @@ func (s *Entities) launchBoat(p *Player, off bool, st item.Stack) bool {
 			break
 		}
 	}
-	side := geom.Up
+	side, clicked := geom.Up, blockAt(at)
 	if hit.At == at {
-		side = hit.Face
+		side, clicked = hit.Face, hit.Block
 	}
 	if !found || s.launch(r.Level, kind, at, p.Body.Rot.Yaw, st, func(e *entity.Entity) bool {
-		return s.env.Listener.Settling(p, e, blockAt(at), side, off)
+		return s.env.Listener.Settling(p, e, clicked, side, off)
 	}) == nil {
 		return false
 	}

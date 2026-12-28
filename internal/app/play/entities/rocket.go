@@ -190,7 +190,7 @@ func (s *Entities) pull(p *Player, off bool, st item.Stack) bool {
 		return false
 	}
 	x, uses := e.Logic.(*Projectile), true
-	x.shooter, x.Owner, x.rocket.pulls = p.ID, p.UUID, p.ID
+	x.shooter, x.Owner, x.rocket.pulls, e.Dim = p.ID, p.UUID, p.ID, p.Dim
 	e.SetInt(s.Types.Slot(rocketClass, "DATA_ATTACHED_TO_TARGET"), int32(p.ID))
 	if !s.env.Listener.Boosting(p, e, st, off, &uses) || !alive(p.Entity) || !s.env.Listener.Launching(e, p.Entity) || !alive(p.Entity) {
 		return false
@@ -200,6 +200,16 @@ func (s *Entities) pull(p *Player, off bool, st item.Stack) bool {
 		p.use(p.slot(off), st)
 	}
 	return true
+}
+
+// Fasten lets a rocket pull somebody along when x is the number of a being and s the field for it.
+func (s *Entities) Fasten(e *entity.Entity, slot entity.Slot, x any) {
+	p, ok := e.Logic.(*Projectile)
+	if id, isID := x.(int32); ok && p.rocket != nil && slot == s.Types.Slot(rocketClass, "DATA_ATTACHED_TO_TARGET") {
+		if p.rocket.pulls = 0; isID {
+			p.rocket.pulls = entity.ID(id)
+		}
+	}
 }
 
 // rocketAt makes a rocket that is about to rise.
@@ -229,7 +239,7 @@ func (s *Entities) setOff(p *Player, st item.Stack, at geom.Vec3, side geom.Face
 		return false
 	}
 	x := e.Logic.(*Projectile)
-	x.shooter, x.Owner = p.ID, p.UUID
+	x.shooter, x.Owner, e.Dim = p.ID, p.UUID, p.Dim
 	if !s.env.Listener.Launching(e, p.Entity) || !alive(p.Entity) {
 		return false
 	}

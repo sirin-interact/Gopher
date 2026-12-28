@@ -88,6 +88,9 @@ func (s *Entities) Introduce(e *entity.Entity, l *tick.Level, why Reason) (bool,
 	if LivingOf(e) != nil && !s.welcome(e, l, why) || l.Ents.ByID(e.ID) != nil {
 		return false, nil
 	}
+	if e.Dim = l.Dim.Key; isVessel(e) && (!s.env.Listener.Creating(e) || !alive(e)) {
+		return false, nil
+	}
 	return true, s.Enter(e, l)
 }
 

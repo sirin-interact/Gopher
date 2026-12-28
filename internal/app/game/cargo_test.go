@@ -342,7 +342,9 @@ func TestVehiclesFollowTheirRiders(t *testing.T) {
 		window := last[*out.OpenScreen](a)
 		r.must("fill 3 4 4 8 8 4 minecraft:obsidian")
 		r.must("fill 4 5 4 7 7 4 minecraft:nether_portal[axis=x]")
-		r.do(func() { r.entities.Move(boat, entities.Place{Level: r.main().level, Pos: geom.Vec3{X: 6, Y: 5, Z: 4.5}}) })
+		r.do(func() {
+			r.entities.Move(boat, entities.Place{Level: r.main().level, Pos: geom.Vec3{X: 6, Y: 5, Z: 4.5}})
+		})
 		var there *entity.Entity
 		r.until("the boat in the nether", func() bool {
 			r.do(func() {
