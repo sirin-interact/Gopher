@@ -251,12 +251,19 @@ func (s *Entities) digestMeal(p *Player, st item.Stack) {
 		x := Effect{ID: s.data.ID(effectTypes, canonical(first(c.String("id")))), Ticks: number(c, "duration", 160), Flags: Visible | Icon}
 		list = append(list, x)
 	}
-	s.drink(p.Entity, list)
-	s.workOf(p.Entity, first(s.compoundPart(st, consumablePart).List("on_consume_effects")))
+	why := ByFood
+	switch s.data.Items[st.Item].Key {
+	case "minecraft:potion":
+		why = ByDrink
+	case "minecraft:milk_bucket":
+		why = ByMilk
+	}
+	s.drink(p.Entity, list, why)
+	s.workOf(p.Entity, first(s.compoundPart(st, consumablePart).List("on_consume_effects")), why)
 }
 
 // workOf carries out what a component says about effects on whoever has consumed it.
-func (s *Entities) workOf(e *entity.Entity, list *nbt.List) {
+func (s *Entities) workOf(e *entity.Entity, list *nbt.List, why Dose) {
 	for c := range compounds(list) {
 		if !alive(e) || LivingOf(e).Dead() {
 			return
@@ -266,17 +273,17 @@ func (s *Entities) workOf(e *entity.Entity, list *nbt.List) {
 			if s.rand.Float64() < decimal(c, "probability", 1) {
 				for one := range compounds(first(c.List("effects"))) {
 					if x, ok := s.ReadEffect(one); ok {
-						s.AddEffect(e, x)
+						s.AddEffect(e, x, why, nil)
 					}
 				}
 			}
 		case "minecraft:remove_effects":
 			v, _ := c.Get("effects")
 			for _, id := range s.named(effectTypes, v) {
-				s.RemoveEffect(e, id)
+				s.RemoveEffect(e, id, why)
 			}
 		case "minecraft:clear_all_effects":
-			s.ClearEffects(e)
+			s.ClearEffects(e, why)
 		case "minecraft:teleport_randomly":
 			s.scatter(e, decimal(c, "diameter", 16))
 		case "minecraft:play_sound":
@@ -557,7 +564,7 @@ func (s *Entities) shielded(e *entity.Entity, src *Source, h *hurt, amount float
 	by := src.By
 	if by != nil && missile == nil && alive(by) && (src.Direct == nil || src.Direct == by) {
 		if l := LivingOf(by); l != nil {
-			s.Knock(by, l, 0.5, e.Body.Pos.X-by.Body.Pos.X, e.Body.Pos.Z-by.Body.Pos.Z)
+			s.Knock(by, l, e, ShovedByShield, 0.5, e.Body.Pos.X-by.Body.Pos.X, e.Body.Pos.Z-by.Body.Pos.Z)
 			if seconds := decimal(s.compoundPart(held(by), weaponPart), "disable_blocking_for_seconds", 0); seconds > 0 {
 				s.SetCooldown(p, s.groupOf(st), int32(seconds*perSecond))
 				s.StopUsing(p)
@@ -602,7 +609,7 @@ func (s *Entities) savedByTotem(e *entity.Entity, l *Living, h *hurt) bool {
 			})
 		}
 		s.SetHealth(e, 1)
-		s.workOf(e, first(about.List("death_effects")))
+		s.workOf(e, first(about.List("death_effects")), ByTotem)
 		s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.revived})
 		return true
 	}
@@ -649,7 +656,7 @@ func (s *Entities) UseOn(p *Player, off bool, at geom.BlockPos, side geom.Face) 
 	if s.tracks[state].rise != 0 {
 		spot.Y += 0.5
 	}
-	if s.Launch(r.Level, kind, spot, 0) == nil {
+	if s.launch(r.Level, kind, spot, 0, func(e *entity.Entity) bool { return s.env.Listener.Setting(p, e, at, side, off) }) == nil {
 		return false
 	}
 	p.use(slot, st)
@@ -692,7 +699,13 @@ func (s *Entities) launchBoat(p *Player, slot int, st item.Stack) bool {
 			break
 		}
 	}
-	if !found || s.Launch(r.Level, kind, at, p.Body.Rot.Yaw) == nil {
+	below, side := blockAt(at), geom.Up
+	if hit.At == at {
+		below, side = hit.Block, hit.Face
+	}
+	if !found || s.launch(r.Level, kind, at, p.Body.Rot.Yaw, func(e *entity.Entity) bool {
+		return s.env.Listener.Setting(p, e, below, side, slot == inventorySlots[OffHand])
+	}) == nil || p.Inventory.Get(slot) != st {
 		return false
 	}
 	p.use(slot, st)

@@ -80,7 +80,8 @@ func (stacks) StackSize(item.Stack) int32               { return 64 }
 func (stacks) Encode(s item.Stack) *nbt.Compound        { return nbt.NewCompound().Put("count", s.Count) }
 func (stacks) Decode(*nbt.Compound) (item.Stack, error) { return item.Stack{Item: 1, Count: 1}, nil }
 func (stacks) Tool(item.Stack) blocks.Tool              { return blocks.Tool{} }
-func (stacks) Wear(s item.Stack, _ int32) item.Stack    { return s }
+func (stacks) Wear(item.Stack, int32) int32             { return 0 }
+func (stacks) Worn(s item.Stack, _ int32) item.Stack    { return s }
 func (stacks) Bottled() item.Stack                      { return item.Stack{} }
 func (stacks) IsWater(item.Stack) bool                  { return false }
 func (stacks) FitsInBox(item.Stack) bool                { return true }

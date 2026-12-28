@@ -72,7 +72,7 @@ func (s *Screen) Merchant(st Station, trader *Trader) *Window {
 	const result = 2
 	w := newWindow(s, "merchant", st)
 	t := &trading{trader: trader, items: s.book.Items}
-	made := w.station(t.find, t.pay, inventory.Slot{}, inventory.Slot{})
+	made := w.station(s, false, t.find, t.pay, inventory.Slot{}, inventory.Slot{})
 	w.addPlayer()
 	w.NoCollect = true
 	w.Route = func(at int, _ item.Stack) []inventory.Range {

@@ -6,6 +6,7 @@ import gopher.gen.Out;
 import gopher.gen.Pos;
 import gopher.gen.Vec;
 import gopher.live.Live;
+import gopher.live.entity.Entities;
 import gopher.live.inventory.HostInventory;
 import gopher.value.text.Texts;
 import java.io.IOException;
@@ -15,12 +16,14 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
+import org.bukkit.World;
 import org.bukkit.entity.Player;
 
 /** One example of every event in the schema, made of things that exist in the core. */
@@ -38,10 +41,20 @@ public final class EventSamples {
             Map.entry("PlayerDropItem.id", "item"), Map.entry("EntityPickupItem.it", "item"),
             Map.entry("InventoryPickupItem.it", "item"), Map.entry("EntityShootBow.id", "skeleton"),
             Map.entry("EntityShootBow.projectile", "arrow"), Map.entry("EntityExplode.id", "tnt"),
-            Map.entry("ExplosionPrime.id", "tnt"), Map.entry("EntityTarget.id", "zombie"));
+            Map.entry("ExplosionPrime.id", "tnt"), Map.entry("EntityTarget.id", "zombie"),
+            Map.entry("Shatter.id", "egg"), Map.entry("EntityShear.id", "sheep"), Map.entry("Animal.id", "sheep"),
+            Map.entry("EntityTransform.id", "slime"), Map.entry("VehicleDestroy.id", "minecart"),
+            Map.entry("PlayerExperience.orb", "experience_orb"), Map.entry("Cloud.id", "area_effect_cloud"),
+            Map.entry("Cloud.potion", "lingering_potion"), Map.entry("ItemFate.id", "item"), Map.entry("ItemFate.into", "item"));
+    /** Entities that change what an event is about, and are missing here. */
+    private static final Set<String> NOBODY = Set.of("EntityPickupItem.arrow", "ItemWear.orb");
+    /** Events of several kinds are tried once for each that can be forbidden. */
+    private static final Map<String, int[]> KINDS = Map.of("Animal", new int[] {0, 1, 2, 3}, "PlayerExperience", new int[] {0},
+            "Cook", new int[] {0, 2});
     /** Blocks that an event is about. Everywhere else it is stone. */
     private static final Map<String, Material> BLOCKS = Map.of("SignChange", Material.OAK_SIGN,
-            "PlayerBedEnter", Material.RED_BED, "BlockDispense", Material.DISPENSER, "BlockRedstone", Material.REDSTONE_WIRE);
+            "PlayerBedEnter", Material.RED_BED, "BlockDispense", Material.DISPENSER, "BlockRedstone", Material.REDSTONE_WIRE, "PlayerOpenSign", Material.OAK_SIGN,
+            "Cook", Material.FURNACE, "Brew", Material.BREWING_STAND, "CauldronLevel", Material.CAULDRON);
     private static final Pos PLACE = new Pos(4, 100, 4);
 
     /** An event of the schema. */
@@ -51,8 +64,10 @@ public final class EventSamples {
         private final boolean async;
         private final boolean cancellable;
         private final List<String[]> fields;
+        private final int what;
 
-        private Kind(Matcher line) {
+        private Kind(Matcher line, int what) {
+            this.what = what;
             number = Integer.parseInt(line.group(1));
             name = line.group(2);
             async = line.group(3) != null;
@@ -77,12 +92,23 @@ public final class EventSamples {
         }
 
         public void write(Out out) {
-            if (name.equals("PrepareAnvil")) {
-                player.openAnvil(null, true);
+            switch (name) {
+                case "PrepareAnvil" -> player.openAnvil(null, true);
+                case "Enchant" -> player.openEnchanting(null, true);
+                case "PrepareResult" -> player.closeInventory();
+                default -> { }
             }
-            Bukkit.getWorlds().getFirst().getBlockAt(PLACE.x(), PLACE.y(), PLACE.z())
-                    .setType(BLOCKS.getOrDefault(name, Material.STONE));
-            fields.forEach(field -> EventSamples.this.write(out, name, field[0], field[1]));
+            for (World world : List.of(Bukkit.getWorlds().getFirst(), player.getWorld())) {
+                world.getBlockAt(PLACE.x(), PLACE.y(), PLACE.z())
+                        .setType(BLOCKS.getOrDefault(name, Material.STONE));
+            }
+            fields.forEach(field -> {
+                if (field[0].equals("what") && KINDS.containsKey(name)) {
+                    out.u8(what);
+                } else {
+                    EventSamples.this.write(out, name, field[0], field[1]);
+                }
+            });
         }
     }
 
@@ -100,7 +126,9 @@ public final class EventSamples {
             if (struct.matches()) {
                 structs.put(struct.group(1), fields(struct.group(2)));
             } else if (event.matches()) {
-                kinds.add(new Kind(event));
+                for (int what : KINDS.getOrDefault(event.group(2), new int[1])) {
+                    kinds.add(new Kind(event, what));
+                }
             } else if (line.startsWith("event ")) {
                 throw new IOException("unreadable " + line);
             }
@@ -155,6 +183,9 @@ public final class EventSamples {
     }
 
     private int entity(String event, String name) {
+        if (NOBODY.contains(event + '.' + name)) {
+            return Entities.NOBODY;
+        }
         return switch (name) {
             case "by", "sender" -> player.getEntityId();
             default -> core.spawn(TYPES.getOrDefault(event + '.' + name, "cow"), new Loc(0, 4, 101, 4, 0, 0));

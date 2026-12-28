@@ -234,10 +234,15 @@ func (s *Entities) wireSetHas(b []byte, damage registry.ID) bool {
 // dress puts on what a being wears now and shows it to others.
 func (s *Entities) dress(e *entity.Entity, l *Living, now func(slot uint8) item.Stack) {
 	var changed []out.EquipmentSlot
+	var before []item.Stack
+	told := s.env.Listener.Dresses()
 	for slot := range gearSlots {
 		st := now(slot)
 		if st == l.Gear[slot] {
 			continue
+		}
+		if told {
+			before = append(before, l.Gear[slot])
 		}
 		l.strip(slot)
 		for _, m := range s.modifiersOf(st) {
@@ -256,6 +261,13 @@ func (s *Entities) dress(e *entity.Entity, l *Living, now func(slot uint8) item.
 	}
 	if r := s.roomOf(e); changed != nil && r != nil && r.ents.ByID(e.ID) == e {
 		s.env.Audience.Watchers(e, &out.Equipment{ID: int32(e.ID), Slots: changed})
+		if told {
+			slots, now := make([]uint8, len(changed)), make([]item.Stack, len(changed))
+			for i, x := range changed {
+				slots[i], now[i] = x.Slot, x.Item
+			}
+			s.env.Listener.Dressed(e, slots, before, now)
+		}
 	}
 }
 

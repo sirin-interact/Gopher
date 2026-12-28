@@ -94,7 +94,7 @@ func newRemedies() map[key.Key]remedy {
 		}},
 		"absorption": {work: func(s *Entities, e *entity.Entity, l *Living, _ int32) {
 			if l.Absorption <= 0 {
-				s.RemoveEffect(e, s.known.absorbing)
+				s.RemoveEffect(e, s.known.absorbing, ByUnknown)
 			}
 		}},
 	}
@@ -204,13 +204,18 @@ func (s *Entities) immune(e *entity.Entity, id registry.ID) bool {
 // lasts compares durations.
 func lasts(a, b int32) bool { return a == Endless && b != Endless || b != Endless && a > b }
 
-// AddEffect lets an effect work on a being. It returns false when nothing changes.
-func (s *Entities) AddEffect(e *entity.Entity, x Effect) bool {
+// AddEffect lets an effect work on a being. It returns false when nothing changes. by may be nil.
+func (s *Entities) AddEffect(e *entity.Entity, x Effect, why Dose, by *entity.Entity) bool {
 	l := LivingOf(e)
 	if l == nil || l.Dead() || !alive(e) || !s.isEffect(x.ID) || x.Ticks == 0 || x.Ticks < Endless || s.immune(e, x.ID) {
 		return false
 	}
 	x.Level, x.Flags = min(max(x.Level, 0), mostLevel), x.Flags&(Ambient|Visible|Icon)
+	was, had := l.effect(x.ID)
+	yields := had && l.ailment(x.ID).yields(x)
+	if replaces, ok := s.env.Listener.Afflicting(e, was, x, Affliction{Why: why, By: by}, yields); !ok || yields && !replaces || l.Dead() || !alive(e) {
+		return false
+	}
 	now := l.ailment(x.ID)
 	fresh := now == nil
 	switch {
@@ -229,6 +234,19 @@ func (s *Entities) AddEffect(e *entity.Entity, x Effect) bool {
 	s.showEffects(e, l)
 	s.tellEffect(e, x, fresh)
 	return true
+}
+
+// effect returns the state of an effect, without any ticks when there is none.
+func (l *Living) effect(id registry.ID) (x Effect, ok bool) {
+	if a := l.ailment(id); a != nil {
+		return a.Effect, true
+	}
+	return Effect{ID: id}, false
+}
+
+// yields reports whether x would change an effect that works already.
+func (a *ailment) yields(x Effect) bool {
+	return x.Level > a.Level || x.Level == a.Level && lasts(x.Ticks, a.Ticks) || !(x.Level < a.Level && lasts(x.Ticks, a.Ticks)) && x.Flags != a.Flags
 }
 
 func (l *Living) insert(x ailment) {
@@ -293,10 +311,13 @@ func (s *Entities) undoEffect(e *entity.Entity, l *Living, id registry.ID) {
 	}
 }
 
-// RemoveEffect ends an effect. It returns false when there is none.
-func (s *Entities) RemoveEffect(e *entity.Entity, id registry.ID) bool {
+// RemoveEffect ends an effect. It returns false when there is none, or somebody objects.
+func (s *Entities) RemoveEffect(e *entity.Entity, id registry.ID, why Dose) bool {
 	l := LivingOf(e)
 	if l == nil || l.ailment(id) == nil {
+		return false
+	}
+	if _, ok := s.env.Listener.Afflicting(e, l.ailment(id).Effect, Effect{ID: id}, Affliction{Why: why}, true); !ok || l.ailment(id) == nil {
 		return false
 	}
 	l.ailments = slices.DeleteFunc(l.ailments, func(x ailment) bool { return x.ID == id })
@@ -306,18 +327,25 @@ func (s *Entities) RemoveEffect(e *entity.Entity, id registry.ID) bool {
 }
 
 // ClearEffects ends all effects. It returns false when there are none.
-func (s *Entities) ClearEffects(e *entity.Entity) bool {
+func (s *Entities) ClearEffects(e *entity.Entity, why Dose) bool {
 	l := LivingOf(e)
 	if l == nil || len(l.ailments) == 0 {
 		return false
 	}
-	list := l.ailments
-	l.ailments = nil
-	for i := range list {
-		s.undoEffect(e, l, list[i].ID)
+	cleared := false
+	for _, x := range l.Effects() {
+		_, ok := s.env.Listener.Afflicting(e, x, Effect{ID: x.ID}, Affliction{Why: why, Clear: true}, true)
+		if !ok || l.ailment(x.ID) == nil {
+			continue
+		}
+		l.ailments = slices.DeleteFunc(l.ailments, func(o ailment) bool { return o.ID == x.ID })
+		s.undoEffect(e, l, x.ID)
+		cleared = true
 	}
-	s.showEffects(e, l)
-	return true
+	if cleared {
+		s.showEffects(e, l)
+	}
+	return cleared
 }
 
 func effectMessage(e *entity.Entity, x Effect) *out.Effect {
@@ -428,7 +456,7 @@ func (s *Entities) ail(e *entity.Entity, l *Living) {
 			continue
 		}
 		if x.behind == nil {
-			s.RemoveEffect(e, id)
+			s.RemoveEffect(e, id, ByEnd)
 			continue
 		}
 		*x = *x.behind
@@ -446,8 +474,8 @@ func (a *ailment) pass() bool {
 	if a.Ticks == Endless {
 		return false
 	}
-	a.Ticks--
-	return a.Ticks <= 0
+	a.Ticks = max(a.Ticks-1, 0) // somebody may have kept it from ending
+	return a.Ticks == 0
 }
 
 // --- saved form -----------------------------------------------------------------------------------------------------------

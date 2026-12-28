@@ -223,7 +223,7 @@ func TestCloudsLinger(t *testing.T) {
 		t.Errorf("it shrinks to %v, %v wide", c.Radius, e.Body.Size.Width)
 	}
 
-	b.ClearEffects(anna.Entity)
+	b.ClearEffects(anna.Entity, ByUnknown)
 	saved := b.SaveChunk(b.level, entity.ChunkAt(e.Body.Pos))
 	b.UnloadChunk(b.level, entity.ChunkAt(e.Body.Pos))
 	equal(t, "clouds in a chunk that is gone", len(b.of("area_effect_cloud")), 0)

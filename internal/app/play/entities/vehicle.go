@@ -507,6 +507,13 @@ func (s *Entities) hurtVessel(e *entity.Entity, v vessel, src Source, amount flo
 	if !creative && h.Damage <= hullHolds {
 		return true
 	}
+	if !s.env.Listener.Wrecking(e, src.By) {
+		h.Damage = hullHolds
+		return true
+	}
+	if !alive(e) {
+		return true
+	}
 	l, at := s.Level(e), e.Body.Pos
 	s.exit(e, entity.Killed)
 	if !creative && s.rule(l, "minecraft:entity_drops") {
@@ -535,6 +542,11 @@ func (s *Entities) board(p *Player, e *entity.Entity, t Touch) bool {
 
 // Launch puts a new boat or minecart into the world. It returns nil when there is no room for it.
 func (s *Entities) Launch(l *tick.Level, kind registry.ID, at geom.Vec3, yaw float32) *entity.Entity {
+	return s.launch(l, kind, at, yaw, nil)
+}
+
+// launch also asks somebody about the finished vehicle, when ask is not nil.
+func (s *Entities) launch(l *tick.Level, kind registry.ID, at geom.Vec3, yaw float32, ask func(*entity.Entity) bool) *entity.Entity {
 	if kind < 0 || int(kind) >= len(s.data.Entities) || !s.data.Entities[kind].Is("VehicleEntity") {
 		return nil
 	}
@@ -548,6 +560,10 @@ func (s *Entities) Launch(l *tick.Level, kind registry.ID, at geom.Vec3, yaw flo
 		return nil
 	}
 	s.loadVessel(e, e.Extra)
+	e.Dim = l.Dim.Key
+	if ask != nil && !ask(e) || !s.env.Listener.Spawning(e, l, ByDefault) || !alive(e) || l.Ents.ByID(e.ID) != nil {
+		return nil
+	}
 	s.enter(e, l)
 	return e
 }

@@ -40,6 +40,8 @@ type Viewer struct {
 	seen    bitSet // by tracked.slot
 	turned  bool   // all it sees has to be checked again
 
+	news []News // for whoever watches the chunks of clients
+
 	hidden    map[entity.UUID]struct{}
 	spectator bool
 	trusted   bool // gets chunks with everything in them
@@ -48,6 +50,19 @@ type Viewer struct {
 	open, openLimit int // batches
 	acknowledge     int32
 	centered        bool
+}
+
+// News is a chunk that a client has got or has to forget.
+type News struct {
+	Pos geom.ChunkPos
+	On  bool
+}
+
+// News returns what has happened since the last call while Publisher.Watch was set.
+func (v *Viewer) News() []News {
+	list := v.news
+	v.news = nil
+	return list
 }
 
 // Send queues m for this client alone.
@@ -196,6 +211,9 @@ func (v *Viewer) follow() {
 			return
 		}
 		v.sent.remove(p)
+		if v.p.Watch {
+			v.news = append(v.news, News{Pos: p})
+		}
 		w.forget.Pos = p
 		w.out = w.append(w.out, &w.forget)
 	})
@@ -395,6 +413,9 @@ func (w *worker) send(v *Viewer) {
 			f.Release()
 		}
 		v.sent.add(p)
+		if v.p.Watch {
+			v.news = append(v.news, News{p, true})
+		}
 		w.fresh = append(w.fresh, c)
 	}
 	if n := len(w.fresh); n > 0 {

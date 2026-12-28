@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -68,6 +69,10 @@ func TestNothingWithoutListeners(t *testing.T) {
 			shot    entities.BowShot
 			rest    *item.Stack
 			way     Passage
+			burst   entities.Burst
+			shears  entities.Shears
+			color   uint8
+			levels  []enchant.Level
 		)
 		for name, report := range map[string]func(){
 			"ping":       func() { crowd.Ping(ctx, query, &reply) },
@@ -118,6 +123,47 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"payload":    func() { r.api.Received(p, payload) },
 			"button":     func() { r.api.Clicked(p, in.ClickAction{}) },
 			"save":       func() { lands.WorldSaving(r.levels[0]) },
+
+			"arrow":    func() { beings.Taking(p, it, stack, 0) },
+			"egg":      func() { beings.Bursting(it, p, nil, &burst) },
+			"shears":   func() { beings.Shearing(it, &shears) },
+			"dye":      func() { beings.Dyeing(it, p, &color) },
+			"wool":     func() { beings.Regrowing(it) },
+			"love":     func() { beings.Courting(it, p, &number) },
+			"birth":    func() { beings.Breeding(it, it, it, p.Entity, stack, &number) },
+			"division": func() { beings.Dividing(it, &number) },
+			"change":   func() { beings.Transforming(it, nil, "") },
+			"wreck":    func() { beings.Wrecking(it, p.Entity) },
+			"boat":     func() { beings.Setting(p, it, geom.BlockPos{}, geom.Up, false) },
+			"wear":     func() { beings.Wearing(p, stack, 0, 1, 1) },
+			"mending":  func() { beings.Mending(p, it, stack, 0, 1, &number) },
+			"orb":      func() { beings.Gathering(p, it) },
+			"points":   func() { beings.Learning(p, it, &number) },
+			"level":    func() { beings.Levelled(p, 1) },
+			"effect": func() {
+				beings.Afflicting(it, entities.Effect{}, entities.Effect{Ticks: 1}, entities.Affliction{}, true)
+			},
+			"new cloud":   func() { beings.Lingering(it, it, nil) },
+			"cloud":       func() { beings.Clouding(it, nil) },
+			"merging":     func() { beings.Merging(it, it) },
+			"vanishing":   func() { beings.Vanishing(it) },
+			"swimming":    func() { beings.Swimming(p.Entity, true) },
+			"gliding":     func() { beings.Toggling(p, entities.Glide, true) },
+			"morning":     func() { beings.Rising(p, geom.BlockPos{}) },
+			"push":        func() { beings.Shoving(it, nil, entities.ShovedByHit, 1, geom.Vec3{}) },
+			"speed":       func() { beings.Hurling(p, geom.Vec3{}) },
+			"clothes":     func() { beings.Dresses() },
+			"grid":        func() { windows.Making(w, &stack, false) },
+			"offers":      func() { windows.Offering(w, stack, 0, nil) },
+			"enchantment": func() { windows.Enchanting(w, stack, 0, &number, &levels) },
+			"arm":         func() { r.api.Swinging(p, false) },
+			"settings":    func() { r.api.Adjusted(p, "", 0) },
+			"pack":        func() { r.api.Unpacked(p, in.ResourcePack{}) },
+			"weather":     func() { r.api.Raining(r.levels[0], false, true, "") },
+			"chunks":      func() { r.api.tellChunks() },
+			"loaded":      func() { crowd.Shown(s, false) },
+			"jump":        func() { crowd.Jumping(s, &place) },
+			"first place": func() { crowd.Settling(s, &place) },
 		} {
 			bus.asked.Store(0)
 			report()

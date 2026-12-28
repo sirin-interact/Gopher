@@ -87,7 +87,9 @@ func towards(level float32, on bool) float32 {
 func (g *Game) turnWeather(l *land) {
 	s := &l.sky
 	if (rules{g}).on(l.level, "minecraft:advance_weather") {
+		was := *s
 		s.turn(g.rand)
+		g.askWeather(l, &was, "NATURAL")
 	}
 	wet, dark := s.wet, s.dark
 	s.wet, s.dark = towards(wet, s.raining), towards(dark, s.thundering)
@@ -109,13 +111,29 @@ func (g *Game) turnWeather(l *land) {
 	}
 }
 
+// askWeather takes back what plugins do not want of a change that has just been made.
+func (g *Game) askWeather(l *land, was *sky, cause string) {
+	s := &l.sky
+	if g.api == nil || l.level == nil {
+		return
+	}
+	if on := s.raining; on != was.raining && !g.api.Raining(l.level, false, on, cause) && s.raining == on {
+		s.raining, s.rain, s.clear = was.raining, was.rain, 0
+	}
+	if on := s.thundering; on != was.thundering && !g.api.Raining(l.level, true, on, cause) && s.thundering == on {
+		s.thundering, s.thunder, s.clear = was.thundering, was.thunder, 0
+	}
+}
+
 type weather struct{ *Game }
 
 func (w weather) SetWeather(l *tick.Level, to cmds.Sky, ticks int32) {
-	s := &w.land(l).sky
-	if !s.open {
-		s = &w.main().sky
+	at := w.land(l)
+	if !at.sky.open {
+		at = w.main()
 	}
+	s, was := &at.sky, at.sky
+	defer func() { w.askWeather(at, &was, "COMMAND") }()
 	s.clear, s.rain, s.thunder = 0, ticks, ticks
 	s.raining, s.thundering = to != cmds.Clear, to == cmds.Thunder
 	if to == cmds.Clear {

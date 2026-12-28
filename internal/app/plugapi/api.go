@@ -281,6 +281,7 @@ func (e endOfTick) Run(t *tick.Tick) {
 		e.welcome(p)
 	}
 	e.sendTrees()
+	e.tellChunks()
 	e.sayGoodbye()
 	if e.shelves.sweep(t.Number); t.Number%sweepEvery == 0 && len(e.shelves.byID) > manyShelves {
 		e.log.Warnf("The plugins keep %d inventories. One of them may create them again and again without letting go", len(e.shelves.byID))
