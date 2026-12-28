@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x68a2bf929ea0f362
+const Schema uint64 = 0xe89267b4d78c7cc0
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -504,7 +504,24 @@ func readListEntry(args *msg.Reader) (v plugapi.ListEntry) {
 	return v
 }
 
-var ops = [451]Op{
+func writeCells(res *msg.Writer, v plugapi.Cells) {
+	res.I32(v.X)
+	res.I32(v.Y)
+	res.I32(v.Z)
+	res.Bytes(v.Mask)
+	res.Bytes(v.States)
+}
+
+func readCells(args *msg.Reader) (v plugapi.Cells) {
+	v.X = args.I32()
+	v.Y = args.I32()
+	v.Z = args.I32()
+	v.Mask = args.Bytes()
+	v.States = args.Bytes()
+	return v
+}
+
+var ops = [493]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -550,38 +567,38 @@ var ops = [451]Op{
 	230: {Name: "entity.remove", Thread: Main, Oneway: false, run: opEntityRemove},
 	231: {Name: "entity.teleport", Thread: Main, Oneway: false, run: opEntityTeleport},
 	232: {Name: "entity.teleportAsync", Thread: Sync, Oneway: true, run: opEntityTeleportAsync},
-	233: {Name: "entity.velocity", Thread: Main, Oneway: false, run: opEntityVelocity},
-	234: {Name: "entity.setFlags", Thread: Main, Oneway: false, run: opEntitySetFlags},
-	235: {Name: "entity.setNumber", Thread: Main, Oneway: false, run: opEntitySetNumber},
+	233: {Name: "entity.velocity", Thread: Sync, Oneway: false, run: opEntityVelocity},
+	234: {Name: "entity.setFlags", Thread: Sync, Oneway: false, run: opEntitySetFlags},
+	235: {Name: "entity.setNumber", Thread: Sync, Oneway: false, run: opEntitySetNumber},
 	236: {Name: "entity.getNumber", Thread: Sync, Oneway: false, run: opEntityGetNumber},
-	237: {Name: "entity.setName", Thread: Main, Oneway: false, run: opEntitySetName},
+	237: {Name: "entity.setName", Thread: Sync, Oneway: false, run: opEntitySetName},
 	238: {Name: "entity.riders", Thread: Sync, Oneway: false, run: opEntityRiders},
 	239: {Name: "entity.eject", Thread: Main, Oneway: false, run: opEntityEject},
 	240: {Name: "entity.item", Thread: Sync, Oneway: false, run: opEntityItem},
 	241: {Name: "entity.effectAdd", Thread: Main, Oneway: false, run: opEntityEffectAdd},
 	242: {Name: "entity.effects", Thread: Sync, Oneway: false, run: opEntityEffects},
 	243: {Name: "entity.attribute", Thread: Sync, Oneway: false, run: opEntityAttribute},
-	244: {Name: "entity.setAttribute", Thread: Main, Oneway: false, run: opEntitySetAttribute},
+	244: {Name: "entity.setAttribute", Thread: Sync, Oneway: false, run: opEntitySetAttribute},
 	245: {Name: "entity.pdc", Thread: Sync, Oneway: false, run: opEntityPDC},
-	246: {Name: "entity.setPdc", Thread: Main, Oneway: false, run: opEntitySetPDC},
+	246: {Name: "entity.setPdc", Thread: Sync, Oneway: false, run: opEntitySetPDC},
 	247: {Name: "entity.shooter", Thread: Sync, Oneway: false, run: opEntityShooter},
 	248: {Name: "entity.byUuid", Thread: Sync, Oneway: false, run: opEntityByUUID},
 	249: {Name: "entity.inventory", Thread: Sync, Oneway: false, run: opEntityInventory},
 	250: {Name: "player.kick", Thread: Main, Oneway: false, run: opPlayerKick},
-	251: {Name: "player.setInvItem", Thread: Main, Oneway: false, run: opPlayerSetInvItem},
-	252: {Name: "player.setInvAll", Thread: Main, Oneway: false, run: opPlayerSetInvAll},
+	251: {Name: "player.setInvItem", Thread: Sync, Oneway: false, run: opPlayerSetInvItem},
+	252: {Name: "player.setInvAll", Thread: Sync, Oneway: false, run: opPlayerSetInvAll},
 	253: {Name: "player.resync", Thread: Sync, Oneway: true, run: opPlayerResync},
 	254: {Name: "player.setMode", Thread: Main, Oneway: false, run: opPlayerSetMode},
 	255: {Name: "player.title", Thread: Free, Oneway: true, run: opPlayerTitle},
 	256: {Name: "player.tabHeader", Thread: Free, Oneway: true, run: opPlayerTabHeader},
 	257: {Name: "player.stopSound", Thread: Free, Oneway: true, run: opPlayerStopSound},
 	258: {Name: "player.fakeBlocks", Thread: Free, Oneway: true, run: opPlayerFakeBlocks},
-	259: {Name: "player.visible", Thread: Main, Oneway: false, run: opPlayerVisible},
+	259: {Name: "player.visible", Thread: Sync, Oneway: false, run: opPlayerVisible},
 	260: {Name: "player.openBook", Thread: Main, Oneway: false, run: opPlayerOpenBook},
 	261: {Name: "player.chat", Thread: Main, Oneway: false, run: opPlayerChat},
 	262: {Name: "player.sendCommands", Thread: Sync, Oneway: true, run: opPlayerSendCommands},
 	263: {Name: "player.payload", Thread: Free, Oneway: true, run: opPlayerPayload},
-	264: {Name: "player.level", Thread: Main, Oneway: false, run: opPlayerLevel},
+	264: {Name: "player.level", Thread: Sync, Oneway: false, run: opPlayerLevel},
 	270: {Name: "inv.create", Thread: Sync, Oneway: false, run: opInvCreate},
 	271: {Name: "inv.free", Thread: Free, Oneway: true, run: opInvFree},
 	272: {Name: "inv.set", Thread: Sync, Oneway: false, run: opInvSet},
@@ -620,16 +637,16 @@ var ops = [451]Op{
 	321: {Name: "entity.effectRemove", Thread: Main, Oneway: false, run: opEntityEffectRemove},
 	322: {Name: "entity.ride", Thread: Main, Oneway: false, run: opEntityRide},
 	323: {Name: "entity.equip", Thread: Sync, Oneway: false, run: opEntityEquip},
-	324: {Name: "entity.setEquip", Thread: Main, Oneway: false, run: opEntitySetEquip},
+	324: {Name: "entity.setEquip", Thread: Sync, Oneway: false, run: opEntitySetEquip},
 	325: {Name: "entity.meta", Thread: Sync, Oneway: false, run: opEntityMeta},
-	326: {Name: "entity.setMeta", Thread: Main, Oneway: false, run: opEntitySetMeta},
+	326: {Name: "entity.setMeta", Thread: Sync, Oneway: false, run: opEntitySetMeta},
 	327: {Name: "entity.launch", Thread: Main, Oneway: false, run: opEntityLaunch},
 	328: {Name: "entity.target", Thread: Main, Oneway: false, run: opEntityTarget},
-	329: {Name: "entity.setModifiers", Thread: Main, Oneway: false, run: opEntitySetModifiers},
-	330: {Name: "player.fly", Thread: Main, Oneway: false, run: opPlayerFly},
+	329: {Name: "entity.setModifiers", Thread: Sync, Oneway: false, run: opEntitySetModifiers},
+	330: {Name: "player.fly", Thread: Sync, Oneway: false, run: opPlayerFly},
 	331: {Name: "player.listName", Thread: Free, Oneway: true, run: opPlayerListName},
-	332: {Name: "player.clientTime", Thread: Main, Oneway: false, run: opPlayerClientTime},
-	333: {Name: "player.clientWeather", Thread: Main, Oneway: false, run: opPlayerClientWeather},
+	332: {Name: "player.clientTime", Thread: Sync, Oneway: false, run: opPlayerClientTime},
+	333: {Name: "player.clientWeather", Thread: Sync, Oneway: false, run: opPlayerClientWeather},
 	334: {Name: "player.compass", Thread: Free, Oneway: true, run: opPlayerCompass},
 	335: {Name: "player.respawnAt", Thread: Sync, Oneway: false, run: opPlayerRespawnAt},
 	336: {Name: "player.stat", Thread: Sync, Oneway: false, run: opPlayerStat},
@@ -668,6 +685,9 @@ var ops = [451]Op{
 	420: {Name: "board.members", Thread: Sync, Oneway: false, run: opBoardMembers},
 	421: {Name: "player.board", Thread: Sync, Oneway: false, run: opPlayerBoard},
 	450: {Name: "player.setProfile", Thread: Main, Oneway: false, run: opPlayerSetProfile},
+	490: {Name: "block.edit", Thread: Main, Oneway: false, run: opBlockEdit},
+	491: {Name: "block.react", Thread: Main, Oneway: false, run: opBlockReact},
+	492: {Name: "block.fit", Thread: Main, Oneway: false, run: opBlockFit},
 }
 
 func opServerOnline(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
@@ -2635,6 +2655,44 @@ func opPlayerSetProfile(core plugapi.Core, args *msg.Reader, res *msg.Writer) er
 	err := core.PlayerSetProfile(p, profile)
 	res.Reset()
 	return err
+}
+
+func opBlockEdit(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, list := args.I32(), readList(args, 20, readCells)
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.BlockEdit(w, list)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, (*msg.Writer).I32)
+	return nil
+}
+
+func opBlockReact(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, list, placed, neighbours := args.I32(), readList(args, 20, readCells), args.Bool(), args.Bool()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.BlockReact(w, list, placed, neighbours)
+	res.Reset()
+	return err
+}
+
+func opBlockFit(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, p, s := args.I32(), args.Pos(), args.State()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.BlockFit(w, p, s)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.State(ret)
+	return nil
 }
 
 const (

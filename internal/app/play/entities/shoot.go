@@ -104,6 +104,7 @@ func (s *Entities) Shoot(l *tick.Level, x Shot) *entity.Entity {
 	b.HeadYaw = b.Rot.Yaw
 	e.Next = *b
 	s.wrap(e, p)
+	e.Dim = l.Dim.Key
 	if x.Bow != nil && x.By != nil && !s.env.Listener.Bending(x.By, e, x.Bow) || !s.env.Listener.Launching(e, x.By) || x.By != nil && !alive(x.By) {
 		return nil
 	}

@@ -1,5 +1,6 @@
 package gopher.plugin;
 
+import gopher.adapter.Adapters;
 import gopher.boot.HostContext;
 import gopher.boot.HostServer;
 import gopher.boot.HostSettings;
@@ -323,8 +324,10 @@ public final class PluginHost implements DependencyContext {
         }
         JarFile jar = new JarFile(entry.file.toFile(), true, ZipFile.OPEN_READ, Runtime.version());
         try {
-            return new PluginClassLoader(context.loader(), description, dataFolder(entry).toFile(),
+            JavaPlugin plugin = new PluginClassLoader(context.loader(), description, dataFolder(entry).toFile(),
                     entry.file.toFile(), libraries, jar, this).getPlugin();
+            Adapters.install(plugin.getClass().getClassLoader(), logger);
+            return plugin;
         } catch (Throwable e) {
             jar.close();
             throw e;

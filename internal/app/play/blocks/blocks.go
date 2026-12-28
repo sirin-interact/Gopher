@@ -216,6 +216,10 @@ type Blocks struct {
 	messages messages
 	drops    []item.Stack // buffer
 	reached  []uint64     // buffer
+	before   Cells        // buffer
+	owners   []uint16     // buffer
+
+	reactions []reaction // by state
 }
 
 func New(env Env) (*Blocks, error) {
@@ -236,6 +240,7 @@ func New(env Env) (*Blocks, error) {
 	b.findTags()
 	b.findSounds()
 	b.learnKinds()
+	b.learnReactions()
 	return b, nil
 }
 

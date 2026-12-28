@@ -1,5 +1,6 @@
 package gopher.live.world;
 
+import gopher.boot.FeatureFlags;
 import gopher.boot.HostContext;
 import gopher.boot.LegacyGameRule;
 import gopher.gen.Box;
@@ -47,6 +48,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.Difficulty;
 import org.bukkit.Effect;
+import org.bukkit.FeatureFlag;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.GameRule;
 import org.bukkit.HeightMap;
@@ -144,6 +146,11 @@ public abstract class HostWorld implements World {
     }
 
     @Override
+    public Set<FeatureFlag> getFeatureFlags() {
+        return FeatureFlags.USUAL;
+    }
+
+    @Override
     public long getSeed() {
         return info.seed();
     }
@@ -186,12 +193,12 @@ public abstract class HostWorld implements World {
 
     // ---- blocks ----
 
-    int stateAt(int x, int y, int z) {
+    public int stateAt(int x, int y, int z) {
         int planned = PlannedBlock.at(this, x, y, z);
         return planned >= 0 ? planned : y < info.minY() || y >= info.maxY() ? outside : SectionCache.current().get(info.w(), x, y, z);
     }
 
-    void setState(int x, int y, int z, int state, boolean physics) {
+    public void setState(int x, int y, int z, int state, boolean physics) {
         if (y >= info.minY() && y < info.maxY()) {
             PlannedBlock.replaced(this, x, y, z);
             SectionCache.current().set(info.w(), x, y, z, state, physics);

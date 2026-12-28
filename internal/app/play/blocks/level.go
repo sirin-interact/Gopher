@@ -127,7 +127,7 @@ func (l *level) put(p pos, s state, how change, depth int) bool {
 	}
 	t := l.b.table
 	before, after := l.kind(old), l.kind(s)
-	if before != after && before.entity != nil && !(after.is(keepsEntity) && before.entityType == after.entityType) {
+	if loses(before, after) {
 		if c := l.world.Column(p.Chunk()); c.Entity(p) != nil {
 			if before.emptied != nil && how&sealed == 0 {
 				before.emptied(l, p, old)
@@ -167,6 +167,11 @@ func (l *level) put(p pos, s state, how change, depth int) bool {
 		}
 	}
 	return true
+}
+
+// loses reports whether the block entity goes when one block replaces another.
+func loses(before, after *kind) bool {
+	return before != after && before.entity != nil && !(after.is(keepsEntity) && before.entityType == after.entityType)
 }
 
 // become puts what a shape update made of the block at p.

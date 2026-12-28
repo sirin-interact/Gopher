@@ -23,6 +23,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // Plugins is what connects the game with a plugin host.
@@ -119,6 +120,18 @@ func (y yard) SetAll(l *tick.Level, list []plugapi.BlockSet, physics bool) int {
 		changes[i] = blocks.Change{Pos: geom.BlockPos{X: b.X, Y: b.Y, Z: b.Z}, State: b.S}
 	}
 	return y.blocks.SetAll(l, changes, physics)
+}
+
+func (y yard) Edit(l *tick.Level, c *world.Column, section int, cells *blocks.Cells) bool {
+	return y.blocks.Edit(l, c, section, cells)
+}
+
+func (y yard) React(l *tick.Level, c *world.Column, section int, cells *world.Cells, olds *blocks.Cells, settle, neighbours bool) {
+	y.blocks.React(l, c, section, cells, olds, settle, neighbours)
+}
+
+func (y yard) Fit(l *tick.Level, at geom.BlockPos, s registry.State) registry.State {
+	return y.blocks.Fit(l, at, s)
 }
 
 func (y yard) Saved(l *tick.Level, at geom.BlockPos) *nbt.Compound { return y.blocks.Saved(l, at) }

@@ -37,8 +37,10 @@ type Viewer struct {
 	sent    chunkSet
 	next    int // everything before this place in order was sent
 	missing int
-	seen    bitSet // by tracked.slot
-	turned  bool   // all it sees has to be checked again
+	old     chunkSet // of those that were sent, what has to come again
+	again   int      // how many that are
+	seen    bitSet   // by tracked.slot
+	turned  bool     // all it sees has to be checked again
 
 	hidden    map[entity.UUID]struct{}
 	spectator bool
@@ -96,12 +98,13 @@ func (v *Viewer) detach() {
 	l := v.level
 	v.area.each(l.unwatch)
 	clear(v.sent.bits)
+	clear(v.old.bits)
 	clear(v.seen)
 	if v.own != nil {
 		v.own.owner, v.own = nil, nil
 	}
 	l.viewers--
-	v.level, v.area, v.missing, v.centered = nil, area{}, 0, false
+	v.level, v.area, v.missing, v.again, v.centered = nil, area{}, 0, 0, false
 	v.quota, v.open = 0, 0
 }
 
@@ -196,15 +199,19 @@ func (v *Viewer) follow() {
 			return
 		}
 		v.sent.remove(p)
+		v.fetched(p)
 		w.forget.Pos = p
 		w.out = w.append(w.out, &w.forget)
 	})
 	if to.radius != old.radius {
-		sent := v.sent
-		v.sent = newChunkSet(to.radius)
+		sent, again := v.sent, v.old
+		v.sent, v.old = newChunkSet(to.radius), newChunkSet(to.radius)
 		old.each(func(p geom.ChunkPos) {
 			if to.has(p) && sent.has(p) {
 				v.sent.add(p)
+				if again.has(p) {
+					v.old.add(p)
+				}
 			}
 		})
 		v.order = v.p.orderOf(to.radius)
@@ -214,6 +221,14 @@ func (v *Viewer) follow() {
 		v.link.QueueOwn(w.out)
 	}
 	v.p.chunks.View(v.link.ID(), v.level.Level, to.center, to.radius)
+}
+
+// fetched forgets that a chunk had to come again.
+func (v *Viewer) fetched(p geom.ChunkPos) {
+	if v.again > 0 && v.old.has(p) {
+		v.old.remove(p)
+		v.again--
+	}
 }
 
 // allowed reports whether this viewer may ever see t.
@@ -240,12 +255,17 @@ func (w *worker) serve(v *Viewer) {
 		w.review(v)
 		v.turned = false
 	}
+	again := v.again > 0 // before this tick, or nobody has asked whether the viewer is trusted
 	lowest := v.area.center.Z - v.area.radius
 	for _, c := range l.active[l.firstAt(lowest):] {
 		if c.pos.Z > v.area.center.Z+v.area.radius {
 			break
 		}
 		if v.Has(c.pos) {
+			if c.again && !v.old.has(c.pos) {
+				v.old.add(c.pos)
+				v.again++
+			}
 			w.cell(v, c, 0)
 		}
 	}
@@ -262,7 +282,7 @@ func (w *worker) serve(v *Viewer) {
 		w.out = w.append(w.out, &w.removing)
 	}
 	// the new chunks may bring back what was just removed
-	w.send(v)
+	w.send(v, again)
 	for _, c := range w.fresh {
 		for _, t := range c.list {
 			w.show(v, t)
@@ -357,9 +377,9 @@ func (w *worker) part(v *Viewer, c *cell, d int32, from, end int) {
 	w.out = append(w.out, c.frame[from:end]...)
 }
 
-// send continues with the chunks the client does not have yet, the closest ones first.
-func (w *worker) send(v *Viewer) {
-	if v.missing == 0 || v.link.Pending() > farBehind {
+// send continues with the chunks the client does not have yet, the closest ones first, and then with those it needs again.
+func (w *worker) send(v *Viewer, again bool) {
+	if v.missing == 0 && !again || v.link.Pending() > farBehind {
 		return
 	}
 	v.quota = min(v.quota+min(v.rate, w.p.sendRate), max(1, v.rate))
@@ -376,34 +396,50 @@ func (w *worker) send(v *Viewer) {
 			continue
 		}
 		c := v.level.cells[p]
-		var f *buf.Frame
-		if v.trusted {
-			f = w.real(v.level, c)
-		} else {
-			f = w.chunk(v.level, c)
-		}
-		if f == nil {
+		if !w.sendChunk(v, c, len(w.fresh) == 0) {
 			first = false
 			continue
-		}
-		if len(w.fresh) == 0 {
-			w.out = w.append(w.out, &w.begin)
-			w.flush(v)
-		}
-		v.link.Queue(f)
-		if v.trusted {
-			f.Release()
 		}
 		v.sent.add(p)
 		w.fresh = append(w.fresh, c)
 	}
-	if n := len(w.fresh); n > 0 {
+	n := len(w.fresh)
+	v.missing -= n
+	for i := 0; again && v.again > 0 && i < len(v.order) && n < int(v.quota); i++ {
+		p := geom.ChunkPos{X: v.area.center.X + v.order[i].X, Z: v.area.center.Z + v.order[i].Z}
+		if v.old.has(p) && w.sendChunk(v, v.level.cells[p], n == 0) {
+			v.fetched(p)
+			n++
+		}
+	}
+	if n > 0 {
 		w.end.Chunks = int32(n)
 		w.out = w.append(w.out, &w.end)
-		v.missing -= n
 		v.quota -= float32(n)
 		v.open++
 	}
+}
+
+// sendChunk reports false when the chunk has to wait. The first one opens a batch.
+func (w *worker) sendChunk(v *Viewer, c *cell, first bool) bool {
+	var f *buf.Frame
+	if v.trusted {
+		f = w.real(v.level, c)
+	} else {
+		f = w.chunk(v.level, c)
+	}
+	if f == nil {
+		return false
+	}
+	if first {
+		w.out = w.append(w.out, &w.begin)
+		w.flush(v)
+	}
+	v.link.Queue(f)
+	if v.trusted {
+		f.Release()
+	}
+	return true
 }
 
 func (l *level) firstAt(z int32) int {

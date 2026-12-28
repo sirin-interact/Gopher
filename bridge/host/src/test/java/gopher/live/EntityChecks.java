@@ -242,6 +242,32 @@ final class EntityChecks {
         same(place(), cow.getLocation());
     }
 
+    /** Plugins prepare mobs and players on threads of their own. */
+    public static void otherThreadsDescribeEntities() throws InterruptedException {
+        Cow cow = world().spawn(place(), Cow.class);
+        Player alice = player("Alice");
+        NamespacedKey key = new NamespacedKey("test", "level");
+        elsewhere(() -> {
+            cow.getPersistentDataContainer().set(key, PersistentDataType.INTEGER, 7);
+            cow.customName(Component.text("Level 7"));
+            cow.setGlowing(true);
+            cow.setVelocity(new Vector(0, 1, 0));
+            cow.getAttribute(Attribute.MAX_HEALTH).setBaseValue(30);
+            cow.setHealth(5);
+            cow.getEquipment().setHelmet(new ItemStack(Material.IRON_HELMET));
+            alice.setLevel(7);
+            alice.getInventory().setItem(3, new ItemStack(Material.STONE, 5));
+            same("Level 7", cow.getCustomName());
+        });
+        same(7, cow.getPersistentDataContainer().get(key, PersistentDataType.INTEGER));
+        same(5.0, cow.getHealth());
+        same(30.0, cow.getAttribute(Attribute.MAX_HEALTH).getBaseValue());
+        holds(cow.isGlowing() && cow.getVelocity().getY() == 1, "the core has heard of it");
+        same(Material.IRON_HELMET, cow.getEquipment().getHelmet().getType());
+        same(7, alice.getLevel());
+        same(new ItemStack(Material.STONE, 5), alice.getInventory().getItem(3));
+    }
+
     /** What has died shows its last state, and nothing can be done to it. */
     public static void theDeadStayAsTheyWere() {
         Cow cow = world().spawn(place(), Cow.class);
