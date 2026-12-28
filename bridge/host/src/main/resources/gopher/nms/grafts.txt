@@ -166,8 +166,6 @@ net.minecraft.world.entity.player.Player getHandle() = Handles.entity
 in CraftPlayer
 ServerPlayer getHandle() = Handles.player
 com.mojang.authlib.GameProfile getProfile() = Handles.profile
-void addChannel(java.lang.String) = Handles.addChannel
-void removeChannel(java.lang.String) = Handles.removeChannel
 
 abstract org.bukkit.craftbukkit.block.CraftBlockState extends java.lang.Object
 net.minecraft.world.level.block.state.BlockState getHandle() = Handles.blockState
@@ -179,8 +177,6 @@ net.minecraft.core.BlockPos getPosition() = Handles.position
 net.minecraft.world.level.LevelAccessor getLevel() = Handles.levelAt
 net.minecraft.server.level.ServerLevel getHandle() = Handles.levelAt
 org.bukkit.craftbukkit.CraftWorld getCraftWorld() = Handles.craftWorld
-
-parent gopher.value.item.HostStack org.bukkit.craftbukkit.inventory.CraftItemStack
 
 class org.bukkit.craftbukkit.inventory.CraftItemStack extends org.bukkit.inventory.ItemStack
 ItemStack handle

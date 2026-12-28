@@ -8,9 +8,15 @@ import static gopher.value.Check.fails;
 import static gopher.value.Check.holds;
 import static gopher.value.Check.same;
 
+import com.destroystokyo.paper.profile.PlayerProfile;
+import com.destroystokyo.paper.profile.ProfileProperty;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.tree.CommandNode;
+import com.mojang.brigadier.tree.RootCommandNode;
 import gopher.gen.Events;
 import gopher.live.player.Addresses;
 import gopher.synth.Missing;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -284,6 +290,53 @@ final class PlayerChecks {
         payload(alice, "minecraft:unregister", String.join("\0", alice.getListeningPluginChannels()));
         same(0, alice.getListeningPluginChannels().size());
         HandlerList.unregisterAll(listener);
+    }
+
+    public static void playersGetAnotherSkin() {
+        Player alice = player("Alice");
+        PlayerProfile profile = alice.getPlayerProfile();
+        profile.setProperty(new ProfileProperty("textures", "red", "signed"));
+        int since = core.sent().size();
+        alice.setPlayerProfile(profile);
+        holds(heard(since, "Alice looks like Alice"), "sent");
+        same(profile.getProperties(), alice.getPlayerProfile().getProperties());
+        profile.clearProperties();
+        same(1, alice.getPlayerProfile().getProperties().size());
+        PlayerProfile other = Bukkit.createProfile(UUID.randomUUID(), "Carol");
+        alice.setPlayerProfile(other);
+        holds(heard(since, "Alice looks like Carol"), "another name");
+        same(alice.getUniqueId(), alice.getPlayerProfile().getId());
+        same("Alice", alice.getName());
+    }
+
+    /** Plugins look these up by their names, because the API does not have them. */
+    public static void membersBeyondTheApiAreFound() throws ReflectiveOperationException {
+        Player alice = player("Alice");
+        Class<?> type = alice.getClass();
+        type.getDeclaredMethod("addChannel", String.class).invoke(alice, "voice:secret");
+        holds(alice.getListeningPluginChannels().contains("voice:secret"), "added");
+        type.getDeclaredMethod("removeChannel", String.class).invoke(alice, "voice:secret");
+        holds(!alice.getListeningPluginChannels().contains("voice:secret"), "removed");
+        int since = core.sent().size();
+        type.getDeclaredMethod("refreshPlayer").invoke(alice);
+        holds(heard(since, "Alice looks like"), "sent again");
+
+        Class<?> server = Bukkit.getServer().getClass();
+        same(Bukkit.getMinecraftVersion(), server.getDeclaredMethod("getMinecraftVersion").invoke(Bukkit.getServer()));
+        Object behind = server.getMethod("getServer").invoke(Bukkit.getServer());
+        same(Bukkit.getTPS()[0], ((double[]) behind.getClass().getField("recentTps").get(behind))[0]);
+
+        ItemStack stack = new ItemStack(Material.STONE, 3);
+        Class<?> stacks = Class.forName("org.bukkit.craftbukkit.inventory.CraftItemStack");
+        Object copy = stacks.getMethod("asNMSCopy", ItemStack.class).invoke(null, stack);
+        holds(stacks.isInstance(copy) && copy.equals(stack), "a copy");
+        same(alice, ((CommandSourceStack) Class.forName("org.bukkit.craftbukkit.command.VanillaCommandWrapper")
+                .getMethod("getListener", CommandSender.class).invoke(null, alice)).getSender());
+
+        RootCommandNode<Object> root = new RootCommandNode<>();
+        root.addChild(LiteralArgumentBuilder.literal("late").build());
+        CommandNode.class.getMethod("removeCommand", String.class).invoke(root, "late");
+        holds(root.getChild("late") == null && root.getChildren().isEmpty(), "no command any more");
     }
 
     private static void payload(Player player, String channel, String data) {

@@ -50,6 +50,7 @@ import org.bukkit.plugin.messaging.StandardMessenger;
 public abstract class HostServer implements Server {
     static final String CLASS_NAME = "org.bukkit.craftbukkit.CraftServer";
     static final String COMMAND_MAP_FIELD = "commandMap";
+    private static final int TICKS_PER_SECOND = 20;
 
     /** What the tag methods of the API call a registry, where that is not simply its path. */
     private static final Map<String, String> TAG_REGISTRIES = Map.of(
@@ -72,6 +73,7 @@ public abstract class HostServer implements Server {
     private CommandHub commands;
     private HostHelpMap helpMap;
     private ConsoleCommandSender console;
+    private volatile StandIn standIn;
     private volatile boolean stopping;
     private volatile int currentTick;
 
@@ -111,10 +113,27 @@ public abstract class HostServer implements Server {
 
     final void tick(long tick) {
         currentTick = (int) tick;
+        if (standIn != null && tick % TICKS_PER_SECOND == 0) {
+            standIn.refresh(this);
+        }
     }
 
     public void syncCommands() {
         commands.treeChanged();
+    }
+
+    public Object getServer() {
+        return standIn();
+    }
+
+    private StandIn standIn() {
+        StandIn present = standIn;
+        if (present == null) {
+            present = new StandIn();
+            present.refresh(this);
+            standIn = present;
+        }
+        return present;
     }
 
     /** Methods that plugins look up on the very class of the server. */
@@ -127,6 +146,25 @@ public abstract class HostServer implements Server {
 
         public static CommandMap getCommandMap(HostServer self) {
             return self.field$commandMap();
+        }
+
+        public static Object getServer(HostServer self) {
+            return self.standIn();
+        }
+
+        public static String getMinecraftVersion(HostServer self) {
+            return self.context.version().minecraft();
+        }
+    }
+
+    /** What plugins get that go around the API for the official server, when it is not there. */
+    public static final class StandIn {
+        /** Many read how fast the server is from here. */
+        public final double[] recentTps = new double[3];
+
+        private void refresh(HostServer server) {
+            double[] now = server.getTPS();
+            System.arraycopy(now, 0, recentTps, 0, Math.min(now.length, recentTps.length));
         }
     }
 

@@ -20,6 +20,7 @@ import java.util.function.Predicate;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
 import org.bukkit.configuration.serialization.DelegateDeserialization;
+import org.bukkit.craftbukkit.inventory.CraftItemStack;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
@@ -32,7 +33,7 @@ import org.bukkit.persistence.PersistentDataContainer;
  * missing here would call itself. Components are immutable and shared, so copies are cheap.
  */
 @DelegateDeserialization(ItemStack.class)
-public final class HostStack extends ItemStack {
+public final class HostStack extends CraftItemStack {
     private static final String ENCHANTMENTS = "minecraft:enchantments";
     private static final String DAMAGE = "minecraft:damage";
 

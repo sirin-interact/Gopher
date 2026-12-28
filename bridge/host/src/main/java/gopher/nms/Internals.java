@@ -32,6 +32,8 @@ public final class Internals {
     private static final String JARS = "gopher.server.jars";
     /** The only version whose classes this package knows. */
     private static final String VERSION = "26.4.1";
+    private static final String SERVER = "server.jar";
+    private static final String NETTY = "netty-common-";
     private static volatile Internals current;
 
     private final Region region;
@@ -55,6 +57,7 @@ public final class Internals {
         List<JarScan> needed = plugins.parallelStream().map(plugin -> scan(plugin, known, logger))
                 .filter(scan -> scan != null && (scan.isLinked() || known.needsInternals(scan.plugin))).toList();
         if (needed.isEmpty() || shortage() != null) {
+            addLibraries(loader, serverFolder, logger);
             return;
         }
         Set<String> calls = new HashSet<>();
@@ -113,24 +116,51 @@ public final class Internals {
         thread.start();
     }
 
+    /** On every server plugins find what the official one brings along, such as the classes for accounts. */
+    private static void addLibraries(ApiLoader loader, Path folder, Logger logger) {
+        String list = System.getProperty(JARS);
+        if (list == null || !Files.exists(folder.resolve(list))) {
+            return;
+        }
+        try {
+            List<Path> jars = jars(folder, loader);
+            jars.removeIf(jar -> jar.endsWith(SERVER));
+            loader.add(jars);
+        } catch (IOException e) {
+            logger.log(Level.WARNING, "Plugins will not find the libraries of the official server", e);
+        }
+    }
+
     /** Leaves out the libraries that the API brings along already. */
     private static List<Path> jars(Path folder, ApiLoader loader) throws IOException {
         Set<String> known = new HashSet<>();
+        String netty = null;
         for (URL url : loader.getURLs()) {
-            known.add(artifactOf(url.getPath()));
+            String file = fileOf(url.getPath());
+            known.add(artifactOf(file));
+            if (file.startsWith(NETTY)) {
+                netty = file.substring(NETTY.length(), file.length() - ".jar".length());
+            }
         }
         List<Path> jars = new ArrayList<>();
         for (String line : Files.readAllLines(folder.resolve(System.getProperty(JARS)))) {
-            if (known.add(artifactOf(line))) {
+            String file = fileOf(line);
+            // The parts of Netty only work with each other when they are of the same version.
+            boolean fits = !file.startsWith("netty-") || netty == null || file.contains(netty);
+            if (fits && known.add(artifactOf(file))) {
                 jars.add(folder.resolve(line));
             }
         }
         return jars;
     }
 
-    private static String artifactOf(String path) {
-        String file = path.substring(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
-        return file.replaceFirst("-\\d.*", "");
+    private static String fileOf(String path) {
+        return path.substring(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
+    }
+
+    /** The name without the version. What follows stays, because it may name the system that the file is for. */
+    static String artifactOf(String file) {
+        return file.replaceFirst("\\.jar$", "").replaceFirst("-\\d[^-]*", "");
     }
 
     private void prepare() {

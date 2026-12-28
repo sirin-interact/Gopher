@@ -97,6 +97,9 @@ class HostTest {
                 "complete Alice undecided x",
                 "tree Alice",
                 "nothing",
+                "as Alice later",
+                "as Alice fresh",
+                "as Alice basic gone",
                 "disable PaperPlugin",
                 "as Alice basic again").toString());
         assertAll(
@@ -114,6 +117,7 @@ class HostTest {
                 () -> assertEquals(List.of("ServerLoadEvent STARTUP"), run.checks("event")),
                 () -> assertEquals(List.of("PaperPlugin"), run.checks("bootstrap")),
                 () -> assertEquals(List.of("made by the bootstrapper"), run.checks("origin")),
+                () -> assertEquals(List.of("run"), run.checks("fresh")),
                 () -> assertEquals(List.of("a class of PlainPlugin"), run.checks("joined")),
                 () -> assertEquals(List.of("rejected"), run.checks("getCommand")),
                 () -> assertEquals(List.of("plain [a, b] ticked true", "plain [x] ticked true"), run.checks("command")),

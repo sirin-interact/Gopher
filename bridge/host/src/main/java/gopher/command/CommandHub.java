@@ -58,6 +58,7 @@ public final class CommandHub {
     private final Map<String, Command> shortForms = new LinkedHashMap<>();
     private final SimpleCommandMap commandMap;
     private Map<String, String[]> aliases;
+    private PluginCommands registrar;
     private Runnable listener = () -> {};
     private boolean finished;
     private boolean treeChanged;
@@ -88,6 +89,9 @@ public final class CommandHub {
     }
 
     public void heartbeat() {
+        if (registrar != null && registrar.changed()) {
+            enter(registrar);
+        }
         if (known.changed() | treeChanged) {
             treeChanged = false;
             listener.run();
@@ -121,10 +125,15 @@ public final class CommandHub {
     /** Collects Brigadier commands from bootstrappers first, then from plugins. */
     public void collectPluginCommands(ReloadableRegistrarEvent.Cause cause) {
         known.values().removeIf(BrigadierCommand.class::isInstance);
-        PluginCommands registrar = HostContext.current().synthesizer().create(PluginCommands.CLASS_NAME);
+        registrar = HostContext.current().synthesizer().create(PluginCommands.CLASS_NAME);
         registrar.open(known::containsKey);
         LifecycleTypes.fireCommands(BootstrapContext.class, registrar, registrar::handleAs, cause);
         LifecycleTypes.fireCommands(Plugin.class, registrar, registrar::handleAs, cause);
+        enter(registrar);
+    }
+
+    private void enter(PluginCommands registrar) {
+        known.values().removeIf(BrigadierCommand.class::isInstance);
         Map<String, BrigadierCommand> collected = registrar.build();
         collected.values().forEach(command -> command.register(commandMap));
         known.putAll(collected);
