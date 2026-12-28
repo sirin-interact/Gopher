@@ -30,6 +30,7 @@ func addContainers(t *Table) {
 		e.Item(m.Item)
 	}, "container_set_slot")
 	Out(t, 774, func(e *Encoder, m *out.CursorItem) { e.Item(m.Item) }, "set_cursor_item")
+	Out(t, 774, func(e *Encoder, m *out.Recipes) { e.recipes(m, (*Encoder).CountedTemplate) }, "update_recipes")
 	Out(t, 774, func(e *Encoder, m *out.ContainerProperty) {
 		e.VarInt(m.Container)
 		e.I16(m.Prop)
@@ -82,7 +83,9 @@ func (e *Encoder) price(s item.Stack) {
 	}
 }
 
-func recipes(e *Encoder, m *out.Recipes) {
+func recipes(e *Encoder, m *out.Recipes) { e.recipes(m, (*Encoder).Template) }
+
+func (e *Encoder) recipes(m *out.Recipes, template func(*Encoder, item.Stack)) {
 	data, ok := m.Data.(out.RecipeData)
 	if !ok {
 		e.want("out.RecipeData", m.Data)
@@ -99,7 +102,8 @@ func recipes(e *Encoder, m *out.Recipes) {
 		for _, id := range r.Input {
 			e.ID(items, id)
 		}
-		e.itemDisplay(r.Result)
+		e.Named("minecraft:slot_display", "item_stack")
+		template(e, r.Result)
 	}
 }
 
@@ -108,9 +112,4 @@ func (e *Encoder) IDs(reg key.Key, ids []registry.ID) {
 	for _, id := range ids {
 		e.ID(reg, id)
 	}
-}
-
-func (e *Encoder) itemDisplay(s item.Stack) {
-	e.Named("minecraft:slot_display", "item_stack")
-	e.Template(s)
 }

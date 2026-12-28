@@ -56,7 +56,7 @@ func (h history[K, V]) at(protocol int32) (layouts map[K]V, missing map[K]bool) 
 	return layouts, missing
 }
 
-// NewTable returns the layouts of 26.4.1. Older versions are refused as long as one of theirs is missing.
+// NewTable returns the layouts of every version.
 func NewTable() *Table {
 	t := &Table{history[reflect.Type, outEntry]{}, history[string, func(*Decoder) in.Message]{},
 		history[key.Key, Shape]{}, history[key.Key, Shape]{}, history[string, func(*Encoder, any)]{}}

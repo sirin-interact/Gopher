@@ -58,9 +58,12 @@ final class Chunks {
             }
         }
         Map<String, Object> sent = counts(section);
-        Reflect.call(section, "recalcBlockCounts");
-        if (!counts(section).equals(sent)) {
-            throw new IllegalStateException("the section announces " + sent + " but holds " + counts(section));
+        // 1.21.11 has no count of fluids, and its own recount takes blocks with a fluid twice.
+        if (sent.size() == COUNTS.size()) {
+            Reflect.call(section, "recalcBlockCounts");
+            if (!counts(section).equals(sent)) {
+                throw new IllegalStateException("the section announces " + sent + " but holds " + counts(section));
+            }
         }
         Map<String, Object> out = new LinkedHashMap<>(sent);
         out.put("blocks", sum(states));
