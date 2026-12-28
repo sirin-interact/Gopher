@@ -467,7 +467,12 @@ func TestLostPlugins(t *testing.T) {
 		}
 		e.alice.seesBlock(built, "minecraft:air")
 		e.alice.until("her stone", func() bool { return e.alice.carries("minecraft:stone") == 64 })
+		e.alice.runs("lp user Bob info")
+		e.alice.hears("vip")
 	}
+	e.command("lp creategroup vip")
+	e.command("lp user Bob parent add vip")
+	e.says("bob now inherits permissions from vip")
 	e.alice.must("dig", e.alice.Dig(soon(t), built, geom.Up))
 	e.alice.must("take stone", e.alice.Give(0, "minecraft:stone", 64))
 	_, err := e.alice.Ping(soon(t))
