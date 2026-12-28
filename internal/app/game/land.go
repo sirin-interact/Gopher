@@ -278,7 +278,7 @@ func (g *Game) turnClocks() {
 	}
 	if now := g.levels.info.GameTime; now%heartbeat == 0 {
 		m := &out.Time{Game: now}
-		if g.dayOnly() { // which has no message without it
+		if g.dayOnly() { // no message goes out without it
 			m = g.allClocks()
 		}
 		g.publisher.Everyone(m)
@@ -296,12 +296,12 @@ func (g *Game) clockMessage(id registry.ID) out.Clock {
 
 func (g *Game) allClocks() *out.Time {
 	m := &out.Time{Game: g.levels.info.GameTime}
-	if g.dayOnly() {
-		m.Clocks = []out.Clock{g.clockMessage(registry.None)}
-		return m
-	}
-	for id := range g.clocks {
-		m.Clocks = append(m.Clocks, g.clockMessage(registry.ID(id)))
+	for i := range g.clocks {
+		id := registry.ID(i)
+		if g.dayOnly() {
+			id = registry.None
+		}
+		m.Clocks = append(m.Clocks, g.clockMessage(id))
 	}
 	return m
 }
