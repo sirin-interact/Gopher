@@ -21,6 +21,10 @@ type inbox struct {
 	err      error
 	deadline time.Time
 	timer    *time.Timer
+
+	hungry  bool // the server waits for more
+	passing int  // packets that are still with the plugins
+	open    bool // no need to take turns any more
 }
 
 func (i *inbox) init() {
@@ -57,8 +61,35 @@ func (i *inbox) Read(p []byte) (int, error) {
 		if i.err != nil {
 			return 0, i.err
 		}
+		if !i.hungry {
+			i.hungry = true
+			i.changed.Broadcast()
+		}
 		i.changed.Wait()
 	}
+}
+
+// rest waits until the server has dealt with everything so far and wants more.
+func (i *inbox) rest() {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	for i.err == nil && !i.open && (!i.hungry || i.passing > 0) {
+		i.changed.Wait()
+	}
+}
+
+func (i *inbox) expect(packets int) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.passing += packets
+	i.changed.Broadcast()
+}
+
+func (i *inbox) hurry() {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.open = true
+	i.changed.Broadcast()
 }
 
 func (i *inbox) setDeadline(t time.Time) {
@@ -85,7 +116,7 @@ func (i *inbox) put(patient bool, add func(b []byte) ([]byte, error)) error {
 	if err != nil {
 		return err
 	}
-	i.b = b
+	i.b, i.hungry = b, false
 	i.changed.Broadcast()
 	return nil
 }

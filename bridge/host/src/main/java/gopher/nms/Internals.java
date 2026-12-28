@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.Future;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -144,10 +145,21 @@ public final class Internals {
         }
     }
 
-    /** Waits until players can connect. */
-    public static void await() {
+    /** Waits until everything is there, because plugins read some of it out of fields. */
+    public static void await(Object server) {
         if (current != null) {
-            current.hollow.handle((objects, failure) -> objects).join();
+            Hollow objects = current.hollow.handle((done, failure) -> done).join();
+            if (objects != null) {
+                objects.adorn(server);
+            }
+        }
+    }
+
+    /** Runs what plugins gave the official server to do on its thread. */
+    public static void heartbeat() {
+        Internals internals = current;
+        if (internals != null && internals.hollow.state() == Future.State.SUCCESS) {
+            internals.hollow.resultNow().tick();
         }
     }
 

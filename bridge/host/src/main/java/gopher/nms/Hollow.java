@@ -2,6 +2,7 @@ package gopher.nms;
 
 import static gopher.nms.Official.allocate;
 import static gopher.nms.Official.call;
+import static gopher.nms.Official.callStatic;
 import static gopher.nms.Official.constant;
 import static gopher.nms.Official.create;
 import static gopher.nms.Official.set;
@@ -13,16 +14,21 @@ import com.google.common.collect.ImmutableMultimap;
 import gopher.live.player.HostPlayer;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelHandler;
+import java.lang.invoke.MethodHandle;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import org.bukkit.Location;
 
 /**
  * Objects of the official classes that no constructor has seen: a server, its levels and its players. They hold what
@@ -32,8 +38,13 @@ final class Hollow {
     private final OfficialData data;
     private final Object server;
     private final Object serverConnection;
+    private final HollowLevels levels;
+    private final MethodHandle processPackets;
+    /** What plugins want to run on the server thread. */
+    private final Queue<Runnable> tasks;
     private Connections connections;
 
+    @SuppressWarnings("unchecked")
     Hollow(OfficialData data, Thread serverThread) {
         this.data = data;
         server = allocate(type("server.dedicated.DedicatedServer"));
@@ -47,12 +58,66 @@ final class Hollow {
         fillCollections(players);
         set(players, "server", server);
         set(server, "playerList", players);
+        levels = new HollowLevels(data, server);
+        fillServer();
+        Object processor = create(type("network.PacketProcessor"), serverThread);
+        set(server, "packetProcessor", processor);
+        processPackets = Official.handle(processor.getClass(), "processQueuedPackets").bindTo(processor);
+        tasks = (Queue<Runnable>) Official.get(server, "processQueue");
+    }
+
+    /** What the constructor of a player asks the server for. */
+    private void fillServer() {
+        set(server, "settings", create(type("server.dedicated.DedicatedServerSettings"), Path.of("server.properties")));
+        Object features = call(constant(type("world.flag.FeatureFlags"), "REGISTRY"), "allFlags");
+        Object survival = constant(type("world.level.GameType"), "SURVIVAL");
+        set(server, "worldData", Stand.in(type("world.level.storage.WorldData"),
+                Map.of("enabledFeatures", features, "getGameType", survival)));
+        set(server, "scoreboard", create(type("server.ServerScoreboard"), server));
+        set(server, "debugSubscribers", create(type("util.debug.ServerDebugSubscribers"), server));
+        Object recipes = allocate(type("world.item.crafting.RecipeManager"));
+        fillCollections(recipes);
+        Object managers = allocate(type("server.ReloadableServerResources"));
+        set(managers, "recipes", recipes);
+        set(server, "resources", create(type("server.MinecraftServer$ReloadableResources"), null, managers));
+    }
+
+    /** The statistics and advancements of a player are not here. */
+    Object emptyStatistics() {
+        return create(type("stats.ServerStatsCounter"), server, Path.of("no", "statistics"));
+    }
+
+    static Object emptyAdvancements() {
+        Object advancements = allocate(type("server.PlayerAdvancements"));
+        fillCollections(advancements);
+        return advancements;
+    }
+
+    HollowLevels levels() {
+        return levels;
+    }
+
+    void tick() {
+        try {
+            processPackets.invokeExact();
+        } catch (Throwable e) {
+            throw Official.rethrow(e);
+        }
+        for (int left = tasks.size(); left > 0; left--) {
+            tasks.remove().run();
+        }
     }
 
     @SuppressWarnings("unchecked")
     void connect(Connections connections, ChannelFuture gate) {
         this.connections = connections;
         ((List<Object>) Official.get(serverConnection, "channels")).add(gate);
+    }
+
+    /** Fills the fields in which a real CraftServer keeps the official server. */
+    void adorn(Object craftServer) {
+        set(craftServer, "console", server);
+        set(craftServer, "playerList", Official.get(server, "playerList"));
     }
 
     Object server() {
@@ -89,6 +154,9 @@ final class Hollow {
         if (type == Set.class) {
             return new HashSet<>();
         }
+        if (type == Queue.class) {
+            return new ConcurrentLinkedQueue<>();
+        }
         String name = type.getName();
         if (!name.startsWith("it.unimi.dsi.fastutil.") && !name.startsWith("java.util.")) {
             return null;
@@ -117,12 +185,11 @@ final class Hollow {
         if (known != null) {
             return known;
         }
-        Object handle = allocate(type("server.level.ServerPlayer"));
-        set(handle, "id", player.getEntityId());
-        set(handle, "uuid", player.getUniqueId());
-        set(handle, "stringUUID", player.getUniqueId().toString());
-        set(handle, "gameProfile", profileOf(player));
-        set(handle, "server", server);
+        Object handle = create(type("server.level.ServerPlayer"), server, levels.of(player.getWorld()), profileOf(player),
+                callStatic(type("server.level.ClientInformation"), "createDefault"));
+        call(handle, "setId", player.getEntityId());
+        Location at = player.getLocation();
+        call(handle, "absSnapTo", at.getX(), at.getY(), at.getZ(), at.getYaw(), at.getPitch());
         set(handle, "bukkitEntity", player);
         Object connection = connections.connectionOf(player.getUniqueId());
         if (connection == null) {

@@ -7,6 +7,7 @@ import static gopher.nms.Official.create;
 import static gopher.nms.Official.type;
 
 import gopher.gen.Item;
+import gopher.value.block.HostBlockData;
 import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
 import gopher.value.nbt.Compound;
@@ -19,9 +20,12 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
+import java.util.Locale;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.NamespacedKey;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 
@@ -63,6 +67,10 @@ public final class Bridges {
         Object patch = host.patch().isEmpty()
                 ? constant(patches, "EMPTY") : parse(constant(patches, "CODEC"), toTag(host.patch()));
         return create(stackType, call(kind, "builtInRegistryHolder"), host.getAmount(), patch);
+    }
+
+    public static Object copy(ItemStack stack) {
+        return Stacks.unwrap(stack).clone();
     }
 
     public static ItemStack fromOfficial(Object stack) {
@@ -110,6 +118,16 @@ public final class Bridges {
 
     public static NamespacedKey fromOfficialNamespacedKey(Object key) {
         return key == null ? null : new NamespacedKey((String) call(key, "getNamespace"), (String) call(key, "getPath"));
+    }
+
+    static Object toOfficial(BlockData data) {
+        return call(constant(type("world.level.block.Block"), "BLOCK_STATE_REGISTRY"), "byId", ((HostBlockData) data).state());
+    }
+
+    /** The colour of a team, which must not have others than these. */
+    public static Object toOfficialTeamColor(NamedTextColor color) {
+        return color == null ? null
+                : constant(type("world.scores.TeamColor"), color.toString().toUpperCase(Locale.ROOT));
     }
 
     public static Object toOfficial(EquipmentSlot slot) {

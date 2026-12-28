@@ -227,6 +227,12 @@ func TestLogin(t *testing.T) {
 			decrypt, _ := crypt.NewDecrypter(secret, secret)
 			p.reader.SetDecrypter(decrypt)
 
+			// The client compresses as soon as it has agreed, before the server knows.
+			first, _ := p.frames.Append(nil, []byte("agreed"), -1)
+			both, _ := p.frames.Append(first, []byte("already compressed"), 64)
+			p.encrypt.XORKeyStream(both, both)
+			p.conn.Write(both)
+			s.want("agreed" + plus)
 			s.send("compress")
 			s.Compress(64)
 			s.threshold = 64
@@ -234,6 +240,7 @@ func TestLogin(t *testing.T) {
 			p.want("compress" + plus)
 			p.threshold = 64
 			p.reader.SetCompression(64)
+			s.want("already compressed" + plus)
 
 			long := string(bytes.Repeat([]byte("long "), 20000))
 			for range 20 {

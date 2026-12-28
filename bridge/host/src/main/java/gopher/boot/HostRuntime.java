@@ -125,6 +125,7 @@ public final class HostRuntime {
 
     /** Creates all plugins and runs onLoad. The result lists them in the order of their indexes. */
     public List<String> load() {
+        Internals.await(server);
         return plugins.load();
     }
 
@@ -138,7 +139,6 @@ public final class HostRuntime {
             return;
         }
         plugins.enable(PluginLoadOrder.POSTWORLD);
-        Internals.await();
         DefaultPermissions.registerCorePermissions();
         if (!HostSettings.PERMISSIONS_FIRST) {
             plugins.permissionFile().reload();
@@ -153,6 +153,7 @@ public final class HostRuntime {
         for (HostModule module : modules) {
             module.heartbeat(tick);
         }
+        Internals.heartbeat();
         commands().heartbeat();
         plugins.subscriptions().refresh();
     }

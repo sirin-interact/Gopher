@@ -1,6 +1,5 @@
 package gopher.nms;
 
-import gopher.relink.ConstantPool;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -9,11 +8,16 @@ import java.io.UncheckedIOException;
 import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassElement;
 import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassHierarchyResolver;
+import java.lang.classfile.ClassModel;
 import java.lang.classfile.ClassTransform;
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.FieldModel;
 import java.lang.classfile.MethodModel;
+import java.lang.classfile.Opcode;
 import java.lang.classfile.TypeKind;
+import java.lang.classfile.constantpool.ClassEntry;
+import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
@@ -35,7 +39,8 @@ import java.util.regex.Pattern;
 final class Grafts {
     private static final String TABLE = "/gopher/nms/grafts.txt";
     private static final Pattern MEMBER = Pattern.compile(
-            "(?<static>static )?(?<type>\\S+) (?<name>[\\w<>]+)(?:\\((?<parameters>.*)\\)(?: = (?<helper>\\w+)\\.(?<method>\\w+))?)?");
+            "(?<static>static )?(?<type>\\S+) (?<name>[\\w<>]+)(?:\\((?<parameters>[^)]*)\\)"
+                    + "(?: = (?:(?<helper>\\w+)\\.(?<method>\\w+)|this\\((?<passed>.*)\\)))?)?");
     private static final List<String> OFFICIAL = List.of("net.minecraft.", "com.mojang.", "org.bukkit.craftbukkit.",
             "io.papermc.paper.adventure.", "io.papermc.paper.network.");
     private static final Map<String, ClassDesc> PRIMITIVES = Map.of("void", ConstantDescs.CD_void,
@@ -45,10 +50,12 @@ final class Grafts {
 
     private enum Kind { EXISTING, CLASS, ABSTRACT, INTERFACE }
 
-    /** The helper is null for fields and abstract methods. */
-    private record Member(boolean isStatic, ClassDesc type, String name, MethodTypeDesc method, ClassDesc helper, String target) {}
+    /** The helper is null for fields, abstract methods and constructors that pass some arguments to another one. */
+    private record Member(boolean isStatic, ClassDesc type, String name, MethodTypeDesc method, ClassDesc helper,
+            String target, List<Integer> passed) {}
 
-    private record Owner(Kind kind, String superName, List<Member> members) {}
+    /** The other type is the superclass of a new class, or an interface that an existing one gets. */
+    private record Owner(Kind kind, String other, List<Member> members) {}
 
     private final Map<String, Owner> owners = new LinkedHashMap<>();
     private final Map<String, String> imports = new HashMap<>();
@@ -90,8 +97,10 @@ final class Grafts {
         MethodTypeDesc method = parameters == null ? null : MethodTypeDesc.of(type,
                 parameters.isEmpty() ? List.of() : Arrays.stream(parameters.split(", ")).map(this::type).toList());
         String helper = parts.group("helper");
+        String passed = parts.group("passed");
         return new Member(parts.group("static") != null, type, parts.group("name"), method,
-                helper == null ? null : ClassDesc.of(Grafts.class.getPackageName() + "." + helper), parts.group("method"));
+                helper == null ? null : ClassDesc.of(Grafts.class.getPackageName() + "." + helper), parts.group("method"),
+                passed == null ? null : Arrays.stream(passed.split(", ")).map(Integer::valueOf).toList());
     }
 
     private String name(String type) {
@@ -125,7 +134,7 @@ final class Grafts {
             if (owner.kind == Kind.INTERFACE) {
                 type.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_INTERFACE | ClassFile.ACC_ABSTRACT);
             } else {
-                ClassDesc parent = owner.superName == null ? ConstantDescs.CD_Object : ClassDesc.of(owner.superName);
+                ClassDesc parent = owner.other == null ? ConstantDescs.CD_Object : ClassDesc.of(owner.other);
                 int flags = ClassFile.ACC_PUBLIC | ClassFile.ACC_SUPER;
                 type.withFlags(owner.kind == Kind.ABSTRACT ? flags | ClassFile.ACC_ABSTRACT : flags).withSuperclass(parent);
                 type.withMethodBody(ConstantDescs.INIT_NAME, ConstantDescs.MTD_void, ClassFile.ACC_PUBLIC, code ->
@@ -138,15 +147,42 @@ final class Grafts {
     /** Adds the members to a class file. They replace those that have the same name and type. */
     byte[] graft(String className, byte[] classFile) {
         String parent = parents.get(className);
-        if (parent != null) {
-            return ConstantPool.renameType(classFile, owners.get(parent).superName.replace('.', '/'), parent.replace('.', '/'));
-        }
+        byte[] result = parent == null ? classFile : reparent(classFile, ClassDesc.of(parent));
         Owner owner = owners.get(className);
+        return owner == null ? result : graft(className, owner, result);
+    }
+
+    /** The present superclass becomes the one of the new parent. Only constructors name it in a way that matters. */
+    private static byte[] reparent(byte[] classFile, ClassDesc parent) {
+        ClassFile files = ClassFile.of(ClassFile.ClassHierarchyResolverOption.of(
+                ClassHierarchyResolver.ofResourceParsing(Grafts.class.getClassLoader())));
+        ClassModel model = files.parse(classFile);
+        ClassDesc former = model.superclass().orElseThrow().asSymbol();
+        ClassTransform constructors = ClassTransform.transformingMethodBodies(
+                method -> method.methodName().equalsString(ConstantDescs.INIT_NAME), (code, element) -> {
+            if (element instanceof InvokeInstruction call && call.name().equalsString(ConstantDescs.INIT_NAME)
+                    && call.opcode() == Opcode.INVOKESPECIAL && call.owner().asSymbol().equals(former)) {
+                code.invokespecial(parent, ConstantDescs.INIT_NAME, call.typeSymbol());
+            } else {
+                code.with(element);
+            }
+        });
+        return files.transformClass(model, constructors.andThen(ClassTransform.endHandler(type -> type.withSuperclass(parent))));
+    }
+
+    private static byte[] graft(String className, Owner owner, byte[] classFile) {
         ClassDesc self = ClassDesc.of(className);
         ClassTransform replace = ClassTransform.dropping(element -> owner.members.stream().anyMatch(m -> isSame(element, m)));
         ClassFile files = ClassFile.of();
-        return files.transformClass(files.parse(classFile), replace.andThen(ClassTransform.endHandler(type ->
-                owner.members.forEach(member -> add(type, self, member)))));
+        ClassModel model = files.parse(classFile);
+        return files.transformClass(model, replace.andThen(ClassTransform.endHandler(type -> {
+            if (owner.other != null) {
+                List<ClassDesc> interfaces = new ArrayList<>(model.interfaces().stream().map(ClassEntry::asSymbol).toList());
+                interfaces.add(ClassDesc.of(owner.other));
+                type.withInterfaceSymbols(interfaces);
+            }
+            owner.members.forEach(member -> add(type, self, member));
+        })));
     }
 
     private static boolean isSame(ClassElement element, Member member) {
@@ -162,10 +198,12 @@ final class Grafts {
         int flags = ClassFile.ACC_PUBLIC | (member.isStatic ? ClassFile.ACC_STATIC : 0);
         if (member.method == null) {
             type.withField(member.name, member.type, flags);
+        } else if (member.passed != null) {
+            type.withMethodBody(member.name, member.method, flags, code -> delegate(code, self, member));
         } else if (member.helper == null) {
             type.withMethod(member.name, member.method, flags | ClassFile.ACC_ABSTRACT, method -> {});
         } else if (member.name.equals(ConstantDescs.INIT_NAME)) {
-            type.withMethodBody(member.name, member.method, flags, code -> construct(code, self, member));
+            type.withMethodBody(member.name, member.method, flags, code -> construct(code, member));
         } else {
             type.withMethodBody(member.name, member.method, flags, code -> {
                 if (!member.isStatic) {
@@ -181,11 +219,27 @@ final class Grafts {
     }
 
     /** For classes that extend Object. The helper fills in the fields. */
-    private static void construct(CodeBuilder code, ClassDesc self, Member member) {
+    private static void construct(CodeBuilder code, Member member) {
         code.aload(0).invokespecial(ConstantDescs.CD_Object, ConstantDescs.INIT_NAME, ConstantDescs.MTD_void).aload(0);
         load(code, member.method, 1);
         code.invokestatic(member.helper, member.target, erased(member.method)
                 .insertParameterTypes(0, ConstantDescs.CD_Object)).return_();
+    }
+
+    /** Calls the constructor that takes only some of the arguments. */
+    private static void delegate(CodeBuilder code, ClassDesc self, Member member) {
+        code.aload(0);
+        int slot = 1;
+        List<ClassDesc> passed = new ArrayList<>();
+        for (int i = 0; i < member.method.parameterCount(); i++) {
+            TypeKind kind = TypeKind.from(member.method.parameterType(i));
+            if (member.passed.contains(i)) {
+                code.loadLocal(kind, slot);
+                passed.add(member.method.parameterType(i));
+            }
+            slot += kind.slotSize();
+        }
+        code.invokespecial(self, ConstantDescs.INIT_NAME, MethodTypeDesc.of(ConstantDescs.CD_void, passed)).return_();
     }
 
     private static void load(CodeBuilder code, MethodTypeDesc method, int first) {

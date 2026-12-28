@@ -95,7 +95,7 @@ func (c *Conn) straighten() {
 	defer c.mu.Unlock()
 	c.way = direct
 	for _, m := range c.marks {
-		c.out.add(m.record())
+		c.apply(m)
 	}
 	c.marks = nil
 }
@@ -137,7 +137,9 @@ func (c *Conn) read() {
 			return
 		}
 		c.reading.Unlock()
-		err = c.arrive(packet)
+		if err = c.arrive(packet); err == nil {
+			c.in.rest() // the server may change the format after any packet of the login
+		}
 		c.reading.Lock()
 		if err != nil {
 			return
@@ -164,13 +166,19 @@ func (c *Conn) readLegacy(first []byte) error {
 
 func (c *Conn) arrive(packet []byte) error {
 	c.mu.Lock()
-	way, threshold := c.way, c.threshold
+	way, threshold, playing := c.way, c.threshold, c.inject != nil
 	c.mu.Unlock()
-	if way != direct {
+	if way == direct {
+		return c.deliver(true, packet, threshold)
+	}
+	if playing {
 		c.hub.tell(ring.PacketIn, c.id, packet)
 		return nil
 	}
-	return c.deliver(true, packet, threshold)
+	c.in.expect(1)
+	c.hub.tell(ring.PacketIn, c.id, packet)
+	c.mark(mark{kind: packetPassed})
+	return nil
 }
 
 // deliver frames a packet for the server, which accepts one without compression whatever its size.
@@ -250,6 +258,7 @@ func (c *Conn) Playing(player [16]byte, inject func(frame []byte)) {
 	c.mu.Lock()
 	c.inject = inject
 	c.mu.Unlock()
+	c.in.hurry()
 	c.hub.tell(ring.PacketPlaying, c.id, player[:])
 }
 
@@ -282,15 +291,19 @@ type mark struct {
 	value int32
 }
 
-func (m mark) record() (recordKind, []byte) {
-	return m.kind, binary.LittleEndian.AppendUint32(nil, uint32(m.value))
+func (c *Conn) apply(m mark) {
+	if m.kind == packetPassed {
+		c.in.expect(-1)
+		return
+	}
+	c.out.add(m.kind, binary.LittleEndian.AppendUint32(nil, uint32(m.value)))
 }
 
 func (c *Conn) mark(m mark) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.way != diverted {
-		c.out.add(m.record())
+		c.apply(m)
 		return
 	}
 	c.marks = append(c.marks, m)
@@ -303,7 +316,7 @@ func (c *Conn) passed(body []byte) {
 	if len(c.marks) == 0 {
 		return
 	}
-	c.out.add(c.marks[0].record())
+	c.apply(c.marks[0])
 	c.marks = c.marks[1:]
 }
 

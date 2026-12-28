@@ -1,6 +1,7 @@
 package client
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -142,10 +143,11 @@ func (b *Bot) play(id int32) error {
 	if h == nil {
 		return nil
 	}
-	if err := h(b, b.reader); err != nil {
-		return fmt.Errorf("%s: %w", name, err)
+	err := h(b, b.reader)
+	if err == nil || b.options.Lenient && errors.Is(err, errOrder) {
+		return nil
 	}
-	return nil
+	return fmt.Errorf("%s: %w", name, err)
 }
 
 var handlers = map[string]handler{

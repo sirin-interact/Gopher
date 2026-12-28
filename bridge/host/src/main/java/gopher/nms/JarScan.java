@@ -41,7 +41,7 @@ final class JarScan {
         }
     }
 
-    /** Whether any class names an official one. */
+    /** Whether any class names an official one, be it only in the type of a method. */
     boolean isLinked() {
         return linked;
     }
@@ -81,7 +81,7 @@ final class JarScan {
                 continue;
             }
             switch (in.get(at)) {
-                case 7 -> linked |= text(in, offsets, at + 1).startsWith(INTERNALS);
+                case 1 -> linked |= ConstantOffsets.text(in, at).contains(INTERNALS);
                 case 10, 11 -> {
                     int owner = offsets[Short.toUnsignedInt(in.getShort(at + 1))];
                     if (text(in, offsets, owner + 1).startsWith(INTERNALS)) {
