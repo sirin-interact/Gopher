@@ -68,6 +68,7 @@ final class Hollow {
 
     /** What the constructor of a player asks the server for. */
     private void fillServer() {
+        set(server, "fixerUpper", callStatic(type("util.datafix.DataFixers"), "getDataFixer"));
         set(server, "settings", create(type("server.dedicated.DedicatedServerSettings"), Path.of("server.properties")));
         Object features = call(constant(type("world.flag.FeatureFlags"), "REGISTRY"), "allFlags");
         Object survival = constant(type("world.level.GameType"), "SURVIVAL");
@@ -123,6 +124,17 @@ final class Hollow {
     void adorn(Object craftServer) {
         set(craftServer, "console", server);
         set(craftServer, "playerList", Official.get(server, "playerList"));
+    }
+
+    /** Loads what the first player would have to wait for. */
+    static void warmUp() {
+        for (String name : List.of("server.level.ServerPlayer", "server.level.ServerLevel",
+                "server.network.ServerGamePacketListenerImpl", "world.item.ItemStack")) {
+            for (Class<?> type = type(name); type != null; type = type.getSuperclass()) {
+                type.getDeclaredMethods();
+                type.getDeclaredFields();
+            }
+        }
     }
 
     Object server() {

@@ -70,6 +70,7 @@ func gateFolder(t *testing.T, version string) (*kit, string) {
 func (k *kit) pluginFolder(t *testing.T, properties string, jars ...string) string {
 	t.Helper()
 	dir := k.folder(t, properties)
+	k.share(t, dir, "server")
 	for _, jar := range jars {
 		content, err := os.ReadFile(jar)
 		if err == nil {

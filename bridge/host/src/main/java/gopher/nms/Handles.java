@@ -11,6 +11,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
+import java.util.UUID;
 import java.util.stream.Stream;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
@@ -98,6 +99,14 @@ public final class Handles {
 
     public static void nothing(Object self) {}
 
+    public static boolean never(Object self) {
+        return false;
+    }
+
+    public static Object same(Object value) {
+        return value;
+    }
+
     /** Players in the game are kicked by the core. Whoever still logs in is told by the official code. */
     public static void disconnect(Object listener, Object details) {
         if (Official.hasField(listener.getClass(), "player") && Official.get(listener, "player") != null) {
@@ -138,9 +147,18 @@ public final class Handles {
         ((HostPlayer) player).listens(channel, false);
     }
 
+    public static void runCommand(Object listener, String line) {
+        ((Player) entityOf(Official.get(listener, "player"))).performCommand(line.startsWith("/") ? line.substring(1) : line);
+    }
+
     /** Lets a player say something. Signatures are of no use here. */
     public static void chat(Object listener, String text, Object message, boolean async) {
-        ((Player) entityOf(Official.get(listener, "player"))).chat(text);
+        Player player = (Player) entityOf(Official.get(listener, "player"));
+        if (Bukkit.isPrimaryThread()) {
+            player.chat(text);
+        } else {
+            Live.nextTick(() -> player.chat(text));
+        }
     }
 
     public static Object dataTag(Object container) {
@@ -192,6 +210,28 @@ public final class Handles {
 
     public static Object worldOf(Object level) {
         return Official.get(level, "bukkitWorld");
+    }
+
+    public static List<Object> playersIn(Object level) {
+        return Internals.hollow().levels().players((World) worldOf(level));
+    }
+
+    public static List<Object> players(Object playerList) {
+        return Bukkit.getOnlinePlayers().stream().map(Handles::player).toList();
+    }
+
+    public static int playerCount(Object playerList) {
+        return Bukkit.getOnlinePlayers().size();
+    }
+
+    public static Object playerById(Object playerList, UUID id) {
+        Player player = Bukkit.getPlayer(id);
+        return player == null ? null : player(player);
+    }
+
+    public static Object playerByName(Object playerList, String name) {
+        Player player = Bukkit.getPlayerExact(name);
+        return player == null ? null : player(player);
     }
 
     public static Object statistics(Object players, Object player) {

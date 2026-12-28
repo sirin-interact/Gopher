@@ -228,13 +228,19 @@ func (k *kit) folder(t *testing.T, properties string) string {
 	t.Helper()
 	dir := t.TempDir()
 	k.copyPack(t, dir)
-	if err := link(filepath.Join(k.cache, "libraries"), filepath.Join(dir, ".gopher", "cache", "libraries")); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		t.Fatal(err)
-	}
+	k.share(t, dir, "libraries")
 	if err := os.WriteFile(filepath.Join(dir, "server.properties"), []byte(testRules+properties), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return dir
+}
+
+// share gives a server folder a part of the cache, if there is one.
+func (k *kit) share(t *testing.T, dir, part string) {
+	t.Helper()
+	if err := link(filepath.Join(k.cache, part), filepath.Join(dir, ".gopher", "cache", part)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
+	}
 }
 
 // link gives a folder the files of another one. They are big, so it copies them only where links are not possible.

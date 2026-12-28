@@ -5,7 +5,6 @@ import gopher.link.Region;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import java.io.IOException;
 import java.net.InetSocketAddress;
-import java.net.MalformedURLException;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -19,6 +18,7 @@ import java.util.concurrent.Future;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import org.bukkit.World;
 import org.bukkit.command.CommandSender;
 
 /**
@@ -102,22 +102,18 @@ public final class Internals {
     }
 
     /** Leaves out the libraries that the API brings along already. */
-    private static List<URL> jars(Path folder, ApiLoader loader) throws IOException {
+    private static List<Path> jars(Path folder, ApiLoader loader) throws IOException {
         Set<String> known = new HashSet<>();
         for (URL url : loader.getURLs()) {
             known.add(artifactOf(url.getPath()));
         }
-        List<URL> jars = new ArrayList<>();
+        List<Path> jars = new ArrayList<>();
         for (String line : Files.readAllLines(folder.resolve(System.getProperty(JARS)))) {
             if (known.add(artifactOf(line))) {
-                jars.add(urlOf(folder.resolve(line)));
+                jars.add(folder.resolve(line));
             }
         }
         return jars;
-    }
-
-    private static URL urlOf(Path file) throws MalformedURLException {
-        return file.toUri().toURL();
     }
 
     private static String artifactOf(String path) {
@@ -133,6 +129,7 @@ public final class Internals {
             Hollow objects = new Hollow(data, serverThread);
             Connections connections = new Connections(region.openPackets(), protocols, objects, logger);
             objects.connect(connections, connections.listen(address.join()));
+            Hollow.warmUp();
             logger.info(String.format("Prepared server internals for plugins in %.1f s", (System.nanoTime() - begin) / 1e9));
             hollow.complete(objects);
         } catch (Throwable e) {
@@ -155,6 +152,12 @@ public final class Internals {
             if (objects != null) {
                 objects.adorn(server);
             }
+        }
+    }
+
+    public static void worldRemoved(World world) {
+        if (current != null) {
+            hollow().levels().forget(world);
         }
     }
 

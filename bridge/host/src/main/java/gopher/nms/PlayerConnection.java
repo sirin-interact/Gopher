@@ -51,6 +51,7 @@ final class PlayerConnection implements PlayerChannel.Wire {
         this.id = id;
         channel = new PlayerChannel(connections.gate(), connections.gate().localAddress(), remote, this);
         connection = create(CONNECTION, constant(type("network.protocol.PacketFlow"), "SERVERBOUND"));
+        Official.set(connection, "protocolVersion", Official.callStatic(type("SharedConstants"), "getProtocolVersion"));
     }
 
     /** Builds the pipeline like the official server. The core cuts and joins the frames, so two handlers have no work. */

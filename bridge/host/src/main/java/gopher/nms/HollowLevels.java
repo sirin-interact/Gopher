@@ -8,6 +8,7 @@ import static gopher.nms.Official.create;
 import static gopher.nms.Official.set;
 import static gopher.nms.Official.type;
 
+import gopher.live.Live;
 import java.lang.reflect.RecordComponent;
 import java.util.HashMap;
 import java.util.List;
@@ -28,6 +29,9 @@ final class HollowLevels {
     private final OfficialData data;
     private final Object server;
     private final Map<World, Object> levels = new HashMap<>();
+    private final Map<World, Crowd> crowds = new HashMap<>();
+
+    private record Crowd(int tick, List<Object> players) {}
 
     HollowLevels(OfficialData data, Object server) {
         for (String owner : List.of("world.entity.Entity", "world.level.Level", "server.level.ServerLevel", "server.MinecraftServer")) {
@@ -43,8 +47,20 @@ final class HollowLevels {
         return levels.computeIfAbsent(world, this::build);
     }
 
+    /** Plugins ask often, also from their own threads, so one answer has to do for a tick. */
+    synchronized List<Object> players(World world) {
+        int now = Live.tick();
+        Crowd known = crowds.get(world);
+        if (known == null || known.tick != now) {
+            known = new Crowd(now, world.getPlayers().stream().map(Handles::player).toList());
+            crowds.put(world, known);
+        }
+        return known.players;
+    }
+
     synchronized void forget(World world) {
         levels.remove(world);
+        crowds.remove(world);
     }
 
     private Object build(World world) {

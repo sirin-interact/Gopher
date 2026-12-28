@@ -25,6 +25,7 @@ use org.bukkit.craftbukkit.entity.CraftLivingEntity
 use org.bukkit.craftbukkit.entity.CraftPlayer
 
 in Connection
+int protocolVersion
 void channelRead0(io.netty.channel.ChannelHandlerContext, Packet) = Connections.received
 
 in ServerCommonPacketListenerImpl
@@ -54,6 +55,9 @@ void setSitting(boolean, boolean) = Handles.sit
 
 in net.minecraft.server.network.ServerGamePacketListenerImpl
 void chat(java.lang.String, net.minecraft.network.chat.PlayerChatMessage, boolean) = Handles.chat
+void handleCommand(java.lang.String) = Handles.runCommand
+void detectChatRateSpam() = Handles.nothing
+void detectCommandRateSpam() = Handles.nothing
 
 in net.minecraft.server.level.ServerChunkCache
 boolean isChunkLoaded(int, int) = LevelAccess.isChunkLoaded
@@ -94,6 +98,10 @@ org.bukkit.command.CommandSender bukkitSender
 org.bukkit.command.CommandSender getBukkitSender() = Handles.senderOf
 org.bukkit.command.CommandSender getSender() = Handles.senderOf
 
+class io.papermc.paper.command.brigadier.argument.SerializableArgumentMapper
+static boolean canMapToSerializable(com.mojang.brigadier.arguments.ArgumentType) = Handles.never
+static com.mojang.brigadier.arguments.ArgumentType serializableOrThrow(com.mojang.brigadier.arguments.ArgumentType) = Handles.same
+
 class org.bukkit.craftbukkit.command.VanillaCommandWrapper
 static CommandSourceStack getListener(org.bukkit.command.CommandSender) = Handles.commandSource
 
@@ -110,6 +118,7 @@ org.bukkit.craftbukkit.CraftWorld bukkitWorld
 org.bukkit.craftbukkit.CraftWorld getWorld() = Handles.worldOf
 
 in net.minecraft.server.level.ServerLevel
+java.util.List players() = Handles.playersIn
 void levelEvent(Entity, int, net.minecraft.core.BlockPos, int) = LevelAccess.levelEvent
 org.bukkit.craftbukkit.CraftWorld getWorld() = Handles.worldOf
 
@@ -117,6 +126,10 @@ in org.bukkit.craftbukkit.CraftWorld
 net.minecraft.server.level.ServerLevel getHandle() = Handles.level
 
 in net.minecraft.server.players.PlayerList
+java.util.List getPlayers() = Handles.players
+int getPlayerCount() = Handles.playerCount
+ServerPlayer getPlayer(java.util.UUID) = Handles.playerById
+ServerPlayer getPlayerByName(java.lang.String) = Handles.playerByName
 net.minecraft.stats.ServerStatsCounter getPlayerStats(net.minecraft.world.entity.player.Player) = Handles.statistics
 net.minecraft.server.PlayerAdvancements getPlayerAdvancements(ServerPlayer) = Handles.advancements
 
@@ -178,14 +191,50 @@ static org.bukkit.craftbukkit.inventory.CraftItemStack asCraftMirror(ItemStack) 
 static org.bukkit.craftbukkit.inventory.CraftItemStack asCraftCopy(org.bukkit.inventory.ItemStack) = Bridges.copy
 static ItemStack unwrap(org.bukkit.inventory.ItemStack) = Bridges.toOfficial
 static org.bukkit.inventory.meta.ItemMeta getItemMeta(ItemStack) = Bridges.metaOf
+static boolean setItemMeta(ItemStack, org.bukkit.inventory.meta.ItemMeta) = Constants.setMeta
 
 abstract org.bukkit.craftbukkit.inventory.CraftMetaItem extends java.lang.Object
 parent gopher.value.meta.HostMeta org.bukkit.craftbukkit.inventory.CraftMetaItem
+
+class org.bukkit.craftbukkit.inventory.CraftMetaSkull extends org.bukkit.craftbukkit.inventory.CraftMetaItem
+net.minecraft.world.item.component.ResolvableProfile profile
 
 in org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer
 net.minecraft.nbt.CompoundTag toTagCompound() = Handles.dataTag
 java.util.Map getRaw() = Handles.dataEntries
 void putAll(net.minecraft.nbt.CompoundTag) = Handles.putData
+
+abstract org.bukkit.craftbukkit.block.data.CraftBlockData extends java.lang.Object
+net.minecraft.world.level.block.state.BlockState getState() = Constants.state
+static org.bukkit.craftbukkit.block.data.CraftBlockData createData(net.minecraft.world.level.block.state.BlockState) = Constants.data
+static org.bukkit.craftbukkit.block.data.CraftBlockData fromData(net.minecraft.world.level.block.state.BlockState) = Constants.data
+
+parent gopher.value.block.HostBlockData org.bukkit.craftbukkit.block.data.CraftBlockData
+
+class org.bukkit.craftbukkit.util.CraftMagicNumbers
+static net.minecraft.world.item.Item getItem(org.bukkit.Material) = Constants.item
+static net.minecraft.world.level.block.Block getBlock(org.bukkit.Material) = Constants.block
+static org.bukkit.Material getMaterial(net.minecraft.world.item.Item) = Constants.ofItem
+static org.bukkit.Material getMaterial(net.minecraft.world.level.block.Block) = Constants.ofBlock
+
+class org.bukkit.craftbukkit.attribute.CraftAttribute
+static net.minecraft.core.Holder bukkitToMinecraftHolder(org.bukkit.attribute.Attribute) = Constants.holderOf
+static org.bukkit.attribute.Attribute minecraftHolderToBukkit(net.minecraft.core.Holder) = Constants.attribute
+
+class org.bukkit.craftbukkit.enchantments.CraftEnchantment
+static net.minecraft.core.Holder bukkitToMinecraftHolder(org.bukkit.enchantments.Enchantment) = Constants.holderOf
+static org.bukkit.enchantments.Enchantment minecraftHolderToBukkit(net.minecraft.core.Holder) = Constants.enchantment
+
+class org.bukkit.craftbukkit.potion.CraftPotionType
+static net.minecraft.core.Holder bukkitToMinecraftHolder(org.bukkit.potion.PotionType) = Constants.holderOf
+static org.bukkit.potion.PotionType minecraftHolderToBukkit(net.minecraft.core.Holder) = Constants.potion
+
+class org.bukkit.craftbukkit.potion.CraftPotionEffectType
+static net.minecraft.core.Holder bukkitToMinecraftHolder(org.bukkit.potion.PotionEffectType) = Constants.holderOf
+
+class org.bukkit.craftbukkit.potion.CraftPotionUtil
+static net.minecraft.world.effect.MobEffectInstance fromBukkit(org.bukkit.potion.PotionEffect) = Constants.effect
+static org.bukkit.potion.PotionEffect toBukkit(net.minecraft.world.effect.MobEffectInstance) = Constants.effect
 
 class org.bukkit.craftbukkit.CraftRegistry
 static RegistryAccess getMinecraftRegistry() = Handles.registries
@@ -203,7 +252,8 @@ class org.bukkit.craftbukkit.map.RenderData
 byte[] buffer
 java.util.ArrayList cursors
 
-abstract org.bukkit.craftbukkit.map.CraftMapView extends java.lang.Object
+class org.bukkit.craftbukkit.map.CraftMapView
+boolean isContextual() = Handles.never
 
 class org.bukkit.craftbukkit.CraftEquipmentSlot
 static net.minecraft.world.entity.EquipmentSlot getNMS(org.bukkit.inventory.EquipmentSlot) = Bridges.toOfficial

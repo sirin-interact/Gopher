@@ -11,15 +11,19 @@ import java.net.URLClassLoader;
 import java.net.URLConnection;
 import java.net.URLStreamHandler;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.security.CodeSigner;
 import java.security.CodeSource;
 import java.security.ProtectionDomain;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
+import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
 
 /** Defines paper-api, its libraries, the bridge and all generated classes, so package-private API types are in reach. */
 public final class ApiLoader extends URLClassLoader {
@@ -38,6 +42,8 @@ public final class ApiLoader extends URLClassLoader {
     }
 
     private volatile Adapter adapter;
+    /** Class files that the adapter changes come from here, because a signed jar on the class path is slow. */
+    private volatile List<JarFile> added = List.of();
     private final Map<String, Supplier<byte[]>> generators = new ConcurrentHashMap<>();
     private final Map<String, byte[]> generated = new ConcurrentHashMap<>();
     private final Map<String, String> services = new ConcurrentHashMap<>();
@@ -54,10 +60,14 @@ public final class ApiLoader extends URLClassLoader {
     }
 
     /** Adds jars behind the others. The adapter sees all classes that are defined from now on. */
-    public void extend(List<URL> jars, Adapter adapter) {
+    public void extend(List<Path> jars, Adapter adapter) throws IOException {
+        List<JarFile> files = new ArrayList<>();
+        for (Path jar : jars) {
+            files.add(new JarFile(jar.toFile(), false));
+            addURL(jar.toUri().toURL());
+        }
+        added = files;
         this.adapter = adapter;
-        generated.keySet().removeIf(adapter::concerns);
-        jars.forEach(this::addURL);
     }
 
     public boolean generates(String className) {
@@ -74,16 +84,31 @@ public final class ApiLoader extends URLClassLoader {
         if (generator != null) {
             return generatedBytes(className, generator);
         }
-        try (InputStream in = getResourceAsStream(className.replace('.', '/') + ".class")) {
+        String path = className.replace('.', '/') + ".class";
+        try (InputStream in = concerns(className) ? openAdded(path) : getResourceAsStream(path)) {
             return in == null ? null : adapted(className, in.readAllBytes());
         } catch (IOException e) {
             throw new UncheckedIOException("reading class " + className, e);
         }
     }
 
-    private byte[] adapted(String className, byte[] classFile) {
+    private boolean concerns(String className) {
         Adapter current = adapter;
-        return current == null || !current.concerns(className) ? classFile : current.adapt(className, classFile);
+        return current != null && current.concerns(className);
+    }
+
+    private byte[] adapted(String className, byte[] classFile) {
+        return concerns(className) ? adapter.adapt(className, classFile) : classFile;
+    }
+
+    private InputStream openAdded(String path) throws IOException {
+        for (JarFile jar : added) {
+            JarEntry entry = jar.getJarEntry(path);
+            if (entry != null) {
+                return jar.getInputStream(entry);
+            }
+        }
+        return getResourceAsStream(path);
     }
 
     // No lock here: a generator may ask for other generated classes, and class loading holds locks of its own.
@@ -103,8 +128,7 @@ public final class ApiLoader extends URLClassLoader {
             return ApiLoader.class.getClassLoader().loadClass(name);
         }
         Supplier<byte[]> generator = generators.get(name);
-        Adapter current = adapter;
-        if (generator == null && (current == null || !current.concerns(name))) {
+        if (generator == null && !concerns(name)) {
             return super.findClass(name);
         }
         byte[] bytes = classFile(name);

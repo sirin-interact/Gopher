@@ -1,0 +1,329 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/tools/bots/client"
+)
+
+// insiderVersion is the one that the plugins below were made for.
+const insiderVersion = "26.4.1"
+
+// insiders are plugins that use server internals or look at packets. try uses what a plugin is there for.
+var insiders = []struct {
+	jar, name string
+	needs     []string
+	try       func(*insider)
+}{
+	{"fancyholograms", "FancyHolograms", nil, tryHolograms},
+	{"tab", "TAB", nil, tryTabList},
+	{"packetevents", "packetevents", nil, func(*insider) {}},
+	{"grimac", "GrimAC", nil, tryAntiCheat},
+	{"protocollib", "ProtocolLib", nil, tryPacketListener},
+	{"viaversion", "ViaVersion", nil, func(*insider) {}},
+	{"nbtapi", "NBTAPI", nil, tryItemData},
+	{"simplescore", "SimpleScore", nil, tryScoreboard},
+	{"fancynpcs", "FancyNpcs", nil, tryNPCs},
+	{"axgraves", "AxGraves", nil, tryGraves},
+	{"veinminer", "Veinminer", nil, tryVeins},
+	{"interactivechat", "InteractiveChat", []string{"protocollib", "luckperms", "placeholderapi", "vaultunlocked"}, tryChatItems},
+}
+
+// innerComplaints are errors that these plugins report on every server like this one, or without their own servers.
+var innerComplaints = []string{"[missing] org.bukkit.OfflinePlayer#incrementStatistic", "ailed to check for update",
+	"[GrimAC] Failed to register Brigadier native completions"} // its library looks for a class that 26.4 has no longer
+
+// insider is a server with such a plugin and two players, of whom Alice is an operator.
+type insider struct {
+	*running
+	alice, bob     bot
+	toAlice, toBob *trace
+}
+
+// trace keeps the packets that a client got.
+type trace struct {
+	names   []string
+	mu      sync.Mutex
+	packets []packet
+}
+
+type packet struct {
+	name string
+	body []byte
+}
+
+func (t *trace) record(state string, clientbound bool, content []byte) {
+	if state != "play" || !clientbound {
+		return
+	}
+	r := wire.NewReader(content)
+	if id := int(r.VarInt()); id >= 0 && id < len(t.names) {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		t.packets = append(t.packets, packet{t.names[id], bytes.Clone(content)})
+	}
+}
+
+// has reports whether a packet with one of the names and all texts has come.
+func (t *trace) has(name string, texts ...string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return slices.ContainsFunc(t.packets, func(p packet) bool {
+		return p.name == name && !slices.ContainsFunc(texts, func(text string) bool { return !bytes.Contains(p.body, []byte(text)) })
+	})
+}
+
+func (t *trace) forget() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.packets = nil
+}
+
+func (e *insider) gets(t *trace, name string, texts ...string) {
+	e.Helper()
+	for end := time.Now().Add(patience); !t.has(name, texts...); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			e.Fatalf("no %s with %q has come", name, texts)
+		}
+	}
+}
+
+// hasSaid also finds what the server said during its start.
+func (e *insider) hasSaid(text string) {
+	e.Helper()
+	for end := time.Now().Add(patience); !strings.Contains(e.output(), text); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			e.Fatalf("the server did not say %q", text)
+		}
+	}
+}
+
+func (e *insider) enter(name string) (bot, *trace) {
+	e.Helper()
+	t := &trace{names: e.kit.data.Packets["play.clientbound"]}
+	return e.join(client.Options{Name: name, Lenient: true, Record: t.record}), t
+}
+
+func (e *insider) begin() {
+	e.Helper()
+	e.alice, e.toAlice = e.enter("Alice")
+	e.bob, e.toBob = e.enter("Bob")
+	e.alice.seesPlayer(e.bob.Position())
+	e.command("op Alice")
+	e.says("Made Alice a server operator")
+	e.alice.must("chat", e.alice.Chat("Good evening"))
+	e.bob.until("a chat message", func() bool {
+		return e.toBob.has("player_chat", "Good evening") || e.toBob.has("system_chat", "Good evening")
+	})
+}
+
+func (e *insider) end() {
+	e.Helper()
+	at := e.bob.Position()
+	e.bob.Close()
+	e.says("Bob left the game")
+	e.bob, e.toBob = e.enter("Bob")
+	if d := distance(e.bob.Position(), at); d > 1 {
+		e.Errorf("Bob comes back %.3f blocks away", d)
+	}
+	e.command("stop")
+	e.wantEnd(exitOK)
+	known := false
+	for line := range strings.Lines(e.output()) {
+		if strings.HasPrefix(line, "[") && !strings.HasSuffix(line, " WARN]: \n") { // the text of an empty one follows
+			known = slices.ContainsFunc(append(innerComplaints, knownComplaints...), func(c string) bool { return strings.Contains(line, c) })
+		}
+		bad := strings.HasPrefix(line, "\tat ") || strings.Contains(line, " ERROR]: ") || strings.Contains(line, "[missing]")
+		if bad && !known {
+			e.Errorf("the server said %s", line)
+		}
+	}
+}
+
+// insiderFolder needs GOPHER_INSIDERS, a folder with the plugins above and those they need.
+func insiderFolder(t *testing.T) (*kit, string) {
+	t.Helper()
+	jars := os.Getenv("GOPHER_INSIDERS")
+	if jars == "" || hostProgram() == "" {
+		t.Skip("GOPHER_INSIDERS is not set, or the plugin host is not built")
+	}
+	k := *endToEnd(t, insiderVersion)
+	k.args = hostOptions
+	return &k, jars
+}
+
+func TestInsidersAlone(t *testing.T) {
+	k, jars := insiderFolder(t)
+	for _, p := range insiders {
+		t.Run(p.name, func(t *testing.T) {
+			var files []string
+			for _, name := range append(slices.Clone(p.needs), p.jar) {
+				files = append(files, filepath.Join(jars, name+".jar"))
+			}
+			e := &insider{running: k.start(t, k.pluginFolder(t, "", files...))}
+			e.hasSaid("Prepared server internals for plugins")
+			e.begin()
+			p.try(e)
+			e.end()
+		})
+	}
+}
+
+// TestInsidersTogether runs several of them with the plugins of the gate, which must not notice.
+func TestInsidersTogether(t *testing.T) {
+	k, jars := insiderFolder(t)
+	_, others := gateFolder(t, insiderVersion)
+	files := []string{}
+	for _, name := range []string{"fancyholograms", "tab", "packetevents", "protocollib", "viaversion", "nbtapi", "fancynpcs"} {
+		files = append(files, filepath.Join(jars, name+".jar"))
+	}
+	for _, p := range gate {
+		files = append(files, filepath.Join(others, p.jar+".jar"))
+	}
+	e := &insider{running: k.start(t, k.pluginFolder(t, "", files...))}
+	e.begin()
+	tryHolograms(e)
+	tryTabList(e)
+	tryPacketListener(e)
+	tryNPCs(e)
+	e.end()
+}
+
+// TestLostInsiders: players whose packets pass the plugins are told why they have to leave when the plugins are gone.
+func TestLostInsiders(t *testing.T) {
+	k, jars := insiderFolder(t)
+	e := &insider{running: k.start(t, k.pluginFolder(t, "", filepath.Join(jars, "packetevents.jar")))}
+	e.begin()
+	host, err := os.FindProcess(javaBelow(e.cmd.Process.Pid))
+	if err == nil {
+		err = host.Kill()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range []bot{e.alice, e.bob} {
+		select {
+		case <-b.Done():
+		case <-time.After(startLimit):
+			t.Fatalf("%s is still there", b.Name())
+		}
+		var kicked *client.Kicked
+		if err := b.Err(); !errors.As(err, &kicked) || !strings.Contains(kicked.Reason, "restarting its plugins") {
+			t.Errorf("%s lost the connection with %v", b.Name(), err)
+		}
+	}
+	e.expect(regexp.MustCompile(`The plugins are back after \d+\.\d+ seconds`), startLimit)
+	e.alice, e.toAlice = e.enter("Alice")
+	e.bob, e.toBob = e.enter("Bob")
+	e.command("stop")
+	e.wantEnd(exitOK)
+}
+
+func tryHolograms(e *insider) {
+	e.alice.runs("hologram create text greeting")
+	e.alice.hears("Created the hologram")
+	e.alice.runs("hologram edit greeting setLine 1 Hello_everybody")
+	e.gets(e.toBob, "set_entity_data", "Hello_everybody")
+	e.toBob.forget()
+	e.alice.runs("hologram remove greeting")
+	e.gets(e.toBob, "remove_entities")
+}
+
+func tryTabList(e *insider) {
+	e.gets(e.toBob, "tab_list")
+	e.gets(e.toBob, "set_player_team")
+	e.command("tab player Bob tabprefix [VIP]")
+	e.gets(e.toAlice, "player_info_update", "[VIP]")
+	e.command("tab player Bob tagprefix [TAG]")
+	e.gets(e.toAlice, "set_player_team", "[TAG]")
+}
+
+// tryAntiCheat: the plugin follows the answers to its own pings, and a bot digs as no real client does.
+func tryAntiCheat(e *insider) {
+	e.alice.runs("grim alerts")
+	e.alice.hears("Alerts enabled")
+	e.alice.runs("grim verbose")
+	e.alice.hears("Verbose enabled")
+	e.gets(e.toBob, "ping")
+	home := e.bob.feet()
+	_ = e.bob.Dig(soon(e.T), geom.BlockPos{X: home.X + 1, Y: home.Y - 1, Z: home.Z}, geom.North)
+	e.alice.hears("Bob failed")
+}
+
+func tryPacketListener(e *insider) {
+	e.command("packet add PLAY server SYSTEM_CHAT")
+	e.says("Added listener")
+	e.command("say What a day")
+	e.says("Sent SYSTEM_CHAT[class=ClientboundSystemChatPacket")
+	e.gets(e.toBob, "system_chat", "What a day")
+}
+
+func tryItemData(e *insider) {
+	e.hasSaid("Success! This version of NBT-API is compatible with your server.")
+}
+
+func tryScoreboard(e *insider) {
+	e.gets(e.toBob, "set_objective")
+	e.gets(e.toBob, "set_display_objective")
+	e.gets(e.toBob, "set_score")
+}
+
+// tryNPCs waits because the plugin loads its characters ten seconds after the start and forgets those made before.
+func tryNPCs(e *insider) {
+	time.Sleep(11 * time.Second)
+	e.toBob.forget()
+	e.alice.runs("npc create Steve")
+	e.alice.hears("NPC Steve has been created")
+	e.gets(e.toBob, "player_info_update")
+	e.gets(e.toBob, "add_entity")
+	e.alice.runs("npc displayname Steve The_Guide")
+	e.gets(e.toBob, "set_player_team", "The_Guide")
+	e.alice.runs("npc remove Steve")
+	e.gets(e.toBob, "remove_entities")
+}
+
+func tryGraves(e *insider) {
+	time.Sleep(3 * time.Second) // the plugin prepares itself in a task
+	e.command("give Bob minecraft:diamond 5")
+	e.says("Gave 5 [Diamond] to Bob")
+	e.toAlice.forget()
+	e.command("kill Bob")
+	e.gets(e.toAlice, "set_entity_data", "Bob ", "00:0") // how long the grave stays
+}
+
+func tryVeins(e *insider) {
+	e.alice.runs("veinminer blocks add minecraft:coal_ore")
+	e.alice.hears("Added minecraft:coal_ore")
+	e.command("gamemode survival Bob")
+	at := e.bob.feet()
+	first, second := geom.BlockPos{X: at.X + 1, Y: at.Y, Z: at.Z}, geom.BlockPos{X: at.X + 1, Y: at.Y + 1, Z: at.Z}
+	for _, p := range []geom.BlockPos{first, second} {
+		e.command(fmt.Sprintf("setblock %d %d %d minecraft:coal_ore", p.X, p.Y, p.Z))
+		e.bob.seesBlock(p, "minecraft:coal_ore")
+	}
+	e.command("give Bob minecraft:diamond_pickaxe")
+	e.bob.until("a pickaxe", func() bool { return e.bob.carries("minecraft:diamond_pickaxe") == 1 })
+	e.bob.must("hold", e.bob.Hold(0))
+	e.bob.must("dig", e.bob.Dig(soon(e.T), first, geom.North))
+	e.bob.seesBlock(second, "minecraft:air")
+}
+
+func tryChatItems(e *insider) {
+	e.command("give Alice minecraft:diamond_sword")
+	e.alice.until("a sword", func() bool { return e.alice.carries("minecraft:diamond_sword") == 1 })
+	e.alice.must("hold", e.alice.Hold(0))
+	e.alice.must("chat", e.alice.Chat("look at [item]"))
+	e.gets(e.toBob, "player_chat", "diamond_sword")
+}
