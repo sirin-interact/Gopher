@@ -18,6 +18,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/tools/bots/client"
 )
 
@@ -38,6 +39,7 @@ var insiders = []struct {
 	{"fancynpcs", "FancyNpcs", nil, tryNPCs},
 	{"axgraves", "AxGraves", nil, tryGraves},
 	{"veinminer", "Veinminer", nil, tryVeins},
+	{"gsit", "GSit", nil, trySeats},
 	{"interactivechat", "InteractiveChat", []string{"protocollib", "luckperms", "placeholderapi", "vaultunlocked"}, tryChatItems},
 }
 
@@ -468,4 +470,54 @@ func tryChatItems(e *insider) {
 	e.alice.must("hold", e.alice.Hold(0))
 	e.alice.must("chat", e.alice.Chat("look at [item]"))
 	e.gets(e.toBob, "player_chat", "diamond_sword")
+}
+
+// trySeats: the plugin has entities of its own to sit on, one of them on the head of somebody else.
+func trySeats(e *insider) {
+	stand := key.Key("minecraft:armor_stand")
+	sits := func(b bot, on bool) {
+		e.Helper()
+		b.until("a seat", func() bool { return (b.Riding() != 0) == on })
+	}
+	e.command("gamemode survival @a")
+	e.alice.runs("gsit:sit")
+	sits(e.alice, true)
+	e.bob.seesCount(stand, 1)
+	e.alice.must("get off", e.alice.GetOff())
+	sits(e.alice, false)
+	e.bob.seesCount(stand, 0)
+
+	step := e.bob.feet()
+	step.X += 2
+	e.command(fmt.Sprintf("setblock %d %d %d minecraft:snow[layers=8]", step.X, step.Y, step.Z))
+	e.bob.seesBlock(step, "minecraft:snow")
+	e.bob.must("click the snow", e.bob.Press(soon(e.T), step, geom.Up))
+	sits(e.bob, true)
+	e.command("gamemode creative Alice")
+	e.alice.must("break the snow", e.alice.Dig(soon(e.T), step, geom.Up))
+	sits(e.bob, false)
+
+	e.command("tp Bob Alice")
+	e.bob.until("Alice", func() bool { return distance(e.alice.Position(), e.bob.Position()) < 1 })
+	for _, seen := range e.bob.Entities() {
+		if seen.Type == "minecraft:player" {
+			e.bob.must("sit on Alice", e.bob.Meet(seen.ID))
+		}
+	}
+	sits(e.bob, true)
+	e.bob.must("get off", e.bob.GetOff())
+	sits(e.bob, false)
+
+	e.toBob.forget()
+	e.alice.runs("lay")
+	e.gets(e.toBob, "player_info_update")
+	e.gets(e.toBob, "add_entity")
+	sits(e.alice, true)
+	e.alice.must("get up", e.alice.GetOff())
+	sits(e.alice, false)
+	e.toAlice.forget()
+	e.alice.runs("crawl")
+	e.alice.must("get up", e.alice.GetOff())
+	e.command("kill @e[type=armor_stand]")
+	e.says("No entity was found")
 }

@@ -42,7 +42,7 @@ final class Grafts {
     private static final String TABLE = "/gopher/nms/grafts.txt";
     private static final Pattern MEMBER = Pattern.compile(
             "(?<static>static )?(?<type>\\S+) (?<name>[\\w<>]+)(?:\\((?<parameters>[^)]*)\\)"
-                    + "(?: = (?:(?<helper>\\w+)\\.(?<method>\\w+)|this\\((?<passed>.*)\\)))?)?");
+                    + "(?: = (?:(?<helper>\\w+)\\.(?<method>\\w+)|this\\((?<passed>.*)\\)))?)?(?<set> = true)?");
     private static final List<String> OFFICIAL = List.of("net.minecraft.", "com.mojang.", "org.bukkit.craftbukkit.",
             "io.papermc.paper.adventure.", "io.papermc.paper.network.");
     private static final Map<String, ClassDesc> PRIMITIVES = Map.of("void", ConstantDescs.CD_void,
@@ -54,7 +54,7 @@ final class Grafts {
 
     /** The helper is null for fields, abstract methods and constructors that pass some arguments to another one. */
     private record Member(boolean isStatic, ClassDesc type, String name, MethodTypeDesc method, ClassDesc helper,
-            String target, List<Integer> passed) {}
+            String target, List<Integer> passed, boolean isSet) {}
 
     /** The others are the superclass of a new class, or interfaces that an existing one gets. Its code gets other numbers. */
     private record Owner(String name, Kind kind, List<String> others, List<Member> members, Map<Integer, Integer> numbers) {}
@@ -137,7 +137,8 @@ final class Grafts {
         String passed = parts.group("passed");
         return new Member(parts.group("static") != null, type, parts.group("name"), method,
                 helper == null ? null : ClassDesc.of(Grafts.class.getPackageName() + "." + helper), parts.group("method"),
-                passed == null ? null : Arrays.stream(passed.split(", ")).map(Integer::valueOf).toList());
+                passed == null ? null : Arrays.stream(passed.split(", ")).map(Integer::valueOf).toList(),
+                parts.group("set") != null);
     }
 
     private String name(String type) {
@@ -238,6 +239,18 @@ final class Grafts {
         ClassFile files = ClassFile.of();
         ClassModel model = files.parse(classFile);
         ClassTransform change = owner.numbers.isEmpty() ? replace : replace.andThen(renumber);
+        List<Member> set = owner.members.stream().filter(Member::isSet).toList();
+        if (!set.isEmpty()) {
+            ClassDesc parent = model.superclass().orElseThrow().asSymbol();
+            change = change.andThen(ClassTransform.transformingMethodBodies(
+                    method -> method.methodName().equalsString(ConstantDescs.INIT_NAME), (code, element) -> {
+                code.with(element);
+                if (element instanceof InvokeInstruction call && call.name().equalsString(ConstantDescs.INIT_NAME)
+                        && call.owner().asSymbol().equals(parent)) {
+                    set.forEach(field -> code.aload(0).iconst_1().putfield(self, field.name, field.type));
+                }
+            }));
+        }
         return files.transformClass(model, change.andThen(ClassTransform.endHandler(type -> {
             if (!owner.others.isEmpty()) {
                 List<ClassDesc> interfaces = new ArrayList<>(model.interfaces().stream().map(ClassEntry::asSymbol).toList());

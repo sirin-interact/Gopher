@@ -52,6 +52,41 @@ func TestOrders(t *testing.T) {
 	}
 }
 
+// TestStillEntities: a plugin moves a being that does nothing by itself.
+func TestStillEntities(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	cow, high := int32(0), Loc{}
+	r.do(func() {
+		cow, high = r.spawnCow(r.here(9, 1, 9)), r.here(9, 5, 9)
+		core := r.api.Core()
+		if err := core.EntitySetMeta(cow, "still", int8(1)); err != nil {
+			t.Fatal(err)
+		}
+		if err := core.EntitySetMeta(cow, "place", nbt.NewList(nbt.Double, high.X, high.Y, high.Z, 90.0, 0.0)); err != nil {
+			t.Fatal(err)
+		}
+		r.wantErr("a place without a turn", core.EntitySetMeta(cow, "place", nbt.NewList(nbt.Double, 1.0, 2.0, 3.0)), ErrArgument)
+		r.wantErr("a still player", core.EntitySetMeta(c.id, "still", int8(1)), ErrArgument)
+	})
+	r.ticks(20)
+	r.do(func() {
+		core := r.api.Core()
+		if at, err := core.EntityLoc(cow); err != nil || at.X != high.X || at.Y != high.Y || at.Yaw != 90 {
+			t.Errorf("the cow is at %+v instead of %+v, %v", at, high, err)
+		}
+		if err := core.EntitySetMeta(cow, "still", int8(0)); err != nil {
+			t.Error(err)
+		}
+	})
+	r.ticks(20)
+	r.do(func() {
+		if at, err := r.api.Core().EntityLoc(cow); err != nil || at.Y > high.Y-1 {
+			t.Errorf("the cow does not fall from %+v, %v", at, err)
+		}
+	})
+}
+
 func TestHomeOfPlayer(t *testing.T) {
 	r := newRig(t)
 	c := r.join("Steve")

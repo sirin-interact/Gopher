@@ -106,6 +106,8 @@ final class Hollow {
     void tick() {
         StackTwin.settle();
         TileAccess.settle();
+        LiveItems.settleAll();
+        Newcomers.tick();
         attempt(() -> {
             try {
                 processPackets.invokeExact();
@@ -236,6 +238,7 @@ final class Hollow {
             handle = call(Official.get(kind, "factory"), "create", kind, levels.of(entity.getWorld()));
             call(handle, "setUUID", entity.getUniqueId());
             set(handle, "bukkitEntity", entity);
+            set(handle, "valid", !entity.isGone());
             entity.official(handle);
         }
         return handle;
@@ -252,6 +255,8 @@ final class Hollow {
         Location at = player.getLocation();
         call(handle, "absSnapTo", at.getX(), at.getY(), at.getZ(), at.getYaw(), at.getPitch());
         set(handle, "bukkitEntity", player);
+        set(handle, "valid", true);
+        PackAccess.connect(handle, player);
         return handle;
     }
 

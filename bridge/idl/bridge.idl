@@ -83,7 +83,8 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // The type plugin makes chunks with ChunkGenerate. Its settings are such a generator for what is underneath, or nothing.
 // Some fields of entity.setMeta are orders: effect (the number of an entity event of the game), swing (a slot of equipment), explode, and respawn ({dimension,
 // pos: [I;x,y,z], yaw, pitch, forced}, or nothing). Players can be asked for locale, brand, clientViewDistance and anvilText, and take healthScale
-// (0 for none) and cooldown:GROUP (ticks). What the core does not carry out yet are sleepingIgnored and hurtDirection. BlockState is the number of a
+// (0 for none) and cooldown:GROUP (ticks). place ([x, y, z, yaw, pitch]) moves an entity that is no player without an event, and still (0 or 1) keeps its own
+// logic from doing anything. What the core does not carry out yet are sleepingIgnored and hurtDirection. BlockState is the number of a
 // block state.
 // Data for world.spawn and world.make are such fields.
 // Fields of world.get and world.set: difficulty and gameTime (numbers), hardcore, pvp, autoSave, rain, thunder (0 or 1), rainTicks, thunderTicks,

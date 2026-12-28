@@ -57,15 +57,18 @@ public final class Handles {
         return handle;
     }
 
-    /** Plugins can read from what is behind an entity that is no player. What they change there stays there. */
+    /** Plugins can read from what is behind an entity that is no player. Where it is and how it looks they can change, too. */
     public static Object entity(Object entity) {
         if (entity instanceof HostPlayer) {
             return player(entity);
         }
         HostEntity host = (HostEntity) entity;
         Object handle = Internals.hollow().entityOf(host);
-        if (Bukkit.isPrimaryThread() && !host.isGone() && !Integer.valueOf(Live.tick()).equals(Official.get(handle, "refreshed"))) {
-            Official.set(handle, "refreshed", Live.tick());
+        if (host.isGone() && (boolean) EntityAccess.get(handle, "valid")) {
+            Newcomers.farewell(handle);
+        }
+        if (Bukkit.isPrimaryThread() && !host.isGone() && !Integer.valueOf(Live.tick()).equals(EntityAccess.get(handle, "refreshed"))) {
+            EntityAccess.set(handle, "refreshed", Live.tick());
             EntityAccess.refresh(handle, host);
         }
         return handle;
@@ -282,11 +285,14 @@ public final class Handles {
     }
 
     public static Object entityOf(Object official) {
-        Object entity = Official.get(official, "bukkitEntity");
+        Object entity = EntityAccess.get(official, "bukkitEntity");
         if (entity == null) {
-            throw new IllegalStateException("this entity exists only inside the plugin that made it, not on the server");
+            if (Official.type("world.entity.player.Player").isInstance(official)) {
+                throw new IllegalStateException("this player exists only inside the plugin that made it, not on the server");
+            }
+            return Newcomers.prepare(official);
         }
-        return (HostEntity) entity;
+        return entity;
     }
 
     public static Object connectionOf(Object listener) {

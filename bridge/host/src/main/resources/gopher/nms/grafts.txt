@@ -1,5 +1,6 @@
 # Members that a real server has on top of the official classes and of the API, and who does their work here.
 #   use TYPE                         TYPE may be written without its package below
+#   TYPE NAME = true                 a field that begins with this value
 #   in TYPE                          the lines below add to an existing class, or replace members of the same name and type,
 #                                    behind "implements" come interfaces that it gets
 #   class TYPE, abstract TYPE, interface TYPE       the lines below make a new one, behind "extends" comes its superclass
@@ -70,6 +71,7 @@ in net.minecraft.world.entity.LivingEntity
 ItemStack getItemBySlot(net.minecraft.world.entity.EquipmentSlot) = PlayerAccess.item
 void setItemSlot(net.minecraft.world.entity.EquipmentSlot, ItemStack) = PlayerAccess.setItem
 void startUsingItem(net.minecraft.world.InteractionHand, boolean) = Handles.useItem
+void dismountVehicle(Entity) = Newcomers.gotOff
 
 in net.minecraft.world.entity.TamableAnimal
 void setInSittingPose(boolean, boolean) = Handles.sitInPose
@@ -80,6 +82,11 @@ void setSitting(boolean, boolean) = Handles.sit
 in net.minecraft.server.network.ServerGamePacketListenerImpl
 void chat(java.lang.String, net.minecraft.network.chat.PlayerChatMessage, boolean) = Handles.chat
 void handleCommand(java.lang.String) = Handles.runCommand
+void teleport(double, double, double, float, float) = Newcomers.teleport
+void teleport(net.minecraft.world.entity.PositionMoveRotation, java.util.Set) = Newcomers.teleport
+void teleport(org.bukkit.Location) = Newcomers.teleport
+void internalTeleport(double, double, double, float, float) = Newcomers.teleport
+void internalTeleport(net.minecraft.world.entity.PositionMoveRotation, java.util.Set) = Newcomers.teleport
 void detectChatRateSpam() = Handles.nothing
 void detectCommandRateSpam() = Handles.nothing
 
@@ -92,6 +99,18 @@ boolean destroyBlock(net.minecraft.core.BlockPos) = PlayerAccess.destroyBlock
 
 in net.minecraft.world.entity.player.Player
 void causeFoodExhaustion(float) = PlayerAccess.exhaust
+
+in net.minecraft.world.Container
+java.util.List getContents() = PackAccess.contents
+
+in net.minecraft.world.entity.player.Inventory
+int getSelectedSlot() = PackAccess.selected
+void setSelectedSlot(int) = PackAccess.select
+java.util.List getArmorContents() = PackAccess.armor
+
+in net.minecraft.world.entity.player.PlayerEquipment
+ItemStack get(net.minecraft.world.entity.EquipmentSlot) = PackAccess.worn
+ItemStack set(net.minecraft.world.entity.EquipmentSlot, ItemStack) = PackAccess.wear
 
 in net.minecraft.world.level.block.entity.BlockEntity
 java.lang.Object lentBlock
@@ -145,6 +164,11 @@ org.bukkit.craftbukkit.CraftWorld getWorld() = Handles.worldOf
 in net.minecraft.server.level.ServerLevel
 java.util.List players() = Handles.playersIn
 void levelEvent(Entity, int, net.minecraft.core.BlockPos, int) = LevelAccess.levelEvent
+void gameEvent(net.minecraft.core.Holder, net.minecraft.world.phys.Vec3, net.minecraft.world.level.gameevent.GameEvent$Context) = Newcomers.nothing
+boolean addFreshEntity(Entity, org.bukkit.event.entity.CreatureSpawnEvent$SpawnReason) = Newcomers.add
+boolean addWithUUID(Entity, org.bukkit.event.entity.CreatureSpawnEvent$SpawnReason) = Newcomers.add
+void addFreshEntityWithPassengers(Entity) = Newcomers.addAll
+boolean tryAddFreshEntityWithPassengers(Entity, org.bukkit.event.entity.CreatureSpawnEvent$SpawnReason) = Newcomers.addAll
 org.bukkit.craftbukkit.CraftWorld getWorld() = Handles.worldOf
 
 in org.bukkit.craftbukkit.CraftWorld
@@ -164,7 +188,22 @@ void markDirty(net.minecraft.network.syncher.EntityDataAccessor) = Handles.markD
 in Entity
 CraftEntity bukkitEntity
 java.lang.Object refreshed
+boolean persist = true
+boolean valid
 CraftEntity getBukkitEntity() = Handles.entityOf
+void remove(net.minecraft.world.entity.Entity$RemovalReason) = Newcomers.remove
+void remove(net.minecraft.world.entity.Entity$RemovalReason, org.bukkit.event.entity.EntityRemoveEvent$Cause) = Newcomers.remove
+void discard(org.bukkit.event.entity.EntityRemoveEvent$Cause) = Newcomers.discard
+boolean startRiding(Entity, boolean, boolean) = Newcomers.ride
+void stopRiding() = Newcomers.stopRiding
+void stopRiding(boolean) = Newcomers.stopRiding
+Entity getVehicle() = Newcomers.vehicle
+java.util.List getPassengers() = Newcomers.passengers
+Entity getFirstPassenger() = Newcomers.firstPassenger
+
+in net.minecraft.world.level.entity.PersistentEntitySectionManager
+boolean addNewEntity(net.minecraft.world.level.entity.EntityAccess) = Newcomers.add
+boolean isLoaded(java.util.UUID) = Newcomers.isLoaded
 
 in ServerPlayer
 Component listName

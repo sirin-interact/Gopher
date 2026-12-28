@@ -140,6 +140,7 @@ type Entities struct {
 	rooms     []*room          // by level index
 	byName    map[key.Key]*room
 	players   []*Player
+	leaving   []entity.ID // riders about whom the listener is asked
 	byBody    map[entity.ID]*Player
 	hangings  hangings
 	stands    stands

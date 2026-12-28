@@ -15,7 +15,7 @@ public final class PlayerAccess {
     private PlayerAccess() {}
 
     private static HostPlayer of(Object official) {
-        return Official.get(official, "bukkitEntity") instanceof HostPlayer player ? player : null;
+        return EntityAccess.get(official, "bukkitEntity") instanceof HostPlayer player ? player : null;
     }
 
     /** Plugins read much of it out of fields, so these follow the core once per tick while somebody asks. */
@@ -34,7 +34,7 @@ public final class PlayerAccess {
     /** Players and creatures that only a plugin knows keep their own items. */
     public static Object item(Object official, Object slot) {
         HostPlayer player = of(official);
-        if (player == null) {
+        if (player == null || !PackAccess.isWorn(Bridges.fromOfficialSlot(slot))) {
             return call(official, Grafts.REPLACED + "getItemBySlot", slot);
         }
         return Bridges.handleOf(player.getInventory().getItem(Bridges.fromOfficialSlot(slot)));
@@ -42,7 +42,7 @@ public final class PlayerAccess {
 
     public static void setItem(Object official, Object slot, Object stack) {
         HostPlayer player = of(official);
-        if (player == null) {
+        if (player == null || !PackAccess.isWorn(Bridges.fromOfficialSlot(slot))) {
             call(official, Grafts.REPLACED + "setItemSlot", slot, stack);
             return;
         }

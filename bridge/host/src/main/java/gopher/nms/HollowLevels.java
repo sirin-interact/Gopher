@@ -90,6 +90,7 @@ final class HollowLevels {
         set(chunks, "level", level);
         set(chunkMap, "level", level);
         set(chunkMap, "worldGenContext", worldGenContext(level));
+        set(level, "entityManager", Newcomers.manager(level));
         addBiomes(level);
         return level;
     }
