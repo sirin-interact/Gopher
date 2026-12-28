@@ -8,6 +8,7 @@ import gopher.boot.registry.WarmUp;
 import gopher.command.ClickCallbacks;
 import gopher.command.CommandHub;
 import gopher.command.HostClasses;
+import gopher.command.RemovableNodes;
 import gopher.command.HostHelpMap;
 import gopher.command.TextMessage;
 import gopher.command.VanillaArguments;
@@ -52,6 +53,7 @@ public final class HostRuntime {
 
     public HostRuntime(ApiLoader loader) {
         this.loader = loader;
+        RemovableNodes.install(loader);
         ServiceLoader.load(HostModule.class, loader).forEach(modules::add);
     }
 

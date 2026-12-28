@@ -1,0 +1,414 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
+	"github.com/sirin-interact/gopher/internal/adapter/provision"
+	"github.com/sirin-interact/gopher/tools/bots/client"
+)
+
+// outsiders are plugins that open ports of their own, talk to other services or decide who may come in. try uses what a plugin is there for.
+var outsiders = []struct {
+	jar, name string
+	since     string // the first version of the game that the plugin supports
+	needs     []string
+	files     map[string]string // in the folder of plugins, PORT stands for a free one
+	known     []string          // errors that the plugin reports on every server like this one
+	try       func(*outsider)
+}{
+	{"simple-voice-chat", "voicechat", "", nil, map[string]string{"voicechat/voicechat-server.properties": "port=PORT\nbind_address=127.0.0.1\n"},
+		[]string{"Failed to load compatibility for version"}, tryVoice},
+	{"skinsrestorer", "SkinsRestorer", "", nil, map[string]string{"SkinsRestorer/skins/red.customskin": `{"skinName":"red","value":"` + redSkin + `","signature":"c2lnbmVk","dataVersion":1}`},
+		nil, trySkins},
+	{"geyser", "Geyser-Spigot", "", nil, map[string]string{"Geyser-Spigot/config.yml": "bedrock:\n  address: 127.0.0.1\n  port: PORT\n  transport: both\n" +
+		"  webrtc-port: PORT\n  signaling:\n    stun-discovery: false\nadvanced:\n  metrics:\n    enabled: false\n"},
+		[]string{"net.minecraft.server.MinecraftServer"}, tryBedrock}, // it looks for a shorter way to the server
+	{"discordsrv", "DiscordSRV", "", nil, nil, []string{"No bot token has been set in the config"}, tryDiscord},
+	{"authmereloaded", "AuthMe", "", nil, nil, nil, tryAccounts},
+	{"libertybans", "LibertyBans", "", nil, nil, nil, tryBans},
+	{"azuvotifier", "Votifier", "", []string{"witness"}, map[string]string{"Votifier/config.yml": "host: 127.0.0.1\nport: PORT\ndebug: true\ntokens:\n  default: " + secret + "\n"},
+		[]string{"SLF4J: "}, tryVotes},
+	{"carbon", "CarbonChat", "", []string{"luckperms"}, map[string]string{"CarbonChat/config.conf": "config-version=1\nupdate-checker=false\n",
+		"CarbonChat/channels/global.conf": channelOf("global", "<display_name>: <message>"),
+		"CarbonChat/channels/staff.conf":  channelOf("staff", "[staff] <display_name>: <message>")}, nil, tryChannels},
+	{"bluemap", "BlueMap", "26.1.2", nil, nil, nil, tryMap},
+}
+
+const redSkin = "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvMCJ9fX0="
+
+func channelOf(name, format string) string {
+	return fmt.Sprintf("key=\"carbon:%s\"\nformat { basic { default_format=\"%s\" } }\nshould-register-commands=true\nradius=-1\n", name, format)
+}
+
+// outsider is a server with such a plugin. The players come when try wants them.
+type outsider struct {
+	insider
+	ports []int
+	dir   string
+}
+
+// TestOutsiders needs GOPHER_OUTSIDERS, a folder with the plugins above and those they need. They get libraries of their own from the network.
+func TestOutsiders(t *testing.T) {
+	jars := os.Getenv("GOPHER_OUTSIDERS")
+	if jars == "" || hostProgram() == "" {
+		t.Skip("GOPHER_OUTSIDERS is not set, or the plugin host is not built")
+	}
+	versions := provision.Versions()
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			for _, p := range outsiders {
+				if slices.Index(versions, p.since) > slices.Index(versions, version) {
+					continue
+				}
+				t.Run(p.name, func(t *testing.T) {
+					k := *endToEnd(t, version)
+					k.args = hostOptions
+					var files []string
+					for _, name := range append(slices.Clone(p.needs), p.jar) {
+						jar := filepath.Join(jars, name+".jar")
+						if _, err := os.Stat(jar); err != nil {
+							jar = filepath.Join(filepath.Dir(hostProgram()), "..", "testPlugins", name+".jar")
+						}
+						files = append(files, jar)
+					}
+					e := &outsider{dir: k.pluginFolder(t, "", files...)}
+					e.prepare(t, p.files)
+					e.running = k.start(t, e.dir)
+					p.try(e)
+					e.command("stop")
+					e.wantEnd(exitOK)
+					e.quiet(p.known)
+				})
+			}
+		})
+	}
+}
+
+func (e *outsider) prepare(t *testing.T, files map[string]string) {
+	t.Helper()
+	write := func(name, text string) {
+		path := filepath.Join(e.dir, "plugins", filepath.FromSlash(name))
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(text), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("bStats/config.yml", "enabled: false\n")
+	for name, text := range files {
+		for strings.Contains(text, "PORT") {
+			free, err := net.ListenPacket("udp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			port := free.LocalAddr().(*net.UDPAddr).Port
+			free.Close()
+			e.ports, text = append(e.ports, port), strings.Replace(text, "PORT", strconv.Itoa(port), 1)
+		}
+		write(name, text)
+	}
+}
+
+func (e *outsider) quiet(complaints []string) {
+	e.Helper()
+	known := false
+	for line := range strings.Lines(e.output()) {
+		if strings.HasPrefix(line, "[") && !strings.Contains(line, " ERROR]: \tat ") {
+			known = slices.ContainsFunc(complaints, func(c string) bool { return strings.Contains(line, c) })
+		}
+		bad := strings.HasPrefix(line, "\tat ") || strings.Contains(line, " ERROR]: ") || strings.Contains(line, "[missing]") || strings.Contains(line, "plugin call failed")
+		if bad && !known {
+			e.Errorf("the server said %s", line)
+		}
+	}
+}
+
+// payload returns what a client got last on a channel of plugins.
+func (t *trace) payload(channel string) []byte {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, p := range slices.Backward(t.packets) {
+		if p.name != "custom_payload" {
+			continue
+		}
+		r := wire.NewReader(p.body)
+		r.VarInt()
+		if r.String(wire.MaxString) == channel {
+			return bytes.Clone(r.Rest())
+		}
+	}
+	return nil
+}
+
+func (e *outsider) udp(port int) net.Conn {
+	e.Helper()
+	conn, err := net.Dial("udp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		e.Fatal(err)
+	}
+	e.Cleanup(func() { conn.Close() })
+	return conn
+}
+
+// ask repeats a question over UDP until somebody answers.
+func (e *outsider) ask(conn net.Conn, question []byte) []byte {
+	e.Helper()
+	answer := make([]byte, 4096)
+	var n int
+	var err error
+	for end := time.Now().Add(patience); time.Now().Before(end); {
+		if _, err = conn.Write(question); err == nil {
+			_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+			if n, err = conn.Read(answer); err == nil {
+				return answer[:n]
+			}
+		}
+	}
+	e.Fatalf("no answer from %s: %v", conn.RemoteAddr(), err)
+	return nil
+}
+
+// tryVoice logs in as the modification of a client does: a secret comes over the game, and opens the other connection.
+func tryVoice(e *outsider) {
+	e.hasSaid("Voice chat server started at 127.0.0.1:" + strconv.Itoa(e.ports[0]))
+	e.begin()
+	version, _ := strconv.Atoi(regexp.MustCompile(`Compatibility version (\d+)`).FindStringSubmatch(e.output())[1])
+	e.bob.must("register", e.bob.Payload("minecraft:register", []byte("voicechat:secret\x00voicechat:states")))
+	e.bob.must("ask", e.bob.Payload("voicechat:request_secret", binary.BigEndian.AppendUint32(nil, uint32(version))))
+	e.gets(e.toBob, "custom_payload", "voicechat:secret")
+	const key = 16
+	hello := e.toBob.payload("voicechat:secret")
+	if len(hello) < 2*key+4 || int(binary.BigEndian.Uint32(hello[key:])) != e.ports[0] {
+		e.Fatalf("the secret is %x", hello)
+	}
+	secret, id := hello[:key], hello[key+4:2*key+4]
+	block, err := aes.NewCipher(secret)
+	e.bob.must("use the secret", err)
+	box, err := cipher.NewGCM(block)
+	e.bob.must("use the secret", err)
+	nonce := make([]byte, box.NonceSize())
+	_, _ = rand.Read(nonce)
+	const magic, authenticate, accepted = 0xFF, 5, 6
+	sealed := box.Seal(nonce, nonce, slices.Concat([]byte{authenticate}, id, secret), nil)
+	w := wire.Writer{}
+	w.U8(magic)
+	w.Raw(id)
+	w.Bytes(sealed)
+	r := wire.NewReader(e.ask(e.udp(e.ports[0]), w.B))
+	if r.U8() != magic {
+		e.Fatal("the answer is not one of the voice chat")
+	}
+	answer := r.Take(int(r.VarInt()))
+	plain, err := box.Open(nil, answer[:len(nonce)], answer[len(nonce):], nil)
+	if err != nil || plain[0] != accepted {
+		e.Errorf("the voice chat answers %x, %v", plain, err)
+	}
+	// Whoever is told that he cannot take part gets a text that his client translates.
+	e.alice.must("ask", e.alice.Payload("voicechat:request_secret", binary.BigEndian.AppendUint32(nil, uint32(version)-1)))
+	e.alice.hears("message.voicechat.incompatible_version")
+}
+
+func trySkins(e *outsider) {
+	e.begin()
+	e.toAlice.forget()
+	e.toBob.forget()
+	at := e.bob.Position()
+	e.command("skin set red Bob")
+	e.gets(e.toAlice, "player_info_update", redSkin)
+	e.gets(e.toAlice, "add_entity")
+	e.alice.seesPlayer(at)
+	e.gets(e.toBob, "player_info_update", redSkin)
+	e.gets(e.toBob, "respawn")
+	e.bob.must("arrive", e.bob.Ready(soon(e.T)))
+	e.bob.walk(at.X+3, at.Z)
+	e.alice.seesPlayer(e.bob.Position())
+	e.toAlice.forget()
+	e.bob.Close()
+	e.says("Bob left the game")
+	e.bob, e.toBob = e.enter("Bob")
+	e.gets(e.toAlice, "player_info_update", redSkin)
+}
+
+// tryBedrock asks for the line of the server list that clients of the other edition show.
+func tryBedrock(e *outsider) {
+	e.hasSaid("[Geyser-Spigot] Done (")
+	e.begin()
+	const ping, pong = 1, 0x1C
+	magic := []byte{0x00, 0xFF, 0xFF, 0x00, 0xFE, 0xFE, 0xFE, 0xFE, 0xFD, 0xFD, 0xFD, 0xFD, 0x12, 0x34, 0x56, 0x78}
+	question := slices.Concat([]byte{ping}, make([]byte, 8), magic, []byte("somebody"))
+	answer := e.ask(e.udp(e.ports[0]), question)
+	if answer[0] != pong || !bytes.Contains(answer, []byte("MCPE;")) {
+		e.Errorf("the other edition gets %q", answer)
+	}
+	e.command("geyser version")
+	e.says("Geyser version")
+}
+
+func tryDiscord(e *outsider) {
+	e.hasSaid("No bot token has been set in the config; a bot token is required to connect to Discord.")
+	e.begin()
+	e.alice.runs("discord")
+	e.alice.hears("Please enter a valid token")
+}
+
+func tryAccounts(e *outsider) {
+	e.alice, e.toAlice = e.enter("Alice")
+	e.bob, e.toBob = e.enter("Bob")
+	e.bob.hears("/register")
+	at := e.bob.Position()
+	short, cancel := context.WithTimeout(e.Context(), 3*time.Second) // whoever does not log in has to leave after a while
+	_ = e.bob.WalkTo(short, at.X+2, at.Z)
+	cancel()
+	if d := distance(e.bob.Position(), at); d > 0.6 {
+		e.Errorf("Bob walks %.2f blocks before he has logged in", d)
+	}
+	e.bob.must("chat", e.bob.Chat("let me in"))
+	e.bob.runs("minecraft:me waves")
+	e.alice.runs("register apple42 apple42")
+	e.alice.hears("Successfully registered")
+	e.bob.runs("register banana42 banana42")
+	e.bob.hears("Successful login")
+	e.bob.must("chat", e.bob.Chat("here I am"))
+	e.alice.hears("here I am")
+	e.bob.runs("minecraft:me bows")
+	e.gets(e.toAlice, "player_chat", "bows")
+	if e.toAlice.has("player_chat", "let me in") || e.toAlice.has("system_chat", "let me in") || e.toAlice.has("player_chat", "waves") || e.toAlice.has("system_chat", "waves") {
+		e.Error("Bob could chat or use commands before he had logged in")
+	}
+	e.bob.walk(at.X+2, at.Z)
+	at = e.bob.Position()
+	e.bob.Close()
+	e.says("Bob left the game")
+
+	e.bob, e.toBob = e.enter("Bob")
+	e.bob.hears("/login")
+	e.bob.runs("login cherry42")
+	e.expelled(e.bob, "Wrong password")
+	e.bob, e.toBob = e.enter("Bob")
+	e.bob.hears("/login")
+	e.bob.runs("login banana42")
+	e.bob.hears("Successful login")
+	if d := distance(e.bob.Position(), at); d > 1 {
+		e.Errorf("Bob comes back %.2f blocks away", d)
+	}
+	e.bob.walk(at.X+2, at.Z)
+}
+
+func (e *outsider) expelled(b bot, why string) {
+	e.Helper()
+	select {
+	case <-b.Done():
+	case <-time.After(patience):
+		e.Fatalf("%s is still there", b.Name())
+	}
+	var kicked *client.Kicked
+	if err := b.Err(); !errors.As(err, &kicked) || !strings.Contains(kicked.Reason, why) {
+		e.Errorf("%s lost the connection with %v", b.Name(), err)
+	}
+}
+
+func tryBans(e *outsider) {
+	e.begin()
+	e.alice.runs("ban Bob stealing_diamonds")
+	e.expelled(e.bob, "stealing_diamonds")
+	if _, err := e.dial(client.Options{Name: "Bob"}); err == nil || !strings.Contains(err.Error(), "stealing_diamonds") {
+		e.Errorf("Bob is not kept out: %v", err)
+	}
+	e.alice.runs("unban Bob")
+	e.alice.hears("Unbanned Bob")
+	e.bob, e.toBob = e.enter("Bob")
+	e.alice.runs("mute Bob shouting")
+	e.bob.hears("shouting")
+	e.toAlice.forget()
+	e.bob.must("chat", e.bob.Chat("I am quiet"))
+	e.bob.hears("shouting")
+	e.alice.runs("unmute Bob")
+	e.alice.hears("Unmuted Bob")
+	e.bob.must("chat", e.bob.Chat("I am back"))
+	e.alice.hears("I am back")
+	if e.toAlice.has("player_chat", "I am quiet") || e.toAlice.has("system_chat", "I am quiet") {
+		e.Error("Alice hears Bob although he is muted")
+	}
+}
+
+// tryVotes votes like a list of servers on the web, with the second version of the protocol.
+func tryVotes(e *outsider) {
+	e.command("witness watch Votifier com.vexsoftware.votifier.model.VotifierEvent")
+	e.says("Saw the end of watch")
+	conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", e.ports[0]))
+	if err != nil {
+		e.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(patience))
+	in := bufio.NewReader(conn)
+	greeting, err := in.ReadString('\n')
+	challenge, ok := strings.CutPrefix(strings.TrimSpace(greeting), "VOTIFIER 2 ")
+	if err != nil || !ok {
+		e.Fatalf("Votifier greets with %q, %v", greeting, err)
+	}
+	vote, _ := json.Marshal(map[string]any{"username": "Alice", "serviceName": "a list", "address": "127.0.0.1", "timestamp": time.Now().UnixMilli(), "challenge": challenge})
+	sum := hmac.New(sha256.New, []byte(secret))
+	sum.Write(vote)
+	message, _ := json.Marshal(map[string]string{"payload": string(vote), "signature": base64.StdEncoding.EncodeToString(sum.Sum(nil))})
+	const magic = 0x733A
+	packet := binary.BigEndian.AppendUint16(nil, magic)
+	packet = binary.BigEndian.AppendUint16(packet, uint16(len(message)))
+	if _, err := conn.Write(append(packet, message...)); err != nil {
+		e.Fatal(err)
+	}
+	if answer, err := in.ReadString('}'); err != nil || !strings.Contains(answer, `"ok"`) {
+		e.Errorf("Votifier answers %q, %v", answer, err)
+	}
+	e.says("Saw the event VotifierEvent")
+}
+
+func tryChannels(e *outsider) {
+	for _, permission := range []string{"channel.global", "channel.global.see", "channel.global.speak", "whisper", "whisper.send", "whisper.receive", "whisper.reply"} {
+		e.command("lp group default permission set carbon." + permission + " true")
+		e.says("Set carbon." + permission + " to true for default")
+	}
+	e.begin()
+	e.alice.must("chat", e.alice.Chat("in style"))
+	e.bob.hears("Alice: in style")
+	e.alice.runs("whisper Bob a secret")
+	e.bob.hears("a secret")
+	e.bob.runs("reply me too")
+	e.alice.hears("me too")
+	e.alice.runs("channel staff")
+	e.alice.hears("You are now messaging staff")
+	e.toBob.forget()
+	e.alice.must("chat", e.alice.Chat("only for us"))
+	e.alice.hears("[staff] Alice: only for us")
+	if e.toBob.has("player_chat", "only for us") || e.toBob.has("system_chat", "only for us") {
+		e.Error("Bob reads the channel of others")
+	}
+}
+
+// tryMap stops where the plugin asks its operator to agree to a download.
+func tryMap(e *outsider) {
+	e.says("You must accept the required file download in order for BlueMap to work!")
+	e.begin()
+	e.command("bluemap")
+	e.says("BlueMap")
+}

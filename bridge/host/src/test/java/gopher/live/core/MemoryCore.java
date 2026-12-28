@@ -78,6 +78,7 @@ public final class MemoryCore implements Link {
     private static final int CONSOLE = -2;
     private static final int OWN_VIEW = 0;
     private static final int DEEPEST = 256;
+    private static final int SET_PROFILE = 450;
 
     /** What came back from the handlers of an event. */
     public record Answer(int mask, In changed) {
@@ -805,7 +806,12 @@ public final class MemoryCore implements Link {
             }
             case 3 -> runRare(op, in, out);
             case 4 -> {
-                if (op < 490) {
+                if (op == SET_PROFILE) {
+                    String login = entity(in.i32()).login;
+                    in.uuid();
+                    tell(login + " looks like " + in.str());
+                    in.list(property -> property.str() + property.str() + property.opt(In::str));
+                } else if (op < 490) {
                     boards.run(op, in, out);
                 } else {
                     runEdits(op, in, out);

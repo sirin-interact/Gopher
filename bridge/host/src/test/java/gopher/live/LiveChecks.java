@@ -61,6 +61,7 @@ public final class LiveChecks {
             LockSupport.parkNanos(Duration.ofMillis(300).toNanos());
             finished.set(!Thread.currentThread().isInterrupted());
         });
+        ticks(1);
         try {
             begun.await();
         } catch (InterruptedException e) {

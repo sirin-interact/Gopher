@@ -20,6 +20,12 @@ cef70caf532833c9ab8f41f74773ce22c08bf503fad215c9c2ee1e9db87e759e 2618793 com/mys
 22fa74761f6e35c8c88972f35cf65664566b922dd73d3424528e97c34278fa79 904505 io/netty/netty-common/4.2.19.Final/netty-common-4.2.19.Final.jar https://repo.maven.apache.org/maven2/
 8b469cf23ddf21ba84291f4dff470d2277a28deac95e7084b0ff2ce853e58276 590897 io/netty/netty-handler/4.2.19.Final/netty-handler-4.2.19.Final.jar https://repo.maven.apache.org/maven2/
 3ded47536faeb3c4c544a84871d82f461511589afb2a892a180ca425f281363e 32977 io/netty/netty-resolver/4.2.19.Final/netty-resolver-4.2.19.Final.jar https://repo.maven.apache.org/maven2/
+4d96ba8dd98ace998f6ae7bfe53ae9e581bd92ad2f7ebe5bd994d1a24306db7e 159425 io/netty/netty-transport-classes-epoll/4.2.19.Final/netty-transport-classes-epoll-4.2.19.Final.jar https://repo.maven.apache.org/maven2/
+e1decb5bf69a45118dd8b7fa7ac815462275c5055f75959b7a8d5383196b9ae9 117030 io/netty/netty-transport-classes-kqueue/4.2.19.Final/netty-transport-classes-kqueue-4.2.19.Final.jar https://repo.maven.apache.org/maven2/
+e3e69412243f28942dac2d1772e5be72302cc0123fd58a31f357e1eef9d2bfa5 43865 io/netty/netty-transport-native-epoll/4.2.19.Final/netty-transport-native-epoll-4.2.19.Final-linux-aarch_64.jar https://repo.maven.apache.org/maven2/
+3dd01532f34540676c9e0153f96a44c78a73f2b0118ef46cb14247e512dde76b 42362 io/netty/netty-transport-native-epoll/4.2.19.Final/netty-transport-native-epoll-4.2.19.Final-linux-x86_64.jar https://repo.maven.apache.org/maven2/
+b4f35ac20ed23100af364e5ce895a62c8940a755ecc8d2f15562dbecfa8588f2 29394 io/netty/netty-transport-native-kqueue/4.2.19.Final/netty-transport-native-kqueue-4.2.19.Final-osx-aarch_64.jar https://repo.maven.apache.org/maven2/
+a9996715c0d43c35d948ee33e60cec9783e36bda16fed74e01d33d4d4089f7fd 28624 io/netty/netty-transport-native-kqueue/4.2.19.Final/netty-transport-native-kqueue-4.2.19.Final-osx-x86_64.jar https://repo.maven.apache.org/maven2/
 341e91b8e69e6b7d92c353c845ffd91f34e921b7186254c176a64c7089b3e721 46874 io/netty/netty-transport-native-unix-common/4.2.19.Final/netty-transport-native-unix-common-4.2.19.Final.jar https://repo.maven.apache.org/maven2/
 d82d4e200456b8c5d8a1647a3724603f80616e5b35b9ada6e7a20d048f175075 552273 io/netty/netty-transport/4.2.19.Final/netty-transport-4.2.19.Final.jar https://repo.maven.apache.org/maven2/
 c577b181c11a8674310e56c92a91e31c010b7f04c9bd10b91c3be18374401070 2811197 io/papermc/paper/paper-api/1.21.11-R0.1-SNAPSHOT/paper-api-1.21.11-R0.1-20261212.192922-92.jar https://repo.papermc.io/repository/maven-public/

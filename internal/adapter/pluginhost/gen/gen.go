@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x5601b6bf5861808c
+const Schema uint64 = 0x7607aaf7cc1f616
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -684,6 +684,7 @@ var ops = [493]Op{
 	419: {Name: "board.removeTeam", Thread: Sync, Oneway: false, run: opBoardRemoveTeam},
 	420: {Name: "board.members", Thread: Sync, Oneway: false, run: opBoardMembers},
 	421: {Name: "player.board", Thread: Sync, Oneway: false, run: opPlayerBoard},
+	450: {Name: "player.setProfile", Thread: Main, Oneway: false, run: opPlayerSetProfile},
 	490: {Name: "block.edit", Thread: Main, Oneway: false, run: opBlockEdit},
 	491: {Name: "block.react", Thread: Main, Oneway: false, run: opBlockReact},
 	492: {Name: "block.fit", Thread: Main, Oneway: false, run: opBlockFit},
@@ -2642,6 +2643,16 @@ func opPlayerBoard(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 		return err
 	}
 	err := core.PlayerBoard(p, b)
+	res.Reset()
+	return err
+}
+
+func opPlayerSetProfile(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, profile := args.I32(), readProfile(args)
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.PlayerSetProfile(p, profile)
 	res.Reset()
 	return err
 }

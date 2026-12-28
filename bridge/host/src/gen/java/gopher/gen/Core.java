@@ -1813,6 +1813,16 @@ public final class Core {
         port.call(421);
     }
 
+    /** Op 450, main. */
+    public void playerSetProfile(int p, Profile profile) {
+        Stack.check(450);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(p);
+        Profile.write(req, profile);
+        port.call(450);
+    }
+
     /** Op 490, main, loads. */
     public int[] blockEdit(int w, List<Cells> list) {
         Stack.check(490);

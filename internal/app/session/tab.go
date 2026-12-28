@@ -1,6 +1,8 @@
 package session
 
 import (
+	"cmp"
+
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -22,7 +24,7 @@ const (
 const hatLayer = 1 << 6 // of in.Settings.SkinParts
 
 func (p *Player) entry() out.InfoEntry {
-	return out.InfoEntry{ID: p.profile.ID, Name: p.profile.Name, Properties: p.profile.Properties, Mode: int32(p.mode), Listed: true,
+	return out.InfoEntry{ID: p.profile.ID, Name: cmp.Or(p.tab.name, p.profile.Name), Properties: p.profile.Properties, Mode: int32(p.mode), Listed: true,
 		Latency: p.latency.Load(), Shown: p.tab.shown, Order: p.tab.order, Hat: p.tab.hat}
 }
 
@@ -91,6 +93,35 @@ func (p *Player) SetTabName(name *text.Text) {
 func (p *Player) SetTabOrder(order int32) {
 	p.tab.order = order
 	p.tabChanged(tabOrder)
+}
+
+// SetProfile changes the name and the skin that clients show. The account, its data and its rights stay the same.
+func (p *Player) SetProfile(name string, properties []out.Property) {
+	if p.gone {
+		return
+	}
+	p.tab.name, p.profile.Properties = name, properties
+	p.dropCard()
+	if !p.tab.ready { // nobody has seen the player yet
+		return
+	}
+	// Clients read the skin when they first show somebody, so all of them have to begin again, also the one of the player.
+	p.tell(&out.PlayerInfoRemove{IDs: [][16]byte{p.profile.ID}})
+	for _, other := range p.s.players {
+		p.introduce(other)
+	}
+	p.s.opt.Publisher.Renew(p.level, p.body)
+	p.spawn(KeepAttributes | KeepMetadata)
+	p.settle()
+	for _, id := range [...]entity.ID{p.body.Vehicle, p.body.ID} {
+		if e := p.level.Ents.ByID(id); e != nil && len(e.Riders) > 0 {
+			m := &out.Passengers{ID: int32(id)}
+			for _, r := range e.Riders {
+				m.Riders = append(m.Riders, int32(r))
+			}
+			p.viewer.Send(m)
+		}
+	}
 }
 
 // latencies returns the message that brings the latencies of a list up to date, without the players that to does not see.

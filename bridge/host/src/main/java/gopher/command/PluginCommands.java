@@ -24,6 +24,8 @@ import java.util.function.Predicate;
 /** The registrar that handlers of LifecycleEvents.COMMANDS receive. A new one is made whenever the event fires. */
 public abstract class PluginCommands implements Commands {
     static final String CLASS_NAME = "gopher.impl.PluginCommands";
+    /** Command libraries clear it for a moment, because Paper takes commands after the event only then. */
+    static final String CLOSED_FIELD = "invalid";
     private static final String ARGUMENTS = "args";
     private static final String[] NO_ARGUMENTS = {};
 
@@ -34,6 +36,8 @@ public abstract class PluginCommands implements Commands {
     private final Map<String, Registration> registrations = new LinkedHashMap<>();
     private Predicate<String> taken = label -> false;
     private PluginMeta current;
+    private boolean late;
+    private int labels;
 
     /** Labels for which the predicate holds belong to other commands, aliases do not replace them. */
     void open(Predicate<String> takenLabels) {
@@ -44,8 +48,16 @@ public abstract class PluginCommands implements Commands {
         current = owner;
     }
 
-    /** The final commands. Nodes that plugins put into the dispatcher themselves belong to nobody. */
+    /** Whether plugins have added or removed commands since the last build. */
+    boolean changed() {
+        return late || labels != dispatcher.getRoot().getChildren().size();
+    }
+
+    /** The commands. Nodes that plugins put into the dispatcher themselves belong to nobody. */
     Map<String, BrigadierCommand> build() {
+        registrations.keySet().removeIf(label -> dispatcher.getRoot().getChild(label) == null);
+        labels = dispatcher.getRoot().getChildren().size();
+        late = false;
         CommandDispatcher<CommandSourceStack> complete = new CommandDispatcher<>();
         Map<String, BrigadierCommand> commands = new LinkedHashMap<>();
         for (CommandNode<CommandSourceStack> direct : dispatcher.getRoot().getChildren()) {
@@ -105,6 +117,7 @@ public abstract class PluginCommands implements Commands {
             dispatcher.getRoot().addChild(copy);
         }
         registrations.put(label, new Registration(copy, owner, description));
+        late = true;
         labels.add(label);
     }
 

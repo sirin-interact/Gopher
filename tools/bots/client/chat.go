@@ -163,6 +163,17 @@ func (b *Bot) SignedCommand(line string) error {
 	})
 }
 
+// Payload sends a message on a channel of plugins.
+func (b *Bot) Payload(channel string, data []byte) error {
+	return b.act(func() error {
+		b.send("custom_payload", func(w *wire.Writer) {
+			w.String(channel)
+			w.Raw(data)
+		})
+		return nil
+	})
+}
+
 // Complete asks for the words that can follow a command, written with its slash.
 func (b *Bot) Complete(ctx context.Context, line string) ([]string, error) {
 	if err := checkLine(line); err != nil {
