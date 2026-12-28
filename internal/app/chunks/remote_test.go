@@ -16,9 +16,9 @@ func withRemote(parallel int, before func()) (*remote, func(*fixture)) {
 }
 
 // bare has a level but no chunks, not even those of the spawn.
-func bare(t *testing.T, prepare func(*fixture)) *fixture {
+func bare(t *testing.T, prepare ...func(*fixture)) *fixture {
 	t.Helper()
-	f := newFixture(t, prepare)
+	f := newFixture(t, prepare...)
 	f.Service.info = &f.info
 	must(t, f.addLevel(f.info.Dimensions[0]))
 	return f
@@ -62,7 +62,7 @@ func imageOf(t *testing.T, f *fixture, p geom.ChunkPos) *world.Image {
 func (f *fixture) unmade() int {
 	f.loads.mu.Lock()
 	defer f.loads.mu.Unlock()
-	return len(f.loads.unmade)
+	return len(f.loads.making.queue)
 }
 
 func TestRemoteGeneratorMakesTheClosestFirst(t *testing.T) {

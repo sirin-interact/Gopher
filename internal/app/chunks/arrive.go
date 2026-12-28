@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/light"
@@ -112,7 +113,7 @@ func (s *Service) arrive(r *request) {
 	c.request = nil
 	s.loading--
 	err := r.err
-	if err == nil && c.loads == 0 && !r.fresh { // its place in the light phase is worth more to others
+	if err == nil && c.loads == 0 && !r.column.Dirty { // its place in the light phase is worth more to others
 		r.column.Release()
 		delete(lv.chunks, c.pos)
 		return
@@ -151,7 +152,16 @@ func (s *Service) join(lv *level, c *chunk, r *request) error {
 	s.quota--
 	s.joined++
 	s.opt.Entities.Load(lv.Level, c.pos, r.mobs)
+	c.raw = s.opt.Settle != nil && c.column.Status == world.Full && hasMarks(c.column)
 	lv.settle(c, true)
+	s.findRaw(lv, c)
+	if s.arrival != nil {
+		s.progress()
+	}
+	if s.stalled && r.errand.lane != nil {
+		s.stalled = false
+		s.log.Infof("Land can be made again")
+	}
 	if c.column.Status == world.Full {
 		s.opt.Listener.ChunkLoaded(lv.Level, c.pos, r.fresh)
 	}
@@ -179,8 +189,14 @@ func (s *Service) answer(lv *level, c *chunk, err error) {
 // report logs a failure the first time. A generator that fails usually fails everywhere, so it is quoted once per message.
 func (s *Service) report(lv *level, c *chunk, err error) {
 	var no refused
+	var down port.Unavailable
 	switch {
 	case errors.Is(err, ErrStorage), errors.Is(err, context.Canceled):
+	case errors.As(err, &down):
+		if !s.stalled {
+			s.stalled = true
+			s.log.Errorf("New land and land from older versions has to wait, everything else can be played: %v", down)
+		}
 	case errors.Is(err, world.ErrFull):
 		s.warnMemory()
 	case errors.As(err, &no):
@@ -309,38 +325,67 @@ var (
 	ErrBusy   = errors.New("too many calls are waiting for the server")
 )
 
-// peek produces a chunk for one reader instead of the world.
+// peek produces a chunk for one reader instead of the world. The reader himself waits for other processes.
 func (l *loader) peek(ctx context.Context, lv *level, p geom.ChunkPos, create bool) (*world.Column, error) {
-	may := func() bool { return create }
-	if err := l.enter(ctx); err != nil {
-		return nil, err
-	}
-	c, err := l.serve(ctx, func(ctx context.Context, k *light.Worker, slice func()) (c *world.Column, err error) {
-		if lv.parallel == 0 {
-			c, _, _, err = l.produce(ctx, lv, p, k, may, slice)
-		} else if c, _, err = l.read(ctx, lv, p, may); c != nil {
+	type step = func(context.Context, *light.Worker, func()) (*world.Column, error)
+	settle := func(c *world.Column, err error, k *light.Worker, slice func()) (*world.Column, error) {
+		if c, err = usable(lv, c, err, create); c != nil {
 			slice()
 			l.complete(c, k, slice)
 		}
 		return c, err
+	}
+	visit := func(ask func(context.Context) error, rest step) (*world.Column, error) {
+		if err := l.enter(ctx); err != nil {
+			return nil, err
+		}
+		fault, err := safely(ctx, ask)
+		if err != nil && fault == nil {
+			l.leave()
+			return nil, err
+		}
+		return l.serve(ctx, func(ctx context.Context, k *light.Worker, slice func()) (*world.Column, error) {
+			if fault != nil {
+				panic(fault)
+			}
+			return rest(ctx, k, slice)
+		})
+	}
+	nothing := func(context.Context) error { return nil }
+
+	var later *port.Later
+	c, err := visit(nothing, func(ctx context.Context, k *light.Worker, slice func()) (c *world.Column, err error) {
+		if c, _, later, err = l.read(ctx, lv, p); later != nil {
+			return nil, nil
+		}
+		return settle(c, err, k, slice)
 	})
+	if err == nil && later != nil {
+		c, err = visit(later.Wait, func(_ context.Context, k *light.Worker, slice func()) (*world.Column, error) {
+			c, _, err := later.Finish()
+			return settle(c, err, k, slice)
+		})
+	}
 	if c != nil || err != nil {
 		return c, err
 	}
-	if err := l.enter(ctx); err != nil {
-		return nil, err
+	produce := func(ctx context.Context) (err error) {
+		c, _, err = l.generate(ctx, lv, p)
+		return err
 	}
-	c, _, fault, err := l.ask(ctx, lv, p)
-	if err != nil && fault == nil {
-		l.leave()
-		return nil, err
-	}
-	return l.serve(ctx, func(_ context.Context, k *light.Worker, slice func()) (*world.Column, error) {
-		if fault != nil {
-			panic(fault)
-		}
+	finish := func(_ context.Context, k *light.Worker, slice func()) (*world.Column, error) {
 		l.complete(c, k, slice)
 		return c, nil
+	}
+	if lv.parallel > 0 {
+		return visit(produce, finish)
+	}
+	return visit(nothing, func(ctx context.Context, k *light.Worker, slice func()) (*world.Column, error) {
+		if err := produce(ctx); err != nil {
+			return nil, err
+		}
+		slice()
+		return finish(ctx, k, slice)
 	})
 }
 
