@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -27,6 +28,7 @@ const (
 	coolPlayers  = 10
 	retryPortal  = 100 // ticks after nothing was found behind a portal
 	forgetPortal = 40
+	leftPortal   = 2 // ticks without a touch after which a player has gone out again
 	netherReach  = 16
 	searchLimit  = 10 * time.Second
 	arrivalYaw   = 90
@@ -60,7 +62,11 @@ func (o others) InPortal(e *entity.Entity, at blocks.Place) {
 		x = &passage{}
 		g.portals.by[e.ID] = x
 	}
-	if x.last == g.thisTick() || x.away {
+	if x.last == g.thisTick() {
+		return
+	}
+	if x.away {
+		x.last = g.thisTick()
 		return
 	}
 	if x.last+1 != g.thisTick() {
@@ -145,6 +151,7 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 		g.throughEnd(e, to, stay)
 		return
 	}
+	_, isPlayer := e.Logic.(*entities.Player)
 	scale := cmp.Or(at.Level.Dim.Coord, 1) / cmp.Or(to.dim.Coord, 1)
 	half := to.border.Size/2 - 16
 	near := geom.Vec3{
@@ -162,10 +169,13 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 	g.seekPortal(way, func(found *geom.BlockPos, err error) {
 		e := at.Level.Ents.ByID(id)
 		if x.away = false; e == nil || err != nil || found == nil && !way.Create {
-			if stay(); err != nil {
+			if stay(); isNews(err) {
 				g.log.Warnf("Nothing is behind the portal at %d %d %d: %v", at.Pos.X, at.Pos.Y, at.Pos.Z, err)
 			}
 			return
+		}
+		if isPlayer && x.last+leftPortal < g.thisTick() {
+			return // the land took so long that the player has left
 		}
 		if found == nil {
 			axis := block.AxisZ
@@ -182,6 +192,9 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 		g.comeOut(e, at.Pos, way.To.Level, *found, x)
 	})
 }
+
+// isNews reports whether nobody has told the operator yet why chunks are missing.
+func isNews(err error) bool { return err != nil && !errors.As(err, new(port.Unavailable)) }
 
 // seekPortal looks for the closest portal around a place and calls done when its chunk is loaded, or those where one can be built.
 func (g *Game) seekPortal(way plugapi.Passage, done func(*geom.BlockPos, error)) {
@@ -345,13 +358,27 @@ func (g *Game) throughEnd(e *entity.Entity, to *land, stay func()) {
 	place := entities.Place{Level: to.level, Rot: geom.Rot{Yaw: arrivalYaw}}
 	middle := block.At(geom.Vec3{X: 100, Y: 49})
 	p, isPlayer := e.Logic.(*entities.Player)
+	who := g.personOf(e)
+	if isPlayer = isPlayer && who != nil && who.session != nil; isPlayer {
+		who.session.Hold() // there may be lava below the portal
+	}
 	if to.dim.Key != theEnd {
 		middle = g.levels.info.Spawn
 	}
 	g.withChunks(to.level, middle.Chunk(), 1, func(err error) {
 		e := from.Ents.ByID(id)
-		if x.away = false; e == nil || err != nil {
-			if stay(); err != nil {
+		if x.away = false; isPlayer {
+			if !who.session.Held() {
+				return // somebody has sent the player elsewhere
+			}
+			defer func() {
+				if who.session.Held() {
+					who.session.Put()
+				}
+			}()
+		}
+		if e == nil || err != nil {
+			if stay(); isNews(err) {
 				g.log.Warnf("Nothing is behind the end portal: %v", err)
 			}
 			return
