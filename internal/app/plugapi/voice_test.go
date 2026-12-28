@@ -85,12 +85,15 @@ func TestMessages(t *testing.T) {
 		}
 		c.forget()
 		ask(func(core Core) {
-			must(core.WorldSound(Loc{X: 8, Z: 8}, "a:b", 1, 1, 1, 6, nil))
+			must(core.WorldSound(Loc{X: 8, Z: 8}, "block.chest.open", 1, 1, 1, 6, nil))
 			must(core.WorldSound(Loc{X: 500, Z: 8}, "a:b", 1, 1, 1, 7, nil))
 			must(core.PlayerBorder(c.id, nil))
 			must(core.PlayerTitle(c.id, nil, nil, 0, 0, 0, true))
 		})
 		r.ticks(2)
+		if m := last[*out.Sound](c); m.Name != "minecraft:block.chest.open" {
+			t.Errorf("the short name of a sound became %q", m.Name)
+		}
 		if n := count[*out.Sound](c); n != 1 || last[*out.Border](c).From != 100 || !last[*out.Title](c).Reset {
 			t.Errorf("%d sounds, border %+v", n, last[*out.Border](c))
 		}
