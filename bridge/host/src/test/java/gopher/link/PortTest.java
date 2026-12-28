@@ -22,6 +22,7 @@ import gopher.gen.Port;
 import gopher.gen.Why;
 import gopher.gen.WorldInfo;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.foreign.Arena;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -33,6 +34,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Function;
+import java.util.function.LongConsumer;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -45,6 +47,7 @@ class PortTest {
     private static final int GET_NUMBER = 236;
     private static final int COMMAND_SEND = 58;
     private static final int TAB_COMPLETE = 37;
+    private static final int DONE = 13;
     private static final Duration LIMIT = Duration.ofSeconds(60);
 
     /** Every test ends by closing the connection. */
@@ -56,8 +59,9 @@ class PortTest {
     private MainPort main;
     private Function<String, List<String>> handler = line -> List.of(line);
     private Function<Event, Boolean> eventHandler = event -> true;
+    private LongConsumer noteHandler = token -> { };
 
-    /** Only complete does anything. It carries a line there and a list back. */
+    /** Only complete and done do anything. The first carries a line there and a list back. */
     private final class TestCalls implements Calls {
         @Override
         public List<String> complete(int sender, String line) {
@@ -104,7 +108,9 @@ class PortTest {
         public void entityGone(int id, Why why, EntityInfo last) {}
 
         @Override
-        public void done(long token, boolean ok) {}
+        public void done(long token, boolean ok) {
+            noteHandler.accept(token);
+        }
 
         @Override
         public void dump() {}
@@ -206,6 +212,70 @@ class PortTest {
             result.f64(Integer.parseInt(complete(String.valueOf(depth - 1), ops[0]).getFirst()) + 1);
         };
         assertEquals(List.of("200"), complete("200", ops[0]));
+    }
+
+    private void tell(long token) {
+        Out out = new Out();
+        out.i64(token);
+        out.bool(true);
+        try {
+            core.main.write(Layout.ONEWAY, DONE, 0, out);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** What a note sets off may ask the core again, although the core has sent the next message already. */
+    @Test
+    void notesMayStartOpsOfTheirOwn() throws Exception {
+        start(0);
+        List<String> seen = new ArrayList<>();
+        noteHandler = token -> seen.add("note " + token + " " + ask((int) token));
+        handler = line -> {
+            seen.add(line + " " + ask(10));
+            seen.add("end " + ask(20));
+            return List.of(line);
+        };
+        FakeCore.Ops ops = (op, arguments, result) -> {
+            int argument = arguments.i32();
+            if (argument == 10) {
+                tell(3);
+                tell(4);
+                assertEquals(List.of("nested"), core.exchange(Layout.CALL, COMPLETE, out -> {
+                    out.i32(0);
+                    out.str("nested");
+                }, (inner, number, answer) -> answer.f64(number.i32() + 1)).list(In::str));
+                tell(5);
+            }
+            result.f64(argument + 1);
+        };
+        tell(1);
+        tell(2);
+        assertEquals(List.of("call"), complete("call", ops));
+        assertEquals(List.of("note 1 2", "note 2 3", "note 3 4", "note 4 5", "nested 11", "end 21", "note 5 6", "call 11",
+                "end 21"), seen);
+    }
+
+    /** The core refuses an op, but says first who has gone. */
+    @Test
+    void notesComeBeforeTheRefusal() throws Exception {
+        start(0);
+        List<String> seen = new ArrayList<>();
+        noteHandler = token -> seen.add("note " + ask((int) token));
+        handler = line -> {
+            OpException refused = assertThrows(OpException.class, () -> ask(0));
+            seen.add(refused.code.name());
+            return List.of(line);
+        };
+        assertEquals(List.of("call"), complete("call", (op, arguments, result) -> {
+            int argument = arguments.i32();
+            if (argument == 0) {
+                tell(7);
+                throw new OpException(Err.GONE, "no such entity");
+            }
+            result.f64(argument + 1);
+        }));
+        assertEquals(List.of("note 8", "GONE"), seen);
     }
 
     @Test

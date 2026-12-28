@@ -51,6 +51,7 @@ func (o ops) EntityRemove(id int32) error {
 	}
 	o.api.free(e, 0)
 	l.Ents.Remove(e.ID, entity.Discarded)
+	o.api.goodbye(e)
 	return nil
 }
 
