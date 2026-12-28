@@ -47,10 +47,14 @@ public final class TileAccess {
     static void settle() {
         for (int left = LOANS.size(); left > 0; left--) {
             Loan loan = LOANS.remove();
-            Compound now = known(loan.official);
-            if (!now.equals(loan.before) && loan.block.getState() instanceof HostBlockState state && state.tile() != null) {
-                store(state, Compound.builder().putAll(state.tile()).putAll(now).build());
-            }
+            Hollow.attempt(() -> settle(loan));
+        }
+    }
+
+    private static void settle(Loan loan) {
+        Compound now = known(loan.official);
+        if (!now.equals(loan.before) && loan.block.getState() instanceof HostBlockState state && state.tile() != null) {
+            store(state, Compound.builder().putAll(state.tile()).putAll(now).build());
         }
     }
 

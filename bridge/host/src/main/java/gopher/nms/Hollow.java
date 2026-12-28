@@ -11,6 +11,7 @@ import static gopher.nms.Official.type;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import com.google.common.collect.ImmutableMultimap;
+import gopher.live.Live;
 import gopher.live.player.HostPlayer;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelHandler;
@@ -27,6 +28,7 @@ import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.logging.Level;
 import org.bukkit.Location;
 
 /**
@@ -103,13 +105,24 @@ final class Hollow {
     void tick() {
         StackTwin.settle();
         TileAccess.settle();
-        try {
-            processPackets.invokeExact();
-        } catch (Throwable e) {
-            throw Official.rethrow(e);
-        }
+        attempt(() -> {
+            try {
+                processPackets.invokeExact();
+            } catch (Throwable e) {
+                throw Official.rethrow(e);
+            }
+        });
         for (int left = tasks.size(); left > 0; left--) {
-            tasks.remove().run();
+            attempt(tasks.remove());
+        }
+    }
+
+    /** Plugins may leave nonsense in official objects, and their tasks may fail. Everything else goes on. */
+    static void attempt(Runnable work) {
+        try {
+            work.run();
+        } catch (Throwable e) {
+            Live.logger().log(Level.SEVERE, "A plugin has given work to the server that failed", e);
         }
     }
 
