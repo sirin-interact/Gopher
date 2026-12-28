@@ -27,6 +27,7 @@ import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.attribute.AttributeModifier;
+import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Arrow;
 import org.bukkit.entity.BlockDisplay;
 import org.bukkit.entity.Cow;
@@ -39,6 +40,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.entity.Rabbit;
 import org.bukkit.entity.Sheep;
 import org.bukkit.entity.Zombie;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.EquipmentSlotGroup;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.metadata.FixedMetadataValue;
@@ -236,6 +238,18 @@ final class EntityChecks {
         holds(got.equals(new Matrix4f(wanted).m33(1), 1e-3f), wanted + " became " + got);
     }
 
+    public static void armorStandsLockTheirSlots() {
+        ArmorStand stand = world().spawn(place(), ArmorStand.class);
+        same(Set.of(), stand.getDisabledSlots());
+        stand.setDisabledSlots(EquipmentSlot.HEAD, EquipmentSlot.HAND);
+        stand.addDisabledSlots(EquipmentSlot.FEET);
+        stand.removeDisabledSlots(EquipmentSlot.HAND);
+        same(Set.of(EquipmentSlot.HEAD, EquipmentSlot.FEET), stand.getDisabledSlots());
+        stand.setHelmet(new ItemStack(Material.STONE));
+        same(Material.STONE, stand.getItem(EquipmentSlot.HEAD).getType());
+        holds(stand.isSlotDisabled(EquipmentSlot.HEAD) && !stand.isSlotDisabled(EquipmentSlot.HAND), "the head only");
+    }
+
     public static void itemsAndArrowsKnowTheirOrigin() {
         Item item = world().dropItem(place(), new ItemStack(Material.DIAMOND, 3));
         same(3, item.getItemStack().getAmount());
@@ -265,7 +279,7 @@ final class EntityChecks {
         }
     }
 
-    private static UUID uuidOf(EntityType type) {
+    static UUID uuidOf(EntityType type) {
         int id = core.spawn(type.getKey().getKey(), new Loc(0, 0, 64, 0, 0, 0));
         return Live.entities().byId(id).getUniqueId();
     }

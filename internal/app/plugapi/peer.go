@@ -24,6 +24,8 @@ type peer struct {
 	kicked bool            // the session ends because of one
 	core   map[string]bool // commands in its tree that are not from plugins
 
+	leavesItems bool // where they are, because a plugin wants it so
+
 	opening  *container.Window // plugins are being asked about it
 	title    text.Text         // of the window that opened last
 	lastView int32             // number of the window that closed last

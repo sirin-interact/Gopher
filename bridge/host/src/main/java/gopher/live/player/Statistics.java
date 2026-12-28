@@ -1,6 +1,5 @@
 package gopher.live.player;
 
-import gopher.gen.OpException;
 import gopher.live.Live;
 import gopher.value.nbt.Compound;
 import org.bukkit.NamespacedKey;
@@ -34,13 +33,8 @@ final class Statistics {
     }
 
     static int get(HostPlayer player, Statistic statistic, String key) {
-        try {
-            Integer number = player.ask(id -> Live.core().playerStat(id, kind(statistic), key));
-            return number == null ? 0 : number;
-        } catch (OpException e) {
-            Live.requireRefusal(e);
-            return 0;
-        }
+        Integer number = player.ask(id -> Live.core().playerStat(id, kind(statistic), key));
+        return number == null ? 0 : number;
     }
 
     /** Of somebody who is not here. His numbers are a part of what the game has saved. */

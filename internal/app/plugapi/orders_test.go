@@ -7,6 +7,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -264,4 +266,66 @@ func TestRecipes(t *testing.T) {
 		exact := nbt.NewCompound().Put("items", nbt.NewList(nbt.CompoundKind, special))
 		r.wantErr("exact stones to cut", core.RecipeAdd("my:bad", form("stonecutting", "ingredient", exact)), ErrUnsupported)
 	})
+}
+
+// TestWhoStays tells what is saved with its chunk from what a plugin wants to be gone with it.
+func TestWhoStays(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		cow := r.spawnCow(r.here(3, 1, 3))
+		dropped, _ := core.WorldDropItem(r.here(5, 1, 3), r.stones(1), false)
+		for _, id := range []int32{cow, dropped} {
+			for _, stays := range []bool{true, false, true} {
+				if err := core.EntitySetFlags(id, 1<<FlagPersistent, uint32(truth(stays))<<FlagPersistent); err != nil {
+					t.Error(err)
+				}
+				if info, _ := core.EntityInfo(id); info.Flags>>FlagPersistent&1 != 0 != stays || entities.Fleeting(r.api.find(entity.ID(id))) == stays {
+					t.Errorf("%d stays: %v", id, !stays)
+				}
+			}
+		}
+		r.wantErr("a player who is not saved", core.EntitySetFlags(c.id, 1<<FlagPersistent, 0), ErrUnsupported)
+	})
+}
+
+func TestItemsThatAreLeft(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	set := func(on bool) {
+		r.do(func() {
+			core := r.api.Core()
+			if err := core.EntitySetFlags(c.id, 1<<FlagPicksUp, uint32(truth(on))<<FlagPicksUp); err != nil {
+				t.Error(err)
+			}
+			if info, _ := core.EntityInfo(c.id); info.Flags>>FlagPicksUp&1 != 0 != on {
+				t.Errorf("the player picks things up: %v", !on)
+			}
+			if saved, _ := core.EntityMeta(c.id, savedPicksUp); saved.(*nbt.Compound).Len() != 0 {
+				t.Error("it is remembered for the next time")
+			}
+		})
+	}
+	set(false)
+	r.do(func() {
+		if _, err := r.api.Core().WorldDropItem(r.here(8.5, 0, 8.5), r.stones(3), false); err != nil {
+			t.Fatal(err)
+		}
+	})
+	r.ticks(2*dropDelay + 5)
+	held := func() (n int32) {
+		r.do(func() {
+			all, _ := r.api.Core().PlayerInvAll(c.id)
+			for _, it := range all {
+				n += it.Count
+			}
+		})
+		return n
+	}
+	if n := held(); n != 0 {
+		t.Errorf("the player has picked up %d stones", n)
+	}
+	set(true)
+	r.until("the stones", func() bool { return held() == 3 })
 }

@@ -9,7 +9,10 @@ import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.bukkit.Art;
 import org.bukkit.Location;
@@ -19,6 +22,7 @@ import org.bukkit.Registry;
 import org.bukkit.TreeSpecies;
 import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Entity;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.util.EulerAngle;
@@ -147,6 +151,95 @@ public final class ThingTraits {
 
         public static void setVisible(HostEntity self, boolean visible) {
             self.setInvisible(!visible);
+        }
+
+        public static ItemStack getItem(HostLiving self, EquipmentSlot slot) {
+            return self.getEquipment().getItem(slot);
+        }
+
+        public static void setItem(HostLiving self, EquipmentSlot slot, ItemStack item) {
+            self.getEquipment().setItem(slot, item);
+        }
+
+        public static ItemStack getItemInHand(HostLiving self) {
+            return getItem(self, EquipmentSlot.HAND);
+        }
+
+        public static void setItemInHand(HostLiving self, ItemStack item) {
+            setItem(self, EquipmentSlot.HAND, item);
+        }
+
+        public static ItemStack getHelmet(HostLiving self) {
+            return getItem(self, EquipmentSlot.HEAD);
+        }
+
+        public static void setHelmet(HostLiving self, ItemStack item) {
+            setItem(self, EquipmentSlot.HEAD, item);
+        }
+
+        public static ItemStack getChestplate(HostLiving self) {
+            return getItem(self, EquipmentSlot.CHEST);
+        }
+
+        public static void setChestplate(HostLiving self, ItemStack item) {
+            setItem(self, EquipmentSlot.CHEST, item);
+        }
+
+        public static ItemStack getLeggings(HostLiving self) {
+            return getItem(self, EquipmentSlot.LEGS);
+        }
+
+        public static void setLeggings(HostLiving self, ItemStack item) {
+            setItem(self, EquipmentSlot.LEGS, item);
+        }
+
+        public static ItemStack getBoots(HostLiving self) {
+            return getItem(self, EquipmentSlot.FEET);
+        }
+
+        public static void setBoots(HostLiving self, ItemStack item) {
+            setItem(self, EquipmentSlot.FEET, item);
+        }
+
+        /** Bits by the numbers that slots have there. Each slot can be shut for use, for taking and for putting. */
+        private static final String LOCKS = "DisabledSlots";
+        private static final Map<EquipmentSlot, Integer> LOCKED = Map.of(EquipmentSlot.HAND, 1, EquipmentSlot.FEET, 1 << 1,
+                EquipmentSlot.LEGS, 1 << 2, EquipmentSlot.CHEST, 1 << 3, EquipmentSlot.HEAD, 1 << 4,
+                EquipmentSlot.OFF_HAND, 1 << 5);
+        private static final int EVERY_WAY = 0x10101;
+
+        private static int locks(HostEntity self) {
+            return self.field(LOCKS) instanceof Number bits ? bits.intValue() : 0;
+        }
+
+        private static int bits(EquipmentSlot... slots) {
+            int bits = 0;
+            for (EquipmentSlot slot : slots) {
+                bits |= LOCKED.getOrDefault(slot, 0) * EVERY_WAY;
+            }
+            return bits;
+        }
+
+        public static Set<EquipmentSlot> getDisabledSlots(HostEntity self) {
+            Set<EquipmentSlot> locked = EnumSet.noneOf(EquipmentSlot.class);
+            LOCKED.keySet().stream().filter(slot -> isSlotDisabled(self, slot)).forEach(locked::add);
+            return locked;
+        }
+
+        public static void setDisabledSlots(HostEntity self, EquipmentSlot... slots) {
+            self.field(LOCKS, bits(slots));
+        }
+
+        public static void addDisabledSlots(HostEntity self, EquipmentSlot... slots) {
+            self.field(LOCKS, locks(self) | bits(slots));
+        }
+
+        public static void removeDisabledSlots(HostEntity self, EquipmentSlot... slots) {
+            self.field(LOCKS, locks(self) & ~bits(slots));
+        }
+
+        public static boolean isSlotDisabled(HostEntity self, EquipmentSlot slot) {
+            return (locks(self) & LOCKED.getOrDefault(slot, 0)) != 0;
         }
 
         public static boolean canMove(HostEntity self) {

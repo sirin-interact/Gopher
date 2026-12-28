@@ -152,8 +152,27 @@ public final class FieldTable {
         Property property = properties.get(owner + ' ' + nameOf(method.name()));
         boolean reads = method.arity() == 0 && method.returnType() != void.class;
         boolean writes = method.arity() == 1 && method.returnType() == void.class;
-        return property != null && (reads || writes)
-                ? property.of(reads ? method.returnType() : method.type().parameterType(0)) : null;
+        if (property == null || !reads && !writes) {
+            return null;
+        }
+        Class<?> type = reads ? method.returnType() : method.type().parameterType(0);
+        return fits(property.form, type) ? property.of(type) : null;
+    }
+
+    /** The API has methods with the same name for something else, such as the potion that a witch drinks. */
+    private static boolean fits(String form, Class<?> type) {
+        return switch (form) {
+            case "flag", "bit", "unset" -> type == boolean.class;
+            case "number" -> type.isPrimitive() && type != boolean.class;
+            case "enum" -> type.isEnum();
+            case "dye" -> type == DyeColor.class;
+            case "color" -> type == Color.class;
+            case "key" -> Keyed.class.isAssignableFrom(type);
+            case "block" -> type == BlockData.class;
+            case "item" -> type == ItemStack.class;
+            case "text" -> type == Component.class;
+            default -> type == String.class;
+        };
     }
 
     public boolean covers(MethodRef method) {

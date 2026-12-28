@@ -135,8 +135,8 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     // ---- access to the core ----
 
     /**
-     * Runs an op about the entity. The answer is null when there is no such entity any more. The number is asked for
-     * again when it has changed under way.
+     * Runs an op about the entity. The answer is null when there is no such entity any more, or when the core does not
+     * know such a thing yet. The number is asked for again when it has changed under way.
      */
     public final <T> T ask(IntFunction<T> op) {
         while (last == null) {
@@ -144,6 +144,10 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
             try {
                 return op.apply(now);
             } catch (OpException e) {
+                if (e.code == Err.UNSUPPORTED) {
+                    Missing.refused(e);
+                    return null;
+                }
                 Live.requireGone(e);
                 if (id == now) {
                     return null;
@@ -181,12 +185,16 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
         return now == null ? lastSeen().at() : now;
     }
 
+    /** The number, or 0 when entities of this kind have none. */
     public final double number(Num what) {
         while (last == null) {
             int now = id;
             try {
                 return Live.core().entityGetNumber(now, what.ordinal());
             } catch (OpException e) {
+                if (e.code == Err.ARGUMENT) {
+                    return 0;
+                }
                 Live.requireGone(e);
                 if (id == now) {
                     break;

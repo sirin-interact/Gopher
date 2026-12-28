@@ -161,6 +161,9 @@ func (b beings) Dropping(p *entities.Player, dropped *entity.Entity) bool {
 }
 
 func (b beings) Picking(e, dropped *entity.Entity, left int32) bool {
+	if x := b.peers.find(int32(e.ID)); x != nil && x.leavesItems {
+		return false
+	}
 	if !b.bus.Wants(event.KindEntityPickupItem) {
 		return true
 	}

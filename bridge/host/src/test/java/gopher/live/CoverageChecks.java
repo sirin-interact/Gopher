@@ -21,6 +21,8 @@ import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Arrays;
@@ -34,12 +36,16 @@ import org.bukkit.OfflinePlayer;
 import org.bukkit.World;
 import org.bukkit.boss.BarColor;
 import org.bukkit.boss.BarStyle;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryType;
 
 /** Which methods of the live objects are left to the answer for methods that nobody has written. */
 final class CoverageChecks {
     private static final Set<String> SEEN = new HashSet<>();
+
+    private static Collection<String> unwritten;
 
     private static final String NEEDED = "/gopher/live/needed-methods.txt";
 
@@ -57,8 +63,44 @@ final class CoverageChecks {
         same(Set.of(), needed);
     }
 
+    /** What is written answers with what its method promises, for every type of entity. */
+    public static void writtenMethodsKeepTheirPromise() throws ReflectiveOperationException {
+        Set<String> skipped = new HashSet<>();
+        missing().forEach(method -> skipped.add(method.substring(method.lastIndexOf('.') + 1)));
+        Set<String> failed = new TreeSet<>();
+        for (EntityType type : EntityType.values()) {
+            if (type == EntityType.PLAYER || type == EntityType.UNKNOWN || !type.isSpawnable()) {
+                continue;
+            }
+            Entity entity = Bukkit.getEntity(EntityChecks.uuidOf(type));
+            for (Method method : entity.getClass().getMethods()) {
+                String name = method.getName() + MethodType.methodType(method.getReturnType()).descriptorString();
+                if (method.getParameterCount() > 0 || !method.getName().matches("(get|is|has|can)[A-Z].*") || skipped.contains(name)) {
+                    continue;
+                }
+                method.setAccessible(true);
+                try {
+                    method.invoke(entity);
+                } catch (InvocationTargetException e) {
+                    if (e.getCause() instanceof ClassCastException || e.getCause() instanceof NullPointerException) {
+                        failed.add(type + "." + method.getName() + ": " + e.getCause());
+                    }
+                }
+            }
+            entity.remove();
+        }
+        same(Set.of(), failed);
+    }
+
     /** Owner, name and descriptor of every method that has no body of ours. */
     private static Collection<String> missing() throws ReflectiveOperationException {
+        if (unwritten == null) {
+            unwritten = findMissing();
+        }
+        return unwritten;
+    }
+
+    private static Collection<String> findMissing() throws ReflectiveOperationException {
         Set<String> missing = new TreeSet<>();
         Synthesizer synthesizer = HostContext.current().synthesizer();
         World world = Bukkit.getWorlds().getFirst();
