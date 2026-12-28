@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost"
@@ -102,7 +103,11 @@ func (s *site) component(id registry.ID, disk any) any { return s.game.Component
 
 // hostFlags ends with those of the operator, which win.
 func (s *site) hostFlags() []string {
+	c := s.settings
 	flags := []string{
+		"-Dgopher.plugins.update=" + c.UpdateFolder, "-Dgopher.api.minimum=" + c.MinimumAPI,
+		"-Dgopher.permissions.file=" + c.PermissionsFile, "-Dgopher.permissions.first=" + strconv.FormatBool(c.PermissionsFirst),
+		"-Dgopher.console.all=" + strconv.FormatBool(c.ConsoleMayAll),
 		pluginhost.JournalFlag, "-Dgopher.version=" + s.terminal.version, "-Dfile.encoding=UTF-8", "-Djava.awt.headless=true",
 		// Libraries of plugins use these without asking, and the warnings about it only alarm operators.
 		"--enable-native-access=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow",

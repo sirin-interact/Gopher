@@ -114,6 +114,7 @@ public final class HostRuntime {
         synthesizer.register(ClassSpec.named(PLUGIN_MANAGER_CLASS).extending(HostPluginManager.class.getName()));
         synthesizer.register(ClassSpec.named(HELP_MAP_CLASS).extending(HostHelpMap.class.getName()));
         synthesizer.register(ClassSpec.named(HostSender.CLASS_NAME).extending(HostSender.class.getName())
+                .traits(HostSettings.CONSOLE_MAY_ALL ? new String[] {AllowedTraits.class.getName()} : new String[0])
                 .field(HostSender.PERMISSION_FIELD, PermissibleBase.class.getName()).open());
         synthesizer.register(ClassSpec.named(CONSOLE_CLASS).extending(HostSender.CLASS_NAME)
                 .implementing(ConsoleCommandSender.class.getName()).traits(ConsoleTraits.class.getName()));
@@ -127,12 +128,17 @@ public final class HostRuntime {
     /** Runs onEnable. Worlds have to be registered between the two stages, never before the first. */
     public void enable(boolean postWorld) {
         if (!postWorld) {
+            if (HostSettings.PERMISSIONS_FIRST) {
+                plugins.permissionFile().reload();
+            }
             plugins.enable(PluginLoadOrder.STARTUP);
             return;
         }
         plugins.enable(PluginLoadOrder.POSTWORLD);
         DefaultPermissions.registerCorePermissions();
-        plugins.permissionFile().reload();
+        if (!HostSettings.PERMISSIONS_FIRST) {
+            plugins.permissionFile().reload();
+        }
         plugins.collectCommands(ReloadableRegistrarEvent.Cause.INITIAL);
         commands().finish();
         Bukkit.getPluginManager().callEvent(new ServerLoadEvent(ServerLoadEvent.LoadType.STARTUP));
