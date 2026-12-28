@@ -1,6 +1,6 @@
 package gopher.nms;
 
-import static gopher.nms.Official.allocate;
+import static gopher.nms.Official.constant;
 import static gopher.nms.Official.create;
 import static gopher.nms.Official.type;
 
@@ -44,7 +44,10 @@ public final class Connections implements PacketPort.Receiver {
     private final Map<UUID, PlayerConnection> players = new ConcurrentHashMap<>();
     private final Map<Channel, PlayerConnection> waiting = new HashMap<>();
     private final Set<PlayerConnection> unflushed = new LinkedHashSet<>();
+    /** The number of the packet after which the client leaves the play phase. */
     private final int leavePlay;
+    /** The number of the packet around packets that belong together. */
+    private final int delimiter;
     private ChannelFuture gate;
     private ByteBuf pieces;
 
@@ -54,7 +57,8 @@ public final class Connections implements PacketPort.Receiver {
         this.hollow = hollow;
         this.logger = logger;
         loop = new PacketLoop(port, this, logger);
-        leavePlay = leavePlayId();
+        leavePlay = numberOf(constant(type("network.protocol.game.ClientboundStartConfigurationPacket"), "INSTANCE"));
+        delimiter = numberOf(create(type("network.protocol.game.ClientboundBundleDelimiterPacket")));
     }
 
     /** Opens what looks like the port of the server. */
@@ -88,12 +92,9 @@ public final class Connections implements PacketPort.Receiver {
         hollow.prepareListener(listener, connection, player);
     }
 
-    /** The number of the packet after which the client leaves the play phase. It has no content. */
-    private int leavePlayId() {
+    private int numberOf(Object packet) {
         ByteBuf bytes = Unpooled.buffer();
         try {
-            Object packet = Official.constant(
-                    type("network.protocol.game.ClientboundStartConfigurationPacket"), "INSTANCE");
             Official.call(Official.call(protocols.play.clientbound(), "codec"), "encode", bytes, packet);
             return firstVarInt(bytes);
         } finally {
@@ -103,6 +104,10 @@ public final class Connections implements PacketPort.Receiver {
 
     boolean leavesPlay(Protocols.Phase phase, ByteBuf packet) {
         return phase == protocols.play && firstVarInt(packet) == leavePlay;
+    }
+
+    boolean isDelimiter(Protocols.Phase phase, ByteBuf packet) {
+        return phase == protocols.play && firstVarInt(packet) == delimiter;
     }
 
     private static int firstVarInt(ByteBuf bytes) {
