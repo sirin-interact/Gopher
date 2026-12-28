@@ -20,7 +20,7 @@
 
 > [!IMPORTANT]
 > **Early development.** Do not use it for a world you care about yet.
-> The server runs Minecraft 1.21.11, 26.1.2, 26.2, 26.3 or 26.4.1 with flat worlds. Plugins that need Minecraft's own classes do not load.
+> The server runs Minecraft 1.21.11, 26.1.2, 26.2, 26.3 or 26.4.1 with flat worlds.
 
 Gopher keeps the world, players and network in Go and runs existing Bukkit, Spigot and Paper plugin jars in a separate Java process.
 
@@ -53,6 +53,8 @@ go build -tags release ./cmd/gopher
 ```
 
 Put the jars into `plugins`. The first start downloads the Paper API and its libraries. The log says for every plugin how well it fits.
+
+Some plugins use the classes of the Minecraft server itself, or look at the packets of players, for example ProtocolLib, ViaVersion, TAB and FancyNpcs. For them Gopher loads these classes from the official server on your machine, which makes the start a few seconds longer. Plugins that work on chunk sections, open menus of the server or add entity classes to it, such as FastAsyncWorldEdit, are not loaded, and the log says why.
 
 ### On a server
 
