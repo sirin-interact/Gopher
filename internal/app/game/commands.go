@@ -325,10 +325,12 @@ func (s spawner) Summon(l *tick.Level, kind registry.ID, at geom.Vec3, rot geom.
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", cmds.ErrSummon, err)
 	}
-	if err := s.entities.Enter(e, l); errors.Is(err, entities.ErrDuplicate) {
+	if ok, err := s.entities.Introduce(e, l, entities.Summoned); errors.Is(err, entities.ErrDuplicate) {
 		return nil, cmds.ErrDuplicate
 	} else if err != nil {
 		return nil, err
+	} else if !ok {
+		return nil, cmds.ErrSummon
 	}
 	s.blocks.Track(l, e)
 	return e, nil

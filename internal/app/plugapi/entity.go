@@ -385,6 +385,9 @@ func (o ops) EntityShooter(id int32) (int32, error) {
 	if it, ok := e.Logic.(*entities.Item); ok {
 		return idOf(o.api.byUUID(it.Thrower)), nil
 	}
+	if x, ok := e.Logic.(*entities.Projectile); ok {
+		return idOf(o.api.byUUID(x.Owner)), nil
+	}
 	owner, _ := saved(e).Get("Owner")
 	if ints, ok := owner.([]int32); ok && len(ints) == 4 {
 		return idOf(o.api.byUUID(uuidOf([4]int32(ints)))), nil

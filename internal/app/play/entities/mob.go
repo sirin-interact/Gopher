@@ -113,6 +113,7 @@ type thought struct {
 	asked bool    // whether near is known
 
 	looked bool // for a way, in the goal that begins
+	aimed  bool // at somebody, in the same way
 }
 
 func (t *thought) plan(d deed) { t.m.deeds = append(t.m.deeds, d) }

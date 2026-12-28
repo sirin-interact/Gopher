@@ -124,7 +124,7 @@ func (t *thought) choose(list []goal, running *uint32) {
 		for part, by := range held {
 			free = free && (g.uses>>part&1 == 0 || by < 0 || list[by].rank > g.rank)
 		}
-		if t.looked = false; !free || !g.begin(t) {
+		if t.looked, t.aimed = false, false; !free || !g.begin(t) {
 			continue
 		}
 		// The way that the new goal has just found must outlive the end of the old ones.

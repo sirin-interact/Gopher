@@ -73,6 +73,17 @@ func (s *Entities) appear(e *entity.Entity, l *tick.Level, why Reason) bool {
 	return true
 }
 
+// Introduce is Enter for an entity that is new to the world. It asks whether anybody minds a being, and returns false for that.
+func (s *Entities) Introduce(e *entity.Entity, l *tick.Level, why Reason) (bool, error) {
+	if l.Ents.ByUUID(e.UUID) != nil {
+		return false, ErrDuplicate
+	}
+	if LivingOf(e) != nil && !s.env.Listener.Spawning(e, l, why) || l.Ents.ByID(e.ID) != nil {
+		return false, nil
+	}
+	return true, s.Enter(e, l)
+}
+
 // Spawn makes a new being of a type the way it would appear by itself. It returns nil when the type is none, or somebody objects.
 func (s *Entities) Spawn(l *tick.Level, kind registry.ID, at geom.Vec3, why Reason) *entity.Entity {
 	if kind < 0 || int(kind) >= len(s.data.Entities) || !s.isMob(kind) {

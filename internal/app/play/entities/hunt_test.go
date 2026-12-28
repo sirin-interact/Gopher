@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -384,4 +385,47 @@ func TestFightsBetweenMobs(t *testing.T) {
 	equal(t, "target of the skeleton", sm.mind.target, z.ID)
 	b.until("it hits back", 300, func() bool { return LivingOf(z).Health < 20 })
 	equal(t, "kind of damage", LivingOf(z).attacker, s.ID)
+}
+
+// jealous hears of targets and refuses those it does not like.
+type jealous struct {
+	Quiet
+	heard []string
+	spare entity.ID
+	other *entity.Entity
+}
+
+func (x *jealous) Targeting(_ *entity.Entity, to **entity.Entity, why Aim) bool {
+	x.heard = append(x.heard, string(why))
+	if *to != nil && x.other != nil {
+		*to = x.other
+	}
+	return *to == nil || (*to).ID != x.spare
+}
+
+func TestTargetsAreAskedFor(t *testing.T) {
+	x := &jealous{}
+	b := newMeadow(t, func(e *Env) { e.Listener = x })
+	p, _ := b.join("Anna", 6.5, 64, 0.5)
+	q, _ := b.join("Bela", 0.5, 64, 7.5)
+	z, m := b.put("zombie", 0.5, 64, 0.5)
+	m.Stays = true
+	b.until("a target", 200, func() bool { return m.mind.target == p.ID })
+	b.Hurt(z, Source{Type: b.Damage(playerAttack).Type, By: q.Entity}, 1)
+	b.pass(3)
+	equal(t, "target after a hit", m.mind.target, q.ID)
+	equal(t, "heard", strings.Join(x.heard, " "), "CLOSEST_PLAYER TARGET_ATTACKED_ENTITY")
+	b.SetMode(q, Creative)
+	x.heard, x.spare = nil, p.ID
+	b.pass(200)
+	equal(t, "target that somebody protects", m.mind.target, 0)
+	equal(t, "first news", x.heard[0], "FORGOT_TARGET")
+
+	cow, _ := b.put("cow", 0.5, 64, 3.5)
+	x.other = cow
+	b.until("another target", 200, func() bool { return m.mind.target == cow.ID })
+	x.other = nil
+	equal(t, "takes a target", b.SetTarget(z, nil, AimByPlugin), true)
+	equal(t, "target", TargetOf(z), 0)
+	equal(t, "a cow that hunts", b.SetTarget(cow, q.Entity, AimByPlugin), false)
 }

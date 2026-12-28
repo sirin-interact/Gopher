@@ -1,0 +1,7 @@
+name: WitnessPlugin
+version: "1.0"
+main: witness.WitnessPlugin
+api-version: "1.21"
+commands:
+  witness:
+    description: Changes what the witness does

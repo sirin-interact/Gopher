@@ -60,14 +60,14 @@ func keeps(t *thought) bool {
 }
 
 func gives(t *thought) {
-	if t.m.mind.target != 0 {
+	if t.m.mind.target != 0 && !t.aimed { // a goal that begins may have found another target
 		t.m.mind.target, t.m.mind.lost = 0, 0
 		t.plan(deed{do: forgetsTarget})
 	}
 }
 
 func (t *thought) aim(o *entity.Entity, why Aim) {
-	t.m.mind.target, t.m.mind.lost = o.ID, 0
+	t.m.mind.target, t.m.mind.lost, t.aimed = o.ID, 0, true
 	t.plan(deed{do: asksForTarget, other: o.ID, name: key.Key(why)})
 }
 
