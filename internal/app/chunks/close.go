@@ -1,0 +1,126 @@
+package chunks
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
+
+// ErrClosed means that the level is not open any more.
+var ErrClosed = errors.New("the world is closed")
+
+// Add opens another dimension while the server runs. Nothing of it is loaded yet.
+func (s *Service) Add(ctx context.Context, d *world.Dimension) (*tick.Level, error) {
+	if s.info == nil {
+		return nil, errors.New("the level is not open yet")
+	}
+	if err := s.addLevel(d); err != nil {
+		return nil, err
+	}
+	lv := s.levels[len(s.levels)-1]
+	if err := s.restoreForced(ctx, lv); err != nil {
+		s.log.Warnf("The forced chunks of %s stay unloaded: %v", d.Key, err)
+	}
+	return lv.Level, nil
+}
+
+// CloseLevel takes a level with everything in it out of the world, whoever holds it, and gives its files free. With save it first
+// writes what has changed, and leaves the level open when that fails. Plugin threads are served meanwhile.
+func (s *Service) CloseLevel(ctx context.Context, l *tick.Level, save bool) error {
+	lv := s.of(l)
+	if lv.closed.Load() {
+		return ErrClosed
+	}
+	if lv == s.main {
+		return errors.New("the main world stays open")
+	}
+	if err := s.settleLevel(ctx, lv, save); err != nil {
+		return fmt.Errorf("save %s: %w", lv.Dim.Key, err)
+	}
+	lv.closed.Store(true)
+	lv.cancel()
+	if err := s.stopLoads(ctx, lv); err != nil {
+		s.log.Warnf("Something still loads chunks of %s: %v", lv.Dim.Key, err)
+	}
+	for len(lv.loaded) > 0 {
+		s.evict(lv, lv.loaded[len(lv.loaded)-1])
+	}
+	s.open = slices.DeleteFunc(s.open, func(o *level) bool { return o == lv })
+	s.stuck = slices.DeleteFunc(s.stuck, func(w *write) bool { return w.level == lv })
+	for f := range s.failing {
+		if f.level == lv {
+			delete(s.failing, f)
+		}
+	}
+	s.loads.frozen.Store(len(s.failing) > 0)
+	return s.offTick(ctx, func() error { return s.opt.Store.Sync(ctx, lv.Dim) })
+}
+
+// Forget drops a closed level for good. Nobody may use it any more, except through tickets.
+func (s *Service) Forget(l *tick.Level) {
+	if lv := s.of(l); lv.closed.Load() {
+		s.levels[l.Index] = s.gone
+	}
+}
+
+// settleLevel waits until the disk has all images of a level, and with save makes new ones of what has changed since then.
+func (s *Service) settleLevel(ctx context.Context, lv *level, save bool) error {
+	s.collect()
+	var failure error
+	done := make(chan struct{})
+	f := newFlush(func(err error) { failure = err; close(done) })
+	s.writes.joinLevel(f, lv)
+	if save {
+		s.settleLight(lv)
+		for _, c := range lv.loaded {
+			if err := s.trySave(lv, c, f); err != nil {
+				f.fail(err)
+			}
+		}
+	}
+	f.finish(nil)
+	if err := s.engine.Wait(ctx, done); err != nil {
+		return err
+	}
+	s.collect()
+	if !save {
+		return nil
+	}
+	return failure
+}
+
+// stopLoads waits for the jobs that work on chunks of a closed level, whose results are dropped.
+func (s *Service) stopLoads(ctx context.Context, lv *level) error {
+	var busy []*request
+	for p, c := range lv.chunks {
+		waiting := c.waiting
+		c.waiting = nil
+		switch c.state {
+		case loading:
+			if s.loads.drop(c.request) {
+				s.loading--
+				c.request = nil
+				delete(lv.chunks, p)
+			} else {
+				busy = append(busy, c.request)
+			}
+		case loaded, leaving:
+		default:
+			delete(lv.chunks, p)
+		}
+		for _, w := range waiting {
+			w.done(ErrClosed)
+		}
+	}
+	for _, r := range busy {
+		if err := s.engine.Wait(ctx, s.loads.hurry(r)); err != nil {
+			return err
+		}
+		s.arrive(r)
+	}
+	return nil
+}

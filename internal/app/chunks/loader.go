@@ -416,6 +416,9 @@ func (l *loader) read(ctx context.Context, lv *level, p geom.ChunkPos, create fu
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
+	if lv.closed.Load() {
+		return nil, nil, ErrClosed
+	}
 	c, mobs, err := l.store.Load(ctx, lv.Dim, p)
 	if err != nil {
 		return nil, nil, fmt.Errorf("read the chunk: %w", err)
@@ -462,6 +465,9 @@ func (l *loader) generate(ctx context.Context, lv *level, p geom.ChunkPos) (*wor
 	case l.frozen.Load():
 		return nil, nil, ErrStorage
 	}
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	defer context.AfterFunc(lv.ctx, stop)()
 	c, mobs, err := lv.generator.Generate(ctx, lv.Dim, p)
 	if err == nil && c == nil {
 		err = errors.New("the generator returned nothing")
