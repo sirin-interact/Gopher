@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/cmds"
@@ -522,11 +523,14 @@ func TestOlderStateNeverWins(t *testing.T) {
 // counted notes what is written to the level store.
 type counted struct {
 	port.LevelStore
+	mu    sync.Mutex
 	names []string
 	fail  error
 }
 
 func (c *counted) PutSaved(d *world.Dimension, name key.Key, data *nbt.Compound) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.fail != nil {
 		return c.fail
 	}
@@ -534,33 +538,43 @@ func (c *counted) PutSaved(d *world.Dimension, name key.Key, data *nbt.Compound)
 	return c.LevelStore.PutSaved(d, name, data)
 }
 
+// begin forgets what was written and lets everything fail from now on, unless fail is nil.
+func (c *counted) begin(fail error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.names, c.fail = nil, fail
+}
+
+func (c *counted) written() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.names
+}
+
 func TestOnlyChangesOfTheLevelAreWritten(t *testing.T) {
 	d := newDisk(testData())
-	r := start(t, d, nil)
+	c := &counted{LevelStore: &d.levels}
+	r := start(t, d, func(o *Options) { o.Levels = c })
 	radius := d.data.ID(ruleRegistry, "minecraft:respawn_radius")
 	r.do(func() {
-		c := &counted{LevelStore: r.levels.LevelStore}
-		r.levels.LevelStore = c
-		save := func() []string {
-			c.names = nil
-			if err := r.levels.Save(nil); (err != nil) != (c.fail != nil) {
+		save := func(fail error) []string {
+			c.begin(fail)
+			if err := r.levels.Save(nil); !errors.Is(err, fail) {
 				t.Error(err)
 			}
-			return c.names
+			return c.written()
 		}
-		save()
-		if got := save(); len(got) != 0 {
+		save(nil)
+		if got := save(nil); len(got) != 0 {
 			t.Errorf("nothing changed, but %q was written", got)
 		}
 		r.lands[1].rules[radius]++
-		if got := save(); !slices.Equal(got, []string{"the_nether game_rules", "overworld game_rules"}) {
+		if got := save(nil); !slices.Equal(got, []string{"the_nether game_rules", "overworld game_rules"}) {
 			t.Errorf("a rule of the nether changed, and %q was written", got)
 		}
 		r.lands[0].rules[radius]++
-		c.fail = errors.New("no space")
-		save()
-		c.fail = nil
-		if got := save(); len(got) != 2 {
+		save(errors.New("no space"))
+		if got := save(nil); len(got) != 2 {
 			t.Errorf("after a failure %q was written", got)
 		}
 	})
