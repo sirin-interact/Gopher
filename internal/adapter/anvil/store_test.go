@@ -674,6 +674,42 @@ func TestUpgrade(t *testing.T) {
 	})
 }
 
+// TestAStageAtATime: whoever begins does not wait, and whoever waits needs nothing that others could need.
+func TestAStageAtATime(t *testing.T) {
+	stopped := errors.New("helper stopped")
+	u := &entityUpgrader{upgrader{err: stopped}}
+	f := newFixture(t, 5141, func(o *Options) { o.Upgrader = u })
+	here, there := geom.ChunkPos{}, geom.ChunkPos{X: 5}
+	edited(t, f, func(root, _ *nbt.Compound) { root.Put("DataVersion", int32(4000)) })
+	f.write(t, entityDir, here, snbt(t, `{DataVersion:4000,Position:[I;0,0],Entities:[{id:"old"}]}`))
+	// The game writes the entities of a chunk at another time than its blocks.
+	f.save(t, f.dim.NewColumn(there))
+	f.write(t, entityDir, there, snbt(t, `{DataVersion:4000,Position:[I;5,0],Entities:[{id:"old"}]}`))
+	for _, p := range []geom.ChunkPos{here, there} {
+		c, _, later, err := f.Begin(background, f.dim, p)
+		if c != nil || later == nil || err != nil {
+			t.Fatalf("chunk %v: got %v, %v, %v", p, c, later, err)
+		}
+		if err := later.Wait(background); !errors.Is(err, stopped) {
+			t.Errorf("chunk %v: error is %v", p, err)
+		}
+		u.err = nil
+		must(t, later.Wait(background))
+		c, entities, err := later.Finish()
+		must(t, err)
+		if c.Status != world.Full || !c.Dirty || len(entities) != 1 {
+			t.Errorf("chunk %v: %+v with %d entities", p, c, len(entities))
+		}
+		must(t, f.Save(background, []*world.Image{f.Freeze(c, entities)}))
+		c.Release()
+		if c, _, later, err = f.Begin(background, f.dim, p); c == nil || later != nil || err != nil {
+			t.Fatalf("chunk %v is still old: %v, %v, %v", p, c, later, err)
+		}
+		c.Release()
+		u.err = stopped
+	}
+}
+
 func TestOldImagesNeverWin(t *testing.T) {
 	f := newFixture(t, 5141, nil)
 	p := geom.ChunkPos{X: 1, Z: 1}
