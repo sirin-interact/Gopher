@@ -779,7 +779,7 @@ func TestChatOfThoseWhoAreNotOnTheList(t *testing.T) {
 	b.push(in.Chat{Text: "last words"})
 	r.step()
 	b.Closed(nil)
-	r.step()
+	r.steps(2)
 	close(release)
 	expect(c, 0, "chat.type.text B last words")
 }
