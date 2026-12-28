@@ -394,7 +394,7 @@ func (p *Publisher) Push(e *entity.Entity) {
 	}
 }
 
-// Chunk sends m with the next publish to everyone who has the chunk.
+// Chunk sends m with the next publish to everyone who has the chunk already.
 func (p *Publisher) Chunk(l *tick.Level, at geom.ChunkPos, m out.Message) {
 	if c := p.levelOf(l).cells[at]; c != nil {
 		if c.mask != nil {
