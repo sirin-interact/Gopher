@@ -75,9 +75,8 @@ public final class EntityKinds {
         TRAITS.put("Ocelot", FormerTraits.OfOcelot.class);
         TRAITS.put("entity.Boat", FormerTraits.OfBoat.class);
         TRAITS.put("EvokerFangs", FormerTraits.OfFangs.class);
-        TRAITS.put("Mob", LootTraits.Hidden.class);
-        TRAITS.put("minecart.StorageMinecart", LootTraits.Hidden.class);
-        TRAITS.put("minecart.HopperMinecart", LootTraits.Hidden.class);
+        TRAITS.put("Lootable", LootTraits.Hidden.class);
+        TRAITS.put("LootableInventory", LootTraits.Refilled.class);
     }
 
     private static final Map<EntityType, Supplier<HostEntity>> FACTORIES = new ConcurrentHashMap<>();

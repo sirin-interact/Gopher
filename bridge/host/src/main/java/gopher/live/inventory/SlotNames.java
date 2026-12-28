@@ -6,6 +6,7 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.util.Arrays;
 import java.util.Map;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
@@ -14,6 +15,7 @@ import org.bukkit.block.data.type.Chest;
 import org.bukkit.inventory.DoubleChestInventory;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.Recipe;
 
 /** Slots with a name, such as the fuel of a furnace. */
 public final class SlotNames {
@@ -86,6 +88,11 @@ public final class SlotNames {
 
         public static ItemStack[] getMatrix(HostInventory self) {
             return Arrays.copyOfRange(self.getContents(), 1, self.getSize());
+        }
+
+        /** Null when nothing comes of what lies in the grid. */
+        public static Recipe getRecipe(HostInventory self) {
+            return Bukkit.getCraftingRecipe(getMatrix(self), Bukkit.getWorlds().getFirst());
         }
 
         public static void setMatrix(HostInventory self, ItemStack[] matrix) {
