@@ -121,6 +121,8 @@ func (e *insider) begin() {
 	e.Helper()
 	e.alice, e.toAlice = e.enter("Alice")
 	e.bob, e.toBob = e.enter("Bob")
+	e.command("tp Bob Alice") // plugins show some things only to those who are near
+	e.bob.until("Alice", func() bool { return distance(e.alice.Position(), e.bob.Position()) < 1 })
 	e.alice.seesPlayer(e.bob.Position())
 	e.command("op Alice")
 	e.says("Made Alice a server operator")
