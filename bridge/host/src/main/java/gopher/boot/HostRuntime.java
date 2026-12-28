@@ -91,6 +91,7 @@ public final class HostRuntime {
         context.provider(ServerBuildInfo.class.getName(), BuildInfo.class.getName());
         context.provider(ApiBridge.SERVICE, ApiBridge.class.getName());
         context.provider(BedProblems.SERVICE, BedProblems.class.getName());
+        context.provider(FeatureFlags.SERVICE, FeatureFlags.class.getName());
         context.provider(RegistryCatalog.SERVICE, RegistryCatalog.class.getName());
         context.provider(ClassLoaders.SERVICE, ClassLoaders.class.getName());
         context.provider(HostPluginLoader.SERVICE, HostPluginLoader.class.getName());

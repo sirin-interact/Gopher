@@ -18,6 +18,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.ChunkSnapshot;
 import org.bukkit.Difficulty;
+import org.bukkit.FeatureFlag;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.GameRule;
 import org.bukkit.Location;
@@ -44,6 +45,12 @@ final class WorldChecks {
     private static final int GROUND = 63;
 
     private WorldChecks() {}
+
+    /** Plugins look at the flags before they let anything appear. */
+    public static void theUsualGameIsSwitchedOn() {
+        same(Set.of(FeatureFlag.VANILLA), world().getFeatureFlags());
+        holds(world().isEnabled(Material.STONE.asItemType()), "stone is part of the game");
+    }
 
     public static void blocksAreReadAndWritten() {
         Block block = world().getBlockAt(3, GROUND, 3);
