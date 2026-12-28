@@ -196,6 +196,28 @@ func TestBordersKeepTheirNumbers(t *testing.T) {
 	}
 }
 
+func TestDamagedLevelFiles(t *testing.T) {
+	o := options(t.TempDir(), v2641)
+	oldBukkit(t, o.Dir, v1211)
+	must(t, os.Rename(filepath.Join(o.Dir, "level.dat"), filepath.Join(o.Dir, "level.dat_old")))
+	write(t, filepath.Join(o.Dir, "level.dat"), "damaged")
+	must(t, os.Remove(filepath.Join(o.Dir+"_nether", "level.dat")))
+	must(t, os.Remove(filepath.Join(o.Dir+"_nether", "level.dat_old")))
+	before := contentOf(t, filepath.Dir(o.Dir))
+	must(t, Run(t.Context(), o))
+	checkBackup(t, o, before, 1)
+	for i, want := range []int32{1, 1, 3} { // the nether has the rules of the first world
+		folder := filepath.Join(filepath.Dir(o.Dir), places["paper"].own[i])
+		data, _ := readData(t, filepath.Join(folder, savedFile("game_rules"))).Compound("data")
+		if number, _ := data.Int32("number"); number != want {
+			t.Errorf("%s has the rules of world %d", folder, number)
+		}
+		if exists(filepath.Join(folder, "data", "paper", "persistent_data_container.dat")) != (i != 1) {
+			t.Errorf("%s has the wrong data of plugins", folder)
+		}
+	}
+}
+
 func TestDimensionsOfDatapacks(t *testing.T) {
 	o := options(t.TempDir(), v2641)
 	oldBukkit(t, o.Dir, v1211)

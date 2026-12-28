@@ -47,6 +47,9 @@ func (t *takeover) convert(ctx context.Context, w origin, files roots) (exchange
 		if err := t.prepare(ctx, files[suffix].without(w.leftOut(suffix, merge)), dir); err != nil {
 			return nil, nil, err
 		}
+		if err := w.giveLevel(suffix, dir); err != nil {
+			return nil, nil, err
+		}
 		if w.version >= t.Version.Data {
 			continue
 		}
@@ -86,6 +89,19 @@ func (w origin) leftOut(suffix string, merge bool) func(name string) bool {
 			return strings.HasPrefix(name, s.inside(w.old)+"/") // the server used the folder of its own instead
 		})
 	}
+}
+
+// giveLevel puts a usable level.dat into a converted folder: the save before a damaged one, or that of the first world when a dimension has none.
+func (w origin) giveLevel(suffix, dir string) error {
+	if root, err := store.ReadNBT(filepath.Join(dir, "level.dat")); err == nil && root.Has("Data") {
+		return nil
+	}
+	level, err := store.ReadLevel(w.dir + suffix)
+	if err != nil {
+		level = w.level.Clone()
+		level.Delete("BukkitValues") // plugins keep these for the first world only
+	}
+	return writeNBT(filepath.Join(dir, "level.dat"), nbt.NewCompound().Put("Data", level))
 }
 
 func (t *takeover) prepare(ctx context.Context, files tree, dir string) error {
@@ -315,9 +331,6 @@ func (p paperWorld) describe(folder, from, ids string) error {
 		}
 	}
 	level, err := store.ReadLevel(from)
-	if errors.Is(err, fs.ErrNotExist) {
-		level, err = store.ReadLevel(p.dir)
-	}
 	if err != nil {
 		return err
 	}
