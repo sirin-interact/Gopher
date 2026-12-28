@@ -510,7 +510,9 @@ func TestFriendsOfEveryVersion(t *testing.T) {
 		}
 		a.push(in.Interact{Entity: int32(boats[0].ID)})
 		a.settle()
-		if !has(a, func(m *out.Passengers) bool { return m.ID == int32(boats[0].ID) && len(m.Riders) == 1 && m.Riders[0] == int32(who.body.ID) }) || len(*boarded) != 1 {
+		if !has(a, func(m *out.Passengers) bool {
+			return m.ID == int32(boats[0].ID) && len(m.Riders) == 1 && m.Riders[0] == int32(who.body.ID)
+		}) || len(*boarded) != 1 {
 			t.Errorf("Alice does not see that she sits, the plugins heard of %+v", *boarded)
 		}
 		var from geom.Vec3
