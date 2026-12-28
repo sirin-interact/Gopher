@@ -177,7 +177,7 @@ func (h *Helper) Drop(name key.Key) {
 		if before != nil {
 			<-before
 		}
-		s.forgetWorld(name)
+		s.awaitClosed(name)
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		if h.ending[w.begun] == done {

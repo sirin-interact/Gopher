@@ -29,6 +29,7 @@ const (
 	findOrigin
 	closeWorld
 	upgradeStatistics
+	awaitClosed
 )
 
 const (
@@ -109,7 +110,7 @@ func (s *session) call(ctx context.Context, kind byte, request []byte) ([]byte, 
 		case out <- next:
 			out = nil
 		case a := <-result:
-			if kind != listRegistries && kind != closeWorld && !errors.Is(a.err, errLost) {
+			if kind != listRegistries && kind != awaitClosed && !errors.Is(a.err, errLost) {
 				s.mu.Lock()
 				s.useful = true
 				s.mu.Unlock()
@@ -294,8 +295,8 @@ func (s *session) stop() {
 	<-s.ended
 }
 
-// forgetWorld returns when nothing of a world is written any more.
-func (s *session) forgetWorld(name key.Key) {
+// awaitClosed returns when nothing of a dropped world is written any more. Another one of this name may be open by then.
+func (s *session) awaitClosed(name key.Key) {
 	select {
 	case <-s.ended:
 		return
@@ -305,7 +306,7 @@ func (s *session) forgetWorld(name key.Key) {
 	dismissed := s.dismissed
 	s.mu.Unlock()
 	if !dismissed {
-		_, _ = s.call(context.Background(), closeWorld, appendText(nil, string(name))) // it only fails with the JVM
+		_, _ = s.call(context.Background(), awaitClosed, appendText(nil, string(name))) // it only fails with the JVM
 		return
 	}
 	<-s.ended

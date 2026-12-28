@@ -31,6 +31,7 @@ public final class Main {
     private static final byte ORIGIN = 7;
     private static final byte CLOSE = 8;
     private static final byte UPGRADE_STATISTICS = 9;
+    private static final byte AWAIT_CLOSED = 10;
 
     private static final CompletableFuture<Void> ENDED = CompletableFuture.completedFuture(null);
     private static final Place NOWHERE = new Place(new Land(null, ENDED), "");
@@ -104,7 +105,8 @@ public final class Main {
                     Place place = place(text(in));
                     answer(id, place.land.ask(terrain -> terrain.origin(place.dimension)).thenApply(at -> ByteBuffer.allocate(8).putInt(at[0]).putInt(at[1]).array()));
                 }
-                case CLOSE -> answer(id, close(text(in)).thenApply(nothing -> new byte[0]));
+                case CLOSE -> close(text(in));
+                case AWAIT_CLOSED -> answer(id, endings.getOrDefault(text(in), ENDED).thenApply(nothing -> new byte[0]));
                 default -> link.fail(id, "unknown request " + request.kind());
             }
         }
@@ -135,15 +137,14 @@ public final class Main {
         names.forEach((name, dimension) -> places.put(name, new Place(land, dimension)));
     }
 
-    /** Ends a world with its last dimension. The result comes when nothing is written any more. */
-    private CompletableFuture<Void> close(String name) {
+    /** Ends a world with its last dimension. Its ending is listed until nothing is written any more. */
+    private void close(String name) {
         Place place = places.remove(name);
         if (place != null && places.values().stream().noneMatch(other -> other.land == place.land)) {
             CompletableFuture<Void> ending = place.land.close();
             endings.put(name, ending);
             ending.whenComplete((nothing, problem) -> endings.remove(name, ending));
         }
-        return endings.getOrDefault(name, ENDED);
     }
 
     private Place place(String name) {

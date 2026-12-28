@@ -85,9 +85,10 @@ func pretend(port string) error {
 		if _, err := io.ReadFull(c, request); err != nil {
 			return err
 		}
-		if id := binary.BigEndian.Uint32(request); request[4] == openWorld || request[4] == closeWorld {
+		if id := binary.BigEndian.Uint32(request); request[4] == openWorld || request[4] == closeWorld || request[4] == awaitClosed {
 			if text := string(request[answerHead:]); request[4] == closeWorld {
 				delete(worlds, text[4:])
+			} else if request[4] == awaitClosed {
 				answer(id, answered, "")
 			} else {
 				kinds := map[string]string{"\x00\x00\x00\x05a:one": "a:one", "\x00\x00\x00\x05a:two": "a:two", "\x00\x00\x00\x07a:three": "a:three"}
@@ -418,10 +419,14 @@ func TestWorldsComeAndGo(t *testing.T) {
 	must(t, os.MkdirAll(filepath.Join(folder("a:one"), "region"), 0o755))
 	second := add("a:two", 3)
 	count("3")
+	late := make(chan struct{})
+	h.ending[first.begun] = late // the wait for the end of the world begins after another one of its name is there
 	h.Drop("a:one")
 	if again := add("a:one", 2); again.begun != first.begun || !bytes.Equal(again.request, first.request) {
 		t.Error("a world that is opened again loses its begun chunks")
 	}
+	close(late)
+	h.ended(first.begun)
 	count("3")
 	if _, err := order(t, h, "once "+t.TempDir()+"/mark"); err != nil {
 		t.Fatal(err)
