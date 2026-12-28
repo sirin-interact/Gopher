@@ -89,13 +89,15 @@ func (s *saver) start() {
 
 func (s *saver) write(id [16]byte, data *nbt.Compound) {
 	err := protected(func() error { return s.store.Save(context.Background(), id, data) })
-	if err != nil {
-		err = saveError(id, err)
-		s.log.Errorf("Cannot %v. The data stays in memory for another try", err)
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.writing, id)
+	if err != nil {
+		err = saveError(id, err)
+		if len(s.failed) == 0 { // a full disk fails everybody
+			s.log.Errorf("Cannot %v. The data of all who are not saved stays in memory for another try", err)
+		}
+	}
 	if s.pending[id] == data {
 		s.tried(id, err)
 	} else {
