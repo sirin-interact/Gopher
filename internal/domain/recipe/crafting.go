@@ -56,18 +56,18 @@ type shapeless struct {
 func (r *shapeless) ingredients() ([]Ingredient, bool) { return r.parts, true }
 
 func (r *shapeless) craft(_ *Book, g *Grid) item.Stack {
-	if g.Filled != len(r.parts) || !assign(r.parts, g.used()) {
+	if g.Filled != len(r.parts) || !assign(len(r.parts), g.used(), func(part int, s item.Stack) bool { return r.parts[part].Has(s) }) {
 		return item.Stack{}
 	}
 	return r.result
 }
 
 // assign reports whether every part can get a stack of its own. Ingredients may overlap, so a greedy choice is not enough.
-func assign(parts []Ingredient, cells []item.Stack) bool {
+func assign(parts int, cells []item.Stack, has func(part int, s item.Stack) bool) bool {
 	var fits [maxCells]uint16
-	for i, p := range parts {
+	for i := range parts {
 		for k, s := range cells {
-			if p.Has(s) {
+			if has(i, s) {
 				fits[i] |= 1 << k
 			}
 		}
