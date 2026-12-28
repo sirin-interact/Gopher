@@ -231,11 +231,11 @@ func tryRollback(e *insider) {
 	e.bob.must("take the diamonds", e.bob.Click(0, 0, client.QuickMove))
 	e.bob.must("close the chest", e.bob.CloseWindow())
 	e.bob.until("his diamonds", func() bool { return e.bob.carries("minecraft:diamond") == 20 })
-	inside := func(want int32) {
+	inside := func() int32 {
 		e.Helper()
 		e.alice.must("open the chest", e.alice.Open(soon(e.T), chest, geom.Up))
-		e.alice.until("what is in the chest", func() bool { return e.alice.carries("minecraft:diamond") == want })
-		e.alice.must("close the chest", e.alice.CloseWindow())
+		defer func() { e.alice.must("close the chest", e.alice.CloseWindow()) }()
+		return e.alice.carries("minecraft:diamond")
 	}
 	// It writes its log every few seconds, and refuses to look into it meanwhile.
 	insists := func(command, answer string) {
@@ -254,11 +254,14 @@ func tryRollback(e *insider) {
 	insists("co lookup u:Bob t:1h a:-container", "removed x20 diamond")
 	insists("co rollback u:Bob t:1h r:10", "Rollback completed")
 	e.alice.seesBlock(clay, "minecraft:clay")
-	inside(20)
-	time.Sleep(4 * time.Second) // what the rollback did is written later, too
-	insists("co restore u:Bob t:1h r:10", "Restore completed")
+	if n := inside(); n != 20 {
+		e.Errorf("%d diamonds are back in the chest", n)
+	}
+	e.alice.until("an empty chest", func() bool { // what the rollback did is written later, too
+		insists("co restore u:Bob t:1h r:10", "Restore completed")
+		return inside() == 0
+	})
 	e.alice.seesBlock(clay, "minecraft:air")
-	inside(0)
 }
 
 func tryChestShop(e *insider) {
