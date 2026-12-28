@@ -252,6 +252,15 @@ func TestOrbs(t *testing.T) {
 	equal(t, "points after a while", points, 1+2+10+99+1234+5000)
 }
 
+func TestLargeOrbsAreSaved(t *testing.T) {
+	b := newLab(t, nil)
+	again, err := b.Load(b.Save(b.newOrb(geom.Vec3{X: 5, Y: 64, Z: 5}, 100000)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "value", again.Logic.(*Orb).Value, 100000)
+}
+
 func TestEqualOrbsFlowTogether(t *testing.T) {
 	b := newLab(t, nil)
 	floor(b)
