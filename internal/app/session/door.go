@@ -100,7 +100,10 @@ func (p *passes) done(id [16]byte) {
 	delete(p.joining, id)
 }
 
-const sampleSize = 12
+const (
+	sampleSize = 12
+	pingLimit  = 3 * time.Second // for plugins, after which the usual answer has to do
+)
 
 func (s *Service) Status(ctx context.Context, q port.StatusQuery) port.StatusReply {
 	set, players := s.Settings(), s.Players()
@@ -119,6 +122,8 @@ func (s *Service) Status(ctx context.Context, q port.StatusQuery) port.StatusRep
 			}
 		}
 	}
+	ctx, cancel := context.WithTimeout(ctx, pingLimit)
+	defer cancel()
 	s.events.Ping(ctx, q, &r)
 	return r
 }
@@ -143,6 +148,9 @@ func (s *Service) Admit(ctx context.Context, a port.LoginAttempt) (port.Admissio
 	verdict.OK = true
 	if err := s.events.PreLogin(ctx, a, &verdict); err != nil {
 		s.log.Warnf("%s cannot join, no plugin could check the login: %v", a.Profile.Name, err)
+		if errors.Is(err, context.DeadlineExceeded) {
+			return port.Admission{}, err
+		}
 		deny(&verdict, s.closed().message)
 	}
 	if verdict.OK {

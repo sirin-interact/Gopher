@@ -85,7 +85,7 @@ func backups(t *testing.T, dir string) []string {
 	return found
 }
 
-// without drops what the server rewrites while nobody plays.
+// without drops what the server rewrites while nobody plays, and what the cache of the tests puts beside the worlds.
 func without(files map[string]string, prefixes ...string) map[string]string {
 	maps.DeleteFunc(files, func(name, _ string) bool {
 		for _, p := range prefixes {
@@ -93,7 +93,7 @@ func without(files map[string]string, prefixes ...string) map[string]string {
 				return true
 			}
 		}
-		return strings.HasSuffix(name, "session.lock")
+		return strings.HasSuffix(name, "session.lock") || strings.HasPrefix(name, "libraries/")
 	})
 	return files
 }

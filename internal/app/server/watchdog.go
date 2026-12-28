@@ -13,7 +13,11 @@ type Watchdog struct {
 	Timeout time.Duration
 }
 
-const watchEvery = 500 * time.Millisecond
+const (
+	watchEvery = 500 * time.Millisecond
+	// patience is how many times longer a plugin may take while the server itself works for it, as when new land is made.
+	patience = 5
+)
 
 func (s *Server) startWatchdog() (stop func()) {
 	if s.opt.Watchdog.Timeout <= 0 {
@@ -77,6 +81,9 @@ func (w *watcher) run(quit <-chan struct{}, poll time.Duration) {
 func (w *watcher) watchPlugins(passed time.Duration) bool {
 	h := w.s.host.Health()
 	w.check(&w.packets, h.Stalled > 0, h.Stalled, "A plugin that looks at packets", passed)
+	if w.s.engine.Waiting() {
+		passed /= patience
+	}
 	return w.check(&w.handler, h.Baton, h.For, h.Where, passed)
 }
 

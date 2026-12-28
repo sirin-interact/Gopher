@@ -90,6 +90,7 @@ type limits struct {
 	disable, disableOnCrash, disableOnClose time.Duration
 	closeHost, saveOnCrash, hangUp          time.Duration
 	restart, lossWindow, crash              time.Duration
+	saveWord                                time.Duration // between two messages that saving goes on
 }
 
 var defaultLimits = limits{
@@ -102,6 +103,7 @@ var defaultLimits = limits{
 	restart:        5 * time.Minute,
 	lossWindow:     10 * time.Minute,
 	crash:          3 * time.Minute,
+	saveWord:       5 * time.Second,
 }
 
 type Server struct {
