@@ -106,6 +106,15 @@ func (g *Game) statistic(p *entities.Player, kind, name key.Key) int32 {
 	return g.byBody[p.ID].tally.get(kind, name, g.now)
 }
 
+// showStatistics answers a client once in a tick, because the answer is much larger than the question.
+func (g *Game) showStatistics(p *person) {
+	if p.counted == g.thisTick() {
+		return
+	}
+	p.counted = g.thisTick()
+	p.session.Viewer().Send(g.statisticsOf(p))
+}
+
 // statisticsOf is what the statistics screen of a client shows.
 func (g *Game) statisticsOf(p *person) *out.Statistics {
 	p.tally.settle(g.now)

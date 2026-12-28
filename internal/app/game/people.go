@@ -45,6 +45,7 @@ type person struct {
 	measured bool   // gauges have been read
 	bed      *berth // nil while it is up
 	busy     uint64 // tick in which the player last did something to a block or with an item
+	counted  uint64 // tick in which its client last got the statistics
 }
 
 func (p *person) Send(m out.Message) {
@@ -270,7 +271,7 @@ func (g *Game) handle() {
 		session.Handle(g.sessions, func(s *session.Player, m in.ClickAction) { g.api.Clicked(g.personOf(s.Body()).body, m) })
 		session.Handle(g.sessions, func(s *session.Player, m in.Payload) { g.api.Received(g.personOf(s.Body()).body, m) })
 	}
-	session.Handle(g.sessions, func(s *session.Player, _ in.WantStats) { s.Viewer().Send(g.statisticsOf(g.personOf(s.Body()))) })
+	session.Handle(g.sessions, func(s *session.Player, _ in.WantStats) { g.showStatistics(g.personOf(s.Body())) })
 	session.Handle(g.sessions, func(s *session.Player, _ in.Respawn) { g.respawn(g.personOf(s.Body())) })
 }
 
