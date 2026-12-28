@@ -202,6 +202,7 @@ class HostTest {
         assertAll(
                 () -> assertEquals(0, run.exitCode(), run::toString),
                 () -> assertEquals(List.of("1"), run.results("threads")),
+                () -> assertTrue(run.results("late class").contains("true"), "its threads still find their classes"),
                 () -> assertTrue(run.logged("RudePlugin did not stop its threads: rude worker"), run::toString),
                 () -> assertEquals(List.of("true"), run.checks("stopping"), "other plugins are still disabled"));
     }

@@ -61,7 +61,9 @@ func (b *Blocks) Place(l *tick.Level, at geom.BlockPos, want command.Block, stri
 	if strict {
 		how = rigid | unplaced | sealed
 	} else {
-		s = b.keep(lvl.settle(at, s), want)
+		if fitted := lvl.settle(at, s); !b.table.Any(fitted, registry.Air) { // what cannot stand there stays until its neighbours change
+			s = b.keep(fitted, want)
+		}
 		if lvl.get(at) != s {
 			// What a container held vanishes, commands do not drop it.
 			lvl.dropEntity(at)

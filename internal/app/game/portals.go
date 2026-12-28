@@ -190,7 +190,15 @@ func (g *Game) seekPortal(way plugapi.Passage, done func(*geom.BlockPos, error))
 		g.withChunks(l, at.Chunk(), 1, func(err error) {
 			if found != nil && err == nil {
 				if _, _, _, ok := g.blocks.PortalAt(l, *found); !ok {
-					found = nil // it was in the file of the chunk, but no longer in the world
+					// It is known or in a file, but no longer in the world. The next search does not find it again.
+					g.forget(l, *found)
+					g.seekPortal(way, done)
+					return
+				}
+			}
+			if found == nil && err == nil { // somebody else may have built one meanwhile
+				if now, ok := g.blocks.FindPortal(l, near, way.Search); ok {
+					found = &now
 				}
 			}
 			done(found, err)
@@ -299,7 +307,9 @@ func (g *Game) comeOut(e *entity.Entity, in geom.BlockPos, l *tick.Level, found 
 	if g.portals.known == nil {
 		g.portals.known = map[int16][]geom.BlockPos{}
 	}
-	g.remember(from, was)
+	if wasWidth > 0 { // else it is gone already
+		g.remember(from, was)
+	}
 	g.remember(l, corner)
 	g.arrive(e, entities.Place{Level: l, Pos: at, Rot: rot}, entities.ThroughNether, x)
 }
@@ -315,6 +325,12 @@ func (g *Game) remember(l *tick.Level, at geom.BlockPos) {
 		list = slices.Delete(list, 0, 1)
 	}
 	g.portals.known[l.Index] = append(list, at)
+}
+
+func (g *Game) forget(l *tick.Level, at geom.BlockPos) {
+	if list := g.portals.known[l.Index]; slices.Contains(list, at) {
+		g.portals.known[l.Index] = slices.DeleteFunc(list, func(p geom.BlockPos) bool { return p == at })
+	}
 }
 
 // arrive lets an entity appear on the other side. Everything but a player is a new entity there.

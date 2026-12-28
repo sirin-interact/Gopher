@@ -53,8 +53,12 @@ final class PluginScript {
             ticks(TICKS_AFTER_COMMAND);
         }
         runtime.plugins().timings().stream().limit(3).forEach(timing -> Scenario.result("timing", timing));
+        List<Plugin> last = Arrays.stream(Bukkit.getPluginManager().getPlugins()).filter(Plugin::isEnabled).toList();
         runtime.disable();
         Scenario.result("threads", threadsLeft());
+        for (Plugin plugin : last) {
+            Scenario.result("late class", sees(plugin, plugin.getClass().getName() + "$Late"));
+        }
     }
 
     /**

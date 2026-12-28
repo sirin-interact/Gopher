@@ -36,4 +36,7 @@ public final class RudePlugin extends JavaPlugin {
     public void onDisable() {
         throw new IllegalStateException("RudePlugin fails on purpose");
     }
+
+    /** Nobody uses this class before the end. */
+    static final class Late { }
 }
