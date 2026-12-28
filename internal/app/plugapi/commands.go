@@ -179,7 +179,7 @@ func (c crossing) Suggest(p *session.Player, line string) (start int, list []out
 
 // ConsoleRun runs a line that was typed into the console.
 func (a *API) ConsoleRun(line string) {
-	a.run(console, line, a.game.Commands.ConsoleSource(false).Sender.Send)
+	a.run(console, line, a.game.Commands.Console().Send)
 }
 
 func (a *API) run(sender int32, line string, say func(text.Text)) {

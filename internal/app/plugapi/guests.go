@@ -48,7 +48,7 @@ func (g *guests) find(id int32) cmds.Sender {
 func (a *API) tellGuest(id int32, m text.Text) {
 	who := a.guests.find(id)
 	if who == nil {
-		who = a.game.Commands.ConsoleSource(false).Sender
+		who = a.game.Commands.Console()
 	}
 	who.Send(m)
 }
