@@ -92,6 +92,7 @@ const (
 	Type
 	Unstable
 	Up
+	Vent
 	Vertical
 	Waterlogged
 	West
@@ -111,7 +112,7 @@ var propertyNames = [properties]string{
 	Segments: "segment_amount", Shape: "shape", Short: "short", SideChain: "side_chain", SignalFire: "signal_fire", Slot0: "slot_0_occupied",
 	Slot1: "slot_1_occupied", Slot2: "slot_2_occupied", Slot3: "slot_3_occupied", Slot4: "slot_4_occupied", Slot5: "slot_5_occupied",
 	Snowy: "snowy", Source: "source", South: "south", Stage: "stage", Thickness: "thickness", Tilt: "tilt", Tip: "tip", Triggered: "triggered",
-	Type: "type", Unstable: "unstable", Up: "up", Vertical: "vertical_direction", Waterlogged: "waterlogged", West: "west",
+	Type: "type", Unstable: "unstable", Up: "up", Vent: "potent_sulfur_state", Vertical: "vertical_direction", Waterlogged: "waterlogged", West: "west",
 }
 
 // Values of Axis.
@@ -232,6 +233,15 @@ const (
 	TiltFull
 )
 
+// Values of Vent.
+const (
+	VentDry = iota
+	VentWet
+	VentDormant
+	VentErupting
+	VentContinuous
+)
+
 // Values of SideChain.
 const (
 	Unconnected = iota
@@ -274,6 +284,7 @@ var vocabulary = map[Property]words{
 	Thickness: {"tip_merge": SpikeMerged, "tip": SpikeTip, "frustum": SpikeFrustum, "middle": SpikeMiddle, "base": SpikeBase},
 	Leaves:    {"none": BambooBare, "small": BambooSmall, "large": BambooLarge},
 	Tilt:      {"none": TiltNone, "unstable": TiltUnstable, "partial": TiltPartial, "full": TiltFull},
+	Vent:      {"dry": VentDry, "wet": VentWet, "dormant": VentDormant, "erupting": VentErupting, "continuous": VentContinuous},
 	SideChain: {"unconnected": Unconnected, "right": ChainRight, "center": ChainCenter, "left": ChainLeft},
 }
 

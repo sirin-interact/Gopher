@@ -28,7 +28,7 @@ var (
 	grass     = behavior{place: placeSettledSnowy, shape: shapeSnowy, random: randomGrass, idle: idleGrass}
 	lichen    = behavior{place: placeFaces, merges: mergeFaces, stands: facesHold, shape: shapeFaces}
 	cluster   = behavior{place: placeOut, stands: onWall}
-	speleo    = behavior{place: placeSpike, shape: shapeSpike, tick: tickSpike, random: randomSpike, traits: spike}
+	speleo    = behavior{place: placeSpike, shape: shapeSpike, tick: tickSpike, random: randomSpike, struck: struckSpike, traits: spike}
 	flame     = behavior{stands: fireBurns, shape: shapeFire, placed: placedFire, traits: fire}
 	lamp      = behavior{place: placeLantern, stands: hangsLantern}
 
@@ -113,6 +113,7 @@ var classes = map[string]behavior{
 	"SpongeBlock":                {placed: placedSponge, update: updateSponge},
 	"WetSpongeBlock":             {placed: placedWetSponge},
 	"RootedDirtBlock":            {fertilize: feedRooted},
+	"PotentSulfurBlock":          {place: placeVent, shape: shapeVent, entity: newVent, read: readVent, run: runVent},
 
 	// Copper.
 	"CopperBulbBlock": bulb, "WeatheringCopperBulbBlock": aging(bulb), "WeatheringCopperFullBlock": copper, "WeatheringCopperGrateBlock": copper,
@@ -153,6 +154,7 @@ var classes = map[string]behavior{
 	"NetherFungusBlock":      with(plant, func(b *behavior) { b.fertilize = feedMushroom }),
 	"FlowerBedBlock":         {place: placePetals, merges: mergePetals, stands: onGround, fertilize: feedPetals},
 	"LeafLitterBlock":        {place: placeLitter, merges: mergeLitter, stands: onSturdy},
+	"ShelfMushroomBlock":     {place: placeAtWall, stands: onWall, fertilize: feedOne},
 	"MushroomBlock":          {stands: mushroomGrows, random: randomMushroom, fertilize: feedMushroom},
 	"SaplingBlock":           {stands: onGround, random: randomSapling, fertilize: feedSapling},
 	"MangrovePropaguleBlock": {place: placePropagule, stands: propaguleStands, random: randomSapling, fertilize: feedSapling},
@@ -210,9 +212,12 @@ var classes = map[string]behavior{
 
 	// Crystals and spikes.
 	"AmethystClusterBlock": cluster, "BuddingAmethystBlock": {random: randomAmethyst},
-	"PointedDripstoneBlock": speleo, "SulfurSpikeBlock": with(speleo, func(b *behavior) { b.random = nil }),
+	"PointedDripstoneBlock": speleo, "SulfurSpikeBlock": with(speleo, func(b *behavior) { b.random = randomSulfurSpike }),
+	"IcicleBlock":     with(speleo, func(b *behavior) { b.place, b.shape, b.random = placeIcicle, shapeIcicle, randomIcicle }),
+	"IceCrystalBlock": cluster,
 
 	// Ice, snow, fire and fluids.
+	"BrittleIceBlock":   {stepOn: steppedBrittle, tick: tickBrittle},
 	"IceBlock":          {random: randomIce, dug: dugIce},
 	"FrostedIceBlock":   {placed: placedFrost, tick: tickFrost, traits: frosted},
 	"SnowLayerBlock":    {place: placeSnow, merges: mergeSnow, stands: snowLies, random: randomSnow, traits: snowLayer},
@@ -313,6 +318,7 @@ var classes = map[string]behavior{
 	"BeaconBlock": opened(Beacon), "LecternBlock": facing(placeToward), "JukeboxBlock": inert, "ChiseledBookShelfBlock": facing(placeToward),
 	"DecoratedPotBlock": facing(placeAhead), "ShelfBlock": facing(placeToward), "CrafterBlock": facing(placeOrientation), "ConduitBlock": facing(placeSoaked),
 	"SpawnerBlock": inert, "TrialSpawnerBlock": inert, "VaultBlock": facing(placeToward), "CommandBlock": facing(placeTowardAny), "StructureBlock": inert,
+	"TestBlock": inert, "TestInstanceBlock": inert,
 	"JigsawBlock": facing(placeJigsaw), "CreakingHeartBlock": pillar, "SculkCatalystBlock": inert, "SculkSensorBlock": facing(placeSoaked),
 	"CalibratedSculkSensorBlock": facing(placeAhead), "SculkShriekerBlock": facing(placeSoaked), "DriedGhastBlock": facing(placeToward), "SnifferEggBlock": inert,
 

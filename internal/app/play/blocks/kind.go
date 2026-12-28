@@ -160,6 +160,8 @@ type kind struct {
 	// partner is the other block it is made with: head or body of a plant, the fruit of a stem, the wall form of a torch.
 	partner, second  state
 	other            registry.ID // the head of a body or the body of a head
+	root             state       // the rock that a spike grows from
+	thud             string
 	number           float32
 	delay            int32
 	feature          key.Key
@@ -220,6 +222,12 @@ func (b *Blocks) learnExtra(info *registry.Block, k *kind) {
 	k.number = number(x["growPerTickProbability"], number(x["maxWeight"], number(x["fireDamage"], 0)))
 	k.delay = int32(number(x["ticksToStayPressed"], 0))
 	k.lidOpen, k.lidShut = b.soundNamed(x["openSound"]), b.soundNamed(x["closeSound"])
+	if k.is(spike) {
+		k.root, k.thud = b.stateNumber(x["blockToGrowOn"]), spikeThuds[info.Class]
+		if k.root == block.Air {
+			k.root = b.known.dripstone
+		}
+	}
 	if x["isSticky"] == true {
 		k.traits |= sticky
 	}

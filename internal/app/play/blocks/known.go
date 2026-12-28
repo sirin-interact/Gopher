@@ -14,18 +14,18 @@ import (
 
 // known holds what the rules refer to by name. What a version lacks is air or None.
 type known struct {
-	water, lava, fire, soulFire, portal, endPortal, bubbles        state
-	stone, cobblestone, basalt, obsidian, netherrack               state
-	soulSoil, blueIce, dripstone, honey, slime                     state
-	ice, snow, wetSponge, sponge, flower, cake, carved, melon, tnt state
-	mover, pistonHead                                              state
-	cauldron, waterCauldron, lavaCauldron, snowyPot                state
-	pistonEntity                                                   registry.ID
+	water, lava, fire, soulFire, portal, endPortal, bubbles                    state
+	stone, cobblestone, basalt, obsidian, netherrack                           state
+	soulSoil, blueIce, dripstone, honey, slime                                 state
+	ice, brittleIce, snow, wetSponge, sponge, flower, cake, carved, melon, tnt state
+	mover, pistonHead                                                          state
+	cauldron, waterCauldron, lavaCauldron, snowyPot                            state
+	pistonEntity                                                               registry.ID
 
 	flint, fireCharge, boneMeal, eye, shears, glowstone, ink, glowInk registry.ID
 	bucket, waterBucket, lavaBucket, snowBucket, bottle, honeyBottle  registry.ID
 
-	falling, primed registry.ID
+	falling, primed, player, trident registry.ID
 
 	biomes []climate
 }
@@ -80,7 +80,7 @@ func (b *Blocks) findKnown() error {
 	for name, at := range map[key.Key]*state{
 		"water": &k.water, "lava": &k.lava, "fire": &k.fire, "soul_fire": &k.soulFire, "nether_portal": &k.portal,
 		"stone": &k.stone, "cobblestone": &k.cobblestone, "basalt": &k.basalt, "obsidian": &k.obsidian,
-		"ice": &k.ice, "snow": &k.snow, "wet_sponge": &k.wetSponge, "sponge": &k.sponge,
+		"ice": &k.ice, "brittle_ice": &k.brittleIce, "snow": &k.snow, "wet_sponge": &k.wetSponge, "sponge": &k.sponge,
 		"moving_piston": &k.mover, "piston_head": &k.pistonHead,
 		"bubble_column": &k.bubbles, "netherrack": &k.netherrack, "cake": &k.cake, "tnt": &k.tnt, "melon": &k.melon, "carved_pumpkin": &k.carved, "end_portal": &k.endPortal, "dripstone_block": &k.dripstone, "cactus_flower": &k.flower,
 		"soul_soil": &k.soulSoil, "blue_ice": &k.blueIce, "honey_block": &k.honey, "slime_block": &k.slime,
@@ -98,7 +98,8 @@ func (b *Blocks) findKnown() error {
 	} {
 		*at = b.data.ID("minecraft:item", key.MC(name))
 	}
-	k.falling, k.primed = b.data.ID("minecraft:entity_type", "minecraft:falling_block"), b.data.ID("minecraft:entity_type", "minecraft:tnt")
+	k.falling, k.primed = b.entityNamed("minecraft:falling_block"), b.entityNamed("minecraft:tnt")
+	k.player, k.trident = b.entityNamed("minecraft:player"), b.entityNamed("minecraft:trident")
 	k.pistonEntity = b.data.ID("minecraft:block_entity_type", "minecraft:piston")
 	for _, name := range b.data.Enums["DyeColor"] {
 		b.dyes = append(b.dyes, strings.ToLower(name))
@@ -122,8 +123,9 @@ func (b *Blocks) findKnown() error {
 
 // tags are the groups of blocks that rules ask for.
 type tags struct {
-	Leaves, WoodenFences, CampfireSmoke, KeepsFarmland, GrowsCrops, StopsLeafDecay, SoulBase, WallPost, FluidDams                          block.Set
-	ShadyMushrooms, NoSnow, SnowAnyway, BubblesDown, BubblesUp, NoHopperBlock, StopsLavaFire, Sand, Ice, PowerProviders, PowerTransmitters block.Set
+	Leaves, WoodenFences, CampfireSmoke, KeepsFarmland, GrowsCrops, StopsLeafDecay, SoulBase, WallPost, FluidDams                                block.Set
+	MeltsIcicles, FeedsGeyser, StirsGeyser                                                                                                       block.Set
+	ShadyMushrooms, NoSnow, SnowAnyway, BubblesDown, BubblesUp, NoHopperBlock, StopsLavaFire, Sand, HoldsLily, PowerProviders, PowerTransmitters block.Set
 }
 
 // tagSources names the tag of every group, and what stands for it in versions without the tag: other tags with #, classes
@@ -148,7 +150,8 @@ var tagSources = map[string][]string{
 	"StopsLavaFire":  {"blocks_lava_fire_spread", "!solid"},
 	"Sand":           {"sand"},
 	"PowerProviders": {"enchantment_power_provider"}, "PowerTransmitters": {"enchantment_power_transmitter"},
-	"Ice": {"ice"},
+	"HoldsLily":    {"supports_lily_pad", "@IceBlock/FrostedIceBlock"},
+	"MeltsIcicles": {"melts_icicle_above", "@MagmaBlock"}, "FeedsGeyser": {"causes_continuous_geyser_eruptions", "lava"}, "StirsGeyser": {"causes_periodic_geyser_eruptions", "@MagmaBlock"},
 }
 
 func (b *Blocks) findTags() {

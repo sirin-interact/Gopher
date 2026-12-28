@@ -104,6 +104,14 @@ large_amethyst_bud AmethystClusterBlock small hard=1.5 push=2 facing:n6 waterlog
 amethyst_cluster AmethystClusterBlock small hard=1.5 push=2 facing:n6 waterlogged default=facing:up
 dripstone_block Block cube hard=1.5
 pointed_dripstone PointedDripstoneBlock pole hard=1.5 push=2 random thickness:tip_merge/tip/frustum/middle/base vertical_direction:up/down waterlogged default=thickness:tip/vertical_direction:up
+packed_ice Block cube hard=0.5
+icicle IcicleBlock pole hard=0.5 push=2 random attached thickness:tip_merge/tip/frustum/middle/base vertical_direction:up/down waterlogged default=thickness:tip/vertical_direction:up
+ice_crystal IceCrystalBlock small hard=1.5 push=2 light=4 facing:n6 waterlogged default=facing:up
+brittle_ice BrittleIceBlock clear hard=0.5 push=2 damp=1 age:0-3
+sulfur Block cube hard=1.5
+sulfur_spike SulfurSpikeBlock pole hard=1.5 push=2 random thickness:tip_merge/tip/frustum/middle/base vertical_direction:up/down waterlogged default=thickness:tip/vertical_direction:up
+potent_sulfur PotentSulfurBlock cube hard=1.5 entity=potent_sulfur potent_sulfur_state:dry/wet/dormant/erupting/continuous
+shelf_mushroom ShelfMushroomBlock small push=2 age:0-1 facing:n4
 copper_block WeatheringCopperFullBlock cube hard=3 random
 exposed_copper WeatheringCopperFullBlock cube hard=3 random
 weathered_copper WeatheringCopperFullBlock cube hard=3 random
@@ -586,6 +594,9 @@ func addBlocks(d *registry.Data) {
 	extra(d, "attached_melon_stem", "fruit", "melon")
 	extra(d, "chorus_flower", "plant", "chorus_plant")
 	extra(d, "tube_coral", "deadBlock", "dead_tube_coral")
+	for spike, rock := range map[string]key.Key{"pointed_dripstone": "minecraft:dripstone_block", "icicle": "minecraft:packed_ice", "sulfur_spike": "minecraft:sulfur"} {
+		d.Blocks[d.ID("minecraft:block", key.MC(spike))].Extra["blockToGrowOn"] = float64(d.Blocks[d.ID("minecraft:block", rock)].Default)
+	}
 	for _, name := range []string{"grass_block", "mycelium", "dirt_path", "farmland"} {
 		extra(d, name, "baseBlock", "dirt")
 	}
@@ -711,12 +722,12 @@ var documents = map[string]string{
 }
 
 func addRest(d *registry.Data) {
-	kinds := Register(d, "entity_type", "falling_block", "tnt", "item", "player", "cow", "arrow", "minecart", "oak_boat")
-	classes := []string{"FallingBlockEntity", "PrimedTnt", "ItemEntity", "Player", "Cow", "Arrow", "Minecart", "Boat"}
+	kinds := Register(d, "entity_type", "falling_block", "tnt", "item", "player", "cow", "arrow", "minecart", "oak_boat", "trident", "stray")
+	classes := []string{"FallingBlockEntity", "PrimedTnt", "ItemEntity", "Player", "Cow", "Arrow", "Minecart", "Boat", "ThrownTrident", "Stray"}
 	for i, k := range kinds.Keys {
 		d.Entities = append(d.Entities, registry.EntityType{Key: k, Class: classes[i], Width: 0.98, Height: 0.98, Eye: 0.5})
 	}
-	d.Tags["minecraft:entity_type"] = map[key.Key][]registry.ID{"minecraft:arrows": {kinds.ID("minecraft:arrow")}, "minecraft:boat": {kinds.ID("minecraft:oak_boat")}}
+	d.Tags["minecraft:entity_type"] = map[key.Key][]registry.ID{"minecraft:arrows": {kinds.ID("minecraft:arrow")}, "minecraft:boat": {kinds.ID("minecraft:oak_boat")}, "minecraft:does_not_break_brittle_ice": {kinds.ID("minecraft:stray")}}
 	Register(d, "sound_event", "block.lever.click", "block.piston.extend", "block.piston.contract", "entity.generic.explode")
 	Register(d, "particle_type", "explosion", "explosion_emitter")
 	for i, name := range []string{"PARTICLES_AND_SOUND_DESTROY_BLOCK", "LAVA_FIZZ", "REDSTONE_TORCH_BURNOUT", "PARTICLES_AND_SOUND_PLANT_GROWTH", "COMPOSTER_FILL"} {

@@ -1013,12 +1013,17 @@ func randomSpike(l *level, p pos, s state) {
 	if roll := l.b.rand.Float32(); roll < 0.17578125 {
 		l.drip(tip, source, roll)
 	}
-	if !l.chance(0.011377778) || t.Liquid(l.get(source)) != block.Water || !t.Fluid(l.get(source)).Source || !l.b.is(l.get(block.Next(p, geom.Up)), l.b.known.dripstone) {
+	if !l.chance(spikeGrows) || t.Liquid(l.get(source)) != block.Water || !t.Fluid(l.get(source)).Source || !l.b.is(l.get(block.Next(p, geom.Up)), l.b.known.dripstone) {
 		return
 	}
-	if length+1 > 7 {
-		return
+	if length+1 <= 7 {
+		l.growSpike(tip, s, 6)
 	}
+}
+
+// growSpike adds to a spike that hangs, or to one that stands below it and is lower than most.
+func (l *level) growSpike(tip pos, s state, most int32) {
+	t := l.b.table
 	if l.oneIn(2) {
 		l.lengthen(tip, geom.Down, s)
 		return
@@ -1030,7 +1035,7 @@ func randomSpike(l *level, p pos, s state) {
 			return
 		}
 		if l.kind(there) == l.kind(s) && face(t.Get(there, block.Vertical)) == geom.Up {
-			if l.column(at, s, geom.Down, 7) < 6 {
+			if l.column(at, s, geom.Down, most+1) < most {
 				l.lengthen(at, geom.Up, s)
 			}
 			return

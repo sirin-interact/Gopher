@@ -134,6 +134,21 @@ func (b *Beings) Hurt(e *entity.Entity, damage key.Key, amount float32, by, dire
 	b.Ents.Hurt(e, src, amount)
 }
 
+func (b *Beings) Afflict(e *entity.Entity, effect key.Key, level, ticks int32, ambient bool) {
+	x := entities.Effect{ID: b.data.ID("minecraft:mob_effect", effect), Level: level, Ticks: ticks, Flags: entities.Visible | entities.Icon}
+	if ambient {
+		x.Flags |= entities.Ambient
+	}
+	b.Ents.AddEffect(e, x)
+}
+
+func (b *Beings) Push(e *entity.Entity, speed geom.Vec3) {
+	if p, ok := e.Logic.(*entities.Player); ok && (p.Mode == entities.Spectator || p.Abilities.Flying) {
+		return
+	}
+	b.Ents.SetVelocity(e, speed)
+}
+
 func (b *Beings) Ignite(e *entity.Entity, ticks int32) { b.Ents.Ignite(e, ticks) }
 
 func (b *Beings) Douse(e *entity.Entity) bool {

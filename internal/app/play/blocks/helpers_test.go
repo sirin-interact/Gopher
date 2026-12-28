@@ -301,11 +301,19 @@ type crowd struct {
 	hatched []key.Key
 	shots   int
 	portals int
+	ailing  []key.Key
+	pushed  geom.Vec3
 }
+
+func (c *crowd) Afflict(_ *entity.Entity, effect key.Key, _, _ int32, _ bool) {
+	c.ailing = append(c.ailing, effect)
+}
+
+func (c *crowd) Push(e *entity.Entity, v geom.Vec3) { c.pushed, e.Body.Vel = v, v }
 
 func (c *crowd) Describe(e *entity.Entity) Being {
 	name := c.scene.data.Entities[e.Type].Key
-	living := name == "minecraft:cow" || name == "minecraft:player"
+	living := name == "minecraft:cow" || name == "minecraft:stray" || name == "minecraft:player"
 	return Being{Eyes: 0.5, Living: living, InTheWay: living, Weighs: true, Burning: c.burning}
 }
 

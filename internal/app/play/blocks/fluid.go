@@ -355,11 +355,11 @@ func shapeFluid(l *level, p pos, s state, _ face, beside state) state {
 	return s
 }
 
-// hardens turns lava beside water into stone, and beside blue ice on soul soil into basalt.
+// hardens turns lava beside water into stone, and beside blue ice on soul soil into basalt. Blue ice also freezes water.
 func (l *level) hardens(p pos, s state) bool {
 	t, k := l.b.table, &l.b.known
 	if t.Liquid(s) != block.Lava {
-		return false
+		return l.freezesBeside(p, s)
 	}
 	soul := l.b.is(l.get(block.Next(p, geom.Down)), k.soulSoil)
 	for side := geom.Up; side <= geom.East; side++ {
