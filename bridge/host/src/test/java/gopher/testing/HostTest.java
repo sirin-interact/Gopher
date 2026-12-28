@@ -262,6 +262,23 @@ class HostTest {
                 () -> assertEquals(List.of("false"), run.results("sees"), run::toString));
     }
 
+    @ParameterizedTest
+    @MethodSource("versions")
+    void pluginManagersUnloadAndLoadPlugins(String version) throws IOException {
+        install("plain", "paper");
+        HostRun run = HostRun.start(version, folder, "plugins", script(
+                "join Alice",
+                "unload PaperPlugin",
+                "unload PlainPlugin",
+                "load plugins/plain.jar",
+                "as Alice plain x").toString());
+        assertAll(
+                () -> assertEquals(0, run.exitCode(), run::toString),
+                () -> assertEquals(List.of("null 1", "null 0"), run.results("unloaded"), run::toString),
+                () -> assertEquals(List.of("PlainPlugin"), run.results("load"), run::toString),
+                () -> assertEquals(List.of("plain [x] ticked true"), run.checks("command"), run::toString));
+    }
+
     /** Real plugins are not part of this repository. GOPHER_PLUGINS names a folder with their jars. */
     @ParameterizedTest
     @MethodSource("versions")

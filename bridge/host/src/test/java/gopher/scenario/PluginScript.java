@@ -5,17 +5,22 @@ import gopher.boot.HostSender;
 import gopher.command.CommandHub;
 import gopher.live.core.MemoryCore;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.kyori.adventure.text.event.ClickEvent;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
+import org.bukkit.command.PluginIdentifiableCommand;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.PluginManager;
+import org.bukkit.plugin.SimplePluginManager;
 
 /** Loads the plugins of the server folder and runs a script of console commands. */
 final class PluginScript {
@@ -64,7 +69,7 @@ final class PluginScript {
     /**
      * Lines: "join NAME", "quit NAME", "as NAME COMMAND", "complete NAME LINE", "tree NAME", "wait TICKS",
      * "measure events", "core NAME" to add a command of the core, "dispatch NAME LINE" to run a command the way a
-     * plugin does, "disable PLUGIN", "sees PLUGIN CLASS", "click NAME" to click on a callback, "say NAME TEXT",
+     * plugin does, "disable PLUGIN", "unload PLUGIN", "sees PLUGIN CLASS", "click NAME" to click on a callback, "say NAME TEXT",
      * "dig NAME X Y Z", "place NAME X Y Z MATERIAL", "move NAME X Y Z", "slot NAME NUMBER" to click into a window,
      * "close NAME", "load FILE" to add a plugin like plugin managers do, "reload TYPE" to unload and load all entities of a type, or a console command.
      */
@@ -84,6 +89,7 @@ final class PluginScript {
             case "dispatch" -> Bukkit.dispatchCommand(player(words[1]), words[2]);
             case "disable" ->
                     Bukkit.getPluginManager().disablePlugin(Bukkit.getPluginManager().getPlugin(words[1]));
+            case "unload" -> unload(Bukkit.getPluginManager().getPlugin(words[1]));
             case "sees" -> Scenario.result("sees", sees(Bukkit.getPluginManager().getPlugin(words[1]), words[2]));
             case "complete" -> Scenario.result("complete", runtime.commands().complete(player(words[1]), words[2]));
             case "tree" -> runtime.commands().tree(player(words[1])).forEach(node -> Scenario.result("node", node));
@@ -119,6 +125,27 @@ final class PluginScript {
         }
     }
 
+    /** What plugin managers have done since the first versions of Bukkit. */
+    private static void unload(Plugin plugin) {
+        PluginManager manager = Bukkit.getPluginManager();
+        manager.disablePlugin(plugin);
+        ((List<?>) hidden(manager, "plugins")).remove(plugin);
+        ((Map<?, ?>) hidden(manager, "lookupNames")).remove(plugin.getName());
+        Bukkit.getCommandMap().getKnownCommands().values().removeIf(command ->
+                command instanceof PluginIdentifiableCommand own && own.getPlugin() == plugin);
+        Scenario.result("unloaded", manager.getPlugin(plugin.getName()) + " " + manager.getPlugins().length);
+    }
+
+    private static Object hidden(PluginManager manager, String name) {
+        try {
+            Field field = SimplePluginManager.class.getDeclaredField(name);
+            field.setAccessible(true);
+            return field.get(manager);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     /** The way of a command that a player enters: other plugins may see and change it first. */
     private void as(String name, String line) {
         String entered = core.command(core.players(name), line.startsWith("/") ? line.substring(1) : line);
@@ -129,7 +156,9 @@ final class PluginScript {
 
     private static String load(Path jar) {
         try {
-            return Bukkit.getPluginManager().loadPlugin(jar.toFile()).getName();
+            Plugin plugin = Bukkit.getPluginManager().loadPlugin(jar.toFile());
+            Bukkit.getPluginManager().enablePlugin(plugin);
+            return plugin.getName();
         } catch (Exception e) {
             return e.getMessage();
         }
