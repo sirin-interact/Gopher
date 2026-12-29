@@ -18,6 +18,7 @@ import (
 
 	"github.com/klauspost/compress/gzip"
 
+	"github.com/sirin-interact/gopher/internal/adapter/anvil"
 	"github.com/sirin-interact/gopher/internal/adapter/store"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -116,18 +117,43 @@ func (w origin) giveLevel(suffix, dir string) error {
 	return writeNBT(filepath.Join(dir, "level.dat"), nbt.NewCompound().Put("Data", level))
 }
 
+const linearGrows = 4 // times, at most, when files of the Linear format become .mca files
+
 func (t *takeover) prepare(ctx context.Context, files tree, dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
+	linear, both := files.without(func(name string) bool { return !anvil.IsLinear(name) }), map[string]bool{}
+	for _, f := range linear {
+		both[strings.TrimSuffix(f.name, ".linear")+".mca"] = true // becomes one with that
+	}
+	files = files.without(func(name string) bool { return anvil.IsLinear(name) || both[name] })
 	copied, err := files.withoutLinks(dir)
 	if err != nil {
 		return err
 	}
+	for _, f := range linear {
+		copied += linearGrows * f.space()
+	}
 	if err := needSpace(filepath.Dir(dir), copied, "the conversion of the world"); err != nil {
 		return err
 	}
-	return files.copyTo(ctx, dir, isRegion, func(int64) {})
+	if err := files.copyTo(ctx, dir, isRegion, func(int64) {}); err != nil || len(linear) == 0 {
+		return err
+	}
+	progress := t.progress("Files of the Linear format", linear.size())
+	defer progress.stop()
+	return linear.each(ctx, largeCopiers, func(f file) error {
+		folder := filepath.Join(dir, filepath.Dir(filepath.FromSlash(f.name)))
+		if err := os.MkdirAll(folder, 0o755); err != nil {
+			return err
+		}
+		defer progress.add(f.size)
+		if err := anvil.FromLinear(f.path, folder); err != nil {
+			return fmt.Errorf("%w. If the server can do without the chunks in it, put it somewhere else and start again", err)
+		}
+		return nil
+	})
 }
 
 // withoutLinks returns how much space the files take in dir. Those with chunks are shared, except where links are not possible.
