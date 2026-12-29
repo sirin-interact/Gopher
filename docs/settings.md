@@ -21,7 +21,7 @@ Files of forks, such as `purpur.yml` or `pufferfish.yml`, are not read. The log 
 At each start the log names the settings that you have changed and that do nothing here:
 
 ```
-[12:00:00 WARN]: These changed settings have no effect in Gopher: status-heartbeat-interval in server.properties; collisions.allow-vehicle-collisions in config/paper-world-defaults.yml
+[12:00:00 WARN]: These changed settings have no effect in Gopher: item-validation.lore-line in config/paper-global.yml; hopper.can-load-chunks in config/paper-world-defaults.yml
 ```
 
 What is not in this line works, with one exception. Settings that only tune the inside of Paper pass without a word, because Gopher is built differently. These are the ones that people ask about:
@@ -32,10 +32,14 @@ What is not in this line works, with one exception. Settings that only tune the 
 | `chunk-loading-advanced.player-max-concurrent-chunk-loads`, `player-max-concurrent-chunk-generates` | No limit. The rates in `chunk-loading-basic` work. |
 | `max-tick-time` in `server.properties` | `watchdog.timeout-seconds` ends a server that hangs (`settings.timeout-time` in `spigot.yml`). |
 | `environment.optimize-explosions` | There is only one implementation. |
+| `spam-limiter.incoming-packet-threshold` | Quick clicks are never ignored. `packet-limiter` limits them. |
+| `key-rotation-period-seconds` in `server.properties` | Every connection has a key of its own. |
 | `spark.*` | spark is not built in. Use `/mspt` and `/gopher plugins`. |
 
 Other differences:
 
+- `misc.redstone-implementation`: `ALTERNATE_CURRENT` and `EIGENCRAFT` are the same here. A whole net of redstone wire changes at once, and each block around it hears of that once. Machines that depend on the order of updates may behave differently.
+- `misc.catchup-ticks`: `default` stands for 1, so time that is lost in a slow tick is not made up for.
 - `-Xmx` is the memory of the plugins, see [memory](getting-started.md#memory).
 - `update-checker.enabled` decides whether Gopher looks for its own new releases, see [updates](files.md#updates).
 - `/reload` does not load plugins again. It would leave parts of the old ones behind, so restart the server. `/minecraft:reload` reads datapacks and settings.
