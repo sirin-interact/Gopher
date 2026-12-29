@@ -119,9 +119,7 @@ var oddities = []string{
 
 // TestOddItems gives a creative player what a changed client can make up, and lets it do everything with that.
 func TestOddItems(t *testing.T) {
-	haste = 10
-	defer func() { haste = 1 }()
-	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
+	inHaste(t, 10, func(t *testing.T, r *rig, _ *host) {
 		random := rand.New(rand.NewPCG(1, 2))
 		a, b := r.join("Alice"), r.join("Bob")
 		r.run("gamerule minecraft:mob_griefing false")
