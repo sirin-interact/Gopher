@@ -44,6 +44,8 @@ type Options struct {
 	Data *registry.Data
 	// New is created when there is no world in Dir. Without it Open fails with fs.ErrNotExist.
 	New *NewWorld
+	// Dimensions are those of the datapacks, in the form of world_gen_settings. They count more than what the world says.
+	Dimensions *nbt.Compound
 	// Upgrader converts players of older versions, who cannot join otherwise.
 	Upgrader port.Upgrader
 	Log      log.Logger
@@ -170,6 +172,12 @@ func (l *Level) start() (*port.LevelInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	if l.layout.old && l.o.Dimensions.Len() > 0 {
+		if err := l.noteDimensions(dims); err != nil {
+			return nil, err
+		}
+		main = l.levels[l.o.Dir]
+	}
 	for _, d := range dims {
 		root := l.layout.root(d.Key)
 		if l.levels[root] != nil {
@@ -194,6 +202,21 @@ func (l *Level) start() (*port.LevelInfo, error) {
 		}
 	}
 	return l.info(main, dims, seed)
+}
+
+// noteDimensions writes those of the datapacks into level.dat, as Paper does up to 1.21.11. A conversion looks there for their folders.
+func (l *Level) noteDimensions(open []*world.Dimension) error {
+	settings, err := l.saved(overworld, genSettings)
+	if err != nil {
+		return err
+	}
+	dims, _ := settings.Compound("dimensions")
+	for _, d := range open {
+		if entry, ok := l.o.Dimensions.Compound(string(d.Key)); ok {
+			dims.Put(string(d.Key), entry.Clone())
+		}
+	}
+	return l.putSaved(overworld, genSettings, settings)
 }
 
 func (l *Level) lock(dir string) error {
@@ -240,7 +263,7 @@ func (l *Level) writeLevel(dir string, data *nbt.Compound) error {
 }
 
 func (l *Level) dimensions() (dims []*world.Dimension, seed int64, err error) {
-	settings, err := l.saved(overworld, genSettings)
+	settings, err := l.settings()
 	if err != nil {
 		return nil, 0, err
 	}
@@ -252,8 +275,12 @@ func (l *Level) dimensions() (dims []*world.Dimension, seed int64, err error) {
 	for name, v := range entries.All() {
 		entry, _ := v.(*nbt.Compound)
 		d, err := l.dimension(key.Key(name), entry)
-		if err != nil {
+		if err != nil && key.Key(name) == overworld {
 			return nil, 0, err
+		}
+		if err != nil {
+			l.o.Log.Errorf("%s stays closed, and its files are as they were: %v", l.layout.folder(key.Key(name)), err)
+			continue
 		}
 		dims = append(dims, d)
 	}
@@ -290,6 +317,9 @@ func (l *Level) dimension(name key.Key, entry *nbt.Compound) (*world.Dimension, 
 	logical, _ := t.Int32("logical_height")
 	if height < 16 || height%16 != 0 || minY%16 != 0 {
 		return nil, fmt.Errorf("dimension type %s has %d blocks from height %d on", typeName, height, minY)
+	}
+	if height/16 > world.MaxSections {
+		return nil, fmt.Errorf("dimension type %s is %d blocks high, and this server has at most %d", typeName, height, world.MaxSections*16)
 	}
 	return &world.Dimension{Key: name, Type: id, MinY: minY, Sections: height / 16, SkyLight: sky, Coord: scale, Logical: logical}, nil
 }
@@ -444,7 +474,24 @@ func (l *Level) Saved(d *world.Dimension, name key.Key) (*nbt.Compound, error) {
 	if !l.open {
 		return nil, ErrClosed
 	}
+	if name == genSettings && dimensionKey(d) == overworld {
+		return l.settings()
+	}
 	return l.saved(dimensionKey(d), name)
+}
+
+// settings returns those of the level together with what the datapacks say about its dimensions.
+func (l *Level) settings() (*nbt.Compound, error) {
+	settings, err := l.saved(overworld, genSettings)
+	dims, ok := settings.Compound("dimensions")
+	if err != nil || !ok || l.o.Dimensions.Len() == 0 {
+		return settings, err
+	}
+	dims = dims.Clone()
+	for name, entry := range l.o.Dimensions.All() {
+		dims.Put(name, nbt.Clone(entry))
+	}
+	return settings.Clone().Put("dimensions", dims), nil
 }
 
 func (l *Level) saved(dim, name key.Key) (*nbt.Compound, error) {

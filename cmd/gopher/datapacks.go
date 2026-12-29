@@ -35,6 +35,7 @@ const (
 type datapacks struct {
 	pack provision.Pack
 	dir  string         // of the world
+	safe bool           // leaves the datapacks out at the start
 	data *registry.Data // that is in use, nil at the start
 
 	plugins []plugapi.FoundPack
@@ -198,12 +199,16 @@ func (d *datapacks) warn(logger log.Logger, err error) {
 // load reads everything at the start.
 func (d *datapacks) load(logger log.Logger) (*registry.Data, error) {
 	warn := func(err error) { d.warn(logger, err) }
-	names, err := d.chosen(warn)
-	if err != nil {
-		warn(err)
+	var names []string
+	if !d.safe {
+		var err error
+		if names, err = d.chosen(warn); err != nil {
+			warn(err)
+		}
 	}
 	packs, done := d.open(names, warn)
 	defer done()
+	var err error
 	d.data, err = versionpack.Load(d.options(packs, warn))
 	return d.data, err
 }

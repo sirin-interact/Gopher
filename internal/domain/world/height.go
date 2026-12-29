@@ -2,7 +2,7 @@ package world
 
 import "math/bits"
 
-const wordsPerMap = 37
+const wordsPerMap = 43 // with 10 bits for each of 256 entries
 
 // kept lists the maps of a finished chunk.
 var kept = [...]uint8{WorldSurface, OceanFloor, MotionBlocking, MotionBlockingNoLeaves}

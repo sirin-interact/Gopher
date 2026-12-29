@@ -60,15 +60,16 @@ type Player struct {
 	// HealthScale is what the own client believes the most health to be, 0 for the truth.
 	HealthScale float32
 
-	went      geom.Vec3 // since the last tick
-	pace      geom.Vec3 // in the last tick
-	touched   []touched // by its spear
-	cushion   *float64  // height from which on a fall counts, after a push by its own wind charge
-	Blown     *Blown    // since its last landing
-	swung     int32     // ticks since its last hit
-	wants     uint8     // what its client wants a vehicle to do
-	put       bool      // moved by the server without a teleport
-	mounted   bool      // its file has the vehicle that it left the game with
+	went      geom.Vec3        // since the last tick
+	pace      geom.Vec3        // in the last tick
+	touched   []touched        // by its spear
+	cushion   *float64         // height from which on a fall counts, after a push by its own wind charge
+	Blown     *Blown           // since its last landing
+	swung     int32            // ticks since its last hit
+	wants     uint8            // what its client wants a vehicle to do
+	put       bool             // moved by the server without a teleport
+	mounted   bool             // its file has the vehicle that it left the game with
+	thrown    []*entity.Entity // ender pearls that nobody has asked for yet
 	levelTold struct {
 		known bool
 		level int32

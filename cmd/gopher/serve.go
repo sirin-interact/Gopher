@@ -123,7 +123,10 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 			if err != nil {
 				return err
 			}
-			s.shelf = &datapacks{pack: s.pack, dir: levelDir(s.settings)}
+			if s.line.SafeMode {
+				s.log.Warnf("The datapacks of the world are left out, because --safeMode is in the start line. Dimensions and land of theirs are missing until the next start")
+			}
+			s.shelf = &datapacks{pack: s.pack, dir: levelDir(s.settings), safe: s.line.SafeMode}
 			if err := s.readData(); err != nil {
 				return err
 			}
