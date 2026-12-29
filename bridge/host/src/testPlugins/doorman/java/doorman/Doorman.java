@@ -16,6 +16,7 @@ import io.papermc.paper.event.player.PlayerCustomClickEvent;
 import io.papermc.paper.event.player.PlayerServerFullCheckEvent;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.TimeUnit;
 import net.kyori.adventure.text.Component;
 import org.bukkit.NamespacedKey;
 import org.bukkit.ServerLinks;
@@ -24,6 +25,7 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerLinksSendEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -55,6 +57,15 @@ public final class Doorman extends JavaPlugin implements Listener {
         if ("Owner".equals(event.getPlayerProfile().getName())) {
             say("room for Owner: " + event.isAllowed());
             event.allow(true);
+        }
+    }
+
+    /** A client that was sent here from elsewhere may bring something along. */
+    @EventHandler
+    public void onKnock(AsyncPlayerPreLoginEvent event) throws Exception {
+        if (event.getName().equals("Traveller")) {
+            byte[] seal = ((PlayerLoginConnection) event.getConnection()).retrieveCookie(new NamespacedKey(this, "seal")).get(1, TimeUnit.MINUTES);
+            say("Traveller shows " + (seal == null ? "nothing" : new String(seal, StandardCharsets.UTF_8)));
         }
     }
 

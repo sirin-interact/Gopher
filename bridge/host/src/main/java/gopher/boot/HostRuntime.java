@@ -98,7 +98,7 @@ public final class HostRuntime {
         context.provider(BedProblems.SERVICE, BedProblems.class.getName());
         context.provider(FeatureFlags.SERVICE, FeatureFlags.class.getName());
         context.provider(RegistryCatalog.SERVICE, RegistryCatalog.class.getName());
-        context.provider(ClassLoaders.SERVICE, ClassLoaders.class.getName());
+        context.loader().service(ClassLoaders.SERVICE, ClassLoaders.class.getName());
         context.provider(HostPluginLoader.SERVICE, HostPluginLoader.class.getName());
         context.provider(LifecycleTypes.SERVICE, LifecycleTypes.class.getName());
         context.provider(LifecycleTypes.Registries.SERVICE, LifecycleTypes.Registries.class.getName());

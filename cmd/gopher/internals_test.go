@@ -382,6 +382,7 @@ func testSnooping(t *testing.T, version string) {
 	e.says("Looked behind all beasts")
 	e.command("snoop rummage Alice")
 	e.says("Rummaged through everything")
+	e.gets(e.toAlice, "custom_payload", "snoop:note", "a note")
 	e.bob.Close()
 	e.says("Remembers")
 	e.command("snoop trip Alice")
@@ -550,7 +551,7 @@ func tryNPCs(e *insider) {
 	e.alice.runs("npc action Steve LEFT_CLICK add message A_fist")
 	e.alice.hears("Action has been added")
 	for _, seen := range e.bob.Entities() {
-		if seen.Type == "minecraft:player" && seen.Name != "Alice" {
+		if seen.Type == "minecraft:player" && seen.Name != "Alice" && seen.Name != "Carl" {
 			e.bob.must("greet", e.bob.Meet(seen.ID))
 			e.bob.hears("A_hand")
 			e.bob.must("hit", e.bob.Attack(seen.ID))

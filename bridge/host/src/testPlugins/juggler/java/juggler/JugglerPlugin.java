@@ -1,5 +1,6 @@
 package juggler;
 
+import com.destroystokyo.paper.event.entity.EntityTeleportEndGatewayEvent;
 import com.destroystokyo.paper.event.player.PlayerTeleportEndGatewayEvent;
 import io.papermc.paper.event.entity.EntityAttemptSmashAttackEvent;
 import io.papermc.paper.event.entity.EntityAttemptSpinAttackEvent;
@@ -35,7 +36,8 @@ public final class JugglerPlugin extends JavaPlugin implements Listener {
     private static final List<Class<? extends Event>> EVENTS = List.of(PlayerBucketEntityEvent.class, PlayerBucketEmptyEvent.class,
             CreatureSpawnEvent.class, EntityAttemptSmashAttackEvent.class, EntityAttemptSpinAttackEvent.class,
             PlayerRiptideEvent.class, EntityPlaceEvent.class, ExplosionPrimeEvent.class, EntityExplodeEvent.class,
-            EntityBlockFormEvent.class, EntityDamageEvent.class, PlayerTeleportEndGatewayEvent.class);
+            EntityBlockFormEvent.class, EntityDamageEvent.class, PlayerTeleportEndGatewayEvent.class,
+            EntityTeleportEndGatewayEvent.class);
 
     private final Set<String> said = new HashSet<>();
     private final Set<String> refused = new HashSet<>();
@@ -80,6 +82,7 @@ public final class JugglerPlugin extends JavaPlugin implements Listener {
             case EntityExplodeEvent e -> name(e.getEntity()) + ' ' + e.getExplosionResult() + (e.blockList().isEmpty() ? " nothing" : " blocks");
             case EntityBlockFormEvent e -> name(e.getEntity()) + ' ' + e.getNewState().getType();
             case EntityDamageEvent e -> name(e.getEntity()) + " by " + e.getCause();
+            case EntityTeleportEndGatewayEvent e -> name(e.getEntity()) + ' ' + e.getGateway().getType() + ' ' + e.getTo().getBlockZ();
             case PlayerTeleportEndGatewayEvent e -> name(e.getPlayer()) + ' ' + e.getCause() + ' ' + e.getGateway().getType();
             default -> "";
         };

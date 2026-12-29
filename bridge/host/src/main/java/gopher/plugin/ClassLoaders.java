@@ -11,7 +11,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import org.bukkit.plugin.java.PluginClassLoader;
 
 /** Lets plugins see each other's classes, as far as their descriptors allow it. */
-public abstract class ClassLoaders implements PaperClassLoaderStorage {
+public final class ClassLoaders implements PaperClassLoaderStorage {
     public static final String SERVICE = "io.papermc.paper.plugin.provider.classloader.PaperClassLoaderStorage";
     private static final ClassLoaderAccess EVERYTHING = other -> true;
 
@@ -69,6 +69,11 @@ public abstract class ClassLoaders implements PaperClassLoaderStorage {
                 member.close();
             }
         }
+    }
+
+    /** Not in the API, but plugins look for it by this name to load the classes of all others. */
+    public PluginClassLoaderGroup getGlobalGroup() {
+        return new Group(EVERYTHING, members);
     }
 
     @Override
