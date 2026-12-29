@@ -1,6 +1,9 @@
 package loot
 
 import (
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/datafile"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -24,6 +27,21 @@ func (t *Tables) Predicate(v any) (func(*Context) bool, error) {
 	n, p := datafile.Of(v), t.parser
 	holds := p.condition(n)
 	return holds, n.Err()
+}
+
+// BlockTest reports whether the block at a place is one of those that a component names.
+type BlockTest func(World, geom.BlockPos) bool
+
+// Blocks returns the test of a component such as can_break, which is one condition or a list of which any may fit.
+func (t *Tables) Blocks(v any) (BlockTest, error) {
+	n, p := datafile.Of(v), t.parser
+	var tests []BlockTest
+	for _, one := range n.List() {
+		tests = append(tests, p.blockTest(one))
+	}
+	return func(w World, at geom.BlockPos) bool {
+		return slices.ContainsFunc(tests, func(test BlockTest) bool { return test(w, at) })
+	}, n.Err()
 }
 
 // Number returns a number that a command writes out, or names in a folder of the datapacks, whole and as a fraction.

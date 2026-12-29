@@ -53,7 +53,7 @@ func (g *Game) addBlocks(table *block.Table) (err error) {
 		s := g.sessions.Of(p.ID)
 		return s != nil && s.May(gamemasters, "")
 	}
-	g.hands.Pace, g.hands.Allows = g.entities.Pace, g.mayTouch
+	g.hands.Pace, g.hands.Allows, g.hands.Fits = g.entities.Pace, g.mayTouch, g.goods.Fits
 	return nil
 }
 
@@ -219,7 +219,7 @@ func (g *Game) useOn(p *person, m in.UseOn) {
 	held := p.hand.Held(m.Off)
 	before, known := p.session.Level().Blocks.Get(m.Pos)
 	by := g.blocks.ClickOn(p.hand, &m)
-	if by == blocks.Passed && p.click.item && p.alive() && (g.markBanner(p, &m) || m.Face <= geom.East && g.blocks.Reaches(p.hand, m.Pos) && g.entities.UseOn(p.body, m.Off, m.Pos, m.Face, m.Cursor)) {
+	if by == blocks.Passed && p.click.item && p.alive() && p.hand.Fits(m.Off, m.Pos) && (g.markBanner(p, &m) || m.Face <= geom.East && g.blocks.Reaches(p.hand, m.Pos) && g.entities.UseOn(p.body, m.Off, m.Pos, m.Face, m.Cursor)) {
 		by = blocks.ByItem
 	}
 	if by != blocks.Passed {

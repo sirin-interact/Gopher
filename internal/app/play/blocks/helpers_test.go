@@ -670,6 +670,7 @@ type builder struct {
 	master    bool
 	spectator bool
 	sneaking  bool
+	fits      func(pos) bool // of an adventurer
 	digging   Digging
 	given     []item.Stack
 	windows   []Window
@@ -689,7 +690,10 @@ func (b *builder) Body() *entity.Entity     { return b.body }
 func (b *builder) Eyes() geom.Vec3          { p := b.body.Body.Pos; p.Y += 1.62; return p }
 func (b *builder) Sneaking() bool           { return b.sneaking }
 func (*builder) Reach() float64             { return 4.5 }
-func (*builder) Builds(pos, state) bool     { return true }
+func (b *builder) Builds(pos, state) bool   { return b.fits == nil }
+func (*builder) Allowed(pos, state) bool    { return true }
+func (b *builder) Fits(_ bool, p pos) bool  { return b.fits == nil || b.fits(p) }
+func (b *builder) Digs(p pos) bool          { return b.fits == nil || b.fits(p) }
 func (b *builder) Creative() bool           { return b.creative }
 func (b *builder) Master() bool             { return b.master }
 func (b *builder) Spectator() bool          { return b.spectator }

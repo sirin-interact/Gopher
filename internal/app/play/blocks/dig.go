@@ -87,7 +87,7 @@ func (b *Blocks) startDigging(p Player, at pos, side face) {
 		return
 	}
 	s := l.get(at)
-	if b.table.Any(s, registry.Air) || !p.Builds(at, block.Air) {
+	if b.table.Any(s, registry.Air) || !p.Digs(at) {
 		b.correct(p, at)
 		return
 	}
@@ -202,7 +202,7 @@ func (b *Blocks) breakBy(p Player, at pos) bool {
 	s := l.get(at)
 	k := l.kind(s)
 	tool := b.env.Items.Tool(p.Held(false))
-	if b.table.Any(s, registry.Air) || !p.Builds(at, block.Air) || p.Creative() && tool.Gentle || k.is(liquid) {
+	if b.table.Any(s, registry.Air) || !p.Digs(at) || p.Creative() && tool.Gentle || k.is(liquid) {
 		return false
 	}
 	harvests := !p.Creative() && b.harvests(&tool, s)

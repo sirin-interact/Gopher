@@ -681,7 +681,7 @@ func useTrialWith(l *level, p pos, s state, c *Click) result {
 	b := l.b
 	kind := b.data.Items[c.Stack.Item].Entity
 	e := l.entity(p)
-	if kind <= 0 || int(kind) >= len(b.data.Entities) || !b.data.Entities[kind].Is("Mob") || e == nil || !c.By.Builds(p, s) {
+	if kind <= 0 || int(kind) >= len(b.data.Entities) || !b.data.Entities[kind].Is("Mob") || e == nil || !c.By.Fits(c.Off, p) || !c.By.Allowed(p, s) {
 		return passed
 	}
 	d, ok := e.Data.(*trial)

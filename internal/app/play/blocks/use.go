@@ -137,6 +137,9 @@ func byBlock(r result) result {
 // apply uses the item in the hand on a block.
 func (l *level) apply(at pos, c *Click) result {
 	b, k := l.b, &l.b.known
+	if !c.By.Fits(c.Off, at) {
+		return passed
+	}
 	id := c.Stack.Item
 	if tool := b.data.Items[id].Transformer; tool != "" {
 		if r := l.transform(at, c, tool); r != passed {
@@ -169,7 +172,7 @@ func (l *level) apply(at pos, c *Click) result {
 // smother puts out a campfire with a shovel.
 func (l *level) smother(at pos, s state, c *Click) result {
 	next := l.b.table.Put(s, block.Lit, false)
-	if !c.By.Builds(at, next) || !l.b.env.Listener.Touching(c.By.Body(), l.place(at, s), next) || l.get(at) != s {
+	if !c.By.Allowed(at, next) || !l.b.env.Listener.Touching(c.By.Body(), l.place(at, s), next) || l.get(at) != s {
 		return refused
 	}
 	l.happen(at, "SOUND_EXTINGUISH_FIRE", 0, 0)
@@ -283,7 +286,7 @@ func (l *level) build(at pos, c *Click) result {
 	}
 	s, ok := l.choose(w, c.Stack.Item)
 	s = l.b.marked(s, c.Stack)
-	if !ok || !p.Builds(w.at, s) || !l.free(w.at, s) {
+	if !ok || !p.Allowed(w.at, s) || !l.free(w.at, s) {
 		return refused
 	}
 	old := l.get(w.at)
@@ -371,7 +374,7 @@ func (l *level) transform(at pos, c *Click, tool string) result {
 		if to.KeepProperties {
 			next = b.table.Copy(s, next)
 		}
-		if !c.By.Builds(at, next) || !b.env.Listener.Touching(c.By.Body(), l.place(at, s), next) || l.get(at) != s {
+		if !c.By.Allowed(at, next) || !b.env.Listener.Touching(c.By.Body(), l.place(at, s), next) || l.get(at) != s {
 			return refused
 		}
 		how := change(0)
@@ -435,7 +438,7 @@ func (b *Blocks) Use(p Player, off bool) bool {
 		return l.fillBottle(c)
 	case b.data.Items[id].Block > 0 && b.kinds[b.data.Items[id].Block].is(floating):
 		at, side, ok := l.aim(p, true)
-		if !ok {
+		if !ok || !p.Fits(off, at) {
 			return false
 		}
 		c.Side = side
@@ -481,7 +484,7 @@ func (l *level) scooped(s state) bool {
 func (l *level) scoop(c *Click) bool {
 	t, k := l.b.table, &l.b.known
 	at, side, ok := l.aim(c.By, true)
-	if !ok || !c.By.Builds(at, block.Air) {
+	if !ok || !c.By.Fits(c.Off, at) || !c.By.Allowed(at, block.Air) {
 		return false
 	}
 	s := l.get(at)
@@ -518,7 +521,7 @@ func (l *level) scoop(c *Click) bool {
 
 func (l *level) pour(c *Click, fluid state) bool {
 	at, side, ok := l.aim(c.By, false)
-	if !ok {
+	if !ok || !c.By.Fits(c.Off, at) {
 		return false
 	}
 	t := l.b.table
@@ -526,7 +529,7 @@ func (l *level) pour(c *Click, fluid state) bool {
 		at = block.Next(at, side)
 	}
 	s, ok := l.world.Get(at)
-	if !ok || !l.inside(at) || !c.By.Builds(at, fluid) || !l.b.env.Listener.Filling(c.By, l.place(at, s), side, false, c.Off) || l.get(at) != s {
+	if !ok || !l.inside(at) || !c.By.Allowed(at, fluid) || !l.b.env.Listener.Filling(c.By, l.place(at, s), side, false, c.Off) || l.get(at) != s {
 		l.b.correct(c.By, at)
 		return false
 	}
@@ -611,7 +614,7 @@ func (l *level) kindle(at pos, c *Click) result {
 		}
 	}
 	old := l.get(target)
-	if !c.By.Builds(target, now) || !b.env.Listener.Igniting(l.place(target, old), spark, c.By.Body(), at) || l.get(target) != old {
+	if !c.By.Allowed(target, now) || !b.env.Listener.Igniting(l.place(target, old), spark, c.By.Body(), at) || l.get(target) != old {
 		return refused
 	}
 	sound, pitch := b.sounds.FlintUse, b.rand.Float32()*0.4+0.8

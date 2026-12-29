@@ -26,8 +26,8 @@ type Hands struct {
 	Windows Windows
 	// Allows tells whether a player may touch a block at all. Nil allows it always.
 	Allows func(p *entities.Player, at geom.BlockPos) bool
-	// Builds tells whether an adventurer may change a block with what it holds. Nil forbids it always.
-	Builds func(p *entities.Player, at geom.BlockPos, s registry.State) bool
+	// Fits tells whether an item is made for a block, as can_place_on or can_break says. Nil forbids everything to adventurers.
+	Fits func(l *tick.Level, s item.Stack, breaks bool, at geom.BlockPos) bool
 	// Master tells whether somebody may place and break command blocks and the like in creative mode. Nil forbids it always.
 	Master func(p *entities.Player) bool
 	// Pace returns the levels of haste and mining fatigue, 0 without. It may be nil.
@@ -88,14 +88,19 @@ func (x player) Creative() bool  { return x.p.Mode == entities.Creative }
 func (x player) Spectator() bool { return x.p.Mode == entities.Spectator }
 
 func (x player) Builds(at geom.BlockPos, s registry.State) bool {
-	if x.h.Allows != nil && !x.h.Allows(x.p, at) {
+	return x.p.Mode != entities.Adventure && x.Allowed(at, s)
+}
+
+func (x player) Fits(off bool, on geom.BlockPos) bool { return x.fits(off, false, on) }
+func (x player) Digs(at geom.BlockPos) bool           { return x.Allowed(at, block.Air) && x.fits(false, true, at) }
+
+func (x player) fits(off, breaks bool, at geom.BlockPos) bool {
+	return x.p.Mode != entities.Adventure || x.h.Fits != nil && x.h.Fits(x.Level(), x.Held(off), breaks, at)
+}
+
+func (x player) Allowed(at geom.BlockPos, s registry.State) bool {
+	if x.p.Mode == entities.Spectator || x.h.Allows != nil && !x.h.Allows(x.p, at) {
 		return false
-	}
-	switch x.p.Mode {
-	case entities.Spectator:
-		return false
-	case entities.Adventure:
-		return x.h.Builds != nil && x.h.Builds(x.p, at, s)
 	}
 	now, _ := x.Level().Blocks.Get(at)
 	if x.h.table.In(s, x.h.masters) || x.h.table.In(now, x.h.masters) {
