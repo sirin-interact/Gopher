@@ -55,6 +55,8 @@ type World struct {
 	Frames cartography.Frames
 	// NoTreasure keeps maps in chests from leading somewhere.
 	NoTreasure bool
+	// NoCredits keeps those who leave the End for the first time from seeing the end of the game.
+	NoCredits bool
 	// OldTreasures lets them also lead to where somebody has been.
 	OldTreasures bool
 	// OpenSigns lets everybody use the signs near the spawn.

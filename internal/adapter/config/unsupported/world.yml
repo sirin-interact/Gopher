@@ -102,7 +102,6 @@ lootables:
   retain-unlooted-shulker-box-loot-table-on-non-player-break: true
 misc:
   allow-remote-ender-dragon-respawning: false
-  disable-end-credits: false
   legacy-ender-pearl-behavior: false
   show-sign-click-command-failure-msgs-to-player: false
   sound-radius:

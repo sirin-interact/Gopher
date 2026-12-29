@@ -2,6 +2,7 @@ package game
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -524,10 +525,40 @@ func TestTheEndOfEveryVersion(t *testing.T) {
 		}
 		a.confirm()
 		a.wait(15)
+		// A new gateway finds its other end by itself, and a pearl gets through.
+		near := block.At(a.at())
+		fresh := geom.BlockPos{X: near.X + 5, Y: near.Y + 6, Z: near.Z}
+		r.do(func() {
+			r.blocks.Set(end, fresh, stateOf(r.data, "minecraft:end_gateway"), true)
+			r.entities.Shoot(end, entities.Shot{Kind: r.entities.Types.ID("minecraft:ender_pearl"), By: who.body.Entity, At: geom.Vec3{X: float64(near.X) + 0.5, Y: float64(fresh.Y) + 0.8, Z: float64(near.Z) + 0.5}, Way: geom.Vec3{X: 1}, Force: 1.5})
+		})
+		r.until("the outer islands", func() bool { at := a.at(); return math.Hypot(at.X, at.Z) > 700 })
+		r.do(func() {
+			exit, _ := r.blocks.Saved(end, fresh).Get("exit_portal")
+			far, ok := exit.([]int32)
+			if !ok || math.Hypot(float64(far[0]), float64(far[2])) < 700 {
+				t.Fatalf("the gateway leads to %v", exit)
+			}
+			back, _ := r.blocks.Saved(end, geom.BlockPos{X: far[0], Y: far[1], Z: far[2]}).Get("exit_portal")
+			if home, ok := back.([]int32); !ok || home[0] != fresh.X || home[1] != fresh.Y {
+				t.Errorf("the gateway there leads to %v", back)
+			}
+		})
+		a.confirm()
+		a.wait(15)
 		r.do(func() {
 			here := block.At(who.body.Body.Pos)
 			r.blocks.Set(end, here, stateOf(r.data, "minecraft:end_portal"), true)
 		})
+		r.until("the credits", func() (rolls bool) {
+			r.do(func() { rolls = who.watched != nil })
+			return rolls
+		})
+		a.wait(5)
+		if level() != theEnd {
+			t.Error("Alice is home before the credits end")
+		}
+		a.push(in.Respawn{})
 		r.until("the way home", func() bool { return level() == overworld })
 		if at := a.at(); at.X < 8 || at.X > 11 || at.Z < 8 || at.Z > 11 {
 			t.Errorf("Alice comes home to %+v", at)

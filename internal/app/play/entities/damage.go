@@ -227,7 +227,7 @@ func (s *Entities) spared(e *entity.Entity, l *Living, src *Source, h *hurt) boo
 	if !ok {
 		return false
 	}
-	if p.Abilities.Invulnerable && !h.ignoresInvulnerable {
+	if (p.Abilities.Invulnerable || p.Away) && !h.ignoresInvulnerable {
 		return true
 	}
 	level := s.Level(e)

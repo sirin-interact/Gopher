@@ -143,7 +143,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 	}{
 		{"server.properties", "", unsupported.properties, 17},
 		{"global", "", unsupported.global, 36},
-		{"world", "", unsupported.world, 88},
+		{"world", "", unsupported.world, 87},
 		{"spigot", "", unsupported.spigot, 2},
 		{"spigot", "world-settings.default.", unsupported.spigotWorld, 7},
 	} {
@@ -260,13 +260,13 @@ func TestWorldFiles(t *testing.T) {
 	folder := files{
 		"server.properties": "white-list=false\n",
 		worldPath:           "chunks: {view-distance: 6, simulation-distance: 5}\n",
-		former:              "chunks: {view-distance: 3}\nmisc: {disable-end-credits: true}\n",
+		former:              "chunks: {view-distance: 3}\nmisc: {show-sign-click-command-failure-msgs-to-player: true}\n",
 	}
 	c, log := folder.load(t)
 	if w := world(t, c, "world", place, former); w.ViewDistance != 3 || w.SimulationDistance != 5 {
 		t.Errorf("former place: got %+v", w)
 	}
-	if len(log.warn) != 1 || !strings.HasSuffix(log.warn[0], "misc.disable-end-credits in "+former) {
+	if len(log.warn) != 1 || !strings.HasSuffix(log.warn[0], "misc.show-sign-click-command-failure-msgs-to-player in "+former) {
 		t.Errorf("got %q", log.warn)
 	}
 	folder[place] = "chunks: {view-distance: 4}\n"

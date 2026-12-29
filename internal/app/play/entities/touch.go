@@ -18,6 +18,8 @@ type touch struct {
 	damage float32
 	only   int // property that decides whether it hurts, or -1
 
+	gate bool // it leads somewhere else
+
 	inside, under, hit bool // it wants to hear of entities, see Feeling
 }
 
@@ -71,6 +73,8 @@ func (s *Entities) readTouches() {
 			t.kind, t.only = bubbles, b.Property("drag")
 		case "HoneyBlock":
 			t.kind = honey
+		case "NetherPortalBlock", "EndPortalBlock", "EndGatewayBlock":
+			t.gate = true
 		case "MagmaBlock":
 			t.kind, t.damage = hot, 1
 		default:
