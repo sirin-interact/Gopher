@@ -110,6 +110,7 @@ type Settings struct {
 	Max              int
 	Joins            int  // in one tick, 0 for no limit
 	Online           bool // accounts are verified, so clients can make a chat session
+	Secure           bool // whoever has an account has to sign what it says
 	View, Simulation int32
 	Whitelist        bool
 
@@ -156,6 +157,7 @@ type Options struct {
 	Game      Game
 	Worlds    Worlds
 	Commands  Commands
+	Notary    port.Notary                                        // nil when no chat is signed
 	Events    Events                                             // nil without plugins
 	May       func(p *Player, level int, permission string) bool // nil: operators of that level
 	Plain     func(text.Text) string                             // renders a text for the log, with section signs for colours
@@ -191,6 +193,7 @@ type Service struct {
 	handlers map[reflect.Type]func(*Player, in.Message)
 	turns    []*Player
 	static   []*buf.Frame
+	said     said
 }
 
 var (

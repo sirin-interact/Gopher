@@ -4,6 +4,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/signed"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -13,6 +14,11 @@ func addInterface(t *Table) {
 		e.Bool(m.ActionBar)
 	}, "system_chat")
 	Out(t, 774, playerChat, "player_chat")
+	Out(t, 774, func(e *Encoder, m *out.DisguisedChat) {
+		e.Component(m.Text)
+		e.chatType(m.Type, m.Name, m.Target)
+	}, "disguised_chat")
+	Out(t, 774, func(e *Encoder, m *out.DeleteChat) { e.signature(m.Signature) }, "delete_chat")
 	OutOf(t, 774, title, "clear_titles", "set_titles_animation", "set_subtitle_text", "set_title_text")
 	Out(t, 774, func(e *Encoder, m *out.TabHeader) {
 		e.Component(m.Header)
@@ -74,22 +80,58 @@ func addInterface(t *Table) {
 	}), "set_player_team")
 }
 
-// playerChat starts with an index that counts per connection. The network adapter overwrites this zero.
+// playerChat starts with an index that counts per connection. The network adapter overwrites this zero, and it writes numbers for
+// the signatures that a client knows.
 func playerChat(e *Encoder, m *out.PlayerChat) {
-	const index, noSignatures, notFiltered = 0, 0, 0
+	const index, none, notFiltered = 0, 0, 0
 	e.VarInt(index)
 	e.UUID(m.Sender)
-	e.VarInt(index)
-	e.Bool(false)
-	e.StringMax(m.Content, 256)
-	e.I64(m.Time)
-	e.I64(m.Salt)
-	e.VarInt(noSignatures)
+	if p := m.Proof; p != nil {
+		e.VarInt(p.Index)
+		e.Bool(true)
+		e.Raw(p.Signature[:])
+		e.StringMax(p.Content, maxChat)
+		e.I64(p.Time)
+		e.I64(p.Salt)
+		e.VarInt(int32(len(p.Seen)))
+		for _, s := range p.Seen {
+			e.signature(s)
+		}
+	} else {
+		e.VarInt(index)
+		e.Bool(false)
+		e.StringMax(m.Content, maxChat)
+		e.I64(m.Time)
+		e.I64(m.Salt)
+		e.VarInt(none)
+	}
 	e.OptComponent(m.Shown)
 	e.VarInt(notFiltered)
-	e.Holder("minecraft:chat_type", m.Type)
-	e.Component(m.Name)
-	e.OptComponent(m.Target)
+	e.chatType(m.Type, m.Name, m.Target)
+}
+
+// signature writes one that a client need not know yet.
+func (e *Encoder) signature(s *signed.Signature) {
+	const whole = 0
+	e.VarInt(whole)
+	e.Raw(s[:])
+}
+
+func (e *Encoder) chatType(kind registry.ID, name text.Text, target *text.Text) {
+	const own, content = 0, 2
+	if kind == registry.None {
+		e.VarInt(own)
+		for range 2 { // for the screen and for the narrator
+			e.String("%s")
+			e.VarInt(1)
+			e.VarInt(content)
+			e.NBT(nbt.NewCompound())
+		}
+	} else {
+		e.Holder("minecraft:chat_type", kind)
+	}
+	e.Component(name)
+	e.OptComponent(target)
 }
 
 func title(e *Encoder, m *out.Title) {
@@ -147,7 +189,13 @@ func playerInfo(e *Encoder, m *out.PlayerInfo) {
 			case infoAdd:
 				e.gameProfile(p)
 			case infoSession:
-				e.Bool(false)
+				s := p.Session
+				if e.Bool(s != nil); s != nil {
+					e.UUID(s.ID)
+					e.I64(s.Expires)
+					e.Bytes(s.Key)
+					e.Bytes(s.Voucher)
+				}
 			case infoMode:
 				e.VarInt(p.Mode)
 			case infoListed:

@@ -53,6 +53,8 @@ type Player struct {
 	walk walk
 	talk talk
 
+	proof proof
+
 	active uint64 // tick of the last sign of life
 }
 

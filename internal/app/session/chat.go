@@ -1,0 +1,379 @@
+package session
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/signed"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/platform/buf"
+)
+
+const (
+	longestChat = 256                 // that clients accept from another player, in UTF-16 units
+	keyTime     = 30 * ticksPerSecond // that a client has after the login to fetch its key
+	mostWaiting = 4096                // signed messages that a client may leave without an answer
+	quotable    = 1024                // messages that plugins can still send to somebody else
+)
+
+// proof is what a player needs to say something signed and to read what others have signed.
+type proof struct {
+	asked   bool            // the client was told that all chat is signed
+	excused bool            // the account service could not be asked about its key
+	since   uint64          // the tick of the login
+	session *signed.Session // that others know, nil before the first one
+	expired bool            // so newcomers do not hear of the session
+	window  signed.Window
+	lost    bool // nobody knows any more what the client has seen, so it gets nothing signed
+	read    map[[16]byte]lastRead
+
+	checks  errands
+	waiting int           // for checks
+	chain   *signed.Chain // belongs to checks
+	word    *word         // of the command that runs
+}
+
+type lastRead struct {
+	session [16]byte
+	index   int32
+	shown   *text.Text
+}
+
+// word is the chat message in a command.
+type word struct {
+	proof   *signed.Message // nil when nobody can be sure
+	refused bool
+}
+
+func (s *Service) checksChat() bool { return s.Settings().Online && s.opt.Notary != nil }
+
+// Enforced reports whether clients that log in now have to sign what they say.
+func (s *Service) Enforced() bool {
+	return s.Settings().Secure && s.checksChat() && s.opt.Notary.Ready()
+}
+
+// secure takes the key of a client. Until the account service has vouched for it, what the player says has to wait.
+func (p *Player) secure(session *signed.Session) {
+	if !p.s.checksChat() {
+		return
+	}
+	id := p.profile.ID
+	p.after(func() error {
+		p.proof.chain = nil
+		err := p.s.opt.Notary.Vouches(p.ctx, session.Claim(id), session.Voucher)
+		if err == nil {
+			if p.proof.chain, err = signed.NewChain(id, session); err != nil {
+				err = fmt.Errorf("%w: %w", port.ErrForged, err)
+			}
+		}
+		return err
+	}, func(err error) {
+		switch {
+		case p.gone:
+		case err == nil && !session.Expired(time.Now().UnixMilli()):
+			p.proof.session, p.proof.expired = session, false
+			p.tabChanged(tabSession)
+		case err == nil:
+		case p.proof.asked && errors.Is(err, port.ErrForged):
+			p.fault("multiplayer.disconnect.invalid_public_key_signature")
+		default:
+			p.proof.excused = true
+			p.s.log.Warnf("Nobody can check what %s says: %v", p.profile.Name, err)
+		}
+	})
+}
+
+// after calls then on the tick goroutine when check and everything before it is done.
+func (p *Player) after(check func() error, then func(error)) {
+	p.proof.waiting++
+	p.proof.checks.add(func() {
+		err := check()
+		p.s.opt.Loop.Post(func() {
+			p.proof.waiting--
+			then(err)
+		})
+	})
+}
+
+// sees takes in which messages the client has seen. It returns false when that ends the session.
+func (p *Player) sees(s signed.Seen) ([]*signed.Signature, bool) {
+	if p.proof.lost {
+		return nil, true
+	}
+	list, ok := p.proof.window.Take(s)
+	return list, ok || p.lose()
+}
+
+func (p *Player) passes(n int32) {
+	if !p.proof.lost && !p.proof.window.Pass(n) {
+		p.lose()
+	}
+}
+
+// lose is for a client that has not seen what it was sent, for example because a plugin holds back packets.
+func (p *Player) lose() bool {
+	if p.proof.asked {
+		p.fault("multiplayer.disconnect.chat_validation_failed")
+		return false
+	}
+	p.proof.lost, p.proof.window = true, signed.Window{}
+	return true
+}
+
+var refusals = map[error]string{
+	signed.ErrMissing: "chat.disabled.missingProfileKey",
+	signed.ErrExpired: "chat.disabled.expiredProfileKey",
+	signed.ErrBroken:  "chat.disabled.chain_broken",
+	signed.ErrOrder:   "chat.disabled.out_of_order_chat",
+	signed.ErrInvalid: "chat.disabled.invalid_signature",
+}
+
+// prove calls then when it is clear who has said m, with nil when nobody can be sure and that is allowed. command is the line that
+// m is a part of, if any. What a player says stays in order.
+func (p *Player) prove(m *signed.Message, command string, then func(*signed.Message)) {
+	accept := func(err error) {
+		switch {
+		case err == nil:
+			p.s.said.add(m)
+			then(m)
+		case p.mustSign(err):
+			p.Send(coloured("red", refusals[err]))
+		default:
+			then(nil)
+		}
+	}
+	if m.Signature == nil && p.proof.waiting == 0 {
+		accept(signed.ErrMissing)
+		return
+	}
+	p.after(func() error {
+		now := time.Now().UnixMilli()
+		switch chain := p.proof.chain; {
+		case chain == nil:
+			return signed.ErrMissing
+		case command == "":
+			return chain.Check(m, now)
+		default:
+			return chain.CheckEnd(m, command, now)
+		}
+	}, accept)
+}
+
+// mustSign reports whether a player may not go on without a signature, for this reason.
+func (p *Player) mustSign(why error) bool {
+	fetching := why == signed.ErrMissing && p.proof.session == nil && p.s.now-p.proof.since < keyTime
+	return p.proof.asked && !p.proof.excused && !fetching
+}
+
+// chat takes a line that everybody should read.
+func (p *Player) chat(m in.Chat) {
+	seen, ok := p.sees(m.Seen)
+	if !ok {
+		return
+	}
+	if p.settings.ChatMode == chatHidden {
+		p.viewer.Send(&out.SystemChat{Text: coloured("red", "chat.disabled.options")})
+		return
+	}
+	if p.typed(m.Text, &p.talk.chatHeat, p.s.Settings().ChatLines) {
+		said := &signed.Message{Content: m.Text, Time: m.Time, Salt: m.Salt, Seen: seen, Signature: m.Signature}
+		p.prove(said, "", func(proof *signed.Message) { p.speak(m.Text, m.Time, m.Salt, proof) })
+	}
+}
+
+// Speak sends a line to the chat as if the player had typed it.
+func (p *Player) Speak(line string) {
+	if !p.gone {
+		p.speak(line, time.Now().UnixMilli(), 0, nil)
+	}
+}
+
+func (p *Player) speak(line string, at, salt int64, proof *signed.Message) {
+	line = strings.Join(strings.Fields(line), " ")
+	if line == "" {
+		return
+	}
+	m := &out.PlayerChat{Sender: p.profile.ID, Content: line, Time: at, Salt: salt, Proof: proof}
+	said := &Said{Content: text.Plain(line), To: p.s.Players(), Proof: proof}
+	if p.s.opt.Events == nil {
+		p.say(m, said)
+		return
+	}
+	p.errands.add(func() {
+		if err := p.s.events.Chatting(p.ctx, p, said); err != nil || said.Cancelled {
+			return
+		}
+		p.s.opt.Loop.Post(func() { p.say(m, said) })
+	})
+}
+
+func (p *Player) say(m *out.PlayerChat, said *Said) {
+	m.Name, m.Type = p.Name(), p.s.opt.Data.ID("minecraft:chat_type", "minecraft:chat")
+	if said.Line != nil {
+		p.s.log.Infof("%s", p.s.opt.Plain(*said.Line))
+		if m.Proof == nil {
+			p.s.toEach(said.To, &out.SystemChat{Text: *said.Line})
+			return
+		}
+		m.Shown, m.Type = said.Line, registry.None
+	} else {
+		p.s.log.Infof("<%s> %s", p.profile.Name, p.s.opt.Plain(said.Content))
+		if shown, plain := said.Content.Value.(string); !plain || shown != m.Content || m.Proof != nil && shown != m.Proof.Content {
+			m.Shown = &said.Content
+		}
+	}
+	p.s.Chat(m, said.To)
+}
+
+func (s *Service) toEach(to []*Player, m out.Message) {
+	f := s.opt.Publisher.Frame(m)
+	if f == nil {
+		return
+	}
+	defer f.Release()
+	for _, p := range to {
+		if !p.gone && p.settings.ChatMode != chatHidden {
+			p.link.Queue(f)
+		}
+	}
+}
+
+// Chat sends a message of a player to those who want to read any. Clients count and check these messages, so there is no other way.
+// Those who would not accept it from the player get the same words without the claim that they are from it.
+func (s *Service) Chat(m *out.PlayerChat, to []*Player) {
+	var real, disguised *buf.Frame
+	defer func() {
+		for _, f := range [...]*buf.Frame{real, disguised} {
+			if f != nil {
+				f.Release()
+			}
+		}
+	}()
+	sender, short := s.byID[m.Sender], m.Proof != nil || units(m.Content) <= longestChat
+	for _, p := range to {
+		if p.gone || p.settings.ChatMode >= chatSystemOnly {
+			continue
+		}
+		if short && sender != nil && sender.listedFor(p) && p.reads(sender, m) {
+			if real == nil {
+				real = s.opt.Publisher.Frame(m)
+			}
+			if real != nil {
+				p.link.QueueChat(real, m.Proof)
+			}
+			continue
+		}
+		if disguised == nil {
+			disguised = s.opt.Publisher.Frame(disguise(m))
+		}
+		if disguised != nil {
+			p.link.Queue(disguised)
+		}
+	}
+}
+
+func disguise(m *out.PlayerChat) *out.DisguisedChat {
+	content := text.Plain(m.Content)
+	if m.Shown != nil {
+		content = *m.Shown
+	}
+	return &out.DisguisedChat{Text: content, Type: m.Type, Name: m.Name, Target: m.Target}
+}
+
+// reads reports whether the client accepts a message, and notes it then. A client that gets a wrong one shows nothing any more
+// of what its sender says.
+func (p *Player) reads(from *Player, m *out.PlayerChat) bool {
+	session := from.proof.session
+	if m.Proof == nil {
+		return session == nil && !p.proof.asked
+	}
+	if p.proof.lost || session == nil || from.proof.expired || session.ID != m.Proof.Session {
+		return false
+	}
+	last, known := p.proof.read[m.Sender]
+	if known && last.session == session.ID && (m.Proof.Index < last.index || m.Proof.Index == last.index && m.Shown != last.shown) {
+		return false
+	}
+	if p.proof.read == nil {
+		p.proof.read = map[[16]byte]lastRead{}
+	}
+	p.proof.read[m.Sender] = lastRead{session.ID, m.Proof.Index, m.Shown}
+	p.proof.window.Add(m.Proof.Signature)
+	return p.proof.window.Waiting() <= mostWaiting || p.flooded()
+}
+
+// flooded is for a client that does not answer to signed messages.
+func (p *Player) flooded() bool {
+	if p.proof.asked {
+		p.fault("multiplayer.disconnect.too_many_pending_chats")
+		return true
+	}
+	return !p.lose()
+}
+
+// Vouched returns the proof that the player itself has typed this message in the command that runs now, or nil. It returns false
+// and tells the player when there has to be one.
+func (p *Player) Vouched(content string) (*signed.Message, bool) {
+	w := p.proof.word
+	switch {
+	case w == nil:
+		return nil, true
+	case w.proof != nil && w.proof.Content == content:
+		return w.proof, true
+	case !p.mustSign(signed.ErrMissing):
+		return nil, true
+	case !w.refused:
+		w.refused = true
+		p.Send(coloured("red", "chat.disabled.invalid_command_signature"))
+	}
+	return nil, false
+}
+
+// Quote sends a message to p that somebody has signed not long ago. m is how it looks.
+func (p *Player) Quote(signature []byte, m *out.PlayerChat) {
+	if p.gone {
+		return
+	}
+	if m.Proof = p.s.said.find(signature); m.Proof != nil {
+		m.Sender, m.Content = m.Proof.Sender, m.Proof.Content
+		if m.Shown != nil && m.Shown.Value == m.Proof.Content {
+			m.Shown = nil
+		}
+	}
+	p.s.Chat(m, []*Player{p})
+}
+
+// said keeps the last signed messages, by the beginning of their signatures.
+type said struct {
+	known map[[16]byte]*signed.Message
+	order []*signed.Message
+	next  int
+}
+
+func (s *said) add(m *signed.Message) {
+	if s.known == nil {
+		s.known, s.order = make(map[[16]byte]*signed.Message, quotable), make([]*signed.Message, quotable)
+	}
+	if old := s.order[s.next]; old != nil && s.known[[16]byte(old.Signature[:])] == old {
+		delete(s.known, [16]byte(old.Signature[:]))
+	}
+	s.order[s.next], s.known[[16]byte(m.Signature[:])] = m, m
+	s.next = (s.next + 1) % quotable
+}
+
+func (s *said) find(signature []byte) *signed.Message {
+	if len(signature) != signed.Size {
+		return nil
+	}
+	if m := s.known[[16]byte(signature)]; m != nil && slices.Equal(m.Signature[:], signature) {
+		return m
+	}
+	return nil
+}

@@ -589,7 +589,7 @@ func TestLongLine(t *testing.T) {
 		}
 	})
 	r.until("the line", func() bool {
-		return count[*out.PlayerChat](b) > 0 || strings.Contains(nbt.Format(last[*out.SystemChat](b).Text.Value), line)
+		return count[*out.PlayerChat](b) > 0 || count[*out.DisguisedChat](b) > 0 && last[*out.DisguisedChat](b).Text == text.Plain(line)
 	})
 	if n := count[*out.PlayerChat](b); n != 0 {
 		t.Error("the line came in a form that is not made for it")

@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/signed"
 )
 
 // Message is one decoded packet. It owns its memory.
@@ -147,14 +148,24 @@ type (
 	}
 	Chat struct {
 		base
-		Text   string
-		Time   int64
-		Salt   int64
-		Signed bool
+		Text      string
+		Time      int64
+		Salt      int64
+		Signature *signed.Signature // nil when it is not signed
+		Seen      signed.Seen
 	}
-	RunCommand struct { // signed and unsigned commands look the same here
+	RunCommand struct {
 		base
-		Line string
+		Line   string
+		Signed *Signed // nil for a command without a chat message in it
+	}
+	ChatSession struct {
+		base
+		signed.Session
+	}
+	ChatSeen struct { // chat_ack
+		base
+		Passed int32
 	}
 	Suggest struct {
 		base
@@ -367,3 +378,10 @@ const (
 	OpenVehicleInventory
 	StartGliding
 )
+
+// Signed holds the signatures of the chat messages in a command, none when the client has no key.
+type Signed struct {
+	Time, Salt int64
+	Signatures []*signed.Signature
+	Seen       signed.Seen
+}

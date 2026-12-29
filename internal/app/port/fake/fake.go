@@ -16,6 +16,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/signed"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/buf"
@@ -97,12 +98,12 @@ type Link struct {
 
 var _ port.Link = (*Link)(nil)
 
-func (l *Link) ID() uint32             { return l.Num }
-func (l *Link) Remote() netip.AddrPort { return l.Addr }
-func (l *Link) Queue(f *buf.Frame)     { l.QueueOwn(f.B) }
-func (l *Link) QueueChat(f *buf.Frame) { l.QueueOwn(f.B) }
-func (l *Link) Inject(b []byte)        { l.Injected.Add(1); l.QueueOwn(b) }
-func (l *Link) Pending() int           { return 0 }
+func (l *Link) ID() uint32                                { return l.Num }
+func (l *Link) Remote() netip.AddrPort                    { return l.Addr }
+func (l *Link) Queue(f *buf.Frame)                        { l.QueueOwn(f.B) }
+func (l *Link) QueueChat(f *buf.Frame, _ *signed.Message) { l.QueueOwn(f.B) }
+func (l *Link) Inject(b []byte)                           { l.Injected.Add(1); l.QueueOwn(b) }
+func (l *Link) Pending() int                              { return 0 }
 
 func (l *Link) QueueOwn(b []byte) {
 	l.mu.Lock()

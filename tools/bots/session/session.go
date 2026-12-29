@@ -4,7 +4,12 @@ package session
 import (
 	"bytes"
 	"context"
+	"crypto"
 	"crypto/md5"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha1"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -15,6 +20,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/sirin-interact/gopher/tools/bots/client"
@@ -23,6 +29,7 @@ import (
 const (
 	joinPath      = "/session/minecraft/join"
 	hasJoinedPath = "/session/minecraft/hasJoined"
+	keysPath      = "/publickeys"
 
 	maxBody = 1 << 16
 	timeout = 10 * time.Second
@@ -32,6 +39,7 @@ const (
 type Service struct {
 	server http.Server
 	url    string
+	hidden atomic.Bool
 
 	mu     sync.Mutex
 	tokens map[string]profile // by access token
@@ -60,6 +68,7 @@ func Start(addr string) (*Service, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST "+joinPath, s.join)
 	mux.HandleFunc("GET "+hasJoinedPath, s.hasJoined)
+	mux.HandleFunc("GET "+keysPath, s.keys)
 	s.server = http.Server{Handler: mux, ReadHeaderTimeout: timeout}
 	go s.server.Serve(l)
 	return s, nil
@@ -95,7 +104,48 @@ func (s *Service) Account(name string) *client.Account {
 	s.mu.Lock()
 	s.tokens[token] = p
 	s.mu.Unlock()
-	return &client.Account{ID: id, Join: func(ctx context.Context, serverID string) error { return s.announce(ctx, token, p.ID, serverID) }}
+	return &client.Account{ID: id, Join: func(ctx context.Context, serverID string) error { return s.announce(ctx, token, p.ID, serverID) },
+		Vouch: vouch, Trust: trust}
+}
+
+// ownKey vouches for the chat keys of players.
+var ownKey = sync.OnceValue(func() *rsa.PrivateKey {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		panic("session service: " + err.Error())
+	}
+	return key
+})
+
+func vouch(claim []byte) []byte {
+	sum := sha1.Sum(claim)
+	b, err := rsa.SignPKCS1v15(nil, ownKey(), crypto.SHA1, sum[:])
+	if err != nil {
+		panic("session service: " + err.Error())
+	}
+	return b
+}
+
+func trust(claim, signature []byte) error {
+	sum := sha1.Sum(claim)
+	return rsa.VerifyPKCS1v15(&ownKey().PublicKey, crypto.SHA1, sum[:], signature)
+}
+
+// Hide lets the service refuse to tell its public key, or tell it again.
+func (s *Service) Hide(hidden bool) { s.hidden.Store(hidden) }
+
+func (s *Service) keys(w http.ResponseWriter, _ *http.Request) {
+	if s.hidden.Load() {
+		http.Error(w, "not now", http.StatusServiceUnavailable)
+		return
+	}
+	key, err := x509.MarshalPKIXPublicKey(&ownKey().PublicKey)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	list := []map[string][]byte{{"publicKey": key}}
+	json.NewEncoder(w).Encode(map[string]any{"profilePropertyKeys": list, "playerCertificateKeys": list})
 }
 
 type joinRequest struct {

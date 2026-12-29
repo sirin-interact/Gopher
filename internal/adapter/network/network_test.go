@@ -260,7 +260,7 @@ func TestReconfiguration(t *testing.T) {
 	c, player := connect(t, n, d, true)
 	chat := buf.Get(0)
 	chat.B = append(chat.B, chatFrame(n, "hi")...)
-	player.link.QueueChat(chat)
+	player.link.QueueChat(chat, nil)
 	player.link.QueueOwn(n.reconfigure)
 	player.link.QueueOwn(payload(n, 1, 10))
 	player.link.Inject(payload(n, 1, 10))
@@ -278,7 +278,7 @@ func TestReconfiguration(t *testing.T) {
 	if again.link != player.link {
 		t.Error("the link changed")
 	}
-	again.link.QueueChat(chat)
+	again.link.QueueChat(chat, nil)
 	n.flushNow([]port.Link{again.link})
 	if index := skipBeats(t, c, gotChat).VarInt(); index != 0 {
 		t.Errorf("chat goes on with index %d", index)

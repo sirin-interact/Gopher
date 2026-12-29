@@ -815,7 +815,7 @@ func testCommands(t *testing.T, r *running, alice, bob bot) {
 	alice.until("the old place", func() bool { return distance(alice.Position(), before) < 0.01 })
 	alice.runs("give Bob minecraft:cobblestone 70")
 	bob.until("cobblestone", func() bool { return bob.carries("minecraft:cobblestone") == 70 })
-	alice.must("whisper", alice.SignedCommand("tell Bob a secret"))
+	alice.must("whisper", alice.SignedCommand("tell Bob", "a secret"))
 	bob.hears("a secret")
 	r.command("say to everybody")
 	bob.hears("chat.type.announcement")

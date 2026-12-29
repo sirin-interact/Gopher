@@ -587,6 +587,11 @@ public abstract class LiveServer extends ValueServer {
     }
 
     @Override
+    public boolean isEnforcingSecureProfiles() {
+        return ServerState.flag("secureChat");
+    }
+
+    @Override
     public ServerConfiguration getServerConfig() {
         return new ServerConfiguration() {
             @Override

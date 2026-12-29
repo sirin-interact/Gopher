@@ -801,8 +801,8 @@ func TestChatOfThoseWhoAreNotOnTheList(t *testing.T) {
 				switch m := m.(type) {
 				case *out.PlayerChat:
 					list = append(list, m)
-				case *out.SystemChat:
-					if plainText(m.Text) == line {
+				case *out.DisguisedChat:
+					if plainText(m.Name) == "B" && plainText(m.Text) == line {
 						list = append(list, m)
 					}
 				}
@@ -814,14 +814,14 @@ func TestChatOfThoseWhoAreNotOnTheList(t *testing.T) {
 		}
 	}
 	b.push(in.Chat{Text: "boo"})
-	expect(c, 1, "chat.type.text B boo")
-	expect(a, 0, "chat.type.text B boo")
+	expect(c, 1, "boo")
+	expect(a, 0, "boo")
 	b.push(in.Chat{Text: "last words"})
 	r.step()
 	b.Closed(nil)
 	r.steps(2)
 	close(release)
-	expect(c, 0, "chat.type.text B last words")
+	expect(c, 0, "last words")
 }
 
 func TestSpeakAndOrder(t *testing.T) {

@@ -251,8 +251,13 @@ func (c chat) decorated(l *cmds.Line) text.Text {
 	return t
 }
 
-func (c chat) signed(l *cmds.Line) *out.PlayerChat {
-	return &out.PlayerChat{Sender: l.From.Player.Body().UUID, Content: l.Content, Time: time.Now().UnixMilli(), Shown: l.Shown,
+// message returns nil when the player may not say this.
+func (c chat) message(l *cmds.Line) *out.PlayerChat {
+	proof, ok := personIn(l.From.Player).session.Vouched(l.Content)
+	if !ok {
+		return nil
+	}
+	return &out.PlayerChat{Proof: proof, Sender: l.From.Player.Body().UUID, Content: l.Content, Time: time.Now().UnixMilli(), Shown: l.Shown,
 		Type: c.data.ID("minecraft:chat_type", l.Type), Name: l.From.Name(), Target: l.Target}
 }
 
@@ -261,8 +266,10 @@ func (c chat) Everyone(l cmds.Line) {
 		c.sessions.Broadcast(c.decorated(&l))
 		return
 	}
-	c.log.Infof("%s", c.lang.Coded(c.decorated(&l)))
-	c.sessions.Chat(c.signed(&l), c.sessions.Players())
+	if m := c.message(&l); m != nil {
+		c.log.Infof("%s", c.lang.Coded(c.decorated(&l)))
+		c.sessions.Chat(m, c.sessions.Players())
+	}
 }
 
 func (c chat) Only(p cmds.Player, l cmds.Line) {
@@ -270,7 +277,9 @@ func (c chat) Only(p cmds.Player, l cmds.Line) {
 		p.Send(c.decorated(&l))
 		return
 	}
-	c.sessions.Chat(c.signed(&l), []*session.Player{personIn(p).session})
+	if m := c.message(&l); m != nil {
+		c.sessions.Chat(m, []*session.Player{personIn(p).session})
+	}
 }
 
 type modes struct{ *Game }

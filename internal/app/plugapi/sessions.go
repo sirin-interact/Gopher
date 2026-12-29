@@ -265,6 +265,9 @@ func (c crowd) Chatting(ctx context.Context, p *session.Player, said *session.Sa
 		return nil
 	}
 	e := event.AsyncChat{P: int32(p.Body().ID), Message: said.Content, Viewers: make([]int32, len(said.To))}
+	if m := said.Proof; m != nil {
+		e.Signed, e.Proof, e.Time, e.Salt = true, m.Signature[:], m.Time, m.Salt
+	}
 	for i, to := range said.To {
 		e.Viewers[i] = int32(to.Body().ID)
 	}

@@ -341,7 +341,7 @@ func testSession(t *testing.T, g game, d *registry.Data) {
 			b.CloseWindow,
 			func() error { return b.Chat("hello") },
 			func() error { return b.Command("help") },
-			func() error { return b.SignedCommand("say hello") },
+			func() error { return b.SignedCommand("say", "hello") },
 			func() error { _, err := b.Complete(ctx, "/he"); return err },
 			func() error { _, err := b.Ping(ctx); return err },
 		} {

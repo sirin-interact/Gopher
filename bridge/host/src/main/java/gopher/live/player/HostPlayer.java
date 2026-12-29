@@ -117,6 +117,7 @@ import org.bukkit.util.Vector;
 public abstract class HostPlayer extends HostHuman implements Player {
     private static final int UNCHANGED = -1;
     private static final int NO_PACK = -1;
+    private static final int SIGNATURE_SIZE = 256;
     private static final int MILLIS_PER_TICK = 50;
     private static final int EVERY_CATEGORY = -1;
     private static final int DEFAULT_ORDER = 0;
@@ -699,7 +700,29 @@ public abstract class HostPlayer extends HostHuman implements Player {
     @Override
     public void sendMessage(SignedMessage message, ChatType.Bound type) {
         Component text = message.unsignedContent();
-        sendMessage(text == null ? Component.text(message.message()) : text, type);
+        if (text == null) {
+            text = Component.text(message.message());
+        }
+        if (message.signature() == null) {
+            sendMessage(text, type);
+        } else {
+            quote(message.signature().bytes(), text, type);
+        }
+    }
+
+    /** Shows what somebody has signed, so that clients can report and delete it. */
+    public void quote(byte[] signature, Component text, ChatType.Bound type) {
+        if (!isGone()) {
+            Live.core().playerQuote(getEntityId(), signature, Texts.toBytes(text), type.type().key().asString(), Texts.toBytes(type.name()),
+                    type.target() == null ? null : Texts.toBytes(type.target()));
+        }
+    }
+
+    @Override
+    public void deleteMessage(SignedMessage.Signature signature) {
+        if (!isGone() && signature.bytes().length == SIGNATURE_SIZE) {
+            Live.core().playerUnsay(getEntityId(), signature.bytes());
+        }
     }
 
     /** A conversation of a plugin may ask for silence. */

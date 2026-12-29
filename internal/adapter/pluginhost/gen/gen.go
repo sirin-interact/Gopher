@@ -10,7 +10,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x69788f0e7384c3a
+const Schema uint64 = 0x7a9da90989d3e8cf
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -899,7 +899,7 @@ func readGuest(args *msg.Reader) (v plugapi.Guest) {
 	return v
 }
 
-var ops = [818]Op{
+var ops = [882]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -1147,6 +1147,8 @@ var ops = [818]Op{
 	814: {Name: "player.list", Thread: Free, Oneway: true, run: opPlayerList},
 	815: {Name: "player.words", Thread: Free, Oneway: true, run: opPlayerWords},
 	816: {Name: "player.hurt", Thread: Free, Oneway: true, run: opPlayerHurt},
+	880: {Name: "player.quote", Thread: Free, Oneway: true, run: opPlayerQuote},
+	881: {Name: "player.unsay", Thread: Free, Oneway: true, run: opPlayerUnsay},
 	817: {Name: "player.look", Thread: Free, Oneway: true, run: opPlayerLook},
 	811: {Name: "player.reconfigure", Thread: Main, Oneway: false, run: opPlayerReconfigure},
 }
@@ -4116,6 +4118,26 @@ func opPlayerHurt(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	return err
 }
 
+func opPlayerQuote(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, proof, m, kind, name, target := args.I32(), args.Bytes(), args.Text(), args.Str(), args.Text(), readOpt(args, (*msg.Reader).Text)
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.PlayerQuote(p, proof, m, kind, name, target)
+	res.Reset()
+	return err
+}
+
+func opPlayerUnsay(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, proof := args.I32(), args.Bytes()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.PlayerUnsay(p, proof)
+	res.Reset()
+	return err
+}
+
 func opPlayerLook(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	p, from, at, id, to := args.I32(), args.U8(), args.Vec(), args.I32(), args.U8()
 	if err := args.End(); err != nil {
@@ -5141,6 +5163,9 @@ func eventAsyncChat(res *msg.Writer, ev event.Event) bool {
 	writeList(res, e.Viewers, (*msg.Writer).I32)
 	writeList(res, e.Hidden, (*msg.Writer).I32)
 	writeOpt(res, e.Line, (*msg.Writer).Text)
+	res.Bytes(e.Proof)
+	res.I64(e.Time)
+	res.I64(e.Salt)
 	return true
 }
 

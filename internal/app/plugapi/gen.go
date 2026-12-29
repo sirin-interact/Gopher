@@ -1435,6 +1435,8 @@ type Core interface {
 	PlayerList(p int32, others []int32, on bool) error                                                                          // op 814, free, oneway
 	PlayerWords(p int32, what uint8, words []string) error                                                                      // op 815, free, oneway
 	PlayerHurt(p int32, yaw float32) error                                                                                      // op 816, free, oneway
+	PlayerQuote(p int32, proof []byte, m text.Text, kind string, name text.Text, target *text.Text) error                       // op 880, free, oneway
+	PlayerUnsay(p int32, proof []byte) error                                                                                    // op 881, free, oneway
 	PlayerLook(p int32, from uint8, at geom.Vec3, id int32, to uint8) error                                                     // op 817, free, oneway
 	PlayerReconfigure(p int32) error                                                                                            // op 811, main
 }
@@ -1826,19 +1828,23 @@ func (Unsupported) GuestDialog(int32, any) error                            { re
 func (Unsupported) GuestPack(int32, [16]byte, string, string, bool, *text.Text) error {
 	return ErrUnsupported
 }
-func (Unsupported) GuestPayload(int32, string, []byte) error               { return ErrUnsupported }
-func (Unsupported) GuestClose(int32, text.Text) error                      { return ErrUnsupported }
-func (Unsupported) GuestClearChat(int32) error                             { return ErrUnsupported }
-func (Unsupported) GuestRelease(int32) error                               { return ErrUnsupported }
-func (Unsupported) WhoStoreCookie(int32, string, []byte) error             { return ErrUnsupported }
-func (Unsupported) WhoAskCookie(int32, string) error                       { return ErrUnsupported }
-func (Unsupported) WhoTransfer(int32, string, int32) error                 { return ErrUnsupported }
-func (Unsupported) WhoLinks(int32, []WebLink) error                        { return ErrUnsupported }
-func (Unsupported) WhoDetails(int32, []string, []string) error             { return ErrUnsupported }
-func (Unsupported) ServerSetLinks([]WebLink) error                         { return ErrUnsupported }
-func (Unsupported) ServerLinks() (ret []WebLink, err error)                { return ret, ErrUnsupported }
-func (Unsupported) PlayerList(int32, []int32, bool) error                  { return ErrUnsupported }
-func (Unsupported) PlayerWords(int32, uint8, []string) error               { return ErrUnsupported }
-func (Unsupported) PlayerHurt(int32, float32) error                        { return ErrUnsupported }
+func (Unsupported) GuestPayload(int32, string, []byte) error   { return ErrUnsupported }
+func (Unsupported) GuestClose(int32, text.Text) error          { return ErrUnsupported }
+func (Unsupported) GuestClearChat(int32) error                 { return ErrUnsupported }
+func (Unsupported) GuestRelease(int32) error                   { return ErrUnsupported }
+func (Unsupported) WhoStoreCookie(int32, string, []byte) error { return ErrUnsupported }
+func (Unsupported) WhoAskCookie(int32, string) error           { return ErrUnsupported }
+func (Unsupported) WhoTransfer(int32, string, int32) error     { return ErrUnsupported }
+func (Unsupported) WhoLinks(int32, []WebLink) error            { return ErrUnsupported }
+func (Unsupported) WhoDetails(int32, []string, []string) error { return ErrUnsupported }
+func (Unsupported) ServerSetLinks([]WebLink) error             { return ErrUnsupported }
+func (Unsupported) ServerLinks() (ret []WebLink, err error)    { return ret, ErrUnsupported }
+func (Unsupported) PlayerList(int32, []int32, bool) error      { return ErrUnsupported }
+func (Unsupported) PlayerWords(int32, uint8, []string) error   { return ErrUnsupported }
+func (Unsupported) PlayerHurt(int32, float32) error            { return ErrUnsupported }
+func (Unsupported) PlayerQuote(int32, []byte, text.Text, string, text.Text, *text.Text) error {
+	return ErrUnsupported
+}
+func (Unsupported) PlayerUnsay(int32, []byte) error                        { return ErrUnsupported }
 func (Unsupported) PlayerLook(int32, uint8, geom.Vec3, int32, uint8) error { return ErrUnsupported }
 func (Unsupported) PlayerReconfigure(int32) error                          { return ErrUnsupported }

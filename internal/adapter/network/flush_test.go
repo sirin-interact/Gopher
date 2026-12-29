@@ -527,7 +527,7 @@ func TestFlushDoesNotAllocate(t *testing.T) {
 				}
 				l.Queue(large)
 				l.QueueOwn(own)
-				l.QueueChat(chat)
+				l.QueueChat(chat, nil)
 				sent += int64(len(l.(*link).tick.B))
 			}
 			n.flushNow(links)
@@ -573,7 +573,7 @@ func BenchmarkQueueChat(b *testing.B) {
 	f.B = append(f.B, chatFrame(n, strings.Repeat("hello ", 100))...)
 	b.ReportAllocs()
 	for b.Loop() {
-		if l.QueueChat(f); len(l.tick.B) > 12_000 {
+		if l.QueueChat(f, nil); len(l.tick.B) > 12_000 {
 			l.tick.B = l.tick.B[:0]
 		}
 	}

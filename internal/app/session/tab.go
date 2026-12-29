@@ -2,6 +2,7 @@ package session
 
 import (
 	"cmp"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -12,26 +13,35 @@ import (
 // Parts of out.PlayerInfo.
 const (
 	tabAdd     = 1 << 0
+	tabSession = 1 << 1
 	tabMode    = 1 << 2
 	tabListed  = 1 << 3
 	tabLatency = 1 << 4
 	tabName    = 1 << 5
 	tabOrder   = 1 << 6
 	tabHat     = 1 << 7
-	tabAll     = tabAdd | tabMode | tabListed | tabLatency | tabName | tabOrder | tabHat
+	tabAll     = tabAdd | tabSession | tabMode | tabListed | tabLatency | tabName | tabOrder | tabHat
 )
 
 const hatLayer = 1 << 6 // of in.Settings.SkinParts
 
 func (p *Player) entry() out.InfoEntry {
-	return out.InfoEntry{ID: p.profile.ID, Name: cmp.Or(p.tab.name, p.profile.Name), Properties: p.profile.Properties, Mode: int32(p.mode), Listed: true,
+	e := out.InfoEntry{ID: p.profile.ID, Name: cmp.Or(p.tab.name, p.profile.Name), Properties: p.profile.Properties, Mode: int32(p.mode), Listed: true,
 		Latency: p.latency.Load(), Shown: p.tab.shown, Order: p.tab.order, Hat: p.tab.hat}
+	if !p.proof.expired {
+		e.Session = p.proof.session
+	}
+	return e
 }
 
 func (p *Player) hat() bool { return p.settings.SkinParts&hatLayer != 0 }
 
 // card returns the frame that adds p to the list of a client. It is made once, since everybody who joins needs all of them.
 func (p *Player) card() *buf.Frame {
+	if s := p.proof.session; s != nil && !p.proof.expired && s.Expired(time.Now().UnixMilli()) {
+		p.proof.expired = true
+		p.dropCard()
+	}
 	if p.tab.card == nil {
 		p.tab.card = p.s.opt.Publisher.Frame(&out.PlayerInfo{Mask: tabAll, Entries: []out.InfoEntry{p.entry()}})
 	}

@@ -100,7 +100,8 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 	s.list()
 
 	login := s.opt.Worlds.Login(p.level)
-	login.Entity, login.Online = int32(p.body.ID), set.Online
+	p.proof.asked, p.proof.since = s.Enforced(), s.now
+	login.Entity, login.Online, login.SecureChat = int32(p.body.ID), set.Online, p.proof.asked
 	login.MaxPlayers, login.View, login.Simulation = int32(set.Max), set.View, set.Simulation
 	p.death = a.Death
 	p.personal(&login.Spawn)

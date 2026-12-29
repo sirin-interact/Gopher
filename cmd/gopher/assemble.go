@@ -9,6 +9,7 @@ import (
 	"math"
 	"net"
 	"os"
+	"path/filepath"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -45,6 +46,8 @@ const (
 	fastest    = 1 // compression level
 	complaints = time.Second
 )
+
+var chatKeysFile = filepath.Join(ownDir, "account-keys.json")
 
 // assemble builds everything that needs the version data. It runs on the tick goroutine.
 func (s *site) assemble(ctx context.Context, _ *server.Server) (*server.Game, error) {
@@ -93,7 +96,10 @@ func (s *site) assemble(ctx context.Context, _ *server.Server) (*server.Game, er
 	var asked *net.UDPConn
 	return &server.Game{
 		Boot: boot, Levels: levels, Worlds: worlds, Players: players,
-		Listen: func(context.Context) error {
+		Listen: func(ctx context.Context) error {
+			if s.chatKeys != nil {
+				s.chatKeys.Await(ctx)
+			}
 			if err := links.network.Listen(s.settings.Address()); err != nil {
 				return err
 			}
@@ -107,6 +113,9 @@ func (s *site) assemble(ctx context.Context, _ *server.Server) (*server.Game, er
 				go far.serve(ctx, s.log)
 			}
 			go s.lookForUpdates(ctx)
+			if s.chatKeys != nil {
+				go s.chatKeys.Keep(ctx)
+			}
 			if asked != nil {
 				go s.answerQueries(ctx, asked, g, links.door())
 			}
@@ -321,7 +330,7 @@ func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
 		Levels: helped{f.level, s.helper, s.guests, lands, s.log, &root{}, convert}, Chunks: f.chunks, Players: f.level.Players(f.names).WithAdvancements(c.Save.Advancements), Lists: f.lists,
 		Sessions: session.Settings{
 			MOTD: c.MOTD, Icon: s.icon(), VersionName: brand + " " + s.data.Version.Name, Contact: c.Contact, Links: s.links(), Hidden: !c.Status, Anonymous: c.HideOnlinePlayers,
-			Max: c.MaxPlayers, Joins: c.JoinsPerTick, Online: online, View: int32(main.ViewDistance), Simulation: int32(main.SimulationDistance), Whitelist: c.Whitelist,
+			Max: c.MaxPlayers, Joins: c.JoinsPerTick, Online: online, Secure: c.SecureChat, View: int32(main.ViewDistance), Simulation: int32(main.SimulationDistance), Whitelist: c.Whitelist,
 			AllowFlight: c.AllowFlight, MovedTooQuickly: c.MovedTooQuickly, MovedWrongly: c.MovedWrongly, IdleTimeout: c.IdleTimeout,
 			Autosave: players, LogCommands: c.LogCommands, HideAddrs: !c.LogIPs,
 			Sample: cmp.Or(c.StatusSample, -1), ChatLines: cmp.Or(c.ChatLines, -1), CommandLines: cmp.Or(c.CommandLines, -1), Unlimited: c.FreeCommands, NoTab: !c.TabCompletion,
@@ -346,7 +355,11 @@ func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
 		o.Plugins = s.pluginAccess(online)
 	}
 	if online {
-		o.Lookup = profiles.Service{Client: sessionClient(auth.NewMojang().Client)}.Lookup
+		client := sessionClient(auth.NewMojang().Client)
+		o.Lookup = profiles.Service{Client: client}.Lookup
+		s.chatKeys = auth.NewKeys(client, auth.PublicKeys, chatKeysFile, s.log.Warnf)
+		go s.chatKeys.Await(context.Background()) // so that there is less to wait for at the end of the start
+		o.Notary = s.chatKeys
 	}
 	return o, nil
 }
