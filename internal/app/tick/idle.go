@@ -1,11 +1,20 @@
 package tick
 
-import "time"
+import (
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/platform/work"
+)
 
 const (
 	minMargin  = time.Millisecond
 	maxMargin  = 4 * time.Millisecond
-	wakeBefore = 300 * time.Microsecond // what parked workers need to come back
+	wakeBefore = 300 * time.Microsecond // what the server thread of the plugin host needs to come back
+
+	longestNap = 200 * time.Microsecond // Reenter calls wait that long
+	minOvernap = 30 * time.Microsecond
+	maxOvernap = time.Millisecond
+	longTick   = time.Millisecond // before longer ticks nobody naps, as a processor that has just slept begins slowly
 
 	overloadAfter = 2 * time.Second
 	overloadEvery = 15 * time.Second
@@ -15,8 +24,8 @@ const (
 func (e *Engine) idle() {
 	e.enter(&phaseNames[PhaseIdle])
 	sleepUntil := e.due
-	exact := e.pool.Workers() > 1 && e.online() > 0 // spinning would starve a machine with one or two CPUs
-	if exact {
+	e.exact = e.pool.Workers() > 1 && e.online() > 0 // spinning would starve a machine with one or two CPUs
+	if e.exact {
 		sleepUntil -= e.margin
 	}
 	e.free = sleepUntil
@@ -46,7 +55,7 @@ func (e *Engine) idle() {
 		}
 	}
 	e.free = 0
-	if exact {
+	if e.exact {
 		e.spin()
 	}
 }
@@ -66,19 +75,39 @@ func (e *Engine) adjustMargin(late time.Duration) {
 
 // spin waits out the margin, because a timer alone would start the tick late.
 func (e *Engine) spin() {
-	for woken := false; ; e.clock.Pause() {
+	for host, crew := false, false; ; {
 		now := e.clock.Now()
-		if !woken && now >= e.due-wakeBefore {
-			woken = true
-			e.pool.Wake()
+		if !host && now >= e.due-wakeBefore {
+			host = true
 			e.plugins.Prewake()
-			e.meter.phase[PhaseWake] = e.clock.Now() - now
+			e.meter.phase[PhaseWake] += e.clock.Now() - now
+		}
+		if !crew && now >= e.due-work.Rising {
+			crew = true
+			e.callCrew()
+			e.meter.phase[PhaseWake] += e.clock.Now() - now
 		}
 		if now >= e.due {
 			return
 		}
 		e.Serve()
+		if !e.nap(e.due - work.Rising - now) {
+			e.clock.Pause()
+		}
 	}
+}
+
+// nap sleeps through a part of the wait. It reports false when there is not enough left for that.
+func (e *Engine) nap(left time.Duration) bool {
+	d := min(left-e.overnap, longestNap)
+	if e.clock.Nap == nil || d <= 0 || e.worked > longTick {
+		return false
+	}
+	start := e.clock.Now()
+	e.clock.Nap(d)
+	late := e.clock.Now() - start - d
+	e.overnap = min(max(late*3/2, e.overnap-e.overnap/64, minOvernap), maxOvernap)
+	return true
 }
 
 // lag collects skipped time until it is worth a warning.

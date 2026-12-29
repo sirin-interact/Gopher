@@ -78,7 +78,8 @@ func (g *Game) personOf(e *entity.Entity) *person { return g.byBody[e.ID] }
 type bodies struct{ *Game }
 
 func (g bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, error) {
-	if saved != nil && g.opt.ForceMode {
+	known := port.HasPlayed(saved)
+	if known && g.opt.ForceMode {
 		saved.Put("playerGameType", int32(g.opt.Mode))
 	}
 	carried := inventory.New(g.items, inventory.PlayerSize)
@@ -94,7 +95,7 @@ func (g bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, e
 	}
 	g.progress.Load(body, saved)
 	var at entities.Place
-	if saved != nil {
+	if known {
 		at = g.entities.LoadPlayer(body, saved)
 	}
 	if at.Level == nil || g.land(at.Level).closed {
@@ -113,7 +114,7 @@ func (g bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, e
 }
 
 func (g bodies) Place(saved *nbt.Compound) session.Place {
-	if saved != nil {
+	if port.HasPlayed(saved) {
 		if at := g.entities.SavedPlace(saved); at.Level != nil && !g.land(at.Level).closed {
 			return session.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot}
 		}

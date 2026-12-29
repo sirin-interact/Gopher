@@ -26,7 +26,7 @@ func (t *takeover) report(ctx context.Context, r record) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	other, err := t.others()
+	beside, inside, err := t.others()
 	if err != nil {
 		return err
 	}
@@ -34,9 +34,14 @@ func (t *takeover) report(ctx context.Context, r record) error {
 	p.about(filepath.Base(t.Dir), r)
 	p.backup(t, r, len(found) > 0)
 	p.wayBack(r)
-	if len(other) > 0 {
-		p.section("Other worlds", "Gopher opened none of these and changed nothing in them. Only plugins can load them.")
-		p.items(other)
+	if len(beside) > 0 {
+		p.section("Other worlds", "These belong to plugins. Gopher has changed nothing in them. When a plugin opens one, Gopher first makes a backup of it.",
+			"What it did is added at the end of this file then. An older world is converted, and since Minecraft 26.1 it moves into "+filepath.Base(t.Dir)+".")
+		p.items(beside)
+	}
+	if len(inside) > 0 {
+		p.section("Dimensions of plugins", "Only plugins can open these. What is said about "+filepath.Base(t.Dir)+" is true for them as well.")
+		p.items(inside)
 	}
 	trouble := p.plugins(found)
 	if names := t.spigotNames(); names != "" && len(trouble) > 0 {
@@ -180,29 +185,28 @@ func (p *page) plugins(all []plugin) (trouble []string) {
 	return trouble
 }
 
-// others lists worlds that a server opens only for plugins: folders next to the level, and dimensions that the level does not know.
-func (t *takeover) others() ([]string, error) {
+// others lists worlds that a server opens only for plugins: folders next to the level, and dimensions in it that the level does not know.
+func (t *takeover) others() (beside, inside []string, err error) {
 	level, parent := t.Dir, filepath.Dir(t.Dir)
 	w, err := look(level)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
+		return nil, nil, err
 	}
 	own := w.suffixes()
 	entries, err := os.ReadDir(parent)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var found []string
 	for _, e := range entries {
 		dir := filepath.Join(parent, e.Name())
 		suffix, related := strings.CutPrefix(dir, level)
 		if !(related && slices.Contains(own, suffix)) && exists(filepath.Join(dir, "level.dat")) {
-			found = append(found, dir)
+			beside = append(beside, dir)
 		}
 	}
 	root, err := store.ReadNBT(filepath.Join(level, filepath.FromSlash(overworld), savedFile("world_gen_settings")))
 	if err != nil {
-		return found, nil // only Paper keeps dimensions of plugins inside of the level
+		return beside, nil, nil // only Paper keeps dimensions of plugins inside of the level
 	}
 	settings, _ := root.Compound("data")
 	known, _ := settings.Compound("dimensions")
@@ -216,9 +220,9 @@ func (t *takeover) others() ([]string, error) {
 			return err
 		}
 		if name, err := filepath.Rel(level, filepath.Dir(path)); err == nil && !folders[filepath.ToSlash(name)] {
-			found = append(found, filepath.Dir(path))
+			inside = append(inside, filepath.Dir(path))
 		}
 		return filepath.SkipDir
 	})
-	return found, err
+	return beside, inside, err
 }

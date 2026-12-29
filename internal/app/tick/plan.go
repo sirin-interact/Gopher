@@ -75,6 +75,7 @@ type plan struct {
 	cursor  int         // into active
 	direct  [kinds]bool // kinds that no plugin listens to
 
+	computed, applied        shared
 	computeTask, applyRegion func(worker, item int)
 	compareJobs              func(a, b int32) int
 	wants                    func(event.Kind) bool
@@ -107,6 +108,7 @@ func (p *plan) region(k RegionKey) *region {
 }
 
 func (p *plan) compute(t *Tick) {
+	p.e.expect(&p.computed)
 	for i := range p.workers {
 		w := &p.workers[i]
 		w.peak = max(w.peak, len(w.intents))
@@ -122,7 +124,7 @@ func (p *plan) compute(t *Tick) {
 	total := p.collect(t)
 	p.split(total)
 	p.orderByCost(len(p.tasks), func(i int) time.Duration { return p.tasks[i].cost })
-	p.e.fan(len(p.tasks), max(total, 1), p.computeTask)
+	p.e.fan(len(p.tasks), max(total, 1), &p.computed, p.computeTask)
 	p.gather(t)
 }
 
@@ -258,7 +260,7 @@ func (p *plan) apply() {
 		total += cost(i)
 	}
 	p.orderByCost(len(p.busy), cost)
-	p.e.fan(len(p.busy), total, p.applyRegion)
+	p.e.fan(len(p.busy), max(total, 1), &p.applied, p.applyRegion)
 }
 
 func (p *plan) runRegion(_, item int) {

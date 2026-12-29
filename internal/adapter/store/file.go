@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/klauspost/compress/gzip"
@@ -37,6 +38,9 @@ func replaceFile(name, old string, content []byte) error {
 	temp := name + ".tmp"
 	if err := writeFile(temp, content); err != nil {
 		_ = os.Remove(temp)
+		if old == "" && (errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS)) {
+			return overwrite(name, content, err)
+		}
 		return err
 	}
 	if old != "" {
@@ -46,10 +50,42 @@ func replaceFile(name, old string, content []byte) error {
 		}
 	}
 	if err := rename(temp, name); err != nil {
+		if old == "" && errors.Is(err, syscall.EBUSY) {
+			err = overwrite(name, content, err)
+		}
 		_ = os.Remove(temp)
 		return err
 	}
 	return syncDir(filepath.Dir(name))
+}
+
+// overwrite is for a file that is mounted alone into a container, so that no other can take its place. It never leaves an empty one behind.
+func overwrite(name string, content []byte, cause error) (err error) {
+	f, err := os.OpenFile(name, os.O_WRONLY, 0)
+	if err != nil {
+		return errors.Join(cause, err)
+	}
+	_, err = f.WriteAt(content, 0)
+	if err == nil {
+		err = f.Truncate(int64(len(content)))
+	}
+	return errors.Join(err, f.Sync(), f.Close())
+}
+
+// dropUnfinished deletes what a process that was killed has begun to write. Nobody may write to the folders meanwhile.
+func dropUnfinished(folders ...string) {
+	for _, folder := range folders {
+		files, err := os.ReadDir(folder)
+		if err != nil {
+			continue
+		}
+		for _, f := range files {
+			name, unfinished := strings.CutSuffix(f.Name(), ".tmp")
+			if ext := filepath.Ext(name); unfinished && (ext == ".dat" || ext == ".dat_old" || ext == ".json") && f.Type().IsRegular() {
+				_ = os.Remove(filepath.Join(folder, f.Name()))
+			}
+		}
+	}
 }
 
 func writeFile(name string, content []byte) (err error) {

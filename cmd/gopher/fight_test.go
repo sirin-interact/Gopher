@@ -42,6 +42,14 @@ func (b bot) near(types ...key.Key) []client.Entity {
 	return list
 }
 
+const orbsReach = 16.0
+
+// tookOrbs ignores the orbs that others have left far away.
+func (b bot) tookOrbs() bool {
+	orbs := b.near("minecraft:experience_orb")
+	return len(orbs) == 0 || distance(orbs[0].Pos, b.Position()) > orbsReach
+}
+
 func (b bot) sees(name key.Key) client.Entity {
 	b.t.Helper()
 	b.until("a "+string(name), func() bool { return len(b.near(name)) > 0 })
@@ -148,7 +156,7 @@ func fight(r *running, alice, bob bot) {
 	zombie := alice.sees("minecraft:zombie")
 	alice.until("a hit of the zombie", func() bool { return alice.Health() < 20 })
 	alice.slays(zombie)
-	alice.until("experience", func() bool { return len(alice.near("minecraft:experience_orb")) == 0 })
+	alice.until("experience", alice.tookOrbs)
 
 	r.command("minecraft:clear Alice")
 	r.command("minecraft:give Alice minecraft:bow")

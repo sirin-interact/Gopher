@@ -174,7 +174,7 @@ func pulse(pool *work.PhasePool, n int) string {
 		}
 		start := time.Now()
 		late = append(late, start.Sub(next))
-		pool.Do(pool.Workers()*20, func(int, int) {
+		pool.Do(pool.Workers()*20, pool.Workers(), func(int, int) {
 			for end := time.Now().Add(500 * time.Microsecond); time.Now().Before(end); {
 				spin.Pause(8)
 			}

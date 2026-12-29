@@ -164,7 +164,7 @@ func (r *rig) publish() {
 	r.tick.Number++
 	for _, s := range r.steps {
 		if n := s.items(&r.tick); n > 0 {
-			r.pool.Do(n, s.run)
+			r.pool.Do(n, r.pool.Workers(), s.run)
 		}
 	}
 	if r.net.left.Load() {

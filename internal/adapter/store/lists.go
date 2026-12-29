@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"slices"
 	"sync"
 	"time"
@@ -51,6 +52,7 @@ var _ port.AccessList = (*List)(nil)
 // OpenList reads a file. A missing one is an empty list, and one with a mistake is an error, so that no ban gets lost.
 func OpenList(name string, kind ListKind) (*List, error) {
 	l := &List{name: name, kind: kind, now: time.Now}
+	_ = os.Remove(name + ".tmp") // of a process that was killed
 	return l, l.Reload()
 }
 

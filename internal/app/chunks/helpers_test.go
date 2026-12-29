@@ -490,7 +490,7 @@ func (f *fixture) tick(edits ...func()) {
 func (f *fixture) light() {
 	l := lighting{f.Service}
 	if n := l.Items(nil); n > 0 {
-		f.pool.Do(n, func(w, i int) { l.Run(nil, w, i) })
+		f.pool.Do(n, f.pool.Workers(), func(w, i int) { l.Run(nil, w, i) })
 	}
 }
 

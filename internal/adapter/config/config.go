@@ -32,7 +32,7 @@ type Options struct {
 	Properties map[string]string // from the command line, instead of server.properties
 	Universe   string            // from the command line, instead of misc.world-container
 
-	PropertiesFile, BukkitFile, SpigotFile, CommandsFile, PaperDir string
+	PropertiesFile, BukkitFile, SpigotFile, PaperFile, CommandsFile, PaperDir string
 
 	Log Logger
 }
@@ -56,10 +56,12 @@ type Config struct {
 	global     settings
 	worlds     []layer
 	perWorld   *yaml.Node // world-settings of a spigot.yml that is still in use
-	hasGlobal  bool
-	hasOld     bool
-	ignored    []ignored
-	warned     sync.Map // what was said about settings that several worlds share
+
+	oldPerWorld *yaml.Node // the same of paper.yml
+	hasGlobal   bool
+	hasOld      bool
+	ignored     []ignored
+	warned      sync.Map // what was said about settings that several worlds share
 }
 
 // Load reads all files and writes none.
@@ -68,7 +70,7 @@ func Load(o Options) (*Config, error) { return load(o, os.ReadFile) }
 func load(o Options, read func(path string) ([]byte, error)) (*Config, error) {
 	for name, usual := range map[*string]string{
 		&o.PropertiesFile: "server.properties", &o.BukkitFile: "bukkit.yml", &o.SpigotFile: "spigot.yml",
-		&o.CommandsFile: "commands.yml", &o.PaperDir: "config",
+		&o.PaperFile: "paper.yml", &o.CommandsFile: "commands.yml", &o.PaperDir: "config",
 	} {
 		if *name == "" {
 			*name = usual
@@ -85,6 +87,7 @@ func load(o Options, read func(path string) ([]byte, error)) (*Config, error) {
 		return nil, err
 	}
 	c.reportUnsupported()
+	c.reportForks()
 	return c, nil
 }
 
@@ -200,7 +203,11 @@ func (c *Config) loadPaper() error {
 	if err != nil {
 		return err
 	}
-	c.hasGlobal, c.hasOld = global != nil, bukkit != nil || spigot != nil
+	paper, err := c.beforePaper119(global, worlds)
+	if err != nil {
+		return err
+	}
+	c.hasGlobal, c.hasOld = global != nil, bukkit != nil || spigot != nil || paper != nil
 
 	version := versionOf(global)
 	if c.hasOld && version >= globalVersion {
@@ -215,6 +222,7 @@ func (c *Config) loadPaper() error {
 	layers = append(layers,
 		layer{file: c.opt.BukkitFile, root: bukkit, keys: bukkitGlobal, adapt: adaptOld, markup: section},
 		layer{file: c.opt.SpigotFile, root: spigot, keys: spigotGlobal, adapt: adaptOld, markup: ampersand},
+		layer{file: c.opt.PaperFile, root: paper, keys: oldGlobal, adapt: adaptPaper, markup: ampersand},
 		layer{file: globalFile, root: global},
 	)
 	given := map[string]string{}
@@ -237,10 +245,11 @@ func (c *Config) loadPaper() error {
 		c.UserCacheFile = filepath.Join(c.path(c.opt.Universe), "usercache.json")
 	}
 
-	c.perWorld = child(spigot, "world-settings")
+	c.perWorld, c.oldPerWorld = child(spigot, "world-settings"), child(paper, "world-settings")
 	c.worlds = []layer{
 		{file: c.opt.BukkitFile, root: bukkit, keys: bukkitWorld, adapt: intervals},
 		spigotWorld(c.opt.SpigotFile, c.perWorld, "default"),
+		c.oldWorld("default"),
 		paperWorld(worldFile, worlds),
 	}
 	c.lookForUnsupported(globalFile, "", global, unsupported.global)
@@ -270,7 +279,7 @@ func versionOf(root *yaml.Node) int {
 
 // World returns the settings of one world. files are the places of its paper-world.yml, the first one that exists is used.
 func (c *Config) World(name string, files ...string) (World, error) {
-	layers := append(slices.Clone(c.worlds), spigotWorld(c.opt.SpigotFile, c.perWorld, name))
+	layers := append(slices.Clone(c.worlds), spigotWorld(c.opt.SpigotFile, c.perWorld, name), c.oldWorld(name))
 	for _, file := range files {
 		root, err := c.yaml(file)
 		if err != nil {
