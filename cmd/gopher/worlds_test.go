@@ -93,7 +93,7 @@ func TestFolderOfAllWorlds(t *testing.T) {
 	}
 	r := k.start(t, dir)
 	r.command("stage where")
-	r.says("worlds are in maps true true")
+	r.says("worlds are in maps true true true")
 	r.command("stop")
 	r.wantEnd(exitOK)
 }

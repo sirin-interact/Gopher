@@ -519,7 +519,7 @@ public abstract class LiveServer extends ValueServer {
     }
 
     public Path getLevelDirectory() {
-        return HostContext.current().serverFolder().resolve(ServerState.text("level"));
+        return getWorldContainer().toPath().resolve(ServerState.text("level"));
     }
 
     // ---- inventories and bars ----
