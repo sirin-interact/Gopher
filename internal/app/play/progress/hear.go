@@ -132,6 +132,24 @@ func (b beings) Picking(e, dropped *entity.Entity, left int32) bool {
 	return true
 }
 
+func (b beings) Fishing(p *entities.Player, c *entities.Catch) bool {
+	if !b.Listener.Fishing(p, c) {
+		return false
+	}
+	if c.State != entities.CaughtFish && c.State != entities.CaughtEntity {
+		return true
+	}
+	about := Happening{Entity: c.Got, Items: []item.Stack{c.Rod}}
+	if it, ok := c.Got.Logic.(*entities.Item); ok {
+		about.Item = it.Stack
+	}
+	if c.State == entities.CaughtFish {
+		about.Entity = c.Hook
+	}
+	b.s.Happened(p, "minecraft:fishing_rod_hooked", about)
+	return true
+}
+
 func (b beings) Consuming(p *entities.Player, st *item.Stack, off bool, left **item.Stack) bool {
 	if !b.Listener.Consuming(p, st, off, left) {
 		return false

@@ -37,6 +37,7 @@ func (x *plugin) Breeding(_, _, _, _ *entity.Entity, _ item.Stack, _ *int32) boo
 func (x *plugin) Consuming(*entities.Player, *item.Stack, bool, **item.Stack) bool {
 	return x.answer()
 }
+func (x *plugin) Fishing(*entities.Player, *entities.Catch) bool { return x.answer() }
 func (x *plugin) Resting(_ *entities.Player, _ geom.BlockPos, how entities.BedResult) entities.BedResult {
 	if !x.answer() {
 		return entities.NoReason
@@ -383,4 +384,30 @@ func TestPlacing(t *testing.T) {
 	place(&builder{do: func() { h.main = item.Stack{} }}, false)
 	s.expect(p, "a plugin has emptied the hand", "place", "placed", "state", "stick", "under")
 	place(&builder{do: func() { s.Service.Leave(p.Player) }}, false) // must not crash
+}
+
+func TestFishing(t *testing.T) {
+	s := noticing(t, map[string][2]string{
+		"egg": {"fishing_rod_hooked", `{"item":{"items":"egg"}}`}, "rod": {"fishing_rod_hooked", `{"rod":{"items":"stick"}}`},
+		"cow": {"fishing_rod_hooked", `{"entity":{"type":"minecraft:entity_properties","entity":"this","predicate":{"type":"cow"}}}`},
+	}, nil)
+	a, cow, rod := s.enter("Alice"), s.spawn("cow", 1, 64, 1), s.stack("stick", 1)
+	hook, egg := s.stand(), s.beings.DropItem(s.level, geom.Vec3{Y: 70}, geom.Vec3{}, s.stack("egg", 1), 0)
+	for _, x := range []struct {
+		about   string
+		what    entities.Catch
+		refuses bool
+		want    []string
+	}{
+		{"a cast", entities.Catch{State: entities.Casting, Hook: hook, Rod: rod}, false, nil},
+		{"a refused catch", entities.Catch{State: entities.CaughtFish, Hook: hook, Got: egg, Rod: rod}, true, nil},
+		{"a catch", entities.Catch{State: entities.CaughtFish, Hook: hook, Got: egg, Rod: rod}, false, []string{"egg", "rod"}},
+		{"a cow", entities.Catch{State: entities.CaughtEntity, Hook: hook, Got: cow}, false, []string{"cow"}},
+		{"an item in the water", entities.Catch{State: entities.CaughtEntity, Hook: hook, Got: egg}, false, []string{"egg"}},
+	} {
+		if s.Beings(&plugin{refuses: x.refuses}).Fishing(a.Player, &x.what) == x.refuses {
+			t.Errorf("%s: the answer of the plugin is lost", x.about)
+		}
+		s.expect(a, x.about, x.want...)
+	}
 }
