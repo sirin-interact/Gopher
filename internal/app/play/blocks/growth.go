@@ -669,7 +669,7 @@ func shapeSoil(l *level, p pos, s state, side face, _ state) state {
 
 func landedFarmland(l *level, p pos, s state, e being, fallen float64) {
 	size := e.Body.Size
-	if l.b.rand.Float64() >= fallen-0.5 || !l.b.env.Beings.Describe(e).Living || size.Width*size.Width*size.Height <= 0.512 {
+	if l.b.rand.Float64() >= fallen-0.5 || !l.b.env.Beings.Describe(e).Living || size.Width*size.Width*size.Height <= 0.512 || !l.griefs(e) {
 		return
 	}
 	to := l.kind(s).into
@@ -1001,7 +1001,7 @@ func randomEggs(l *level, p pos, s state) {
 
 // crackEggs breaks one of the eggs somebody walks or falls on.
 func (l *level) crackEggs(p pos, s state, e being, oneIn int) {
-	if !l.b.env.Beings.Describe(e).Living || !l.oneIn(oneIn) {
+	if !l.b.env.Beings.Describe(e).Living || !l.oneIn(oneIn) || l.b.data.Entities[e.Type].Is("Turtle") || l.b.data.Entities[e.Type].Is("Bat") || !l.griefs(e) {
 		return
 	}
 	if !l.b.env.Listener.Triggering(e, l.place(p, s)) || l.get(p) != s {
@@ -1104,6 +1104,12 @@ func (l *level) lengthen(tip pos, way face, s state) {
 func (l *level) drip(tip, source pos, roll float32) {
 	t, k := l.b.table, &l.b.known
 	fluid := t.Liquid(l.get(source))
+	if s := l.get(source); s == k.mud && s != block.Air && !l.hot {
+		if clay, ok := t.Find("minecraft:clay"); ok && l.turn(source, s, clay, Dries, source) {
+			l.happen(tip, "DRIPSTONE_DRIP", 0, 0)
+		}
+		return
+	}
 	chance, empty := float32(0.17578125), k.waterCauldron
 	switch fluid {
 	case block.Water:

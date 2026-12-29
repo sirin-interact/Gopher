@@ -19,8 +19,14 @@ type Player interface {
 	Sneaking() bool
 	// Reach is how far away blocks may be.
 	Reach() float64
-	// Builds is false for spectators, and for adventurers without a fitting item.
+	// Allowed is false where the player may change nothing, whatever it holds.
+	Allowed(at geom.BlockPos, s registry.State) bool
+	// Builds is Allowed for everybody but spectators and adventurers.
 	Builds(at geom.BlockPos, s registry.State) bool
+	// Fits reports whether an adventurer may use what it holds on a block. It is true for others.
+	Fits(off bool, on geom.BlockPos) bool
+	// Digs is Allowed for breaking a block, for which adventurers need a fitting tool.
+	Digs(at geom.BlockPos) bool
 	Creative() bool
 	Spectator() bool
 	// Master is true for operators in creative mode, who may use command blocks and the like.
@@ -42,7 +48,8 @@ type Player interface {
 	// Open shows the window of a block. The block says what it is.
 	Open(at Place, w Window)
 	Sleep(at geom.BlockPos)
-	SetHome(l *tick.Level, at geom.BlockPos)
+	// SetHome is false when that was the place already.
+	SetHome(l *tick.Level, at geom.BlockPos) bool
 }
 
 // Digging is what a player adds to the speed of a tool.

@@ -315,7 +315,34 @@ func (a *API) treeFor(p *peer) *out.Commands {
 		graft(tree, a.game.Commands.Whole(), p.core)
 	}
 	tree.Nodes[0].Children = a.offered(p, tree, tree.Nodes[0].Children)
-	return tree
+	return pruned(tree)
+}
+
+// pruned returns a tree without the nodes that nothing leads to, so that a client cannot read of commands that are hidden from it.
+func pruned(tree *out.Commands) *out.Commands {
+	places, order := make([]int32, len(tree.Nodes)), []int32{0} // places are where nodes go, one more than that, and 0 for nowhere yet
+	places[0] = 1
+	reach := func(i int32) int32 {
+		if i < 0 {
+			return i
+		}
+		if places[i] == 0 {
+			order = append(order, i)
+			places[i] = int32(len(order))
+		}
+		return places[i] - 1
+	}
+	left := &out.Commands{}
+	for k := 0; k < len(order); k++ {
+		n := tree.Nodes[order[k]]
+		children := make([]int32, len(n.Children))
+		for j, i := range n.Children {
+			children[j] = reach(i)
+		}
+		n.Children, n.Redirect = children, reach(n.Redirect)
+		left.Nodes = append(left.Nodes, n)
+	}
+	return left
 }
 
 // connected reports whether everything in a tree leads to a node that exists.

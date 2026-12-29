@@ -212,6 +212,7 @@ type Game struct {
 	rand   *rand.Rand
 
 	api       *plugapi.API // nil without a plugin host
+	credits   []credit
 	chunks    *chunks.Service
 	entities  *entities.Entities
 	progress  *progress.Service
@@ -286,6 +287,7 @@ func New(o Options) (*Game, error) {
 		Data: o.Data, Codec: o.Codec, Framer: o.Framer, Network: o.Network, Looks: looks{g.entities}, Workers: o.Pool.Workers(), SendRate: o.SendRate, Log: o.Log,
 		Chunks:   g.chunks.Viewers(func(l *tick.Level) int { return g.land(l).settings.Simulation }),
 		Reach:    func(l *tick.Level, kind registry.ID) int32 { return g.land(l).settings.Reach(kind) },
+		Explores: func(l *tick.Level) bool { return rules{g}.on(l, "minecraft:spectators_generate_chunks") },
 		Signal:   g.signal,
 		AntiXray: func(l *tick.Level) publish.AntiXray { return g.land(l).settings.AntiXray },
 		Trusted: func(e *entity.Entity) bool {

@@ -82,7 +82,7 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // The generator of a new world is a type of world (normal, flat, void, large_biomes, amplified), then a semicolon and settings if there are any.
 // The type plugin makes chunks with ChunkGenerate. Its settings are such a generator for what is underneath, or nothing.
 // Some fields of entity.setMeta are orders: effect (the number of an entity event of the game), swing (a slot of equipment), explode, and respawn ({dimension,
-// pos: [I;x,y,z], yaw, pitch, forced}, or nothing). Players can be asked for locale, brand, transferred, clientViewDistance, idle (ticks), anvilText,
+// pos: [I;x,y,z], yaw, pitch, forced}, or nothing). Players can be asked for locale, brand, host (as they typed it), transferred, clientViewDistance, idle (ticks), anvilText,
 // keys (as in PlayerInput) and client (what is in ClientSettings), and take healthScale
 // (0 for none) and cooldown:GROUP (ticks). place ([x, y, z, yaw, pitch]) moves an entity that is no player without an event, and still (0 or 1) keeps its own
 // logic from doing anything. What the core does not carry out yet are sleepingIgnored and hurtDirection. BlockState is the number of a
@@ -157,6 +157,9 @@ call 5 disable();
 call 6 command(sender entity, line str) -> bool;
 call 7 complete(sender entity, line str) -> list<str>;
 call 8 tree(p player) -> list<Node>;
+// Lets a player run a line of a sign. The answer is nothing when that is done, or the line of a command of the core, which the core runs with
+// the rights of a sign.
+call 870 signCommand(p player, block pos, front bool, line str) -> opt<str>;
 call 9 worldAdded(info WorldInfo);
 call 10 worldRemoved(w world);
 note 11 playerAdded(info PlayerInfo);
@@ -628,7 +631,8 @@ event 33 BlockExplode main cancel E1 { w world; block pos; s state; mut blocks l
 event 34 EntityPickupItem main cancel E1 { id entity; it entity; left i32; arrow entity; }
 event 35 PlayerInteractEntity main cancel E1 { p player; id entity; hand u8; at vec; precise bool; }
 event 36 WorldLoad main E1 { w world; }
-event 37 AsyncTabComplete async cancel E1 { sender entity; line str; mut done bool; mut list list<str>; }
+// tips are what clients show beside the words, in the same order. An empty one shows nothing, and so do words that have none.
+event 37 AsyncTabComplete async cancel E1 { sender entity; line str; mut done bool; mut list list<str>; mut tips list<text>; }
 event 38 AsyncPlayerPreLogin async E1 { mut profile Profile; address str; host str; transferred bool; mut result u8; mut kick text; }
 event 39 EntityDeath main cancel E1 { id entity; type i32; by entity; mut drops list<item>; mut xp i32; }
 event 40 SignChange main cancel E1 { p player; w world; block pos; front bool; mut lines list<text>; }
@@ -874,6 +878,17 @@ event 440 LoadCrossbow main cancel E2 { id entity; bow item; hand u8; mut uses b
 event 441 ChatDecorate main E2 { p entity; mut line text; }
 // A client is about to see an entity, one tick later than without this event, or sees it no more. That cannot be forbidden.
 event 443 Tracking main cancel E2 { p player; id entity; on bool; }
+// What a client says before it may log in. original is as received, from the address of the connection without a port. forwarded tells whether a proxy
+// writes into it who the player is; without that the event begins as cancelled. Unless it ends so, host, address and id replace what would count
+// otherwise. An empty host or address changes nothing. props are the properties of the account as JSON.
+event 444 PlayerHandshake async cancel E2 { original str; from str; forwarded bool; mut host str; mut address str; mut id opt<uuid>; mut props str; mut refusal opt<text>; }
+event 447 AdvancementRevoke main cancel E2 { p player; advancement str; criterion str; }
+event 448 AdvancementUndone main E2 { p player; advancement str; }
+// Before anybody has looked whether there is a sign.
+event 449 SignText main cancel E2 { p player; block pos; front bool; lines list<str>; }
+event 450 ClientTick main E2 { p player; }
+// Words are on their way to a client that asked for some behind line. They replace what it has typed there, counted in units of UTF-16.
+event 451 WordsSend main cancel E2 { p player; line str; mut start i32; mut length i32; mut list list<str>; mut tips list<text>; }
 
 // ---- events: datapacks and spectators ------------------------------------------------------------------------------
 // The datapacks were read again. files is a bundle with all files in which they differ from those of the game.

@@ -121,7 +121,7 @@ func TestToldFields(t *testing.T) {
 			t.Fatalf("anvil: %d, %v", number, err)
 		}
 		r.screen(c).Rename(in.Rename{Name: "Excalibur"})
-		for field, want := range map[string]any{"locale": "de_de", "brand": "", "clientViewDistance": int32(3), "anvilText": "Excalibur"} {
+		for field, want := range map[string]any{"locale": "de_de", "brand": "", "host": "play.example", "clientViewDistance": int32(3), "anvilText": "Excalibur"} {
 			if v, err := core.EntityMeta(c.id, field); v != want || err != nil {
 				t.Errorf("%s is %v, %v", field, v, err)
 			}

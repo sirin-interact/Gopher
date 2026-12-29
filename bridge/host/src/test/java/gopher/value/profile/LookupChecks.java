@@ -52,17 +52,17 @@ public final class LookupChecks {
             URI root = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/");
             ProfileSource source = new MojangProfiles(
                     Values.current().host().logger(), root.resolve("name/"), root.resolve("id/"), Duration.ofSeconds(10));
-            PlayerProfile alice = source.find(null, "Alice");
+            PlayerProfile alice = source.find(source.idOf("Alice"));
             same(new UUID(1, 2), alice.getId());
             same("Alice", alice.getName());
             holds(alice.getProperties().size() == 1
                     && alice.getProperties().contains(new ProfileProperty("textures", "e30=", "s")), "properties");
-            same(alice, source.find(new UUID(1, 2), null));
-            same(null, source.find(null, "nobody"));
-            same(null, source.find(null, "nobody"));
+            same(alice, source.find(new UUID(1, 2)));
+            same(null, source.idOf("nobody"));
+            same(null, source.idOf("nobody"));
             same(List.of("/name/alice", "/id/" + ID, "/name/nobody"), asked);
             for (String name : List.of("odd", "noise", "not a name", "")) {
-                same(null, source.find(null, name));
+                same(null, source.idOf(name));
             }
         } finally {
             server.stop(0);
@@ -80,7 +80,7 @@ public final class LookupChecks {
             ProfileSource source = new MojangProfiles(
                     Values.current().host().logger(), root, root, Duration.ofMillis(300));
             for (int i = 0; i < 50; i++) {
-                same(null, source.find(null, "player" + i));
+                same(null, source.idOf("player" + i));
             }
             same(1, asked.get());
         } finally {

@@ -127,9 +127,11 @@ func (c *Commands) amountArg(kind, context string) *command.Node {
 	}))
 }
 
+// occasion is what a number that is rolled may ask about.
+type occasion func(src *Source, line *command.Context) (*loot.Context, error)
+
 // computed has the words for numbers that are rolled.
 func (c *Commands) computed(end func(read valueReader) command.Run) *command.Node {
-	type occasion func(src *Source, line *command.Context) (*loot.Context, error)
 	amounts := func(at *command.Node, context string, find occasion) *command.Node {
 		run := end(func(src *Source, line *command.Context) ([]any, error) {
 			x, err := find(src, line)
@@ -158,6 +160,11 @@ func (c *Commands) computed(end func(read valueReader) command.Run) *command.Nod
 			command.Word("float").Then(c.amountArg(realNumber, context).Do(run)),
 			command.Word("integer").Then(c.amountArg(wholeNumber, context).Do(run)))
 	}
+	return c.occasions(command.Word("compute"), amounts)
+}
+
+// occasions adds the words for what a number may be about.
+func (c *Commands) occasions(compute *command.Node, amounts func(at *command.Node, context string, find occasion) *command.Node) *command.Node {
 	here := func(src *Source, _ *command.Context) (*loot.Context, error) { return c.occasion(src, src.Pos), nil }
 	atBlock := func(src *Source, line *command.Context) (*loot.Context, error) {
 		at, err := c.loaded(src, line, "computePos")
@@ -174,7 +181,7 @@ func (c *Commands) computed(end func(read valueReader) command.Run) *command.Nod
 		_, err := c.entity(src, line, "computeTarget") // no number can ask about it yet
 		return c.occasion(src, src.Pos), err
 	}
-	return command.Word("compute").Then(
+	return compute.Then(
 		amounts(command.Word("default"), "command_compute_default", here),
 		command.Word("block").Then(amounts(command.Arg("computePos", command.BlockPos()), "command_compute_position", atBlock)),
 		command.Word("entity").Then(amounts(command.Arg("computeTarget", command.Entity(c.env.Data)), "command_compute_entity", aboutEntity)))

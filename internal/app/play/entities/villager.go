@@ -248,6 +248,7 @@ func (s *Entities) trade(p *Player, e *entity.Entity, m *Mob, x *Villager) bool 
 	if o := s.byBody[x.customer]; m.Baby() || o != nil && s.Serves(o, e) {
 		return false
 	}
+	s.env.Count.Once(p.Entity, "minecraft:talked_to_villager")
 	if !x.stocked {
 		s.stock(e, x, 1)
 	}

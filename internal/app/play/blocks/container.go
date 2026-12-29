@@ -390,6 +390,10 @@ func (b *Blocks) Closed(l *tick.Level, at geom.BlockPos) { b.of(l).look(at, -1) 
 
 func (l *level) look(p pos, by int) {
 	s := l.get(p)
+	if n, open := l.lids[p]; open || l.b.table.In(s, l.b.enders) {
+		l.moveEnderLid(p, s, n, max(n+by, 0))
+		return
+	}
 	first, second, double := l.halves(p, s)
 	for _, at := range [2]pos{first, second} {
 		if at == second && !double {
@@ -437,6 +441,28 @@ func (l *level) moveLid(p pos, s state, d *Storage, by int, loud bool) {
 	if k.power != nil && was != d.viewers {
 		aroundWithBelow(l, p, s)
 	}
+}
+
+// moveEnderLid is moveLid for an ender chest, whose block entity knows nothing.
+func (l *level) moveEnderLid(p pos, s state, was, now int) {
+	if delete(l.lids, p); !l.b.table.In(s, l.b.enders) {
+		return
+	}
+	if now > 0 {
+		if l.lids == nil {
+			l.lids = map[pos]int{}
+		}
+		l.lids[p] = now
+	}
+	if (was == 0) != (now == 0) {
+		sound, what := l.b.sounds.EnderClose, noise.ContainerClose
+		if now > 0 {
+			sound, what = l.b.sounds.EnderOpen, noise.ContainerOpen
+		}
+		l.noiseAt(what, p, l.b.deed.by, s)
+		l.sound(p, sound, 0.5, l.b.rand.Float32()*0.1+0.9, 0)
+	}
+	l.announce(p, s, 1, uint8(min(now, 255)))
 }
 
 func trappedPower(l *level, p pos, _ state, _ face) int {

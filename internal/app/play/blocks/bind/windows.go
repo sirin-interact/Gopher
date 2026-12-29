@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -33,8 +34,22 @@ type Screens struct {
 	Rest Windows
 	// Maps knows the maps of the server. While it is nil, a cartography table only copies them.
 	Maps container.Maps
+	// Count adds to the statistics of players. It may be nil.
+	Count feat.Count
 	// Worn is asked before an anvil wears off, and may be nil.
 	Worn func(p *entities.Player, w *container.Window, now registry.State, to *registry.State) bool
+}
+
+// visits are the statistics of opened windows by the class of their block.
+var visits = map[string]key.Key{
+	"ChestBlock": "minecraft:open_chest", "CopperChestBlock": "minecraft:open_chest", "WeatheringCopperChestBlock": "minecraft:open_chest",
+	"TrappedChestBlock": "minecraft:trigger_trapped_chest", "BarrelBlock": "minecraft:open_barrel", "ShulkerBoxBlock": "minecraft:open_shulker_box",
+	"EnderChestBlock": "minecraft:open_enderchest", "DispenserBlock": "minecraft:inspect_dispenser", "DropperBlock": "minecraft:inspect_dropper",
+	"HopperBlock": "minecraft:inspect_hopper", "FurnaceBlock": "minecraft:interact_with_furnace", "BlastFurnaceBlock": "minecraft:interact_with_blast_furnace",
+	"SmokerBlock": "minecraft:interact_with_smoker", "BrewingStandBlock": "minecraft:interact_with_brewingstand", "LecternBlock": "minecraft:interact_with_lectern",
+	"CraftingTableBlock": "minecraft:interact_with_crafting_table", "AnvilBlock": "minecraft:interact_with_anvil", "BeaconBlock": "minecraft:interact_with_beacon",
+	"GrindstoneBlock": "minecraft:interact_with_grindstone", "LoomBlock": "minecraft:interact_with_loom", "SmithingTableBlock": "minecraft:interact_with_smithing_table",
+	"StonecutterBlock": "minecraft:interact_with_stonecutter", "CartographyTableBlock": "minecraft:interact_with_cartography_table",
 }
 
 var _ Windows = (*Screens)(nil)
@@ -133,7 +148,7 @@ func (s *Screens) Open(p *entities.Player, at blocks.Place, w blocks.Window) {
 	if screen == nil {
 		return
 	}
-	if w.Kind == blocks.Container {
+	if w.Kind == blocks.Container || w.Kind == blocks.Beacon {
 		for i, e := range w.Entities {
 			if e == nil {
 				continue
@@ -156,6 +171,10 @@ func (s *Screens) Open(p *entities.Player, at blocks.Place, w blocks.Window) {
 		}
 	}
 	st := s.station(p, at)
+	heard := func(sound key.Key) func() { // once in a tick
+		last := int64(-1)
+		return func() { last = s.Blocks.Took(at.Level, at.Pos, sound, last) }
+	}
 	var window *container.Window
 	switch w.Kind {
 	case blocks.Crafting:
@@ -168,23 +187,30 @@ func (s *Screens) Open(p *entities.Player, at blocks.Place, w blocks.Window) {
 		}
 		window = screen.Anvil(st)
 	case blocks.Enchanting:
+		st.Used = func() { s.Blocks.Enchanted(at.Level, at.Pos) }
 		window = screen.EnchantingTable(st, func() int32 { return s.Blocks.EnchantingPower(at.Level, at.Pos) })
 	case blocks.Grindstone:
+		st.Used = func() { s.Blocks.Worked(at.Level, at.Pos, "SOUND_GRINDSTONE_USED") }
 		window = screen.Grindstone(st)
 	case blocks.Loom:
+		st.Used = heard("minecraft:ui.loom.take_result")
 		window = screen.Loom(st)
 	case blocks.Smithing:
+		st.Used = func() { s.Blocks.Worked(at.Level, at.Pos, "SOUND_SMITHING_TABLE_USED") }
 		window = screen.SmithingTable(st)
 	case blocks.Stonecutting:
+		st.Used = heard("minecraft:ui.stonecutter.take_result")
 		window = screen.Stonecutter(st)
 	case blocks.Beacon:
 		window = s.beacon(screen, st, at)
 	case blocks.Cartography:
-		last := int64(-1)
-		st.Used = func() { last = s.Blocks.MapMade(at.Level, at.Pos, last) }
+		st.Used = heard("minecraft:ui.cartography_table.take_result")
 		window = screen.CartographyTable(st, s.Maps)
 	case blocks.EnderChest:
 		if own, ok := p.Ender.(*inventory.Inventory); ok {
+			if p.Mode != entities.Spectator {
+				st.Closed = func() { s.Blocks.Closed(at.Level, at.Pos) }
+			}
 			window, _ = screen.Chest(st, own)
 		}
 	case blocks.Container:
@@ -193,8 +219,14 @@ func (s *Screens) Open(p *entities.Player, at blocks.Place, w blocks.Window) {
 		s.Rest.Open(p, at, w)
 		return
 	}
-	if window != nil && screen.Open(window, s.title(at, &w)) && window.Station.Closed != nil {
+	if window == nil || !screen.Open(window, s.title(at, &w)) {
+		return
+	}
+	if window.Station.Closed != nil {
 		s.Blocks.Opened(at.Level, at.Pos)
+	}
+	if name := visits[s.Blocks.Table().Data.BlockOf(at.State).Class]; name != "" && p.Mode != entities.Spectator {
+		s.Count.Once(p.Entity, name)
 	}
 }
 
