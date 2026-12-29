@@ -319,8 +319,8 @@ func TestDataCompletion(t *testing.T) {
 			asks[strings.TrimSpace(n.Name+" "+string(n.Parser.Registry))] = true
 		}
 	}
-	same(t, "what clients ask for", slices.Sorted(maps.Keys(asks)), "floatProvider minecraft:command_compute_default", "floatProvider minecraft:command_compute_entity", "floatProvider minecraft:command_compute_position",
-		"intProvider minecraft:command_compute_default", "intProvider minecraft:command_compute_entity", "intProvider minecraft:command_compute_position", "source", "target")
+	same(t, "what clients ask for", slices.Sorted(maps.Keys(asks)), "provider minecraft:command_compute_default", "provider minecraft:command_compute_entity", "provider minecraft:command_compute_position",
+		"source", "target")
 }
 
 // A line that fails leaves everything as it was.

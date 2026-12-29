@@ -22,6 +22,17 @@ func (s *Entities) follow(e, by *entity.Entity, x *Projectile) {
 	}
 }
 
+// throwerOf also finds a player who is in another level than its pearl.
+func (s *Entities) throwerOf(e *entity.Entity, x *Projectile) *entity.Entity {
+	if by := s.shooterOf(e, x); by != nil {
+		return by
+	}
+	if p := s.byBody[x.shooter]; x.carried && p != nil && alive(p.Entity) {
+		return p.Entity
+	}
+	return nil
+}
+
 // TakeThrown returns the ender pearls that a player has thrown since the last call.
 func (s *Entities) TakeThrown(p *Player) []*entity.Entity {
 	list := p.thrown
@@ -29,7 +40,9 @@ func (s *Entities) TakeThrown(p *Player) []*entity.Entity {
 	return list
 }
 
-// carried reports whether the file of a player has an entity, and not that of its chunk.
+// Carried reports whether the file of a player has an entity, and not that of its chunk.
+func (s *Entities) Carried(e *entity.Entity) bool { return carried(e) }
+
 func carried(e *entity.Entity) bool {
 	x, ok := e.Logic.(*Projectile)
 	return ok && x.carried

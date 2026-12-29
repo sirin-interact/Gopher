@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x1b364376c5f56334
+const Schema uint64 = 0x4fd5d8a78a36b4a8
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -7092,6 +7092,7 @@ func eventEntityPortal(res *msg.Writer, ev event.Event) bool {
 	writeLoc(res, e.To)
 	res.I32(e.Search)
 	res.Bool(e.Through)
+	res.Bool(e.Gateway)
 	return true
 }
 

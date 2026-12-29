@@ -25,9 +25,9 @@ func appendSNBT(b []byte, v any) []byte {
 	case int64:
 		return append(strconv.AppendInt(b, v, 10), 'L')
 	case float32:
-		return append(strconv.AppendFloat(b, float64(v), 'g', -1, 32), 'f')
+		return append(append(b, Decimal(float64(v), 32)...), 'f')
 	case float64:
-		return append(strconv.AppendFloat(b, v, 'g', -1, 64), 'd')
+		return append(append(b, Decimal(v, 64)...), 'd')
 	case string:
 		return appendQuoted(b, v)
 	case []byte:
@@ -536,4 +536,24 @@ func fraction(w string) (any, bool) {
 		return float32(v), err == nil
 	}
 	return v, err == nil
+}
+
+// Decimal writes a number the way Java prints it, because players compare it with vanilla.
+func Decimal(v float64, bits int) string {
+	switch {
+	case math.IsInf(v, 0):
+		return strings.TrimPrefix(strconv.FormatFloat(v, 'g', -1, bits)[:1], "+") + "Infinity"
+	case v != 0 && (math.Abs(v) < 1e-3 || math.Abs(v) >= 1e7):
+		mantissa, exponent, _ := strings.Cut(strconv.FormatFloat(v, 'e', -1, bits), "e")
+		n, _ := strconv.Atoi(exponent)
+		return withPoint(mantissa) + "E" + strconv.Itoa(n)
+	}
+	return withPoint(strconv.FormatFloat(v, 'f', -1, bits))
+}
+
+func withPoint(s string) string {
+	if strings.Contains(s, ".") || s == "NaN" {
+		return s
+	}
+	return s + ".0"
 }
