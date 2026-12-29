@@ -1,8 +1,11 @@
 package game
 
 import (
+	"bytes"
+	"compress/gzip"
 	"flag"
 	"fmt"
+	"io"
 	"math/rand/v2"
 	"strings"
 	"sync"
@@ -12,6 +15,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/domain/item/itemtest"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -34,7 +38,7 @@ func TestSpoiltDatapacks(t *testing.T) {
 		var names []string
 		for _, path := range r.data.Dir("data/minecraft/") {
 			folder, _, _ := strings.Cut(strings.TrimPrefix(path, "data/minecraft/"), "/")
-			if !strings.HasSuffix(path, ".json") {
+			if !strings.HasSuffix(path, ".json") && folder != "structure" {
 				continue
 			}
 			if folders[folder] == nil {
@@ -57,7 +61,11 @@ func TestSpoiltDatapacks(t *testing.T) {
 				}
 				for range 1 + len(list)/20 {
 					path := list[s.IntN(len(list))]
-					files[path] = string(s.Spoil(doc(path)))
+					if folder != "structure" {
+						files[path] = string(s.Spoil(doc(path)))
+					} else if len(files) < 40 {
+						files[path] = spoilStructure(t, s, doc(path))
+					}
 				}
 			}
 			packs.put("file/spoilt", files)
@@ -72,8 +80,10 @@ func TestSpoiltDatapacks(t *testing.T) {
 			r.log.mu.Unlock()
 			lines := []string{"gamemode survival Alice", "recipe give Alice *", "advancement grant Alice everything", "advancement revoke Alice everything", "setblock 8 4 9 chest", "setblock 9 3 8 grass_block", "xp add Alice 100 levels"}
 			for path := range files {
-				folder, name, _ := strings.Cut(strings.TrimSuffix(strings.TrimPrefix(path, "data/minecraft/"), ".json"), "/")
+				folder, name, _ := strings.Cut(strings.TrimSuffix(strings.TrimSuffix(strings.TrimPrefix(path, "data/minecraft/"), ".json"), ".nbt"), "/")
 				switch folder {
+				case "structure":
+					lines = append(lines, "place template "+name+" 1 4 1", "place template "+name+" 1 4 1 clockwise_90 left_right 0.5")
 				case "loot_table":
 					lines = append(lines, "loot give Alice loot "+name, "loot spawn 8 5 8 loot "+name)
 				case "predicate":
@@ -134,4 +144,31 @@ func TestSpoiltDatapacks(t *testing.T) {
 		}
 		r.stop(server.ExitOK)
 	})
+}
+
+func spoilStructure(t *testing.T, s *itemtest.Spoiler, doc []byte) string {
+	t.Helper()
+	from, err := gzip.NewReader(bytes.NewReader(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := io.ReadAll(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, c, err := nbt.Decode(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.LearnNBT(c)
+	for range 1 + s.IntN(4) {
+		if spoilt, ok := s.SpoilNBT(c).(*nbt.Compound); ok {
+			c = spoilt
+		}
+	}
+	var to bytes.Buffer
+	w := gzip.NewWriter(&to)
+	_, _ = w.Write(nbt.Encode(nil, name, c))
+	_ = w.Close()
+	return to.String()
 }
