@@ -30,7 +30,7 @@ func testJuggler(t *testing.T, version string) {
 	k := *endToEnd(t, version)
 	k.args = hostOptions
 	r := k.start(t, k.pluginFolder(t, "level-type=flat\ndifficulty=normal\nspawn-protection=0\ngenerate-structures=false\n", juggler))
-	x := &eavesdropper{running: r, alice: r.join(client.Options{Name: "Alice"})}
+	x := &eavesdropper{running: r, alice: r.join(client.Options{Name: "Alice"}), orders: "ear"}
 	alice := x.alice
 	x.order("gamerule minecraft:spawn_mobs false")
 	alice.must("arrive", alice.Ready(soon(t)))

@@ -159,7 +159,16 @@ func (s *Entities) smashed(p *Player, weapon item.Stack, e *entity.Entity, src S
 
 // Attack lets a player hit an entity. It returns false when that is not possible.
 func (s *Entities) Attack(p *Player, e *entity.Entity) bool {
-	if !alive(p.Entity) || !alive(e) || e == p.Entity || p.Dead() || p.Mode == Spectator || s.roomOf(e) != s.roomOf(p.Entity) || !s.Reaches(p, e) {
+	return alive(p.Entity) && alive(e) && s.roomOf(e) == s.roomOf(p.Entity) && s.Reaches(p, e) && s.Strike(p, e)
+}
+
+// Strike is Attack for an entity that may be out of reach.
+func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
+	if !alive(p.Entity) || !alive(e) || e == p.Entity || p.Dead() || p.Mode == Spectator || s.roomOf(e) != s.roomOf(p.Entity) {
+		return false
+	}
+	_, unhittable := e.Logic.(thing)
+	if !s.env.Listener.Attacking(p, e, !unhittable) || !alive(p.Entity) || !alive(e) || p.Dead() || s.roomOf(e) != s.roomOf(p.Entity) {
 		return false
 	}
 	s.noteClick(p, e, "attack")
@@ -173,7 +182,12 @@ func (s *Entities) Attack(p *Player, e *entity.Entity) bool {
 		return s.deflect(p, e, x)
 	}
 	x := s.blowOf(p, e)
-	p.swung = 0
+	if s.env.Listener.Resetting(p, e, x.force) {
+		p.swung = 0
+	}
+	if !alive(p.Entity) || !alive(e) || s.roomOf(e) != s.roomOf(p.Entity) {
+		return false
+	}
 	s.striking = true
 	defer s.struckAll()
 	if x.damage <= 0 {
@@ -220,7 +234,7 @@ func (s *Entities) Attack(p *Player, e *entity.Entity) bool {
 			s.blunt(p, x.slot, x.weapon, points)
 		}
 	}
-	p.Tire(s.hunger(p).Hit)
+	s.Tire(p, s.hunger(p).Hit, Hitting)
 	return true
 }
 

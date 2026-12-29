@@ -98,7 +98,6 @@ type Service struct {
 	joinCost  time.Duration // of the light phase for each of them
 	litFrom   time.Duration
 	loading   int // chunks in state loading
-	leaving   fifo[deadline]
 	failed    fifo[deadline]
 	unloads   fifo[spot] // asked for by plugins
 	raw       fifo[spot] // chunks to settle
@@ -150,6 +149,7 @@ type level struct {
 	otherTickets []any                     // in the file, which this server does not know
 	keepsTickets bool                      // there is a file, or has to be
 	resting      bool                      // nothing in it runs
+	leaving      fifo[deadline]            // chunks without tickets
 
 	closed atomic.Bool // nothing is read or made for it any more
 	ctx    context.Context

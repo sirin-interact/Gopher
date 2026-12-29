@@ -56,7 +56,7 @@ func (p *Player) introduce(to *Player) {
 		return
 	}
 	if card := p.card(); card != nil {
-		to.link.Queue(card)
+		to.viewer.Queue(card)
 	}
 }
 
@@ -71,15 +71,8 @@ func (p *Player) tabChanged(parts uint8) {
 
 // tell sends m to everybody who has p on the list.
 func (p *Player) tell(m out.Message) {
-	f := p.s.opt.Publisher.Frame(m)
-	if f == nil {
-		return
-	}
-	defer f.Release()
-	for _, other := range p.s.players {
-		if p.listedFor(other) {
-			other.link.Queue(f)
-		}
+	if p.tab.ready {
+		p.s.opt.Publisher.Acquainted(p.profile.ID, m)
 	}
 }
 
@@ -148,7 +141,7 @@ func (s *Service) sendLatencies() {
 		if p.viewer.HidesAnybody() {
 			p.viewer.Send(s.latencies(p))
 		} else {
-			p.link.Queue(all)
+			p.viewer.Queue(all)
 		}
 	}
 }

@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"fmt"
 	"math/bits"
+	"sync"
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/log"
 )
 
 const compoundTag = byte(nbt.CompoundKind)
@@ -34,6 +36,9 @@ type dialect struct {
 
 	blocks, fluids, blockEntities, biomes *registry.Registry
 	plains                                uint16
+
+	missed sync.Map // names of blocks and biomes that nobody knows
+	log    log.Logger
 }
 
 func newDialect(d *registry.Data) (*dialect, error) {
@@ -111,13 +116,15 @@ func (c *dialect) appendState(dst []byte, s registry.State, list nbt.Kind) []byt
 	return append(dst, byte(nbt.End))
 }
 
-// readState reads what appendState writes and, like vanilla, takes the default for properties that are missing or unknown.
-func (c *dialect) readState(r *nbt.Reader, list nbt.Kind) (registry.State, error) {
+// readState reads what appendState writes and, like vanilla, takes the default for properties that are missing or unknown. A foreign state, of a
+// block that does not exist, is air.
+func (c *dialect) readState(r *nbt.Reader, list nbt.Kind) (s registry.State, foreign bool, err error) {
 	if list == nbt.String {
-		return c.defaultState(r.StringBytes())
+		s, foreign = c.defaultState(r.StringBytes())
+		return s, foreign, nil
 	}
 	if list != nbt.CompoundKind {
-		return 0, damaged("block states of kind %v", list)
+		return 0, false, damaged("block states of kind %v", list)
 	}
 	var name []byte
 	var props nbt.Raw
@@ -125,11 +132,10 @@ func (c *dialect) readState(r *nbt.Reader, list nbt.Kind) (registry.State, error
 		kind, k := r.NextKey()
 		switch {
 		case kind == nbt.End:
-			s, err := c.defaultState(name)
-			if err != nil || props.Data == nil {
-				return s, err
+			if s, foreign = c.defaultState(name); foreign || props.Data == nil {
+				return s, foreign, nil
 			}
-			return c.withProperties(s, props), nil
+			return c.withProperties(s, props), false, nil
 		case kind == nbt.String && (string(k) == c.id || len(k) == 0):
 			name = r.StringBytes()
 		case kind == nbt.CompoundKind && string(k) == c.props:
@@ -151,12 +157,20 @@ func find(r *registry.Registry, name []byte) registry.ID {
 	return registry.None
 }
 
-func (c *dialect) defaultState(name []byte) (registry.State, error) {
+func (c *dialect) defaultState(name []byte) (s registry.State, foreign bool) {
 	id := find(c.blocks, name)
 	if id == registry.None {
-		return 0, damaged("unknown block %q", name)
+		c.miss("There is no block %q on this server. It looks like air, and stays in the file until something changes in the same 16 x 16 x 16 blocks", name)
+		return 0, true
 	}
-	return c.data.Blocks[id].Default, nil
+	return c.data.Blocks[id].Default, false
+}
+
+// miss tells the owner about each name once.
+func (c *dialect) miss(what string, name []byte) {
+	if _, known := c.missed.LoadOrStore(string(name), true); !known {
+		c.log.Warnf(what, name)
+	}
 }
 
 func (c *dialect) withProperties(s registry.State, props nbt.Raw) registry.State {

@@ -406,7 +406,10 @@ func (b beings) Fishing(p *entities.Player, c *entities.Catch) bool {
 		return true
 	}
 	ask := func() bool {
-		x := event.PlayerFish{P: idOf(p.Entity), Hook: idOf(c.Hook), Caught: idOf(c.Got), XP: c.XP, State: uint8(c.State)}
+		x := event.PlayerFish{P: idOf(p.Entity), Hook: idOf(c.Hook), Caught: idOf(c.Got), XP: c.XP, State: uint8(c.State), Hand: noHand}
+		if !c.Rod.Empty() {
+			x.Hand = handOf(c.Off)
+		}
 		b.bus.Fire(&x)
 		c.XP = x.XP
 		return !x.Cancelled

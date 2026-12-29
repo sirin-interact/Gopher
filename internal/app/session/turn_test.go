@@ -44,6 +44,7 @@ func TestChat(t *testing.T) {
 		t.Errorf("%d messages for those who do not want any", n)
 	}
 	r.Broadcast(text.Plain("attention"))
+	r.step()
 	if len(quiet.read()) != 1 || len(deaf.read()) != 0 {
 		t.Error("system messages reach the wrong players")
 	}

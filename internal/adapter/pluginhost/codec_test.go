@@ -55,6 +55,11 @@ var everyEvent = []event.Event{
 	&event.VehicleBump{}, &event.VehicleTick{}, &event.BodyCount{}, &event.EntityMove{}, &event.InsideBlock{}, &event.OrbMerge{}, &event.PoseChange{},
 	&event.TimeSkips{}, &event.SpawnMoved{}, &event.LootMade{}, &event.WhitelistSwitch{}, &event.WhitelistEntry{},
 	&event.DifficultyChange{}, &event.RuleChange{}, &event.BorderMove{}, &event.BorderRest{}, &event.BorderCenter{},
+	&event.SlotChange{}, &event.TradeDone{}, &event.TradeSelect{}, &event.TakeMade{}, &event.ItemCrafted{}, &event.WindowChoice{}, &event.BeaconChoice{},
+	&event.FurnaceExtract{}, &event.AnvilWear{}, &event.BundleChoice{}, &event.PlayerInput{}, &event.StatisticGrow{}, &event.PlayerHome{},
+	&event.DeepSleep{}, &event.StopUsing{}, &event.Cooldown{}, &event.ShieldDisable{}, &event.ReadyArrow{}, &event.PlayerThrow{}, &event.PreAttack{},
+	&event.AttackReset{}, &event.ClientOptions{}, &event.BedFail{}, &event.Harvest{}, &event.FlowerPot{}, &event.ShearBlock{}, &event.OrbPause{},
+	&event.FailMove{}, &event.GearSwap{}, &event.Exhaustion{}, &event.LoadCrossbow{}, &event.ChatDecorate{}, &event.Tracking{},
 	&event.TickEnd{}, &event.HostReport{},
 }
 

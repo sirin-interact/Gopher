@@ -19,16 +19,9 @@ const (
 	repairParts  = 4  // materials for a full repair
 )
 
-// work is what an anvil makes of its inputs.
-type work struct {
-	made      item.Stack
-	cost      int32 // levels
-	materials int32 // taken from the second slot
-}
-
 // anvil offers only what the last refresh worked out, because a listener may have changed it.
 type anvil struct {
-	work
+	Repair
 	screen *Screen
 	window *Window
 	in     *inventory.Inventory
@@ -41,7 +34,7 @@ func (a *anvil) Offer() item.Stack {
 	if !a.ready || a.rev != a.in.Rev() {
 		return item.Stack{}
 	}
-	return a.made
+	return a.Made
 }
 
 func (a *anvil) Take() item.Stack {
@@ -51,9 +44,9 @@ func (a *anvil) Take() item.Stack {
 	}
 	a.ready = false
 	a.in.Take(0, math.MaxInt32)
-	a.in.Take(1, a.materials)
+	a.in.Take(1, max(a.Materials, 0))
 	if !a.screen.player.Creative() {
-		a.screen.player.AddLevels(-a.cost)
+		a.screen.player.AddLevels(-a.Cost)
 	}
 	a.window.used()
 	return made
@@ -61,17 +54,17 @@ func (a *anvil) Take() item.Stack {
 
 func (a *anvil) unaffordable() bool {
 	p := a.screen.player
-	return a.cost < 0 || !p.Creative() && p.Levels() < a.cost
+	return a.Cost < 0 || !p.Creative() && p.Levels() < a.Cost
 }
 
 func (a *anvil) refresh() {
 	if a.ready && a.rev == a.in.Rev() {
 		return
 	}
-	a.work = a.combine(a.in.Get(0), a.in.Get(1))
+	a.Made, a.Cost, a.Materials = a.combine(a.in.Get(0), a.in.Get(1))
 	a.rev, a.ready = a.in.Rev(), true
 	if l := a.screen.listener; l != nil {
-		l.Preparing(a.window, &a.made, &a.cost)
+		l.Preparing(a.window, &a.Repair)
 	}
 	a.window.seen.pending = true
 }
@@ -88,37 +81,37 @@ func (a *anvil) rename(name string) {
 	}
 }
 
-func (a *anvil) combine(left, right item.Stack) work {
+func (a *anvil) combine(left, right item.Stack) (made item.Stack, cost, materials int32) {
 	c, table := a.screen.book.Items, a.screen.book.Enchantments
 	if left.Empty() || !table.Holds(left) {
-		return work{}
+		return item.Stack{}, 0, 0
 	}
 	out, fee, materials := left, int32(0), right.Count
 	if !right.Empty() {
 		var ok bool
 		if out, fee, materials, ok = a.join(left, right); !ok {
-			return work{}
+			return item.Stack{}, 0, 0
 		}
 	}
 	naming := int32(0)
 	out, naming = a.renamed(left, out)
 	fee += naming
 	if fee <= 0 {
-		return work{}
+		return item.Stack{}, 0, 0
 	}
 	penalty := c.Int(left, c.Types.RepairCost)
-	cost := int32(min(int64(penalty)+int64(c.Int(right, c.Types.RepairCost))+int64(fee), math.MaxInt32))
+	cost = int32(min(int64(penalty)+int64(c.Int(right, c.Types.RepairCost))+int64(fee), math.MaxInt32))
 	if fee == naming {
-		cost, materials = min(cost, tooExpensive-1), 0
+		cost, materials = min(cost, a.Most-1), 0
 	}
-	if cost >= tooExpensive && !a.screen.player.Creative() {
-		return work{cost: cost}
+	if cost >= a.Most && !a.screen.player.Creative() {
+		return item.Stack{}, cost, 0
 	}
 	penalty = max(penalty, c.Int(right, c.Types.RepairCost))
 	if fee != naming {
 		penalty = enchant.PriorWork(penalty)
 	}
-	return work{made: c.With(out, c.Types.RepairCost, penalty), cost: cost, materials: materials}
+	return c.With(out, c.Types.RepairCost, penalty), cost, materials
 }
 
 // join repairs left with a material, or merges the durability and enchantments of right into it.
@@ -192,7 +185,9 @@ func (a *anvil) merge(left, right, out item.Stack, book bool) (item.Stack, int32
 			continue
 		}
 		fits = true
-		add.Level = min(add.Level, e.Levels)
+		if !a.Beyond {
+			add.Level = min(add.Level, e.Levels)
+		}
 		each := e.AnvilCost
 		if book {
 			each = max(each/2, 1)
@@ -232,13 +227,35 @@ func (a *anvil) renamed(left, out item.Stack) (item.Stack, int32) {
 // Anvil returns the window of an anvil. Station.Used is the moment to wear it down.
 func (s *Screen) Anvil(st Station) *Window {
 	w := newWindow(s, "anvil", st)
-	a := &anvil{screen: s, window: w, ready: true}
+	a := &anvil{screen: s, window: w, ready: true, Repair: Repair{Limits: Limits{Most: tooExpensive}}}
 	a.in = w.addLoose(inventory.Slot{}, inventory.Slot{})
 	w.add(inventory.Slot{Output: a, Locked: a.unaffordable})
 	w.addPlayer()
 	w.Route = w.joining(2)
 	w.refresh, w.rename, w.named = a.refresh, a.rename, func() string { return a.name }
-	w.props = func(p *properties) { p.add(int16(min(a.cost, math.MaxInt16))) }
+	w.props = func(p *properties) { p.add(int16(min(a.Cost, math.MaxInt16))) }
+	w.numbers = func() []int32 {
+		beyond := int32(0)
+		if a.Beyond {
+			beyond = 1
+		}
+		return []int32{a.Cost, a.Materials, a.Most, beyond}
+	}
+	w.tune = func(what int, v int32) bool {
+		switch what {
+		case 0:
+			a.Cost = v
+		case 1:
+			a.Materials = v
+		case 2:
+			a.Most = v
+		case 3:
+			a.Beyond = v != 0
+		default:
+			return false
+		}
+		return true
+	}
 	return w
 }
 

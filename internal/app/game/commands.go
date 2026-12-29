@@ -51,6 +51,12 @@ func (g *Game) addCommands() {
 	}
 	if g.api != nil {
 		env.Changes = g.api
+		env.Decorated = func(p cmds.Player, line text.Text) text.Text {
+			if p == nil {
+				return g.api.Decorated(nil, line)
+			}
+			return g.api.Decorated(personIn(p).body, line)
+		}
 		env.Host = g.api.Reports()
 	}
 	g.commands = cmds.New(env)
@@ -421,7 +427,7 @@ func (s spawns) SetWorldSpawn(l *tick.Level, at geom.BlockPos, look geom.Rot) {
 }
 
 func (s spawns) SetSpawn(p cmds.Player, l *tick.Level, at geom.BlockPos, look geom.Rot) {
-	personIn(p).body.Home = &entities.Home{Spot: entities.Spot{Dim: l.Dim.Key, Pos: at}, Rot: look, Forced: true}
+	s.entities.SetHome(personIn(p).body, &entities.Home{Spot: entities.Spot{Dim: l.Dim.Key, Pos: at}, Rot: look, Forced: true}, entities.HomeByCommand)
 }
 
 type saver struct{ *Game }

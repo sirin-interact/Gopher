@@ -254,11 +254,14 @@ func (s *Entities) stifled(sp *entity.Space, b *entity.Body, eye float32) bool {
 
 func (s *Entities) breathe(r *room, e *entity.Entity, l *Living, eye float32) {
 	p, isPlayer := e.Logic.(*Player)
-	head := e.Body.Pos
-	head.Y += float64(eye)
-	state, _ := r.Blocks.Get(blockAt(head))
+	bubbles := func() bool {
+		head := e.Body.Pos
+		head.Y += float64(eye)
+		state, _ := r.Blocks.Get(blockAt(head))
+		return s.data.BlockOf(state).Class == "BubbleColumnBlock"
+	}
 	switch {
-	case !l.fluids.EyesWet || s.data.BlockOf(state).Class == "BubbleColumnBlock":
+	case !l.fluids.EyesWet || bubbles():
 		s.setAir(e, l, min(l.Air+breath, l.MostAir()))
 	case isPlayer && p.Abilities.Invulnerable, l.breathesWater(&s.known):
 	default:

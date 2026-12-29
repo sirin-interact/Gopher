@@ -1,5 +1,6 @@
 package gopher.command;
 
+import com.destroystokyo.paper.brigadier.BukkitBrigadierCommandSource;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import gopher.boot.HostContext;
@@ -19,7 +20,7 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 
 /** Who runs a Brigadier command, where, and on whose behalf. Immutable after creation. */
-public abstract class CommandSource implements CommandSourceStack {
+public abstract class CommandSource implements CommandSourceStack, BukkitBrigadierCommandSource {
     static final String CLASS_NAME = "gopher.impl.CommandSource";
     private static final SimpleCommandExceptionType NEEDS_PLAYER =
             new SimpleCommandExceptionType(new TextMessage(Component.translatable("permissions.requires.player")));
@@ -70,6 +71,26 @@ public abstract class CommandSource implements CommandSourceStack {
             return new Location(worlds.isEmpty() ? null : worlds.getFirst(), 0, 0, 0);
         }
         return location.clone();
+    }
+
+    @Override
+    public CommandSender getBukkitSender() {
+        return sender;
+    }
+
+    @Override
+    public Entity getBukkitEntity() {
+        return executor;
+    }
+
+    @Override
+    public World getBukkitWorld() {
+        return getLocation().getWorld();
+    }
+
+    @Override
+    public Location getBukkitLocation() {
+        return getLocation();
     }
 
     @Override

@@ -212,5 +212,7 @@ func (s *Screen) BrewingStand(st Station, b *Brewing) *Window {
 			p.add(int16(b.needed), int16(b.full))
 		}
 	}
+	w.numbers = func() []int32 { return []int32{b.left, b.fuel, b.needed, b.full} }
+	w.tune = func(what int, v int32) bool { return tuned(what, v, &b.left, &b.fuel, &b.needed, &b.full) }
 	return w
 }

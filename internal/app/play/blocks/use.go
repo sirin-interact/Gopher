@@ -397,7 +397,8 @@ func (l *level) transform(at pos, c *Click, tool string) result {
 			l.showEvent(at, t.LevelEvent, 0, 0)
 		}
 		if t.Loot != "" {
-			l.spoilTable(block.Next(at, c.Side), t.Loot, c.Stack, s)
+			to := block.Next(at, c.Side)
+			l.scatter(to, l.rolled(to, t.Loot, c.Stack, s))
 		}
 		if l.b.env.Items.StackSize(c.Stack) == 1 {
 			l.wearOut(c, t.Damage)

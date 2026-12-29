@@ -660,7 +660,7 @@ func TestBeacon(t *testing.T) {
 func TestMerchant(t *testing.T) {
 	p := newTest(t)
 	traded := 0
-	trader := &Trader{Level: 2, Villager: true, Traded: func(*item.Offer) { traded++ }, Offers: []item.Offer{
+	trader := &Trader{Level: 2, Villager: true, Traded: func(*item.Offer, bool) { traded++ }, Offers: []item.Offer{
 		{First: p.of("emerald", 2), Result: p.of("bread", 1), MaxUses: 3, Demand: 1, PriceFactor: 0.5},
 		{First: p.of("emerald", 1), Second: p.of("book", 1), Result: p.of("map", 1), MaxUses: 100},
 	}}

@@ -31,7 +31,9 @@ type Env struct {
 	Components command.Components
 	Levels     func() []*tick.Level // the overworld is the first
 
-	Chat        Chat
+	Chat Chat
+	// Decorated may change what a command such as /msg says, before anybody reads it. The player is nil when no player typed it. It may be nil.
+	Decorated   func(Player, text.Text) text.Text
 	Access      *Access
 	Modes       Modes
 	Mover       Mover

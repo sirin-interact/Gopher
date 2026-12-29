@@ -397,7 +397,7 @@ func TestOffersKeepWhatNobodyKnows(t *testing.T) {
 	}
 	equal(t, "opens", b.Interact(p, e, Touch{}), true)
 	equal(t, "offers without an unknown item", len(shop.trader.Offers), 1)
-	shop.trader.Traded(&shop.trader.Offers[0])
+	shop.trader.Traded(&shop.trader.Offers[0], shop.trader.Offers[0].Rewards())
 	if _, points := b.things(); points != 0 {
 		t.Errorf("%d points for a trade without a reward", points)
 	}

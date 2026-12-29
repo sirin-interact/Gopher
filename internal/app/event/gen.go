@@ -211,6 +211,39 @@ const (
 	KindPlayerEditBook          Kind = 253
 	KindPlayerNameEntity        Kind = 254
 	KindBlockLock               Kind = 345
+	KindSlotChange              Kind = 410
+	KindTradeDone               Kind = 411
+	KindTradeSelect             Kind = 412
+	KindTakeMade                Kind = 413
+	KindItemCrafted             Kind = 414
+	KindWindowChoice            Kind = 415
+	KindBeaconChoice            Kind = 416
+	KindFurnaceExtract          Kind = 417
+	KindAnvilWear               Kind = 418
+	KindBundleChoice            Kind = 419
+	KindPlayerInput             Kind = 420
+	KindStatisticGrow           Kind = 421
+	KindPlayerHome              Kind = 422
+	KindDeepSleep               Kind = 423
+	KindStopUsing               Kind = 424
+	KindCooldown                Kind = 425
+	KindShieldDisable           Kind = 426
+	KindReadyArrow              Kind = 427
+	KindPlayerThrow             Kind = 428
+	KindPreAttack               Kind = 429
+	KindAttackReset             Kind = 430
+	KindClientOptions           Kind = 431
+	KindBedFail                 Kind = 432
+	KindHarvest                 Kind = 433
+	KindFlowerPot               Kind = 434
+	KindShearBlock              Kind = 435
+	KindOrbPause                Kind = 436
+	KindFailMove                Kind = 437
+	KindGearSwap                Kind = 438
+	KindExhaustion              Kind = 439
+	KindLoadCrossbow            Kind = 440
+	KindChatDecorate            Kind = 441
+	KindTracking                Kind = 443
 	KindDataRenewed             Kind = 300
 	KindPlayerSpectate          Kind = 301
 	KindBucketEntity            Kind = 330
@@ -327,6 +360,18 @@ type Guest struct {
 	View        int32
 	Brand       *string
 	Channels    []string
+}
+
+type ClientSettings struct {
+	Locale    string
+	Distance  int32
+	Chat      uint8
+	Colors    bool
+	Skin      uint8
+	Left      bool
+	Filter    bool
+	Listed    bool
+	Particles uint8
 }
 
 type PlayerJoin struct { // event 1
@@ -694,6 +739,7 @@ type PlayerFish struct { // event 42
 	Caught int32
 	XP     int32 // mut
 	State  uint8
+	Hand   uint8
 }
 
 func (*PlayerFish) Kind() Kind { return KindPlayerFish }
@@ -1140,6 +1186,7 @@ type ServerListPing struct { // event 104
 	Protocol int32     // mut
 	Sample   []Profile // mut
 	Hidden   bool      // mut
+	Client   int32
 }
 
 func (*ServerListPing) Kind() Kind { return KindServerListPing }
@@ -1174,10 +1221,13 @@ type ExplosionPrime struct { // event 107
 func (*ExplosionPrime) Kind() Kind { return KindExplosionPrime }
 
 type PrepareAnvil struct { // event 108
-	P      int32
-	View   int32
-	Result item.Stack // mut
-	Cost   int32      // mut
+	P         int32
+	View      int32
+	Result    item.Stack // mut
+	Cost      int32      // mut
+	Materials int32      // mut
+	Most      int32      // mut
+	Beyond    bool       // mut
 }
 
 func (*PrepareAnvil) Kind() Kind { return KindPrepareAnvil }
@@ -2338,6 +2388,318 @@ type BlockLock struct { // event 345
 }
 
 func (*BlockLock) Kind() Kind { return KindBlockLock }
+
+type SlotChange struct { // event 410
+	P      int32
+	Raw    int32
+	Was    item.Stack
+	Now    item.Stack
+	Counts bool // mut
+}
+
+func (*SlotChange) Kind() Kind { return KindSlotChange }
+
+type TradeDone struct { // event 411
+	Cancel
+	P     int32
+	ID    int32
+	Index int32
+	Offer any  // mut
+	Gives bool // mut
+	Uses  bool // mut
+}
+
+func (*TradeDone) Kind() Kind { return KindTradeDone }
+
+type TradeSelect struct { // event 412
+	Cancel
+	P     int32
+	View  int32
+	Index int32
+}
+
+func (*TradeSelect) Kind() Kind { return KindTradeSelect }
+
+type TakeMade struct { // event 413
+	Cancel
+	P      int32
+	View   int32
+	Raw    int16
+	Click  uint8
+	Action uint8
+	Hotbar int8
+}
+
+func (*TakeMade) Kind() Kind { return KindTakeMade }
+
+type ItemCrafted struct { // event 414
+	P  int32
+	It item.Stack
+}
+
+func (*ItemCrafted) Kind() Kind { return KindItemCrafted }
+
+type WindowChoice struct { // event 415
+	Cancel
+	P      int32
+	View   int32
+	Choice string // mut
+}
+
+func (*WindowChoice) Kind() Kind { return KindWindowChoice }
+
+type BeaconChoice struct { // event 416
+	Cancel
+	P         int32
+	Block     geom.BlockPos
+	Primary   int32 // mut
+	Secondary int32 // mut
+	Uses      bool  // mut
+}
+
+func (*BeaconChoice) Kind() Kind { return KindBeaconChoice }
+
+type FurnaceExtract struct { // event 417
+	P     int32
+	Block geom.BlockPos
+	It    item.Stack
+	XP    int32 // mut
+}
+
+func (*FurnaceExtract) Kind() Kind { return KindFurnaceExtract }
+
+type AnvilWear struct { // event 418
+	Cancel
+	P    int32
+	View int32
+	S    registry.State
+	To   registry.State // mut
+}
+
+func (*AnvilWear) Kind() Kind { return KindAnvilWear }
+
+type BundleChoice struct { // event 419
+	P    int32
+	View int32
+	Raw  int32
+	It   item.Stack
+	Was  int32
+	Now  int32
+}
+
+func (*BundleChoice) Kind() Kind { return KindBundleChoice }
+
+type PlayerInput struct { // event 420
+	P    int32
+	Keys uint8
+}
+
+func (*PlayerInput) Kind() Kind { return KindPlayerInput }
+
+type StatisticGrow struct { // event 421
+	Cancel
+	P     int32
+	Kind_ string
+	Name  string
+	Was   int32
+	Now   int32
+}
+
+func (*StatisticGrow) Kind() Kind { return KindStatisticGrow }
+
+type PlayerHome struct { // event 422
+	Cancel
+	P      int32
+	At     *Loc // mut
+	Cause  string
+	Forced bool       // mut
+	Tells  bool       // mut
+	Note   *text.Text // mut
+}
+
+func (*PlayerHome) Kind() Kind { return KindPlayerHome }
+
+type DeepSleep struct { // event 423
+	Cancel
+	P int32
+}
+
+func (*DeepSleep) Kind() Kind { return KindDeepSleep }
+
+type StopUsing struct { // event 424
+	P     int32
+	It    item.Stack
+	Ticks int32
+}
+
+func (*StopUsing) Kind() Kind { return KindStopUsing }
+
+type Cooldown struct { // event 425
+	Cancel
+	P     int32
+	It    item.Stack
+	Group string
+	Ticks int32 // mut
+}
+
+func (*Cooldown) Kind() Kind { return KindCooldown }
+
+type ShieldDisable struct { // event 426
+	Cancel
+	P     int32
+	By    int32
+	Ticks int32 // mut
+}
+
+func (*ShieldDisable) Kind() Kind { return KindShieldDisable }
+
+type ReadyArrow struct { // event 427
+	Cancel
+	P     int32
+	Bow   item.Stack
+	Arrow item.Stack
+}
+
+func (*ReadyArrow) Kind() Kind { return KindReadyArrow }
+
+type PlayerThrow struct { // event 428
+	Cancel
+	P    int32
+	It   item.Stack
+	ID   int32
+	Uses bool // mut
+}
+
+func (*PlayerThrow) Kind() Kind { return KindPlayerThrow }
+
+type PreAttack struct { // event 429
+	Cancel
+	P   int32
+	ID  int32
+	Can bool
+}
+
+func (*PreAttack) Kind() Kind { return KindPreAttack }
+
+type AttackReset struct { // event 430
+	Cancel
+	P     int32
+	ID    int32
+	Force float32
+}
+
+func (*AttackReset) Kind() Kind { return KindAttackReset }
+
+type ClientOptions struct { // event 431
+	P   int32
+	Now ClientSettings
+}
+
+func (*ClientOptions) Kind() Kind { return KindClientOptions }
+
+type BedFail struct { // event 432
+	Cancel
+	P        int32
+	Bed      geom.BlockPos
+	Result   uint8
+	Explodes bool       // mut
+	Note     *text.Text // mut
+}
+
+func (*BedFail) Kind() Kind { return KindBedFail }
+
+type Harvest struct { // event 433
+	Cancel
+	P     int32
+	Block geom.BlockPos
+	Hand  uint8
+	Drops []item.Stack // mut
+}
+
+func (*Harvest) Kind() Kind { return KindHarvest }
+
+type FlowerPot struct { // event 434
+	Cancel
+	P      int32
+	Block  geom.BlockPos
+	It     item.Stack
+	Places bool
+}
+
+func (*FlowerPot) Kind() Kind { return KindFlowerPot }
+
+type ShearBlock struct { // event 435
+	Cancel
+	P     int32
+	Block geom.BlockPos
+	Tool  item.Stack
+	Hand  uint8
+	Drops []item.Stack // mut
+}
+
+func (*ShearBlock) Kind() Kind { return KindShearBlock }
+
+type OrbPause struct { // event 436
+	P     int32
+	Ticks int32 // mut
+}
+
+func (*OrbPause) Kind() Kind { return KindOrbPause }
+
+type FailMove struct { // event 437
+	P       int32
+	Why     uint8
+	To      Loc
+	Allowed bool // mut
+	Warns   bool // mut
+}
+
+func (*FailMove) Kind() Kind { return KindFailMove }
+
+type GearSwap struct { // event 438
+	Cancel
+	P    int32
+	Held item.Stack
+	Slot uint8
+	Worn item.Stack
+}
+
+func (*GearSwap) Kind() Kind { return KindGearSwap }
+
+type Exhaustion struct { // event 439
+	Cancel
+	P      int32
+	Why    string
+	Points float32 // mut
+}
+
+func (*Exhaustion) Kind() Kind { return KindExhaustion }
+
+type LoadCrossbow struct { // event 440
+	Cancel
+	ID   int32
+	Bow  item.Stack
+	Hand uint8
+	Uses bool // mut
+}
+
+func (*LoadCrossbow) Kind() Kind { return KindLoadCrossbow }
+
+type ChatDecorate struct { // event 441
+	P    int32
+	Line text.Text // mut
+}
+
+func (*ChatDecorate) Kind() Kind { return KindChatDecorate }
+
+type Tracking struct { // event 443
+	Cancel
+	P  int32
+	ID int32
+	On bool
+}
+
+func (*Tracking) Kind() Kind { return KindTracking }
 
 type DataRenewed struct { // event 300
 	Files  []byte

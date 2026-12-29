@@ -1,6 +1,8 @@
 package plugapi
 
 import (
+	"math"
+
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
@@ -9,6 +11,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 )
+
+const noHand = math.MaxUint8
 
 func handOf(off bool) uint8 {
 	if off {

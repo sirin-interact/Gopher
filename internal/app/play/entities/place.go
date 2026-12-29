@@ -131,7 +131,7 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 	if l := LivingOf(e); l != nil {
 		l.Fallen = 0
 	}
-	if p, ok := e.Logic.(*Player); ok && p.sleeps && (to.Level != s.Level(e) || to.Pos != e.Body.Pos) {
+	if p, ok := e.Logic.(*Player); ok && p.sleeps && (to.Pos != e.Body.Pos || to.Level != s.Level(e)) { // a client may be sent back into its bed
 		s.WakeUp(p)
 		p.put = false
 	}
@@ -250,9 +250,9 @@ func (s *Entities) Walk(p *Player, to geom.Vec3, ground bool) bool {
 func (p *Player) jump(s *Entities) {
 	h := s.hunger(p)
 	if p.Flag(s.known.flags, flagSprinting) {
-		p.Tire(h.SprintJump)
+		s.Tire(p, h.SprintJump, SprintJumps)
 	} else {
-		p.Tire(h.Jump)
+		s.Tire(p, h.Jump, Jumping)
 	}
 }
 
@@ -263,18 +263,20 @@ func (p *Player) tread(s *Entities, d geom.Vec3) {
 	}
 	flat := math.Hypot(d.X, d.Z)
 	h := s.hunger(p)
-	cost, way := float32(0), flat
+	cost, way, why := float32(0), flat, Walking
 	switch {
-	case p.Flag(s.known.flags, flagSwimming), p.fluids.EyesWet:
-		cost, way = h.Swim, math.Sqrt(flat*flat+d.Y*d.Y)
+	case p.Flag(s.known.flags, flagSwimming):
+		cost, way, why = h.Swim, math.Sqrt(flat*flat+d.Y*d.Y), Swims
+	case p.fluids.EyesWet:
+		cost, way, why = h.Swim, math.Sqrt(flat*flat+d.Y*d.Y), Dives
 	case p.fluids.Water > 0:
-		cost = h.Swim
+		cost, why = h.Swim, Wades
 	case p.Body.OnGround && p.Flag(s.known.flags, flagSprinting):
-		cost = h.Sprint
+		cost, why = h.Sprint, Sprinting
 	case p.Body.OnGround:
 		cost = h.Walk
 	}
 	if cost > 0 {
-		p.Tire(cost * float32(math.Round(way*100)) * 0.01)
+		s.Tire(p, cost*float32(math.Round(way*100))*0.01, why)
 	}
 }

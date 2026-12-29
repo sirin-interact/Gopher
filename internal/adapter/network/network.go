@@ -104,7 +104,6 @@ type Network struct {
 	mail        mail
 	throttle    throttle
 	quota       quota
-	chats       chatCache
 
 	lastID  atomic.Uint32
 	open    atomic.Int64
