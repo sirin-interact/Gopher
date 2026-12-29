@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xf7c06a316bcc0c7f
+const Schema uint64 = 0x56695e4b51f170c5
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -128,6 +128,9 @@ func readPortalReason(args *msg.Reader) plugapi.PortalReason {
 
 func writeCauldron(res *msg.Writer, v plugapi.Cauldron) { res.U8(uint8(v)) }
 func readCauldron(args *msg.Reader) plugapi.Cauldron    { return plugapi.Cauldron(args.Enum(11)) }
+
+func writePaceChange(res *msg.Writer, v plugapi.PaceChange) { res.U8(uint8(v)) }
+func readPaceChange(args *msg.Reader) plugapi.PaceChange    { return plugapi.PaceChange(args.Enum(6)) }
 
 func writeLoc(res *msg.Writer, v plugapi.Loc) {
 	res.I32(v.W)
@@ -632,6 +635,21 @@ func readSenderBlock(args *msg.Reader) (v plugapi.SenderBlock) {
 	return v
 }
 
+func writePace(res *msg.Writer, v plugapi.Pace) {
+	res.F32(v.Rate)
+	res.Bool(v.Frozen)
+	res.I32(v.Steps)
+	res.I32(v.Sprint)
+}
+
+func readPace(args *msg.Reader) (v plugapi.Pace) {
+	v.Rate = args.F32()
+	v.Frozen = args.Bool()
+	v.Steps = args.I32()
+	v.Sprint = args.I32()
+	return v
+}
+
 func writeEffectState(res *msg.Writer, v plugapi.EffectState) {
 	res.I32(v.Type)
 	res.I32(v.Ticks)
@@ -673,7 +691,7 @@ func readMapLook(args *msg.Reader) (v plugapi.MapLook) {
 	return v
 }
 
-var ops = [611]Op{
+var ops = [642]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -877,6 +895,8 @@ var ops = [611]Op{
 	608: {Name: "map.last", Thread: Sync, Oneway: false, run: opMapLast},
 	609: {Name: "map.crowds", Thread: Sync, Oneway: false, run: opMapCrowds},
 	610: {Name: "sender.block", Thread: Sync, Oneway: false, run: opSenderBlock},
+	640: {Name: "tick.pace", Thread: Sync, Oneway: false, run: opTickPace},
+	641: {Name: "tick.change", Thread: Sync, Oneway: false, run: opTickChange},
 }
 
 func opServerOnline(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
@@ -3321,6 +3341,33 @@ func opSenderBlock(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 		return err
 	}
 	writeOpt(res, ret, writeSenderBlock)
+	return nil
+}
+
+func opTickPace(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.TickPace()
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writePace(res, ret)
+	return nil
+}
+
+func opTickChange(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	what, v := args.U8(), args.F32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.TickChange(what, v)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.Bool(ret)
 	return nil
 }
 

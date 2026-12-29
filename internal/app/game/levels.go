@@ -30,6 +30,7 @@ const (
 	clocksData   = key.Key("minecraft:world_clocks")
 	weatherData  = key.Key("minecraft:weather")
 	borderData   = key.Key("minecraft:world_border")
+	ticketData   = key.Key("minecraft:chunk_tickets")
 	valuesData   = key.Key("paper:persistent_data_container")
 	spawnView    = 1 // chunks around the spawn that stay loaded, so that nobody has to wait for them
 	saveUrgency  = 1 // among background jobs
@@ -169,7 +170,7 @@ func (s *levels) take() *snapshot {
 	t.maps = s.game.atlas.Unsaved()
 	clocks := s.game.clockNames()
 	t.data = append(t.data, savedData{s.game.main().dim, boardData, s.game.boards.Main().Save()})
-	for name, body := range s.game.commands.Storages() {
+	for name, body := range s.game.commands.Files() {
 		t.data = append(t.data, savedData{s.game.main().dim, name, body})
 	}
 	// Vanilla has one file for all dimensions where Paper has several. The overworld comes last, so that it counts there.
@@ -177,6 +178,9 @@ func (s *levels) take() *snapshot {
 		t.data = append(t.data, savedData{l.dim, rulesData, l.saveRules(s.game.data)}, savedData{l.dim, clocksData, l.saveClocks(clocks)}, savedData{l.dim, borderData, l.saveBorder()})
 		if l.sky.open {
 			t.data = append(t.data, savedData{l.dim, weatherData, l.sky.save()})
+		}
+		if l.level != nil {
+			t.data = append(t.data, savedData{l.dim, ticketData, s.game.chunks.SaveForced(l.level)})
 		}
 		if l.own != nil {
 			t.states[l.dim] = *l.own

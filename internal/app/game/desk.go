@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/session"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
@@ -116,4 +117,21 @@ func (g *Game) showEntityData(p *person, m in.AskEntity) {
 		c = g.entities.Save(e)
 	}
 	p.Send(&out.QueriedData{ID: m.ID, Data: c})
+}
+
+// tellPace lets clients move at the pace of the server what they move themselves.
+func (g *Game) tellPace(p tick.Pace, steps bool) {
+	if steps {
+		g.publisher.Everyone(&out.TickSteps{Steps: int32(p.Steps)})
+	} else {
+		g.publisher.Everyone(&out.TickRate{Rate: float32(p.Rate), Frozen: p.Frozen})
+	}
+}
+
+// greetPace tells somebody new when time does not pass as usual.
+func (g *Game) greetPace(p *person) {
+	if now := g.opt.Engine.Pace(); now.Rate != tick.UsualRate || now.Frozen {
+		p.Send(&out.TickRate{Rate: float32(now.Rate), Frozen: now.Frozen})
+		p.Send(&out.TickSteps{Steps: int32(now.Steps)})
+	}
 }

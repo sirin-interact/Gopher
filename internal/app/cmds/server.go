@@ -70,11 +70,11 @@ func (c *Commands) addServer() {
 			command.Word("mspt").Need(command.Gamemaster, "bukkit.command.mspt").Do(c.do(c.mspt)))
 	}
 	c.own(command.Word("reload").Need(command.Owner, "bukkit.command.reload").Do(c.do(c.reload)))
-	if c.env.Plugins == nil {
-		return
-	}
 	for _, name := range [...]string{"plugins", "pl"} {
 		c.own(command.Word(name).Need(command.Everyone, "bukkit.command.plugins").Do(c.do(c.plugins)))
+	}
+	if c.env.Plugins == nil {
+		return
 	}
 	c.own(command.Word("gopher").Need(command.Admin, ownPermission).Then(command.Word("plugins").Do(c.do(c.pluginTimes))))
 }
@@ -188,7 +188,10 @@ func (c *Commands) pluginVersion(src *Source, line *command.Context) (int, error
 // plugins lists the plugins the way Paper does: a header with the number of all, then each kind.
 // What is wrong with a plugin is only for those who run the server.
 func (c *Commands) plugins(src *Source, _ *command.Context) (int, error) {
-	all := c.env.Plugins.Plugins()
+	var all []Plugin
+	if c.env.Plugins != nil {
+		all = c.env.Plugins.Plugins()
+	}
 	src.Send(text.Plain(fmt.Sprintf("Server Plugins (%d):", len(all))))
 	for _, kind := range [...]struct {
 		title string

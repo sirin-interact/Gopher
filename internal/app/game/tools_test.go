@@ -178,3 +178,35 @@ func TestSteeringOfEveryVersion(t *testing.T) {
 		}
 	})
 }
+
+func TestBundlesOfEveryVersion(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
+		a := r.join("Alice")
+		give := func() {
+			t.Helper()
+			r.must("clear Alice")
+			r.must("kill @e[type=item]")
+			r.must(`give Alice minecraft:bundle[bundle_contents=[{id:"minecraft:stone",count:2},{id:"minecraft:dirt",count:3},{id:"minecraft:apple",count:1}]]`)
+			a.settle()
+		}
+		give()
+		a.push(in.Use{})
+		if a.settle(); strings.Contains(a.slot(0), "stone") || !strings.Contains(a.slot(0), "dirt") || r.beings("item") != 1 {
+			t.Errorf("after a click it is %s with %d items around", a.slot(0), r.beings("item"))
+		}
+		a.wait(20)
+		if strings.Contains(a.slot(0), "apple") {
+			t.Errorf("after a while it is still %s", a.slot(0))
+		}
+		a.push(in.Dig{Action: in.ReleaseUse})
+		give()
+		const own, hotbar = 0, 36
+		a.push(in.BundleItem{Slot: hotbar, Item: 1}, in.Click{Container: own, Slot: hotbar, Button: 1, Mode: in.Pickup})
+		a.settle()
+		who, cursor := a.person(), ""
+		r.do(func() { cursor = nbt.Format(r.items.Encode(who.screen.Window().Carried)) })
+		if !strings.Contains(cursor, "dirt") || strings.Contains(a.slot(0), "dirt") || !strings.Contains(a.slot(0), "stone") {
+			t.Errorf("the cursor has %s and the bundle %s", cursor, a.slot(0))
+		}
+	})
+}

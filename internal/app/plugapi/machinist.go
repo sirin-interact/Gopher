@@ -1,8 +1,11 @@
 package plugapi
 
 import (
+	"fmt"
+
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/play/machine"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -62,4 +65,41 @@ func (o ops) SenderBlock(sender int32) (*SenderBlock, error) {
 	}
 	at := m.Place()
 	return &SenderBlock{W: int32(at.Level.Index), Block: at.Block, Name: m.Name()}, nil
+}
+
+// TickPace tells how time passes.
+func (o ops) TickPace() (Pace, error) {
+	if o.api.game.Pace == nil {
+		return Pace{Rate: float32(tick.UsualRate)}, nil
+	}
+	p := o.api.game.Pace.Pace()
+	return Pace{Rate: float32(p.Rate), Frozen: p.Frozen, Steps: int32(p.Steps), Sprint: int32(p.Sprint)}, nil
+}
+
+// TickChange lets time pass in another way.
+func (o ops) TickChange(what uint8, v float32) (bool, error) {
+	p := o.api.game.Pace
+	if p == nil {
+		return false, nil
+	}
+	switch PaceChange(what) {
+	case PaceChangeRate:
+		if !(v >= tick.SlowRate && v <= tick.FastRate) {
+			return false, fmt.Errorf("%w: a tick rate of %v", ErrArgument, v)
+		}
+		p.SetRate(float64(v))
+		return true, nil
+	case PaceChangeFrozen:
+		p.Freeze(v != 0)
+		return true, nil
+	case PaceChangeStep:
+		return p.Step(int(v)), nil
+	case PaceChangeStopStep:
+		return p.StopStep(), nil
+	case PaceChangeSprint:
+		return p.Sprint(int(v)), nil
+	case PaceChangeStopSprint:
+		return p.StopSprint(), nil
+	}
+	return false, fmt.Errorf("%w: a change of the kind %d", ErrArgument, what)
 }

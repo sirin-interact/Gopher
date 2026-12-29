@@ -2290,4 +2290,23 @@ public final class Core {
         In ans = port.call(610);
         return ans.opt(SenderBlock::read);
     }
+
+    /** Op 640, sync. */
+    public Pace tickPace() {
+        Stack.check(640);
+        Port port = link.port(Link.SYNC);
+        In ans = port.call(640);
+        return Pace.read(ans);
+    }
+
+    /** Op 641, sync. */
+    public boolean tickChange(int what, float v) {
+        Stack.check(641);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.u8(what);
+        req.f32(v);
+        In ans = port.call(641);
+        return ans.bool();
+    }
 }

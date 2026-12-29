@@ -427,6 +427,14 @@ op 609 map.crowds() -> list<MapCrowd> sync T3;
 struct SenderBlock { w world; block pos; name text; }
 op 610 sender.block(sender entity) -> opt<SenderBlock> sync T2;
 
+// ---- how time passes ------------------------------------------------------------------------------------------------
+// Steps are ticks to come that count although time is frozen, a sprint is ticks to come without a pause.
+struct Pace { rate f32; frozen bool; steps i32; sprint i32; }
+op 640 tick.pace() -> Pace sync T3;
+enum PaceChange : u8 { rate, frozen, step, stopStep, sprint, stopSprint }
+// Reports whether steps were possible, or whether there was something to stop.
+op 641 tick.change(what u8, v f32) -> bool sync T3;
+
 // ---- events: E0, 20 or more plugins --------------------------------------------------------------------------------
 event 1 PlayerJoin main E0 { p player; mut message opt<text>; }
 event 2 PlayerQuit main E0 { p player; mut message opt<text>; reason u8; }

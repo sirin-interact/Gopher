@@ -71,6 +71,7 @@ type Engine struct {
 	lag      lag
 	unruled  [256]bool // intent kinds already reported
 	meter    meter
+	pace     pacer
 	plan     plan
 	fanned   atomic.Bool
 }
@@ -92,6 +93,7 @@ func New(o Options) *Engine {
 		ended:   make(chan struct{}),
 	}
 	e.timer.Stop()
+	e.pace.Rate = UsualRate
 	e.plan.init(e)
 	e.SetRule(SetBlock, Rule{Apply: applyBlock})
 	e.SetRule(MoveEntity, Rule{Apply: applyMove, Commit: commitMove})
@@ -196,6 +198,7 @@ func (e *Engine) step() {
 	t := &e.tick
 	t.Number++
 	t.Start = e.clock.Now()
+	e.pace.begin(t)
 	e.lap = t.Start
 	for p := PhaseInput; p <= PhaseEnd && e.detour == nil; p++ {
 		e.enter(&phaseNames[p])

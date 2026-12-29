@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
@@ -149,4 +150,42 @@ func (g *Game) markBanner(p *person, m *in.UseOn) bool {
 	}
 	_, done := g.atlas.MarkBanner(st, p.session.Level(), m.Pos)
 	return done
+}
+
+// seekers asks the generator of the game for structures and biomes.
+type seekers struct {
+	*Game
+	port.Locator
+}
+
+func (g *Game) locator() cmds.Locator {
+	if l, ok := g.opt.Terrain.(port.Locator); ok {
+		return seekers{g, l}
+	}
+	return nil
+}
+
+// Locate finds nothing in worlds that the game does not make, except the biome of those made of layers.
+func (s seekers) Locate(l *tick.Level, from geom.BlockPos, biome bool, name string, done func(*geom.BlockPos, key.Key)) {
+	maker, _ := s.levels.generator(l.Dim)
+	if maker != s.opt.Terrain || !biome && !s.levels.structures {
+		done(nil, "")
+		return
+	}
+	dim := l.Dim
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), longestQuest)
+		defer cancel()
+		found, err := s.Locator.Locate(ctx, dim, port.Search{From: from, Biome: biome, Name: name})
+		if err != nil {
+			s.log.Warnf("The search for %s ends early: %v", name, err)
+		}
+		s.opt.Engine.Post(func() {
+			if found == nil {
+				done(nil, "")
+				return
+			}
+			done(&found.At, found.Name)
+		})
+	}()
 }

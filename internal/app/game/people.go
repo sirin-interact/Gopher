@@ -142,6 +142,7 @@ func (g bodies) Join(e *entity.Entity, at session.Place) {
 	g.loosen(p)
 	g.boards.Show(p, g.boards.Main())
 	g.commands.Welcome(player{p})
+	g.greetPace(p)
 	g.atlas.Join(p.body, p, p.screen.Inv)
 	if tell := g.opt.Joined; tell != nil {
 		tell(p.session.Profile())
@@ -286,6 +287,7 @@ func (g *Game) handle() {
 	on(g, func(p *person, m in.ToggleSlot) { p.screen.Toggle(m) })
 	on(g, func(p *person, m in.CreativeSlot) { p.screen.Creative(m) })
 	on(g, func(p *person, m in.Rename) { p.screen.Rename(m) })
+	on(g, func(p *person, m in.BundleItem) { p.screen.ChooseItem(m) })
 	on(g, func(p *person, m in.Trade) { p.screen.ChooseOffer(m) })
 	on(g, func(p *person, m in.Beacon) { p.screen.ChooseEffects(m) })
 	on(g, func(p *person, m in.Recipe) { g.progress.Place(p.body, m) })

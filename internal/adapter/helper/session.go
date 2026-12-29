@@ -31,6 +31,7 @@ const (
 	upgradeStatistics
 	awaitClosed
 	findTreasure
+	findPlace
 )
 
 const (
@@ -153,7 +154,7 @@ func (s *session) forget(id uint32, kind byte) {
 	}
 }
 
-func lastsLong(kind byte) bool { return kind == upgradeFolder || kind == findTreasure }
+func lastsLong(kind byte) bool { return kind == upgradeFolder || kind == findTreasure || kind == findPlace }
 
 func frame(id uint32, kind byte, request []byte) net.Buffers {
 	head := make([]byte, 0, frameHead+answerHead)

@@ -328,15 +328,15 @@ type Engine interface {
 func (b *Blocks) Install(e Engine, workers int) {
 	b.picks = make([][]pick, workers)
 	e.AddSerial(system{"listeners", func(*tick.Tick) { b.hot = b.env.Listener.Wants() }})
-	e.AddSerial(system{"block ticks", b.runBlockTicks})
-	e.AddSerial(system{"fluid ticks", b.runFluidTicks})
+	e.AddSerial(tick.Resting(system{"block ticks", b.runBlockTicks}))
+	e.AddSerial(tick.Resting(system{"fluid ticks", b.runFluidTicks}))
 	e.AddSerial(system{"digging", b.advanceDigging})
-	e.AddParallel(tick.RandomTicks, randomTicks{b})
-	e.AddCommit(tick.RandomTicks, system{"random ticks", b.runRandomTicks})
-	e.AddCommit(tick.BlockEvents, system{"block events", b.runBlockEvents})
-	e.AddCommit(tick.Entities, system{"falling blocks", b.runBodies})
-	e.AddCommit(tick.BlockEntities, system{"block entities", b.runBlockEntities})
-	e.AddCommit(tick.BlockEntities, system{"vibrations", b.runVibrations})
+	e.AddParallel(tick.RandomTicks, tick.RestingWorkers(randomTicks{b}))
+	e.AddCommit(tick.RandomTicks, tick.Resting(system{"random ticks", b.runRandomTicks}))
+	e.AddCommit(tick.BlockEvents, tick.Resting(system{"block events", b.runBlockEvents}))
+	e.AddCommit(tick.Entities, tick.Resting(system{"falling blocks", b.runBodies}))
+	e.AddCommit(tick.BlockEntities, tick.Resting(system{"block entities", b.runBlockEntities}))
+	e.AddCommit(tick.BlockEntities, tick.Resting(system{"vibrations", b.runVibrations}))
 }
 
 type system struct {

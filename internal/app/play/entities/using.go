@@ -29,6 +29,7 @@ const (
 	holdsSpear
 	blowsHorn
 	brushes
+	empties // a bundle
 )
 
 // using is the item that a player uses at the moment.
@@ -64,6 +65,9 @@ const (
 	spyglass      int32 = 1200
 	brushing      int32 = 200
 	omenLasts     int32 = 120000
+	shaking       int32 = 200
+	shakeAfter          = 10 // ticks until a bundle gives out more than one item
+	shakeEvery          = 2
 	brushEvery          = 10 // ticks, in the middle of which dust flies
 )
 
@@ -94,6 +98,8 @@ func (s *Entities) UseItem(p *Player, off bool) bool {
 		return s.begin(p, using{what: looksThrough, off: off, st: st, lasts: spyglass})
 	case s.urge(p, slot, st):
 		return true
+	case s.part(st, bundlePart) != nil:
+		return s.shake(p, off, st)
 	case s.part(st, hornPart) != nil:
 		return s.blow(p, off, st)
 	case s.part(st, kineticPart) != nil:
@@ -186,6 +192,10 @@ func (s *Entities) tickUsing(p *Player) {
 	}
 	if u.what == loadsCrossbow {
 		s.winds(p, u)
+	}
+	if u.what == empties && u.ticks > shakeAfter && u.ticks%shakeEvery == 0 {
+		s.shakeOut(p, u.off)
+		return
 	}
 	if u.what == brushes && !s.brush(p, u) {
 		s.StopUsing(p)

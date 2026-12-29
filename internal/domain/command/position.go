@@ -78,7 +78,10 @@ type position struct {
 func Vec3() Type     { return position{name: "minecraft:vec3", axes: 3, center: true} }
 func Vec2() Type     { return position{name: "minecraft:vec2", axes: 2, center: true} }
 func Offset() Type   { return position{name: "minecraft:vec3", axes: 3} } // a Vec3 whose whole numbers stay as they are
-func BlockPos() Type { return position{name: "minecraft:block_pos", axes: 3, blocks: true} }
+
+// ColumnPos accepts the x and z of a block.
+func ColumnPos() Type { return position{name: "minecraft:column_pos", axes: 2, blocks: true} }
+func BlockPos() Type  { return position{name: "minecraft:block_pos", axes: 3, blocks: true} }
 
 func (p position) Spec() Spec {
 	s := Spec{Type: "minecraft:block_pos"}
@@ -88,7 +91,10 @@ func (p position) Spec() Spec {
 			s.Flags = 1
 		}
 	}
-	if p.axes == 2 {
+	switch {
+	case p.axes == 2 && p.blocks:
+		s.Type = "minecraft:column_pos"
+	case p.axes == 2:
 		s.Type = "minecraft:vec2"
 	}
 	return s

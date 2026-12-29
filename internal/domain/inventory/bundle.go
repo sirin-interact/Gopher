@@ -32,8 +32,10 @@ func (m *Menu) clickBundle(s *Slot, right bool) bool {
 		if len(content) == 0 {
 			return true
 		}
-		m.setBundle(s, have, content[1:])
-		m.carry(content[0])
+		next := m.chosenIn(s, len(content))
+		out := content[next]
+		m.setBundle(s, have, slices.Delete(slices.Clone(content), next, next+1))
+		m.carry(out)
 		return true
 	}
 	n := m.Items.BundleRoom(content, m.Carried)
@@ -41,6 +43,30 @@ func (m *Menu) clickBundle(s *Slot, right bool) bool {
 		m.setBundle(s, have, m.packed(content, m.Carried.Split(n)))
 	}
 	return true
+}
+
+// Choose sets which item the bundle in a slot gives out next, negative for the first one. The same one twice takes that back.
+func (m *Menu) Choose(slot, item int) {
+	if slot < 0 || slot >= len(m.Slots) || item < 0 || m.chosen == (choice{&m.Slots[slot], item}) {
+		m.chosen = choice{}
+		return
+	}
+	m.chosen = choice{&m.Slots[slot], item}
+}
+
+// choice is an item in a bundle that somebody has scrolled to.
+type choice struct {
+	slot *Slot
+	item int
+}
+
+// chosenIn returns which of n items a bundle gives out, and forgets the choice.
+func (m *Menu) chosenIn(s *Slot, n int) int {
+	c := m.chosen
+	if m.chosen = (choice{}); c.slot == s && c.item < n {
+		return c.item
+	}
+	return 0
 }
 
 // bundle returns the content of a single bundle. A stack of bundles is left alone, because one item put into it would

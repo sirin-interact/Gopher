@@ -6,6 +6,7 @@ import gopher.gen.In;
 import gopher.gen.Item;
 import gopher.gen.Loc;
 import gopher.gen.Out;
+import gopher.gen.PaceChange;
 import gopher.gen.Pos;
 import gopher.gen.Tree;
 import gopher.value.item.Stacks;
@@ -32,6 +33,8 @@ public final class CoreExtras {
     private final Map<Integer, Compound> offers = new HashMap<>();
     private final Map<Integer, int[]> trades = new HashMap<>();
     private final Set<Pos> lids = new HashSet<>();
+    private float rate = 20;
+    private boolean frozen;
     private int power;
 
     CoreExtras(MemoryCore core) {
@@ -175,6 +178,22 @@ public final class CoreExtras {
                     o.pos(at);
                     o.bytes(Texts.toBytes(Component.text("Machine")));
                 });
+            }
+            case 640 -> {
+                out.f32(rate);
+                out.bool(frozen);
+                out.i32(0);
+                out.i32(0);
+            }
+            case 641 -> {
+                int what = in.u8();
+                float value = in.f32();
+                switch (PaceChange.values()[what]) {
+                    case RATE -> rate = value;
+                    case FROZEN -> frozen = value != 0;
+                    default -> { }
+                }
+                out.bool(frozen);
             }
             default -> throw MemoryCore.error(Err.UNSUPPORTED, "op " + op);
         }

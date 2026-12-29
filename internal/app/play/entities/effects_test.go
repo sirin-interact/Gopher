@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -243,7 +244,7 @@ func TestQuietEffectsDoNotAllocate(t *testing.T) {
 	p, _ := b.join("Alice", 0, 64, 0)
 	b.afflict(p.Entity, "speed", 1, Endless)
 	b.afflict(p.Entity, "resistance", 1, 1<<30)
-	if n := testing.AllocsPerRun(100, func() { b.tickEffects(nil) }); n != 0 {
+	if n := testing.AllocsPerRun(100, func() { b.tickEffects(&tick.Tick{}) }); n != 0 {
 		t.Errorf("%v allocations", n)
 	}
 }

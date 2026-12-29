@@ -63,6 +63,8 @@ type Items interface {
 	With(st item.Stack, component registry.ID, saved any) item.Stack
 	Encode(item.Stack) *nbt.Compound
 	Decode(*nbt.Compound) (item.Stack, error)
+	// Unpack takes the first stack out of a bundle. It is false when there is none.
+	Unpack(bundle item.Stack) (left, out item.Stack, ok bool)
 }
 
 // Sky knows weather and time.
@@ -307,15 +309,15 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.SetRule(tick.Damage, tick.Rule{Commit: s.commitDamage})
 	e.SetRule(tick.RemoveEntity, tick.Rule{Commit: s.commitRemoval})
 	e.SetRule(tick.SpawnEntity, tick.Rule{Commit: s.commitSpawn})
-	e.AddParallel(tick.RandomTicks, spawning{s})
-	e.AddParallel(tick.Entities, motion{s})
+	e.AddParallel(tick.RandomTicks, tick.RestingWorkers(spawning{s}))
+	e.AddParallel(tick.Entities, tick.RestingWorkers(motion{s}))
 	e.AddCommit(tick.Entities, system{"players", s.tickPlayers})
 	e.AddCommit(tick.Entities, system{"riders", s.tickRiders})
-	e.AddCommit(tick.Entities, system{"vehicles", s.tickVehicles})
-	e.AddCommit(tick.Entities, system{"leads", s.tickLeads})
+	e.AddCommit(tick.Entities, tick.Resting(system{"vehicles", s.tickVehicles}))
+	e.AddCommit(tick.Entities, tick.Resting(system{"leads", s.tickLeads}))
 	e.AddCommit(tick.Entities, system{"status effects", s.tickEffects})
-	e.AddCommit(tick.Entities, system{"noises", s.tickNoises})
-	e.AddCommit(tick.Entities, system{"traps", s.tickTraps})
+	e.AddCommit(tick.Entities, tick.Resting(system{"noises", s.tickNoises}))
+	e.AddCommit(tick.Entities, tick.Resting(system{"traps", s.tickTraps}))
 	e.AddEnd(system{"removed entities", s.sweep})
 }
 

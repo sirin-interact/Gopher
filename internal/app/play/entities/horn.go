@@ -51,3 +51,28 @@ func (s *Entities) brush(p *Player, u *using) bool {
 	}
 	return true
 }
+
+// shake lets a player empty a bundle, one stack after the other.
+func (s *Entities) shake(p *Player, off bool, st item.Stack) bool {
+	if st.Count != 1 {
+		return false
+	}
+	s.begin(p, using{what: empties, off: off, st: st, lasts: shaking})
+	if s.shakeOut(p, off) {
+		s.play(p.Entity, "minecraft:item.bundle.drop_contents", 0.8, 0.8+s.rand.Float32()*0.4, true)
+	}
+	return true
+}
+
+func (s *Entities) shakeOut(p *Player, off bool) bool {
+	slot := p.slot(off)
+	left, out, ok := s.env.Items.Unpack(p.Inventory.Get(slot))
+	if !ok {
+		return false
+	}
+	p.Inventory.Set(slot, left)
+	p.using.st = left
+	s.play(p.Entity, "minecraft:item.bundle.remove_one", 0.8, 0.8+s.rand.Float32()*0.4, true)
+	s.Throw(p, out)
+	return true
+}

@@ -320,3 +320,5 @@ func (b *lab) commit(tk *tick.Tick, l *tick.Level, in *tick.Intent) {
 		in.Do(tk)
 	}
 }
+
+func (testItems) Unpack(s item.Stack) (left, out item.Stack, ok bool) { return s, item.Stack{}, false }

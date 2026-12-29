@@ -2,11 +2,23 @@ package cmds
 
 import (
 	"github.com/sirin-interact/gopher/internal/domain/command"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/scoreboard"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
+
+// teamNameOf returns nothing for an entity without a team.
+func (c *Commands) teamNameOf(e *entity.Entity) string {
+	if c.env.Scoreboard == nil {
+		return ""
+	}
+	if t := c.board().TeamOf(c.ownerName(e)); t != nil {
+		return t.Name
+	}
+	return ""
+}
 
 func (c *Commands) team(line *command.Context) (*scoreboard.Team, error) {
 	name := command.Value[string](line, "team")
