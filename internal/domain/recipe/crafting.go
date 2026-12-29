@@ -169,12 +169,6 @@ func (r *imbue) craft(b *Book, g *Grid) item.Stack {
 	return b.Items.With(r.result, b.Items.Types.PotionContents, potion)
 }
 
-// never is a recipe that is known but cannot be crafted, because it needs map data.
-type never struct{}
-
-func (never) craft(*Book, *Grid) item.Stack     { return item.Stack{} }
-func (never) ingredients() ([]Ingredient, bool) { return nil, true }
-
 // Crafted is an outcome of a crafting grid.
 type Crafted struct {
 	Recipe *Entry

@@ -20,6 +20,7 @@ import gopher.live.entity.HostEquipment;
 import gopher.live.entity.Snapshots;
 import gopher.live.event.EventBridge;
 import gopher.live.inventory.Inventories;
+import gopher.live.map.Maps;
 import gopher.live.player.HostBanList;
 import gopher.live.player.Players;
 import gopher.live.schedule.Schedulers;
@@ -71,6 +72,7 @@ public final class LiveModule implements LiveObjects {
         Bars.install(context);
         Merchants.install(synthesizer);
         Boards.install(synthesizer);
+        Maps.install(synthesizer);
         Terrains.install(synthesizer);
         BlockWorld.install(new LiveBlocks());
         EntitySnapshots.install(new Snapshots());

@@ -396,6 +396,32 @@ op 582 block.fertilize(w world, p pos) -> bool main loads T3;
 // The blocks of a tree that could grow there, none when it cannot. It does not change the world.
 op 583 world.tree(at Loc, species u8, seed i64) -> list<BlockSet> main loads T3;
 
+// ---- maps -----------------------------------------------------------------------------------------------------------
+// The world is -1 when it is not open. Marks count from the middle of the map in half pixels, a turn is a sixteenth of a circle, and types are ids of
+// their registry. Pixels go row by row, 128 of them for all of a map.
+struct MapInfo { id i32; w world; x i32; z i32; scale u8; tracking bool; unlimited bool; locked bool; }
+struct MapMark { type i32; x i8; y i8; turn u8; name opt<text>; }
+struct MapLand { edition i64; pixels bytes; marks list<MapMark>; }
+// Makes an empty map with a place on it.
+op 600 map.create(w world, x f64, z f64, scale u8) -> MapInfo main T3;
+op 601 map.info(id i32) -> opt<MapInfo> sync T3;
+op 602 map.set(info MapInfo) sync T3;
+// What the server draws. The pixels are left out when the map still has the edition that somebody has seen.
+op 603 map.land(id i32, edition i64) -> MapLand sync T3;
+// Who draws what players see: 0 the server, 1 plugins, 2 plugins with another picture for each player. With land the server goes on with drawing the land.
+op 604 map.cover(id i32, how u8, land bool) sync T3;
+// Changes an area of what everybody sees, or of what one player sees. The marks count only with marked.
+op 605 map.paint(id i32, p player, x u8, y u8, width u8, height u8, pixels bytes, marked bool, marks list<MapMark>) sync oneway T3;
+// Sends a player the picture that everybody sees.
+op 606 player.map(p player, id i32) sync oneway T3;
+// Makes or replaces the map with the number in info, whose world must be open. Pixels may be empty for a map that shows nothing yet.
+op 607 map.put(info MapInfo, pixels bytes) main T3;
+// The number of the last map, -1 when there is none.
+op 608 map.last() -> i32 sync T3;
+// Everybody who has a map with him or sees one in a frame. Maps that nobody looks at are left out.
+struct MapCrowd { id i32; players list<player>; }
+op 609 map.crowds() -> list<MapCrowd> sync T3;
+
 // ---- commands in blocks --------------------------------------------------------------------------------------------
 // Who sends a command, for a number below that of the console. Nothing stands for somebody outside, such as over RCON.
 struct SenderBlock { w world; block pos; name text; }
@@ -556,6 +582,13 @@ event 199 EntityUnleash main cancel E2 { id entity; p entity; reason str; hand u
 // Comes before the rocket explodes. A rocket that must not explode is gone all the same.
 event 207 FireworkExplode main cancel E2 { id entity; }
 event 208 PlayerElytraBoost main cancel E2 { p player; id entity; it item; hand u8; mut consume bool; }
+// A map is read or made, and nobody has seen it yet.
+event 220 MapBegin main E2 { info MapInfo; }
+// Plugins draw the maps of map.cover now, for all these players. Those in fresh have nothing of the map yet.
+struct MapLook { id i32; all list<player>; fresh list<player>; }
+event 221 MapRender main E2 { looks list<MapLook>; }
+// Somebody turns an empty map into a real one.
+event 222 MapFill main E2 { p player; it item; mut made item; }
 
 // ---- lightning and noises ------------------------------------------------------------------------------------------
 // Lightning turns a being into another one, or supercharges a creeper when there is no other one.

@@ -16,6 +16,7 @@ import org.bukkit.block.data.BlockData;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.EntityType;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.map.MapCursor;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.potion.PotionType;
@@ -54,6 +55,14 @@ public final class Constants {
 
     public static Object holderOf(PotionEffectType effect) {
         return holder("MOB_EFFECT", effect.key());
+    }
+
+    public static Object holderOf(MapCursor.Type mark) {
+        return holder("MAP_DECORATION_TYPE", mark.key());
+    }
+
+    public static MapCursor.Type mark(Object holder) {
+        return Registry.MAP_DECORATION_TYPE.get(keyOf(holder));
     }
 
     public static Attribute attribute(Object holder) {

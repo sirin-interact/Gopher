@@ -2,6 +2,7 @@
 package out
 
 import (
+	"github.com/sirin-interact/gopher/internal/domain/chart"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -511,6 +512,17 @@ type (
 	Statistics struct {
 		base
 		Values []Statistic
+	}
+	// MapData changes a map that a client knows, one packet for each area. A client that does not know it yet makes a new one.
+	MapData struct {
+		base
+		ID     int32
+		Scale  uint8
+		Locked bool
+		Marked bool // Marks take the place of those from before
+		Marks  []chart.Mark
+		Areas  []chart.Area
+		Pixels *chart.Pixels // of the whole map
 	}
 	Bundle struct {
 		base

@@ -137,6 +137,9 @@ public final class Events {
             case 199 -> new EntityUnleash(in);
             case 207 -> new FireworkExplode(in);
             case 208 -> new PlayerElytraBoost(in);
+            case 220 -> new MapBegin(in);
+            case 221 -> new MapRender(in);
+            case 222 -> new MapFill(in);
             case 224 -> new EntityZap(in);
             case 225 -> new GameNoise(in);
             case 226 -> new BlockHears(in);
@@ -5849,6 +5852,80 @@ public final class Events {
         void body(Out out) {
             if ((changed & 0x1) != 0) {
                 out.bool(this.consume);
+            }
+        }
+    }
+
+    public static final class MapBegin extends Event {
+        public static final int NUMBER = 220;
+        private final MapInfo info;
+
+        MapBegin(In in) {
+            super(NUMBER, false);
+            this.info = MapInfo.read(in);
+        }
+
+        public MapInfo info() {
+            return this.info;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class MapRender extends Event {
+        public static final int NUMBER = 221;
+        private final List<MapLook> looks;
+
+        MapRender(In in) {
+            super(NUMBER, false);
+            this.looks = in.list(MapLook::read);
+        }
+
+        public List<MapLook> looks() {
+            return this.looks;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class MapFill extends Event {
+        public static final int NUMBER = 222;
+        private final int p;
+        private final Item it;
+        private Item made;
+
+        MapFill(In in) {
+            super(NUMBER, false);
+            this.p = in.i32();
+            this.it = in.item();
+            this.made = in.item();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public Item it() {
+            return this.it;
+        }
+
+        public Item made() {
+            return this.made;
+        }
+
+        public void made(Item v) {
+            this.made = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.item(this.made);
             }
         }
     }

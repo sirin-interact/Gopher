@@ -340,6 +340,15 @@ func (s *Entities) setFramed(e *entity.Entity, h *Hanging, st item.Stack) {
 	}
 	s.hang(e, h)
 	s.measured(e, h)
+	if r := s.roomOf(e); r != nil && r.ents.ByID(e.ID) == e {
+		s.framedNow(e)
+	}
+}
+
+func (s *Entities) framedNow(e *entity.Entity) {
+	if s.env.Framed != nil {
+		s.env.Framed(e, s.framed(e))
+	}
 }
 
 // measured lets the comparators behind a frame look again.
