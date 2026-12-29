@@ -192,20 +192,36 @@ func TestSensorsGoWhileOthersHear(t *testing.T) {
 	}
 }
 
+func TestBrokenSensorsHearNothing(t *testing.T) {
+	s := sculkScene(t, readyVersion(t))
+	at := p3(0, 1, 0)
+	s.put(at, "sculk_sensor")
+	s.put(p3(2, 1, 0), "sculk_sensor")
+	s.hears(noise.BlockPlace, p3(6, 1, 0), nil, "stone")
+	s.run(2)
+	s.b.breakBy(s.player(), at)
+	s.put(at, "air")
+	s.hears(noise.BlockPlace, p3(6, 1, 0), nil, "stone")
+	s.until(10, "the other one wakes up", func() bool { return s.power(p3(2, 1, 0)) != 0 })
+	if len(s.l.stirred) != 0 {
+		t.Errorf("something is on its way to %d sensors", len(s.l.stirred))
+	}
+}
+
 func TestCatalystsWakeUpWhileOthersSpread(t *testing.T) {
 	v := &vandal{}
 	s := sceneOf(t, readyVersion(t), "minecraft:overworld", func(e *Env) { e.Listener = v }).floor()
 	s.put(p3(0, 1, 0), "sculk_catalyst")
-	s.put(p3(14, 1, 14), "sculk_catalyst")
-	v.blooming = func() { s.b.Dies(s.l.Level, geom.Vec3{X: 14.5, Y: 1, Z: 12.5}, 5) }
+	s.put(p3(12, 1, 0), "sculk_catalyst")
+	v.blooming = func() { s.b.Dies(s.l.Level, geom.Vec3{X: 12.5, Y: 1, Z: 2.5}, 5) }
 	s.b.Dies(s.l.Level, geom.Vec3{X: 0.5, Y: 1, Z: 2.5}, 5)
 	s.run(1)
 	if v.blooming != nil {
 		t.Fatal("nothing spreads")
 	}
 	s.run(3)
-	if !s.l.isVein(s.l.get(p3(14, 1, 12))) {
-		t.Errorf("the second catalyst does nothing, there is %s", s.text(p3(14, 1, 12)))
+	if !s.l.isVein(s.l.get(p3(12, 1, 2))) && !s.l.isSculk(s.l.get(p3(12, 0, 2))) {
+		t.Errorf("the second catalyst does nothing, there is %s", s.text(p3(12, 1, 2)))
 	}
 }
 

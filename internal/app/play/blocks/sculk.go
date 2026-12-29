@@ -127,8 +127,8 @@ func (l *level) spread(what registry.ID, at geom.Vec3, by being, on state) {
 			chunk := geom.ChunkPos{X: x, Z: z}
 			list, gone := l.ears[chunk], false
 			for _, e := range list {
-				if l.entity(e.at) != e.entity {
-					e.entity, gone = nil, true
+				if !l.listens(e) {
+					gone = true
 				} else if gap(e.at, here) <= min(e.reach*e.reach, float64(radius)*float64(radius)) {
 					l.listen(e, what, about.Frequency, at, by, on)
 				}
@@ -140,9 +140,12 @@ func (l *level) spread(what registry.ID, at geom.Vec3, by being, on state) {
 	}
 }
 
+// listens reports whether a block is still there and in a loaded chunk.
+func (l *level) listens(e *ear) bool { return l.entity(e.at) == e.entity }
+
 // forgetEars takes those off the list that are gone. The list is a new one, because somebody may walk through the old one.
 func (l *level) forgetEars(chunk geom.ChunkPos) {
-	left := slices.DeleteFunc(slices.Clone(l.ears[chunk]), func(e *ear) bool { return e.entity == nil || l.entity(e.at) != e.entity })
+	left := slices.DeleteFunc(slices.Clone(l.ears[chunk]), func(e *ear) bool { return !l.listens(e) })
 	if len(left) == 0 {
 		delete(l.ears, chunk)
 	} else {
@@ -235,7 +238,7 @@ func (b *Blocks) runVibrations(*tick.Tick) {
 		list := l.stirred
 		l.stirred = l.calm[:0]
 		for _, e := range list {
-			if l.entity(e.at) != e.entity {
+			if !l.listens(e) {
 				continue
 			}
 			if d, ok := e.entity.Data.(*sculk); ok && (!b.active(l.Level, e.at.Chunk()) || l.approach(e, d)) {
