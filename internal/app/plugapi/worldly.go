@@ -1,7 +1,6 @@
 package plugapi
 
 import (
-	"errors"
 	"strconv"
 
 	"github.com/sirin-interact/gopher/internal/app/cmds"
@@ -141,8 +140,6 @@ type invited struct {
 	api *API
 }
 
-var errRefused = errors.New("a plugin does not want this")
-
 func (g invited) asks(id, name string, added bool) error {
 	if !g.api.bus.Wants(event.KindWhitelistEntry) {
 		return nil
@@ -153,7 +150,7 @@ func (g invited) asks(id, name string, added bool) error {
 	}
 	x := event.WhitelistEntry{Who: Profile{ID: who, Name: name}, Added: added}
 	if g.api.bus.Fire(&x); x.Cancelled {
-		return errRefused
+		return command.Fail("A plugin does not want this")
 	}
 	return nil
 }

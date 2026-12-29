@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -417,6 +418,7 @@ func (x *owl) worlds() {
 	x.while("refuse", "WhitelistStateUpdateEvent", func() {
 		x.order("whitelist add Alice")
 		x.hears("Refused WhitelistStateUpdateEvent Alice ADDED")
+		x.says("A plugin does not want this")
 	})
 	x.order("whitelist list")
 	x.says("no whitelisted players")
@@ -433,7 +435,7 @@ func (x *owl) worlds() {
 		x.says("random_tick_speed is now set to")
 	})
 	x.order("gamerule minecraft:random_tick_speed")
-	x.says("random_tick_speed is currently set to: 7")
+	x.expect(regexp.MustCompile(`random_tick_speed is currently set to:? 7`), patience)
 
 	x.order("worldborder center 3 3")
 	x.hears("Heard WorldBorderCenterChangeEvent 3 after 0")
