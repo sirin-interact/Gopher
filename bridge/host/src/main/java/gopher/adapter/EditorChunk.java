@@ -234,7 +234,7 @@ public class EditorChunk {
         return fresh;
     }
 
-    private static int cell(int x, int y, int z) {
+    static int cell(int x, int y, int z) {
         return (y & 15) >> 2 << 4 | (z & 15) >> 2 << 2 | (x & 15) >> 2;
     }
 
@@ -386,7 +386,9 @@ public class EditorChunk {
                 }
             }
         }
-        Map<?, ?> tiles = Map.copyOf((Map<?, ?>) Of.TILES.invokeExact(wanted));
+        Map<Object, Object> tiles = new HashMap<>();
+        // The plugin has one key, which changes, for all places.
+        ((Map<?, ?>) Of.TILES.invokeExact(wanted)).forEach((at, tag) -> tiles.put(place(Editor.x(at), Editor.y(at), Editor.z(at)), tag));
         List<?> newcomers = List.copyOf((Collection<?>) Of.ENTITIES.invokeExact(wanted));
         Set<?> removed = (Set<?>) Of.REMOVED.invokeExact(wanted);
         Set<?> leaving = removed == null ? Set.of() : Set.copyOf(removed);

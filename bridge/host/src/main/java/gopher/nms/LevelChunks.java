@@ -1,0 +1,290 @@
+package gopher.nms;
+
+import static gopher.nms.Official.call;
+import static gopher.nms.Official.constant;
+import static gopher.nms.Official.create;
+import static gopher.nms.Official.get;
+import static gopher.nms.Official.set;
+import static gopher.nms.Official.type;
+
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
+import gopher.live.Live;
+import gopher.live.world.HostWorld;
+import gopher.live.world.Sections;
+import gopher.value.Values;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodType;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import org.bukkit.Chunk;
+import org.bukkit.HeightMap;
+import org.bukkit.Location;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.entity.Player;
+
+/**
+ * Official chunks of worlds in the core. Plugins read copies of its sections there, and what they change block by block happens in
+ * the world. Changes in the arrays of a section stay in the copy.
+ */
+public final class LevelChunks {
+    private static final int KEPT = 2048;
+    private static final int KEPT_MINUTES = 1;
+    private static final int SIDE = 16;
+    private static final int NEVER = -1;
+
+    private static final Class<?> CHUNK = type("world.level.chunk.LevelChunk");
+    private static final Class<?> SECTION = type("world.level.chunk.LevelChunkSection");
+    private static final Class<?> STATE = type("world.level.block.state.BlockState");
+    private static final MethodHandle PUT =
+            Official.handle(SECTION, Grafts.REPLACED + "setBlockState", int.class, int.class, int.class, STATE, boolean.class);
+    private static final MethodHandle SECTIONS = Official.getter(type("world.level.chunk.ChunkAccess"), "sections")
+            .asType(MethodType.methodType(Object[].class, Object.class));
+    private static final MethodHandle HOME = Official.getter(type("world.level.chunk.ChunkAccess"), "lentWorld");
+    private static final MethodHandle PLACE = Official.getter(SECTION, "lentPlace");
+    /** The official states by their numbers, which are the same as ours. */
+    private static final Object[] KNOWN = new Object[Values.current().blocks().states().count()];
+
+    private static final Cache<Spot, Object> CHUNKS =
+            CacheBuilder.newBuilder().maximumSize(KEPT).expireAfterAccess(KEPT_MINUTES, TimeUnit.MINUTES).build();
+
+    private record Spot(World world, int x, int z) {}
+
+    /** Where a section belongs, and how often it had changed when it was copied. */
+    private record Place(HostWorld world, int x, int y, int z, int revision) {}
+
+    private LevelChunks() {}
+
+    static void forget(World world) {
+        CHUNKS.asMap().keySet().removeIf(spot -> spot.world.equals(world));
+    }
+
+    // ---- where plugins get them ----
+
+    static Object at(World world, int x, int z) {
+        Spot spot = new Spot(world, x, z);
+        Object known = CHUNKS.getIfPresent(spot);
+        if (known == null) {
+            Object made = create(CHUNK, Internals.hollow().levels().of(world), create(type("world.level.ChunkPos"), x, z));
+            set(made, "lentWorld", world);
+            known = CHUNKS.asMap().putIfAbsent(spot, made);
+            known = known == null ? made : known;
+        }
+        return known;
+    }
+
+    private static World worldOf(Object chunks) {
+        return LevelAccess.world(get(chunks, "level"));
+    }
+
+    /** On the server thread the chunk is there afterwards. Others only name it, and it is read without them waiting for a tick. */
+    public static Object chunk(Object chunks, int x, int z, Object status, boolean load) {
+        World world = worldOf(chunks);
+        if (!world.isChunkLoaded(x, z)) {
+            if (!load) {
+                return null;
+            }
+            if (Live.onServerThread()) {
+                world.loadChunk(x, z);
+            }
+        }
+        return at(world, x, z);
+    }
+
+    public static Object loaded(Object chunks, int x, int z) {
+        return chunk(chunks, x, z, null, false);
+    }
+
+    public static Object loadedIn(Object level, int x, int z) {
+        World world = LevelAccess.world(level);
+        return world.isChunkLoaded(x, z) ? at(world, x, z) : null;
+    }
+
+    public static CompletableFuture<?> later(Object chunks, int x, int z, Object status, boolean load) {
+        World world = worldOf(chunks);
+        CompletableFuture<?> ready = world.isChunkLoaded(x, z) ? CompletableFuture.completedFuture(true)
+                : load ? world.getChunkAtAsync(x, z) : CompletableFuture.completedFuture(null);
+        Class<?> result = type("server.level.ChunkResult");
+        return ready.thenApply(there -> there == null ? Official.callStatic(result, "error", "Unloaded chunk")
+                : Official.callStatic(result, "of", at(world, x, z)));
+    }
+
+    public static Object of(Object chunk, Object status) {
+        Chunk place = (Chunk) chunk;
+        return at(place.getWorld(), place.getX(), place.getZ());
+    }
+
+    // ---- blocks ----
+
+    private static HostWorld home(Object chunk) {
+        try {
+            return (HostWorld) (Object) HOME.invokeExact(chunk);
+        } catch (Throwable e) {
+            throw Official.rethrow(e);
+        }
+    }
+
+    public static Object blockState(Object chunk, Object position) {
+        return home(chunk) == null ? call(chunk, Grafts.REPLACED + "getBlockState", position)
+                : LevelAccess.blockState(get(chunk, "level"), position);
+    }
+
+    public static Object fluidState(Object chunk, Object position) {
+        return call(blockState(chunk, position), "getFluidState");
+    }
+
+    public static Object fluidState(Object chunk, int x, int y, int z) {
+        return home(chunk) == null ? call(chunk, Grafts.REPLACED + "getFluidState", x, y, z)
+                : call(official(home(chunk).stateAt(baseX(chunk) + (x & 15), y, baseZ(chunk) + (z & 15))), "getFluidState");
+    }
+
+    /** Answers what was there, or null when nothing has changed. Neighbours hear nothing of it. */
+    public static Object setBlockState(Object chunk, Object position, Object state, int flags) {
+        if (home(chunk) == null) {
+            return call(chunk, Grafts.REPLACED + "setBlockState", position, state, flags);
+        }
+        Object level = get(chunk, "level");
+        Object old = LevelAccess.blockState(level, position);
+        if (old == state) {
+            return null;
+        }
+        LevelAccess.block(level, position).setBlockData(Bridges.fromOfficialState(state), false);
+        return old;
+    }
+
+    public static Object blockEntity(Object chunk, Object position, Object how) {
+        return home(chunk) == null ? call(chunk, Grafts.REPLACED + "getBlockEntity", position, how)
+                : TileAccess.at(get(chunk, "level"), position);
+    }
+
+    public static Object blockEntity(Object chunk, Object position) {
+        return home(chunk) == null ? call(chunk, Grafts.REPLACED + "getBlockEntity", position) : TileAccess.at(get(chunk, "level"), position);
+    }
+
+    public static Map<?, ?> blockEntities(Object chunk) {
+        HostWorld world = home(chunk);
+        if (world == null) {
+            return (Map<?, ?>) call(chunk, Grafts.REPLACED + "getBlockEntities");
+        }
+        Map<Object, Object> found = new HashMap<>();
+        for (var at : Live.core().worldTiles(world.id(), baseX(chunk) >> 4, baseZ(chunk) >> 4)) {
+            Object position = create(type("core.BlockPos"), at.x(), at.y(), at.z());
+            Object tile = TileAccess.at(get(chunk, "level"), position);
+            if (tile != null) {
+                found.put(position, tile);
+            }
+        }
+        return found;
+    }
+
+    /** The highest block, counted like in the API. */
+    public static int height(Object chunk, Object kind, int x, int z) {
+        HostWorld world = home(chunk);
+        return world == null ? (int) call(chunk, Grafts.REPLACED + "getHeight", kind, x, z)
+                : world.getHighestBlockYAt(baseX(chunk) + (x & 15), baseZ(chunk) + (z & 15), HeightMap.valueOf(((Enum<?>) kind).name()));
+    }
+
+    private static int baseX(Object chunk) {
+        return (int) call(call(chunk, "getPos"), "getMinBlockX");
+    }
+
+    private static int baseZ(Object chunk) {
+        return (int) call(call(chunk, "getPos"), "getMinBlockZ");
+    }
+
+    /** Clients see a block as it is in the world. */
+    public static void show(Object chunks, Object position) {
+        Block block = LevelAccess.block(get(chunks, "level"), position);
+        Location at = block.getLocation();
+        for (Player player : block.getWorld().getPlayersSeeingChunk(block.getX() >> 4, block.getZ() >> 4)) {
+            player.sendBlockChange(at, block.getBlockData());
+        }
+    }
+
+    // ---- sections ----
+
+    private static Object official(int state) {
+        Object known = KNOWN[state];
+        if (known == null) {
+            known = KNOWN[state] = call(constant(type("world.level.block.Block"), "BLOCK_STATE_REGISTRY"), "byId", state);
+        }
+        return known;
+    }
+
+    public static Object sections(Object chunk) {
+        Object[] sections = stored(chunk);
+        HostWorld world = home(chunk);
+        if (world != null) {
+            for (int i = 0; i < sections.length; i++) {
+                refresh(chunk, world, sections, i);
+            }
+        }
+        return sections;
+    }
+
+    public static Object section(Object chunk, int index) {
+        Object[] sections = stored(chunk);
+        HostWorld world = home(chunk);
+        if (world != null) {
+            refresh(chunk, world, sections, index);
+        }
+        return sections[index];
+    }
+
+    private static Object[] stored(Object chunk) {
+        try {
+            return (Object[]) SECTIONS.invokeExact(chunk);
+        } catch (Throwable e) {
+            throw Official.rethrow(e);
+        }
+    }
+
+    /** Somebody may still read the last copy, so there is a new one after every change. */
+    private static void refresh(Object chunk, HostWorld world, Object[] sections, int index) {
+        try {
+            Place known = (Place) (Object) PLACE.invokeExact(sections[index]);
+            Place place = known;
+            if (place == null) {
+                Object position = call(chunk, "getPos");
+                place = new Place(world, (int) call(position, "getMinBlockX") >> 4, (world.getMinHeight() >> 4) + index,
+                        (int) call(position, "getMinBlockZ") >> 4, NEVER);
+            }
+            int revision = Live.region().sectionRevision(world.id(), place.x, place.y, place.z);
+            if (known == null || revision != known.revision) {
+                sections[index] = copy(new Place(world, place.x, place.y, place.z, revision));
+            }
+        } catch (Throwable e) {
+            throw Official.rethrow(e);
+        }
+    }
+
+    private static Object copy(Place place) throws Throwable {
+        Object section = create(SECTION, Internals.hollow().levels().containers());
+        char[] states = Sections.chars(Live.core().blockSection(place.world.id(), place.x, place.y, place.z));
+        for (int i = 0; i < Sections.VOLUME; i++) {
+            char state = states[states.length == 1 ? 0 : i];
+            if (state != 0) { // which is air, like everything in a new section
+                Object old = (Object) PUT.invokeExact(section, i & 15, i >> 8, i >> 4 & 15, official(state), false);
+            }
+        }
+        set(section, "lentPlace", place);
+        return section;
+    }
+
+    /** What plugins put into a section of a chunk happens in the world as well. */
+    public static Object put(Object section, int x, int y, int z, Object state, boolean locks) {
+        try {
+            Place place = (Place) (Object) PLACE.invokeExact(section);
+            if (place != null) {
+                place.world.getBlockAt(place.x * SIDE + (x & 15), place.y * SIDE + (y & 15), place.z * SIDE + (z & 15))
+                        .setBlockData(Bridges.fromOfficialState(state), false);
+            }
+            return (Object) PUT.invokeExact(section, x, y, z, state, locks);
+        } catch (Throwable e) {
+            throw Official.rethrow(e);
+        }
+    }
+}

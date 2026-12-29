@@ -77,7 +77,7 @@ func (g *Game) attachPlugins() {
 		QuietRemote: o.QuietRemote, Unknown: o.Unknown, Chunks: plugapi.ChunksOf(g.chunks), Blocks: yard{g}, Works: works{g}, Effects: ailments{g}, Commands: g.commands, Crowd: crowd{g}, Rules: rules{g}, Difficulty: rules{g},
 		Clocks: timepiece{g, plugapi.SkipCustom}, Sky: skies{g}, Private: curtains{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g}, Usage: o.Usage, Stop: o.Stop, Restart: o.Restart,
 		Statistic: g.statistic, SetStatistic: g.setStatistic,
-		Pace: o.Engine, Atlas: g.atlas, Structures: shapes{g}, Data: g.packsForPlugins(), Spectated: g.spectatedBy, Spectate: g.letSpectate, Maps: shelf{g.atlas}, Boards: g.boards, Seat: func(p *entities.Player) boards.Seat { return g.byBody[p.ID] },
+		Pace: o.Engine, Atlas: g.atlas, Structures: shapes{g}, Nature: nature{g}, Data: g.packsForPlugins(), Spectated: g.spectatedBy, Spectate: g.letSpectate, Maps: shelf{g.atlas}, Boards: g.boards, Seat: func(p *entities.Player) boards.Seat { return g.byBody[p.ID] },
 	})
 }
 

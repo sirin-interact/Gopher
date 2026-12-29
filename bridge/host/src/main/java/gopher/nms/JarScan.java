@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
@@ -19,7 +20,7 @@ import java.util.regex.Pattern;
 
 /**
  * A quick look at a plugin jar before any class of the API exists. It only finds out whether the plugin links to classes
- * of the official server, and which of their methods it calls.
+ * of the official server or looks for them by name, and which of their methods it calls.
  */
 final class JarScan {
     private static final Pattern NAME = Pattern.compile("(?m)^name:\\s*['\"]?([^'\"#\\r\\n]*?)['\"]?\\s*(?:#.*)?$");
@@ -27,12 +28,19 @@ final class JarScan {
     /** Comes with the official server, too. */
     private static final String ACCOUNTS = "com/mojang/authlib/";
     private static final String CRAFT = Differences.spigotPlace();
+    /** What plugins look up by name while they run. */
+    private static final String NAMED = "net.minecraft";
+    /** Folders of libraries that look for internals but work without. Many plugins bring them along. */
+    private static final List<String> EASY_GOING =
+            List.of("/adventure/platform/bukkit/", "/cloud/bukkit/", "/commodore/", "/xseries/reflection/", "/reflectionremapper/");
 
     final String plugin;
     /** Name and descriptor of each method that is called on an official class. */
     final Set<String> calls = new HashSet<>();
     private final Path file;
     private boolean linked;
+    /** Whether it looks internals up by their names. */
+    private boolean looking;
     /** Whether it names internals like Spigot does. */
     private boolean foreign;
 
@@ -56,6 +64,11 @@ final class JarScan {
     /** Whether any class names an official one, be it only in the type of a method. */
     boolean isLinked() {
         return linked;
+    }
+
+    /** Whether it wants internals in any way. */
+    boolean isCurious() {
+        return linked || looking;
     }
 
     /** Finds the calls of a foreign plugin once more under the names that the methods have here. */
@@ -119,6 +132,7 @@ final class JarScan {
                     String text = ConstantOffsets.text(in, at);
                     linked |= text.contains(INTERNALS) || text.contains(ACCOUNTS) || place != null && text.contains(place);
                 }
+                case 8 -> looking |= isNamed(text(in, offsets, at + 1)) && !isEasyGoing(text(in, offsets, offset(in, offsets, self) + 1));
                 case 10, 11 -> {
                     int owner = offset(in, offsets, at + 1);
                     boolean official = text(in, offsets, owner + 1).startsWith(INTERNALS);
@@ -134,6 +148,14 @@ final class JarScan {
             inherited.removeAll(declared(in, offsets));
             calls.addAll(inherited);
         }
+    }
+
+    private static boolean isNamed(String text) {
+        return text.equals(NAMED) || text.startsWith(NAMED + '.');
+    }
+
+    private static boolean isEasyGoing(String className) {
+        return EASY_GOING.stream().anyMatch(className::contains);
     }
 
     /** The methods of the class itself, so that what is left comes from above. */

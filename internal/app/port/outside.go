@@ -88,6 +88,30 @@ type Renewer interface {
 	Structure(ctx context.Context, from int32, data []byte) ([]byte, error)
 }
 
+// OldKind is what a Fixer gets. Blocks, items and biomes are texts, such as minecraft:oak_log[axis=x], the others compounds.
+type OldKind uint8
+
+const (
+	OldBlock OldKind = iota
+	OldItem
+	OldBiome
+	OldBlockEntity
+	OldEntity
+	OldChunk // of an overworld
+)
+
+// Fixer brings single things of older versions up to date. A Generator may implement it. It may take seconds.
+type Fixer interface {
+	// Fix gets and returns a text or uncompressed NBT.
+	Fix(ctx context.Context, kind OldKind, from int32, thing []byte) ([]byte, error)
+}
+
+// Remaker makes chunks as if nobody had ever been there. A Generator may implement it. It may take minutes.
+type Remaker interface {
+	// Remake leaves the world as it is. Without a seed it takes that of the world. The caller releases the chunk.
+	Remake(ctx context.Context, d *world.Dimension, seed *int64, p geom.ChunkPos) (*world.Column, error)
+}
+
 // Painter puts features and structures of the game into a world. A Generator may implement it. It may take minutes.
 type Painter interface {
 	// Paint tells what would be different then, or returns nil when there is no way to do it. The chunks have to be on the disk;

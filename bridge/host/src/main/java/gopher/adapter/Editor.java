@@ -65,13 +65,15 @@ final class Editor {
         private static final MethodHandle ITEM_TYPE_BY_ID = finder.method("world.item.ItemTypes", "get", String.class);
         private static final MethodHandle ENTITY_TYPE_BY_ID = finder.method("world.entity.EntityTypes", "get", String.class);
         private static final MethodHandle BIOME_BY_ID = finder.method("world.biome.BiomeTypes", "get", String.class);
-        private static final MethodHandle BIOME = finder.constructor("world.biome.BiomeType", String.class);
         private static final MethodHandle REGISTER =
                 finder.method("registry.NamespacedRegistry", "register", String.class, finder.type("registry.Keyed"));
+        private static final MethodHandle REGISTERED = finder.method("registry.Registry", "get", String.class);
+        private static final MethodHandle KEY = finder.method("registry.Keyed", "id");
 
         private static final MethodHandle X = finder.method("math.BlockVector3", "x");
         private static final MethodHandle Y = finder.method("math.BlockVector3", "y");
         private static final MethodHandle Z = finder.method("math.BlockVector3", "z");
+        private static final MethodHandle AT = finder.method("math.BlockVector3", "at", int.class, int.class, int.class);
         private static final MethodHandle FLAT_X = finder.method("math.BlockVector2", "x");
         private static final MethodHandle FLAT_Z = finder.method("math.BlockVector2", "z");
 
@@ -247,6 +249,14 @@ final class Editor {
         }
     }
 
+    static Object at(int x, int y, int z) {
+        try {
+            return (Object) Of.AT.invokeExact(x, y, z);
+        } catch (Throwable e) {
+            throw Finder.failure(e);
+        }
+    }
+
     static int chunkX(Object chunk) {
         try {
             return (int) Of.FLAT_X.invokeExact(chunk);
@@ -380,10 +390,26 @@ final class Editor {
     }
 
     static void addBiome(String id) {
+        register("world.biome.BiomeType", id);
+    }
+
+    /** Adds an entry to the registry of a type, unless it is there. */
+    static void register(String owner, String id) {
         try {
-            Object added = (Object) Of.REGISTER.invokeExact(
-                    finder.constant("world.biome.BiomeType", "REGISTRY"), id, (Object) Of.BIOME.invokeExact(id));
-            assert added != null;
+            Object registry = finder.constant(owner, "REGISTRY");
+            if ((Object) Of.REGISTERED.invokeExact(registry, id) == null) {
+                Object added = (Object) Of.REGISTER.invokeExact(registry, id, (Object) finder.constructor(owner, String.class).invokeExact(id));
+                assert added != null;
+            }
+        } catch (Throwable e) {
+            throw Finder.failure(e);
+        }
+    }
+
+    /** The name of anything that is in a registry. */
+    static String keyOf(Object entry) {
+        try {
+            return (String) Of.KEY.invokeExact(entry);
         } catch (Throwable e) {
             throw Finder.failure(e);
         }
