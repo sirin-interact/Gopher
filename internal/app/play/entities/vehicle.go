@@ -665,8 +665,8 @@ func (s *Entities) Launch(l *tick.Level, kind registry.ID, at geom.Vec3, yaw flo
 	return s.launch(l, kind, at, yaw, item.Stack{}, nil, nil)
 }
 
-// launch makes a vehicle out of a stack, whose name it gets. by is the player who pays with that, or nil, and ask may refuse it.
-func (s *Entities) launch(l *tick.Level, kind registry.ID, at geom.Vec3, yaw float32, from item.Stack, by *Player, ask func(*entity.Entity) bool) *entity.Entity {
+// launch makes a vehicle out of a stack, whose name it gets. costs is nil when no player pays for it, and ask may refuse it.
+func (s *Entities) launch(l *tick.Level, kind registry.ID, at geom.Vec3, yaw float32, from item.Stack, costs *price, ask func(*entity.Entity) bool) *entity.Entity {
 	if kind < 0 || int(kind) >= len(s.data.Entities) || !s.data.Entities[kind].Is("VehicleEntity") {
 		return nil
 	}
@@ -684,7 +684,7 @@ func (s *Entities) launch(l *tick.Level, kind registry.ID, at geom.Vec3, yaw flo
 		e.Set(s.known.customName, &text.Text{Value: name})
 	}
 	e.Dim = l.Dim.Key
-	if ask != nil && !ask(e) || !s.env.Listener.Spawning(e, l, ByDefault) || !alive(e) || l.Ents.ByID(e.ID) != nil || by != nil && by.gone() {
+	if ask != nil && !ask(e) || !s.env.Listener.Spawning(e, l, ByDefault) || !alive(e) || l.Ents.ByID(e.ID) != nil || !costs.paid() {
 		return nil
 	}
 	s.enter(e, l)

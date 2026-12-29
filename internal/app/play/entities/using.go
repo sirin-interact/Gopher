@@ -126,11 +126,8 @@ func (s *Entities) startUse(p *Player, slot int, off bool, st item.Stack) (begun
 		return done, done
 	case s.data.Hatches(st.Item) != registry.None:
 		at, ok := s.pondAhead(p)
-		if !ok || s.Hatch(s.roomOf(p.Entity).Level, p, st, middle(at), Hatched) == nil {
-			return false, false
-		}
-		p.use(slot, st)
-		return true, true
+		done := ok && s.Hatch(s.roomOf(p.Entity).Level, &price{p, slot, st}, st, middle(at), Hatched) != nil
+		return done, done
 	case name == eyeItem:
 		done := s.throwEye(p, off, st)
 		return done, done
@@ -329,6 +326,9 @@ func (s *Entities) finishMeal(p *Player) {
 	p.send(&out.EntityStatus{ID: int32(p.ID), Code: s.known.eaten})
 	s.tally(p, eaten)
 	s.chew(p, eaten, 1)
+	if st = p.Inventory.Get(slot); p.gone() || st.Count <= 0 || st.Item != u.st.Item { // plugins hear of the statistics
+		return
+	}
 	left := item.Stack{}
 	if c := s.compoundPart(st, remainderPart); c != nil {
 		if made, err := s.env.Items.Decode(c); err == nil {
@@ -691,15 +691,12 @@ func (s *Entities) throwTrident(p *Player, off bool, st item.Stack) bool {
 	if p.Abilities.Instabuild {
 		shot.Pickup = CreativeOnly
 	}
-	shot.Thrown = &Throw{Item: st, Uses: true}
+	shot.Thrown, shot.costs = &Throw{Item: st, Uses: true}, &price{p, slot, st}
 	if s.ShootFrom(p.Entity, shot, 0) == nil {
 		return false
 	}
 	s.play(p.Entity, "minecraft:item.trident.throw", 1, 1, true)
 	s.tally(p, st)
-	if shot.Thrown.Uses {
-		p.use(slot, st)
-	}
 	return true
 }
 
@@ -869,11 +866,7 @@ func (s *Entities) UseOn(p *Player, off bool, at geom.BlockPos, side geom.Face, 
 		if s.data.States[state].Collision != 0 {
 			at = beside(at, side)
 		}
-		if s.Hatch(r.Level, p, st, middle(at), Hatched) == nil {
-			return false
-		}
-		p.use(slot, st)
-		return true
+		return s.Hatch(r.Level, &price{p, slot, st}, st, middle(at), Hatched) != nil
 	}
 	if s.isItem(st, "minecraft:brush") {
 		return p.using.what == idle && s.begin(p, using{what: brushes, off: off, st: st, lasts: brushing})
@@ -888,14 +881,7 @@ func (s *Entities) UseOn(p *Player, off bool, at geom.BlockPos, side geom.Face, 
 				*to += float64(v)
 			}
 		}
-		thrown := Throw{Item: st, Uses: true}
-		if !s.setOff(p, &thrown, spot, side) {
-			return false
-		}
-		if thrown.Uses {
-			p.use(slot, st)
-		}
-		return true
+		return s.setOff(p, slot, st, spot, side)
 	}
 	if s.isItem(st, compass) && s.data.BlockOf(state).Key == lodestone {
 		return s.bindCompass(p, slot, st, at)
@@ -922,11 +908,9 @@ func (s *Entities) UseOn(p *Player, off bool, at geom.BlockPos, side geom.Face, 
 	if s.tracks[state].rise != 0 {
 		spot.Y += 0.5
 	}
-	if s.launch(r.Level, kind, spot, 0, st, p, func(e *entity.Entity) bool { return s.env.Listener.Setting(p, e, at, side, off) }) == nil {
-		return false
-	}
-	p.use(slot, st)
-	return true
+	return s.launch(r.Level, kind, spot, 0, st, &price{p, slot, st}, func(e *entity.Entity) bool {
+		return s.env.Listener.Setting(p, e, at, side, off)
+	}) != nil
 }
 
 func beside(p geom.BlockPos, side geom.Face) geom.BlockPos {
@@ -982,15 +966,11 @@ func (s *Entities) launchBoat(p *Player, off bool, st item.Stack) bool {
 			break
 		}
 	}
-	side, clicked, slot := geom.Up, blockAt(at), p.slot(off)
+	side, clicked := geom.Up, blockAt(at)
 	if hit.At == at {
 		side, clicked = hit.Face, hit.Block
 	}
-	if !found || s.launch(r.Level, kind, at, p.Body.Rot.Yaw, st, p, func(e *entity.Entity) bool {
+	return found && s.launch(r.Level, kind, at, p.Body.Rot.Yaw, st, &price{p, p.slot(off), st}, func(e *entity.Entity) bool {
 		return s.env.Listener.Setting(p, e, clicked, side, off)
-	}) == nil {
-		return false
-	}
-	p.use(slot, st)
-	return true
+	}) != nil
 }
