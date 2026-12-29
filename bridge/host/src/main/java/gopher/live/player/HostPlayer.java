@@ -363,8 +363,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public <T> T getClientOption(ClientOption<T> option) {
-        return ClientOptions.find(option, getLocale(), getMainHand(), getClientViewDistance(),
-                field("clientOptions") instanceof Compound told ? told : Compound.EMPTY);
+        return ClientOptions.find(option, getLocale(), getMainHand(), getClientViewDistance());
     }
 
     @Override

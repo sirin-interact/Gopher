@@ -1,6 +1,5 @@
 package doorman;
 
-import com.destroystokyo.paper.ClientOption;
 import io.papermc.paper.entity.LookAnchor;
 import java.net.URI;
 import java.util.List;
@@ -28,9 +27,7 @@ final class Show {
         player.setWaypointStyle(Key.key("doorman", "bell"));
         say.accept("waypoint " + player.getWaypointColor() + " " + player.getWaypointStyle());
         player.resetIdleDuration();
-        say.accept("idle for a second: " + (player.getIdleDuration().toMillis() > 1000) + ", forward: " + player.getCurrentInput().isForward());
-        say.accept("options " + player.getClientOption(ClientOption.CHAT_VISIBILITY) + " " + player.getClientOption(ClientOption.PARTICLE_VISIBILITY)
-                + " cape: " + player.getClientOption(ClientOption.SKIN_PARTS).hasCapeEnabled());
+        say.accept("idle for a second: " + (player.getIdleDuration().toMillis() > 1000));
         Bukkit.getServerLinks().setLink(ServerLinks.Type.FORUMS, URI.create("https://forum.example"));
         say.accept("pack status " + player.getResourcePackStatus());
         player.sendResourcePacks(ResourcePackRequest.resourcePackRequest()

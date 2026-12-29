@@ -82,7 +82,7 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // The generator of a new world is a type of world (normal, flat, void, large_biomes, amplified), then a semicolon and settings if there are any.
 // The type plugin makes chunks with ChunkGenerate. Its settings are such a generator for what is underneath, or nothing.
 // Some fields of entity.setMeta are orders: effect (the number of an entity event of the game), swing (a slot of equipment), explode, and respawn ({dimension,
-// pos: [I;x,y,z], yaw, pitch, forced}, or nothing). Players can be asked for locale, brand, transferred, clientViewDistance, clientOptions, input (bits as in PlayerInput) and anvilText, and take healthScale
+// pos: [I;x,y,z], yaw, pitch, forced}, or nothing). Players can be asked for locale, brand, transferred, clientViewDistance, idle (ticks) and anvilText, and take healthScale
 // (0 for none) and cooldown:GROUP (ticks). place ([x, y, z, yaw, pitch]) moves an entity that is no player without an event, and still (0 or 1) keeps its own
 // logic from doing anything. What the core does not carry out yet are sleepingIgnored and hurtDirection. BlockState is the number of a
 // block state.
@@ -750,7 +750,6 @@ event 359 GuestPack main E2 { id i32; pack uuid; status u8; }
 event 360 CookieAnswer main E2 { who i32; key str; data opt<bytes>; }
 event 361 GuestSettings main E2 { id i32; locale str; left bool; view i32; }
 // The links that a client gets, before GuestArrival.
-event 363 PlayerInput main E2 { p player; flags u8; }
 event 362 LinksSend main E2 { who Guest; mut links list<WebLink>; }
 // A monitoring program asks. The host fills in how the server calls itself and, with listed, its plugins, each with its version. The line is the motd
 // with the signs for its colours.

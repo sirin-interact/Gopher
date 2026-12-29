@@ -5,7 +5,6 @@ import (
 	"math"
 	"strings"
 
-	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/session"
@@ -91,20 +90,13 @@ func (a *API) pointEye(e *entity.Entity, v any) (bool, error) {
 // told are fields of entity.meta that players or their clients say about themselves.
 var told = map[string]func(p *entities.Player, s *session.Player, a *API) any{
 	"locale":             func(_ *entities.Player, s *session.Player, _ *API) any { return s.Settings().Locale },
-	"input":              func(p *entities.Player, _ *session.Player, _ *API) any { return int8(p.Keys) },
 	"idle":               func(_ *entities.Player, s *session.Player, _ *API) any { return int64(s.Idle()) },
-	"clientOptions":      func(_ *entities.Player, s *session.Player, _ *API) any { return optionsOf(s.Settings()) },
 	"transferred":        func(_ *entities.Player, s *session.Player, _ *API) any { return truth(s.Transferred()) },
 	"brand":              func(_ *entities.Player, s *session.Player, _ *API) any { return s.Brand() },
 	"clientViewDistance": func(_ *entities.Player, s *session.Player, _ *API) any { return int32(s.Settings().ViewDistance) },
 	"anvilText": func(p *entities.Player, _ *session.Player, a *API) any {
 		return a.game.Screen(p).Window().Name()
 	},
-}
-
-func optionsOf(s in.Settings) *nbt.Compound {
-	return nbt.NewCompound().Put("chat", int32(s.ChatMode)).PutBool("colors", s.ChatColors).Put("parts", int32(s.SkinParts)).PutBool("filtered", s.Filter).
-		PutBool("listed", s.Listed).Put("particles", int32(s.Particles))
 }
 
 // undone tells whether a field means something that the game does not do yet, so that it must not end up in a file.

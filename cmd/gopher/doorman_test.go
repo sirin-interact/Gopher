@@ -136,12 +136,9 @@ func showToTraveller(r *running) {
 	b := r.join(client.Options{Name: "Friend", Record: seen.record})
 	a := r.join(client.Options{Name: "Owner"}) // for whom there is always room
 	b.must("arrive", b.Ready(soon(r.T)))
-	r.command("gamemode creative Friend") // which cannot hide on a locator bar
-	b.must("press a key", b.Raw("player_input", func(w *wire.Writer) { w.U8(1 | 16) }))
-	r.says("Friend presses, forward: true, jump: true")
 	r.command("show Friend Owner")
-	for _, line := range []string{"lists true true false false true", "waypoint Color:[argb0xFF102030] doorman:bell", "idle for a second: false, forward: true",
-		"options FULL ALL cape: true", "pack status null", "pack in the game SUCCESSFULLY_LOADED, status SUCCESSFULLY_LOADED"} {
+	for _, line := range []string{"lists true true false false true", "waypoint Color:[argb0xFF102030] doorman:bell", "idle for a second: false",
+		"pack status null", "pack in the game SUCCESSFULLY_LOADED, status SUCCESSFULLY_LOADED"} {
 		r.says(line)
 	}
 	r.command("waypoint modify Owner color hex 00ff80")

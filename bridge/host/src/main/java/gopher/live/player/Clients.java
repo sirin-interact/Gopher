@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.UUID;
 import net.kyori.adventure.resource.ResourcePackCallback;
 import net.kyori.adventure.resource.ResourcePackStatus;
-import org.bukkit.Input;
 import org.bukkit.Location;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
@@ -80,52 +79,6 @@ public final class Clients {
     }
 
     // ---- hands and eyes ----
-
-    /** The keys as the client sends them. */
-    public record Keys(int flags) implements Input {
-        private boolean has(int bit) {
-            return (flags & 1 << bit) != 0;
-        }
-
-        @Override
-        public boolean isForward() {
-            return has(0);
-        }
-
-        @Override
-        public boolean isBackward() {
-            return has(1);
-        }
-
-        @Override
-        public boolean isLeft() {
-            return has(2);
-        }
-
-        @Override
-        public boolean isRight() {
-            return has(3);
-        }
-
-        @Override
-        public boolean isJump() {
-            return has(4);
-        }
-
-        @Override
-        public boolean isSneak() {
-            return has(5);
-        }
-
-        @Override
-        public boolean isSprint() {
-            return has(6);
-        }
-    }
-
-    public static Input getCurrentInput(HostPlayer self) {
-        return new Keys(self.field("input") instanceof Number flags ? flags.intValue() : 0);
-    }
 
     public static void sendHurtAnimation(HostPlayer self, float yaw) {
         self.change(core -> core.playerHurt(self.getEntityId(), yaw));

@@ -21,7 +21,6 @@ import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.boss.Bars;
 import gopher.live.entity.Teleports;
-import gopher.live.player.Clients;
 import gopher.live.player.HostPlayer;
 import gopher.live.world.Places;
 import gopher.live.world.Worlds;
@@ -64,7 +63,6 @@ import org.bukkit.event.player.PlayerCommandSendEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerFishEvent;
 import org.bukkit.event.player.PlayerGameModeChangeEvent;
-import org.bukkit.event.player.PlayerInputEvent;
 import org.bukkit.event.player.PlayerInteractAtEntityEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
@@ -135,8 +133,6 @@ final class PlayerEvents {
         bridge.on(Events.PlayerPortal.NUMBER, PlayerEvents::portal, PlayerPortalEvent.class);
         bridge.on(Events.PlayerCustomClick.NUMBER, PlayerEvents::customClick, PlayerCustomClickEvent.class);
         bridge.always(Events.PlayerCustomClick.NUMBER);
-        bridge.on(Events.PlayerInput.NUMBER, (Events.PlayerInput e) ->
-                EventBridge.call(e, new PlayerInputEvent(Wire.player(e.p()), new Clients.Keys(e.flags()))), PlayerInputEvent.class);
         bridge.on(Events.PlayerToggle.NUMBER, PlayerEvents::toggle, PlayerToggleSneakEvent.class,
                 PlayerToggleSprintEvent.class, PlayerToggleFlightEvent.class);
     }

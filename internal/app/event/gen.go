@@ -160,7 +160,6 @@ const (
 	KindGuestPack               Kind = 359
 	KindCookieAnswer            Kind = 360
 	KindGuestSettings           Kind = 361
-	KindPlayerInput             Kind = 363
 	KindLinksSend               Kind = 362
 	KindServerQuery             Kind = 290
 	KindLootRefill              Kind = 291
@@ -1756,13 +1755,6 @@ type GuestSettings struct { // event 361
 }
 
 func (*GuestSettings) Kind() Kind { return KindGuestSettings }
-
-type PlayerInput struct { // event 363
-	P     int32
-	Flags uint8
-}
-
-func (*PlayerInput) Kind() Kind { return KindPlayerInput }
 
 type LinksSend struct { // event 362
 	Who   Guest

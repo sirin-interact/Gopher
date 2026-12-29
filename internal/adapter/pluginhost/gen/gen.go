@@ -10,7 +10,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x56308fe73db4065b
+const Schema uint64 = 0x69788f0e7384c3a
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -4377,7 +4377,7 @@ func (c Client) Generator(key string, name string, wanted string) (*string, erro
 	return ret, c.T.End(args)
 }
 
-var events = [364]Event{
+var events = [363]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
 	3:   {Name: "PlayerInteract", Async: false, write: eventPlayerInteract, read: answerPlayerInteract},
@@ -4528,7 +4528,6 @@ var events = [364]Event{
 	359: {Name: "GuestPack", Async: false, write: eventGuestPack, read: answerGuestPack},
 	360: {Name: "CookieAnswer", Async: false, write: eventCookieAnswer, read: answerCookieAnswer},
 	361: {Name: "GuestSettings", Async: false, write: eventGuestSettings, read: answerGuestSettings},
-	363: {Name: "PlayerInput", Async: false, write: eventPlayerInput, read: answerPlayerInput},
 	362: {Name: "LinksSend", Async: false, write: eventLinksSend, read: answerLinksSend},
 	290: {Name: "ServerQuery", Async: true, write: eventServerQuery, read: answerServerQuery},
 	291: {Name: "LootRefill", Async: false, write: eventLootRefill, read: answerLootRefill},
@@ -8061,21 +8060,6 @@ func eventGuestSettings(res *msg.Writer, ev event.Event) bool {
 }
 
 func answerGuestSettings(args *msg.Reader, ev event.Event) error {
-	args.Mask(0)
-	return args.End()
-}
-
-func eventPlayerInput(res *msg.Writer, ev event.Event) bool {
-	e, ok := ev.(*event.PlayerInput)
-	if !ok {
-		return false
-	}
-	res.I32(e.P)
-	res.U8(e.Flags)
-	return true
-}
-
-func answerPlayerInput(args *msg.Reader, ev event.Event) error {
 	args.Mask(0)
 	return args.End()
 }

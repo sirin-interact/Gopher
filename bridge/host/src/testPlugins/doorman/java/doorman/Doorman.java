@@ -24,7 +24,6 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
-import org.bukkit.event.player.PlayerInputEvent;
 import org.bukkit.event.player.PlayerLinksSendEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -96,11 +95,6 @@ public final class Doorman extends JavaPlugin implements Listener {
         ServerLinks.ServerLink bugs = event.getLinks().getLink(ServerLinks.Type.REPORT_BUG);
         say("links with " + (bugs == null ? "nothing" : bugs.getUrl() + " " + bugs.getDisplayName()));
         event.getLinks().addLink("Map", URI.create("https://map.example"));
-    }
-
-    @EventHandler
-    public void onInput(PlayerInputEvent event) {
-        say(event.getPlayer().getName() + " presses, forward: " + event.getInput().isForward() + ", jump: " + event.getInput().isJump());
     }
 
     @EventHandler

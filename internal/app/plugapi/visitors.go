@@ -330,10 +330,3 @@ func (v voice) PlayerHurt(id int32, yaw float32) error {
 func (v voice) PlayerLook(id int32, from uint8, at geom.Vec3, entity int32, to uint8) error {
 	return v.one(id, &out.LookAt{FromEyes: from != 0, At: at, Entity: entity, ToEyes: to != 0})
 }
-
-// Pressing tells which keys a player holds down now.
-func (a *API) Pressing(p *entities.Player, flags uint8) {
-	if a.bus.Wants(event.KindPlayerInput) {
-		a.bus.Fire(&event.PlayerInput{P: idOf(p.Entity), Flags: flags})
-	}
-}
