@@ -3,6 +3,7 @@ package manage
 import (
 	"context"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
@@ -147,8 +148,13 @@ func (s *Server) farewell() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	message := encode(told("server/stopping"))
+	var all sync.WaitGroup
 	for c := range s.clients {
-		_ = c.write(frameText, message)
-		c.cancel()
+		all.Go(func() {
+			_ = c.conn.SetWriteDeadline(time.Now().Add(endTimeout))
+			_ = c.send(frameText, message, endTimeout)
+			c.cancel()
+		})
 	}
+	all.Wait()
 }

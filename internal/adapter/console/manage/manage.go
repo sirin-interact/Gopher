@@ -26,6 +26,7 @@ const (
 	headerTimeout   = 10 * time.Second
 	callTimeout     = 30 * time.Second
 	maxHeader       = 16 << 10
+	warnEvery       = 10 * time.Second
 )
 
 // Server answers clients that know the secret.
@@ -41,6 +42,7 @@ type Server struct {
 	clients map[*client]struct{}
 	last    *census // what the clients know, nil without any
 	every   time.Duration
+	warned  time.Time
 }
 
 type client struct {
@@ -118,7 +120,7 @@ func (s *Server) admits(r *http.Request) (protocol string, ok bool) {
 func (s *Server) meet(ctx context.Context, w http.ResponseWriter, r *http.Request) {
 	protocol, ok := s.admits(r)
 	if !ok {
-		s.Warnf("A program at %s was not let in to manage the server: wrong secret or origin", r.RemoteAddr)
+		s.complain(r.RemoteAddr)
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -148,6 +150,19 @@ func (s *Server) meet(ctx context.Context, w http.ResponseWriter, r *http.Reques
 				return
 			}
 		}
+	}
+}
+
+// complain names strangers, but not each of many.
+func (s *Server) complain(addr string) {
+	s.mu.Lock()
+	quiet := time.Since(s.warned) < warnEvery
+	if !quiet {
+		s.warned = time.Now()
+	}
+	s.mu.Unlock()
+	if !quiet {
+		s.Warnf("A program at %s was not let in to manage the server: wrong secret or origin", addr)
 	}
 }
 

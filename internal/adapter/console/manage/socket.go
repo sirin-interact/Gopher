@@ -41,6 +41,7 @@ const (
 
 	maxMessage   = 4 << 20 // lists of players can be long
 	writeTimeout = 10 * time.Second
+	endTimeout   = time.Second
 	pingEvery    = 20 * time.Second
 	silence      = 60 * time.Second // after which a client is gone
 )
@@ -196,7 +197,9 @@ func (s *socket) next() ([]byte, error) {
 	}
 }
 
-func (s *socket) write(kind byte, body []byte) error {
+func (s *socket) write(kind byte, body []byte) error { return s.send(kind, body, writeTimeout) }
+
+func (s *socket) send(kind byte, body []byte, limit time.Duration) error {
 	frame := make([]byte, 0, len(body)+10)
 	switch frame = append(frame, finalFrame|kind); {
 	case len(body) <= shortFrame:
@@ -213,7 +216,7 @@ func (s *socket) write(kind byte, body []byte) error {
 		return errClosed
 	}
 	s.closed = kind == frameClose
-	if err := s.conn.SetWriteDeadline(time.Now().Add(writeTimeout)); err != nil {
+	if err := s.conn.SetWriteDeadline(time.Now().Add(limit)); err != nil {
 		return err
 	}
 	_, err := s.conn.Write(frame)
@@ -227,6 +230,7 @@ func (s *socket) end(why error) {
 	if errors.As(why, &v) {
 		code = v.code
 	}
-	_ = s.write(frameClose, binary.BigEndian.AppendUint16(nil, code))
+	_ = s.conn.SetWriteDeadline(time.Now().Add(endTimeout)) // for somebody who is still writing
+	_ = s.send(frameClose, binary.BigEndian.AppendUint16(nil, code), endTimeout)
 	_ = s.conn.Close()
 }
