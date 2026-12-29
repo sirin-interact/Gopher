@@ -80,7 +80,16 @@ func (k *Keeper) write() (found bool, err error) {
 	return true, err
 }
 
+// Set writes a setting into server.properties, for the next time that somebody reads it.
+func (c *Config) Set(name, value string) error {
+	return c.setProperties(map[string]string{name: value})
+}
+
+var writing sync.Mutex // of server.properties
+
 func (c *Config) setProperties(changes map[string]string) error {
+	writing.Lock()
+	defer writing.Unlock()
 	path := c.path(c.opt.PropertiesFile)
 	old, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {

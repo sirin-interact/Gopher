@@ -5,11 +5,14 @@ import (
 	"crypto/rand"
 	"fmt"
 	"net/netip"
+	"sync"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/crypt"
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 )
 
 const (
@@ -17,6 +20,7 @@ const (
 	maxProperties = 64
 	maxProperty   = 1 << 15
 	maxKey        = 384
+	maxCookie     = 5120
 	challengeSize = 4
 	digestSize    = 32
 
@@ -97,7 +101,12 @@ func (a *attempt) run(ctx context.Context) (*Session, error) {
 		Transferred: a.intention.next == nextTransfer,
 		Online:      a.Online,
 	}
+	jar := &cookies{attempt: a, ctx: limited}
+	login.Cookie = jar.ask
 	admission, err := a.door.Admit(limited, login)
+	if broken := jar.close(); broken != nil && err == nil {
+		err = broken
+	}
 	if err != nil {
 		return nil, because("admission", err, "multiplayer.disconnect.generic")
 	}
@@ -177,7 +186,7 @@ func (a *attempt) admitted() (p port.Profile, ok bool, err error) {
 
 func (a *attempt) checkVersion() error {
 	version := a.Data.Version
-	if a.intention.next == nextTransfer && !a.Transfers {
+	if a.intention.next == nextTransfer && (a.Transfers == nil || !a.Transfers()) {
 		return refuse("multiplayer.disconnect.transfers_disabled")
 	}
 	if a.intention.protocol == version.Protocol {
@@ -361,6 +370,54 @@ func (a *attempt) query(channel string, payload []byte) ([]byte, error) {
 		return nil, nil
 	}
 	return data, nil
+}
+
+// cookies asks for what a client keeps, one thing after the other, while the goroutine of the attempt waits in Admit.
+type cookies struct {
+	*attempt
+	ctx  context.Context
+	mu   sync.Mutex
+	over bool
+	err  error // after which the connection is of no use
+}
+
+func (c *cookies) ask(name key.Key) (data []byte, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch {
+	case c.err != nil:
+		return nil, c.err
+	case c.over:
+		return nil, port.ErrOver
+	}
+	stop := context.AfterFunc(c.ctx, func() { _ = c.raw.SetReadDeadline(time.Now()) }) // somebody waits for the lock then
+	defer stop()
+	w := c.begin(c.ids.login.out.cookie)
+	w.String(string(name))
+	c.end()
+	r, err := c.expect(c.ids.login.in.cookie)
+	if err != nil {
+		c.err = err
+		return nil, err
+	}
+	same := r.String(wire.MaxString) == string(name)
+	if r.Bool() {
+		data = append([]byte{}, r.Bytes(maxCookie)...)
+	}
+	if err := r.Close(); err != nil {
+		c.err = invalid("cookie: %w", err)
+	} else if !same {
+		c.err = refuse("multiplayer.disconnect.unexpected_query_response")
+	}
+	return data, c.err
+}
+
+// close waits for an answer that is on its way.
+func (c *cookies) close() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.over = true
+	return c.err
 }
 
 func (a *attempt) finish(profile port.Profile) error {

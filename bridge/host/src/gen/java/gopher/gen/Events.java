@@ -1843,6 +1843,7 @@ public final class Events {
         private final boolean transferred;
         private int result;
         private byte[] kick;
+        private final int id;
 
         AsyncPlayerPreLogin(In in) {
             super(NUMBER, false);
@@ -1852,6 +1853,7 @@ public final class Events {
             this.transferred = in.bool();
             this.result = in.u8();
             this.kick = in.bytes();
+            this.id = in.i32();
         }
 
         public Profile profile() {
@@ -1891,6 +1893,10 @@ public final class Events {
         public void kick(byte[] v) {
             this.kick = v;
             changed |= 0x4;
+        }
+
+        public int id() {
+            return this.id;
         }
 
         @Override

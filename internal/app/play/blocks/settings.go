@@ -55,7 +55,8 @@ type Settings struct {
 
 	Still, StillEntities bool // no random ticks, weather and lightning; block entities do nothing
 
-	PortalReach int32 // blocks from a traveller within which a new portal is made
+	PortalHeard float64 // blocks within which players hear that a portal to the end opens, when not everybody does
+	PortalReach int32   // blocks from a traveller within which a new portal is made
 }
 
 // Usual are the settings of the game.
@@ -63,7 +64,7 @@ func Usual() Settings {
 	return Settings{
 		BlockTicks: 65536, FluidTicks: 65536, Grass: 1, DryFarm: 1, WetFarm: 1, Cane: 3, Cactus: 3, Bamboo: 16, Tops: 11,
 		HopperPause: 8, HopperCheck: 1, HopperAmount: 1, HopperWaits: true, Thunder: usualThunder, FireDelay: 30, PortalReach: 16, CageEvery: 1,
-		Hatch: 24000, WarmHatch: 12000, FrostLeast: 20, FrostMost: 40, OverLava: 5,
+		Hatch: 24000, WarmHatch: 12000, FrostLeast: 20, FrostMost: 40, OverLava: 5, PortalHeard: farther,
 	}
 }
 

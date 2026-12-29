@@ -118,7 +118,9 @@ func (c crowd) PreLogin(ctx context.Context, a port.LoginAttempt, v *port.Admiss
 	if !c.bus.Wants(event.KindAsyncPlayerPreLogin) {
 		return nil
 	}
-	e := event.AsyncPlayerPreLogin{Profile: profileOf(v.Profile), Address: a.Remote.String(), Host: a.Host, Transferred: a.Transferred}
+	id, leave := c.visitors.knock(a.Cookie)
+	defer leave()
+	e := event.AsyncPlayerPreLogin{Profile: profileOf(v.Profile), Address: a.Remote.String(), Host: a.Host, Transferred: a.Transferred, ID: id}
 	if err := c.bus.FireAsync(ctx, &e); err != nil {
 		return err
 	}

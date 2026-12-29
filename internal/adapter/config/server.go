@@ -53,8 +53,9 @@ type Properties struct {
 	BugReports        string    // address of the page where players report bugs
 	CodeOfConduct     bool      // players have to agree to the files of a folder before they join
 
-	RCON  RCON
-	Query Query
+	Management Management
+	RCON       RCON
+	Query      Query
 
 	Difficulty              uint8 // 0 peaceful to 3 hard
 	Gamemode                uint8 // 0 survival, 1 creative, 2 adventure, 3 spectator
@@ -118,6 +119,18 @@ func separated(list string) (names []string) {
 	return names
 }
 
+// Management is the server for programs that speak the management protocol.
+type Management struct {
+	Enabled            bool
+	Host               string
+	Port               uint16
+	Secret             string
+	Origins            []string // of web pages
+	TLS                bool
+	Keystore, Password string
+	Heartbeat          int // seconds, 0 for none
+}
+
 func (s *settings) server(version string) Properties {
 	p := Properties{
 		AcceptsTransfers: s.flag("accepts-transfers", false),
@@ -137,6 +150,17 @@ func (s *settings) server(version string) Properties {
 		Query: Query{
 			Enabled: s.flag("enable-query", false),
 			Port:    uint16(s.number("query.port", 25565, 0, math.MaxUint16)),
+		},
+		Management: Management{
+			Enabled:   s.flag("management-server-enabled", false),
+			Host:      s.text("management-server-host", "localhost"),
+			Port:      uint16(s.number("management-server-port", 0, 0, math.MaxUint16)),
+			Secret:    s.text("management-server-secret", ""),
+			Origins:   separated(s.free("management-server-allowed-origins", "")),
+			TLS:       s.flag("management-server-tls-enabled", true),
+			Keystore:  s.free("management-server-tls-keystore", ""),
+			Password:  s.free("management-server-tls-keystore-password", ""),
+			Heartbeat: s.number("status-heartbeat-interval", 0, 0, math.MaxInt32),
 		},
 		Status:               s.flag("enable-status", true),
 		EnforceWhitelist:     s.flag("enforce-whitelist", false),

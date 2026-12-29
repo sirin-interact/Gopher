@@ -73,6 +73,7 @@ var (
 	spigotWorlds = map[string]string{
 		"chunks.simulation-distance":                                              "simulation-distance",
 		"chunks.view-distance":                                                    "view-distance",
+		"misc.sound-radius.end-portal":                                            "end-portal-sound-radius",
 		"entities.activation-range.animals":                                       "entity-activation-range.animals",
 		"entities.activation-range.flying-monsters":                               "entity-activation-range.flying-monsters",
 		"entities.activation-range.misc":                                          "entity-activation-range.misc",

@@ -112,7 +112,7 @@ func (t *takeover) run(ctx context.Context) error {
 	if w.newest > t.Version.Data {
 		return &store.VersionError{Name: w.newestName, Have: w.newest, Want: t.Version.Data}
 	}
-	convert := w.oldest < t.Version.Data || !lost && !w.old && len(w.sides) > 0
+	convert := w.oldest < t.Version.Data || w.linear || !lost && !w.old && len(w.sides) > 0
 	switch {
 	case !convert && t.world != nil && t.late:
 		return nil // a plugin has just made this copy
@@ -174,7 +174,7 @@ func (t *takeover) takeOver(ctx context.Context, w origin, convert, isKnown bool
 	if err := t.lock(w.suffixes()); err != nil {
 		return err
 	}
-	r := record{Software: w.software(), From: w.name, To: t.Version.Name, Version: t.Version.Data, Seed: w.seed(), Lost: w.level == nil}
+	r := record{Software: w.software(), From: w.name, To: t.Version.Name, Version: t.Version.Data, Seed: w.seed(), Linear: w.linear, Lost: w.level == nil}
 	if isKnown {
 		r.Software = brand
 	}
@@ -187,7 +187,11 @@ func (t *takeover) takeOver(ctx context.Context, w origin, convert, isKnown bool
 	}
 	if w.oldest < t.Version.Data {
 		t.Log.Infof("Converting the world to Minecraft %s. Older versions cannot open it afterwards, only the backup", t.Version.Name)
-	} else {
+	}
+	if w.linear {
+		t.Log.Infof("Turning the files of the Linear format into .mca files, which every server can read")
+	}
+	if t.merges(w) {
 		t.Log.Infof("Putting the dimensions of the world into one folder, as Paper does")
 	}
 	roots, gone, err := t.convert(ctx, w, files)

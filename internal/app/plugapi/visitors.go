@@ -24,6 +24,7 @@ type visitors struct {
 	last int32
 	by   map[int32]*session.Visitor
 	ids  map[*session.Visitor]int32
+	jars map[int32]func(key.Key) ([]byte, error) // of those whose login goes on
 }
 
 func (l *visitors) meet(v *session.Visitor) int32 {
@@ -35,12 +36,39 @@ func (l *visitors) meet(v *session.Visitor) int32 {
 	if l.by == nil {
 		l.by, l.ids = map[int32]*session.Visitor{}, map[*session.Visitor]int32{}
 	}
+	id := l.number()
+	l.by[id], l.ids[v] = v, id
+	return id
+}
+
+func (l *visitors) number() int32 {
 	if l.last >= nobody || l.last == math.MinInt32 {
 		l.last = nobody
 	}
 	l.last--
-	l.by[l.last], l.ids[v] = v, l.last
 	return l.last
+}
+
+// knock gives a number to somebody who logs in. leave ends its use.
+func (l *visitors) knock(jar func(key.Key) ([]byte, error)) (id int32, leave func()) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.jars == nil {
+		l.jars = map[int32]func(key.Key) ([]byte, error){}
+	}
+	id = l.number()
+	l.jars[id] = jar
+	return id, func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		delete(l.jars, id)
+	}
+}
+
+func (l *visitors) jar(id int32) func(key.Key) ([]byte, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.jars[id]
 }
 
 func (l *visitors) find(id int32) *session.Visitor {
@@ -212,6 +240,14 @@ func (v voice) WhoStoreCookie(who int32, name string, data []byte) error {
 }
 
 func (v voice) WhoAskCookie(who int32, name string) error {
+	if jar := v.api.visitors.jar(who); jar != nil {
+		go func() {
+			if data, err := jar(key.Key(name)); err == nil {
+				v.api.later(func() { v.api.baked(who, in.CookieReply{Key: key.Key(name), Data: data}) })
+			}
+		}()
+		return nil
+	}
 	return v.either(who, &out.AskCookie{Key: key.Key(name)})
 }
 
