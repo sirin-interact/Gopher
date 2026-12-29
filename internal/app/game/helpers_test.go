@@ -169,7 +169,7 @@ func (d *disk) dimension(name key.Key) *world.Dimension {
 }
 
 func (d *disk) put(name key.Key, c *nbt.Compound) {
-	if err := d.levels.PutSaved(d.levels.Info.Dimensions[0], name, c); err != nil {
+	if err := d.levels.PutSaved(&world.Dimension{Key: overworld}, name, c); err != nil {
 		panic(err)
 	}
 }
