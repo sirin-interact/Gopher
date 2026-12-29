@@ -88,6 +88,8 @@ func (s *Entities) saveBody(e *entity.Entity, c *nbt.Compound) {
 		put(x.name, on)
 	}
 	put("Glowing", e.Flag(s.known.flags, flagGlowing))
+	frozen, _ := e.Meta[s.known.frozen].(int32)
+	note(c, savedFrozen, frozen, frozen == 0)
 	if name, _ := e.Meta[s.known.customName].(*text.Text); name != nil {
 		c.Put("CustomName", name.Value)
 	} else {
@@ -175,7 +177,11 @@ func (s *Entities) switches() [3]savedSwitch {
 	return [...]savedSwitch{{s.known.silent, "Silent"}, {s.known.noGravity, "NoGravity"}, {s.known.nameShown, "CustomNameVisible"}}
 }
 
-const savedAge = "Spigot.ticksLived"
+const (
+	savedAge    = "Spigot.ticksLived"
+	savedFrozen = "TicksFrozen"
+	savedUnseen = "Bukkit.invisible" // of those that no potion hides
+)
 
 const fastest = 10 // blocks per tick, a saved entity that is faster stands still
 
@@ -217,6 +223,12 @@ func (s *Entities) loadBody(e *entity.Entity, c *nbt.Compound) {
 	}
 	if glows, _ := c.Bool("Glowing"); glows {
 		e.SetFlag(s.known.flags, flagGlowing, true)
+	}
+	if hidden, _ := c.Bool(savedUnseen); hidden {
+		e.SetFlag(s.known.flags, flagInvisible, true)
+	}
+	if frozen := number(c, savedFrozen, 0); frozen > 0 {
+		e.SetInt(s.known.frozen, frozen)
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 const (
 	savedPicksUp  = "CanPickUpLoot"
 	savedCooldown = "PortalCooldown"
+	savedHidden   = "Bukkit.invisible"
 )
 
 // shared are the flags of the schema that are bits of the flags every entity has.
@@ -157,6 +158,9 @@ func (o ops) EntitySetFlags(id int32, mask, value uint32) error {
 				a.game.Entities.Sprint(p, on)
 			} else {
 				e.SetFlag(a.known.flags, s.bit, on)
+			}
+			if s.flag == FlagInvisible && !isPlayer {
+				kept(e).PutBool(savedHidden, on)
 			}
 		})
 	}

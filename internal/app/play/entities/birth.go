@@ -192,6 +192,8 @@ func (s *Entities) present(e *entity.Entity, m *Mob) {
 	s.dressUp(e)
 	if m.Nature != nil {
 		m.Nature.show(s, e)
+	} else if s.Types.Info(e.Type).Is("AbstractCubeMob") {
+		s.resize(e, m)
 	}
 	gear := m.Gear
 	m.Gear = [gearSlots]item.Stack{}

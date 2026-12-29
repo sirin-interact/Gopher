@@ -303,7 +303,7 @@ func (a *API) replaceSynced(e *entity.Entity, s entity.Slot, x any) error {
 			return err
 		}
 	}
-	e.Replace(s, x)
+	a.game.Entities.Paint(e, s, x)
 	return nil
 }
 
