@@ -110,6 +110,19 @@ func (g bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, e
 	return a, nil
 }
 
+func (g bodies) Place(saved *nbt.Compound) session.Place {
+	if saved != nil {
+		if at := g.entities.SavedPlace(saved); at.Level != nil && !g.land(at.Level).closed {
+			return session.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot}
+		}
+	}
+	if g.main().level == nil {
+		return session.Place{}
+	}
+	at := g.start()
+	return session.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot}
+}
+
 // start is a place at the spawn of the world.
 func (g *Game) start() entities.Place {
 	l, info := g.main().level, g.levels.info
@@ -127,6 +140,8 @@ func (g bodies) Save(e *entity.Entity) *nbt.Compound {
 	g.progress.Write(p.body, c)
 	if p.session != nil && p.session.Gone() {
 		g.entities.TakeVehicle(p.body, c)
+	} else {
+		g.entities.NoteVehicle(p.body, c)
 	}
 	if g.opt.Statistics {
 		c.Put(savedTally, p.tally.save(g.now))
@@ -199,6 +214,9 @@ func (g bodies) Step(l *tick.Level, e *entity.Entity, by geom.Vec3) session.Step
 		return session.Step{}
 	}
 	end := geom.Vec3{X: body.Pos.X + by.X, Y: body.Pos.Y + by.Y, Z: body.Pos.Z + by.Z}
+	if g.land(l).leaves(body.Pos, end) {
+		return session.Step{Got: got, Loaded: true, Blocked: true}
+	}
 	before, after := inner(body.Box()), inner(body.Size.At(end))
 	return session.Step{Got: got, Loaded: true, Stuck: got != by && space.Stuck(before, stance), Blocked: space.Stuck(after, stance) && entersBlock(space, before, after)}
 }

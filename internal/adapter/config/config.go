@@ -84,15 +84,15 @@ func load(o Options, read func(path string) ([]byte, error)) (*Config, error) {
 	if err := c.loadCommands(); err != nil {
 		return nil, err
 	}
-	c.lookForHelp()
 	c.reportUnsupported()
 	return c, nil
 }
 
 const helpFile = "help.yml"
 
-// lookForHelp names what an owner has written into the file for the help, which nothing reads. Its usual content are comments.
-func (c *Config) lookForHelp() {
+// WithoutPlugins names what an owner has written into the file for the help, which only the one with plugins reads. Its usual
+// content are comments.
+func (c *Config) WithoutPlugins() {
 	root, err := c.yaml(helpFile)
 	if err != nil {
 		c.warnf("%v", err)
@@ -101,7 +101,7 @@ func (c *Config) lookForHelp() {
 	var names []string
 	entries(root, func(name string, _ *yaml.Node) { names = append(names, name) })
 	if len(names) > 0 {
-		c.ignored = append(c.ignored, ignored{helpFile, names})
+		c.warnf("Without plugins these settings have no effect in Gopher: %s in %s", strings.Join(names, ", "), helpFile)
 	}
 }
 

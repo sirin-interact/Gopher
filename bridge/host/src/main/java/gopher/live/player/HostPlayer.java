@@ -1,5 +1,6 @@
 package gopher.live.player;
 
+import com.destroystokyo.paper.ClientOption;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import gopher.command.Conversations;
 import gopher.gen.BlockSet;
@@ -331,6 +332,11 @@ public abstract class HostPlayer extends HostHuman implements Player {
     public Locale locale() {
         Locale locale = Translator.parseLocale(getLocale());
         return locale == null ? Locale.US : locale;
+    }
+
+    @Override
+    public <T> T getClientOption(ClientOption<T> option) {
+        return ClientOptions.find(option, getLocale(), getMainHand(), getClientViewDistance());
     }
 
     @Override

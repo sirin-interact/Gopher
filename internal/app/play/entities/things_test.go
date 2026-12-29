@@ -384,6 +384,7 @@ func TestMobWithoutLogic(t *testing.T) {
 	equal(t, "health", e.Meta[b.known.health], any(float32(7)))
 	equal(t, "armor", LivingOf(e).Gear[BodyArmor], b.stack("iron_chestplate", 1))
 	equal(t, "name", *e.Meta[b.known.customName].(*text.Text), text.Plain("Berta"))
+	saved.Put(savedAge, int32(50))
 	if again := b.Save(e); !nbt.Equal(again, saved) {
 		t.Errorf("saved\n%s\nwant\n%s", nbt.Format(again), nbt.Format(saved))
 	}

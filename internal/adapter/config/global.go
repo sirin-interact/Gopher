@@ -33,6 +33,9 @@ type Global struct {
 	NoPermission string // in MiniMessage
 	Unknown      *Reply // to a command that nobody knows, nil for the message of the game
 
+	// Blocks that keep their state whatever is next to them, as plugins that make blocks of their own want it.
+	FrozenBlocks struct{ Chorus, Mushrooms, Notes, Strings bool }
+
 	Highest       map[string]float64 // of attributes, where it is not that of the game
 	Timeout       time.Duration      // after which a server that hangs is ended, 0 for never
 	RestartScript string
@@ -142,6 +145,10 @@ func (s *settings) global(version string) Global {
 			Online:  s.flag("proxies.bungee-cord.online-mode", true),
 		},
 	}
+	g.FrozenBlocks.Chorus = s.flag("block-updates.disable-chorus-plant-updates", false)
+	g.FrozenBlocks.Mushrooms = s.flag("block-updates.disable-mushroom-block-updates", false)
+	g.FrozenBlocks.Notes = s.flag("block-updates.disable-noteblock-updates", false)
+	g.FrozenBlocks.Strings = s.flag("block-updates.disable-tripwire-updates", false)
 	g.Save.Players = !s.flag("players.disable-saving", false)
 	g.Save.Stats = !s.flag("stats.disable-saving", false)
 	g.Save.Advancements = !s.flag("advancements.disable-saving", false)

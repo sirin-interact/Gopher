@@ -1332,6 +1332,8 @@ type Core interface {
 	ViewPage(p int32) (int32, error)                                                                                            // op 669, sync
 	ViewTurn(p int32, page int32) error                                                                                         // op 670, main
 	SenderBlock(sender int32) (*SenderBlock, error)                                                                             // op 610, sync
+	ServerKeep(id [16]byte, data any) (bool, error)                                                                             // op 620, sync
+	BlockSetBiomes(w int32, x int32, y int32, z int32, biomes []byte) error                                                     // op 621, main, loads
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.
@@ -1694,6 +1696,8 @@ func (Unsupported) PlayerKnows(int32, string) (ret bool, err error) { return ret
 func (Unsupported) PlayerLearn(int32, []string, bool) (ret int32, err error) {
 	return ret, ErrUnsupported
 }
-func (Unsupported) ViewPage(int32) (ret int32, err error)           { return ret, ErrUnsupported }
-func (Unsupported) ViewTurn(int32, int32) error                     { return ErrUnsupported }
-func (Unsupported) SenderBlock(int32) (ret *SenderBlock, err error) { return ret, ErrUnsupported }
+func (Unsupported) ViewPage(int32) (ret int32, err error)                   { return ret, ErrUnsupported }
+func (Unsupported) ViewTurn(int32, int32) error                             { return ErrUnsupported }
+func (Unsupported) SenderBlock(int32) (ret *SenderBlock, err error)         { return ret, ErrUnsupported }
+func (Unsupported) ServerKeep([16]byte, any) (ret bool, err error)          { return ret, ErrUnsupported }
+func (Unsupported) BlockSetBiomes(int32, int32, int32, int32, []byte) error { return ErrUnsupported }

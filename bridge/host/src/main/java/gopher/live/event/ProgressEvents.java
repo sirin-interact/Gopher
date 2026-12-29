@@ -37,7 +37,7 @@ import org.bukkit.inventory.meta.BookMeta;
 
 /** Advancements, recipe books, crafters and what players do with books. */
 final class ProgressEvents {
-    /** Lecterns without a block came with 26.1. */
+    /** Since 26.3 the lectern of an event need not have a block. */
     private static final MethodHandle TAKE = Constructors.of(MethodType.methodType(PlayerTakeLecternBookEvent.class,
             Player.class, LecternInventory.class, Lectern.class));
     private static final MethodHandle TURN = Constructors.of(MethodType.methodType(PlayerLecternPageChangeEvent.class,

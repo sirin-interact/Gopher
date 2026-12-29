@@ -62,6 +62,7 @@ type Conn struct {
 	unmarked  int           // bytes for the plugins since the last mark
 	note      [markSize]byte
 	ended     error // why nothing comes from the client any more
+	admitted  []byte
 
 	// of the link, nil before the game
 	inject func(frame []byte)
@@ -359,6 +360,19 @@ func (c *Conn) Compress(threshold int) {
 	c.split.SetCompression(threshold)
 	c.mu.Unlock()
 	c.follow(mark{setThreshold, int32(threshold)})
+}
+
+func (c *Conn) admit(profile []byte) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.admitted = bytes.Clone(profile)
+}
+
+// Admitted returns what a plugin has written about a player for whom it vouches, or nothing.
+func (c *Conn) Admitted() []byte {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.admitted
 }
 
 const markSize = 5

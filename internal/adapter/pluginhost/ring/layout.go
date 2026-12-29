@@ -85,6 +85,7 @@ const (
 	PacketDivert             // up: from now on plugins want to see this connection
 	PacketPlaying            // down: the login is over, payload: uuid of the player
 	PacketClose              // either side ends the connection
+	PacketAdmit              // up: a plugin vouches for a player, payload: his profile and address. The packet with his name comes next
 )
 
 var errAlign = errors.New("ring: memory is not aligned")

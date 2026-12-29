@@ -418,6 +418,44 @@ func (o ops) BlockSetBiome(w int32, p geom.BlockPos, biome int32) error {
 	return nil
 }
 
+// BlockSetBiomes takes one biome for a whole section, or one for each of its cells or blocks.
+func (o ops) BlockSetBiomes(w, x, y, z int32, biomes []byte) error {
+	const keep, perCell = 0xFFFF, 64
+	n := len(biomes) / 2
+	if len(biomes)%2 != 0 || n != 1 && n != perCell && n != world.Volume {
+		return fmt.Errorf("%w: %d bytes of biomes", ErrArgument, len(biomes))
+	}
+	known := o.api.data.Reg["minecraft:worldgen/biome"]
+	for i := range n {
+		if id := binary.LittleEndian.Uint16(biomes[2*i:]); id != keep && (known == nil || int(id) >= len(known.Keys)) {
+			return fmt.Errorf("%w: no biome %d", ErrArgument, id)
+		}
+	}
+	l, c, err := o.api.chunk(w, geom.ChunkPos{X: x, Z: z})
+	if err != nil {
+		return err
+	}
+	if c.Status != world.Full {
+		return unfinished(c)
+	}
+	if !inside(l.Dim, y<<4) {
+		return nil
+	}
+	for i := range int32(world.Volume) {
+		at := i
+		switch n {
+		case 1:
+			at = 0
+		case perCell:
+			at = i>>10<<4 | i>>6&3<<2 | i>>2&3
+		}
+		if id := binary.LittleEndian.Uint16(biomes[2*at:]); id != keep && c.SetBiome(i&15, y<<4|i>>8, i>>4&15, registry.ID(id)) {
+			c.Dirty = true
+		}
+	}
+	return nil
+}
+
 func (o ops) BlockBreakNaturally(w int32, p geom.BlockPos, tool item.Stack) (bool, error) {
 	l, ok, err := o.api.changing(w, p)
 	return ok && err == nil && o.api.game.Blocks.Break(l, p, tool), err

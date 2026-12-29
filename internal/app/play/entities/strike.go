@@ -128,7 +128,8 @@ func (s *Entities) blowOf(p *Player, e *entity.Entity) blow {
 	if x.runs && x.strong {
 		x.push++
 	}
-	x.crit = x.strong && !x.runs && p.Fallen > 0 && !p.Body.OnGround && p.Vehicle == 0 && p.fluids.Water <= 0 && !p.Abilities.Flying &&
+	set := &s.roomOf(p.Entity).set
+	x.crit = !set.NoCrits && x.strong && !x.runs && p.Fallen > 0 && !p.Body.OnGround && p.Vehicle == 0 && p.fluids.Water <= 0 && !p.Abilities.Flying &&
 		p.Effect(s.known.blindness) == 0 && LivingOf(e) != nil
 	if x.crit {
 		x.damage *= critical
@@ -181,7 +182,7 @@ func (s *Entities) Attack(p *Player, e *entity.Entity) bool {
 		}
 		s.shove(e, p.Entity, x.push)
 	}
-	if x.push > 0 {
+	if x.push > 0 && !s.roomOf(p.Entity).set.KeepSprint {
 		s.SetSprinting(p, false)
 	}
 	sweeps := x.strong && !x.crit && !x.runs && p.Body.OnGround && x.weapon.Count > 0 && s.data.Tagged(itemTypes, "minecraft:swords", x.weapon.Item)

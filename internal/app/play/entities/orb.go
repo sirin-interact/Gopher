@@ -47,8 +47,8 @@ type orbMotion struct {
 func (s *Entities) Award(l *tick.Level, at geom.Vec3, points int32) {
 	r := s.rooms[l.Index]
 	if points > 0 && r.set.MergeOrbs > 0 {
-		for points += s.absorb(r, at); points > 0; points -= mostInOrb {
-			s.enter(s.newOrb(at, min(points, mostInOrb)), l)
+		for points += s.absorb(r, at); points > 0; points -= r.mostInOrb() {
+			s.enter(s.newOrb(at, min(points, r.mostInOrb())), l)
 		}
 		return
 	}

@@ -54,6 +54,8 @@ type Step struct {
 type Game interface {
 	// Create makes the entity of a player from saved data, which is nil for somebody new.
 	Create(p port.Profile, saved *nbt.Compound) (Avatar, error)
+	// Place is where somebody with this data would begin. Its level is nil when no world is open.
+	Place(saved *nbt.Compound) Place
 	Save(*entity.Entity) *nbt.Compound
 	// Join puts a new player into a level. Move puts it somewhere else, perhaps in another level, also after it died. Leave takes it
 	// out of the world. None of them asks plugins or tells the client of the player.
@@ -291,6 +293,15 @@ func (s *Service) Saved(ctx context.Context, id [16]byte) (*nbt.Compound, error)
 
 // PutSaved replaces the data of a player who is away. Any goroutine may call it.
 func (s *Service) PutSaved(id [16]byte, data *nbt.Compound) { s.saves.put(id, data) }
+
+// Keep saves other data for somebody who is away. It returns false for a player who is here.
+func (s *Service) Keep(id [16]byte, data *nbt.Compound) bool {
+	if s.ByID(id) != nil {
+		return false
+	}
+	s.saves.put(id, data)
+	return true
+}
 
 // Save writes the data of all players in the background and then calls done from any goroutine.
 // It also runs after a crash, so one broken player must not stop the others from being saved.

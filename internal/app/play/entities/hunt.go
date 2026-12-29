@@ -209,10 +209,10 @@ func huntsPlayers(rank int8, when func(*thought) bool) goal {
 }
 
 // hunts makes a being hunt the closest one of a class.
-func hunts(rank int8, class string) goal {
+func hunts(rank int8, class string, when func(*thought) bool) goal {
 	return goal{rank: rank, uses: aims, begin: func(t *thought) bool {
 		kinds := t.w.s.classes[class]
-		if t.m.mind.dice.below(huntOdds) != 0 || !t.w.room.has(kinds) {
+		if t.m.mind.dice.below(huntOdds) != 0 || !when(t) || !t.w.room.has(kinds) {
 			return false
 		}
 		o := t.closest(t.sight(), 4, func(o *entity.Entity, _ *Mob) bool { return contains(kinds, o.Type) && t.fair(o) != nil })

@@ -87,6 +87,7 @@ val testPlugins = mapOf(
     "witness" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "grotto" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "ear" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
+    "doorman" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "snoop" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "bazaar" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "old" to "com.destroystokyo.paper:paper-api:1.12.2-R0.1-20190714.184133-413",

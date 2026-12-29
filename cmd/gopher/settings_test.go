@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -18,6 +19,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/tools/bots/client"
 )
@@ -99,14 +101,14 @@ func testSettingsOfPlayers(t *testing.T, k *kit) {
 	for name, text := range map[string]string{
 		script: content,
 		"spigot.yml": "settings:\n  restart-script: ./" + script + "\nmessages:\n  restart: Back in a minute\n  unknown-command: '&cWhat is that?'\ncommands:\n  spam-exclusions: [/me]\n  enable-spam-exclusions: true\n" +
-			"world-settings:\n  default:\n    item-despawn-rate: 100\n    nerf-spawner-mobs: true\n",
+			"world-settings:\n  default:\n    item-despawn-rate: 100\n    below-zero-generation-in-existing-chunks: false\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	r := k.start(t, dir)
-	if want := "These changed settings have no effect in Gopher: enable-query in server.properties; world-settings.default.nerf-spawner-mobs in spigot.yml\n"; !strings.Contains(r.output(), want) {
+	if want := "These changed settings have no effect in Gopher: enable-query in server.properties; world-settings.default.below-zero-generation-in-existing-chunks in spigot.yml\n"; !strings.Contains(r.output(), want) {
 		t.Errorf("the server does not name the settings without effect")
 	}
 	r.command("gamerule minecraft:spawn_mobs false")
@@ -203,6 +205,9 @@ func TestMessagesWithPlugins(t *testing.T) {
 		for name, text := range map[string]string{
 			"spigot.yml":              "messages:\n  unknown-command: '&cWhat is that?'\n",
 			"config/paper-global.yml": "messages:\n  no-permission: <red>Not for you\n",
+			"help.yml":                "general-topics:\n  Rules:\n    shortText: What we want\n    fullText: Be nice to everybody\n",
+			"commands.yml":            "aliases:\n  wave:\n  - me waves at $1\n",
+			"permissions.yml":         "guests:\n  default: true\n  children: {gopher.secret: false}\n",
 		} {
 			path := filepath.Join(dir, name)
 			if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(text), 0o644)); err != nil {
@@ -216,6 +221,10 @@ func TestMessagesWithPlugins(t *testing.T) {
 		alice.hears("What is that?")
 		alice.runs("secret")
 		alice.hears("Not for you")
+		alice.runs("help Rules")
+		alice.hears("Be nice to everybody")
+		alice.runs("wave Bob")
+		alice.hears("waves at Bob")
 		r.command("op Bob")
 		r.says("Made Bob a server operator")
 		for _, b := range []bot{alice, bob} {
@@ -239,7 +248,8 @@ func load(t *testing.T, files map[string]string) *config.Config {
 	t.Helper()
 	dir := t.TempDir()
 	for name, content := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+		path := filepath.Join(dir, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(content), 0o644)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -266,6 +276,11 @@ func TestUsualSettingsAreThoseOfTheGame(t *testing.T) {
 			t.Errorf("%s: got %+v", name, g)
 		}
 	}
+	if d := beings.Dozes; d[entities.Monsters] != (entities.Doze{Beyond: 32, Every: 400, For: 100, Most: 8}) || d[entities.Raiders].Beyond != 64 || d[entities.Things].Beyond != 16 ||
+		!beings.Tireless || !beings.Fearful || beings.Unseen {
+		t.Errorf("got %+v", beings)
+	}
+	beings.Dozes, beings.Tireless, beings.Fearful = usual.Dozes, false, false
 	beings.MergeOrbs, beings.Groups = 0, nil
 	if !reflect.DeepEqual(beings, usual) {
 		t.Errorf("beings: got %+v, want %+v", beings, usual)
@@ -281,10 +296,13 @@ func TestUsualSettingsAreThoseOfTheGame(t *testing.T) {
 
 func TestSettingsOfWorlds(t *testing.T) {
 	c := load(t, map[string]string{
-		"server.properties": "rate-limit=100\n",
-		"bukkit.yml":        "spawn-limits: {monsters: 20}\nticks-per: {monster-spawns: 5}\n",
+		"server.properties":               "rate-limit=100\n",
+		"config/paper-world-defaults.yml": "misc: {max-leash-distance: 30}\nchunks: {entity-per-chunk-save-limit: {arrow: 8, snowball: -1}}\nfixes: {tnt-entity-height-nerf: 90}\nlootables: {auto-replenish: true, refresh-min: 1h, refresh-max: 1d12h, restrict-player-reloot-time: 90}\n",
+		"config/paper-global.yml":         "block-updates: {disable-noteblock-updates: true}\n",
+		"bukkit.yml":                      "spawn-limits: {monsters: 20}\nticks-per: {monster-spawns: 5}\n",
 		"spigot.yml": "settings: {attribute: {maxHealth: {max: 5000}}}\n" +
-			"world-settings: {default: {mob-spawn-range: 4, growth: {sapling-modifier: 50, glowberry-modifier: 300, wheat-modifier: 100}, trident-despawn-rate: 7, arrow-despawn-rate: 9}}\n",
+			"world-settings: {default: {entity-activation-range: {animals: 5, tick-inactive-villagers: false, villagers-work-immunity-for: 0, ignore-spectators: true, " +
+			"wake-up-inactive: {animals-max-per-tick: 3}}, nerf-spawner-mobs: true, zombie-aggressive-towards-villager: false, hanging-tick-frequency: 5, mob-spawn-range: 4, growth: {sapling-modifier: 50, glowberry-modifier: 300, wheat-modifier: 100}, trident-despawn-rate: 7, arrow-despawn-rate: 9}}\n",
 	})
 	w, err := c.World("world")
 	if err != nil {
@@ -294,6 +312,18 @@ func TestSettingsOfWorlds(t *testing.T) {
 	b := beingsOf(&w, nether)
 	if g := b.Groups["monster"]; g.Limit != 20 || g.Every != 5 || b.SpawnReach != 4 || b.TridentLife != 7 || b.MobArrows != 9 || *b.Ceiling != 128 || b.ItemLives["minecraft:dirt"] != 5 {
 		t.Errorf("got %+v", b)
+	}
+	if d := b.Dozes[entities.Animals]; d != (entities.Doze{Beyond: 5, Every: 1200, For: 100, Most: 3}) || b.Tireless || !b.Unseen {
+		t.Errorf("got %+v", b)
+	}
+	if want := map[key.Key]int32{"minecraft:arrow": 8}; !b.DullCaged || !b.MildZombies || b.Lead != 30 || b.HangingCheck != 5 || !maps.Equal(b.Saved, want) {
+		t.Errorf("got %+v", b)
+	}
+	if got := frozen(c); !slices.Equal(got, []string{"NoteBlock"}) || !w.TreasureMaps || *blocksOf(&w).TNTCeiling != 90 {
+		t.Errorf("got %q, %+v", got, blocksOf(&w))
+	}
+	if want := (loot.Refills{On: true, Most: -1, Least: 3600_000, Latest: 36 * 3600_000, AgainAfter: 90_000}); b.Refills != want || blocksOf(&w).Refills != want {
+		t.Errorf("got %+v", b.Refills)
 	}
 	if beingsOf(&w, overworld).Ceiling != nil {
 		t.Error("the overworld has a ceiling")

@@ -1,6 +1,9 @@
 package config
 
-import "math"
+import (
+	"math"
+	"time"
+)
 
 // World is what paper-world-defaults.yml and the paper-world.yml of one world say together.
 type World struct {
@@ -21,6 +24,15 @@ type World struct {
 	BlockTicks          int // scheduled ones in one tick
 	FluidTicks          int
 
+	SpawnerTicks  int // between two looks of a spawner, less than 1 for never
+	TNTHeight     Int // above which lit TNT vanishes
+	FallingHeight Int // above which falling blocks break
+	TNTSwims      bool
+	Knockback     bool // of explosions, for beings
+	TreasureMaps  bool
+	Refills       Refills
+	FramedMaps    struct{ Marks, Every int } // in item frames
+
 	Growth      map[string]int // percent, by the names of the file
 	Heights     Heights
 	Hopper      Hopper
@@ -29,8 +41,10 @@ type World struct {
 	WetFarmland int
 	FireTicks   int
 
-	Spawning Spawning
-	Hunger   Hunger
+	Spawning   Spawning
+	Activation Activation
+	Behavior   Behavior
+	Hunger     Hunger
 
 	ThunderChance          int // ticks of a chunk between two flashes, 0 for never
 	Thunder, IceAndSnow    bool
@@ -58,6 +72,7 @@ type Hopper struct {
 	Transfer, Check int // ticks
 	Amount          int
 	Silent          bool // without events
+	Blind           bool // to vehicles inside of full blocks
 }
 
 type AntiXray struct {
@@ -86,8 +101,58 @@ type Spawning struct {
 	Ticks     map[string]int // between attempts, 0 for never
 	Despawn   map[string]DespawnRange
 	PerPlayer bool
-	Range     int // chunks around a player
-	MaxLight  Int // block light in which monsters still spawn
+	Range     int  // chunks around a player
+	CountAll  bool // also mobs from spawners and plugins fill the limits
+	MaxLight  Int  // block light in which monsters still spawn
+}
+
+// Activation says when entities rest because no player is near.
+type Activation struct {
+	Herds             map[string]Herd // by the names of the file, such as "animals"
+	IgnoreSpectators  bool
+	WorkingVillagers  bool // also while they rest
+	FrightenVillagers bool // those that rest wake up to flee
+}
+
+// Refills says whether chests with loot get new one.
+type Refills struct {
+	Enabled       bool
+	Most          int           // for one chest, below 0 for no limit
+	Least, Latest time.Duration // between two of them
+	NewSeed       bool
+	OncePerPlayer bool
+	Forgets       time.Duration // after which a player counts as a new one, 0 for never
+}
+
+// Behavior is what single kinds of entities do.
+type Behavior struct {
+	NerfSpawnerMobs, NerfedMobsSwim bool
+	ArmorStandsTick, PlayerCrits    bool
+	AttacksEndSprint                bool
+	ZombiesHuntVillagers            bool
+	OnlyPlayersCollide              bool
+	ShotsKeepSpeed                  bool    // projectiles get the speed of whoever shoots them
+	LeashLength                     float64 // blocks at which one breaks
+	BabyZombieSpeed                 float64
+	TrapHorseChance                 float64 // for each point of difficulty
+	ItemsMergeFlat                  bool
+	MostExperience                  int            // in one orb, less than 1 for no limit
+	HangingCheck                    int            // ticks
+	FishingLeast, FishingMost       int            // ticks until something bites
+	SaveLimits                      map[string]int // entities of a type that are saved with one chunk
+	Slimes                          Slimes
+}
+
+type Slimes struct {
+	Everywhere                         bool
+	Salt                               int // of the chunks that have them
+	ChunkHigh, SurfaceLow, SurfaceHigh float64
+}
+
+type Herd struct {
+	Range              int // blocks to each side of a player, not more than 0 for everywhere
+	WakeEvery, WakeFor int // ticks
+	MostAwakened       int // in one tick
 }
 
 // DespawnRange is a distance in blocks: from Soft on mobs may vanish, from Hard on they do.
@@ -140,6 +205,22 @@ func (s *settings) world(server Properties) World {
 			Check:    s.number("tick-rates.hopper-check", 1, 1, math.MaxInt32),
 			Amount:   s.number("hopper.amount", 1, 1, 64),
 			Silent:   s.flag("hopper.disable-move-event", false),
+			Blind:    s.flag("hopper.ignore-occluding-blocks", false),
+		},
+		SpawnerTicks:  s.number("tick-rates.mob-spawner", 1, -1, math.MaxInt32),
+		TNTHeight:     s.optional("fixes.tnt-entity-height-nerf", disabled, math.MinInt32),
+		FallingHeight: s.optional("fixes.falling-block-height-nerf", disabled, math.MinInt32),
+		TNTSwims:      !s.flag("fixes.prevent-tnt-from-moving-in-water", false),
+		Knockback:     !s.flag("environment.disable-explosion-knockback", false),
+		TreasureMaps:  s.flag("environment.treasure-maps.enabled", true),
+		Refills: Refills{
+			Enabled:       s.flag("lootables.auto-replenish", false),
+			Most:          s.number("lootables.max-refills", -1, -1, math.MaxInt32),
+			Least:         s.duration("lootables.refresh-min", "12h"),
+			Latest:        s.duration("lootables.refresh-max", "2d"),
+			NewSeed:       s.flag("lootables.reset-seed-on-fill", true),
+			OncePerPlayer: s.flag("lootables.restrict-player-reloot", true),
+			Forgets:       s.duration("lootables.restrict-player-reloot-time", disabled),
 		},
 		GrassSpread:       s.number("tick-rates.grass-spread", 1, 0, math.MaxInt32),
 		DryFarmland:       s.number("tick-rates.dry-farmland", 1, 0, math.MaxInt32),
@@ -157,7 +238,9 @@ func (s *settings) world(server Properties) World {
 			Player:  s.number("entities.tracking-range.player", 128, 0, math.MaxInt32),
 		},
 
-		Spawning: s.spawning(),
+		Spawning:   s.spawning(),
+		Activation: s.activation(),
+		Behavior:   s.behavior(),
 		Hunger: Hunger{
 			Combat:       s.decimal("hunger.combat-exhaustion", 0.1),
 			JumpSprint:   s.decimal("hunger.jump-sprint-exhaustion", 0.2),
@@ -179,6 +262,8 @@ func (s *settings) world(server Properties) World {
 		VoidDamageOffset:       s.decimal("environment.void-damage-min-build-height-offset", -64),
 		SignsInSpawnProtection: s.flag("spawn.allow-using-signs-inside-spawn-protection", false),
 	}
+	w.FramedMaps.Marks = s.number("maps.item-frame-cursor-limit", 128, 0, math.MaxInt32)
+	w.FramedMaps.Every = s.number("maps.item-frame-map-update-interval", 10, 1, math.MaxInt32)
 	for _, plant := range plants {
 		w.Growth[plant] = s.number("growth-modifiers."+plant, 100, 0, math.MaxInt32)
 	}
@@ -187,7 +272,8 @@ func (s *settings) world(server Properties) World {
 
 const (
 	tallest      = 4064 // that a world can be
-	widestSearch = 128  // blocks to each side, more would hold up the server
+	longestWait  = 1 << 30
+	widestSearch = 128 // blocks to each side, more would hold up the server
 )
 
 var plants = []string{
@@ -203,12 +289,74 @@ func (s *settings) distance(key string, server, low int) int {
 	return server
 }
 
+func (s *settings) behavior() Behavior {
+	const acts, spawns = "entities.behavior.", "entities.spawning."
+	return Behavior{
+		NerfSpawnerMobs:      s.flag(spawns+"spawner-mobs.nerf", false),
+		NerfedMobsSwim:       s.flag(spawns+"spawner-mobs.nerfed-should-jump", false),
+		ArmorStandsTick:      s.flag("entities.armor-stands.tick", true),
+		PlayerCrits:          !s.flag(acts+"disable-player-crits", false),
+		AttacksEndSprint:     !s.flag("misc.disable-sprint-interruption-on-attack", false),
+		ZombiesHuntVillagers: s.flag(acts+"zombie-aggressive-towards-villager", true),
+		OnlyPlayersCollide:   s.flag("collisions.only-players-collide", false),
+		ShotsKeepSpeed:       !s.flag("misc.disable-relative-projectile-velocity", false),
+		LeashLength:          s.decimalOr("misc.max-leash-distance", byGame, 12),
+		BabyZombieSpeed:      s.decimal(acts+"baby-zombie-movement-modifier", 0.5),
+		TrapHorseChance:      s.decimalOr(spawns+"skeleton-horse-thunder-spawn-chance", byGame, 0.01),
+		ItemsMergeFlat:       s.flag(acts+"only-merge-items-horizontally", false),
+		MostExperience:       s.number(acts+"experience-merge-max-value", -1, math.MinInt32, math.MaxInt32),
+		HangingCheck:         s.number("tick-rates.hanging-entity-check", 100, 1, math.MaxInt32),
+		FishingLeast:         s.number("fishing-time-range.minimum", 100, 0, longestWait),
+		FishingMost:          s.number("fishing-time-range.maximum", 600, 0, longestWait),
+		SaveLimits:           s.numbers("chunks.entity-per-chunk-save-limit", map[string]int{}),
+		Slimes: Slimes{
+			Everywhere:  s.flag(spawns+"all-chunks-are-slime-chunks", false),
+			Salt:        int(s.decimalOr(spawns+"slime-chunk-seed", byGame, 987234911)),
+			ChunkHigh:   s.decimal(spawns+"slime-spawn-height.slime-chunk.maximum", 40),
+			SurfaceLow:  s.decimal(spawns+"slime-spawn-height.surface-biome.minimum", 50),
+			SurfaceHigh: s.decimal(spawns+"slime-spawn-height.surface-biome.maximum", 70),
+		},
+	}
+}
+
+func (s *settings) activation() Activation {
+	const prefix = "entities.activation-range."
+	after := s.number(prefix+"villagers-work-immunity-after", 100, math.MinInt32, math.MaxInt32)
+	during := s.number(prefix+"villagers-work-immunity-for", 20, math.MinInt32, math.MaxInt32)
+	a := Activation{
+		Herds:             map[string]Herd{},
+		IgnoreSpectators:  s.flag(prefix+"ignore-spectators", false),
+		WorkingVillagers:  s.flag(prefix+"tick-inactive-villagers", true) || after > 0 && during > 0,
+		FrightenVillagers: s.flag(prefix+"villagers-active-for-panic", true),
+	}
+	for _, h := range []struct {
+		name         string
+		reach        int
+		every, awake int // 0 when nothing wakes them up in between
+		most         int
+	}{
+		{"animals", 32, 1200, 100, 4}, {"flying-monsters", 32, 200, 100, 8}, {"misc", 16, 0, 0, 0}, {"monsters", 32, 400, 100, 8},
+		{"raiders", 64, 0, 0, 0}, {"villagers", 32, 600, 100, 4}, {"water", 16, 0, 0, 0},
+	} {
+		x := Herd{Range: s.number(prefix+h.name, h.reach, math.MinInt32, math.MaxInt32)}
+		if h.every > 0 {
+			wake := prefix + "wake-up-inactive." + h.name
+			x.WakeEvery = s.number(wake+"-every", h.every, 0, math.MaxInt32)
+			x.WakeFor = s.number(wake+"-for", h.awake, 0, math.MaxInt32)
+			x.MostAwakened = s.number(wake+"-max-per-tick", h.most, 0, math.MaxInt32)
+		}
+		a.Herds[h.name] = x
+	}
+	return a
+}
+
 func (s *settings) spawning() Spawning {
 	const prefix = "entities.spawning."
 	sp := Spawning{
 		Limits: map[string]int{}, Ticks: map[string]int{}, Despawn: map[string]DespawnRange{},
 		PerPlayer: s.flag(prefix+"per-player-mob-spawns", true),
 		Range:     s.number(prefix+"mob-spawn-range", 8, 0, math.MaxInt32),
+		CountAll:  s.flag(prefix+"count-all-mobs-for-spawning", false),
 		MaxLight:  s.optional(prefix+"monster-spawn-max-light-level", byGame, 0),
 	}
 	for _, c := range []struct {

@@ -254,6 +254,23 @@ public final class Connections implements PacketPort.Receiver {
         }
     }
 
+    /** The one that a plugin means when it has the official object. */
+    PlayerConnection of(Object connection) {
+        for (PlayerConnection candidate : open.values()) {
+            if (candidate.connection == connection) {
+                return candidate;
+            }
+        }
+        throw new IllegalStateException("this player is not connected any more");
+    }
+
+    void watch(UUID player) {
+        PlayerConnection connection = players.get(player);
+        if (connection != null) {
+            connection.watch();
+        }
+    }
+
     /** The Connection of a player, or null when the core has none for him. */
     Object connectionOf(UUID player) {
         PlayerConnection connection = players.get(player);

@@ -159,7 +159,7 @@ func testScholar(t *testing.T, k *kit) {
 	alice.must("close", alice.CloseWindow())
 	works("reading")
 	alice.must("turn the page", alice.Choose(2))
-	if k.version != "1.21.11" {
+	if k.version >= "26.3" { // before that, every lectern of an event had a block
 		r.says("turned RIGHT 1 2 WRITTEN_BOOK")
 	}
 	alice.must("take the book", alice.Choose(3))

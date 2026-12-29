@@ -42,7 +42,7 @@ var everyEvent = []event.Event{
 	&event.VehicleDestroy{}, &event.EntityPlace{}, &event.ItemWear{}, &event.PlayerExperience{}, &event.EntityEffect{}, &event.Cloud{}, &event.Weather{},
 	&event.PrepareResult{}, &event.Enchant{}, &event.PlayerSwing{}, &event.ItemFate{}, &event.EntityPose{}, &event.PlayerOpenSign{}, &event.Cook{},
 	&event.Brew{}, &event.PortalCreate{}, &event.ClientState{}, &event.PlayerBedLeave{}, &event.CauldronLevel{}, &event.EntityPush{},
-	&event.PlayerJump{}, &event.GearChange{}, &event.PlayerSpawnPlace{}, &event.PlayerVelocity{},
+	&event.PlayerJump{}, &event.GearChange{}, &event.PlayerSpawnPlace{}, &event.PlayerConfigured{}, &event.PlayerVelocity{},
 	&event.SpawnerSpawn{}, &event.BlockCook{}, &event.EntityZap{}, &event.GameNoise{}, &event.BlockHears{}, &event.SculkBloom{},
 }
 

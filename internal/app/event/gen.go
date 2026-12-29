@@ -153,6 +153,7 @@ const (
 	KindGameNoise               Kind = 225
 	KindBlockHears              Kind = 226
 	KindSculkBloom              Kind = 227
+	KindPlayerConfigured        Kind = 235
 )
 
 func (c *Cancel) SetCancelled(v bool) { c.Cancelled = v }
@@ -1659,3 +1660,18 @@ type SculkBloom struct { // event 227
 }
 
 func (*SculkBloom) Kind() Kind { return KindSculkBloom }
+
+type PlayerConfigured struct { // event 235
+	Profile     Profile
+	Address     string
+	Host        string
+	Transferred bool
+	Fresh       bool
+	Locale      string
+	Left        bool
+	View        int32
+	At          Loc        // mut
+	Kick        *text.Text // mut
+}
+
+func (*PlayerConfigured) Kind() Kind { return KindPlayerConfigured }

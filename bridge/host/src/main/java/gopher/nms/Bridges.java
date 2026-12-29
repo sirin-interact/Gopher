@@ -76,6 +76,11 @@ public final class Bridges {
         return fromOfficial(stack).getItemMeta();
     }
 
+    /** Every stack of the API is one of ours inside. */
+    public static Object same(ItemStack stack) {
+        return Stacks.unwrap(stack);
+    }
+
     public static Object copy(ItemStack stack) {
         return Stacks.unwrap(stack).clone();
     }

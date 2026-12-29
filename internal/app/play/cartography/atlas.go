@@ -57,6 +57,8 @@ type Options struct {
 	Log   tick.Logger
 	// Level returns an open level, or nil.
 	Level func(key.Key) *tick.Level
+	// Frames returns what the owner has decided about maps in item frames. Nil stands for the usual.
+	Frames func(key.Key) Frames
 	// Encode makes a frame of a message. The worker is one of the pool, or 0 for the tick goroutine.
 	Encode func(worker int, m out.Message) *buf.Frame
 	// Watchers calls f with the bodies of all players who see an entity.
@@ -69,6 +71,15 @@ type Options struct {
 	// Seek looks for what a map leads to and calls done on the tick goroutine, or never when it cannot. It may be nil.
 	Seek func(dim key.Key, zoom uint8, q chart.Quest, done func(*port.Found))
 }
+
+// Frames is about the maps in the item frames of a dimension.
+type Frames struct {
+	Marks int // the most of them that a map shows
+	Every int // ticks between two updates
+}
+
+// UsualFrames are those without other settings.
+var UsualFrames = Frames{Marks: 128, Every: framesEvery}
 
 // Atlas knows the maps that somebody uses.
 type Atlas struct {

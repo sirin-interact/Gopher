@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // loadMob gives a loaded being its logic and look.
@@ -22,6 +23,12 @@ func (s *Entities) loadMob(e *entity.Entity, c *nbt.Compound) {
 	}
 	m.Stays, _ = c.Bool("PersistenceRequired")
 	m.Still, _ = c.Bool("NoAI")
+	if aware, said := c.Bool(savedAware); said {
+		m.Dull = !aware
+	}
+	if why, said := c.String(savedReason); said {
+		m.wild = why == string(Naturally) || why == grownWith
+	}
 	m.Invulnerable, _ = c.Bool("Invulnerable")
 	m.Air, m.Fire, m.DeadFor = number(c, "Air", fullAir), number(c, "Fire", 0), number(c, "DeathTime", 0)
 	m.Fallen = decimal(c, "fall_distance", 0)
@@ -118,6 +125,7 @@ func (m *Mob) save(s *Entities, e *entity.Entity, c *nbt.Compound) {
 	note(c, "Invulnerable", switched(m.Invulnerable), !m.Invulnerable)
 	note(c, "PersistenceRequired", switched(m.Stays), !m.Stays)
 	note(c, "NoAI", switched(m.Still), !m.Still)
+	note(c, savedAware, switched(!m.Dull), !m.Dull)
 	if list := m.Attributes.save(); list.Len() > 0 {
 		c.Put("attributes", list)
 	} else {
@@ -224,7 +232,13 @@ func isPlayer(e *entity.Entity) bool {
 // they ride.
 func (s *Entities) SaveChunk(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
 	var list []*nbt.Compound
+	most, count := s.rooms[l.Index].saved, map[registry.ID]int32{}
 	for _, e := range l.Ents.InChunk(p) {
+		if limit, limited := most[e.Type]; limited {
+			if count[e.Type]++; count[e.Type] > limit {
+				continue
+			}
+		}
 		if hasEntry(l, e) && !Fleeting(e) {
 			list = append(list, s.Save(e))
 		}

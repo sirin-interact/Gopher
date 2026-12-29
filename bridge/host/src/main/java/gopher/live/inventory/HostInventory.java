@@ -24,11 +24,29 @@ import org.bukkit.inventory.ItemStack;
 
 /** An inventory in the core: of a block, of an entity, or made by a plugin. */
 public abstract class HostInventory extends SlotInventory {
+    /** No number of the core. */
+    private static final int OUTSIDE = -1;
+
     private int id;
     private InvInfo info;
     private InventoryType type;
     private InventoryHolder holder;
     private Component title;
+    /** Where the items are when the core does not have them, or null. */
+    private SlotSource source;
+
+    /** For one that a plugin has made around an object of the official server. */
+    public void describe(SlotSource source) {
+        this.source = source;
+        type = source.type();
+        id = OUTSIDE;
+        info = new InvInfo(type.name(), source.size(), OUTSIDE, null, null, OUTSIDE);
+        setMaxStackSize(source.largestStack());
+    }
+
+    public final SlotSource source() {
+        return source;
+    }
 
     void describe(int id, InvInfo info, InventoryType type, InventoryHolder holder, Component title) {
         this.id = id;
@@ -36,6 +54,13 @@ public abstract class HostInventory extends SlotInventory {
         this.type = type;
         this.holder = holder;
         this.title = title;
+    }
+
+    /** The core does not say to whom the crafting grid beside the inventory of a player belongs. */
+    final void belongsTo(InventoryHolder owner) {
+        if (holder == null) {
+            holder = owner;
+        }
     }
 
     public final int id() {
@@ -95,12 +120,21 @@ public abstract class HostInventory extends SlotInventory {
 
     @Override
     protected HostStack read(int slot) {
+        if (source != null) {
+            return source.read(slot);
+        }
         return Stacks.fromWire(ask(number -> Live.core().invGet(number, slot), Item.EMPTY));
     }
 
     @Override
     protected List<HostStack> readAll() {
         List<HostStack> all = new ArrayList<>(getSize());
+        if (source != null) {
+            for (int i = 0; i < getSize(); i++) {
+                all.add(source.read(i));
+            }
+            return all;
+        }
         for (Item item : ask(Live.core()::invAll, Collections.nCopies(getSize(), Item.EMPTY))) {
             all.add(Stacks.fromWire(item));
         }
@@ -109,11 +143,21 @@ public abstract class HostInventory extends SlotInventory {
 
     @Override
     protected void write(int slot, ItemStack item) {
-        tell(number -> Live.core().invSet(number, slot, Stacks.toWire(item)));
+        if (source != null) {
+            source.write(slot, item);
+        } else {
+            tell(number -> Live.core().invSet(number, slot, Stacks.toWire(item)));
+        }
     }
 
     @Override
     protected void writeAll(List<ItemStack> items) {
+        if (source != null) {
+            for (int i = 0; i < items.size(); i++) {
+                source.write(i, items.get(i));
+            }
+            return;
+        }
         tell(number -> Live.core().invSetAll(number, items.stream().map(Stacks::toWire).toList()));
     }
 
@@ -124,14 +168,17 @@ public abstract class HostInventory extends SlotInventory {
 
     @Override
     public List<HumanEntity> getViewers() {
+        if (source != null) {
+            return source.viewers();
+        }
         return new ArrayList<>(Live.players().of(ask(Live.core()::invViewers, new int[0])));
     }
 
     /** Blocks and entities are looked up when somebody asks, because they come and go. */
     @Override
     public InventoryHolder getHolder(boolean snapshot) {
-        if (holder != null) {
-            return holder;
+        if (holder != null || source != null) {
+            return source == null ? holder : source.holder();
         }
         if (info.holder() >= 0) {
             return Live.entities().byId(info.holder()) instanceof InventoryHolder entity ? entity : null;
@@ -150,12 +197,13 @@ public abstract class HostInventory extends SlotInventory {
 
     @Override
     public boolean equals(Object other) {
-        return other instanceof HostInventory inventory && inventory.id == id;
+        return other instanceof HostInventory inventory && inventory.id == id
+                && (source == null ? inventory.source == null : inventory.source != null && inventory.source.container() == source.container());
     }
 
     @Override
     public int hashCode() {
-        return id;
+        return source == null ? id : System.identityHashCode(source.container());
     }
 
     @Override

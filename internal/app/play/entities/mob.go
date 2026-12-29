@@ -23,9 +23,12 @@ type Mob struct {
 	meal   item.Stack // that was used for it
 	Stays  bool       // never vanishes by itself
 	Still  bool       // has no will of its own
+	Dull   bool       // does nothing by itself, but moves when something else moves it
+	wild   bool       // it appeared by itself
 	Nature nature     // what only its species has, such as *Sheep, or nil
 
 	kind   *species // nil for beings that only stand there
+	awake  uint64   // tick until which it does not doze
 	mind   mind
 	eyes   float32 // height above its feet
 	powers powers
@@ -114,6 +117,7 @@ type thought struct {
 	far   float64 // squared distance to near
 	asked bool    // whether near is known
 
+	sleeps bool // no player is near, so it only looks after its body
 	looked bool // for a way, in the goal that begins
 	aimed  bool // at somebody, in the same way
 }
@@ -149,10 +153,13 @@ func (m *Mob) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent 
 	if m.kind == nil && m.pause == 0 && !m.Dead() {
 		return dst
 	}
-	e.Next = e.Body
 	t := &w.now
-	*t = thought{w: w, e: e, m: m, b: &e.Next, dst: append(dst, moved(e))}
-	t.live()
+	*t = thought{w: w, e: e, m: m, b: &e.Next, dst: dst}
+	if t.sleeps = m.kind != nil && t.dozes(); !t.sleeps || !t.nap() {
+		e.Next = e.Body
+		t.dst = append(t.dst, moved(e))
+		t.live()
+	}
 	if len(m.deeds) > 0 {
 		t.dst = append(t.dst, tick.Intent{Kind: tick.Custom, Do: m.work})
 	}
@@ -194,11 +201,22 @@ func (t *thought) live() {
 		t.suffer(rests)
 	}
 	b.Vel = halted(b.Vel)
-	if !m.Dead() && !m.Still {
+	switch {
+	case t.sleeps:
+		t.labors()
+		t.startles()
+	case m.Dead(), m.Still:
+	case m.Dull:
+		t.gait.jump = w.room.set.DullSwim && swimming(t) && m.mind.dice.share() < 0.8
+	default:
 		t.think()
 	}
 	if e.Vehicle != 0 {
 		return // it goes where its vehicle goes
+	}
+	if m.Still {
+		t.hold()
+		return
 	}
 	if g := &t.gait; rests && g.ahead == 0 && g.side == 0 && !g.jump && b.Vel == m.rest.speed {
 		t.crowd()
@@ -224,6 +242,18 @@ func (t *thought) live() {
 	t.bear(&f)
 	t.settleDown()
 	t.crowd()
+}
+
+// hold is what remains of a tick for a being without a will of its own: nothing moves it, and it does not even fall.
+func (t *thought) hold() {
+	speed := overlay(t.b.Vel, airDrag, airDrag, airDrag)
+	f := t.w.feel(t.e, &drift{}, geom.Vec3{})
+	if f.noticed {
+		t.plan(deed{do: feelsBlocks})
+	}
+	t.bear(&f)
+	t.crowd()
+	t.b.Vel = speed
 }
 
 // land follows a fall and hurts the being when it ends.
@@ -452,7 +482,7 @@ const (
 
 // crowd pushes a being away from those it overlaps, and hurts it where too many are in one place.
 func (t *thought) crowd() {
-	if t.m.Dead() || t.climbs(t.b) {
+	if t.sleeps || t.m.Dead() || t.climbs(t.b) {
 		return
 	}
 	others, most, pushed := int32(0), t.w.room.cramming, t.w.room.set.Pushes
@@ -460,7 +490,7 @@ func (t *thought) crowd() {
 		if o == t.e || !pushes(o) || o.Vehicle == t.e.ID || t.e.Vehicle != 0 && o.Vehicle == t.e.Vehicle {
 			return true
 		}
-		if others++; others <= pushed {
+		if others++; others <= pushed && (isPlayer(o) || !t.w.room.set.OnlyPlayersPush) {
 			t.b.Vel = plus(t.b.Vel, apart(t.b.Pos, o.Body.Pos, shove))
 		}
 		return others < max(most, pushed)

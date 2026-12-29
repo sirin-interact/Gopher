@@ -144,7 +144,7 @@ func (b *Bot) play(id int32) error {
 	if b.state == layout.Configuration {
 		return b.configuring(name)
 	}
-	if !b.joined && name != "login" {
+	if !b.joined && name != "login" && name != "disconnect" {
 		return unexpected(name, "before login")
 	}
 	if b.bundle >= 0 && name != "bundle_delimiter" {

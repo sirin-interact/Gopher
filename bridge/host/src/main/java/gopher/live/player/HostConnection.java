@@ -1,5 +1,6 @@
 package gopher.live.player;
 
+import com.destroystokyo.paper.ClientOption;
 import gopher.boot.HostContext;
 import io.papermc.paper.connection.PlayerGameConnection;
 import java.net.InetSocketAddress;
@@ -39,6 +40,11 @@ public abstract class HostConnection implements PlayerGameConnection {
     @Override
     public boolean isTransferred() {
         return false;
+    }
+
+    @Override
+    public <T> T getClientOption(ClientOption<T> option) {
+        return player.getClientOption(option);
     }
 
     @Override

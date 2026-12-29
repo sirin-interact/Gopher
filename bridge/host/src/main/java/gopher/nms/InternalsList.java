@@ -76,6 +76,11 @@ public final class InternalsList {
         return needsInternals(plugin) || BETTER_WITH.equals(lines.getProperty(plugin));
     }
 
+    /** Whether they are here for others, while this plugin is known to work without them. */
+    public boolean hides(String plugin) {
+        return Internals.exist() && WITHOUT.equals(lines.getProperty(plugin));
+    }
+
     /** Plugins that nobody has tried need them when they name any. */
     boolean mayNeedInternals(String plugin) {
         return lines.getProperty(plugin, WITH).equals(WITH);

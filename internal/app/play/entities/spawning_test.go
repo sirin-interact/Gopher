@@ -220,7 +220,7 @@ func TestSlimeChunks(t *testing.T) {
 	n := 0
 	for x := range int32(200) {
 		for z := range int32(200) {
-			if slimy(12345, x-100, z-100) {
+			if slimy(12345, slimeSalt, x-100, z-100) {
 				n++
 			}
 		}

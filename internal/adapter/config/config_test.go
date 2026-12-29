@@ -133,7 +133,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 			t.Errorf("%s %s=%s: is listed as %s, but changed the result: %v", file, key, value, class, changed)
 		}
 	}
-	if count["honoured"] != 46+55+114 || count["silent"] != 7+20+11+4+6 {
+	if count["honoured"] != 46+59+174 || count["silent"] != 7+20+15+4+6 {
 		t.Errorf("unexpected number of keys: %v", count)
 	}
 	for _, table := range []struct {
@@ -142,11 +142,11 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 		count        int
 	}{
 		{"server.properties", "", unsupported.properties, 19},
-		{"global", "", unsupported.global, 52},
-		{"world", "", unsupported.world, 175},
+		{"global", "", unsupported.global, 48},
+		{"world", "", unsupported.world, 106},
 		{"bukkit", "", unsupported.bukkit, 3},
 		{"spigot", "", unsupported.spigot, 6},
-		{"spigot", "world-settings.default.", unsupported.spigotWorld, 55},
+		{"spigot", "world-settings.default.", unsupported.spigotWorld, 27},
 	} {
 		n := 0
 		eachLeaf(table.prefix, table.root, func(key string, leaf *yaml.Node) {
@@ -261,13 +261,13 @@ func TestWorldFiles(t *testing.T) {
 	folder := files{
 		"server.properties": "white-list=false\n",
 		worldPath:           "chunks: {view-distance: 6, simulation-distance: 5}\n",
-		former:              "chunks: {view-distance: 3}\ntick-rates: {mob-spawner: 9}\n",
+		former:              "chunks: {view-distance: 3}\ntick-rates: {container-update: 9}\n",
 	}
 	c, log := folder.load(t)
 	if w := world(t, c, "world", place, former); w.ViewDistance != 3 || w.SimulationDistance != 5 {
 		t.Errorf("former place: got %+v", w)
 	}
-	if len(log.warn) != 1 || !strings.HasSuffix(log.warn[0], "tick-rates.mob-spawner in "+former) {
+	if len(log.warn) != 1 || !strings.HasSuffix(log.warn[0], "tick-rates.container-update in "+former) {
 		t.Errorf("got %q", log.warn)
 	}
 	folder[place] = "chunks: {view-distance: 4}\n"
@@ -576,21 +576,25 @@ func TestReplyToUnknownCommands(t *testing.T) {
 func TestManyChangesAreNamedOnce(t *testing.T) {
 	_, log := files{
 		"server.properties": "white-list=false\nenable-query=true\n",
-		"spigot.yml": "world-settings:\n  default:\n    entity-activation-range: {animals: 16, monsters: 24, raiders: 48, misc: 8}\n    nerf-spawner-mobs: true\n" +
-			"  world_nether:\n    entity-activation-range: {water: 8}\n",
+		worldPath:           "entities: {spawning: {wandering-trader: {spawn-chance-max: 1, spawn-chance-min: 1, spawn-day-length: 1}}}\n",
+		"spigot.yml":        "world-settings:\n  default:\n    below-zero-generation-in-existing-chunks: false\n  world_nether:\n    seed-village: 5\n",
 	}.load(t)
-	want := "These changed settings have no effect in Gopher: enable-query in server.properties; world-settings.default.entity-activation-range.*, " +
-		"world-settings.default.nerf-spawner-mobs, world-settings.world_nether.entity-activation-range.water in spigot.yml"
+	want := "These changed settings have no effect in Gopher: enable-query in server.properties; entities.spawning.wandering-trader.* in config/paper-world-defaults.yml; " +
+		"world-settings.default.below-zero-generation-in-existing-chunks, world-settings.world_nether.seed-village in spigot.yml"
 	if len(log.warn) != 1 || log.warn[0] != want {
 		t.Errorf("got %q", log.warn)
 	}
 }
 
-func TestHelpIsNamed(t *testing.T) {
+func TestHelpNeedsPlugins(t *testing.T) {
 	for content, want := range map[string]string{
 		"# nothing but comments\n": "", "ignore-plugins: [All]\ngeneral-topics: {Rules: {}}\n": "ignore-plugins, general-topics in help.yml", "a: b: c\n": "help.yml: ",
 	} {
-		_, log := files{"server.properties": "white-list=false\n", "help.yml": content}.load(t)
+		c, log := files{"server.properties": "white-list=false\n", "help.yml": content}.load(t)
+		if len(log.warn) > 0 {
+			t.Errorf("%q: got %q although there may be plugins", content, log.warn)
+		}
+		c.WithoutPlugins()
 		if want == "" && len(log.warn) > 0 || want != "" && (len(log.warn) != 1 || !strings.Contains(log.warn[0], want)) {
 			t.Errorf("%q: got %q", content, log.warn)
 		}

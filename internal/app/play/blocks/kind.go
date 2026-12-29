@@ -184,6 +184,9 @@ func (b *Blocks) learnKinds() {
 			unknown[info.Class] = true
 			b.env.Log.Warnf("Blocks of class %s have no behaviour yet, %s and others like it only stand still", info.Class, info.Key)
 		}
+		if slices.Contains(b.env.Frozen, info.Class) {
+			freeze(&behave)
+		}
 		k.behavior, k.id, k.base, k.entityType = behave, registry.ID(i), info.Default, info.Entity
 		if k.entity == nil && info.Entity != registry.None {
 			k.entity = plainEntity
@@ -195,6 +198,11 @@ func (b *Blocks) learnKinds() {
 	b.learnAging()
 	b.learnForms()
 	b.learnBlooms()
+}
+
+// freeze takes away what makes a block react to those next to it.
+func freeze(b *behavior) {
+	b.place, b.shape, b.update, b.stands, b.placed, b.removed, b.tick, b.inside = nil, nil, nil, nil, nil, nil, nil, nil
 }
 
 func (b *Blocks) stateOf(name any, fallback state) state {

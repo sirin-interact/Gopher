@@ -181,8 +181,8 @@ func (s *Entities) gloomOf(dimension registry.ID) gloom {
 }
 
 // slimy reports whether slimes live deep below a chunk.
-func slimy(seed int64, x, z int32) bool {
-	start := seed + int64(x*x*4987142) + int64(x*5947611) + int64(z*z)*4392871 + int64(z*389711) ^ 987234911
+func slimy(seed, salt int64, x, z int32) bool {
+	start := seed + int64(x*x*4987142) + int64(x*5947611) + int64(z*z)*4392871 + int64(z*389711) ^ salt
 	r := newJavaRandom(start)
 	return r.below(10) == 0
 }

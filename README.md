@@ -91,19 +91,19 @@ Terrain works the same way: Mojang's generator runs in a second JVM that exits w
 
 ## Plugins
 
-We ran 67 popular plugins on a real server and had bots use them: buy from a shop, roll back griefing, log in, claim land. 50 work, 5 work in part, 12 don't.
+We ran 67 popular plugins on a real server and had bots use them: buy from a shop, roll back griefing, log in, claim land. 54 work, 5 work in part, 8 don't.
 
 | | Working |
 |---|---|
 | Permissions, economy, chat | LuckPerms, Vault, EssentialsX, PlaceholderAPI, PlayerPoints, CarbonChat, LPC, InteractiveChat |
 | Protection, moderation | WorldGuard, GriefPrevention, Towny, CoreProtect, LibertyBans, AuthMe, Grimac |
-| Building, worlds | WorldEdit, Multiverse-Core, Chunky, HuskHomes |
-| Gameplay | Skript, AuraSkills, LevelledMobs, SmartSpawner, LifeStealZ, QuickShop, ChestShop, CrazyCrates, DeluxeMenus, zMenu, Parkour |
+| Building, worlds | WorldEdit, FastAsyncWorldEdit, Multiverse-Core, Chunky, HuskHomes |
+| Gameplay | Skript, AuraSkills, LevelledMobs, SmartSpawner, LifeStealZ, QuickShop, ChestShop, CrazyCrates, DeluxeMenus, zMenu, GSit, InvSee++, Parkour |
 | Packets, display | ProtocolLib, PacketEvents, ViaVersion, TAB, FancyNpcs, FancyHolograms, NBT-API, SimpleScore |
-| Other | Geyser, DiscordSRV, Simple Voice Chat, SkinsRestorer, Votifier, Plan, MiniMOTD |
+| Other | Geyser, Floodgate, BedrockParity, DiscordSRV, Simple Voice Chat, SkinsRestorer, Votifier, Plan, MiniMOTD |
 
 - In part: BentoBox, BlueMap, CrateReloaded, ScreamingBedWars, VeinMiner
-- Not yet: FastAsyncWorldEdit, InvSee++, GSit, Orebfuscator, BedrockParity
+- Not yet: Orebfuscator
 - Abandoned, or without a release for 26.4.1: DecentHolograms, BedWars1058, EzChestShop, Themis, ZNPCsPlus, Novaconomy, ServerUtils
 
 The bots check what a plugin is mainly used for, not every setting. If yours misbehaves, open an issue with its name and version.
@@ -135,7 +135,7 @@ The first start copies the world to `.gopher/backups`, converts it if necessary,
 ## What's missing
 
 - Raids, the wither and the dragon fight, and the AI of some mobs
-- Some settings of Paper, such as entity activation ranges. The server names those you have changed at startup.
+- Some settings of Paper, such as the seeds of structures. The server names those you have changed at startup.
 - macOS builds exist but are barely tested
 
 ## Development

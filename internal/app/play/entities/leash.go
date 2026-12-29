@@ -210,13 +210,13 @@ func (s *Entities) tug(r *room, t *lead) {
 	}
 	d := geom.Vec3{X: t.holder.Body.Pos.X - e.Body.Pos.X, Y: t.holder.Body.Pos.Y - e.Body.Pos.Y, Z: t.holder.Body.Pos.Z - e.Body.Pos.Z}
 	far := math.Sqrt(d.X*d.X + d.Y*d.Y + d.Z*d.Z)
-	if far > leadBreaks {
+	if far > r.set.Lead {
 		if s.loosen(r, e, nil, TooLong, false, drops) {
 			s.sound(r.Level, e.Body.Pos, "minecraft:item.lead.break", sourceNeutral, 1, 1)
 		}
 		return
 	}
-	if far <= leadPulls || e.Vehicle != 0 {
+	if far <= min(leadPulls, r.set.Lead/2) || e.Vehicle != 0 {
 		return
 	}
 	if m, ok := e.Logic.(*Mob); ok && m.kind == nil {

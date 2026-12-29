@@ -33,6 +33,14 @@ func (g *Game) addAtlas() {
 			}
 			return nil
 		},
+		Frames: func(dim key.Key) cartography.Frames {
+			for l := range g.all() {
+				if l.dim.Key == dim && l.settings.Frames.Every > 0 {
+					return l.settings.Frames
+				}
+			}
+			return cartography.UsualFrames
+		},
 		Read:       func(name key.Key) (*nbt.Compound, error) { return g.levels.Saved(g.levels.first, name) },
 		Background: g.opt.Background, Post: g.opt.Engine.Post,
 	}
@@ -88,7 +96,7 @@ func (g *Game) seeker(t port.Treasurer) func(key.Key, uint8, chart.Quest, func(*
 // treasure makes a map in a chest lead somewhere, in worlds that have structures.
 func (g *Game) treasure(at blocks.Place, st item.Stack, want loot.Treasure) item.Stack {
 	name := g.data.Items[st.Item].Key
-	if maker, _ := g.levels.generator(at.Level.Dim); !g.levels.structures || maker != g.opt.Terrain || !strings.HasSuffix(string(name), "map") {
+	if maker, _ := g.levels.generator(at.Level.Dim); !g.levels.structures || g.land(at.Level).settings.NoTreasure || maker != g.opt.Terrain || !strings.HasSuffix(string(name), "map") {
 		return st
 	}
 	return g.atlas.Lead(st, at.Level.Dim.Key, want.Zoom, chart.Quest{From: at.Pos, Destination: want.Destination, Decoration: want.Decoration, Radius: want.Radius, Fresh: want.Fresh})

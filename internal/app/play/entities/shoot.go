@@ -171,7 +171,7 @@ func (s *Entities) ShootFrom(by *entity.Entity, x Shot, lift float32) *entity.En
 	yaw, pitch := float64(look.Yaw+x.Turn)*math.Pi/180, float64(look.Pitch)*math.Pi/180
 	x.Way = geom.Vec3{X: -math.Sin(yaw) * math.Cos(pitch), Y: -math.Sin(pitch - float64(lift)*math.Pi/180), Z: math.Cos(yaw) * math.Cos(pitch)}
 	e := s.Shoot(s.Level(by), x)
-	if e != nil {
+	if e != nil && !s.roomOf(by).set.LooseShots {
 		known := by.Body.Vel
 		if p, ok := by.Logic.(*Player); ok {
 			known = p.went

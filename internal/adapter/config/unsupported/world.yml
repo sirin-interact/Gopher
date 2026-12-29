@@ -1,59 +1,21 @@
 chunks:
   delay-chunk-unloads-by: 10s
-  entity-per-chunk-save-limit:
-    arrow: -1
-    ender_pearl: -1
-    experience_orb: -1
-    fireball: -1
-    small_fireball: -1
-    snowball: -1
   fixed-chunk-inhabited-time: -1
   unload-frozen-chunks: false
 collisions:
   allow-player-cramming-damage: false
   allow-vehicle-collisions: true
   fix-climbing-bypassing-cramming-rule: false
-  only-players-collide: false
 command-blocks:
   force-follow-perm-level: true
   permissions-level: 2
   time-format-pattern: default
 entities:
-  activation-range: !together
-    animals: 32
-    flying-monsters: 32
-    ignore-spectators: false
-    misc: 16
-    monsters: 32
-    raiders: 64
-    tick-inactive-villagers: true
-    villagers: 32
-    villagers-active-for-panic: true
-    villagers-work-immunity-after: 100
-    villagers-work-immunity-for: 20
-    wake-up-inactive:
-      animals-every: 1200
-      animals-for: 100
-      animals-max-per-tick: 4
-      flying-monsters-every: 200
-      flying-monsters-for: 100
-      flying-monsters-max-per-tick: 8
-      monsters-every: 400
-      monsters-for: 100
-      monsters-max-per-tick: 8
-      villagers-every: 600
-      villagers-for: 100
-      villagers-max-per-tick: 4
-    water: 16
-  armor-stands:
-    tick: true
   behavior:
     allow-spider-world-border-climbing: true
-    baby-zombie-movement-modifier: 0.5
     cooldown-failed-beehive-releases: true
     disable-chest-cat-detection: false
     disable-creeper-lingering-effect: false
-    disable-player-crits: false
     door-breaking-difficulty:
       husk: [HARD]
       vindicator: [NORMAL, HARD]
@@ -61,12 +23,10 @@ entities:
       zombie_villager: [HARD]
       zombified_piglin: [HARD]
     ender-dragons-death-always-places-dragon-egg: false
-    experience-merge-max-value: -1
     inactive-mob-goal-selector-throttle-rate: disabled
     mobs-can-always-pick-up-loot:
       skeletons: false
       zombies: false
-    only-merge-items-horizontally: false
     parrots-are-unaffected-by-player-movement: false
     phantoms-do-not-spawn-on-creative-players: true
     phantoms-only-attack-insomniacs: true
@@ -85,7 +45,6 @@ entities:
     player-insomnia-start-ticks: 72000
     should-remove-dragon: false
     stuck-entity-poi-retry-delay: 200
-    zombie-aggressive-towards-villager: true
     zombie-villager-infection-chance: default
     zombies-target-turtle-eggs: true
   markers:
@@ -99,8 +58,6 @@ entities:
     boosted-hatch-time: default
     hatch-time: default
   spawning:
-    all-chunks-are-slime-chunks: false
-    count-all-mobs-for-spawning: false
     despawn-range-shape: ELLIPSOID
     despawn-time:
       llama_spit: disabled
@@ -117,17 +74,6 @@ entities:
       enabled: true
       nerf: false
     scan-for-legacy-ender-dragon: true
-    skeleton-horse-thunder-spawn-chance: default
-    slime-chunk-seed: default
-    slime-spawn-height:
-      slime-chunk:
-        maximum: 40.0
-      surface-biome:
-        maximum: 70.0
-        minimum: 50.0
-    spawner-mobs:
-      nerf: false
-      nerfed-should-jump: false
     wandering-trader: !together
       spawn-chance-failure-increment: 25
       spawn-chance-max: 75
@@ -146,7 +92,6 @@ entities:
     other: default
     player: default
 environment:
-  disable-explosion-knockback: false
   fix-missing-tree-snow: false
   frosted-ice:
     delay:
@@ -156,7 +101,6 @@ environment:
   generate-flat-bedrock: false
   locate-structures-outside-world-border: false
   treasure-maps: !together
-    enabled: true
     find-already-discovered:
       loot-tables: default
       villager-trade: false
@@ -164,39 +108,18 @@ environment:
 feature-seeds:
   features: {}
   generate-random-seeds-for-all: false
-fishing-time-range:
-  maximum: 600
-  minimum: 100
 fixes:
   disable-unloaded-chunk-enderpearl-exploit: false
-  falling-block-height-nerf: disabled
   fix-items-merging-through-walls: false
-  prevent-tnt-from-moving-in-water: false
   split-overstacked-loot: true
-  tnt-entity-height-nerf: disabled
 hopper:
   can-load-chunks: false
-  ignore-occluding-blocks: false
-lootables: !together
-  auto-replenish: false
-  max-refills: -1
-  refresh-max: 2d
-  refresh-min: 12h
-  reset-seed-on-fill: true
-  restrict-player-reloot: true
-  restrict-player-reloot-time: disabled
+lootables:
   retain-unlooted-shulker-box-loot-table-on-non-player-break: true
-maps: !together
-  item-frame-cursor-limit: 128
-  item-frame-map-cursor-update-interval: 50
-  item-frame-map-update-interval: 10
 misc:
   allow-remote-ender-dragon-respawning: false
   disable-end-credits: false
-  disable-relative-projectile-velocity: false
-  disable-sprint-interruption-on-attack: false
   legacy-ender-pearl-behavior: false
-  max-leash-distance: default
   show-sign-click-command-failure-msgs-to-player: false
   sound-radius:
     dragon-death: 0
@@ -213,8 +136,6 @@ tick-rates:
     villager:
       validatenearbypoi: -1
   container-update: 1
-  hanging-entity-check: 100
-  mob-spawner: 1
   sensor:
     villager:
       secondarypoisensor: 40

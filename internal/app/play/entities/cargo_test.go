@@ -4,12 +4,14 @@ import (
 	"math/rand/v2"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -306,4 +308,35 @@ func TestNothingIsDoubled(t *testing.T) {
 			t.Fatalf("after %d steps there are %d emeralds", step, sum)
 		}
 	}
+}
+
+func TestVehiclesGetNewLoot(t *testing.T) {
+	stores := &testStores{}
+	b := newMeadow(t, func(e *Env) {
+		e.Stores = stores
+		decided(func(set *Settings) { set.Refills = loot.Refills{On: true, Most: 1, Again: true} })(e)
+	})
+	stores.b = b
+	p, _ := b.join("Anna", 0.5, 64, 2.5)
+	e, err := b.Load(nbt.NewCompound().Put("id", "minecraft:chest_minecart").Put("Pos", doubles(geom.Vec3{X: 0.5, Y: 64, Z: 0.5})).Put("LootTable", "minecraft:chests/abandoned_mineshaft"))
+	if err != nil || b.Enter(e, b.level) != nil {
+		t.Fatal(err)
+	}
+	for want := range 2 {
+		b.Interact(p, e, Touch{})
+		equal(t, "rolls", stores.loot, want+1)
+		b.Cargo(e)
+		time.Sleep(2 * time.Millisecond)
+		if e, err = b.Load(b.Save(e)); err != nil { // what a restart does to it
+			t.Fatal(err)
+		}
+		for _, old := range b.of("chest_minecart") {
+			b.exit(old, entity.Unloaded)
+		}
+		if err := b.Enter(e, b.level); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.Interact(p, e, Touch{})
+	equal(t, "rolls after the last refill", stores.loot, 2)
 }
