@@ -14,11 +14,13 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -40,6 +42,7 @@ func (g *Game) addCommands() {
 			Ops: o.Lists.Ops, Whitelist: o.Lists.Whitelist, Bans: o.Lists.Bans, AddressBans: o.Lists.AddressBans,
 			Door: keeper{g}, Profiles: profiles{g}, OpLevel: o.OpLevel,
 		},
+		Parts: g.parts(),
 	}
 	g.commands = cmds.New(env)
 	if err := g.commands.AddAliases(o.Aliases); err != nil {
@@ -149,8 +152,33 @@ func (p population) CustomName(e *entity.Entity) (text.Text, bool) {
 	return *name, true
 }
 
-func (population) Advanced(cmds.Player, key.Key, string) bool          { return false }
-func (population) Passes(*entity.Entity, key.Key) (passes, known bool) { return false, false }
+func (population) Advanced(cmds.Player, key.Key, string) bool { return false }
+
+// Passes reports whether an entity passes a predicate of the datapacks.
+func (p population) Passes(e *entity.Entity, name key.Key) (passes, known bool) {
+	test, err := p.goods.Loot.Predicate(name)
+	l := p.entities.Level(e)
+	if err != nil || l == nil {
+		return false, err == nil
+	}
+	sky := heavens{p.Game}
+	return test(&loot.Context{
+		Rand: p.rand, At: block.At(e.Body.Pos), World: place{l}, This: p.entities.About(e), Rain: sky.Raining(l), Thunder: sky.Thundering(l),
+	}), true
+}
+
+// place is a level as predicates see it.
+type place struct{ *tick.Level }
+
+func (l place) Block(p geom.BlockPos) (registry.State, bool) { return l.Blocks.Get(p) }
+
+func (l place) Biome(p geom.BlockPos) registry.ID {
+	c := l.Blocks.Column(p.Chunk())
+	if c == nil || p.Y < l.Dim.MinY || p.Y >= l.Dim.MinY+16*l.Dim.Sections {
+		return registry.None
+	}
+	return c.Biome(p.X, p.Y, p.Z)
+}
 
 func (p population) Save(e *entity.Entity) *nbt.Compound {
 	if who, ok := e.Logic.(*entities.Player); ok {

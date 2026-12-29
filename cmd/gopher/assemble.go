@@ -286,7 +286,7 @@ func (s *site) rules(f *archive) (game.Options, error) {
 		},
 		World: lands.world, Terrain: watchLand(s.helper), Closed: map[key.Key]bool{nether: !c.Nether, theEnd: !c.End},
 		SendRate: float32(max(c.ChunkRate, 0)), Chained: c.NeighborUpdates, SaveEvery: autosave,
-		Mode: c.Gamemode, ForceMode: c.ForceGamemode, Difficulty: c.Difficulty, OpLevel: c.OpLevel,
+		Mode: c.Gamemode, ForceMode: c.ForceGamemode, Difficulty: c.Difficulty, OpLevel: c.OpLevel, FunctionLevel: &c.FunctionLevel,
 		SpawnProtection: c.SpawnProtection, NoCollisions: !c.PlayerCollisions, QuietConsole: !c.TellConsole, QuietRemote: !c.TellRemote,
 		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Statistics: c.Save.Stats, Enforced: c.EnforceWhitelist, Reload: f.guests.Reload,
 		Known: accounts.known, Joined: accounts.joined,

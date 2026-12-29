@@ -22,6 +22,7 @@ honoured server.properties motd changed
 honoured server.properties network-compression-threshold 257
 honoured server.properties online-mode false
 honoured server.properties op-permission-level 3
+honoured server.properties function-permission-level 3
 honoured server.properties player-idle-timeout 1
 honoured server.properties rcon.password word
 honoured server.properties rcon.port 25576

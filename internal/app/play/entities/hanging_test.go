@@ -630,6 +630,28 @@ func TestLeads(t *testing.T) {
 	equal(t, "free", b.HolderOf(cow) == nil, true)
 }
 
+func TestNewDataMovesLeads(t *testing.T) {
+	b, _, _ := newGallery(t)
+	p, _ := b.join("Anna", 0.5, 64, 3.5)
+	cow := b.Spawn(b.level, b.Types.ID("minecraft:cow"), geom.Vec3{X: 2.5, Y: 64, Z: 3.5}, ByPlugin)
+	pig := b.Spawn(b.level, b.Types.ID("minecraft:pig"), geom.Vec3{X: 2.5, Y: 64, Z: 5.5}, ByPlugin)
+	lead := func(o *entity.Entity) *nbt.Compound {
+		return b.Save(cow).Put("leash", nbt.NewCompound().Put("UUID", uuidInts(o.UUID)))
+	}
+	without := func() *nbt.Compound { c := b.Save(cow); c.Delete("leash"); return c }
+	for _, x := range []struct {
+		data   func() *nbt.Compound
+		holder *entity.Entity
+	}{{func() *nbt.Compound { return lead(pig) }, pig}, {func() *nbt.Compound { return lead(p.Entity) }, p.Entity}, {func() *nbt.Compound { return b.Save(cow).Put("Air", int16(20)) }, p.Entity}, {without, nil}} {
+		if err := b.Rewrite(cow, x.data()); err != nil {
+			t.Fatal(err)
+		}
+		b.pass(1)
+		equal(t, "holder", b.HolderOf(cow), x.holder)
+	}
+	equal(t, "leads", b.dropped()["minecraft:lead"], 0)
+}
+
 func TestLeadsBreak(t *testing.T) {
 	b, c, _ := newGallery(t)
 	p, _ := b.join("Anna", 0.5, 64, 3.5)

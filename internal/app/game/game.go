@@ -96,7 +96,8 @@ type Options struct {
 	Difficulty uint8
 	// SpawnProtection is how many blocks around the spawn only operators change, 0 for none.
 	SpawnProtection int
-	OpLevel         int // of new operators
+	OpLevel         int  // of new operators
+	FunctionLevel   *int // operator level of functions, nil for the usual one
 
 	NoCollisions bool       // between players
 	Unknown      *text.Text // answers a command that nobody knows; nil for the message of the game
@@ -214,6 +215,7 @@ func New(o Options) (*Game, error) {
 	}
 	g.handle()
 	g.sessions.Attach(o.Engine)
+	o.Engine.AddSerial(system{"functions", g.turnFunctions})
 	o.Engine.AddSerial(system{"clocks, weather and borders", g.turnSky})
 	o.Engine.AddSerial(system{"sleepers", g.turnNight})
 	if g.api != nil {
