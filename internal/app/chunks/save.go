@@ -22,10 +22,9 @@ func (s *Service) Save(done func(error)) {
 		s.writes.hurry(false)
 		done(err)
 	})
-	s.collect()
 	s.settleLight(s.open...)
-	s.writes.join(f)
-	s.requeue(f)
+	s.follow(f, nil)
+	s.requeue(nil, f)
 	for _, lv := range s.open {
 		for _, c := range lv.loaded {
 			if s.writes.full() {
@@ -59,14 +58,23 @@ func (s *Service) collect() {
 	}
 }
 
+// follow makes f wait for everything that is on its way to the disk, in one level or in all for nil. What has failed until then is known
+// afterwards, so that f can follow another attempt.
+func (s *Service) follow(f *flush, lv *level) {
+	for s.collect(); !s.writes.join(f, lv, s.inbox.noWrites); s.collect() {
+	}
+}
+
 // changed reports whether a chunk may differ from its file. Entities move without a trace, so chunks with entities always may.
 func (s *Service) changed(lv *level, c *chunk) bool {
 	return c.column.Status == world.Full && (c.column.Dirty || c.mobs || len(lv.Ents.InChunk(c.pos)) > 0)
 }
 
+// save makes an image for the disk. All saving that is under way waits for it, because the chunk counts as unchanged from now on.
 func (s *Service) save(lv *level, c *chunk, flushes ...*flush) {
+	flushes = slices.Concat(s.flushes, flushes)
 	mobs := s.opt.Entities.Freeze(lv.Level, c.pos)
-	w := &write{level: lv, chunk: c, image: s.opt.Store.Freeze(c.column, mobs), flushes: slices.Clip(flushes)}
+	w := &write{level: lv, chunk: c, image: s.opt.Store.Freeze(c.column, mobs), flushes: flushes}
 	c.mobs = len(mobs) > 0
 	c.column.Dirty = false
 	c.last = w
@@ -100,7 +108,7 @@ func (s *Service) written(w *write) {
 			s.loads.frozen.Store(false)
 			s.log.Infof("The world can be saved again")
 		}
-		s.requeue()
+		s.requeue(nil)
 	}
 	if !last {
 		return
@@ -146,7 +154,7 @@ func (s *Service) probe() {
 	for _, w := range s.stuck {
 		tried[fileOf(w.level, w.chunk.pos)] = true
 	}
-	s.requeue()
+	s.requeue(nil)
 	for _, lv := range s.open {
 		for _, c := range lv.loaded {
 			if f := fileOf(lv, c.pos); s.failing[f] && !tried[f] && s.changed(lv, c) {
@@ -163,11 +171,16 @@ func (s *Service) probe() {
 	s.loads.frozen.Store(len(s.failing) > 0)
 }
 
-// requeue tries the images of unloaded chunks again.
-func (s *Service) requeue(flushes ...*flush) {
+// requeue tries the images of unloaded chunks again, those of one level or all for nil.
+func (s *Service) requeue(lv *level, flushes ...*flush) {
 	stuck := s.stuck
 	s.stuck = nil
+	flushes = slices.Concat(s.flushes, flushes)
 	for _, w := range stuck {
+		if lv != nil && w.level != lv {
+			s.stuck = append(s.stuck, w)
+			continue
+		}
 		again := &write{level: w.level, chunk: w.chunk, image: w.image, flushes: slices.Clip(flushes)}
 		for _, f := range flushes {
 			f.open.Add(1)
@@ -196,9 +209,9 @@ func (s *Service) SaveAll(sync bool, done func(error)) {
 			s.post(func() { done(err) })
 		})
 	})
-	s.writes.join(f)
-	s.requeue(f)
+	s.follow(f, nil)
 	s.flushes = append(s.flushes, f)
+	s.requeue(nil)
 	for _, lv := range s.open {
 		s.newRound(lv)
 	}
@@ -255,7 +268,7 @@ func (s *Service) saveSome(until time.Duration) {
 					f.fail(ErrStorage)
 				}
 			default:
-				s.save(lv, c, s.flushes...)
+				s.save(lv, c)
 			}
 		}
 		open = open || len(lv.unsaved) > 0

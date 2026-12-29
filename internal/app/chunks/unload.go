@@ -66,7 +66,7 @@ func (s *Service) unload(at spot) {
 		return // a plugin wants to keep it
 	}
 	if !discard && s.changed(lv, c) { // also by a handler
-		s.save(lv, c, s.flushes...)
+		s.save(lv, c)
 	}
 	s.evict(lv, c)
 }
