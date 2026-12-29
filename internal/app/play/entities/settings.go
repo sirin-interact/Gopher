@@ -49,6 +49,7 @@ type Settings struct {
 	BiteLeast, BiteMost int32   // ticks until a fish comes
 	CountAll            bool    // those that did not appear by themselves fill the limits too
 	Slimes              Slimes
+	Lived               int64             // ticks that players spent near any chunk, below 0 to count them
 	Refills             loot.Refills      // of what vehicles carry
 	Saved               map[key.Key]int32 // the most entities of a type that are saved with one chunk
 
@@ -83,11 +84,14 @@ func Usual() Settings {
 	return Settings{
 		Merge: 0.5, ItemLife: thingLife, ArrowLife: arrowLife, FreeArrowLife: arrowLife, MobArrows: arrowLife, TridentLife: arrowLife,
 		Hunger:     Hunger{Hit: attackCost, Jump: jumpCost, SprintJump: sprintJumpCost, Heal: healCost, Sprint: sprintCost, Swim: swimCost},
-		VoidDamage: voidDamage, VoidDepth: voidDepth, Pushes: mostPushes, SpawnReach: spawnReach, SpawnLight: -1,
+		VoidDamage: voidDamage, VoidDepth: voidDepth, Pushes: mostPushes, SpawnReach: spawnReach, SpawnLight: -1, Lived: -1,
 		Lead: leadBreaks, BabySpeed: babySpeed, TrapOdds: trapOdds, MostInOrb: -1, HangingCheck: looksEvery, BiteLeast: 100, BiteMost: 600,
 		Slimes: Slimes{Salt: slimeSalt, Deep: deepSlime, Low: 50, High: 70},
 	}
 }
+
+// Decided returns what the owner has decided about a level that is open.
+func (s *Entities) Decided(l *tick.Level) *Settings { return &s.rooms[l.Index].set }
 
 func (s *Entities) settingsOf(l *tick.Level) Settings {
 	if s.env.Settings == nil {

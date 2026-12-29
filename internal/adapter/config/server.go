@@ -47,7 +47,8 @@ type Properties struct {
 	MOTD              text.Text
 	ResourcePack      *out.Pack // nil without one
 
-	RCON RCON
+	RCON  RCON
+	Query Query
 
 	Difficulty              uint8 // 0 peaceful to 3 hard
 	Gamemode                uint8 // 0 survival, 1 creative, 2 adventure, 3 spectator
@@ -79,6 +80,12 @@ type RCON struct {
 	Password string
 }
 
+// Query is for monitoring programs.
+type Query struct {
+	Enabled bool
+	Port    uint16
+}
+
 // Address is where the server listens.
 func (p Properties) Address() string { return net.JoinHostPort(p.Host, strconv.Itoa(int(p.Port))) }
 
@@ -97,6 +104,10 @@ func (s *settings) server(version string) Properties {
 			Enabled:  s.flag("enable-rcon", false),
 			Password: s.text("rcon.password", ""),
 			Port:     uint16(s.number("rcon.port", 25575, 0, math.MaxUint16)),
+		},
+		Query: Query{
+			Enabled: s.flag("enable-query", false),
+			Port:    uint16(s.number("query.port", 25565, 0, math.MaxUint16)),
 		},
 		Status:               s.flag("enable-status", true),
 		EnforceWhitelist:     s.flag("enforce-whitelist", false),

@@ -65,7 +65,8 @@ public final class EventSamples {
             Map.entry("Cook", Material.FURNACE), Map.entry("Brew", Material.BREWING_STAND),
             Map.entry("CauldronLevel", Material.CAULDRON), Map.entry("CrafterCraft", Material.CRAFTER),
             Map.entry("LecternTake", Material.LECTERN), Map.entry("LecternInsert", Material.LECTERN),
-            Map.entry("LecternPage", Material.LECTERN));
+            Map.entry("LecternPage", Material.LECTERN),
+            Map.entry("LootRefill", Material.CHEST));
     /** Items that an event is about. Everywhere else they are stones. */
     private static final Map<String, Material> ITEMS =
             Map.of("PlayerEditBook", Material.WRITABLE_BOOK, "LecternInsert", Material.WRITTEN_BOOK);

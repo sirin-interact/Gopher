@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x80e30ba66874ae41
+const Schema uint64 = 0xd7e5228e2b6d94b4
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -714,6 +714,19 @@ func readSenderBlock(args *msg.Reader) (v plugapi.SenderBlock) {
 	return v
 }
 
+func writeRefills(res *msg.Writer, v plugapi.Refills) {
+	res.Bool(v.On)
+	res.Bool(v.Again)
+	res.I64(v.After)
+}
+
+func readRefills(args *msg.Reader) (v plugapi.Refills) {
+	v.On = args.Bool()
+	v.Again = args.Bool()
+	v.After = args.I64()
+	return v
+}
+
 func writePace(res *msg.Writer, v plugapi.Pace) {
 	res.F32(v.Rate)
 	res.Bool(v.Frozen)
@@ -770,7 +783,7 @@ func readMapLook(args *msg.Reader) (v plugapi.MapLook) {
 	return v
 }
 
-var ops = [671]Op{
+var ops = [694]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -987,6 +1000,10 @@ var ops = [671]Op{
 	610: {Name: "sender.block", Thread: Sync, Oneway: false, run: opSenderBlock},
 	620: {Name: "server.keep", Thread: Sync, Oneway: false, run: opServerKeep},
 	621: {Name: "block.setBiomes", Thread: Main, Oneway: false, run: opBlockSetBiomes},
+	690: {Name: "chunk.lived", Thread: Sync, Oneway: false, run: opChunkLived},
+	691: {Name: "chunk.setLived", Thread: Main, Oneway: false, run: opChunkSetLived},
+	692: {Name: "chunk.slimes", Thread: Sync, Oneway: false, run: opChunkSlimes},
+	693: {Name: "world.refills", Thread: Sync, Oneway: false, run: opWorldRefills},
 	640: {Name: "tick.pace", Thread: Sync, Oneway: false, run: opTickPace},
 	641: {Name: "tick.change", Thread: Sync, Oneway: false, run: opTickChange},
 }
@@ -3605,6 +3622,58 @@ func opBlockSetBiomes(core plugapi.Core, args *msg.Reader, res *msg.Writer) erro
 	return err
 }
 
+func opChunkLived(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, x, z := args.I32(), args.I32(), args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ChunkLived(w, x, z)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.I64(ret)
+	return nil
+}
+
+func opChunkSetLived(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, x, z, ticks := args.I32(), args.I32(), args.I32(), args.I64()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.ChunkSetLived(w, x, z, ticks)
+	res.Reset()
+	return err
+}
+
+func opChunkSlimes(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, x, z := args.I32(), args.I32(), args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ChunkSlimes(w, x, z)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.Bool(ret)
+	return nil
+}
+
+func opWorldRefills(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w := args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.WorldRefills(w)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeRefills(res, ret)
+	return nil
+}
+
 func opTickPace(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	if err := args.End(); err != nil {
 		return err
@@ -3829,7 +3898,7 @@ func (c Client) Generator(key string, name string, wanted string) (*string, erro
 	return ret, c.T.End(args)
 }
 
-var events = [280]Event{
+var events = [292]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
 	3:   {Name: "PlayerInteract", Async: false, write: eventPlayerInteract, read: answerPlayerInteract},
@@ -3973,6 +4042,8 @@ var events = [280]Event{
 	226: {Name: "BlockHears", Async: false, write: eventBlockHears, read: answerBlockHears},
 	227: {Name: "SculkBloom", Async: false, write: eventSculkBloom, read: answerSculkBloom},
 	235: {Name: "PlayerConfigured", Async: true, write: eventPlayerConfigured, read: answerPlayerConfigured},
+	290: {Name: "ServerQuery", Async: true, write: eventServerQuery, read: answerServerQuery},
+	291: {Name: "LootRefill", Async: false, write: eventLootRefill, read: answerLootRefill},
 	250: {Name: "PlayerPick", Async: false, write: eventPlayerPick, read: answerPlayerPick},
 	251: {Name: "BellRing", Async: false, write: eventBellRing, read: answerBellRing},
 	252: {Name: "BeaconEffect", Async: false, write: eventBeaconEffect, read: answerBeaconEffect},
@@ -7384,6 +7455,96 @@ func answerPlayerConfigured(args *msg.Reader, ev event.Event) error {
 	}
 	if changed&0x2 != 0 {
 		next.Kick = readOpt(args, (*msg.Reader).Text)
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	return err
+}
+
+func eventServerQuery(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.ServerQuery)
+	if !ok {
+		return false
+	}
+	res.Str(e.Address)
+	res.Bool(e.Full)
+	res.Bool(e.Listed)
+	res.Text(e.Motd)
+	res.Str(e.Line)
+	res.Str(e.Version)
+	res.Str(e.Map)
+	res.I32(e.Online)
+	res.I32(e.Max)
+	res.Str(e.Host)
+	res.I32(e.Port)
+	writeList(res, e.Names, (*msg.Writer).Str)
+	res.Str(e.Software)
+	writeList(res, e.Plugins, (*msg.Writer).Str)
+	return true
+}
+
+func answerServerQuery(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x3ff)
+	e := ev.(*event.ServerQuery)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Line = args.Str()
+	}
+	if changed&0x2 != 0 {
+		next.Version = args.Str()
+	}
+	if changed&0x4 != 0 {
+		next.Map = args.Str()
+	}
+	if changed&0x8 != 0 {
+		next.Online = args.I32()
+	}
+	if changed&0x10 != 0 {
+		next.Max = args.I32()
+	}
+	if changed&0x20 != 0 {
+		next.Host = args.Str()
+	}
+	if changed&0x40 != 0 {
+		next.Port = args.I32()
+	}
+	if changed&0x80 != 0 {
+		next.Names = readList(args, 4, (*msg.Reader).Str)
+	}
+	if changed&0x100 != 0 {
+		next.Software = args.Str()
+	}
+	if changed&0x200 != 0 {
+		next.Plugins = readList(args, 4, (*msg.Reader).Str)
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	return err
+}
+
+func eventLootRefill(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.LootRefill)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.ID)
+	res.I32(e.W)
+	res.Pos(e.Block)
+	res.Bool(e.Allowed)
+	return true
+}
+
+func answerLootRefill(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x1)
+	e := ev.(*event.LootRefill)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Allowed = args.Bool()
 	}
 	err := args.End()
 	if err == nil {

@@ -459,6 +459,16 @@ op 620 server.keep(id uuid, data nbt) -> bool sync T3;
 // Changes the biomes of a section, which come as from block.biomes. 0xFFFF leaves one as it is.
 op 621 block.setBiomes(w world, x i32, y i32, z i32, biomes bytes) main loads T3;
 
+// ---- what players leave behind -------------------------------------------------------------------------------------
+// The ticks that players spent near a chunk.
+op 690 chunk.lived(w world, x i32, z i32) -> i64 sync loads T3;
+op 691 chunk.setLived(w world, x i32, z i32, ticks i64) main loads T3;
+// Whether slimes live deep below a chunk.
+op 692 chunk.slimes(w world, x i32, z i32) -> bool sync T3;
+// Whether containers get new loot in a world: also again for the same player, or for him only after so many milliseconds, 0 for never.
+struct Refills { on bool; again bool; after i64; }
+op 693 world.refills(w world) -> Refills sync T3;
+
 // ---- how time passes ------------------------------------------------------------------------------------------------
 // Steps are ticks to come that count although time is frozen, a sprint is ticks to come without a pause.
 struct Pace { rate f32; frozen bool; steps i32; sprint i32; }
@@ -657,6 +667,11 @@ event 227 SculkBloom main cancel E2 { w world; block pos; mut charge i32; }
 
 // Somebody who may join comes into the world at this place next. fresh says that he has never been here. A reason sends him away.
 event 235 PlayerConfigured async E2 { profile Profile; address str; host str; transferred bool; fresh bool; locale str; left bool; view i32; mut at Loc; mut kick opt<text>; }
+// A monitoring program asks. The host fills in how the server calls itself and, with listed, its plugins, each with its version. The line is the motd
+// with the signs for its colours.
+event 290 ServerQuery async E2 { address str; full bool; listed bool; motd text; mut line str; mut version str; mut map str; mut online i32; mut max i32; mut host str; mut port i32; mut names list<str>; mut software str; mut plugins list<str>; }
+// It is time for new loot in a container that a player opens. The world is -1 for a vehicle. allowed is what the settings say about this player.
+event 291 LootRefill main E2 { p player; id entity; w world; block pos; mut allowed bool; }
 
 // ---- what players do with their hands --------------------------------------------------------------------------------
 // The item of a block or an entity comes into the hand. from is -1 when the player does not have it yet.

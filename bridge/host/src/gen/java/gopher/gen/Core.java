@@ -2429,6 +2429,52 @@ public final class Core {
         port.call(621);
     }
 
+    /** Op 690, sync, loads. */
+    public long chunkLived(int w, int x, int z) {
+        Stack.check(690);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(w);
+        req.i32(x);
+        req.i32(z);
+        In ans = port.call(690);
+        return ans.i64();
+    }
+
+    /** Op 691, main, loads. */
+    public void chunkSetLived(int w, int x, int z, long ticks) {
+        Stack.check(691);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(w);
+        req.i32(x);
+        req.i32(z);
+        req.i64(ticks);
+        port.call(691);
+    }
+
+    /** Op 692, sync. */
+    public boolean chunkSlimes(int w, int x, int z) {
+        Stack.check(692);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(w);
+        req.i32(x);
+        req.i32(z);
+        In ans = port.call(692);
+        return ans.bool();
+    }
+
+    /** Op 693, sync. */
+    public Refills worldRefills(int w) {
+        Stack.check(693);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(w);
+        In ans = port.call(693);
+        return Refills.read(ans);
+    }
+
     /** Op 640, sync. */
     public Pace tickPace() {
         Stack.check(640);

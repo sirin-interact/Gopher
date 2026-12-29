@@ -30,6 +30,8 @@ type Listener interface {
 	// Hearing is asked before a sculk block takes up a noise, Blooming before a catalyst spreads sculk.
 	Hearing(at Place, what registry.ID, by *entity.Entity) bool
 	Blooming(at Place, charge *int32) bool
+	// Refilling is asked when a player opens a container that it is time to fill again. allowed is what the settings say about this player.
+	Refilling(at Place, by *entity.Entity, allowed bool) bool
 	// Powering may change the new current of a block.
 	Powering(at Place, old int, now *int)
 
@@ -183,6 +185,7 @@ func (Quiet) Wants() Frequent                                                   
 func (Quiet) Updating(Place, geom.BlockPos) bool                                       { return true }
 func (Quiet) Noising(*tick.Level, registry.ID, geom.Vec3, *entity.Entity, *int32) bool { return true }
 func (Quiet) Hearing(Place, registry.ID, *entity.Entity) bool                          { return true }
+func (Quiet) Refilling(_ Place, _ *entity.Entity, allowed bool) bool                   { return allowed }
 func (Quiet) Blooming(Place, *int32) bool                                              { return true }
 func (Quiet) Powering(Place, int, *int)                                                {}
 func (Quiet) Damaging(Player, Place, geom.Face, *bool) bool                            { return true }

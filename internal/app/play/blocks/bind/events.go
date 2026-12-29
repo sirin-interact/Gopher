@@ -335,6 +335,15 @@ func (l Events) Dispensing(at blocks.Place, s *item.Stack, speed *geom.Vec3) boo
 	return !e.Cancelled
 }
 
+func (l Events) Refilling(at blocks.Place, by *entity.Entity, allowed bool) bool {
+	if !l.Bus.Wants(event.KindLootRefill) {
+		return allowed
+	}
+	e := event.LootRefill{P: idOf(by), ID: idOf(nil), W: int32(at.Level.Index), Block: at.Pos, Allowed: allowed}
+	l.Bus.Fire(&e)
+	return e.Allowed
+}
+
 func (l Events) Cooking(at blocks.Place, food item.Stack, meal *item.Stack, recipe key.Key) bool {
 	if !l.Bus.Wants(event.KindBlockCook) {
 		return true

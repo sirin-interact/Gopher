@@ -36,6 +36,17 @@ type Found struct {
 	Pixels []byte
 }
 
+// Census is what monitoring programs learn about the server.
+type Census struct {
+	MOTD, Version, Map string
+	Online, Max        int
+	Host               string
+	Port               uint16
+	Names              []string // of players
+	Software           string
+	Plugins            []string // names with versions
+}
+
 // Locator finds structures and biomes. A Generator may implement it. It may take minutes.
 type Locator interface {
 	// Locate returns nil when there is none near enough.

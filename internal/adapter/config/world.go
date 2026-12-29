@@ -30,7 +30,10 @@ type World struct {
 	TNTSwims      bool
 	Knockback     bool // of explosions, for beings
 	TreasureMaps  bool
+	OldTreasures  bool // maps also lead to where somebody has been
 	Refills       Refills
+	Seeds         Seeds
+	Lived         int                        // ticks that players spent near any chunk, below 0 to count them
 	FramedMaps    struct{ Marks, Every int } // in item frames
 
 	Growth      map[string]int // percent, by the names of the file
@@ -112,6 +115,12 @@ type Activation struct {
 	IgnoreSpectators  bool
 	WorkingVillagers  bool // also while they rest
 	FrightenVillagers bool // those that rest wake up to flee
+}
+
+// Seeds are those of the owner's choice for parts of the land. Everything else depends on the seed of the world alone.
+type Seeds struct {
+	Structures, Features       map[string]int64 // by the names of structure sets and features
+	AllStructures, AllFeatures bool             // those that have none get one by chance
 }
 
 // Refills says whether chests with loot get new one.
@@ -213,6 +222,7 @@ func (s *settings) world(server Properties) World {
 		TNTSwims:      !s.flag("fixes.prevent-tnt-from-moving-in-water", false),
 		Knockback:     !s.flag("environment.disable-explosion-knockback", false),
 		TreasureMaps:  s.flag("environment.treasure-maps.enabled", true),
+		OldTreasures:  s.choice("environment.treasure-maps.find-already-discovered.loot-tables", 0, byGame, "true", "false") == 1,
 		Refills: Refills{
 			Enabled:       s.flag("lootables.auto-replenish", false),
 			Most:          s.number("lootables.max-refills", -1, -1, math.MaxInt32),
@@ -221,6 +231,11 @@ func (s *settings) world(server Properties) World {
 			NewSeed:       s.flag("lootables.reset-seed-on-fill", true),
 			OncePerPlayer: s.flag("lootables.restrict-player-reloot", true),
 			Forgets:       s.duration("lootables.restrict-player-reloot-time", disabled),
+		},
+		Lived: s.number("chunks.fixed-chunk-inhabited-time", -1, -1, math.MaxInt32),
+		Seeds: Seeds{
+			Structures: s.seeds(structureSeeds, structureSets...), AllStructures: s.flag("structure-seeds.generate-random-seeds-for-all", false),
+			Features: s.seeds(featureSeeds), AllFeatures: s.flag("feature-seeds.generate-random-seeds-for-all", false),
 		},
 		GrassSpread:       s.number("tick-rates.grass-spread", 1, 0, math.MaxInt32),
 		DryFarmland:       s.number("tick-rates.dry-farmland", 1, 0, math.MaxInt32),

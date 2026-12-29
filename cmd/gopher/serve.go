@@ -1,9 +1,11 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,12 +17,14 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/adapter/cli"
 	"github.com/sirin-interact/gopher/internal/adapter/config"
+	"github.com/sirin-interact/gopher/internal/adapter/console/query"
 	"github.com/sirin-interact/gopher/internal/adapter/console/rcon"
 	"github.com/sirin-interact/gopher/internal/adapter/helper"
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost"
 	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/adapter/rawpipe"
 	"github.com/sirin-interact/gopher/internal/app/game"
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -214,6 +218,34 @@ func (s *site) listenRemote(execute func(context.Context, string) string) *remot
 func (r *remote) serve(ctx context.Context, logger log.Logger) {
 	if err := r.Serve(ctx, r.listener); err != nil && !errors.Is(err, context.Canceled) {
 		logger.Errorf("RCON ended: %v", err)
+	}
+}
+
+// listenQuery opens the port for monitoring programs, or returns nil.
+func (s *site) listenQuery() *net.UDPConn {
+	o := s.settings.Query
+	if !o.Enabled {
+		return nil
+	}
+	c, err := net.ListenPacket("udp", net.JoinHostPort(s.settings.Host, strconv.Itoa(int(o.Port))))
+	if err != nil {
+		s.log.Warnf("The query port stays closed: %v", err)
+		return nil
+	}
+	s.log.Infof("Monitoring programs can ask %s", c.LocalAddr())
+	return c.(*net.UDPConn)
+}
+
+func (s *site) answerQueries(ctx context.Context, c *net.UDPConn, g *game.Game, door uint16) {
+	about := port.Census{
+		Version: s.data.Version.Name, Map: s.settings.LevelName, Host: cmp.Or(s.settings.Host, "0.0.0.0"), Port: door,
+		Software: brand + " on " + s.data.Version.Name,
+	}
+	server := query.Server{Answer: func(ctx context.Context, from netip.AddrPort, full bool) (port.Census, bool) {
+		return g.Census(ctx, from.String(), full, s.settings.QueryPlugins, about), true
+	}}
+	if err := server.Serve(ctx, c); err != nil {
+		s.log.Errorf("Monitoring programs get no more answers: %v", err)
 	}
 }
 

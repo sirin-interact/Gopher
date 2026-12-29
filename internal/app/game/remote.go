@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -61,6 +62,17 @@ func (r *remote) listen(ctx context.Context) {
 			return
 		}
 	}
+}
+
+// Census answers a monitoring program that gave its address. The names of plugins are only told with listed. Any goroutine but the one of the ticks.
+func (g *Game) Census(ctx context.Context, from string, full, listed bool, x port.Census) port.Census {
+	set := g.sessions.Settings()
+	x.Online, x.Max, x.Names = len(g.sessions.Players()), set.Max, g.sessions.Names()
+	x.MOTD, _ = set.MOTD.Value.(string)
+	if g.api != nil {
+		g.api.Query(ctx, from, full, listed, set.MOTD, &x)
+	}
+	return x
 }
 
 // Remote runs a line and returns the answers. Any goroutine but the one of the ticks.

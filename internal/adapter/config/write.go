@@ -123,6 +123,10 @@ func createFile(path, content string) error {
 	if _, err := os.Lstat(path); err == nil {
 		return nil
 	}
+	return replaceFile(path, content)
+}
+
+func replaceFile(path, content string) error {
 	temporary := path + ".tmp"
 	f, err := os.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
 	if err != nil {

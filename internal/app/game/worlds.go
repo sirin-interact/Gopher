@@ -327,8 +327,8 @@ func (g *Game) spawnIn(l *land) (geom.BlockPos, geom.Rot) {
 	return g.levels.info.Spawn, g.levels.info.SpawnRot
 }
 
-// nameOf is what the Bukkit API calls the world of a dimension that belongs to the level.
-func nameOf(level string, dim key.Key) string {
+// WorldName is what the Bukkit API calls the world of a dimension that belongs to the level.
+func WorldName(level string, dim key.Key) string {
 	switch dim {
 	case overworld:
 		return level
