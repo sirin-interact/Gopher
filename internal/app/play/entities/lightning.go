@@ -3,6 +3,7 @@ package entities
 import (
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -35,6 +36,8 @@ type Bolt struct {
 	By      entity.UUID // the player who has called it, zero for nobody
 
 	turned []entity.ID // mooshrooms, each of which changes only once
+	struck []*entity.Entity
+	fires  int32 // that it has lit
 	work   func(*tick.Tick)
 }
 
@@ -101,7 +104,7 @@ func (s *Entities) Flash(l *tick.Level, at geom.Vec3, why Thunder, effect bool, 
 // Thunder is lightning of a thunderstorm. rod says whether it hits a lightning rod, where no skeleton horse appears.
 func (s *Entities) Thunder(l *tick.Level, at geom.BlockPos, rod bool) {
 	place, trap := middle(at), false
-	if !rod && s.rule(l, "minecraft:spawn_mobs") && s.rand.Float32() < s.adversity(l, at)*trapOdds {
+	if !rod && s.rule(l, "minecraft:spawn_mobs") && s.rand.Float64() < float64(s.adversity(l, at))*s.rooms[l.Index].set.TrapOdds {
 		if kind := s.Types.ID("minecraft:skeleton_horse"); kind != registry.None {
 			horse := s.newMob(kind, place)
 			horse.Extra.PutBool(savedTrap, true).PutBool("Tame", true)
@@ -242,6 +245,7 @@ func (s *Entities) flash(l *tick.Level, id entity.ID) {
 	}
 	if x.Life--; x.Life < 0 {
 		if x.Flashes == 0 {
+			s.tellBolt(l, e, x)
 			s.exit(e, entity.Discarded)
 			return
 		}
@@ -264,14 +268,48 @@ func (s *Entities) flash(l *tick.Level, id entity.ID) {
 	r := s.rooms[l.Index]
 	for _, o := range near {
 		if s.in(r, o) && s.in(r, e) {
+			if len(x.struck) < mostStruck && !slices.Contains(x.struck, o) {
+				x.struck = append(x.struck, o)
+			}
 			s.zap(l, o, e, x)
+		}
+	}
+}
+
+const (
+	mostStruck  = 256
+	boltAura    = 15          // blocks in which somebody stands by
+	boltWitness = 256.0 * 256 // squared blocks
+)
+
+// tellBolt tells whoever made the lightning whom it has struck, and those who saw it who stood by.
+func (s *Entities) tellBolt(l *tick.Level, e *entity.Entity, x *Bolt) {
+	if by := l.Ents.ByUUID(x.By); by != nil {
+		s.env.Feats.Tell(by, feat.Feat{Kind: "minecraft:channeled_lightning", Victims: x.struck})
+	}
+	var stoodBy []*entity.Entity
+	at := e.Body.Pos
+	l.Ents.InBox(geom.AABB{Min: geom.Vec3{X: at.X - boltAura, Y: at.Y - boltAura, Z: at.Z - boltAura}, Max: geom.Vec3{X: at.X + boltAura, Y: at.Y + boltTall + boltAura, Z: at.Z + boltAura}}, func(o *entity.Entity) bool {
+		if o != e && alive(o) && !slices.Contains(x.struck, o) {
+			stoodBy = append(stoodBy, o)
+		}
+		return len(stoodBy) < mostStruck
+	})
+	for _, p := range s.players {
+		if s.roomOf(p.Entity) != s.rooms[l.Index] || between(p.Body.Pos, at) >= boltWitness {
+			continue
+		}
+		f := feat.Feat{Kind: "minecraft:lightning_strike", Entity: e}
+		s.env.Feats.Tell(p.Entity, f)
+		for _, f.Partner = range stoodBy {
+			s.env.Feats.Tell(p.Entity, f)
 		}
 	}
 }
 
 func (s *Entities) kindle(e *entity.Entity, x *Bolt, more int) {
 	if !x.Effect && s.feeling != nil {
-		s.feeling.Scorch(s.Level(e), blockAt(e.Body.Pos), more, e)
+		x.fires += int32(s.feeling.Scorch(s.Level(e), blockAt(e.Body.Pos), more, e))
 	}
 }
 

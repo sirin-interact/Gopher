@@ -485,6 +485,30 @@ func (d *trial) forget() {
 	d.guests, d.mobs, d.next, d.spawned, d.reward, d.left = nil, nil, 0, 0, "", 0
 }
 
+// darken makes a trial harder when somebody brings a bad omen.
+func (l *level) darken(p pos, s state, d *trial) bool {
+	reach, middle := float64(d.reach), block.Middle(p)
+	if len(d.ominous.mobs) == 0 || !slices.ContainsFunc(slices.Clone(l.playersIn(box(p, reach))), func(e being) bool {
+		return apart(e.Body.Pos, middle) <= reach*reach && !l.b.env.Beings.Describe(e).Creative && l.b.env.Beings.Omen(e)
+	}) || l.get(p) != s {
+		return false
+	}
+	for _, id := range d.mobs {
+		if o := l.Ents.ByUUID(id); o != nil {
+			l.happen(block.At(o.Body.Pos), "PARTICLES_TRIAL_SPAWNER_SPAWN_MOB_AT", 1, 0)
+			l.b.env.Beings.Dismiss(o)
+		}
+	}
+	d.mobs, d.spawned, d.coolsUntil = nil, 0, 0
+	d.next = l.world.Time + int64(d.ominous.pause)
+	d.data = l.draw(d.ominous.mobs, d.ominous.mobWeights)
+	l.happen(p, "PARTICLES_TRIAL_SPAWNER_BECOME_OMINOUS", 1, 0)
+	l.sound(p, l.b.soundNamed("minecraft:block.trial_spawner.ominous_activate"), 1, 1, 0)
+	l.set(p, l.b.table.Put(s, block.Ominous, true), notify)
+	l.refresh(p)
+	return true
+}
+
 // meet notes the players who take part, and reports whether there is a new one.
 func (d *trial) meet(l *level, p pos) (more bool) {
 	reach, middle := float64(d.reach), block.Middle(p)
@@ -515,7 +539,15 @@ func runTrial(l *level, p pos, s state, e *world.BlockEntity) {
 		c, ominous = d.ominous, 1
 	}
 	looks := (now+int64(p.X)+int64(p.Z))%trialLooks == 0
-	switch t.Get(s, block.TrialState) {
+	how := t.Get(s, block.TrialState)
+	if looks && ominous == 0 && (how == block.TrialWaiting || how == block.TrialActive || how == block.TrialCooling) &&
+		l.b.env.Rules.Difficulty(l.Level) != 0 && l.flag("minecraft:spawner_blocks_work") && l.darken(p, s, d) {
+		if s = l.get(p); how == block.TrialCooling {
+			l.setTrial(p, s, block.TrialWaiting)
+		}
+		return
+	}
+	switch how {
 	case block.TrialInactive:
 		if looks && len(c.mobs) > 0 {
 			d.data = l.draw(c.mobs, c.mobWeights)
@@ -534,7 +566,11 @@ func runTrial(l *level, p pos, s state, e *world.BlockEntity) {
 			l.refresh(p)
 		}
 		if d.meet(l, p) {
-			l.happen(p, "PARTICLES_TRIAL_SPAWNER_DETECT_PLAYER", int32(len(d.guests)), 0)
+			if ominous != 0 {
+				l.happen(p, "PARTICLES_TRIAL_SPAWNER_DETECT_PLAYER_OMINOUS", int32(len(d.guests)), 0)
+			} else {
+				l.happen(p, "PARTICLES_TRIAL_SPAWNER_DETECT_PLAYER", int32(len(d.guests)), 0)
+			}
 			l.sound(p, l.b.sounds.TrialSees, 1, 1, 0)
 			d.next = now + int64(c.pause)
 			l.setTrial(p, s, block.TrialActive)

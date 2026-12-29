@@ -1,12 +1,16 @@
 package blocks
 
 import (
+	"time"
+
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -87,6 +91,7 @@ type Storage struct {
 
 	table    key.Key // loot that waits for the first look
 	seed     int64
+	refill   *loot.Refill // nil when there will be no other loot
 	viewers  int
 	held     bool  // open for a plugin
 	cooldown int32 // of a hopper
@@ -144,6 +149,9 @@ func storageOf(class string) (func(*level, pos, state) entityData, func(*Blocks,
 		if table, ok := saved.String("LootTable"); ok {
 			d.table = key.Key(table)
 			d.seed, _ = saved.Int64("LootTableSeed")
+			if d.refill = loot.ReadRefill(saved, d.table, d.seed); d.refill != nil {
+				d.table = ""
+			}
 		}
 		d.cooldown, _ = saved.Int32("TransferCooldown")
 		return d
@@ -173,6 +181,9 @@ func (d *Storage) Save(into *nbt.Compound) {
 		return
 	}
 	into.Put("Items", d.Inventory.Write())
+	if d.refill != nil {
+		d.refill.Save(into)
+	}
 	if d.Inventory.Len() == bookSlots {
 		into.Put("last_interacted_slot", d.last-1)
 	}
@@ -224,22 +235,34 @@ func (l *level) isVacant(p pos) bool {
 }
 
 // storageAt returns the content of a container, after its loot was laid out.
-func (l *level) storageAt(p pos) *Storage {
+func (l *level) storageAt(p pos) *Storage { return l.storageFor(p, entity.UUID{}) }
+
+// storageFor is storageAt for a player who opens the container, which may bring new loot.
+func (l *level) storageFor(p pos, who entity.UUID) *Storage {
 	d := l.peek(p)
 	if d == nil {
 		return nil
 	}
-	if d.table != "" {
-		table := d.table
-		d.table = ""
-		if e := l.entity(p); e.Extra != nil {
-			e.Extra.Delete("LootTable")
-			e.Extra.Delete("LootTableSeed")
-		}
-		s := l.get(p)
-		l.b.env.Goods.Fill(l.place(p, s), table, d.seed, d.Inventory)
-		l.feat(p, s, LootFound, table, 0)
+	table, seed := d.table, d.seed
+	if table == "" && (d.refill == nil || who == (entity.UUID{})) {
+		return d
 	}
+	now := time.Now().UnixMilli()
+	if table == "" {
+		if !d.refill.Due(&l.settings.Refills, who, now) {
+			return d
+		}
+		table, seed = d.refill.Table, d.refill.Seed
+	}
+	if d.table = ""; l.entity(p).Extra != nil {
+		for _, name := range [...]string{"LootTable", "LootTableSeed", loot.SavedRefill} {
+			l.entity(p).Extra.Delete(name)
+		}
+	}
+	d.refill = d.refill.Filled(&l.settings.Refills, table, seed, who, now, l.b.rand)
+	s := l.get(p)
+	l.b.env.Goods.Fill(l.place(p, s), table, seed, d.Inventory)
+	l.feat(p, s, LootFound, table, 0)
 	return d
 }
 
@@ -330,11 +353,12 @@ func openStorage(l *level, p pos, s state, c *Click) result {
 		return done
 	}
 	w := Window{Kind: Container}
-	if d := l.storageAt(first); d == nil {
+	who := c.By.Body().UUID
+	if d := l.storageFor(first, who); d == nil {
 		return passed
 	}
 	w.Entities[0] = l.entity(first)
-	if double && l.storageAt(second) != nil {
+	if double && l.storageFor(second, who) != nil {
 		w.Entities[1] = l.entity(second)
 	}
 	c.By.Open(l.place(p, s), w)

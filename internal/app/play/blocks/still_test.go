@@ -16,7 +16,7 @@ var lazy = []string{
 // plain are the classes that do nothing in the game either.
 var plain = []string{
 	"AirBlock", "AmethystBlock", "BarrierBlock", "Block", "ChainBlock", "CryingObsidianBlock", "DropExperienceBlock", "EndRodBlock", "GlazedTerracottaBlock",
-	"HalfTransparentBlock", "HayBlock", "HeavyCoreBlock", "HoneyBlock", "MangroveRootsBlock", "MudBlock", "PlayerHeadBlock", "PowderSnowBlock", "RotatedPillarBlock",
+	"HalfTransparentBlock", "HayBlock", "HeavyCoreBlock", "MangroveRootsBlock", "MudBlock", "PlayerHeadBlock", "PowderSnowBlock", "RotatedPillarBlock",
 	"SculkBlock", "SkullBlock", "SlimeBlock", "StainedGlassBlock", "StructureVoidBlock", "TintedGlassBlock", "TransparentBlock", "WallSkullBlock",
 	"PiglinWallSkullBlock", "PlayerWallHeadBlock", "WitherSkullBlock", "WitherWallSkullBlock", "WaterloggedTransparentBlock", "WebBlock",
 }

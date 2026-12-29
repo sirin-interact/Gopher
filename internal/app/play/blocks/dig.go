@@ -3,6 +3,7 @@ package blocks
 import (
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -231,6 +232,10 @@ func (b *Blocks) breakBy(p Player, at pos) bool {
 		return false
 	}
 	l.noiseAt(noise.BlockDestroy, at, p.Body(), s)
+	if k.is(hive) && broken.Entity != nil {
+		bees, _ := broken.Entity.Extra.List("bees")
+		b.env.Feats.Tell(p.Body(), feat.Feat{Kind: "minecraft:bee_nest_destroyed", At: &at, State: &s, Item: broken.Tool, Number: feat.Num(float64(bees.Len()))})
+	}
 	if k.dug != nil {
 		k.dug(l, at, s, &broken, p)
 	}

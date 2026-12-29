@@ -169,6 +169,11 @@ func (b *lab) hash() string {
 
 // TestSameOnAnyNumberOfWorkers runs the same scene in the real engine and compares everything about every entity.
 func TestSameOnAnyNumberOfWorkers(t *testing.T) {
+	t.Run("awake", func(t *testing.T) { sameOnAnyNumberOfWorkers(t, Doze{}) })
+	t.Run("dozing", func(t *testing.T) { sameOnAnyNumberOfWorkers(t, Doze{Beyond: 6, Every: 10, For: 5, Most: 6}) })
+}
+
+func sameOnAnyNumberOfWorkers(t *testing.T, doze Doze) {
 	const ticks = 60
 	results := map[int]string{}
 	t.Run("group", func(t *testing.T) {
@@ -182,7 +187,7 @@ func TestSameOnAnyNumberOfWorkers(t *testing.T) {
 		for i, n := range counts {
 			t.Run(fmt.Sprint(n), func(t *testing.T) {
 				t.Parallel()
-				got[i] = runScene(t, n, ticks)
+				got[i] = runScene(t, n, ticks, doze)
 			})
 		}
 	})
@@ -194,7 +199,7 @@ func TestSameOnAnyNumberOfWorkers(t *testing.T) {
 	t.Log(results[1])
 }
 
-func runScene(t *testing.T, workers, ticks int) (hash string) {
+func runScene(t *testing.T, workers, ticks int, doze Doze) (hash string) {
 	b, slots := newRealLab(t, 4)
 	b.landscape(4)
 	pool := work.NewPool(workers)
@@ -205,6 +210,12 @@ func runScene(t *testing.T, workers, ticks int) (hash string) {
 	})
 	e.AddLevel(b.level)
 	b.Install(e, workers)
+	set := Usual()
+	for h := range set.Dozes {
+		set.Dozes[h] = doze
+	}
+	set.Tireless, set.Fearful = true, true
+	b.rooms[0].settle(b.Entities, set)
 	for i := range 4 {
 		p, _ := b.join(fmt.Sprint("Player", i), float64(i*9-15), 66, float64(i*7-12))
 		b.SetMode(p, Survival)

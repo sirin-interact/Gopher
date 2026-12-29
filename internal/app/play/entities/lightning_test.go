@@ -25,8 +25,9 @@ func (*struckGround) Strike(*tick.Level, geom.BlockPos, geom.Face, geom.Vec3, *e
 func (g *struckGround) Discharge(_ *tick.Level, at geom.BlockPos, _ *entity.Entity) {
 	g.hit = append(g.hit, at)
 }
-func (g *struckGround) Scorch(_ *tick.Level, _ geom.BlockPos, more int, _ *entity.Entity) {
+func (g *struckGround) Scorch(_ *tick.Level, _ geom.BlockPos, more int, _ *entity.Entity) int {
 	g.fires = append(g.fires, more)
+	return more + 1
 }
 
 func (b *lab) byClass(class string) (found []*entity.Entity) {

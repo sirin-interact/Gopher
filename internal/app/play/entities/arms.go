@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -61,6 +62,9 @@ const (
 	piercingPart
 	kineticPart
 	readyPart
+	hornPart
+	omenPart
+	bundlePart
 	itemParts
 )
 
@@ -69,6 +73,7 @@ var partNames = [itemParts]key.Key{
 	"minecraft:death_protection", "minecraft:potion_contents", "minecraft:suspicious_stew_effects", "minecraft:charged_projectiles", "minecraft:potion_duration_scale",
 	"minecraft:written_book_content", "minecraft:custom_name", "minecraft:fireworks",
 	"minecraft:attack_range", "minecraft:piercing_weapon", "minecraft:kinetic_weapon", "minecraft:minimum_attack_charge",
+	"minecraft:instrument", "minecraft:ominous_bottle_amplifier", "minecraft:bundle_contents",
 }
 
 // readParts finds the components of the plain items.
@@ -188,6 +193,8 @@ func (s *Entities) wearSlot(p *Player, slot int, gear uint8, was item.Stack, poi
 		}
 		st = p.Inventory.Get(slot)
 	}
+	most, was32 := s.env.Items.MaxDamage(st), s.env.Items.Damage(st)
+	s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:item_durability_changed", Item: st, Number: feat.Num(float64(-lost)), Durability: feat.Num(float64(most - was32 - lost))})
 	left, broke := s.lessened(st, min(lost, math.MaxInt32/2))
 	if left != st {
 		p.Inventory.Set(slot, left)

@@ -258,6 +258,10 @@ func (l *level) runFalling(e being, f *Falling) {
 	if !ok {
 		return
 	}
+	if high := l.settings.FallCeiling; high != nil && e.Body.Pos.Y > float64(*high) {
+		l.loseBody(e, f)
+		return
+	}
 	f.fallen += max(was-e.Body.Pos.Y, 0)
 	p := block.At(e.Body.Pos)
 	here := l.get(p)
@@ -394,14 +398,20 @@ func (l *level) runPrimed(e being, p *Primed) {
 	if !ok {
 		return
 	}
+	if high := l.settings.TNTCeiling; high != nil && e.Body.Pos.Y > float64(*high) {
+		l.Ents.Remove(e.ID, entity.Discarded)
+		return
+	}
 	e.Body.Vel = scale(e.Body.Vel, airDrag)
 	if grounded {
 		e.Body.Vel = geom.Vec3{X: e.Body.Vel.X * slowdown, Y: e.Body.Vel.Y * bounce, Z: e.Body.Vel.Z * slowdown}
 	}
 	if p.Fuse--; p.Fuse > 0 {
 		// Flowing water carries it away.
-		wet := l.space.Immerse(&e.Body, e.Body.Size.Height)
-		wet.Push(&e.Body.Vel, l.fastLava, false)
+		if !l.settings.AnchoredTNT {
+			wet := l.space.Immerse(&e.Body, e.Body.Size.Height)
+			wet.Push(&e.Body.Vel, l.fastLava, false)
+		}
 		e.Next = e.Body
 		return
 	}

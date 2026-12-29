@@ -340,9 +340,7 @@ func (s *Entities) remount(r *room, p *Player) {
 		return
 	}
 	p.data.Delete(rootVehicle)
-	if s.Enter(e, r.Level) != nil {
-		return // it was saved with its chunk, too
-	}
+	_ = s.Enter(e, r.Level) // which fails when it was saved with its chunk, too
 	seat, _ := saved.Get("Attach")
 	id, _ := uuidOf(seat)
 	if v := r.ents.ByUUID(id); v != nil && p.Vehicle == 0 && !p.Dead() && !p.sleeps && between(v.Body.Pos, p.Body.Pos) < besideMount {
@@ -460,8 +458,8 @@ func (s *Entities) Drive(p *Player, to geom.Vec3, look geom.Rot, ground bool) bo
 	if v == nil || v.Riders[0] != p.ID {
 		return false
 	}
-	x, ok := v.Logic.(*Boat)
-	if !ok {
+	x := s.reinsOf(p, v)
+	if x == nil {
 		return false
 	}
 	if x.driven != v.Age {
@@ -487,6 +485,25 @@ func (s *Entities) Drive(p *Player, to geom.Vec3, look geom.Rot, ground bool) bo
 	s.sit(r, v)
 	s.tellWay(v, was)
 	return true
+}
+
+// reins are what the client of a player holds that moves a vehicle.
+type reins struct {
+	driven int32     // age of the vehicle when that happened last
+	start  geom.Vec3 // where it was then before the first move
+}
+
+// reinsOf returns nil when the client of a player does not move what it rides.
+func (s *Entities) reinsOf(p *Player, v *entity.Entity) *reins {
+	switch x := v.Logic.(type) {
+	case *Boat:
+		return &x.reins
+	case *Mob:
+		if rod := s.rodFor(v); rod != "" && x.Gear[Saddle].Count > 0 && !x.Dead() && (s.isItem(p.equipment(MainHand), rod) || s.isItem(p.equipment(OffHand), rod)) {
+			return &x.reins
+		}
+	}
+	return nil
 }
 
 // tellWay tells of the way of a vehicle.
@@ -660,16 +677,24 @@ func (s *Entities) loadVessel(e *entity.Entity, c *nbt.Compound) {
 		s.dressUp(e)
 		return
 	}
-	x := &Boat{Hull: h, Chest: info.Is("AbstractChestBoat"), Raft: info.Is("Raft") || info.Is("ChestRaft"), driven: math.MinInt32 / 2}
+	x := &Boat{Hull: h, Chest: info.Is("AbstractChestBoat"), Raft: info.Is("Raft") || info.Is("ChestRaft"), reins: reins{driven: neverDriven}}
 	e.Logic = x
 }
 
 // TakeVehicle moves what a player rides into its file, together with the other riders, when it leaves the game. A vehicle that
 // carries another player stays.
 func (s *Entities) TakeVehicle(p *Player, file *nbt.Compound) {
+	if root := s.NoteVehicle(p, file); root != nil {
+		s.unload(root)
+	}
+}
+
+// NoteVehicle writes what a player rides into its file, so that both are together again after a crash. It returns the lowest
+// of the vehicles, or nil when the player rides on nothing of its own.
+func (s *Entities) NoteVehicle(p *Player, file *nbt.Compound) *entity.Entity {
 	r := s.roomOf(p.Entity)
 	if r == nil || !s.in(r, p.Entity) || p.Vehicle == 0 {
-		return
+		return nil
 	}
 	seat := r.ents.ByID(p.Vehicle)
 	root := seat
@@ -679,12 +704,12 @@ func (s *Entities) TakeVehicle(p *Player, file *nbt.Compound) {
 		}
 	}
 	if !alive(seat) || !alive(root) || isPlayer(root) || s.crew(r, root, 0) != 1 {
-		return
+		return nil
 	}
 	if !Fleeting(root) {
 		file.Put(rootVehicle, nbt.NewCompound().Put("Attach", uuidInts(seat.UUID)).Put("Entity", s.Save(root)))
 	}
-	s.unload(root)
+	return root
 }
 
 func entityOf(e *entity.Entity) *entity.Entity {

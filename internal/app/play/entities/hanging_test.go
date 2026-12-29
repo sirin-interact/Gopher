@@ -576,7 +576,7 @@ func TestLeads(t *testing.T) {
 	b, c, _ := newGallery(t)
 	p, _ := b.join("Anna", 0.5, 64, 3.5)
 	cow := b.Spawn(b.level, b.Types.ID("minecraft:cow"), geom.Vec3{X: 2.5, Y: 64, Z: 3.5}, ByPlugin)
-	cow.Logic.(*Mob).Still = true
+	cow.Logic.(*Mob).Dull = true
 	b.holdsNow(p, "lead", 2)
 	for range 2 {
 		b.Interact(p, cow, Touch{})

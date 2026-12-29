@@ -94,6 +94,13 @@ func (s *Entities) enter(e *entity.Entity, l *tick.Level) {
 	}
 }
 
+// Dismiss takes an entity out of the world without a trace of it.
+func (s *Entities) Dismiss(e *entity.Entity) {
+	if alive(e) && !isPlayer(e) {
+		s.exit(e, entity.Discarded)
+	}
+}
+
 func (s *Entities) exit(e *entity.Entity, why entity.Removal) {
 	r := s.roomOf(e)
 	s.letGo(r, e)

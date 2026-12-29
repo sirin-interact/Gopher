@@ -68,7 +68,7 @@ type saver interface {
 func (s *Entities) saveBody(e *entity.Entity, c *nbt.Compound) {
 	b := &e.Body
 	c.Put("Pos", doubles(b.Pos)).Put("Motion", doubles(b.Vel)).Put("Rotation", nbt.NewList(nbt.Float, b.Rot.Yaw, b.Rot.Pitch))
-	c.Put("UUID", uuidInts(e.UUID)).PutBool("OnGround", b.OnGround)
+	c.Put("UUID", uuidInts(e.UUID)).PutBool("OnGround", b.OnGround).Put(savedAge, e.Age)
 	if len(e.Tags) > 0 {
 		tags := nbt.NewList(nbt.String)
 		for _, t := range e.Tags {
@@ -175,6 +175,8 @@ func (s *Entities) switches() [3]savedSwitch {
 	return [...]savedSwitch{{s.known.silent, "Silent"}, {s.known.noGravity, "NoGravity"}, {s.known.nameShown, "CustomNameVisible"}}
 }
 
+const savedAge = "Spigot.ticksLived"
+
 const fastest = 10 // blocks per tick, a saved entity that is faster stands still
 
 func savedTurn(c *nbt.Compound) (geom.Rot, bool) {
@@ -196,7 +198,7 @@ func (s *Entities) loadBody(e *entity.Entity, c *nbt.Compound) {
 		b.Rot, b.HeadYaw = r, r.Yaw
 	}
 	b.OnGround, _ = c.Bool("OnGround")
-	e.Next = *b
+	e.Next, e.Age = *b, max(number(c, savedAge, 0), 0)
 	tags, _ := c.List("Tags")
 	if tags != nil {
 		for _, t := range tags.Items {

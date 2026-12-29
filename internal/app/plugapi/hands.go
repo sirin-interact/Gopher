@@ -88,6 +88,28 @@ func (a *API) Meeting(p *entities.Player, e *entity.Entity, m in.Interact) bool 
 	return ok
 }
 
+// Pick is an item that a player asks for by pointing at a block or an entity. From is -1 when the player does not have it.
+type Pick struct {
+	Block    geom.BlockPos
+	Entity   *entity.Entity // nil for a block
+	Whole    bool           // with everything that the block knows
+	From, To int            // slots of the inventory
+}
+
+// Picking asks before a picked item comes into the hand.
+func (a *API) Picking(p *entities.Player, x item.Stack, about *Pick) bool {
+	if !a.bus.Wants(event.KindPlayerPick) {
+		return true
+	}
+	e := event.PlayerPick{P: idOf(p.Entity), Block: about.Block, ID: nobody, It: x, Data: about.Whole, From: int8(about.From), To: int8(about.To)}
+	if about.Entity != nil {
+		e.ID, e.Block = idOf(about.Entity), noBlock
+	}
+	a.bus.Fire(&e)
+	about.From, about.To = int(e.From), int(e.To)
+	return !e.Cancelled
+}
+
 // Clicked passes on that a player has used something a plugin has made clickable, such as a button of a dialog.
 func (a *API) Clicked(p *entities.Player, m in.ClickAction) {
 	if a.bus.Wants(event.KindPlayerCustomClick) {
@@ -127,4 +149,35 @@ func (a *API) Received(p *entities.Player, m in.Payload) {
 	if a.bus.Wants(event.KindPluginMessage) {
 		a.bus.Fire(&event.PluginMessage{P: idOf(p.Entity), Channel: string(m.Channel), Data: m.Data})
 	}
+}
+
+// Editing is a book with what a player wants to write into it.
+type Editing struct {
+	Slot     int // -1 for the off hand
+	Old, New item.Stack
+	Signs    bool
+}
+
+// Writing asks before a player changes or signs a book.
+func (a *API) Writing(p *entities.Player, x *Editing) bool {
+	if !a.bus.Wants(event.KindPlayerEditBook) {
+		return true
+	}
+	e := event.PlayerEditBook{P: idOf(p.Entity), Slot: int32(x.Slot), Old: x.Old, Now: x.New, Signs: x.Signs}
+	a.bus.Fire(&e)
+	x.New, x.Signs = e.Now, e.Signs
+	return !e.Cancelled
+}
+
+func (b beings) Naming(p *entities.Player, x *entities.Naming) bool {
+	if !b.bus.Wants(event.KindPlayerNameEntity) {
+		return true
+	}
+	e := event.PlayerNameEntity{P: idOf(p.Entity), ID: idOf(x.Of), Name: x.Name, Target: idOf(x.Of), Keeps: x.Stays}
+	b.bus.Fire(&e)
+	x.Name, x.Stays = e.Name, e.Keeps
+	if e.Target != e.ID {
+		x.Of, _ = b.entity(e.Target)
+	}
+	return !e.Cancelled && x.Of != nil
 }

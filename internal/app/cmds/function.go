@@ -51,7 +51,11 @@ func (c *Commands) addFunctions() {
 
 // functionArg is the argument name for a function or a tag.
 func (c *Commands) functionArg() *command.Node {
-	return command.Arg("name", command.Functions(func() []key.Key { return c.library.names }, func() []key.Key { return c.library.tagNames }))
+	return command.Arg("name", c.functionNames())
+}
+
+func (c *Commands) functionNames() command.Type {
+	return command.Functions(func() []key.Key { return c.library.names }, func() []key.Key { return c.library.tagNames })
 }
 
 // argumentsOf reads the arguments of a function from a block, an entity or a storage.
@@ -228,6 +232,7 @@ func (c *Commands) Tick() {
 		c.library.loaded = true
 		c.runTag(loadTag)
 	}
+	c.keepAppointments()
 	c.runTag(tickTag)
 }
 

@@ -34,12 +34,12 @@ func TestBooksAreWritten(t *testing.T) {
 			}
 		}
 		p.Inv.Set(3, p.with(blank, p.c.Types.CustomName, "Diary"))
-		p.Write(in.BookText{Slot: 3, Pages: []string{"one", "", "drei ü"}}, "Alice")
+		p.Write(in.BookText{Slot: 3, Pages: []string{"one", "", "drei ü"}}, "Alice", nil)
 		wants("a draft", 3, `writable_book"`, `raw:"one"`, `raw:"drei ü"`, "Diary")
-		p.Write(in.BookText{Slot: 3, Pages: []string{"two"}, Title: "Mine", Signed: true}, "Alice")
+		p.Write(in.BookText{Slot: 3, Pages: []string{"two"}, Title: "Mine", Signed: true}, "Alice", nil)
 		wants("a book written twice at once", 3, `writable_book"`, `raw:"one"`)
 		rest()
-		p.Write(in.BookText{Slot: 3, Pages: []string{"two"}, Title: "Mine", Signed: true}, "Alice")
+		p.Write(in.BookText{Slot: 3, Pages: []string{"two"}, Title: "Mine", Signed: true}, "Alice", nil)
 		wants("a signed book", 3, `written_book"`, `raw:"two"`, `title:{raw:"Mine"}`, `author:"Alice"`, "resolved:1b", "Diary")
 		if strings.Contains(saved(3), "writable_book_content") || strings.Contains(saved(3), `"one"`) {
 			t.Errorf("a signed book keeps its draft: %s", saved(3))
@@ -48,13 +48,13 @@ func TestBooksAreWritten(t *testing.T) {
 		p.check("a signed book")
 
 		done := p.Inv.All()
-		p.Write(in.BookText{Slot: 3, Pages: []string{"three"}, Title: "Yours", Signed: true}, "Bob")
-		p.Write(in.BookText{Slot: 3, Pages: []string{"three"}}, "Bob")
+		p.Write(in.BookText{Slot: 3, Pages: []string{"three"}, Title: "Yours", Signed: true}, "Bob", nil)
+		p.Write(in.BookText{Slot: 3, Pages: []string{"three"}}, "Bob", nil)
 		if !slices.EqualFunc(p.Inv.All(), done, item.Equal) {
 			t.Errorf("a signed book was changed: %s", saved(3))
 		}
 		p.Inv.Set(inventory.Offhand, blank)
-		p.Write(in.BookText{Slot: inventory.Offhand, Pages: []string{"left"}}, "Alice")
+		p.Write(in.BookText{Slot: inventory.Offhand, Pages: []string{"left"}}, "Alice", nil)
 		wants("a book in the other hand", inventory.Offhand, `raw:"left"`)
 		rest()
 
@@ -66,10 +66,10 @@ func TestBooksAreWritten(t *testing.T) {
 			{Slot: 9, Pages: []string{"x"}}, {Slot: 0, Pages: []string{"x"}}, {Slot: -1, Pages: []string{"x"}}, {Slot: 1 << 30, Pages: []string{"x"}},
 			{Slot: 1, Pages: []string{strings.Repeat("漢", 1024)}}, {Slot: 1, Pages: slices.Repeat([]string{strings.Repeat("漢", 1024)}, 100), Title: "x", Signed: true},
 		} {
-			p.Write(m, "Mallory")
+			p.Write(m, "Mallory", nil)
 		}
 		p.spectator = true
-		p.Write(in.BookText{Slot: 1, Pages: []string{"x"}}, "Mallory")
+		p.Write(in.BookText{Slot: 1, Pages: []string{"x"}}, "Mallory", nil)
 		p.spectator = false
 		if !slices.EqualFunc(p.Inv.All(), before, item.Equal) {
 			t.Errorf("%s: a book was changed that must not be", d.Version.Name)

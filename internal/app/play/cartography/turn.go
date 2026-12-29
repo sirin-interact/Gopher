@@ -77,13 +77,20 @@ func (a *Atlas) handOutPens() {
 
 func (a *Atlas) visitFrames() {
 	for i := len(a.frames) - 1; i >= 0; i-- {
-		if i < len(a.frames) && (a.now+a.frames[i].phase)%framesEvery == 0 {
-			a.visit(a.frames[i])
+		if i >= len(a.frames) {
+			continue
+		}
+		set := UsualFrames
+		if a.opt.Frames != nil {
+			set = a.opt.Frames(a.frames[i].e.Dim)
+		}
+		if (a.now+a.frames[i].phase)%uint64(max(set.Every, 1)) == 0 {
+			a.visit(a.frames[i], set.Marks)
 		}
 	}
 }
 
-func (a *Atlas) visit(f *frame) {
+func (a *Atlas) visit(f *frame, marks int) {
 	if f.e.Removed != entity.Alive {
 		a.unframe(f, f.e.Removed != entity.Unloaded)
 		return
@@ -106,7 +113,7 @@ func (a *Atlas) visit(f *frame) {
 		return
 	}
 	s.note(f.marks)
-	if h, ok := f.e.Logic.(*entities.Hanging); ok && s.Tracking && f.e.Dim == s.Dim &&
+	if h, ok := f.e.Logic.(*entities.Hanging); ok && s.Tracking && f.e.Dim == s.Dim && (len(s.Frames) < marks || s.Marks(h.At)) &&
 		s.SetFrame(chart.Frame{At: h.At, Turn: turnOf(h.Side), Entity: int32(f.e.ID)}) {
 		s.stale = true
 	}

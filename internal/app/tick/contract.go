@@ -51,6 +51,7 @@ type Tick struct {
 	Number uint64
 	Start  time.Duration // platform/clock.Now
 	Levels []*Level      // by index, nil for those that were removed
+	Still  bool          // time is frozen, only players move
 }
 
 // Level ties the parts of one dimension together.

@@ -38,6 +38,8 @@ type Item struct {
 	drift
 	life  int32 // ticks after which it vanishes, by the settings
 	next  itemMotion
+	calm  bool      // lies where nothing moves it
+	speed geom.Vec3 // that it has while it lies there
 	merge func(*tick.Tick)
 }
 
@@ -45,6 +47,8 @@ type Item struct {
 type itemMotion struct {
 	drift
 	delay int32
+	calm  bool
+	speed geom.Vec3
 }
 
 // Pop drops what a block at p gives, unless blocks drop nothing.
@@ -121,6 +125,12 @@ func (it *Item) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	if it.Stack.Count <= 0 || w.room.void(b.Pos.Y) {
 		return append(dst, removeLater(e.ID))
 	}
+	if it.lies(w, e) {
+		if n.delay > 0 && n.delay != NeverPicked {
+			n.delay--
+		}
+		return n.growTo(it.life, e, dst)
+	}
 	now := e.Age + 1
 	eye := s.Types.Info(e.Type).Eye
 	im := w.fluidsAround(b, eye)
@@ -145,7 +155,7 @@ func (it *Item) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	if moves {
 		var ok bool
 		if f, ok = w.step(e, n, gravity); !ok {
-			e.Next = e.Body
+			e.Next, n.calm = e.Body, false
 			return n.growTo(it.life, e, dst)
 		}
 	} else {
@@ -164,7 +174,9 @@ func (it *Item) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	} else {
 		im.Push(&b.Vel, w.room.fastLava, false)
 	}
-	return n.growTo(it.life, e, w.harm(e, &n.drift, &im, &f, dst))
+	dst = w.harm(e, &n.drift, &im, &f, dst)
+	n.calmDown(e, &im, &f)
+	return n.growTo(it.life, e, dst)
 }
 
 const (
@@ -211,7 +223,7 @@ func (w *worker) step(e *entity.Entity, n *itemMotion, gravity float64) (f felt,
 }
 
 func (it *Item) settle(s *Entities, e *entity.Entity) {
-	it.drift, it.Delay = it.next.drift, it.next.delay
+	it.drift, it.Delay, it.calm, it.speed = it.next.drift, it.next.delay, it.next.calm, it.next.speed
 	e.SetFlag(s.known.flags, flagBurning, it.fire > 0)
 }
 
@@ -223,7 +235,11 @@ func (it *Item) wear(_ *entity.Entity, amount float32) int32 {
 }
 
 func (r *room) mergeBox(b *entity.Body) geom.AABB {
-	return entity.Grow(b.Box(), r.set.Merge, 0, r.set.Merge)
+	up := 0.0
+	if !r.set.FlatMerge {
+		up = max(r.set.Merge-0.5, 0)
+	}
+	return entity.Grow(b.Box(), r.set.Merge, up, r.set.Merge)
 }
 
 // partner reports whether something around e may flow together with it.

@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -52,6 +53,28 @@ func (l Events) Pouring(at blocks.Place, to *registry.State, why blocks.Pour, by
 	e := event.CauldronLevel{W: int32(at.Level.Index), Block: at.Pos, By: idOf(by), Reason: uint8(why), To: *to}
 	l.Bus.Fire(&e)
 	*to = e.To
+	return !e.Cancelled
+}
+
+func (l Events) Ringing(at blocks.Place, side geom.Face, by *entity.Entity) bool {
+	if !l.Bus.Wants(event.KindBellRing) {
+		return true
+	}
+	e := event.BellRing{W: int32(at.Level.Index), Block: at.Pos, Face: uint8(side), By: idOf(by)}
+	l.Bus.Fire(&e)
+	return !e.Cancelled
+}
+
+func (l Events) Blessing(at blocks.Place, p *entity.Entity, x *blocks.Blessing) bool {
+	if !l.Bus.Wants(event.KindBeaconEffect) {
+		return true
+	}
+	const usual = 1 | 2 | 4 // ambient, with particles and an icon
+	effects := l.Data.Reg["minecraft:mob_effect"]
+	e := event.BeaconEffect{W: int32(at.Level.Index), Block: at.Pos, P: idOf(p), Primary: x.Primary,
+		Now: event.EffectState{Type: int32(effects.ID(x.Effect)), Ticks: x.Ticks, Amp: x.Level, Flags: usual}}
+	l.Bus.Fire(&e)
+	x.Effect, x.Ticks, x.Level = effects.Key(registry.ID(e.Now.Type)), e.Now.Ticks, e.Now.Amp
 	return !e.Cancelled
 }
 

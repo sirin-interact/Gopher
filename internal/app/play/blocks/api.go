@@ -227,3 +227,28 @@ func (b *Blocks) EditSign(p Player, at geom.BlockPos, front bool) bool {
 	p.Open(l.place(at, l.get(at)), Window{Kind: SignText, Front: front})
 	return true
 }
+
+// Describe changes what a block entity of a class knows and shows it to everybody. It reports false when there is no such block.
+func (b *Blocks) Describe(l *tick.Level, at geom.BlockPos, class string, properties map[string]string, change func(*nbt.Compound)) bool {
+	lvl := b.of(l)
+	s := lvl.get(at)
+	info := &b.data.Blocks[b.table.Block(s)]
+	if info.Class != class {
+		return false
+	}
+	now := s
+	for name, v := range properties {
+		if with, ok := info.With(now, name, v); ok {
+			now = with
+		}
+	}
+	if lvl.ensureEntity(at, now); now != s && !lvl.set(at, now, notify) {
+		return false
+	}
+	data := b.EntityData(l, at)
+	if data == nil {
+		return false
+	}
+	change(data)
+	return b.SetEntityData(l, at, data)
+}

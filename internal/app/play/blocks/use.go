@@ -6,6 +6,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -510,6 +511,7 @@ func (l *level) scoop(c *Click) bool {
 	}
 	l.sound(at, sound, 1, 1, 0)
 	l.noiseAt(noise.FluidPickup, at, c.By.Body(), 0)
+	l.b.env.Feats.Tell(c.By.Body(), feat.Feat{Kind: "minecraft:filled_bucket", Item: one(full)})
 	l.swapFor(c, one(full))
 	return true
 }

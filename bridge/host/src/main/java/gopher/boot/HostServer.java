@@ -99,6 +99,7 @@ public abstract class HostServer implements Server {
         manager.attach(pluginManager, plugins);
         pluginManager.paperPluginManager = manager;
         helpMap = synthesizer.create(HostRuntime.HELP_MAP_CLASS);
+        helpMap.open(context.serverFolder().resolve("help.yml"));
         HostSender sender = synthesizer.instantiate(
                 synthesizer.load(HostRuntime.CONSOLE_CLASS), new Conversations());
         sender.field$perm(new PermissibleBase(sender));

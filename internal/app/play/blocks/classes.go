@@ -100,7 +100,7 @@ func at(b behavior, t traits) behavior {
 var classes = map[string]behavior{
 	// Plain blocks.
 	"AirBlock": inert, "AmethystBlock": inert, "BarrierBlock": at(inert, aloof), "Block": inert, "CryingObsidianBlock": inert,
-	"DropExperienceBlock": inert, "HalfTransparentBlock": inert, "HeavyCoreBlock": facing(placeSoaked), "HoneyBlock": inert, "MangroveRootsBlock": facing(placeSoaked),
+	"DropExperienceBlock": inert, "HalfTransparentBlock": inert, "HeavyCoreBlock": facing(placeSoaked), "HoneyBlock": {inside: slideDown}, "MangroveRootsBlock": facing(placeSoaked),
 	"MudBlock": inert, "SlimeBlock": inert, "SoulSandBlock": {shape: shapeBubbler, placed: placedBubbler, tick: tickBubbler}, "StainedGlassBlock": inert,
 	"StructureVoidBlock": inert, "TintedGlassBlock": inert, "TransparentBlock": inert, "WaterloggedTransparentBlock": inert,
 	"WebBlock": inert, "SculkBlock": inert, "PowderSnowBlock": at(inert, powderSnow), "LightBlock": {use: useLight},
@@ -242,7 +242,7 @@ var classes = map[string]behavior{
 	}),
 	"AnvilBlock":     with(falls, func(b *behavior) { b.place, b.use, b.traits = placeRightOf, opening(Anvil), anvil }),
 	"DragonEggBlock": with(falls, func(b *behavior) { b.use, b.attacked, b.traits = useEgg, attackEgg, dragonEgg }),
-	"BrushableBlock": with(falls, func(b *behavior) { b.tick = tickBrushable }),
+	"BrushableBlock": with(falls, func(b *behavior) { b.tick, b.entity, b.read = tickBrushable, newDusty, readDusty }),
 
 	// Redstone.
 	"RedstoneWireBlock": {
@@ -285,7 +285,7 @@ var classes = map[string]behavior{
 	"PistonHeadBlock":       {stands: pistonHeadStands, shape: shapeHead, removed: removedHead, update: updateHead, traits: pistonHead},
 	"MovingPistonBlock":     {entity: newMoving, read: readMoving, run: runMovingPiston, traits: movingPiston},
 	"RedStoneOreBlock":      {attacked: attackOre, stepOn: steppedOre, use: useOre, random: randomOre, idle: idleUnlit},
-	"BellBlock":             {place: placeBell, stands: holdsBell, shape: shapeBell, update: updateBell, use: useBell, event: silentEvent},
+	"BellBlock":             {place: placeBell, stands: holdsBell, shape: shapeBell, update: updateBell, use: useBell, struck: struckBell, event: silentEvent},
 
 	// Things to use.
 	"CraftingTableBlock":    {use: opening(Crafting)},

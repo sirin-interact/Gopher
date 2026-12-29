@@ -18,26 +18,28 @@ const (
 
 type system struct {
 	name string
-	run  func()
+	run  func(*tick.Tick)
 }
 
-func (s system) Name() string   { return s.name }
-func (s system) Run(*tick.Tick) { s.run() }
+func (s system) Name() string     { return s.name }
+func (s system) Run(t *tick.Tick) { s.run(t) }
 
-func (s *Service) startTick() {
+func (s *Service) startTick(t *tick.Tick) {
 	if s.main == nil {
 		return
 	}
 	s.now++
 	s.watchMemory() // now, because slots that are freed in a tick count until its end
 	for _, lv := range s.open {
-		lv.world.Time++
+		if !t.Still {
+			lv.world.Time++
+		}
 	}
 	s.info.GameTime = s.main.world.Time
 	s.settleSome(s.opt.Clock() + settleBudget)
 }
 
-func (s *Service) endTick() {
+func (s *Service) endTick(*tick.Tick) {
 	s.nextJoins()
 	s.probe()
 	s.unloadSome(s.opt.Clock() + unloadBudget)

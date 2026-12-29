@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/world"
@@ -116,7 +117,7 @@ func BenchmarkJoin(b *testing.B) {
 					}
 					t0 := clock.Now()
 					f.receiveAll()
-					f.startTick()
+					f.startTick(&tick.Tick{})
 					t1 := clock.Now()
 					work := lighting{f.Service}
 					for i := range work.Items(nil) {
@@ -124,7 +125,7 @@ func BenchmarkJoin(b *testing.B) {
 					}
 					t2 := clock.Now()
 					f.publish()
-					f.endTick()
+					f.endTick(&tick.Tick{})
 					t3 := clock.Now()
 					f.arena.Reclaim()
 					join, light, end = join+t1-t0, light+t2-t1, end+t3-t2

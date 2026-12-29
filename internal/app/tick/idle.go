@@ -88,6 +88,9 @@ type lag struct {
 
 // advance sets the next deadline. A loop more than one tick behind skips the missed ticks instead of catching up.
 func (e *Engine) advance() {
+	if e.sprinted() {
+		return
+	}
 	e.due += e.period
 	now := e.clock.Now()
 	behind := now - e.due

@@ -2,35 +2,7 @@ below-zero-generation-in-existing-chunks: true
 dragon-death-sound-radius: 0
 enable-zombie-pigmen-portal-spawns: true
 end-portal-sound-radius: 0
-entity-activation-range: !together
-  animals: 32
-  flying-monsters: 32
-  ignore-spectators: false
-  misc: 16
-  monsters: 32
-  raiders: 64
-  tick-inactive-villagers: true
-  villagers: 32
-  villagers-active-for-panic: true
-  villagers-work-immunity-after: 100
-  villagers-work-immunity-for: 20
-  wake-up-inactive:
-    animals-every: 1200
-    animals-for: 100
-    animals-max-per-tick: 4
-    flying-monsters-every: 200
-    flying-monsters-for: 100
-    flying-monsters-max-per-tick: 8
-    monsters-every: 400
-    monsters-for: 100
-    monsters-max-per-tick: 8
-    villagers-every: 600
-    villagers-for: 100
-    villagers-max-per-tick: 4
-  water: 16
-hanging-tick-frequency: 100
 hopper-can-load-chunks: false
-nerf-spawner-mobs: false
 seed-ancientcity: 20083232
 seed-buriedtreasure: 10387320
 seed-desert: 14357617
@@ -46,7 +18,6 @@ seed-ocean: 14357621
 seed-outpost: 165745296
 seed-portal: 34222645
 seed-shipwreck: 165745295
-seed-slime: 987234911
 seed-stronghold: default
 seed-swamp: 14357620
 seed-trailruins: 83469867
@@ -54,4 +25,3 @@ seed-trialchambers: 94251327
 seed-village: 10387312
 unload-frozen-chunks: false
 wither-spawn-sound-radius: 0
-zombie-aggressive-towards-villager: true

@@ -1,5 +1,4 @@
 com.destroystokyo.paper.event.block.AnvilDamagedEvent
-com.destroystokyo.paper.event.block.BeaconEffectEvent
 com.destroystokyo.paper.event.block.BlockDestroyEvent
 com.destroystokyo.paper.event.block.TNTPrimeEvent
 com.destroystokyo.paper.event.brigadier.AsyncPlayerSendSuggestionsEvent
@@ -57,7 +56,6 @@ com.destroystokyo.paper.event.server.WhitelistToggleEvent
 io.papermc.paper.event.block.BeaconActivatedEvent
 io.papermc.paper.event.block.BeaconDeactivatedEvent
 io.papermc.paper.event.block.BellRevealRaiderEvent
-io.papermc.paper.event.block.BellRingEvent
 io.papermc.paper.event.block.BlockBreakBlockEvent
 io.papermc.paper.event.block.BlockBreakProgressUpdateEvent
 io.papermc.paper.event.block.BlockFailedDispenseEvent
@@ -124,9 +122,6 @@ io.papermc.paper.event.player.PlayerItemCooldownEvent
 io.papermc.paper.event.player.PlayerItemGroupCooldownEvent
 io.papermc.paper.event.player.PlayerLecternPageChangeEvent
 io.papermc.paper.event.player.PlayerLoomPatternSelectEvent
-io.papermc.paper.event.player.PlayerNameEntityEvent
-io.papermc.paper.event.player.PlayerPickBlockEvent
-io.papermc.paper.event.player.PlayerPickEntityEvent
 io.papermc.paper.event.player.PlayerPurchaseEvent
 io.papermc.paper.event.player.PlayerShieldDisableEvent
 io.papermc.paper.event.player.PlayerSignCommandPreprocessEvent
@@ -147,7 +142,6 @@ io.papermc.paper.event.world.border.WorldBorderBoundsChangeEvent
 io.papermc.paper.event.world.border.WorldBorderBoundsChangeFinishEvent
 io.papermc.paper.event.world.border.WorldBorderCenterChangeEvent
 org.bukkit.event.block.BellResonateEvent
-org.bukkit.event.block.BellRingEvent
 org.bukkit.event.block.BlockCanBuildEvent
 org.bukkit.event.block.BlockDamageAbortEvent
 org.bukkit.event.block.BlockDispenseArmorEvent
@@ -195,7 +189,6 @@ org.bukkit.event.player.PlayerAdvancementDoneEvent
 org.bukkit.event.player.PlayerBucketEntityEvent
 org.bukkit.event.player.PlayerBucketFishEvent
 org.bukkit.event.player.PlayerChatTabCompleteEvent
-org.bukkit.event.player.PlayerEditBookEvent
 org.bukkit.event.player.PlayerExpCooldownChangeEvent
 org.bukkit.event.player.PlayerHarvestBlockEvent
 org.bukkit.event.player.PlayerHideEntityEvent

@@ -284,14 +284,3 @@ func shapeConcretePowder(l *level, p pos, s state, side face, beside state) stat
 	}
 	return shapeFalling(l, p, s, side, beside)
 }
-
-// tickBrushable lets the dust settle again and the block fall.
-func tickBrushable(l *level, p pos, s state) {
-	if n := l.b.table.Get(s, block.Dusted); n > 0 {
-		l.set(p, l.b.table.With(s, block.Dusted, max(0, n-2)), notify)
-		if n > 2 {
-			l.schedule(p, l.get(p), 4)
-		}
-	}
-	tickFalling(l, p, l.get(p))
-}
