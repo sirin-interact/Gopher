@@ -60,7 +60,9 @@ public final class WitnessPlugin extends JavaPlugin implements Listener {
         saw(name(event.getEntity()) + " die of " + name(event.getEntity().getKiller()));
         event.getDrops().clear();
         event.getDrops().add(new ItemStack(Material.EMERALD, 2));
-        event.setDroppedExp(3);
+        if (event.getEntity().getKiller() != null) {
+            event.setDroppedExp(3);
+        }
     }
 
     @EventHandler
