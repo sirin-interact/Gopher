@@ -19,6 +19,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.kyori.adventure.key.Key;
 import org.bukkit.World;
+import org.bukkit.WorldBorder;
 
 /**
  * Levels in which nothing lives. They let plugins make entities, which then exist only for the packets that describe
@@ -34,8 +35,11 @@ final class HollowLevels {
     private final Object containers;
     private final Map<World, Object> levels = new HashMap<>();
     private final Map<World, Crowd> crowds = new ConcurrentHashMap<>();
+    private final Map<World, Fence> fences = new ConcurrentHashMap<>();
 
     private record Crowd(int tick, List<Object> players) {}
+
+    private record Fence(int tick, Object border) {}
 
     HollowLevels(OfficialData data, Object server, Object store) {
         for (String owner : List.of("world.entity.Entity", "world.level.Level", "server.level.ServerLevel", "server.MinecraftServer")) {
@@ -69,7 +73,23 @@ final class HollowLevels {
         return known.players;
     }
 
+    /** Those who draw a map ask for every block. What plugins do to it lasts until the next tick. */
+    Object border(World world) {
+        int now = Live.tick();
+        Fence known = fences.get(world);
+        if (known != null && known.tick == now) {
+            return known.border;
+        }
+        WorldBorder ours = world.getWorldBorder();
+        Object border = known == null ? create(type("world.level.border.WorldBorder")) : known.border;
+        call(border, "setCenter", ours.getCenter().getX(), ours.getCenter().getZ());
+        call(border, "setSize", ours.getSize());
+        fences.put(world, new Fence(now, border));
+        return border;
+    }
+
     synchronized void forget(World world) {
+        fences.remove(world);
         levels.remove(world);
         crowds.remove(world);
         LevelChunks.forget(world);

@@ -18,7 +18,6 @@ import java.util.concurrent.ThreadLocalRandom;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
-import org.bukkit.WorldBorder;
 import org.bukkit.block.Block;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
@@ -88,13 +87,8 @@ public final class LevelAccess {
         return world(level).getSeed();
     }
 
-    /** As it is now. What plugins do to it stays there. */
     public static Object border(Object level) {
-        WorldBorder ours = world(level).getWorldBorder();
-        Object border = create(type("world.level.border.WorldBorder"));
-        call(border, "setCenter", ours.getCenter().getX(), ours.getCenter().getZ());
-        call(border, "setSize", ours.getSize());
-        return border;
+        return Internals.hollow().levels().border(world(level));
     }
 
     /** The numbers count blocks of four by four by four. */
