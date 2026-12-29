@@ -32,6 +32,11 @@ type Settings struct {
 	Shared     bool  // all players share one limit instead of having their own
 	SpawnLight int32 // most light of blocks that monsters stand, below 0 for that of the dimension
 	Groups     map[string]Group
+
+	Dozes    [Herds]Doze
+	Unseen   bool // spectators keep nothing awake
+	Tireless bool // villagers go on with their work while they doze
+	Fearful  bool // and wake up when a zombie comes
 }
 
 // Group is a category of mobs, such as "monster". Values below 0 stand for those of the game.
@@ -68,6 +73,12 @@ func (r *room) settle(s *Entities, set Settings) {
 	r.set = set
 	if set.SpawnLight >= 0 {
 		r.gloom.blocks = uint8(min(set.SpawnLight, 15))
+	}
+	r.doze = 0
+	for _, d := range set.Dozes {
+		if d.Beyond > 0 {
+			r.doze = max(r.doze, float64(d.Beyond)+widestDozer)
+		}
 	}
 	r.lives = nil
 	for name, life := range set.ItemLives {

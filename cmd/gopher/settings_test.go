@@ -99,14 +99,14 @@ func testSettingsOfPlayers(t *testing.T, k *kit) {
 	for name, text := range map[string]string{
 		script: content,
 		"spigot.yml": "settings:\n  restart-script: ./" + script + "\nmessages:\n  restart: Back in a minute\n  unknown-command: '&cWhat is that?'\ncommands:\n  spam-exclusions: [/me]\n  enable-spam-exclusions: true\n" +
-			"world-settings:\n  default:\n    item-despawn-rate: 100\n    nerf-spawner-mobs: true\n",
+			"world-settings:\n  default:\n    item-despawn-rate: 100\n    below-zero-generation-in-existing-chunks: false\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	r := k.start(t, dir)
-	if want := "These changed settings have no effect in Gopher: enable-query in server.properties; world-settings.default.nerf-spawner-mobs in spigot.yml\n"; !strings.Contains(r.output(), want) {
+	if want := "These changed settings have no effect in Gopher: enable-query in server.properties; world-settings.default.below-zero-generation-in-existing-chunks in spigot.yml\n"; !strings.Contains(r.output(), want) {
 		t.Errorf("the server does not name the settings without effect")
 	}
 	r.command("gamerule minecraft:spawn_mobs false")
@@ -266,6 +266,11 @@ func TestUsualSettingsAreThoseOfTheGame(t *testing.T) {
 			t.Errorf("%s: got %+v", name, g)
 		}
 	}
+	if d := beings.Dozes; d[entities.Monsters] != (entities.Doze{Beyond: 32, Every: 400, For: 100, Most: 8}) || d[entities.Raiders].Beyond != 64 || d[entities.Things].Beyond != 16 ||
+		!beings.Tireless || !beings.Fearful || beings.Unseen {
+		t.Errorf("got %+v", beings)
+	}
+	beings.Dozes, beings.Tireless, beings.Fearful = usual.Dozes, false, false
 	beings.MergeOrbs, beings.Groups = 0, nil
 	if !reflect.DeepEqual(beings, usual) {
 		t.Errorf("beings: got %+v, want %+v", beings, usual)
@@ -284,7 +289,8 @@ func TestSettingsOfWorlds(t *testing.T) {
 		"server.properties": "rate-limit=100\n",
 		"bukkit.yml":        "spawn-limits: {monsters: 20}\nticks-per: {monster-spawns: 5}\n",
 		"spigot.yml": "settings: {attribute: {maxHealth: {max: 5000}}}\n" +
-			"world-settings: {default: {mob-spawn-range: 4, growth: {sapling-modifier: 50, glowberry-modifier: 300, wheat-modifier: 100}, trident-despawn-rate: 7, arrow-despawn-rate: 9}}\n",
+			"world-settings: {default: {entity-activation-range: {animals: 5, tick-inactive-villagers: false, villagers-work-immunity-for: 0, ignore-spectators: true, " +
+			"wake-up-inactive: {animals-max-per-tick: 3}}, mob-spawn-range: 4, growth: {sapling-modifier: 50, glowberry-modifier: 300, wheat-modifier: 100}, trident-despawn-rate: 7, arrow-despawn-rate: 9}}\n",
 	})
 	w, err := c.World("world")
 	if err != nil {
@@ -293,6 +299,9 @@ func TestSettingsOfWorlds(t *testing.T) {
 	w.NetherCeilingDamage, w.OwnDespawnTicks = config.Int{Value: 128, Set: true}, config.OwnTimes{Enabled: true, Ticks: map[string]int{"dirt": 5}}
 	b := beingsOf(&w, nether)
 	if g := b.Groups["monster"]; g.Limit != 20 || g.Every != 5 || b.SpawnReach != 4 || b.TridentLife != 7 || b.MobArrows != 9 || *b.Ceiling != 128 || b.ItemLives["minecraft:dirt"] != 5 {
+		t.Errorf("got %+v", b)
+	}
+	if d := b.Dozes[entities.Animals]; d != (entities.Doze{Beyond: 5, Every: 1200, For: 100, Most: 3}) || b.Tireless || !b.Unseen {
 		t.Errorf("got %+v", b)
 	}
 	if beingsOf(&w, overworld).Ceiling != nil {

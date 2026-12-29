@@ -1,0 +1,220 @@
+package entities
+
+import (
+	"math"
+
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// Herd is a group of entities for which the settings say how near a player has to be.
+type Herd uint8
+
+const (
+	Animals Herd = iota
+	Monsters
+	Raiders
+	Villagers
+	Flying
+	Water
+	Things
+	Herds
+	sleepless = Herds
+)
+
+// Doze says when entities rest because no player is near.
+type Doze struct {
+	Beyond int32 // blocks to each side of a player, 0 for never
+	Every  int32 // ticks after which one that dozes wakes up for a while, 0 for never
+	For    int32
+	Most   int32 // of them that wake up in one tick
+}
+
+const (
+	napGap      = 20 // ticks between two looks of one that dozes at what is around it
+	halfPlayer  = 0.3
+	widestDozer = 16 // blocks, half of the largest slime at most
+	frightened  = 20 // ticks that a villager stays awake because of a zombie
+)
+
+func (s *Entities) readHerds() {
+	s.herds = make([]Herd, len(s.data.Entities))
+	for i := range s.herds {
+		s.herds[i] = s.herdOf(registry.ID(i))
+	}
+}
+
+func (s *Entities) herdOf(kind registry.ID) Herd {
+	info := &s.data.Entities[kind]
+	switch {
+	case kind == s.known.item:
+		return Things
+	case !info.Is("Mob"), info.Is("EnderDragon"), info.Is("WitherBoss"):
+		return sleepless
+	case info.Is("Raider"):
+		return Raiders
+	case info.Is("AbstractVillager"):
+		return Villagers
+	case info.Is("Ghast"), info.Is("Phantom"):
+		return Flying
+	case !s.data.Categories[info.Category].Friendly:
+		return Monsters
+	case info.Placement == "in_water":
+		return Water
+	}
+	return Animals
+}
+
+// gather finds the players who keep what is in a region awake.
+func (w *worker) gather(k tick.RegionKey) {
+	w.guards = w.guards[:0]
+	r := w.room
+	if r.doze <= 0 {
+		return
+	}
+	const half = 8 << tick.RegionShift
+	x, z := float64(k.X)*2*half+half, float64(k.Z)*2*half+half
+	for _, p := range r.players {
+		if at := p.Body.Pos; max(math.Abs(at.X-x), math.Abs(at.Z-z)) < half+r.doze && (p.Mode != Spectator || !r.set.Unseen) {
+			w.guards = append(w.guards, at)
+		}
+	}
+}
+
+// guarded reports whether a player is within a number of blocks of a body, however far above or below.
+func (w *worker) guarded(b *entity.Body, reach int32) bool {
+	far := float64(reach) + halfPlayer + float64(b.Size.Width)/2
+	for _, at := range w.guards {
+		if math.Abs(at.X-b.Pos.X) <= far && math.Abs(at.Z-b.Pos.Z) <= far {
+			return true
+		}
+	}
+	return false
+}
+
+// drowse adds up how many wanted to wake up in the last tick, so that the lots of the next one let as many as may.
+func (s *Entities) drowse() {
+	for i, r := range s.rooms {
+		if r == nil || r.doze <= 0 {
+			continue
+		}
+		r.tired = [Herds]int32{}
+		for n := range s.workers {
+			w := &s.workers[n]
+			for len(w.tired) <= i {
+				w.tired = append(w.tired, [Herds]int32{})
+			}
+			for h := range r.tired {
+				r.tired[h] += w.tired[i][h]
+			}
+			w.tired[i] = [Herds]int32{}
+		}
+	}
+}
+
+// dozes decides whether a being does nothing in this tick, because no player is near and nothing happens to it.
+func (t *thought) dozes() bool {
+	w, m, now := t.w, t.m, t.w.s.clock
+	herd := w.s.herds[t.e.Type]
+	if w.room.doze <= 0 || herd == sleepless {
+		return false
+	}
+	set := &w.room.set.Dozes[herd]
+	if set.Beyond <= 0 {
+		return false
+	}
+	if w.guarded(&t.e.Body, set.Beyond) || t.busy() {
+		m.awake = now + 1
+		return false
+	}
+	if now < m.awake {
+		return false
+	}
+	if set.Every > 0 && now+1-m.awake >= uint64(set.Every) {
+		w.tired[w.room.Index][herd]++ // one tick early, so that the first tick knows how many there are
+		if n := w.room.tired[herd]; n > 0 && roll(t.e, 2)*float32(n) < float32(set.Most) {
+			m.awake = now + uint64(set.For)
+			return false
+		}
+	}
+	return true
+}
+
+// busy reports whether something goes on that must not stop.
+func (t *thought) busy() bool {
+	m := t.m
+	if m.Dead() || m.pause > 0 || m.Fire > 0 || m.fluids.Water > 0 || m.fluids.Lava > 0 || m.mind.target != 0 || m.scared > t.e.Age ||
+		len(m.ailments) > 0 || m.Love > 0 || m.Growth < 0 && m.kind.breeds {
+		return true
+	}
+	switch x := m.Nature.(type) {
+	case *Creeper:
+		return x.Lit || x.rising || x.Swell > 0
+	case *Sheep:
+		return x.Sheared
+	case *Villager:
+		return x.customer != 0
+	}
+	return false
+}
+
+// nap is a tick of a being that dozes where it stands. It returns false when the being has to look after its body.
+func (t *thought) nap() bool {
+	m, e := t.m, t.e
+	turn := (e.Age + int32(e.ID)) % napGap
+	if turn == 0 || m.Growth == -1 || e.Vehicle == 0 && (!m.rest.now || e.Body.Vel != m.rest.speed) {
+		return false
+	}
+	if t.vanishes() {
+		t.dst = append(t.dst, removeLater(e.ID))
+		return true
+	}
+	t.labors()
+	if m.Growth != 0 {
+		e.Next = e.Body
+		t.dst = append(t.dst, moved(e))
+	}
+	return true
+}
+
+// labors is what villagers go on with while they doze.
+func (t *thought) labors() {
+	if set := &t.w.room.set; set.Tireless && t.m.kind.act != nil && t.w.s.herds[t.e.Type] == Villagers {
+		t.m.kind.act(t)
+	}
+}
+
+// startles wakes a villager up before a zombie gets it.
+func (t *thought) startles() {
+	if t.w.room.set.Fearful && t.w.s.herds[t.e.Type] == Villagers && t.menaced("Zombie", 8) != nil {
+		t.m.awake = t.w.s.clock + frightened
+	}
+}
+
+// menaced returns the closest one around of a class that a being is afraid of.
+func (t *thought) menaced(class string, reach float64) *entity.Entity {
+	kinds := t.w.s.classes[class]
+	if !t.w.room.has(kinds) {
+		return nil
+	}
+	return t.closest(reach, 3, func(o *entity.Entity, _ *Mob) bool { return contains(kinds, o.Type) })
+}
+
+// lies reports whether an item stays as it is, because no player is near and it came to rest.
+func (it *Item) lies(w *worker, e *entity.Entity) bool {
+	if w.room.doze <= 0 || !it.calm || e.Body.Vel != it.speed || (e.Age+1+int32(e.ID))%napGap == 0 {
+		return false
+	}
+	set := &w.room.set.Dozes[Things]
+	return set.Beyond > 0 && !w.guarded(&e.Body, set.Beyond)
+}
+
+// calmDown remembers whether an item can stay as its last move has left it.
+func (n *itemMotion) calmDown(e *entity.Entity, im *entity.Immersion, f *felt) {
+	b := &e.Next
+	n.speed = b.Vel
+	n.calm = b.OnGround && b.Pos == e.Body.Pos && b.Vel.X == 0 && b.Vel.Z == 0 && im.Water <= 0 && im.Lava <= 0 && n.fire <= 0 && n.grip == (geom.Vec3{}) &&
+		!f.noticed && f.flames == 0 && f.prickles == 0
+}

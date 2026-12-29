@@ -38,7 +38,7 @@ func (s *Entities) isMob(kind registry.ID) bool { return s.data.Entities[kind].I
 // newLogic gives an entity of a living type its logic, with full health.
 func (s *Entities) newLogic(e *entity.Entity) *Mob {
 	m := &Mob{Living: newLiving(s.data, e.Type), kind: s.kinds[e.Type]}
-	m.mind.dice, m.mind.noted = dice(s.rand.Uint64()), -1
+	m.mind.dice, m.mind.noted, m.awake = dice(s.rand.Uint64()), -1, s.clock
 	e.Logic = m
 	_, m.eyes = s.Types.Size(e.Type, e.Body.Pose, false)
 	if m.kind != nil {

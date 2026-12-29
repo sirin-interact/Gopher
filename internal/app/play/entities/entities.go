@@ -130,6 +130,7 @@ type Entities struct {
 	gear      [][]modifier // attribute modifiers of the plain items
 	touches   []touch      // by block
 	kinds     []*species   // by entity type, nil for those that only stand there
+	herds     []Herd       // by entity type
 	flights   []*flight    // by entity type, nil for those that do not fly
 	looks     [][]seen     // by entity type
 	babies    []entity.Slot
@@ -171,6 +172,8 @@ type room struct {
 	space    *entity.Space
 	players  []*Player
 	set      Settings
+	doze     float64               // blocks from a player to where everything dozes, 0 when nothing does
+	tired    [Herds]int32          // that wanted to wake up in the last tick
 	groups   []registry.Category   // with the limits of the settings
 	every    []int32               // ticks between the attempts of each group
 	lives    map[registry.ID]int32 // of items that do not last as long as others
@@ -215,6 +218,7 @@ func New(env Env) (*Entities, error) {
 	s.readParts()
 	s.readTouches()
 	s.readKinds()
+	s.readHerds()
 	s.readEffects()
 	s.readLooks()
 	s.readHangings()

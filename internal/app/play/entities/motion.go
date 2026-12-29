@@ -21,13 +21,15 @@ type actor interface {
 
 // worker holds the buffers of one goroutine.
 type worker struct {
-	s     *Entities
-	room  *room
-	space *entity.Space
-	paths *path.Finder
-	who   path.Walker
-	now   thought
-	close []geom.Vec3 // players around the region at hand
+	s      *Entities
+	room   *room
+	space  *entity.Space
+	paths  *path.Finder
+	who    path.Walker
+	now    thought
+	close  []geom.Vec3    // players around the region at hand
+	guards []geom.Vec3    // players who keep what is in the region at hand awake
+	tired  [][Herds]int32 // that wanted to wake up in this tick, by level index
 
 	turns  int32    // of the beings of the chunk at hand that look for a way
 	toll   int32    // places that the last one of them looked at
@@ -41,6 +43,7 @@ func (motion) Name() string { return "entities" }
 
 func (m motion) Regions(_ *tick.Tick, dst []tick.RegionKey) []tick.RegionKey {
 	m.s.shareOut()
+	m.s.drowse()
 	for _, r := range m.s.rooms {
 		if r == nil {
 			continue
@@ -60,6 +63,7 @@ func (m motion) Regions(_ *tick.Tick, dst []tick.RegionKey) []tick.RegionKey {
 func (m motion) Compute(_ *tick.Tick, n int, k tick.RegionKey, chunks []geom.ChunkPos, dst []tick.Intent) []tick.Intent {
 	w, r := &m.s.workers[n], m.s.rooms[k.Dim]
 	w.enter(m.s, r)
+	w.gather(k)
 	for _, p := range chunks {
 		list := r.ents.InChunk(p)
 		if len(list) == 0 || !m.s.active(r, p) {
@@ -67,8 +71,13 @@ func (m motion) Compute(_ *tick.Tick, n int, k tick.RegionKey, chunks []geom.Chu
 		}
 		w.turns, w.looked = max(m.s.turns, queue(list)), w.paths.Looked
 		for _, e := range list {
+			before := len(dst)
 			if a, ok := e.Logic.(actor); ok {
 				dst = a.act(w, e, dst)
+			}
+			// Those that move get older with it, and players in their own turn.
+			if (before == len(dst) || dst[before].Kind != tick.MoveEntity) && !isPlayer(e) {
+				e.Age++
 			}
 		}
 	}

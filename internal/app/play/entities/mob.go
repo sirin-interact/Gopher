@@ -26,6 +26,7 @@ type Mob struct {
 	Nature nature     // what only its species has, such as *Sheep, or nil
 
 	kind   *species // nil for beings that only stand there
+	awake  uint64   // tick until which it does not doze
 	mind   mind
 	eyes   float32 // height above its feet
 	powers powers
@@ -114,6 +115,7 @@ type thought struct {
 	far   float64 // squared distance to near
 	asked bool    // whether near is known
 
+	sleeps bool // no player is near, so it only looks after its body
 	looked bool // for a way, in the goal that begins
 	aimed  bool // at somebody, in the same way
 }
@@ -149,10 +151,13 @@ func (m *Mob) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent 
 	if m.kind == nil && m.pause == 0 && !m.Dead() {
 		return dst
 	}
-	e.Next = e.Body
 	t := &w.now
-	*t = thought{w: w, e: e, m: m, b: &e.Next, dst: append(dst, moved(e))}
-	t.live()
+	*t = thought{w: w, e: e, m: m, b: &e.Next, dst: dst}
+	if t.sleeps = m.kind != nil && t.dozes(); !t.sleeps || !t.nap() {
+		e.Next = e.Body
+		t.dst = append(t.dst, moved(e))
+		t.live()
+	}
 	if len(m.deeds) > 0 {
 		t.dst = append(t.dst, tick.Intent{Kind: tick.Custom, Do: m.work})
 	}
@@ -194,7 +199,11 @@ func (t *thought) live() {
 		t.suffer(rests)
 	}
 	b.Vel = halted(b.Vel)
-	if !m.Dead() && !m.Still {
+	switch {
+	case t.sleeps:
+		t.labors()
+		t.startles()
+	case !m.Dead() && !m.Still:
 		t.think()
 	}
 	if e.Vehicle != 0 {
@@ -452,7 +461,7 @@ const (
 
 // crowd pushes a being away from those it overlaps, and hurts it where too many are in one place.
 func (t *thought) crowd() {
-	if t.m.Dead() || t.climbs(t.b) {
+	if t.sleeps || t.m.Dead() || t.climbs(t.b) {
 		return
 	}
 	others, most, pushed := int32(0), t.w.room.cramming, t.w.room.set.Pushes

@@ -113,7 +113,7 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	}
 	switch x := fresh.Logic.(type) {
 	case *Item: // a move may be on the way
-		x.next = itemMotion{x.drift, x.Delay}
+		x.next = itemMotion{drift: x.drift, delay: x.Delay}
 	case *Orb:
 		x.next.drift = x.drift
 	}

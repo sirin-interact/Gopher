@@ -31,6 +31,10 @@ func beingsOf(w *config.World, dim key.Key) entities.Settings {
 		SpawnReach: int32(min(w.Spawning.Range, w.SimulationDistance)), Shared: !w.Spawning.PerPlayer, SpawnLight: int32(orElse(w.Spawning.MaxLight, -1)),
 		Groups: map[string]entities.Group{},
 	}
+	s.Unseen, s.Tireless, s.Fearful = w.Activation.IgnoreSpectators, w.Activation.WorkingVillagers, w.Activation.FrightenVillagers
+	for name, h := range w.Activation.Herds {
+		s.Dozes[herds[name]] = entities.Doze{Beyond: int32(h.Range), Every: int32(h.WakeEvery), For: int32(h.WakeFor), Most: int32(h.MostAwakened)}
+	}
 	if dim == nether && w.NetherCeilingDamage.Set {
 		height := float64(w.NetherCeilingDamage.Value)
 		s.Ceiling = &height
@@ -49,6 +53,12 @@ func beingsOf(w *config.World, dim key.Key) entities.Settings {
 		s.Groups[name] = g
 	}
 	return s
+}
+
+// herds leads from the names of the settings to the groups that rest at different distances.
+var herds = map[string]entities.Herd{
+	"animals": entities.Animals, "flying-monsters": entities.Flying, "misc": entities.Things, "monsters": entities.Monsters,
+	"raiders": entities.Raiders, "villagers": entities.Villagers, "water": entities.Water,
 }
 
 func orElse(n config.Int, other int) int {

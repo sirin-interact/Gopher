@@ -29,8 +29,9 @@ type World struct {
 	WetFarmland int
 	FireTicks   int
 
-	Spawning Spawning
-	Hunger   Hunger
+	Spawning   Spawning
+	Activation Activation
+	Hunger     Hunger
 
 	ThunderChance          int // ticks of a chunk between two flashes, 0 for never
 	Thunder, IceAndSnow    bool
@@ -88,6 +89,20 @@ type Spawning struct {
 	PerPlayer bool
 	Range     int // chunks around a player
 	MaxLight  Int // block light in which monsters still spawn
+}
+
+// Activation says when entities rest because no player is near.
+type Activation struct {
+	Herds             map[string]Herd // by the names of the file, such as "animals"
+	IgnoreSpectators  bool
+	WorkingVillagers  bool // also while they rest
+	FrightenVillagers bool // those that rest wake up to flee
+}
+
+type Herd struct {
+	Range              int // blocks to each side of a player, not more than 0 for everywhere
+	WakeEvery, WakeFor int // ticks
+	MostAwakened       int // in one tick
 }
 
 // DespawnRange is a distance in blocks: from Soft on mobs may vanish, from Hard on they do.
@@ -157,7 +172,8 @@ func (s *settings) world(server Properties) World {
 			Player:  s.number("entities.tracking-range.player", 128, 0, math.MaxInt32),
 		},
 
-		Spawning: s.spawning(),
+		Spawning:   s.spawning(),
+		Activation: s.activation(),
 		Hunger: Hunger{
 			Combat:       s.decimal("hunger.combat-exhaustion", 0.1),
 			JumpSprint:   s.decimal("hunger.jump-sprint-exhaustion", 0.2),
@@ -201,6 +217,37 @@ func (s *settings) distance(key string, server, low int) int {
 		return min(d.Value, maxDistance)
 	}
 	return server
+}
+
+func (s *settings) activation() Activation {
+	const prefix = "entities.activation-range."
+	after := s.number(prefix+"villagers-work-immunity-after", 100, math.MinInt32, math.MaxInt32)
+	during := s.number(prefix+"villagers-work-immunity-for", 20, math.MinInt32, math.MaxInt32)
+	a := Activation{
+		Herds:             map[string]Herd{},
+		IgnoreSpectators:  s.flag(prefix+"ignore-spectators", false),
+		WorkingVillagers:  s.flag(prefix+"tick-inactive-villagers", true) || after > 0 && during > 0,
+		FrightenVillagers: s.flag(prefix+"villagers-active-for-panic", true),
+	}
+	for _, h := range []struct {
+		name         string
+		reach        int
+		every, awake int // 0 when nothing wakes them up in between
+		most         int
+	}{
+		{"animals", 32, 1200, 100, 4}, {"flying-monsters", 32, 200, 100, 8}, {"misc", 16, 0, 0, 0}, {"monsters", 32, 400, 100, 8},
+		{"raiders", 64, 0, 0, 0}, {"villagers", 32, 600, 100, 4}, {"water", 16, 0, 0, 0},
+	} {
+		x := Herd{Range: s.number(prefix+h.name, h.reach, math.MinInt32, math.MaxInt32)}
+		if h.every > 0 {
+			wake := prefix + "wake-up-inactive." + h.name
+			x.WakeEvery = s.number(wake+"-every", h.every, 0, math.MaxInt32)
+			x.WakeFor = s.number(wake+"-for", h.awake, 0, math.MaxInt32)
+			x.MostAwakened = s.number(wake+"-max-per-tick", h.most, 0, math.MaxInt32)
+		}
+		a.Herds[h.name] = x
+	}
+	return a
 }
 
 func (s *settings) spawning() Spawning {

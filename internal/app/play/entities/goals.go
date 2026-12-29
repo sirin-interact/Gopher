@@ -326,11 +326,7 @@ func chews(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 // shuns keeps a being away from others it is afraid of.
 func shuns(rank int8, class string, reach, slow, fast float64) goal {
 	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
-		kinds := t.w.s.classes[class]
-		if !t.w.room.has(kinds) {
-			return false
-		}
-		o := t.closest(reach, 3, func(o *entity.Entity, _ *Mob) bool { return contains(kinds, o.Type) })
+		o := t.menaced(class, reach)
 		if o == nil || !t.mayLook() {
 			return false
 		}

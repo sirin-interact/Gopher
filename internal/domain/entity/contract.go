@@ -33,7 +33,7 @@ type Hold struct {
 	Space geom.AABB     // it takes up, seen from the position
 }
 
-// Entity is changed only by the tick goroutine. In the compute phase the owning region may write Next and Scratch, nothing else.
+// Entity is changed only by the tick goroutine. In the compute phase the owning region may write Next, Scratch and Age, nothing else.
 type Entity struct {
 	ID       ID
 	UUID     UUID
