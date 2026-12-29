@@ -71,6 +71,7 @@ func (p *Player) handle(m in.Message) {
 		return
 	case in.TickEnd:
 		p.walk.steps = 0
+		p.pass(m)
 		return
 	case in.TeleportDone:
 		p.confirm(m)

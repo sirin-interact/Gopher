@@ -389,6 +389,11 @@ public abstract class HostPlayer extends HostHuman implements Player {
     }
 
     @Override
+    public InetSocketAddress getVirtualHost() {
+        return field("host") instanceof String host ? Addresses.typed(host) : null;
+    }
+
+    @Override
     public double getHealthScale() {
         return healthScale;
     }
