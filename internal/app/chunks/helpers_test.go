@@ -517,7 +517,7 @@ func (f *fixture) ticks(n int) {
 	for range n {
 		f.tick()
 	}
-	for d := f.leaving.peek(); d != nil && d.at <= f.now; d = f.leaving.peek() {
+	for d := f.main.leaving.peek(); d != nil && d.at <= f.now; d = f.main.leaving.peek() {
 		f.tick()
 	}
 }
