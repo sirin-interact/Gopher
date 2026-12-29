@@ -101,7 +101,7 @@ public final class Internals {
 
     /** Why there are none for any plugin, or null. */
     static String shortage() {
-        if (!Differences.VERSIONS.contains(System.getProperty("gopher.version"))) {
+        if (!Differences.VERSIONS.contains(System.getProperty("gopher.version", ""))) {
             return "Gopher only has them for Minecraft " + String.join(", ", Differences.VERSIONS);
         }
         String jars = System.getProperty(JARS);
