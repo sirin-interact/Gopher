@@ -121,6 +121,7 @@ func TestRules(t *testing.T) {
 	}
 	const none = registry.None
 	equal(t, "fuels", d.Fuels, []registry.Fuel{{Item: 1, Ticks: 300, FastTicks: 150, Speed: 1, FastSpeed: 2}})
+	equal(t, "game events", d.GameEvents, []registry.GameEvent{{Radius: 16, Frequency: 1}, {Radius: 32}})
 	equal(t, "composts", d.Composts, []registry.Compost{{Item: 1, Chance: 0.3}})
 	equal(t, "brewing fuels", d.BrewingFuels, []registry.BrewingFuel{{Item: 1, Uses: 20, Speed: 1}})
 	equal(t, "effects", d.Effects, []registry.EffectType{
@@ -255,7 +256,7 @@ func TestDocumentsFillTheBundle(t *testing.T) {
 func TestDocumentsBecomeRegistries(t *testing.T) {
 	old := func(p tables) {
 		names := p["registry"]["name"].([]string)
-		p["registry"]["name"] = append(slices.Clone(names[:13]), "worldgen/carver", "worldgen/feature", "game_rule", "mob_effect")
+		p["registry"]["name"] = append(slices.Clone(names[:13]), "worldgen/carver", "worldgen/feature", "game_rule", "mob_effect", "game_event")
 		p["registry"]["entries"].([][]string)[13], p["registry"]["entries"].([][]string)[14] = nil, nil
 	}
 	_, err := loadSmall(t, old, nil)

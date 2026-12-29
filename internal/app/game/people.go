@@ -140,6 +140,7 @@ func (g bodies) Join(e *entity.Entity, at session.Place) {
 	g.listOnline()
 	g.loosen(p)
 	g.boards.Show(p, g.boards.Main())
+	g.atlas.Join(p.body, p, p.screen.Inv)
 	if tell := g.opt.Joined; tell != nil {
 		tell(p.session.Profile())
 	}
@@ -158,6 +159,7 @@ func (g bodies) Leave(e *entity.Entity) {
 	g.people = slices.DeleteFunc(g.people, func(o *person) bool { return o == p })
 	g.leaveBed(p)
 	g.boards.Leave(p)
+	g.atlas.Leave(p.body)
 	g.listOnline()
 }
 
@@ -235,6 +237,7 @@ func (g bodies) Own(e *entity.Entity, dst []out.Message) []out.Message {
 	p := g.personOf(e)
 	p.screen.Close(container.Teleported)
 	p.screen.Resend()
+	g.atlas.Renew(p.body)
 	g.entities.Refresh(p.body)
 	return g.entities.EffectMessages(p.body, append(dst, p.body.Abilities.Message(), &out.HeldSlot{Slot: int32(p.body.Held)}))
 }
@@ -318,6 +321,8 @@ func (g *Game) handle() {
 	on(g, g.useOn)
 	on(g, g.use)
 	on(g, func(p *person, m in.SignText) { g.blocks.Write(p.hand, &m) })
+	on(g, g.editBlock)
+	on(g, g.editCart)
 	if g.api != nil {
 		session.Handle(g.sessions, func(s *session.Player, m in.ClickAction) { g.api.Clicked(g.personOf(s.Body()).body, m) })
 		session.Handle(g.sessions, func(s *session.Player, m in.ResourcePack) { g.api.Unpacked(g.personOf(s.Body()).body, m) })

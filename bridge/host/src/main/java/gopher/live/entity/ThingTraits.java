@@ -27,6 +27,8 @@ import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.FallingBlock;
+import org.bukkit.entity.LightningStrike;
+import org.bukkit.entity.Player;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
@@ -411,6 +413,29 @@ public final class ThingTraits {
         private static void pose(HostEntity self, String part, EulerAngle pose) {
             self.field("DATA_" + part + "_POSE", List.of((float) Math.toDegrees(pose.getX()),
                     (float) Math.toDegrees(pose.getY()), (float) Math.toDegrees(pose.getZ())));
+        }
+    }
+
+    public static final class OfLightning {
+        private static final String CAUSE = "cause";
+
+        private OfLightning() {}
+
+        public static Entity getCausingEntity(HostEntity self) {
+            UUID cause = FieldTable.uuid(self.field(CAUSE));
+            return cause == null ? null : Live.entities().byUuid(cause);
+        }
+
+        public static Player getCausingPlayer(HostEntity self) {
+            return getCausingEntity(self) instanceof Player player ? player : null;
+        }
+
+        public static void setCausingPlayer(HostEntity self, Player player) {
+            self.field(CAUSE, FieldTable.stored(player == null ? null : player.getUniqueId()));
+        }
+
+        public static LightningStrike.Spigot spigot(HostEntity self) {
+            return new LightningStrike.Spigot();
         }
     }
 

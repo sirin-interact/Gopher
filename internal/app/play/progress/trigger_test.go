@@ -67,6 +67,7 @@ func (s *stage) Block(p geom.BlockPos) (registry.State, bool) {
 	return 0, true
 }
 func (s *stage) Biome(geom.BlockPos) registry.ID          { return s.biome }
+func (s *stage) Open(geom.BlockPos) bool                  { return true }
 func (s *stage) Dimension() key.Key                       { return s.name }
 func (s *stage) Smokey(geom.BlockPos) bool                { return false }
 func (s *stage) Within(geom.BlockPos, []registry.ID) bool { return false }

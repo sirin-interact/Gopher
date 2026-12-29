@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/boards"
+	"github.com/sirin-interact/gopher/internal/app/play/cartography"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port"
@@ -64,6 +65,7 @@ type Game struct {
 	// RecipesChanged hears that plugins have changed Recipes; may be nil.
 	RecipesChanged func()
 
+	Atlas  *cartography.Atlas // nil when there are no maps
 	Boards *boards.Boards
 	Seat   func(*entities.Player) boards.Seat // who sees a board
 
@@ -279,6 +281,9 @@ func (a *API) Reset() {
 		a.recipesChanged()
 	}
 	a.game.Boards.Reset()
+	if a.game.Atlas != nil {
+		a.game.Atlas.Reset()
+	}
 	a.forget()
 }
 
@@ -309,6 +314,7 @@ func (e endOfTick) Run(t *tick.Tick) {
 	e.sendTrees()
 	e.tellChunks()
 	e.sayGoodbye()
+	e.guests.deliver()
 	if e.shelves.sweep(t.Number); t.Number%sweepEvery == 0 && len(e.shelves.byID) > manyShelves {
 		e.log.Warnf("The plugins keep %d inventories. One of them may create them again and again without letting go", len(e.shelves.byID))
 	}

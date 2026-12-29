@@ -87,6 +87,13 @@ final class Terrain {
             : CompletableFuture.failedFuture(new IOException("the world has no dimension " + dimension)));
     }
 
+    /** Returns where the nearest structure is and a map of its surroundings, or nothing when there is none near enough. */
+    CompletableFuture<byte[]> treasure(String dimension, Treasure wanted) {
+        return ask(() -> dimensions.containsKey(dimension)
+            ? CompletableFuture.completedFuture(wanted.find(game.level(dimension)))
+            : CompletableFuture.failedFuture(new IOException("the world has no dimension " + dimension)));
+    }
+
     private <T> CompletableFuture<T> ask(Supplier<CompletableFuture<T>> question) {
         CompletableFuture<CompletableFuture<T>> asked = new CompletableFuture<>();
         tasks.add(() -> asked.complete(question.get()));

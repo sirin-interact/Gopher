@@ -2173,4 +2173,121 @@ public final class Core {
         In ans = port.call(583);
         return ans.list(BlockSet::read);
     }
+
+    /** Op 600, main. */
+    public MapInfo mapCreate(int w, double x, double z, int scale) {
+        Stack.check(600);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(w);
+        req.f64(x);
+        req.f64(z);
+        req.u8(scale);
+        In ans = port.call(600);
+        return MapInfo.read(ans);
+    }
+
+    /** Op 601, sync. */
+    public MapInfo mapInfo(int id) {
+        Stack.check(601);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(id);
+        In ans = port.call(601);
+        return ans.opt(MapInfo::read);
+    }
+
+    /** Op 602, sync. */
+    public void mapSet(MapInfo info) {
+        Stack.check(602);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        MapInfo.write(req, info);
+        port.call(602);
+    }
+
+    /** Op 603, sync. */
+    public MapLand mapLand(int id, long edition) {
+        Stack.check(603);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(id);
+        req.i64(edition);
+        In ans = port.call(603);
+        return MapLand.read(ans);
+    }
+
+    /** Op 604, sync. */
+    public void mapCover(int id, int how, boolean land) {
+        Stack.check(604);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(id);
+        req.u8(how);
+        req.bool(land);
+        port.call(604);
+    }
+
+    /** Op 605, sync, oneway. */
+    public void mapPaint(int id, int p, int x, int y, int width, int height, byte[] pixels, boolean marked, List<MapMark> marks) {
+        Stack.check(605);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(id);
+        req.i32(p);
+        req.u8(x);
+        req.u8(y);
+        req.u8(width);
+        req.u8(height);
+        req.bytes(pixels);
+        req.bool(marked);
+        req.list(marks, MapMark::write);
+        port.send(605);
+    }
+
+    /** Op 606, sync, oneway. */
+    public void playerMap(int p, int id) {
+        Stack.check(606);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(p);
+        req.i32(id);
+        port.send(606);
+    }
+
+    /** Op 607, main. */
+    public void mapPut(MapInfo info, byte[] pixels) {
+        Stack.check(607);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        MapInfo.write(req, info);
+        req.bytes(pixels);
+        port.call(607);
+    }
+
+    /** Op 608, sync. */
+    public int mapLast() {
+        Stack.check(608);
+        Port port = link.port(Link.SYNC);
+        In ans = port.call(608);
+        return ans.i32();
+    }
+
+    /** Op 609, sync. */
+    public List<MapCrowd> mapCrowds() {
+        Stack.check(609);
+        Port port = link.port(Link.SYNC);
+        In ans = port.call(609);
+        return ans.list(MapCrowd::read);
+    }
+
+    /** Op 610, sync. */
+    public SenderBlock senderBlock(int sender) {
+        Stack.check(610);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(sender);
+        In ans = port.call(610);
+        return ans.opt(SenderBlock::read);
+    }
 }

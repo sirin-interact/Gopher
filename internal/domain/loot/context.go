@@ -33,6 +33,8 @@ type Context struct {
 
 	// BlockEntity returns a component of the block entity.
 	BlockEntity func(t registry.ID) (any, bool)
+	// Treasure makes a map to a structure of an item. Nil leaves the item as it is, as the game does when there is no structure.
+	Treasure func(item.Stack, Treasure) item.Stack
 	// Dynamic returns the content that only the block knows, such as the sherds of a pot.
 	Dynamic func(name key.Key) []item.Stack
 
@@ -50,10 +52,20 @@ type Context struct {
 	err       error // of a table inside another one
 }
 
+// Treasure is what a map is to lead to.
+type Treasure struct {
+	Destination string // a tag of structures
+	Decoration  string
+	Radius      int32
+	Fresh       bool // leaves out where somebody has been
+	Zoom        uint8
+}
+
 // World answers questions about the place of a roll.
 type World interface {
 	Block(geom.BlockPos) (registry.State, bool)
 	Biome(geom.BlockPos) registry.ID
+	Open(geom.BlockPos) bool // to the sky
 }
 
 // Entity answers questions about an entity.

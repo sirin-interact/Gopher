@@ -31,6 +31,8 @@ type Goods struct {
 	Book     *recipe.Book
 	Loot     *loot.Tables
 	Log      blocks.Logger
+	// Treasure makes a map to a structure of an item in the loot of a container. It may be nil.
+	Treasure func(blocks.Place, item.Stack, loot.Treasure) item.Stack
 
 	table     *block.Table
 	rand      *rand.Rand
@@ -330,6 +332,19 @@ func (g *Goods) Imprint(s item.Stack) *nbt.Compound {
 	return data
 }
 
+func (g *Goods) Properties(s item.Stack) *nbt.Compound {
+	if s.Patch == nil {
+		return nil
+	}
+	for _, v := range s.Patch.Set {
+		if g.Items.Name("minecraft:data_component_type", v.Type) == "minecraft:block_state" {
+			c, _ := v.Data.(*nbt.Compound)
+			return c
+		}
+	}
+	return nil
+}
+
 // itemsOf turns the content of a container item into that of a container block.
 func itemsOf(v any) *nbt.List {
 	list, items := &nbt.List{}, &nbt.List{}
@@ -622,6 +637,9 @@ func (g *Goods) Roast(s item.Stack) (item.Stack, int32, key.Key, bool) {
 // Fill scatters the loot over the free slots.
 func (g *Goods) Fill(at blocks.Place, table key.Key, seed int64, into blocks.Inventory) {
 	x := &loot.Context{At: at.Pos, World: site{at.Level}, Rand: g.rand}
+	if g.Treasure != nil {
+		x.Treasure = func(s item.Stack, want loot.Treasure) item.Stack { return g.Treasure(at, s, want) }
+	}
 	if seed != 0 {
 		x.Rand = enchant.NewSeeded(seed)
 	}

@@ -280,7 +280,7 @@ func (t *thought) suffer(rests bool) {
 		}
 	}
 	if m.kind.burns && w.room.sunny && m.fluids.Water <= 0 && m.mind.dice.below(sunOdds) == 0 {
-		if at := b.Pos; w.room.open(blockAt(geom.Vec3{X: at.X, Y: at.Y + float64(m.eyes), Z: at.Z})) {
+		if at := b.Pos; w.room.Open(blockAt(geom.Vec3{X: at.X, Y: at.Y + float64(m.eyes), Z: at.Z})) {
 			t.plan(deed{do: feelsTheSun})
 		}
 	}

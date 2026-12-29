@@ -11,18 +11,22 @@ import gopher.gen.Tree;
 import gopher.value.item.Stacks;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Snbt;
+import gopher.value.text.Texts;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
 
 /** The part of the fake core for trades, loot, plants and what only clients see. */
 public final class CoreExtras {
     private static final int NONE = -1;
     private static final int FIRST_SHOP = -10;
+    /** The number of a command block that runs its command. */
+    public static final int COMMAND_BLOCK = -9;
 
     private final MemoryCore core;
     private final Map<Integer, Compound> offers = new HashMap<>();
@@ -163,6 +167,13 @@ public final class CoreExtras {
                     o.i32(block.y());
                     o.i32(block.z());
                     o.i32(block.s());
+                });
+            }
+            case 610 -> {
+                out.opt(in.i32() == COMMAND_BLOCK ? new Pos(3, 70, 5) : null, (o, at) -> {
+                    o.i32(0);
+                    o.pos(at);
+                    o.bytes(Texts.toBytes(Component.text("Machine")));
                 });
             }
             default -> throw MemoryCore.error(Err.UNSUPPORTED, "op " + op);

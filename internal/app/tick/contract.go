@@ -61,6 +61,12 @@ type Level struct {
 	Ents   entity.Store
 }
 
+// Open reports whether nothing is between a place and the sky.
+func (l *Level) Open(p geom.BlockPos) bool {
+	c := l.Blocks.Column(p.Chunk())
+	return c != nil && l.Dim.SkyLight && c.LightValid && c.LightAt(world.Sky, p.X, p.Y, p.Z) == 15
+}
+
 // Serial systems run on the tick goroutine in registration order and may fire events and write at once.
 type Serial interface {
 	Name() string

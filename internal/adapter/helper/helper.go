@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/chart"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -253,6 +254,41 @@ func (h *Helper) Origin(ctx context.Context, d *world.Dimension) (p geom.ChunkPo
 		return p, fmt.Errorf("spawn of Minecraft: %w", err)
 	}
 	return p, nil
+}
+
+// Treasure finds the nearest structure for a map that leads there.
+func (h *Helper) Treasure(ctx context.Context, d *world.Dimension, w port.Treasure) (found *port.Found, err error) {
+	if !h.has(d.Key) {
+		return nil, ErrNoWorld
+	}
+	request := appendText(nil, string(d.Key))
+	for _, n := range [...]int32{w.From.X, w.From.Y, w.From.Z, w.Radius} {
+		request = binary.BigEndian.AppendUint32(request, uint32(n))
+	}
+	fresh := byte(0)
+	if w.Fresh {
+		fresh = 1
+	}
+	request = appendText(append(request, fresh, w.Zoom), w.Destination)
+	err = h.ask(ctx, findTreasure, request, func(_ context.Context, _ *session, answer []byte) error {
+		if len(answer) == 0 {
+			return nil
+		}
+		r := reader{b: answer}
+		found = &port.Found{}
+		for _, n := range [...]*int32{&found.At.X, &found.At.Z, &found.X, &found.Z} {
+			*n = int32(r.u32())
+		}
+		found.Pixels = r.b
+		if r.failed || len(r.b) != chart.Side*chart.Side {
+			return errShort
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("structures of Minecraft: %w", err)
+	}
+	return found, nil
 }
 
 // Chunk upgrades a chunk of an older version. A chunk that was finished comes back finished. When its version lacks steps of the generator,

@@ -50,6 +50,11 @@ func (s *Entities) context(e *entity.Entity, x Occasion) *loot.Context {
 	*c = loot.Context{
 		Rand: s.rand, Luck: x.Luck, Tool: x.Tool, ByPlayer: x.ByPlayer, This: subject{s, e}, Damage: x.Damage, DamageType: x.Source.Type, At: blockAt(e.Body.Pos), World: s.roomOf(e),
 	}
+	if s.env.Sky != nil {
+		if l := s.Level(e); l != nil {
+			c.Rain, c.Thunder = s.env.Sky.Raining(l), s.env.Sky.Raining(l) && s.env.Sky.Thundering(l)
+		}
+	}
 	if by := x.Source.By; by != nil {
 		c.Attacker, c.Direct = subject{s, by}, subject{s, by}
 	}
@@ -87,6 +92,24 @@ func (x subject) Vehicle() loot.Entity {
 		}
 	}
 	return nil
+}
+
+func (x subject) Place() (w loot.World, at, origin geom.Vec3) {
+	if r := x.s.roomOf(x.e); r != nil {
+		w = r
+	}
+	return w, x.e.Body.Pos, x.e.Body.Pos
+}
+
+func (x subject) Passengers() (list []loot.Entity) {
+	if r := x.s.roomOf(x.e); r != nil {
+		for _, id := range x.e.Riders {
+			if e := r.ents.ByID(id); e != nil {
+				list = append(list, subject{x.s, e})
+			}
+		}
+	}
+	return list
 }
 
 func (x subject) Equipment(slot string) item.Stack {

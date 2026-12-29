@@ -88,6 +88,15 @@ func (s *Entities) Introduce(e *entity.Entity, l *tick.Level, why Reason) (bool,
 	if l.Ents.ByUUID(e.UUID) != nil {
 		return false, ErrDuplicate
 	}
+	if s.isBolt(e.Type) {
+		cause := BoltByPlugin
+		if why == Summoned {
+			cause = BoltByCommand
+		}
+		if e.Dim = l.Dim.Key; !s.env.Listener.Flashing(e, cause) {
+			return false, nil
+		}
+	}
 	if (LivingOf(e) != nil || isVessel(e)) && !s.welcome(e, l, why) || !alive(e) || l.Ents.ByID(e.ID) != nil {
 		return false, nil
 	}
@@ -336,6 +345,7 @@ func (s *Entities) leave(e *entity.Entity, m *Mob, src Source, d *Death) {
 		tool = held(src.By)
 	}
 	d.Drops = s.roll(e, table, Occasion{Source: src, Damage: true, ByPlayer: byPlayer, Tool: tool})
+	s.skulls(e, src, d)
 	chances, _ := e.Extra.Compound("drop_chances")
 	worn := int32(0)
 	for slot, st := range m.Gear {
@@ -355,16 +365,19 @@ func (s *Entities) leave(e *entity.Entity, m *Mob, src Source, d *Death) {
 			worn += 1 + s.rand.Int32N(gearPoints)
 		}
 	}
-	if x, ok := m.Nature.(*Slime); ok && byPlayer {
-		d.Experience = x.Size
-	} else if byPlayer && m.kind != nil {
-		if d.Experience = m.kind.worth; m.kind.breeds {
-			d.Experience += s.rand.Int32N(3)
+	if x, ok := m.Nature.(*Slime); ok {
+		d.worth = x.Size
+	} else if m.kind != nil {
+		if d.worth = m.kind.worth; m.kind.breeds {
+			d.worth += s.rand.Int32N(3)
 		} else if m.Baby() {
-			d.Experience = d.Experience * 5 / 2
+			d.worth = d.worth * 5 / 2
 		}
-		if d.Experience > 0 {
-			d.Experience += worn
+		if d.worth > 0 {
+			d.worth += worn
 		}
+	}
+	if byPlayer {
+		d.Experience = d.worth
 	}
 }
