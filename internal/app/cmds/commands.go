@@ -88,7 +88,7 @@ type Commands struct {
 	types  *entity.Types
 	whole  *out.Commands // nil until somebody asks for it
 
-	bars      []*bossBar
+	bars      barShelf
 	aliasRuns int // since the source typed the line
 	budget
 	rewards  rewards

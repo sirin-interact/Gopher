@@ -2,12 +2,14 @@ package cmds
 
 import (
 	"crypto/rand"
+	"encoding/binary"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -21,6 +23,8 @@ type bossBar struct {
 	value, max int32
 	hidden     bool
 	viewers    []entity.UUID
+	flags      uint8
+	rest       *nbt.Compound // as it was saved
 }
 
 var (
@@ -39,28 +43,121 @@ const (
 	fullBar  = 100
 )
 
+// barShelf keeps the bars of the server.
+type barShelf struct {
+	list          []*bossBar
+	read, changed bool
+}
+
+const barsFile key.Key = "minecraft:custom_boss_events"
+
+// bossBars reads the file when somebody needs it for the first time.
+func (c *Commands) bossBars() *barShelf {
+	d := &c.bars
+	if d.read || c.env.Saved == nil {
+		return d
+	}
+	d.read = true
+	file, err := c.env.Saved(barsFile)
+	if err != nil {
+		c.env.Print("Boss bars are lost: " + err.Error())
+		return d
+	}
+	for name, v := range file.All() {
+		saved, ok := v.(*nbt.Compound)
+		if !ok {
+			continue
+		}
+		b := &bossBar{name: key.Key(name), color: plainBar, max: fullBar, rest: saved}
+		_, _ = rand.Read(b.id[:])
+		if title, ok := saved.Get("Name"); ok {
+			b.title.Value = title
+		}
+		if n, ok := saved.Int32("Max"); ok {
+			b.max = max(n, 1)
+		}
+		b.value, _ = saved.Int32("Value")
+		visible, known := saved.Bool("Visible")
+		b.hidden = known && !visible
+		color, _ := saved.String("Color")
+		style, _ := saved.String("Overlay")
+		if i := slices.Index(barColors, color); i >= 0 {
+			b.color = i
+		}
+		b.style = max(slices.Index(barStyles, style), 0)
+		for _, flag := range barFlags {
+			if on, _ := saved.Bool(flag.name); on {
+				b.flags |= flag.bit
+			}
+		}
+		players, _ := saved.List("Players")
+		for i := range players.Len() {
+			if id, ok := uuidOf(nbt.Unwrap(players.Items[i])); ok {
+				b.viewers = append(b.viewers, id)
+			}
+		}
+		d.list = append(d.list, b)
+	}
+	return d
+}
+
+// barFlags are what bars that no command has made can do besides.
+var barFlags = [...]struct {
+	name string
+	bit  uint8
+}{{"DarkenScreen", 1}, {"PlayBossMusic", 2}, {"CreateWorldFog", 4}}
+
+func (d *barShelf) save() *nbt.Compound {
+	file := nbt.NewCompound()
+	for _, b := range d.list {
+		saved := nbt.NewCompound()
+		if b.rest != nil {
+			saved = b.rest.Clone()
+		}
+		players := nbt.NewList(nbt.IntArray)
+		for _, id := range b.viewers {
+			players.Append(uuidTag(id))
+		}
+		file.Put(string(b.name), saved.Put("Name", b.title.Value).PutBool("Visible", !b.hidden).Put("Value", b.value).Put("Max", b.max).
+			Put("Color", barColors[b.color]).Put("Overlay", barStyles[b.style]).Put("Players", players))
+	}
+	return file
+}
+
+func uuidOf(v any) (id entity.UUID, ok bool) {
+	ints, ok := v.([]int32)
+	if !ok || len(ints) != 4 {
+		return id, false
+	}
+	for i, n := range ints {
+		binary.BigEndian.PutUint32(id[4*i:], uint32(n))
+	}
+	return id, true
+}
+
 // barsOf lets execute store numbers in the bars.
 type barsOf struct{ *Commands }
 
 func (c barsOf) Names() []key.Key {
-	names := make([]key.Key, len(c.bars))
-	for i, b := range c.bars {
+	names := make([]key.Key, len(c.bossBars().list))
+	for i, b := range c.bossBars().list {
 		names[i] = b.name
 	}
 	return names
 }
 
 func (c barsOf) SetBar(name key.Key, most bool, value int32) bool {
-	i := slices.IndexFunc(c.bars, func(b *bossBar) bool { return b.name == name })
+	i := slices.IndexFunc(c.bossBars().list, func(b *bossBar) bool { return b.name == name })
 	if i < 0 {
 		return false
 	}
-	if b := c.bars[i]; most {
+	if b := c.bossBars().list[i]; most {
 		b.max = max(value, 1)
 	} else {
 		b.value = max(value, 0)
 	}
-	c.tellViewers(c.bars[i], barProgress)
+	c.bossBars().changed = true
+	c.tellViewers(c.bossBars().list[i], barProgress)
 	return true
 }
 
@@ -70,7 +167,7 @@ func (c *Commands) addBars() {
 	}
 	id := func() *command.Node {
 		return command.Arg("id", command.Key()).Hint(func(q *command.Completion) {
-			for _, b := range c.bars {
+			for _, b := range c.bossBars().list {
 				q.Words(string(b.name))
 			}
 		})
@@ -145,13 +242,13 @@ func (c *Commands) addBars() {
 func (b *bossBar) label() text.Text { return command.Translate("chat.square_brackets", b.title) }
 
 func (b *bossBar) message(op uint8) *out.BossBar {
-	return &out.BossBar{ID: b.id, Op: op, Title: b.title, Value: min(float32(b.value)/float32(max(b.max, 1)), 1), Color: uint8(b.color), Style: uint8(b.style)}
+	return &out.BossBar{ID: b.id, Op: op, Title: b.title, Value: min(float32(b.value)/float32(max(b.max, 1)), 1), Color: uint8(b.color), Style: uint8(b.style), Flags: b.flags}
 }
 
 func (c *Commands) barOf(line *command.Context) (*bossBar, error) {
 	name := command.Value[key.Key](line, "id")
-	if i := slices.IndexFunc(c.bars, func(b *bossBar) bool { return b.name == name }); i >= 0 {
-		return c.bars[i], nil
+	if i := slices.IndexFunc(c.bossBars().list, func(b *bossBar) bool { return b.name == name }); i >= 0 {
+		return c.bossBars().list[i], nil
 	}
 	return nil, command.Fail("commands.bossbar.unknown", name)
 }
@@ -184,7 +281,7 @@ func (c *Commands) tellViewers(b *bossBar, op uint8) {
 
 // Welcome shows a player who comes back the boss bars that it saw.
 func (c *Commands) Welcome(p Player) {
-	for _, b := range c.bars {
+	for _, b := range c.bossBars().list {
 		if !b.hidden && slices.Contains(b.viewers, p.Body().UUID) {
 			c.env.Display.Show(p, b.message(barAdd))
 		}
@@ -198,9 +295,10 @@ func (c *Commands) newBar(src *Source, line *command.Context) (int, error) {
 	}
 	b := &bossBar{name: name, title: c.resolved(src, command.Value[text.Text](line, "name")), color: plainBar, max: fullBar}
 	_, _ = rand.Read(b.id[:])
-	c.bars = append(c.bars, b)
+	bars := c.bossBars()
+	bars.list, bars.changed = append(bars.list, b), true
 	c.report(src, "commands.bossbar.create.success", b.label())
-	return len(c.bars), nil
+	return len(bars.list), nil
 }
 
 func (c *Commands) dropBar(src *Source, line *command.Context) (int, error) {
@@ -211,18 +309,19 @@ func (c *Commands) dropBar(src *Source, line *command.Context) (int, error) {
 	if !b.hidden {
 		c.tellViewers(b, barRemove)
 	}
-	c.bars = slices.DeleteFunc(c.bars, func(o *bossBar) bool { return o == b })
+	bars := c.bossBars()
+	bars.list, bars.changed = slices.DeleteFunc(bars.list, func(o *bossBar) bool { return o == b }), true
 	c.report(src, "commands.bossbar.remove.success", b.label())
-	return len(c.bars), nil
+	return len(bars.list), nil
 }
 
 func (c *Commands) listBars(src *Source, _ *command.Context) (int, error) {
-	if len(c.bars) == 0 {
+	if len(c.bossBars().list) == 0 {
 		c.answer(src, "commands.bossbar.list.bars.none")
 		return 0, nil
 	}
-	names := make([]text.Text, len(c.bars))
-	for i, b := range c.bars {
+	names := make([]text.Text, len(c.bossBars().list))
+	for i, b := range c.bossBars().list {
 		names[i] = b.label()
 	}
 	c.answer(src, "commands.bossbar.list.bars.some", len(names), joined(names))
@@ -241,6 +340,7 @@ func (c *Commands) changeBar(about string, change func(*bossBar, *command.Contex
 		if !changed {
 			return 0, command.Fail("commands.bossbar." + about + ".unchanged")
 		}
+		c.bossBars().changed = true
 		how, ok := op[about]
 		if !ok {
 			how = barStyle
@@ -264,6 +364,7 @@ func (c *Commands) hideBar(src *Source, line *command.Context) (int, error) {
 	if hidden == b.hidden {
 		return 0, command.Fail("commands.bossbar.set.visibility.unchanged." + word)
 	}
+	c.bossBars().changed = true
 	if b.hidden = hidden; hidden {
 		c.tellViewers(b, barRemove)
 	} else {
@@ -304,6 +405,7 @@ func (c *Commands) showBar(src *Source, line *command.Context) (int, error) {
 	if !changed {
 		return 0, command.Fail("commands.bossbar.set.players.unchanged")
 	}
+	c.bossBars().changed = true
 	if b.viewers = next; len(targets) == 0 {
 		c.report(src, "commands.bossbar.set.players.success.none", b.label())
 		return 0, nil

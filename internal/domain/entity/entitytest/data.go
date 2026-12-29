@@ -451,7 +451,7 @@ var (
 	burnerFields = append(slices.Clone(hullFields), field("MinecartFurnace", "DATA_ID_FUEL"))
 	ballFields   = []registry.MetaField{field("Fireball", "DATA_ITEM_STACK")}
 	rocketFields = []registry.MetaField{field("FireworkRocketEntity", "DATA_ID_FIREWORKS_ITEM"), field("FireworkRocketEntity", "DATA_ATTACHED_TO_TARGET"), field("FireworkRocketEntity", "DATA_SHOT_AT_ANGLE")}
-	boatFields   = append(slices.Clone(hullFields), field("AbstractBoat", "DATA_ID_PADDLE_LEFT"), field("AbstractBoat", "DATA_ID_PADDLE_RIGHT"))
+	boatFields   = append(slices.Clone(hullFields), field("AbstractBoat", "DATA_ID_PADDLE_LEFT"), field("AbstractBoat", "DATA_ID_PADDLE_RIGHT"), field("AbstractBoat", "DATA_ID_BUBBLE_TIME"))
 	vehicles     = []object{
 		{"minecart", "Minecart AbstractMinecart VehicleEntity", 0.98, 0.595, hullFields}, {"furnace_minecart", "MinecartFurnace AbstractMinecart VehicleEntity", 0.98, 0.595, burnerFields},
 		{"hopper_minecart", "MinecartHopper AbstractMinecartContainer AbstractMinecart VehicleEntity", 0.98, 0.595, hullFields},
