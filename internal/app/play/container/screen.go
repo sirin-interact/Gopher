@@ -198,6 +198,12 @@ func (s *Screen) refreshed() *Window {
 	return s.Window()
 }
 
+// SlotOf returns the slot of the open window for a place in the inventory of the player. It is false when the window does not show it.
+func (s *Screen) SlotOf(place int) (slot int, ok bool) {
+	slot = s.Window().places[place]
+	return slot, slot != notInWindow
+}
+
 // Resend makes the next Sync send the whole window again.
 func (s *Screen) Resend() { s.full = true }
 
@@ -318,8 +324,16 @@ func (s *Screen) Rename(m in.Rename) {
 
 // ChooseItem sets which item the bundle in a slot gives out next.
 func (s *Screen) ChooseItem(m in.BundleItem) {
-	if w := s.usable(); w != nil {
-		w.Choose(int(m.Slot), int(m.Item))
+	w := s.usable()
+	if w == nil {
+		return
+	}
+	slot := int(m.Slot)
+	was := w.Chosen(slot)
+	if w.Choose(slot, int(m.Item)); s.listener != nil {
+		if now := w.Chosen(slot); now != was {
+			s.listener.Scrolled(w, slot, was, now)
+		}
 	}
 }
 

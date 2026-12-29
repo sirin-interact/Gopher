@@ -10,6 +10,8 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/publish"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/platform/buf"
 )
@@ -189,8 +191,14 @@ func (p *Player) reach(all bool) {
 }
 
 func (p *Player) configure(m in.Settings) {
+	if m != p.settings {
+		if p.s.events.Adjusting(p, m); p.gone {
+			return
+		}
+	}
 	p.settings = m
 	p.unlisted.Store(!m.Listed)
+	p.viewer.SetReading(p.reading())
 	p.viewer.SetView(p.View())
 	p.s.opt.Game.Configure(p.body, m)
 	p.pass(m)
@@ -358,7 +366,21 @@ func (p *Player) say(m in.Chat, line string, said *Said) {
 	p.s.Chat(message, said.To)
 }
 
+func (p *Player) reading() publish.Reading {
+	return publish.Reading(min(p.settings.ChatMode, chatHidden))
+}
+
+// all reports whether a list is that of everybody who is in the game now.
+func (s *Service) all(list []*Player) bool {
+	now := s.Players()
+	return len(list) == len(now) && (len(list) == 0 || &list[0] == &now[0])
+}
+
 func (s *Service) toEach(to []*Player, m out.Message) {
+	if s.all(to) {
+		s.opt.Publisher.Readers(m)
+		return
+	}
 	f := s.opt.Publisher.Frame(m)
 	if f == nil {
 		return
@@ -366,7 +388,7 @@ func (s *Service) toEach(to []*Player, m out.Message) {
 	defer f.Release()
 	for _, p := range to {
 		if !p.gone && p.settings.ChatMode != chatHidden {
-			p.link.Queue(f)
+			p.viewer.Queue(f)
 		}
 	}
 }
@@ -374,6 +396,15 @@ func (s *Service) toEach(to []*Player, m out.Message) {
 // Chat sends a message of a player to those who want to read any. Clients count these messages, so there is no other way.
 // They refuse them from somebody who is not on their list, and get the same words as a system message then.
 func (s *Service) Chat(m *out.PlayerChat, to []*Player) {
+	sender := s.byID[m.Sender]
+	if s.all(to) {
+		var known entity.UUID
+		if sender != nil && sender.tab.ready {
+			known = sender.profile.ID
+		}
+		s.opt.Publisher.Chat(known, m, &out.SystemChat{Text: s.inWords(m)})
+		return
+	}
 	f := s.opt.Publisher.Frame(m)
 	if f == nil {
 		return
@@ -385,18 +416,17 @@ func (s *Service) Chat(m *out.PlayerChat, to []*Player) {
 			words.Release()
 		}
 	}()
-	sender := s.byID[m.Sender]
 	for _, p := range to {
 		switch {
 		case p.gone || p.settings.ChatMode >= chatSystemOnly:
 		case sender != nil && sender.listedFor(p):
-			p.link.QueueChat(f)
+			p.viewer.QueueChat(f)
 		default:
 			if words == nil {
 				words = s.opt.Publisher.Frame(&out.SystemChat{Text: s.inWords(m)})
 			}
 			if words != nil {
-				p.link.Queue(words)
+				p.viewer.Queue(words)
 			}
 		}
 	}

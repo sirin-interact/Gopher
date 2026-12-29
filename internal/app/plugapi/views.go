@@ -350,11 +350,6 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 		}
 		return nil, err
 	},
-	"attack": func(a *API, e *entity.Entity, v any) (any, error) {
-		victim, err := a.entity(number(v, theValue))
-		p := playerIn(e)
-		return did(err == nil && p != nil && a.game.Entities.Strike(p, victim))
-	},
 	// {pos, front} of a sign that only the client needs to have.
 	"sign": func(a *API, e *entity.Entity, v any) (any, error) {
 		at, _ := asked(v).Get("pos")

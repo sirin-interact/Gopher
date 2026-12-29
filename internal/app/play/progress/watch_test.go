@@ -428,6 +428,7 @@ func TestEffects(t *testing.T) {
 		"up":     {"levitation", `{"distance":{"y":{"min":5}}}`}, "long": {"levitation", `{"duration":{"min":3}}`},
 	}, func(e *Env) {
 		e.Effect = func(_ *entities.Player, id registry.ID) (Effect, bool) { x, ok := works[id]; return x, ok }
+		e.Ailing = func(*entities.Player) bool { return len(works) > 0 }
 	})
 	p := s.enter("Alice")
 	speed, lift := s.data.ID("minecraft:mob_effect", "minecraft:speed"), s.data.ID("minecraft:mob_effect", "minecraft:levitation")

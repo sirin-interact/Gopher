@@ -360,6 +360,7 @@ func (s *Service) SaveOne(p *Player) { s.saves.put(p.profile.ID, s.opt.Game.Save
 func (s *Service) Disconnect(reason text.Text) {
 	s.sendAway(reason)
 	for _, p := range slices.Clone(s.players) {
+		p.viewer.CatchUp()
 		p.link.Close(reason)
 		s.leave(p, s.opt.Plain(reason))
 	}
@@ -395,5 +396,5 @@ func (s *Service) Greet(with []out.Message) { s.opt.Static, s.static = with, nil
 // Broadcast shows a system message to everybody and writes it to the log.
 func (s *Service) Broadcast(t text.Text) {
 	s.log.Infof("%s", s.opt.Plain(t))
-	s.toEach(s.players, &out.SystemChat{Text: t})
+	s.opt.Publisher.Readers(&out.SystemChat{Text: t})
 }

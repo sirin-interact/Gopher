@@ -36,11 +36,11 @@ final class TreeWriter {
         source = CommandSource.of(sender);
     }
 
-    static List<TreeNode> write(CommandSender sender, Map<String, Command> commands) {
-        return new TreeWriter(sender).write(commands);
+    static List<TreeNode> write(CommandSender sender, Map<String, Command> commands, OfferedTrees offered) {
+        return new TreeWriter(sender).write(commands, offered);
     }
 
-    private List<TreeNode> write(Map<String, Command> commands) {
+    private List<TreeNode> write(Map<String, Command> commands, OfferedTrees offered) {
         nodes.add(null);
         List<Integer> top = new ArrayList<>();
         commands.forEach((label, command) -> {
@@ -51,8 +51,13 @@ final class TreeWriter {
                 if (brigadier.node().canUse(source)) {
                     top.add(brigadier.getName().equals(label) ? indexOf(brigadier.node()) : renamed(label, brigadier));
                 }
-            } else if (command.testPermissionSilent(sender)) {
-                top.add(plain(label));
+            } else if (command.testPermissionSilent(sender) && !offered.hides(label)) {
+                LiteralCommandNode<CommandSourceStack> tree = offered.of(label);
+                if (tree == null) {
+                    top.add(plain(label));
+                } else if (tree.canUse(source)) {
+                    top.add(indexOf(tree));
+                }
             }
         });
         nodes.set(0, new TreeNode(TreeNode.ROOT, "", 0, top, TreeNode.NO_REDIRECT, "", null, null, "", List.of()));

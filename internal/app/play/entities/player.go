@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"math"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -16,6 +17,8 @@ import (
 // Inventory is what a player carries: 36 slots starting with the hotbar, then feet, legs, chest, head and the off hand.
 type Inventory interface {
 	Get(slot int) item.Stack
+	// Rev grows with every change.
+	Rev() uint64
 	Set(slot int, s item.Stack)
 	// Give adds a stack, first where the same item is, and returns the rest.
 	Give(s item.Stack, held int) item.Stack
@@ -47,6 +50,7 @@ type Player struct {
 	Inventory Inventory
 	Ender     Inventory // may be nil
 	Held      int       // hotbar slot
+	worn      outfit    // when it last got dressed
 	wielded   registry.ID
 	dread     dread
 	Mode      Mode
@@ -83,6 +87,7 @@ type Player struct {
 	bed         Bed // while it sleeps
 	sleeps      bool
 	slept       int32
+	dreams      bool // slept long enough once
 	pauses      []pause
 	seeks       bool      // the way for an eye of ender
 	spin        twirl     // with a trident
@@ -96,6 +101,12 @@ type Player struct {
 	level       int32 // tick of the last sound of a new level
 	shown       status
 	data        *nbt.Compound // keys nobody models, saved unchanged
+}
+
+// outfit is what the equipment of a player follows from.
+type outfit struct {
+	rev  uint64 // of the inventory
+	held int
 }
 
 // Blown is an explosion of its own that has thrown a player up.
@@ -248,6 +259,11 @@ func (p *Player) pluck(s *Entities) {
 }
 
 func (p *Player) wear(s *Entities) {
+	now := outfit{p.Inventory.Rev(), p.Held}
+	if p.dressed && p.worn == now {
+		return
+	}
+	p.worn = now
 	if s.dress(p.Entity, &p.Living, p.equipment); p.Gear[MainHand].Item != p.wielded {
 		p.wielded, p.swung = p.Gear[MainHand].Item, 1 // the present tick counts
 	}
@@ -308,7 +324,11 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		p.pluck(s)
 		s.tickUsing(p)
 		if p.sleeps {
-			p.slept = min(p.slept+1, DeeplyAfter)
+			if p.slept = min(p.slept+1, DeeplyAfter); p.slept == DeeplyAfter && !p.dreams {
+				if p.dreams = true; !s.env.Listener.Dreaming(p) {
+					p.slept = math.MinInt32 // until it goes to bed again
+				}
+			}
 		}
 		// Every step may ask a listener, who may send the player to another level.
 		if !ghost {

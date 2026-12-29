@@ -79,9 +79,9 @@ func newRemedies() map[key.Key]remedy {
 			}
 		}},
 		"wither": {work: func(s *Entities, e *entity.Entity, _ *Living, _ int32) { s.Hurt(e, s.Damage(withering), 1) }},
-		"hunger": {work: func(_ *Entities, e *entity.Entity, _ *Living, level int32) {
+		"hunger": {work: func(s *Entities, e *entity.Entity, _ *Living, level int32) {
 			if p, ok := e.Logic.(*Player); ok {
-				p.Tire(pangs * float32(level))
+				s.Tire(p, pangs*float32(level), Hungering)
 			}
 		}},
 		"saturation": {atOnce: func(s *Entities, e *entity.Entity, _ *Living, level int32, _ float64, _ Source) {
@@ -186,6 +186,9 @@ func (l *Living) Effect(id registry.ID) int32 {
 	}
 	return 0
 }
+
+// Ailing reports whether anything works on a being.
+func (l *Living) Ailing() bool { return len(l.ailments) > 0 }
 
 // Effects returns what works on a being, in the order of the numbers.
 func (l *Living) Effects() []Effect {

@@ -6,16 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"hash/adler32"
-	"hash/crc32"
 	"io"
-	"sync/atomic"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
+	"github.com/sirin-interact/gopher/internal/platform/buf"
 )
 
 const (
-	chatSlots  = 16
 	maxVarInt  = 5
 	zlibHead   = 2
 	zlibTail   = 4
@@ -25,32 +23,31 @@ const (
 
 // chatMessage is a chat packet cut open at the index, which is different for every connection.
 type chatMessage struct {
-	framed []byte
 	id     []byte
 	rest   []byte // all that follows the index
 	packed []byte // rest as deflate blocks
 	sum    uint32 // Adler-32 of rest
 }
 
-// chatCache keeps the messages of the last ticks, because each of them goes to many players.
-type chatCache [chatSlots]atomic.Pointer[chatMessage]
-
-func (c *chatCache) parse(n *Network, framed []byte) (*chatMessage, error) {
-	slot := &c[crc32.ChecksumIEEE(framed)%chatSlots]
-	if m := slot.Load(); m != nil && bytes.Equal(m.framed, framed) {
-		return m, nil
+// chatOf keeps the message in its frame, because it goes to many players, whom several goroutines serve.
+func (n *Network) chatOf(f *buf.Frame) (*chatMessage, error) {
+	if made := f.Made.Load(); made != nil {
+		if m, ok := (*made).(*chatMessage); ok {
+			return m, nil
+		}
 	}
-	m, err := cutChat(framed, n.Login.Threshold, n.frames)
+	m, err := cutChat(f.B, n.Login.Threshold, n.frames)
 	if err != nil {
 		return nil, fmt.Errorf("network: chat: %w", err)
 	}
-	slot.Store(m)
+	made := any(m)
+	f.Made.Store(&made)
 	return m, nil
 }
 
 func cutChat(framed []byte, threshold int, frames *frame.Encoder) (*chatMessage, error) {
-	m := &chatMessage{framed: bytes.Clone(framed)}
-	r := frame.NewReader(bytes.NewReader(m.framed), frame.MaxPacket)
+	m := &chatMessage{}
+	r := frame.NewReader(bytes.NewReader(framed), frame.MaxPacket)
 	r.SetCompression(threshold)
 	packet, err := r.Next()
 	if err != nil {

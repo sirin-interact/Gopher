@@ -49,6 +49,7 @@ import gopher.value.profile.Profiles;
 import gopher.value.text.Texts;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -73,6 +74,7 @@ import org.bukkit.event.inventory.InventoryType;
  * thread of the caller, one at a time.
  */
 public final class MemoryCore implements Link {
+    private static final Duration PATIENCE = Duration.ofMillis(50);
     private static final Logger CHAT = Logger.getLogger("chat");
     /** A rule that the API knows and no world has. */
     public static final String EXPERIMENT = "minecraft:max_minecart_speed";
@@ -130,6 +132,7 @@ public final class MemoryCore implements Link {
     private List<Integer> journal = List.of();
     private boolean everything;
     private Runnable beforeArrival = () -> { };
+    private Runnable meanwhile = () -> { };
     /** Ops that this core does not carry out. */
     private final Set<Integer> refused = new HashSet<>();
 
@@ -148,6 +151,11 @@ public final class MemoryCore implements Link {
     /** Whether events are sent also when nobody has asked for them. */
     public void sendEverything(boolean all) {
         everything = all;
+    }
+
+    /** Runs again and again while another thread takes its time, and should let ticks go by. */
+    public void meanwhile(Runnable action) {
+        meanwhile = action;
     }
 
     /** Runs whenever somebody is in the world already, but the plugins have not been told yet. */
@@ -377,6 +385,14 @@ public final class MemoryCore implements Link {
         admit(guest(name));
     }
 
+    /** Some events of other threads are waited for on the server thread. */
+    private void await(Thread other) throws InterruptedException {
+        other.start();
+        while (!other.join(PATIENCE)) {
+            meanwhile.run();
+        }
+    }
+
     /** Lets a player in the way the core does. Answers the entity id, or -1 when a plugin refused. */
     public int join(String name) throws InterruptedException {
         UUID uuid = Profiles.offlineId(name);
@@ -391,8 +407,7 @@ public final class MemoryCore implements Link {
             out.u8(0);
             out.bytes(Texts.toBytes(Component.empty()));
         }), "Authenticator");
-        authenticator.start();
-        authenticator.join();
+        await(authenticator);
         if (early[0].has(1)) {
             return NONE;
         }
@@ -618,8 +633,7 @@ public final class MemoryCore implements Link {
             out.ints(new int[0]);
             out.bool(false);
         }), "Async chat");
-        writer.start();
-        writer.join();
+        await(writer);
         return answer[0];
     }
 

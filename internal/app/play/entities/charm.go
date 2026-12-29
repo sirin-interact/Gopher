@@ -103,7 +103,7 @@ func (s *Entities) enact(r *room, to *entity.Entity, d *deedOf) {
 		s.SetVelocity(to, plus(s.flow(to), scaled(aside(to.Body.Rot, d.Way), d.Scale, float64(d.Amount))))
 	case loot.Tires:
 		if p != nil && !p.Abilities.Invulnerable {
-			p.Tire(d.Amount)
+			s.Tire(p, d.Amount, Enchanted)
 		}
 	case loot.Shows:
 		s.shower(r, to, d.Particle, d.Spray)

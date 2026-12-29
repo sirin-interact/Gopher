@@ -163,12 +163,16 @@ func (s *Entities) smashed(p *Player, weapon item.Stack, e *entity.Entity, src S
 
 // Attack lets a player hit an entity. It returns false when that is not possible.
 func (s *Entities) Attack(p *Player, e *entity.Entity) bool {
-	return s.roomOf(e) == s.roomOf(p.Entity) && s.Reaches(p, e) && s.Strike(p, e)
+	return alive(p.Entity) && alive(e) && s.roomOf(e) == s.roomOf(p.Entity) && s.Reaches(p, e) && s.Strike(p, e)
 }
 
-// Strike is Attack from any distance.
+// Strike is Attack for an entity that may be out of reach.
 func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 	if !alive(p.Entity) || !alive(e) || e == p.Entity || p.Dead() || p.Mode == Spectator || s.roomOf(e) != s.roomOf(p.Entity) {
+		return false
+	}
+	_, unhittable := e.Logic.(thing)
+	if !s.env.Listener.Attacking(p, e, !unhittable) || !alive(p.Entity) || !alive(e) || p.Dead() || s.roomOf(e) != s.roomOf(p.Entity) {
 		return false
 	}
 	s.noteClick(p, e, "attack")
@@ -185,14 +189,16 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 	s.striking = true
 	defer s.struckAll()
 	if x.damage <= 0 {
-		p.swung = 0
+		s.exhaust(p, e, x.force)
 		return false
 	}
 	if x.runs && x.strong {
 		s.play(p.Entity, "minecraft:entity.player.attack.knockback", 1, 1, true)
 	}
 	hurt := s.Hurt(e, x.src, x.damage)
-	p.swung = 0 // only now, so that listeners can ask how strong the hit was
+	if s.exhaust(p, e, x.force); !alive(p.Entity) {
+		return hurt
+	}
 	if !hurt {
 		s.play(p.Entity, "minecraft:entity.player.attack.nodamage", 1, 1, true)
 		return true
@@ -231,8 +237,15 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 			s.blunt(p, x.slot, x.weapon, points)
 		}
 	}
-	p.Tire(s.hunger(p).Hit)
+	s.Tire(p, s.hunger(p).Hit, Hitting)
 	return true
+}
+
+// exhaust begins the pause after a hit. That is after listeners were asked about the damage, who can still see how strong the hit is.
+func (s *Entities) exhaust(p *Player, e *entity.Entity, force float32) {
+	if s.env.Listener.Resetting(p, e, force) {
+		p.swung = 0
+	}
 }
 
 // struckAll ends a strike and tells players how far it pushed them, once for all that pushed.

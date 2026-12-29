@@ -2,6 +2,7 @@ package game
 
 import (
 	"math"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/boards"
@@ -61,7 +62,7 @@ func (g *Game) loosen(p *person) {
 // Queue makes a person somebody who looks at a board.
 func (p *person) Queue(f *buf.Frame) {
 	if p.session != nil {
-		p.session.Link().Queue(f)
+		p.session.Queue(f)
 	}
 }
 
@@ -86,8 +87,19 @@ func (g *Game) decorated(p *person) text.Text {
 
 // count adds to a statistic of a player and to the objectives about it.
 func (p *person) count(kind, name key.Key, n uint64) {
+	if api := p.game.api; api != nil && !strings.HasSuffix(string(name), "_one_cm") {
+		if was := p.tally.counts[statistic{kind, name}]; !api.Counting(p.body, kind, name, was, grown(was, n)) {
+			return
+		}
+	}
 	p.tally.add(kind, name, n)
 	p.game.boards.Count(scoreboard.Criterion{Kind: kind, Name: name}, p.body.Name, int32(min(n, math.MaxInt32)))
+}
+
+// went is count for a way of the player.
+func (p *person) went(how way, n uint64) {
+	p.tally.gone[how] += n
+	p.game.boards.Count(scoreboard.Criterion{Kind: custom, Name: wayNames[how]}, p.body.Name, int32(min(n, math.MaxInt32)))
 }
 
 // gauges are what fixed criteria show of a player.

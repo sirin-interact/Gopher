@@ -28,37 +28,37 @@ func (p *person) travelled(before *entity.Body) {
 	b, now := p.body, &p.body.Body
 	d := geom.Vec3{X: now.Pos.X - before.Pos.X, Y: now.Pos.Y - before.Pos.Y, Z: now.Pos.Z - before.Pos.Z}
 	if before.OnGround && !now.OnGround && d.Y > 0 {
-		p.count(custom, "minecraft:jump", 1)
+		p.went(jumps, 1)
 	}
 	if b.Vehicle != 0 {
 		return
 	}
 	flags, water := p.game.sharedFlags, b.Fluids()
 	flat := math.Hypot(d.X, d.Z)
-	how, way := key.Key("minecraft:walk_one_cm"), flat
+	how, far := walks, flat
 	switch {
 	case b.Flag(flags, bitSwimming):
-		how, way = "minecraft:swim_one_cm", math.Hypot(flat, d.Y)
+		how, far = swims, math.Hypot(flat, d.Y)
 	case water.EyesWet:
-		how, way = "minecraft:walk_under_water_one_cm", math.Hypot(flat, d.Y)
+		how, far = dives, math.Hypot(flat, d.Y)
 	case water.Water > 0:
-		how = "minecraft:walk_on_water_one_cm"
+		how = wades
 	case p.climbs():
-		how, way = "minecraft:climb_one_cm", max(d.Y, 0)
+		how, far = climbs, max(d.Y, 0)
 	case now.OnGround && b.Flag(flags, bitSprinting):
-		how = "minecraft:sprint_one_cm"
+		how = sprints
 	case now.OnGround && b.Flag(flags, bitSneaking):
-		how = "minecraft:crouch_one_cm"
+		how = crouches
 	case now.OnGround:
 	case b.Flag(flags, bitGliding):
-		how, way = "minecraft:aviate_one_cm", math.Hypot(flat, d.Y)
+		how, far = glides, math.Hypot(flat, d.Y)
 	case flat*perBlock <= hoverStep:
 		return
 	default:
-		how = "minecraft:fly_one_cm"
+		how = flies
 	}
-	if n := uint64(math.Round(way * perBlock)); n > 0 {
-		p.count(custom, how, n)
+	if n := uint64(math.Round(far * perBlock)); n > 0 {
+		p.went(how, n)
 	}
 }
 

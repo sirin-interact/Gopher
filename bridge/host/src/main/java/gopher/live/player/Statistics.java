@@ -2,14 +2,17 @@ package gopher.live.player;
 
 import gopher.live.Live;
 import gopher.value.nbt.Compound;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Statistic;
 
 /** Names of statistics in the core. */
-final class Statistics {
+public final class Statistics {
     private static final String STORED = "stats";
+    private static final String CUSTOM = "minecraft:custom";
 
     private Statistics() {}
 
@@ -25,6 +28,21 @@ final class Statistics {
             case ENTITY_KILLED_BY -> "killed_by";
             default -> "custom";
         }).toString();
+    }
+
+    /** What the API calls a statistic of the core, or null. */
+    public static Statistic find(String kind, String name) {
+        return Names.ALL.get(kind.equals(CUSTOM) ? name : kind);
+    }
+
+    private static final class Names {
+        private static final Map<String, Statistic> ALL = new HashMap<>();
+
+        static {
+            for (Statistic statistic : Statistic.values()) {
+                ALL.put(statistic.getType() == Statistic.Type.UNTYPED ? untyped(statistic) : kind(statistic), statistic);
+            }
+        }
     }
 
     static String untyped(Statistic statistic) {
