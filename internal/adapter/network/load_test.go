@@ -269,6 +269,7 @@ func testCrowd(t *testing.T, c crowd) {
 			}
 			n.Flush(worker, group)
 		})
+		n.Dispatch()
 		for _, f := range frames {
 			f.Release()
 		}
@@ -325,7 +326,7 @@ func TestConnectionsLeaveNothing(t *testing.T) {
 			i.link.Inject(shared.B)
 			switch i.player.Profile.Name {
 			case "Reader":
-				n.Flush(0, []port.Link{i.link})
+				n.flushNow([]port.Link{i.link})
 			case "Kicked":
 				i.link.Close(text.Plain("Bye"))
 			}

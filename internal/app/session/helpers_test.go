@@ -307,6 +307,7 @@ func (t *tickets) Forget(id uint32)                                        { del
 type network struct{}
 
 func (network) Flush(int, []port.Link)                 {}
+func (network) Dispatch()                              {}
 func (network) Serve(context.Context, port.Door) error { return nil }
 
 type looks struct{}

@@ -66,6 +66,7 @@ func (l *testLog) count(part string) (n int) {
 type network struct{}
 
 func (network) Flush(int, []port.Link)                       {}
+func (network) Dispatch()                                    {}
 func (network) Serve(ctx context.Context, _ port.Door) error { <-ctx.Done(); return nil }
 
 func usualWorld() World {

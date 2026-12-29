@@ -493,3 +493,9 @@ func wantReason(t testing.TB, err, cause error) {
 		t.Fatalf("connection ended with %v, want %v", err, cause)
 	}
 }
+
+// flushNow is a whole publish phase.
+func (n *Network) flushNow(links []port.Link) {
+	n.Flush(0, links)
+	n.Dispatch()
+}

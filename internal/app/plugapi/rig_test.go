@@ -538,6 +538,7 @@ func (a audience) Everyone(m out.Message) { a.publisher.Everyone(m) }
 type silence struct{}
 
 func (silence) Flush(int, []port.Link)                       {}
+func (silence) Dispatch()                                    {}
 func (silence) Serve(ctx context.Context, _ port.Door) error { <-ctx.Done(); return nil }
 
 type system func(*tick.Tick)

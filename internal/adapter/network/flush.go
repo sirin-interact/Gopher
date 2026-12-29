@@ -26,7 +26,8 @@ type sender struct {
 	_       [64]byte
 }
 
-// Flush ends the tick of the given links. All of them must come from this network.
+// Flush ends the tick of the given links. All of them must come from this network. With writers the frames wait for Dispatch,
+// because the workers that call this would lose their CPUs to them.
 func (n *Network) Flush(worker int, links []port.Link) {
 	for len(links) > 0 {
 		group := links[:min(len(links), flushGroup)]
@@ -39,14 +40,18 @@ func (n *Network) Flush(worker int, links []port.Link) {
 		}
 		s := n.mail.spare()
 		s.collect(group)
-		n.mail.post(s, n.Writers)
+		n.mail.post(s)
 	}
 }
+
+// Dispatch starts sending what Flush has collected.
+func (n *Network) Dispatch() { n.mail.dispatch(n.Writers) }
 
 // mail holds frames that are claimed but not sent yet. As the links are busy meanwhile, their order does not matter.
 type mail struct {
 	mu          sync.Mutex
 	first, last *sender
+	waiting     int // number of senders in this list
 	empty       *sender
 	writers     int    // goroutines, which end when there is nothing left
 	deliver     func() // the method, kept because it would be allocated for every goroutine
@@ -63,7 +68,7 @@ func (m *mail) spare() *sender {
 	return s
 }
 
-func (m *mail) post(s *sender, most int) {
+func (m *mail) post(s *sender) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if len(s.links) == 0 {
@@ -76,7 +81,13 @@ func (m *mail) post(s *sender, most int) {
 		m.last.next = s
 	}
 	m.last = s
-	if m.writers < most {
+	m.waiting++
+}
+
+func (m *mail) dispatch(most int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for m.writers < min(most, m.waiting) {
 		m.writers++
 		go m.deliver()
 	}
@@ -90,6 +101,7 @@ func (m *mail) work() {
 		if m.first, s.next = s.next, nil; m.first == nil {
 			m.last = nil
 		}
+		m.waiting--
 		m.mu.Unlock()
 		s.write()
 		m.mu.Lock()
