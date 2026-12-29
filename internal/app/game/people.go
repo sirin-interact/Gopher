@@ -108,7 +108,7 @@ func (g bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, e
 	if g.opt.Books != (container.BookLimit{}) {
 		p.screen.Books = g.opt.Books
 	}
-	p.screen.Count = func(kind, name key.Key, n int64) { p.count(kind, name, uint64(n)) }
+	p.screen.Count = func(kind, name key.Key, n int64) { p.credit(kind, name, uint64(n)) }
 	g.progress.Load(body, saved)
 	var at entities.Place
 	if known {

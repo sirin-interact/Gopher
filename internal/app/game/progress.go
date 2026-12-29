@@ -27,7 +27,7 @@ func (g *Game) feats(by *entity.Entity, f feat.Feat) {
 // counts adds to the statistics of players.
 func (g *Game) counts(by *entity.Entity, kind, name key.Key, n int64) {
 	if p := g.personOf(by); p != nil {
-		p.count(kind, name, uint64(n))
+		p.credit(kind, name, uint64(n))
 	}
 }
 

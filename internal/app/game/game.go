@@ -198,6 +198,7 @@ type Game struct {
 	rand   *rand.Rand
 
 	api       *plugapi.API // nil without a plugin host
+	credits   []credit
 	chunks    *chunks.Service
 	entities  *entities.Entities
 	progress  *progress.Service

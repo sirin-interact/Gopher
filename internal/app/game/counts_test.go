@@ -4,12 +4,45 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 )
+
+// TestPluginsHearOfStatistics also makes sure that plugins do not come in between while something goes on.
+func TestPluginsHearOfStatistics(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		a := r.join("Alice")
+		who, heard := a.person(), 0
+		h.On(event.KindStatisticGrow, func(e event.Event) {
+			x := e.(*event.StatisticGrow)
+			if x.Name != "minecraft:damage_taken" {
+				return
+			}
+			if heard++; heard == 1 && who.body.Health == 20 {
+				t.Error("plugins hear of the damage in the middle of it")
+			}
+			x.Cancelled = heard == 1
+		})
+		for want := int32(0); want <= 20; want += 20 {
+			r.must("damage Alice 2 minecraft:out_of_world")
+			for range 15 { // until it can be hurt again
+				a.settle()
+			}
+			var n int32
+			r.do(func() { n = r.statistic(who.body, "minecraft:custom", "minecraft:damage_taken") })
+			if n != want {
+				t.Errorf("%d tenths of damage are counted, not %d", n, want)
+			}
+		}
+		if heard != 2 {
+			t.Errorf("plugins heard of damage %d times", heard)
+		}
+	})
+}
 
 func TestStatisticsOfEveryVersion(t *testing.T) {
 	inHaste(t, 4, func(t *testing.T, r *rig, _ *host) {

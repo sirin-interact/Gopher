@@ -96,6 +96,32 @@ func (p *person) count(kind, name key.Key, n uint64) {
 	p.game.boards.Count(scoreboard.Criterion{Kind: kind, Name: name}, p.body.Name, int32(min(n, math.MaxInt32)))
 }
 
+// credit is something to count at the end of the tick.
+type credit struct {
+	to         *person
+	kind, name key.Key
+	n          uint64
+}
+
+// credit is count for what happens in the middle of a hit, a click or the like, where plugins must not come in between.
+func (p *person) credit(kind, name key.Key, n uint64) {
+	if g := p.game; g.api != nil && g.api.WantsCounts() {
+		g.credits = append(g.credits, credit{p, kind, name, n})
+		return
+	}
+	p.count(kind, name, n)
+}
+
+func (g *Game) settleCredits() {
+	list := g.credits
+	g.credits = nil // plugins may cause more, which wait for the next tick
+	for _, c := range list {
+		if c.to.session != nil && !c.to.session.Gone() {
+			c.to.count(c.kind, c.name, c.n)
+		}
+	}
+}
+
 // went is count for a way of the player.
 func (p *person) went(how way, n uint64) {
 	p.tally.gone[how] += n

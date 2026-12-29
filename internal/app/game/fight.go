@@ -267,6 +267,7 @@ func (g *Game) drive(p *person, m in.VehicleMove) {
 
 // turnPeople runs at the end of the simulation, so that clients hear of everything that changed in this tick.
 func (g *Game) turnPeople(*tick.Tick) {
+	g.settleCredits()
 	for _, p := range slices.Clone(g.people) { // a plugin may kick somebody
 		if p.alive() {
 			g.burnBeyond(p)
