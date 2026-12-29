@@ -32,7 +32,7 @@ func TestFieldsOfTheGame(t *testing.T) {
 			want  string
 		}{
 			{"orbPause", int32(9), "9"}, {"score", int32(12), "12"}, {"luck", int32(7), "7"}, {"ignored", int8(1), "1b"}, {"alight", int8(1), "1b"},
-			{"strikes", nbt.NewCompound().Put("since", int32(0)), "{since:0,pause:5d}"},
+			{"strikes", nbt.NewCompound().Put("since", int32(0)), "{since:0,pause:5.0d}"},
 			{"dread", nbt.NewCompound().Put("level", int32(9)).Put("since", int32(0)).Put("pause", int32(5)), "{level:4,since:0,pause:5}"},
 			{"hunger", nbt.NewCompound().Put("quick", int32(30)), "{quick:30,slow:0,starve:0}"},
 			{"died", nbt.NewCompound().Put("dimension", "minecraft:overworld").Put("pos", []int32{1, 2, 3}), `{dimension:"minecraft:overworld",pos:[I;1,2,3]}`},
