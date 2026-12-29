@@ -7,8 +7,11 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -90,6 +93,88 @@ func TestBrushesAndHornsOfEveryVersion(t *testing.T) {
 		a.push(in.Dig{Action: in.ReleaseUse}, in.Use{})
 		if a.settle(); horns(b) != 1 {
 			t.Error("the horn sounds again too soon")
+		}
+	})
+}
+
+// being returns the only entity of a type in the overworld.
+func (r *rig) being(name key.Key) (found *entity.Entity) {
+	r.Helper()
+	r.do(func() {
+		for e := range r.main().level.Ents.(*entity.Index).All() {
+			if e.Type == r.data.ID("minecraft:entity_type", "minecraft:"+name) {
+				found = e
+			}
+		}
+	})
+	if found == nil {
+		r.Fatalf("there is no %s", name)
+	}
+	return found
+}
+
+func TestSteeringOfEveryVersion(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		a := r.join("Alice")
+		p := a.at()
+		for animal, rod := range map[key.Key]string{"pig": "carrot_on_a_stick", "strider": "warped_fungus_on_a_stick"} {
+			r.must(fmt.Sprintf("summon minecraft:%s %.1f %.1f %.1f {PersistenceRequired:1b}", animal, p.X+1, p.Y, p.Z))
+			e := r.being(animal)
+			touch := in.Interact{Entity: int32(e.ID)}
+			gear := func() (st item.Stack) {
+				r.do(func() { st = entities.LivingOf(e).Gear[entities.Saddle] })
+				return st
+			}
+			rides := func() (on bool) { who := a.person(); r.do(func() { on = who.body.Vehicle == e.ID }); return on }
+			at := func() (v geom.Vec3) { r.do(func() { v = e.Body.Pos }); return v }
+
+			a.fill(nil)
+			a.push(touch)
+			if a.settle(); rides() {
+				t.Errorf("a %s without a saddle is ridden", animal)
+			}
+			a.fill(map[int]string{0: "saddle"})
+			a.push(touch)
+			if a.settle(); gear().Empty() || a.slot(0) != "" {
+				t.Fatalf("the %s takes no saddle: %+v", animal, gear())
+			}
+			if a.push(touch); !func() bool { a.settle(); return rides() }() {
+				t.Fatalf("nobody can ride the %s", animal)
+			}
+			from := at()
+			step := in.VehicleMove{Pos: geom.Vec3{X: from.X + 0.5, Y: from.Y, Z: from.Z}, Rot: geom.Rot{Yaw: -90}, OnGround: true}
+			a.push(step)
+			if a.settle(); at().X >= from.X+0.4 {
+				t.Errorf("the %s is steered without a rod", animal)
+			}
+			a.fill(map[int]string{0: rod})
+			from = at()
+			step.Pos = geom.Vec3{X: from.X + 0.5, Y: from.Y, Z: from.Z}
+			a.push(step)
+			if a.settle(); at() != step.Pos {
+				t.Errorf("the %s is at %v, not at %v", animal, at(), step.Pos)
+			}
+			a.push(in.Use{})
+			a.settle()
+			if !strings.Contains(a.slot(0), "damage") {
+				t.Errorf("the rod does not wear off: %s", a.slot(0))
+			}
+			a.push(in.Input{Flags: 32})
+			a.settle()
+			a.push(in.Input{})
+			if a.settle(); rides() {
+				t.Error("nobody gets off")
+			}
+			put := last[*out.Position](a)
+			a.push(in.TeleportDone{ID: put.ID, Pos: put.Pos, Rot: put.Rot})
+			a.fill(map[int]string{0: "shears"})
+			a.push(in.Interact{Entity: int32(e.ID)})
+			a.settle()
+			if about := r.data.Version.Data; about > 4500 && !gear().Empty() {
+				t.Error("shears do not take the saddle off")
+			}
+			r.must("kill @e[type=!player]")
+			r.must("kill @e[type=!player]")
 		}
 	})
 }

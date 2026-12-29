@@ -91,6 +91,8 @@ func (s *Entities) UseItem(p *Player, off bool) bool {
 		return s.begin(p, using{what: holdsShield, off: off, st: st, lasts: forEver})
 	case name == "minecraft:spyglass":
 		return s.begin(p, using{what: looksThrough, off: off, st: st, lasts: spyglass})
+	case s.urge(p, slot, st):
+		return true
 	case s.part(st, hornPart) != nil:
 		return s.blow(p, off, st)
 	case s.part(st, kineticPart) != nil:

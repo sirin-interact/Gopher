@@ -376,6 +376,10 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 		return s.christen(p, e, st, use)
 	case m.kind != nil && m.kind.eats(st):
 		return s.feed(p, e, m, st, use)
+	case s.harness(p, e, m, slot, st):
+		return true
+	case s.isItem(st, "minecraft:shears") && !t.Sneaks && s.unharness(p, e, m, slot, st):
+		return true
 	case s.isItem(st, "minecraft:shears") && s.Shear(e, &Shears{By: p, Off: t.Off, Tool: st}):
 		s.blunt(p, slot, st, 1)
 		return true
@@ -450,6 +454,9 @@ func (s *Entities) swap(p *Player, slot int, made item.Stack) bool {
 func (s *Entities) interactWith(p *Player, e *entity.Entity, m *Mob, t Touch) bool {
 	if x, ok := m.Nature.(*Villager); ok && !t.Off {
 		return s.trade(p, e, m, x)
+	}
+	if m.Gear[Saddle].Count > 0 && s.rodFor(e) != "" && len(e.Riders) == 0 && !t.Sneaks {
+		return s.Mount(p.Entity, e)
 	}
 	return false
 }

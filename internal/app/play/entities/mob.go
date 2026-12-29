@@ -26,6 +26,8 @@ type Mob struct {
 	Nature nature     // what only its species has, such as *Sheep, or nil
 
 	kind   *species // nil for beings that only stand there
+	reins  reins
+	dash   dash
 	mind   mind
 	eyes   float32 // height above its feet
 	powers powers
@@ -146,10 +148,17 @@ func (s *Entities) carryOut(l *tick.Level, id entity.ID) {
 }
 
 func (m *Mob) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
-	if m.kind == nil && m.pause == 0 && !m.Dead() {
+	if m.kind == nil && m.pause == 0 && !m.Dead() && len(e.Riders) == 0 {
 		return dst
 	}
 	e.Next = e.Body
+	if m.ridden(w, e) {
+		e.Next.Vel = geom.Vec3{}
+		if m.dash.left > 0 {
+			m.dash.left--
+		}
+		return append(dst, moved(e))
+	}
 	t := &w.now
 	*t = thought{w: w, e: e, m: m, b: &e.Next, dst: append(dst, moved(e))}
 	t.live()
