@@ -66,7 +66,16 @@ func (k *Keeper) work() {
 	}
 }
 
+// Set writes a setting into server.properties, for the next time that somebody reads it.
+func (c *Config) Set(name, value string) error {
+	return c.setProperties(map[string]string{name: value})
+}
+
+var writing sync.Mutex // of server.properties
+
 func (c *Config) setProperties(changes map[string]string) error {
+	writing.Lock()
+	defer writing.Unlock()
 	path := c.path(c.opt.PropertiesFile)
 	if target, err := filepath.EvalSymlinks(path); err == nil {
 		path = target

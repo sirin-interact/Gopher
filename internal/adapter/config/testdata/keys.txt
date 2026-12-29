@@ -438,3 +438,12 @@ honoured world entities.spawning.disable-mob-spawner-spawn-egg-transformation tr
 honoured world entities.spawning.duplicate-uuid.mode DELETE
 honoured world entities.spawning.duplicate-uuid.safe-regen-delete-range 5
 honoured world scoreboards.allow-non-player-entities-on-scoreboards false
+honoured server.properties management-server-allowed-origins https://a.example
+honoured server.properties management-server-enabled true
+honoured server.properties management-server-host 0.0.0.0
+honoured server.properties management-server-port 25585
+honoured server.properties management-server-secret abc
+honoured server.properties management-server-tls-enabled false
+honoured server.properties management-server-tls-keystore a.p12
+honoured server.properties management-server-tls-keystore-password abc
+honoured server.properties status-heartbeat-interval 5

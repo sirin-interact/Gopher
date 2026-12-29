@@ -235,6 +235,7 @@ type Game struct {
 	spawn  *chunks.Ticket
 	people []*person // in the order they joined
 	byBody map[entity.ID]*person
+	saves  savings
 	online []cmds.Player // the same people for commands
 
 	armor        registry.ID // the attribute

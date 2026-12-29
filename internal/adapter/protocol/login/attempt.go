@@ -145,7 +145,7 @@ func (a *attempt) admitted() (p port.Profile, ok bool, err error) {
 
 func (a *attempt) checkVersion() error {
 	version := a.Data.Version
-	if a.intention.next == nextTransfer && !a.Transfers {
+	if a.intention.next == nextTransfer && (a.Transfers == nil || !a.Transfers()) {
 		return refuse("multiplayer.disconnect.transfers_disabled")
 	}
 	if a.intention.protocol == version.Protocol {

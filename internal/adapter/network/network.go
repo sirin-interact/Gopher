@@ -193,6 +193,9 @@ func removeStale(path string) {
 // Addr is the address of the open port.
 func (n *Network) Addr() net.Addr { return n.listener.Addr() }
 
+// Visits counts the connections since the start.
+func (n *Network) Visits() uint64 { return uint64(n.lastID.Load()) }
+
 // Serve accepts connections until ctx ends, then disconnects everybody and returns when the last one is gone.
 func (n *Network) Serve(ctx context.Context, door port.Door) error {
 	if n.listener == nil {

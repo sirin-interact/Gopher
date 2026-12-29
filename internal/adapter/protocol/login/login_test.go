@@ -365,7 +365,7 @@ func TestMessageOutrunsLateInput(t *testing.T) {
 func TestAdmission(t *testing.T) {
 	var seen port.LoginAttempt
 	o := options(latest)
-	o.Transfers, o.AnyName = true, true
+	o.Transfers, o.AnyName = func() bool { return true }, true
 	s := newServer(t, o)
 	deny := func(_ context.Context, a port.LoginAttempt) (port.Admission, error) {
 		seen = a

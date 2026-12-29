@@ -49,7 +49,8 @@ const (
 type site struct {
 	line     cli.Line
 	settings *config.Config
-	agreed   bool // to the EULA
+	current  atomic.Pointer[config.Config] // settings after the last reload
+	agreed   bool                          // to the EULA
 	terminal *terminal
 	log      log.Logger
 
@@ -84,6 +85,7 @@ type site struct {
 // serve runs the server until it is told to stop and returns the exit code.
 func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *terminal) (code int, err error) {
 	s := &site{line: line, settings: settings, agreed: agreed, terminal: t, log: t.logger}
+	s.current.Store(settings)
 	s.returning.Store(&comeback{settings.RestartScript, settings.RestartOnCrash})
 	warnAbout(settings, s.log)
 	plan, shares, err := divideMemory(line, plugins, s.log)
