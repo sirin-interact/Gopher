@@ -127,6 +127,9 @@ func (g *Game) beginMap(p *person, off bool) bool {
 	if g.api != nil {
 		made = g.api.Filled(p.body, st.WithCount(1), made)
 	}
+	if !p.alive() {
+		return true
+	}
 	if now := p.screen.Inv.Get(slot); !item.Equal(now, st) { // a plugin has heard of the map
 		p.screen.Give(made)
 		return true

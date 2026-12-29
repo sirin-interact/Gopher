@@ -45,6 +45,11 @@ var deeds = []struct {
 	{give: "oak_planks", how: "block"}, {give: "oak_planks", how: "drop"}, {give: "oak_planks", how: "stack"}, {give: "lily_pad", scene: "water", how: "air"}, {give: "scaffolding", how: "block"},
 	{give: "bundle[bundle_contents=[{id:\"stone\",count:3},{id:\"dirt\",count:3}]]", counts: "stone", how: "hold"}, {give: "saddle", how: "cow"}, {give: "name_tag[custom_name=\"a\"]", counts: "name_tag", how: "cow"},
 	{give: "bucket", counts: "milk_bucket", how: "cow"}, {give: "lead", how: "cow"}, {give: "stone", scene: "frame", how: "cow"}, {give: "iron_chestplate", scene: "stand", how: "cow"},
+	{give: "bone_meal", scene: "grass_block", how: "block"}, {give: "bone_meal", scene: "oak_sapling[stage=1]", how: "block"}, {give: "bone_meal", scene: "wheat", how: "block"}, {give: "bone_meal", scene: "water", how: "block"},
+	{give: "honeycomb", scene: "copper_block", how: "block"}, {give: "fire_charge", how: "block"}, {give: "fire_charge", scene: "tnt", how: "block"}, {give: "potion[potion_contents={potion:water}]", counts: "potion", scene: "dirt", how: "block"},
+	{give: "wheat_seeds", scene: "composter", how: "block"}, {give: "cow_spawn_egg", scene: "spawner", how: "block"}, {give: "glass_bottle", scene: "beehive[honey_level=5]", how: "block"}, {give: "stone", scene: "oak_shelf[facing=north]", how: "north"},
+	{give: "glow_ink_sac", scene: "oak_sign[rotation=8]{front_text:{messages:[\"a\",\"b\",\"c\",\"d\"]}}", how: "north"}, {give: "trial_key", scene: "vault[vault_state=active]", how: "block"}, {give: "coal", scene: "furnace_minecart", how: "cow"},
+	{give: "wheat", scene: "cow", how: "cow"}, {give: "black_dye", scene: "sheep", how: "cow"}, {give: "cow_spawn_egg", scene: "cow", how: "cow", as: "minecraft:pig"}, {give: "wolf_armor", scene: "wolf", how: "cow"}, {give: "map", how: "air", as: "minecraft:filled_map"},
 	{give: "water_bucket", counts: "cod_bucket", scene: "cod", how: "cow", as: "minecraft:cod"}, {give: "chest_minecart", scene: "rail", how: "block"}, {give: "white_candle", scene: "cake", how: "block", as: "minecraft:white_candle_cake"},
 }
 
@@ -109,10 +114,6 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 				}
 			}
 		}
-		early := func(e event.Event) bool { // in the others everything has happened, except that the item is used up
-			k := e.Kind()
-			return k != event.KindBlockPhysics && k != event.KindGameNoise && k != event.KindGearChange
-		}
 		meddles := map[string]func(event.Event){
 			"cancels": func(e event.Event) {
 				if f := reflect.ValueOf(e).Elem().FieldByName("Cancelled"); f.IsValid() && f.Kind() == reflect.Bool {
@@ -130,14 +131,10 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 					r.entities.Teleport(alice.body.Entity, entities.Place{Level: nether, Pos: geom.Vec3{X: 8.5, Y: 4, Z: 8.5}}, "PLUGIN")
 				}
 			},
-			"kills the player": func(e event.Event) {
-				if early(e) {
-					r.entities.Kill(alice.body.Entity)
-				}
-			},
+			"kills the player":   func(event.Event) { r.entities.Kill(alice.body.Entity) },
 			"removes everything": func(event.Event) { clean() },
-			"kicks the player": func(e event.Event) {
-				if who := r.sessions.ByName("Alice"); who != nil && early(e) {
+			"kicks the player": func(event.Event) {
+				if who := r.sessions.ByName("Alice"); who != nil {
 					who.Kick(text.Plain("away"))
 				}
 			},
@@ -148,7 +145,7 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 		}
 		slices.Sort(ways)
 		if one := os.Getenv("GOPHER_WAY"); one != "" { // to look at a single one
-			ways = []string{one}
+			ways = strings.Split(one, ",")
 		}
 		some := slices.Clone(deeds)
 		if !*everyOddItem {
@@ -233,9 +230,13 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 						r.Execute("summon item_frame 8 4 9 {Facing:1b}")
 					case "stand":
 						r.Execute("summon armor_stand 8.5 4 9.5")
-					case "cod":
-						r.Execute("summon cod 8.5 4 9.5 {NoAI:1b}")
+					case "cod", "cow", "sheep", "wolf", "furnace_minecart":
+						r.Execute("summon " + d.scene + " 8.5 4 9.5 {NoAI:1b}")
 					case "rail", "decorated_pot", "flower_pot", "cake", "campfire":
+						r.Execute("setblock 8 4 9 " + d.scene)
+						on.Y++
+					case "wheat", "oak_sapling[stage=1]":
+						r.Execute("setblock 8 3 9 farmland")
 						r.Execute("setblock 8 4 9 " + d.scene)
 						on.Y++
 					default:
@@ -273,33 +274,38 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 						})
 						meddle, at, fired, last = meddles[way], i, 0, ""
 					})
+					does := func(list ...in.Message) {
+						for _, m := range list {
+							_ = a.inbox.Push(m) // it may be gone already
+						}
+					}
 					ticks := uint64(4)
 					switch d.how {
 					case "air":
-						a.push(in.Use{Seq: 1, Rot: geom.Rot{Pitch: 60}})
+						does(in.Use{Seq: 1, Rot: geom.Rot{Pitch: 60}})
 						ticks = 8
 					case "hold":
-						a.push(in.Use{Seq: 1, Rot: geom.Rot{Pitch: 60}})
+						does(in.Use{Seq: 1, Rot: geom.Rot{Pitch: 60}})
 						a.wait(42)
-						_ = a.inbox.Push(in.Dig{Action: in.ReleaseUse})
+						does(in.Dig{Action: in.ReleaseUse})
 						if strings.HasPrefix(d.give, "crossbow") {
 							a.wait(2)
-							_ = a.inbox.Push(in.Use{Seq: 2, Rot: geom.Rot{Pitch: 60}})
+							does(in.Use{Seq: 2, Rot: geom.Rot{Pitch: 60}})
 						}
 					case "block", "north":
 						face := geom.Up
 						if d.how == "north" {
 							face = geom.North
 						}
-						a.push(in.UseOn{Pos: on, Face: face, Cursor: [3]float32{0.5, 0.5, 0.5}, Seq: 1}, in.Use{Seq: 2, Rot: geom.Rot{Pitch: 60}})
+						does(in.UseOn{Pos: on, Face: face, Cursor: [3]float32{0.5, 0.5, 0.5}, Seq: 1}, in.Use{Seq: 2, Rot: geom.Rot{Pitch: 60}})
 					case "cow":
-						a.push(in.Interact{Entity: target})
+						does(in.Interact{Entity: target})
 					case "swap":
-						a.push(in.Dig{Action: in.SwapHands})
+						does(in.Dig{Action: in.SwapHands})
 					case "drop":
-						a.push(in.Dig{Action: in.DropOne})
+						does(in.Dig{Action: in.DropOne})
 					case "stack":
-						a.push(in.Dig{Action: in.DropStack})
+						does(in.Dig{Action: in.DropStack})
 					}
 					a.wait(ticks)
 					enough, where := false, ""
@@ -307,8 +313,9 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 					if after := total(); after > most {
 						t.Errorf("%s (%s, %s): %d of %s became %d when a plugin %s in event %d %s", d.give, d.how, d.scene, most, name, after, way, i, where)
 						break
-					} else if after < min(before, most)-1 && way == "cancels" {
-						t.Logf("%s (%s, %s): %d of %s became %d when a plugin %s in event %d %s", d.give, d.how, d.scene, before, name, after, way, i, where)
+					} else if after < min(before, most)-1 && way != "removes everything" && where != "ItemSpawn" { // what may not appear is lost on Paper, too
+						t.Errorf("%s (%s, %s): only %d of %d %s are left when a plugin %s in event %d %s", d.give, d.how, d.scene, after, before, name, way, i, where)
+						break
 					}
 					if enough {
 						break
