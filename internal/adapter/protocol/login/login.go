@@ -54,8 +54,8 @@ type Options struct {
 	Proxy  Forwarder // replaces Auth and encryption
 
 	Transfers func() bool // players may come from other servers by a transfer; nil when they never may
-	AnyName   bool // accept every name that vanilla accepts, not only letters, digits, '_' and '.'
-	Threshold int  // smallest packet that is compressed, negative for never
+	AnyName   bool        // accept every name that vanilla accepts, not only letters, digits, '_' and '.'
+	Threshold int         // smallest packet that is compressed, negative for never
 	Brand     string
 	Pack      *out.Pack
 	// Conduct returns the rules that somebody with this language has to agree to, an empty text for none. It may be nil.
