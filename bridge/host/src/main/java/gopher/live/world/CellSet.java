@@ -5,13 +5,13 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
 /** Blocks of a section in the form in which many of them go to the core at once. */
-final class CellSet {
+public final class CellSet {
     private static final byte[] ALL = {};
 
     private CellSet() {}
 
     /** The states are one for each block of the section or a single one, of which only those in the mask count. */
-    static Cells cells(int x, int y, int z, long[] mask, char[] states) {
+    public static Cells cells(int x, int y, int z, long[] mask, char[] states) {
         int count = 0;
         for (long word : mask) {
             count += Long.bitCount(word);

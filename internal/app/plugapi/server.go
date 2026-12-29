@@ -79,6 +79,15 @@ func (o ops) ServerOffline(id [16]byte) (any, error) {
 	return aside(o.api, "the data of a player who is away", func(ctx context.Context) (any, error) { return o.api.offline(ctx, id) })
 }
 
+// ServerKeep replaces the data of a player who has been here before.
+func (o ops) ServerKeep(id [16]byte, data any) (bool, error) {
+	c, ok := data.(*nbt.Compound)
+	if _, version := c.Int32("DataVersion"); !ok || !version {
+		return false, fmt.Errorf("%w: no data of a player", ErrArgument)
+	}
+	return o.api.game.Sessions.Keep(id, c.Clone()), nil
+}
+
 func (o ops) ServerOfflineByName(name string) (*Profile, error) {
 	if p := o.api.game.Sessions.ByName(name); p != nil {
 		profile := profileOf(p.Profile())

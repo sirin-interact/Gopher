@@ -60,6 +60,7 @@ final class Hollow {
         Object players = allocate(type("server.dedicated.DedicatedPlayerList"));
         fillCollections(players);
         set(players, "server", server);
+        set(players, "playerIo", StandIns.storage());
         set(server, "playerList", players);
         fillServer();
         Object store = MapAccess.store(server, data.access);
@@ -85,6 +86,7 @@ final class Hollow {
         set(server, "debugSubscribers", create(type("util.debug.ServerDebugSubscribers"), server));
         Object recipes = allocate(type("world.item.crafting.RecipeManager"));
         fillCollections(recipes);
+        set(recipes, "recipes", constant(type("world.item.crafting.RecipeMap"), "EMPTY"));
         Object managers = allocate(type("server.ReloadableServerResources"));
         set(managers, "recipes", recipes);
         if (Official.exists("server.ReloadableServerRegistries$Holder")) {
@@ -116,6 +118,8 @@ final class Hollow {
     void tick() {
         StackTwin.settle();
         TileAccess.settle();
+        LiveItems.settleAll();
+        Newcomers.tick();
         attempt(() -> {
             try {
                 processPackets.invokeExact();
@@ -143,9 +147,18 @@ final class Hollow {
         ((List<Object>) Official.get(serverConnection, "channels")).add(gate);
     }
 
+    void watch(UUID player) {
+        connections.watch(player);
+    }
+
+    PlayerConnection playerConnection(Object connection) {
+        return connections.of(connection);
+    }
+
     /** Fills the fields in which a real CraftServer keeps the official server. */
     void adorn(Object craftServer) {
         set(craftServer, "console", server);
+        set(server, "server", craftServer);
         set(craftServer, "playerList", Official.get(server, "playerList"));
     }
 
@@ -246,6 +259,7 @@ final class Hollow {
             handle = call(Official.get(kind, "factory"), "create", kind, levels.of(entity.getWorld()));
             call(handle, "setUUID", entity.getUniqueId());
             set(handle, "bukkitEntity", entity);
+            set(handle, "valid", !entity.isGone());
             entity.official(handle);
         }
         return handle;
@@ -262,6 +276,8 @@ final class Hollow {
         Location at = player.getLocation();
         call(handle, "absSnapTo", at.getX(), at.getY(), at.getZ(), at.getYaw(), at.getPitch());
         set(handle, "bukkitEntity", player);
+        set(handle, "valid", true);
+        PackAccess.connect(handle, player);
         return handle;
     }
 
@@ -285,7 +301,6 @@ final class Hollow {
         return profileOf(player.getPlayerProfile());
     }
 
-    /** A GameProfile, which is a record with a map of properties. */
     static Object profileOf(PlayerProfile profile) {
         Class<?> propertyType = Official.named("com.mojang.authlib.properties.Property");
         ImmutableMultimap.Builder<String, Object> properties = ImmutableMultimap.builder();
@@ -293,8 +308,13 @@ final class Hollow {
             properties.put(property.getName(),
                     create(propertyType, property.getName(), property.getValue(), property.getSignature()));
         }
-        return create(Official.named("com.mojang.authlib.GameProfile"), profile.getId(), profile.getName(),
-                create(Official.named("com.mojang.authlib.properties.PropertyMap"), properties.build()));
+        return newProfile(profile.getId(), profile.getName(), properties.build());
+    }
+
+    /** A GameProfile, which is a record with a map of properties. */
+    static Object newProfile(UUID id, String name, ImmutableMultimap<String, Object> properties) {
+        return create(Official.named("com.mojang.authlib.GameProfile"), id, name,
+                create(Official.named("com.mojang.authlib.properties.PropertyMap"), properties));
     }
 
     /** Whether a plugin has put something between the port of the server and its connections. */

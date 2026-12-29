@@ -2,8 +2,11 @@ package main
 
 import (
 	"bytes"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
@@ -18,6 +21,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/tools/bots/client"
 )
 
@@ -38,6 +42,11 @@ var insiders = []struct {
 	{"fancynpcs", "FancyNpcs", nil, tryNPCs},
 	{"axgraves", "AxGraves", nil, tryGraves},
 	{"veinminer", "Veinminer", nil, tryVeins},
+	{"gsit", "GSit", nil, trySeats},
+	{"invsee-plus-plus", "InvSeePlusPlus", nil, tryPockets},
+	{"floodgate", "floodgate", nil, tryConsoles},
+	{"bedrockparity", "BedrockParity", []string{"floodgate"}, tryConsoles},
+	{"fastasyncworldedit", "FastAsyncWorldEdit", nil, tryBigEdits},
 	{"interactivechat", "InteractiveChat", []string{"protocollib", "luckperms", "placeholderapi", "vaultunlocked"}, tryChatItems},
 }
 
@@ -46,7 +55,8 @@ var spigotNamed = []string{"AxGraves", "InteractiveChat"}
 
 // innerComplaints are errors that these plugins report on every server like this one, or without their own servers.
 var innerComplaints = []string{"[missing] org.bukkit.OfflinePlayer#incrementStatistic", "ailed to check for update",
-	"[GrimAC] Failed to register Brigadier native completions"} // its library looks for a class that 26.4 has no longer
+	"[GrimAC] Failed to register Brigadier native completions", // its library looks for a class that 26.4 has no longer
+	"[com.sk89q.worldedit.world.registry.LegacyMapper] Unknown", "UpdateNotification] Failed to check"}
 
 // insider is a server with such a plugin and two players, of whom Alice is an operator.
 type insider struct {
@@ -188,8 +198,13 @@ func TestInsidersAlone(t *testing.T) {
 			k, jars := insiderFolder(t, version)
 			for _, p := range insiders {
 				t.Run(p.name, func(t *testing.T) {
+					if version == provision.Versions()[0] && p.name == "GSit" {
+						t.Skip("its seats for this version know only the names of Spigot")
+					}
 					e := &insider{running: k.start(t, k.pluginFolder(t, "", jars(append(slices.Clone(p.needs), p.jar)...)...))}
-					e.hasSaid("Prepared server internals for plugins")
+					if p.name != "FastAsyncWorldEdit" { // it has an adapter of its own
+						e.hasSaid("Prepared server internals for plugins")
+					}
 					if version == provision.Versions()[0] && slices.Contains(spigotNamed, p.name) {
 						e.hasSaid(p.name + " uses server internals under the names of Spigot")
 						e.join(client.Options{Name: "Alice"})
@@ -468,4 +483,238 @@ func tryChatItems(e *insider) {
 	e.alice.must("hold", e.alice.Hold(0))
 	e.alice.must("chat", e.alice.Chat("look at [item]"))
 	e.gets(e.toBob, "player_chat", "diamond_sword")
+}
+
+// trySeats: the plugin has entities of its own to sit on, one of them on the head of somebody else.
+func trySeats(e *insider) {
+	stand := key.Key("minecraft:armor_stand")
+	sits := func(b bot, on bool) {
+		e.Helper()
+		b.until("a seat", func() bool { return (b.Riding() != 0) == on })
+	}
+	e.command("gamemode survival @a")
+	e.alice.runs("gsit:sit")
+	sits(e.alice, true)
+	e.bob.seesCount(stand, 1)
+	e.alice.must("get off", e.alice.GetOff())
+	sits(e.alice, false)
+	e.bob.seesCount(stand, 0)
+
+	step := e.bob.feet()
+	step.X += 2
+	e.command(fmt.Sprintf("setblock %d %d %d minecraft:snow[layers=8]", step.X, step.Y, step.Z))
+	e.bob.seesBlock(step, "minecraft:snow")
+	e.bob.must("click the snow", e.bob.Press(soon(e.T), step, geom.Up))
+	sits(e.bob, true)
+	e.command("gamemode creative Alice")
+	e.alice.must("break the snow", e.alice.Dig(soon(e.T), step, geom.Up))
+	sits(e.bob, false)
+
+	e.command("tp Bob Alice")
+	e.bob.until("Alice", func() bool { return distance(e.alice.Position(), e.bob.Position()) < 1 })
+	for _, seen := range e.bob.Entities() {
+		if seen.Type == "minecraft:player" {
+			e.bob.must("sit on Alice", e.bob.Meet(seen.ID))
+		}
+	}
+	sits(e.bob, true)
+	e.bob.must("get off", e.bob.GetOff())
+	sits(e.bob, false)
+
+	e.toBob.forget()
+	e.alice.runs("lay")
+	e.gets(e.toBob, "player_info_update")
+	e.gets(e.toBob, "add_entity")
+	sits(e.alice, true)
+	e.alice.must("get up", e.alice.GetOff())
+	sits(e.alice, false)
+	e.toAlice.forget()
+	e.alice.runs("crawl")
+	e.alice.must("get up", e.alice.GetOff())
+	e.command("kill @e[type=armor_stand]")
+	e.says("No entity was found")
+}
+
+// tryPockets: Alice looks into the inventory of Bob and takes things, also while he is away.
+func tryPockets(e *insider) {
+	const diamond, apple, pearl = key.Key("minecraft:diamond"), key.Key("minecraft:apple"), key.Key("minecraft:ender_pearl")
+	where := func(name key.Key) (at []int) {
+		id := int32(e.kit.data.ID("minecraft:item", name))
+		for i, s := range e.alice.Slots() {
+			if s.Count > 0 && s.Item == id {
+				at = append(at, i)
+			}
+		}
+		return at
+	}
+	moves := func(name key.Key) {
+		e.Helper()
+		e.alice.until(string(name), func() bool { return len(where(name)) == 1 })
+		slots := len(e.alice.Slots())
+		e.alice.must("take it", e.alice.Click(where(name)[0], 0, client.Pickup))
+		e.alice.must("put it down", e.alice.Click(slots-1, 0, client.Pickup))
+		_, err := e.alice.Ping(soon(e.T))
+		e.alice.must("ping", err)
+		e.alice.until("it in the last slot", func() bool { at := where(name); return len(at) == 1 && at[0] == slots-1 })
+		e.alice.must("close the window", e.alice.CloseWindow())
+		e.alice.until("it in the inventory", func() bool { return e.alice.carries(name) > 0 })
+	}
+	e.command("give Bob minecraft:diamond 5")
+	e.command("give Bob minecraft:apple 3")
+	e.bob.until("his things", func() bool { return e.bob.carries(diamond) == 5 && e.bob.carries(apple) == 3 })
+	e.alice.runs("invsee Bob")
+	moves(diamond)
+	e.bob.until("fewer things", func() bool { return e.bob.carries(diamond) == 0 && e.bob.carries(apple) == 3 })
+
+	e.command("give Alice minecraft:ender_pearl 2")
+	e.alice.until("pearls", func() bool { return e.alice.carries(pearl) == 2 })
+	e.alice.runs("endersee Bob")
+	e.alice.until("the ender chest", func() bool { return len(e.alice.Slots()) == 27+36 && len(where(pearl)) == 1 })
+	e.alice.must("take the pearls", e.alice.Click(where(pearl)[0], 0, client.Pickup))
+	e.alice.must("give the pearls", e.alice.Click(4, 0, client.Pickup))
+	e.alice.must("close the ender chest", e.alice.CloseWindow())
+	e.alice.until("no pearls", func() bool { return e.alice.carries(pearl) == 0 })
+	e.alice.runs("endersee Bob")
+	moves(pearl)
+
+	e.bob.Close()
+	e.says("Bob left the game")
+	e.command("clear Alice")
+	e.alice.runs("invsee Bob")
+	moves(apple)
+	time.Sleep(2 * time.Second) // the plugin saves in the background
+	e.bob, e.toBob = e.enter("Bob")
+	_, err := e.bob.Ping(soon(e.T))
+	e.bob.must("ping", err)
+	if n := e.bob.carries(apple); n != 0 || e.alice.carries(apple) != 3 {
+		e.Errorf("Bob has %d apples and Alice %d", n, e.alice.carries(apple))
+	}
+}
+
+// tryBigEdits: the plugin computes whole chunks on threads of its own.
+func tryBigEdits(e *insider) {
+	e.command("gamemode creative Alice")
+	home := e.alice.feet()
+	at := func(x, y, z int32) geom.BlockPos { return geom.BlockPos{X: home.X + x, Y: home.Y + y, Z: home.Z + z} }
+	edit := func(command, answer string) {
+		e.Helper()
+		e.alice.runs(command)
+		e.alice.hears(answer)
+	}
+	e.alice.selects(at(3, 0, 3), at(22, 20, 22))
+	e.alice.runs("/set minecraft:stone")
+	e.alice.seesBox(at(3, 0, 3), at(22, 20, 22), "minecraft:stone")
+	e.bob.seesBox(at(3, 0, 3), at(22, 20, 22), "minecraft:stone")
+	for done := false; !done; { // the first time after a start the plugin may overlook everything
+		e.alice.runs("/replace stone oak_stairs[facing=east,half=top]")
+		_, err := e.alice.Hear(soon(e.T), func(m client.Message) bool {
+			done = strings.Contains(m.Text, "8400 blocks have been replaced")
+			return done || strings.Contains(m.Text, ") 0 blocks have been replaced")
+		})
+		e.alice.must("replace blocks", err)
+	}
+	e.alice.seesState(at(3, 0, 3), "oak_stairs[facing=east,half=top,shape=straight,waterlogged=false]")
+	edit("/undo", "Undid 1")
+	e.alice.seesBox(at(3, 0, 3), at(22, 20, 22), "minecraft:stone")
+	edit("/undo", "Undid 1")
+	e.alice.seesBox(at(3, 0, 3), at(22, 20, 22), "minecraft:air")
+
+	chest := at(3, 0, 0)
+	e.command(fmt.Sprintf("setblock %d %d %d chest{Items:[{Slot:0b,id:\"minecraft:diamond\",count:5}]}", chest.X, chest.Y, chest.Z))
+	e.alice.seesBlock(chest, "minecraft:chest")
+	e.alice.selects(chest, chest)
+	edit("/copy", "1 blocks affected")
+	e.running.takes(e.alice, at(0, 0, 2))
+	edit("/paste", "pasted")
+	e.alice.seesBlock(at(3, 0, 2), "minecraft:chest")
+	e.alice.wantChest(at(3, 0, 2), "5 minecraft:diamond")
+	edit("/undo", "Undid 1")
+	e.alice.seesBlock(at(3, 0, 2), "minecraft:air")
+
+	e.command(fmt.Sprintf("minecraft:summon armor_stand %.1f %d %.1f", float64(chest.X)+0.5, chest.Y+1, float64(chest.Z)+0.5))
+	e.alice.seesCount("minecraft:armor_stand", 1)
+	e.alice.selects(at(3, 2, 0), at(4, 0, 0))
+	e.running.takes(e.alice, home)
+	edit("/copy -e", "entities")
+	e.running.takes(e.alice, at(0, 0, 2))
+	edit("/paste -e", "pasted")
+	e.alice.seesCount("minecraft:armor_stand", 2)
+	edit("/undo", "Undid 1")
+	e.alice.seesCount("minecraft:armor_stand", 1)
+
+	turns := func(answer string) { // the plugin answers early, and at an edge the biome beside it may count
+		e.Helper()
+		for end := time.Now().Add(patience); ; {
+			known := strings.Count(e.output(), answer)
+			e.command(fmt.Sprintf("execute if biome %d %d %d minecraft:desert", chest.X, chest.Y+4, chest.Z))
+			time.Sleep(200 * time.Millisecond)
+			if strings.Count(e.output(), answer) > known {
+				return
+			}
+			if time.Now().After(end) {
+				e.Fatalf("the server does not say %q about the biome", answer)
+			}
+		}
+	}
+	e.alice.selects(at(0, 0, -8), at(8, 8, 8))
+	edit("/setbiome minecraft:desert", "Biomes were changed")
+	turns("Test passed")
+	edit("/undo", "Undid 1")
+	turns("Test failed")
+}
+
+// TestBothEditions runs Floodgate, which gets server internals, with Geyser, which must not see them.
+func TestBothEditions(t *testing.T) {
+	for _, version := range endVersions() {
+		t.Run(version, func(t *testing.T) {
+			k, jars := insiderFolder(t, version)
+			e := &outsider{dir: k.pluginFolder(t, "", jars("floodgate", "geyser")...)}
+			for _, p := range outsiders {
+				if p.jar == "geyser" {
+					e.prepare(t, p.files)
+					e.running = k.start(t, e.dir)
+					p.try(e)
+				}
+			}
+			tryConsoles(&e.insider)
+			e.command("stop")
+			e.wantEnd(exitOK)
+		})
+	}
+}
+
+// tryConsoles: Geyser hands over players of the Bedrock edition with data that is sealed with the key of Floodgate.
+func tryConsoles(e *insider) {
+	secret, err := os.ReadFile(filepath.Join(e.cmd.Dir, "plugins", "floodgate", "key.pem"))
+	if err != nil {
+		e.Fatal(err)
+	}
+	sealed := func(secret []byte) string {
+		block, err := aes.NewCipher(secret)
+		if err != nil {
+			e.Fatal(err)
+		}
+		seal, err := cipher.NewGCM(block)
+		if err != nil {
+			e.Fatal(err)
+		}
+		nonce := bytes.Repeat([]byte{7}, seal.NonceSize())
+		data := strings.Join([]string{"2.2.3", "Steve", "2535400000000001", "7", "en_US", "0", "1", "198.51.100.7", "null", "0", "0", "none"}, "\x00")
+		text := base64.StdEncoding.EncodeToString
+		return "play.example.com\x00^Floodgate^\x3E" + text(nonce) + "!" + text(seal.Seal(nil, nonce, []byte(data), nil))
+	}
+	steve := e.join(client.Options{Name: "Steve", Lenient: true, Forwarded: sealed(secret)})
+	e.hasSaid("UUID of player .Steve is 00000000-0000-0000-0009-01eed05d1001")
+	e.hasSaid(".Steve[/198.51.100.7:")
+	steve.must("chat", steve.Chat("Hello from a console"))
+	e.gets(e.toBob, "player_chat", "Hello from a console")
+	steve.Close()
+	e.says(".Steve left the game")
+	secret[0]++
+	if _, err := e.dial(client.Options{Name: "Steve", Forwarded: sealed(secret)}); err == nil || !strings.Contains(err.Error(), "official Geyser") {
+		e.Errorf("with a wrong key he got %v", err)
+	}
+	b := e.join(client.Options{Name: "Carol"})
+	b.must("chat", b.Chat("Hello from Java"))
+	b.Close()
 }

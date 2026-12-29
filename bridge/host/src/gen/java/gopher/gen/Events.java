@@ -144,6 +144,7 @@ public final class Events {
             case 225 -> new GameNoise(in);
             case 226 -> new BlockHears(in);
             case 227 -> new SculkBloom(in);
+            case 235 -> new PlayerConfigured(in);
             case 250 -> new PlayerPick(in);
             case 251 -> new BellRing(in);
             case 252 -> new BeaconEffect(in);
@@ -6079,6 +6080,94 @@ public final class Events {
         void body(Out out) {
             if ((changed & 0x1) != 0) {
                 out.i32(this.charge);
+            }
+        }
+    }
+
+    public static final class PlayerConfigured extends Event {
+        public static final int NUMBER = 235;
+        private final Profile profile;
+        private final String address;
+        private final String host;
+        private final boolean transferred;
+        private final boolean fresh;
+        private final String locale;
+        private final boolean left;
+        private final int view;
+        private Loc at;
+        private byte[] kick;
+
+        PlayerConfigured(In in) {
+            super(NUMBER, false);
+            this.profile = Profile.read(in);
+            this.address = in.str();
+            this.host = in.str();
+            this.transferred = in.bool();
+            this.fresh = in.bool();
+            this.locale = in.str();
+            this.left = in.bool();
+            this.view = in.i32();
+            this.at = Loc.read(in);
+            this.kick = in.opt(In::bytes);
+        }
+
+        public Profile profile() {
+            return this.profile;
+        }
+
+        public String address() {
+            return this.address;
+        }
+
+        public String host() {
+            return this.host;
+        }
+
+        public boolean transferred() {
+            return this.transferred;
+        }
+
+        public boolean fresh() {
+            return this.fresh;
+        }
+
+        public String locale() {
+            return this.locale;
+        }
+
+        public boolean left() {
+            return this.left;
+        }
+
+        public int view() {
+            return this.view;
+        }
+
+        public Loc at() {
+            return this.at;
+        }
+
+        public void at(Loc v) {
+            this.at = v;
+            changed |= 0x1;
+        }
+
+        public byte[] kick() {
+            return this.kick;
+        }
+
+        public void kick(byte[] v) {
+            this.kick = v;
+            changed |= 0x2;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                Loc.write(out, this.at);
+            }
+            if ((changed & 0x2) != 0) {
+                out.opt(this.kick, Out::bytes);
             }
         }
     }

@@ -5,7 +5,7 @@ import java.nio.ByteOrder;
 
 /** The form in which 16 by 16 by 16 blocks travel: one number for each, or a single one where all are the same. */
 public final class Sections {
-    static final int VOLUME = 4096;
+    public static final int VOLUME = 4096;
 
     private Sections() {}
 

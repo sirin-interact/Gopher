@@ -1,6 +1,8 @@
 package main
 
 import (
+	"time"
+
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
@@ -51,6 +53,7 @@ func (x *eavesdropper) hands() {
 	}
 	book("", "one", "two")
 	x.hears("Heard PlayerEditBookEvent 2 pages in 0 written")
+	time.Sleep(3 * time.Second / 2) // or the server takes it for somebody who writes too fast
 	book("Story", "one")
 	x.hears("Heard PlayerEditBookEvent 1 pages in 0 signed Story")
 	x.alice.until("a signed book", func() bool { return x.alice.carries("minecraft:written_book") > 0 })

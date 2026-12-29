@@ -52,6 +52,20 @@ class JarScanTest {
         assertEquals(Set.of("tick()I"), scan.calls);
     }
 
+    /** A subclass names itself when it calls what it has from above. */
+    @Test
+    void findsCallsOfWhatAClassInherits() throws IOException {
+        ClassDesc self = ClassDesc.of("Main");
+        byte[] child = ClassFile.of().build(self, type -> {
+            type.withSuperclass(PLAYER);
+            type.withMethodBody("own", ConstantDescs.MTD_void, 0, code -> code.return_());
+            type.withMethodBody("run", ConstantDescs.MTD_void, 0, code -> code.aload(0)
+                    .invokevirtual(self, "own", ConstantDescs.MTD_void).aload(0)
+                    .invokevirtual(self, "hidden", ConstantDescs.MTD_void).return_());
+        });
+        assertEquals(Set.of("hidden()V"), scan("name: New", child).calls);
+    }
+
     @Test
     void leavesTheOthersAlone() throws IOException {
         assertFalse(scan("name: New", caller(ClassDesc.of("org.bukkit.entity.Player"))).isLinked());

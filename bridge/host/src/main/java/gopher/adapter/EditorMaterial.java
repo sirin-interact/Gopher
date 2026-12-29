@@ -1,6 +1,8 @@
 package gopher.adapter;
 
 import java.util.Collection;
+import gopher.live.world.state.BlockStates;
+import gopher.value.nbt.Compound;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Container;
@@ -15,9 +17,9 @@ public class EditorMaterial {
     private Material type;
     private BlockData block;
 
-    final EditorMaterial of(Material type) {
-        this.type = type;
-        block = type.createBlockData();
+    final EditorMaterial of(BlockData block) {
+        type = block.getMaterial();
+        this.block = block;
         return this;
     }
 
@@ -95,7 +97,26 @@ public class EditorMaterial {
         return !type.isOccluding();
     }
 
+    /** Editors for whole chunks mean all blocks with data by that. */
     public boolean hasContainer() {
-        return block.createBlockState() instanceof Container;
+        return Editor.hasOwnNumbers() ? isTile() : block.createBlockState() instanceof Container;
+    }
+
+    public int getLightOpacity() {
+        return type.isOccluding() ? 15 : 0;
+    }
+
+    public boolean isTile() {
+        return BlockStates.entityOf(block) != null;
+    }
+
+    /** Editors look for data only in blocks that have some from the beginning. */
+    public Object defaultTile() {
+        String kind = BlockStates.entityOf(block);
+        return kind == null ? null : EditorChunk.wrap(Compound.of("id", kind));
+    }
+
+    public int getMapColor() {
+        return block.getMapColor().asRGB();
     }
 }

@@ -83,7 +83,8 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // The type plugin makes chunks with ChunkGenerate. Its settings are such a generator for what is underneath, or nothing.
 // Some fields of entity.setMeta are orders: effect (the number of an entity event of the game), swing (a slot of equipment), explode, and respawn ({dimension,
 // pos: [I;x,y,z], yaw, pitch, forced}, or nothing). Players can be asked for locale, brand, clientViewDistance and anvilText, and take healthScale
-// (0 for none) and cooldown:GROUP (ticks). What the core does not carry out yet are sleepingIgnored and hurtDirection. BlockState is the number of a
+// (0 for none) and cooldown:GROUP (ticks). place ([x, y, z, yaw, pitch]) moves an entity that is no player without an event, and still (0 or 1) keeps its own
+// logic from doing anything. What the core does not carry out yet are sleepingIgnored and hurtDirection. BlockState is the number of a
 // block state.
 // Data for world.spawn and world.make are such fields.
 // Fields of world.get and world.set: difficulty and gameTime (numbers), hardcore, pvp, autoSave, rain, thunder (0 or 1), rainTicks, thunderTicks,
@@ -427,6 +428,12 @@ op 609 map.crowds() -> list<MapCrowd> sync T3;
 struct SenderBlock { w world; block pos; name text; }
 op 610 sender.block(sender entity) -> opt<SenderBlock> sync T2;
 
+// ---- what plugins do around the API ---------------------------------------------------------------------------------
+// Replaces the file of a player who is away. It has the form of server.offline and may lack the statistics. Answers false for somebody who plays.
+op 620 server.keep(id uuid, data nbt) -> bool sync T3;
+// Changes the biomes of a section, which come as from block.biomes. 0xFFFF leaves one as it is.
+op 621 block.setBiomes(w world, x i32, y i32, z i32, biomes bytes) main loads T3;
+
 // ---- how time passes ------------------------------------------------------------------------------------------------
 // Steps are ticks to come that count although time is frozen, a sprint is ticks to come without a pause.
 struct Pace { rate f32; frozen bool; steps i32; sprint i32; }
@@ -607,6 +614,9 @@ event 225 GameNoise main cancel E2 { at Loc; what i32; by entity; mut radius i32
 event 226 BlockHears main cancel E2 { w world; block pos; what i32; by entity; }
 // A sculk catalyst takes the experience of somebody who has died.
 event 227 SculkBloom main cancel E2 { w world; block pos; mut charge i32; }
+
+// Somebody who may join comes into the world at this place next. fresh says that he has never been here. A reason sends him away.
+event 235 PlayerConfigured async E2 { profile Profile; address str; host str; transferred bool; fresh bool; locale str; left bool; view i32; mut at Loc; mut kick opt<text>; }
 
 // ---- what players do with their hands --------------------------------------------------------------------------------
 // The item of a block or an entity comes into the hand. from is -1 when the player does not have it yet.

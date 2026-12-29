@@ -70,6 +70,33 @@ func TestCrowdsOfVehicles(t *testing.T) {
 	near(t, "a crowd", push(300)/single, mostShoving)
 }
 
+// pusher helps everybody off who is about to get off anyway.
+type pusher struct {
+	Quiet
+	b     *lab
+	asked int
+}
+
+func (p *pusher) Leaving(rider, vehicle *entity.Entity) bool {
+	if p.asked++; p.asked < 10 {
+		p.b.exit(vehicle, entity.Discarded)
+		p.b.Dismount(rider)
+	}
+	return true
+}
+
+func TestGettingOffTwice(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 2.5)
+	boat := b.launch("oak_boat", 0.5, 64, 0.5)
+	b.Interact(p, boat, Touch{})
+	listener := &pusher{b: b}
+	b.env.Listener = listener
+	equal(t, "gets off", b.Dismount(p.Entity), true)
+	equal(t, "vehicle", p.Vehicle, entity.ID(0))
+	equal(t, "questions", listener.asked, 1)
+}
+
 func TestVehiclesBreak(t *testing.T) {
 	b, _ := newCargoLab(t)
 	p, _ := b.join("Anna", 0.5, 64, 2.5)

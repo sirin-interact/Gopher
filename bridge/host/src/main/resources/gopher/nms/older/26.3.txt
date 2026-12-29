@@ -12,3 +12,8 @@ without net.minecraft.commands.suggestions.SuggestionContext
 
 in net.minecraft.network.protocol.handshake.ClientIntentionPacket
 number 255 32767
+
+without net.minecraft.server.network.ServerLoginPacketListenerImpl.startOfflineClientVerification
+
+in net.minecraft.server.network.ServerLoginPacketListenerImpl
+void startClientVerification(com.mojang.authlib.GameProfile) = Logins.admit

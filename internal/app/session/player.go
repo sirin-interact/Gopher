@@ -42,7 +42,8 @@ type Player struct {
 	previous int8
 	death    *out.Death // nil when it never died
 	op       int
-	forced   bool // a plugin let the player in against the lists
+	forced   bool         // a plugin let the player in against the lists
+	bring    func(*Place) // moves the place where the player begins, or nil
 	gone     bool
 	leaving  bool
 	lost     bool // the connection, so that the player will leave soon

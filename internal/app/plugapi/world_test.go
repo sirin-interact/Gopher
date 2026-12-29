@@ -1,6 +1,7 @@
 package plugapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -74,6 +75,32 @@ func TestBlocks(t *testing.T) {
 			t.Errorf("biome %d", v.Biome)
 		}
 		r.wantErr("an unknown biome", core.BlockSetBiome(0, p, 7), ErrArgument)
+	})
+}
+
+func TestBiomesOfSections(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core := r.api.Core()
+		cells := bytes.Repeat([]byte{0xFF, 0xFF}, 64)
+		const x, y, z = 2, 1, 3 // the cell of the blocks 8 to 11, 4 to 7 and 12 to 15
+		binary.LittleEndian.PutUint16(cells[2*(y<<4|z<<2|x):], 1)
+		if err := core.BlockSetBiomes(0, 0, 0, 0, cells); err != nil {
+			t.Fatal(err)
+		}
+		for p, want := range map[geom.BlockPos]int32{{X: 8, Y: 4, Z: 12}: 1, {X: 11, Y: 7, Z: 15}: 1, {X: 7, Y: 4, Z: 12}: 0, {X: 8, Y: 8, Z: 12}: 0, {X: 8, Y: 4, Z: 11}: 0} {
+			if v, _ := core.BlockView(0, p); v.Biome != want {
+				t.Errorf("biome %d at %v", v.Biome, p)
+			}
+		}
+		if err := core.BlockSetBiomes(0, 0, 0, 0, []byte{1, 0}); err != nil {
+			t.Error(err)
+		}
+		if v, _ := core.BlockView(0, geom.BlockPos{X: 3, Y: 3, Z: 3}); v.Biome != 1 {
+			t.Errorf("biome %d in a whole section", v.Biome)
+		}
+		r.wantErr("an unknown biome", core.BlockSetBiomes(0, 0, 0, 0, []byte{7, 0}), ErrArgument)
+		r.wantErr("half a biome", core.BlockSetBiomes(0, 0, 0, 0, []byte{1}), ErrArgument)
 	})
 }
 

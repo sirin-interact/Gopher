@@ -1,0 +1,288 @@
+package gopher.nms;
+
+import static gopher.nms.EntityAccess.get;
+import static gopher.nms.EntityAccess.set;
+import static gopher.nms.Official.call;
+import static gopher.nms.Official.constant;
+import static gopher.nms.Official.type;
+
+import com.google.common.collect.ImmutableList;
+import gopher.live.entity.HostEntity;
+import gopher.live.entity.Spawner;
+import gopher.live.player.HostPlayer;
+import gopher.value.nbt.Compound;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.Registry;
+import org.bukkit.World;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
+import org.bukkit.event.entity.EntityRemoveEvent;
+
+/**
+ * Entities that plugins make from official classes or from their own subclasses. As soon as one is added to a level, there is
+ * a real one in the core behind it. Until then it exists only for the packets of the plugin.
+ */
+public final class Newcomers {
+    private static final String PASSENGERS = "passengers";
+    private static final String VEHICLE = "vehicle";
+    /** Those that nobody could make again, because their classes belong to plugins. Only the server thread touches them. */
+    private static final List<Own> OWN = new ArrayList<>();
+
+    private record Own(Object official, HostEntity host, boolean ticks) {}
+
+    private Newcomers() {}
+
+    private static HostEntity host(Object official) {
+        return get(official, "bukkitEntity") instanceof HostEntity host ? host : null;
+    }
+
+    /** Whether the core has it in a world, and not only a plugin. */
+    static boolean isInGame(Object official) {
+        HostEntity host = host(official);
+        return host != null && !host.isGone() && (boolean) get(official, "valid");
+    }
+
+    /** Makes the entity of the core, which is in no world yet. */
+    static HostEntity prepare(Object official) {
+        HostEntity known = host(official);
+        if (known != null) {
+            return known;
+        }
+        Object kind = call(official, "getType");
+        Object key = call(constant(type("core.registries.BuiltInRegistries"), "ENTITY_TYPE"), "getKey", kind);
+        EntityType api = Registry.ENTITY_TYPE.get(Bridges.fromOfficialNamespacedKey(key));
+        World world = LevelAccess.world(call(official, "level"));
+        Location at = new Location(world, (double) call(official, "getX"), (double) call(official, "getY"),
+                (double) call(official, "getZ"), (float) call(official, "getYRot"), (float) call(official, "getXRot"));
+        HostEntity host = (HostEntity) Spawner.make(at, api, saved(official));
+        host.official(official);
+        set(official, "bukkitEntity", host);
+        call(official, "setId", host.getEntityId());
+        return host;
+    }
+
+    private static Compound saved(Object official) {
+        Object output = Official.callStatic(type("world.level.storage.TagValueOutput"), "createWithContext",
+                constant(type("util.ProblemReporter"), "DISCARDING"), Internals.hollow().data().access);
+        call(official, "saveWithoutId", output);
+        return Bridges.fromTag(call(output, "buildResult"));
+    }
+
+    public static boolean add(Object entities, Object official) {
+        return add(entities, official, SpawnReason.DEFAULT);
+    }
+
+    /** Answers whether it is in the world now. */
+    public static boolean add(Object level, Object official, SpawnReason reason) {
+        if (isInGame(official) || (boolean) call(official, "isRemoved")) {
+            return false;
+        }
+        List<?> riders = (List<?>) get(official, PASSENGERS);
+        Object vehicle = get(official, VEHICLE);
+        riders.forEach(Newcomers::detach);
+        detach(official);
+        HostEntity host = prepare(official);
+        EntityAccess.describe(official, host);
+        host.setPersistent((boolean) get(official, "persist"));
+        boolean own = !official.getClass().getName().startsWith("net.minecraft.");
+        boolean ticks = own && declaresTick(official.getClass());
+        if (ticks) {
+            host.field("still", (byte) 1);
+        }
+        if (!Spawner.add(host, reason)) {
+            return false;
+        }
+        set(official, "valid", true);
+        if (own) {
+            OWN.add(new Own(official, host, ticks));
+        }
+        riders.forEach(rider -> ride(rider, official, true, true));
+        if (vehicle != null) {
+            ride(official, vehicle, true, true);
+        }
+        return true;
+    }
+
+    public static void addAll(Object level, Object official) {
+        addAll(level, official, SpawnReason.DEFAULT);
+    }
+
+    public static boolean addAll(Object level, Object official, SpawnReason reason) {
+        List<?> riders = List.copyOf((List<?>) get(official, PASSENGERS));
+        boolean added = add(level, official, reason);
+        riders.stream().filter(rider -> !isInGame(rider)).forEach(rider -> addAll(level, rider, reason));
+        return added;
+    }
+
+    private static boolean declaresTick(Class<?> type) {
+        for (Class<?> each = type; !each.getName().startsWith("net.minecraft."); each = each.getSuperclass()) {
+            try {
+                each.getDeclaredMethod("tick");
+                return true;
+            } catch (NoSuchMethodException e) {
+                continue;
+            }
+        }
+        return false;
+    }
+
+    /** What plugins have changed goes to the core, then the classes of plugins get their tick. */
+    static void tick() {
+        EntityAccess.settle();
+        OWN.removeIf(own -> {
+            boolean gone = own.host.isGone();
+            if (gone) {
+                farewell(own.official);
+            }
+            return gone;
+        });
+        for (Own own : List.copyOf(OWN)) {
+            if (own.ticks && !own.host.isGone()) {
+                Hollow.attempt(() -> {
+                    Handles.entity(own.host);
+                    set(own.official, PASSENGERS, ImmutableList.copyOf(passengers(own.official)));
+                    set(own.official, "tickCount", (int) get(own.official, "tickCount") + 1);
+                    call(own.official, "tick");
+                });
+            }
+        }
+        EntityAccess.settle();
+    }
+
+    /** The core has no such entity any more. */
+    static void farewell(Object official) {
+        set(official, "valid", false);
+        if (get(official, "removalReason") == null) {
+            set(official, "removalReason", constant(type("world.entity.Entity$RemovalReason"), "DISCARDED"));
+        }
+    }
+
+    public static void remove(Object official, Object reason) {
+        HostEntity host = host(official);
+        if (host != null && !host.isGone() && !(host instanceof HostPlayer)) {
+            host.remove();
+            set(official, "valid", false);
+        }
+        call(official, "setRemoved", reason);
+    }
+
+    public static void remove(Object official, Object reason, EntityRemoveEvent.Cause cause) {
+        call(official, "remove", reason);
+    }
+
+    public static void discard(Object official, EntityRemoveEvent.Cause cause) {
+        call(official, "discard");
+    }
+
+    // ---- riding ----
+
+    public static Object vehicle(Object official) {
+        Object own = get(official, VEHICLE);
+        if (own != null || !isInGame(official)) {
+            return own;
+        }
+        Entity real = host(official).getVehicle();
+        return real == null ? null : Handles.entity(real);
+    }
+
+    /** The real ones, and those that a plugin only shows. */
+    public static List<Object> passengers(Object official) {
+        List<?> own = (List<?>) get(official, PASSENGERS);
+        if (!isInGame(official)) {
+            return new ArrayList<>(own);
+        }
+        List<Object> all = new ArrayList<>();
+        host(official).getPassengers().forEach(rider -> all.add(Handles.entity(rider)));
+        own.stream().filter(rider -> get(rider, VEHICLE) == official && !all.contains(rider)).forEach(all::add);
+        return all;
+    }
+
+    public static Object firstPassenger(Object official) {
+        List<Object> all = passengers(official);
+        return all.isEmpty() ? null : all.getFirst();
+    }
+
+    public static boolean ride(Object rider, Object vehicle) {
+        return ride(rider, vehicle, false, true);
+    }
+
+    /** Between two real ones the core decides. Otherwise it stays among the plugins until both of them are real. */
+    public static boolean ride(Object rider, Object vehicle, boolean force, boolean told) {
+        if (rider == vehicle || vehicle(rider) == vehicle) {
+            return false;
+        }
+        if (isInGame(rider) && isInGame(vehicle)) {
+            detach(rider);
+            return host(vehicle).addPassenger(host(rider));
+        }
+        stopRiding(rider);
+        set(rider, VEHICLE, vehicle);
+        set(vehicle, PASSENGERS, ImmutableList.builder().addAll((List<?>) get(vehicle, PASSENGERS)).add(rider).build());
+        return true;
+    }
+
+    private static void detach(Object rider) {
+        Object vehicle = get(rider, VEHICLE);
+        if (vehicle != null) {
+            set(rider, VEHICLE, null);
+            set(vehicle, PASSENGERS, ((List<?>) get(vehicle, PASSENGERS)).stream().filter(other -> other != rider)
+                    .collect(ImmutableList.toImmutableList()));
+        }
+    }
+
+    public static void stopRiding(Object official) {
+        detach(official);
+        if (isInGame(official)) {
+            host(official).leaveVehicle();
+        }
+    }
+
+    public static void stopRiding(Object official, boolean forced) {
+        call(official, "stopRiding");
+    }
+
+    /** The core finds the place for whoever gets off. */
+    public static void gotOff(Object official, Object vehicle) {}
+
+    // ---- players ----
+
+    public static void teleport(Object listener, double x, double y, double z, float yaw, float pitch) {
+        if (host(Official.get(listener, "player")) instanceof HostPlayer player) {
+            player.teleport(new Location(player.getWorld(), x, y, z, yaw, pitch));
+        }
+    }
+
+    public static void teleport(Object listener, Location to) {
+        teleport(listener, to.getX(), to.getY(), to.getZ(), to.getYaw(), to.getPitch());
+    }
+
+    public static void teleport(Object listener, Object change, Set<?> relative) {
+        Class<?> places = type("world.entity.PositionMoveRotation");
+        Object player = Official.get(listener, "player");
+        Object place = Official.callStatic(places, "calculateAbsolute",
+                Official.callStatic(places, "of", player), change, relative);
+        Object position = call(place, "position");
+        teleport(listener, (double) Official.get(position, "x"), (double) Official.get(position, "y"), (double) Official.get(position, "z"),
+                (float) call(place, "yRot"), (float) call(place, "xRot"));
+    }
+
+    /** Nobody listens to the noises of a hollow level. */
+    public static void nothing(Object level, Object event, Object place, Object cause) {}
+
+    static Object manager(Object level) {
+        Object manager = Official.allocate(type("world.level.entity.PersistentEntitySectionManager"));
+        Hollow.fillCollections(manager);
+        Official.set(manager, "entityGetter", LevelEntities.of(level));
+        return manager;
+    }
+
+    public static boolean isLoaded(Object manager, UUID id) {
+        return Bukkit.getEntity(id) != null;
+    }
+}

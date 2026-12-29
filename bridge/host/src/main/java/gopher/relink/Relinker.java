@@ -163,13 +163,16 @@ public final class Relinker {
                 return withOwnArguments(model);
             }
             boolean formerEnums = mentionsFormerEnum(model);
+            boolean keepsSets = givesSetsToTheGame(model);
             byte[] rewritten = writer().transformClass(model, ClassTransform.transformingMethodBodies(
                     (code, element) -> {
-                        if (!rewrite(code, element, formerEnums)) {
+                        boolean kept = keepsSets && element instanceof InvokeInstruction call
+                                && call.owner().asInternalName().equals(ENUM_SET);
+                        if (kept || !rewrite(code, element, formerEnums)) {
                             code.with(element);
                         }
                     }));
-            return report.formerEnumSets() ? ConstantPool.renameType(rewritten, ENUM_SET, FORMER_SET) : rewritten;
+            return report.formerEnumSets() && !keepsSets ? ConstantPool.renameType(rewritten, ENUM_SET, FORMER_SET) : rewritten;
         } catch (RuntimeException e) {
             logger.log(Level.WARNING, "Cannot adapt " + path + " to this API, using it as it is", e);
             return classFile;
@@ -193,6 +196,17 @@ public final class Relinker {
         }
         for (PoolEntry entry : model.constantPool()) {
             if (entry instanceof ClassEntry type && names.isFormerEnum(type.asInternalName())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The official classes take no other sets than those of Java. */
+    private static boolean givesSetsToTheGame(ClassModel model) {
+        for (PoolEntry entry : model.constantPool()) {
+            if (entry instanceof MemberRefEntry member && member.owner().asInternalName().startsWith("net/minecraft/")
+                    && member.type().stringValue().contains(ENUM_SET)) {
                 return true;
             }
         }
@@ -273,7 +287,8 @@ public final class Relinker {
                         internals.add(name.replace('/', '.'));
                     }
                 } else if (entry instanceof MemberRefEntry member) {
-                    changed |= ApiNames.isApi(member.owner().asInternalName()) ? needsWork(member) : readsHandle(member);
+                    changed |= ApiNames.isApi(member.owner().asInternalName()) ? needsWork(member)
+                            : readsHandle(member) || isOfficialTick(member);
                 }
             }
             if (enumSet) {
@@ -550,7 +565,17 @@ public final class Relinker {
         }
     }
 
+    /** The core moves entities, so the official class must not do it as well when a subclass of a plugin asks for it. */
+    private static boolean isOfficialTick(MemberRefEntry member) {
+        return member.owner().asInternalName().startsWith("net/minecraft/world/entity/")
+                && member.name().equalsString("tick") && member.type().equalsString("()V");
+    }
+
     private boolean rewriteCall(CodeBuilder code, InvokeInstruction call, boolean formerEnums) {
+        if (call.opcode() == Opcode.INVOKESPECIAL && isOfficialTick(call.method())) {
+            code.pop();
+            return true;
+        }
         String owner = call.owner().asInternalName();
         String name = call.name().stringValue();
         MethodTypeDesc type = call.typeSymbol();

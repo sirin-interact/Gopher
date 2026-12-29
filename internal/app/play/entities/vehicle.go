@@ -233,7 +233,10 @@ func (s *Entities) Dismount(rider *entity.Entity) bool {
 		rider.Vehicle = 0
 		return true
 	}
-	if !s.env.Listener.Leaving(rider, vehicle) {
+	if slices.Contains(s.leaving, rider.ID) {
+		return true // whoever hears of it wants the same
+	}
+	if !s.mayLeave(rider, vehicle) {
 		return false
 	}
 	if !alive(rider) || rider.Vehicle != vehicle.ID {
@@ -248,6 +251,13 @@ func (s *Entities) Dismount(rider *entity.Entity) bool {
 	}
 	s.noise(rider, noise.Dismount)
 	return true
+}
+
+func (s *Entities) mayLeave(rider, vehicle *entity.Entity) bool {
+	n := len(s.leaving)
+	s.leaving = append(s.leaving, rider.ID)
+	defer func() { s.leaving = s.leaving[:n] }()
+	return s.env.Listener.Leaving(rider, vehicle)
 }
 
 func (s *Entities) unseat(r *room, rider *entity.Entity) {

@@ -109,6 +109,11 @@ public final class MapAccess {
         return create(type(INDEX));
     }
 
+    /** Plugins look for this method in the class of the map itself. */
+    public static boolean isContextual(Object map) {
+        return ((HostMapView) map).looksDifferent();
+    }
+
     public static Object render(Object view, Object player) {
         List<MapCursor> cursors = new ArrayList<>();
         Object picture = create(Official.named(PICTURE));

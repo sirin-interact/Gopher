@@ -43,6 +43,8 @@ type passKey struct {
 type pass struct {
 	opening uint64
 	forced  bool // a plugin let the player in against the lists
+	host    string
+	moved   bool // by another server
 	at      time.Duration
 }
 
@@ -184,7 +186,7 @@ func (s *Service) admit(a port.LoginAttempt, v *port.Admission, opening uint64) 
 		deny(v, s.closed().message)
 	default:
 		s.evict(v.Profile.ID)
-		s.passes.give(v.Profile.ID, a.Remote, pass{opening: opening, forced: refused})
+		s.passes.give(v.Profile.ID, a.Remote, pass{opening: opening, forced: refused, host: a.Host, moved: a.Transferred})
 	}
 }
 

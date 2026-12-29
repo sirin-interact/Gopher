@@ -6,15 +6,22 @@ import java.lang.classfile.TypeKind;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
+import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * Gives a class of ours the shape of an interface that a plugin brings along. The class stands in the loader and the
  * package of the interface, so the plugin finds it by its name. Nothing of the plugin has to be known when we are built.
  */
 final class Shapes {
+    private static final String PART = "part";
     private static final ClassFile WRITER = ClassFile.of(ClassFile.StackMapsOption.DROP_STACK_MAPS);
 
     private Shapes() {}
@@ -49,9 +56,68 @@ final class Shapes {
         return MethodHandles.privateLookupIn(shape, MethodHandles.lookup()).defineClass(type).asSubclass(base);
     }
 
+    /**
+     * Makes a class below an abstract one of the plugin. It keeps a part of ours, which gets the calls of the methods that it
+     * has, also of protected ones. The constructor takes the part and then what the one of the parent wants.
+     */
+    static MethodHandle extend(Class<?> parent, Class<?> part, String simpleName) throws ReflectiveOperationException {
+        Constructor<?> above = parent.getDeclaredConstructors()[0];
+        MethodType taken = MethodType.methodType(void.class, above.getParameterTypes());
+        ClassDesc self = ClassDesc.of(parent.getPackageName(), simpleName);
+        ClassDesc superclass = parent.describeConstable().orElseThrow();
+        ClassDesc partType = part.describeConstable().orElseThrow();
+        byte[] type = WRITER.build(self, builder -> {
+            builder.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);
+            builder.withSuperclass(superclass);
+            builder.withField(PART, partType, ClassFile.ACC_PRIVATE | ClassFile.ACC_FINAL);
+            builder.withMethodBody(ConstantDescs.INIT_NAME, desc(taken.insertParameterTypes(0, part)), ClassFile.ACC_PUBLIC, code -> {
+                code.aload(0).aload(1).putfield(self, PART, partType).aload(0);
+                pass(code, taken.parameterArray(), 2);
+                code.invokespecial(superclass, ConstantDescs.INIT_NAME, desc(taken)).return_();
+            });
+            for (Method method : open(parent)) {
+                Method ours = match(part, method);
+                if (ours != null) {
+                    builder.withMethodBody(method.getName(), descriptor(method), ClassFile.ACC_PUBLIC, code -> {
+                        code.aload(0).getfield(self, PART, partType);
+                        pass(code, method.getParameterTypes(), 1);
+                        code.invokevirtual(partType, ours.getName(), descriptor(ours));
+                        answer(code, ours, method);
+                    });
+                } else if (Modifier.isAbstract(method.getModifiers())) {
+                    builder.withMethodBody(method.getName(), descriptor(method), ClassFile.ACC_PUBLIC, code -> refuse(code, method));
+                }
+            }
+        });
+        MethodHandles.Lookup inside = MethodHandles.privateLookupIn(parent, MethodHandles.lookup());
+        return inside.findConstructor(inside.defineClass(type), taken.insertParameterTypes(0, part));
+    }
+
+    /** What a class below may replace, from the lowest class up. */
+    private static Collection<Method> open(Class<?> parent) {
+        Map<String, Method> found = new LinkedHashMap<>();
+        for (Class<?> type = parent; type != Object.class; type = type.getSuperclass()) {
+            for (Method method : type.getDeclaredMethods()) {
+                if ((method.getModifiers() & (Modifier.PUBLIC | Modifier.PROTECTED)) != 0) {
+                    found.putIfAbsent(method.getName() + descriptor(method).descriptorString(), method);
+                }
+            }
+        }
+        for (Method method : parent.getMethods()) {
+            found.putIfAbsent(method.getName() + descriptor(method).descriptorString(), method);
+        }
+        found.values().removeIf(method -> (method.getModifiers() & (Modifier.STATIC | Modifier.FINAL)) != 0
+                || method.getDeclaringClass() == Object.class);
+        return found.values();
+    }
+
+    private static MethodTypeDesc desc(MethodType type) {
+        return type.describeConstable().orElseThrow();
+    }
+
     private static MethodTypeDesc descriptor(Method method) {
         return MethodTypeDesc.ofDescriptor(
-                java.lang.invoke.MethodType.methodType(method.getReturnType(), method.getParameterTypes()).descriptorString());
+                MethodType.methodType(method.getReturnType(), method.getParameterTypes()).descriptorString());
     }
 
     /** The method of ours with the most parameters of exactly the wanted types, or null. */
@@ -59,7 +125,8 @@ final class Shapes {
         Method best = null;
         int most = -1;
         for (Method method : base.getMethods()) {
-            if (method.getName().equals(wanted.getName()) && !method.isBridge() && method.getDeclaringClass() != Object.class) {
+            if (method.getName().equals(wanted.getName()) && !method.isBridge() && method.getDeclaringClass() != Object.class
+                    && answers(method.getReturnType(), wanted.getReturnType())) {
                 int exact = exactParameters(method.getParameterTypes(), wanted.getParameterTypes());
                 if (exact > most) {
                     most = exact;
@@ -68,6 +135,11 @@ final class Shapes {
             }
         }
         return best;
+    }
+
+    /** Methods for the types of the plugin return an Object. One that returns something else is meant for that only. */
+    private static boolean answers(Class<?> ours, Class<?> theirs) {
+        return ours == Object.class ? !theirs.isPrimitive() : theirs == void.class || theirs.isAssignableFrom(ours);
     }
 
     private static int exactParameters(Class<?>[] ours, Class<?>[] theirs) {
@@ -87,15 +159,22 @@ final class Shapes {
 
     private static void forward(CodeBuilder code, ClassDesc parent, Method ours, Method theirs) {
         code.aload(0);
-        int slot = 1;
-        for (Class<?> parameter : theirs.getParameterTypes()) {
+        pass(code, theirs.getParameterTypes(), 1);
+        code.invokespecial(parent, ours.getName(), descriptor(ours));
+        answer(code, ours, theirs);
+    }
+
+    private static void pass(CodeBuilder code, Class<?>[] parameters, int slot) {
+        for (Class<?> parameter : parameters) {
             TypeKind kind = TypeKind.from(parameter);
             code.loadLocal(kind, slot);
             slot += kind.slotSize();
         }
-        code.invokespecial(parent, ours.getName(), descriptor(ours));
+    }
+
+    private static void answer(CodeBuilder code, Method ours, Method theirs) {
         Class<?> result = theirs.getReturnType();
-        if (!result.isAssignableFrom(ours.getReturnType())) {
+        if (result != void.class && !result.isAssignableFrom(ours.getReturnType())) {
             code.checkcast(result.describeConstable().orElseThrow());
         }
         code.return_(TypeKind.from(result));

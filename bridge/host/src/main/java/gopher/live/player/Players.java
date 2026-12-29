@@ -3,9 +3,13 @@ package gopher.live.player;
 import gopher.boot.HostContext;
 import gopher.boot.HostSender;
 import gopher.gen.EntityInfo;
+import gopher.gen.Loc;
 import gopher.gen.PlayerInfo;
 import gopher.gen.Profile;
+import gopher.gen.Vec;
 import gopher.live.Live;
+import gopher.live.Registries;
+import gopher.live.world.Places;
 import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
 import java.util.ArrayList;
@@ -18,6 +22,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentSkipListMap;
 import org.bukkit.OfflinePlayer;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.permissions.PermissibleBase;
 
@@ -49,6 +54,8 @@ public final class Players {
         synthesizer.register(ClassSpec.named(OFFLINE).extending(HostOfflinePlayer.class.getName())
                 .traits(OfflineStatistics.class.getName()));
         synthesizer.register(ClassSpec.named(HostConnection.CLASS).extending(HostConnection.class.getName()));
+        synthesizer.register(ClassSpec.named(HostGuest.LOGIN).extending(HostGuest.Login.class.getName()));
+        synthesizer.register(ClassSpec.named(HostGuest.CONFIGURATION).extending(HostGuest.Configuration.class.getName()));
     }
 
     private static HostPlayer create(PlayerInfo info) {
@@ -73,6 +80,15 @@ public final class Players {
     /** Those who were let in and are not in the world. */
     public int guests() {
         return waiting.size();
+    }
+
+    /** Fills the object that a plugin has made for somebody who is away. The core knows nothing of him. */
+    public void describeAbsent(HostPlayer player, int number, UUID id, String name) {
+        Loc place = Places.toWire(Live.worlds().all().getFirst().getSpawnLocation());
+        player.describe(new PlayerInfo(new EntityInfo(number, id, Registries.ENTITIES.of(EntityType.PLAYER), place, new Vec(0, 0, 0), 0, null),
+                name, new Profile(id, name, List.of()), "en_us", 0, "", 0, 0));
+        player.field$perm(new PermissibleBase(player));
+        player.waitAt(Live.worlds().all().getFirst().getSpawnLocation());
     }
 
     public void refused(HostPlayer player) {

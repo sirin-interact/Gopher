@@ -1,5 +1,6 @@
 # Members that a real server has on top of the official classes and of the API, and who does their work here.
 #   use TYPE                         TYPE may be written without its package below
+#   TYPE NAME = true                 a field that begins with this value
 #   in TYPE                          the lines below add to an existing class, or replace members of the same name and type,
 #                                    behind "implements" come interfaces that it gets
 #   class TYPE, abstract TYPE, interface TYPE       the lines below make a new one, behind "extends" comes its superclass
@@ -28,11 +29,19 @@ use org.bukkit.craftbukkit.entity.CraftPlayer
 
 in Connection
 int protocolVersion
+java.util.UUID spoofedUUID
+com.mojang.authlib.properties.Property[] spoofedProfile
 void channelRead0(io.netty.channel.ChannelHandlerContext, Packet) = Connections.received
 
 in ServerCommonPacketListenerImpl
 Connection getConnection() = Handles.connectionOf
 void disconnect(DisconnectionDetails) = Handles.disconnect
+
+in net.minecraft.server.network.ServerLoginPacketListenerImpl
+boolean iKnowThisMayNotBeTheBestIdeaButPleaseDisableUsernameValidation
+void disconnect(java.lang.String) = Logins.refuse
+com.mojang.authlib.GameProfile callPlayerPreLoginEvents(com.mojang.authlib.GameProfile) = Logins.approve
+void startOfflineClientVerification(com.mojang.authlib.GameProfile) = Logins.admit
 
 # BungeeCord sends what it knows of a player in place of the host.
 in net.minecraft.network.protocol.handshake.ClientIntentionPacket
@@ -70,6 +79,8 @@ in net.minecraft.world.entity.LivingEntity
 ItemStack getItemBySlot(net.minecraft.world.entity.EquipmentSlot) = PlayerAccess.item
 void setItemSlot(net.minecraft.world.entity.EquipmentSlot, ItemStack) = PlayerAccess.setItem
 void startUsingItem(net.minecraft.world.InteractionHand, boolean) = Handles.useItem
+void dismountVehicle(Entity) = Newcomers.gotOff
+CraftLivingEntity getBukkitEntity() = Handles.entityOf
 
 in net.minecraft.world.entity.TamableAnimal
 void setInSittingPose(boolean, boolean) = Handles.sitInPose
@@ -80,6 +91,13 @@ void setSitting(boolean, boolean) = Handles.sit
 in net.minecraft.server.network.ServerGamePacketListenerImpl
 void chat(java.lang.String, net.minecraft.network.chat.PlayerChatMessage, boolean) = Handles.chat
 void handleCommand(java.lang.String) = Handles.runCommand
+void handleContainerClose(net.minecraft.network.protocol.game.ServerboundContainerClosePacket) = Menus.closeFromPacket
+void handleContainerClose(net.minecraft.network.protocol.game.ServerboundContainerClosePacket, org.bukkit.event.inventory.InventoryCloseEvent$Reason) = Menus.closeFromPacket
+void teleport(double, double, double, float, float) = Newcomers.teleport
+void teleport(net.minecraft.world.entity.PositionMoveRotation, java.util.Set) = Newcomers.teleport
+void teleport(org.bukkit.Location) = Newcomers.teleport
+void internalTeleport(double, double, double, float, float) = Newcomers.teleport
+void internalTeleport(net.minecraft.world.entity.PositionMoveRotation, java.util.Set) = Newcomers.teleport
 void detectChatRateSpam() = Handles.nothing
 void detectCommandRateSpam() = Handles.nothing
 
@@ -92,6 +110,51 @@ boolean destroyBlock(net.minecraft.core.BlockPos) = PlayerAccess.destroyBlock
 
 in net.minecraft.world.entity.player.Player
 void causeFoodExhaustion(float) = PlayerAccess.exhaust
+org.bukkit.craftbukkit.entity.CraftHumanEntity getBukkitEntity() = Handles.entityOf
+
+in net.minecraft.world.Container
+java.util.List getContents() = PackAccess.contents
+
+in net.minecraft.world.inventory.AbstractContainerMenu
+boolean checkReachable = true
+Component title
+Component getTitle() = Menus.title
+void setTitle(Component) = Menus.title
+org.bukkit.inventory.InventoryView getBukkitView() = Menus.view
+void transferTo(net.minecraft.world.inventory.AbstractContainerMenu, org.bukkit.craftbukkit.entity.CraftHumanEntity) = Menus.transfer
+
+in net.minecraft.world.inventory.InventoryMenu
+void slotsChanged(net.minecraft.world.Container) = Menus.craft
+
+in org.bukkit.craftbukkit.inventory.CraftInventory
+void <init>(net.minecraft.world.Container) = Menus.around
+net.minecraft.world.Container getInventory() = Menus.container
+
+in org.bukkit.craftbukkit.inventory.CraftInventoryMerchant
+net.minecraft.world.inventory.MerchantContainer getInventory() = Menus.merchant
+
+class org.bukkit.craftbukkit.inventory.CraftResultInventory extends org.bukkit.craftbukkit.inventory.CraftInventory
+
+in org.bukkit.craftbukkit.inventory.CraftInventoryView
+static void sendInventoryTitleChange(org.bukkit.inventory.InventoryView, java.lang.String) = Menus.retitle
+
+class org.bukkit.craftbukkit.inventory.CraftMenuType
+static org.bukkit.inventory.MenuType minecraftToBukkit(net.minecraft.world.inventory.MenuType) = Menus.menuType
+static net.minecraft.world.inventory.MenuType bukkitToMinecraft(org.bukkit.inventory.MenuType) = Menus.officialMenuType
+
+in net.minecraft.world.level.storage.PlayerDataStorage
+java.io.File getPlayerDir() = StandIns.folder
+java.util.Optional load(net.minecraft.server.players.NameAndId) = StandIns.load
+void save(net.minecraft.world.entity.player.Player) = StandIns.save
+
+in net.minecraft.world.entity.player.Inventory
+int getSelectedSlot() = PackAccess.selected
+void setSelectedSlot(int) = PackAccess.select
+java.util.List getArmorContents() = PackAccess.armor
+
+in net.minecraft.world.entity.player.PlayerEquipment
+ItemStack get(net.minecraft.world.entity.EquipmentSlot) = PackAccess.worn
+ItemStack set(net.minecraft.world.entity.EquipmentSlot, ItemStack) = PackAccess.wear
 
 in net.minecraft.world.entity.player.Inventory
 ItemStack getItem(int) = PlayerAccess.itemIn
@@ -151,6 +214,11 @@ org.bukkit.craftbukkit.CraftWorld getWorld() = Handles.worldOf
 in net.minecraft.server.level.ServerLevel
 java.util.List players() = Handles.playersIn
 void levelEvent(Entity, int, net.minecraft.core.BlockPos, int) = LevelAccess.levelEvent
+void gameEvent(net.minecraft.core.Holder, net.minecraft.world.phys.Vec3, net.minecraft.world.level.gameevent.GameEvent$Context) = Newcomers.nothing
+boolean addFreshEntity(Entity, org.bukkit.event.entity.CreatureSpawnEvent$SpawnReason) = Newcomers.add
+boolean addWithUUID(Entity, org.bukkit.event.entity.CreatureSpawnEvent$SpawnReason) = Newcomers.add
+void addFreshEntityWithPassengers(Entity) = Newcomers.addAll
+boolean tryAddFreshEntityWithPassengers(Entity, org.bukkit.event.entity.CreatureSpawnEvent$SpawnReason) = Newcomers.addAll
 net.minecraft.world.level.saveddata.maps.MapItemSavedData getMapData(net.minecraft.world.level.saveddata.maps.MapId) = MapAccess.of
 void setMapData(net.minecraft.world.level.saveddata.maps.MapId, net.minecraft.world.level.saveddata.maps.MapItemSavedData) = MapAccess.put
 org.bukkit.craftbukkit.CraftWorld getWorld() = Handles.worldOf
@@ -172,11 +240,32 @@ void markDirty(net.minecraft.network.syncher.EntityDataAccessor) = Handles.markD
 in Entity
 CraftEntity bukkitEntity
 java.lang.Object refreshed
+boolean persist = true
+boolean valid
 CraftEntity getBukkitEntity() = Handles.entityOf
+void remove(net.minecraft.world.entity.Entity$RemovalReason) = Newcomers.remove
+void remove(net.minecraft.world.entity.Entity$RemovalReason, org.bukkit.event.entity.EntityRemoveEvent$Cause) = Newcomers.remove
+void discard(org.bukkit.event.entity.EntityRemoveEvent$Cause) = Newcomers.discard
+boolean startRiding(Entity, boolean, boolean) = Newcomers.ride
+void stopRiding() = Newcomers.stopRiding
+void stopRiding(boolean) = Newcomers.stopRiding
+Entity getVehicle() = Newcomers.vehicle
+java.util.List getPassengers() = Newcomers.passengers
+Entity getFirstPassenger() = Newcomers.firstPassenger
+
+in net.minecraft.world.level.entity.PersistentEntitySectionManager
+boolean addNewEntity(net.minecraft.world.level.entity.EntityAccess) = Newcomers.add
+boolean isLoaded(java.util.UUID) = Newcomers.isLoaded
 
 in ServerPlayer
 Component listName
 boolean early
+int nextContainerCounter() = Menus.nextNumber
+void nextContainerCounter() = Menus.count
+void initMenu(net.minecraft.world.inventory.AbstractContainerMenu) = Menus.begin
+void closeContainer() = Menus.close
+void closeContainer(org.bukkit.event.inventory.InventoryCloseEvent$Reason) = Menus.close
+void doCloseContainer() = Menus.close
 CraftPlayer getBukkitEntity() = Handles.entityOf
 
 in CraftServer
@@ -186,6 +275,8 @@ DedicatedServer getServer() = Handles.server
 DedicatedPlayerList getHandle() = Handles.playerList
 
 abstract CraftEntity extends gopher.boot.HostSender
+CraftServer server
+Entity entity
 Entity getHandle() = Handles.entity
 
 abstract CraftLivingEntity extends gopher.live.entity.HostEntity
@@ -195,9 +286,14 @@ parent gopher.live.entity.HostEntity CraftEntity
 parent gopher.live.entity.HostLiving CraftLivingEntity
 
 in org.bukkit.craftbukkit.entity.CraftHumanEntity
+void <init>(CraftServer, net.minecraft.world.entity.player.Player) = StandIns.fill
 net.minecraft.world.entity.player.Player getHandle() = Handles.entity
 
 in CraftPlayer
+void <init>(CraftServer, ServerPlayer) = StandIns.fill
+void loadData() = StandIns.loadData
+void saveData() = StandIns.saveData
+void setExtraData(net.minecraft.world.level.storage.ValueOutput) = StandIns.extra
 ServerPlayer getHandle() = Handles.player
 com.mojang.authlib.GameProfile getProfile() = Handles.profile
 
@@ -216,6 +312,8 @@ class org.bukkit.craftbukkit.inventory.CraftItemStack extends org.bukkit.invento
 ItemStack handle
 static ItemStack asNMSCopy(org.bukkit.inventory.ItemStack) = Bridges.toOfficial
 static org.bukkit.inventory.ItemStack asBukkitCopy(ItemStack) = Bridges.fromOfficial
+static org.bukkit.inventory.ItemStack asBukkitCopy(net.minecraft.world.item.ItemInstance) = Bridges.fromOfficial
+static org.bukkit.craftbukkit.inventory.CraftItemStack getCraftStack(org.bukkit.inventory.ItemStack) = Bridges.same
 static org.bukkit.inventory.ItemStack asBukkitMirror(ItemStack) = Bridges.mirror
 static org.bukkit.craftbukkit.inventory.CraftItemStack asCraftMirror(ItemStack) = Bridges.mirror
 static org.bukkit.craftbukkit.inventory.CraftItemStack asCraftCopy(org.bukkit.inventory.ItemStack) = Bridges.copy
@@ -291,6 +389,7 @@ java.util.ArrayList cursors
 in org.bukkit.craftbukkit.map.CraftMapView
 net.minecraft.world.level.saveddata.maps.MapItemSavedData worldMap
 org.bukkit.craftbukkit.map.RenderData render(CraftPlayer) = MapAccess.render
+boolean isContextual() = MapAccess.isContextual
 
 class org.bukkit.craftbukkit.map.CraftMapCursor$CraftType
 static net.minecraft.core.Holder bukkitToMinecraftHolder(org.bukkit.map.MapCursor$Type) = Constants.holderOf
