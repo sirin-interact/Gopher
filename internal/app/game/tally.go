@@ -28,10 +28,11 @@ const (
 	sinceDeath  = key.Key("minecraft:time_since_death")
 	sinceRest   = key.Key("minecraft:time_since_rest")
 	sleeps      = key.Key("minecraft:sleep_in_bed")
+	sneaks      = key.Key("minecraft:sneak_time")
 )
 
-// durations grow with every tick that a player is here.
-var durations = [...]key.Key{"minecraft:play_time", "minecraft:total_world_time", sinceRest, sinceDeath}
+// durations grow with every tick that a player is here, the last one only while it sneaks.
+var durations = [...]key.Key{"minecraft:play_time", "minecraft:total_world_time", sinceRest, sinceDeath, sneaks}
 
 type statistic struct{ kind, name key.Key }
 
@@ -58,7 +59,8 @@ var wayNames = [ways]key.Key{"minecraft:walk_one_cm", "minecraft:sprint_one_cm",
 // tally is what a player has done so far. Kinds that the game does not count keep their saved numbers.
 type tally struct {
 	counts map[statistic]int32
-	until  uint64            // tick up to which the durations are counted
+	until  uint64 // tick up to which the durations are counted
+	sneaks bool
 	gone   [ways]uint64      // not in counts yet, because it grows with nearly every move
 	forced map[key.Key]int32 // custom ones that always have the same number
 }
@@ -109,9 +111,19 @@ func (t *tally) settle(now uint64) {
 		return
 	}
 	for _, name := range durations {
-		t.add(custom, name, now-t.until)
+		if name != sneaks || t.sneaks {
+			t.add(custom, name, now-t.until)
+		}
 	}
 	t.until = now
+}
+
+// sneak is told when somebody may have begun or stopped to sneak.
+func (t *tally) sneak(on bool, now uint64) {
+	if on != t.sneaks {
+		t.settle(now)
+		t.sneaks = on
+	}
 }
 
 func (t *tally) get(kind, name key.Key, now uint64) int32 {
@@ -121,13 +133,11 @@ func (t *tally) get(kind, name key.Key, now uint64) int32 {
 
 func (t *tally) died(now uint64) {
 	t.settle(now)
-	t.add(custom, deaths, 1)
 	t.set(statistic{custom, sinceDeath}, 0)
 }
 
 func (t *tally) slept(now uint64) {
 	t.settle(now)
-	t.add(custom, sleeps, 1)
 	t.set(statistic{custom, sinceRest}, 0)
 }
 

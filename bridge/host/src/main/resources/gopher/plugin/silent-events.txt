@@ -49,7 +49,6 @@ io.papermc.paper.event.entity.WardenAngerChangeEvent
 io.papermc.paper.event.entity.WaterBottleSplashEvent
 io.papermc.paper.event.inventory.PrepareHopperTransferEvent
 io.papermc.paper.event.inventory.TradeResultUpdateEvent
-io.papermc.paper.event.player.PlayerSignCommandPreprocessEvent
 io.papermc.paper.event.player.PlayerToggleEntityAgeLockEvent
 io.papermc.paper.event.server.AsyncServerDataFixerRemoveBlockEntityEvent
 io.papermc.paper.event.world.StructuresLocateEvent

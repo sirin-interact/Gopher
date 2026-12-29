@@ -18,6 +18,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -53,6 +54,8 @@ type person struct {
 	swings   [2]uint64 // until when the main and the other arm swing
 	watched  func()    // goes on after the credits, nil when none are shown
 	pearls   []*pearl
+	mount    entity.ID // what it rode in the last tick
+	seat     geom.Vec3 // where it was then
 }
 
 func (p *person) Send(m out.Message) {
@@ -105,6 +108,7 @@ func (g bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, e
 	if g.opt.Books != (container.BookLimit{}) {
 		p.screen.Books = g.opt.Books
 	}
+	p.screen.Count = func(kind, name key.Key, n int64) { p.credit(kind, name, uint64(n)) }
 	g.progress.Load(body, saved)
 	var at entities.Place
 	if known {
@@ -270,6 +274,11 @@ func entersBlock(space *entity.Space, before, after geom.AABB) bool {
 	return false
 }
 
+func (g bodies) Hurries(l *tick.Level, e *entity.Entity) bool {
+	r := rules{g.Game}
+	return r.on(l, "minecraft:player_movement_check") && (!e.Flag(g.sharedFlags, bitGliding) || r.on(l, "minecraft:elytra_movement_check"))
+}
+
 func (g bodies) Floats(l *tick.Level, e *entity.Entity) bool {
 	p := g.personOf(e)
 	if p.body.Abilities.MayFly {
@@ -386,6 +395,8 @@ func (g *Game) handle() {
 	on(g, g.pickBlock)
 	on(g, g.chooseMode)
 	on(g, g.chooseDifficulty)
+	on(g, g.setRules)
+	on(g, func(p *person, _ in.WantRules) { g.showRules(p) })
 	on(g, g.visit)
 	on(g, g.spectate)
 	on(g, g.showBlockData)
@@ -431,6 +442,15 @@ func (g *Game) swing(p *person, off bool) {
 	}
 	*arm = g.thisTick() + swingTicks
 	g.publisher.Entity(p.body.Entity, &out.Animation{ID: int32(p.body.ID), Code: code}, false)
+}
+
+// showSwing shows an arm of any being to all who see it, and to the being itself.
+func (g *Game) showSwing(e *entity.Entity, off bool) {
+	code := out.SwingMain
+	if off {
+		code = out.SwingOff
+	}
+	g.publisher.Entity(e, &out.Animation{ID: int32(e.ID), Code: code}, true)
 }
 
 // used shows the arm that has used something. Clients of versions with a packet for every swing have told that themselves.

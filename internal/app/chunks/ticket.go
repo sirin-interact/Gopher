@@ -54,6 +54,7 @@ type Ticket struct {
 	s     *Service
 	level *level
 	area
+	modest  bool          // it only loads what is there already
 	metered bool          // it is for a player, who gets only so many new chunks in a second
 	paid    time.Duration // when the next one may be made, belongs to the loader
 }
@@ -112,7 +113,7 @@ func (t *Ticket) set(now area) {
 	}
 	around(now.at, now.radius, func(p geom.ChunkPos, rank int) {
 		if !within(p, was.at, was.radius) {
-			s.hold(lv, lv.get(p), true, rank, t)
+			s.hold(lv, lv.get(p), !t.modest, rank, t)
 		} else if s.loading > 0 {
 			if c := lv.chunks[p]; c.state == loading {
 				s.loads.rerank(c.request, rank, t)
@@ -135,7 +136,7 @@ func (t *Ticket) set(now area) {
 	})
 	around(was.at, was.radius, func(p geom.ChunkPos, _ int) {
 		if !within(p, now.at, now.radius) {
-			s.release(lv, lv.chunks[p], true)
+			s.release(lv, lv.chunks[p], !t.modest)
 		}
 	})
 }
@@ -152,14 +153,15 @@ func (s *Service) Viewers(simulation func(*tick.Level) int) *Viewers {
 	return &Viewers{s: s, simulation: simulation, tickets: map[uint32]*Ticket{}}
 }
 
-// View replaces what a player asked for before. It never adds or removes chunks at once.
-func (v *Viewers) View(viewer uint32, l *tick.Level, center geom.ChunkPos, radius int32) {
+// View replaces what a player asked for before. It never adds or removes chunks at once. With makes unset only those come that
+// have been made before.
+func (v *Viewers) View(viewer uint32, l *tick.Level, center geom.ChunkPos, radius int32, makes bool) {
 	old, active := v.tickets[viewer], min(v.simulation(l), int(radius)-1)
-	if old != nil && old.level.Level == l {
+	if old != nil && old.level.Level == l && old.modest != makes {
 		old.set(area{center, radius, int32(active)})
 		return
 	}
-	t := &Ticket{s: v.s, level: v.s.of(l), area: area{at: center, radius: -1, active: -1}, metered: true}
+	t := &Ticket{s: v.s, level: v.s.of(l), area: area{at: center, radius: -1, active: -1}, metered: true, modest: !makes}
 	t.Resize(int(radius), active)
 	v.tickets[viewer] = t
 	if old != nil {

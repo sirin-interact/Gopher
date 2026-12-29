@@ -36,6 +36,63 @@ func (b *Blocks) Inside(l *tick.Level, e *entity.Entity) {
 	}
 }
 
+// How much of its way a body gets on in a cobweb and in powder snow.
+var (
+	webGrip  = geom.Vec3{X: 0.25, Y: float64(float32(0.05)), Z: 0.25}
+	snowGrip = geom.Vec3{X: float64(float32(0.9)), Y: 1.5, Z: float64(float32(0.9))}
+)
+
+// feel lets the blocks around a falling block or lit TNT do to it what they do. It returns what holds it.
+func (l *level) feel(e being) (grip geom.Vec3) {
+	const skin = 1e-5
+	box, gated := e.Body.Box(), false
+	from, to := block.At(box.Min), block.At(geom.Vec3{X: box.Max.X - skin, Y: box.Max.Y - skin, Z: box.Max.Z - skin})
+	for y := from.Y; y <= to.Y; y++ {
+		for z := from.Z; z <= to.Z; z++ {
+			for x := from.X; x <= to.X; x++ {
+				p := pos{X: x, Y: y, Z: z}
+				s := l.get(p)
+				switch k := l.kind(s); {
+				case s == block.Air:
+				case k.is(portal):
+					if !gated {
+						gated = true
+						insidePortal(l, p, s, e)
+					}
+				case k.is(bubbles):
+					l.buoy(e, p, s)
+				case k.is(powderSnow):
+					grip = snowGrip
+				case l.b.table.In(s, l.b.webs):
+					grip = webGrip
+				case k.inside != nil:
+					k.inside(l, p, s, e)
+				}
+				if e.Removed != entity.Alive {
+					return grip
+				}
+			}
+		}
+	}
+	return grip
+}
+
+// buoy moves a body up or down in a bubble column, faster at its upper end.
+func (l *level) buoy(e being, p pos, s state) {
+	v, top := e.Body.Vel, l.air(block.Next(p, geom.Up))
+	switch down := l.b.table.Is(s, block.Drag); {
+	case down && top:
+		v.Y = max(-0.9, v.Y-0.03)
+	case down:
+		v.Y = max(-0.3, v.Y-0.03)
+	case top:
+		v.Y = min(1.8, v.Y+0.1)
+	default:
+		v.Y = min(0.7, v.Y+0.06)
+	}
+	l.setSpeed(e, v)
+}
+
 // Reacts tells whether a block wants to hear of what is inside of it, stands on it, or falls on it.
 func (b *Blocks) Reacts(id registry.ID) (inside, under, hit bool) {
 	k := &b.kinds[id]

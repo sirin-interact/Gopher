@@ -7,25 +7,70 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// feedFeature grows a feature of the terrain on top of a block. The block itself may name it.
-func feedFeature(name string) func(*level, pos, state, Player) bool {
-	return func(l *level, p pos, s state, by Player) bool {
-		feature := l.kind(s).feature
-		if name != "" {
-			feature = key.MC(name)
+// feedFeature grows a feature of the terrain on top of a block, which names it itself.
+func feedFeature(l *level, p pos, s state, by Player) bool {
+	return l.feedWith(p, s, by, l.kind(s).feature)
+}
+
+// feedWith grows some features on top of a block. It reports false when none of them is known.
+func (l *level) feedWith(p pos, s state, by Player, features ...key.Key) bool {
+	up := block.Next(p, geom.Up)
+	if !l.air(up) || l.b.env.Flora == nil {
+		return false
+	}
+	var changes []Change
+	known, planned := false, map[pos]state{}
+	for _, feature := range features {
+		if !l.b.env.Flora.Knows(feature) {
+			continue
 		}
-		up := block.Next(p, geom.Up)
-		if feature == "" || !l.air(up) {
-			return false
+		known = true
+		grown, _ := l.b.env.Flora.Grow(l.Level, feature, up, l.b.rand)
+		for _, c := range grown {
+			if _, taken := planned[c.Pos]; !taken && l.sprouts(c, planned) {
+				planned[c.Pos] = c.State
+				changes = append(changes, c)
+			}
 		}
-		if l.b.env.Flora == nil {
-			return true
+	}
+	if len(changes) == 0 {
+		return known
+	}
+	if !l.fertilized(p, s, by, changes...) {
+		return false
+	}
+	for _, c := range changes {
+		if now := l.get(c.Pos); now == c.State && l.b.table.Is(now, block.Bottom) && l.b.table.Has(now, block.North) { // a carpet of pale moss
+			l.set(c.Pos, l.draped(c.Pos, now, true), notify)
+			l.climbMoss(c.Pos, l.get(c.Pos))
 		}
-		if changes, ok := l.b.env.Flora.Grow(l.Level, feature, up, l.b.rand); ok {
-			l.fertilized(p, s, by, changes...)
-		}
+	}
+	return true
+}
+
+// sprouts reports whether a planned plant finds the ground it needs. What is planned below it has been chosen for it.
+func (l *level) sprouts(c Change, planned map[pos]state) bool {
+	stands := l.kind(c.State).stands
+	if _, sown := planned[block.Next(c.Pos, geom.Down)]; stands == nil || sown || l.b.table.Get(c.State, block.Half) == block.Upper {
 		return true
 	}
+	return stands(l, c.Pos, c.State)
+}
+
+// feedNylium lets the plants of a nether forest sprout.
+func feedNylium(l *level, p pos, s state, by Player) bool {
+	const whole = "minecraft:nylium_bonemeal"
+	if l.b.env.Flora != nil && l.b.env.Flora.Knows(whole) {
+		return l.feedWith(p, s, by, whole)
+	}
+	if l.b.data.Blocks[l.b.table.Block(s)].Key != "minecraft:warped_nylium" {
+		return l.feedWith(p, s, by, "minecraft:crimson_forest_vegetation_bonemeal")
+	}
+	features := []key.Key{"minecraft:warped_forest_vegetation_bonemeal", "minecraft:nether_sprouts_bonemeal"}
+	if l.oneIn(8) {
+		features = append(features, "minecraft:twisting_vines_bonemeal")
+	}
+	return l.feedWith(p, s, by, features...)
 }
 
 // feedGrass lets grass and flowers sprout around.
@@ -53,12 +98,23 @@ tries:
 		if there := l.get(at); l.air(at) && !planned[at] && l.inside(at) {
 			sprout := short
 			if r.IntN(8) == 0 {
-				sprout = l.b.flowerFor(r.IntN(len(l.b.meadow) + 1))
+				if sprout, ok = l.flowerFor(at); !ok {
+					continue
+				}
 			}
-			if onGround(l, at, sprout) {
-				planned[at] = true
-				changes = append(changes, Change{at, sprout})
+			if !l.fitsGround(at, sprout) {
+				continue
 			}
+			if up := block.Next(at, geom.Up); l.b.table.Has(sprout, block.Half) {
+				if !l.air(up) || planned[up] || !l.inside(up) {
+					continue
+				}
+				planned[up] = true
+				changes = append(changes, Change{up, l.b.table.With(sprout, block.Half, block.Upper)})
+				sprout = l.b.table.With(sprout, block.Half, block.Lower)
+			}
+			planned[at] = true
+			changes = append(changes, Change{at, sprout})
 		} else if l.kind(there) == l.kind(short) && r.IntN(10) == 0 {
 			feedTallGrass(l, at, there, nil)
 		}
@@ -66,13 +122,88 @@ tries:
 	return l.fertilized(p, s, by, changes...)
 }
 
-// flowerFor picks one of the flowers that grow on every meadow.
-func (b *Blocks) flowerFor(i int) state {
-	if i < len(b.meadow) {
-		return b.meadow[i]
+// flowerFor picks a flower of the biome.
+func (l *level) flowerFor(at pos) (state, bool) {
+	if l.b.env.Flora != nil {
+		return l.b.env.Flora.Flower(l.Level, at, l.b.rand)
 	}
-	s, _ := b.table.Find("minecraft:short_grass")
-	return s
+	if len(l.b.meadow) == 0 {
+		return block.Air, false
+	}
+	return l.b.meadow[l.b.rand.IntN(len(l.b.meadow))], true
+}
+
+func (l *level) fitsGround(at pos, s state) bool {
+	stands := l.kind(s).stands
+	return stands == nil || stands(l, at, s)
+}
+
+const waterTries = 128
+
+// feedWater lets seagrass grow on the ground of a lake or sea, and corals too where it is warm. side is the one of a block that was clicked, or no
+// face at all.
+func (l *level) feedWater(p pos, side face, by Player) bool {
+	t, r := l.b.table, l.b.rand
+	calm := func(at pos) bool {
+		s := l.get(at)
+		return l.b.is(s, l.b.known.water) && t.Fluid(s).Amount == 8
+	}
+	grass, ok := t.Find("minecraft:seagrass")
+	if !ok || !calm(p) {
+		return false
+	}
+	var changes []Change
+	planned := map[pos]bool{}
+tries:
+	for i := range waterTries {
+		at := p
+		for range i / 16 {
+			at = block.Add(at, r.Int32N(3)-1, (r.Int32N(3)-1)*r.Int32N(3)/2, r.Int32N(3)-1)
+			if t.Any(l.get(at), registry.FullCollision) {
+				continue tries
+			}
+		}
+		sprout := grass
+		if l.reefs(at) {
+			if i == 0 && side <= geom.East && block.Horizontal(side) {
+				sprout = l.oneOf("minecraft:wall_corals", grass)
+				if t.Has(sprout, block.Facing) {
+					sprout = t.Turn(sprout, side)
+				}
+			} else if r.IntN(4) == 0 {
+				sprout = l.oneOf("minecraft:underwater_bonemeals", grass)
+			}
+		}
+		if t.Has(sprout, block.Facing) {
+			for k := 0; k < 4 && !l.fitsGround(at, sprout); k++ {
+				sprout = t.Turn(sprout, block.Sides[r.IntN(4)])
+			}
+		}
+		switch there := l.get(at); {
+		case planned[at] || !l.inside(at) || !l.fitsGround(at, sprout):
+		case calm(at):
+			planned[at] = true
+			changes = append(changes, Change{at, t.Put(sprout, block.Waterlogged, true)})
+		case l.b.is(there, grass) && r.IntN(10) == 0:
+			feedSeagrass(l, at, there, nil)
+		}
+	}
+	return l.fertilized(p, l.get(p), by, changes...)
+}
+
+// reefs reports whether corals grow in the biome of a place.
+func (l *level) reefs(at pos) bool {
+	c := l.world.Column(at.Chunk())
+	return c != nil && l.inside(at) && l.b.data.Tagged("minecraft:worldgen/biome", "minecraft:produces_corals_from_bonemeal", c.Biome(at.X, at.Y, at.Z))
+}
+
+// oneOf returns a block with a tag.
+func (l *level) oneOf(tag key.Key, fallback state) state {
+	ids := l.b.data.TagsOf("minecraft:block")[tag]
+	if len(ids) == 0 {
+		return fallback
+	}
+	return l.b.table.Default(ids[l.b.rand.IntN(len(ids))])
 }
 
 // feedNetherrack lets the nylium beside it take over.
@@ -283,4 +414,89 @@ func shapeConcretePowder(l *level, p pos, s state, side face, beside state) stat
 		return next
 	}
 	return shapeFalling(l, p, s, side, beside)
+}
+
+// --- pale moss carpets ----------------------------------------------------------------------------------------------
+
+// draped returns a moss carpet as the walls around it want it. The upper part keeps to the sides that it has, a fresh one takes all it can.
+func (l *level) draped(p pos, s state, fresh bool) state {
+	t := l.b.table
+	bottom := t.Is(s, block.Bottom)
+	above, below := l.get(block.Next(p, geom.Up)), l.get(block.Next(p, geom.Down))
+	for _, side := range block.Sides {
+		name, height := block.SideProperty(side), block.WallNone
+		if l.clings(p, side) {
+			if height = t.Get(s, name); fresh || bottom {
+				height = block.WallLow
+			}
+		}
+		if height != block.WallNone {
+			height = block.WallLow
+			switch {
+			case l.kind(above) == l.kind(s) && !t.Is(above, block.Bottom) && t.Get(above, name) != block.WallNone:
+				height = block.WallTall
+			case !bottom && l.kind(below) == l.kind(s) && t.Get(below, name) == block.WallNone:
+				height = block.WallNone
+			}
+		}
+		s = t.With(s, name, height)
+	}
+	return s
+}
+
+// drape returns the upper part of a carpet, which climbs the walls that odds does not leave out. It is false when there is none.
+func (l *level) drape(p pos, s state, odds func() bool) (Change, bool) {
+	t, up := l.b.table, block.Next(p, geom.Up)
+	there := l.get(up)
+	ours := l.kind(there) == l.kind(s)
+	if ours && t.Is(there, block.Bottom) || !ours && !t.Any(there, registry.Replaceable|registry.Air) || !l.inside(up) {
+		return Change{}, false
+	}
+	top, any := t.Default(t.Block(s)), false
+	top = l.draped(up, t.Put(top, block.Bottom, false), true)
+	for _, side := range block.Sides {
+		name := block.SideProperty(side)
+		if t.Get(top, name) != block.WallNone && !odds() {
+			top = t.With(top, name, block.WallNone)
+		}
+		any = any || t.Get(top, name) != block.WallNone
+	}
+	return Change{up, top}, any && top != there
+}
+
+func placeMossCarpet(l *level, c *placing, s state) (state, bool) {
+	return l.draped(c.at, s, true), true
+}
+
+func followMossCarpet(l *level, p pos, s state, _ *placing) { l.climbMoss(p, s) }
+
+// climbMoss lets a new carpet grow up some of the walls beside it.
+func (l *level) climbMoss(p pos, s state) {
+	if top, ok := l.drape(p, s, func() bool { return l.oneIn(2) }); ok {
+		l.set(top.Pos, top.State, notify)
+		if now := l.get(p); l.kind(now) == l.kind(s) {
+			l.set(p, l.draped(p, now, true), notify)
+		}
+	}
+}
+
+func shapeMossCarpet(l *level, p pos, s state, _ face, _ state) state {
+	next := l.draped(p, s, false)
+	if l.b.table.Is(next, block.Bottom) {
+		return next
+	}
+	for _, side := range block.Sides {
+		if l.b.table.Get(next, block.SideProperty(side)) != block.WallNone {
+			return next
+		}
+	}
+	return block.Air
+}
+
+func feedMossCarpet(l *level, p pos, s state, by Player) bool {
+	if !l.b.table.Is(s, block.Bottom) {
+		return false
+	}
+	top, ok := l.drape(p, s, func() bool { return true })
+	return ok && l.fertilized(p, s, by, top)
 }

@@ -6,11 +6,12 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost/msg"
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xda62dc1c2ab33991
+const Schema uint64 = 0x71f7cb8dbaaef8f
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -4478,6 +4479,7 @@ const (
 	CallCommand      uint16 = 6
 	CallComplete     uint16 = 7
 	CallTree         uint16 = 8
+	CallSignCommand  uint16 = 870
 	CallWorldAdded   uint16 = 9
 	CallWorldRemoved uint16 = 10
 	CallPlayerAdded  uint16 = 11
@@ -4500,6 +4502,7 @@ var calls = map[uint16]string{
 	CallCommand:      "command",
 	CallComplete:     "complete",
 	CallTree:         "tree",
+	CallSignCommand:  "signCommand",
 	CallWorldAdded:   "worldAdded",
 	CallWorldRemoved: "worldRemoved",
 	CallPlayerAdded:  "playerAdded",
@@ -4637,6 +4640,21 @@ func (c Client) Tree(p int32) ([]plugapi.Node, error) {
 		return none, err
 	}
 	ret := readList(args, 28, readNode)
+	return ret, c.T.End(args)
+}
+
+func (c Client) SignCommand(p int32, block geom.BlockPos, front bool, line string) (*string, error) {
+	res := c.T.Begin()
+	res.I32(p)
+	res.Pos(block)
+	res.Bool(front)
+	res.Str(line)
+	args, err := c.T.Call(CallSignCommand)
+	if err != nil {
+		var none *string
+		return none, err
+	}
+	ret := readOpt(args, (*msg.Reader).Str)
 	return ret, c.T.End(args)
 }
 

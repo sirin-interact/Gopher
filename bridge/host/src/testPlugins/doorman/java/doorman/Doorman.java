@@ -145,7 +145,7 @@ public final class Doorman extends JavaPlugin implements Listener {
     @EventHandler
     public void onCommands(AsyncPlayerSendCommandsEvent<?> event) {
         if (event.isAsynchronous() || !event.hasFiredAsync()) {
-            event.getCommandNode().getChildren().removeIf(node -> node.getName().endsWith("teammsg"));
+            event.getCommandNode().getChildren().removeIf(node -> node.getName().endsWith("random"));
         }
     }
 

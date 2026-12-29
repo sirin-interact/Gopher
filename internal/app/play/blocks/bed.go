@@ -15,6 +15,7 @@ type Bed struct {
 	Way        geom.Face
 	Taken      bool
 	Covered    bool // there is no room above it
+	Straw      bool
 	Rule       BedRule
 }
 
@@ -59,8 +60,10 @@ func (s *settings) bedRule(name string) BedRule {
 	return r
 }
 
+const strawBed = "StrawBedBlock"
+
 func (l *level) bedRule(s state) *BedRule {
-	if l.b.data.BlockOf(s).Class == "StrawBedBlock" {
+	if l.b.data.BlockOf(s).Class == strawBed {
 		return &l.straws
 	}
 	return &l.beds
@@ -89,6 +92,7 @@ func (b *Blocks) BedAt(l *tick.Level, at geom.BlockPos) (Bed, bool) {
 		return Bed{}, false
 	}
 	x := Bed{Head: at, Foot: other, Way: b.table.Facing(s), Taken: b.table.Is(s, block.Occupied), Rule: *lvl.bedRule(s)}
+	x.Straw = b.data.BlockOf(s).Class == strawBed
 	if b.table.Get(s, block.Part) == block.Foot {
 		x.Head, x.Foot = other, at
 	}

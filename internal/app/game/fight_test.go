@@ -463,6 +463,9 @@ func TestStrawBeds(t *testing.T) {
 			if _, asleep := who.body.Asleep(); !asleep || who.body.Home != nil {
 				t.Fatalf("Alice sleeps %v and has the home %+v", asleep, who.body.Home)
 			}
+			if n := r.statistic(who.body, custom, "minecraft:sleep_in_straw_bed"); n != 1 {
+				t.Errorf("the statistics know %d nights on straw", n)
+			}
 			r.entities.WakeUp(who.body)
 		})
 		a.settle()

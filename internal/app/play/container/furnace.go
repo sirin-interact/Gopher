@@ -311,6 +311,7 @@ func (s *Screen) Furnace(st Station, f *Furnace) *Window {
 	w.cooks = f
 	slots := f.slots()
 	slots[furnaceResult].Taken = func(x item.Stack) {
+		s.countMade(x)
 		if s.hooks.Cooked != nil && len(f.owed) > 0 {
 			s.hooks.Cooked(slices.Sorted(maps.Keys(f.owed)))
 		}

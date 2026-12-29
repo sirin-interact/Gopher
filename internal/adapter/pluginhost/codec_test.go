@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost/gen"
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -287,6 +288,9 @@ func TestCallsAndNotes(t *testing.T) {
 	}
 	if under, err := api.Generator("minecraft:void", "void", "Plots:big"); err != nil || under == nil || *under != "minecraft:void void Plots:big" {
 		t.Fatal(under, err)
+	}
+	if line, err := api.SignCommand(7, geom.BlockPos{X: 1, Y: -5, Z: 3}, true, "say hi"); err != nil || line == nil || *line != "7 -5 say hi" {
+		t.Errorf("the command of a sign: %v, %v", line, err)
 	}
 	if under, err := api.Generator("minecraft:void", "void", ""); err != nil || under != nil {
 		t.Fatal(under, err)

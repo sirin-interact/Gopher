@@ -3,6 +3,7 @@ package blocks
 import (
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -171,6 +172,48 @@ var dispensers = map[string]func(*dispensing) bool{
 	"place_block":           (*dispensing).placeBlock,
 	"charge_respawn_anchor": (*dispensing).chargeAnchor,
 	"transform_block":       (*dispensing).transform,
+	"shear":                 (*dispensing).shear,
+	"convert_to_mud":        (*dispensing).moisten,
+
+	"spawn_golem_from_carved_pumpkin": (*dispensing).crown,
+}
+
+// shear takes the combs out of a hive, or the wool and the like off a being.
+func (d *dispensing) shear() bool {
+	if !d.l.combs(d.front(), d.stack) {
+		d.kind = "shear"
+		return d.byBeing()
+	}
+	d.stack = d.l.b.env.Items.Worn(d.stack, d.l.b.env.Items.Wear(d.stack, 1))
+	d.sound(true)
+	return true
+}
+
+// moisten pours a bottle of water on soil.
+func (d *dispensing) moisten() bool {
+	if !d.l.b.env.Items.IsWater(d.stack) || !d.l.muddy(d.front(), nil) {
+		return false
+	}
+	d.spend(one(d.l.b.known.bottle))
+	d.sound(true)
+	return true
+}
+
+// crown gives a golem its head.
+func (d *dispensing) crown() bool {
+	l, at := d.l, d.front()
+	g, ok := l.bodyBelow(at)
+	id := l.b.blockOf(d.stack)
+	if !ok || id <= 0 || !l.air(at) || l.b.entityNamed(g.kind) == registry.None {
+		return false
+	}
+	if !l.set(at, l.b.kinds[id].base, notify) {
+		return false
+	}
+	l.noiseAt(noise.BlockPlace, at, nil, l.b.kinds[id].base)
+	d.spend(item.Stack{})
+	d.sound(true)
+	return true
 }
 
 func (d *dispensing) byBeing() bool {
@@ -299,11 +342,12 @@ func (d *dispensing) ignite() bool {
 
 func (d *dispensing) growPlant() bool {
 	at := d.front()
-	s := d.l.get(at)
-	k := d.l.kind(s)
-	ok := k.fertilize != nil && k.fertilize(d.l, at, s, nil)
-	if ok {
+	ok := d.l.fertilize(at, nil)
+	if !ok && d.l.feedWater(at, noFace, nil) {
 		d.l.happen(at, "PARTICLES_AND_SOUND_PLANT_GROWTH", 15, 0)
+		ok = true
+	}
+	if ok {
 		d.spend(item.Stack{})
 	}
 	d.sound(ok)

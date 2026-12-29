@@ -381,6 +381,7 @@ func (s *Entities) ShootBow(p *Player, off bool, ticks int32) bool {
 	if shot.Bow.Uses && at >= 0 {
 		p.use(at, arrow)
 	}
+	s.tally(p, weapon)
 	s.blunt(p, slot, weapon, 1)
 	return true
 }

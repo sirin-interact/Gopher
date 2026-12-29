@@ -14,7 +14,11 @@ import (
 // opening makes the use function of blocks that show a window without content of their own.
 func opening(kind WindowKind) func(*level, pos, state, *Click) result {
 	return func(l *level, p pos, s state, c *Click) result {
-		c.By.Open(l.place(p, s), Window{Kind: kind})
+		w := Window{Kind: kind}
+		if kind == Beacon {
+			w.Entities[0] = l.entity(p) // which may have a lock and a name
+		}
+		c.By.Open(l.place(p, s), w)
 		return done
 	}
 }
@@ -47,6 +51,12 @@ func cauldronMeasure(l *level, _ pos, s state) int {
 	return l.b.table.Get(s, block.Level)
 }
 
+// poured are the statistics of a cauldron.
+var poured = map[Pour]key.Key{
+	BucketFill: "minecraft:use_cauldron", BucketEmpty: "minecraft:fill_cauldron", BottleFill: "minecraft:use_cauldron", BottleEmpty: "minecraft:use_cauldron",
+	BannerWash: "minecraft:clean_banner", ArmorWash: "minecraft:clean_armor", ShulkerWash: "minecraft:clean_shulker_box",
+}
+
 func useCauldronWith(l *level, p pos, s state, c *Click) result {
 	k, t := &l.b.known, l.b.table
 	id := c.Stack.Item
@@ -56,6 +66,7 @@ func useCauldronWith(l *level, p pos, s state, c *Click) result {
 		if !l.stir(p, s, next, why, c.By.Body()) {
 			return refused
 		}
+		l.b.env.Count.Once(c.By.Body(), poured[why])
 		l.sound(p, sound, 1, 1, 0)
 		l.swapFor(c, to)
 		return done
@@ -96,6 +107,7 @@ func useCauldronWith(l *level, p pos, s state, c *Click) result {
 			if !l.stir(p, s, l.lowered(s), why, c.By.Body()) {
 				return refused
 			}
+			l.b.env.Count.Once(c.By.Body(), poured[why])
 			l.swapFor(c, washed)
 			return done
 		}
@@ -171,10 +183,13 @@ func struckCandle(l *level, p pos, s state, by being, _ face, _ geom.Vec3) {
 
 func cakeMeasure(l *level, _ pos, s state) int { return 14 - 2*l.b.table.Get(s, block.Bites) }
 
+const eatsCake = "minecraft:eat_cake_slice"
+
 func useCake(l *level, p pos, s state, c *Click) result {
 	if !c.By.Feed(2, 0.1) {
 		return passed
 	}
+	l.b.env.Count.Once(c.By.Body(), eatsCake)
 	t := l.b.table
 	if n := t.Get(s, block.Bites); n < 6 {
 		l.set(p, t.With(s, block.Bites, n+1), notify)
@@ -208,6 +223,7 @@ func useCandleCake(l *level, p pos, s state, c *Click) result {
 	if cake == block.Air || !c.By.Feed(2, 0.1) {
 		return passed
 	}
+	l.b.env.Count.Once(c.By.Body(), eatsCake)
 	l.spoil(&Broken{Pos: p, State: s, By: c.By.Body()})
 	l.set(p, l.b.table.With(cake, block.Bites, 1), notify)
 	return done
@@ -357,7 +373,9 @@ func useAnchor(l *level, p pos, s state, c *Click) result {
 		l.burst(p, c.By)
 		return done
 	}
-	c.By.SetHome(l.Level, p)
+	if c.By.SetHome(l.Level, p) {
+		l.sound(p, l.b.sounds.AnchorSet, 1, 1, 0)
+	}
 	return done
 }
 
@@ -380,7 +398,9 @@ func (l *level) fillFrame(at pos, c *Click) result {
 				l.set(block.Add(corner, x, 0, z), l.b.known.endPortal, 0)
 			}
 		}
-		l.happen(block.Add(corner, 1, 0, 1), "SOUND_END_PORTAL_SPAWN", 0, 0)
+		if at := block.Add(corner, 1, 0, 1); l.b.env.Loud == nil || !l.b.env.Loud(l.Level, "SOUND_END_PORTAL_SPAWN", at) {
+			l.happen(at, "SOUND_END_PORTAL_SPAWN", 0, 0)
+		}
 	}
 	return done
 }
@@ -470,6 +490,7 @@ func usePotWith(l *level, p pos, s state, c *Click) result {
 		return refused
 	}
 	l.set(p, planted, notify)
+	l.b.env.Count.Once(c.By.Body(), "minecraft:pot_flower")
 	l.spend(c)
 	return done
 }
@@ -533,6 +554,18 @@ func useHiveWith(l *level, p pos, s state, c *Click) result {
 	}
 	l.set(p, l.b.table.With(s, block.Honey, 0), notify)
 	return done
+}
+
+// combs shears a full hive. It is false for everything else.
+func (l *level) combs(p pos, tool item.Stack) bool {
+	s := l.get(p)
+	if !l.kind(s).is(hive) || l.b.table.Get(s, block.Honey) < hiveFull {
+		return false
+	}
+	l.sound(p, l.b.sounds.HiveShear, 1, 1, 0)
+	l.scatter(p, l.rolled(p, "minecraft:harvest/beehive", tool, s))
+	l.set(p, l.b.table.With(s, block.Honey, 0), notify)
+	return true
 }
 
 func feedRooted(l *level, p pos, _ state, by Player) bool {
@@ -687,11 +720,21 @@ func (b *Blocks) AnvilUsed(l *tick.Level, at geom.BlockPos, ask func(now registr
 	lvl.happen(at, "SOUND_ANVIL_USED", 0, 0)
 }
 
-// MapMade plays the sound of a cartography table, unless it did so at the time last, and returns the time.
-func (b *Blocks) MapMade(l *tick.Level, at geom.BlockPos, last int64) int64 {
+// Took lets everybody hear that somebody has taken what a station made, unless that was already so at the time last. It returns the time.
+func (b *Blocks) Took(l *tick.Level, at geom.BlockPos, sound key.Key, last int64) int64 {
 	lvl := b.of(l)
 	if lvl.world.Time != last {
-		lvl.sound(at, b.soundNamed("minecraft:ui.cartography_table.take_result"), 1, 1, 0)
+		lvl.sound(at, b.soundNamed(string(sound)), 1, 1, 0)
 	}
 	return lvl.world.Time
+}
+
+// Worked is Took for stations with an effect of their own.
+func (b *Blocks) Worked(l *tick.Level, at geom.BlockPos, event string) {
+	b.of(l).happen(at, event, 0, 0)
+}
+
+// Enchanted lets everybody hear an enchanting table.
+func (b *Blocks) Enchanted(l *tick.Level, at geom.BlockPos) {
+	b.of(l).sound(at, b.sounds.Enchants, 1, b.rand.Float32()*0.1+0.9, 0)
 }

@@ -127,6 +127,7 @@ func (s *Screen) SmithingTable(st Station) *Window {
 			s.crafted(forged.Name, used)
 		}
 	}, inputs[:]...)
+	made.count = s.countMade
 	w.addPlayer()
 	w.Route = func(at int, x item.Stack) []inventory.Range {
 		if at <= result {
@@ -177,6 +178,7 @@ func (s *Screen) Stonecutter(st Station) *Window {
 			s.crafted(choices[picked].Name, []item.Stack{used})
 		}
 	}, inventory.Slot{})
+	made.count = s.countMade
 	w.addPlayer()
 	w.Route = func(at int, x item.Stack) []inventory.Range {
 		switch {

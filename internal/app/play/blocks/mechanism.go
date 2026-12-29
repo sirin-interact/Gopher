@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
@@ -481,7 +482,8 @@ func (l *level) playNote(p pos, s state) {
 	}
 }
 
-func useNote(l *level, p pos, s state, _ *Click) result {
+func useNote(l *level, p pos, s state, c *Click) result {
+	l.b.env.Count.Once(c.By.Body(), "minecraft:tune_noteblock")
 	s = l.b.table.With(s, block.Note, (l.b.table.Get(s, block.Note)+1)%25)
 	l.set(p, s, notify)
 	l.playNote(p, s)
@@ -523,12 +525,26 @@ func eventNote(l *level, p pos, s state, _, _ uint8) bool {
 	return true
 }
 
-func attackNote(l *level, p pos, s state, _ Player) { l.playNote(p, s) }
+func attackNote(l *level, p pos, s state, by Player) {
+	l.b.env.Count.Once(by.Body(), "minecraft:play_noteblock")
+	l.playNote(p, s)
+}
+
+// countBehind adds to a statistic of the player who is to blame for what a being does.
+func (l *level) countBehind(by being, name key.Key) {
+	if by == nil || l.b.env.Count == nil {
+		return
+	}
+	if id := l.b.env.Beings.PlayerBehind(by); id != 0 {
+		l.b.env.Count.Once(l.Ents.ByID(id), name)
+	}
+}
 
 func ringBell(l *level, p pos, s state, side face, by being) {
 	if !l.b.env.Listener.Ringing(l.place(p, s), side, by) || l.get(p) != s {
 		return
 	}
+	l.countBehind(by, "minecraft:bell_ring")
 	l.swing(p)
 	l.announce(p, s, 1, uint8(side))
 	l.sound(p, l.b.sounds.BellUse, 2, 1, 0)
@@ -606,6 +622,7 @@ func struckTarget(l *level, p pos, s state, by being, side face, at geom.Vec3) {
 	}
 	l.set(p, l.b.table.With(s, block.Power, power), notify)
 	l.schedule(p, s, delay)
+	l.countBehind(by, "minecraft:target_hit")
 	l.feat(p, s, TargetHit, "", power)
 }
 

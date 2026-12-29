@@ -26,6 +26,7 @@ type Falling struct {
 	Never  bool // it does not turn into a block again
 
 	fallen float64 // blocks since it started
+	grip   geom.Vec3
 	table  *block.Table
 }
 
@@ -37,6 +38,7 @@ type Primed struct {
 	State registry.State
 	Fire  bool // the explosion leaves fire
 
+	grip  geom.Vec3
 	table *block.Table
 }
 
@@ -136,10 +138,17 @@ func (l *level) drag(e being) {
 
 var stiff = entity.Traits{Drag: airDrag}
 
-// move moves a body by its speed. It fails while not everything around is loaded.
-func (l *level) move(e being) (grounded, ok bool) {
+// move moves a body by its speed, or by a part of it where something like a cobweb holds it. It fails while not everything around is loaded.
+func (l *level) move(e being, grip *geom.Vec3) (grounded, ok bool) {
+	held := *grip != geom.Vec3{}
+	if held {
+		e.Body.Vel = geom.Vec3{X: e.Body.Vel.X * grip.X, Y: e.Body.Vel.Y * grip.Y, Z: e.Body.Vel.Z * grip.Z}
+	}
 	if _, ok = l.space.Move(&e.Body, &stiff); !ok {
 		return false, false
+	}
+	if held {
+		e.Body.Vel, *grip = geom.Vec3{}, geom.Vec3{}
 	}
 	e.Next = e.Body
 	l.Ents.Moved(e)
@@ -254,11 +263,13 @@ func (l *level) runFalling(e being, f *Falling) {
 	f.Ticks++
 	l.drag(e)
 	was := e.Body.Pos.Y
-	grounded, ok := l.move(e)
+	grounded, ok := l.move(e, &f.grip)
 	if !ok {
 		return
 	}
-	l.enterPortal(e)
+	if f.grip = l.feel(e); e.Removed != entity.Alive {
+		return
+	}
 	if high := l.settings.FallCeiling; high != nil && e.Body.Pos.Y > float64(*high) {
 		l.loseBody(e, f)
 		return
@@ -400,11 +411,13 @@ func (l *level) prime(p pos, by being, fuse int32) bool {
 
 func (l *level) runPrimed(e being, p *Primed) {
 	l.drag(e)
-	grounded, ok := l.move(e)
+	grounded, ok := l.move(e, &p.grip)
 	if !ok {
 		return
 	}
-	l.enterPortal(e)
+	if p.grip = l.feel(e); e.Removed != entity.Alive {
+		return
+	}
 	if high := l.settings.TNTCeiling; high != nil && e.Body.Pos.Y > float64(*high) {
 		l.b.env.Beings.Erase(e, "OUT_OF_WORLD")
 		return

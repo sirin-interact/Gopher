@@ -30,7 +30,7 @@ func (g *Game) addEntities(listener entities.Listener) (err error) {
 	}
 	complained := map[string]bool{}
 	g.entities, err = entities.New(entities.Env{
-		Data: g.data, Items: g.items, Rules: rules{g}, Audience: audience{g}, Listener: g.progress.Beings(factions{listener, g}), Spells: spells, Loot: g.goods.Loot, Shops: shops{g}, Stores: stores{g}, Machines: orders{g}, Feats: g.feats,
+		Data: g.data, Items: g.items, Rules: rules{g}, Audience: audience{g}, Listener: g.progress.Beings(factions{listener, g}), Spells: spells, Loot: g.goods.Loot, Shops: shops{g}, Stores: stores{g}, Machines: orders{g}, Feats: g.feats, Count: g.counts,
 		Sky: heavens{g}, Blasts: ground{g}, Ground: ground{g}, Active: g.chunks.Active, Settings: func(l *tick.Level) entities.Settings { return g.landOf(l.Dim).settings.Beings }, Component: g.opt.Component, Travel: g.travel, Parting: g.part, Mourn: g.mourn,
 		Framed: func(e *entity.Entity, st item.Stack) { g.atlas.Framed(e, st) }, Seek: g.seek,
 		Call: func(e *entity.Entity, function key.Key) {
@@ -151,6 +151,7 @@ func (w shops) Open(p *entities.Player, trader *entity.Entity, t *container.Trad
 	pay := t.Traded
 	t.Traded = func(o *item.Offer, gives bool) {
 		pay(o, gives)
+		w.counts(p.Entity, custom, "minecraft:traded_with_villager", 1)
 		w.progress.Happened(p, "minecraft:villager_trade", progress.Happening{Item: o.Result, Entity: trader})
 	}
 	window := who.screen.Merchant(container.Station{
@@ -233,6 +234,7 @@ func (g *Game) steer(p *person, m in.Input) {
 		}
 	}
 	g.entities.SetSneaking(p.body, m.Flags&keyboardDown != 0)
+	p.tally.sneak(p.body.Flag(g.sharedFlags, bitSneaking), g.now)
 	if m.Flags&keyboardDown != 0 && p.camera.of != 0 {
 		g.watch(p, nil)
 	}
@@ -266,9 +268,13 @@ func (g *Game) drive(p *person, m in.VehicleMove) {
 
 // turnPeople runs at the end of the simulation, so that clients hear of everything that changed in this tick.
 func (g *Game) turnPeople(*tick.Tick) {
+	g.settleCredits()
 	for _, p := range slices.Clone(g.people) { // a plugin may kick somebody
 		if p.alive() {
 			g.burnBeyond(p)
+		}
+		if p.body.Vehicle != 0 || p.mount != 0 {
+			p.rode()
 		}
 		if p.session != nil && !p.session.Gone() {
 			g.turnCamera(p)

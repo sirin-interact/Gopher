@@ -2,6 +2,7 @@ package gopher.live.event;
 
 import gopher.boot.HostContext;
 import gopher.gen.Event;
+import gopher.gen.Pos;
 import gopher.live.Live;
 import gopher.plugin.PluginHost;
 import gopher.plugin.Subscriptions;
@@ -81,6 +82,11 @@ public final class EventBridge {
             return;
         }
         handler.accept(event);
+    }
+
+    /** What is left of the command of a sign after the plugins had their say, or null for nothing. */
+    public String signCommand(int player, Pos block, boolean front, String line) {
+        return StationEvents.signCommand(player, block, front, line);
     }
 
     /** Runs the handlers. Answers whether the core may go on. */
