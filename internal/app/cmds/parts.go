@@ -42,6 +42,8 @@ type BlockData interface {
 	SetSaved(l *tick.Level, at geom.BlockPos, data *nbt.Compound) bool
 	// Inventory returns the parts of a container, both halves of a double chest when whole, or nothing.
 	Inventory(l *tick.Level, at geom.BlockPos, whole bool) []*inventory.Inventory
+	// Stow puts a stack into the slots of a container that take it, and returns the rest.
+	Stow(l *tick.Level, at geom.BlockPos, s item.Stack) (rest item.Stack)
 }
 
 // Rewriter changes what entities know.

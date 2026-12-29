@@ -51,6 +51,10 @@ func (s *Entities) Save(e *entity.Entity) *nbt.Compound {
 		l.save(s, e, c)
 	case interface{ Save(into *nbt.Compound) }: // falling blocks and lit TNT belong to the blocks
 		l.Save(c)
+	case nil:
+		if s.shows(e.Type) {
+			s.saveDisplay(e, c)
+		}
 	}
 	s.savePassengers(e, c)
 	return c
@@ -134,6 +138,8 @@ func (s *Entities) Load(c *nbt.Compound) (*entity.Entity, error) {
 			s.loadStand(e, c)
 		case s.Types.Info(kind).Class == "LeashFenceKnotEntity":
 			s.fasten(e, blockAt(e.Body.Pos))
+		case s.shows(kind):
+			s.loadDisplay(e, c)
 		default:
 			s.dressUp(e)
 		}
@@ -271,7 +277,7 @@ func (s *Entities) SavePlayer(p *Player) *nbt.Compound {
 	}
 	s.saveBody(p.Entity, c)
 	c.Put("DataVersion", s.data.Version.Data).Put("Dimension", string(p.Dim))
-	c.Put("Health", p.Health).Put("AbsorptionAmount", p.Absorption).Put("DeathTime", short(p.DeadFor)).Put("HurtTime", int16(0))
+	c.Put("Health", p.Health).Put("AbsorptionAmount", p.Absorption).Put("DeathTime", short(p.DeadFor)).Put("HurtTime", p.hurtTime())
 	c.Put("Air", short(p.Air)).Put("Fire", short(p.Fire)).Put("fall_distance", p.Fallen).PutBool("Invulnerable", p.Invulnerable)
 	c.PutBool("FallFlying", p.Flag(s.known.flags, flagGliding))
 	s.saveEffects(&p.Living, c)
