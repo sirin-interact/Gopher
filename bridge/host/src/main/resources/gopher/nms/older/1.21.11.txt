@@ -11,6 +11,7 @@ spigot org.bukkit.craftbukkit.v1_21_R7.
 
 in net.minecraft.server.level.ServerLevel
 net.minecraft.world.level.storage.PrimaryLevelData serverLevelData
+net.minecraft.world.level.storage.LevelStorageSource$LevelStorageAccess levelStorageAccess
 net.minecraft.world.level.chunk.ChunkAccess getChunkIfLoadedImmediately(int, int) = LevelChunks.loadedIn
 
 in net.minecraft.world.level.storage.PrimaryLevelData

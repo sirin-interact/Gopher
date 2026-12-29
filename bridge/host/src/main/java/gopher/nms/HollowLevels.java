@@ -116,6 +116,9 @@ final class HollowLevels {
         set(level, "damageSources", create(type("world.damagesource.DamageSources"), data.access));
         set(level, "levelData", levelData);
         setLevelData(level, levelData);
+        if (Official.hasField(level.getClass(), "levelStorageAccess")) {
+            set(level, "levelStorageAccess", Official.get(server, "storageSource"));
+        }
         set(level, "palettedContainerFactory", containers);
         set(level, "chunkSource", chunks);
         set(level, "bukkitWorld", world);

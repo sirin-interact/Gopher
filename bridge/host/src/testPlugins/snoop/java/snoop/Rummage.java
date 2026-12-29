@@ -120,6 +120,9 @@ final class Rummage {
         chunks(level, above, position, state);
         maps(level, chest);
         ticks(invoke(level, "getServer"));
+        Object settings = invoke("io.papermc.paper.configuration.GlobalConfiguration", "get");
+        expect("Whether a proxy vouches for players", Bukkit.getServerConfig().isProxyOnlineMode(),
+                invoke(settings.getClass().getField("proxies").get(settings), "isProxyOnlineMode"));
     }
 
     /** What plugins ask for that draw maps. */
