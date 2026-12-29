@@ -2,8 +2,6 @@ allowed-connection-ids: ''
 bug-report-link: ''
 enable-code-of-conduct: false
 enable-legacy-status: true
-initial-disabled-packs: ''
-initial-enabled-packs: vanilla
 key-rotation-period-seconds: 60
 management-server-allowed-origins: ''
 management-server-enabled: false

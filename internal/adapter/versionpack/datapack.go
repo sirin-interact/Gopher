@@ -24,7 +24,45 @@ type Datapack struct {
 	Name string
 	FS   fs.FS
 
-	files map[string][]byte // instead of FS, by path
+	files      map[string][]byte // instead of FS, by path
+	experiment bool              // it is inside of the bundle
+}
+
+const (
+	experiments = "data/minecraft/datapacks/"
+	metaFile    = "pack.mcmeta"
+	vanilla     = "minecraft:vanilla"
+)
+
+// carriedOut are the features that need nothing but files. For the others, the server would have to work in another way.
+var carriedOut = []key.Key{"minecraft:trade_rebalance"}
+
+// Experiment is a datapack that comes with the game but is off as long as nobody asks for it.
+func Experiment(name string) Datapack { return Datapack{Name: name, experiment: true} }
+
+// Experiments lists the datapacks of a version for Experiment, with the contents of their pack.mcmeta.
+func Experiments(d *registry.Data) (names []string, metas [][]byte) {
+	for _, path := range d.List(experiments) {
+		if name, ok := strings.CutSuffix(strings.TrimPrefix(path, experiments), "/"+metaFile); ok {
+			doc, _ := d.File(path)
+			names, metas = append(names, name), append(metas, doc)
+		}
+	}
+	return names, metas
+}
+
+// FeaturesOf returns the features that a pack.mcmeta turns on.
+func FeaturesOf(meta []byte) []key.Key {
+	var m packMeta
+	_ = json.Unmarshal(meta, &m)
+	return m.features()
+}
+
+func (m *packMeta) features() (list []key.Key) {
+	for _, name := range m.Features.Enabled {
+		list = append(list, toKey(name))
+	}
+	return list
 }
 
 // Unbundle turns what Bundle has written, or a plugin host in the same form, into a datapack.
@@ -37,6 +75,9 @@ func Unbundle(name string, bundle []byte) (Datapack, error) {
 }
 
 type packMeta struct {
+	Features struct {
+		Enabled []string `json:"enabled"`
+	} `json:"features"`
 	Filter struct {
 		Block []struct {
 			Namespace string `json:"namespace"`
@@ -151,9 +192,30 @@ func (s *static) addDatapacks(files *fileSet, packs []Datapack, warn func(error)
 	for _, p := range packs {
 		report := func(err error) { warn(fmt.Errorf("datapack %s: %w", p.Name, err)) }
 		docs := p.files
+		if p.experiment {
+			prefix := experiments + p.Name + "/"
+			doc, ok := files.files[prefix+metaFile]
+			if !ok {
+				report(errors.New("skipped, there is no such datapack"))
+				continue
+			}
+			docs = map[string][]byte{}
+			for name, file := range files.files {
+				if rest, ok := strings.CutPrefix(name, prefix); ok && rest != metaFile {
+					docs[rest] = file
+				}
+			}
+			for _, feature := range FeaturesOf(doc) {
+				if slices.Contains(carriedOut, feature) {
+					s.features = append(s.features, feature)
+				} else {
+					report(fmt.Errorf("Gopher does not have the feature %s yet, so it changes nothing", feature))
+				}
+			}
+		}
 		if docs == nil {
 			var meta packMeta
-			b, err := fs.ReadFile(p.FS, "pack.mcmeta")
+			b, err := fs.ReadFile(p.FS, metaFile)
 			if err == nil {
 				err = json.Unmarshal(b, &meta)
 			}

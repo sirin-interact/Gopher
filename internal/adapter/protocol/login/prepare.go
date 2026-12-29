@@ -26,8 +26,14 @@ func (s *Server) prepare() error {
 	w.String(s.Brand)
 	opening.end()
 	w = opening.begin(s.ids.config.out.features)
-	w.VarInt(1)
-	w.String(vanillaFeatures)
+	features := s.Data.Features
+	if len(features) == 0 {
+		features = []key.Key{vanillaFeatures}
+	}
+	w.VarInt(int32(len(features)))
+	for _, name := range features {
+		w.String(string(name))
+	}
 	opening.end()
 	w = opening.begin(s.ids.config.out.known)
 	w.VarInt(int32(len(s.layout.packs)))

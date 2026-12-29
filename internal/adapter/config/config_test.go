@@ -141,7 +141,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 		root         *yaml.Node
 		count        int
 	}{
-		{"server.properties", "", unsupported.properties, 17},
+		{"server.properties", "", unsupported.properties, 15},
 		{"global", "", unsupported.global, 36},
 		{"world", "", unsupported.world, 87},
 		{"spigot", "", unsupported.spigot, 2},
