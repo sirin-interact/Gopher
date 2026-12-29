@@ -321,6 +321,9 @@ func (p *Player) suggest(m *in.Suggest, c *Completion) {
 		for _, s := range c.List {
 			reply.List = append(reply.List, out.Suggestion{Text: s})
 		}
+		slices.SortStableFunc(reply.List, func(a, b out.Suggestion) int {
+			return strings.Compare(strings.ToLower(a.Text), strings.ToLower(b.Text))
+		})
 	}
 	reply.Length = int32(line) - reply.Start
 	p.viewer.Send(&reply)

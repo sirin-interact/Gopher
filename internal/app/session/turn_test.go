@@ -281,7 +281,7 @@ func TestPluginsAndSuggestions(t *testing.T) {
 		<-release
 		switch line {
 		case "/warp ":
-			a.List = []string{"shop"}
+			a.List = []string{"shop", "Arena"}
 		case "/tpa ":
 			a.List, a.Done = []string{"Alex"}, true
 		case "/lost ":
@@ -304,7 +304,7 @@ func TestPluginsAndSuggestions(t *testing.T) {
 		}
 		return words
 	}
-	for line, want := range map[string][]string{"/warp ": {"built-in", "shop"}, "/tpa ": {"Alex"}, "/lost ": {}, "/other ": {"built-in"}} {
+	for line, want := range map[string][]string{"/warp ": {"Arena", "built-in", "shop"}, "/tpa ": {"Alex"}, "/lost ": {}, "/other ": {"built-in"}} {
 		if got := ask(line); !slices.Equal(got, want) {
 			t.Errorf("%q: got %q, want %q", line, got, want)
 		}
