@@ -10,7 +10,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x4e8e12fa677688fb
+const Schema uint64 = 0x56308fe73db4065b
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -4537,6 +4537,7 @@ var events = [364]Event{
 	252: {Name: "BeaconEffect", Async: false, write: eventBeaconEffect, read: answerBeaconEffect},
 	253: {Name: "PlayerEditBook", Async: false, write: eventPlayerEditBook, read: answerPlayerEditBook},
 	254: {Name: "PlayerNameEntity", Async: false, write: eventPlayerNameEntity, read: answerPlayerNameEntity},
+	345: {Name: "BlockLock", Async: false, write: eventBlockLock, read: answerBlockLock},
 	300: {Name: "DataRenewed", Async: false, write: eventDataRenewed, read: answerDataRenewed},
 	301: {Name: "PlayerSpectate", Async: false, write: eventPlayerSpectate, read: answerPlayerSpectate},
 	330: {Name: "BucketEntity", Async: false, write: eventBucketEntity, read: answerBucketEntity},
@@ -8333,6 +8334,56 @@ func answerPlayerNameEntity(args *msg.Reader, ev event.Event) error {
 		*e = next
 	}
 	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventBlockLock(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.BlockLock)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.W)
+	res.Pos(e.Block)
+	res.Item(e.Key)
+	res.U8(e.Verdict)
+	writeOpt(res, e.Said, (*msg.Writer).Text)
+	res.Str(e.Sound)
+	res.U8(e.Source)
+	res.F32(e.Volume)
+	res.F32(e.Pitch)
+	return true
+}
+
+func answerBlockLock(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x7f)
+	e := ev.(*event.BlockLock)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Key = args.Item()
+	}
+	if changed&0x2 != 0 {
+		next.Verdict = args.U8()
+	}
+	if changed&0x4 != 0 {
+		next.Said = readOpt(args, (*msg.Reader).Text)
+	}
+	if changed&0x8 != 0 {
+		next.Sound = args.Str()
+	}
+	if changed&0x10 != 0 {
+		next.Source = args.U8()
+	}
+	if changed&0x20 != 0 {
+		next.Volume = args.F32()
+	}
+	if changed&0x40 != 0 {
+		next.Pitch = args.F32()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
 	return err
 }
 

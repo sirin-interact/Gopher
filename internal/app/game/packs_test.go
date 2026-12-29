@@ -41,7 +41,7 @@ func (s *cupboard) Datapacks() ([]port.Datapack, error) {
 	defer s.mu.Unlock()
 	list := []port.Datapack{{Name: "vanilla", Source: port.OfGame}}
 	for _, name := range s.names {
-		p := port.Datapack{Name: name, Description: text.Plain("about " + name)}
+		p := port.Datapack{Name: name, Source: port.OfWorld, Description: text.Plain("about " + name)}
 		if s.files[name]["pack.mcmeta"] == "damaged" {
 			p.Problem = "nobody can read it"
 		}

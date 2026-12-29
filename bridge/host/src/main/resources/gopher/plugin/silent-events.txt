@@ -53,7 +53,6 @@ io.papermc.paper.event.block.BellRevealRaiderEvent
 io.papermc.paper.event.block.BlockBreakBlockEvent
 io.papermc.paper.event.block.BlockBreakProgressUpdateEvent
 io.papermc.paper.event.block.BlockFailedDispenseEvent
-io.papermc.paper.event.block.BlockLockCheckEvent
 io.papermc.paper.event.block.BlockPreDispenseEvent
 io.papermc.paper.event.block.CompostItemEvent
 io.papermc.paper.event.block.DragonEggFormEvent

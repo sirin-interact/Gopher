@@ -8,6 +8,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/command"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -19,6 +20,7 @@ type Pack struct {
 	Source      port.PackSource
 	Enabled     bool
 	Problem     string // why it cannot be used
+	Features    []key.Key
 }
 
 // Packs are the datapacks of the world. Everything that is done is called on the tick goroutine, maybe later.
@@ -93,6 +95,14 @@ func (p *Pack) label() text.Text {
 	return text.Text{Value: c.Put("color", colour).Put("insertion", quoted(p.Name))}
 }
 
+func listOf(names []key.Key) string {
+	list := make([]string, len(names))
+	for i, name := range names {
+		list[i] = string(name)
+	}
+	return strings.Join(list, ", ")
+}
+
 func quoted(s string) string { return nbt.Format(s) }
 
 func (c *Commands) listPacks(src *Source, line *command.Context) (int, error) {
@@ -150,6 +160,8 @@ func (c *Commands) enablePack(src *Source, line *command.Context) (int, error) {
 					return 0, command.Fail("commands.datapack.unknown", name)
 				case p.Enabled:
 					return 0, command.Fail("commands.datapack.enable.failed", name)
+				case p.Source == port.Experiment:
+					return 0, command.Fail("commands.datapack.enable.failed.no_flags", name, listOf(p.Features))
 				}
 				var names []string
 				for _, x := range packs {
@@ -193,7 +205,7 @@ func (c *Commands) disablePack(src *Source, line *command.Context) (int, error) 
 					return 0, command.Fail("commands.datapack.unknown", name)
 				case !p.Enabled:
 					return 0, command.Fail("commands.datapack.disable.failed", name)
-				case p.Source == port.OfGame:
+				case p.Source == port.OfGame, p.Source == port.Experiment:
 					return 0, command.Fail("commands.datapack.disable.failed.feature", name)
 				}
 				names := []string{}

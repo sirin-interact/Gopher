@@ -138,7 +138,7 @@ func byBlock(r result) result {
 func (l *level) apply(at pos, c *Click) result {
 	b, k := l.b, &l.b.known
 	id := c.Stack.Item
-	if tool := b.data.Items[id].Transformer; tool != "" {
+	if tool := b.env.Items.Transformer(c.Stack); tool != "" {
 		if r := l.transform(at, c, tool); r != passed {
 			return r
 		}

@@ -871,9 +871,10 @@ public final class MemoryCore implements Link {
                 }
             }
             case 8 -> {
-                if (op == SERVER_LINKS) {
-                    out.list(List.<String>of(), Out::str);
+                if (op != SERVER_LINKS) {
+                    throw error(Err.UNSUPPORTED, "op " + op);
                 }
+                out.list(List.<String>of(), Out::str);
             }
             default -> throw error(Err.UNSUPPORTED, "op " + op);
         }

@@ -29,6 +29,7 @@ type Types struct {
 	ProvidesTrimMaterial, Trim, FireworkExplosion, Fireworks, WrittenBookContent, ItemName registry.ID
 	MapID, MapDecorations, MapPostProcessing, BlockState, WritableBookContent              registry.ID
 	JukeboxPlayable                                                                        registry.ID
+	CookingFuel, BrewingFuel, Compostable, DispenseBehavior, BlockTransformer, Lock        registry.ID
 }
 
 // Catalog answers questions about the items of one version. It never changes after NewCatalog.
@@ -37,6 +38,7 @@ type Catalog struct {
 	Types Types
 
 	defaults   [][]Value
+	models     map[registry.ID][]model
 	stackSizes []int32
 	dyes       []string
 	shapes     []shape
@@ -172,6 +174,48 @@ func (c *Catalog) Get(s Stack, t registry.ID) (any, bool) {
 		return data, set
 	}
 	return c.Default(s.Item, t)
+}
+
+// model is the first item that has some data of a component by default.
+type model struct {
+	data any
+	item registry.ID
+}
+
+// Like returns an item that works as s does, as far as one component decides: the item of s when its patch leaves the
+// component alone, otherwise one that has the same data by default. It is None when there is no such item.
+func (c *Catalog) Like(s Stack, t registry.ID) registry.ID {
+	if s.Empty() {
+		return registry.None
+	}
+	if t == registry.None || s.Patch == nil {
+		return s.Item
+	}
+	data, set, removed := s.Patch.Lookup(t)
+	switch {
+	case removed:
+		return registry.None
+	case !set:
+		return s.Item
+	}
+	for _, m := range c.models[t] {
+		if equalData(m.data, data) {
+			return m.item
+		}
+	}
+	return registry.None
+}
+
+// Named returns an item whose component t has a field with that name by default, or None.
+func (c *Catalog) Named(t registry.ID, field string, name any) registry.ID {
+	for _, m := range c.models[t] {
+		if own, ok := m.data.(*nbt.Compound); ok {
+			if v, ok := own.Get(field); ok && nbt.Equal(v, name) {
+				return m.item
+			}
+		}
+	}
+	return registry.None
 }
 
 func (c *Catalog) Has(s Stack, t registry.ID) bool {

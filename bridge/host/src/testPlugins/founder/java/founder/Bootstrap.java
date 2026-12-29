@@ -18,6 +18,8 @@ import io.papermc.paper.registry.tag.TagKey;
 import io.papermc.paper.tag.TagEntry;
 import java.io.IOException;
 import java.net.URISyntaxException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 import net.kyori.adventure.key.Key;
@@ -47,6 +49,10 @@ public final class Bootstrap implements PluginBootstrap {
                 event.registrar().discoverPack(getClass().getResource("/packs/extra").toURI(), "extra", wishes ->
                         wishes.title(Component.text("Things")).position(true, Datapack.Position.BOTTOM));
                 event.registrar().discoverPack(getClass().getResource("/packs/late").toURI(), "late");
+                Path sky = context.getDataDirectory().resolve("sky");
+                if (Files.isDirectory(sky)) {
+                    event.registrar().discoverPack(sky, "sky");
+                }
                 context.getLogger().info("CHECK found=" + event.registrar().getDiscoveredPack("Founder/late")
                         .getDescription());
             } catch (IOException | URISyntaxException e) {

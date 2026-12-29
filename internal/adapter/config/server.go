@@ -71,7 +71,9 @@ type Properties struct {
 	LevelType         key.Key
 	GeneratorSettings string // of flat worlds, as JSON
 	Structures        bool
-	Seed              *int64 // nil for a random one
+	InitialPacks      []string // datapacks that a new world begins with
+	InitialOff        []string // and those that it leaves out
+	Seed              *int64   // nil for a random one
 	MaxWorldSize      int
 	NeighborUpdates   int // longest chain, negative for no limit
 	SyncChunkWrites   bool
@@ -105,6 +107,15 @@ func (p Properties) SocketFile() bool { return strings.HasPrefix(p.Host, unixSoc
 
 const unixSocket = "unix:"
 
+func separated(list string) (names []string) {
+	for name := range strings.SplitSeq(list, ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
 func (s *settings) server(version string) Properties {
 	p := Properties{
 		AcceptsTransfers: s.flag("accepts-transfers", false),
@@ -137,6 +148,8 @@ func (s *settings) server(version string) Properties {
 		LevelType:            s.levelType(),
 		GeneratorSettings:    s.text("generator-settings", "{}"),
 		Structures:           s.flag("generate-structures", true),
+		InitialPacks:         separated(s.text("initial-enabled-packs", "vanilla")),
+		InitialOff:           separated(s.text("initial-disabled-packs", "")),
 		LogIPs:               s.flag("log-ips", true),
 		LoginsPerIP:          s.number("max-logins-per-ip", 64, -1, math.MaxInt32),
 		MaxPlayers:           s.number("max-players", 20, 0, math.MaxInt32),

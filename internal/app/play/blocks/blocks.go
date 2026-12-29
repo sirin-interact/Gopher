@@ -186,6 +186,11 @@ type Items interface {
 	// Bottled returns a bottle of water, and IsWater recognises one.
 	Bottled() item.Stack
 	IsWater(item.Stack) bool
+	// Compost, Dispense and Transformer tell what a stack is good for in a composter, in a dispenser and on blocks.
+	// Dispense returns nil for what is only thrown out, Transformer "" for what changes no blocks.
+	Compost(item.Stack) (registry.Compost, bool)
+	Dispense(item.Stack) *registry.Dispense
+	Transformer(item.Stack) string
 	// FitsInBox is false for what may not go into a shulker box, such as another one.
 	FitsInBox(item.Stack) bool
 	// Imprint returns what a stack carries for the block entity it becomes, such as a name or the content of a shulker

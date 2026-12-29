@@ -650,6 +650,14 @@ func (t tools) Bottled() item.Stack {
 func (t tools) IsWater(s item.Stack) bool {
 	return s.Item == t.d.ID("minecraft:item", "minecraft:potion")
 }
+func (t tools) Compost(s item.Stack) (registry.Compost, bool) { return t.d.Compost(s.Item) }
+func (t tools) Transformer(s item.Stack) string               { return t.d.Items[s.Item].Transformer }
+func (t tools) Dispense(s item.Stack) *registry.Dispense {
+	if int(s.Item) < len(t.d.Dispense) {
+		return &t.d.Dispense[s.Item]
+	}
+	return nil
+}
 func (tools) FitsInBox(item.Stack) bool           { return true }
 func (tools) Properties(item.Stack) *nbt.Compound { return nil }
 func (tools) Imprint(s item.Stack, bare bool) *nbt.Compound {

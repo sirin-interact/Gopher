@@ -766,6 +766,8 @@ event 252 BeaconEffect main cancel E2 { w world; block pos; p player; primary bo
 // Slots count as in entity.inventory, 40 for the off hand.
 event 253 PlayerEditBook main cancel E2 { p player; slot i32; old item; mut now item; mut signs bool; }
 event 254 PlayerNameEntity main cancel E2 { p player; id entity; mut name opt<text>; mut target entity; mut keeps bool; }
+// A player opens a container, with a lock or without one. verdict counts as Result. Those who stay outside hear what is said and the sound.
+event 345 BlockLock main E2 { p player; w world; block pos; mut key item; mut verdict u8; mut said opt<text>; mut sound str; mut source u8; mut volume f32; mut pitch f32; }
 
 // ---- events: datapacks and spectators ------------------------------------------------------------------------------
 // The datapacks were read again. files is a bundle with all files in which they differ from those of the game.

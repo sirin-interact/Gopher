@@ -94,7 +94,7 @@ func (p *packs) choose(enabled []string, found []port.Datapack) {
 func (p *packs) listed(found []port.Datapack, inUse []string) []cmds.Pack {
 	list := make([]cmds.Pack, 0, len(found))
 	add := func(x *port.Datapack, enabled bool) {
-		list = append(list, cmds.Pack{Name: x.Name, Description: x.Description, Source: x.Source, Enabled: enabled, Problem: x.Problem})
+		list = append(list, cmds.Pack{Name: x.Name, Description: x.Description, Source: x.Source, Enabled: enabled, Problem: x.Problem, Features: x.Features})
 	}
 	for _, name := range inUse {
 		if i := slices.IndexFunc(found, func(x port.Datapack) bool { return x.Name == name }); i >= 0 {
@@ -172,6 +172,8 @@ func (p *packs) Enable(name string, on bool) error {
 		return nil
 	case p.known[i].Source == port.OfGame:
 		return fmt.Errorf("the datapack %q always counts", name)
+	case p.known[i].Source == port.Experiment:
+		return fmt.Errorf("the datapack %q can only be chosen for a new world", name)
 	}
 	var names []string
 	for _, x := range p.known {

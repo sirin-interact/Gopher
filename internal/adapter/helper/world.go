@@ -119,6 +119,11 @@ func (h *Helper) describe(w World) (*opened, error) {
 		return nil, err
 	}
 	packs := filepath.Join(dir, "datapacks")
+	if h.packs != "" {
+		if packs, err = filepath.Abs(h.packs); err != nil {
+			return nil, err
+		}
+	}
 	if h.o.Plain {
 		packs = filepath.Join(root, "none")
 	}

@@ -226,19 +226,19 @@ func useComposterWith(l *level, p pos, s state, c *Click) result {
 	if l.b.table.Get(s, block.Level) >= compostReady {
 		return passed
 	}
-	if _, ok := l.b.data.Compost(c.Stack.Item); !ok {
+	if _, ok := l.b.env.Items.Compost(c.Stack); !ok {
 		return passed
 	}
 	if l.b.table.Get(s, block.Level) < compostFull {
-		l.compost(p, s, c.Stack.Item)
+		l.compost(p, s, c.Stack)
 		l.spend(c)
 	}
 	return done
 }
 
 // compost puts one item into a composter. The first layer always succeeds.
-func (l *level) compost(p pos, s state, id registry.ID) bool {
-	compost, ok := l.b.data.Compost(id)
+func (l *level) compost(p pos, s state, waste item.Stack) bool {
+	compost, ok := l.b.env.Items.Compost(waste)
 	n := l.b.table.Get(s, block.Level)
 	if !ok || n >= compostFull {
 		return false
@@ -247,9 +247,10 @@ func (l *level) compost(p pos, s state, id registry.ID) bool {
 	up := int32(0)
 	if raised {
 		up = 1
-		s = l.b.table.With(s, block.Level, n+1)
+		n = min(n+max(int(compost.Layers), 1), compostFull)
+		s = l.b.table.With(s, block.Level, n)
 		l.set(p, s, notify)
-		if n+1 == compostFull {
+		if n == compostFull {
 			l.schedule(p, s, 20)
 		}
 	}

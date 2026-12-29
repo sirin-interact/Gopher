@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -37,6 +39,8 @@ type datapacks struct {
 	dir  string         // of the world
 	safe bool           // leaves the datapacks out at the start
 	data *registry.Data // that is in use, nil at the start
+
+	initial [2][]string // the packs that a new world begins with, and those that it leaves out
 
 	plugins []plugapi.FoundPack
 	gone    []string              // that a plugin hides
@@ -69,8 +73,8 @@ func (d *datapacks) chosen(warn func(error)) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	level, _ := store.ReadLevel(d.dir) // a new world has none
-	state, _ := level.Compound("DataPacks")
+	level, _ := store.ReadLevel(d.dir)
+	state, old := level.Compound("DataPacks")
 	listed := func(list string) (names []string) {
 		l, _ := state.List(list)
 		for i := range l.Len() {
@@ -80,13 +84,22 @@ func (d *datapacks) chosen(warn func(error)) ([]string, error) {
 		}
 		return names
 	}
-	off := listed("Disabled")
+	on, off := listed("Enabled"), listed("Disabled")
+	if !old {
+		on, off = d.initial[0], d.initial[1]
+	}
+	for _, name := range on {
+		known := slices.ContainsFunc(found, func(p port.Datapack) bool { return p.Name == name })
+		if !known && !strings.Contains(name, "/") {
+			found = append(found, port.Datapack{Name: name, Source: port.Experiment}) // nobody knows before the data is there
+		}
+	}
 	for _, p := range found {
 		if p.Problem != "" && !slices.Contains(off, p.Name) {
 			warn(fmt.Errorf("datapack %s: skipped, %s", p.Name, p.Problem))
 		}
 	}
-	return port.OrderPacks(found, listed("Enabled"), off, true), nil
+	return port.OrderPacks(found, on, off, true), nil
 }
 
 // place returns where the files of a datapack are, and the folder in there.
@@ -134,6 +147,10 @@ func (d *datapacks) open(names []string, broken func(error)) (packs []versionpac
 		if name == vanillaPack {
 			continue
 		}
+		if !strings.Contains(name, "/") {
+			packs = append(packs, versionpack.Experiment(name))
+			continue
+		}
 		files, closer, err := d.openPack(name)
 		if err != nil {
 			broken(fmt.Errorf("datapack %s: %w", name, err))
@@ -171,11 +188,25 @@ func (d *datapacks) list() ([]port.Datapack, error) {
 	for _, p := range d.plugins {
 		list = append(list, port.Datapack{Name: p.Name, Source: port.OfPlugin, Always: p.Always, Bottom: p.Bottom, Fixed: p.Fixed})
 	}
+	if d.data != nil {
+		names, metas := versionpack.Experiments(d.data)
+		for i, name := range names {
+			p := port.Datapack{Name: name, Source: port.Experiment, Features: versionpack.FeaturesOf(metas[i])}
+			p.Description, _ = describePack(metas[i])
+			list = append(list, p)
+		}
+	}
 	for i := range list[1:] {
 		p := &list[i+1]
+		if p.Source == port.Experiment {
+			continue
+		}
 		files, closer, err := d.openPack(p.Name)
 		if err == nil {
-			p.Description, err = describePack(files)
+			var meta []byte
+			if meta, err = fs.ReadFile(files, packFile); err == nil {
+				p.Description, err = describePack(meta)
+			}
 			err = errors.Join(err, closer.Close())
 		}
 		if err != nil {
@@ -213,11 +244,55 @@ func (d *datapacks) load(logger log.Logger) (*registry.Data, error) {
 	return d.data, err
 }
 
-func describePack(files fs.FS) (t text.Text, err error) {
-	b, err := fs.ReadFile(files, packFile)
+// ofLand matches the files of a datapack that say how land is made.
+var ofLand = regexp.MustCompile(`(^|/)data/[^/]+/(worldgen|dimension|dimension_type|structure|tags/worldgen)/`)
+
+func (d *datapacks) hasLand(name string) (found bool) {
+	files, closer, err := d.openPack(name)
 	if err != nil {
-		return t, err
+		return false
 	}
+	defer closer.Close()
+	_ = fs.WalkDir(files, ".", func(path string, _ fs.DirEntry, err error) error {
+		if err != nil || ofLand.MatchString(path) {
+			found = err == nil
+			return fs.SkipAll
+		}
+		return nil
+	})
+	return found
+}
+
+// layOut copies the datapacks that count into one folder for those who only read folders, in the order of their names. It
+// reports false when no plugin has one about land, so that the folder of the world is enough.
+func (d *datapacks) layOut(folder string) (bool, error) {
+	if err := os.RemoveAll(folder); err != nil {
+		return false, err
+	}
+	if d.safe || !slices.ContainsFunc(d.plugins, func(p plugapi.FoundPack) bool { return d.hasLand(p.Name) }) {
+		return false, nil
+	}
+	names, err := d.chosen(func(error) {})
+	if err != nil {
+		return false, err
+	}
+	for i, name := range names {
+		if !strings.Contains(name, "/") {
+			continue
+		}
+		files, closer, err := d.openPack(name)
+		if err != nil {
+			continue // the owner knows from reading the data
+		}
+		err = os.CopyFS(filepath.Join(folder, fmt.Sprintf("%04d", i)), files)
+		if err = errors.Join(err, closer.Close()); err != nil {
+			return false, fmt.Errorf("copy the datapack %s: %w", name, err)
+		}
+	}
+	return true, nil
+}
+
+func describePack(b []byte) (t text.Text, err error) {
 	var meta struct {
 		Pack struct {
 			Description json.RawMessage `json:"description"`
@@ -291,3 +366,15 @@ func plainTree(v any) any {
 }
 
 func (*datapacks) Bundle(d *registry.Data) []byte { return versionpack.Bundle(d) }
+
+// features returns what experiments turn on, whether or not the server has it.
+func (d *datapacks) features(packs []string) []key.Key {
+	list := []key.Key{"minecraft:vanilla"}
+	names, metas := versionpack.Experiments(d.data)
+	for i, name := range names {
+		if slices.Contains(packs, name) {
+			list = append(list, versionpack.FeaturesOf(metas[i])...)
+		}
+	}
+	return list
+}

@@ -212,6 +212,7 @@ type Data struct {
 	GameRules    []GameRule
 	GameEvents   []GameEvent // by id of minecraft:game_event
 	Reg          map[key.Key]*Registry
+	Features     []key.Key                        // that are on, minecraft:vanilla first
 	Tags         map[key.Key]map[key.Key][]ID     // registry, tag, sorted ids; as they were at first, see TagsOf
 	Enums        map[string][]string              // wire enum name, constant names by ordinal
 	LevelEvents  map[string]LevelEvent            // by constant name
