@@ -243,7 +243,17 @@ public final class SpigotNames {
 
     /** What a class is called here. */
     String type(String name) {
-        return types.getOrDefault(name, name);
+        String now = types.get(name);
+        if (now != null) {
+            return now;
+        }
+        return name.startsWith(place) ? CRAFT + name.substring(place.length()) : name;
+    }
+
+    /** A quick look at a whole class file. */
+    boolean areIn(byte[] classFile) {
+        String all = new String(classFile, StandardCharsets.ISO_8859_1);
+        return all.contains(OFFICIAL) || all.contains(place);
     }
 
     String renamed(String text) {

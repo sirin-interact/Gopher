@@ -99,11 +99,16 @@ public final class Reflections {
 
     private static String method(Class<?> type, String name, boolean above, List<Class<?>> parameters) {
         SpigotNames names = SpigotNames.here();
-        if (names == null || name == null || parameters.contains(null)) {
+        if (names == null || name == null) {
             return name;
         }
         StringBuilder key = new StringBuilder(name).append('(');
-        parameters.forEach(parameter -> key.append(parameter.descriptorString()));
+        for (Class<?> parameter : parameters) {
+            if (parameter == null) {
+                return name; // Java says what is wrong with it
+            }
+            key.append(parameter.descriptorString());
+        }
         String full = key.append(')').toString();
         String now = search(type, above, owner -> names.method(owner, full));
         return now == null ? name : now;

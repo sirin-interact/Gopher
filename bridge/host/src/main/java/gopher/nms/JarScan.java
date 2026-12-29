@@ -5,6 +5,7 @@ import gopher.relink.Translation;
 import gopher.synth.ClassIndex;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -58,13 +59,15 @@ final class JarScan {
     }
 
     /** Finds the calls once more under the names that the methods have here. */
-    void translate(ClassIndex official) throws IOException {
+    void translate(ClassIndex official) {
         try (JarFile jar = foreign ? new JarFile(file.toFile(), false) : null) {
             Translation translation = foreign ? Translation.of(jar, official) : null;
             if (translation != null) {
                 calls.clear();
                 readClasses(jar, translation);
             }
+        } catch (IOException e) {
+            throw new UncheckedIOException("reading " + file, e);
         }
     }
 

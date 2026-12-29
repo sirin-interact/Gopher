@@ -74,7 +74,7 @@ public final class Internals {
             Set<String> calls = new HashSet<>();
             needed.forEach(scan -> calls.addAll(scan.calls));
             start(loader, serverFolder, calls, region, logger);
-        } catch (IOException e) {
+        } catch (IOException | UncheckedIOException e) {
             logger.log(Level.SEVERE, "Plugins that need server internals will not work", e);
         }
     }
@@ -94,9 +94,7 @@ public final class Internals {
                     throw new UncheckedIOException("reading " + name, e);
                 }
             });
-            for (JarScan plugin : foreign) {
-                plugin.translate(official);
-            }
+            foreign.parallelStream().forEach(plugin -> plugin.translate(official));
         }
     }
 

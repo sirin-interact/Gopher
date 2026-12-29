@@ -13,7 +13,10 @@ import gopher.synth.ClassIndex;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassFile;
+import java.lang.classfile.CodeBuilder;
+import java.lang.classfile.Opcode;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.DirectMethodHandleDesc;
@@ -21,8 +24,11 @@ import java.lang.constant.DynamicCallSiteDesc;
 import java.lang.constant.MethodHandleDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.invoke.LambdaMetafactory;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -80,7 +86,7 @@ class TranslationTest {
         }
     }
 
-    private static byte[] type(ClassDesc self, ClassDesc parent, Consumer<java.lang.classfile.ClassBuilder> body) {
+    private static byte[] type(ClassDesc self, ClassDesc parent, Consumer<ClassBuilder> body) {
         return ClassFile.of().build(self, type -> {
             type.withFlags(ClassFile.ACC_PUBLIC).withSuperclass(parent);
             type.withMethodBody("<init>", MethodTypeDesc.of(CD_void), ClassFile.ACC_PUBLIC, code ->
@@ -89,7 +95,7 @@ class TranslationTest {
         });
     }
 
-    private static void number(java.lang.classfile.ClassBuilder type, String name, MethodTypeDesc form, int flags, int result) {
+    private static void number(ClassBuilder type, String name, MethodTypeDesc form, int flags, int result) {
         type.withMethodBody(name, form, flags, code -> code.loadConstant(result).ireturn());
     }
 
@@ -167,7 +173,7 @@ class TranslationTest {
         return main.getMethod(method).invoke(null);
     }
 
-    private static byte[] main(Consumer<java.lang.classfile.CodeBuilder> body) {
+    private static byte[] main(Consumer<CodeBuilder> body) {
         return type(MAIN, CD_Object, type ->
                 type.withMethodBody("run", TO_INT, ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC, body::accept));
     }
@@ -183,7 +189,7 @@ class TranslationTest {
                 .aload(0).aconst_null().invokevirtual(dog, "a", MethodTypeDesc.of(CD_int, game("Futter"))).iadd()
                 .aload(0).getfield(dog, "a", CD_int).iadd()
                 .aload(0).getfield(dog, "b", CD_int).iadd()
-                .aload(0).getfield(dog, "b", game("Futter")).ifThen(java.lang.classfile.Opcode.IFNONNULL, some -> some.iconst_0().ireturn())
+                .aload(0).getfield(dog, "b", game("Futter")).ifThen(Opcode.IFNONNULL, some -> some.iconst_0().ireturn())
                 .ireturn());
         assertEquals(2 + 4 + 1 + 10, run(Map.of("plugin.Main", main), "run"));
     }
@@ -194,6 +200,7 @@ class TranslationTest {
         byte[] main = main(code -> code.new_(thing).dup().invokespecial(thing, "<init>", MethodTypeDesc.of(CD_void))
                 .invokevirtual(thing, "a", TO_INT).ireturn());
         assertEquals(2, run(Map.of("plugin.Main", main), "run"));
+        assertEquals("org/bukkit/craftbukkit/util/Unlisted", SpigotNames.here().type(PLACE + "util/Unlisted"));
     }
 
     /** The game calls the methods that a plugin overrides, others of the plugin keep their names. */
@@ -255,7 +262,7 @@ class TranslationTest {
     }
 
     @Test
-    void namesOfTodayAreFoundAsWell() throws Exception {
+    void namesOfTodayAreFoundAsWell() throws Throwable {
         assertEquals("[Lnet.minecraft.test.Dog;", Reflections.forName("[Lnet.minecraft.test.Hund;", false, new Loader(Map.of())).getName());
         Class<?> dog = Reflections.forName("net.minecraft.test.Dog", false, new Loader(Map.of()));
         assertEquals("bark", Reflections.getMethod(dog, "bark").getName());
@@ -263,6 +270,10 @@ class TranslationTest {
         assertEquals("secret", Reflections.getDeclaredMethod(dog.getSuperclass(), "c", String.class).getName());
         assertThrows(NoSuchFieldException.class, () -> Reflections.getDeclaredField(dog, "a"));
         assertEquals("length", Reflections.getMethod(String.class, "length").getName());
+        assertThrows(NoSuchMethodException.class, () -> Reflections.getMethod(dog, "a", (Class<?>) null));
+        assertEquals("Hi", Reflections.findVirtual(MethodHandles.lookup(), String.class, "trim", MethodType.methodType(String.class))
+                .invoke(" Hi "));
+        assertEquals(int.class, Reflections.findGetter(MethodHandles.lookup(), dog, "b", int.class).type().returnType());
     }
 
     /** Many jars have classes for Paper beside those for Spigot. */
@@ -280,9 +291,9 @@ class TranslationTest {
     void damagedClassesAreLeftAlone() {
         Translation translation = new Translation(SpigotNames.here(), index);
         byte[] whole = main(code -> code.aconst_null().checkcast(game("Hund")).invokevirtual(game("Hund"), "a", TO_INT).ireturn());
-        byte[] half = java.util.Arrays.copyOf(whole, whole.length / 2);
+        byte[] half = Arrays.copyOf(whole, whole.length / 2);
         assertThrows(RuntimeException.class, () -> translation.translate(half));
-        assertArrayEquals(half, java.util.Arrays.copyOf(whole, whole.length / 2));
+        assertArrayEquals(half, Arrays.copyOf(whole, whole.length / 2));
     }
 
     @Test

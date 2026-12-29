@@ -117,8 +117,20 @@ public final class Translation {
     /** The class with the names of today. Untouched when it needs none. */
     public byte[] translate(byte[] classFile) {
         ClassLayout layout = new ClassLayout(classFile);
+        if (!names.areIn(classFile) && !refersToOwn(layout)) {
+            return classFile;
+        }
         Edit edit = new Edit(layout);
         return edit.hasOnlyOurNames() || !edit.finish() ? classFile : edit.write();
+    }
+
+    private boolean refersToOwn(ClassLayout layout) {
+        for (int i = 1; !own.isEmpty() && i < layout.constants.length - 1; i++) {
+            if (layout.kind(i) == ClassLayout.CLASS && own.containsKey(layout.text(layout.nameOf(i)))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** What a method is called here that somebody finds in the class, or null. */
