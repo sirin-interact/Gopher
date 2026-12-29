@@ -209,7 +209,7 @@ func (s *schema) javaLayout() []byte {
 		{"SECTIONS", ring.Sections}, {"CALL_FLAG", ring.CallFlag}, {"MAIN_CHANNEL", ring.MainChannel}, {"ASYNC_CHANNEL", ring.AsyncChannel},
 		{"PACKET_CHANNEL", ring.PacketChannel}, {"PACKET_OPEN", ring.PacketOpen}, {"PACKET_ANSWER", ring.PacketAnswer}, {"PACKET_IN", ring.PacketIn},
 		{"PACKET_OUT", ring.PacketOut}, {"PACKET_INJECT", ring.PacketInject}, {"PACKET_MARK", ring.PacketMark}, {"PACKET_DIVERT", ring.PacketDivert},
-		{"PACKET_PLAYING", ring.PacketPlaying}, {"PACKET_CLOSE", ring.PacketClose},
+		{"PACKET_PLAYING", ring.PacketPlaying}, {"PACKET_CLOSE", ring.PacketClose}, {"PACKET_ADMIT", ring.PacketAdmit},
 		{"CALL", int(ring.Call)}, {"RETURN", int(ring.Return)}, {"ONEWAY", int(ring.Oneway)}, {"PAD", int(ring.Pad)}, {"ERROR", int(ring.Error)},
 		{"EVENT", int(ring.Event)}, {"PREWAKE", int(ring.Prewake)}, {"HELLO", int(ring.Hello)}, {"MORE", ring.More}, {"HEADER", ring.HeaderSize},
 	} {

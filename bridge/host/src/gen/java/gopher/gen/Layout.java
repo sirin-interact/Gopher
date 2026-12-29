@@ -48,6 +48,7 @@ public final class Layout {
     public static final int PACKET_DIVERT = 0x7;
     public static final int PACKET_PLAYING = 0x8;
     public static final int PACKET_CLOSE = 0x9;
+    public static final int PACKET_ADMIT = 0xa;
     public static final int CALL = 0x1;
     public static final int RETURN = 0x2;
     public static final int ONEWAY = 0x3;

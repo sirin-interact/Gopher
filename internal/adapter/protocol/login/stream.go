@@ -5,12 +5,14 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/crypt"
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
+	"github.com/sirin-interact/gopher/internal/app/port"
 )
 
 // malformed marks input that breaks the protocol.
@@ -46,6 +48,8 @@ func (w *writer) end() {
 type Cover interface {
 	Secure(*crypt.Session)
 	Compress(threshold int)
+	// Admitted is who the player is when somebody there vouches for him. The address is not valid when it is the usual one.
+	Admitted() (profile port.Profile, addr netip.Addr, ok bool)
 }
 
 // stream reads and writes the packets of one connection on one goroutine.

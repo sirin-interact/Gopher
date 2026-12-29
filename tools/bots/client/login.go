@@ -128,6 +128,9 @@ func (l *loginState) handle(ctx context.Context, packet string) error {
 		if account := l.options.Account; account != nil && l.online && id != account.ID {
 			return fmt.Errorf("logged in as %x instead of %x", id, account.ID)
 		}
+		if l.options.Forwarded != "" {
+			l.options.Name = name
+		}
 		if !strings.EqualFold(name, l.options.Name) {
 			return fmt.Errorf("logged in as %q instead of %q", name, l.options.Name)
 		}

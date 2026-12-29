@@ -59,16 +59,19 @@ func (a *attempt) run(ctx context.Context) (*Session, error) {
 	if err := r.Close(); err != nil {
 		return nil, invalid("hello: %w", err)
 	}
-	if !validName(name, a.AnyName) {
+	known, admitted := a.admitted()
+	if !admitted && !validName(name, a.AnyName) {
 		return nil, &Refusal{Message: translate("multiplayer.disconnect.unverified_username"), Err: fmt.Errorf("invalid name %q", name)}
 	}
 	a.name = name
 
 	limited, cancel := context.WithTimeout(ctx, a.loginTimeout*5/6) // the client hangs up at the end of it and would not see why
 	defer cancel()
-	profile, err := a.identify(limited)
-	if err != nil {
-		return nil, err
+	profile := known
+	if !admitted {
+		if profile, err = a.identify(limited); err != nil {
+			return nil, err
+		}
 	}
 	a.name = profile.Name
 	login := port.LoginAttempt{
@@ -101,6 +104,18 @@ func (a *attempt) run(ctx context.Context) (*Session, error) {
 		stream:      a.stream,
 	}
 	return s, a.configure(&s.Player)
+}
+
+// admitted returns a player for whom a plugin vouches. Nobody asks him for an account.
+func (a *attempt) admitted() (profile port.Profile, ok bool) {
+	if a.cover == nil {
+		return profile, false
+	}
+	profile, addr, ok := a.cover.Admitted()
+	if ok && addr.IsValid() {
+		a.remote = netip.AddrPortFrom(addr, a.remote.Port())
+	}
+	return profile, ok
 }
 
 func (a *attempt) checkVersion() error {

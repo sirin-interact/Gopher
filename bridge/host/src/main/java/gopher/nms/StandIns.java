@@ -21,6 +21,7 @@ import org.bukkit.Bukkit;
 /** Players who are away, for whom plugins make an official player and its counterpart in the API to look at their files. */
 public final class StandIns {
     private static final String STATISTICS = "stats";
+    private static final String RECIPES = "recipeBook";
     /** What an official player held right after its file was read. */
     private static final Map<Object, Compound> LOADED = new WeakHashMap<>();
 
@@ -69,7 +70,7 @@ public final class StandIns {
             return;
         }
         Object input = callStatic(type("world.level.storage.TagValueInput"), "create", constant(type("util.ProblemReporter"), "DISCARDING"),
-                Internals.hollow().data().access, Bridges.toTag(data));
+                Internals.hollow().data().access, Bridges.toTag(data.without(RECIPES))); // the hollow server knows no recipes
         call(host.official(), "load", input);
         synchronized (LOADED) {
             LOADED.put(host.official(), saved(host.official()));

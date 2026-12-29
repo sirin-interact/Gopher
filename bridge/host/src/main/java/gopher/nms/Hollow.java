@@ -151,6 +151,10 @@ final class Hollow {
         connections.watch(player);
     }
 
+    PlayerConnection playerConnection(Object connection) {
+        return connections.of(connection);
+    }
+
     /** Fills the fields in which a real CraftServer keeps the official server. */
     void adorn(Object craftServer) {
         set(craftServer, "console", server);
@@ -297,7 +301,6 @@ final class Hollow {
         return profileOf(player.getPlayerProfile());
     }
 
-    /** A GameProfile, which is a record with a map of properties. */
     static Object profileOf(PlayerProfile profile) {
         Class<?> propertyType = Official.named("com.mojang.authlib.properties.Property");
         ImmutableMultimap.Builder<String, Object> properties = ImmutableMultimap.builder();
@@ -305,8 +308,13 @@ final class Hollow {
             properties.put(property.getName(),
                     create(propertyType, property.getName(), property.getValue(), property.getSignature()));
         }
-        return create(Official.named("com.mojang.authlib.GameProfile"), profile.getId(), profile.getName(),
-                create(Official.named("com.mojang.authlib.properties.PropertyMap"), properties.build()));
+        return newProfile(profile.getId(), profile.getName(), properties.build());
+    }
+
+    /** A GameProfile, which is a record with a map of properties. */
+    static Object newProfile(UUID id, String name, ImmutableMultimap<String, Object> properties) {
+        return create(Official.named("com.mojang.authlib.GameProfile"), id, name,
+                create(Official.named("com.mojang.authlib.properties.PropertyMap"), properties));
     }
 
     /** Whether a plugin has put something between the port of the server and its connections. */

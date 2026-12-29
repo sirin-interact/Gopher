@@ -2,8 +2,11 @@ package main
 
 import (
 	"bytes"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
@@ -41,6 +44,7 @@ var insiders = []struct {
 	{"veinminer", "Veinminer", nil, tryVeins},
 	{"gsit", "GSit", nil, trySeats},
 	{"invsee-plus-plus", "InvSeePlusPlus", nil, tryPockets},
+	{"floodgate", "floodgate", nil, tryConsoles},
 	{"interactivechat", "InteractiveChat", []string{"protocollib", "luckperms", "placeholderapi", "vaultunlocked"}, tryChatItems},
 }
 
@@ -577,4 +581,40 @@ func tryPockets(e *insider) {
 	if n := e.bob.carries(apple); n != 0 || e.alice.carries(apple) != 3 {
 		e.Errorf("Bob has %d apples and Alice %d", n, e.alice.carries(apple))
 	}
+}
+
+// tryConsoles: Geyser hands over players of the Bedrock edition with data that is sealed with the key of Floodgate.
+func tryConsoles(e *insider) {
+	secret, err := os.ReadFile(filepath.Join(e.cmd.Dir, "plugins", "floodgate", "key.pem"))
+	if err != nil {
+		e.Fatal(err)
+	}
+	sealed := func(secret []byte) string {
+		block, err := aes.NewCipher(secret)
+		if err != nil {
+			e.Fatal(err)
+		}
+		seal, err := cipher.NewGCM(block)
+		if err != nil {
+			e.Fatal(err)
+		}
+		nonce := bytes.Repeat([]byte{7}, seal.NonceSize())
+		data := strings.Join([]string{"2.2.3", "Steve", "2535400000000001", "7", "en_US", "0", "1", "198.51.100.7", "null", "0", "0", "none"}, "\x00")
+		text := base64.StdEncoding.EncodeToString
+		return "play.example.com\x00^Floodgate^\x3E" + text(nonce) + "!" + text(seal.Seal(nil, nonce, []byte(data), nil))
+	}
+	steve := e.join(client.Options{Name: "Steve", Lenient: true, Forwarded: sealed(secret)})
+	e.hasSaid("UUID of player .Steve is 00000000-0000-0000-0009-01eed05d1001")
+	e.hasSaid(".Steve[/198.51.100.7:")
+	steve.must("chat", steve.Chat("Hello from a console"))
+	e.gets(e.toBob, "player_chat", "Hello from a console")
+	steve.Close()
+	e.says(".Steve left the game")
+	secret[0]++
+	if _, err := e.dial(client.Options{Name: "Steve", Forwarded: sealed(secret)}); err == nil || !strings.Contains(err.Error(), "Floodgate") {
+		e.Errorf("with a wrong key he got %v", err)
+	}
+	b := e.join(client.Options{Name: "Carol"})
+	b.must("chat", b.Chat("Hello from Java"))
+	b.Close()
 }

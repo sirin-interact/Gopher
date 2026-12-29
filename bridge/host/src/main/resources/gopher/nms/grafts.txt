@@ -29,11 +29,20 @@ use org.bukkit.craftbukkit.entity.CraftPlayer
 
 in Connection
 int protocolVersion
+java.util.UUID spoofedUUID
+com.mojang.authlib.properties.Property[] spoofedProfile
 void channelRead0(io.netty.channel.ChannelHandlerContext, Packet) = Connections.received
 
 in ServerCommonPacketListenerImpl
 Connection getConnection() = Handles.connectionOf
 void disconnect(DisconnectionDetails) = Handles.disconnect
+
+in net.minecraft.server.network.ServerLoginPacketListenerImpl
+boolean iKnowThisMayNotBeTheBestIdeaButPleaseDisableUsernameValidation
+void disconnect(java.lang.String) = Logins.refuse
+com.mojang.authlib.GameProfile callPlayerPreLoginEvents(com.mojang.authlib.GameProfile) = Logins.approve
+void startClientVerification(com.mojang.authlib.GameProfile) = Logins.admit
+void startOfflineClientVerification(com.mojang.authlib.GameProfile) = Logins.admit
 
 # BungeeCord sends what it knows of a player in place of the host.
 in net.minecraft.network.protocol.handshake.ClientIntentionPacket

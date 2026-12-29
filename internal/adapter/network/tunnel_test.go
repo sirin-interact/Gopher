@@ -5,6 +5,7 @@ import (
 	"context"
 	"net"
 	"net/netip"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/adapter/rawpipe"
 	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -27,7 +29,8 @@ type record struct {
 type plugins struct {
 	t       testing.TB
 	hub     *rawpipe.Hub
-	watches bool // from the first packet
+	watches bool   // from the first packet
+	vouches []byte // for everybody who says his name
 	paused  sync.Mutex
 
 	mu         sync.Mutex
@@ -74,6 +77,9 @@ func (p *plugins) run() {
 		case ring.PacketOpen:
 			p.send(ring.PacketAnswer, r.connection, []byte{map[bool]byte{true: 1}[p.watches]})
 		case ring.PacketIn, ring.PacketOut, ring.PacketMark:
+			if r.method == ring.PacketIn && p.vouches != nil && bytes.Contains(r.body, []byte("Steve")) {
+				p.send(ring.PacketAdmit, r.connection, p.vouches)
+			}
 			p.send(r.method, r.connection, r.body)
 		}
 	}
@@ -146,6 +152,30 @@ func TestDetour(t *testing.T) {
 			}
 			i = receive(t, d.joined, "join")
 		}
+	}
+}
+
+// TestPluginVouches: a server that checks accounts lets a player in for whom a plugin vouches.
+func TestPluginVouches(t *testing.T) {
+	n, d, p := withPlugins(t, options(t, true), true)
+	id := [16]byte{15: 7}
+	var w wire.Writer
+	w.UUID(id)
+	w.String(".Steve")
+	w.VarInt(1)
+	w.String("textures")
+	w.String("skin")
+	w.Bool(true)
+	w.String("signature")
+	w.Raw([]byte("198.51.100.7"))
+	p.vouches = w.B
+	_, i := connect(t, n, d, false)
+	want := port.Profile{ID: id, Name: ".Steve", Properties: []out.Property{{Name: "textures", Value: "skin", Signature: "signature"}}}
+	if !reflect.DeepEqual(i.player.Profile, want) {
+		t.Errorf("the player has the profile %+v", i.player.Profile)
+	}
+	if got := i.link.Remote().Addr(); got != netip.MustParseAddr("198.51.100.7") {
+		t.Errorf("the player comes from %v", got)
 	}
 }
 
