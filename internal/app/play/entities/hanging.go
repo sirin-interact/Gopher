@@ -589,7 +589,7 @@ func (s *Entities) putUp(p *Player, slot int, off bool, kind registry.ID, st ite
 	may := func() bool {
 		return s.in(r, p.Entity) && !p.Dead() && p.Inventory.Get(slot) == st && s.holds(r, r.space, e, h)
 	}
-	if !may() || !s.env.Listener.Placing(p, e, on, side, off, st) || !may() || !s.appear(e, r.Level, BySomebody) {
+	if !may() || !s.env.Listener.Placing(p, e, on, side, off, st) || !may() || !s.bring(p, e, r.Level, BySomebody) {
 		return false
 	}
 	name := s.Types.Info(kind).Key

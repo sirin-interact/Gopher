@@ -276,7 +276,7 @@ func (s *Entities) Dye(e *entity.Entity, p *Player, color uint8) bool {
 		return false
 	}
 	x, ok := m.Nature.(*Sheep)
-	if !ok || x.Sheared || x.Color == color&woolBits || !s.env.Listener.Dyeing(e, p, &color) || !alive(e) {
+	if !ok || x.Sheared || x.Color == color&woolBits || !s.env.Listener.Dyeing(e, p, &color) || !alive(e) || p != nil && p.gone() {
 		return false
 	}
 	x.Color = color & woolBits
@@ -498,7 +498,7 @@ func (s *Entities) christen(p *Player, e *entity.Entity, tag item.Stack, use fun
 		return false
 	}
 	x := Naming{Of: e, Name: &text.Text{Value: name}, Stays: true}
-	if !s.env.Listener.Naming(p, &x) || !alive(x.Of) {
+	if !s.env.Listener.Naming(p, &x) || !alive(x.Of) || p.gone() {
 		return false
 	}
 	x.Of.Replace(s.known.customName, x.Name)

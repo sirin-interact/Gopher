@@ -519,7 +519,7 @@ func (s *Entities) putStand(p *Player, slot int, off bool, kind registry.ID, st 
 		return false
 	}
 	e.Dim = r.Dim.Key
-	if !s.env.Listener.Placing(p, e, on, side, off, st) || !may() || !s.appear(e, r.Level, BySomebody) {
+	if !s.env.Listener.Placing(p, e, on, side, off, st) || !may() || !s.bring(p, e, r.Level, BySomebody) {
 		return false
 	}
 	s.play(e, "minecraft:entity.armor_stand.place", 0.75, 0.8, true)

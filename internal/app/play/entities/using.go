@@ -126,7 +126,7 @@ func (s *Entities) startUse(p *Player, slot int, off bool, st item.Stack) (begun
 		return done, done
 	case s.data.Hatches(st.Item) != registry.None:
 		at, ok := s.pondAhead(p)
-		if !ok || s.Hatch(s.roomOf(p.Entity).Level, st, middle(at), Hatched) == nil {
+		if !ok || s.Hatch(s.roomOf(p.Entity).Level, p, st, middle(at), Hatched) == nil {
 			return false, false
 		}
 		p.use(slot, st)
@@ -215,8 +215,9 @@ func (s *Entities) Release(p *Player) bool {
 		s.env.Listener.Letting(p, p.using.st, p.using.ticks)
 	}
 	u := p.using
+	s.StopUsing(p)
 	now := p.Inventory.Get(p.slot(u.off))
-	if s.StopUsing(p); u.what == idle || now.Count <= 0 || now.Item != u.st.Item {
+	if u.what == idle || now.Count <= 0 || now.Item != u.st.Item || p.gone() {
 		return true
 	}
 	u.st = now
@@ -314,10 +315,12 @@ func soundOf(v any) (key.Key, bool) {
 
 // finishMeal is the end of eating or drinking.
 func (s *Entities) finishMeal(p *Player) {
-	u := p.using
+	u, slot := p.using, p.slot(p.using.off)
 	s.StopUsing(p)
-	slot := p.slot(u.off)
 	st := p.Inventory.Get(slot)
+	if st.Count <= 0 || st.Item != u.st.Item {
+		return
+	}
 	eaten := st.WithCount(1)
 	var instead *item.Stack
 	if !s.env.Listener.Consuming(p, &eaten, u.off, &instead) || !alive(p.Entity) || p.Dead() || p.Inventory.Get(slot) != st {
@@ -866,7 +869,7 @@ func (s *Entities) UseOn(p *Player, off bool, at geom.BlockPos, side geom.Face, 
 		if s.data.States[state].Collision != 0 {
 			at = beside(at, side)
 		}
-		if s.Hatch(r.Level, st, middle(at), Hatched) == nil {
+		if s.Hatch(r.Level, p, st, middle(at), Hatched) == nil {
 			return false
 		}
 		p.use(slot, st)
@@ -919,7 +922,7 @@ func (s *Entities) UseOn(p *Player, off bool, at geom.BlockPos, side geom.Face, 
 	if s.tracks[state].rise != 0 {
 		spot.Y += 0.5
 	}
-	if s.launch(r.Level, kind, spot, 0, st, func(e *entity.Entity) bool { return s.env.Listener.Setting(p, e, at, side, off) }) == nil {
+	if s.launch(r.Level, kind, spot, 0, st, p, func(e *entity.Entity) bool { return s.env.Listener.Setting(p, e, at, side, off) }) == nil {
 		return false
 	}
 	p.use(slot, st)
@@ -979,15 +982,15 @@ func (s *Entities) launchBoat(p *Player, off bool, st item.Stack) bool {
 			break
 		}
 	}
-	side, clicked := geom.Up, blockAt(at)
+	side, clicked, slot := geom.Up, blockAt(at), p.slot(off)
 	if hit.At == at {
 		side, clicked = hit.Face, hit.Block
 	}
-	if !found || s.launch(r.Level, kind, at, p.Body.Rot.Yaw, st, func(e *entity.Entity) bool {
+	if !found || s.launch(r.Level, kind, at, p.Body.Rot.Yaw, st, p, func(e *entity.Entity) bool {
 		return s.env.Listener.Setting(p, e, clicked, side, off)
-	}) == nil || p.Inventory.Get(p.slot(off)) != st {
+	}) == nil {
 		return false
 	}
-	p.use(p.slot(off), st)
+	p.use(slot, st)
 	return true
 }

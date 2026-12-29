@@ -241,11 +241,20 @@ func (g *Game) swapHands(p *person) {
 		return
 	}
 	inv, held := p.screen.Inv, p.body.Held
-	main, off := inv.Get(inventory.Offhand), inv.Get(held)
-	if g.api.Swapping(p.body, &main, &off) && held == p.body.Held {
-		inv.Set(held, main)
-		inv.Set(inventory.Offhand, off)
+	wasOff, wasMain := inv.Get(inventory.Offhand), inv.Get(held)
+	main, off := wasOff, wasMain
+	if !g.api.Swapping(p.body, &main, &off) || !p.alive() || held != p.body.Held {
+		return
 	}
+	// What a listener has taken away or changed in the hands themselves must not come back.
+	if item.Equal(main, wasOff) {
+		main = inv.Get(inventory.Offhand)
+	}
+	if item.Equal(off, wasMain) {
+		off = inv.Get(held)
+	}
+	inv.Set(held, main)
+	inv.Set(inventory.Offhand, off)
 }
 
 // useOn lets a player click a block. The client has already used up what it wanted to place.
