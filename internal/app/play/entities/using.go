@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -184,6 +185,7 @@ func (s *Entities) tickUsing(p *Player) {
 		return
 	}
 	u.st = now
+	s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:using_item", Item: u.st})
 	if u.ticks++; u.what == consumes && u.ticks > int32(float64(u.lasts)*quietShare) && u.ticks%chewEvery == 0 {
 		s.chew(p, u.st, 0.5)
 	}
@@ -686,6 +688,7 @@ func (s *Entities) savedByTotem(e *entity.Entity, l *Living, h *hurt) bool {
 	} else if p, ok := e.Logic.(*Player); ok {
 		p.Inventory.Set(p.slot(hand == OffHand), shrunk(st))
 		p.wear(s)
+		s.env.Feats.Tell(e, feat.Feat{Kind: "minecraft:used_totem", Item: st})
 	} else {
 		s.dress(e, l, func(slot uint8) item.Stack {
 			if slot == hand {

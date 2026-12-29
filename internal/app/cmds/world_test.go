@@ -480,7 +480,7 @@ func (g *game) env() Env {
 		Levels: func() []*tick.Level { return g.levels }, Chat: g, Modes: g, Mover: g, Inventories: g, Blocks: editor{g}, Spawner: g, Vitals: g,
 		Experience: experience{}, Rules: g, Clocks: g, Weather: g, Difficulty: g, Spawns: g, Borders: g, Saver: saver{g}, Scoreboard: g.boards, Plugins: g, Version: "1.2.3",
 		Access: &Access{Ops: &list{}, Whitelist: &list{}, Bans: &list{}, AddressBans: &list{}, Door: g, Profiles: g, OpLevel: 4},
-		Forced: fort{}, Pace: &drum{tick.Pace{Rate: 20}}, Reach: func(*tick.Level, geom.Vec3) error { return nil },
+		Forced: fort{}, Pace: &drum{tick.Pace{Rate: 20}}, Reach: func(*tick.Level, geom.Vec3) error { return nil }, Locator: guide{},
 		Seed: func(*tick.Level) int64 { return -42 }, Stop: func() { g.note("stop") }, Parts: g.parts(),
 	}
 }

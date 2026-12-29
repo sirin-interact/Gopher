@@ -275,7 +275,6 @@ commands.locate.biome.not_found 1
 commands.locate.biome.success 3
 commands.locate.poi.not_found 1
 commands.locate.poi.success 3
-commands.locate.structure.invalid 1
 commands.locate.structure.not_found 1
 commands.locate.structure.success 3
 commands.message.display.outgoing 2
@@ -569,3 +568,5 @@ team.visibility.always 0
 team.visibility.hideForOtherTeams 0
 team.visibility.hideForOwnTeam 0
 team.visibility.never 0
+chat.coordinates 3
+argument.resource_tag.not_found 2

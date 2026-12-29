@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -192,6 +193,8 @@ func (s *Entities) wearSlot(p *Player, slot int, gear uint8, was item.Stack, poi
 		}
 		st = p.Inventory.Get(slot)
 	}
+	most, was32 := s.env.Items.MaxDamage(st), s.env.Items.Damage(st)
+	s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:item_durability_changed", Item: st, Number: feat.Num(float64(-lost)), Durability: feat.Num(float64(most - was32 - lost))})
 	left, broke := s.lessened(st, min(lost, math.MaxInt32/2))
 	if left != st {
 		p.Inventory.Set(slot, left)

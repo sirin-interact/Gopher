@@ -187,6 +187,9 @@ func (x subject) Detail(kind, name string) any {
 	if h, ok := x.e.Logic.(*Bobber); ok && name == "in_open_water" {
 		return h.open
 	}
+	if b, ok := x.e.Logic.(*Bolt); ok && name == "blocks_set_on_fire" {
+		return b.fires
+	}
 	m, ok := x.e.Logic.(*Mob)
 	if !ok {
 		return nil

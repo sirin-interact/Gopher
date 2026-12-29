@@ -334,6 +334,7 @@ type flash struct {
 
 func (c *crowd) Omen(*entity.Entity) bool { return c.omen }
 func (c *crowd) Dismiss(e *entity.Entity) { c.Remove(nil, e) }
+func (c *crowd) Catch(*entity.Entity)     {}
 func (c *crowd) Afflict(_ *entity.Entity, effect key.Key, _, _ int32, _ bool, _ string) {
 	c.ailing = append(c.ailing, effect)
 }

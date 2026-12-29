@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/play/machine"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -49,8 +50,10 @@ type Env struct {
 	Parting func(p *Player)
 	// Settings returns what the owner has decided about a level. Nil stands for the usual settings everywhere.
 	Settings func(*tick.Level) Settings
-	Seed     uint64
-	World    int64 // seed of the terrain, which decides where slimes live
+	// Feats hears of what players do that advancements ask for.
+	Feats feat.Hear
+	Seed  uint64
+	World int64 // seed of the terrain, which decides where slimes live
 }
 
 // Items answers questions about stacks. The item catalog implements it.
@@ -101,8 +104,8 @@ type Feeling interface {
 	Kindle(l *tick.Level, at geom.BlockPos, by *entity.Entity)
 	// Discharge lets lightning hit a block: rods give power and copper gets its color back.
 	Discharge(l *tick.Level, at geom.BlockPos, bolt *entity.Entity)
-	// Scorch lights the fires of lightning, at a place and as many more around it.
-	Scorch(l *tick.Level, at geom.BlockPos, more int, bolt *entity.Entity)
+	// Scorch lights the fires of lightning, at a place and as many more around it, and counts them.
+	Scorch(l *tick.Level, at geom.BlockPos, more int, bolt *entity.Entity) int
 }
 
 type Rules interface {

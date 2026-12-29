@@ -335,6 +335,9 @@ func (g *Game) handle() {
 	on(g, func(p *person, m in.SignText) { g.blocks.Write(p.hand, &m) })
 	on(g, g.editBlock)
 	on(g, g.editCart)
+	on(g, g.editStructure)
+	on(g, g.editJigsaw)
+	on(g, g.editTest)
 	if g.api != nil {
 		session.Handle(g.sessions, func(s *session.Player, m in.ClickAction) { g.api.Clicked(g.personOf(s.Body()).body, m) })
 		session.Handle(g.sessions, func(s *session.Player, m in.ResourcePack) { g.api.Unpacked(g.personOf(s.Body()).body, m) })

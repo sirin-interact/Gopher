@@ -1,7 +1,6 @@
 package command
 
 import (
-	"cmp"
 	"slices"
 	"strings"
 
@@ -127,13 +126,18 @@ func (e entry) suggest(c *Completion) {
 type listed struct {
 	registry   key.Key
 	keys, tags func() []key.Key
-	unknown    string // the message for an entry that is not there, which gets its name
+	unknown    string // the message of older versions for an entry that is not there, which gets its name
 }
 
 // Listed accepts one of some names or tags. The value is a string, with a # in front of a tag.
 func Listed(registry key.Key, unknown string, keys, tags func() []key.Key) Type { return listed{registry, keys, tags, unknown} }
 
-func (l listed) Spec() Spec { return Spec{Type: "minecraft:resource_or_tag", Registry: l.registry} }
+func (l listed) Spec() Spec {
+	if l.unknown != "" {
+		return Spec{Type: "minecraft:resource_or_tag_key", Registry: l.registry}
+	}
+	return Spec{Type: "minecraft:resource_or_tag", Registry: l.registry}
+}
 
 func (l listed) parse(r *Reader, _ Source) (any, *Error) {
 	from, prefix := l.keys, ""
@@ -144,10 +148,14 @@ func (l listed) parse(r *Reader, _ Source) (any, *Error) {
 	if failure != nil {
 		return nil, failure
 	}
-	if name := prefix + string(k); slices.Contains(from(), k) {
+	name := prefix + string(k)
+	switch {
+	case slices.Contains(from(), k):
 		return name, nil
-	} else if l.unknown != "" || prefix != "" {
-		return nil, r.fail(cmp.Or(l.unknown, "argument.resource_tag.not_found"), name)
+	case l.unknown != "":
+		return nil, r.fail(l.unknown, name)
+	case prefix != "":
+		return nil, r.fail("argument.resource_tag.not_found", k, l.registry)
 	}
 	return nil, r.fail("argument.resource.not_found", k, l.registry)
 }

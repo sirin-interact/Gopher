@@ -24,6 +24,9 @@ func (c *Commands) addLocate() {
 		return
 	}
 	word := func(name string, biome bool, unknown string) *command.Node {
+		if !c.env.Lang.Has(unknown) {
+			unknown = ""
+		}
 		folder := "worldgen/" + name
 		return command.Word(name).Then(command.Arg(name, command.Listed(key.MC(folder), unknown,
 			func() []key.Key { return c.fileNames(folder, ".json") }, func() []key.Key { return c.fileNames("tags/"+folder, ".json") })).

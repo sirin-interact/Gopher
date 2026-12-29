@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -108,6 +109,7 @@ func (b *Blocks) Brush(w *tick.Level, p geom.BlockPos, side geom.Face, by *entit
 	if table, ok := e.Extra.String("LootTable"); ok {
 		e.Extra.Delete("LootTable")
 		e.Extra.Delete("LootTableSeed")
+		b.env.Feats.Tell(by, feat.Feat{Kind: "minecraft:player_generates_container_loot", Name: key.Key(table)})
 		if list := b.env.Spoils.Roll(w, nil, key.Key(table), &Broken{Pos: p, State: s, Tool: tool, By: by}); len(list) > 0 {
 			d.content.Set(0, list[0])
 		}

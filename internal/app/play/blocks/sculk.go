@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -202,6 +203,9 @@ func (l *level) listen(e *ear, what registry.ID, frequency uint8, at geom.Vec3, 
 // quiet reports whether somebody makes no noise with what it does.
 func (b *Blocks) quiet(by being, what registry.ID) bool {
 	about := b.env.Beings.Describe(by)
+	if about.Sneaking && b.stealthy[what] {
+		b.env.Feats.Tell(by, feat.Feat{Kind: "minecraft:avoid_vibration"})
+	}
 	return !about.Noisy || about.Sneaking && b.stealthy[what]
 }
 

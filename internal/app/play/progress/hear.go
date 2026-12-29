@@ -140,6 +140,20 @@ func (b beings) Consuming(p *entities.Player, st *item.Stack, off bool, left **i
 	return true
 }
 
+func (b beings) Fishing(p *entities.Player, c *entities.Catch) bool {
+	if !b.Listener.Fishing(p, c) {
+		return false
+	}
+	if c.State == entities.CaughtFish || c.State == entities.CaughtEntity {
+		about := Happening{Items: []item.Stack{c.Rod}, Entity: c.Got}
+		if it, ok := c.Got.Logic.(*entities.Item); ok {
+			about.Item = it.Stack
+		}
+		b.s.Happened(p, "minecraft:fishing_rod_hooked", about)
+	}
+	return true
+}
+
 func (b beings) Bending(by, arrow *entity.Entity, x *entities.BowShot) bool {
 	if !b.Listener.Bending(by, arrow, x) {
 		return false

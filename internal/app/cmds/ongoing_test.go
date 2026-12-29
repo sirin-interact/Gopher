@@ -218,3 +218,27 @@ func TestSpreadplayers(t *testing.T) {
 		t.Errorf("four players find room: %q", g.console)
 	}
 }
+
+// guide knows a village and a desert.
+type guide struct{}
+
+func (guide) Locate(_ *tick.Level, _ geom.BlockPos, biome bool, name string, done func(*geom.BlockPos, key.Key)) {
+	switch {
+	case strings.HasPrefix(name, "#"):
+		done(&geom.BlockPos{X: 30, Y: 0, Z: -40}, "minecraft:village_plains")
+	case biome:
+		done(&geom.BlockPos{X: 0, Y: 64, Z: 0}, "minecraft:desert")
+	default:
+		done(nil, "")
+	}
+}
+
+func TestLocate(t *testing.T) {
+	g := gameWith(map[string]string{"data/minecraft/worldgen/structure/mansion.json": "{}", "data/test/worldgen/biome/desert.json": "{}", "data/minecraft/tags/worldgen/structure/village.json": "{}"})
+	c := New(g.env())
+	g.says(t, c, "locate structure mansion", "commands.locate.structure.not_found(minecraft:mansion)")
+	g.says(t, c, "locate structure #village", "commands.locate.structure.success(#minecraft:village (minecraft:village_plains), chat.square_brackets(chat.coordinates(30, ~, -40)), 52)")
+	g.says(t, c, "locate biome test:desert", "commands.locate.biome.success(test:desert, chat.square_brackets(chat.coordinates(0, 64, 0)), 11)")
+	g.says(t, c, "locate structure none", "argument.resource.not_found(minecraft:none, minecraft:worldgen/structure)", "...cture nonecommand.context.here")
+	g.says(t, c, "locate biome #none", "argument.resource_tag.not_found(minecraft:none, minecraft:worldgen/biome)", "...iome #nonecommand.context.here")
+}

@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/play/machine"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -54,7 +55,9 @@ type Env struct {
 	Chained int
 	// Conceals names places that clients must not learn about. It may be nil.
 	Conceals func(*tick.Level, geom.BlockPos) bool
-	Seed     uint64
+	// Feats hears of what players do that advancements ask for.
+	Feats feat.Hear
+	Seed  uint64
 }
 
 type Logger interface {
@@ -112,6 +115,8 @@ type Beings interface {
 	Omen(e *entity.Entity) bool
 	// Dismiss takes a being out of the world, without its loot.
 	Dismiss(e *entity.Entity)
+	// Catch keeps a being from falling any farther.
+	Catch(*entity.Entity)
 	// Push changes the speed of an entity. The client of a player is told.
 	Push(e *entity.Entity, speed geom.Vec3)
 	// Lift moves an entity up a little, so that it does not get stuck in a block that grew.

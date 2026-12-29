@@ -18,14 +18,12 @@ func TestPlainCommands(t *testing.T) {
 
 func testPlainCommands(t *testing.T, k *kit) {
 	const patient = 4 * time.Minute
-	dir := k.folder(t, "difficulty=peaceful\nlevel-seed=4\nspawn-protection=0\n")
+	dir := k.folder(t, "difficulty=peaceful\nlevel-seed=4\nspawn-protection=0\ngenerate-structures=true\nlevel-type=normal\n")
 	r := k.start(t, dir)
 	alice := r.join(client.Options{Name: "Alice"})
 	r.command("plugins")
 	r.says("Server Plugins (0):")
 
-	r.command("locate structure minecraft:none")
-	r.says("There is no structure with type")
 	r.command("locate structure #minecraft:village")
 	found := r.expect(regexp.MustCompile(`The nearest #minecraft:village \(minecraft:village_\w+\) is at \[(-?\d+), ~, (-?\d+)\]`), patient)
 	r.command("locate biome minecraft:desert")

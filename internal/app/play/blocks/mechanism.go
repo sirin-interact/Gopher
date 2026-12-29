@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -567,6 +568,14 @@ func (l *level) bellHit(s state, side face, y float64) bool {
 
 func targetPower(l *level, _ pos, s state, _ face) int { return l.b.table.Get(s, block.Power) }
 
+// whose returns the player who is to blame for an entity, or nil.
+func (l *level) whose(e being) being {
+	if e == nil {
+		return nil
+	}
+	return l.Ents.ByID(l.b.env.Beings.PlayerBehind(e))
+}
+
 func struckTarget(l *level, p pos, s state, by being, side face, at geom.Vec3) {
 	if l.b.table.Is(s, block.Power) || l.waits(p, s) {
 		return
@@ -583,6 +592,7 @@ func struckTarget(l *level, p pos, s state, by being, side face, at geom.Vec3) {
 		off = max(abs(x), abs(y))
 	}
 	power := max(1, ceil(15*min(max((0.5-off)/0.5, 0), 1)))
+	l.b.env.Feats.Tell(l.whose(by), feat.Feat{Kind: "minecraft:target_hit", Entity: by, Number: feat.Num(float64(power))})
 	delay := int32(8)
 	if l.isArrow(by) {
 		delay = 20
@@ -665,4 +675,23 @@ func (l *level) measureDay(p pos, s state) {
 			l.set(p, t.With(s, block.Power, n), notify)
 		}
 	}
+}
+
+const (
+	honeyTop  = 0.9375 // height up to which somebody can slide down at its side
+	honeySide = 0.4375
+)
+
+// slideDown keeps somebody from falling who slides down the side of honey.
+func slideDown(l *level, p pos, s state, e being) {
+	b := &e.Body
+	if b.OnGround || b.Pos.Y > float64(p.Y)+honeyTop-1e-7 {
+		return
+	}
+	far, reach := max(abs(float64(p.X)+0.5-b.Pos.X), abs(float64(p.Z)+0.5-b.Pos.Z)), honeySide+float64(b.Size.Width)/2
+	if far+1e-7 <= reach {
+		return
+	}
+	l.b.env.Beings.Catch(e)
+	l.b.env.Feats.Tell(e, feat.Feat{Kind: "minecraft:slide_down_block", At: &p, State: &s})
 }

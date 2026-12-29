@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -91,6 +92,7 @@ func (s *Entities) unharness(p *Player, e *entity.Entity, m *Mob, slot int, st i
 		at.Y += float64(e.Body.Size.Height) / 2
 		s.DropItem(s.Level(e), at, geom.Vec3{Y: 0.2}, worn, pickedAfter)
 		s.noise(p.Entity, noise.Shear)
+		s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:player_sheared_equipment", Item: worn, Entity: e})
 		s.blunt(p, slot, st, 1)
 		return true
 	}
