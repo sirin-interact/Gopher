@@ -102,7 +102,7 @@ func keysView(_ *API, e *entity.Entity) any {
 	return nil
 }
 
-// packView is the last answer of a client about a resource pack, below 0 before the first one.
+// stuckView is the block that an arrow sticks in.
 func stuckView(_ *API, e *entity.Entity) any {
 	if at, ok := entities.StuckIn(e); ok {
 		return []int32{at.X, at.Y, at.Z}
