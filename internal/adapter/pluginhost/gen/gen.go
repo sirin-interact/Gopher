@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x4fd5d8a78a36b4a8
+const Schema uint64 = 0x9e80cdea7f9c625f
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -5881,6 +5881,7 @@ func eventAsyncPlayerPreLogin(res *msg.Writer, ev event.Event) bool {
 	res.Bool(e.Transferred)
 	res.U8(e.Result)
 	res.Text(e.Kick)
+	res.I32(e.ID)
 	return true
 }
 

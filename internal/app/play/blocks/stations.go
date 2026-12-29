@@ -3,6 +3,7 @@ package blocks
 import (
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -399,7 +400,7 @@ func (l *level) fillFrame(at pos, c *Click) result {
 			}
 		}
 		if at := block.Add(corner, 1, 0, 1); l.b.env.Loud == nil || !l.b.env.Loud(l.Level, "SOUND_END_PORTAL_SPAWN", at) {
-			l.happen(at, "SOUND_END_PORTAL_SPAWN", 0, 0)
+			l.b.env.Audience.Nearby(l.Level, block.Middle(at), l.settings.PortalHeard, 0, &out.WorldEvent{Code: l.b.data.LevelEvents["SOUND_END_PORTAL_SPAWN"], Pos: at})
 		}
 	}
 	return done

@@ -100,8 +100,15 @@ func (p *page) about(world string, r record) {
 	}
 	fmt.Fprintf(p, "  %s was saved by Minecraft %s with %s and now belongs to Minecraft %s.\n", world, r.From, r.Software, r.To)
 	fmt.Fprintf(p, "  Its chunks are converted when they are first needed.\n")
+	p.formats(r)
 	if len(r.Merged) > 0 {
 		fmt.Fprintf(p, "  What was in %s is in the folder %s now, as on Paper.\n", strings.Join(r.Merged, " and "), world)
+	}
+}
+
+func (p *page) formats(r record) {
+	if r.Linear {
+		fmt.Fprintf(p, "  Its files of the Linear format are .mca files now, which every server can read.\n")
 	}
 }
 

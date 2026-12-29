@@ -72,6 +72,8 @@ type World struct {
 	Twins     Twins
 	// OnlyPlayerTeams takes all other beings for ones without a team.
 	OnlyPlayerTeams bool
+	// ToldSigns lets players read why the command of a sign did not work.
+	ToldSigns bool
 	// WindowPause is how many ticks lie between two looks for changes in the windows of players. Less than 1 stands for 1.
 	WindowPause int
 	// AntiXray says which blocks clients do not learn about.
@@ -237,6 +239,7 @@ type Game struct {
 	spawn  *chunks.Ticket
 	people []*person // in the order they joined
 	byBody map[entity.ID]*person
+	saves  savings
 	online []cmds.Player // the same people for commands
 
 	armor        registry.ID // the attribute

@@ -14,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -363,6 +364,30 @@ func TestServer(t *testing.T) {
 func (r *rig) admission(name string) port.Admission {
 	_, _, a := r.admit(name)
 	return a
+}
+
+func TestCookiesAtTheDoor(t *testing.T) {
+	r := newRig(t)
+	answers := make(chan string, 1)
+	r.host.On(event.KindCookieAnswer, func(e event.Event) {
+		x := e.(*event.CookieAnswer)
+		answers <- x.Key + "=" + string(*x.Data)
+	})
+	number := int32(0)
+	r.host.On(event.KindAsyncPlayerPreLogin, func(e event.Event) {
+		x := e.(*event.AsyncPlayerPreLogin)
+		number = x.ID
+		if err := r.api.Core().WhoAskCookie(number, "a:ticket"); err != nil {
+			t.Error(err)
+		}
+		if got := <-answers; got != "a:ticket=42" {
+			t.Errorf("the client answers %q", got)
+		}
+	})
+	if a, err := r.sessions.Admit(r.Context(), port.LoginAttempt{Profile: port.Profile{ID: idFor("Eve"), Name: "Eve"}, Cookie: func(key.Key) ([]byte, error) { return []byte("42"), nil }}); err != nil || !a.OK {
+		t.Errorf("%+v, %v", a, err)
+	}
+	r.wantErr("somebody whose login is over", r.api.Core().WhoAskCookie(number, "a:ticket"), ErrGone)
 }
 
 func TestLogin(t *testing.T) {

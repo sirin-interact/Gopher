@@ -40,6 +40,9 @@ import org.bukkit.inventory.MenuType;
  * What clients do in them is carried out by the official code, on items that are those of the core.
  */
 public final class Menus {
+    private static final int ROW = 9;
+    private static final List<MenuType> CHESTS = List.of(MenuType.GENERIC_9X1, MenuType.GENERIC_9X2, MenuType.GENERIC_9X3,
+            MenuType.GENERIC_9X4, MenuType.GENERIC_9X5, MenuType.GENERIC_9X6);
     /** The core counts its own windows up to 100. */
     private static final int FIRST = 1000;
     private static final int LAST = 1999;
@@ -276,6 +279,16 @@ public final class Menus {
 
     public static Object officialMenuType(MenuType kind) {
         return call(constant(type("core.registries.BuiltInRegistries"), "MENU"), "getValue", Bridges.toOfficial(kind.getKey()));
+    }
+
+    /** Chests are as big as they are, whatever their kind says. */
+    public static Object typeFor(Inventory inventory) {
+        InventoryType kind = inventory.getType();
+        MenuType menu = switch (kind) {
+            case CHEST, ENDER_CHEST, BARREL, PLAYER, CREATIVE -> CHESTS.get(Math.clamp((inventory.getSize() - 1) / ROW, 0, CHESTS.size() - 1));
+            default -> kind.getMenuType();
+        };
+        return menu == null ? null : officialMenuType(menu);
     }
 
     private static InventoryType typeOf(MenuType menu) {
