@@ -402,6 +402,10 @@ class org.bukkit.craftbukkit.potion.CraftPotionUtil
 static net.minecraft.world.effect.MobEffectInstance fromBukkit(org.bukkit.potion.PotionEffect) = Constants.effect
 static org.bukkit.potion.PotionEffect toBukkit(net.minecraft.world.effect.MobEffectInstance) = Constants.effect
 
+class org.bukkit.craftbukkit.CraftParticle
+static net.minecraft.core.particles.ParticleOptions createParticleParam(org.bukkit.Particle, java.lang.Object) = Constants.particle
+static org.bukkit.Particle minecraftToBukkit(net.minecraft.core.particles.ParticleType) = Constants.ofParticle
+
 class org.bukkit.craftbukkit.CraftRegistry
 static RegistryAccess getMinecraftRegistry() = Handles.registries
 
