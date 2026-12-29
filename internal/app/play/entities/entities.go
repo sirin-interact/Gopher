@@ -21,6 +21,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 // Env is what the package needs from the rest of the server. Workers call Items, Rules, Sky and Active at the same time.
@@ -53,6 +54,8 @@ type Env struct {
 	Framed func(e *entity.Entity, st item.Stack)
 	// Parting gives a player who is about to die what it holds in its windows. It may be nil.
 	Parting func(p *Player)
+	// Mourn hears that a being that is no player has died. named says whether somebody gave it a name. It may be nil.
+	Mourn func(e *entity.Entity, named bool, why func() text.Text)
 	// Settings returns what the owner has decided about a level. Nil stands for the usual settings everywhere.
 	Settings func(*tick.Level) Settings
 	// Feats hears of what players do that advancements ask for.

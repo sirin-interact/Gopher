@@ -42,13 +42,23 @@ public final class LogOutput {
         this.framed = framed;
     }
 
+    /** Tells the core something about the log: L and whether plugins want to see its lines, K and N whether it may write one. */
+    void order(char letter, long number) {
+        if (framed) {
+            send(("" + START + letter + SEPARATOR + number + END + '\n').getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
     /** The tag names the plugin or logger and is empty for messages of the server itself. */
     public void write(Level level, String tag, String message, Throwable failure) {
         StringBuilder text = new StringBuilder(message == null ? "null" : message);
         if (failure != null) {
             text.append('\n').append(trace(failure));
         }
-        byte[] record = (framed ? frame(level, tag, text) : line(level, tag, text)).getBytes(StandardCharsets.UTF_8);
+        send((framed ? frame(level, tag, text) : line(level, tag, text)).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private void send(byte[] record) {
         synchronized (out) {
             try {
                 out.write(record);

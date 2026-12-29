@@ -122,7 +122,7 @@ type console struct{ cmds *Commands }
 
 func (console) May(int, string) bool { return true }
 func (console) Name() text.Text      { return text.Plain("Server") }
-func (c console) Send(t text.Text)   { c.cmds.env.Print(c.cmds.env.Lang.Plain(t)) }
+func (c console) Send(t text.Text)   { c.cmds.env.Print(c.cmds.env.Lang.Coded(t)) }
 
 // eye is how high the eyes of an entity are in its present pose, 0 for the console.
 func (c *Commands) eye(e *entity.Entity) float64 {

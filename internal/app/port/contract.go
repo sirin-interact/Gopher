@@ -188,6 +188,7 @@ type AccessList interface { // ops.json, whitelist.json, banned-*.json
 type Access struct {
 	ID, Name, Source, Reason string
 	Level                    int
+	Bypasses                 bool // an operator gets in although the server is full
 	Created, Expires         time.Time
 }
 

@@ -28,6 +28,9 @@ var (
 		"proxies.velocity.online-mode":                     "settings.velocity-support.online-mode",
 		"proxies.velocity.secret":                          "settings.velocity-support.secret",
 		"unsupported-settings.perform-username-validation": "settings.unsupported-settings.perform-username-validation",
+
+		"unsupported-settings.allow-permanent-block-break-exploits": "settings.unsupported-settings.allow-permanent-block-break-exploits",
+		"unsupported-settings.allow-piston-duplication":             "settings.unsupported-settings.allow-piston-duplication",
 	}
 	oldWorlds = func() map[string]string {
 		names := map[string]string{
@@ -65,6 +68,8 @@ var (
 			"fixes.falling-block-height-nerf":                               "falling-block-height-nerf",
 			"fixes.prevent-tnt-from-moving-in-water":                        "prevent-tnt-from-moving-in-water",
 			"fixes.tnt-entity-height-nerf":                                  "tnt-entity-height-nerf",
+			"chunks.delay-chunk-unloads-by":                                 "delay-chunk-unloads-by",
+			"hopper.cooldown-when-full":                                     "hopper.cooldown-when-full",
 			"hopper.disable-move-event":                                     "hopper.disable-move-event",
 			"hopper.ignore-occluding-blocks":                                "hopper.ignore-occluding-blocks",
 			"maps.item-frame-cursor-limit":                                  "map-item-frame-cursor-limit",

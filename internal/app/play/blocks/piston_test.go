@@ -281,6 +281,36 @@ func TestPistonDoesNotDoubleTnt(t *testing.T) {
 	}
 }
 
+func TestPistonDoublesTntWhenTheOwnerWantsIt(t *testing.T) {
+	s := newScene(t).floor()
+	s.l.settings.DoublingPistons = true
+	s.put(p3(0, 1, 0), "piston[facing=east]")
+	s.raw(p3(1, 1, 0), "tnt")
+	s.raw(p3(1, 2, 0), "redstone_block")
+	s.raw(p3(2, 1, 0), "observer[facing=east,powered=true]")
+	s.l.schedule(p3(2, 1, 0), s.l.get(p3(2, 1, 0)), 2)
+	s.put(p3(-1, 1, 0), "redstone_block")
+	s.run(4)
+	s.expect(p3(3, 1, 0), "observer")
+	if s.expect(p3(2, 1, 0), "tnt"); len(s.l.bodies) != 1 {
+		t.Errorf("%d lit TNT", len(s.l.bodies))
+	}
+}
+
+// A piston that takes the place of an extended one gets the order of that one to retract.
+func TestRetractingPistonLeavesOtherBlocksAlone(t *testing.T) {
+	for _, wanted := range []bool{false, true} {
+		s := newScene(t).floor()
+		s.l.settings.BreakingPistons = wanted
+		s.raw(p3(0, 1, 0), "piston[facing=up,extended=true]")
+		s.raw(p3(1, 1, 0), "bedrock")
+		s.l.announce(p3(0, 1, 0), s.l.get(p3(0, 1, 0)), pistonPulls, uint8(geom.Up))
+		s.raw(p3(0, 1, 0), "piston[facing=east]")
+		s.run(4)
+		s.expect(p3(1, 1, 0), map[bool]string{false: "bedrock", true: "air"}[wanted])
+	}
+}
+
 // guard forbids pistons to touch some places.
 type guard struct {
 	Quiet

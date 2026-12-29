@@ -70,7 +70,7 @@ func (network) Dispatch()                                    {}
 func (network) Serve(ctx context.Context, _ port.Door) error { <-ctx.Done(); return nil }
 
 func usualWorld() World {
-	return World{Simulation: 2, Reach: func(registry.ID) int32 { return 5 }, Beings: entities.Usual(), Blocks: blocks.Usual()}
+	return World{Simulation: 2, Linger: 200, Reach: func(registry.ID) int32 { return 5 }, Beings: entities.Usual(), Blocks: blocks.Usual()}
 }
 
 // disk is what survives a restart.
@@ -221,7 +221,7 @@ func start(t *testing.T, d *disk, change func(*Options)) *rig {
 				Sessions: session.Settings{Max: 20, View: 3, Simulation: 2, Autosave: 20}, SaveEvery: 1000,
 				World:   func(key.Key, string) World { return usualWorld() },
 				OpLevel: 4, Chained: -1, Known: func(string) (port.Profile, bool) { return port.Profile{}, false },
-				Reload: func() error { return nil }, Permissions: &cmds.Permissions{},
+				Relist: func() error { return nil }, Permissions: &cmds.Permissions{},
 			}
 			if change != nil {
 				change(&o)

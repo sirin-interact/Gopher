@@ -53,6 +53,7 @@ type Env struct {
 	Saver       Saver
 	Stop        func()
 	Restart     func()
+	Settings    Settings
 	Plugins     Plugins
 	Forced      Forced
 	Pace        Pace
@@ -296,4 +297,9 @@ func units(s string) int {
 		n += utf16.RuneLen(r)
 	}
 	return n
+}
+
+// Reconfigure changes who reads what the console does, and the answer to a command that nobody knows.
+func (c *Commands) Reconfigure(discreet bool, unknown *text.Text) {
+	c.env.Discreet, c.env.Unknown = discreet, unknown
 }

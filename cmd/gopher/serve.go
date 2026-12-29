@@ -72,11 +72,15 @@ type site struct {
 	game       *game.Game       // belongs to the tick goroutine
 	running    atomic.Bool      // ticks have begun
 	returns    atomic.Bool      // the script for a restart runs at the end
+	left       atomic.Bool      // it does already
+	returning  atomic.Pointer[comeback]
+	adopt      func(*config.Config) error // takes over other settings, on the tick goroutine
 }
 
 // serve runs the server until it is told to stop and returns the exit code.
 func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *terminal) (code int, err error) {
 	s := &site{line: line, settings: settings, agreed: agreed, terminal: t, log: t.logger}
+	s.returning.Store(&comeback{settings.RestartScript, settings.RestartOnCrash})
 	warnAbout(settings, s.log)
 	plan, shares, err := divideMemory(line, plugins, s.log)
 	if err != nil {
@@ -114,6 +118,7 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 		CrashDir: filepath.Join(".gopher", "crash"),
 		Exit: func(code int) {
 			t.output.Flush(flushTimeout)
+			s.comeBack(code)
 			os.Exit(code)
 		},
 		Watchdog: watchdog(settings.Timeout),
@@ -150,9 +155,7 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 	s.server.Engine().Post(func() { s.running.Store(true) })
 	go readCommands(t.screen.Lines(), s.execute)
 	code = s.server.Run(context.Background())
-	if s.returns.Load() {
-		s.startAgain()
-	}
+	s.comeBack(code)
 	return code, nil
 }
 
@@ -221,7 +224,7 @@ func (s *site) listenRemote(execute func(context.Context, string) string) *remot
 		s.log.Warnf("enable-rcon is true but rcon.password is empty, so RCON stays off")
 		return nil
 	}
-	l, err := net.Listen("tcp", net.JoinHostPort(s.settings.Host, strconv.Itoa(int(o.Port))))
+	l, err := net.Listen("tcp", net.JoinHostPort(o.Host, strconv.Itoa(int(o.Port))))
 	if err != nil {
 		s.log.Warnf("RCON stays off: %v", err)
 		return nil
@@ -243,7 +246,7 @@ func (s *site) listenQuery() *net.UDPConn {
 	if !o.Enabled {
 		return nil
 	}
-	c, err := net.ListenPacket("udp", net.JoinHostPort(s.settings.Host, strconv.Itoa(int(o.Port))))
+	c, err := net.ListenPacket("udp", net.JoinHostPort(o.Host, strconv.Itoa(int(o.Port))))
 	if err != nil {
 		s.log.Warnf("The query port stays closed: %v", err)
 		return nil

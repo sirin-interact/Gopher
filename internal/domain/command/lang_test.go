@@ -70,3 +70,19 @@ func TestTranslate(t *testing.T) {
 		t.Error("escaped percent signs")
 	}
 }
+
+func TestCoded(t *testing.T) {
+	l := &Lang{messages: map[string]string{"greet": "Hi %s!"}}
+	red := func(value string) *nbt.Compound { return nbt.NewCompound().Put("text", value).Put("color", "red") }
+	for want, v := range map[string]any{
+		"plain":                      "plain",
+		"§cred§r":                    red("red"),
+		"§e§lHi §r§c§lAlex§r§e§l!§r": nbt.NewCompound().Put("translate", "greet").Put("color", "yellow").Put("bold", int8(1)).Put("with", nbt.NewList(nbt.CompoundKind, red("Alex"))),
+		"§x§1§2§a§b§c§dhex§r":        nbt.NewCompound().Put("text", "hex").Put("color", "#12abcd"),
+		"§cone§rtwo":                 nbt.NewCompound().Put("text", "").Put("extra", nbt.NewList(nbt.CompoundKind, red("one"), nbt.NewCompound().Put("text", "two"))),
+	} {
+		if got := l.Coded(text.Text{Value: v}); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}

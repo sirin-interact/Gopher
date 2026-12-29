@@ -373,6 +373,8 @@ commands.scoreboard.players.set.success.single 3
 commands.seed.success 1
 commands.setblock.failed 0
 commands.setblock.success 3
+commands.setidletimeout.success 1
+commands.setidletimeout.success.disabled 0
 commands.setworldspawn.success 6
 commands.spawnpoint.success.multiple 7
 commands.spawnpoint.success.single 7

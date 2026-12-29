@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"net/netip"
 	"sync"
 	"sync/atomic"
@@ -52,7 +51,7 @@ func New(level int) (*Hub, error) {
 }
 
 // Accept returns the connection that the server has to use instead of tcp, or nil when it can use tcp itself.
-func (h *Hub) Accept(ctx context.Context, tcp *net.TCPConn, remote netip.AddrPort) (*Conn, error) {
+func (h *Hub) Accept(ctx context.Context, tcp Socket, remote netip.AddrPort) (*Conn, error) {
 	send := h.send.Load()
 	if send == nil {
 		return nil, nil

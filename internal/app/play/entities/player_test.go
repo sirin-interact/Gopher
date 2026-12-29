@@ -386,7 +386,7 @@ func TestDeathMessages(t *testing.T) {
 	p, _ := b.join("Anna", 0.5, 64, 0.5)
 	q, _ := b.join("Bela", 3.5, 64, 0.5)
 	name := func(src Source) (string, int) {
-		c := b.deathMessage(p, src).Value.(*nbt.Compound)
+		c := b.deathMessage(p.Entity, &p.Living, src).Value.(*nbt.Compound)
 		key, _ := c.String("translate")
 		with, _ := c.List("with")
 		return key, with.Len()

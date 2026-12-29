@@ -18,10 +18,13 @@ const javaDate = "Mon Jan 02 15:04:05 MST 2006"
 // WriteMissing creates files that do not exist and appends missing settings to server.properties. Nothing that is there changes.
 func (c *Config) WriteMissing() error {
 	err := c.appendProperties()
+	world := settings{warnf: c.opt.Log.Warnf}
+	world.world(c.Properties)
+	if !atLeast(c.opt.Version, "26.4") {
+		return errors.Join(err, c.createOld(world.known))
+	}
 	// Files for the settings of bukkit.yml and spigot.yml would make Paper ignore the old ones.
-	if !c.hasOld && atLeast(c.opt.Version, "26.4") {
-		world := settings{warnf: c.opt.Log.Warnf}
-		world.world(c.Properties)
+	if !c.hasOld {
 		if !c.hasGlobal {
 			known := slices.Clone(c.global.known)
 			for i := range known {
@@ -29,9 +32,9 @@ func (c *Config) WriteMissing() error {
 					known[i].value = c.Nether
 				}
 			}
-			err = errors.Join(err, c.create(c.paperFile("paper-global.yml"), globalVersion, known))
+			err = errors.Join(err, c.create(c.paperFile("paper-global.yml"), globalVersion, withUnsupported(known, unsupported.global)))
 		}
-		err = errors.Join(err, c.create(c.paperFile("paper-world-defaults.yml"), worldVersion, world.known))
+		err = errors.Join(err, c.create(c.paperFile("paper-world-defaults.yml"), worldVersion, withUnsupported(world.known, unsupported.world)), c.createCommands())
 	}
 	return err
 }
@@ -70,9 +73,17 @@ func (c *Config) missingProperties(old []byte) []byte {
 		b = fmt.Appendf(b, "#Minecraft server properties%s", end)
 	}
 	present := parseProperties(old)
-	for _, s := range c.properties.known {
+	known := withUnsupported(slices.Clone(c.properties.known), unsupported.properties)
+	for _, s := range append(known, silentProperties...) {
+		if slices.Contains(newProperties, s.key) && !atLeast(c.opt.Version, "26.4") {
+			continue
+		}
 		if child(present, s.key) == nil {
-			b = append(appendProperty(b, s.key, fmt.Sprint(s.value)), end...)
+			value := fmt.Sprint(s.value)
+			if n, ok := s.value.(*yaml.Node); ok {
+				value = n.Value
+			}
+			b = append(appendProperty(b, s.key, value), end...)
 		}
 	}
 	if len(b) == 0 || len(old) == 0 {
@@ -89,7 +100,14 @@ func (c *Config) missingProperties(old []byte) []byte {
 }
 
 func (c *Config) create(name string, version int, known []setting) error {
-	root := map[string]any{"_version": version}
+	return c.createSettings(name, "", "_version", version, known)
+}
+
+func (c *Config) createSettings(name, about, versionName string, version int, known []setting) error {
+	root := map[string]any{}
+	if versionName != "" {
+		root[versionName] = version
+	}
 	for _, s := range known {
 		put(root, strings.Split(s.key, "."), s.value)
 	}
@@ -103,7 +121,7 @@ func (c *Config) create(name string, version int, known []setting) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("config: %w", err)
 	}
-	return createFile(path, text.String())
+	return createFile(path, about+text.String())
 }
 
 func put(root map[string]any, path []string, value any) {
@@ -127,8 +145,11 @@ func createFile(path, content string) error {
 }
 
 func replaceFile(path, content string) error {
-	temporary := path + ".tmp"
-	f, err := os.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	temporary, mode := path+".tmp", fs.FileMode(0o644)
+	if about, err := os.Stat(path); err == nil {
+		mode = about.Mode().Perm() // it may hold passwords
+	}
+	f, err := os.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
 	if err != nil {
 		return fmt.Errorf("config: %w", err)
 	}
