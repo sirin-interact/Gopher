@@ -138,8 +138,8 @@ func TestWorldsShareTheTimeWhenTheOwnerWantsIt(t *testing.T) {
 	r.do(func() {
 		r.opt.SharedTime = true
 		main := r.main()
-		(timepiece{r.Game}).SetClock(main.level, main.clock, cmds.Clock{Ticks: 13000, Rate: 1})
-		if at := (timepiece{r.Game}).Clock(l, r.land(l).clock).Ticks; at != 13000 {
+		(timepiece{Game: r.Game}).SetClock(main.level, main.clock, cmds.Clock{Ticks: 13000, Rate: 1})
+		if at := (timepiece{Game: r.Game}).Clock(l, r.land(l).clock).Ticks; at != 13000 {
 			t.Errorf("the time of the arena is %d", at)
 		}
 	})
