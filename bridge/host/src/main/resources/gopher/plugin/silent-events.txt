@@ -1,4 +1,3 @@
-com.destroystokyo.paper.event.brigadier.AsyncPlayerSendSuggestionsEvent
 com.destroystokyo.paper.event.entity.CreeperIgniteEvent
 com.destroystokyo.paper.event.entity.EnderDragonFireballHitEvent
 com.destroystokyo.paper.event.entity.EnderDragonFlameEvent
@@ -23,11 +22,6 @@ com.destroystokyo.paper.event.entity.WitchConsumePotionEvent
 com.destroystokyo.paper.event.entity.WitchReadyPotionEvent
 com.destroystokyo.paper.event.entity.WitchThrowPotionEvent
 com.destroystokyo.paper.event.player.IllegalPacketEvent
-com.destroystokyo.paper.event.player.PlayerHandshakeEvent
-com.destroystokyo.paper.event.profile.FillProfileEvent
-com.destroystokyo.paper.event.profile.LookupProfileEvent
-com.destroystokyo.paper.event.profile.PreFillProfileEvent
-com.destroystokyo.paper.event.profile.PreLookupProfileEvent
 io.papermc.paper.event.block.BellRevealRaiderEvent
 io.papermc.paper.event.block.BlockBreakProgressUpdateEvent
 io.papermc.paper.event.block.DragonEggFormEvent
@@ -55,10 +49,6 @@ io.papermc.paper.event.entity.WardenAngerChangeEvent
 io.papermc.paper.event.entity.WaterBottleSplashEvent
 io.papermc.paper.event.inventory.PrepareHopperTransferEvent
 io.papermc.paper.event.inventory.TradeResultUpdateEvent
-io.papermc.paper.event.packet.ClientTickEndEvent
-io.papermc.paper.event.packet.UncheckedSignChangeEvent
-io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent
-io.papermc.paper.event.player.PlayerAdvancementRevokeEvent
 io.papermc.paper.event.player.PlayerSignCommandPreprocessEvent
 io.papermc.paper.event.player.PlayerToggleEntityAgeLockEvent
 io.papermc.paper.event.server.AsyncServerDataFixerRemoveBlockEntityEvent

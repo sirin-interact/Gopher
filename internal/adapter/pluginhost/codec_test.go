@@ -60,6 +60,7 @@ var everyEvent = []event.Event{
 	&event.DeepSleep{}, &event.StopUsing{}, &event.Cooldown{}, &event.ShieldDisable{}, &event.ReadyArrow{}, &event.PlayerThrow{}, &event.PreAttack{},
 	&event.AttackReset{}, &event.ClientOptions{}, &event.BedFail{}, &event.Harvest{}, &event.FlowerPot{}, &event.ShearBlock{}, &event.OrbPause{},
 	&event.FailMove{}, &event.GearSwap{}, &event.Exhaustion{}, &event.LoadCrossbow{}, &event.ChatDecorate{}, &event.Tracking{},
+	&event.PlayerHandshake{}, &event.AdvancementRevoke{}, &event.AdvancementUndone{}, &event.SignText{}, &event.ClientTick{}, &event.WordsSend{},
 	&event.TickEnd{}, &event.HostReport{},
 }
 

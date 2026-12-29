@@ -146,6 +146,10 @@ func (s *Service) Status(ctx context.Context, q port.StatusQuery) port.StatusRep
 	return r
 }
 
+func (s *Service) Greeter() func(context.Context, *port.Greeting) (bool, error) {
+	return s.events.Greeter()
+}
+
 // Names lists the players for programs that ask for them, without those who want no mention.
 func (s *Service) Names() (names []string) {
 	if s.Settings().Anonymous {
