@@ -83,6 +83,9 @@ func TestCommandBlocksOfEveryVersion(t *testing.T) {
 		if n := r.beings("armor_stand"); n != 1 {
 			t.Errorf("there are %d armor stands", n)
 		}
+		if n, _ := run("give @p minecraft:stone").Int32("SuccessCount"); n != 1 {
+			t.Error("a block does not find the closest player")
+		}
 		h.run = func(sender int32) {
 			about, err := h.core.SenderBlock(sender)
 			if err != nil || about == nil || about.Block != at || plain(about.Name) != `"@"` {

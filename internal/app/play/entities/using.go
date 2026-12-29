@@ -104,6 +104,7 @@ func (s *Entities) begin(p *Player, u using) bool {
 	p.using = u
 	p.SetFlag(s.known.living, usesItem, true)
 	p.SetFlag(s.known.living, otherHand, u.off)
+	s.noise(p.Entity, noise.UseStart)
 	return true
 }
 
@@ -112,6 +113,7 @@ func (s *Entities) StopUsing(p *Player) {
 	if p.using.what != idle {
 		p.using = using{}
 		p.SetFlag(s.known.living, usesItem|otherHand, false)
+		s.noise(p.Entity, noise.UseFinish)
 	}
 }
 
@@ -178,11 +180,6 @@ func (s *Entities) tickUsing(p *Player) {
 // --- meals and drinks ---------------------------------------------------------------------------------------------------
 
 func (s *Entities) consume(p *Player, off bool, st item.Stack) bool {
-	if s.compoundPart(st, foodPart) != nil {
-		s.noise(p.Entity, noise.Eat)
-	} else {
-		s.noise(p.Entity, noise.Drink)
-	}
 	if food := s.compoundPart(st, foodPart); food != nil {
 		always, _ := food.Bool("can_always_eat")
 		if !always && p.Food.Level >= fullFood && !p.Abilities.Invulnerable {
@@ -252,6 +249,11 @@ func (s *Entities) finishMeal(p *Player) {
 		}
 	}
 	s.coolDown(p, st)
+	if way, _ := s.compoundPart(eaten, consumablePart).String("animation"); way == "drink" {
+		s.noise(p.Entity, noise.Drink)
+	} else {
+		s.noise(p.Entity, noise.Eat)
+	}
 	s.digestMeal(p, eaten)
 }
 

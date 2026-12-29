@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -82,6 +83,52 @@ func TestBeingsMakeNoise(t *testing.T) {
 	if len(b.byClass("ExperienceOrb")) != 0 {
 		t.Error("the experience is there twice")
 	}
+}
+
+func TestHandsMakeNoise(t *testing.T) {
+	b := newMeadow(t, nil)
+	ground := &listeningGround{}
+	b.SetFeeling(ground)
+	p, _ := b.join("Anna", 2.5, 64, 2.5)
+	b.pass(2)
+	makes := func(what string, want []noise.Event, f func()) {
+		t.Helper()
+		ground.heard = nil
+		if f(); !slices.Equal(ground.heard, want) {
+			t.Errorf("%s makes the noises %v, want %v", what, ground.heard, want)
+		}
+	}
+	b.hold(p, "bread", 2)
+	makes("bread with a full stomach", nil, func() { b.UseItem(p, false) })
+	p.Food.Level = 10
+	makes("a meal", []noise.Event{noise.UseStart, noise.UseFinish, noise.Eat}, func() {
+		b.UseItem(p, false)
+		b.pass(33)
+	})
+	makes("an interrupted meal", []noise.Event{noise.UseStart, noise.UseFinish}, func() {
+		b.UseItem(p, false)
+		b.Release(p)
+	})
+	p.Inventory.Set(p.Held, b.potion("potion", "swiftness"))
+	makes("a drink", []noise.Event{noise.UseStart, noise.UseFinish, noise.Drink}, func() {
+		b.UseItem(p, false)
+		b.pass(33)
+	})
+	b.hold(p, "iron_chestplate", 1)
+	makes("another item in the hand", nil, func() { b.pass(2) })
+	makes("armor", []noise.Event{noise.Equip}, func() {
+		b.UseItem(p, false)
+		b.pass(2)
+	})
+	makes("armor that is taken off", []noise.Event{noise.Unequip}, func() {
+		p.Inventory.Set(inventorySlots[Chest], item.Stack{})
+		b.pass(2)
+	})
+	cow := b.Spawn(b.level, b.Types.ID("minecraft:cow"), geom.Vec3{X: 3.5, Y: 64, Z: 2.5}, Summoned)
+	b.hold(p, "bucket", 1)
+	makes("milking", []noise.Event{noise.Interact}, func() { b.Interact(p, cow, Touch{}) })
+	b.hold(p, "shield", 1)
+	makes("a shield on a cow", nil, func() { b.Interact(p, cow, Touch{}) })
 }
 
 func TestShriekersCountTheirWarnings(t *testing.T) {
