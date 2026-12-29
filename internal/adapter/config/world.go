@@ -144,6 +144,7 @@ type Behavior struct {
 	ZombiesHuntVillagers            bool
 	OnlyPlayersCollide              bool
 	ShotsKeepSpeed                  bool    // projectiles get the speed of whoever shoots them
+	PearlsStay                      bool    // in the world when their player leaves, and load no land
 	LeashLength                     float64 // blocks at which one breaks
 	BabyZombieSpeed                 float64
 	TrapHorseChance                 float64 // for each point of difficulty
@@ -322,6 +323,7 @@ func (s *settings) behavior() Behavior {
 		ZombiesHuntVillagers: s.flag(acts+"zombie-aggressive-towards-villager", true),
 		OnlyPlayersCollide:   s.flag("collisions.only-players-collide", false),
 		ShotsKeepSpeed:       !s.flag("misc.disable-relative-projectile-velocity", false),
+		PearlsStay:           s.flag("misc.legacy-ender-pearl-behavior", false),
 		LeashLength:          s.decimalOr("misc.max-leash-distance", byGame, 12),
 		BabyZombieSpeed:      s.decimal(acts+"baby-zombie-movement-modifier", 0.5),
 		TrapHorseChance:      s.decimalOr(spawns+"skeleton-horse-thunder-spawn-chance", byGame, 0.01),

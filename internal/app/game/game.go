@@ -270,6 +270,7 @@ func New(o Options) (*Game, error) {
 	o.Engine.AddSerial(tick.Resting(system{"functions", g.turnFunctions}))
 	o.Engine.AddSerial(tick.Resting(system{"clocks, weather and borders", g.turnSky}))
 	o.Engine.AddSerial(system{"sleepers", g.turnNight})
+	o.Engine.AddSerial(system{"ender pearls", g.turnPearls})
 	if g.api != nil {
 		g.api.Install(o.Engine)
 	}

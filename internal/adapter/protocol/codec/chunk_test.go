@@ -279,7 +279,7 @@ func (s signData) ClientData() *nbt.Compound { return s.text }
 func TestChunkRoundTrip(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
 	for _, f := range releases {
-		for _, sections := range []int{1, 8, 16, 24, 31} {
+		for _, sections := range []int{1, 8, 16, 24, 31, 44, 60} {
 			for _, biomes := range []int{3, 68, 300} {
 				want := randomChunk(r, sections, f.biomeCells, biomes)
 				if f.protocol < 775 {
@@ -322,7 +322,7 @@ func TestChunkBlockEntities(t *testing.T) {
 	if expected := []parsedEntity{{58, -64, 1, nil}, {255, 0, 7, nil}, {0, 65, 7, text}}; !reflect.DeepEqual(got, expected) {
 		t.Errorf("got %v", got)
 	}
-	c.Dim.Sections = 32
+	c.Dim.Sections = 64
 	if _, err := codec.AppendChunk(nil, c); err == nil {
 		t.Error("a world without room for its height maps was accepted")
 	}

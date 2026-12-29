@@ -12,8 +12,8 @@ var ErrFull = errors.New("world: no memory left for sections")
 // Volume is the number of cells of a section.
 const Volume = 4096
 
-// maxSections is what 9 bits per height map entry allow.
-const maxSections = 31
+// MaxSections is what light can count: 64 with the two that carry only light and the ones above and below them.
+const MaxSections = 60
 
 const refShift = 6
 
@@ -50,8 +50,8 @@ func (m *memory) at(r Ref) unsafe.Pointer { return unsafe.Add(m.base, uintptr(r)
 
 // Bind connects the dimension to its memory and block states. It must run before the first column is made.
 func (d *Dimension) Bind(slots Slots, states *States) error {
-	if d.Sections < 1 || d.Sections > maxSections {
-		return fmt.Errorf("world: dimension %s has a height of %d blocks, supported are 16 to %d", d.Key, d.Sections*16, maxSections*16)
+	if d.Sections < 1 || d.Sections > MaxSections {
+		return fmt.Errorf("world: dimension %s has a height of %d blocks, supported are 16 to %d", d.Key, d.Sections*16, MaxSections*16)
 	}
 	if d.MinY&15 != 0 {
 		return fmt.Errorf("world: dimension %s starts at y %d, which is not a multiple of 16", d.Key, d.MinY)

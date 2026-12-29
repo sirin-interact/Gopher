@@ -131,6 +131,7 @@ type Worlds interface {
 
 type About struct {
 	Name   string
+	Kind   key.Key // the dimension of the game that it is like, or its own name
 	ID     [16]byte
 	Seed   int64
 	Folder string

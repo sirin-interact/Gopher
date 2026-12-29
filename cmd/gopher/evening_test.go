@@ -241,7 +241,7 @@ func (p *party) fights(g *guest) {
 	g.must("hold the sword", g.Hold(g.slotOf("minecraft:iron_sword")-firstHotbar))
 	p.summons(g, "zombie", -3, `{IsBaby:0b,DeathLootTable:"minecraft:empty",equipment:{head:{id:"minecraft:leather_helmet",count:1}},drop_chances:{head:0.0f}}`)
 	g.slays(g.finds("minecraft:zombie"))
-	g.until("experience", func() bool { return len(g.near("minecraft:experience_orb")) == 0 })
+	g.until("experience", g.tookOrbs)
 	p.tells(g, "effect give", "minecraft:instant_health 1 10")
 	g.until("health", func() bool { return g.Health() == 20 })
 }

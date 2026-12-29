@@ -35,6 +35,7 @@ func beingsOf(w *config.World, dim key.Key) entities.Settings {
 	how := &w.Behavior
 	s.DullCaged, s.DullSwim, s.StillStands, s.NoCrits, s.KeepSprint = how.NerfSpawnerMobs, how.NerfedMobsSwim, !how.ArmorStandsTick, !how.PlayerCrits, !how.AttacksEndSprint
 	s.MildZombies, s.OnlyPlayersPush, s.LooseShots, s.CountAll = !how.ZombiesHuntVillagers, how.OnlyPlayersCollide, !how.ShotsKeepSpeed, w.Spawning.CountAll
+	s.LoosePearls = how.PearlsStay
 	s.Lead, s.BabySpeed, s.TrapOdds, s.FlatMerge, s.MostInOrb = how.LeashLength, how.BabyZombieSpeed, how.TrapHorseChance, how.ItemsMergeFlat, int32(how.MostExperience)
 	s.HangingCheck, s.BiteLeast, s.BiteMost = int32(how.HangingCheck), int32(how.FishingLeast), int32(how.FishingMost)
 	s.Slimes = entities.Slimes{Everywhere: how.Slimes.Everywhere, Salt: int64(how.Slimes.Salt), Deep: how.Slimes.ChunkHigh, Low: how.Slimes.SurfaceLow, High: how.Slimes.SurfaceHigh}

@@ -21,6 +21,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/platform/log"
 )
 
 const (
@@ -72,6 +73,27 @@ func dimensionsOf(d *registry.Data, kind key.Key, settings string, warnf func(st
 	}
 	generator.Put("settings", layers)
 	return dimensions
+}
+
+// addedDimensions returns the dimensions that datapacks have, in the form of the settings of a world.
+func addedDimensions(d *registry.Data, logger log.Logger) *nbt.Compound {
+	found := nbt.NewCompound()
+	for _, path := range d.Dir("data/") {
+		space, rest, _ := strings.Cut(strings.TrimPrefix(path, "data/"), "/")
+		name, ours := strings.CutPrefix(rest, "dimension/")
+		name, isJSON := strings.CutSuffix(name, ".json")
+		if !ours || !isJSON {
+			continue
+		}
+		file, _ := d.File(path)
+		v, err := versionpack.NBT(file)
+		if entry, ok := v.(*nbt.Compound); err == nil && ok && entry.Has("type") && entry.Has("generator") {
+			found.Put(space+":"+name, entry)
+			continue
+		}
+		logger.Errorf("The dimension %s:%s of a datapack stays closed, because its file has no type and no generator, %v", space, name, err)
+	}
+	return found
 }
 
 func presetOf(d *registry.Data, kind key.Key) (*nbt.Compound, error) {

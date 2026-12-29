@@ -61,7 +61,7 @@ func (l layout) root(dim key.Key) string {
 		return l.dir + "_the_end"
 	}
 	namespace, path := split(dim)
-	return l.dir + "_" + namespace + "_" + strings.ReplaceAll(path, "/", "_")
+	return l.dir + "_" + namespace + "_" + filepath.FromSlash(path)
 }
 
 func (l layout) folder(dim key.Key) string {

@@ -396,7 +396,8 @@ func tryVotes(e *outsider) {
 func tryChannels(e *outsider) {
 	for _, permission := range []string{"channel.global", "channel.global.see", "channel.global.speak", "whisper", "whisper.send", "whisper.receive", "whisper.reply"} {
 		e.command("lp group default permission set carbon." + permission + " true")
-		e.says("Set carbon." + permission + " to true for default")
+		// LuckPerms has no texts for a moment while it loads its translations again after the start.
+		e.expect(regexp.MustCompile(`Set carbon\.`+regexp.QuoteMeta(permission)+` to true for default|luckperms\.command\.generic\.permission\.set`), patience)
 	}
 	e.begin()
 	e.alice.must("chat", e.alice.Chat("in style"))

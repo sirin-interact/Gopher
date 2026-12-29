@@ -632,7 +632,7 @@ func (x *atlas) About(l *tick.Level) About {
 	if l.Index < 2 {
 		name = [...]string{"world", "world_nether"}[l.Index]
 	}
-	return About{Name: name, ID: x.info.WorldIDs[l.Dim.Key], Seed: 42, Folder: "world", Type: "flat", Spawn: x.ether.spawn, Look: x.info.SpawnRot}
+	return About{Name: name, Kind: l.Dim.Key, ID: x.info.WorldIDs[l.Dim.Key], Seed: 42, Folder: "world", Type: "flat", Spawn: x.ether.spawn, Look: x.info.SpawnRot}
 }
 
 func (x *atlas) Values(l *tick.Level) (*nbt.Compound, bool) {

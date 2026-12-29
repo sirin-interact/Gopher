@@ -308,6 +308,7 @@ honoured world fixes.prevent-tnt-from-moving-in-water true
 honoured world hopper.ignore-occluding-blocks true
 honoured world misc.disable-relative-projectile-velocity true
 honoured world misc.disable-sprint-interruption-on-attack true
+honoured world misc.legacy-ender-pearl-behavior true
 honoured world misc.max-leash-distance 417
 honoured world tick-rates.hanging-entity-check 417
 honoured world tick-rates.mob-spawner 417

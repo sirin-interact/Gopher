@@ -112,7 +112,6 @@ misc:
   allow-remote-ender-dragon-respawning: false
   alternate-current-update-order: HORIZONTAL_FIRST_OUTWARD
   disable-end-credits: false
-  legacy-ender-pearl-behavior: false
   redstone-implementation: VANILLA
   show-sign-click-command-failure-msgs-to-player: false
   sound-radius:
