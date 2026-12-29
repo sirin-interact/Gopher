@@ -216,6 +216,8 @@ type Game struct {
 	lands  []*land // by level index
 	spawn  *chunks.Ticket
 	people []*person // in the order they joined
+	turn   []*person // buffer
+	quiet  []bool    // by turn, those for whom there is nothing to do at the end of a tick
 	byBody map[entity.ID]*person
 	online []cmds.Player // the same people for commands
 
@@ -302,7 +304,7 @@ func New(o Options) (*Game, error) {
 	g.blocks.Install(o.Engine, o.Pool.Workers())
 	g.entities.Install(o.Engine, o.Pool.Workers())
 	o.Engine.AddCommit(tick.BlockEntities, system{"portals", g.turnPortals})
-	o.Engine.AddCommit(tick.BlockEntities, system{"windows", g.turnPeople})
+	o.Engine.AddCommit(tick.BlockEntities, evenings{g})
 	o.Engine.AddCommit(tick.BlockEntities, system{"scoreboards", g.turnBoards})
 	o.Engine.AddCommit(tick.BlockEntities, system{"maps", g.atlas.Turn})
 	o.Engine.AddEnd(system{"level data", g.levels.autosave})

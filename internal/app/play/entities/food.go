@@ -1,6 +1,9 @@
 package entities
 
-import "github.com/sirin-interact/gopher/internal/domain/nbt"
+import (
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+)
 
 // Food is how well a player is fed.
 type Food struct {
@@ -24,6 +27,8 @@ const (
 	sprintJumpCost = float32(0.2)
 	sprintCost     = float32(0.1) // per block
 	swimCost       = float32(0.01)
+
+	regeneration key.Key = "minecraft:natural_health_regeneration"
 )
 
 var fed = Food{Level: fullFood, Saturation: 5}
@@ -66,7 +71,7 @@ func (s *Entities) Feed(p *Player, points int32, saturation float32) {
 
 func (s *Entities) digest(r *room, p *Player) {
 	f, difficulty := &p.Food, s.env.Rules.Difficulty(r.Level)
-	regenerates := s.rule(r.Level, "minecraft:natural_health_regeneration")
+	regenerates := s.rule(r.Level, regeneration)
 	if difficulty == peaceful && regenerates {
 		if p.Age%peacefulHeal == 0 {
 			s.Heal(p.Entity, 1, Peaceful)

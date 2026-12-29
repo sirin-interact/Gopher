@@ -1,0 +1,55 @@
+package game
+
+import "github.com/sirin-interact/gopher/internal/app/tick"
+
+// evenings is the system at the end of the simulation, so that clients hear of everything that changed in this tick. The workers
+// find out for whom there is nothing to do.
+type evenings struct{ *Game }
+
+const peoplePerItem = 32
+
+func (evenings) Name() string { return "windows" }
+
+func (g evenings) Items(*tick.Tick) int {
+	g.turn = append(g.turn[:0], g.people...)
+	g.quiet = append(g.quiet[:0], make([]bool, len(g.turn))...)
+	return (len(g.turn) + peoplePerItem - 1) / peoplePerItem
+}
+
+func (g evenings) Ahead(_ *tick.Tick, _, item int) {
+	for i := item * peoplePerItem; i < min((item+1)*peoplePerItem, len(g.turn)); i++ {
+		g.quiet[i] = g.rests(g.turn[i])
+	}
+}
+
+func (g evenings) Run(*tick.Tick) {
+	if len(g.turn) > 0 {
+		g.progress.Begin(g.now)
+	}
+	for i, p := range g.turn { // a plugin may kick somebody
+		if !g.quiet[i] {
+			g.endTurn(p)
+		}
+	}
+	clear(g.turn)
+}
+
+// rests reports whether endTurn has nothing to do for somebody, and changes nothing else than how long that goes on.
+func (g *Game) rests(p *person) bool {
+	return p.alive() && p.session != nil && !p.session.Gone() && p.camera.of == 0 && !p.body.Strays() && g.burns(p) == 0 && p.screen.Idle() && g.progress.Idles(p.body, g.now)
+}
+
+func (g *Game) endTurn(p *person) {
+	if p.alive() {
+		g.burnBeyond(p)
+	}
+	if p.session != nil && !p.session.Gone() {
+		g.turnCamera(p)
+	}
+	if p.body.Placed() && p.alive() && p.session != nil && !p.session.Gone() {
+		p.session.Put()
+	}
+	if g.progress.Turn(p.body, g.now); !p.session.Gone() {
+		p.screen.Sync()
+	}
+}

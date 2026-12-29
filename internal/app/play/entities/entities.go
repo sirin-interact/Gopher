@@ -190,6 +190,7 @@ type Entities struct {
 	struck    []*entity.Entity // players who were pushed by it and hear of it at the end
 	last      entity.ID
 	turn      []*Player        // buffer
+	quiet     []bool           // by turn, the players that a worker has dealt with
 	near      []*entity.Entity // buffer
 }
 
@@ -207,6 +208,7 @@ type room struct {
 	lives    map[registry.ID]int32 // of items that do not last as long as others
 	saved    map[registry.ID]int32 // the most of a type that a chunk may have on the disk
 	fastLava bool
+	feasts   bool // players get healthy and fed without doing anything
 
 	// What holds in the present tick, for the workers.
 	difficulty     uint8
@@ -364,7 +366,7 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.SetRule(tick.SpawnEntity, tick.Rule{Commit: s.commitSpawn})
 	e.AddParallel(tick.RandomTicks, tick.RestingWorkers(spawning{s}))
 	e.AddParallel(tick.Entities, tick.RestingWorkers(motion{s}))
-	e.AddCommit(tick.Entities, system{"players", s.tickPlayers})
+	e.AddCommit(tick.Entities, turns{s})
 	e.AddCommit(tick.Entities, system{"riders", s.tickRiders})
 	e.AddCommit(tick.Entities, tick.Resting(system{"vehicles", s.tickVehicles}))
 	e.AddCommit(tick.Entities, tick.Resting(system{"leads", s.tickLeads}))

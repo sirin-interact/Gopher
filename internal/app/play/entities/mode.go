@@ -180,12 +180,12 @@ func (s *Entities) stand(r *room, p *Player) {
 		pose = k.crouching
 	}
 	// Swimming takes the least room, so that it fits wherever another pose does.
-	if chooses := p.Mode != Spectator && e.Vehicle == 0; !chooses || !s.fits(r, p, pose) {
-		if !s.fits(r, p, k.swimming) {
+	if chooses := p.Mode != Spectator && e.Vehicle == 0; !chooses || !s.fits(r.space, p, pose) {
+		if !s.fits(r.space, p, k.swimming) {
 			return
 		}
 		if chooses {
-			if pose = k.crouching; !s.fits(r, p, pose) {
+			if pose = k.crouching; !s.fits(r.space, p, pose) {
 				pose = k.swimming
 			}
 		}
@@ -193,10 +193,10 @@ func (s *Entities) stand(r *room, p *Player) {
 	s.setPose(e, pose)
 }
 
-func (s *Entities) fits(r *room, p *Player, pose uint8) bool {
+func (s *Entities) fits(sp *entity.Space, p *Player, pose uint8) bool {
 	size, _ := s.Types.Size(p.Type, pose, false)
 	box := entity.Grow(size.At(p.Body.Pos), -boxMargin, -boxMargin, -boxMargin)
-	return r.space.Free(box, s.feet(p.Entity, &p.Living))
+	return sp.Free(box, s.feet(p.Entity, &p.Living))
 }
 
 func (s *Entities) setPose(e *entity.Entity, pose uint8) {

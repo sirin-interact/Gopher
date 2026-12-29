@@ -284,6 +284,9 @@ func (s *Entities) letGo(r *room, e *entity.Entity) {
 	e.Riders = nil
 }
 
+// Strays reports whether the next call of Placed will be true.
+func (p *Player) Strays() bool { return p.put }
+
 // Placed reports once whether the server has put a player somewhere else without a teleport, such as next to a boat it
 // left. Its client has to be told.
 func (p *Player) Placed() bool {

@@ -72,7 +72,6 @@ func (w *watch) forget() {
 
 // look finds out what nobody tells about: where a player is and what it carries.
 func (s *Service) look(st *state, now uint64) {
-	s.heard.listen(now)
 	p, w := st.p, &st.watch
 	l := s.env.Entities().Level(p.Entity)
 	if l == nil || p.Dead() || p.Removed != entity.Alive {
@@ -100,6 +99,29 @@ func (s *Service) look(st *state, now uint64) {
 	s.lookBelow(st, l, now)
 	s.lookForEffects(st, now)
 	w.at = p.Body.Pos
+}
+
+// Idles is Turn for a player to whom nothing happens. It reports false, and has changed nothing, when something may. Several
+// goroutines may call it at once, each for its own players.
+func (s *Service) Idles(p *entities.Player, now uint64) bool {
+	st := s.players[p.ID]
+	if st == nil || !st.joined || st.gains.paying || p.Dead() || p.Removed != entity.Alive || p.Vehicle != 0 {
+		return false
+	}
+	w, g, r, l := &st.watch, &st.gains, &st.learned, s.env.Entities().Level(p.Entity)
+	switch {
+	case l == nil || w.level != l || w.vehicle != 0 || w.rev != st.screen.Inv.Rev() || w.fall.goes && p.Fallen <= 0 || p.Blown != nil && p.Fallen > 0:
+	case len(st.pending)+len(g.unpaid)+len(g.asked)+len(r.used)+len(r.asking)+len(r.lost)+len(r.fresh) > 0 || r.again != nil || r.ghost != nil:
+	case st.view.shown == nil || len(st.view.changes)+len(st.view.moved) > 0 || s.recipes.stale:
+	case st.awaits(s.tree.steady.tick) || (now+uint64(p.ID))%placeEvery == 0 && st.awaits(s.tree.steady.place):
+	case s.env.Effect != nil && (w.ailed || s.env.Ailing == nil || s.env.Ailing(p)) || s.entersAny(st, l):
+	default:
+		g.led, r.clicked, w.lava, w.lift.goes = false, false, way{}, false
+		w.fall.follow(p.Fallen > 0, w.at, now)
+		w.at = p.Body.Pos
+		return true
+	}
+	return false
 }
 
 // arrive notices that a player is in another level than before.
@@ -160,6 +182,23 @@ func (s *Service) lookInside(st *state) {
 
 // lookAround tells of the blocks that a player is in.
 func (s *Service) lookAround(st *state, l *tick.Level) {
+	s.entered(st, l, func(at geom.BlockPos, state registry.State) bool {
+		s.inside(st, at, state)
+		return true
+	})
+}
+
+// entersAny reports whether lookAround has anything to tell.
+func (s *Service) entersAny(st *state, l *tick.Level) (any bool) {
+	s.entered(st, l, func(geom.BlockPos, registry.State) bool {
+		any = true
+		return false
+	})
+	return any
+}
+
+// entered yields the blocks that a player is in and that some of its criteria may be about.
+func (s *Service) entered(st *state, l *tick.Level, yield func(geom.BlockPos, registry.State) bool) {
 	p := st.p
 	if p.Mode == entities.Spectator || !st.awaits(s.tree.steady.enter) {
 		return
@@ -170,8 +209,8 @@ func (s *Service) lookAround(st *state, l *tick.Level) {
 		for z := from.Z; z <= to.Z; z++ {
 			for x := from.X; x <= to.X; x++ {
 				at := geom.BlockPos{X: x, Y: y, Z: z}
-				if state, ok := l.Blocks.Get(at); ok && s.env.Items.Data.States[state].Flags&registry.Air == 0 && s.mayEnter(st, state) {
-					s.inside(st, at, state)
+				if state, ok := l.Blocks.Get(at); ok && s.env.Items.Data.States[state].Flags&registry.Air == 0 && s.mayEnter(st, state) && !yield(at, state) {
+					return
 				}
 			}
 		}
@@ -194,7 +233,10 @@ func (s *Service) inside(st *state, at geom.BlockPos, state registry.State) {
 // lookBelow follows what a player rides.
 func (s *Service) lookBelow(st *state, l *tick.Level, now uint64) {
 	p, w := st.p, &st.watch
-	v := l.Ents.ByID(p.Vehicle)
+	var v *entity.Entity
+	if p.Vehicle != 0 {
+		v = l.Ents.ByID(p.Vehicle)
+	}
 	if v == nil {
 		w.vehicle, w.riders, w.lava = 0, w.riders[:0], way{}
 		return

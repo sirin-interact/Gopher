@@ -78,7 +78,6 @@ type state struct {
 	p      *entities.Player
 	screen *container.Screen
 	joined bool
-	tick   uint64 // the last one with a turn
 
 	met     []int64                        // by criterion, when it was met in milliseconds since 1970
 	done    []bool                         // by advancement
@@ -136,18 +135,20 @@ func (s *Service) Join(p *entities.Player, screen *container.Screen) {
 	s.greetRecipes(st)
 }
 
+// Begin comes before the turns of a tick.
+func (s *Service) Begin(now uint64) {
+	s.tidy()
+	s.heard.listen(now)
+	s.tick++
+	s.runLate()
+}
+
 // Turn runs once per tick for everybody in the world, before the windows are sent.
 func (s *Service) Turn(p *entities.Player, now uint64) {
-	s.tidy()
 	st := s.players[p.ID]
 	if st == nil || !st.joined {
 		return
 	}
-	if st.tick == s.tick { // it is the first one in a new tick
-		s.tick++
-		s.runLate()
-	}
-	st.tick = s.tick
 	s.look(st, now)
 	s.settle(st)
 	if s.here(st) {

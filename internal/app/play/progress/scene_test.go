@@ -2,6 +2,7 @@ package progress
 
 import (
 	"math/rand/v2"
+	"reflect"
 	"testing"
 	"time"
 
@@ -55,6 +56,7 @@ type scene struct {
 	rules  map[key.Key]int32 // 1 when missing
 	clock  time.Time
 	now    uint64
+	idle   int // turns in which nothing happened
 
 	said   []text.Text
 	given  []item.Stack
@@ -155,10 +157,35 @@ func (s *scene) join(name string, saved *nbt.Compound) *person {
 func (s *scene) turns(n int, list ...*person) {
 	for range n {
 		s.now++
+		s.Begin(s.now)
 		for _, p := range list {
-			s.Turn(p.Player, s.now)
+			s.turn(p)
 		}
 	}
+}
+
+// turn also checks that Idles does the same as Turn when it does anything.
+func (s *scene) turn(p *person) {
+	st := s.players[p.ID]
+	if st == nil {
+		return
+	}
+	before, heard := *st, len(p.got)
+	if s.Idles(p.Player, s.now) {
+		idle := *st
+		*st = before
+		if s.Turn(p.Player, s.now); len(p.got) != heard {
+			s.t.Errorf("%s was idle in tick %d and gets %T", p.Name, s.now, p.got[heard])
+		} else if !reflect.DeepEqual(idle, *st) {
+			s.t.Errorf("%s was idle in tick %d, but a turn does more", p.Name, s.now)
+		}
+		s.idle++
+		return
+	}
+	if !reflect.DeepEqual(before, *st) {
+		s.t.Errorf("%s was not idle in tick %d and changed", p.Name, s.now)
+	}
+	s.Turn(p.Player, s.now)
 }
 
 // taken returns the messages of one type since the last call and forgets all others.
