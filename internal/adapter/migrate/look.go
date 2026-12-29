@@ -81,6 +81,22 @@ type origin struct {
 
 // look fails with fs.ErrNotExist when there is no level.dat.
 func look(dir string) (origin, error) {
+	w, err := lookAlone(dir)
+	if err != nil {
+		return w, err
+	}
+	for _, s := range sidesOf(w.dimensions()) {
+		if !w.paper && (exists(filepath.Join(dir+s.suffix, s.inside(w.old))) || w.old && exists(filepath.Join(dir+s.suffix, "level.dat"))) {
+			w.sides = append(w.sides, s)
+			w.compare(dir + s.suffix)
+		}
+	}
+	w.bukkit = w.bukkit || len(w.sides) > 0
+	return w, nil
+}
+
+// lookAlone does not ask for dimensions in folders beside this one.
+func lookAlone(dir string) (origin, error) {
 	w := origin{dir: dir}
 	var err error
 	if w.level, err = store.ReadLevel(dir); err != nil {
@@ -101,20 +117,13 @@ func look(dir string) (origin, error) {
 			w.paper = w.paper && exists(filepath.Join(dir, overworld, "data", name+".dat"))
 		}
 	}
-	dimensions := w.dimensions()
-	for name := range dimensions.All() {
+	for name := range w.dimensions().All() {
 		if namespace, rest, _ := strings.Cut(name, ":"); !filepath.IsLocal(namespace) || !filepath.IsLocal(filepath.FromSlash(rest)) || path.Clean(rest) == "." {
 			return w, fmt.Errorf("the world %s has a dimension %q, whose files would not be in a folder of their own", dir, name)
 		}
 	}
 	w.oldest, w.newest, w.newestName = w.version, w.version, w.name
-	for _, s := range sidesOf(dimensions) {
-		if !w.paper && (exists(filepath.Join(dir+s.suffix, s.inside(w.old))) || w.old && exists(filepath.Join(dir+s.suffix, "level.dat"))) {
-			w.sides = append(w.sides, s)
-			w.compare(dir + s.suffix)
-		}
-	}
-	w.bukkit = w.paper || len(w.sides) > 0 || w.level.Has("Bukkit.Version")
+	w.bukkit = w.paper || w.level.Has("Bukkit.Version")
 	return w, nil
 }
 

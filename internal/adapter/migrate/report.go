@@ -35,7 +35,8 @@ func (t *takeover) report(ctx context.Context, r record) error {
 	p.backup(t, r, len(found) > 0)
 	p.wayBack(r)
 	if len(other) > 0 {
-		p.section("Other worlds", "Gopher opened none of these and changed nothing in them. Only plugins can load them.")
+		p.section("Other worlds", "These belong to plugins. Gopher has changed nothing in them. When a plugin opens one, Gopher first makes a backup of it.",
+			"What it did is added at the end of this file then. An older world is converted, and since Minecraft 26.1 it moves into "+filepath.Base(t.Dir)+".")
 		p.items(other)
 	}
 	trouble := p.plugins(found)

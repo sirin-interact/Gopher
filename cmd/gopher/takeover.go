@@ -46,5 +46,9 @@ func (s *site) takeOver(ctx context.Context) error {
 	if !s.line.NoPlugins {
 		o.PluginFolders, o.Plugins = append([]string{cmp.Or(s.line.Plugins, "plugins")}, s.line.ExtraPluginDirs...), s.line.ExtraPlugins
 	}
-	return migrate.Run(ctx, o)
+	if err := migrate.Run(ctx, o); err != nil {
+		return err
+	}
+	s.guests = migrate.NewWorlds(o)
+	return nil
 }

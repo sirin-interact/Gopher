@@ -69,6 +69,7 @@ type Engine struct {
 	where    atomic.Pointer[string]
 	progress atomic.Uint64
 	waits    atomic.Int32 // calls of Wait under way
+	long     atomic.Int32 // those of them that may take any time
 	lag      lag
 	unruled  [256]bool // intent kinds already reported
 	meter    meter
