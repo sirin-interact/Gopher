@@ -126,6 +126,8 @@ LevelChunkSection[] getSections() = LevelChunks.sections
 LevelChunkSection getSection(int) = LevelChunks.section
 int getHeight(net.minecraft.world.level.levelgen.Heightmap$Types, int, int) = LevelChunks.height with official
 net.minecraft.world.level.levelgen.Heightmap getOrCreateHeightmapUnprimed(net.minecraft.world.level.levelgen.Heightmap$Types) = LevelChunks.heightmap with official
+java.util.Collection getHeightmaps() = LevelChunks.heightmaps with official
+java.util.Set getBlockEntitiesPos() = LevelChunks.blockEntityPlaces with official
 
 in LevelChunk
 net.minecraft.world.level.block.state.BlockState getBlockState(net.minecraft.core.BlockPos) = LevelChunks.blockState with official
@@ -287,6 +289,14 @@ net.minecraft.world.level.storage.LevelData$RespawnData getRespawnData() = Level
 
 in net.minecraft.world.level.storage.LevelStorageSource$LevelStorageAccess
 java.nio.file.Path getDimensionPath(net.minecraft.resources.ResourceKey) = StandIns.worldFolder
+
+in net.minecraft.server.level.ChunkMap
+java.util.concurrent.CompletableFuture read(net.minecraft.world.level.ChunkPos) = LevelChunks.read
+
+in net.minecraft.world.level.lighting.LevelLightEngine
+java.lang.Object lentLevel
+net.minecraft.world.level.lighting.LayerLightEventListener getLayerListener(net.minecraft.world.level.LightLayer) = LevelLight.layer with official
+int getRawBrightness(net.minecraft.core.BlockPos, int) = LevelLight.brightness with official
 
 class ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkTaskScheduler
 ca.spottedleaf.concurrentutil.lock.ReentrantAreaLock schedulingLockArea

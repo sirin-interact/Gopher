@@ -142,6 +142,14 @@ final class Rummage {
         Object section = ((Object[]) invoke(chunk, "getSections"))[-world.getMinHeight() >> 4];
         expectText("The biome in the chunk", "desert", invoke(invoke(section, "getBiomes"), "get", 0, 0, 0));
         expectText("The biome in the level", "desert", invoke(level, "getUncachedNoiseBiome", x << 2, 0, z << 2));
+        Object saved = invoke(invoke("net.minecraft.world.level.chunk.storage.SerializableChunkData", "copyOf", level, chunk), "write");
+        expectText("The chunk in its file", "minecraft:chest", saved);
+        expectText("The chunk in its file", "minecraft:desert", saved);
+        expectText("The chunk in its file", "SkyLight", saved);
+        Object files = invoke(level, "getChunkSource").getClass().getField("chunkMap").get(invoke(level, "getChunkSource"));
+        Object place = invoke(chunk, "getPos");
+        expect("The file", saved, ((java.util.concurrent.CompletableFuture<?>) invoke(files, "read", place)).join() instanceof java.util.Optional<?> file
+                ? file.orElseThrow() : null);
         expect("The seed", world.getSeed(), invoke(level, "getSeed"));
         expect("The border", world.getWorldBorder().getSize(), invoke(invoke(level, "getWorldBorder"), "getSize"));
         Object data = null;

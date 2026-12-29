@@ -126,6 +126,7 @@ final class HollowLevels {
                 call(callStatic(type("world.attribute.EnvironmentAttributeSystem"), "builder"), "build"));
         set(chunks, "chunkMap", chunkMap);
         set(chunks, "level", level);
+        set(chunks, "lightEngine", LevelLight.engine(level));
         set(chunks, Official.hasField(chunks.getClass(), "savedDataStorage") ? "savedDataStorage" : "dataStorage", store);
         set(chunkMap, "level", level);
         set(chunkMap, "worldGenContext", worldGenContext(level));

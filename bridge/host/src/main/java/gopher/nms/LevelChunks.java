@@ -17,8 +17,11 @@ import gopher.value.Values;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodType;
 import java.util.BitSet;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -81,6 +84,7 @@ public final class LevelChunks {
         if (known == null) {
             Object made = create(CHUNK, Internals.hollow().levels().of(world), create(type("world.level.ChunkPos"), x, z));
             set(made, "lentWorld", world);
+            set(made, "isLightCorrect", true);
             known = CHUNKS.asMap().putIfAbsent(spot, made);
             known = known == null ? made : known;
         }
@@ -230,6 +234,35 @@ public final class LevelChunks {
             throw Official.rethrow(e);
         }
         return map;
+    }
+
+    /** All kinds that a complete chunk has. */
+    public static Collection<?> heightmaps(Object chunk) {
+        Collection<?> known = (Collection<?>) call(chunk, Grafts.REPLACED + "getHeightmaps");
+        return home(chunk) == null ? known : known.stream()
+                .map(entry -> ((Map.Entry<?, ?>) entry).getKey()).map(kind -> Map.entry(kind, heightmap(chunk, kind))).toList();
+    }
+
+    public static Set<?> blockEntityPlaces(Object chunk) {
+        return home(chunk) == null ? (Set<?>) call(chunk, Grafts.REPLACED + "getBlockEntitiesPos") : blockEntities(chunk).keySet();
+    }
+
+    /** What the file of a chunk would say. The files themselves belong to the core, and may be behind. */
+    public static CompletableFuture<Optional<Object>> read(Object chunks, Object place) {
+        Object level = get(chunks, "level");
+        World world = LevelAccess.world(level);
+        int x = (int) get(place, "x");
+        int z = (int) get(place, "z");
+        if (Live.onServerThread()) {
+            return CompletableFuture.completedFuture(world.isChunkGenerated(x, z) && world.loadChunk(x, z, false)
+                    ? Optional.of(data(level, at(world, x, z))) : Optional.empty());
+        }
+        return world.getChunkAtAsync(x, z, false)
+                .thenApply(chunk -> chunk == null ? Optional.empty() : Optional.of(data(level, at(world, x, z))));
+    }
+
+    private static Object data(Object level, Object chunk) {
+        return call(Official.callStatic(type("world.level.chunk.storage.SerializableChunkData"), "copyOf", level, chunk), "write");
     }
 
     /** The states that count for a kind of height. */
