@@ -58,6 +58,14 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
         });
     }
 
+    private void proxy() throws ReflectiveOperationException {
+        Object settings = Class.forName("io.papermc.paper.configuration.GlobalConfiguration").getMethod("get").invoke(null);
+        Object velocity = field(field(settings, "proxies"), "velocity");
+        getLogger().info("Velocity " + field(velocity, "enabled") + ", BungeeCord "
+                + Class.forName("org.spigotmc.SpigotConfig").getField("bungee").getBoolean(null) + ", any "
+                + Bukkit.getServerConfig().isProxyEnabled());
+    }
+
     /** Command libraries look for methods that take exactly the class of the source. */
     private void ask(CommandSourceStack source) {
         try {
@@ -175,6 +183,7 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
                 case "beasts" -> beasts();
                 case "rummage" -> rummage(Bukkit.getPlayerExact(arguments[1]));
                 case "grumble" -> grumble();
+                case "proxy" -> proxy();
                 case "pretend" -> pretend(Bukkit.getPlayerExact(arguments[1]));
                 case "detour" -> detour(Bukkit.getPlayerExact(arguments[1]));
                 case "echo" -> getLogger().info("Heard the command of " + sender.getName());

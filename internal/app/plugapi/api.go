@@ -154,6 +154,7 @@ type About struct {
 // Properties are settings of the server that nothing else in the game knows.
 type Properties struct {
 	ProxyOnline, EnforceWhitelist, AllowNether, AllowEnd bool
+	Velocity, Bungee                                     bool // the proxy that players come through
 	Port, SpawnProtection                                int32
 	PauseAfter                                           int32 // seconds without players
 	Paused                                               bool

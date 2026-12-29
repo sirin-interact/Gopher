@@ -426,7 +426,7 @@ func (o ops) ServerState() (any, error) {
 		c.Put("motd", *a.motd)
 	}
 	for name, on := range map[string]bool{
-		"paused": own.Paused, "onlineMode": set.Online, "proxyOnlineMode": own.ProxyOnline, "hardcore": info.Hardcore, "whitelist": set.Whitelist,
+		"paused": own.Paused, "onlineMode": set.Online, "proxyOnlineMode": own.ProxyOnline, "velocity": own.Velocity, "bungee": own.Bungee, "hardcore": info.Hardcore, "whitelist": set.Whitelist,
 		"enforceWhitelist": own.EnforceWhitelist, "allowFlight": set.AllowFlight, "allowNether": own.AllowNether, "allowEnd": own.AllowEnd,
 	} {
 		c.PutBool(name, on)

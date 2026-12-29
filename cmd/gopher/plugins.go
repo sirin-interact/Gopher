@@ -213,7 +213,7 @@ func (s *site) pluginAccess(online bool) *game.Plugins {
 	return &game.Plugins{
 		Bus: s.server.Plugins(), Host: s.host.API, Touch: s.host.Touch,
 		Properties: plugapi.Properties{
-			ProxyOnline: online, EnforceWhitelist: c.EnforceWhitelist, AllowNether: c.Nether, AllowEnd: c.End, Port: int32(c.Port),
+			ProxyOnline: online, Velocity: c.Velocity.Enabled, Bungee: c.BungeeCord.Enabled, EnforceWhitelist: c.EnforceWhitelist, AllowNether: c.Nether, AllowEnd: c.End, Port: int32(c.Port),
 			Mode: c.Gamemode, IP: c.Host, MOTD: motd,
 		},
 	}
