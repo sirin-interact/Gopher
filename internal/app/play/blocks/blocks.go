@@ -54,7 +54,9 @@ type Env struct {
 	Chained int
 	// Conceals names places that clients must not learn about. It may be nil.
 	Conceals func(*tick.Level, geom.BlockPos) bool
-	Seed     uint64
+	// Feat hears of what players can be proud of. by is who or what is at work, nil for a machine. It may be nil.
+	Feat func(at Place, what Feat, by *entity.Entity, name key.Key, n int)
+	Seed uint64
 }
 
 type Logger interface {

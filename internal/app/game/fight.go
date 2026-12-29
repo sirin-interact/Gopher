@@ -138,8 +138,10 @@ func (g *Game) meet(p *person, m in.Interact) {
 		p.screen.Resend()
 		return
 	}
+	held := p.hand.Held(m.Off)
 	if e.Removed == entity.Alive && p.alive() && g.entities.Interact(p.body, e, entities.Touch{Off: m.Off, Sneaks: m.Sneaking, At: m.At}) {
 		g.used(p, m.Off)
+		g.progress.Touched(p.body, e, held)
 	}
 }
 

@@ -550,6 +550,7 @@ func struckTarget(l *level, p pos, s state, by being, side face, at geom.Vec3) {
 	}
 	l.set(p, l.b.table.With(s, block.Power, power), notify)
 	l.schedule(p, s, delay)
+	l.feat(p, s, TargetHit, "", power)
 }
 
 func tickTarget(l *level, p pos, s state) {
