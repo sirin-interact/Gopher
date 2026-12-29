@@ -125,6 +125,7 @@ type blockReader struct {
 	name     key.Key
 	kinds    []registry.ID
 	settings []Setting
+	names    map[string]bool // of the settings, a tag takes any number of them
 	content  *nbt.Compound
 }
 
@@ -146,10 +147,7 @@ func (p *blockReader) read() *Error {
 		if failure := p.readSettings(); failure != nil {
 			return failure
 		}
-		p.set(p.pos, nil)
-		if p.hasData() {
-			p.hint.words(p.pos, "{")
-		}
+		p.set(p.pos, p.hintData)
 	}
 	if p.peek() == '{' {
 		p.give = nil
@@ -217,7 +215,7 @@ func (p *blockReader) open() []string {
 	for _, id := range p.kinds {
 		for i := range p.data.Blocks[id].Props {
 			name := p.data.Blocks[id].Props[i].Name
-			if !slices.Contains(names, name) && !p.isSet(name) {
+			if !slices.Contains(names, name) && !p.names[name] {
 				names = append(names, name)
 			}
 		}
@@ -225,19 +223,20 @@ func (p *blockReader) open() []string {
 	return names
 }
 
-func (p *blockReader) isSet(name string) bool {
-	return slices.ContainsFunc(p.settings, func(s Setting) bool { return s.Name == name })
+// hintAfterName looks through the blocks only when somebody completes the line, like all hints, because tags are long.
+func (p *blockReader) hintAfterName() {
+	p.set(p.pos, func(c *Completion, at int) {
+		if len(p.open()) > 0 {
+			c.words(at, "[")
+		}
+		p.hintData(c, at)
+	})
 }
 
-func (p *blockReader) hintAfterName() {
-	var next []string
-	if len(p.open()) > 0 {
-		next = append(next, "[")
-	}
+func (p *blockReader) hintData(c *Completion, at int) {
 	if p.hasData() {
-		next = append(next, "{")
+		c.words(at, "{")
 	}
-	p.hint.words(p.pos, next...)
 }
 
 func (p *blockReader) hintProperty(first bool) {
@@ -279,11 +278,14 @@ func (p *blockReader) readSetting() (bool, *Error) {
 	if failure != nil {
 		return false, failure
 	}
-	values := p.property(name)
+	var values []string // of a tag only for hints
+	if !p.tag {
+		values = p.property(name)
+	}
 	switch {
 	case !p.tag && values == nil:
 		return false, p.failAt(start, "argument.block.property.unknown", p.name, name)
-	case p.isSet(name):
+	case p.names[name]:
 		return false, p.failAt(start, "argument.block.property.duplicate", name, p.name)
 	}
 	p.spaces()
@@ -299,30 +301,36 @@ func (p *blockReader) readSetting() (bool, *Error) {
 	}
 	p.spaces()
 	at := p.pos
-	p.hint.words(at, values...)
+	p.set(at, func(c *Completion, at int) { c.words(at, p.property(name)...) })
 	value, failure := p.text()
 	switch {
 	case failure != nil:
 		return false, failure
 	case p.tag && !p.more():
-		p.hintAfterValue(at, value, values)
+		p.hintAfterValue(at, name, value)
 		return false, p.failAt(at, "argument.block.property.unclosed")
 	case !p.tag && !slices.Contains(values, value):
 		return false, p.failAt(at, "argument.block.property.invalid", p.name, value, name)
 	}
-	p.settings = append(p.settings, Setting{name, value})
-	p.hintAfterValue(at, value, values)
+	if p.names == nil {
+		p.names = map[string]bool{}
+	}
+	p.settings, p.names[name] = append(p.settings, Setting{name, value}), true
+	p.hintAfterValue(at, name, value)
 	p.spaces()
 	return !p.next(','), nil
 }
 
-func (p *blockReader) hintAfterValue(at int, value string, values []string) {
-	if p.tag && !slices.Contains(values, value) {
-		return
-	}
-	next := []string{"]"}
-	if len(p.open()) > 0 {
-		next = append(next, ",")
-	}
-	p.hint.words(p.pos, next...)
+// hintAfterValue also completes the value itself, from start on, when no block of the tag has it.
+func (p *blockReader) hintAfterValue(start int, name, value string) {
+	p.set(p.pos, func(c *Completion, at int) {
+		if values := p.property(name); p.tag && !slices.Contains(values, value) {
+			c.words(start, values...)
+			return
+		}
+		c.words(at, "]")
+		if len(p.open()) > 0 {
+			c.words(at, ",")
+		}
+	})
 }

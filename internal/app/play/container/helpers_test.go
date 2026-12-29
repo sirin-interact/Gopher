@@ -26,7 +26,7 @@ var worth = map[string]int{
 	"netherite_sword": 20, "stone": 2, "stone_slab": 1, "polished_stone": 2, "emerald": 3, "bread": 6, "map": 7, "book": 4,
 	"enchanted_book": 4, "lapis_lazuli": 1, "white_banner": 3, "red_dye": 1, "creeper_banner_pattern": 2, "glass_bottle": 1, "potion": 1,
 	"splash_potion": 1, "lingering_potion": 1, "nether_wart": 2, "gunpowder": 2, "dragon_breath": 2, "blaze_powder": 3, "bundle": 5,
-	"shulker_box": 6, "shield": 7,
+	"shulker_box": 6, "shield": 7, "filled_map": 7, "paper": 1, "glass_pane": 1, "written_book": 4, "music_disc_13": 5,
 }
 
 var menus = []string{
@@ -66,6 +66,8 @@ func testData() *registry.Data {
 		itemtest.Spec{Name: "lingering_potion", Stack: 1}, itemtest.Spec{Name: "nether_wart"}, itemtest.Spec{Name: "gunpowder"},
 		itemtest.Spec{Name: "dragon_breath", Remainder: "glass_bottle"}, itemtest.Spec{Name: "blaze_powder"},
 		itemtest.Spec{Name: "bundle", Stack: 1, Components: map[string]any{"bundle_contents": &nbt.List{}}}, itemtest.Spec{Name: "shulker_box", Stack: 1},
+		itemtest.Spec{Name: "filled_map"}, itemtest.Spec{Name: "paper"}, itemtest.Spec{Name: "glass_pane"}, itemtest.Spec{Name: "written_book", Stack: 16},
+		itemtest.Spec{Name: "music_disc_13", Stack: 1, Components: map[string]any{"jukebox_playable": "minecraft:13"}},
 	)
 	enchantment := func(levels int32, items, exclusive string, effects *nbt.Compound) *nbt.Compound {
 		return compound("max_level", levels, "weight", int32(5), "anvil_cost", int32(2), "supported_items", items, "exclusive_set", exclusive,
@@ -84,6 +86,7 @@ func testData() *registry.Data {
 	itemtest.Tag(d, "enchantment", "curse", "binding_curse")
 	itemtest.Tag(d, "enchantment", "in_enchanting_table", "mending", "sharpness", "smite")
 	itemtest.Registry(d, "menu", menus)
+	itemtest.Registry(d, "jukebox_song", []string{"13"}, compound("length_in_seconds", float32(1.51), "comparator_output", int32(1)))
 	itemtest.Registry(d, "potion", []string{"water", "awkward"})
 	itemtest.Registry(d, "mob_effect", []string{"speed", "haste", "resistance", "jump_boost", "strength", "regeneration", "wither"})
 	itemtest.Registry(d, "banner_pattern", []string{"base", "creeper", "cross", "stripe_top"})

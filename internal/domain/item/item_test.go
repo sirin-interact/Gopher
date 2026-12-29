@@ -3,6 +3,8 @@ package item_test
 import (
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,6 +26,27 @@ func testCatalog(t testing.TB) *item.Catalog {
 
 func stack(c *item.Catalog, name string, n int32) item.Stack {
 	return item.Stack{Item: c.Item(key.MC(name)), Count: n}
+}
+
+// A list may name the same long tag again and again.
+func TestSetWithRepeats(t *testing.T) {
+	d := itemtest.Data(itemtest.Spec{Name: "stone"}, itemtest.Spec{Name: "sword"})
+	const long = 1000
+	tag := make([]registry.ID, long)
+	for i := range tag {
+		tag[i] = registry.ID(i + 1)
+	}
+	d.Tags = map[key.Key]map[key.Key][]registry.ID{"minecraft:item": {"mod:all": tag}}
+	names := nbt.NewList(nbt.String)
+	for range 1000 {
+		names.Append("#mod:all")
+	}
+	names.Append("stone")
+	c := catalog(t, d)
+	ids, err := c.Set("minecraft:item", names)
+	if err != nil || !slices.IsSorted(ids) || !slices.Contains(ids, c.Item("minecraft:stone")) || len(ids) < long || len(ids) > long+1 || cap(ids) > 4*long {
+		t.Errorf("%d ids with room for %d, %v", len(ids), cap(ids), err)
+	}
 }
 
 func TestSplit(t *testing.T) {
@@ -113,6 +136,27 @@ func TestSavedForm(t *testing.T) {
 	}
 	if c.EncodeNested(stack(c, "stone", 1)).Has("count") || !c.EncodeNested(stack(c, "stone", 2)).Has("count") {
 		t.Error("nested counts are wrong")
+	}
+}
+
+func TestSongsOfRecords(t *testing.T) {
+	for _, v := range []struct {
+		protocol int32
+		wire     string
+		want     any
+	}{
+		{774, "\x01\x02", "minecraft:cat"}, {774, "\x00\x0dminecraft:cat", "minecraft:cat"}, {775, "\x02", "minecraft:cat"},
+		{775, "\x04", item.Opaque("\x04")}, {775, "\x00\x01", item.Opaque("\x00\x01")},
+	} {
+		d := itemtest.Data(itemtest.Spec{Name: "disc", Components: map[string]any{"jukebox_playable": nil}})
+		d.Version.Protocol = v.protocol
+		itemtest.Registry(d, "jukebox_song", []string{"13", "cat"})
+		disc := d.Items[1].Components
+		disc[len(disc)-1].Wire = []byte(v.wire)
+		c := catalog(t, d)
+		if got, _ := c.Get(stack(c, "disc", 1), c.Types.JukeboxPlayable); !reflect.DeepEqual(got, v.want) {
+			t.Errorf("%q of protocol %d is the song %v", v.wire, v.protocol, got)
+		}
 	}
 }
 

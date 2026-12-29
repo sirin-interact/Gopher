@@ -19,22 +19,25 @@ import (
 )
 
 // stocked gives the items of the test version the components of real ones.
-func stocked(t *testing.T) *Goods {
+func stocked(t *testing.T) *Goods { return stockedWith(t, blocktest.New()) }
+
+func stockedWith(t *testing.T, d *registry.Data) *Goods {
 	t.Helper()
-	d, x := blocktest.New(), itemtest.Data(itemtest.Spec{Name: "pick", Durability: 100})
+	x := itemtest.Data(itemtest.Spec{Name: "pick", Durability: 100}, itemtest.Spec{Name: "disc", Stack: 1, Components: map[string]any{"jukebox_playable": "minecraft:13"}})
 	kinds := x.Reg["minecraft:data_component_type"]
 	kinds.ByKey["minecraft:tool"] = registry.ID(len(kinds.Keys))
 	kinds.Keys = append(kinds.Keys, "minecraft:tool")
 	for name, r := range x.Reg {
-		if d.Reg[name] == nil {
+		if d.Reg[name] == nil || r == kinds {
 			d.Reg[name] = r
 		}
 	}
-	plain, pick := x.Items[0].Components, x.Items[1].Components
+	plain, pick, disc := x.Items[0].Components, x.Items[1].Components, x.Items[2].Components
 	for i := range d.Items {
 		d.Items[i].Components = plain
 	}
 	d.Items[d.ID("minecraft:item", "minecraft:diamond_pickaxe")].Components = pick
+	d.Items[d.ID("minecraft:item", "minecraft:music_disc_13")].Components = disc
 	d.Enums["DyeColor"] = x.Enums["DyeColor"]
 	itemtest.Registry(d, "enchantment", []string{"unbreaking"}, nbt.NewCompound())
 	table, err := block.New(d)

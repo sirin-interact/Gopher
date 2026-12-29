@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/boards"
@@ -14,6 +15,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -25,9 +27,11 @@ import (
 
 // game is a world small enough to look into. It implements every part the commands act on.
 type game struct {
+	things
 	data   *registry.Data
 	levels []*tick.Level
 	online []Player
+	last   entity.ID // of the newest entity
 
 	console []string
 	done    []string // what the commands asked for
@@ -61,8 +65,8 @@ type player struct {
 	perms  *Permissions
 	addr   string
 	hidden bool
-	hand   item.Stack
-	bag    []item.Stack
+	bag    *inventory.Inventory
+	held   int // the slot in the main hand
 	heard  []string
 }
 
@@ -95,8 +99,9 @@ func (s *store) ByUUID(id entity.UUID) *entity.Entity {
 	return s.find(func(e *entity.Entity) bool { return e.UUID == id })
 }
 
+// find leaves out the dead, which are only in all for tests to look at.
 func (s *store) find(f func(*entity.Entity) bool) *entity.Entity {
-	if i := slices.IndexFunc(s.all, f); i >= 0 {
+	if i := slices.IndexFunc(s.all, func(e *entity.Entity) bool { return e.Removed == entity.Alive && f(e) }); i >= 0 {
 		return s.all[i]
 	}
 	return nil
@@ -120,43 +125,61 @@ func (s *store) Add(e *entity.Entity)             { s.all = append(s.all, e) }
 func (s *store) Remove(entity.ID, entity.Removal) {}
 func (s *store) Moved(*entity.Entity)             {}
 
-// blocks is a level of 32x32 blocks from 0 on, with everything outside unloaded.
-type blocks map[geom.BlockPos]registry.State
-
-func (b blocks) Column(c geom.ChunkPos) *world.Column {
-	if c.X < 0 || c.X > 1 || c.Z < 0 || c.Z > 1 {
-		return nil
-	}
-	return &world.Column{Pos: c}
+// arena is memory for the blocks of one game. What is given back stays unused.
+type arena struct {
+	words []uint64
+	next  int // in units of 64 bytes
 }
 
-func (b blocks) Get(p geom.BlockPos) (registry.State, bool) { return b[p], b.Column(p.Chunk()) != nil }
+func (a *arena) Base() unsafe.Pointer { return unsafe.Pointer(&a.words[0]) }
+func (*arena) Free(world.Ref)         {}
+func (*arena) Reclaim()               {}
 
-func (b blocks) Set(p geom.BlockPos, s registry.State) (registry.State, bool) {
-	old, ok := b.Get(p)
-	if ok {
-		b[p] = s
+func (a *arena) Alloc(c world.Class) world.Ref {
+	at := a.next
+	if a.next += [world.Classes]int{17, 33, 80, 128, 32, 2}[c]; a.next*8 > len(a.words) {
+		panic("too many different blocks for the world of a test")
 	}
-	return old, ok
+	return world.Ref(at)
 }
 
-func newGame() *game {
-	g := &game{data: testData(), rules: map[key.Key]int32{feedbackRule: 1, logRule: 1, "minecraft:max_block_modifications": 100, "minecraft:random_tick_speed": 3},
-		clocks: map[registry.ID]Clock{0: {Ticks: 30000, Rate: 1}, 1: {Rate: 1}}, border: Border{Size: 100, Target: 100}, level: 1, auto: true, known: map[string][16]byte{}}
-	for i, name := range []key.Key{"minecraft:overworld", "minecraft:the_nether"} {
-		g.levels = append(g.levels, &tick.Level{Index: int16(i), Blocks: blocks{}, Ents: &store{},
-			Dim: &world.Dimension{Key: name, Type: registry.ID(i), MinY: 0, Sections: 16}})
+func newGame() *game { return gameOf(testData()) }
+
+func newBoards() *boards.Boards {
+	return boards.New(boards.Options{Frame: func(out.Message) *buf.Frame { return nil }, NameOf: func(string) (text.Text, bool) { return text.Text{}, false }})
+}
+
+// gameOf makes two levels of 32x32 blocks from 0 on, with everything outside unloaded.
+func gameOf(d *registry.Data) *game {
+	g := &game{data: d, rules: map[key.Key]int32{sequenceRule: usualLimit, forkRule: usualLimit, feedbackRule: 1, logRule: 1, "minecraft:max_block_modifications": 100, "minecraft:random_tick_speed": 3},
+		clocks: map[registry.ID]Clock{0: {Ticks: 30000, Rate: 1}, 1: {Rate: 1}}, border: Border{Size: 100, Target: 100}, level: 1, auto: true, known: map[string][16]byte{}, boards: newBoards(), things: newThings()}
+	g.addObjectives()
+	states, err := world.NewStates(d)
+	if err != nil {
+		panic(err)
+	}
+	memory := &arena{words: make([]uint64, 1<<16), next: 1}
+	for i, dim := range []*world.Dimension{{Key: "minecraft:overworld", Coord: 1}, {Key: "minecraft:the_nether", Coord: 8}} {
+		dim.Type, dim.Sections = registry.ID(i), 16
+		if err := dim.Bind(memory, states); err != nil {
+			panic(err)
+		}
+		blocks := world.New(dim)
+		for n := range int32(4) {
+			if err := blocks.Add(dim.NewColumn(geom.ChunkPos{X: n & 1, Z: n >> 1})); err != nil {
+				panic(err)
+			}
+		}
+		g.levels = append(g.levels, &tick.Level{Index: int16(i), Blocks: blocks, Ents: &store{}, Dim: dim})
 	}
 	return g
 }
 
 func (g *game) spawn(kind registry.ID, l int, x, y, z float64) *entity.Entity {
-	n := 0
-	for _, l := range g.levels {
-		n += len(l.Ents.(*store).all)
-	}
-	e := &entity.Entity{ID: entity.ID(n + 1), UUID: entity.UUID{15: byte(n + 1)}, Type: kind, Dim: g.levels[l].Dim.Key}
+	g.last++
+	e := &entity.Entity{ID: g.last, UUID: entity.UUID{14: byte(g.last >> 8), 15: byte(g.last)}, Type: kind, Dim: g.levels[l].Dim.Key}
 	e.Body.Pos = geom.Vec3{X: x, Y: y, Z: z}
+	e.Body.Size = entity.Size{Width: g.data.Entities[kind].Width, Height: g.data.Entities[kind].Height}
 	g.levels[l].Ents.Add(e)
 	return e
 }
@@ -164,6 +187,7 @@ func (g *game) spawn(kind registry.ID, l int, x, y, z float64) *entity.Entity {
 func (g *game) join(name string, x, y, z float64, op int) *player {
 	kind := g.data.Reg["minecraft:entity_type"].ByKey["minecraft:player"]
 	p := &player{g: g, login: name, body: g.spawn(kind, 0, x, y, z), level: op, addr: fmt.Sprintf("10.0.0.%d", len(g.online)+1)}
+	p.bag = inventory.New(g.catalog(), inventory.PlayerSize)
 	p.body.Logic = p
 	g.online = append(g.online, p)
 	return p
@@ -211,11 +235,27 @@ func (g *game) Passes(e *entity.Entity, predicate key.Key) (bool, bool) {
 	return e.Body.OnGround, predicate == "test:grounded"
 }
 
+// Save has what a test put into Extra, and on top of it what the entity is now.
 func (g *game) Save(e *entity.Entity) *nbt.Compound {
-	if e.Extra == nil {
-		return nbt.NewCompound()
+	c, b := e.Extra.Clone(), &e.Body
+	if c == nil {
+		c = nbt.NewCompound()
 	}
-	return e.Extra
+	if p, ok := e.Logic.(*player); ok {
+		c.Put("Inventory", p.bag.Write()).Put("SelectedItemSlot", int32(p.held))
+	} else {
+		c.Put("id", string(g.data.Entities[e.Type].Key))
+	}
+	c.Put("Pos", nbt.NewList(nbt.Double, b.Pos.X, b.Pos.Y, b.Pos.Z)).Put("Motion", nbt.NewList(nbt.Double, b.Vel.X, b.Vel.Y, b.Vel.Z))
+	c.Put("Rotation", nbt.NewList(nbt.Float, b.Rot.Yaw, b.Rot.Pitch)).Put("UUID", uuidTag(e.UUID)).PutBool("OnGround", b.OnGround).Delete("Tags")
+	if len(e.Tags) > 0 {
+		tags := nbt.NewList(nbt.String)
+		for _, t := range e.Tags {
+			tags.Append(t)
+		}
+		c.Put("Tags", tags)
+	}
+	return c
 }
 
 func (g *game) Everyone(l Line) {
@@ -238,40 +278,56 @@ func (g *game) Teleport(e *entity.Entity, to Place) *entity.Entity {
 	if g.refuse {
 		return nil
 	}
-	e.Dim, e.Body.Pos, e.Body.Rot = to.Level.Dim.Key, to.Pos, to.Rot
 	g.note("teleport %d relative %d", e.ID, to.Relative)
+	if e.Dim != to.Level.Dim.Key {
+		e = g.move(e, to.Level)
+	}
+	e.Body.Pos, e.Body.Rot = to.Pos, to.Rot
 	return e
 }
 
-func (g *game) Give(p Player, s item.Stack) { p.(*player).bag = append(p.(*player).bag, s) }
+// move takes an entity to another level, where all but players are new ones.
+func (g *game) move(e *entity.Entity, to *tick.Level) *entity.Entity {
+	for _, l := range g.levels {
+		s := l.Ents.(*store)
+		s.all = slices.DeleteFunc(s.all, func(o *entity.Entity) bool { return o == e })
+	}
+	if _, ok := g.Of(e); !ok {
+		copied := *e
+		e.Removed, e = entity.ChangedWorld, &copied
+		g.last++
+		e.ID = g.last
+	}
+	e.Dim = to.Dim.Key
+	to.Ents.Add(e)
+	return e
+}
+
+func (g *game) Give(p Player, s item.Stack) {
+	if rest := p.(*player).bag.Give(s, 0); !rest.Empty() {
+		g.DropItem(nil, p.Body().Body.Pos, geom.Vec3{}, rest, 0)
+	}
+}
 
 func (g *game) Clear(p Player, match func(item.Stack) bool, most int) int {
-	n := 0
-	for i := range p.(*player).bag {
-		s := &p.(*player).bag[i]
-		if !match(*s) {
+	n, bag := 0, p.(*player).bag
+	for i, s := range bag.All() {
+		if s.Empty() || !match(s) {
 			continue
 		}
 		take := int(s.Count)
 		if most > 0 {
 			take = min(take, most-n)
 		}
-		n += take
-		if most != 0 {
-			s.Count -= int32(take)
+		if n += take; most != 0 {
+			bag.Take(i, int32(take))
 		}
 	}
 	return n
 }
 
-func (g *game) Held(e *entity.Entity) (item.Stack, bool) {
-	if p, ok := e.Logic.(*player); ok {
-		return p.hand, true
-	}
-	return item.Stack{}, e.Type < 3
-}
-
-func (g *game) SetHeld(e *entity.Entity, s item.Stack) { e.Logic.(*player).hand = s }
+func (g *game) Held(e *entity.Entity) (item.Stack, bool) { return g.Slot(e, command.SlotMainHand) }
+func (g *game) SetHeld(e *entity.Entity, s item.Stack)   { g.SetSlot(e, command.SlotMainHand, s) }
 
 type editor struct{ *game }
 
@@ -280,11 +336,15 @@ func (g editor) Place(l *tick.Level, at geom.BlockPos, b command.Block, strict b
 	if strict {
 		g.note("strict")
 	}
-	return ok && old != b.State
+	if ok && old != b.State {
+		g.renew(l, at)
+	}
+	return b.Data != nil && g.SetSaved(l, at, b.Data) || ok && old != b.State
 }
 
 func (g editor) Break(l *tick.Level, at geom.BlockPos) bool {
 	old, _ := l.Blocks.Set(at, 0)
+	g.renew(l, at)
 	g.note("break %d", old)
 	return old != 0
 }
@@ -292,14 +352,20 @@ func (g editor) Break(l *tick.Level, at geom.BlockPos) bool {
 func (g editor) Notify(_ *tick.Level, at geom.BlockPos, old registry.State) {
 	g.note("notify %d %d %d", at.X, at.Y, at.Z)
 }
-func (g editor) Saved(*tick.Level, geom.BlockPos) *nbt.Compound { return compound(`{Lock:"x"}`) }
 
-func (g *game) Summon(l *tick.Level, kind registry.ID, at geom.Vec3, _ geom.Rot, data *nbt.Compound) (*entity.Entity, error) {
+func (g *game) Summon(l *tick.Level, kind registry.ID, at geom.Vec3, rot geom.Rot, data *nbt.Compound) (*entity.Entity, error) {
 	if g.failure != nil {
 		return nil, g.failure
 	}
 	e := g.spawn(kind, int(l.Index), at.X, at.Y, at.Z)
-	e.Extra = data
+	e.Body.Rot = rot
+	if v, ok := changedNumbers(nil, data, "Rotation", 2); ok {
+		e.Body.Rot = geom.Rot{Yaw: float32(v[0]), Pitch: float32(v[1])}
+	}
+	if v, ok := changedNumbers(nil, data, "Motion", 3); ok {
+		e.Body.Vel = geom.Vec3{X: v[0], Y: v[1], Z: v[2]}
+	}
+	adopt(e, data.Clone())
 	return e, nil
 }
 
@@ -330,7 +396,7 @@ func (g *game) Rules() []Rule {
 	return []Rule{
 		{Name: "minecraft:fire_spread_radius_around_player", Min: -1, Max: most}, {Name: "minecraft:keep_inventory", Switch: true, Max: 1},
 		{Name: logRule, Switch: true, Max: 1}, {Name: "minecraft:max_block_modifications", Min: 1, Max: most},
-		{Name: "minecraft:max_command_forks", Max: most}, {Name: "minecraft:max_entity_cramming", Max: most},
+		{Name: "minecraft:max_command_forks", Max: most}, {Name: "minecraft:max_command_sequence_length", Max: most}, {Name: "minecraft:max_entity_cramming", Max: most},
 		{Name: "minecraft:max_snow_accumulation_height", Max: 8}, {Name: "minecraft:players_sleeping_percentage", Max: most},
 		{Name: "minecraft:random_tick_speed", Max: most}, {Name: "minecraft:respawn_radius", Max: most}, {Name: feedbackRule, Switch: true, Max: 1},
 	}
@@ -408,13 +474,12 @@ func (g *game) Find(name string, done func(port.Profile, bool)) {
 }
 
 func (g *game) env() Env {
-	g.boards = boards.New(boards.Options{Frame: func(out.Message) *buf.Frame { return nil }, NameOf: func(string) (text.Text, bool) { return text.Text{}, false }})
 	return Env{
 		Data: g.data, Lang: lang, Print: func(s string) { g.console = append(g.console, s) }, Players: g, Entities: g, Components: testComponents{g.data},
 		Levels: func() []*tick.Level { return g.levels }, Chat: g, Modes: g, Mover: g, Inventories: g, Blocks: editor{g}, Spawner: g, Vitals: g,
 		Experience: experience{}, Rules: g, Clocks: g, Weather: g, Difficulty: g, Spawns: g, Borders: g, Saver: saver{g}, Scoreboard: g.boards, Plugins: g, Version: "1.2.3",
 		Access: &Access{Ops: &list{}, Whitelist: &list{}, Bans: &list{}, AddressBans: &list{}, Door: g, Profiles: g, OpLevel: 4},
-		Seed:   func(*tick.Level) int64 { return -42 }, Stop: func() { g.note("stop") },
+		Seed:   func(*tick.Level) int64 { return -42 }, Stop: func() { g.note("stop") }, Parts: g.parts(),
 	}
 }
 

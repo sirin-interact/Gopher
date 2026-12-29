@@ -1,5 +1,7 @@
 package enchant
 
+import "math"
+
 // Seeded is the generator that documents java.util.Random. Enchanting tables use it, so that a seed keeps its offers.
 type Seeded struct{ state uint64 }
 
@@ -17,6 +19,9 @@ func (r *Seeded) next(bits uint) int32 {
 }
 
 func (r *Seeded) IntN(n int) int {
+	if n > math.MaxInt32 { // which Java has no numbers for
+		return int((uint64(uint32(r.next(32)))<<32 | uint64(uint32(r.next(32)))) % uint64(n))
+	}
 	bound := int32(n)
 	if bound <= 1 {
 		if bound == 1 {
