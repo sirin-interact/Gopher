@@ -26,7 +26,7 @@ func (s *site) restart() {
 
 // comeBack runs the script after a restart, and after the end of a server that had begun and then crashed or hung.
 func (s *site) comeBack(code int) {
-	how, asked := s.returning.Load(), s.returns.Load()
+	how, asked := s.returning.Load(), s.returns.Load() && !s.ends.Load()
 	about, err := os.Stat(how.script)
 	switch found := err == nil && !about.IsDir(); {
 	case asked && !found:
@@ -57,9 +57,12 @@ func runScript(script string, logger log.Logger) {
 	logger.Infof("Started %s", script)
 }
 
+// program is where this program was when it began. Once an update has moved it away, Linux would name its new place.
+var program, errProgram = os.Executable()
+
 // startAgain runs the program with the same arguments in the place of this one. That may be a newer program by now.
 func startAgain(args []string, problems io.Writer) int {
-	path, err := os.Executable()
+	path, err := program, errProgram
 	code := exitFailed
 	if err == nil {
 		code, err = proc.Replace(path, args)

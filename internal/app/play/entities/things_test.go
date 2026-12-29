@@ -35,6 +35,38 @@ func TestBoxesSpill(t *testing.T) {
 	}
 }
 
+// decodes counts the stacks that are read from inside of others.
+type decodes struct {
+	Items
+	n int
+}
+
+func (d *decodes) Decode(c *nbt.Compound) (item.Stack, error) {
+	d.n++
+	return d.Items.Decode(c)
+}
+
+func (d *decodes) Unpack(st item.Stack) (left, out item.Stack, ok bool) {
+	d.n += mostSpilled
+	return d.Items.Unpack(st)
+}
+
+// A client in creative mode can make up a bundle with thousands of stacks.
+func TestHugeBundlesSpillAtOnce(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	list := nbt.NewList(nbt.CompoundKind)
+	for range 4096 {
+		list.Append(b.env.Items.Encode(b.stack("stone", 1)))
+	}
+	e := b.DropItem(b.level, geom.Vec3{Y: 64}, geom.Vec3{}, b.env.Items.With(b.stack("bundle", 1), b.data.ID(components, "minecraft:bundle_contents"), list), 0)
+	counts := &decodes{Items: b.env.Items}
+	b.env.Items = counts
+	b.Hurt(e, b.Damage(inFire), 100)
+	if got := b.dropped()["minecraft:stone"]; got != mostSpilled || counts.n > mostSpilled {
+		t.Errorf("%d stones on the ground after %d stacks were read", got, counts.n)
+	}
+}
+
 func (b *lab) drop(name string, n int32, x, y, z float64) *entity.Entity {
 	b.t.Helper()
 	e := b.DropItem(b.level, geom.Vec3{X: x, Y: y, Z: z}, geom.Vec3{}, b.stack(name, n), 0)
