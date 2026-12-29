@@ -295,7 +295,7 @@ func TestStatesOfOtherToolsAreRead(t *testing.T) {
 	} {
 		var r nbt.Reader
 		r.Reset(nbt.AppendValue(nil, snbt(t, text)))
-		if got, err := f.dialect.readState(&r, nbt.CompoundKind); got != want || err != nil {
+		if got, foreign, err := f.dialect.readState(&r, nbt.CompoundKind); got != want || foreign || err != nil {
 			t.Errorf("%s is %d, want %d, %v", text, got, want, err)
 		}
 	}
@@ -397,10 +397,7 @@ func TestChunksThatStayOnDisk(t *testing.T) {
 		"elsewhere":   broken("xPos", int32(3)),
 		"no sections": broken("sections", int32(3)),
 		"no status":   func(root, _ *nbt.Compound) { root.Delete("status") },
-		"unknown block": func(_, s *nbt.Compound) {
-			s.Put("block_states", snbt(t, `{palette:["mod:unknown"]}`))
-		},
-		"no palette": func(_, s *nbt.Compound) { s.Put("biomes", snbt(t, `{palette:[]}`)) },
+		"no palette":  func(_, s *nbt.Compound) { s.Put("biomes", snbt(t, `{palette:[]}`)) },
 		"wrong width": func(_, s *nbt.Compound) {
 			s.Put("block_states", snbt(t, `{palette:["air","repeater"],data:[L;0L,0L]}`))
 		},
@@ -464,6 +461,39 @@ func TestBiomesOfMissingDatapacks(t *testing.T) {
 		f.save(t, c)
 		if text := nbt.Format(f.tree(t, regionDir, geom.ChunkPos{})); strings.Contains(text, "mod:swamp") || strings.Count(text, "biomes") != strings.Count(text, "block_states") {
 			t.Errorf("%d: a changed section is saved with the old biomes", version)
+		}
+		must(t, f.Close())
+	}
+}
+
+// Worlds from servers with mods have blocks that nobody knows here.
+func TestBlocksOfMods(t *testing.T) {
+	for _, version := range []int32{4671, 5141} {
+		f := newFixture(t, version, nil)
+		palette := `{palette:["minecraft:air","mod:ore"]}`
+		if version == 4671 {
+			palette = `{palette:[{Name:"minecraft:air"},{Name:"mod:ore",Properties:{lit:"true"}}]}`
+		}
+		data := make([]int64, 256)
+		data[3] = 0x10
+		blocks := snbt(t, palette).Put("data", data)
+		want := edited(t, f, func(_, s *nbt.Compound) { s.Put("block_states", blocks) })
+		c, _ := f.load(t, geom.ChunkPos{})
+		if c.Status != world.Full {
+			t.Fatalf("%d: status is %v", version, c.Status)
+		}
+		f.save(t, c)
+		compareTrees(t, "chunk", want, f.tree(t, regionDir, geom.ChunkPos{}))
+
+		c, _ = f.load(t, geom.ChunkPos{})
+		y := c.Dim.MinY + 5
+		c.Set(1, y, 1, 1)
+		f.save(t, c)
+		if text := nbt.Format(f.tree(t, regionDir, geom.ChunkPos{})); strings.Contains(text, "mod:ore") {
+			t.Errorf("%d: a changed section is saved as it was", version)
+		}
+		if c, _ = f.load(t, geom.ChunkPos{}); c.Get(1, y, 1) != 1 {
+			t.Errorf("%d: the new block is lost", version)
 		}
 		must(t, f.Close())
 	}
