@@ -1,10 +1,13 @@
 package game
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -257,5 +260,34 @@ func TestNobodyWalksThroughTheBorder(t *testing.T) {
 		if at := boat.Body.Pos.X; at > 12.6 {
 			t.Errorf("a boat crosses the border: %v", at)
 		}
+	})
+}
+
+// TestLootBehindALock: the loot of a chest is laid out for the first who may look inside, not for those who only try.
+func TestLootBehindALock(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
+		a := r.join("Alice")
+		at := block.Next(block.At(a.at()), geom.East)
+		where := fmt.Sprintf("%d %d %d", at.X, at.Y, at.Z)
+		sealed := func() bool { return strings.Contains(r.run("data get block "+where), "LootTable") }
+		tries := func(word string) {
+			t.Helper()
+			a.read()
+			a.push(in.UseOn{Pos: at, Face: geom.Up, Cursor: [3]float32{0.5, 0.8, 0.5}})
+			a.wait(2)
+			if word != "" && !a.hears(word) {
+				t.Errorf("Alice does not hear %q", word)
+			}
+			if sealed() == (word == "") {
+				t.Errorf("sealed: %t", word == "")
+			}
+		}
+		r.must("setblock " + where + ` minecraft:chest{LootTable:"minecraft:chests/spawn_bonus_chest",lock:{items:"minecraft:diamond"}}`)
+		tries("container.isLocked")
+		r.must("data remove block " + where + " lock")
+		r.must("gamemode spectator Alice")
+		tries("container.spectatorCantOpen")
+		r.must("gamemode survival Alice")
+		tries("")
 	})
 }

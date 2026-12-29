@@ -146,6 +146,13 @@ func (s *Screens) Open(p *entities.Player, at blocks.Place, w blocks.Window) {
 			if !s.unlocks(p, half, e) {
 				return
 			}
+			if d, ok := e.Data.(*blocks.Storage); ok && d.Sealed() && p.Mode == entities.Spectator {
+				p.Tell(command.Translate("container.spectatorCantOpen"), true)
+				return
+			}
+		}
+		if w.Fill != nil && p.Mode != entities.Spectator {
+			w.Entities = w.Fill()
 		}
 	}
 	st := s.station(p, at)
