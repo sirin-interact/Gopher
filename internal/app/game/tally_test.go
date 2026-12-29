@@ -13,6 +13,17 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
+func TestForcedStatistics(t *testing.T) {
+	c := loadTally(nil, 0)
+	c.force(map[key.Key]int32{sinceRest: 5, mobKills: 7})
+	c.slept(100)
+	c.add(custom, mobKills, 3)
+	c.add(killed, mobKills, 3)
+	if rest, kills, others := c.get(custom, sinceRest, 200), c.get(custom, mobKills, 200), c.get(killed, mobKills, 200); rest != 5 || kills != 7 || others != 3 {
+		t.Errorf("got %d, %d, %d", rest, kills, others)
+	}
+}
+
 func TestTally(t *testing.T) {
 	play, death := durations[0], sinceDeath
 	saved := nbt.NewCompound().Put("minecraft:custom", nbt.NewCompound().Put(string(play), int32(100)).Put(string(deaths), int32(math.MaxInt32))).

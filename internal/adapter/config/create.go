@@ -91,11 +91,11 @@ func (c *Config) createOld(world []setting) error {
 			share(s, bukkitWorld, spigotWorlds, formerlyInWorlds, everywhere, &paperWorld)
 		}
 	}
-	spigot = withUnsupported(spigot, unsupported.spigot)
 	for _, s := range withUnsupported(nil, unsupported.spigotWorld) {
 		spigot = append(spigot, setting{everywhere + s.key, s.value})
 	}
 	spigot = append(spigot, setting{spigotGlobal[unknownCommand], oldMessages[spigotGlobal[unknownCommand]]})
+	spigot = append(spigot, setting{coreOrders, usualCoreOrders})
 	err := errors.Join(
 		c.createSettings(c.opt.BukkitFile, aboutBukkit, "", 0, bukkit),
 		c.createSettings(c.opt.SpigotFile, aboutSpigot, "config-version", spigotVersion, spigot),

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -133,7 +134,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 			t.Errorf("%s %s=%s: is listed as %s, but changed the result: %v", file, key, value, class, changed)
 		}
 	}
-	if count["honoured"] != 51+59+183+22 || count["silent"] != 54 {
+	if count["honoured"] != 51+78+188+22 || count["silent"] != 56 {
 		t.Errorf("unexpected number of keys: %v", count)
 	}
 	for _, table := range []struct {
@@ -142,9 +143,8 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 		count        int
 	}{
 		{"server.properties", "", unsupported.properties, 11},
-		{"global", "", unsupported.global, 42},
-		{"world", "", unsupported.world, 93},
-		{"spigot", "", unsupported.spigot, 2},
+		{"global", "", unsupported.global, 21},
+		{"world", "", unsupported.world, 88},
 		{"spigot", "world-settings.default.", unsupported.spigotWorld, 7},
 	} {
 		n := 0
@@ -181,8 +181,8 @@ func eachLeaf(prefix string, table *yaml.Node, f func(key string, leaf *yaml.Nod
 }
 
 func TestFormerNames(t *testing.T) {
-	_, log := one(t, "global", "commands.time-command-affects-all-worlds", "true")
-	if len(log.warn) != 1 || !strings.Contains(log.warn[0], ": commands.time-command-affects-all-worlds in "+globalPath) {
+	got, log := one(t, "global", "commands.time-command-affects-all-worlds", "true")
+	if len(log.warn) != 0 || !got.SharedTime {
 		t.Errorf("%q", log.warn)
 	}
 	_, log = one(t, "world", "entities.behavior.nerf-pigmen-from-nether-portals", "true")
@@ -200,7 +200,7 @@ func TestFormerNames(t *testing.T) {
 
 func TestUnsupportedDefaultsAreSilent(t *testing.T) {
 	folder := files{"server.properties": "white-list=false\n"}
-	for name, file := range map[string]string{"global": globalPath, "world": worldPath, "spigot": "spigot.yml"} {
+	for name, file := range map[string]string{"global": globalPath, "world": worldPath} {
 		data, err := unsupportedFiles.ReadFile("unsupported/" + name + ".yml")
 		if err != nil {
 			t.Fatal(err)
@@ -517,10 +517,20 @@ func TestLevelTypeMustBeAName(t *testing.T) {
 	}
 }
 
-func TestUnsupportedCommandSettings(t *testing.T) {
+func TestCommandSettings(t *testing.T) {
 	c, log := files{"server.properties": "white-list=false\n", "commands.yml": "command-block-overrides: [say]\nignore-vanilla-permissions: true\naliases: {a: [b]}\n"}.load(t)
-	if len(c.Aliases) != 1 || len(c.VanillaOrders) != 1 || c.VanillaOrders[0] != "say" || len(log.warn) != 1 || !strings.Contains(log.warn[0], ": ignore-vanilla-permissions in commands.yml") {
+	if len(c.Aliases) != 1 || len(c.VanillaOrders) != 1 || c.VanillaOrders[0] != "say" || !c.FlatOperators || len(log.warn) != 0 {
 		t.Errorf("got %v, %q", c.Aliases, log.warn)
+	}
+}
+
+func TestCommandsOfTheGameBeforePlugins(t *testing.T) {
+	c, _ := files{"server.properties": "white-list=false\n", "spigot.yml": "commands: {replace-commands: [give]}\n"}.load(t)
+	if !slices.Equal(c.CoreOrders, []string{"give"}) {
+		t.Errorf("got %q", c.CoreOrders)
+	}
+	if c, _ = (files{"server.properties": "white-list=false\n", "spigot.yml": "commands: {}\n"}).load(t); !slices.Contains(c.CoreOrders, "tellraw") {
+		t.Errorf("got %q", c.CoreOrders)
 	}
 }
 

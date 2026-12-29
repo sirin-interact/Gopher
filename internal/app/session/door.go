@@ -92,7 +92,7 @@ func (p *passes) drop(id [16]byte, remote netip.AddrPort) {
 	delete(p.list, passKey{id, remote})
 }
 
-// use takes a pass back. Until done is called nobody else can join with the same id.
+// use takes a pass back, also together with an error. Until done is called nobody else can join with the same id.
 func (p *passes) use(id [16]byte, remote netip.AddrPort) (pass, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -103,7 +103,7 @@ func (p *passes) use(id [16]byte, remote netip.AddrPort) (pass, error) {
 	}
 	delete(p.list, k)
 	if p.joining[id] {
-		return pass{}, refusal("the player joins on another connection", "multiplayer.disconnect.duplicate_login")
+		return given, refusal("the player joins on another connection", "multiplayer.disconnect.duplicate_login")
 	}
 	if p.joining == nil {
 		p.joining = map[[16]byte]bool{}

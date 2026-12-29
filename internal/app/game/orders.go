@@ -3,6 +3,7 @@ package game
 import (
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/in"
@@ -47,7 +48,14 @@ type operator struct {
 	at      machine.Place
 }
 
-func (*operator) May(level int, _ string) bool { return level <= gamemasters }
+func (o *operator) May(level int, _ string) bool {
+	set := &o.game.land(o.at.Level).settings.Orders
+	most := gamemasters
+	if set.Level != nil {
+		most = *set.Level
+	}
+	return set.All || level <= most
+}
 
 func (o *operator) Name() text.Text {
 	if o.machine.Name != nil {
@@ -56,7 +64,14 @@ func (o *operator) Name() text.Text {
 	return text.Plain(usualName)
 }
 
-func (o *operator) Send(t text.Text) { o.machine.Say(t) }
+func (o *operator) Send(t text.Text) {
+	now := time.Now()
+	if stamp := o.game.land(o.at.Level).settings.Orders.Stamp; stamp != nil {
+		o.machine.Say(t, stamp(now))
+		return
+	}
+	o.machine.Say(t, now.Format(time.TimeOnly))
+}
 
 func (o *operator) Place() machine.Place { return o.at }
 

@@ -68,6 +68,7 @@ var (
 		"players.user-cache-size":                           "settings.user-cache-size",
 		"proxies.bungee-cord.enabled":                       "settings.bungeecord",
 		"stats.disable-saving":                              "stats.disable-saving",
+		"stats.forced-custom-stat-values":                   "stats.forced-stats",
 	}
 	spigotWorlds = map[string]string{
 		"chunks.simulation-distance":                                              "simulation-distance",

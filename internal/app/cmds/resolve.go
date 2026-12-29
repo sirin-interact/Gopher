@@ -22,6 +22,7 @@ type reading struct {
 	reader *entity.Entity // who will see it, nil for nobody in particular
 	whole  map[any]any    // texts that are the same for every reader
 	own    bool           // the present one is not
+	blind  bool           // selectors stay as they are
 	depth  int
 }
 
@@ -39,6 +40,41 @@ func (c *Commands) Resolve(t any, as *entity.Entity, l *tick.Level) any {
 		}
 	}
 	return c.reading(src).text(text.Text{Value: t}, as).Value
+}
+
+// longestPage is how many letters a page of a book may have as JSON.
+const longestPage = 32767
+
+// Book fills in the names, scores and data in a written book for the player who opens it. It is false when there is nothing to do.
+func (c *Commands) Book(p Player, l *tick.Level, book *nbt.Compound) (*nbt.Compound, bool) {
+	if done, _ := book.Bool("resolved"); done || book == nil {
+		return book, false
+	}
+	now := book.Clone()
+	now.PutBool("resolved", true)
+	pages, _ := now.List("pages")
+	src := PlayerSource(p, l)
+	src.Sender, src.mute = narrator{}, true
+	r := c.reading(src)
+	r.blind = !c.env.BookSelectors
+	all, _ := command.Elements(pages)
+	filled := &nbt.List{}
+	for _, page := range all {
+		about, _ := page.(*nbt.Compound)
+		raw, filtered := about.Get("raw")
+		if !filtered {
+			raw = page
+		}
+		said := r.text(text.Text{Value: raw}, p.Body()).Value
+		if len(nbt.Format(said)) > longestPage {
+			return now, true
+		}
+		filled.Append(nbt.NewCompound().Put("raw", said))
+	}
+	if filled.Len() > 0 {
+		now.Put("pages", filled)
+	}
+	return now, true
 }
 
 // narrator asks for a text that is not part of a command.
@@ -86,6 +122,9 @@ func (r *reading) part(v any) any {
 		n := v.Clone()
 		switch {
 		case n.Has("selector"):
+			if r.blind {
+				return v
+			}
 			r.names(n)
 		case n.Has("score"):
 			r.score(n)

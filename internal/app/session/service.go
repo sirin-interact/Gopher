@@ -130,8 +130,8 @@ type Settings struct {
 	HideAddrs bool // in the log
 
 	// These replace the usual messages when they are set.
-	Full, NotWhitelisted, Flying text.Text
-	Closed                       text.Text // while nobody can log in
+	Full, NotWhitelisted, Flying, FlyingVehicle text.Text
+	Closed                                      text.Text // while nobody can log in
 }
 
 func (s Settings) completed() *Settings {
