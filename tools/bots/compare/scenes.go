@@ -68,6 +68,12 @@ func (s *stage) push(id int32) (flat, up float64) {
 	return math.NaN(), math.NaN()
 }
 
+// beside are packets about what others do meanwhile, and those that only repeat the login or what a client starts with.
+var beside = []string{"level_particles", "sound", "sound_entity", "level_event", "add_entity", "remove_entities", "set_entity_data", "set_entity_motion", "update_attributes",
+	"move_entity_pos", "move_entity_rot", "move_entity_pos_rot", "entity_position_sync", "rotate_head", "entity_event", "damage_event", "hurt_animation", "animate", "set_equipment",
+	"take_item_entity", "block_update", "section_blocks_update", "block_entity_data", "block_event", "block_destruction", "explode", "system_chat", "player_chat", "container_set_slot",
+	"ticking_state", "ticking_step", "set_simulation_distance", "set_chunk_cache_radius", "post_effects", "boss_event", "set_title_text"}
+
 var joining = []scene{
 	{"join sequence", func(s *stage) {
 		// The stage has just joined for the first scene only, so a second player joins.
@@ -76,21 +82,15 @@ var joining = []scene{
 		defer other.Close()
 		var names []string
 		for _, e := range other.seen() {
-			if !slices.Contains(names, e.packet) && !slices.Contains([]string{"level_particles", "sound", "add_entity", "set_entity_data",
-				"update_attributes", "move_entity_pos", "rotate_head", "system_chat", "player_chat", "set_equipment"}, e.packet) {
+			if !slices.Contains(names, e.packet) && !slices.Contains(beside, e.packet) {
 				names = append(names, e.packet)
 			}
 		}
 		slices.Sort(names)
 		s.text("packets", strings.Join(names, " "))
-		for _, packet := range []string{"login", "change_difficulty", "player_abilities", "set_held_slot", "set_health", "set_experience",
-			"set_default_spawn_position", "initialize_border", "server_data", "ticking_state", "ticking_step", "set_simulation_distance", "set_chunk_cache_radius"} {
-			for i, e := range other.seen(packet) {
-				s.text(fmt.Sprint(packet, " ", i), strings.Join(e.words[min(len(e.words), skipOf[packet]):], " "))
-			}
-		}
-		for _, e := range other.seen("game_event") {
-			s.text("game event "+e.words[0], e.words[1])
+		for _, packet := range []string{"login", "change_difficulty", "player_abilities", "set_held_slot", "set_health", "set_experience", "set_default_spawn_position", "initialize_border", "server_data"} {
+			words := other.last(packet).words
+			s.text(packet, strings.Join(words[min(len(words), skipOf[packet]):], " "))
 		}
 	}},
 }

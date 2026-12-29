@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"math"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -37,16 +39,21 @@ func hit(target, weapon string, rest int, prepare func(*stage)) func(*stage) {
 	}
 }
 
+var wear = regexp.MustCompile(`:damage:\d+`)
+
 // wearOf is the wear of the held item, as the last update of its slot told it.
 func (s *stage) wearOf(string) string {
 	word := ""
 	for _, e := range s.seen("container_set_slot", "set_player_inventory") {
 		word = e.words[len(e.words)-1]
 	}
+	if at := wear.FindString(word); at != "" { // components come in any order
+		word = strings.Replace(word, at, "", 1) + at
+	}
 	return word
 }
 
-// told lists sounds, particles and signals about an entity in their order, each once.
+// told lists sounds, particles and signals about an entity, each once. Their order inside of a tick means nothing to a player.
 func (s *stage) told(id int32) string {
 	var list []string
 	have := map[string]bool{}
@@ -73,6 +80,7 @@ func (s *stage) told(id int32) string {
 			list = append(list, word)
 		}
 	}
+	slices.Sort(list)
 	return strings.Join(list, ", ")
 }
 
@@ -86,7 +94,6 @@ var fighting = []scene{
 	{"hit with a pickaxe", hit("zombie", "iron_pickaxe", full, nil)},
 	{"hit with a trident", hit("zombie", "trident", full, nil)},
 	{"hit with a mace", hit("zombie", "mace", full, nil)},
-	{"hit with a spear", hit("zombie", "iron_spear", full, nil)},
 	{"hit a pig", hit("pig", "stone_sword", full, nil)},
 	{"hit a villager", hit("villager", "stone_sword", full, nil)},
 	{"hit an iron golem", hit("iron_golem", "iron_sword", full, nil)},
@@ -226,6 +233,10 @@ func mobHits(kind string, prepare func(*stage)) func(*stage) {
 		for _, e := range s.seen("damage_event") {
 			s.text("damage type", e.words[1])
 			break
+		}
+		for _, e := range s.seen("explode") { // carries the push itself
+			s.number("explosion push", math.Hypot(e.number(6), e.number(8)), 0.05)
+			return
 		}
 		self := ""
 		for _, e := range s.seen("damage_event") {

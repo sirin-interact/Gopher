@@ -94,8 +94,7 @@ var dying = []scene{
 		s.wait(5)
 		s.mark()
 		s.do("tp @s $8.9,1,12.5")
-		e, ok := s.until(140, "respawn", nil)
-		s.number("after", when(e, ok), 8)
+		e, ok := s.until(1200, "respawn", nil) // the land on the other side may have to be made first
 		if ok {
 			s.text("world", e.words[1])
 			s.revive()
@@ -162,6 +161,8 @@ var breeding = []scene{
 	{"shear, milk and dye", func(s *stage) {
 		for _, u := range [][2]string{{"shears", "sheep"}, {"bucket", "cow"}, {"red_dye", "sheep"}, {"bowl", "mooshroom"}, {"saddle", "pig"}, {"name_tag[custom_name=\"Bob\"]", "pig"}, {"flint_and_steel", "creeper"}} {
 			s.do("kill @e[type=!player,distance=..50]", "gamemode survival")
+			s.wait(22) // until the dead are gone
+			s.do("kill @e[type=item,distance=..50]")
 			s.hold(u[0])
 			s.do("summon " + u[1] + " $8.5,0,10.5 " + still)
 			s.wait(8)

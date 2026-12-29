@@ -3,6 +3,11 @@ package main
 import (
 	"fmt"
 	"math"
+	"net/netip"
+	"slices"
+	"strings"
+
+	"github.com/sirin-interact/gopher/internal/adapter/auth"
 )
 
 // duel lets a second player strike the actor, who tells what it felt.
@@ -34,11 +39,60 @@ func duel(name, weapon string, prepare func(me, other *stage), strike func(me, o
 	}}
 }
 
+// locator tells what the bar of a player shows of another one, who goes farther and farther away.
+var locator = scene{"locator bar", func(s *stage) {
+	o, err := openAs(s, s.lane+lanesApart)
+	s.must(err)
+	defer o.Close()
+	foe := actor(o.lane)
+	profile, err := auth.Offline{}.Verify(s.ctx, foe, "", netip.Addr{})
+	s.must(err)
+	id := fmt.Sprintf("%x", profile.ID)
+	s.do("gamemode survival " + foe)
+	shown := func(name string) {
+		s.wait(25)
+		what := "nothing new"
+		for _, e := range s.seen("waypoint") {
+			if e.word(2) != id {
+				continue
+			}
+			words := slices.Clone(e.words[3:])
+			if e.word(0) == "1" {
+				words = []string{"gone"}
+			}
+			if len(words) > 4 { // the field of the lane is in x
+				words[3] = "x"
+			}
+			what = strings.Join(words, " ")
+		}
+		s.text(name, what)
+		s.mark()
+	}
+	s.mark()
+	for _, away := range []int{4, 40, 70, 120, 200, 320, 345, 600} {
+		s.do(fmt.Sprintf("tp %s $8.5,0,%d.5", foe, 8+away))
+		shown(fmt.Sprint(away, " blocks away"))
+	}
+	s.do("effect give " + foe + " invisibility 60")
+	shown("invisible")
+	s.do("effect clear " + foe)
+	shown("visible")
+	s.do("attribute " + foe + " waypoint_transmit_range base set 100")
+	shown("sends less far")
+	s.do("attribute " + foe + " waypoint_transmit_range base reset")
+	shown("sends far again")
+	s.do("gamemode spectator " + foe)
+	shown("spectator")
+	s.do("gamemode survival " + foe)
+	shown("survival")
+}}
+
 const lanesApart = 50 // between the numbers of an actor and its opponent
 
 func blow(me, other *stage) { me.must(other.Attack(me.Self())) }
 
 var duels = []scene{
+	locator,
 	duel("with the hand", "", nil, blow),
 	duel("with a sword", "diamond_sword", nil, blow),
 	duel("with an axe on iron", "iron_axe", func(me, _ *stage) {

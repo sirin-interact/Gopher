@@ -42,6 +42,7 @@ var mining = []scene{
 		s.do("effect give @s haste 1000 255")
 		for _, tool := range []string{"iron_pickaxe", "iron_sword", "iron_hoe", "shears"} {
 			for _, block := range []string{"stone", "short_grass", "white_wool"} {
+				s.do("kill @e[type=item,distance=..50]")
 				s.hold(tool)
 				s.do("setblock $8,0,10 " + block)
 				s.wait(2)
