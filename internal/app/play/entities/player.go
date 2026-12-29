@@ -325,6 +325,9 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		if alive(e) {
 			s.stand(s.roomOf(e), p)
 		}
+		if alive(e) {
+			s.cramp(s.roomOf(e), p)
+		}
 	}
 	if !p.levelTold.known {
 		p.levelTold.known, p.levelTold.level = true, p.XP.Level

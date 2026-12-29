@@ -714,6 +714,9 @@ func randomSnow(l *level, p pos, s state) {
 }
 
 func tickFrost(l *level, p pos, s state) {
+	if l.settings.LastingFrost {
+		return
+	}
 	t := l.b.table
 	if (l.oneIn(3) || l.frostBeside(p, s) < 4) && int(l.light(p)) > 11-t.Get(s, block.Age)-int(t.Info(s).Dampening) {
 		if age := t.Get(s, block.Age); age < 3 {
@@ -729,7 +732,8 @@ func tickFrost(l *level, p pos, s state) {
 			return
 		}
 	}
-	l.schedule(p, l.get(p), 20+l.b.rand.Int32N(20))
+	least, most := l.settings.FrostLeast, l.settings.FrostMost
+	l.schedule(p, l.get(p), least+l.b.rand.Int32N(max(most-least, 1)))
 }
 
 func (l *level) frostBeside(p pos, s state) (n int) {

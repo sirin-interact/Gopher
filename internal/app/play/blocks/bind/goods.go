@@ -34,6 +34,8 @@ type Goods struct {
 	Log      blocks.Logger
 	// Treasure makes a map to a structure of an item in the loot of a container. It may be nil.
 	Treasure func(blocks.Place, item.Stack, loot.Treasure) item.Stack
+	// Decided returns what the owner has decided about a level. It may be nil.
+	Decided func(*tick.Level) *blocks.Settings
 
 	table     *block.Table
 	rand      *rand.Rand
@@ -566,7 +568,14 @@ func (g *Goods) Roll(l *tick.Level, dst []item.Stack, table key.Key, b *blocks.B
 		}
 	}
 	x.BlockData = func() *nbt.Compound { return blocks.SavedEntity(b.Entity) }
-	x.BlockEntity = func(t registry.ID) (any, bool) { return g.kept(b.Entity, t) }
+	set := g.decided(l)
+	x.Hoarding = set.Hoarding
+	x.BlockEntity = func(t registry.ID) (any, bool) {
+		if set.Forgetful && t == g.Items.Types.ContainerLoot && !byPlayer(b.By) {
+			return nil, false
+		}
+		return g.kept(b.Entity, t)
+	}
 	x.Dynamic = func(name key.Key) []item.Stack { return g.sherds(name, b.Entity) }
 	list, err := g.Loot.Roll(dst, table, x)
 	if err != nil {
@@ -672,6 +681,15 @@ func (g *Goods) kept(e *world.BlockEntity, t registry.ID) (any, bool) {
 		return from("bees")
 	case types.Lock:
 		return from("lock")
+	case types.ContainerLoot:
+		saved := blocks.SavedEntity(e)
+		if table, ok := saved.String("LootTable"); ok {
+			loot := nbt.NewCompound().Put("loot_table", table)
+			if seed, _ := saved.Int64("LootTableSeed"); seed != 0 {
+				loot.Put("seed", seed)
+			}
+			return loot, true
+		}
 	}
 	if g.Items.Name("minecraft:data_component_type", t) == "minecraft:profile" {
 		return from("profile")
@@ -697,9 +715,24 @@ func (g *Goods) Roast(s item.Stack) (item.Stack, int32, key.Key, bool) {
 	return r.Result, r.Ticks, r.Name, true
 }
 
+func byPlayer(e *entity.Entity) bool {
+	if e == nil {
+		return false
+	}
+	_, ok := e.Logic.(*entities.Player)
+	return ok
+}
+
+func (g *Goods) decided(l *tick.Level) blocks.Settings {
+	if g.Decided == nil {
+		return blocks.Settings{}
+	}
+	return *g.Decided(l)
+}
+
 // Fill scatters the loot over the free slots. by opens the container, or is nil when nobody does.
 func (g *Goods) Fill(at blocks.Place, table key.Key, seed int64, by *entity.Entity, into blocks.Inventory) {
-	x := &loot.Context{At: at.Pos, World: sites.Site{Level: at.Level, Data: g.table.Data}, Rand: g.rand}
+	x := &loot.Context{At: at.Pos, World: sites.Site{Level: at.Level, Data: g.table.Data}, Rand: g.rand, Hoarding: g.decided(at.Level).Hoarding}
 	if by != nil && g.Loot.Server != nil {
 		x.This, x.Luck = g.Loot.Server.About(by), g.Loot.Server.Luck(by)
 	}

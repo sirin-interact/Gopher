@@ -802,7 +802,7 @@ func TestManyLoadsOfOneChunk(t *testing.T) {
 		_, err := f.Load(t.Context(), f.level(0), at(0, 0), true)
 		must(t, err)
 	}
-	if n := f.leaving.len(); n > 60 {
+	if n := f.main.leaving.len(); n > 60 {
 		t.Fatalf("%d entries for one chunk", n)
 	}
 }

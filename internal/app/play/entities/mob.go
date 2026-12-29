@@ -471,8 +471,12 @@ func (t *thought) vanishes() bool {
 		return true
 	}
 	p, far := t.nearest()
-	about := &t.w.room.groups[info.Category]
-	if p != nil && far < sq(about.Stay) {
+	about, up := &t.w.room.groups[info.Category], t.w.room.heights[info.Category]
+	near := p != nil && far < sq(about.Stay)
+	if p != nil && !t.w.room.round {
+		near = !t.w.room.beyond(p, t.e.Body.Pos, about.Stay, up[0])
+	}
+	if near {
 		m.mind.idle = 0
 		return false
 	}
@@ -480,7 +484,11 @@ func (t *thought) vanishes() bool {
 	if p == nil || about.Persistent || m.remains(t.e) {
 		return false
 	}
-	return far > sq(about.Vanish) || m.mind.idle > boredAfter && m.mind.dice.below(vanishOdds) == 0
+	gone := far > sq(about.Vanish)
+	if !t.w.room.round {
+		gone = t.w.room.beyond(p, t.e.Body.Pos, about.Vanish, up[1])
+	}
+	return gone || m.mind.idle > boredAfter && m.mind.dice.below(vanishOdds) == 0
 }
 
 // remains reports whether a being never vanishes, whatever its species does.
@@ -514,7 +522,11 @@ const (
 
 // crowd pushes a being away from those it overlaps, and hurts it where too many are in one place.
 func (t *thought) crowd() {
-	if t.sleeps || t.m.Dead() || t.climbs(t.b) {
+	if t.sleeps || t.m.Dead() {
+		return
+	}
+	climbs := t.climbs(t.b)
+	if climbs && !t.w.room.set.CrampedClimbers {
 		return
 	}
 	others, most, pushed := int32(0), t.w.room.cramming, t.w.room.set.Pushes
@@ -522,7 +534,7 @@ func (t *thought) crowd() {
 		if o == t.e || !pushes(o) || o.Vehicle == t.e.ID || t.e.Vehicle != 0 && o.Vehicle == t.e.Vehicle {
 			return true
 		}
-		if others++; others <= pushed && (isPlayer(o) || !t.w.room.set.OnlyPlayersPush) {
+		if others++; others <= pushed && !climbs && (isPlayer(o) || !t.w.room.set.OnlyPlayersPush) {
 			t.b.Vel = plus(t.b.Vel, apart(t.b.Pos, o.Body.Pos, shove))
 		}
 		return others < max(most, pushed)
@@ -530,6 +542,35 @@ func (t *thought) crowd() {
 	if most > 0 && others >= most && t.m.mind.dice.below(4) == 0 {
 		t.hurt(cramming, crampedHit)
 	}
+}
+
+// cramp hurts a player where too many beings are in one place. Its client moves it out of their way.
+func (s *Entities) cramp(r *room, p *Player) {
+	if s.cramped(r, p, s.mostAround(r)) && s.rand.IntN(4) == 0 {
+		s.Hurt(p.Entity, s.Damage(cramming), crampedHit)
+	}
+}
+
+// mostAround returns how many beings may be where a player is, 0 for any number.
+func (s *Entities) mostAround(r *room) int32 {
+	if !r.set.CrampedPlayers {
+		return 0
+	}
+	return s.env.Rules.Rule(r.Level, "minecraft:max_entity_cramming")
+}
+
+func (s *Entities) cramped(r *room, p *Player, most int32) bool {
+	if most <= 0 || p.Mode == Spectator {
+		return false
+	}
+	others := int32(0)
+	r.ents.InBox(p.Body.Box(), func(o *entity.Entity) bool {
+		if o != p.Entity && pushes(o) && o.Vehicle != p.ID && (p.Vehicle == 0 || o.Vehicle != p.Vehicle) {
+			others++
+		}
+		return others < most
+	})
+	return others >= most
 }
 
 // apart returns the push that something at a gets from something at b.

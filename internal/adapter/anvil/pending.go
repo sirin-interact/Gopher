@@ -1,6 +1,7 @@
 package anvil
 
 import (
+	"maps"
 	"sync"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -76,6 +77,12 @@ func (p *pending) done(im *world.Image) {
 	if w.saved = max(w.saved, order); w.saved >= w.last {
 		delete(p.chunks, keyOf(im))
 	}
+}
+
+func (p *pending) drop(dim key.Key) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	maps.DeleteFunc(p.chunks, func(k chunkKey, _ *waiting) bool { return k.dim == dim })
 }
 
 func (p *pending) len() int {

@@ -244,7 +244,11 @@ func (s *Entities) SaveChunk(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
 			}
 		}
 		if hasEntry(l, e) && !Fleeting(e) && !carried(e) {
-			list = append(list, s.Save(e))
+			c := s.Save(e)
+			if s.rooms[l.Index].set.StrayPearls && s.Types.Info(e.Type).Class == pearlClass {
+				c.Delete("Owner")
+			}
+			list = append(list, c)
 		}
 	}
 	return list
