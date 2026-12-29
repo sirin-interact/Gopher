@@ -178,7 +178,7 @@ func (s *Entities) own(st item.Stack, name key.Key) any {
 
 // told returns what an item says about the being that comes out of it, in the form of saved entities. was is what the being is without that.
 // It is nil when the item says nothing.
-func (s *Entities) told(st item.Stack, kind registry.ID, was func() *nbt.Compound) *nbt.Compound {
+func (s *Entities) told(l *tick.Level, st item.Stack, kind registry.ID, was func() *nbt.Compound) *nbt.Compound {
 	if st.Patch == nil {
 		return nil
 	}
@@ -205,7 +205,7 @@ func (s *Entities) told(st item.Stack, kind registry.ID, was func() *nbt.Compoun
 			}
 		}
 	}
-	if data, ok := s.own(st, "minecraft:entity_data").(*nbt.Compound); ok {
+	if data := s.entityIn(l, st); data != nil {
 		for name, v := range data.All() {
 			if name != "id" && name != "UUID" && name != passengers {
 				old, _ := begin().Get(name)
@@ -214,6 +214,19 @@ func (s *Entities) told(st item.Stack, kind registry.ID, was func() *nbt.Compoun
 		}
 	}
 	return c
+}
+
+// entityIn returns the data of an entity in an item, without what the owner of the server wants nobody to say there. It may be nil.
+func (s *Entities) entityIn(l *tick.Level, st item.Stack) *nbt.Compound {
+	data, _ := s.own(st, "minecraft:entity_data").(*nbt.Compound)
+	if data == nil {
+		return nil
+	}
+	data = data.Clone()
+	for _, path := range s.rooms[l.Index].untold {
+		path.Remove(data)
+	}
+	return data
 }
 
 func merged(old, now any) any {
@@ -244,7 +257,7 @@ func (s *Entities) Hatch(l *tick.Level, st item.Stack, at geom.Vec3, why Reason)
 	}
 	e := s.newMob(kind, at)
 	s.finish(e, l, why)
-	c := s.told(st, kind, func() *nbt.Compound { return s.Save(e) })
+	c := s.told(l, st, kind, func() *nbt.Compound { return s.Save(e) })
 	if s.data.InBucket(st.Item) != registry.None {
 		if c == nil {
 			c = s.Save(e)

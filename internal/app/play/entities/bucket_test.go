@@ -88,7 +88,8 @@ func TestEggsSayMore(t *testing.T) {
 			equal(t, "on dry land", b.UseItem(p, false), false)
 			b.blocks.Fill(-1, 63, -3, 1, 63, 5, "water")
 			egg := b.env.Items.With(b.stack("cow_spawn_egg", 1), b.data.ID(components, "minecraft:entity_data"), nbt.NewCompound().
-				Put("id", "minecraft:pig").Put("Health", float32(3)).PutBool("NoAI", true))
+				Put("id", "minecraft:pig").Put("Health", float32(3)).PutBool("NoAI", true).
+				Put("Pos", doubles(geom.Vec3{X: 1000, Y: 70, Z: 1000})).Put("Motion", doubles(geom.Vec3{Y: 3})))
 			egg = b.env.Items.With(egg, b.data.ID(components, "minecraft:custom_name"), "Piggy")
 			egg = b.env.Items.With(egg, b.data.ID(components, "minecraft:pig/variant"), "minecraft:cold")
 			p.Inventory.Set(p.Held, egg)
@@ -101,6 +102,9 @@ func TestEggsSayMore(t *testing.T) {
 				}
 			}
 			equal(t, "eggs that are left", p.Inventory.Get(p.Held).Count, 0)
+			if at := pig.Body.Pos; between(at, p.Body.Pos) > 25 || pig.Body.Vel != (geom.Vec3{}) {
+				t.Errorf("the egg brings it to %v with the speed %v", at, pig.Body.Vel)
+			}
 		})
 	}
 }

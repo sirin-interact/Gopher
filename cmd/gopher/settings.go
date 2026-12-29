@@ -39,6 +39,7 @@ func beingsOf(w *config.World, dim key.Key) entities.Settings {
 	s.Lead, s.BabySpeed, s.TrapOdds, s.FlatMerge, s.MostInOrb = how.LeashLength, how.BabyZombieSpeed, how.TrapHorseChance, how.ItemsMergeFlat, int32(how.MostExperience)
 	s.HangingCheck, s.BiteLeast, s.BiteMost = int32(how.HangingCheck), int32(how.FishingLeast), int32(how.FishingMost)
 	s.Slimes = entities.Slimes{Everywhere: how.Slimes.Everywhere, Salt: int64(how.Slimes.Salt), Deep: how.Slimes.ChunkHigh, Low: how.Slimes.SurfaceLow, High: how.Slimes.SurfaceHigh}
+	s.Untold = how.UntoldData
 	for name, most := range how.SaveLimits {
 		if most < 0 {
 			continue

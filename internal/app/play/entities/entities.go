@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/machine"
 	"github.com/sirin-interact/gopher/internal/app/play/sites"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -202,6 +203,7 @@ type room struct {
 	every    []int32               // ticks between the attempts of each group
 	lives    map[registry.ID]int32 // of items that do not last as long as others
 	saved    map[registry.ID]int32 // the most of a type that a chunk may have on the disk
+	untold   []*command.Path       // in the data of entities in items
 	fastLava bool
 
 	// What holds in the present tick, for the workers.

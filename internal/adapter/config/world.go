@@ -154,6 +154,7 @@ type Behavior struct {
 	HangingCheck                    int            // ticks
 	FishingLeast, FishingMost       int            // ticks until something bites
 	SaveLimits                      map[string]int // entities of a type that are saved with one chunk
+	UntoldData                      []string       // paths in the entity data of items that count for nothing
 	Slimes                          Slimes
 }
 
@@ -335,6 +336,7 @@ func (s *settings) behavior() Behavior {
 		FishingLeast:         s.number("fishing-time-range.minimum", 100, 0, longestWait),
 		FishingMost:          s.number("fishing-time-range.maximum", 600, 0, longestWait),
 		SaveLimits:           s.numbers("chunks.entity-per-chunk-save-limit", map[string]int{}),
+		UntoldData:           s.list(spawns+"filtered-entity-tag-nbt-paths", "Pos", "Motion", "sleeping_pos"),
 		Slimes: Slimes{
 			Everywhere:  s.flag(spawns+"all-chunks-are-slime-chunks", false),
 			Salt:        int(s.decimalOr(spawns+"slime-chunk-seed", byGame, usualSlimes)),

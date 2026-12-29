@@ -297,7 +297,7 @@ func TestUsualSettingsAreThoseOfTheGame(t *testing.T) {
 func TestSettingsOfWorlds(t *testing.T) {
 	c := load(t, map[string]string{
 		"server.properties":               "rate-limit=100\n",
-		"config/paper-world-defaults.yml": "misc: {max-leash-distance: 30}\nchunks: {entity-per-chunk-save-limit: {arrow: 8, snowball: -1}}\nfixes: {tnt-entity-height-nerf: 90}\nlootables: {auto-replenish: true, refresh-min: 1h, refresh-max: 1d12h, restrict-player-reloot-time: 90}\n",
+		"config/paper-world-defaults.yml": "misc: {max-leash-distance: 30}\nchunks: {entity-per-chunk-save-limit: {arrow: 8, snowball: -1}}\nfixes: {tnt-entity-height-nerf: 90}\nlootables: {auto-replenish: true, refresh-min: 1h, refresh-max: 1d12h, restrict-player-reloot-time: 90}\nentities: {spawning: {filtered-entity-tag-nbt-paths: [Health]}}\n",
 		"config/paper-global.yml":         "block-updates: {disable-noteblock-updates: true}\n",
 		"bukkit.yml":                      "spawn-limits: {monsters: 20}\nticks-per: {monster-spawns: 5}\n",
 		"spigot.yml": "settings: {attribute: {maxHealth: {max: 5000}}}\n" +
@@ -316,7 +316,7 @@ func TestSettingsOfWorlds(t *testing.T) {
 	if d := b.Dozes[entities.Animals]; d != (entities.Doze{Beyond: 5, Every: 1200, For: 100, Most: 3}) || b.Tireless || !b.Unseen {
 		t.Errorf("got %+v", b)
 	}
-	if want := map[key.Key]int32{"minecraft:arrow": 8}; !b.DullCaged || !b.MildZombies || b.Lead != 30 || b.HangingCheck != 5 || !maps.Equal(b.Saved, want) {
+	if want := map[key.Key]int32{"minecraft:arrow": 8}; !b.DullCaged || !b.MildZombies || b.Lead != 30 || b.HangingCheck != 5 || !maps.Equal(b.Saved, want) || !slices.Equal(b.Untold, []string{"Health"}) {
 		t.Errorf("got %+v", b)
 	}
 	if got := frozen(c); !slices.Equal(got, []string{"NoteBlock"}) || !w.TreasureMaps || *blocksOf(&w, c).TNTCeiling != 90 {

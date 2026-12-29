@@ -64,7 +64,6 @@ entities:
     duplicate-uuid:
       mode: SAFE_REGEN
       safe-regen-delete-range: 32
-    filtered-entity-tag-nbt-paths: [Pos, Motion, sleeping_pos]
     iron-golems-can-spawn-in-air: false
     max-arrow-despawn-invulnerability: 200
     portal-zombified-piglins:

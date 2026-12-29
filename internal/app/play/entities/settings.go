@@ -1,7 +1,10 @@
 package entities
 
 import (
+	"fmt"
+
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -53,6 +56,7 @@ type Settings struct {
 	Lived               int64             // ticks that players spent near any chunk, below 0 to count them
 	Refills             loot.Refills      // of what vehicles carry
 	Saved               map[key.Key]int32 // the most entities of a type that are saved with one chunk
+	Untold              []string          // paths in the data of entities that count for nothing in an item
 
 	Dozes    [Herds]Doze
 	Unseen   bool // spectators keep nothing awake
@@ -87,7 +91,7 @@ func Usual() Settings {
 		Hunger:     Hunger{Hit: attackCost, Jump: jumpCost, SprintJump: sprintJumpCost, Heal: healCost, Sprint: sprintCost, Swim: swimCost},
 		VoidDamage: voidDamage, VoidDepth: voidDepth, Pushes: mostPushes, SpawnReach: spawnReach, SpawnLight: -1, Lived: -1,
 		Lead: leadBreaks, BabySpeed: babySpeed, TrapOdds: trapOdds, MostInOrb: -1, HangingCheck: looksEvery, BiteLeast: 100, BiteMost: 600,
-		Slimes: Slimes{Salt: slimeSalt, Deep: deepSlime, Low: 50, High: 70},
+		Slimes: Slimes{Salt: slimeSalt, Deep: deepSlime, Low: 50, High: 70}, Untold: []string{"Pos", "Motion", "sleeping_pos"},
 	}
 }
 
@@ -124,6 +128,14 @@ func (r *room) settle(s *Entities, set Settings) {
 				r.saved = map[registry.ID]int32{}
 			}
 			r.saved[id] = most
+		}
+	}
+	r.untold = nil
+	for _, written := range set.Untold {
+		if path, err := command.ParsePath(written); err != nil {
+			s.warn(fmt.Errorf("the path %q in the data of entities: %w", written, err))
+		} else {
+			r.untold = append(r.untold, path)
 		}
 	}
 	r.doze = 0
