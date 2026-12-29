@@ -311,6 +311,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 		m.mind.idle = 0
 	}
 	s.takeHealth(e, l, &src, h, countable(hit.Amount))
+	s.smarts(e, l)
 	s.noise(e, noise.Hurt)
 	if fresh {
 		s.showHit(e, l, &src, h)

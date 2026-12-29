@@ -439,7 +439,10 @@ func enchants(s *Entities, e *entity.Entity, m *Mob, _ *deed) { s.enchant(s.room
 
 func speaks(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.call(e, "ambient") }
 
-func rots(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
+func rots(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	if s.farewell(e, &m.Living); !alive(e) {
+		return
+	}
 	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.poof})
 	s.exit(e, entity.Killed)
 }

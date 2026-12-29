@@ -293,6 +293,7 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		s.enchant(r, e, &p.Living)
 		s.spins(r, p)
 		s.checkCompasses(r, p)
+		s.breatheAhead(p)
 		p.pluck(s)
 		s.tickUsing(p)
 		if p.sleeps {

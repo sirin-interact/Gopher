@@ -275,7 +275,7 @@ func (s *Entities) breathe(r *room, e *entity.Entity, l *Living, eye float32) {
 
 // breathesWater reports whether an effect keeps a being from drowning.
 func (l *Living) breathesWater(k *known) bool {
-	return len(l.ailments) > 0 && (l.Effect(k.gills) > 0 || l.Effect(k.conduit) > 0)
+	return len(l.ailments) > 0 && (l.Effect(k.gills) > 0 || l.Effect(k.conduit) > 0 || l.Effect(k.nautilus) > 0)
 }
 
 func (s *Entities) burn(e *entity.Entity, l *Living) {
@@ -350,6 +350,9 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 		}); ok {
 			x.divide(s, e)
 		}
+	}
+	if p != nil && l.Dead() {
+		s.farewell(e, l)
 	}
 	for _, st := range d.Drops {
 		s.DropItem(level, mouth, s.scattered(), st, throwDelay)

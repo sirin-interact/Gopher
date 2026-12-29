@@ -63,11 +63,14 @@ type remedy struct {
 	work func(s *Entities, e *entity.Entity, l *Living, level int32)
 	// atOnce is for effects that do not last. share is how much of a thrown potion reaches somebody.
 	atOnce func(s *Entities, e *entity.Entity, l *Living, level int32, share float64, by Source)
+	// struck is called when somebody is hurt, and dies after its death.
+	struck, dies func(s *Entities, e *entity.Entity, l *Living)
 }
 
 // newRemedies has the effects that do something, by name.
 func newRemedies() map[key.Key]remedy {
 	return map[key.Key]remedy{
+		"infested": {struck: infests}, "oozing": {dies: oozesOut}, "weaving": {dies: weavesWebs}, "wind_charged": {dies: blowsUp},
 		"invisibility": {flag: flagInvisible}, "glowing": {flag: flagGlowing},
 		"regeneration": {work: func(s *Entities, e *entity.Entity, _ *Living, _ int32) { s.Heal(e, 1, ByMagicOverTime) }},
 		"poison": {work: func(s *Entities, e *entity.Entity, l *Living, _ int32) {
@@ -112,7 +115,7 @@ func (s *Entities) readEffects() {
 		to   *registry.ID
 		name key.Key
 	}{
-		{&s.known.absorbing, "absorption"}, {&s.known.resistance, "resistance"}, {&s.known.fireproof, "fire_resistance"}, {&s.known.gills, "water_breathing"},
+		{&s.known.absorbing, "absorption"}, {&s.known.resistance, "resistance"}, {&s.known.fireproof, "fire_resistance"}, {&s.known.gills, "water_breathing"}, {&s.known.nautilus, "breath_of_the_nautilus"},
 		{&s.known.conduit, "conduit_power"}, {&s.known.lift, "levitation"}, {&s.known.softFall, "slow_falling"}, {&s.known.hop, "jump_boost"},
 		{&s.known.regeneration, "regeneration"}, {&s.known.poison, "poison"}, {&s.known.healthBoost, "health_boost"}, {&s.known.haste, "haste"}, {&s.known.fatigue, "mining_fatigue"},
 		{&s.known.blindness, "blindness"}, {&s.known.freezing, "freezing"},
@@ -233,6 +236,9 @@ func (s *Entities) AddEffect(e *entity.Entity, x Effect, why Dose, by *entity.En
 	}
 	s.showEffects(e, l)
 	s.tellEffect(e, x, fresh)
+	if fresh {
+		s.announces(e, x.ID)
+	}
 	return true
 }
 
