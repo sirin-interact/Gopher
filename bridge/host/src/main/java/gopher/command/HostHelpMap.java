@@ -83,9 +83,7 @@ public abstract class HostHelpMap implements HelpMap {
                 continue;
             }
             topics.putIfAbsent(topic.getName(), topic);
-            if (command instanceof PluginIdentifiableCommand owned && owned.getPlugin() != null) {
-                byPlugin.computeIfAbsent(owned.getPlugin().getName(), ignored -> newTopicSet()).add(topic);
-            }
+            byPlugin.computeIfAbsent(ownerOf(command), ignored -> newTopicSet()).add(topic);
         }
         byPlugin.forEach((plugin, own) -> topics.putIfAbsent(plugin, new IndexHelpTopic(
                 plugin, "All commands for " + plugin, null, own, "Below is a list of all " + plugin + " commands:")));

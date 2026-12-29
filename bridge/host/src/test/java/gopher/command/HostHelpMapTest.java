@@ -85,6 +85,7 @@ class HostHelpMapTest {
         assertFalse(help.getHelpTopic("/home").canSee(guest));
         String homes = help.getHelpTopic("Homes").getFullText(staff);
         assertTrue(homes.contains("You can:") && homes.contains("/home") && homes.contains("/sethome") && !homes.contains("/none"), homes);
+        assertTrue(help.getHelpTopic("Bukkit").getFullText(staff).contains("/sethome"));
         String index = help.getHelpTopic("").getFullText(staff);
         assertTrue(index.contains("Rules") && index.contains("Staff") && index.contains("/sethome"), index);
     }
