@@ -59,7 +59,7 @@ var spigotNamed = []string{"AxGraves", "GSit", "ImageFrame", "InteractiveChat"}
 var innerComplaints = []string{"[missing] org.bukkit.OfflinePlayer#incrementStatistic", "ailed to check for update",
 	"[GrimAC] Failed to register Brigadier native completions",  // its library looks for a class that 26.4 has no longer
 	"Unable to read packet ServerboundChunkBatchReceivedPacket", // from somebody who has just left
-	"[com.sk89q.worldedit.world.registry.LegacyMapper] Unknown", "UpdateNotification] Failed to check"}
+	"[com.sk89q.worldedit.world.registry.LegacyMapper] Unknown"}
 
 // insider is a server with such a plugin and two players, of whom Alice is an operator.
 type insider struct {

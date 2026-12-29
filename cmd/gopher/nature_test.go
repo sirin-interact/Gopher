@@ -60,7 +60,7 @@ func testEditorAndNature(t *testing.T, version, jar, folder string) {
 	if _, err := os.Stat(file); err != nil {
 		t.Skip("GOPHER_PLUGINS has no " + jar + ".jar")
 	}
-	dir := k.pluginFolder(t, landRules+"difficulty=easy\nspawn-monsters=false\nspawn-animals=false\n", file)
+	dir := k.pluginFolder(t, landRules+"difficulty=easy\n", file)
 	stats := filepath.Join(dir, "plugins", "bStats")
 	if err := os.MkdirAll(stats, 0o755); err != nil {
 		t.Fatal(err)
@@ -73,6 +73,7 @@ func testEditorAndNature(t *testing.T, version, jar, folder string) {
 	e.alice = e.join(client.Options{Name: "Alice"})
 	e.command("op Alice")
 	e.says("Made Alice a server operator")
+	e.command("gamerule spawn_mobs false") // others would be in the way of the counts
 	home := e.alice.feet()
 	edit := func(command, answer string) {
 		t.Helper()

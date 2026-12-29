@@ -54,6 +54,7 @@ var knownComplaints = []string{
 	"[HuskHomes] Failed to set the offline position", // several of its tasks use one connection, which also fails without a server
 	"[HuskHomes] Failed to query the database",
 	"Use of Maven Central as a CDN is against the Maven Central Terms of Service",
+	"UpdateNotification] Failed to check",
 }
 
 // gateFolder needs GOPHER_PLUGINS, a folder with the plugins of the gate, and the built plugin host. The plugins get
