@@ -66,6 +66,23 @@ class JarScanTest {
         assertEquals(Set.of("hidden()V"), scan("name: New", child).calls);
     }
 
+    private static byte[] reader(String self, String text) {
+        return ClassFile.of().build(ClassDesc.of(self), type -> type.withMethodBody("run", ConstantDescs.MTD_void, ClassFile.ACC_STATIC,
+                code -> code.ldc(text).pop().return_()));
+    }
+
+    /** Libraries for scoreboards and holograms do it like this, so that they fit many versions. */
+    @Test
+    void findsWhoLooksForClassesByName() throws IOException {
+        for (String text : new String[] {"net.minecraft", "net.minecraft.network.protocol.Packet"}) {
+            JarScan scan = scan("name: New", reader("some.board.Reflection", text));
+            assertTrue(scan.isCurious() && !scan.isLinked(), text);
+        }
+        assertFalse(scan("name: New", reader("some.Main", "net.minecraftforge")).isCurious());
+        assertFalse(scan("name: New", reader("shaded.kyori.adventure.platform.bukkit.Craft", "net.minecraft.network")).isCurious());
+        assertFalse(scan("name: Essentials", reader("some.Main", "net.minecraft.network")).isCurious());
+    }
+
     @Test
     void leavesTheOthersAlone() throws IOException {
         assertFalse(scan("name: New", caller(ClassDesc.of("org.bukkit.entity.Player"))).isLinked());

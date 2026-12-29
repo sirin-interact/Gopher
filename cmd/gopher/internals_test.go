@@ -369,6 +369,8 @@ func testSnooping(t *testing.T, version string) {
 	e.command("snoop later Alice")
 	e.says("Others did not wait")
 	e.says("The later task ran after 3")
+	e.command("snoop pretend Alice")
+	e.says("Heard the command of Alice")
 	e.command("snoop fail")
 	e.says("The next task runs")
 	e.command("snoop beasts")

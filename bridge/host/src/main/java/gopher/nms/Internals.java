@@ -63,7 +63,7 @@ public final class Internals {
         InternalsList known = new InternalsList();
         SpigotNames.prepare(serverFolder, logger);
         List<JarScan> needed = plugins.parallelStream().map(plugin -> scan(plugin, known, logger))
-                .filter(scan -> scan != null && (scan.isLinked() || known.wantsInternals(scan.plugin))).toList();
+                .filter(scan -> scan != null && (scan.isCurious() || known.wantsInternals(scan.plugin))).toList();
         if (needed.isEmpty() || shortage() != null) {
             addLibraries(loader, serverFolder, logger);
             return;

@@ -2,6 +2,7 @@ package gopher.nms;
 
 import static gopher.nms.Official.constant;
 import static gopher.nms.Official.create;
+import static gopher.nms.Official.get;
 import static gopher.nms.Official.type;
 
 import gopher.gen.Layout;
@@ -246,9 +247,9 @@ public final class Connections implements PacketPort.Receiver {
         }
     }
 
-    /** Replaces the method with which a Connection hands over what the client sent. */
+    /** Replaces the method with which a Connection hands over what the client sent. Plugins also call it, and without a context. */
     public static void received(Object connection, ChannelHandlerContext context, Object packet) {
-        if (context.channel() instanceof PlayerChannel channel
+        if ((context == null ? get(connection, "channel") : context.channel()) instanceof PlayerChannel channel
                 && channel.wire() instanceof PlayerConnection own && own.connection == connection) {
             own.received(packet);
         }

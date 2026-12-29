@@ -4,7 +4,7 @@
 #   without       it does well without them, although it names some
 #   looks around  the same, but it warns the owner about a server that shows no trace of them, so it sees an empty class
 #   anything else why the plugin cannot work, so it is not loaded
-# Plugins that are not listed get server internals when they link to them. Listed ones are not searched at the start.
+# Plugins that are not listed get server internals when they link to them or name them in a text. Listed ones are not searched at the start.
 AxGraves=with
 BedWars1058=with
 BentoBox=with
@@ -28,12 +28,13 @@ Veinminer=with
 ViaVersion=with
 zMenu=with
 ZNPCsPlus=with
-Orebfuscator=reads chunk sections of server internals, which Gopher keeps elsewhere
+Orebfuscator=with
 LevelledMobs=better with
 AuraSkills=without
 Chunky=without
 CrateReloaded=without
 DeluxeMenus=without
+DiscordSRV=without
 Essentials=looks around
 FastAsyncWorldEdit=without
 Geyser-Spigot=without
@@ -42,6 +43,7 @@ LibertyBans=without
 LPC=without
 LuckPerms=without
 MiniMOTD=without
+Multiverse-Core=without
 Novaconomy=without
 PlaceholderAPI=without
 Plan=without

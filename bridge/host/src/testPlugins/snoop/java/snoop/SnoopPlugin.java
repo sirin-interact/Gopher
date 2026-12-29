@@ -148,6 +148,8 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
                 case "beasts" -> beasts();
                 case "rummage" -> rummage(Bukkit.getPlayerExact(arguments[1]));
                 case "grumble" -> grumble();
+                case "pretend" -> pretend(Bukkit.getPlayerExact(arguments[1]));
+                case "echo" -> getLogger().info("Heard the command of " + sender.getName());
                 case "crowd" -> crowd(Integer.parseInt(arguments[1]));
                 default -> getLogger().warning("Knows no " + arguments[0]);
             }
@@ -155,6 +157,23 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
             throw new IllegalStateException(e);
         }
         return true;
+    }
+
+    /** Hands over a packet as if the client had sent it, without the context that only handlers have. */
+    private void pretend(Player player) throws ReflectiveOperationException {
+        Object connection = field(field(handle(player), "connection"), "connection");
+        Class<?> packet = Class.forName("net.minecraft.network.protocol.Packet");
+        Object command = Class.forName("net.minecraft.network.protocol.game.ServerboundChatCommandPacket")
+                .getConstructor(String.class).newInstance("snoop echo");
+        Method read = connection.getClass().getDeclaredMethod("channelRead0", ChannelHandlerContext.class, packet);
+        read.setAccessible(true);
+        channel(player).eventLoop().execute(() -> {
+            try {
+                read.invoke(connection, null, command);
+            } catch (ReflectiveOperationException e) {
+                getLogger().warning("The packet did not arrive: " + e.getCause());
+            }
+        });
     }
 
     /** A task for later must not keep the others waiting. */
