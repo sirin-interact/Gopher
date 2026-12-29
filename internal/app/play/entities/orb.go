@@ -82,9 +82,10 @@ func (s *Entities) newOrb(at geom.Vec3, value int32) *entity.Entity {
 
 // growOrb adds one more to an orb of the same size close by.
 func (s *Entities) growOrb(l *tick.Level, at geom.Vec3, value int32) bool {
-	group, grown := s.rand.Int32N(orbGroups), false
+	groups, grown := max(s.rooms[l.Index].set.OrbGroups, 1), false
+	group := s.rand.Int32N(groups)
 	l.Ents.InBox(entity.Grow(geom.AABB{Min: at, Max: at}, 0.5, 0.5, 0.5), func(e *entity.Entity) bool {
-		if o, ok := e.Logic.(*Orb); ok && o.Value == value && int32(e.ID)%orbGroups == group {
+		if o, ok := e.Logic.(*Orb); ok && o.Value == value && int32(e.ID)%groups == group {
 			o.Count++
 			o.age, o.next.age, grown = 0, 0, true
 		}
@@ -203,15 +204,15 @@ func (o *Orb) wear(_ *entity.Entity, amount float32) int32 {
 	return o.Health
 }
 
-func twins(e *entity.Entity, o *Orb, x *entity.Entity) (*Orb, bool) {
+func (r *room) twins(e *entity.Entity, o *Orb, x *entity.Entity) (*Orb, bool) {
 	other, ok := x.Logic.(*Orb)
-	return other, ok && x != e && other.Value == o.Value && (x.ID-e.ID)%orbGroups == 0
+	return other, ok && x != e && other.Value == o.Value && int32(x.ID-e.ID)%max(r.set.OrbGroups, 1) == 0
 }
 
 func (w *worker) twin(e *entity.Entity, o *Orb) bool {
 	found := false
 	w.room.ents.Around(entity.Grow(e.Body.Box(), orbMerge, orbMerge, orbMerge), func(x *entity.Entity) bool {
-		_, found = twins(e, o, x)
+		_, found = w.room.twins(e, o, x)
 		return !found
 	})
 	return found
@@ -222,10 +223,10 @@ func (s *Entities) mergeOrbs(l *tick.Level, id entity.ID) {
 	if !alive(e) {
 		return
 	}
-	o := e.Logic.(*Orb)
+	o, r := e.Logic.(*Orb), s.rooms[l.Index]
 	var near []*entity.Entity
 	l.Ents.InBox(entity.Grow(e.Body.Box(), orbMerge, orbMerge, orbMerge), func(x *entity.Entity) bool {
-		if _, ok := twins(e, o, x); ok {
+		if _, ok := r.twins(e, o, x); ok {
 			near = append(near, x)
 		}
 		return true

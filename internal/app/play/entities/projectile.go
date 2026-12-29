@@ -96,17 +96,18 @@ type flight struct {
 }
 
 const (
-	arrowHook   = float64(float32(0.05)) // blocks that a stuck arrow stands out
-	arrowShake  = 7                      // ticks
-	arrowLife   = 1200
-	arrowSlack  = 0.06
-	turnShare   = 0.2 // of the way to its direction that a projectile turns
-	widestHit   = float64(float32(0.3))
-	fireOnHit   = 100
-	shotSpread  = 0.0172275
-	leastSpeed  = 1e-7
-	bounceShare = 0.2
-	arrowDamage = 2.0
+	arrowHook    = float64(float32(0.05)) // blocks that a stuck arrow stands out
+	arrowShake   = 7                      // ticks
+	arrowLife    = 1200
+	flyingArrows = 200
+	arrowSlack   = 0.06
+	turnShare    = 0.2 // of the way to its direction that a projectile turns
+	widestHit    = float64(float32(0.3))
+	fireOnHit    = 100
+	shotSpread   = 0.0172275
+	leastSpeed   = 1e-7
+	bounceShare  = 0.2
+	arrowDamage  = 2.0
 )
 
 func newFlights() map[string]*flight {
@@ -194,6 +195,11 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 				dst = append(dst, removeLater(e.ID))
 			}
 			return dst
+		}
+		if limit := r.set.FlyingArrows; !x.stuck && limit >= 0 && e.Age > limit {
+			if x.life++; x.life >= x.lasts(&r.set) {
+				return append(dst, removeLater(e.ID))
+			}
 		}
 		if !x.stuck && x.buried(w, b.Pos) {
 			b.Vel, x.stuck, x.in = geom.Vec3{}, true, blockAt(b.Pos)

@@ -3,6 +3,7 @@ package game
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -218,4 +219,38 @@ func (r *rig) beings(name string) (n int) {
 		}
 	})
 	return n
+}
+
+func TestSignsRunCommandsForPlayers(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		a := r.join("Alice")
+		p := a.at()
+		at := geom.BlockPos{X: int32(p.X) + 1, Y: int32(p.Y), Z: int32(p.Z)}
+		line := func(command string) string {
+			return fmt.Sprintf(`{text:"click",click_event:{action:"run_command",command:%q}}`, command)
+		}
+		r.must(fmt.Sprintf(`setblock %d %d %d minecraft:oak_sign{is_waxed:1b,front_text:{messages:[%s,{text:""},%s,%s]},back_text:{messages:[%s,{text:""},%s,%s]}}`, at.X, at.Y, at.Z,
+			line("/tag @s add signed"), line("say heard"), line("/op Alice"), line("/tag @s add signed"), line("say heard"), line("/op Alice")))
+		a.push(in.UseOn{Pos: at, Face: geom.Up, Cursor: [3]float32{0.5, 0.5, 0.5}})
+		a.settle()
+		a.settle()
+		var tags []string
+		var op bool
+		r.do(func() {
+			who := r.people[0]
+			tags, op = who.body.Tags, who.hand.Master()
+		})
+		if !slices.Contains(tags, "signed") {
+			t.Errorf("the sign did not run its command, tags %q", tags)
+		}
+		if op {
+			t.Error("a sign made an operator")
+		}
+		if !has(a, func(m *out.SystemChat) bool { return strings.Contains(plain(m.Text), "heard") }) {
+			t.Error("nobody hears what the sign says")
+		}
+		if has(a, func(m *out.SystemChat) bool { return strings.Contains(plain(m.Text), "commands.tag") || strings.Contains(plain(m.Text), "command.unknown") }) {
+			t.Error("the sign answers its player")
+		}
+	})
 }

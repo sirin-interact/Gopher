@@ -12,7 +12,6 @@ misc:
   prevent-negative-villager-demand: false
   use-alternative-luck-formula: false
   use-dimension-type-for-custom-spawners: false
-  xp-orb-groups-per-area: default
 packet-limiter:
   overrides: !whole
     minecraft:place_recipe:

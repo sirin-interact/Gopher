@@ -69,6 +69,10 @@ type World struct {
 	// PortalFar lets the search for a portal reach as far in the nether as elsewhere, although a block there is worth eight.
 	PortalFar bool
 	Orders    Orders
+	// WindowPause is how many ticks lie between two looks for changes in the windows of players. Less than 1 stands for 1.
+	WindowPause int
+	// ToldSigns lets players read why the command of a sign did not work.
+	ToldSigns bool
 	// AntiXray says which blocks clients do not learn about.
 	AntiXray publish.AntiXray
 }

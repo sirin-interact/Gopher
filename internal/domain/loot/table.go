@@ -456,6 +456,9 @@ func (x *Context) emit(s item.Stack) {
 	}
 	s = x.items.Clean(s)
 	size := x.items.StackSize(s)
+	if x.Hoarding {
+		size = s.Count
+	}
 	for !s.Empty() && len(x.rolled) < maxStacks {
 		x.rolled = append(x.rolled, s.Split(size))
 	}

@@ -7,6 +7,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -173,5 +174,35 @@ func TestPortalsStayBelowTheRoof(t *testing.T) {
 		if at, ok := s.b.MakePortal(s.l.Level, p3(0, c.from, 0), 0); !ok || at.Y != c.want {
 			t.Errorf("from %d with ground at %d: portal at %v", c.from, c.floor, at)
 		}
+	}
+}
+
+func TestSignsRunCommands(t *testing.T) {
+	var ran []string
+	s := newScene(t, func(e *Env) {
+		e.Clicked = func(by *entity.Entity, at Place, command string) { ran = append(ran, command) }
+	}).floor()
+	p, at := s.player(), p3(0, 1, 2)
+	p.stand(0.5, 1, 0.5, south, 50)
+	click := func(text string) *nbt.Compound {
+		return nbt.NewCompound().Put("text", text).Put("click_event", nbt.NewCompound().Put("action", "run_command").Put("command", "/"+text))
+	}
+	write := func(waxed bool) {
+		s.put(at, "oak_sign[rotation=8]")
+		lines := nbt.NewList(nbt.CompoundKind, click("say one"), nbt.NewCompound().Put("text", "plain"), click("say two"), nbt.NewCompound().Put("text", ""))
+		s.b.SetEntityData(s.l.Level, at, nbt.NewCompound().Put("front_text", nbt.NewCompound().Put("messages", lines)).PutBool("is_waxed", waxed))
+	}
+	for _, waxed := range []bool{false, true} {
+		ran = nil
+		write(waxed)
+		p.click(at, geom.North)
+		if !slices.Equal(ran, []string{"/say one", "/say two"}) || len(p.windows) != 0 {
+			t.Errorf("waxed %v: ran %q, %d windows", waxed, ran, len(p.windows))
+		}
+	}
+	p.stand(0.5, 1, 4.5, north, 30)
+	ran = nil
+	if p.click(at, geom.South); len(ran) != 0 {
+		t.Errorf("the back runs %q", ran)
 	}
 }

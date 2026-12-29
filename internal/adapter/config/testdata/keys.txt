@@ -393,3 +393,26 @@ honoured global unsupported-settings.skip-vanilla-damage-tick-when-shield-blocke
 honoured global unsupported-settings.update-equipment-on-player-actions false
 honoured world unsupported-settings.ticking.chunks false
 honoured world unsupported-settings.ticking.block-entities false
+honoured world collisions.allow-player-cramming-damage true
+honoured world collisions.allow-vehicle-collisions false
+honoured world collisions.fix-climbing-bypassing-cramming-rule true
+silent world entities.armor-stands.do-collision-entity-lookups false
+silent world entities.markers.tick false
+honoured world entities.sniffer.hatch-time 100
+honoured world entities.sniffer.boosted-hatch-time 100
+honoured world entities.spawning.despawn-range-shape CYLINDER
+honoured world entities.spawning.despawn-time {arrow: 5}
+honoured world entities.spawning.despawn-ranges.monster.hard {vertical: 40}
+honoured world entities.spawning.filtered-entity-tag-nbt-paths []
+honoured world entities.spawning.max-arrow-despawn-invulnerability -1
+honoured world environment.frosted-ice.delay.max 80
+honoured world environment.frosted-ice.delay.min 5
+honoured world environment.frosted-ice.enabled false
+honoured world environment.water-over-lava-flow-speed 20
+honoured world fixes.disable-unloaded-chunk-enderpearl-exploit true
+honoured world fixes.fix-items-merging-through-walls true
+honoured world fixes.split-overstacked-loot false
+honoured world lootables.retain-unlooted-shulker-box-loot-table-on-non-player-break false
+honoured world misc.show-sign-click-command-failure-msgs-to-player true
+honoured world tick-rates.container-update 3
+honoured global misc.xp-orb-groups-per-area 2

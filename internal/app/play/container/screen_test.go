@@ -193,6 +193,13 @@ func TestSyncIsQuiet(t *testing.T) {
 	if n := testing.AllocsPerRun(100, p.Sync); n != 0 || len(p.sent) != 0 {
 		t.Errorf("an idle window costs %v allocations and %d messages", n, len(p.sent))
 	}
+	v.Set(5, p.of("coal", 6))
+	if p.Rest(); len(p.sent) != 0 {
+		t.Errorf("%d messages while changes may wait", len(p.sent))
+	}
+	if p.Sync(); len(p.sent) != 1 {
+		t.Errorf("%d messages after that", len(p.sent))
+	}
 	for i := range 300 {
 		p.leave()
 		_, w = p.chest(Station{})

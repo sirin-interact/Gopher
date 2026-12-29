@@ -134,7 +134,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 			t.Errorf("%s %s=%s: is listed as %s, but changed the result: %v", file, key, value, class, changed)
 		}
 	}
-	if count["honoured"] != 51+78+188+22 || count["silent"] != 56 {
+	if count["honoured"] != 51+79+208+22 || count["silent"] != 58 {
 		t.Errorf("unexpected number of keys: %v", count)
 	}
 	for _, table := range []struct {
@@ -143,8 +143,8 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 		count        int
 	}{
 		{"server.properties", "", unsupported.properties, 11},
-		{"global", "", unsupported.global, 21},
-		{"world", "", unsupported.world, 88},
+		{"global", "", unsupported.global, 20},
+		{"world", "", unsupported.world, 66},
 		{"spigot", "world-settings.default.", unsupported.spigotWorld, 7},
 	} {
 		n := 0
@@ -278,13 +278,13 @@ func TestWorldFiles(t *testing.T) {
 	folder := files{
 		"server.properties": "white-list=false\n",
 		worldPath:           "chunks: {view-distance: 6, simulation-distance: 5}\n",
-		former:              "chunks: {view-distance: 3}\nmisc: {show-sign-click-command-failure-msgs-to-player: true}\n",
+		former:              "chunks: {view-distance: 3}\nmisc: {sound-radius: {dragon-death: 9}}\n",
 	}
 	c, log := folder.load(t)
 	if w := world(t, c, "world", place, former); w.ViewDistance != 3 || w.SimulationDistance != 5 {
 		t.Errorf("former place: got %+v", w)
 	}
-	if len(log.warn) != 1 || !strings.HasSuffix(log.warn[0], "misc.show-sign-click-command-failure-msgs-to-player in "+former) {
+	if len(log.warn) != 1 || !strings.HasSuffix(log.warn[0], "misc.sound-radius.dragon-death in "+former) {
 		t.Errorf("got %q", log.warn)
 	}
 	folder[place] = "chunks: {view-distance: 4}\n"

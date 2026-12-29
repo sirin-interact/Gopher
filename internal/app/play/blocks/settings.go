@@ -44,6 +44,13 @@ type Settings struct {
 	HeadlessPistons bool // one may lose its head without breaking, as in the game
 	LooseHooks      bool // tripwire hooks appear again that go while they look at their string, as in the game
 
+	Hatch, WarmHatch      int32 // ticks that the egg of a sniffer takes, and on moss
+	LastingFrost          bool  // the ice of frost walkers stays
+	FrostLeast, FrostMost int32 // ticks between two steps of its end
+	OverLava              int32 // ticks that water takes for each block above lava
+	Hoarding              bool  // loot comes in stacks that are larger than usual when its table says so
+	Forgetful             bool  // a shulker box that nobody has opened loses its loot when no player breaks it
+
 	Still, StillEntities bool // no random ticks, weather and lightning; block entities do nothing
 
 	PortalReach int32 // blocks from a traveller within which a new portal is made
@@ -54,6 +61,7 @@ func Usual() Settings {
 	return Settings{
 		BlockTicks: 65536, FluidTicks: 65536, Grass: 1, DryFarm: 1, WetFarm: 1, Cane: 3, Cactus: 3, Bamboo: 16, Tops: 11,
 		HopperPause: 8, HopperCheck: 1, HopperAmount: 1, HopperWaits: true, Thunder: usualThunder, FireDelay: 30, PortalReach: 16, CageEvery: 1,
+		Hatch: 24000, WarmHatch: 12000, FrostLeast: 20, FrostMost: 40, OverLava: 5,
 	}
 }
 

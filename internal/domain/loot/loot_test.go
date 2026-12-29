@@ -134,6 +134,9 @@ func TestSmallTables(t *testing.T) {
 	if got := len(must(t, l, "huge")); got != maxStacks {
 		t.Errorf("a huge table gave %d stacks", got)
 	}
+	if got, err := l.Roll(nil, "minecraft:raised", &Context{Rand: newRand(), Hoarding: true}); err != nil || len(got) != 1 || got[0].Count != 5 {
+		t.Errorf("stacks as large as they come: %+v (%v)", got, err)
+	}
 	if got, err := l.Roll(nil, "minecraft:partly", &Context{Rand: newRand()}); err == nil || len(got) != 1 {
 		t.Errorf("a partly broken table gave %+v (%v)", got, err)
 	}

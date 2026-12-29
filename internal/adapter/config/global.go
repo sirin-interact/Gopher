@@ -58,6 +58,7 @@ type Global struct {
 	// Blocks that keep their state whatever is next to them, as plugins that make blocks of their own want it.
 	FrozenBlocks struct{ Chorus, Mushrooms, Notes, Strings bool }
 
+	OrbGroups     Int                // orbs of experience of different ones never flow together
 	ForcedStats   map[string]int     // custom statistics that never change
 	Highest       map[string]float64 // of attributes, where it is not that of the game
 	Timeout       time.Duration      // after which a server that hangs is ended, 0 for never
@@ -215,6 +216,7 @@ func (s *settings) global(version string) Global {
 	g.Save.Players = !s.flag("players.disable-saving", false)
 	g.Save.Stats = !s.flag("stats.disable-saving", false)
 	g.Save.Advancements = !s.flag("advancements.disable-saving", false)
+	g.OrbGroups = s.optional("misc.xp-orb-groups-per-area", byGame, 1)
 	g.ForcedStats = s.numbers("stats.forced-custom-stat-values", map[string]int{})
 	g.DisabledAdvancements = s.list("advancements.disabled", []string{}...)
 	g.StrictAdvancements = s.flag("advancements.strict-dimension-check", false)

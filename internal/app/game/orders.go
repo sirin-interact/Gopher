@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/machine"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -37,6 +38,41 @@ func (o orders) Run(m *machine.Machine, at machine.Place) int32 {
 	src.Tally = &worked
 	o.commands.Run(src, line)
 	return worked
+}
+
+// Click runs the command of a sign for a player who has clicked on it.
+func (o orders) Click(by *entity.Entity, at blocks.Place, line string) {
+	p := o.byBody[by.ID]
+	if line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "/")); p == nil || line == "" {
+		return
+	}
+	who := &signer{o.Game, p, machine.Place{Level: at.Level, Pos: block.Middle(at.Pos), Block: at.Pos, Cart: by}}
+	if o.api != nil {
+		o.api.OperatorRun(who, line)
+		return
+	}
+	o.commands.Run(who.Source(), line)
+}
+
+// signer is a player while a sign runs a command for it.
+type signer struct {
+	game *Game
+	who  *person
+	at   machine.Place
+}
+
+func (*signer) May(level int, _ string) bool { return level <= gamemasters }
+func (s *signer) Name() text.Text            { return player{s.who}.Name() }
+func (s *signer) Place() machine.Place       { return s.at }
+
+func (s *signer) Send(t text.Text) {
+	if s.game.land(s.at.Level).settings.ToldSigns {
+		s.who.session.Send(t)
+	}
+}
+
+func (s *signer) Source() *cmds.Source {
+	return &cmds.Source{Sender: s, Player: player{s.who}, Body: s.at.Cart, Level: s.at.Level, Pos: s.at.Pos, Quiet: true, Unlogged: true, Sullen: true}
 }
 
 const vanillaSpace = "minecraft:"

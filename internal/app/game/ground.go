@@ -30,9 +30,10 @@ func (g *Game) addBlocks(table *block.Table) (err error) {
 	g.beings = bind.NewBeings(o.Data, g.entities, others{g}, g.rand.Uint64())
 	env := blocks.Env{
 		Data: o.Data, Items: g.goods, Goods: g.goods, Spoils: g.goods, Flora: flora.New(table), Rules: rules{g}, Sky: heavens{g}, Audience: g.publisher,
-		Beings: g.beings, Machines: orders{g}, Log: g.log, Active: g.chunks.Active, Regions: g.chunks.Regions, Settings: func(l *tick.Level) blocks.Settings { return g.landOf(l.Dim).settings.Blocks }, Chained: o.Chained, Frozen: o.Frozen, Seed: g.rand.Uint64(), Conceals: g.publisher.Conceals, Structures: g.workStructure,
+		Beings: g.beings, Machines: orders{g}, Log: g.log, Active: g.chunks.Active, Regions: g.chunks.Regions, Settings: func(l *tick.Level) blocks.Settings { return g.landOf(l.Dim).settings.Blocks }, Chained: o.Chained, Frozen: o.Frozen, Seed: g.rand.Uint64(), Conceals: g.publisher.Conceals, Structures: g.workStructure, Clicked: orders{g}.Click,
 		Feat: g.progress.Feat, Feats: g.feats,
 	}
+	g.goods.Decided = func(l *tick.Level) *blocks.Settings { return &g.landOf(l.Dim).settings.Blocks }
 	env.Listener = mining{blocks.Quiet{}, g}
 	if g.api != nil {
 		env.Listener = mining{clicks{g.blockEvents(), g}, g}
