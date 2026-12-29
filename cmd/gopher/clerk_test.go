@@ -69,22 +69,24 @@ func testClerk(t *testing.T, version string) {
 	alice.seesBlock(at, "minecraft:chest")
 	r.command("clerk chest " + place)
 	r.says("enabled true, filled false, pending false, looted false, may loot true, table true")
-	look := func(want string) {
+	look := func(want, before string) {
 		t.Helper()
 		alice.must("open the chest", alice.Open(soon(t), at, geom.Up))
 		alice.must("close the chest", alice.CloseWindow())
+		if before != "" {
+			r.says(before)
+		}
 		r.command("clerk count " + place)
 		r.says("the chest is empty: " + want)
 	}
-	look("false")
+	look("false", "")
 	r.command("minecraft:data merge block " + place + " {Items:[]}")
 	r.command("clerk chest " + place)
 	r.says("enabled true, filled true, pending true, looted true, may loot false, table true")
 	r.says("the refill is due now")
-	look("true")
-	r.says("Alice refills, cancelled: true, minecraft:chests/simple_dungeon")
+	look("true", "Alice refills, cancelled: true, minecraft:chests/simple_dungeon")
 	r.command("clerk generous")
-	look("false")
+	look("false", "Alice refills, cancelled: true")
 	for start := time.Now(); !strings.Contains(r.output(), "players were here: true"); time.Sleep(time.Second) {
 		if r.command("clerk here"); time.Since(start) > time.Minute {
 			t.Fatal("the time that players spend in a chunk does not grow")

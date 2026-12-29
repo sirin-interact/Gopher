@@ -78,7 +78,9 @@ func testSeedsOfTheOwner(t *testing.T, k *kit) {
 		t.Fatal(err)
 	}
 	r := k.startLand(t, dir)
-	r.says("Drew ")
+	if n := strings.Count(r.output(), "Drew 2"); n != 3 {
+		t.Errorf("seeds are drawn for %d worlds", n)
+	}
 	for _, x := range [][2]string{
 		{"minecraft:overworld positioned 0 64 0 run locate structure minecraft:village_plains", "is at [-736, ~, 16]"},
 		{"minecraft:overworld positioned 4000 64 -4000 run locate structure minecraft:mineshaft", "is at [4048, ~, -3936]"},
