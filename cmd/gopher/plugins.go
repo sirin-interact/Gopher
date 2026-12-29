@@ -67,10 +67,6 @@ func passOn(logger log.Logger) func(pluginhost.Entry) {
 // prepareHost gets everything that takes long before the first start. Only one goroutine at a time can use the cache, so it
 // waits until the data of the version is there.
 func (s *site) prepareHost(ctx context.Context, packed <-chan struct{}) error {
-	java, err := provision.FindJava(ctx, s.line.Java)
-	if err != nil {
-		return err
-	}
 	jar, err := pluginhost.Jar(hostJar).Unpack(hostDir)
 	if err != nil {
 		return fmt.Errorf("unpack the plugin host: %w", err)
@@ -79,6 +75,10 @@ func (s *site) prepareHost(ctx context.Context, packed <-chan struct{}) error {
 	case <-packed:
 	case <-ctx.Done():
 		return ctx.Err()
+	}
+	java, err := s.files.Java(ctx)
+	if err != nil {
+		return err
 	}
 	if err := fetchLibraries(ctx, s.files, s.terminal.version); err != nil {
 		return err

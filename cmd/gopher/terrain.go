@@ -11,7 +11,6 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/adapter/helper"
 	"github.com/sirin-interact/gopher/internal/adapter/migrate"
-	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/adapter/store"
 	"github.com/sirin-interact/gopher/internal/app/game"
 	"github.com/sirin-interact/gopher/internal/app/port"
@@ -65,7 +64,7 @@ func (s *site) introduceHelper() {
 
 // runtime looks for Java at every start of the helper, so that an operator can install it meanwhile.
 func (s *site) runtime(ctx context.Context) (helper.Runtime, error) {
-	java, err := provision.FindJava(ctx, s.line.Java)
+	java, err := s.files.Java(ctx)
 	if err != nil {
 		return helper.Runtime{}, err
 	}

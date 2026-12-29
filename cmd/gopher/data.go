@@ -56,6 +56,9 @@ func prepare(line cli.Line, problems io.Writer) int {
 		if err == nil {
 			_, err = files.ServerJars(ctx, version) // for new land
 		}
+		if err == nil {
+			_, err = files.Java(ctx)
+		}
 		if err == nil && len(hostJar) > 0 {
 			err = fetchLibraries(ctx, files, version)
 		}
