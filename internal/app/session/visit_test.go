@@ -283,9 +283,8 @@ func TestVisitorsOfAClosedServer(t *testing.T) {
 	r.Change(func(s *Settings) { s.Closed = text.Plain("closed for today") })
 	a := r.attempt("Steve")
 	r.admit(a)
-	r.plugin.configuring = func(context.Context, *Visitor) error {
-		r.Accept(false)
-		return errors.New("the plugins are gone")
+	r.plugin.configuring = func(ctx context.Context, _ *Visitor) error {
+		return errors.Join(r.loop.Ask(ctx, func() { r.Accept(false) }), errors.New("the plugins are gone"))
 	}
 	_, prepare := r.visit(a, false)
 	var why interface{ Reason() text.Text }
