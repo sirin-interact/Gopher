@@ -258,7 +258,11 @@ func tryKeptChunks(e *evening) {
 	}
 	travel(far)
 	below := beneath(e.alice.feet())
-	below.X += 2
+	if below.X&15 < 14 {
+		below.X += 2
+	} else {
+		below.X -= 2 // the chunk beside it is not kept
+	}
 	e.alice.seesBlock(below, "minecraft:grass_block")
 	for i, item := range []key.Key{"minecraft:furnace", "minecraft:beef", "minecraft:coal"} {
 		e.alice.must("take "+string(item), e.alice.Give(i, item, 2))
